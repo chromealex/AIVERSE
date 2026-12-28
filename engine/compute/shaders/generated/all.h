@@ -1,6 +1,9 @@
 // Made by tools/fledge/shaders.py. Do not edit. All kernels, for tests.
 #pragma once
+#include "engine/compute/shaders/generated/ao_trace.h"
+#include "engine/compute/shaders/generated/ao_tree.h"
 #include "engine/compute/shaders/generated/block_textures.h"
+#include "engine/compute/shaders/generated/bounced_light.h"
 #include "engine/compute/shaders/generated/box_rotations.h"
 #include "engine/compute/shaders/generated/brick_field.h"
 #include "engine/compute/shaders/generated/brick_paths.h"
@@ -47,6 +50,9 @@
 #include "engine/compute/shaders/generated/liqua_surface.h"
 #include "engine/compute/shaders/generated/load_paths.h"
 #include "engine/compute/shaders/generated/loose_tree.h"
+#include "engine/compute/shaders/generated/luma_denoise.h"
+#include "engine/compute/shaders/generated/luma_direct.h"
+#include "engine/compute/shaders/generated/luma_rays.h"
 #include "engine/compute/shaders/generated/map_distance.h"
 #include "engine/compute/shaders/generated/map_noise.h"
 #include "engine/compute/shaders/generated/mesh_distance.h"
@@ -119,8 +125,26 @@ struct NamedKernel {
 
 inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
     return {
+        {"ao_trace trace", ao_trace::trace()},
+        {"ao_trace traceCopies", ao_trace::traceCopies()},
+        {"ao_trace traceHoles", ao_trace::traceHoles()},
+        {"ao_trace traceCopiesHoles", ao_trace::traceCopiesHoles()},
+        {"ao_trace traceThrough", ao_trace::traceThrough()},
+        {"ao_trace traceCopiesThrough", ao_trace::traceCopiesThrough()},
+        {"ao_trace traceHint", ao_trace::traceHint()},
+        {"ao_tree gather", ao_tree::gather()},
+        {"ao_tree gatherHoles", ao_tree::gatherHoles()},
+        {"ao_tree boxes", ao_tree::boxes()},
+        {"ao_tree keys", ao_tree::keys()},
+        {"ao_tree merge", ao_tree::merge()},
+        {"ao_tree placePairs", ao_tree::placePairs()},
+        {"ao_tree numbers", ao_tree::numbers()},
+        {"ao_tree placeNumbers", ao_tree::placeNumbers()},
+        {"ao_tree copies", ao_tree::copies()},
+        {"ao_tree quality", ao_tree::quality()},
         {"block_textures packBlocks", block_textures::packBlocks()},
         {"block_textures halve", block_textures::halve()},
+        {"bounced_light bounce", bounced_light::bounce()},
         {"box_rotations depths", box_rotations::depths()},
         {"box_rotations turns", box_rotations::turns()},
         {"brick_field sweep", brick_field::sweep()},
@@ -249,6 +273,27 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"load_paths shareDown", load_paths::shareDown()},
         {"load_paths bending", load_paths::bending()},
         {"loose_tree query", loose_tree::query()},
+        {"luma_denoise denoise", luma_denoise::denoise()},
+        {"luma_denoise denoiseShaded", luma_denoise::denoiseShaded()},
+        {"luma_direct direct", luma_direct::direct()},
+        {"luma_direct directShaded", luma_direct::directShaded()},
+        {"luma_direct directShadedStatus", luma_direct::directShadedStatus()},
+        {"luma_direct directAlpha", luma_direct::directAlpha()},
+        {"luma_direct directAlphaStatus", luma_direct::directAlphaStatus()},
+        {"luma_direct directRelief", luma_direct::directRelief()},
+        {"luma_direct directReliefStatus", luma_direct::directReliefStatus()},
+        {"luma_direct directTerrain", luma_direct::directTerrain()},
+        {"luma_direct directTerrainStatus", luma_direct::directTerrainStatus()},
+        {"luma_direct directMaps", luma_direct::directMaps()},
+        {"luma_direct directMapsCounted", luma_direct::directMapsCounted()},
+        {"luma_direct directShadedMaps", luma_direct::directShadedMaps()},
+        {"luma_direct directShadedMapsCounted", luma_direct::directShadedMapsCounted()},
+        {"luma_rays distances", luma_rays::distances()},
+        {"luma_rays distancesAlpha", luma_rays::distancesAlpha()},
+        {"luma_rays distancesRelief", luma_rays::distancesRelief()},
+        {"luma_rays distancesReliefStatus", luma_rays::distancesReliefStatus()},
+        {"luma_rays distancesTerrain", luma_rays::distancesTerrain()},
+        {"luma_rays distancesTerrainStatus", luma_rays::distancesTerrainStatus()},
         {"map_distance begin", map_distance::begin()},
         {"map_distance relax", map_distance::relax()},
         {"map_noise noise", map_noise::noise()},

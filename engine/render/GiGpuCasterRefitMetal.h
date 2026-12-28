@@ -250,8 +250,8 @@ inline bool encodeGiGpuMixedCasterCandidate(gfx::Device& dev,
     GiGpuCasterRefitTopology topology;
     if(!makeGiGpuCasterRefitTopology(total,topology))return false;
     GiGpuCasterStatusTail tail{topology.nodes.size(),0};
-    if(vulkan&&!giGpuCasterStatusTail(topology.nodes.size(),sizeof(GiGpuBvhNode),
-                                    offsetof(GiGpuBvhNode,meta),tail))return false;
+    if(!giGpuCasterStatusTail(topology.nodes.size(),sizeof(GiGpuBvhNode),
+                              offsetof(GiGpuBvhNode,meta),tail))return false;
     const std::span<const GiGpuBvhNode> sidecar=terrain?terrain->nodes():relief?relief->nodes():
         alpha?alpha->nodes():std::span<const GiGpuBvhNode>{};
     const size_t extra=sidecar.size();
@@ -318,10 +318,10 @@ inline bool encodeGiGpuMixedCasterCandidate(gfx::Device& dev,
         const bool ok=dev.dispatchChecked(level->count);dev.endCompute();
         if(!ok||!dev.gpuHealthy())return false;
     }
-    // Vulkan has four screen storage bindings. Mirror the finished status
+    // The screen kernels have four storage bindings. Mirror the finished status
     // into the reserved tail uint after all refit dispatches, in queue order.
     // The logical node count and traversal never include this service record.
-    if(vulkan&&!dev.copyStorageBufferChecked(buffers.status,buffers.nodes,sizeof(uint32_t),0,tail.statusOffset))return false;
+    if(!dev.copyStorageBufferChecked(buffers.status,buffers.nodes,sizeof(uint32_t),0,tail.statusOffset))return false;
     if(terrain&&!terrain->current(dev,sceneToken,revision))return false;
     receipt={frame,fence,sceneToken,revision,uint32_t(total),uint32_t(topology.nodes.size()),buffers,true};
     return true;

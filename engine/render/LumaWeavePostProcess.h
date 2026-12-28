@@ -16,7 +16,7 @@
 #include "Lights.h"
 #include "LumaWeaveQuality.h"
 #include "LumaWeaveAdaptiveBudget.h"
-#include "LumaWeaveHdrCompositeShader.h"
+#include "engine/render/shaders/generated/luma_compose.h"
 #include "LumaWeaveTextureRetirement.h"
 #include "LumaWeaveGpuPacket.h"
 #include "LumaCheckedViewDemand.h"
@@ -76,8 +76,8 @@ public:
         if(!producer_.initialize(dev,limits))
             return false;
         gfx::ShaderDesc sd;
-        sd.msl=NEMI_MSL_LUMAWEAVE_HDR_COMPOSITE;
-        sd.glslVertex=luma_vk::kComposeVS;sd.glslFragment=luma_vk::kComposeFS;
+        sd.msl=luma_compose::kMetal;
+        sd.glslVertex=luma_compose::kVertex;sd.glslFragment=luma_compose::kFragment;
         sd.textureSlots=4;sd.uniformSlots=1;
         sd.linearTarget=true;
         sd.label="LumaWeave explicit HDR direct compositor";

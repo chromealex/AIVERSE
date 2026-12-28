@@ -1,0 +1,139 @@
+// Light that a surface sends on, for the probes of small scenes (engine/render/GiGpuSmallScene.h). Each probe looks along rays all around
+// it; what the lamps, the sun and the sky give to the places it sees is summed as an average and a direction. Light that falls right on
+// the probe is not part of it. The rays of a probe are those of GiDynamicProbeReference.
+use luma_rays as rays
+
+struct Lamp {
+	place, colour, way, inner: vec4 // w: how far it reaches, how bright, cosine of the outer angle or less than -1.5 for all around
+}
+
+struct Probe {
+	index: u32
+	x, y, z: float
+}
+
+struct Sky {
+	triangles, lamps, probes, samples: u32
+	far: float
+	nodes, spare_a, spare_b: u32
+	sun: vec4 // where it is, how bright
+	sun_colour: vec4 // w: how bright the sky is
+	sky_colour: vec4
+}
+
+value struct Seen {
+	distance: float
+	triangle: int // -1: nothing
+}
+
+fn nearest_one(nodes: [rays.Node], triangles: [rays.Triangle], sizes: uvec2, from, way: vec3, limit: float) -> Seen {
+	var best = Seen { distance: limit, triangle: -1 }
+	if sizes.x==0 { return best }
+	var stack = array(64, u32(0))
+	var depth = 1
+	while depth>0 {
+		depth -= 1
+		let i = stack[depth]
+		if i>=sizes.x { continue }
+		if !rays.crosses(from, way, nodes[i].low.xyz, nodes[i].high.xyz, best.distance) { continue }
+		let info = nodes[i].info
+		if info.w==0 {
+			let two = ~info.y!=0
+			if depth+select(1, 2, two)<=64 {
+				if two {
+					stack[depth] = info.y
+					depth += 1
+				}
+				stack[depth] = info.x
+				depth += 1
+			}
+			continue
+		}
+		for j in info.z..min(info.z+info.w, sizes.y) {
+			let corner = triangles[j].a.xyz
+			let e1 = triangles[j].b.xyz-corner
+			let e2 = triangles[j].c.xyz-corner
+			let p = cross(way, e2)
+			let det = dot(e1, p)
+			if abs(det)<0.0000000001 { continue }
+			let inverse = 1.0/det
+			let s = from-corner
+			let u = dot(s, p)*inverse
+			if u<0.0||u>1.0 { continue }
+			let q = cross(s, e1)
+			let v = dot(way, q)*inverse
+			if v<0.0||u+v>1.0 { continue }
+			let hit = dot(e2, q)*inverse
+			if hit>0.001&&hit<best.distance { best = Seen { distance: hit, triangle: int(j) } }
+		}
+	}
+	return best
+}
+
+value struct Beam {
+	way: vec3
+	far, clear: float // how far to look, and how far has to be free
+	light: vec3 // nothing: no need to look
+}
+
+fn from_lamp(l: Lamp, at, normal: vec3) -> Beam {
+	let nothing = Beam { way: vec3(0.0), far: 0.0, clear: 0.0, light: vec3(0.0) }
+	let to = l.place.xyz-at
+	let square = dot(to, to)
+	let reach = l.place.w
+	if l.colour.w<=0.0||square<0.0025||square>=reach*reach { return nothing }
+	let distance_ = sqrt(square)
+	let way = to/distance_
+	let facing = max(0.0, dot(normal, way))
+	var cone = float(1.0)
+	if l.way.w>-1.5 { cone = clamp((dot(l.way.xyz, -way)-l.way.w)/max(l.inner.x-l.way.w, 0.00001), 0.0, 1.0) }
+	let left = 1.0-square/(reach*reach)
+	return Beam { way: way, far: distance_, clear: distance_-0.03, light: l.colour.xyz*(l.colour.w*facing*cone*left*left/(1.0+square)) }
+}
+
+// The probe's row of texels: for red, green and blue the average, then the direction.
+@compute(64)
+fn bounce(@builtin(global_invocation_id) id: uvec3, triangles: [rays.Triangle], lamps: [Lamp], probes: [Probe], nodes: [rays.Node], sky: Sky, @format(rgba16float) result: image2d) {
+	if id.x>=sky.probes { return }
+	let probe = probes[id.x]
+	let at = vec3(probe.x, probe.y, probe.z)
+	let sizes = uvec2(sky.nodes, sky.triangles)
+	var sum = vec3(0.0)
+	var sum_x = vec3(0.0)
+	var sum_y = vec3(0.0)
+	var sum_z = vec3(0.0)
+	for i in 0..sky.samples {
+		let y = 1.0-2.0*(float(i)+0.5)/float(sky.samples)
+		let turn = float(i)*2.39996323
+		let r = sqrt(max(0.0, 1.0-y*y))
+		let way = vec3(r*cos(turn), y, r*sin(turn))
+		let seen = nearest_one(nodes, triangles, sizes, at, way, sky.far)
+		if seen.triangle<0||seen.distance>=sky.far||seen.distance<=0.05 { continue }
+		let hit = triangles[seen.triangle]
+		var normal = normalize(cross(hit.b.xyz-hit.a.xyz, hit.c.xyz-hit.a.xyz))
+		if !(dot(normal, normal)>=0.5) { continue }
+		if dot(normal, -way)<0.0 { normal = -normal }
+		let surface = at+way*seen.distance+normal*0.03
+		var light = vec3(0.0)
+		for k in 0..sky.lamps+2 {
+			var beam = Beam { way: vec3(0.0, 1.0, 0.0), far: sky.far, clear: sky.far-0.03, light: sky.sky_colour.xyz*(max(sky.sun_colour.w, 0.0)*max(0.0, normal.y)) }
+			if k<sky.lamps { beam = from_lamp(lamps[k], surface, normal) }
+			if k==sky.lamps {
+				beam.way = sky.sun.xyz
+				beam.light = sky.sun_colour.xyz*(max(sky.sun.w, 0.0)*max(0.0, dot(normal, sky.sun.xyz)))
+			}
+			if beam.light.x==0.0&&beam.light.y==0.0&&beam.light.z==0.0 { continue }
+			if nearest_one(nodes, triangles, sizes, surface, beam.way, beam.far).distance<beam.clear { continue }
+			light += beam.light*hit.albedo.xyz
+		}
+		let part = light/float(sky.samples)
+		sum += part
+		sum_x += 2.0*part*way.x
+		sum_y += 2.0*part*way.y
+		sum_z += 2.0*part*way.z
+	}
+	for k in 0..3 {
+		let place = probe.index*3+u32(k)
+		store(result, ivec2(int(place%384), int(place/384)), vec4(sum[k], sum_x[k], sum_y[k], sum_z[k]))
+	}
+}

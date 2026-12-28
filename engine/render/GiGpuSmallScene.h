@@ -5,8 +5,8 @@
 // In a real app, completion/failure must be paired with a GPU frame fence before
 // claiming scheduler tickets complete; this prototype does NOT acknowledge them.
 #pragma once
-#include "GiGpuSmallSceneShaders.h"
-#include "GiGpuVulkanShaders.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/bounced_light.h"
 #include "GiGpuBvh.h"
 #include "GiGpuBvhValidator.h"
 #include "GiGpuSparsePatch.h"
@@ -67,7 +67,7 @@ public:
     GiGpuSmallScene(const GiGpuSmallScene&) = delete;
     GiGpuSmallScene& operator=(const GiGpuSmallScene&) = delete;
 
-    // Backends: Metal, Vulkan and WebGPU (the Vulkan GLSL body through the WGSL pack). The kernel writes
+    // Backends: Metal, Vulkan and WebGPU (the GLSL text through the WGSL pack). The kernel writes
     // the atlas and is never read back, so WebGPU needs only resident compute (no ASYNCIFY).
     static bool backendSupported(const gfx::Device& device) {
         const auto backend=device.info().backend;
@@ -88,9 +88,8 @@ public:
         if(retirementDevice_ && retirementDevice_!=&device)return false;
         retirementDevice_=&device;
         if (!atlas_.initialize(device,probeCount,true)) return false;
-        const auto compute = device.createCompute(
-            {gi_gpu::kMetalSmallScene,gi_gpu::kVulkanSmallScene,
-             "GI bounded triangle transport"});
+        const auto compute = compute::createPipeline(device,compute::bounced_light::bounce(),
+            "GI bounded triangle transport");
         if (!compute.valid()) { atlas_.release(); return false; }
         dev_ = &device;
         compute_ = compute;
@@ -344,12 +343,7 @@ private:
         dev_->setComputeBuffer(1,lampBuffer_);
         dev_->setComputeBuffer(2,jobBuffer);
         dev_->setComputeBuffer(3,nodeBuffer_);
-        // Vulkan and WebGPU share the Vulkan compute ABI: storage image 0 is an explicit writable binding.
-        const bool vulkan=dev_->info().backend==gfx::Backend::Vulkan ||
-                          dev_->info().backend==gfx::Backend::WebGPU;
-        if(vulkan) {
-            if(!dev_->bindComputeStorageTexture(0,atlas_.texture())) { dev_->endCompute(); return result; }
-        } else dev_->setComputeTexture(0,atlas_.texture());
+        if(!dev_->bindComputeStorageTexture(0,atlas_.texture())) { dev_->endCompute(); return result; }
         Uniforms params;
         params.triangles=uint32_t(triangleCount_);
         params.nodes=uint32_t(nodeCount_);
@@ -368,9 +362,7 @@ private:
         params.skyColor={environment_.skyColor.x,environment_.skyColor.y,
                          environment_.skyColor.z,0};
         dev_->setComputeUniforms(&params,sizeof(params));
-        bool submitted=false;
-        if(vulkan) submitted=dev_->dispatchChecked(params.jobs);
-        else { dev_->dispatch(params.jobs); submitted=dev_->computeDispatchSucceeded(); }
+        const bool submitted=dev_->dispatchChecked(params.jobs);
         dev_->endCompute();
         if (!submitted) return result;
         result.submitted=true;

@@ -263,16 +263,25 @@ def kernel(compiler, file, entry, features):
         sys.exit(f"{entry}: groups have two sizes")
     slots, uniforms, images, textures = {}, [], {}, {}
     found = re.findall(rf"^// texture binding (\d+) \({entry}_(\w+)\)(?: \+ sampler binding \d+ \({entry}_\w+\))?: (\w+)$", text, re.M)
-    for _, name, code in sorted(found, key=lambda one: int(one[0])): # Fledge lists them in the order of first use
-        line = re.search(rf"^layout\(binding = \d+(,\w+)?\) (.* {code};)$", text, re.M)
-        of = images if line[1] else textures
+    codes = {name: code for _, name, code in found}
+    # Each has the slot of its place in the parameters, also where a variant does not use all of them.
+    inside = re.search(rf"^fn {entry}\((.*)\) \{{$", file.read_text(encoding="utf-8"), re.M)[1]
+    for name, kind in parameters(re.sub(r"@\w+(\([^)]*\))? ?", "", inside)):
+        if not re.match(r"(texture|depth|image)\w*$", kind):
+            continue
+        of = images if kind.startswith("image") else textures
         of[name] = len(of)
+        code = codes.get(name) or codes.get(name.rstrip("_"))
+        if not code:
+            continue
+        line = re.search(rf"^layout\(binding = \d+(,\w+)?\) (.* {code};)$", text, re.M)
         # The layout of Vulkan: images at 0, textures at 4 and, after 8 of them, at 18.
         number = of[name] if line[1] else 4 + of[name] if of[name] < 8 else 10 + of[name]
         text = text.replace(line[0], f"layout(binding = {number}{line[1] or ''}) {line[2]}")
         text = re.sub(rf"\b{code}\b", f"t_{name}", text)
     draws = bool(images or textures)
-    for name, block in re.findall(rf"^// buffer binding \d+ \({entry}_(\w+)\): (\w+)$", text, re.M):
+    found = re.findall(rf"^// buffer binding (\d+) \({entry}_(\w+)\): (\w+)$", text, re.M)
+    for _, name, block in sorted(found, key=lambda one: int(one[0])): # Fledge lists them in the order of first use
         line = re.search(rf"^layout\((std430|std140), binding = \d+\) (.*\b{block} \{{.* (\w+)(?:\[\d*\])?; \}};)$", text, re.M)
         if not line:
             sys.exit(f"{entry}: no block {block}")
@@ -295,6 +304,7 @@ def kernel(compiler, file, entry, features):
         return names[name if name in names else name.rstrip("_")]
 
     text = compiled(compiler, file, "msl", *options).split("using namespace metal;\n", 1)[1]
+    text = without(entry, text, slots)
     text = re.sub(r"(\w+) \[\[buffer\(\d+\)\]\]", lambda m: f"{m[1]} [[buffer({slot(slots, m[1])})]]", text)
     places = images | {name: len(images) + place for name, place in textures.items()}
     text = re.sub(r"(\w+) \[\[texture\(\d+\)\]\]", lambda m: f"{m[1]} [[texture({slot(places, m[1])})]]", text)
@@ -311,6 +321,17 @@ def kernel(compiler, file, entry, features):
     if draws or group != "local_size_x = 64":
         rest += [size[1], size[2], str(len(images)), str(len(textures))]
     return used(tidy(text)), used(tidy(glsl_text)), ", ".join(rest)
+
+
+def without(entry, text, slots):
+    """MSL without the buffers that this set of features leaves unread; the GLSL does not have them."""
+    for name in re.findall(r"(\w+) \[\[buffer\(\d+\)\]\]", text):
+        if name in slots or name.rstrip("_") in slots:
+            continue
+        text = re.sub(rf"((?:const )?device \w+\* {name}(?: \[\[buffer\(\d+\)\]\])?|(?<=[(, ]){name}), ", "", text)
+        if re.search(rf"\b{name}\b", text):
+            sys.exit(f"{entry}: the buffer {name} is in the MSL and not in the GLSL")
+    return text
 
 
 def every(files):

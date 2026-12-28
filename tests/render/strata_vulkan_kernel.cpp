@@ -9,7 +9,7 @@
 #include "engine/compute/shaders/generated/strata_select.h"
 #include "engine/render/StrataGpuCasterFrontier.h"
 #include "engine/render/GiGpuCasterRefitMetal.h"
-#include "engine/render/LumaWeaveVulkanShaders.h"
+#include "engine/compute/shaders/generated/luma_direct.h"
 #include "engine/render/Geometry.h"
 #include "engine/gfx/vulkan/VkShaderCompiler.h"
 #include "engine/gfx/vulkan/Vulkan.h"
@@ -273,7 +273,7 @@ static void testCheckedCasterVulkan(gfx::Device& dev){
     const auto scan=compute::createPipeline(dev,compute::ray_casters::scan(),"caster scan");
     const auto expand=compute::createPipeline(dev,compute::ray_casters::fromClusters(),"caster expansion");
     const auto refit=compute::createPipeline(dev,compute::ray_casters::refit(),"caster refit");
-    const auto pbr=dev.createCompute({nullptr,luma_vk::kDirectPbrStatus,"caster status PBR"});
+    const auto pbr=compute::createPipeline(dev,compute::luma_direct::directShadedStatus(),"caster status PBR");
     NEMI_TEST_CHECK(scan.valid()&&expand.valid()&&refit.valid()&&pbr.valid());
     GiGpuCasterCandidateReceipt receipt;
     NEMI_TEST_CHECK(encodeGiGpuMixedCasterCandidate(dev,{{},refit,scan,expand},prefix,{},clusters,42,7,dst,receipt));
@@ -920,7 +920,7 @@ int main(int argc,char** argv) {
         "#version 450\nvoid main(){missing_function();}",spirv,&error));
     NEMI_TEST_CHECK(!error.empty() && spirv==saved);
     std::cout<<"[strata-vulkan] GLSL/SPIR-V compiler contract PASS\n";
-    NEMI_TEST_CHECK(nemi::gfx::vk::compileComputeProgram(luma_vk::kDirectPbrStatus,spirv,error));
+    NEMI_TEST_CHECK(nemi::gfx::vk::compileComputeProgram(compute::luma_direct::directShadedStatus().glsl,spirv,&error));
     if(compileOnly)return 0;
 
     auto device=createVulkanDevice(VulkanWindow{},&error);

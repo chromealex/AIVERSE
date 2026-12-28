@@ -1,0 +1,425 @@
+// The light of LumaWeave on the picture, before noise is taken out (engine/render/LumaWeaveScreenMetal.h). `direct` gives the light that
+// arrives; with the feature `shaded` it is what a surface of the material pictures sends to the eye.
+// shaders.py: direct_shaded = direct: shaded
+// shaders.py: direct_shaded_status = direct: shaded status
+// shaders.py: direct_alpha = direct: shaded alpha
+// shaders.py: direct_alpha_status = direct: shaded alpha status
+// shaders.py: direct_relief = direct: shaded alpha relief
+// shaders.py: direct_relief_status = direct: shaded alpha relief status
+// shaders.py: direct_terrain = direct: shaded alpha relief terrain
+// shaders.py: direct_terrain_status = direct: shaded alpha relief terrain status
+// shaders.py: direct_maps = direct: maps
+// shaders.py: direct_maps_counted = direct: maps counted
+// shaders.py: direct_shaded_maps = direct: shaded maps
+// shaders.py: direct_shaded_maps_counted = direct: shaded maps counted
+use luma_light as lamp
+use luma_rays as rays
+use luma_screen as screen
+use shadow_page as pages
+
+const SHADED = feature("shaded")
+const ALPHA = feature("alpha")
+const MAPS = feature("maps") // shadows from maps where they are known, else from rays
+const COUNTED = feature("counted") // LumaVsmGpuCounters
+const HALF = 1 // limits.y: only shadows, one pixel of four
+const SPLIT = 2 // take the shadows of that
+
+struct Light {
+	place, colour, way, settings: vec4
+	what: uvec4 // two words of its key, kind, 1 if it also lights what is around
+}
+
+value struct Surface {
+	at, normal, eye, base: vec3
+	metallic, rough, print: float // print: half of a pixel there
+}
+
+fn next(seed: u32) -> u32 {
+	var x = seed
+	x = x^(x<<13)
+	x = x^(x>>17)
+	return x^(x<<5)
+}
+
+fn unit(seed: u32) -> float { return float(seed)*(1.0/4294967296.0) }
+
+// What arrives, or what goes on to the eye.
+fn light_of(l: Light, s: Surface) -> vec3 {
+	if SHADED { return lamp.luma_reflected(l.place, l.colour, l.way, l.settings, l.what.z, s.at, s.normal, s.eye, s.base, s.metallic, s.rough) }
+	return lamp.luma_arriving(l.place, l.colour, l.way, l.settings, l.what.z, s.at, s.normal)
+}
+
+fn bright(c: vec3) -> float { return max(0.0, dot(c, vec3(0.2126, 0.7152, 0.0722))) }
+
+// A point of the source for three numbers from 0 to 1.
+fn target_of(l: Light, from, u: vec3) -> vec3 {
+	var c = lamp.luma_point(l.place, l.way, l.what.z, from)
+	if l.what.z==3 { c = l.place.xyz+l.way.xyz*((u.x*2.0-1.0)*l.way.w) }
+	let size = lamp.luma_size(l.settings, l.what.z)
+	if size>0.0 {
+		let z = u.y*2.0-1.0
+		let a = u.z*6.283185307
+		let r = sqrt(max(0.0, 1.0-z*z))*size
+		c += vec3(r*cos(a), z*size, r*sin(a))
+	}
+	return c
+}
+
+value struct Aim {
+	point: vec3
+	seed: u32
+}
+
+fn random_target(l: Light, from: vec3, seed: u32) -> Aim {
+	var s = seed
+	var u = vec3(0.0)
+	if l.what.z==3 {
+		s = next(s)
+		u.x = unit(s)
+	}
+	if lamp.luma_size(l.settings, l.what.z)>0.0 {
+		s = next(s)
+		u.y = unit(s)
+		s = next(s)
+		u.z = unit(s)
+	}
+	return Aim { point: target_of(l, from, u), seed: s }
+}
+
+fn count(words: [u32], params: screen.Screen, what: u32) {
+	if COUNTED { atomic_add(words[params.sizes.w*4+what], 1) }
+}
+
+fn seen(words: [u32], triangles: [rays.Triangle], nodes: [rays.Node], params: screen.Screen, l: Light, s: Surface, target_: vec3) -> bool {
+	let from = s.at+s.normal*0.02
+	let way = target_-from
+	let far = length(way)
+	if far<=0.05 { return true }
+	if COUNTED { count(words, params, 4) }
+	let limit = far-0.03
+	return rays.trace(nodes, triangles, params.control.x, from, way/far, limit, vec2(s.print, lamp.luma_size(l.settings, l.what.z)), true)>=limit
+}
+
+fn words4(words: [u32], i: u32) -> uvec4 { return uvec4(words[i*4], words[i*4+1], words[i*4+2], words[i*4+3]) }
+
+fn numbers4(words: [u32], i: u32) -> vec4 { return vec4(bitcast_float(words[i*4]), bitcast_float(words[i*4+1]), bitcast_float(words[i*4+2]), bitcast_float(words[i*4+3])) }
+
+fn face_at(words: [u32], from: u32, i: int) -> pages.Face {
+	let row = from+2+u32(i)*4
+	return pages.Face { right: numbers4(words, row), up: numbers4(words, row+1), forward: numbers4(words, row+2), params: numbers4(words, row+3) }
+}
+
+// How much of the light the map of a lamp lets through; -1 where the map does not know. `from`: its words.
+fn through_map(words: [u32], from: u32, at: vec3, atlas: texture2d, table: texture2d_array) -> float {
+	let place = numbers4(words, from)
+	let plan = numbers4(words, from+1)
+	if place.w!=1.0&&place.w!=2.0 { return -1.0 }
+	let all_round = place.w==2.0
+	let delta = at-place.xyz
+	if !pages.known(delta)&&(all_round||!(length(delta)>=0.0)) { return -1.0 }
+	let face = select(0, pages.face_of(delta), all_round)
+	let own = face_at(words, from, face)
+	let p = pages.projected(own, delta)
+	if p.w==0.0||p.x<0.0||p.y<0.0||p.x>1.0||p.y>1.0 { return -1.0 }
+	let far = length(delta)
+	let centre = p.xy*16384.0-vec2(0.5)
+	let low = floor(centre)
+	var sum = 0.0
+	var weight = 0.0
+	for i in 0..16 {
+		let x = int(low.x)+i%4-1
+		let y = int(low.y)+i/4-1
+		let w = max(0.0, 2.0-abs(float(x)-centre.x))*max(0.0, 2.0-abs(float(y)-centre.y))
+		if w<=0.0 { continue }
+		var layer = own.params.w
+		var tap = ivec2(x, y)
+		var depth = p.z
+		if all_round {
+			// Over the edge of a face it is a texel of the next one.
+			let q = (vec2(float(x), float(y))+vec2(0.5))*2.0/16384.0-vec2(1.0)
+			let ray = own.forward.xyz+own.right.xyz*q.x+own.up.xyz*q.y
+			if !pages.known(ray) { return -1.0 }
+			let other = pages.face_of(ray)
+			let f = face_at(words, from, other)
+			let there = pages.projected(f, normalize(ray)*far)
+			if there.w==0.0 { return -1.0 }
+			layer = f.params.w
+			depth = there.z
+			if other!=face { tap = ivec2(int(clamp(there.x*16384.0, 0.0, 16383.0)), int(clamp(there.y*16384.0, 0.0, 16383.0))) }
+		}
+		let z = pages.stored(plan, int(layer), tap, atlas, table)
+		if z<0.0||!(depth>=0.0&&depth<=1.0) { return -1.0 }
+		if z>=depth { sum += w }
+		weight += w
+	}
+	if weight>0.0 { return sum/weight }
+	return -1.0
+}
+
+// The same for a light by its number (engine/render/LumaWeaveShadowGpuPacket.h has the words).
+fn known_shadow(words: [u32], params: screen.Screen, id: u32, l: Light, s: Surface, atlas: texture2d, table: texture2d_array) -> float {
+	if l.settings.z<=0.5 {
+		count(words, params, 3)
+		return 1.0
+	}
+	let base = params.sizes.z
+	let head = words4(words, base)
+	if head.x!=1||head.y!=params.limits.x||id>=head.y||head.z>16||head.w!=48+32*head.y {
+		count(words, params, 5)
+		return -1.0
+	}
+	let key = words4(words, base+3+id*2)
+	let route = words4(words, base+4+id*2)
+	if key.x!=l.what.x||key.y!=l.what.y||route.z!=id||route.w!=l.what.z {
+		count(words, params, 5)
+		return -1.0
+	}
+	if route.x==4 {
+		count(words, params, 3)
+		return 1.0
+	}
+	if route.x==2||route.x>4||route.y>=head.z||route.w>1||(key.z==0&&key.w==0) {
+		count(words, params, 2)
+		return -1.0
+	}
+	let visible = through_map(words, base+head.w/16+route.y*26, s.at+s.normal*0.02, atlas, table)
+	count(words, params, select(u32(1), u32(0), visible>=0.0))
+	return visible
+}
+
+// The share of the light that shadows leave, from the picture of a quarter of the pixels: what is as far from the eye. -1 if nothing is.
+fn half_shadow(params: screen.Screen, at: ivec2, far: float, half: texture2d) -> float {
+	let size_ = size(half)
+	let h = (vec2(float(at.x), float(at.y))-vec2(float(params.control.y&1), float((params.control.y>>1)&1)))*0.5
+	let low = floor(h)
+	let f = h-low
+	var sum = 0.0
+	var weight = 0.0
+	for k in 0..16 {
+		let o = ivec2(k%4-1, k/4-1)
+		let s = load(half, ivec2(clamp(int(low.x)+o.x, 0, size_.x-1), clamp(int(low.y)+o.y, 0, size_.y-1)))
+		let w = max(0.0, 1.5-abs(float(o.x)-f.x))*max(0.0, 1.5-abs(float(o.y)-f.y))+0.001
+		if s.x>=0.0&&abs(s.y-far)<0.02*far+0.02 {
+			sum += s.x*w
+			weight += w
+		}
+	}
+	if weight>0.05 { return sum/weight }
+	return -1.0
+}
+
+// lights, their cells and, after them, the numbers of the lights in each cell; then the words of shadow maps, if there are any.
+@compute(64)
+fn direct(@builtin(global_invocation_id) id: uvec3, @format(rgba16float) result: image2d, depth: texture2d, colours, normals, own_depth, half, atlas: texture2d, table: texture2d_array, nearest_clamp: sampler, lights: [Light], words: [u32], triangles: [rays.Triangle], nodes: [rays.Node], params: screen.Screen) {
+	let i = id.x
+	if i>=params.limits.z { return }
+	let out = ivec2(int(i%params.control.z), int(i/params.control.z))
+	let nothing = vec4(0.0)
+	if !rays.usable(nodes, params.control.x, params.sizes.xy) {
+		store(result, out, nothing)
+		return
+	}
+	let mode = select(u32(0), params.limits.y, params.limits.w==0)
+	var pixel = out
+	if mode==HALF { pixel = ivec2(min(out.x*2+int(params.control.y&1), int(params.size.x)-1), min(out.y*2+int((params.control.y>>1)&1), int(params.size.y)-1)) }
+	let uv = (vec2(float(pixel.x), float(pixel.y))+vec2(0.5))/params.size.xy
+	let flipped = params.eye.w>0.5
+	let from_zero = params.control.w!=0
+	let d = screen.depth_at(depth, nearest_clamp, uv, flipped)
+	if d>=0.99999||d<=0.0 {
+		store(result, out, nothing)
+		return
+	}
+	let dark = vec4(0.0, 0.0, 0.0, d)
+	if params.limits.x==0 {
+		store(result, out, dark)
+		return
+	}
+	var s = Surface { at: screen.world_at(params.inverse, uv, d, from_zero), normal: vec3(0.0, 1.0, 0.0), eye: vec3(0.0), base: vec3(0.0), metallic: 0.0, rough: 1.0, print: 0.0 }
+	if ALPHA {
+		let beside = length(screen.world_at(params.inverse, uv+vec2(1.0/params.size.x, 0.0), d, from_zero)-s.at)
+		let above = length(screen.world_at(params.inverse, uv+vec2(0.0, 1.0/params.size.y), d, from_zero)-s.at)
+		s.print = 0.5*max(beside, above)
+		if !rays.real(s.print) {
+			store(result, out, nothing)
+			return
+		}
+	}
+	if SHADED {
+		// A surface that is not in the material pictures, or behind another, gets no light of a wrong material.
+		let own = screen.depth_at(own_depth, nearest_clamp, uv, flipped)
+		let at = screen.texture_uv(uv, flipped)
+		let material = sample_level(colours, nearest_clamp, at, 0.0)
+		let surface = sample_level(normals, nearest_clamp, at, 0.0)
+		let n2 = dot(surface.xyz, surface.xyz)
+		let eye = params.eye.xyz-s.at
+		let v2 = dot(eye, eye)
+		if own>=0.99999||abs(own-d)>0.008||n2<0.25||!screen.finite4(surface)||v2<0.00000001 {
+			store(result, out, dark)
+			return
+		}
+		s.normal = surface.xyz/sqrt(n2)
+		s.eye = eye/sqrt(v2)
+		s.base = clamp(material.xyz, vec3(0.0), vec3(1.0))
+		s.metallic = clamp(material.w, 0.0, 1.0)
+		s.rough = clamp(surface.w, 0.045, 1.0)
+	} else {
+		let dx = vec2(1.0/max(params.size.z, 1.0), 0.0)
+		let dy = vec2(0.0, 1.0/max(params.size.w, 1.0))
+		let right = screen.world_at(params.inverse, clamp(uv+dx, vec2(0.0), vec2(1.0)), screen.depth_at(depth, nearest_clamp, uv+dx, flipped), from_zero)-s.at
+		let up = screen.world_at(params.inverse, clamp(uv+dy, vec2(0.0), vec2(1.0)), screen.depth_at(depth, nearest_clamp, uv+dy, flipped), from_zero)-s.at
+		s.normal = screen.facing(cross(right, up), params.eye.xyz-s.at)
+	}
+	// The lights that can reach this place.
+	let cells = params.dims.x*params.dims.y*params.dims.z
+	let grid = floor((s.at-params.origin.xyz)/params.cell.xyz)
+	let cell = ivec3(int(grid.x), int(grid.y), int(grid.z))
+	var every = cell.x<0||cell.y<0||cell.z<0||cell.x>=int(params.dims.x)||cell.y>=int(params.dims.y)||cell.z>=int(params.dims.z)
+	var first = u32(0)
+	var many = u32(0)
+	if every&&params.cell.w>0.5 {
+		every = false
+	} else if !every {
+		let e = (u32(cell.x)+params.dims.x*(u32(cell.y)+params.dims.y*u32(cell.z)))*4
+		first = cells*4+words[e]
+		many = words[e+1]
+		every = (words[e+3]&1)!=0
+	}
+	if every { many = params.limits.x }
+	let casts = params.control.x!=0
+	if params.limits.w==0 {
+		// Every light, each with its own ray.
+		var seed = (i+1)*(u32(1)<<31|506952113)^(params.control.y+1)*(u32(1)<<31|99338871)
+		if seed==0 { seed = 1 }
+		let far = length(params.eye.xyz-s.at)
+		var offset = vec3(0.0)
+		if mode==HALF {
+			// Even over time, noise over the picture.
+			var h = u32(out.x)*73856093^u32(out.y)*19349663^(u32(1)<<31|506952121)
+			if h==0 { h = 1 }
+			let a = next(h)
+			let b = next(a)
+			offset = vec3(unit(a), unit(b), unit(next(b)))
+		}
+		var sum = vec3(0.0)
+		var shadowed = vec3(0.0)
+		var lit = 0.0
+		var total = 0.0
+		for turn in 0..2 {
+			// The second turn is for shadows that the picture of a quarter of the pixels does not have.
+			for j in u32(0)..many {
+				var n = j
+				if !every { n = words[first+j] }
+				if n>=params.limits.x { continue }
+				let l = lights[n]
+				let shadow = l.settings.z>0.5
+				if !shadow&&(mode==HALF||turn==1) { continue }
+				let c = light_of(l, s)
+				if !(max(c.x, max(c.y, c.z))>0.0) { continue }
+				let w = bright(c)
+				if mode==HALF { total += w }
+				if MAPS {
+					let visible = known_shadow(words, params, n, l, s, atlas, table)
+					if visible>=0.0 {
+						sum += c*visible
+						continue
+					}
+				}
+				if shadow&&casts {
+					if mode==SPLIT&&turn==0 {
+						shadowed += c
+						continue
+					}
+					let from = s.at+s.normal*0.02
+					var aim = Aim { point: lamp.luma_point(l.place, l.way, l.what.z, from), seed: seed }
+					if mode==HALF {
+						aim.point = target_of(l, from, fract(offset+fract(vec3(0.5)+vec3(0.8191725134, 0.6710436067, 0.5497004779)*float((params.control.y&1023)+n*7))))
+					} else if !ALPHA {
+						aim = random_target(l, from, seed)
+						seed = aim.seed
+					}
+					if !seen(words, triangles, nodes, params, l, s, aim.point) { continue }
+				}
+				lit += w
+				sum += c
+			}
+			if turn==1||mode!=SPLIT||!(max(shadowed.x, max(shadowed.y, shadowed.z))>0.0) { break }
+			let share = half_shadow(params, pixel, far, half)
+			if share>=0.0 {
+				sum += shadowed*share
+				break
+			}
+		}
+		if mode==HALF {
+			var share = -1.0
+			if total>0.0 { share = lit/total }
+			let c = params.before*vec4(s.at, 1.0)
+			if share>=0.0&&params.before_eye.w>0.5&&c.w>0.00001 {
+				// The same place in the shadows before.
+				let at = c.xy/c.w*0.5+vec2(0.5)
+				if at.x>0.0&&at.y>0.0&&screen.within(at) {
+					let size_ = size(half)
+					let h = load(half, ivec2(min(int(at.x*params.size.x*0.5), size_.x-1), min(int(at.y*params.size.y*0.5), size_.y-1)))
+					let there = length(s.at-params.before_eye.xyz)
+					if h.x>=0.0&&abs(h.y-there)<0.02*there+0.02 { share = mix(h.x, share, 0.15) }
+				}
+			}
+			store(result, out, vec4(share, far, 0.0, 0.0))
+			return
+		}
+		store(result, out, vec4(clamp(sum, vec3(0.0), vec3(65504.0)), d))
+		return
+	}
+	// Some lights, picked by how much they give here.
+	var total = 0.0
+	for j in u32(0)..many {
+		var n = j
+		if !every { n = words[first+j] }
+		if n>=params.limits.x { continue }
+		total += bright(light_of(lights[n], s))*lights[n].settings.y
+	}
+	if !(total>0.0)||!rays.real(total) {
+		store(result, out, dark)
+		return
+	}
+	var seed = (i+1)*747796405^(params.control.y+1)*(u32(1)<<31|743852805)
+	if seed==0 { seed = 1 }
+	var sum = vec3(0.0)
+	for k in u32(0)..params.limits.w {
+		seed = next(seed)
+		let wanted = unit(seed)*total
+		var so_far = 0.0
+		var weight = 0.0
+		var picked = u32(0)
+		var c = vec3(0.0)
+		for j in u32(0)..many {
+			var n = j
+			if !every { n = words[first+j] }
+			if n>=params.limits.x { continue }
+			let there = light_of(lights[n], s)
+			let w = bright(there)*lights[n].settings.y
+			if w<=0.0 { continue }
+			so_far += w
+			if wanted<so_far||j==many-1 {
+				weight = w
+				picked = n
+				c = there
+				break
+			}
+		}
+		if weight<=0.0 { continue }
+		let l = lights[picked]
+		var visible = -1.0
+		if MAPS { visible = known_shadow(words, params, picked, l, s, atlas, table) }
+		if visible<0.0 {
+			visible = 1.0
+			if l.settings.z>0.5&&casts {
+				let aim = random_target(l, s.at+s.normal*0.02, seed)
+				seed = aim.seed
+				if !seen(words, triangles, nodes, params, l, s, aim.point) { visible = 0.0 }
+			}
+		}
+		sum += c*(total/weight*visible)
+	}
+	store(result, out, vec4(clamp(sum/float(params.limits.w), vec3(0.0), vec3(65504.0)), d))
+}

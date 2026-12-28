@@ -1,7 +1,6 @@
 // LumaWeave screen-space direct-light + denoiser runtime (Metal, Vulkan).
-// Vulkan uses the GLSL kernels of LumaWeaveVulkanShaders.h on the
-// TextureResources compute layout; clusters and candidate indices share one
-// storage buffer there (four buffer bindings).
+// The kernels are engine/compute/shaders/luma_direct.fdg and luma_denoise.fdg.
+// Clusters and candidate indices share one storage buffer (four buffer bindings).
 // Explicit HDR DEPTH input only; no implicit G-buffer or legacy light ownership.
 // One command buffer orders direct compute -> denoise compute -> (optional)
 // composition. GPU readback fence acknowledges the batch on a later frame.
@@ -12,17 +11,15 @@
 #include <cstdlib>
 #include "LumaWeaveGpuPacket.h"
 #include "LumaWeaveShadowGpuUpload.h"
-#include "LumaWeaveShadowKernel.h"
 #include "LumaWeaveShadowDiagnostics.h"
-#include "LumaWeaveFullscreenMetalShader.h"
-#include "LumaWeavePbrMetalShader.h"
-#include "LumaWeaveDenoiseMetalShader.h"
-#include "LumaWeaveVulkanShaders.h"
 #include "GiGpuBvh.h"
 #include "GiGpuBvhValidator.h"
 #include "LumaWeavePagedGeometryUpload.h"
 #include "GiGpuCasterRefitMetal.h"
 #include "LumaWeaveTextureRetirement.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/luma_denoise.h"
+#include "engine/compute/shaders/generated/luma_direct.h"
 #include "../gfx/Gfx.h"
 #include <algorithm>
 #include <array>
@@ -68,6 +65,8 @@ public:
         std::array<uint32_t,4> control{};    // nodes, seed, low W, reserved
         mat4 prevVP{};                      // Exact half-res shadows: previous ratio pass view
         float4 prevEye{};                   // its eye, w = history valid
+        // Nodes and triangles the bound buffers hold; first word of the shadow map packet and of its counters (16-byte words).
+        std::array<uint32_t,4> sizes{};
     };
     struct DenoiseParams {
         ScreenParams current{};
@@ -75,8 +74,8 @@ public:
         float4 history{};                   // enabled, blend, normal dot, depth diff
         float4 spatial{};                   // depth diff, RGB clamp, camera cut, spare
     };
-    static_assert(sizeof(ScreenParams)==256);
-    static_assert(sizeof(DenoiseParams)==352);
+    static_assert(sizeof(ScreenParams)==272);
+    static_assert(sizeof(DenoiseParams)==368);
 
     struct SurfaceInputs {
         gfx::TextureHandle material{};      // RGB baseColor, A metallic
@@ -115,22 +114,18 @@ public:
         if((backend!=gfx::Backend::Metal && backend!=gfx::Backend::Vulkan) || !dev.supportsCompute() ||
            !dev.supports(gfx::PixelFormat::RGBA16F) || !validate(settings))
             return false;
-        auto direct=dev.createCompute({NEMI_MSL_LUMAWEAVE_FULLSCREEN,luma_vk::kDirect,
-                                       "LumaWeave screen direct"});
+        const auto direct=compute::createPipeline(dev,compute::luma_direct::direct(),"LumaWeave screen direct");
         if(!direct.valid())return false;
-        auto denoise=dev.createCompute({NEMI_MSL_LUMAWEAVE_DENOISE,luma_vk::kDenoise,
-                                        "LumaWeave screen denoiser"});
+        const auto denoise=compute::createPipeline(dev,compute::luma_denoise::denoise(),"LumaWeave screen denoiser");
         if(!denoise.valid()){dev.destroyCompute(direct);return false;}
         // Optional PBR shader: failure does not disable existing diffuse path.
-        auto pbr=dev.createCompute({NEMI_MSL_LUMAWEAVE_SCREEN_PBR,luma_vk::kDirectPbr,
-                                     "LumaWeave screen direct GGX"});
+        auto pbr=compute::createPipeline(dev,compute::luma_direct::directShaded(),"LumaWeave screen direct GGX");
         gfx::ComputeHandle pbrDenoise{};
         if(pbr.valid()) {
-            pbrDenoise=dev.createCompute({NEMI_MSL_LUMAWEAVE_DENOISE_PBR,
-                luma_vk::kDenoisePbr,"LumaWeave GGX surface-normal temporal resolve"});
+            pbrDenoise=compute::createPipeline(dev,compute::luma_denoise::denoiseShaded(),"LumaWeave GGX surface-normal temporal resolve");
             if(!pbrDenoise.valid()){dev.destroyCompute(pbr);pbr={};}
         }
-        dev_=&dev;vulkan_=backend==gfx::Backend::Vulkan;
+        dev_=&dev;
         // Metal: one queue, tracked resources, command buffers retain what they bind. GPU work therefore
         // runs in submission order and a later frame's dispatch may read the slot an earlier, still
         // running dispatch writes: the CPU need not wait for it (NEMI_LUMA_QUEUE_ORDERED=0: the old wait).
@@ -140,11 +135,10 @@ public:
         marker_=allocate(sizeof marker,&marker);
         lightBuffer_=allocate(sizeof(LumaGpuLight),nullptr);
         clusterBuffer_=allocate(sizeof(LumaGpuClusterEntry),nullptr);
-        indexBuffer_=allocate(sizeof(uint32_t),nullptr);
         triangleBuffer_=allocate(sizeof(GiGpuBvhTri),nullptr);
         nodeBuffer_=allocate(sizeof(GiGpuBvhNode),nullptr);
         if(!marker_.valid() || !lightBuffer_.valid() || !clusterBuffer_.valid() ||
-           !indexBuffer_.valid() || !triangleBuffer_.valid() || !nodeBuffer_.valid()) {
+           !triangleBuffer_.valid() || !nodeBuffer_.valid()) {
             (void)shutdown();
             return false;
         }
@@ -161,7 +155,7 @@ public:
         if(!vsmShadowUpload_.canRelease()||!pagedGeometry_.shutdown())return false;
         if(!vsmShadowUpload_.shutdown())return false;
         if(dev_) {
-            for(auto b:{marker_,lightBuffer_,clusterBuffer_,indexBuffer_,triangleBuffer_,nodeBuffer_})
+            for(auto b:{marker_,lightBuffer_,clusterBuffer_,triangleBuffer_,nodeBuffer_})
                 if(b.valid())dev_->destroyBuffer(b);
             for(auto t:{raw_,filtered_[0],filtered_[1],normalDepth_[0],normalDepth_[1],ratio_[0],ratio_[1]})
                 if(t.valid())dev_->destroyTexture(t);
@@ -174,8 +168,8 @@ public:
                 if(h.valid())dev_->destroyCompute(h);
         }
         vsmDirect_={};vsmAttempted_={};vsmCounters_.clear();vsmDiagnostics_=false;
-        dev_=nullptr;vulkan_=false;direct_={};denoise_={};pbr_={};pbrDenoise_={};marker_={};
-        lightBuffer_={};clusterBuffer_={};indexBuffer_={};
+        dev_=nullptr;direct_={};denoise_={};pbr_={};pbrDenoise_={};marker_={};
+        lightBuffer_={};clusterBuffer_={};
         triangleBuffer_={};nodeBuffer_={};
         casterExpand_={};casterRefit_={};pbrCaster_={};pbrAlpha_={};pbrAlphaCaster_={};pbrRelief_={};pbrReliefCaster_={};pbrTerrainRelief_={};pbrTerrainReliefCaster_={};gpuCasterStamp_={};alphaStamp_={};reliefGeometry_=false;terrainReliefGeometry_=false;
         clusterCasterScan_={};clusterCasterExpand_={};
@@ -219,7 +213,6 @@ public:
     // with the frame seed). At 2 every light is still shaded per pixel; only the visibility of the
     // shadow-casting lights is shared, as a luminance-weighted ratio filtered by eye-distance agreement,
     // and pixels with no agreeing neighbour trace their own rays. About a quarter of the shadow rays.
-    // Metal: the material (GGX) receiver path; Vulkan: both paths.
     void setExactShadowDownsample(uint32_t factor){exactShadowDownsample_=factor>=2u?2u:1u;}
     uint32_t exactShadowDownsample() const{return exactShadowDownsample_;}
     bool confirmedShaded() const{return historyValid_ && confirmedShaded_;}
@@ -283,7 +276,7 @@ public:
     bool stageVirtualShadowPacket(const LumaVsmGpuPacket& packet){
         revokeVirtualShadowPacket();
         if(!ready()||!sourcesReady_||!geometryReady_)return false;
-        if(!vsmShadowUpload_.publish(*dev_,packet,sourcePacket_,geometryRevision_,vulkan_,vsmDiagnostics_))return false;
+        if(!vsmShadowUpload_.publish(*dev_,packet,sourcePacket_,geometryRevision_,vsmDiagnostics_))return false;
         // An older ray or map result must not be composed while this view
         // waits for a new direct dispatch (including busy/resize refusal).
         invalidateHistory();return true;
@@ -315,28 +308,16 @@ public:
                              sizeof(LumaGpuLight),
                              packet.lights.empty()?nullptr:packet.lights.data());
         if(!lights.valid())return false;
-        // Vulkan has four buffer bindings: candidates follow the cells there.
-        std::vector<uint8_t> packed;
-        if(vulkan_) {
-            const size_t cellBytes=packet.cells.size()*sizeof(LumaGpuClusterEntry);
-            const size_t refBytes=packet.candidateIndices.size()*sizeof(uint32_t);
-            packed.assign(cellBytes+(refBytes+15)/16*16,0);
-            std::memcpy(packed.data(),packet.cells.data(),cellBytes);
-            if(refBytes)std::memcpy(packed.data()+cellBytes,packet.candidateIndices.data(),refBytes);
-        }
-        auto cells=vulkan_?allocate(packed.size(),packed.data()):
-            allocate(std::max<size_t>(1,packet.cells.size())*
-                     sizeof(LumaGpuClusterEntry),packet.cells.data());
+        // The kernels have four buffer bindings: candidates follow the cells.
+        const size_t cellBytes=packet.cells.size()*sizeof(LumaGpuClusterEntry);
+        const size_t refBytes=packet.candidateIndices.size()*sizeof(uint32_t);
+        std::vector<uint8_t> packed(cellBytes+(refBytes+15)/16*16,0);
+        std::memcpy(packed.data(),packet.cells.data(),cellBytes);
+        if(refBytes)std::memcpy(packed.data()+cellBytes,packet.candidateIndices.data(),refBytes);
+        const auto cells=allocate(packed.size(),packed.data());
         if(!cells.valid()){dev_->destroyBuffer(lights);return false;}
-        auto indices=allocate(std::max<size_t>(1,packet.candidateIndices.size())*
-                              sizeof(uint32_t),
-                              packet.candidateIndices.empty()?nullptr:packet.candidateIndices.data());
-        if(!indices.valid()){
-            dev_->destroyBuffer(lights);dev_->destroyBuffer(cells);return false;
-        }
         dev_->destroyBuffer(lightBuffer_);dev_->destroyBuffer(clusterBuffer_);
-        dev_->destroyBuffer(indexBuffer_);
-        lightBuffer_=lights;clusterBuffer_=cells;indexBuffer_=indices;
+        lightBuffer_=lights;clusterBuffer_=cells;
         vsmShadowUpload_.revoke();
         sourcePacket_=std::move(staged);
         {
@@ -479,8 +460,8 @@ private:
         }
         const size_t extra=terrain?terrain->nodes().size():relief?fixedRelief->nodes().size():alpha?alpha->nodes().size():0;
         GiGpuCasterStatusTail tail{topology.nodes.size(),0};
-        if(vulkan_&&!giGpuCasterStatusTail(topology.nodes.size(),sizeof(GiGpuBvhNode),
-                                         offsetof(GiGpuBvhNode,meta),tail))return false;
+        if(!giGpuCasterStatusTail(topology.nodes.size(),sizeof(GiGpuBvhNode),
+                                  offsetof(GiGpuBvhNode,meta),tail))return false;
         if(!pagedGeometry_.publishGpuRefit(*dev_,count,tail.physicalNodes,
                 [&](gfx::BufferHandle tri,gfx::BufferHandle nodes,gfx::BufferHandle status){
                     // The owner thread keeps these bindings frozen, but
@@ -517,8 +498,7 @@ public:
         try{
             auto packet=LumaGpuAlphaPacket::build(snapshot);
             if(!packet)return false;
-            if(!pbrAlpha_.valid())pbrAlpha_=dev_->createCompute({NEMI_MSL_LUMAWEAVE_SCREEN_PBR_ALPHA,
-                luma_vk::kDirectPbrAlpha,"Luma UV-aware checked direct GGX"});
+            if(!pbrAlpha_.valid())pbrAlpha_=compute::createPipeline(*dev_,compute::luma_direct::directAlpha(),"Luma UV-aware checked direct GGX");
             const auto nodes=uint32_t(packet->logicalNodes());
             if(!pbrAlpha_.valid()||!pagedGeometry_.publishAlpha(*dev_,std::move(*packet)))return false;
             alphaStamp_=stamp;gpuCasterStamp_={};reliefGeometry_=false;terrainReliefGeometry_=false;pagedGeometryActive_=true;geometryReady_=true;
@@ -539,8 +519,7 @@ public:
         const GiGpuCasterFrameStamp stamp{dev_->frameSerial(),dev_->gpuSubmissionFence(),sceneToken,revision};
         if(!stamp.valid())return false;
         try{
-            if(!pbrRelief_.valid())pbrRelief_=dev_->createCompute({NEMI_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF,
-                luma_vk::kDirectPbrRelief,"Luma ALR2 checked direct GGX"});
+            if(!pbrRelief_.valid())pbrRelief_=compute::createPipeline(*dev_,compute::luma_direct::directRelief(),"Luma ALR2 checked direct GGX");
             if(!pbrRelief_.valid())return false;
             auto packet=LumaGpuReliefPacket::build(*dev_,snapshot,bindings);
             if(!packet)return false;
@@ -650,7 +629,7 @@ public:
         p.control={nodeCount_,frameSeed,width_,dev_->info().clipDepthZeroToOne?1u:0u};
         const bool shaded=surface.complete() && pbrAvailable();
         const auto vsm=virtualShadowBinding();
-        const bool eligibleHybrid=!gpuCaster&&!alpha&&vsm.valid()&&(!vulkan_||vsm.wordBase);
+        const bool eligibleHybrid=!gpuCaster&&!alpha&&vsm.valid()&&vsm.wordBase;
         bool counted=eligibleHybrid&&vsm.counterWord!=0;
         auto hybridPipe=eligibleHybrid?ensureVirtualShadowPipeline(shaded,counted):gfx::ComputeHandle{};
         // Optional diagnostics must not remove the ordinary hybrid path.
@@ -658,7 +637,7 @@ public:
             counted=false;hybridPipe=ensureVirtualShadowPipeline(shaded,false);
         }
         bool hybrid=hybridPipe.valid();
-        if(hybrid){invalidateHistory();p.prevEye.x=float(vsm.wordBase);p.prevEye.y=float(vsm.counterWord);}
+        if(hybrid){invalidateHistory();p.sizes[2]=vsm.wordBase;p.sizes[3]=vsm.counterWord;}
         // A diffuse history is not compatible with a newly material-reflected
         // GGX output, nor vice versa. Never reproject across mode switches.
         if(gpuCaster||alpha||(historyValid_ && confirmedShaded_!=shaded))historyValid_=false;
@@ -666,49 +645,36 @@ public:
         const auto triangles=pagedGeometryActive_?pagedGeometry_.triangles():triangleBuffer_;
         const auto nodes=pagedGeometryActive_?pagedGeometry_.nodes():nodeBuffer_;
         if(pagedGeometryActive_)pagedGeometry_.markRead(*dev_);
+        gfx::BufferInfo nodeInfo{},triangleInfo{};
+        if(!dev_->bufferInfo(nodes,nodeInfo)||!dev_->bufferInfo(triangles,triangleInfo))return result;
+        p.sizes[0]=uint32_t(nodeInfo.logicalBytes/sizeof(GiGpuBvhNode));
+        p.sizes[1]=uint32_t(triangleInfo.logicalBytes/sizeof(GiGpuBvhTri));
+        // Metal has one row of texture slots: written ones come first there.
+        const bool onMetal=dev_->info().backend==gfx::Backend::Metal;
         // limits.y is free in the screen kernels: the Exact shadow mode (0 per pixel, 1 ratio pass, 2 split).
         const bool splitShadows=exact && !hybrid && !gpuCaster && !alpha && exactShadowDownsample_==2u && nodeCount_>0u &&
-                                worstShadowCasters_>0u && ratio_[0].valid() && ratio_[1].valid() && (shaded || vulkan_);
+                                worstShadowCasters_>0u && ratio_[0].valid() && ratio_[1].valid();
         p.grid.limits[1]=splitShadows?2u:0u;
         auto encodeDirect=[&](const ScreenParams& params,gfx::TextureHandle out,gfx::TextureHandle ratioIn,
                               uint32_t count)->bool {
             if(!dev_->beginCompute(hybrid?hybridPipe:alpha?checkedPipeline:gpuCaster?pbrCaster_:shaded?pbr_:direct_))return false;
-            bool encoded=false;
             dev_->setComputeUniforms(&params,sizeof(params));
-            if(vulkan_) {
-                // Storage image 0; sampled 0.. = bindings 4..; buffers 0..3 = 12..15.
-                dev_->setComputeBuffer(0,lightBuffer_);
-                dev_->setComputeBuffer(1,hybrid?vsm.sidecar:clusterBuffer_);
-                dev_->setComputeBuffer(2,triangles);
-                dev_->setComputeBuffer(3,nodes);
-                dev_->setComputeTexture(0,sceneDepth);
-                if(shaded) {
-                    dev_->setComputeTexture(1,surface.material);
-                    dev_->setComputeTexture(2,surface.normalRoughness);
-                    dev_->setComputeTexture(3,surface.depth);
-                }
-                dev_->setComputeTexture(4,ratioIn);
-                if(hybrid){dev_->setComputeTexture(5,vsm.atlas);dev_->setComputeTexture(6,vsm.table);}
-                encoded=dev_->bindComputeStorageTexture(0,out) && dev_->dispatchChecked(count);
-            } else {
-                dev_->setComputeBuffer(0,lightBuffer_);
-                dev_->setComputeBuffer(1,clusterBuffer_);
-                dev_->setComputeBuffer(2,indexBuffer_);
-                dev_->setComputeBuffer(3,triangles);
-                dev_->setComputeBuffer(4,nodes);
-                if(gpuCaster)dev_->setComputeBuffer(5,pagedGeometry_.status());
-                if(hybrid){dev_->setComputeBuffer(6,vsm.sidecar);dev_->setComputeTexture(6,vsm.atlas);dev_->setComputeTexture(7,vsm.table);}
-                dev_->setComputeTexture(0,out);
-                dev_->setComputeTexture(1,sceneDepth);
-                if(shaded) {
-                    dev_->setComputeTexture(2,surface.material);
-                    dev_->setComputeTexture(3,surface.normalRoughness);
-                    dev_->setComputeTexture(4,surface.depth);
-                    dev_->setComputeTexture(5,ratioIn);
-                }
-                dev_->dispatch(count);
-                encoded=dev_->computeDispatchSucceeded();
+            dev_->setComputeBuffer(0,lightBuffer_);
+            dev_->setComputeBuffer(1,hybrid?vsm.sidecar:clusterBuffer_);
+            dev_->setComputeBuffer(2,triangles);
+            dev_->setComputeBuffer(3,nodes);
+            const auto texture=[&](uint32_t k,gfx::TextureHandle t){
+                dev_->setComputeTexture(int(compute::luma_direct::direct().textureSlot(onMetal,k)),t);
+            };
+            texture(0,sceneDepth);
+            if(shaded) {
+                texture(1,surface.material);
+                texture(2,surface.normalRoughness);
+                texture(3,surface.depth);
             }
+            texture(4,ratioIn);
+            if(hybrid){texture(5,vsm.atlas);texture(6,vsm.table);}
+            const bool encoded=dev_->bindComputeStorageTexture(0,out) && dev_->dispatchChecked(count);
             dev_->endCompute();
             return encoded;
         };
@@ -745,7 +711,7 @@ public:
         // The second ordered dispatch overwrites every logical output pixel;
         // never reuse a partial hybrid image or enable shadow-ratio history.
         if(!directEncoded&&hybrid&&dev_->gpuHealthy()){
-            hybrid=false;p.prevEye={};p.grid.limits[1]=0;
+            hybrid=false;p.sizes[2]=p.sizes[3]=0;p.grid.limits[1]=0;
             directEncoded=encodeDirect(p,raw_,ratio_[ratioRead].valid()?ratio_[ratioRead]:raw_,uint32_t(pixels));
         }
 
@@ -768,30 +734,19 @@ public:
             queueFence(currentVP,eye,confirmedIndex_,false);
             return result;
         }
-        bool denoiseEncoded=false;
         dev_->setComputeUniforms(&denoise,sizeof(denoise));
-        if(vulkan_) {
-            dev_->setComputeTexture(0,raw_);
-            dev_->setComputeTexture(1,filtered_[confirmedIndex_]);
-            dev_->setComputeTexture(2,normalDepth_[confirmedIndex_]);
-            dev_->setComputeTexture(3,sceneDepth);
-            if(shaded)dev_->setComputeTexture(4,surface.normalRoughness);
-            dev_->setComputeTexture(5,velocityInput);
-            denoiseEncoded=dev_->bindComputeStorageTexture(0,filtered_[dst]) &&
-                           dev_->bindComputeStorageTexture(1,normalDepth_[dst]) &&
-                           dev_->dispatchChecked(uint32_t(pixels));
-        } else {
-            dev_->setComputeTexture(0,filtered_[dst]);
-            dev_->setComputeTexture(1,normalDepth_[dst]);
-            dev_->setComputeTexture(2,raw_);
-            dev_->setComputeTexture(3,filtered_[confirmedIndex_]);
-            dev_->setComputeTexture(4,normalDepth_[confirmedIndex_]);
-            dev_->setComputeTexture(5,sceneDepth);
-            if(shaded)dev_->setComputeTexture(6,surface.normalRoughness);
-            dev_->setComputeTexture(7,velocityInput);
-            dev_->dispatch(uint32_t(pixels));
-            denoiseEncoded=dev_->computeDispatchSucceeded();
-        }
+        const auto texture=[&](uint32_t k,gfx::TextureHandle t){
+            dev_->setComputeTexture(int(compute::luma_denoise::denoise().textureSlot(onMetal,k)),t);
+        };
+        texture(0,raw_);
+        texture(1,filtered_[confirmedIndex_]);
+        texture(2,normalDepth_[confirmedIndex_]);
+        texture(3,sceneDepth);
+        if(shaded)texture(4,surface.normalRoughness);
+        texture(5,velocityInput);
+        const bool denoiseEncoded=dev_->bindComputeStorageTexture(0,filtered_[dst]) &&
+                                  dev_->bindComputeStorageTexture(1,normalDepth_[dst]) &&
+                                  dev_->dispatchChecked(uint32_t(pixels));
         dev_->endCompute();
         if(!denoiseEncoded) { queueFence(currentVP,eye,confirmedIndex_,false);return result; }
 
@@ -900,34 +855,29 @@ private:
         const size_t i=(shaded?1:0)+(diagnostics?2:0);
         if(vsmAttempted_[i])return vsmDirect_[i];
         vsmAttempted_[i]=true;
-        const auto m=luma_vsm_kernel::metal(shaded,diagnostics),g=luma_vsm_kernel::glsl(shaded,diagnostics);
-        if(m.empty()||g.empty())return {};
-        gfx::ComputeDesc desc;desc.msl=m.c_str();desc.glsl=g.c_str();
-        desc.label=shaded?"Luma VSM hybrid GGX":"Luma VSM hybrid diffuse";
-        vsmDirect_[i]=dev_->createCompute(desc);return vsmDirect_[i];
+        namespace k=compute::luma_direct;
+        const auto kernel=shaded?(diagnostics?k::directShadedMapsCounted():k::directShadedMaps()):
+                                 (diagnostics?k::directMapsCounted():k::directMaps());
+        return vsmDirect_[i]=compute::createPipeline(*dev_,kernel,shaded?"Luma VSM hybrid GGX":"Luma VSM hybrid diffuse");
     }
     bool ensureTerrainReliefPipeline(bool status){
         auto& handle=status?pbrTerrainReliefCaster_:pbrTerrainRelief_;
         if(handle.valid())return true;
         if(!pbrAvailable()||(status&&!gpuCasterGeometrySupported()))return false;
-        handle=dev_->createCompute({
-            status?NEMI_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF_STATUS:NEMI_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF,
-            status?luma_vk::kDirectPbrTerrainReliefStatus:luma_vk::kDirectPbrTerrainRelief,
-            status?"Luma ALR3 status-gated direct GGX":"Luma ALR3 checked direct GGX"});
+        handle=compute::createPipeline(*dev_,status?compute::luma_direct::directTerrainStatus():compute::luma_direct::directTerrain(),
+            status?"Luma ALR3 status-gated direct GGX":"Luma ALR3 checked direct GGX");
         return handle.valid();
     }
     bool ensureReliefCasterPipeline(){
         if(pbrReliefCaster_.valid())return true;
         if(!gpuCasterGeometrySupported())return false;
-        pbrReliefCaster_=dev_->createCompute({NEMI_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF_STATUS,
-            luma_vk::kDirectPbrReliefStatus,"Luma ALR2 status-gated direct GGX"});
+        pbrReliefCaster_=compute::createPipeline(*dev_,compute::luma_direct::directReliefStatus(),"Luma ALR2 status-gated direct GGX");
         return pbrReliefCaster_.valid();
     }
     bool ensureAlphaCasterPipeline(){
         if(pbrAlphaCaster_.valid())return true;
         if(!gpuCasterGeometrySupported())return false;
-        pbrAlphaCaster_=dev_->createCompute({NEMI_MSL_LUMAWEAVE_SCREEN_PBR_ALPHA_STATUS,
-            luma_vk::kDirectPbrAlphaStatus,"Luma UV-aware status-gated direct GGX"});
+        pbrAlphaCaster_=compute::createPipeline(*dev_,compute::luma_direct::directAlphaStatus(),"Luma UV-aware status-gated direct GGX");
         return pbrAlphaCaster_.valid();
     }
     bool ensureGpuCasterPipelines(){
@@ -935,8 +885,7 @@ private:
         if(!gpuCasterGeometrySupported())return false;
         const auto expand=compute::createPipeline(*dev_,compute::ray_casters::fromVertices(),"Luma GPU caster expansion");
         const auto refit=compute::createPipeline(*dev_,compute::ray_casters::refit(),"Luma GPU caster refit");
-        const auto pbr=dev_->createCompute({NEMI_MSL_LUMAWEAVE_SCREEN_PBR_STATUS,luma_vk::kDirectPbrStatus,
-                                            "Luma GPU status-gated direct GGX"});
+        const auto pbr=compute::createPipeline(*dev_,compute::luma_direct::directShadedStatus(),"Luma GPU status-gated direct GGX");
         if(!expand.valid()||!refit.valid()||!pbr.valid()){
             for(auto h:{expand,refit,pbr})if(h.valid())dev_->destroyCompute(h);
             return false;
@@ -1029,7 +978,7 @@ private:
     }
 
     gfx::Device* dev_=nullptr;
-    bool vulkan_=false,queueOrdered_=false;
+    bool queueOrdered_=false;
     gfx::ComputeHandle direct_{},denoise_{},pbr_{},pbrDenoise_{};
     std::array<gfx::ComputeHandle,4> vsmDirect_{};
     std::array<bool,4> vsmAttempted_{};
@@ -1044,7 +993,7 @@ private:
     mat4 ratioVP_{};float3 ratioEye_{};
     uint32_t exactShadowDownsample_=1;
     gfx::BufferHandle marker_{},lightBuffer_{},clusterBuffer_{},
-                      indexBuffer_{},triangleBuffer_{},nodeBuffer_{};
+                      triangleBuffer_{},nodeBuffer_{};
     LumaWeavePagedGeometryUpload pagedGeometry_;
     bool pagedGeometryActive_=false;
     LumaGpuInputPacket sourcePacket_;

@@ -41,6 +41,7 @@ struct FakeDevice: gfx::Device {
     gfx::ComputeHandle createCompute(const gfx::ComputeDesc&)override{return computeEnabled?gfx::ComputeHandle{next++}:gfx::ComputeHandle{};}
     bool beginCompute(gfx::ComputeHandle)override{inCompute=inFrame;return inCompute;}
     void dispatch(uint32_t,uint32_t)override{if(!inCompute)throw std::runtime_error("compute outside frame");++dispatchCount;}
+    bool bindComputeStorageTexture(int,gfx::TextureHandle t)override{return inCompute&&textures.count(t.id)!=0;}
     void endCompute()override{inCompute=false;}
     bool readBuffer(gfx::BufferHandle h,void* p,size_t size)override{if(inFrame||size>buffers.at(h.id).size())return false;std::memcpy(p,buffers.at(h.id).data(),size);return true;}
     void beginPass(const gfx::PassDesc&)override{}void endPass()override{}

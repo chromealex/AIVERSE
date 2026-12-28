@@ -1,0 +1,93 @@
+// The light of LumaWeave without its noise: a mean of the nine pixels around on the same surface, then of the picture before where that
+// shows the same place (LumaWeaveScreenMetal::DenoiseParams).
+// shaders.py: denoise_shaded = denoise: shaded
+use luma_screen as screen
+
+const SHADED = feature("shaded") // there is a picture of normals
+
+struct Params {
+	now: screen.Screen
+	before: mat4
+	history: vec4 // 1 if there is any, how much of it, how alike normals have to be, how alike depth
+	spatial: vec4 // depth of pixels that belong together, how far history can be from now, less than 0: only copy, 1 if there is velocity
+}
+
+@compute(64)
+fn denoise(@builtin(global_invocation_id) id: uvec3, @format(rgba16float) result, result_normal: image2d, light, before, before_normal, depth, normals, velocity: texture2d, nearest_clamp: sampler, params: Params) {
+	if id.x>=params.now.limits.z { return }
+	let wide = int(params.now.size.x)
+	let high = int(params.now.size.y)
+	let at = ivec2(int(id.x)%wide, int(id.x)/wide)
+	let own = load(light, at)
+	let d = own.w
+	if d>=0.99999||d<=0.0 {
+		store(result, at, vec4(0.0))
+		store(result_normal, at, vec4(0.0))
+		return
+	}
+	let uv = (vec2(float(at.x), float(at.y))+vec2(0.5))/params.now.size.xy
+	let flipped = params.now.eye.w>0.5
+	let from_zero = params.now.control.w!=0
+	let place = screen.world_at(params.now.inverse, uv, d, from_zero)
+	let dx = vec2(1.0/max(params.now.size.z, 1.0), 0.0)
+	let dy = vec2(0.0, 1.0/max(params.now.size.w, 1.0))
+	let right = screen.world_at(params.now.inverse, clamp(uv+dx, vec2(0.0), vec2(1.0)), screen.depth_at(depth, nearest_clamp, uv+dx, flipped), from_zero)-place
+	let up = screen.world_at(params.now.inverse, clamp(uv+dy, vec2(0.0), vec2(1.0)), screen.depth_at(depth, nearest_clamp, uv+dy, flipped), from_zero)-place
+	var normal = screen.facing(cross(right, up), params.now.eye.xyz-place)
+	if SHADED {
+		let size_ = size(normals)
+		let there = screen.texture_uv(uv, flipped)*vec2(float(size_.x), float(size_.y))
+		let n = load(normals, ivec2(int(clamp(there.x, 0.0, float(size_.x-1))), int(clamp(there.y, 0.0, float(size_.y-1))))).xyz
+		if dot(n, n)>0.25 { normal = normalize(n) }
+	}
+	var colour = max(own.xyz, vec3(0.0))
+	if params.spatial.z>=0.0 {
+		let sigma = max(params.spatial.x, 0.000001)
+		var sum = 1.0
+		for i in 0..9 {
+			let x = i%3-1
+			let y = i/3-1
+			let c = ivec2(at.x+x, at.y+y)
+			if i==4||c.x<0||c.y<0||c.x>=wide||c.y>=high { continue }
+			let tap = load(light, c)
+			if tap.w<=0.0||tap.w>=0.99999 { continue }
+			let apart = abs(d-tap.w)
+			if apart>sigma*4.0 { continue }
+			let weight = exp(-apart*apart/(2.0*sigma*sigma))*select(0.55, 0.8, x==0||y==0)
+			colour += max(tap.xyz, vec3(0.0))*weight
+			sum += weight
+		}
+		colour = colour/sum
+		if params.history.x>0.5 {
+			let clip = params.before*vec4(place, 1.0)
+			// What moves is where its velocity says; how deep it was is not known.
+			var moved = false
+			var old_uv = vec2(0.0)
+			var old_depth = 0.0
+			if clip.w>0.00001 {
+				let ndc = clip.xyz/clip.w
+				old_uv = ndc.xy*0.5+vec2(0.5)
+				old_depth = select(ndc.z*0.5+0.5, ndc.z, from_zero)
+			}
+			if params.spatial.w>0.5 {
+				let v = sample_level(velocity, nearest_clamp, screen.texture_uv(uv, flipped), 0.0)
+				if v.z>0.5 {
+					moved = true
+					old_uv = uv-v.xy
+				}
+			}
+			let there = screen.texture_uv(old_uv, flipped)
+			if (clip.w>0.00001||moved)&&screen.within(there)&&(moved||old_depth>=0.0&&old_depth<=1.0) {
+				let c = ivec2(int(there.x*params.now.size.x), int(there.y*params.now.size.y))
+				let old = load(before, c)
+				let old_normal = load(before_normal, c)
+				if old.w>0.0&&old.w<0.99999&&(moved||abs(old_normal.w-old_depth)<=params.history.w)&&dot(normal, old_normal.xyz)>=params.history.z {
+					let far = (vec3(1.0)+colour)*params.spatial.y
+					colour = mix(colour, clamp(old.xyz, max(colour-far, vec3(0.0)), colour+far), clamp(params.history.y, 0.0, 0.95))
+				}
+			}
+		}
+	}
+	store(result, at, vec4(max(colour, vec3(0.0)), d))
+	store(result_normal, at, vec4(normal, d))
+}

@@ -212,7 +212,7 @@
     "engine/render/LumaWeaveShadowDiagnostics.h",
     "engine/render/LumaWeaveShadowGpuPacket.h",
     "engine/render/LumaWeaveShadowGpuUpload.h",
-    "engine/render/LumaWeaveShadowKernel.h",
+    "engine/compute/shaders/shadow_page.fdg",
     "engine/render/QualityGovernor.cpp",
     "engine/render/QualityGovernor.h",
     "engine/render/RenderLightingRuntime.h",

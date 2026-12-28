@@ -147,8 +147,8 @@ Many moving lights use Luma `quality:"exact"` (full resolution, all cluster cand
 shadow rays for `castsShadows` sources, passthrough denoise) with a bounded fitted cluster grid
 (`lumaFitClusterConfig`, `cellSize.w = 1`). `compose:"staticGrid"` keeps the baked static grid and
 lets Luma add disjoint dynamic sources; `region` limits Luma shadow geometry. Keep the Exact
-branches of the four direct kernels (LumaWeaveVulkanShaders.h, LumaWeaveFullscreenMetalShader.h,
-LumaWeavePbrMetalShader.h) and the two denoise passthroughs in step. Moving light data:
+branch of `engine/compute/shaders/luma_direct.fdg` and the passthrough of `luma_denoise.fdg`: one text gives
+the kernels of all backends. Moving light data:
 `LumaLightChoreography.h`. Handoff: `docs/handoffs/museum-corridor-2026-11-29.md`.
 ## Local reflection probes (2026-11-29, branch museum/probes)
 
@@ -439,7 +439,7 @@ The optional last `geometryRevision` argument of `requestLocalVsmLumaCasterPages
 
 ### Luma hybrid native direct variants (Stage 43)
 
-`LumaWeaveShadowKernel.h` generates opt-in diffuse and GGX compute variants from the existing direct shaders with checked unique anchors. Exact and stochastic accumulators multiply one visibility value; negative VSM visibility traces the existing BVH. Full 64-bit key and source ordinal checked; current atlas/table and sidecar borrowed in the same submission only. Metal uses buffer 6 and textures 6/7; Vulkan appends the sidecar after aligned CSR in a fenced immutable buffer, with sampled slots 5/6 (bindings 9/10), preserving four SSBOs. Hybrid frames disable temporal/ratio history and confirmed output reuse; ordinary fallback remains unchanged. Checked alpha, relief and GPU-refit stay ray-only. Explicit Off is implemented in the admitted hybrid variant but ray-only fallback still uses the original light ABI. Submission.virtualShadows reports encoded variant, not actual cache hits; route counters pending. CPU source assertions and native HDR route sentinel added, not executed. No automatic host activation or quality/performance claim.
+The features `maps` and `counted` of `engine/compute/shaders/luma_direct.fdg` give opt-in diffuse and GGX compute variants (`shadow_page.fdg` looks into the maps). Exact and stochastic accumulators multiply one visibility value; negative VSM visibility traces the existing BVH. Full 64-bit key and source ordinal checked; current atlas/table and sidecar borrowed in the same submission only. The sidecar follows the aligned CSR in a fenced immutable buffer on every backend, with sampled textures 5/6, preserving four storage buffers. Hybrid frames disable temporal/ratio history and confirmed output reuse; ordinary fallback remains unchanged. Checked alpha, relief and GPU-refit stay ray-only. Explicit Off is implemented in the admitted hybrid variant but ray-only fallback still uses the original light ABI. Submission.virtualShadows reports encoded variant, not actual cache hits; route counters pending. CPU source assertions and native HDR route sentinel added, not executed. No automatic host activation or quality/performance claim.
 
 
 ### Local shadow authoring and native hosts (Stage 44)

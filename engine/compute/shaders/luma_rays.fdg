@@ -1,0 +1,999 @@
+// The way of a ray through the triangles of LumaWeave (engine/render/GiGpuBvh.h), and where it really meets a surface that is not flat or
+// not whole: holes of a texture, relief from heights, grains, terrain of many materials. What it needs to know of the surfaces follows the
+// tree in the same buffer, as words (engine/render/LumaGpuAlphaPacket.h, LumaGpuReliefPacket.h, LumaTerrainReliefWire.h): the header at
+// node `head`, then 12 words for each triangle, then what they point to. The features say what of it a kernel knows.
+// shaders.py: distances_alpha = distances: alpha
+// shaders.py: distances_relief = distances: alpha relief
+// shaders.py: distances_relief_status = distances: alpha relief status
+// shaders.py: distances_terrain = distances: alpha relief terrain
+// shaders.py: distances_terrain_status = distances: alpha relief terrain status
+
+const ALPHA = feature("alpha") // holes and grains
+const RELIEF = feature("relief")
+const TERRAIN = feature("terrain")
+const STATUS = feature("status") // the GPU made the triangles: a node after the tree says whether they are complete
+
+const ALPHA_WORDS = 1095520328 // 'ALPH'
+const RELIEF_WORDS = 1095520818 // 'ALR2'
+const TERRAIN_WORDS = 1095520819 // 'ALR3'
+// The first word of a triangle, if it is not the number of its texture; here with all bits turned (~).
+const WHOLE = 0
+const GRAINS = 1
+const HEIGHTS = 2
+const GROUND = 3
+const ULPS = 0.0000002384185791015625
+
+struct Triangle {
+	a, b, c, albedo: vec4
+}
+
+struct Node {
+	low, high: vec4
+	info: uvec4 // left, right, first triangle, triangles: a leaf, if there are any
+}
+
+fn real(x: float) -> bool { return (bitcast_u32(x)&2147483647)<=2139095039 }
+
+fn real2(v: vec2) -> bool { return real(v.x)&&real(v.y) }
+
+fn real3(v: vec3) -> bool { return real(v.x)&&real(v.y)&&real(v.z) }
+
+fn real4(v: vec4) -> bool { return real2(v.xy)&&real2(v.zw) }
+
+fn largest(v: vec2) -> float { return max(abs(v.x), abs(v.y)) }
+
+fn inside(from, count, words: u32) -> bool { return from<=words&&count<=words-from }
+
+fn head_of(count: u32) -> u32 {
+	if STATUS { return count+1 }
+	return count
+}
+
+fn word(nodes: [Node], head, i: u32) -> u32 { return nodes[head+1+i/4].info[i%4] }
+
+fn number(nodes: [Node], head, i: u32) -> float { return bitcast_float(word(nodes, head, i)) }
+
+fn pair(nodes: [Node], head, i: u32) -> vec2 { return vec2(number(nodes, head, i), number(nodes, head, i+1)) }
+
+fn byte_of(nodes: [Node], head, base, i: u32) -> u32 { return (word(nodes, head, base+i/4)>>(8*(i%4)))&255 }
+
+fn wrapped(i, n: int, repeats: bool) -> int {
+	if !repeats { return clamp(i, 0, n-1) }
+	let m = i%n
+	return select(m, m+n, m<0)
+}
+
+fn texel(nodes: [Node], head, level: u32, x, y: int, flags: u32) -> float {
+	let wide = word(nodes, head, level)
+	let column = wrapped(x, int(wide), (flags&4)!=0)
+	let row = wrapped(y, int(word(nodes, head, level+1)), (flags&8)!=0)
+	return float(byte_of(nodes, head, word(nodes, head, level+2), u32(row)*wide+u32(column)))*(1.0/255.0)
+}
+
+fn picture(nodes: [Node], head, level: u32, uv: vec2, flags: u32) -> float {
+	let at = vec2(select(clamp(uv.x, 0.0, 1.0), uv.x-floor(uv.x), (flags&4)!=0), select(clamp(uv.y, 0.0, 1.0), uv.y-floor(uv.y), (flags&8)!=0))
+	let place = at*vec2(float(word(nodes, head, level)), float(word(nodes, head, level+1)))
+	if (flags&3)==0 { return texel(nodes, head, level, int(floor(place.x)), int(floor(place.y)), flags) }
+	let low = floor(place-vec2(0.5))
+	let f = place-vec2(0.5)-low
+	let x = int(low.x)
+	let y = int(low.y)
+	let upper = mix(texel(nodes, head, level, x, y, flags), texel(nodes, head, level, x+1, y, flags), f.x)
+	return mix(upper, mix(texel(nodes, head, level, x, y+1, flags), texel(nodes, head, level, x+1, y+1, flags), f.x), f.y)
+}
+
+// How wide the ray is at a hit: from half a pixel at the surface to the size of the light.
+fn wide_at(cone: vec2, hit, limit: float) -> float { return mix(cone.x, cone.y, clamp(hit/max(limit, 0.000001), 0.0, 1.0)) }
+
+// The level of a texture for a ray of that width.
+fn level_of(e1, e2, way: vec3, du, dv, size: vec2, hit, limit: float, cone: vec2) -> float {
+	let n = cross(e1, e2)
+	let n2 = dot(n, n)
+	if n2<=0.00000000000000000001 { return 0.0 }
+	let gu = (cross(e2, n)*du.x+cross(n, e1)*dv.x)/n2
+	let gv = (cross(e2, n)*du.y+cross(n, e1)*dv.y)/n2
+	let slant = max(abs(dot(n, way))/sqrt(n2), 0.1)
+	let rho = wide_at(vec2(max(cone.x, 0.0), max(cone.y, 0.0)), hit, limit)*2.0*max(length(gu)*size.x, length(gv)*size.y)/slant
+	if !real(rho) { return 32.0 }
+	return log2(max(1.0, rho))
+}
+
+// Whether the surface is there: the alpha of its texture against the limit.
+fn there(nodes: [Node], head, triangle: u32, u, v, hit, limit: float, cone: vec2, e1, e2, way: vec3) -> bool {
+	let info = nodes[head].info
+	if triangle>=info.y { return false }
+	let at = triangle*12
+	let image = word(nodes, head, at)
+	if ~image==WHOLE||~image==GRAINS||TERRAIN&&~image==GROUND||RELIEF&&~image==HEIGHTS { return true }
+	if image>=info.z { return false }
+	let about = info.y*12+image*4
+	let levels = word(nodes, head, about)
+	let count = word(nodes, head, about+1)
+	let flags = word(nodes, head, about+2)
+	let a = pair(nodes, head, at+1)
+	let b = pair(nodes, head, at+3)
+	let c = pair(nodes, head, at+5)
+	let uv = a*(1.0-u-v)+b*u+c*v
+	let own = clamp(number(nodes, head, at+7)*(1.0-u-v)+number(nodes, head, at+8)*u+number(nodes, head, at+9)*v, 0.0, 1.0)
+	var level = 0.0
+	if (flags&3)==2&&count>1 {
+		let size = vec2(float(word(nodes, head, levels)), float(word(nodes, head, levels+1)))
+		level = clamp(level_of(e1, e2, way, b-a, c-a, size, hit, limit, cone), 0.0, float(count-1))
+	}
+	let low = u32(floor(level))
+	let high = min(low+1, count-1)
+	var alpha = picture(nodes, head, levels+low*4, uv, flags)
+	if high!=low { alpha = mix(alpha, picture(nodes, head, levels+high*4, uv, flags), level-float(low)) }
+	return alpha*own*number(nodes, head, at+10)>=number(nodes, head, at+11)
+}
+
+fn mixed(a: u32) -> u32 {
+	var x = a
+	x = (x^(x>>16))*2146121005
+	x = (x^(x>>15))*2221713035
+	return x^(x>>16)
+}
+
+fn random(seed: u32, cell: ivec2, channel: u32) -> float {
+	let h = mixed(seed^mixed(u32(cell.x))^mixed(u32(cell.y)^2839729435)^mixed(channel))
+	return float(h>>8)*(1.0/16777215.0)
+}
+
+// The axes of the texture on the triangle, if its scale is right: metres along u and v.
+value struct Axes {
+	u, v: vec3
+	ok: bool
+}
+
+fn axes(e1, e2: vec3, du, dv: vec2, normal: vec3) -> Axes {
+	let none = Axes { u: vec3(0.0), v: vec3(0.0), ok: false }
+	let area = du.x*dv.y-du.y*dv.x
+	if !real(area)||abs(area)<max(length(du)*length(dv), 0.000000000000000000000000000001)*0.0001 { return none }
+	let across = (e1*dv.y-e2*du.y)/area
+	let along = (e2*du.x-e1*dv.x)/area
+	if !real3(across)||!real3(along)||abs(dot(across, across)-1.0)>0.02||abs(dot(along, along)-1.0)>0.02||abs(dot(across, along))>0.02 { return none }
+	let u = normalize(across)
+	let v = normalize(along-u*dot(u, along))
+	if abs(dot(normalize(cross(u, v)), normal))<0.995 { return none }
+	return Axes { u: u, v: v, ok: true }
+}
+
+// A ray that meets a triangle of a surface with a relief: the way back out of the surface by the axes of its texture.
+value struct Meeting {
+	way: vec3
+	uv: vec2 // in metres, or in cells where the caller wants that
+	ok: bool
+}
+
+fn meeting(nodes: [Node], head, at: u32, u, v: float, scale: vec2, e1, e2, way: vec3) -> Meeting {
+	let none = Meeting { way: vec3(0.0), uv: vec2(0.0), ok: false }
+	let a = pair(nodes, head, at+1)
+	let b = pair(nodes, head, at+3)
+	let c = pair(nodes, head, at+5)
+	let face = cross(e1, e2)
+	let n2 = dot(face, face)
+	if !real(n2)||!(n2>0.00000000000000000001) { return none }
+	let normal = face/sqrt(n2)
+	let by = axes(e1, e2, (b-a)*scale, (c-a)*scale, normal)
+	if !by.ok { return none }
+	let back = vec3(dot(-way, by.u), dot(-way, by.v), dot(-way, normal))
+	if !real3(back)||back.z<0.6||abs(dot(back, back)-1.0)>0.001 { return none }
+	return Meeting { way: back, uv: a*(1.0-u-v)+b*u+c*v, ok: true }
+}
+
+// Heights of a texture and, if `mode` is 1, grains that stand on them.
+value struct Heights {
+	encoding, wide, high, data, mode, seed: u32
+	metric: vec2 // metres of the texture
+	bound, cell, small, large, grain, aspect, density: float
+	ok: bool
+}
+
+fn no_heights() -> Heights {
+	return Heights { encoding: 0, wide: 0, high: 0, data: 0, mode: 0, seed: 0, metric: vec2(0.0), bound: 0.0, cell: 0.0, small: 0.0, large: 0.0, grain: 0.0, aspect: 0.0, density: 0.0, ok: false }
+}
+
+fn right_metric(m: vec2) -> bool { return real2(m)&&m.x>=0.00001&&m.y>=0.00001&&m.x<=10000.0&&m.y<=10000.0 }
+
+fn right_grains(d: Heights) -> bool {
+	return real4(vec4(d.cell, d.small, d.large, d.grain))&&real2(vec2(d.aspect, d.density))&&d.cell>=0.000001&&d.cell<=1000.0&&d.small>0.0&&d.large>=d.small&&d.large<=d.cell&&d.grain>0.0&&d.aspect>0.0&&d.aspect<=1.0&&d.density>0.0&&d.density<=1.0
+}
+
+fn heights_at(nodes: [Node], head, at: u32) -> Heights {
+	var d = no_heights()
+	let words = nodes[head].info.w
+	if !inside(at, 16, words) { return d }
+	d.encoding = word(nodes, head, at)
+	d.wide = word(nodes, head, at+1)
+	d.high = word(nodes, head, at+2)
+	d.data = word(nodes, head, at+3)
+	d.metric = pair(nodes, head, at+4)
+	d.bound = number(nodes, head, at+6)
+	d.mode = word(nodes, head, at+7)
+	if d.encoding>1||d.mode>1||d.wide<2||d.high<2||d.wide>512||d.high>512 { return d }
+	if !right_metric(d.metric)||!real(d.bound)||!(d.bound>0.0)||d.bound>10.0 { return d }
+	let bytes = d.wide*d.high*(d.encoding+1)
+	if word(nodes, head, at+15)!=bytes||!inside(d.data, (bytes+3)/4, words) { return d }
+	d.seed = word(nodes, head, at+8)
+	d.cell = number(nodes, head, at+9)
+	d.small = number(nodes, head, at+10)
+	d.large = number(nodes, head, at+11)
+	d.grain = number(nodes, head, at+12)
+	d.aspect = number(nodes, head, at+13)
+	d.density = number(nodes, head, at+14)
+	d.ok = d.mode==0||right_grains(d)&&min(d.grain, d.bound)<=0.5*d.cell
+	return d
+}
+
+fn height(nodes: [Node], head: u32, d: Heights, x, y: int) -> float {
+	let i = (u32(wrapped(y, int(d.high), true))*d.wide+u32(wrapped(x, int(d.wide), true)))*(d.encoding+1)
+	let first = byte_of(nodes, head, d.data, i)
+	if d.encoding==0 { return clamp((float(first)*(1.0/255.0)*2.0-1.0)*d.bound, -d.bound, d.bound) }
+	let code = int((first<<8)|byte_of(nodes, head, d.data, i+1))-32768
+	return clamp(float(clamp(code, -32767, 32767))*(d.bound/32767.0), -d.bound, d.bound)
+}
+
+fn smooth_height(nodes: [Node], head: u32, d: Heights, uv: vec2) -> float {
+	let place = fract(uv)*vec2(float(d.wide), float(d.high))-vec2(0.5)
+	let low = floor(place)
+	let f = place-low
+	let x = int(low.x)
+	let y = int(low.y)
+	let upper = mix(height(nodes, head, d, x, y), height(nodes, head, d, x+1, y), f.x)
+	return mix(upper, mix(height(nodes, head, d, x, y+1), height(nodes, head, d, x+1, y+1), f.x), f.y)
+}
+
+// The last root of a*r*r+b*r+c in the part of the ray from `start`, `step_` long, that ends before `farthest`; -1 if there is none.
+fn taken(r, start, step_, farthest: float) -> bool {
+	if !(r>=-0.00001&&r<=1.00001) { return false }
+	let t = start+clamp(r, 0.0, 1.0)*step_
+	return t>0.0&&t<farthest
+}
+
+fn last_root(a, b, c, start, step_, farthest: float) -> float {
+	let scale = max(abs(a), max(abs(b), abs(c)))
+	if !(scale>0.0) { return -1.0 }
+	let x = a/scale
+	let y = b/scale
+	let z = c/scale
+	if abs(x)<=0.0000001 {
+		if abs(y)<=0.0000001 { return -1.0 }
+		return select(-1.0, clamp(-z/y, 0.0, 1.0), taken(-z/y, start, step_, farthest))
+	}
+	let inner = y*y-4.0*x*z
+	if inner<0.0 { return -1.0 }
+	let s = sqrt(inner)
+	let q = -0.5*(y+select(s, -s, y<0.0))
+	let first = select(q/x, -y/(2.0*x), q==0.0)
+	let second = select(z/q, first, q==0.0)
+	var best = -1.0
+	if taken(first, start, step_, farthest) { best = clamp(first, 0.0, 1.0) }
+	if taken(second, start, step_, farthest) { best = max(best, clamp(second, 0.0, 1.0)) }
+	return best
+}
+
+// How far back the ray leaves the heights: the walk from cell to cell of their texture, each a bilinear patch. -1: more than 64 cells, so
+// nothing is known.
+fn out_of_heights(nodes: [Node], head: u32, d: Heights, uv: vec2, way: vec3, fade, farthest: float) -> float {
+	if !(fade>0.0) { return 0.0 }
+	let size = vec2(float(d.wide), float(d.high))
+	let speed = size/d.metric*way.xy
+	let from = fract(uv)*size-vec2(0.5)
+	let limit = min(d.bound*fade/way.z, farthest)
+	if !(limit>0.0)||!real2(speed) { return -1.0 }
+	var x = int(floor(from.x))
+	var y = int(floor(from.y))
+	if speed.x<0.0&&from.x==float(x) { x -= 1 }
+	if speed.y<0.0&&from.y==float(y) { y -= 1 }
+	var start = 0.0
+	var best = 0.0
+	for i in 0..64 {
+		let tx = select((float(x+select(0, 1, speed.x>0.0))-from.x)/speed.x, limit, speed.x==0.0)
+		let ty = select((float(y+select(0, 1, speed.y>0.0))-from.y)/speed.y, limit, speed.y==0.0)
+		let end = min(limit, min(tx, ty))
+		if !real(end)||end<start { return -1.0 }
+		let h = height(nodes, head, d, x, y)
+		let a = height(nodes, head, d, x+1, y)-h
+		let up = height(nodes, head, d, x, y+1)
+		let b = up-h
+		let c = height(nodes, head, d, x+1, y+1)-a-up
+		let part = end-start
+		if part>0.0 {
+			let f = from+speed*start-vec2(float(x), float(y))
+			let e = speed*part
+			let r = last_root(fade*c*e.x*e.y, fade*(a*e.x+b*e.y+c*(f.x*e.y+f.y*e.x))-way.z*part, fade*(h+a*f.x+b*f.y+c*f.x*f.y)-way.z*start, start, part, farthest)
+			if r>=0.0 {
+				let t = start+r*part
+				if t>best&&t<farthest { best = t }
+			}
+		}
+		if end>=limit { return best }
+		if tx<=end { x += select(-1, 1, speed.x>0.0) }
+		if ty<=end { y += select(-1, 1, speed.y>0.0) }
+		start = end
+	}
+	return -1.0
+}
+
+// How far a surface reaches over its triangle along the ray, and the grains that are still to be looked at.
+value struct Raised {
+	raised, most: float // metres; more than `most` is wrong
+	grains: bool
+	on_heights: bool // the grains stand on the heights, else on the plane
+	d: Heights
+	key: ivec2 // the cell of `lattice` 0
+	lattice, uv, across, along: vec2 // place in cells, place in the texture, and how the texture goes with metres of the two axes
+	way: vec3
+	print, fade, farthest: float
+}
+
+fn flat() -> Raised {
+	return Raised {
+		raised: 0.0,
+		most: 1000000000000000000000000000000.0,
+		grains: false,
+		on_heights: false,
+		d: no_heights(),
+		key: ivec2(0, 0),
+		lattice: vec2(0.0),
+		uv: vec2(0.0),
+		across: vec2(0.0),
+		along: vec2(0.0),
+		way: vec3(0.0),
+		print: 0.0,
+		fade: 0.0,
+		farthest: 0.0,
+	}
+}
+
+// Half ellipsoids, one in a cell (engine/render/MacroAnalytic.h). Those on heights are looked at only if all that the ray can meet are.
+fn with_grains(nodes: [Node], head: u32, s: Raised) -> float {
+	let d = s.d
+	let ground = s.raised
+	if !real2(s.lattice)||largest(s.lattice)>=1048576.0 { return ground }
+	let print = max(max(s.print/d.cell, largest(s.lattice)*ULPS), 0.00000001)
+	let tall = d.grain/d.cell*smoothstep(2.0, 8.0, d.large/d.cell/print)
+	if !(tall>0.000001) { return ground }
+	let corner = floor(s.lattice)
+	let part = s.lattice-corner
+	let total = d.bound/d.cell
+	let farthest = s.farthest/d.cell
+	var low = ivec2(-1, -1)
+	var wide = ivec2(3, 3)
+	if s.on_heights {
+		let sweep = s.way.xy*min(farthest, min(total, total*s.fade+tall)/s.way.z)
+		if !real2(sweep)||largest(sweep)>64.0 { return ground }
+		low = ivec2(int(floor(min(part.x, part.x+sweep.x)-0.5)), int(floor(min(part.y, part.y+sweep.y)-0.5)))
+		wide = ivec2(int(floor(max(part.x, part.x+sweep.x)+0.5))-low.x+1, int(floor(max(part.y, part.y+sweep.y)+0.5))-low.y+1)
+		if wide.x<=0||wide.y<=0||wide.x*wide.y>64 { return ground }
+	}
+	var best = ground/d.cell
+	for i in 0..wide.x*wide.y {
+		let x = low.x+i%wide.x
+		let y = low.y+i/wide.x
+		let key = ivec2(s.key.x+int(corner.x)+x, s.key.y+int(corner.y)+y)
+		if d.density<1.0&&random(d.seed, key, 0)>=d.density { continue }
+		let centre = vec2(float(x), float(y))+(vec2(0.35)+vec2(random(d.seed, key, 1), random(d.seed, key, 2))*0.3)-part
+		var z = 0.0
+		var h = tall
+		if s.on_heights {
+			if s.fade>0.0 {
+				let at = s.uv+(s.across*centre.x+s.along*centre.y)*d.cell
+				if !real2(at)||largest(at*vec2(float(d.wide), float(d.high)))>=1048576.0 { return ground }
+				let under = smooth_height(nodes, head, d, at)
+				if !real(under)||abs(under)>d.bound*(1.0+0.000001) { return ground }
+				z = clamp(under/d.cell*s.fade, -total, total)
+			}
+			h = min(tall, total-z)
+		}
+		if h<=0.000001||z+h<=0.0 { continue }
+		let ru = 0.5*(d.small+(d.large-d.small)*random(d.seed, key, 3))/d.cell
+		let rv = ru*(d.aspect+(1.0-d.aspect)*random(d.seed, key, 4))
+		if ru<=0.000001||rv<=0.000001 { continue }
+		let start = z/s.way.z
+		if start>=farthest { continue }
+		let q = vec3((s.way.xy*start-centre)/vec2(ru, rv), 0.0)
+		let e = s.way/vec3(ru, rv, h)
+		let a = dot(e, e)
+		let b = dot(q, e)
+		let inner = b*b-a*(dot(q, q)-1.0)
+		if !real(inner)||!(inner>=0.0&&a>0.0) { continue }
+		let more = (sqrt(inner)-b)/a
+		let t = start+more
+		if !real(t)||t<=best||t>=farthest||q.z+e.z*more<0.0 { continue }
+		if s.on_heights&&t*s.way.z>total*(1.0+0.000001) { continue }
+		best = t
+	}
+	return best*d.cell
+}
+
+// Grains on a plane.
+fn over_plane(nodes: [Node], head, triangle: u32, u, v, base, limit: float, cone: vec2, e1, e2, way: vec3) -> Raised {
+	var s = flat()
+	let at = triangle*12
+	if triangle>=nodes[head].info.y { return s }
+	let m = meeting(nodes, head, at, u, v, vec2(1.0), e1, e2, way)
+	if !m.ok { return s }
+	let profile = word(nodes, head, at+7)
+	s.d.seed = word(nodes, head, profile)
+	s.d.cell = number(nodes, head, profile+1)
+	s.d.small = number(nodes, head, profile+2)
+	s.d.large = number(nodes, head, profile+3)
+	s.d.grain = number(nodes, head, profile+4)
+	s.d.aspect = number(nodes, head, profile+5)
+	s.d.density = number(nodes, head, profile+6)
+	s.lattice = m.uv/s.d.cell
+	s.way = m.way
+	s.print = 2.0*wide_at(cone, base, limit)/m.way.z
+	s.farthest = base-0.001
+	s.grains = true
+	return s
+}
+
+fn over_heights(nodes: [Node], head, triangle: u32, u, v, base, limit: float, cone: vec2, e1, e2, way: vec3) -> Raised {
+	var s = flat()
+	let info = nodes[head].info
+	let at = triangle*12
+	if triangle>=info.y||!inside(at, 12, info.w)||~word(nodes, head, at)!=HEIGHTS { return s }
+	let d = heights_at(nodes, head, word(nodes, head, at+7))
+	if !d.ok { return s }
+	let m = meeting(nodes, head, at, u, v, d.metric, e1, e2, way)
+	if !m.ok { return s }
+	let size = vec2(float(d.wide), float(d.high))
+	if !real2(m.uv*size)||largest(m.uv*size)>=1048576.0 { return s }
+	let print = max(2.0*wide_at(cone, base, limit)/m.way.z, largest(m.uv*d.metric)*ULPS)
+	if !real(print)||print<0.0 { return s }
+	let fine = size/d.metric
+	let still = 1.0-smoothstep(0.25, 1.0, print*max(fine.x, fine.y))
+	let travel = abs(m.way.xy)*(d.bound*still/m.way.z)
+	var scale = 60.0/max(60.0, dot(travel, fine))
+	if d.mode==1 { scale = min(scale, 8.0*d.cell/max(8.0*d.cell, travel.x+travel.y)) }
+	s.farthest = base-0.001
+	if !(s.farthest>0.0) { return s }
+	s.fade = still*scale
+	s.raised = out_of_heights(nodes, head, d, m.uv, m.way, s.fade, s.farthest)
+	if s.raised<0.0 { return s }
+	s.most = 2.0*d.bound
+	s.grains = d.mode==1
+	s.on_heights = true
+	s.d = d
+	s.d.grain = min(d.grain, d.bound)
+	s.lattice = m.uv*d.metric/d.cell
+	s.uv = m.uv
+	s.across = vec2(1.0/d.metric.x, 0.0)
+	s.along = vec2(0.0, 1.0/d.metric.y)
+	s.way = m.way
+	s.print = print
+	return s
+}
+
+// The terrain: a grid of cells with up to two materials each (engine/render/LumaTerrainReliefWire.h).
+value struct Ground {
+	cells, side, spacing, used, slots, phases, flags, detail: u32
+	first, shown: ivec2
+	phase: vec2
+	strength, padding: float
+	ok: bool
+}
+
+value struct Slot {
+	d: Heights
+	flags, index, levels, level_count, detail: u32
+	slope, grain_phase: vec2
+	grain_key: ivec2
+	frequency, amplitude, bound, slope_metres, blend_slope, level: float
+	rows: vec4
+	phase: vec2
+	patch_: uvec2
+	ok: bool
+}
+
+fn far_cell(c: ivec2) -> bool { return c.x<-100000001||c.y<-100000001||c.x>100000001||c.y>100000001 }
+
+fn ground_at(nodes: [Node], head, at: u32) -> Ground {
+	var g = Ground { cells: 0, side: 0, spacing: 0, used: 0, slots: 0, phases: 0, flags: 0, detail: 0, first: ivec2(0, 0), shown: ivec2(0, 0), phase: vec2(0.0), strength: 0.0, padding: 0.0, ok: false }
+	let words = nodes[head].info.w
+	if !inside(at, 24, words)||word(nodes, head, at)!=1 { return g }
+	g.cells = word(nodes, head, at+1)
+	let count = word(nodes, head, at+2)
+	g.side = word(nodes, head, at+3)
+	g.first = ivec2(bitcast_int(word(nodes, head, at+4)), bitcast_int(word(nodes, head, at+5)))
+	g.spacing = word(nodes, head, at+6)
+	g.shown = ivec2(bitcast_int(word(nodes, head, at+7)), bitcast_int(word(nodes, head, at+8)))
+	g.phase = vec2(float(word(nodes, head, at+9)), float(word(nodes, head, at+10)))
+	g.used = word(nodes, head, at+12)
+	g.strength = number(nodes, head, at+13)
+	g.detail = word(nodes, head, at+14)
+	g.slots = word(nodes, head, at+15)
+	g.phases = word(nodes, head, at+18)
+	g.flags = word(nodes, head, at+21)
+	g.padding = number(nodes, head, at+22)
+	if g.side<8||g.side>1024||count!=g.side*g.side||g.spacing<10||g.spacing>100000||far_cell(g.first)||far_cell(g.shown) { return g }
+	if g.phase.x>=float(g.spacing)||g.phase.y>=float(g.spacing)||g.used==0||!real(g.strength)||g.strength<0.0||g.strength>8.0 { return g }
+	if g.detail<2||g.detail>3||g.flags>1||!real(g.padding)||g.padding<=0.0||g.padding>nodes[head].low.x||word(nodes, head, at+23)!=0 { return g }
+	if word(nodes, head, at+16)!=32||word(nodes, head, at+17)!=28||word(nodes, head, at+19)!=4096||word(nodes, head, at+20)!=8 { return g }
+	g.ok = inside(g.cells, count, words)&&inside(g.slots, 896, words)&&inside(g.phases, 32768, words)
+	return g
+}
+
+fn turned(rows: vec4, p: vec2) -> vec2 { return vec2(dot(rows.xy, p), dot(rows.zw, p)) }
+
+fn detailed(s: Slot, p: vec2, print, travel: float) -> bool {
+	let uv = s.phase+turned(s.rows, p)
+	return real2(uv)&&largest(uv)+travel*s.frequency<1024.0&&print*s.frequency<=1.0
+}
+
+fn slot_at(nodes: [Node], head: u32, g: Ground, index, turn, scale: u32) -> Slot {
+	var s = Slot {
+		d: no_heights(),
+		flags: 0,
+		index: index,
+		levels: 0,
+		level_count: 0,
+		detail: 0,
+		slope: vec2(0.0),
+		grain_phase: vec2(0.0),
+		grain_key: ivec2(0, 0),
+		frequency: 0.0,
+		amplitude: 0.0,
+		bound: 0.0,
+		slope_metres: 0.0,
+		blend_slope: 0.0,
+		level: 0.0,
+		rows: vec4(0.0),
+		phase: vec2(0.0),
+		patch_: uvec2(0, 0),
+		ok: false,
+	}
+	if index>=32 { return s }
+	if (g.used>>index)&1==0 { return s }
+	let at = g.slots+index*28
+	let words = nodes[head].info.w
+	s.flags = word(nodes, head, at)
+	s.detail = word(nodes, head, at+23)
+	let heights = (s.flags&1)!=0
+	let grained = (s.flags&2)!=0
+	if s.flags>31||!heights&&!grained||s.detail<2||s.detail>g.detail||(s.flags&4!=0)!=(heights&&grained)||grained&&s.detail!=3||s.flags&24!=0&&!heights { return s }
+	s.d.encoding = 1
+	s.d.mode = select(u32(0), u32(1), s.flags&4!=0)
+	s.d.wide = word(nodes, head, at+1)
+	s.d.high = word(nodes, head, at+2)
+	s.d.data = word(nodes, head, at+3)
+	s.d.metric = pair(nodes, head, at+5)
+	s.d.bound = number(nodes, head, at+7)
+	s.slope = pair(nodes, head, at+8)
+	if !right_metric(s.d.metric)||!real(s.d.bound)||s.d.bound<=0.0||s.d.bound>10.0||2.0*s.d.bound>g.padding { return s }
+	if heights {
+		if s.d.wide<2||s.d.high<2||s.d.wide>512||s.d.high>512||!real2(s.slope)||s.slope.x<=0.0||s.slope.y<=0.0 { return s }
+		let bytes = s.d.wide*s.d.high*2
+		if word(nodes, head, at+4)!=bytes||!inside(s.d.data, (bytes+3)/4, words) { return s }
+	}
+	if grained {
+		s.d.seed = word(nodes, head, at+10)
+		s.d.cell = number(nodes, head, at+11)
+		s.d.small = number(nodes, head, at+12)
+		s.d.large = number(nodes, head, at+13)
+		s.d.grain = number(nodes, head, at+14)
+		s.d.aspect = number(nodes, head, at+15)
+		s.d.density = number(nodes, head, at+16)
+		s.grain_key = ivec2(bitcast_int(word(nodes, head, at+17)), bitcast_int(word(nodes, head, at+18)))
+		s.grain_phase = pair(nodes, head, at+19)
+		if !right_grains(s.d)||s.d.grain>min(s.d.bound, 0.5*s.d.cell)||!real2(s.grain_phase)||s.grain_phase.x<0.0||s.grain_phase.y<0.0||s.grain_phase.x>=1.0||s.grain_phase.y>=1.0 { return s }
+	}
+	s.levels = word(nodes, head, at+21)
+	s.level_count = word(nodes, head, at+22)
+	if s.flags&8!=0 {
+		if g.flags!=1||s.level_count==0||s.level_count>14||!inside(s.levels, s.level_count*4, words) { return s }
+		var w = word(nodes, head, s.levels)
+		var h = word(nodes, head, s.levels+1)
+		if w==0||h==0||w>8192||h>8192 { return s }
+		for i in u32(0)..s.level_count {
+			let row = s.levels+4*i
+			let bytes = w*h
+			if word(nodes, head, row)!=w||word(nodes, head, row+1)!=h||word(nodes, head, row+3)!=bytes||!inside(word(nodes, head, row+2), (bytes+3)/4, words)||(w==1&&h==1)!=(i+1==s.level_count) { return s }
+			w = max(u32(1), w/2)
+			h = max(u32(1), h/2)
+		}
+	} else if s.level_count!=0 {
+		return s
+	}
+	let phase = g.phases+(index*128+turn*8+scale)*8
+	s.rows = vec4(pair(nodes, head, phase), pair(nodes, head, phase+2))
+	s.phase = pair(nodes, head, phase+4)
+	s.patch_ = uvec2(word(nodes, head, phase+6), word(nodes, head, phase+7))
+	s.frequency = length(s.rows.xy)
+	s.ok = real4(s.rows)&&real2(s.phase)&&s.phase.x>=0.0&&s.phase.y>=0.0&&s.phase.x<4.0&&s.phase.y<4.0&&real(s.frequency)&&s.frequency>0.0
+	return s
+}
+
+// Whether a piece of that size around a place stays in its cell.
+fn margin(part: vec2, metres, spacing: float) -> bool {
+	let m = metres/spacing
+	return m<0.5&&part.x>m&&part.y>m&&part.x<1.0-m&&part.y<1.0-m
+}
+
+fn prepared(nodes: [Node], head: u32, slot: Slot, scale: u32, plain: bool, p: vec2, print, unsure: float) -> Slot {
+	var s = slot
+	s.ok = false
+	if s.flags&1==0||!detailed(s, p, print, 0.0) { return s }
+	let uv = s.phase+turned(s.rows, p)
+	let factor = exp2((3.0-float(scale))*0.5)
+	let pitch = min(s.d.metric.x/float(s.d.wide), s.d.metric.y/float(s.d.high))*factor
+	if !(pitch>0.0)||unsure>=pitch*0.125||largest(uv)*ULPS*float(max(s.d.wide, s.d.high))>=0.125 { return s }
+	s.amplitude = factor*(1.0-smoothstep(0.25, 1.0, max(print, unsure)/pitch))
+	s.bound = s.d.bound*min(1.0, s.amplitude)
+	s.slope_metres = ((s.slope.x+s.slope.y)*s.amplitude+select(1.5*s.bound, 0.0, plain))*s.frequency*1.0001
+	if s.flags&8!=0 {
+		let extent = float(max(word(nodes, head, s.levels), word(nodes, head, s.levels+1)))
+		s.blend_slope = (2.0*extent+select(0.75, 0.0, plain))*s.frequency*1.0001
+		s.level = clamp(log2(max(1.0, print*s.frequency*extent)), 0.0, float(s.level_count-1))
+	}
+	s.ok = real(s.bound)&&real(s.slope_metres)&&real(s.blend_slope)&&real(s.level)
+	return s
+}
+
+fn quarter(uv: vec2, turn: u32) -> vec2 {
+	if turn==1 { return vec2(-uv.y, uv.x) }
+	if turn==2 { return -uv }
+	if turn==3 { return vec2(uv.y, -uv.x) }
+	return uv
+}
+
+fn contrast(nodes: [Node], head: u32, s: Slot, uv: vec2) -> float {
+	let low = u32(floor(s.level))
+	let high = min(low+1, s.level_count-1)
+	let a = picture(nodes, head, s.levels+low*4, uv, 13)
+	if high==low { return a }
+	return mix(a, picture(nodes, head, s.levels+high*4, uv, 13), s.level-float(low))
+}
+
+// Height and contrast of one material; unless it is `plain`, four turned copies of the texture hide that it repeats.
+fn material(nodes: [Node], head: u32, s: Slot, plain, blend: bool, p: vec2) -> vec2 {
+	let uv = s.phase+turned(s.rows, p)
+	let advance = floor(uv*0.25)
+	let phase = uv-advance*4.0
+	let corner = uvec2(s.patch_.x+u32(int(advance.x)), s.patch_.y+u32(int(advance.y)))
+	let f = vec2(smoothstep(0.0, 4.0, phase.x), smoothstep(0.0, 4.0, phase.y))
+	var h = 0.0
+	var b = 0.0
+	for i in u32(0)..4 {
+		let x = i&1
+		let y = i>>1
+		let weight = select(select(1.0-f.x, f.x, x!=0)*select(1.0-f.y, f.y, y!=0), select(0.0, 1.0, i==0), plain)
+		if weight<=0.0 { continue }
+		let hash = select(mixed((corner.x+x)*(u32(1)<<31|506952121)^(corner.y+y)*(u32(1)<<31|99338859)^s.index*(u32(1)<<31|1119006261)), u32(0), plain)
+		let at = quarter(phase-vec2(float(x), float(y))*4.0, hash&3)+vec2(float((hash>>8)&255), float((hash>>16)&255))/256.0
+		h += weight*clamp(smooth_height(nodes, head, s.d, at)*s.amplitude, -s.bound, s.bound)
+		if blend { b += weight*contrast(nodes, head, s, at) }
+	}
+	return vec2(clamp(h, -s.bound, s.bound), clamp(b, 0.0, 1.0))
+}
+
+fn field(nodes: [Node], head: u32, a, b: Slot, both, plain: bool, weight, strength: float, p: vec2, bound: float) -> float {
+	var one = vec2(0.0)
+	var two = vec2(0.0)
+	for k in 0..select(1, 2, both) {
+		var s = a
+		if k==1 { s = b }
+		let there_ = material(nodes, head, s, plain, strength>0.0, p)
+		if k==0 { one = there_ } else { two = there_ }
+	}
+	if !both { return one.x }
+	var share = weight
+	if strength>0.0 {
+		let low = (1.0-weight)*exp2(strength*one.y)
+		let high = weight*exp2(strength*two.y)
+		share = high/(low+high)
+	}
+	return clamp(mix(one.x, two.x, share), -bound, bound)
+}
+
+// How far back the ray leaves the blended heights; 0 if that is not sure. Where they are flat enough there is one place, found by halves;
+// else all parts of the ray that can have one are looked at, the farthest first (engine/render/MacroBoundedReliefSearch.h).
+fn out_of_ground(nodes: [Node], head: u32, slot_a, slot_b: Slot, both, plain: bool, scale: u32, weight, strength: float, p: vec2, way: vec3, rise, print, unsure: float, part: vec2, spacing, farthest: float) -> float {
+	let a = prepared(nodes, head, slot_a, scale, plain, p, print, unsure)
+	if !a.ok { return 0.0 }
+	var b = a
+	if both {
+		b = prepared(nodes, head, slot_b, scale, plain, p, print, unsure)
+		if !b.ok { return 0.0 }
+	}
+	if strength>0.0&&(a.flags&8==0||b.flags&8==0) { return 0.0 }
+	let bound = max(a.bound, b.bound)
+	let slope = max(a.slope_metres, b.slope_metres)+(a.bound+b.bound)*0.174*strength*(a.blend_slope+b.blend_slope)
+	let rate = length(way.xz)
+	if !(bound>0.0)||!real(slope)||!real(rate)||!real(rise)||rise<=0.0 { return 0.0 }
+	let one_way = rise>1.1*slope*rate
+	var extent = min(bound*1.0001/rise, farthest*0.99999)
+	var steep = 0.0
+	var error = 0.0
+	var tolerance = 0.0
+	if !one_way {
+		error = bound*0.000002+(4.0*unsure+0.000002/min(a.frequency, b.frequency))*slope+4.0*unsure*rise
+		extent = (bound+4.0*error)*1.0001/rise
+		steep = (slope*rate+rise)*1.0001
+		tolerance = max(extent*0.0001, 8.0*error/rise)
+		if !real4(vec4(bound, slope, farthest, error))||error<0.0||!(farthest>0.0) { return 0.0 }
+		if !(extent>0.0&&extent<farthest*0.99999&&steep>0.0&&tolerance>0.0&&tolerance<=extent*0.01)||!real3(vec3(extent, steep, tolerance)) { return 0.0 }
+	}
+	if !(extent>0.0)||!real(extent)||!margin(part, extent*rate+print+unsure, spacing)||!detailed(a, p, print, extent*rate)||!detailed(b, p, print, extent*rate) { return 0.0 }
+	var stage = 0
+	var t = 0.0
+	var first = 0.0
+	var low = 0.0
+	var high = extent
+	var turns = 0
+	var now = vec4(0.0) // from, to, and the field there
+	var later = array(24, vec4(0.0))
+	var waiting = 0
+	var above = -1.0
+	for round in 0..160 {
+		let f = field(nodes, head, a, b, both, plain, weight, strength, p+way.xz*t, bound)-rise*t
+		if !real(f) { return 0.0 }
+		if stage==0 {
+			if one_way&&f<=0.0 { return 0.0 }
+			first = f
+			t = extent
+			stage = 1
+			continue
+		}
+		if stage==1 {
+			if f>0.0||!one_way&&f>=-error { return 0.0 }
+			now = vec4(0.0, extent, first, f)
+			stage = select(3, 2, one_way)
+		} else if stage==2 {
+			turns += 1
+			if f>0.0 { low = t } else { high = t }
+		} else {
+			later[waiting] = vec4(now.x, t, now.z, f)
+			waiting += 1
+			now = vec4(t, now.y, f, now.w)
+		}
+		if stage==2 {
+			t = (low+high)*0.5
+			if turns>=18||t<=low||t>=high { return select(0.0, low, high-low<=extent*0.00001) }
+			continue
+		}
+		var halve = false
+		while !halve {
+			if turns>=128 { return 0.0 }
+			turns += 1
+			if above>=0.0&&above-now.y>tolerance { return 0.0 }
+			let most = max(max(now.z, now.w), 0.5*(now.z+now.w+steep*(now.y-now.x)))+error
+			if !real(most) { return 0.0 }
+			if most>=0.0 {
+				t = now.x+(now.y-now.x)*0.5
+				if now.y-now.x<=tolerance*0.25||t<=now.x||t>=now.y {
+					if above<0.0 { above = now.y }
+					let seen = select(select(-1.0, now.x, now.z>error), now.y, now.w>error)
+					if seen>0.0&&above>seen&&above-seen<=tolerance { return seen }
+				} else {
+					if waiting>=24 { return 0.0 }
+					halve = true
+				}
+			}
+			if !halve {
+				if waiting==0 { return 0.0 }
+				waiting -= 1
+				now = later[waiting]
+			}
+		}
+	}
+	return 0.0
+}
+
+fn over_ground(nodes: [Node], head, triangle: u32, u, v, base, limit: float, cone: vec2, corner, e1, e2, way: vec3) -> Raised {
+	var s = flat()
+	let info = nodes[head].info
+	let at = triangle*12
+	if triangle>=info.y||!inside(at, 12, info.w)||~word(nodes, head, at)!=GROUND { return s }
+	let g = ground_at(nodes, head, word(nodes, head, at+7))
+	if !g.ok { return s }
+	let face = cross(e1, e2)
+	let n2 = dot(face, face)
+	if !real(n2)||n2<=0.00000000000000000001 { return s }
+	let normal = face/sqrt(n2)
+	let toward = -way
+	let up = dot(toward, normal)
+	if normal.y<=0.99||up<0.6||!real3(toward)||abs(dot(toward, toward)-1.0)>0.001 { return s }
+	let p = (corner+e1*u+e2*v).xz
+	let spacing = float(g.spacing)*0.01
+	let place = (p+g.phase*0.01)/spacing
+	let cell = floor(place)
+	let part = place-cell
+	if !real2(place)||largest(cell)>200000000.0 { return s }
+	let x = int(cell.x)+g.shown.x-g.first.x
+	let y = int(cell.y)+g.shown.y-g.first.y
+	if x<0||y<0||x>=int(g.side)||y>=int(g.side) { return s }
+	let what = word(nodes, head, g.cells+u32(y)*g.side+u32(x))
+	if what>67108863 { return s }
+	let under = what&31
+	let over = (what>>5)&31
+	let weight = (what>>10)&255
+	let turn = (what>>18)&15
+	let scale = (what>>22)&7
+	let plain = (what&33554432)!=0
+	let both = weight>0&&weight<255&&under!=over
+	if (g.used>>under)&1==0||(g.used>>over)&1==0 { return s }
+	let slot = slot_at(nodes, head, g, select(under, over, weight==255), turn, scale)
+	if !slot.ok { return s }
+	let unsure = largest(p)*ULPS
+	let print = max(2.0*wide_at(cone, base, limit)/up, unsure)
+	s.farthest = base-0.001
+	if !real(print)||print<0.0||s.farthest<=0.0 { return s }
+	s.most = g.padding
+	if both||!plain||scale!=3 {
+		var other = slot
+		if both {
+			other = slot_at(nodes, head, g, over, turn, scale)
+			if !other.ok { return s }
+		}
+		s.raised = out_of_ground(nodes, head, slot, other, both, plain, scale, float(weight)/255.0, select(0.0, g.strength, both), p, toward, up/normal.y, print, unsure, part, spacing, s.farthest)
+		return s
+	}
+	let d = slot.d
+	s.d = d
+	s.uv = slot.phase+turned(slot.rows, p)
+	if slot.flags&1!=0 {
+		let pitch = min(d.metric.x/float(d.wide), d.metric.y/float(d.high))
+		if unsure>=pitch*0.125||!margin(part, d.bound/0.6+print+unsure, spacing)||!detailed(slot, p, print, d.bound/0.6) { return s }
+		let by = axes(e1, e2, turned(slot.rows, e1.xz)*d.metric, turned(slot.rows, e2.xz)*d.metric, normal)
+		if !by.ok { return s }
+		s.fade = 1.0-smoothstep(0.25, 1.0, max(print, largest(s.uv*d.metric)*ULPS)/pitch)
+		s.raised = out_of_heights(nodes, head, d, s.uv, vec3(dot(toward, by.u), dot(toward, by.v), up), s.fade, s.farthest)
+		if s.raised<0.0 { return s }
+	}
+	if slot.flags&2!=0&&turn==0&&normal.y>0.99999 {
+		let guard = 2.0*d.cell+select(0.0, d.bound/0.6, slot.flags&4!=0)
+		if unsure<d.cell*0.125&&margin(part, guard+print+unsure, spacing) {
+			let by = axes(e1, e2, e1.xz, e2.xz, normal)
+			s.way = vec3(dot(toward, by.u), dot(toward, by.v), up)
+			if by.ok&&real3(s.way)&&abs(dot(s.way, s.way)-1.0)<=0.001 {
+				s.grains = true
+				s.on_heights = slot.flags&4!=0
+				s.key = slot.grain_key
+				s.lattice = p/d.cell+slot.grain_phase
+				s.across = turned(slot.rows, by.u.xz)
+				s.along = turned(slot.rows, by.v.xz)
+				s.print = print
+			}
+		}
+	}
+	return s
+}
+
+// The distance to the real surface over the triangle that was hit at `base`.
+fn lifted(nodes: [Node], head, triangle: u32, u, v, base, limit, padding: float, cone: vec2, corner, e1, e2, way: vec3) -> float {
+	let kind = ~word(nodes, head, triangle*12)
+	var s = flat()
+	if TERRAIN {
+		if kind==GROUND { s = over_ground(nodes, head, triangle, u, v, base, limit, cone, corner, e1, e2, way) }
+	}
+	if RELIEF {
+		if kind==HEIGHTS { s = over_heights(nodes, head, triangle, u, v, base, limit, cone, e1, e2, way) }
+	}
+	if kind==GRAINS&&padding>0.0 { s = over_plane(nodes, head, triangle, u, v, base, limit, cone, e1, e2, way) }
+	var raised = s.raised
+	if s.grains { raised = with_grains(nodes, head, s) }
+	if !real(raised)||raised<=0.0||raised>s.most { return base }
+	let right = base-raised
+	return select(base, right, right>0.001&&right<=base)
+}
+
+fn crosses(from, way, low, high: vec3, far: float) -> bool {
+	if low.x>high.x||low.y>high.y||low.z>high.z { return false }
+	var entry = 0.0
+	var leave = far
+	for axis in 0..3 {
+		let q = from[axis]
+		let v = way[axis]
+		if abs(v)<0.0000000001 {
+			if q<low[axis]||q>high[axis] { return false }
+			continue
+		}
+		let a = (low[axis]-q)/v
+		let b = (high[axis]-q)/v
+		entry = max(entry, min(a, b))
+		leave = min(leave, max(a, b))
+		if entry>leave { return false }
+	}
+	return true
+}
+
+// Whether the words of the surfaces are whole, and the triangles complete. `sizes`: nodes and triangles that the buffers have.
+fn usable(nodes: [Node], count: u32, sizes: uvec2) -> bool {
+	if STATUS {
+		if count==0||count>=sizes.x { return false }
+		if nodes[count].info.x!=u32(1)<<31 { return false }
+	}
+	if ALPHA {
+		let head = head_of(count)
+		if count==0||head>=sizes.x { return false }
+		let info = nodes[head].info
+		if RELIEF {
+			if TERRAIN&&(info.x!=TERRAIN_WORDS||count>135168||info.y>65536||info.z>256||info.w>6000000) { return false }
+			if !TERRAIN&&info.x!=RELIEF_WORDS||info.y==0||info.y>sizes.y||info.y>info.w/12 { return false }
+			if info.z>(info.w-info.y*12)/4 { return false }
+			let low = nodes[head].low.x
+			return info.w/4+select(u32(0), u32(1), info.w%4!=0)<=sizes.x-head-1&&real(low)&&low>=0.0&&low<=20.0
+		}
+		return info.x==ALPHA_WORDS
+	}
+	return true
+}
+
+// The distance to the nearest surface, or `limit`; with `any` to one of those that are nearer than that. `cone`: how wide the ray is at its
+// start and at its end. `count`: nodes of the tree.
+fn trace(nodes: [Node], triangles: [Triangle], count: u32, from, way: vec3, limit: float, cone: vec2, any: bool) -> float {
+	var best = limit
+	if count==0 { return best }
+	let head = head_of(count)
+	var padding = 0.0 // a relief can be that far over its triangle
+	if ALPHA { padding = nodes[head].low.x }
+	var stack = array(64, u32(0))
+	var depth = 1
+	while depth>0 {
+		depth -= 1
+		let i = stack[depth]
+		if i>=count { continue }
+		if !crosses(from, way, nodes[i].low.xyz, nodes[i].high.xyz, best+padding) { continue }
+		let info = nodes[i].info
+		if info.w==0 {
+			let two = ~info.y!=0
+			if depth+select(1, 2, two)<=64 {
+				if two {
+					stack[depth] = info.y
+					depth += 1
+				}
+				stack[depth] = info.x
+				depth += 1
+			}
+			continue
+		}
+		if TERRAIN {
+			let total = nodes[head].info.y
+			if info.z>total||info.w>total-info.z { continue }
+		}
+		for j in info.z..info.z+info.w {
+			let corner = triangles[j].a.xyz
+			let e1 = triangles[j].b.xyz-corner
+			let e2 = triangles[j].c.xyz-corner
+			let p = cross(way, e2)
+			let det = dot(e1, p)
+			if abs(det)<0.0000000001 { continue }
+			let inverse = 1.0/det
+			let s = from-corner
+			let u = dot(s, p)*inverse
+			if u<-0.0000005||u>1.0000005 { continue }
+			let q = cross(s, e1)
+			let v = dot(way, q)*inverse
+			if v<-0.0000005||u+v>1.0000005 { continue }
+			var hit = dot(e2, q)*inverse
+			if !(hit>0.001&&hit<best+padding) { continue }
+			if ALPHA {
+				if !there(nodes, head, j, u, v, hit, limit, cone, e1, e2, way) { continue }
+				hit = lifted(nodes, head, j, u, v, hit, limit, padding, cone, corner, e1, e2, way)
+			}
+			if hit>0.001&&hit<best {
+				best = hit
+				if any { return best }
+			}
+		}
+	}
+	return best
+}
+
+struct Rays {
+	count: uvec4 // nodes of the tree, rays, nodes and triangles that the buffers have
+}
+
+// rays: {start, limit} and {way, how wide it is all along} of each.
+@compute(64)
+fn distances(@builtin(global_invocation_id) id: uvec3, triangles: [Triangle], nodes: [Node], rays: [vec4], distance_: [float], params: Rays) {
+	if id.x>=params.count.y { return }
+	let from = rays[id.x*2]
+	let way = rays[id.x*2+1]
+	var best = from.w
+	if usable(nodes, params.count.x, params.count.zw) { best = trace(nodes, triangles, params.count.x, from.xyz, way.xyz, from.w, vec2(way.w), false) }
+	distance_[id.x] = best
+}

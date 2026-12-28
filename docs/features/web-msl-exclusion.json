@@ -46,7 +46,7 @@
     "engine/render/LumaWeaveDdgiSpatialLookup.h",
     "engine/render/LumaWeaveDdgiTemporal.h",
     "engine/render/LumaWeaveDdgiVisibility.h",
-    "engine/render/LumaWeaveHdrCompositeShader.h",
+    "engine/render/shaders/luma_compose.fdg",
     "engine/render/LumaWeaveHybridAoAlphaGather.h",
     "engine/render/LumaWeaveHybridAoComposite.h",
     "engine/render/LumaWeaveHybridAoGpuBuild.h",

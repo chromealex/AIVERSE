@@ -2,12 +2,12 @@
 #include "engine/render/GiGpuSmallScene.h"
 #include "engine/render/LumaWeavePagedGeometryUpload.h"
 #include "engine/render/GiGpuCasterRefitMetal.h"
-#include "engine/render/LumaWeavePbrMetalShader.h"
 #include <string_view>
 #include "tests/cloth/FakeDevice.h"
 #include "tests/AlwaysCheck.h"
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <vector>
 
 using namespace nemi::render;
@@ -85,6 +85,11 @@ struct CasterEncodeDevice:LumaUploadDevice{
         auto i=buffers.find(h.id);if(i==buffers.end())return false;
         out={i->second.size(),1};return true;
     }
+    bool copyStorageBufferChecked(gfx::BufferHandle from,gfx::BufferHandle to,size_t bytes,size_t start,size_t end)override{
+        const auto a=buffers.find(from.id);const auto b=buffers.find(to.id);
+        if(a==buffers.end()||b==buffers.end()||start+bytes>a->second.size()||end+bytes>b->second.size())return false;
+        std::memcpy(b->second.data()+end,a->second.data()+start,bytes);return true;
+    }
 };
 static void gpuCasterRefitContract(){
     // CPU oracle: same non-spatial balanced topology, actual ray result
@@ -154,9 +159,6 @@ static void mixedCasterBudgetContract(){
     const std::array<GiGpuClusterCasterBatch,1> invalid{};
     NEMI_TEST_CHECK(!giGpuCasterTriangleCount(0,ranges,invalid,65536,total)&&total==8);
     NEMI_TEST_CHECK(giGpuCasterTriangleCount(0,{},{},65536,total)&&total==0);
-    const std::string_view ray=NEMI_MSL_GI_BVH_RAYQUERY;
-    NEMI_TEST_CHECK(ray.find("if(any(node.lo.xyz>node.hi.xyz))return false;")<
-                       ray.find("float entry=0.0f, exit=radius;"));
     // The existing CPU ray oracle also proves that coincident reserved
     // triangles cannot create a hit. It deliberately keeps ordinary CPU
     // bounds (the GPU-only inverted box representation is not CPU validated).
@@ -176,10 +178,6 @@ static void gpuCasterPublicationContract(){
     const GiGpuCasterFrameStamp stamp{1,2,3,4};
     NEMI_TEST_CHECK(stamp.matches(1,2,3,4)&&!stamp.matches(2,2,3,4)&&
         !stamp.matches(1,3,3,4)&&!stamp.matches(1,2,4,4)&&!stamp.matches(1,2,3,5));
-    const std::string_view gated=NEMI_MSL_LUMAWEAVE_SCREEN_PBR_STATUS;
-    NEMI_TEST_CHECK(gated.find("#define LUMAWEAVE_GPU_CASTER_STATUS 1")!=std::string_view::npos&&
-        gated.find("casterStatus [[buffer(5)]]")!=std::string_view::npos&&
-        gated.find("atomic_load_explicit(casterStatus")<gated.find("const float receiverZ="));
     CasterEncodeDevice dev;dev.info_.backend=gfx::Backend::Metal;dev.computeEnabled=true;
     LumaWeavePagedGeometryUpload owner;
     std::vector<GiGpuBvhTri> tris{{{0,0,1,0},{1,0,1,0},{0,1,1,0},{}}};

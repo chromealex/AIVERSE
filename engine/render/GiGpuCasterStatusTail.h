@@ -1,4 +1,4 @@
-// Checked Vulkan status mirror in the existing four-buffer PBR ABI.
+// Checked status mirror in the four-buffer PBR ABI.
 // One physical node follows the logical BVH. Only its uint meta.x is read.
 #pragma once
 #include <cstddef>

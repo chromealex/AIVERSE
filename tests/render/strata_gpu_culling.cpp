@@ -58,7 +58,7 @@ public:
         if(!computeGeometryReadable(h))return false;setComputeBuffer(slot,h);return true;
     }
     bool copyStorageBufferChecked(gfx::BufferHandle src,gfx::BufferHandle dst,size_t bytes,size_t so,size_t to)override{
-        if(!casterVk||refuseCopy)return false;
+        if((info().backend==gfx::Backend::Vulkan&&!casterVk)||refuseCopy)return false;
         auto a=buffers.find(src.id),b=buffers.find(dst.id);
         if(a==buffers.end()||b==buffers.end()||src==dst||so>a->second.size()||bytes>a->second.size()-so||
            to>b->second.size()||bytes>b->second.size()-to)return false;
@@ -278,7 +278,7 @@ static void testMixedCasterPublication(bool vulkan=false){
     // one override triangle + one scan + five reserved cluster triangles +
     // exactly one refit spanning each topology node.
     NEMI_TEST_CHECK(dev.dispatchCount-before==1+1+5+topology.nodes.size());
-    NEMI_TEST_CHECK(dev.statusCopies==size_t(vulkan));
+    NEMI_TEST_CHECK(dev.statusCopies==1);
     if(vulkan){
         NEMI_TEST_CHECK(dev.lastUniforms.frustumCull==0);
         auto next=frontier;

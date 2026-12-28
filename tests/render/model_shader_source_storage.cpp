@@ -15,8 +15,6 @@
 #include "engine/render/LumaWeaveHybridAoNativeDiagnostic.h"
 #include "engine/render/RtDebugShaders.h"
 #include "engine/render/RtDebugShadersMetal.h"
-#include "engine/render/GiGpuSmallSceneShaders.h"
-#include "engine/render/GiGpuVulkanShaders.h"
 #include "engine/render/MacroAnalyticShaders.h"
 #include "engine/render/shaders/generated/particle_crystals.h"
 #include "engine/compute/shaders/generated/emitter.h"
@@ -57,8 +55,7 @@ constexpr bool nativeStorageContract(){
 static_assert(nativeStorageContract());
 constexpr const char* kNativeRaySources[]={
     rt_debug::kComputeGlsl,rt_debug::kComputeMetal,
-    rt_debug::kBlitVertex,rt_debug::kBlitFragment,rt_debug::kBlitMetal,
-    gi_gpu::kMetalSmallScene,gi_gpu::kVulkanSmallScene
+    rt_debug::kBlitVertex,rt_debug::kBlitFragment,rt_debug::kBlitMetal
 };
 constexpr bool raySourceContract(){
     for(const auto* source:kNativeRaySources){

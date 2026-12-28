@@ -1,0 +1,53 @@
+// Adds the light of LumaWeave to the scene (LumaWeavePostProcess): a smaller picture of light on the surfaces of the scene. Light that does
+// not fit the depth of a pixel is left out and nothing takes its place, so the edges of things do not shine.
+
+struct View {
+	options: vec4 // 1 if textures are upside down, how alike depth has to be, how bright, 1 if the light is already what the surface sends on
+}
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) uv: vec2
+}
+
+@vertex
+fn vs_main(@location(0) at: vec2) -> Corner { return Corner { position: vec4(at, 0.0, 1.0), uv: at*0.5+vec2(0.5) } }
+
+fn texel_at(t: texture2d, uv: vec2) -> vec4 {
+	let all = size(t)
+	return load(t, clamp(ivec2(int(floor(uv.x*float(all.x))), int(floor(uv.y*float(all.y)))), ivec2(0), all-ivec2(1)))
+}
+
+// colours: of the surfaces, w: metal. own_depth: their depth; where the scene has another, something else is in front of them.
+@fragment
+fn fs_main(corner: Corner, view: View, light, colours, depth, own_depth: texture2d) -> vec4 {
+	let uv = vec2(corner.uv.x, select(corner.uv.y, 1.0-corner.uv.y, view.options.x>0.5))
+	let d = texel_at(depth, uv).x
+	let own = texel_at(own_depth, uv).x
+	let colour = texel_at(colours, uv)
+	let nothing = vec4(0.0)
+	if d>=0.99999||own>=0.99999||abs(own-d)>max(view.options.y, 0.00001) { return nothing }
+	let done = view.options.w>0.5
+	let diffuse = clamp(colour.xyz, vec3(0.0), vec3(1.0))*(1.0-clamp(colour.w, 0.0, 1.0))
+	if !done&&diffuse.x<=0.0&&diffuse.y<=0.0&&diffuse.z<=0.0 { return nothing }
+	// The rows of the light go up, whatever the textures do.
+	let size_ = size(light)
+	let place = corner.uv*vec2(float(size_.x), float(size_.y))-vec2(0.5)
+	let low = floor(place)
+	let f = place-low
+	var sum = vec3(0.0)
+	var weight = 0.0
+	for i in 0..4 {
+		let x = i%2
+		let y = i/2
+		let there = load(light, ivec2(clamp(int(low.x)+x, 0, size_.x-1), clamp(int(low.y)+y, 0, size_.y-1)))
+		let apart = abs(d-there.w)
+		if there.w<=0.0||there.w>=0.99999||apart>view.options.y { continue }
+		let w = select(f.x, 1.0-f.x, x==0)*select(f.y, 1.0-f.y, y==0)*(1.0-apart/max(view.options.y, 0.000001))
+		sum += max(there.xyz, vec3(0.0))*w
+		weight += w
+	}
+	if weight<=0.0 { return nothing }
+	let mean = sum/weight*max(view.options.z, 0.0)
+	return vec4(max(select(mean*diffuse*(1.0/3.141592653589793), mean, done), vec3(0.0)), 0.0)
+}
