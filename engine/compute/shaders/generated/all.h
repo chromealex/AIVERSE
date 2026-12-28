@@ -17,7 +17,6 @@
 #include "engine/compute/shaders/generated/cloth.h"
 #include "engine/compute/shaders/generated/convex_hull.h"
 #include "engine/compute/shaders/generated/convex_pairs.h"
-#include "engine/compute/shaders/generated/corridor.h"
 #include "engine/compute/shaders/generated/cube_sphere.h"
 #include "engine/compute/shaders/generated/debris.h"
 #include "engine/compute/shaders/generated/delaunay_fan.h"
@@ -205,9 +204,6 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"cloth cloth", cloth::cloth()},
         {"convex_hull sides", convex_hull::sides()},
         {"convex_pairs pairs", convex_pairs::pairs()},
-        {"corridor rays", corridor::rays()},
-        {"corridor cutCorners", corridor::cutCorners()},
-        {"corridor steer", corridor::steer()},
         {"cube_sphere cells", cube_sphere::cells()},
         {"debris moveBodies", debris::moveBodies()},
         {"debris meet", debris::meet()},
