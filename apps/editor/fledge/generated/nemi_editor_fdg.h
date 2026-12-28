@@ -419,6 +419,12 @@ FL_STATIC_ASSERT(offsetof(AudioFile, mono) == 16);
 FL_STATIC_ASSERT(offsetof(AudioFile, music) == 20);
 FL_STATIC_ASSERT(offsetof(AudioFile, forced) == 24);
 FL_STATIC_ASSERT(offsetof(AudioFile, repeats) == 28);
+typedef struct Asked { int32_t voice; int32_t camera; int32_t mocks; } Asked; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Asked) == 12);
+FL_STATIC_ASSERT(FL_ALIGNOF(Asked) == 4);
+FL_STATIC_ASSERT(offsetof(Asked, voice) == 0);
+FL_STATIC_ASSERT(offsetof(Asked, camera) == 4);
+FL_STATIC_ASSERT(offsetof(Asked, mocks) == 8);
 #ifndef FL_TYPE_fl_arr_u8
 #define FL_TYPE_fl_arr_u8
 typedef struct { uint8_t *ptr; int64_t len; } fl_arr_u8;
@@ -763,6 +769,26 @@ int32_t nemi_editor_fdg_audio_with_names(fl_str bank, fl_arr_str from, fl_arr_st
 fl_str nemi_editor_fdg_audio_label(int32_t codec, float quality, bool mono, int32_t rate);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_str nemi_editor_fdg_audio_report(fl_arr_str from, fl_arr_str to, fl_arr_str labels, fl_arr_long sizes, fl_arr_str warnings);
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_plugins_wished(fl_str game, fl_str only, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+int32_t nemi_editor_fdg_plugins_fit(fl_str manifest, fl_str platform, bool *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_plugins_env(fl_str manifest, fl_str settings, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_plugins_files(fl_str platform, fl_arr_str plugin, fl_arr_str env, fl_str what, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_plugins_notices(fl_str platform, fl_arr_str plugin, fl_arr_str env, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+bool nemi_editor_fdg_plugins_fits(fl_str name, fl_str pattern);
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_plugins_cmake(fl_str platform, fl_arr_str plugins, fl_arr_str env, Asked w, fl_str voice_reason, fl_str camera_reason, fl_arr_str sources, fl_arr_str includes, fl_arr_str libraries, fl_arr_str runtime, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_plugins_android(fl_str platform, fl_arr_str plugins, fl_arr_str env, Asked w, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_plugins_podfile(fl_str platform, fl_arr_str plugins, fl_arr_str env, fl_str version, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_plugins_tags(fl_str platform, fl_arr_str plugins, fl_arr_str env, fl_arr_str files, fl_arr_int counts, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_plugins_page(fl_str page, fl_str tags, fl_str *out); /* 0 and *out: a value; 1: none; 101: a runtime error */
 
 #ifdef __cplusplus
 }

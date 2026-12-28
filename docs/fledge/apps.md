@@ -30,6 +30,7 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | The engine's server in the settings of AI clients (JSON and TOML as text) | `apps/editor/fledge/agent_settings.fdg` | `McpInstall.cpp` (rest of it: files, commands) |
 | Names and versions of plugins, windows, screens and material files; which key was meant, which keys the docs lack | `apps/editor/fledge/names.fdg` | `StudioPlugin.cpp`, `SchemaOps.cpp`, `UiOps.cpp`, `MaterialOps.cpp` (rest of them) |
 | Sounds of a game in a build: codecs of a profile, which file gets which, new names, the bank with them, the report | `apps/editor/fledge/audio_bank.fdg` | `tools/audiopack/AudioPack.cpp` (rest of it: files, decoding, the Vorbis coder) |
+| Native plugins in a build: keys in their texts, CMake, Info.plist, Gradle, CocoaPods, the web page | `apps/editor/fledge/build_plugins.fdg` | `tools/nemibuild/Plugins.cpp` (rest of it: finding and copying files) |
 | Files that a recorded replay of an effect needs, new names for moved ones | `apps/editor/fledge/replays.fdg` | `SpectraGraphOps.cpp` (rest of it: files, plans, checks of a preset) |
 | Reports from players' devices: frame times, JSON, crashes, texts without paths | `engine/fledge/telemetry.fdg` | `engine/services/TelemetryReport.cpp`, `Telemetry.cpp` (consent, files, sending) |
 | Smaller pictures in a game package | `apps/editor/fledge/pictures.fdg` (`shrunk`) | `tools/nemibuild/FileRules.cpp` |
