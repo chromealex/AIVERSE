@@ -4,3 +4,4 @@ nemi_fledge_test(soft_ground engine/world/ground/SoftGround.cpp engine/world/gro
 nemi_fledge_test(liquid engine/core/Fixed.cpp)
 nemi_fledge_test(cloth engine/cloth/Cloth.cpp engine/core/Fixed.cpp)
 nemi_fledge_test(rubble)
+nemi_fledge_test(physis engine/core/Fixed.cpp engine/core/FixedMath.cpp)
