@@ -1,6 +1,6 @@
 ---
 name: nemi-nav
-description: Use the Nemi NAV library (engine/nav) for path search, grid/graph/navmesh pathfinding, off-mesh links (jumps, ladders, doors, teleports) in every search, navmesh generation from triangles with tiled rebuild for dynamic obstacles, path corridor following with steering and smoothing, shortest paths among circular obstacles (circles algorithm, tangent graph), a composite planner with a different algorithm per map region, formations, flocking, multi-agent paths (cooperative A*, CBS), a path request scheduler with priorities, budget and cache, flow fields, JPS, Theta*, LPA*/D* Lite and ORCA avoidance, with GPU twins.
+description: Use the Nemi NAV library (engine/nav) for path search, grid/graph/navmesh pathfinding, off-mesh links (jumps, ladders, doors, teleports) in every search, navmesh generation from triangles with tiled rebuild for dynamic obstacles, shortest paths among circular obstacles (circles algorithm, tangent graph), a composite planner with a different algorithm per map region, formations, flocking, multi-agent paths (cooperative A*, CBS), a path request scheduler with priorities, budget and cache, flow fields, JPS, Theta*, LPA*/D* Lite and ORCA avoidance, with GPU twins.
 ---
 # NAV — pathfinding and navigation
 
@@ -43,9 +43,7 @@ game rules (`movement.pathfinding`).
 - Generation (`NavMeshGeneration.h`): `GenConfig` (cell, voxel, agent height/climb/radius, slope, tile),
   `NavMeshBuilder::build(config, triangles, areaBoxes)`, obstacles (`addObstacle`/`moveObstacle`/`removeObstacle`),
   `setTriangles`, `update()` (tiled rebuild), `mesh()`, `contours()`, `digest()`. GPU twin `GpuNavGeneration.h`.
-- Following (`PathCorridor.h`): `PathCorridor::plan/corners/movePosition/optimizeVisibility/linkReady/completeLink`,
-  `MeshLinkTravel`, `smoothPath`; steering `Steering.h` (`steerDesired`, `steerSeparation`, `steerIntegrate`,
-  `steerAgents`). GPU twin `GpuNavCorridor.h`.
+- Following and steering: Fledge packages `navigation/corridor` and `navigation/crowd`; the engine has no copy.
 - Circles (`CircleNavigation.h`): `CircleNavigation::build(circles, {agentRadius}, links)`, `findPath(start, goal)` ->
   straight / arc (`circle`, `ccw`) / link steps, `setLinkEnabled`, `route(tables)`. GPU twin `GpuCircleNavigation.h`
   (tables bit-identical; search on read-back tables or `GpuGraphSearch` over `withLinks`).
@@ -85,7 +83,6 @@ game rules (`movement.pathfinding`).
   one thread per query, bit-identical expansions).
 
 ## Verify
-- `nemi_nav_corridor_tests` (corridor following, links, raycasts, smoothing, steering).
 - `nemi_nav_circles_tests` (circles: analytic cases, A* = Dijkstra, feasibility, links).
 - `nemi_nav_composite_tests` (composite planner: four algorithms, circles, links, dirty regions).
 - `nemi_nav_generation_tests` (navmesh generation, tiled rebuild == fresh build).

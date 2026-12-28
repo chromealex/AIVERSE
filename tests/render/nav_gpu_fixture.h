@@ -2,7 +2,7 @@
 // NAV GPU twins: every fixture checks the GPU result against the CPU reference
 // of engine/nav (grid fields and HPA*, graph search, Theta*, JPS,
 // bidirectional A*, string pulling, LPA* / D* Lite, ORCA, navigation-mesh funnel,
-// off-mesh links in every grid search, navigation-mesh generation, corridor raycasts, smoothing and steering, circles tangent graph, composite planner, flocking, formation slots, multi-agent conflicts, the path scheduler batch backend, volume A* and line tests).
+// off-mesh links in every grid search, navigation-mesh generation, circles tangent graph, composite planner, flocking, formation slots, multi-agent conflicts, the path scheduler batch backend, volume A* and line tests).
 #include "nav_gpu_grid_fixture.h"
 #include "nav_gpu_graph_fixture.h"
 #include "nav_gpu_paths_fixture.h"
@@ -10,7 +10,6 @@
 #include "nav_gpu_funnel_fixture.h"
 #include "nav_gpu_links_fixture.h"
 #include "nav_gpu_generation_fixture.h"
-#include "nav_gpu_corridor_fixture.h"
 #include "nav_gpu_circles_fixture.h"
 #include "nav_gpu_composite_fixture.h"
 #include "nav_gpu_groups_fixture.h"
@@ -36,7 +35,6 @@ inline int run(gfx::Device& d){
     one("runFunnel",runFunnel);
     one("runLinks",runLinks);
     one("runGeneration",runGeneration);
-    one("runCorridor",runCorridor);
     one("runCircles",runCircles);
     one("runComposite",runComposite);
     one("runGroups",runGroups);

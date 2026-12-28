@@ -20,7 +20,7 @@ and Metal from one shader body) that is checked against the CPU bit for bit (`ne
 | navigation mesh + funnel (in `engine/fledge/nav_rooms.fdg` and `nav_path.fdg`) | `NavMesh.h` | `GpuNavFunnel.h` |
 | navigation-mesh generation from triangles | `NavMeshGeneration.h` | `GpuNavGeneration.h` |
 | off-mesh links in every search | `GridLinks.h`, `OffMeshLinks.h` | in every twin |
-| corridor following, steering, smoothing | `PathCorridor.h`, `Steering.h` | `GpuNavCorridor.h` |
+| corridor following, steering, smoothing | Fledge packages `navigation/corridor`, `navigation/crowd` | none |
 | cell-grid A*, HPA* (flat clusters and any rect clusters with caller neighbours), flow fields, all with caller step rules (the map grid's own searches) | `CellGridSearch.h`, `CellHpa.h`, `CellClusterHpa.h`, `CellFlowField.h` | `GpuCellSearch.h` (the caller's step rules are baked into a step table: cell A*, intra-cluster costs, abstract routes, flow values, entrance distances, descent) |
 | circles (paths among circular obstacles) | `CircleNavigation.h` | `GpuCircleNavigation.h` |
 | composite planner (an algorithm per map region) | `CompositePlanner.h`, `CompositeRegions.h` | `GpuGraphSearch.h` (abstract graph) |
@@ -103,21 +103,10 @@ between rebuilds. The final rectangle merge runs on the CPU `nav::Mesh`.
 
 ## Corridor following, steering, smoothing
 
-`engine/nav/PathCorridor.h` follows a `Mesh::findRoute` route the way Detour's dtPathCorridor does, on rectangles:
-`plan`, `corners` (funnel of the current walk leg; the last corner is flagged `kCornerEnd` or `kCornerLink`),
-`movePosition` (moveAlongSurface with wall slide + "merge start moved": the corridor always starts at the agent's
-rectangle; when the agent cuts a corner into a rectangle further along, the corridor enters it directly),
-`optimizeVisibility` (raycast shortcut), `linkReady` / `completeLink` with `MeshLinkTravel` for off-mesh links,
-`valid` (false after a mesh refresh: plan again). `smoothPath` cuts corners (Chaikin) only where the cut stays on the
-mesh. `Mesh` gained `raycast`, `moveAlongSurface`, `surfaceY`, `corridorPoints`, `reversePortal` and `findPath(...,
-via)` / `Route::via` (portal used to enter each corridor rectangle; link steps are `kRouteViaLink | link`).
-
-`engine/nav/Steering.h`: Detour crowd steering in fixed point: `steerCornerDirection` (one corner: straight; two:
-turn anticipation), `steerDesired` (arrival inside `slowRadius` of the end corner), `steerSeparation`,
-`steerIntegrate` (acceleration limit), batch `steerAgents` (Jacobi over CSR neighbour lists from SPATIUM queries).
-Turn anticipation swings outward before a corner; on narrow rectangle corridors steer with one corner.
-
-GPU twin `GpuNavCorridor.h`: raycast / move (visited rectangles and portals), smoothing, steering, bit-identical.
+The Fledge packages do this: `navigation/corridor` holds the rectangles between an agent and its goal (`corners`, `move`
+with sliding along walls, `look_ahead`, `at_link`, `take_link`, `smooth`) on a mesh of `navigation/mesh`, and
+`navigation/crowd` has the steering (`towards`, `follow`, `spread`, `moved`). The engine has no copy and no GPU kernels of
+them any more: nothing in it followed a way like that.
 
 ## Circles: paths among circular obstacles
 
@@ -501,9 +490,6 @@ writer). Stage log and binding rules: [docs/agents/caverns.md](agents/caverns.md
 - `nemi_nav_generation_tests`: exact raster bounds against brute force, scene expectations (floors, stacked
   floors, slopes, low ceilings, erosion), paths through the generated mesh, obstacle and geometry updates against fresh
   builds, contours and agent classes; GPU: `tests/render/nav_gpu_generation_fixture.h`.
-- `nemi_nav_corridor_tests`: corners equal findPath, following with steering to the goal, local correction,
-  wall slide, links on the corridor both ways, raycasts against the rectangle union, smoothing, steering rules; GPU:
-  `tests/render/nav_gpu_corridor_fixture.h`.
 - `nemi_nav_circles_tests`: no obstacle = straight line, one circle = analytic tangent + arc length, every route
   feasible, A* equals Dijkstra on random scenes, links (teleport through a wall of circles, disabled, one-way); GPU:
   `tests/render/nav_gpu_circles_fixture.h`.

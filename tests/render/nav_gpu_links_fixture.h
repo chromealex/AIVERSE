@@ -2,6 +2,7 @@
 #include "nav_gpu_grid_fixture.h"
 #include "nav_gpu_paths_fixture.h"
 #include "nav_gpu_graph_fixture.h"
+#include "engine/nav/PathScheduler.h"
 
 // NAV stage 2 GPU twins with off-mesh links: grid A* (also without links, the
 // scheduler's backend), Theta*, JPS, bidirectional A*, LPA* / D* Lite

@@ -1775,10 +1775,6 @@ fl_arr_Stop__535 nemi_fdg_nav_find(fl_arr_Room rooms, fl_arr_Door__536 doors, fl
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_Stop__541 nemi_fdg_nav_find_float(fl_arr_Room rooms, fl_arr_Door__542 doors, fl_arr_Float spot, fl_arr_Float prices, uint64_t areas, Stop__541 from, Stop__541 to, int32_t start, int32_t end, fl_arr_Hop__543 hops, int64_t most, bool by_doors, fl_arr_Mark__544 marks, fl_arr_int state, int32_t turn, fl_arr_int row, fl_arr_int ways, fl_arr_Answer__546 answer);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_Stop__535 nemi_fdg_nav_pull(fl_arr_Room rooms, fl_arr_Door__536 doors, fl_arr_Fix spot, Stop__535 from, Stop__535 to, fl_arr_int ways, fl_arr_int row);
-/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_Stop__541 nemi_fdg_nav_pull_float(fl_arr_Room rooms, fl_arr_Door__542 doors, fl_arr_Float spot, Stop__541 from, Stop__541 to, fl_arr_int ways, fl_arr_int row);
-/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_Rect nemi_fdg_nav_rooms(int32_t w, int32_t d, fl_arr_int first, fl_arr_Fix y, fl_arr_int area, bool flat, fl_arr_int owner, fl_fn_int_int_int_int_int_int__bool link);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_Rect nemi_fdg_nav_rooms_float(int32_t w, int32_t d, fl_arr_int first, fl_arr_Float y, fl_arr_int area, bool flat, fl_arr_int owner, fl_fn_int_int_int_int_int_int__bool link);
