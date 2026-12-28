@@ -15,6 +15,11 @@ Code: `sim`, `world`, `game`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`
 | Destruction: debris that falls, rolls and topples, damage of a blast | `rubble.fdg` | the ticks in `Debris.h` |
 | Destruction: loads and bending of a building | `bearing.fdg` | the solver in `Load.h` |
 | Destruction: splitting of a part, solids of the pieces | `splinters.fdg` | `Split.h`, the cutting in `Shards.h` |
+| PHYSIS: climate, wetness, seasons | `climate.fdg` | the ticks in `Physis.h`, `PhysisClimate.h` |
+| PHYSIS: snow in columns, of equal and of unequal area | `snow.fdg`, `snow_volume.fdg` | `PhysisSnowpack.h`, `PhysisAreaSnowpack.h` |
+| PHYSIS: fire, floods, quakes | `disasters.fdg` | the tick in `PhysisDisasters.h` |
+| PHYSIS: wind, storms, gravity, loads on bodies | `winds.fdg` | `PhysisWind.h`, `PhysisStorm.h`, `PhysisGravity.h`, `PhysisForces.h` |
+| PHYSIS: airs, banks of rain, fog and dust, lightning | `weather.fdg`, `lightning.fdg` | `PhysisWeather.h`, `PhysisLightning.h` |
 
 What is left of these files holds the memory of a field and calls the functions. Their `io` layouts did not change, so saved
 games open.
@@ -41,6 +46,7 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | Debris, 2000 bodies among 1000 boxes, one tick | 10.5 ms | 4.6 ms |
 | Loads of a building of 4000 chunks | 1.46 ms | 1.01 ms |
 | Split of 32x32x32 cells between 32 sites | 2.6 ms | 1.6 ms |
+| PHYSIS, worlds of a random test with all parts | 197 to 236 ms | 213 to 246 ms |
 
 The temperature of one cell costs a call (0.1 us), so code that reads many takes `HeatField::temperatures()` once.
 
@@ -55,6 +61,9 @@ scene data and components, as they stand on the ECS and on NEREID.
   loop for ever. Up to that place the numbers are the same.
 - The graph of a building must be mutual: if chunk A names B as a neighbour, B names A. A graph that does not is refused; the C++ took it
   and gave loads without a meaning.
+- Wind, storms and gravity are gathered from the world once (`windRows`, `gravityRows`) and then asked for many places, instead of a walk
+  through the world for each place. `advanceWith` gives the forcing of up to 256 cells in one call; `forcingAt` and `stormForcingAt` are gone.
+- `planSnowTransfer` and `applySnowTransfer` are gone: the drift between columns is a part of the tick of the snow.
 
 ## Loops that become SIMD
 

@@ -1,0 +1,184 @@
+// Lightning of the thunder banks (engine/physis/PhysisLightning.h). A quarter of the strokes goes to the ground, half stays in the cloud, the
+// rest crawls along its underside. What happens in a tick depends only on the seed, the tick and the bank, so there is nothing to save.
+use climate
+use real
+use space
+use weather
+use winds
+
+const GROUND = 0
+const CLOUD = 1
+const CRAWLER = 2
+
+struct Dice {
+	state: u64
+}
+
+fn _next(d: Dice) -> u64 {
+	d.state = climate.mix(d.state+u64(0x9e3779b97f4a7c15))
+	return d.state
+}
+
+// 0 up to 1.
+fn _share[T: real.Real](d: Dice, zero: T) -> T = real.from_steps(zero, long(_next(d)>>48))
+
+// -1 up to 1.
+fn _signed[T: real.Real](d: Dice, zero: T) -> T = real.from_steps(zero, long(_next(d)>>47)-65536)
+
+fn length[T: real.Real](v: space.Three[T]) -> T {
+	let zero = real.whole(v.x, 0)
+	let most = real.most(real.size(v.x), real.most(real.size(v.y), real.size(v.z)))
+	if !(zero<most) { return zero }
+	return most*winds.long_of(space.over(v, most))
+}
+
+const STROKE = 13 // where it begins, where it ends, two more places for a stroke to the ground, power
+const BITS = 4 // kind, flashes, seed of its shape, 1 if it can light the ground
+
+// A place over the disc of a bank, even: a point of a square that lies in the circle.
+fn _place[T: real.Real](d: Dice, b: weather.Bank[T]) -> space.Three[T] {
+	let zero = real.whole(b.radius, 0)
+	let one = real.whole(zero, 1)
+	var x = _signed(d, zero)
+	var z = _signed(d, zero)
+	for i in 0..8 {
+		if !(one<x*x+z*z) { break }
+		x = _signed(d, zero)
+		z = _signed(d, zero)
+	}
+	if one<x*x+z*z {
+		x = real.part(x, 2)
+		z = real.part(z, 2)
+	}
+	let r = b.radius*real.ratio(zero, 4, 5)
+	return space.Three { x: b.at.x+x*r, y: b.at.y, z: b.at.z+z*r }
+}
+
+// The strokes of a tick, at most one of each bank, into `out` and `bits`. The answer is how many. The caller lets a stroke to the ground
+// end in the highest of its three places, whose heights are not set here.
+fn strokes[T: real.Real](out: [T], bits: [u64], banks: [T], words: [long], seed, tick: u64, rate: long, zero: T) -> int {
+	let one = real.whole(zero, 1)
+	var many = 0
+	for i in 0..len(banks)/weather.BANK {
+		let b = weather.bank(banks, words, i)
+		if b.kind!=weather.THUNDER { continue }
+		let life = weather.life(b, tick)
+		let odds = real.part(real.part(b.strokes*life, 60), rate)
+		let d = Dice { state: climate.mix(seed^climate.mix(tick*u64(0xd1b54a32d192ed03)+u64(i+1))) }
+		if !(zero<life)||!(_share(d, zero)<odds) { continue }
+		let s = STROKE*many
+		let part = _share(d, zero)
+		let kind = part<real.ratio(zero, 1, 4) ? GROUND : part<real.ratio(zero, 3, 4) ? CLOUD : CRAWLER
+		let a = _place(d, b)
+		let base = b.at.y+b.base
+		let high = b.height-b.base
+		let start = base+real.part(high*_share(d, zero), 4)
+		winds.put(out, s, space.Three { x: a.x, y: start, z: a.z })
+		if kind==GROUND {
+			let spread = real.part(b.base, 2)
+			for k in 0..3 {
+				let x = a.x+_signed(d, zero)*spread
+				let z = a.z+_signed(d, zero)*spread
+				winds.put(out, s+3+3*k, space.Three { x, y: b.at.y, z })
+			}
+		} else {
+			let other = _place(d, b)
+			let y = kind==CRAWLER ? start : base+real.part(high*(_share(d, zero)+one), 2)
+			winds.put(out, s+3, space.Three { x: other.x, y, z: other.z })
+		}
+		bits[BITS*many] = u64(kind)
+		bits[BITS*many+1] = u64(1)+_next(d)%u64(5)
+		out[s+12] = real.ratio(zero, 1, 2)+_share(d, zero)*_share(d, zero)*real.ratio(zero, 3, 2)
+		bits[BITS*many+2] = _next(d)
+		bits[BITS*many+3] = u64(kind==GROUND&&_share(d, zero)<b.fire ? 1 : 0)
+		many += 1
+	}
+	return many
+}
+
+const HEARD = 20000 // metres; farther away nobody hears it
+
+// The thunder of a stroke from `from` to `to`: writes the way to the nearest point and how loud it is, then the ticks until it is heard and
+// how many it lasts, as the far end is heard later. False if it is not heard.
+fn thunder[T: real.Real](out: [T], ticks: [long], from, to, ear: space.Three[T], power, sound: T, rate: long) -> bool {
+	let zero = real.whole(sound, 0)
+	let one = real.whole(zero, 1)
+	out[0] = zero
+	out[1] = zero
+	if !(zero<sound)||rate==0 { return false }
+	let along = space.gap(to, from)
+	let size = length(along)
+	var share = zero
+	if zero<size { share = real.within(space.dot(space.gap(ear, from), space.over(along, size))/size, zero, one) }
+	let near = length(space.gap(ear, space.plus(from, space.scaled(along, share))))
+	out[0] = near
+	let limit = real.whole(zero, HEARD)
+	if !(near<limit) { return false }
+	let far = real.most(length(space.gap(ear, from)), length(space.gap(ear, to)))
+	ticks[0] = real.floored(real.times(near/sound, rate))
+	ticks[1] = real.floored(real.times((far-near)/sound, rate))+rate/2+1
+	let close = real.whole(zero, 100)/real.most(near, real.whole(zero, 100))
+	out[1] = real.within(real.root(close)*(one-near/limit)*power, zero, one)
+	return true
+}
+
+const TRUNK = 33
+const TWIG = 9
+const TWIGS = 4
+const BOLT = 211 // the points of the trunk, then for each branch its points and its share of the light
+
+// A crooked line of `many` points: every halving bends half as far (Fournier, Fussell and Carpenter 1982).
+fn _crook[T: real.Real](out: [T], at, many: int, from, to: space.Three[T], d: Dice) {
+	let zero = real.whole(from.x, 0)
+	winds.put(out, at, from)
+	winds.put(out, at+3*(many-1), to)
+	var bend = real.part(length(space.gap(to, from)), 7)
+	var step = many-1
+	while step>1 {
+		var i = 0
+		while i+step<many {
+			let a = winds.point(out, at+3*i)
+			let b = winds.point(out, at+3*(i+step))
+			let x = real.part(a.x+b.x, 2)+_signed(d, zero)*bend
+			let y = real.part(a.y+b.y, 2)+real.part(_signed(d, zero)*bend, 3)
+			let z = real.part(a.z+b.z, 2)+_signed(d, zero)*bend
+			winds.put(out, at+3*(i+step/2), space.Three { x, y, z })
+			i += step
+		}
+		step /= 2
+		bend = real.part(bend, 2)
+	}
+}
+
+// The channel of a stroke, the same for everyone who draws it. The answer is the number of branches.
+fn bolt[T: real.Real](out: [T], from, to: space.Three[T], seed: u64) -> int {
+	let zero = real.whole(from.x, 0)
+	for i in 0..BOLT { out[i] = zero }
+	let d = Dice { state: seed }
+	_crook(out, 0, TRUNK, from, to, d)
+	let many = 2+int(_next(d)%u64(3))
+	let whole = space.gap(to, from)
+	let size = length(whole)
+	for i in 0..many {
+		let root = winds.point(out, 3*(4+int(_next(d)%u64(20))))
+		let part = real.ratio(zero, 1, 5)+real.part(_share(d, zero), 5)
+		let x = root.x+whole.x*part+real.part(_signed(d, zero)*size, 5)
+		let y = root.y+whole.y*part*real.ratio(zero, 3, 4)
+		let z = root.z+whole.z*part+real.part(_signed(d, zero)*size, 5)
+		let at = 3*TRUNK+i*(3*TWIG+1)
+		_crook(out, at, TWIG, root, space.Three { x, y, z }, d)
+		out[at+3*TWIG] = part
+	}
+	return many
+}
+
+test "thunder comes with the speed of sound" {
+	let n: fn(long) -> real.Fix = v => real.Fix { raw: v*65536 }
+	let foot = space.Three { x: n(0), y: n(0), z: n(0) }
+	let top = space.Three { x: n(0), y: n(1000), z: n(0) }
+	let out = [n(0), n(0)]
+	let ticks: [long] = [0, 0]
+	assert(thunder(out, ticks, top, foot, space.Three { x: n(3400), y: n(0), z: n(0) }, n(1), n(340), 20))
+	assert(out[0]==n(3400)&&abs(ticks[0]-200)<=1&&ticks[1]>=11)
+	assert(!thunder(out, ticks, top, foot, space.Three { x: n(21000), y: n(0), z: n(0) }, n(1), n(340), 20))
+}

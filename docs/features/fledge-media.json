@@ -4,6 +4,8 @@
   "owner": "engine",
   "changed_paths": [
     "CMakeLists.txt",
+    "docs/agent-handoffs/fledge-media-net-link.md",
+    "docs/agent-handoffs/fledge-media-net-message.md",
     "docs/agent-handoffs/fledge-media-sound.md",
     "docs/agent-handoffs/fledge-media-video.md",
     "docs/agent-handoffs/fledge-media-voice-net.md",
@@ -28,6 +30,10 @@
     "engine/audio/gen/SoundDescribe.cpp",
     "engine/audio/gen/SoundDescribe.h",
     "engine/fledge/MovieFile.cpp",
+    "engine/fledge/NetLink.cpp",
+    "engine/fledge/NetMessage.cpp",
+    "engine/fledge/NetWeb.cpp",
+    "engine/fledge/NetWeb.h",
     "engine/fledge/Sound.cpp",
     "engine/fledge/SoundWords.cpp",
     "engine/fledge/VideoCodecConfig.cpp",
@@ -39,11 +45,27 @@
     "engine/fledge/generated/nemi_fdg.h",
     "engine/fledge/movie_file.fdg",
     "engine/fledge/music.fdg",
+    "engine/fledge/net_link.fdg",
+    "engine/fledge/net_message.fdg",
+    "engine/fledge/net_web.fdg",
     "engine/fledge/sound.fdg",
     "engine/fledge/sound_words.fdg",
     "engine/fledge/video_codec.fdg",
     "engine/fledge/voice_net.fdg",
     "engine/fledge/voice_sound.fdg",
+    "engine/net/BattleProtocol.cpp",
+    "engine/net/LatestChannel.h",
+    "engine/net/PlainHttp.cpp",
+    "engine/net/PlainHttp.h",
+    "engine/net/Protocol.cpp",
+    "engine/net/Protocol.h",
+    "engine/net/Reliable.cpp",
+    "engine/net/Reliable.h",
+    "engine/net/SecureUdp.cpp",
+    "engine/net/Udp.cpp",
+    "engine/net/WebSocket.cpp",
+    "engine/net/WebSocket.h",
+    "engine/sim/Command.h",
     "engine/video/CodecConfig.cpp",
     "engine/video/CodecConfig.h",
     "engine/video/Mp4.cpp",
@@ -57,7 +79,10 @@
     "engine/voice/VoiceRelay.cpp",
     "engine/voice/VoiceRelay.h",
     "platform/cmake/fledge/media.cmake",
+    "tests/actor/tests.cpp",
     "tests/audio/sound_gen_core.cpp",
+    "tests/fledge/net.cpp",
+    "tests/fledge/net_message.cpp",
     "tests/fledge/sound.cpp",
     "tests/fledge/video_file.cpp",
     "tests/fledge/voice_net.cpp",
@@ -77,7 +102,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Generated effects and notes (engine/fledge/sound.fdg), words to effects and music (sound_words.fdg, music.fdg) and the steps of the microphone (voice_sound.fdg) in Fledge behind engine/audio/Synth.h, gen/NoteRender.h, gen/SoundDescribe.h, gen/MusicCompose.h and engine/voice/VoiceDsp.h. Packets of voice, the buffer against jitter and the relay (voice_net.fdg) behind engine/voice/VoiceFormat.h, JitterBuffer.h, VoiceRelay.h. Movies (movie_file.fdg) and codec records (video_codec.fdg) behind engine/video/Mp4.h and CodecConfig.h. The rest of audio, voice, video, net, platform and xr is still C++.",
+      "note": "Generated effects and notes (engine/fledge/sound.fdg), words to effects and music (sound_words.fdg, music.fdg) and the steps of the microphone (voice_sound.fdg) in Fledge behind engine/audio/Synth.h, gen/NoteRender.h, gen/SoundDescribe.h, gen/MusicCompose.h and engine/voice/VoiceDsp.h. Packets of voice, the buffer against jitter and the relay (voice_net.fdg) behind engine/voice/VoiceFormat.h, JitterBuffer.h, VoiceRelay.h. Movies (movie_file.fdg) and codec records (video_codec.fdg) behind engine/video/Mp4.h and CodecConfig.h. Messages over UDP (net_link.fdg), WebSocket and HTTP/1.1 (net_web.fdg), the messages of a match (net_message.fdg) behind engine/net/Protocol.h, BattleProtocol.h, Reliable.h, LatestChannel.h, WebSocket.h and PlainHttp.h. The rest of audio, voice, video, net, platform and xr is still C++.",
       "evidence": []
     },
     "architecture": {
@@ -87,7 +112,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "engine/audio/gen/NoteRender.h: noteSpans, renderFrames and packInstruments instead of noteSpan, renderFrame and packInstrument. engine/voice/VoiceDsp.h: denoiseHops instead of denoiseBinUpdate, fftInPlace with two spans; HighPass, VoiceActivity and AutoGain are steps of CaptureChain only. SynthLayer keeps its wave last. MusicPlan::summary is a field; scale and progression follow from the names. engine/video/Mp4.h: the members of Sample are in another order.",
+      "note": "engine/audio/gen/NoteRender.h: noteSpans, renderFrames and packInstruments instead of noteSpan, renderFrame and packInstrument. engine/voice/VoiceDsp.h: denoiseHops instead of denoiseBinUpdate, fftInPlace with two spans; HighPass, VoiceActivity and AutoGain are steps of CaptureChain only. SynthLayer keeps its wave last. MusicPlan::summary is a field; scale and progression follow from the names. engine/video/Mp4.h: the members of Sample are in another order. engine/net/Reliable.h and LatestChannel.h: readPacketHeader, onData and receive take the bytes of a packet instead of a ByteReader; packetBody gives what follows the header. engine/net/WebSocket.h: sha1 and base64 are gone. engine/net/Protocol.h: readCommands, writeCommands and the read and write of NetText are gone. ByteReader has rest and skip.",
       "evidence": []
     },
     "skill": {
@@ -147,12 +172,12 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "tests/fledge/sound.cpp, voice_net.cpp and video_file.cpp hold the results of the C++; voice_core, audio_sound_gen_core, livepatch_sound_gen.",
+      "note": "tests/fledge/sound.cpp, voice_net.cpp, video_file.cpp, net.cpp and net_message.cpp hold the results of the C++; voice_core, audio_sound_gen_core, livepatch_sound_gen.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "docs/agent-handoffs/fledge-media-sound.md, fledge-media-voice-net.md, fledge-media-video.md",
+      "note": "docs/agent-handoffs/fledge-media-sound.md, fledge-media-voice-net.md, fledge-media-video.md, fledge-media-net-link.md, fledge-media-net-message.md",
       "evidence": []
     },
     "documentation": {

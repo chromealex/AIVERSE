@@ -174,24 +174,27 @@ inline Real groundAt(const World& world, Vec3 p, Real fallback) {
     const auto* c = world.tryGetConst<Cell>(cell);
     return c ? c->elevation : fallback;
 }
-// One explicit-Euler step of a wind-carried point mass. Quadratic drag
+// The wind and gravity fields of one moment of the pass, for any number of points.
+struct Fields {
+    WindRows wind;
+    GravityRows gravity;
+};
+inline Fields fieldsOf(const World& world) { return {windRows(world), gravityRows(world)}; }
+
+struct Carried {
+    Vec3 position{}, velocity{};
+};
+struct CarriedBody {
+    Real massKg{}, areaSqMeters{}, dragCoefficient{};
+};
+// One explicit-Euler step of wind-carried point masses. Quadratic drag
 // relaxes velocity toward the local wind without overshoot; then gravity.
-inline void carryStep(const World& world, Vec3& position, Vec3& velocity,
-                      Real massKg, Real areaSqMeters, Real dragCoefficient,
-                      Real dt) {
-    const Vec3 wind = windWithStormsAt(world, position);
-    const Vec3 rel = wind - velocity;
-    const Real speed = rel.length();
-    const Real mass = fxMax(massKg, Real::fromRatio(1, 100));
-    const Real k = Real::fromRatio(1225, 2000) * dragCoefficient * areaSqMeters / mass;
-    const Real blend = fxClamp(k * speed * dt, Real{}, Real::fromInt(1));
-    velocity = velocity + rel * blend;
-    velocity = velocity + gravityAt(world, position) * dt;
-    const Real cap = Real::fromInt(120);
-    velocity.x = fxClamp(velocity.x, -cap, cap);
-    velocity.y = fxClamp(velocity.y, -cap, cap);
-    velocity.z = fxClamp(velocity.z, -cap, cap);
-    position = position + velocity * dt;
+inline void carryStep(const World& world, const Fields& fields, std::span<Carried> things, std::span<const CarriedBody> bodies, Real dt) {
+    std::vector<Vec3> places(things.size()), winds(things.size()), pulls(things.size());
+    for (std::size_t i = 0; i < things.size(); ++i) places[i] = things[i].position;
+    windsWithStorms(world, fields.wind, places, winds);
+    fledge::gravityAt<Real>(fields.gravity.view(), places, pulls);
+    fledge::carryThings<Real>(physisNumbers(things.data(), things.size()), physisNumbers(bodies.data(), bodies.size()), winds, pulls, dt);
 }
 } // namespace tornado_detail
 
@@ -580,14 +583,24 @@ inline TornadoTickStats advanceTornadoes(World& world, const TornadoHooks& hooks
     // 1) Debris already in the air (last tick's wind field).
     auto* field = world.resource<TornadoDebrisField>();
     std::vector<std::pair<Entity, std::uint32_t>> alive; // owner -> count
+    std::vector<Carried> carried;
+    std::vector<CarriedBody> bodies;
+    const Fields before = fieldsOf(world);
     if (field) {
+        for (const auto& p : field->pieces) {
+            if (!p.airborne) continue;
+            carried.push_back({p.position, p.velocity});
+            bodies.push_back({p.massKg, p.areaSqMeters, Real::fromInt(1)});
+        }
+        carryStep(world, before, carried, bodies, dt);
+        std::size_t moved = 0;
         std::vector<TornadoDebrisPiece> kept;
         kept.reserve(field->pieces.size());
         for (auto p : field->pieces) {
             ++p.ageTicks;
             if (p.airborne) {
-                carryStep(world, p.position, p.velocity, p.massKg, p.areaSqMeters,
-                          Real::fromInt(1), dt);
+                p.position = carried[moved].position;
+                p.velocity = carried[moved++].velocity;
                 const Real ground = groundAt(world, p.position, Real{});
                 if (p.position.y <= ground) {
                     p.position.y = ground;
@@ -596,7 +609,7 @@ inline TornadoTickStats advanceTornadoes(World& world, const TornadoHooks& hooks
                 }
             } else {
                 // Resting pieces can be picked up again by strong updraft.
-                const Vec3 w = windWithStormsAt(world, p.position + Vec3{Real{}, Real::fromInt(1), Real{}});
+                const Vec3 w = windWithStormsAt(world, before.wind, p.position + Vec3{Real{}, Real::fromInt(1), Real{}});
                 if (w.y > Real::fromInt(6)) { p.airborne = true; p.restTicks = 0; }
                 else ++p.restTicks;
             }
@@ -615,10 +628,15 @@ inline TornadoTickStats advanceTornadoes(World& world, const TornadoHooks& hooks
     if (auto* embers = world.resource<TornadoEmberField>(); embers && !embers->embers.empty()) {
         std::vector<TornadoEmber> kept;
         kept.reserve(embers->embers.size());
+        carried.clear();
+        for (const auto& p : embers->embers) carried.push_back({p.position, p.velocity});
+        bodies.assign(carried.size(), {Real::fromRatio(1, 20), Real::fromRatio(1, 100), Real::fromInt(1)});
+        carryStep(world, before, carried, bodies, dt);
+        std::size_t moved = 0;
         for (auto p : embers->embers) {
             ++p.ageTicks;
-            carryStep(world, p.position, p.velocity, Real::fromRatio(1, 20), Real::fromRatio(1, 100),
-                      Real::fromInt(1), dt);
+            p.position = carried[moved].position;
+            p.velocity = carried[moved++].velocity;
             const Real ground = groundAt(world, p.position, Real{});
             if (p.position.y <= ground) {
                 auto* owner = world.tryGet<TornadoNature>(p.owner);
@@ -778,12 +796,13 @@ inline TornadoTickStats advanceTornadoes(World& world, const TornadoHooks& hooks
     });
     std::sort(carriables.begin(), carriables.end(),
               [](Entity a, Entity b) { return a.packed() < b.packed(); });
+    const Fields after = carriables.empty() ? Fields{} : fieldsOf(world);
     for (const Entity e : carriables) {
         auto* c = world.tryGet<NatureCarriable>(e);
         auto* tr = world.tryGet<Transform>(e);
         if (!c || !tr) continue;
         if (!c->airborne) {
-            const Vec3 w = windWithStormsAt(world, tr->pos + Vec3{Real{}, Real::fromInt(1), Real{}});
+            const Vec3 w = windWithStormsAt(world, after.wind, tr->pos + Vec3{Real{}, Real::fromInt(1), Real{}});
             const Real hx = fxAbs(w.x), hz = fxAbs(w.z);
             if (hx < c->liftWindSpeed && hz < c->liftWindSpeed &&
                 fxSqrt(w.x * w.x + w.z * w.z) < c->liftWindSpeed) continue;
@@ -792,8 +811,11 @@ inline TornadoTickStats advanceTornadoes(World& world, const TornadoHooks& hooks
             c->airborneTicks = 0;
             c->velocity = {Real{}, Real::fromInt(2), Real{}};
         }
-        Vec3 p = tr->pos;
-        carryStep(world, p, c->velocity, c->massKg, c->areaSqMeters, c->dragCoefficient, dt);
+        Carried thing{tr->pos, c->velocity};
+        const CarriedBody body{c->massKg, c->areaSqMeters, c->dragCoefficient};
+        carryStep(world, after, std::span(&thing, 1), std::span(&body, 1), dt);
+        Vec3 p = thing.position;
+        c->velocity = thing.velocity;
         ++c->airborneTicks;
         const Real ground = fxMax(groundAt(world, p, c->groundY), c->groundY);
         if (p.y <= ground || c->airborneTicks > 2400) {

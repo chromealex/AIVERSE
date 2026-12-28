@@ -15,7 +15,6 @@ constexpr uint8_t kWireVersion = 1;
 constexpr size_t kRequestSize = 1000;     // padding: a spoofed request never gets a bigger answer
 constexpr size_t kPingSize = 32;
 constexpr size_t kHead = 1 + 4 + 8;       // kind, session id, sequence
-constexpr size_t kChannelHeader = 7;      // ReliableChannel / LatestChannel packet header we replace
 constexpr size_t kMaxPending = 256;
 constexpr uint64_t kPendingMs = 5000;
 enum Inner : uint8_t { kReliable = 1, kLatest = 2, kBye = 3, kAccept = 4, kDatagram = 5 };
@@ -119,7 +118,7 @@ struct Session {
     }
     void flush(uint64_t now) {
         auto strip = [&](uint8_t inner) {
-            return [this, inner](const Bytes& b) { if (b.size() >= kChannelHeader) sendInner(inner, b.data() + kChannelHeader, b.size() - kChannelHeader); };
+            return [this, inner](const Bytes& b) { if (b.size() >= kPacketHeader) sendInner(inner, b.data() + kPacketHeader, b.size() - kPacketHeader); };
         };
         chan.flush(now, 0, strip(kReliable));
         latest.flush(0, strip(kLatest));
@@ -130,11 +129,11 @@ struct Session {
         lastHeard = now;
         chan.heard(now);
         if (plain.empty()) return;
-        ByteReader r(plain.data() + 1, plain.size() - 1);
+        const auto body = std::span<const uint8_t>(plain).subspan(1);
         switch (plain[0]) {
-        case kReliable: chan.onData(r, now); break;
-        case kLatest: latest.receive(r); break;
-        case kDatagram: inbox.push(plain.data() + 1, plain.size() - 1); break;
+        case kReliable: chan.onData(body, now); break;
+        case kLatest: latest.receive(body); break;
+        case kDatagram: inbox.push(body.data(), body.size()); break;
         case kBye: closed = true; break;
         default: break;
         }
