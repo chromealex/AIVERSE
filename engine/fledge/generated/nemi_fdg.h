@@ -6008,6 +6008,71 @@ int64_t nemi_fdg_senses_loud_float(fl_arr_Float noise, int64_t loudness, Float x
 fl_arr_long nemi_fdg_senses_plan_float(fl_arr_long w, fl_arr_Float n, int32_t place, fl_arr_int goals, int64_t most);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_long nemi_fdg_senses_step_float(fl_arr_long w, fl_arr_Float n, fl_fn_int_int__bool free, fl_fn_int_int__long heard);
+bool nemi_fdg_match_sound(fl_arr_long c);
+bool nemi_fdg_match_award(int64_t phase, fl_arr_long teams, int64_t id, int64_t event, int64_t points);
+int32_t nemi_fdg_match_award_all(int64_t phase, fl_arr_long teams, fl_arr_long scoring, fl_arr_long events, int64_t last);
+int64_t nemi_fdg_match_points_to_win(fl_arr_long c, fl_arr_long teams, int64_t id);
+int64_t nemi_fdg_match_lead(fl_arr_long teams, int32_t by, fl_arr_long most);
+bool nemi_fdg_match_step(fl_arr_long c, fl_arr_long s, fl_arr_long teams, int64_t tick);
+int32_t nemi_fdg_match_capture(fl_arr_long s, fl_arr_long there, int64_t needs, int64_t tick);
+bool nemi_fdg_objectives_sound(int32_t what, fl_arr_long w);
+bool nemi_fdg_objectives_sound_lives(fl_arr_long s, fl_arr_long players, fl_arr_long gone);
+bool nemi_fdg_objectives_sound_exit(fl_arr_long s, fl_arr_long progress, fl_arr_long gone);
+bool nemi_fdg_objectives_sound_route(fl_arr_long s, fl_arr_long racers);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_objectives_zone(fl_arr_long c, fl_arr_long s, int64_t zone, fl_arr_long there, int64_t tick);
+int32_t nemi_fdg_objectives_hill(int64_t turn, int64_t many, int64_t start, int64_t tick);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_objectives_lives(fl_arr_long c, fl_arr_long s, fl_arr_long players, fl_arr_long gone, fl_arr_long deaths, int64_t tick);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_objectives_exit(fl_arr_long c, fl_arr_long s, fl_arr_long progress, fl_arr_long gone, fl_arr_long inside, int64_t tick);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_objectives_bomb(fl_arr_long c, fl_arr_long s, int64_t tick, int64_t site, bool down, fl_arr_long defusers, fl_arr_long pickups);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_objectives_route(int64_t gates, int64_t laps, fl_arr_long s, fl_arr_long racers, fl_arr_long passed, int64_t tick);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_objectives_standings(fl_arr_long racers);
+bool nemi_fdg_objectives_start_clock(fl_arr_long c, fl_arr_long s, int64_t tick);
+bool nemi_fdg_objectives_extend(fl_arr_long c, fl_arr_long s, int64_t ticks);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_objectives_clock(fl_arr_long c, fl_arr_long s, int64_t tick, bool fought);
+bool nemi_fdg_objectives_died(fl_arr_long c, fl_arr_long s, int64_t killer, int64_t tick);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_objectives_watch(fl_arr_long c, fl_arr_long s, int64_t tick, fl_arr_long others, int32_t turn);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_Fix nemi_fdg_objectives_track(fl_arr_Fix points, fl_arr_Fix marks);
+bool nemi_fdg_objectives_sound_track(fl_arr_Fix points, fl_arr_Fix ways, fl_arr_Fix marks, Fix long_way);
+bool nemi_fdg_objectives_on_track(fl_arr_Fix points, fl_arr_Fix ways, fl_arr_Fix marks, Fix long_way, Fix distance, fl_arr_Fix a5);
+bool nemi_fdg_objectives_sound_cart_rules(fl_arr_Fix n, fl_arr_long c);
+bool nemi_fdg_objectives_sound_cart(Fix at, fl_arr_long s);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_objectives_cart(fl_arr_Fix n, fl_arr_long c, fl_arr_Fix points, fl_arr_Fix ways, fl_arr_Fix marks, Fix long_way, fl_arr_Fix at, fl_arr_long s, int64_t pushers, int64_t defenders, int64_t tick);
+bool nemi_fdg_objectives_passes(fl_arr_Fix gate, fl_arr_Fix from, fl_arr_Fix to);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_Float nemi_fdg_objectives_track_float(fl_arr_Float points, fl_arr_Float marks);
+bool nemi_fdg_objectives_sound_track_float(fl_arr_Float points, fl_arr_Float ways, fl_arr_Float marks, Float long_way);
+bool nemi_fdg_objectives_on_track_float(fl_arr_Float points, fl_arr_Float ways, fl_arr_Float marks, Float long_way, Float distance, fl_arr_Float a5);
+bool nemi_fdg_objectives_sound_cart_rules_float(fl_arr_Float n, fl_arr_long c);
+bool nemi_fdg_objectives_sound_cart_float(Float at, fl_arr_long s);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_objectives_cart_float(fl_arr_Float n, fl_arr_long c, fl_arr_Float points, fl_arr_Float ways, fl_arr_Float marks, Float long_way, fl_arr_Float at, fl_arr_long s, int64_t pushers, int64_t defenders, int64_t tick);
+bool nemi_fdg_objectives_passes_float(fl_arr_Float gate, fl_arr_Float from, fl_arr_Float to);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_race_again(fl_arr_long racers, int64_t racer, int32_t many, int32_t slots);
+bool nemi_fdg_race_sound_course(fl_arr_Fix checks, fl_arr_Fix slots, int64_t laps);
+bool nemi_fdg_race_sound_rules(fl_arr_long c, fl_arr_Fix speeds);
+bool nemi_fdg_race_sound_state(fl_arr_long route, fl_arr_long racers, fl_arr_long states, fl_arr_Fix last, int64_t tick);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_race_step(fl_arr_long c, fl_arr_Fix speeds, fl_arr_Fix checks, fl_arr_Fix slots, fl_arr_long route, fl_arr_long racers, fl_arr_long states, fl_arr_Fix last, fl_arr_long samples, fl_arr_Fix seen, fl_arr_long asks, int64_t tick);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_int nemi_fdg_race_standings(fl_arr_Fix checks, fl_arr_long racers, fl_arr_Fix last, fl_arr_Fix far);
+bool nemi_fdg_race_sound_course_float(fl_arr_Float checks, fl_arr_Float slots, int64_t laps);
+bool nemi_fdg_race_sound_rules_float(fl_arr_long c, fl_arr_Float speeds);
+bool nemi_fdg_race_sound_state_float(fl_arr_long route, fl_arr_long racers, fl_arr_long states, fl_arr_Float last, int64_t tick);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_race_step_float(fl_arr_long c, fl_arr_Float speeds, fl_arr_Float checks, fl_arr_Float slots, fl_arr_long route, fl_arr_long racers, fl_arr_long states, fl_arr_Float last, fl_arr_long samples, fl_arr_Float seen, fl_arr_long asks, int64_t tick);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_int nemi_fdg_race_standings_float(fl_arr_Float checks, fl_arr_long racers, fl_arr_Float last, fl_arr_Float far);
 void nemi_fdg_minimap_ground(fl_arr_f32 at, fl_arr_int sizes, fl_arr_u8 cells, fl_arr_u8 painted, fl_arr_int painted_sizes, fl_arr_int a5);
 void nemi_fdg_minimap_fog(fl_arr_f32 at, fl_arr_int sizes, fl_arr_u8 seen, fl_arr_int pixels);
 void nemi_fdg_minimap_dots(fl_arr_f32 at, fl_arr_int sizes, fl_arr_f32 places, fl_arr_int colours, fl_arr_int pixels);

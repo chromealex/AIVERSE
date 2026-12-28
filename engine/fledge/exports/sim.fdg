@@ -11,10 +11,13 @@ use liquid_flip
 use liquid_lattice
 use liquid_mesh
 use locomotion
+use match_rounds
 use neural
 use neural_model
 use neural_onnx
 use neural_plan
+use objectives
+use race
 use real
 use rubble
 use senses
@@ -885,3 +888,74 @@ fn _liquid[T: real.Real](setup: [T], counts: [int], numbers, place, speed: [T], 
 	return out
 }
 @export(nemi_fdg_senses_step_float) fn senses_step_float(w: [long], n: [real.Float], free: fn(int, int) -> bool, heard: fn(int, int) -> long) -> [long] = senses.step(senses.Row { w, n }, free, heard)
+
+// Rounds, points and goals of a match: match_rounds.fdg for engine/mechanics/Match.h, objectives.fdg for MatchObjectives.h.
+@export(nemi_fdg_match_sound) fn match_sound(c: [long]) -> bool = match_rounds.sound_rules(c)
+@export(nemi_fdg_match_award) fn match_award(phase: long, teams: [long], id, event, points: long) -> bool = match_rounds.award(phase, teams, id, unchecked(u64(event)), points)
+@export(nemi_fdg_match_award_all) fn match_award_all(phase: long, teams, scoring, events: [long], last: long) -> int = match_rounds.award_all(phase, teams, scoring, events, unchecked(u64(last)))
+@export(nemi_fdg_match_points_to_win) fn match_points_to_win(c, teams: [long], id: long) -> long = match_rounds.points_to_win(c, teams, id)
+// `by` 1: points, 2: rounds won.
+@export(nemi_fdg_match_lead) fn match_lead(teams: [long], by: int, most: [long]) -> long = match_rounds.lead(teams, by, most)
+@export(nemi_fdg_match_step) fn match_step(c, s, teams: [long], tick: long) -> bool = match_rounds.step(c, s, teams, tick)
+@export(nemi_fdg_match_capture) fn match_capture(s, there: [long], needs, tick: long) -> int = match_rounds.capture(s, there, needs, tick)
+
+// Are these rules or this state sound? `what`: 0 rules of a zone, 1 a zone, 2 rules of lives, 3 of a way out, 4 of a bomb, 5 a bomb,
+// 6 rules of the clock, 7 a clock, 8 who watches.
+@export(nemi_fdg_objectives_sound) fn objectives_sound(what: int, w: [long]) -> bool = match what {
+	0 => objectives.sound_zone_rules(w)
+	1 => objectives.sound_zone(w)
+	2 => objectives.sound_lives_rules(w)
+	3 => objectives.sound_exit_rules(w)
+	4 => objectives.sound_bomb_rules(w)
+	5 => objectives.sound_bomb(w)
+	6 => objectives.sound_clock_rules(w)
+	7 => objectives.sound_clock(w)
+	8 => objectives.sound_watcher(w)
+	_ => false
+}
+@export(nemi_fdg_objectives_sound_lives) fn objectives_sound_lives(s, players, gone: [long]) -> bool = objectives.sound_lives(s, players, gone)
+@export(nemi_fdg_objectives_sound_exit) fn objectives_sound_exit(s, progress, gone: [long]) -> bool = objectives.sound_exit(s, progress, gone)
+@export(nemi_fdg_objectives_sound_route) fn objectives_sound_route(s, racers: [long]) -> bool = objectives.sound_route(s, racers)
+@export(nemi_fdg_objectives_zone) fn objectives_zone(c, s: [long], zone: long, there: [long], tick: long) -> [long] = objectives.step_zone(c, s, zone, there, tick)
+@export(nemi_fdg_objectives_hill) fn objectives_hill(turn, many, start, tick: long) -> int = objectives.hill(turn, many, start, tick)
+@export(nemi_fdg_objectives_lives) fn objectives_lives(c, s, players, gone, deaths: [long], tick: long) -> [long] = objectives.step_lives(c, s, players, gone, deaths, tick)
+@export(nemi_fdg_objectives_exit) fn objectives_exit(c, s, progress, gone, inside: [long], tick: long) -> [long] = objectives.step_exit(c, s, progress, gone, inside, tick)
+@export(nemi_fdg_objectives_bomb) fn objectives_bomb(c, s: [long], tick, site: long, down: bool, defusers, pickups: [long]) -> [long] = objectives.step_bomb(c, s, tick, site, down, defusers, pickups)
+@export(nemi_fdg_objectives_route) fn objectives_route(gates, laps: long, s, racers, passed: [long], tick: long) -> [long] = objectives.step_route(gates, laps, s, racers, passed, tick)
+@export(nemi_fdg_objectives_standings) fn objectives_standings(racers: [long]) -> [long] = objectives.standings(racers)
+@export(nemi_fdg_objectives_start_clock) fn objectives_start_clock(c, s: [long], tick: long) -> bool = objectives.start_clock(c, s, tick)
+@export(nemi_fdg_objectives_extend) fn objectives_extend(c, s: [long], ticks: long) -> bool = objectives.extend(c, s, ticks)
+@export(nemi_fdg_objectives_clock) fn objectives_clock(c, s: [long], tick: long, fought: bool) -> [long] = objectives.step_clock(c, s, tick, fought)
+@export(nemi_fdg_objectives_died) fn objectives_died(c, s: [long], killer, tick: long) -> bool = objectives.watcher_died(c, s, killer, tick)
+@export(nemi_fdg_objectives_watch) fn objectives_watch(c, s: [long], tick: long, others: [long], turn: int) -> [long] = objectives.step_watcher(c, s, tick, others, turn)
+
+@export(nemi_fdg_objectives_track) fn objectives_track(points, marks: [real.Fix]) -> [real.Fix] = objectives.track(points, marks, real.Fix { raw: 0 })
+@export(nemi_fdg_objectives_sound_track) fn objectives_sound_track(points, ways, marks: [real.Fix], long_way: real.Fix) -> bool = objectives.sound_track(objectives.Track { points, ways, marks, long_way })
+@export(nemi_fdg_objectives_on_track) fn objectives_on_track(points, ways, marks: [real.Fix], long_way: real.Fix, distance: real.Fix, out: [real.Fix]) -> bool = objectives.on_track(objectives.Track { points, ways, marks, long_way }, distance, out)
+@export(nemi_fdg_objectives_sound_cart_rules) fn objectives_sound_cart_rules(n: [real.Fix], c: [long]) -> bool = objectives.sound_cart_rules(n, c)
+@export(nemi_fdg_objectives_sound_cart) fn objectives_sound_cart(at: real.Fix, s: [long]) -> bool = objectives.sound_cart(at, s)
+@export(nemi_fdg_objectives_cart) fn objectives_cart(n: [real.Fix], c: [long], points, ways, marks: [real.Fix], long_way: real.Fix, at: [real.Fix], s: [long], pushers, defenders, tick: long) -> [long] = objectives.step_cart(n, c, objectives.Track { points, ways, marks, long_way }, at, s, pushers, defenders, tick)
+@export(nemi_fdg_objectives_passes) fn objectives_passes(gate, from, to: [real.Fix]) -> bool = objectives.passes(gate, 0, from, 0, to, 0)
+
+@export(nemi_fdg_objectives_track_float) fn objectives_track_float(points, marks: [real.Float]) -> [real.Float] = objectives.track(points, marks, real.Float { v: 0.0 })
+@export(nemi_fdg_objectives_sound_track_float) fn objectives_sound_track_float(points, ways, marks: [real.Float], long_way: real.Float) -> bool = objectives.sound_track(objectives.Track { points, ways, marks, long_way })
+@export(nemi_fdg_objectives_on_track_float) fn objectives_on_track_float(points, ways, marks: [real.Float], long_way: real.Float, distance: real.Float, out: [real.Float]) -> bool = objectives.on_track(objectives.Track { points, ways, marks, long_way }, distance, out)
+@export(nemi_fdg_objectives_sound_cart_rules_float) fn objectives_sound_cart_rules_float(n: [real.Float], c: [long]) -> bool = objectives.sound_cart_rules(n, c)
+@export(nemi_fdg_objectives_sound_cart_float) fn objectives_sound_cart_float(at: real.Float, s: [long]) -> bool = objectives.sound_cart(at, s)
+@export(nemi_fdg_objectives_cart_float) fn objectives_cart_float(n: [real.Float], c: [long], points, ways, marks: [real.Float], long_way: real.Float, at: [real.Float], s: [long], pushers, defenders, tick: long) -> [long] = objectives.step_cart(n, c, objectives.Track { points, ways, marks, long_way }, at, s, pushers, defenders, tick)
+@export(nemi_fdg_objectives_passes_float) fn objectives_passes_float(gate, from, to: [real.Float]) -> bool = objectives.passes(gate, 0, from, 0, to, 0)
+
+// Races over checkpoints: race.fdg for engine/mechanics/RaceCourse.h.
+@export(nemi_fdg_race_again) fn race_again(racers: [long], racer: long, many, slots: int) -> [long] = race.again(racers, racer, many, slots)
+
+@export(nemi_fdg_race_sound_course) fn race_sound_course(checks, slots: [real.Fix], laps: long) -> bool = race.sound_course(checks, slots, laps)
+@export(nemi_fdg_race_sound_rules) fn race_sound_rules(c: [long], speeds: [real.Fix]) -> bool = race.sound_rules(c, speeds)
+@export(nemi_fdg_race_sound_state) fn race_sound_state(route, racers, states: [long], last: [real.Fix], tick: long) -> bool = race.sound_state(route, racers, states, last, tick)
+@export(nemi_fdg_race_step) fn race_step(c: [long], speeds, checks, slots: [real.Fix], route, racers, states: [long], last: [real.Fix], samples: [long], seen: [real.Fix], asks: [long], tick: long) -> [long] = race.step(c, speeds, checks, slots, route, racers, states, last, samples, seen, asks, tick)
+@export(nemi_fdg_race_standings) fn race_standings(checks: [real.Fix], racers: [long], last, far: [real.Fix]) -> [int] = race.standings(checks, racers, last, far)
+
+@export(nemi_fdg_race_sound_course_float) fn race_sound_course_float(checks, slots: [real.Float], laps: long) -> bool = race.sound_course(checks, slots, laps)
+@export(nemi_fdg_race_sound_rules_float) fn race_sound_rules_float(c: [long], speeds: [real.Float]) -> bool = race.sound_rules(c, speeds)
+@export(nemi_fdg_race_sound_state_float) fn race_sound_state_float(route, racers, states: [long], last: [real.Float], tick: long) -> bool = race.sound_state(route, racers, states, last, tick)
+@export(nemi_fdg_race_step_float) fn race_step_float(c: [long], speeds, checks, slots: [real.Float], route, racers, states: [long], last: [real.Float], samples: [long], seen: [real.Float], asks: [long], tick: long) -> [long] = race.step(c, speeds, checks, slots, route, racers, states, last, samples, seen, asks, tick)
+@export(nemi_fdg_race_standings_float) fn race_standings_float(checks: [real.Float], racers: [long], last, far: [real.Float]) -> [int] = race.standings(checks, racers, last, far)
