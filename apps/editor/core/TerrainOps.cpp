@@ -1,6 +1,7 @@
 #include "apps/editor/core/ErosionZoneOps.h"
 #include "TerrainOps.h"
 #include "TerraWeaveOps.h"
+#include "apps/editor/fledge/Cells.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -114,7 +115,7 @@ void paintMaterial(MapDoc& doc, int cx, int cy, int radius, int layer) {
     MapData& d = doc.data;
     std::vector<uint8_t> m = materialLayer(d);
     if (m.empty()) m.assign(size_t(d.w * d.h), 255);
-    fledge::paintCells(m, d.w, d.h, cx, cy, radius, layer < 0 || layer > 3 ? 255 : uint8_t(layer));
+    fledge::paintDisc({d.w, d.h, m}, cx, cy, radius, layer < 0 || layer > 3 ? 255 : uint8_t(layer));
     bool any = std::any_of(m.begin(), m.end(), [](uint8_t v) { return v != 255; });
     // top-level map key (round-trips through MapDoc::extra; "terrain" itself is the structured block)
     if (!any) d.extra.erase("terrainMaterial");

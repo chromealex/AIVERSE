@@ -18,7 +18,6 @@ struct Touched {
 };
 // `corners`: (w + 1) * (h + 1) heights in 1/16 metre.
 Touched sculptCorners(std::span<int16_t> corners, int w, int h, Brush brush, const Dab& dab);
-void paintCells(std::span<uint8_t> cells, int w, int h, int x, int y, int radius, uint8_t layer); // a disc
 
 // Rows of a PNG with 16 bits a pixel, each after its filter byte 0. A pixel of 0 is `low` metres, 65535 is `scale` metres more.
 std::vector<uint8_t> heightRows(std::span<const int16_t> heights, int w, int h, float scale, float low);

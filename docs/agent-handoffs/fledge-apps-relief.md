@@ -3,7 +3,7 @@
 Owner: apps. Branch `claude/project-thread-cysi54`, after docs/agent-handoffs/fledge-apps-plant.md, target `6.0.0`.
 
 - `apps/editor/fledge/relief.fdg` behind `apps/editor/fledge/Relief.h`: the brushes for the corners of a map and the fine heights of a
-  planet, the disc of a material, heights that follow their corners, heights to and from 16-bit pixels.
+  planet, heights that follow their corners, heights to and from 16-bit pixels.
 - `TerrainOps.cpp` and `PlanetDetailOps.cpp` keep the document, undo, the operations and what calls engine C++. The PNG itself is still
   stb: its compressed bytes are in files of projects, and no Fledge package writes deflate.
 - The brushes of the detail layer are `engine/world/TerrainBrush.h` with a GPU twin: they go with `engine/world`.

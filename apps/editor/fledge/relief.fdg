@@ -109,15 +109,6 @@ fn sculpt(c: Corners, op: Brush, d: Dab) -> Touched {
 	return r
 }
 
-// Cells of a disc around x, y in a layer of w by h cells.
-fn paint(cells: [u8], w, h, x, y, radius, layer: int) {
-	for j in max(0, y-radius)..min(h, y+radius+1) {
-		for i in max(0, x-radius)..min(w, x+radius+1) {
-			if (i-x)*(i-x)+(j-y)*(j-y)<=radius*radius+radius { cells[j*w+i] = layer }
-		}
-	}
-}
-
 // ---- pictures
 
 // Rows of a PNG with 16 bits a pixel: a zero, then two bytes for each height, the high one first. 0 is `low` metres, 65535 is

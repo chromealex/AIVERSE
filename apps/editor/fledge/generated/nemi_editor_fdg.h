@@ -351,7 +351,6 @@ int32_t nemi_editor_fdg_plant_bloom(Stand s, fl_arr_u8 px, int32_t split, int32_
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_int nemi_editor_fdg_plant_bloom_triangles(int32_t rows, int32_t sides);
 Touched nemi_editor_fdg_relief_sculpt(fl_arr_i16 corners, int32_t w, int32_t h, int32_t brush, Dab dab);
-void nemi_editor_fdg_relief_paint(fl_arr_u8 cells, int32_t w, int32_t h, int32_t x, int32_t y, int32_t radius, int32_t layer);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_u8 nemi_editor_fdg_relief_rows(fl_arr_i16 at, int32_t w, int32_t h, float scale, float low);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
@@ -360,6 +359,16 @@ void nemi_editor_fdg_globe_follow(int32_t cells, int32_t scale, fl_arr_i16 fine,
 int32_t nemi_editor_fdg_globe_sculpt(int32_t cells, int32_t scale, fl_arr_i16 fine, fl_arr_i16 corners, fl_arr_f32 way, fl_arr_int first, int32_t brush, Spot spot);
 int32_t nemi_editor_fdg_side_draw(fl_arr_f32 at, fl_arr_int look, fl_arr_ProxyLook looks, fl_arr_ProxyPicture images, fl_arr_u8 px, ProxySide side, int32_t w, fl_arr_u8 color, fl_arr_u8 normal, fl_arr_u8 packed, int32_t left, int32_t top, int32_t size, fl_arr_f32 depth, int64_t work, int64_t *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
 void nemi_editor_fdg_side_grow(int32_t w, fl_arr_u8 color, fl_arr_u8 normal, fl_arr_u8 packed, int32_t left, int32_t top, int32_t size, int32_t steps);
+void nemi_editor_fdg_cells_disc(int32_t w, int32_t h, fl_arr_u8 at, int32_t x, int32_t y, int32_t radius, int32_t item);
+void nemi_editor_fdg_cells_rect(int32_t w, int32_t h, fl_arr_u8 at, int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t item);
+void nemi_editor_fdg_cells_raise(int32_t w, int32_t h, fl_arr_i16 at, int32_t x, int32_t y, int32_t radius, int32_t by);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_cells_ramps(int32_t w, int32_t h, fl_arr_u8 at, fl_arr_i8 levels);
+void nemi_editor_fdg_cells_mirror(int32_t w, int32_t h, fl_arr_u8 at, int32_t size, int32_t first, bool turned);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_cells_resized(int32_t w, int32_t h, fl_arr_u8 at, int32_t size, int32_t to_w, int32_t to_h, int32_t fill);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_cells_letters(int32_t w, int32_t h, fl_arr_u8 at, fl_arr_i8 levels, fl_arr_u8 riches, int32_t step, fl_arr_int things, fl_arr_u8 names);
 
 #ifdef __cplusplus
 }

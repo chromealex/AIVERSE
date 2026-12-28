@@ -10,11 +10,6 @@ Touched sculptCorners(std::span<int16_t> corners, int w, int h, Brush brush, con
     return {made.x0, made.y0, made.x1, made.y1};
 }
 
-void paintCells(std::span<uint8_t> cells, int w, int h, int x, int y, int radius, uint8_t layer) {
-    const EditorMemory memory;
-    nemi_editor_fdg_relief_paint(items(cells), w, h, x, y, radius, layer);
-}
-
 std::vector<uint8_t> heightRows(std::span<const int16_t> heights, int w, int h, float scale, float low) {
     const EditorMemory memory;
     return copiedAs<uint8_t>(nemi_editor_fdg_relief_rows(items(heights), w, h, scale, low));

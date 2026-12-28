@@ -2,6 +2,7 @@
 // this file call them (docs/fledge-in-engine.md). A game does not contain this library.
 use atlas_mesh
 use atlas_pack
+use cells as layers
 use ground
 use pictures
 use plant
@@ -258,10 +259,6 @@ fn _land(w, h: int, corners, fine: [i16], levels: [i8], level: f32) -> ground.La
 	return relief.sculpt(relief.Corners { w: w, h: h, at: corners }, relief.brush(brush), dab)
 }
 
-@export(nemi_editor_fdg_relief_paint) fn relief_paint(cells: [u8], w, h, x, y, radius, layer: int) {
-	relief.paint(cells, w, h, x, y, radius, layer)
-}
-
 @export(nemi_editor_fdg_relief_rows) fn relief_rows(at: [i16], w, h: int, scale, low: f32) -> [u8] {
 	return relief.rows(at, w, h, scale, low)
 }
@@ -291,4 +288,37 @@ fn _sheet(w: int, color, normal, packed: [u8]) -> proxy.Sheet {
 
 @export(nemi_editor_fdg_side_grow) fn side_grow(w: int, color, normal, packed: [u8], left, top, size, steps: int) {
 	proxy.grow(_sheet(w, color, normal, packed), left, top, size, steps)
+}
+
+// Layers of a map (Cells.h).
+fn _layer(w, h: int, at: [u8]) -> layers.Layer {
+	return layers.Layer { w: w, h: h, at: at }
+}
+
+@export(nemi_editor_fdg_cells_disc) fn cells_disc(w, h: int, at: [u8], x, y, radius, item: int) {
+	layers.disc(_layer(w, h, at), x, y, radius, item)
+}
+
+@export(nemi_editor_fdg_cells_rect) fn cells_rect(w, h: int, at: [u8], x0, y0, x1, y1, item: int) {
+	layers.rect(_layer(w, h, at), x0, y0, x1, y1, item)
+}
+
+@export(nemi_editor_fdg_cells_raise) fn cells_raise(w, h: int, at: [i16], x, y, radius, by: int) {
+	layers.raise(at, w, h, x, y, radius, by)
+}
+
+@export(nemi_editor_fdg_cells_ramps) fn cells_ramps(w, h: int, at: [u8], levels: [i8]) -> [u8] {
+	return layers.ramps(_layer(w, h, at), levels)
+}
+
+@export(nemi_editor_fdg_cells_mirror) fn cells_mirror(w, h: int, at: [u8], size, first: int, turned: bool) {
+	layers.mirror(_layer(w, h, at), size, first, turned)
+}
+
+@export(nemi_editor_fdg_cells_resized) fn cells_resized(w, h: int, at: [u8], size, to_w, to_h, fill: int) -> [u8] {
+	return layers.resized(_layer(w, h, at), size, to_w, to_h, fill)
+}
+
+@export(nemi_editor_fdg_cells_letters) fn cells_letters(w, h: int, at: [u8], levels: [i8], riches: [u8], step: int, things: [int], names: [u8]) -> [u8] {
+	return layers.letters(_layer(w, h, at), levels, riches, step, things, names)
 }
