@@ -1,0 +1,53 @@
+// The common part of the programs of PRISMA that draw one triangle over the whole target (engine/render/Prisma.cpp).
+// A pass works in the uv of the screen, 0 to 1 with y up. A picture that a pass has drawn is upside down where the backend says so.
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) at: vec2 // of the screen
+}
+
+fn corner(at: vec2) -> Corner { return Corner { position: vec4(at, 0.0, 1.0), at: at*0.5+0.5 } }
+
+// The uv of a drawn picture for a place of the screen, and the way for a way. flip: px.z of the uniforms.
+fn turned(at: vec2, flip: float) -> vec2 { return vec2(at.x, select(at.y, 1.0-at.y, flip>0.5)) }
+
+fn way(d: vec2, flip: float) -> vec2 { return vec2(d.x, select(d.y, -d.y, flip>0.5)) }
+
+// The uniforms of the passes that know the camera.
+struct Space {
+	px: vec4 // 1/width and 1/height of the target, flip, seed of the frame
+	p0: vec4
+	p1: vec4
+	p2: vec4
+	p3: vec4
+	vp0: vec4 // columns of the view-projection
+	vp1: vec4
+	vp2: vec4
+	vp3: vec4
+	ivp0: vec4 // columns of its inverse
+	ivp1: vec4
+	ivp2: vec4
+	ivp3: vec4
+	cam: vec4 // place of the camera; w: 1 where the depth of clip space goes from 0 to 1, 0 where from -1
+}
+
+// The place in the world of a point of the screen at the depth d of the picture, and back.
+fn world(sp: vec2, d: float, u: Space) -> vec3 {
+	let z = select(d*2.0-1.0, d, u.cam.w>0.5)
+	let h = u.ivp0*(sp.x*2.0-1.0)+u.ivp1*(sp.y*2.0-1.0)+u.ivp2*z+u.ivp3
+	return h.xyz/select(0.0000001, h.w, abs(h.w)>0.0000001)
+}
+
+fn projected(p: vec3, u: Space) -> vec3 {
+	let c = u.vp0*p.x+u.vp1*p.y+u.vp2*p.z+u.vp3
+	let n = c.xyz/select(0.0000001, c.w, c.w>0.0000001)
+	return vec3(n.xy*0.5+0.5, select(n.z*0.5+0.5, n.z, u.cam.w>0.5))
+}
+
+fn hash(p: vec2) -> float {
+	var q = fract(vec3(p.x, p.y, p.x)*0.1031)
+	q += dot(q, q.yzx+33.33)
+	return fract((q.x+q.y)*q.z)
+}
+
+fn luma(c: vec3) -> float { return dot(c, vec3(0.2126, 0.7152, 0.0722)) }

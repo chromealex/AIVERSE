@@ -1,0 +1,59 @@
+// PRISMA ambient_occlusion. The caller reconstructs the receiver and its
+// view-facing normal before applying any offset. No new resource slots.
+use post
+
+fn visibility(center: vec2, d: float, P: vec3, N: vec3, V: vec3, radius_px: float,
+               noise: float, noise2: float, u: post.Space, depth: texture2d, depth_sampler: sampler) -> float {
+    // Each slice spans V and a screen direction projected perpendicular to V.
+    // Integrate 2 sin(theta) (nv cos(theta) + nt sin(theta)) from the horizon
+    // to the tangent plane. Normalise by the same slices with no blockers.
+    let nv = clamp(dot(N, V), 0.00001, 1.0)
+    let inv_r2 = 1.0 / (u.p0.x * u.p0.x)
+    var blocked = float(0.0)
+    var weight = float(0.0)
+    for i in 0..8 {
+        if float(i) >= u.p1.x { break }
+        let angle = (float(i) + noise) * 3.14159265 / u.p1.x
+        let delta_uv = vec2(cos(angle), sin(angle)) * u.p2.xy
+        let axis3 = post.world(center + delta_uv * 8.0, d, u) - P
+        let lateral = axis3 - V * dot(axis3, V)
+        let slope = dot(N, lateral) / max(length(lateral), 0.0000001)
+        let tangent_cos = -slope / sqrt(nv * nv + slope * slope)
+        let half_arc = acos(clamp(tangent_cos, -1.0, 1.0))
+        for side in 0..2 {
+            let orientation = 1.0 - 2.0 * float(side)
+            let nt = slope * orientation
+            let limit_cos = tangent_cos * orientation
+            let limit_angle = select(half_arc, 3.14159265 - half_arc, side == 1)
+            var horizon = limit_cos
+            // Split the existing tap budget between opposite half-slices.
+            let taps = floor((u.p1.y + 1.0 - float(side)) * 0.5)
+            for j in 0..4 {
+                if float(j) >= taps { break }
+                let t = (float(j) + 0.35 + 0.6 * noise2) / taps
+                var q = center + delta_uv * (orientation * max(1.0, radius_px * t * t))
+                if q.x < 0.0 || q.y < 0.0 || q.x >= 1.0 || q.y >= 1.0 { break }
+                q = (floor(q / u.p2.xy) + 0.5) * u.p2.xy
+                let ds = sample_level(depth, depth_sampler, post.turned(q, u.px.z), 0.0).r
+                if ds >= 0.99999 { continue }
+                let ray = post.world(q, ds, u) - P
+                let dist2 = dot(ray, ray)
+                let inv_dist = 1.0 / sqrt(max(dist2, 0.000000000001))
+                let above = dot(N, ray) * inv_dist
+                let confidence = smoothstep(u.p0.z, u.p0.z + 0.08, above)
+                let falloff = max(0.0, 1.0 - dist2 * inv_r2)
+                let candidate = clamp(dot(V, ray) * inv_dist, -1.0, 1.0)
+                horizon = max(horizon, mix(limit_cos, candidate, confidence * falloff))
+            }
+            let full = max(0.0, nv + nt * limit_angle)
+            weight += full
+            if horizon > limit_cos {
+                let h = clamp(horizon, -1.0, 1.0)
+                let arc = limit_angle - acos(h)
+                let obscured = nv * h * h + nt * (arc + h * sqrt(max(0.0, 1.0 - h * h)))
+                blocked += clamp(obscured, 0.0, full)
+            }
+        }
+    }
+    return 1.0 - u.p0.y * blocked / max(weight, 0.00001)
+}

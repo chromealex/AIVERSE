@@ -1,0 +1,31 @@
+// Scalar reference for the two terms in gtao.visibility. Compare to the
+// projected solid angle by midpoint integration, including grazing receivers.
+use math
+
+test "GTAO half-slices integrate the visible hemisphere monotonically" {
+	for i in 0..41 {
+		let angle = f32(i)*1.56/40.0
+		let nv = math.cosf(angle)
+		for j in 0..21 {
+			let nt = math.sinf(angle)*f32(j-10)/10.0
+			let edge = math.acosf(math.clamp(-nt/math.sqrt(nv*nv+nt*nt), -1.0, 1.0))
+			let full = nv+nt*edge
+			var previous = full
+			for k in 0..33 {
+				let theta = edge*f32(k)/32.0
+				let h = math.cosf(theta)
+				let blocked = nv*h*h+nt*(edge-math.acosf(math.clamp(h, -1.0, 1.0))+h*math.sqrt(max(0.0, 1.0-h*h)))
+				let step = (edge-theta)/256.0
+				var total = f32(0)
+				for m in 0..256 {
+					let t = theta+step*(f32(m)+0.5)
+					let s = math.sinf(t)
+					total += 2.0*s*(nv*math.cosf(t)+nt*s)*step
+				}
+				assert blocked>= -0.00005 && blocked<=previous+0.00005
+				assert blocked-total<0.00005 && total-blocked<0.00005
+				previous = blocked
+			}
+		}
+	}
+}

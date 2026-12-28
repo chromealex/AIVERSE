@@ -1,0 +1,124 @@
+{
+  "schema": 1,
+  "id": "prisma-gtao",
+  "owner": "prisma",
+  "changed_paths": [
+    "docs/devlog/systems.json",
+    "docs/handoffs/prisma-gtao.md",
+    "docs/prisma.md",
+    "engine/render/PrismaShadersExtra.h",
+    "engine/render/shaders/gtao.fdg",
+    "skills/visuals/nemi-prisma/SKILL.md",
+    "engine/render/shaders/post.fdg",
+    "tests/render/prisma_gtao.fdg",
+    "docs/features/prisma-gtao.json",
+    "docs/agent-handoffs/prisma-gtao-initial.md"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Existing native ambientOcclusion controls retained, runtime tests pending.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "Internal change to the existing ambientOcclusion gather. No controls, serialised fields, headless work or new effect registration.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Internal change to the existing ambientOcclusion gather. No controls, serialised fields, headless work or new effect registration.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "Internal change to the existing ambientOcclusion gather. No controls, serialised fields, headless work or new effect registration.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Internal change to the existing ambientOcclusion gather. No controls, serialised fields, headless work or new effect registration.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Internal change to the existing ambientOcclusion gather. No controls, serialised fields, headless work or new effect registration.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Internal change to the existing ambientOcclusion gather. No controls, serialised fields, headless work or new effect registration.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Independent numeric check documented in the handoff. Shader compilation and Fledge tests pending.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "nemi-prisma"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

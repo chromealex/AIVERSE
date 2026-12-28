@@ -11,6 +11,11 @@ description: PRISMA — universal Nemi post-processing, HDR, tone mapping, bloom
 
 ## Shadows, contact shadows, AO and WebGL2
 
+Use the existing `ambientOcclusion` effect for GTAO. Keep a single instance. Medium and High
+sample both horizons of each slice in the half-resolution buffer. Compare contact edges, silhouettes
+and sky with AO disabled at the same camera. Measure the shader cost before raising the quality tier.
+
+
 Before adding any darkening or lighting pass, read [shadows, contact shadows, AO and what runs on WebGL2](references/shadows-ao-webgl2.md):
 which owner does what, how to enable each without double application, how to inspect each contribution, and the
 minimum tier of every effect.

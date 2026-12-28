@@ -2435,6 +2435,14 @@
           "displaySystem": "sky"
         },
         {
+          "id": "prisma-gtao",
+          "status": "in-progress",
+          "title": "Затенение по горизонтам в PRISMA",
+          "titleEn": "PRISMA horizon integration",
+          "text": "Расчёт видимой части неба по глубине сцены с сохранением настроек AO.",
+          "textEn": "Integrate visible arcs from scene depth with existing AO settings."
+        },
+        {
           "id": "prisma-ao-resolve",
           "status": "done",
           "title": "Равномерное затенение у стыков поверхностей",
