@@ -1,0 +1,693 @@
+// The casters of skills of Bunker Wars: where a computer player casts a player ability and when. Every skill has a rule of the game's own;
+// native/bw-ai/BwAISkills.cpp reads from the rules what the ability does and casts what is aimed here.
+use battle
+use ranks
+use real
+
+// Skills by number: BwSkill of BwAI.h. The ones that are not here aim at nothing or are the host's.
+const AVERAGE_MORALE = 2
+const BREAK_ALL_MAGIC = 3
+const DOWNGRADE = 4
+const FIRE_RING = 5
+const FOG_OF_WAR = 6
+const FREEZE = 7
+const HYPNOSIS = 8
+const IGNORE_DEFENCE = 9
+const ILLUSION_WAVE = 10
+const INCREASE_DEFENCE = 11
+const INCREASE_MORALE = 12
+const INCREASE_PRODUCTION = 13
+const INVISIBILITY = 15
+const LANDING = 16
+const PLAGUE = 18
+const RAGE = 19
+const REVERSE = 20
+const SABOTAGE = 21
+const SHIELD = 22
+const TELEPORT = 24
+const WAR_CHAINS = 25
+const GO_HOME = 26
+const VICTIM = 27
+const PANIC = 28
+const REAVER = 29
+const INVULNERABILITY = 30
+const SLOWDOWN = 31
+const BETRAYAL_GARDEN = 32
+const CHICKEN_COOP = 34
+const FORTIFICATION = 36
+
+const COLUMNS = 20
+const LINES = 15
+
+// What an ability does
+struct BwSpell[T] {
+	range, duration, percent, amount, cast_time: T
+	tower_range: T // of the type that it makes of a point
+	map_width, map_height: T
+	view_x, view_z, view_width, view_height: T // the middle of the screen and half its size, below 0: all is on it
+	luck_x, luck_z: T // 0 to 1: where in the best cell of the heat map
+	skill: int
+	levels: int // that it adds
+	role, level: int // of the type that it makes
+	most_morale: int
+}
+
+// Where to cast: at a point, or at a place when `point` is -1. other: the point that follows, or -1
+struct BwAim[T] {
+	x, height, z: T
+	point, other: int
+}
+
+// The units on their way, for skills that look at them: those of march i are first[i] to first[i+1]
+struct Crowd[T] {
+	units: [real.Flat[T]]
+	first: [int]
+	charms: [int] // good spells on each less the bad ones, as the player sees it; only for BREAK_ALL_MAGIC
+}
+
+struct Cast[T] {
+	b: battle.Battle[T]
+	s: BwSpell[T]
+	states: [ranks.BwState[T]]
+	times: [ranks.BwTimes[T]]
+	crowd: Crowd[T]
+	marks: [int] // by point. DOWNGRADE: what it did; REAVER: 1, its tower aims at an enemy; BREAK_ALL_MAGIC: as charms
+	memory: [T] // the heat of the last look
+	drawn: [int] // 1: luck is used up
+}
+
+fn _point[T: real.Real](c: Cast[T], point, other: int) -> BwAim[T] {
+	let zero = battle.zero(c.b)
+	return BwAim { x: zero, height: zero, z: zero, point: point, other: other }
+}
+
+fn _at[T: real.Real](c: Cast[T], point, other: int) -> [BwAim[T]] = point<0 ? [] : [_point(c, point, other)]
+
+fn _place[T: real.Real](x, height, z: T) -> [BwAim[T]] = [BwAim { x: x, height: height, z: z, point: -1, other: -1 }]
+
+fn _anywhere[T: real.Real](c: Cast[T]) -> [BwAim[T]] {
+	let zero = battle.zero(c.b)
+	return _place(zero, zero, zero)
+}
+
+fn _protection[T: real.Real](s: ranks.BwState[T]) -> T = s.defense+s.defense_coming
+fn _full[T: real.Real](s: ranks.BwState[T]) -> T = _protection(s)-s.attack_coming
+fn _friend[T: real.Real](c: Cast[T], player: int) -> bool = battle.ally(c.b, c.b.me, player)
+fn _foe[T: real.Real](c: Cast[T], player: int) -> bool = battle.hostile(c.b, c.b.me, player)
+fn _target[T: real.Real](c: Cast[T], g: battle.BwMarch[T]) -> int = c.b.spots[g.to].owner
+
+fn _square[T: real.Real](x, z: T) -> T = x*x+z*z
+
+// ---- The heat map: units by cells, those that the skill wants count up, others down
+
+fn _warm[T: real.Real](c: Cast[T], cells: [int], u: real.Flat[T], weight: int) {
+	let b = c.b
+	let x = real.times(u.x/c.s.map_width, COLUMNS)
+	let z = real.times(u.y/c.s.map_height, LINES)
+	let zero = battle.zero(b)
+	if x<zero||z<zero||battle.number(b, COLUMNS-1)<x||battle.number(b, LINES-1)<z { return }
+	cells[int(real.cut(x))*LINES+int(real.cut(z))] += weight // column by column: the first of equal cells counts
+}
+
+fn _seen[T: real.Real](s: BwSpell[T], u: real.Flat[T]) -> bool {
+	if s.view_width<real.whole(u.x, 0) { return true }
+	let x = u.x-s.view_x
+	let z = u.y-s.view_z
+	return !(s.view_width<x||x<real.minus(s.view_width)||s.view_height<z||z<real.minus(s.view_height))
+}
+
+fn _warm_march[T: real.Real](c: Cast[T], cells: [int], i, weight: int) {
+	for u in c.crowd.first[i]..c.crowd.first[i+1] {
+		if _seen(c.s, c.crowd.units[u]) { _warm(c, cells, c.crowd.units[u], weight) }
+	}
+}
+
+// Only units that are not farther from the target than `far`
+fn _warm_near[T: real.Real](c: Cast[T], cells: [int], i: int, far: T) {
+	let to = c.b.guns[c.b.marches[i].to]
+	for n in c.crowd.first[i]..c.crowd.first[i+1] {
+		let u = c.crowd.units[n]
+		if _seen(c.s, u)&&!(far<real.root(_square(u.x-to.x, u.y-to.z))) { _warm(c, cells, u, 1) }
+	}
+}
+
+struct Peak[T] {
+	x, z: T
+	heat: T
+	weight: int // 0: nothing there
+}
+
+fn _peak[T: real.Real](c: Cast[T], cells: [int]) -> Peak[T] {
+	let b = c.b
+	var most = 0
+	var best = 0
+	for i in 0..len(cells) {
+		if cells[i]>most {
+			most = cells[i]
+			best = i
+		}
+	}
+	if most<=0 { return Peak { x: battle.zero(b), z: battle.zero(b), heat: battle.zero(b), weight: 0 } }
+	c.drawn[0] = 1
+	return Peak {
+		x: real.part(c.s.map_width, COLUMNS)*(battle.number(b, best/LINES)+c.s.luck_x)
+		z: real.part(c.s.map_height, LINES)*(battle.number(b, best%LINES)+c.s.luck_z)
+		heat: battle.number(b, most)
+		weight: most
+	}
+}
+
+fn _forget[T: real.Real](c: Cast[T]) { c.memory[0] = battle.zero(c.b) }
+
+// Casts at the hottest cell once it stops getting hotter
+fn _fire[T: real.Real](c: Cast[T], cells: [int], forgets: bool) -> [BwAim[T]] {
+	let p = _peak(c, cells)
+	if p.weight<=0 {
+		if forgets { _forget(c) }
+		return []
+	}
+	if c.memory[0]<p.heat {
+		c.memory[0] = p.heat
+		return []
+	}
+	_forget(c)
+	return _place(p.x, battle.zero(c.b), p.z)
+}
+
+// The same, but waits as long as it does not get colder. When all are gone it casts at the corner of the map, as the game does.
+fn _fire_late[T: real.Real](c: Cast[T], cells: [int]) -> [BwAim[T]] {
+	let p = _peak(c, cells)
+	if !(p.heat<c.memory[0]) {
+		c.memory[0] = p.heat
+		return []
+	}
+	_forget(c)
+	return _place(p.x, battle.zero(c.b), p.z)
+}
+
+fn _area[T: real.Real](c: Cast[T]) -> [BwAim[T]] {
+	let b = c.b
+	let zero = battle.zero(b)
+	let skill = c.s.skill
+	if !(zero<c.s.range)&&skill!=INVISIBILITY { return [] }
+	let cells = array(COLUMNS*LINES, 0)
+	var any = false
+	for i in 0..len(b.marches) {
+		let g = b.marches[i]
+		let friend = _friend(c, g.owner)
+		let target = _target(c, g)
+		if skill==FREEZE||skill==FIRE_RING {
+			_warm_march(c, cells, i, friend ? -1 : 1)
+		} else if skill==SHIELD {
+			if !friend { _warm_march(c, cells, i, 1) }
+		} else if skill==RAGE {
+			if !friend {
+				_warm_march(c, cells, i, -1)
+			} else if !battle.ally(b, target, g.owner) {
+				_warm_march(c, cells, i, 1)
+			}
+		} else if skill==REVERSE {
+			if target==b.me&&!friend { _warm_march(c, cells, i, 1) }
+		} else if skill==GO_HOME {
+			if g.inside==0&&g.owner==b.me&&!_friend(c, target)&&zero<_full(c.states[g.to]) {
+				_warm_near(c, cells, i, c.s.range)
+				any = true
+			}
+		} else if skill==INVISIBILITY {
+			if g.owner!=b.me||!(c.s.range<g.length)||!(zero<g.length) { continue }
+			if !((g.length-g.nearest)/g.length<real.ratio(zero, 3, 10))||!_foe(c, target) { continue }
+			_warm_march(c, cells, i, 1)
+		} else { // SLOWDOWN and BETRAYAL_GARDEN: a point of the player that will not hold
+			if target!=b.me||friend||c.states[g.to].attack_coming<c.states[g.to].defense { continue }
+			if skill==BETRAYAL_GARDEN {
+				_warm_near(c, cells, i, real.part(c.s.range, 2))
+			} else if zero<c.states[g.to].defense_coming&&!(c.times[g.to].first_defense<c.times[g.to].first_attack) {
+				_warm_march(c, cells, i, 1)
+			}
+		}
+	}
+	if skill==GO_HOME { return any ? _fire_late(c, cells) : [] }
+	return skill==RAGE ? _fire_late(c, cells) : _fire(c, cells, skill!=REVERSE&&skill!=INVISIBILITY)
+}
+
+fn _break_magic[T: real.Real](c: Cast[T]) -> [BwAim[T]] {
+	var best = -1
+	for i in 0..len(c.b.spots) {
+		if c.b.spots[i].owner!=0&&c.marks[i]<0&&(best<0||c.marks[i]<c.marks[best]) { best = i }
+	}
+	if best>=0 { return _at(c, best, -1) }
+	let cells = array(COLUMNS*LINES, 0)
+	for u in 0..len(c.crowd.units) {
+		if c.crowd.charms[u]!=0 { _warm(c, cells, c.crowd.units[u], c.crowd.charms[u]<0 ? 1 : -1) }
+	}
+	return _fire_late(c, cells)
+}
+
+// ---- Skills for a point
+
+// The own point that is worst off
+fn _landing[T: real.Real](c: Cast[T]) -> int {
+	var best = -1
+	for i in 0..len(c.b.spots) {
+		if c.b.spots[i].owner==c.b.me&&(best<0||_full(c.states[i])<_full(c.states[best])) { best = i }
+	}
+	return best
+}
+
+fn _production[T: real.Real](c: Cast[T]) -> int {
+	let b = c.b
+	var best = -1
+	var room = 0
+	for i in 0..len(b.spots) {
+		let s = b.spots[i]
+		if s.role!=battle.HOUSE||s.owner!=b.me||battle.zero(b)<c.states[i].attack_coming { continue }
+		if best<0||room<s.room-s.units {
+			room = s.room-s.units
+			best = i
+		}
+	}
+	let side = b.sides[b.me]
+	return best>=0&&side.room-side.units>=room&&room>=15 ? best : -1
+}
+
+fn _defence[T: real.Real](c: Cast[T]) -> int {
+	let b = c.b
+	let zero = battle.zero(b)
+	if !(zero<c.s.duration) { return -1 }
+	var best = -1
+	for i in 0..len(b.spots) {
+		let s = c.states[i]
+		if b.spots[i].owner!=b.me||s.attack_coming<_protection(s)||real.part(c.s.duration, 4)<c.times[i].first_attack { continue }
+		let full = _full(s)
+		if !(full<zero)||!(real.ratio(zero, 3, 10)<real.minus(full)/s.attack_coming) { continue }
+		if best<0||full<_full(c.states[best]) { best = i }
+	}
+	return best
+}
+
+// Every point that falls while the cast lasts, if the attack does not outlast the shield
+fn _invulnerable[T: real.Real](c: Cast[T]) -> [BwAim[T]] {
+	let aims: [BwAim[T]] = []
+	if !(battle.zero(c.b)<c.s.duration) { return aims }
+	for i in 0..len(c.b.spots) {
+		let t = c.times[i]
+		if battle.zero(c.b)<_full(c.states[i])||c.b.spots[i].owner!=c.b.me||c.s.cast_time<t.first_attack { continue }
+		if !(c.s.duration<t.last_attack-t.first_attack) { push(aims, _point(c, i, -1)) }
+	}
+	return aims
+}
+
+fn _reaver[T: real.Real](c: Cast[T]) -> [BwAim[T]] {
+	let aims: [BwAim[T]] = []
+	for i in 0..len(c.b.spots) {
+		if c.b.spots[i].owner!=c.b.me||c.b.guns[i].shoots==0||_full(c.states[i])<battle.zero(c.b)||c.marks[i]==0 { continue }
+		push(aims, _point(c, i, -1))
+	}
+	return aims
+}
+
+fn _panic[T: real.Real](c: Cast[T]) -> int {
+	var best = -1
+	for i in 0..len(c.b.spots) {
+		let s = c.states[i]
+		if s.enemy<0||!_friend(c, s.enemy) { continue }
+		if best<0||c.states[best].available<s.available { best = i }
+	}
+	return best
+}
+
+// The largest garrison of the enemies, if the average point is not larger
+fn _plague[T: real.Real](c: Cast[T]) -> int {
+	let b = c.b
+	var best = -1
+	var count = 0
+	for i in 0..len(b.spots) {
+		if !_foe(c, b.spots[i].owner) { continue }
+		count += 1
+		if best<0||b.spots[best].units<b.spots[i].units { best = i }
+	}
+	if best<0 { return -1 }
+	var units = 0
+	for p in 0..len(b.sides) {
+		if b.sides[p].neutral==0&&_foe(c, p) { units += b.sides[p].units }
+	}
+	return units/count<=b.spots[best].units ? best : -1
+}
+
+fn _sabotage[T: real.Real](c: Cast[T]) -> bool {
+	var count = 0
+	var fewest = 2147483647
+	for s in c.b.spots {
+		if !_foe(c, s.owner) { continue }
+		count += 1
+		fewest = min(fewest, s.units)
+	}
+	if count==0 { return false }
+	return battle.number(c.b, fewest)<real.part(battle.number(c.b, real.cut(c.s.amount)), count)
+}
+
+fn _ignore_defence[T: real.Real](c: Cast[T]) -> int {
+	let b = c.b
+	let zero = battle.zero(b)
+	var best = -1
+	for i in 0..len(b.spots) {
+		let s = c.states[i]
+		let spot = b.spots[i]
+		if !(zero<s.attack_coming)||_full(s)<zero||real.part(c.s.duration, 2)<c.times[i].first_attack||spot.owner==0 { continue }
+		if s.enemy<0||!_friend(c, s.enemy)||_friend(c, spot.owner)||s.attack_coming<battle.number(b, spot.units) { continue }
+		if best<0||spot.units<b.spots[best].units { best = i }
+	}
+	return best
+}
+
+// ---- Skills of morale
+
+fn _average_morale[T: real.Real](c: Cast[T]) -> bool {
+	var sum = 0
+	var count = 0
+	for s in c.b.sides {
+		if s.neutral!=0||s.alive==0 { continue }
+		sum += s.morale_level
+		count += 1
+	}
+	if count==0 { return false }
+	return !(battle.number(c.b, c.b.sides[c.b.me].morale_level-2)<real.part(battle.number(c.b, sum), count))
+}
+
+fn _increase_morale[T: real.Real](c: Cast[T]) -> bool {
+	let b = c.b
+	let mine = b.sides[b.me].morale_level
+	if c.s.most_morale-max(1, int(real.cut(c.s.amount)))<mine { return false }
+	var value = 0
+	for g in b.marches {
+		if g.from<0 { continue }
+		let source = b.spots[g.from].owner
+		let target = b.spots[g.to].owner
+		if !battle.hostile(b, source, target) { continue }
+		if source==b.me&&b.sides[target].morale_level>mine {
+			value += g.outside+g.inside
+		} else if target==b.me&&b.sides[source].morale_level>mine {
+			value += b.spots[g.to].units
+		}
+	}
+	return value>50
+}
+
+fn _victim[T: real.Real](c: Cast[T]) -> int {
+	let b = c.b
+	if b.sides[b.me].morale_level>=3 { return -1 }
+	var friends = 0
+	var foes = 0
+	var ours = battle.zero(b)
+	var theirs = battle.zero(b)
+	for p in 0..len(b.sides) {
+		if b.sides[p].neutral!=0||b.sides[p].alive==0 { continue }
+		if _friend(c, p) {
+			friends += 1
+			ours = ours+b.sides[p].morale
+		} else {
+			foes += 1
+			theirs = theirs+b.sides[p].morale
+		}
+	}
+	if friends==0||foes==0||theirs-ours<battle.zero(b) { return -1 }
+	var best = -1
+	for i in 0..len(b.spots) {
+		if battle.zero(b)<c.states[i].attack_coming { continue }
+		if best<0||c.states[best].available<c.states[i].available { best = i }
+	}
+	return best
+}
+
+// ---- Skills that follow groups. By point: units, or -1 for none
+
+fn _most(units: [int]) -> int {
+	var best = -1
+	for i in 0..len(units) {
+		if units[i]>=0&&(best<0||units[i]>units[best]) { best = i }
+	}
+	return best
+}
+
+fn _count(units: [int], point, more: int) { units[point] = max(units[point], 0)+more }
+
+// A point under attack that a tower would save, when two or more are attacked
+fn _fortification[T: real.Real](c: Cast[T]) -> int {
+	let b = c.b
+	if c.s.role<0 { return -1 }
+	let attack = array(len(b.spots), 0)
+	for i in 0..len(b.marches) {
+		let g = b.marches[i]
+		let t = b.spots[g.to]
+		if t.owner!=b.me||t.role==c.s.role&&t.level>=c.s.level||t.units<=1||_friend(c, g.owner)||c.crowd.first[i]==c.crowd.first[i+1] { continue }
+		let u = c.crowd.units[c.crowd.first[i]]
+		if c.s.tower_range<real.root(_square(u.x-b.guns[g.to].x, u.y-b.guns[g.to].z)) { continue }
+		attack[g.to] += g.outside
+	}
+	var attacked = 0
+	var best = -1
+	for i in 0..len(attack) {
+		if attack[i]>0 { attacked += 1 }
+		if best<0&&b.spots[i].units<attack[i] { best = i }
+	}
+	return attacked>=2 ? best : -1
+}
+
+// Where most help for the point that the player attacks most comes from
+fn _war_chains[T: real.Real](c: Cast[T]) -> int {
+	let b = c.b
+	let to = array(len(b.spots), -1)
+	for g in b.marches {
+		if g.fake==0&&g.owner==b.me&&_foe(c, _target(c, g)) { _count(to, g.to, g.outside) }
+	}
+	let target = _most(to)
+	if target<0 { return -1 }
+	let from = array(len(b.spots), -1)
+	for g in b.marches {
+		if g.inside!=0&&g.to==target&&g.from>=0&&battle.ally(b, g.owner, b.spots[target].owner) { _count(from, g.from, g.outside+g.inside) }
+	}
+	return _most(from)
+}
+
+fn _fog[T: real.Real](c: Cast[T]) -> [BwAim[T]] {
+	let b = c.b
+	let zero = battle.zero(b)
+	if !(zero<c.s.duration) { return [] }
+	let attacked = array(len(b.spots), false)
+	for g in b.marches {
+		if g.owner!=b.me||!_foe(c, _target(c, g)) { continue }
+		let t = g.nearest/b.sides[b.me].speed
+		// The game leaves out the groups that would come while the fog is there
+		if t<real.part(c.s.duration, 4)||real.part(real.times(c.s.duration, 3), 4)<t { attacked[g.to] = true }
+	}
+	let reach = real.part(real.times(c.s.range, 2), 3)
+	var aims: [BwAim[T]] = []
+	var most = 0
+	for t in 0..len(b.spots) {
+		if !attacked[t]||!(_full(c.states[t])<zero) { continue }
+		let middle = b.guns[t]
+		var x = middle.x
+		var height = middle.height
+		var z = middle.z
+		var near = 0
+		for i in 0..len(b.spots) {
+			let p = b.guns[i]
+			if i==t||!battle.ally(b, b.spots[t].owner, b.spots[i].owner)&&p.shoots==0&&b.spots[i].owner!=0 { continue }
+			if reach<real.root(_square(p.x-middle.x, p.z-middle.z)) { continue }
+			near += 1
+			x = x+p.x
+			height = height+p.height
+			z = z+p.z
+		}
+		if near>most {
+			let count = battle.number(b, near+1)
+			most = near
+			aims = _place(x/count, height/count, z/count)
+		}
+	}
+	return aims
+}
+
+// ---- Skills with a second point
+
+// Illusions go from the point with the strongest attack to the enemy that thinks it holds
+fn _illusion[T: real.Real](c: Cast[T]) -> [BwAim[T]] {
+	let b = c.b
+	var donor = -1
+	for i in 0..len(b.spots) {
+		if b.spots[i].owner==b.me&&(donor<0||c.states[donor].attack<c.states[i].attack) { donor = i }
+	}
+	if donor<0 { return [] }
+	let strength = c.states[donor].attack
+	var target = -1
+	for i in 0..len(b.spots) {
+		let s = c.states[i]
+		if strength<s.defense||battle.zero(b)<s.defense_coming||!_foe(c, b.spots[i].owner)||!(s.available<strength) { continue }
+		if target<0||s.available<c.states[target].available { target = i }
+	}
+	return target<0 ? [] : _at(c, donor, target)
+}
+
+// The nearest point of others that holds, unless many own points are attacked
+fn _hypnosis[T: real.Real](c: Cast[T]) -> int {
+	let b = c.b
+	let zero = battle.zero(b)
+	if !(zero<c.s.percent) { return -1 }
+	var own = 0
+	var attacked = 0
+	var x = zero
+	var z = zero
+	for i in 0..len(b.spots) {
+		if b.spots[i].owner!=b.me { continue }
+		if zero<c.states[i].attack_coming { attacked += 1 }
+		x = x+b.guns[i].x
+		z = z+b.guns[i].z
+		own += 1
+	}
+	if own==0||real.ratio(zero, 3, 10)<real.part(battle.number(b, attacked), own) { return -1 }
+	let count = battle.number(b, own)
+	x = x/count
+	z = z/count
+	var best = -1
+	var least = zero
+	for i in 0..len(b.spots) {
+		if _friend(c, b.spots[i].owner)||_full(c.states[i])<zero { continue }
+		let d = _square(b.guns[i].x-x, b.guns[i].z-z)
+		if best<0||d<least {
+			best = i
+			least = d
+		}
+	}
+	return best
+}
+
+fn _teleport[T: real.Real](c: Cast[T]) -> [BwAim[T]] {
+	let b = c.b
+	let zero = battle.zero(b)
+	let share = zero<c.s.percent ? c.s.percent : battle.number(b, 1)
+	var donor = -1
+	var gift = zero
+	for i in 0..len(b.spots) {
+		if b.spots[i].owner!=b.me||zero<c.states[i].attack_coming { continue }
+		let units = battle.number(b, b.spots[i].units)*share
+		if donor<0||gift<units {
+			donor = i
+			gift = units
+		}
+	}
+	if donor<0 { return [] }
+	var best = -1
+	var most = zero
+	for i in 0..len(b.spots) {
+		let s = c.states[i]
+		if i==donor||b.spots[i].owner!=b.me||!(zero<s.attack_coming)||!(zero<_full(s)) { continue }
+		let help = _full(s)+gift*b.spots[i].defense
+		if !(zero<help) { continue }
+		if best<0||most<help {
+			best = i
+			most = help
+		}
+	}
+	return best<0 ? [] : _at(c, donor, best)
+}
+
+// The enemy's house that bred most or the tower that killed most, from 100 on
+fn _downgrade[T: real.Real](c: Cast[T]) -> int {
+	var best = -1
+	for i in 0..len(c.b.spots) {
+		let s = c.b.spots[i]
+		if s.level+c.s.levels<=2||s.role!=battle.HOUSE&&s.role!=battle.TOWER||!_foe(c, s.owner)||c.marks[i]<100 { continue }
+		if best<0||c.marks[i]>c.marks[best] { best = i }
+	}
+	return best
+}
+
+// Where to cast, the best first; the host takes the first one that it can
+fn aim[T: real.Real](c: Cast[T]) -> [BwAim[T]] {
+	let skill = c.s.skill
+	if skill==AVERAGE_MORALE { return _average_morale(c) ? _anywhere(c) : [] }
+	if skill==INCREASE_MORALE { return _increase_morale(c) ? _anywhere(c) : [] }
+	if skill==SABOTAGE { return _sabotage(c) ? _anywhere(c) : [] }
+	if skill==BREAK_ALL_MAGIC { return _break_magic(c) }
+	if skill==FOG_OF_WAR { return _fog(c) }
+	if skill==ILLUSION_WAVE { return _illusion(c) }
+	if skill==TELEPORT { return _teleport(c) }
+	if skill==INVULNERABILITY { return _invulnerable(c) }
+	if skill==REAVER { return _reaver(c) }
+	if skill==DOWNGRADE { return _at(c, _downgrade(c), -1) }
+	if skill==HYPNOSIS { return _at(c, _hypnosis(c), -1) }
+	if skill==IGNORE_DEFENCE { return _at(c, _ignore_defence(c), -1) }
+	if skill==INCREASE_DEFENCE { return _at(c, _defence(c), -1) }
+	if skill==INCREASE_PRODUCTION { return _at(c, _production(c), -1) }
+	if skill==LANDING { return _at(c, _landing(c), -1) }
+	if skill==PLAGUE { return _at(c, _plague(c), -1) }
+	if skill==PANIC { return _at(c, _panic(c), -1) }
+	if skill==VICTIM { return _at(c, _victim(c), -1) }
+	if skill==WAR_CHAINS { return _at(c, _war_chains(c), -1) }
+	if skill==FORTIFICATION { return _at(c, _fortification(c), -1) }
+	if skill==FREEZE||skill==FIRE_RING||skill==SHIELD||skill==RAGE||skill==REVERSE||skill==GO_HOME||skill==INVISIBILITY||skill==SLOWDOWN||skill==BETRAYAL_GARDEN { return _area(c) }
+	return []
+}
+
+// ---- What is around the casts
+
+// The point that a click at (x, z) takes: the nearest one within 4 cells, or -1
+fn clicked[T: real.Real](b: battle.Battle[T], x, z: T) -> int {
+	var best = -1
+	var least = battle.number(b, 4)
+	for i in 0..len(b.guns) {
+		let d = real.root(_square(b.guns[i].x-x, b.guns[i].z-z))
+		if least<d { continue }
+		least = d
+		best = i
+	}
+	return best
+}
+
+// ENHANCE_WEAPON and CHICKEN_COOP help where a group came from. best: the most units so far and their source, over the groups after `last`
+fn started[T: real.Real](b: battle.Battle[T], skill, last: int, best: [int]) {
+	for g in b.marches {
+		if g.id<=last||g.from<0 { continue }
+		let units = g.outside+g.inside
+		let defends = battle.ally(b, b.spots[g.to].owner, b.me)
+		let ours = battle.ally(b, g.owner, b.me)
+		let wanted = skill==CHICKEN_COOP ? defends&&!ours&&units>=b.spots[g.to].units : !defends&&ours&&units<b.spots[g.to].units
+		if !wanted||best[0]>units { continue }
+		best[0] = units
+		best[1] = g.from
+	}
+}
+
+// Whether the big gun is worth it for a group: the way is long for its distance, or an enemy point is nearer than the target
+fn worth_a_gun[T: real.Real](b: battle.Battle[T], from, to: int) -> bool {
+	if b.spots[from].owner!=b.me||battle.ally(b, b.spots[to].owner, b.me)||!battle.can_go(b, from, to) { return false }
+	let way = battle.distance(b, from, to)
+	let source = b.guns[from]
+	let straight = real.root(_square(source.x-b.guns[to].x, source.z-b.guns[to].z))
+	if !(battle.zero(b)<way)||!(battle.zero(b)<straight) { return false }
+	if !(straight*straight/(way*way)<real.ratio(way, 9, 4)) { return true }
+	for i in 0..len(b.spots) {
+		if i==to||b.spots[i].owner!=b.spots[to].owner { continue }
+		if real.root(_square(b.guns[i].x-source.x, b.guns[i].z-source.z))<straight { return true }
+	}
+	return false
+}
+
+// Where `count` hypnotised units of a point go to hurt their owner: into a stronger neutral point, or, when they are neutral, at an enemy.
+// Else to the farthest point of their own side, at least `far` away; -1: nowhere. geometry, n*n: lengths of the ways.
+fn lead_away[T: real.Real](b: battle.Battle[T], geometry: [T], from, owner, count: int, far: T) -> int {
+	let n = len(b.spots)
+	for i in 0..n {
+		let s = b.spots[i]
+		if s.on_screen==0||i==from { continue }
+		if owner!=0 ? s.owner==0&&s.units>=count : battle.hostile(b, b.me, s.owner) { return i }
+	}
+	var best = -1
+	for i in 0..n {
+		if b.spots[i].on_screen==0||i==from||!battle.ally(b, owner, b.spots[i].owner)||!battle.can_go(b, from, i) { continue }
+		let way = geometry[from*n+i]
+		if way<far { continue }
+		if best<0||geometry[from*n+best]<way { best = i }
+	}
+	return best
+}

@@ -1,0 +1,453 @@
+// Motion matching: finds the moment of a set of clips that fits best to how a body moves now and where it should go.
+//
+// Each moment is a row of numbers ("features"): where some bones are and how fast they go, seen from the root, then where the root will be a
+// little later. The row of the wish has the same numbers; the nearest row is what to play.
+use json
+use json_values as js
+use math
+use model_draft
+use pose
+use pose_play as plays
+
+const MOST = 8192 // moments
+const _BONE = 6 // numbers of a bone: its place and its speed
+
+// Where the root is after `time`: the names are those of the parameters of the host. `facing` may be empty.
+struct Trail {
+	time: f32
+	parameter, facing: str
+}
+
+value struct ClipUse {
+	clip: int
+	loop: bool
+}
+
+value struct SearchRules {
+	root: int
+	fps: f32 // moments of a second
+	interval: f32 // seconds between two searches
+	blend: f32 // seconds from one motion to another
+	bias: f32 // what it costs to leave the motion that plays
+	most: int // rows that a search looks at
+	strip: bool // the root stays where it is
+	ahead_x, ahead_y, ahead_z: f32 // where the root looks
+}
+
+struct SearchSet {
+	rules: SearchRules
+	bones: [int]
+	trails: [Trail]
+	clips: [ClipUse]
+	weights: [f32] // of each number of a row
+}
+
+// What the settings speak of, by name; -1: there is no such thing.
+struct Known {
+	node: fn(str) -> int
+	clip: fn(str) -> int
+	vector: fn(str) -> bool // a parameter of the host
+}
+
+fn _number(j: json.Value, other: f32) -> f32! {
+	if js.is_null(j) { return other }
+	let n = js.number(j, 10000000.0)
+	if !js.is_number(j)||!(abs(n)<=1000000.0) { fail("invalid number") }
+	return f32(n)
+}
+
+fn _truth(j: json.Value, key: str, other: bool) -> bool {
+	return match json.get(j, key) {
+		Bool(b) => b
+		_ => other
+	}
+}
+
+fn _name(j: json.Value, key: str) -> str {
+	return js.text(json.get(j, key), "")
+}
+
+fn _direction(v: vec3) -> vec3! {
+	if !(sqrt(dot(v, v))>=0.000001) { fail("facingAxis is zero") }
+	return pose.direction(v)
+}
+
+fn _rules(j: json.Value, root: int) -> SearchRules! {
+	var r = SearchRules { root: root, fps: _number(j["fps"], 30.0)?, interval: _number(j["searchInterval"], 0.1)?,
+		blend: _number(j["blend"], 0.15)?, bias: _number(j["continuationBias"], 0.05)?, most: 0, strip: _truth(j, "stripRoot", true),
+		ahead_x: 0.0, ahead_y: 0.0, ahead_z: 1.0 }
+	if r.fps<1.0||r.fps>120.0||r.interval<0.016||r.interval>10.0||r.blend<0.0||r.blend>10.0||r.bias<0.0 { fail("invalid sampling/search settings") }
+	r.most = js.whole(j["maxCandidates"], MOST)
+	if r.most<1||r.most>MOST { fail("maxCandidates must be 1..8192") }
+	if !(js.is_array(j["bones"])||js.is_object(j["bones"])&&js.count(j["bones"])==0)||js.count(j["bones"])>8 { fail("bones must have at most 8 entries") }
+	return r
+}
+
+fn _ahead(j: json.Value, rules: SearchRules) -> SearchRules! {
+	var r = rules
+	if js.has_key(j, "facingAxis") {
+		let a = j["facingAxis"]
+		if !js.is_array(a)||js.count(a)!=3 { fail("facingAxis must be [x,y,z]") }
+		let x: f32 = _number(json.at(a, 0), 0.0)?
+		let y: f32 = _number(json.at(a, 1), 0.0)?
+		let z: f32 = _number(json.at(a, 2), 1.0)?
+		let v = _direction(vec3(x, y, z))?
+		r.ahead_x = v.x
+		r.ahead_y = v.y
+		r.ahead_z = v.z
+	}
+	return r
+}
+
+fn _bones(j: json.Value, known: Known) -> [int]! {
+	let list = j["bones"]
+	let out: [int] = []
+	for i in 0..js.count(list) {
+		let b = known.node(js.text(json.at(list, i), ""))
+		if b<0 { fail("unknown feature bone") }
+		push(out, b)
+	}
+	return out
+}
+
+fn _trails(j: json.Value, known: Known) -> [Trail]! {
+	let list = j["trajectory"]
+	if !js.is_array(list)||js.count(list)==0||js.count(list)>4 { fail("trajectory must have 1..4 samples") }
+	let out: [Trail] = []
+	for i in 0..js.count(list) {
+		let t = json.at(list, i)
+		let trail = Trail { time: _number(t["time"], 0.3)?, parameter: _name(t, "parameter"), facing: _name(t, "facing") }
+		if trail.time<=0.0||trail.time>2.0||!known.vector(trail.parameter) { fail("invalid trajectory control/time") }
+		if js.has_key(t, "facing")&&(!known.vector(trail.facing)||js.text(t["facing"], "?")!=trail.facing) { fail("invalid trajectory facing control") }
+		push(out, trail)
+	}
+	return out
+}
+
+// Names of clips, which go round, or {"clip": name, "loop": false} for one that stays at its end: to stop or to turn. A name alone keeps what was
+// said of the clip before.
+fn _clips(j: json.Value, known: Known) -> [ClipUse]! {
+	let list = j["clips"]
+	if !js.is_array(list)||js.count(list)==0||js.count(list)>64 { fail("clips must contain 1..64 names") }
+	let out: [ClipUse] = []
+	for i in 0..js.count(list) {
+		let c = json.at(list, i)
+		let name = js.is_object(c) ? _name(c, "clip") : js.text(c, "")
+		let clip = known.clip(name)
+		if clip<0 { fail($"unknown clip '{name}'") }
+		var loop = js.is_object(c) ? _truth(c, "loop", true) : true
+		if !js.is_object(c) {
+			for before in out { if before.clip==clip { loop = before.loop } }
+		}
+		push(out, ClipUse { clip: clip, loop: loop })
+	}
+	return out
+}
+
+fn read(j: json.Value, known: Known) -> SearchSet! {
+	if !js.is_object(j) { fail("database must be object") }
+	let root = known.node(_name(j, "root"))
+	if root<0 { fail("unknown root bone") }
+	let rules = _rules(j, root)?
+	let place = _number(j["poseWeight"], 1.0)?
+	let speed = _number(j["velocityWeight"], 0.1)?
+	let way = _number(j["trajectoryWeight"], 2.0)?
+	let facing = _number(j["facingWeight"], 1.0)?
+	if place<0.0||speed<0.0||way<=0.0||facing<0.0 { fail("invalid feature weights") }
+	let set = SearchSet { rules: _ahead(j, rules)?, bones: _bones(j, known)?, trails: _trails(j, known)?, clips: _clips(j, known)?, weights: [] }
+	for b in set.bones {
+		for w in [place, place, place, speed, speed, speed] { push(set.weights, w) }
+	}
+	for t in set.trails {
+		for k in 0..3 { push(set.weights, way) }
+		if t.facing!="" { for k in 0..3 { push(set.weights, facing) } }
+	}
+	return set
+}
+
+// Moments of a clip.
+fn moments(length, fps: f32) -> int! {
+	if !(length>0.0)||length-length!=0.0 { fail("clip duration must be positive") }
+	let n = math.ceil(f64(length)*f64(fps))
+	if n>f64(MOST) { fail("database exceeds 8192 frames; reduce fps/clips") }
+	return int(n)
+}
+
+// Features
+
+// A model with one of its clips.
+struct Mover {
+	rig: pose.Rig
+	clip: [pose.ClipTrack]
+	numbers: pose.ClipNumbers
+	length: f32
+	rows: [pose.Row]
+}
+
+fn mover(rig: pose.Rig, clip: [pose.ClipTrack], numbers: pose.ClipNumbers, length: f32) -> Mover {
+	return Mover { rig: rig, clip: clip, numbers: numbers, length: length, rows: copy(rig.bind) }
+}
+
+fn _at(m: Mover, time: f32, world: [mat4]) {
+	pose.rest(m.rows, m.rig.bind)
+	pose.sample(pose.Pose { rows: m.rows, numbers: [] }, m.clip, m.numbers, min(max(time, 0.0), m.length), 1.0, [])
+	pose.place(m.rows, m.rig.parents, m.rig.order, world)
+}
+
+fn _place(m: mat4) -> vec3 {
+	return m[3].xyz
+}
+
+fn _put(to: [f32], at: int, v: vec3) {
+	to[at] = v.x
+	to[at+1] = v.y
+	to[at+2] = v.z
+}
+
+// The bones of a moment, from the root: the first numbers of a row. `world` gets the joints of the moment.
+fn bones(m: Mover, bones: [int], root: int, fps, time: f32, world: [mat4], to: [f32]) {
+	let step = 1.0/fps
+	let start = min(max(time, 0.0), max(0.0, m.length-step)) // the speed is over the step after it, or the last one of the clip
+	let end = min(m.length, start+step)
+	_at(m, time, world)
+	let from = model_draft.inverse(world[root])
+	let other = copy(world)
+	if start!=time { _at(m, start, other) }
+	let before = map(bones, b => _place(other[b]))
+	_at(m, end, other)
+	let each = 1.0/max(0.000001, end-start)
+	for i in 0..len(bones) {
+		_put(to, i*_BONE, pose.point(from, _place(world[bones[i]])))
+		_put(to, i*_BONE+3, pose.way(from, (_place(other[bones[i]])-before[i])*each))
+	}
+}
+
+value struct TrailTime {
+	time: f32
+	faces: bool
+}
+
+// The whole row of a moment.
+fn features(m: Mover, set: SearchRules, list: [int], trails: [TrailTime], loop: bool, time: f32, to: [f32]) {
+	let world = array(len(m.rig.parents), mat4(1.0))
+	var at = len(list)*_BONE
+	if at>0 { bones(m, list, set.root, set.fps, time, world, to) } else { _at(m, time, world) }
+	let from = model_draft.inverse(world[set.root])
+	let ahead = vec3(set.ahead_x, set.ahead_y, set.ahead_z)
+	for t in trails {
+		let target = _root_at(m, set.root, loop, time+t.time, world)
+		_put(to, at, pose.point(from, _place(target)))
+		at += 3
+		if t.faces {
+			_put(to, at, flat(pose.way(from, pose.way(target, ahead)), ahead))
+			at += 3
+		}
+	}
+}
+
+// A direction without its height, or another one if nothing is left.
+fn flat(v, other: vec3) -> vec3 {
+	let f = vec3(v.x, 0.0, v.z)
+	let long = sqrt(dot(f, f))
+	return long>0.000001&&long-long==0.0 ? f*(1.0/long) : other
+}
+
+// The root at a time that may be after the end: a clip that goes round moves on by its whole way each time.
+fn _root_at(m: Mover, root: int, loop: bool, time: f32, world: [mat4]) -> mat4 {
+	if !loop {
+		_at(m, min(time, m.length), world)
+		return world[root]
+	}
+	let rounds = floor(time/m.length)
+	_at(m, time-rounds*m.length, world)
+	var out = world[root]
+	if rounds<=0.0 { return out }
+	_at(m, m.length, world)
+	let end = world[root]
+	_at(m, 0.0, world)
+	let on = end*model_draft.inverse(world[root])
+	for k in 0..min(int(rounds), 256) { out = on*out }
+	return out
+}
+
+// Search
+
+value struct Moment {
+	clip: int
+	time: f32
+}
+
+value struct MotionFound {
+	at: int
+	cost: f32 // infinite: nothing to compare
+}
+
+const _TOGETHER = 16 // rows that the search looks at in one go
+
+// Room for the rows as the search reads them: a whole number of `_TOGETHER` rows.
+fn room(count, width: int) -> int {
+	return (count+_TOGETHER-1)/_TOGETHER*_TOGETHER*width
+}
+
+// The rows ready for the search, each number times the root of its weight. `_TOGETHER` rows lie together: their first numbers, then their second
+// ones. What is after the last row is so far away that it is never found.
+fn ready(rows, weights: [f32], to: [f32]) {
+	let width = len(weights)
+	let scale = map(weights, w => sqrt(w))
+	let count = len(rows)/width
+	for i in 0..len(to)/width {
+		let start = _start(i, width)
+		for k in 0..width { to[start+k*_TOGETHER] = i<count ? rows[i*width+k]*scale[k] : 1.0/0.0 }
+	}
+}
+
+fn _start(i, width: int) -> int {
+	return i/_TOGETHER*_TOGETHER*width+i%_TOGETHER
+}
+
+// What it costs to leave what plays, `now`, for a moment.
+fn _leave(m, now: Moment, near, bias: f32) -> f32 {
+	return m.clip!=now.clip||abs(m.time-now.time)>near ? bias : 0.0
+}
+
+// The row nearest to `wish`; `now` is what plays: near to it a row costs nothing more.
+fn search(set: SearchRules, moments: [Moment], rows, wish, weights: [f32], now: Moment) -> MotionFound {
+	let count = len(moments)
+	let width = len(wish)
+	if width!=len(weights)||count==0||any(wish, v => v-v!=0.0) { return MotionFound { at: 0, cost: 1.0/0.0 } }
+	let q = array(width, f32(0.0))
+	for k in 0..width { q[k] = wish[k]*sqrt(weights[k]) }
+	return set.most<count ? _some(set, moments, rows, q, now) : _all(set, moments, rows, q, now)
+}
+
+fn _all(set: SearchRules, moments: [Moment], rows, q: [f32], now: Moment) -> MotionFound {
+	var best = MotionFound { at: 0, cost: 1.0/0.0 }
+	let count = len(moments)
+	let width = len(q)
+	let near = 2.0/set.fps
+	let cost = array(_TOGETHER, f32(0.0))
+	for block in 0..(count+_TOGETHER-1)/_TOGETHER {
+		let first = block*_TOGETHER
+		let rest = min(_TOGETHER, count-first)
+		for k in 0..rest { cost[k] = _leave(moments[first+k], now, near, set.bias) }
+		var j = 0
+		var at = first*width
+		while j+4<=width {
+			_add_four(cost, rows, at, q[j], q[j+1], q[j+2], q[j+3])
+			j += 4
+			at += 4*_TOGETHER
+		}
+		while j<width {
+			_add_one(cost, rows, at, q[j])
+			j++
+			at += _TOGETHER
+		}
+		for k in 0..rest {
+			if cost[k]<best.cost { best = MotionFound { at: first+k, cost: cost[k] } }
+		}
+	}
+	return best
+}
+
+fn _add_four(cost, rows: [f32], at: int, a, b, c, d: f32) {
+	let second = at+_TOGETHER
+	let third = second+_TOGETHER
+	let fourth = third+_TOGETHER
+	for k in 0.._TOGETHER {
+		let da = a-rows[at+k]
+		let db = b-rows[second+k]
+		let dc = c-rows[third+k]
+		let dd = d-rows[fourth+k]
+		cost[k] += da*da+db*db+dc*dc+dd*dd
+	}
+}
+
+fn _add_one(cost, rows: [f32], at: int, a: f32) {
+	for k in 0.._TOGETHER {
+		let da = a-rows[at+k]
+		cost[k] += da*da
+	}
+}
+
+// Only `set.most` of the rows, spread over all of them.
+fn _some(set: SearchRules, moments: [Moment], rows, q: [f32], now: Moment) -> MotionFound {
+	var best = MotionFound { at: 0, cost: 1.0/0.0 }
+	let width = len(q)
+	for t in 0..set.most {
+		let i = int(long(t)*long(len(moments))/long(set.most))
+		let start = _start(i, width)
+		var cost = _leave(moments[i], now, 2.0/set.fps, set.bias)
+		var j = 0
+		while j+4<=width&&cost<best.cost { // nothing makes the cost less
+			let at = start+j*_TOGETHER
+			let d0 = q[j]-rows[at]
+			let d1 = q[j+1]-rows[at+_TOGETHER]
+			let d2 = q[j+2]-rows[at+2*_TOGETHER]
+			let d3 = q[j+3]-rows[at+3*_TOGETHER]
+			cost += d0*d0+d1*d1+d2*d2+d3*d3
+			j += 4
+		}
+		while j<width&&cost<best.cost {
+			let d = q[j]-rows[start+j*_TOGETHER]
+			cost += d*d
+			j++
+		}
+		if cost<best.cost { best = MotionFound { at: i, cost: cost } }
+	}
+	return best
+}
+
+// Playing
+
+value struct MotionNow {
+	clip: int // -1 at the start
+	time, until, fade, cost: f32 // until: seconds to the next search; fade: since the last change
+}
+
+// Goes on in what plays. `length` is that of its clip.
+fn go_on(set: SearchRules, s: MotionNow, seconds, length: f32, loop: bool) -> MotionNow {
+	var out = s
+	let step = min(seconds, 1.0)
+	out.fade += step
+	out.until -= step
+	if s.clip<0 { return out }
+	if loop {
+		out.time = plays.around(s.time+step, length)
+		return out
+	}
+	out.time = min(s.time+step, length)
+	if s.time<length&&out.time>=length { out.until = 0.0 } // at the end of a clip that does not go round something else is looked for at once
+	return out
+}
+
+// Whether what was found is another motion, not the one that plays already.
+fn other(set: SearchRules, s: MotionNow, found: MotionFound, m: Moment) -> bool {
+	return found.cost<1.0/0.0&&(s.clip<0||m.clip!=s.clip||abs(m.time-s.time)>2.0/set.fps)
+}
+
+test "the settings of a search" {
+	let known = Known { node: s => s=="hips" ? 0 : s=="foot" ? 1 : -1, clip: s => s=="Walk" ? 0 : s=="Stop" ? 1 : -1, vector: s => s=="ahead" }
+	if let set = read(json.parse("{\"root\": \"hips\", \"bones\": [\"foot\"], \"trajectory\": [{\"parameter\": \"ahead\"}], \"clips\": [\"Walk\", {\"clip\": \"Stop\", \"loop\": false}]}")?, known) {
+		assert len(set.weights)==9&&set.weights[3]==f32(0.1)&&set.clips[1].clip==1&&!set.clips[1].loop&&set.rules.most==MOST
+	} else e {
+		assert e==""
+	}
+	if let set = read(json.parse("{\"root\": \"head\"}")?, known) { assert false } else e { assert e=="unknown root bone" }
+}
+
+test "the nearest row" {
+	let set = SearchRules { root: 0, fps: 30.0, interval: 0.1, blend: 0.1, bias: 0.5, most: MOST, strip: true, ahead_x: 0.0, ahead_y: 0.0, ahead_z: 1.0 }
+	let weights: [f32] = [1.0, 1.0, 4.0, 1.0, 1.0]
+	let rows: [f32] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.5]
+	let fit = array(room(3, 5), f32(0.0))
+	ready(rows, weights, fit)
+	assert fit[2*_TOGETHER+1]==2.0&&fit[4*_TOGETHER+2]==0.5&&fit[3]==1.0/0.0
+	let moments = [Moment { clip: 0, time: 0.0 }, Moment { clip: 0, time: 1.0 }, Moment { clip: 1, time: 0.0 }]
+	let wish: [f32] = [0.0, 0.0, 1.0, 0.0, 0.5]
+	let found = search(set, moments, fit, wish, weights, Moment { clip: 0, time: 1.0 })
+	assert found.at==1&&found.cost==0.25
+	assert search(set, moments, fit, wish, weights, Moment { clip: 0, time: 5.0 }).at==2
+	var few = set
+	few.most = 2
+	assert search(few, moments, fit, wish, weights, Moment { clip: 0, time: 5.0 }).at==1
+}

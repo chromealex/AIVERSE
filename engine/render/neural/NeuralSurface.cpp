@@ -475,7 +475,7 @@ std::shared_ptr<const graph::Program> neuralProgram(const NeuralSurface& s, cons
         "float ns_foot=max(dot(ns_dx*ns_size,ns_dx*ns_size),dot(ns_dy*ns_size,ns_dy*ns_size));\n"
         "%VEC2% ns_at=fract(ns_px/" + period + ")*6.2831853;\n%VEC4% ns_y0,ns_y1;\n";
     // The renderer reads normal maps up to four times wider than the other maps once their texels are smaller than a pixel (`normalFilter`
-    // in ModelShaders.h). The decoded normal has to do the same, or seams turn black and grain glitters: a wide pass for it, then the
+    // in model_draw.fdg). The decoded normal has to do the same, or seams turn black and grain glitters: a wide pass for it, then the
     // ordinary one. Close up they are one pass.
     const bool twice = s.normal && (s.color || s.orm);
     code += s.normal ? "float ns_wide=1.0+3.0*clamp((ns_foot-1.0)/3.0,0.0,1.0);\n" : "const float ns_wide=1.0;\n";

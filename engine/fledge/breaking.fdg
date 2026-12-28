@@ -1,0 +1,412 @@
+// Meshes that break or are cut (Breaking.h): the bodies for what is seen and for physics. The cutting is the package
+// `geometry/mesh`; here are the corners of the engine, where a blow breaks a body, and how the new sides look.
+use geometry/mesh
+use geometry/space
+use math
+use random
+
+const _WIDTH = 14 // numbers of a corner that are mixed at a cut: normal, uv, tangent with its side, color
+const INSIDE = 1  // the mark of the new sides
+const _BONES = 50 // joints of one mesh; the package mixes at most 64 numbers
+const _TURN = 6.283185307179586
+
+value struct BreakCorner {
+	x, y, z: f32
+	nx, ny, nz: f32
+	u, v: f32
+	tx, ty, tz, side: f32 // the way along u, and 1 or -1 for the way along v
+	color: int            // RGBA, red lowest
+	seam: int             // 1 for outer corners at a new side
+	joints, weights: int  // four of a byte each, the first lowest; the weights are 255 together, or all 0
+}
+
+// Corners and triangles follow each other in the lists of `Broken`.
+value struct BreakPiece {
+	volume: f64
+	area: f64
+	xx, yy, zz, xy, xz, yz: f32 // for turning about its middle, with density 1
+	x, y, z: f32          // its middle by weight
+	low_x, low_y, low_z: f32
+	high_x, high_y, high_z: f32
+	corners, triangles: int // how many
+	site: int             // the site it is nearest to; for a cut 0 in front of the plane and 1 behind it
+	border: int           // 1 if it reaches the rim
+}
+
+// How a body breaks.
+value struct Blow {
+	seed: u64
+	x, y, z: f32          // where it was hit
+	share: f32            // of the sites, those near the blow
+	reach: f32            // how far from it they lie
+	jitter: f32           // glass: how uneven
+	rim: f32              // pieces nearer than this to the outer box are at the border; below 0: none is
+	uv: f32               // how often a texture repeats in one unit on new sides
+	count: int            // pieces; 0 for glass
+	rings, spokes: int    // of glass
+}
+
+struct Broken {
+	pieces: [BreakPiece]
+	corners: [BreakCorner]
+	beside: [int]         // pairs of pieces that share a side
+	triangles: [int]      // the corners of each, counted from the first of its piece, and its mark
+}
+
+// The joints that corners hang on, lowest first.
+fn _bones(corners: [BreakCorner]) -> [int] {
+	let there = array(256, false)
+	for c in corners {
+		if c.weights==0 { continue }
+		for b in 0..4 {
+			if _byte(c.weights, b)>0 { there[_byte(c.joints, b)] = true }
+		}
+	}
+	return filter(range(0, 256), j => there[j])
+}
+
+fn _byte(from, at: int) -> int = (from>>(8*at))&255
+
+fn _mesh(corners: [BreakCorner], triangles, bones: [int]) -> mesh.Mesh {
+	let width = _WIDTH+len(bones)
+	let m = mesh.Mesh { points: [], corners: [], marks: [], width: width, values: array(len(corners)*width, 0.0) }
+	let place = array(256, 0)
+	for b in 0..len(bones) { place[bones[b]] = _WIDTH+b }
+	for i in 0..len(corners) {
+		let c = corners[i]
+		push(m.points, space.vec(f64(c.x), f64(c.y), f64(c.z)))
+		let v = m.values
+		let k = i*width
+		v[k] = f64(c.nx)
+		v[k+1] = f64(c.ny)
+		v[k+2] = f64(c.nz)
+		v[k+3] = f64(c.u)
+		v[k+4] = f64(c.v)
+		v[k+5] = f64(c.tx)
+		v[k+6] = f64(c.ty)
+		v[k+7] = f64(c.tz)
+		v[k+8] = f64(c.side)
+		for b in 0..4 { v[k+9+b] = f64(_byte(c.color, b)) }
+		v[k+13] = f64(c.seam)
+		if c.weights!=0 {
+			for b in 0..4 {
+				if _byte(c.weights, b)>0 {
+					let at = k+place[_byte(c.joints, b)]
+					v[at] = v[at]+f64(_byte(c.weights, b))
+				}
+			}
+		}
+	}
+	for t in 0..len(triangles)/4 {
+		for k in 0..3 { push(m.corners, triangles[4*t+k]) }
+		push(m.marks, triangles[4*t+3])
+	}
+	return m
+}
+
+fn _unit(a: space.Vec, other: space.Vec) -> space.Vec {
+	let long = space.dot(a, a)
+	return long>1e-24 ? a*(1.0/sqrt(long)) : other
+}
+
+// Two ways along a flat side.
+fn _along(n: space.Vec) -> space.Vec = _unit(space.cross(abs(n.y)<0.9 ? space.vec(0.0, 1.0, 0.0) : space.vec(1.0, 0.0, 0.0), n), space.vec(1.0, 0.0, 0.0))
+
+// The four strongest joints of a corner and their weights, 255 together.
+fn _hung(m: mesh.Mesh, i: int, bones: [int]) -> [int] {
+	if len(bones)==0 { return [0, 0] }
+	let k = i*m.width+_WIDTH
+	let best = [-1, -1, -1, -1]
+	for b in 0..len(bones) {
+		var one = b
+		for s in 0..4 {
+			if one>=0&&m.values[k+one]>0.0&&(best[s]<0||m.values[k+one]>m.values[k+best[s]]) {
+				let old = best[s]
+				best[s] = one
+				one = old
+			}
+		}
+	}
+	let whole = sum(filter(best, b => b>=0), b => m.values[k+b])
+	if whole<=1e-6 { return [0, 0] }
+	var joints = 0
+	var weights = 0
+	var left = 255
+	for s in [3, 2, 1, 0] {
+		if best[s]<0 { continue }
+		let w = s==0 ? left : min(int(m.values[k+best[s]]/whole*255.0+0.5), left)
+		left = left-w
+		if w>0 {
+			joints = joints|(bones[best[s]]<<(8*s))
+			weights = weights|(w<<(8*s))
+		}
+	}
+	return [joints, weights]
+}
+
+fn _corner(m: mesh.Mesh, i: int, bones: [int]) -> BreakCorner {
+	let hung = _hung(m, i, bones)
+	let p = m.points[i]
+	let v = m.values
+	let k = i*m.width
+	let n = _unit(space.vec(v[k], v[k+1], v[k+2]), space.vec(0.0, 1.0, 0.0))
+	var t = space.vec(v[k+5], v[k+6], v[k+7])
+	t = space.dot(t, t)>1e-24 ? _unit(t, t) : _along(n)
+	var color = 0
+	for b in 0..4 { color = color|(int(min(max(v[k+9+b], 0.0), 255.0)+0.5)<<(8*b)) }
+	return BreakCorner { x: f32(p.x), y: f32(p.y), z: f32(p.z), nx: f32(n.x), ny: f32(n.y), nz: f32(n.z), u: f32(v[k+3]), v: f32(v[k+4]), tx: f32(t.x), ty: f32(t.y), tz: f32(t.z), side: v[k+8]<0.0 ? -1.0 : 1.0, color: color, seam: v[k+13]>0.5 ? 1 : 0, joints: hung[0], weights: hung[1] }
+}
+
+// The same number for places that are the same in a body from `low`, `size` large.
+fn _place(p, low: space.Vec, size: f64) -> long {
+	let d = (p-low)*(1048576.0/size)
+	return ((long(d.x+0.5)<<42)|(long(d.y+0.5)<<21))|long(d.z+0.5)
+}
+
+// Adds a part. New sides get the normal of their plane, a texture laid flat from `origin` and white; the outer corners that
+// they share a place with are marked as a seam.
+fn _add(out: Broken, m: mesh.Mesh, bones: [int], site: int, b: Blow, origin: space.Vec, low, high: space.Vec) {
+	let body = mesh.mass(m) ?? _weightless()
+	if !(abs(body.volume)>=1e-7) { return }
+	let first = len(out.corners)
+	let own = _bounds(m)
+	let least = own.low
+	let most = own.high
+	let normals = array(len(m.points), space.vec(0.0, 0.0, 0.0))
+	let inner = array(len(m.points), false)
+	for t in 0..len(m.marks) {
+		let i = m.corners[3*t]
+		let j = m.corners[3*t+1]
+		let k = m.corners[3*t+2]
+		push(out.triangles, i)
+		push(out.triangles, j)
+		push(out.triangles, k)
+		push(out.triangles, m.marks[t])
+		if m.marks[t]!=INSIDE { continue }
+		let n = space.cross(m.points[j]-m.points[i], m.points[k]-m.points[i])
+		for at in [i, j, k] {
+			normals[at] = normals[at]+n
+			inner[at] = true
+		}
+	}
+	let size = max(max(most.x-least.x, most.y-least.y), most.z-least.z)
+	let edge: {long: bool} = {}
+	for i in 0..len(m.points) {
+		if !inner[i] {
+			push(out.corners, _corner(m, i, bones))
+			continue
+		}
+		let p = m.points[i]
+		let n = _unit(normals[i], space.vec(0.0, 1.0, 0.0))
+		let along = _along(n)
+		let d = p-origin
+		let hung = _hung(m, i, bones)
+		push(out.corners, BreakCorner { x: f32(p.x), y: f32(p.y), z: f32(p.z), nx: f32(n.x), ny: f32(n.y), nz: f32(n.z), u: f32(space.dot(d, along))*b.uv, v: f32(space.dot(d, space.cross(n, along)))*b.uv, tx: f32(along.x), ty: f32(along.y), tz: f32(along.z), side: 1.0, color: -1, seam: 0, joints: hung[0], weights: hung[1] })
+		edge[_place(p, least, size)] = true
+	}
+	for i in 0..len(m.points) {
+		if !inner[i]&&has(edge, _place(m.points[i], least, size)) { out.corners[first+i].seam = 1 }
+	}
+	let rim = f64(b.rim)
+	let border = rim>=0.0&&_at_rim(least, most, low, high, rim, b.count==0 ? _thin(low, high) : -1)
+	push(out.pieces, _piece(m, body, own, site, border))
+}
+
+fn _thin(low, high: space.Vec) -> int {
+	let s = high-low
+	return s.y<s.x ? (s.z<s.y ? 2 : 1) : (s.z<s.x ? 2 : 0)
+}
+
+fn _at_rim(least, most, low, high: space.Vec, rim: f64, without: int) -> bool {
+	let x = without!=0&&(least.x<=low.x+rim||most.x>=high.x-rim)
+	let y = without!=1&&(least.y<=low.y+rim||most.y>=high.y-rim)
+	return x||y||without!=2&&(least.z<=low.z+rim||most.z>=high.z-rim)
+}
+
+fn _one(g: random.Pcg) -> f64 = f64(random.draw(g)>>8)/16777216.0
+
+// Sites inside a box, some of them close to a blow.
+fn _sites(low, high: space.Vec, b: Blow) -> [space.Vec] {
+	let g = random.pcg(b.seed, 0x9e3779b97f4a7c15)
+	let slack = (high-low)*0.02
+	let from = low+slack
+	let to = high-slack
+	let at = space.vec(f64(b.x), f64(b.y), f64(b.z))
+	let out: [space.Vec] = []
+	for n in 0..b.count*8+32 {
+		if len(out)>=b.count { break }
+		var p = from
+		if _one(g)<f64(b.share) {
+			let z = 2.0*_one(g)-1.0
+			let turn = _TURN*_one(g)
+			let far = f64(max(b.reach, 0.001))*_one(g)*_one(g)
+			let round = sqrt(max(0.0, 1.0-z*z))*far
+			let hit = at+space.vec(round*math.cos(turn), z*far, round*math.sin(turn))
+			p = space.vec(min(max(hit.x, from.x), to.x), min(max(hit.y, from.y), to.y), min(max(hit.z, from.z), to.z))
+		} else {
+			let x = _one(g)
+			let y = _one(g)
+			p = space.vec(from.x+x*(to.x-from.x), from.y+y*(to.y-from.y), from.z+_one(g)*(to.z-from.z))
+		}
+		if all(out, o => space.squared_distance(o, p)>1e-8) { push(out, p) }
+	}
+	return out
+}
+
+// Pieces of different sites share a side if the boxes meet and both reach the plane between the sites.
+fn _beside(out: Broken, sites: [space.Vec]) {
+	let first: [int] = []
+	var at = 0
+	for p in out.pieces {
+		push(first, at)
+		at = at+p.corners
+	}
+	let near: f32 = 0.001
+	for i in 0..len(out.pieces) {
+		let a = out.pieces[i]
+		for j in i+1..len(out.pieces) {
+			let b = out.pieces[j]
+			if a.site==b.site||a.low_x>b.high_x+near||b.low_x>a.high_x+near||a.low_y>b.high_y+near||b.low_y>a.high_y+near||a.low_z>b.high_z+near||b.low_z>a.high_z+near { continue }
+			let between = space.Plane { point: (sites[a.site]+sites[b.site])*0.5, normal: _unit(sites[b.site]-sites[a.site], space.vec(0.0, 1.0, 0.0)) }
+			if _reaches(out, first[i], a.corners, between)&&_reaches(out, first[j], b.corners, between) {
+				push(out.beside, i)
+				push(out.beside, j)
+			}
+		}
+	}
+}
+
+// Three corners on a plane, in different places.
+fn _reaches(out: Broken, first, count: int, plane: space.Plane) -> bool {
+	let found: [space.Vec] = []
+	for i in first..first+count {
+		let c = out.corners[i]
+		let p = space.vec(f64(c.x), f64(c.y), f64(c.z))
+		if abs(space.dot(p-plane.point, plane.normal))>1e-5||any(found, f => space.squared_distance(f, p)<1e-10) { continue }
+		push(found, p)
+		if len(found)==3 { return true }
+	}
+	return false
+}
+
+fn _bounds(m: mesh.Mesh) -> space.Box {
+	var low = len(m.points)>0 ? m.points[0] : space.vec(0.0, 0.0, 0.0)
+	var high = low
+	for p in m.points {
+		low = space.vec(min(low.x, p.x), min(low.y, p.y), min(low.z, p.z))
+		high = space.vec(max(high.x, p.x), max(high.y, p.y), max(high.z, p.z))
+	}
+	return space.Box { low: low, high: high }
+}
+
+fn _nothing() -> Broken = Broken { pieces: [], corners: [], beside: [], triangles: [] }
+
+// The pieces of a closed body. No pieces if it is not valid or hangs on more than 50 joints.
+fn broken(corners: [BreakCorner], triangles: [int], b: Blow) -> Broken {
+	let out = _nothing()
+	let bones = _bones(corners)
+	if len(bones)>_BONES { return out }
+	let m = _mesh(corners, triangles, bones)
+	if len(m.points)==0||!mesh.valid(m)||b.count<0||b.count>256 { return out }
+	let box = _bounds(m)
+	let at = space.vec(f64(b.x), f64(b.y), f64(b.z))
+	let sites = b.count>0 ? _sites(box.low, box.high, b) : (mesh.glass(box, at, b.rings, b.spokes, f64(b.jitter), b.seed) ?? [])
+	if len(sites)<2 { return out }
+	for s in mesh.shatter(m, sites, INSIDE) ?? [] { _add(out, s.mesh, bones, s.site, b, sites[s.site], box.low, box.high) }
+	_beside(out, sites)
+	return out
+}
+
+// Both sides of a plane, in connected parts. No pieces if the plane does not cut the body.
+fn cut(corners: [BreakCorner], triangles: [int], point, normal: space.Vec, uv: f32) -> Broken {
+	let out = _nothing()
+	let bones = _bones(corners)
+	if len(bones)>_BONES { return out }
+	let m = _mesh(corners, triangles, bones)
+	let zero: f32 = 0.0
+	let b = Blow { seed: 0, x: zero, y: zero, z: zero, share: zero, reach: zero, jitter: zero, rim: -1.0, uv: uv, count: 1, rings: 0, spokes: 0 }
+	if len(m.points)==0 { return out }
+	let box = _bounds(m)
+	if let c = mesh.cut(m, space.Plane { point: point, normal: normal }, INSIDE) {
+		if len(c.front.marks)==0||len(c.back.marks)==0 { return out }
+		for part in mesh.parts(c.front) ?? [] { _add(out, part, bones, 0, b, point, box.low, box.high) }
+		for part in mesh.parts(c.back) ?? [] { _add(out, part, bones, 1, b, point, box.low, box.high) }
+	}
+	return out
+}
+
+// A body as one piece; its volume is 0 if it is not valid or holds nothing.
+fn whole(corners: [BreakCorner], triangles: [int]) -> BreakPiece {
+	let m = _mesh(corners, triangles, [])
+	return _piece(m, mesh.mass(m) ?? _weightless(), _bounds(m), 0, false)
+}
+
+fn _weightless() -> mesh.Mass = mesh.Mass { volume: 0.0, area: 0.0, center: space.vec(0.0, 0.0, 0.0), xx: 0.0, yy: 0.0, zz: 0.0, xy: 0.0, xz: 0.0, yz: 0.0 }
+
+fn _piece(m: mesh.Mesh, body: mesh.Mass, box: space.Box, site: int, border: bool) -> BreakPiece {
+	let c = body.center
+	return BreakPiece { volume: body.volume, area: body.area, xx: f32(body.xx), yy: f32(body.yy), zz: f32(body.zz), xy: f32(body.xy), xz: f32(body.xz), yz: f32(body.yz), x: f32(c.x), y: f32(c.y), z: f32(c.z), low_x: f32(box.low.x), low_y: f32(box.low.y), low_z: f32(box.low.z), high_x: f32(box.high.x), high_y: f32(box.high.y), high_z: f32(box.high.z), corners: len(m.points), triangles: len(m.marks), site: site, border: border ? 1 : 0 }
+}
+
+fn _block(x, y, z: f64) -> Broken {
+	let out = _nothing()
+	for axis in 0..3 {
+		for sign in [-1.0, 1.0] {
+			for i in 0..4 {
+				let a = i==1||i==2 ? 1.0 : -1.0
+				let b = (i>=2 ? 1.0 : -1.0)*sign
+				let p = axis==0 ? space.vec(sign, a, b) : (axis==1 ? space.vec(b, sign, a) : space.vec(a, b, sign))
+				push(out.corners, BreakCorner { x: f32(p.x*x), y: f32(p.y*y), z: f32(p.z*z), nx: axis==0 ? f32(sign) : 0.0, ny: axis==1 ? f32(sign) : 0.0, nz: axis==2 ? f32(sign) : 0.0, u: f32(a), v: f32(b), tx: 0.0, ty: 0.0, tz: 1.0, side: 1.0, color: -1, seam: 0, joints: 7, weights: 255 })
+			}
+			let n = len(out.corners)-4
+			for k in [0, 1, 2, 0, 0, 2, 3, 0] { push(out.triangles, len(out.triangles)%4==3 ? 0 : n+k) }
+		}
+	}
+	return out
+}
+
+fn _volume(b: Broken) -> f64 = sum(map(b.pieces, p => p.volume))
+
+fn _blow(count: int) -> Blow = Blow { seed: 9001, x: 0.1, y: 0.2, z: 0.0, share: 0.6, reach: 0.5, jitter: 0.2, rim: 0.05, uv: 1.0, count: count, rings: 3, spokes: 6 }
+
+test "pieces fill the body" {
+	let wall = _block(0.6, 0.9, 0.125)
+	let b = broken(wall.corners, wall.triangles, _blow(12))
+	assert len(b.pieces)>=12
+	assert abs(_volume(b)-0.54)<1e-6
+	assert all(b.pieces, p => p.volume>0.0)
+	assert any(b.corners, c => c.seam==1)&&all(b.corners, c => c.joints==7&&c.weights==255)
+	assert len(b.beside)>=22
+	let pane = _block(0.6, 0.75, 0.004)
+	let g = broken(pane.corners, pane.triangles, _blow(0))
+	assert abs(whole(pane.corners, pane.triangles).volume-0.0144)<1e-8
+	assert len(g.pieces)>=10
+	assert abs(_volume(g)-0.0144)<1e-6
+	assert any(g.pieces, p => p.border==1)&&any(g.pieces, p => p.border==0)
+}
+
+test "a cut has two sides, a miss none" {
+	let box = _block(0.5, 0.5, 0.5)
+	let two = cut(box.corners, box.triangles, space.vec(0.05, 0.0, 0.0), space.vec(0.6, 0.7, 0.35), 1.0)
+	assert len(two.pieces)==2&&two.pieces[0].site==0&&two.pieces[1].site==1
+	assert abs(_volume(two)-1.0)<1e-6
+	assert len(cut(box.corners, box.triangles, space.vec(0.0, 5.0, 0.0), space.vec(0.0, 1.0, 0.0), 1.0).pieces)==0
+	assert len(cut(box.corners, box.triangles, space.vec(0.0, 0.5, 0.0), space.vec(0.0, 1.0, 0.0), 1.0).pieces)==0
+}
+
+test "weights of joints are mixed at a cut" {
+	let box = _block(0.5, 0.5, 0.5)
+	for i in 0..len(box.corners) {
+		box.corners[i].joints = 1|(2<<8)
+		box.corners[i].weights = box.corners[i].y>0.0 ? 255 : 255<<8
+	}
+	let two = cut(box.corners, box.triangles, space.vec(0.0, -0.25, 0.0), space.vec(0.0, 1.0, 0.0), 1.0)
+	assert len(two.pieces)==2
+	for c in two.corners {
+		let first = _byte(c.weights, 0)
+		assert first+_byte(c.weights, 1)==255
+		if c.y>0.4 { assert c.joints==1&&first==255 }
+		if c.y<-0.4 { assert c.joints==2&&first==255 }
+		if abs(c.y)<0.4 { assert c.joints==(2|(1<<8))&&first==191 }
+	}
+}

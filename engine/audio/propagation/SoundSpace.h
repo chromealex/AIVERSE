@@ -35,6 +35,9 @@ std::span<const SoundSurface> soundSurfaces();
 int findSoundSurface(std::string_view name);      // -1: unknown
 
 class SoundSpace {
+    friend class Mixer;                          // hands the lists to the voices
+    friend class SoundField;
+    friend class SoundFieldSolver;
 public:
     SoundSpace(SoundPoint corner, float cell, int nx, int ny, int nz);    // throws std::invalid_argument over 4 million cells
     // Paints every cell the box touches with at least a third of its thickness; a thin wall is never lost. False: unknown surface.
@@ -54,7 +57,7 @@ public:
     size_t cells() const { return cells_.size(); }
     uint64_t version() const { return version_; }                         // grows with every real change
 private:
-    template <class F> void touched(SoundPoint centre, SoundPoint size, float yaw, F f);
+    bool paint(SoundPoint centre, SoundPoint size, float yaw, int surface);
     SoundPoint corner_;
     float cell_;
     std::array<int, 3> n_;
@@ -85,13 +88,12 @@ public:
     // The way itself, ear first, for overlays and tests; empty when there is none.
     std::vector<SoundPoint> way(SoundPoint source) const;
 private:
+    friend class Mixer;
     friend class SoundFieldSolver;
     explicit SoundField(const SoundSpace& s) : space_(s) {}
-    int64_t airNear(SoundPoint p) const;         // the cell of p, or an air cell next to it; -1: buried
-    float through(SoundPoint a, SoundPoint b) const;                      // dB lost on the straight line
     SoundSpace space_;
     SoundPoint ear_{};
-    int64_t root_ = -1;
+    int32_t root_ = -1;                          // the cell of the ear, -1: buried
     std::vector<float> length_;                  // of the way from the ear, < 0: not reached
     std::vector<int32_t> bend_, first_;          // the last corner before the cell, the first corner after the ear
     SoundRoom room_;
@@ -104,9 +106,8 @@ public:
     bool running() const { return bool(work_); }
     std::shared_ptr<const SoundField> field() const { return done_; }          // of the last finished run
 private:
-    struct Open { float f; int32_t cell; };
     std::shared_ptr<SoundField> work_, done_;
-    std::vector<Open> open_;
+    std::vector<uint64_t> open_;                 // length of the way and cell, the search keeps them
     std::vector<uint8_t> closed_;
     float reach_ = 60;
 };

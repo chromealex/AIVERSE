@@ -1339,7 +1339,7 @@ TEST(lighting_day_night_cycle) {
 }
 
 // Gradient sky dome (lighting.skyDome) and the seasonal snow coat (terrain.cover "models"): parsing and the
-// day/night drive of the dome colours. The shaders draw these values (Renderer3DSkyDome.cpp, ModelShaders.h).
+// day/night drive of the dome colours. The shaders draw these values (Renderer3DSkyDome.cpp, model_draw.fdg).
 TEST(lighting_sky_dome_and_snow_coat) {
     static_assert(std::is_nothrow_swappable_v<game::GameLights>);
     static_assert(std::is_nothrow_swappable_v<game::GameFlashLights>);

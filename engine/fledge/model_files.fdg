@@ -15,11 +15,22 @@ use model_w3d
 
 enum ModelFormat { Obj, Ply, Stl, Max3ds, Vox, Vxl, Mdx, Mdl, Ta3do, W3d, Bsp, Dae, Gltf }
 
-fn read(format: ModelFormat, file: str, host: model_draft.Host) -> model_draft.Draft! {
+// How many vertices a file will have, where it is quick to say, or 0: then the engine gives them their place, and they need no copy.
+fn vertices(format: ModelFormat, file: [u8]) -> int {
+	return format==ModelFormat.Stl ? model_stl.vertices(file) : 0
+}
+
+// A large file comes without a copy of it; most readers want a text and make one.
+fn read(format: ModelFormat, file: [u8], host: model_draft.Host) -> model_draft.Draft! {
+	if format==ModelFormat.Stl { return model_stl.read(file, host)? }
+	return _read(format, str(file), host)?
+}
+
+fn _read(format: ModelFormat, file: str, host: model_draft.Host) -> model_draft.Draft! {
 	return match format {
 		Obj => model_obj.read(file, host)?
 		Ply => model_ply.read(file, host)?
-		Stl => model_stl.read(file, host)?
+		Stl => fail("STL is read from its bytes")
 		Max3ds => model_3ds.read(file, host)?
 		Vox => model_vox.read(file, host)?
 		Vxl => model_vxl.read(file, host)?

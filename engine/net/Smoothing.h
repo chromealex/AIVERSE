@@ -7,9 +7,8 @@
 // correct(); draw at sim position + offset(); the offset decays with a half-life, so corrections
 // blend in over ~100 ms. Large ones (respawn, teleport) snap.
 #pragma once
-#include <cmath>
 #include <cstdint>
-#include <map>
+#include <vector>
 
 namespace nemi::net {
 
@@ -22,31 +21,17 @@ class CorrectionSmoother {
 public:
     explicit CorrectionSmoother(SmoothingConfig cfg = {}) : cfg_(cfg) {}
     // before - after of one object across a rollback (id: packed entity or any stable key).
-    void correct(uint64_t id, float dx, float dy) {
-        Offset& o = offsets_[id];
-        o.x += dx; o.y += dy;
-        if (o.x * o.x + o.y * o.y > cfg_.snapDistance * cfg_.snapDistance) offsets_.erase(id);
-    }
+    void correct(uint64_t id, float dx, float dy);
     // Once per rendered frame.
-    void advance(float dtMs) {
-        const float k = cfg_.halfLifeMs > 0 ? std::exp2(-dtMs / cfg_.halfLifeMs) : 0.0f;
-        for (auto it = offsets_.begin(); it != offsets_.end();) {
-            it->second.x *= k; it->second.y *= k;
-            it = it->second.x * it->second.x + it->second.y * it->second.y < 1e-6f ? offsets_.erase(it) : std::next(it);
-        }
-    }
+    void advance(float dtMs);
     // Draw position = sim (interpolated) position + this.
-    void offset(uint64_t id, float& dx, float& dy) const {
-        auto it = offsets_.find(id);
-        dx = it == offsets_.end() ? 0.0f : it->second.x;
-        dy = it == offsets_.end() ? 0.0f : it->second.y;
-    }
+    void offset(uint64_t id, float& dx, float& dy) const;
     size_t active() const { return offsets_.size(); }
     void clear() { offsets_.clear(); }
 private:
-    struct Offset { float x = 0, y = 0; };
+    struct Offset { uint64_t id = 0; float x = 0, y = 0; };
     SmoothingConfig cfg_;
-    std::map<uint64_t, Offset> offsets_;
+    std::vector<Offset> offsets_;    // by id
 };
 
 } // namespace nemi::net

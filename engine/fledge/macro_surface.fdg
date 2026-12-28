@@ -1,0 +1,203 @@
+// The relief and the grains of a part of a surface (MACRO): the surface of a cell between four heights, and grains that lie on the relief. A region
+// of cells comes from `macro_plan`, the heights and normals of a repeating tile from `macro_relief`. docs/macro-microgeometry.md
+use macro_plan as grains
+use macro_profile as profile
+use macro_relief as relief
+use math
+
+const MOST_CELLS = 1048576
+
+// A tile of pictures as `macro_relief` makes it. `given`: the heights are from a picture.
+struct Tile {
+	heights, normals: [f32]
+	width, height: int
+	given: bool
+}
+
+// Where the pictures are on a patch: their place at its start, from 0 to 1, and how far they go along its two directions with a metre.
+value struct SurfaceMap {
+	u, v: f64
+	uu, vu: f64 // along the first
+	uv, vv: f64 // along the second
+}
+
+value struct SurfaceCell {
+	u, v: int
+	low_low, high_low, low_high, high_high: f32 // heights, first along u
+	nx, ny, nz: f32 // of the picture, in the middle
+	pu, pv: f32 // the place in the pictures
+}
+
+fn _good_tile(t: Tile) -> bool {
+	if t.width<2||t.height<2||t.width>relief.MOST_SIDE||t.height>relief.MOST_SIDE { return false }
+	let n = t.width*t.height
+	return len(t.heights)==n&&len(t.normals)==n*3
+}
+
+// The side of a cell of relief: a pixel of the picture. 0 without a good one.
+fn pitch(look: profile.MacroMaterial, t: Tile) -> f32 {
+	let heights = look.mode==profile.MacroMode.Height
+	if !heights&&look.mode!=profile.MacroMode.Normal||!profile.good(look)||!_good_tile(t)||heights!=t.given { return 0.0 }
+	let side = min(look.tile_u/f32(t.width), look.tile_v/f32(t.height))
+	return side>=0.000001&&side<=1000.0 ? side : 0.0
+}
+
+// The patch with cells for the relief of a material.
+fn relief_patch(look: profile.MacroMaterial, t: Tile, p: grains.GrainPatch) -> grains.GrainPatch? {
+	let side = pitch(look, t)
+	if side==0.0 { return none }
+	var next = p
+	next.look = look
+	next.look.cell = side
+	next.look.small = side
+	next.look.large = side
+	next.look.tall = 0.0
+	next.look.aspect = 1.0
+	if look.layout>=5&&look.layout<=9 { next.look.layout = 1 } // heights are not single bodies
+	next.lift = look.relief
+	return grains.good_patch(next) ? next : none
+}
+
+// The patch with the grains of a material.
+fn grain_patch(look: profile.MacroMaterial, p: grains.GrainPatch) -> grains.GrainPatch? {
+	if look.mode!=profile.MacroMode.Granular||!profile.good(look)||grains.whole_only(look) { return none }
+	var next = p
+	next.look = look
+	next.lift = look.relief
+	return grains.good_patch(next) ? next : none
+}
+
+fn _start(x: f64) -> bool { return x>=0.0&&x<1.0 }
+
+// The pictures may be turned or mirrored on the surface. Stretched or skewed ones would make the heights wrong.
+fn good_map(look: profile.MacroMaterial, m: SurfaceMap) -> bool {
+	if look.mode==profile.MacroMode.Off||!profile.good(look)||!_start(m.u)||!_start(m.v) { return false }
+	let a = m.uu*f64(look.tile_u)
+	let b = m.vu*f64(look.tile_v)
+	let c = m.uv*f64(look.tile_u)
+	let d = m.vv*f64(look.tile_v)
+	return abs(a*a+b*b-1.0)<0.001&&abs(c*c+d*d-1.0)<0.001&&abs(a*c+b*d)<0.001
+}
+
+fn _same_grains(a, b: profile.MacroMaterial) -> bool {
+	return a.seed==b.seed&&a.cell==b.cell&&a.small==b.small&&a.large==b.large&&a.tall==b.tall&&a.aspect==b.aspect&&a.layout==b.layout&&a.shade==b.shade
+}
+
+fn _good_region(p: grains.GrainPatch, look: profile.MacroMaterial, u, v, side, detail: int) -> bool {
+	return side>0&&side&side-1==0&&side<=p.side&&u>=0&&v>=0&&u<=p.side-side&&v<=p.side-side&&u%side==0&&v%side==0&&detail>=1&&detail<=look.detail
+}
+
+fn _part(x: f64) -> f32 { return f32(x-math.floor(x)) }
+
+// Height and normal of the pictures at a place of the patch in metres; false if there is none or it is higher than the patch may be.
+fn _at(p: grains.GrainPatch, t: Tile, m: SurfaceMap, u, v: f64, out: [f32]) -> bool {
+	let pu = _part(m.u+u*m.uu+v*m.uv)
+	let pv = _part(m.v+u*m.vu+v*m.vv)
+	return relief.sample(t.heights, t.normals, t.width, t.height, pu, pv, out)&&abs(out[0])<=p.lift
+}
+
+fn _wide(side, most: int) -> bool { return long(side)*long(side)>long(min(most, MOST_CELLS)) }
+
+// The cells of a region, row by row, into `out`.
+fn cells(p: grains.GrainPatch, look: profile.MacroMaterial, t: Tile, m: SurfaceMap, u, v, side, detail, most: int, out: [SurfaceCell]) -> ! {
+	let step = pitch(look, t)
+	if !grains.good_patch(p)||step==0.0||p.look.cell!=step||p.look.tall!=0.0||p.look.large!=step||p.lift<look.relief||!good_map(look, m)||
+		!_good_region(p, look, u, v, side, detail) {
+		fail("invalid MACRO relief cell source or tier")
+	}
+	if _wide(side, most) { fail("MACRO relief cell budget exhausted") }
+	let s = f64(step)
+	let corner: [f32] = array(4, 0.0)
+	let height: [f32] = array(4, 0.0)
+	for y in 0..side {
+		for x in 0..side {
+			for i in 0..4 {
+				if !_at(p, t, m, f64(u+x+(i&1))*s, f64(v+y+(i>>1))*s, corner) { fail("invalid MACRO relief corner sample") }
+				height[i] = corner[0]
+			}
+			let cu = (f64(u+x)+0.5)*s
+			let cv = (f64(v+y)+0.5)*s
+			if !_at(p, t, m, cu, cv, corner) { fail("invalid MACRO relief centre sample") }
+			out[y*side+x] = SurfaceCell { u: u+x, v: v+y, low_low: height[0], high_low: height[1], low_high: height[2], high_high: height[3], nx: corner[1],
+				ny: corner[2], nz: corner[3], pu: _part(m.u+cu*m.uu+cv*m.uv), pv: _part(m.v+cu*m.vu+cv*m.vv) }
+		}
+	}
+}
+
+// Absent: the surface has no grain in that cell, as it is not dense enough.
+enum GrainFound { Wrong, Absent, Present }
+
+// The grain of a cell on the relief at a place of the pictures; `out` gets its height and the normal below it.
+fn found(look: profile.MacroMaterial, p: grains.GrainPatch, g: grains.Grain, t: Tile, u, v: f32, out: [f32]) -> GrainFound {
+	if g.chance>=look.density { return GrainFound.Absent }
+	if !relief.sample(t.heights, t.normals, t.width, t.height, u, v, out)||!(abs(out[0])<=p.lift) { return GrainFound.Wrong }
+	return GrainFound.Present
+}
+
+// Whether a patch is one for the grains of a material.
+fn grains_of(look: profile.MacroMaterial, p: grains.GrainPatch) -> bool {
+	return look.mode==profile.MacroMode.Granular&&profile.good(look)&&_same_grains(p.look, look)&&p.lift>=look.relief
+}
+
+// The grains of a region that are there. `normals` gets five numbers for each: the normal of the pictures and the place in them.
+fn grains_on(p: grains.GrainPatch, look: profile.MacroMaterial, t: Tile, m: SurfaceMap, u, v, side, detail, most: int, out: [grains.Grain],
+	normals: [f32]) -> int! {
+	if !grains_of(look, p)||!grains.good_patch(p)||!_good_tile(t)||!good_map(look, m)||!_good_region(p, look, u, v, side, detail) {
+		fail("invalid MACRO granular region source or tier")
+	}
+	if _wide(side, most) { fail("MACRO granular candidate budget exhausted") }
+	let at: [f32] = array(4, 0.0)
+	var n = 0
+	for y in 0..side {
+		for x in 0..side {
+			if let g = grains.grain(p, u+x, v+y) {
+				let pu = _part(m.u+f64(g.x)*m.uu+f64(g.z)*m.uv)
+				let pv = _part(m.v+f64(g.x)*m.vu+f64(g.z)*m.vv)
+				let there = found(look, p, g, t, pu, pv, at)
+				if there==GrainFound.Wrong { fail("invalid MACRO material grain") }
+				if there==GrainFound.Absent { continue }
+				out[n] = g
+				out[n].y = g.y+at[0]
+				for k in 0..3 { normals[n*5+k] = at[k+1] }
+				normals[n*5+3] = pu
+				normals[n*5+4] = pv
+				n += 1
+			} else {
+				fail("invalid MACRO grain cell")
+			}
+		}
+	}
+	return n
+}
+
+test "cells of a flat tile, grains of sand" {
+	var look = profile.preset("sand")
+	look.mode = profile.MacroMode.Normal
+	let normals: [f32] = array(4*4*3, 1.0)
+	for i in 0..16 {
+		normals[i*3] = 0.0
+		normals[i*3+1] = 0.0
+	}
+	let t = Tile { heights: array(16, 0.0), normals: normals, width: 4, height: 4, given: false }
+	let start = grains.GrainPatch { surface: 1, first_u: 0, first_v: 0, side: 8, x: 0.0, y: 0.0, z: 0.0, ux: 1.0, uy: 0.0, uz: 0.0, vx: 0.0, vy: 0.0, vz: -1.0,
+		lift: 0.0, look: look, most: 3, ready: true }
+	let m = SurfaceMap { u: 0.0, v: 0.0, uu: 1.0, vu: 0.0, uv: 0.0, vv: 1.0 }
+	if let p = relief_patch(look, t, start) {
+		let none_yet = SurfaceCell { u: 0, v: 0, low_low: 0.0, high_low: 0.0, low_high: 0.0, high_high: 0.0, nx: 0.0, ny: 0.0, nz: 0.0, pu: 0.0, pv: 0.0 }
+		let out = array(16, none_yet)
+		cells(p, look, t, m, 4, 4, 4, 1, 16, out)?
+		assert(out[5].u==5&&out[5].v==5&&out[5].nz==1.0&&out[5].low_low==0.0)
+		if let _ = cells(p, look, t, m, 2, 4, 4, 1, 16, out) { assert(false) } else e { assert(contains(str(e), "tier")) }
+	} else {
+		assert(false)
+	}
+	let sand = profile.preset("sand")
+	if let p = grain_patch(sand, start) {
+		let nothing = grains.Grain { hash: 0, u: 0, v: 0, x: 0.0, y: 0.0, z: 0.0, size: 0.0, aspect: 0.0, turn: 0.0, chance: 0.0 }
+		let out = array(64, nothing)
+		let n = grains_on(p, sand, t, m, 0, 0, 8, 3, 64, out, array(320, 0.0))?
+		assert(n>50&&n<=64)
+	} else {
+		assert(false)
+	}
+}

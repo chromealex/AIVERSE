@@ -25,7 +25,7 @@ struct _Raw {
 }
 
 fn _strips(indices: [int], mode: int) -> [int] {
-	if mode!=5&&mode!=6 { return indices[..len(indices)/3*3] }
+	if mode!=5&&mode!=6 { return len(indices)%3==0 ? indices : indices[..len(indices)/3*3] }
 	let out: [int] = []
 	for i in 2..len(indices) {
 		if mode==6 {
@@ -58,45 +58,49 @@ fn _packed(r, g, b, a: f32) -> int {
 	return unchecked(int(v))
 }
 
+fn _set_place(vs: [model_draft.DraftVertex], i: int, v: vec4) {
+	vs[i].x = v.x
+	vs[i].y = v.y
+	vs[i].z = v.z
+}
+
+fn _set_normal(vs: [model_draft.DraftVertex], i: int, v: vec4) {
+	let x: f32 = v.x
+	let y: f32 = v.y
+	let z: f32 = v.z
+	model_draft.set_normal(vs, i, model_draft.unit(vec3(x, y, z)))
+}
+
+fn _set_uv(vs: [model_draft.DraftVertex], i: int, v: vec4) {
+	vs[i].u = v.x
+	vs[i].v = v.y
+}
+
+fn _set_light(vs: [model_draft.DraftVertex], i: int, v: vec4) {
+	vs[i].joints = model_draft.place_in_light(v.x, v.y)
+}
+
+fn _set_tangent(vs: [model_draft.DraftVertex], i: int, v: vec4) {
+	vs[i].tx = v.x
+	vs[i].ty = v.y
+	vs[i].tz = v.z
+	vs[i].tw = v.w<0.0 ? -1.0 : 1.0
+}
+
 fn _attributes(f: gltf.File, r: _Raw, at: json.Value) -> ! {
-	let places = gltf.table(f, js.whole(at["POSITION"], -1), 3, "POSITION")?
-	let count = len(places)/3
+	let places = js.whole(at["POSITION"], -1)
+	let count = gltf.rows(f, places)?.count
 	r.vertices = array(count, model_draft.vertex(vec3(0.0), vec3(0.0)))
 	let vs = r.vertices
-	for i in 0..count {
-		vs[i].x = places[i*3]
-		vs[i].y = places[i*3+1]
-		vs[i].z = places[i*3+2]
-	}
+	gltf.each(f, places, 3, "POSITION", count, (i, v) => _set_place(vs, i, v))?
 	if js.has_key(at, "NORMAL") {
-		let v = gltf.table(f, js.whole(at["NORMAL"], -1), 3, "NORMAL")?
-		for i in 0..min(count, len(v)/3) {
-			let x: f32 = v[i*3]
-			let y: f32 = v[i*3+1]
-			let z: f32 = v[i*3+2]
-			model_draft.set_normal(vs, i, model_draft.unit(vec3(x, y, z)))
-		}
+		gltf.each(f, js.whole(at["NORMAL"], -1), 3, "NORMAL", count, (i, v) => _set_normal(vs, i, v))?
 	}
-	if js.has_key(at, "TEXCOORD_0") {
-		let v = gltf.table(f, js.whole(at["TEXCOORD_0"], -1), 2, "TEXCOORD_0")?
-		for i in 0..min(count, len(v)/2) {
-			vs[i].u = v[i*2]
-			vs[i].v = v[i*2+1]
-		}
-	}
+	if js.has_key(at, "TEXCOORD_0") { gltf.each(f, js.whole(at["TEXCOORD_0"], -1), 2, "TEXCOORD_0", count, (i, v) => _set_uv(vs, i, v))? }
 	if r.baked {
-		let v = gltf.table(f, js.whole(at["TEXCOORD_1"], -1), 2, "TEXCOORD_1")?
-		for i in 0..min(count, len(v)/2) { vs[i].joints = model_draft.place_in_light(v[i*2], v[i*2+1]) }
+		gltf.each(f, js.whole(at["TEXCOORD_1"], -1), 2, "TEXCOORD_1", count, (i, v) => _set_light(vs, i, v))?
 	}
-	if js.has_key(at, "TANGENT") {
-		let v = gltf.table(f, js.whole(at["TANGENT"], -1), 4, "TANGENT")?
-		for i in 0..min(count, len(v)/4) {
-			vs[i].tx = v[i*4]
-			vs[i].ty = v[i*4+1]
-			vs[i].tz = v[i*4+2]
-			vs[i].tw = v[i*4+3]<0.0 ? -1.0 : 1.0
-		}
-	}
+	if js.has_key(at, "TANGENT") { gltf.each(f, js.whole(at["TANGENT"], -1), 4, "TANGENT", count, (i, v) => _set_tangent(vs, i, v))? }
 	if js.has_key(at, "COLOR_0") { _colours(f, js.whole(at["COLOR_0"], -1), vs)? }
 }
 
@@ -231,21 +235,48 @@ fn _bent(d: model_draft.Draft, r: _Raw) {
 	if len(corners)>0 { _part(d, r, corners) }
 }
 
-// A part of what the corners use.
+// A file with one part, as most large ones, copies nothing.
+fn _with[T](all, more: [T]) -> [T] {
+	if len(all)==0 { return more }
+	for x in more { push(all, x) }
+	return all
+}
+
+fn _used(r: _Raw, which: [int], slots: {int: int}) -> [model_draft.DraftVertex] {
+	let from = r.vertices
+	let bent = len(r.joints)>0
+	var ordered = !bent&&len(which)==len(from)
+	var i = 0
+	while ordered&&i<len(which) {
+		ordered = which[i]==i
+		i++
+	}
+	if ordered { return from }
+	let out = array(len(which), model_draft.vertex(vec3(0.0), vec3(0.0)))
+	for k in 0..len(which) { out[k] = bent ? _bent_vertex(r, which[k], slots) : from[which[k]] }
+	return out
+}
+
+// A part of what the corners use. It changes them to their numbers in the model.
 fn _part(d: model_draft.Draft, r: _Raw, corners: [int]) {
 	let first_index = len(d.indices)
 	let first_vertex = len(d.vertices)
 	let numbers = array(len(r.vertices), -1)
-	let which: [int] = []
+	let order = array(len(r.vertices), 0)
+	var used = 0
 	let slots: {int: int} = {}
-	for c in corners {
+	for i in 0..len(corners) {
+		let c = corners[i]
 		if numbers[c]<0 {
-			numbers[c] = len(d.vertices)
-			push(which, c)
-			push(d.vertices, len(r.joints)>0 ? _bent_vertex(r, c, slots) : r.vertices[c])
+			numbers[c] = first_vertex+used
+			order[used] = c
+			used++
 		}
-		push(d.indices, numbers[c])
+		corners[i] = numbers[c]
 	}
+	d.indices = _with(d.indices, corners)
+	let which = used<len(order) ? order[..used] : order
+	d.vertices = _with(d.vertices, _used(r, which, slots))
 	if r.tangents { model_draft.tangents(d.vertices, d.indices, first_index, len(corners)) }
 	var part = model_draft.part_from(d, first_index, first_vertex, r.material)
 	part.baked = r.baked
