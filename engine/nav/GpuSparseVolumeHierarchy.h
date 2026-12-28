@@ -1,9 +1,11 @@
 #pragma once
 #include "engine/compute/shaders/generated/brick_paths.h"
 #include "engine/spatial/GpuComputeKernel.h"
-#include "SparseVolumeHierarchy.h"
+#include "SparseNavVolume.h"
 #include <algorithm>
 #include <array>
+#include <map>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -13,18 +15,18 @@ using spatial::gpuBuffersDistinct;
 using spatial::gpuKernelSupported;
 using spatial::kMaxGpuQueryEntries;
 
-// GPU twins of SparseVolumeHierarchy.h, bit-identical with the CPU (Vulkan, OpenGL ES and Metal from one body):
+// GPU twins of SpaceSearch::Regions (engine/fledge/SpaceWays.h), bit-identical with the CPU (Vulkan, OpenGL ES and Metal from one body):
 //  - Costs, caps.z threads per cached cluster (dispatched in chunks, info.w = first cluster): the k x k intra-cluster cost
 //    table (octile in a FreeBox, an integer Dijkstra over the 512 voxels of a Mixed brick from a node). Thread slot s of a
 //    cluster computes rows s, s + caps.z, ... (caps.z = 0 or 1: one thread does every row; caps.z >= largest cluster: one
 //    row per thread, the short submissions mobile GPUs need). Written to the dist buffer in the layout of
-//    gpuSparseHierarchyDist (cluster order, row-major per cluster).
-//  - Query, one thread per query: SparseVolumeHierarchy::findPath - start / goal rows, the abstract A* over voxel-keyed
+//    GpuSparseHierarchyData::dist (cluster order, row-major per cluster).
+//  - Query, one thread per query: spaceWay - start / goal rows, the abstract A* over voxel-keyed
 //    nodes (node table + open-addressing hash; node ids in insertion order like the CPU, keys (f, h, id)), closed-form
 //    clusters of absent bricks, off-mesh links with the LinkHeuristic bound, then refinement to the voxel path
 //    (FreeBox walk, A* inside Mixed bricks). Reads the dist buffer written by Costs (or uploaded from the CPU).
-// Entrance selection (which crossings each cached cluster has) stays on the CPU: the hierarchy's cluster data are
-// packed once into the data buffer (gpuSparseHierarchyData), like the step tables of GpuCellSearch.h.
+// Entrance selection (which crossings each cluster has) stays on the CPU: spaceRooms gives the clusters next to stored bricks or
+// with links, packed once into the data buffer (gpuSparseHierarchyData). All others are closed form.
 // Data buffer (uint): SparseNavVolume::gpuWords at 0; at hierBase: C, NN (nodes), X (crossings), then C keys (x, y, z),
 // C + 1 node firsts, C kinds (1 FreeBox, 2 Mixed), C dist firsts, NN node words (local | (anchor + 1) << 9),
 // NN + 1 cross firsts, X crossings (x, y, z, cost); at anchorBase: anchors (x, y, z); at linkBase: GridLinks::gpuSection.
@@ -45,49 +47,54 @@ struct alignas(16) GpuSparseHierarchyParams {
 
 struct GpuSparseHierarchyData {
     std::vector<uint32_t> words;
+    std::vector<uint32_t> dist;   // the costs inside the bricks: what the kernel Costs writes
     uint32_t hierBase = 0, anchorBase = 0, linkBase = 0, linksOn = 0;
     uint32_t clusters = 0, nodes = 0, cross = 0, distWords = 0, maxClusterNodes = 0, edges = 0;
 };
 
-inline GpuSparseHierarchyData gpuSparseHierarchyData(const SparseVolumeHierarchy& h, const GridLinks* links) {
+// The bounds of the volume must start at a brick (navBricksAligned); std::invalid_argument otherwise.
+inline GpuSparseHierarchyData gpuSparseHierarchyData(const SparseNavVolume& v, const SparseLinks& links) {
+    if (!navBricksAligned(v)) throw std::invalid_argument("NAV: the bounds of the volume do not start at a brick");
     GpuSparseHierarchyData d;
-    d.words = h.volume().gpuWords();
-    const auto& cl = h.clusters();
+    d.words = v.gpuWords();
+    const auto rooms = fledge::spaceRooms(navSpace(v, links));
+    const NavVoxel origin = navBrickOf(v.lo);
+    const auto keyOf = [&](const fledge::SpaceRoom& r) { return NavVoxel{r.brick.x + origin[0], r.brick.y + origin[1], r.brick.z + origin[2]}; };
+    std::map<NavVoxel, uint32_t> anchors;
+    for (uint32_t i = 0; i < links.voxels.size(); ++i) anchors[links.voxels[i]] = i;
     d.hierBase = uint32_t(d.words.size());
-    d.clusters = uint32_t(cl.size());
-    for (const auto& c : cl) {
-        d.nodes += uint32_t(c.nodes.size()); d.cross += uint32_t(c.cross.size()); d.distWords += uint32_t(c.dist.size());
-        d.maxClusterNodes = std::max(d.maxClusterNodes, uint32_t(c.nodes.size()));
+    d.clusters = uint32_t(rooms.size());
+    for (const auto& r : rooms) {
+        d.nodes += uint32_t(r.doors.size()); d.cross += uint32_t(r.outs.size()); d.distWords += uint32_t(r.costs.size());
+        d.maxClusterNodes = std::max(d.maxClusterNodes, uint32_t(r.doors.size()));
+        d.dist.insert(d.dist.end(), r.costs.begin(), r.costs.end());
     }
+    if (d.dist.empty()) d.dist.push_back(0);
     auto& w = d.words;
     w.push_back(d.clusters); w.push_back(d.nodes); w.push_back(d.cross);
-    for (const auto& c : cl) for (int a = 0; a < 3; ++a) w.push_back(uint32_t(c.key[size_t(a)]));
+    for (const auto& r : rooms) for (int32_t x : keyOf(r)) w.push_back(uint32_t(x));
     uint32_t nf = 0, df = 0, cf = 0;
-    for (const auto& c : cl) { w.push_back(nf); nf += uint32_t(c.nodes.size()); }
+    for (const auto& r : rooms) { w.push_back(nf); nf += uint32_t(r.doors.size()); }
     w.push_back(nf);
-    for (const auto& c : cl) w.push_back(uint32_t(c.kind));
-    for (const auto& c : cl) { w.push_back(df); df += uint32_t(c.dist.size()); }
-    for (const auto& c : cl)
-        for (size_t i = 0; i < c.nodes.size(); ++i) w.push_back(uint32_t(c.nodes[i]) | ((c.anchor[i] == kSparseNoAnchor ? 0u : c.anchor[i] + 1u) << 9));
-    for (const auto& c : cl) {
-        for (size_t i = 0; i < c.nodes.size(); ++i) w.push_back(cf + c.crossFirst[i]);
-        cf += uint32_t(c.cross.size());
+    for (const auto& r : rooms) w.push_back(r.free ? 1u : 2u);
+    for (const auto& r : rooms) { w.push_back(df); df += uint32_t(r.costs.size()); }
+    for (const auto& r : rooms)
+        for (uint32_t door : r.doors) {
+            const auto a = anchors.find(navVoxelOf(keyOf(r), door));
+            w.push_back(door | (a == anchors.end() ? 0u : a->second + 1u) << 9);
+        }
+    for (const auto& r : rooms) {
+        for (size_t i = 0; i < r.doors.size(); ++i) w.push_back(cf + r.first[i]);
+        cf += uint32_t(r.outs.size());
     }
     w.push_back(cf);
-    for (const auto& c : cl) for (const auto& x : c.cross) { for (int a = 0; a < 3; ++a) w.push_back(uint32_t(x.to[size_t(a)])); w.push_back(x.cost); }
+    for (const auto& r : rooms) for (const auto& o : r.outs) { for (int32_t x : navVoxel(v, o.to)) w.push_back(uint32_t(x)); w.push_back(o.cost); }
     d.anchorBase = uint32_t(w.size());
-    for (const auto& a : h.anchors()) for (int k = 0; k < 3; ++k) w.push_back(uint32_t(a[size_t(k)]));
+    for (const auto& a : links.voxels) for (int32_t x : a) w.push_back(uint32_t(x));
     d.linkBase = uint32_t(w.size());
-    if (links && !links->empty()) { const auto s = links->gpuSection(); w.insert(w.end(), s.begin(), s.end()); d.linksOn = 1; d.edges = uint32_t(links->edgeCount()); }
+    if (links.active()) { const auto s = links.links->gpuSection(); w.insert(w.end(), s.begin(), s.end()); d.linksOn = 1; d.edges = uint32_t(links.links->edgeCount()); }
     else w.push_back(0);
     return d;
-}
-// The CPU intra-cluster tables in the dist buffer layout.
-inline std::vector<uint32_t> gpuSparseHierarchyDist(const SparseVolumeHierarchy& h) {
-    std::vector<uint32_t> w;
-    for (const auto& c : h.clusters()) w.insert(w.end(), c.dist.begin(), c.dist.end());
-    if (w.empty()) w.push_back(0);
-    return w;
 }
 inline uint32_t gpuSparseCostStride() { return 512u; }
 inline uint32_t gpuSparseQueryStride(uint32_t nodeCap, uint32_t hashCap, uint32_t rowCap, uint32_t edges) {
