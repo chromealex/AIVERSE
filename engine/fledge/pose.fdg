@@ -352,7 +352,7 @@ fn turn_between(a, b: vec3) -> vec4 {
 }
 
 // The matrices of a node and all below it.
-fn _refresh(l: Limb, root: int) {
+fn refresh(l: Limb, root: int) {
 	let below = array(len(l.parents), false)
 	below[root] = true
 	_place_node(l.rows, l.parents, root, l.world)
@@ -415,7 +415,7 @@ fn reach(l: Limb, a, b, c: int, target, pole: vec3, weight: f32) {
 	let part = min(weight, 1.0)
 	l.rows[a].turn = between(first, l.rows[a].turn, part)
 	l.rows[b].turn = between(second, l.rows[b].turn, part)
-	_refresh(l, a)
+	refresh(l, a)
 }
 
 // Rows of a table for the graphics card: at each moment of a clip three lines of the matrix of each joint of a skin.

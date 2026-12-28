@@ -23,6 +23,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Clusters and levels of detail of STRATA and the check of their edges | `strata.fdg` | the code in `engine/render/StrataBuilder.cpp`, `StrataSeamTopology.cpp` |
 | Poses, clips, layers of an animator, motions by rule, legs that reach a place, the baked table | `pose.fdg`, `pose_play.fdg`, `pose_rules.fdg` | the code in `engine/render/Animation.cpp` |
 | Motion matching: settings, rows of numbers, the search | `pose_search.fdg` | the code in `engine/render/AnimationMotion.cpp` |
+| Rigs: their settings, moves of bones, bodies that reach, feet and capsules that touch, walking on surfaces | `rig_settings.fdg`, `pose_rig.fdg`, `reach_body.fdg`, `touch.fdg`, `surface_walk.fdg` | the code in `engine/render/AnimationRig.cpp`, `FullBodyIK.cpp`, `AnimationContacts.cpp`, `SurfaceLocomotion.cpp` |
 | Borders between the parts of a model, for STRATA | `strata_seams.fdg` | the code in `engine/render/StrataSourceSeams.cpp` |
 
 ## Textures
@@ -116,6 +117,14 @@ Motion matching reads its settings, makes the rows and finds the nearest one in 
 rows at once, so the compiler makes vectors of the loops with GCC and Clang alike (vectors of the module `simd` are vectors only with Clang). 1200
 moments of 21 numbers, microseconds before and now: the set 19100 / 11500, a row 15.4 / 9.8, a search 7.8 / 7.1, an update 2.9 / 2.1, a pose 2.7 / 2.7.
 `GPU-TWIN: exempt`: one search has a thousand rows and its answer is needed in the same step.
+
+Rigs: `rig_settings.fdg` reads the settings, `pose_rig.fdg` moves bones, `reach_body.fdg` lets a whole body reach several places, `touch.fdg` plants feet
+and keeps capsules out of solids, `surface_walk.fdg` walks on floors, walls and moving things. The classes in `engine/render` keep the compiled settings
+and what lasts between two frames; `RigParts.h` has both for the `.cpp` files, and hands the questions of `AnimationEnvironment` to the library. Moves of
+bones that follow each other go in one call. Microseconds before and now: eight legs walking 9.7 / 8.3, with capsules 15.8 / 11.0, a body of 60 joints
+that reaches two places 182 / 78, one that also touches 127 / 56, twelve moves of bones 9.9 / 7.4. Reading the settings of one walking body, which
+happens once, 6.1 / 10.2: they go through text until the graph is in Fledge too. `GPU-TWIN: exempt`: a few characters near the camera, each answer
+needed in the same frame.
 
 GCC inlines functions of the generated C only if they are marked, so `tools/fledge/generate.py` marks those that give back a vector, a matrix or another
 struct: this made the pose code 1.3 to 2 times as fast.

@@ -25,6 +25,11 @@ use texture_blp
 use texture_files
 use texture_gen
 use texture_pack
+use pose_rig as rigs
+use reach_body as limbs
+use rig_settings
+use surface_walk
+use touch
 
 // Textures in blocks (engine/fledge/TextureFiles.h): one block to 16 pixels, or a whole picture. `solid` makes all pixels opaque.
 @export(nemi_fdg_texture_block) fn texture_block(format: blocks.Format, data, out: [u8]) -> bool {
@@ -804,4 +809,131 @@ fn _tile(heights, normals: [f32], width, height: int, given: bool) -> macro_surf
 
 @export(nemi_fdg_motion_flat) fn motion_flat(v, other: vec3) -> vec3 {
 	return motion.flat(v, other)
+}
+
+// Rigs (engine/render/AnimationRig.h): moves of bones, bodies that reach, feet on the ground, walking.
+
+// Reads the units of a rig, or with `walks` only the settings of one walking body. What it finds goes to the host piece by piece: after a move of
+// the kind Body comes the body, after one of the kind Walk the walk; `touches` begins what the last body or walk touches.
+@export(nemi_fdg_rig_read) fn rig_read(text: str, walks: bool, node: fn(str) -> int, number, vector: fn(str) -> bool, bind: [pose.Row],
+	parents, order: [int], move: fn(rigs.RigMove, str, str, str, str, str, str), body: fn(limbs.BodyRules, bool), joint: fn(limbs.BodyJoint),
+	wish: fn(limbs.BodyWish, str, str, str), walk: fn(surface_walk.WalkRules, str, str, str, str, str), leg: fn(surface_walk.WalkLeg, str),
+	touches: fn(touch.TouchRules), foot: fn(touch.TouchFoot, str), rod: fn(touch.TouchRod), thing: fn(touch.TouchThing, str), mass: fn(touch.TouchMass)) -> ! {
+	let host = rig_settings.RigHost { node: node, number: number, vector: vector, bind: bind, parents: parents, order: order }
+	let to = _RigParts { body: body, joint: joint, wish: wish, walk: walk, leg: leg, touches: touches, foot: foot, rod: rod, thing: thing, mass: mass }
+	let j = json.parse(text)?
+	if walks {
+		_give_walk(rig_settings.walk(j, host)?, to)
+		return
+	}
+	for m in rig_settings.rig(j, host)? {
+		move(m.move, m.weight, m.place, m.angles, m.size, m.target, m.pole)
+		if let b = m.body { _give_body(b, to) }
+		if let w = m.walk { _give_walk(w, to) }
+	}
+}
+
+struct _RigParts {
+	body: fn(limbs.BodyRules, bool)
+	joint: fn(limbs.BodyJoint)
+	wish: fn(limbs.BodyWish, str, str, str)
+	walk: fn(surface_walk.WalkRules, str, str, str, str, str)
+	leg: fn(surface_walk.WalkLeg, str)
+	touches: fn(touch.TouchRules)
+	foot: fn(touch.TouchFoot, str)
+	rod: fn(touch.TouchRod)
+	thing: fn(touch.TouchThing, str)
+	mass: fn(touch.TouchMass)
+}
+
+fn _give_touch(s: rig_settings.TouchSettings, to: _RigParts) {
+	to.touches(s.rules)
+	for i in 0..len(s.feet) { to.foot(s.feet[i], s.plants[i]) }
+	for r in s.rods { to.rod(r) }
+	for i in 0..len(s.things) { to.thing(s.things[i], s.places[i]) }
+	for m in s.masses { to.mass(m) }
+}
+
+fn _give_body(s: rig_settings.BodySettings, to: _RigParts) {
+	to.body(s.rules, s.touch!=none)
+	for j in s.joints { to.joint(j) }
+	for i in 0..len(s.wishes) { to.wish(s.wishes[i], s.names[i].target, s.names[i].angles, s.names[i].weight) }
+	if let t = s.touch { _give_touch(t, to) }
+}
+
+fn _give_walk(s: rig_settings.WalkSettings, to: _RigParts) {
+	to.walk(s.rules, s.velocity, s.holds, s.again, s.height, s.tilt)
+	for i in 0..len(s.legs) { to.leg(s.legs[i], s.on[i]) }
+	_give_touch(s.touch, to)
+	if let b = s.body { _give_body(b, to) }
+}
+
+@export(nemi_fdg_rig_move) fn rig_move(moves: [rigs.RigMove], rows: [pose.Row], parents, order: [int], world: [mat4]) {
+	rigs.move_all(moves, pose.Limb { rows: rows, world: world, parents: parents, order: order })
+}
+
+// The world around a model: `known` false means that the model is where the world is; the last three tell which questions have an answer.
+value struct TouchHost {
+	host: mat4
+	known, sees, feels, moves: bool
+}
+
+fn _around(h: TouchHost, ray: fn(vec3, vec3) -> touch.TouchHit, ball: fn(vec3, f32) -> touch.TouchHit, surface: fn(u64) -> touch.TouchFrame) -> touch.TouchWorld {
+	let host: mat4 = h.host
+	return touch.TouchWorld { host: host, back: model_draft.inverse(host), known: h.known, sees: h.sees, feels: h.feels, moves: h.moves, ray: ray,
+		ball: ball, surface: surface }
+}
+
+@export(nemi_fdg_body_solve) fn body_solve(solver: limbs.BodyRules, joints: [limbs.BodyJoint], wishes: [limbs.BodyWish], parents, order: [int],
+	touches: bool, touching: touch.TouchRules, feet: [touch.TouchFoot], plants: [f32], rods: [touch.TouchRod], things: [touch.TouchThing],
+	masses: [touch.TouchMass], host: TouchHost, ray: fn(vec3, vec3) -> touch.TouchHit, ball: fn(vec3, f32) -> touch.TouchHit,
+	surface: fn(u64) -> touch.TouchFrame, rows: [pose.Row], world: [mat4], planted: [touch.Planted], strength: f32) -> limbs.BodyReport {
+	let t = touch.Touch { rules: touching, feet: feet, plants: plants, rods: rods, things: things, masses: masses, world: _around(host, ray, ball, surface) }
+	let b = limbs.Body { rules: solver, joints: joints, wishes: wishes, parents: parents, order: order, touches: touches, touch: t }
+	return limbs.solve(b, rows, world, planted, strength)
+}
+
+// What a pose touches as it is.
+@export(nemi_fdg_touch_report) fn touch_report(touching: touch.TouchRules, feet: [touch.TouchFoot], rods: [touch.TouchRod], things: [touch.TouchThing],
+	masses: [touch.TouchMass], host: TouchHost, ray: fn(vec3, vec3) -> touch.TouchHit, ball: fn(vec3, f32) -> touch.TouchHit,
+	surface: fn(u64) -> touch.TouchFrame, rows: [pose.Row], world: [mat4], planted: [touch.Planted]) -> touch.TouchReport {
+	let t = touch.Touch { rules: touching, feet: feet, plants: [], rods: rods, things: things, masses: masses, world: _around(host, ray, ball, surface) }
+	return touch.report(t, rows, world, planted)
+}
+
+// `now` has one item. `body` counts only if `collides`: it keeps `rods` out of walls.
+@export(nemi_fdg_walk_solve) fn walk_solve(gait: surface_walk.WalkRules, legs: [surface_walk.WalkLeg], parents, order: [int], touching: touch.TouchRules,
+	things: [touch.TouchThing], host: TouchHost, ray: fn(vec3, vec3) -> touch.TouchHit, ball: fn(vec3, f32) -> touch.TouchHit,
+	surface: fn(u64) -> touch.TouchFrame, collides: bool, body: limbs.BodyRules, joints: [limbs.BodyJoint], body_touching: touch.TouchRules,
+	rods: [touch.TouchRod], wish: surface_walk.WalkWish, rows: [pose.Row], world: [mat4], now: [surface_walk.WalkNow], steps: [surface_walk.WalkStep]) {
+	let w = _around(host, ray, ball, surface)
+	let around = touch.Touch { rules: touching, feet: [], plants: [], rods: [], things: things, masses: [], world: w }
+	let inner = touch.Touch { rules: body_touching, feet: [], plants: [], rods: rods, things: things, masses: [], world: w }
+	let none = vec3(0.0)
+	let wishes = map(legs, l => limbs.BodyWish { target: none, angles: none, bone: l.foot, weight: 1.0, turn_weight: 0.0, aimed: true })
+	let b = limbs.Body { rules: body, joints: joints, wishes: wishes, parents: parents, order: order, touches: true, touch: inner }
+	surface_walk.solve(surface_walk.Walk { rules: gait, legs: legs, touch: around, parents: parents, order: order, collides: collides, body: b }, wish,
+		rows, world, now, steps)
+}
+
+// Balls and rays against shapes, for hosts that answer such questions.
+
+@export(nemi_fdg_touch_ray_box) fn touch_ray_box(start, end, low, high: vec3, place: mat4) -> touch.TouchHit {
+	return touch.ray_box(start, end, low, high, place)
+}
+
+@export(nemi_fdg_touch_ball_turned_box) fn touch_ball_turned_box(center: vec3, radius: f32, low, high: vec3, place: mat4) -> touch.TouchHit {
+	return touch.ball_turned_box(center, radius, low, high, place)
+}
+
+@export(nemi_fdg_touch_ball_box) fn touch_ball_box(center: vec3, radius: f32, low, high: vec3) -> touch.TouchHit {
+	return touch.ball_box(center, radius, low, high)
+}
+
+@export(nemi_fdg_touch_ball_plane) fn touch_ball_plane(center: vec3, radius: f32, point, normal: vec3) -> touch.TouchHit {
+	return touch.ball_plane(center, radius, point, normal)
+}
+
+@export(nemi_fdg_touch_ball_ball) fn touch_ball_ball(center: vec3, radius: f32, other: vec3, other_radius: f32) -> touch.TouchHit {
+	return touch.ball_ball(center, radius, other, other_radius)
 }

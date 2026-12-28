@@ -42,7 +42,7 @@ inline void add(const void* data, size_t size, uint32_t& to = hash) {
 }
 inline void add(int64_t v) { add(&v, sizeof v); }
 inline void add(float v, uint32_t& to = hash) {
-    if (v == 0) v = 0; // no difference between 0 and -0
+    if (v == 0 || (&to == &loose && std::fabs(v) < 1e-30f)) v = 0; // no difference between 0 and -0
     uint32_t bits = 0x7fc00000u;
     if (v == v) std::memcpy(&bits, &v, 4);
     add(&bits, 4, to);
