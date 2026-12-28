@@ -34,7 +34,4 @@ private:
 // edit. Returns how many were assigned.
 int assignMissingEntityIds(MapDoc& map);
 
-std::string base64Encode(const uint8_t* data, size_t n);
-bool base64Decode(const std::string& text, std::vector<uint8_t>& out);
-
 } // namespace nemi::editor
