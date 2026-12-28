@@ -1,5 +1,6 @@
 #pragma once
 // The ground of a map as the editor shows it. Written in Fledge (ground.fdg).
+#include "engine/spatial/FloatVector.h"
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -31,8 +32,8 @@ struct GroundArea {
     int32_t x0, z0, x1, z1;
 };
 struct BorderSegment {
-    float ax, ay, az, bx, by, bz;
-    float region; // its letter
+    render::float3 a, b;
+    int32_t letter; // of the region
 };
 struct RegionBorders {
     std::vector<BorderSegment> segments;

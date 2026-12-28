@@ -115,7 +115,7 @@ FL_STATIC_ASSERT(sizeof(GroundSpan) == 8);
 FL_STATIC_ASSERT(FL_ALIGNOF(GroundSpan) == 4);
 FL_STATIC_ASSERT(offsetof(GroundSpan, low) == 0);
 FL_STATIC_ASSERT(offsetof(GroundSpan, high) == 4);
-typedef struct Border { float x0; float y0; float z0; float x1; float y1; float z1; float who; } Border; /* fields: largest first, as Fledge keeps them */
+typedef struct Border { float x0; float y0; float z0; float x1; float y1; float z1; int32_t who; } Border; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(Border) == 28);
 FL_STATIC_ASSERT(FL_ALIGNOF(Border) == 4);
 FL_STATIC_ASSERT(offsetof(Border, x0) == 0);
@@ -599,13 +599,14 @@ void nemi_editor_fdg_side_grow(int32_t w, fl_arr_u8 color, fl_arr_u8 normal, fl_
 void nemi_editor_fdg_cells_disc(int32_t w, int32_t h, fl_arr_u8 at, int32_t x, int32_t y, int32_t radius, int32_t item);
 void nemi_editor_fdg_cells_rect(int32_t w, int32_t h, fl_arr_u8 at, int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t item);
 void nemi_editor_fdg_cells_raise(int32_t w, int32_t h, fl_arr_i16 at, int32_t x, int32_t y, int32_t radius, int32_t by);
+void nemi_editor_fdg_cells_ramps(int32_t w, int32_t h, fl_arr_u8 at, fl_arr_i8 levels, fl_arr_u8 a4);
+void nemi_editor_fdg_cells_mirror_8(fl_arr_u8 at, int32_t w, int32_t h, int32_t first, bool turned);
+void nemi_editor_fdg_cells_mirror_16(fl_arr_i16 at, int32_t w, int32_t h, int32_t first, bool turned);
+void nemi_editor_fdg_cells_mirror_32(fl_arr_int at, int32_t w, int32_t h, int32_t first, bool turned);
+void nemi_editor_fdg_cells_resized_8(fl_arr_u8 at, int32_t old_w, int32_t old_h, fl_arr_u8 a3, int32_t w, int32_t h, bool edge);
+void nemi_editor_fdg_cells_resized_16(fl_arr_i16 at, int32_t old_w, int32_t old_h, fl_arr_i16 a3, int32_t w, int32_t h, bool edge);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
-fl_arr_u8 nemi_editor_fdg_cells_ramps(int32_t w, int32_t h, fl_arr_u8 at, fl_arr_i8 levels);
-void nemi_editor_fdg_cells_mirror(int32_t w, int32_t h, fl_arr_u8 at, int32_t size, int32_t first, bool turned);
-/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
-fl_arr_u8 nemi_editor_fdg_cells_resized(int32_t w, int32_t h, fl_arr_u8 at, int32_t size, int32_t to_w, int32_t to_h, int32_t fill);
-/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
-fl_arr_u8 nemi_editor_fdg_cells_letters(int32_t w, int32_t h, fl_arr_u8 at, fl_arr_i8 levels, fl_arr_u8 riches, int32_t step, fl_arr_int things, fl_arr_u8 names);
+fl_arr_u8 nemi_editor_fdg_cells_letters(int32_t w, int32_t h, fl_arr_u8 at, fl_arr_i8 levels, fl_arr_i8 fields, fl_arr_u8 amounts, int32_t step, fl_arr_int things, fl_arr_u8 names);
 int32_t nemi_editor_fdg_json_next(fl_str s, int32_t at);
 int32_t nemi_editor_fdg_json_text_end(fl_str s, int32_t at);
 int32_t nemi_editor_fdg_json_member(fl_str s, fl_str name);

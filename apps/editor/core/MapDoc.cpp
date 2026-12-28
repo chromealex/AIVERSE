@@ -741,11 +741,11 @@ void MapDoc::resize(int w, int h) {
     w = std::clamp(w, 8, game::kMaxMapSize); h = std::clamp(h, 8, game::kMaxMapSize);
     beginEdit();
     MapData& d = data;
-    const auto resize = [&](auto& layer, int fill) { fledge::resizeLayer(layer, d.w, d.h, w, h, fill); };
+    const auto resize = [&]<class Item>(std::vector<Item>& layer, int fill) { fledge::resizeLayer(layer, d.w, d.h, w, h, Item(fill)); };
     resize(d.cells, '.'); resize(d.levels, 0); resize(d.heights, 0);
-    resize(d.fieldRes, 255); resize(d.fieldAmt, 0); resize(d.regions, '.');   // 255: none
+    resize(d.fieldRes, -1); resize(d.fieldAmt, 0); resize(d.regions, '.');
     // new rows / columns continue the old edge height (no cliff at the seam)
-    if (!d.corners.empty()) fledge::resizeLayer(d.corners, d.w + 1, d.h + 1, w + 1, h + 1, -1);
+    if (!d.corners.empty()) fledge::resizeLayer(d.corners, d.w + 1, d.h + 1, w + 1, h + 1, int16_t(0), true);
     d.detail.clear(); d.detailSplat.clear(); d.detailScale = 0;   // resize drops the visual detail (re-synthesised / re-sculpted)
     d.w = w; d.h = h;
 }
@@ -792,8 +792,7 @@ void MapDoc::raise(int cx, int cy, int r, int delta) {
 
 void MapDoc::autoRamps() {
     // Every ramp cell must touch both levels; extend lone ramp cells across the cliff edge.
-    const auto made = fledge::withLongerRamps({data.w, data.h, data.cells}, data.levels);
-    data.cells.assign(made.begin(), made.end());
+    data.cells = fledge::withLongerRamps(data.cells, data.w, data.h, data.levels);
     touched();
 }
 
@@ -801,16 +800,13 @@ void MapDoc::mirror(bool point) {
     beginEdit();
     auto& d = data;
     const int W = d.w, H = d.h;
-    const auto copyHalf = [&](auto& layer) { fledge::mirrorCells({W, H, layer}, W / 2, point); };
+    const auto copyHalf = [&](auto& layer) { fledge::mirrorLayer(layer, W, H, W / 2, point); };
     copyHalf(d.cells); copyHalf(d.levels); copyHalf(d.heights); copyHalf(d.fieldRes); copyHalf(d.fieldAmt);
     if (!d.detail.empty() && d.detailScale > 0) { // visual detail heightmap (+ splat) follows the cells
         const int SW = W * d.detailScale + 1, SH = H * d.detailScale + 1;
-        fledge::mirrorCells({SW, SH, d.detail}, (SW + 1) / 2, point);
-        if (d.detailSplat.size() == size_t(SW) * size_t(SH) * 4) {
-            fledge::Cells splat(SW, SH, d.detailSplat);
-            splat.size = 4;
-            fledge::mirrorCells(splat, (SW + 1) / 2, point);
-        }
+        fledge::mirrorLayer(d.detail, SW, SH, (SW + 1) / 2, point);
+        if (d.detailSplat.size() == size_t(SW) * size_t(SH) * 4)
+            fledge::mirrorItems(d.detailSplat.data(), size_t(SW) * size_t(SH), 4, SW, SH, (SW + 1) / 2, point);
     }
     std::vector<DocEntity> left;
     std::vector<int> map(d.entities.size(), -1);
@@ -848,8 +844,6 @@ void MapDoc::mirrorPoint() { mirror(true); }
 std::string MapDoc::ascii(int maxW) const {
     const auto& d = data;
     int step = std::max(1, (d.w + maxW - 1) / maxW);
-    std::vector<uint8_t> riches(d.fieldRes.size());
-    for (size_t i = 0; i < riches.size(); ++i) riches[i] = d.fieldRes[i] >= 0 && d.fieldAmt[i] > 0;
     std::vector<int32_t> things;
     std::string names;
     for (const auto& e : d.entities) {
@@ -857,10 +851,9 @@ std::string MapDoc::ascii(int maxW) const {
         things.push_back(int(e.z) / step);
         names += hostileOwner(e.owner) ? 'x' : e.owner > 0 && e.owner <= 26 ? char('A' + (e.owner - 1)) : e.owner < 0 ? 'x' : 'n';
     }
-    auto cells = d.cells;
     std::string out = "legend: . ground ~ water # blocked , no-build = shallow / ramp R rock 1-9 cliff level $ resource field; "
                       "A/B/C.. objects of player 1/2/3.., n neutral, x hostile creeps; scale 1:" + std::to_string(step) + "\n";
-    return out + fledge::mapLetters({d.w, d.h, cells}, d.levels, riches, step, things, names);
+    return out + fledge::mapLetters({d.cells, d.levels, d.fieldRes, d.fieldAmt}, d.w, d.h, step, things, names);
 }
 
 std::vector<Issue> MapDoc::validate(const game::Rules& rules, const Json& rulesJson) const {

@@ -43,7 +43,7 @@ RegionBorders regionBorders(const GroundOfMap& map, std::span<const char> region
     const auto made = nemi_editor_fdg_ground_borders(map.w, map.h, items(map.corners), items(map.fine), items(map.levels), map.level,
                                                      items(regions), value(area), onGround, uint8_t(chosen));
     RegionBorders out{copiedAs<BorderSegment>(made), 1};
-    out.stride = int(out.segments.back().region);
+    out.stride = out.segments.back().letter;
     out.segments.pop_back();
     return out;
 }

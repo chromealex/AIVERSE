@@ -24,16 +24,22 @@ value struct PickHit {
 // counts. `flat`: below that a triangle is seen from its side.
 fn triangles(ray: Ray, at: [f32], size: int, order: [u32], edge, flat: f32) -> f32 {
 	var best = NOTHING
-	let low = -edge-0.000001 // farther out than any rounding below
-	let high = 1.000001+edge
-	let count = len(order)>0 ? len(order) : len(at)/size
+	let most = 1.000004+2.0*edge // farther out than any rounding below
+	let ordered = len(order)>0
 	let end = len(at)-2
-	var i = 0
-	while i+2<count {
-		let a = (len(order)>0 ? int(order[i]) : i)*size
-		let b = (len(order)>0 ? int(order[i+1]) : i+1)*size
-		let c = (len(order)>0 ? int(order[i+2]) : i+2)*size
-		i += 3
+	for k in 0..(ordered ? len(order) : len(at)/size)/3 {
+		let i = 3*k
+		var a = i
+		var b = i+1
+		var c = i+2
+		if ordered {
+			a = unchecked(int(order[i]))
+			b = unchecked(int(order[i+1]))
+			c = unchecked(int(order[i+2]))
+		}
+		a = unchecked(a*size)
+		b = unchecked(b*size)
+		c = unchecked(c*size)
 		if a<0||b<0||c<0||a>=end||b>=end||c>=end { continue } // not a corner; so the compiler need not check nine times below
 		let ex = at[b]-at[a]
 		let ey = at[b+1]-at[a+1]
@@ -50,9 +56,7 @@ fn triangles(ray: Ray, at: [f32], size: int, order: [u32], edge, flat: f32) -> f
 		let sy = ray.y-at[a+1]
 		let sz = ray.z-at[a+2]
 		let along = sx*hx+sy*hy+sz*hz
-		let turned = det<0.0 ? -along : along
-		let size_of = abs(det)
-		if turned<low*size_of||turned>high*size_of { continue } // most triangles, without dividing
+		if abs(along+along-det)>most*abs(det) { continue } // along/det is outside of 0 to 1: most triangles, without dividing
 		let u = along/det
 		if u<-edge||u>1.0+edge { continue }
 		let qx = sy*ez-sz*ey

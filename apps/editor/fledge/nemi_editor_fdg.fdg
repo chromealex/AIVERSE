@@ -334,20 +334,32 @@ fn _layer(w, h: int, at: [u8]) -> layers.Layer {
 	layers.raise(at, w, h, x, y, radius, by)
 }
 
-@export(nemi_editor_fdg_cells_ramps) fn cells_ramps(w, h: int, at: [u8], levels: [i8]) -> [u8] {
-	return layers.ramps(_layer(w, h, at), levels)
+@export(nemi_editor_fdg_cells_ramps) fn cells_ramps(w, h: int, at: [u8], levels: [i8], out: [u8]) {
+	layers.ramps(_layer(w, h, at), levels, out)
 }
 
-@export(nemi_editor_fdg_cells_mirror) fn cells_mirror(w, h: int, at: [u8], size, first: int, turned: bool) {
-	layers.mirror(_layer(w, h, at), size, first, turned)
+@export(nemi_editor_fdg_cells_mirror_8) fn cells_mirror_8(at: [u8], w, h, first: int, turned: bool) {
+	layers.mirror(at, w, h, first, turned)
 }
 
-@export(nemi_editor_fdg_cells_resized) fn cells_resized(w, h: int, at: [u8], size, to_w, to_h, fill: int) -> [u8] {
-	return layers.resized(_layer(w, h, at), size, to_w, to_h, fill)
+@export(nemi_editor_fdg_cells_mirror_16) fn cells_mirror_16(at: [i16], w, h, first: int, turned: bool) {
+	layers.mirror(at, w, h, first, turned)
 }
 
-@export(nemi_editor_fdg_cells_letters) fn cells_letters(w, h: int, at: [u8], levels: [i8], riches: [u8], step: int, things: [int], names: [u8]) -> [u8] {
-	return layers.letters(_layer(w, h, at), levels, riches, step, things, names)
+@export(nemi_editor_fdg_cells_mirror_32) fn cells_mirror_32(at: [int], w, h, first: int, turned: bool) {
+	layers.mirror(at, w, h, first, turned)
+}
+
+@export(nemi_editor_fdg_cells_resized_8) fn cells_resized_8(at: [u8], old_w, old_h: int, out: [u8], w, h: int, edge: bool) {
+	layers.resized(at, old_w, old_h, out, w, h, edge)
+}
+
+@export(nemi_editor_fdg_cells_resized_16) fn cells_resized_16(at: [i16], old_w, old_h: int, out: [i16], w, h: int, edge: bool) {
+	layers.resized(at, old_w, old_h, out, w, h, edge)
+}
+
+@export(nemi_editor_fdg_cells_letters) fn cells_letters(w, h: int, at: [u8], levels, fields: [i8], amounts: [u8], step: int, things: [int], names: [u8]) -> [u8] {
+	return layers.letters(_layer(w, h, at), levels, fields, amounts, step, things, names)
 }
 
 @export(nemi_editor_fdg_json_next) fn json_next(s: str, at: int) -> int {

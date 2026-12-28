@@ -125,14 +125,10 @@ value struct GroundArea {
 	x0, z0, x1, z1: int
 }
 
-fn _region(land: Land, regions: [u8], x, z: int) -> int {
-	return x>=0&&z>=0&&x<land.w&&z<land.h ? int(regions[z*land.w+x]) : _NOBODY
-}
-
 // A part of a border: its two ends and the letter.
 value struct Border {
 	x0, y0, z0, x1, y1, z1: f32
-	who: f32
+	who: int
 }
 
 // The letter that a border between two cells is drawn for.
@@ -148,14 +144,22 @@ fn _lines(out: [Border], land: Land, regions: [u8], area: GroundArea, on_ground:
 	let first = (vertical ? area.z0 : area.x0)/stride*stride
 	let last = min(along_end, ((vertical ? area.z1 : area.x1)+stride-1)/stride*stride)
 	let last_line = min(line_end, ((vertical ? area.x1 : area.z1)+stride-1)/stride*stride)
+	let next_cell = vertical ? land.w : 1
+	let beside = vertical ? 1 : land.w
 	var line = (vertical ? area.x0 : area.z0)/stride*stride
 	while true {
+		let first_cell = vertical ? first*land.w+line : line*land.w+first
 		var join = false
 		var end: f32 = 0.0 // where the last part ended
 		var slope: f32 = 0.0
 		for i in first..last {
-			let a = vertical ? _region(land, regions, line-1, i) : _region(land, regions, i, line-1)
-			let b = vertical ? _region(land, regions, line, i) : _region(land, regions, i, line)
+			let at = first_cell+(i-first)*next_cell
+			let a = line>0 ? int(regions[at-beside]) : _NOBODY
+			let b = line<line_end ? int(regions[at]) : _NOBODY
+			if a==b {
+				join = false
+				continue
+			}
 			let who = _owner(a, b, chosen)
 			if who==_NOBODY {
 				join = false
@@ -170,13 +174,13 @@ fn _lines(out: [Border], land: Land, regions: [u8], area: GroundArea, on_ground:
 			let n = len(out)
 			let x1 = f32(vertical ? line : i+1)
 			let z1 = f32(vertical ? i+1 : line)
-			if join&&int(out[n-1].who)==who&&y1-y0==slope {
+			if join&&out[n-1].who==who&&y1-y0==slope {
 				// a straight border stays one segment
 				out[n-1].x1 = x1
 				out[n-1].y1 = y1
 				out[n-1].z1 = z1
 			} else {
-				push(out, Border { x0: f32(vertical ? line : i), y0: y0, z0: f32(vertical ? i : line), x1: x1, y1: y1, z1: z1, who: f32(who) })
+				push(out, Border { x0: f32(vertical ? line : i), y0: y0, z0: f32(vertical ? i : line), x1: x1, y1: y1, z1: z1, who: who })
 			}
 			join = true
 			end = y1
@@ -197,7 +201,7 @@ fn borders(land: Land, regions: [u8], area: GroundArea, on_ground: bool, chosen:
 		let out: [Border] = []
 		if _lines(out, land, regions, area, on_ground, chosen, stride, false)&&
 			_lines(out, land, regions, area, on_ground, chosen, stride, true) {
-			push(out, Border { x0: 0.0, y0: 0.0, z0: 0.0, x1: 0.0, y1: 0.0, z1: 0.0, who: f32(stride) })
+			push(out, Border { x0: 0.0, y0: 0.0, z0: 0.0, x1: 0.0, y1: 0.0, z1: 0.0, who: stride })
 			return out
 		}
 		stride *= 2
@@ -281,12 +285,12 @@ fn _flat(w, h: int) -> Land = Land { w: w, h: h, corners: [], fine: [], levels: 
 test "a border between two regions is drawn once, for the chosen one" {
 	let regions: [u8] = [65, 65, 66, 46]
 	let out = borders(_flat(4, 1), regions, GroundArea { x0: 0, z0: 0, x1: 4, z1: 1 }, false, 66)
-	assert out[len(out)-1].who==1.0
+	assert out[len(out)-1].who==1
 	var between = 0
 	for b in out[..len(out)-1] {
 		if b.x0==2.0&&b.x1==2.0 {
 			between++
-			assert b.who==66.0
+			assert b.who==66
 		}
 	}
 	assert between==1

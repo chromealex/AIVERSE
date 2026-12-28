@@ -11,7 +11,25 @@ value struct Color {
 	r, g, b, a: f32
 }
 
-fn byte(v: f32) -> int = int(math.roundf(min(max(v, 0.0), 1.0)*255.0))
+fn byte(v: f32) -> int = _nearest(min(max(v, 0.0), 1.0)*255.0)
+
+// To the nearest whole number, for values from 0. A half goes up.
+fn _nearest(v: f32) -> int {
+	let whole = int(v)
+	return whole+(v-f32(whole)>=0.5 ? 1 : 0)
+}
+
+fn _below(v: f32) -> int {
+	let whole = int(v)
+	return whole-(f32(whole)>v ? 1 : 0)
+}
+
+// Four channels from 0 to 1, the colours multiplied by alpha.
+fn _light(px: [u8], at: int) -> vec4 {
+	let v = vec4(f32(int(px[at])), f32(int(px[at+1])), f32(int(px[at+2])), f32(int(px[at+3])))/255.0
+	return v*vec4(v.w, v.w, v.w, 1.0)
+}
+
 fn _part(v: int) -> f32 = f32(v)/255.0
 
 // ---- pictures of ground
@@ -92,32 +110,36 @@ fn _weights(i, from, to: int) -> [_Weight] {
 }
 
 fn resized(p: Picture, w, h: int) -> [u8] {
-	let light = array(p.w*p.h*4, f32(0.0)) // colours multiplied by alpha: no dark edges
-	for i in 0..p.w*p.h {
-		let a = _part(p.px[4*i+3])
-		for c in 0..3 { light[4*i+c] = _part(p.px[4*i+c])*a }
-		light[4*i+3] = a
-	}
-	let rows = array(w*p.h*4, f32(0.0))
-	for x in 0..w {
-		let weights = _weights(x, p.w, w)
-		for y in 0..p.h {
-			for s in weights {
-				for c in 0..4 { rows[(y*w+x)*4+c] += light[(y*p.w+s.at)*4+c]*s.k }
+	let light = map(range(0, p.w*p.h), i => _light(p.px, 4*i)) // no dark edges
+	let wide: [[_Weight]] = map(range(0, w), x => _weights(x, p.w, w))
+	let rows = array(w*p.h, vec4(0.0))
+	for y in 0..p.h {
+		for x in 0..w {
+			var sum = vec4(0.0)
+			for s in wide[x] {
+				let k: f32 = s.k
+				sum += light[y*p.w+s.at]*k
 			}
+			rows[y*w+x] = sum
 		}
 	}
-	let all = array(w*h*4, f32(0.0))
-	for y in 0..h {
-		for s in _weights(y, p.h, h) {
-			for i in 0..w*4 { all[y*w*4+i] += rows[s.at*w*4+i]*s.k }
-		}
-	}
+	let line = array(w, vec4(0.0))
 	let out: [u8] = array(w*h*4, 0)
-	for i in 0..w*h {
-		let a = all[4*i+3]
-		for c in 0..3 { out[4*i+c] = byte(a>0.000001 ? all[4*i+c]/a : 0.0) }
-		out[4*i+3] = byte(a)
+	for y in 0..h {
+		for x in 0..w { line[x] = vec4(0.0) }
+		for s in _weights(y, p.h, h) {
+			let k: f32 = s.k
+			for x in 0..w { line[x] += rows[s.at*w+x]*k }
+		}
+		for x in 0..w {
+			let v = line[x]
+			let at = (y*w+x)*4
+			let seen = v.w>0.000001
+			out[at] = seen ? byte(v.x/v.w) : 0
+			out[at+1] = seen ? byte(v.y/v.w) : 0
+			out[at+2] = seen ? byte(v.z/v.w) : 0
+			out[at+3] = byte(v.w)
+		}
 	}
 	return out
 }
@@ -160,12 +182,13 @@ fn flatten(px: [u8], on: Color) {
 
 // A colour with alpha a, over the pixel at `at`.
 fn _over(px: [u8], at: int, r, g, b, a: f32) {
-	let under = _part(px[at+3])
-	let all = a+under*(1.0-a)
-	px[at] = all>0.0 ? byte((r*a+_part(px[at])*under*(1.0-a))/all) : 0
-	px[at+1] = all>0.0 ? byte((g*a+_part(px[at+1])*under*(1.0-a))/all) : 0
-	px[at+2] = all>0.0 ? byte((b*a+_part(px[at+2])*under*(1.0-a))/all) : 0
-	px[at+3] = byte(all)
+	let under = _light(px, at)
+	let v = vec4(r, g, b, 1.0)*vec4(a)+under*vec4(1.0-a)
+	let seen = v.w>0.0
+	px[at] = seen ? byte(v.x/v.w) : 0
+	px[at+1] = seen ? byte(v.y/v.w) : 0
+	px[at+2] = seen ? byte(v.z/v.w) : 0
+	px[at+3] = byte(v.w)
 }
 
 fn blit(to, from: Picture, x0, y0: int, opacity: f32) {
@@ -207,7 +230,7 @@ fn mask(p: Picture, shape: int, radius: f32) {
 				_ => (math.powf(math.powf(abs(dx)/cx, 4.0)+math.powf(abs(dy)/cy, 4.0), 0.25)-1.0)*min(cx, cy)
 			}
 			let at = (y*p.w+x)*4+3
-			p.px[at] = int(math.roundf(f32(p.px[at])*min(max(0.5-outside, 0.0), 1.0)))
+			p.px[at] = _nearest(f32(p.px[at])*min(max(0.5-outside, 0.0), 1.0))
 		}
 	}
 }
@@ -252,30 +275,21 @@ fn quad(to, from: Picture, q: Quad) {
 			if fu<0.0||fu>1.0||fv<0.0||fv>1.0 { continue }
 			let su = (q.u0+(q.u1-q.u0)*fu)*f32(s.w)-0.5
 			let sv = (q.v0+(q.v1-q.v0)*fv)*f32(s.h)-0.5
-			let ix = int(floor(su))
-			let iy = int(floor(sv))
+			let ix = _below(su)
+			let iy = _below(sv)
 			let fx = su-f32(ix)
 			let fy = sv-f32(iy)
-			var r: f32 = 0.0
-			var g: f32 = 0.0
-			var b: f32 = 0.0
-			var a: f32 = 0.0
-			for k in 0..4 {
-				let px = min(max(ix+(k&1), 0), s.w-1)
-				let py = min(max(iy+(k>>1), 0), s.h-1)
-				let weight = (k&1==1 ? fx : 1.0-fx)*(k>>1==1 ? fy : 1.0-fy)
-				let at = (py*s.w+px)*4
-				let alpha = _part(s.px[at+3])
-				r += _part(s.px[at])*alpha*weight
-				g += _part(s.px[at+1])*alpha*weight
-				b += _part(s.px[at+2])*alpha*weight
-				a += alpha*weight
-			}
+			let left = min(max(ix, 0), s.w-1)
+			let right = min(max(ix+1, 0), s.w-1)
+			let upper = min(max(iy, 0), s.h-1)*s.w
+			let lower = min(max(iy+1, 0), s.h-1)*s.w
+			var v = _light(s.px, (upper+left)*4)*vec4((1.0-fx)*(1.0-fy))+_light(s.px, (upper+right)*4)*vec4(fx*(1.0-fy))
+			v = v+_light(s.px, (lower+left)*4)*vec4((1.0-fx)*fy)+_light(s.px, (lower+right)*4)*vec4(fx*fy)
 			let at = (y*to.w+x)*4
-			if a>0.000001 {
-				_over(to.px, at, r/a, g/a, b/a, a*q.opacity)
+			if v.w>0.000001 {
+				_over(to.px, at, v.x/v.w, v.y/v.w, v.z/v.w, v.w*q.opacity)
 			} else {
-				_over(to.px, at, 0.0, 0.0, 0.0, a*q.opacity)
+				_over(to.px, at, 0.0, 0.0, 0.0, v.w*q.opacity)
 			}
 		}
 	}
