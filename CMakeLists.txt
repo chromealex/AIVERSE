@@ -1607,7 +1607,7 @@ add_library(nemi_video_runtime STATIC engine/video/VideoSystem.cpp)
 target_link_libraries(nemi_video_runtime PUBLIC nemi_video nemi_audio)
 
 # Particles: CPU simulation + RHI rendering (presentation only), and the RTS event bridge.
-add_library(nemi_fx STATIC engine/fx/FxEffect.cpp engine/fx/ParticleSystem.cpp engine/fx/FxEmit.cpp engine/fx/FxRender.cpp engine/fx/FxMeshes.cpp)
+add_library(nemi_fx STATIC engine/fx/FxEffect.cpp engine/fx/ParticleSystem.cpp engine/fx/FxEmit.cpp engine/fx/FxRender.cpp)
 # Metal compute subset + portable CPU fallback (opt-in SpectraFX v1).
 target_sources(nemi_fx PRIVATE engine/fx/SpectraGpuParticles.cpp)
 target_sources(nemi_fx PRIVATE engine/fx/SpectraGraphRuntime.cpp)
@@ -4212,7 +4212,7 @@ if(NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS OR TARGET nemi_editor_core)
     endif()
     if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         add_executable(nemi_ui_sprite_tests tests/ui_sprites.cpp engine/ui/UiPatch.cpp)
-        target_link_libraries(nemi_ui_sprite_tests PRIVATE nemi_ui_art nemi_rmlui)
+        target_link_libraries(nemi_ui_sprite_tests PRIVATE nemi_ui_art nemi_rmlui nemi_fledge)
         add_test(NAME ui_sprites COMMAND nemi_ui_sprite_tests)
         if(TARGET nemimcp AND Python3_EXECUTABLE)
             if(TARGET nemi_ui_sprites)

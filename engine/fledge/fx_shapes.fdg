@@ -1,0 +1,206 @@
+// The forms and pictures that particles have without a file (engine/fx/FxMeshes.cpp, FxNoise.h): cube, sphere, capsule, cylinder, plane, quad in the
+// sizes of Unity, and the picture with soft, spark, ring and smoke. Few triangles on purpose: the processor places each one.
+//
+// GPU-TWIN and SIMD: exempt: made once when the program starts.
+use math
+use vectors
+
+const _PI: f32 = 3.1415927
+
+value struct _Ring {
+	radius, height, out, up: f32
+}
+
+// `vertices` has eight numbers for each: place, normal, place in the picture.
+struct Shape {
+	vertices: [f32]
+	corners: [int]
+}
+
+fn _add(s: Shape, p, n: vectors.Vec, u, v: f32) {
+	for x in [p.x, p.y, p.z, n.x, n.y, n.z, u, v] { push(s.vertices, x) }
+}
+
+fn _corners(s: Shape, base: int, order: [int]) {
+	for i in order { push(s.corners, base+i) }
+}
+
+// `u` and `v` are half the sides.
+fn _face(s: Shape, middle, u, v, n: vectors.Vec) {
+	let base = len(s.vertices)/8
+	_add(s, middle-u-v, n, 0.0, 1.0)
+	_add(s, middle+u-v, n, 1.0, 1.0)
+	_add(s, middle+u+v, n, 1.0, 0.0)
+	_add(s, middle-u+v, n, 0.0, 0.0)
+	_corners(s, base, [0, 1, 2, 0, 2, 3])
+}
+
+// A profile turned around the y axis: its points are the radius, the height, then the normal out and up.
+fn _turned(s: Shape, profile: [_Ring], parts: int) {
+	let base = len(s.vertices)/8
+	for r in 0..len(profile) {
+		let p = profile[r]
+		for i in 0..parts+1 {
+			let a = f32(i)/f32(parts)*2.0*_PI
+			let c = math.cos(a)
+			let d = math.sin(a)
+			_add(s, vectors.vec(p.radius*c, p.height, p.radius*d), vectors.unit(vectors.vec(p.out*c, p.up, p.out*d)), f32(i)/f32(parts), f32(r)/f32(len(profile)-1))
+		}
+	}
+	for r in 0..len(profile)-1 {
+		for i in 0..parts { _corners(s, base+r*(parts+1)+i, [0, parts+1, 1, 1, parts+1, parts+2]) }
+	}
+}
+
+fn _disc(s: Shape, y, radius, up: f32, parts: int) {
+	let base = len(s.vertices)/8
+	_add(s, vectors.up(y), vectors.up(up), 0.5, 0.5)
+	for i in 0..parts+1 {
+		let a = f32(i)/f32(parts)*2.0*_PI
+		let c = math.cos(a)
+		let d = math.sin(a)
+		_add(s, vectors.vec(radius*c, y, radius*d), vectors.up(up), 0.5+0.5*c, 0.5+0.5*d)
+	}
+	for i in 1..parts+1 { _corners(s, base, up>0.0 ? [0, i+1, i] : [0, i, i+1]) }
+}
+
+// Points of an arc from angle `from`, `sweep` long.
+fn _arc(profile: [_Ring], from, sweep, middle: f32, parts: int) {
+	for r in 0..parts+1 {
+		let a = from+sweep*f32(r)/f32(parts)
+		let c = math.cos(a)
+		let d = math.sin(a)
+		push(profile, _Ring { radius: 0.5*c, height: middle+0.5*d, out: c, up: d })
+	}
+}
+
+// Without vertices for a name that there is not.
+fn shape(name: str) -> Shape {
+	let s = Shape { vertices: [], corners: [] }
+	let x = vectors.vec(0.5, 0.0, 0.0)
+	let y = vectors.vec(0.0, 0.5, 0.0)
+	let z = vectors.vec(0.0, 0.0, 0.5)
+	let zero = vectors.vec(0.0, 0.0, 0.0)
+	let profile: [_Ring] = []
+	match name {
+		"cube" => {
+			_face(s, x, zero-z, y, x*2.0)
+			_face(s, zero-x, z, y, zero-x*2.0)
+			_face(s, y, x, zero-z, y*2.0)
+			_face(s, zero-y, x, z, zero-y*2.0)
+			_face(s, z, x, y, z*2.0)
+			_face(s, zero-z, zero-x, y, zero-z*2.0)
+		}
+		"quad" => _face(s, zero, x, y, z*2.0)
+		"plane" => _face(s, zero, x*10.0, zero-z*10.0, y*2.0)
+		"sphere" => {
+			_arc(profile, -_PI*0.5, _PI, 0.0, 8)
+			_turned(s, profile, 12)
+		}
+		"capsule" => {
+			_arc(profile, -_PI*0.5, _PI*0.5, -0.5, 4)
+			_arc(profile, 0.0, _PI*0.5, 0.5, 4)
+			_turned(s, profile, 12)
+		}
+		"cylinder" => {
+			push(profile, _Ring { radius: 0.5, height: -1.0, out: 1.0, up: 0.0 })
+			push(profile, _Ring { radius: 0.5, height: 1.0, out: 1.0, up: 0.0 })
+			_turned(s, profile, 16)
+			_disc(s, 1.0, 0.5, 1.0, 16)
+			_disc(s, -1.0, 0.5, -1.0, 16)
+		}
+		_ => {}
+	}
+	return s
+}
+
+const CELL = 64 // pixels of a side of one picture
+const _KINDS = 4
+
+// TODO(fledge PR 76): `hash` of noise/picture with the seed 0, when the engine has that package.
+fn _random(x, y: int) -> f32 {
+	var h = (long(x)&0xffffffff)*374761393+(long(y)&0xffffffff)*668265263&0xffffffff
+	h = (h^h>>13)*1274126177&0xffffffff
+	return f32((h^h>>16)&0xffff)/65535.0
+}
+
+fn _smooth(t: f32) -> f32 = t*t*(3.0-2.0*t)
+
+fn _noise(x, y: f32) -> f32 {
+	let i = int(floor(x))
+	let j = int(floor(y))
+	let u = _smooth(x-f32(i))
+	let v = _smooth(y-f32(j))
+	let a = _random(i, j)
+	let b = _random(i+1, j)
+	let c = _random(i, j+1)
+	let d = _random(i+1, j+1)
+	return a+(b-a)*u+(c+(d-c)*u-(a+(b-a)*u))*v
+}
+
+fn _cloud(u, v: f32) -> f32 {
+	var n: f32 = 0.0
+	var share: f32 = 0.5
+	var f: f32 = 3.0
+	for o in 0..4 {
+		n += share*_noise(u*f+11.3, v*f+7.1)
+		share *= 0.5
+		f *= 2.1
+	}
+	return n
+}
+
+fn _byte(x: f32) -> int = int(math.clamp(x, 0.0, 1.0)*255.0+0.5)
+
+// Four pictures side by side, RGBA: soft, spark, ring, smoke. White with the form in alpha, as a particle brings its colour.
+fn pictures() -> [u8] {
+	let wide = CELL*_KINDS
+	let out: [u8] = array(wide*CELL*4, 0)
+	for kind in 0.._KINDS {
+		for y in 0..CELL {
+			for x in 0..CELL {
+				let u = (f32(x)+0.5)/f32(CELL)*2.0-1.0
+				let v = (f32(y)+0.5)/f32(CELL)*2.0-1.0
+				let r = sqrt(u*u+v*v)
+				let soft = _smooth(math.clamp(1.0-r, 0.0, 1.0))
+				var a = soft
+				var light: f32 = 1.0
+				if kind==1 {
+					a = math.exp(-r*r*14.0)+0.3*math.exp(-r*r*4.0)
+				} else if kind==2 {
+					let d = (r-0.72)/0.13
+					a = math.exp(-d*d)
+				} else if kind==3 {
+					let n = _cloud(u, v)
+					a = soft*math.clamp(0.35+n*1.1, 0.0, 1.0)
+					light = 0.78+0.22*n
+				}
+				if r>=0.98 { a = 0.0 } // nothing at the border, or it would show in the picture next to it
+				let p = (y*wide+kind*CELL+x)*4
+				for c in 0..3 { out[p+c] = _byte(light) }
+				out[p+3] = _byte(a)
+			}
+		}
+	}
+	return out
+}
+
+test "closed forms whose triangles look outwards" {
+	for name in ["cube", "sphere", "capsule", "cylinder"] {
+		let s = shape(name)
+		var volume: f32 = 0.0
+		for t in 0..len(s.corners)/3 {
+			let at: fn(int) -> vectors.Vec = k => vectors.vec(s.vertices[s.corners[t*3+k]*8], s.vertices[s.corners[t*3+k]*8+1], s.vertices[s.corners[t*3+k]*8+2])
+			volume += vectors.dot(at(0), vectors.cross(at(1), at(2)))/6.0
+		}
+		assert volume>0.4&&volume<1.7
+	}
+	assert len(shape("plane").corners)==6&&len(shape("other").corners)==0
+}
+
+test "pictures end before their border" {
+	let p = pictures()
+	assert len(p)==256*64*4
+	for y in 0..64 { assert p[(y*256+64)*4+3]==0&&p[(y*256+63)*4+3]==0 }
+	assert p[(32*256+32)*4+3]>240
+}

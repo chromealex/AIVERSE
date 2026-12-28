@@ -1,0 +1,154 @@
+// A finger that moves a list of the interface (engine/ui/UiTouchScroll.h). Up to `slop` it stays a tap, past it the list follows,
+// and when the finger leaves in motion the list glides on and slows down as exp(-friction t).
+//
+// GPU-TWIN and SIMD: exempt: a few numbers for each event of one finger.
+use math
+
+const IDLE = 0
+const PENDING = 1
+const PANNING = 2
+const FLINGING = 3
+
+const _KEPT = 16 // places of the finger that are remembered
+
+// Places in the settings.
+const _SLOP = 0
+const _FRICTION = 1
+const _LEAST = 2 // speed below which there is no glide
+const _MOST = 3
+const _STOP = 4
+const _WINDOW = 5 // seconds over which the speed is measured
+const _PAUSE = 6 // a finger that rested so long does not throw
+const _CATCH = 7 // speed of a glide above which a touch only stops it
+
+// Memory of the caller. `words`: phase, places kept, the next one, 1 if the touch caught a glide. `now`: the way so far, the speed.
+// `times`: of the last motion, then of the places; `spots` are the places.
+struct Touch {
+	rules: [f32]
+	words: [int]
+	now: [f32]
+	times: [f64]
+	spots: [f32]
+}
+
+fn _speed(t: Touch) -> f32 = math.hypot(t.now[2], t.now[3])
+
+fn _halt(t: Touch) {
+	t.now[2] = 0.0
+	t.now[3] = 0.0
+}
+
+fn _keep(t: Touch, at: f64) {
+	let i = t.words[2]
+	t.times[1+i] = at
+	t.spots[i*2] = t.now[0]
+	t.spots[i*2+1] = t.now[1]
+	t.words[2] = (i+1)%_KEPT
+	t.words[1] = min(_KEPT, t.words[1]+1)
+}
+
+fn begin(t: Touch, at: f64) -> bool {
+	let caught = t.words[0]==FLINGING&&_speed(t)>t.rules[_CATCH]
+	t.words[0] = PENDING
+	t.words[1] = 0
+	t.words[2] = 0
+	t.words[3] = int(caught)
+	for i in 0..4 { t.now[i] = 0.0 }
+	t.times[0] = at
+	_keep(t, at)
+	return caught
+}
+
+// How far the list goes: nothing up to the slop, then the whole way at once, so that it does not lag behind the finger.
+fn move(t: Touch, dx, dy: f32, at: f64, way: [f32]) {
+	way[0] = 0.0
+	way[1] = 0.0
+	if t.words[0]!=PENDING&&t.words[0]!=PANNING { return }
+	t.now[0] += dx
+	t.now[1] += dy
+	if dx!=0.0||dy!=0.0 { t.times[0] = at }
+	_keep(t, at)
+	if t.words[0]==PANNING {
+		way[0] = dx
+		way[1] = dy
+	} else if !(math.hypot(t.now[0], t.now[1])<t.rules[_SLOP]) {
+		t.words[0] = PANNING
+		way[0] = t.now[0]
+		way[1] = t.now[1]
+	}
+}
+
+fn _measure(t: Touch, at: f64) {
+	let count = t.words[1]
+	if count<2 { return }
+	let newest = (t.words[2]+_KEPT-1)%_KEPT
+	var oldest = newest
+	for i in 1..count {
+		let k = (newest+_KEPT-i)%_KEPT
+		if at-t.times[1+k]>f64(t.rules[_WINDOW]) { break }
+		oldest = k
+	}
+	let time = t.times[1+newest]-t.times[1+oldest]
+	if oldest==newest||time<=0.0001 { return }
+	t.now[2] = f32(f64(t.spots[newest*2]-t.spots[oldest*2])/time)
+	t.now[3] = f32(f64(t.spots[newest*2+1]-t.spots[oldest*2+1])/time)
+}
+
+// The finger leaves. True if the list glides on.
+fn end(t: Touch, at: f64) -> bool {
+	let panned = t.words[0]==PANNING
+	t.words[0] = IDLE
+	if !panned { return false }
+	_halt(t)
+	if at-t.times[0]<=f64(t.rules[_PAUSE]) { _measure(t, at) }
+	let speed = _speed(t)
+	if speed<t.rules[_LEAST] {
+		_halt(t)
+		return false
+	}
+	if speed>t.rules[_MOST] {
+		t.now[2] *= t.rules[_MOST]/speed
+		t.now[3] *= t.rules[_MOST]/speed
+	}
+	t.words[0] = FLINGING
+	return true
+}
+
+// The way of `dt` seconds of the glide: the integral, so that it ends in the same place at every frame rate.
+fn step(t: Touch, dt: f32, way: [f32]) {
+	way[0] = 0.0
+	way[1] = 0.0
+	if t.words[0]!=FLINGING||dt<=0.0 { return }
+	let decay = math.exp(-t.rules[_FRICTION]*dt)
+	let k = (1.0-decay)/t.rules[_FRICTION]
+	way[0] = t.now[2]*k
+	way[1] = t.now[3]*k
+	t.now[2] *= decay
+	t.now[3] *= decay
+	if _speed(t)<t.rules[_STOP] {
+		t.words[0] = IDLE
+		_halt(t)
+	}
+}
+
+test "a glide goes as far at 30 as at 120 frames" {
+	let ends: [f32] = []
+	for rate in [30, 120] {
+		let t = Touch { rules: [8.0, 2.6, 120.0, 7000.0, 12.0, 0.1, 0.08, 220.0], words: [0, 0, 0, 0], now: [0.0, 0.0, 0.0, 0.0], times: array(17, 0.0), spots: array(32, 0.0) }
+		assert !begin(t, 0.0)
+		let now: [f32] = [0.0, 0.0]
+		move(t, 0.0, 5.0, 0.01, now)
+		assert now[1]==0.0
+		move(t, 0.0, 15.0, 0.02, now)
+		assert now[1]==20.0
+		assert end(t, 0.02)
+		var way: f32 = 0.0
+		for i in 0..rate*4 {
+			step(t, 1.0/f32(rate), now)
+			way += now[1]
+		}
+		assert t.words[0]==IDLE
+		push(ends, way)
+	}
+	assert abs(ends[0]-ends[1])<5.0&&ends[0]>300.0
+}
