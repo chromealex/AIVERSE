@@ -2,12 +2,21 @@
 version = "1"
 
 [root]
-geometry = { spec = "git+https://github.com/chromealex/fledge dir:packages/geometry@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "geometry" }
+geometry = { spec = "git+https://github.com/chromealex/fledge dir:packages/geometry@ref:22ddedca32acffda6103ff170fb38801cb42a304", id = "geometry" }
+atlas = { spec = "git+https://github.com/chromealex/fledge dir:packages/atlas@ref:22ddedca32acffda6103ff170fb38801cb42a304", id = "atlas" }
 
 [[package]]
 id = "geometry"
 name = "geometry"
 source = "git+https://github.com/chromealex/fledge"
 path = "packages/geometry"
-rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f"
-hash = "sha256-93dee40cbaee9457e7008f496291ba9145759335fa1f46fe7ca837750c4d3d95"
+rev = "22ddedca32acffda6103ff170fb38801cb42a304"
+hash = "sha256-96ad9dc4ec58ed05c765c082f140b874e6d7ecc20293b710eecccd06100ba4e8"
+
+[[package]]
+id = "atlas"
+name = "atlas"
+source = "git+https://github.com/chromealex/fledge"
+path = "packages/atlas"
+rev = "22ddedca32acffda6103ff170fb38801cb42a304"
+hash = "sha256-dd61cc7d6fdeaf85dc82dd19e3376098c69c65e4c1480e53fd0ac3985bb06f06"

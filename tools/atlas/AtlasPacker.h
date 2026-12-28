@@ -1,5 +1,5 @@
 // Rectangle packing for texture atlases (host tools only). Pure geometry: no images, no I/O.
-// The work is done in Fledge (apps/editor/fledge/atlas_pack.fdg).
+// The work is done in Fledge (its package atlas, through apps/editor/fledge/Atlas.h).
 //
 // MaxRects with the best-short-side-fit rule. Every item reserves a footprint of
 //   (w + 2*extrude + padding) x (h + 2*extrude + padding), rounded up to `align`,

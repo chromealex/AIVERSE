@@ -5,7 +5,7 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
 | Links in files of models that move or are replaced: GLB, OBJ, MTL, XML; the order of names | `apps/editor/fledge/resource_repair.fdg` | C++ of `apps/studio-native/{StudioModelRepairBytes,StudioTextResourceRepair,StudioAssetReferences}.h` |
-| Pages and outlines of texture atlases, for `tools/atlas` | `apps/editor/fledge/atlas_pack.fdg`, `atlas_mesh.fdg` | C++ of `tools/atlas/{AtlasPacker,AtlasMesh}.cpp` |
+| Pages and outlines of texture atlases, for `tools/atlas` | packages `atlas` and `geometry` (`outline`) of Fledge | C++ of `tools/atlas/{AtlasPacker,AtlasMesh}.cpp` |
 | Pictures of icons and launch screens: size, masks, turned pictures, letters, `.ico` and `.icns` | `apps/editor/fledge/pictures.fdg` | C++ of `tools/branding/BrandImage.cpp` |
 | The mark of Nemi, the page of a project file with its band and the soft edge of a logo | `apps/editor/fledge/icon_art.fdg` | C++ of `tools/branding/{Icons,ProjectIcon}.cpp` |
 | Pictures of UI kits: designs from a seed, controls, resources, painted sheets, dyes | `apps/editor/fledge/ui_tiles.fdg`, `ui_icons.fdg`, `ui_art.fdg` | C++ of `tools/art2d/{UiSprites,UiPaint,UiControls}.cpp` |
@@ -46,7 +46,7 @@ of this one), and `nemi_editor_fledge_test(name)` in `platform/cmake/fledge/apps
 Before a part moves, look at `std` and `packages/` of Fledge (`origin/main`) and take from there what is ready. In use here:
 
 - `unicode`: small letters of the wizard's words, code points for UTF-16. `encoding`: hex of snapshots, UTF-8 checks, UTF-16.
-- `geometry`: the convex hull of outlines in atlases.
+- `atlas`: pages of texture atlases, `geometry/outline`: their outlines. Both came from here (chromealex/fledge PR 82).
 
 Not used, with the reason: `image.resize`, because its colours are not weighted by alpha as here;
 `json`, because game data has comments and keeps numbers as text.

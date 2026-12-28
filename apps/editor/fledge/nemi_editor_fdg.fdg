@@ -2,8 +2,8 @@
 // this file call them (docs/fledge-in-engine.md). A game does not contain this library.
 use agent_settings as agents
 use asset_links as links
-use atlas_mesh
-use atlas_pack
+use atlas
+use geometry/outline as outlines
 use cells as layers
 use game_files
 use ground
@@ -72,8 +72,8 @@ use wizard_tutorial
 
 // Atlases of textures (Atlas.h).
 // The number of pages, width and height of each, then for each item its page, x, y and 1 if it is turned.
-@export(nemi_editor_fdg_atlas_pack) fn pack_atlas(items: [atlas_pack.Sprite], rows: [int], clusters, keys: [str], s: atlas_pack.Settings) -> [int]! {
-	let p = atlas_pack.pack(atlas_pack.Job { items: items, rows: rows, clusters: clusters, keys: keys, set: s, shapes: [] })?
+@export(nemi_editor_fdg_atlas_pack) fn pack_atlas(items: [atlas.Sprite], rows: [int], clusters, keys: [str], s: atlas.Settings) -> [int]! {
+	let p = atlas.pack(atlas.Order { sprites: items, rows: rows, names: keys, groups: clusters, settings: s })?
 	let out = [len(p.sizes)/2]
 	for x in p.sizes { push(out, x) }
 	for at in p.places {
@@ -87,18 +87,18 @@ use wizard_tutorial
 
 // The first row, then the first and the last column of each, the last one not included.
 @export(nemi_editor_fdg_atlas_shape) fn atlas_shape(w, h: int, rows: [int], extrude: int, turned: bool) -> [int] {
-	let m = atlas_pack.written(w, h, rows, extrude, turned)
+	let m = atlas.written(w, h, rows, extrude, turned)
 	let out = copy(m.rows)
 	insert(out, 0, m.y0)
 	return out
 }
 
 @export(nemi_editor_fdg_atlas_outline) fn atlas_outline(alpha: [u8], w, h, corners: int, saving: f64, units: int) -> [f32] {
-	return atlas_mesh.outline(alpha, w, h, corners, saving, units)
+	return outlines.around(alpha, w, h, corners, saving, units)
 }
 
 @export(nemi_editor_fdg_atlas_area) fn atlas_area(polygon: [f32]) -> f64 {
-	return atlas_mesh.area(polygon)
+	return outlines.area(polygon)
 }
 
 // Pictures for icons and launch screens (Pictures.h).
