@@ -426,7 +426,7 @@ void registerFxOps(Workspace& ws) {
             if (p.has("color") || k != 1) {
                 fx::EffectDef d;
                 std::vector<std::string> errs;
-                fx::parseEffect(Json::parse(text), "template", d, errs);
+                fx::parseEffectText(text, "template", d, errs);
                 tintAndScale(d, tint, k);
                 Json out = fx::effectToJson(d);
                 out.set("comment", str(std::string("From template '") + tp->id + "': " + tp->description));

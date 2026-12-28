@@ -1,0 +1,91 @@
+// The code of Bunker Wars that is written in Fledge. Every @export is a C function; native/bw-ai/BwAIFledge.h calls them
+// (docs/fledge/clients.md). Each comes for both numbers of the simulation (real.fdg).
+use ashley
+use battle
+use bishop
+use ranks
+use real
+
+// What is known of each point. coming, by point and slot, gets the units on their way, times when they come.
+@export(nemi_bw_look) fn look(s: battle.BwScene[real.Fix], spots: [battle.BwSpot[real.Fix]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Fix]], sides: [battle.BwSide[real.Fix]], marches: [battle.BwMarch[real.Fix]], allied: [u8], length: [real.Fix], open: [u8], at: [int], corners: [real.Flat[real.Fix]], cover, beside: [int], reserved: [int], near: real.Fix, coming: [int], times: [ranks.BwTimes[real.Fix]]) -> [ranks.BwState[real.Fix]] {
+	return ranks.look(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), reserved, near, coming, times)
+}
+
+// What the player AI6 orders now
+@export(nemi_bw_think) fn think(s: battle.BwScene[real.Fix], spots: [battle.BwSpot[real.Fix]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Fix]], sides: [battle.BwSide[real.Fix]], marches: [battle.BwMarch[real.Fix]], allied: [u8], length: [real.Fix], open: [u8], at: [int], corners: [real.Flat[real.Fix]], cover, beside: [int], m: ranks.BwMind[real.Fix], states: [ranks.BwState[real.Fix]], coming: [int], attack_after, factor: [real.Fix], slots: [int], hill: [real.Fix], side: [int]) -> [ranks.BwOrder[real.Fix]] {
+	let b = battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside })
+	return ranks.think(ranks.Think { b: b, m: m, states: states, coming: coming, attack_after: attack_after, factor: factor, slots: slots, hill: hill, side: side })
+}
+
+// Units that towers kill on a way, then each tower that does and its number
+@export(nemi_bw_losses) fn losses(s: battle.BwScene[real.Fix], spots: [battle.BwSpot[real.Fix]], guns: [battle.BwGun[real.Fix]], sides: [battle.BwSide[real.Fix]], allied: [u8], length: [real.Fix], open: [u8], at: [int], corners: [real.Flat[real.Fix]], cover, beside: [int], from, to, count, owner: int) -> [int] {
+	return battle.losses_by_tower(battle.battle_of(s, spots, [], guns, sides, [], allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), from, to, count, owner)
+}
+
+// What is known of each point. coming, by point and slot, gets the units on their way, times when they come.
+@export(nemi_bw_look_float) fn look_float(s: battle.BwScene[real.Float], spots: [battle.BwSpot[real.Float]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Float]], sides: [battle.BwSide[real.Float]], marches: [battle.BwMarch[real.Float]], allied: [u8], length: [real.Float], open: [u8], at: [int], corners: [real.Flat[real.Float]], cover, beside: [int], reserved: [int], near: real.Float, coming: [int], times: [ranks.BwTimes[real.Float]]) -> [ranks.BwState[real.Float]] {
+	return ranks.look(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), reserved, near, coming, times)
+}
+
+// What the player AI6 orders now
+@export(nemi_bw_think_float) fn think_float(s: battle.BwScene[real.Float], spots: [battle.BwSpot[real.Float]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Float]], sides: [battle.BwSide[real.Float]], marches: [battle.BwMarch[real.Float]], allied: [u8], length: [real.Float], open: [u8], at: [int], corners: [real.Flat[real.Float]], cover, beside: [int], m: ranks.BwMind[real.Float], states: [ranks.BwState[real.Float]], coming: [int], attack_after, factor: [real.Float], slots: [int], hill: [real.Float], side: [int]) -> [ranks.BwOrder[real.Float]] {
+	let b = battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside })
+	return ranks.think(ranks.Think { b: b, m: m, states: states, coming: coming, attack_after: attack_after, factor: factor, slots: slots, hill: hill, side: side })
+}
+
+// Units that towers kill on a way, then each tower that does and its number
+@export(nemi_bw_losses_float) fn losses_float(s: battle.BwScene[real.Float], spots: [battle.BwSpot[real.Float]], guns: [battle.BwGun[real.Float]], sides: [battle.BwSide[real.Float]], allied: [u8], length: [real.Float], open: [u8], at: [int], corners: [real.Flat[real.Float]], cover, beside: [int], from, to, count, owner: int) -> [int] {
+	return battle.losses_by_tower(battle.battle_of(s, spots, [], guns, sides, [], allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), from, to, count, owner)
+}
+
+// What Ashley does now. breed: seconds that each point needs for a unit; busy: points attacked already; needs: points and units they want.
+@export(nemi_bw_ashley) fn ashley_steps(s: battle.BwScene[real.Fix], spots: [battle.BwSpot[real.Fix]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Fix]], sides: [battle.BwSide[real.Fix]], marches: [battle.BwMarch[real.Fix]], allied: [u8], length: [real.Fix], open: [u8], at: [int], corners: [real.Flat[real.Fix]], cover, beside: [int], breed: [real.Fix], busy, needs: [int]) -> [ashley.BwStep] {
+	return ashley.play(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), breed, busy, needs)
+}
+
+// Bishop looks at the map. outlook, a row for each point, is filled too, the rest of it by the next function.
+@export(nemi_bw_scan) fn scan(s: battle.BwScene[real.Fix], spots: [battle.BwSpot[real.Fix]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Fix]], sides: [battle.BwSide[real.Fix]], marches: [battle.BwMarch[real.Fix]], allied: [u8], length: [real.Fix], open: [u8], at: [int], corners: [real.Flat[real.Fix]], cover, beside: [int], breeds, delay: real.Fix, ignore: [int], outlook: [bishop.BwOutlook[real.Fix]]) -> [bishop.BwScan[real.Fix]] {
+	return bishop.scan(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), breeds, delay, ignore, outlook)
+}
+
+@export(nemi_bw_clusters) fn clusters(s: battle.BwScene[real.Fix], spots: [battle.BwSpot[real.Fix]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Fix]], sides: [battle.BwSide[real.Fix]], marches: [battle.BwMarch[real.Fix]], allied: [u8], length: [real.Fix], open: [u8], at: [int], corners: [real.Flat[real.Fix]], cover, beside: [int], mistake: real.Fix, scans: [bishop.BwScan[real.Fix]], outlook: [bishop.BwOutlook[real.Fix]]) -> [int] {
+	return bishop.clusters(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), mistake, scans, outlook)
+}
+
+// The groups that Bishop plans: job 0 helps and evens out, 1 attacks. reserved, by scan, and tally (0, attacks so far) are counted on.
+@export(nemi_bw_plan) fn plan(s: battle.BwScene[real.Fix], spots: [battle.BwSpot[real.Fix]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Fix]], sides: [battle.BwSide[real.Fix]], marches: [battle.BwMarch[real.Fix]], allied: [u8], length: [real.Fix], open: [u8], at: [int], corners: [real.Flat[real.Fix]], cover, beside: [int], m: bishop.BwPlanner[real.Fix], job: int, scans: [bishop.BwScan[real.Fix]], outlook: [bishop.BwOutlook[real.Fix]], clusters, reserved, tasked, sources, targets, ignore, tally: [int]) -> [bishop.BwErrand[real.Fix]] {
+	let p = bishop.Plan { b: battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), m: m, scans: scans, outlook: outlook, reserved: reserved, tasked: tasked, errands: [], sources: sources, targets: targets, ignore: ignore, tally: tally }
+	if job==0 { bishop.defend(p, clusters) } else { bishop.attack(p, clusters) }
+	return p.errands
+}
+
+// The point where Bishop builds and the type, or nothing
+@export(nemi_bw_build) fn build(s: battle.BwScene[real.Fix], spots: [battle.BwSpot[real.Fix]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Fix]], sides: [battle.BwSide[real.Fix]], marches: [battle.BwMarch[real.Fix]], allied: [u8], length: [real.Fix], open: [u8], at: [int], corners: [real.Flat[real.Fix]], cover, beside: [int], m: bishop.BwPlanner[real.Fix], scans: [bishop.BwScan[real.Fix]], outlook: [bishop.BwOutlook[real.Fix]], reserved: [int]) -> [int] {
+	return bishop.build(bishop.Plan { b: battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), m: m, scans: scans, outlook: outlook, reserved: reserved, tasked: [], errands: [], sources: [], targets: [], ignore: [], tally: [] })
+}
+
+// What Ashley does now. breed: seconds that each point needs for a unit; busy: points attacked already; needs: points and units they want.
+@export(nemi_bw_ashley_float) fn ashley_steps_float(s: battle.BwScene[real.Float], spots: [battle.BwSpot[real.Float]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Float]], sides: [battle.BwSide[real.Float]], marches: [battle.BwMarch[real.Float]], allied: [u8], length: [real.Float], open: [u8], at: [int], corners: [real.Flat[real.Float]], cover, beside: [int], breed: [real.Float], busy, needs: [int]) -> [ashley.BwStep] {
+	return ashley.play(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), breed, busy, needs)
+}
+
+// Bishop looks at the map. outlook, a row for each point, is filled too, the rest of it by the next function.
+@export(nemi_bw_scan_float) fn scan_float(s: battle.BwScene[real.Float], spots: [battle.BwSpot[real.Float]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Float]], sides: [battle.BwSide[real.Float]], marches: [battle.BwMarch[real.Float]], allied: [u8], length: [real.Float], open: [u8], at: [int], corners: [real.Flat[real.Float]], cover, beside: [int], breeds, delay: real.Float, ignore: [int], outlook: [bishop.BwOutlook[real.Float]]) -> [bishop.BwScan[real.Float]] {
+	return bishop.scan(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), breeds, delay, ignore, outlook)
+}
+
+@export(nemi_bw_clusters_float) fn clusters_float(s: battle.BwScene[real.Float], spots: [battle.BwSpot[real.Float]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Float]], sides: [battle.BwSide[real.Float]], marches: [battle.BwMarch[real.Float]], allied: [u8], length: [real.Float], open: [u8], at: [int], corners: [real.Flat[real.Float]], cover, beside: [int], mistake: real.Float, scans: [bishop.BwScan[real.Float]], outlook: [bishop.BwOutlook[real.Float]]) -> [int] {
+	return bishop.clusters(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), mistake, scans, outlook)
+}
+
+// The groups that Bishop plans: job 0 helps and evens out, 1 attacks. reserved, by scan, and tally (0, attacks so far) are counted on.
+@export(nemi_bw_plan_float) fn plan_float(s: battle.BwScene[real.Float], spots: [battle.BwSpot[real.Float]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Float]], sides: [battle.BwSide[real.Float]], marches: [battle.BwMarch[real.Float]], allied: [u8], length: [real.Float], open: [u8], at: [int], corners: [real.Flat[real.Float]], cover, beside: [int], m: bishop.BwPlanner[real.Float], job: int, scans: [bishop.BwScan[real.Float]], outlook: [bishop.BwOutlook[real.Float]], clusters, reserved, tasked, sources, targets, ignore, tally: [int]) -> [bishop.BwErrand[real.Float]] {
+	let p = bishop.Plan { b: battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), m: m, scans: scans, outlook: outlook, reserved: reserved, tasked: tasked, errands: [], sources: sources, targets: targets, ignore: ignore, tally: tally }
+	if job==0 { bishop.defend(p, clusters) } else { bishop.attack(p, clusters) }
+	return p.errands
+}
+
+// The point where Bishop builds and the type, or nothing
+@export(nemi_bw_build_float) fn build_float(s: battle.BwScene[real.Float], spots: [battle.BwSpot[real.Float]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Float]], sides: [battle.BwSide[real.Float]], marches: [battle.BwMarch[real.Float]], allied: [u8], length: [real.Float], open: [u8], at: [int], corners: [real.Flat[real.Float]], cover, beside: [int], m: bishop.BwPlanner[real.Float], scans: [bishop.BwScan[real.Float]], outlook: [bishop.BwOutlook[real.Float]], reserved: [int]) -> [int] {
+	return bishop.build(bishop.Plan { b: battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), m: m, scans: scans, outlook: outlook, reserved: reserved, tasked: [], errands: [], sources: [], targets: [], ignore: [], tally: [] })
+}

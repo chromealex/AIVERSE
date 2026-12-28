@@ -5,7 +5,7 @@
 #include <vector>
 
 using namespace nemi;
-using fledge::MapBody;
+using fledge::SkyBody;
 
 namespace {
 constexpr int kSide = fledge::kPlanetMapSide;
@@ -16,7 +16,7 @@ int32_t oneCell(void* asked, float, float, float) { ++*static_cast<int*>(asked);
 
 void systems() {
     std::vector<uint32_t> pixels(size_t(fledge::kPlanetMapPixels));
-    const MapBody bodies[] = {{{0, 0, 0}, 10, 0, -1, MapBody::Star, 0}, {{90, 0, 0}, 10, 90, 0, MapBody::Air, 1}};
+    const SkyBody bodies[] = {{{0, 0, 0}, 10, 0, -1, SkyBody::Star, 0}, {{90, 0, 0}, 10, 90, 0, SkyBody::Air, 1}};
     fledge::systemMap(pixels, bodies, 1);
     const auto at = [&](int x, int y) { return pixels[size_t(y * kSide + x)]; };
     NEMI_TEST_CHECK(at(96, 96) == (255u | 220u << 8 | 140u << 16 | 255u << 24));

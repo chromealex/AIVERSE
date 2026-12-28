@@ -21,8 +21,8 @@ constexpr int kSide = fledge::kPlanetMapSide;
 int32_t color(int r, int g, int b) { return int32_t(uint32_t(r) | uint32_t(g) << 8 | uint32_t(b) << 16 | 255u << 24); }
 fledge::MapGlobe globeOf(const PlanetCamera& pc) { return {pc.dir(), pc.forward()}; }
 
-std::vector<fledge::MapBody> bodiesOf(const PlanetWorld& world, double seconds) {
-    using Body = fledge::MapBody;
+std::vector<fledge::SkyBody> bodiesOf(const PlanetWorld& world, double seconds) {
+    using Body = fledge::SkyBody;
     std::vector<Body> out;
     out.reserve(world.bodies.size());
     for (size_t i = 0; i < world.bodies.size(); ++i) {
@@ -82,7 +82,7 @@ void Minimap::updatePlanet(gfx::Device& dev, const GameView& view, const GameSce
     const int body = pc.body();
     const PlanetSurface* s = view.planets().surface(body);
     if (system_ || !s) { // without a ground: empty space
-        const auto bodies = system_ ? bodiesOf(W, t) : std::vector<fledge::MapBody>{};
+        const auto bodies = system_ ? bodiesOf(W, t) : std::vector<fledge::SkyBody>{};
         fledge::systemMap(pixels_, bodies, body);
         dev.updateTexture(tex_, 0, 0, w_, h_, pixels_.data(), w_ * 4);
         if (system_) dumpMinimap(pixels_, w_, h_);

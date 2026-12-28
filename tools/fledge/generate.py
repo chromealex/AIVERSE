@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Compiles the Fledge libraries of the engine and of the editor to the C files and headers that the build uses.
+"""Compiles the Fledge libraries of the engine, the editor and Bunker Wars to the C files and headers that the build uses.
 
-    python3 tools/fledge/generate.py                   write the folders `generated` of both
+    python3 tools/fledge/generate.py                   write the folders `generated` of all
     python3 tools/fledge/generate.py nemi_editor_fdg   only that of one library
     python3 tools/fledge/generate.py --check           fail if the files there are not what the sources give
 
@@ -26,6 +26,7 @@ LIBRARIES = {
     "nemi_fdg": ROOT / "engine/fledge",
     "nemi_editor_fdg": ROOT / "apps/editor/fledge",
     "nemi_gfx_fdg": ROOT / "engine/gfx/fledge",
+    "nemi_bunker_wars_fdg": ROOT / "games/bunker-wars/fledge",
 }
 ONLY_64_BITS = {"nemi_gfx_fdg"}  # Vulkan of Fledge's std: its handles are pointers, which are too small on 32 bits
 LAYOUT = re.compile(r'^_Static_assert\((.*), "layout"\);$', re.M)
@@ -42,7 +43,7 @@ def fledge(source, compiler, *args, **env):
 
 
 def shared_vectors(header):
-    """vec2, vec3 and vec4 belong to the language, so both libraries write the same type of them: only the first one counts."""
+    """vec2, vec3 and vec4 belong to the language, so all libraries write the same type of them: only the first one counts."""
     return re.sub(r"^typedef struct (vec[234]) .*$", r"#ifndef FLEDGE_\1\n#define FLEDGE_\1\n\g<0>\n#endif", header, flags=re.M)
 
 
@@ -137,7 +138,7 @@ def make(name, compiler, folder, made_by=""):
                         for file in (f"{name}.c", f"{name}32.c"))
         code = portable(name, wide, narrow, made_by)
     if name != "nemi_fdg":
-        code = code.replace("tn_prog_files", f"{name}_files")  # the one global name that both libraries would have
+        code = code.replace("tn_prog_files", f"{name}_files")  # the one global name that all libraries would have
     return {
         f"{name}.c": code,
         f"{name}.h": shared_vectors((folder / f"{name}.h").read_text(encoding="utf-8")),
@@ -146,9 +147,10 @@ def make(name, compiler, folder, made_by=""):
 
 
 def same_types():
-    """C++ of the editor includes the headers of several libraries, so a type may not have the same name in two."""
+    """C++ of the editor includes the headers of several libraries, so a type may not have the same name in two. That of a game
+    keeps the types of its library in a namespace."""
     names = [set(re.findall(r"^typedef struct (\w+) ", (folder / f"generated/{name}.h").read_text(encoding="utf-8"), re.M))
-             for name, folder in LIBRARIES.items()]
+             for name, folder in LIBRARIES.items() if name != "nemi_bunker_wars_fdg"]
     for one, other in itertools.combinations(names, 2):
         if both := (one & other) - {"vec2", "vec3", "vec4"}:
             sys.exit(f"two libraries export a type with this name: {', '.join(sorted(both))}; rename one")
