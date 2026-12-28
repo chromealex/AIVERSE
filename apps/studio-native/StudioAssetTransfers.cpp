@@ -2697,7 +2697,8 @@ StudioBatchAssetPlan studioPlanMixedAssetChain(const fs::path& project,
         const auto cached=verifiedPayloads.find(key);
         if(cached!=verifiedPayloads.end())return cached->second;
         std::vector<std::string> uris;
-        auto doc=studioReadModelJson(file,modelBytes,ext==".glb");
+        std::optional<Json> doc;
+        if(const auto read=studioReadModelText(file,modelBytes,ext==".glb"))doc=studioParseModelText(*read);
         const auto edited=overlay.find(file);
         if(edited!=overlay.end()){
             const auto& edit=edited->second;

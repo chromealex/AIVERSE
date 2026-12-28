@@ -1,5 +1,6 @@
 // The code of Studio and of the editor tools that is written in Fledge. Every @export is a C function; the headers next to
 // this file call them (docs/fledge-in-engine.md). A game does not contain this library.
+use asset_links as links
 use atlas_mesh
 use atlas_pack
 use cells as layers
@@ -578,4 +579,43 @@ fn _layer(w, h: int, at: [u8]) -> layers.Layer {
 
 @export(nemi_editor_fdg_wizard_skin) fn wizard_skin(px: [u8], key_art, menu: str) -> str {
 	return wizard_content.skin(px, key_art, menu)
+}
+
+// ---- asset_links.fdg
+
+@export(nemi_editor_fdg_link_path) fn link_path(kind: int, source, name: str) -> str {
+	return links.led_to(kind, source, name)
+}
+
+@export(nemi_editor_fdg_link_to) fn link_to(kind: int, owner, target: str) -> str {
+	return links.link_to(kind, owner, target)
+}
+
+@export(nemi_editor_fdg_links_stay) fn links_stay(kind: [int], document, path, link, from, to: [str], folder: [int]) -> [int] {
+	return links.all_stay(links.Links { kind, document, path, link }, links.Moves { from, to, folder })
+}
+
+@export(nemi_editor_fdg_links_broken) fn links_broken(kind: [int], document, path, link, from, to: [str], folder, free: [int], usual_from, usual_to: [str], usual_folder: [int], alone: bool) -> [int] {
+	let usual = links.Moves { from: usual_from, to: usual_to, folder: usual_folder }
+	return links.broken(links.Links { kind, document, path, link }, links.Moves { from, to, folder }, usual, free, alone)
+}
+
+@export(nemi_editor_fdg_links_gltf) fn links_gltf(source, label: str, text: [u8]) -> [str]! {
+	return links.of_gltf(source, label, text)
+}
+
+@export(nemi_editor_fdg_links_wavefront) fn links_wavefront(text: str, obj: bool) -> [str]! {
+	return links.of_wavefront(text, obj)
+}
+
+@export(nemi_editor_fdg_links_named) fn links_named(texts: [u8], ends: [int], labels, paths: [str], folder: [int]) -> [int]! {
+	return links.named(links.Texts { s: texts, ends, labels }, paths, folder)
+}
+
+@export(nemi_editor_fdg_links_candidates) fn links_candidates(texts: [u8], ends: [int], labels, files: [str], room: int) -> [str]! {
+	return links.candidates(links.Texts { s: texts, ends, labels }, files, room)
+}
+
+@export(nemi_editor_fdg_links_reached) fn links_reached(document, path: [str], start: str, folder, back: bool, most: int) -> [int] {
+	return links.reached(document, path, start, folder, back, most)
 }

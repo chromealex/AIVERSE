@@ -676,6 +676,24 @@ void nemi_editor_fdg_picture_green_down(fl_arr_u8 px, int32_t w, int32_t h);
 int32_t nemi_editor_fdg_wizard(fl_str part, fl_str game, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_str nemi_editor_fdg_wizard_skin(fl_arr_u8 px, fl_str key_art, fl_str menu);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_str nemi_editor_fdg_link_path(int32_t kind, fl_str source, fl_str name);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_str nemi_editor_fdg_link_to(int32_t kind, fl_str owner, fl_str target);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_int nemi_editor_fdg_links_stay(fl_arr_int kind, fl_arr_str document, fl_arr_str path, fl_arr_str link, fl_arr_str from, fl_arr_str to, fl_arr_int folder);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_int nemi_editor_fdg_links_broken(fl_arr_int kind, fl_arr_str document, fl_arr_str path, fl_arr_str link, fl_arr_str from, fl_arr_str to, fl_arr_int folder, fl_arr_int free, fl_arr_str usual_from, fl_arr_str usual_to, fl_arr_int usual_folder, bool alone);
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_links_gltf(fl_str source, fl_str label, fl_arr_u8 text, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_links_wavefront(fl_str text, bool obj, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_links_named(fl_arr_u8 texts, fl_arr_int ends, fl_arr_str labels, fl_arr_str paths, fl_arr_int folder, fl_arr_int *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_links_candidates(fl_arr_u8 texts, fl_arr_int ends, fl_arr_str labels, fl_arr_str files, int32_t room, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_int nemi_editor_fdg_links_reached(fl_arr_str document, fl_arr_str path, fl_str start, bool folder, bool back, int32_t most);
 
 #ifdef __cplusplus
 }
