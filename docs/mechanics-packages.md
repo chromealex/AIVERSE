@@ -1976,18 +1976,6 @@ Relations from decaying modifiers, treaties with truce and break penalties, defe
 
 Limits: No espionage or vassal tribute flows; the economic value of items comes from the owner.
 
-### Turn search bots (turn-search 0.1.0, T4)
-
-`libraries/include/nemilib/bots/TurnSearch.h`, target `NEMI::lib_turn_search`, skill `skills/ai/nemi-turn-search/SKILL.md`.
-
-Generic game-tree search for any turn rules: iterative-deepening alpha-beta with a node budget and seeded MCTS, both explaining the chosen move.
-
-- Write a rules adapter with actions, apply, side, terminal and evaluate (see the header).
-- `alphaBeta(rules, state, maxDepth, nodeBudget)` or `mcts(rules, state, playouts, seed)`.
-- `result.why` holds the score of every root action and the principal variation for move explanations.
-
-Limits: Two-sided games; hidden information needs determinization by the owner (see card-games CardBot).
-
 ### Hero match (draft, shop, credit) (hero-match 0.1.0, M1)
 
 `libraries/include/nemilib/mechanics/HeroMatch.h`, target `NEMI::lib_hero_match`, skill `skills/gameplay/nemi-hero-match/SKILL.md`.

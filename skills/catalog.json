@@ -9419,19 +9419,16 @@
     },
     {
       "id": "nemi-turn-search",
-      "package": "turn-search",
+      "package": null,
       "path": "skills/ai/nemi-turn-search/SKILL.md",
-      "domain": "gameplay",
-      "summary": "Generic game-tree search for any turn rules: iterative-deepening alpha-beta with a node budget and seeded MCTS, both explaining the chosen move",
-      "side": "simulation",
-      "runtime": "header",
-      "target": "NEMI::lib_turn_search",
+      "domain": "workflow",
+      "summary": "Search for a good move in any turn-based game of two sides, with the package gametree of Fledge: alpha-beta and random games",
+      "side": "tools",
+      "runtime": "none",
+      "target": null,
       "dependencies": [],
-      "backendDependencies": [
-        "nemi_engine"
-      ],
-      "requiresOwner": null,
-      "source": "libraries/include/nemilib/bots/TurnSearch.h",
+      "backendDependencies": [],
+      "source": "skills/ai/nemi-turn-search/SKILL.md",
       "keywords": [
         "minimax",
         "alpha",

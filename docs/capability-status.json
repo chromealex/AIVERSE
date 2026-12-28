@@ -580,20 +580,18 @@
       "status": "partial",
       "libraries": [
         "cards-turns-bots",
-        "tactics-grid",
-        "turn-search"
+        "tactics-grid"
       ],
       "tests": [
         "library_cards_turns",
         "library_cards_turns_example",
         "library_policy_mechanics"
       ],
-      "gameReady": "Есть перечисление легальных действий в тактике и картах, бот карт с поиском и универсальный поиск по любым пошаговым правилам: alpha-beta с итеративным углублением и бюджетом узлов, MCTS с сидом и объяснением хода (turn-search). Осталось: детерминизация скрытой информации в общем виде, игры больше чем на двух игроков.",
+      "gameReady": "Есть перечисление легальных действий в тактике и картах, бот карт с поиском и универсальный поиск по любым пошаговым правилам: alpha-beta с итеративным углублением и бюджетом узлов, MCTS с сидом и объяснением хода (пакет gametree языка Fledge, skill nemi-turn-search). Осталось: детерминизация скрытой информации в общем виде, игры больше чем на двух игроков.",
       "code": [
         "libraries/include/nemilib/bots/CardBot.h",
         "libraries/include/nemilib/bots/TacticsBot.h",
-        "libraries/include/nemilib/mechanics/TacticsTurns.h",
-        "libraries/include/nemilib/bots/TurnSearch.h"
+        "libraries/include/nemilib/mechanics/TacticsTurns.h"
       ]
     },
     {

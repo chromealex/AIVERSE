@@ -3271,23 +3271,6 @@
       ]
     },
     {
-      "id": "turn-search",
-      "version": "0.1.0",
-      "layer": "simulation",
-      "status": "cpp-subsystem",
-      "source": "libraries/include/nemilib/bots/TurnSearch.h",
-      "skill": "skills/ai/nemi-turn-search/SKILL.md",
-      "summary": "Generic game-tree search for any turn rules: iterative-deepening alpha-beta with a node budget and seeded MCTS, both explaining the chosen move",
-      "notes": "Capability T4. Two-sided games; hidden information needs determinization by the owner (see card-games CardBot). Tests: tests/libraries/policy_mechanics_tests.cpp.",
-      "verifiedPlatforms": [],
-      "runtime": "header",
-      "cmakeTarget": "NEMI::lib_turn_search",
-      "linkDependencies": [
-        "nemi_engine"
-      ],
-      "packageDependencies": []
-    },
-    {
       "id": "hero-match",
       "version": "0.1.0",
       "layer": "simulation",
