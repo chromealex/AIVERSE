@@ -24,6 +24,7 @@ Code: `apps`, Studio, MCP, Lua and `services`. Rules: [Fledge in the engine](../
 | Base64 and PNG of the editor and Studio | `engine/fledge/digests.fdg` of the engine | Seven copies in `apps/editor/core` and `apps/studio-native` |
 | The small map of a planet and of a star system: ground, fog, units, orbits, clicks | `engine/fledge/planet_map.fdg` | C++ of `apps/client/MinimapPlanet.cpp` |
 | What a client of the multiplayer place foresees: bodies, steps of others, fading of wrong guesses, pushes, lifts | `engine/fledge/foresight.fdg` | C++ of `apps/place/{PlacePredict,PlaceServer,PlaceProtocol}.cpp` |
+| Reading and writing of JSON | `engine/fledge/game_data.fdg` | parser and writer in C++ of `engine/data/Json.cpp`; the tree `nemi::Json` stays while C++ uses it |
 | Who is out, who won, waves, automatic buildings, selling | `engine/fledge/match_rules.fdg` | `engine/game/lua/{victory,waves,commands}.lua` |
 
 ## The library of the editor
