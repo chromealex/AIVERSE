@@ -5,9 +5,13 @@
   "changed_paths": [
     ".gitattributes",
     "CMakeLists.txt",
+    "apps/editor/fledge/Atlas.cpp",
+    "apps/editor/fledge/Atlas.h",
     "apps/editor/fledge/Call.h",
     "apps/editor/fledge/ResourceRepair.cpp",
     "apps/editor/fledge/ResourceRepair.h",
+    "apps/editor/fledge/atlas_mesh.fdg",
+    "apps/editor/fledge/atlas_pack.fdg",
     "apps/editor/fledge/fledge.lock",
     "apps/editor/fledge/fledge.toml",
     "apps/editor/fledge/generated/VERSION",
@@ -22,6 +26,7 @@
     "apps/studio-native/tests/GlbWords.h",
     "apps/studio-native/tests/StudioAssetTransferTests.cpp",
     "apps/studio-native/tests/StudioMoveJournalTests.cpp",
+    "docs/agent-handoffs/fledge-apps-atlas.md",
     "docs/agent-handoffs/fledge-apps-match-rules.md",
     "docs/agent-handoffs/fledge-apps-resource-repair.md",
     "docs/features/fledge-apps.json",
@@ -48,9 +53,13 @@
     "engine/game/lua/waves.lua",
     "platform/cmake/Fledge.cmake",
     "platform/cmake/fledge/apps.cmake",
+    "tests/fledge/atlas.cpp",
     "tests/fledge/match_rules.cpp",
     "tests/fledge/resource_repair.cpp",
     "tests/tests_world.cpp",
+    "tools/atlas/AtlasMesh.cpp",
+    "tools/atlas/AtlasPacker.cpp",
+    "tools/atlas/AtlasPacker.h",
     "tools/fledge/generate.py",
     "tools/release/package_engine.py"
   ],
@@ -63,7 +72,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Links in files of models (apps/editor/fledge) behind StudioModelRepairBytes.h, StudioTextResourceRepair.h and StudioAssetReferences.h; victory, waves, automatic buildings and selling (engine/fledge/match_rules.fdg) behind engine/game/StdRules.cpp, their Lua deleted. The rest of apps and the Lua of triggers and UI are still to move.",
+      "note": "Links in files of models (apps/editor/fledge) behind StudioModelRepairBytes.h, StudioTextResourceRepair.h and StudioAssetReferences.h; pages and outlines of texture atlases behind tools/atlas; victory, waves, automatic buildings and selling (engine/fledge/match_rules.fdg) behind engine/game/StdRules.cpp, their Lua deleted. The rest of apps and the Lua of triggers and UI are still to move.",
       "evidence": []
     },
     "architecture": {
@@ -73,7 +82,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "nemi::fledge::glbJsonLength, glbPrefix, wavefrontSlots, patchedSlots and others (apps/editor/fledge/ResourceRepair.h); lostSides, wonBy, dueWaves, waveOffset, pickBuilding, grownCost, sellShare (engine/fledge/MatchRules.h).",
+      "note": "nemi::fledge::glbJsonLength, glbPrefix, wavefrontSlots, patchedSlots and others (apps/editor/fledge/ResourceRepair.h); packAtlas, atlasShape, atlasOutline, polygonArea (apps/editor/fledge/Atlas.h); lostSides, wonBy, dueWaves, waveOffset, pickBuilding, grownCost, sellShare (engine/fledge/MatchRules.h).",
       "evidence": []
     },
     "skill": {
@@ -108,7 +117,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Not measured on its own.",
+      "note": "Atlases: 0.8 of the time of the C++ on small pages, 1.2 on pages of 4096 with 600 pictures. The rest is not measured on its own.",
       "evidence": []
     },
     "platforms": {
@@ -133,12 +142,12 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "tests/fledge/resource_repair.cpp, tests/fledge/match_rules.cpp; Studio tests asset_transfer, move_journal, asset_catalog.",
+      "note": "tests/fledge/atlas.cpp, tests/fledge/resource_repair.cpp, tests/fledge/match_rules.cpp; Studio tests asset_transfer, move_journal, asset_catalog.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "docs/agent-handoffs/fledge-apps-resource-repair.md, docs/agent-handoffs/fledge-apps-match-rules.md",
+      "note": "docs/agent-handoffs/fledge-apps-resource-repair.md, docs/agent-handoffs/fledge-apps-match-rules.md, docs/agent-handoffs/fledge-apps-atlas.md",
       "evidence": []
     },
     "documentation": {

@@ -1,5 +1,7 @@
 // The code of Studio and of the editor tools that is written in Fledge. Every @export is a C function; the headers next to
 // this file call them (docs/fledge-in-engine.md). A game does not contain this library.
+use atlas_mesh
+use atlas_pack
 use resource_repair as repair
 
 // Links in files of models (ResourceRepair.h).
@@ -42,4 +44,35 @@ use resource_repair as repair
 
 @export(nemi_editor_fdg_xml_escaped) fn xml_escaped(text: str) -> str {
 	return repair.escaped(text)
+}
+
+// Atlases of textures (Atlas.h).
+// The number of pages, width and height of each, then for each item its page, x, y and 1 if it is turned.
+@export(nemi_editor_fdg_atlas_pack) fn pack_atlas(items: [atlas_pack.Item], rows: [int], clusters, keys: [str], s: atlas_pack.Settings) -> [int]! {
+	let p = atlas_pack.pack(atlas_pack.Job { items: items, rows: rows, clusters: clusters, keys: keys, set: s, shapes: [] })?
+	let out = [len(p.sizes)/2]
+	for x in p.sizes { push(out, x) }
+	for at in p.places {
+		push(out, at.page)
+		push(out, at.x)
+		push(out, at.y)
+		push(out, at.turned)
+	}
+	return out
+}
+
+// The first row, then the first and the last column of each, the last one not included.
+@export(nemi_editor_fdg_atlas_shape) fn atlas_shape(w, h: int, rows: [int], extrude: int, turned: bool) -> [int] {
+	let m = atlas_pack.written(w, h, rows, extrude, turned)
+	let out = copy(m.rows)
+	insert(out, 0, m.y0)
+	return out
+}
+
+@export(nemi_editor_fdg_atlas_outline) fn atlas_outline(alpha: [u8], w, h, corners: int, saving: f64, units: int) -> [f32] {
+	return atlas_mesh.outline(alpha, w, h, corners, saving, units)
+}
+
+@export(nemi_editor_fdg_atlas_area) fn atlas_area(polygon: [f32]) -> f64 {
+	return atlas_mesh.area(polygon)
 }

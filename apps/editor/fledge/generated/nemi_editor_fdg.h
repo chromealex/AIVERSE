@@ -42,6 +42,24 @@ FL_STATIC_ASSERT(offsetof(Slot, key) == 4);
 FL_STATIC_ASSERT(offsetof(Slot, key_end) == 8);
 FL_STATIC_ASSERT(offsetof(Slot, from) == 12);
 FL_STATIC_ASSERT(offsetof(Slot, to) == 16);
+typedef struct Item { int32_t w; int32_t h; int32_t rotate; int32_t first; int32_t last; } Item; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Item) == 20);
+FL_STATIC_ASSERT(FL_ALIGNOF(Item) == 4);
+FL_STATIC_ASSERT(offsetof(Item, w) == 0);
+FL_STATIC_ASSERT(offsetof(Item, h) == 4);
+FL_STATIC_ASSERT(offsetof(Item, rotate) == 8);
+FL_STATIC_ASSERT(offsetof(Item, first) == 12);
+FL_STATIC_ASSERT(offsetof(Item, last) == 16);
+typedef struct Settings { int32_t most_page; int32_t padding; int32_t extrude; int32_t align; int32_t least_page; int32_t pow2; int32_t tight; } Settings; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Settings) == 28);
+FL_STATIC_ASSERT(FL_ALIGNOF(Settings) == 4);
+FL_STATIC_ASSERT(offsetof(Settings, most_page) == 0);
+FL_STATIC_ASSERT(offsetof(Settings, padding) == 4);
+FL_STATIC_ASSERT(offsetof(Settings, extrude) == 8);
+FL_STATIC_ASSERT(offsetof(Settings, align) == 12);
+FL_STATIC_ASSERT(offsetof(Settings, least_page) == 16);
+FL_STATIC_ASSERT(offsetof(Settings, pow2) == 20);
+FL_STATIC_ASSERT(offsetof(Settings, tight) == 24);
 #ifndef FL_TYPE_fl_arr_u8
 #define FL_TYPE_fl_arr_u8
 typedef struct { uint8_t *ptr; int64_t len; } fl_arr_u8;
@@ -61,6 +79,16 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_str) == FL_ALIGNOF(int64_t));
 #define FL_TYPE_fl_arr_int
 typedef struct { int32_t *ptr; int64_t len; } fl_arr_int;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_int) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_Item
+#define FL_TYPE_fl_arr_Item
+typedef struct { Item *ptr; int64_t len; } fl_arr_Item;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Item) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_f32
+#define FL_TYPE_fl_arr_f32
+typedef struct { float *ptr; int64_t len; } fl_arr_f32;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_f32) == FL_ALIGNOF(int64_t));
 #endif
 
 /* the library: nemi_editor_fdg_init is optional (the first call does it); see spec/export.md */
@@ -90,6 +118,13 @@ int32_t nemi_editor_fdg_utf16_order(fl_str text);
 int32_t nemi_editor_fdg_utf16(fl_str text, int32_t order, fl_arr_u8 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_str nemi_editor_fdg_xml_escaped(fl_str text);
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_atlas_pack(fl_arr_Item items, fl_arr_int rows, fl_arr_str clusters, fl_arr_str keys, Settings s, fl_arr_int *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_int nemi_editor_fdg_atlas_shape(int32_t w, int32_t h, fl_arr_int rows, int32_t extrude, bool turned);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_f32 nemi_editor_fdg_atlas_outline(fl_arr_u8 alpha, int32_t w, int32_t h, int32_t corners, double saving, int32_t units);
+double nemi_editor_fdg_atlas_area(fl_arr_f32 polygon);
 
 #ifdef __cplusplus
 }
