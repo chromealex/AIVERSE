@@ -5,9 +5,9 @@ use liquid
 use real
 use space
 
-struct Grid {
-	size, stride: [int] // of the three axes
-	many: int
+value struct Grid {
+	x, y, z: int // cells along the axes
+	row, floor, many: int // cells in a row, in a floor and in all
 }
 
 struct Water[T] {
@@ -24,9 +24,9 @@ struct Work[T] {
 	pressure: [T]
 }
 
-fn grid(size: [int]) -> Grid {
-	return Grid { size, stride: [1, size[0], size[0]*size[1]], many: size[0]*size[1]*size[2] }
-}
+fn grid(size: [int]) -> Grid = Grid { x: size[0], y: size[1], z: size[2], row: size[0], floor: size[0]*size[1], many: size[0]*size[1]*size[2] }
+fn _size(g: Grid, axis: int) -> int = axis==0 ? g.x : axis==1 ? g.y : g.z
+fn _stride(g: Grid, axis: int) -> int = axis==0 ? 1 : axis==1 ? g.row : g.floor
 
 // Whether a material of the liquid is plain water, the only one that runs on a grid.
 fn is_water[T: real.Real](s: liquid.Setup[T], kind: int) -> bool {
@@ -53,28 +53,22 @@ fn cells[T: real.Real](s: liquid.Setup[T], r: liquid.Rules[T], place: [T], mater
 	let many = out[0]*out[1]*out[2]
 	if many>16384||long(many)*len(material)>4194304 { return [] }
 	let water = map(range(0, liquid.MATERIALS), k => is_water(s, k))
-	let ends = [real.whole(zero, out[0]), real.whole(zero, out[1]), real.whole(zero, out[2])]
+	let end_x = real.whole(zero, out[0])
+	let end_y = real.whole(zero, out[1])
+	let end_z = real.whole(zero, out[2])
 	for j in 0..len(material) {
 		if material[j]>=liquid.MATERIALS||!water[int(material[j])] { return [] }
-		for a in 0..3 {
-			let x = place[3*j+a]
-			if !(zero<=x&&x<ends[a]) { return [] }
-		}
+		let p = _spot(place, 3*j)
+		if !(zero<=p.x&&p.x<end_x&&zero<=p.y&&p.y<end_y&&zero<=p.z&&p.z<end_z) { return [] }
 	}
 	return out
 }
 
-// Where a particle is between the faces along one axis: from face `base` on, `part` of the way to the next.
+// Where a particle is between the faces along one axis: from face `base` on, `part` of the way to the next. Of the two
+// faces, first..last are inside. A weight grows with `slope` to the second face and falls with it to the first.
 struct Line[T] {
-	base: int
-	part, slope, offset: T
-}
-
-// The faces of one axis around a particle, at most eight, in memory that all particles share.
-struct Faces[T] {
-	cell: [int]
-	weight: [T] // how much of the face the particle has
-	way, change: [T] // three of each: to the face, and how the weight changes along the axes
+	base, first, last: int
+	part, rest, slope, offset: T
 }
 
 // Speeds are linear between the faces. Past the last face along a wall they stay the same.
@@ -86,71 +80,97 @@ fn _line[T: real.Real](x: T, size: int, along: bool) -> Line[T] {
 	let last = real.whole(x, size-1)
 	let s = along ? p : real.within(p, zero, last)
 	let base = s<zero ? -1 : int(real.cut(s))
-	return Line { base, part: s-real.whole(x, base), slope: along||zero<p&&p<last ? one : zero, offset }
+	let part = s-real.whole(x, base)
+	return Line { base, first: base<0 ? 1 : 0, last: base+1<(along ? size-1 : size) ? 2 : 1, part, rest: one-part, slope: along||zero<p&&p<last ? one : zero, offset }
 }
 
-// How many faces there are; those in the walls are left out.
-fn _around[T: real.Real](o: Faces[T], g: Grid, place: [T], at, axis: int) -> int {
-	let x = place[at]
-	let y = place[at+1]
-	let z = place[at+2]
-	let a = _line(x, g.size[0], axis==0)
-	let b = _line(y, g.size[1], axis==1)
-	let c = _line(z, g.size[2], axis==2)
-	let nx = g.size[0]-(axis==0 ? 1 : 0)
-	let ny = g.size[1]-(axis==1 ? 1 : 0)
-	let nz = g.size[2]-(axis==2 ? 1 : 0)
-	let one = real.whole(x, 1)
-	let cells = o.cell
-	let weights = o.weight
-	let ways = o.way
-	let changes = o.change
-	var n = 0
-	for k in 0..2 {
-		let iz = c.base+k
-		if iz<0||iz>=nz { continue }
-		let wz = k==1 ? c.part : one-c.part
-		let sz = k==1 ? c.slope : real.minus(c.slope)
-		let dz = real.whole(x, iz)+c.offset-z
-		for j in 0..2 {
-			let iy = b.base+j
-			if iy<0||iy>=ny { continue }
-			let wy = j==1 ? b.part : one-b.part
-			let sy = j==1 ? b.slope : real.minus(b.slope)
-			let dy = real.whole(x, iy)+b.offset-y
-			for i in 0..2 {
-				let ix = a.base+i
-				if ix<0||ix>=nx { continue }
-				let wx = i==1 ? a.part : one-a.part
-				let sx = i==1 ? a.slope : real.minus(a.slope)
-				let flat = wx*wy
-				cells[n] = ix+iy*g.stride[1]+iz*g.stride[2]
-				weights[n] = flat*wz
-				ways[3*n] = real.whole(x, ix)+a.offset-x
-				ways[3*n+1] = dy
-				ways[3*n+2] = dz
-				changes[3*n] = sx*wy*wz
-				changes[3*n+1] = wx*sy*wz
-				changes[3*n+2] = flat*sz
-				n += 1
+// The three lines through a particle for the faces of one axis.
+struct Lines[T] {
+	a, b, c: Line[T]
+}
+
+struct Spot[T] {
+	x, y, z: T
+}
+
+fn _lines[T: real.Real](g: Grid, p: Spot[T], axis: int) -> Lines[T] {
+	return Lines { a: _line(p.x, g.x, axis==0), b: _line(p.y, g.y, axis==1), c: _line(p.z, g.z, axis==2) }
+}
+
+// How far face k of a line is from the particle.
+fn _way[T: real.Real](l: Line[T], k: int, x: T) -> T = real.whole(x, l.base+k)+l.offset-x
+
+// Gives the speed v, which changes by `turn` along the axes, to the faces around a particle, at most eight; none in the walls.
+fn _give_around[T: real.Real](g: Grid, l: Lines[T], p: Spot[T], axis: int, v: T, turn: Spot[T], faces, weights: [T]) {
+	let row = g.row
+	let floor = g.floor
+	let near = v+turn.x*_way(l.a, 0, p.x)
+	let far = v+turn.x*_way(l.a, 1, p.x)
+	for k in l.c.first..l.c.last {
+		let wz = k==1 ? l.c.part : l.c.rest
+		let vz = turn.z*_way(l.c, k, p.z)
+		for j in l.b.first..l.b.last {
+			let wy = j==1 ? l.b.part : l.b.rest
+			let vy = turn.y*_way(l.b, j, p.y)
+			let at = 3*(l.a.base+(l.b.base+j)*row+(l.c.base+k)*floor)+axis
+			if l.a.first==0 { _give(faces, weights, at, near+vy+vz, l.a.rest*wy*wz) }
+			if l.a.last==2 { _give(faces, weights, at+3, far+vy+vz, l.a.part*wy*wz) }
+		}
+	}
+}
+
+// The speed that the faces around a particle have, and how it changes along the axes.
+struct Taken[T] {
+	v: T
+	turn: Spot[T]
+}
+
+fn _take_around[T: real.Real](g: Grid, l: Lines[T], axis: int, pull: T, faces, pressure: [T]) -> Taken[T] {
+	let zero = real.whole(pull, 0)
+	let row = g.row
+	let floor = g.floor
+	let next = _stride(g, axis)
+	var v = zero
+	var x = zero
+	var y = zero
+	var z = zero
+	for k in l.c.first..l.c.last {
+		let wz = k==1 ? l.c.part : l.c.rest
+		let sz = k==1 ? l.c.slope : real.minus(l.c.slope)
+		for j in l.b.first..l.b.last {
+			let wy = j==1 ? l.b.part : l.b.rest
+			let sy = j==1 ? l.b.slope : real.minus(l.b.slope)
+			let i = l.a.base+(l.b.base+j)*row+(l.c.base+k)*floor
+			if l.a.first==0 {
+				let face = faces[3*i+axis]+(pull+(pressure[i]-pressure[i+next]))
+				let flat = l.a.rest*wy
+				v = v+face*(flat*wz)
+				// the slopes of the same lines give all nine numbers back
+				x = x+face*(real.minus(l.a.slope)*wy*wz)
+				y = y+face*(l.a.rest*sy*wz)
+				z = z+face*(flat*sz)
+			}
+			if l.a.last==2 {
+				let face = faces[3*i+3+axis]+(pull+(pressure[i+1]-pressure[i+1+next]))
+				let flat = l.a.part*wy
+				v = v+face*(flat*wz)
+				x = x+face*(l.a.slope*wy*wz)
+				y = y+face*(l.a.part*sy*wz)
+				z = z+face*(flat*sz)
 			}
 		}
 	}
-	return n
+	return Taken { v, turn: Spot { x, y, z } }
 }
 
-// The cell of a place; `part` gets where in it.
-fn _cell[T: real.Real](g: Grid, place: [T], at: int, part: [T]) -> int {
-	var i = 0
-	for a in 0..3 {
-		let k = real.cut(place[at+a])
-		part[a] = place[at+a]-real.whole(place[at], k)
-		i += int(k)*g.stride[a]
-	}
-	return i
+fn _spot[T](from: [T], at: int) -> Spot[T] = Spot { x: from[at], y: from[at+1], z: from[at+2] }
+
+// The cell of a place along each axis.
+value struct Cell {
+	x, y, z: int
 }
 
-fn _coord(g: Grid, i, a: int) -> int = i/g.stride[a]%g.size[a]
+fn _coord(g: Grid, i, a: int) -> int = i/_stride(g, a)%_size(g, a)
 
 // One step. False, and nothing changes, if `rounds` of the pressure is not 1 to 64.
 fn step[T: real.Real](w: Water[T], g: Grid, out: Work[T], rounds: int) -> bool {
@@ -161,28 +181,24 @@ fn step[T: real.Real](w: Water[T], g: Grid, out: Work[T], rounds: int) -> bool {
 	let weights = array(3*g.many, zero)
 	for i in 0..3*g.many { faces[i] = zero }
 	for i in 0..g.many { out.wet[i] = 0 }
-	let o = Faces { cell: array(8, 0), weight: array(8, zero), way: array(24, zero), change: array(24, zero) }
-	let part = [zero, zero, zero]
 	let twisted = len(w.twist)>0
 	for j in 0..len(w.place)/3 {
-		let i = _cell(g, w.place, 3*j, part)
+		let p = Spot { x: w.place[3*j], y: w.place[3*j+1], z: w.place[3*j+2] }
+		let c = Cell { x: int(real.cut(p.x)), y: int(real.cut(p.y)), z: int(real.cut(p.z)) }
+		let i = c.x+c.y*g.row+c.z*g.floor
 		out.wet[i] = 1
-		for a in 0..3 {
-			let v = w.speed[3*j+a]
-			if !twisted {
-				// linear along the normal of the face, the same along the other two
-				let c = _coord(g, i, a)
-				let f = part[a]
-				if c+1<g.size[a] { _give(faces, weights, 3*i+a, v, f) }
-				if c>0 { _give(faces, weights, 3*(i-g.stride[a])+a, v, one-f) }
-				continue
-			}
-			let row = 9*j+3*a
-			let x = w.twist[row]
-			let y = w.twist[row+1]
-			let z = w.twist[row+2]
-			for b in 0.._around(o, g, w.place, 3*j, a) {
-				_give(faces, weights, 3*o.cell[b]+a, v+x*o.way[3*b]+y*o.way[3*b+1]+z*o.way[3*b+2], o.weight[b])
+		if twisted {
+			_give_around(g, _lines(g, p, 0), p, 0, w.speed[3*j], _spot(w.twist, 9*j), faces, weights)
+			_give_around(g, _lines(g, p, 1), p, 1, w.speed[3*j+1], _spot(w.twist, 9*j+3), faces, weights)
+			_give_around(g, _lines(g, p, 2), p, 2, w.speed[3*j+2], _spot(w.twist, 9*j+6), faces, weights)
+		} else {
+			// linear along the normal of the face, the same along the other two
+			for a in 0..3 {
+				let k = a==0 ? c.x : a==1 ? c.y : c.z
+				let v = w.speed[3*j+a]
+				let f = w.place[3*j+a]-real.whole(zero, k)
+				if k+1<_size(g, a) { _give(faces, weights, 3*i+a, v, f) }
+				if k>0 { _give(faces, weights, 3*(i-_stride(g, a))+a, v, one-f) }
 			}
 		}
 	}
@@ -190,63 +206,57 @@ fn step[T: real.Real](w: Water[T], g: Grid, out: Work[T], rounds: int) -> bool {
 		if zero<weights[i] { faces[i] = faces[i]/weights[i] }
 	}
 	_press(w, g, out, rounds)
-	let to = [zero, zero, zero]
-	let speed = [zero, zero, zero]
+	let calm = real.ratio(one, 1, 20) // 95 % FLIP and 5 % PIC, that calms
 	for j in 0..len(w.place)/3 {
-		let i = _cell(g, w.place, 3*j, part)
-		for a in 0..3 {
-			var v = zero
-			if twisted {
-				let row = 9*j+3*a
-				var x = zero
-				var y = zero
-				var z = zero
-				for b in 0.._around(o, g, w.place, 3*j, a) {
-					let k = o.cell[b]
-					let face = faces[3*k+a]+gained(g, out.pressure, k, a, w.pull[a])
-					v = v+face*o.weight[b]
-					// the slopes of the same lines give all nine numbers back
-					x = x+face*o.change[3*b]
-					y = y+face*o.change[3*b+1]
-					z = z+face*o.change[3*b+2]
-				}
-				w.twist[row] = x
-				w.twist[row+1] = y
-				w.twist[row+2] = z
-			} else {
-				let c = _coord(g, i, a)
-				let f = part[a]
+		let p = Spot { x: w.place[3*j], y: w.place[3*j+1], z: w.place[3*j+2] }
+		if twisted {
+			for a in 0..3 {
+				let t = _take_around(g, _lines(g, p, a), a, w.pull[a], faces, out.pressure)
+				w.twist[9*j+3*a] = t.turn.x
+				w.twist[9*j+3*a+1] = t.turn.y
+				w.twist[9*j+3*a+2] = t.turn.z
+				_move(w, 3*j+a, a, t.v)
+			}
+		} else {
+			let c = Cell { x: int(real.cut(p.x)), y: int(real.cut(p.y)), z: int(real.cut(p.z)) }
+			let i = c.x+c.y*g.row+c.z*g.floor
+			for a in 0..3 {
+				let k = a==0 ? c.x : a==1 ? c.y : c.z
 				let old = w.speed[3*j+a]
+				let f = w.place[3*j+a]-real.whole(zero, k)
 				var before = zero
 				var gain = zero
-				if c+1<g.size[a] {
+				if k+1<_size(g, a) {
 					before = before+faces[3*i+a]*f
 					gain = gain+gained(g, out.pressure, i, a, w.pull[a])*f
 				}
-				if c>0 {
-					let k = i-g.stride[a]
-					before = before+faces[3*k+a]*(one-f)
-					gain = gain+gained(g, out.pressure, k, a, w.pull[a])*(one-f)
+				if k>0 {
+					let n = i-_stride(g, a)
+					before = before+faces[3*n+a]*(one-f)
+					gain = gain+gained(g, out.pressure, n, a, w.pull[a])*(one-f)
 				}
-				v = old+(gain+(before-old)*real.ratio(one, 1, 20)) // 95 % FLIP and 5 % PIC, that calms
+				let speed = old+(gain+(before-old)*calm)
+				let to = w.place[3*j+a]+speed*w.dt
+				let low = w.low[a]
+				let high = w.high[a]
+				let held = to<low ? low : to
+				w.place[3*j+a] = high<held ? high : held
+				w.speed[3*j+a] = to<low||high<to ? zero : speed
 			}
-			to[a] = w.place[3*j+a]+v*w.dt
-			if to[a]<w.low[a] {
-				to[a] = w.low[a]
-				v = zero
-			}
-			if w.high[a]<to[a] {
-				to[a] = w.high[a]
-				v = zero
-			}
-			speed[a] = v
-		}
-		for a in 0..3 {
-			w.place[3*j+a] = to[a]
-			w.speed[3*j+a] = speed[a]
 		}
 	}
 	return true
+}
+
+// Moves number k of the places, on an axis, with the speed v; a wall stops it.
+fn _move[T: real.Real](w: Water[T], k, axis: int, v: T) {
+	let to = w.place[k]+v*w.dt
+	let low = w.low[axis]
+	let high = w.high[axis]
+	let stopped = to<low||high<to
+	let held = to<low ? low : to
+	w.place[k] = high<held ? high : held
+	w.speed[k] = stopped ? real.whole(v, 0) : v
 }
 
 fn _give[T: real.Real](faces, weights: [T], k: int, v, weight: T) {
@@ -255,36 +265,34 @@ fn _give[T: real.Real](faces, weights: [T], k: int, v, weight: T) {
 }
 
 // What gravity and the pressure add to the speed on the high face of cell i.
-fn gained[T: real.Real](g: Grid, pressure: [T], i, a: int, pull: T) -> T = pull+(pressure[i]-pressure[i+g.stride[a]])
+fn gained[T: real.Real](g: Grid, pressure: [T], i, a: int, pull: T) -> T = pull+(pressure[i]-pressure[i+_stride(g, a)])
 
 // The pressure that lets as much water into a wet cell as out of it: damped Jacobi. A dry cell has the pressure of the air, 0.
 fn _press[T: real.Real](w: Water[T], g: Grid, out: Work[T], rounds: int) {
 	let zero = real.whole(w.dt, 0)
-	let two = real.whole(w.dt, 2)
-	let three = real.whole(w.dt, 3)
 	let faces = out.faces
-	let nx = g.stride[1]
-	let floor = g.stride[2]
+	let nx = g.row
+	let floor = g.floor
 	// what gravity and the old speed bring in is the same in every round; of each wet cell its number, its open sides as bits, and flows
 	let wet: [int] = []
 	let sides: [int] = []
 	let flows: [T] = []
-	let many: [T] = []
+	let many: [int] = []
 	for i in 0..g.many {
 		if out.wet[i]==0 { continue }
 		var open = 0
 		var n = 0
 		for a in 0..3 {
 			let c = _coord(g, i, a)
-			let up = c+1<g.size[a]
+			let up = c+1<_size(g, a)
 			let down = c>0
 			push(flows, up ? faces[3*i+a]+w.pull[a] : zero)
-			push(flows, down ? faces[3*(i-g.stride[a])+a]+w.pull[a] : zero)
+			push(flows, down ? faces[3*(i-_stride(g, a))+a]+w.pull[a] : zero)
 			open |= (up ? 1 : 0)<<2*a|(down ? 2 : 0)<<2*a
 			n += (up ? 1 : 0)+(down ? 1 : 0)
 		}
 		push(wet, i)
-		push(many, real.whole(zero, max(n, 1)))
+		push(many, n)
 		push(sides, open)
 	}
 	var now = array(g.many, zero)
@@ -293,6 +301,12 @@ fn _press[T: real.Real](w: Water[T], g: Grid, out: Work[T], rounds: int) {
 		for k in 0..len(wet) {
 			let i = wet[k]
 			let open = sides[k]
+			if open==63 {
+				let along = now[i+1]-flows[6*k]+(now[i-1]+flows[6*k+1])+(now[i+nx]-flows[6*k+2])+(now[i-nx]+flows[6*k+3])
+				let rest = along+(now[i+floor]-flows[6*k+4])+(now[i-floor]+flows[6*k+5])
+				next[i] = real.part(now[i]+real.times(real.part(rest, 6), 2), 3)
+				continue
+			}
 			var rest = zero
 			if open&1!=0 { rest = rest+(now[i+1]-flows[6*k]) }
 			if open&2!=0 { rest = rest+(now[i-1]+flows[6*k+1]) }
@@ -300,7 +314,7 @@ fn _press[T: real.Real](w: Water[T], g: Grid, out: Work[T], rounds: int) {
 			if open&8!=0 { rest = rest+(now[i-nx]+flows[6*k+3]) }
 			if open&16!=0 { rest = rest+(now[i+floor]-flows[6*k+4]) }
 			if open&32!=0 { rest = rest+(now[i-floor]+flows[6*k+5]) }
-			next[i] = open==0 ? zero : (now[i]+rest/many[k]*two)/three
+			next[i] = open==0 ? zero : real.part(now[i]+real.times(real.part(rest, many[k]), 2), 3)
 		}
 		let t = now
 		now = next

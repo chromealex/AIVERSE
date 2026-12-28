@@ -264,23 +264,26 @@ fn load[T: real.Real](list: [T], out: int, body: [T], b: int, wind, pull: space.
 	put(list, out+6, capped(space.plus(push, weighs), 10000000))
 }
 
-// Carries light things for `dt` seconds, six numbers each: place, speed. `body` has mass, area and drag of each. Drag brings the speed
-// near that of the wind, never past it.
-fn carry[T: real.Real](things: [T], body, wind, pull: [T], dt: T) {
+struct Motion[T] {
+	place, speed: space.Three[T]
+}
+
+// A light thing in the wind after `dt` seconds. Drag brings its speed near that of the wind, never past it.
+fn moved[T: real.Real](place, speed: space.Three[T], mass, area, drag: T, wind, pull: space.Three[T], dt: T) -> Motion[T] {
 	let zero = real.whole(dt, 0)
-	let one = real.whole(dt, 1)
-	let least = real.ratio(zero, 1, 100)
-	let air = real.ratio(zero, 1225, 2000)
-	for i in 0..len(things)/6 {
-		var speed = point(things, 6*i+3)
-		let rush = space.gap(point(wind, 3*i), speed)
-		let k = air*body[3*i+2]*body[3*i+1]/real.most(body[3*i], least)
-		let share = real.within(k*long_of(rush)*dt, zero, one)
-		speed = space.plus(speed, space.scaled(rush, share))
-		speed = capped(space.plus(speed, space.scaled(point(pull, 3*i), dt)), 120)
-		put(things, 6*i, space.plus(point(things, 6*i), space.scaled(speed, dt)))
-		put(things, 6*i+3, speed)
-	}
+	let rush = space.gap(wind, speed)
+	let k = real.ratio(zero, 1225, 2000)*drag*area/real.most(mass, real.ratio(zero, 1, 100))
+	let share = real.within(k*long_of(rush)*dt, zero, real.whole(zero, 1))
+	let near = space.plus(speed, space.scaled(rush, share))
+	let next = capped(space.plus(near, space.scaled(pull, dt)), 120)
+	return Motion { place: space.plus(place, space.scaled(next, dt)), speed: next }
+}
+
+// The same in a list, with the place at `p`, the speed at `v` and the wind and gravity of thing `i`.
+fn carry[T: real.Real](list: [T], p, v: int, mass, area, drag: T, wind, pull: [T], i: int, dt: T) {
+	let m = moved(point(list, p), point(list, v), mass, area, drag, point(wind, 3*i), point(pull, 3*i), dt)
+	put(list, p, m.place)
+	put(list, v, m.speed)
 }
 
 fn _n(v: long) -> real.Fix = real.Fix { raw: v*65536 }

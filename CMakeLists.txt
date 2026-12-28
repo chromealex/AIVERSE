@@ -1194,10 +1194,10 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/apps/server/GameData.cpp")
 endif()
 
 # SYNAPSE: on-device neural inference (ONNX reader, planner, CPU reference kernels; GPU twins in GpuNeural.h).
-add_library(nemi_neural STATIC engine/neural/OnnxReader.cpp engine/neural/NeuralSession.cpp engine/neural/NeuralDataset.cpp engine/neural/NeuralImage.cpp)
+add_library(nemi_neural STATIC engine/neural/OnnxReader.cpp engine/neural/NeuralRow.cpp engine/neural/NeuralSession.cpp engine/neural/NeuralDataset.cpp engine/neural/NeuralImage.cpp)
 target_include_directories(nemi_neural PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(nemi_neural PUBLIC cxx_std_20)
-target_link_libraries(nemi_neural PUBLIC Threads::Threads)   # SessionOptions::workers (engine/core/WorkerPool.h)
+target_link_libraries(nemi_neural PUBLIC nemi_fledge Threads::Threads)   # SessionOptions::workers (engine/core/WorkerPool.h)
 add_library(NEMI::neural ALIAS nemi_neural)
 if(EMSCRIPTEN AND NOT NEMI_WEB_EXCEPTIONS STREQUAL "wasm")
     # The ONNX reader and the planner report bad or unsupported models through exceptions caught at the API boundary

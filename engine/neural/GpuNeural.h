@@ -1,4 +1,4 @@
-// SYNAPSE (engine/neural): GPU twin of the float neural-network kernels (NeuralOps.h), one kernel body per kernel
+// SYNAPSE (engine/neural): GPU twin of the float neural-network kernels (engine/fledge/neural.fdg), one kernel body per kernel
 // kind for Vulkan / OpenGL ES 3.1 / Metal through the shared RHI compute path (engine/spatial/GpuComputeKernel.h).
 //
 // Every kernel computes one output element per thread with the same formula and the same sequential order of
@@ -6,7 +6,7 @@
 // (activations, read-write), addressed by StepParams::slot exactly like the CPU StepMemory. Kernels with more output
 // elements than one dispatch allows run as several dispatches with a base index.
 //
-// Integer kernels (Quantize, QMatMul, QConv; NeuralQuant.h): integer accumulation and requantization (GLSL builds the
+// Integer kernels (Quantize, QMatMul, QConv): integer accumulation and requantization (GLSL builds the
 // 64-bit product with imulExtended / uaddCarry, Metal uses long) and one rounded float multiply: BitExact.
 // Float kernels check: Tolerance (float32; GPU exp / tanh / pow and fused multiply-add differ from the C library). Fixture
 // tests/render/compute_gpu_neural_fixture.h: every kernel kind and the fixture models are compared element by element,
