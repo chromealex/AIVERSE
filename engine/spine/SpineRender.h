@@ -1,5 +1,5 @@
 // Spine rendering through the RHI (gfx::Device): draws a Skeleton's DrawList with premultiplied
-// alpha, one pipeline per blend family, GLSL + MSL (SpineShaders.h). Presentation only.
+// alpha, one pipeline per blend family, one shader (engine/compute/shaders/flat_quads.fdg). Presentation only.
 //
 // Blend modes (premultiplied, as the Spine runtimes): normal = ONE, 1-srcA; additive = the same
 // pipeline with alpha written as 0; multiply = dst * (src + 1 - srcA) through BlendMode::Multiply;

@@ -17,12 +17,12 @@
 #include <stdexcept>
 #include <utility>
 #include "../../platform/Platform.h"
-#include "GameTerrainShaders.h"
+#include "GameTerrainProgram.h"
+#include "engine/render/SunShadowSampling.h"
 #include "GameTerrainSamplerBudget.h"
 #include "GameTerrainSurface.h"
 #include "engine/render/RtScene.h"
 #include "engine/render/SunShadowCasterPages.h"
-#include "engine/render/SunShadowSamplingShaders.h"
 #include "engine/world/NereidWaterManifest.h"
 
 namespace nemi::game {
@@ -1691,17 +1691,12 @@ gfx::PipelineHandle TerrainRenderer::pipeline(gfx::Device& dev, int variant, boo
         const int slot = compactGi ? 12 : (dynamicGi ? 6 : 0) + dbase + tier;
         if (pipes_[slot].valid()) return pipes_[slot];
         if (shaderFailed_[slot]) continue;
-        const std::string def = "#define TERRAIN_TIER " + std::to_string(tier) +
-            "\n#define TERRAIN_DETAIL " + std::to_string(dbase ? 1 : 0) +
-            (dynamicGi ? "\n#define DYNAMIC_GI 1\n#define DYNAMIC_GI_TERRAIN 1" : "") +
-            (compactGi ? "\n#define DYNAMIC_GI_TERRAIN_COMPACT 1" : "") +
-            "\n#define TERRAIN_GL_NORMAL_ATLAS " +
-            std::to_string(layerNormalAtlas_.valid() && dev.info().backend ==
-                           gfx::Backend::GL33 ? 1 : 0) +
-            "\n#define TERRAIN_DETAIL_SHARED_UNITS " + (detailSharesUnits() ? "1" : "0") + "\n";
-        const std::string vs = def + shaders::kTerrainVS, fs = def + shaders::kTerrainFS, msl = def + shaders::kTerrainMSL;
+        const bool shared = dbase != 0 && detailSharesUnits();
+        if (shared && tier > 1) continue; // its textures take the unit of the relief of cliffs
+        const render::Program text = terrainProgram({.tier = tier, .detail = dbase != 0, .sharedUnits = shared,
+            .normalAtlas = layerNormalAtlas_.valid() && dev.info().backend == gfx::Backend::GL33, .bounce = dynamicGi, .compact = compactGi});
         gfx::ShaderDesc sd;
-        sd.glslVertex = vs.c_str(); sd.glslFragment = fs.c_str(); sd.msl = msl.c_str();
+        sd.glslVertex = text.vertex.c_str(); sd.glslFragment = text.fragment.c_str(); sd.msl = text.metal.c_str();
         sd.uniformSlots = dynamicGi ? 7 : 4;
         sd.textureSlots = compactGi ? 16 : dynamicGi ? 22 : 21;
         sd.label = dynamicGi ? "terrain + dynamic GI" : "terrain";   // tex18: height field (traced shadows); U3 + tex19/20: baked lightmap
@@ -1744,12 +1739,9 @@ gfx::PipelineHandle TerrainRenderer::sunVsmTerrainReceiverPipeline(gfx::Device& 
     const size_t slot=size_t(ordinarySlot)+(split?6:0);
     if(sunVsmTerrainAttempted_[slot])return sunVsmTerrainPipes_[slot];
     sunVsmTerrainAttempted_[slot]=true;
-    const std::string def="#define TERRAIN_TIER "+std::to_string(ordinarySlot%3)+
-        "\n#define TERRAIN_DETAIL "+std::to_string(ordinarySlot>=3?1:0)+"\n#define TERRAIN_GL_NORMAL_ATLAS 0\n";
-    std::string vs=def+shaders::kTerrainVS,fs=def+shaders::kTerrainFS,msl=def+shaders::kTerrainMSL;
-    if(!sun_vsm_sampling_shader::injectTerrainReceiverVariant(vs,fs,msl,split))return {};
+    const render::Program text=terrainProgram({.tier=ordinarySlot%3,.detail=ordinarySlot>=3,.pages=true,.splitPages=split});
     gfx::ShaderDesc sd;
-    sd.glslVertex=vs.c_str();sd.glslFragment=fs.c_str();sd.msl=msl.c_str();
+    sd.glslVertex=text.vertex.c_str();sd.glslFragment=text.fragment.c_str();sd.msl=text.metal.c_str();
     sd.uniformSlots=4;sd.textureSlots=(split?kSunVsmDynamicTableSlot:kSunVsmPageTableSlot)+1;
     sd.requireLinkedProgram=true;sd.label="native terrain sun VSM receiver";
     auto& shader=sunVsmTerrainShaders_[slot];shader=dev.createShader(sd);
@@ -1947,27 +1939,15 @@ TerrainRenderer::prepareFrameVisible(
         const int slot=singleCompare?singleCompareSlot:dbase+tier;
         if(pipes_[slot].valid())break;
         if(shaderFailed_[slot])continue;
-        const std::string def="#define TERRAIN_TIER "+
-            std::to_string(tier)+"\n#define TERRAIN_DETAIL "+
-            std::to_string(detailOn_?1:0)+"\n#define TERRAIN_DETAIL_SHARED_UNITS "+
-            (detailSharesUnits()?"1":"0")+"\n"+
-            (singleCompare?"#define NEMI_MOBILE_SINGLE_COMPARE 1\n":"")+
-            (dynamicGi?"#define DYNAMIC_GI 1\n#define DYNAMIC_GI_TERRAIN 1\n":"")+
-            (compactGi?"#define DYNAMIC_GI_TERRAIN_COMPACT 1\n":"")+
-            // Same define as pipeline(): GLSL ES (ANGLE / WebGL) rejects an undefined
-            // identifier in #if, so the staged build failed on every WebGL device.
-            "#define TERRAIN_GL_NORMAL_ATLAS "+
-            std::string(layerNormalAtlas_.valid() &&
-                dev_->info().backend==gfx::Backend::GL33?"1":"0")+"\n";
-        const std::string vs=def+shaders::kTerrainVS;
-        const std::string fs=def+shaders::kTerrainFS;
-        const std::string msl=def+shaders::kTerrainMSL;
+        const render::Program text=terrainProgram({.tier=tier,.detail=detailOn_,.sharedUnits=detailOn_&&detailSharesUnits(),
+            .normalAtlas=layerNormalAtlas_.valid()&&dev_->info().backend==gfx::Backend::GL33,.bounce=dynamicGi,.compact=compactGi,
+            .singleCompare=singleCompare});
         const bool borrowedShader=shaders_[slot].valid();
         if(!borrowedShader) {
             gfx::ShaderDesc sd;
-            sd.glslVertex=vs.c_str();
-            sd.glslFragment=fs.c_str();
-            sd.msl=msl.c_str();
+            sd.glslVertex=text.vertex.c_str();
+            sd.glslFragment=text.fragment.c_str();
+            sd.msl=text.metal.c_str();
             sd.uniformSlots=dynamicGi?7:4;
             sd.textureSlots=compactGi?16:dynamicGi?22:21;
             sd.label="terrain staged pipeline";

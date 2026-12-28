@@ -1,0 +1,156 @@
+// The moving surface of the NEREID sea (engine/render/NereidSeaWaves.h): the waves of five bands at a moment, their transform into
+// heights and slopes, and the levels of the sheets. The bands lie side by side; a band has as many points as the pictures are high.
+// shaders.py: program moment = screen moment_fragment
+// shaders.py: program turn = screen turn_fragment
+// shaders.py: program band = screen band_fragment
+// shaders.py: program level_two = screen level_two_fragment
+// shaders.py: program level_one = screen level_one_fragment
+// shaders.py: program shrink = screen shrink_fragment
+
+struct Moment {
+	bands: [vec4; 5] // wave length of the band, cosine and sine of its turn, scale
+	more: [vec4; 5] // scale of the slopes
+	at: vec4 // seconds, gravity, 2 pi over the shortest wave, seconds since the last moment
+}
+
+struct Two {
+	@location(0) a: vec4
+	@location(1) b: vec4
+}
+
+struct Four {
+	@location(0) a: vec4
+	@location(1) b: vec4
+	@location(2) c: vec4
+	@location(3) d: vec4
+}
+
+struct Corner {
+	@builtin(position) position: vec4
+}
+
+@vertex
+fn screen(@builtin(vertex_index) i: int) -> Corner {
+	return Corner { position: vec4(float((i<<1)&2)*2.0-1.0, float(i&2)*2.0-1.0, 0.0, 1.0) }
+}
+
+fn times_i(v: vec2) -> vec2 { return vec2(-v.y, v.x) }
+
+// The spectrum at a moment: height, the sideways way of the water and their slopes, two real fields in a complex one.
+@fragment
+fn moment_fragment(@builtin(position) at: vec4, @slot(0) m: Moment, @slot(0) spectrum: texture2d) -> Two {
+	let p = ivec2(at.xy)
+	let side = size(spectrum).y
+	let i = p.x/side
+	let c = ivec2(p.x%side, p.y)
+	let g = m.bands[i]
+	let n = vec2(float(select(c.x-side, c.x, c.x<side/2)), float(select(c.y-side, c.y, c.y<side/2)))*6.2831855/g.x
+	let k = vec2(g.y*n.x-g.z*n.y, g.z*n.x+g.y*n.y)
+	let l = length(k)
+	if l<=0.0 { return Two { a: vec4(0.0), b: vec4(0.0) } }
+	let h = load(spectrum, p)
+	let pace = floor(sqrt(m.at.y*l*(1.0+l*l/(m.at.z*m.at.z)))/0.0061359233+0.5)
+	let w = 6.2831855*fract(pace*(m.at.x/1024.0))
+	let cs = cos(w)
+	let sn = sin(w)
+	let f = m.more[i].x
+	let z = vec2(h.x*cs+h.y*sn, h.y*cs-h.x*sn)+vec2(h.z*cs-h.w*sn, h.w*cs+h.z*sn)
+	let iz = times_i(z)
+	return Two {
+		a: vec4(z+times_i(iz*k.x/l), iz*k.y/l+times_i(iz*k.x*f)),
+		b: vec4(iz*k.y+times_i(-z*k.x*k.x/l), -z*k.y*k.y/l+times_i(-z*k.x*k.y/l))*f,
+	}
+}
+
+fn turned(v: vec4, w: vec2) -> vec4 { return vec4(v.x*w.x-v.y*w.y, v.x*w.y+v.y*w.x, v.z*w.x-v.w*w.y, v.z*w.y+v.w*w.x) }
+
+// One step of the transform (Stockham) by two or by four, all bands side by side. step: points done, 1: down, by how many.
+@fragment
+fn turn_fragment(@builtin(position) at: vec4, @slot(0) step: ivec4, @slot(0) first: texture2d, @slot(1) second: texture2d) -> Two {
+	let p = ivec2(at.xy)
+	let side = size(first).y
+	let h = step.x
+	let n = step.z*h
+	let down = step.y>0
+	let x = select(p.x%side, p.y, down)
+	let base = p.x-p.x%side
+	let j = (x/n)*h+x%h
+	let g = 6.2831855*float(x%n)/float(n)
+	var a = vec4(0.0)
+	var b = vec4(0.0)
+	for r in 0..step.z {
+		let i = j+r*(side/step.z)
+		let s = select(ivec2(base+i, p.y), ivec2(p.x, i), down)
+		let w = vec2(cos(g*float(r)), sin(g*float(r)))
+		a += turned(load(first, s), w)
+		b += turned(load(second, s), w)
+	}
+	return Two { a: a, b: b }
+}
+
+// A band by itself: the way of the water and foam; slopes and their squares, whose mean over a pixel says how rough it is.
+@fragment
+fn band_fragment(@builtin(position) at: vec4, @slot(0) m: Moment, @slot(0) first: texture2d, @slot(1) second: texture2d, @slot(2) before: texture2d) -> Two {
+	let p = ivec2(at.xy)
+	let i = p.x/size(first).y
+	let k = 1.0/m.bands[i].w
+	let f = k/m.more[i].x
+	let one = load(first, p)*vec4(k, k, k, f)
+	let two = load(second, p)*f
+	let xx = 1.0+two.y
+	let yy = 1.0+two.z
+	let packed = xx*yy-two.w*two.w // below 1 where the water is pushed together
+	var fold = -9.0
+	var lasts = 1.2
+	if i==0 {
+		fold = 0.62
+		lasts = 5.0
+	} else if i==1 {
+		fold = 0.50
+		lasts = 3.2
+	} else if i==2 { fold = 0.38 }
+	let foam = clamp((fold-packed)*2.6, 0.0, 1.0)
+	let old = load(before, p).w
+	let s = vec2(one.w/max(xx, 0.35), two.x/max(yy, 0.35))
+	return Two { a: vec4(one.y, one.z, one.x, max(foam, old*exp(-m.at.w/lasts))), b: vec4(s, s*s) }
+}
+
+// A level of the sheets: the mean of what lies under its point. which: two bands, level, how much smaller the source is.
+fn mean(band: int, which: ivec4, p: ivec2, first, second: texture2d, smooth_first, smooth_second: sampler) -> Two {
+	let side = size(first).y
+	let from = ivec2(band*side, 0)
+	if which.z==0 { return Two { a: load(first, p+from), b: load(second, p+from) } }
+	let k = (1<<which.z)>>1
+	let z = 1.0/vec2(float(side)*5.0, float(side))
+	let corner = p*(1<<which.z)+from
+	var a = vec4(0.0)
+	var b = vec4(0.0)
+	for j in 0..k {
+		for i in 0..k {
+			let u = (vec2(corner+ivec2(i, j)*2)+1.0)*z
+			a += sample_level(first, smooth_first, u, 0.0)
+			b += sample_level(second, smooth_second, u, 0.0)
+		}
+	}
+	return Two { a: a/float(k*k), b: b/float(k*k) }
+}
+
+// Two bands in a pass, the last one alone.
+@fragment
+fn level_two_fragment(@builtin(position) at: vec4, @slot(0) which: ivec4, @slot(0) first: texture2d, @slot(1) second: texture2d, @slot(0) smooth_first: sampler, @slot(1) smooth_second: sampler) -> Four {
+	let p = ivec2(at.xy)
+	let x = mean(which.x, which, p, first, second, smooth_first, smooth_second)
+	let y = mean(which.y, which, p, first, second, smooth_first, smooth_second)
+	return Four { a: x.a, b: x.b, c: y.a, d: y.b }
+}
+
+@fragment
+fn level_one_fragment(@builtin(position) at: vec4, @slot(0) which: ivec4, @slot(0) first: texture2d, @slot(1) second: texture2d, @slot(0) smooth_first: sampler, @slot(1) smooth_second: sampler) -> Two {
+	return mean(which.x, which, ivec2(at.xy), first, second, smooth_first, smooth_second)
+}
+
+// All bands at once, an eighth of the size.
+@fragment
+fn shrink_fragment(@builtin(position) at: vec4, @slot(0) which: ivec4, @slot(0) first: texture2d, @slot(1) second: texture2d, @slot(0) smooth_first: sampler, @slot(1) smooth_second: sampler) -> Two {
+	return mean(0, which, ivec2(at.xy), first, second, smooth_first, smooth_second)
+}

@@ -1,6 +1,6 @@
 #pragma once
 #include "engine/render/Renderer3D.h"
-#include "engine/view/game/GameTerrainShaders.h"
+#include "engine/view/game/GameTerrainProgram.h"
 namespace nemi::test {
 // Real production terrain shader and vertex ABI, with an asset-free receiver.
 struct TerrainGiReceiver {
@@ -20,12 +20,8 @@ struct TerrainGiReceiver {
         for(int i=0;i<4;++i) {
             const bool gi=i>=2;
             const int tier=compact || (i%2)==0 ? 0:2;
-            const std::string def="#define TERRAIN_TIER "+std::to_string(tier)+
-                "\n#define TERRAIN_DETAIL 0\n#define TERRAIN_GL_NORMAL_ATLAS 0\n"+
-                (gi?"#define DYNAMIC_GI 1\n#define DYNAMIC_GI_TERRAIN 1\n":"")+
-                (gi&&compact?"#define DYNAMIC_GI_TERRAIN_COMPACT 1\n":"");
-            const auto vs=def+game::shaders::kTerrainVS,fs=def+game::shaders::kTerrainFS,msl=def+game::shaders::kTerrainMSL;
-            gfx::ShaderDesc shader;shader.glslVertex=vs.c_str();shader.glslFragment=fs.c_str();shader.msl=msl.c_str();
+            const render::Program text=game::terrainProgram({.tier=tier,.bounce=gi,.compact=gi&&compact});
+            gfx::ShaderDesc shader;shader.glslVertex=text.vertex.c_str();shader.glslFragment=text.fragment.c_str();shader.msl=text.metal.c_str();
             shader.uniformSlots=gi?7:4;shader.textureSlots=compact?16:gi?22:21;shader.label="terrain GI acceptance";
             shaders[i]=d.createShader(shader);if(!shaders[i].valid())return false;
             gfx::PipelineDesc p;p.shader=shaders[i];p.stride=sizeof(Vertex);p.attrCount=4;p.cull=gfx::CullMode::None;

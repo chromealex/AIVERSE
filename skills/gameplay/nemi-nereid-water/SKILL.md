@@ -439,7 +439,7 @@ keys, limits and files: `docs/nereid/spectral-sea.md`. `WorldScene` and `GameVie
 instead of the wave mesh; other bodies keep theirs. A native world without procedural terrain gives ground heights by
 `WorldScene::setNereidSeaBed`. Presentation only: buoyancy rides `WaterWaveComponent`, never `NereidSeaScene::heightAt`.
 Do not add a second fog or underwater filter for that body: it draws its own water before the eye. Extend the shared shaders in
-`engine/render/NereidSea.h`, one GLSL body for every backend (`PortableShader.h`); never fork them in a game.
+`engine/render/NereidSea.h`, one Fledge text for every backend (`engine/render/shaders/sea_*.fdg`); never fork them in a game.
 
 ## Stage 26/27 — ocean tile waves and universal waterfalls
 

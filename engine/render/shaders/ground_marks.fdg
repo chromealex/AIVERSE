@@ -1,0 +1,57 @@
+// What lies on the ground of a game (engine/view/game/GameGroundFx.h): borders, roads, marks. It is lit like the ground, can have a
+// picture that repeats over the world, and can glow in waves.
+// shaders.py: switch hardware_shadow NEMI_HW_SHADOW
+// shaders.py: switch no_light_grid NEMI_NO_LIGHT_GRID
+
+use colour
+use lamp_light
+use scene
+use sun_shadow
+
+struct Mark {
+	colour: vec4
+	look: vec4 // 1: there is a picture, metres for one repeat, seconds, how strong the waves are
+	light: vec4 // glow, shine, how much of the picture, 1: shadows fall on it
+	place: vec4 // of the picture in its texture: corner, size
+}
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) n: vec3
+	@location(1) place: vec3
+	@location(2) colour: vec4
+}
+
+@vertex
+fn vs_main(@location(0) place: vec3, @location(1) n: vec3, @location(2) paint: vec4, @slot(1) frame: scene.Frame) -> Corner {
+	return Corner { position: frame.view_projection*vec4(place, 1.0), n: n, place: place, colour: paint }
+}
+
+@fragment
+fn fs_main(corner: Corner, @slot(0) mark: Mark, @slot(1) frame: scene.Frame, @slot(2) @uniform(83) lamps: [vec4], @slot(0) sun_map: texture2d, @slot(0) sun_sampler: sampler, @slot(1) light_map: texture2d, @slot(1) light_sampler: sampler, @slot(2) picture: texture2d, @slot(2) picture_sampler: sampler) -> vec4 {
+	let n = normalize(corner.n)
+	let place = corner.place
+	var painted = mark.colour*corner.colour
+	if mark.look.x>0.5 {
+		let a = abs(n)
+		let side = select(place.xy, place.zy, a.x>a.z)
+		let at = select(side, place.xz, a.y>0.6)
+		let t = sample(picture, picture_sampler, mark.place.xy+fract(at/mark.look.y)*mark.place.zw)
+		painted = painted*mix(vec4(1.0), t, mark.light.z)
+	}
+	let base = colour.decode(painted.rgb)
+	let to_sun = normalize(frame.sun.xyz)
+	let to_eye = frame.eye.xyz-place
+	let eye = normalize(to_eye)
+	let facing = max(dot(n, to_sun), 0.0)
+	let at = sun_shadow.sun_place(frame, place, n, false)
+	var lit = 1.0
+	if facing>0.0&&mark.light.w>0.5 { lit = sun_shadow.sun_light(frame, sun_map, sun_sampler, at, corner.position.xy, 0.0, false) }
+	let sun = colour.decode(frame.sun_colour.rgb)*frame.sun.w
+	let around = mix(colour.decode(frame.ground.rgb), colour.decode(frame.sky.rgb), n.y*0.5+0.5)
+	let shine = pow(max(dot(n, normalize(to_sun+eye)), 0.0), 40.0)*mark.light.y
+	let wave = 1.0+mark.look.w*sin(mark.look.z*2.6-(place.x+place.z)*0.7)
+	let light = around+sun*facing*lit+lamp_light.simple_light(lamps, light_map, light_sampler, place, n, eye, mark.light.y)+mark.light.x*wave
+	let c = scene.fogged(base*light+sun*shine*lit, colour.decode(frame.fog.rgb), frame.fog.w, length(to_eye))
+	return vec4(colour.encode(colour.tone(c, frame.sky.w>0.5)), painted.a)
+}

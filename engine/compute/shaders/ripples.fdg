@@ -1,0 +1,100 @@
+// Rings on water for each piece of it (engine/render/NereidRippleGpuCull.h, NereidRippleGpuSelection.h): which of up to 16 rings can
+// be seen there, and which of all rings are the nearest. The answer goes to the fragment shader as a picture of half floats.
+
+struct Piece {
+	bounds: vec4 // least x and z, largest x and z, from the eye
+	range: uvec4 // first ring, rings, 1: they can be left out
+}
+
+struct Ring {
+	ring: vec4 // x, z, radius, height
+	shape: vec4 // w: 1 for the wake of a body, which is no circle
+	body: uvec4 // the id of the water in two halves
+}
+
+struct Question {
+	bounds: vec4
+	body_budget: uvec4 // id of the water in two halves, how many rings, 1: it is valid
+}
+
+fn ring_part(rings: texture2d, ring, part: u32) -> vec4 {
+	let t = ring*2+part
+	return load(rings, ivec2(int(t%256), int(t/256)))
+}
+
+fn within(v: vec4, limit: float) -> bool { return abs(v.x)<=limit&&abs(v.y)<=limit&&abs(v.z)<=limit&&abs(v.w)<=limit }
+
+// Four bits in each lane, which a half float keeps.
+@compute(64)
+fn seen(@builtin(global_invocation_id) id: uvec3, pieces: [Piece], rings: texture2d, @format(rgba16float) out: image2d, info: uvec4) {
+	let i = id.x
+	if i>=info.x { return }
+	let bounds = pieces[i].bounds
+	let range = pieces[i].range
+	var mask = u32(0)
+	for k in 0..int(min(range.y, 16)) {
+		var keep = true
+		let ring = range.x+u32(k)
+		if range.z!=u32(0)&&ring<info.y {
+			let r = ring_part(rings, ring, 0)
+			let shape = ring_part(rings, ring, 1)
+			if shape.w<=0.5&&r.z>=0.0&&r.z<=1000.0&&within(vec4(r.xy, 0.0, 0.0), 100000.0)&&within(bounds, 100000.0) {
+				let near = max(max(bounds.xy-r.xy, r.xy-bounds.zw), vec2(0.0))
+				let far = max(abs(bounds.xy-r.xy), abs(bounds.zw-r.xy))
+				// 16 m from the ring its height is exp(-512), no float32 anymore. One metre more for rounding.
+				let outer = r.z+17.0
+				let inner = max(0.0, r.z-17.0)
+				keep = !(dot(near, near)>outer*outer||(inner>0.0&&dot(far, far)<inner*inner))
+			}
+		}
+		if keep { mask |= u32(1)<<k }
+	}
+	store(out, ivec2(int(i%64), int(i/64)), vec4(float(mask&15), float((mask>>4)&15), float((mask>>8)&15), float((mask>>12)&15)))
+}
+
+// Up to 16 rings of the same water, those first whose crest is nearest to the middle; the first of two that are as near. Four
+// pixels for each question with the number of the ring plus 1, or 0.
+@compute(64)
+fn nearest(@builtin(global_invocation_id) id: uvec3, rings: [Ring], questions: [Question], @format(rgba16float) out: image2d, info: uvec4) {
+	let row = id.x
+	if row>=info.x { return }
+	let q = questions[row]
+	var ids = array(16, u32(0))
+	var scores = array(16, float(340282300000000000000000000000000000000.0))
+	let budget = int(min(q.body_budget.z, 16))
+	if q.body_budget.w!=u32(0)&&budget>0 {
+		let low = q.bounds.xy
+		let high = q.bounds.zw
+		let middle = (low+high)*0.5
+		for i in 0..int(min(info.y, 256)) {
+			let e = rings[i]
+			if e.body.x!=q.body_budget.x||e.body.y!=q.body_budget.y { continue }
+			let p = e.ring.xy
+			let wake = e.shape.w>0.5
+			let outer = (e.ring.z+2.5)/select(1.0, 0.75, wake)
+			let inner = (e.ring.z-2.5)/select(1.0, 1.35, wake)
+			if length(max(max(low-p, p-high), vec2(0.0)))>outer||length(max(abs(low-p), abs(high-p)))<inner { continue }
+			let score = abs(length(p-middle)-e.ring.z)
+			var place = budget
+			for k in 0..budget {
+				if score<scores[k] {
+					place = k
+					break
+				}
+			}
+			if place<budget {
+				for step in 0..budget-1-place {
+					let j = budget-1-step
+					scores[j] = scores[j-1]
+					ids[j] = ids[j-1]
+				}
+				scores[place] = score
+				ids[place] = u32(i+1)
+			}
+		}
+	}
+	for k in 0..4 {
+		let t = row*4+u32(k)
+		store(out, ivec2(int(t%256), int(t/256)), vec4(float(ids[k*4]), float(ids[k*4+1]), float(ids[k*4+2]), float(ids[k*4+3])))
+	}
+}

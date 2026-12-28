@@ -1,20 +1,7 @@
-// NEREID wave model shared by every water surface: the plane water in the lit shader (Shaders.h) and the
-// sea of cube-sphere planets (GamePlanetShaders.h, sampled triplanar on the sphere). GLSL and MSL twins.
+// NEREID wave model of the plane water in the lit shader (Shaders.h). GLSL and MSL twins. The sea of planets has the
+// same in shaders/nereid_waves.fdg.
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
-
-// Same body-local phase in both backends. Rotate the wave vector with the body.
-// Packed wave: xyz = turns along each axis, w = fractional time in turns.
-#define NEMI_NEREID_SWELL(V3,V4) \
-    "float nereidSwell(" V3 " up, " V4 " wave, float amplitude) {\n" \
-    "    return amplitude == 0.0 ? 0.0 : amplitude * sin(6.28318530718 * (wave.w + dot(wave.xyz, up)));\n" \
-    "}\n" \
-    V3 " nereidSwellNormal(" V3 " n, " V3 " up, " V4 " wave, float amplitude, float radius) {\n" \
-    "    if (amplitude == 0.0) return n;\n" \
-    "    float along = dot(wave.xyz, up);\n" \
-    "    float slope = 6.28318530718 * amplitude * cos(6.28318530718 * (wave.w + along));\n" \
-    "    return normalize(n - (wave.xyz - up * along) * (slope / max(radius, 0.001)));\n" \
-    "}\n"
 
 #define NEMI_GLSL_NEREID_WAVE_TABLE \
     "    const vec4 wv[6] = vec4[6](vec4(0.951,0.309,0.61,0.060),vec4(-0.454,0.891,0.97,0.045),vec4(0.588,-0.809,1.63,0.036),vec4(-0.978,-0.208,2.71,0.026),vec4(0.139,0.990,4.37,0.018),vec4(0.743,0.669,6.91,0.012));\n"
@@ -58,24 +45,6 @@
     "float nereidMacroPatch(vec2 p,float intrinsicTime) {\n" \
     "    vec2 m=p*.021+vec2(intrinsicTime*.004,0.0);\n" \
     "    return .5+.5*sin(m.x*2.3+sin(m.y*1.7)*2.1)*sin(m.y*1.9+sin(m.x*1.3)*1.7);\n" \
-    "}\n" \
-    "// NEREID waves on a sphere: the plane wave model sampled triplanar in body-local coordinates\n" \
-    "// (q: point relative to the body centre, up: unit surface direction, fade: distance fade of the detail).\n" \
-    "vec3 nereidSphereNormal(vec3 q, vec3 up, float t, float fade) {\n" \
-    "    vec3 w = pow(abs(up), vec3(4.0)); w /= (w.x + w.y + w.z);\n" \
-    "    vec2 gx = nereidWaveGradient(q.zy, t, true), gy = nereidWaveGradient(q.xz, t, true), gz = nereidWaveGradient(q.xy, t, true);\n" \
-    "    vec3 g = vec3(0.0, gx.y, gx.x) * w.x + vec3(gy.x, 0.0, gy.y) * w.y + vec3(gz.x, gz.y, 0.0) * w.z;\n" \
-    "    g -= up * dot(g, up);\n" \
-    "    return normalize(up - g * fade);\n" \
-    "}\n" \
-    "float nereidSpherePatch(vec3 q, vec3 up, float t) {\n" \
-    "    vec3 w = pow(abs(up), vec3(4.0)); w /= (w.x + w.y + w.z);\n" \
-    "    return nereidMacroPatch(q.zy, t) * w.x + nereidMacroPatch(q.xz, t) * w.y + nereidMacroPatch(q.xy, t) * w.z;\n" \
-    "}\n" \
-    "float nereidSphereFoam(vec3 q, vec3 up, float t) {\n" \
-    "    vec3 w = abs(up); w /= (w.x + w.y + w.z);\n" \
-    "    vec2 drift = vec2(t * .21, -t * .17);\n" \
-    "    return nereidNoise(q.zy * 2.3 + drift) * w.x + nereidNoise(q.xz * 2.3 + drift) * w.y + nereidNoise(q.xy * 2.3 + drift) * w.z;\n" \
     "}\n"
 
 #define NEMI_GLSL_NEREID_WAVE_LOD_FUNCTIONS \
@@ -137,22 +106,4 @@
     "float nereidMacroPatch(float2 p,float intrinsicTime) {\n" \
     "    float2 m=p*.021+float2(intrinsicTime*.004,0.0);\n" \
     "    return .5+.5*sin(m.x*2.3+sin(m.y*1.7)*2.1)*sin(m.y*1.9+sin(m.x*1.3)*1.7);\n" \
-    "}\n" \
-    "// NEREID waves on a sphere: the plane wave model sampled triplanar in body-local coordinates\n" \
-    "// (q: point relative to the body centre, up: unit surface direction, fade: distance fade of the detail).\n" \
-    "float3 nereidSphereNormal(float3 q, float3 up, float t, float fade) {\n" \
-    "    float3 w = pow(abs(up), float3(4.0)); w /= (w.x + w.y + w.z);\n" \
-    "    float2 gx = nereidWaveGradient(q.zy, t, true), gy = nereidWaveGradient(q.xz, t, true), gz = nereidWaveGradient(q.xy, t, true);\n" \
-    "    float3 g = float3(0.0, gx.y, gx.x) * w.x + float3(gy.x, 0.0, gy.y) * w.y + float3(gz.x, gz.y, 0.0) * w.z;\n" \
-    "    g -= up * dot(g, up);\n" \
-    "    return normalize(up - g * fade);\n" \
-    "}\n" \
-    "float nereidSpherePatch(float3 q, float3 up, float t) {\n" \
-    "    float3 w = pow(abs(up), float3(4.0)); w /= (w.x + w.y + w.z);\n" \
-    "    return nereidMacroPatch(q.zy, t) * w.x + nereidMacroPatch(q.xz, t) * w.y + nereidMacroPatch(q.xy, t) * w.z;\n" \
-    "}\n" \
-    "float nereidSphereFoam(float3 q, float3 up, float t) {\n" \
-    "    float3 w = abs(up); w /= (w.x + w.y + w.z);\n" \
-    "    float2 drift = float2(t * .21, -t * .17);\n" \
-    "    return nereidNoise(q.zy * 2.3 + drift) * w.x + nereidNoise(q.xz * 2.3 + drift) * w.y + nereidNoise(q.xy * 2.3 + drift) * w.z;\n" \
     "}\n")

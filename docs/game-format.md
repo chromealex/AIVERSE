@@ -2325,7 +2325,7 @@ kind. Painted with the editor's **Рельеф** window or `terrain_material`.
 **Quality tiers** (pause menu *Ground textures*, `Renderer3D::materialQuality()`, capped by the device default;
 `NEMI_TERRAIN=low|medium|high` overrides for testing): Low = vertex colours (weak Mali / Adreno / PowerVR, also every
 game without `layers`), Medium = splat textures + cliff texture, High = + normal maps and triplanar cliffs. Shaders:
-`engine/view/game/GameTerrainShaders.h` (GLSL + MSL, sun + soft shadows + point lights + clouds as the lit shader).
+`engine/render/shaders/terrain.fdg` (GLSL + MSL, sun + soft shadows + point lights + clouds as the lit shader).
 
 ### Ground cover
 

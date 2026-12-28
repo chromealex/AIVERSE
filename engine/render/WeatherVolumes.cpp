@@ -1,7 +1,6 @@
 #include "WeatherVolumes.h"
-#include "WeatherVolumeShaders.h"
-#include "LocalFogShaders.h"
 #include "Renderer3D.h"
+#include "engine/render/shaders/generated/weather_volumes.h"
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -154,21 +153,8 @@ void WeatherVolumes::shutdown(gfx::Device& d){
     buffer_={};capacity_=0;lines_.clear();failed_=false;error_.clear();
 }
 bool WeatherVolumes::make(gfx::Device& d){
-    const std::string metal="#include <metal_stdlib>\nusing namespace metal;\n#define mat4 float4x4\n#define vec2 float2\n#define vec3 float3\n#define vec4 float4\n#define atan2_ atan2\n#define RETURN(c) return (c)\n#define DISCARD discard_fragment()\n#define DEPTH(p) tex1.sample(s1,p)\n";
-    const std::string gles="#define atan2_ atan\n#define RETURN(c) {o_color=(c);return;}\n#define DISCARD discard\n#define DEPTH(p) texture(tex1,p).r\n";
-    const std::string uv="#define UV(p) (px.z>.5?vec2((p).x,1.0-(p).y):(p))\n";
     {
-        const std::string fields="vec4 rayX;vec4 rayY;vec4 rayZ;vec4 eye;vec4 px;vec4 sun;vec4 sunColor;vec4 skyColor;vec4 params;vec4 veil;vec4 center;vec4 shape;vec4 turn;vec4 foot[4];vec4 how[4];vec4 lean[4];vec4 dust[4];vec4 frontAt;vec4 frontWay;vec4 frontRoll;vec4 frontTint;";
-        const std::string vs="layout(location=0) in vec2 a_pos;out vec2 v_screen;void main(){v_screen=a_pos*.5+.5;gl_Position=vec4(a_pos,0,1);}";
-        const std::string fs="layout(std140) uniform U0{"+fields+"};\nuniform sampler2D tex0;uniform highp sampler2D tex1;\nin vec2 v_screen;out vec4 o_color;\n#define COLOR(p) texture(tex0,p)\n"
-            +gles+uv+localfog::helpers+weather::helpers+"void main(){vec2 s=v_screen;"+weather::body+"}";
-        const std::string msl=metal+"struct U0{"+fields+"};\nstruct VIn{float2 pos [[attribute(0)]];};struct VOut{float4 pos [[position]];float2 screen;};\n"
-            "vertex VOut vs_main(VIn in [[stage_in]]){VOut o;o.pos=float4(in.pos,0,1);o.screen=in.pos*.5+.5;return o;}\n#define COLOR(p) tex0.sample(s0,p)\n"
-            +uv+localfog::helpers+weather::helpers+
-            "fragment float4 fs_main(VOut in [[stage_in]],constant U0& u [[buffer(1)]],texture2d<float> tex0 [[texture(0)]],sampler s0 [[sampler(0)]],depth2d<float> tex1 [[texture(1)]],sampler s1 [[sampler(1)]]){"
-            "const vec4 rayX=u.rayX,rayY=u.rayY,rayZ=u.rayZ,eye=u.eye,px=u.px,sun=u.sun,sunColor=u.sunColor,skyColor=u.skyColor,params=u.params,veil=u.veil,center=u.center,shape=u.shape,turn=u.turn,frontAt=u.frontAt,frontWay=u.frontWay,frontRoll=u.frontRoll,frontTint=u.frontTint;constant vec4 *foot=u.foot,*how=u.how,*lean=u.lean,*dust=u.dust;vec2 s=in.screen;"
-            +weather::body+"}";
-        gfx::ShaderDesc desc;desc.glslVertex=vs.c_str();desc.glslFragment=fs.c_str();desc.msl=msl.c_str();
+        gfx::ShaderDesc desc;desc.glslVertex=weather_volumes::volumes::kVertex;desc.glslFragment=weather_volumes::volumes::kFragment;desc.msl=weather_volumes::volumes::kMetal;
         desc.uniformSlots=1;desc.textureSlots=2;desc.label="weather volumes";
         volume_=d.createShader(desc);
         if(volume_.valid()){
@@ -179,16 +165,7 @@ bool WeatherVolumes::make(gfx::Device& d){
         }
     }
     if(volumePipe_.valid()){
-        const std::string fields="mat4 vp;vec4 px;vec4 lens;";
-        const std::string vs="layout(std140) uniform U0{"+fields+"};\nlayout(location=0) in vec3 a_a;layout(location=1) in vec3 a_b;layout(location=2) in vec4 a_style;layout(location=3) in vec4 a_tint;out vec2 v_across;out vec4 v_tint;\n"
-            "void main(){vec3 a=a_a,b=a_b;vec4 style=a_style,tint=a_tint;"+std::string(weather::lineVertex)+"v_across=vec2(style.x,fade);v_tint=tint;gl_Position=pos;}";
-        const std::string fs="layout(std140) uniform U0{"+fields+"};\nuniform sampler2D tex0;uniform highp sampler2D tex1;\nin vec2 v_across;in vec4 v_tint;out vec4 o_color;\n#define FRAG gl_FragCoord\n"
-            +gles+"void main(){vec2 across=v_across;vec4 tint=v_tint;"+weather::lineFragment+"}";
-        const std::string msl=metal+"struct U0{"+fields+"};\nstruct VIn{float3 a [[attribute(0)]];float3 b [[attribute(1)]];float4 style [[attribute(2)]];float4 tint [[attribute(3)]];};struct VOut{float4 pos [[position]];float2 across;float4 tint;};\n#define FRAG in.pos\n"
-            "vertex VOut vs_main(VIn in [[stage_in]],constant U0& u [[buffer(1)]]){const mat4 vp=u.vp;const vec4 px=u.px,lens=u.lens;vec3 a=in.a,b=in.b;vec4 style=in.style,tint=in.tint;"+std::string(weather::lineVertex)+"VOut o;o.pos=pos;o.across=vec2(style.x,fade);o.tint=tint;return o;}\n"
-            "fragment float4 fs_main(VOut in [[stage_in]],constant U0& u [[buffer(1)]],depth2d<float> tex1 [[texture(1)]],sampler s1 [[sampler(1)]]){const vec4 px=u.px;vec2 across=in.across;vec4 tint=in.tint;"
-            +weather::lineFragment+"}";
-        gfx::ShaderDesc desc;desc.glslVertex=vs.c_str();desc.glslFragment=fs.c_str();desc.msl=msl.c_str();
+        gfx::ShaderDesc desc;desc.glslVertex=weather_volumes::lines::kVertex;desc.glslFragment=weather_volumes::lines::kFragment;desc.msl=weather_volumes::lines::kMetal;
         desc.uniformSlots=1;desc.textureSlots=2;desc.label="weather lines";
         line_=d.createShader(desc);
         if(line_.valid()){

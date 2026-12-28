@@ -1,0 +1,133 @@
+// The NEREID sea in a scene of Renderer3D (engine/world/NereidSeaScene.h): the entry points of its shaders with the air of that scene. A host with
+// another air copies this file: textures of its own come after slot 7, its block is number 2, the rest stays.
+// shaders.py: program surface = surface_vertex surface_fragment: sees
+// shaders.py: program dim = over_vertex dim_fragment: sees
+// shaders.py: program haze = over_vertex haze_fragment: sees
+// shaders.py: program sky = target_vertex sky_fragment
+
+use colour
+use sea_lens
+use sea_light
+use sea_surface
+use sea_waves
+
+// Colours for a display.
+struct Air {
+	sun: vec4 // w: strength of the star
+	sky: vec4 // w, 1: the scene has the curve of the display
+	fog: vec4 // w: density
+	zenith: vec4 // w: its height
+	glow: vec4 // w: strength
+}
+
+// A surface lit by this light keeps colour * light / pi, as the lit shaders keep colour * light.
+fn sun_light(air: Air) -> vec3 { return colour.decode(air.sun.xyz)*air.sun.w*3.14159 }
+
+// The display colour of an ambient light is deeper than daylight: foam in the shade would turn violet.
+fn sky_light(air: Air) -> vec3 {
+	let c = colour.decode(air.sky.xyz)
+	return mix(c, vec3(dot(c, vec3(0.3, 0.6, 0.1))), 0.45)*3.14159
+}
+
+// What so many metres of air leave of a light, and what they add.
+fn through(air: Air, light: vec3, metres: float) -> vec3 {
+	let k = exp(-metres*air.fog.w)
+	return light*k+colour.decode(air.fog.xyz)*(1.0-k)
+}
+
+// What the pass of the scene keeps.
+fn kept(air: Air, light: vec3) -> vec3 { return colour.encode(colour.tone(light, air.sky.w>0.5)) }
+
+@vertex
+fn surface_vertex(
+	@builtin(vertex_index) index: int,
+	@builtin(instance_index) instance: int,
+	@slot(0) lens: sea_lens.Lens,
+	@slot(1) @uniform(29) waves: [vec4],
+	@slot(3) @uniform(6) levels: [vec4],
+	@slot(0) moves: texture2d_array,
+	@slot(0) moves_sampler: sampler,
+	@slot(2) bed: texture2d,
+) -> sea_surface.Corner {
+	return sea_surface.corner(lens, waves, levels, moves, moves_sampler, bed, index, instance)
+}
+
+@fragment
+fn surface_fragment(
+	corner: sea_surface.Corner,
+	@slot(0) lens: sea_lens.Lens,
+	@slot(1) @uniform(29) waves: [vec4],
+	@slot(2) air: Air,
+	@slot(3) @uniform(6) levels: [vec4],
+	@slot(0) moves: texture2d_array,
+	@slot(0) moves_sampler: sampler,
+	@slot(1) slopes: texture2d_array,
+	@slot(1) slopes_sampler: sampler,
+	@slot(2) bed: texture2d,
+	@slot(3) sky: texture2d,
+	@slot(3) sky_sampler: sampler,
+	@slot(4) bubbles: texture2d,
+	@slot(4) bubbles_sampler: sampler,
+	@slot(5) depth: texture2d,
+	@slot(6) sheet: texture2d,
+	@slot(6) sheet_sampler: sampler,
+	@slot(7) marks: texture2d,
+	@slot(7) marks_sampler: sampler,
+) -> vec4 {
+	let place = sea_surface.under(lens, corner, depth)
+	let light = sea_surface.Light { sun: sun_light(air), sky: sky_light(air), lamp: vec3(0.0) }
+	let seen = sea_surface.surface(lens, waves, levels, moves, moves_sampler, slopes, slopes_sampler, bed, sky, sky_sampler, bubbles, bubbles_sampler, depth, sheet, sheet_sampler, marks, marks_sampler, corner, place, light, air.sky.w>0.5)
+	let shown = sea_surface.finished(seen, kept(air, through(air, seen.light.xyz, seen.air)), kept(air, through(air, seen.beach.xyz, place.dist)))
+	if seen.light.w<=0.0&&shown.w<=0.002 { discard() }
+	return shown
+}
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) uv: vec2
+}
+
+@vertex
+fn over_vertex(@builtin(vertex_index) i: int) -> Corner {
+	let uv = vec2(float((i<<1)&2), float(i&2))
+	return Corner { position: vec4(uv*2.0-1.0, 0.0, 1.0), uv: uv }
+}
+
+// The eye under water: what it sees loses its light on the way down to it and on the way to the eye, then the water's own glow comes over it.
+@fragment
+fn dim_fragment(
+	corner: Corner,
+	@slot(0) lens: sea_lens.Lens,
+	@slot(1) @uniform(29) waves: [vec4],
+	@slot(1) slopes: texture2d_array,
+	@slot(1) slopes_sampler: sampler,
+	@slot(5) depth: texture2d,
+) -> vec4 {
+	return vec4(colour.encode(sea_light.left(lens, waves, slopes, slopes_sampler, depth, corner.uv)), 1.0)
+}
+
+@fragment
+fn haze_fragment(corner: Corner, @slot(0) lens: sea_lens.Lens, @slot(2) air: Air, @slot(5) depth: texture2d) -> vec4 {
+	let d = sea_lens.ray(lens, corner.uv)
+	let t = min(sea_lens.ground_far(lens, depth, sea_lens.rows(lens, corner.uv), d), 10000.0)
+	return vec4(kept(air, sea_light.glow(lens, d, t, lens.down.w, lens.up.xyz, sea_light.daylight(sun_light(air), sky_light(air), lens.sun.w))), 1.0)
+}
+
+struct Target {
+	@builtin(position) position: vec4
+}
+
+@vertex
+fn target_vertex(@builtin(vertex_index) i: int) -> Target {
+	return Target { position: vec4(float((i<<1)&2)*2.0-1.0, float(i&2)*2.0-1.0, 0.0, 1.0) }
+}
+
+// The sky around the eye for the mirror of the water: azimuth from the star across, height up. at: sine of the star's height, height of the eye,
+// size of the level.
+@fragment
+fn sky_fragment(@builtin(position) position: vec4, @slot(1) at: vec4, @slot(2) air: Air) -> vec4 {
+	let way = sea_light.sky_way(position.xy/at.zw)
+	let c = max(dot(way, sea_light.sky_star(at.x)), 0.0)
+	let low = mix(colour.decode(air.fog.xyz), colour.decode(air.zenith.xyz), smoothstep(0.0, air.zenith.w, way.y))
+	return vec4(low+colour.decode(air.glow.xyz)*(air.glow.w*0.39*pow(c, 52.0)), 1.0)
+}

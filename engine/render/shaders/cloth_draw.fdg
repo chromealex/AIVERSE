@@ -1,0 +1,41 @@
+// Pieces of cloth (engine/cloth/ClothRender.cpp): a grid of points for each, whose places are tiles of a texture.
+
+struct Cloths {
+	view_projection: mat4
+	config: vec4 // points on a side, tiles in a row
+}
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) world: vec3
+	@location(1) tint: vec3
+	@location(2) uv: vec2
+}
+
+@vertex
+fn vs_main(@location(0) uv: vec2, @builtin(instance_index) piece: int, cloths: Cloths, points, pieces: texture2d) -> Corner {
+	let n = int(cloths.config.x)
+	let row = int(cloths.config.y)
+	let one = load(pieces, ivec2(piece, 0)) // where it is, and its tile
+	let tile = int(one.w)
+	let grid = uv*float(n-1)
+	let cell = min(ivec2(grid), ivec2(n-2))
+	let f = grid-vec2(cell)
+	let at = ivec2(tile%row, tile/row)*n+cell
+	let a = load(points, at).xyz
+	let b = load(points, at+ivec2(1, 0)).xyz
+	let c = load(points, at+ivec2(0, 1)).xyz
+	let d = load(points, at+ivec2(1, 1)).xyz
+	let world = mix(mix(a, b, f.x), mix(c, d, f.x), f.y)+one.xyz
+	let tint = 0.5+0.3*cos(vec3(0.0, 2.0, 4.0)+float(piece)*1.7)
+	return Corner { position: cloths.view_projection*vec4(world, 1.0), world: world, tint: tint, uv: uv }
+}
+
+@fragment
+fn fs_main(corner: Corner) -> vec4 {
+	let normal = normalize(cross(dpdx(corner.world), dpdy(corner.world)))
+	let light = 0.3+0.7*abs(dot(normal, normalize(vec3(0.4, 0.8, 0.6))))
+	let square = floor(corner.uv.x*12.0)+floor(corner.uv.y*12.0)
+	let check = square-2.0*floor(square*0.5)
+	return vec4(corner.tint*light*mix(0.7, 1.0, check), 1.0)
+}

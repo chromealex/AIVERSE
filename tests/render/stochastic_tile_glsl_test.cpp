@@ -6,7 +6,7 @@
 #include "glslang/Public/ResourceLimits.h"
 #include "engine/gfx/ColorSpace.h"
 #include "engine/render/GeometryClipmapVirtualShaders.h"
-#include "engine/view/game/GameTerrainShaders.h"
+#include "engine/view/game/GameTerrainProgram.h"
 #include <cstdio>
 #include <string>
 
@@ -32,10 +32,9 @@ int main() {
         ok=compile("clipmap virtual feedback"+t,color+geometryClipmapVirtualShaderSource(transition,true).fragment,true)&&ok;
     }
     for(int es=0;es<2;++es)for(int tier=1;tier<3;++tier)for(int detail=0;detail<2;++detail)for(int atlas=0;atlas<2;++atlas) {
-        const std::string defs="#define TERRAIN_TIER "+std::to_string(tier)+"\n#define TERRAIN_DETAIL "+std::to_string(detail)+
-                               "\n#define TERRAIN_GL_NORMAL_ATLAS "+std::to_string(atlas)+"\n";
+        if(atlas&&detail)continue; // OpenGL has one or the other
         ok=compile("game terrain es="+std::to_string(es)+" tier="+std::to_string(tier)+" detail="+std::to_string(detail)+
-                   " atlas="+std::to_string(atlas),color+defs+nemi::game::shaders::kTerrainFS,es!=0)&&ok;
+                   " atlas="+std::to_string(atlas),color+nemi::game::terrainProgram({.tier=tier,.detail=detail!=0,.sharedUnits=detail!=0,.normalAtlas=atlas!=0}).fragment,es!=0)&&ok;
     }
     glslang::FinalizeProcess();
     std::puts(ok?"PASS":"FAIL");

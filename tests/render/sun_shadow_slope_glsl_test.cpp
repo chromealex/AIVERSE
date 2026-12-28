@@ -10,7 +10,7 @@
 #include "glslang/Public/ResourceLimits.h"
 #include "engine/gfx/ColorSpace.h"
 #include "engine/render/ModelShaders.h"
-#include "engine/view/game/GameTerrainShaders.h"
+#include "engine/view/game/GameTerrainProgram.h"
 #include "engine/render/Shaders.h"
 #include "engine/render/SunShadowSamplingShaders.h"
 #include "engine/render/SunShadowFeedbackShaders.h"
@@ -142,8 +142,7 @@ int main() {
                      "#define NEMI_NEREID_WAVE_LOD 1\n#define NEMI_NEREID_OPTICS_LOD 1\n" + kLitFS, 300, EEsProfile) && ok;
         ok = compile("single compare NEREID transmission", es +
                      "#define NEMI_NEREID_DIAGNOSTIC 4\n" + kLitFS, 300, EEsProfile) && ok;
-        ok = compile("single compare terrain", es + "#define TERRAIN_TIER 0\n#define TERRAIN_DETAIL 0\n" +
-                     nemi::game::shaders::kTerrainFS, 300, EEsProfile) && ok;
+        ok = compile("single compare terrain", es + nemi::game::terrainProgram({.singleCompare = true}).fragment, 300, EEsProfile) && ok;
     }
     glslang::FinalizeProcess();
     return ok ? 0 : 1;

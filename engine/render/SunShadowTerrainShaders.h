@@ -1,5 +1,5 @@
 // Native terrain depth-only VSM. Keep position calculation in exact step
-// with GameTerrainShaders.h; only the final projection is the page matrix.
+// with terrain.fdg; only the final projection is the page matrix.
 #pragma once
 namespace nemi::render::sun_vsm_terrain_shader {
 inline constexpr const char* vs=R"(

@@ -1,6 +1,6 @@
-#include "engine/gfx/MetalShaderSource.h"
 #include "engine/view/VisibilityField.h"
 #include "engine/view/FogStyle.h"
+#include "engine/render/shaders/generated/fog_sheet.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -13,92 +13,7 @@ namespace nemi::view {
 using namespace render;
 
 namespace {
-// GLSL ES 3.00 / MSL. U0: viewProj; color (rgb, a = unexplored opacity); p0 (explored opacity, map w,
-// map h, style); grid (rgb, alpha); p1 (noise, time, grid everywhere, cubic lookup); s0..s6 FogStyleGpu (FogStyle.h).
-const char* kFogVS = R"(
-layout(std140) uniform U0 { mat4 u_viewProj; vec4 u_color; vec4 u_p0; vec4 u_grid; vec4 u_p1; vec4 s0; vec4 s1; vec4 s2; vec4 s3; vec4 s4; vec4 s5; vec4 s6; vec4 u_p2; };
-layout(location = 0) in vec3 a_pos;
-out vec3 v_wpos;
-void main() { v_wpos = a_pos; gl_Position = u_viewProj * vec4(a_pos, 1.0); }
-)";
-const std::string kFogFS = std::string(R"(
-layout(std140) uniform U0 { mat4 u_viewProj; vec4 u_color; vec4 u_p0; vec4 u_grid; vec4 u_p1; vec4 s0; vec4 s1; vec4 s2; vec4 s3; vec4 s4; vec4 s5; vec4 s6; vec4 u_p2; };
-uniform sampler2D tex0;
-in vec3 v_wpos;
-out vec4 o_color;
-)") + kFogStyleGLSL + R"(
-void main() {
-    vec2 size = u_p0.yz;
-    vec2 uv = v_wpos.xz / size;
-    int style = int(u_p0.w + 0.5);
-    bool hard = style == 1 || style == 2 || s4.w > 0.5;                         // hard cells
-    if (hard) uv = (floor(v_wpos.xz) + 0.5) / size;
-    // smooth styles: cubic (4 taps) so the cell grid never shows as stairs; low tier: one bilinear tap
-    float v = hard ? texture(tex0, uv).r : u_p1.w > 0.5 ? nemiFogSample(tex0, uv) : texture(tex0, uv).r;
-    // past the map edge: never explored (falls to 0 over 1.5 cells; hard styles stop at the cell)
-    vec2 oq = hard ? floor(v_wpos.xz) + 0.5 : v_wpos.xz;
-    vec2 oo = max(max(-oq, oq - size), vec2(0.0));
-    float outside = max(oo.x, oo.y);
-    if (u_p2.x > 0.5 && max(max(-v_wpos.x, v_wpos.x - size.x), max(-v_wpos.z, v_wpos.z - size.y)) <= -1.0) discard;   // ground grades itself (the last cell overlaps the edge)
-    v *= hard ? step(outside, 0.0) : 1.0 - smoothstep(0.0, 1.5, outside);
-    if (style == 0) v = smoothstep(0.0, 1.0, v);                             // softer ramp between the cells
-    vec4 f = nemiFogCover(v, v_wpos.xz, gl_FragCoord.xy, false, s0, s1, s2, s3, s4, s5, s6);
-    float a = f.a;
-    float g = 0.0;
-    if (u_grid.a > 0.0 && (u_p1.z > 0.5 || a > 0.01)) {
-        vec2 fw = fract(v_wpos.xz);
-        float d = min(min(fw.x, 1.0 - fw.x), min(fw.y, 1.0 - fw.y));
-        g = u_grid.a * (1.0 - smoothstep(0.015, 0.05, d));
-    }
-    if (style == 2 && a > 0.01) g = max(g, 0.18 * (1.0 - smoothstep(0.015, 0.05, min(min(fract(v_wpos.x), 1.0 - fract(v_wpos.x)), min(fract(v_wpos.z), 1.0 - fract(v_wpos.z))))));
-    g *= step(outside, 0.0);                                                 // no grid over the void
-    vec3 col = mix(f.rgb, u_grid.rgb, g / max(a + g, 0.001));
-    float alpha = max(a, g);
-    if (alpha < 0.003) discard;
-    o_color = rtsDisplay(vec4(col, alpha));
-}
-)";
-const std::string kFogMSL = NEMI_MSL_SOURCE(std::string(R"(
-#include <metal_stdlib>
-using namespace metal;
-struct U0 { float4x4 viewProj; float4 color; float4 p0; float4 grid; float4 p1; float4 s0; float4 s1; float4 s2; float4 s3; float4 s4; float4 s5; float4 s6; float4 p2; };
-struct VIn { float3 pos [[attribute(0)]]; };
-struct VOut { float4 pos [[position]]; float3 wpos; };
-vertex VOut vs_main(VIn in [[stage_in]], constant U0& u [[buffer(1)]]) { VOut o; o.wpos = in.pos; o.pos = u.viewProj * float4(in.pos, 1.0); return o; }
-)") + kFogStyleMSL + R"(
-fragment float4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]], texture2d<float> tex0 [[texture(0)]], sampler s0 [[sampler(0)]]) {
-    float2 size = u.p0.yz;
-    float2 uv = in.wpos.xz / size;
-    int style = int(u.p0.w + 0.5);
-    bool hard = style == 1 || style == 2 || u.s4.w > 0.5;
-    if (hard) uv = (floor(in.wpos.xz) + 0.5) / size;
-    float v = hard ? tex0.sample(s0, uv).r : u.p1.w > 0.5 ? nemiFogSample(tex0, s0, uv) : tex0.sample(s0, uv).r;
-    float2 oq = hard ? floor(in.wpos.xz) + 0.5 : in.wpos.xz;
-    float2 oo = max(max(-oq, oq - size), float2(0.0));
-    float outside = max(oo.x, oo.y);
-    if (u.p2.x > 0.5 && max(max(-in.wpos.x, in.wpos.x - size.x), max(-in.wpos.z, in.wpos.z - size.y)) <= -1.0) discard_fragment();
-    v *= hard ? step(outside, 0.0) : 1.0 - smoothstep(0.0, 1.5, outside);
-    if (style == 0) v = smoothstep(0.0, 1.0, v);
-    float4 f = nemiFogCover(v, in.wpos.xz, in.pos.xy, false, u.s0, u.s1, u.s2, u.s3, u.s4, u.s5, u.s6);
-    float a = f.a;
-    float g = 0.0;
-    if (u.grid.a > 0.0 && (u.p1.z > 0.5 || a > 0.01)) {
-        float2 fw = fract(in.wpos.xz);
-        float d = min(min(fw.x, 1.0 - fw.x), min(fw.y, 1.0 - fw.y));
-        g = u.grid.a * (1.0 - smoothstep(0.015, 0.05, d));
-    }
-    if (style == 2 && a > 0.01) {
-        float2 fw = fract(in.wpos.xz);
-        g = max(g, 0.18 * (1.0 - smoothstep(0.015, 0.05, min(min(fw.x, 1.0 - fw.x), min(fw.y, 1.0 - fw.y)))));
-    }
-    g *= step(outside, 0.0);
-    float3 col = mix(f.rgb, u.grid.rgb, g / max(a + g, 0.001));
-    float alpha = max(a, g);
-    if (alpha < 0.003) discard_fragment();
-    return rtsDisplay(float4(col, alpha));
-}
-)");
-
+// The uniform block of engine/render/shaders/fog_sheet.fdg.
 struct Uniforms { float viewProj[16]; float color[4]; float p0[4]; float grid[4]; float p1[4]; FogStyleGpu style; float p2[4]; };
 
 void readColor(const Json& c, float (&out)[3]) {
@@ -338,7 +253,7 @@ bool VisibilityField::init(gfx::Device& dev) {
     gfx::PipelineHandle pipe{};
     try {
         gfx::ShaderDesc sd;
-        sd.glslVertex = kFogVS; sd.glslFragment = kFogFS.c_str(); sd.msl = kFogMSL.c_str();
+        sd.glslVertex = fog_sheet::kVertex; sd.glslFragment = fog_sheet::kFragment; sd.msl = fog_sheet::kMetal;
         sd.textureSlots = 1; sd.uniformSlots = 1; sd.label = "fog of war";
         shader = dev.createShader(sd);
         if (!shader.valid()) return false;

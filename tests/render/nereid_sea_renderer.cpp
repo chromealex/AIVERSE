@@ -5,6 +5,7 @@
 //   --bench [WIDTH HEIGHT FRAMES]                whole frames, waited for one by one: no sea, wave mesh, spectral sea
 #include "engine/render/Prisma.h"
 #include "engine/render/PrismaData.h"
+#include "engine/render/shaders/generated/sea_even.h"
 #include "engine/world/NereidSeaScene.h"
 #include "engine/world/NereidWaterManifest.h"
 #ifdef NEREID_SEA_VULKAN
@@ -137,11 +138,20 @@ Image take(gfx::Device& d,const Shot& s) {
     d.waitIdle();sea.shutdown(d);mesh.shutdown(d);if(s.hdr)post.shutdown();r.shutdown();d.destroyBuffer(floor.vb);d.destroyBuffer(floor.ib);d.destroyTexture(target);d.destroyTexture(depth);
     return out;
 }
+// A host without a scene: even light, a sheet of the ground (sea_even.fdg). dome: what the water mirrors.
+enum class Shown {Light,Root,Water,OwnDepth,Raised};
+nereidsea::SeaHost even(Shown shown,float dome=.5f,bool murky=false) {
+    struct Air {float4 sun,sky,dome;};
+    nereidsea::SeaHost h;
+    h.shaders={murky?NEMI_SEA_TEXT(sea_even::murky):NEMI_SEA_TEXT(sea_even::surface),NEMI_SEA_TEXT(sea_even::dim),NEMI_SEA_TEXT(sea_even::haze),NEMI_SEA_TEXT(sea_even::sky)};
+    h.bindAir=[air=Air{{3,3,3,float(int(shown))},{1,1,1,0},{dome,dome,dome,0}}](gfx::Device& d,int){d.setUniforms(2,&air,sizeof(air));};
+    return h;
+}
 void heights(gfx::Device& d) {
     namespace sea=nereidsea;
     sea::SeaWaves w;sea::Program probe;sea::SeaModel m=sea::SeaModel::plane();m.windMS=8;m.heading=.7;
     d.beginFrame(16,16);
-    require(w.init(d,256)&&probe.init(d,"probe",{sea::SeaWaves::glsl(0)+"in vec2 vUv; layout(location=0) out vec4 o; void main(){ vec2 q=vec2(0.); vec3 m=vec3(0.); for(int i=0;i<5;i++){ m=seaMove(q,900.,900.,.02,vec2(1.),0.); q=-m.xy; } float z=clamp((m.z+8.)/16.,0.,1.)*255.; o=vec4(floor(z)/255.,fract(z),0.,1.); }\n",2,2,{gfx::PixelFormat::RGBA8}}),"waves "+w.error()+probe.error());
+    require(w.init(d,256)&&probe.init(d,"probe",{NEMI_SEA_TEXT(sea_even::height),2,2,{gfx::PixelFormat::RGBA8}}),"waves "+w.error()+probe.error());
     gfx::TextureDesc t;t.width=t.height=4;t.format=gfx::PixelFormat::RGBA8;t.renderTarget=true;const auto one=d.createTexture(t);d.endFrame();
     w.set(m);double worst=0,rms=0;int n=0;
     for(const double time:{3.0,44.0,333.0,1400.0})for(const double x:{0.0,731.5,-52000.0}) {
@@ -160,9 +170,7 @@ void heights(gfx::Device& d) {
 // Waves need water to run over: a beach has those of the open sea, a pond behind it and a bay with a narrow mouth do not.
 void shelter(gfx::Device& d) {
     namespace sea=nereidsea;
-    sea::SeaHost h;h.place="vec3 place(vec3 p){ return p; } float unplace(float t){ return t; }\n";
-    h.air=[](int){return std::string("vec3 airSun(float r,float mu){ return vec3(3.); } vec3 airSky(float mu){ return vec3(1.); } void airHaze(vec3 d,float t,out vec3 L,out vec3 T){ L=vec3(0.); T=vec3(1.); }\n"
-        "vec3 seaOut(vec3 c){ return c; } vec3 seaSky(vec3 d,vec3 s,float at){ return vec3(.5); }\n");};
+    sea::SeaHost h=even(Shown::Light);
     long asked=0;h.heights=[&asked](sea::Vec at,double) {
         ++asked;const double R=1e9,x=at.x*R,z=at.z*R,beach=z>0?-std::min(z*.03,40.0):std::min(-z*.05,6.0);
         const double pond=std::hypot(x,z+200)-40,bay=std::max(std::hypot(x-900,z+320)-250,-1e9),mouth=std::max(std::fabs(x-900)-12,-z-400);
@@ -179,8 +187,9 @@ void shelter(gfx::Device& d) {
     const auto frame=[&](double x,double z){d.beginFrame(16,16);const double v=open(x,z);d.endFrame();return v;};
     frame(5e6,30);for(;frames<4000&&(std::fabs(slow-bay)>.02||std::fabs(still-far)>.02);++frames){slow=frame(900,-320);still=s.open({0,1e9,-200});}
     for(int i=0;i<1600;++i)frame(900,-320);
-    asked=0;for(int i=0;i<60;++i)frame(900,-320);      // one level in its turn and the places probed on the two levels by the eye
+    asked=0;for(int i=0;i<60;++i)frame(900,-320);
     std::printf("a little in every frame: the bay %.2f and the pond %.2f after %d frames, then %ld questions about the ground in a frame\n",slow,still,frames,asked/60);
+    // A turn asks 256 places of one level, and the watch for ground that has changed 24 on each of the two finest.
     require(frames<4000&&asked<=60*(256+2*24),"the bed is learnt a little at a time and then left in peace");
     d.waitIdle();s.shutdown(d);
     std::printf("waves of the open sea: beach %.2f, pond %.2f, bay with a mouth %.2f\n",beach,pond,bay);
@@ -192,9 +201,7 @@ void shelter(gfx::Device& d) {
 // and dark bands ran out from them.
 void shade(gfx::Device& d) {
     namespace sea=nereidsea;constexpr double R=1e9;
-    sea::SeaHost h;h.place="vec3 place(vec3 p){ return p; } float unplace(float t){ return t; }\n";
-    h.air=[](int){return std::string("vec3 airSun(float r,float mu){ return vec3(3.); } vec3 airSky(float mu){ return vec3(1.); } void airHaze(vec3 d,float t,out vec3 L,out vec3 T){ L=vec3(0.); T=vec3(1.); }\n"
-        "vec3 seaOut(vec3 c){ return c; } vec3 seaSky(vec3 d,vec3 s,float at){ return vec3(.5); }\n");};
+    sea::SeaHost h=even(Shown::Light);
     h.heights=[](sea::Vec at,double){return double(ground(float(at.x*R),float(at.z*R)));};
     d.beginFrame(16,16);sea::NereidSea s;if(!s.init(d,std::move(h))){d.endFrame();throw std::runtime_error("the sea alone: "+s.error());}
     s.set(sea::SeaModel::plane());s.instant(true);sea::SeaFrame f;f.eye={60,R+20,20};f.x={1,0,0};f.y={0,1,0};f.z={0,0,1};s.prepare(d,f);
@@ -212,9 +219,7 @@ void shade(gfx::Device& d) {
 // still reaches its horizon. Land nearer than the water stays dry. height: of the ground in sight, m; away: how far it is.
 void horizon(gfx::Device& d,float height,double away,bool wet) {
     namespace sea=nereidsea;constexpr int n=64;constexpr double R=6371000,high=40;constexpr float fov=.02f;
-    sea::SeaHost h;h.place="vec3 place(vec3 p){ return p; } float unplace(float t){ return t; }\n";
-    h.air=[](int){return std::string("vec3 airSun(float r,float mu){ return vec3(3.); } vec3 airSky(float mu){ return vec3(1.); } void airHaze(vec3 d,float t,out vec3 L,out vec3 T){ L=vec3(0.); T=vec3(1.); }\n"
-        "vec3 seaOut(vec3 c){ return vec3(1.,0.,0.); } vec3 seaSky(vec3 d,vec3 s,float at){ return vec3(.5); }\n");};
+    sea::SeaHost h=even(Shown::Water);
     h.heights=[](sea::Vec,double){return -4000.0;};
     d.beginFrame(n,n);sea::NereidSea s;
     if(!s.init(d,std::move(h))){d.endFrame();throw std::runtime_error("the sea alone: "+s.error());}
@@ -222,11 +227,13 @@ void horizon(gfx::Device& d,float height,double away,bool wet) {
     const auto picture=[&](gfx::PixelFormat f){gfx::TextureDesc t;t.width=t.height=n;t.format=f;t.renderTarget=true;return d.createTexture(t);};
     const auto out=picture(gfx::PixelFormat::RGBA8),depth=picture(gfx::PixelFormat::Depth),sheet=picture(gfx::PixelFormat::RGBA16F),behind=picture(gfx::PixelFormat::Depth);
     constexpr double zNear=1,zFar=1e6;
-    {gfx::PassDesc p;p.colorTarget=sheet;p.clearColor[3]=height;p.depthTarget=behind;p.clearDepth=float(std::min(1.0,1-(zNear*zFar/away-zNear)/(zFar-zNear)));d.beginPass(p);d.endPass();}
+    const float ground=float(std::min(1.0,1-(zNear*zFar/away-zNear)/(zFar-zNear)));
+    {gfx::PassDesc p;p.colorTarget=sheet;p.clearColor[3]=height;p.depthTarget=behind;p.clearDepth=ground;d.beginPass(p);d.endPass();}
     Camera cam;cam.zNear=float(zNear);cam.zFar=float(zFar);cam.fovY=fov;cam.setPose({0,0,0},quat{});
     sea::SeaFrame f;f.eye={0,R+high,0};f.x={1,0,0};f.y={0,1,0};f.z={0,0,1};f.wide[0]=f.wide[1]=std::tan(fov/2);f.clip=cam.proj(1,d.info().clipDepthZeroToOne)*cam.view();f.zNear=cam.zNear;f.zFar=cam.zFar;f.width=f.height=n;f.depth=behind;f.sheet=sheet;
     s.prepare(d,f);
-    {gfx::PassDesc p;p.colorTarget=out;p.depthTarget=depth;for(int i=0;i<4;++i)p.clearColor[i]=0;d.beginPass(p);s.draw(d,f);d.endPass();}
+    // The pass of a scene has the ground in its depth: land before the water hides it there, the sheet tells only of a shore.
+    {gfx::PassDesc p;p.colorTarget=out;p.depthTarget=depth;p.clearDepth=ground;for(int i=0;i<4;++i)p.clearColor[i]=0;d.beginPass(p);s.draw(d,f);d.endPass();}
     std::vector<uint8_t> got;d.captureTexture(out,[&](int,int,std::vector<uint8_t> p){got=std::move(p);});d.endFrame();
     for(int i=0;i<4&&got.empty();++i){d.waitIdle();d.beginFrame(n,n);d.endFrame();}
     d.waitIdle();s.shutdown(d);for(const auto t:{out,depth,sheet,behind})d.destroyTexture(t);
@@ -240,9 +247,7 @@ void horizon(gfx::Device& d,float height,double away,bool wet) {
 void beneath(gfx::Device& d) {
     namespace sea=nereidsea;constexpr int n=48;constexpr double R=1e9;constexpr float fov=.92f;
     // Red where the surface itself is drawn: what lies over the whole picture has a depth of its own.
-    sea::SeaHost h;h.place="vec3 place(vec3 p){ return p; } float unplace(float t){ return t; }\n";
-    h.air=[](int){return std::string("vec3 airSun(float r,float mu){ return vec3(3.); } vec3 airSky(float mu){ return vec3(1.); } void airHaze(vec3 d,float t,out vec3 L,out vec3 T){ L=vec3(0.); T=vec3(1.); }\n"
-        "vec3 seaOut(vec3 c){ return vec3(abs(gl_FragCoord.z-.5)>1e-4&&gl_FragCoord.z>0.&&gl_FragCoord.z<1.?1.:0.,0.,0.); } vec3 seaSky(vec3 d,vec3 s,float at){ return vec3(.5); }\n");};
+    sea::SeaHost h=even(Shown::OwnDepth);
     h.heights=[](sea::Vec,double){return -4000.0;};
     d.beginFrame(n,n);sea::NereidSea s;
     if(!s.init(d,std::move(h))){d.endFrame();throw std::runtime_error("the sea alone: "+s.error());}
@@ -278,13 +283,7 @@ void surf(gfx::Device& d) {
     const mat4 v=cam.view();sea::SeaFrame f;f.eye={0,R+high,0};
     f.x={v.at(0,0),v.at(0,1),v.at(0,2)};f.y={v.at(1,0),v.at(1,1),v.at(1,2)};f.z={v.at(2,0),v.at(2,1),v.at(2,2)};
     f.wide[1]=std::tan(fov/2);f.wide[0]=f.wide[1]*w/n;f.clip=cam.proj(float(w)/n,d.info().clipDepthZeroToOne)*v;f.zNear=zNear;f.zFar=zFar;f.width=w;f.height=n;f.rowsDown=d.info().renderTargetFlipY;
-    char glue[700];std::snprintf(glue,sizeof glue,
-        "vec3 seaOut(vec3 c){ vec2 a=vec2(gl_FragCoord.x/%d.*2.-1.,(gl_FragCoord.y/%d.*2.-1.)*%d.)*vec2(%f,%f); float t=gl_FragCoord.z*2.-1., far=2.*%f*%f/(%f+%f-t*(%f-%f));\n"
-        "float y=%f+far*dot(vec3(%f,%f,%f),vec3(a,-1.)); return vec3(y>.12?1.:0.); } vec3 seaSky(vec3 d,vec3 s,float at){ return vec3(.5); }\n",
-        w,n,d.info().renderTargetFlipY?-1:1,f.wide[0],f.wide[1],zNear,zFar,zFar,zNear,zFar,zNear,high,f.x.y,f.y.y,f.z.y);
-    const std::string own=glue;
-    sea::SeaHost h;h.place="vec3 place(vec3 p){ return p; } float unplace(float t){ return t; }\n";
-    h.air=[own](int){return "vec3 airSun(float r,float mu){ return vec3(3.); } vec3 airSky(float mu){ return vec3(1.); } void airHaze(vec3 d,float t,out vec3 L,out vec3 T){ L=vec3(0.); T=vec3(1.); }\n"+own;};
+    sea::SeaHost h=even(Shown::Raised);
     // Land of three metres, the line of the shore, then a bed that sinks by 4.5 cm a metre.
     h.heights=[](sea::Vec at,double){const double s=at.x*R*.848+at.z*R*.530-14;return s>0?-.25-.045*std::min(s,60.):std::min(.35-s*.35,3.);};
     d.beginFrame(w,n);sea::NereidSea s;if(!s.init(d,std::move(h))){d.endFrame();throw std::runtime_error("the sea alone: "+s.error());}d.endFrame();
@@ -307,16 +306,14 @@ void surf(gfx::Device& d) {
     std::printf("surf on an aslant shore: %ld short pieces, %ld pixels raised\n",teeth,raised);
     require(raised>15000&&teeth<300,"the surf breaks in lines, not in teeth");
 }
-// Thick water (SeaHost::murk), seen from right above: clear water shows how deep its bed lies and is blue, thick water looks the same over four metres and
+// Thick water (the feature `murk`), seen from right above: clear water shows how deep its bed lies and is blue, thick water looks the same over four metres and
 // over twelve and has the colour of the sheet, silt or algae, and a host that does not ask for it sees no difference. Then an eye two metres under the
 // surface: with a sight of a metre (NereidSea::water) it sees water of the colour that was measured.
 void murk(gfx::Device& d) {
     namespace sea=nereidsea;constexpr int n=32;constexpr double R=1e9;constexpr float fov=.3f,zNear=1,zFar=1e4;
     const auto look=[&](bool asks,float silt,std::array<float,3> bed,double deep,double sight=-1) {
         const bool diver=sight>=0;const double high=diver?-2:60;
-        sea::SeaHost h;h.murk=asks;h.place="vec3 place(vec3 p){ return p; } float unplace(float t){ return t; }\n";
-        h.air=[](int){return std::string("vec3 airSun(float r,float mu){ return vec3(3.); } vec3 airSky(float mu){ return vec3(1.); } void airHaze(vec3 d,float t,out vec3 L,out vec3 T){ L=vec3(0.); T=vec3(1.); }\n"
-            "vec3 seaOut(vec3 c){ return sqrt(c); } vec3 seaSky(vec3 d,vec3 s,float at){ return vec3(0.); }\n");};
+        sea::SeaHost h=even(Shown::Root,0,asks);
         h.heights=[deep](sea::Vec,double){return -deep;};
         d.beginFrame(n,n);sea::NereidSea s;if(!s.init(d,std::move(h))){d.endFrame();throw std::runtime_error("the sea alone: "+s.error());}
         sea::SeaModel m=sea::SeaModel::plane();m.windMS=0;s.set(m);s.instant(true);if(sight>0)s.water({sight,{bed[0],bed[1],bed[2]}});
@@ -342,7 +339,7 @@ void murk(gfx::Device& d) {
     require(green[1]>green[0]+25&&green[1]>green[2]+10,"thick water has the colour the host gives it");
     const auto far=look(true,0,mud,9,0),near=look(true,0,mud,9,1),bloom=look(true,0,algae,9,1);
     require(near[0]>near[2]&&bloom[1]>bloom[0]+10&&bloom[1]>bloom[2]+5&&far[2]>far[0],"a diver sees water of the colour it was measured to have");
-    for(size_t i=0;i<3;++i)require(std::fabs(old[i]-clear[i])<1,"without SeaHost::murk nothing changes");
+    for(size_t i=0;i<3;++i)require(std::fabs(old[i]-clear[i])<1,"without the feature `murk` nothing changes");
 }
 // A rock in the sea 265 m away: the water behind it knows nothing of its height, no white dashes run along its sides.
 void stack(gfx::Device& d) {

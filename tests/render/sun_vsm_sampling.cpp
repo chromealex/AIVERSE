@@ -5,7 +5,7 @@
 #include "engine/render/MacroReliefShaders.h"
 #include "engine/render/MacroCompositeShaders.h"
 #include "engine/render/Shaders.h"
-#include "engine/view/game/GameTerrainShaders.h"
+#include "engine/view/game/GameTerrainProgram.h"
 #include "tests/AlwaysCheck.h"
 #include <cstdio>
 #include <cmath>
@@ -115,17 +115,11 @@ void run(){
     auto partial=b;partial.dynamicAtlas={3};
     NEMI_TEST_CHECK(!partial.valid());
     for(bool split:{false,true}){
-        using namespace nemi::game::shaders;
-        std::string vs=kTerrainVS,fs=kTerrainFS,msl=kTerrainMSL;
-        NEMI_TEST_CHECK(sun_vsm_sampling_shader::injectTerrainReceiverVariant(vs,fs,msl,split));
-        NEMI_TEST_CHECK(fs.find("min(sunVsmTerrainAt(v_wpos, n), terrainShadow")!=std::string::npos&&
-                           fs.find("float fallback=shadowAt(wpos,n)")!=std::string::npos&&
-                           msl.find("float fallback=shadowAt(f,wpos,n,fragCoord,sm,ss)")!=std::string::npos);
-        NEMI_TEST_CHECK((fs.find("sampler2DArray tex28")!=std::string::npos)==split&&
-                           (msl.find("texture(28)")!=std::string::npos)==split);
-        const auto oldVs=vs,oldFs=fs,oldMsl=msl;
-        NEMI_TEST_CHECK(!sun_vsm_sampling_shader::injectTerrainReceiverVariant(vs,fs,msl,split)&&
-                           vs==oldVs&&fs==oldFs&&msl==oldMsl);
+        const nemi::render::Program text=nemi::game::terrainProgram({.tier=2,.pages=true,.splitPages=split});
+        NEMI_TEST_CHECK(text.fragment.find("sampler2DArray tex26")!=std::string::npos&&text.metal.find("texture(26)")!=std::string::npos);
+        NEMI_TEST_CHECK((text.fragment.find("sampler2DArray tex28")!=std::string::npos)==split&&
+                           (text.metal.find("texture(28)")!=std::string::npos)==split);
+        NEMI_TEST_CHECK(nemi::game::terrainProgram({.tier=2}).fragment.find("tex26")==std::string::npos);
     }
     using namespace nemi::render::shaders;
     for(bool model:{false,true})for(bool split:{false,true}){

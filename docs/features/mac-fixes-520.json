@@ -17,7 +17,7 @@
     "engine/platform/macos/PlatformMac.mm",
     "engine/render/DynamicGiHost.h",
     "engine/render/GiMainGpuBridge.h",
-    "engine/render/PortableShader.h",
+    "engine/render/shaders/sea_surface.fdg",
     "tests/render/metal_two_pass_hiz.mm",
     "tests/tests_services_build.inc",
     "tools/nemibuild/Plugins.cpp",

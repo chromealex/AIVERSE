@@ -1,5 +1,5 @@
 #include "SpriteBatch.h"
-#include "SpriteShaders.h"
+#include "shaders/generated/sprite_draw.h"
 #include "shaders/generated/sprite_reactive.h"
 #include "Renderer3D.h"
 #include <algorithm>
@@ -32,7 +32,7 @@ bool SpriteBatch::init(gfx::Device& dev) {
     try {
         initialized = [&]() -> bool {
     gfx::ShaderDesc sd;
-    sd.glslVertex = shaders::kSpriteVS; sd.glslFragment = shaders::kSpriteFS; sd.msl = shaders::kSpriteMSL;
+    sd.glslVertex = sprite_draw::plain::kVertex; sd.glslFragment = sprite_draw::plain::kFragment; sd.msl = sprite_draw::plain::kMetal;
     sd.textureSlots = 2; sd.uniformSlots = 3; sd.label = "sprite";   // U2 + tex1: lights (LightShaders.h)
     shader_ = dev.createShader(sd);
     if (!shader_.valid()) return false;
@@ -62,7 +62,7 @@ bool SpriteBatch::init(gfx::Device& dev) {
 
     // lit variant (optional: a failure only leaves sprites unlit)
     gfx::ShaderDesc ls;
-    ls.glslVertex = shaders::kSpriteLitVS; ls.glslFragment = shaders::kSpriteLitFS; ls.msl = shaders::kSpriteLitMSL;
+    ls.glslVertex = sprite_draw::lit::kVertex; ls.glslFragment = sprite_draw::lit::kFragment; ls.msl = sprite_draw::lit::kMetal;
     ls.textureSlots = 3; ls.uniformSlots = 3; ls.label = "sprite lit";
     litShader_ = dev.createShader(ls);
     if (litShader_.valid()) {
@@ -76,13 +76,13 @@ bool SpriteBatch::init(gfx::Device& dev) {
         lp.depthBiasConstant = -4.0f; lp.depthBiasSlope = -1.5f; lp.label = "sprite lit decal";
         litDecalPipe_ = dev.createPipeline(lp);
         gfx::ShaderDesc ws = ls;
-        ws.glslFragment = shaders::kSpriteWaterFS; ws.msl = shaders::kSpriteWaterMSL;
+        ws.glslVertex = sprite_draw::water::kVertex; ws.glslFragment = sprite_draw::water::kFragment; ws.msl = sprite_draw::water::kMetal;
         ws.textureSlots = 4; ws.label = "sprite water";
         waterShader_ = dev.createShader(ws);
         if (waterShader_.valid()) { lp.shader = waterShader_; lp.label = "sprite water decal"; waterPipe_ = dev.createPipeline(lp); }
     }
     gfx::ShaderDesc cs;
-    cs.glslVertex = shaders::kSpriteCasterVS; cs.glslFragment = shaders::kSpriteCasterFS; cs.msl = shaders::kSpriteCasterMSL;
+    cs.glslVertex = sprite_draw::caster::kVertex; cs.glslFragment = sprite_draw::caster::kFragment; cs.msl = sprite_draw::caster::kMetal;
     cs.textureSlots = 1; cs.uniformSlots = 1; cs.label = "sprite caster";
     casterShader_ = dev.createShader(cs);
     if (casterShader_.valid()) {

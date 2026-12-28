@@ -1802,7 +1802,7 @@ struct Fixture {
                 NEMI_TEST_CHECK(binding.valid()&&binding.sourceCount==1&&binding.mapCount==1);
                 NEMI_TEST_CHECK(!localShadowUpload.bindingForFrame(gpu,gpuPacket.sourceRevision,gpuPacket.clusterGeneration,82).valid());
                 expectedBytes=sidecar.serialize();
-                NEMI_TEST_CHECK(gpu.readBufferAsync(binding.sidecar,binding.bytes,[bytes](std::vector<uint8_t> value){*bytes=std::move(value);}));
+                NEMI_TEST_CHECK(gpu.readBufferRangeAsync(binding.sidecar,size_t(binding.wordBase)*16,binding.bytes,[bytes](std::vector<uint8_t> value){*bytes=std::move(value);}));
                 queued=true;
             }
             NEMI_TEST_CHECK(gpu.gpuHealthy()&&renderer.modelError().empty());

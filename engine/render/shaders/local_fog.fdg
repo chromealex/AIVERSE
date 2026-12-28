@@ -1,0 +1,265 @@
+// Fog in spheres and boxes (engine/render/LocalFog.h), and places that it leaves free. A ray goes through the parts of it that
+// have fog, and from each step looks towards the sun. The fog of war can be such a fog: then a field of the map says where it lies.
+
+use sun_shadow
+use volume_noise
+
+// The rows of the uniform block, as `Uniforms` of LocalFog.cpp has them.
+const INVERSE = 0 // of the view-projection
+const SUN_PROJECTION = 4
+const SCREEN = 8 // size of a pixel, 1: the picture is upside down, 1: depth from 0 to 1, 2: from -1
+const SUN = 9 // the way to it; how much the fog throws light forward
+const SUN_COLOUR = 10
+const OPTIONS = 11 // how far, light from everywhere, 1: there is a map of the shadows, steps
+const CENTRES = 12 // 8 fogs and 8 free places; w: 1 a box, 0 a sphere
+const X_AXES = 28 // w: half the size, or the radius
+const Y_AXES = 44
+const Z_AXES = 60
+const MATTER = 76 // colour, and how dense or how free
+const EDGES = 92 // how soft
+const SCALES = 108 // of the noise, how much of it
+const SHAPES = 116 // how much is covered, how soft, the height where it gets thin, how fast
+const OFFSETS = 124
+const DETAILS = 132 // height of crests, warp, how the noise eats the edge, 1: the field of the map says where it is
+const LIGHTING = 140 // shadow of the fog on itself, how far, steps
+const FIELD = 141 // corner of the field on the ground, 1/size
+const WEIGHTS = 142 // how much fog over the unknown, the remembered, and in sight; size of the billows
+const SHROUD = 143 // ground, height, how soft its top is, billows
+const RIM = 144 // 1: a low shroud; its smoke at the border of sight, how wide
+const GROUND = 145 // corner of the map of heights, 1/size
+const HEIGHTS = 146 // lowest, how much more, 1: there is a map
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) screen: vec2
+}
+
+@vertex
+fn vs_main(@location(0) at: vec2) -> Corner {
+	return Corner { position: vec4(at, 0.0, 1.0), screen: at*0.5+0.5 }
+}
+
+fn matrix(rows: [vec4], from: int) -> mat4 { return mat4(rows[from], rows[from+1], rows[from+2], rows[from+3]) }
+
+fn picture_uv(rows: [vec4], p: vec2) -> vec2 { return vec2(p.x, select(p.y, 1.0-p.y, rows[SCREEN].z>0.5)) }
+
+// How much fog there is at `p` by its height and the noise.
+fn structure(rows: [vec4], i: int, p: vec3, inside: float) -> float {
+	let scale = rows[SCALES+i]
+	let shape = rows[SHAPES+i]
+	let detail = rows[DETAILS+i]
+	var q = p/scale.xyz+rows[OFFSETS+i].xyz
+	var crest = 0.0
+	if detail.x>0.0 { crest = detail.x*(2.0*volume_noise.noise(vec3(q.x, 19.0, q.z))-1.0) }
+	let weight = exp(-max(p.y-shape.z-crest, 0.0)*shape.w)
+	if scale.w<=0.0 { return weight }
+	if detail.y>0.0 {
+		let warp = vec3(volume_noise.noise(q+vec3(5.0, 19.0, 37.0)), volume_noise.noise(q+vec3(31.0, 7.0, 13.0)), volume_noise.noise(q+vec3(17.0, 43.0, 3.0)))
+		q += detail.y*(warp-0.5)
+	}
+	let n = 0.57*volume_noise.noise(q)+0.28*volume_noise.noise(q*2.0+vec3(17.0, 31.0, 7.0))+0.15*volume_noise.noise(q*4.0+vec3(43.0, 11.0, 29.0))
+	let least = 1.0-shape.x+(1.0-inside)*detail.z
+	return weight*mix(1.0, smoothstep(least, least+shape.y, n), scale.w)
+}
+
+fn in_axes(rows: [vec4], i: int, v: vec3) -> vec3 { return vec3(dot(v, rows[X_AXES+i].xyz), dot(v, rows[Y_AXES+i].xyz), dot(v, rows[Z_AXES+i].xyz)) }
+
+fn half_size(rows: [vec4], i: int) -> vec3 { return vec3(rows[X_AXES+i].w, rows[Y_AXES+i].w, rows[Z_AXES+i].w) }
+
+// 1 in the sphere or the box, 0 out of it.
+fn inside_of(rows: [vec4], i: int, p: vec3) -> float {
+	let q = in_axes(rows, i, p-rows[CENTRES+i].xyz)
+	var out = length(q)-rows[X_AXES+i].w
+	if rows[CENTRES+i].w>0.5 {
+		let d = abs(q)-half_size(rows, i)
+		out = length(max(d, vec3(0.0)))+min(max(d.x, max(d.y, d.z)), 0.0)
+	}
+	let soft = rows[EDGES+i].x
+	if soft>0.0 { return 1.0-smoothstep(-soft, 0.0, out) }
+	return select(0.0, 1.0, out<=0.0)
+}
+
+fn slab(o: float, d: float, half: float, hit: vec2) -> vec2 {
+	if abs(d)<0.000001 { return select(hit, vec2(1.0, -1.0), abs(o)>half) }
+	let a = (-half-o)/d
+	let b = (half-o)/d
+	return vec2(max(hit.x, min(a, b)), min(hit.y, max(a, b)))
+}
+
+// Where a ray is in it, from x to y. It misses if y is less than x.
+fn hit_of(rows: [vec4], i: int, origin: vec3, way: vec3, reach: float) -> vec2 {
+	let o = in_axes(rows, i, origin-rows[CENTRES+i].xyz)
+	let d = in_axes(rows, i, way)
+	if rows[CENTRES+i].w<0.5 {
+		let b = dot(o, d)
+		let h = b*b-dot(o, o)+rows[X_AXES+i].w*rows[X_AXES+i].w
+		if h<0.0 { return vec2(1.0, -1.0) }
+		return vec2(max(0.0, -b-sqrt(h)), min(reach, -b+sqrt(h)))
+	}
+	let half = half_size(rows, i)
+	var hit = slab(o.x, d.x, half.x, vec2(0.0, reach))
+	if hit.y>=hit.x { hit = slab(o.y, d.y, half.y, hit) }
+	if hit.y>=hit.x { hit = slab(o.z, d.z, half.z, hit) }
+	return hit
+}
+
+// The fog of war at `p`: how much of the fog is there, and how much light comes into it.
+fn over_field(rows: [vec4], field: texture2d, field_sampler: sampler, ground: texture2d, ground_sampler: sampler, p: vec3) -> vec2 {
+	let at = (p.xz-rows[FIELD].xy)*rows[FIELD].zw
+	let past = max(max(-at, at-1.0), vec2(0.0))/rows[FIELD].zw
+	// Nobody has been outside the field.
+	let v = sample_level(field, field_sampler, clamp(at, vec2(0.0), vec2(1.0)), 0.0).x*(1.0-smoothstep(0.0, 1.5, max(past.x, past.y)))
+	let weights = rows[WEIGHTS]
+	let m = select(mix(weights.y, weights.z, (v-0.5)*2.0), mix(weights.x, weights.y, v*2.0), v<0.5)
+	let shape = rows[SHROUD]
+	if shape.y<=0.0 { return vec2(m, 1.0) }
+	var low = shape.x
+	if rows[HEIGHTS].z>0.5 {
+		let place = clamp((p.xz-rows[GROUND].xy)*rows[GROUND].zw, vec2(0.0), vec2(1.0))
+		low = rows[HEIGHTS].x+sample_level(ground, ground_sampler, place, 0.0).x*rows[HEIGHTS].y
+	}
+	let rim = rows[RIM]
+	if rim.x>0.5 { // a low layer that is thinner above, and smoke where sight ends
+		let h = max(p.y-low, 0.0)
+		let d = (v-0.75)/rim.z
+		return vec2(m*(1.0-smoothstep(0.0, shape.y, h))+rim.y*exp(-d*d)*(1.0-smoothstep(0.0, shape.y*1.8, h)), 1.0)
+	}
+	if m<=0.0 { return vec2(0.0, 1.0) }
+	let q = p.xz/weights.w
+	let n = volume_noise.noise(vec3(q.x, 11.0, q.y))*0.65+volume_noise.noise(vec3(q.x*2.3, 23.0, q.y*2.3))*0.35
+	let top = low+shape.y*m*(1.0+shape.w*(n-0.5))
+	let soft = max(shape.y*shape.z*max(m, 0.2), 0.05)
+	// Less light comes deep into it: it is dark below and bright above.
+	return vec2((1.0-smoothstep(top-soft, top, p.y))*min(1.0, m*3.0), mix(0.22, 1.0, clamp((p.y-low)/max(shape.y*m, 0.1), 0.0, 1.0)))
+}
+
+fn freed(rows: [vec4], p: vec3) -> float {
+	var free = 0.0
+	for i in 8..16 {
+		if rows[MATTER+i].w>0.0 { free = max(free, rows[MATTER+i].w*inside_of(rows, i, p)) }
+	}
+	return free
+}
+
+// The matter between `p` and the sun, with steps that get longer.
+fn towards_sun(rows: [vec4], field: texture2d, field_sampler: sampler, ground: texture2d, ground_sampler: sampler, p: vec3) -> float {
+	let lighting = rows[LIGHTING]
+	var all = 0.0
+	for j in 0..6 {
+		if float(j)>=lighting.z { break }
+		let a = float(j)/lighting.z
+		let b = float(j+1)/lighting.z
+		let from = lighting.y*a*a
+		let to = lighting.y*b*b
+		let q = p+rows[SUN].xyz*((from+to)*0.5)
+		var dense = 0.0
+		for i in 0..8 {
+			if rows[MATTER+i].w>0.0 {
+				var weight = inside_of(rows, i, q)
+				if weight>0.0&&rows[DETAILS+i].w>0.5 { weight = weight*over_field(rows, field, field_sampler, ground, ground_sampler, q).x }
+				if weight>0.0 { dense += rows[MATTER+i].w*weight*structure(rows, i, q, weight) }
+			}
+		}
+		if dense>0.0 { all += dense*(1.0-freed(rows, q))*(to-from) }
+	}
+	return all
+}
+
+@fragment
+fn fs_main(corner: Corner, @slot(0) @uniform(147) rows: [vec4], @slot(0) picture: texture2d, @slot(0) picture_sampler: sampler, @slot(1) depths: texture2d, @slot(1) depths_sampler: sampler, @slot(2) sun_map: texture2d, @slot(3) field: texture2d, @slot(3) field_sampler: sampler, @slot(4) ground: texture2d, @slot(4) ground_sampler: sampler) -> vec4 {
+	let s = corner.screen
+	let uv = picture_uv(rows, s)
+	let behind = sample_level(picture, picture_sampler, uv, 0.0)
+	let depth = sample_level(depths, depths_sampler, uv, 0.0).x
+	let options = rows[OPTIONS]
+	let range = rows[SCREEN].w
+	let inverse = matrix(rows, INVERSE)
+	let near = inverse*vec4(s*2.0-1.0, 1.0-range, 1.0)
+	let far = inverse*vec4(s*2.0-1.0, min(depth, 0.99999)*range+1.0-range, 1.0)
+	let origin = near.xyz/near.w
+	let whole = far.xyz/far.w-origin
+	let way = normalize(whole)
+	let reach = select(options.x, min(length(whole), options.x), depth<0.99999)
+	// Where the ray is in fog: sorted, and joined where two overlap, so a small fog far away is not lost in empty steps.
+	var hits = array(8, vec2(0.0))
+	var count = 0
+	var offset = 0.5
+	for i in 0..8 {
+		if rows[MATTER+i].w<=0.0 { continue }
+		if rows[SCALES+i].w>0.0||rows[SHAPES+i].w>0.0 { offset = 0.2+0.6*volume_noise.random(vec3(floor(s/rows[SCREEN].xy), 0.0)) }
+		let hit = hit_of(rows, i, origin, way, reach)
+		if hit.y<=hit.x { continue }
+		var at = count
+		for j in 0..8 {
+			if j>=count { break }
+			if hit.x<hits[j].x {
+				at = j
+				break
+			}
+		}
+		for back in 0..7 {
+			let j = 7-back
+			if j>at&&j<=count { hits[j] = hits[j-1] }
+		}
+		hits[at] = hit
+		count += 1
+	}
+	var parts = array(8, vec2(0.0))
+	var number = 0
+	for i in 0..8 {
+		if i>=count { break }
+		if number>0&&hits[i].x<=parts[max(number-1, 0)].y {
+			parts[number-1].y = max(parts[number-1].y, hits[i].y)
+		} else {
+			parts[number] = hits[i]
+			number += 1
+		}
+	}
+	let sun = rows[SUN]
+	let lighting = rows[LIGHTING]
+	let forward = (1.0-sun.w*sun.w)/pow(max(1.0+sun.w*sun.w-2.0*sun.w*dot(way, sun.xyz), 0.001), 1.5)
+	var through = 1.0
+	var fog = vec3(0.0)
+	for part in 0..8 {
+		if part>=number||through<0.001 { break }
+		let step_size = (parts[part].y-parts[part].x)/options.w
+		for n in 0..96 {
+			if float(n)>=options.w||through<0.001 { break }
+			let p = origin+way*(parts[part].x+(float(n)+offset)*step_size)
+			var dense = 0.0
+			var open = 1.0
+			var tint = vec3(0.0)
+			for i in 0..8 {
+				if rows[MATTER+i].w>0.0 {
+					let inside = inside_of(rows, i, p)
+					var own = rows[MATTER+i].w*inside
+					if own>0.0&&rows[DETAILS+i].w>0.5 {
+						let there = over_field(rows, field, field_sampler, ground, ground_sampler, p)
+						own = own*there.x
+						open = min(open, there.y)
+					}
+					if own>0.0 { own = own*structure(rows, i, p, inside) }
+					dense += own
+					tint += rows[MATTER+i].rgb*own
+				}
+			}
+			if dense<=0.0 { continue }
+			tint = tint/dense
+			dense = dense*(1.0-freed(rows, p))
+			if dense<=0.0 { continue }
+			var sunny = 1.0
+			if lighting.x>0.0 { sunny = exp(-towards_sun(rows, field, field_sampler, ground, ground_sampler, p)*lighting.x) }
+			if options.z>0.5 {
+				let place = matrix(rows, SUN_PROJECTION)*vec4(p, 1.0)
+				let q = place.xyz/place.w
+				let at = picture_uv(rows, q.xy*0.5+0.5)
+				let z = q.z/range+(range-1.0)/range
+				if min(at.x, at.y)>0.0&&max(at.x, at.y)<1.0&&z>0.0&&z<1.0 { sunny = sunny*sun_shadow.compared(sun_map, at, z) }
+			}
+			let kept = exp(-dense*step_size)
+			fog += through*(1.0-kept)*tint*(vec3(options.y*open)+rows[SUN_COLOUR].rgb*(forward*sunny*mix(0.5, 1.0, open)))
+			through = through*kept
+		}
+	}
+	return vec4(behind.rgb*through+fog, behind.a)
+}

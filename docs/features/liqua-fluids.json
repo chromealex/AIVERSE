@@ -88,7 +88,7 @@
     "engine/fluid/LiquaNereid.h",
     "engine/fluid/LiquaRender.cpp",
     "engine/fluid/LiquaRender.h",
-    "engine/fluid/LiquaShaders.h",
+    "engine/render/shaders/liqua_draw.fdg",
     "engine/fluid/LiquaZone.h",
     "engine/game/Avoidance.cpp",
     "engine/game/GameCore.cpp",

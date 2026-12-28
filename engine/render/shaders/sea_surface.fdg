@@ -1,0 +1,619 @@
+// The picture of the NEREID sea (engine/render/NereidSea.h): its mesh, and what a pixel of it shows from above, on a beach and from below.
+//
+// It knows no air. A host gives that in a file with the entry points, sea_scene.fdg is the one for Renderer3D. There a pixel goes through
+// under() for its place, asks its own air for the light there, gives that to surface(), and lays its air over the answer with finished().
+
+use sea_bed
+use sea_lens
+use sea_light
+use sea_space
+use sea_waves
+
+const MURK = feature("murk") // the marks tell how thick the water stands with silt
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) still: vec3 // the point of the still sea
+	@location(1) moved: vec3 // where the waves have carried it
+	@location(2) beach: vec3 // x: here the mesh only carries the picture of a beach; y: height of the waves where no beach is worked out, z: share of that beach
+}
+
+fn corner(lens: sea_lens.Lens, waves, levels: [vec4], moves: texture2d_array, moves_sampler: sampler, bed: texture2d, index, instance: int) -> Corner {
+	let r = index/33
+	let s = index%33+(int(lens.grid.w)+instance)*32
+	let arc = select(min(exp((lens.grid.y+float(r))*lens.grid.x), lens.grid.z), 0.0, r==0)
+	let turn = 6.2831855*float(s)/lens.size.z
+	let radius = lens.a.w
+	let t = arc/radius
+	// A graphics card may take sin() to a two thousandth only, and near the eye the angle at the middle of a body is far below that: rings fell
+	// together in steps of metres.
+	let t2 = t*t
+	let along = select(radius*sin(t), arc*(1.0-t2*(1.0-t2*0.05)/6.0), t<0.25)
+	let down = select(radius*(1.0-cos(t)), arc*t*0.5*(1.0-t2*(1.0-t2/30.0)/12.0), t<0.25)
+	let side = lens.a.xyz*cos(turn)+lens.b.xyz*sin(turn)
+	let p = side*along-lens.up.xyz*(lens.up.w+down)
+	let up = normalize(lens.up.xyz*(radius-down)+side*along)
+	let l = length(p)
+	let space = max(arc*lens.grid.x, 0.02)
+	var nearer = float(0.0)
+	var m = vec3(0.0)
+	var beach = vec3(0.0, 0.0, 1.0)
+	if l<20000.0&&lens.more.z>0.0 {
+		let q = sea_waves.place(waves, p)
+		let level = sea_bed.level_of(q, space)
+		let d = -sea_bed.height(levels, bed, q, level)
+		var soft = float(20.0)
+		var rise = vec2(0.0)
+		if d<20.0&&space<8.0 {
+			let b = sea_bed.soft(levels, bed, q, min(level+1.0, 5.0))
+			soft = -b.x
+			rise = b.yz
+		}
+		var open = vec2(0.0)
+		if d<0.3 { open = sea_bed.beach_open(levels, bed, q, level, rise, -d) } else { open = sea_bed.open(levels, bed, q, level, rise) }
+		m = sea_waves.moved(waves, moves, moves_sampler, q, d, soft, space, open, length(rise))*smoothstep(20000.0, 8000.0, l)
+		// Up the sand, as far as a wave runs, the mesh lies close over the ground: what the water does there is worked out for the ground itself.
+		if d<0.9&&space<8.0&&lens.more.x>0.0 {
+			let b = length(rise)
+			let reach = sea_waves.reach(waves, b, open.y)
+			let top = (1.0-lens.rows.z)*2.6*reach*smoothstep(16.0, 9.0, l*l*lens.b.w/max(lens.up.w, 0.3))
+			let z = -d
+			// Behind a bank the surf runs up by millimetres and the swell still lifts the sea by more: the mesh stays water there, or a flat bank is
+			// flooded cell by cell.
+			let lift = smoothstep(0.008, 0.02, reach)
+			let share = smoothstep(0.02, 0.05, reach)
+			beach = vec3(0.0, m.z*(1.0-share), share)
+			if lift>0.0&&top>0.01&&z<top {
+				let on = smoothstep(0.4, 0.1, d)*lift
+				beach.x = smoothstep(0.7, 0.4, d)+smoothstep(0.1, -0.05, d)
+				m.x *= 1.0-on
+				m.y *= 1.0-on
+				// Under an eye that lies on the sand as well, or it looks at bare sand below the film.
+				var lie = z+(0.08+space*(0.03+0.6*min(b, 0.3)))*on
+				let eye = lens.up.w-0.03
+				if z<eye { lie = min(lie, mix(z, eye, 0.7)) }
+				m.z = mix(m.z, max(m.z, lie), lift)
+				nearer = lift*mix(0.5*smoothstep(0.9, 0.5, d), 1.0, on)*min(0.3+0.02*l, 0.3*l)
+			}
+		}
+	}
+	let moved = p+waves[0].xyz*m.x+waves[1].xyz*m.y+up*m.z
+	// Nearer along its own ray: the drawn sand has small forms the bed around the eye does not know.
+	var at = lens.clip*vec4(sea_space.place(moved*(1.0-nearer/max(length(moved), 0.001))/lens.depth.w), 1.0)
+	// Far away the depth can not tell the sea from its shore, the sheet of the ground does.
+	at.z -= at.w*0.0000008*smoothstep(800.0, 3000.0, l)
+	at.z = min(at.z, at.w*0.9999995)
+	return Corner { position: at, still: p, moved: moved, beach: beach }
+}
+
+struct Place {
+	at: vec3 // of the water that a pixel shows, metres from the eye
+	still: vec3 // the same on the still sea
+	eye: vec3 // unit, from there to the eye
+	up: vec3
+	uv: vec2 // on the picture
+	mesh: float // metres to the mesh
+	wet: float // 0: the ray meets the ground before the water
+	dist: float
+	mu: float // sine of the star's height
+}
+
+// Between the sand and the sea the mesh comes down from the bank like a sheet of glass before the water. What is seen through it is the water where
+// the ray meets the still sea. Where it meets the ground first, or looks up, there is none: the mesh may stand higher than the eye.
+fn under(lens: sea_lens.Lens, corner: Corner, depth: texture2d) -> Place {
+	let up = normalize(lens.up.xyz*(lens.up.w+lens.a.w)+corner.still)
+	let eye = -normalize(corner.moved)
+	let uv = corner.position.xy/lens.size.xy
+	let mesh = length(corner.moved)
+	let flat = dot(up, eye)
+	let sea = max(lens.up.w-corner.beach.y, 0.01)/max(flat, 0.002)
+	let bank = sea_lens.ground_far(lens, depth, uv, -eye)
+	let over = sea-bank
+	let w = clamp(fwidth(over), 0.002, 1.0)
+	var at = corner.moved
+	var still = corner.still
+	var wet = float(1.0)
+	if corner.beach.x>0.0&&lens.lost.w<0.5 {
+		let s = smoothstep(1.0, 1.9, corner.beach.x)
+		let t = min(sea, bank)
+		wet = 1.0-s*smoothstep(-w, w, select(over, 1000.0, flat<0.002))
+		if t>mesh {
+			at = -eye*mix(mesh, t, s)
+			still = mix(corner.still, -eye*t, s)
+		}
+	}
+	return Place { at: at, still: still, eye: eye, up: up, uv: uv, mesh: mesh, wet: wet, dist: length(at), mu: dot(up, lens.sun.xyz) }
+}
+
+fn sky_at(lens: sea_lens.Lens, sky: texture2d, sky_sampler: sampler, r, up: vec3, lod: float) -> vec3 {
+	let z = dot(r, up)
+	let h = r-up*z
+	let s = lens.sun.xyz-up*dot(lens.sun.xyz, up)
+	let a = acos(clamp(dot(h, s)/max(length(h)*length(s), 0.000001), -1.0, 1.0))/3.1415927
+	return sample_level(sky, sky_sampler, vec2(a, sqrt(asin(clamp(z, 0.0004, 1.0))/1.5707963)), lod).xyz
+}
+
+// Where the picture shows the bed that lies under the place p of the still sea: the ray that meets the water there meets a bed kilometres behind it,
+// and every tile and shelf of that one was a block of another colour on the water. h: of the bed the ray meets. z: how sure, 0 outside the
+// picture or behind an island.
+fn bed_under(lens: sea_lens.Lens, depth, sheet: texture2d, sheet_sampler: sampler, p, up: vec3, height: float, uv: vec2) -> vec3 {
+	var r = uv
+	var inside = float(0.0)
+	var b = p
+	var h = select(min(height, -0.5), -60.0, height>50000.0)
+	for pass in 0..3 {
+		b = p+up*h
+		let u = sea_lens.seen_at(lens, b)
+		let e = min(u, 1.0-u)
+		inside = smoothstep(0.002, 0.05, min(e.x, e.y))
+		if inside<=0.0 { return vec3(uv, 0.0) }
+		r = clamp(sea_lens.rows(lens, u), vec2(0.002), vec2(0.998))
+		let a = sea_lens.sheet_at(lens, depth, sheet, sheet_sampler, r).w
+		if a>-0.02 { return vec3(uv, 0.0) }
+		h = max(a, -9000.0)
+	}
+	return vec3(r, inside*smoothstep(0.35, 0.15, abs(sea_lens.ground_far(lens, depth, r, normalize(b))/length(b)-1.0)))
+}
+
+// The picture of foam in three sizes. dx, dy: how p goes on in the next pixels. shift: of the widest one.
+struct Foam {
+	wide: float
+	middle: float
+	fine: float
+}
+
+fn foam_at(picture: texture2d, picture_sampler: sampler, p, dx, dy, shift, shift_dx, shift_dy: vec2) -> Foam {
+	return Foam {
+		wide: sample_grad(picture, picture_sampler, p/3.0+shift, dx/3.0+shift_dx, dy/3.0+shift_dy).x,
+		middle: sample_grad(picture, picture_sampler, p.yx/12.0+0.3, dx.yx/12.0, dy.yx/12.0).x,
+		fine: sample_grad(picture, picture_sampler, p/0.75, dx/0.75, dy/0.75).y,
+	}
+}
+
+// How much of the ground foam covers, how white it is. much: of it is there.
+fn covered(f: Foam, much, pixel: float) -> vec2 {
+	let near = smoothstep(0.02, 0.004, pixel)
+	let w = mix(f.wide*0.62+f.middle*0.38, f.wide*0.5+f.middle*0.3+f.fine*0.28, near)
+	let c = smoothstep(0.95-much, 1.25-much*0.85, w+0.10)*smoothstep(0.0, 0.12, much)
+	return vec2(
+		mix(c, much*much*0.8*(0.45+f.middle), smoothstep(0.6, 3.0, pixel)),
+		mix(0.85, 0.58+0.45*w*w+0.20*f.middle*f.fine+0.12*f.wide, smoothstep(0.15, 0.03, pixel)),
+	)
+}
+
+// The light at a place, from the host's air: of the star, of the whole sky on level ground, and what lamps cast there.
+struct Light {
+	sun: vec3
+	sky: vec3
+	lamp: vec3
+}
+
+// A beach under the film of sea_waves.swash(): laid over the ground as it is, with its shadows. slope: of its surface. rgb: light, not
+// yet times how much it covers.
+fn beach(lens: sea_lens.Lens, waves: [vec4], light: Light, sky: texture2d, sky_sampler: sampler, bubbles: Foam, slope: vec2, film: vec4, pixel: float, eye, up: vec3, mu: float) -> vec4 {
+	let shines = smoothstep(-0.02, 0.02, mu)
+	let n = normalize(up-waves[0].xyz*slope.x-waves[1].xyz*slope.y)
+	let ambient = light.sky+light.lamp
+	let nv = clamp(dot(n, eye), 0.004, 1.0)
+	let mirror = (0.02+0.98*pow(1.0-nv, 5.0))*film.w
+	var r = reflect(-eye, n)
+	r = normalize(r+up*max(0.0, 0.01-dot(r, up))*1.4)
+	let half = normalize(eye+lens.sun.xyz)
+	let ch = max(dot(n, half), 0.001)
+	let c2 = ch*ch
+	let a2 = mix(0.03, 0.006, film.w)
+	let spread = exp(-(1.0-c2)/(c2*a2))/(3.14159*a2*c2*c2)
+	let glint = min(spread*(0.02+0.98*pow(1.0-max(dot(eye, half), 0.0), 5.0))/(4.0*max(nv, 0.1)*max(mu, 0.1))*max(dot(n, lens.sun.xyz), 0.0), 6.0)
+	let shine = sky_at(lens, sky, sky_sampler, r, up, 1.5)*mirror+light.sun*glint*shines*film.w
+	let much = min(film.y, 1.0)
+	var c = float(0.0)
+	var thick = float(0.8)
+	if much>0.004 {
+		let foam = covered(bubbles, much, pixel)
+		c = foam.x*0.94
+		thick = foam.y
+	}
+	let white = vec3(0.62, 0.64, 0.65)*thick*(light.sun*max(mu*0.72+0.28, 0.0)*shines+ambient)/3.14159
+	let silt = vec3(0.20, 0.20, 0.16)*(light.sun*max(mu, 0.0)+ambient)/3.14159
+	let mud = 1.0-exp(-film.x*6.0)
+	let dark = 1.0-0.42*film.z
+	let a = 1.0-dark*(1.0-mud)*(1.0-min(mirror, 1.0))*(1.0-c)
+	if a<=0.002 { return vec4(0.0) }
+	return vec4(((silt*mud*(1.0-mirror)+shine)*(1.0-c)+white*c)/a, a)
+}
+
+// From below: the round window of the sky, a mirror of the deep around it.
+fn from_below(lens: sea_lens.Lens, light: Light, sky: texture2d, sky_sampler: sampler, place: Place, m: vec3, rough: float) -> vec3 {
+	let d = -place.eye
+	let up = place.up
+	let day = sea_light.daylight(light.sun, light.sky, place.mu)
+	var back = reflect(d, m)
+	back -= up*max(dot(back, up)+0.02, 0.0)
+	let deep = sea_light.glow(lens, normalize(back), 1000.0, 0.0, up, day)*1.15
+	var side = d-up*dot(d, up)
+	side = side/max(length(side), 0.0001)
+	var sum = vec3(0.0)
+	for i in 0..5 { // slopes too small to see soften the edge of the window
+		let n = normalize(m+side*(float(i)-2.0)*rough*0.8)
+		let r = refract(d, -n, 1.333)
+		var l = deep
+		if dot(r, r)>0.5 {
+			let ci = max(dot(d, n), 0.0)
+			let ct = dot(r, n)
+			let a = (1.333*ci-ct)/(1.333*ci+ct)
+			let b = (1.333*ct-ci)/(1.333*ct+ci)
+			let cs = max(dot(r, lens.sun.xyz), 0.0)
+			let above = sky_at(lens, sky, sky_sampler, r, up, 1.0)+light.sun*0.3183*(pow(cs, 900.0)*60.0+pow(cs, 60.0)*2.6+pow(cs, 8.0)*0.3)
+			l = mix(above*1.07, deep, clamp(0.5*(a*a+b*b), 0.0, 1.0))
+		}
+		sum += l*0.2
+	}
+	return sum*exp(-lens.lost.xyz*place.dist)+sea_light.glow(lens, d, place.dist, lens.down.w, up, day)
+}
+
+struct Seen {
+	light: vec4 // of the water; w: how much of the pixel it covers
+	beach: vec4 // of the last way of a wave, the same
+	share: float // of the beach in the pixel
+	fade: float // the beach goes out far away
+	normal: vec3 // for the shine of lamps on the water, sharp: how sharp it is. 0: none
+	sharp: float
+	air: float // metres of air before the water, 0 under water
+}
+
+struct Shore {
+	sheet: vec4 // colour and height of the ground there
+	height: float // the same, mixed for the edge of the water
+	under: vec3 // where the picture shows the bed under the water; z: how sure
+	none: bool // no ground is seen
+}
+
+// Near and flat to the water the depth comes from the bed around the eye, from above from the ground's sheet: it is finer there.
+// Where the picture shows no ground (a small island on an endless sea), the bed is the one the host told.
+fn shore(lens: sea_lens.Lens, depth, sheet: texture2d, sheet_sampler: sampler, place: Place) -> Shore {
+	var s = vec4(0.0)
+	var h = float(-60.0)
+	var below = vec3(place.uv, 0.0)
+	if lens.more.x>0.0 {
+		if place.dist>80.0 {
+			let far = sea_lens.sheet_far(lens, depth, sheet, sheet_sampler, place.uv, -place.eye, place.dist)
+			s = far.sheet
+			h = far.shore
+			let own = sea_lens.shore_at(lens, depth, sheet, place.uv)
+			if own>0.0&&size(depth).x>=int(lens.size.x*0.9)&&sea_lens.land_before(lens, depth, place.uv, -place.eye, place.dist) {
+				s.w = own
+				h = own
+			}
+		} else {
+			s = sea_lens.sheet_at(lens, depth, sheet, sheet_sampler, place.uv)
+			h = sea_lens.shore_at(lens, depth, sheet, place.uv)
+		}
+		if place.dist>200.0 {
+			below = bed_under(lens, depth, sheet, sheet_sampler, place.still, place.up, s.w, place.uv)
+			below.z *= smoothstep(200.0, 500.0, place.dist)
+			if below.z>0.0 {
+				let there = sea_lens.sheet_at(lens, depth, sheet, sheet_sampler, below.xy)
+				if s.w>50000.0 { s = there } else { s = mix(s, there, below.z) }
+			}
+		}
+	}
+	let none = s.w>50000.0
+	if none { s = vec4(0.0, 0.0, 0.0, -4000.0) }
+	return Shore { sheet: s, height: h, under: below, none: none }
+}
+
+// What a pixel of the mesh shows. toned: the picture of the scene went through the curve of the display (feature `sees`). Every pixel has to come here.
+fn surface(
+	lens: sea_lens.Lens,
+	waves, levels: [vec4],
+	moves: texture2d_array,
+	moves_sampler: sampler,
+	slopes: texture2d_array,
+	slopes_sampler: sampler,
+	bed, sky: texture2d,
+	sky_sampler: sampler,
+	bubbles: texture2d,
+	bubbles_sampler: sampler,
+	depth, sheet: texture2d,
+	sheet_sampler: sampler,
+	marks: texture2d,
+	marks_sampler: sampler,
+	corner: Corner,
+	place: Place,
+	light: Light,
+	toned: bool,
+) -> Seen {
+	let eye = place.eye
+	let up = place.up
+	let uv = place.uv
+	let dist = place.dist
+	let mu = place.mu
+	let pixel = dist*lens.b.w
+	let q = sea_waves.place(waves, place.still)
+	let below = lens.lost.w>0.5
+	let has_sheet = lens.more.x>0.0
+	let coast = shore(lens, depth, sheet, sheet_sampler, place)
+	var ground = coast.sheet
+	let nu = max(dot(up, eye), 0.002)
+
+	// How deep it is.
+	var far = float(0.0)
+	if has_sheet {
+		var high = smoothstep(0.12, 0.35, dot(up, eye))*smoothstep(80.0, 300.0, dist)
+		if coast.none { high = 0.0 }
+		far = max(max(smoothstep(4000.0, 8000.0, dist), 1.0-lens.more.z), high)
+	}
+	if lens.rows.y>0.5 { far = 1.0 }
+	var deep = float(4000.0)
+	var soft = float(4000.0)
+	var rise = vec2(0.0)
+	var open = vec2(1.0)
+	let level = sea_bed.level_of(q, pixel)
+	let smooth = min(max(level, 0.5)+1.0, 5.0)
+	if far<1.0 {
+		deep = -sea_bed.height(levels, bed, q, level)
+		if deep<20.0&&dist<4000.0 {
+			let b = sea_bed.soft(levels, bed, q, smooth)
+			soft = -b.x
+			rise = b.yz
+		}
+	}
+	if lens.rows.y<=0.5&&lens.more.z>0.0&&dist<20000.0 {
+		var way = vec2(0.0)
+		if dist<4000.0 { way = sea_bed.soft(levels, bed, q, smooth).yz }
+		open = mix(sea_bed.open(levels, bed, q, level, way), vec2(1.0), smoothstep(10000.0, 20000.0, dist))
+	}
+	if !has_sheet { ground = vec4(0.32, 0.27, 0.19, -deep) }
+	if far>0.0 {
+		deep = mix(deep, -ground.w, far)
+		let z = 3.5/vec2(size(sheet))
+		var around = float(0.0)
+		for i in 0..4 {
+			let to = vec2(select(-1.0, 1.0, i<2), select(-1.0, 1.0, (i&1)==0))
+			around += sea_lens.shore_far(lens, depth, sheet, sheet_sampler, uv+z*to, -eye, dist)
+		}
+		soft = mix(soft, -0.25*around, far)
+	}
+
+	// Shallows calm the waves close by; a pixel of a hundred metres holds open water too, or the sun's path breaks off at every shelf.
+	var mark = vec4(0.0, 0.0, 0.0, 1.0)
+	if lens.more.y>0.0 { mark = sample_level(marks, marks_sampler, uv, 0.0) }
+	let still = 1.0-smoothstep(0.0, 0.35, mark.x)
+	let slope = sea_waves.sloped(waves, moves, moves_sampler, slopes, slopes_sampler, q, max(deep, 60.0*smoothstep(20.0, 200.0, pixel)+0.02), pixel, open.x)
+	let surf = sea_waves.surf(waves, q, soft)*open.y
+	let lean_in = clamp(rise*surf.w, vec2(-0.7), vec2(0.7))*smoothstep(3.0, 0.6, pixel)*(1.0-far)
+	let bent = (slope.seen-lean_in)*still
+	let rough = slope.rough*still
+	// Surf lies on a beach. On a wall, and where the picture goes from a rock to the water behind it, the shallows are a line thinner than a pixel:
+	// white dashes. fall: of the bed from one pixel to the next.
+	let fall = max(fwidth(deep), fwidth(soft))
+	let calm = still*mix(1.0, smoothstep(1.2, 0.5, fall*nu/pixel), far)
+	// Fronts thinner than a pixel: their mean.
+	let face = 0.12*8.98*sqrt(waves[1].w*max(soft, 0.02))*max(nu, 0.05)/pixel
+	var foam = (slope.foam+mix(0.10*surf.z, surf.y, smoothstep(0.5, 2.0, face))*smoothstep(6.0, 1.5, pixel))*calm
+	let m = normalize(up-waves[0].xyz*bent.x-waves[1].xyz*bent.y)
+
+	// What needs the next pixels too is worked out for each of them, before one ends.
+	let behind = sea_lens.ground_far(lens, depth, uv, -eye)
+	// A wave runs up sand only. The bed around the eye knows no land higher than two metres, so the foot of a wall is flat to it: the picture tells
+	// how steep the ground is.
+	let ground_at = -eye*behind
+	let wall = cross(dpdx(ground_at), dpdy(ground_at))
+	let gentle = smoothstep(0.72, 0.88, abs(dot(wall, up))/max(length(wall), 1e-12))
+	let sand_at = sea_waves.place(waves, ground_at)
+	let sand_dx = dpdx(sand_at)
+	let sand_dy = dpdy(sand_at)
+	let q_dx = dpdx(q)
+	let q_dy = dpdy(q)
+	let bent_dx = dpdx(bent)*0.03
+	let bent_dy = dpdy(bent)*0.03
+	let shore_width = fwidth(coast.height)
+	let gap = behind-dist
+	let gap_width = fwidth(gap)
+	// The bent ray to the bed.
+	let swell = dot(place.at-place.still, up)
+	let d1 = max(deep, 0.0)
+	let down = refract(-eye, m, 0.75)
+	let steep = max(-dot(down, up), 0.25)
+	var bed_there = ground
+	if dist<2600.0&&has_sheet&&!below {
+		let u = sea_lens.seen_at(lens, place.at+down*min(max(d1+swell, 0.0)/steep, 60.0))
+		let e = min(u, 1.0-u)
+		// What lies outside the picture gives way to the bed straight behind.
+		let there = mix(uv, clamp(sea_lens.rows(lens, u), vec2(0.002), vec2(0.998)), smoothstep(0.002, 0.05, min(e.x, e.y)))
+		bed_there = sea_lens.sheet_at(lens, depth, sheet, sheet_sampler, there)
+		if bed_there.w>swell { bed_there = ground } // land before the water, or the sky
+	}
+	let bed_depth = max(swell-bed_there.w, 0.0)
+	let bed_way = bed_depth/steep
+	let bed_at = sea_waves.place(waves, place.at+down*bed_way)
+	let bed_step = fwidth(bed_at)
+
+	if below {
+		return Seen { light: vec4(from_below(lens, light, sky, sky_sampler, place, m, sqrt((rough.x+rough.y)*0.5)+0.01), 1.0), beach: vec4(0.0), share: 0.0, fade: 0.0, normal: m, sharp: 0.0, air: 0.0 }
+	}
+
+	// The last way of a wave, on the sand itself: a film of water with its foam, going up and back, and the wet sand it leaves.
+	var share = float(0.0)
+	var fade = float(0.0)
+	var film = vec4(0.0)
+	var wet = place.wet
+	if has_sheet&&lens.more.z>0.0&&!coast.none&&corner.beach.x>0.0&&coast.height>-0.17 {
+		let g = sand_at
+		let wide = behind*lens.b.w
+		let l = sea_bed.level_of(g, wide)
+		let slant = sea_bed.soft(levels, bed, g, min(max(l, 0.5)+1.0, 5.0)).yz
+		// Mostly the bed: every ripple of the sand would cut a tooth into the edge.
+		let h = mix(coast.height, sea_bed.height(levels, bed, g, l), 0.8)
+		let swash = sea_waves.swash(waves, g, h, slant, sea_bed.beach_open(levels, bed, g, l, slant, h).y, wide)
+		share = smoothstep(-0.17, 0.03, coast.height)*smoothstep(0.0, 0.3, corner.beach.x)
+		// Where that way fades out behind a bank, sand above the waves is dry: the mesh over it is no water, or its cells stand on the beach as
+		// dark teeth.
+		let edge = max(length(slant)*wide*2.0, 0.004)
+		wet *= 1.0-share*smoothstep(-edge, edge, coast.height-corner.beach.y)
+		share *= corner.beach.z
+		if share>0.0 {
+			let picture = foam_at(bubbles, bubbles_sampler, g-swash.slip+waves[19].xy*12.0, sand_dx, sand_dy, vec2(0.0), vec2(0.0), vec2(0.0))
+			film = beach(lens, waves, light, sky, sky_sampler, picture, slant+bent*0.12*min(swash.film.x*12.0, 1.0), swash.film, wide, eye, up, mu)
+		}
+		fade = smoothstep(8.5, 5.0, place.mesh*place.mesh*lens.b.w/max(lens.up.w, 0.3))*gentle
+	}
+	if share>=1.0 { return Seen { light: vec4(0.0), beach: film, share: 1.0, fade: fade, normal: m, sharp: 0.0, air: dist } }
+
+	// The sheet may have half the points of the picture: from orbit the water reaches one of them over the shore, for the ground leaves it a gap there.
+	var cover = float(1.0)
+	if has_sheet {
+		var w = clamp(shore_width*0.6, 0.02, 30.0)
+		var edge = coast.height
+		if dist>30000.0 {
+			let z = 1.2/vec2(size(sheet))
+			for i in 0..4 {
+				let e = sea_lens.shore_at(lens, depth, sheet, uv+z*vec2(select(-1.0, 1.0, i<2), select(-1.0, 1.0, (i&1)==0)))
+				if e>-60.5 { edge = min(edge, e) }
+			}
+			w = clamp(w, 0.02, 8.0)
+		}
+		cover = mix(1.0, smoothstep(w, -w, edge), smoothstep(500.0, 2600.0, dist))
+		// Close by the ground itself cuts the water, a pixel at a time: its last pixel is half water, told by how far behind it the ground lies.
+		// A beach adds no more to that than a pixel covers of the still sea. What jumps farther is the joint of two tiles of the bed, and water there
+		// got a dashed line of holes.
+		if dist<500.0&&!coast.none&&size(depth).x>=int(lens.size.x*0.9) {
+			let g = min(gap_width, pixel/max(dot(up, eye), 0.002))
+			cover *= mix(smoothstep(0.0, max(g, 0.0001), gap), 1.0, smoothstep(300.0, 500.0, dist))
+		}
+		cover *= wet
+		if cover<=0.0 { return Seen { light: vec4(0.0), beach: film, share: share, fade: fade, normal: m, sharp: 0.0, air: dist } }
+	}
+
+	let spread = rough.x+rough.y+0.00001
+	let sg = sqrt(spread*0.5)
+	let sun = light.sun
+	let ambient = light.sky+light.lamp
+	let shines = smoothstep(-0.02, 0.02, mu)
+	// Seen edge-on, the slopes that lean to the eye fill the view: the mirror looks higher into the sky than flat water would.
+	let mv = dot(m, eye)
+	var level_eye = eye-up*dot(eye, up)
+	level_eye = level_eye/max(length(level_eye), 0.0001)
+	let w = normalize(m+level_eye*(spread*0.5/(max(mv, 0.0)+sg*0.8+0.0001)+max(0.01-mv, 0.0)*1.1))
+	let nv = clamp(dot(w, eye), 0.004, 1.0)
+	let mirror = 0.02+0.98*pow(1.0-nv, 5.0*exp(-2.69*sg))/(1.0+22.7*pow(sg, 1.5))
+	var r = reflect(-eye, w)
+	r = normalize(r+up*max(0.0, 0.01-dot(r, up))*1.4)
+	let mirrored = sky_at(lens, sky, sky_sampler, r, up, clamp(log2(1.0+sg*28.0), 0.0, 4.0))
+	let a2 = spread+0.00003
+	let half = normalize(eye+lens.sun.xyz)
+	let ch = max(dot(m, half), 0.001)
+	let c2 = ch*ch
+	let lobe = exp(-(1.0-c2)/(c2*a2))/(3.14159*a2*c2*c2)
+	let ns = dot(m, lens.sun.xyz)
+	let part = 0.02+0.98*pow(1.0-max(dot(eye, half), 0.0), 5.0)
+	let glitter = sun*min(part*lobe*step(0.0, ns+sg*2.0)/(4.0*max(nu, sg*0.75)*max(mu, sg*0.75)+0.004)*max(max(ns, 0.0), sg*0.35), 24.0)*shines
+
+	// Under the surface: the glow of the water itself, and the bed where light still comes back from it.
+	let day = sun*max(mu, 0.0)*0.95+ambient
+	var k = vec3(0.34, 0.055, 0.022)
+	var deep_colour = vec3(0.0028, 0.0125, 0.0245)*mix(vec3(1.0), vec3(1.5, 1.6, 0.95), smoothstep(120.0, 8.0, deep))
+	var clear = float(1.0)
+	if MURK {
+		// Silt: blue goes first now, and what comes back is the colour of the mud. The losses of clear and of thick water are led over by their
+		// logarithms.
+		var murk = float(0.0)
+		if lens.more.y>0.0 { murk = mix(mark.y, sample_level(marks, marks_sampler, coast.under.xy, 0.0).y, coast.under.z) }
+		k *= exp(vec3(0.9, 2.5, 4.1)*murk)
+		deep_colour = mix(deep_colour, sea_lens.murk_of(ground), murk)
+		clear = 1.0-murk
+	}
+	let crest = clamp((swell+0.25)*1.1, 0.0, 1.6)*waves[2].x
+	let thin = vec3(0.004, 0.034, 0.026)*crest*(pow(max(dot(-eye, normalize(lens.sun.xyz-up*mu+0.0001)), 0.0), 3.0)*1.1+0.12)*(1.0-0.6*nv)*clear
+	let body = (deep_colour+vec3(0.02, 0.075, 0.07)*clamp(foam, 0.0, 1.0)*0.45)/3.14159*day+thin*(sun+ambient)/3.14159
+	var water = body
+	var skin = float(1.0)
+	// Bodies afloat (w of the marks is 0: icebergs, undersides of floes) have walls, no bed: the bent ray walks through the picture until it meets one.
+	if lens.more.y>0.0&&dist<6000.0&&ground.w>-3000.0&&ground.w<4.0&&mark.w<0.5 {
+		let to = refract(-eye, normalize(mix(m, up, mix(0.6, 1.0, smoothstep(20.0, 400.0, dist)))), 0.75)
+		var t = float(0.12)
+		var was = float(0.0)
+		var hit = float(-1.0)
+		var edge = float(1.0)
+		var s = vec4(0.0)
+		var i = 0
+		while i<20 { // away from the water in longer and longer steps, then between the last two
+			let b = place.at+to*t
+			let u1 = sea_lens.seen_at(lens, b)
+			if u1.x<0.0||u1.y<0.0||u1.x>1.0||u1.y>1.0 { break }
+			let u2 = sea_lens.rows(lens, u1)
+			let within = sample_level(marks, marks_sampler, u2, 0.0).w<0.5&&length(b)>sea_lens.ground_far(lens, depth, u2, normalize(b))
+			if within {
+				s = sea_lens.sheet_at(lens, depth, sheet, sheet_sampler, u2)
+				hit = t
+				edge = min(min(u1.x, 1.0-u1.x), min(u1.y, 1.0-u1.y))
+			}
+			if i>13||(within&&i<13) {
+				i = max(i, 13)
+				if within { t = (was+t)*0.5 } else {
+					was = t
+					if hit>0.0 { t = (t+hit)*0.5 }
+				}
+				if hit<0.0 { break }
+			} else {
+				was = t
+				t *= 1.65
+				if t>70.0 { break }
+			}
+			i += 1
+		}
+		// Near the edge of the picture, and past it, the wall straight behind the water stands for the one the bent ray would meet.
+		let back = clamp(sea_lens.ground_far(lens, depth, uv, normalize(place.at))-dist, 0.05, 70.0)
+		var sure = float(0.0)
+		if hit>0.0 { sure = smoothstep(0.0, 0.08, edge) }
+		s = mix(ground, s, sure)
+		hit = mix(back, hit, sure)
+		let dv = max(swell-max(s.w, -80.0), 0.0)
+		water = sea_lens.bed_light(s.xyz, day, toned)*0.8*exp(-(k+vec3(0.0, 0.006, 0.016))*(dv*1.1+hit)-0.02*hit)*smoothstep(60.0, 8.0, hit)+body*(1.0-exp(-(k*2.0+0.03)*max(dv, hit*0.5)))
+	} else if deep<90.0||ground.w>-90.0 {
+		// A crest in the shallows may stand against the sky: then the picture shows no bed, and sand is taken for it.
+		var lit = vec3(0.32, 0.27, 0.19)/3.14159*day
+		if ground.w>=-3000.0 { lit = sea_lens.bed_light(ground.xyz, day, toned) }
+		water = lit*exp(-k*2.1*d1)+body*(1.0-exp(-(k*2.0+0.03)*d1))
+		var near = smoothstep(2600.0, 1200.0, dist)*lens.more.x
+		if near>0.0 {
+			let dv = bed_depth
+			if bed_there.w<-3000.0 { near = 0.0 }
+			let dm = max(d1+swell, 0.0)
+			// A crest against the sky, the beach, or the far deep, has no bed of its own behind it.
+			near *= smoothstep(3.0, 1.6, dv/(dm+0.4))*max(smoothstep(0.02, 0.2, dv/(dm+0.05)), smoothstep(0.6, 0.2, dm))
+			let foot = clamp(max(bed_step.x, bed_step.y)*0.7, (dist+bed_way)*lens.b.w*0.5/max(nu, 0.08), 1.0)
+			var net = float(1.0)
+			if dv>0.02&&foot<0.35 {
+				let gathered = sea_light.caustic(waves, slopes, slopes_sampler, bed_at+sea_waves.place(waves, lens.sun.xyz)*dv*0.75, dv, foot)
+				net = mix(1.0, gathered, smoothstep(0.35, 0.06, foot)*smoothstep(0.0, 0.25, dv)*exp(-dv*0.06)*smoothstep(0.02, 0.2, mu))
+			}
+			skin = mix(1.0, smoothstep(0.0, 0.03+pixel*0.5, dv), near)
+			foam += smoothstep(0.10, 0.015, dv)*surf.z*0.55*near*(1.0-smoothstep(0.45, 0.25, deep)*smoothstep(0.01, 0.05, sea_waves.reach(waves, length(rise), open.y)))
+			let bed_seen = sea_lens.bed_light(bed_there.xyz, day, toned)*net*mix(1.0, 0.62, smoothstep(0.0, 0.05, dv))*exp(-k*dv*1.1-(k+0.02)*bed_way)
+			water = mix(water, bed_seen+body*(1.0-exp(-(k*2.0+0.03)*dv)), near)
+		}
+	}
+	var l = water*(1.0-mirror)+(mirrored*mirror+glitter)*mix(0.35, 1.0, skin)
+	let much = min(max(foam, 0.0), mix(0.86, 1.0, smoothstep(0.01, 0.2, pixel)))
+	if much>0.004 {
+		let c = covered(foam_at(bubbles, bubbles_sampler, q+waves[19].xy*12.0, q_dx, q_dy, bent*0.03, bent_dx, bent_dy), much, pixel)
+		// Light goes through foam and comes out on its far side.
+		let n = normalize(mix(up, m, 1.3))
+		l = mix(l, vec3(0.62, 0.64, 0.65)*c.y*(sun*max(dot(n, lens.sun.xyz)*0.72+0.28, 0.0)*shines+ambient)/3.14159, c.x*0.94)
+	}
+	l = mix(l, vec3(0.62, 0.68, 0.72)*day/3.14159, mark.x*smoothstep(0.5, 4.0, pixel))
+	// Between the points of a coarse mesh the surface sags by a hundred metres and the air over it grows thicker: from orbit that is a net over the sea.
+	let radius = lens.a.w
+	var sag = float(0.0)
+	if radius<500000000.0 { // a plane does not sag
+		sag = (radius-length(lens.up.xyz*(lens.up.w+radius)+place.still))/max(dot(up, eye), 0.12)*smoothstep(20000.0, 100000.0, dist)
+	}
+	return Seen { light: vec4(l, cover), beach: film, share: share, fade: fade, normal: m, sharp: clamp(1.0/spread, 12.0, 400.0), air: max(dist-sag, dist*0.5) }
+}
+
+// Both parts of a pixel, as the target keeps them. water, beach: their light behind the air.
+fn finished(seen: Seen, water, beach: vec3) -> vec4 {
+	let run = vec4(beach*seen.beach.w, seen.beach.w)*seen.fade
+	return mix(vec4(water*seen.light.w, seen.light.w), run, seen.share)
+}

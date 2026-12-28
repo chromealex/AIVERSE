@@ -38,6 +38,18 @@ works after every step. Code that Fledge already has as a package or in its stan
 | Distances to surfaces of LumaWeave and rays through them | `engine/compute/shaders/field_make.fdg`, `field_words.fdg`, `field_trace.fdg`, `field_sparse.fdg` | the GLSL and MSL in the `LumaWeave*Sdf*.h` headers |
 | The mixed rays of LumaWeave: screen, distances and hardware together, reflections, materials, less noise | `engine/compute/shaders/mixed_rays.fdg`, `mixed_filter.fdg`, `mixed_probes.fdg`, `mixed_surface.fdg`, `mixed_screen.fdg` | the GLSL and MSL in 36 headers `LumaWeaveHybrid*.h` |
 | Light probes of LumaWeave (DDGI) with their lamps and shadows | `engine/compute/shaders/probe_light.fdg`, `probe_lamps.fdg` | the GLSL and MSL in 27 headers `LumaWeaveDdgi*.h` |
+| Cloth and the LIQUA fluids: their meshes, depth and thickness, smoothing, the picture | `engine/render/shaders/cloth_draw.fdg`, `liqua_draw.fdg` | `ClothShaders.h`, `LiquaShaders.h` |
+| Marks on the ground, and the modules of the scene: frame, fog, shadow of the sun, lamps, baked light, probes | `engine/render/shaders/ground_marks.fdg`, `scene.fdg`, `sun_shadow.fdg`, `lamp_light.fdg` | `GameGroundFxShaders.h` |
+| The terrain with its layers, wind, wetness and light, in 29 programs | `engine/render/shaders/terrain.fdg` with `loose_tiles.fdg`, `height_shadow.fdg`, `probe_boxes.fdg`, `sun_pages.fdg` | `GameTerrainShaders.h` and the change of its text at run time |
+| Planets: land, sea with waves, air | `engine/render/shaders/planet.fdg`, `planet_sky.fdg`, `nereid_waves.fdg` | `GamePlanetShaders.h` |
+| Paint on the ground, fields of values, the sheet of the fog of war | `engine/render/shaders/game_paint.fdg`, `value_field.fdg`, `fog_sheet.fdg` | the texts in `GamePaintLayers.cpp`, `GameFieldView.cpp`, `VisibilityField.cpp`, `FogStyle.h` |
+| Local fog, tornadoes, the hurricane, dust, rain and snow | `engine/render/shaders/local_fog.fdg`, `weather_volumes.fdg`, `volume_noise.fdg` | `LocalFogShaders.h`, `WeatherVolumeShaders.h` |
+| Sprites, their shadows and puddles | `engine/render/shaders/sprite_draw.fdg`, `water_mirror.fdg` | `SpriteShaders.h` |
+| The physical sky: air, clouds, rays, moon and stars | `engine/render/shaders/physical_sky.fdg`, `air.fdg`, `night_sky.fdg`, `night_view.fdg` | `PhysicalSkyShaders.h` |
+| The spectral sea of NEREID: waves, foam, surface, shore, light under water | `engine/render/shaders/sea_*.fdg` | the GLSL of `NereidSea.h` and `NereidSeaWaves.h`, `PortableShader.h` |
+| The interface, the canvas, the splash, Spine, overlays of the game, the video overlay | `engine/render/shaders/ui_draw.fdg`, `canvas_draw.fdg`, `engine/compute/shaders/flat_quads.fdg`, `overlay_draw.fdg` | `SplashShaders.h`, `SpineShaders.h`, `GameOverlayShaders.h`, the texts in `UiRender.cpp`, `UiLinear.cpp`, `RenderTexture.cpp`, `VideoOverlay.h` |
+| Cameras: panorama, photo, layers, the picture of a phone behind AR | `engine/render/shaders/camera_draw.fdg` | the texts in `Camera*.h`, `ArCameraBackground.h` |
+| The light of the sky in all roughness bands; rings on the water that a view sees | `engine/compute/shaders/sky_light.fdg`, `ripples.fdg` | the texts in `EnvironmentIblGpu.h`, `NereidRippleGpu*.h` |
 | What the shaders of texture graphs call: noise, the patterns, MACRO relief, formulas | `engine/render/shaders/texture_patterns.fdg`, `macro_morph.fdg`, `texture_formula.fdg` | `TextureGraphGpuPatterns.h`, texts in `engine/render/graph` |
 | Compute shaders of magnets, resonance, shadows that carry, the LIQUA fluids, voxels of a mesh, convex hulls, sliding ground, heat and splats; cells, lines and ways on a planet, ORCA, ways through gates, points on a sphere, distances to simple bodies and meshes; trees of boxes and voxels, grids, casts and swept boxes, pairs of convex bodies, Delaunay fans, portals, occluders, casters of shadows; the draw commands of a scene, what is hidden behind the last picture, the clusters of STRATA | `engine/compute/shaders/*.fdg` | GLSL and MSL text in the headers of their twins (`Gpu*.h`) |
 | Planar geometry, Voronoi, contact faces and their cache, sweeps | package `geometry` (no caller in the engine) | `Geometry2D.h`, `GeometryClip.h`, `Voronoi.h`, `GeometryManifold.h`, `GeometryContactCache.h`, `GeometrySweep.h` of `libraries` |
@@ -103,6 +115,10 @@ This writes `generated/name.h` with the GLSL and the MSL for a `gfx::ShaderDesc`
 that of the other shaders does. The script gives each uniform and texture its slot (in the order in which the names appear) and
 keeps the clip space of the engine. A shader for an LDR and an HDR target asks `colour.HDR`; both forms are in the header.
 
+A file can have several programs. Each has a line `// shaders.py: program name = vertex fragment`, with `: feature_a feature_b` after it
+where the program needs features, and its texts are in `nemi::render::file::name`.
+Shaders of the scene give each parameter its slot with `@slot(n)`. The top of `tools/fledge/shaders.py` tells what else a line there can say.
+
 Three things to know when a shader moves:
 
 - After a `discard()` or in a loop that depends on the pixel, `sample` is an error. For textures without mip levels
@@ -135,8 +151,7 @@ what does not depend on the graph is Fledge, in one of two ways:
 - `atomic_add` and the like give the new value; GLSL and MSL give the old one. Only `atomic_exchange` gives the old one.
 - WebGPU finds the translation of a shader by the hash of its GLSL: record its pack again (docs/webgpu.md).
 
-The shaders need Fledge from its branch `claude/shader-structs` until that is in main: operators and copies of structs of
-another file, `array(N, x)` of a `value struct`. `FLEDGE=<path>` names that compiler for `shaders.py`.
+The shaders need Fledge from its main, newer than its last release. `FLEDGE=<path>` names that compiler for `shaders.py`.
 
 Fledge does not have, so these stay as they are for now:
 

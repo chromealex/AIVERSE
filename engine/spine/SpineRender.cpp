@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include "../platform/Platform.h"
 #include "../render/TextureCache.h"
-#include "SpineShaders.h"
+#include "engine/compute/shaders/generated/flat_quads.h"
 
 namespace nemi::spine {
 
@@ -27,9 +27,9 @@ std::string withoutExt(const std::string& p) {
 bool SpineRenderer::init(gfx::Device& dev) {
     dev_ = &dev;
     gfx::ShaderDesc sd;
-    sd.glslVertex = shaders::kSpineVS;
-    sd.glslFragment = shaders::kSpineFS;
-    sd.msl = shaders::kSpineMSL;
+    sd.glslVertex = render::flat_quads::spine::kVertex;
+    sd.glslFragment = render::flat_quads::spine::kFragment;
+    sd.msl = render::flat_quads::spine::kMetal;
     sd.textureSlots = 1;
     sd.uniformSlots = 1;
     sd.label = "spine";

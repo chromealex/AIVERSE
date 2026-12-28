@@ -164,7 +164,7 @@ int main(int argc,char** argv){
         auto red=s;red.planetRadius=3390000;red.rayleighHeight=11100;red.mieTint={1,.7f,.5f};red.groundAlbedo={.3f,.2f,.1f};
         CHECK(sky.draw(device,frame,red,3,12,{1},{2},{3},{4},{1}));
         CHECK(device.globe[0]==3390000&&device.globe[1]==3490000&&device.globe[2]==11100&&device.aero[2]==.5f&&device.albedo[0]==.3f&&device.albedo[2]==.1f);
-        CHECK(device.fs.find("globe.zw")!=std::string::npos&&device.msl.find("globe=u.globe")!=std::string::npos);
+        CHECK(device.fs.find("globe.zw")!=std::string::npos&&device.msl.find("globe.zw")!=std::string::npos);
         CHECK(device.fs.find("6360000")==std::string::npos);
     }
     if(argc==2){const std::string base=argv[1];std::ofstream(base+".vert")<<"#version 330 core\n"<<device.vs;std::ofstream(base+".frag")<<"#version 330 core\n"<<device.fs;std::ofstream(base+".metal")<<device.msl;}

@@ -33,7 +33,7 @@
     "engine/view/game/GameGroundCoverConfig.h",
     "engine/view/game/GameGroundFx.cpp",
     "engine/view/game/GameGroundFx.h",
-    "engine/view/game/GameGroundFxShaders.h",
+    "engine/render/shaders/ground_marks.fdg",
     "engine/world/ground/GpuGround.h",
     "engine/world/ground/GroundEcs.cpp",
     "engine/world/ground/GroundEcs.h",

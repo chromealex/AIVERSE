@@ -1,0 +1,68 @@
+// A picture that repeats over the ground without showing it (engine/render/StochasticTileSampling.h has this in C++). A grid of triangles
+// smaller than a tile gives each corner its own turn and place in the picture, and three of them are mixed. The mix is spread around the
+// mean of the picture, so its contrast stays.
+
+struct Tiles {
+	uv0: vec2
+	uv1: vec2
+	uv2: vec2
+	turn: ivec3
+	weight: vec3
+	gain: float
+}
+
+struct Site {
+	uv: vec2
+	turn: int
+}
+
+fn hash(site: ivec2, seed: u32) -> u32 {
+	var v = u32(site.x)*0x9e3779b9^u32(site.y)*0x85ebca6b^seed*0xc2b2ae35
+	v = v^v>>16
+	v = v*0x7feb352d
+	v = v^v>>15
+	v = v*0x846ca68b
+	return v^v>>16
+}
+
+fn turned(p: vec2, turn: int) -> vec2 {
+	if turn==1 { return vec2(-p.y, p.x) }
+	if turn==2 { return -p }
+	if turn==3 { return vec2(p.y, -p.x) }
+	return p
+}
+
+fn site_uv(origin: ivec2, site: ivec2, uv: vec2, seed: u32) -> Site {
+	let h = hash(origin+site, seed)
+	let turn = int(h>>30)
+	let middle = vec2((float(site.x)+0.5*float(site.y))/1.75, 0.5*float(site.y))
+	return Site { uv: turned(uv-middle, turn)+vec2(float(h&32767), float(h>>15&32767))/32768.0, turn: turn }
+}
+
+// `footprint` is the size of a pixel in tiles. `origin` is the corner of the grid at uv 0.
+fn tiles(origin: ivec2, uv: vec2, footprint: float, seed: u32) -> Tiles {
+	let grid = vec2(1.75*uv.x-uv.y, 2.0*uv.y)
+	let cell = floor(grid)
+	let part = grid-cell
+	let upper = part.x+part.y>1.0
+	let corner = ivec2(cell)+select(0, 1, upper)
+	let one = select(1, -1, upper)
+	let f = select(part, 1.0-part, upper)
+	let near = max(vec3(1.0-f.x-f.y, f.x, f.y), vec3(0.0))
+	let square = near*near
+	let weight = square/max(square.x+square.y+square.z, 0.000001)
+	let gain = 1.0/sqrt(max(dot(weight, weight), 1.0/3.0))
+	let a = site_uv(origin, corner, uv, seed)
+	let b = site_uv(origin, corner+ivec2(one, 0), uv, seed)
+	let c = site_uv(origin, corner+ivec2(0, one), uv, seed)
+	return Tiles { uv0: a.uv, uv1: b.uv, uv2: c.uv, turn: ivec3(a.turn, b.turn, c.turn), weight: weight, gain: mix(gain, 1.0, smoothstep(0.03125, 0.125, footprint)) }
+}
+
+fn spread(t: Tiles, mixed: vec4, mean: vec4) -> vec4 { return mean+(mixed-mean)*t.gain }
+
+fn colour(picture: texture2d, picture_sampler: sampler, t: Tiles, dx: vec2, dy: vec2) -> vec4 {
+	let sum = t.weight.x*sample_grad(picture, picture_sampler, t.uv0, turned(dx, t.turn.x), turned(dy, t.turn.x)) +
+		t.weight.y*sample_grad(picture, picture_sampler, t.uv1, turned(dx, t.turn.y), turned(dy, t.turn.y)) +
+		t.weight.z*sample_grad(picture, picture_sampler, t.uv2, turned(dx, t.turn.z), turned(dy, t.turn.z))
+	return clamp(spread(t, sum, sample_level(picture, picture_sampler, vec2(0.5), 32.0)), 0.0, 1.0)
+}

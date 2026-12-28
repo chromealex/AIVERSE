@@ -1,4 +1,4 @@
-#include "engine/gfx/MetalShaderSource.h"
+#include "engine/render/shaders/generated/ui_draw.h"
 #include "UiInternal.h"
 
 #include <RmlUi/Core/FileInterface.h>
@@ -16,104 +16,6 @@
 namespace nemi::ui {
 
 namespace {
-
-// RmlUi produces premultiplied colours. The shader converts back to straight alpha so the RHI's
-// standard alpha blend (src*a + dst*(1-a)) gives exactly the premultiplied result.
-// U0: mat4 mvp; vec4 translate (xy)
-const char* kVS = R"(
-layout(location = 0) in vec2 a_pos;
-layout(location = 1) in vec4 a_col;
-layout(location = 2) in vec2 a_uv;
-layout(std140) uniform U0 { mat4 u_mvp; vec4 u_tr; };
-out vec2 v_uv;
-out vec4 v_col;
-void main() { v_uv = vec2(a_uv.x, u_tr.w > 0.5 ? 1.0 - a_uv.y : a_uv.y); v_col = a_col; gl_Position = u_mvp * vec4(a_pos + u_tr.xy, 0.0, 1.0); }
-)";
-const char* kFS = R"(
-uniform sampler2D tex0;
-in vec2 v_uv;
-in vec4 v_col;
-out vec4 o_color;
-void main() {
-    vec4 c = v_col * texture(tex0, v_uv);
-    o_color = c.a > 0.0 ? vec4(c.rgb / c.a, c.a) : vec4(0.0);
-}
-)";
-const char* kMSL = NEMI_MSL_SOURCE(R"(
-#include <metal_stdlib>
-using namespace metal;
-struct U0 { float4x4 mvp; float4 tr; };
-struct VIn { float2 pos [[attribute(0)]]; float4 col [[attribute(1)]]; float2 uv [[attribute(2)]]; };
-struct VOut { float4 pos [[position]]; float2 uv; float4 col; };
-vertex VOut vs_main(VIn in [[stage_in]], constant U0& u [[buffer(1)]]) {
-    VOut o; o.pos = u.mvp * float4(in.pos + u.tr.xy, 0.0, 1.0); o.uv = float2(in.uv.x, u.tr.w > 0.5 ? 1.0 - in.uv.y : in.uv.y); o.col = in.col; return o;
-}
-fragment float4 fs_main(VOut in [[stage_in]], texture2d<float> tex0 [[texture(0)]], sampler s0 [[sampler(0)]]) {
-    float4 c = in.col * tex0.sample(s0, in.uv);
-    return c.a > 0.0 ? float4(c.rgb / c.a, c.a) : float4(0.0);
-}
-)");
-
-// Linear blending (UiLayer::setLinearBlending): output premultiplied LINEAR colour into an sRGB layer
-// (BlendMode::Premultiplied; the GPU blends in linear). Vertex colours are decoded per vertex (as Unity's
-// canvas converts them on the CPU), so gradients interpolate in linear. u_tr.z = 1: the texture holds
-// sRGB-encoded premultiplied colour (font atlases, generated / dynamic textures) and is decoded here;
-// 0: an RGBA8_sRGB image premultiplied in linear (the sampler already decoded it) or white.
-const char* kLinVS = R"(
-layout(location = 0) in vec2 a_pos;
-layout(location = 1) in vec4 a_col;
-layout(location = 2) in vec2 a_uv;
-layout(std140) uniform U0 { mat4 u_mvp; vec4 u_tr; };
-out vec2 v_uv;
-out vec4 v_col;
-vec3 toLinear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
-void main() {
-    v_uv = vec2(a_uv.x, u_tr.w > 0.5 ? 1.0 - a_uv.y : a_uv.y);
-    vec3 s = a_col.a > 0.0 ? clamp(a_col.rgb / a_col.a, 0.0, 1.0) : vec3(0.0);
-    v_col = vec4(toLinear(s) * a_col.a, a_col.a);
-    gl_Position = u_mvp * vec4(a_pos + u_tr.xy, 0.0, 1.0);
-}
-)";
-const char* kLinFS = R"(
-uniform sampler2D tex0;
-layout(std140) uniform U0 { mat4 u_mvp; vec4 u_tr; };
-in vec2 v_uv;
-in vec4 v_col;
-out vec4 o_color;
-vec3 toLinear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
-void main() {
-    vec4 t = texture(tex0, v_uv);
-    if (u_tr.z > 0.5) {
-        vec3 s = t.a > 0.0 ? clamp(t.rgb / t.a, 0.0, 1.0) : vec3(0.0);
-        t.rgb = toLinear(s) * t.a;
-    }
-    o_color = v_col * t;
-}
-)";
-const char* kLinMSL = NEMI_MSL_SOURCE(R"(
-#include <metal_stdlib>
-using namespace metal;
-struct U0 { float4x4 mvp; float4 tr; };
-struct VIn { float2 pos [[attribute(0)]]; float4 col [[attribute(1)]]; float2 uv [[attribute(2)]]; };
-struct VOut { float4 pos [[position]]; float2 uv; float4 col; };
-static float3 toLinear(float3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, float3(2.4)), step(float3(0.04045), c)); }
-vertex VOut vs_main(VIn in [[stage_in]], constant U0& u [[buffer(1)]]) {
-    VOut o;
-    o.pos = u.mvp * float4(in.pos + u.tr.xy, 0.0, 1.0);
-    o.uv = float2(in.uv.x, u.tr.w > 0.5 ? 1.0 - in.uv.y : in.uv.y);
-    float3 s = in.col.a > 0.0 ? clamp(in.col.rgb / in.col.a, 0.0, 1.0) : float3(0.0);
-    o.col = float4(toLinear(s) * in.col.a, in.col.a);
-    return o;
-}
-fragment float4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]], texture2d<float> tex0 [[texture(0)]], sampler s0 [[sampler(0)]]) {
-    float4 t = tex0.sample(s0, in.uv);
-    if (u.tr.z > 0.5) {
-        float3 s = t.a > 0.0 ? clamp(t.rgb / t.a, 0.0, 1.0) : float3(0.0);
-        t.rgb = toLinear(s) * t.a;
-    }
-    return in.col * t;
-}
-)");
 
 void mul(const float* ap, const float* bp, float* out) { // column-major a * b
     // local copies: see mat4::operator* (engine/render/Math3D.h) for the GCC -O2 aligned-SSE miscompile on members
@@ -144,7 +46,7 @@ template <class T> uintptr_t UiRenderer::put(std::vector<T>& v, std::vector<uint
 bool UiRenderer::init(gfx::Device& dev) {
     dev_ = &dev;
     gfx::ShaderDesc sd;
-    sd.glslVertex = kVS; sd.glslFragment = kFS; sd.msl = kMSL;
+    sd.glslVertex = render::ui_draw::plain::kVertex; sd.glslFragment = render::ui_draw::plain::kFragment; sd.msl = render::ui_draw::plain::kMetal;
     sd.textureSlots = 1; sd.label = "rmlui";
     shader_ = dev.createShader(sd);
     if (!shader_.valid()) { Rml::Log::Message(Rml::Log::LT_ERROR, "ui shader: %s", dev.lastError().c_str()); return false; }
@@ -171,7 +73,7 @@ bool UiRenderer::init(gfx::Device& dev) {
 bool UiRenderer::setLinear(bool on) {
     if (on && !linPipeline_.valid() && dev_ && dev_->supports(gfx::PixelFormat::RGBA8_sRGB)) {
         gfx::ShaderDesc sd;
-        sd.glslVertex = kLinVS; sd.glslFragment = kLinFS; sd.msl = kLinMSL;
+        sd.glslVertex = render::ui_draw::light::kVertex; sd.glslFragment = render::ui_draw::light::kFragment; sd.msl = render::ui_draw::light::kMetal;
         sd.textureSlots = 1; sd.label = "rmlui-linear";
         linShader_ = dev_->createShader(sd);
         if (!linShader_.valid()) Rml::Log::Message(Rml::Log::LT_ERROR, "ui linear shader: %s", dev_->lastError().c_str());

@@ -75,7 +75,7 @@ inline PhysicalSkyCelestial evaluatePhysicalSkyCelestial(const PhysicalSkySettin
     c.moonRadius=.0045f*s.moonSize;
     return c;
 }
-// CPU twin of the pass's clear-sky single scattering (skyAtmosphere in PhysicalSkyShaders.h):
+// CPU twin of the pass's clear-sky single scattering (sky in shaders/air.fdg):
 // radiance towards `dir` seen from `altitude` metres, for a unit sun along `sunDir`, before the
 // sun colour, intensity and sunRadiance. Hosts use it to match fog, ambient and sky colours of
 // forward shading to the drawn atmosphere (physicalSkyRadiance(s,sun,{0,0,1}) is the horizon).

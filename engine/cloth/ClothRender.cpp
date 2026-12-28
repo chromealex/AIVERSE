@@ -1,5 +1,5 @@
 #include "ClothRender.h"
-#include "ClothShaders.h"
+#include "engine/render/shaders/generated/cloth_draw.h"
 #include <algorithm>
 namespace nemi::cloth {
 bool Renderer::init(gfx::Device& d,int objects,int physicalCells,int renderCells){
@@ -21,7 +21,7 @@ bool Renderer::init(gfx::Device& d,int objects,int physicalCells,int renderCells
     t.width=objects_;t.height=1;t.label="cloth instance transforms";
     for(auto& texture:instances_)texture=d.createTexture(t);
     instanceData_.resize(size_t(objects_));tileFor_.resize(size_t(objects_));
-    gfx::ShaderDesc sh;sh.glslVertex=kVertex;sh.glslFragment=kFragment;sh.msl=kMetal;sh.textureSlots=2;sh.label="cloth bilinear embedding";shader_=d.createShader(sh);
+    gfx::ShaderDesc sh;sh.glslVertex=render::cloth_draw::kVertex;sh.glslFragment=render::cloth_draw::kFragment;sh.msl=render::cloth_draw::kMetal;sh.textureSlots=2;sh.label="cloth bilinear embedding";shader_=d.createShader(sh);
     if(!shader_.valid()){shutdown();return false;}
     gfx::PipelineDesc p;p.shader=shader_;p.attrs[0]={0,gfx::VertexFormat::Float2,0};p.attrCount=1;p.stride=sizeof(render::float2);p.indexType=gfx::IndexType::UInt32;p.cull=gfx::CullMode::None;
     pipeline_=d.createPipeline(p);

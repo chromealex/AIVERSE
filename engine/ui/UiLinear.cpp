@@ -1,4 +1,4 @@
-#include "engine/gfx/MetalShaderSource.h"
+#include "engine/render/shaders/generated/ui_draw.h"
 #include "UiLinear.h"
 #if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
 #include "engine/markup/MarkupUiAlphaReadback.h"
@@ -6,80 +6,11 @@
 
 namespace nemi::ui {
 
-namespace {
-
-// tex0: copy of the scene (plain RGBA8: sRGB-encoded bytes, decoded here with the exact curve);
-// tex1: the UI layer (RGBA8_sRGB: the sampler returns linear premultiplied colour).
-// U0.p: x = 1 flips v (Metal stores render targets top-down), y = 1 composites over the scene copy,
-// 0 = no copy (fallback): the layer is encoded back to sRGB premultiplied and blended by the pipeline.
-const char* kVS = R"(
-layout(location = 0) in vec2 a_pos;
-layout(std140) uniform U0 { vec4 u_p; };
-out vec2 v_uv;
-void main() {
-    v_uv = a_pos * 0.5 + 0.5;
-    if (u_p.x > 0.5) v_uv.y = 1.0 - v_uv.y;
-    gl_Position = vec4(a_pos, 0.0, 1.0);
-}
-)";
-const char* kFS = R"(
-uniform sampler2D tex0;
-uniform sampler2D tex1;
-layout(std140) uniform U0 { vec4 u_p; };
-in vec2 v_uv;
-out vec4 o_color;
-vec3 toLinear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
-vec3 toSrgb(vec3 l) {
-    l = clamp(l, 0.0, 1.0);
-    return mix(l * 12.92, 1.055 * pow(l, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), l));
-}
-void main() {
-    vec4 ui = texture(tex1, v_uv);
-    if (u_p.y > 0.5) {
-        vec4 s = texture(tex0, v_uv);
-        o_color = vec4(toSrgb(toLinear(s.rgb) * (1.0 - ui.a) + ui.rgb), ui.a + s.a * (1.0 - ui.a));
-    } else {
-        o_color = ui.a > 0.0 ? vec4(toSrgb(ui.rgb / ui.a) * ui.a, ui.a) : vec4(0.0);
-    }
-}
-)";
-const char* kMSL = NEMI_MSL_SOURCE(R"(
-#include <metal_stdlib>
-using namespace metal;
-struct U0 { float4 p; };
-struct VIn { float2 pos [[attribute(0)]]; };
-struct VOut { float4 pos [[position]]; float2 uv; };
-static float3 toLinear(float3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, float3(2.4)), step(float3(0.04045), c)); }
-static float3 toSrgb(float3 l) {
-    l = clamp(l, 0.0, 1.0);
-    return mix(l * 12.92, 1.055 * pow(l, float3(1.0 / 2.4)) - 0.055, step(float3(0.0031308), l));
-}
-vertex VOut vs_main(VIn in [[stage_in]], constant U0& u [[buffer(1)]]) {
-    VOut o;
-    o.uv = in.pos * 0.5 + 0.5;
-    if (u.p.x > 0.5) o.uv.y = 1.0 - o.uv.y;
-    o.pos = float4(in.pos, 0.0, 1.0);
-    return o;
-}
-fragment float4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]],
-                        texture2d<float> tex0 [[texture(0)]], sampler s0 [[sampler(0)]],
-                        texture2d<float> tex1 [[texture(1)]], sampler s1 [[sampler(1)]]) {
-    float4 ui = tex1.sample(s1, in.uv);
-    if (u.p.y > 0.5) {
-        float4 s = tex0.sample(s0, in.uv);
-        return float4(toSrgb(toLinear(s.rgb) * (1.0 - ui.a) + ui.rgb), ui.a + s.a * (1.0 - ui.a));
-    }
-    return ui.a > 0.0 ? float4(toSrgb(ui.rgb / ui.a) * ui.a, ui.a) : float4(0.0);
-}
-)");
-
-} // namespace
-
 bool UiLinearComposite::init(gfx::Device& dev) {
     dev_ = &dev;
     if (!dev.supports(gfx::PixelFormat::RGBA8_sRGB)) return false;
     gfx::ShaderDesc sd;
-    sd.glslVertex = kVS; sd.glslFragment = kFS; sd.msl = kMSL;
+    sd.glslVertex = render::ui_draw::over_scene::kVertex; sd.glslFragment = render::ui_draw::over_scene::kFragment; sd.msl = render::ui_draw::over_scene::kMetal;
     sd.textureSlots = 2; sd.label = "ui-linear-composite";
     shader_ = dev.createShader(sd);
     if (!shader_.valid()) return false;

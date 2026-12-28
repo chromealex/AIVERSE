@@ -1,7 +1,6 @@
 // GLSL of every terrain shader variant exactly as the GL / WebGL2 backend
 // compiles it (GfxGL.cpp compileStart: #version + precision line, host
-// prelude, colorShaderPrefix, then the variant #defines of
-// GameTerrainRender::pipeline / stageFrame and kTerrainVS / kTerrainFS),
+// prelude, colorShaderPrefix, then the texts of terrainProgram),
 // plus the TerraWeave clipmap fragments that share the stochastic tiling
 // kernel.
 //

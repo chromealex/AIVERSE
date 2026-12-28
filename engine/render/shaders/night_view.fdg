@@ -1,0 +1,31 @@
+// The night sky alone, for the web page of demos/physical-sky-night.
+
+use air
+use night_sky
+
+struct View {
+	right: vec4 // half of the picture to the right, up, and the way to its middle
+	up: vec4
+	middle: vec4 // w: the size of a pixel
+	sun: vec4
+	night: night_sky.Night
+	air: air.Air
+}
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) at: vec2
+}
+
+@vertex
+fn vs_main(@location(0) at: vec2) -> Corner {
+	return Corner { position: vec4(at, 0.0, 1.0), at: at }
+}
+
+@fragment
+fn fs_main(corner: Corner, @slot(0) view: View) -> vec4 {
+	let way = normalize(view.middle.xyz+corner.at.x*view.right.xyz+corner.at.y*view.up.xyz)
+	let lunar = night_sky.moonlight(view.night, view.air, 1.0)
+	let light = night_sky.sky(way, 1.0, vec3(0.0), view.air, view.sun.xyz, vec3(1.0), view.night, view.middle.w, lunar)
+	return vec4(pow(1.0-exp(-max(light, vec3(0.0))*3.0), vec3(1.0/2.2)), 1.0)
+}

@@ -1,0 +1,20 @@
+// What lies over a game (engine/view/game/GameOverlays.h): triangles with a tint and maybe a picture. It can cover much of the
+// screen of a phone, so it does no more than this.
+// precision: medium
+use colour
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) uv: vec2
+	@location(1) tint: vec4
+}
+
+@vertex
+fn vs_main(@location(0) at: vec3, @location(1) uv: vec2, @location(2) tint: vec4, view_projection: mat4) -> Corner {
+	return Corner { position: view_projection*vec4(at, 1.0), uv: uv, tint: tint }
+}
+
+@fragment
+fn fs_main(corner: Corner, picture: texture2d, pixels: sampler) -> vec4 {
+	return colour.shown(sample(picture, pixels, corner.uv)*corner.tint)
+}

@@ -1,0 +1,14 @@
+// The picture of the planar reflection on water. The camera looks from above, so the water shows more of it than real water would.
+
+use lamp_light
+
+// The light `c` of water at `place` with the reflection over it. `flat`: water of a pool or a road, which lies still.
+fn mirrored(lamps: [vec4], reflection: texture2d, reflection_sampler: sampler, pixel: vec2, c: vec3, place: vec3, n: vec3, eye: vec3, flat: bool) -> vec3 {
+	let sky = lamps[lamp_light.SKY]
+	if sky.y<=0.0 { return c }
+	let clouds = lamps[lamp_light.CLOUDS]
+	let waves = vec2(sin(place.z*3.0+clouds.x*11.0), sin(place.x*2.6-clouds.y*9.0))
+	let at = vec2(1.0-pixel.x*sky.z, pixel.y*sky.w)+select(waves*0.006, waves*0.0015+n.xz*0.012, flat)
+	let share = select(0.08, 0.12, flat)+0.45*pow(1.0-max(dot(n, eye), 0.0), 3.0)
+	return mix(c, sample_level(reflection, reflection_sampler, at, 0.0).rgb, share*sky.y)
+}

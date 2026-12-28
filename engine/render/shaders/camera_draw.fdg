@@ -1,0 +1,99 @@
+// What cameras draw over the whole target: six pictures around a place as one (engine/render/CameraPanorama.h), light as
+// a photo (CameraHdrResolve.h), a camera over others (CameraCompositor.h), the picture of a phone behind a scene
+// (engine/xr/ArCameraBackground.h).
+// shaders.py: program panorama = screen_vertex panorama_fragment
+// shaders.py: program photo = screen_vertex photo_fragment
+// shaders.py: program layer = screen_vertex layer_fragment
+// shaders.py: program phone = phone_vertex phone_fragment
+use colour
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) uv: vec2
+}
+
+struct Pixel {
+	@location(0) colour: vec4
+	@builtin(frag_depth) depth: float
+}
+
+@vertex
+fn screen_vertex(@location(0) at: vec2) -> Corner { return Corner { position: vec4(at, 0.0, 1.0), uv: at*0.5+0.5 } }
+
+fn turned(uv: vec2, down: float) -> vec2 { return vec2(uv.x, select(uv.y, 1.0-uv.y, down>0.5)) }
+
+// options.x: the targets are upside down. The pictures are those of +x, -x, +y, -y, +z, -z, each 90 degrees wide.
+@fragment
+fn panorama_fragment(corner: Corner, right, left, up, down, back, front: texture2d, pixels: sampler, options: vec4) -> vec4 {
+	let around = (corner.uv.x-0.5)*6.28318530718
+	let high = (corner.uv.y-0.5)*3.14159265359 // the lowest row looks straight down
+	let way = vec3(sin(around)*cos(high), sin(high), -cos(around)*cos(high))
+	let a = abs(way)
+	let by_x = a.x>=a.y&&a.x>=a.z
+	let by_y = !by_x&&a.y>=a.z
+	var t = vec2(0.0)
+	if by_x { t = vec2(select(-way.z, way.z, way.x>=0.0), way.y)/a.x } else if by_y { t = vec2(way.x, select(-way.z, way.z, way.y>=0.0))/a.y } else { t = vec2(select(way.x, -way.x, way.z>=0.0), way.y)/a.z }
+	t = turned(t*0.5+0.5, options.x)
+	if by_x&&way.x>=0.0 { return sample_level(right, pixels, t, 0.0) }
+	if by_x { return sample_level(left, pixels, t, 0.0) }
+	if by_y&&way.y>=0.0 { return sample_level(up, pixels, t, 0.0) }
+	if by_y { return sample_level(down, pixels, t, 0.0) }
+	if way.z>=0.0 { return sample_level(back, pixels, t, 0.0) }
+	return sample_level(front, pixels, t, 0.0)
+}
+
+// options: exposure, 1: the targets are upside down.
+@fragment
+fn photo_fragment(corner: Corner, light: texture2d, pixels: sampler, options: vec4) -> vec4 {
+	let hdr = sample(light, pixels, turned(corner.uv, options.y))
+	let bright = max(hdr.rgb*options.x, vec3(0.0))
+	let mapped = bright/(1.0+bright)
+	let srgb = mix(12.92*mapped, 1.055*pow(mapped, vec3(1.0/2.4))-0.055, step(vec3(0.0031308), mapped))
+	return vec4(clamp(srgb, 0.0, 1.0), clamp(hdr.a, 0.0, 1.0))
+}
+
+// options: 1: the targets are upside down, how opaque.
+@fragment
+fn layer_fragment(corner: Corner, picture: texture2d, pixels: sampler, options: vec4) -> vec4 {
+	let c = sample(picture, pixels, turned(corner.uv, options.x))
+	return vec4(c.rgb, c.a*options.y)
+}
+
+// A map is u = a*x+c*y+tx, v = b*x+d*y+ty of the place in the view, with (0, 0) at the top left.
+struct Phone {
+	picture: vec4 // a, b, c, d
+	picture_move: vec4 // tx, ty, 1: there is a picture
+	depth: vec4
+	depth_move: vec4 // tx, ty, 1: there are depths
+	clip: vec4 // the depth of the backend for d metres is -x+y/d, from 0 to 1 if z is 1, or from -1
+}
+
+@vertex
+fn phone_vertex(@builtin(vertex_index) i: int) -> Corner {
+	let p = vec2(float((i<<1)&2), float(i&2))*2.0-1.0
+	return Corner { position: vec4(p, 0.9999, 1.0), uv: vec2(p.x*0.5+0.5, 0.5-p.y*0.5) }
+}
+
+fn mapped(map: vec4, move: vec2, at: vec2) -> vec2 { return map.xy*at.x+map.zw*at.y+move }
+
+fn inside(uv: vec2) -> bool { return uv.x>=0.0&&uv.x<=1.0&&uv.y>=0.0&&uv.y<=1.0 }
+
+@fragment
+fn phone_fragment(corner: Corner, phone: Phone, brightness, tints, metres: texture2d, brightness_pixels, tints_pixels, metres_pixels: sampler) -> Pixel {
+	let uv = mapped(phone.picture, phone.picture_move.xy, corner.uv)
+	let y = sample(brightness, brightness_pixels, uv).r
+	let c = sample(tints, tints_pixels, uv).rg-0.5
+	var rgb = vec3(0.0)
+	if phone.picture_move.z>0.5&&inside(uv) { rgb = clamp(vec3(y+1.402*c.y, y-0.344136*c.x-0.714136*c.y, y+1.772*c.x), 0.0, 1.0) }
+	var depth = float(0.9999)
+	if phone.depth_move.z>0.5 {
+		let at = mapped(phone.depth, phone.depth_move.xy, corner.uv)
+		let far = select(0.0, sample_level(metres, metres_pixels, at, 0.0).r, inside(at))
+		depth = 1.0
+		if far>0.0 {
+			let ndc = phone.clip.y/far-phone.clip.x
+			depth = clamp(select(ndc*0.5+0.5, ndc, phone.clip.z>0.5), 0.0, 1.0)
+		}
+	}
+	return Pixel { colour: vec4(colour.encode(colour.decode(rgb)), 1.0), depth: depth }
+}

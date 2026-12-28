@@ -1,6 +1,6 @@
 #include "PhysicalSky.h"
 #include "MobileGlslPolicy.h"
-#include "PhysicalSkyShaders.h"
+#include "engine/render/shaders/generated/physical_sky.h"
 #include "Renderer3D.h"
 #include "Shaders.h"
 
@@ -31,36 +31,7 @@ bool PhysicalSky::draw(gfx::Device& d,const PostFrame& f,const PhysicalSkySettin
     if(!input.enabled||quality<=0||failed_||!source.valid()||!depth.valid()||
        !target.valid()||!scratchDepth.valid()||source==target||depth==scratchDepth)return false;
     if(!pipe_.valid()) {
-        const std::string fields="mat4 invVP;mat4 lightVP;vec4 px;vec4 world;vec4 sun;vec4 sunColor;vec4 air;vec4 layer;vec4 weather;vec4 budget;vec4 options;vec4 celX;vec4 celY;vec4 celZ;vec4 moon;vec4 moonLight;vec4 night;vec4 night2;vec4 shaftGrid;vec4 globe;vec4 aero;vec4 albedo;";
-        const std::string uv="#define UV(p) (px.z>.5?vec2((p).x,1.0-(p).y):(p))\n";
-        // These three radiances only depend on the frame and cloud-layer base.
-        // Evaluate them once per fullscreen triangle vertex, with identical optical
-        // samples and constants to the fragment path for cameras above the base.
-        const std::string optical=physicalsky::helpers;
-        const std::string layerLight=
-            "layerSolar=sunColor.rgb*skySunTransmission(layer.x,sun.xyz,air,globe,aero);"
-            "layerLunar=skyLunar(moon,moonLight,air,globe,aero,layer.x);"
-            "ambientSky=skyAtmosphere(vec3(0,layer.x,0),vec3(0,1,0),sun.xyz,air,globe,aero,vec4(0),budget.x)*sunColor.rgb*.65;";
-        const std::string block="layout(std140) uniform U0{"+fields+"};\n";
-        const std::string vs=block+"layout(location=0) in vec2 a_pos;out vec2 v_screen;"
-            "flat out vec3 layerSolar;flat out vec3 layerLunar;flat out vec3 ambientSky;\n"+optical+
-            "void main(){v_screen=a_pos*.5+.5;gl_Position=vec4(a_pos,0,1);"+layerLight+"}";
-        const std::string fs=block+"uniform sampler2D tex0;uniform highp sampler2D tex1;uniform highp sampler2D tex2;uniform sampler2D tex3;uniform sampler2D tex4;\nin vec2 v_screen;flat in vec3 layerSolar;flat in vec3 layerLunar;flat in vec3 ambientSky;out vec4 o_color;\n"
-            "#define COLOR(p) texture(tex0,p)\n#define DEPTH(p) texture(tex1,p).r\n#define RETURN(c) {o_color=(c);return;}\n"
-            NEMI_GLSL_SUN_FILTER("tex2")
-            "#define SHADOW(p,z) sunCompare(p,z)\n#define SHAFT_LIGHT(p) texture(tex3,p).r\n#define CLOUD_LAYER(p) texture(tex4,p)\n"+uv+optical+"void main(){vec2 s=v_screen;"+physicalsky::body+"}";
-        const std::string msl="#include <metal_stdlib>\nusing namespace metal;\n#define mat4 float4x4\n#define vec2 float2\n#define vec3 float3\n#define vec4 float4\nstruct U0{"+fields+"};\n"
-            "struct VIn{float2 pos [[attribute(0)]];};struct VOut{float4 pos [[position]];float2 screen;float3 layerSolar [[flat]],layerLunar [[flat]],ambientSky [[flat]];};\n"+
-            optical+"vertex VOut vs_main(VIn in [[stage_in]],constant U0& u [[buffer(1)]]){VOut o;o.pos=float4(in.pos,0,1);o.screen=in.pos*.5+.5;"
-            "const float4 sun=u.sun,sunColor=u.sunColor,layer=u.layer,air=u.air,moon=u.moon,moonLight=u.moonLight,budget=u.budget,globe=u.globe,aero=u.aero,albedo=u.albedo;"
-            "float3 layerSolar,layerLunar,ambientSky;"+layerLight+
-            "o.layerSolar=layerSolar;o.layerLunar=layerLunar;o.ambientSky=ambientSky;return o;}\n"
-            NEMI_MSL_SUN_FILTER
-            "#define COLOR(p) tex0.sample(s0,p)\n#define DEPTH(p) tex1.sample(s1,p)\n#define SHADOW(p,z) sunCompare(tex2,p,z)\n#define SHAFT_LIGHT(p) tex3.sample(s3,p).r\n#define CLOUD_LAYER(p) tex4.sample(s4,p)\n#define RETURN(c) return (c)\n"+uv+
-            "fragment float4 fs_main(VOut in [[stage_in]],constant U0& u [[buffer(1)]],texture2d<float> tex0 [[texture(0)]],sampler s0 [[sampler(0)]],depth2d<float> tex1 [[texture(1)]],sampler s1 [[sampler(1)]],depth2d<float> tex2 [[texture(2)]],texture2d<float> tex3 [[texture(3)]],sampler s3 [[sampler(3)]],texture2d<float> tex4 [[texture(4)]],sampler s4 [[sampler(4)]]){"
-            "const mat4 invVP=u.invVP,lightVP=u.lightVP;const vec4 px=u.px,world=u.world,sun=u.sun,sunColor=u.sunColor,air=u.air,layer=u.layer,weather=u.weather,budget=u.budget,options=u.options,celX=u.celX,celY=u.celY,celZ=u.celZ,moon=u.moon,moonLight=u.moonLight,night=u.night,night2=u.night2,shaftGrid=u.shaftGrid,globe=u.globe,aero=u.aero,albedo=u.albedo;vec2 s=in.screen;"
-            "const float3 layerSolar=in.layerSolar,layerLunar=in.layerLunar,ambientSky=in.ambientSky;"+physicalsky::body+"}";
-        gfx::ShaderDesc desc;desc.glslVertex=vs.c_str();desc.glslFragment=fs.c_str();desc.msl=msl.c_str();
+        gfx::ShaderDesc desc;desc.glslVertex=physical_sky::kVertex;desc.glslFragment=physical_sky::kFragment;desc.msl=physical_sky::kMetal;
         desc.uniformSlots=1;desc.textureSlots=5;desc.label="physical sky and volumetric clouds";
         shader_=d.createShader(desc);
         if(shader_.valid()) {
