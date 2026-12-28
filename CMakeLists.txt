@@ -1692,7 +1692,7 @@ target_link_libraries(nemi_models PUBLIC nemi_engine nemi_pack nemi_materials PR
 
 # Gaussian splat scenes (docs/splats.md): scan importers including glTF and the
 # SplatCloud data model. Presentation only; no dependency on nemi_models or ECS.
-add_library(nemi_splat STATIC engine/render/splat/SplatImport.cpp)
+add_library(nemi_splat STATIC engine/render/splat/SplatImport.cpp engine/render/splat/SplatView.cpp)
 add_library(NEMI::splat ALIAS nemi_splat)
 target_include_directories(nemi_splat PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(nemi_splat PUBLIC cxx_std_20)
