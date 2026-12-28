@@ -96,8 +96,11 @@ std::vector<uint8_t> lengthPrefixedFromAnnexB(Bytes stream, ParameterSets* take)
             if (std::find(list.begin(), list.end(), copy) == list.end()) list.push_back(std::move(copy));
         }
     }
+    if (stream.size() > kMost / 2) return {};
+    std::vector<uint8_t> out(stream.size() + stream.size() / 3 + 4);
     const ThreadMemory memory;
-    return bytes(nemi_fdg_codec_to_picture(all(stream), take != nullptr));
+    out.resize(size_t(nemi_fdg_codec_to_picture(all(stream), take != nullptr, items(std::span(out)))));
+    return out;
 }
 
 bool splitLengthPrefixed(Bytes s, int lengthSize, std::vector<Bytes>& nals) {

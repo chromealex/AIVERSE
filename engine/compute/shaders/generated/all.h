@@ -121,6 +121,7 @@
 #include "engine/compute/shaders/generated/video_colors.h"
 #include "engine/compute/shaders/generated/vivid.h"
 #include "engine/compute/shaders/generated/voice_noise.h"
+#include "engine/compute/shaders/generated/volume.h"
 #include "engine/compute/shaders/generated/volume_mesh.h"
 #include "engine/compute/shaders/generated/volume_paths.h"
 #include "engine/compute/shaders/generated/volume_view.h"
@@ -548,6 +549,7 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"vivid sculptCorners", vivid::sculptCorners()},
         {"vivid sculptMaskedCorners", vivid::sculptMaskedCorners()},
         {"voice_noise gains", voice_noise::gains()},
+        {"volume press", volume::press()},
         {"volume_mesh samplesOf", volume_mesh::samplesOf()},
         {"volume_mesh vertices", volume_mesh::vertices()},
         {"volume_paths search", volume_paths::search()},

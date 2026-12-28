@@ -11,7 +11,7 @@ namespace nemi::fledge {
 inline constexpr int kPlanetMapSide = 192;
 inline constexpr int kPlanetMapPixels = kPlanetMapSide * kPlanetMapSide;
 
-struct MapBody {
+struct SkyBody {
     enum Look : int32_t { Star, Moon, Air, Rock };
     render::float3 center;
     float radius, orbit;
@@ -35,9 +35,9 @@ struct MapCellAt {
 };
 
 // The system from above, with a ring around the body `focus`. Without bodies the picture is empty space.
-void systemMap(std::span<uint32_t> pixels, std::span<const MapBody> bodies, int focus);
+void systemMap(std::span<uint32_t> pixels, std::span<const SkyBody> bodies, int focus);
 // The body with a ground nearest to a place of the picture (0 to 1 each way), -1 without one.
-int systemMapAt(std::span<const MapBody> bodies, float u, float v);
+int systemMapAt(std::span<const SkyBody> bodies, float u, float v);
 
 // Colours of the cells of a body. `sea` is below -1e8 without one.
 std::vector<uint32_t> mapGround(std::span<const float> heights, std::span<const uint8_t> flags, float low, float high, float sea, bool moon);

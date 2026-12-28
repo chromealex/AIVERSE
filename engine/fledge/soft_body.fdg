@@ -151,24 +151,25 @@ fn _solve(b: Body) {
 	for _ in 0..PASSES {
 		for l in b.links {
 			// number by number: a whole point read right after its three numbers were written waits for the memory
-			let ax = p[l.a].x
-			let ay = p[l.a].y
-			let az = p[l.a].z
-			let dx = long(p[l.b].x)-ax
-			let dy = long(p[l.b].y)-ay
-			let dz = long(p[l.b].z)-az
+			let ax = long(p[l.a].x)
+			let ay = long(p[l.a].y)
+			let az = long(p[l.a].z)
+			let dx = p[l.b].x-ax
+			let dy = p[l.b].y-ay
+			let dz = p[l.b].z-az
 			let now = soft_ground.root(dx*dx+dy*dy+dz*dz)
 			if now==0 { continue }
-			let share = (now-l.rest)*stiff/now // of the way between them, 1/65536
-			let x = int(dx*share/65536)
-			let y = int(dy*share/65536)
-			let z = int(dz*share/65536)
-			p[l.a].x = ax+x
-			p[l.a].y = ay+y
-			p[l.a].z = az+z
-			p[l.b].x -= x
-			p[l.b].y -= y
-			p[l.b].z -= z
+			// Every place is within 2^30 of the middle (_near), so nothing here runs over.
+			let share = unchecked((now-l.rest)*stiff/now) // of the way between them, 1/65536
+			let x = unchecked(dx*share/65536)
+			let y = unchecked(dy*share/65536)
+			let z = unchecked(dz*share/65536)
+			p[l.a].x = unchecked(int(ax+x))
+			p[l.a].y = unchecked(int(ay+y))
+			p[l.a].z = unchecked(int(az+z))
+			p[l.b].x = unchecked(int(ax+dx-x))
+			p[l.b].y = unchecked(int(ay+dy-y))
+			p[l.b].z = unchecked(int(az+dz-z))
 		}
 	}
 	if b.m.yield<=0.0 { return }

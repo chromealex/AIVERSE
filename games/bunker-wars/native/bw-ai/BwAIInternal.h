@@ -7,11 +7,21 @@
 namespace nemi::game {
 
 constexpr Real kBwInf = Real::fromInt(int64_t(1) << 30);
-constexpr int kBwRowUnits = 6;    // AI6Shared.maxUnitsInOneRow
+
+// What fledge/ranks.fdg is told of the bot and answers (BwMind, BwOrder there)
+struct BwMind {
+    Real safety, reserve, scan, defendTime, towerFactor, smithyFactor, distanceFactor, upgradeAfter, frostEvery, frostRest, develop, near, far, hillGoal;
+    int32_t minGroup, attacks, defenses, oneUpgrade, structured, converts, frostAttacks, frostDefenses, custom, mode, state, target, attacking, ownPoints, players, spare;
+};
+struct BwOrder {
+    enum Kind : int32_t { Send, Upgrade, Wait, State };
+    Real wait;
+    int32_t kind, from, to, units;
+};
 
 struct BwAI::Ctx {
-    Ctx(Simulation& s, GameCore& mod, BwAI& bot, const BwAIConfig& c, const BwProfile& p, Real d)
-        : sim(s), m(mod), R(mod.rules()), ai(bot), cfg(c), prof(p), dt(d) {}
+    Ctx(Simulation& s, GameCore& mod, BwAI& bot, const BwAIConfig& c, const BwProfile& p, Real d);
+    ~Ctx();
     Simulation& sim;
     GameCore& m;
     const Rules& R;
@@ -23,6 +33,9 @@ struct BwAI::Ctx {
     BwWorld store;
     bool built = false;
     BwWorld& world();
+    struct Rows;                     // what of it goes to the Fledge code
+    std::unique_ptr<Rows> rows_;
+    Rows& rows();
     uint8_t me() const { return ai.player_; }
     // ---- relations and routes (AIBase / AI6Shared)
     bool neutral(uint8_t p) const { return p == 0; }
@@ -33,16 +46,7 @@ struct BwAI::Ctx {
     bool screen(int i) { return i >= 0 && size_t(i) < world().pts.size() && world().pts[size_t(i)].onScreen; }   // IsPointInsideScreen
     Real px(int pixels) const { return Real::fromInt(pixels) / cfg.pxPerCell; }
     int towerKillsOnRoute(int from, int to, int count, uint8_t owner, std::vector<std::pair<int, int>>* byTower = nullptr);
-    int roadsInTowerRange(int tower);
-    // AI6Shared.GetUnitsRowSpawnTime: rowsOffset / unitsSpeed with BW groups, else the engine's release stream
-    Real rowTime(uint8_t player) { BwWorld& W = world(); return W.rows ? W.rowDistance / W.players[player].speed : Real::fromInt(kBwRowUnits) / W.releaseRate; }
-    // reducers over points (AI6Shared.Get{Min,Max,Avg}DistanceTo{Own,Enemy}Points)
-    Real minDistOwn(int p, uint8_t player), maxDistOwn(int p, uint8_t player), avgDistOwn(int p, uint8_t player);
-    Real minDistEnemy(int p, uint8_t player), maxDistEnemy(int p, uint8_t player), avgDistEnemy(int p, uint8_t player);
-    Real minDistEnemyFromOwn(uint8_t player);
     int countRole(int player, BwRole r);                           // player < 0: everyone
-    int objectiveCount(bool dom, int player);                      // player: -1 any, else owner
-    bool anyUpgrading(uint8_t player);
     Real kothScore(uint8_t player);
     Real kothMax();
     bool blizzard();
@@ -62,8 +66,9 @@ struct BwImpl {
     // BwAIWorld.cpp
     static void buildWorld(Ctx& c, BwWorld& w);
     static void refreshRoutes(Ctx& c);
-    // BwAI.cpp (AIBase, AI6MapState, AI6 ranker / worker / modes / custom)
-    static void updateMapState(Ctx& c);
+    static void updateMapState(Ctx& c);                            // AI6MapState
+    static std::vector<BwOrder> think(Ctx& c, const BwMind& mind, const std::vector<int32_t>& side);
+    // BwAI.cpp (AIBase, AI6 modes / custom)
     static void ai6(Ctx& c);
     static void ai6Worker(Ctx& c);                                 // deferred sends (every tick)
     static void checkDefeat(Ctx& c);
