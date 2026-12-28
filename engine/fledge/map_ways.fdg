@@ -82,6 +82,13 @@ fn search[G: Guess](cost, round: [u32], before: [int], now: long, start, goal, m
 
 // Looks at up to `work` cells and returns how many it were.
 fn go_on[G: Guess](s: Search, l: map_steps.Land, b: map_steps.Body, guess: G, work: int) -> int {
+	let costs = s.cost
+	let round = s.round
+	let before = s.before
+	let now = s.now
+	let free = b.size<=0&&len(b.taken)==0
+	let flat = map_steps.is_flat(l)
+	let offsets = l.offsets
 	var used = 0
 	while s.state==GOING&&used<work {
 		if s.left<=0 { s.state = FAILED; break }
@@ -89,19 +96,22 @@ fn go_on[G: Guess](s: Search, l: map_steps.Land, b: map_steps.Body, guess: G, wo
 		let top = collections.heap_pop(s.open)??0
 		let cell = int(long(top&0xffffffff))
 		let h = long(top>>32&0xffffffff)
-		if long(top>>64)!=s.cost[cell]+h { continue }
+		let here = long(costs[cell])
+		if long(top>>64)!=here+h { continue }
 		used += 1
 		s.left -= 1
 		if cell==s.goal { s.best = cell; s.state = FOUND; break }
 		if h<s.nearest { s.nearest = h; s.best = cell }
+		let ways = int(l.steps[cell])
 		for way in 0..8 {
-			if !map_steps.can(l, cell, way) { continue }
-			let to = map_steps.after(l, cell, way)
-			let cost = s.cost[cell]+map_steps.length(way)+map_steps.trouble(b, to)
-			if s.round[to]==s.now&&s.cost[to]<=cost { continue }
-			s.round[to] = s.now
-			s.cost[to] = cost
-			s.before[to] = cell
+			if ways>>way&1==0 { continue }
+			let to = flat ? cell+offsets[way] : l.beside[cell*8+way]
+			var cost = here+map_steps.length(way)
+			if !free { cost += map_steps.trouble(b, to) }
+			if round[to]==now&&costs[to]<=cost { continue }
+			round[to] = now
+			costs[to] = cost
+			before[to] = cell
 			let more = from(guess, to)
 			collections.heap_push(s.open, _entry(cost+more, more, to))
 		}
@@ -181,28 +191,49 @@ fn part(t: Tiles, tile: int) -> Part {
 
 fn inside(p: Part, width, cell: int) -> int = (cell/width-p.y)*p.width+cell%width-p.x
 
-// The costs from a cell to all cells of its tile.
-fn _costs(t: Tiles, tile, from: int) -> [u32] {
+// The steps inside a tile: for each cell and direction the place in the tile that it leads to, -1 if it leaves the tile.
+fn _steps_in(t: Tiles, tile: int) -> [int] {
 	let p = part(t, tile)
 	let w = t.land.width
-	let out: [u32] = array(p.width*p.height, _FAR)
+	let offsets = [1, -1, p.width, -p.width, p.width+1, 1-p.width, p.width-1, -p.width-1]
+	let flat = map_steps.is_flat(t.land)
+	let out: [int] = []
+	for y in 0..p.height {
+		for x in 0..p.width {
+			let cell = (p.y+y)*w+p.x+x
+			var ways = int(t.land.steps[cell])
+			if flat { // nothing leads over the edges of the tile
+				ways &= (x+1<p.width ? 255 : 0xce)&(x>0 ? 255 : 0x3d)&(y+1<p.height ? 255 : 0xab)&(y>0 ? 255 : 0x57)
+			}
+			for way in 0..8 {
+				if ways>>way&1==0 { push(out, -1); continue }
+				if flat { push(out, y*p.width+x+offsets[way]); continue }
+				let to = t.land.beside[cell*8+way]
+				push(out, tile_of(t, to)==tile ? inside(p, w, to) : -1)
+			}
+		}
+	}
+	return out
+}
+
+// The costs from one place in a tile to all others.
+fn _costs(steps: [int], from: int) -> [u32] {
+	let out: [u32] = array(len(steps)/8, _FAR)
 	let open = collections.heap[long]()
-	out[inside(p, w, from)] = 0
+	out[from] = 0
 	collections.heap_push(open, long(from))
 	while len(open.a)>0 {
 		let top = collections.heap_pop(open)??0
-		let cell = int(top&0xffffffff)
-		let cost = long(top>>32)
-		if out[inside(p, w, cell)]!=cost { continue }
+		let at = int(top&0xffffffff)
+		let cost = top>>32
+		if out[at]!=cost { continue }
 		for way in 0..8 {
-			if !map_steps.can(t.land, cell, way) { continue }
-			let to = map_steps.after(t.land, cell, way)
-			if tile_of(t, to)!=tile { continue }
-			let i = inside(p, w, to)
+			let to = steps[at*8+way]
+			if to<0 { continue }
 			let more = cost+map_steps.length(way)
-			if more<out[i] {
-				out[i] = more
-				collections.heap_push(open, long(more)<<32|long(to))
+			if more<out[to] {
+				out[to] = more
+				collections.heap_push(open, more<<32|long(to))
 			}
 		}
 	}
@@ -329,8 +360,9 @@ fn _write(t: Tiles, tile: int, out: [int]) {
 	for c in cells { push(out, c) }
 	for c in beyond { push(out, c) }
 	let p = part(t, tile)
+	let steps = _steps_in(t, tile)
 	for from in cells {
-		let costs = _costs(t, tile, from)
+		let costs = _costs(steps, inside(p, t.land.width, from))
 		for to in cells {
 			let cost = costs[inside(p, t.land.width, to)]
 			push(out, cost==_FAR ? -1 : int(cost))
@@ -417,8 +449,8 @@ fn route(t: Tiles, d: Doors, first, end, start, goal: int) -> Route {
 }
 
 fn _to_doors(t: Tiles, d: Doors, tile, from: int) -> [u32] {
-	let costs = _costs(t, tile, from)
 	let p = part(t, tile)
+	let costs = _costs(_steps_in(t, tile), inside(p, t.land.width, from))
 	let out: [u32] = []
 	for i in 0..doors(d, tile) { push(out, costs[inside(p, t.land.width, door(d, tile, i))]) }
 	return out

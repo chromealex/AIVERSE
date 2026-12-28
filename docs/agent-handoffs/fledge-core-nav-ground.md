@@ -8,7 +8,7 @@ requests. What it moves must be as fast as before or faster. Both are in `docs/f
   and one splat scene used them. Changes in place are in the package, not in the C++ wrapper. The rules differ from the old generator in
   details (the package measures in metres, not on a lattice), so results are not equal to the bit; `nav_generation` has a new digest.
 - **`PathScheduler.h`** is deleted: only its test used it. The map grid has `PathRequestQueue.h`.
-- **Circles.** The package has no ways between circles. `circle_ways.fdg` is a port and stays here until it is in the package.
+- **Circles.** They are in the package now, see `fledge-core-circles.md`.
 - **MessagePack.** `msgpack.fdg` in place of `MsgPack.cpp`; the class `Writer` is gone, nothing used it.
 
 Checks on Linux x64 (gcc 13):

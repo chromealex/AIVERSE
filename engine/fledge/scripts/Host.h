@@ -1,0 +1,57 @@
+/* What scripts of games in Fledge call in the engine: the `extern fn` lines of view.fdg, ui.fdg, game.fdg and sound.fdg.
+ * The scripts can be a DLL of their own (NEMI_FLEDGE_DLL), which cannot see functions of the program, so the program
+ * gives them this table (Host.c has the functions with the names that Fledge looks for). */
+#ifndef NEMI_FLEDGE_SCRIPTS_HOST_H
+#define NEMI_FLEDGE_SCRIPTS_HOST_H
+#include <stdbool.h>
+#include <stdint.h>
+
+/* X(result, name, parameters, arguments); V: without a result */
+#define NEMI_SCRIPT_HOST(X, V) \
+    V(view_listen, (const char *event), (event)) \
+    X(double, view_number, (const char *key), (key)) \
+    X(int64_t, view_entity, (const char *key), (key)) \
+    X(const char *, view_text, (const char *key), (key)) \
+    X(int32_t, view_player, (void), ()) \
+    X(const char *, view_screen, (void), ()) \
+    V(view_notice, (const char *text, double seconds, const char *style), (text, seconds, style)) \
+    V(view_effect, (const char *name, double x, double z, double y), (name, x, z, y)) \
+    V(view_sound, (const char *name, double x, double z), (name, x, z)) \
+    X(bool, view_camera, (double *out), (out)) \
+    V(view_set_camera, (double x, double z, double zoom, double pitch, double yaw), (x, z, zoom, pitch, yaw)) \
+    X(int32_t, view_selection_count, (void), ()) \
+    V(view_selection, (int64_t *out, int32_t n), (out, n)) \
+    V(view_select, (const int64_t *units, int32_t n), (units, n)) \
+    V(view_log, (const char *text), (text)) \
+    V(ui_open, (const char *name, const char *params), (name, params)) \
+    V(ui_close, (const char *name), (name)) \
+    V(ui_text, (const char *key, const char *value), (key, value)) \
+    V(ui_number, (const char *key, double value), (key, value)) \
+    V(ui_flag, (const char *key, bool value), (key, value)) \
+    V(ui_data, (const char *key, const char *json), (key, json)) \
+    X(double, ui_arg_number, (int32_t at), (at)) \
+    X(const char *, ui_arg_text, (int32_t at), (at)) \
+    X(int32_t, game_find_units, (int32_t owner, const char *kind), (owner, kind)) \
+    V(game_found, (int64_t *out, int32_t n), (out, n)) \
+    X(int32_t, sound_say, (const char *text, const char *voice, int32_t seed, double pitch, int64_t speaker, const char *label, bool interrupt), \
+      (text, voice, seed, pitch, speaker, label, interrupt)) \
+    V(sound_silence, (int64_t speaker, double fade), (speaker, fade)) \
+    X(int32_t, sound_speaker, (int64_t speaker), (speaker)) \
+    X(int32_t, sound_queued, (int64_t speaker), (speaker)) \
+    X(bool, sound_speaking, (int32_t line, double *out), (line, out)) \
+    X(const char *, sound_caption, (int32_t line, int32_t part), (line, part))
+
+typedef struct nemi_script_host {
+#define NEMI_X(result, name, parameters, arguments) result (*name) parameters;
+#define NEMI_V(name, parameters, arguments) void (*name) parameters;
+    NEMI_SCRIPT_HOST(NEMI_X, NEMI_V)
+#undef NEMI_X
+#undef NEMI_V
+} nemi_script_host;
+
+#ifdef __cplusplus
+extern "C"
+#endif
+/* Before the first script starts. The table has to stay. */
+void nemi_scripts_bind(const nemi_script_host *host);
+#endif
