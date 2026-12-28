@@ -46,7 +46,7 @@ bool finish(const File& file, const std::string& where, const std::vector<fledge
             }
             if (links[i].inputs) d.graphInputs = e["graphInputs"];
             if (e.has("particleProgram")) {
-                spectra::program::Program compiled;
+                std::vector<float> compiled;
                 std::vector<std::string> faults;
                 if (spectra::program::compile(e["particleProgram"], compiled, faults)) d.particleProgram = e["particleProgram"];
                 for (const auto& fault : faults) errors.push_back(place + ".particleProgram: " + fault);

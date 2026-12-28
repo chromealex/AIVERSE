@@ -147,7 +147,12 @@ std::vector<uint8_t> gzipStored(const std::vector<uint8_t>& raw) {
         g.insert(g.end(), raw.begin() + std::ptrdiff_t(pos), raw.begin() + std::ptrdiff_t(pos + len));
         pos += len;
     } while (pos < raw.size());
-    put32(g, 0); put32(g, uint32_t(raw.size()));   // CRC not checked by the reader
+    uint32_t crc = ~0u;
+    for (const uint8_t b : raw) {
+        crc ^= b;
+        for (int k = 0; k < 8; ++k) crc = crc >> 1 ^ (crc & 1 ? 0xEDB88320u : 0);
+    }
+    put32(g, ~crc); put32(g, uint32_t(raw.size()));
     return g;
 }
 

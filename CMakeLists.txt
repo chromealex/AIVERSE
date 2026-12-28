@@ -1607,7 +1607,7 @@ add_library(nemi_video_runtime STATIC engine/video/VideoSystem.cpp)
 target_link_libraries(nemi_video_runtime PUBLIC nemi_video nemi_audio)
 
 # Particles: CPU simulation + RHI rendering (presentation only), and the RTS event bridge.
-add_library(nemi_fx STATIC engine/fx/FxEffect.cpp engine/fx/ParticleSystem.cpp engine/fx/FxEmit.cpp engine/fx/FxRender.cpp)
+add_library(nemi_fx STATIC engine/fx/FxEffect.cpp engine/fx/ParticleSystem.cpp engine/fx/FxRender.cpp)
 # Metal compute subset + portable CPU fallback (opt-in SpectraFX v1).
 target_sources(nemi_fx PRIVATE engine/fx/SpectraGpuParticles.cpp)
 target_sources(nemi_fx PRIVATE engine/fx/SpectraGraphRuntime.cpp)
@@ -1692,15 +1692,14 @@ target_link_libraries(nemi_models PUBLIC nemi_engine nemi_pack nemi_materials PR
 
 # Gaussian splat scenes (docs/splats.md): scan importers including glTF and the
 # SplatCloud data model. Presentation only; no dependency on nemi_models or ECS.
-add_library(nemi_splat STATIC engine/render/splat/SplatImport.cpp engine/render/splat/SplatSpz.cpp
-    engine/render/splat/SplatAspl.cpp engine/render/splat/SplatGltf.cpp)
+add_library(nemi_splat STATIC engine/render/splat/SplatImport.cpp)
 add_library(NEMI::splat ALIAS nemi_splat)
 target_include_directories(nemi_splat PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(nemi_splat PUBLIC cxx_std_20)
-target_link_libraries(nemi_splat PRIVATE nemi_fledge nemi_engine)  # Json for glTF
+target_link_libraries(nemi_splat PRIVATE nemi_fledge)  # the readers
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_splat_import_tests tests/render/splat_import.cpp)
-    target_link_libraries(nemi_splat_import_tests PRIVATE nemi_splat)
+    target_link_libraries(nemi_splat_import_tests PRIVATE nemi_splat nemi_engine)
     add_test(NAME splat_import COMMAND nemi_splat_import_tests)
     set_tests_properties(splat_import PROPERTIES LABELS "SPLAT;Renderer3D;CPU")
     add_executable(nemi_splat_project_tests tests/render/splat_project.cpp)
