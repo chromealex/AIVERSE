@@ -13,7 +13,6 @@
 #include "engine/compute/shaders/generated/caves.h"
 #include "engine/compute/shaders/generated/cell_fields.h"
 #include "engine/compute/shaders/generated/cell_search.h"
-#include "engine/compute/shaders/generated/circles.h"
 #include "engine/compute/shaders/generated/cloth.h"
 #include "engine/compute/shaders/generated/convex_hull.h"
 #include "engine/compute/shaders/generated/convex_pairs.h"
