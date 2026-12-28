@@ -11,9 +11,9 @@ Rules:
   (every `int64` is a `uvec2`), so no driver precision or fast-math setting can change a result.
 - **Moved, not rewritten.** The CPU function stays the reference and keeps its results. The twin follows its
   operation order line by line.
-- **One kernel source.** Kernels use the shared GLSL/MSL subset of `engine/spatial/GpuComputeKernel.h`
-  (`gpuKernelSource`, `GpuKernelSet`) and the 64-bit helpers of `engine/spatial/GpuFixedPoint.h` and `engine/core/GpuInt64.h` (`int64` multiply,
-  arithmetic shift and C++ truncating division on `uvec2`).
+- **One kernel source.** Kernels are written in Fledge in `engine/compute/shaders/*.fdg`; `tools/fledge/shaders.py`
+  makes the GLSL and MSL headers in `generated/` from them. 64-bit integers are in `wide.fdg`, the numbers of both
+  numeric modes in `number.fdg`. `spatial::GpuKernelSet` (`engine/spatial/GpuComputeKernel.h`) runs the kernels.
 - **Exceptions are named.** Baked presentation output that is not simulation state may be verified within a
   tolerance instead. Such a twin is marked `GPU-TWIN: exempt — baked output, not sim state; tolerance-verified`
   in its header and listed below with the reason.

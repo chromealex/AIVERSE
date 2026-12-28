@@ -463,9 +463,9 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S5_Wide bits_down(S5_Wi
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S5_Wide mix_bits(S5_Wide a) {
-    S5_Wide x = op_mul(differing(a, bits_down(a, uint(30))), bits(uint(3210233709u), uint(484763065)));
-    x = op_mul(differing(x, bits_down(x, uint(27))), bits(uint(2496678331u), uint(321982955)));
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S5_Wide mixed(S5_Wide a) {
+    S5_Wide x = op_mul(differing(a, bits_down(a, uint(30))), S5_Wide{uint(484763065), uint(3210233709u)});
+    x = op_mul(differing(x, bits_down(x, uint(27))), S5_Wide{uint(321982955), uint(2496678331u)});
     return differing(x, bits_down(x, uint(31)));
 }
 
@@ -476,9 +476,9 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S5_Wide golden() {
 
 )"),
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S5_Wide hash(S2_Vec cell, S5_Wide seed) {
-    S5_Wide a = differing(mix_bits(seed), mix_bits(op_add(cell.x, golden())));
-    S5_Wide b = differing(a, mix_bits(op_add(cell.y, bits(uint(3518319154u), uint(3516067075u)))));
-    return mix_bits(differing(b, mix_bits(op_add(cell.z, bits(uint(2496678331u), uint(321982955))))));
+    S5_Wide a = differing(mixed(seed), mixed(op_add(cell.x, golden())));
+    S5_Wide b = differing(a, mixed(op_add(cell.y, bits(uint(3518319154u), uint(3516067075u)))));
+    return mixed(differing(b, mixed(op_add(cell.z, bits(uint(2496678331u), uint(321982955))))));
 }
 
 )"),
@@ -1083,19 +1083,17 @@ R"(S5_Wide bits_down(S5_Wide a_20, uint k_5) {
 }
 
 )",
-R"(S5_Wide mix_bits(S5_Wide a_21) {
+R"(S5_Wide wide_mixed(S5_Wide a_21) {
     S5_Wide x_2 = S5_Wide(0u, 0u);
     S5_Wide _e2 = bits_down(a_21, 30u);
     S5_Wide _e3 = differing(a_21, _e2);
-    S5_Wide _e6 = bits(3210233709u, 484763065u);
-    S5_Wide _e7 = op_mul(_e3, _e6);
+    S5_Wide _e7 = op_mul(_e3, S5_Wide(484763065u, 3210233709u));
     x_2 = _e7;
     S5_Wide _e9 = x_2;
     S5_Wide _e10 = x_2;
     S5_Wide _e12 = bits_down(_e10, 27u);
     S5_Wide _e13 = differing(_e9, _e12);
-    S5_Wide _e16 = bits(2496678331u, 321982955u);
-    S5_Wide _e17 = op_mul(_e13, _e16);
+    S5_Wide _e17 = op_mul(_e13, S5_Wide(321982955u, 2496678331u));
     x_2 = _e17;
     S5_Wide _e18 = x_2;
     S5_Wide _e19 = x_2;
@@ -1112,20 +1110,20 @@ R"(S5_Wide golden() {
 
 )",
 R"(S5_Wide hash(S2_Vec cell, S5_Wide seed) {
-    S5_Wide _e2 = mix_bits(seed);
+    S5_Wide _e2 = wide_mixed(seed);
     S5_Wide _e4 = golden();
     S5_Wide _e5 = op_add(cell.x, _e4);
-    S5_Wide _e6 = mix_bits(_e5);
+    S5_Wide _e6 = wide_mixed(_e5);
     S5_Wide _e7 = differing(_e2, _e6);
     S5_Wide _e11 = bits(3518319154u, 3516067075u);
     S5_Wide _e12 = op_add(cell.y, _e11);
-    S5_Wide _e13 = mix_bits(_e12);
+    S5_Wide _e13 = wide_mixed(_e12);
     S5_Wide _e14 = differing(_e7, _e13);
     S5_Wide _e18 = bits(2496678331u, 321982955u);
     S5_Wide _e19 = op_add(cell.z, _e18);
-    S5_Wide _e20 = mix_bits(_e19);
+    S5_Wide _e20 = wide_mixed(_e19);
     S5_Wide _e21 = differing(_e14, _e20);
-    S5_Wide _e22 = mix_bits(_e21);
+    S5_Wide _e22 = wide_mixed(_e21);
     return _e22;
 }
 

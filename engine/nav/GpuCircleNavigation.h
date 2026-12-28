@@ -1,7 +1,6 @@
 #pragma once
 #include "engine/compute/shaders/generated/circles.h"
 #include "engine/spatial/GpuComputeKernel.h"
-#include "engine/spatial/GpuFixedPoint.h"
 #include "CircleNavigation.h"
 #include "GpuGraphSearch.h"
 #include <array>
@@ -10,7 +9,7 @@
 
 namespace nemi::nav {
 
-// GPU twin of the circles algorithm (CircleNavigation.h), Q47.16 fixed point (GpuFixedPoint.h), bit-identical
+// GPU twin of the circles algorithm (CircleNavigation.h), Q47.16 fixed point (number.fdg), bit-identical
 // to buildCircleTables: the tangent visibility graph is built on the GPU, one thread per table slot.
 //  - Nodes:  tangent points (pair and point candidates) and free points: position, angle (CORDIC atan2 in
 //            turns, the FixedMath.h table), circle, valid (not inside another grown circle).

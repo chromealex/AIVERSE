@@ -128,3 +128,18 @@ fn quotient(a: Wide, b: u32) -> Wide {
 	if is_negative(a) { return -q }
 	return q
 }
+
+fn fits_int(a: Wide) -> bool { return a.high==u32(int(a.low)>>31) }
+
+// 2^k
+fn power(k: u32) -> Wide {
+	if k>=32 { return Wide { low: u32(0), high: u32(1)<<(k-32) } }
+	return whole(u32(1)<<k)
+}
+
+// Another number for each number, with no pattern to see: the end of SplitMix64.
+fn mixed(a: Wide) -> Wide {
+	var x = differing(a, bits_down(a, u32(30)))*Wide { low: u32(484763065), high: u32(3210233709) }
+	x = differing(x, bits_down(x, u32(27)))*Wide { low: u32(321982955), high: u32(2496678331) }
+	return differing(x, bits_down(x, u32(31)))
+}

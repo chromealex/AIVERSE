@@ -18,7 +18,7 @@ namespace gpu_query_detail = spatial::gpu_query_detail;
 // GPU twin of ORCA (Orca.h, SPATIUM stage 46): one thread per agent builds the
 // half-plane of every listed neighbour with orcaAgentLine and solves RVO2's
 // linear program (orcaSolve: lp2, then lp3 when infeasible) in the same Q47.16
-// fixed point as the CPU (GpuFixedPoint.h), so the new velocities are
+// fixed point as the CPU (number.fdg), so the new velocities are
 // bit-identical to the simulation's.
 // Inputs per agent (4 x uvec4, Fixed raw values as lo/hi words):
 //   position (x, y), velocity (x, y), (radius, max speed), preferred velocity.

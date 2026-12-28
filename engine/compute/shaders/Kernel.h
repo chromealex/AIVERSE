@@ -1,6 +1,6 @@
 #pragma once
 // A compute shader that tools/fledge/shaders.py made from a .fdg file of this directory. Its storage buffers are bound in the
-// order of the parameters, its uniforms at 8: the layout of spatial::gpuKernelSource, so spatial::GpuKernelSet runs both.
+// order of the parameters, its uniforms at 8; spatial::GpuKernelSet runs it.
 #include <cstdint>
 #include <initializer_list>
 #include <string>

@@ -159,7 +159,7 @@ using Real = Fixed;
 constexpr Real operator""_fx(unsigned long long v) { return Real::fromInt(static_cast<int64_t>(v)); }
 
 // Q16 quantization bridge (both modes). Some algorithms work on integers on purpose: hash keys and vertex welding,
-// centimetre grids, exact geometric predicates, integer GPU-twin buffers (GpuFixedPoint.h), network quantization.
+// centimetre grids, exact geometric predicates, integer GPU-twin buffers (wide.fdg), network quantization.
 // They read a Real as a Q16 integer with q16() and build one back with fromQ16(). In the deterministic mode these
 // are exactly Fixed::raw / Fixed::fromRaw (no generated code changes); in the float mode the value is rounded to the
 // nearest 1/65536 at that boundary only, so the integer algorithm sees the same kind of input in both modes.

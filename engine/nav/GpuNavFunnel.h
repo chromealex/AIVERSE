@@ -16,7 +16,7 @@ namespace gpu_query_detail = spatial::gpu_query_detail;
 
 // GPU twin of the navigation-mesh funnel core (funnelCorners in NavMesh.h):
 // one thread string-pulls one gate chain in the same Q47.16 fixed point
-// (GpuFixedPoint.h), so the corner list is bit-identical to the CPU's.
+// (number.fdg), so the corner list is bit-identical to the CPU's.
 // Gates: 2 x uvec4 per gate (left, right; Fixed raw lo/hi words, x then z).
 // Queries: (first gate, gate count, first output slot, output capacity).
 // Corners: uint per corner, gate index | side << 31 (side 1 = right end).

@@ -9,7 +9,7 @@ namespace nemi::nav {
 
 // GPU twin of NavMeshGeneration.h (NAV stage 2b). Every stage of GenField runs as a kernel over the same
 // word layout (GenLayout) and window (GenWindows), so the buffer equals the CPU vector bit for bit:
-//   Raster   one thread per column: every triangle in input order, exact clipped y range (I64 corner
+//   Raster   one thread per column: every triangle in input order, exact clipped y range (64-bit corner
 //            heights by binary search), Recast span merge in local arrays.
 //   Filter, Open, Connect   one thread per column, same rules.
 //   Erode    init, then Jacobi relaxation src -> dst (2 * radius + 2 passes, even, ends in dist 0; the

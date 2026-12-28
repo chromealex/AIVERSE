@@ -43,7 +43,7 @@ WebGPU preparation (`tools/webgpu/glsl_webgpu_spv.cpp`), applied to every body w
 | Construct | Why | Rewrite |
 | --- | --- | --- |
 | `isnan`, `isinf` | WGSL cannot represent NaN/Inf; Tint rejects `OpIsNan`/`OpIsInf` | bit tests on `floatBitsToUint` |
-| `imulExtended`, `umulExtended`, `uaddCarry`, `usubBorrow` | no extended-arithmetic instructions in WGSL (used by `GpuInt64.h`) | 16-bit split / compare-based carry |
+| `imulExtended`, `umulExtended`, `uaddCarry`, `usubBorrow` | no extended-arithmetic instructions in WGSL (used by `wide.fdg`) | 16-bit split / compare-based carry |
 | `memoryBarrier*()`, `groupMemoryBarrier()` | WGSL has no standalone memory barrier | no-op; `barrier()` keeps workgroup/storage barrier semantics |
 | `writeonly` storage buffer blocks | WGSL storage buffers are `read` or `read_write` | qualifier dropped (images keep `writeonly`) |
 | `layout(push_constant) uniform` | no push constants in core WebGPU | std430 read-only storage buffer, `@group(3) @binding(0)` (same member offsets) |

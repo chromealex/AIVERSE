@@ -1,9 +1,11 @@
 // Made by tools/fledge/shaders.py. Do not edit. All kernels, for tests.
 #pragma once
+#include "engine/compute/shaders/generated/block_textures.h"
 #include "engine/compute/shaders/generated/box_rotations.h"
 #include "engine/compute/shaders/generated/brick_field.h"
 #include "engine/compute/shaders/generated/brick_paths.h"
 #include "engine/compute/shaders/generated/candidate_mask.h"
+#include "engine/compute/shaders/generated/caves.h"
 #include "engine/compute/shaders/generated/cell_fields.h"
 #include "engine/compute/shaders/generated/cell_search.h"
 #include "engine/compute/shaders/generated/circles.h"
@@ -11,10 +13,12 @@
 #include "engine/compute/shaders/generated/convex_pairs.h"
 #include "engine/compute/shaders/generated/corridor.h"
 #include "engine/compute/shaders/generated/cube_sphere.h"
+#include "engine/compute/shaders/generated/debris.h"
 #include "engine/compute/shaders/generated/delaunay_fan.h"
 #include "engine/compute/shaders/generated/depth_pyramid.h"
 #include "engine/compute/shaders/generated/flat_query.h"
 #include "engine/compute/shaders/generated/flat_vision.h"
+#include "engine/compute/shaders/generated/fracture_cells.h"
 #include "engine/compute/shaders/generated/fur.h"
 #include "engine/compute/shaders/generated/geodesic_sphere.h"
 #include "engine/compute/shaders/generated/graph_field.h"
@@ -35,6 +39,7 @@
 #include "engine/compute/shaders/generated/liqua_flood.h"
 #include "engine/compute/shaders/generated/liqua_lattice.h"
 #include "engine/compute/shaders/generated/liqua_surface.h"
+#include "engine/compute/shaders/generated/load_paths.h"
 #include "engine/compute/shaders/generated/loose_tree.h"
 #include "engine/compute/shaders/generated/map_distance.h"
 #include "engine/compute/shaders/generated/map_noise.h"
@@ -83,6 +88,7 @@
 #include "engine/compute/shaders/generated/umbra.h"
 #include "engine/compute/shaders/generated/video_colors.h"
 #include "engine/compute/shaders/generated/voice_noise.h"
+#include "engine/compute/shaders/generated/volume_mesh.h"
 #include "engine/compute/shaders/generated/volume_paths.h"
 #include "engine/compute/shaders/generated/voxel_tree.h"
 #include "engine/compute/shaders/generated/wide_query.h"
@@ -97,6 +103,8 @@ struct NamedKernel {
 
 inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
     return {
+        {"block_textures packBlocks", block_textures::packBlocks()},
+        {"block_textures halve", block_textures::halve()},
         {"box_rotations depths", box_rotations::depths()},
         {"box_rotations turns", box_rotations::turns()},
         {"brick_field sweep", brick_field::sweep()},
@@ -104,6 +112,12 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"brick_paths costsWithin", brick_paths::costsWithin()},
         {"brick_paths search", brick_paths::search()},
         {"candidate_mask mark", candidate_mask::mark()},
+        {"caves atPoints", caves::atPoints()},
+        {"caves onGrid", caves::onGrid()},
+        {"caves count", caves::count()},
+        {"caves crossedEdges", caves::crossedEdges()},
+        {"caves vertices", caves::vertices()},
+        {"caves triangles", caves::triangles()},
         {"cell_fields rowDistances", cell_fields::rowDistances()},
         {"cell_fields columnDistances", cell_fields::columnDistances()},
         {"cell_fields joinSides", cell_fields::joinSides()},
@@ -124,12 +138,17 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"corridor cutCorners", corridor::cutCorners()},
         {"corridor steer", corridor::steer()},
         {"cube_sphere cells", cube_sphere::cells()},
+        {"debris moveBodies", debris::moveBodies()},
+        {"debris meet", debris::meet()},
+        {"debris settle", debris::settle()},
         {"delaunay_fan fans", delaunay_fan::fans()},
         {"depth_pyramid build", depth_pyramid::build()},
         {"depth_pyramid query", depth_pyramid::query()},
         {"flat_query query", flat_query::query()},
         {"flat_query reset", flat_query::reset()},
         {"flat_vision see", flat_vision::see()},
+        {"fracture_cells label", fracture_cells::label()},
+        {"fracture_cells measure", fracture_cells::measure()},
         {"fur undercoat", fur::undercoat()},
         {"geodesic_sphere cells", geodesic_sphere::cells()},
         {"graph_field clear", graph_field::clear()},
@@ -186,6 +205,13 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"liqua_surface amount", liqua_surface::amount()},
         {"liqua_surface triangles", liqua_surface::triangles()},
         {"liqua_surface toDraw", liqua_surface::toDraw()},
+        {"load_paths damage", load_paths::damage()},
+        {"load_paths begin", load_paths::begin()},
+        {"load_paths nextLayer", load_paths::nextLayer()},
+        {"load_paths findBelow", load_paths::findBelow()},
+        {"load_paths passDown", load_paths::passDown()},
+        {"load_paths shareDown", load_paths::shareDown()},
+        {"load_paths bending", load_paths::bending()},
         {"loose_tree query", loose_tree::query()},
         {"map_distance begin", map_distance::begin()},
         {"map_distance relax", map_distance::relax()},
@@ -325,6 +351,8 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"video_colors toColours", video_colors::toColours()},
         {"video_colors halve", video_colors::halve()},
         {"voice_noise gains", voice_noise::gains()},
+        {"volume_mesh samplesOf", volume_mesh::samplesOf()},
+        {"volume_mesh vertices", volume_mesh::vertices()},
         {"volume_paths search", volume_paths::search()},
         {"volume_paths line", volume_paths::line()},
         {"voxel_tree rays", voxel_tree::rays()},

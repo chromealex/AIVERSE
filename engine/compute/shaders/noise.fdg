@@ -49,24 +49,18 @@ fn nothing() -> Sample {
 
 fn bits(high, low: u32) -> w.Wide { return w.Wide { low: low, high: high } }
 
-fn mix_bits(a: w.Wide) -> w.Wide {
-	var x = w.differing(a, w.bits_down(a, u32(30)))*bits(u32(3210233709), u32(484763065))
-	x = w.differing(x, w.bits_down(x, u32(27)))*bits(u32(2496678331), u32(321982955))
-	return w.differing(x, w.bits_down(x, u32(31)))
-}
-
 fn golden() -> w.Wide { return bits(u32(2654435769), u32(2135587861)) }
 
 // A seed of its own for each use `domain` and number.
 fn seed_for(seed, domain: w.Wide, number: u32) -> w.Wide {
-	let a = w.differing(mix_bits(seed+golden()), mix_bits(domain))
-	return mix_bits(w.differing(a, mix_bits(w.whole(number)+bits(u32(3518319154), u32(3516067075)))))
+	let a = w.differing(w.mixed(seed+golden()), w.mixed(domain))
+	return w.mixed(w.differing(a, w.mixed(w.whole(number)+bits(u32(3518319154), u32(3516067075)))))
 }
 
 fn hash(cell: Vec, seed: w.Wide) -> w.Wide {
-	let a = w.differing(mix_bits(seed), mix_bits(cell.x+golden()))
-	let b = w.differing(a, mix_bits(cell.y+bits(u32(3518319154), u32(3516067075))))
-	return mix_bits(w.differing(b, mix_bits(cell.z+bits(u32(2496678331), u32(321982955)))))
+	let a = w.differing(w.mixed(seed), w.mixed(cell.x+golden()))
+	let b = w.differing(a, w.mixed(cell.y+bits(u32(3518319154), u32(3516067075))))
+	return w.mixed(w.differing(b, w.mixed(cell.z+bits(u32(2496678331), u32(321982955)))))
 }
 
 fn wrap_axis(a: w.Wide, period: int) -> w.Wide {

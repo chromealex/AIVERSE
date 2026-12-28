@@ -56,7 +56,7 @@ other bulk per-element computation.
   is the deterministic mode; do not add new hard-wired `Fixed` to shared algorithms where the scalar can be used,
   and do not mass-convert existing areas outside the staged migration plan.
 - **Twin check per mode.** In the deterministic mode a result that feeds simulation state is compared CPU vs GPU bit
-  for bit ("close enough" is a failure), using the fixed-point shader helpers (`engine/spatial/GpuFixedPoint.h`). In
+  for bit ("close enough" is a failure), using the fixed-point shader helpers (`engine/compute/shaders/number.fdg`). In
   the float mode the same twin is compared by a stated tolerance (maximum absolute / relative error), with the
   threshold written in the fixture and the area doc. A simulation algorithm ships fixtures for both modes once the
   switch exists.

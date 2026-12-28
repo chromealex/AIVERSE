@@ -8,7 +8,7 @@ namespace nemi::spatial {
 // GPU twin of voxelizeSolid (SPATIUM stage 45): one thread per (x, y) column
 // gathers the triangles whose projection owns the column centre (same exact
 // integer orientation and top-left rule, 64-bit barycentric numerators via
-// the I64 helpers), then sets every voxel of the column by the parity of the
+// wide.fdg), then sets every voxel of the column by the parity of the
 // crossings above its centre. Bit-identical to the CPU grid. A column with
 // more than kGpuVoxelizeMaxCrossings crossings sets flag bit 1 (the host
 // voxelizes that column on the CPU; never happens for ordinary meshes).

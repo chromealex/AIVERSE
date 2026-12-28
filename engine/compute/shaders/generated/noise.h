@@ -291,9 +291,9 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Wide bits_down(S1_Wi
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Wide mix_bits(S1_Wide a) {
-    S1_Wide x = wide_op_mul(differing(a, bits_down(a, uint(30))), bits(uint(3210233709u), uint(484763065)));
-    x = wide_op_mul(differing(x, bits_down(x, uint(27))), bits(uint(2496678331u), uint(321982955)));
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Wide mixed(S1_Wide a) {
+    S1_Wide x = wide_op_mul(differing(a, bits_down(a, uint(30))), S1_Wide{uint(484763065), uint(3210233709u)});
+    x = wide_op_mul(differing(x, bits_down(x, uint(27))), S1_Wide{uint(321982955), uint(2496678331u)});
     return differing(x, bits_down(x, uint(31)));
 }
 
@@ -304,9 +304,9 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Wide golden() {
 
 )"),
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Wide hash(Vec cell, S1_Wide seed) {
-    S1_Wide a = differing(mix_bits(seed), mix_bits(wide_op_add(cell.x, golden())));
-    S1_Wide b = differing(a, mix_bits(wide_op_add(cell.y, bits(uint(3518319154u), uint(3516067075u)))));
-    return mix_bits(differing(b, mix_bits(wide_op_add(cell.z, bits(uint(2496678331u), uint(321982955))))));
+    S1_Wide a = differing(mixed(seed), mixed(wide_op_add(cell.x, golden())));
+    S1_Wide b = differing(a, mixed(wide_op_add(cell.y, bits(uint(3518319154u), uint(3516067075u)))));
+    return mixed(differing(b, mixed(wide_op_add(cell.z, bits(uint(2496678331u), uint(321982955))))));
 }
 
 )"),
@@ -424,8 +424,8 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) bool has_axes(uint kind
 
 )"),
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Wide seed_for(S1_Wide seed, S1_Wide domain, uint number) {
-    S1_Wide a = differing(mix_bits(wide_op_add(seed, golden())), mix_bits(domain));
-    return mix_bits(differing(a, mix_bits(wide_op_add(whole(number), bits(uint(3518319154u), uint(3516067075u))))));
+    S1_Wide a = differing(mixed(wide_op_add(seed, golden())), mixed(domain));
+    return mixed(differing(a, mixed(wide_op_add(whole(number), bits(uint(3518319154u), uint(3516067075u))))));
 }
 
 )"),
@@ -1165,19 +1165,17 @@ R"(S1_Wide bits_down(S1_Wide a_22, uint k_1) {
 }
 
 )",
-R"(S1_Wide mix_bits(S1_Wide a_23) {
+R"(S1_Wide mixed(S1_Wide a_23) {
     S1_Wide x_1 = S1_Wide(0u, 0u);
     S1_Wide _e2 = bits_down(a_23, 30u);
     S1_Wide _e3 = differing(a_23, _e2);
-    S1_Wide _e6 = bits(3210233709u, 484763065u);
-    S1_Wide _e7 = wide_op_mul(_e3, _e6);
+    S1_Wide _e7 = wide_op_mul(_e3, S1_Wide(484763065u, 3210233709u));
     x_1 = _e7;
     S1_Wide _e9 = x_1;
     S1_Wide _e10 = x_1;
     S1_Wide _e12 = bits_down(_e10, 27u);
     S1_Wide _e13 = differing(_e9, _e12);
-    S1_Wide _e16 = bits(2496678331u, 321982955u);
-    S1_Wide _e17 = wide_op_mul(_e13, _e16);
+    S1_Wide _e17 = wide_op_mul(_e13, S1_Wide(321982955u, 2496678331u));
     x_1 = _e17;
     S1_Wide _e18 = x_1;
     S1_Wide _e19 = x_1;
@@ -1194,20 +1192,20 @@ R"(S1_Wide golden() {
 
 )",
 R"(S1_Wide hash(Vec cell, S1_Wide seed) {
-    S1_Wide _e2 = mix_bits(seed);
+    S1_Wide _e2 = mixed(seed);
     S1_Wide _e4 = golden();
     S1_Wide _e5 = wide_op_add(cell.x, _e4);
-    S1_Wide _e6 = mix_bits(_e5);
+    S1_Wide _e6 = mixed(_e5);
     S1_Wide _e7 = differing(_e2, _e6);
     S1_Wide _e11 = bits(3518319154u, 3516067075u);
     S1_Wide _e12 = wide_op_add(cell.y, _e11);
-    S1_Wide _e13 = mix_bits(_e12);
+    S1_Wide _e13 = mixed(_e12);
     S1_Wide _e14 = differing(_e7, _e13);
     S1_Wide _e18 = bits(2496678331u, 321982955u);
     S1_Wide _e19 = wide_op_add(cell.z, _e18);
-    S1_Wide _e20 = mix_bits(_e19);
+    S1_Wide _e20 = mixed(_e19);
     S1_Wide _e21 = differing(_e14, _e20);
-    S1_Wide _e22 = mix_bits(_e21);
+    S1_Wide _e22 = mixed(_e21);
     return _e22;
 }
 
@@ -1491,15 +1489,15 @@ R"(Sample cells(Vec p_2, S1_Wide seed_3, ivec3 period_6, int dims_6) {
 R"(S1_Wide seed_for(S1_Wide seed_4, S1_Wide domain, uint number) {
     S1_Wide _e3 = golden();
     S1_Wide _e4 = wide_op_add(seed_4, _e3);
-    S1_Wide _e5 = mix_bits(_e4);
-    S1_Wide _e6 = mix_bits(domain);
+    S1_Wide _e5 = mixed(_e4);
+    S1_Wide _e6 = mixed(domain);
     S1_Wide _e7 = differing(_e5, _e6);
     S1_Wide _e8 = whole(number);
     S1_Wide _e11 = bits(3518319154u, 3516067075u);
     S1_Wide _e12 = wide_op_add(_e8, _e11);
-    S1_Wide _e13 = mix_bits(_e12);
+    S1_Wide _e13 = mixed(_e12);
     S1_Wide _e14 = differing(_e7, _e13);
-    S1_Wide _e15 = mix_bits(_e14);
+    S1_Wide _e15 = mixed(_e14);
     return _e15;
 }
 

@@ -1,0 +1,163 @@
+// Textures packed in blocks of 4 by 4 pixels, BC1, BC3, BC4 and BC5, and their smaller levels (engine/render/TextureBc.h). A pixel is
+// 4 bytes in a word.
+use srgb
+
+struct Params {
+	info: uvec4 // pack: width, height, 0 BC1, 1 BC3, 2 BC4, 3 BC5; halve: both sizes
+	extra: uvec4 // pack: the first word of the result; halve: 0 plain, 1 color, 2 normals
+}
+
+fn channel(pixel, k: u32) -> int { return int((pixel>>(8*k))&255) }
+fn rgb(pixel: u32) -> ivec3 { return ivec3(channel(pixel, u32(0)), channel(pixel, u32(1)), channel(pixel, u32(2))) }
+fn to_565(c: ivec3) -> u32 { return u32((((c.x*31+127)/255)<<11)|(((c.y*63+127)/255)<<5)|((c.z*31+127)/255)) }
+
+fn from_565(a: u32) -> ivec3 {
+	let r = int(a>>11)
+	let g = int((a>>5)&63)
+	let b = int(a&31)
+	return ivec3((r<<3)|(r>>2), (g<<2)|(g>>4), (b<<3)|(b>>2))
+}
+
+// The pixel k of a block; the edge goes on outside.
+fn pixel(pixels: [u32], params: Params, block: u32, k: int) -> u32 {
+	let across = (params.info.x+3)/4
+	let x = min(block%across*4+u32(k&3), params.info.x-1)
+	let y = min(block/across*4+u32(k>>2), params.info.y-1)
+	return pixels[y*params.info.x+x]
+}
+
+fn far(a, b: ivec3) -> int {
+	let d = a-b
+	return d.x*d.x+d.y*d.y+d.z*d.z
+}
+
+// Two colors and for each pixel 2 bits: which of them or of two between them.
+fn color_block(pixels: [u32], params: Params, block: u32) -> uvec2 {
+	var low = ivec3(255, 255, 255)
+	var high = ivec3(0, 0, 0)
+	for k in 0..16 {
+		let c = rgb(pixel(pixels, params, block, k))
+		low = min(low, c)
+		high = max(high, c)
+	}
+	let from = to_565(high)
+	let to = to_565(low)
+	var a = max(from, to)
+	var b = min(from, to)
+	if a==b {
+		if a<65535 { a += 1 } else { b -= 1 }
+	}
+	let first = from_565(a)
+	let last = from_565(b)
+	let near_first = (first*2+last)/3
+	let near_last = (first+last*2)/3
+	var bits = u32(0)
+	for k in 0..16 {
+		let c = rgb(pixel(pixels, params, block, k))
+		var error = far(c, first)
+		var best = u32(0)
+		if far(c, last)<error {
+			error = far(c, last)
+			best = 1
+		}
+		if far(c, near_first)<error {
+			error = far(c, near_first)
+			best = 2
+		}
+		if far(c, near_last)<error { best = 3 }
+		bits = bits|(best<<u32(2*k))
+	}
+	return uvec2(a|(b<<16), bits)
+}
+
+// The lowest and the highest value and for each pixel 3 bits.
+fn channel_block(pixels: [u32], params: Params, block, k: u32) -> uvec2 {
+	var low = 255
+	var high = 0
+	for i in 0..16 {
+		let v = channel(pixel(pixels, params, block, i), k)
+		low = min(low, v)
+		high = max(high, v)
+	}
+	var a = u32(high)|(u32(low)<<8)
+	var b = u32(0)
+	for i in 0..16 {
+		let v = channel(pixel(pixels, params, block, i), k)
+		var best = u32(0)
+		var error = 256
+		for j in 0..8 {
+			var step = high
+			if j==1 { step = low }
+			if j>1&&high>low { step = ((8-j)*high+(j-1)*low)/7 }
+			if j>5&&high<=low { step = (j-6)*255 }
+			if abs(v-step)<error {
+				error = abs(v-step)
+				best = u32(j)
+			}
+		}
+		let bit = 16+3*i
+		if bit<32 {
+			a = a|(best<<u32(bit))
+			if bit>29 { b = b|(best>>u32(32-bit)) }
+		} else {
+			b = b|(best<<u32(bit-32))
+		}
+	}
+	return uvec2(a, b)
+}
+
+@compute(64)
+fn pack_blocks(@builtin(global_invocation_id) id: uvec3, pixels, out: [u32], params: Params) {
+	let i = id.x
+	if i>=(params.info.x+3)/4*((params.info.y+3)/4) { return }
+	let format = params.info.z
+	var first = uvec2(0, 0)
+	if format==0 { first = color_block(pixels, params, i) } else { first = channel_block(pixels, params, i, select(u32(0), u32(3), format==1)) }
+	if format==0||format==2 {
+		out[params.extra.x+i*2] = first.x
+		out[params.extra.x+i*2+1] = first.y
+		return
+	}
+	var second = uvec2(0, 0)
+	if format==1 { second = color_block(pixels, params, i) } else { second = channel_block(pixels, params, i, u32(1)) }
+	out[params.extra.x+i*4] = first.x
+	out[params.extra.x+i*4+1] = first.y
+	out[params.extra.x+i*4+2] = second.x
+	out[params.extra.x+i*4+3] = second.y
+}
+
+fn to_byte(v: float) -> u32 { return u32(floor(clamp(v, 0.0, 1.0)*255.0+0.5)) }
+
+// Colors are added as light and by their alpha; normals get length 1 again.
+@compute(64)
+fn halve(@builtin(global_invocation_id) id: uvec3, pixels, out: [u32], params: Params) {
+	let i = id.x
+	let size = params.info.xy
+	let next = params.info.zw
+	if i>=next.x*next.y { return }
+	let at = uvec2(i%next.x, i/next.x)
+	let from = at*size/next
+	let to = (at+uvec2(1, 1))*size/next
+	let count = float((to.x-from.x)*(to.y-from.y))
+	var alpha = 0.0
+	var sum = vec3(0.0)
+	for y in int(from.y)..int(to.y) {
+		for x in int(from.x)..int(to.x) {
+			let p = pixels[u32(y)*size.x+u32(x)]
+			let a = float(p>>24)/255.0
+			let v = vec3(rgb(p))/255.0
+			alpha += a
+			if params.extra.x==1 { sum += vec3(srgb.to_light(v.x), srgb.to_light(v.y), srgb.to_light(v.z))*a } else if params.extra.x==2 { sum += v*2.0-vec3(1.0) } else { sum += v }
+		}
+	}
+	var c = sum/count
+	if params.extra.x==2 {
+		let l = length(sum)
+		c = vec3(0.5, 0.5, 1.0)
+		if l>0.000001 { c = sum*0.5/l+vec3(0.5) }
+	} else if params.extra.x==1 {
+		let mean = sum/max(alpha, 0.000001)
+		c = vec3(srgb.from_light(mean.x), srgb.from_light(mean.y), srgb.from_light(mean.z))
+	}
+	out[i] = to_byte(c.x)|(to_byte(c.y)<<8)|(to_byte(c.z)<<16)|(to_byte(alpha/count)<<24)
+}

@@ -10,7 +10,7 @@ namespace nemi::spatial {
 // at the nearest neighbour, step counter-clockwise to the neighbour whose
 // circle through (point, current) is empty, close the fan or turn back
 // clockwise at the convex hull. Orientation and incircle are exact (64-bit
-// products through the shared I64 helpers, |coordinate| <=
+// products through wide.fdg, |coordinate| <=
 // kGpuDelaunayCoordLimit). A thread writes the triangles whose smallest index
 // is its own point, so the union is the triangulation with no duplicates.
 // Bit-identical to delaunayFanReference(), and equal to Delaunay2 for points

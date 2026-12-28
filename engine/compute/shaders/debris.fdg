@@ -1,0 +1,254 @@
+// Pieces that fall, turn and lie down, in whole numbers (engine/destruction/Debris.h). A body: {place, 1 lies, 2 gone, 4 comes out of
+// others}, {the rest of the place in 1/256, age}, {speed in 1/256}, {half of its size}. A spin: {turn, 16384 for 1}, {speed of the turn},
+// {half of the box around it}.
+
+struct Params {
+	motion: ivec4 // gravity, ground, how much a body jumps back and how much it keeps along the ground, 256 for 1
+	limits: ivec4 // speed at which it lies down, ticks to live, bodies, boxes that do not move
+	shape: ivec4 // how fast a body on its edge falls over, 0: it can stay
+}
+
+fn whole_root(a: u32) -> u32 {
+	var n = a
+	var r = u32(0)
+	var b = u32(1073741824)
+	while b>n { b = b>>2 }
+	while b!=0 {
+		if n>=r+b {
+			n -= r+b
+			r = (r>>1)+b
+		} else {
+			r = r>>1
+		}
+		b = b>>2
+	}
+	return r
+}
+
+fn turned(q, w: ivec4) -> ivec4 {
+	let x = q.x+((w.x*q.w+w.y*q.z-w.z*q.y)>>15)
+	let y = q.y+((-w.x*q.z+w.y*q.w+w.z*q.x)>>15)
+	let z = q.z+((w.x*q.y-w.y*q.x+w.z*q.w)>>15)
+	let s = q.w+((-w.x*q.x-w.y*q.y-w.z*q.z)>>15)
+	let l = int(whole_root(u32(x*x)+u32(y*y)+u32(z*z)+u32(s*s)))
+	if l==0 { return ivec4(0, 0, 0, 16384) }
+	return ivec4(x*16384/l, y*16384/l, z*16384/l, s*16384/l)
+}
+
+value struct Axes {
+	x: ivec3
+	y: ivec3
+	z: ivec3
+}
+
+// The rows of the matrix of a turn.
+fn rows(q: ivec4) -> Axes {
+	let xx = (q.x*q.x)>>14
+	let yy = (q.y*q.y)>>14
+	let zz = (q.z*q.z)>>14
+	let xy = (q.x*q.y)>>14
+	let xz = (q.x*q.z)>>14
+	let yz = (q.y*q.z)>>14
+	let xw = (q.x*q.w)>>14
+	let yw = (q.y*q.w)>>14
+	let zw = (q.z*q.w)>>14
+	return Axes {
+		x: ivec3(16384-2*(yy+zz), 2*(xy-zw), 2*(xz+yw)),
+		y: ivec3(2*(xy+zw), 16384-2*(xx+zz), 2*(yz-xw)),
+		z: ivec3(2*(xz-yw), 2*(yz+xw), 16384-2*(xx+yy)),
+	}
+}
+
+fn part_of(a, h: int) -> int { return abs(a)*(h>>14)+((abs(a)*(h&16383))>>14) }
+fn along(row, h: ivec3) -> int { return part_of(row.x, h.x)+part_of(row.y, h.y)+part_of(row.z, h.z) }
+
+fn extent(q, half: ivec4) -> ivec4 {
+	let m = rows(q)
+	return ivec4(along(m.x, half.xyz), along(m.y, half.xyz), along(m.z, half.xyz), 0)
+}
+
+// The turn that lays a body on its flat side; w: 1 if it is flat enough, then the turn it has.
+fn fall_over(q, half, spin: ivec4, rate: int) -> ivec4 {
+	if rate<=0 { return ivec4(spin.xyz, 1) }
+	let m = rows(q)
+	var axis = ivec3(m.x.x, m.y.x, m.z.x) // the shortest one
+	var least = half.x
+	if half.y<least {
+		axis = ivec3(m.x.y, m.y.y, m.z.y)
+		least = half.y
+	}
+	if half.z<least { axis = ivec3(m.x.z, m.y.z, m.z.z) }
+	if abs(axis.y)>=16220 { return ivec4(spin.xyz, 1) }
+	let way = select(-1, 1, axis.y>=0)
+	return ivec4(-way*axis.z*rate/16384, 0, way*axis.x*rate/16384, 0)
+}
+
+fn is_slow(speed: ivec4, limit: int) -> bool { return abs(speed.x)+abs(speed.y)+abs(speed.z)<limit }
+
+@compute(64)
+fn move_bodies(@builtin(global_invocation_id) id: uvec3, bodies, spins: [ivec4], params: Params) {
+	let i = id.x
+	if i>=u32(params.limits.z) { return }
+	var at = bodies[i*4]
+	var rest = bodies[i*4+1]
+	var speed = bodies[i*4+2]
+	let half = bodies[i*4+3]
+	var turn = spins[i*3]
+	var spin = spins[i*3+1]
+	if (at.w&2)!=0 { return }
+	if rest.w>=params.limits.y {
+		bodies[i*4].w = at.w|2
+		return
+	}
+	rest.w += 1
+	var size = ivec4(0, 0, 0, 0)
+	if (at.w&1)!=0 {
+		size = extent(turn, half)
+	} else {
+		speed.y -= params.motion.x
+		let limit = ivec3(4194304, 4194304, 4194304)
+		speed = ivec4(clamp(speed.xyz, -limit, limit), speed.w)
+		let sum = rest.xyz+speed.xyz
+		at = ivec4(at.x+(sum.x>>8), at.y+(sum.y>>8), at.z+(sum.z>>8), at.w)
+		rest = ivec4(sum.x&255, sum.y&255, sum.z&255, rest.w)
+		if (spin.x|spin.y|spin.z)!=0 { turn = turned(turn, spin) }
+		size = extent(turn, half)
+		if at.y-size.y<params.motion.y {
+			at.y = params.motion.y+size.y
+			rest.y = 0
+			speed = ivec4(speed.x*params.motion.w/256, -speed.y*params.motion.z/256, speed.z*params.motion.w/256, speed.w)
+			spin = ivec4(spin.xyz*params.motion.w/512, spin.w)
+			let over = fall_over(turn, half, spin, params.shape.x)
+			spin = ivec4(over.xyz, 0)
+			if over.w!=0&&is_slow(speed, params.limits.x) {
+				speed = ivec4(0, 0, 0, speed.w)
+				rest = ivec4(0, 0, 0, rest.w)
+				spin = ivec4(0, 0, 0, spin.w)
+				at.w = at.w|1
+			}
+		}
+		let edge = 1073741824 // of the world
+		if abs(at.x)>edge-size.x||abs(at.y)>edge-size.y||abs(at.z)>edge-size.z { at.w = at.w|2 }
+	}
+	bodies[i*4] = at
+	bodies[i*4+1] = rest
+	bodies[i*4+2] = speed
+	spins[i*3] = turn
+	spins[i*3+1] = spin
+	spins[i*3+2] = size
+}
+
+// The other bodies and the boxes {centre}, {half size} push a body out along the axis where it is least far in. A contact: {the way out, 1
+// touched, 2 stands on something that does not move, 4 still in another}, {speed}, {speed of the turn}.
+@compute(64)
+fn meet(@builtin(global_invocation_id) id: uvec3, bodies, spins, boxes, contacts: [ivec4], params: Params) {
+	let i = id.x
+	let count = u32(params.limits.z)
+	if i>=count { return }
+	let at = bodies[i*4]
+	let size = spins[i*3+2]
+	var speed = bodies[i*4+2]
+	var spin = spins[i*3+1]
+	var up = ivec3(0, 0, 0)
+	var down = ivec3(0, 0, 0)
+	var flags = 0
+	if (at.w&3)==0 {
+		for k in 0..params.limits.z+params.limits.w {
+			let j = u32(k)
+			if j==i { continue }
+			var other = ivec4(0, 0, 0, 0)
+			var other_size = other
+			var other_speed = other
+			var moves = false
+			if j<count {
+				other = bodies[j*4]
+				if (other.w&6)!=0 { continue }
+				other_size = spins[j*3+2]
+				moves = (other.w&1)==0
+				if moves { other_speed = bodies[j*4+2] }
+			} else {
+				other = boxes[(j-count)*2]
+				other_size = boxes[(j-count)*2+1]
+			}
+			let d = at.xyz-other.xyz
+			let deep = size.xyz+other_size.xyz-abs(d)
+			if deep.x<0||deep.y<0||deep.z<0 { continue }
+			var axis = 0
+			var depth = deep.x
+			if deep.y<depth {
+				axis = 1
+				depth = deep.y
+			}
+			if deep.z<depth {
+				axis = 2
+				depth = deep.z
+			}
+			if (at.w&4)!=0 {
+				if depth>0 { flags = flags|4 }
+				continue
+			}
+			var way = select(-1, 1, d[axis]>0)
+			if d[axis]==0 { way = select(1, -1, j<count&&i<j) } // of two bodies at one place the first goes down
+			let amount = select(depth, (depth+1)/2, moves)
+			if way>0 { up[axis] = max(up[axis], amount) } else { down[axis] = max(down[axis], amount) }
+			flags = flags|1
+			let on_top = !moves&&axis==1&&way>0
+			let over_edge = on_top&&(abs(d.x)>other_size.x||abs(d.z)>other_size.z)
+			if on_top&&!over_edge { flags = flags|2 }
+			let own = speed[axis]
+			if (own-other_speed[axis])*way<0 {
+				if moves {
+					speed[axis] = (own+other_speed[axis])/2
+				} else {
+					speed = ivec4(speed.xyz*params.motion.w/256, speed.w)
+					speed[axis] = -own*params.motion.z/256
+				}
+			}
+			spin = ivec4(spin.xyz*params.motion.w/512, spin.w)
+			if over_edge {
+				let slide = params.motion.x*4
+				if abs(d.x)>other_size.x {
+					speed.x = select(min(speed.x, -slide), max(speed.x, slide), d.x>0)
+					spin.z = select(512, -512, d.x>0)
+				}
+				if abs(d.z)>other_size.z {
+					speed.z = select(min(speed.z, -slide), max(speed.z, slide), d.z>0)
+					spin.x = select(-512, 512, d.z>0)
+				}
+			}
+		}
+	}
+	contacts[i*3] = ivec4(up-down, flags)
+	contacts[i*3+1] = speed
+	contacts[i*3+2] = spin
+}
+
+@compute(64)
+fn settle(@builtin(global_invocation_id) id: uvec3, bodies, spins, contacts: [ivec4], params: Params) {
+	let i = id.x
+	if i>=u32(params.limits.z) { return }
+	let push = contacts[i*3]
+	var at = bodies[i*4]
+	if (at.w&2)!=0 { return }
+	if (at.w&4)!=0 {
+		if (push.w&4)==0||(at.w&1)!=0 { bodies[i*4].w = at.w-4 }
+		return
+	}
+	if (push.w&1)==0||(at.w&1)!=0 { return }
+	var speed = contacts[i*3+1]
+	var spin = contacts[i*3+2]
+	at = ivec4(at.xyz+push.xyz, at.w)
+	if (push.w&2)!=0 {
+		let over = fall_over(spins[i*3], bodies[i*4+3], spin, params.shape.x)
+		spin = ivec4(over.xyz, 0)
+		if over.w!=0&&is_slow(speed, params.limits.x) {
+			speed = ivec4(0, 0, 0, 0)
+			spin = speed
+			at.w = at.w|1
+			bodies[i*4+1] = ivec4(0, 0, 0, bodies[i*4+1].w)
+		}
+	}
+	bodies[i*4] = at
+	bodies[i*4+2] = speed
+	spins[i*3+1] = spin
+}

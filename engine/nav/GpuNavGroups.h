@@ -11,7 +11,7 @@
 
 namespace nemi::nav {
 
-// GPU twins of NAV stage 2d, Q47.16 fixed point (GpuFixedPoint.h), bit-identical:
+// GPU twins of NAV stage 2d, Q47.16 fixed point (number.fdg), bit-identical:
 //  - Flock:     flockSteerAll (Flocking.h), one thread per agent over every other agent, obstacle push supplied.
 //  - Slots:     formationOffset + formationMarchFrame + formationSlot + formationSlot3D (Formations.h), one thread per
 //               member; sin / cos read the same quarter-wave table as fxSinTurns (gpuSinTable).

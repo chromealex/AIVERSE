@@ -1,6 +1,6 @@
 // GPU twin `render.splat_proxy` (Vulkan, GLES 3.1, Metal from one body) of the splat proxy scatter
 // buildSplatProxyCpu() (SplatProxy.h): one thread per splat computes its cell and top exactly like splatProxyCell()
-// and scatters with ATOMIC_MAX (top) and ATOMIC_ADD (count). Check: Tolerance (baked data; see SplatProxy.h for the
+// and scatters with atomic_max (top) and atomic_add (count). Check: Tolerance (baked data; see SplatProxy.h for the
 // stated bound). Use it for big scans (millions of splats) when baking the proxy at import or in Studio;
 // finishSplatProxy() then runs on the read-back grid.
 #pragma once

@@ -2,7 +2,7 @@
 // to the CPU references:
 //  - GpuGenNoise: GenNoise.h valueNoise2, gradNoise2, gradNoise3, fbm2, fbm3 (octaves, gain, ridged mix,
 //    domain warp, value basis) for a batch of points. Every int64 product and arithmetic shift of the CPU
-//    code is done on (lo, hi) pairs with 32-bit operations (engine/core/GpuInt64.h), so the result is the
+//    code is done on (lo, hi) pairs with 32-bit operations (engine/compute/shaders/wide.fdg), so the result is the
 //    same int32 on every backend. Limits (checked by gpuGenNoiseParams / gpuGenNoiseFits): octaves 0..30,
 //    gain <= 65536, |coordinate| < 2^32 (Q16, i.e. 65536 lattice cells); the generator stays far inside.
 //  - GpuGenDistance: distanceToSources (GenDistance.h), the capped 8-neighbour water distance. The BFS

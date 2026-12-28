@@ -38,7 +38,9 @@ static std::string kernel(const NeuralSurface& s) {
     }
     const std::string body = "vec2 sg_uv=(vec2(float(int(i)%p.size.x),float(int(i)/p.size.x))+0.5)/vec2(p.size.xy);vec4 sg_input=vec4(1.0);vec3 n=vec3(0.0,0.0,1.0);\n" + code +
         "result[i*4u]=ns_y0;result[i*4u+1u]=ns_y1;result[i*4u+2u]=ns_color;result[i*4u+3u]=NS_NORMAL;\n";
-    return spatial::gpuKernelSource(false, {{"uint", "feature"}, {"vec4", "result", false}}, "ivec4 size;", functions, body);
+    return "#version 450\nlayout(local_size_x=64) in;\nstruct Params { ivec4 size; };\nlayout(std140,binding=8) uniform Uniforms { Params p; };\n"
+        "layout(std430,binding=0) readonly buffer B0{uint feature[];};\nlayout(std430,binding=1) buffer B1{vec4 result[];};\n" + functions +
+        "void main(){\n    uint i=gl_GlobalInvocationID.x;\n" + body + "}\n";
 }
 
 int main() {

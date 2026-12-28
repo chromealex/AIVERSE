@@ -1,0 +1,95 @@
+// A mesh of a volume of floats (libraries/include/nemilib/modeling/GpuVolumeMesh.h), made as that of caves: a cell is 1 m there, a
+// value has 6 digits after the point as a whole number of 64 bits.
+use caves
+use noise as n
+use wide as w
+
+struct Params {
+	info: uvec4
+	chance: uvec4
+	band: uvec4
+	chunk: uvec4 // as for caves
+	origin: uvec4
+	origin_z: uvec4
+	volume: uvec4 // cells along a side
+}
+
+// a*10^6 to the nearest, a half away from 0.
+fn millionths(a: float) -> w.Wide {
+	let bits = bitcast_u32(a)
+	let exponent = int((bits>>23)&255)
+	if exponent==0||exponent==255 { return w.whole(u32(0)) }
+	var r = w.product_u32((bits&8388607)|8388608, u32(1000000))
+	if exponent>=150 {
+		for k in 0..min(exponent-150, 19) { r = r+r }
+	} else {
+		let k = u32(150-exponent)
+		if k>=45 { return w.whole(u32(0)) }
+		r = w.bits_down(r+w.power(k-1), k)
+	}
+	if (bits>>31)!=0 { return -r }
+	return r
+}
+
+// As std::lerp does it.
+fn between(a, b, t: float) -> float {
+	if a<=0.0&&b>=0.0||a>=0.0&&b<=0.0 { return t*b+(1.0-t)*a }
+	if t==1.0 { return b }
+	let x = a+t*(b-a)
+	if (t>1.0)==(b>a) { return select(b, x, b<x) }
+	return select(b, x, x<b)
+}
+
+fn point(volume: [float], x, y, z, cells: int) -> float {
+	let side = u32(cells+1)
+	return volume[(u32(clamp(z, 0, cells))*side+u32(clamp(y, 0, cells)))*side+u32(clamp(x, 0, cells))]
+}
+
+fn along_x(volume: [float], x, y, z, cells: int, t: float) -> float { return between(point(volume, x, y, z, cells), point(volume, x+1, y, z, cells), t) }
+
+// At a place in centimetres.
+fn value_at(volume: [float], p: n.Vec, cells: int) -> w.Wide {
+	let last = float(cells)
+	let at = clamp(vec3(float(int(p.x.low)), float(int(p.y.low)), float(int(p.z.low)))*0.01, vec3(0.0), vec3(last))
+	let x = min(int(at.x), cells-1)
+	let y = min(int(at.y), cells-1)
+	let z = min(int(at.z), cells-1)
+	let t = at-vec3(float(x), float(y), float(z))
+	let low = between(along_x(volume, x, y, z, cells, t.x), along_x(volume, x, y+1, z, cells, t.x), t.y)
+	let high = between(along_x(volume, x, y, z+1, cells, t.x), along_x(volume, x, y+1, z+1, cells, t.x), t.y)
+	return millionths(between(low, high, t.z))
+}
+
+// The values of a chunk of the volume.
+@compute(64)
+fn samples_of(@builtin(global_invocation_id) id: uvec3, volume: [float], out: [uvec2], params: Params) {
+	let i = id.x
+	let side = params.chunk.x+1
+	if i>=side*side*side { return }
+	let cell = ivec3(int(params.origin.x/100), int(params.origin.z/100), int(params.origin_z.x/100))+ivec3(caves.cube_of(i, side))
+	out[i] = caves.words(millionths(point(volume, cell.x, cell.y, cell.z, int(params.volume.x))))
+}
+
+fn is_small(a: uvec2) -> bool { return w.fits_int(caves.from_words(a))&&abs(int(a.x))<=20000000 }
+
+// As caves.vertices. The CPU finds a vertex between values that are too large, too.
+@compute(64)
+fn vertices(@builtin(global_invocation_id) id: uvec3, samples: [uvec2], edges: [u32], out: [int], volume: [float], params: Params) {
+	let i = id.x+params.chunk.z
+	if i>=params.chunk.w { return }
+	let edge = edges[i]
+	let a = samples[edge>>3]
+	let b = samples[caves.other_end(edge, params.chunk.x+1)]
+	let small = is_small(a)&&is_small(b)
+	let origin = n.vec(caves.from_words(params.origin.xy), caves.from_words(params.origin.zw), caves.from_words(params.origin_z.xy))
+	let c = caves.crossing(params.chunk, origin, edge, select(1, int(a.x), small), select(-1, int(b.x), small))
+	let p = origin+n.vec_of(c.at)
+	let d = max(1, int(params.chunk.y)/2)
+	var slope = ivec3(0, 0, 0)
+	var first = 0
+	for k in 0..6 {
+		let v = int(value_at(volume, caves.beside(p, k, d), int(params.volume.x)).low)
+		if (k&1)==0 { first = v } else if k==1 { slope.x = first-v } else if k==3 { slope.y = first-v } else { slope.z = first-v }
+	}
+	caves.store_vertex(out, i, c, slope, edge, c.half||!small)
+}

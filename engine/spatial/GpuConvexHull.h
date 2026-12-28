@@ -8,7 +8,7 @@ namespace nemi::spatial {
 // GPU twin of quickhull3 for batches of small point sets (SPATIUM stage 45:
 // collision hulls of many props, decomposition parts). One thread per point
 // triple tests the exact plane through it against every point of its set
-// (64-bit products via the shared I64 helpers): a triple lies on the hull
+// (64-bit products through wide.fdg): a triple lies on the hull
 // when no point is strictly on one side. gpuHullPlanes() turns the flagged
 // triples into the same unique gcd-normalised planes as hullPlanes(), so the
 // GPU and CPU hulls are compared plane set to plane set, bit for bit.

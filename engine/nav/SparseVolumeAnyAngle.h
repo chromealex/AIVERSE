@@ -69,7 +69,7 @@ inline uint64_t sparseVoxelKey(const SparseNavVolume& v, NavVoxel p) {
 inline NavVoxel sparseVoxelOfKey(const SparseNavVolume& v, uint64_t k) {
     return {v.lo[0] + int32_t(k >> 40), v.lo[1] + int32_t((k >> 20) & 0xfffffu), v.lo[2] + int32_t(k & 0xfffffu)};
 }
-// floor(sqrt(x)), digit by digit (the GPU twin uses uIsqrt of GpuFixedPoint.h; the floor root is unique).
+// floor(sqrt(x)), digit by digit (the GPU twin uses wide.fdg; the floor root is unique).
 inline uint64_t sparseIsqrt64(uint64_t v) {
     uint64_t res = 0, bit = uint64_t(1) << 62;
     while (bit > v) bit >>= 2;

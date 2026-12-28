@@ -22,7 +22,7 @@ namespace nemi::nav {
 //            host dispatches again with step.y = 0 until no result is pending (short submissions on mobile GPUs,
 //            where one long search lost the device on Adreno). Results are identical for any budget.
 // Every value is an integer: the line walk compares crossings with 32 x 32 -> 64-bit products (mul32 of
-// GpuFixedPoint.h) and divides 64 / 32 bits for the brick jumps; euclid is uIsqrt of 100 * d^2 in 64 bits. The
+// number.fdg) and divides 64 / 32 bits for the brick jumps; euclid is the whole root of 100 * d^2 in 64 bits. The
 // heap orders (f, h, key high, key low) like the CPU tuple (f, h, key), a strict total order, so the pop sequence
 // and every label are identical. Labels live in a per-thread open-addressing table (4 words per voxel: key low, key
 // high, g, parent slot | closed << 30 | via link << 31); its layout never changes a result, only its capacity can

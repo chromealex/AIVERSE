@@ -9,7 +9,7 @@
 
 namespace nemi::nav {
 
-// GPU twins of NAV stage 2c (PathCorridor.h, Steering.h), Q47.16 fixed point (GpuFixedPoint.h), bit-identical:
+// GPU twins of NAV stage 2c (PathCorridor.h, Steering.h), Q47.16 fixed point (number.fdg), bit-identical:
 //  - Ray:    Mesh::raycast / Mesh::moveAlongSurface, one thread per query; visited rectangles and the portal used
 //            to enter each are written as (rect, via) pairs (what PathCorridor merges).
 //  - Smooth: smoothPath, one thread per path (Chaikin cuts checked by the same raycast).
