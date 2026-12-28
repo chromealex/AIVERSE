@@ -21,7 +21,7 @@ CRITICAL_EXACT = {
     "CMakeLists.txt",
     "engine/render/Model.h",
     "engine/render/Model.cpp",
-    "engine/render/ModelShaders.h",
+    "engine/render/shaders/model_draw.fdg",
     "engine/render/GpuMaterialState.h",
     "engine/render/Renderer3D.h",
     "engine/render/Renderer3D.cpp",

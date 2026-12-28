@@ -1,11 +1,11 @@
 #pragma once
 // Procedural articulated PBR render::Model builders for Combat Mech (combat_mech.json)
 // and 8-Legged Spider (spider_arachnid.json + SurfaceLocomotion.h), plus watertight
-// closed manifold SplitMesh builders for Tempered Glass Panes and Destructible Concrete Walls.
+// closed manifold mesh builders for Tempered Glass Panes and Destructible Concrete Walls.
 
 #include "ProceduralPbrTextureUtil.h"
 #include "SchismMaterialBank.h"
-#include "engine/geometry/fracture/MeshFractureTypes.h"
+#include "engine/fledge/Breaking.h"
 #include "engine/render/Model.h"
 #include <array>
 #include <cmath>
@@ -296,39 +296,33 @@ struct ArchetypeRigBuilders final {
         return out;
     }
 
-    // Builds a strictly closed, watertight, manifold CCW SplitMesh box centered at origin.
+    // Builds a strictly closed, watertight, manifold CCW box mesh centered at origin.
     // Every edge is shared exactly twice by position (exact identical corner coordinates).
-    static geometry::fracture::SplitMesh buildWatertightBoxSplitMesh(float width,
+    static fledge::BreakMesh buildWatertightBoxMesh(float width,
                                                                      float height,
                                                                      float depth,
-                                                                     float uvTile = 1.0f,
-                                                                     uint32_t exteriorMaterialSlot = 0u) {
-        using namespace geometry::fracture;
-        SplitMesh mesh;
+                                                                     float uvTile = 1.0f) {
+        using Vec3f = std::array<float, 3>;
+        using Vec4f = std::array<float, 4>;
+        fledge::BreakMesh mesh;
         const float hx = width * 0.5f;
         const float hy = height * 0.5f;
         const float hz = depth * 0.5f;
 
         auto addFace = [&](Vec3f a, Vec3f b, Vec3f c, Vec3f d, Vec3f n, Vec4f tan, float uS, float vS) {
-            const uint32_t base = static_cast<uint32_t>(mesh.vertices.size());
+            const int32_t base = static_cast<int32_t>(mesh.corners.size());
             const Vec3f pts[4] = {a, b, c, d};
-            const Vec2f uvs[4] = {{0.0f, 0.0f}, {uS, 0.0f}, {uS, vS}, {0.0f, vS}};
+            const float uvs[4][2] = {{0.0f, 0.0f}, {uS, 0.0f}, {uS, vS}, {0.0f, vS}};
             for (int i = 0; i < 4; ++i) {
-                SplitVertex v{};
-                v.pos = pts[i];
-                v.normal = n;
-                v.uv = uvs[i];
-                v.tangent = tan;
-                v.color = 0xffffffffu;
-                v.flags = kSplitVertexExterior;
-                mesh.vertices.push_back(v);
+                fledge::BreakCorner v;
+                std::copy(pts[i].begin(), pts[i].end(), v.position);
+                std::copy(n.begin(), n.end(), v.normal);
+                std::copy(uvs[i], uvs[i] + 2, v.uv);
+                std::copy(tan.begin(), tan.end(), v.tangent);
+                mesh.corners.push_back(v);
             }
-            mesh.indices.push_back(base + 0u); mesh.indices.push_back(base + 1u); mesh.indices.push_back(base + 2u);
-            mesh.indices.push_back(base + 0u); mesh.indices.push_back(base + 2u); mesh.indices.push_back(base + 3u);
-            mesh.triMaterialSlots.push_back(exteriorMaterialSlot);
-            mesh.triMaterialSlots.push_back(exteriorMaterialSlot);
-            mesh.triIsCap.push_back(0u);
-            mesh.triIsCap.push_back(0u);
+            mesh.triangles.push_back({{base, base + 1, base + 2}});
+            mesh.triangles.push_back({{base, base + 2, base + 3}});
         };
 
         // +Y, -Y, +Z, -Z, +X, -X (strictly outward CCW)
@@ -341,19 +335,19 @@ struct ArchetypeRigBuilders final {
         return mesh;
     }
 
-    // Tempered glass pane SplitMesh matching RangeBayLayout::kBayBGlassSize (1.65m x 1.40m,
+    // Tempered glass pane matching RangeBayLayout::kBayBGlassSize (1.65m x 1.40m,
     // thickness >= 0.030m so Box3D half-extent >= 0.015m for GJK/EPA stability).
-    static geometry::fracture::SplitMesh buildTemperedGlassPaneSplitMesh(float width = 1.65f,
+    static fledge::BreakMesh buildTemperedGlassPaneMesh(float width = 1.65f,
                                                                          float height = 1.40f,
                                                                          float thickness = 0.030f) {
-        return buildWatertightBoxSplitMesh(width, height, thickness, 0.8f, 0u);
+        return buildWatertightBoxMesh(width, height, thickness, 0.8f);
     }
 
-    // Destructible concrete wall SplitMesh matching RangeBayLayout::kBayBWallSize (1.80m x 2.00m x 0.26m).
-    static geometry::fracture::SplitMesh buildDestructibleWallSplitMesh(float width = 1.80f,
+    // Destructible concrete wall matching RangeBayLayout::kBayBWallSize (1.80m x 2.00m x 0.26m).
+    static fledge::BreakMesh buildDestructibleWallMesh(float width = 1.80f,
                                                                         float height = 2.00f,
                                                                         float thickness = 0.26f) {
-        return buildWatertightBoxSplitMesh(width, height, thickness, 1.1f, 0u);
+        return buildWatertightBoxMesh(width, height, thickness, 1.1f);
     }
 
     // Steel mounting frame surrounding a Tempered Glass Pane (remains standing when pane shatters).

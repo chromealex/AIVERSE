@@ -13,6 +13,7 @@
 #include <type_traits>
 #include "FxInternal.h"
 #include "FxNoise.h"
+#include "engine/fledge/ParticleShapes.h"
 #include "engine/render/graph/ShaderGraph.h"
 #include "engine/render/GpuResourceRetirement.h"
 
@@ -95,8 +96,9 @@ float ParticleSystem::Impl::sizeNow(const Particle& p, float t) const {
 
 FxTexture ParticleSystem::Impl::builtin(size_t i) const {
     FxTexture t;
+    constexpr int kAtlasCell = fledge::kParticlePicture;
     t.tex = atlas;
-    const float W = float(kAtlasCell * kAtlasCells);
+    const float W = float(kAtlasCell * 4);
     t.u0 = (float(i) * kAtlasCell + 0.5f) / W; t.u1 = (float(i + 1) * kAtlasCell - 0.5f) / W;
     t.v0 = 0.5f / kAtlasCell; t.v1 = 1 - 0.5f / kAtlasCell;
     return t;
@@ -119,6 +121,19 @@ FxTexture ParticleSystem::Impl::texture(const std::string& name, std::vector<std
     }
     textures[name] = t;
     return t;
+}
+
+static bool builtinMesh(const std::string& name, FxMesh& m) {
+    const auto shape = fledge::particleShape(name);
+    m = {};
+    for (size_t i = 0; i + 7 < shape.vertices.size(); i += 8) {
+        const float* v = &shape.vertices[i];
+        m.pos.push_back({v[0], v[1], v[2]});
+        m.nrm.push_back({v[3], v[4], v[5]});
+        m.uv.push_back({v[6], v[7]});
+    }
+    m.idx = shape.corners;
+    return !m.pos.empty();
 }
 
 int ParticleSystem::Impl::mesh(const std::string& name, std::vector<std::string>& errors, const std::string& where) {
@@ -779,9 +794,9 @@ bool ParticleSystem::init(gfx::Device* dev) {
     vbd.type = gfx::BufferType::Vertex; vbd.usage = gfx::Usage::Dynamic;
     vbd.size = size_t(std::min(I.limits.maxParticles, 4096) + 64) * 4 * sizeof(Vertex); vbd.label = "particles-vb";
     I.vb = dev->createBuffer(vbd);
-    auto px = makeBuiltinAtlas();
+    const auto px = fledge::particlePictures();
     gfx::TextureDesc td;
-    td.width = kAtlasCell * kAtlasCells; td.height = kAtlasCell; td.data = px.data(); td.label = "particles-builtin";
+    td.width = fledge::kParticlePicture * 4; td.height = fledge::kParticlePicture; td.data = px.data(); td.label = "particles-builtin";
     I.atlas = dev->createTexture(td);
     return I.ib.valid() && I.vb.valid() && I.atlas.valid();
 }
@@ -970,7 +985,7 @@ int ParticleSystem::effect(const std::string& name) {
     if (!reader_) errors_.push_back(path + ": no file reader");
     else if (!reader_(path, text)) errors_.push_back(path + ": file not found");
     else {
-        try { ok = parseEffect(Json::parse(text), path, def, errors_,reader_); }
+        try { ok = parseEffectText(text, path, def, errors_,reader_); }
         catch (const std::exception& ex) { errors_.push_back(path + ": " + ex.what()); }
     }
     if (!ok) {   // remembered as invalid: not retried every event

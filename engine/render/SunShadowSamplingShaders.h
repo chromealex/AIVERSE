@@ -165,6 +165,11 @@ VSM_FN float sunVsmFootprint(VSM_U,vec3 world,VSM_MAT vp,VSM_MAT inv){
     return max(length(qx-q),length(qy-q));
 }
 )";
+inline bool once(std::string& s,std::string_view from,std::string_view to){
+    const auto pos=s.find(from);
+    if(pos==std::string::npos||s.find(from,pos+from.size())!=std::string::npos)return false;
+    s.replace(pos,from.size(),to);return true;
+}
 inline std::string glslHelpers(bool dualCap=false){
     std::string s=R"(
 #define VSM_FN
@@ -264,107 +269,5 @@ constexpr sampler sunVsmNearest(coord::normalized,address::clamp_to_edge,filter:
 )";
     return s;
 }
-inline bool once(std::string& s,std::string_view from,std::string_view to){
-    const auto pos=s.find(from);
-    if(pos==std::string::npos||s.find(from,pos+from.size())!=std::string::npos)return false;
-    s.replace(pos,from.size(),to);return true;
-}
-// Web builds carry no MSL (Renderer3DModels buildMsl): a Metal edit on an empty source is a no-op, never a
-// refusal, so WebGPU gets the same GLSL receiver variants as Vulkan.
-inline bool onceMsl(std::string& m,std::string_view from,std::string_view to){return m.empty()||once(m,from,to);}
-// Exactly one model sun-shadow call, at the ordinary or MACRO-refined
-// receiver position, becomes the VSM call with the same arguments.
-inline bool onceModelShadowCall(std::string& s,bool metal){
-    if(metal&&s.empty())return true;
-    const char* positions[]={metal?"in.wpos":"v_wpos","macroHit.position"};
-    std::string found,to;size_t count=0;
-    for(const char* position:positions)for(const char* displaced:{"false","true"}){
-        const std::string args=metal?
-            std::string("f, ")+position+", shadowNormal, in.pos.xy, tex0, s0, m.emissive.w, tex24, "+displaced+", thin > 0.0f":
-            std::string(position)+", shadowNormal, m_emissive.w, "+displaced+", thin > 0.0";
-        const std::string from="shadowCascadeAt("+args+")";
-        for(size_t pos=s.find(from);pos!=std::string::npos;pos=s.find(from,pos+from.size())){
-            ++count;found=from;to="sunVsmCascadeAt("+args+(metal?", tex25, tex26)":")");
-        }
-    }
-    return count==1&&once(s,found,to);
-}
-inline bool extendFrame(std::string& s,bool metal){
-    if(metal&&s.empty())return true;
-    const std::string far=metal?"float4 sunFar; };":"vec4 u_sunFar; };";
-    const std::string base=metal?"float4 sunFar; float4 vsmProbePadding[25]; SunVsmSampleU vsm; };":
-        "vec4 u_sunFar; vec4 u_vsmProbePadding[25]; SunVsmSampleU u_vsm; };";
-    if(!once(s,far,base))return false;
-    const std::string probes=metal?"float4 reflectionProbe[25]; };":"vec4 u_reflectionProbe[25]; };";
-    const std::string tail=metal?"float4 reflectionProbe[25]; SunVsmSampleU vsm; };":
-        "vec4 u_reflectionProbe[25]; SunVsmSampleU u_vsm; };";
-    if(!once(s,probes,tail))return false;
-    s.insert(0,metal?std::string("#include <metal_stdlib>\nusing namespace metal;\n")+metalStruct:glslStruct);
-    return true;
-}
-inline constexpr char glslCascadeAnchor[]=
-    "float shadowCascadeAt(vec3 wpos, vec3 n, float diffusion) { return shadowCascadeAt(wpos, n, diffusion, false, false); }\n";
-inline constexpr char metalCascadeAnchor[]=
-    "static float shadowCascadeAt(constant U1& f, float3 wpos, float3 n, float2 fragCoord, depth2d<float> sm, sampler ss, float diffusion, depth2d<float> fm) { return shadowCascadeAt(f, wpos, n, fragCoord, sm, ss, diffusion, fm, false, false); }\n";
 
-// The ordinary near/far result is evaluated first in these reference
-// variants: do not introduce a nonuniform branch around its derivatives.
-// Optimizing that fallback is a later measured production task. Displaced
-// and thin-sheet receivers retain the conventional path for now.
-inline bool injectReceiverVariant(std::string& vs,std::string& fs,std::string& msl,bool dualCap=false){
-    std::string v=vs,g=fs,m=msl;
-    if(!extendFrame(v,false)||!extendFrame(g,false)||!extendFrame(m,true))return false;
-    std::string gw=std::string(glslCascadeAnchor)+glslHelpers(dualCap)+R"(
-uniform highp sampler2D tex25;
-uniform highp sampler2DArray tex26;
-float sunVsmCascadeAt(vec3 wpos,vec3 n,float diffusion,bool displacedPlane,bool thinSheet){
-    float fallback=shadowCascadeAt(wpos,n,diffusion,displacedPlane,thinSheet);
-    if(u_quality.y<.5||u_vsm.depthRange.w<.5||displacedPlane||thinSheet||diffusion>0.0)return fallback;
-    float footprint=sunVsmFootprint(u_vsm,wpos,u_viewProj,u_invViewProj);
-    float v=sunVsmVisibility(u_vsm,wpos,n,length(wpos-u_camPos.xyz),footprint,tex25,tex26);
-    return v>=0.0?v:fallback;
-}
-float sunVsmCascadeAt(vec3 wpos,vec3 n,float diffusion){
-    return sunVsmCascadeAt(wpos,n,diffusion,false,false);
-}
-)";
-    std::string mw=std::string(metalCascadeAnchor)+metalHelpers(dualCap)+R"(
-static float sunVsmCascadeAt(constant U1& f,float3 wpos,float3 n,float2 fragCoord,
-    depth2d<float> sm,sampler ss,float diffusion,depth2d<float> fm,bool displacedPlane,bool thinSheet,
-    depth2d<float> atlas,texture2d_array<float,access::read> table){
-    float fallback=shadowCascadeAt(f,wpos,n,fragCoord,sm,ss,diffusion,fm,displacedPlane,thinSheet);
-    if(f.quality.y<.5||f.vsm.depthRange.w<.5||displacedPlane||thinSheet||diffusion>0.0)return fallback;
-    float footprint=sunVsmFootprint(f.vsm,wpos,f.viewProj,f.invViewProj);
-    float v=sunVsmVisibility(f.vsm,wpos,n,length(wpos-f.camPos.xyz),footprint,atlas,table);
-    return v>=0.0?v:fallback;
-}
-)";
-    if(dualCap){
-        if(!once(gw,"uniform highp sampler2DArray tex26;","uniform highp sampler2DArray tex26;\nuniform highp sampler2D tex27;\nuniform highp sampler2DArray tex28;")||
-           !once(gw,"footprint,tex25,tex26);","footprint,tex25,tex26,tex27,tex28);")||
-           !once(mw,"depth2d<float> atlas,texture2d_array<float,access::read> table){",
-                    "depth2d<float> atlas,texture2d_array<float,access::read> table,depth2d<float> dynamicAtlas,texture2d_array<float,access::read> dynamicTable){")||
-           !once(mw,"footprint,atlas,table);","footprint,atlas,table,dynamicAtlas,dynamicTable);"))return false;
-    }
-    if(!once(g,glslCascadeAnchor,gw)||!onceMsl(m,metalCascadeAnchor,mw))return false;
-    // Native direct argument path only. ICB/mesh-stage promotion needs its
-    // own table binding/validation and is forbidden for this permutation.
-    if(!m.empty())m.insert(0,"#if defined(NEMI_ICB_PBR) || defined(NEMI_MESH_STAGE)\n#error VSM direct receiver variant only\n#endif\n");
-    const std::string nativeArgs="depth2d<float> tex24 [[texture(24)]],\n"
-        "                        depth2d<float> tex25 [[texture(25)]],\n"
-        "                        texture2d_array<float,access::read> tex26 [[texture(26)]]";
-    if(!onceMsl(m,"depth2d<float> tex24 [[texture(24)]]",nativeArgs))return false;
-    // MACRO appearance/relief variants move the receiver to the refined
-    // hit (macroHit.position) and analytic grains mark a displaced plane;
-    // sunVsmCascadeAt keeps the conventional result for displaced planes.
-    if(!onceModelShadowCall(g,false)||!onceModelShadowCall(m,true))return false;
-    if(dualCap){
-        if(!onceMsl(m,"texture2d_array<float,access::read> tex26 [[texture(26)]]",
-                   "texture2d_array<float,access::read> tex26 [[texture(26)]],\n"
-                   "depth2d<float> tex27 [[texture(27)]],\n"
-                   "texture2d_array<float,access::read> tex28 [[texture(28)]]"))return false;
-        if(!onceMsl(m,"thin > 0.0f, tex25, tex26)","thin > 0.0f, tex25, tex26, tex27, tex28)"))return false;
-    }
-    vs.swap(v);fs.swap(g);msl.swap(m);return true;
-}
 } // namespace nemi::render::sun_vsm_sampling_shader

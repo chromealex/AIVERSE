@@ -68,6 +68,8 @@ tests in tall worlds).
 
 ## Wire format
 
+Snapshots are written by `engine/fledge/replica_server.fdg` and read by `replica_client.fdg`, with the layout of `replica_layout.fdg`.
+
 Every message starts with a type byte. Reliable messages use `Conn::send`, snapshots and input `Conn::sendLatest`
 (UDP latest channel: only the newest survives; ordered transports deliver all of them).
 

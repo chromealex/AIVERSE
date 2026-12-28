@@ -32,6 +32,8 @@ struct UiNodeInfo {
 std::string describeNode(const UiNodeInfo& node, std::string_view lang);
 // The role word alone ("button" / «кнопка»), "" for plain text.
 std::string roleWord(std::string_view role, std::string_view lang);
+// One space between the words of a text, none at its ends.
+std::string collapse(std::string_view text);
 
 struct ScreenReaderSettings {
     bool enabled = false;
