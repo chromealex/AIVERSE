@@ -1268,10 +1268,7 @@ add_library(nemi_audio STATIC
     engine/audio/propagation/SoundSpace.cpp
     engine/audio/propagation/SoundPropagation.cpp
     engine/audio/contact/ContactSound.cpp
-    engine/audio/gen/NoteRender.cpp
     engine/audio/gen/SoundDescribe.cpp
-    engine/audio/gen/DescribeWords.cpp
-    engine/audio/gen/MusicCompose.cpp
     engine/audio/gen/ProceduralSound.cpp
     engine/audio/SpeechPlayer.cpp
     ${NEMI_MINIAUDIO_IMPL})
@@ -1446,12 +1443,11 @@ endif()
 add_library(nemi_voice_relay STATIC engine/voice/VoiceFormat.cpp engine/voice/VoiceRelay.cpp)
 target_include_directories(nemi_voice_relay PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
 add_library(nemi_voice STATIC
-    engine/voice/VoiceDsp.cpp
     engine/voice/VoiceCodec.cpp
     engine/voice/JitterBuffer.cpp
     engine/voice/VoiceTransmitter.cpp)
 target_include_directories(nemi_voice PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
-target_link_libraries(nemi_voice PUBLIC nemi_voice_relay PRIVATE nemi_opus)
+target_link_libraries(nemi_voice PUBLIC nemi_voice_relay PRIVATE nemi_opus nemi_fledge)
 add_library(NEMI::voice ALIAS nemi_voice)
 # Client session: microphone, playback through the engine mixer, InputFlow actions (VoiceChat.h, VoiceChatInput.h).
 add_library(nemi_voice_chat STATIC engine/voice/VoiceChat.cpp engine/voice/VoiceChatLua.cpp)
@@ -7309,8 +7305,7 @@ if(NEMI_PLATFORM STREQUAL "web")   # without NEMI_WEBGPU it exercises the WebGL2
     # The page fetches shaders.wgslpack next to it (tools/webgpu/compute_web.mjs records and packs it).
     if(NEMI_WEBGPU)
         add_executable(nemi_compute_gpu_web EXCLUDE_FROM_ALL tests/webgpu/compute_gpu_web.cpp engine/game/gen/GenNoise.cpp
-            engine/audio/gen/NoteRender.cpp engine/audio/gen/MusicCompose.cpp engine/audio/gen/DescribeWords.cpp
-            engine/voice/VoiceDsp.cpp engine/world/heat/HeatField.cpp engine/world/ground/SoftGround.cpp engine/core/Fixed.cpp engine/gfx/webgpu/GfxWebGPU.cpp engine/gfx/vulkan/VkGlslText.cpp)
+            engine/world/heat/HeatField.cpp engine/world/ground/SoftGround.cpp engine/core/Fixed.cpp engine/gfx/webgpu/GfxWebGPU.cpp engine/gfx/vulkan/VkGlslText.cpp)
         target_include_directories(nemi_compute_gpu_web PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_compile_definitions(nemi_compute_gpu_web PRIVATE NEMI_WITH_WEBGPU=1)
         target_compile_features(nemi_compute_gpu_web PRIVATE cxx_std_20)
@@ -9664,7 +9659,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
             add_test(NAME game_orca_gpu_metal COMMAND nemi_game_orca_gpu_metal)
             set_tests_properties(game_orca_gpu_metal PROPERTIES LABELS "NAV;GPU;METAL" TIMEOUT 600 SKIP_RETURN_CODE 77)
             # GPU twins of library/engine compute algorithms outside SPATIUM and NAV (integer noise, ...)
-            add_executable(nemi_compute_gpu_metal tests/render/compute_gpu_metal.mm engine/gfx/metal/GfxMetal.mm engine/game/gen/GenNoise.cpp engine/audio/gen/NoteRender.cpp engine/audio/gen/MusicCompose.cpp engine/audio/gen/DescribeWords.cpp engine/voice/VoiceDsp.cpp engine/world/heat/HeatField.cpp engine/world/ground/SoftGround.cpp engine/core/Fixed.cpp)
+            add_executable(nemi_compute_gpu_metal tests/render/compute_gpu_metal.mm engine/gfx/metal/GfxMetal.mm engine/game/gen/GenNoise.cpp engine/world/heat/HeatField.cpp engine/world/ground/SoftGround.cpp engine/core/Fixed.cpp)
             target_include_directories(nemi_compute_gpu_metal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
             target_compile_features(nemi_compute_gpu_metal PRIVATE cxx_std_20)
             set_source_files_properties(tests/render/compute_gpu_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
@@ -9715,7 +9710,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         target_link_libraries(nemi_neural_surface_vulkan PRIVATE nemi_gfx_vulkan nemi_models nemi_shader_graph)
         add_test(NAME neural_surface_vulkan COMMAND nemi_neural_surface_vulkan)
         set_tests_properties(neural_surface_vulkan PROPERTIES LABELS "GPU;Vulkan" SKIP_RETURN_CODE 77)
-        add_executable(nemi_compute_gpu_vulkan tests/render/compute_gpu_vulkan.cpp engine/game/gen/GenNoise.cpp engine/audio/gen/NoteRender.cpp engine/audio/gen/MusicCompose.cpp engine/audio/gen/DescribeWords.cpp engine/voice/VoiceDsp.cpp engine/world/heat/HeatField.cpp engine/world/ground/SoftGround.cpp engine/core/Fixed.cpp)
+        add_executable(nemi_compute_gpu_vulkan tests/render/compute_gpu_vulkan.cpp engine/game/gen/GenNoise.cpp engine/world/heat/HeatField.cpp engine/world/ground/SoftGround.cpp engine/core/Fixed.cpp)
         target_include_directories(nemi_compute_gpu_vulkan PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_compile_features(nemi_compute_gpu_vulkan PRIVATE cxx_std_20)
         target_link_libraries(nemi_compute_gpu_vulkan PRIVATE nemi_gfx_vulkan)
@@ -9801,7 +9796,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         target_compile_features(nemi_nav_gpu_gles PRIVATE cxx_std_20)
         add_test(NAME nav_gpu_gles COMMAND nemi_nav_gpu_gles)
         set_tests_properties(nav_gpu_gles PROPERTIES LABELS "NAV;GPU;GLES" TIMEOUT 600 SKIP_RETURN_CODE 77 ENVIRONMENT "EGL_PLATFORM=surfaceless")
-        add_executable(nemi_compute_gpu_gles tests/render/compute_gpu_gles.cpp engine/gfx/gl/GfxGL.cpp engine/game/gen/GenNoise.cpp engine/audio/gen/NoteRender.cpp engine/audio/gen/MusicCompose.cpp engine/audio/gen/DescribeWords.cpp engine/voice/VoiceDsp.cpp engine/world/heat/HeatField.cpp engine/world/ground/SoftGround.cpp engine/core/Fixed.cpp)
+        add_executable(nemi_compute_gpu_gles tests/render/compute_gpu_gles.cpp engine/gfx/gl/GfxGL.cpp engine/game/gen/GenNoise.cpp engine/world/heat/HeatField.cpp engine/world/ground/SoftGround.cpp engine/core/Fixed.cpp)
         target_include_directories(nemi_compute_gpu_gles PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_link_libraries(nemi_compute_gpu_gles PRIVATE EGL GLESv2)
         target_link_libraries(nemi_compute_gpu_gles PRIVATE nemi_speech nemi_fledge)

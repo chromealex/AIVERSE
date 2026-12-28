@@ -23,7 +23,6 @@ namespace nemi::audio {
 enum class Wave : uint8_t { Sine, Square, Saw, Triangle, Noise };
 
 struct SynthLayer {
-    Wave wave = Wave::Sine;
     float freqStart = 440, freqEnd = 440;   // Hz, exponential sweep
     float duration = 0.2f;                  // seconds (without delay)
     float attack = 0.005f, release = 0.1f;  // linear attack, exponential-ish release at the end
@@ -33,12 +32,13 @@ struct SynthLayer {
     float lowpass = 0;                      // one-pole cutoff in Hz, 0 = off
     int crush = 0;                          // keep only this many bits (1..15), 0 = off
     float delay = 0;                        // seconds before the layer starts
+    Wave wave = Wave::Sine;                 // last, as in engine/fledge/sound.fdg
 };
 
 // Parses one layer object or an array of layers. Unknown wave names produce a readable error.
 bool parseSynth(const Json& j, std::vector<SynthLayer>& out, std::string& error);
 
-// Renders the layers into mono 16-bit PCM. `seed` makes noise reproducible per sound name.
+// Renders the layers into mono 16-bit PCM (engine/fledge/sound.fdg). `seed` makes noise reproducible per sound name.
 std::vector<int16_t> renderSynth(const std::vector<SynthLayer>& layers, int sampleRate, uint32_t seed);
 
 } // namespace nemi::audio

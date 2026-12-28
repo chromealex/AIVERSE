@@ -1,1 +1,104 @@
 // C functions of the parts that belong to sound, voice, video, network and platforms.
+use music
+use sound
+use sound_words
+use voice_sound
+
+// Sounds made from numbers (engine/audio/Synth.h, engine/audio/gen/NoteRender.h). `frames` is the length of all notes.
+@export(nemi_fdg_sound_effect) fn sound_effect(layers: [sound.Layer], rate: int, seed: long) -> [i16] {
+	return sound.effect(layers, rate, seed)
+}
+
+@export(nemi_fdg_notes_refused) fn notes_refused(tools: [sound.Instrument], notes: [sound.Note], frames: long, rate: int) -> str {
+	return sound.refused(tools, notes, frames, rate)
+}
+
+@export(nemi_fdg_notes_spans) fn notes_spans(tools: [sound.Instrument], notes: [sound.Note], frames: long, rate: int) -> [int] {
+	return sound.spans(tools, notes, frames, rate)
+}
+
+@export(nemi_fdg_notes_blocks) fn notes_blocks(tools: [sound.Instrument], notes: [sound.Note], frames: long, rate: int) -> [int] {
+	return sound.blocks(tools, notes, frames, rate)
+}
+
+@export(nemi_fdg_notes_pack) fn notes_pack(tools: [sound.Instrument], out: [f32]) {
+	sound.pack(tools, out)
+}
+
+@export(nemi_fdg_note_turns) fn note_turns(freq: f32, rate: int) -> long {
+	return sound.turns(freq, rate)
+}
+
+@export(nemi_fdg_notes_play) fn notes_play(tools: [sound.Instrument], notes: [sound.Note], frames: long, rate: int, index: [int], first: int, out: [f32]) {
+	sound.play(tools, notes, frames, rate, index, first, out)
+}
+
+@export(nemi_fdg_sound_whole) fn sound_whole(samples: [f32], peak: f32, out: [i16]) {
+	sound.whole(samples, peak, out)
+}
+
+@export(nemi_fdg_sound_fold) fn sound_fold(samples, out: [f32]) {
+	sound.fold(samples, out)
+}
+
+@export(nemi_fdg_sound_wav) fn sound_wav(samples: [i16], channels, rate: int, out: [u8]) {
+	sound.wav(samples, channels, rate, out)
+}
+
+// Words to sounds and music (engine/audio/gen/SoundDescribe.h, MusicCompose.h).
+@export(nemi_fdg_sound_words) fn words_of(text: str) -> [str] {
+	return sound_words.words(text)
+}
+
+@export(nemi_fdg_sound_shapes) fn sound_shapes() -> [str] {
+	return sound_words.shapes()
+}
+
+@export(nemi_fdg_sound_describe) fn sound_describe(text: str, seed: long, take: int, duration: f32, counts: [int], layers: [sound.Layer]) -> [str] {
+	return sound_words.describe_flat(text, seed, take, duration, counts, layers)
+}
+
+@export(nemi_fdg_music_moods) fn music_moods() -> [str] {
+	return music.moods()
+}
+
+@export(nemi_fdg_music_styles) fn music_styles() -> [str] {
+	return music.styles()
+}
+
+@export(nemi_fdg_music_plan) fn music_plan(text: str, seed: long, duration, pace: f32, bars, beats: int, key, scale: str, out: [music.Numbers]) -> [str] {
+	return music.plan_flat(text, music.Wish { seed: seed, duration: duration, pace: pace, bars: bars, beats: beats, key: key, scale: scale }, out)
+}
+
+@export(nemi_fdg_music_most) fn music_most(plan: [music.Numbers]) -> int {
+	return music.most_notes(plan[0])
+}
+
+@export(nemi_fdg_music_length) fn music_length(plan: [music.Numbers], rate: int) -> long {
+	return music.length(plan[0], rate)
+}
+
+@export(nemi_fdg_music_compose) fn music_compose(mood, style, scale: str, plan: [music.Numbers], seed: long, rate: int, sizes: [music.StemSize], tools: [sound.Instrument], notes: [sound.Note]) -> [str] {
+	return music.compose_flat(mood, style, scale, plan[0], seed, rate, sizes, tools, notes)
+}
+
+// The sound of a microphone (engine/voice/VoiceDsp.h). The memory of a microphone is that of the host.
+@export(nemi_fdg_voice_fourier) fn voice_fourier(re, im: [f32], back: bool) {
+	voice_sound.fourier(re, im, back)
+}
+
+@export(nemi_fdg_voice_gains) fn voice_gains(bins: [voice_sound.Bin], q: [voice_sound.Quiet], powers, out: [f32]) {
+	voice_sound.gains(bins, q[0], powers, out)
+}
+
+@export(nemi_fdg_voice_quiet_start) fn voice_quiet_start(bins: [voice_sound.Bin], memory: [f32]) {
+	voice_sound.quiet_start(bins, memory)
+}
+
+@export(nemi_fdg_voice_quiet) fn voice_quiet(samples: [f32], q: [voice_sound.Quiet], bins: [voice_sound.Bin], memory: [f32]) {
+	voice_sound.quiet(samples, q, bins, memory)
+}
+
+@export(nemi_fdg_voice_frame) fn voice_frame(samples: [f32], c: [voice_sound.Chain], q: [voice_sound.Quiet], bins: [voice_sound.Bin], memory: [f32]) -> bool {
+	return voice_sound.frame(samples, c, q, bins, memory)
+}
