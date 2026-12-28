@@ -2,9 +2,13 @@
 use fx_effect
 use fx_read
 use fx_shapes
+use fx_step
+use fx_table
+use fx_world
 use fx_write
 use json
 use minimap
+use particle_program
 use reflect
 use ui_colour
 use ui_patch
@@ -60,6 +64,63 @@ struct EffectFile {
 @export(nemi_fdg_fx_shape) fn fx_shape(name: str) -> [f32] = fx_shapes.shape(name).vertices
 @export(nemi_fdg_fx_shape_corners) fn fx_shape_corners(name: str) -> [int] = fx_shapes.shape(name).corners
 @export(nemi_fdg_fx_pictures) fn fx_pictures() -> [u8] = fx_shapes.pictures()
+
+// The steps of particles (engine/fledge/Particles.h). The program of an emitter is a text of JSON.
+@export(nemi_fdg_fx_program_fault) fn fx_program_fault(text: str) -> str {
+	let errors: [str] = []
+	let _program = particle_program.from_text(text, errors)
+	return len(errors)>0 ? errors[0] : ""
+}
+
+@export(nemi_fdg_fx_program) fn fx_program(text: str) -> [f32] = particle_program.packed(particle_program.from_text(text, []))
+
+// Why a graphics card cannot run it, or an empty text.
+@export(nemi_fdg_fx_program_card) fn fx_program_card(text: str, birth_random: bool) -> str {
+	let errors: [str] = []
+	let p = particle_program.from_text(text, errors)
+	return len(errors)>0 ? errors[0] : particle_program.card_fault(p, birth_random, true)
+}
+
+@export(nemi_fdg_fx_program_field) fn fx_program_field(name: str) -> bool = particle_program.known(name)
+@export(nemi_fdg_fx_program_run) fn fx_program_run(program: [f32], stage: int, row, stack: [f32]) -> bool {
+	return particle_program.run(program, 0, stage, row, 0, stack)
+}
+
+@export(nemi_fdg_fx_mesh) fn fx_mesh(places: [f32], corners: [int], normals, areas: [f32], given: bool) -> f32 {
+	return fx_table.prepare(places, corners, normals, areas, given)
+}
+
+// The numbers of an effect. `sizes` has the points and corners of the form of each emitter; places, normals, areas and corners stand one after
+// another. Empty for bytes that are no effect.
+@export(nemi_fdg_fx_table) fn fx_effect_table(rows: [fx_table.Emitter], start: int, effect: [u8], programs: [str], batches: [int], radii: [f32], sizes: [int], places, normals, areas: [f32], corners: [int]) -> [f32] {
+	let forms: [fx_table.Form] = []
+	var point = 0
+	var corner = 0
+	for i in 0..len(sizes)/2 {
+		let p = point+3*sizes[2*i]
+		let c = corner+sizes[2*i+1]
+		push(forms, fx_table.Form { places: places[point..p], normals: normals[point..p], corners: corners[corner..c], areas: areas[corner/3..c/3] })
+		point = p
+		corner = c
+	}
+	if let e = reflect.decode(fx_effect.Effect, effect) { return fx_table.table(rows, start, e, programs, forms, batches, radii) }
+	return []
+}
+
+// Everything that happens to particles. `task`: 0 a step of `a` seconds with the share `b` of the particles, 1 lets the play `id` run for `a`
+// seconds in steps of `b` with the share `c`, 2 ends the play `id`, 3 the effect `id`, 4 the newest particles until `id` are left, 5 starts
+// what waits for a call at the play `id`.
+@export(nemi_fdg_fx_particles) fn fx_particles(table: [f32], keys: [fx_table.Key], effects: [int], emitters: [fx_table.Emitter], p: [fx_world.Particle], numbers: [f32], q: [fx_world.Words], plays: [fx_world.Play], counts: [f32], states: [fx_world.PlayState], free: [int], trails: [f32], free_trails: [int], orphans: [f32], orphan_words: [int], starts: [f32], start_words, s: [int], r, asked, stack: [f32], ask: fn(int) -> bool, task, id: int, a, b, c: f32) {
+	let w = fx_world.World { table, keys, effects, emitters, p, numbers, q, plays, counts, states, free, trails, free_trails, orphans, orphan_words, starts, start_words, s, r, asked, stack, ask }
+	match task {
+		0 => fx_step.update(w, a, b)
+		1 => fx_step.warm(w, id, a, b, c)
+		2 => fx_step.drop_play(w, id)
+		3 => fx_step.drop_effect(w, id)
+		4 => fx_step.drop_to(w, id)
+		_ => fx_step.call(w, id)
+	}
+}
 
 // Colours of the interface (engine/ui/UiColor.h).
 @export(nemi_fdg_ui_linear) fn ui_linear(c: f32) -> f32 = ui_colour.linear(c)

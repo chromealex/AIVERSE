@@ -1,0 +1,404 @@
+// Memory of the GPU, buffers and images in it, what is destroyed later, barriers.
+use c
+use vk
+use vulkan/state as s
+
+// Buffers and images never share a block, so bufferImageGranularity needs no care.
+const BLOCK_SIZE: long = 67108864 // 64 MB
+const CACHED_READ: long = 65536
+const CHUNK_SIZE: long = 8388608 // 8 MB
+
+// The first memory type of `bits` with these properties, or -1.
+fn _type(memory: ptr, bits, want: long) -> int {
+	let types = vk.PhysicalDeviceMemoryProperties_memoryTypes(memory)
+	for i in 0..int(vk.get_PhysicalDeviceMemoryProperties_memoryTypeCount(memory)) {
+		if bits&(long(1)<<i)!=0&&vk.get_MemoryType_propertyFlags(vk.at_MemoryType(types, i))&want==want { return i }
+	}
+	return -1
+}
+
+// Whether there is a cached type and the usual choice is not that one already.
+fn _worth_caching(memory: ptr, bits, want, cached: long) -> bool {
+	let type_ = _type(memory, bits, cached)
+	return type_>=0&&type_!=_type(memory, bits, want)
+}
+
+fn _allocate(d: s.Device, size: long, type_: int, linear: bool) -> bool {
+	let info = d.w.allocate
+	// ray tracing: buffer memory must carry DEVICE_ADDRESS
+	vk.MemoryAllocateInfo_pNext(info, linear&&d.addresses ? d.w.address_flags : vk.null())
+	vk.MemoryAllocateInfo_allocationSize(info, size)
+	vk.MemoryAllocateInfo_memoryTypeIndex(info, long(type_))
+	return vk.AllocateMemory(d.dev, info, vk.null(), d.w.out)==vk.SUCCESS
+}
+
+// Memory that the CPU sees stays mapped. Null if it does not see it.
+fn _map(d: s.Device, memory: ptr, size: long, type_: int) -> ptr {
+	let flags = vk.get_MemoryType_propertyFlags(vk.at_MemoryType(vk.PhysicalDeviceMemoryProperties_memoryTypes(d.memory), type_))
+	if flags&vk.MEMORY_PROPERTY_HOST_VISIBLE_BIT==0 { return vk.null() }
+	if vk.MapMemory(d.dev, memory, 0, size, 0, d.w.out)!=vk.SUCCESS { return vk.null() }
+	return vk.ptr_at(d.w.out, 0)
+}
+
+fn _take(d: s.Device, size, align: long, type_: int, linear: bool, to: s.Memory) -> bool {
+	for n in 0..len(d.blocks) {
+		let b = d.blocks[n]
+		if vk.is_null(b.memory)||b.type_!=type_||b.linear!=linear { continue }
+		for i in 0..len(b.at) {
+			let from = b.at[i]
+			let end = from+b.room[i]
+			let start = (from+align-1)/align*align
+			if start+size>end { continue }
+			let after = end-start-size
+			if start>from {
+				b.room[i] = start-from
+				if after>0 {
+					insert(b.at, i+1, start+size)
+					insert(b.room, i+1, after)
+				}
+			} else if after>0 {
+				b.at[i] = start+size
+				b.room[i] = after
+			} else {
+				remove(b.at, i)
+				remove(b.room, i)
+			}
+			to.memory = b.memory
+			to.offset = start
+			to.size = size
+			to.block = n
+			to.mapped = vk.is_null(b.mapped) ? vk.null() : c.offset(b.mapped, start)
+			return true
+		}
+	}
+	return false
+}
+
+fn _empty_block(d: s.Device) -> s.Block {
+	for b in d.blocks {
+		if vk.is_null(b.memory) { return b }
+	}
+	push(d.blocks, s.Block { memory: vk.null(), size: 0, type_: 0, linear: false, mapped: vk.null(), at: [], room: [] })
+	return d.blocks[len(d.blocks)-1]
+}
+
+// `needs` is a VkMemoryRequirements. Blocks of 64 MB for each memory type, first fit.
+fn allocate(d: s.Device, needs: ptr, want: long, linear, alone: bool, to: s.Memory) -> bool {
+	let size = vk.get_MemoryRequirements_size(needs)
+	let align = vk.get_MemoryRequirements_alignment(needs)
+	let bits = vk.get_MemoryRequirements_memoryTypeBits(needs)
+	var type_ = _type(d.memory, bits, want)
+	if type_<0&&want&vk.MEMORY_PROPERTY_DEVICE_LOCAL_BIT!=0 { type_ = _type(d.memory, bits, want&~vk.MEMORY_PROPERTY_DEVICE_LOCAL_BIT) }
+	if type_<0 { return false }
+	if alone||size>BLOCK_SIZE/2 {
+		if !_allocate(d, size, type_, linear) { return false }
+		to.memory = vk.ptr_at(d.w.out, 0)
+		to.offset = 0
+		to.size = size
+		to.block = -1
+		to.mapped = _map(d, to.memory, size, type_)
+		return true
+	}
+	if _take(d, size, align, type_, linear, to) { return true }
+	if !_allocate(d, BLOCK_SIZE, type_, linear) { return false }
+	let b = _empty_block(d)
+	b.memory = vk.ptr_at(d.w.out, 0)
+	b.size = BLOCK_SIZE
+	b.type_ = type_
+	b.linear = linear
+	b.mapped = _map(d, b.memory, BLOCK_SIZE, type_)
+	while len(b.at)>0 {
+		pop(b.at)
+		pop(b.room)
+	}
+	push(b.at, 0)
+	push(b.room, BLOCK_SIZE)
+	return _take(d, size, align, type_, linear, to)
+}
+
+fn release(d: s.Device, a: s.Memory) {
+	if vk.is_null(a.memory) { return }
+	if a.block<0 {
+		vk.FreeMemory(d.dev, a.memory, vk.null())
+		s.clear_memory(a)
+		return
+	}
+	let b = d.blocks[a.block]
+	var i = 0
+	while i<len(b.at)&&b.at[i]<a.offset { i++ }
+	let joins_next = i<len(b.at)&&a.offset+a.size==b.at[i]
+	let joins_last = i>0&&b.at[i-1]+b.room[i-1]==a.offset
+	if joins_last {
+		b.room[i-1] += a.size
+		if joins_next {
+			b.room[i-1] += b.room[i]
+			remove(b.at, i)
+			remove(b.room, i)
+		}
+	} else if joins_next {
+		b.at[i] = a.offset
+		b.room[i] += a.size
+	} else {
+		insert(b.at, i, a.offset)
+		insert(b.room, i, a.size)
+	}
+	if len(b.at)==1&&b.room[0]==b.size {
+		vk.FreeMemory(d.dev, b.memory, vk.null())
+		b.memory = vk.null()
+	}
+	s.clear_memory(a)
+}
+
+fn free_blocks(d: s.Device) {
+	for b in d.blocks {
+		if !vk.is_null(b.memory) { vk.FreeMemory(d.dev, b.memory, vk.null()) }
+		b.memory = vk.null()
+	}
+}
+
+// The new buffer, or null. Large buffers to read back take cached memory if the device has it: the first type that the CPU sees is
+// usually write-combined on a discrete GPU, and reading that gives a few hundred MB/s. Those have an allocation of their own, as a
+// block of their type would be empty, and so made and freed again, at every read.
+fn make_buffer(d: s.Device, size, usage: long, host: bool, to: s.Memory) -> ptr {
+	let info = d.w.buffer_info
+	vk.BufferCreateInfo_size(info, max(size, 4))
+	vk.BufferCreateInfo_usage(info, usage)
+	if vk.CreateBuffer(d.dev, info, vk.null(), d.w.out)!=vk.SUCCESS {
+		s.fault(d, "vkCreateBuffer failed")
+		return vk.null()
+	}
+	let buffer = vk.ptr_at(d.w.out, 0)
+	let needs = d.w.needs
+	vk.GetBufferMemoryRequirements(d.dev, buffer, needs)
+	let seen = vk.MEMORY_PROPERTY_HOST_VISIBLE_BIT|vk.MEMORY_PROPERTY_HOST_COHERENT_BIT
+	let want: long = host ? seen : vk.MEMORY_PROPERTY_DEVICE_LOCAL_BIT
+	var done = false
+	if host&&usage==vk.BUFFER_USAGE_TRANSFER_DST_BIT&&size>CACHED_READ {
+		let bits = vk.get_MemoryRequirements_memoryTypeBits(needs)
+		let cached = want|vk.MEMORY_PROPERTY_HOST_CACHED_BIT
+		if _worth_caching(d.memory, bits, want, cached)&&allocate(d, needs, cached, true, true, to) {
+			done = !vk.is_null(to.mapped)
+			if !done { release(d, to) }
+		}
+	}
+	if !done&&!allocate(d, needs, want, true, false, to) {
+		vk.DestroyBuffer(d.dev, buffer, vk.null())
+		s.fault(d, "out of GPU memory")
+		return vk.null()
+	}
+	if vk.BindBufferMemory(d.dev, buffer, to.memory, to.offset)!=vk.SUCCESS {
+		vk.DestroyBuffer(d.dev, buffer, vk.null())
+		release(d, to)
+		s.fault(d, "vkBindBufferMemory failed")
+		return vk.null()
+	}
+	return buffer
+}
+
+// A buffer for bytes from the GPU: null also if the CPU does not see it.
+fn make_read(d: s.Device, size: long, to: s.Memory) -> ptr {
+	let buffer = make_buffer(d, size, vk.BUFFER_USAGE_TRANSFER_DST_BIT, true, to)
+	if vk.is_null(buffer)||!vk.is_null(to.mapped) { return buffer }
+	free_buffer(d, buffer, to)
+	return vk.null()
+}
+
+fn free_buffer(d: s.Device, buffer: ptr, a: s.Memory) {
+	if !vk.is_null(buffer) { vk.DestroyBuffer(d.dev, buffer, vk.null()) }
+	release(d, a)
+}
+
+// ---- later
+
+fn _destroy(d: s.Device, kind: int, h: ptr) {
+	let n = vk.null()
+	match kind {
+		s.T_BUFFER => vk.DestroyBuffer(d.dev, h, n)
+		s.T_IMAGE => vk.DestroyImage(d.dev, h, n)
+		s.T_VIEW => vk.DestroyImageView(d.dev, h, n)
+		s.T_SAMPLER => vk.DestroySampler(d.dev, h, n)
+		s.T_FRAMEBUFFER => vk.DestroyFramebuffer(d.dev, h, n)
+		s.T_PIPELINE => vk.DestroyPipeline(d.dev, h, n)
+		s.T_MODULE => vk.DestroyShaderModule(d.dev, h, n)
+		s.T_SET_LAYOUT => vk.DestroyDescriptorSetLayout(d.dev, h, n)
+		s.T_LAYOUT => vk.DestroyPipelineLayout(d.dev, h, n)
+		s.T_POOL => vk.DestroyDescriptorPool(d.dev, h, n)
+		s.T_ACCEL => vk.DestroyAccelerationStructureKHR(d.dev, h, n)
+		s.T_QUERIES => vk.DestroyQueryPool(d.dev, h, n)
+		_ => {}
+	}
+}
+
+fn destroy(d: s.Device, kind: int, h: ptr) {
+	if !vk.is_null(h) { _destroy(d, kind, h) }
+}
+
+fn _trash(d: s.Device, kind: int, h: ptr) -> s.Trash {
+	if d.trash_count==len(d.trash) { push(d.trash, s.Trash { serial: 0, kind: 0, handle: vk.null(), mem: s.no_memory() }) }
+	let t = d.trash[d.trash_count]
+	d.trash_count++
+	t.serial = d.serial
+	t.kind = kind
+	t.handle = h
+	return t
+}
+
+// Destroys it when the GPU is done with this frame.
+fn later(d: s.Device, kind: int, h: ptr) {
+	if !vk.is_null(h) { _trash(d, kind, h) }
+}
+
+// The same with its memory, which is moved away from `a`.
+fn later_with(d: s.Device, kind: int, h: ptr, a: s.Memory) {
+	if vk.is_null(h) { return }
+	let t = _trash(d, kind, h)
+	s.move_memory(t.mem, a)
+}
+
+fn later_texture(d: s.Device, t: s.Texture) {
+	later(d, s.T_VIEW, t.view)
+	later_with(d, s.T_IMAGE, t.image, t.mem)
+}
+
+fn collect(d: s.Device) {
+	var kept = 0
+	for i in 0..d.trash_count {
+		let t = d.trash[i]
+		if t.serial<=d.completed {
+			_destroy(d, t.kind, t.handle)
+			release(d, t.mem)
+		} else {
+			if kept!=i {
+				d.trash[i] = d.trash[kept]
+				d.trash[kept] = t
+			}
+			kept++
+		}
+	}
+	d.trash_count = kept
+}
+
+// ---- commands
+
+// Outside passes the commands of the frame, else those before it.
+fn transfer(d: s.Device) -> ptr {
+	let f = s.slot(d)
+	if d.recording&&!d.in_pass { return f.main }
+	if !f.pre_open {
+		vk.BeginCommandBuffer(f.pre, d.w.begin)
+		f.pre_open = true
+	}
+	return f.pre
+}
+
+fn barrier(d: s.Device, cb: ptr, from_stage, from_access, to_stage, to_access: long) {
+	let b = d.w.before
+	vk.MemoryBarrier_srcAccessMask(b, from_access)
+	vk.MemoryBarrier_dstAccessMask(b, to_access)
+	vk.CmdPipelineBarrier(cb, from_stage, to_stage, 0, 1, b, 0, vk.null(), 0, vk.null())
+}
+
+// Waits for everything: right first, and the passes of the engine are coarse anyway.
+fn image_barrier(d: s.Device, cb, image: ptr, depth: bool, from, to: int, levels, base: long, layers: int) {
+	let b = d.w.image_barrier
+	vk.ImageMemoryBarrier_oldLayout(b, from)
+	vk.ImageMemoryBarrier_newLayout(b, to)
+	vk.ImageMemoryBarrier_image(b, image)
+	let r = d.w.image_range
+	vk.ImageSubresourceRange_aspectMask(r, depth ? vk.IMAGE_ASPECT_DEPTH_BIT : vk.IMAGE_ASPECT_COLOR_BIT)
+	vk.ImageSubresourceRange_baseMipLevel(r, base)
+	vk.ImageSubresourceRange_levelCount(r, levels)
+	vk.ImageSubresourceRange_layerCount(r, long(layers))
+	vk.CmdPipelineBarrier(cb, vk.PIPELINE_STAGE_ALL_COMMANDS_BIT, vk.PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, vk.null(), 0, vk.null(), 1, b)
+}
+
+// All levels of the first layer.
+fn layout(d: s.Device, cb, image: ptr, depth: bool, from, to: int) {
+	image_barrier(d, cb, image, depth, from, to, vk.REMAINING_MIP_LEVELS, 0, 1)
+}
+
+fn copy_buffer(d: s.Device, cb, from, to: ptr, from_at, to_at, size: long) {
+	let r = d.w.copy
+	vk.BufferCopy_srcOffset(r, from_at)
+	vk.BufferCopy_dstOffset(r, to_at)
+	vk.BufferCopy_size(r, size)
+	vk.CmdCopyBuffer(cb, from, to, 1, r)
+}
+
+// A VkBufferImageCopy of w x h x z texels at x, y, 0 of a level.
+fn image_copy(d: s.Device, offset: long, depth: bool, level, layer, layers, x, y, w, h, z: int) -> ptr {
+	let r = d.w.image_copy
+	vk.BufferImageCopy_bufferOffset(r, offset)
+	vk.BufferImageCopy_bufferRowLength(r, 0)
+	vk.BufferImageCopy_bufferImageHeight(r, 0)
+	layers_of(vk.BufferImageCopy_imageSubresource(r), depth, level, layer, layers)
+	let o = vk.BufferImageCopy_imageOffset(r)
+	vk.Offset3D_x(o, x)
+	vk.Offset3D_y(o, y)
+	vk.Offset3D_z(o, 0)
+	let e = vk.BufferImageCopy_imageExtent(r)
+	vk.Extent3D_width(e, long(w))
+	vk.Extent3D_height(e, long(h))
+	vk.Extent3D_depth(e, long(z))
+	return r
+}
+
+fn layers_of(p: ptr, depth: bool, level, layer, layers: int) {
+	vk.ImageSubresourceLayers_aspectMask(p, depth ? vk.IMAGE_ASPECT_DEPTH_BIT : vk.IMAGE_ASPECT_COLOR_BIT)
+	vk.ImageSubresourceLayers_mipLevel(p, long(level))
+	vk.ImageSubresourceLayers_baseArrayLayer(p, long(layer))
+	vk.ImageSubresourceLayers_layerCount(p, long(layers))
+}
+
+// Room for bytes to the GPU that lives as long as this frame: the chunk, whose `used` is then the end of the room; its start is
+// used-round(size). The place in the list, or -1 if there is no memory.
+fn stage(d: s.Device, size: long) -> int {
+	let n = round(size)
+	for i in 0..len(d.chunks) {
+		let k = d.chunks[i]
+		if k.serial!=d.serial&&k.used==0 { k.serial = d.serial }
+		if k.serial==d.serial&&k.used+n<=k.size {
+			k.used += n
+			return i
+		}
+	}
+	let mem = s.no_memory()
+	let room = max(n, CHUNK_SIZE)
+	let buffer = make_buffer(d, room, vk.BUFFER_USAGE_TRANSFER_SRC_BIT, true, mem)
+	if vk.is_null(buffer) { return -1 }
+	if vk.is_null(mem.mapped) {
+		free_buffer(d, buffer, mem)
+		return -1
+	}
+	push(d.chunks, s.Chunk { buffer, mem, size: room, used: n, serial: d.serial })
+	return len(d.chunks)-1
+}
+
+fn round(size: long) -> long {
+	return (size+15)&~long(15)
+}
+
+// Two types that the CPU sees, with these additional flags; whether a big read takes the cached one.
+fn _cached_with(first, second, bits: long) -> bool {
+	let m = vk.arena()
+	let memory = vk.new_PhysicalDeviceMemoryProperties2(m)
+	let p = vk.PhysicalDeviceMemoryProperties2_memoryProperties(memory)
+	vk.PhysicalDeviceMemoryProperties_memoryTypeCount(p, 2)
+	let types = vk.PhysicalDeviceMemoryProperties_memoryTypes(p)
+	vk.MemoryType_propertyFlags(vk.at_MemoryType(types, 0), first|vk.MEMORY_PROPERTY_HOST_VISIBLE_BIT)
+	vk.MemoryType_propertyFlags(vk.at_MemoryType(types, 1), second|vk.MEMORY_PROPERTY_HOST_VISIBLE_BIT)
+	let want = vk.MEMORY_PROPERTY_HOST_VISIBLE_BIT|vk.MEMORY_PROPERTY_HOST_COHERENT_BIT
+	let yes = _worth_caching(p, bits, want, want|vk.MEMORY_PROPERTY_HOST_CACHED_BIT)
+	vk.drop(m)
+	return yes
+}
+
+test "a big read takes cached memory where that is another type" {
+	let coherent = vk.MEMORY_PROPERTY_HOST_COHERENT_BIT
+	let cached = vk.MEMORY_PROPERTY_HOST_CACHED_BIT
+	assert _cached_with(coherent, coherent|cached, 3)
+	assert !_cached_with(coherent, coherent, 3) // none is cached
+	assert !_cached_with(coherent, coherent|cached, 1) // the buffer cannot use it
+	assert !_cached_with(coherent, cached, 3) // cached, but not coherent
+	assert !_cached_with(coherent|cached, coherent|cached, 3) // the usual one is cached
+}

@@ -1,0 +1,643 @@
+// Ray tracing: VK_KHR_acceleration_structure and VK_KHR_ray_query, for queries from compute. The contract is engine/gfx/RayTracing.h.
+// All work goes into the commands of the frame, outside passes. Bottom levels are built in one shared scratch buffer, so each build
+// waits for the one before. A refit writes what earlier queries read, so it waits for them. The size of a compacted copy is read when
+// the frame of the build is done, without waiting.
+use c
+use vk
+use vulkan/buffers
+use vulkan/memory
+use vulkan/state as s
+
+const FAST_TRACE = 1 // AccelBuildFlags
+const FAST_BUILD = 2
+const UPDATE = 4
+const COMPACT = 8
+const EMPTY = 0 // AccelState
+const ENCODED = 1
+const BUILT = 2
+const COMPACTED = 3
+const FAILED = 4
+const INSTANCE = 60 // bytes of an AccelInstance: 12 floats, user number, mask, flags, bottom level
+const PACKED = 64 // of a VkAccelerationStructureInstanceKHR
+const MOST_USER = 0xFFFFFF
+const NOT_FINITE = 0x7F800000
+const MEGABYTE = 1048576
+
+fn _count(d: s.Device, what: int, by: long) {
+	d.ray_counts[what] = max(0, d.ray_counts[what]+by)
+}
+
+fn _refuse(d: s.Device, text: str) -> bool {
+	_count(d, s.REFUSED, 1)
+	if text!="" { s.fault(d, text) }
+	return false
+}
+
+// VkBuildAccelerationStructureFlags: the same four in another order.
+fn _flags(f: long) -> long {
+	return (f&3)<<2|(f>>2)&3
+}
+
+fn _ready(d: s.Device, what: str) -> bool {
+	if !d.rays { return _refuse(d, $"Vulkan: {what}: device has no ray tracing") }
+	if !d.healthy||!d.recording||d.in_pass||d.computing!=0 {
+		return _refuse(d, $"Vulkan: {what} must be encoded inside a frame, outside passes and compute")
+	}
+	return true
+}
+
+fn address(d: s.Device, buffer: ptr) -> long {
+	let i = vk.new_BufferDeviceAddressInfo(s.scratch(d))
+	vk.BufferDeviceAddressInfo_buffer(i, buffer)
+	return vk.GetBufferDeviceAddress(d.dev, i)
+}
+
+fn buffer_address(d: s.Device, id: int) -> long {
+	if !d.rays||!s.has_buffer(d, id)||d.buffers[id-1].type_==s.INDIRECT { return 0 }
+	return address(d, buffers.resolve(d, id))
+}
+
+fn _accel_address(d: s.Device, handle: ptr) -> long {
+	let i = vk.new_AccelerationStructureDeviceAddressInfoKHR(s.scratch(d))
+	vk.AccelerationStructureDeviceAddressInfoKHR_accelerationStructure(i, handle)
+	return vk.GetAccelerationStructureDeviceAddressKHR(d.dev, i)
+}
+
+fn _aligned(v, by: long) -> long {
+	return (v+by-1)/by*by
+}
+
+// `from` doubled until `need` fits; 0 for sizes that no buffer has.
+fn _doubled(need, from: long) -> long {
+	if need<0||need>1<<48 { return 0 }
+	var n = from
+	while n<need { n *= 2 }
+	return n
+}
+
+const STORED: long = 1179648 // ACCELERATION_STRUCTURE_STORAGE | SHADER_DEVICE_ADDRESS
+const SCRATCH: long = 131104 // STORAGE_BUFFER | SHADER_DEVICE_ADDRESS
+
+fn _more_scratch(d: s.Device, size: long) -> bool {
+	let need = size+d.ray_align
+	if !vk.is_null(d.scratch_buffer)&&d.scratch_bytes>=need { return true }
+	// builds in flight may still use the old one
+	memory.later_with(d, s.T_BUFFER, d.scratch_buffer, d.scratch_mem)
+	_count(d, s.SCRATCH_BYTES, -d.scratch_bytes)
+	d.scratch_buffer = vk.null()
+	d.scratch_bytes = 0
+	let bytes = _doubled(need, MEGABYTE)
+	if bytes==0 { return false }
+	d.scratch_buffer = memory.make_buffer(d, bytes, SCRATCH, false, d.scratch_mem)
+	if vk.is_null(d.scratch_buffer) { return false }
+	d.scratch_bytes = bytes
+	_count(d, s.SCRATCH_BYTES, bytes)
+	return true
+}
+
+// ---- objects
+
+fn _new() -> s.Accel {
+	let n = vk.null()
+	return s.Accel {
+		live: false, handle: n, buffer: n, mem: s.no_memory(), address: 0, top: false, state: EMPTY, flags: 0, bytes: 0, uncompacted: 0,
+		scratch_bytes: 0, update_bytes: 0, primitives: 0, serial: 0, limit: 0, first_bytes: 0, attempted: false, counts: [], query: n,
+		capacity: 0, scratch: n, scratch_mem: s.no_memory(), rings: [], ring_count: 0, last: [], built: false
+	}
+}
+
+fn _fit(list: [long], n: int) {
+	while len(list)<n { push(list, 0) }
+	while len(list)>n { pop(list) }
+}
+
+// A place for a new one, empty. It is not live yet.
+fn _place(d: s.Device, top: bool, flags: long) -> int {
+	let n = buffers.place(d.free_accels, len(d.accels))
+	if n==len(d.accels) { push(d.accels, _new()) }
+	let a = d.accels[n]
+	a.top = top
+	a.flags = flags
+	a.address = 0
+	a.state = EMPTY
+	a.bytes = 0
+	a.uncompacted = 0
+	a.scratch_bytes = 0
+	a.update_bytes = 0
+	a.primitives = 0
+	a.serial = 0
+	a.limit = 0
+	a.first_bytes = 0
+	a.attempted = false
+	a.capacity = 0
+	a.built = false
+	_fit(a.counts, 0)
+	_fit(a.last, 0)
+	return n
+}
+
+// Its objects end with this frame.
+fn _retire(d: s.Device, a: s.Accel) {
+	memory.later(d, s.T_ACCEL, a.handle)
+	memory.later_with(d, s.T_BUFFER, a.buffer, a.mem)
+	memory.later_with(d, s.T_BUFFER, a.scratch, a.scratch_mem)
+	memory.later(d, s.T_QUERIES, a.query)
+	for i in 0..a.ring_count {
+		let r = a.rings[i]
+		memory.later_with(d, s.T_BUFFER, r.buffer, r.mem)
+		r.buffer = vk.null()
+		r.bytes = 0
+	}
+	a.ring_count = 0
+	let n = vk.null()
+	a.handle = n
+	a.buffer = n
+	a.scratch = n
+	a.query = n
+	a.live = false
+}
+
+fn _give_up(d: s.Device, place: int) {
+	_retire(d, d.accels[place])
+	push(d.free_accels, place)
+}
+
+// The storage and the object in it.
+fn _create(d: s.Device, a: s.Accel, bytes: long, type_: int) -> str {
+	a.buffer = memory.make_buffer(d, bytes, STORED, false, a.mem)
+	if vk.is_null(a.buffer) { return type_==vk.ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR ? "Vulkan: TLAS allocation failed" : "out of GPU memory" }
+	let i = vk.new_AccelerationStructureCreateInfoKHR(s.scratch(d))
+	vk.AccelerationStructureCreateInfoKHR_buffer(i, a.buffer)
+	vk.AccelerationStructureCreateInfoKHR_size(i, bytes)
+	vk.AccelerationStructureCreateInfoKHR_type(i, type_)
+	if vk.CreateAccelerationStructureKHR(d.dev, i, vk.null(), d.w.out)!=vk.SUCCESS {
+		return "Vulkan: vkCreateAccelerationStructureKHR failed"
+	}
+	a.handle = vk.ptr_at(d.w.out, 0)
+	a.address = _accel_address(d, a.handle)
+	a.bytes = bytes
+	return ""
+}
+
+// ---- geometry of a bottom level
+
+// Row: flags, limit of bytes for the first build, number of geometries, then for each: vertex buffer, offset, stride, vertices, index
+// buffer, offset, indices, bytes of an index, opaque. C++ has checked the numbers and gives no geometries for wrong ones.
+const G_FIRST = 3
+const G_SIZE = 9
+
+fn _source(d: s.Device, id: int, end: long) -> bool {
+	return s.has_buffer(d, id)&&d.buffers[id-1].type_!=s.INDIRECT&&end>=0&&end<=d.buffers[id-1].size
+}
+
+fn _geometry(d: s.Device, row, list, ranges: ptr, i: int) -> str {
+	let at = G_FIRST+i*G_SIZE
+	let verts = s.int_at(row, at)
+	let stride = s.at(row, at+2)
+	let count = s.at(row, at+3)
+	let index = s.int_at(row, at+4)
+	let indices = s.at(row, at+6)
+	let width = s.at(row, at+7)
+	let from = s.at(row, at+1)
+	let index_from = s.at(row, at+5)
+	if from<0||index_from<0||!_source(d, verts, from+(count-1)*stride+12)||!_source(d, index, index_from+indices*width) {
+		return "Vulkan: BLAS geometry needs in-range Vertex/Index/Storage buffers"
+	}
+	let vertex_address = address(d, buffers.resolve(d, verts))
+	let index_address = address(d, buffers.resolve(d, index))
+	if vertex_address==0||index_address==0 { return "Vulkan: BLAS geometry buffer has no device address" }
+	let g = vk.at_AccelerationStructureGeometryKHR(list, i)
+	vk.AccelerationStructureGeometryKHR_geometryType(g, vk.GEOMETRY_TYPE_TRIANGLES_KHR)
+	let opaque = s.flag_at(row, at+8)
+	vk.AccelerationStructureGeometryKHR_flags(g, opaque ? vk.GEOMETRY_OPAQUE_BIT_KHR : vk.GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR)
+	let t = vk.AccelerationStructureGeometryDataKHR_triangles(vk.AccelerationStructureGeometryKHR_geometry(g))
+	vk.set_u32_at(t, 0, vk.STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR)
+	vk.AccelerationStructureGeometryTrianglesDataKHR_vertexFormat(t, vk.FORMAT_R32G32B32_SFLOAT)
+	s.put(vk.AccelerationStructureGeometryTrianglesDataKHR_vertexData(t), 0, vertex_address+from)
+	vk.AccelerationStructureGeometryTrianglesDataKHR_vertexStride(t, stride)
+	vk.AccelerationStructureGeometryTrianglesDataKHR_maxVertex(t, count-1)
+	vk.AccelerationStructureGeometryTrianglesDataKHR_indexType(t, width==2 ? vk.INDEX_TYPE_UINT16 : vk.INDEX_TYPE_UINT32)
+	s.put(vk.AccelerationStructureGeometryTrianglesDataKHR_indexData(t), 0, index_address+index_from)
+	vk.AccelerationStructureBuildRangeInfoKHR_primitiveCount(vk.at_AccelerationStructureBuildRangeInfoKHR(ranges, i), indices/3)
+	return ""
+}
+
+fn _geometries(d: s.Device, row, list, ranges: ptr, n: int) -> str {
+	for i in 0..n {
+		let wrong = _geometry(d, row, list, ranges, i)
+		if wrong!="" { return wrong }
+	}
+	return ""
+}
+
+fn _build(d: s.Device, type_: int, flags: long, n: int, list: ptr) -> ptr {
+	let b = vk.new_AccelerationStructureBuildGeometryInfoKHR(s.scratch(d))
+	vk.AccelerationStructureBuildGeometryInfoKHR_type(b, type_)
+	vk.AccelerationStructureBuildGeometryInfoKHR_flags(b, _flags(flags))
+	vk.AccelerationStructureBuildGeometryInfoKHR_mode(b, vk.BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR)
+	vk.AccelerationStructureBuildGeometryInfoKHR_geometryCount(b, long(n))
+	vk.AccelerationStructureBuildGeometryInfoKHR_pGeometries(b, list)
+	return b
+}
+
+fn _target(d: s.Device, build: ptr, a: s.Accel, scratch: ptr, refit: bool) {
+	if refit {
+		vk.AccelerationStructureBuildGeometryInfoKHR_mode(build, vk.BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR)
+		vk.AccelerationStructureBuildGeometryInfoKHR_srcAccelerationStructure(build, a.handle)
+	}
+	vk.AccelerationStructureBuildGeometryInfoKHR_dstAccelerationStructure(build, a.handle)
+	s.put(vk.AccelerationStructureBuildGeometryInfoKHR_scratchData(build), 0, _aligned(address(d, scratch), d.ray_align))
+}
+
+fn _sizes(d: s.Device, build, counts: ptr) -> ptr {
+	let z = vk.new_AccelerationStructureBuildSizesInfoKHR(s.scratch(d))
+	vk.GetAccelerationStructureBuildSizesKHR(d.dev, vk.ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, build, counts, z)
+	return z
+}
+
+const BUILD_STAGE: long = 33554432 // ACCELERATION_STRUCTURE_BUILD
+const READ: long = 2097152 // ACCELERATION_STRUCTURE_READ
+const WROTE: long = 4194304 // ACCELERATION_STRUCTURE_WRITE
+
+// Waits for the data of a build: `stages` besides copies and the CPU.
+fn _before(d: s.Device, stages, wrote: long) {
+	let from = vk.PIPELINE_STAGE_TRANSFER_BIT|vk.PIPELINE_STAGE_HOST_BIT|vk.PIPELINE_STAGE_COMPUTE_SHADER_BIT|BUILD_STAGE|stages
+	let access = vk.ACCESS_TRANSFER_WRITE_BIT|vk.ACCESS_HOST_WRITE_BIT|WROTE|wrote
+	memory.barrier(d, s.main_commands(d), from, access, BUILD_STAGE, READ|WROTE|vk.ACCESS_SHADER_READ_BIT)
+}
+
+// Lets later builds, compute and fragment shaders read it.
+fn _after(d: s.Device, more: long) {
+	let to = BUILD_STAGE|vk.PIPELINE_STAGE_COMPUTE_SHADER_BIT|vk.PIPELINE_STAGE_FRAGMENT_SHADER_BIT
+	memory.barrier(d, s.main_commands(d), BUILD_STAGE, WROTE, to, READ|more)
+}
+
+fn _encode(d: s.Device, build, ranges: ptr) {
+	vk.CmdBuildAccelerationStructuresKHR(s.main_commands(d), 1, build, vk.ptrs(s.scratch(d), [ranges]))
+}
+
+// ---- bottom levels
+
+fn _limit_ok(limit, storage, scratch, instances: long) -> bool {
+	return storage>0&&storage<=limit&&scratch<=limit-storage&&instances<=limit-storage-scratch
+}
+
+fn _query(d: s.Device) -> ptr {
+	let i = vk.new_QueryPoolCreateInfo(s.scratch(d))
+	vk.QueryPoolCreateInfo_queryType(i, vk.QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR)
+	vk.QueryPoolCreateInfo_queryCount(i, 1)
+	return vk.CreateQueryPool(d.dev, i, vk.null(), d.w.out)==vk.SUCCESS ? vk.ptr_at(d.w.out, 0) : vk.null()
+}
+
+fn create_bottom(d: s.Device, row: ptr) -> long {
+	if !_ready(d, "createBottomLevelAccel") { return 0 }
+	let flags = s.at(row, 0)
+	let limit = s.at(row, 1)
+	let n = s.int_at(row, 2)
+	let most = vk.get_PhysicalDeviceAccelerationStructurePropertiesKHR_maxGeometryCount(d.ray_props)
+	if n<1||most!=0&&long(n)>most {
+		_refuse(d, "Vulkan: invalid bottom-level acceleration structure description")
+		return 0
+	}
+	let m = s.scratch(d)
+	let list = vk.array_AccelerationStructureGeometryKHR(m, n)
+	let ranges = vk.array_AccelerationStructureBuildRangeInfoKHR(m, n)
+	let wrong = _geometries(d, row, list, ranges, n)
+	if wrong!="" {
+		_refuse(d, wrong)
+		return 0
+	}
+	let counts = vk.alloc(m, long(n)*4)
+	var triangles: long = 0
+	for i in 0..n {
+		let one = s.at(row, G_FIRST+i*G_SIZE+6)/3
+		vk.set_u32_at(counts, i, one)
+		triangles += one
+	}
+	let most_triangles = vk.get_PhysicalDeviceAccelerationStructurePropertiesKHR_maxPrimitiveCount(d.ray_props)
+	if most_triangles!=0&&triangles>most_triangles {
+		_refuse(d, "Vulkan: BLAS exceeds maxPrimitiveCount")
+		return 0
+	}
+	let build = _build(d, vk.ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, flags, n, list)
+	let z = _sizes(d, build, counts)
+	let bytes = vk.get_AccelerationStructureBuildSizesInfoKHR_accelerationStructureSize(z)
+	let scratch = vk.get_AccelerationStructureBuildSizesInfoKHR_buildScratchSize(z)
+	let charge = _doubled(scratch+d.ray_align, MEGABYTE)
+	if limit!=0&&(charge==0||!_limit_ok(limit, bytes, charge, 0)) {
+		_refuse(d, "Vulkan: BLAS initial build budget")
+		return 0
+	}
+	if bytes==0||!_more_scratch(d, scratch) {
+		_refuse(d, "Vulkan: BLAS storage/scratch allocation failed")
+		return 0
+	}
+	let place = _place(d, false, flags)
+	let a = d.accels[place]
+	let failed = _create(d, a, bytes, vk.ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR)
+	if failed!="" {
+		_give_up(d, place)
+		_refuse(d, failed)
+		return 0
+	}
+	a.query = flags&COMPACT!=0 ? _query(d) : vk.null()
+	_target(d, build, a, d.scratch_buffer, false)
+	let cb = s.main_commands(d)
+	if !vk.is_null(a.query) { vk.CmdResetQueryPool(cb, a.query, 0, 1) }
+	_before(d, 0, vk.ACCESS_SHADER_WRITE_BIT)
+	_encode(d, build, ranges)
+	_after(d, 0)
+	if !vk.is_null(a.query) {
+		let kind = vk.QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR
+		vk.CmdWriteAccelerationStructuresPropertiesKHR(cb, 1, vk.ptrs(m, [a.handle]), kind, a.query, 0)
+	}
+	_fit(a.counts, n)
+	for i in 0..n { a.counts[i] = vk.u32_at(counts, i) }
+	a.state = ENCODED
+	a.uncompacted = bytes
+	a.scratch_bytes = scratch
+	a.update_bytes = vk.get_AccelerationStructureBuildSizesInfoKHR_updateScratchSize(z)
+	a.primitives = triangles
+	a.serial = d.serial
+	if limit!=0 { a.first_bytes = bytes+charge }
+	a.live = true
+	_count(d, s.BOTTOM_BUILDS, 1)
+	_count(d, s.LIVE_BOTTOM, 1)
+	_count(d, s.ACCEL_BYTES, bytes)
+	return long(place+1)
+}
+
+fn _same_counts(row: ptr, counts: [long]) -> bool {
+	for i in 0..len(counts) {
+		if s.at(row, G_FIRST+i*G_SIZE+6)/3!=counts[i] { return false }
+	}
+	return true
+}
+
+fn refit_bottom(d: s.Device, id: int, row: ptr) -> bool {
+	if !_ready(d, "refitBottomLevelAccel") { return false }
+	let n = s.int_at(row, 2)
+	let ok = s.has_accel(d, id)&&n>0&&!d.accels[max(id, 1)-1].top&&d.accels[max(id, 1)-1].flags&UPDATE!=0
+	if !ok||d.accels[id-1].state==FAILED||n!=len(d.accels[id-1].counts) {
+		return _refuse(d, "Vulkan: BLAS refit needs an updatable BLAS and a description of the same shape")
+	}
+	let a = d.accels[id-1]
+	let m = s.scratch(d)
+	let list = vk.array_AccelerationStructureGeometryKHR(m, n)
+	let ranges = vk.array_AccelerationStructureBuildRangeInfoKHR(m, n)
+	let wrong = _geometries(d, row, list, ranges, n)
+	if wrong!="" { return _refuse(d, wrong) }
+	if !_same_counts(row, a.counts) { return _refuse(d, "Vulkan: BLAS refit primitive counts differ from the build") }
+	if !_more_scratch(d, max(1, a.update_bytes)) { return _refuse(d, "") }
+	let build = _build(d, vk.ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, a.flags, n, list)
+	_target(d, build, a, d.scratch_buffer, true)
+	_before(d, vk.PIPELINE_STAGE_FRAGMENT_SHADER_BIT, vk.ACCESS_SHADER_WRITE_BIT)
+	_encode(d, build, ranges)
+	_after(d, 0)
+	a.state = ENCODED
+	a.serial = d.serial
+	_count(d, s.BOTTOM_REFITS, 1)
+	return true
+}
+
+// A smaller copy in place of the object, when the frame of its build is done. False: not yet, or nothing to gain.
+fn compact(d: s.Device, id: int) -> bool {
+	if !d.rays||!s.has_accel(d, id)||!d.recording||d.in_pass||d.computing!=0 { return false }
+	let a = d.accels[id-1]
+	if a.top||vk.is_null(a.query)||a.flags&UPDATE!=0||a.state==COMPACTED||a.state==FAILED||a.serial>d.completed { return false }
+	let out = d.w.out
+	if vk.GetQueryPoolResults(d.dev, a.query, 0, 1, 8, out, 8, vk.QUERY_RESULT_64_BIT)!=vk.SUCCESS { return false }
+	let bytes = vk.u64_at(out, 0)
+	if bytes<=0 { return false }
+	if bytes>=a.bytes {
+		a.state = COMPACTED
+		memory.destroy(d, s.T_QUERIES, a.query)
+		a.query = vk.null()
+		return false
+	}
+	let place = _place(d, false, a.flags) // holds the old objects on their way out
+	let old = d.accels[place]
+	if _create(d, old, bytes, vk.ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR)!="" {
+		_give_up(d, place)
+		return false
+	}
+	let i = vk.new_CopyAccelerationStructureInfoKHR(s.scratch(d))
+	vk.CopyAccelerationStructureInfoKHR_src(i, a.handle)
+	vk.CopyAccelerationStructureInfoKHR_dst(i, old.handle)
+	vk.CopyAccelerationStructureInfoKHR_mode(i, vk.COPY_ACCELERATION_STRUCTURE_MODE_COMPACT_KHR)
+	let cb = s.main_commands(d)
+	memory.barrier(d, cb, BUILD_STAGE, WROTE, BUILD_STAGE, READ)
+	vk.CmdCopyAccelerationStructureKHR(cb, i)
+	_after(d, 0)
+	// TLAS builds and queries of the frames in flight may still read the big one
+	memory.later(d, s.T_ACCEL, a.handle)
+	memory.later_with(d, s.T_BUFFER, a.buffer, a.mem)
+	memory.later(d, s.T_QUERIES, a.query)
+	_count(d, s.ACCEL_BYTES, bytes-a.bytes)
+	a.handle = old.handle
+	a.buffer = old.buffer
+	s.move_memory(a.mem, old.mem)
+	a.address = old.address
+	a.query = vk.null()
+	a.bytes = bytes
+	a.state = COMPACTED
+	a.serial = d.serial
+	old.handle = vk.null()
+	old.buffer = vk.null()
+	push(d.free_accels, place)
+	_count(d, s.COMPACTIONS, 1)
+	return true
+}
+
+// ---- top levels
+
+fn _instances(d: s.Device, at: long) -> ptr {
+	let g = vk.new_AccelerationStructureGeometryKHR(s.scratch(d))
+	vk.AccelerationStructureGeometryKHR_geometryType(g, vk.GEOMETRY_TYPE_INSTANCES_KHR)
+	let i = vk.AccelerationStructureGeometryDataKHR_instances(vk.AccelerationStructureGeometryKHR_geometry(g))
+	vk.set_u32_at(i, 0, vk.STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR)
+	s.put(vk.AccelerationStructureGeometryInstancesDataKHR_data(i), 0, at)
+	return g
+}
+
+fn create_top(d: s.Device, most, flags, limit: long) -> long {
+	if !d.rays||!d.healthy {
+		s.fault(d, "Vulkan: device has no ray tracing")
+		return 0
+	}
+	let limit_count = vk.get_PhysicalDeviceAccelerationStructurePropertiesKHR_maxInstanceCount(d.ray_props)
+	let both = FAST_TRACE|FAST_BUILD
+	if most<1||limit_count!=0&&most>limit_count||limit!=0&&flags&(UPDATE|COMPACT)!=0||flags&both==both {
+		s.fault(d, "Vulkan: invalid top-level acceleration structure description")
+		return 0
+	}
+	let kept = flags&~COMPACT
+	let build = _build(d, vk.ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, kept, 1, _instances(d, 0))
+	let z = _sizes(d, build, vk.u32s(s.scratch(d), [most]))
+	let bytes = vk.get_AccelerationStructureBuildSizesInfoKHR_accelerationStructureSize(z)
+	let raw = max(vk.get_AccelerationStructureBuildSizesInfoKHR_buildScratchSize(z),
+		vk.get_AccelerationStructureBuildSizesInfoKHR_updateScratchSize(z))
+	let scratch = raw+d.ray_align
+	let ring = _doubled(most*PACKED, 4096)
+	if limit!=0&&(ring==0||!_limit_ok(limit, bytes, scratch, ring)) {
+		_refuse(d, "Vulkan: TLAS initial build budget")
+		return 0
+	}
+	let place = _place(d, true, kept)
+	let a = d.accels[place]
+	var wrong = _create(d, a, bytes, vk.ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR)
+	if wrong=="" {
+		a.scratch = memory.make_buffer(d, scratch, SCRATCH, false, a.scratch_mem)
+		if vk.is_null(a.scratch) { wrong = "Vulkan: TLAS allocation failed" }
+	}
+	if wrong!="" {
+		_give_up(d, place)
+		s.fault(d, wrong)
+		return 0
+	}
+	a.capacity = most
+	a.limit = limit
+	if limit!=0 { a.first_bytes = bytes+scratch+ring }
+	a.uncompacted = bytes
+	a.scratch_bytes = scratch
+	a.live = true
+	_count(d, s.LIVE_TOP, 1)
+	_count(d, s.ACCEL_BYTES, bytes)
+	_count(d, s.SCRATCH_BYTES, scratch)
+	return long(place+1)
+}
+
+// The address of the bottom level of an instance, or 0 if the instance is wrong.
+fn _instance_address(d: s.Device, p: ptr) -> long {
+	for i in 0..12 {
+		if vk.u32_at(p, i)&NOT_FINITE==NOT_FINITE { return 0 }
+	}
+	let flags = vk.u32_at(p, 13)>>8&0xFF
+	let id = int(vk.u32_at(p, 14))
+	if vk.u32_at(p, 12)>MOST_USER||flags&12==12||!s.has_accel(d, id) { return 0 }
+	let b = d.accels[id-1]
+	return b.top||b.state==EMPTY||b.state==FAILED ? 0 : b.address
+}
+
+fn _pack(to, from: ptr, at: long) {
+	vk.copy_mem(to, from, 48)
+	let more = vk.u32_at(from, 13)
+	vk.set_u32_at(to, 12, vk.u32_at(from, 12)|(more&0xFF)<<24)
+	vk.set_u32_at(to, 13, (more>>8&15)<<24)
+	s.put(to, 7, at)
+}
+
+// A buffer for the instances that no frame in flight reads: its place in the rings, or -1.
+fn _ring(d: s.Device, t: s.Accel, bytes: long) -> int {
+	var n = t.ring_count
+	for i in 0..t.ring_count {
+		let r = t.rings[i]
+		if r.serial<=d.completed&&r.serial!=d.serial {
+			n = i
+			break
+		}
+	}
+	if n==len(t.rings) { push(t.rings, s.Ring { buffer: vk.null(), mem: s.no_memory(), bytes: 0, serial: 0 }) }
+	t.ring_count = max(t.ring_count, n+1)
+	let r = t.rings[n]
+	if r.bytes<bytes {
+		memory.free_buffer(d, r.buffer, r.mem)
+		_count(d, s.INSTANCE_BYTES, -r.bytes)
+		r.bytes = 0
+		let size = _doubled(bytes, 4096)
+		let usage = vk.BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR|vk.BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT
+		r.buffer = memory.make_buffer(d, size, usage, true, r.mem)
+		if vk.is_null(r.buffer) { return -1 }
+		r.bytes = size
+		_count(d, s.INSTANCE_BYTES, size)
+	}
+	r.serial = d.serial
+	return n
+}
+
+// `instances`: an array of AccelInstance. A refit is made only where it is legal: the bottom levels of the build before.
+fn build_top(d: s.Device, id: int, instances: ptr, count: long, refit: bool) -> bool {
+	if !_ready(d, "buildTopLevelAccel") { return false }
+	if !s.has_accel(d, id)||!d.accels[id-1].top||count<0||count>d.accels[id-1].capacity||count>0&&vk.is_null(instances) {
+		return _refuse(d, "Vulkan: TLAS build exceeds capacity or handle is not a TLAS")
+	}
+	let t = d.accels[id-1]
+	if t.limit!=0 {
+		if t.attempted||refit||count!=t.capacity { return _refuse(d, "Vulkan: capped TLAS is single-build") }
+		t.attempted = true
+	}
+	let n = int(count)
+	var same = refit&&t.flags&UPDATE!=0&&t.built&&len(t.last)==n
+	for i in 0..n {
+		let at = _instance_address(d, c.offset(instances, long(i)*INSTANCE))
+		if at==0 { return _refuse(d, "Vulkan: TLAS instance references an invalid or unbuilt BLAS") }
+		same = same&&t.last[i]==at
+	}
+	let place = _ring(d, t, max(count*PACKED, 64))
+	if place<0 { return _refuse(d, "Vulkan: TLAS instance buffer allocation failed") }
+	let ring = t.rings[place]
+	_fit(t.last, n)
+	for i in 0..n {
+		let from = c.offset(instances, long(i)*INSTANCE)
+		let at = d.accels[int(vk.u32_at(from, 14))-1].address
+		_pack(c.offset(ring.mem.mapped, long(i)*PACKED), from, at)
+		t.last[i] = at
+	}
+	let build = _build(d, vk.ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, t.flags, 1, _instances(d, address(d, ring.buffer)))
+	_target(d, build, t, t.scratch, same)
+	let range = vk.new_AccelerationStructureBuildRangeInfoKHR(s.scratch(d))
+	vk.AccelerationStructureBuildRangeInfoKHR_primitiveCount(range, count)
+	_before(d, vk.PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0)
+	_encode(d, build, range)
+	_after(d, vk.ACCESS_SHADER_READ_BIT)
+	t.built = true
+	t.state = ENCODED
+	t.primitives = count
+	t.serial = d.serial
+	_count(d, same ? s.TOP_REFITS : s.TOP_BUILDS, 1)
+	return true
+}
+
+fn destroy(d: s.Device, id: int) {
+	if !s.has_accel(d, id) { return }
+	if d.compute_accel==id { d.compute_accel = 0 }
+	let a = d.accels[id-1]
+	_count(d, a.top ? s.LIVE_TOP : s.LIVE_BOTTOM, -1)
+	_count(d, s.ACCEL_BYTES, -a.bytes)
+	if a.top {
+		_count(d, s.SCRATCH_BYTES, -a.scratch_bytes)
+		for i in 0..a.ring_count { _count(d, s.INSTANCE_BYTES, -a.rings[i].bytes) }
+	}
+	_give_up(d, id-1)
+}
+
+// Row: top level, state, bytes, scratch bytes, bytes before compaction, triangles or instances, frame of the build, bytes of the
+// first build.
+fn info(d: s.Device, id: int, to: ptr) -> bool {
+	if !s.has_accel(d, id) { return false }
+	let a = d.accels[id-1]
+	s.put(to, 0, a.top ? 1 : 0)
+	s.put(to, 1, long(a.state==ENCODED&&a.serial<=d.completed ? BUILT : a.state))
+	s.put(to, 2, a.bytes)
+	s.put(to, 3, a.scratch_bytes)
+	s.put(to, 4, a.uncompacted)
+	s.put(to, 5, a.primitives)
+	s.put(to, 6, a.serial)
+	s.put(to, 7, a.first_bytes)
+	return true
+}
+
+fn stats(d: s.Device, to: ptr) {
+	for i in 0..len(d.ray_counts) { s.put(to, i, d.ray_counts[i]) }
+}
+
+fn bind(d: s.Device, slot, id: int) -> bool {
+	let on = s.has_compute(d, d.computing)&&d.computes[max(d.computing, 1)-1].rays
+	if !on||slot!=0||!s.has_accel(d, id)||!d.accels[id-1].top||!d.accels[id-1].built {
+		d.compute_valid = false
+		s.fault(d, "Vulkan: bindComputeAccel needs an active ray-query compute and a built TLAS (slot 0)")
+		return false
+	}
+	d.compute_accel = id
+	return true
+}

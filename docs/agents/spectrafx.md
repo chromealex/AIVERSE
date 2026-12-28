@@ -839,7 +839,7 @@ instructions, no allocations on particle update).
 `engine/fx/FxEffect.cpp`, compiled into each
 `ParticleSystem::Impl::EmitterRT`, and invoked on
 Spawn, Update, Death, Collision and Trigger hooks
-in `FxEmit.cpp`/`ParticleSystem.cpp`.
+in `fx_spawn.fdg`/`fx_step.fdg`.
 Eight custom float attributes belong to each
 *visual* particle, not to authoritative ECS.
 Graph-v2 `ParticleProgramModule` lowers to

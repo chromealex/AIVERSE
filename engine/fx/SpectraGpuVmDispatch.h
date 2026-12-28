@@ -54,17 +54,14 @@ public:
         // accepting such a program here would silently drop its semantics.
         for(uint32_t i=0;i<program.statementCount;++i) {
             const auto& st=program.statements[i];
-            if(st.target>=uint32_t(program::Field::Attribute0) &&
-               st.target<=uint32_t(program::Field::Attribute7)) {
+            if(st.target>=kAttribute0 && st.target<kParam0) {
                 reason_="standalone VmPass needs an attribute buffer for custom VM writes";
                 return false;
             }
         }
         for(uint32_t i=0;i<program.instructionCount;++i) {
             const auto& op=program.instructions[i];
-            if(op.opcode==uint32_t(program::Op::Read) &&
-               op.field>=uint32_t(program::Field::Attribute0) &&
-               op.field<=uint32_t(program::Field::Attribute7)) {
+            if(op.opcode==kRead && op.field>=kAttribute0 && op.field<kParam0) {
                 reason_="standalone VmPass needs an attribute buffer for custom VM reads";
                 return false;
             }

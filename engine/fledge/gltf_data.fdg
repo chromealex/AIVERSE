@@ -151,21 +151,21 @@ fn bytes_of(v: View) -> str {
 	return v.data[v.from..v.from+int(v.size)]
 }
 
-enum _Form { I8, U8, I16, U16, None, U32, F32 } // 5120 to 5126
+enum Form { I8, U8, I16, U16, None, U32, F32 } // 5120 to 5126
 
-fn _form(kind: int) -> _Form {
+fn form_of(kind: int) -> Form {
 	return match kind {
-		5120 => _Form.I8
-		5121 => _Form.U8
-		5122 => _Form.I16
-		5123 => _Form.U16
-		5125 => _Form.U32
-		5126 => _Form.F32
-		_ => _Form.None
+		5120 => Form.I8
+		5121 => Form.U8
+		5122 => Form.I16
+		5123 => Form.U16
+		5125 => Form.U32
+		5126 => Form.F32
+		_ => Form.None
 	}
 }
 
-fn _bytes(form: _Form) -> int {
+fn size_of(form: Form) -> int {
 	return match form {
 		I8 => 1
 		U8 => 1
@@ -175,7 +175,7 @@ fn _bytes(form: _Form) -> int {
 	}
 }
 
-fn _one(s: str, at: int, form: _Form, parts: bool) -> f64 {
+fn number_in(s: str, at: int, form: Form, parts: bool) -> f64 {
 	match form {
 		F32 => return encoding.from_f32_le(s, at)
 		U16 => {
@@ -213,7 +213,7 @@ fn _width(kind: str) -> int {
 struct Rows {
 	number: int
 	width, count: int // numbers in a row, rows
-	form: _Form
+	form: Form
 	parts: bool // whole numbers mean parts of 1
 	data: View?
 	at, stride: int
@@ -230,11 +230,11 @@ fn rows(f: File, i: int) -> Rows! {
 	let count = _size(a["count"])
 	if width==0||code<5120||code>5126 { fail($"accessor {i}: bad type") }
 	if count*width>=1073741824 { fail($"accessor {i} has too many numbers") }
-	let r = Rows { number: i, width: width, count: int(count), form: _form(code), parts: js.truth(a["normalized"]), data: none, at: 0, stride: 0, columns: false, some: a["sparse"] }
+	let r = Rows { number: i, width: width, count: int(count), form: form_of(code), parts: js.truth(a["normalized"]), data: none, at: 0, stride: 0, columns: false, some: a["sparse"] }
 	if js.has_key(a, "bufferView") {
 		let v = view(f, js.whole(a["bufferView"], -1))?
 		let from = _size(a["byteOffset"])
-		let one = _bytes(r.form)
+		let one = size_of(r.form)
 		r.columns = width==9&&one<=2
 		let row = r.columns ? one*12 : kind=="MAT2"&&one==1 ? 8 : width*one
 		let stride = v.stride>0 ? v.stride : long(row)
@@ -249,7 +249,7 @@ fn rows(f: File, i: int) -> Rows! {
 }
 
 fn _place(r: Rows, c: int) -> int {
-	let one = _bytes(r.form)
+	let one = size_of(r.form)
 	return r.columns ? (c/3*4+c%3)*one : c*one
 }
 
@@ -261,15 +261,15 @@ fn _others(f: File, r: Rows, put: fn(int, f64)) -> ! {
 	let what = r.some["values"]
 	let a = view(f, js.whole(which["bufferView"], -1))?
 	let b = view(f, js.whole(what["bufferView"], -1))?
-	let form = _form(js.whole(which["componentType"], 5125))
+	let form = form_of(js.whole(which["componentType"], 5125))
 	let from = _size(which["byteOffset"])
 	let values = _size(what["byteOffset"])
-	let one = _bytes(r.form)
-	if from+count*_bytes(form)>a.size||values+count*r.width*one>b.size { fail($"accessor {r.number}: sparse data out of range") }
+	let one = size_of(r.form)
+	if from+count*size_of(form)>a.size||values+count*r.width*one>b.size { fail($"accessor {r.number}: sparse data out of range") }
 	for k in 0..int(count) {
-		let row = _one(a.data, a.from+int(from)+k*_bytes(form), form, false)
+		let row = number_in(a.data, a.from+int(from)+k*size_of(form), form, false)
 		if !(row>=0.0&&row<f64(r.count)) { continue }
-		for c in 0..r.width { put(int(row)*r.width+c, _one(b.data, b.from+int(values)+(k*r.width+c)*one, r.form, r.parts)) }
+		for c in 0..r.width { put(int(row)*r.width+c, number_in(b.data, b.from+int(values)+(k*r.width+c)*one, r.form, r.parts)) }
 	}
 }
 
@@ -277,7 +277,7 @@ fn numbers(f: File, r: Rows) -> [f32]! {
 	let out: [f32] = array(r.count*r.width, 0.0)
 	if let v = r.data {
 		let s = v.data
-		if r.form==_Form.F32 {
+		if r.form==Form.F32 {
 			let together = r.stride==r.width*4 // all of it as one row
 			let width = together ? r.count*r.width : r.width
 			let stride = r.stride
@@ -289,7 +289,7 @@ fn numbers(f: File, r: Rows) -> [f32]! {
 				row += stride
 			}
 		} else {
-			for i in 0..r.count { for c in 0..r.width { out[i*r.width+c] = f32(_one(s, r.at+i*r.stride+_place(r, c), r.form, r.parts)) } }
+			for i in 0..r.count { for c in 0..r.width { out[i*r.width+c] = f32(number_in(s, r.at+i*r.stride+_place(r, c), r.form, r.parts)) } }
 		}
 	}
 	_others(f, r, (i, x) => _set(out, i, x))?
@@ -323,7 +323,7 @@ fn _four(x, y, z, w: f32) -> vec4 {
 // Calls `put` for the first `most` rows of `width` numbers: with the row and its numbers, 0 for those that are not there.
 fn each(f: File, i, width: int, what: str, most: int, put: fn(int, vec4)) -> ! {
 	let r = rows(f, i)?
-	if r.form==_Form.F32&&r.width==width&&!js.is_object(r.some) {
+	if r.form==Form.F32&&r.width==width&&!js.is_object(r.some) {
 		if let v = r.data {
 			for k in 0..min(most, r.count) {
 				let at = r.at+k*r.stride
@@ -346,14 +346,14 @@ fn wholes(f: File, i, width: int, what: str) -> [int]! {
 	let out: [int] = array(r.count*r.width, 0)
 	if let v = r.data {
 		let s = v.data
-		if r.form==_Form.U16&&!r.parts&&!r.columns {
+		if r.form==Form.U16&&!r.parts&&!r.columns {
 			for k in 0..r.count {
 				for c in 0..r.width {
 					let at = r.at+k*r.stride+c*2
 					out[k*r.width+c] = s[at]|s[at+1]<<8
 				}
 			}
-		} else if r.form==_Form.U32 {
+		} else if r.form==Form.U32 {
 			let together = r.stride==r.width*4
 			let width = together ? r.count*r.width : r.width
 			let stride = r.stride
@@ -365,7 +365,7 @@ fn wholes(f: File, i, width: int, what: str) -> [int]! {
 				row += stride
 			}
 		} else {
-			for k in 0..r.count { for c in 0..r.width { out[k*r.width+c] = js.integer(_one(s, r.at+k*r.stride+_place(r, c), r.form, r.parts)) } }
+			for k in 0..r.count { for c in 0..r.width { out[k*r.width+c] = js.integer(number_in(s, r.at+k*r.stride+_place(r, c), r.form, r.parts)) } }
 		}
 	}
 	_others(f, r, (i, x) => _set_whole(out, i, x))?
