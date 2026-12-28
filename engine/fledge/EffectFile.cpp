@@ -13,27 +13,27 @@ struct Reading {
     const uint8_t* end;
     std::vector<EffectLink> links;
 
-    void raw(void* to, size_t size) {
+    void bytes(void* to, size_t size) {
         if (size > size_t(end - at)) throw std::runtime_error("effect: the binary form has another layout");
         if (size) std::memcpy(to, at, size);
         at += size;
     }
     void count(auto& list) {
         uint32_t n = 0;
-        raw(&n, 4);
+        bytes(&n, 4);
         if (n > size_t(end - at)) throw std::runtime_error("effect: the binary form has another layout");
         list.resize(n);
     }
     void enumeration(auto& v) {
         int32_t n = 0;
-        raw(&n, 4);
+        bytes(&n, 4);
         v = static_cast<std::remove_reference_t<decltype(v)>>(n);
     }
     void link() {
         EffectLink l{};
-        raw(&l.index, 4);
-        raw(&l.inputs, 1);
-        raw(&l.compiled, 1);
+        bytes(&l.index, 4);
+        bytes(&l.inputs, 1);
+        bytes(&l.compiled, 1);
         links.push_back(l);
     }
 };
@@ -42,21 +42,21 @@ struct Writing {
     std::vector<uint8_t> bytes;
     bool distances;
 
-    void raw(const void* from, size_t size) {
+    void bytes(const void* from, size_t size) {
         const auto* b = static_cast<const uint8_t*>(from);
         bytes.insert(bytes.end(), b, b + size);
     }
     void count(const auto& list) {
         const uint32_t n = uint32_t(list.size());
-        raw(&n, 4);
+        bytes(&n, 4);
     }
     void enumeration(auto& v) {
         const int32_t n = int32_t(v);
-        raw(&n, 4);
+        bytes(&n, 4);
     }
     void link() {
         const uint8_t none[6] = {};
-        raw(none, 6);
+        bytes(none, 6);
     }
 };
 
@@ -127,14 +127,14 @@ void fields(auto& a, AnimatedModelEffect& m) { pass(a, m.source, m.clip, m.durat
 void fields(auto& a, EffectDef& e) { pass(a, e.emitters, e.forceFields, e.model); }
 
 template <class A, class T> void one(A& a, T& v) {
-    if constexpr (kFlat<T> || std::is_same_v<T, bool>) a.raw(&v, sizeof(T));
+    if constexpr (kFlat<T> || std::is_same_v<T, bool>) a.bytes(&v, sizeof(T));
     else if constexpr (std::is_enum_v<T>) a.enumeration(v);
     else if constexpr (std::is_same_v<T, std::string>) {
         a.count(v);
-        a.raw(v.data(), v.size());
+        a.bytes(v.data(), v.size());
     } else if constexpr (requires { typename T::value_type; }) {
         a.count(v);
-        if constexpr (kFlat<typename T::value_type>) a.raw(v.data(), v.size() * sizeof(typename T::value_type));
+        if constexpr (kFlat<typename T::value_type>) a.bytes(v.data(), v.size() * sizeof(typename T::value_type));
         else for (auto& item : v) one(a, item);
     } else fields(a, v);
 }
