@@ -3,12 +3,13 @@
 
 use math
 use road_mesh
+use vectors
 use road_strips
 
 const TURN: f32 = 6.2832
 
 // A crack along `points`. Each piece shows another stretch of its picture, so it opens, closes and breaks off on the way.
-fn crack(m: road_mesh.Mesh, points: [road_mesh.Vec], half, start: f32) {
+fn crack(m: road_mesh.Mesh, points: [vectors.Vec], half, start: f32) {
 	let white: long = 0xffffffff
 	var part = road_mesh.seed(int(math.round(start*1000.0)), 1, 0)
 	for i in 0..len(points)-1 {
@@ -18,7 +19,7 @@ fn crack(m: road_mesh.Mesh, points: [road_mesh.Vec], half, start: f32) {
 		let z = b.z-a.z
 		let long = road_mesh.flat_length(x, z)
 		if long<0.00001 { continue }
-		let n = road_mesh.vec(-z/long*half, 0.0, x/long*half)
+		let n = vectors.vec(-z/long*half, 0.0, x/long*half)
 		let span = min(0.9, long*m.tile)
 		let near = 0.005+(0.99-span)*road_mesh.chance(part, 77)
 		part += 1
@@ -27,18 +28,18 @@ fn crack(m: road_mesh.Mesh, points: [road_mesh.Vec], half, start: f32) {
 }
 
 // A darker or lighter rectangle of newer asphalt.
-fn patch(m: road_mesh.Mesh, a, b, c, d: road_mesh.Vec, tone: f32) {
+fn patch(m: road_mesh.Mesh, a, b, c, d: vectors.Vec, tone: f32) {
 	let v = long(math.round(255.0*tone))
 	_scrap(m, road_mesh.SLOT_PATCH, a, b, c, d, 0.0014, 0.004, 0.996, v|v<<8|v<<16|0xff000000)
 }
 
-fn _scrap(m: road_mesh.Mesh, slot: int, a, b, c, d: road_mesh.Vec, lift, far, near: f32, color: long) {
+fn _scrap(m: road_mesh.Mesh, slot: int, a, b, c, d: vectors.Vec, lift, far, near: f32, color: long) {
 	let u0 = road_mesh.slot(slot, false, 0.0004)
 	let u1 = road_mesh.slot(slot, true, 0.0004)
 	road_mesh.ribbon(m.verges, a, b, c, d, lift, u0, u1, far, near, color, color)
 }
 
-fn puddle(m: road_mesh.Mesh, c: road_mesh.Vec, x, z, long, wide, from: f32, dirt: bool) {
+fn puddle(m: road_mesh.Mesh, c: vectors.Vec, x, z, long, wide, from: f32, dirt: bool) {
 	for v in [c.x, c.y, c.z, x, z, long, wide, from, dirt ? 1.0 : 0.0] { push(m.puddles, v) }
 }
 
@@ -117,7 +118,7 @@ fn _whole(t: _Wear, s: f32) -> bool {
 	return road_mesh.sample(w.m, w.r, s).e>=-0.5
 }
 
-fn _spot(t: _Wear, s, off: f32) -> road_mesh.Vec {
+fn _spot(t: _Wear, s, off: f32) -> vectors.Vec {
 	let w = t.w
 	return road_mesh.at(w.m, road_mesh.sample(w.m, w.r, math.clamp(s, w.from, w.to)), off, 0.0)
 }
@@ -192,7 +193,7 @@ fn _edge_cracks(t: _Wear, from: int) -> int {
 			let bay = road_mesh.bay_wide(w.r, dir, s)>0.0||road_mesh.bay_wide(w.r, dir, s+long)>0.0
 			if !bay&&_whole(t, s)&&_whole(t, s+long) {
 				let inside = (0.25+0.35*_luck(t, 500+n))*t.metre
-				let points: [road_mesh.Vec] = []
+				let points: [vectors.Vec] = []
 				let parts = max(2, int(long/(0.5*t.metre)))
 				for i in 0..parts+1 {
 					let sway = (road_mesh.chance(t.id*31+u64(n), i)-0.5)*0.12*t.metre
@@ -214,7 +215,7 @@ fn _cross_cracks(t: _Wear, from: int) -> int {
 	var s = w.from+(10.0+30.0*_luck(t, 700))*t.every
 	while s<w.to {
 		if _whole(t, s) {
-			let points: [road_mesh.Vec] = []
+			let points: [vectors.Vec] = []
 			let a = t.left+0.2*t.metre
 			let b = t.right-0.2*t.metre
 			let parts = max(2, int((b-a)/(0.4*t.metre)))

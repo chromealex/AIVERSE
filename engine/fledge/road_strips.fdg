@@ -3,6 +3,7 @@
 
 use math
 use road_mesh
+use vectors
 use road_net
 
 // A road that is being made. `left` and `right` are as seen along it, whichever way its kind goes.
@@ -279,13 +280,13 @@ fn _band(p: _Piece, q, r: _Rim) {
 	if drives&&k.driven&&min(p.a.e, p.b.e)>-0.5&&r.high<=0.0001&&q.high<=0.0001 {
 		road_mesh.wet(m, pb0, pb1, pa1, pa0, road_mesh.unpaved(k))
 	}
-	let up = road_mesh.up(1.0)
+	let up = vectors.up(1.0)
 	if r.mat>=road_mesh.PAINTED {
 		let along = m.cell/road_mesh.PAINT_LONG
-		let ta0 = road_mesh.uv(_paint_u(p, a0, _beside_bay(w, q, p.sa), p.sa), p.sa*along)
-		let ta1 = road_mesh.uv(_paint_u(p, a1, _beside_bay(w, r, p.sa), p.sa), p.sa*along)
-		let tb1 = road_mesh.uv(_paint_u(p, b1, _beside_bay(w, r, p.sb), p.sb), p.sb*along)
-		let tb0 = road_mesh.uv(_paint_u(p, b0, _beside_bay(w, q, p.sb), p.sb), p.sb*along)
+		let ta0 = vectors.uv(_paint_u(p, a0, _beside_bay(w, q, p.sa), p.sa), p.sa*along)
+		let ta1 = vectors.uv(_paint_u(p, a1, _beside_bay(w, r, p.sa), p.sa), p.sa*along)
+		let tb1 = vectors.uv(_paint_u(p, b1, _beside_bay(w, r, p.sb), p.sb), p.sb*along)
+		let tb0 = vectors.uv(_paint_u(p, b0, _beside_bay(w, q, p.sb), p.sb), p.sb*along)
 		road_mesh.quad(m, r.mat, pa0, pa1, pb1, pb0, ta0, ta1, tb1, tb0, up)
 		return
 	}
@@ -294,10 +295,10 @@ fn _band(p: _Piece, q, r: _Rim) {
 		return
 	}
 	let tile = m.tile*0.25
-	let ta0 = road_mesh.uv(a0*tile, p.sa*tile)
-	let ta1 = road_mesh.uv(a1*tile, p.sa*tile)
-	let tb1 = road_mesh.uv(a1*tile, p.sb*tile)
-	let tb0 = road_mesh.uv(a0*tile, p.sb*tile)
+	let ta0 = vectors.uv(a0*tile, p.sa*tile)
+	let ta1 = vectors.uv(a1*tile, p.sa*tile)
+	let tb1 = vectors.uv(a1*tile, p.sb*tile)
+	let tb0 = vectors.uv(a0*tile, p.sb*tile)
 	road_mesh.quad(m, r.mat, pa0, pa1, pb1, pb0, ta0, ta1, tb1, tb0, up)
 }
 
@@ -387,7 +388,7 @@ fn _broken(p: _Piece) {
 }
 
 // Inside what another road cuts out.
-fn _in_cut(m: road_mesh.Mesh, own: int, q: road_mesh.Vec) -> bool {
+fn _in_cut(m: road_mesh.Mesh, own: int, q: vectors.Vec) -> bool {
 	for c in m.cuts {
 		if c.edge==own { continue }
 		let o = c.outline
@@ -418,7 +419,7 @@ fn _clipped(p: _Piece, dir: int) {
 	let step = (outer-inner)/f32(n)
 	let sign = f32(dir)
 	let mid = (p.a.c+p.b.c)*0.5
-	let aside = road_mesh.unit(p.a.n+p.b.n)*sign
+	let aside = vectors.unit(p.a.n+p.b.n)*sign
 	var k = 0
 	while k<n {
 		var e = k
@@ -462,10 +463,10 @@ const _FENCE = 3
 const _WALL = 4
 const _GREEN = 5
 
-fn _barrier_quad(m: road_mesh.Mesh, mat: int, a0, a1, b1, b0, out: road_mesh.Vec) {
-	let t0 = road_mesh.uv(0.0, 0.0)
-	let t3 = road_mesh.uv(1.0, 0.0)
-	road_mesh.quad(m, mat, a0, a1, b1, b0, t0, road_mesh.uv(0.0, 1.0), road_mesh.uv(1.0, 1.0), t3, out)
+fn _barrier_quad(m: road_mesh.Mesh, mat: int, a0, a1, b1, b0, out: vectors.Vec) {
+	let t0 = vectors.uv(0.0, 0.0)
+	let t3 = vectors.uv(1.0, 0.0)
+	road_mesh.quad(m, mat, a0, a1, b1, b0, t0, vectors.uv(0.0, 1.0), vectors.uv(1.0, 1.0), t3, out)
 }
 
 // A post stands in the pieces where `every` metres are full.
@@ -495,7 +496,7 @@ fn _barrier(p: _Piece, kind: int, off, base, out, given: f32) {
 		if _post_here(p, 2.0) {
 			let c = road_mesh.at(m, p.a, o+0.04*sign, base+high*0.5)
 			let thick = 0.08*m.metre
-			road_mesh.box(m, road_mesh.METAL, c, p.a.t*thick, road_mesh.up(high*0.5*m.metre), p.a.n*thick)
+			road_mesh.box(m, road_mesh.METAL, c, p.a.t*thick, vectors.up(high*0.5*m.metre), p.a.n*thick)
 		}
 	} else if kind==_BLOCKS {
 		// a wide foot and a narrow top
@@ -512,7 +513,7 @@ fn _barrier(p: _Piece, kind: int, off, base, out, given: f32) {
 			let b1 = road_mesh.at(m, p.b, offs[i], base+h1)
 			let b0 = road_mesh.at(m, p.b, offs[i-1], base+h0)
 			let turn: f32 = i==1 ? -1.0 : 1.0
-			_barrier_quad(m, road_mesh.CONCRETE, a0, a1, b1, b0, i==2 ? road_mesh.up(1.0) : p.a.n*turn)
+			_barrier_quad(m, road_mesh.CONCRETE, a0, a1, b1, b0, i==2 ? vectors.up(1.0) : p.a.n*turn)
 		}
 	} else {
 		let high: f32 = given>0.0 ? given : kind==_WALL ? 2.2 : kind==_GREEN ? 1.2 : 1.6
@@ -532,11 +533,11 @@ fn _barrier(p: _Piece, kind: int, off, base, out, given: f32) {
 		let a1 = road_mesh.at(m, p.a, c+half, base+high)
 		let b1 = road_mesh.at(m, p.b, c+half, base+high)
 		let b0 = road_mesh.at(m, p.b, c-half, base+high)
-		road_mesh.sheet(m, mat, a0, a1, b1, b0, road_mesh.up(1.0))
+		road_mesh.sheet(m, mat, a0, a1, b1, b0, vectors.up(1.0))
 		if kind==_FENCE&&_post_here(p, 2.5) {
 			let post = 0.05*m.metre
 			let mid = road_mesh.at(m, p.a, c, base+high*0.5)
-			road_mesh.box(m, road_mesh.METAL, mid, p.a.t*post, road_mesh.up(high*0.5*m.metre), p.a.n*post)
+			road_mesh.box(m, road_mesh.METAL, mid, p.a.t*post, vectors.up(high*0.5*m.metre), p.a.n*post)
 		}
 	}
 	m.bare = was
@@ -564,11 +565,11 @@ fn _under(p: _Piece) {
 		let va = p.sa*m.tile
 		let vb = p.sb*m.tile
 		let sign: f32 = right ? 1.0 : -1.0
-		let ua = road_mesh.uv(0.0, va)
-		let ub = road_mesh.uv(0.0, vb)
-		let under_b = road_mesh.vec(tb.x, yb, tb.z)
-		let under_a = road_mesh.vec(ta.x, ya, ta.z)
-		road_mesh.quad(m, mat, ta, tb, under_b, under_a, ua, ub, road_mesh.uv(1.0, vb), road_mesh.uv(1.0, va), p.a.n*sign)
+		let ua = vectors.uv(0.0, va)
+		let ub = vectors.uv(0.0, vb)
+		let under_b = vectors.vec(tb.x, yb, tb.z)
+		let under_a = vectors.vec(ta.x, ya, ta.z)
+		road_mesh.quad(m, mat, ta, tb, under_b, under_a, ua, ub, vectors.uv(1.0, vb), vectors.uv(1.0, va), p.a.n*sign)
 		let s = right ? w.right : w.left
 		if bridge&&s.barrier==0 { _barrier(p, _BLOCKS, edge.off, edge.high, sign, 0.0) }
 	}
@@ -579,11 +580,11 @@ fn _under(p: _Piece) {
 		let b1 = road_mesh.at(m, p.b, high.off, 0.0)
 		let ya = p.a.c.y-deep
 		let yb = p.b.c.y-deep
-		let under_a0 = road_mesh.vec(a0.x, ya, a0.z)
-		let under_a1 = road_mesh.vec(a1.x, ya, a1.z)
-		let under_b0 = road_mesh.vec(b0.x, yb, b0.z)
-		let under_b1 = road_mesh.vec(b1.x, yb, b1.z)
-		road_mesh.sheet(m, road_mesh.BRIDGE, under_a0, under_a1, under_b1, under_b0, road_mesh.up(-1.0))
+		let under_a0 = vectors.vec(a0.x, ya, a0.z)
+		let under_a1 = vectors.vec(a1.x, ya, a1.z)
+		let under_b0 = vectors.vec(b0.x, yb, b0.z)
+		let under_b1 = vectors.vec(b1.x, yb, b1.z)
+		road_mesh.sheet(m, road_mesh.BRIDGE, under_a0, under_a1, under_b1, under_b0, vectors.up(-1.0))
 	}
 }
 
@@ -599,7 +600,7 @@ fn _entrance(w: Way, d: road_net.PlacedEntrance[f32]) {
 	let lip = s.high*0.12+0.006
 	let mat = road_mesh.paint(m, -2, int(math.round(across*1000.0)))
 	let along = m.cell/road_mesh.PAINT_LONG
-	let up = road_mesh.up(1.0)
+	let up = vectors.up(1.0)
 	for k in 0..4 {
 		let x0 = across*f32(k)/4.0
 		let x1 = across*f32(k+1)/4.0
@@ -617,7 +618,7 @@ fn _entrance(w: Way, d: road_net.PlacedEntrance[f32]) {
 			let u1 = (across+x1)/(3.0*across)
 			let v0 = (rows[i]-first)*along
 			let v1 = (rows[i+1]-first)*along
-			road_mesh.quad(m, mat, a0, a1, b1, b0, road_mesh.uv(u0, v0), road_mesh.uv(u0, v1), road_mesh.uv(u1, v1), road_mesh.uv(u1, v0), up)
+			road_mesh.quad(m, mat, a0, a1, b1, b0, vectors.uv(u0, v0), vectors.uv(u0, v1), vectors.uv(u1, v1), vectors.uv(u1, v0), up)
 			road_mesh.wet(m, a0, a1, b1, b0, false)
 		}
 	}
@@ -640,7 +641,7 @@ fn _entrance(w: Way, d: road_net.PlacedEntrance[f32]) {
 			let ta = road_mesh.curb_uv(m, from, 0.0)
 			let tb = road_mesh.curb_uv(m, to, 0.0)
 			road_mesh.quad(m, road_mesh.CURB, i0, i1, e1, e0, ta, tb, road_mesh.curb_uv(m, to, 0.15), road_mesh.curb_uv(m, from, 0.15), up)
-			let out = road_mesh.unit(i0-e0)
+			let out = vectors.unit(i0-e0)
 			road_mesh.quad(m, road_mesh.CURB, b0, b1, i1, i0, ta, tb, road_mesh.curb_uv(m, to, 0.1), road_mesh.curb_uv(m, from, 0.1), out)
 		}
 	}
@@ -709,12 +710,12 @@ fn pillars(w: Way) {
 			let half = (top-bottom)*0.5
 			let wide = (left+right)*0.5
 			let mid = p.c+p.n*((right-left)*0.5)
-			let beam = road_mesh.vec(mid.x, top-0.5*m.metre, mid.z)
-			road_mesh.box(m, road_mesh.BRIDGE, beam, p.n*(wide*0.95), road_mesh.up(0.5*m.metre), p.t*(0.7*m.metre))
+			let beam = vectors.vec(mid.x, top-0.5*m.metre, mid.z)
+			road_mesh.box(m, road_mesh.BRIDGE, beam, p.n*(wide*0.95), vectors.up(0.5*m.metre), p.t*(0.7*m.metre))
 			let thick = 0.6*m.metre
 			for off in wide>2.0 ? [-left*0.55, right*0.55] : [(right-left)*0.5] {
 				let c = p.c+p.n*off
-				road_mesh.box(m, road_mesh.BRIDGE, road_mesh.vec(c.x, bottom+half, c.z), p.n*thick, road_mesh.up(half), p.t*thick)
+				road_mesh.box(m, road_mesh.BRIDGE, vectors.vec(c.x, bottom+half, c.z), p.n*thick, vectors.up(half), p.t*thick)
 			}
 		}
 	}
@@ -736,20 +737,20 @@ fn _generated(w: Way, a, b: f32) {
 	let shift = (w.right.steps[2]-w.left.steps[2])*0.5
 	var i = 3
 	while i+25<=len(list) {
-		let places: [road_mesh.Vec] = []
-		var out = road_mesh.up(0.0)
+		let places: [vectors.Vec] = []
+		var out = vectors.up(0.0)
 		for c in 0..3 {
 			let at = i+1+c*8
 			let along = list[at]*long/list[2]
 			let within = math.clamp(along, 0.0, long)
 			let p = road_mesh.sample(m, w.r, a+within*m.metre)
 			let q = p.c+p.t*((along-within)*m.metre)+p.n*((list[at+2]-list[1]*0.5)*m.metre+shift)
-			push(places, road_mesh.vec(q.x, q.y+(list[at+1]-list[0])*m.metre, q.z))
-			out = out+p.t*list[at+3]+road_mesh.up(list[at+4])+p.n*list[at+5]
+			push(places, vectors.vec(q.x, q.y+(list[at+1]-list[0])*m.metre, q.z))
+			out = out+p.t*list[at+3]+vectors.up(list[at+4])+p.n*list[at+5]
 		}
-		let ta = road_mesh.uv(list[i+7], list[i+8])
-		let tb = road_mesh.uv(list[i+15], list[i+16])
-		let tc = road_mesh.uv(list[i+23], list[i+24])
+		let ta = vectors.uv(list[i+7], list[i+8])
+		let tb = vectors.uv(list[i+15], list[i+16])
+		let tc = vectors.uv(list[i+23], list[i+24])
 		road_mesh.triangle(m, int(list[i]), places[0], places[1], places[2], ta, tb, tc, out)
 		i += 25
 	}
@@ -771,12 +772,12 @@ fn portals(w: Way) {
 			let thick = p.t*(0.8*m.metre)
 			for off in [-left-0.5*m.metre, right+0.5*m.metre] {
 				let c = p.c+p.n*off
-				let mid = road_mesh.vec(c.x, p.c.y+high*0.5, c.z)
-				road_mesh.box(m, road_mesh.CONCRETE, mid, p.n*(0.5*m.metre), road_mesh.up(high*0.5+edge), thick)
+				let mid = vectors.vec(c.x, p.c.y+high*0.5, c.z)
+				road_mesh.box(m, road_mesh.CONCRETE, mid, p.n*(0.5*m.metre), vectors.up(high*0.5+edge), thick)
 			}
 			let c = p.c+p.n*((right-left)*0.5)
-			let mid = road_mesh.vec(c.x, p.c.y+high+edge, c.z)
-			road_mesh.box(m, road_mesh.CONCRETE, mid, p.n*((left+right)*0.5+m.metre), road_mesh.up(edge), thick)
+			let mid = vectors.vec(c.x, p.c.y+high+edge, c.z)
+			road_mesh.box(m, road_mesh.CONCRETE, mid, p.n*((left+right)*0.5+m.metre), vectors.up(edge), thick)
 		}
 	}
 }

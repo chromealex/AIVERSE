@@ -2,7 +2,9 @@
 
 use crowd_rules
 use grid_ways
+use light_bake
 use pack_file
+use ray_tree
 use real
 use road_model
 use road_net
@@ -14,6 +16,7 @@ use space_ways
 use spatial
 use spatial/kd
 use sphere_ways
+use vectors
 
 // RGBA of the tile of a material of the roads.
 @export(nemi_fdg_road_tile) fn road_tile(mat, size: int) -> [u8] {
@@ -335,4 +338,73 @@ fn _silent(issue: str) {}
 
 @export(nemi_fdg_pack_report) fn pack_report(paths: [str], entries: [pack_file.PackEntry], copies: [u8], packed: long, top: int) -> str {
 	return pack_file.report(paths, entries, copies, packed, top)
+}
+
+// Triangles for rays: ray_tree.fdg. Puts `tris` in the order of the leaves.
+@export(nemi_fdg_ray_tree) fn ray_nodes(tris: [ray_tree.RayTri]) -> [ray_tree.RayNode] {
+	return ray_tree.build(tris)
+}
+
+@export(nemi_fdg_ray_trace) fn ray_trace(nodes: [ray_tree.RayNode], tris: [ray_tree.RayTri], from, way: vectors.Vec, least, most: f32, any: bool) -> ray_tree.RayHit {
+	return ray_tree.trace(nodes, tris, ray_tree.Solid { unused: true }, from, way, least, most, any, array(ray_tree.DEEP, 0))
+}
+
+// Baked light: light_bake.fdg. `work` has one.
+@export(nemi_fdg_bake_triangles) fn bake_triangles(points, normals: [vectors.Vec], uvs: [vectors.Uv], colors: [u32], index: [int], matters, names: [u16], count, instance: int, world, inverse: [f32], wrong: [int]) -> [light_bake.BakeTri] {
+	return light_bake.triangles(points, normals, uvs, colors, index, matters, names, count, instance, world, inverse, wrong)
+}
+
+@export(nemi_fdg_bake_side) fn bake_side(points: [vectors.Vec], uvs: [vectors.Uv], index: [int], world: [f32]) -> f64 {
+	return light_bake.side(points, uvs, index, world)
+}
+
+@export(nemi_fdg_bake_pack) fn bake_pack(regions: [light_bake.BakeRegion], page_size, pad: int) -> [int] {
+	return light_bake.pack(regions, page_size, pad)
+}
+
+@export(nemi_fdg_bake_draw) fn bake_draw(texels: [light_bake.BakeTexel], width: int, regions: [light_bake.BakeRegion], id, pad: int, points, normals: [vectors.Vec], uvs: [vectors.Uv], index: [int], world, inverse: [f32]) {
+	light_bake.draw(texels, width, id, regions[id], pad, points, normals, uvs, index, world, inverse)
+}
+
+@export(nemi_fdg_bake_light) fn bake_light(work: [light_bake.BakeWork], nodes: [ray_tree.RayNode], corners: [ray_tree.RayTri], tris: [light_bake.BakeTri], matters: [light_bake.BakeMatter], pixels: [u32], lamps: [light_bake.BakeLamp], page: int, texels: [light_bake.BakeTexel], out: [light_bake.BakeLit], from, end: int) {
+	light_bake.light(light_bake.scene(work[0], nodes, corners, tris, matters, pixels, lamps), page, texels, out, from, end)
+}
+
+// Smooths the light of a page if `texel`, its size in the world, is not 0, and fills what has none.
+@export(nemi_fdg_bake_finish) fn bake_finish(lit: [light_bake.BakeLit], texels: [light_bake.BakeTexel], width, page, pad: int, regions: [light_bake.BakeRegion], texel: f32) {
+	if texel>0.0 { light_bake.smooth(lit, texels, width, texel) }
+	light_bake.spread(lit, width, page, pad, regions)
+}
+
+@export(nemi_fdg_bake_pictures) fn bake_pictures(lit: [light_bake.BakeLit], most: f32, ways: bool) -> [u8] {
+	return light_bake.pictures(lit, most, ways)
+}
+
+@export(nemi_fdg_bake_rgbm) fn bake_rgbm(c: vectors.Vec, most: f32) -> [u8] {
+	return light_bake.rgbm(c, most)
+}
+
+@export(nemi_fdg_bake_grid) fn bake_grid(low, high: vectors.Vec, spacing, height: f32, most: int) -> light_bake.BakeGrid {
+	return light_bake.grid(low, high, spacing, height, most)
+}
+
+@export(nemi_fdg_bake_probes) fn bake_probes(work: [light_bake.BakeWork], nodes: [ray_tree.RayNode], corners: [ray_tree.RayTri], tris: [light_bake.BakeTri], matters: [light_bake.BakeMatter], pixels: [u32], lamps: [light_bake.BakeLamp], grid: light_bake.BakeGrid, samples: int, out: [f32], valid: [u8], from, end: int) {
+	light_bake.probes(light_bake.scene(work[0], nodes, corners, tris, matters, pixels, lamps), grid, samples, out, valid, from, end)
+}
+
+@export(nemi_fdg_bake_fill_probes) fn bake_fill_probes(grid: light_bake.BakeGrid, out: [f32], valid: [u8]) {
+	light_bake.fill(grid, out, valid)
+}
+
+@export(nemi_fdg_bake_from_probes) fn bake_from_probes(grid: light_bake.BakeGrid, coefficients: [f32], p, n: vectors.Vec) -> vectors.Vec {
+	return light_bake.from_probes(grid, coefficients, p, n)
+}
+
+// What a texel of triangle `id` looks like, and whether something is on a way. For tests and tools.
+@export(nemi_fdg_bake_albedo) fn bake_albedo(tris: [light_bake.BakeTri], matters: [light_bake.BakeMatter], pixels: [u32], id: int, u, v: f32) -> vectors.Vec {
+	return light_bake.albedo(tris, matters, pixels, id, u, v)
+}
+
+@export(nemi_fdg_bake_hidden) fn bake_hidden(nodes: [ray_tree.RayNode], corners: [ray_tree.RayTri], tris: [light_bake.BakeTri], matters: [light_bake.BakeMatter], pixels: [u32], from, way: vectors.Vec, most: f32) -> bool {
+	return light_bake.hidden(nodes, corners, tris, matters, pixels, from, way, most)
 }

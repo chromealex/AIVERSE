@@ -44,7 +44,7 @@ add_library(nemi_vivid_human STATIC
 add_library(NEMI::vivid_human ALIAS nemi_vivid_human)
 add_library(NEMI::vivid_authoring ALIAS nemi_vivid_human)
 target_include_directories(nemi_vivid_human PUBLIC ${PROJECT_SOURCE_DIR})
-target_link_libraries(nemi_vivid_human PUBLIC nemi_vivid_asset nemi_models nemi_shader_graph)
+target_link_libraries(nemi_vivid_human PUBLIC nemi_vivid_asset nemi_models nemi_shader_graph PRIVATE nemi_fledge)
 target_compile_features(nemi_vivid_human PUBLIC cxx_std_20)
 
 # Legacy render::Pose adapter; core remains usable without nemi_models.

@@ -4,6 +4,7 @@
 
 use math
 use road_net
+use vectors
 
 // Materials, as RoadView::Mat. The first seven are also the surfaces of roads.
 const ASPHALT = 0
@@ -45,33 +46,6 @@ const SLOT_FILM = 6
 const SLOT_PATCH = 8
 const SLOT_CRACK = 9
 const _SLOTS: f32 = 10.0
-
-value struct Vec {
-	x, y, z: f32
-}
-
-value struct Uv {
-	u, v: f32
-}
-
-fn +(a, b: Vec) -> Vec = Vec { x: a.x+b.x, y: a.y+b.y, z: a.z+b.z }
-fn -(a, b: Vec) -> Vec = Vec { x: a.x-b.x, y: a.y-b.y, z: a.z-b.z }
-fn *(a: Vec, k: f32) -> Vec = Vec { x: a.x*k, y: a.y*k, z: a.z*k }
-
-fn vec(x, y, z: f32) -> Vec = Vec { x: x, y: y, z: z }
-
-fn uv(u, v: f32) -> Uv = Uv { u: u, v: v }
-
-fn up(y: f32) -> Vec = vec(0.0, y, 0.0)
-
-fn dot(a, b: Vec) -> f32 = a.x*b.x+a.y*b.y+a.z*b.z
-
-fn cross(a, b: Vec) -> Vec = vec(a.y*b.z-a.z*b.y, a.z*b.x-a.x*b.z, a.x*b.y-a.y*b.x)
-
-fn unit(a: Vec) -> Vec {
-	let long = math.sqrt(dot(a, a))
-	return long>0.00000001 ? a*(1.0/long) : up(1.0)
-}
 
 fn flat_length(x, z: f32) -> f32 = math.sqrt(x*x+z*z)
 
@@ -173,7 +147,7 @@ struct Paper {
 
 struct Placed {
 	shape, model: str
-	x, z, at: Vec // where the axes of the shape go, with its scale; y goes up by `tall`
+	x, z, at: vectors.Vec // where the axes of the shape go, with its scale; y goes up by `tall`
 	tall: f32
 }
 
@@ -204,7 +178,7 @@ fn chunk_key(x, z: f32) -> long {
 	return long(math.floor(x/32.0))<<32^long(math.floor(z/32.0))&0xffffffff
 }
 
-fn _part(m: Mesh, at: Vec, mat: int) -> Part {
+fn _part(m: Mesh, at: vectors.Vec, mat: int) -> Part {
 	return part_of(m, m.single ? 0 : chunk_key(at.x, at.z), mat)
 }
 
@@ -219,7 +193,7 @@ fn part_of(m: Mesh, key: long, mat: int) -> Part {
 	return fresh
 }
 
-fn corner(p: Part, at, normal: Vec, t: Uv) {
+fn corner(p: Part, at, normal: vectors.Vec, t: vectors.Uv) {
 	for v in [at, normal] {
 		push(p.numbers, v.x)
 		push(p.numbers, v.y)
@@ -261,12 +235,12 @@ fn _stands(mat: int) -> bool {
 }
 
 // Turned so that its normal looks to the side of `out`.
-fn triangle(m: Mesh, mat: int, a, b, c: Vec, ta, tb, tc: Uv, out: Vec) {
-	let across = cross(b-a, c-a)
-	let area = dot(across, across)
+fn triangle(m: Mesh, mat: int, a, b, c: vectors.Vec, ta, tb, tc: vectors.Uv, out: vectors.Vec) {
+	let across = vectors.cross(b-a, c-a)
+	let area = vectors.dot(across, across)
 	if !(area>=1e-14&&area<1e38) { return }
-	let turned = dot(across, out)<0.0
-	let normal = unit(turned ? across*(-1.0) : across)
+	let turned = vectors.dot(across, out)<0.0
+	let normal = vectors.unit(turned ? across*(-1.0) : across)
 	let second = turned ? c : b
 	let third = turned ? b : c
 	if !m.bare&&normal.y>0.3&&_stands(mat) {
@@ -285,25 +259,25 @@ fn triangle(m: Mesh, mat: int, a, b, c: Vec, ta, tb, tc: Uv, out: Vec) {
 	}
 }
 
-fn quad(m: Mesh, mat: int, a, b, c, d: Vec, ta, tb, tc, td: Uv, out: Vec) {
+fn quad(m: Mesh, mat: int, a, b, c, d: vectors.Vec, ta, tb, tc, td: vectors.Uv, out: vectors.Vec) {
 	triangle(m, mat, a, b, c, ta, tb, tc, out)
 	triangle(m, mat, a, c, d, ta, tc, td, out)
 }
 
 // With a whole picture on it.
-fn sheet(m: Mesh, mat: int, a, b, c, d, out: Vec) {
-	quad(m, mat, a, b, c, d, uv(0.0, 0.0), uv(1.0, 0.0), uv(1.0, 1.0), uv(0.0, 1.0), out)
+fn sheet(m: Mesh, mat: int, a, b, c, d, out: vectors.Vec) {
+	quad(m, mat, a, b, c, d, vectors.uv(0.0, 0.0), vectors.uv(1.0, 0.0), vectors.uv(1.0, 1.0), vectors.uv(0.0, 1.0), out)
 }
 
 // The picture lies on the map and does not turn with the road.
-fn laid(m: Mesh, a: Vec, tile: f32) -> Uv = uv(a.x*tile, a.z*tile)
+fn laid(m: Mesh, a: vectors.Vec, tile: f32) -> vectors.Uv = vectors.uv(a.x*tile, a.z*tile)
 
-fn laid_quad(m: Mesh, mat: int, a, b, c, d: Vec) {
-	quad(m, mat, a, b, c, d, laid(m, a, m.tile), laid(m, b, m.tile), laid(m, c, m.tile), laid(m, d, m.tile), up(1.0))
+fn laid_quad(m: Mesh, mat: int, a, b, c, d: vectors.Vec) {
+	quad(m, mat, a, b, c, d, laid(m, a, m.tile), laid(m, b, m.tile), laid(m, c, m.tile), laid(m, d, m.tile), vectors.up(1.0))
 }
 
 // From the middle, half of it along each axis. Nothing stands on boxes.
-fn box(m: Mesh, mat: int, c, x, y, z: Vec) {
+fn box(m: Mesh, mat: int, c, x, y, z: vectors.Vec) {
 	let was = m.bare
 	m.bare = true
 	let back = c-z
@@ -319,7 +293,7 @@ fn box(m: Mesh, mat: int, c, x, y, z: Vec) {
 }
 
 // On the face of a curb: u goes up, v along the road, so the stones go on from road to road.
-fn curb_uv(m: Mesh, along, high: f32) -> Uv = uv(high*m.tile, along*m.tile)
+fn curb_uv(m: Mesh, along, high: f32) -> vectors.Uv = vectors.uv(high*m.tile, along*m.tile)
 
 fn curb_top(m: Mesh) -> f32 = 0.15*m.metre
 
@@ -338,7 +312,7 @@ fn paint(m: Mesh, kind, variant: int) -> int {
 
 // Paper.
 
-fn _dab(p: Paper, at: Vec, lift, u, v: f32, color: long) {
+fn _dab(p: Paper, at: vectors.Vec, lift, u, v: f32, color: long) {
 	push(p.numbers, at.x)
 	push(p.numbers, at.y+lift)
 	push(p.numbers, at.z)
@@ -348,7 +322,7 @@ fn _dab(p: Paper, at: Vec, lift, u, v: f32, color: long) {
 }
 
 // The ends of a strip across a road: far left, far right, near right, near left, each end with its v and colour.
-fn ribbon(p: Paper, fl, fr, nr, nl: Vec, lift, u0, u1, far, near: f32, far_color, near_color: long) {
+fn ribbon(p: Paper, fl, fr, nr, nl: vectors.Vec, lift, u0, u1, far, near: f32, far_color, near_color: long) {
 	_dab(p, fl, lift, u0, far, far_color)
 	_dab(p, fr, lift, u1, far, far_color)
 	_dab(p, nr, lift, u1, near, near_color)
@@ -360,7 +334,7 @@ fn slot(n: int, last: bool, edge: f32) -> f32 {
 	return last ? f32(n+1)/_SLOTS-edge : f32(n)/_SLOTS+edge
 }
 
-fn slot_ribbon(m: Mesh, n: int, fl, fr, nr, nl: Vec, lift, far, near: f32, far_color, near_color: long) {
+fn slot_ribbon(m: Mesh, n: int, fl, fr, nr, nl: vectors.Vec, lift, far, near: f32, far_color, near_color: long) {
 	ribbon(m.verges, fl, fr, nr, nl, lift, slot(n, false, 0.002), slot(n, true, 0.002), far, near, far_color, near_color)
 }
 
@@ -373,7 +347,7 @@ fn color(r, g, b, a: f32) -> long {
 fn faded(rgb: long, alpha: f32) -> long = rgb|_byte(alpha)<<24
 
 // A driven surface once more, for the film of water when it rains.
-fn wet(m: Mesh, a, b, c, d: Vec, dirt: bool) {
+fn wet(m: Mesh, a, b, c, d: vectors.Vec, dirt: bool) {
 	let tone: long = dirt ? 0xff1d2a3a : 0xff403a36
 	ribbon(m.film, a, b, c, d, 0.0012, slot(SLOT_FILM, false, 0.01), slot(SLOT_FILM, true, 0.01), 0.1, 0.9, tone, tone)
 }
@@ -382,7 +356,7 @@ fn wet(m: Mesh, a, b, c, d: Vec, dirt: bool) {
 
 // A place on the centre line: the direction, what is to the right, how far along, the height above the ground in metres.
 value struct Point {
-	c, t, n: Vec
+	c, t, n: vectors.Vec
 	s, e: f32
 	ground: bool
 }
@@ -393,10 +367,10 @@ fn _point(m: Mesh, a, b: road_net.Sample[f32], k, s: f32) -> Point {
 	let x = _mix(a.p.x, b.p.x, k)
 	let z = _mix(a.p.y, b.p.y, k)
 	let e = _mix(a.e, b.e, k)
-	let t = unit(vec(_mix(a.t.x, b.t.x, k), 0.0, _mix(a.t.y, b.t.y, k)))
+	let t = vectors.unit(vectors.vec(_mix(a.t.x, b.t.x, k), 0.0, _mix(a.t.y, b.t.y, k)))
 	let low = abs(e)<0.05
 	let y = low ? ground(m, x, z) : _mix(a.y, b.y, k)*m.metre
-	return Point { c: vec(x, y+LIFT, z), t: t, n: vec(-t.z, 0.0, t.x), s: s, e: e, ground: low }
+	return Point { c: vectors.vec(x, y+LIFT, z), t: t, n: vectors.vec(-t.z, 0.0, t.x), s: s, e: e, ground: low }
 }
 
 fn sample(m: Mesh, r: Road, s: f32) -> Point {
@@ -414,10 +388,10 @@ fn sample(m: Mesh, r: Road, s: f32) -> Point {
 }
 
 // `off` to the right of a place, `high` metres above the road.
-fn at(m: Mesh, p: Point, off, high: f32) -> Vec {
+fn at(m: Mesh, p: Point, off, high: f32) -> vectors.Vec {
 	let x = p.c.x+p.n.x*off
 	let z = p.c.z+p.n.z*off
-	return vec(x, (p.ground ? ground(m, x, z)+LIFT : p.c.y)+high*m.metre, z)
+	return vectors.vec(x, (p.ground ? ground(m, x, z)+LIFT : p.c.y)+high*m.metre, z)
 }
 
 // How much of the road that this one goes on as is there already, from 0 to 1 at that end.
