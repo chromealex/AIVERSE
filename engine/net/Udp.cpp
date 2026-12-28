@@ -74,13 +74,14 @@ public:
         int n;
         while ((n = sock_.recvFrom(from, buf, sizeof(buf))) >= 0) {
             if (!(from == server_)) continue;
-            ByteReader r(buf, size_t(n));
+            const std::span<const uint8_t> packet(buf, size_t(n));
             PacketKind kind; uint32_t token;
-            if (!readPacketHeader(r, kind, token) || token != token_) continue;
+            if (!readPacketHeader(packet, kind, token) || token != token_) continue;
+            const auto body = packetBody(packet);
             if (kind == PacketKind::Accept && state_ == ConnState::Connecting) { state_ = ConnState::Connected; chan_.heard(now); }
-            else if (kind == PacketKind::Data && state_ == ConnState::Connected) chan_.onData(r, now);
-            else if (kind == PacketKind::Latest && state_ == ConnState::Connected) { if(latest_.receive(r))chan_.heard(now); }
-            else if (kind == PacketKind::Datagram && state_ == ConnState::Connected) { inbox_.push(buf + 7, size_t(n) - 7); chan_.heard(now); }
+            else if (kind == PacketKind::Data && state_ == ConnState::Connected) chan_.onData(body, now);
+            else if (kind == PacketKind::Latest && state_ == ConnState::Connected) { if(latest_.receive(body))chan_.heard(now); }
+            else if (kind == PacketKind::Datagram && state_ == ConnState::Connected) { inbox_.push(body.data(), body.size()); chan_.heard(now); }
             else if (kind == PacketKind::Disconnect) { state_ = ConnState::Closed; return; }
         }
         if (state_ == ConnState::Connecting) {
@@ -169,13 +170,14 @@ std::vector<std::unique_ptr<Conn>> UdpListener::poll(uint64_t now) {
     Address from;
     int n;
     for (int budget = 0; budget < 4096 && (n = sock_.recvFrom(from, buf, sizeof(buf))) >= 0; ++budget) {
-        ByteReader r(buf, size_t(n));
+        const std::span<const uint8_t> packet(buf, size_t(n));
         PacketKind kind; uint32_t token;
-        if (!readPacketHeader(r, kind, token)) continue;
+        if (!readPacketHeader(packet, kind, token)) continue;
+        const auto body = packetBody(packet);
         std::shared_ptr<Peer> peer;
         for (auto& w : peers_) if (auto p = w.lock(); p && p->addr == from) { peer = p; break; }
         if (kind == PacketKind::Connect) {
-            if (r.u32() != kUdpProtocolVersion) continue;
+            if (ByteReader(body.data(), body.size()).u32() != kUdpProtocolVersion) continue;
             if (peer && peer->token == token) { sendPacket(sock_, from, controlPacket(PacketKind::Accept, token)); continue; }
             if (peer) peer->closed = true; // same address, new session: the old one is gone
             auto p = std::make_shared<Peer>();
@@ -187,9 +189,9 @@ std::vector<std::unique_ptr<Conn>> UdpListener::poll(uint64_t now) {
             continue;
         }
         if (!peer || peer->token != token || peer->closed) continue;
-        if (kind == PacketKind::Data) peer->chan.onData(r, now);
-        else if (kind == PacketKind::Latest) { if(peer->latest.receive(r))peer->chan.heard(now); }
-        else if (kind == PacketKind::Datagram) { peer->inbox.push(buf + 7, size_t(n) - 7); peer->chan.heard(now); }
+        if (kind == PacketKind::Data) peer->chan.onData(body, now);
+        else if (kind == PacketKind::Latest) { if(peer->latest.receive(body))peer->chan.heard(now); }
+        else if (kind == PacketKind::Datagram) { peer->inbox.push(body.data(), body.size()); peer->chan.heard(now); }
         else if (kind == PacketKind::Disconnect) peer->closed = true;
     }
     return fresh;

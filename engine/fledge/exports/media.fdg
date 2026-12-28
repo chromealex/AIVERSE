@@ -1,6 +1,9 @@
 // C functions of the parts that belong to sound, voice, video, network and platforms.
 use movie_file
 use music
+use net_link
+use net_message
+use net_web
 use sound
 use sound_words
 use video_codec
@@ -263,4 +266,107 @@ use voice_sound
 
 @export(nemi_fdg_movie_contents) fn movie_contents(tracks: [u8], count: int, time: long) -> [u8] {
 	return movie_file.contents(tracks, count, time)
+}
+
+// Messages over UDP (engine/net/Reliable.h, LatestChannel.h).
+@export(nemi_fdg_net_head) fn net_head(kind: int, token: long, out: [u8]) {
+	net_link.head(kind, token, out)
+}
+
+@export(nemi_fdg_net_kind) fn net_kind(packet: [u8], token: [u32]) -> int {
+	return net_link.kind(packet, token)
+}
+
+@export(nemi_fdg_net_start) fn net_start() -> net_link.NetLink {
+	return net_link.new_link()
+}
+
+@export(nemi_fdg_net_pieces) fn net_pieces(size: int) -> int {
+	return net_link.pieces_of(size)
+}
+
+@export(nemi_fdg_net_queue) fn net_queue(net: [net_link.NetLink], pieces: [net_link.NetPiece], start: long, size, on_way: int) {
+	net_link.queue(net, pieces, start, size, on_way)
+}
+
+@export(nemi_fdg_net_receive) fn net_receive(net: [net_link.NetLink], sent: [net_link.NetPiece], d: [u8], now: long, waiting: [net_link.NetPart], held: [u8], gone: [int]) -> [net_link.NetPart] {
+	return net_link.receive(net, sent, d, now, waiting, held, gone)
+}
+
+@export(nemi_fdg_net_packet) fn net_packet(net: [net_link.NetLink], sent: [net_link.NetPiece], bytes: [u8], now, token: long, turn: [net_link.NetRound]) -> [u8] {
+	return net_link.packet(net, sent, bytes, now, token, turn)
+}
+
+@export(nemi_fdg_net_new_snapshot) fn net_new_snapshot(latest: [net_link.NetLatest], size: int) -> int {
+	return net_link.new_snapshot(latest, size)
+}
+
+@export(nemi_fdg_net_slice) fn net_slice(latest: [net_link.NetLatest], message: [u8], i: int, token: long) -> [u8] {
+	return net_link.slice(latest[0], message, i, token)
+}
+
+@export(nemi_fdg_net_news) fn net_news(latest: [net_link.NetLatest], d, room: [u8], have: [bool]) -> net_link.NetNews {
+	return net_link.news(latest, d, room, have)
+}
+
+// WebSocket, HTTP/1.1 and their addresses (engine/fledge/NetWeb.h).
+@export(nemi_fdg_web_accept_key) fn web_accept_key(key: str) -> str {
+	return net_web.accept_key(key)
+}
+
+@export(nemi_fdg_web_question) fn web_question(host, path, key: str) -> str {
+	return net_web.question(host, path, key)
+}
+
+@export(nemi_fdg_web_answer) fn web_answer(head: str, good: [bool]) -> str {
+	return net_web.answer(head, good)
+}
+
+@export(nemi_fdg_web_agreed) fn web_agreed(head, key: str) -> bool {
+	return net_web.agreed(head, key)
+}
+
+@export(nemi_fdg_web_head_end) fn web_head_end(d: [u8]) -> int {
+	return net_web.head_end(d)
+}
+
+@export(nemi_fdg_web_frames) fn web_frames(d: [u8], server: bool, reading: [net_web.WebReading]) -> [net_web.WebFrame] {
+	return net_web.frames(d, server, reading)
+}
+
+@export(nemi_fdg_web_frame) fn web_frame(code: int, d: [u8], server: bool, masks: [u32]) -> [u8] {
+	return net_web.frame(code, d, server, masks)
+}
+
+@export(nemi_fdg_web_host) fn web_host(address: str, port: [int]) -> str {
+	return net_web.host_of(address, port)
+}
+
+@export(nemi_fdg_web_url) fn web_url(address: str, port: [int]) -> [str] {
+	return net_web.url(address, port)
+}
+
+@export(nemi_fdg_web_request) fn web_request(method, host: str, port: int, path: str, headers: [str], body: str) -> str {
+	return net_web.request(method, host, port, path, headers, body)
+}
+
+@export(nemi_fdg_web_response) fn web_response(raw: str, closed: bool, status: [int]) -> [str] {
+	return net_web.response(raw, closed, status)
+}
+
+@export(nemi_fdg_web_question_of) fn web_question_of(head: str, length: [long]) -> [str] {
+	return net_web.question_of(head, length)
+}
+
+@export(nemi_fdg_web_reply) fn web_reply(status: int, headers: [str], body: str) -> str {
+	return net_web.reply(status, headers, body)
+}
+
+// Messages of a match
+@export(nemi_fdg_message_read) fn message_read(kind: int, d: [u8], used: [int]) -> [long] {
+	return net_message.read(kind, d, used)
+}
+
+@export(nemi_fdg_message_write) fn message_write(kind: int, row: [long], texts: [u8]) -> [u8] {
+	return net_message.write(kind, row, texts)
 }
