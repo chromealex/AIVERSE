@@ -1,8 +1,8 @@
 // NAV circles algorithm: shortest paths among circular obstacles (tangent visibility graph). Checks: no obstacle
 // = straight line; one circle = analytic tangent + arc length; every route is feasible (straight steps clear of
 // every grown circle, arcs on their circle and free of other circles); A* equals Dijkstra on random scenes;
-// off-mesh links (teleport through a wall of circles, disabled link). Standalone (headers + Fixed.cpp, FixedMath.cpp).
-#include "engine/nav/CircleNavigation.h"
+// off-mesh links (teleport through a wall of circles, disabled link).
+#include "tests/libraries/nav_circle_graph.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -23,7 +23,7 @@ bool feasible(const CircleNavigation& nav, const CircleRoute& r, Real skin) {
     const auto& cs = nav.circles();
     for (const auto& st : r.steps) {
         if (st.link != kCircleNone) continue;
-        if (st.circle == kCircleNone) { if (!circle_detail::segmentClear(cs, st.from, st.to, skin)) return false; continue; }
+        if (st.circle == kCircleNone) { if (!segmentClear(cs, st.from, st.to, skin)) return false; continue; }
         const auto& c = cs[st.circle];
         if (fxAbs((st.from - c.c).length() - c.r) > fx(1, 64) || fxAbs((st.to - c.c).length() - c.r) > fx(1, 64)) return false;
     }

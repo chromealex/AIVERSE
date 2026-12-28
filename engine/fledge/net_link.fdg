@@ -1,5 +1,6 @@
 // Messages over a way that loses, repeats and swaps packets (engine/net/Reliable.h, LatestChannel.h). The host keeps the state and the
 // bytes between calls; a packet begins with a head of seven bytes that says its kind and whose it is.
+use encoding
 use math
 
 const MARK = 0x4E52
@@ -73,26 +74,16 @@ fn _before(a, b: long) -> bool {
 	return ((a-b)&(TURN-1))>=TURN/2
 }
 
-fn _put(out: [u8], at: int, x: long, bytes: int) {
-	for i in 0..bytes { out[at+i] = int((x>>(8*i))&255) }
-}
-
-fn _get(d: [u8], at, bytes: int) -> long {
-	var x: long = 0
-	for i in 0..bytes { x = x|long(d[at+i])<<(8*i) }
-	return x
-}
-
 fn head(kind: int, token: long, out: [u8]) {
-	_put(out, 0, MARK, 2)
+	encoding.put_le(out, 0, u64(MARK), 2)
 	out[2] = kind
-	_put(out, 3, token, 4)
+	encoding.put_le(out, 3, u64(token), 4)
 }
 
 // The kind of a packet, or -1 if it is none of ours.
 fn kind(d: [u8], token: [u32]) -> int {
-	if len(d)<HEAD||_get(d, 0, 2)!=MARK||d[2]>=KINDS { return -1 }
-	token[0] = _get(d, 3, 4)
+	if len(d)<HEAD||long(encoding.get_le(d, 0, 2))!=MARK||d[2]>=KINDS { return -1 }
+	token[0] = long(encoding.get_le(d, 3, 4))
 	return d[2]
 }
 
@@ -174,13 +165,13 @@ fn receive(net: [NetLink], sent: [NetPiece], d: [u8], now: long, waiting: [NetPa
 	gone[0] = 0
 	net[0].damaged = true
 	if len(d)<DATA_HEAD { return [] }
-	gone[0] = _confirmed(net, sent, _get(d, 0, 4), now)
+	gone[0] = _confirmed(net, sent, long(encoding.get_le(d, 0, 4)), now)
 	_tidy(net, waiting, held)
 	var at = DATA_HEAD
 	for i in 0..d[4] {
 		if len(d)<at+PIECE_HEAD { return [] }
-		let number = _get(d, at, 4)
-		let size = int(_get(d, at+4, 2))
+		let number = long(encoding.get_le(d, at, 4))
+		let size = int(encoding.get_le(d, at+4, 2))
 		let plain = size&(GOES_ON-1)
 		at += PIECE_HEAD
 		if plain>PIECE||len(d)<at+plain { return [] }
@@ -249,13 +240,13 @@ fn packet(net: [NetLink], sent: [NetPiece], bytes: [u8], now, token: long, turn:
 	if len(chosen)==0&&!l.owes&&_since(now, l.last_sent)<STAY_MS { return [] }
 	let out: [u8] = array(size, 0)
 	head(DATA, token, out)
-	_put(out, HEAD, l.expect, 4)
+	encoding.put_le(out, HEAD, u64(l.expect), 4)
 	out[HEAD+4] = len(chosen)
 	var to = HEAD+DATA_HEAD
 	for i in chosen {
 		let p = sent[i]
-		_put(out, to, p.number, 4)
-		_put(out, to+4, p.size|(p.more ? GOES_ON : 0), 2)
+		encoding.put_le(out, to, u64(p.number), 4)
+		encoding.put_le(out, to+4, u64(p.size|(p.more ? GOES_ON : 0)), 2)
 		to += PIECE_HEAD
 		let from = int(p.start-l.base)
 		for k in 0..p.size { out[to+k] = bytes[from+k] }
@@ -302,10 +293,10 @@ fn slice(l: NetLatest, message: [u8], i: int, token: long) -> [u8] {
 	let size = min(SLICE, len(message)-from)
 	let out: [u8] = array(HEAD+SLICE_HEAD+size, 0)
 	head(LATEST, token, out)
-	_put(out, HEAD, l.sent, 4)
-	_put(out, HEAD+4, i, 2)
-	_put(out, HEAD+6, slices_of(len(message)), 2)
-	_put(out, HEAD+8, size, 2)
+	encoding.put_le(out, HEAD, u64(l.sent), 4)
+	encoding.put_le(out, HEAD+4, u64(i), 2)
+	encoding.put_le(out, HEAD+6, u64(slices_of(len(message))), 2)
+	encoding.put_le(out, HEAD+8, u64(size), 2)
 	for k in 0..size { out[HEAD+SLICE_HEAD+k] = message[from+k] }
 	return out
 }
@@ -313,10 +304,10 @@ fn slice(l: NetLatest, message: [u8], i: int, token: long) -> [u8] {
 // Takes a slice in. `room` needs SLICE bytes and `have` one entry for each slice; NoRoom asks for `wanted` of them.
 fn news(latest: [NetLatest], d, room: [u8], have: [bool]) -> NetNews {
 	if len(d)<SLICE_HEAD { return Damaged }
-	let number = _get(d, 0, 4)
-	let i = int(_get(d, 4, 2))
-	let n = int(_get(d, 6, 2))
-	let size = int(_get(d, 8, 2))
+	let number = long(encoding.get_le(d, 0, 4))
+	let i = int(encoding.get_le(d, 4, 2))
+	let n = int(encoding.get_le(d, 6, 2))
+	let size = int(encoding.get_le(d, 8, 2))
 	if number==0||n==0||n>SLICES||i>=n||size>SLICE||i+1<n&&size!=SLICE||len(d)!=SLICE_HEAD+size { return Damaged }
 	let l = latest[0]
 	if number<=l.delivered||number<l.coming { return Old }

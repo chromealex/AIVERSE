@@ -13,10 +13,14 @@ use delaunay
 use digests
 use exact
 use exports/apps as _apps
+use exports/clients as _clients
 use exports/core as _core
+use exports/gfx as _gfx
 use exports/media as _media
 use exports/render as _render
 use exports/sim as _sim
+use exports/view as _view
+use exports/world as _world
 use fonts
 use game_data
 use generators
@@ -29,7 +33,6 @@ use grid as plane_grid
 use grid/volume as box_grid
 use locale_text
 use mesh_edit
-use nav_field
 use nav_path
 use nav_rooms
 use noise
@@ -129,11 +132,6 @@ use zstd
 // Breaks the box from `low` to `high` into one cell for each site.
 @export(nemi_fdg_solids_cells) fn solids_cells(low, high: exact.Spot, sites: [exact.Spot]) -> [solids.Rim] {
 	return solids.cells(low, high, sites)
-}
-
-// Runs the stages of a navigation field on its words. False if a column has too many solid spans.
-@export(nemi_fdg_nav_field) fn nav_field_update(words: [int], grid: nav_field.Grid, places: [nav_field.Place], faces: [nav_field.Face], boxes: [nav_field.Zone], windows: nav_field.Windows) -> bool {
-	return nav_field.update(words, grid, places, faces, boxes, windows)
 }
 
 // A path over the rooms of a navigation mesh: nav_path.find. The last item of `rooms` only says where the doors end.

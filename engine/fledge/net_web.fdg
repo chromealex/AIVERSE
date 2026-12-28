@@ -1,6 +1,7 @@
 // What travels over TCP: the handshake and the frames of WebSocket (RFC 6455), plain HTTP/1.1, and the addresses of both
 // (engine/net/WebSocket.h, PlainHttp.h). Sockets, times and limits of connections are the host's.
 use digests
+use url as address
 
 const MOST_MESSAGE = 4194304
 const LAST = 0x80
@@ -204,56 +205,34 @@ fn frame(code: int, d: [u8], server: bool, masks: [u32]) -> [u8] {
 	return out
 }
 
-// A number of digits only, or -1.
-fn _number(s: str) -> long {
-	if s==""||len(s)>18 { return -1 }
-	for c in s {
-		if c<'0'||c>'9' { return -1 }
-	}
-	return long(s)
+fn _nowhere() -> address.Url {
+	return address.Url{scheme: "", user: "", password: "", host: "", port: 0, path: "", query: "", fragment: ""}
 }
 
 // "host", "host:80", "[::1]" and "[::1]:80" as the host; the port goes to `port`, which keeps its value if none is named.
 // More than one colon without brackets is an address without a port. "" if it is none of these.
 fn host_of(s: str, port: [int]) -> str {
-	var host = s
-	var rest = ""
-	if starts_with(s, "[") {
-		let end = find(s, "]")
-		if end<0 { return "" }
-		host = s[1..end]
-		rest = s[end+1..]
-		if rest=="" { return host }
-		if rest[0]!=':' { return "" }
-	} else {
-		let colon = _last(s, ':')
-		if colon<0||find(s, ":")!=colon { return s }
-		host = s[..colon]
-		rest = s[colon..]
-	}
-	let number = _number(rest[1..])
-	if number<1||number>65535 { return "" }
-	port[0] = int(number)
-	return host
+	let colon = find(s, ":")
+	if colon>=0&&s[0]!='['&&contains(s[colon+1..], ":") { return s }
+	let u = address.parse("tcp://"+s)??_nowhere()
+	return u.user+u.password+u.path+u.query+u.fragment=="" ? _host(s, u, port) : ""
 }
 
-fn _last(s: str, c: int) -> int {
-	for i in 0..len(s) {
-		if s[len(s)-1-i]==c { return len(s)-1-i }
-	}
-	return -1
+// The host without its brackets. A port that is named has to be one: "" for "host:" and "host:0".
+fn _host(said: str, u: address.Url, port: [int]) -> str {
+	let named = contains(said[(starts_with(said, "[") ? find(said, "]") : 0)..], ":")
+	if named&&u.port==0 { return "" }
+	if named { port[0] = u.port }
+	return starts_with(u.host, "[") ? u.host[1..len(u.host)-1] : u.host
 }
 
-// "scheme://host[:port][/path]" as scheme, host and path; nothing if it is no such address.
+// "scheme://host[:port][/path]" as scheme, host and path with the query; nothing if it is no such address.
 fn url(s: str, port: [int]) -> [str] {
-	let at = find(s, "://")
-	if at<0 { return [] }
-	let scheme = s[..at]
-	let rest = s[at+3..]
-	let slash = find(rest, "/")
-	port[0] = scheme=="https" ? 443 : 80
-	let host = host_of(slash<0 ? rest : rest[..slash], port)
-	return host=="" ? [] : [scheme, host, slash<0 ? "/" : rest[slash..]]
+	let u = address.parse(s)??_nowhere()
+	if u.host==""||u.user!="" { return [] }
+	port[0] = u.port!=0 ? u.port : u.scheme=="https" ? 443 : 80
+	let path = (u.path=="" ? "/" : u.path)+(u.query=="" ? "" : "?"+u.query)
+	return [u.scheme, starts_with(u.host, "[") ? u.host[1..len(u.host)-1] : u.host, path]
 }
 
 // The headers of a head: name, value, name, value.
