@@ -10622,7 +10622,8 @@
         },
         {
           "id": "android-32bit",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-28",
           "target": "5.2.1",
           "title": "Игры на телефонах с 32-битным Android",
           "titleEn": "Games on phones with a 32-bit Android",
