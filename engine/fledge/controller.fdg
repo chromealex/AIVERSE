@@ -1,0 +1,570 @@
+// Controllers with layers of states: what plays, how it goes over from one state to the next, and what the pose of a moment is made of. The
+// settings come from controller_settings.fdg. A controller is lists that point into each other by place, so that a host can keep them; a
+// parameter is its place among the values. -1: none.
+use math
+
+enum ClipMix { Clip, Line, Around, Flat, Direct } // one clip, or clips by one parameter, by a direction, by a place, by a parameter of each
+
+value struct ControlMotion {
+	kind: ClipMix
+	clip, first, count: int // the children
+	x_by, y_by: int
+	loop, even: bool // even: the parts of a direct mix are divided by their sum
+}
+
+value struct ControlChild {
+	motion, by: int
+	threshold, x, y, rate, offset: f32
+}
+
+value struct ControlState {
+	motion, first, count: int // the ways out of it
+	speed_by, time_by, offset_by: int
+	speed, offset: f32
+}
+
+enum ControlBreak { Never, Source, Target, SourceFirst, TargetFirst } // whose ways may break a change that is under way
+
+value struct ControlWay {
+	to, first, count: int // the state, or -1 for the first one of the layer; the conditions
+	exit_time, time, offset: f32
+	breaks: ControlBreak
+	exits, seconds, again: bool // exits: only at exit_time; seconds: time is not in lengths of the state; again: also to the state itself
+}
+
+enum ControlTest { Yes, No, More, Less, Same, Other }
+
+value struct ControlCondition {
+	by, trigger: int
+	asks: ControlTest
+	threshold: f32
+}
+
+value struct ControlLayer {
+	first, start: int // its states are counted from the first
+	any, any_count: int // ways out of any state
+	weight_by: int
+	weight: f32
+	added: bool
+}
+
+value struct ControlInput {
+	to, from: int
+	scale, offset, low, high: f32
+}
+
+struct Control {
+	motions: [ControlMotion]
+	children: [ControlChild]
+	states: [ControlState]
+	ways: [ControlWay]
+	conditions: [ControlCondition]
+	layers: [ControlLayer]
+	inputs: [ControlInput]
+	triggers: [int] // parameters
+	lengths: [f32] // of the clips of the model
+	values: [f32]
+	scratch: [f32] // of the size ROOM
+}
+
+const MOST_CHILDREN = 64
+const MOST_DEPTH = 8
+
+value struct ControlPlay {
+	time: f64 // in lengths of the state
+	state: int
+	speed: f32
+}
+
+// What a layer does now. After a break the change starts from a pose that the host keeps: what `cut_now` and `cut_next` gave at that moment.
+value struct ControlNow {
+	now, next, cut_now, cut_next: ControlPlay
+	fade, fade_time, cut_fade, cut_time: f32
+	cover: f32 // of the kept pose
+	frozen: bool
+}
+
+fn nothing() -> ControlPlay {
+	return ControlPlay { time: 0.0, state: -1, speed: 1.0 }
+}
+
+fn started(state: int) -> ControlNow {
+	var play = nothing()
+	play.state = state
+	return ControlNow { now: play, next: nothing(), cut_now: nothing(), cut_next: nothing(), fade: 0.0, fade_time: 0.0, cut_fade: 0.0, cut_time: 0.0,
+		cover: 0.0, frozen: false }
+}
+
+fn _value(values: [f32], at: int, other: f32) -> f32 {
+	if at<0 { return other }
+	let v = values[at]
+	return v-v==0.0 ? v : other
+}
+
+fn _between(v, low, high: f32) -> f32 {
+	return v<low ? low : v>high ? high : v
+}
+
+// The parts of the children of a mix
+
+fn _line(c: Control, m: ControlMotion, x: f32, out: [f32], at: int) {
+	let last = m.count-1
+	if last==0||x<=c.children[m.first].threshold {
+		out[at] = 1.0
+		return
+	}
+	if x>=c.children[m.first+last].threshold {
+		out[at+last] = 1.0
+		return
+	}
+	for i in 0..last {
+		let a = c.children[m.first+i].threshold
+		let b = c.children[m.first+i+1].threshold
+		if x>=a&&x<=b {
+			let t: f32 = b>a ? (x-a)/(b-a) : 0.0
+			out[at+i] = 1.0-t
+			out[at+i+1] = t
+			return
+		}
+	}
+}
+
+fn _angle(ax, ay, bx, by: f32) -> f32 {
+	if ax==0.0&&ay==0.0||bx==0.0&&by==0.0 { return 0.0 }
+	return math.atan2(ax*by-ay*bx, ax*bx+ay*by)
+}
+
+fn _far(x, y: f32) -> f32 {
+	return sqrt(x*x+y*y)
+}
+
+const _TURN: f32 = 2.0 // how much an angle counts next to a length
+
+// How far a place is on the way from one child to another: 1 at the child, 0 at the other one. (ux, uy) is the way, (vx, vy) the place.
+fn _band(ux, uy, vx, vy: f32) -> f32 {
+	let size = ux*ux+uy*uy
+	return size<=0.000000000001 ? 1.0 : 1.0-(vx*ux+vy*uy)/size
+}
+
+// The least band of a child, by places.
+fn _flat(c: Control, m: ControlMotion, i: int, x, y: f32) -> f32 {
+	let a = c.children[m.first+i]
+	var part: f32 = 1.0
+	for k in 0..m.count {
+		let b = c.children[m.first+k]
+		if k!=i { part = min(part, _band(b.x-a.x, b.y-a.y, x-a.x, y-a.y)) }
+	}
+	return part
+}
+
+// The same by lengths and angles, for directions.
+fn _around(c: Control, m: ControlMotion, i: int, x, y: f32) -> f32 {
+	let a = c.children[m.first+i]
+	let from = _far(a.x, a.y)
+	let far = _far(x, y)-from
+	let angle = _angle(a.x, a.y, x, y)*_TURN
+	var part: f32 = 1.0
+	for k in 0..m.count {
+		let b = c.children[m.first+k]
+		let to = _far(b.x, b.y)
+		let middle = (from+to)*0.5
+		if k==i||middle<=0.0 { continue }
+		part = min(part, _band((to-from)/middle, _angle(a.x, a.y, b.x, b.y)*_TURN, far/middle, angle))
+	}
+	return part
+}
+
+fn _nearest(c: Control, m: ControlMotion, x, y: f32) -> int {
+	var best = 0
+	var least: f32 = 1000000000000000000000000000000.0
+	for i in 0..m.count {
+		let k = c.children[m.first+i]
+		let d = (k.x-x)*(k.x-x)+(k.y-y)*(k.y-y)
+		if d<least {
+			least = d
+			best = i
+		}
+	}
+	return best
+}
+
+// Gradient bands (Johansen 2009), in polar coordinates for directions.
+fn _bands(c: Control, m: ControlMotion, x, y: f32, out: [f32], at: int) {
+	var sum: f32 = 0.0
+	for i in 0..m.count {
+		let part = m.kind==ClipMix.Around ? _around(c, m, i, x, y) : _flat(c, m, i, x, y)
+		out[at+i] = max(0.0, part)
+		sum += out[at+i]
+	}
+	if sum>0.0 {
+		for i in 0..m.count { out[at+i] = out[at+i]/sum }
+	} else {
+		out[at+_nearest(c, m, x, y)] = 1.0
+	}
+}
+
+fn _direct(c: Control, m: ControlMotion, out: [f32], at: int) {
+	var sum: f32 = 0.0
+	for i in 0..m.count {
+		out[at+i] = max(0.0, _value(c.values, c.children[m.first+i].by, 0.0))
+		sum += out[at+i]
+	}
+	if !m.even||!(sum>0.0) { return }
+	for i in 0..m.count { out[at+i] = out[at+i]/sum }
+}
+
+// The part of each child of a mix, into `out` from `at` on.
+fn parts(c: Control, m: ControlMotion, out: [f32], at: int) {
+	for i in 0..m.count { out[at+i] = 0.0 }
+	if m.count==0 { return }
+	if m.kind==ClipMix.Direct {
+		_direct(c, m, out, at)
+		return
+	}
+	let x = _value(c.values, m.x_by, 0.0)
+	if m.kind==ClipMix.Line { _line(c, m, x, out, at) } else { _bands(c, m, x, _value(c.values, m.y_by, 0.0), out, at) }
+}
+
+const _LEAST: f32 = 0.001 // seconds
+
+const ROOM = 640 // for the parts of all levels of a mix
+
+// Seconds of a motion: of a mix, those of its children by their parts.
+fn _seconds(c: Control, at, depth: int) -> f32 {
+	let m = c.motions[at]
+	if m.kind==ClipMix.Clip { return m.clip>=0 ? max(c.lengths[m.clip], _LEAST) : 1.0 }
+	let from = depth*MOST_CHILDREN
+	parts(c, m, c.scratch, from)
+	var all: f32 = 0.0
+	var sum: f32 = 0.0
+	for i in 0..m.count {
+		let part = c.scratch[from+i]
+		if part<=0.0 { continue }
+		let k = c.children[m.first+i]
+		let own: f32 = k.motion>=0 ? _seconds(c, k.motion, depth+1) : 1.0
+		all += part*own/k.rate
+		sum += part
+	}
+	return sum>0.0 ? max(all/sum, _LEAST) : 1.0
+}
+
+// Going on
+
+struct _Run {
+	c: Control
+	now: [ControlNow]
+	latched: [u8]
+}
+
+fn _state(c: Control, layer, state: int) -> ControlState {
+	return c.states[c.layers[layer].first+state]
+}
+
+fn _length(r: _Run, layer, state: int) -> f32 {
+	if state<0 { return 1.0 }
+	let motion = _state(r.c, layer, state).motion
+	return motion>=0 ? _seconds(r.c, motion, 0) : 1.0
+}
+
+fn _on(r: _Run, layer: int, p: ControlPlay, seconds: f32) -> ControlPlay {
+	if p.state<0 { return p }
+	var out = p
+	let s = _state(r.c, layer, p.state)
+	if s.time_by>=0 {
+		out.time = f64(_value(r.c.values, s.time_by, 0.0))
+		return out
+	}
+	out.speed = s.speed*_value(r.c.values, s.speed_by, 1.0)
+	out.time = p.time+f64(seconds)*f64(out.speed)/f64(_length(r, layer, p.state))
+	if !(abs(out.time)<=1000000.0) { out.time = 0.0 }
+	return out
+}
+
+fn _near(v: f32) -> f32 {
+	return v<0.0 ? -math.floor(0.5-v) : math.floor(v+0.5)
+}
+
+fn _holds(r: _Run, k: ControlCondition) -> bool {
+	var v = _value(r.c.values, k.by, 0.0)
+	if k.trigger>=0 { v = r.latched[k.trigger]!=0 ? 1.0 : 0.0 }
+	return match k.asks {
+		Yes => v!=0.0
+		No => v==0.0
+		More => v>k.threshold
+		Less => v<k.threshold
+		Same => _near(v)==_near(k.threshold)
+		Other => _near(v)!=_near(k.threshold)
+	}
+}
+
+// Whether a way opens for what plays, which was at `before` a step ago. An exit time under 1 comes again in each round.
+fn _opens(r: _Run, w: ControlWay, p: ControlPlay, before: f64) -> bool {
+	if !w.exits&&w.count==0 { return false }
+	if w.exits {
+		let exit = f64(w.exit_time)
+		if exit>=1.0 ? !(p.time>=exit) : !(math.floor(before-exit)+1.0+exit<=p.time) { return false }
+	}
+	for i in 0..w.count {
+		if !_holds(r, r.c.conditions[w.first+i]) { return false }
+	}
+	return true
+}
+
+// Takes a way. A change that is under way is cut: what it shows now is where the new one starts from.
+fn _take(r: _Run, layer, way: int) {
+	let w = r.c.ways[way]
+	for i in 0..w.count {
+		let trigger = r.c.conditions[w.first+i].trigger
+		if trigger>=0 { r.latched[trigger] = 0 }
+	}
+	var s = r.now[layer]
+	var to = nothing()
+	to.state = w.to<0 ? r.c.layers[layer].start : w.to
+	to.time = f64(w.offset)
+	to = _on(r, layer, to, 0.0)
+	let from = s.next.state>=0 ? s.next.state : s.now.state
+	let time: f32 = w.seconds ? w.time : w.time*_length(r, layer, from)/max(0.001, abs(s.now.speed))
+	if time<=0.0 {
+		let kept = s.cover
+		s = started(0)
+		s.now = to
+		s.cover = kept
+	} else {
+		if s.next.state>=0 {
+			s.cut_now = s.now
+			s.cut_next = s.next
+			s.cut_fade = s.fade
+			s.cut_time = s.fade_time
+			s.frozen = true
+		}
+		s.next = to
+		s.fade = 0.0
+		s.fade_time = time
+	}
+	r.now[layer] = s
+}
+
+fn _try(r: _Run, layer, first, count, running: int, p: ControlPlay, before: f64) -> bool {
+	for i in first..first+count {
+		if i!=running&&_opens(r, r.c.ways[i], p, before) {
+			_take(r, layer, i)
+			return true
+		}
+	}
+	return false
+}
+
+// The way that is being taken, as far as the states tell.
+fn _running(c: Control, layer: int, s: ControlNow) -> int {
+	let l = c.layers[layer]
+	let from = _state(c, layer, s.now.state)
+	for i in from.first..from.first+from.count {
+		if (c.ways[i].to<0 ? l.start : c.ways[i].to)==s.next.state { return i }
+	}
+	for i in l.any..l.any+l.any_count {
+		if c.ways[i].to==s.next.state { return i }
+	}
+	return -1
+}
+
+// Whether a change under way was broken by another one.
+fn _break(r: _Run, layer: int, before, before_next: f64) -> bool {
+	let s = r.now[layer]
+	let running = _running(r.c, layer, s)
+	if s.frozen||running<0 { return false }
+	let a = _state(r.c, layer, s.now.state)
+	let b = _state(r.c, layer, s.next.state)
+	return match r.c.ways[running].breaks {
+		Never => false
+		Source => _try(r, layer, a.first, a.count, running, s.now, before)
+		Target => _try(r, layer, b.first, b.count, running, s.next, before_next)
+		SourceFirst => _try(r, layer, a.first, a.count, running, s.now, before)||_try(r, layer, b.first, b.count, running, s.next, before_next)
+		TargetFirst => _try(r, layer, b.first, b.count, running, s.next, before_next)||_try(r, layer, a.first, a.count, running, s.now, before)
+	}
+}
+
+fn _leave(r: _Run, layer: int, before: f64) {
+	let l = r.c.layers[layer]
+	let p = r.now[layer].now
+	for i in l.any..l.any+l.any_count {
+		let w = r.c.ways[i]
+		if !w.again&&w.to==p.state { continue }
+		if _opens(r, w, p, before) {
+			_take(r, layer, i)
+			return
+		}
+	}
+	let s = _state(r.c, layer, p.state)
+	let _ = _try(r, layer, s.first, s.count, -1, p, before)
+}
+
+// One layer goes on. Whether the host has to keep the pose of a change that was cut.
+fn _layer_on(r: _Run, layer: int, seconds: f32) -> bool {
+	var s = r.now[layer]
+	let before = s.now.time
+	let before_next = s.next.time
+	if !s.frozen { s.now = _on(r, layer, s.now, seconds) }
+	if s.next.state<0 {
+		r.now[layer] = s
+		_leave(r, layer, before)
+		return false
+	}
+	s.next = _on(r, layer, s.next, seconds)
+	s.fade += seconds
+	if s.fade>=s.fade_time {
+		s.now = s.next
+		s.next = nothing()
+		s.frozen = false
+		s.fade = 0.0
+		s.fade_time = 0.0
+		r.now[layer] = s
+		return false
+	}
+	r.now[layer] = s
+	return _break(r, layer, before, before_next)&&r.now[layer].frozen
+}
+
+// Goes on by some seconds, one at most. `last` has the values of the triggers before, `latched` those that wait for a way. The bits of the
+// answer are the layers whose pose has to be kept now: see `cut_steps`.
+fn go_on(c: Control, now: [ControlNow], last: [f32], latched: [u8], seconds: f32) -> int {
+	for i in c.inputs { c.values[i.to] = _between(_value(c.values, i.from, 0.0)*i.scale+i.offset, i.low, i.high) }
+	for i in 0..len(c.triggers) {
+		let v = _value(c.values, c.triggers[i], 0.0)
+		if v!=last[i]&&v!=0.0 { latched[i] = 1 }
+		last[i] = v
+	}
+	let r = _Run { c: c, now: now, latched: latched }
+	var kept = 0
+	for i in 0..len(c.layers) {
+		if _layer_on(r, i, min(seconds, 1.0)) { kept = kept|1<<i }
+	}
+	return kept
+}
+
+// What a pose is made of
+
+// Poses are kept in places: 0 the answer, 1 and 2 what a layer shows and where that starts, 3 and 4 the same of the state that it goes to, from
+// 5 on what is mixed. Rest: the pose without any clip. Kept: the one that was kept for the layer. Lay: 1, and for an added layer 2, onto 0.
+enum ControlDo { Rest, Copy, Clip, Mix, Kept, Lay }
+
+value struct ControlStep {
+	work: ControlDo
+	to, from: int // from: the place, the clip or the layer
+	time, part: f32
+}
+
+struct _Plan {
+	c: Control
+	steps: [ControlStep]
+	count: int
+	places: int
+}
+
+fn _add(p: _Plan, work: ControlDo, to, from: int, time, part: f32) {
+	if p.count<len(p.steps) { p.steps[p.count] = ControlStep { work: work, to: to, from: from, time: time, part: part } }
+	p.count++
+	p.places = max(p.places, to+1)
+}
+
+// `to` is at rest before.
+fn _motion(p: _Plan, at: int, time: f64, offset: f32, to: int, still: bool, depth: int) {
+	let m = p.c.motions[at]
+	if m.kind==ClipMix.Clip {
+		let n = time+f64(offset)
+		let way = m.loop ? n-math.floor(n) : min(max(n, 0.0), 1.0)
+		_add(p, ControlDo.Clip, to, m.clip, still ? 0.0 : f32(way*f64(p.c.lengths[m.clip])), 1.0)
+		return
+	}
+	let from = depth*MOST_CHILDREN
+	parts(p.c, m, p.c.scratch, from)
+	let own = 5+depth
+	var sum: f32 = 0.0
+	for i in 0..m.count {
+		let part = p.c.scratch[from+i]
+		if part<=0.00001 { continue }
+		let k = p.c.children[m.first+i]
+		let place = sum==0.0 ? to : own // the first one goes to where the mix has to be
+		if sum>0.0 { _add(p, ControlDo.Rest, own, 0, 0.0, 0.0) }
+		if k.motion>=0 { _motion(p, k.motion, time, offset+k.offset, place, still, depth+1) }
+		sum += part
+		if place==own { if sum==part { _add(p, ControlDo.Copy, to, own, 0.0, 0.0) } else { _add(p, ControlDo.Mix, to, own, 0.0, part/sum) } }
+	}
+}
+
+// Whether the state shows anything.
+fn _play(p: _Plan, layer: int, play: ControlPlay, to: int, still: bool) -> bool {
+	_add(p, ControlDo.Rest, to, 0, 0.0, 0.0)
+	if play.state<0 { return false }
+	let s = _state(p.c, layer, play.state)
+	if s.motion<0 { return false }
+	_motion(p, s.motion, play.time, s.offset+_value(p.c.values, s.offset_by, 0.0), to, still, 0)
+	return true
+}
+
+fn _both(p: _Plan, layer: int, play: ControlPlay, to: int) -> f32 {
+	let shown = _play(p, layer, play, to, false)
+	if p.c.layers[layer].added { let _ = _play(p, layer, play, to+1, true) }
+	return shown ? 1.0 : 0.0
+}
+
+// A layer into the places 1 and 2. How much it covers what is under it.
+fn _layer(p: _Plan, layer: int, s: ControlNow) -> f32 {
+	let added = p.c.layers[layer].added
+	var cover = s.cover
+	if s.frozen { _add(p, ControlDo.Kept, 1, layer, 0.0, 0.0) } else { cover = _both(p, layer, s.now, 1) }
+	if s.next.state<0 { return cover }
+	let t: f32 = s.fade_time>0.0 ? _between(s.fade/s.fade_time, 0.0, 1.0) : 1.0
+	let a = cover*(1.0-t)
+	let b = _both(p, layer, s.next, 3)*t
+	let all = a+b
+	if all<=0.0 { return all }
+	_add(p, ControlDo.Mix, 1, 3, 0.0, b/all)
+	if added { _add(p, ControlDo.Mix, 2, 4, 0.0, b/all) }
+	return all
+}
+
+value struct ControlPlan {
+	count, places: int // the steps there are, even if there is no room for all; the poses they need
+	cover: f32
+}
+
+fn _plan(c: Control, steps: [ControlStep]) -> _Plan {
+	return _Plan { c: c, steps: steps, count: 0, places: 3 }
+}
+
+// The steps to the pose of now.
+fn steps(c: Control, now: [ControlNow], out: [ControlStep]) -> ControlPlan {
+	let p = _plan(c, out)
+	_add(p, ControlDo.Rest, 0, 0, 0.0, 0.0)
+	for i in 0..len(now) {
+		let l = c.layers[i]
+		let weight: f32 = i==0 ? 1.0 : _between(_value(c.values, l.weight_by, l.weight), 0.0, 1.0)
+		if weight<=0.0 { continue }
+		let part = weight*_layer(p, i, now[i])
+		if part>0.0 { _add(p, ControlDo.Lay, 0, i, 0.0, part) }
+	}
+	return ControlPlan { count: p.count, places: p.places, cover: 1.0 }
+}
+
+// The steps to the pose that a layer had when its change was cut: 1 and 2 have to be kept, with how much they cover.
+fn cut_steps(c: Control, layer: int, s: ControlNow, out: [ControlStep]) -> ControlPlan {
+	let p = _plan(c, out)
+	var was = s
+	was.now = s.cut_now
+	was.next = s.cut_next
+	was.fade = s.cut_fade
+	was.fade_time = s.cut_time
+	was.frozen = false
+	let cover = _layer(p, layer, was)
+	return ControlPlan { count: p.count, places: p.places, cover: cover }
+}
+
+test "at the place of a child of a mix only that child counts" {
+	let children = map([vec2(0.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0), vec2(1.0, 0.0)], p => ControlChild { motion: -1, by: -1, threshold: 0.0, x: p.x, y: p.y, rate: 1.0, offset: 0.0 })
+	let c = Control { motions: [], children: children, states: [], ways: [], conditions: [], layers: [], inputs: [], triggers: [], lengths: [], values: [0.0, 0.0], scratch: array(ROOM, f32(0.0)) }
+	let out = array(4, f32(0.0))
+	for kind in [ClipMix.Around, ClipMix.Flat] {
+		parts(c, ControlMotion { kind: kind, clip: -1, first: 0, count: 4, x_by: 0, y_by: 1, loop: true, even: false }, out, 0)
+		assert out[0]==1.0&&out[1]==0.0&&out[3]==0.0
+	}
+}

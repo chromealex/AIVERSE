@@ -1,105 +1,19 @@
-// What a material of glTF says about light inside of things (Subsurface.h) and about the finest details (MacroMaterial.h). The rest of glTF
-// is read in engine/fledge/model_gltf.fdg; this follows when those two are in Fledge.
+// What a material of glTF says about the finest details (MacroMaterial.h). The rest of glTF is read in engine/fledge/model_gltf.fdg; this
+// follows when MACRO is in Fledge.
 #include "GltfDress.h"
 #include "MacroNormalBake.h"
 #include "MacroSurfaceGraph.h"
-#include "Subsurface.h"
-#include <algorithm>
 #include <cmath>
 #include <utility>
 
 namespace nemi::render {
 namespace {
 
-double num(const Json& j, double def) { return j.isNumber() ? j.toDouble(def) : def; }
-int inum(const Json& j, int def = -1) { return j.isNumber() ? int(j.toDouble(def)) : def; }
-
 struct Dresser {
     Model* model_;
     const Json& doc_;
     const std::vector<int>& texMap_;
     const std::function<void(const std::string&)>& warn;
-
-    int texRef(const Json& info, Material& m) {
-        if (!info.isObject()) return -1;
-        int t = inum(info["index"]);
-        if (t < 0 || t >= int(texMap_.size())) return -1;
-        if (inum(info["texCoord"], 0) != 0) warn("material '" + m.name + "': TEXCOORD_1 is not supported, using TEXCOORD_0");
-        return texMap_[size_t(t)];
-    }
-
-    // KHR_materials_diffuse_transmission, KHR_materials_volume, the diffuse part of KHR_materials_transmission
-    // and extras.aiverseSubsurface -> the universal subsurface block (Subsurface.h, docs/subsurface.md).
-    void loadSubsurface(const Json& j, Material& m) {
-        const Json& ext = j["extensions"];
-        const Json& diffuse = ext["KHR_materials_diffuse_transmission"];
-        const Json& volume = ext["KHR_materials_volume"];
-        const Json& specular = ext["KHR_materials_transmission"];
-        Subsurface s;
-        float through = 0;
-        float3 tint{1, 1, 1};
-        if (diffuse.isObject()) {
-            through = float(num(diffuse["diffuseTransmissionFactor"], 0));
-            if (const Json& c = diffuse["diffuseTransmissionColorFactor"]; c.size() == 3)
-                tint = {float(num(c[0], 1)), float(num(c[1], 1)), float(num(c[2], 1))};
-            if (diffuse.has("diffuseTransmissionTexture") || diffuse.has("diffuseTransmissionColorTexture"))
-                warn("material '" + m.name + "': diffuse transmission textures use their factors only");
-        }
-        if (specular.isObject()) {
-            // Rough specular transmission scatters like a diffuse sheet; the refracted (glass) part has no
-            // equivalent in the raster model path and is dropped.
-            const float factor = float(num(specular["transmissionFactor"], 0));
-            const float diffusePart = factor * std::clamp(m.roughness, 0.0f, 1.0f);
-            through = std::max(through, diffusePart);
-            if (factor > 0) warn("material '" + m.name + "': KHR_materials_transmission imported as diffuse transmission " +
-                                 std::to_string(diffusePart) + " (no refraction)");
-            if (specular.has("transmissionTexture")) warn("material '" + m.name + "': transmissionTexture uses its factor only");
-        }
-        through = std::isfinite(through) ? std::clamp(through, 0.0f, 1.0f) : 0.0f;
-        const bool thick = volume.isObject() && num(volume["thicknessFactor"], 0) > 0;
-        if (through > 0 && thick) {
-            s.mode = SubsurfaceMode::Volume;
-            s.strength = through;
-            s.backlight = 1;
-            s.wrap = 0.3f;
-            s.thickness = std::clamp(float(num(volume["thicknessFactor"], 0)), 0.0f, 100.0f);
-            const float distance = float(num(volume["attenuationDistance"], 0));
-            float3 color{1, 1, 1};
-            if (const Json& c = volume["attenuationColor"]; c.size() == 3)
-                color = {float(num(c[0], 1)), float(num(c[1], 1)), float(num(c[2], 1))};
-            // Beer-Lambert: transmitted colour c after distance d -> mean free path d / -ln(c) per channel.
-            auto mfp = [&](float c) {
-                if (!(distance > 0) || !std::isfinite(distance)) return 10.0f;
-                c = std::clamp(c, 1e-4f, 1.0f);
-                return c >= 0.9999f ? 10.0f : std::clamp(distance / -std::log(c), 1e-4f, 10.0f);
-            };
-            s.mfp = {mfp(color.x), mfp(color.y), mfp(color.z)};
-            s.color = color;
-            s.transmissionTint = tint;
-            if (const Json& t = volume["thicknessTexture"]; t.isObject()) { s.thicknessTex = texRef(t, m); s.thicknessChannel = 1; }
-        } else if (through > 0) {
-            s.mode = SubsurfaceMode::Thin;
-            s.thinTransmission = through;
-            s.transmissionTint = tint;
-        }
-        if (const Json& extra = j["extras"]["aiverseSubsurface"]; !extra.isNull()) {
-            Json fields = extra;
-            if (fields.isObject() && fields.has("thicknessTexture")) {
-                const int tex = texRef(fields["thicknessTexture"], m);
-                if (tex >= 0) s.thicknessTex = tex;
-                fields.erase("thicknessTexture");
-            }
-            const int thicknessTex = s.thicknessTex;
-            applySubsurfaceJson(s, fields, [&](const std::string& message) { warn("material '" + m.name + "': " + message); });
-            if (s.thicknessTex < 0) s.thicknessTex = thicknessTex;
-        }
-        if (s.thicknessTex >= 0 && s.thicknessTex != m.occlusionTex && s.thicknessTex != m.mrTex && m.occlusionTex >= 0) {
-            warn("material '" + m.name + "': thickness texture differs from the occlusion and metallic-roughness images "
-                 "while an occlusion texture is set; thickness uses its factor only");
-            s.thicknessTex = -1;
-        }
-        m.subsurface = s;
-    }
 
     // Optional engine material extras. Bad metadata must preserve ordinary PBR.
     void loadMacro(const Json& j,Material& m) {
@@ -177,12 +91,11 @@ struct Dresser {
 
 } // namespace
 
-void dressGltf(Model& model, const Json& document, size_t material, const std::vector<int>& pictures, Material& m, bool details,
+void dressGltf(Model& model, const Json& document, size_t material, const std::vector<int>& pictures, Material& m,
                const std::function<void(const std::string&)>& warn) {
     const Json& j = document["materials"][material];
     Dresser dresser{&model, document, pictures, warn};
-    if (details) dresser.loadMacro(j, m);
-    else dresser.loadSubsurface(j, m);
+    dresser.loadMacro(j, m);
 }
 
 } // namespace nemi::render

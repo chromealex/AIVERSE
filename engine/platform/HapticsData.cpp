@@ -2,6 +2,7 @@
 #include "engine/platform/HapticsData.h"
 #include "engine/platform/HapticSources.h"
 #include "engine/fledge/Call.h"
+#include "engine/fledge/ReflectBytes.h"
 
 #include <cstddef>
 
@@ -26,29 +27,7 @@ constexpr double kNever = -1e9;
 
 template <class List> auto row(List& list) { return items(std::span(list)); }
 
-// The binary form of `reflect`: numbers of 4 bytes with the lowest first, bool as a byte, a count before texts and lists.
-struct Reading {
-    const uint8_t* at;
-    size_t left;
-
-    template <class T> void number(T& to) {
-        if (left < sizeof(T)) return;
-        std::memcpy(&to, at, sizeof(T));
-        at += sizeof(T);
-        left -= sizeof(T);
-    }
-    size_t count() {
-        uint32_t n = 0;
-        number(n);
-        return n <= left ? n : 0;
-    }
-    std::string word() {
-        const size_t n = count();
-        std::string s(reinterpret_cast<const char*>(at), n);
-        at += n;
-        left -= n;
-        return s;
-    }
+struct Reading : fledge::ReflectReader {
     Effect effect() {
         Effect e;
         e.id = word();
@@ -75,17 +54,7 @@ struct Reading {
     }
 };
 
-struct Writing {
-    std::vector<uint8_t> bytes;
-
-    template <class T> void number(const T& from) {
-        const auto* b = reinterpret_cast<const uint8_t*>(&from);
-        bytes.insert(bytes.end(), b, b + sizeof(T));
-    }
-    void word(const std::string& s) {
-        number(uint32_t(s.size()));
-        bytes.insert(bytes.end(), s.begin(), s.end());
-    }
+struct Writing : fledge::ReflectWriter {
     void effect(const Effect& e) {
         word(e.id);
         number(e.duration);
@@ -110,7 +79,7 @@ bool failed(std::string fault, std::string* error) {
 }
 
 bool config(fl_arr_u8 bytes, Config& out, std::string* error) {
-    Reading r{bytes.ptr, size_t(bytes.len)};
+    Reading r{{bytes.ptr, size_t(bytes.len)}};
     if (failed(r.word(), error)) return false;
     Config c;
     for (size_t i = 0, n = r.count(); i < n; ++i) {
@@ -156,7 +125,7 @@ const char* targetName(Target t) {
 bool parseEffect(const std::string& id, const Json& j, Effect& out, std::string* error) {
     const SmallMemory memory;
     const auto bytes = nemi_fdg_haptics_effect(given(id), given(j.dump(-1)));
-    Reading r{bytes.ptr, size_t(bytes.len)};
+    Reading r{{bytes.ptr, size_t(bytes.len)}};
     if (failed(r.word(), error)) return false;
     out = r.effect();
     return true;
