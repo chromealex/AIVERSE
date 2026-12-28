@@ -120,7 +120,7 @@ ANGLE on Vulkan elsewhere, ANGLE on D3D11 with FXC (`--disable-dawn-features=use
 ## W2 result, part 1 (2026-12-13): drawing
 
 - **Shared text translation.** The glslang-free half of the Vulkan GLSL translation (`vk::translateGlsl`,
-  `vk::scaleUByte4Inputs`, `vk::glslTextHash`) moved verbatim to `engine/gfx/vulkan/VkGlslText.cpp`, which the
+  `vk::scaleUByte4Inputs`, `vk::glslTextHash`) are `engine/fledge/glsl_text.fdg`, which the
   web runtime also compiles (a few KB). The browser derives the same final GLSL as the native backend and
   looks it up; it never compiles GLSL.
 - **Programs, not stages.** Native corpus runs now also write `<vertex fnv>-<fragment fnv>.pair`;
@@ -427,7 +427,7 @@ GPU fences). Roadmap item `webgpu-render-tier`, target 4.2.0.
   comes first.
 - **Uniform blocks** up to 16 KiB per slot (4 KiB before; the rest was cut off). `maxUniformBytes()` still reports
   4096 as GLES does: the renderer writes an instance count from it into shaders, and so into the keys of packs.
-- **GLSL text** (`VkGlslText.cpp`, shared with Vulkan). `uniform sampler2D tex1, tex2;` gives each name the binding of
+- **GLSL text** (`engine/fledge/glsl_text.fdg`, shared with Vulkan). `uniform sampler2D tex1, tex2;` gives each name the binding of
   its own slot, and every `main()` of a body with one per preprocessor branch is wrapped. Bodies without either keep
   their text and pack key. CTest `webgpu_glsl_text`.
 - **Varyings by name.** glslang numbers the varyings of each stage in the order that stage declares them. The `pair`
