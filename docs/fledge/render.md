@@ -25,6 +25,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Motion matching: settings, rows of numbers, the search | `pose_search.fdg` | the code in `engine/render/AnimationMotion.cpp` |
 | Rigs: their settings, moves of bones, bodies that reach, feet and capsules that touch, walking on surfaces | `rig_settings.fdg`, `pose_rig.fdg`, `reach_body.fdg`, `touch.fdg`, `surface_walk.fdg` | the code in `engine/render/AnimationRig.cpp`, `FullBodyIK.cpp`, `AnimationContacts.cpp`, `SurfaceLocomotion.cpp` |
 | Controllers: layers of states, ways between them, mixes of clips | `controller_settings.fdg`, `controller.fdg` | the code in `engine/render/AnimationController.cpp` |
+| Graphs of poses: their settings, clocks of clips, what clips tell, transitions, mixes | `graph_settings.fdg`, `graph.fdg`, `pose.fdg` | the reader and the calculations in `engine/render/AnimationGraph.cpp` |
 | Borders between the parts of a model, for STRATA | `strata_seams.fdg` | the code in `engine/render/StrataSourceSeams.cpp` |
 
 ## Textures
@@ -124,14 +125,21 @@ and keeps capsules out of solids, `surface_walk.fdg` walks on floors, walls and 
 and what lasts between two frames; `RigParts.h` has both for the `.cpp` files, and hands the questions of `AnimationEnvironment` to the library. Moves of
 bones that follow each other go in one call. Microseconds before and now: eight legs walking 9.7 / 8.3, with capsules 15.8 / 11.0, a body of 60 joints
 that reaches two places 182 / 78, one that also touches 127 / 56, twelve moves of bones 9.9 / 7.4. Reading the settings of one walking body, which
-happens once, 6.1 / 10.2: they go through text until the graph is in Fledge too. `GPU-TWIN: exempt`: a few characters near the camera, each answer
+happens once, 6.1 / 10.2: they go through text until the callers are in Fledge too. `GPU-TWIN: exempt`: a few characters near the camera, each answer
 needed in the same frame.
 
 Controllers: `controller_settings.fdg` makes lists out of the settings, `controller.fdg` goes on from state to state and gives the steps that a pose is
 made of: rest, a clip, a mix, a layer. `AnimationController.cpp` keeps the lists and does the steps, one call each, because the clips of a model are not
 yet in one list for the library. The pose of a change that another one cuts is kept as it was. Shapes are mixed only if a clip of the model has them.
 Nanoseconds before and now, 60 joints, a mix of five clips and an added layer: an update 490 / 480, a pose 16100 / 13200. The settings once: 5.4 / 8.8
-microseconds, through text until the graph is in Fledge.
+microseconds, through text until the callers are in Fledge.
+
+Graphs: `graph_settings.fdg` goes through the settings and gives the host each piece in its order. What belongs to others, a rig, a search, a controller,
+an operation or a trait of the host, is made by the host when its place comes; if that throws, the reading stops and the host throws it again.
+`graph.fdg` lets all clips of a state go on in one call and says what they tell on the way. `AnimationGraph.cpp` goes through the nodes, because operations
+and traits are functions of the host and parameters have names there. Nanoseconds before and now, 60 joints, two clips in step, a layer and a mask: an
+update 175 / 223, a pose 8890 / 8360, so a frame 9065 / 8583. The settings once: 6.3 / 10.1 microseconds, through text.
+`GPU-TWIN: exempt`, as for rigs.
 
 GCC inlines functions of the generated C only if they are marked, so `tools/fledge/generate.py` marks those that give back a vector, a matrix or another
 struct: this made the pose code 1.3 to 2 times as fast.

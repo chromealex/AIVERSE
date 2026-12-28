@@ -269,12 +269,11 @@ fn towards(p, other: Pose, t: f32) {
 }
 
 fn _node_added(p, layer, still: Pose, n: int, t: f32) {
-	let to = layer.rows[n]
-	let from = still.rows[n]
-	let turn = between(vec4(0.0, 0.0, 0.0, 1.0), vector.quat_mul(_back(from.turn), to.turn), t)
-	p.rows[n].place = p.rows[n].place+(to.place-from.place)*t
+	let moved = vector.quat_mul(_back(still.rows[n].turn), layer.rows[n].turn)
+	let turn = between(vec4(0.0, 0.0, 0.0, 1.0), moved, t)
+	p.rows[n].place += (layer.rows[n].place-still.rows[n].place)*t
 	p.rows[n].turn = model_draft.unit_turn(vector.quat_mul(p.rows[n].turn, turn))
-	p.rows[n].size = p.rows[n].size+(to.size-from.size)*t
+	p.rows[n].size += (layer.rows[n].size-still.rows[n].size)*t
 	if len(p.numbers)==0 { return }
 	for k in n*ROW+_BENT..(n+1)*ROW { p.numbers[k] += (layer.numbers[k]-still.numbers[k])*t }
 }
@@ -286,6 +285,31 @@ fn lay(p, layer, still: Pose, parts: [f32], part: f32) {
 		if t<=0.0 { continue }
 		if len(still.rows)>0 { _node_added(p, layer, still, n, t) } else { _node_towards(p.rows, p.numbers, layer.rows, layer.numbers, n, t) }
 	}
+}
+
+// The nodes that a mask has, or all, towards another pose, or with `still` on by what that pose moves since it.
+fn blend(p, other, still: Pose, t: f32, mask: [u8]) {
+	let all = len(mask)==0
+	if len(still.rows)>0 {
+		for n in 0..len(p.rows) {
+			if all||mask[n]!=0 { _node_added(p, other, still, n, t) }
+		}
+		return
+	}
+	let rows = p.rows
+	let numbers = p.numbers
+	let to = other.rows
+	let to_numbers = other.numbers
+	for n in 0..len(rows) {
+		if all||mask[n]!=0 { _node_towards(rows, numbers, to, to_numbers, n, t) }
+	}
+}
+
+// Whether all numbers of a pose are finite.
+fn finite(numbers: [f32]) -> bool {
+	var sum: f32 = 0.0
+	for x in numbers { sum += x-x }
+	return sum==0.0
 }
 
 // A pose on the way from another one to itself: with a part of 0 it is the other. The shapes count only if both have numbers.

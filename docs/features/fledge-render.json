@@ -192,9 +192,12 @@
     "docs/agent-handoffs/fledge-render-animation-3.md",
     "engine/fledge/controller.fdg",
     "engine/fledge/controller_settings.fdg",
+    "engine/fledge/graph.fdg",
+    "engine/fledge/graph_settings.fdg",
     "engine/render/AnimationController.cpp",
     "engine/render/AnimationController.h",
-    "tests/fledge/controller.cpp"
+    "tests/fledge/controller.cpp",
+    "tests/fledge/pose_graph.cpp"
   ],
   "traits": {
     "editable": false,

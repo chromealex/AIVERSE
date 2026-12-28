@@ -4,6 +4,8 @@ use controller as control
 use controller_settings
 use decimate
 use encoding
+use graph
+use graph_settings
 use json
 use macro_look
 use macro_plan
@@ -996,4 +998,39 @@ fn _around(h: TouchHost, ray: fn(vec3, vec3) -> touch.TouchHit, ball: fn(vec3, f
 	parts: [f32], part: f32) {
 	pose.lay(pose.Pose { rows: rows, numbers: numbers }, pose.Pose { rows: layer, numbers: layer_numbers },
 		pose.Pose { rows: still, numbers: still_numbers }, parts, part)
+}
+
+@export(nemi_fdg_pose_blend) fn pose_blend(rows: [pose.Row], numbers: [f32], other: [pose.Row], other_numbers: [f32], still: [pose.Row], still_numbers: [f32],
+	part: f32, mask: [u8]) {
+	pose.blend(pose.Pose { rows: rows, numbers: numbers }, pose.Pose { rows: other, numbers: other_numbers },
+		pose.Pose { rows: still, numbers: still_numbers }, part, mask)
+}
+
+@export(nemi_fdg_pose_finite) fn pose_finite(numbers: [f32]) -> bool {
+	return pose.finite(numbers)
+}
+
+// Graphs of poses (engine/render/AnimationGraph.h). The host makes the graphs from the pieces: graph_settings.fdg says what each call is. A
+// refusal without a text: a call has stopped the reading.
+@export(nemi_fdg_graph_read) fn graph_read(text, more: str, joint, clip: fn(str) -> int, length: fn(int) -> f32, parents: [int], number: fn(str, f32) -> bool,
+	vector: fn(str, vec3) -> bool, is_number, is_vector: fn(str) -> bool, child_is: fn(str) -> int, rig: fn(int, int) -> bool, search: fn(int) -> int,
+	controller: fn(int) -> bool, operation: fn(int, str) -> int, trait: fn(int, int, str) -> int, enter: fn(str), leave: fn(),
+	node: fn(graph.GraphNode, str, str, str, str), note: fn(f32, str), bind: fn(str, str), state: fn(str, int, bool), step: fn(int),
+	way: fn(int, f32, f32), condition: fn(str, graph.GraphTest, f32)) -> ! {
+	let host = graph_settings.GraphHost { joint: joint, clip: clip, length: length, parents: parents, number: number, vector: vector, is_number: is_number,
+		is_vector: is_vector, child_is: child_is, rig: rig, search: search, controller: controller, operation: operation, trait: trait, enter: enter,
+		leave: leave, node: node, note: note, bind: bind, state: state, step: step, way: way, condition: condition }
+	graph_settings.read(json.parse(text)?, json.parse(more)?, host)?
+}
+
+@export(nemi_fdg_graph_open_way) fn graph_open_way(ways: [graph.GraphWay], conditions: [graph.GraphCondition], values: [f32], time: f32) -> int {
+	return graph.open_way(ways, conditions, values, time)
+}
+
+@export(nemi_fdg_graph_go_on) fn graph_go_on(clips: [graph.GraphClip], clocks: [graph.GraphClock], notes: [f32], seconds: f32, out: [graph.GraphTold]) -> int {
+	return graph.go_on(clips, clocks, notes, seconds, out)
+}
+
+@export(nemi_fdg_graph_in_round) fn graph_in_round(all: f64, length: f32) -> f64 {
+	return graph.in_round(all, length)
 }
