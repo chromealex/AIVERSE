@@ -4,6 +4,7 @@ use foresight
 use match_rules as rules
 use planet_map
 use real
+use softlock
 use telemetry
 
 // Rules of a match (StdRules of engine/game, MatchRules.h), for both numbers of the simulation.
@@ -176,4 +177,14 @@ fn _device_crash(texts: [str], uptime: f64) -> telemetry.Crash {
 
 @export(nemi_fdg_device_may_send) fn device_may_send(url: str) -> bool {
 	return telemetry.may_send_to(url)
+}
+
+// Whether the player of a map can get stuck (softlock.fdg): the map and the answer are rows of whole numbers.
+@export(nemi_fdg_softlock) fn softlock_check(
+	row: [long], names: [str], walkable: [u8], step: [int], steps: fn(int, int) -> int, budget: long, most: int, reduce: bool
+) -> [long]! {
+	let m = softlock.read(row, names, walkable, step, steps)
+	let wrong = softlock.wrong(m)
+	if wrong!="" { fail(wrong) }
+	return softlock.written(softlock.check(m, budget, most, reduce))
 }
