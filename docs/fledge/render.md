@@ -26,6 +26,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Rigs: their settings, moves of bones, bodies that reach, feet and capsules that touch, walking on surfaces | `rig_settings.fdg`, `pose_rig.fdg`, `reach_body.fdg`, `touch.fdg`, `surface_walk.fdg` | the code in `engine/render/AnimationRig.cpp`, `FullBodyIK.cpp`, `AnimationContacts.cpp`, `SurfaceLocomotion.cpp` |
 | Controllers: layers of states, ways between them, mixes of clips | `controller_settings.fdg`, `controller.fdg` | the code in `engine/render/AnimationController.cpp` |
 | Graphs of poses: their settings, clocks of clips, what clips tell, transitions, mixes | `graph_settings.fdg`, `graph.fdg`, `pose.fdg` | the reader and the calculations in `engine/render/AnimationGraph.cpp` |
+| Scans made of soft points: PLY, .splat, .spz, .aspl, glTF; writing .aspl; the order and the chunks for the shader; cutting and turning a scan | `ply.fdg`, `splat_files.fdg`, `splat_aspl.fdg`, `splat_gltf.fdg`, `splat_cloud.fdg`, `splat_scan.fdg` | `SplatSpz.cpp`, `SplatAspl.cpp`, `SplatGltf.cpp` and the code in `SplatImport.cpp`, `SplatChunks.h`, `SplatConvert.h` of `engine/render/splat` |
 | Borders between the parts of a model, for STRATA | `strata_seams.fdg` | the code in `engine/render/StrataSourceSeams.cpp` |
 
 ## Textures
@@ -146,6 +147,19 @@ struct: this made the pose code 1.3 to 2 times as fast.
 
 `GPU-TWIN`: the baked table and the skinning in the shaders are what the graphics card does of this; the pose itself is presentation of single models.
 `SIMD`: a turn, a place and a matrix are vectors of 4 that the compiler puts into one register.
+
+## Scans made of soft points
+
+The numbers of a cloud are one list with six parts, which goes to the host once. Gzip is the std `inflate`, zstd the package `zstd`, the order along a
+curve `spatial/curve`; the reader of the head of a PLY is the same as for models. `engine/render/splat/SplatImport.cpp` only hands lists over.
+
+Different from the C++ before: a wrong checksum in the gzip of a `.spz` is an error; a file larger than 2 GB is refused, and a cloud has at most
+2 147 483 000 numbers, which is 36 million points with all harmonics.
+
+Milliseconds before and now, 100 000 points (glTF 20 000): PLY 66 / 40, PLY as text 112 / 14, `.aspl` 10.9 / 10.6, writing it 113 / 82, the order
+42.8 / 10.4, `.spz` 4 25.8 / 26.8. Slower: `.splat` 3.1 / 4.4, glTF with uneven nodes 18.9 / 23.6, `.spz` 3 of random numbers 14.2 / 20.5 (one with numbers
+like those of a real scan 58 / 54). The std reads a number byte by byte; with the faster `encoding` of the next Fledge these are 3.9, 22 and 19.6.
+`GPU-TWIN: exempt`: files are read once. `SIMD`: the loops over the lists have no checks inside, so the compiler makes vectors of them.
 
 ## Models
 
