@@ -60,7 +60,7 @@ void ObjectMotionPass::renderReactiveMask(Renderer3D& r,
         // Current-pose reactive silhouettes also protect animated LOD
         // fades and dissolving characters. LOD dither is reproduced in
         // the reactive shader; dissolve is conservative for animated
-        // vertex deformation (the exact noise lives in ModelShaders).
+        // vertex deformation (the exact noise lives in model_draw.fdg).
         const bool fade = (it.lodThreshold < 1.0f || it.lodInvert) &&
             it.mat->alpha == AlphaMode::Opaque;
         const bool dissolve = it.dissolve > 0.0f && it.dissolve < 1.0f;
@@ -155,7 +155,7 @@ void ObjectMotionPass::renderReactiveMask(Renderer3D& r,
         }
     }
     // Dedicated rigid pass recreates the SAME material alpha cutout and
-    // object-space dissolve discard as normal ModelShaders. The simpler
+    // object-space dissolve discard as normal model_draw.fdg. The simpler
     // untextured shader remains for water and ordinary blended materials.
     if (cutoutReactiveNeeded && !objectMotionReactiveCutoutShader_.valid()) {
         gfx::ShaderDesc shader{};
@@ -331,7 +331,7 @@ void ObjectMotionPass::renderReactiveMask(Renderer3D& r,
                 u.uv1[0] = it.mat->uvRotation;
                 u.maskInfo[0] = it.mat->baseColor.w;
                 // TeamMode::BaseAlpha / VertexAlpha override base.a in
-                // ModelShaders; a vertex color alpha must NOT be multiplied
+                // model_draw.fdg; a vertex color alpha must NOT be multiplied
                 // a second time for their ALPHAMASK discard decision.
                 const bool overrideAlpha = it.mat->team == TeamMode::BaseAlpha ||
                                            it.mat->team == TeamMode::VertexAlpha;

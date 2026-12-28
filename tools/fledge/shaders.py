@@ -19,7 +19,7 @@ A line `// shaders.py: open NAME = CONDITION` leaves a branch for the engine, wh
 on a function `fn NAME() -> bool { return true }` of the file becomes `#if CONDITION`. For programs with more switches than one can compile
 in advance. Such a function has to be the whole condition of its `if`. A texture that only such branches read is declared only with them.
 A line `// shaders.py: only OWNER.NAME = CONDITION` does this for a varying (OWNER is its struct), a vertex input (OWNER is the entry point; without
-it the value is 0), the last output of a fragment shader or a member of a uniform block, and `// shaders.py: size U3 = NAME` gives the array in that block the size that the engine defines;
+it the value is 0), an output of a fragment shader, its depth or a member of a uniform block, and `// shaders.py: size U3 = NAME` gives the array in that block the size that the engine defines;
 `size U4 = 34 if CONDITION else 4` gives it one of two sizes.
 In Metal the member of the struct is there only under it too, so what reads it has to stand in branches on the same condition.
 A line `// shaders.py: table 8 = CONDITION: 0 1 | 41 | 24` makes a table of the textures and samplers of these slots under a condition: the fragment
@@ -30,7 +30,8 @@ A line `// shaders.py: flat OWNER.NAME` gives all points of a triangle the value
 Metal reads that array from a buffer without a size. `// shaders.py: fragment = CONDITION`: without it Metal has no fragment shader, for programs that
 only write depth.
 A line `// shaders.py: inline NAME` puts the function NAME into those that call it, with its parameters as variables of their names and /*NAME*/
-after them: there the engine puts lines that change these variables.
+after them: there the engine puts lines that change these variables. `inline NAME FEATURE`: only the programs with this feature have it.
+A line `// shaders.py: number NAME = DEFINE` on a function `fn NAME() -> u32 { return 0 }` leaves a number for the engine, which defines DEFINE.
 A line `// shaders.py: goes on`: after discard() a pixel goes on, for the pixels next to it need its values to know how fast theirs change:
 which mip level they read, how rough a surface with fine normals is.
 A line `// shaders.py: medium 1 2` reads the textures of these slots in mediump in the fragment shader of GLSL ES, which phones do faster.
@@ -77,6 +78,9 @@ COPYING = threading.Lock()
 OPEN = re.compile(r"^// shaders\.py: open (\w+) = (.+)$", re.M)
 
 
+NUMBER = re.compile(r"^// shaders\.py: number (\w+) = (\w+)$", re.M)
+
+
 def opens_of(file, seen=None):
     """The open switches of a file and of the files that it uses: the function and its condition."""
     seen = set() if seen is None else seen
@@ -98,6 +102,8 @@ def called(folder):
         source = file.read_text(encoding="utf-8")
         for name, _ in OPEN.findall(source):
             source = replace_once(source, f"fn {name}() -> bool {{ return true }}\n", f"fn {name}() -> bool {{\n\tvar on = false\n\ton = true\n\treturn on\n}}\n")
+        for name, _ in NUMBER.findall(source):
+            source = replace_once(source, f"fn {name}() -> u32 {{ return 0 }}\n", f"fn {name}() -> u32 {{\n\tvar on = u32(1)\n\ton = 0\n\treturn on\n}}\n")
         Path(there.name, file.name).write_text(source, encoding="utf-8")
     return there
 
@@ -291,7 +297,8 @@ def folded(text):
 
 
 def lean(text):
-    """Without the textures and samplers that a program takes and does not read: a device counts them, and two may have one slot."""
+    """Without the textures, samplers and uniform blocks that a program takes and does not read: a device counts them, two may have one slot, and Metal
+    has no block for a number that the engine did not change."""
     head = re.compile(r"^(?!layout|struct|uniform|vertex|fragment)(?:inline __attribute__\(\(always_inline\)\) )?\w+ (\w+)(?=\([^\n]*\) \{\n)|^(?:vertex|fragment) \w+ (\w+)(?=\([^\n]*\) \{\n)", re.M)
     text = used(folded(text))
     change = True
@@ -304,7 +311,7 @@ def lean(text):
             body = text[close:text.index("\n}\n", close) + 2]
             idle = []
             for i, (a, b) in enumerate(items):
-                one = re.fullmatch(r" ?(?:highp )?(?:sampler2D\w*|usampler2D\w*|isampler2D\w*|texture2d\w*<\w+>|depth2d\w*<\w+>|sampler) (\w+)(?: \[\[\w+\(\d+\)\]\])?", text[a:b])
+                one = re.fullmatch(r" ?(?:highp )?(?:sampler2D\w*|usampler2D\w*|isampler2D\w*|texture2d\w*<\w+>|depth2d\w*<\w+>|sampler|constant \w+ ?[&*]) ?(\w+)(?: \[\[\w+\(\d+\)\]\])?", text[a:b])
                 # A map that compares stays a parameter, so that who calls has the same text as without it.
                 if one and "2DShadow" not in one[0] and not re.search(rf"\b{one[1]}\b", body):
                     idle.append(i)
@@ -466,10 +473,23 @@ def holes(text, source, names):
     return text
 
 
-def inlined(text, source):
+def inlines(source, features):
+    """The functions of the lines `inline` that a program with these features has."""
+    return [name for name, feature in re.findall(r"^// shaders\.py: inline (\w+)(?: (\w+))?$", source, re.M) if not feature or feature in features]
+
+
+def counted(text, file):
+    """The names that the engine defines, in place of the functions of the lines `number` of a file and those that it uses."""
+    for name, define in NUMBER.findall("\n".join([file.read_text(encoding="utf-8"), *used_files(file, {}).values()])):
+        text = re.sub(rf"^[^\n]*\buint {name}\(\) \{{\n.*?^\}}\n\n?", "", text, flags=re.M | re.S)
+        text = re.sub(rf"\b{name}\(\)", f"uint({define})", text)
+    return text
+
+
+def inlined(text, names):
     """The calls of the functions that lines `inline` name become what is in them, with the parameters as variables of their names and
     /*NAME*/ after those: what the engine puts there can use what the caller has, change the parameters and so the result."""
-    for name in re.findall(r"^// shaders\.py: inline (\w+)$", source, re.M):
+    for name in names:
         found = re.search(rf"^[^\n]*\b{name}\(([^\n]*)\) \{{\n(.*?)^\}}\n\n?", text, re.M | re.S)
         if not found: # that of the other stage
             continue
@@ -558,6 +578,14 @@ def opened(text, opens):
                 found += [way | frozenset(stack) for way in inside]
         return shortest(found)
 
+    # GLSL: main copies a block first. One that only such branches read is read there, for it may not be there else.
+    start = re.search(r"^void main\(\) \{\n", text, re.M)
+    for copy in re.findall(r"^    \w+ (\w+) = (u\d+);\n", text[start.end():], re.M) if start else ():
+        line = re.search(rf"^    \w+ {copy[0]} = {copy[1]};\n", text[start.end():], re.M)
+        rest = text[start.end() + line.end():]
+        if either(readers(rest, copy[0])):
+            text = text[:start.end() + line.start()] + re.sub(rf"(?<!\.)\b{copy[0]}\b", copy[1], rest)
+
     if not re.search(r"^(?:vertex|fragment) ", text, re.M):
         found = list(re.finditer(r"^\w[\w ]* (\w+)\([^;\n]*\) \{\n.*?^\}\n", text, re.M | re.S))
         places, count = [], Counter()
@@ -579,7 +607,8 @@ def opened(text, opens):
     parts = re.split(r"(?=^(?:vertex|fragment) )", text, flags=re.M)
     for i, part in enumerate(parts[1:], 1):
         head, body = part.split("\n", 1)
-        body = body[:body.index("\n}\n")]
+        body = "\n" + body
+        body = body[:body.index("\n}\n")] # one without lines too
         for item, name in re.findall(r"(, (?:texture\w+<\w+>|sampler|constant \w+[&*]) (\w+) \[\[\w+\(\d+\)\]\])", head):
             when = either(readers(body, name))
             if when:
@@ -626,6 +655,8 @@ def struct_with(text, owner, name, when):
     if "[[user(" not in text and "[[color(" not in text:
         return text
     found = re.search(rf"^struct {owner} \{{\n(.*?)^\}};", text, re.M | re.S)
+    if not found: # of another program of the file
+        return text
     members = re.findall(r"^ *\w+ (\w+)(?: \[\[[^\n]*\]\])?;$", found[1], re.M)
     place = members.index(name)
     body = re.sub(rf"^ *\w+ {name} [^\n]*;\n", lambda m: f"#if {when}\n{m[0]}#endif\n", found[1], flags=re.M)
@@ -633,13 +664,15 @@ def struct_with(text, owner, name, when):
     out, at = "", 0
     for m in re.finditer(rf"(?<!struct )\b{owner} ?\{{", text):
         items, close = listed(text, m.end() - 1)
+        if re.fullmatch(r"\s*(?:#endif\s*)?", text[slice(*items[-1])]): # the last one has a comma after it already
+            items.pop()
         if len(items) != len(members):
             sys.exit(f"{owner}: a list of {len(items)} values for {len(members)} members")
+        # Each takes the comma after it along: C++ allows one before the end.
         start, end = items[place]
-        start = text.rindex(",", 0, start + 1) if text[start] != "," else start
-        after = text[end:close]
-        out += f"{text[at:start]}\n#if {when}\n{text[start:end]}\n#endif\n"
-        at = end
+        start += re.match(r"(?:\s*#endif\n)?", text[start:end]).end()
+        out += f"{text[at:start]}\n#if {when}\n{text[start:end].strip()},\n#endif\n"
+        at = end + (text[end] == ",")
     return out + text[at:]
 
 
@@ -707,6 +740,10 @@ def partial(text, source, file):
         found = whole and re.search(rf"(?:@location\((\d+)\) (?:@\w+ )?)?\b{name}: *\[?(\w+)", whole[1] or whole[2])
         if not found:
             sys.exit(f"{owner}.{name}: a line `only` for something that is not there")
+        if re.search(rf"@builtin\(frag_depth\) {name}:", whole[1] or ""):
+            text = re.sub(rf"^ *gl_FragDepth = [^\n]*;\n", lambda m: f"#if {when}\n{m[0]}#endif\n", text, flags=re.M)
+            text = struct_with(text, owner, name, when)
+            continue
         kind = {"vec2": "vec2", "vec3": "vec3", "vec4": "vec4", "float": "float", "int": "int", "ivec2": "ivec2", "u32": "uint"}.get(found[2], found[2])
         zero = f"{kind}({'0' if kind in ('int', 'uint', 'ivec2') else '0.0'})"
         if found[1] and whole[2] is not None: # a vertex input
@@ -762,7 +799,7 @@ def program(compiler, file, wanted, features, switches, merged):
             here = [name for name, on in zip(["hdr", *(name for name, _, _ in switches)], which) if on]
             slots = slots_of(source, features)
             for text, found in zip(glsl(texts("webgl2", here), slots, wanted), glsl_variants):
-                text = inlined(text, source)
+                text = inlined(counted(text, file), inlines(source, features))
                 text = comparing(text, slots) if "hardware_shadow" in here and "sun_map" in used(tidy(text)) else text
                 text = going_on(text, source)
                 found[which] = numbered(lean(tidy(text)) if slots_of(source, []).fixed else used(tidy(text)))
@@ -779,8 +816,8 @@ def program(compiler, file, wanted, features, switches, merged):
         vertex, fragment, metal = (going_on(text, source) for text in (vertex, fragment, metal))
         if slots.fixed:
             vertex, fragment, metal = (lean(tidy(text)) for text in (vertex, fragment, metal))
-        vertex, fragment, metal = (inlined(text, source) for text in (vertex, fragment, metal))
-        for name in re.findall(r"^// shaders\.py: inline (\w+)$", source, re.M):
+        vertex, fragment, metal = (inlined(counted(text, file), inlines(source, features)) for text in (vertex, fragment, metal))
+        for name in inlines(source, features):
             if any(f"/*{name}*/" not in text for text in (vertex + fragment, metal)):
                 sys.exit(f"{name}: the compiler wrote this function into its caller")
         variants.append([used(tidy(vertex)), used(holes(tidy(fragment), holed, names)), used(holes(tidy(metal), holed, names))])

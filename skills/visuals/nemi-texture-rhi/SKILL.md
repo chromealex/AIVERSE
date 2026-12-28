@@ -346,7 +346,7 @@ result arrives and never queues these into authoritative ECS.
   `render::uploadModel(dev,model)`. This creates a downsampled RGBA8
   `Image::tex` plus a **full-resolution R8** `Image::virtualAlphaMask`
   with the source image's wrap/filter/mip settings.
-- `ModelShaders.h` uses the `VIRTUAL_ALPHA_MASK` variant and
+- `model_draw.fdg` uses the `VIRTUAL_ALPHA_MASK` variant and
   `tex15.r` for full-resolution alpha clipping in colour, shadow,
   selection and LOD paths. Rigid feedback uses the red-channel
   `VirtualTextureFeedbackProgram` variant; deformed feedback
@@ -428,7 +428,7 @@ result arrives and never queues these into authoritative ECS.
   Independent domains can sample their own VT atlas in one colour
   scene; GPU ICB/MDI still require homogeneity within each group.
 - Historical code fix: `injectModelVirtualTextureSampling` must match
-  current `ModelShaders.h` Metal signature, including the optional
+  current `model_draw.fdg` Metal signature, including the optional
   R8 `VIRTUAL_ALPHA_MASK` arguments after `GI_FARGS`.
   Do not restore the obsolete `GI_FARGS) {` assumption.
 - New functionality is committed but uncompiled; compile C++,
@@ -946,7 +946,7 @@ CI if it remains queued or cancelled.
   `nemi_gpu_icb_material_contract_test` and runs CTest
   `gpu_icb_material_contract` in both default and `--vulkan`
   modes.
-- The test reads `ModelShaders.h` MSL source and audits all N=0..4
+- The test reads `model_draw.fdg` MSL source and audits all N=0..4
   graph-VT atlas/page-table argument layouts and the lack of
   dynamic sampler 16.
 - Tested here: only GitHub source registration and branch-string

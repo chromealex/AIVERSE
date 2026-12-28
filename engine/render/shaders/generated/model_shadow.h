@@ -514,9 +514,13 @@ struct S5_Painted {
     vec4 under;
     vec4 depth;
 };
+#if (defined(ALPHAMASK)) && (defined(NEMI_GRAPH))
 layout(std140) uniform U1 { S1_Frame u1; };
+#endif
 
+#if defined(ALPHAMASK)
 layout(std140) uniform U2 { S4_Material u2; };
+#endif
 
 #if defined(ALPHAMASK)
 uniform highp sampler2D tex1;
@@ -536,8 +540,6 @@ flat in vec4 _vs2fs_location5;
 void main() {
     Corner corner = Corner(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3, _vs2fs_location4, _vs2fs_location5);
     vec4 paint_1 = vec4(0.0);
-    S1_Frame frame = u1;
-    S4_Material material = u2;
 #if defined(LODFADE)
     {
         vec2 pixel_6_ = corner.position.xy;
@@ -554,16 +556,16 @@ void main() {
 #if defined(ALPHAMASK)
     {
         vec4 _e55 = texture(tex1, vec2(corner.uv));
-        paint_1 = (material.base * _e55);
+        paint_1 = (u2.base * _e55);
 #if defined(VIRTUAL_ALPHA_MASK)
         {
             vec4 _e65 = texture(tex15, vec2(corner.uv));
-            paint_1.w = (material.base.w * _e65.x);
+            paint_1.w = (u2.base.w * _e65.x);
         }
 #endif
 #if defined(NEMI_GRAPH)
         {
-            vec4 clip = (frame.view_projection * vec4(corner.place, 1.0));
+            vec4 clip = (u1.view_projection * vec4(corner.place, 1.0));
             vec4 _e97 = paint_1;
             vec4 _e98 = paint_1;
             S5_Painted _e111;
@@ -572,9 +574,9 @@ void main() {
                 vec3 sg_world = corner.place;
                 vec3 sg_object = corner.own;
                 vec3 sg_normal = corner.n;
-                vec3 sg_view = (frame.eye.xyz - corner.place);
+                vec3 sg_view = (u1.eye.xyz - corner.place);
                 vec4 sg_color = corner.paint;
-                float sg_time = frame.eye.w;
+                float sg_time = u1.eye.w;
                 vec2 sg_screen = (((clip.xy / vec2(max(abs(clip.w), 1e-5))) * 0.5) + vec2(0.5));
                 vec4 sg_input = _e97;
                 vec4 sg_base = _e98;
@@ -595,7 +597,7 @@ void main() {
         }
 #endif
         float _e114 = paint_1.w;
-        if ((_e114 < material.misc.x)) {
+        if ((_e114 < u2.misc.x)) {
             {
                 discard;
             }

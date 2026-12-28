@@ -413,7 +413,7 @@ void RayTracingPass::collectModel(Renderer3D& r, const ModelDraw& drawn, bool de
         }
         if (!deformableStream && p.morphTargets > 0 && p.morphTargets <= kMaxMorphTargets && m.morphTex.valid()) {
             const float* weights = usePose ? (*d.pose)[n].w : node.weights;
-            float block[32 * 4] = {};   // 16 vec4 weights, 16 vec4 channel ids (ModelShaders.h U4)
+            float block[32 * 4] = {};   // 16 vec4 weights, 16 vec4 channel ids (model_draw.fdg U4)
             uint32_t active = 0;
             for (int channel = 0; channel < p.morphTargets; ++channel) {
                 const float w = weights[channel];

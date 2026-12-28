@@ -7841,7 +7841,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float cloud_shade_buf7(
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 shaded_buf8(Ground g, Corner corner, Terrain terrain, S7_Frame frame, constant float4* lamps, texture2d<float> light_map, sampler light_sampler, float shadow, texture2d<float> seen, sampler seen_sampler, texture2d<float> heights, texture2d<float> page, texture2d<float> shade, sampler linear_clamp, Baked baked, constant float4* boxes) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 shaded_buf8(Ground g, Corner corner, Terrain terrain, S7_Frame frame, constant float4* lamps, texture2d<float> light_map, sampler light_sampler, float shadow, texture2d<float> seen, sampler seen_sampler, texture2d<float> heights, texture2d<float> page, texture2d<float> shade, sampler linear_clamp, Baked baked) {
     float3 place = corner.place;
     float3 base = g.colour * g.colour;
     float3 way = normalize(frame.sun.xyz);
@@ -7877,7 +7877,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 shaded_buf8(Grou
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S7_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S7_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain);
     S9_SunPlace at = sun_place(frame, corner.place, g.n, false);
@@ -7885,7 +7885,7 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
     if (dot(g.n, frame.sun.xyz) > 0.0f) {
         lit = sun_light(frame, sun_map, at, corner.position.xy, 0.0f, false);
     }
-    return shaded_buf8(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
@@ -8452,7 +8452,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Ground ground(Corner co
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S7_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> weights [[texture(4)]], sampler weights_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S7_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> weights [[texture(4)]], sampler weights_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, weights, weights_sampler, layer0, layer1, layer2, layer3, layer_sampler, cliff, cliff_sampler);
     S9_SunPlace at = sun_place(frame, corner.place, g.n, false);
@@ -8460,7 +8460,7 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
     if (dot(g.n, frame.sun.xyz) > 0.0f) {
         lit = sun_light(frame, sun_map, at, corner.position.xy, 0.0f, false);
     }
-    return shaded_buf8(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
@@ -8637,7 +8637,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Ground ground(Corner co
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S7_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> weights [[texture(4)]], sampler weights_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> relief0 [[texture(9)]], texture2d<float> relief1 [[texture(10)]], texture2d<float> relief2 [[texture(11)]], texture2d<float> relief3 [[texture(12)]], sampler relief_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], texture2d<float> cliff_relief [[texture(14)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S7_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> weights [[texture(4)]], sampler weights_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> relief0 [[texture(9)]], texture2d<float> relief1 [[texture(10)]], texture2d<float> relief2 [[texture(11)]], texture2d<float> relief3 [[texture(12)]], sampler relief_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], texture2d<float> cliff_relief [[texture(14)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, weights, weights_sampler, layer0, layer1, layer2, layer3, layer_sampler, relief0, relief1, relief2, relief3, relief_sampler, cliff, cliff_relief, cliff_sampler);
     S9_SunPlace at = sun_place(frame, corner.place, g.n, false);
@@ -8645,7 +8645,7 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
     if (dot(g.n, frame.sun.xyz) > 0.0f) {
         lit = sun_light(frame, sun_map, at, corner.position.xy, 0.0f, false);
     }
-    return shaded_buf8(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
@@ -8787,7 +8787,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Ground ground(Corner co
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S7_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> weights [[texture(4)]], sampler weights_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> relief0 [[texture(9)]], sampler relief_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], texture2d<float> cliff_relief [[texture(14)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S7_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> weights [[texture(4)]], sampler weights_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> relief0 [[texture(9)]], sampler relief_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], texture2d<float> cliff_relief [[texture(14)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, weights, weights_sampler, layer0, layer1, layer2, layer3, layer_sampler, relief0, relief_sampler, cliff, cliff_relief, cliff_sampler);
     S9_SunPlace at = sun_place(frame, corner.place, g.n, false);
@@ -8795,7 +8795,7 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
     if (dot(g.n, frame.sun.xyz) > 0.0f) {
         lit = sun_light(frame, sun_map, at, corner.position.xy, 0.0f, false);
     }
-    return shaded_buf8(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
@@ -8837,7 +8837,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Ground ground(Corner co
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S7_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> cliff [[texture(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S7_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> cliff [[texture(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, cliff, detail_normals, linear_clamp);
     S9_SunPlace at = sun_place(frame, corner.place, g.n, false);
@@ -8845,7 +8845,7 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
     if (dot(g.n, frame.sun.xyz) > 0.0f) {
         lit = sun_light(frame, sun_map, at, corner.position.xy, 0.0f, false);
     }
-    return shaded_buf8(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
@@ -8951,7 +8951,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Ground ground(Corner co
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S7_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> detail_weights [[texture(17)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S7_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> detail_weights [[texture(17)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, layer0, layer1, layer2, layer3, layer_sampler, cliff, cliff_sampler, detail_normals, detail_weights, linear_clamp);
     S9_SunPlace at = sun_place(frame, corner.place, g.n, false);
@@ -8959,7 +8959,7 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
     if (dot(g.n, frame.sun.xyz) > 0.0f) {
         lit = sun_light(frame, sun_map, at, corner.position.xy, 0.0f, false);
     }
-    return shaded_buf8(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
@@ -9121,7 +9121,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Ground ground(Corner co
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S7_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> relief0 [[texture(9)]], texture2d<float> relief1 [[texture(10)]], texture2d<float> relief2 [[texture(11)]], texture2d<float> relief3 [[texture(12)]], sampler relief_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], texture2d<float> cliff_relief [[texture(14)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> detail_weights [[texture(17)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S7_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> relief0 [[texture(9)]], texture2d<float> relief1 [[texture(10)]], texture2d<float> relief2 [[texture(11)]], texture2d<float> relief3 [[texture(12)]], sampler relief_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], texture2d<float> cliff_relief [[texture(14)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> detail_weights [[texture(17)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, layer0, layer1, layer2, layer3, layer_sampler, relief0, relief1, relief2, relief3, relief_sampler, cliff, cliff_relief, cliff_sampler, detail_normals, detail_weights, linear_clamp);
     S9_SunPlace at = sun_place(frame, corner.place, g.n, false);
@@ -9129,11 +9129,11 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
     if (dot(g.n, frame.sun.xyz) > 0.0f) {
         lit = sun_light(frame, sun_map, at, corner.position.xy, 0.0f, false);
     }
-    return shaded_buf8(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S7_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> cliff [[texture(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(14)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S7_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> cliff [[texture(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(14)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, cliff, detail_normals, linear_clamp);
     S9_SunPlace at = sun_place(frame, corner.place, g.n, false);
@@ -9141,11 +9141,11 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
     if (dot(g.n, frame.sun.xyz) > 0.0f) {
         lit = sun_light(frame, sun_map, at, corner.position.xy, 0.0f, false);
     }
-    return shaded_buf8(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S7_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(14)]], texture2d<float> detail_weights [[texture(4)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S7_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(14)]], texture2d<float> detail_weights [[texture(4)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, layer0, layer1, layer2, layer3, layer_sampler, cliff, cliff_sampler, detail_normals, detail_weights, linear_clamp);
     S9_SunPlace at = sun_place(frame, corner.place, g.n, false);
@@ -9153,7 +9153,7 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
     if (dot(g.n, frame.sun.xyz) > 0.0f) {
         lit = sun_light(frame, sun_map, at, corner.position.xy, 0.0f, false);
     }
-    return shaded_buf8(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
@@ -9795,7 +9795,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float cloud_shade_buf7_
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 shaded_buf8_res(Ground g, Corner corner, Terrain terrain, S7_Frame frame, constant float4* lamps, texture2d<float> light_map, sampler light_sampler, float shadow, texture2d<float> seen, sampler seen_sampler, texture2d<float> heights, texture2d<float> page, texture2d<float> shade, sampler linear_clamp, Baked baked, constant float4* boxes) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 shaded_buf8_res(Ground g, Corner corner, Terrain terrain, S7_Frame frame, constant float4* lamps, texture2d<float> light_map, sampler light_sampler, float shadow, texture2d<float> seen, sampler seen_sampler, texture2d<float> heights, texture2d<float> page, texture2d<float> shade, sampler linear_clamp, Baked baked) {
     float3 place = corner.place;
     float3 base = g.colour * g.colour;
     float3 way = normalize(frame.sun.xyz);
@@ -9831,7 +9831,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 shaded_buf8_res(
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain);
     S9_SunPlace at = sun_place(whole.frame, corner.place, g.n, false);
@@ -9840,11 +9840,11 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
         lit = sun_light(whole.frame, sun_map, at, corner.position.xy, 0.0f, false);
         lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true);
     }
-    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> weights [[texture(4)]], sampler weights_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> weights [[texture(4)]], sampler weights_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, weights, weights_sampler, layer0, layer1, layer2, layer3, layer_sampler, cliff, cliff_sampler);
     S9_SunPlace at = sun_place(whole.frame, corner.place, g.n, false);
@@ -9853,11 +9853,11 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
         lit = sun_light(whole.frame, sun_map, at, corner.position.xy, 0.0f, false);
         lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true);
     }
-    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> weights [[texture(4)]], sampler weights_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> relief0 [[texture(9)]], texture2d<float> relief1 [[texture(10)]], texture2d<float> relief2 [[texture(11)]], texture2d<float> relief3 [[texture(12)]], sampler relief_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], texture2d<float> cliff_relief [[texture(14)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> weights [[texture(4)]], sampler weights_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> relief0 [[texture(9)]], texture2d<float> relief1 [[texture(10)]], texture2d<float> relief2 [[texture(11)]], texture2d<float> relief3 [[texture(12)]], sampler relief_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], texture2d<float> cliff_relief [[texture(14)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, weights, weights_sampler, layer0, layer1, layer2, layer3, layer_sampler, relief0, relief1, relief2, relief3, relief_sampler, cliff, cliff_relief, cliff_sampler);
     S9_SunPlace at = sun_place(whole.frame, corner.place, g.n, false);
@@ -9866,11 +9866,11 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
         lit = sun_light(whole.frame, sun_map, at, corner.position.xy, 0.0f, false);
         lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true);
     }
-    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> cliff [[texture(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> cliff [[texture(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, cliff, detail_normals, linear_clamp);
     S9_SunPlace at = sun_place(whole.frame, corner.place, g.n, false);
@@ -9879,11 +9879,11 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
         lit = sun_light(whole.frame, sun_map, at, corner.position.xy, 0.0f, false);
         lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true);
     }
-    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> detail_weights [[texture(17)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> detail_weights [[texture(17)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, layer0, layer1, layer2, layer3, layer_sampler, cliff, cliff_sampler, detail_normals, detail_weights, linear_clamp);
     S9_SunPlace at = sun_place(whole.frame, corner.place, g.n, false);
@@ -9892,11 +9892,11 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
         lit = sun_light(whole.frame, sun_map, at, corner.position.xy, 0.0f, false);
         lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true);
     }
-    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> relief0 [[texture(9)]], texture2d<float> relief1 [[texture(10)]], texture2d<float> relief2 [[texture(11)]], texture2d<float> relief3 [[texture(12)]], sampler relief_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], texture2d<float> cliff_relief [[texture(14)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> detail_weights [[texture(17)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> relief0 [[texture(9)]], texture2d<float> relief1 [[texture(10)]], texture2d<float> relief2 [[texture(11)]], texture2d<float> relief3 [[texture(12)]], sampler relief_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], texture2d<float> cliff_relief [[texture(14)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> detail_weights [[texture(17)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, layer0, layer1, layer2, layer3, layer_sampler, relief0, relief1, relief2, relief3, relief_sampler, cliff, cliff_relief, cliff_sampler, detail_normals, detail_weights, linear_clamp);
     S9_SunPlace at = sun_place(whole.frame, corner.place, g.n, false);
@@ -9905,7 +9905,7 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
         lit = sun_light(whole.frame, sun_map, at, corner.position.xy, 0.0f, false);
         lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true);
     }
-    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
@@ -10010,7 +10010,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float page_light(S8_Pag
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]], texture2d<float> moving_map [[texture(27)]], texture2d_array<float> moving_table [[texture(28)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]], texture2d<float> moving_map [[texture(27)]], texture2d_array<float> moving_table [[texture(28)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain);
     S9_SunPlace at = sun_place(whole.frame, corner.place, g.n, false);
@@ -10019,11 +10019,11 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
         lit = sun_light(whole.frame, sun_map, at, corner.position.xy, 0.0f, false);
         lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true, moving_map, moving_table);
     }
-    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> weights [[texture(4)]], sampler weights_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]], texture2d<float> moving_map [[texture(27)]], texture2d_array<float> moving_table [[texture(28)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> weights [[texture(4)]], sampler weights_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]], texture2d<float> moving_map [[texture(27)]], texture2d_array<float> moving_table [[texture(28)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, weights, weights_sampler, layer0, layer1, layer2, layer3, layer_sampler, cliff, cliff_sampler);
     S9_SunPlace at = sun_place(whole.frame, corner.place, g.n, false);
@@ -10032,11 +10032,11 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
         lit = sun_light(whole.frame, sun_map, at, corner.position.xy, 0.0f, false);
         lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true, moving_map, moving_table);
     }
-    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> weights [[texture(4)]], sampler weights_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> relief0 [[texture(9)]], texture2d<float> relief1 [[texture(10)]], texture2d<float> relief2 [[texture(11)]], texture2d<float> relief3 [[texture(12)]], sampler relief_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], texture2d<float> cliff_relief [[texture(14)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]], texture2d<float> moving_map [[texture(27)]], texture2d_array<float> moving_table [[texture(28)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> weights [[texture(4)]], sampler weights_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> relief0 [[texture(9)]], texture2d<float> relief1 [[texture(10)]], texture2d<float> relief2 [[texture(11)]], texture2d<float> relief3 [[texture(12)]], sampler relief_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], texture2d<float> cliff_relief [[texture(14)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]], texture2d<float> moving_map [[texture(27)]], texture2d_array<float> moving_table [[texture(28)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, weights, weights_sampler, layer0, layer1, layer2, layer3, layer_sampler, relief0, relief1, relief2, relief3, relief_sampler, cliff, cliff_relief, cliff_sampler);
     S9_SunPlace at = sun_place(whole.frame, corner.place, g.n, false);
@@ -10045,11 +10045,11 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
         lit = sun_light(whole.frame, sun_map, at, corner.position.xy, 0.0f, false);
         lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true, moving_map, moving_table);
     }
-    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> cliff [[texture(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]], texture2d<float> moving_map [[texture(27)]], texture2d_array<float> moving_table [[texture(28)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> cliff [[texture(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]], texture2d<float> moving_map [[texture(27)]], texture2d_array<float> moving_table [[texture(28)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, cliff, detail_normals, linear_clamp);
     S9_SunPlace at = sun_place(whole.frame, corner.place, g.n, false);
@@ -10058,11 +10058,11 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
         lit = sun_light(whole.frame, sun_map, at, corner.position.xy, 0.0f, false);
         lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true, moving_map, moving_table);
     }
-    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> detail_weights [[texture(17)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]], texture2d<float> moving_map [[texture(27)]], texture2d_array<float> moving_table [[texture(28)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> detail_weights [[texture(17)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]], texture2d<float> moving_map [[texture(27)]], texture2d_array<float> moving_table [[texture(28)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, layer0, layer1, layer2, layer3, layer_sampler, cliff, cliff_sampler, detail_normals, detail_weights, linear_clamp);
     S9_SunPlace at = sun_place(whole.frame, corner.place, g.n, false);
@@ -10071,11 +10071,11 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
         lit = sun_light(whole.frame, sun_map, at, corner.position.xy, 0.0f, false);
         lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true, moving_map, moving_table);
     }
-    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], constant float4* boxes [[buffer(7)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> relief0 [[texture(9)]], texture2d<float> relief1 [[texture(10)]], texture2d<float> relief2 [[texture(11)]], texture2d<float> relief3 [[texture(12)]], sampler relief_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], texture2d<float> cliff_relief [[texture(14)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> detail_weights [[texture(17)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]], texture2d<float> moving_map [[texture(27)]], texture2d_array<float> moving_table [[texture(28)]]) {
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Terrain& terrain [[buffer(1)]], constant S8_PagedFrame& whole [[buffer(2)]], constant float4* lamps [[buffer(3)]], constant Baked& baked [[buffer(4)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> relief0 [[texture(9)]], texture2d<float> relief1 [[texture(10)]], texture2d<float> relief2 [[texture(11)]], texture2d<float> relief3 [[texture(12)]], sampler relief_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], texture2d<float> cliff_relief [[texture(14)]], sampler cliff_sampler [[sampler(13)]], texture2d<float> seen [[texture(15)]], sampler seen_sampler [[sampler(15)]], texture2d<float> detail_normals [[texture(16)]], texture2d<float> detail_weights [[texture(17)]], texture2d<float> heights [[texture(18)]], texture2d<float> page [[texture(19)]], texture2d<float> shade [[texture(20)]], texture2d<float> sun_pages_map [[texture(25)]], texture2d_array<float> page_table [[texture(26)]], texture2d<float> moving_map [[texture(27)]], texture2d_array<float> moving_table [[texture(28)]]) {
     constexpr sampler linear_clamp(filter::linear, mip_filter::linear, address::clamp_to_edge);
     Ground g = ground(corner, terrain, layer0, layer1, layer2, layer3, layer_sampler, relief0, relief1, relief2, relief3, relief_sampler, cliff, cliff_relief, cliff_sampler, detail_normals, detail_weights, linear_clamp);
     S9_SunPlace at = sun_place(whole.frame, corner.place, g.n, false);
@@ -10084,7 +10084,7 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
         lit = sun_light(whole.frame, sun_map, at, corner.position.xy, 0.0f, false);
         lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true, moving_map, moving_table);
     }
-    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
+    return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked);
 }
 
 )")};

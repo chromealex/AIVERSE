@@ -905,7 +905,7 @@ postprocessing chain to run.
 
 Built-in reactive pipelines now use Screen blending for accumulation
 of multiple overlapping masks. The rigid fallback also reproduces
-the pixel-dither coverage rule of `ModelShaders` for dithered LOD
+the pixel-dither coverage rule of `model_draw.fdg` for dithered LOD
 crossfades: these pixels mark themselves reactive rather than
 incorrectly receiving normal rigid-object velocities. This is
 coverage-aware blur suppression, **not** full motion-vector
@@ -3744,7 +3744,7 @@ HDR color history или ownership Reactives. Reactive mask остаётся
 Основной water/transparent/mesh pipeline оставлен без изменений.
 
 Шейдер повторяет фрагментные условия обычного
-`ModelShaders`: `baseTex` alpha, `baseColor.a`,
+`model_draw.fdg`: `baseTex` alpha, `baseColor.a`,
 опциональную vertex alpha (с исключением
 vertex-occlusion/AO), `alphaCutoff`, KHR base-UV
 offset/scale/rotation, screen-space 4×4 LOD dither
@@ -3785,7 +3785,7 @@ rigid-путём.
 отсутствии previous pose. **Dissolve у
 анимированных объектов консервативный** —
 маска может покрывать фрагменты, которые
-основной ModelShaders отбрасывает по
+основной model_draw.fdg отбрасывает по
 object-space noise. Точный анимированный
 alpha-cutout/actor aperture требует нового
 current-object-space varying или отдельного
@@ -3838,7 +3838,7 @@ Stage 54 не изменялись.
 **Фактически выполнено:** GitHub readback
 `Renderer3D.{h,cpp}`,
 `shaders/object_cover.fdg`,
-`ModelShaders.h` и `Model.h`;
+`model_draw.fdg` и `Model.h`;
 **51/51 static source-presence, binding и
 ownership checks**, статический баланс
 C++ и shader header brace scopes.
@@ -4391,7 +4391,7 @@ light nothing diffusely. Changes (shared engine, GLSL + MSL kept in step):
   (0.03 / lobe radius)^2, handing rough reflections to the prefiltered probe / environment.
 - `autoExposure.darkAdaptation` / `darkEV` (kExposureAdapt): above darkEV only (1 - darkAdaptation) of
   each further stop is applied; 0 = the old full adaptation.
-<!-- internal:start -->Probe normalization lives in the model shaders (ModelShaders.h, `docs/agents/lighting.md`).<!-- internal:end --> <!-- internal:start -->Handoff:
+<!-- internal:start -->Probe normalization lives in the model shaders (model_draw.fdg, `docs/agents/lighting.md`).<!-- internal:end --> <!-- internal:start -->Handoff:
 `docs/handoffs/museum-shine-2026-11-30.md`.<!-- internal:end -->
 
 ## Stage 153 — native GPU HDR volume renderer (source; QA deferred)

@@ -961,7 +961,7 @@ inline __attribute__((always_inline)) S1_Span cut(float3 q, float3 d, float3 nor
 
 inline __attribute__((always_inline)) float2 arm(int i) {
     int k = i % 6;
-    float high = 0.8660254f;
+    float high = float(0.8660254f);
     if (k == 0) {
         return float2(1.0f, 0.0f);
     }
@@ -1099,9 +1099,9 @@ fragment Pixel fs_main(Corner corner [[stage_in]], constant View& view [[buffer(
             depth = select(nearest, mix(middle, nearest, detail), seen);
         }
     }
-    if ((!(particle.w > 0.0f)) || (!(alpha > 0.0f))) {
 )"
-R"(        if (true) {
+R"(    if ((!(particle.w > 0.0f)) || (!(alpha > 0.0f))) {
+        if (true) {
             discard_fragment();
             return Pixel{float4(0.0f), 0.0f};
         }
