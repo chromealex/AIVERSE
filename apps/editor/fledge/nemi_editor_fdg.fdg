@@ -20,6 +20,7 @@ use picking
 use pictures
 use preview_view
 use plant
+use map_tiles
 use names as naming
 use old_names
 use relief
@@ -934,4 +935,18 @@ fn _options(o: optional.Options) -> [str] {
 
 @export(nemi_editor_fdg_build_notice) fn build_notice(name: str) -> bool {
 	return game_parts.is_notice(name)
+}
+
+// ---- layers of a map in a shared document, see MapTiles.h
+
+@export(nemi_editor_fdg_tiles_of) fn tiles_of(at: [u8], w, h, size: int, before: [u8], usual: int) -> [str] {
+	return map_tiles.squares(map_tiles.Grid { bytes: at, w: w, h: h, size: size }, before, usual)
+}
+
+@export(nemi_editor_fdg_tiles_fit) fn tiles_fit(w, h, size, usual: long) -> bool {
+	return map_tiles.fits(w, h, size, usual)
+}
+
+@export(nemi_editor_fdg_tiles_put) fn tiles_put(at: [u8], w, h, size: int, names, texts: [str]) -> str {
+	return map_tiles.put(map_tiles.Grid { bytes: at, w: w, h: h, size: size }, names, texts)
 }

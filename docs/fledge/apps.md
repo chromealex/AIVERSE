@@ -34,6 +34,7 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Which optional parts of the engine a build has: what rules and maps need, `packaging.engineModules`, the options of CMake | `apps/editor/fledge/build_modules.fdg` | `tools/nemibuild/SimModuleEvidence.h`, `main.cpp` (rest of it: walking the folders, reading files) |
 | Settings of a build: size, ABIs, exceptions, warmup and graphics of the web, network security, a pack in parts | `apps/editor/fledge/build_settings.fdg` | `tools/nemibuild` `BuildSize.h`, `WebExceptions.h`, `WebShaderWarmup.h`, `WebGraphics.h`, `BridgeNetwork.h`, `splitConfig` of `main.cpp` |
 | Files of a build: rules of `packaging.files`, pictures counted in pixels, names of licenses | `apps/editor/fledge/build_files.fdg` | `tools/nemibuild` `FileRules.cpp` (rest of it: pictures and ASTC), `UiSpriteSheets.h`, `Notices.h` |
+| Map layers in a shared document: changed squares as base64 | `apps/editor/fledge/map_tiles.fdg` | the tiles of `apps/editor/core/MapCollab.cpp` |
 | Files that a recorded replay of an effect needs, new names for moved ones | `apps/editor/fledge/replays.fdg` | `SpectraGraphOps.cpp` (rest of it: files, plans, checks of a preset) |
 | Reports from players' devices: frame times, JSON, crashes, texts without paths | `engine/fledge/telemetry.fdg` | `engine/services/TelemetryReport.cpp`, `Telemetry.cpp` (consent, files, sending) |
 | Smaller pictures in a game package | `apps/editor/fledge/pictures.fdg` (`shrunk`) | `tools/nemibuild/FileRules.cpp` |

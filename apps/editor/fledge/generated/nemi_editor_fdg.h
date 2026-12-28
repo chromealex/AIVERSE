@@ -857,6 +857,11 @@ fl_arr_str nemi_editor_fdg_build_named(fl_arr_u8 text, int32_t what);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_str nemi_editor_fdg_build_style_sheets(fl_str css, fl_str path);
 bool nemi_editor_fdg_build_notice(fl_str name);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_str nemi_editor_fdg_tiles_of(fl_arr_u8 at, int32_t w, int32_t h, int32_t size, fl_arr_u8 before, int32_t usual);
+bool nemi_editor_fdg_tiles_fit(int64_t w, int64_t h, int64_t size, int64_t usual);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_str nemi_editor_fdg_tiles_put(fl_arr_u8 at, int32_t w, int32_t h, int32_t size, fl_arr_str names, fl_arr_str texts);
 
 #ifdef __cplusplus
 }
