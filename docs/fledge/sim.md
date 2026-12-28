@@ -23,6 +23,7 @@ Code: `sim`, `world`, `game`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`
 | PHYSIS: airs, banks of rain, fog and dust, lightning | `weather.fdg`, `lightning.fdg` | `PhysisWeather.h`, `PhysisLightning.h` |
 | Vehicles: wheels with gears, tyres and springs, tracks, hovercraft, aircraft | `vehicle.fdg` | the steps in `VehicleControllers.h` |
 | SYNAPSE: the kernels of neural networks | `neural.fdg` | `NeuralOps.h`, `NeuralQuant.h` |
+| SYNAPSE: ONNX files and plans | `neural_model.fdg`, `neural_onnx.fdg`, `neural_plan.fdg` | `OnnxReader.cpp`, the planner of `NeuralSession.cpp` |
 | Streets: the net of roads, curved roads, drivers, ways on foot | `traffic.fdg` | `mechanics/Traffic.h` |
 
 What is left of these files holds the memory of a field and calls the functions. Their `io` layouts did not change, so saved

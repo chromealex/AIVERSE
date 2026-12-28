@@ -14,7 +14,7 @@ namespace rules=fledge::volume;
 rules::Layer layer(const Layer& l){return {l.density,l.youngPa,l.viscosity,l.recovery,l.fiberRatio,l.fiber.x,l.fiber.y,l.fiber.z};}
 
 std::vector<rules::Sample> compute(gfx::Device& device,const rules::Block& block,std::span<const Probe> probes){
-    if(!device.supportsCompute()||!device.supportsOffscreenFrames())throw std::runtime_error("Offscreen compute unavailable");
+    if(!device.supportsCompute())throw std::runtime_error("Compute unavailable");
     auto control=rules::control(block);
     std::vector<rules::Sample> samples(control.points*probes.size());
     auto shader=compute::createPipeline(device,compute::volume::press(),"XPBD volume");
@@ -25,7 +25,13 @@ std::vector<rules::Sample> compute(gfx::Device& device,const rules::Block& block
     };
     std::array handles{buffer(rules::points(block)),buffer(rules::rules(block)),buffer(rules::groups(block)),buffer(samples)};
     bool ok=std::all_of(handles.begin(),handles.end(),[](auto h){return h.valid();});
-    if(ok&&device.beginOffscreenFrame()){
+    // A backend without offscreen frames gets a small frame of its own, as the neural networks do.
+    const auto open=[&]{
+        if(device.supportsOffscreenFrames())return device.beginOffscreenFrame();
+        device.beginFrame(8,8);
+        return true;
+    };
+    if(ok&&open()){
         ok=device.beginCompute(shader);
         if(ok){
             for(int i=0;i<4;++i)device.setComputeBuffer(i,handles[i]);
@@ -39,7 +45,7 @@ std::vector<rules::Sample> compute(gfx::Device& device,const rules::Block& block
             device.endCompute();
         }
         device.endFrame();
-        ok=ok&&device.readBuffer(handles[3],samples.data(),samples.size()*sizeof(samples[0]));
+        ok=ok&&device.waitForSubmittedGpuWork()&&device.readBuffer(handles[3],samples.data(),samples.size()*sizeof(samples[0]));
     }else ok=false;
     for(auto h:handles)if(h.valid())device.destroyBuffer(h);
     device.destroyCompute(shader);

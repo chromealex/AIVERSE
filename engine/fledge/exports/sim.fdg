@@ -10,6 +10,9 @@ use liquid_flip
 use liquid_lattice
 use liquid_mesh
 use neural
+use neural_model
+use neural_onnx
+use neural_plan
 use real
 use rubble
 use snow
@@ -632,6 +635,25 @@ fn _liquid[T: real.Real](setup: [T], counts: [int], numbers, place, speed: [T], 
 
 @export(nemi_fdg_neural_factor) fn neural_factor(r: f64) -> neural.WholeFactor = neural.factor(r)
 @export(nemi_fdg_neural_requantize) fn neural_requantize(sum, m, n: int) -> int = neural.requantize(sum, m, n)
+
+// Networks as rows of numbers (neural_model.row_of): their files, and the plan of a run (neural_plan.row).
+@export(nemi_fdg_neural_read) fn neural_read(file: [u8]) -> [long]! {
+	return neural_model.row_of(neural_onnx.read(file)?)
+}
+
+@export(nemi_fdg_neural_write) fn neural_write(model: [long]) -> [u8] = neural_onnx.write(neural_model.model_of(model))
+
+// `sizes` has for each name how many axes its shape has, and `axes` all of them. `flags`: 1 joins activations, 2 only exact operators.
+@export(nemi_fdg_neural_plan) fn neural_plan_row(model: [long], names: [str], sizes: [int], axes: [long], other, seed: long, flags, answers: int, numbers: [f32], number: fn(int, int) -> f64) -> [int]! {
+	let shapes: [neural_plan.Given] = []
+	var at = 0
+	for i in 0..len(names) {
+		push(shapes, neural_plan.Given { name: names[i], shape: axes[at..at+sizes[i]] })
+		at += sizes[i]
+	}
+	let s = neural_plan.Settings { shapes, other, fuse: flags&1!=0, exact: flags&2!=0, seed, answers, numbers }
+	return neural_plan.row(neural_plan.plan(neural_model.model_of(model), s, number)?)
+}
 
 // A block of soft matter that a sphere presses: volume.fdg for engine/cloth/Volume.cpp.
 @export(nemi_fdg_volume_problem) fn volume_problem(l: volume.BlockLattice, layers: [volume.BlockLayer], start: [f32]) -> str = volume.mesh(l, layers, start).problem

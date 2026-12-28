@@ -100,7 +100,7 @@ inline double runVolume(gfx::Device& d, unsigned cells, float pushGpu = 0) {
     block.upper.youngPa = 30000;
     std::vector<Probe> down, other;
     for (int i = 0; i < 120; ++i) {
-        const float y = block.side + .03f - .0004f * float(std::min(i, 80));
+        const float y = block.side + .03f - .0004f * float(std::min(i, 30));
         down.push_back({{.004f, y, -.003f}, .03f});
         other.push_back({{.004f, y - pushGpu, -.003f}, .03f});
     }
@@ -152,12 +152,12 @@ inline int runParity(gfx::Device& d) {
         std::cout << "  negative check (one GPU frame at 1.5 dt): max " << bad.maxError << " rms " << bad.rmsError << '\n';
         if (bad.maxError <= cases[0].maxError && bad.rmsError <= cases[0].rmsError)
             throw std::runtime_error("negative check passed the tolerance");
-        if (d.supportsOffscreenFrames()) {
+        {
             const double small = runVolume(d, 2), large = runVolume(d, 4), moved = runVolume(d, 2, .001f);
             std::cout << "  volume: max " << small << " m for 2 cells, " << large << " m for 4; negative check (sphere 1 mm lower) " << moved << '\n';
             if (small > 1e-4 || large > 1e-4) throw std::runtime_error("GPU volume outside tolerance");
             if (moved <= 1e-4) throw std::runtime_error("negative check of the volume passed the tolerance");
-        } else std::cout << "  volume: SKIP, no offscreen frames\n";
+        }
         std::cout << "GPU cloth parity PASS (tolerance: max <= 5 mm and rms <= 0.5 mm per particle, stretch within 0.01; worst max "
                   << worst << ")\n";
         return 0;

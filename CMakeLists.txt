@@ -1202,7 +1202,7 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/apps/server/GameData.cpp")
 endif()
 
 # SYNAPSE: on-device neural inference (ONNX reader, planner, CPU reference kernels; GPU twins in GpuNeural.h).
-add_library(nemi_neural STATIC engine/neural/OnnxReader.cpp engine/neural/NeuralSession.cpp engine/neural/NeuralDataset.cpp engine/neural/NeuralImage.cpp)
+add_library(nemi_neural STATIC engine/neural/OnnxReader.cpp engine/neural/NeuralRow.cpp engine/neural/NeuralSession.cpp engine/neural/NeuralDataset.cpp engine/neural/NeuralImage.cpp)
 target_include_directories(nemi_neural PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(nemi_neural PUBLIC cxx_std_20)
 target_link_libraries(nemi_neural PUBLIC nemi_fledge Threads::Threads)   # SessionOptions::workers (engine/core/WorkerPool.h)
