@@ -2,6 +2,7 @@
 // over the network; replays are just the initial setup + the command stream.
 #pragma once
 #include <cstdint>
+#include <span>
 #include <vector>
 #include <string>
 #include "../core/ECS.h"
@@ -79,6 +80,8 @@ public:
     ByteReader(const uint8_t* d, size_t n) : d_(d), n_(n) {}
     bool ok() const { return ok_; }
     bool atEnd() const { return p_ >= n_; }
+    std::span<const uint8_t> rest() const { return {d_ + p_, n_ - p_}; }
+    void skip(size_t n) { if (need(n)) p_ += n; }
     uint8_t u8() { return need(1) ? d_[p_++] : 0; }
     uint16_t u16() { uint16_t v = 0; if (need(2)) { for (int i = 0; i < 2; ++i) v |= uint16_t(d_[p_++]) << (8 * i); } return v; }
     uint32_t u32() { uint32_t v = 0; if (need(4)) { for (int i = 0; i < 4; ++i) v |= uint32_t(d_[p_++]) << (8 * i); } return v; }

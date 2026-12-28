@@ -1049,10 +1049,8 @@ add_library(nemi_net STATIC
     engine/net/Socket.cpp
     engine/net/LanDiscovery.cpp
     engine/net/PlainHttp.cpp
-    engine/net/Reliable.cpp
     engine/net/Udp.cpp
     engine/net/WebSocket.cpp
-    engine/net/Protocol.cpp
     engine/net/Rollback.cpp
     engine/net/lockstep/Desync.cpp
     engine/net/lockstep/MatchRecord.cpp
@@ -1061,7 +1059,6 @@ add_library(nemi_net STATIC
     # secure battle transport + hosted battles (agent-net-mobile, docs/battle-net.md)
     engine/net/Crypto.cpp
     engine/net/MatchTicket.cpp
-    engine/net/BattleProtocol.cpp
     engine/net/SimNet.cpp
     engine/net/SecureUdp.cpp
     engine/net/BattleJoin.cpp)
