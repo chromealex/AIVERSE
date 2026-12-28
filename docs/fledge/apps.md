@@ -28,6 +28,7 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | The game wizard: choice of a template, tutorial, levels, meta game, texts, the look, sounds, branding, skin | `apps/editor/fledge/wizard_{kit,plan,tutorial,meta,content}.fdg` | C++ of `apps/editor/core/GameWizard*.cpp`; files, copies and the check with bots stay there |
 | Links between files of a project: models to buffers and pictures, moves, paths in maps and rules, what leads on to what | `apps/editor/fledge/asset_links.fdg` | `StudioAssetReferences.h` (rest of it: files, budgets, repairs) |
 | The engine's server in the settings of AI clients (JSON and TOML as text) | `apps/editor/fledge/agent_settings.fdg` | `McpInstall.cpp` (rest of it: files, commands) |
+| Names and versions of plugins, windows, screens and material files; which key was meant, which keys the docs lack | `apps/editor/fledge/names.fdg` | `StudioPlugin.cpp`, `SchemaOps.cpp`, `UiOps.cpp`, `MaterialOps.cpp` (rest of them) |
 | Files that a recorded replay of an effect needs, new names for moved ones | `apps/editor/fledge/replays.fdg` | `SpectraGraphOps.cpp` (rest of it: files, plans, checks of a preset) |
 | Reports from players' devices: frame times, JSON, crashes, texts without paths | `engine/fledge/telemetry.fdg` | `engine/services/TelemetryReport.cpp`, `Telemetry.cpp` (consent, files, sending) |
 | Smaller pictures in a game package | `apps/editor/fledge/pictures.fdg` (`shrunk`) | `tools/nemibuild/FileRules.cpp` |

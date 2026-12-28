@@ -13,6 +13,7 @@ use picking
 use pictures
 use preview_view
 use plant
+use names as naming
 use old_names
 use relief
 use replays
@@ -679,4 +680,30 @@ fn _put(change: agents.Change, place: [int]) -> str {
 
 @export(nemi_editor_fdg_agent_toml) fn agent_toml(text: [u8], name, command: str, args: [str], remove: bool, place: [int]) -> str {
 	return _put(agents.toml_change(text, name, command, args, remove), place)
+}
+
+// ---- names and versions, see Names.h
+
+@export(nemi_editor_fdg_name_fits) fn name_fits(kind: int, s: str) -> bool {
+	return naming.is_name(kind, s)
+}
+
+@export(nemi_editor_fdg_name_version) fn name_version(version, range: str) -> bool! {
+	return naming.version_fits(version, range)
+}
+
+@export(nemi_editor_fdg_name_title) fn name_title(id: str) -> str {
+	return naming.title_of(id)
+}
+
+@export(nemi_editor_fdg_name_meant) fn name_meant(list: [str], key: str) -> str {
+	return naming.meant(list, key)
+}
+
+@export(nemi_editor_fdg_name_missing) fn name_missing(text: [u8], words: [str]) -> [int] {
+	return naming.missing(text, words)
+}
+
+@export(nemi_editor_fdg_name_material) fn name_material(name: str) -> str {
+	return naming.material_file(name)
 }
