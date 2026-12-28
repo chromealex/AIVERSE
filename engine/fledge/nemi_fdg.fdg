@@ -9,6 +9,7 @@ use delaunay
 use exact
 use fonts
 use generators
+use geodesic
 use glyphs
 use mesh_edit
 use nav_field
@@ -82,6 +83,23 @@ use unwrap
 
 // Three corners for each triangle, in and out. The operations: 0 joins, 1 takes the second from the first, 2 keeps
 // what both share.
+// The arrays of the caller are filled: 10*n*n+2 cells with 60*n*n neighbours, 20 sides.
+@export(nemi_fdg_geodesic_sphere) fn geodesic_sphere(n: int, centres: [geodesic.Point], first, next: [int], areas: [long], face_centres: [geodesic.Point], face_starts: [int]) {
+	let made = geodesic.sphere(n)
+	for i in 0..len(centres) { centres[i] = made.centres[i] }
+	for i in 0..len(first) { first[i] = made.first[i] }
+	for i in 0..len(next) { next[i] = made.next[i] }
+	for i in 0..len(areas) { areas[i] = made.areas[i] }
+	for i in 0..20 {
+		face_centres[i] = made.face_centres[i]
+		face_starts[i] = made.face_starts[i]
+	}
+}
+
+@export(nemi_fdg_sphere_chords) fn sphere_chords(centres: [geodesic.Point], first, next, out: [int]) {
+	geodesic.chords(centres, first, next, out)
+}
+
 @export(nemi_fdg_solids_combine) fn solids_combine(first, second: [solids.Corner], operation: int) -> [solids.Corner]! {
 	return solids.combine(first, second, operation)
 }

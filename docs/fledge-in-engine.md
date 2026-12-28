@@ -16,6 +16,7 @@ works after every step. Code that Fledge already has as a package or in its stan
 | Plain shapes, modifiers and collision fits of the modeling library | `engine/fledge/shapes.fdg` | C++ of `libraries/modeling` |
 | Smooth subdivision and bevels of convex meshes | `engine/fledge/rounding.fdg` | C++ of `libraries/modeling` |
 | Delaunay triangulations in the plane and in space, exact signs | `engine/fledge/delaunay.fdg`, `exact.fdg` | C++ of `engine/spatial` |
+| Sphere of nearly equal cells, steps between the cells of a sphere | `engine/fledge/geodesic.fdg` | C++ of `engine/spatial/SphereTopology.h` |
 | Generators of houses, rooms, stairs, fences, trees, bushes and rocks | `engine/fledge/generators.fdg`, `buildings.fdg`, `plants.fdg`, `model_text.fdg` | C++ of `libraries/modeling` |
 | Silhouettes of pictures: clean masks, outlines, turned profiles | `engine/fledge/silhouettes.fdg` | C++ of `libraries/modeling` |
 | Text and SVG as flat outlines | `engine/fledge/contours.fdg`, `svg.fdg` | C++ of `libraries/modeling` |
@@ -23,6 +24,7 @@ works after every step. Code that Fledge already has as a package or in its stan
 | Field of a generated navigation mesh | `engine/fledge/nav_field.fdg` | C++ of `engine/nav/NavMeshGeneration.h` |
 | Rectangles and portals of a navigation mesh | `engine/fledge/nav_rooms.fdg` | C++ of `engine/nav/NavMesh.h` |
 | Paths over a navigation mesh: search, off-mesh links, funnel | `engine/fledge/nav_path.fdg` | C++ of `engine/nav/NavMesh.h` |
+| Shader of the gradient sky | `engine/render/shaders/sky_dome.fdg`, `colour.fdg` | GLSL and MSL of `SkyDomeShaders.h` |
 | Triangle order for the vertex cache | `engine/fledge/triangle_order.fdg` | meshoptimizer 1.3, vertex cache |
 
 ## Files
@@ -38,7 +40,7 @@ works after every step. Code that Fledge already has as a package or in its stan
 After a change in a `.fdg` file:
 
 ```sh
-cd engine/fledge && fledge fmt nemi_fdg.fdg triangle_order.fdg fonts.fdg solids.fdg nav_field.fdg bevel.fdg mesh_edit.fdg curves.fdg outlines.fdg contours.fdg svg.fdg model_text.fdg buildings.fdg plants.fdg generators.fdg silhouettes.fdg real.fdg nav_path.fdg nav_rooms.fdg shapes.fdg exact.fdg delaunay.fdg rounding.fdg && fledge test nemi_fdg.fdg
+cd engine/fledge && fledge fmt nemi_fdg.fdg triangle_order.fdg fonts.fdg solids.fdg nav_field.fdg bevel.fdg mesh_edit.fdg curves.fdg outlines.fdg contours.fdg svg.fdg model_text.fdg buildings.fdg plants.fdg generators.fdg silhouettes.fdg real.fdg nav_path.fdg nav_rooms.fdg shapes.fdg exact.fdg delaunay.fdg rounding.fdg geodesic.fdg && fledge test nemi_fdg.fdg
 cd ../.. && python3 tools/fledge/generate.py      # --check only compares
 ```
 
@@ -64,6 +66,39 @@ differ, both are in the file behind `__SIZEOF_POINTER__`. Run the tests of a mod
 MSVC cannot compile it. There CMake looks for a GCC or Clang of MinGW-w64 (`NEMI_FLEDGE_CC`), makes `nemi_fdg.dll` with
 it and puts it next to every program of the build. A game made with MSVC ships that file. `-DNEMI_FLEDGE_DLL=ON` does
 the same in a MinGW build.
+
+## Shaders
+
+`engine/render/shaders/name.fdg` has the vertex and the fragment shader `vs_main` and `fs_main` of one program. After a change:
+
+```sh
+(cd engine/render/shaders && fledge fmt *.fdg)
+python3 tools/fledge/shaders.py      # --check only compares
+```
+
+This writes `generated/name.h` with the GLSL and the MSL for a `gfx::ShaderDesc`. The GLSL also serves Vulkan and WebGPU, as
+that of the other shaders does. The script gives each uniform and texture its slot (in the order in which the names appear) and
+keeps the clip space of the engine. A shader for an LDR and an HDR target asks `colour.HDR`; both forms are in the header.
+
+Compute shaders go the same way later; the script does not do them yet. Fledge does not have, so these stay as they are for now:
+
+- a C function that compiles a shader at run time, for the graphs of particles and materials (`engine/render`, `engine/fx`),
+- HLSL for shader models before 6 (`engine/gfx/d3d`),
+- draws encoded on the GPU in Metal, two kernels of `GfxMetal.mm`,
+- addresses of buffers in shaders of Vulkan (`GL_EXT_buffer_reference`): offsets into one buffer take their place.
+
+## Order
+
+All of the engine moves before 6.0.0 comes out. What others are built on comes first; in brackets the C++ in thousands of lines
+on 28 December 2026.
+
+1. Geometry and other pure calculation: `spatial` (19), `geometry` (3), `libraries/modeling` (8), `bake` (3), `nav` (16).
+2. `core` (5), `data` (1), `pack` (4), `i18n` (2), `markup` (2), `meta` (6).
+3. Simulation: `sim` (6), `physis` (8), `physics` (3), `mechanics` (14), `fluid` (5), `cloth` (1), `destruction` (4), `neural` (6), `toolkit` (13).
+4. The world and the game: `world` (61), `game` (68), `buildings` (14), `actor` (5), `roads` (6), `net` (20), `libraries/include` (52).
+5. `animation` (9), `character` (17), `audio` (10), `video` (9), `voice` (2).
+6. Shaders (48 in all), next to 1 to 5; then `gfx` (29), `render` (216), `fx` (35), `view` (51), `ui` (4).
+7. `platform` (12), `xr` (5), `services` (3), then the programs and the editor: `apps` (168).
 
 ## Rules for a port
 

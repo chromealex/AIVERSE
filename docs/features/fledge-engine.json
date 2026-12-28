@@ -196,7 +196,22 @@
     "tools/release/package_engine.py",
     "tools/skills/catalog.py",
     "tools/numeric/numeric_mode_debt.json",
-    "tools/strata/metal-hiz-scene.py"
+    "tools/strata/metal-hiz-scene.py",
+    "docs/agent-handoffs/fledge-engine-geodesic.md",
+    "engine/fledge/Geodesic.cpp",
+    "engine/fledge/Geodesic.h",
+    "engine/fledge/geodesic.fdg",
+    "engine/render/Renderer3DSkyDome.cpp",
+    "engine/render/SkyDomeShaders.h",
+    "engine/render/shaders/colour.fdg",
+    "engine/render/shaders/generated/sky_dome.h",
+    "engine/render/shaders/sky_dome.fdg",
+    "engine/spatial/SphereTopology.h",
+    "skills/visuals/nemi-lighting/SKILL.md",
+    "tests/fledge/geodesic.cpp",
+    "tests/render/fledge_shader_picture.h",
+    "tests/render/fledge_shaders.cpp",
+    "tools/fledge/shaders.py"
   ],
   "traits": {
     "editable": false,

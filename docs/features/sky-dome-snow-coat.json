@@ -7,7 +7,7 @@
     "engine/render/Renderer3D.cpp",
     "engine/render/Renderer3DDevice.cpp",
     "engine/render/Renderer3DSkyDome.cpp",
-    "engine/render/SkyDomeShaders.h",
+    "engine/render/shaders/sky_dome.fdg",
     "engine/render/ModelShaders.h",
     "engine/render/Renderer3DModelBatches.cpp",
     "engine/view/game/GameLights.h",
