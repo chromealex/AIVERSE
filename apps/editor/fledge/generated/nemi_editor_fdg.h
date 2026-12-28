@@ -80,6 +80,36 @@ FL_STATIC_ASSERT(offsetof(Quad, u0) == 24);
 FL_STATIC_ASSERT(offsetof(Quad, v0) == 28);
 FL_STATIC_ASSERT(offsetof(Quad, u1) == 32);
 FL_STATIC_ASSERT(offsetof(Quad, v1) == 36);
+typedef struct Palette { Color accent; Color trim; Color base; Color rim; int32_t finish; int32_t contour; int32_t surface; int32_t ornament; int32_t radius; int32_t stroke; int32_t lift; int32_t relief; int32_t rays; int32_t crown; int32_t pixel; } Palette; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Palette) == 108);
+FL_STATIC_ASSERT(FL_ALIGNOF(Palette) == 4);
+FL_STATIC_ASSERT(offsetof(Palette, accent) == 0);
+FL_STATIC_ASSERT(offsetof(Palette, trim) == 16);
+FL_STATIC_ASSERT(offsetof(Palette, base) == 32);
+FL_STATIC_ASSERT(offsetof(Palette, rim) == 48);
+FL_STATIC_ASSERT(offsetof(Palette, finish) == 64);
+FL_STATIC_ASSERT(offsetof(Palette, contour) == 68);
+FL_STATIC_ASSERT(offsetof(Palette, surface) == 72);
+FL_STATIC_ASSERT(offsetof(Palette, ornament) == 76);
+FL_STATIC_ASSERT(offsetof(Palette, radius) == 80);
+FL_STATIC_ASSERT(offsetof(Palette, stroke) == 84);
+FL_STATIC_ASSERT(offsetof(Palette, lift) == 88);
+FL_STATIC_ASSERT(offsetof(Palette, relief) == 92);
+FL_STATIC_ASSERT(offsetof(Palette, rays) == 96);
+FL_STATIC_ASSERT(offsetof(Palette, crown) == 100);
+FL_STATIC_ASSERT(offsetof(Palette, pixel) == 104);
+typedef struct Dyes { Color border; Color surface; Color ornament; int32_t has_border; int32_t has_surface; int32_t has_ornament; int32_t panel; int32_t painted; int32_t flat; } Dyes; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Dyes) == 72);
+FL_STATIC_ASSERT(FL_ALIGNOF(Dyes) == 4);
+FL_STATIC_ASSERT(offsetof(Dyes, border) == 0);
+FL_STATIC_ASSERT(offsetof(Dyes, surface) == 16);
+FL_STATIC_ASSERT(offsetof(Dyes, ornament) == 32);
+FL_STATIC_ASSERT(offsetof(Dyes, has_border) == 48);
+FL_STATIC_ASSERT(offsetof(Dyes, has_surface) == 52);
+FL_STATIC_ASSERT(offsetof(Dyes, has_ornament) == 56);
+FL_STATIC_ASSERT(offsetof(Dyes, panel) == 60);
+FL_STATIC_ASSERT(offsetof(Dyes, painted) == 64);
+FL_STATIC_ASSERT(offsetof(Dyes, flat) == 68);
 #ifndef FL_TYPE_fl_arr_u8
 #define FL_TYPE_fl_arr_u8
 typedef struct { uint8_t *ptr; int64_t len; } fl_arr_u8;
@@ -162,6 +192,23 @@ fl_arr_u8 nemi_editor_fdg_icon_runs(fl_arr_u8 px);
 fl_arr_u8 nemi_editor_fdg_ico(fl_arr_int sizes, fl_arr_int lengths, fl_arr_u8 bytes);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_u8 nemi_editor_fdg_icns(fl_str names, fl_arr_int lengths, fl_arr_u8 bytes);
+int32_t nemi_editor_fdg_ui_palette(fl_str style, Palette *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+Palette nemi_editor_fdg_ui_design(int64_t seed);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_ui_control(Palette p, fl_str name, int32_t w, int32_t h, int32_t scale);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_str nemi_editor_fdg_ui_resources(void);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_ui_resource(Palette p, int32_t resource, int32_t scale);
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_ui_sign(fl_str name, Color c, fl_arr_u8 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_ui_cut(fl_arr_u8 sheet, int32_t w, int32_t h, int32_t rows, int32_t columns, fl_arr_u8 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+void nemi_editor_fdg_ui_shade(fl_arr_u8 px, int32_t w, int32_t h, fl_str name, bool cool, bool resource, Color accent);
+void nemi_editor_fdg_ui_state(fl_arr_u8 px, fl_str name);
+void nemi_editor_fdg_ui_dye(fl_arr_u8 px, int32_t w, int32_t h, Dyes dyes);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_ui_plate(int32_t w, int32_t h, int32_t scale, bool flat, Color c, Color rim);
 
 #ifdef __cplusplus
 }

@@ -4223,7 +4223,7 @@ if(NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS OR TARGET nemi_editor_core)
                 tools/art2d/kingdoms.png tools/art2d/depths.png tools/art2d/stations.png tools/art2d/alien.png
         VERBATIM)
     add_library(nemi_ui_art STATIC tools/art2d/UiSprites.cpp tools/art2d/UiControls.cpp tools/art2d/UiPaint.cpp "${ui_art_data}")
-    target_link_libraries(nemi_ui_art PUBLIC nemi_branding PRIVATE NEMI::lib_themes)
+    target_link_libraries(nemi_ui_art PUBLIC nemi_branding PRIVATE NEMI::lib_themes nemi_editor_fledge)
     if(NEMI_BUILD_TOOLS)
         add_executable(nemi_ui_sprites tools/art2d/ui_sprites_main.cpp)
         target_link_libraries(nemi_ui_sprites PRIVATE nemi_ui_art)
