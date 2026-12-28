@@ -6,8 +6,6 @@
 #include <variant>
 #include "engine/nav/CircleNavigation.h"
 #include "engine/nav/CompositePlanner.h"
-#include "engine/nav/GridAnyAngle.h"
-#include "engine/nav/GridJumpPoint.h"
 #include "engine/nav/GridPathfinding.h"
 #include "engine/nav/NavMesh.h"
 
@@ -30,8 +28,8 @@ struct CompositeGridFrame {
 };
 
 // Grid algorithms on the cells of a rectangle [x0, x1) x [y0, y1) of a NavGrid. A* stays inside the rectangle;
-// JPS and Theta* search the whole grid within the budget. Costs: grid cost (10 per straight step x cell cost)
-// scaled to world units.
+// JPS and Theta* search the whole grid; the budget of a leg does not count here. Costs: grid cost (10 per straight
+// step x cell cost) scaled to world units.
 struct CompositeGridRegion {
     enum Algorithm : uint8_t { AStar, JumpPoint, ThetaStar };
     const NavGrid& grid;
@@ -43,27 +41,24 @@ struct CompositeMeshRegion { const Mesh& mesh; Query query{}; };
 struct CompositeCircleRegion { const CircleNavigation& nav; uint32_t arcSegments = 16; };
 using CompositeRegion = std::variant<CompositeGridRegion, CompositeMeshRegion, CompositeCircleRegion>;
 
-inline bool compositeLeg(const CompositeGridRegion& region, Vec2 a, Vec2 b, uint32_t budget, CompositeLeg& out) {
+inline bool compositeLeg(const CompositeGridRegion& region, Vec2 a, Vec2 b, uint32_t, CompositeLeg& out) {
     const auto& [grid, frame, algorithm, x0, y0, x1, y1] = region;
-    const auto contains = [&](uint32_t c) {
-        const uint32_t x = c % grid.width, y = c / grid.width;
-        return x >= x0 && x < x1 && y >= y0 && y < y1;
-    };
     uint32_t ca = 0, cb = 0;
     if (!frame.cellOf(grid, a, ca) || !frame.cellOf(grid, b, cb) || !grid.cost[ca] || !grid.cost[cb]) return false;
-    std::vector<uint32_t> cells;
-    uint32_t cost = kGridInfinity;
+    GridPath path;
     if (algorithm == CompositeGridRegion::AStar) {
-        const auto p = gridAStar(grid, ca, cb, [&](uint32_t c) { return contains(c); });
-        cells = p.cells; cost = p.cost;
-    } else if (algorithm == CompositeGridRegion::JumpPoint) {
-        const auto p = gridJumpPointSearch(grid, ca, cb, budget);
-        cells = p.cells; cost = p.cost;
+        const auto contains = [&](uint32_t c) { return c % grid.width >= x0 && c % grid.width < x1 && c / grid.width >= y0 && c / grid.width < y1; };
+        if (!contains(ca) || !contains(cb)) return false;
+        NavGrid part(x1 - x0, y1 - y0);
+        for (uint32_t y = y0; y < y1; ++y) std::copy_n(&grid.cost[size_t(y) * grid.width + x0], part.width, &part.cost[size_t(y - y0) * part.width]);
+        const auto inside = [&](uint32_t c) { return (c / grid.width - y0) * part.width + c % grid.width - x0; };
+        path = gridAStar(part, inside(ca), inside(cb));
+        for (uint32_t& c : path.cells) c = (c / part.width + y0) * grid.width + c % part.width + x0;
     } else {
-        const auto p = gridThetaStar(grid, ca, cb, budget);
-        cells = p.vertices; cost = p.cost;
+        path = gridFind(grid, algorithm == CompositeGridRegion::JumpPoint ? fledge::GridSearch::Jump : fledge::GridSearch::Free, ca, cb);
     }
-    if (cost == kGridInfinity || cells.empty()) return false;
+    const auto& [cells, cost, links] = path;
+    if (!path.found()) return false;
     out.points.clear();
     out.points.push_back(a);
     for (size_t i = 1; i + 1 < cells.size(); ++i) out.points.push_back(frame.center(cells[i] % grid.width, cells[i] / grid.width));

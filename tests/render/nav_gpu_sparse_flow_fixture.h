@@ -3,10 +3,51 @@
 #include "engine/nav/GpuSparseVolumeFlowField.h"
 #include <cstdlib>
 
-// Sparse 3D flow fields (NAV stage 3b): the GPU relaxation over the candidate bricks of a region must equal the CPU
-// SparseVolumeFlowField (values and direction codes, with off-mesh links, corridors, radii, a field repaired by
-// update(), and bricks of a 4096^3 volume) bit for bit.
+// Sparse 3D flow fields (NAV stage 3b): the GPU relaxation over the candidate bricks of a region must equal
+// spaceField of engine/fledge/SpaceWays.h (values and direction codes, with off-mesh links, corridors, radii, a changed volume and
+// bricks of a 4096^3 volume) bit for bit.
 namespace nemi::nav::test {
+
+namespace sparse_flow_fixture {
+// The field of the CPU for the voxels of the slots, in the values and codes of the kernel.
+struct Field { std::vector<uint32_t> value, code; };
+inline Field cpuField(const SparseNavVolume& vol, const std::vector<NavVoxel>& slots, const std::vector<NavVoxel>& goals, const fledge::SpaceArea& area,
+                      const SparseLinks& links) {
+    std::vector<fledge::SpaceCell> to, cells;
+    for (const NavVoxel& g : goals) to.push_back(navCell(vol, g));
+    std::vector<uint32_t> index;
+    Field out;
+    out.value.assign(slots.size() * kNavBrickVoxels, kSparseFlowInfinity);
+    out.code.assign(slots.size() * kNavBrickVoxels, kSparseFlowNone);
+    for (uint32_t i = 0; i < out.value.size(); ++i) {
+        const NavVoxel v = navVoxelOf(slots[i / kNavBrickVoxels], i % kNavBrickVoxels);
+        if (vol.solid(v)) continue;
+        index.push_back(i);
+        cells.push_back(navCell(vol, v));
+    }
+    const auto steps = fledge::spaceField(navSpace(vol, links), to, area, cells);
+    if (steps.size() != cells.size()) return {};
+    for (size_t n = 0; n < steps.size(); ++n) {
+        const auto& s = steps[n];
+        if (s.cost < 0) continue;
+        out.value[index[n]] = uint32_t(s.cost);
+        if (s.next.x < 0) continue;
+        uint32_t& code = out.code[index[n]];
+        if (s.join < 0) {
+            for (uint32_t k = 0; k < kSparseFlowSteps.size(); ++k) {
+                const auto& d = kSparseFlowSteps[k];
+                if (s.next == fledge::SpaceCell{cells[n].x + d.dx, cells[n].y + d.dy, cells[n].z + d.dz}) code = k;
+            }
+        } else {
+            for (uint32_t e = 0; e < links.links->edgeCount(); ++e) {
+                const auto& x = links.links->edge(e);
+                if (x.link == uint32_t(s.join) && navCell(vol, links.voxels[x.from]) == cells[n] && navCell(vol, links.voxels[x.to]) == s.next) code = kSparseFlowLink + e;
+            }
+        }
+    }
+    return out;
+}
+} // namespace sparse_flow_fixture
 
 inline void runSparseFlow(gfx::Device& d) {
     if (!GpuSparseVolumeFlowField::supported(d)) { std::cout << "NAV GPU sparse flow SKIP\n"; return; }
@@ -14,11 +55,13 @@ inline void runSparseFlow(gfx::Device& d) {
     require(gf.initialize(d), "compile sparse flow kernels", d);
     size_t fields = 0, voxels = 0, reached = 0, linkCodes = 0;
     uint32_t maxSweeps = 0;
-    // GPU field for (vol, goals, region, links) against the CPU field f.
-    auto compare = [&](const SparseNavVolume& vol, const std::vector<NavVoxel>& goals, const SparseFlowRegion& region, const SparseFlowLinks& links,
-                       const SparseVolumeFlowField& f, const std::string& at) {
+    // GPU field for (vol, goals, region, links) against the field of the CPU over the same area.
+    auto compare = [&](const SparseNavVolume& vol, const std::vector<NavVoxel>& goals, const SparseFlowRegion& region, const SparseLinks& links,
+                       const fledge::SpaceArea& area, const std::string& at) {
         const auto slots = sparseFlowCandidateBricks(vol, goals, region);
         require(slots.has_value() && !slots->empty(), at + " candidate bricks", d);
+        const auto cpu = sparse_flow_fixture::cpuField(vol, *slots, goals, area, links);
+        require(!cpu.value.empty(), at + " cpu field", d);
         const auto words = gpuSparseFlowWords(vol, *slots, links);
         auto gl = gpuSparseFlowGoals(vol, *slots, goals);
         const GpuSparseFlowParams p = gpuSparseFlowParams(words, uint32_t(gl.size()));
@@ -53,8 +96,7 @@ inline void runSparseFlow(gfx::Device& d) {
                 for (uint32_t l = 0; l < kNavBrickVoxels && shown < 12; ++l) {
                     const NavVoxel v = navVoxelOf((*slots)[s], l);
                     const uint32_t i = s * kNavBrickVoxels + l;
-                    const bool solid = vol.solid(v);
-                    const uint32_t wantV = solid ? kSparseFlowInfinity : f.value(v), wantD = solid ? kSparseFlowNone : f.direction(v);
+                    const uint32_t wantV = cpu.value[i], wantD = cpu.code[i];
                     if (gv[i] == wantV && gd[i] == wantD) continue;
                     ++shown;
                     std::cout << "DUMP " << at << " voxel " << i << " (" << v[0] << ',' << v[1] << ',' << v[2] << ") value cpu " << wantV << " gpu " << gv[i]
@@ -63,10 +105,8 @@ inline void runSparseFlow(gfx::Device& d) {
         }
         for (uint32_t s = 0; s < slots->size(); ++s)
             for (uint32_t l = 0; l < kNavBrickVoxels; ++l) {
-                const NavVoxel v = navVoxelOf((*slots)[s], l);
                 const uint32_t i = s * kNavBrickVoxels + l;
-                const bool solid = vol.solid(v);
-                const uint32_t wantV = solid ? kSparseFlowInfinity : f.value(v), wantD = solid ? kSparseFlowNone : f.direction(v);
+                const uint32_t wantV = cpu.value[i], wantD = cpu.code[i];
                 require(gv[i] == wantV, at + " value voxel " + std::to_string(i), d);
                 require(gd[i] == wantD, at + " direction voxel " + std::to_string(i), d);
                 reached += wantV != kSparseFlowInfinity;
@@ -100,30 +140,32 @@ inline void runSparseFlow(gfx::Device& d) {
             }
         }
         GridLinks links(uint32_t(lv.size()), ls);
-        const SparseFlowLinks sl{lv, links.empty() ? nullptr : &links};
+        const SparseLinks sl{lv, links.empty() ? nullptr : &links};
         SparseNavVolume vol = sparseNavFromGrid(g);
         for (int rv = 0; rv < 3; ++rv) {
             SparseFlowRegion region;
-            if (rv == 0) region.brickRadius = 16;   // covers the scene
-            else if (rv == 1) region.brickRadius = 1;
-            else { region.useCorridor = true; const NavVoxel route[] = {open(), goals[0]}; region.corridor = sparseFlowCorridor(route, 0); }
-            SparseVolumeFlowField f;
+            fledge::SpaceArea area;
+            if (rv == 0) area.near = region.brickRadius = 16;   // covers the scene
+            else if (rv == 1) area.near = region.brickRadius = 1;
+            else {
+                region.useCorridor = true;
+                const NavVoxel route[] = {open(), goals[0]};
+                region.corridor = sparseFlowCorridor(route, 0);
+                area.along = {navCell(vol, route[0]), navCell(vol, route[1])};
+            }
             const std::string at = "sparse flow scene " + std::to_string(sc) + " region " + std::to_string(rv);
-            require(f.build(vol, goals, region, sl), at + " cpu build", d);
-            compare(vol, goals, region, sl, f, at);
+            compare(vol, goals, region, sl, area, at);
             if (rv == 0) {
-                // change two bricks and switch a link, repair on the CPU, compare with a GPU field of the new volume
+                // change two bricks and switch a link
                 std::vector<NavVoxel> changed{{0, 0, 0}, {int32_t((g.nx - 1) / 8), 0, int32_t((g.nz - 1) / 8)}};
                 for (const auto& k : changed)
                     for (uint32_t l = 0; l < kNavBrickVoxels; ++l) {
                         const NavVoxel v = navVoxelOf(k, l);
                         if (g.inside(v[0], v[1], v[2])) g.blocked[g.index(v[0], v[1], v[2])] = r.next() % 100 < 40;
                     }
-                std::vector<uint32_t> switched;
-                if (sl.links) { links.setEnabled(1, !links.link(1).enabled); switched.push_back(1); }
+                if (sl.links) links.setEnabled(1, !links.link(1).enabled);
                 vol = sparseNavFromGrid(g);
-                require(f.update(vol, changed, switched), at + " cpu update", d);
-                compare(vol, goals, region, sl, f, at + " updated");
+                compare(vol, goals, region, sl, area, at + " updated");
             }
         }
     }
@@ -135,10 +177,10 @@ inline void runSparseFlow(gfx::Device& d) {
         for (uint32_t l = 0; l < kNavBrickVoxels; ++l) if ((l & 7u) == 2u && ((l >> 3) & 7u) != 5u) wall[l >> 5] |= 1u << (l & 31u);
         for (int32_t k = 255; k <= 257; ++k) sparse_nav_detail::appendBrick(vol, {k, 300, 300}, wall);
         const std::vector<NavVoxel> goals{{2060, 2403, 2404}};
-        SparseFlowRegion region; region.brickRadius = 2;
-        SparseVolumeFlowField f;
-        require(f.build(vol, goals, region), "4096^3 open cpu build", d);
-        compare(vol, goals, region, {}, f, "4096^3 open");
+        SparseFlowRegion region;
+        fledge::SpaceArea area;
+        area.near = region.brickRadius = 2;
+        compare(vol, goals, region, {}, area, "4096^3 open");
     }
     {
         SparseNavVolume vol;
@@ -149,15 +191,12 @@ inline void runSparseFlow(gfx::Device& d) {
         const std::vector<NavVoxel> goals{{3390, 803, 805}};
         const std::vector<NavVoxel> lv{{3201, 801, 801}, {3300, 806, 806}};
         GridLinks links(2, {GridLink{0, 1, 40}});
-        const SparseFlowLinks sl{lv, &links};
+        const SparseLinks sl{lv, &links};
         SparseFlowRegion corridor;
         corridor.useCorridor = true;
         const NavVoxel route[] = {{3200, 800, 800}, {3391, 800, 800}};
         corridor.corridor = sparseFlowCorridor(route, 1);
-        SparseVolumeFlowField f;
-        require(f.build(vol, goals, corridor, sl), "rock tunnel cpu build", d);
-        require(f.brickCount() == 24, "rock tunnel bricks", d);
-        compare(vol, goals, corridor, sl, f, "4096^3 rock tunnel");
+        compare(vol, goals, corridor, sl, {-1, {navCell(vol, route[0]), navCell(vol, route[1])}, 1}, "4096^3 rock tunnel");
     }
     require(reached > 0 && linkCodes > 0, "sparse flow coverage", d);
     std::cout << "NAV GPU sparse flow parity PASS (" << fields << " fields, " << voxels << " voxels, " << reached << " reached, " << linkCodes

@@ -1,4 +1,5 @@
 // CPU-only contract test, also built with simulated Web storage and opt-out.
+#include "engine/render/shaders/generated/model_shadow.h"
 #include "engine/render/ModelShaders.h"
 #include "engine/render/SubsurfaceShaders.h"
 #include "engine/render/SurfaceGBuffer.h"
@@ -174,9 +175,9 @@ int main(int argc,char** argv) {
     }
 #endif
     const std::string vs=shaders::kModelVS,fs=shaders::kModelFS,
-        sv=shaders::kModelShadowVS,sf=shaders::kModelShadowFS;
-    if(!unique(vs,"    // SG_VERTEX\n")||!unique(sv,"    // SG_VERTEX\n")||
-       !unique(fs,"    // SG_COLOR\n")||!unique(sf,"    // SG_COLOR\n")||
+        sv=model_shadow::whole::kVertex,sf=model_shadow::whole::kFragment;
+    if(!unique(vs,"    // SG_VERTEX\n")||!unique(sv,"/*vertex_graph*/\n")||
+       !unique(fs,"    // SG_COLOR\n")||!unique(sf,"/*fragment_graph*/\n")||
        !unique(fs,"    // SG_SURFACE\n")||!unique(fs,"// Actor aperture:")||
        !unique(fs,"    } // lit material\n")) {
         std::cerr<<"FAIL source injection markers\n";return 1;

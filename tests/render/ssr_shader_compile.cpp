@@ -7,7 +7,7 @@
 #include "engine/gfx/vulkan/VkShaderCompiler.h"
 #include "engine/render/ModelShaders.h"
 #include "engine/render/ReflectionProbeShaders.h"
-#include "engine/render/Shaders.h"
+#include "engine/render/shaders/generated/lit.h"
 #include "engine/render/shaders/generated/prisma_composite.h"
 #include "engine/render/shaders/generated/prisma_motion.h"
 #include "engine/render/shaders/generated/object_cover.h"
@@ -60,33 +60,33 @@ void require(bool condition, const char* what) {
 int main() {
     glslang::InitializeProcess();
     using namespace nemi::render;
-    const std::string lit = shaders::kLitFS, model = shaders::kModelFS;
+    const std::string lit = lit::whole::kFragment, model = shaders::kModelFS;
     // The forward ray follows the authored step count (no fixed 24-step cap) and never returns black
     // on a miss (hit = 0 keeps the caller's environment); models pass their roughness.
-    require(lit.find("for (int i = 0; i < 64; ++i)") != std::string::npos, "SSR march allows 64 screen steps");
+    require(lit.find("< 64)") != std::string::npos, "SSR march allows 64 screen steps");
     require(lit.find("stepLen *= growth") == std::string::npos, "no geometric world steps (slices)");
-    require(lit.find("vec3 rc = ssrWater") != std::string::npos, "water keeps ssrWater");
+    require(lit.find(" = reflected(") != std::string::npos, "water keeps its reflections of the screen");
     // Models trace along a softened normal and pass the widened roughness (GLSL and MSL in step).
     require(model.find("ssrTrace(v_wpos + n * 0.02, nt, V, roughT, hit)") != std::string::npos, "GLSL model SSR passes roughness");
     require(std::string(shaders::kModelMSL).find("ssrTrace(f, tex11, s11, tex12, s12, in.wpos + n * 0.02f, nt, V, roughT, hit)") != std::string::npos,
             "MSL model SSR passes roughness");
     // Firefly suppression and stable jitter: 2x2 colour footprint, limited cone taps, soft hit confidence, no per-frame
     // white-noise jitter in the forward path; the same in MSL and the PRISMA pass.
-    const std::string msl = shaders::kLitMSL, prismaSsr = prisma_rays::reflections::kMetal;
-    require(lit.find("ssrColorSoft(huv, px)") != std::string::npos && msl.find("ssrColorSoft(f, sc, ss, huv, px)") != std::string::npos,
+    const std::string msl = lit::whole::kMetal, prismaSsr = prisma_rays::reflections::kMetal;
+    require(lit.find("soft_colour(") != std::string::npos && msl.find("soft_colour(") != std::string::npos,
             "forward SSR reads a 2x2 footprint (GLSL + MSL)");
-    require(lit.find("smoothstep(thick - 0.85 * u_trace3.y, thick, gap)") != std::string::npos &&
-            msl.find("smoothstep(thick - 0.85f * f.trace3.y, thick, gap)") != std::string::npos &&
+    require(lit.find("(0.85 * frame_1.screen_rays.y)") != std::string::npos &&
+            msl.find("smoothstep(thick - 0.85f * frame.screen_rays.y, thick, gap)") != std::string::npos &&
             prismaSsr.find("smoothstep(thick - 0.85f * u.p0.z, thick, gap)") != std::string::npos,
             "SSR: a ray passing behind a thin object fades over the authored thickness (GLSL, MSL, PRISMA)");
-    require(lit.find("smoothstep(tol, 4.0 * tol + 0.03, plane)") != std::string::npos &&
-            msl.find("smoothstep(tol, 4.0f * tol + 0.03f, plane)") != std::string::npos, "forward SSR fades uncertain hits (GLSL + MSL)");
-    require(lit.find("float frame = fract(u_trace3.z) * 64.0;") != std::string::npos &&
-            msl.find("float frame = fract(f.trace3.z) * 64.0f;") != std::string::npos,
+    require(lit.find("smoothstep(least_1, ((4.0 * least_1) + 0.03), over_1)") != std::string::npos &&
+            msl.find("smoothstep(least, 4.0f * least + 0.03f, over)") != std::string::npos, "forward SSR fades uncertain hits (GLSL + MSL)");
+    require(lit.find("(fract(frame_1.screen_rays.z) * 64.0)") != std::string::npos &&
+            msl.find("fract(frame.screen_rays.z) * 64.0f;") != std::string::npos,
             "forward SSR jitter seed comes only from the renderer (static without temporal resolve)");
     require(prismaSsr.find("limited(") != std::string::npos && prismaSsr.find("hit_conf") != std::string::npos &&
             prismaSsr.find("hash") == std::string::npos, "PRISMA SSR: tap limit, hit confidence, no white-noise jitter");
-    check("lit (water SSR)", shaders::kLitVS, lit);
+    check("lit (water SSR)", lit::whole::kVertex, lit);
     const char* variants[] = {
         "#define NEMI_INST 1\n#define NEMI_Q 2\n",
         "#define NEMI_INST 1\n#define NORMALMAP 1\n#define NEMI_Q 2\n",

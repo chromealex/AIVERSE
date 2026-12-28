@@ -4,7 +4,7 @@
 #include "engine/render/MacroCompositeShaders.h"
 #include "engine/render/MacroTileModelShaders.h"
 #include "engine/gfx/GpuIcbMacroContract.h"
-#include "engine/render/MacroTileMeshShaders.h"
+#include "engine/render/shaders/generated/lit.h"
 #include "engine/render/GpuMaterialState.h"
 #include "engine/render/ModelShaders.h"
 #include "engine/render/SurfaceGBuffer.h"
@@ -325,29 +325,11 @@ int main(){
         NEMI_TEST_CHECK(ok);
 #endif
     }
-    // Existing lit Mesh shader: same native projection and fixed-function
-    // depth, ordinary owners at native/base, never an eligible candidate.
-    for(const auto pass:{TileModelPass::NativeCentre,TileModelPass::Base,TileModelPass::Candidate}){
-        std::string vertex=shaders::kLitVS,fragment=shaders::kLitFS,metalBody=shaders::kLitMSL;
-        const auto originalVertex=vertex,originalFragment=fragment,originalMetal=metalBody;
-        std::string bad="missing fs_main";
-        NEMI_TEST_CHECK(!injectTileMeshShaders(vertex,fragment,bad,pass));
-        NEMI_TEST_CHECK(vertex==originalVertex&&fragment==originalFragment&&bad=="missing fs_main");
-        NEMI_TEST_CHECK(injectTileMeshShaders(vertex,fragment,metalBody,pass));
-        const bool native=pass==TileModelPass::NativeCentre;
-        const bool candidate=pass==TileModelPass::Candidate;
-        NEMI_TEST_CHECK(vertex.find("gl_Position = u_viewProj * wp;")!=std::string::npos);
-        NEMI_TEST_CHECK(vertex.find("gl_Position.xy = gl_Position.xy * macroTileCrop.xy")!=std::string::npos);
-        NEMI_TEST_CHECK(metalBody.find("o.pos = f.viewProj * wp;")!=std::string::npos);
-        NEMI_TEST_CHECK(metalBody.find("macroTile.screen.xy + in.pos.xy * macroTile.screen.z")!=std::string::npos);
-        NEMI_TEST_CHECK(fragment.find(native?"layout(location=0) out vec4 macroTileMetadata;":
-            "layout(location=1) out vec4 macroTileMetadata;")!=std::string::npos);
-        NEMI_TEST_CHECK(fragment.find(candidate?"macroTileOwner.xy, 0.0":"macroTileOwner.xy, 1.0")!=std::string::npos);
-        NEMI_TEST_CHECK(metalBody.find(candidate?"macroTile.owner.xy, 0.0f":"macroTile.owner.xy, 1.0f")!=std::string::npos);
-        NEMI_TEST_CHECK(metalBody.find("[[depth(any)]]")==std::string::npos);
-        NEMI_TEST_CHECK(fragment.find("gl_FragDepth")==std::string::npos);
-        NEMI_TEST_CHECK(!injectTileMeshShaders(vertex,fragment,metalBody,pass));
-        NEMI_TEST_CHECK(std::string(shaders::kLitMSL)==originalMetal);
+    // The surfaces of lit.fdg in tiles of MACRO: the same projection and depth.
+    for(const char* tile:{"#define NEMI_TILE 1\n","#define NEMI_TILE 1\n#define NEMI_TILE_NATIVE 1\n"}){
+        const std::string vertex=std::string(tile)+lit::whole::kVertex,fragment=std::string(tile)+lit::whole::kFragment;
+        for(const std::string text:{lit::whole::kVertex,lit::whole::kFragment,lit::whole::kMetal})
+            NEMI_TEST_CHECK(text.find("#if defined(NEMI_TILE)")!=std::string::npos&&text.find("depth(any)")==std::string::npos&&text.find("gl_FragDepth")==std::string::npos);
 #if defined(NEMI_MACRO_GLSLANG)
         NEMI_TEST_CHECK(compileFragment("#version 300 es\nprecision highp float;\nprecision highp int;\n"+
             gfx::colorShaderPrefix(false,true)+fragment,300,EEsProfile));

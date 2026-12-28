@@ -19,7 +19,7 @@ with numbers recorded from the old code.
 
 `nemi_roads_view` builds. CTest `fledge_road_paint`, `fledge_road_net`, `fledge_road_model`, `bridge_world_integration`: 4 of 4 pass. WebAssembly
 runs `tests/fledge/road_model.cpp` with PASS. After the merge of the media area: 30 of 30 built tests of Fledge, voice and sound pass (8 Fledge tests
-and `voice_chat` were not built here, `voice_mcp` needs an editor that was not built).
+and `voice_chat` were not built here, `voice_mcp` needs the program `nemimcp`, which was not built).
 
 NOT RUN: a client or Studio with roads, GPU backends, the float mode of the meshes, MSVC, macOS, iOS, Android, the whole suite.
 

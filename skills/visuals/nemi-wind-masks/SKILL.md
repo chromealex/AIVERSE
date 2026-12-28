@@ -40,7 +40,7 @@ WindMaskLibrary lib; lib.addCurve("flag", {{0,0},{0.2f,0.6f},{1,1}});
 auto atlas = WindMaskAtlas::fromLibrary(lib);          // share it
 WindRig rig = buildWindRig(nodes, profile, lib, seed);  // or rigFromModelNodes
 bindWindRig(model, rig, *atlas, binding);               // before GPU upload
-// per draw (same I.anim convention as canopy wind):
+// per draw (same sg_anim convention as canopy wind):
 draw.useVertexParameters = true;
 draw.vertexParameters = windRigVertexParameters({windX, windZ, phase, gust});
 draw.maxVertexOffsetMetres = windRigMaxOffsetMetres({...});

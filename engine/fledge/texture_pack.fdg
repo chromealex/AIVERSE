@@ -1,0 +1,335 @@
+// Pictures of RGBA in 8 bits packed in blocks of 4 x 4 pixels, BC1, BC3, BC4 and BC5, their smaller levels, and DDS files of
+// them. engine/compute/shaders/block_textures.fdg has the same blocks on the graphics card.
+use math
+use texture_blocks as blocks
+
+let MOST = 1024 // pixels of a side
+let HEAD = 148 // bytes of a DDS file before the pixels
+
+fn _from_565(v: int) -> ivec3 {
+	let r = v>>11
+	let g = v>>5&63
+	let b = v&31
+	return ivec3(r<<3|r>>2, g<<2|g>>4, b<<3|b>>2)
+}
+
+fn _to_565(r, g, b: int) -> int {
+	return (r*31+127)/255<<11|(g*63+127)/255<<5|(b*31+127)/255
+}
+
+// Two colours, and for each pixel 2 bits: which of them, or of two between them. `pixels` has 16 pixels.
+fn colour(pixels, out: [u8], at: int) {
+	var r0 = 255
+	var g0 = 255
+	var b0 = 255
+	var r1 = 0
+	var g1 = 0
+	var b1 = 0
+	for k in 0..16 {
+		let r: int = pixels[k*4]
+		let g: int = pixels[k*4+1]
+		let b: int = pixels[k*4+2]
+		r0 = min(r0, r)
+		g0 = min(g0, g)
+		b0 = min(b0, b)
+		r1 = max(r1, r)
+		g1 = max(g1, g)
+		b1 = max(b1, b)
+	}
+	var a = _to_565(r1, g1, b1) // never below the other: each channel is not
+	var b = _to_565(r0, g0, b0)
+	if a==b { // the other way of reading a block has a pixel without colour
+		if a<65535 { a += 1 } else { b -= 1 }
+	}
+	let first = _from_565(a)
+	let last = _from_565(b)
+	let near_first = (first*2+last)/3
+	let near_last = (first+last*2)/3
+	out[at] = a&255
+	out[at+1] = a>>8
+	out[at+2] = b&255
+	out[at+3] = b>>8
+	for row in 0..4 {
+		var picks = 0
+		for x in 0..4 {
+			let i = (row*4+x)*4
+			let c = ivec3(int(pixels[i]), int(pixels[i+1]), int(pixels[i+2]))
+			var best = 0
+			var error = _far(c, first)
+			let e1 = _far(c, last)
+			if e1<error {
+				error = e1
+				best = 1
+			}
+			let e2 = _far(c, near_first)
+			if e2<error {
+				error = e2
+				best = 2
+			}
+			if _far(c, near_last)<error { best = 3 }
+			picks |= best<<(x*2)
+		}
+		out[at+4+row] = picks
+	}
+}
+
+fn _far(a, b: ivec3) -> int {
+	unchecked {
+		let d = a-b
+		return d.x*d.x+d.y*d.y+d.z*d.z
+	}
+}
+
+// The highest and the lowest value of channel `c`, and for each pixel 3 bits: which of them, or of six between them.
+fn channel(pixels: [u8], c: int, out: [u8], at: int) {
+	var low = 255
+	var high = 0
+	for k in 0..16 {
+		let v: int = pixels[k*4+c]
+		low = min(low, v)
+		high = max(high, v)
+	}
+	out[at] = high
+	out[at+1] = low
+	var bits = long(0)
+	for k in 0..16 {
+		let v: int = pixels[k*4+c]
+		var best = 0
+		var error = 256
+		for j in 0..8 {
+			let step = j==0 ? high : j==1 ? low : high>low ? ((8-j)*high+(j-1)*low)/7 : j<6 ? low : (j-6)*255
+			let e = abs(v-step)
+			if e<error {
+				error = e
+				best = j
+			}
+		}
+		bits |= long(best)<<(3*k)
+	}
+	for i in 0..6 { out[at+2+i] = int(bits>>(8*i)&255) }
+}
+
+fn known(f: blocks.Format) -> bool {
+	return f==blocks.Format.Bc1||f==blocks.Format.Bc3||f==blocks.Format.Bc4||f==blocks.Format.Bc5
+}
+
+// One picture. The pixels of its edge go on where a block is only in part in it.
+fn level(rgba: [u8], width, height: int, f: blocks.Format, out: [u8], from: int) {
+	let block: [u8] = array(64, 0)
+	var at = from
+	for y in 0..(height+3)/4 {
+		for x in 0..(width+3)/4 {
+			for j in 0..4 {
+				let row = min(height-1, y*4+j)*width
+				for i in 0..4 {
+					let p = (row+min(width-1, x*4+i))*4
+					let to = (j*4+i)*4
+					block[to] = rgba[p]
+					block[to+1] = rgba[p+1]
+					block[to+2] = rgba[p+2]
+					block[to+3] = rgba[p+3]
+				}
+			}
+			if f==blocks.Format.Bc1 {
+				colour(block, out, at)
+			} else if f==blocks.Format.Bc3 {
+				channel(block, 3, out, at)
+				colour(block, out, at+8)
+			} else {
+				channel(block, 0, out, at)
+				if f==blocks.Format.Bc5 { channel(block, 1, out, at+8) }
+			}
+			at += blocks.bytes_of(f)
+		}
+	}
+}
+
+// Between brightness as light and as a screen has it, from 0 to 1.
+fn to_light(v: f32) -> f32 {
+	return v<=0.04045 ? v/12.92 : math.pow((v+0.055)/1.055, f32(2.4))
+}
+
+fn from_light(v: f32) -> f32 {
+	return v<=0.0031308 ? v*12.92 : 1.055*math.pow(v, f32(1.0)/f32(2.4))-0.055
+}
+
+fn _byte(v: f32) -> int {
+	return int(math.round(clamp(v, 0.0, 1.0)*255.0))
+}
+
+enum Kind { Plain, Colour, Normal }
+
+// The next smaller level. Colours are added as light and by their alpha; normals get length 1 again.
+fn half(rgba: [u8], width, height: int, kind: Kind) -> [u8] {
+	let across = max(1, width/2)
+	let down = max(1, height/2)
+	let out: [u8] = array(across*down*4, 0)
+	let light = array(256, f32(0))
+	if kind==Kind.Colour {
+		for i in 0..256 { light[i] = to_light(f32(i)/255.0) }
+	}
+	for y in 0..down {
+		let y0 = int(long(y)*long(height)/long(down))
+		let y1 = int(long(y+1)*long(height)/long(down))
+		for x in 0..across {
+			let x0 = int(long(x)*long(width)/long(across))
+			let x1 = int(long(x+1)*long(width)/long(across))
+			let count = f32((x1-x0)*(y1-y0))
+			var r = f32(0)
+			var g = f32(0)
+			var b = f32(0)
+			var alpha = f32(0)
+			for yy in y0..y1 {
+				for xx in x0..x1 {
+					let i = (yy*width+xx)*4
+					let a = f32(rgba[i+3])/255.0
+					alpha += a
+					if kind==Kind.Colour {
+						r += light[rgba[i]]*a
+						g += light[rgba[i+1]]*a
+						b += light[rgba[i+2]]*a
+					} else {
+						let v0 = f32(rgba[i])/255.0
+						let v1 = f32(rgba[i+1])/255.0
+						let v2 = f32(rgba[i+2])/255.0
+						if kind==Kind.Normal {
+							r += 2.0*v0-1.0
+							g += 2.0*v1-1.0
+							b += 2.0*v2-1.0
+						} else {
+							r += v0
+							g += v1
+							b += v2
+						}
+					}
+				}
+			}
+			let to = (y*across+x)*4
+			if kind==Kind.Normal {
+				let l = math.sqrt(r*r+g*g+b*b)
+				let some = l>0.000001
+				out[to] = _byte(some ? 0.5+0.5*r/l : 0.5)
+				out[to+1] = _byte(some ? 0.5+0.5*g/l : 0.5)
+				out[to+2] = _byte(some ? 0.5+0.5*b/l : 1.0)
+			} else if kind==Kind.Colour {
+				let w = max(alpha, f32(0.000001))
+				out[to] = _byte(from_light(r/w))
+				out[to+1] = _byte(from_light(g/w))
+				out[to+2] = _byte(from_light(b/w))
+			} else {
+				out[to] = _byte(r/count)
+				out[to+1] = _byte(g/count)
+				out[to+2] = _byte(b/count)
+			}
+			out[to+3] = _byte(alpha/count)
+		}
+	}
+	return out
+}
+
+// Bytes of `levels` levels.
+fn chain(f: blocks.Format, width, height, levels: int) -> long {
+	var sum = long(0)
+	for i in 0..levels { sum += blocks.size(f, max(1, width>>i), max(1, height>>i)) }
+	return sum
+}
+
+fn _all(width, height: int) -> int {
+	var n = 1
+	while max(width, height)>>n>0 { n += 1 }
+	return n
+}
+
+fn _put(file: [u8], at, v: int) {
+	for i in 0..4 { file[at+i] = v>>(8*i)&255 }
+}
+
+// A DDS file with the head of DirectX 10 and room for the levels.
+fn _file(width, height: int, f: blocks.Format, colour: bool, levels: int) -> [u8] {
+	let file: [u8] = array(HEAD+int(chain(f, width, height, levels)), 0)
+	_put(file, 0, 0x20534444) // "DDS "
+	_put(file, 4, 124)
+	_put(file, 8, levels>1 ? 0xa1007 : 0x81007)
+	_put(file, 12, height)
+	_put(file, 16, width)
+	_put(file, 20, int(blocks.size(f, width, height)))
+	_put(file, 28, levels)
+	_put(file, 76, 32)
+	_put(file, 80, 4)
+	_put(file, 84, 0x30315844) // "DX10"
+	_put(file, 108, levels>1 ? 0x401008 : 0x1000)
+	_put(file, 128, f==blocks.Format.Bc1 ? (colour ? 72 : 71) : f==blocks.Format.Bc3 ? (colour ? 78 : 77) : f==blocks.Format.Bc4 ? 80 : 83)
+	_put(file, 132, 3)
+	_put(file, 140, 1)
+	_put(file, 144, f==blocks.Format.Bc3 ? 1 : 3)
+	return file
+}
+
+fn _fits(width, height: int) -> bool {
+	return width>0&&height>0&&width<=MOST&&height<=MOST
+}
+
+// The blocks of all levels, the largest first, as a file.
+fn wrap(width, height: int, f: blocks.Format, colour: bool, levels: int, data: [u8]) -> [u8]! {
+	if !known(f)||!_fits(width, height)||levels<1||levels>_all(width, height) { fail("Invalid DDS block chain") }
+	if long(len(data))!=chain(f, width, height, levels) { fail("Invalid DDS block level") }
+	let file = _file(width, height, f, colour, levels)
+	for i in 0..len(data) { file[HEAD+i] = data[i] }
+	return file
+}
+
+fn pack(rgba: [u8], width, height: int, f: blocks.Format, kind: Kind, mips: bool) -> [u8]! {
+	if !known(f)||!_fits(width, height)||len(rgba)!=width*height*4 { fail("Invalid BC source image") }
+	if kind==Kind.Colour&&(f==blocks.Format.Bc4||f==blocks.Format.Bc5)||kind==Kind.Normal&&f==blocks.Format.Bc4 { fail("Incompatible BC channel format") }
+	if f==blocks.Format.Bc1 {
+		for i in 0..width*height {
+			if rgba[i*4+3]!=255 { fail("BC1 export requires opaque alpha; use BC3") }
+		}
+	}
+	let levels = mips ? _all(width, height) : 1
+	let file = _file(width, height, f, kind==Kind.Colour, levels)
+	var pixels = rgba
+	var w = width
+	var h = height
+	var at = HEAD
+	for i in 0..levels {
+		level(pixels, w, h, f, file, at)
+		at += int(blocks.size(f, w, h))
+		if i+1<levels {
+			pixels = half(pixels, w, h, kind)
+			w = max(1, w/2)
+			h = max(1, h/2)
+		}
+	}
+	return file
+}
+
+fn _refused(rgba: [u8], width, height: int, f: blocks.Format, kind: Kind) -> bool {
+	if let _ = pack(rgba, width, height, f, kind, false) { return false }
+	return true
+}
+
+test "a picture of one colour comes back" {
+	let rgba: [u8] = array(8*8*4, 255)
+	for i in 0..64 {
+		rgba[i*4] = 200
+		rgba[i*4+1] = 100
+		rgba[i*4+2] = 50
+	}
+	if let file = pack(rgba, 8, 8, blocks.Format.Bc1, Kind.Colour, true) {
+		assert len(file)==HEAD+32+8+8+8
+		let out: [u8] = array(8*8*4, 0)
+		blocks.picture(blocks.Format.Bc1, file, HEAD, 8, 8, true, out, 0)
+		for i in 0..len(out) { assert abs(int(out[i])-int(rgba[i]))<=8 }
+	} else {
+		assert false
+	}
+}
+
+test "what a format cannot hold is refused" {
+	let rgba: [u8] = array(4*4*4, 100)
+	assert _refused(rgba, 4, 4, blocks.Format.Bc1, Kind.Plain)
+	assert _refused(rgba, 4, 4, blocks.Format.Bc4, Kind.Colour)
+	assert _refused(rgba, 4, 5, blocks.Format.Bc3, Kind.Colour)
+	assert !_refused(rgba, 4, 4, blocks.Format.Bc3, Kind.Colour)
+}

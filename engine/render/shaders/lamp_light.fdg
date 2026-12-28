@@ -9,7 +9,6 @@
 //   34 number of rooms     35-82 rooms, 4 rows for each: middle and how open; half size and width of the edge; door and its reach; turn, light on the ground
 // `light_map` has the light on the ground, or the grid as numbers.
 
-const SINGLE = feature("single_compare")
 const NO_GRID = feature("no_light_grid")
 
 const MAP = 0
@@ -27,6 +26,9 @@ const SKY_LIGHT = 25
 const SPOTS = 26
 const ROOMS = 34
 
+// shaders.py: open is_phone = defined(NEMI_MOBILE_SINGLE_COMPARE)
+fn is_phone() -> bool { return true }
+
 struct Lit {
 	diffuse: vec3
 	shine: vec3
@@ -34,7 +36,8 @@ struct Lit {
 }
 
 fn has_grid(lamps: [vec4]) -> bool {
-	if NO_GRID||SINGLE { return false }
+	if NO_GRID { return false }
+	if is_phone() { return false }
 	return lamps[CELLS].x>0.0
 }
 

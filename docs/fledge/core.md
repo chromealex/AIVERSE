@@ -8,6 +8,8 @@ Code: navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18
 | Lamps, trees, signs, shelters and other simple shapes along roads | `engine/fledge/road_shapes.fdg` | C++ of `engine/roads/RoadKit.cpp` |
 | Shape of a road network: sampled lines, branches from lanes, junctions, side gaps, bridges and tunnels, bays, wear, checks, covered cells | `engine/fledge/road_net.fdg`, `road_rows.fdg` | `buildRoadGeometry` and `rasterizeRoads` of `engine/roads/RoadNet.cpp` |
 | Meshes of roads: carriageways, curbs, verges, bays, barriers, bridges, tunnels, junctions, paint, wear, puddles, props, heights for wheels, merging of small networks | `engine/fledge/road_model.fdg` with `road_mesh`, `road_strips`, `road_marks`, `road_wear`, `road_boxes` | `Mesher` and the helpers of `engine/roads/RoadView.cpp` |
+| Ways on grids: cheapest, by jump points, with free turns, over regions, fields of costs, straightening, searches that stay while the grid changes, agents that never meet | package `navigation` of Fledge, `engine/fledge/grid_ways.fdg`, `GridWays.h` | `BidirectionalSearch.h`, `GridJumpPoint.h`, `GridAnyAngle.h`, `IncrementalPath.h`, `MultiAgentPaths.h` and the searches of `GridPathfinding.h` in `engine/nav` |
+| Ways in three dimensions: cheapest, with free turns, over regions, fields of costs, lines, straightening | package `navigation` of Fledge, `engine/fledge/space_ways.fdg`, `SpaceWays.h` | `SparseVolumeHierarchy.h`, `SparseVolumeFlowField.h`, `SparseVolumeAnyAngle.h` and the search of `VolumeNavigation.h` in `engine/nav` |
 | Angles of the simulation: sine, cosine, tangent, bearing, arc sine and cosine in turns | `engine/fledge/real.fdg` | nothing yet: `engine/core/FixedMath.cpp` stays until no C++ calls it |
 
 ## For code of all areas
@@ -15,6 +17,8 @@ Code: navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18
 - `real.Real` has the numbers and the angles of `engine/core/Fixed.h` and `FixedMath.h` for both numeric modes, to the bit. The
   CTest `fledge_turns` compares them with the C++.
 - `engine/core/Random.h` is `random.pcg(seed, stream)` of the standard library, with the same numbers.
+
+- Arrays that C++ gives are read in place. Code that writes to one must take a `copy` first, else it changes the memory of the caller.
 
 ## Measurements
 

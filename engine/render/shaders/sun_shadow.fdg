@@ -7,9 +7,13 @@
 use scene
 
 const HARDWARE = feature("hardware_shadow")
-const SINGLE = feature("single_compare")
-const FAR = feature("far_sun")
 const BENDS = feature("bends") // the surface has bones or comes from a baked animation
+
+// shaders.py: open tests_once = defined(NEMI_MOBILE_SINGLE_COMPARE)
+fn tests_once() -> bool { return true }
+// The backends that have the map for what is far away: `whole_sun_light` stands under `if sun_shadow.has_far_map()`.
+// shaders.py: open has_far_map = defined(NEMI_VULKAN) || defined(__METAL_VERSION__)
+fn has_far_map() -> bool { return true }
 
 struct SunPlace {
 	uv: vec2
@@ -82,7 +86,9 @@ fn sun_place(frame: scene.Frame, place: vec3, n: vec3, flat: bool) -> SunPlace {
 	if BENDS&&frame.quality.y<1.5 { off = off*clamp(frame.quality.z/max(frame.shadow.w, 0.0000001)*0.15, 1.0, 4.0) }
 	let p = map_place(frame.sun_projection, frame.shadow, place+n*off*(0.35+back))
 	let outside = is_outside(p)
-	if SINGLE||frame.quality.x<2.0||frame.quality.y<0.5 { return SunPlace { uv: p.xy, depth: p.z, outside: outside, slope: vec2(0.0), footprint: 1.0 } }
+	let simple = SunPlace { uv: p.xy, depth: p.z, outside: outside, slope: vec2(0.0), footprint: 1.0 }
+	if tests_once() { return simple }
+	if frame.quality.x<2.0||frame.quality.y<0.5 { return simple }
 	let dx = dpdx(p.xy)
 	let dy = dpdy(p.xy)
 	let zx = dpdx(p.z)
@@ -146,7 +152,7 @@ fn plane_compare(sun_map: texture2d, sun_sampler: sampler, uv: vec2, depth: floa
 // 1: the sun reaches the surface. `soft` is how far light goes inside it, in metres. `pixel` is the place on the screen.
 fn sun_light(frame: scene.Frame, sun_map: texture2d, sun_sampler: sampler, at: SunPlace, pixel: vec2, soft: float, flat: bool) -> float {
 	if frame.quality.y<0.5||at.outside { return 1.0 }
-	if SINGLE { return sun_compare(sun_map, sun_sampler, at.uv, at.depth) }
+	if tests_once() { return sun_compare(sun_map, sun_sampler, at.uv, at.depth) }
 	if frame.quality.x<0.9 { return step(at.depth, sun_depth(sun_map, at.uv)) }
 	if frame.quality.x<2.0 { return sun_compare(sun_map, sun_sampler, at.uv, at.depth) }
 	var r = frame.quality.z
@@ -225,7 +231,7 @@ fn sun_light(frame: scene.Frame, sun_map: texture2d, sun_sampler: sampler, at: S
 
 // The map for what is far away; 1 where there is none.
 fn far_sun_light(frame: scene.Frame, far_sun_map: texture2d, place: vec3, n: vec3) -> float {
-	if !FAR||frame.far_sun.x<0.5 { return 1.0 }
+	if frame.far_sun.x<0.5 { return 1.0 }
 	let back = 1.0-clamp(dot(n, normalize(frame.sun.xyz)), 0.0, 1.0)
 	let p = map_place(frame.far_sun_projection, frame.shadow, place+n*frame.far_sun.w*(0.35+back))
 	let depth = p.z-frame.far_sun.y
@@ -252,7 +258,7 @@ fn far_compare(far_sun_map: texture2d, all: ivec2, uv: vec2, depth: float) -> fl
 // Both maps: the last tenth of the near one goes over into the far one.
 fn whole_sun_light(frame: scene.Frame, sun_map: texture2d, sun_sampler: sampler, far_sun_map: texture2d, at: SunPlace, place: vec3, n: vec3, pixel: vec2, soft: float, flat: bool) -> float {
 	let near = sun_light(frame, sun_map, sun_sampler, at, pixel, soft, flat)
-	if !FAR||frame.far_sun.x<0.5 { return near }
+	if frame.far_sun.x<0.5 { return near }
 	if frame.quality.y>=0.5&&at.outside { return far_sun_light(frame, far_sun_map, place, n) }
 	if frame.quality.y<0.5 { return near }
 	let w = smoothstep(0.9, 1.0, from_middle(at.uv))

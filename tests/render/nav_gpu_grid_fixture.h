@@ -25,6 +25,39 @@ template<class Encode> uint32_t converge(gfx::Device& d,Buffers& b,gfx::BufferHa
     }
     throw std::runtime_error("GPU relaxation did not converge");
 }
+// Up to four open cells of every cluster of K x K cells.
+inline std::vector<uint32_t> clusterSources(Rng& r,const NavGrid& g,uint32_t K){
+    std::vector<uint32_t> out;
+    for(uint32_t y=0;y<g.height;y+=K)for(uint32_t x=0;x<g.width;x+=K)for(int k=0;k<4;++k){
+        const uint32_t c=(y+r.next()%std::min(K,g.height-y))*g.width+x+r.next()%std::min(K,g.width-x);
+        if(g.cost[c])out.push_back(c);
+    }
+    return out;
+}
+// Costs from each source to the cells of its cluster, on the GPU and by searches on the cluster alone.
+inline size_t runClusterFields(gfx::Device& d,GpuGridNavigation& nav,const NavGrid& g,uint32_t K,const std::vector<uint32_t>& cells){
+    const auto srcs=gpuHpaSources(g,K,cells);
+    if(srcs.empty())return 0;
+    Buffers b(d);
+    const std::vector<uint32_t> cost(g.cost.begin(),g.cost.end());
+    GpuNavBuffers buf{b.upload(cost),b.upload(srcs),b.make(srcs.size()*K*K*4),b.make(16),{}};
+    GpuNavParams p{};p.info={g.width,g.height,g.cells(),uint32_t(srcs.size())};p.extra={K,0,0,0};
+    submit(d,[&]{return nav.encodeHpaInit(d,buf,p);});
+    converge(d,b,buf.counter,[&](uint32_t n){return nav.encodeHpaSweeps(d,buf,p,n);});
+    const auto fields=b.read<uint32_t>(buf.values,srcs.size()*K*K);
+    for(size_t s=0;s<srcs.size();++s){
+        const auto [cell,x0,y0,size]=srcs[s];
+        NavGrid part(size&0xffff,size>>16);
+        for(uint32_t c=0;c<part.cells();++c)part.cost[c]=g.cost[size_t(y0+c/part.width)*g.width+x0+c%part.width];
+        const int32_t from=int32_t((cell/g.width-y0)*part.width+cell%g.width-x0);
+        std::vector<fledge::GridEnds> ends;
+        for(uint32_t c=0;c<part.cells();++c)ends.push_back({from,int32_t(c)});
+        const auto ways=fledge::gridWays(gridCosts(part),fledge::GridSearch::Cheapest,ends);
+        for(uint32_t c=0;c<part.cells();++c)
+            require(fields[s*K*K+size_t(c/part.width)*K+c%part.width]==(ways[c].found()?uint32_t(ways[c].cost):kGridInfinity),"GPU field inside a cluster",d);
+    }
+    return srcs.size();
+}
 inline void runNavigation(gfx::Device& d){
     if(!GpuGridNavigation::supported(d)){std::cout<<"NAV GPU navigation SKIP\n";return;}
     GpuGridNavigation nav;require(nav.initialize(d),"compile navigation kernels",d);
@@ -33,8 +66,7 @@ inline void runNavigation(gfx::Device& d){
         const uint32_t W=sc==0?7:sc==1?96:300,H=sc==0?5:sc==1?64:200;
         const auto g=randomNavGrid(r,W,H,sc==0?10:22);
         std::vector<uint32_t> goals;for(int k=0;k<(sc==2?3:1);++k)goals.push_back(r.next()%g.cells());
-        const auto want=gridIntegrationField(g,goals);
-        const auto wantDir=gridFlowDirections(g,want);
+        const auto [want,wantDir]=gridFlow(g,goals);
         std::vector<uint32_t> cost(g.cost.begin(),g.cost.end());
         Buffers b(d);
         GpuNavBuffers nb{b.upload(cost),b.upload(goals),b.make(size_t(g.cells())*4),b.make(16),b.make(size_t(g.cells())*4)};
@@ -45,24 +77,11 @@ inline void runNavigation(gfx::Device& d){
         const auto got=b.read<uint32_t>(nb.values,g.cells());
         const auto dirs=b.read<uint32_t>(nb.dirs,g.cells());
         require(got==want,"GPU integration field equals CPU Dijkstra "+std::to_string(W)+"x"+std::to_string(H),d);
-        for(uint32_t c=0;c<g.cells();++c)require(dirs[c]==(wantDir[c]<0?0xffu:uint32_t(wantDir[c])),"GPU flow direction cell "+std::to_string(c),d);
-        // HPA* intra-cluster tables
-        GridHpa hpa;hpa.build(g,16);
-        const auto srcs=gpuHpaSources(hpa,g);
-        if(!srcs.empty()){
-            Buffers hb(d);
-            const uint32_t K=16;
-            GpuNavBuffers hbuf{hb.upload(cost),hb.upload(srcs),hb.make(srcs.size()*K*K*4),hb.make(16),{}};
-            GpuNavParams hp{};hp.info={W,H,g.cells(),uint32_t(srcs.size())};hp.extra={K,0,0,0};
-            submit(d,[&]{return nav.encodeHpaInit(d,hbuf,hp);});
-            converge(d,hb,hbuf.counter,[&](uint32_t n){return nav.encodeHpaSweeps(d,hbuf,hp,n);});
-            const auto fields=hb.read<uint32_t>(hbuf.values,srcs.size()*K*K);
-            const auto tables=gpuHpaTables(hpa,g,fields);
-            for(uint32_t c=0;c<tables.size();++c)require(tables[c]==hpa.intraTable(c),"GPU HPA table cluster "+std::to_string(c),d);
-        }
-        std::cout<<"  nav "<<W<<"x"<<H<<": field + directions bit-exact after "<<sweeps<<" sweeps, HPA tables for "<<srcs.size()<<" entrances bit-exact\n";
+        for(uint32_t c=0;c<g.cells();++c)require(dirs[c]==(wantDir[c]==kGridFlowNone?0xffu:wantDir[c]),"GPU flow direction cell "+std::to_string(c),d);
+        const size_t fields=runClusterFields(d,nav,g,16,clusterSources(r,g,16));
+        std::cout<<"  nav "<<W<<"x"<<H<<": field + directions bit-exact after "<<sweeps<<" sweeps, "<<fields<<" fields inside clusters bit-exact\n";
     }
     nav.shutdown(d);
-    std::cout<<"NAV GPU flow field / HPA* tables parity PASS (bit-identical)\n";
+    std::cout<<"NAV GPU flow field / cluster fields parity PASS (bit-identical)\n";
 }
 } // namespace nemi::nav::test

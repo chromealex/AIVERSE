@@ -25,9 +25,29 @@ inline GpuGridPathParams params(const NavGrid& g,uint32_t queries,uint32_t strid
     GpuGridPathParams p;p.info={g.width,g.height,queries,g.cells()};p.caps={stride,heap,pathCap,aux};return p;
 }
 
+// A way through jump points with every cell between them; a flag of a jump point stays at its cell.
+inline std::vector<uint32_t> filled(const NavGrid& g,const std::vector<uint32_t>& points){
+    std::vector<uint32_t> out;
+    for(uint32_t point:points){
+        const uint32_t cell=point&~kGpuPathViaLink;
+        if(!out.empty()&&cell==point){
+            const int to[2]={int(cell%g.width),int(cell/g.width)};
+            for(uint32_t at=out.back()&~kGpuPathViaLink;at!=cell;){
+                const int x=int(at%g.width),y=int(at/g.width);
+                at=uint32_t(y+(to[1]>y)-(to[1]<y))*g.width+uint32_t(x+(to[0]>x)-(to[0]<x));
+                out.push_back(at);
+            }
+        }else out.push_back(point);
+    }
+    return out;
+}
+inline fledge::GridChange change(uint32_t what,uint32_t value){
+    using C=fledge::GridChange;
+    return what&kGpuPlannerLinkChange?C{C::Open,int32_t(what&~kGpuPlannerLinkChange),int32_t(value)}:C{C::Cost,int32_t(what),int32_t(value)};
+}
+
 inline void runPathQueries(gfx::Device& d,GpuGridPathQueries& gq){
-    size_t thetaN=0,jpsN=0,biN=0,pullN=0,found=0;
-    uint64_t exp=0;
+    size_t thetaN=0,jpsN=0,biN=0,pullN=0,found=0,cut=0;
     for(uint32_t sc=0;sc<4;++sc){
         const uint32_t w=24+sc*20,h=20+sc*14;
         const bool weighted=sc%2==1;
@@ -58,33 +78,39 @@ inline void runPathQueries(gfx::Device& d,GpuGridPathQueries& gq){
         // Theta* (passability of g)
         runKernel(GpuGridPathQueries::ThetaStar,g,qs,false,res,path);
         for(uint32_t q=0;q<Q;++q){
-            const auto c=gridThetaStar(g,qs[q][0],qs[q][1],qs[q][2]);
+            const auto c=gridFind(g,fledge::GridSearch::Free,qs[q][0],qs[q][1]);
             require(!(res[q][3]&6u),"Theta* GPU overflow",d);
-            require(res[q][0]==c.cost&&res[q][1]==c.expanded,"Theta* GPU cost/expansions vs CPU",d);
-            require(c.found()==bool(res[q][3]&1u)&&(!c.found()||slice(q,res[q][2])==c.vertices),"Theta* GPU vertices vs CPU",d);
-            ++thetaN;found+=c.found();exp+=c.expanded;
+            if(qs[q][2]&&!(res[q][3]&1u)){++cut;continue;}   // the limit of cells to look at is only for the GPU
+            require(res[q][0]==c.cost,"Theta* GPU cost vs CPU",d);
+            require(c.found()==bool(res[q][3]&1u)&&(!c.found()||slice(q,res[q][2])==c.cells),"Theta* GPU turns vs CPU",d);
+            ++thetaN;found+=c.found();
         }
         // JPS on the uniform grid, and the weighted grid must report not uniform
         runKernel(GpuGridPathQueries::JumpPoint,u,qu,false,res,path);
         for(uint32_t q=0;q<Q;++q){
-            const auto c=gridJumpPointSearch(u,qu[q][0],qu[q][1],qu[q][2]);
+            const auto c=gridFind(u,fledge::GridSearch::Jump,qu[q][0],qu[q][1]);
             require(!(res[q][3]&6u),"JPS GPU overflow",d);
-            require(res[q][0]==c.cost&&res[q][1]==c.expanded,"JPS GPU cost/expansions vs CPU",d);
-            require(c.found()==bool(res[q][3]&1u)&&(!c.found()||slice(q,res[q][2])==c.jumpPoints),"JPS GPU jump points vs CPU",d);
-            ++jpsN;found+=c.found();exp+=c.expanded;
+            if(qu[q][2]&&!(res[q][3]&1u)){++cut;continue;}
+            require(res[q][0]==c.cost,"JPS GPU cost vs CPU",d);
+            require(c.found()==bool(res[q][3]&1u)&&(!c.found()||filled(u,slice(q,res[q][2]))==c.cells),"JPS GPU path vs CPU",d);
+            ++jpsN;found+=c.found();
         }
         if(weighted){
             runKernel(GpuGridPathQueries::JumpPoint,g,qs,false,res,path);
-            for(uint32_t q=0;q<Q;++q)require(res[q][3]==kGpuPathNotUniform&&!gridJumpPointSearch(g,qs[q][0],qs[q][1]).uniform,"JPS GPU weighted grid flag",d);
+            for(uint32_t q=0;q<Q;++q)require(res[q][3]==kGpuPathNotUniform,"JPS GPU weighted grid flag",d);
         }
-        // bidirectional A*
+        // from both ends: the same cost, a way of its own
         runKernel(GpuGridPathQueries::Bidirect,g,qs,true,res,path);
         for(uint32_t q=0;q<Q;++q){
-            const auto c=gridBidirectionalAStar(g,qs[q][0],qs[q][1],qs[q][2]);
+            const auto c=gridAStar(g,qs[q][0],qs[q][1]);
             require(!(res[q][3]&6u),"bidirectional GPU overflow",d);
-            require(res[q][0]==c.cost&&res[q][1]==c.expanded,"bidirectional GPU cost/expansions vs CPU",d);
-            require(c.found()==bool(res[q][3]&1u)&&(!c.found()||slice(q,res[q][2])==c.nodes),"bidirectional GPU nodes vs CPU",d);
-            ++biN;found+=c.found();exp+=c.expanded;
+            if(qs[q][2]&&!(res[q][3]&1u)){++cut;continue;}
+            require(res[q][0]==c.cost&&c.found()==bool(res[q][3]&1u),"bidirectional GPU cost vs CPU",d);
+            if(c.found()){
+                const auto way=slice(q,res[q][2]);
+                require(way.front()==qs[q][0]&&way.back()==qs[q][1]&&gridPathCost(g,way)==c.cost,"bidirectional GPU way",d);
+            }
+            ++biN;found+=c.found();
         }
         // string pulling of A* cell paths with three windows
         {
@@ -95,7 +121,9 @@ inline void runPathQueries(gfx::Device& d,GpuGridPathQueries& gq){
                 const uint32_t window=q%3==0?3u:q%3==1?48u:0xffffffffu;
                 pq.push_back({uint32_t(cells.size()),uint32_t(a.cells.size()),window,0});
                 cells.insert(cells.end(),a.cells.begin(),a.cells.end());
-                want.push_back(gridStringPull(g,a.cells,window));
+                const std::vector<int32_t> way(a.cells.begin(),a.cells.end());
+                const auto kept=fledge::gridPull(gridCosts(g),way,int32_t(std::min(window,0x7fffffffu)));
+                want.emplace_back(kept.begin(),kept.end());
             }
             if(!pq.empty()){
                 Buffers b(d);GpuGridPathBuffers gb;
@@ -113,81 +141,86 @@ inline void runPathQueries(gfx::Device& d,GpuGridPathQueries& gq){
         }
     }
     std::cout<<"NAV GPU grid path queries parity PASS (Theta* "<<thetaN<<", JPS "<<jpsN<<", bidirectional "<<biN
-             <<", string pulls "<<pullN<<"; "<<found<<" paths, "<<exp<<" expansions bit-identical)\n";
+             <<", string pulls "<<pullN<<"; "<<found<<" paths, "<<cut<<" ended at the limit)\n";
 }
 
-// LPA* and D* Lite planners: the GPU keeps one planner per thread across rounds
-// of cell changes, computes and robot moves; labels must equal the CPU's.
-inline void runPlanners(gfx::Device& d,GpuGridPathQueries& gq){
-    size_t rounds=0,planners=0;uint64_t pops=0;
-    for(uint32_t sc=0;sc<2;++sc){
-        const uint32_t w=28+sc*16,h=22+sc*10;
-        const NavGrid base=makeGrid(w,h,4700+sc,15,sc==1);
-        Rng r(4710+sc);
-        const uint32_t Pn=16,N=base.cells(),stride=gpuPlannerStride(N),heapCap=64*N+64,pathCap=N+1;
-        std::vector<std::array<uint32_t,4>> pl(Pn);
-        std::vector<NavGrid> grids(Pn,base);
-        std::vector<GridIncrementalPlanner> cpu(Pn);
+// Planners that stay (LPA* from the start, D* Lite from the goal): the GPU keeps one per thread over rounds of changes and
+// moves; costs and ways must equal those of fledge::gridReplan for the same changes.
+struct PlannerRound {std::vector<std::array<uint32_t,4>> result;std::vector<std::vector<uint32_t>> ways;std::vector<std::vector<fledge::GridChange>> after;};
+inline size_t runPlannerRounds(gfx::Device& d,GpuGridPathQueries& gq,const NavGrid& base,const GridLinks& L,Rng& r,uint32_t Pn,uint32_t highest){
+    const uint32_t N=base.cells(),links=uint32_t(L.linkCount()),stride=gpuPlannerStride(N,links,uint32_t(L.edgeCount())),heapCap=64*N+64,pathCap=N+1;
+    std::vector<std::array<uint32_t,4>> pl(Pn);
+    std::vector<uint32_t> robot(Pn);
+    for(uint32_t k=0;k<Pn;++k){pl[k]={openCell(r,base),openCell(r,base),k%2,0};robot[k]=pl[k][0];}
+    Buffers b(d);GpuGridPathBuffers gb;
+    gb.base=b.upload(gridWords(base));gb.queries=b.upload(pl);
+    std::vector<uint32_t> costWords(size_t(N)*Pn,0);
+    if(links){const auto sec=L.gpuSection();costWords.insert(costWords.end(),sec.begin(),sec.end());}
+    gb.cost=b.upload(costWords);gb.scratch=b.make(size_t(stride)*Pn*4);gb.heap=b.make(size_t(heapCap)*Pn*16);
+    gb.results=b.make(size_t(Pn)*16);gb.path=b.make(size_t(pathCap)*Pn*4);
+    auto p=params(base,Pn,stride,heapCap,pathCap,0);
+    const uint32_t lb=links?N*Pn:0;
+    p.extra={0,0,lb,links};
+    submit(d,[&]{return gq.encodePlannerInit(d,gb,p);});
+    std::vector<PlannerRound> rounds(8);
+    for(uint32_t round=0;round<rounds.size();++round){
+        PlannerRound& now=rounds[round];
+        now.after.resize(Pn);
+        p.extra={0,0,lb,links};
+        submit(d,[&]{return gq.encodePlannerCompute(d,gb,p);});
+        now.result=b.read<std::array<uint32_t,4>>(gb.results,Pn);
+        for(const auto& res:now.result)require(!(res[3]&2u),"planner GPU heap overflow",d);
+        // the way, then the start of D* Lite moves along it
+        p.extra={0,round+1,lb,links};
+        submit(d,[&]{return gq.encodePlannerPath(d,gb,p);});
+        const auto res=b.read<std::array<uint32_t,4>>(gb.results,Pn);
+        const auto path=b.read<uint32_t>(gb.path,size_t(pathCap)*Pn);
         for(uint32_t k=0;k<Pn;++k){
-            pl[k]={openCell(r,base),openCell(r,base),k%2,0};
-            cpu[k].reset(grids[k],pl[k][0],pl[k][1],k%2==1);
+            const auto from=path.begin()+size_t(k)*pathCap;
+            now.ways.emplace_back(from,from+res[k][2]);
+            const auto& way=now.ways.back();
+            if(k%2==0&&way.size()>2){
+                robot[k]=way[std::min<size_t>(way.size()-1,1+(round+k)%4)]&~kGpuPathViaLink;
+                now.after[k].push_back({fledge::GridChange::Move,int32_t(robot[k])});
+            }
         }
-        Buffers b(d);GpuGridPathBuffers gb;
-        gb.base=b.upload(gridWords(base));gb.queries=b.upload(pl);
-        gb.cost=b.make(size_t(N)*Pn*4);gb.scratch=b.make(size_t(stride)*Pn*4);gb.heap=b.make(size_t(heapCap)*Pn*16);
-        gb.results=b.make(size_t(Pn)*16);gb.path=b.make(size_t(pathCap)*Pn*4);
-        auto p=params(base,Pn,stride,heapCap,pathCap,0);
-        submit(d,[&]{return gq.encodePlannerInit(d,gb,p);});
-        for(uint32_t round=0;round<8;++round){
-            // compute
-            p.extra={0,0,0,0};
-            submit(d,[&]{return gq.encodePlannerCompute(d,gb,p);});
-            auto res=b.read<std::array<uint32_t,4>>(gb.results,Pn);
-            for(uint32_t k=0;k<Pn;++k){
-                const uint32_t before=cpu[k].stats().expanded,c=cpu[k].compute();
-                require(!(res[k][3]&2u),"planner GPU heap overflow",d);
-                require(res[k][0]==c&&res[k][1]==cpu[k].stats().expanded-before,"planner GPU compute vs CPU",d);
-                pops+=res[k][1];
-            }
-            const auto st=b.read<uint32_t>(gb.scratch,size_t(stride)*Pn);
-            for(uint32_t k=0;k<Pn;++k){
-                const uint32_t* s=st.data()+size_t(k)*stride;
-                require(s[0]==cpu[k].root()&&s[1]==cpu[k].target()&&s[2]==cpu[k].km()&&s[5]==cpu[k].stats().expanded&&s[6]==cpu[k].stats().updated,
-                        "planner GPU header vs CPU",d);
-                require(std::equal(cpu[k].gValues().begin(),cpu[k].gValues().end(),s+8)&&
-                        std::equal(cpu[k].rhsValues().begin(),cpu[k].rhsValues().end(),s+8+N),"planner GPU g/rhs vs CPU",d);
-            }
-            // path (+ D* Lite robot move)
-            p.extra={0,round+1,0,0};
-            submit(d,[&]{return gq.encodePlannerPath(d,gb,p);});
-            res=b.read<std::array<uint32_t,4>>(gb.results,Pn);
-            const auto path=b.read<uint32_t>(gb.path,size_t(pathCap)*Pn);
-            for(uint32_t k=0;k<Pn;++k){
-                const auto cp=cpu[k].path();
-                require(res[k][2]==cp.size()&&std::equal(cp.begin(),cp.end(),path.begin()+size_t(k)*pathCap),"planner GPU path vs CPU",d);
-                if(k%2==0&&cp.size()>2)cpu[k].moveStart(cp[std::min<size_t>(cp.size()-1,1+(round+k)%4)]);
-            }
-            // a burst of cell changes, applied in order by every planner
-            std::vector<std::array<uint32_t,2>> ch;
-            for(int c=0;c<8;++c){
-                const uint32_t cell=r.next()%N;
-                bool endpoint=false;
-                for(uint32_t k=0;k<Pn;++k)endpoint|=cell==cpu[k].root()||cell==cpu[k].target();
-                if(endpoint)continue;
-                ch.push_back({cell,r.next()%3==0?0u:1u+r.next()%(sc==1?4u:1u)});
-            }
-            if(!ch.empty()){
-                for(uint32_t k=0;k<Pn;++k)for(auto c:ch)cpu[k].setCell(c[0],uint8_t(c[1]));
-                Buffers cb(d);gb.changes=cb.upload(ch);
-                p.extra={uint32_t(ch.size()),0,0,0};
-                submit(d,[&]{return gq.encodePlannerChanges(d,gb,p);});
-            }
-            ++rounds;
+        // cells and links change, in one ordered list for every planner
+        std::vector<std::array<uint32_t,2>> ch;
+        for(int c=0;c<8;++c){
+            if(links&&c%3==2){const uint32_t li=r.next()%links;ch.push_back({kGpuPlannerLinkChange|li,r.next()%2});continue;}
+            const uint32_t cell=r.next()%N;
+            bool endpoint=false;
+            for(uint32_t k=0;k<Pn;++k)endpoint|=cell==robot[k]||cell==pl[k][0]||cell==pl[k][1];
+            if(!endpoint)ch.push_back({cell,r.next()%3==0?0u:1u+r.next()%highest});
         }
-        planners+=Pn;
+        if(ch.empty())continue;
+        for(auto& after:now.after)for(auto c:ch)after.push_back(change(c[0],c[1]));
+        Buffers cb(d);gb.changes=cb.upload(ch);
+        p.extra={uint32_t(ch.size()),0,lb,links};
+        submit(d,[&]{return gq.encodePlannerChanges(d,gb,p);});
     }
-    std::cout<<"NAV GPU LPA*/D* Lite planner parity PASS ("<<planners<<" planners, "<<rounds<<" rounds, "<<pops
-             <<" pops; g/rhs/keys bit-identical)\n";
+    size_t found=0;
+    for(uint32_t k=0;k<Pn;++k){
+        std::vector<fledge::GridChange> changes;
+        for(const auto& round:rounds){changes.push_back({});changes.insert(changes.end(),round.after[k].begin(),round.after[k].end());}
+        const auto want=fledge::gridReplan(gridCosts(base,&L),{int32_t(pl[k][0]),int32_t(pl[k][1])},k%2==1,changes);
+        for(size_t round=0;round<rounds.size();++round){
+            auto way=gridPathOf(want[round],true);
+            for(size_t i=0;i<way.cells.size();++i)if(way.viaLink[i])way.cells[i]|=kGpuPathViaLink;
+            require(rounds[round].result[k][0]==way.cost,"planner GPU cost vs CPU",d);
+            require(rounds[round].ways[k]==way.cells,"planner GPU way vs CPU",d);
+            found+=way.found();
+        }
+    }
+    return found;
+}
+inline void runPlanners(gfx::Device& d,GpuGridPathQueries& gq){
+    size_t found=0;
+    for(uint32_t sc=0;sc<2;++sc){
+        Rng r(4710+sc);
+        found+=runPlannerRounds(d,gq,makeGrid(28+sc*16,22+sc*10,4700+sc,15,sc==1),{},r,16,sc==1?4:1);
+    }
+    std::cout<<"NAV GPU LPA*/D* Lite planner parity PASS (32 planners, 8 rounds of changes, "<<found<<" ways identical)\n";
 }
 
 inline void runPathQueryTwins(gfx::Device& d){

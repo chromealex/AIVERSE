@@ -69,7 +69,7 @@ namespace nemi::render::shaders {
     NEMI_GLSL_GI_BLOCK \
     "#endif\n"
 
-// Vertex deformation shared by the colour and shadow vertex shaders: morph, then skin.
+// Vertex deformation: morph, then skin.
 #define NEMI_GLSL_MODEL_DEFORM \
     "// D3D11 (ANGLE/fxc) crashes the GPU process on v[i/4][i%4] with a dynamic i:\n" \
     "// select the component explicitly instead.\n" \
@@ -870,54 +870,6 @@ void main() {
 }
 )");
 
-NEMI_WEB_ANCHORED_SHADER_SOURCE(kModelShadowVS, "// SG_VERTEX",
-    NEMI_GLSL_MODEL_BLOCKS NEMI_GLSL_MODEL_ATTRIBS NEMI_GLSL_MODEL_DEFORM
-    R"(
-out vec2 v_uv;
-out vec3 v_wpos; out vec3 v_opos; out vec3 v_nrm; out vec4 v_col;
-flat out vec4 v_lod;
-void main() {
-    Inst I = INSTANCE;
-    vec4 p = vec4(a_pos, 1.0);
-    vec3 n = a_nrm, t = a_tan.xyz;
-    deform(I, p, n, t);
-    // SG_VERTEX
-    v_uv = uvTransform(a_uv); v_lod=I.lod;
-    v_wpos = (I.model*p).xyz; v_opos=p.xyz; v_col=a_col;
-    vec3 c0=I.model[0].xyz,c1=I.model[1].xyz,c2=I.model[2].xyz;
-    v_nrm=mat3(cross(c1,c2),cross(c2,c0),cross(c0,c1))*n*(dot(c0,cross(c1,c2))<0.0?-1.0:1.0);
-    gl_Position = u_lightViewProj * (I.model * p);
-}
-)");
-
-NEMI_WEB_ANCHORED_SHADER_SOURCE(kModelShadowFS, "// SG_COLOR",
-    NEMI_GLSL_MODEL_BLOCKS
-    R"(
-uniform mediump sampler2D tex1;
-#if defined(VIRTUAL_ALPHA_MASK)
-uniform mediump sampler2D tex15;
-#endif
-in vec2 v_uv;
-in vec3 v_wpos; in vec3 v_opos; in vec3 v_nrm; in vec4 v_col;
-flat in vec4 v_lod;
-void main() {
-#if defined(LODFADE)
-    ivec2 lp=ivec2(floor(gl_FragCoord.xy)) & ivec2(3);
-    int rank=((lp.x & 1) ^ (lp.y & 1))*8+(lp.y & 1)*4+((lp.x>>1) ^ (lp.y>>1))*2+(lp.y>>1);
-    float noise=(float(rank)+0.5)/16.0;
-    if(v_lod.y>0.5 ? noise<v_lod.x : noise>=v_lod.x)discard;
-#endif
-#if defined(ALPHAMASK)
-    vec4 base = m_base * texture(tex1, v_uv);
-#if defined(VIRTUAL_ALPHA_MASK)
-    base.a = m_base.a * texture(tex15, v_uv).r;
-#endif
-    // SG_COLOR
-    if (base.a < m_misc.x) discard;
-#endif
-}
-)");
-
 // ---------------------------------------------------------------- MSL
 
 #define NEMI_MSL_MODEL_BLOCKS NEMI_MSL_SOURCE( \
@@ -931,7 +883,7 @@ void main() {
     "struct MU4 { float4 w[16]; float4 channel[16]; float4 info; float4 info2; };\n" \
     NEMI_MSL_GI_BLOCK)
 
-// Vertex inputs, argument list and deformation shared by the colour and shadow vertex functions.
+// Vertex inputs, argument list and deformation of the vertex function.
 #define NEMI_MSL_MODEL_VERTEX NEMI_MSL_SOURCE( \
     "struct VIn {\n" \
     "    float3 pos [[attribute(0)]];\n" \
@@ -1024,7 +976,7 @@ void main() {
 // exactly the former single literal (same text, same const char* interface).
 #if defined(__EMSCRIPTEN__)
 // WebGL has no Metal backend. Preserve non-null source interfaces without
-// retaining the colour and shadow shader payload or initializing it at startup.
+// retaining the shader payload or initializing it at startup.
 inline constexpr const char* kModelMSLPart0 = "";
 inline constexpr const char* kModelMSLPart1 = "";
 inline constexpr const char* kModelMSLPart2 = "";
@@ -1033,7 +985,6 @@ inline const std::string& modelMslText() {
     return text;
 }
 inline constexpr const char* kModelMSL = "";
-inline constexpr const char* kModelShadowMSL = "";
 #else
 inline const char* kModelMSLPart0 =
     "#define NEMI_MODEL_SSR 1\n" NEMI_MSL_MODEL_BLOCKS NEMI_MSL_SHADOW NEMI_MSL_LIGHTS NEMI_MSL_TRACE NEMI_MSL_SSR NEMI_MSL_MODEL_VERTEX NEMI_MSL_DYNAMIC_GI
@@ -1900,48 +1851,6 @@ inline const std::string& modelMslText() {
     return text;
 }
 inline const char* kModelMSL = modelMslText().c_str();
-
-inline const char* kModelShadowMSL =
-    NEMI_MSL_MODEL_BLOCKS NEMI_MSL_MODEL_VERTEX
-    R"(
-struct VOut { float4 pos [[position]]; float2 uv; float3 wpos; float3 opos; float3 nrm; float4 col; float4 lod [[flat]]; };
-vertex VOut vs_main(VERTEX_ARGS) {
-    Inst I = INSTANCE;
-    Deformed d = deform(in, vid, I SKIN_PASS BAKED_PASS MORPH_PASS);
-    // SG_VERTEX
-    VOut o;
-    o.uv = uvTransform(m, in.uv);
-    o.lod=I.lod; o.wpos=(I.model*d.p).xyz; o.opos=d.p.xyz; o.col=in.col;
-    float3 c0=I.model[0].xyz,c1=I.model[1].xyz,c2=I.model[2].xyz;
-    o.nrm=float3x3(cross(c1,c2),cross(c2,c0),cross(c0,c1))*d.n*(dot(c0,cross(c1,c2))<0.0?-1.0:1.0);
-    o.pos = f.lightViewProj * (I.model * d.p);
-    return o;
-}
-#if defined(ALPHAMASK) || defined(LODFADE)
-fragment void fs_main(VOut in [[stage_in]], constant MU2& m [[buffer(3)]], constant U1& f [[buffer(2)]],
-                      texture2d<float> tex1 [[texture(1)]], sampler s1 [[sampler(1)]]
-#if defined(VIRTUAL_ALPHA_MASK)
-                      , texture2d<float> tex15 [[texture(15)]],
-                        sampler s15 [[sampler(15)]]
-#endif
-                      ) {
-#if defined(LODFADE)
-    uint2 lp=uint2(in.pos.xy) & uint2(3);
-    uint rank=((lp.x & 1u) ^ (lp.y & 1u))*8u+(lp.y & 1u)*4u+((lp.x>>1u) ^ (lp.y>>1u))*2u+(lp.y>>1u);
-    float noise=(float(rank)+0.5)/16.0;
-    if(in.lod.y>0.5 ? noise<in.lod.x : noise>=in.lod.x)discard_fragment();
-#endif
-#if defined(ALPHAMASK)
-    float4 base = m.base * tex1.sample(s1, in.uv);
-#if defined(VIRTUAL_ALPHA_MASK)
-    base.a = m.base.a * tex15.sample(s15, in.uv).r;
-#endif
-    // SG_COLOR
-    if (base.a < m.misc.x) discard_fragment();
-#endif
-}
-#endif
-)";
 
 #endif
 

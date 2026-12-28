@@ -345,7 +345,7 @@ support are still gates; never describe source integration as proof.
 
 Ordinary opaque Mesh now uses the same native lit draw uniform packing
 via `bindMeshDrawState` and the three optional FP32 scratch permutations
-from `MacroTileMeshShaders.h`. Preserve original fixed-function depth,
+from `NEMI_TILE` in `engine/render/shaders/lit.fdg`. Preserve original fixed-function depth,
 geometry, lighting and tint; crop only clip xy. Publish owner state 1
 at native/base and missing state 0 at candidate, while still writing
 candidate depth. Do not mark an ordinary Mesh as MACRO eligible. The
