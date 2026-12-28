@@ -183,6 +183,7 @@ private:
     static constexpr int kNearLevels=2;                                       // of 2 and 8 m: as far as the picture of a beach goes
     static constexpr int kCells=128, kLevels=6, kBlock=32, kRings=1200;       // the bed around the eye: levels of cells 2 m to 2 km; the grid by blocks of sectors
     static constexpr double kFine=2, kHalf=52;                                // metres of the finest cell; cells to the side that are always there
+    static constexpr int kAsks=256, kProbes=24;                               // places asked about the ground in a frame where all is known; of these in each near level
     static constexpr int kIcy=4; static constexpr double kCalm=300;            // the finest level that knows the ice; metres of whole ice that leave a third of the waves
     static constexpr float kLand=2.0f;                                         // higher land is the same to the water: a cliff must not end the surf off its foot
     static double cell(int l) { return kFine*double(1<<2*l); }
@@ -223,7 +224,7 @@ private:
             if (order_.empty()) { order_.resize(kCells*kCells); for (std::size_t i=0;i<order_.size();++i) order_[i]=std::uint16_t(i);
                 std::sort(order_.begin(),order_.end(),[](int a, int b) { const auto far=[](int i) { const int x=2*(i%kCells)-kCells+1, y=2*(i/kCells)-kCells+1; return x*x+y*y; }; return far(a)!=far(b) ? far(a)<far(b) : a<b; }); }
             const auto cellAt=[&](int k, int i) { const auto& l=level_[std::size_t(k)]; if (!l.height.empty()) ask(k,l.x+i%kCells,l.y+i/kCells,true); };
-            for (int k=0;k<kNearLevels;++k) for (int i=0;i<24;++i) { probe_=(probe_+5167)%(kCells*kCells); cellAt(k,probe_); }
+            for (int k=0;k<kNearLevels;++k) for (int i=0;i<kProbes;++i) { probe_=(probe_+5167)%(kCells*kCells); cellAt(k,probe_); }
             const auto from=std::chrono::steady_clock::now(); bool on=false; int n=0;
             for (int k=0;k<kNearLevels;++k) for (int& left=sweep_[std::size_t(k)];left>0;) {
                 if (n++%32==0 && std::chrono::duration<double>(std::chrono::steady_clock::now()-from).count()>.0025) { on=true; break; }
@@ -231,7 +232,7 @@ private:
             const double dt=std::clamp(std::chrono::duration<double>(from-swept_).count(),0.,.1); swept_=from; unsure_=on ? 1 : std::max(0.,unsure_-dt*2); };
         const auto again=[&](int k) {                                       // tiles of the ground arrive: ask again, a little at a time
             auto& l=level_[std::size_t(k)]; const double c=cell(k); const std::int64_t x=l.x, y=l.y; auto& f=fresh[std::size_t(k)];
-            for (int i=0;i<(instant_ ? 0 : 256);++i) { l.next=(l.next+1)%(kCells*kCells); ask(k,x+l.next%kCells,y+l.next/kCells,true); }
+            for (int i=0;i<(instant_ ? 0 : kAsks-kProbes*kNearLevels);++i) { l.next=(l.next+1)%(kCells*kCells); ask(k,x+l.next%kCells,y+l.next/kCells,true); }
             for (int i=0,m=l.ice.empty() ? 0 : instant_ ? kCells*kCells : 64;i<m;++i) {
                 l.thawed=(l.thawed+1)%(kCells*kCells); const std::int64_t a=x+l.thawed%kCells, b=y+l.thawed/kCells; auto& was=l.ice[std::size_t(wrap(b)*kCells+wrap(a))];
                 if (const float now=frozen(double(a)*c,double(b)*c); now!=was) { was=now; news(k); }
