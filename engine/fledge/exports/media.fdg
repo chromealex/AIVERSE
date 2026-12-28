@@ -8,6 +8,10 @@ use net_message
 use net_web
 use sound
 use sound_words
+use speech_ipa
+use speech_plan
+use speech_voice
+use speech_words
 use video_codec
 use voice_net
 use voice_sound
@@ -453,4 +457,69 @@ use voice_sound
 
 @export(nemi_fdg_contact_seamless) fn contact_seamless(run: [f32], lead, count: int) -> [f32] {
 	return contact_sound.seamless(run, lead, count)
+}
+
+// Speech from text (engine/audio/speech/Speech.h).
+@export(nemi_fdg_speech_sound_names) fn speech_sound_names() -> [str] {
+	return copy(speech_words.NAMES)
+}
+
+@export(nemi_fdg_speech_shape) fn speech_shape(phoneme: int) -> int {
+	return speech_plan.shape_of(phoneme)
+}
+
+@export(nemi_fdg_speech_number) fn speech_number(number: long, russian: bool) -> str {
+	return join(speech_words.number_words(number, russian), " ")
+}
+
+@export(nemi_fdg_speech_transcribe) fn speech_transcribe(word: str, language: int) -> str {
+	return speech_words.transcribe(word, language)
+}
+
+@export(nemi_fdg_speech_plan) fn speech_line(text: str, rate: f32, language: int, words: [speech_plan.SpeechWord], letters: [u8], made: [speech_plan.SpeechMade]) -> [speech_plan.SpeechPhone] {
+	return speech_plan.plan(text, rate, language, words, letters, made)
+}
+
+@export(nemi_fdg_speech_mouth) fn speech_mouth(phones: [speech_plan.SpeechPhone], seconds: f32) -> [speech_plan.SpeechMouth] {
+	return speech_plan.mouth(phones, seconds)
+}
+
+@export(nemi_fdg_speech_mouth_at) fn speech_mouth_at(keys: [speech_plan.SpeechMouth], time: f32, weights: [f32]) {
+	speech_plan.mouth_at(keys, time, weights)
+}
+
+@export(nemi_fdg_speech_ipa) fn speech_letters(phones: [speech_plan.SpeechPhone], words: [speech_plan.SpeechWord], text: str, owner: [int]) -> str {
+	return speech_ipa.letters(phones, words, text, owner)
+}
+
+@export(nemi_fdg_speech_presets) fn speech_presets() -> [str] {
+	return speech_voice.preset_names()
+}
+
+@export(nemi_fdg_speech_preset) fn speech_preset(name: str, before: speech_voice.SpeechVoice) -> speech_voice.SpeechVoice {
+	return speech_voice.preset(name, before)
+}
+
+@export(nemi_fdg_speech_varied) fn speech_varied(before: speech_voice.SpeechVoice, character: long) -> speech_voice.SpeechVoice {
+	return speech_voice.varied(before, character)
+}
+
+@export(nemi_fdg_speech_wrong) fn speech_wrong(v: speech_voice.SpeechVoice) -> str {
+	return speech_voice.wrong(v)
+}
+
+@export(nemi_fdg_speech_table) fn speech_table(seconds: f32, seed: long, rate, frame, harmonics, taps: int) -> speech_voice.SpeechTable {
+	return speech_voice.table(seconds, seed, rate, frame, harmonics, taps)
+}
+
+@export(nemi_fdg_speech_frames) fn speech_frames(phones: [speech_plan.SpeechPhone], v: speech_voice.SpeechVoice, t: speech_voice.SpeechTable, phase0, hz_a, hz_b, harm, noise, mod: [f32]) {
+	speech_voice.frames(phones, v, t, phase0, hz_a, hz_b, harm, noise, mod)
+}
+
+@export(nemi_fdg_speech_render) fn speech_render(t: speech_voice.SpeechTable, phase0, hz_a, hz_b, harm, noise, mod: [f32], begin: long, out: [f32]) {
+	speech_voice.render(t, phase0, hz_a, hz_b, harm, noise, mod, begin, out)
+}
+
+@export(nemi_fdg_speech_clip) fn speech_clip(wave: [f32]) -> [i16] {
+	return speech_voice.clip(wave)
 }

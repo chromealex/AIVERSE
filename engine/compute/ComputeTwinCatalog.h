@@ -332,8 +332,8 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("xr.webxr_protocol", "xr", "engine/xr/WebXrProtocol.h", "", Exempt) \
     X("xr.tools", "xr", "engine/xr/XrTools.h", "", Exempt) \
     X("audio.speech_render", "audio", "engine/audio/speech/Speech.h", "engine/audio/speech/GpuSpeechRender.h", Tolerance) \
-    X("audio.speech_text", "audio", "engine/audio/speech/SpeechText.cpp", "", Exempt) \
-    X("audio.speech_controls", "audio", "engine/audio/speech/SpeechRender.cpp", "", Exempt) \
+    X("audio.speech_text", "audio", "engine/fledge/speech_words.fdg", "", Exempt) \
+    X("audio.speech_controls", "audio", "engine/fledge/speech_voice.fdg", "", Exempt) \
     X("audio.speech_neural", "audio", "engine/audio/speech/NeuralVoice.h", "", Exempt) \
     X("fracture.plane_slicer", "fracture", "engine/geometry/fracture/MeshPlaneSlicer.h", "", Exempt) \
     X("fracture.cap_triangulator", "fracture", "engine/geometry/fracture/MeshCapTriangulator.h", "", Exempt) \
