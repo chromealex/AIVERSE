@@ -13,6 +13,7 @@
 #include "engine/net/WebSocket.h"
 #include "engine/platform/Platform.h"
 #include "apps/client/HostBoot.h"
+#include "apps/client/HostQuality.h"
 #include "engine/platform/InputFlow.h"
 #include "engine/world/ChunkScene.h"
 #include "engine/world/WorldScene.h"
@@ -204,6 +205,7 @@ struct App {
     i18n::Localization lang;
     ein::InputFlow actions;
     platform::InputFlowAdapter inputAdapter{actions};
+    client::HostQuality quality;   // picture quality by frame time on phones and tablets
     ui::TouchControls touch;   // phones, tablets, touch browsers (game.json "touchControls")
     platform::inputflow_config::UserProfiles userProfiles;
     ein::InputFlow projectActions;
@@ -434,7 +436,7 @@ struct App {
         look.settings=render::cameraLookFrom(cameraBlock("firstPerson"));
         chase=render::cameraChaseFrom(cameraBlock("chase"));
         shoulder=render::CameraShoulder::from(cameraBlock("shoulder"));
-        renderer.init(device);renderer.setShadowQuality(render::ShadowQuality::Low);
+        renderer.init(device);renderer.setShadowQuality(render::ShadowQuality::Low);quality.start(renderer,device);
         if(!fxScene.init(device,
              [this](const std::string& p,std::string& out) {
                  return platform::readContentFile(projectRoot+"/"+p,out);
@@ -965,6 +967,7 @@ struct App {
         }
 #endif
         client->updateStreaming();client->poll(now);if(server)server->poll(now);
+        if(client->ready())quality.update(renderer,dt);
         const bool playing=(platform::pointerLocked() || touch.active()) && !settingsOpen;
         if(settingsOpen) {
             platform::pollGamepads();
