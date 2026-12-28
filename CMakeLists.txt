@@ -1656,10 +1656,9 @@ add_library(nemi_models STATIC
     engine/render/ModelMerge.cpp   # static batching of parts that share a material
     engine/render/GlobalGeometryPool.cpp
     engine/render/PictureStones.cpp   # stones of a ground picture: finder and places
+    engine/render/ModelFiles.cpp   # readers in Fledge: OBJ, PLY, STL, 3DS
     engine/render/ModelGltf.cpp
     engine/render/Animation.cpp
-    engine/render/TextureCodec.cpp
-    engine/render/ImageDds.cpp
     engine/render/neural/NeuralSurface.cpp
     engine/render/TextureGen.cpp)
 # STRATA hashes the imported normal bits. Fused dot products on ARM used
@@ -1668,24 +1667,17 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
     set_property(SOURCE engine/render/ModelGltf.cpp APPEND PROPERTY COMPILE_OPTIONS "-ffp-contract=off")
 endif()
 option(NEMI_BLP "Runtime BLP1/BLP2 image decoding" ON)
-if(NEMI_BLP)
-    target_sources(nemi_models PRIVATE engine/render/ImageBlp.cpp)
-else()
+if(NOT NEMI_BLP)
     target_compile_definitions(nemi_models PRIVATE NEMI_NO_BLP=1)
 endif()
 option(NEMI_OBJ "Runtime OBJ model import" ON)
-if(NEMI_OBJ)
-    target_sources(nemi_models PRIVATE engine/render/ModelObj.cpp)
-else()
+if(NOT NEMI_OBJ)
     target_compile_definitions(nemi_models PRIVATE NEMI_NO_OBJ=1)
 endif()
 option(NEMI_LEGACY_MODELS "Runtime BSP, VOX/VXL, PLY/STL, 3DS, DAE, MDX/MDL, 3DO and W3D import" ON)
 if(NEMI_LEGACY_MODELS)
     target_sources(nemi_models PRIVATE
-        engine/render/ModelVox.cpp engine/render/ModelPly.cpp engine/render/ModelBsp.cpp
-        engine/render/Model3ds.cpp engine/render/ModelDae.cpp
-        engine/render/ModelMdx.cpp engine/render/ModelMdl.cpp
-        engine/render/Model3do.cpp engine/render/ModelW3d.cpp)
+        engine/render/ModelBsp.cpp engine/render/ModelDae.cpp)
 else()
     target_compile_definitions(nemi_models PRIVATE NEMI_NO_LEGACY_MODELS=1)
 endif()
@@ -1704,7 +1696,7 @@ if(NEMI_FBX)
 else()
     target_compile_definitions(nemi_models PRIVATE NEMI_NO_FBX=1)
 endif()
-# TextureCodec reads KTX2 with the same decoder target used by resource packs.
+# nemi_fledge reads KTX2, DDS and BLP (TextureCodec.h) and models (ModelFiles.cpp)
 target_link_libraries(nemi_models PUBLIC nemi_engine nemi_pack PRIVATE nemi_fledge)   # nemi_pack: protected-build wipe after upload
 
 # Gaussian splat scenes (docs/splats.md): scan importers including glTF and the
@@ -9468,6 +9460,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     set_tests_properties(umbra_policy PROPERTIES LABELS "Gameplay;UMBRA")
     add_executable(nemi_nav_search_tests tests/libraries/nav_search.cpp engine/core/Fixed.cpp)
     target_include_directories(nemi_nav_search_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_nav_search_tests PRIVATE nemi_fledge)
     target_compile_features(nemi_nav_search_tests PRIVATE cxx_std_20)
     add_test(NAME nav_search COMMAND nemi_nav_search_tests)
     set_tests_properties(nav_search PROPERTIES LABELS "NAV" TIMEOUT 240)
@@ -9496,11 +9489,13 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     set_tests_properties(nav_circles PROPERTIES LABELS "NAV" TIMEOUT 240)
     add_executable(nemi_nav_groups_tests tests/libraries/nav_groups.cpp engine/core/Fixed.cpp engine/core/FixedMath.cpp)
     target_include_directories(nemi_nav_groups_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_nav_groups_tests PRIVATE nemi_fledge)
     target_compile_features(nemi_nav_groups_tests PRIVATE cxx_std_20)
     add_test(NAME nav_groups COMMAND nemi_nav_groups_tests)
     set_tests_properties(nav_groups PROPERTIES LABELS "NAV" TIMEOUT 240)
     add_executable(nemi_nav_scheduler_tests tests/libraries/nav_scheduler.cpp)
     target_include_directories(nemi_nav_scheduler_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_nav_scheduler_tests PRIVATE nemi_fledge)
     target_compile_features(nemi_nav_scheduler_tests PRIVATE cxx_std_20)
     add_test(NAME nav_scheduler COMMAND nemi_nav_scheduler_tests)
     set_tests_properties(nav_scheduler PROPERTIES LABELS "NAV" TIMEOUT 240)

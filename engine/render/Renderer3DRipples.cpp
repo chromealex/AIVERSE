@@ -1,6 +1,6 @@
 #include "Renderer3D.h"
 #include "Renderer3DDrawUniforms.h"
-#include "Shaders.h"
+#include "engine/render/shaders/generated/lit.h"
 #include "NereidWaterReflectionPolicy.h"
 #include "NereidRangeBatch.h"
 #include <algorithm>
@@ -109,8 +109,8 @@ bool NereidWaterPass::prepareDualReflectionPipeline(Renderer3D& r, gfx::PixelFor
     if(!nereidDualReflectionAttempted_){
         nereidDualReflectionAttempted_=true;
         const std::string prefix="#define NEMI_NEREID_DUAL_REFLECTION 1\n";
-        const std::string fs=prefix+shaders::kLitFS,msl=prefix+shaders::kLitMSL;
-        gfx::ShaderDesc desc;desc.glslVertex=shaders::kLitVS;desc.glslFragment=fs.c_str();desc.msl=msl.c_str();
+        const std::string fs=prefix+lit::whole::kFragment,msl=prefix+lit::whole::kMetal;
+        gfx::ShaderDesc desc;desc.glslVertex=lit::whole::kVertex;desc.glslFragment=fs.c_str();desc.msl=msl.c_str();
         desc.uniformSlots=3;desc.textureSlots=8;desc.requireLinkedProgram=true;desc.label="NEREID dual fresh reflection";
         nereidDualReflectionShader_=r.dev_->createShader(desc);
         if(nereidDualReflectionShader_.valid()){

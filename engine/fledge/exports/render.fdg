@@ -1,1 +1,213 @@
 // C functions of the parts that belong to rendering, effects and views.
+
+use model_draft
+use model_files
+use texture_blocks as blocks
+use texture_blp
+use texture_files
+use texture_pack
+
+// Textures in blocks (engine/fledge/TextureFiles.h): one block to 16 pixels, or a whole picture. `solid` makes all pixels opaque.
+@export(nemi_fdg_texture_block) fn texture_block(format: blocks.Format, data, out: [u8]) -> bool {
+	if !blocks.readable(format)||format==blocks.Format.Plain||len(data)<blocks.bytes_of(format) { return false }
+	blocks.block(blocks.work(), format, data, 0, out, blocks.Place { first: 0, row: 16 })
+	return true
+}
+
+@export(nemi_fdg_texture_picture) fn texture_picture(format: blocks.Format, data: [u8], width, height: int, solid: bool, out: [u8]) -> bool {
+	if !blocks.readable(format)||format==blocks.Format.Plain||len(data)<blocks.size(format, width, height) { return false }
+	blocks.picture(format, data, 0, width, height, solid, out, 0)
+	return true
+}
+
+// Files of textures. The caller keeps what `open` gives and has memory for each level.
+@export(nemi_fdg_ktx2_open) fn ktx2_open(file: [u8]) -> texture_files.Texture! {
+	return texture_files.open_ktx2(file)
+}
+
+@export(nemi_fdg_ktx2_level) fn ktx2_level(file: [u8], t: texture_files.Texture, level: int, out: [u8]) -> ! {
+	texture_files.level_ktx2(file, t, level, out)?
+}
+
+@export(nemi_fdg_dds_open) fn dds_open(file: [u8]) -> texture_files.Texture! {
+	return texture_files.open_dds(file)
+}
+
+@export(nemi_fdg_dds_level) fn dds_level(file: [u8], t: texture_files.Texture, level: int, out: [u8]) -> ! {
+	texture_files.level_dds(file, t, level, out)
+}
+
+@export(nemi_fdg_texture_level_size) fn texture_level_size(t: texture_files.Texture, level: int) -> long {
+	return texture_files.level_size(t, level)
+}
+
+@export(nemi_fdg_dds_picture_open) fn dds_picture_open(file: [u8]) -> texture_files.Texture! {
+	return texture_files.open_dds_picture(file)
+}
+
+// False if the blocks of the file would look different on a graphics card.
+@export(nemi_fdg_dds_picture) fn dds_picture(file: [u8], t: texture_files.Texture, out: [u8]) -> bool! {
+	return texture_files.picture_dds(file, t, out)
+}
+
+// size gets the width and the height. No pixels if the file cannot be read.
+@export(nemi_fdg_blp) fn blp(file: [u8], size: [int]) -> [u8] {
+	if let p = texture_blp.read(file) {
+		size[0] = p.width
+		size[1] = p.height
+		return p.rgba
+	}
+	return []
+}
+
+fn _kind(colour, normal: bool) -> texture_pack.Kind {
+	return colour ? texture_pack.Kind.Colour : normal ? texture_pack.Kind.Normal : texture_pack.Kind.Plain
+}
+
+// Pictures packed in blocks (engine/fledge/TexturePack.cpp). out has the size of the blocks.
+@export(nemi_fdg_texture_pack_level) fn texture_pack_level(rgba: [u8], width, height: int, format: blocks.Format, out: [u8]) -> bool {
+	if !texture_pack.known(format)||width<1||height<1||long(len(rgba))!=long(width)*long(height)*4 { return false }
+	if long(len(out))!=blocks.size(format, width, height) { return false }
+	texture_pack.level(rgba, width, height, format, out, 0)
+	return true
+}
+
+@export(nemi_fdg_texture_half) fn texture_half(rgba: [u8], width, height: int, colour, normal: bool) -> [u8] {
+	if width<1||height<1||long(len(rgba))!=long(width)*long(height)*4 { return [] }
+	return texture_pack.half(rgba, width, height, _kind(colour, normal))
+}
+
+@export(nemi_fdg_texture_pack) fn texture_pack_file(rgba: [u8], width, height: int, format: blocks.Format, colour, normal, mips: bool) -> [u8]! {
+	return texture_pack.pack(rgba, width, height, format, _kind(colour, normal), mips)?
+}
+
+@export(nemi_fdg_texture_wrap) fn texture_wrap(width, height: int, format: blocks.Format, colour: bool, levels: int, data: [u8]) -> [u8]! {
+	return texture_pack.wrap(width, height, format, colour, levels, data)?
+}
+
+@export(nemi_fdg_texture_light) fn texture_light(v: f32) -> f32 {
+	return texture_pack.to_light(v)
+}
+
+// Files of models (engine/fledge/ModelFiles.cpp). A reader asks the engine for pictures and files next to the model and gives the
+// vertices; before that the engine gets the rest through calls: a mesh and then its parts, a clip and then its channels, a channel
+// and then its numbers.
+value struct DraftNode {
+	parent, mesh, skin: int
+	x, y, z: f32
+	qx, qy, qz, qw: f32
+	sx, sy, sz: f32
+}
+
+value struct DraftMaterial {
+	red, green, blue, alpha: f32
+	metal, rough, cutoff: f32
+	glow_red, glow_green, glow_blue, glow_strength: f32
+	u, v, u_size, v_size: f32
+	picture, normals, glow_picture, metal_picture, occlusion_picture, team_picture: int
+	blend: int // render::AlphaMode
+	team: int // render::TeamMode
+	both_sides, unlit, shadow, vertex_colours: bool
+}
+
+value struct DraftChannel {
+	node, path, times, values: int // the path as render::AnimChannel::Path; how many numbers follow
+	join: int // render::AnimChannel::Interp
+}
+
+// A joint of a skin: its node, and four columns from the model to its space.
+value struct DraftJoint {
+	node: int
+	ax, ay, az, aw: f32
+	bx, by, bz, bw: f32
+	cx, cy, cz, cw: f32
+	dx, dy, dz, dw: f32
+}
+
+// The engine keeps what it gets.
+struct _Taker {
+	index: fn(int)
+	mesh: fn(str)
+	part: fn(model_draft.DraftPart)
+	slot: fn(int) // the next joint of the last part
+	node: fn(DraftNode, str)
+	material: fn(DraftMaterial, str)
+	skin: fn(str)
+	joint: fn(DraftJoint)
+	clip: fn(f32, str)
+	channel: fn(DraftChannel)
+	number: fn(f32)
+}
+
+fn _blend(a: model_draft.Alpha) -> int {
+	return match a {
+		Opaque => 0
+		Mask => 1
+		Blend => 2
+		Add => 3
+		AddPlain => 4
+	}
+}
+
+fn _team(t: model_draft.Team) -> int {
+	return match t {
+		None => 0
+		Tint => 1
+		Mask => 2
+		BaseAlpha => 3
+		VertexAlpha => 4
+	}
+}
+
+fn _give(d: model_draft.Draft, to: _Taker) -> [model_draft.DraftVertex] {
+	for i in d.indices { to.index(i) }
+	for m in d.meshes {
+		to.mesh(m.name)
+		for i in 0..len(m.parts) {
+			to.part(m.parts[i])
+			if i<len(m.joints) { for j in m.joints[i] { to.slot(j) } }
+		}
+	}
+	for n in d.nodes {
+		to.node(DraftNode { parent: n.parent, mesh: n.mesh, skin: n.skin, x: n.at.x, y: n.at.y, z: n.at.z, qx: n.turn.x, qy: n.turn.y, qz: n.turn.z, qw: n.turn.w,
+			sx: n.size.x, sy: n.size.y, sz: n.size.z }, n.name)
+	}
+	for m in d.materials {
+		to.material(DraftMaterial { red: m.colour.x, green: m.colour.y, blue: m.colour.z, alpha: m.colour.w, metal: m.metal, rough: m.rough, cutoff: m.cutoff,
+			glow_red: m.glow.x, glow_green: m.glow.y, glow_blue: m.glow.z, glow_strength: m.glow_strength, u: m.uv_at.x, v: m.uv_at.y, u_size: m.uv_size.x, v_size: m.uv_size.y,
+			picture: m.picture, normals: m.normals, glow_picture: m.glow_picture, metal_picture: m.metal_picture,
+			occlusion_picture: m.occlusion_picture, team_picture: m.team_picture,
+			blend: _blend(m.alpha), team: _team(m.team), both_sides: m.both_sides, unlit: m.unlit, shadow: m.shadow, vertex_colours: m.vertex_colours }, m.name)
+	}
+	for k in d.skins {
+		to.skin(k.name)
+		for i in 0..len(k.nodes) {
+			let m = k.back[i]
+			to.joint(DraftJoint { node: k.nodes[i], ax: m[0].x, ay: m[0].y, az: m[0].z, aw: m[0].w, bx: m[1].x, by: m[1].y, bz: m[1].z, bw: m[1].w,
+				cx: m[2].x, cy: m[2].y, cz: m[2].z, cw: m[2].w, dx: m[3].x, dy: m[3].y, dz: m[3].z, dw: m[3].w })
+		}
+	}
+	for c in d.clips {
+		to.clip(c.length, c.name)
+		for h in c.channels {
+			let path = h.path==model_draft.Path.Place ? 0 : h.path==model_draft.Path.Turn ? 1 : 2
+			to.channel(DraftChannel { node: h.node, path: path, times: len(h.times), values: len(h.values), join: h.join==model_draft.Join.Steps ? 0 : h.join==model_draft.Join.Lines ? 1 : 2 })
+			for t in h.times { to.number(t) }
+			for v in h.values { to.number(v) }
+		}
+	}
+	return d.vertices
+}
+
+@export(nemi_fdg_model_file) fn model_file(format: model_files.ModelFormat, file, path: str, warn: fn(str), picture: fn(str, bool) -> int, has: fn(str) -> bool,
+	text: fn() -> str, decode: fn(str, bool) -> int, width: fn(int) -> int, pixels: fn(int) -> str, paint: fn(int, str),
+	draw: fn(str, int, bool, str) -> int, index: fn(int), mesh: fn(str), part: fn(model_draft.DraftPart), slot: fn(int), node: fn(DraftNode, str),
+	material: fn(DraftMaterial, str), skin: fn(str), joint: fn(DraftJoint), clip: fn(f32, str), channel: fn(DraftChannel),
+	number: fn(f32)) -> [model_draft.DraftVertex]! {
+	let d = model_files.read(format, file, model_draft.Host { path, warn, picture, has, text, decode, width, pixels, paint, draw })?
+	return _give(d, _Taker { index, mesh, part, slot, node, material, skin, joint, clip, channel, number })
+}
+
+@export(nemi_fdg_model_tangents) fn model_tangents(vertices: [model_draft.DraftVertex], indices: [int], first, count: int) {
+	model_draft.tangents(vertices, indices, first, count)
+}

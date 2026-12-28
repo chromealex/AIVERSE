@@ -2,10 +2,7 @@
 #include "engine/compute/shaders/generated/grid_paths.h"
 #include "engine/compute/shaders/generated/grid_planner.h"
 #include "engine/spatial/GpuComputeKernel.h"
-#include "BidirectionalSearch.h"
-#include "GridAnyAngle.h"
-#include "GridJumpPoint.h"
-#include "IncrementalPath.h"
+#include "GridPathfinding.h"
 #include <array>
 #include <string>
 #include <vector>
@@ -19,18 +16,17 @@ using spatial::gpuKernelSupported;
 using spatial::kMaxGpuQueryEntries;
 namespace gpu_query_detail = spatial::gpu_query_detail;
 
-// GPU twins of the SPATIUM stage 46 grid searches: one thread runs one whole
-// query (or one persistent planner) with the CPU algorithm step for step.
-// Each thread owns a scratch region (labels) and a binary heap in global
-// memory; heap entries are (key1, key2, cell) under the same strict total
-// order as the CPU SearchFrontier, so the pop sequence (and with it every
-// label, expansion count and path) is identical: bit for bit, not
-// approximately. Kernels:
-//  - ThetaStar   gridThetaStar         (vertices, cost, expansions)
-//  - JumpPoint   gridJumpPointSearch   (jump points, cost, expansions)
-//  - Bidirect    gridBidirectionalAStar(nodes, cost, expansions, meet)
-//  - Pull        gridStringPull over uploaded cell paths
-//  - Planner*    GridIncrementalPlanner (LPA* or D* Lite per thread): init,
+// Grid searches on the GPU: one thread runs one whole query (or one persistent
+// planner). Each thread owns a scratch region (labels) and a binary heap in
+// global memory; heap entries are (key1, key2, cell) under a strict total
+// order, so every device gives the same path. Costs equal those of the Fledge
+// package `navigation` (GridPathfinding.h), and so do the paths of all kernels
+// but Bidirect, which may take another way of the same cost. Kernels:
+//  - ThetaStar   GridSearch::Free      (turns, cost, expansions)
+//  - JumpPoint   GridSearch::Jump      (jump points, cost, expansions)
+//  - Bidirect    from both ends        (nodes, cost, expansions, meet)
+//  - Pull        fledge::gridPull over uploaded cell paths
+//  - Planner*    fledge::gridReplan (LPA* or D* Lite per thread): init,
 //                cell changes, compute, path (+ optional move of the start)
 //  - AStar       gridAStar / GridAStarQuery (cells, cost, expansions)
 // Off-mesh links (GridLinks.h, NAV stage 2): GridLinks::gpuSection() is
@@ -43,8 +39,16 @@ namespace gpu_query_detail = spatial::gpu_query_detail;
 // Status bits in results.w: 1 found, 2 heap overflow, 4 path buffer
 // overflow, 8 grid not uniform (JPS). A query with overflow bits is not a
 // valid comparison; size the buffers with the helpers below.
+inline constexpr uint32_t kGridAnyAngleMaxSide=4096;   // keeps 100 * (dx^2 + dy^2) in 32 bits
 inline constexpr uint32_t kGpuPathFound=1,kGpuPathHeapOverflow=2,kGpuPathOutOverflow=4,kGpuPathNotUniform=8;
 inline constexpr uint32_t kGpuPathViaLink=0x80000000u,kGpuPlannerLinkChange=0x80000000u;
+
+// The cost that all open cells share, 0 if they differ: the unit of JumpPoint.
+inline uint32_t gridUniformCost(const NavGrid& g){
+    uint32_t c=0;
+    for(uint8_t v:g.cost){if(!v)continue;if(!c)c=v;else if(c!=v)return 0;}
+    return c;
+}
 
 struct alignas(16) GpuGridPathParams {
     std::array<uint32_t,4> info{};   // width, height, queries (or planners), cells

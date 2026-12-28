@@ -1,0 +1,28 @@
+// The readers of model files by format (engine/render/ModelFiles.cpp).
+use model_3do
+use model_3ds
+use model_draft
+use model_mdx
+use model_obj
+use model_ply
+use model_stl
+use model_vox
+use model_vxl
+use model_w3d
+
+enum ModelFormat { Obj, Ply, Stl, Max3ds, Vox, Vxl, Mdx, Mdl, Ta3do, W3d }
+
+fn read(format: ModelFormat, file: str, host: model_draft.Host) -> model_draft.Draft! {
+	return match format {
+		Obj => model_obj.read(file, host)?
+		Ply => model_ply.read(file, host)?
+		Stl => model_stl.read(file, host)?
+		Max3ds => model_3ds.read(file, host)?
+		Vox => model_vox.read(file, host)?
+		Vxl => model_vxl.read(file, host)?
+		Mdx => model_mdx.read(file, host)?
+		Mdl => model_mdx.read_text(file, host)?
+		Ta3do => model_3do.read(file, host)?
+		W3d => model_w3d.read(file, host)?
+	}
+}

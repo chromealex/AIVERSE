@@ -9,7 +9,7 @@ Use this workflow to inspect and import Warcraft III maps and assets that the pr
 
 ## Source of truth
 
-Read `docs/warcraft3-import.md`, `tools/importers/warcraft3/import.py`, `tools/importers/warcraft3/install_map.py`, and `tools/unpackers/PROTOCOL.md`. The MPQ extension is defined by `tools/unpackers/mpq/unpacker.json`. Existing model and image codecs live at `engine/render/ModelMdx.cpp`, `engine/render/ModelMdl.cpp`, and `engine/render/ImageBlp.cpp`.
+Read `docs/warcraft3-import.md`, `tools/importers/warcraft3/import.py`, `tools/importers/warcraft3/install_map.py`, and `tools/unpackers/PROTOCOL.md`. The MPQ extension is defined by `tools/unpackers/mpq/unpacker.json`. Existing model and image codecs live at `engine/fledge/model_mdx.fdg`, `engine/fledge/mdx_text.fdg`, and `engine/fledge/texture_blp.fdg`.
 
 ## Procedure
 

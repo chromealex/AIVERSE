@@ -25,7 +25,11 @@ inline render::Program terrainProgram(const TerrainProgram& p) {
     if (p.pages) return p.detail ? of(t::pages_detail, t::pages_detail_textured, t::pages_detail_fine) : of(t::pages, t::pages_textured, t::pages_fine);
     if (p.bounce) return p.detail ? of(t::bounce_detail, t::bounce_detail_textured, t::bounce_detail_fine) : of(t::bounce, t::bounce_textured, t::bounce_fine);
     if (p.detail) return p.sharedUnits ? of(t::shared, t::shared_textured, t::shared_textured) : of(t::detail, t::detail_textured, t::detail_fine);
-    if (p.singleCompare && p.tier <= 0) return t::single();
+    if (p.singleCompare && p.tier <= 0) {
+        render::Program text = t::plain();
+        text.fragment.insert(0, "#define NEMI_MOBILE_SINGLE_COMPARE 1\n");
+        return text;
+    }
     return of(t::plain, t::textured, p.normalAtlas ? t::fine_atlas : t::fine);
 }
 

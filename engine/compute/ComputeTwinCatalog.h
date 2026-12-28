@@ -68,11 +68,11 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("nav.circle_navigation", "nav", "engine/nav/CircleNavigation.h", "engine/nav/GpuCircleNavigation.h", BitExact) \
     X("nav.graph_search", "nav", "engine/nav/GraphSearch.h", "engine/nav/GpuGraphSearch.h", BitExact) \
     X("nav.grid_pathfinding", "nav", "engine/nav/GridPathfinding.h", "engine/nav/GpuGridNavigation.h", BitExact) \
-    X("nav.grid_path_queries", "nav", "engine/nav/GridJumpPoint.h", "engine/nav/GpuGridPathQueries.h", BitExact) \
+    X("nav.grid_path_queries", "nav", "engine/fledge/GridWays.h", "engine/nav/GpuGridPathQueries.h", BitExact) \
     X("nav.corridor", "nav", "engine/nav/PathCorridor.h", "engine/nav/GpuNavCorridor.h", BitExact) \
     X("nav.funnel", "nav", "engine/nav/NavMesh.h", "engine/nav/GpuNavFunnel.h", BitExact) \
     X("nav.mesh_generation", "nav", "engine/nav/NavMeshGeneration.h", "engine/nav/GpuNavGeneration.h", BitExact) \
-    X("nav.groups", "nav", "engine/nav/MultiAgentPaths.h", "engine/nav/GpuNavGroups.h", BitExact) \
+    X("nav.groups", "nav", "engine/nav/Flocking.h", "engine/nav/GpuNavGroups.h", BitExact) \
     X("nav.orca", "nav", "engine/nav/Orca.h", "engine/nav/GpuOrca.h", BitExact) \
     X("nav.sparse_volume_any_angle", "nav", "engine/nav/SparseVolumeAnyAngle.h", "engine/nav/GpuSparseVolumeAnyAngle.h", BitExact) \
     X("nav.sparse_volume_flow_field", "nav", "engine/nav/SparseVolumeFlowField.h", "engine/nav/GpuSparseVolumeFlowField.h", BitExact) \

@@ -16,7 +16,7 @@ add the adapter to the shared subsystem; record a real capability gap before any
 custom fallback. Do not fake waves, flow, foam or buoyancy in project scripts.
 Sky stays with PRISMA, climate with PHYSIS, VFX with SpectraFX; compose owners.
 
-Planets: the sea of cube-sphere bodies draws with NEREID's wave model from `engine/render/NereidWaveShaders.h`
+Planets: the sea of cube-sphere bodies draws with NEREID's wave model from `engine/render/shaders/nereid_waves.fdg`
 (shared with plane water; `nereidSphereNormal` / `nereidSpherePatch` / `nereidSphereFoam` sample it triplanar),
 colour by depth and coast foam (`engine/view/game/GamePlanetShaders.h` only calls them). Water bodies on spheres:
 `"engine/world/nereid/NereidSphereWater.h"` (`WaterSphereComponent` shells, `sampleSphereWater`,
@@ -96,7 +96,7 @@ uses independent Auto/ForceOn/ForceOff acceptance through
 pending. See `docs/nereid/ocean-lod.md`.
 
 **Implementation status:** the current GLES Low tiled-ring candidate in
-`engine/render/NereidWaveShaders.h`, `Shaders.h` and `Renderer3D.cpp` is
+`engine/render/shaders/nereid_waves.fdg`, `lit.fdg` and `Renderer3D.cpp` is
 still an experimental shader; `NEMI_NEREID_WAVE_LOD=1` forces it for A/B; its
 `nereidWaveLodProgramActive` telemetry reports actual program eligibility.
 Startup Auto/Force On/Force Off selection is now implemented in

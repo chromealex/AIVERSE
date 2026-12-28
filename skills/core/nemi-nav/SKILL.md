@@ -29,19 +29,16 @@ game rules (`movement.pathfinding`).
 - Graphs: `GraphSearch.h`, `GraphHierarchy.h`, `GraphRegionCache.h`; GPU `GpuGraphSearch.h` (distance + next, equal
   to `buildGraphFlow`).
 - Navigation mesh: `NavMesh.h` (`nav::Mesh`, funnel via `funnelCorners(gates, corners)`); GPU `GpuNavFunnel.h`.
-- Grids: `GridPathfinding.h` (`NavGrid`, `gridAStar`, `gridIntegrationField`, `gridFlowDirections`, `GridHpa`);
-  GPU `GpuGridNavigation.h` (fields, flow directions, HPA* intra-cluster tables).
-- Any-angle and fast grid search: `GridLineOfSight.h` (`gridLineWalk`, `stringPullIndices`, used by MapGrid string
-  pulling), `GridAnyAngle.h` (`gridLineOfSight`, `gridThetaStar`, `gridStringPull`), `GridJumpPoint.h`
-  (`gridJumpPointSearch`, uniform costs, same cost as A*), `BidirectionalSearch.h` (`bidirectionalAStar`,
-  `gridBidirectionalAStar`).
-- Replanning: `IncrementalPath.h` (`GridLpaStar`, `GridDStarLite`; repair after edge changes, same cost as A*).
+- Grids: `GridPathfinding.h` (`NavGrid`, `gridAStar`, `gridFind`, `gridFlow`) over `engine/fledge/GridWays.h`, which calls the
+  Fledge package `navigation`: `gridWays` (cheapest, JPS, Theta*, over regions; many pairs in one call), `gridField`, `gridPull`,
+  `gridReplan` (LPA*, D* Lite), `gridTogether` (agents that never meet), `gridMeeting`. New searches on grids go to that package.
+  GPU `GpuGridNavigation.h` (fields, flow directions, fields inside clusters), `GpuGridPathQueries.h`.
+- Line of sight with own step rules: `GridLineOfSight.h` (`gridLineWalk`, `stringPullIndices`, used by MapGrid string pulling).
 - Local avoidance: `Orca.h` (fixed-point ORCA lines and linear programs 1-3, used by `engine/game/Avoidance.cpp`);
   GPU `GpuOrca.h`.
 - Off-mesh links (`GridLinks.h`): `GridLinks` (directed edges, on/off), `LinkHeuristic` (admissible bound with
-  teleports), `withLinks(graph, links)` for graph searches. Every grid search takes `const GridLinks*` (A*,
-  `GridAStarQuery`, flow fields + `gridFlowDirectionsLinked`, `GridHpa::build`, Theta*, JPS, bidirectional A*,
-  LPA*/D* Lite + `setLinkEnabled`); paths report `viaLink`. Mesh: `Mesh::setLinks`, `Mesh::findRoute` (walk and link
+  teleports), `withLinks(graph, links)` for graph searches. Every grid search takes `const GridLinks*`
+  (`gridAStar`, `gridFind`, `gridFlow`, `GridAStarQuery`); paths report `viaLink`. Mesh: `Mesh::setLinks`, `Mesh::findRoute` (walk and link
   legs), `Query::areaMask`. Point-to-point planner and tick traversal: `OffMeshLinks.h` (moved from nav-links).
 - Generation (`NavMeshGeneration.h`): `GenConfig` (cell, voxel, agent height/climb/radius, slope, tile),
   `NavMeshBuilder::build(config, triangles, areaBoxes)`, obstacles (`addObstacle`/`moveObstacle`/`removeObstacle`),
@@ -57,9 +54,8 @@ game rules (`movement.pathfinding`).
   `prepare()` + `GpuGraphSearch`.
 - Groups: `Formations.h` (`formationOffsets` line / box / wedge / loose, `formationMarchFrame`, `formationSlot`,
   `formationSlot3D`; moved from the map grid's group orders and the bots library), `Flocking.h` (`flockSteer`,
-  `flockSteerAll`; moved from the bots library), `MultiAgentPaths.h` (`cooperativeAStar`, `conflictBasedSearch`,
-  `mapfSpaceTimeAStar`, `mapfFirstConflict` on `NavGrid` with `GridLinks`, links take `GridLink::ticks`). GPU twin
-  `GpuNavGroups.h` (flock, slots, pair conflicts).
+  `flockSteerAll`; moved from the bots library); ways of agents that never meet: `fledge::gridTogether`. GPU twin
+  `GpuNavGroups.h` (flock, slots, meetings of pairs).
 - Volume (free 3D space): `VolumeNavigation.h` (`VolumeGrid`, `buildVolumeGrid`, `volumeLineClear`,
   `findVolumePath(grid, start, goal, maxExpanded, smooth, links)`; moved from the bots library, links over cell
   indices). GPU twin `GpuVolumeNavigation.h`.

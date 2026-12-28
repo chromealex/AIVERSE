@@ -651,8 +651,8 @@ gfx::PipelineHandle ModelPipelineCache::get(Renderer3D& r, const ModelItem& it, 
             r.modelError_="particle material shader interface mismatch";
             return {};
         }
-        if(sunVsmReceiver&&!(localSurfaceReceiver?local_vsm_surface_shader::injectCombined(vs,fs,msl,true,splitSunVsm):
-           sun_vsm_sampling_shader::injectReceiverVariant(vs,fs,msl,true,splitSunVsm))){
+        if(sunVsmReceiver&&!(localSurfaceReceiver?local_vsm_surface_shader::injectCombined(vs,fs,msl,splitSunVsm):
+           sun_vsm_sampling_shader::injectReceiverVariant(vs,fs,msl,splitSunVsm))){
             ShaderEntry failedEntry;failedEntry.failed=true;
             modelShaders_.push_back({skey,failedEntry});modelPipes_.push_back({pkey,{}});
             return {};
