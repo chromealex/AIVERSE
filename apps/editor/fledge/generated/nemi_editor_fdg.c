@@ -10478,7 +10478,7 @@ typedef int8_t tn_i8;
 typedef struct S_1_Point S_1_Point;
 typedef struct S_1_Corner S_1_Corner;
 typedef struct S_2_Settings S_2_Settings;
-typedef struct S_2_Item S_2_Item;
+typedef struct S_2_Sprite S_2_Sprite;
 typedef struct S_2_Job S_2_Job;
 typedef struct S_2_Place S_2_Place;
 typedef struct S_2_Pages S_2_Pages;
@@ -10536,18 +10536,18 @@ _Static_assert(sizeof(struct S_2_Settings) == 28, "layout");
 #endif
 static inline S_2_Settings *B_S_2_Settings(S_2_Settings v) { S_2_Settings *p = tn_alloc(sizeof(S_2_Settings)); *p = v; return p; }
 static inline S_2_Settings *BI_S_2_Settings(S_2_Settings v, tn_side *s) { S_2_Settings *p = tn_alloc_in(s, sizeof(S_2_Settings)); *p = v; return p; }
-struct S_2_Item { int32_t f0; int32_t f1; int32_t f2; int32_t f3; int32_t f4; };
+struct S_2_Sprite { int32_t f0; int32_t f1; int32_t f2; int32_t f3; int32_t f4; };
 #if __SIZEOF_POINTER__ == 8
-_Static_assert((sizeof(struct S_2_Item) + 7) / 8 == 3, "layout");
-_Static_assert(__builtin_offsetof(struct S_2_Item, f0) == 0, "layout");
-_Static_assert(__builtin_offsetof(struct S_2_Item, f1) == 4, "layout");
-_Static_assert(__builtin_offsetof(struct S_2_Item, f2) == 8, "layout");
-_Static_assert(__builtin_offsetof(struct S_2_Item, f3) == 12, "layout");
-_Static_assert(__builtin_offsetof(struct S_2_Item, f4) == 16, "layout");
-_Static_assert(sizeof(struct S_2_Item) == 20, "layout");
+_Static_assert((sizeof(struct S_2_Sprite) + 7) / 8 == 3, "layout");
+_Static_assert(__builtin_offsetof(struct S_2_Sprite, f0) == 0, "layout");
+_Static_assert(__builtin_offsetof(struct S_2_Sprite, f1) == 4, "layout");
+_Static_assert(__builtin_offsetof(struct S_2_Sprite, f2) == 8, "layout");
+_Static_assert(__builtin_offsetof(struct S_2_Sprite, f3) == 12, "layout");
+_Static_assert(__builtin_offsetof(struct S_2_Sprite, f4) == 16, "layout");
+_Static_assert(sizeof(struct S_2_Sprite) == 20, "layout");
 #endif
-static inline S_2_Item *B_S_2_Item(S_2_Item v) { S_2_Item *p = tn_alloc(sizeof(S_2_Item)); *p = v; return p; }
-static inline S_2_Item *BI_S_2_Item(S_2_Item v, tn_side *s) { S_2_Item *p = tn_alloc_in(s, sizeof(S_2_Item)); *p = v; return p; }
+static inline S_2_Sprite *B_S_2_Sprite(S_2_Sprite v) { S_2_Sprite *p = tn_alloc(sizeof(S_2_Sprite)); *p = v; return p; }
+static inline S_2_Sprite *BI_S_2_Sprite(S_2_Sprite v, tn_side *s) { S_2_Sprite *p = tn_alloc_in(s, sizeof(S_2_Sprite)); *p = v; return p; }
 struct S_2_Place { int32_t f0; int32_t f1; int32_t f2; int32_t f3; };
 #if __SIZEOF_POINTER__ == 8
 _Static_assert((sizeof(struct S_2_Place) + 7) / 8 == 2, "layout");
@@ -11006,7 +11006,7 @@ static int64_t f__whole(S_2_Pages * v0);
 static S_2_Job * f__job(S_2_Job * v0, int32_t v1, int32_t v2);
 static tn_enum * f_pack(S_2_Job * v0);
 static S_2_Settings f__set(int32_t v0, int32_t v1);
-static S_2_Item f__square(int32_t v0);
+static S_2_Sprite f__square(int32_t v0);
 static int32_t f_byte(float v0);
 static float f__part_pictures(int32_t v0);
 static tn_arr * f__weights(int32_t v0, int32_t v1, int32_t v2);
@@ -13991,7 +13991,7 @@ break;
 return t1060;
 }
 static void f__prepare(S_2_Job * v0) {
-S_2_Item v1;
+S_2_Sprite v1;
 tn_arr * v2;
 S_2_Shape * v3;
 S_2_Shape * v4;
@@ -14002,7 +14002,7 @@ return;
 tn_arr * t1066 = v0->f0;
 tn_arr * t1067 = t1066;
 for (int64_t it1067 = 0; it1067 < t1067->len; it1067++) { 
-v1 = ((S_2_Item *)t1067->p)[it1067];
+v1 = ((S_2_Sprite *)t1067->p)[it1067];
 tn_arr * t1069 = v0->f1;
 int32_t t1070 = v1.f3;
 int32_t t1071 = v1.f4;
@@ -14069,13 +14069,13 @@ if (__builtin_expect(t1089->len == t1089->cap, 0)) tn_grow(t1089, 4);
 
 }
 static uint8_t f__fits(S_2_Job * v0, int32_t v1, int32_t v2) {
-S_2_Item v3;
+S_2_Sprite v3;
 S_2_Size v4;
 S_2_Size v5;
 tn_arr * t1092 = v0->f0;
 int64_t t1093 = (int64_t)v1;
 if (__builtin_expect((uint64_t)t1093 >= (uint64_t)t1092->len, 0)) tn_panic(1, 50331991, t1093, t1092->len);
-S_2_Item t1094 = ((S_2_Item *)t1092->p)[t1093];
+S_2_Sprite t1094 = ((S_2_Sprite *)t1092->p)[t1093];
 v3 = t1094;
 int32_t t1095 = v0->f4.f6;
 if ((t1095 == 1)) {
@@ -14184,7 +14184,7 @@ t1142->f1 = t1141;
 return t1142;
 }
 static S_2_Place f__add_atlas_pack(S_2_Job * v0, S_2_Bin * v1, int32_t v2) {
-S_2_Item v3;
+S_2_Sprite v3;
 S_2_Place v4;
 int32_t v5;
 int32_t v6;
@@ -14205,7 +14205,7 @@ int32_t v20;
 tn_arr * t1143 = v0->f0;
 int64_t t1144 = (int64_t)v2;
 if (__builtin_expect((uint64_t)t1144 >= (uint64_t)t1143->len, 0)) tn_panic(1, 50332018, t1144, t1143->len);
-S_2_Item t1145 = ((S_2_Item *)t1143->p)[t1144];
+S_2_Sprite t1145 = ((S_2_Sprite *)t1143->p)[t1144];
 v3 = t1145;
 v4 = ((S_2_Place){ .f0 = (-1), .f1 = 0, .f2 = 0, .f3 = 0 });
 int32_t t1146 = v0->f4.f6;
@@ -14409,19 +14409,19 @@ s1226(&q1226, v2, 0);
 return v2;
 }
 static uint8_t f__before(S_2_Job * v0, int32_t v1, int32_t v2) {
-S_2_Item v3;
-S_2_Item v4;
+S_2_Sprite v3;
+S_2_Sprite v4;
 int64_t v5;
 int64_t v6;
 tn_arr * t1228 = v0->f0;
 int64_t t1229 = (int64_t)v1;
 if (__builtin_expect((uint64_t)t1229 >= (uint64_t)t1228->len, 0)) tn_panic(1, 50332067, t1229, t1228->len);
-S_2_Item t1230 = ((S_2_Item *)t1228->p)[t1229];
+S_2_Sprite t1230 = ((S_2_Sprite *)t1228->p)[t1229];
 v3 = t1230;
 tn_arr * t1231 = v0->f0;
 int64_t t1232 = (int64_t)v2;
 if (__builtin_expect((uint64_t)t1232 >= (uint64_t)t1231->len, 0)) tn_panic(1, 50332068, t1232, t1231->len);
-S_2_Item t1233 = ((S_2_Item *)t1231->p)[t1232];
+S_2_Sprite t1233 = ((S_2_Sprite *)t1231->p)[t1232];
 v4 = t1233;
 int32_t t1234 = v3.f0;
 int32_t t1235 = v3.f1;
@@ -14579,7 +14579,7 @@ int32_t t1288;
 tn_arr * t1289 = v0->f0;
 int64_t t1290 = (int64_t)v6;
 if (__builtin_expect((uint64_t)t1290 >= (uint64_t)t1289->len, 0)) tn_panic(1, 50332121, t1290, t1289->len);
-int32_t t1291 = ((S_2_Item *)t1289->p)[t1290].f2;
+int32_t t1291 = ((S_2_Sprite *)t1289->p)[t1290].f2;
 uint8_t t1292 = (t1291 == 1);
 switch (t1292) {
 case INT64_C(1):
@@ -14805,7 +14805,7 @@ int64_t v4;
 int32_t v5;
 int32_t v6;
 int32_t v7;
-S_2_Item v8;
+S_2_Sprite v8;
 int32_t v9;
 int32_t v10;
 tn_arr * v11;
@@ -14838,7 +14838,7 @@ v7 = ((int32_t *)t1382->p)[it1382];
 tn_arr * t1385 = v0->f0;
 int64_t t1386 = (int64_t)v7;
 if (__builtin_expect((uint64_t)t1386 >= (uint64_t)t1385->len, 0)) tn_panic(1, 50332168, t1386, t1385->len);
-S_2_Item t1387 = ((S_2_Item *)t1385->p)[t1386];
+S_2_Sprite t1387 = ((S_2_Sprite *)t1385->p)[t1386];
 v8 = t1387;
 int32_t t1388 = v8.f0;
 int32_t t1389 = f__footprint(t1388, v3);
@@ -15303,11 +15303,11 @@ tn_arr *r1551 = v0->f3; int64_t l1551 = r1551 ? r1551->len : 0; void *d1551 = r1
 if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t1547, l1549) && tn_fits(INT64_C(0), 0, t1547, l1550) && tn_fits(INT64_C(0), 0, t1547, l1551), 1, 1.0)) {
 for (v3 = 0; v3 < t1547; v3++) { tn_release(m1548);
 int64_t t1553 = (int64_t)v3;
-int32_t t1554 = ((S_2_Item *)d1549)[t1553].f0;
+int32_t t1554 = ((S_2_Sprite *)d1549)[t1553].f0;
 uint8_t t1555 = (t1554 <= 0);
 if (!t1555) {
 int64_t t1556 = (int64_t)v3;
-int32_t t1557 = ((S_2_Item *)d1550)[t1556].f1;
+int32_t t1557 = ((S_2_Sprite *)d1550)[t1556].f1;
 t1555 = (t1557 <= 0);
 }
 uint8_t t1558 = t1555;
@@ -15334,13 +15334,13 @@ for (v3 = 0; v3 < t1547; v3++) { tn_release(m1548);
 tn_arr * t1569 = v0->f0;
 int64_t t1570 = (int64_t)v3;
 if (__builtin_expect((uint64_t)t1570 >= (uint64_t)t1569->len, 0)) tn_panic(1, 50332264, t1570, t1569->len);
-int32_t t1571 = ((S_2_Item *)t1569->p)[t1570].f0;
+int32_t t1571 = ((S_2_Sprite *)t1569->p)[t1570].f0;
 uint8_t t1572 = (t1571 <= 0);
 if (!t1572) {
 tn_arr * t1573 = v0->f0;
 int64_t t1574 = (int64_t)v3;
 if (__builtin_expect((uint64_t)t1574 >= (uint64_t)t1573->len, 0)) tn_panic(1, 50332264, t1574, t1573->len);
-int32_t t1575 = ((S_2_Item *)t1573->p)[t1574].f1;
+int32_t t1575 = ((S_2_Sprite *)t1573->p)[t1574].f1;
 t1572 = (t1575 <= 0);
 }
 uint8_t t1576 = t1572;
@@ -15741,8 +15741,8 @@ return t1714;
 static S_2_Settings f__set(int32_t v0, int32_t v1) {
 return ((S_2_Settings){ .f0 = 64, .f1 = 2, .f2 = 1, .f3 = 1, .f4 = 16, .f5 = v1, .f6 = v0 });
 }
-static S_2_Item f__square(int32_t v0) {
-return ((S_2_Item){ .f0 = v0, .f1 = v0, .f2 = 0, .f3 = 0, .f4 = 0 });
+static S_2_Sprite f__square(int32_t v0) {
+return ((S_2_Sprite){ .f0 = v0, .f1 = v0, .f2 = 0, .f3 = 0, .f4 = 0 });
 }
 static int32_t f_byte(float v0) {
 float t1718 = tn_max_f32(v0, (0.0f));
@@ -25961,14 +25961,14 @@ FL_STATIC_ASSERT(offsetof(Slot, key) == 4);
 FL_STATIC_ASSERT(offsetof(Slot, key_end) == 8);
 FL_STATIC_ASSERT(offsetof(Slot, from) == 12);
 FL_STATIC_ASSERT(offsetof(Slot, to) == 16);
-typedef struct Item { int32_t w; int32_t h; int32_t rotate; int32_t first; int32_t last; } Item; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(Item) == 20);
-FL_STATIC_ASSERT(FL_ALIGNOF(Item) == 4);
-FL_STATIC_ASSERT(offsetof(Item, w) == 0);
-FL_STATIC_ASSERT(offsetof(Item, h) == 4);
-FL_STATIC_ASSERT(offsetof(Item, rotate) == 8);
-FL_STATIC_ASSERT(offsetof(Item, first) == 12);
-FL_STATIC_ASSERT(offsetof(Item, last) == 16);
+typedef struct Sprite { int32_t w; int32_t h; int32_t rotate; int32_t first; int32_t last; } Sprite; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Sprite) == 20);
+FL_STATIC_ASSERT(FL_ALIGNOF(Sprite) == 4);
+FL_STATIC_ASSERT(offsetof(Sprite, w) == 0);
+FL_STATIC_ASSERT(offsetof(Sprite, h) == 4);
+FL_STATIC_ASSERT(offsetof(Sprite, rotate) == 8);
+FL_STATIC_ASSERT(offsetof(Sprite, first) == 12);
+FL_STATIC_ASSERT(offsetof(Sprite, last) == 16);
 typedef struct Settings { int32_t most_page; int32_t padding; int32_t extrude; int32_t align; int32_t least_page; int32_t pow2; int32_t tight; } Settings; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(Settings) == 28);
 FL_STATIC_ASSERT(FL_ALIGNOF(Settings) == 4);
@@ -26049,10 +26049,10 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_str) == FL_ALIGNOF(int64_t));
 typedef struct { int32_t *ptr; int64_t len; } fl_arr_int;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_int) == FL_ALIGNOF(int64_t));
 #endif
-#ifndef FL_TYPE_fl_arr_Item
-#define FL_TYPE_fl_arr_Item
-typedef struct { Item *ptr; int64_t len; } fl_arr_Item;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Item) == FL_ALIGNOF(int64_t));
+#ifndef FL_TYPE_fl_arr_Sprite
+#define FL_TYPE_fl_arr_Sprite
+typedef struct { Sprite *ptr; int64_t len; } fl_arr_Sprite;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Sprite) == FL_ALIGNOF(int64_t));
 #endif
 #ifndef FL_TYPE_fl_arr_f32
 #define FL_TYPE_fl_arr_f32
@@ -26088,7 +26088,7 @@ int32_t nemi_editor_fdg_utf16(fl_str text, int32_t order, fl_arr_u8 *out); /* 0 
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_str nemi_editor_fdg_xml_escaped(fl_str text);
 /* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
-int32_t nemi_editor_fdg_atlas_pack(fl_arr_Item items, fl_arr_int rows, fl_arr_str clusters, fl_arr_str keys, Settings s, fl_arr_int *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+int32_t nemi_editor_fdg_atlas_pack(fl_arr_Sprite items, fl_arr_int rows, fl_arr_str clusters, fl_arr_str keys, Settings s, fl_arr_int *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_int nemi_editor_fdg_atlas_shape(int32_t w, int32_t h, fl_arr_int rows, int32_t extrude, bool turned);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
@@ -26136,9 +26136,9 @@ fl_arr_u8 nemi_editor_fdg_ui_plate(int32_t w, int32_t h, int32_t scale, bool fla
 static inline Slot fl_out_Slot(S_4_Slot v) { Slot r; memcpy(&r, &v, sizeof r); return r; }
 static inline S_4_Slot fl_in_Slot(Slot v) { S_4_Slot r; memcpy(&r, &v, sizeof r); return r; }
 FL_STATIC_ASSERT(sizeof(Slot) == sizeof(S_4_Slot));
-static inline Item fl_out_Item(S_2_Item v) { Item r; memcpy(&r, &v, sizeof r); return r; }
-static inline S_2_Item fl_in_Item(Item v) { S_2_Item r; memcpy(&r, &v, sizeof r); return r; }
-FL_STATIC_ASSERT(sizeof(Item) == sizeof(S_2_Item));
+static inline Sprite fl_out_Sprite(S_2_Sprite v) { Sprite r; memcpy(&r, &v, sizeof r); return r; }
+static inline S_2_Sprite fl_in_Sprite(Sprite v) { S_2_Sprite r; memcpy(&r, &v, sizeof r); return r; }
+FL_STATIC_ASSERT(sizeof(Sprite) == sizeof(S_2_Sprite));
 static inline Settings fl_out_Settings(S_2_Settings v) { Settings r; memcpy(&r, &v, sizeof r); return r; }
 static inline S_2_Settings fl_in_Settings(Settings v) { S_2_Settings r; memcpy(&r, &v, sizeof r); return r; }
 FL_STATIC_ASSERT(sizeof(Settings) == sizeof(S_2_Settings));
@@ -26313,13 +26313,13 @@ __attribute__((visibility("default"))) fl_str nemi_editor_fdg_xml_escaped(fl_str
 	} else tn_lib_failed(&fr);
 	return r;
 }
-__attribute__((visibility("default"))) int32_t nemi_editor_fdg_atlas_pack(fl_arr_Item fl_a0, fl_arr_int fl_a1, fl_arr_str fl_a2, fl_arr_str fl_a3, Settings fl_a4, fl_arr_int *fl_out) {
+__attribute__((visibility("default"))) int32_t nemi_editor_fdg_atlas_pack(fl_arr_Sprite fl_a0, fl_arr_int fl_a1, fl_arr_str fl_a2, fl_arr_str fl_a3, Settings fl_a4, fl_arr_int *fl_out) {
 	tn_lib_frame fr;
 	volatile int32_t r = 101;
 	tn_lib_enter(&fr, 1);
 	if (!sigsetjmp(fr.j, 0)) {
 		tn_lib_globals_ready();
-		tn_arr * q0 = tn_lib_view((fl_a0).ptr, (fl_a0).len, sizeof(S_2_Item));
+		tn_arr * q0 = tn_lib_view((fl_a0).ptr, (fl_a0).len, sizeof(S_2_Sprite));
 		tn_arr * q1 = tn_lib_view((fl_a1).ptr, (fl_a1).len, sizeof(int32_t));
 		tn_arr * q2 = tn_lib_strs((fl_a2).ptr, (fl_a2).len);
 		tn_arr * q3 = tn_lib_strs((fl_a3).ptr, (fl_a3).len);

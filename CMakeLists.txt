@@ -1261,7 +1261,6 @@ add_library(nemi_audio STATIC
     engine/audio/AudioReverb.cpp
     engine/audio/AudioDecode.cpp
     engine/audio/Synth.cpp
-    engine/audio/contact/ModalShape.cpp
     engine/audio/propagation/SoundSpace.cpp
     engine/audio/propagation/SoundPropagation.cpp
     engine/audio/contact/ContactSound.cpp

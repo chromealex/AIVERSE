@@ -124,6 +124,14 @@ def make(name, compiler, folder):
     }
 
 
+def same_types():
+    """C++ of the editor includes the headers of both libraries, so a type may not have the same name in both."""
+    names = [set(re.findall(r"^typedef struct (\w+) ", (folder / f"generated/{name}.h").read_text(encoding="utf-8"), re.M))
+             for name, folder in LIBRARIES.items()]
+    if both := names[0] & names[1]:
+        sys.exit(f"both libraries export a type with this name: {', '.join(sorted(both))}; rename one")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("library", nargs="*", metavar="library", help=f"{' or '.join(LIBRARIES)}; without a name both")
@@ -152,7 +160,7 @@ def main():
         for name, text in files.items():
             (out / name).write_text(text, encoding="utf-8", newline="\n")
         print("wrote " + ", ".join(sorted(files)))
-
+    same_types()
 
 if __name__ == "__main__":
     main()
