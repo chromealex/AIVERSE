@@ -4,6 +4,7 @@
   "owner": "inputflow",
   "changed_paths": [
     ".github/workflows/ci.yml",
+    "CMakeLists.txt",
     "apps/actor/client.cpp",
     "apps/client/HostBoot.h",
     "apps/client/main.cpp",
@@ -40,6 +41,7 @@
     "games/voxel-sandbox/native/view/VoxelView.cpp",
     "libraries/catalog.json",
     "libraries/include/nemilib/gameplay/TouchAccessibility.h",
+    "platform/ios/Info.plist.in",
     "platform/web/smoke.mjs",
     "skills/catalog.json",
     "skills/ui/nemi-input/SKILL.md",
@@ -47,6 +49,7 @@
     "tests/hosted_view.cpp",
     "tests/libraries/enhanced_input_adapter_tests.cpp",
     "tests/libraries/policy_mechanics_batch4.inc",
+    "tests/tools/ios_scene_lifecycle_test.py",
     "tools/nemibuild/main.cpp",
     "tools/compute/gpu_support_headers.json",
     "tools/skills/audit.py",
@@ -120,7 +123,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Run: web in headless Chromium (desktop and phone emulation), Linux, Android arm64 APK builds. Not run: starting the APK, iOS build, real phones.",
+      "note": "Run: web in headless Chromium (desktop and phone emulation), Linux, Android arm64 APK builds. Also run on 2026-12-28: racing, fps_arena and voxel_sandbox in the iPhone simulator, racing and voxel_sandbox on an Android phone (docs/agent-handoffs/mobile-web-project-hosts-mac-2026-12-28.md). Not run: a real iPhone.",
       "evidence": []
     },
     "dependencies": {
