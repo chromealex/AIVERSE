@@ -484,3 +484,9 @@ royale-zone wall preserves the previous wall/crate ordering.
 Only generic geometry enters View; game-specific rules stay
 in the FPS host. `ScenePacketBatch` does not replace
 Renderer3D's existing material/mesh batching logic.
+
+## Picture quality on phones
+
+On a phone or tablet the actor and voxel hosts start with the shadow, light and material tiers of the GPU and hand them to
+`render::QualityGovernor` (`apps/client/HostQuality.h`), as the game client does; on Android the render resolution is its last step. Steps are
+logged as `[quality]`. `AIVERSE_ADAPTIVE=off` keeps the starting tiers, `AIVERSE_RESOLUTION_GOVERNOR=0` keeps the resolution. Desktop is unchanged.
