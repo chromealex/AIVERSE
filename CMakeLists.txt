@@ -6380,7 +6380,7 @@ add_subdirectory(engine/fluid)
 # Offline surface proxies (host tool) reuse the model format, PNG encoder and ordinary rendering paths.
 if(TARGET nemi_modeling)
     add_library(nemi_surface_proxy STATIC tools/modeling/SurfaceProxy.cpp)
-    target_link_libraries(nemi_surface_proxy PUBLIC nemi_modeling PRIVATE nemi_branding)
+    target_link_libraries(nemi_surface_proxy PUBLIC nemi_modeling PRIVATE nemi_branding nemi_editor_fledge)
 endif()
 if(TARGET nemi_editor_core)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/SurfaceProxyOps.cpp)

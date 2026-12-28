@@ -11,6 +11,7 @@ Code: `apps`, Studio, MCP, Lua and `services`. Rules: [Fledge in the engine](../
 | Ground of a map in Studio: heights, borders of regions, the top of models | `apps/editor/fledge/ground.fdg` | C++ of `apps/studio-native/{StudioTerrainGeometry,StudioRegionBorders}.h`, `apps/editor/core/TerrainTileSurface.h` |
 | Plants from photos: cutout, normal map, crossed cards, closed flower head | `apps/editor/fledge/plant.fdg` | C++ of `tools/terrain/PhotoFoliage.cpp` |
 | Brushes for heights of maps and planets, material by cell, 16-bit height pictures | `apps/editor/fledge/relief.fdg` | C++ of `apps/editor/core/{TerrainOps,PlanetDetailOps}.cpp` |
+| Flat pictures of a model that stand for it far away | `apps/editor/fledge/surface_proxy.fdg` | C++ of `tools/modeling/SurfaceProxy.cpp` |
 | Base64 and PNG of the editor and Studio | `engine/fledge/digests.fdg` of the engine | Seven copies in `apps/editor/core` and `apps/studio-native` |
 | Who is out, who won, waves, automatic buildings, selling | `engine/fledge/match_rules.fdg` | `engine/game/lua/{victory,waves,commands}.lua` |
 

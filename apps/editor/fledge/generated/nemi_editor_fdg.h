@@ -155,6 +155,54 @@ FL_STATIC_ASSERT(offsetof(Spot, radius) == 12);
 FL_STATIC_ASSERT(offsetof(Spot, strength) == 16);
 FL_STATIC_ASSERT(offsetof(Spot, hardness) == 20);
 FL_STATIC_ASSERT(offsetof(Spot, seed) == 24);
+typedef struct ProxyLook { float r; float g; float b; float a; float metallic; float roughness; float normal_scale; float occlusion; float cutoff; float turn; float move_x; float move_y; float scale_x; float scale_y; int32_t base; int32_t metal; int32_t normal; int32_t shade; int32_t masked; int32_t two_sided; int32_t colored; } ProxyLook; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(ProxyLook) == 84);
+FL_STATIC_ASSERT(FL_ALIGNOF(ProxyLook) == 4);
+FL_STATIC_ASSERT(offsetof(ProxyLook, r) == 0);
+FL_STATIC_ASSERT(offsetof(ProxyLook, g) == 4);
+FL_STATIC_ASSERT(offsetof(ProxyLook, b) == 8);
+FL_STATIC_ASSERT(offsetof(ProxyLook, a) == 12);
+FL_STATIC_ASSERT(offsetof(ProxyLook, metallic) == 16);
+FL_STATIC_ASSERT(offsetof(ProxyLook, roughness) == 20);
+FL_STATIC_ASSERT(offsetof(ProxyLook, normal_scale) == 24);
+FL_STATIC_ASSERT(offsetof(ProxyLook, occlusion) == 28);
+FL_STATIC_ASSERT(offsetof(ProxyLook, cutoff) == 32);
+FL_STATIC_ASSERT(offsetof(ProxyLook, turn) == 36);
+FL_STATIC_ASSERT(offsetof(ProxyLook, move_x) == 40);
+FL_STATIC_ASSERT(offsetof(ProxyLook, move_y) == 44);
+FL_STATIC_ASSERT(offsetof(ProxyLook, scale_x) == 48);
+FL_STATIC_ASSERT(offsetof(ProxyLook, scale_y) == 52);
+FL_STATIC_ASSERT(offsetof(ProxyLook, base) == 56);
+FL_STATIC_ASSERT(offsetof(ProxyLook, metal) == 60);
+FL_STATIC_ASSERT(offsetof(ProxyLook, normal) == 64);
+FL_STATIC_ASSERT(offsetof(ProxyLook, shade) == 68);
+FL_STATIC_ASSERT(offsetof(ProxyLook, masked) == 72);
+FL_STATIC_ASSERT(offsetof(ProxyLook, two_sided) == 76);
+FL_STATIC_ASSERT(offsetof(ProxyLook, colored) == 80);
+typedef struct ProxyPicture { int64_t start; int32_t w; int32_t h; int32_t repeat; int32_t nearest; } ProxyPicture; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(ProxyPicture) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(ProxyPicture) == 8);
+FL_STATIC_ASSERT(offsetof(ProxyPicture, start) == 0);
+FL_STATIC_ASSERT(offsetof(ProxyPicture, w) == 8);
+FL_STATIC_ASSERT(offsetof(ProxyPicture, h) == 12);
+FL_STATIC_ASSERT(offsetof(ProxyPicture, repeat) == 16);
+FL_STATIC_ASSERT(offsetof(ProxyPicture, nearest) == 20);
+typedef struct ProxySide { float ux; float uy; float uz; float vx; float vy; float vz; float nx; float ny; float nz; float low_u; float high_u; float low_v; float high_v; } ProxySide; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(ProxySide) == 52);
+FL_STATIC_ASSERT(FL_ALIGNOF(ProxySide) == 4);
+FL_STATIC_ASSERT(offsetof(ProxySide, ux) == 0);
+FL_STATIC_ASSERT(offsetof(ProxySide, uy) == 4);
+FL_STATIC_ASSERT(offsetof(ProxySide, uz) == 8);
+FL_STATIC_ASSERT(offsetof(ProxySide, vx) == 12);
+FL_STATIC_ASSERT(offsetof(ProxySide, vy) == 16);
+FL_STATIC_ASSERT(offsetof(ProxySide, vz) == 20);
+FL_STATIC_ASSERT(offsetof(ProxySide, nx) == 24);
+FL_STATIC_ASSERT(offsetof(ProxySide, ny) == 28);
+FL_STATIC_ASSERT(offsetof(ProxySide, nz) == 32);
+FL_STATIC_ASSERT(offsetof(ProxySide, low_u) == 36);
+FL_STATIC_ASSERT(offsetof(ProxySide, high_u) == 40);
+FL_STATIC_ASSERT(offsetof(ProxySide, low_v) == 44);
+FL_STATIC_ASSERT(offsetof(ProxySide, high_v) == 48);
 #ifndef FL_TYPE_fl_arr_u8
 #define FL_TYPE_fl_arr_u8
 typedef struct { uint8_t *ptr; int64_t len; } fl_arr_u8;
@@ -199,6 +247,16 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_i8) == FL_ALIGNOF(int64_t));
 #define FL_TYPE_fl_arr_u16
 typedef struct { uint16_t *ptr; int64_t len; } fl_arr_u16;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_u16) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_ProxyLook
+#define FL_TYPE_fl_arr_ProxyLook
+typedef struct { ProxyLook *ptr; int64_t len; } fl_arr_ProxyLook;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ProxyLook) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_ProxyPicture
+#define FL_TYPE_fl_arr_ProxyPicture
+typedef struct { ProxyPicture *ptr; int64_t len; } fl_arr_ProxyPicture;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ProxyPicture) == FL_ALIGNOF(int64_t));
 #endif
 
 /* the library: nemi_editor_fdg_init is optional (the first call does it); see spec/export.md */
@@ -300,6 +358,8 @@ fl_arr_u8 nemi_editor_fdg_relief_rows(fl_arr_i16 at, int32_t w, int32_t h, float
 fl_arr_i16 nemi_editor_fdg_relief_heights(fl_arr_u16 px, int32_t from_w, int32_t from_h, int32_t w, int32_t h, float scale, float low);
 void nemi_editor_fdg_globe_follow(int32_t cells, int32_t scale, fl_arr_i16 fine, fl_arr_i16 corners, fl_arr_i16 before);
 int32_t nemi_editor_fdg_globe_sculpt(int32_t cells, int32_t scale, fl_arr_i16 fine, fl_arr_i16 corners, fl_arr_f32 way, fl_arr_int first, int32_t brush, Spot spot);
+int32_t nemi_editor_fdg_side_draw(fl_arr_f32 at, fl_arr_int look, fl_arr_ProxyLook looks, fl_arr_ProxyPicture images, fl_arr_u8 px, ProxySide side, int32_t w, fl_arr_u8 color, fl_arr_u8 normal, fl_arr_u8 packed, int32_t left, int32_t top, int32_t size, fl_arr_f32 depth, int64_t work, int64_t *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+void nemi_editor_fdg_side_grow(int32_t w, fl_arr_u8 color, fl_arr_u8 normal, fl_arr_u8 packed, int32_t left, int32_t top, int32_t size, int32_t steps);
 
 #ifdef __cplusplus
 }

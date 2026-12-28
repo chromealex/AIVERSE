@@ -7,6 +7,7 @@ use pictures
 use plant
 use relief
 use resource_repair as repair
+use surface_proxy as proxy
 use ui_art
 use ui_icons
 use ui_tiles
@@ -276,4 +277,18 @@ fn _land(w, h: int, corners, fine: [i16], levels: [i8], level: f32) -> ground.La
 @export(nemi_editor_fdg_globe_sculpt) fn globe_sculpt(cells, scale: int, fine, corners: [i16], way: [f32], first: [int], brush: int, spot: relief.Spot) -> int {
 	let globe = relief.Globe { cells: cells, scale: scale, fine: fine, corners: corners }
 	return relief.globe_sculpt(globe, relief.Points { way: way, first: first }, relief.brush(brush), spot)
+}
+
+// A model as flat pictures from its sides (SurfaceSides.h).
+fn _sheet(w: int, color, normal, packed: [u8]) -> proxy.Sheet {
+	return proxy.Sheet { w: w, color: color, normal: normal, packed: packed }
+}
+
+@export(nemi_editor_fdg_side_draw) fn side_draw(at: [f32], look: [int], looks: [proxy.ProxyLook], images: [proxy.ProxyPicture], px: [u8], side: proxy.ProxySide, w: int, color, normal, packed: [u8], left, top, size: int, depth: [f32], work: long) -> long! {
+	let source = proxy.Source { at: at, look: look, looks: looks, pictures: images, px: px }
+	return proxy.draw(source, side, _sheet(w, color, normal, packed), left, top, size, depth, work)
+}
+
+@export(nemi_editor_fdg_side_grow) fn side_grow(w: int, color, normal, packed: [u8], left, top, size, steps: int) {
+	proxy.grow(_sheet(w, color, normal, packed), left, top, size, steps)
 }
