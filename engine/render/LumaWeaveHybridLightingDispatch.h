@@ -1,13 +1,13 @@
 #pragma once
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/field_trace.h"
+#include "engine/compute/shaders/generated/mixed_rays.h"
 #include "LumaWeaveHybridLightingResolver.h"
 namespace nemi::render::hybrid {
 inline gfx::ComputeHandle createHybridLightingResolve(gfx::Device& dev,bool evidence){
  if(!dev.supportsCompute()||!dev.gpuHealthy()||(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan))return {};
- auto m=evidence?sdfLightingResolveMetal():hybridLightingResolveMetal();
- auto g=evidence?sdfLightingResolveGLSL():hybridLightingResolveGLSL();
- gfx::ComputeDesc d{};d.msl=m.c_str();d.glsl=g.c_str();d.label=evidence?"SDF evidence":"Hybrid lighting";
- d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;d.localSizeX=64;d.localSizeY=1;
- return dev.createCompute(d);
+ return compute::createPipeline(dev,evidence?compute::field_trace::answers():compute::mixed_rays::lightOf(),
+  evidence?"SDF evidence":"Hybrid lighting");
 }
 struct HybridLightingBuffer {gfx::BufferHandle handle{};uint64_t bytes{};};
 inline bool dispatchHybridLightingResolve(gfx::Device& dev,gfx::ComputeHandle pipeline,bool evidence,

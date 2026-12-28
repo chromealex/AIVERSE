@@ -36,13 +36,6 @@ public:
  const std::vector<HybridRadianceProbe>& probes()const{return probes_;}
  uint32_t side()const{return side_;}
 };
-inline constexpr char hybridRadianceSampleMath[]=R"S(
-bool hybridProbeValid(vec4 r,uvec4 id,uvec2 revision,uint frame,uint maxAge){
- return id.x==revision.x&&id.y==revision.y&&id.z>0u&&frame>=id.z&&frame-id.z<=maxAge&&
- r.w>0.0&&r.w<3.402823e38&&r.x>=0.0&&r.y>=0.0&&r.z>=0.0&&
- r.x<3.402823e38&&r.y<3.402823e38&&r.z<3.402823e38;
-}
-)S";
 }
 // Isotropic radiance reference cache. Host maps regional positions to probes,
 // supplies unbiased samples and invalidates on geometry/light changes.

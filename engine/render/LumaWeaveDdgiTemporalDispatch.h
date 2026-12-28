@@ -1,14 +1,13 @@
 #pragma once
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/probe_light.h"
 #include "LumaWeaveDdgiTemporal.h"
 #include "LumaWeaveDdgiIrradianceDispatch.h"
 #include <cmath>
 namespace nemi::render::hybrid {
 inline gfx::ComputeHandle createDdgiTemporalPipeline(gfx::Device& d){
  if(!d.supportsCompute()||!d.gpuHealthy()||(d.info().backend!=gfx::Backend::Metal&&d.info().backend!=gfx::Backend::Vulkan))return {};
- auto m=ddgiTemporalSource(true),g=ddgiTemporalSource(false);
- gfx::ComputeDesc desc{};desc.msl=m.c_str();desc.glsl=g.c_str();
- desc.label="DDGI temporal";desc.vulkanLayout=gfx::VulkanComputeLayout::TextureResources;
- return d.createCompute(desc);
+ return compute::createPipeline(d,compute::probe_light::blend(),"DDGI temporal");
 }
 struct DdgiTemporalPolicy {float hysteresis=.95f,threshold=.25f,fast=.7f,unknownDecay=.9f;};
 inline bool dispatchDdgiTemporal(gfx::Device& d,gfx::ComputeHandle pipeline,
@@ -28,7 +27,7 @@ inline bool dispatchDdgiTemporal(gfx::Device& d,gfx::ComputeHandle pipeline,
  if(!d.beginCompute(pipeline))return false;
  struct End{gfx::Device& d;~End(){d.endCompute();}} end{d};
  if(!d.bindComputeStorageTexture(0,dst))return false;
- int base=d.info().backend==gfx::Backend::Metal?4:0;
+ int base=d.info().backend==gfx::Backend::Metal?1:0;
  d.setComputeTexture(base,history);d.setComputeTexture(base+1,fresh);
  d.setComputeUniforms(&u,sizeof u);return d.dispatchChecked(uint32_t(n),1);
 }

@@ -1,9 +1,11 @@
 #pragma once
-#include "LumaWeaveHybridFusedTrace.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/mixed_screen.h"
 #include "LumaWeaveHybridCompactAtlas.h"
 #include "../gfx/Gfx.h"
 #include <cmath>
 namespace nemi::render::hybrid {
+enum class RayMode : unsigned { Reflection=0, Indirect=1, ContactShadow=2 }; // FusedUniforms::flags[0]
 struct alignas(16) FusedUniforms {
  float vp[16]{},invVP[16]{};
  uint32_t rects[15][4]{},extent[4]{};
@@ -14,12 +16,8 @@ static_assert(sizeof(FusedUniforms)==464);
 inline gfx::ComputeHandle createFusedPipeline(gfx::Device& dev,bool exportRays=false){
  if(!dev.supportsCompute()||!dev.gpuHealthy()) return {};
  if(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan) return {};
- auto m=fusedMetalSource(exportRays),g=fusedGLSLSource(exportRays);
- gfx::ComputeDesc d{};d.msl=m.c_str();d.glsl=g.c_str();
- d.label="LumaWeave fused hybrid trace";
- d.vulkanLayout=gfx::VulkanComputeLayout::TextureResources;
- d.localSizeX=8;d.localSizeY=8;
- return dev.createCompute(d);
+ return compute::createPipeline(dev,exportRays?compute::mixed_screen::screenRaysKept():compute::mixed_screen::screenRays(),
+  "LumaWeave fused hybrid trace");
 }
 inline gfx::TextureHandle allocateFusedHits(gfx::Device& dev,uint32_t w,uint32_t h,uint64_t budget){
  if(!w||!h||w>16384||h>16384||uint64_t(w)*h*8>budget||!dev.gpuHealthy()) return {};
@@ -59,7 +57,7 @@ inline bool dispatchFused(gfx::Device& dev,gfx::ComputeHandle pipeline,
  if(!dev.beginCompute(pipeline)) return false;
  struct End{gfx::Device& d;~End(){d.endCompute();}} end{dev};
  if(!dev.bindComputeStorageTexture(0,output)) return false;
- int base=dev.info().backend==gfx::Backend::Metal?4:0;
+ int base=dev.info().backend==gfx::Backend::Metal?1:0;
  dev.setComputeTexture(base,atlas);dev.setComputeTexture(base+1,depth);dev.setComputeTexture(base+2,surface);
  if(rays.valid())dev.setComputeBuffer(0,rays);
  dev.setComputeUniforms(&u,sizeof u);

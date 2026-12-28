@@ -1,14 +1,13 @@
 #pragma once
-#include "LumaWeaveHybridHitResolve.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/mixed_screen.h"
+#include <cstdint>
 #include "../gfx/Gfx.h"
 namespace nemi::render::hybrid {
 inline gfx::ComputeHandle createHybridHitResolvePipeline(gfx::Device& d,bool clear){
  if(!d.supportsCompute()||!d.gpuHealthy()||(d.info().backend!=gfx::Backend::Metal&&d.info().backend!=gfx::Backend::Vulkan))return {};
- auto m=clear?hybridHitClearSource(true):hybridHitScatterSource(true);
- auto g=clear?hybridHitClearSource(false):hybridHitScatterSource(false);
- gfx::ComputeDesc desc{};desc.msl=m.c_str();desc.glsl=g.c_str();
- desc.label=clear?"Hybrid hit clear":"Hybrid hit scatter";
- return d.createCompute(desc);
+ return compute::createPipeline(d,clear?compute::mixed_screen::noAnswers():compute::mixed_screen::putAnswers(),
+  clear?"Hybrid hit clear":"Hybrid hit scatter");
 }
 inline gfx::BufferHandle allocateHybridDenseHits(gfx::Device& d,uint32_t pixels,uint64_t budget){
  uint64_t bytes=uint64_t(pixels)*32;

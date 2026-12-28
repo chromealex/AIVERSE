@@ -1,0 +1,463 @@
+// Light in a grid of probes (engine/render/LumaWeaveDdgi*). Each probe has two small square pictures that unfold a sphere: the light that
+// comes to it, and how far things are. The pictures of all probes lie in rows, each with a border of one texel.
+
+struct Probe {
+	aside: vec4 // from its place in the grid
+	state: uvec4 // 2: off
+}
+
+struct Query {
+	place, normal: vec4 // w above 0: right
+	out_way: vec4 // to the eye; w: roughness
+	who: uvec4 // pixel, grid, its revision (two words)
+}
+
+struct Rays {
+	sides: uvec4
+	batch: uvec4 // first probe, how many, rays of each, frame
+	origin: vec4 // w: distance between probes
+}
+
+struct Batch {
+	tile: uvec4 // texels of a side without and with the border, columns, probes
+	batch: uvec4 // first probe, how many, rays of each
+	settings: vec4 // how far rays go, how narrow
+}
+
+struct Evidence {
+	batch: uvec4
+	settings: vec4 // least share of rays that are known
+}
+
+struct Counts { counts: uvec4 }
+
+struct Skies {
+	sky, ground: vec4 // w: how sure
+	counts: uvec4
+}
+
+struct Lighting { base, direct, glow: vec4 }
+
+struct Blend {
+	extent: uvec4 // width, height, 1: there is nothing before, 1: distances
+	tile: uvec4 // side with the border, columns, first new probe, how many
+	settings: vec4 // share of the past, a large change, share after one, what stays if nothing new is known
+}
+
+struct Scroll {
+	extent: uvec4 // width, height
+	tile: uvec4 // side with the border, columns, probes
+}
+
+struct Ask {
+	sides: uvec4 // w: queries
+	light, distances: uvec4 // tiles
+	who: uvec4
+	origin: vec4
+	settings: vec4 // how far rays go, how far from the surface, least spread, power
+}
+
+struct Compose {
+	origin, settings: vec4 // cells in which the finer grid ends
+	sides, who: uvec4
+}
+
+struct Pixels {
+	back: [vec4; 4] // rows, from the screen to the world
+	grid: [vec4; 3] // rows, from the world to the grid
+	eye: vec4
+	depth: vec4 // scale, sum, value of no surface, sign of y
+	extent, who: uvec4
+}
+
+struct Screen { screen: uvec4 }
+
+fn finite(v: vec4) -> bool {
+	let e = u32(2139095040)
+	return (bitcast_u32(v.x)&e)!=e&&(bitcast_u32(v.y)&e)!=e&&(bitcast_u32(v.z)&e)!=e&&(bitcast_u32(v.w)&e)!=e
+}
+
+fn mixed(v: u32) -> u32 {
+	var x = v
+	x = (x^(x>>16))*2146121005
+	x = (x^(x>>15))*2221713035
+	return x^(x>>16)
+}
+
+fn sign_of(v: vec2) -> vec2 { return vec2(select(-1.0, 1.0, v.x>=0.0), select(-1.0, 1.0, v.y>=0.0)) }
+
+fn folded(way: vec3) -> vec2 {
+	let s = abs(way.x)+abs(way.y)+abs(way.z)
+	if !(s>0.0) { return vec2(0.5) }
+	let n = way/s
+	var p = n.xy
+	if n.z<0.0 { p = (vec2(1.0)-abs(n.yx))*sign_of(n.xy) }
+	return p*0.5+vec2(0.5)
+}
+
+fn unfolded(p: vec2) -> vec3 {
+	let z = 1.0-abs(p.x)-abs(p.y)
+	var q = p
+	if z<0.0 { q = (vec2(1.0)-abs(p.yx))*sign_of(p) }
+	return normalize(vec3(q, z))
+}
+
+@compute(64)
+fn send_rays(@builtin(global_invocation_id) id: uvec3, rays: [vec4], probes: [Probe], params: Rays) {
+	let i = id.x
+	let count = params.batch.z
+	if i>=params.batch.y*count { return }
+	let p = params.batch.x+i/count
+	let side = params.sides.xyz
+	let cell = vec3(float(p%side.x), float(p/side.x%side.y), float(p/side.x/side.y))
+	let ray = float(i%count)
+	let z = 1.0-2.0*(ray+0.5)/float(count)
+	let a = 2.39996323*ray+6.2831853*float(mixed(p^mixed(params.batch.w))&65535)/65536.0
+	let r = sqrt(max(0.0, 1.0-z*z))
+	rays[i*2] = vec4(params.origin.xyz+cell*params.origin.w+probes[p].aside.xyz, 1.0)
+	rays[i*2+1] = vec4(r*cos(a), r*sin(a), z, 0.0)
+}
+
+// How many rays of a probe hit, are free, are not known; 1 if enough are known.
+@compute(64)
+fn evidence(@builtin(global_invocation_id) id: uvec3, hits: [vec4], out: [uvec4], params: Evidence) {
+	let i = id.x
+	let count = params.batch.z
+	if i>=params.batch.y { return }
+	var hit = u32(0)
+	var clear = u32(0)
+	for j in 0..count {
+		let state = hits[(i*count+j)*2].y
+		if state==1.0 { hit += 1 }
+		if state==2.0 { clear += 1 }
+	}
+	out[params.batch.x+i] = uvec4(hit, clear, count-hit-clear, select(u32(0), u32(1), float(hit+clear)/float(count)>=params.settings.x))
+}
+
+// Questions for the light where rays hit. counts: rays, grid and its revision.
+@compute(64)
+fn hit_queries(@builtin(global_invocation_id) id: uvec3, rays, hits: [vec4], out: [Query], params: Counts) {
+	let i = id.x
+	if i>=params.counts.x { return }
+	let o = rays[i*2]
+	let d = rays[i*2+1]
+	let h = hits[i*2]
+	let n = hits[i*2+1]
+	var place = vec4(0.0)
+	var normal = vec4(0.0)
+	var back = vec4(0.0)
+	if h.y==1.0&&h.x>=0.0&&n.w>0.0&&finite(o)&&finite(d)&&finite(h)&&finite(n)&&dot(d.xyz, d.xyz)>0.00000001&&dot(n.xyz, n.xyz)>0.00000001 {
+		let way = normalize(d.xyz)
+		let p = vec4(o.xyz+way*h.x, 1.0)
+		if finite(p) {
+			place = p
+			normal = vec4(normalize(n.xyz), 1.0)
+			back = vec4(-way, 1.0)
+		}
+	}
+	out[i].place = place
+	out[i].normal = normal
+	out[i].out_way = back
+	out[i].who = uvec4(i, params.counts.y, params.counts.z, params.counts.w)
+}
+
+// The light that comes back along each ray; w: how sure.
+@compute(64)
+fn light_back(@builtin(global_invocation_id) id: uvec3, rays, hits: [vec4], surfaces: [Lighting], out: [vec4], params: Skies) {
+	let i = id.x
+	if i>=params.counts.x { return }
+	let state = hits[i*2].y
+	var light = vec4(0.0)
+	if state==2.0 {
+		let t = clamp(rays[i*2+1].z*0.5+0.5, 0.0, 1.0)
+		let sky = mix(params.ground, params.sky, vec4(t))
+		let sure = clamp(sky.w, 0.0, 1.0)
+		light = vec4(max(sky.xyz, vec3(0.0))*sure, sure)
+	} else if state==1.0&&surfaces[i].base.w>0.0 {
+		let base = surfaces[i].base
+		let sure = clamp(base.w, 0.0, 1.0)
+		let c = clamp(base.xyz, vec3(0.0), vec3(1.0))*max(surfaces[i].direct.xyz, vec3(0.0))*0.318309886+max(surfaces[i].glow.xyz, vec3(0.0))
+		light = vec4(c*sure, sure)
+	}
+	out[i] = light
+}
+
+// Where texel t of a picture with side r looks. The border repeats the texels of the opposite edge.
+fn way_of(t: uvec2, r: u32) -> vec3 {
+	var x = t.x
+	var y = t.y
+	if t.x==0||t.x==r+1 {
+		x = select(r, u32(1), t.x==0)
+		y = r+1-t.y
+	}
+	if t.y==0||t.y==r+1 {
+		y = select(r, u32(1), t.y==0)
+		x = r+1-x
+	}
+	let s = clamp(vec2(float(x), float(y)), vec2(1.0), vec2(float(r)))
+	return unfolded((s-vec2(0.5))/float(r)*2.0-vec2(1.0))
+}
+
+// The rays of a probe into its picture of light.
+@compute(64)
+fn into_light(@builtin(global_invocation_id) id: uvec3, @format(rgba16float) atlas: image2d, rays, light: [vec4], params: Batch) {
+	let i = id.x
+	let side = params.tile.y
+	let area = side*side
+	if i>=params.batch.y*area { return }
+	let own = i/area
+	let p = params.batch.x+own
+	if p>=params.tile.w { return }
+	let t = uvec2(i%side, i%area/side)
+	let n = way_of(t, params.tile.x)
+	var sum = vec3(0.0)
+	var known = float(0.0)
+	var total = float(0.0)
+	for j in 0..params.batch.z {
+		let k = own*params.batch.z+j
+		let w = max(0.0, dot(n, rays[k*2+1].xyz))
+		let l = light[k]
+		sum += l.xyz*w
+		known += clamp(l.w, 0.0, 1.0)*w
+		total += w
+	}
+	var out = vec4(0.0)
+	if known>0.000001 { out = vec4(clamp(sum*(3.14159265/known), vec3(0.0), vec3(65504.0)), 0.0) }
+	if total>0.000001 { out.w = known/total }
+	store(atlas, ivec2(uvec2(p%params.tile.z, p/params.tile.z)*side+t), out)
+}
+
+// The rays of a probe into its picture of distances: the middle one, the middle of the squares; w: share that is known.
+@compute(64)
+fn into_distances(@builtin(global_invocation_id) id: uvec3, @format(rgba16float) atlas: image2d, rays, hits: [vec4], params: Batch) {
+	let i = id.x
+	let side = params.tile.y
+	let area = side*side
+	if i>=params.batch.y*area { return }
+	let own = i/area
+	let p = params.batch.x+own
+	if p>=params.tile.w { return }
+	let t = uvec2(i%side, i%area/side)
+	let n = way_of(t, params.tile.x)
+	var one = float(0.0)
+	var two = float(0.0)
+	var known = float(0.0)
+	var total = float(0.0)
+	for j in 0..params.batch.z {
+		let k = own*params.batch.z+j
+		let w = pow(max(0.0, dot(n, rays[k*2+1].xyz)), params.settings.y)
+		total += w
+		let h = hits[k*2]
+		if h.y!=1.0&&h.y!=2.0 { continue }
+		let d = select(clamp(h.x/params.settings.x, 0.0, 1.0), 1.0, h.y==2.0)
+		one += w*d
+		two += w*d*d
+		known += w
+	}
+	var out = vec4(0.0)
+	if known>0.000001&&total>0.000001 { out = vec4(one/known, two/known, 0.0, known/total) }
+	store(atlas, ivec2(uvec2(p%params.tile.z, p/params.tile.z)*side+t), out)
+}
+
+@compute(64)
+fn blend(@builtin(global_invocation_id) id: uvec3, @format(rgba16float) out: image2d, before, fresh: texture2d, params: Blend) {
+	let i = id.x
+	if i>=params.extent.x*params.extent.y { return }
+	let p = uvec2(i%params.extent.x, i/params.extent.x)
+	let probe = p.x/params.tile.x+p.y/params.tile.x*params.tile.y
+	var old = vec4(0.0)
+	if params.extent.z==0 { old = load(before, ivec2(p)) }
+	var result = old
+	if probe>=params.tile.z&&probe-params.tile.z<params.tile.w {
+		let new = load(fresh, ivec2(p))
+		if params.extent.z!=0||old.w<=0.0 {
+			result = new
+		} else if new.w<=0.0 {
+			result = vec4(old.xyz, old.w*params.settings.w)
+		} else {
+			let change = length(new.xyz-old.xyz)/max(length(old.xyz), 0.001)
+			let h = select(params.settings.x, min(params.settings.x, params.settings.z), change>params.settings.y)
+			let a = h*clamp(old.w, 0.0, 1.0)
+			let b = (1.0-h)*clamp(new.w, 0.0, 1.0)
+			result = vec4((old.xyz*a+new.xyz*b)/max(a+b, 0.00000001), clamp(a+b, 0.0, 1.0))
+			if params.extent.w!=0 {
+				let one = clamp(result.x, 0.0, 1.0)
+				result = vec4(one, clamp(result.y, one*one, 1.0), result.z, result.w)
+			}
+		}
+	}
+	store(out, ivec2(p), result)
+}
+
+// The grid moves with the eye: `from` says which probe a probe was.
+@compute(64)
+fn scroll(@builtin(global_invocation_id) id: uvec3, @format(rgba16float) out: image2d, source: texture2d, from: [u32], params: Scroll) {
+	let i = id.x
+	if i>=params.extent.x*params.extent.y { return }
+	let p = uvec2(i%params.extent.x, i/params.extent.x)
+	let side = params.tile.x
+	let probe = p.x/side+p.y/side*params.tile.y
+	var value = vec4(0.0)
+	if probe<params.tile.z {
+		let old = from[probe]
+		if old<params.tile.z { value = load(source, ivec2(uvec2(old%params.tile.y*side+p.x%side, old/params.tile.y*side+p.y%side))) }
+	}
+	store(out, ivec2(p), value)
+}
+
+// Between four texels of a probe; those that are not sure count less.
+fn texel_of(atlas: texture2d, tile: uvec4, probe: u32, uv: vec2) -> vec4 {
+	if probe>=tile.w { return vec4(0.0) }
+	let f = clamp(uv, vec2(0.0), vec2(1.0))*float(tile.x)+vec2(0.5)
+	let base = ivec2(uvec2(probe%tile.z, probe/tile.z)*tile.y)+ivec2(floor(f))
+	let t = f-floor(f)
+	var sum = vec4(0.0)
+	for k in 0..4 {
+		let o = ivec2(k&1, k>>1)
+		let v = load(atlas, base+o)
+		sum += vec4(v.xyz*v.w, v.w)*(select(1.0-t.x, t.x, o.x!=0)*select(1.0-t.y, t.y, o.y!=0))
+	}
+	if sum.w<=0.000001 { return vec4(0.0) }
+	return vec4(sum.xyz/sum.w, sum.w)
+}
+
+// How likely a point at a distance is seen by a probe.
+fn seen(m: vec4, distance, least, power: float) -> float {
+	if m.w<=0.0||distance>1.0 { return 0.0 }
+	let d = max(0.0, distance-m.x)
+	let spread = max(least, m.y-m.x*m.x)
+	return clamp(m.w, 0.0, 1.0)*pow(clamp(spread/max(spread+d*d, 0.00000001), 0.0, 1.0), power)
+}
+
+fn same_who(q, who: uvec4) -> bool { return q.y==who.x&&q.z==who.y&&q.w==who.z }
+
+// The light that falls on each surface, from the eight probes around it.
+@compute(64)
+fn ask(@builtin(global_invocation_id) id: uvec3, light, distances: texture2d, probes: [Probe], queries: [Query], out: [vec4], params: Ask) {
+	let i = id.x
+	if i>=params.sides.w { return }
+	let q = queries[i]
+	var result = vec4(0.0)
+	let side = params.sides.xyz
+	let gap = params.origin.w
+	let cell = (q.place.xyz-params.origin.xyz)/gap
+	let last = vec3(side-uvec3(1))
+	if q.place.w>0.0&&q.normal.w>0.0&&same_who(q.who, params.who)&&dot(q.normal.xyz, q.normal.xyz)>0.00000001&&
+		!(cell.x<0.0||cell.y<0.0||cell.z<0.0||cell.x>last.x||cell.y>last.y||cell.z>last.z) {
+		let n = normalize(q.normal.xyz)
+		let base = min(uvec3(floor(cell)), side-uvec3(2))
+		let f = clamp(cell-vec3(base), vec3(0.0), vec3(1.0))
+		var sum = vec3(0.0)
+		var weights = float(0.0)
+		var total = float(0.0)
+		for k in u32(0)..8 {
+			let c = base+uvec3(k&1, k>>1&1, k>>2&1)
+			let p = c.x+side.x*(c.y+side.y*c.z)
+			var w = select(1.0-f.x, f.x, (k&1)!=0)*select(1.0-f.y, f.y, (k&2)!=0)*select(1.0-f.z, f.z, (k&4)!=0)
+			total += w
+			if probes[p].state.x==2 { continue }
+			let d = q.place.xyz+n*params.settings.y-(params.origin.xyz+vec3(c)*gap+probes[p].aside.xyz)
+			let long = length(d)
+			var way = n
+			if long>0.000001 { way = d/long }
+			let m = texel_of(distances, params.distances, p, folded(way))
+			let l = texel_of(light, params.light, p, folded(n))
+			let facing = clamp(dot(n, -way)*0.5+0.5, 0.0, 1.0)
+			w = w*facing*facing*seen(m, long/params.settings.x, params.settings.z, params.settings.w)*clamp(l.w, 0.0, 1.0)
+			sum += l.xyz*w
+			weights += w
+		}
+		if weights>0.000001 { result = vec4(sum/weights, clamp(weights/max(total, 0.000001), 0.0, 1.0)) }
+	}
+	out[i] = result
+}
+
+// The light of a fine and of a coarse grid; at the edge of the fine one only the coarse.
+@compute(64)
+fn two_grids(@builtin(global_invocation_id) id: uvec3, queries: [Query], fine, coarse, out: [vec4], params: Compose) {
+	let i = id.x
+	if i>=params.sides.w { return }
+	var result = vec4(0.0)
+	if queries[i].place.w>0.0&&same_who(queries[i].who, params.who) {
+		let c = (queries[i].place.xyz-params.origin.xyz)/params.origin.w
+		let e = min(c, vec3(params.sides.xyz-uvec3(1))-c)
+		let inside = min(e.x, min(e.y, e.z))/params.settings.x
+		let t = select(0.0, min(inside, 1.0), inside>0.0)
+		let f = fine[i]
+		let g = coarse[i]
+		let a = t*t*(3.0-2.0*t)*clamp(f.w, 0.0, 1.0)
+		let b = (1.0-a)*clamp(g.w, 0.0, 1.0)
+		if a+b>0.000001 { result = vec4((f.xyz*a+g.xyz*b)/(a+b), clamp(a+b, 0.0, 1.0)) }
+	}
+	out[i] = result
+}
+
+// A question for each pixel that has a surface.
+@compute(64)
+fn pixel_queries(@builtin(global_invocation_id) id: uvec3, depth, surface: texture2d, out: [Query], params: Pixels) {
+	let i = id.x
+	if i>=params.extent.x*params.extent.y { return }
+	let p = ivec2(uvec2(i%params.extent.x, i/params.extent.x))
+	out[i].place = vec4(0.0)
+	out[i].normal = vec4(0.0)
+	out[i].out_way = vec4(0.0)
+	out[i].who = uvec4(i, params.extent.z, params.who.x, params.who.y)
+	let z = load(depth, p).x
+	let s = load(surface, p)
+	if !finite(s)||!(s.z>=0.02&&s.z<=1.0)||!(z>=0.0&&z<=1.0)||abs(z-params.depth.z)<0.0000001 { return }
+	let uv = (vec2(p)+vec2(0.5))/vec2(params.extent.xy)
+	let c = vec4(uv.x*2.0-1.0, (uv.y*2.0-1.0)*params.depth.w, z*params.depth.x+params.depth.y, 1.0)
+	let h = vec4(dot(params.back[0], c), dot(params.back[1], c), dot(params.back[2], c), dot(params.back[3], c))
+	if !finite(h)||abs(h.w)<0.00000001 { return }
+	let world = vec4(h.xyz/h.w, 1.0)
+	let n = vec4(unfolded(s.xy), 0.0)
+	let o = vec4(params.eye.xyz-world.xyz, 0.0)
+	let place = vec3(dot(params.grid[0], world), dot(params.grid[1], world), dot(params.grid[2], world))
+	let normal = vec3(dot(params.grid[0], n), dot(params.grid[1], n), dot(params.grid[2], n))
+	let eye = vec3(dot(params.grid[0], o), dot(params.grid[1], o), dot(params.grid[2], o))
+	if !finite(vec4(place, 0.0))||!finite(vec4(normal, 0.0))||!finite(vec4(eye, 0.0))||dot(normal, normal)<0.00000001||dot(eye, eye)<0.00000001 { return }
+	out[i].place = vec4(place, 1.0)
+	out[i].normal = vec4(normalize(normal), 1.0)
+	out[i].out_way = vec4(normalize(eye), s.z)
+}
+
+// The material of each pixel, how much of the light its surface gives back, and the light around that the scene already has.
+@compute(64)
+fn receivers(@builtin(global_invocation_id) id: uvec3, material_map, energy_map, around_map: texture2d, queries: [Query], material, energy, around: [vec4], params: Screen) {
+	let i = id.x
+	if i>=params.screen.x*params.screen.y { return }
+	var m = vec4(0.0)
+	var e = vec4(0.0)
+	var a = vec4(0.0)
+	if queries[i].place.w>0.0&&queries[i].normal.w>0.0&&queries[i].who.x==i {
+		let p = ivec2(uvec2(i%params.screen.x, i/params.screen.x))
+		let tm = load(material_map, p)
+		let te = load(energy_map, p)
+		let ta = load(around_map, p)
+		if finite(tm)&&finite(te)&&finite(ta)&&te.w>0.0 {
+			m = clamp(tm, vec4(0.0), vec4(1.0))
+			e = vec4(clamp(te.xyz, vec3(0.0), vec3(1.0)), 1.0)
+			a = vec4(max(ta.xyz, vec3(0.0)), 1.0)
+		}
+	}
+	material[i] = m
+	energy[i] = e
+	around[i] = a
+}
+
+// What the light of the probes changes in the picture.
+@compute(64)
+fn changes(@builtin(global_invocation_id) id: uvec3, @format(rgba16float) out: image2d, light, material, energy, around: [vec4], params: Screen) {
+	let i = id.x
+	if i>=params.screen.x*params.screen.y { return }
+	let l = light[i]
+	let m = material[i]
+	let e = energy[i]
+	var result = vec4(0.0)
+	if e.w>0.0&&l.w>0.0 {
+		let sure = clamp(l.w, 0.0, 1.0)
+		let c = max(l.xyz, vec3(0.0))*clamp(m.xyz, vec3(0.0), vec3(1.0))*(1.0-clamp(m.w, 0.0, 1.0))*clamp(e.xyz, vec3(0.0), vec3(1.0))*0.318309886
+		result = vec4(clamp((c-around[i].xyz)*sure, vec3(-65504.0), vec3(65504.0)), sure)
+	}
+	store(out, ivec2(uvec2(i%params.screen.x, i/params.screen.x)), result)
+}

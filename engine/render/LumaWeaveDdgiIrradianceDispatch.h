@@ -1,14 +1,13 @@
 #pragma once
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/probe_light.h"
 #include "LumaWeaveDdgiIrradiance.h"
 #include "LumaWeaveDdgiRays.h"
 #include "../gfx/Gfx.h"
 namespace nemi::render::hybrid {
 inline gfx::ComputeHandle createDdgiIrradiancePipeline(gfx::Device& d){
  if(!d.supportsCompute()||!d.gpuHealthy()||(d.info().backend!=gfx::Backend::Metal&&d.info().backend!=gfx::Backend::Vulkan))return {};
- auto m=ddgiIrradianceSource(true),g=ddgiIrradianceSource(false);
- gfx::ComputeDesc desc{};desc.msl=m.c_str();desc.glsl=g.c_str();
- desc.label="DDGI irradiance";desc.vulkanLayout=gfx::VulkanComputeLayout::TextureResources;
- return d.createCompute(desc);
+ return compute::createPipeline(d,compute::probe_light::intoLight(),"DDGI irradiance");
 }
 inline bool validDdgiAtlas(const DdgiAtlasLayout& a){
  return a.probes&&a.resolution>=2&&a.resolution<=64&&a.stride==a.resolution+2&&a.columns&&a.rows&&

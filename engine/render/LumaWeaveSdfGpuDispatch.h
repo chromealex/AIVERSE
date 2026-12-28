@@ -1,14 +1,13 @@
 #pragma once
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/field_sparse.h"
 #include "LumaWeaveSdfGpuKernel.h"
 #include "LumaWeaveSdfGpuBuffers.h"
 namespace nemi::render::hybrid {
 inline gfx::ComputeHandle createSdfTracePipeline(gfx::Device& d){
  if(!d.supportsCompute()||!d.gpuHealthy()||
  (d.info().backend!=gfx::Backend::Metal&&d.info().backend!=gfx::Backend::Vulkan))return {};
- auto m=sdfGpuKernelSource(true),g=sdfGpuKernelSource(false);
- gfx::ComputeDesc desc{};desc.msl=m.c_str();desc.glsl=g.c_str();
- desc.label="LumaWeave SDF batch trace";desc.vulkanLayout=gfx::VulkanComputeLayout::TextureResources;
- return d.createCompute(desc);
+ return compute::createPipeline(d,compute::field_sparse::trace(),"LumaWeave SDF batch trace");
 }
 inline gfx::BufferHandle allocateSdfRayBuffer(gfx::Device& d,uint32_t count,uint64_t budget,bool output){
  uint64_t bytes=uint64_t(count)*32;

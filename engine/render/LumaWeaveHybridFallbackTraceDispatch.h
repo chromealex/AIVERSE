@@ -1,13 +1,13 @@
 #pragma once
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/field_sparse.h"
 #include "LumaWeaveHybridFallbackTrace.h"
 #include "LumaWeaveSdfGpuBuffers.h"
 namespace nemi::render::hybrid {
 inline gfx::ComputeHandle createFallbackTracePipeline(gfx::Device& d){
  if(!d.supportsCompute()||!d.gpuHealthy()||(d.info().backend!=gfx::Backend::Metal&&d.info().backend!=gfx::Backend::Vulkan))return {};
- auto m=fallbackTraceSource(true),g=fallbackTraceSource(false);
- gfx::ComputeDesc desc{};desc.msl=m.c_str();desc.glsl=g.c_str();
- desc.label="LumaWeave SDF fallback trace";desc.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;desc.storageUniformSlots=9;
- return d.createCompute(desc);
+ return compute::createPipeline(d,compute::field_sparse::traceWaiting(),
+  "LumaWeave SDF fallback trace");
 }
 inline bool dispatchFallbackTrace(gfx::Device& d,gfx::ComputeHandle pipeline,SdfGpuBuffers& pool,uint32_t version,
  gfx::BufferHandle queue,gfx::BufferHandle counter,gfx::BufferHandle hits,gfx::BufferHandle args,

@@ -1,17 +1,14 @@
 #pragma once
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/field_make.h"
 #include "LumaWeaveHybridSdfGpuBvh.h"
 #include "../gfx/Gfx.h"
 namespace nemi::render::hybrid {
 inline gfx::ComputeHandle createSdfGenerationPipeline(gfx::Device& dev,bool bvh){
  if(!dev.supportsCompute()||!dev.gpuHealthy())return {};
  if(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan)return {};
- auto m=bvh?sdfBvhGenerateMetal():sdfGenerateMetal();
- auto g=bvh?sdfBvhGenerateGLSL():sdfGenerateGLSL();
- gfx::ComputeDesc d{};d.msl=m.c_str();d.glsl=g.c_str();
- d.label=bvh?"SDF BVH generation":"SDF reference generation";
- d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;
- d.storageUniformSlots=9;d.localSizeX=64;d.localSizeY=1;
- return dev.createCompute(d);
+ return compute::createPipeline(dev,bvh?compute::field_make::distancesTree():compute::field_make::distances(),
+  bvh?"SDF BVH generation":"SDF reference generation");
 }
 struct SdfGenerationBuffers {
  gfx::BufferHandle triangles{},nodes{},output{};

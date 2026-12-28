@@ -1,15 +1,13 @@
 #pragma once
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/field_make.h"
 #include "LumaWeaveHybridSdfGpuHeightfield.h"
 #include "../gfx/Gfx.h"
 namespace nemi::render::hybrid {
 inline gfx::ComputeHandle createSdfHeightPipeline(gfx::Device& dev){
  if(!dev.supportsCompute()||!dev.gpuHealthy())return {};
  if(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan)return {};
- auto m=sdfHeightMetal(),g=sdfHeightGLSL();
- gfx::ComputeDesc d{};d.msl=m.c_str();d.glsl=g.c_str();d.label="SDF heightfield intervals";
- d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;
- d.storageUniformSlots=2;d.localSizeX=64;d.localSizeY=1;
- return dev.createCompute(d);
+ return compute::createPipeline(dev,compute::field_make::terrain(),"SDF heightfield intervals");
 }
 struct SdfHeightBuffers {gfx::BufferHandle heights{},output{};uint64_t heightBytes{},outputBytes{};};
 inline bool dispatchSdfHeight(gfx::Device& dev,gfx::ComputeHandle pipeline,

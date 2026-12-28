@@ -64,6 +64,11 @@
 #include "engine/compute/shaders/generated/mesh_distance.h"
 #include "engine/compute/shaders/generated/mesh_points.h"
 #include "engine/compute/shaders/generated/mesh_voxels.h"
+#include "engine/compute/shaders/generated/mixed_filter.h"
+#include "engine/compute/shaders/generated/mixed_probes.h"
+#include "engine/compute/shaders/generated/mixed_rays.h"
+#include "engine/compute/shaders/generated/mixed_screen.h"
+#include "engine/compute/shaders/generated/mixed_surface.h"
 #include "engine/compute/shaders/generated/morton_tree.h"
 #include "engine/compute/shaders/generated/motion.h"
 #include "engine/compute/shaders/generated/motion_capture.h"
@@ -85,6 +90,8 @@
 #include "engine/compute/shaders/generated/polaris.h"
 #include "engine/compute/shaders/generated/portals.h"
 #include "engine/compute/shaders/generated/pose_image.h"
+#include "engine/compute/shaders/generated/probe_lamps.h"
+#include "engine/compute/shaders/generated/probe_light.h"
 #include "engine/compute/shaders/generated/puff_order.h"
 #include "engine/compute/shaders/generated/radix_sort.h"
 #include "engine/compute/shaders/generated/ray_boxes.h"
@@ -230,6 +237,7 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"field_make planetRegion", field_make::planetRegion()},
         {"field_make join", field_make::join()},
         {"field_sparse trace", field_sparse::trace()},
+        {"field_sparse traceWaiting", field_sparse::traceWaiting()},
         {"field_trace traceLevels", field_trace::traceLevels()},
         {"field_trace traceVolume", field_trace::traceVolume()},
         {"field_trace surface", field_trace::surface()},
@@ -342,6 +350,45 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"mesh_points smoothPoints", mesh_points::smoothPoints()},
         {"mesh_points movePoints", mesh_points::movePoints()},
         {"mesh_voxels voxels", mesh_voxels::voxels()},
+        {"mixed_filter steady", mixed_filter::steady()},
+        {"mixed_filter smoothed", mixed_filter::smoothed()},
+        {"mixed_filter larger", mixed_filter::larger()},
+        {"mixed_probes fromProbes", mixed_probes::fromProbes()},
+        {"mixed_probes fallsFromProbes", mixed_probes::fallsFromProbes()},
+        {"mixed_probes intoProbes", mixed_probes::intoProbes()},
+        {"mixed_probes found", mixed_probes::found()},
+        {"mixed_rays fuse", mixed_rays::fuse()},
+        {"mixed_rays oneDistance", mixed_rays::oneDistance()},
+        {"mixed_rays hardwareAnswers", mixed_rays::hardwareAnswers()},
+        {"mixed_rays lightOf", mixed_rays::lightOf()},
+        {"mixed_rays contacts", mixed_rays::contacts()},
+        {"mixed_rays softContacts", mixed_rays::softContacts()},
+        {"mixed_rays sentOn", mixed_rays::sentOn()},
+        {"mixed_screen march", mixed_screen::march()},
+        {"mixed_screen screenRays", mixed_screen::screenRays()},
+        {"mixed_screen screenRaysKept", mixed_screen::screenRaysKept()},
+        {"mixed_screen colours", mixed_screen::colours()},
+        {"mixed_screen enlarge", mixed_screen::enlarge()},
+        {"mixed_screen compose", mixed_screen::compose()},
+        {"mixed_screen composeGuided", mixed_screen::composeGuided()},
+        {"mixed_screen placeLevel", mixed_screen::placeLevel()},
+        {"mixed_screen makeLevel", mixed_screen::makeLevel()},
+        {"mixed_screen unanswered", mixed_screen::unanswered()},
+        {"mixed_screen groupsOf", mixed_screen::groupsOf()},
+        {"mixed_screen noAnswers", mixed_screen::noAnswers()},
+        {"mixed_screen putAnswers", mixed_screen::putAnswers()},
+        {"mixed_surface nearest", mixed_surface::nearest()},
+        {"mixed_surface places", mixed_surface::places()},
+        {"mixed_surface materialsOf", mixed_surface::materialsOf()},
+        {"mixed_surface surfaces", mixed_surface::surfaces()},
+        {"mixed_surface darken", mixed_surface::darken()},
+        {"mixed_surface mirrorRays", mixed_surface::mirrorRays()},
+        {"mixed_surface mirrorInputs", mixed_surface::mirrorInputs()},
+        {"mixed_surface mirrorLight", mixed_surface::mirrorLight()},
+        {"mixed_surface mirrorInto", mixed_surface::mirrorInto()},
+        {"mixed_surface pagesOf", mixed_surface::pagesOf()},
+        {"mixed_surface texels", mixed_surface::texels()},
+        {"mixed_surface layerTexels", mixed_surface::layerTexels()},
         {"morton_tree keys", morton_tree::keys()},
         {"morton_tree mergeRuns", morton_tree::mergeRuns()},
         {"morton_tree place", morton_tree::place()},
@@ -436,6 +483,28 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"pose_image crop", pose_image::crop()},
         {"pose_image peaks", pose_image::peaks()},
         {"pose_image lines", pose_image::lines()},
+        {"probe_lamps fromLamps", probe_lamps::fromLamps()},
+        {"probe_lamps fromNearLamps", probe_lamps::fromNearLamps()},
+        {"probe_lamps shadowRays", probe_lamps::shadowRays()},
+        {"probe_lamps beforeShadows", probe_lamps::beforeShadows()},
+        {"probe_lamps shadows", probe_lamps::shadows()},
+        {"probe_lamps sumUp", probe_lamps::sumUp()},
+        {"probe_lamps addSums", probe_lamps::addSums()},
+        {"probe_lamps publish", probe_lamps::publish()},
+        {"probe_lamps surfacesOf", probe_lamps::surfacesOf()},
+        {"probe_light sendRays", probe_light::sendRays()},
+        {"probe_light evidence", probe_light::evidence()},
+        {"probe_light hitQueries", probe_light::hitQueries()},
+        {"probe_light lightBack", probe_light::lightBack()},
+        {"probe_light intoLight", probe_light::intoLight()},
+        {"probe_light intoDistances", probe_light::intoDistances()},
+        {"probe_light blend", probe_light::blend()},
+        {"probe_light scroll", probe_light::scroll()},
+        {"probe_light ask", probe_light::ask()},
+        {"probe_light twoGrids", probe_light::twoGrids()},
+        {"probe_light pixelQueries", probe_light::pixelQueries()},
+        {"probe_light receivers", probe_light::receivers()},
+        {"probe_light changes", probe_light::changes()},
         {"puff_order sortPuffs", puff_order::sortPuffs()},
         {"radix_sort count", radix_sort::count()},
         {"radix_sort scan", radix_sort::scan()},

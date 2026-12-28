@@ -1,11 +1,26 @@
 // Rays through distances in bricks of 8*8*8 cells that a table finds (engine/render/LumaWeaveSdf*). A cell has 16 bits, two in a word;
 // a brick has 256 words. pages: {brick, level} and {its place from 1 on, or 0 for a free entry}.
+// shaders.py: trace = trace
+// shaders.py: trace_waiting = trace: waiting
+
+const WAITING = feature("waiting") // rays of a queue, in the space of the world
 
 struct Params {
 	levels: [vec4; 16] // where each begins, size of a cell; the finest first
 	settings: vec4 // how far, how near is a hit, the greatest distance that is stored, error
 	counts: uvec4 // rays, levels, entries-1, places
 	limits: uvec4 // most steps
+	rows: [vec4; 3] // with a queue: from the world to the space of the distances
+}
+
+struct Waiting {
+	from, way: vec4
+	source: uvec4
+}
+
+struct Found {
+	place, normal: vec4
+	source: uvec4
 }
 
 value struct Sample {
@@ -84,20 +99,32 @@ fn normal_at(pages: [uvec4], bricks: [u32], hit, way: vec3, level: u32, origin: 
 	return vec4(select(n, -n, dot(n, way)>0.0), 1.0)
 }
 
-// hits: {distance, 0 unknown or 1 near a surface or 2 free, level, steps} and {normal, 1 if it is right} of each ray.
+// Each ray has {distance, 0 unknown or 1 near a surface or 2 free, level, steps} and {normal, 1 if it is right}.
 @compute(64)
-fn trace(@builtin(global_invocation_id) id: uvec3, pages: [uvec4], bricks: [u32], rays, hits: [vec4], params: Params) {
+fn trace(@builtin(global_invocation_id) id: uvec3, pages: [uvec4], bricks: [u32], rays: [vec4], hits: [vec4], queue: [Waiting], count: [u32], found: [Found], params: Params) {
 	let i = id.x
-	if i>=params.counts.x { return }
-	let from = rays[i*2].xyz
-	let long = length(rays[i*2+1].xyz)
-	let limit = params.settings.x
+	var from = vec3(0.0)
+	var along = vec3(0.0)
+	var limit = params.settings.x
+	if WAITING {
+		if i>=min(count[0], params.counts.x) { return }
+		let p = vec4(queue[i].from.xyz, 1.0)
+		let v = vec4(queue[i].way.xyz, 0.0)
+		from = vec3(dot(params.rows[0], p), dot(params.rows[1], p), dot(params.rows[2], p))
+		along = vec3(dot(params.rows[0], v), dot(params.rows[1], v), dot(params.rows[2], v))
+		limit = min(queue[i].way.w, limit)
+	} else {
+		if i>=params.counts.x { return }
+		from = rays[i*2].xyz
+		along = rays[i*2+1].xyz
+	}
+	let long = length(along)
 	let levels = params.counts.y
 	let table = Table { mask: params.counts.z, places: params.counts.w, greatest: params.settings.z, error: params.settings.w }
 	var out = vec4(0.0)
 	var normal = vec4(0.0)
 	if long>0.0&&limit>0.0&&params.settings.y>0.0&&table.greatest>0.0&&table.error>=0.0&&levels!=0&&levels<=16&&params.limits.x!=0&&params.limits.x<=256 {
-		let way = rays[i*2+1].xyz/long
+		let way = along/long
 		var far = float(0.0)
 		out = vec4(0.0, 0.0, 0.0, float(params.limits.x))
 		for j in 0..params.limits.x {
@@ -131,6 +158,12 @@ fn trace(@builtin(global_invocation_id) id: uvec3, pages: [uvec4], bricks: [u32]
 			out = vec4(far, 0.0, 0.0, float(params.limits.x))
 		}
 	}
-	hits[i*2] = out
-	hits[i*2+1] = normal
+	if WAITING {
+		found[i].place = out
+		found[i].normal = normal
+		found[i].source = queue[i].source
+	} else {
+		hits[i*2] = out
+		hits[i*2+1] = normal
+	}
 }

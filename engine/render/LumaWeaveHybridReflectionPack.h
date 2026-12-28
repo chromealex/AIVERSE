@@ -1,44 +1,12 @@
 #pragma once
-#include "engine/gfx/MetalShaderSource.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/mixed_surface.h"
 #include "LumaWeaveHybridReflectionFrame.h"
 namespace nemi::render::hybrid {
-inline constexpr char hybridReflectionPackBody[]=R"S(
- if(i>=count)return;
- Receiver s=receivers[i];Result r=resolved[i];Input o;
- o.normalRoughness=s.normalRoughness;o.view=s.viewEpsilon;
- o.baseMetal=baseMetal[i];o.directionPdf=samples[i];o.radiance=vec4(0.0);
- if(r.visibility.x==1u&&r.visibility.w==0u)o.radiance=r.radiance;
- outputs[i]=o;
-)S";
-inline std::string hybridReflectionPackGLSL(){
- return std::string(R"S(#version 450
-layout(local_size_x=64) in;
-struct Receiver{vec4 positionMax,normalRoughness,viewEpsilon,randomBias;};
-struct Result{vec4 radiance;uvec4 visibility;};
-struct Input{vec4 normalRoughness,view,baseMetal,directionPdf,radiance;};
-layout(std430,binding=0) readonly buffer A{Receiver receivers[];};
-layout(std430,binding=1) readonly buffer B{Result resolved[];};
-layout(std430,binding=2) readonly buffer C{vec4 baseMetal[];};
-layout(std430,binding=3) readonly buffer D{vec4 samples[];};
-layout(std430,binding=4) writeonly buffer E{Input outputs[];};
-layout(std140,binding=8) uniform Params{uint count;uint p0,p1,p2;};
-void main(){uint i=gl_GlobalInvocationID.x;
-)S")+hybridReflectionPackBody+"}";
-}
-inline std::string hybridReflectionPackMetal(){
- return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
-using namespace metal;
-#define vec4 float4
-struct Receiver{float4 positionMax,normalRoughness,viewEpsilon,randomBias;};
-struct Result{float4 radiance;uint4 visibility;};
-struct Input{float4 normalRoughness,view,baseMetal,directionPdf,radiance;};
-kernel void reflectionPack(const device Receiver* receivers [[buffer(0)]],const device Result* resolved [[buffer(1)]],const device float4* baseMetal [[buffer(2)]],const device float4* samples [[buffer(3)]],device Input* outputs [[buffer(4)]],constant uint4& p [[buffer(8)]],uint i [[thread_position_in_grid]]){
- uint count=p.x;
-)S"))+hybridReflectionPackBody+"}";
-}
 inline gfx::ComputeHandle createHybridReflectionPack(gfx::Device& dev){
  if(!dev.supportsCompute()||!dev.gpuHealthy()||(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan))return {};
- auto m=hybridReflectionPackMetal(),g=hybridReflectionPackGLSL();gfx::ComputeDesc d{};d.msl=m.c_str();d.glsl=g.c_str();d.label="Reflection input packing";d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;d.localSizeX=64;d.localSizeY=1;return dev.createCompute(d);
+ return compute::createPipeline(dev,compute::mixed_surface::mirrorInputs(),
+  "Reflection input packing");
 }
 inline bool dispatchHybridReflectionPack(gfx::Device& dev,gfx::ComputeHandle p,HybridLightingBuffer receivers,HybridLightingBuffer resolved,HybridLightingBuffer materials,HybridLightingBuffer samples,HybridLightingBuffer output,uint32_t count,uint64_t budget){
  HybridLightingBuffer b[]={receivers,resolved,materials,samples,output};
