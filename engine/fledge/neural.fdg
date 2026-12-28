@@ -66,8 +66,50 @@ fn _tile[T: Number](zero: T, x, weights: [T], way: Way, at: int, out: [T]) {
 	}
 }
 
-// The same with the vectors of the processor; the sums stay in its registers.
+// The same with the vectors of the processor, for columns side by side; the sums stay in its registers.
 fn _tile_wide(x, weights: [f32], way: Way, at: int, out: [f32]) {
+	var a = simd.f32x4(0.0, 0.0, 0.0, 0.0)
+	var b = a
+	var c = a
+	var d = a
+	var e = a
+	var f = a
+	var g = a
+	var h = a
+	var w = way.first
+	for p in 0..way.planes {
+		for l in 0..way.lines {
+			var i = at+p*way.plane+l*way.line
+			for _ in 0..way.taps {
+				let k = simd.f32x4_load(weights, w)
+				let u = simd.f32x4_load(x, i)
+				let v = simd.f32x4_load(x, i+4)
+				a = a+u*k.a
+				b = b+v*k.a
+				c = c+u*k.b
+				d = d+v*k.b
+				e = e+u*k.c
+				f = f+v*k.c
+				g = g+u*k.d
+				h = h+v*k.d
+				i += way.tap
+				w += 4
+			}
+		}
+		w += way.skip
+	}
+	simd.f32x4_store(a, out, 0)
+	simd.f32x4_store(b, out, 4)
+	simd.f32x4_store(c, out, 8)
+	simd.f32x4_store(d, out, 12)
+	simd.f32x4_store(e, out, 16)
+	simd.f32x4_store(f, out, 20)
+	simd.f32x4_store(g, out, 24)
+	simd.f32x4_store(h, out, 28)
+}
+
+// The same for columns that are not side by side.
+fn _tile_apart(x, weights: [f32], way: Way, at: int, out: [f32]) {
 	let step = way.column
 	var a = simd.f32x4(0.0, 0.0, 0.0, 0.0)
 	var b = a
@@ -83,8 +125,8 @@ fn _tile_wide(x, weights: [f32], way: Way, at: int, out: [f32]) {
 			var i = at+p*way.plane+l*way.line
 			for _ in 0..way.taps {
 				let k = simd.f32x4_load(weights, w)
-				let u = step==1 ? simd.f32x4_load(x, i) : simd.f32x4(x[i], x[i+step], x[i+2*step], x[i+3*step])
-				let v = step==1 ? simd.f32x4_load(x, i+4) : simd.f32x4(x[i+4*step], x[i+5*step], x[i+6*step], x[i+7*step])
+				let u = simd.f32x4(x[i], x[i+step], x[i+2*step], x[i+3*step])
+				let v = simd.f32x4(x[i+4*step], x[i+5*step], x[i+6*step], x[i+7*step])
 				a = a+u*k.a
 				b = b+v*k.a
 				c = c+u*k.b
@@ -128,7 +170,9 @@ impl Number for f32 {
 	fn above(a: f32) -> f32 = math.ceilf(a)
 	fn cut(a: f32) -> f32 = math.truncf(a)
 	fn nearest(a: f32) -> f32 = math.roundf(a)
-	fn tile(zero: f32, x, weights: [f32], way: Way, at: int, out: [f32]) = _tile_wide(x, weights, way, at, out)
+	fn tile(zero: f32, x, weights: [f32], way: Way, at: int, out: [f32]) {
+		if way.column==1 { _tile_wide(x, weights, way, at, out) } else { _tile_apart(x, weights, way, at, out) }
+	}
 }
 
 impl Number for f64 {
@@ -537,6 +581,9 @@ fn _conv[T: Number](s: Step[T], zero: T, from, to: int) {
 		let below = top<high ? max(above, min(i[7], (high-1-top)/i[13]+1)) : above
 		let at = _base(s, 0)+(g*group*high+top+above*i[13])*wide-i[12]
 		let way = Way { planes: group, lines: below-above, taps: i[8], plane: high*wide, line: i[13]*wide, tap: i[14], column: step, first: above*line_taps, skip: (i[7]-below+above)*line_taps }
+		// A window of one number: the planes are the taps.
+		let one = i[7]==1&&i[8]==1&&below>above
+		let inner = one ? Way { planes: 1, lines: 1, taps: group, plane: 0, line: 0, tap: high*wide, column: step, first: 0, skip: 0 } : way
 		var o = 0
 		while o<out_wide {
 			let edge = o<first||o>=last||last-first<8
@@ -545,7 +592,7 @@ fn _conv[T: Number](s: Step[T], zero: T, from, to: int) {
 			if edge {
 				_column(zero, x, weights, way, at+o*step, o*step-i[12], wide, sums)
 			} else {
-				tile(zero, x, weights, way, at+start*step, sums)
+				tile(zero, x, weights, inner, at+start*step, sums)
 			}
 			for j in 0..many { _finish(s, zero, mo+j, ((g*made+block*4+j)*out_high+oh)*out_wide, o, end, sums, j*8-start) }
 			o = end
@@ -598,7 +645,12 @@ fn _finish[T: Number](s: Step[T], zero: T, channel, out, first, last: int, sums:
 	let post_b = _f(s, zero, 3)
 	let to = s.slot[OUT]+out
 	let bias = s.i[16]!=0 ? _at(s, 2, channel) : zero
-	for o in first..last { s.a[to+o] = apply(s.i[17], s.i[16]!=0 ? sums[at+o]+bias : sums[at+o], zero, zero, post_a, post_b) }
+	let biased = s.i[16]!=0
+	if s.i[17]==20&&biased {
+		for o in first..last { s.a[to+o] = apply(20, sums[at+o]+bias, zero, zero, post_a, post_b) }
+	} else {
+		for o in first..last { s.a[to+o] = apply(s.i[17], biased ? sums[at+o]+bias : sums[at+o], zero, zero, post_a, post_b) }
+	}
 }
 
 // A convolution whose groups make one channel each. A part is a row of the result.
