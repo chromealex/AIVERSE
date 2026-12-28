@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "engine/fledge"
 OUT = SOURCE / "generated"
 LAYOUT = re.compile(r'^_Static_assert\((.*), "layout"\);$', re.M)
+QUICK = re.compile(r"^(\s*)if \((.*\btn_fits\(.*)\) \{$", re.M)
 FILES = re.compile(r'(const char tn_prog_files\[\] = \{)([ 0-9,]*)(\};)')
 
 
@@ -46,6 +47,15 @@ def without_local_paths(code):
     code, count = FILES.subn(clean, code)
     if count != 1:
         sys.exit("no table of source files found in the generated C: has the compiler changed?")
+    return code
+
+
+def with_likely_loops(code):
+    """A loop has a copy without checks of indexes behind one long condition. GCC takes a chain of a dozen tests for one that
+    hardly ever holds, and then makes no SIMD of the loop behind it. So the condition says that it holds."""
+    code, count = QUICK.subn(r"\1if (__builtin_expect_with_probability(\2, 1, 1.0)) {", code)
+    if not count:
+        sys.exit("no loops without checks found in the generated C: has the compiler changed?")
     return code
 
 
@@ -98,7 +108,8 @@ def make(compiler, folder):
     fledge(compiler, "build", "--release", "--lib", "static", "nemi_fdg.fdg",
            "-o", folder / "libnemi_fdg.a", "--emit-c", folder / "nemi_fdg.c")
     version = subprocess.run([compiler, "--version"], capture_output=True, text=True, check=True).stdout
-    wide, narrow = (without_local_paths((folder / name).read_text(encoding="utf-8")) for name in ("nemi_fdg.c", "nemi_fdg32.c"))
+    wide, narrow = (with_likely_loops(without_local_paths((folder / name).read_text(encoding="utf-8")))
+                    for name in ("nemi_fdg.c", "nemi_fdg32.c"))
     return {
         "nemi_fdg.c": portable(wide, narrow),
         "nemi_fdg.h": (folder / "nemi_fdg.h").read_text(encoding="utf-8"),

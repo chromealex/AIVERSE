@@ -4,3 +4,55 @@ Code: `sim`, `world`, `game`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| Heat and phases of matter | `heat.fdg` | `HeatField.cpp`, `HeatKernels.inl` |
+| Soft ground: tracks, slopes, falls of snow | `soft_ground.fdg` | `SoftGround.cpp`, `GroundKernels.inl` |
+| Soft bodies: jelly, rubber, clay | `soft_body.fdg` | `SoftBody.cpp` |
+| LIQUA: particles | `liquid.fdg` | the solver in `Liqua.h` |
+| LIQUA: lattice liquid with smoke | `liquid_lattice.fdg` | the steps in `LiquaLattice.h` |
+| LIQUA: water with FLIP and APIC | `liquid_flip.fdg` | the step in `LiquaFlip.h` |
+| LIQUA: surface for pictures | `liquid_mesh.fdg` | the marching cubes in `LiquaMesh.h` |
+| Cloth | `cloth.fdg` | the solver in `Cloth.cpp` |
+
+What is left of these files holds the memory of a field and calls the functions. Their `io` layouts did not change, so saved
+games open.
+
+## Measured
+
+Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old code of heat and of the ground chose AVX2 at run time.
+`Fixed` and `Float` are the two numbers of the simulation.
+
+| Work | Before | Now |
+| --- | --- | --- |
+| Heat, conduct, 96x32x96 cells | 0.95 ms, 1.16 ms with SSE2 | 1.85 ms |
+| Heat, settle, 96x32x96 cells | 1.23 ms | 1.3 ms |
+| Soft ground, one step, 512x512 cells | 0.27 ms, 0.59 ms with SSE2 | 0.81 ms |
+| Soft ground, one press of a foot | 9.6 us | 10.4 us |
+| Soft body of 10x10x10 cells, one tick | 6.1 ms | 7.2 ms |
+| 4000 liquid particles, one step | Fixed 12.9 ms, Float 6.3 ms | 13.1 ms, 7.1 ms |
+| Liquid on a lattice of 48x48x48, one step | Fixed 81 ms, Float 40 ms | 28 ms, 22.5 ms |
+| Smoke on the lattice, one step | Fixed 45 ms, Float 19 ms | 11 ms, 10 ms |
+| FLIP, 4096 particles, one step | Fixed 0.40 ms, Float 0.25 ms | 0.47 ms, 0.40 ms |
+| APIC, 4096 particles, one step | Fixed 1.57 ms, Float 1.11 ms | 2.30 ms, 1.88 ms |
+| Surface of 1000 particles on 33x33x29 samples | 178 to 257 ms | 7.7 to 11.3 ms |
+| Cloth of 24x24 cells, one tick | 0.37 ms | 0.375 ms |
+
+The temperature of one cell costs a call (0.1 us), so code that reads many takes `HeatField::temperatures()` once.
+
+The liquids work with both numbers of the simulation, `Fixed` and `FloatReal` (`real.fdg`); vectors are in `space.fdg`. Still C++: the
+search for neighbours of the particles, zones, the way to water bodies and floods (`LiquaZone.h`, `LiquaNereid.h`, `LiquaFlood.h`),
+scene data and components, as they stand on the ECS and on NEREID.
+
+## Differences
+
+- `HeatField` and `GroundField` have no choice of a SIMD backend any more: there is one code.
+- A soft body that is thrown stops 1 km from the corner of the field. The C++ ran over the end of its numbers there and could
+  loop for ever. Up to that place the numbers are the same.
+
+## Loops that become SIMD
+
+The C compiler makes SIMD of a Fledge loop when the bounds checks can leave it: the innermost `for x in a..b`, an index that is the
+loop variable plus something that does not change, the array in a local variable, the reads outside of `unchecked(...)` and only the
+arithmetic inside. `_exchange` in `heat.fdg` and `_move` in `soft_ground.fdg` are examples.
+
+A loop with several arrays has one long condition in the C, and GCC then takes the fast copy of the loop for a rare case and makes no
+SIMD of it. `tools/fledge/generate.py` marks these conditions as likely.
