@@ -63,11 +63,10 @@ inline bool checkHdrShaders(gfx::Device& device) {
             // without detail can still exceed a GL3.3 16-sampler limit.
             const std::string firstError=device.lastError();
             for(int tier=2; tier>=0 && !shader.valid(); --tier) {
-                const std::string defs="#define TERRAIN_TIER "+
-                    std::to_string(tier)+"\n#define TERRAIN_DETAIL 0\n";
-                vs=defs+source.vs;
-                fs=defs+source.fs;
-                msl=defs+source.msl;
+                const render::Program plain=game::terrainProgram({.tier=tier});
+                vs=plain.vertex;
+                fs=plain.fragment;
+                msl=plain.metal;
                 sd.glslVertex=vs.c_str();
                 sd.glslFragment=fs.c_str();
                 sd.msl=msl.c_str();

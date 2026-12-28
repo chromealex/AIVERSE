@@ -1,7 +1,9 @@
 // C functions of the parts that belong to core: navigation, spatial search, data, packs, roads.
 
 use real
+use road_net
 use road_paint
+use road_rows
 use road_shapes
 
 // RGBA of the tile of a material of the roads.
@@ -55,4 +57,26 @@ fn _turns[T: real.Real](which: int, a, b: [T]) -> [T] {
 
 @export(nemi_fdg_turns_float) fn turns_float(which: int, a, b: [real.Float]) -> [real.Float] {
 	return _turns(which, a, b)
+}
+
+// The shape of a network of roads as a row of numbers (road_rows.fdg); `issue` hears what is wrong with the network.
+@export(nemi_fdg_road_shape_of) fn road_shape_of(net: [real.Fix], kinds: [str], ground: fn(real.Fix, real.Fix) -> real.Fix, has_ground: bool, issue: fn(str)) -> [real.Fix] {
+	return road_rows.write_shape(road_net.build(road_rows.read_net(net, kinds, ground, has_ground, issue)), net[0])
+}
+
+@export(nemi_fdg_road_shape_of_float) fn road_shape_of_float(net: [real.Float], kinds: [str], ground: fn(real.Float, real.Float) -> real.Float, has_ground: bool, issue: fn(str)) -> [real.Float] {
+	return road_rows.write_shape(road_net.build(road_rows.read_net(net, kinds, ground, has_ground, issue)), net[0])
+}
+
+fn _silent(issue: str) {}
+
+// The cells of a map that a network covers on flat ground: road_rows.cover.
+@export(nemi_fdg_road_cells) fn road_cells(net: [real.Fix], kinds: [str], wide, high: int) -> [u8] {
+	let n = road_rows.read_net(net, kinds, (x, y) => x, false, _silent)
+	return road_rows.cover(n, road_net.build(n), wide, high)
+}
+
+@export(nemi_fdg_road_cells_float) fn road_cells_float(net: [real.Float], kinds: [str], wide, high: int) -> [u8] {
+	let n = road_rows.read_net(net, kinds, (x, y) => x, false, _silent)
+	return road_rows.cover(n, road_net.build(n), wide, high)
 }

@@ -270,9 +270,9 @@ Vec2 roadNormal(Vec2 t);                     // right of the tangent (z down the
 Vec2 roadBezier(Vec2 a, Vec2 c1, Vec2 c2, Vec2 b, Real t);
 Real roadBezierScalar(Real a, Real c1, Real c2, Real b, Real t);
 
-// Cells a network covers, for maps without road tiles: per cell 0 nothing, 1 carriageway, 2 sidewalk / shoulder,
+// Cells a network covers on flat ground, for maps without road tiles: per cell 0 nothing, 1 carriageway, 2 sidewalk / shoulder,
 // 3 junction. Bridge and tunnel spans are left out (the ground under them stays what it is).
-std::vector<uint8_t> rasterizeRoads(const RoadNetwork& n, const std::vector<RoadTypeDef>& types, const RoadGeometry& g, int w, int h);
+std::vector<uint8_t> rasterizeRoads(const RoadNetwork& n, const std::vector<RoadTypeDef>& types, int w, int h);
 
 // Bridge / tunnel decks of the network for the driving module (map "decks" format: id, width, path [x, z, metres]).
 // The geometry must have been built with the ground (absolute heights).
