@@ -122,6 +122,14 @@ FL_STATIC_ASSERT(offsetof(GroundArea, x0) == 0);
 FL_STATIC_ASSERT(offsetof(GroundArea, z0) == 4);
 FL_STATIC_ASSERT(offsetof(GroundArea, x1) == 8);
 FL_STATIC_ASSERT(offsetof(GroundArea, z1) == 12);
+typedef struct Stand { int32_t w; int32_t h; float root; float height; float lean; } Stand; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Stand) == 20);
+FL_STATIC_ASSERT(FL_ALIGNOF(Stand) == 4);
+FL_STATIC_ASSERT(offsetof(Stand, w) == 0);
+FL_STATIC_ASSERT(offsetof(Stand, h) == 4);
+FL_STATIC_ASSERT(offsetof(Stand, root) == 8);
+FL_STATIC_ASSERT(offsetof(Stand, height) == 12);
+FL_STATIC_ASSERT(offsetof(Stand, lean) == 16);
 #ifndef FL_TYPE_fl_arr_u8
 #define FL_TYPE_fl_arr_u8
 typedef struct { uint8_t *ptr; int64_t len; } fl_arr_u8;
@@ -239,6 +247,21 @@ GroundSpan nemi_editor_fdg_ground_span(int32_t w, int32_t h, fl_arr_i16 corners,
 fl_arr_f32 nemi_editor_fdg_ground_borders(int32_t w, int32_t h, fl_arr_i16 corners, fl_arr_i16 fine, fl_arr_i8 levels, float level, fl_arr_u8 regions, GroundArea area, bool on_ground, int32_t chosen);
 void nemi_editor_fdg_ground_cover(int32_t w, int32_t h, fl_arr_f32 at, fl_arr_f32 triangles);
 float nemi_editor_fdg_ground_top(int32_t w, int32_t h, fl_arr_f32 at, float x, float z, float other);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_plant_cutout(fl_arr_u8 px, int32_t w, fl_arr_u8 mask, int32_t x, int32_t y, int32_t to_w, int32_t to_h);
+void nemi_editor_fdg_plant_hide(fl_arr_u8 px, fl_arr_u8 mask);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_plant_normals(fl_arr_u8 px, int32_t w, int32_t h);
+void nemi_editor_fdg_plant_spread(fl_arr_u8 px, int32_t w, int32_t h, int32_t rows);
+int32_t nemi_editor_fdg_plant_root(fl_arr_u8 px, int32_t w, int32_t h, float *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_f32 nemi_editor_fdg_plant_cards(Stand s, fl_arr_f32 outline, int32_t planes, bool fan);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_int nemi_editor_fdg_plant_card_triangles(int32_t n, int32_t planes, bool fan);
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_plant_bloom(Stand s, fl_arr_u8 px, int32_t split, int32_t rows, int32_t sides, fl_arr_f32 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_int nemi_editor_fdg_plant_bloom_triangles(int32_t rows, int32_t sides);
 
 #ifdef __cplusplus
 }
