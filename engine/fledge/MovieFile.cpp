@@ -2,6 +2,7 @@
 #include "Call.h"
 #include "engine/video/Mp4.h"
 #include <algorithm>
+#include <memory>
 #include <utility>
 
 namespace nemi::video {
@@ -27,7 +28,7 @@ constexpr uint32_t name(const char (&s)[5]) {
     return uint32_t(uint8_t(s[0])) << 24 | uint32_t(uint8_t(s[1])) << 16 | uint32_t(uint8_t(s[2])) << 8 | uint32_t(uint8_t(s[3]));
 }
 
-bool put(ByteSink& to, const fl_arr_u8& bytes) { return to.write(bytes.ptr, size_t(bytes.len)); }
+constexpr size_t kHead = 116;   // HEAD: of the opening and of the contents, at most
 } // namespace
 
 int64_t Track::toMicroseconds(int64_t t) const { return scaled(t, 1000000, timescale); }
@@ -89,15 +90,23 @@ std::optional<Movie> readMovie(ByteSource& src, std::string* error) {
     const ThreadMemory memory;
     MovieHead head{};
     std::vector<MovieTrack> tracks(size_t(nemi_fdg_movie_most_tracks(all(moov))));
-    const auto samples = copiedAs<Sample>(nemi_fdg_movie_read(all(moov), int64_t(total), one(head), all(tracks)));
-    if (!head.good) return fail(text(nemi_fdg_movie_refusal(all(moov), int64_t(total))));
+    nemi_fdg_movie_read(all(moov), int64_t(total), one(head), all(tracks));
+    const auto refused = [&] { return fail(text(nemi_fdg_movie_refusal(all(moov), int64_t(total)))); };
+    if (!head.good) return refused();
     movie.timescale = head.timescale;
     movie.duration = uint64_t(head.duration);
-    auto next = samples.begin();
     static_assert(sizeof(Sample) == sizeof(MovieSample));
+    movie.tracks.resize(size_t(head.tracks));
+    for (int i = 0; i < head.tracks; ++i) {
+        auto& samples = movie.tracks[size_t(i)].samples;
+        samples.resize(size_t(tracks[size_t(i)].samples));
+        const int count = nemi_fdg_movie_samples(all(moov), int64_t(total), i, all(samples));
+        if (count < 0) return refused();
+        samples.resize(size_t(count));
+    }
     for (int i = 0; i < head.tracks; ++i) {
         const auto& from = tracks[size_t(i)];
-        Track t;
+        Track& t = movie.tracks[size_t(i)];
         t.id = from.id;
         t.kind = TrackKind(from.kind);
         t.codec = Codec(from.codec);
@@ -112,9 +121,6 @@ std::optional<Movie> readMovie(ByteSource& src, std::string* error) {
         t.channels = from.channels;
         t.bitsPerSample = from.bits;
         t.codecConfig.assign(moov.begin() + from.config, moov.begin() + from.config + from.config_size);
-        t.samples.assign(next, next + from.samples);
-        next += from.samples;
-        movie.tracks.push_back(std::move(t));
     }
     return movie;
 }
@@ -138,10 +144,10 @@ bool MovieWriter::begin(ByteSink& sink, Brand brand) {
     *this = MovieWriter{};
     sink_ = &sink;
     brand_ = brand;
-    const ThreadMemory memory;
-    const auto head = nemi_fdg_movie_opening(brand == Brand::QuickTime);
-    mdatStart_ = sink.position() + uint64_t(head.len) - 16;   // its 64-bit size is patched in finish()
-    if (!put(sink, head)) return fail("write error");
+    uint8_t head[kHead];
+    const auto size = nemi_fdg_movie_opening(brand == Brand::QuickTime, items(std::span(head)));
+    mdatStart_ = sink.position() + uint64_t(size) - 16;   // its 64-bit size is patched in finish()
+    if (!sink.write(head, size_t(size))) return fail("write error");
     started_ = true;
     return true;
 }
@@ -154,7 +160,7 @@ uint32_t MovieWriter::add(Info info, const std::vector<uint8_t>& config) {
         if (!why.empty()) return fail(why);
     }
     for (const auto& t : tracks_)
-        if (!t.chunkOffsets.empty()) return fail("add tracks before samples");
+        if (!t.samples.empty()) return fail("add tracks before samples");
     Out t;
     t.info = info;
     t.config = config;
@@ -188,25 +194,19 @@ bool MovieWriter::writeSample(uint32_t track, std::span<const uint8_t> data, int
     if (track == 0 || track > tracks_.size()) return fail("unknown track");
     if (data.empty() || data.size() > 0xffffffffu) return fail("empty or oversized sample");
     Out& t = tracks_[track - 1];
-    {
-        const ThreadMemory memory;
-        const auto why = text(nemi_fdg_movie_sample_refused(one(t.info), t.chunkSamples.empty(), int64_t(data.size()), dts, duration));
-        if (!why.empty()) return fail(why);
-    }
     const bool pcm = isPcm(t.info.codec);
+    if (const int why = nemi_fdg_movie_sample_refused(pcm ? t.info.channels * 2 : 0, t.info.next, t.samples.empty(), int64_t(data.size()), dts, duration)) {
+        const ThreadMemory memory;
+        return fail(text(nemi_fdg_movie_sample_refusal(why)));
+    }
     if (pcm) duration = uint32_t(data.size() / (size_t(t.info.channels) * 2));
-    else if (dts > t.info.next) t.durations.back() += uint32_t(dts - t.info.next);   // a gap lengthens the previous sample
+    else if (dts > t.info.next) t.samples.back().duration += uint32_t(dts - t.info.next);   // a gap lengthens the previous sample
     const uint64_t at = sink_->position();
     if (!sink_->write(data.data(), data.size())) return fail("write error");
-    t.chunkOffsets.push_back(at);
-    t.chunkSamples.push_back(pcm ? duration : 1);
+    t.samples.push_back({at, uint32_t(data.size()), duration, pcm ? 0 : ctsOffset, sync});
     if (!pcm) {
-        t.sizes.push_back(uint32_t(data.size()));
-        t.durations.push_back(duration);
-        t.cts.push_back(ctsOffset);
         if (ctsOffset) t.info.anyCts = true;
-        if (sync) t.syncs.push_back(uint32_t(t.sizes.size()));
-        else t.info.allSync = false;
+        if (!sync) t.info.allSync = false;
     }
     t.info.next = dts + duration;
     return true;
@@ -220,16 +220,20 @@ bool MovieWriter::finish() {
     for (int i = 0; i < 8; ++i) size[i] = uint8_t(mdatSize >> (56 - 8 * i));
     if (!sink_->patch(mdatStart_ + 8, size, 8)) return fail("cannot patch mdat size");
     const ThreadMemory memory;
-    std::vector<uint8_t> boxes;
     int64_t time = 0;
+    size_t room = kHead, written = 0;
+    for (const auto& t : tracks_)
+        room += size_t(nemi_fdg_movie_track_room(int32_t(t.config.size()), int32_t(t.samples.size())));
+    const auto boxes = std::make_unique_for_overwrite<uint8_t[]>(room);   // the head, then the tracks
     for (size_t i = 0; i < tracks_.size(); ++i) {
         auto& t = tracks_[i];
-        time = std::max(time, nemi_fdg_movie_shown(one(t.info), all(t.durations), all(t.chunkSamples)));
-        const auto box = nemi_fdg_movie_track(one(t.info), int32_t(i + 1), all(t.config), all(t.sizes), all(t.durations), all(t.cts), all(t.syncs),
-                                              all(t.chunkOffsets), all(t.chunkSamples), brand_ == Brand::QuickTime, forceCo64_);
-        boxes.insert(boxes.end(), box.ptr, box.ptr + box.len);
+        time = std::max(time, nemi_fdg_movie_shown(one(t.info), all(t.samples)));
+        const std::span rest(boxes.get() + kHead + written, std::min(room - kHead - written, kMost));
+        written += size_t(nemi_fdg_movie_track(one(t.info), int32_t(i + 1), all(t.config), all(t.samples),
+                                              brand_ == Brand::QuickTime, forceCo64_, items(rest)));
     }
-    if (!put(*sink_, nemi_fdg_movie_contents(all(boxes), int32_t(tracks_.size()), time))) return fail("write error");
+    nemi_fdg_movie_contents(int64_t(written), int32_t(tracks_.size()), time, items(std::span(boxes.get(), kHead)));
+    if (!sink_->write(boxes.get(), kHead + written)) return fail("write error");
     finished_ = true;
     return true;
 }

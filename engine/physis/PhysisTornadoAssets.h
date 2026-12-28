@@ -336,23 +336,19 @@ inline std::vector<AuthoredIgnition> parseIgnitions(const Json& physisBlock,
 inline std::uint32_t applyIgnition(World& world, const AuthoredIgnition& g) {
     const auto* state = world.resourceConst<State>();
     if (!state || !world.resourceConst<DisasterState>()) return 0;
-    const auto cs = std::int64_t(state->settings.cellSizeMeters);
+    using namespace tornado_detail;
+    const auto grid = gridOf(*state);
+    Vec3 place = g.center;
+    Lists l;
+    l.storm = numbersIn<3>(place);
+    const auto box = Rules::window(l, g.radiusMeters, grid);
+    std::vector<std::uint8_t> lit(box.cells());
+    Rules::circle(l, g.radiusMeters, grid[4], box, lit);
     std::uint32_t n = 0;
-    const Entity centre = cellAtPosition(world, g.center);
-    const std::int64_t x0 = floorDiv((g.center.x - g.radiusMeters).floorInt(), cs);
-    const std::int64_t x1 = floorDiv((g.center.x + g.radiusMeters).floorInt(), cs);
-    const std::int64_t z0 = floorDiv((g.center.z - g.radiusMeters).floorInt(), cs);
-    const std::int64_t z1 = floorDiv((g.center.z + g.radiusMeters).floorInt(), cs);
-    if (x1 - x0 > 1024 || z1 - z0 > 1024) return 0;
-    for (std::int64_t gz = z0; gz <= z1; ++gz)
-        for (std::int64_t gx = x0; gx <= x1; ++gx) {
-            const Entity e = cellAt(world, std::int32_t(gx), std::int32_t(gz));
-            if (e == kNullEntity) continue;
-            const Vec3 mid{Real::fromInt(gx * cs) + Real::fromRatio(cs, 2), Real{},
-                           Real::fromInt(gz * cs) + Real::fromRatio(cs, 2)};
-            if (e != centre && tornado_detail::horizontalDistance(mid, g.center) > g.radiusMeters) continue;
-            if (ignite(world, std::int32_t(gx), std::int32_t(gz), g.strength)) ++n;
-        }
+    std::size_t i = 0;
+    for (std::int32_t z = box.at[1]; z <= box.at[3]; ++z)
+        for (std::int32_t x = box.at[0]; x <= box.at[2]; ++x)
+            if (lit[i++] && ignite(world, x, z, g.strength)) ++n;
     return n;
 }
 
