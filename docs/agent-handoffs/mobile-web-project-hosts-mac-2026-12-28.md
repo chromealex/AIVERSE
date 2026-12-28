@@ -87,8 +87,4 @@ quality Low and do not use the adaptive quality of `apps/client` (`GameClient.cp
 
 ## Next step
 
-<<<<<<< HEAD
-Play the games on a real iPhone and fps_arena on an Android phone, measure frame time.
-=======
 Play the games on a real iPhone. Find which shading makes a pixel this expensive on a weak GPU, racing first.
->>>>>>> origin/claude/mobile-web-hosts-mac
