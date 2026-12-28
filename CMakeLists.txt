@@ -1608,7 +1608,7 @@ add_library(nemi_video_runtime STATIC engine/video/VideoSystem.cpp)
 target_link_libraries(nemi_video_runtime PUBLIC nemi_video nemi_audio)
 
 # Particles: CPU simulation + RHI rendering (presentation only), and the RTS event bridge.
-add_library(nemi_fx STATIC engine/fx/FxEffect.cpp engine/fx/ParticleSystem.cpp engine/fx/FxEmit.cpp engine/fx/FxRender.cpp)
+add_library(nemi_fx STATIC engine/fx/FxEffect.cpp engine/fx/ParticleSystem.cpp engine/fx/FxRender.cpp)
 # Metal compute subset + portable CPU fallback (opt-in SpectraFX v1).
 target_sources(nemi_fx PRIVATE engine/fx/SpectraGpuParticles.cpp)
 target_sources(nemi_fx PRIVATE engine/fx/SpectraGraphRuntime.cpp)
@@ -1693,15 +1693,14 @@ target_link_libraries(nemi_models PUBLIC nemi_engine nemi_pack nemi_materials PR
 
 # Gaussian splat scenes (docs/splats.md): scan importers including glTF and the
 # SplatCloud data model. Presentation only; no dependency on nemi_models or ECS.
-add_library(nemi_splat STATIC engine/render/splat/SplatImport.cpp engine/render/splat/SplatSpz.cpp
-    engine/render/splat/SplatAspl.cpp engine/render/splat/SplatGltf.cpp)
+add_library(nemi_splat STATIC engine/render/splat/SplatImport.cpp)
 add_library(NEMI::splat ALIAS nemi_splat)
 target_include_directories(nemi_splat PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(nemi_splat PUBLIC cxx_std_20)
-target_link_libraries(nemi_splat PRIVATE nemi_fledge nemi_engine)  # Json for glTF
+target_link_libraries(nemi_splat PRIVATE nemi_fledge)  # the readers
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_splat_import_tests tests/render/splat_import.cpp)
-    target_link_libraries(nemi_splat_import_tests PRIVATE nemi_splat)
+    target_link_libraries(nemi_splat_import_tests PRIVATE nemi_splat nemi_engine)
     add_test(NAME splat_import COMMAND nemi_splat_import_tests)
     set_tests_properties(splat_import PROPERTIES LABELS "SPLAT;Renderer3D;CPU")
     add_executable(nemi_splat_project_tests tests/render/splat_project.cpp)
@@ -2706,9 +2705,8 @@ if(NEMI_VULKAN)
         add_subdirectory(third_party/spirv-tools EXCLUDE_FROM_ALL)
     endif()
     add_subdirectory(third_party/glslang)
-    add_library(nemi_gfx_vulkan STATIC engine/gfx/vulkan/VkApi.cpp engine/gfx/vulkan/VkShaderCompiler.cpp engine/gfx/vulkan/VkSurface.cpp
-        engine/gfx/vulkan/GfxVulkan.cpp engine/gfx/vulkan/VkResources.cpp engine/gfx/vulkan/VkDraw.cpp
-        engine/gfx/vulkan/VkCompute.cpp engine/gfx/vulkan/VkRayTracing.cpp engine/gfx/vulkan/VkTextureTable.cpp)
+    add_library(nemi_gfx_vulkan STATIC engine/gfx/fledge/VulkanDevice.cpp engine/gfx/vulkan/VkShaderCompiler.cpp)
+    nemi_fledge_add_gfx(nemi_gfx_vulkan)
     target_include_directories(nemi_gfx_vulkan PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/third_party/vulkan/include)
     target_compile_definitions(nemi_gfx_vulkan PUBLIC NEMI_WITH_VULKAN=1)
     target_link_libraries(nemi_gfx_vulkan PRIVATE nemi_glslang nemi_fledge PUBLIC ${CMAKE_DL_LIBS})
@@ -2754,6 +2752,10 @@ if(NEMI_VULKAN)
         add_executable(nemi_vulkan_tests tests/render/vulkan_tests.cpp)
         target_link_libraries(nemi_vulkan_tests PRIVATE nemi_gfx_vulkan)
         add_test(NAME vulkan_backend COMMAND nemi_vulkan_tests)
+        add_executable(nemi_fledge_gfx_vulkan_tests tests/fledge/gfx_vulkan.cpp)
+        target_link_libraries(nemi_fledge_gfx_vulkan_tests PRIVATE nemi_gfx_vulkan)
+        add_test(NAME fledge_gfx_vulkan COMMAND nemi_fledge_gfx_vulkan_tests)
+        set_tests_properties(fledge_gfx_vulkan PROPERTIES SKIP_RETURN_CODE 77 LABELS "Render")
         # Ray tracing stage 0/1: real VK_KHR_ray_query (lavapipe in CI/dev), SKIP 77 without it.
         add_executable(nemi_rt_vulkan_accel_tests tests/render/rt_vulkan_accel.cpp engine/render/RtScene.cpp)
         target_link_libraries(nemi_rt_vulkan_accel_tests PRIVATE nemi_gfx_vulkan)
@@ -10375,10 +10377,6 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_include_directories(nemi_texture_graph_group_profile_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_texture_graph_group_profile_tests PRIVATE cxx_std_20)
     add_test(NAME texture_graph_group_profile COMMAND nemi_texture_graph_group_profile_tests)
-    add_executable(nemi_vulkan_scope_timing_tests tests/render/vulkan_scope_timing.cpp)
-    target_include_directories(nemi_vulkan_scope_timing_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_compile_features(nemi_vulkan_scope_timing_tests PRIVATE cxx_std_20)
-    add_test(NAME vulkan_scope_timing COMMAND nemi_vulkan_scope_timing_tests)
     add_executable(nemi_texture_graph_request_queue_tests tests/render/texture_graph_request_queue.cpp)
     target_include_directories(nemi_texture_graph_request_queue_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_texture_graph_request_queue_tests PRIVATE cxx_std_20)

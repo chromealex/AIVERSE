@@ -309,31 +309,46 @@ using fledge::detail::BunkerWarsMemory;
 using fledge::detail::copiedAs;
 using fledge::detail::value;
 
+static thread_local std::unique_ptr<BwRows> spareRows;   // the lists of the last context, for the next one to fill again
+
 BwAI::Ctx::Ctx(Simulation& s, GameCore& mod, BwAI& bot, const BwAIConfig& c, const BwProfile& p, Real d)
     : sim(s), m(mod), R(mod.rules()), ai(bot), cfg(c), prof(p), dt(d) {}
-BwAI::Ctx::~Ctx() = default;
+BwAI::Ctx::~Ctx() { if (rows_) spareRows = std::move(rows_); }
 
-const BwRows& BwAI::Ctx::rows() {
+BwRows& BwAI::Ctx::rowsToFill() {
     const BwWorld& W = world();
     if (!rows_) {   // what stays as it is for the whole think
-        rows_ = std::make_unique<BwRows>();
+        rows_ = spareRows ? std::move(spareRows) : std::make_unique<BwRows>();
         BwRows& r = *rows_;
+        r.guns.clear();
+        r.sides.clear();
+        r.marches.clear();
+        r.units.clear();
+        r.firstUnit.clear();
         size_t slots = 1;
         for (auto& p : sim.players()) slots = std::max<size_t>(slots, size_t(p.slot) + 1);
         r.scene = {W.time, W.rowDistance, W.releaseRate, W.rows, int32_t(slots), me(), 0};
-        for (const BwPoint& p : W.pts) r.guns.push_back({p.pos.x, p.pos.z, p.towerRange, p.towerCooldown, p.tower, 0});
-        r.sides.reserve(W.players.size());
-        for (const BwPlayer& p : W.players)
+        for (const BwPoint& p : W.pts) r.guns.push_back({p.pos.x, p.pos.y, p.pos.z, p.towerRange, p.towerCooldown, p.tower, 0});
+        size_t sides = slots;   // W.players has 256
+        for (const BwPoint& p : W.pts) sides = std::max<size_t>(sides, size_t(p.owner) + 1);
+        for (const BwGroup& g : W.groups) sides = std::max<size_t>(sides, size_t(g.owner) + 1);
+        r.sides.reserve(sides);
+        for (size_t i = 0; i < std::min(sides, W.players.size()); ++i) {
+            const BwPlayer& p = W.players[i];
             r.sides.push_back({p.damage, p.speed, p.morale, p.alive, p.neutral, p.team, p.units, p.maxUnits, p.smithy, p.moraleLevel, p.unitType});
+        }
+        r.marches.reserve(W.groups.size());
         for (const BwGroup& g : W.groups)
             r.marches.push_back({g.minDist, g.maxDist, g.routeLen, int32_t(g.id), g.owner, g.from, g.to, g.count, g.pending, g.fake, 0});
         r.allied.resize(slots * slots);
-        for (size_t a = 0; a < slots; ++a)
-            for (size_t b = 0; b < slots; ++b) r.allied[a * slots + b] = ally(uint8_t(a), uint8_t(b));
-        r.spots.reserve(W.pts.size());
-        r.plans.reserve(W.pts.size());
+        for (size_t a = 0; a < slots; ++a)   // as ally()
+            for (size_t b = 0; b <= a; ++b) {
+                const BwPlayer &one = W.players[a], &other = W.players[b];
+                r.allied[a * slots + b] = r.allied[b * slots + a] = a == b || (b != 0 && a != kHostileNeutral && !one.neutral && !other.neutral && one.team == other.team);
+            }
     }
-    // the player's own commands change these
+    if (rowsNow_) return *rows_;
+    rowsNow_ = true;
     rows_->spots.clear();
     rows_->plans.clear();
     constexpr size_t house = size_t(BwRole::House), tower = size_t(BwRole::Tower), smithy = size_t(BwRole::Smithy);
@@ -415,12 +430,13 @@ void BwAI::Ctx::send(int from, int to, int units) {
     BwWorld& W = world();
     if (units <= 0 || from == to || from < 0 || to < 0) return;
     if (!prof.canMoveInBlizzard && blizzard()) return;
-    BwImpl::prepareToSend(*this, from, to, units);
+    BwImpl::prepareToSend(*this, from, to);
     BwPoint& s = W.pts[size_t(from)];
     Command cmd; cmd.type = kCmdSend; cmd.units = {s.e}; cmd.target = W.pts[size_t(to)].e; cmd.param = -int64_t(units);
     const uint32_t at = submit(cmd);
     ai.pending_.push_back({s.e, units, at, false});
     s.value = std::max(0, s.value - units);
+    rowsNow_ = false;
 }
 
 void BwAI::Ctx::sendPercent(int from, int to, Real percent) {
@@ -434,6 +450,7 @@ void BwAI::Ctx::sendPercent(int from, int to, Real percent) {
     const uint32_t at = submit(cmd);
     ai.pending_.push_back({s.e, n, at, false});
     s.value = std::max(0, s.value - n);
+    rowsNow_ = false;
 }
 
 void BwAI::Ctx::upgrade(int point, int type) {
@@ -446,6 +463,7 @@ void BwAI::Ctx::upgrade(int point, int type) {
     ai.pending_.push_back({p.e, cost, at, true});
     p.value = std::max(0, p.value - cost);
     p.upgrading = true;
+    rowsNow_ = false;
 }
 
 bool BwAI::Ctx::cast(int ability, Vec3 point, Entity target) {

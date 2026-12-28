@@ -79,6 +79,16 @@ target_compile_features(nemi_build_fledge PUBLIC cxx_std_20)
 target_link_libraries(nemi_build_fledge PUBLIC Threads::Threads)
 nemi_fledge_add_c(nemi_build_fledge nemi_build_fdg ${NEMI_FLEDGE_ROOT}/tools/nemibuild/fledge/generated/nemi_build_fdg.c)
 
+# Graphics backends (engine/gfx/fledge): only for programs with that backend, which add its C++ side themselves. The Vulkan of
+# Fledge has no 32-bit form.
+function(nemi_fledge_add_gfx target)
+    target_include_directories(${target} PUBLIC ${NEMI_FLEDGE_ROOT})
+    target_link_libraries(${target} PUBLIC Threads::Threads)
+    if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+        nemi_fledge_add_c(${target} nemi_gfx_fdg ${NEMI_FLEDGE_ROOT}/engine/gfx/fledge/generated/nemi_gfx_fdg.c)
+    endif()
+endfunction()
+
 # The view scripts of games in Fledge (docs/fledge/clients.md): nemi_scripts, for engine/view/game/GameViewScript.cpp.
 set(NEMI_SCRIPTS_DIR ${NEMI_FLEDGE_ROOT}/engine/fledge/scripts/generated CACHE PATH
     "What tools/fledge/scripts.py made: the view scripts that this build has")

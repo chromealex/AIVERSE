@@ -1,5 +1,5 @@
-// Internal state of ParticleSystem (engine/fx only): shared by ParticleSystem.cpp (API, simulation),
-// FxEmit.cpp (spawning, shapes), FxRender.cpp (quads, trails, ribbons, meshes).
+// Internal state of ParticleSystem (engine/fx only): shared by ParticleSystem.cpp (API) and FxRender.cpp (quads, trails, ribbons,
+// meshes). The particles themselves live in engine/fledge/Particles.h.
 #pragma once
 #include <algorithm>
 #include <array>
@@ -11,6 +11,7 @@
 #include "ParticleSystem.h"
 #include "FxSpawnBasis.h"
 #include "SpectraParticleProgram.h"
+#include "engine/fledge/Particles.h"
 
 namespace nemi::fx {
 
@@ -23,10 +24,7 @@ constexpr float kPi = 3.14159265358979f;
 constexpr float kDeg = kPi / 180.0f;
 constexpr int kLut = 32;                     // colour / size curve samples
 constexpr uint32_t kQuadsPerDraw = 16384;    // 16-bit indices: 65536 vertices
-constexpr int kMaxInstances = 2048;
-constexpr int kTrailPts = 9;                 // stored trail points per particle (high tier draws all, medium every other)
-constexpr int kMaxSubDepth = 3;              // sub-emitters of sub-emitters of ...: recursion stops here
-constexpr size_t kMaxPendingSubs = 256;      // sub-effects started per frame at most
+constexpr int kTrailPts = fledge::kTrailPoints;   // stored trail points per particle (high tier draws all, medium every other)
 
 struct Vertex { float3 pos; float uv[2]; uint32_t rgba; float4 graphData{}; };
 static_assert(sizeof(Vertex) == 40, "particle graph attributes follow the original 24-byte vertex");
@@ -37,20 +35,6 @@ inline uint32_t packColor(float4 c) {
 }
 inline float aces(float x) { return std::clamp((x * (2.51f * x + 0.03f)) / (x * (2.43f * x + 0.59f) + 0.14f), 0.0f, 1.0f); }
 
-// Small, fast, deterministic per system (visual only).
-struct Rng {
-    uint32_t s = 0x9E3779B9u;
-    uint32_t next() { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return s; }
-    float unit() { return float(next() >> 8) * (1.0f / 16777216.0f); }      // [0, 1)
-    float range(const FxRange& r) { return r.min + (r.max - r.min) * unit(); }
-    // a value at time t (curves) or a random value of the range (one draw, like range())
-    float value(const FxRange& r, float t) { return r.curved() ? r.at(t, unit()) : range(r); }
-    int roundCount(float x) { int n = int(x); return n + (unit() < x - float(n) ? 1 : 0); }
-    float3 unitVector() {
-        float z = unit() * 2 - 1, a = unit() * 2 * kPi, rr = std::sqrt(std::max(0.0f, 1 - z * z));
-        return {rr * std::cos(a), z, rr * std::sin(a)};
-    }
-};
 // Stable random per particle and purpose (over-lifetime curves: one random for the whole life).
 inline float prand(uint32_t uid, uint32_t salt) {
     uint32_t h = uid * 2654435761u ^ (salt * 0x85ebca6bu + 0x9e3779b9u);
@@ -128,12 +112,6 @@ struct Mat3 {
         return m;
     }
 };
-// Rotate v around a unit axis by angle (radians).
-inline float3 rotateAxis(float3 v, float3 axis, float a) {
-    const float c = std::cos(a), s = std::sin(a);
-    return v * c + render::cross(axis, v) * s + axis * (render::dot(axis, v) * (1 - c));
-}
-
 } // namespace detail
 
 using namespace detail;
@@ -144,7 +122,7 @@ struct ParticleSystem::Impl {
         std::vector<float3> pos, nrm;
         std::vector<float2> uv;
         std::vector<uint32_t> idx;
-        std::vector<float> area;        // cumulative triangle areas (shape: emit from triangles)
+        std::vector<float> area;        // triangle areas, each with all before it (shape: emit from triangles)
         float radius = 0.5f;            // bounding radius (culling, extent)
         bool valid = false;
     };
@@ -156,24 +134,19 @@ struct ParticleSystem::Impl {
         int frames = 1;
         float du = 1, dv = 1;          // one flipbook cell in UV
         float insetU = 0, insetV = 0;  // signed half texel within subdivided axes
-        // optional modules (FxEffect.h); `modules` false keeps the original per-particle path
-        bool modules = false;
-        spectra::program::Program particleProgram;
         // Four typed shader-graph vertex channels; defaults preserve
         // legacy (age, lifetime, deterministic random, zero).
         // Values: 0..3 builtins, 4..11 customAttributes, 12..19 instance params.
         std::array<uint8_t,4> graphInputSources{0,1,2,3};
-        ColorLut startLut, startMinLut, colorSpeed, trailColor, trailLife, colorMinLut;
-        ScalarLut sizeSpeed, trailWidth, sizeMinLut, sizeYLut, sizeZLut, spinSpeed, lightRadius, lightIntensity, noiseRemap;
+        ColorLut colorSpeed, trailColor, trailLife, colorMinLut;
+        ScalarLut sizeSpeed, trailWidth, sizeMinLut, sizeYLut, sizeZLut, lightRadius, lightIntensity;
         FxTexture trailTex;
         uint16_t trailBatch = 0;
         std::array<int, kMaxSubEmitters> subIds;   // -2: not looked up yet, -1: missing
-        Mat3 shapeRot;
         int shapeMesh = -1;
         std::vector<int> meshIds;                  // mesh particles (indices into Impl::meshes)
         std::vector<FxTexture> spriteTex;          // "sprites" flipbook
         std::vector<uint16_t> spriteBatch;
-        bool anim = false;                         // velocity not integrated (velocityOverLife, orbital, inherit current)
         EmitterRT() { subIds.fill(-2); }
     };
     struct EffectRT {
@@ -183,78 +156,9 @@ struct ParticleSystem::Impl {
         uint64_t appearancePublication=0,appearanceVersion=1;
         EffectDef def;
         std::vector<EmitterRT> em;
-        bool looping = false;
-        float emitEnd = 0;             // last time any emitter creates particles
-        float extent = 1;              // rough radius reached by its particles (culling)
     };
-    struct Instance {
-        uint16_t gen = 1;
-        uint64_t telemetrySerial=0; // owner-local non-reused instance identity
-        bool used = false, stopped = false, finishing = false;
-        bool emitting = true;          // false: done emitting; the slot lives on while it has particles
-        int effect = -1;
-        float3 pos, prev, dir{0, 1, 0};
-        float scale = 1;
-        float4 tint{1, 1, 1, 1};
-        // Changeable per-instance scalar uniforms for the visual particle VM.
-        std::array<float,8> programParams{};
-        float time = 0;
-        std::array<float, kMaxEmitters> accum{};
-        std::array<bool, kMaxEmitters> burstDone{};
-        std::array<uint16_t, kMaxEmitters> alive{};   // live particles per emitter ("maxParticles")
-        std::array<float, kMaxEmitters> delay{};      // start delay chosen for this play
-        std::array<float, kMaxEmitters> arcPhase{};   // "arcMode" loop / pingpong
-        uint32_t live = 0;                             // live particles of every emitter
-        float3 delta{0, 0, 0};                         // moved this frame ("space": "local")
-        float3 vel{0, 0, 0};                           // velocity from move() ("inheritVelocity", "lifeBySpeed")
-        uint8_t depth = 0;                             // sub-emitter nesting
-        // sub-emitter inheritance
-        float sizeMul = 1, rotAdd = 0, lifeMul = 1, timeScale = 1;
-        // toWorld basis of the play direction (effect space -> world)
-        float3 bt{0, 0, 1}, bb{1, 0, 0};
-        float3 toWorld(float3 v) const { return bt * v.x + dir * v.y + bb * v.z; }
-        void setDir(float3 d) { dir = d; basisFrom(dir, bt, bb); }
-    };
-    struct Particle {
-        float3 pos, vel;
-        std::array<float,8> customAttributes{}; // writable, per-particle
-        std::array<float,8> programParams{};    // read-only VM instance snapshot
-        float age, invLife;
-        float size, rot, spin, scale;
-        float4 tint;
-        uint16_t effect, emitter, batch;
-        uint32_t owner;                // handle id (kill)
-        float3 addVel{0, 0, 0};        // "velocity" in world space
-        float aspect = 1;
-        uint32_t uid = 0;
-        int32_t trail = -1;            // index into trails
-        uint8_t frame0 = 0;
-        uint8_t depth = 0;             // sub-emitter nesting of its effect (outlives the instance)
-        bool child = false;            // has a birth sub-effect following it
-        // the rest of Unity's modules
-        float3 vtot{0, 0, 0};          // velocity used for drawing / by-speed modules (base + animated)
-        float3 dir0{0, 1, 0};          // initial direction ("alignToDirection")
-        float depthK = 1;              // size z / size x (meshes)
-        float rotX = 0, rotY = 0;      // radians (meshes)
-        float grav = 1;                // "gravityScale"
-        float nsize = 1;               // noise size factor
-        uint8_t mesh = 0, row = 0;
-        uint8_t flags = 0;             // 1 flip U, 2 flip V, 4 inside a trigger volume, 8 inside known, 16 align to direction, 32 mirrored rotation
-    };
-    struct Trail {
-        std::array<float3, kTrailPts> p;
-        std::array<float, kTrailPts> t;
-        int head = 0, count = 0;
-        float time = 0.3f;             // seconds a point lives (per particle: "lifeFraction")
-        const float3& at(int j) const { return p[size_t((head - j + kTrailPts) % kTrailPts)]; }   // 0 = newest
-        float timeAt(int j) const { return t[size_t((head - j + kTrailPts) % kTrailPts)]; }
-    };
-    // A trail whose particle died ("dieWithParticles": false): fades out on its own.
-    struct Orphan { int32_t trail; uint16_t effect, emitter; float scale, headSize; float4 base; };
-    struct SubSpawn {
-        uint16_t effect, emitter; uint8_t sub, depth; float3 pos, dir; float scale; float4 tint; uint32_t uid;
-        float sizeMul, rotAdd, lifeMul, timeScale;
-    };
+    using Particle = fledge::Particle;
+    using Trail = fledge::ParticleTrail;
     enum RecKind : uint8_t { Quad, TrailSeg, RibbonSeg, OrphanSeg, MeshPart };
     struct Rec {
         uint32_t idx; float w, size; uint16_t batch; int16_t seg = -1;
@@ -275,9 +179,8 @@ struct ParticleSystem::Impl {
     std::vector<Batch> batches;
     std::vector<EffectRT> effects;
     std::unordered_map<std::string, int> byName;
-    std::vector<Instance> instances;
-    std::vector<int> freeInstances;
-    std::vector<Particle> particles;
+    fledge::Particles particles;
+    std::vector<uint64_t> serials;     // of the plays: never used twice (telemetry)
     std::vector<Rec> recs;
     std::vector<Vertex> verts, meshVerts;
     // Runs from the MOST RECENT render() only; reuse that exact vertex buffer
@@ -295,26 +198,14 @@ struct ParticleSystem::Impl {
     gfx::PipelineHandle displayQuadPipe,displayMeshPipe;
     gfx::ShaderHandle reactiveShader;
     gfx::PipelineHandle reactiveQuadPipe, reactiveMeshPipe;
-    Rng rng;
     QualityLimits limits = limitsFor(FxQuality::Medium);
     FxQuality quality = FxQuality::Medium;
-    std::vector<Trail> trails;
-    std::vector<int32_t> freeTrails;
-    std::vector<Orphan> orphans;
-    std::vector<SubSpawn> pending;
-    std::unordered_map<uint32_t, FxHandle> children;   // particle uid -> its birth sub-effect
-    std::function<float(float, float)> ground;
     std::shared_ptr<const SceneCollisionRegistry> sceneCollision;
     uint32_t sceneCollisionBudget=8192;
     SceneCollisionStats sceneCollisionStats{};
-    std::function<float3(float3)> upFn;        // curved worlds (setUpFunction)
-    std::function<float(float3)> altFn;        // curved worlds (setAltitudeFunction)
     bool haveSpace = false;                    // setViewSpace
     mat4 space;
-    float3 wind{0, 0, 0};
     float3 lightDir = render::normalize(float3{0.55f, 1.0f, 0.35f});
-    uint32_t nextUid = 0;
-    float clock = 0;
 
     // view
     bool haveView = false;
@@ -326,26 +217,10 @@ struct ParticleSystem::Impl {
     int fbW = 1, fbH = 1;
 
     // ---- lookups
-    Instance* inst(uint32_t id) {
-        if (!id) return nullptr;
-        size_t slot = (id & 0xffff) - 1;
-        if (slot >= instances.size()) return nullptr;
-        auto& in = instances[slot];
-        return in.used && in.gen == uint16_t(id >> 16) ? &in : nullptr;
-    }
-    const EmitterDef& defOf(const Particle& p) const { return effects[p.effect].def.emitters[p.emitter]; }
-    const EmitterRT& rtOf(const Particle& p) const { return effects[p.effect].em[p.emitter]; }
+    const fledge::ParticleWords& wordsOf(const Particle& p) const { return particles.words(int(&p - &particles.particle(0))); }
+    const EmitterDef& defOf(const Particle& p) const { return effects[size_t(wordsOf(p).effect)].def.emitters[size_t(wordsOf(p).emitter)]; }
+    const EmitterRT& rtOf(const Particle& p) const { return effects[size_t(wordsOf(p).effect)].em[size_t(wordsOf(p).emitter)]; }
     float lifeT(const Particle& p) const { return std::min(p.age * p.invLife, 1.0f); }
-    void runProgram(Particle& p, spectra::program::Stage stage, float dt) {
-        const auto& bytecode=rtOf(p).particleProgram;
-        if(!bytecode.enabled(stage))return;
-        spectra::program::Context ctx{p.pos,p.vel,p.tint,p.size,p.rot,
-            p.customAttributes,p.age,lifeT(p),dt,float(p.uid)};
-        ctx.instanceParams=&p.programParams;
-        // Runtime math failures are bounded and ignored for this visual cue;
-        // never allow NaN or unbounded values to poison renderer resources.
-        (void)spectra::program::execute(bytecode,stage,ctx);
-    }
     float4 colorNow(const Particle& p) const;
     float sizeNow(const Particle& p, float t) const;   // world size (life curves, by speed, noise; no screen caps)
 
@@ -358,25 +233,15 @@ struct ParticleSystem::Impl {
         for(size_t t=0;t<4;++t)device.setTexture(int(t)+1,t<batch.graphTextures.size()?batch.graphTextures[t].tex:atlas);
     }
     uint16_t batchFor(const FxTexture& t, FxBlend blend, const Json& graph = {}, FxBlendSpace space=FxBlendSpace::Linear);
-    void build(EffectRT& e, std::vector<std::string>& errors);
+    void build(int effect, std::vector<std::string>& errors);
 
     // ---- particles (ParticleSystem.cpp)
     static int trailIndices(const Trail& tr, int step, int* out) {
         int n = 0;
-        for (int j = 0; j < tr.count; j += step) out[n++] = j;
-        if (n > 0 && out[n - 1] != tr.count - 1) out[n++] = tr.count - 1;
+        for (int j = 0; j < tr.points(); j += step) out[n++] = j;
+        if (n > 0 && out[n - 1] != tr.points() - 1) out[n++] = tr.points() - 1;
         return std::min(n, kTrailPts);
     }
-    void release(Particle& p);
-    void queueSub(const Particle& p, FxSubEvent on, float3 at);
-    void die(size_t i, bool events);
-    void freeInstance(size_t slot);
-    void emitInstance(size_t slot, float dt, float spawn, int& dropped);
-    void stepParticle(size_t& i, float dt, bool& removed);   // advances particle i (may remove it)
-
-    // ---- spawning (FxEmit.cpp)
-    // `u`: position along this frame's emission (0..1, arc loop / pingpong); burstFrac >= 0: index / count in a burst
-    bool emit(Instance& in, uint32_t owner, int effect, int emitter, float3 at, int& dropped, float u = 0, float burstFrac = -1);
 };
 
 } // namespace nemi::fx

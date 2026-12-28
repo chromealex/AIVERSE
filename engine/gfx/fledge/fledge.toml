@@ -1,0 +1,4 @@
+[package]
+name = "nemi_gfx_fdg"
+version = "6.0.0"
+capabilities = ""

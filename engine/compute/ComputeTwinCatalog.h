@@ -268,7 +268,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("sim.execution_trace", "sim", "engine/sim/ExecutionTrace.h", "", Exempt) \
     X("sim.replay_keyframes", "sim", "engine/sim/ReplayKeyframes.h", "", Exempt) \
     X("render.splat_project", "render", "engine/render/splat/SplatProject.h", "engine/render/splat/GpuSplatProject.h", Tolerance) \
-    X("render.splat_chunk_order", "render", "engine/render/splat/SplatChunks.h", "", Exempt) \
+    X("render.splat_chunk_order", "render", "engine/fledge/splat_cloud.fdg", "", Exempt) \
     X("render.sprite_deformation_bake", "render", "engine/render/SpriteDeformation.h", "", Exempt) \
     X("render.grass_clump", "render", "engine/render/TerraWeaveGrassClump.h", "", Exempt) \
     X("physics.box3d_scene", "physics", "engine/physics/Scene.cpp", "", Exempt) \
@@ -283,7 +283,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("game.script_api", "game", "engine/game/ScriptApi.cpp", "", Exempt) \
     X("render.mobile_glsl_policy", "render", "engine/render/MobileGlslPolicy.h", "", Exempt) \
     X("render.splat_convert", "render", "engine/render/splat/SplatConvert.h", "", Exempt) \
-    X("render.splat_gltf", "render", "engine/render/splat/SplatGltf.cpp", "", Exempt) \
+    X("render.splat_gltf", "render", "engine/fledge/splat_gltf.fdg", "", Exempt) \
     X("render.splat_placement", "render", "engine/render/splat/SplatComponents.h", "", Exempt) \
     X("render.splat_proxy_scene", "render", "engine/render/splat/SplatProxyScene.h", "", Exempt) \
     X("render.splat_proxy", "render", "engine/render/splat/SplatProxy.h", "engine/render/splat/GpuSplatProxy.h", Tolerance) \
