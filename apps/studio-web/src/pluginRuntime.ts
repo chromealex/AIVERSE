@@ -191,3 +191,42 @@ export function createPluginRuntime(host: RuntimeHost) {
   };
 }
 export type PluginRuntime = ReturnType<typeof createPluginRuntime>;
+
+type PageStates = ReturnType<PluginRuntime['states']>;
+export const REPORT_RETRY_MS = 500;
+export const REPORT_RETRY_MAX_MS = 8000;
+
+/**
+ * Tells the native host the plugin states of this page: once per change, one request at a time. A refused report is
+ * sent again with the states of that moment, because nothing else would correct what the host knows.
+ */
+export function createStateReporter(host: {
+  states(): PageStates;
+  send(plugins: PageStates): Promise<unknown>;
+  log(message: string, error: unknown): void;
+}) {
+  let accepted = '';
+  let busy = false;
+  let wait = REPORT_RETRY_MS;
+  async function report() {
+    if (busy) return;  // the running request looks at the states again when it ends
+    busy = true;
+    try {
+      for (;;) {
+        const plugins = host.states();
+        const text = JSON.stringify(plugins);
+        if (text === accepted) return;
+        await host.send(plugins);
+        accepted = text;
+        wait = REPORT_RETRY_MS;
+      }
+    } catch (e) {
+      host.log('Runtime report refused, trying again', e);
+      setTimeout(() => void report(), wait);
+      wait = Math.min(wait * 2, REPORT_RETRY_MAX_MS);
+    } finally {
+      busy = false;
+    }
+  }
+  return () => void report();
+}
