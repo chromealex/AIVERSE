@@ -6051,6 +6051,12 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
         sendReply(reply);
         return true;
     };
+    // Plugins start with the page, usually while the startup project is still opening on the background thread.
+    // The report does not use the session, so it must not be refused with "Project is loading".
+    if(method=="studio.pluginRuntimeReport")return answer([&]{
+        editor::setStudioPluginPageStates(params["plugins"]);
+        Json result=Json::object();result.set("ok",Json::fromBool(true));return result;
+    });
     if(method=="studio.collabFollow")return answer([&]{return collabFollow(params);});
     if(method=="studio.sceneInput.get")return answer([&]{
         auto result=navigationInputSettings(sceneNavigation_.keyboardBindings(),sceneNavigation_.deviceBindings());
