@@ -5,6 +5,7 @@ use atlas_pack
 use ground
 use pictures
 use plant
+use relief
 use resource_repair as repair
 use ui_art
 use ui_icons
@@ -249,4 +250,30 @@ fn _land(w, h: int, corners, fine: [i16], levels: [i8], level: f32) -> ground.La
 
 @export(nemi_editor_fdg_plant_bloom_triangles) fn plant_bloom_triangles(rows, sides: int) -> [int] {
 	return plant.bloom_triangles(rows, sides)
+}
+
+// Brushes for heights (Relief.h).
+@export(nemi_editor_fdg_relief_sculpt) fn relief_sculpt(corners: [i16], w, h, brush: int, dab: relief.Dab) -> relief.Touched {
+	return relief.sculpt(relief.Corners { w: w, h: h, at: corners }, relief.brush(brush), dab)
+}
+
+@export(nemi_editor_fdg_relief_paint) fn relief_paint(cells: [u8], w, h, x, y, radius, layer: int) {
+	relief.paint(cells, w, h, x, y, radius, layer)
+}
+
+@export(nemi_editor_fdg_relief_rows) fn relief_rows(at: [i16], w, h: int, scale, low: f32) -> [u8] {
+	return relief.rows(at, w, h, scale, low)
+}
+
+@export(nemi_editor_fdg_relief_heights) fn relief_heights(px: [u16], from_w, from_h, w, h: int, scale, low: f32) -> [i16] {
+	return relief.heights(px, from_w, from_h, w, h, scale, low)
+}
+
+@export(nemi_editor_fdg_globe_follow) fn globe_follow(cells, scale: int, fine, corners, before: [i16]) {
+	relief.follow(relief.Globe { cells: cells, scale: scale, fine: fine, corners: corners }, before)
+}
+
+@export(nemi_editor_fdg_globe_sculpt) fn globe_sculpt(cells, scale: int, fine, corners: [i16], way: [f32], first: [int], brush: int, spot: relief.Spot) -> int {
+	let globe = relief.Globe { cells: cells, scale: scale, fine: fine, corners: corners }
+	return relief.globe_sculpt(globe, relief.Points { way: way, first: first }, relief.brush(brush), spot)
 }

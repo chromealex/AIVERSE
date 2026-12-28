@@ -1,8 +1,14 @@
 #pragma once
 // Like engine/fledge/Call.h, for the C functions of this library. Only for the .cpp files next to it.
 #include "engine/fledge/Call.h"
-#include "generated/nemi_editor_fdg.h"
+#include <cstddef>
 #include <stdexcept>
+
+// In a namespace of its own: both libraries can have a struct with the same name.
+namespace nemi_editor_c {
+#include "generated/nemi_editor_fdg.h"
+}
+using namespace nemi_editor_c;
 
 namespace nemi::fledge::detail {
 

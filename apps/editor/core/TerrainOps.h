@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 #include "Workspace.h"
+#include "apps/editor/fledge/Relief.h"
 
 namespace nemi::editor {
 
@@ -18,6 +19,7 @@ void registerTerrainScatterOps(Workspace& ws);  // TerrainScatterOps.cpp: terrai
 enum class Sculpt { Raise, Lower, Smooth, Flatten, Noise, Set, Erode, Stamp };
 bool parseSculpt(const std::string& s, Sculpt& out);
 const char* sculptName(Sculpt s);
+fledge::Brush brushOf(Sculpt s);
 
 // Creates corners from the current visual surface when the map has none. levelHeight: rules.levelHeight.
 void ensureCorners(MapDoc& doc, float levelHeight);

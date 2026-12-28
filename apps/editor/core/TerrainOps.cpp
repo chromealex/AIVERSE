@@ -51,21 +51,6 @@ game::MapGrid gridOf(const MapData& d) {
     }
     return g;
 }
-
-uint32_t hash2(int x, int y, uint32_t seed) {
-    uint32_t h = uint32_t(x) * 374761393u + uint32_t(y) * 668265263u + seed * 2246822519u;
-    h = (h ^ (h >> 13)) * 1274126177u;
-    return h ^ (h >> 16);
-}
-float valueNoise(float x, float y, uint32_t seed) {
-    int xi = int(std::floor(x)), yi = int(std::floor(y));
-    float fx = x - float(xi), fy = y - float(yi);
-    fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
-    auto v = [&](int a, int b) { return float(hash2(a, b, seed) & 0xffff) / 65535.0f * 2.0f - 1.0f; };
-    float a = v(xi, yi) + (v(xi + 1, yi) - v(xi, yi)) * fx;
-    float b = v(xi, yi + 1) + (v(xi + 1, yi + 1) - v(xi, yi + 1)) * fx;
-    return a + (b - a) * fy;
-}
 } // namespace
 
 bool parseSculpt(const std::string& s, Sculpt& out) {
@@ -83,6 +68,18 @@ const char* sculptName(Sculpt s) {
     }
 }
 
+fledge::Brush brushOf(Sculpt s) {
+    switch (s) {
+        case Sculpt::Raise: return fledge::Brush::Raise;
+        case Sculpt::Lower: return fledge::Brush::Lower;
+        case Sculpt::Smooth: return fledge::Brush::Smooth;
+        case Sculpt::Flatten: return fledge::Brush::Flatten;
+        case Sculpt::Noise: return fledge::Brush::Noise;
+        case Sculpt::Set: return fledge::Brush::Level;
+        default: return fledge::Brush::Other;   // erode / stamp: detail resolution only
+    }
+}
+
 void ensureCorners(MapDoc& doc, float lh) {
     MapData& d = doc.data;
     const size_t n = size_t((d.w + 1) * (d.h + 1));
@@ -96,62 +93,9 @@ void ensureCorners(MapDoc& doc, float lh) {
 CornerRect sculpt(MapDoc& doc, float lh, Sculpt op, float x, float z, float radius, float strength, uint32_t seed) {
     ensureCorners(doc, lh);
     MapData& d = doc.data;
-    const int W = d.w + 1;
-    radius = std::max(radius, 0.5f);
-    CornerRect r;
-    r.x0 = std::max(0, int(std::floor(x - radius))); r.x1 = std::min(d.w, int(std::ceil(x + radius)));
-    r.y0 = std::max(0, int(std::floor(z - radius))); r.y1 = std::min(d.h, int(std::ceil(z + radius)));
-    if (r.x0 > r.x1 || r.y0 > r.y1) return r;
-    auto at = [&](int X, int Y) -> int16_t& { return d.corners[size_t(std::clamp(Y, 0, d.h) * W + std::clamp(X, 0, d.w))]; };
-    // flatten target: weighted mean under the brush; smooth: 3x3 mean of the original values
-    float target = 0, wsum = 0;
-    std::vector<int16_t> orig;
-    if (op == Sculpt::Flatten || op == Sculpt::Smooth) {
-        orig.reserve(size_t((r.x1 - r.x0 + 3) * (r.y1 - r.y0 + 3)));
-        for (int Y = r.y0; Y <= r.y1; ++Y)
-            for (int X = r.x0; X <= r.x1; ++X) {
-                float dd = std::hypot(float(X) - x, float(Y) - z);
-                if (dd > radius) continue;
-                float w = 1 - dd / radius;
-                target += float(at(X, Y)) * w; wsum += w;
-            }
-        target = wsum > 0 ? target / wsum : 0;
-    }
-    std::vector<int16_t> snapshot;
-    if (op == Sculpt::Smooth) {
-        for (int Y = r.y0 - 1; Y <= r.y1 + 1; ++Y) for (int X = r.x0 - 1; X <= r.x1 + 1; ++X) snapshot.push_back(at(X, Y));
-    }
-    const int sw = r.x1 - r.x0 + 3;
-    auto snap = [&](int X, int Y) { return float(snapshot[size_t((Y - r.y0 + 1) * sw + (X - r.x0 + 1))]); };
-    for (int Y = r.y0; Y <= r.y1; ++Y)
-        for (int X = r.x0; X <= r.x1; ++X) {
-            float dd = std::hypot(float(X) - x, float(Y) - z);
-            if (dd > radius) continue;
-            float t = 1 - dd / radius;
-            float k = t * t * (3 - 2 * t);       // smooth falloff
-            float h = float(at(X, Y));
-            switch (op) {
-                case Sculpt::Raise: h += strength * kUnit * k; break;
-                case Sculpt::Lower: h -= strength * kUnit * k; break;
-                case Sculpt::Noise: {
-                    float nv = valueNoise(float(X) * 0.35f, float(Y) * 0.35f, seed) * 0.65f + valueNoise(float(X) * 0.9f, float(Y) * 0.9f, seed + 7) * 0.35f;
-                    h += strength * kUnit * k * nv;
-                    break;
-                }
-                case Sculpt::Set: h += (strength * kUnit - h) * k; break;
-                case Sculpt::Flatten: h += (target - h) * k * std::clamp(strength, 0.0f, 1.0f); break;
-                case Sculpt::Smooth: {
-                    float m = 0;
-                    for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) m += snap(X + dx, Y + dy);
-                    h += (m / 9.0f - h) * k * std::clamp(strength, 0.0f, 1.0f);
-                    break;
-                }
-                default: break;   // erode / stamp: detail resolution only
-            }
-            at(X, Y) = int16_t(std::clamp(std::lround(h), -32768l, 32767l));
-        }
-    doc.touched();
-    return r;
+    const auto r = fledge::sculptCorners(d.corners, d.w, d.h, brushOf(op), {x, z, radius, strength, seed});
+    if (r.x0 <= r.x1 && r.y0 <= r.y1) doc.touched();
+    return {r.x0, r.y0, r.x1, r.y1};
 }
 
 std::vector<uint8_t> materialLayer(const MapData& d) {
@@ -170,10 +114,7 @@ void paintMaterial(MapDoc& doc, int cx, int cy, int radius, int layer) {
     MapData& d = doc.data;
     std::vector<uint8_t> m = materialLayer(d);
     if (m.empty()) m.assign(size_t(d.w * d.h), 255);
-    for (int y = cy - radius; y <= cy + radius; ++y)
-        for (int x = cx - radius; x <= cx + radius; ++x)
-            if (d.inside(x, y) && (x - cx) * (x - cx) + (y - cy) * (y - cy) <= radius * radius + radius)
-                m[d.idx(x, y)] = layer < 0 || layer > 3 ? 255 : uint8_t(layer);
+    fledge::paintCells(m, d.w, d.h, cx, cy, radius, layer < 0 || layer > 3 ? 255 : uint8_t(layer));
     bool any = std::any_of(m.begin(), m.end(), [](uint8_t v) { return v != 255; });
     // top-level map key (round-trips through MapDoc::extra; "terrain" itself is the structured block)
     if (!any) d.extra.erase("terrainMaterial");
@@ -195,16 +136,7 @@ bool writeHeightPng(const std::vector<int16_t>& grid, int W, int H, const std::s
     offset = float(*mn) / kUnit;
     if (scale <= 0) scale = std::max(1.0f, float(*mx - *mn) / kUnit);
     // PNG: 16-bit grayscale, rows big-endian, filter 0
-    std::vector<unsigned char> raw;
-    raw.reserve(size_t(H) * size_t(W * 2 + 1));
-    for (int y = 0; y < H; ++y) {
-        raw.push_back(0);
-        for (int x = 0; x < W; ++x) {
-            float h = float(grid[size_t(y) * size_t(W) + size_t(x)]) / kUnit;
-            int v = int(std::clamp(std::lround((h - offset) / scale * 65535.0f), 0l, 65535l));
-            raw.push_back(uint8_t(v >> 8)); raw.push_back(uint8_t(v & 255));
-        }
-    }
+    std::vector<uint8_t> raw = fledge::heightRows(grid, W, H, scale, offset);
     int zlen = 0;
     unsigned char* z = stbi_zlib_compress(raw.data(), int(raw.size()), &zlen, 8);
     if (!z) { if (err) *err = "png: compression failed"; return false; }
@@ -236,17 +168,7 @@ bool readHeightPng(const std::string& file, int W, int H, float scale, float off
     int w = 0, h = 0, n = 0;
     stbi_us* px = stbi_load_16_from_memory(reinterpret_cast<const stbi_uc*>(bytes.data()), int(bytes.size()), &w, &h, &n, 1);
     if (!px || w < 2 || h < 2) { if (px) stbi_image_free(px); if (err) *err = "not a PNG heightmap: " + file; return false; }
-    out.assign(size_t(W) * size_t(H), 0);
-    for (int y = 0; y < H; ++y)
-        for (int x = 0; x < W; ++x) {
-            // bilinear resample of the image onto the target grid
-            float sx = float(x) * float(w - 1) / float(std::max(1, W - 1)), sy = float(y) * float(h - 1) / float(std::max(1, H - 1));
-            int x0 = int(sx), y0 = int(sy), x1 = std::min(x0 + 1, w - 1), y1 = std::min(y0 + 1, h - 1);
-            float fx = sx - float(x0), fy = sy - float(y0);
-            auto v = [&](int a, int b) { return float(px[size_t(b) * size_t(w) + size_t(a)]); };
-            float val = (v(x0, y0) * (1 - fx) + v(x1, y0) * fx) * (1 - fy) + (v(x0, y1) * (1 - fx) + v(x1, y1) * fx) * fy;
-            out[size_t(y) * size_t(W) + size_t(x)] = toCorner(offset + val / 65535.0f * scale);
-        }
+    out = fledge::heightsOf({px, size_t(w) * size_t(h)}, w, h, W, H, scale, offset);
     stbi_image_free(px);
     return true;
 }

@@ -130,6 +130,31 @@ FL_STATIC_ASSERT(offsetof(Stand, h) == 4);
 FL_STATIC_ASSERT(offsetof(Stand, root) == 8);
 FL_STATIC_ASSERT(offsetof(Stand, height) == 12);
 FL_STATIC_ASSERT(offsetof(Stand, lean) == 16);
+typedef struct Touched { int32_t x0; int32_t y0; int32_t x1; int32_t y1; } Touched; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Touched) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(Touched) == 4);
+FL_STATIC_ASSERT(offsetof(Touched, x0) == 0);
+FL_STATIC_ASSERT(offsetof(Touched, y0) == 4);
+FL_STATIC_ASSERT(offsetof(Touched, x1) == 8);
+FL_STATIC_ASSERT(offsetof(Touched, y1) == 12);
+typedef struct Dab { float x; float z; float radius; float strength; int32_t seed; } Dab; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Dab) == 20);
+FL_STATIC_ASSERT(FL_ALIGNOF(Dab) == 4);
+FL_STATIC_ASSERT(offsetof(Dab, x) == 0);
+FL_STATIC_ASSERT(offsetof(Dab, z) == 4);
+FL_STATIC_ASSERT(offsetof(Dab, radius) == 8);
+FL_STATIC_ASSERT(offsetof(Dab, strength) == 12);
+FL_STATIC_ASSERT(offsetof(Dab, seed) == 16);
+typedef struct Spot { float x; float y; float z; float radius; float strength; float hardness; int32_t seed; } Spot; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Spot) == 28);
+FL_STATIC_ASSERT(FL_ALIGNOF(Spot) == 4);
+FL_STATIC_ASSERT(offsetof(Spot, x) == 0);
+FL_STATIC_ASSERT(offsetof(Spot, y) == 4);
+FL_STATIC_ASSERT(offsetof(Spot, z) == 8);
+FL_STATIC_ASSERT(offsetof(Spot, radius) == 12);
+FL_STATIC_ASSERT(offsetof(Spot, strength) == 16);
+FL_STATIC_ASSERT(offsetof(Spot, hardness) == 20);
+FL_STATIC_ASSERT(offsetof(Spot, seed) == 24);
 #ifndef FL_TYPE_fl_arr_u8
 #define FL_TYPE_fl_arr_u8
 typedef struct { uint8_t *ptr; int64_t len; } fl_arr_u8;
@@ -169,6 +194,11 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_i16) == FL_ALIGNOF(int64_t));
 #define FL_TYPE_fl_arr_i8
 typedef struct { int8_t *ptr; int64_t len; } fl_arr_i8;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_i8) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_u16
+#define FL_TYPE_fl_arr_u16
+typedef struct { uint16_t *ptr; int64_t len; } fl_arr_u16;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_u16) == FL_ALIGNOF(int64_t));
 #endif
 
 /* the library: nemi_editor_fdg_init is optional (the first call does it); see spec/export.md */
@@ -262,6 +292,14 @@ fl_arr_int nemi_editor_fdg_plant_card_triangles(int32_t n, int32_t planes, bool 
 int32_t nemi_editor_fdg_plant_bloom(Stand s, fl_arr_u8 px, int32_t split, int32_t rows, int32_t sides, fl_arr_f32 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_int nemi_editor_fdg_plant_bloom_triangles(int32_t rows, int32_t sides);
+Touched nemi_editor_fdg_relief_sculpt(fl_arr_i16 corners, int32_t w, int32_t h, int32_t brush, Dab dab);
+void nemi_editor_fdg_relief_paint(fl_arr_u8 cells, int32_t w, int32_t h, int32_t x, int32_t y, int32_t radius, int32_t layer);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_relief_rows(fl_arr_i16 at, int32_t w, int32_t h, float scale, float low);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_i16 nemi_editor_fdg_relief_heights(fl_arr_u16 px, int32_t from_w, int32_t from_h, int32_t w, int32_t h, float scale, float low);
+void nemi_editor_fdg_globe_follow(int32_t cells, int32_t scale, fl_arr_i16 fine, fl_arr_i16 corners, fl_arr_i16 before);
+int32_t nemi_editor_fdg_globe_sculpt(int32_t cells, int32_t scale, fl_arr_i16 fine, fl_arr_i16 corners, fl_arr_f32 way, fl_arr_int first, int32_t brush, Spot spot);
 
 #ifdef __cplusplus
 }
