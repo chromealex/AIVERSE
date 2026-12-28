@@ -8,11 +8,11 @@
 // Input arrives as InputFlow action values (UiLayer's "UI.TouchScroll" context); this class keeps no device
 // state and never reads platform events. Presentation only: nothing here reaches simulation.
 //
-// GPU-TWIN: exempt — per-gesture UI control logic, O(1) work per input event / frame on one value (docs/agents/inputflow.md).
+// The calculation is engine/fledge/ui_touch.fdg; this class keeps its numbers.
 #pragma once
 
 #include <array>
-#include <cmath>
+#include <cstdint>
 
 namespace nemi::ui {
 
@@ -35,105 +35,43 @@ public:
     explicit TouchScroll(TouchScrollConfig cfg = {}) : cfg_(cfg) {}
 
     const TouchScrollConfig& config() const { return cfg_; }
-    Phase phase() const { return phase_; }
-    bool panning() const { return phase_ == Phase::Panning; }
-    bool flinging() const { return phase_ == Phase::Flinging; }
-    Vec velocity() const { return vel_; }
+    Phase phase() const { return Phase(words_[0]); }
+    bool panning() const { return phase() == Phase::Panning; }
+    bool flinging() const { return phase() == Phase::Flinging; }
+    Vec velocity() const { return {now_[2], now_[3]}; }
 
     // Finger down at time t (seconds). Returns true when the touch only caught a running fling: the caller
     // must not deliver it as a tap.
-    bool begin(double t) {
-        const bool caught = phase_ == Phase::Flinging && std::hypot(vel_.x, vel_.y) > cfg_.catchSpeed;
-        phase_ = Phase::Pending;
-        total_ = {};
-        vel_ = {};
-        count_ = head_ = 0;
-        lastMove_ = t;
-        caught_ = caught;
-        push(t, {});
-        return caught;
-    }
-    bool caughtFling() const { return caught_; }
+    bool begin(double t);
+    bool caughtFling() const { return words_[3] != 0; }
 
     // Finger motion since the previous call. While pending, returns {} until the slop is crossed; the call that
     // crosses it switches to Panning and returns the whole accumulated motion so the content doesn't lag behind
     // the finger. While panning, returns the motion itself. The caller applies it (content moves with -delta).
-    Vec move(float dx, float dy, double t) {
-        if (phase_ != Phase::Pending && phase_ != Phase::Panning) return {};
-        total_.x += dx; total_.y += dy;
-        if (dx != 0 || dy != 0) lastMove_ = t;
-        push(t, total_);
-        if (phase_ == Phase::Pending) {
-            if (std::hypot(total_.x, total_.y) < cfg_.slop) return {};
-            phase_ = Phase::Panning;
-            return total_;
-        }
-        return {dx, dy};
-    }
+    Vec move(float dx, float dy, double t);
     // The accumulated motion since begin(), in logical px.
-    Vec total() const { return total_; }
+    Vec total() const { return {now_[0], now_[1]}; }
 
     // Finger up. A pan turns into a fling when the finger was still moving; returns true if it did.
-    bool end(double t) {
-        if (phase_ != Phase::Panning) { phase_ = Phase::Idle; return false; }
-        vel_ = {};
-        if (t - lastMove_ <= cfg_.releasePause) vel_ = releaseVelocity(t);
-        const float speed = std::hypot(vel_.x, vel_.y);
-        if (speed < cfg_.minFlingSpeed) { vel_ = {}; phase_ = Phase::Idle; return false; }
-        if (speed > cfg_.maxFlingSpeed) { vel_.x *= cfg_.maxFlingSpeed / speed; vel_.y *= cfg_.maxFlingSpeed / speed; }
-        phase_ = Phase::Flinging;
-        return true;
-    }
+    bool end(double t);
     // Touch cancelled by the system or a capture change: no fling, no tap.
-    void cancel() { phase_ = Phase::Idle; vel_ = {}; }
+    void cancel() { words_[0] = 0; now_[2] = now_[3] = 0; }
 
     // Advances a fling by dt seconds and returns the finger-equivalent motion for this frame (exact integral of the
     // decaying velocity, so frame rate doesn't change how far a fling goes). Returns {} when not flinging.
-    Vec step(float dt) {
-        if (phase_ != Phase::Flinging || dt <= 0) return {};
-        const float decay = std::exp(-cfg_.friction * dt);
-        const float k = (1 - decay) / cfg_.friction;
-        Vec d{vel_.x * k, vel_.y * k};
-        vel_.x *= decay; vel_.y *= decay;
-        if (std::hypot(vel_.x, vel_.y) < cfg_.stopSpeed) stop();
-        return d;
-    }
+    Vec step(float dt);
     // The content hit its edge (or was taken over): end the fling.
-    void stop() { if (phase_ == Phase::Flinging) phase_ = Phase::Idle; vel_ = {}; }
+    void stop() { if (flinging()) words_[0] = 0; now_[2] = now_[3] = 0; }
 
     // Total distance a fling with this initial speed travels: v / friction.
     float flingDistance(float speed) const { return speed / cfg_.friction; }
 
 private:
-    struct Sample { double t; Vec pos; };
-    void push(double t, Vec pos) {
-        samples_[head_] = {t, pos};
-        head_ = (head_ + 1) % samples_.size();
-        if (count_ < samples_.size()) ++count_;
-    }
-    // Displacement over the most recent `velocityWindow` of samples divided by its duration.
-    Vec releaseVelocity(double now) const {
-        if (count_ < 2) return {};
-        const size_t newest = (head_ + samples_.size() - 1) % samples_.size();
-        size_t oldest = newest;
-        for (size_t i = 1; i < count_; ++i) {
-            const size_t idx = (newest + samples_.size() - i) % samples_.size();
-            if (now - samples_[idx].t > cfg_.velocityWindow) break;
-            oldest = idx;
-        }
-        const double span = samples_[newest].t - samples_[oldest].t;
-        if (oldest == newest || span <= 1e-4) return {};
-        return {float((samples_[newest].pos.x - samples_[oldest].pos.x) / span),
-                float((samples_[newest].pos.y - samples_[oldest].pos.y) / span)};
-    }
-
     TouchScrollConfig cfg_;
-    Phase phase_ = Phase::Idle;
-    Vec total_, vel_;
-    double lastMove_ = 0;
-    bool caught_ = false;
-    std::array<Sample, 16> samples_{};
-    size_t count_ = 0, head_ = 0;
+    std::array<int32_t, 4> words_{};    // phase, samples kept, the next one, caught a fling
+    std::array<float, 4> now_{};        // the motion since begin(), the velocity
+    std::array<double, 17> times_{};    // of the last motion, then of the samples
+    std::array<float, 32> spots_{};     // the samples
 };
 
 } // namespace nemi::ui
