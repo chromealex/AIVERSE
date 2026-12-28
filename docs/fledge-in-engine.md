@@ -25,6 +25,7 @@ works after every step. Code that Fledge already has as a package or in its stan
 | Rectangles and portals of a navigation mesh | `engine/fledge/nav_rooms.fdg` | C++ of `engine/nav/NavMesh.h` |
 | Paths over a navigation mesh: search, off-mesh links, funnel | `engine/fledge/nav_path.fdg` | C++ of `engine/nav/NavMesh.h` |
 | Shader of the gradient sky | `engine/render/shaders/sky_dome.fdg`, `colour.fdg` | GLSL and MSL of `SkyDomeShaders.h` |
+| Shaders of the selection outline, plane mirrors and the reactive mask of water sprites | `engine/render/shaders/selection_outline.fdg`, `planar_mirror.fdg`, `sprite_reactive.fdg` | GLSL and MSL of `engine/render` |
 | Triangle order for the vertex cache | `engine/fledge/triangle_order.fdg` | meshoptimizer 1.3, vertex cache |
 
 ## Files
@@ -79,6 +80,16 @@ python3 tools/fledge/shaders.py      # --check only compares
 This writes `generated/name.h` with the GLSL and the MSL for a `gfx::ShaderDesc`. The GLSL also serves Vulkan and WebGPU, as
 that of the other shaders does. The script gives each uniform and texture its slot (in the order in which the names appear) and
 keeps the clip space of the engine. A shader for an LDR and an HDR target asks `colour.HDR`; both forms are in the header.
+
+Three things to know when a shader moves:
+
+- After a `discard()` or in a loop that depends on the pixel, `sample` is an error. For textures without mip levels
+  `sample_level(..., 0.0)` reads the same.
+- A depth texture that is only read is a `texture2d` (its `.x`): GLSL ES cannot read a `depth2d` without comparing.
+- The samplers are `highp`. Shaders with `mediump` ones gave slightly coarser colours (plane mirrors: up to 0.0005).
+
+Some C++ changes the text of a shader before it compiles it (`engine/fx/ParticleSystem.cpp` puts graphs into the shaders of the
+particles). Those shaders can move only together with the graphs.
 
 Compute shaders go the same way later; the script does not do them yet. Fledge does not have, so these stay as they are for now:
 

@@ -71,7 +71,7 @@
     "engine/render/RtDebugShadersMetal.h",
     "engine/render/RtReflectionShadersMetal.h",
     "engine/render/Shaders.h",
-    "engine/render/SpriteReactiveShaders.h",
+    "engine/render/shaders/sprite_reactive.fdg",
     "engine/render/SpriteShaders.h",
     "engine/view/game/GamePlanetShaders.h",
     "engine/view/game/GameTerrainShaders.h",

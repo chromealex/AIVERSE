@@ -53,7 +53,11 @@ def glsl(text, slots):
         body = part.split("precision highp int;\n", 1)[1].strip("\n") + "\n"
         for name, block in re.findall(rf"^// buffer binding \d+ \({entry}_(\w+)\): (\w+)$", part, re.M):
             slot = slots.uniforms.setdefault(name, len(slots.uniforms))
-            body = replace_once(body, f"uniform {block} {{", f"uniform U{slot} {{")
+            # Both stages of a program must have the same block: its name and those of what is in it.
+            found = re.search(rf"uniform {block} \{{ \w+ (\w+); \}};", body)
+            if not found:
+                sys.exit(f"{entry}: no block {block}")
+            body = re.sub(rf"\b{found[1]}\b", f"u{slot}", replace_once(body, f"uniform {block} {{", f"uniform U{slot} {{"))
         for name, sampler, both in re.findall(
                 rf"^// texture binding \d+ \({entry}_(\w+)\)(?: \+ sampler binding \d+ \({entry}_(\w+)\))?: (\w+)$", part, re.M):
             slot = slots.textures.setdefault(name, len(slots.textures))
@@ -93,7 +97,7 @@ def tidy(text):
 
 def used(text):
     """Without the functions and structs that nothing uses: each stage has those of the whole file."""
-    item = re.compile(r"^(?:struct (\w+) \{|(?!layout|vertex|fragment)[\w ()]*?\b(\w+)\([^;{]*\) \{)\n.*?^\};?\n\n?", re.M | re.S)
+    item = re.compile(r"^(?:struct (\w+) \{|(?!layout|vertex|fragment)\w[\w ()]*?\b(\w+)\([^;{]*\) \{)\n.*?^\};?\n\n?", re.M | re.S)
     while True:
         for found in item.finditer(text):
             name = found[1] or found[2]

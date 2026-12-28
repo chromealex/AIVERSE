@@ -1,0 +1,40 @@
+// The line around selected objects (Renderer3DSelection.cpp), outside of their mask only: no moved vertices and no edges
+// inside a model.
+
+struct Outline {
+	step: vec4 // xy: one texel of the mask; z: 1 if its first row is the upper one
+}
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) uv: vec2
+}
+
+@vertex
+fn vs_main(@location(0) at: vec2) -> Corner {
+	return Corner { position: vec4(at, 0.0, 1.0), uv: at*0.5+0.5 }
+}
+
+fn strength(c: vec3) -> float {
+	return max(c.r, max(c.g, c.b))
+}
+
+@fragment
+fn fs_main(corner: Corner, outline: Outline, mask: texture2d, mask_sampler: sampler) -> vec4 {
+	let uv = vec2(corner.uv.x, select(corner.uv.y, 1.0-corner.uv.y, outline.step.z>0.5))
+	if strength(sample_level(mask, mask_sampler, uv, 0.0).rgb)>0.03 { discard() }
+	var nearest = vec3(0.0)
+	var most = 0.0
+	for x in -2..3 {
+		for y in -2..3 {
+			let candidate = sample_level(mask, mask_sampler, uv+vec2(float(x), float(y))*outline.step.xy, 0.0).rgb
+			let power = strength(candidate)
+			if power>most {
+				most = power
+				nearest = candidate
+			}
+		}
+	}
+	if most<0.04 { discard() }
+	return vec4(nearest, 0.94)
+}

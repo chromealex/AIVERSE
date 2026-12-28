@@ -123,7 +123,7 @@ not down-convert, 8-bit results. Do not reintroduce multi-line raw strings insid
 ## Planar mirrors (2026-11-29, branch museum/mirror)
 
 `engine/render/PlanarMirror.h` (data, JSON, GPU-free math: reflection matrix, oblique near plane
-on a combined matrix, clipped screen footprint), `PlanarMirrorShaders.h` (GLSL/MSL surface),
+on a combined matrix, clipped screen footprint), `shaders/planar_mirror.fdg` (surface, in Fledge),
 `Renderer3DMirror.cpp` (pass + surface). Hooks: `Renderer3D::render` calls
 `renderPlanarMirrors()` right after `renderReflection()` and `drawPlanarMirrorSurface()` after
 the opaque scene (after the SSR capture blit, before translucent meshes); `shutdown()` retires

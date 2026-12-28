@@ -42,7 +42,7 @@
     "engine/render/LumaWeavePostProcess.h",
     "engine/render/ModelShaders.h",
     "engine/render/PlanarMirror.h",
-    "engine/render/PlanarMirrorShaders.h",
+    "engine/render/shaders/planar_mirror.fdg",
     "engine/render/Prisma.cpp",
     "engine/render/Prisma.h",
     "engine/render/PrismaData.cpp",

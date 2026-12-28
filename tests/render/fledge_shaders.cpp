@@ -1,5 +1,6 @@
 // The shaders in Fledge (engine/render/shaders) as the GL backend runs them, against colours of the GLSL that they replaced.
 #include "fledge_shader_picture.h"
+#include "engine/render/shaders/generated/selection_outline.h"
 #include "engine/render/shaders/generated/sky_dome.h"
 #include <cmath>
 
@@ -43,6 +44,17 @@ void skyDome(ShaderPicture& gpu) {
              {38, 42, {0.966050f, 0.875858f, 0.737129f}},
              {50, 60, {0.015128f, 0.076321f, 0.604506f}}});
 }
+
+// A selected block of 8 x 8 pixels: the line is two pixels wide around it, and nothing is inside.
+void selectionOutline(ShaderPicture& gpu) {
+    const int size = 32;
+    std::vector<unsigned char> mask(size * size * 4);
+    for (int y = 10; y < 18; ++y)
+        for (int x = 12; x < 20; ++x) mask[size_t(y * size + x) * 4 + 2] = 255;
+    const float outline[4] = {1.0f / size, 1.0f / size, 0, 0};
+    compare("outline", gpu.draw(nemi::render::selection_outline::kVertex, nemi::render::selection_outline::kFragment, false, outline, sizeof outline, size, size, mask),
+            size, {{15, 14, {0, 0, 0}}, {12, 10, {0, 0, 0}}, {10, 8, {0, 0, 1}}, {21, 19, {0, 0, 1}}, {15, 19, {0, 0, 1}}, {9, 8, {0, 0, 0}}, {22, 14, {0, 0, 0}}});
+}
 } // namespace
 
 int main() {
@@ -52,6 +64,7 @@ int main() {
         return 77;
     }
     skyDome(gpu);
+    selectionOutline(gpu);
     if (!failures) std::puts("the shaders in Fledge give the recorded colours");
     return failures != 0;
 }

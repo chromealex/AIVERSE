@@ -1,6 +1,6 @@
 #include "SpriteBatch.h"
 #include "SpriteShaders.h"
-#include "SpriteReactiveShaders.h"
+#include "shaders/generated/sprite_reactive.h"
 #include "Renderer3D.h"
 #include <algorithm>
 #include <cmath>
@@ -518,9 +518,9 @@ uint32_t SpriteBatch::renderWaterReactive(
         return 0;
     if (!waterReactiveShader_.valid()) {
         gfx::ShaderDesc sd;
-        sd.glslVertex = sprite_reactive_shaders::kVS;
-        sd.glslFragment = sprite_reactive_shaders::kFS;
-        sd.msl = sprite_reactive_shaders::kMSL;
+        sd.glslVertex = sprite_reactive::kVertex;
+        sd.glslFragment = sprite_reactive::kFragment;
+        sd.msl = sprite_reactive::kMetal;
         sd.uniformSlots = 1;
         sd.textureSlots = 2;
         sd.label = "prisma sprite water reactive";

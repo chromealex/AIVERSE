@@ -35,7 +35,7 @@ struct Sky {
     vec4 zenith;
     vec4 glow;
 };
-layout(std140) uniform U0 { Sky _group_0_binding_0_fs; };
+layout(std140) uniform U0 { Sky u0; };
 
 smooth in vec2 _vs2fs_location0;
 layout(location = 0) out vec4 _fs2p_location0;
@@ -64,7 +64,7 @@ vec3 tone(vec3 c_3, bool map) {
 void main() {
     Corner corner = Corner(gl_FragCoord, _vs2fs_location0);
     vec3 c = vec3(0.0);
-    Sky sky = _group_0_binding_0_fs;
+    Sky sky = u0;
     vec4 far = (sky.inverse_ * vec4(corner.at, sky.eye.w, 1.0));
     vec3 way = normalize(((far.xyz / vec3(far.w)) - sky.eye.xyz));
     float near = max(dot(way, sky.sun.xyz), 0.0);
@@ -98,7 +98,7 @@ struct Sky {
     vec4 zenith;
     vec4 glow;
 };
-layout(std140) uniform U0 { Sky _group_0_binding_0_fs; };
+layout(std140) uniform U0 { Sky u0; };
 
 smooth in vec2 _vs2fs_location0;
 layout(location = 0) out vec4 _fs2p_location0;
@@ -121,7 +121,7 @@ vec3 tone(vec3 c_3, bool map) {
 void main() {
     Corner corner = Corner(gl_FragCoord, _vs2fs_location0);
     vec3 c = vec3(0.0);
-    Sky sky = _group_0_binding_0_fs;
+    Sky sky = u0;
     vec4 far = (sky.inverse_ * vec4(corner.at, sky.eye.w, 1.0));
     vec3 way = normalize(((far.xyz / vec3(far.w)) - sky.eye.xyz));
     float near = max(dot(way, sky.sun.xyz), 0.0);

@@ -1,0 +1,26 @@
+// How much of a pixel the water sprites cover (SpriteBatch::drawWater), for the history of PRISMA: the same mesh, texture
+// and alpha as in the picture. The depth of the scene is only read here, never a target at the same time.
+
+struct View {
+	projection: mat4 // with the view
+	size: vec4 // xy: pixels of the target
+}
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) uv: vec2
+	@location(1) alpha: float
+}
+
+@vertex
+fn vs_main(@location(0) at: vec3, @location(1) uv: vec2, @location(2) colour: vec4, view: View) -> Corner {
+	return Corner { position: view.projection*vec4(at, 1.0), uv: uv, alpha: colour.a }
+}
+
+@fragment
+fn fs_main(corner: Corner, view: View, picture: texture2d, picture_sampler: sampler, depth: texture2d, depth_sampler: sampler) -> vec4 {
+	let alpha = clamp(sample(picture, picture_sampler, corner.uv).a*corner.alpha, 0.0, 1.0)
+	let scene = sample_level(depth, depth_sampler, corner.position.xy/view.size.xy, 0.0).x
+	if corner.position.z>scene+0.0015||alpha<0.002 { discard() }
+	return vec4(alpha, 0.0, 0.0, 1.0)
+}

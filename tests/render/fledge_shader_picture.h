@@ -44,8 +44,10 @@ struct ShaderPicture {
         return 0;
     }
 
-    // Four floats for each pixel, the lowest row first; empty if the shaders do not build. `uniforms` is block U0.
-    std::vector<float> draw(const char* vertex, const char* fragment, bool hdr, const void* uniforms, size_t bytes, int width, int height) {
+    // Four floats for each pixel, the lowest row first; empty if the shaders do not build. `uniforms` is block U0, `mask` a
+    // picture of the same size for tex0 with four bytes for each pixel.
+    std::vector<float> draw(const char* vertex, const char* fragment, bool hdr, const void* uniforms, size_t bytes, int width, int height,
+                            const std::vector<unsigned char>& mask = {}) {
         const GLuint vs = compile(GL_VERTEX_SHADER, vertex, hdr), fs = compile(GL_FRAGMENT_SHADER, fragment, hdr);
         if (!vs || !fs) return {};
         const GLuint program = glCreateProgram();
@@ -68,6 +70,15 @@ struct ShaderPicture {
         glBindBuffer(GL_UNIFORM_BUFFER, buffers[0]);
         glBufferData(GL_UNIFORM_BUFFER, GLsizeiptr(bytes), uniforms, GL_STATIC_DRAW);
         glBindBufferBase(GL_UNIFORM_BUFFER, 0, buffers[0]);
+        GLuint picture = 0;
+        if (!mask.empty()) {
+            glGenTextures(1, &picture);
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, picture);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, mask.data());
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        }
         const float corners[] = {-1, -1, 3, -1, -1, 3};
         glBindBuffer(GL_ARRAY_BUFFER, buffers[1]);
         glBufferData(GL_ARRAY_BUFFER, sizeof corners, corners, GL_STATIC_DRAW);
@@ -75,6 +86,9 @@ struct ShaderPicture {
         glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
         glViewport(0, 0, width, height);
         glUseProgram(program);
+        if (picture) glUniform1i(glGetUniformLocation(program, "tex0"), 0);
+        glClearColor(0, 0, 0, 0);
+        glClear(GL_COLOR_BUFFER_BIT);
         glDrawArrays(GL_TRIANGLES, 0, 3);
         std::vector<float> out(size_t(width) * size_t(height) * 4);
         glReadPixels(0, 0, width, height, GL_RGBA, GL_FLOAT, out.data());
@@ -82,6 +96,7 @@ struct ShaderPicture {
         glDeleteBuffers(2, buffers);
         glDeleteFramebuffers(1, &frame);
         glDeleteTextures(1, &target);
+        if (picture) glDeleteTextures(1, &picture);
         glDeleteProgram(program);
         glDeleteShader(vs);
         glDeleteShader(fs);

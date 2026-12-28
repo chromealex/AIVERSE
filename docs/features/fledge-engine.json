@@ -211,7 +211,21 @@
     "tests/fledge/geodesic.cpp",
     "tests/render/fledge_shader_picture.h",
     "tests/render/fledge_shaders.cpp",
-    "tools/fledge/shaders.py"
+    "tools/fledge/shaders.py",
+    "docs/agent-handoffs/fledge-engine-passes.md",
+    "docs/agents/lighting.md",
+    "engine/render/shaders/selection_outline.fdg",
+    "engine/render/shaders/generated/selection_outline.h",
+    "engine/render/SelectionOutlineShaders.h",
+    "engine/render/shaders/planar_mirror.fdg",
+    "engine/render/shaders/generated/planar_mirror.h",
+    "engine/render/PlanarMirrorShaders.h",
+    "engine/render/shaders/sprite_reactive.fdg",
+    "engine/render/shaders/generated/sprite_reactive.h",
+    "engine/render/SpriteReactiveShaders.h",
+    "engine/render/Renderer3DSelection.cpp",
+    "engine/render/Renderer3DMirror.cpp",
+    "engine/render/SpriteBatch.cpp"
   ],
   "traits": {
     "editable": false,
