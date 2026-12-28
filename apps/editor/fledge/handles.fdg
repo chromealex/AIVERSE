@@ -882,6 +882,75 @@ fn pan(from: OrbitView, dx, dy: f32) -> OrbitView {
 	return v
 }
 
+extern fn remainderf(x, y: f32) -> f32
+
+// The same place of `to` that is reached from `from` by the shortest turn.
+fn nearest_turn(from, to: OrbitView) -> OrbitView {
+	var v = to
+	v.yaw = from.yaw+remainderf(to.yaw-from.yaw, TURN)
+	return v
+}
+
+// The way of the camera to another place, slow at both ends.
+const GLIDE: f32 = 0.24 // seconds
+
+fn glide(from, to: OrbitView, seconds: f32) -> OrbitView {
+	let t = math.clamp(seconds/GLIDE, 0.0, 1.0)
+	let k: f32 = t*t*(3.0-2.0*t)
+	return OrbitView {
+		target: from.target+(to.target-from.target)*k, distance: from.distance+(to.distance-from.distance)*k,
+		yaw: from.yaw+(to.yaw-from.yaw)*k, pitch: from.pitch+(to.pitch-from.pitch)*k,
+	}
+}
+
+value struct PeerLine {
+	from, to: vec3
+	faint: int
+}
+
+// Where somebody else looks in a shared session: a small pyramid at the eye, a line and a cross at the target.
+fn peer_lines(eye, at: vec3) -> [PeerLine] {
+	let out: [PeerLine] = []
+	let way = at-eye
+	let far = sqrt(dot(way, way))
+	if !(far>0.001) { return out }
+	let ahead = way*(1.0/far)
+	var right = cross(ahead, vec3(0.0, 1.0, 0.0))
+	let l = sqrt(dot(right, right))
+	right = l>1e-4 ? right*(1.0/l) : vec3(1.0, 0.0, 0.0)
+	let up = cross(right, ahead)
+	let s: f32 = math.clamp(far*0.06, 0.25, 3.0)
+	let base = eye+ahead*(s*1.6)
+	let q = [
+		base+(right+up*0.6)*s, base+(right*(-1.0)+up*0.6)*s, base+(right*(-1.0)-up*0.6)*s, base+(right-up*0.6)*s,
+	]
+	for i in 0..4 {
+		push(out, PeerLine { from: eye, to: q[i], faint: 0 })
+		push(out, PeerLine { from: q[i], to: q[(i+1)%4], faint: 0 })
+	}
+	push(out, PeerLine { from: base, to: at, faint: 1 })
+	let t: f32 = s*0.5
+	push(out, PeerLine { from: at-vec3(t, 0.0, 0.0), to: at+vec3(t, 0.0, 0.0), faint: 0 })
+	push(out, PeerLine { from: at-vec3(0.0, 0.0, t), to: at+vec3(0.0, 0.0, t), faint: 0 })
+	return out
+}
+
+// Is a box beside the picture? `m` as in HandleView; `margin`: how much more than the picture counts as seen.
+fn box_beside(m: [f32], center, half: vec3, margin, distance: f32) -> bool {
+	for axis in 0..3 {
+		for side in 0..2 {
+			let sign: f32 = side==0 ? -1.0 : 1.0
+			let a = m[3]+sign*m[axis]
+			let b = m[7]+sign*m[4+axis]
+			let c = m[11]+sign*m[8+axis]
+			let d = m[15]+sign*m[12+axis]
+			let pad = margin*(abs(a)+abs(b)+abs(c))*max(1.0, distance)
+			if a*center.x+b*center.y+c*center.z+d+abs(a)*half.x+abs(b)*half.y+abs(c)*half.z+pad<0.0 { return true }
+		}
+	}
+	return false
+}
+
 fn walk(from: OrbitView, right, up, ahead: f32) -> OrbitView {
 	var v = from
 	let speed = max(0.025, v.distance*0.045)

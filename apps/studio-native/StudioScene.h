@@ -881,8 +881,7 @@ private:
     // Short eased transition for focus / axis snaps; any direct input cancels it.
     struct CameraTween {
         bool active = false;
-        render::float3 fromTarget{}, toTarget{};
-        float fromDistance = 0, toDistance = 0, fromYaw = 0, toYaw = 0, fromPitch = 0, toPitch = 0;
+        fledge::OrbitView from{}, to{};
         std::chrono::steady_clock::time_point start{};
     } tween_;
     CameraTween replayBackupTween_{};

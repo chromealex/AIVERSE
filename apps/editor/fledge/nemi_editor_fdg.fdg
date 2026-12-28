@@ -453,6 +453,22 @@ fn _layer(w, h: int, at: [u8]) -> layers.Layer {
 	return preview_view.go(view, way)
 }
 
+@export(nemi_editor_fdg_view_nearest) fn view_nearest(from, to: handles.OrbitView) -> handles.OrbitView {
+	return handles.nearest_turn(from, to)
+}
+
+@export(nemi_editor_fdg_view_glide) fn view_glide(from, to: handles.OrbitView, seconds: f32) -> handles.OrbitView {
+	return handles.glide(from, to, seconds)
+}
+
+@export(nemi_editor_fdg_peer_lines) fn peer_lines(eye, at: vec3) -> [handles.PeerLine] {
+	return handles.peer_lines(eye, at)
+}
+
+@export(nemi_editor_fdg_box_beside) fn box_beside(m: [f32], center, half: vec3, margin, distance: f32) -> bool {
+	return handles.box_beside(m, center, half, margin, distance)
+}
+
 @export(nemi_editor_fdg_view_orbit) fn view_orbit(v: handles.OrbitView, dx, dy: f32) -> handles.OrbitView {
 	return handles.orbit(v, dx, dy)
 }

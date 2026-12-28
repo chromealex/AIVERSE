@@ -84,5 +84,17 @@ OrbitView looked(const OrbitView& view, render::float3 eye, float dx, float dy);
 OrbitView zoomed(const OrbitView& view, float wheel, float least, float most, bool pushes); // pushes: the target goes on at the least
 OrbitView panned(const OrbitView& view, float dx, float dy);
 OrbitView walked(const OrbitView& view, float right, float up, float ahead);
+OrbitView nearestTurn(const OrbitView& from, const OrbitView& to); // `to` with the yaw that the shortest turn reaches
+inline constexpr float kGlideSeconds = 0.24f;
+OrbitView glided(const OrbitView& from, const OrbitView& to, float seconds);
+
+// Where somebody else looks in a shared session.
+struct PeerLine {
+    render::float3 from, to;
+    int32_t faint;
+};
+std::vector<PeerLine> peerLines(render::float3 eye, render::float3 target);
+// Is a box outside of the picture? `clip`: projection * view; `margin`: how much more than the picture counts as seen.
+bool boxBeside(const render::mat4& clip, render::float3 center, render::float3 half, float margin, float distance);
 
 } // namespace nemi::fledge

@@ -97,4 +97,23 @@ OrbitView walked(const OrbitView& view, float right, float up, float ahead) {
     return std::bit_cast<OrbitView>(nemi_editor_fdg_view_walk(value(view), right, up, ahead));
 }
 
+OrbitView nearestTurn(const OrbitView& from, const OrbitView& to) {
+    const EditorMemory memory;
+    return std::bit_cast<OrbitView>(nemi_editor_fdg_view_nearest(value(from), value(to)));
+}
+
+OrbitView glided(const OrbitView& from, const OrbitView& to, float seconds) {
+    const EditorMemory memory;
+    return std::bit_cast<OrbitView>(nemi_editor_fdg_view_glide(value(from), value(to), seconds));
+}
+
+std::vector<PeerLine> peerLines(render::float3 eye, render::float3 target) {
+    const EditorMemory memory;
+    return copiedAs<PeerLine>(nemi_editor_fdg_peer_lines(value(eye), value(target)));
+}
+
+bool boxBeside(const render::mat4& clip, render::float3 center, render::float3 half, float margin, float distance) {
+    const EditorMemory memory;
+    return nemi_editor_fdg_box_beside(items(std::span(clip.m)), value(center), value(half), margin, distance);
+}
 } // namespace nemi::fledge

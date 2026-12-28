@@ -375,6 +375,12 @@ FL_STATIC_ASSERT(offsetof(OrbitView, target) == 0);
 FL_STATIC_ASSERT(offsetof(OrbitView, distance) == 12);
 FL_STATIC_ASSERT(offsetof(OrbitView, yaw) == 16);
 FL_STATIC_ASSERT(offsetof(OrbitView, pitch) == 20);
+typedef struct PeerLine { vec3 from; vec3 to; int32_t faint; } PeerLine; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(PeerLine) == 28);
+FL_STATIC_ASSERT(FL_ALIGNOF(PeerLine) == 4);
+FL_STATIC_ASSERT(offsetof(PeerLine, from) == 0);
+FL_STATIC_ASSERT(offsetof(PeerLine, to) == 12);
+FL_STATIC_ASSERT(offsetof(PeerLine, faint) == 24);
 #ifndef FL_TYPE_fl_arr_u8
 #define FL_TYPE_fl_arr_u8
 typedef struct { uint8_t *ptr; int64_t len; } fl_arr_u8;
@@ -449,6 +455,11 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_FlatTriangle) == FL_ALIGNOF(int64_t));
 #define FL_TYPE_fl_arr_Pull
 typedef struct { Pull *ptr; int64_t len; } fl_arr_Pull;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Pull) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_PeerLine
+#define FL_TYPE_fl_arr_PeerLine
+typedef struct { PeerLine *ptr; int64_t len; } fl_arr_PeerLine;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_PeerLine) == FL_ALIGNOF(int64_t));
 #endif
 #ifndef FL_TYPE_fl_arr_long
 #define FL_TYPE_fl_arr_long
@@ -610,6 +621,11 @@ float nemi_editor_fdg_shell_inside(fl_arr_f32 corners, int32_t size, fl_arr_u32 
 bool nemi_editor_fdg_shell_hides(vec3 eye, vec3 ahead, bool flat, vec3 center, float bound, float inner);
 PreviewAct nemi_editor_fdg_preview_press(PreviewHand before, PreviewPress p);
 PreviewView nemi_editor_fdg_preview_go(PreviewView view, PreviewWay way);
+OrbitView nemi_editor_fdg_view_nearest(OrbitView from, OrbitView to);
+OrbitView nemi_editor_fdg_view_glide(OrbitView from, OrbitView to, float seconds);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_PeerLine nemi_editor_fdg_peer_lines(vec3 eye, vec3 at);
+bool nemi_editor_fdg_box_beside(fl_arr_f32 m, vec3 center, vec3 half, float margin, float distance);
 OrbitView nemi_editor_fdg_view_orbit(OrbitView v, float dx, float dy);
 OrbitView nemi_editor_fdg_view_look(OrbitView v, float eye_x, float eye_y, float eye_z, float dx, float dy);
 OrbitView nemi_editor_fdg_view_zoom(OrbitView v, float wheel, float least, float most, bool pushes);

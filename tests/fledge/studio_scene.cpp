@@ -107,6 +107,10 @@ void camera() {
     NEMI_TEST_CHECK(fledge::orbited(view, 0, 1e6f).pitch == 1.52f);
     NEMI_TEST_CHECK(fledge::zoomed(view, 3, 2, 100, true).distance < 10 && fledge::zoomed(view, 1000, 2, 100, false).distance == 2);
     NEMI_TEST_CHECK(fledge::zoomed(view, 1000, 2, 100, true).target.y < 2); // goes on ahead, down
+    const auto there = fledge::nearestTurn(view, {{3, 2, 3}, 20, .4f + 6.2831855f * 3 - .1f, 0});
+    NEMI_TEST_CHECK(near(there.yaw, .3f));
+    const auto half = fledge::glided(view, there, fledge::kGlideSeconds / 2), end = fledge::glided(view, there, 9);
+    NEMI_TEST_CHECK(near(half.target.x, 2) && near(half.distance, 15) && end.target.x == 3 && end.distance == 20);
     NEMI_TEST_CHECK(fledge::panned(view, 0, 5).target.y > 2 && near(fledge::walked(view, 0, 1, 0).target.y, 2.45f));
 }
 void pulls() {
@@ -121,6 +125,18 @@ void pulls() {
     NEMI_TEST_CHECK(drag.good && drag.now.radius == 3 && drag.now.at.x == std::round(drag.now.at.x) && drag.now.at.x != 10);
     NEMI_TEST_CHECK(fledge::pullDragBegin(view, places, true, middle.x, middle.y).number == -1); // the size is at the ring
     NEMI_TEST_CHECK(fledge::pullDrawing(view, places, false, 1).size() == 2 * (32 + 2) * 2);
+}
+
+void others() {
+    const auto lines = fledge::peerLines({0, 0, 10}, {0, 0, 0});
+    NEMI_TEST_CHECK(lines.size() == 11 && lines[0].from.z == 10 && near(lines[0].to.x, .6f) && near(lines[0].to.z, 9.04f));
+    NEMI_TEST_CHECK(lines[8].faint && lines[8].to.z == 0 && fledge::peerLines({1, 1, 1}, {1, 1, 1}).empty());
+    render::Camera camera;
+    camera.distance = 10;
+    camera.yaw = camera.pitch = 0;
+    const auto clip = camera.proj(1, false) * camera.view();
+    NEMI_TEST_CHECK(!fledge::boxBeside(clip, {0, 0, 0}, {1, 1, 1}, .04f, 10));
+    NEMI_TEST_CHECK(fledge::boxBeside(clip, {60, 0, 0}, {1, 1, 1}, .04f, 10) && !fledge::boxBeside(clip, {60, 0, 0}, {60, 1, 1}, .04f, 10));
 }
 
 void behindPlanet() {
@@ -142,6 +158,7 @@ void behindPlanet() {
 int main() {
     pulls();
     behindPlanet();
+    others();
     picking();
     dragging(false);
     dragging(true);

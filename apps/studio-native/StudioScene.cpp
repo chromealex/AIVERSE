@@ -1860,15 +1860,8 @@ void StudioScene::drawPlanetForestFarChunks(const Json& rows,float flora,int wid
         }
         if(!std::isfinite(lo.x))continue;
         const auto center=(lo+hi)*.5f,half=(hi-lo)*.5f;
-        bool outside=false;
-        for(int axis=0;axis<3&&!outside;++axis)for(const float sign:{-1.f,1.f}){
-            const float a=clip.at(3,0)+sign*clip.at(axis,0),b=clip.at(3,1)+sign*clip.at(axis,1);
-            const float c=clip.at(3,2)+sign*clip.at(axis,2),d=clip.at(3,3)+sign*clip.at(axis,3);
-            // Small padded frustum to prefetch at viewport boundaries.
-            const float margin=planetForestFarChunks_.count(cell)?.08f:.04f;
-            const float pad=margin*(std::abs(a)+std::abs(b)+std::abs(c))*std::max(1.f,view.distance);
-            if(a*center.x+b*center.y+c*center.z+d+std::abs(a)*half.x+std::abs(b)*half.y+std::abs(c)*half.z+pad<0)outside=true;
-        }
+        // Small padded frustum to prefetch at viewport boundaries.
+        const bool outside=fledge::boxBeside(clip,center,half,planetForestFarChunks_.count(cell)?.08f:.04f,view.distance);
         if(outside){++frustumRejected;continue;}
         if(studioPlanetOccludesSphere(view,center,std::sqrt(render::dot(half,half)),inner)){++horizonRejected;continue;}
         const auto delta=center-eye;
@@ -2466,12 +2459,9 @@ render::Camera StudioScene::viewCamera() const {
 }
 void StudioScene::startTween(render::float3 target,float distance,float yaw,float pitch) {
     tween_.active=true;
-    tween_.fromTarget=camera_.target;tween_.toTarget=target;
-    tween_.fromDistance=camera_.distance;tween_.toDistance=distance;
-    tween_.fromYaw=camera_.yaw;
+    tween_.from={camera_.target,camera_.distance,camera_.yaw,camera_.pitch};
     // Shortest rotation; the stored yaw may have accumulated many turns.
-    tween_.toYaw=camera_.yaw+std::remainder(yaw-camera_.yaw,6.28318530718f);
-    tween_.fromPitch=camera_.pitch;tween_.toPitch=pitch;
+    tween_.to=fledge::nearestTurn(tween_.from,{target,distance,yaw,pitch});
     tween_.start=std::chrono::steady_clock::now();
 }
 void StudioScene::applyPendingSceneLens() {
@@ -2495,13 +2485,9 @@ void StudioScene::applyPendingSceneLens() {
 void StudioScene::stepTween() {
     if(!tween_.active)return;
     const float seconds=std::chrono::duration<float>(std::chrono::steady_clock::now()-tween_.start).count();
-    const float t=std::clamp(seconds/0.24f,0.0f,1.0f);
-    const float k=t*t*(3.0f-2.0f*t);
-    camera_.target=tween_.fromTarget+(tween_.toTarget-tween_.fromTarget)*k;
-    camera_.distance=tween_.fromDistance+(tween_.toDistance-tween_.fromDistance)*k;
-    camera_.yaw=tween_.fromYaw+(tween_.toYaw-tween_.fromYaw)*k;
-    camera_.pitch=tween_.fromPitch+(tween_.toPitch-tween_.fromPitch)*k;
-    if(t>=1.0f)tween_.active=false;
+    const auto view=fledge::glided(tween_.from,tween_.to,seconds);
+    camera_.target=view.target;camera_.distance=view.distance;camera_.yaw=view.yaw;camera_.pitch=view.pitch;
+    if(seconds>=fledge::kGlideSeconds)tween_.active=false;
 }
 void StudioScene::setOrientation(float yaw,float pitch) {
     if(!std::isfinite(yaw)||!std::isfinite(pitch))return;
@@ -4571,21 +4557,9 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
     // Collaborative session: each participant's camera as a small frustum looking at its target.
     if(!cleanMapOutput())for(const auto& m:collabMarks_){
         if(!m.hasCamera)continue;
-        const uint32_t c=rgba(m.rgb[0],m.rgb[1],m.rgb[2],235);
-        const float3 eye{m.eye[0],m.eye[1],m.eye[2]},at{m.target[0],m.target[1],m.target[2]};
-        const float3 d=at-eye;const float len=std::sqrt(dot(d,d));
-        if(!(len>1e-3f))continue;
-        const float3 f=d*(1.0f/len);
-        float3 r=cross(f,float3{0,1,0});const float rl=std::sqrt(dot(r,r));
-        r=rl>1e-4f?r*(1.0f/rl):float3{1,0,0};
-        const float3 u=cross(r,f);
-        const float s=std::clamp(len*0.06f,0.25f,3.0f);
-        const float3 base=eye+f*(s*1.6f);
-        const float3 q[4]={base+(r+u*0.6f)*s,base+(r*-1.0f+u*0.6f)*s,base+(r*-1.0f-u*0.6f)*s,base+(r-u*0.6f)*s};
-        for(int i=0;i<4;++i){renderer_.line(eye,q[i],c);renderer_.line(q[i],q[(i+1)%4],c);}
-        renderer_.line(base,at,rgba(m.rgb[0],m.rgb[1],m.rgb[2],110));
-        const float t=s*0.5f;
-        renderer_.line(at-float3{t,0,0},at+float3{t,0,0},c);renderer_.line(at-float3{0,0,t},at+float3{0,0,t},c);
+        const uint32_t c=rgba(m.rgb[0],m.rgb[1],m.rgb[2],235),faint=rgba(m.rgb[0],m.rgb[1],m.rgb[2],110);
+        for(const auto& line:fledge::peerLines({m.eye[0],m.eye[1],m.eye[2]},{m.target[0],m.target[1],m.target[2]}))
+            renderer_.line(line.from,line.to,line.faint?faint:c);
     }
     if(!planetaryChart)for(auto& cached:proxyDraws_) {
         const auto& entity=proxies[cached.proxy];
