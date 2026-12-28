@@ -1,6 +1,7 @@
 // Audio-thread side of the engine: voices, music streams, buses, 3D spatialization, distance
 // effects (air absorption, reverb send, near/far crossfade), binaural cues and Doppler. The main thread only pushes
-// MixCmds; render() applies them and mixes.
+// MixCmds; render() applies them and mixes. The mixing is engine/fledge/mixer.fdg; this class holds the clips, feeds,
+// decoders and the queue between the threads.
 //
 // GPU-TWIN: exempt — real-time control: at most a few dozen voices per ~5 ms block, each with running filter, fade
 // and resampling state on the audio thread; a GPU round trip is longer than the audio period. Bulk offline audio
@@ -14,7 +15,6 @@
 #include <vector>
 #include "Audio.h"
 #include "AudioFeed.h"
-#include "AudioReverb.h"
 #include "propagation/SoundSpace.h"
 
 namespace nemi::audio {
@@ -123,6 +123,8 @@ struct VoiceStatus {
 
 class Mixer {
 public:
+    Mixer();
+    ~Mixer();
     void configure(int sampleRate, int maxVoices, bool reverb);
     uint64_t push(MixCmd&& c);                // main thread; returns the command's sequence number
     // Main thread: the voices after the last render and the last command it applied.
@@ -132,78 +134,14 @@ public:
     int sampleRate() const { return rate_; }
 
 private:
-    struct Voice {
-        bool active = false, stopping = false, loop = false, spatial = false;
-        VoiceId id = kNoVoice;
-        SoundId sound = kNoSound;
-        Bus bus = Bus::Sfx;
-        int priority = 0;
-        uint64_t serial = 0;
-        std::shared_ptr<const Clip> clip;
-        std::shared_ptr<PcmFeed> feed;      // live stream: read sample by sample, never ends by itself
-        float feedPrev = 0, feedCur = 0;    // interpolation pair of a feed voice
-        double pos = 0, step = 1;
-        float volume = 1, x = 0, y = 0, z = 0;
-        DistanceDef distance, pairDistance;
-        MixCmd::Role role = MixCmd::Single;
-        float pairFrom = 0.3f;
-        uint32_t delay = 0;            // frames of silence before the sound starts
-        int8_t groups[kMaxSoundGroups] = {-1, -1, -1, -1};
-        float duck = 0;
-        float gl = 0, gr = 0;          // gains applied at the end of the last block
-        float lp = 1, send = 0;        // low-pass coefficient (left ear) and reverb send at the end of the last block
-        float lpR = 1;                 // low-pass coefficient of the right ear (equal to lp unless binaural)
-        float itd = 0;                 // interaural time difference at the end of the last block (seconds)
-        float lastDist = -1;           // Doppler: distance at the last change, frames since then, current pitch factor
-        uint32_t dopFrames = 0;
-        float dop = 1, dopTarget = 1;
-        float f1l = 0, f2l = 0, f1r = 0, f2r = 0;  // two-pole low-pass state per channel
-        float fade = 1, fadeStep = 0;  // per frame
-        bool fresh = true;             // first block starts at its targets (no ramp from zero)
-        float pan = 0;                 // script stereo balance
-        float soundVolume = 1;         // the sound's own volume (SetVoice replaces only the play volume)
-        bool paused = false;
-        SoundPath way;                 // through the level, follows its target smoothly
-        SoundPath wayTo;
-        float wayAt[6] = {};           // source and ear `wayTo` was asked for
-        bool wayKnown = false;
-    };
-    struct Layer {
-        StreamDecoder dec;
-        float threshold = 0, gain = 1;
-    };
-    struct Stream {
-        std::shared_ptr<const Playlist> list;
-        std::vector<size_t> order;
-        size_t index = 0;
-        std::vector<std::unique_ptr<Layer>> layers;   // the playing track: one layer, or the playlist's stems
-        int64_t pos = 0;                  // frames since the track started (loops jump back)
-        int64_t loopStart = -1, loopEnd = 0;
-        float gain = 0, target = 0, step = 0; // per frame
-        bool active = false;
-    };
-
+    struct Rows;                              // what engine/fledge/mixer.fdg works on
     void apply(MixCmd& c);
     void startVoice(MixCmd& c);
-    void startFeed(MixCmd& c);
-    // Makes room among the playing voices that `match` (a limit of `max`), or returns false: the
-    // new sound must be dropped. Counts logical sounds: the far half of a near/far pair is ignored
-    // and stopped together with its near half.
-    template <class Match> bool makeRoom(const MixCmd& c, int max, Steal steal, Match match);
-    float distanceTo(float x, float y, float z) const;
-    void stopVoices(VoiceId id, float fadeStep);
-    bool openTrack(Stream& s);
-    bool openLayers(Stream& s, const std::vector<MusicTrack>& defs, float loopStart, float loopEnd);
-    bool loopBack(Stream& s);
-    int readTrack(Stream& s, float* out, int n);
+    void setEnvironment(const Environment& e);
+    void setField(std::shared_ptr<const SoundField> field);
     void startMusic(MixCmd& c);
-    int64_t framesToNext(const Stream& s, Quantize q) const;
-    const SoundPath* travel(Voice& v, int n);
-    void mixVoices(float* buf, float* send, int n);
-    void mixStream(Stream& s, float* buf, int n);
-    void limit(float* buf, int n);
-    float lowpassCoef(float cutoff) const;
-    uint32_t nextRandom();
+    void mixVoice(size_t i, float* buf, int n);
+    void turnMusic(int stream, float* buf, int n);
 
     std::mutex mutex_;
     std::vector<MixCmd> pending_, work_;
@@ -211,29 +149,9 @@ private:
     mutable std::mutex statusMutex_;
     std::vector<VoiceStatus> status_;
     uint64_t statusApplied_ = 0;
-    float musicGain_ = 1, musicGainCur_ = 1;   // script mix level of the music
     int rate_ = 48000;
-    std::vector<Voice> voices_;
-    int maxVoices_ = 32;
-    uint64_t serial_ = 0;
-    ListenerPose listener_;
-    Environment env_;
-    bool reverbAllowed_ = true;
-    Reverb reverb_;
-    std::shared_ptr<const SoundField> field_;
-    float roomSend_ = 0;                      // reverb of the room the ear is in
-    float gains_[size_t(Bus::Count)] = {1, 1, 1, 1, 1};
-    float master_ = 1, masterCur_ = 1;
-    float limEnv_ = 0, limGain_ = 1;   // master limiter: peak envelope and applied gain
-    std::unique_ptr<Stream> music_[2];   // [0] current, [1] fading out
-    std::vector<float> tmp_, send_, track_;
-    std::unique_ptr<MixCmd> pendingMusic_;   // a playlist switch waiting for the beat / bar
-    int64_t pendingDelay_ = 0;
-    float intensity_ = 0, intensityTarget_ = 0;
-    float duck_ = 0;                          // current music ducking (0 = none)
-    uint32_t rng_ = 0x2545F491u;
+    std::unique_ptr<Rows> rows_;
     std::atomic<int> active_{0};
-    std::shared_ptr<const std::vector<SoundGroupDef>> groupDefs_;
 };
 
 } // namespace nemi::audio

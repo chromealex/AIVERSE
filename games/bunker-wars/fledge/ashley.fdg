@@ -1,0 +1,153 @@
+// Ashley, the oldest computer player of Bunker Wars: once a second it looks for the cheapest target, else builds.
+use battle
+use real
+
+// SEND units quarters of what is inside; UPGRADE from into type `to`; BUSY: `to` is attacked now; NEED: `from` wants units
+struct BwStep {
+	kind, from, to, units: int
+}
+
+const SEND = 0
+const UPGRADE = 1
+const BUSY = 2
+const NEED = 3
+
+struct Wish {
+	point, units: int
+}
+
+// A share of a garrison, at least one unit
+fn _share[T: real.Real](b: battle.Battle[T], units, quarters: int) -> int {
+	let n = int(real.floored(battle.number(b, units)*real.ratio(b.time, quarters, 4)))
+	return n==0&&units>0 ? 1 : n
+}
+
+fn _longest[T: real.Real](b: battle.Battle[T]) -> T = battle.most(battle.longest(b), battle.number(b, 1))
+
+// Units to take a point from another one. breed: seconds that each point needs for a unit.
+fn _price[T: real.Real](b: battle.Battle[T], breed: [T], longest: T, from, to: int) -> int {
+	if from<0||to<0||!battle.can_go(b, from, to) { return 0 }
+	let s = b.spots[from]
+	let t = b.spots[to]
+	let side = b.sides[s.owner]
+	let way = battle.distance(b, from, to)
+	let factor = battle.number(b, 1)+real.part(way/longest, 2)
+	var bred = way/side.speed/breed[to]
+	if t.room>=t.units { bred = battle.least(battle.most(bred, battle.zero(b)), battle.number(b, t.room-t.units)) }
+	var lost = battle.number(b, t.units)*(t.defense/side.damage)
+	lost = lost+battle.number(b, battle.dead(b, from, to, int(real.floored(lost)), b.me))
+	let share = t.owner==0 ? battle.number(b, 1) : real.part(battle.number(b, b.sides[t.owner].units), max(1, side.units))
+	return battle.ceiled(lost*share*factor+bred)
+}
+
+fn _add(wishes: [Wish], point, units: int) {
+	for i in 0..len(wishes) {
+		if wishes[i].point==point {
+			wishes[i] = Wish { point: point, units: wishes[i].units+units }
+			return
+		}
+	}
+	push(wishes, Wish { point: point, units: units })
+}
+
+// busy: points that are attacked already; needs: points and units that they want, in turn
+fn play[T: real.Real](b: battle.Battle[T], breed: [T], busy, needs: [int]) -> [BwStep] {
+	let n = len(b.spots)
+	let me = b.me
+	let longest = _longest(b)
+	let steps: [BwStep] = []
+	var wishes: [Wish] = []
+	for i in 0..len(needs)/2 { push(wishes, Wish { point: needs[i*2], units: needs[i*2+1] }) }
+	let targets: [Wish] = []
+	let senders: [int] = []
+	for s in 0..n {
+		if b.spots[s].owner!=me { continue }
+		var coming = 0
+		var largest = -1
+		var source = -1
+		for g in b.marches {
+			if g.to!=s||battle.ally(b, g.owner, me) { continue }
+			let units = g.outside+g.inside
+			coming += units
+			if units>largest&&g.from>=0 {
+				largest = units
+				source = g.from
+			}
+		}
+		if coming>0&&source>=0 {
+			let lose = _price(b, breed, longest, source, s)
+			if coming>=lose { _add(wishes, s, coming-lose) }
+		}
+		for i in 0..n {
+			if battle.ally(b, b.spots[i].owner, me)||busy[i]!=0 { continue }
+			let price = _price(b, breed, longest, s, i)
+			if price>=b.spots[s].units { continue }
+			if !any(targets, t => t.point==i) { push(targets, Wish { point: i, units: price }) }
+			if len(senders)==0||senders[len(senders)-1]!=s { push(senders, s) }
+		}
+	}
+	for w in wishes {
+		if w.units<300&&w.units>10&&!any(targets, t => t.point==w.point) { push(targets, w) }
+	}
+	var target = -1
+	var least_units = 0
+	for own in 0..2 { // points of others first
+		if target>=0 { break }
+		for t in targets {
+			if (b.spots[t.point].owner==me)!=(own==1) { continue }
+			let units = own==1 ? t.units*2 : t.units
+			if target<0||units<least_units {
+				target = t.point
+				least_units = units
+			}
+		}
+	}
+	if target>=0 {
+		for quarters in 1..4 {
+			var army = 0
+			for s in senders { army += _share(b, b.spots[s].units, quarters) }
+			if army<least_units { continue }
+			var sent = false
+			for s in senders {
+				if s==target||_share(b, b.spots[s].units, quarters)<3 { continue }
+				push(steps, BwStep { kind: SEND, from: s, to: target, units: quarters })
+				sent = true
+			}
+			if sent {
+				push(steps, BwStep { kind: BUSY, from: 0, to: target, units: 0 })
+				for w in wishes { push(steps, BwStep { kind: NEED, from: w.point, to: 0, units: w.units }) }
+				return steps
+			}
+			break
+		}
+	}
+	_build(b, steps)
+	return steps
+}
+
+fn _build[T: real.Real](b: battle.Battle[T], steps: [BwStep]) {
+	let me = b.me
+	let side = b.sides[me]
+	let smithies = battle.count_role(b, me, battle.SMITHY)
+	let houses = battle.count_role(b, me, battle.HOUSE)
+	for s in 0..len(b.spots) {
+		let p = b.spots[s]
+		if p.owner!=me||any(b.marches, g => g.from==s&&g.inside!=0) { continue }
+		let plan = b.plans[s]
+		var kind = plan.next_level
+		var cost = plan.upgrade_cost
+		if p.role==battle.HOUSE&&side.units>=side.room-side.room*15/100&&smithies==0&&houses>1 {
+			kind = plan.to_smithy
+			cost = plan.smithy_cost
+		} else if p.role==battle.SMITHY&&smithies>1||p.role==battle.TOWER&&p.level>=1 {
+			kind = plan.to_house
+			cost = plan.house_cost
+		}
+		if kind<0 { continue }
+		if plan.upgrading==0&&p.units>=cost {
+			push(steps, BwStep { kind: UPGRADE, from: s, to: kind, units: 0 })
+		} else {
+			push(steps, BwStep { kind: NEED, from: s, to: 0, units: cost })
+		}
+	}
+}

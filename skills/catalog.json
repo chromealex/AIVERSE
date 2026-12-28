@@ -5404,18 +5404,16 @@
       "package": "mesh-fracture",
       "path": "skills/core/nemi-mesh-fracture/SKILL.md",
       "domain": "gameplay",
-      "summary": "Engine-agnostic runtime mesh plane slicing, closed-loop cap triangulation with holes, connected island splitting, 2D radial glass shatter and 3D Voronoi fracture backed by SPATIUM",
+      "summary": "Meshes that break or are cut: closed pieces around a blow or of a pane of glass, both sides of a plane, new sides with their texture, joints, mass and neighbours",
       "side": "presentation",
       "runtime": "header",
       "target": "NEMI::lib_mesh_fracture",
-      "dependencies": [
-        "nemi-spatial-queries"
-      ],
+      "dependencies": [],
       "backendDependencies": [
         "nemi_fledge"
       ],
       "requiresOwner": null,
-      "source": "engine/geometry/fracture/MeshFracture.h",
+      "source": "engine/fledge/Breaking.h",
       "keywords": [
         "mesh",
         "fracture",

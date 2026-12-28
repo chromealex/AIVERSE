@@ -222,6 +222,7 @@ void applyClipSidecar(Model& m, const std::string& dir, const std::string& text,
         if (same != m.clips.end()) *same = std::move(c);
         else m.clips.push_back(std::move(c));
     }
+    packClips(m);
 }
 
 bool applyClipSidecar(Model& m, const std::string& path, const FileReader& read, std::vector<std::string>* warnings) {

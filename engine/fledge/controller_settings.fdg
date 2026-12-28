@@ -1,0 +1,358 @@
+// The settings of a controller from JSON into the lists of controller.fdg. Clips and nodes are found by name, parameters by their place in a
+// list of names that begins empty.
+use controller as c
+use json
+use json_values as js
+
+struct ControlHost {
+	clip: fn(str) -> int // -1: there is none
+	node: fn(str) -> int // of a path
+	known: fn(str) -> bool // whether there is a parameter
+	lengths: [f32] // of the clips
+}
+
+value struct ControlMask {
+	layer, node: int // node -1: all that are not named
+	part: f32
+}
+
+struct ControlSettings {
+	control: c.Control
+	names: [str] // of the parameters
+	layers, states: [str]
+	masks: [ControlMask]
+	host: ControlHost
+}
+
+fn _number(j: json.Value, other: f32) -> f32! {
+	let n = match j {
+		Null => return other
+		Bool(b) => b ? 1.0 : 0.0
+		Num(n) => n
+		_ => fail("expected a number")
+	}
+	if !(abs(n)<=1000000.0) { fail("number outside finite range +/-1000000") }
+	return f32(n)
+}
+
+fn _part(j: json.Value, other: f32) -> f32! {
+	return min(max(_number(j, other)?, 0.0), 1.0)
+}
+
+fn _truth(j: json.Value, key: str, other: bool) -> bool {
+	return match json.get(j, key) {
+		Bool(b) => b
+		_ => other
+	}
+}
+
+fn _name(j: json.Value, key: str) -> str {
+	return js.text(json.get(j, key), "")
+}
+
+fn _items(j: json.Value) -> [json.Value] {
+	return match j {
+		Arr(a) => a
+		_ => []
+	}
+}
+
+fn _members(j: json.Value) -> {str: json.Value} {
+	let nothing: {str: json.Value} = {}
+	return match j {
+		Obj(m) => m
+		_ => nothing
+	}
+}
+
+fn _place(list: [str], name: str) -> int {
+	for i in 0..len(list) {
+		if list[i]==name { return i }
+	}
+	return -1
+}
+
+// The place of a parameter, -1 for an empty name.
+fn _by(s: ControlSettings, name, what: str) -> int! {
+	if name=="" { return -1 }
+	if !s.host.known(name) { fail($"{what}: undeclared parameter '{name}'") }
+	let at = _place(s.names, name)
+	if at>=0 { return at }
+	push(s.names, name)
+	return len(s.names)-1
+}
+
+fn _by_key(s: ControlSettings, j: json.Value, key, what: str) -> int! {
+	return _by(s, _name(j, key), what)
+}
+
+fn _clip(s: ControlSettings, j: json.Value) -> int! {
+	let name = _name(j, "clip")
+	let clip = s.host.clip(name)
+	if clip<0 { fail($"unknown clip '{name}'") }
+	push(s.control.motions, c.ControlMotion { kind: c.ClipMix.Clip, clip: clip, first: 0, count: 0, x_by: -1, y_by: -1, loop: _truth(j, "loop", true), even: false })
+	return len(s.control.motions)-1
+}
+
+fn _kind(name: str) -> c.ClipMix! {
+	return match name {
+		"1d" => c.ClipMix.Line
+		"simple2d"|"freeform2d" => c.ClipMix.Around
+		"cartesian2d" => c.ClipMix.Flat
+		"direct" => c.ClipMix.Direct
+		_ => fail($"unknown blend tree type '{name}'")
+	}
+}
+
+fn _child(s: ControlSettings, j: json.Value, direct: bool, depth: int) -> c.ControlChild! {
+	let motion = _motion(s, j["motion"], depth+1)?
+	let threshold = _number(j["threshold"], 0.0)?
+	let at = j["position"]
+	var x: f32 = 0.0
+	var y: f32 = 0.0
+	if js.is_array(at)&&js.count(at)==2 {
+		x = _number(json.at(at, 0), 0.0)?
+		y = _number(json.at(at, 1), 0.0)?
+	}
+	let rate = _number(j["timeScale"], 1.0)?
+	if !(rate>0.0) { fail("child timeScale must be positive") }
+	let offset = _number(j["cycleOffset"], 0.0)?
+	var by = -1
+	if direct { by = _by_key(s, j, "directParameter", "direct blend")? }
+	return c.ControlChild { motion: motion, by: by, threshold: threshold, x: x, y: y, rate: rate, offset: offset }
+}
+
+// By threshold; those with the same one stay in their order.
+fn _in_order(list: [c.ControlChild]) {
+	for i in 1..len(list) {
+		let own = list[i]
+		var at = i
+		while at>0&&own.threshold<list[at-1].threshold {
+			list[at] = list[at-1]
+			at -= 1
+		}
+		list[at] = own
+	}
+}
+
+fn _mix(s: ControlSettings, t: json.Value, depth: int) -> int! {
+	let kind = _kind(js.text(t["type"], "1d"))?
+	var x_by = -1
+	var y_by = -1
+	if kind!=c.ClipMix.Direct { x_by = _by_key(s, t, "parameter", "blend tree")? }
+	if kind==c.ClipMix.Around||kind==c.ClipMix.Flat { y_by = _by_key(s, t, "parameterY", "blend tree")? }
+	let list = t["children"]
+	if !js.is_array(list)||js.count(list)>c.MOST_CHILDREN { fail("blend tree children must be an array of at most 64") }
+	let children: [c.ControlChild] = []
+	for j in _items(list) { push(children, _child(s, j, kind==c.ClipMix.Direct, depth)?) }
+	if kind==c.ClipMix.Line { _in_order(children) }
+	push(s.control.motions, c.ControlMotion { kind: kind, clip: -1, first: len(s.control.children), count: len(children), x_by: x_by, y_by: y_by, loop: true,
+		even: _truth(t, "normalize", false) })
+	for k in children { push(s.control.children, k) }
+	return len(s.control.motions)-1
+}
+
+fn _motion(s: ControlSettings, j: json.Value, depth: int) -> int! {
+	if js.is_null(j) { return -1 }
+	if !js.is_object(j) { fail("motion must be an object or null") }
+	if depth>c.MOST_DEPTH { fail("blend tree depth exceeds 8") }
+	if js.has_key(j, "clip") { return _clip(s, j)? }
+	if !js.is_object(j["tree"]) { fail("motion needs 'clip' or 'tree'") }
+	return _mix(s, j["tree"], depth)?
+}
+
+fn _test(name: str) -> c.ControlTest! {
+	return match name {
+		"if" => c.ControlTest.Yes
+		"ifNot" => c.ControlTest.No
+		"greater" => c.ControlTest.More
+		"less" => c.ControlTest.Less
+		"equals" => c.ControlTest.Same
+		"notEqual" => c.ControlTest.Other
+		_ => fail($"unknown condition mode '{name}'")
+	}
+}
+
+fn _breaks(name: str) -> c.ControlBreak! {
+	return match name {
+		"none" => c.ControlBreak.Never
+		"source" => c.ControlBreak.Source
+		"destination" => c.ControlBreak.Target
+		"sourceThenDestination" => c.ControlBreak.SourceFirst
+		"destinationThenSource" => c.ControlBreak.TargetFirst
+		_ => fail($"unknown interruption '{name}'")
+	}
+}
+
+fn _condition(s: ControlSettings, j: json.Value) -> c.ControlCondition! {
+	let asks = _test(js.text(j["mode"], "if"))?
+	let threshold = _number(j["threshold"], 0.0)?
+	if _name(j, "parameter")=="" { fail("empty condition parameter") }
+	let by = _by_key(s, j, "parameter", "condition")?
+	var trigger = -1
+	for i in 0..len(s.control.triggers) {
+		if s.control.triggers[i]==by&&trigger<0 { trigger = i }
+	}
+	return c.ControlCondition { by: by, trigger: trigger, asks: asks, threshold: threshold }
+}
+
+fn _way(s: ControlSettings, j: json.Value, states: [str]) -> c.ControlWay! {
+	var to = -1
+	if !_truth(j, "exit", false) {
+		let name = _name(j, "to")
+		to = _place(states, name)
+		if to<0 { fail($"unknown destination state '{name}'") }
+	}
+	let exit_time = _number(j["exitTime"], 0.0)?
+	let time = _number(j["duration"], 0.0)?
+	let offset = _number(j["offset"], 0.0)?
+	if time<0.0||exit_time<0.0 { fail("negative transition time") }
+	let breaks = _breaks(js.text(j["interruption"], "none"))?
+	let list = j["conditions"]
+	if !js.is_null(list)&&(!js.is_array(list)||js.count(list)>32) { fail("conditions must be an array of at most 32") }
+	let first = len(s.control.conditions)
+	for k in _items(list) { push(s.control.conditions, _condition(s, k)?) }
+	return c.ControlWay { to: to, first: first, count: len(s.control.conditions)-first, exit_time: exit_time, time: time, offset: offset, breaks: breaks,
+		exits: _truth(j, "hasExitTime", false), seconds: _truth(j, "fixedDuration", true), again: _truth(j, "canTransitionToSelf", true) }
+}
+
+fn _ways(s: ControlSettings, list: json.Value, states: [str], who: str) -> int! {
+	if !js.is_null(list)&&(!js.is_array(list)||js.count(list)>64) { fail($"{who}: at most 64 transitions") }
+	for j in _items(list) { push(s.control.ways, _way(s, j, states)?) }
+	return js.is_array(list) ? js.count(list) : 0
+}
+
+fn _state(s: ControlSettings, j: json.Value, states: [str]) -> c.ControlState! {
+	let name = _name(j, "name")
+	let motion = _motion(s, j["motion"], 0)?
+	let speed = _number(j["speed"], 1.0)?
+	let offset = _number(j["cycleOffset"], 0.0)?
+	let speed_by = _by_key(s, j, "speedParameter", "state speed")?
+	let time_by = _by_key(s, j, "timeParameter", "state time")?
+	let offset_by = _by_key(s, j, "cycleOffsetParameter", "state cycle offset")?
+	let first = len(s.control.ways)
+	let count = _ways(s, j["transitions"], states, $"state '{name}'")?
+	return c.ControlState { motion: motion, first: first, count: count, speed_by: speed_by, time_by: time_by, offset_by: offset_by, speed: speed, offset: offset }
+}
+
+fn _mask(s: ControlSettings, j: json.Value, who: str) -> ! {
+	if !js.has_key(j, "mask") { return }
+	if !js.is_object(j["mask"]) { fail($"{who}: mask must map node paths to weights") }
+	let layer = len(s.control.layers)
+	push(s.masks, ControlMask { layer: layer, node: -1, part: _part(j["maskDefault"], 0.0)? })
+	let parts = _members(j["mask"])
+	for path in keys(parts) {
+		let node = s.host.node(path)
+		if node>=0 { push(s.masks, ControlMask { layer: layer, node: node, part: _part(parts[path], 1.0)? }) }
+	}
+}
+
+fn _state_names(list: json.Value, who: str) -> [str]! {
+	if !js.is_array(list)||js.count(list)==0||js.count(list)>128 { fail($"{who}: states must contain 1..128 entries") }
+	let out: [str] = []
+	for j in _items(list) {
+		let name = _name(j, "name")
+		if name==""||_place(out, name)>=0 { fail($"{who}: empty or duplicate state '{name}'") }
+		push(out, name)
+	}
+	return out
+}
+
+fn _layer(s: ControlSettings, j: json.Value) -> ! {
+	let name = _name(j, "name")
+	let who = $"layer '{name}'"
+	let weight = _part(j["weight"], 1.0)?
+	let weight_by = _by_key(s, j, "weightParameter", "layer weight")?
+	let blending = js.text(j["blending"], "override")
+	if blending!="override"&&blending!="additive" { fail($"{who}: blending must be override or additive") }
+	_mask(s, j, who)?
+	let names = _state_names(j["states"], who)?
+	let first = len(s.control.states)
+	for v in _items(j["states"]) { push(s.control.states, _state(s, v, names)?) }
+	let any = len(s.control.ways)
+	let any_count = _ways(s, j["anyState"], names, "anyState")?
+	let start = js.text(j["default"], names[0])
+	if _place(names, start)<0 { fail($"{who}: unknown default state '{start}'") }
+	push(s.control.layers, c.ControlLayer { first: first, start: _place(names, start), any: any, any_count: any_count, weight_by: weight_by, weight: weight,
+		added: blending=="additive" })
+	push(s.layers, name)
+	for n in names { push(s.states, n) }
+}
+
+fn _input(s: ControlSettings, name: str, j: json.Value) -> ! {
+	if _name(j, "from")=="" { fail($"input '{name}': missing 'from'") }
+	let to = _by(s, name, "input")?
+	let from = _by_key(s, j, "from", "input")?
+	let scale = _number(j["scale"], 1.0)?
+	let offset = _number(j["offset"], 0.0)?
+	let low = _number(j["min"], -1000000.0)?
+	let high = _number(j["max"], 1000000.0)?
+	if low>high { fail($"input '{name}': min > max") }
+	if to<0 { return } // no name: nothing to set
+	push(s.control.inputs, c.ControlInput { to: to, from: from, scale: scale, offset: offset, low: low, high: high })
+}
+
+fn _read(s: ControlSettings, j: json.Value) -> ! {
+	if !js.is_object(j) { fail("expected an object") }
+	for t in _items(j["triggers"]) {
+		let name = js.text(t, "?")
+		if js.text(t, "")!=name||!s.host.known(name) { fail($"trigger '{name}' must be a declared parameter") }
+		push(s.control.triggers, _by(s, name, "")?)
+	}
+	if js.has_key(j, "inputs")&&!js.is_object(j["inputs"]) { fail("inputs must be an object") }
+	let inputs = _members(j["inputs"])
+	for name in keys(inputs) { _input(s, name, inputs[name])? }
+	let layers = j["layers"]
+	if !js.is_array(layers)||js.count(layers)==0||js.count(layers)>16 { fail("layers must contain 1..16 entries") }
+	for l in _items(layers) { _layer(s, l)? }
+}
+
+fn read(j: json.Value, host: ControlHost) -> ControlSettings! {
+	let control = c.Control { motions: [], children: [], states: [], ways: [], conditions: [], layers: [], inputs: [], triggers: [], lengths: host.lengths, values: [], scratch: [] }
+	let s = ControlSettings { control: control, names: [], layers: [], states: [], masks: [], host: host }
+	if let _ = _read(s, j) { return s } else e { fail($"controller: {e}") }
+}
+
+fn _host() -> ControlHost {
+	return ControlHost { clip: name => name=="walk" ? 0 : name=="run" ? 1 : -1, node: name => name=="arm" ? 2 : -1, known: name => name=="speed"||name=="hit",
+		lengths: [1.0, 0.5] }
+}
+
+fn _refusal(text: str) -> str {
+	if let j = json.parse(text) {
+		if let _ = read(j, _host()) { return "" } else e { return e }
+	} else e {
+		return e
+	}
+}
+
+const _TWO = "{\"triggers\":[\"hit\"],\"layers\":[{\"states\":[{\"name\":\"go\",\"motion\":{\"tree\":{\"parameter\":\"speed\",\"children\":[{\"motion\":{\"clip\":\"run\"},\"threshold\":1},{\"motion\":{\"clip\":\"walk\"}}]}},\"transitions\":[{\"to\":\"stop\",\"duration\":0.5,\"conditions\":[{\"parameter\":\"hit\"}]}]},{\"name\":\"stop\"}]}]}"
+
+test "a controller of two states" {
+	let s = read(json.parse(_TWO)?, _host())?
+	var k = s.control
+	k.scratch = array(c.ROOM, f32(0.0))
+	assert len(k.states)==2&&len(k.ways)==1&&len(k.children)==2&&k.children[0].threshold==0.0
+	push(k.values, 0.5) // hit is the first one that is named
+	push(k.values, 0.0)
+	assert len(s.names)==2&&s.names[0]=="hit"
+	k.values[0] = 0.0
+	k.values[1] = 0.5
+	let now = [c.started(0)]
+	let last: [f32] = [0.0]
+	let latched: [u8] = [0]
+	assert c.go_on(k, now, last, latched, 0.375)==0
+	assert abs(now[0].now.time-0.5)<0.0001 // half of the way of both: 0.75 seconds
+	k.values[0] = 1.0
+	let _ = c.go_on(k, now, last, latched, 0.0)
+	assert now[0].next.state==1&&now[0].fade_time==0.5&&latched[0]==0
+	let room = array(40, c.ControlStep { work: c.ControlDo.Rest, to: 0, from: 0, time: 0.0, part: 0.0 })
+	let plan = c.steps(k, now, room)
+	assert room[plan.count-1].work==c.ControlDo.Lay&&room[plan.count-1].part==1.0
+}
+
+test "controllers that are refused" {
+	assert _refusal("[]")=="controller: expected an object"
+	assert _refusal("{\"layers\":[{\"name\":\"a\",\"states\":[{\"name\":\"go\",\"motion\":{\"clip\":\"fly\"}}]}]}")=="controller: unknown clip 'fly'"
+	assert _refusal("{\"layers\":[{\"name\":\"a\",\"states\":[]}]}")=="controller: layer 'a': states must contain 1..128 entries"
+}

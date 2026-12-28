@@ -4,10 +4,10 @@
 #include "engine/render/VirtualShadowLightRegistry.h"
 #include "engine/render/VirtualShadowLegacyGroundDemand.h"
 #include "engine/render/VirtualShadowLightMapShader.h"
-#include "engine/render/VirtualShadowSurfaceShaders.h"
+#include "engine/render/VirtualShadowSurfaceLights.h"
 #include "engine/render/Shaders.h"
 #include "engine/render/shaders/generated/lamp_draw.h"
-#include "engine/render/ModelShaders.h"
+#include "ModelVariants.h"
 #include "tests/AlwaysCheck.h"
 #include <cstdio>
 #include <cmath>
@@ -270,44 +270,29 @@ void localSurfacePacket(){
     for(const std::string text:{lit::whole::kFragment,lit::whole::kMetal})
         NEMI_TEST_CHECK(text.find("#if defined(NEMI_PAGE_LAMPS)")!=std::string::npos&&text.find("simple_light")!=std::string::npos);
 }
-void localSurfaceModelShader(){
-    std::string fs=shaders::kModelFS,msl=shaders::kModelMSL;
-    NEMI_TEST_CHECK(local_vsm_surface_shader::injectModel(fs,msl));
-    NEMI_TEST_CHECK(fs.find("uniform U7 {")!=std::string::npos&&
-        msl.find("constant LocalSurfaceU& localU [[buffer(8)]]")!=std::string::npos&&
-        fs.find("uniform U6 { vec4 u_environment; }")!=std::string::npos&&
-        fs.find("uniform U6 { vec4 u_dynamicGiOrigin;")!=std::string::npos&&
-        msl.find("constant float4& environment [[buffer(7)]]")!=std::string::npos&&
-        msl.find("constant GiDynamicU& dgi [[buffer(DYNAMIC_GI_BUFFER)]]")!=std::string::npos&&
-        fs.find("localSurfacePbr(v_wpos,n,V,rough")!=std::string::npos&&
-        msl.find("localSurfacePbr(in.wpos,n,V,rough")!=std::string::npos&&
-        fs.find("dynLight(v_wpos,n,V,rough,dd,ds,ambientVisibility,ao);")==std::string::npos&&
-        msl.find("dynLight(lu,tex9,s9,in.wpos,n,V,rough,dd,ds,ambientVisibility,ao);")==std::string::npos);
-    const auto goodFs=fs,goodMsl=msl;
-    NEMI_TEST_CHECK(!local_vsm_surface_shader::injectModel(fs,msl)&&fs==goodFs&&msl==goodMsl);
-    fs=shaders::kModelFS;msl="invalid";
-    const auto original=fs;
-    NEMI_TEST_CHECK(!local_vsm_surface_shader::injectModel(fs,msl)&&fs==original&&msl=="invalid");
-}
-void combinedSurfaceShaders(){
+// The lamps with pages have a block and three textures of their own. With them the shader for a few lamps takes each lamp's light once: from here.
+void surfaceModelShader(){
+    using nemi::test::has;
     NEMI_TEST_CHECK(localVsmSurfaceSlotsFit(28,false)&&!localVsmSurfaceSlotsFit(27,false)&&
         !localVsmSurfaceSlotsFit(31,true)&&localVsmSurfaceSlotsFit(32,true));
-    for(bool split:{false,true}){
-        std::string vs=shaders::kModelVS,fs=shaders::kModelFS,msl=shaders::kModelMSL;
-        NEMI_TEST_CHECK(local_vsm_surface_shader::injectCombined(vs,fs,msl,split));
-        NEMI_TEST_CHECK(fs.find("sampler2D tex25;")!=std::string::npos&&
-            fs.find("sampler2DArray tex26;")!=std::string::npos&&
-            fs.find("sampler2D tex29;")!=std::string::npos&&
-            fs.find("sampler2DArray tex30;")!=std::string::npos&&
-            fs.find("sampler2DShadow tex31;")!=std::string::npos&&
-            msl.find("tex31 [[texture(31)]]")!=std::string::npos&&
-            msl.find("constexpr sampler localSurfaceSpotCompare")!=std::string::npos&&
-            msl.find("[[sampler(31)]]")==std::string::npos&&msl.find("[[sampler(27)]]")==std::string::npos&&
-            (fs.find("sampler2DArray tex28;")!=std::string::npos)==split);
-        NEMI_TEST_CHECK(fs.find("uniform U7 {")!=std::string::npos&&
-            msl.find("constant LocalSurfaceU& localU [[buffer(8)]]")!=std::string::npos);
-        const auto v=vs,g=fs,m=msl;
-        NEMI_TEST_CHECK(!local_vsm_surface_shader::injectCombined(vs,fs,msl,split)&&vs==v&&fs==g&&msl==m);
+    ModelVariant v;
+    v.normalMap=true;v.environment=true;
+    const auto plain=nemi::test::chosen(v);
+    NEMI_TEST_CHECK(!has(plain.fragment,"uniform U7 {")&&!has(plain.metal,"[[buffer(8)]]")&&has(plain.fragment,"uniform U6 {")&&has(plain.metal,"[[buffer(7)]]"));
+    v.pageLamps=true;
+    for(int suns=0;suns<3;++suns){ // no pages for the sun, one atlas, two
+        v.sunPages=suns>0;v.sunPagesSplit=suns>1;
+        const auto text=nemi::test::chosen(v);
+        NEMI_TEST_CHECK(has(text.fragment,"uniform U6 {")&&has(text.fragment,"uniform U7 {")&&has(text.metal,"[[buffer(7)]]")&&has(text.metal,"[[buffer(8)]]"));
+        const int first=suns?29:25;
+        for(int i=0;i<3;++i)
+            NEMI_TEST_CHECK(has(text.fragment,(i==1?"sampler2DArray tex":"sampler2D tex")+std::to_string(first+i)+";")&&
+                has(text.metal,"#define PLACE_"+std::to_string(29+i)+" "+std::to_string(first+i)+"\n")&&has(text.metal,"[[texture(PLACE_"+std::to_string(29+i)+")]]"));
+        if(suns)NEMI_TEST_CHECK(has(text.fragment,"sampler2D tex25;")&&has(text.fragment,"sampler2DArray tex26;")&&has(text.metal,"[[texture(26)]]"));
+        NEMI_TEST_CHECK(has(text.fragment,"sampler2DArray tex28;")==(suns==2)&&has(text.metal,"[[texture(28)]]")==(suns==2));
+        for(int slot=16;slot<32;++slot)NEMI_TEST_CHECK(!has(text.metal,"[[sampler("+std::to_string(slot)+")]]")); // Metal has 16
+        for(const auto* both:{&plain,&text})for(const auto& shader:{both->fragment,both->metal}) // the light of one kind only
+            NEMI_TEST_CHECK(has(nemi::test::body(shader)," = material_light")==(both==&text)&&has(nemi::test::body(shader)," = lamp_light_material_light")==(both==&plain));
     }
 }
 void legacyGroundFeedback(){
@@ -384,7 +369,7 @@ void localLightRegistry(){
 }
 }
 int main(){
-    try{multiViewDemand();envelope();projection();receiver();localReceiver();localLightRegistry();legacyGroundFeedback();localSurfacePacket();localSurfaceModelShader();combinedSurfaceShaders();}
+    try{multiViewDemand();envelope();projection();receiver();localReceiver();localLightRegistry();legacyGroundFeedback();localSurfacePacket();surfaceModelShader();}
     catch(const std::exception& e){std::fprintf(stderr,"Sun VSM receiver feedback: %s\n",e.what());return 1;}
     std::puts("Sun VSM stable projection and receiver selection contract OK");return 0;
 }

@@ -1,10 +1,7 @@
 // Shader side of the local reflection probes (ReflectionProbes.h).
-//  * Model shaders (ModelShaders.h, GLSL + MSL kept in sync): with NEMI_REFLECTION_PROBES the
-//    frame block U1 carries the active probes after trace3 (reflection_probe::packUniforms layout)
-//    and the probe atlas is one extra sampler at the first texture slot the permutation leaves free
-//    (REFLECTION_PROBE_ATLAS / REFLECTION_PROBE_SLOT, chosen by Renderer3D::modelReflectionProbeSlot).
-//    reflectionProbeSpecular() returns the box-projected, roughness-banded probe radiance and the
-//    probe coverage at a pixel; coverage 0 leaves the old environment path untouched.
+//  * The hits of ray tracing (Rt*Shaders.h): with NEMI_REFLECTION_PROBES the frame block U1 carries the active probes after trace3
+//    (reflection_probe::packUniforms). reflectionProbeSpecular() returns the radiance of the probes, box-projected and in bands of
+//    roughness, and how much of the pixel they cover. Models have the same in shaders/room_probes.fdg: change both.
 //  * The prefilter of the probes is shaders/probe_filter.fdg.
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
@@ -12,25 +9,6 @@
 #include <string>
 
 namespace nemi::render::reflection_probe {
-
-// U1 of the model shaders: NEMI_GLSL_FRAME / NEMI_MSL_FRAME plus the probe constants.
-// tests/render/reflection_probes.cpp checks that the members before u_reflectionProbe are the same.
-#define NEMI_GLSL_MODEL_FRAME \
-    "#if defined(NEMI_REFLECTION_PROBES)\n" \
-    "layout(std140) uniform U1 { mat4 u_viewProj; mat4 u_lightViewProj; mat4 u_invViewProj; vec4 u_sunDir; vec4 u_sunColor;\n" \
-    "  vec4 u_skyColor; vec4 u_groundColor; vec4 u_fog; vec4 u_camPos; vec4 u_shadow; vec4 u_quality;\n" \
-    "  vec4 u_trace0; vec4 u_trace1; vec4 u_trace2; vec4 u_trace3; mat4 u_sunFarViewProj; vec4 u_sunFar; vec4 u_reflectionProbe[25]; };\n" \
-    "#else\n" \
-    NEMI_GLSL_FRAME \
-    "#endif\n"
-#define NEMI_MSL_MODEL_FRAME NEMI_MSL_SOURCE( \
-    "#if defined(NEMI_REFLECTION_PROBES)\n" \
-    "struct U1 { float4x4 viewProj; float4x4 lightViewProj; float4x4 invViewProj; float4 sunDir; float4 sunColor;\n" \
-    "  float4 skyColor; float4 groundColor; float4 fog; float4 camPos; float4 shadow; float4 quality;\n" \
-    "  float4 trace0; float4 trace1; float4 trace2; float4 trace3; float4x4 sunFarViewProj; float4 sunFar; float4 reflectionProbe[25]; };\n" \
-    "#else\n" \
-    NEMI_MSL_FRAME \
-    "#endif\n")
 
 // Model fragment functions. [0] = (count, atlas columns, 1/width, 1/height); probe k:
 // [1+3k] boxMin + intensity, [2+3k] boxMax + blend distance, [3+3k] capture position + tile.
@@ -117,12 +95,6 @@ namespace nemi::render::reflection_probe {
     "}\n" \
     "#endif\n")
 
-// GLSL sampler declaration of the atlas at `slot`, prepended to the model fragment source: the RHI
-// (GL binding by name, Vulkan source translator) needs the literal name "tex<slot>".
-inline std::string glslAtlasDeclaration(int slot) {
-    const std::string name = "tex" + std::to_string(slot);
-    return "uniform highp sampler2D " + name + ";\n#define REFLECTION_PROBE_ATLAS " + name + "\n";
-}
 inline std::string defines(int slot) {
     return "#define NEMI_REFLECTION_PROBES 1\n#define REFLECTION_PROBE_SLOT " + std::to_string(slot) + "\n";
 }

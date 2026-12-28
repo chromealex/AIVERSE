@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compiles the Fledge libraries of the engine, of the editor and of nemibuild to the C files and headers that the build uses.
+"""Compiles the Fledge libraries of the engine, the editor, nemibuild and Bunker Wars to the C files and headers that the build uses.
 
     python3 tools/fledge/generate.py                   write the folders `generated` of all
     python3 tools/fledge/generate.py nemi_editor_fdg   only that of one library
@@ -25,9 +25,11 @@ LIBRARIES = {
     "nemi_fdg": ROOT / "engine/fledge",
     "nemi_editor_fdg": ROOT / "apps/editor/fledge",
     "nemi_build_fdg": ROOT / "tools/nemibuild/fledge",
+    "nemi_bunker_wars_fdg": ROOT / "games/bunker-wars/fledge",
 }
 DESKTOP = {"nemi_build_fdg"}  # runs programs, which WebAssembly and phones do not have
 LAYOUT = re.compile(r'^_Static_assert\((.*), "layout"\);$', re.M)
+VALUES = re.compile(r"^static (S_\w+ f_\w+\()", re.M)
 QUICK = re.compile(r"^(\s*)if \((.*\btn_fits\(.*)\) \{$", re.M)
 FILES = re.compile(r'(const char tn_prog_files\[\] = \{)([ 0-9,]*)(\};)')
 
@@ -67,6 +69,12 @@ def with_likely_loops(code):
     if not count:
         sys.exit("no loops without checks found in the generated C: has the compiler changed?")
     return code
+
+
+def with_inlined_values(code):
+    """GCC inlines a function that is not marked only if it is tiny, and a vector or a matrix that a call gives back goes through
+    memory. Marked as in C++, code with vectors takes about two thirds of the time. Clang does this without the mark."""
+    return VALUES.sub(r"static inline \1", code)
 
 
 def stub_tools(folder):
@@ -125,12 +133,14 @@ def make(name, compiler, folder, made_by=""):
     fledge(source, compiler, "build", "--release", "--lib", "static", f"{name}.fdg",
            "-o", folder / f"lib{name}.a", "--emit-c", folder / f"{name}.c", PATH=f"{tools / 'bin'}{os.pathsep}{os.environ['PATH']}")
     version = subprocess.run([compiler, "--version"], capture_output=True, text=True, check=True).stdout
-    read = lambda file: with_likely_loops(without_local_paths((folder / file).read_text(encoding="utf-8")))
+    read = lambda file: with_inlined_values(with_likely_loops(without_local_paths((folder / file).read_text(encoding="utf-8"))))
     if name in DESKTOP:
         code = (f"// Made by {made_by}. Do not edit.\n#if __SIZEOF_POINTER__ != 8\n#error \"only for computers with 64 bits\"\n#endif\n"
                 + read(f"{name}.c"))
     else:
         code = portable(name, read(f"{name}.c"), read(f"{name}32.c"), made_by)
+    if name == "nemi_fdg" and "static inline S_" not in code:
+        sys.exit("no functions with struct results found in the generated C: has the compiler changed?")
     if name != "nemi_fdg":
         code = code.replace("tn_prog_files", f"{name}_files")  # the one global name that all libraries would have
     return {
@@ -141,10 +151,11 @@ def make(name, compiler, folder, made_by=""):
 
 
 def same_types():
-    """C++ includes the headers of several libraries, so a type may not have the same name in two of them."""
+    """C++ of the editor includes the headers of several libraries, so a type may not have the same name in two of them. That of a
+    game keeps the types of its library in a namespace."""
     owner = {}
-    for name, folder in LIBRARIES.items():
-        for kind in set(re.findall(r"^typedef struct (\w+) ", (folder / f"generated/{name}.h").read_text(encoding="utf-8"), re.M)):
+    for name in ("nemi_fdg", "nemi_editor_fdg", "nemi_build_fdg"):
+        for kind in set(re.findall(r"^typedef struct (\w+) ", (LIBRARIES[name] / f"generated/{name}.h").read_text(encoding="utf-8"), re.M)):
             if owner.setdefault(kind, name) != name and kind not in {"vec2", "vec3", "vec4"}:
                 sys.exit(f"{owner[kind]} and {name} export a type with the name {kind}; rename one")
 

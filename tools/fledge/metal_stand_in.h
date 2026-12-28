@@ -82,3 +82,5 @@ void discard_();
 #define __METAL_VERSION__ 300
 #define FLT_MAX 3.4e38f
 #define INFINITY __builtin_inff()
+// The slot of a parameter: Metal has only so many (metal_check.py).
+template<class T,int N,int Most> struct nemi_slot{static_assert(N<Most,"Metal has no such slot"); typedef T type;};

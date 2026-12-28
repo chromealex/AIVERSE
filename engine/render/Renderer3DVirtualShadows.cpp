@@ -1,5 +1,6 @@
 // Virtual shadow maps of the forward renderer (Renderer3DVirtualShadows.h).
 #include "Renderer3D.h"
+#include "VirtualShadowSurfaceLights.h"
 #include "Renderer3DDrawUniforms.h"
 #include "Renderer3DFrameUniforms.h"
 #include "SunShadowReceiverFeedback.h"
@@ -7,7 +8,6 @@
 #include "SunShadowCasterPages.h"
 #include "VirtualShadowLocalCasterPages.h"
 #include "VirtualShadowLightRegistry.h"
-#include "VirtualShadowSurfaceShaders.h"
 #include "LumaWeaveShadowGpuPacket.h"
 #include "SunShadowTerrainShaders.h"
 #include "SunShadowSamplingShaders.h"

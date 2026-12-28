@@ -1,17 +1,17 @@
 // rt/materials stages 2-3, CPU only (vendored glslang, no GPU/driver):
-//  * the surface G-buffer MRT permutations of the PBR model shader (SurfaceGBuffer.h injection) for
+//  * the variants of the model shader that write the surface G-buffer (SurfaceGBuffer.h) for
 //    GLSL ES 3.00, GLSL 3.30 and Vulkan SPIR-V, HDR and LDR;
 //  * PRISMA screenSpaceReflections with the G-buffer (and the unchanged depth-normal pass);
 //  * the RT hit shading include (RtHitShading.h) in a fragment harness and as a Vulkan compute shader
 //    reading the bindless texture table (descriptor indexing, nonuniformEXT);
-//  * structure of the MSL rewrites (MSL itself is compiled on the Mac: "check on Mac");
-//  * the default model shader sources carry no G-buffer code (byte-identical path without a request).
+//  * the same outputs in MSL (MSL itself is compiled on the Mac: "check on Mac");
+//  * a model variant without a request has no G-buffer output.
 #include "engine/gfx/ColorSpace.h"
 #include "engine/gfx/vulkan/VkShaderCompiler.h"
-#include "engine/render/ModelShaders.h"
 #include "engine/render/RtHitShading.h"
 #include "engine/render/SurfaceGBuffer.h"
 #include "engine/render/shaders/generated/prisma_rays.h"
+#include "ModelVariants.h"
 #include <glslang/Public/ResourceLimits.h>
 #include <glslang/Public/ShaderLang.h>
 #include <cmath>
@@ -57,12 +57,6 @@ void require(bool condition, const char* what) {
     if (!condition) ++failures;
 }
 
-size_t count(const std::string& s, const std::string& token) {
-    size_t n = 0;
-    for (size_t at = s.find(token); at != std::string::npos; at = s.find(token, at + token.size())) ++n;
-    return n;
-}
-
 // PRISMA fullscreen wrapper of Prisma.cpp buildProgram (ExtraU block, tex0..texN).
 std::string prismaFs(const std::string& helpers, const std::string& body, int textures) {
     const char* fields[] = {"px", "p0", "p1", "p2", "p3", "vp0", "vp1", "vp2", "vp3", "ivp0", "ivp1", "ivp2", "ivp3", "cam"};
@@ -83,20 +77,14 @@ int main() {
     glslang::InitializeProcess();
     using namespace nemi::render;
 
-    // ---- Default sources: no G-buffer code anywhere (the request-free path is the old text).
-    for (const char* src : {shaders::kModelVS, shaders::kModelFS, shaders::kModelMSL}) {
-        const std::string s = src;
-        if (s.find("o_gbuffer") != std::string::npos || s.find("NemiGbuffer") != std::string::npos ||
-            s.find("nemiOct") != std::string::npos) { std::printf("FAIL default model source contains G-buffer code\n"); ++failures; }
+    // ---- Without a request the colour is the only output, in both languages, and quality 1 and 2 read the picture of the room.
+    {
+        ModelVariant v;
+        v.normalMap = v.environment = true;
+        const auto text = test::chosen(v, {{"NEMI_HDR", "1"}});
+        require(!test::has(text.fragment, "layout(location = 1) out") && !test::has(text.metal, "[[color(1)]]") && !test::has(text.fragment, ".surface = ") &&
+                !test::has(text.metal, "drawn.surface = "), "a model variant without a request has no G-buffer code");
     }
-    require(std::string(shaders::kModelFS).find("vec3 environmentBand(vec3 d,float band) {") != std::string::npos &&
-            std::string(shaders::kModelMSL).find("static float3 environmentBand(texture2d<float> env") != std::string::npos,
-            "model shaders still contain the shared environment lookups (ModelEnvironmentShaders.h)");
-    require(std::string(shaders::kModelFS).find(gbuffer::kGlslOutputAnchor) != std::string::npos &&
-            std::string(shaders::kModelFS).find(gbuffer::kSurfaceAnchor) != std::string::npos &&
-            std::string(shaders::kModelMSL).find(gbuffer::kMslEntryAnchor) != std::string::npos &&
-            std::string(shaders::kModelMSL).find(gbuffer::kSurfaceAnchor) != std::string::npos,
-            "model shader G-buffer anchors present");
 
     // ---- Oct encoding round trip (C++ reference = shader math).
     {
@@ -112,88 +100,69 @@ int main() {
     }
 
     // ---- Model MRT permutations.
-    const char* variants[] = {
-        "#define NEMI_INST 1\n#define NEMI_Q 2\n",
-        "#define NEMI_INST 1\n#define NORMALMAP 1\n#define NEMI_Q 2\n",
-        "#define NEMI_INST 1\n#define NORMALMAP 1\n#define ALPHAMASK 1\n#define NEMI_Q 2\n",
-        "#define NEMI_INST 1\n#define NORMALMAP 1\n#define NEMI_MODEL_ENVIRONMENT 1\n#define NEMI_Q 2\n",
-        "#define NEMI_INST 16\n#define SKINNED 1\n#define NEMI_Q 1\n",
-        "#define NEMI_INST 1\n#define MATERIAL_PALETTE 1\n#define NEMI_Q 1\n",
-        "#define NEMI_INST 1\n#define DYNAMIC_GI 1\n#define NEMI_Q 2\n",
-        "#define NEMI_INST 1\n#define NEMI_Q 0\n",
-        // museum/probes: box reflection probe permutation (bit 21; atlas slot + U1 tail as ReflectionProbeShaders.h
-        // glslAtlasDeclaration / defines(14)), with and without the HDR environment.
-        "#define NEMI_INST 1\n#define NEMI_REFLECTION_PROBES 1\n#define REFLECTION_PROBE_SLOT 14\nuniform highp sampler2D tex14;\n#define REFLECTION_PROBE_ATLAS tex14\n#define NEMI_Q 2\n",
-        "#define NEMI_INST 1\n#define NORMALMAP 1\n#define NEMI_MODEL_ENVIRONMENT 1\n#define NEMI_REFLECTION_PROBES 1\n#define REFLECTION_PROBE_SLOT 14\nuniform highp sampler2D tex14;\n#define REFLECTION_PROBE_ATLAS tex14\n#define NEMI_Q 2\n",
+    using Change = void (*)(ModelVariant&);
+    const std::pair<const char*, Change> variants[] = {
+        {"plain", [](ModelVariant&) {}},
+        {"normal map", [](ModelVariant& v) { v.normalMap = true; }},
+        {"normal map, alpha mask", [](ModelVariant& v) { v.normalMap = v.mask = true; }},
+        {"normal map, environment", [](ModelVariant& v) { v.normalMap = v.environment = true; }},
+        {"skinned", [](ModelVariant& v) { v.instances = 16; v.skinned = true; v.quality = 1; }},
+        {"material palette", [](ModelVariant& v) { v.materialPalette = true; v.quality = 1; }},
+        {"light from everywhere", [](ModelVariant& v) { v.boxes = true; v.boxesSlot = 13; }},
+        {"low quality", [](ModelVariant& v) { v.quality = 0; }},
+        // museum/probes: box reflection probes, with and without the HDR environment.
+        {"room probes", [](ModelVariant& v) { v.roomsSlot = 14; }},
+        {"normal map, environment, room probes", [](ModelVariant& v) { v.normalMap = v.environment = true; v.roomsSlot = 14; }},
     };
-    for (const char* defines : variants) {
-        std::string label = std::string("model G-buffer MRT ") + defines;
-        for (auto& c : label) if (c == '\n') c = ' ';
-        std::string fs = std::string(defines) + shaders::kModelFS;
-        const bool injected = gbuffer::injectModelGlsl(fs);
-        if (!injected) { std::printf("FAIL %s: GLSL injection\n", label.c_str()); ++failures; continue; }
-        if (count(fs, "o_gbuffer = nemiGbufferEncode(n, m_uv1.y > 1.5 ? 1.0 : rough, metallic)") != 1 || count(fs, "o_gbuffer = vec4(0.0);") != 1) {
-            std::printf("FAIL %s: G-buffer writes\n", label.c_str()); ++failures;
-        }
-        check(label, std::string(defines) + shaders::kModelVS, fs);
-        // rt/reflections: + specular G-buffer (MRT 2/3: split-sum weight W, environment specular E).
-        std::string indirect = fs;
-        if (!gbuffer::injectIndirectDiffuseGlsl(indirect, true)) {
-            std::printf("FAIL %s: indirect diffuse injection\n", label.c_str()); ++failures;
-        } else check("indirect diffuse " + label, std::string(defines) + shaders::kModelVS, indirect);
-        std::string spec = fs;
-        const bool specOk = gbuffer::injectSpecularGlsl(spec);
-        if (!specOk || count(spec, "o_rtSpecular = vec4(0.0);") != 1 || count(spec, "o_rtEnvSpecular = vec4(ambSpec * ao, 1.0);") != 1) {
-            std::printf("FAIL %s: specular G-buffer injection\n", label.c_str()); ++failures;
-        } else check("model G-buffer + specular MRT " + label.substr(std::string("model G-buffer MRT ").size()),
-                     std::string(defines) + shaders::kModelVS, spec);
-    }
-    {   // A Shader Graph surface (replaces // SG_SURFACE) keeps the anchor order: encode after the graph.
-        std::string fs = std::string("#define NEMI_INST 1\n#define NEMI_Q 2\n") + shaders::kModelFS;
-        const size_t at = fs.find("// SG_SURFACE");
-        fs.replace(at, 13, "rough = 0.25; n = normalize(n + vec3(0.0, 0.1, 0.0));");
-        const bool ok = gbuffer::injectModelGlsl(fs) && fs.find("rough = 0.25") < fs.find("nemiGbufferEncode(n, m_uv1.y > 1.5 ? 1.0 : rough");
-        require(ok, "G-buffer encodes the Shader Graph surface outputs");
-        check("model G-buffer MRT + graph surface", std::string("#define NEMI_INST 1\n#define NEMI_Q 2\n") + shaders::kModelVS, fs, false);
-    }
-
-    // ---- MSL rewrite structure (compile on the Mac).
-    {
-        std::string msl = std::string("#define NEMI_INST 1\n#define NEMI_Q 2\n") + shaders::kModelMSL;
-        const std::string original = msl;
-        const size_t entry = original.find(gbuffer::kMslEntryAnchor);
-        const size_t open = original.find(") {", entry) + 2;
-        const size_t close = gbuffer::detail::matchingBrace(original, open);
-        size_t returns = 0;
-        {
-            const std::string body = original.substr(open, close - open);
-            for (size_t at = body.find("return"); at != std::string::npos; at = body.find("return", at + 6))
-                if ((at == 0 || !gbuffer::detail::identifierChar(body[at - 1])) && !gbuffer::detail::identifierChar(body[at + 6])) {
-                    const size_t lineStart = body.rfind('\n', at);
-                    const std::string line = body.substr(lineStart + 1, at - lineStart - 1);
-                    if (line.find("//") == std::string::npos) ++returns;
+    for (const auto& [name, change] : variants)
+        // 1: the surface; 2: also what the environment gives back (rt/reflections); 3: also the soft light that reaches it.
+        for (int pictures = 1; pictures <= 3; ++pictures) {
+            ModelVariant v;
+            change(v);
+            v.pictures = pictures;
+            const std::string label = std::string("model G-buffer ") + std::to_string(pictures) + " " + name;
+            const auto text = test::chosen(v, {{"NEMI_HDR", "1"}});
+            // One entry point with one way out writes every output. The surface is the shaded normal, roughness and metallic, once.
+            const int outputs = pictures == 1 ? 2 : pictures == 2 ? 4 : 3;
+            for (int i = 0; i < 5; ++i) {
+                const std::string n = std::to_string(i);
+                require(test::has(text.fragment, "layout(location = " + n + ") out") == (i < outputs) && test::has(text.metal, "[[color(" + n + ")]]") == (i < outputs),
+                        (label + ": output " + n).c_str());
+            }
+            require(test::has(text.metal, "#define NEMI_SURFACE_GBUFFER 1") && test::count(text.metal, "return drawn;") == 1, (label + ": one way out").c_str());
+            for (const auto& shader : {test::terms(text.fragment), test::terms(text.metal)}) {
+                require(test::count(shader, "drawn.surface=vec4") + test::count(shader, "drawn.surface=float4") == 1 && test::has(shader, "0.045,1.0,clamp"),
+                        (label + ": the surface once").c_str());
+                const size_t third = test::count(shader, "drawn.third=");
+                // With nothing known the soft light has -1; with a light map or a room of its own it stays so.
+                require(third == (pictures == 1 ? 0u : pictures == 2 ? 1u : 2u) && test::count(shader, "drawn.fourth=") == (pictures == 2 ? 1u : 0u),
+                        (label + ": what else goes out").c_str());
+                if (pictures == 2) require(shader.rfind("drawn.fourth=") < shader.rfind("drawn.shown="), (label + ": what the environment gives back").c_str());
+                if (pictures == 3) {
+                    const auto light = shader.find("arrives=soft");
+                    const auto other = shader.find("arrives=_e");
+                    require(std::min(light, other) < shader.rfind("drawn.third=") && shader.rfind("drawn.third=") < shader.rfind("drawn.shown="),
+                            (label + ": the soft light after the lit part").c_str());
                 }
+            }
+            const auto texts = modelTexts(v, false);
+            check(label, texts.vertex, texts.fragment);
         }
-        const bool ok = gbuffer::injectModelMsl(msl);
-        require(ok, "MSL fs_main G-buffer rewrite");
-        require(returns > 5 && count(msl, "return nemiOut_;") == returns, "MSL: every fs_main return carries the G-buffer");
-        require(msl.find("fragment float4 fs_main(") == std::string::npos && count(msl, "fragment NemiGbufferOut fs_main(") == 1 &&
-                count(msl, "struct NemiGbufferOut") == 1 && count(msl, "nemiGbuf_ = nemiGbufferEncode(n, m.uv1.y > 1.5 ? 1.0 : rough, metallic)") == 1 &&
-                msl.find("vertex ") != std::string::npos && msl.find("#define NEMI_SURFACE_GBUFFER 1") != std::string::npos,
-                "MSL: entry point, output struct and encode placement");
-        std::string indirect = msl;
-        require(gbuffer::injectIndirectDiffuseMsl(indirect, true) &&
-                indirect.find("nemiLitDiffuse_ = float4(diff * amb, thin)") < indirect.find("} // lit material") &&
-                indirect.find("} // lit material") < indirect.find("lobe = nemiLitDiffuse_.xyz") &&
-                count(indirect, "lobe = nemiLitDiffuse_.xyz") == 1, "MSL lit branch exports indirect diffuse before fog");
-        std::string spec = msl;
-        const bool specOk = gbuffer::injectSpecularMsl(spec);
-        require(specOk && count(spec, "nemiOut_.rtEnvSpecular = nemiEnvSpec_; return nemiOut_;") == returns &&
-                count(spec, "float4 rtEnvSpecular [[color(3)]]") == 1 && count(spec, "nemiEnvSpec_ = float4(ambSpec * ao, 1.0);") == 1 &&
-                spec.find("nemiEnvSpec_ = float4(ambSpec") > spec.find("float4 nemiSpec_ = float4(0.0);"),
-                "MSL: specular G-buffer outputs on every return, written after ambSpec");
-        std::printf("NOTE MSL G-buffer permutation compiled only on macOS (check on Mac)\n");
+    {   // What a Shader Graph gives is in the G-buffer: encode after the graph.
+        const auto graph = render::graph::compile(Json::parse(
+            R"({"version":1,"domain":"material","nodes":[{"id":"c","op":"constant","value":[1,1,1,1]},{"id":"r","op":"constant","value":0.28125}],"outputs":{"color":"c","roughness":"r"}})"), "material");
+        ModelVariant v;
+        v.graph = &graph;
+        v.pictures = 1;
+        const auto text = test::chosen(v);
+        for (const auto& shader : {test::terms(text.fragment), test::terms(text.metal)}) {
+            const auto encode = std::min(shader.find("drawn.surface=vec4"), shader.find("drawn.surface=float4"));
+            require(encode != std::string::npos && shader.rfind("0.28125") < encode, "G-buffer encodes the Shader Graph surface outputs");
+        }
+        const auto texts = modelTexts(v, false);
+        check("model G-buffer + graph surface", texts.vertex, texts.fragment, false);
     }
+    std::printf("NOTE MSL G-buffer permutation compiled only on macOS (check on Mac)\n");
 
     // ---- PRISMA reflections: depth normal, surface G-buffer, the hits of hybrid mode, history and composite of ray tracing.
     const std::string vs = "layout(location = 0) in vec2 a_pos;\nout vec2 v_screen;\n"

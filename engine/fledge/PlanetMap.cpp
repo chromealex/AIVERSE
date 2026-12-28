@@ -4,12 +4,12 @@
 namespace nemi::fledge {
 using namespace detail;
 
-void systemMap(std::span<uint32_t> pixels, std::span<const PlanetMapBody> bodies, int focus) {
+void systemMap(std::span<uint32_t> pixels, std::span<const SkyBody> bodies, int focus) {
     const ThreadMemory memory;
     if (pixels.size() == size_t(kPlanetMapPixels)) nemi_fdg_map_system(view(pixels), items(bodies), focus);
 }
 
-int systemMapAt(std::span<const PlanetMapBody> bodies, float u, float v) {
+int systemMapAt(std::span<const SkyBody> bodies, float u, float v) {
     const ThreadMemory memory;
     return nemi_fdg_map_system_at(items(bodies), u, v);
 }

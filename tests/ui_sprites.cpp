@@ -174,16 +174,6 @@ void exercise(const art2d::UiSheet& sheet, int scale) {
 #include "ui_controls.inc"
 
 int main() {
-    using namespace ui::patch;
-    // Whole copies, natural cropped tail, mirrored endpoints, bounded worst case.
-    Axis fitted(Mode::Round,23,8,1), repeated(Mode::Repeat,23,8,1), mirrored(Mode::Mirror,23,8,1);
-    NEMI_TEST_CHECK(fitted.count==3 && fitted.span(2).end==23 && fitted.span(2).uv1>.999f);
-    NEMI_TEST_CHECK(repeated.span(2).uv1==.875f && repeated.sample(22,8)==6);
-    NEMI_TEST_CHECK(mirrored.span(1).uv0==1 && mirrored.span(1).uv1<.001f);
-    for (Mode mode : {Mode::Repeat,Mode::Mirror,Mode::Round}) {
-        Axis axis(mode,100000,1,.5f);
-        NEMI_TEST_CHECK(axis.count<=64 && axis.span(axis.count-1).end==100000);
-    }
     testRuntimePatch(true,false);
     testRuntimePatch(true,true);
     testRuntimePatch(false,false);

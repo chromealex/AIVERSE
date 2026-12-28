@@ -110,8 +110,7 @@ previous main on GLES3 and Vulkan (`subsurface_frame` with `NEMI_SSS_BASELINE_DI
 
 ## Cost
 
-- Materials without a block compile the former shader source (no added `#if` in `ModelShaders.h`; the
-  SUBSURFACE text is injected only into the subsurface permutation) and upload the former 160-byte U2.
+- Materials without a block get a program without the subsurface part (`has_inner` in `model_draw.fdg` is off there) and upload the former 160-byte U2.
 - Subsurface materials: one extra shader permutation per existing variant, U2 grows by 80 bytes, and per
   pixel the wrap/backlight terms, one sun shadow-map depth read in `volume` mode, one lobe per local light
   (per-pixel lights up to 8, or the grid cell's lights with one cube-shadow tap each) and, for thin sheets
@@ -138,7 +137,7 @@ and skip the code (one branch per hit).
 ## Tests
 
 - `subsurface` (`nemi_subsurface_tests <repo>`): presets, JSON, legacy packing, material resolution,
-  batching keys, glTF extensions, graph outputs, injection anchors and every SUBSURFACE permutation compiled
+  batching keys, glTF extensions, graph outputs, what the subsurface program has that the plain one has not, and every SUBSURFACE permutation compiled
   as GLSL ES 3.00, GLSL 3.30 and Vulkan SPIR-V. The MSL twin is checked as text (Metal compiler: Mac only).
 - `rt_material_tables` (ABI 176 B, rows), `rt_shader_compile` (RT kernel with the core).
 - `subsurface_frame_gles3`, `subsurface_frame_vulkan`: back-lit leaf in the tint colour, lamp behind the leaf

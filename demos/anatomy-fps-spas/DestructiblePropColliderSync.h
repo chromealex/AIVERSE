@@ -8,7 +8,6 @@
 #include "FractureMeshAdapter.h"
 #include "IRangeTarget.h"
 #include "SchismPhysicsWorld.h"
-#include "engine/geometry/fracture/MeshFracture.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -35,7 +34,8 @@ struct PropImpactResult {
 };
 
 struct PropPiece {
-    geometry::fracture::ShardOutput shard;
+    fledge::BreakPiece shard;
+    float massKg = 1.0f;
     bool anchored = true;
     Entity shatterChunk = kNullEntity;
     Entity shatterDebrisBody = kNullEntity;
@@ -109,7 +109,7 @@ public:
         if (physWorld_ && shatterOwner_.valid()) {
             render::float3 centerW{}, halfW{};
             std::uint32_t mass = 1u;
-            computeWorldChunkBox(piece.shard, bodyW, centerW, halfW, mass);
+            computeWorldChunkBox(piece, bodyW, centerW, halfW, mass);
             piece.shatterChunk = physWorld_->shatter().addAnchoredChunk(
                 shatterOwner_, centerW, halfW, chunkHealth, mass);
         }
@@ -126,7 +126,7 @@ public:
         if (physWorld_ && shatterOwner_.valid()) {
             render::float3 centerW{}, halfW{};
             std::uint32_t mass = 1u;
-            computeWorldChunkBox(piece.shard, bodyW, centerW, halfW, mass);
+            computeWorldChunkBox(piece, bodyW, centerW, halfW, mass);
             const render::float3 angVel{
                 (static_cast<float>(rng.below(2001)) - 1000.0f) * 0.007f,
                 (static_cast<float>(rng.below(2001)) - 1000.0f) * 0.007f,
@@ -151,13 +151,12 @@ public:
 
         for (std::size_t pi = 0; pi < pieces_.size(); ++pi) {
             const auto& p = pieces_[pi];
-            if (!p.anchored || p.shard.mesh.empty()) continue;
+            if (!p.anchored || p.shard.mesh.triangles.empty()) continue;
             const auto& sm = p.shard.mesh;
-            const std::size_t tris = sm.triangleCount();
-            for (std::size_t t = 0; t < tris; ++t) {
-                const auto& va = sm.vertices[sm.indices[t * 3u + 0u]].pos;
-                const auto& vb = sm.vertices[sm.indices[t * 3u + 1u]].pos;
-                const auto& vc = sm.vertices[sm.indices[t * 3u + 2u]].pos;
+            for (const auto& t : sm.triangles) {
+                const auto& va = sm.corners[static_cast<std::size_t>(t.corners[0])].position;
+                const auto& vb = sm.corners[static_cast<std::size_t>(t.corners[1])].position;
+                const auto& vc = sm.corners[static_cast<std::size_t>(t.corners[2])].position;
                 const float3 a{va[0], va[1], va[2]}, b{vb[0], vb[1], vb[2]}, c{vc[0], vc[1], vc[2]};
                 const float3 e1 = b - a, e2 = c - a, h = cross(rd, e2);
                 const float det = dot(e1, h);
@@ -218,7 +217,7 @@ public:
                 packed_.model.reset();
             }
         }
-        std::vector<geometry::fracture::ShardOutput> shards;
+        std::vector<fledge::BreakPiece> shards;
         shards.reserve(pieces_.size());
         for (const auto& p : pieces_) shards.push_back(p.shard);
         packed_ = FractureMeshAdapter::uploadPackedShards(
@@ -244,8 +243,8 @@ public:
         };
         for (const auto& p : pieces_) {
             if (!p.anchored) continue;
-            const auto& mn = p.shard.props.aabbMin;
-            const auto& mx = p.shard.props.aabbMax;
+            const auto& mn = p.shard.low;
+            const auto& mx = p.shard.high;
             float3 c[8];
             for (int k = 0; k < 8; ++k) {
                 c[k] = bodyW.transformPoint({(k & 1) ? mx[0] : mn[0], (k & 2) ? mx[1] : mn[1], (k & 4) ? mx[2] : mn[2]});
@@ -264,15 +263,15 @@ public:
     }
 
 private:
-    static void computeWorldChunkBox(const geometry::fracture::ShardOutput& shard,
+    static void computeWorldChunkBox(const PropPiece& piece,
                                      const render::mat4& bodyW,
                                      render::float3& outCenterW,
                                      render::float3& outHalfW,
                                      std::uint32_t& outMass) noexcept {
-        const auto& c = shard.props.centroid;
+        const auto& c = piece.shard.middle;
         outCenterW = bodyW.transformPoint({c[0], c[1], c[2]});
-        const auto& mn = shard.props.aabbMin;
-        const auto& mx = shard.props.aabbMax;
+        const auto& mn = piece.shard.low;
+        const auto& mx = piece.shard.high;
         render::float3 wMin{1e9f, 1e9f, 1e9f};
         render::float3 wMax{-1e9f, -1e9f, -1e9f};
         for (int k = 0; k < 8; ++k) {
@@ -286,7 +285,7 @@ private:
             std::max(ShatterPropBridge::kMinChunkHalfExtent, (wMax.y - wMin.y) * 0.5f),
             std::max(ShatterPropBridge::kMinChunkHalfExtent, (wMax.z - wMin.z) * 0.5f)
         };
-        const float massF = (std::isfinite(shard.props.mass) && shard.props.mass > 0.5f) ? shard.props.mass : 1.0f;
+        const float massF = (std::isfinite(piece.massKg) && piece.massKg > 0.5f) ? piece.massKg : 1.0f;
         outMass = static_cast<std::uint32_t>(std::clamp(std::lround(massF), 1l, 10000l));
     }
 

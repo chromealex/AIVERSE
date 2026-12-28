@@ -5,6 +5,7 @@
   "changed_paths": [
     ".gitattributes",
     "CMakeLists.txt",
+    "apps/client/MinimapPlanet.cpp",
     "demos/client-command-controls/rules.json",
     "demos/client-command-controls/scripts/view/controls.fdg",
     "demos/client-command-controls/scripts/view/controls.lua",
@@ -22,6 +23,7 @@
     "demos/voce-speech/rules.json",
     "demos/voce-speech/scripts/view/speech.fdg",
     "demos/voce-speech/scripts/view/speech.lua",
+    "docs/agent-handoffs/fledge-clients-bunker-wars.md",
     "docs/agent-handoffs/fledge-clients-view-scripts.md",
     "docs/agents/feature-policy.json",
     "docs/features/client-command-controls.json",
@@ -34,6 +36,8 @@
     "docs/features/view-selection-requests.json",
     "docs/fledge/clients.md",
     "docs/scripting.md",
+    "engine/fledge/PlanetMap.cpp",
+    "engine/fledge/PlanetMap.h",
     "engine/fledge/scripts/Host.c",
     "engine/fledge/scripts/Host.h",
     "engine/fledge/scripts/game.fdg",
@@ -46,16 +50,42 @@
     "engine/fledge/scripts/view.fdg",
     "engine/view/game/GameViewScript.cpp",
     "engine/view/game/GameViewScriptFledge.inc",
+    "games/bunker-wars/fledge/Call.h",
+    "games/bunker-wars/fledge/Library.cmake",
+    "games/bunker-wars/fledge/battle.fdg",
+    "games/bunker-wars/fledge/fledge.lock",
+    "games/bunker-wars/fledge/fledge.toml",
+    "games/bunker-wars/fledge/generated/VERSION",
+    "games/bunker-wars/fledge/generated/nemi_bunker_wars_fdg.c",
+    "games/bunker-wars/fledge/generated/nemi_bunker_wars_fdg.h",
+    "games/bunker-wars/fledge/nemi_bunker_wars_fdg.fdg",
+    "games/bunker-wars/fledge/ranks.fdg",
+    "games/bunker-wars/fledge/ashley.fdg",
+    "games/bunker-wars/fledge/bishop.fdg",
+    "games/bunker-wars/native/bw-ai/BwAIFledge.h",
+    "docs/agent-handoffs/fledge-clients-bunker-wars-older.md",
+    "games/bunker-wars/fledge/real.fdg",
+    "games/bunker-wars/native/bw-ai/BwAI.cpp",
+    "games/bunker-wars/native/bw-ai/BwAI.h",
+    "games/bunker-wars/native/bw-ai/BwAIBots.cpp",
+    "games/bunker-wars/native/bw-ai/BwAIInternal.h",
+    "games/bunker-wars/native/bw-ai/BwAISkills.cpp",
+    "games/bunker-wars/native/bw-ai/BwAIWorld.cpp",
+    "games/bunker-wars/native/bw-ai/CMakeLists.txt",
+    "games/bunker-wars/tests/BwMindTests.cpp",
+    "games/bunker-wars/tests/CMakeLists.txt",
     "platform/cmake/Fledge.cmake",
     "tests/checksums/games/lua_lab/rules.json",
     "tests/checksums/games/lua_lab/scripts/view/lab.fdg",
     "tests/checksums/games/lua_lab/scripts/view/lab.lua",
+    "tests/fledge/planet_map.cpp",
     "tests/fledge/view_scripts.cpp",
     "tools/agent_bridge/lua_policy.py",
     "tools/fledge/generate.py",
     "tools/fledge/scripts.py",
     "tools/markup-prepare-acceptance.py",
-    "tools/nemibuild/main.cpp"
+    "tools/nemibuild/main.cpp",
+    "tools/numeric/numeric_mode_debt.json"
   ],
   "traits": {
     "editable": false,
@@ -66,7 +96,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "View scripts of games in Fledge: modules view, ui, game and sound (engine/fledge/scripts), their host in engine/view/game/GameViewScript.cpp, five demos and the test game lua_lab. The clients, the UI Lua and the other scripts are still C++ and Lua.",
+      "note": "View scripts of games in Fledge: modules view, ui, game and sound (engine/fledge/scripts), their host in engine/view/game/GameViewScript.cpp, five demos and the test game lua_lab. AI6, Bishop and Ashley, the computer players of Bunker Wars (games/bunker-wars/fledge). The clients, the UI Lua and the other scripts are still C++ and Lua.",
       "evidence": []
     },
     "architecture": {
@@ -111,7 +141,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Linux x64: no slower than Lua in any of the five demos, up to 11 times faster (docs/fledge/clients.md).",
+      "note": "Linux x64: no slower than Lua in any of the five demos, up to 11 times faster (docs/fledge/clients.md). Computer players of Bunker Wars: 51 microseconds a tick, before 475.",
       "evidence": []
     },
     "platforms": {
@@ -136,7 +166,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "tests/fledge/view_scripts.cpp",
+      "note": "tests/fledge/view_scripts.cpp, games/bunker-wars/tests/BwMindTests.cpp",
       "evidence": []
     },
     "handoff": {

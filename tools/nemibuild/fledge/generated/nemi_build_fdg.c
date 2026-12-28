@@ -12554,7 +12554,7 @@ static void f_files_close(void * v0);
 static int32_t f_files_next_core(void * v0, tn_arr * v1);
 static tn_str * f_file(void);
 static tn_str * f_why_core(tn_str * v0, tn_str * v1);
-static S_2_Info f_info_core(tn_arr * v0);
+static inline S_2_Info f_info_core(tn_arr * v0);
 static int32_t f_run_core(tn_str * v0, tn_str * v1, int32_t v2, tn_str * v3, int64_t v4);
 static tn_str * f_out(void);
 static tn_str * f_err_core(void);
@@ -25424,7 +25424,7 @@ tn_str * t4635 = f_error();
 tn_str * t4636 = tn_concat_n((tn_str *[]){ ((tn_str *)&s4632), v0, ((tn_str *)&s4633), v1, ((tn_str *)&s4634), t4635 }, 6);
 return t4636;
 }
-static S_2_Info f_info_core(tn_arr * v0) {
+static inline S_2_Info f_info_core(tn_arr * v0) {
 int64_t t4637 = (int64_t)0;
 if (__builtin_expect((uint64_t)t4637 >= (uint64_t)v0->len, 0)) tn_panic(1, 100663336, t4637, v0->len);
 int64_t t4638 = ((int64_t *)v0->p)[t4637];
