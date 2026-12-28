@@ -1,1 +1,88 @@
 // C functions of the parts that belong to rendering, effects and views.
+
+use texture_blocks as blocks
+use texture_blp
+use texture_files
+use texture_pack
+
+// Textures in blocks (engine/fledge/TextureFiles.h): one block to 16 pixels, or a whole picture. `solid` makes all pixels opaque.
+@export(nemi_fdg_texture_block) fn texture_block(format: blocks.Format, data, out: [u8]) -> bool {
+	if !blocks.readable(format)||format==blocks.Format.Plain||len(data)<blocks.bytes_of(format) { return false }
+	blocks.block(blocks.work(), format, data, 0, out, blocks.Place { first: 0, row: 16 })
+	return true
+}
+
+@export(nemi_fdg_texture_picture) fn texture_picture(format: blocks.Format, data: [u8], width, height: int, solid: bool, out: [u8]) -> bool {
+	if !blocks.readable(format)||format==blocks.Format.Plain||len(data)<blocks.size(format, width, height) { return false }
+	blocks.picture(format, data, 0, width, height, solid, out, 0)
+	return true
+}
+
+// Files of textures. The caller keeps what `open` gives and has memory for each level.
+@export(nemi_fdg_ktx2_open) fn ktx2_open(file: [u8]) -> texture_files.Texture! {
+	return texture_files.open_ktx2(file)
+}
+
+@export(nemi_fdg_ktx2_level) fn ktx2_level(file: [u8], t: texture_files.Texture, level: int, out: [u8]) -> ! {
+	texture_files.level_ktx2(file, t, level, out)?
+}
+
+@export(nemi_fdg_dds_open) fn dds_open(file: [u8]) -> texture_files.Texture! {
+	return texture_files.open_dds(file)
+}
+
+@export(nemi_fdg_dds_level) fn dds_level(file: [u8], t: texture_files.Texture, level: int, out: [u8]) -> ! {
+	texture_files.level_dds(file, t, level, out)
+}
+
+@export(nemi_fdg_texture_level_size) fn texture_level_size(t: texture_files.Texture, level: int) -> long {
+	return texture_files.level_size(t, level)
+}
+
+@export(nemi_fdg_dds_picture_open) fn dds_picture_open(file: [u8]) -> texture_files.Texture! {
+	return texture_files.open_dds_picture(file)
+}
+
+// False if the blocks of the file would look different on a graphics card.
+@export(nemi_fdg_dds_picture) fn dds_picture(file: [u8], t: texture_files.Texture, out: [u8]) -> bool! {
+	return texture_files.picture_dds(file, t, out)
+}
+
+// size gets the width and the height. No pixels if the file cannot be read.
+@export(nemi_fdg_blp) fn blp(file: [u8], size: [int]) -> [u8] {
+	if let p = texture_blp.read(file) {
+		size[0] = p.width
+		size[1] = p.height
+		return p.rgba
+	}
+	return []
+}
+
+fn _kind(colour, normal: bool) -> texture_pack.Kind {
+	return colour ? texture_pack.Kind.Colour : normal ? texture_pack.Kind.Normal : texture_pack.Kind.Plain
+}
+
+// Pictures packed in blocks (engine/fledge/TexturePack.cpp). out has the size of the blocks.
+@export(nemi_fdg_texture_pack_level) fn texture_pack_level(rgba: [u8], width, height: int, format: blocks.Format, out: [u8]) -> bool {
+	if !texture_pack.known(format)||width<1||height<1||long(len(rgba))!=long(width)*long(height)*4 { return false }
+	if long(len(out))!=blocks.size(format, width, height) { return false }
+	texture_pack.level(rgba, width, height, format, out, 0)
+	return true
+}
+
+@export(nemi_fdg_texture_half) fn texture_half(rgba: [u8], width, height: int, colour, normal: bool) -> [u8] {
+	if width<1||height<1||long(len(rgba))!=long(width)*long(height)*4 { return [] }
+	return texture_pack.half(rgba, width, height, _kind(colour, normal))
+}
+
+@export(nemi_fdg_texture_pack) fn texture_pack_file(rgba: [u8], width, height: int, format: blocks.Format, colour, normal, mips: bool) -> [u8]! {
+	return texture_pack.pack(rgba, width, height, format, _kind(colour, normal), mips)?
+}
+
+@export(nemi_fdg_texture_wrap) fn texture_wrap(width, height: int, format: blocks.Format, colour: bool, levels: int, data: [u8]) -> [u8]! {
+	return texture_pack.wrap(width, height, format, colour, levels, data)?
+}
+
+@export(nemi_fdg_texture_light) fn texture_light(v: f32) -> f32 {
+	return texture_pack.to_light(v)
+}

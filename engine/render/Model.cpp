@@ -476,7 +476,14 @@ bool decodeMaterialImage(const std::string& bytes, Image& out) {
     out.importedLinearRadiance=true;out.preserveAlphaCoverage=false;
     return true;
 }
+static bool takePicture(FilePicture&& from, Image& out) {
+    out.width = from.width; out.height = from.height;
+    out.rgba = std::move(from.rgba);
+    out.compressed = std::move(from.blocks);
+    return true;
+}
 bool decodeImage(const std::string& bytes, Image& out) {
+    FilePicture picture;
     if (isKtx2(bytes)) {
         auto ci = std::make_shared<CompressedImage>();
         std::string err;
@@ -493,10 +500,11 @@ bool decodeImage(const std::string& bytes, Image& out) {
 #if defined(NEMI_NO_BLP)
         return false;
 #else
-        return decodeBlp(bytes, out);
+        return decodeBlp(bytes, picture) && takePicture(std::move(picture), out);
 #endif
     }
-    if (bytes.size() >= 4 && bytes.compare(0, 4, "DDS ") == 0) return decodeDds(bytes, out);
+    if (bytes.size() >= 4 && bytes.compare(0, 4, "DDS ") == 0) 
+        return decodeDds(bytes, picture) && takePicture(std::move(picture), out);
     int w = 0, h = 0, n = 0;
     stbi_uc* px = stbi_load_from_memory(reinterpret_cast<const stbi_uc*>(bytes.data()), int(bytes.size()), &w, &h, &n, 4);
     if (!px) return false;

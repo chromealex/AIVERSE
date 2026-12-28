@@ -1129,7 +1129,6 @@
     "engine/pack/PackWriter.h",
     "engine/render/StrataDiskPages.cpp",
     "engine/render/StrataDiskPages.h",
-    "engine/render/TextureCodec.cpp",
     "engine/render/splat/SplatAspl.cpp",
     "engine/render/splat/SplatAspl.h",
     "engine/render/splat/SplatSpz.cpp",
