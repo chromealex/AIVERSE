@@ -1,11 +1,14 @@
 ---
 name: nemi-lua-gameplay
-description: Gameplay in Nemi is C++ (project native modules); Lua only for UI logic and LivePatch previews. Port existing simulation Lua to a native module, keep the outcome identical, and audit projects with lua_policy.py.
+description: New gameplay and UI logic in Nemi is Fledge, not C++ or Lua. Work with the native modules and simulation Lua that projects still have, port that Lua with an identical outcome, and audit projects with lua_policy.py.
 ---
 
-# Gameplay logic: C++, not Lua
+# Gameplay logic: Fledge, not C++ or Lua
 
-Owner rule (2026-12-05): **gameplay logic is C++ through the native API; Lua is allowed only for UI logic.**
+Owner rule (2026-12-28): **new code is Fledge**, with C++ or Lua only as the smallest bridge where the engine cannot call
+Fledge yet (`docs/agents/contracts/architecture-common.md`). The rest of this page is about the C++ modules and the Lua
+that exist, and about such bridges.
+
 Order of preference for a mechanic: data blocks (`rules_schema`, engine and `NEMI::libraries` mechanics) ->
 project C++ module in `native/` (`docs/native-modules.md`). Never add new simulation Lua (`rules.json` / map
 `"scripts"`). Lua stays for `ui/` scripts, view scripts that present events, LivePatch previews that are never
