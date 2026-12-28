@@ -1,5 +1,5 @@
 #pragma once
-#include "engine/render/GeometryClipmapVirtualShaders.h"
+#include "engine/render/shaders/generated/ground_probe.h"
 #include "engine/render/TerrainControlStreamedHeight.h"
 #include "tests/AlwaysCheck.h"
 #include <chrono>
@@ -8,14 +8,6 @@
 #include <thread>
 
 namespace nemi::test {
-inline std::string heightMipFunction(std::string_view code,std::string_view name){
-    const auto start=code.find(name);
-    NEMI_TEST_CHECK(start!=code.npos);
-    const auto end=code.find("\n}",start);
-    NEMI_TEST_CHECK(end!=code.npos);
-    return std::string(code.substr(start,end+2-start));
-}
-
 inline void streamedTerrainHeightPixels(gfx::Device& dev){
     using namespace render;
     using namespace gfx;
@@ -44,67 +36,37 @@ inline void streamedTerrainHeightPixels(gfx::Device& dev){
     config.physicalPageSize=6;config.physicalPages=5;config.indexedMipTable=true;
     VirtualDiskPageConfig disk{};disk.assetRoot=dir;disk.tilesX=disk.tilesY=2;disk.mipLevels=2;disk.virtualLayers=1;disk.pageSize=6;
     NEMI_TEST_CHECK(stream.initialize(config,disk,8,proof));
-    const auto shader=std::string("#include <metal_stdlib>\nusing namespace metal;\n")+kVirtualTextureMSL+
-        "struct TerrainVirtualTap {float2 uv,dx,dy;};struct U3{int4 pageLayout[3];float4 virtualParams[3];};\n"+
-        heightMipFunction(shaders::kTerrainVirtualColorMSL,"static float terrainVerifiedHeightMip")+
-        R"MSL(
-constant U3 heightTestView={{{0},{0},{2,2,2,1}},{{0},{0},{8,8,1,0}}};
-kernel void cs_main(device float4* dst [[buffer(0)]],texture2d_array<float> atlas [[texture(0)]],
-    texture2d_array<float,access::read> table [[texture(1)]],texture2d_array<float> direct [[texture(2)]],
-    uint i [[thread_position_in_grid]]){
-    if(i>=64)return;
-    constexpr sampler repeatSampler(coord::normalized,address::repeat,filter::linear,mip_filter::linear);
-    constexpr sampler pageSampler(coord::normalized,address::clamp_to_edge,filter::linear,mip_filter::linear);
-    float2 uv=float2((float(i%8)-3.5f)/32.f+.5f,(float(i/8)-1.5f)/8.f);
-    TerrainVirtualTap t={uv,float2(.125f,0),float2(0,.125f)};
-    int mip=int((i/2)%2);
-    NemiVirtualPage page=nemi_lookup_virtual(atlas,table,uv,uint(mip),1.f,1u,1u);
-    float low=terrainVerifiedHeightMip(atlas,table,direct,pageSampler,repeatSampler,t,0,mip,0u,heightTestView);
-    float high=terrainVerifiedHeightMip(atlas,table,direct,pageSampler,repeatSampler,t,0,mip+1,0u,heightTestView);
-    dst[i]=float4(direct.sample(repeatSampler,uv,0u,level(float(mip)+.375f)).r,mix(low,high,.375f),
-        page.valid&&page.residentMip==uint(mip)?1.f:0.f,float(mip));
-})MSL";
-    const auto gl=std::string(kVirtualTextureGLSL)+R"GLSL(
-layout(local_size_x=64)in;
-layout(set=0,binding=4)uniform sampler2DArray tex11;
-layout(set=0,binding=5)uniform sampler2DArray tex12;
-layout(set=0,binding=6)uniform sampler2DArray tex5;
-layout(std430,set=0,binding=12)buffer Output{vec4 dst[];};
-struct TerrainVirtualTap {vec2 uv;vec2 dx;vec2 dy;};
-const ivec4 u_virtualLayout[3]=ivec4[](ivec4(0),ivec4(0),ivec4(2,2,2,1));
-const vec4 u_virtualParams[3]=vec4[](vec4(0),vec4(0),vec4(8,8,1,0));
-)GLSL"+heightMipFunction(shaders::kTerrainVirtualColorGLSL,"float terrainVerifiedHeightMip")+R"GLSL(
-void main(){
-    uint i=gl_GlobalInvocationID.x;if(i>=64u)return;
-    vec2 uv=vec2((float(i%8u)-3.5)/32.+.5,(float(i/8u)-1.5)/8.);
-    TerrainVirtualTap t=TerrainVirtualTap(uv,vec2(.125,0),vec2(0,.125));
-    int mip=int((i/2u)%2u);NemiVirtualPage page=nemiLookupVirtual(tex11,tex12,uv,mip,1.,1,1);
-    float low=terrainVerifiedHeightMip(t,0,mip,0),high=terrainVerifiedHeightMip(t,0,mip+1,0);
-    dst[i]=vec4(textureLod(tex5,vec3(uv,0.),float(mip)+.375).r,mix(low,high,.375),
-        page.valid&&page.residentMip==mip?1.:0.,float(mip));
-})GLSL";
-    ComputeDesc cd{};cd.msl=shader.c_str();cd.glsl=gl.c_str();cd.label="terrain exact physical height pages";
-    const auto kernel=dev.createCompute(cd);
-    if(!kernel.valid())std::fprintf(stderr,"terrain height kernel: %s\n",dev.lastError().c_str());
-    NEMI_TEST_CHECK(kernel.valid());
-    BufferDesc bd{};bd.type=BufferType::Storage;bd.usage=Usage::Dynamic;bd.size=64*4*sizeof(float);
-    const auto buffer=dev.createBuffer(bd);NEMI_TEST_CHECK(buffer.valid());
+    // The shaders of the ground read the heights: land_layers.sure_level in ground_probe.fdg.
+    namespace probe=ground_probe::heights;
+    ShaderDesc sd{};sd.glslVertex=probe::kVertex;sd.glslFragment=probe::kFragment;sd.msl=probe::kMetal;
+    sd.textureSlots=3;sd.label="terrain exact physical height pages";sd.requireLinkedProgram=true;
+    const auto shader=dev.createShader(sd);
+    if(!shader.valid())std::fprintf(stderr,"terrain height probe: %s\n",dev.lastError().c_str());
+    NEMI_TEST_CHECK(shader.valid());
+    PipelineDesc pd{};pd.shader=shader;pd.attrs[0]={0,VertexFormat::Float2,0};pd.attrCount=1;pd.stride=8;
+    pd.indexType=IndexType::None;pd.cull=CullMode::None;pd.depthTest=pd.depthWrite=false;pd.label=sd.label;
+    const auto pipeline=dev.createPipeline(pd);NEMI_TEST_CHECK(pipeline.valid());
+    const float corners[6]={-1,-1,3,-1,-1,3};
+    BufferDesc bd{};bd.size=sizeof corners;bd.data=corners;const auto vertices=dev.createBuffer(bd);NEMI_TEST_CHECK(vertices.valid());
+    TextureDesc cd{};cd.width=cd.height=8;cd.format=PixelFormat::RGBA8;cd.renderTarget=true;const auto target=dev.createTexture(cd);
+    TextureDesc zd=cd;zd.format=PixelFormat::Depth;zd.filter=Filter::Nearest;const auto depth=dev.createTexture(zd);
+    NEMI_TEST_CHECK(target.valid()&&depth.valid());
     auto finish=[&](){dev.endFrame();NEMI_TEST_CHECK(dev.waitForResourceIdle());dev.beginFrame(32,32);};
     auto sample=[&](size_t expectFine,size_t expectCoarse){
-        NEMI_TEST_CHECK(dev.beginCompute(kernel));
-        dev.setComputeBuffer(0,buffer);dev.setComputeTexture(0,stream.physicalAtlas());
-        dev.setComputeTexture(1,stream.indexedMipPageTableTexture());dev.setComputeTexture(2,direct);
-        NEMI_TEST_CHECK(dev.dispatchChecked(64));dev.endCompute();
+        PassDesc pass;pass.colorTarget=target;pass.depthTarget=depth;pass.requireLinkedPrograms=true;
+        dev.beginPass(pass);dev.setViewport({0,0,8,8});dev.setPipeline(pipeline);
+        dev.setTexture(0,stream.physicalAtlas());dev.setTexture(1,stream.indexedMipPageTableTexture());dev.setTexture(2,direct);
+        dev.setVertexBuffer(vertices);dev.draw(3);dev.endPass();
         std::vector<uint8_t> bytes;bool completed=false;
-        NEMI_TEST_CHECK(dev.readBufferAsync(buffer,bd.size,[&](auto v){bytes=std::move(v);completed=true;}));
+        NEMI_TEST_CHECK(dev.captureTexture(target,[&](int w,int h,std::vector<uint8_t> v){NEMI_TEST_CHECK(w==8&&h==8);bytes=std::move(v);completed=true;}));
         for(unsigned i=0;i<8&&!completed;++i)finish();
-        NEMI_TEST_CHECK(completed&&bytes.size()==bd.size);
+        NEMI_TEST_CHECK(completed&&bytes.size()==8*8*4);
         std::array<size_t,2> counts{};float error=0;
         for(size_t i=0;i<64;++i){
-            std::array<float,4> sample{};std::memcpy(sample.data(),bytes.data()+i*sizeof(sample),sizeof(sample));
-            NEMI_TEST_CHECK(std::isfinite(sample[0])&&std::isfinite(sample[1])&&sample[0]>.04f);
-            error=std::max(error,std::abs(sample[0]-sample[1]));
-            if(sample[2]>.5f)++counts[sample[3]>.5f];
+            const auto* pixel=&bytes[i*4];
+            NEMI_TEST_CHECK(pixel[0]>10); // the height is there
+            error=std::max(error,pixel[1]/25500.f);
+            if(pixel[2]>127)++counts[pixel[3]>127];
         }
         std::fprintf(stderr,"streamed terrain height fine=%zu coarse=%zu maxError=%g\n",counts[0],counts[1],error);
         NEMI_TEST_CHECK(counts[0]==expectFine&&counts[1]==expectCoarse&&error<.004f);
@@ -134,6 +96,7 @@ void main(){
     for(auto key:{VirtualPageKey{0,1,0,0},VirtualPageKey{0,0,1,0},VirtualPageKey{0,1,1,0}})publish(key,false);
     sample(32,32);
     dev.endFrame();NEMI_TEST_CHECK(dev.waitForResourceIdle());
-    stream.shutdown();dev.destroyCompute(kernel);dev.destroyBuffer(buffer);dev.destroyTexture(direct);
+    stream.shutdown();dev.destroyPipeline(pipeline);dev.destroyShader(shader);dev.destroyBuffer(vertices);
+    dev.destroyTexture(target);dev.destroyTexture(depth);dev.destroyTexture(direct);
 }
 }

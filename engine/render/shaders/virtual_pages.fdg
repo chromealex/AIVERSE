@@ -8,6 +8,7 @@ struct Page {
 	uv: vec2
 	scale: vec2 // from steps in the whole texture to those in the page
 	layer: int // -1: it is not there
+	level: int // from coarser ones there is only a part
 }
 
 // NaN and what is so large that its square may not be a number.
@@ -21,7 +22,7 @@ fn wrapped(x: float, mode: int) -> float {
 }
 
 fn page_of(atlas: texture2d_array, table: texture2d_array, uv: vec2, layer: int, rim: float, modes: ivec2) -> Page {
-	let none = Page { uv: vec2(0.5), scale: vec2(0.0), layer: -1 }
+	let none = Page { uv: vec2(0.5), scale: vec2(0.0), layer: -1, level: -1 }
 	let tiles = size(table)
 	if layer<0||layer>=layers(table)||tiles.x<=0||tiles.y<=0 { return none }
 	let at = clamp(vec2(wrapped(uv.x, modes.x), wrapped(uv.y, modes.y)), vec2(0.0), vec2(0.99999994))
@@ -35,7 +36,7 @@ fn page_of(atlas: texture2d_array, table: texture2d_array, uv: vec2, layer: int,
 	// The texels of the rim go over into those of the next page. Without a rim only the middles of texels are safe.
 	let edge = select(0.5, rim, rim>0.0)/vec2(texels)
 	if edge.x>=0.5||edge.y>=0.5 { return none }
-	return Page { uv: mix(edge, 1.0-edge, fract(at*across)), scale: (1.0-2.0*edge)*across, layer: place }
+	return Page { uv: mix(edge, 1.0-edge, fract(at*across)), scale: (1.0-2.0*edge)*across, layer: place, level: number.z }
 }
 
 fn way_of(x: float, mode: int) -> float {

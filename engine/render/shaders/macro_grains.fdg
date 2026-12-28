@@ -592,7 +592,11 @@ fn rotate_normal(mapped: vec3, source: vec3, grain_normal: vec3) -> vec3 {
 // from the source chart and the actual grain normal, not differences of
 // adjacent pixels that may have hit different grains.
 fn grain_albedo(base: vec3, hit: macro_hit.Hit, du: vec2, dv: vec2, metric: vec4, detail: vec4, keys: uvec4, pigment: vec4) -> vec3 {
-	let chart = macro_look.refine_albedo(base, hit.uv, du, dv, metric, detail, keys)
+	return coloured(macro_look.refine_albedo(base, hit.uv, du, dv, metric, detail, keys), base, hit, metric, detail, keys, pigment)
+}
+
+// chart: the colour with fine colours on it, base: without.
+fn coloured(chart, base: vec3, hit: macro_hit.Hit, metric: vec4, detail: vec4, keys: uvec4, pigment: vec4) -> vec3 {
 	if !hit.grain_hit||detail.x<=0.0||pigment.x<=0.0||!macro_look.finite3(base)||min(base.x, min(base.y, base.z))<0.0 ||
 		max(base.x, max(base.y, base.z))>1.0||!macro_look.finite2(hit.local_metric) {
 		return chart

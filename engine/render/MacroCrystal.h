@@ -3,7 +3,7 @@
 // Coordinates: xy circumscribed radius <=1, z thickness [0,1]. The caller
 // supplies metric scale, orientation, seed variation, and ray interval.
 // Used by surface MACRO and the SpectraFX analytic particle reference;
-// the common shader clipping contract lives in MacroCrystalShaders.h.
+// macro_crystal.fdg clips the rays the same way.
 #include "MacroMaterialBlock.h"
 #include "Math3D.h"
 #include <algorithm>
