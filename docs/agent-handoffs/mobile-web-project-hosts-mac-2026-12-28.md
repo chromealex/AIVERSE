@@ -1,6 +1,6 @@
 # Actor and voxel projects on iOS, Android and the Mac gate
 
-Follows `mobile-web-project-hosts-initial.md`. Branch `claude/mobile-web-hosts-mac`, not merged into `main` yet.
+Follows `mobile-web-project-hosts-initial.md`. Branch `claude/mobile-web-hosts-mac`.
 
 ## Found and fixed
 

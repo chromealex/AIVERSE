@@ -11,17 +11,19 @@
   "body": [
     "Кнопки подбираются по правилам проекта. В машине это газ, тормоз и ручник, пешком огонь, прицел, прыжок и смена оружия, в мире из кубиков копать и ставить. Осматриваться можно пальцем по свободной части экрана.",
     "Кнопка нажимает то же действие, что клавиша или геймпад, поэтому логику игры менять не нужно. Размер кнопок и скорость обзора задаются в game.json, подписи переведены на девять языков.",
-    "Если браузер забрал видеокарту у вкладки и вернул, матч продолжается с того же места."
+    "Если браузер забрал видеокарту у вкладки и вернул, матч продолжается с того же места.",
+    "Заодно починили запуск на iOS 27: система закрывала любую игру движка сразу после старта."
   ],
   "bodyEn": [
     "The buttons follow the rules of the project. In a car they are gas, brake and handbrake; on foot fire, aim, jump and weapon choice; in a block world dig and place. Dragging a finger over the free part of the screen looks around.",
     "A button presses the same action as a key or a gamepad, so the game logic stays as it is. Button size and look speed are set in game.json, and the labels are translated into nine languages.",
-    "If the browser takes the graphics card away from the tab and gives it back, the match goes on from the same place."
+    "If the browser takes the graphics card away from the tab and gives it back, the match goes on from the same place.",
+    "Launching on iOS 27 is fixed too: the system closed every game of the engine right after the start."
   ],
-  "verified": "Гонку, шутер и мир из кубиков запустили в Chromium: на обычной странице и с касаниями на экране размером с телефон. После потери и возврата видеокарты все три продолжили игру. APK гонки и мира из кубиков собраны.",
-  "verifiedEn": "The race, the shooter and the block world ran in Chromium, on a normal page and with touches on a phone-sized screen. All three went on after the graphics card was lost and returned. APKs of the race and the block world are built.",
-  "limits": "На настоящих телефонах ещё не запускали, сборку для iOS не проверяли. После финиша нет кнопки начать заново.",
-  "limitsEn": "Not started on real phones yet, and the iOS build is not checked. There is no restart button after the finish.",
+  "verified": "Гонку, шутер и мир из кубиков запустили в Chromium: на обычной странице и с касаниями на экране размером с телефон. После потери и возврата видеокарты все три продолжили игру. Гонку и мир из кубиков запустили на телефоне с Android 15, все три игры в симуляторе iPhone с iOS 27.3: касания работают, после ухода в фон игра продолжается.",
+  "verifiedEn": "The race, the shooter and the block world ran in Chromium, on a normal page and with touches on a phone-sized screen. All three went on after the graphics card was lost and returned. The race and the block world ran on a phone with Android 15, all three games in an iPhone simulator with iOS 27.3: touches work, and the game goes on after the background.",
+  "limits": "На настоящем iPhone ещё не запускали, частоту кадров на телефонах не мерили. После финиша нет кнопки начать заново.",
+  "limitsEn": "Not started on a real iPhone yet, frame rate on phones is not measured. There is no restart button after the finish.",
   "branch": "main",
   "commit": null,
   "media": [
