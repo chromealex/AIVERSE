@@ -45,7 +45,7 @@ void ParticleSystem::render(const FxFog& fog,bool deferDisplay) {
     stats_.drawn = stats_.batches = stats_.drawCalls = 0;
     stats_.fill = 0;
     stats_.trailQuads = stats_.meshVerts = 0;
-    if (!I.dev || !I.haveView || (I.particles.empty() && I.orphans.empty()) || quality_ == FxQuality::Off) return;
+    if (!I.dev || !I.haveView || (I.particles.size() == 0 && I.particles.trails() == 0) || quality_ == FxQuality::Off) return;
 
     const float capK = I.limits.maxScreenSize * 2.0f / I.p11;      // size cap per unit of clip w
     const int trailStep = quality_ >= FxQuality::High ? 1 : 2;   // medium: half the trail points
@@ -65,16 +65,16 @@ void ParticleSystem::render(const FxFog& fog,bool deferDisplay) {
             int f;
             if (d.framesBySpeed.max > 0) f = std::min(n - 1, int(speedFrac(d.framesBySpeed, render::length(p.vtot) / p.scale) * float(n)));
             else if (d.frameOverTime.curved() || d.frameOverTime.max > 0)
-                f = std::min(n - 1, int(d.frameOverTime.at(t, prand(p.uid, 61)) * float(n) * d.cycles) % n);
+                f = std::min(n - 1, int(d.frameOverTime.at(t, prand(I.wordsOf(p).uid, 61)) * float(n) * d.cycles) % n);
             else f = d.fps > 0 ? int(p.age * d.fps) % n
                    : d.cycles == 1 ? std::min(n - 1, int(t * float(n)))
                                    : int(t * float(n) * d.cycles) % n;
-            if (p.frame0) f = (f + p.frame0) % n;
+            if (I.wordsOf(p).frame0) f = (f + I.wordsOf(p).frame0) % n;
             if (sprites) {
                 const FxTexture& s = er.spriteTex[size_t(f)];
                 fr = {s.u0, s.v0, s.u1, s.v1, f};
             } else {
-                const int cell = row ? int(p.row) * d.frameCols + f : f;
+                const int cell = row ? int(I.wordsOf(p).row) * d.frameCols + f : f;
                 const int cx = cell % d.frameCols, cy = cell / d.frameCols;
                 const float u = er.tex.u0 + er.du * float(cx);
                 const float v = er.tex.v0 + er.dv * float(cy);
@@ -82,8 +82,8 @@ void ParticleSystem::render(const FxFog& fog,bool deferDisplay) {
                 fr.v0 = v + er.insetV; fr.v1 = v + (er.dv - er.insetV);
             }
         }
-        if (p.flags & 1) std::swap(fr.u0, fr.u1);
-        if (p.flags & 2) std::swap(fr.v0, fr.v1);
+        if (I.wordsOf(p).flags & 1) std::swap(fr.u0, fr.u1);
+        if (I.wordsOf(p).flags & 2) std::swap(fr.v0, fr.v1);
         return fr;
     };
     auto depthKey = [&](const EmitterDef& d, int group, float w, float age) -> float {
@@ -99,20 +99,20 @@ void ParticleSystem::render(const FxFog& fog,bool deferDisplay) {
 
     // ---- 1) visible particles -> records (clip-space culling, on-screen size caps, fill estimate)
     I.recs.clear();
-    struct RibbonPt { uint32_t owner; uint16_t emitter; uint32_t uid, idx; };
+    struct RibbonPt { uint32_t owner; int emitter; uint32_t uid, idx; };
     std::vector<RibbonPt> ribbonPts;
-    for (uint32_t i = 0; i < I.particles.size(); ++i) {
-        const auto& p = I.particles[i];
+    for (uint32_t i = 0; i < uint32_t(I.particles.size()); ++i) {
+        const auto& p = I.particles.particle(int(i));
         const auto& er = I.rtOf(p);
         const EmitterDef& d = I.defOf(p);
         const float t = I.lifeT(p);
         float4 c = I.viewProj * float4{p.pos.x, p.pos.y, p.pos.z, 1};
-        if (d.trail.enabled && d.trail.ribbon && quality_ >= d.trail.minQuality) ribbonPts.push_back({p.owner, p.emitter, p.uid, i});
+        if (d.trail.enabled && d.trail.ribbon && quality_ >= d.trail.minQuality) ribbonPts.push_back({I.wordsOf(p).owner, I.wordsOf(p).emitter, I.wordsOf(p).uid, i});
         if (c.w <= 0.05f) continue;
         const int group = blendGroup(d.blend);
-        if (p.trail >= 0 && quality_ >= d.trail.minQuality) {   // trail segments, independent of the head's visibility
+        if (I.wordsOf(p).trail >= 0 && quality_ >= d.trail.minQuality) {   // trail segments, independent of the head's visibility
             int idx[kTrailPts];
-            const int segs = Impl::trailIndices(I.trails[size_t(p.trail)], trailStep, idx);
+            const int segs = Impl::trailIndices(I.particles.points(I.wordsOf(p).trail), trailStep, idx);
             const int tg = blendGroup(d.trail.blend);
             for (int k = 0; k < segs; ++k) {
                 Impl::Rec r{i, c.w, 0, er.trailBatch, int16_t(k)};
@@ -123,24 +123,24 @@ void ParticleSystem::render(const FxFog& fog,bool deferDisplay) {
         }
         if (d.hidden) continue;
         float size = I.sizeNow(p, t);
-        size *= I.effects[p.effect].liveAppearance.size;
+        size *= I.effects[size_t(I.wordsOf(p).effect)].liveAppearance.size;
         const float maxScreen = d.maxScreenSize > 0 ? std::min(capK, d.maxScreenSize * 2.0f / I.p11) : capK;
         size = std::min(size, maxScreen * c.w);
         if (d.minScreenSize > 0) size = std::max(size, d.minScreenSize * 2.0f / I.p11 * c.w);
         if (size <= 0) continue;
         const bool mesh = !er.meshIds.empty();
         float reach = std::max(1.0f, p.aspect) + d.stretch * render::length(p.vtot);
-        if (mesh) reach = std::max(reach, I.meshes[size_t(er.meshIds[p.mesh])].radius * 2 * std::max({1.0f, p.aspect, p.depthK}));
+        if (mesh) reach = std::max(reach, I.meshes[size_t(er.meshIds[size_t(I.wordsOf(p).mesh)])].radius * 2 * std::max({1.0f, p.aspect, p.depthK}));
         const float ext = size * I.p11 * reach;
         if (c.x - ext > c.w || c.x + ext < -c.w || c.y - ext > c.w || c.y + ext < -c.w) continue;
         float4 col = I.colorNow(p);
-        const auto& tint=I.effects[p.effect].liveAppearance.tint;
+        const auto& tint=I.effects[size_t(I.wordsOf(p).effect)].liveAppearance.tint;
         col=mul(col,float4{tint[0],tint[1],tint[2],tint[3]});
         if (!d.colorBySpeed.empty()) col = mul(col, speedLut(er.colorSpeed, d.colorSpeed, render::length(p.vtot) / p.scale));
         if (col.w <= 0.004f && d.blend != FxBlend::Opaque) continue;
         const float fh = size * I.p11 / c.w * 0.5f;                  // fraction of screen height
         stats_.fill += fh * fh * p.aspect / I.aspect;
-        Impl::Rec r{i, c.w, size, p.batch};
+        Impl::Rec r{i, c.w, size, uint16_t(I.wordsOf(p).batch)};
         if (!er.spriteBatch.empty()) {
             Frame fr = frameOf(p, d, er, t);
             r.batch = er.spriteBatch[size_t(std::max(0, fr.sprite))];
@@ -162,7 +162,7 @@ void ParticleSystem::render(const FxFog& fog,bool deferDisplay) {
         for (size_t s = 0; s < ribbonPts.size();) {
             size_t e = s;
             while (e < ribbonPts.size() && ribbonPts[e].owner == ribbonPts[s].owner && ribbonPts[e].emitter == ribbonPts[s].emitter) ++e;
-            const auto& p0 = I.particles[ribbonPts[s].idx];
+            const auto& p0 = I.particles.particle(int(ribbonPts[s].idx));
             const EmitterDef& d = I.defOf(p0);
             const auto& er = I.rtOf(p0);
             const int ribbons = std::max(1, d.trail.ribbons);
@@ -174,7 +174,7 @@ void ParticleSystem::render(const FxFog& fog,bool deferDisplay) {
                 const float n1 = float(line.size() - 1);
                 for (size_t k = 0; k + 1 < line.size(); k += size_t(trailStep)) {
                     const size_t k2 = std::min(line.size() - 1, k + size_t(trailStep));
-                    const auto& pa = I.particles[line[k]];
+                    const auto& pa = I.particles.particle(int(line[k]));
                     float4 c = I.viewProj * float4{pa.pos.x, pa.pos.y, pa.pos.z, 1};
                     Impl::Rec r{line[k], std::max(c.w, 0.06f), 0, er.trailBatch};
                     r.kind = Impl::RibbonSeg; r.idx2 = line[k2]; r.f0 = float(k) / n1; r.f1 = float(k2) / n1;
@@ -187,18 +187,18 @@ void ParticleSystem::render(const FxFog& fog,bool deferDisplay) {
         }
     }
     // trails whose particle died
-    for (uint32_t o = 0; o < I.orphans.size(); ++o) {
-        const auto& orp = I.orphans[o];
-        const EmitterDef& d = I.effects[orp.effect].def.emitters[orp.emitter];
+    for (uint32_t o = 0; o < uint32_t(I.particles.trails()); ++o) {
+        const auto& gone = I.particles.trailWords(int(o));
+        const EmitterDef& d = I.effects[size_t(gone.effect)].def.emitters[size_t(gone.emitter)];
         if (quality_ < d.trail.minQuality) continue;
-        const auto& tr = I.trails[size_t(orp.trail)];
+        const auto& tr = I.particles.points(gone.trail);
         int idx[kTrailPts];
         const int segs = Impl::trailIndices(tr, trailStep, idx) - 1;
         const float3 h = tr.at(0);
         float4 c = I.viewProj * float4{h.x, h.y, h.z, 1};
         const int tg = blendGroup(d.trail.blend);
         for (int k = 0; k < segs; ++k) {
-            Impl::Rec r{o, std::max(c.w, 0.06f), 0, I.effects[orp.effect].em[orp.emitter].trailBatch, int16_t(k)};
+            Impl::Rec r{o, std::max(c.w, 0.06f), 0, I.effects[size_t(gone.effect)].em[size_t(gone.emitter)].trailBatch, int16_t(k)};
             r.kind = Impl::OrphanSeg; r.group = uint8_t(tg); r.order = int8_t(d.sortOrder); r.key = tg == 1 && sortTier ? -c.w : 0;
             I.recs.push_back(r);
             ++stats_.trailQuads;
@@ -235,10 +235,11 @@ void ParticleSystem::render(const FxFog& fog,bool deferDisplay) {
         const bool meshRec = r.kind == Impl::MeshPart;
         vstart[ri] = uint32_t(meshRec ? I.meshVerts.size() : I.verts.size());
         if (r.kind == Impl::OrphanSeg) {
-            const auto& orp = I.orphans[r.idx];
-            const auto& er = I.effects[orp.effect].em[orp.emitter];
-            const FxTrail& td = I.effects[orp.effect].def.emitters[orp.emitter].trail;
-            const auto& tr = I.trails[size_t(orp.trail)];
+            const auto& orp = I.particles.trail(int(r.idx));
+            const auto& gone = I.particles.trailWords(int(r.idx));
+            const auto& er = I.effects[size_t(gone.effect)].em[size_t(gone.emitter)];
+            const FxTrail& td = I.effects[size_t(gone.effect)].def.emitters[size_t(gone.emitter)].trail;
+            const auto& tr = I.particles.points(gone.trail);
             int idx[kTrailPts];
             const int pts = Impl::trailIndices(tr, trailStep, idx);
             auto corner = [&](int q, float3& left, float3& right, uint32_t& col, float& f) {
@@ -248,7 +249,7 @@ void ParticleSystem::render(const FxFog& fog,bool deferDisplay) {
                 float3 side = render::cross(dir, I.eye - a);
                 float sl = render::length(side);
                 side = sl > 1e-5f ? side * (1.0f / sl) : I.right;
-                f = std::clamp((I.clock - tr.timeAt(idx[q])) / tr.time, 0.0f, 1.0f);
+                f = std::clamp((I.particles.clock - tr.timeAt(idx[q])) / tr.time, 0.0f, 1.0f);
                 const size_t fi = lutIndex(f);
                 float w = er.trailWidth[fi] * (td.sizeAffectsWidth ? orp.headSize : orp.scale) * 0.5f;
                 left = a - side * w; right = a + side * w;
@@ -262,18 +263,18 @@ void ParticleSystem::render(const FxFog& fog,bool deferDisplay) {
             vcount[ri] = 4;
             continue;
         }
-        const auto& p = I.particles[r.idx];
+        const auto& p = I.particles.particle(int(r.idx));
         const auto& er = I.rtOf(p);
         const EmitterDef& d = I.defOf(p);
         const float t = I.lifeT(p);
         const size_t li = lutIndex(t);
         if (r.kind == Impl::TrailSeg) {   // one trail segment: from point k to k+1 (point 0 = the particle itself)
-            const auto& tr = I.trails[size_t(p.trail)];
+            const auto& tr = I.particles.points(I.wordsOf(p).trail);
             int idx[kTrailPts];
             const int segs = Impl::trailIndices(tr, trailStep, idx);
             const int k = std::min<int>(r.seg, segs - 1);
             auto point = [&](int q) { return q <= 0 ? p.pos : tr.at(idx[std::min(q - 1, segs - 1)]); };
-            auto age = [&](int q) { return q <= 0 ? 0.0f : std::clamp((I.clock - tr.timeAt(idx[std::min(q - 1, segs - 1)])) / tr.time, 0.0f, 1.0f); };
+            auto age = [&](int q) { return q <= 0 ? 0.0f : std::clamp((I.particles.clock - tr.timeAt(idx[std::min(q - 1, segs - 1)])) / tr.time, 0.0f, 1.0f); };
             const float headSize = p.size * er.size[li];
             float4 base = d.trail.inheritColor ? I.colorNow(p) : p.tint;
             if (!d.trail.lifeColor.empty()) base = mul(base, er.trailLife[li]);
@@ -325,7 +326,7 @@ void ParticleSystem::render(const FxFog& fog,bool deferDisplay) {
             continue;
         }
         if (r.kind == Impl::RibbonSeg) {
-            const auto& pb = I.particles[r.idx2];
+            const auto& pb = I.particles.particle(int(r.idx2));
             const FxTrail& td = d.trail;
             auto corner = [&](const Impl::Particle& q, float3 other, float f, bool head, float3& left, float3& right, uint32_t& col) {
                 float3 dir = head ? q.pos - other : other - q.pos;
@@ -355,7 +356,7 @@ void ParticleSystem::render(const FxFog& fog,bool deferDisplay) {
         const auto graphLane=[&](uint8_t code)->float {
             if(code==0)return p.age;
             if(code==1)return 1.0f/p.invLife;
-            if(code==2)return prand(p.uid,71);
+            if(code==2)return prand(I.wordsOf(p).uid,71);
             if(code>=4&&code<12)return p.customAttributes[size_t(code-4)];
             if(code>=12&&code<20)return p.programParams[size_t(code-12)];
             return 0.f;
@@ -365,13 +366,13 @@ void ParticleSystem::render(const FxFog& fog,bool deferDisplay) {
             graphLane(er.graphInputSources[2]),graphLane(er.graphInputSources[3])
         };
         float4 colf = I.colorNow(p);
-        const auto& tint=I.effects[p.effect].liveAppearance.tint;
+        const auto& tint=I.effects[size_t(I.wordsOf(p).effect)].liveAppearance.tint;
         colf=mul(colf,float4{tint[0],tint[1],tint[2],tint[3]});
         if (!d.colorBySpeed.empty()) colf = mul(colf, speedLut(er.colorSpeed, d.colorSpeed, render::length(p.vtot) / p.scale));
         const Frame fr = frameOf(p, d, er, t);
         const float sizeK = d.sizeOverLifeY.empty() ? 1.0f : er.sizeYLut[li] / std::max(1e-4f, er.size[li]);
         if (meshRec) {   // mesh particle: triangles with CPU shading (sun lambert), no index buffer
-            const auto& m = I.meshes[size_t(er.meshIds[p.mesh])];
+            const auto& m = I.meshes[size_t(er.meshIds[size_t(I.wordsOf(p).mesh)])];
             if (!m.valid || meshVertsUsed + int(m.idx.size()) > meshBudget) { vcount[ri] = 0; continue; }
             meshVertsUsed += int(m.idx.size());
             const float zK = d.sizeOverLifeZ.empty() ? 1.0f : er.sizeZLut[li] / std::max(1e-4f, er.size[li]);
@@ -420,14 +421,14 @@ void ParticleSystem::render(const FxFog& fog,bool deferDisplay) {
                 ax = side * h;
                 ay = axis * (hl + d.stretch * render::length(p.vtot) * 0.5f + std::fabs(d.cameraStretch) * render::length(I.camVel) * 0.5f);
             } else rotated(I.right, I.up, p.rot);
-        } else if (d.align == FxAlign::Ground && I.upFn) { // curved worlds: flat on the local ground
+        } else if (d.align == FxAlign::Ground && I.particles.up) { // curved worlds: flat on the local ground
             float3 t, b;
-            basisFrom(I.upFn(p.pos), t, b);
+            basisFrom(I.particles.up(p.pos), t, b);
             float cs = std::cos(p.rot), sn = std::sin(p.rot);
             ax = (t * cs + b * sn) * h;
             ay = (b * cs - t * sn) * hl;
-        } else if (d.align == FxAlign::Upright && I.upFn) {
-            const float3 u = I.upFn(p.pos);
+        } else if (d.align == FxAlign::Upright && I.particles.up) {
+            const float3 u = I.particles.up(p.pos);
             float3 rx = I.right - u * render::dot(I.right, u);
             rx = render::length(rx) > 1e-4f ? render::normalize(rx) : float3{1, 0, 0};
             ax = rx * h;
@@ -443,14 +444,15 @@ void ParticleSystem::render(const FxFog& fog,bool deferDisplay) {
         } else if (d.align == FxAlign::World) {
             rotated({1, 0, 0}, {0, 1, 0}, p.rot);
         } else if (d.align == FxAlign::Local) {
-            const Impl::Instance* in = I.inst(p.owner);
+            const int slot = I.particles.find(I.wordsOf(p).owner);
+            const auto* in = slot >= 0 ? &I.particles.play(slot) : nullptr;
             rotated(in ? in->toWorld({1, 0, 0}) : float3{1, 0, 0}, in ? in->toWorld({0, 1, 0}) : float3{0, 1, 0}, p.rot);
         } else {
             float a = p.rot;
-            if (p.flags & 16) a += std::atan2(render::dot(p.dir0, I.up), render::dot(p.dir0, I.right)) - kPi * 0.5f;   // up axis along the start direction
+            if (I.wordsOf(p).flags & 16) a += std::atan2(render::dot(p.dir0, I.up), render::dot(p.dir0, I.right)) - kPi * 0.5f;   // up axis along the start direction
             rotated(I.right, I.up, a);
         }
-        float3 pos = d.align == FxAlign::Ground ? p.pos + (I.upFn ? I.upFn(p.pos) * 0.03f : float3{0, 0.03f, 0}) : p.pos;
+        float3 pos = d.align == FxAlign::Ground ? p.pos + (I.particles.up ? I.particles.up(p.pos) * 0.03f : float3{0, 0.03f, 0}) : p.pos;
         if (d.pivot.x != 0 || d.pivot.y != 0 || d.pivot.z != 0)
             pos += ax * (2 * d.pivot.x) + ay * (2 * d.pivot.y) + render::normalize(I.eye - pos) * (d.pivot.z * r.size);
         quad(pos - ax - ay, pos + ax - ay, pos + ax + ay, pos - ax + ay, fr.u0, fr.v0, fr.u1, fr.v1, col, col);
@@ -491,7 +493,7 @@ void ParticleSystem::render(const FxFog& fog,bool deferDisplay) {
         u.params[0] = batch.blend == FxBlend::Additive || batch.blend == FxBlend::Subtract ? 1.0f : 0.0f;
         u.params[1] = batch.blend == FxBlend::Premultiplied ? 1.0f : 0.0f;
         u.params[2] = batch.blend == FxBlend::Multiply ? 1.0f : 0.0f;
-        u.params[3] = I.clock;
+        u.params[3] = I.particles.clock;
         I.dev->setUniforms(0, &u, sizeof u);
         I.dev->setTexture(0, batch.tex.valid() ? batch.tex : I.atlas);
         if(!batch.graphKey.empty())I.bindGraphTextures(*I.dev,batch);
@@ -636,7 +638,7 @@ uint32_t ParticleSystem::renderDisplay(gfx::Device& device,gfx::TextureHandle de
     struct Uniforms {float viewProj[16];float cameraFog[4];float outputSize[4];} u{};
     std::memcpy(u.viewProj,I.viewProj.m,sizeof u.viewProj);
     u.cameraFog[0]=I.eye.x;u.cameraFog[1]=I.eye.y;u.cameraFog[2]=I.eye.z;u.cameraFog[3]=I.displayFog.density;
-    u.outputSize[0]=float(width);u.outputSize[1]=float(height);u.outputSize[2]=I.clock;
+    u.outputSize[0]=float(width);u.outputSize[1]=float(height);u.outputSize[2]=I.particles.clock;
     device.setViewport({0,0,width,height});device.setVertexBuffer(I.vb);device.setIndexBuffer(I.ib);
     uint32_t draws=0;
     for(const auto& run:I.displayRuns) {
@@ -661,17 +663,18 @@ void ParticleSystem::collectLights(std::vector<FxPointLight>& out, int maxLights
     const auto& I = *impl_;
     if (quality_ == FxQuality::Off) return;
     if (quality_ == FxQuality::Low) maxLights = std::min(maxLights, 8);
-    struct Count { uint32_t owner; uint16_t emitter; int n; };
+    struct Count { uint32_t owner; int emitter; int n; };
     std::vector<Count> counts;
     int added = 0;
-    for (const auto& p : I.particles) {
+    for (int i = 0; i < I.particles.size(); ++i) {
+        const auto& p = I.particles.particle(i);
         if (added >= maxLights) break;
         const EmitterDef& d = I.defOf(p);
         if (!d.light.enabled) continue;
         const FxLight& l = d.light;
-        if (l.ratio < 1 && float((p.uid * 2654435761u) >> 8) * (1.0f / 16777216.0f) >= l.ratio) continue;   // stable choice per particle
-        auto it = std::find_if(counts.begin(), counts.end(), [&](const Count& c) { return c.owner == p.owner && c.emitter == p.emitter; });
-        if (it == counts.end()) { counts.push_back({p.owner, p.emitter, 0}); it = counts.end() - 1; }
+        if (l.ratio < 1 && float((I.wordsOf(p).uid * 2654435761u) >> 8) * (1.0f / 16777216.0f) >= l.ratio) continue;   // stable choice per particle
+        auto it = std::find_if(counts.begin(), counts.end(), [&](const Count& c) { return c.owner == I.wordsOf(p).owner && c.emitter == I.wordsOf(p).emitter; });
+        if (it == counts.end()) { counts.push_back({I.wordsOf(p).owner, I.wordsOf(p).emitter, 0}); it = counts.end() - 1; }
         if (it->n >= l.max) continue;
         ++it->n;
         const auto& er = I.rtOf(p);
@@ -679,7 +682,7 @@ void ParticleSystem::collectLights(std::vector<FxPointLight>& out, int maxLights
         float4 pc = I.colorNow(p);
         FxPointLight fl;
         fl.pos = p.pos;
-        fl.uid = p.uid;
+        fl.uid = I.wordsOf(p).uid;
         fl.color = l.useParticleColor ? float3{l.color.x * pc.x, l.color.y * pc.y, l.color.z * pc.z} : float3{l.color.x, l.color.y, l.color.z};
         fl.radius = l.radius * p.scale * (l.sizeAffectsRadius ? p.size * er.size[li] / p.scale : 1.0f);
         fl.intensity = l.intensity * (l.alphaAffectsIntensity ? pc.w : 1.0f);
