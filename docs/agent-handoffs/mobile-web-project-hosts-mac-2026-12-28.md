@@ -33,10 +33,15 @@ f41d688234 with the same numbers (bay 0.20, pond 0.17, 304 questions), so it is 
 
 A real iPhone, universal links and the appsflyer plugin, fps_arena on Android, frame time on phones, x86_64 Mac, the extra suites of `run-tests.sh`.
 
-## Seen, not changed
+## Follow-up: panels and on-screen controls
 
-On an iPhone 17 the status panel of fps_arena covers part of weapon button 1, and the list of racers runs into the stick.
+On an iPhone 17 the status panel of fps_arena covered part of weapon button 1, and the list of racers ran into the stick. The
+panel text now fits before the first button of the top row, and the list ends above the stick (`TouchControls::topRowLeft`,
+`stickTop`). Checked in headless Chromium at 874x402 with the insets of that phone set by hand, and with
+`aiverse_hosted_view_tests`. Not looked at again on the simulator. A fix in the language of its files.
+
+`nereid_sea_renderer` was fixed separately in 44a109f84d.
 
 ## Next step
 
-Merge the branch, then find which sea commit between c8f3f881a2 and f41d688234 broke `nereid_sea_renderer`.
+Play the games on a real iPhone and fps_arena on an Android phone, measure frame time.
