@@ -242,7 +242,7 @@ struct App {
         if(platform::readContentFile(projectRoot+"/input/actions.json",text)){
             try{
                 cfg::Asset asset;
-                if(!cfg::readAsset(Json::parse(text),asset,&error) ||
+                if(!cfg::readAssetText(text,asset,&error) ||
                    !cfg::installAsset(actions,asset,&error))
                     std::fprintf(stderr,"InputFlow asset ignored: %s\n",error.c_str());
             }catch(const std::exception& ex){

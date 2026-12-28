@@ -139,7 +139,7 @@ one-time file preparation. The runtime reads the final asset.
 |---|---|---|---|
 | `render.splat_gltf` | `engine/fledge/splat_gltf.fdg` | — | Exempt. Load-time file decoding and static node transforms. |
 | import / decode | `engine/fledge/splat_files.fdg` | — | outside the twin rule (file I/O) |
-| `render.splat_project` (G2) | `SplatProject.h` | `GpuSplatProject.h` | Tolerance |
+| `render.splat_project` (G2) | `engine/fledge/splat_view.fdg` | `GpuSplatProject.h` | Tolerance |
 | gather (G3) | `gatherSplatsCpu` (`SplatRender.h`) | gather kernel in `GpuSplatProject.h` (same catalog row) | BitExact (permutation) |
 | draw (G3) | `rasterizeSplatsCpu` (`SplatRender.h`) | `SplatRenderer.h` vertex/fragment shaders | Tolerance: PSNR >= 40 dB, <= 0.1% pixels off by more than 32 |
 | sort (G2) | `std::stable_sort` of (key, index) in `projectAndSortSplatsCpu` | `engine/spatial/GpuRadixSort.h` (`spatial.radix_sort`) | BitExact on equal keys |
@@ -147,9 +147,9 @@ one-time file preparation. The runtime reads the final asset.
 | `render.splat_chunk_order` (G4) | `engine/fledge/splat_cloud.fdg` | — | Exempt: built once per cloud at load or conversion (rare, load-time code) |
 | `.aspl` read/write (G4) | `engine/fledge/splat_aspl.fdg` | — | outside the twin rule (file I/O) |
 | depth from alpha (G6) | `splatAlphaDepthCpu` (`SplatRender.h`) | `SplatRenderer.h` depth pass (colour writes off) | Tolerance: probe-quad image PSNR >= 30 dB, <= 0.5% pixels off by more than 32 |
-| `render.splat_proxy` (G6) | `SplatProxy.h` | `GpuSplatProxy.h` | Tolerance (baked data): counts identical, tops within 1 mm, <= 0.1% cells off; identical on lavapipe/llvmpipe |
+| `render.splat_proxy` (G6) | `engine/fledge/splat_ground.fdg` | `GpuSplatProxy.h` | Tolerance (baked data): counts identical, tops within 1 mm, <= 0.1% cells off; identical on lavapipe/llvmpipe |
 | proxy mesh (G6) | `splatProxyMesh` (`SplatProxy.h`) | — | outside the twin rule (O(cells) output formatting) |
-| `render.splat_light` (G6) | `SplatLight.h` (lanes) | `GpuSplatLight.h` | Tolerance (baked data): every coefficient within 1e-4 of the largest; identical on lavapipe/llvmpipe |
+| `render.splat_light` (G6) | `engine/fledge/splat_ground.fdg` (lanes) | `GpuSplatLight.h` | Tolerance (baked data): every coefficient within 1e-4 of the largest; identical on lavapipe/llvmpipe |
 
 ## Projection and sorting (G2)
 

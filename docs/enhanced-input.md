@@ -23,7 +23,7 @@ Input processing is **not** ECS authoritative simulation. Never feed float devic
 
 Files:
 - \`engine/gameplay/Input.h\`: legacy \`InputPhase\`, \`Binding\`, \`resolveInput\`, \`deadzone\` and selection helpers (unchanged).
-- \`engine/platform/input/EnhancedInputCore.h\`: header-only pure C++20 core, target \`NEMI::lib_input\` / native \`nemi_native_use_libraries(target input)\`.
+- \`engine/platform/input/EnhancedInputCore.h\`: the interface of the core; its rules are Fledge (\`engine/fledge/input_flow.fdg\`), so programs link \`NEMI::InputFlow\`, target \`NEMI::lib_input\` / native \`nemi_native_use_libraries(target input)\`.
 - \`engine/platform/EnhancedInputAdapter.h\`: OS event and gamepad conversion; requires platform hosting.
 - \`engine/platform/EnhancedInputConfig.h\`: strict JSON action assets and per-user rebinding profiles; requires the engine \`Json\` type, so native modules link engine interfaces if they need it.
 - \`apps/actor/client.cpp\`: FPS reference use; maps action state to the unchanged \`fps::Input\` command.

@@ -60,7 +60,6 @@ struct BwAI::Ctx {
 };
 
 BwRole bwRoleOf(const Rules& R, const BwAIConfig& cfg, uint16_t type);
-bool bwCompare(BwCmp c, Real a, Real b);
 
 struct BwImpl {
     using Ctx = BwAI::Ctx;
@@ -83,6 +82,9 @@ struct BwImpl {
     static void skills(Ctx& c);
     static void prepareToSend(Ctx& c, int from, int to);
     // BwAIScript.cpp
+    static BwMode mode(Ctx& c);
+    static bool givesUp(Ctx& c, const BwDefeat& d);               // all its checks hold
+    static void testAttack(Ctx& c);                                // AI6Map11001 events
     static void initDebut(Ctx& c);
     static bool debut(Ctx& c);                                     // true: the debut played this tick
     static void triggers(Ctx& c);
