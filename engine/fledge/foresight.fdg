@@ -8,46 +8,46 @@ const PI32: f32 = 3.1415927
 extern fn remainderf(x, y: f32) -> f32
 extern fn exp2f(x: f32) -> f32
 
-value struct Turned { x, y, z, w: f32 }
+value struct Attitude { x, y, z, w: f32 }
 
 value struct Stand {
 	at: vec3
-	turn: Turned
+	turn: Attitude
 }
 
-fn _still() -> Turned = Turned { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
+fn _still() -> Attitude = Attitude { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
 
-fn _axis(q: Turned) -> vec3 = vec3(q.x, q.y, q.z)
+fn _axis(q: Attitude) -> vec3 = vec3(q.x, q.y, q.z)
 
-fn _with(v: vec3, w: f32) -> Turned = Turned { x: v.x, y: v.y, z: v.z, w: w }
+fn _with(v: vec3, w: f32) -> Attitude = Attitude { x: v.x, y: v.y, z: v.z, w: w }
 
-fn _back(q: Turned) -> Turned = Turned { x: -q.x, y: -q.y, z: -q.z, w: q.w }
+fn _back(q: Attitude) -> Attitude = Attitude { x: -q.x, y: -q.y, z: -q.z, w: q.w }
 
-fn _times(a, b: Turned) -> Turned {
+fn _times(a, b: Attitude) -> Attitude {
 	let p = _axis(a)
 	let q = _axis(b)
 	return _with(cross(p, q)+q*a.w+p*b.w, a.w*b.w-dot(p, q))
 }
 
-fn unit_turn(q: Turned) -> Turned {
+fn unit_turn(q: Attitude) -> Attitude {
 	let v = _axis(q)
 	let l = sqrt(dot(v, v)+q.w*q.w)
 	return l>1e-6 ? _with(v*(1.0/l), q.w/l) : _still()
 }
 
 // The way of Box3D from `a` to `b`.
-fn _between(a, b: Turned, k: f32) -> Turned {
+fn _between(a, b: Attitude, k: f32) -> Attitude {
 	var p = a
-	if a.x*b.x+a.y*b.y+a.z*b.z+a.w*b.w<0.0 { p = Turned { x: -a.x, y: -a.y, z: -a.z, w: -a.w } }
+	if a.x*b.x+a.y*b.y+a.z*b.z+a.w*b.w<0.0 { p = Attitude { x: -a.x, y: -a.y, z: -a.z, w: -a.w } }
 	let q = _with(_axis(p)*(1.0-k)+_axis(b)*k, (1.0-k)*p.w+k*b.w)
 	let l = q.x*q.x+q.y*q.y+q.z*q.z+q.w*q.w
 	if !(l>1.17549435e-35) { return _still() }
 	let s: f32 = 1.0/sqrt(l)
-	return Turned { x: s*q.x, y: s*q.y, z: s*q.z, w: s*q.w }
+	return Attitude { x: s*q.x, y: s*q.y, z: s*q.z, w: s*q.w }
 }
 
 // A turn around `axis`, with the sine and cosine of Box3D, the same on every machine.
-fn _around(axis: vec3, angle: f32) -> Turned {
+fn _around(axis: vec3, angle: f32) -> Attitude {
 	let x = remainderf(0.5*angle, 2.0*PI32)
 	let square = PI32*PI32
 	var c: f32 = 0.0
@@ -73,9 +73,9 @@ fn _around(axis: vec3, angle: f32) -> Turned {
 }
 
 // How fast something turns that gets from one rotation to the other in `seconds`.
-fn spin(from, to: Turned, seconds: f32) -> vec3 {
+fn spin(from, to: Attitude, seconds: f32) -> vec3 {
 	var d = _times(to, _back(from))
-	if d.w<0.0 { d = Turned { x: -d.x, y: -d.y, z: -d.z, w: -d.w } }
+	if d.w<0.0 { d = Attitude { x: -d.x, y: -d.y, z: -d.z, w: -d.w } }
 	let v = _axis(d)
 	let s = sqrt(dot(v, v))
 	if s<1e-6||seconds<=0.0 { return vec3(0.0) }

@@ -504,11 +504,11 @@ FL_STATIC_ASSERT(offsetof(Bounds, top) == 4);
 FL_STATIC_ASSERT(offsetof(Bounds, right) == 8);
 FL_STATIC_ASSERT(offsetof(Bounds, bottom) == 12);
 FL_STATIC_ASSERT(offsetof(Bounds, count) == 16);
-typedef struct silhouettes_Turned { double radius; double height; } silhouettes_Turned; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(silhouettes_Turned) == 16);
-FL_STATIC_ASSERT(FL_ALIGNOF(silhouettes_Turned) == 8);
-FL_STATIC_ASSERT(offsetof(silhouettes_Turned, radius) == 0);
-FL_STATIC_ASSERT(offsetof(silhouettes_Turned, height) == 8);
+typedef struct Turned { double radius; double height; } Turned; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Turned) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(Turned) == 8);
+FL_STATIC_ASSERT(offsetof(Turned, radius) == 0);
+FL_STATIC_ASSERT(offsetof(Turned, height) == 8);
 typedef struct Corners { int32_t a; int32_t b; int32_t c; } Corners; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(Corners) == 12);
 FL_STATIC_ASSERT(FL_ALIGNOF(Corners) == 4);
@@ -629,14 +629,14 @@ FL_STATIC_ASSERT(FL_ALIGNOF(MapDot) == 4);
 FL_STATIC_ASSERT(offsetof(MapDot, at) == 0);
 FL_STATIC_ASSERT(offsetof(MapDot, radius) == 12);
 FL_STATIC_ASSERT(offsetof(MapDot, color) == 16);
-typedef struct foresight_Turned { float x; float y; float z; float w; } foresight_Turned; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(foresight_Turned) == 16);
-FL_STATIC_ASSERT(FL_ALIGNOF(foresight_Turned) == 4);
-FL_STATIC_ASSERT(offsetof(foresight_Turned, x) == 0);
-FL_STATIC_ASSERT(offsetof(foresight_Turned, y) == 4);
-FL_STATIC_ASSERT(offsetof(foresight_Turned, z) == 8);
-FL_STATIC_ASSERT(offsetof(foresight_Turned, w) == 12);
-typedef struct Stand { vec3 at; foresight_Turned turn; } Stand; /* fields: largest first, as Fledge keeps them */
+typedef struct Attitude { float x; float y; float z; float w; } Attitude; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Attitude) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(Attitude) == 4);
+FL_STATIC_ASSERT(offsetof(Attitude, x) == 0);
+FL_STATIC_ASSERT(offsetof(Attitude, y) == 4);
+FL_STATIC_ASSERT(offsetof(Attitude, z) == 8);
+FL_STATIC_ASSERT(offsetof(Attitude, w) == 12);
+typedef struct Stand { vec3 at; Attitude turn; } Stand; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(Stand) == 28);
 FL_STATIC_ASSERT(FL_ALIGNOF(Stand) == 4);
 FL_STATIC_ASSERT(offsetof(Stand, at) == 0);
@@ -1602,10 +1602,10 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Full) == FL_ALIGNOF(int64_t));
 typedef struct { Rimmed *ptr; int64_t len; } fl_arr_Rimmed;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Rimmed) == FL_ALIGNOF(int64_t));
 #endif
-#ifndef FL_TYPE_fl_arr_silhouettes_Turned
-#define FL_TYPE_fl_arr_silhouettes_Turned
-typedef struct { silhouettes_Turned *ptr; int64_t len; } fl_arr_silhouettes_Turned;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_silhouettes_Turned) == FL_ALIGNOF(int64_t));
+#ifndef FL_TYPE_fl_arr_Turned
+#define FL_TYPE_fl_arr_Turned
+typedef struct { Turned *ptr; int64_t len; } fl_arr_Turned;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Turned) == FL_ALIGNOF(int64_t));
 #endif
 #ifndef FL_TYPE_fl_arr_Corners
 #define FL_TYPE_fl_arr_Corners
@@ -2130,7 +2130,7 @@ Bounds nemi_fdg_silhouette_clean(fl_arr_u8 mask, int32_t wide, int32_t high, flo
 /* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 int32_t nemi_fdg_silhouette_outlines(fl_arr_u8 mask, int32_t wide, int32_t high, float height, float tolerance, fl_arr_int ends, fl_arr_int counts, fl_arr_Flat *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_silhouettes_Turned nemi_fdg_silhouette_profile(fl_arr_u8 mask, int32_t wide, int32_t high, float height, int32_t count);
+fl_arr_Turned nemi_fdg_silhouette_profile(fl_arr_u8 mask, int32_t wide, int32_t high, float height, int32_t count);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_int nemi_fdg_silhouette_widths(fl_arr_u8 mask, int32_t wide, int32_t high, int32_t count);
 int32_t nemi_fdg_exact_side(Spot a, Spot b, Spot c, Spot d, int32_t slow);
@@ -2306,8 +2306,8 @@ fl_arr_int nemi_fdg_map_ground(fl_arr_f32 heights, fl_arr_u8 flags, float low, f
 void nemi_fdg_map_globe(fl_arr_int cells, fl_arr_f32 shades, MapGlobe g, vec3 sun, fl_fn_f32_f32_f32__int cell_at);
 void nemi_fdg_map_planet(fl_arr_int pixels, fl_arr_int colors, fl_arr_int cells, fl_arr_f32 shades, fl_arr_u8 seen, MapGlobe g, fl_arr_MapDot dots, float half);
 vec3 nemi_fdg_map_planet_at(MapGlobe g, float u, float v);
-foresight_Turned nemi_fdg_foresee_unit(foresight_Turned turn);
-vec3 nemi_fdg_foresee_spin(foresight_Turned from, foresight_Turned to, float seconds);
+Attitude nemi_fdg_foresee_unit(Attitude turn);
+vec3 nemi_fdg_foresee_spin(Attitude from, Attitude to, float seconds);
 Stand nemi_fdg_foresee_onward(Stand now, vec3 speed, vec3 spin, float seconds);
 Bulk nemi_fdg_foresee_bulk(int32_t shape, vec3 size, float density);
 float nemi_fdg_foresee_turns(float now, float before, int32_t ticks);

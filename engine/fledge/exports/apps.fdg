@@ -83,11 +83,11 @@ use real
 }
 
 // What a player's machine foresees in the world of the server (apps/place, Foresight.h).
-@export(nemi_fdg_foresee_unit) fn foresee_unit(turn: foresight.Turned) -> foresight.Turned {
+@export(nemi_fdg_foresee_unit) fn foresee_unit(turn: foresight.Attitude) -> foresight.Attitude {
 	return foresight.unit_turn(turn)
 }
 
-@export(nemi_fdg_foresee_spin) fn foresee_spin(from, to: foresight.Turned, seconds: f32) -> vec3 {
+@export(nemi_fdg_foresee_spin) fn foresee_spin(from, to: foresight.Attitude, seconds: f32) -> vec3 {
 	return foresight.spin(from, to, seconds)
 }
 

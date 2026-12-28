@@ -11324,7 +11324,7 @@ typedef struct S_44__Block S_44__Block;
 typedef struct S_46_Step S_46_Step;
 typedef struct S_46_Point S_46_Point;
 typedef struct S_46_Box S_46_Box;
-typedef struct S_48_Turned S_48_Turned;
+typedef struct S_48_Attitude S_48_Attitude;
 typedef struct S_48_Stand S_48_Stand;
 typedef struct S_48_Bulk S_48_Bulk;
 typedef struct S_48_Steps S_48_Steps;
@@ -13090,17 +13090,17 @@ _Static_assert(sizeof(struct S_46_Box) == 16, "layout");
 #endif
 static inline S_46_Box *B_S_46_Box(S_46_Box v) { S_46_Box *p = tn_alloc(sizeof(S_46_Box)); *p = v; return p; }
 static inline S_46_Box *BI_S_46_Box(S_46_Box v, tn_side *s) { S_46_Box *p = tn_alloc_in(s, sizeof(S_46_Box)); *p = v; return p; }
-struct S_48_Turned { float f0; float f1; float f2; float f3; };
+struct S_48_Attitude { float f0; float f1; float f2; float f3; };
 #if __SIZEOF_POINTER__ == 8
-_Static_assert((sizeof(struct S_48_Turned) + 7) / 8 == 2, "layout");
-_Static_assert(__builtin_offsetof(struct S_48_Turned, f0) == 0, "layout");
-_Static_assert(__builtin_offsetof(struct S_48_Turned, f1) == 4, "layout");
-_Static_assert(__builtin_offsetof(struct S_48_Turned, f2) == 8, "layout");
-_Static_assert(__builtin_offsetof(struct S_48_Turned, f3) == 12, "layout");
-_Static_assert(sizeof(struct S_48_Turned) == 16, "layout");
+_Static_assert((sizeof(struct S_48_Attitude) + 7) / 8 == 2, "layout");
+_Static_assert(__builtin_offsetof(struct S_48_Attitude, f0) == 0, "layout");
+_Static_assert(__builtin_offsetof(struct S_48_Attitude, f1) == 4, "layout");
+_Static_assert(__builtin_offsetof(struct S_48_Attitude, f2) == 8, "layout");
+_Static_assert(__builtin_offsetof(struct S_48_Attitude, f3) == 12, "layout");
+_Static_assert(sizeof(struct S_48_Attitude) == 16, "layout");
 #endif
-static inline S_48_Turned *B_S_48_Turned(S_48_Turned v) { S_48_Turned *p = tn_alloc(sizeof(S_48_Turned)); *p = v; return p; }
-static inline S_48_Turned *BI_S_48_Turned(S_48_Turned v, tn_side *s) { S_48_Turned *p = tn_alloc_in(s, sizeof(S_48_Turned)); *p = v; return p; }
+static inline S_48_Attitude *B_S_48_Attitude(S_48_Attitude v) { S_48_Attitude *p = tn_alloc(sizeof(S_48_Attitude)); *p = v; return p; }
+static inline S_48_Attitude *BI_S_48_Attitude(S_48_Attitude v, tn_side *s) { S_48_Attitude *p = tn_alloc_in(s, sizeof(S_48_Attitude)); *p = v; return p; }
 struct S_vec3 { float f0; float f1; float f2; };
 #if __SIZEOF_POINTER__ == 8
 _Static_assert((sizeof(struct S_vec3) + 7) / 8 == 2, "layout");
@@ -13111,7 +13111,7 @@ _Static_assert(sizeof(struct S_vec3) == 12, "layout");
 #endif
 static inline S_vec3 *B_S_vec3(S_vec3 v) { S_vec3 *p = tn_alloc(sizeof(S_vec3)); *p = v; return p; }
 static inline S_vec3 *BI_S_vec3(S_vec3 v, tn_side *s) { S_vec3 *p = tn_alloc_in(s, sizeof(S_vec3)); *p = v; return p; }
-struct S_48_Stand { S_vec3 f0; S_48_Turned f1; };
+struct S_48_Stand { S_vec3 f0; S_48_Attitude f1; };
 #if __SIZEOF_POINTER__ == 8
 _Static_assert((sizeof(struct S_48_Stand) + 7) / 8 == 4, "layout");
 _Static_assert(__builtin_offsetof(struct S_48_Stand, f0) == 0, "layout");
@@ -20902,8 +20902,8 @@ static tn_arr * f_map_ground(tn_arr * v0, tn_arr * v1, float v2, float v3, float
 static void f_map_globe(tn_arr * v0, tn_arr * v1, S_50_MapGlobe v2, S_vec3 v3, void * v4);
 static void f_map_planet(tn_arr * v0, tn_arr * v1, tn_arr * v2, tn_arr * v3, tn_arr * v4, S_50_MapGlobe v5, tn_arr * v6, float v7);
 static S_vec3 f_map_planet_at(S_50_MapGlobe v0, float v1, float v2);
-static S_48_Turned f_foresee_unit(S_48_Turned v0);
-static S_vec3 f_foresee_spin(S_48_Turned v0, S_48_Turned v1, float v2);
+static S_48_Attitude f_foresee_unit(S_48_Attitude v0);
+static S_vec3 f_foresee_spin(S_48_Attitude v0, S_48_Attitude v1, float v2);
 static S_48_Stand f_foresee_onward(S_48_Stand v0, S_vec3 v1, S_vec3 v2, float v3);
 static S_48_Bulk f_foresee_bulk(int32_t v0, S_vec3 v1, float v2);
 static float f_foresee_turns(float v0, float v1, int32_t v2);
@@ -21942,15 +21942,15 @@ static double f_from_f64_le(tn_str * v0, int32_t v1);
 static double f_from_f64_be(tn_str * v0, int32_t v1);
 static float f_remainderf(float v0, float v1);
 static float f_exp2f(float v0);
-static S_48_Turned f__still(void);
-static S_vec3 f__axis_foresight(S_48_Turned v0);
-static S_48_Turned f__with_foresight(S_vec3 v0, float v1);
-static S_48_Turned f__back_foresight(S_48_Turned v0);
-static S_48_Turned f__times_foresight(S_48_Turned v0, S_48_Turned v1);
-static S_48_Turned f_unit_turn_foresight(S_48_Turned v0);
-static S_48_Turned f__between_foresight(S_48_Turned v0, S_48_Turned v1, float v2);
-static S_48_Turned f__around_foresight(S_vec3 v0, float v1);
-static S_vec3 f_spin(S_48_Turned v0, S_48_Turned v1, float v2);
+static S_48_Attitude f__still(void);
+static S_vec3 f__axis_foresight(S_48_Attitude v0);
+static S_48_Attitude f__with_foresight(S_vec3 v0, float v1);
+static S_48_Attitude f__back_foresight(S_48_Attitude v0);
+static S_48_Attitude f__times_foresight(S_48_Attitude v0, S_48_Attitude v1);
+static S_48_Attitude f_unit_turn_foresight(S_48_Attitude v0);
+static S_48_Attitude f__between_foresight(S_48_Attitude v0, S_48_Attitude v1, float v2);
+static S_48_Attitude f__around_foresight(S_vec3 v0, float v1);
+static S_vec3 f_spin(S_48_Attitude v0, S_48_Attitude v1, float v2);
 static S_48_Stand f_onward(S_48_Stand v0, S_vec3 v1, S_vec3 v2, float v3);
 static S_48_Bulk f_bulk_foresight(int32_t v0, S_vec3 v1, float v2);
 static float f_turns_foresight(float v0, float v1, int32_t v2);
@@ -52689,11 +52689,11 @@ static S_vec3 f_map_planet_at(S_50_MapGlobe v0, float v1, float v2) {
 S_vec3 t8416 = f_planet_at(v0, v1, v2);
 return t8416;
 }
-static S_48_Turned f_foresee_unit(S_48_Turned v0) {
-S_48_Turned t8417 = f_unit_turn_foresight(v0);
+static S_48_Attitude f_foresee_unit(S_48_Attitude v0) {
+S_48_Attitude t8417 = f_unit_turn_foresight(v0);
 return t8417;
 }
-static S_vec3 f_foresee_spin(S_48_Turned v0, S_48_Turned v1, float v2) {
+static S_vec3 f_foresee_spin(S_48_Attitude v0, S_48_Attitude v1, float v2) {
 S_vec3 t8418 = f_spin(v0, v1, v2);
 return t8418;
 }
@@ -106627,30 +106627,30 @@ return t27679;
 }
 static float f_remainderf(float v0, float v1) { return x_remainderf(v0, v1); }
 static float f_exp2f(float v0) { return x_exp2f(v0); }
-static S_48_Turned f__still(void) {
-return ((S_48_Turned){ .f0 = (0.0f), .f1 = (0.0f), .f2 = (0.0f), .f3 = (1.0f) });
+static S_48_Attitude f__still(void) {
+return ((S_48_Attitude){ .f0 = (0.0f), .f1 = (0.0f), .f2 = (0.0f), .f3 = (1.0f) });
 }
-static S_vec3 f__axis_foresight(S_48_Turned v0) {
+static S_vec3 f__axis_foresight(S_48_Attitude v0) {
 float t27680 = v0.f0;
 float t27681 = v0.f1;
 float t27682 = v0.f2;
 S_vec3 t27683 = f_shader_new_vec3_float_float_float(t27680, t27681, t27682);
 return t27683;
 }
-static S_48_Turned f__with_foresight(S_vec3 v0, float v1) {
+static S_48_Attitude f__with_foresight(S_vec3 v0, float v1) {
 float t27684 = v0.f0;
 float t27685 = v0.f1;
 float t27686 = v0.f2;
-return ((S_48_Turned){ .f0 = t27684, .f1 = t27685, .f2 = t27686, .f3 = v1 });
+return ((S_48_Attitude){ .f0 = t27684, .f1 = t27685, .f2 = t27686, .f3 = v1 });
 }
-static S_48_Turned f__back_foresight(S_48_Turned v0) {
+static S_48_Attitude f__back_foresight(S_48_Attitude v0) {
 float t27687 = v0.f0;
 float t27688 = v0.f1;
 float t27689 = v0.f2;
 float t27690 = v0.f3;
-return ((S_48_Turned){ .f0 = (- t27687), .f1 = (- t27688), .f2 = (- t27689), .f3 = t27690 });
+return ((S_48_Attitude){ .f0 = (- t27687), .f1 = (- t27688), .f2 = (- t27689), .f3 = t27690 });
 }
-static S_48_Turned f__times_foresight(S_48_Turned v0, S_48_Turned v1) {
+static S_48_Attitude f__times_foresight(S_48_Attitude v0, S_48_Attitude v1) {
 S_vec3 v2;
 S_vec3 v3;
 S_vec3 t27691 = f__axis_foresight(v0);
@@ -106667,10 +106667,10 @@ S_vec3 t27699 = f_shader_add_vec3_vec3(t27696, t27698);
 float t27700 = v0.f3;
 float t27701 = v1.f3;
 float t27702 = f_shader_fn_dot_vec3_vec3(v2, v3);
-S_48_Turned t27703 = f__with_foresight(t27699, ((t27700 * t27701) - t27702));
+S_48_Attitude t27703 = f__with_foresight(t27699, ((t27700 * t27701) - t27702));
 return t27703;
 }
-static S_48_Turned f_unit_turn_foresight(S_48_Turned v0) {
+static S_48_Attitude f_unit_turn_foresight(S_48_Attitude v0) {
 S_vec3 v1;
 float v2;
 S_vec3 t27704 = f__axis_foresight(v0);
@@ -106680,28 +106680,28 @@ float t27706 = v0.f3;
 float t27707 = v0.f3;
 float t27708 = sqrtf((t27705 + (t27706 * t27707)));
 v2 = t27708;
-S_48_Turned t27709;
+S_48_Attitude t27709;
 uint8_t t27710 = (v2 > (1e-6f));
 switch (t27710) {
 case INT64_C(1):
 {
 S_vec3 t27711 = f_shader_mul_vec3_float(v1, ((1.0f) / v2));
 float t27712 = v0.f3;
-S_48_Turned t27713 = f__with_foresight(t27711, (t27712 / v2));
+S_48_Attitude t27713 = f__with_foresight(t27711, (t27712 / v2));
 t27709 = t27713;
 break;
 }
 default: {
-S_48_Turned t27714 = f__still();
+S_48_Attitude t27714 = f__still();
 t27709 = t27714;
 break;
 }
 }
 return t27709;
 }
-static S_48_Turned f__between_foresight(S_48_Turned v0, S_48_Turned v1, float v2) {
-S_48_Turned v3;
-S_48_Turned v4;
+static S_48_Attitude f__between_foresight(S_48_Attitude v0, S_48_Attitude v1, float v2) {
+S_48_Attitude v3;
+S_48_Attitude v4;
 float v5;
 float v6;
 v3 = v0;
@@ -106718,7 +106718,7 @@ float t27723 = v0.f0;
 float t27724 = v0.f1;
 float t27725 = v0.f2;
 float t27726 = v0.f3;
-v3 = ((S_48_Turned){ .f0 = (- t27723), .f1 = (- t27724), .f2 = (- t27725), .f3 = (- t27726) });
+v3 = ((S_48_Attitude){ .f0 = (- t27723), .f1 = (- t27724), .f2 = (- t27725), .f3 = (- t27726) });
 }
 S_vec3 t27727 = f__axis_foresight(v3);
 S_vec3 t27728 = f_shader_mul_vec3_float(t27727, ((1.0f) - v2));
@@ -106727,7 +106727,7 @@ S_vec3 t27730 = f_shader_mul_vec3_float(t27729, v2);
 S_vec3 t27731 = f_shader_add_vec3_vec3(t27728, t27730);
 float t27732 = v3.f3;
 float t27733 = v1.f3;
-S_48_Turned t27734 = f__with_foresight(t27731, ((((1.0f) - v2) * t27732) + (v2 * t27733)));
+S_48_Attitude t27734 = f__with_foresight(t27731, ((((1.0f) - v2) * t27732) + (v2 * t27733)));
 v4 = t27734;
 float t27735 = v4.f0;
 float t27736 = v4.f0;
@@ -106739,7 +106739,7 @@ float t27741 = v4.f3;
 float t27742 = v4.f3;
 v5 = ((((t27735 * t27736) + (t27737 * t27738)) + (t27739 * t27740)) + (t27741 * t27742));
 if ((!(v5 > (1.17549435e-35f)))) {
-S_48_Turned t27743 = f__still();
+S_48_Attitude t27743 = f__still();
 return t27743;
 }
 float t27744 = sqrtf(v5);
@@ -106748,9 +106748,9 @@ float t27745 = v4.f0;
 float t27746 = v4.f1;
 float t27747 = v4.f2;
 float t27748 = v4.f3;
-return ((S_48_Turned){ .f0 = (v6 * t27745), .f1 = (v6 * t27746), .f2 = (v6 * t27747), .f3 = (v6 * t27748) });
+return ((S_48_Attitude){ .f0 = (v6 * t27745), .f1 = (v6 * t27746), .f2 = (v6 * t27747), .f3 = (v6 * t27748) });
 }
-static S_48_Turned f__around_foresight(S_vec3 v0, float v1) {
+static S_48_Attitude f__around_foresight(S_vec3 v0, float v1) {
 float v2;
 float v3;
 float v4;
@@ -106799,16 +106799,16 @@ break;
 }
 v10 = t27751;
 S_vec3 t27753 = f_shader_mul_vec3_float(v0, (v7 * v10));
-S_48_Turned t27754 = f__with_foresight(t27753, (v4 * v10));
+S_48_Attitude t27754 = f__with_foresight(t27753, (v4 * v10));
 return t27754;
 }
-static S_vec3 f_spin(S_48_Turned v0, S_48_Turned v1, float v2) {
-S_48_Turned v3;
+static S_vec3 f_spin(S_48_Attitude v0, S_48_Attitude v1, float v2) {
+S_48_Attitude v3;
 S_vec3 v4;
 float v5;
 float v6;
-S_48_Turned t27755 = f__back_foresight(v0);
-S_48_Turned t27756 = f__times_foresight(v1, t27755);
+S_48_Attitude t27755 = f__back_foresight(v0);
+S_48_Attitude t27756 = f__times_foresight(v1, t27755);
 v3 = t27756;
 float t27757 = v3.f3;
 if (((uint8_t)tn_lt_f32(t27757, (0.0f)))) {
@@ -106816,7 +106816,7 @@ float t27758 = v3.f0;
 float t27759 = v3.f1;
 float t27760 = v3.f2;
 float t27761 = v3.f3;
-v3 = ((S_48_Turned){ .f0 = (- t27758), .f1 = (- t27759), .f2 = (- t27760), .f3 = (- t27761) });
+v3 = ((S_48_Attitude){ .f0 = (- t27758), .f1 = (- t27759), .f2 = (- t27760), .f3 = (- t27761) });
 }
 S_vec3 t27762 = f__axis_foresight(v3);
 v4 = t27762;
@@ -106837,19 +106837,19 @@ S_vec3 t27768 = f_shader_mul_vec3_float(v4, (v6 / (v5 * v2)));
 return t27768;
 }
 static S_48_Stand f_onward(S_48_Stand v0, S_vec3 v1, S_vec3 v2, float v3) {
-S_48_Turned v4;
+S_48_Attitude v4;
 float v5;
-S_48_Turned t27769 = v0.f1;
+S_48_Attitude t27769 = v0.f1;
 v4 = t27769;
 float t27770 = f_shader_fn_dot_vec3_vec3(v2, v2);
 float t27771 = sqrtf(t27770);
 v5 = t27771;
 if ((!((v5 * v3) < (1e-7f)))) {
 S_vec3 t27772 = f_shader_mul_vec3_float(v2, ((1.0f) / v5));
-S_48_Turned t27773 = f__around_foresight(t27772, (v5 * v3));
-S_48_Turned t27774 = v0.f1;
-S_48_Turned t27775 = f__times_foresight(t27773, t27774);
-S_48_Turned t27776 = f_unit_turn_foresight(t27775);
+S_48_Attitude t27773 = f__around_foresight(t27772, (v5 * v3));
+S_48_Attitude t27774 = v0.f1;
+S_48_Attitude t27775 = f__times_foresight(t27773, t27774);
+S_48_Attitude t27776 = f_unit_turn_foresight(t27775);
 v4 = t27776;
 }
 S_vec3 t27777 = v0.f0;
@@ -107003,16 +107003,16 @@ t27823 = (t27824 > (9.0f));
 }
 if (t27823) {
 S_vec3 t27825 = f_shader_new_vec3_float((0.0f));
-S_48_Turned t27826 = f__still();
+S_48_Attitude t27826 = f__still();
 return ((S_48_Slip){ .f0 = ((S_48_Stand){ .f0 = t27825, .f1 = t27826 }), .f1 = v4 });
 }
-S_48_Turned t27827 = v0.f1;
-S_48_Turned t27828 = v1.f1;
-S_48_Turned t27829 = f__times_foresight(t27827, t27828);
-S_48_Turned t27830 = v2.f1;
-S_48_Turned t27831 = f__back_foresight(t27830);
-S_48_Turned t27832 = f__times_foresight(t27829, t27831);
-S_48_Turned t27833 = f_unit_turn_foresight(t27832);
+S_48_Attitude t27827 = v0.f1;
+S_48_Attitude t27828 = v1.f1;
+S_48_Attitude t27829 = f__times_foresight(t27827, t27828);
+S_48_Attitude t27830 = v2.f1;
+S_48_Attitude t27831 = f__back_foresight(t27830);
+S_48_Attitude t27832 = f__times_foresight(t27829, t27831);
+S_48_Attitude t27833 = f_unit_turn_foresight(t27832);
 return ((S_48_Slip){ .f0 = ((S_48_Stand){ .f0 = v5, .f1 = t27833 }), .f1 = v4 });
 }
 static S_48_Stand f_faded_foresight(S_48_Stand v0, float v1) {
@@ -107021,9 +107021,9 @@ float t27834 = f_exp2f(((- v1) / (50.0f)));
 v2 = t27834;
 S_vec3 t27835 = v0.f0;
 S_vec3 t27836 = f_shader_mul_vec3_float(t27835, v2);
-S_48_Turned t27837 = f__still();
-S_48_Turned t27838 = v0.f1;
-S_48_Turned t27839 = f__between_foresight(t27837, t27838, v2);
+S_48_Attitude t27837 = f__still();
+S_48_Attitude t27838 = v0.f1;
+S_48_Attitude t27839 = f__between_foresight(t27837, t27838, v2);
 return ((S_48_Stand){ .f0 = t27836, .f1 = t27839 });
 }
 static S_48_Sight f_sight_foresight(S_48_Stand v0, S_48_Stand v1, S_48_Stand v2, S_vec3 v3, float v4) {
@@ -107053,13 +107053,13 @@ S_vec3 t27852 = v2.f0;
 S_vec3 t27853 = f_shader_add_vec3_vec3(t27851, t27852);
 S_vec3 t27854 = f_shader_mul_vec3_float(t27853, v6);
 S_vec3 t27855 = f_shader_add_vec3_vec3(t27850, t27854);
-S_48_Turned t27856 = v0.f1;
-S_48_Turned t27857 = f_unit_turn_foresight(t27856);
-S_48_Turned t27858 = v2.f1;
-S_48_Turned t27859 = v1.f1;
-S_48_Turned t27860 = f__times_foresight(t27858, t27859);
-S_48_Turned t27861 = f_unit_turn_foresight(t27860);
-S_48_Turned t27862 = f__between_foresight(t27857, t27861, v6);
+S_48_Attitude t27856 = v0.f1;
+S_48_Attitude t27857 = f_unit_turn_foresight(t27856);
+S_48_Attitude t27858 = v2.f1;
+S_48_Attitude t27859 = v1.f1;
+S_48_Attitude t27860 = f__times_foresight(t27858, t27859);
+S_48_Attitude t27861 = f_unit_turn_foresight(t27860);
+S_48_Attitude t27862 = f__between_foresight(t27857, t27861, v6);
 return ((S_48_Sight){ .f0 = ((S_48_Stand){ .f0 = t27855, .f1 = t27862 }), .f1 = 1 });
 }
 static S_48_Shove f_shove(S_vec3 v0, float v1, float v2, float v3) {
@@ -321637,11 +321637,11 @@ FL_STATIC_ASSERT(offsetof(Bounds, top) == 4);
 FL_STATIC_ASSERT(offsetof(Bounds, right) == 8);
 FL_STATIC_ASSERT(offsetof(Bounds, bottom) == 12);
 FL_STATIC_ASSERT(offsetof(Bounds, count) == 16);
-typedef struct silhouettes_Turned { double radius; double height; } silhouettes_Turned; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(silhouettes_Turned) == 16);
-FL_STATIC_ASSERT(FL_ALIGNOF(silhouettes_Turned) == 8);
-FL_STATIC_ASSERT(offsetof(silhouettes_Turned, radius) == 0);
-FL_STATIC_ASSERT(offsetof(silhouettes_Turned, height) == 8);
+typedef struct Turned { double radius; double height; } Turned; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Turned) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(Turned) == 8);
+FL_STATIC_ASSERT(offsetof(Turned, radius) == 0);
+FL_STATIC_ASSERT(offsetof(Turned, height) == 8);
 typedef struct Corners { int32_t a; int32_t b; int32_t c; } Corners; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(Corners) == 12);
 FL_STATIC_ASSERT(FL_ALIGNOF(Corners) == 4);
@@ -321762,14 +321762,14 @@ FL_STATIC_ASSERT(FL_ALIGNOF(MapDot) == 4);
 FL_STATIC_ASSERT(offsetof(MapDot, at) == 0);
 FL_STATIC_ASSERT(offsetof(MapDot, radius) == 12);
 FL_STATIC_ASSERT(offsetof(MapDot, color) == 16);
-typedef struct foresight_Turned { float x; float y; float z; float w; } foresight_Turned; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(foresight_Turned) == 16);
-FL_STATIC_ASSERT(FL_ALIGNOF(foresight_Turned) == 4);
-FL_STATIC_ASSERT(offsetof(foresight_Turned, x) == 0);
-FL_STATIC_ASSERT(offsetof(foresight_Turned, y) == 4);
-FL_STATIC_ASSERT(offsetof(foresight_Turned, z) == 8);
-FL_STATIC_ASSERT(offsetof(foresight_Turned, w) == 12);
-typedef struct Stand { vec3 at; foresight_Turned turn; } Stand; /* fields: largest first, as Fledge keeps them */
+typedef struct Attitude { float x; float y; float z; float w; } Attitude; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Attitude) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(Attitude) == 4);
+FL_STATIC_ASSERT(offsetof(Attitude, x) == 0);
+FL_STATIC_ASSERT(offsetof(Attitude, y) == 4);
+FL_STATIC_ASSERT(offsetof(Attitude, z) == 8);
+FL_STATIC_ASSERT(offsetof(Attitude, w) == 12);
+typedef struct Stand { vec3 at; Attitude turn; } Stand; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(Stand) == 28);
 FL_STATIC_ASSERT(FL_ALIGNOF(Stand) == 4);
 FL_STATIC_ASSERT(offsetof(Stand, at) == 0);
@@ -322735,10 +322735,10 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Full) == FL_ALIGNOF(int64_t));
 typedef struct { Rimmed *ptr; int64_t len; } fl_arr_Rimmed;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Rimmed) == FL_ALIGNOF(int64_t));
 #endif
-#ifndef FL_TYPE_fl_arr_silhouettes_Turned
-#define FL_TYPE_fl_arr_silhouettes_Turned
-typedef struct { silhouettes_Turned *ptr; int64_t len; } fl_arr_silhouettes_Turned;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_silhouettes_Turned) == FL_ALIGNOF(int64_t));
+#ifndef FL_TYPE_fl_arr_Turned
+#define FL_TYPE_fl_arr_Turned
+typedef struct { Turned *ptr; int64_t len; } fl_arr_Turned;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Turned) == FL_ALIGNOF(int64_t));
 #endif
 #ifndef FL_TYPE_fl_arr_Corners
 #define FL_TYPE_fl_arr_Corners
@@ -323263,7 +323263,7 @@ Bounds nemi_fdg_silhouette_clean(fl_arr_u8 mask, int32_t wide, int32_t high, flo
 /* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 int32_t nemi_fdg_silhouette_outlines(fl_arr_u8 mask, int32_t wide, int32_t high, float height, float tolerance, fl_arr_int ends, fl_arr_int counts, fl_arr_Flat *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_silhouettes_Turned nemi_fdg_silhouette_profile(fl_arr_u8 mask, int32_t wide, int32_t high, float height, int32_t count);
+fl_arr_Turned nemi_fdg_silhouette_profile(fl_arr_u8 mask, int32_t wide, int32_t high, float height, int32_t count);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_int nemi_fdg_silhouette_widths(fl_arr_u8 mask, int32_t wide, int32_t high, int32_t count);
 int32_t nemi_fdg_exact_side(Spot a, Spot b, Spot c, Spot d, int32_t slow);
@@ -323439,8 +323439,8 @@ fl_arr_int nemi_fdg_map_ground(fl_arr_f32 heights, fl_arr_u8 flags, float low, f
 void nemi_fdg_map_globe(fl_arr_int cells, fl_arr_f32 shades, MapGlobe g, vec3 sun, fl_fn_f32_f32_f32__int cell_at);
 void nemi_fdg_map_planet(fl_arr_int pixels, fl_arr_int colors, fl_arr_int cells, fl_arr_f32 shades, fl_arr_u8 seen, MapGlobe g, fl_arr_MapDot dots, float half);
 vec3 nemi_fdg_map_planet_at(MapGlobe g, float u, float v);
-foresight_Turned nemi_fdg_foresee_unit(foresight_Turned turn);
-vec3 nemi_fdg_foresee_spin(foresight_Turned from, foresight_Turned to, float seconds);
+Attitude nemi_fdg_foresee_unit(Attitude turn);
+vec3 nemi_fdg_foresee_spin(Attitude from, Attitude to, float seconds);
 Stand nemi_fdg_foresee_onward(Stand now, vec3 speed, vec3 spin, float seconds);
 Bulk nemi_fdg_foresee_bulk(int32_t shape, vec3 size, float density);
 float nemi_fdg_foresee_turns(float now, float before, int32_t ticks);
@@ -324085,9 +324085,9 @@ FL_STATIC_ASSERT(sizeof(Layout) == sizeof(S_5_Layout));
 static inline Bounds fl_out_Bounds(S_37_Bounds v) { Bounds r; memcpy(&r, &v, sizeof r); return r; }
 static inline S_37_Bounds fl_in_Bounds(Bounds v) { S_37_Bounds r; memcpy(&r, &v, sizeof r); return r; }
 FL_STATIC_ASSERT(sizeof(Bounds) == sizeof(S_37_Bounds));
-static inline silhouettes_Turned fl_out_silhouettes_Turned(S_37_Turned v) { silhouettes_Turned r; memcpy(&r, &v, sizeof r); return r; }
-static inline S_37_Turned fl_in_silhouettes_Turned(silhouettes_Turned v) { S_37_Turned r; memcpy(&r, &v, sizeof r); return r; }
-FL_STATIC_ASSERT(sizeof(silhouettes_Turned) == sizeof(S_37_Turned));
+static inline Turned fl_out_Turned(S_37_Turned v) { Turned r; memcpy(&r, &v, sizeof r); return r; }
+static inline S_37_Turned fl_in_Turned(Turned v) { S_37_Turned r; memcpy(&r, &v, sizeof r); return r; }
+FL_STATIC_ASSERT(sizeof(Turned) == sizeof(S_37_Turned));
 static inline Corners fl_out_Corners(S_8_Corners v) { Corners r; memcpy(&r, &v, sizeof r); return r; }
 static inline S_8_Corners fl_in_Corners(Corners v) { S_8_Corners r; memcpy(&r, &v, sizeof r); return r; }
 FL_STATIC_ASSERT(sizeof(Corners) == sizeof(S_8_Corners));
@@ -324136,9 +324136,9 @@ FL_STATIC_ASSERT(sizeof(MapGlobe) == sizeof(S_50_MapGlobe));
 static inline MapDot fl_out_MapDot(S_50_MapDot v) { MapDot r; memcpy(&r, &v, sizeof r); return r; }
 static inline S_50_MapDot fl_in_MapDot(MapDot v) { S_50_MapDot r; memcpy(&r, &v, sizeof r); return r; }
 FL_STATIC_ASSERT(sizeof(MapDot) == sizeof(S_50_MapDot));
-static inline foresight_Turned fl_out_foresight_Turned(S_48_Turned v) { foresight_Turned r; memcpy(&r, &v, sizeof r); return r; }
-static inline S_48_Turned fl_in_foresight_Turned(foresight_Turned v) { S_48_Turned r; memcpy(&r, &v, sizeof r); return r; }
-FL_STATIC_ASSERT(sizeof(foresight_Turned) == sizeof(S_48_Turned));
+static inline Attitude fl_out_Attitude(S_48_Attitude v) { Attitude r; memcpy(&r, &v, sizeof r); return r; }
+static inline S_48_Attitude fl_in_Attitude(Attitude v) { S_48_Attitude r; memcpy(&r, &v, sizeof r); return r; }
+FL_STATIC_ASSERT(sizeof(Attitude) == sizeof(S_48_Attitude));
 static inline Stand fl_out_Stand(S_48_Stand v) { Stand r; memcpy(&r, &v, sizeof r); return r; }
 static inline S_48_Stand fl_in_Stand(Stand v) { S_48_Stand r; memcpy(&r, &v, sizeof r); return r; }
 FL_STATIC_ASSERT(sizeof(Stand) == sizeof(S_48_Stand));
@@ -325753,9 +325753,9 @@ __attribute__((visibility("default"))) int32_t nemi_fdg_silhouette_outlines(fl_a
 	} else tn_lib_failed(&fr);
 	return r;
 }
-__attribute__((visibility("default"))) fl_arr_silhouettes_Turned nemi_fdg_silhouette_profile(fl_arr_u8 fl_a0, int32_t fl_a1, int32_t fl_a2, float fl_a3, int32_t fl_a4) {
+__attribute__((visibility("default"))) fl_arr_Turned nemi_fdg_silhouette_profile(fl_arr_u8 fl_a0, int32_t fl_a1, int32_t fl_a2, float fl_a3, int32_t fl_a4) {
 	tn_lib_frame fr;
-	volatile fl_arr_silhouettes_Turned r;
+	volatile fl_arr_Turned r;
 	memset((void *)&r, 0, sizeof r);
 	tn_lib_enter(&fr, 1);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -325767,7 +325767,7 @@ __attribute__((visibility("default"))) fl_arr_silhouettes_Turned nemi_fdg_silhou
 		int32_t q4 = (int32_t)(fl_a4);
 		tn_arr * x = f_silhouette_profile(q0, q1, q2, q3, q4);
 		tn_lib_ok();
-		r = (fl_arr_silhouettes_Turned){ (silhouettes_Turned *)(x)->p, (x)->len };
+		r = (fl_arr_Turned){ (Turned *)(x)->p, (x)->len };
 		tn_lib_leave(&fr);
 	} else tn_lib_failed(&fr);
 	return r;
@@ -327541,30 +327541,30 @@ __attribute__((visibility("default"))) vec3 nemi_fdg_map_planet_at(MapGlobe fl_a
 	} else tn_lib_failed(&fr);
 	return r;
 }
-__attribute__((visibility("default"))) foresight_Turned nemi_fdg_foresee_unit(foresight_Turned fl_a0) {
+__attribute__((visibility("default"))) Attitude nemi_fdg_foresee_unit(Attitude fl_a0) {
 	tn_lib_frame fr;
-	volatile foresight_Turned r;
+	volatile Attitude r;
 	memset((void *)&r, 0, sizeof r);
 	tn_lib_enter(&fr, 1);
 	if (!sigsetjmp(fr.j, 0)) {
 		tn_lib_globals_ready();
-		S_48_Turned q0 = fl_in_foresight_Turned(fl_a0);
-		S_48_Turned x = f_foresee_unit(q0);
+		S_48_Attitude q0 = fl_in_Attitude(fl_a0);
+		S_48_Attitude x = f_foresee_unit(q0);
 		tn_lib_ok();
-		r = fl_out_foresight_Turned(x);
+		r = fl_out_Attitude(x);
 		tn_lib_leave(&fr);
 	} else tn_lib_failed(&fr);
 	return r;
 }
-__attribute__((visibility("default"))) vec3 nemi_fdg_foresee_spin(foresight_Turned fl_a0, foresight_Turned fl_a1, float fl_a2) {
+__attribute__((visibility("default"))) vec3 nemi_fdg_foresee_spin(Attitude fl_a0, Attitude fl_a1, float fl_a2) {
 	tn_lib_frame fr;
 	volatile vec3 r;
 	memset((void *)&r, 0, sizeof r);
 	tn_lib_enter(&fr, 1);
 	if (!sigsetjmp(fr.j, 0)) {
 		tn_lib_globals_ready();
-		S_48_Turned q0 = fl_in_foresight_Turned(fl_a0);
-		S_48_Turned q1 = fl_in_foresight_Turned(fl_a1);
+		S_48_Attitude q0 = fl_in_Attitude(fl_a0);
+		S_48_Attitude q1 = fl_in_Attitude(fl_a1);
 		float q2 = (float)(fl_a2);
 		S_vec3 x = f_foresee_spin(q0, q1, q2);
 		tn_lib_ok();
