@@ -3,8 +3,8 @@
 #include "engine/nav/GpuNavGroups.h"
 #include "tests/NumericCheck.h"
 
-// NAV stage 2d GPU twins: flocking, formation slots and multi-agent conflict detection must equal flockSteerAll,
-// formationOffset / formationSlot / formationSlot3D and fledge::gridMeeting bit for bit.
+// NAV stage 2d GPU twins: flocking, formation slots and multi-agent conflict detection must equal
+// engine/fledge/Crowd.h and fledge::gridMeeting bit for bit.
 // Float numeric mode (Q16 kernels vs double CPU): flock accelerations and formation slots within 1e-3 (absolute plus
 // relative) for at least 99% of agents / slots; conflicts are on integer grid paths and stay exact.
 namespace nemi::nav::test {
@@ -17,11 +17,11 @@ inline void runGroups(gfx::Device& d) {
     Rng r(33);
     auto rf = [&](uint32_t span) { return fromQ16(int64_t(r.next() % (span * 65536u)) - int64_t(span) * 32768); };
     // --- flocking: a dense flock with coincident pairs, negative ids and pushes
-    FlockConfig fc;
-    std::vector<FlockAgent> agents;
+    fledge::FlockRules<Real> fc;
+    std::vector<fledge::FlockBird<Real>> agents;
     std::vector<Vec3> goals, pushes;
     for (int i = 0; i < 700; ++i) {
-        FlockAgent a{int64_t(i * 37 % 701) - 350, {rf(60), rf(8), rf(60)}, {rf(6), rf(2), rf(6)}};
+        fledge::FlockBird<Real> a{int64_t(i * 37 % 701) - 350, {rf(60), rf(8), rf(60)}, {rf(6), rf(2), rf(6)}};
         if (i % 97 == 5 && !agents.empty()) a.position = agents.back().position;   // coincident
         agents.push_back(a);
         goals.push_back(i % 50 == 0 ? a.position : Vec3{rf(80), Real{}, rf(80)});
@@ -32,13 +32,13 @@ inline void runGroups(gfx::Device& d) {
     const auto ab = bf.upload(aw), ob = bf.make(agents.size() * 32);
     uint32_t capped = 0;
     ::nemi::test::TwinTally flockTally, slotTally;
-    FlockConfig tight;
+    fledge::FlockRules<Real> tight;
     tight.maxAccel = Real::fromRatio(3, 2); tight.separationRadius = Real::fromInt(5);
-    for (const FlockConfig& cfgF : {fc, tight}) {
+    for (const auto& cfgF : {fc, tight}) {
         const GpuGroupParams fp = gpuFlockParams(uint32_t(agents.size()), cfgF);
         submit(d, [&] { return g.encodeFlock(d, ab, ob, fp); });
         const auto fo = bf.read<std::array<uint32_t, 4>>(ob, agents.size() * 2);
-        const auto ref = flockSteerAll(cfgF, agents, goals, pushes);
+        const auto ref = fledge::flock<Real>(cfgF, agents, goals, pushes);
         for (size_t i = 0; i < agents.size(); ++i) {
             if constexpr (!kDeterministicSimulation) flockTally.add(::nemi::test::vecNear(gpuReadVec3(fo[2 * i], fo[2 * i + 1]), ref[i], 1e-3));
             else require(gpuReadVec3(fo[2 * i], fo[2 * i + 1]) == ref[i], "flock agent " + std::to_string(i), d);
@@ -67,9 +67,9 @@ inline void runGroups(gfx::Device& d) {
     const auto so = bf.read<std::array<uint32_t, 4>>(sb, qs.size() * 6);
     for (size_t i = 0; i < qs.size(); ++i) {
         const auto& q = qs[i];
-        const Vec3 off = formationOffset(q.shape, q.index, q.count, q.spacing);
-        const Vec3 slot = formationSlot(q.target, formationMarchFrame(q.groundDelta), off);
-        const Vec3 slot3 = formationSlot3D(q.leader, q.yawTurns, q.pitchTurns, off);
+        const Vec3 off = fledge::formation<Real>(fledge::Formation(q.shape), q.count, q.spacing)[size_t(q.index)];
+        const Vec3 slot = fledge::formationSlots<Real>(q.target, q.groundDelta, {&off, 1})[0];
+        const Vec3 slot3 = fledge::formationSlot3D<Real>(q.leader, q.yawTurns, q.pitchTurns, off);
         const std::string at = "slot " + std::to_string(i);
         if constexpr (!kDeterministicSimulation) {
             slotTally.add(::nemi::test::vecNear(gpuReadVec3(so[6 * i], so[6 * i + 1]), off, 1e-3) && ::nemi::test::vecNear(gpuReadVec3(so[6 * i + 2], so[6 * i + 3]), slot, 1e-3) &&

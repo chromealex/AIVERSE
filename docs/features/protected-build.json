@@ -60,7 +60,7 @@
     },
     "architecture": {
       "status": "pass",
-      "note": "Reuses Monocypher via the shared nemi_crypto library and the existing Pack mount path (PlatformCommon mountSource, ContentReader); off by default, unprotected builds unchanged.",
+      "note": "Uses engine/fledge/Secrets.h and the existing Pack mount path (PlatformCommon mountSource, ContentReader); off by default, unprotected builds unchanged.",
       "evidence": [
         "docs/agent-handoffs/protected-build-stage1.md",
         "docs/agent-handoffs/protected-build-stage2.md",
@@ -136,7 +136,7 @@
     },
     "dependencies": {
       "status": "pass",
-      "note": "Monocypher already vendored for engine/net; compiled once in nemi_crypto.",
+      "note": "No third-party code: engine/fledge/Secrets.h.",
       "evidence": [
         "docs/agent-handoffs/protected-build-stage1.md"
       ]

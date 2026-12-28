@@ -6,6 +6,7 @@ use real
 use road_boxes
 use road_marks
 use road_mesh
+use vectors
 use road_net
 use road_rows
 use road_shapes
@@ -186,16 +187,16 @@ fn _add_shapes(m: road_mesh.Mesh) {
 			let a = _placed(p, list, i+1)
 			let b = _placed(p, list, i+4)
 			let c = _placed(p, list, i+7)
-			let normal = road_mesh.unit(road_mesh.cross(b-a, c-a))
+			let normal = vectors.unit(vectors.cross(b-a, c-a))
 			let part = road_mesh.part_of(m, key, int(list[i]))
-			for v in [a, b, c] { road_mesh.corner(part, v, normal, road_mesh.uv(v.x+v.z, v.y)) }
+			for v in [a, b, c] { road_mesh.corner(part, v, normal, vectors.uv(v.x+v.z, v.y)) }
 			i += 10
 		}
 	}
 }
 
-fn _placed(p: road_mesh.Placed, list: [f32], i: int) -> road_mesh.Vec {
-	return p.at+p.x*list[i]+road_mesh.up(p.tall*list[i+1])+p.z*list[i+2]
+fn _placed(p: road_mesh.Placed, list: [f32], i: int) -> vectors.Vec {
+	return p.at+p.x*list[i]+vectors.up(p.tall*list[i+1])+p.z*list[i+2]
 }
 
 // Small maps with few roads are drawn in fewer, larger parts. More would be drawn outside the picture on large ones.
@@ -242,12 +243,12 @@ fn _spot(n: [f32], i: int) -> long {
 
 // Surfaces that look up share the normal of a corner where they meet, so bent decks and roads over hills look smooth.
 fn _smooth(n: [f32]) {
-	let sums: {long: road_mesh.Vec} = {}
+	let sums: {long: vectors.Vec} = {}
 	var i = 0
 	while i<len(n) {
 		if n[i+4]>0.6 {
 			let key = _spot(n, i)
-			let more = road_mesh.vec(n[i+3], n[i+4], n[i+5])
+			let more = vectors.vec(n[i+3], n[i+4], n[i+5])
 			sums[key] = has(sums, key) ? sums[key]+more : more
 		}
 		i += 8
@@ -255,7 +256,7 @@ fn _smooth(n: [f32]) {
 	i = 0
 	while i<len(n) {
 		if n[i+4]>0.6 {
-			let v = road_mesh.unit(sums[_spot(n, i)])
+			let v = vectors.unit(sums[_spot(n, i)])
 			n[i+3] = v.x
 			n[i+4] = v.y
 			n[i+5] = v.z
@@ -343,7 +344,7 @@ fn _put_models(row: [f32], m: road_mesh.Mesh, names: [str]) {
 	push(row, f32(len(list)))
 	for p in list {
 		push(row, f32(find(names, p.model)))
-		for v in [p.x, road_mesh.up(p.tall), p.z, p.at] {
+		for v in [p.x, vectors.up(p.tall), p.z, p.at] {
 			push(row, v.x)
 			push(row, v.y)
 			push(row, v.z)

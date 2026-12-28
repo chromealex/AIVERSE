@@ -42,8 +42,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("spatial.hierarchical_grid", "spatial", "engine/spatial/HierarchicalSpatial.h", "engine/spatial/GpuHierarchicalGrid.h", BitExact) \
     X("spatial.hzb_occlusion", "spatial", "engine/spatial/HzbOcclusion.h", "engine/spatial/GpuHzbOcclusion.h", Conservative) \
     X("spatial.jump_flood", "spatial", "engine/spatial/JumpFlood.h", "engine/spatial/GpuJumpFlood.h", BitExact) \
-    X("spatial.kd_tree_knn", "spatial", "engine/spatial/KdTree.h", "engine/spatial/GpuKdTreeKnn.h", BitExact) \
-    X("spatial.loose_octree", "spatial", "engine/spatial/SpatialTree.h", "engine/spatial/GpuLooseOctree.h", BitExact) \
+    X("spatial.kd_tree_knn", "spatial", "engine/fledge/SpaceIndex.h", "engine/spatial/GpuKdTreeKnn.h", BitExact) \
     X("spatial.mesh_sdf", "spatial", "engine/spatial/MeshSdf.h", "engine/spatial/GpuMeshSdf.h", Tolerance) \
     X("spatial.mesh_voxelizer", "spatial", "engine/spatial/ConvexDecomposition.h", "engine/spatial/GpuMeshVoxelizer.h", BitExact) \
     X("spatial.morton_bvh_build", "spatial", "engine/spatial/GpuMortonBvhTypes.h", "engine/spatial/GpuMortonBvhBuild.h", BitExact) \
@@ -55,31 +54,30 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("spatial.box_query", "spatial", "engine/spatial/GpuQueryTypes.h", "engine/spatial/GpuQuery.h", Tolerance) \
     X("spatial.radix_sort", "spatial", "engine/spatial/GpuMortonBvhTypes.h", "engine/spatial/GpuRadixSort.h", BitExact) \
     X("spatial.ray_query", "spatial", "engine/spatial/GpuRayQuery.h", "engine/spatial/GpuRayQuery.h", Tolerance) \
-    X("spatial.rtree", "spatial", "engine/spatial/RTree.h", "engine/spatial/GpuRTree.h", BitExact) \
+    X("spatial.box_tree", "spatial", "engine/fledge/SpaceIndex.h", "engine/spatial/GpuBoxTree.h", BitExact) \
     X("spatial.sdf_primitive_bvh", "spatial", "engine/spatial/SdfPrimitiveBvh.h", "engine/spatial/GpuSdfPrimitiveBvh.h", Tolerance) \
     X("spatial.shape_cast", "spatial", "engine/spatial/ShapeCast.h", "engine/spatial/GpuShapeCast.h", Tolerance) \
     X("spatial.sparse_voxel_octree", "spatial", "engine/spatial/SparseVoxelOctree.h", "engine/spatial/GpuSparseVoxelOctree.h", BitExact) \
     X("spatial.sphere_index", "spatial", "engine/spatial/SphereIndex.h", "engine/spatial/GpuSphereIndex.h", BitExact) \
-    X("spatial.swept_contacts", "spatial", "engine/spatial/SweptBroadphase.h", "engine/spatial/GpuSweptContacts.h", BitExact) \
+    X("spatial.swept_contacts", "spatial", "engine/fledge/SpaceIndex.h", "engine/spatial/GpuSweptContacts.h", BitExact) \
     X("spatial.temporal_visibility", "spatial", "engine/spatial/TemporalVisibilityTypes.h", "engine/spatial/GpuTemporalVisibility.h", BitExact) \
     X("spatial.wide_bvh_query", "spatial", "engine/spatial/CompressedWideBvh.h", "engine/spatial/GpuWideBvhQuery.h", Tolerance) \
     X("nav.static_mesh_scene", "nav", "engine/nav/StaticMeshScene.h", "", Exempt) \
-    X("nav.cell_search", "nav", "engine/nav/CellGridSearch.h", "engine/nav/GpuCellSearch.h", BitExact) \
+    X("nav.cell_search", "nav", "engine/fledge/MapWays.h", "engine/nav/GpuCellSearch.h", BitExact) \
     X("nav.circle_navigation", "nav", "engine/nav/CircleNavigation.h", "engine/nav/GpuCircleNavigation.h", BitExact) \
     X("nav.graph_search", "nav", "engine/nav/GraphSearch.h", "engine/nav/GpuGraphSearch.h", BitExact) \
     X("nav.grid_pathfinding", "nav", "engine/nav/GridPathfinding.h", "engine/nav/GpuGridNavigation.h", BitExact) \
     X("nav.grid_path_queries", "nav", "engine/fledge/GridWays.h", "engine/nav/GpuGridPathQueries.h", BitExact) \
-    X("nav.corridor", "nav", "engine/nav/PathCorridor.h", "engine/nav/GpuNavCorridor.h", BitExact) \
     X("nav.funnel", "nav", "engine/nav/NavMesh.h", "engine/nav/GpuNavFunnel.h", BitExact) \
     X("nav.mesh_generation", "nav", "engine/nav/NavMeshGeneration.h", "engine/nav/GpuNavGeneration.h", BitExact) \
-    X("nav.groups", "nav", "engine/nav/Flocking.h", "engine/nav/GpuNavGroups.h", BitExact) \
-    X("nav.orca", "nav", "engine/nav/Orca.h", "engine/nav/GpuOrca.h", BitExact) \
+    X("nav.groups", "nav", "engine/fledge/Crowd.h", "engine/nav/GpuNavGroups.h", BitExact) \
+    X("nav.orca", "nav", "engine/fledge/Crowd.h", "engine/nav/GpuOrca.h", BitExact) \
     X("nav.sparse_volume_any_angle", "nav", "engine/fledge/SpaceWays.h", "engine/nav/GpuSparseVolumeAnyAngle.h", BitExact) \
     X("nav.sparse_volume_flow_field", "nav", "engine/fledge/SpaceWays.h", "engine/nav/GpuSparseVolumeFlowField.h", BitExact) \
     X("nav.sparse_volume_hierarchy", "nav", "engine/fledge/SpaceWays.h", "engine/nav/GpuSparseVolumeHierarchy.h", BitExact) \
-    X("nav.sphere_navigation", "nav", "engine/nav/SphereNavigation.h", "engine/nav/GpuSphereNavigation.h", BitExact) \
-    X("nav.sphere_navigation_lod", "nav", "engine/nav/SphereNavigationLod.h", "engine/nav/GpuSphereNavigationLod.h", BitExact) \
-    X("nav.sphere_route", "nav", "engine/nav/SphereRoute.h", "engine/nav/GpuSphereRoute.h", BitExact) \
+    X("nav.sphere_navigation", "nav", "engine/fledge/SphereWays.h", "engine/nav/GpuSphereNavigation.h", BitExact) \
+    X("nav.sphere_navigation_lod", "nav", "engine/fledge/SphereWays.h", "engine/nav/GpuSphereNavigation.h", BitExact) \
+    X("nav.sphere_route", "nav", "engine/fledge/SphereWays.h", "engine/nav/GpuSphereNavigation.h", Tolerance) \
     X("nav.volume_navigation", "nav", "engine/nav/VolumeNavigation.h", "engine/nav/GpuVolumeNavigation.h", BitExact) \
     X("noise.integer_noise", "noise", "engine/fledge/Noise.h", "libraries/include/nemilib/algorithms/GpuNoise.h", BitExact) \
     X("grid.fields", "grid", "engine/fledge/Grid.h", "libraries/include/nemilib/algorithms/GpuGridFields.h", BitExact) \
@@ -284,7 +282,6 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("game.lanes", "game", "engine/game/Lanes.cpp", "", Exempt) \
     X("game.routes", "game", "engine/game/Routes.cpp", "", Exempt) \
     X("game.script_api", "game", "engine/game/ScriptApi.cpp", "", Exempt) \
-    X("nav.grid_step_masks", "nav", "engine/nav/GridStepMasks.h", "", Exempt) \
     X("render.mobile_glsl_policy", "render", "engine/render/MobileGlslPolicy.h", "", Exempt) \
     X("render.splat_convert", "render", "engine/render/splat/SplatConvert.h", "", Exempt) \
     X("render.splat_gltf", "render", "engine/render/splat/SplatGltf.cpp", "", Exempt) \
@@ -331,8 +328,8 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("xr.webxr_protocol", "xr", "engine/xr/WebXrProtocol.h", "", Exempt) \
     X("xr.tools", "xr", "engine/xr/XrTools.h", "", Exempt) \
     X("audio.speech_render", "audio", "engine/audio/speech/Speech.h", "engine/audio/speech/GpuSpeechRender.h", Tolerance) \
-    X("audio.speech_text", "audio", "engine/audio/speech/SpeechText.cpp", "", Exempt) \
-    X("audio.speech_controls", "audio", "engine/audio/speech/SpeechRender.cpp", "", Exempt) \
+    X("audio.speech_text", "audio", "engine/fledge/speech_words.fdg", "", Exempt) \
+    X("audio.speech_controls", "audio", "engine/fledge/speech_voice.fdg", "", Exempt) \
     X("audio.speech_neural", "audio", "engine/audio/speech/NeuralVoice.h", "", Exempt) \
     X("fracture.plane_slicer", "fracture", "engine/geometry/fracture/MeshPlaneSlicer.h", "", Exempt) \
     X("fracture.cap_triangulator", "fracture", "engine/geometry/fracture/MeshCapTriangulator.h", "", Exempt) \

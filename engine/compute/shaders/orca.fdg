@@ -1,5 +1,5 @@
 // shaders.py: exact
-// Agents that keep out of each other's way, ORCA with the linear programs of RVO2 (engine/nav/Orca.h, GpuOrca.h).
+// Agents that keep out of each other's way, ORCA with the linear programs of RVO2 (engine/fledge/crowd_rules.fdg, engine/nav/GpuOrca.h).
 //
 // `lines` has a point and a direction for each line; an agent has room for its lines and as many more for the third program.
 use number

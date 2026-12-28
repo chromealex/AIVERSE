@@ -59,6 +59,21 @@ struct S4_Material {
     vec4 reveal;
     vec4 axis;
     vec4 eye;
+#if defined(NEMI_SUBSURFACE)
+    vec4 inner;
+#endif
+#if defined(NEMI_SUBSURFACE)
+    vec4 inner_tint;
+#endif
+#if defined(NEMI_SUBSURFACE)
+    vec4 inner_depth;
+#endif
+#if defined(NEMI_SUBSURFACE)
+    vec4 inner_thin;
+#endif
+#if defined(NEMI_SUBSURFACE)
+    vec4 inner_map;
+#endif
 };
 struct Corner {
     vec4 position;
@@ -427,7 +442,8 @@ void main() {
     _vs2fs_location1 = _tmp_return.place;
     _vs2fs_location2 = _tmp_return.own;
     _vs2fs_location3 = _tmp_return.n;
-    _vs2fs_location4 = _tmp_return.paint;
+)"
+R"(    _vs2fs_location4 = _tmp_return.paint;
     _vs2fs_location5 = _tmp_return.lod;
     return;
 }
@@ -464,6 +480,21 @@ struct S4_Material {
     vec4 reveal;
     vec4 axis;
     vec4 eye;
+#if defined(NEMI_SUBSURFACE)
+    vec4 inner;
+#endif
+#if defined(NEMI_SUBSURFACE)
+    vec4 inner_tint;
+#endif
+#if defined(NEMI_SUBSURFACE)
+    vec4 inner_depth;
+#endif
+#if defined(NEMI_SUBSURFACE)
+    vec4 inner_thin;
+#endif
+#if defined(NEMI_SUBSURFACE)
+    vec4 inner_map;
+#endif
 };
 struct Corner {
     vec4 position;
@@ -516,7 +547,6 @@ void main() {
         if (((corner.lod.y > 0.5) ? (share < corner.lod.x) : (share >= corner.lod.x))) {
             {
                 discard;
-                return;
             }
         }
     }
@@ -568,7 +598,6 @@ void main() {
         if ((_e114 < material.misc.x)) {
             {
                 discard;
-                return;
             }
         } else {
             return;
@@ -645,6 +674,21 @@ struct S4_Material {
     float4 reveal;
     float4 axis;
     float4 eye;
+#if defined(NEMI_SUBSURFACE)
+    float4 inner;
+#endif
+#if defined(NEMI_SUBSURFACE)
+    float4 inner_tint;
+#endif
+#if defined(NEMI_SUBSURFACE)
+    float4 inner_depth;
+#endif
+#if defined(NEMI_SUBSURFACE)
+    float4 inner_thin;
+#endif
+#if defined(NEMI_SUBSURFACE)
+    float4 inner_map;
+#endif
 };
 
 struct Corner {
@@ -917,7 +961,6 @@ fragment void fs_main(Corner corner [[stage_in]]
         if (select(share >= corner.lod.x, share < corner.lod.x, corner.lod.y > 0.5f)) {
             {
                 discard_fragment();
-                return;
             }
         }
     }
@@ -962,7 +1005,6 @@ fragment void fs_main(Corner corner [[stage_in]]
         if (paint.w < material.misc.x) {
             {
                 discard_fragment();
-                return;
             }
         }
     }

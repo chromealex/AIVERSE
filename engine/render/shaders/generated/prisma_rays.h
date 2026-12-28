@@ -3141,11 +3141,11 @@ void main() {
     }
     float fade_1 = (1.0 - smoothstep(u_2.p0_.z, u_2.p0_.y, rough_1));
     float _e191 = conf;
-    float traced_apply_weight_1 = clamp(((_e191 * fade_1) * u_2.p0_.x), 0.0, 1.0);
+    float much = clamp(((_e191 * fade_1) * u_2.p0_.x), 0.0, 1.0);
     vec4 _e202 = textureLod(tex4, vec2(_e6), 0.0);
     vec3 E = _e202.xyz;
     float transmittance = ((u_2.p0_.w > 0.0) ? exp((-(vd) * u_2.p0_.w)) : 1.0);
-    float k_2 = (traced_apply_weight_1 * transmittance);
+    float k_2 = (much * transmittance);
     vec3 _e221 = rgb;
     _fs2p_location0 = vec4(max(((color_1.xyz - (min(E, color_1.xyz) * k_2)) + ((_e221 * W.xyz) * k_2)), vec3(0.0)), color_1.w);
     return;
@@ -3253,10 +3253,10 @@ fragment float4 fs_main(S1_Corner corner_var [[stage_in]], constant S1_Space& u 
         return float4(rgb, color.w);
     }
     float fade = 1.0f - smoothstep(u.p0.z, u.p0.y, rough);
-    float weight = clamp(conf * fade * u.p0.x, 0.0f, 1.0f);
+    float much = clamp(conf * fade * u.p0.x, 0.0f, 1.0f);
     float3 E = surround.sample(surround_sampler, uv, level(0.0f)).xyz;
     float transmittance = select(1.0f, exp((-vd) * u.p0.w), u.p0.w > 0.0f);
-    float k = weight * transmittance;
+    float k = much * transmittance;
     return float4(max(color.xyz - min(E, color.xyz) * k + rgb * W.xyz * k, float3(0.0f)), color.w);
 }
 )");

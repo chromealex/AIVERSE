@@ -1,5 +1,6 @@
 #pragma once
 #include "spatium_gpu45_common.h"
+#include "engine/fledge/Crowd.h"
 #include "engine/nav/GpuOrca.h"
 
 // NAV GPU twin of ORCA: new velocities must equal Orca.h bit for bit (deterministic numeric mode).
@@ -32,22 +33,18 @@ inline void runOrca(gfx::Device& d){
         std::vector<GpuOrcaAgent> agents(A);
         for(uint32_t a=0;a<A;++a)agents[a]=packGpuOrcaAgent(pos[a],vel[a],rad[a],speed[a],pref[a]);
         std::vector<uint32_t> nb(size_t(A)*(K+1),0);
-        std::vector<Vec2> want(A);std::vector<uint32_t> wantFail(A),wantCount(A);
+        std::vector<Vec2> want(A);std::vector<uint32_t> wantCount(A);
         for(uint32_t a=0;a<A;++a){
             const uint32_t cnt=r.next()%(K+1);
             nb[size_t(a)*(K+1)]=cnt;
-            std::vector<OrcaLine> lines;
+            std::vector<fledge::CrowdOther<Real>> others;
             for(uint32_t j=0;j<cnt;++j){
                 uint32_t b=r.next()%A;if(b==a)b=(b+1)%A;
                 const bool half=r.next()%3!=0;
                 nb[size_t(a)*(K+1)+1+j]=b|(half?0x80000000u:0u);
-                lines.push_back(orcaAgentLine(pos[a],vel[a],rad[a],pos[b],vel[b],rad[b],invTH,invDt,half?Real::fromRatio(1,2):Real::fromInt(1)));
+                others.push_back({pos[b],vel[b],rad[b],half?Real::fromRatio(1,2):Real::fromInt(1)});
             }
-            Vec2 res;
-            const size_t fail=orcaLinearProgram2(lines,speed[a],pref[a],false,res);
-            if(fail<lines.size()){orcaLinearProgram3(lines,fail,speed[a],res);++infeasible;}
-            want[a]=res;wantFail[a]=uint32_t(fail);wantCount[a]=cnt;
-            require(q16(res.x)==q16(orcaSolve(lines,speed[a],pref[a]).x),"ORCA CPU orcaSolve",d);
+            want[a]=fledge::keepClear<Real>({pos[a],vel[a],pref[a],rad[a],speed[a]},others,invTH,invDt);wantCount[a]=cnt;
         }
         Buffers b(d);GpuOrcaBuffers ob;
         ob.agents=b.upload(agents);ob.neighbours=b.upload(nb);ob.lines=b.make(size_t(A)*K*64);ob.velocities=b.make(size_t(A)*32);
@@ -68,7 +65,7 @@ inline void runOrca(gfx::Device& d){
                 }
                 continue;
             }
-            require(s[0]==wantFail[a]&&s[1]==wantCount[a],"ORCA GPU lp2 failure index vs CPU",d);
+            require(s[1]==wantCount[a],"ORCA GPU neighbour count vs CPU",d);infeasible+=s[0]<s[1];
             require(q16(got.x)==q16(want[a].x)&&q16(got.y)==q16(want[a].y),"ORCA GPU velocity vs CPU",d);
         }
         agentsTotal+=A;

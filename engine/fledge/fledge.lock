@@ -11,6 +11,7 @@ noise = { spec = "git+https://github.com/chromealex/fledge dir:packages/noise@re
 bignum = { spec = "git+https://github.com/chromealex/fledge dir:packages/bignum@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "bignum" }
 graphs = { spec = "git+https://github.com/chromealex/fledge dir:packages/graphs@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "graphs" }
 zstd = { spec = "git+https://github.com/chromealex/fledge dir:packages/zstd@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "zstd" }
+spatial = { spec = "git+https://github.com/chromealex/fledge dir:packages/spatial@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "spatial" }
 navigation = { spec = "git+https://github.com/chromealex/fledge dir:packages/navigation@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "navigation" }
 spatial = { spec = "git+https://github.com/chromealex/fledge dir:packages/spatial@ref:f4d85ddcd646ef65d72c9fd6e9d7743669e08c84", id = "spatial" }
 
@@ -85,6 +86,14 @@ source = "git+https://github.com/chromealex/fledge"
 path = "packages/zstd"
 rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f"
 hash = "sha256-fcc7ce00756c5dcc19cbcd2a1dda3bc614141366c275f5750091247c79e6adc2"
+
+[[package]]
+id = "spatial"
+name = "spatial"
+source = "git+https://github.com/chromealex/fledge"
+path = "packages/spatial"
+rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f"
+hash = "sha256-5085ef2c215f370b9a10bbb8ad24e8f45919afb99cca922e8e48fec4971ec89b"
 
 [[package]]
 id = "navigation"

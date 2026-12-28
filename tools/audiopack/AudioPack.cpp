@@ -12,6 +12,7 @@
 #include <ogg/ogg.h>
 #include <vorbis/vorbisenc.h>
 
+#include "apps/editor/fledge/GameFiles.h"
 #include "engine/audio/Audio.h"
 #include "engine/data/Json.h"
 
@@ -22,9 +23,6 @@ namespace nemi::audiopack {
 namespace {
 
 constexpr const char* kCodecNames[] = {"keep", "pcm", "adpcm", "vorbis"};
-
-void put16(std::string& s, uint32_t v) { s += char(v & 0xFF); s += char((v >> 8) & 0xFF); }
-void put32(std::string& s, uint32_t v) { for (int i = 0; i < 4; ++i) s += char((v >> (8 * i)) & 0xFF); }
 
 uint32_t fnv(const std::string& s) {
     uint32_t h = 2166136261u;
@@ -52,33 +50,6 @@ std::string formatKb(uint64_t b) {
 
 float num(const Json& j, float def) { return j.isNumber() ? float(j.fx().toDouble()) : def; }
 
-// ---------------------------------------------------------------- IMA ADPCM
-constexpr int kImaIndex[16] = {-1, -1, -1, -1, 2, 4, 6, 8, -1, -1, -1, -1, 2, 4, 6, 8};
-constexpr int kImaStep[89] = {
-    7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118,
-    130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060,
-    1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484,
-    7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767};
-
-struct ImaState { int pred = 0, index = 0; };
-
-// Encodes one sample and advances the state exactly like a decoder would (no drift).
-uint8_t imaEncode(ImaState& st, int sample) {
-    int step = kImaStep[st.index];
-    int diff = sample - st.pred;
-    uint8_t nib = 0;
-    if (diff < 0) { nib = 8; diff = -diff; }
-    int delta = step >> 3;
-    if (diff >= step) { nib |= 4; diff -= step; delta += step; }
-    step >>= 1;
-    if (diff >= step) { nib |= 2; diff -= step; delta += step; }
-    step >>= 1;
-    if (diff >= step) { nib |= 1; delta += step; }
-    st.pred = std::clamp(st.pred + ((nib & 8) ? -delta : delta), -32768, 32767);
-    st.index = std::clamp(st.index + kImaIndex[nib], 0, 88);
-    return nib;
-}
-
 } // namespace
 
 const char* codecName(Codec c) { return kCodecNames[int(c)]; }
@@ -97,76 +68,8 @@ std::string profileForTarget(const std::string& target) {
 
 // ---------------------------------------------------------------- encoders
 
-std::string encodeWav(const std::vector<int16_t>& pcm, int channels, int rate) {
-    std::string s;
-    const uint32_t bytes = uint32_t(pcm.size() * 2);
-    s += "RIFF"; put32(s, 36 + bytes); s += "WAVEfmt ";
-    put32(s, 16); put16(s, 1); put16(s, uint32_t(channels)); put32(s, uint32_t(rate));
-    put32(s, uint32_t(rate * channels * 2)); put16(s, uint32_t(channels * 2)); put16(s, 16);
-    s += "data"; put32(s, bytes);
-    for (int16_t v : pcm) put16(s, uint16_t(v));
-    return s;
-}
-
 std::string encodeAdpcm(const std::vector<int16_t>& pcm, int channels, int rate, bool loop) {
-    const int ch = std::clamp(channels, 1, 2);
-    const uint32_t blockAlign = 512u * uint32_t(ch);
-    const uint32_t spb = (blockAlign - 4u * uint32_t(ch)) * 8u / (4u * uint32_t(ch)) + 1u;  // 1017
-    const size_t frames = pcm.size() / size_t(ch);
-    const size_t blocks = (frames + spb - 1) / spb;
-    // Decoders derive the length from the data size (miniaudio ignores "fact" for IMA), so the last
-    // block is cut after the group of 8 that holds the final frame: at most 7 extra frames. They
-    // are silence, or for a loop the start of the sound, so the loop stays seamless.
-    auto sample = [&](size_t f, int c) -> int {
-        if (f < frames) return pcm[f * size_t(ch) + size_t(c)];
-        return loop && frames > 0 ? pcm[(f - frames) % frames * size_t(ch) + size_t(c)] : 0;
-    };
-
-    std::string data;
-    data.reserve(blocks * blockAlign);
-    ImaState st[2];
-    for (size_t b = 0; b < blocks; ++b) {
-        const size_t f0 = b * spb;
-        uint32_t groups = (spb - 1) / 8;
-        if (b + 1 == blocks) groups = uint32_t(std::min<size_t>(groups, (frames - f0 - 1 + 7) / 8));
-        for (int c = 0; c < ch; ++c) { // block header: exact first sample + the best starting step index
-            // The header may carry any step index: trying a few and keeping the one with the least
-            // error removes the encoder's warm-up at the start of short sounds (build time only).
-            double bestErr = -1;
-            int bestIndex = st[c].index;
-            for (int cand = -1; cand <= 88; cand += 4) {
-                ImaState t{sample(f0, c), cand < 0 ? st[c].index : cand};
-                double e = 0;
-                for (size_t f = f0 + 1; f < f0 + 1 + size_t(groups) * 8; ++f) { const int x = sample(f, c); imaEncode(t, x); e += double(x - t.pred) * double(x - t.pred); }
-                if (bestErr < 0 || e < bestErr) { bestErr = e; bestIndex = cand < 0 ? st[c].index : cand; }
-            }
-            st[c].index = bestIndex;
-            st[c].pred = sample(f0, c);
-            put16(data, uint16_t(int16_t(st[c].pred)));
-            data += char(st[c].index);
-            data += char(0);
-        }
-        // then groups of 8 samples per channel, 4 bytes each, channels interleaved per group
-        for (uint32_t g = 0; g < groups; ++g) {
-            for (int c = 0; c < ch; ++c) {
-                for (int k = 0; k < 4; ++k) {
-                    const size_t f = f0 + 1 + g * 8 + size_t(k) * 2;
-                    const uint8_t lo = imaEncode(st[c], sample(f, c)), hi = imaEncode(st[c], sample(f + 1, c));
-                    data += char(lo | (hi << 4));
-                }
-            }
-        }
-    }
-    std::string s;
-    s += "RIFF"; put32(s, uint32_t(4 + 8 + 20 + 8 + 4 + 8 + data.size())); s += "WAVE";
-    s += "fmt "; put32(s, 20);
-    put16(s, 0x11); put16(s, uint32_t(ch)); put32(s, uint32_t(rate));
-    put32(s, uint32_t(uint64_t(rate) * blockAlign / spb)); put16(s, blockAlign); put16(s, 4);
-    put16(s, 2); put16(s, spb);                          // cbSize, samples per block
-    s += "fact"; put32(s, 4); put32(s, uint32_t(frames)); // true length, for decoders that read it
-    s += "data"; put32(s, uint32_t(data.size()));
-    s += data;
-    return s;
+    return fledge::adpcmFile(pcm, std::clamp(channels, 1, 2), rate, loop);
 }
 
 bool encodeVorbis(const std::vector<int16_t>& pcm, int channels, int rate, float quality, uint32_t serial, std::string& out, std::string* error) {

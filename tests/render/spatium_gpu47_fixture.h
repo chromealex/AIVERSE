@@ -1,10 +1,10 @@
 #pragma once
-// SPATIUM stage 47 GPU twins: R-tree queries, multi-level hash grid queries and
+// SPATIUM GPU twins: box tree queries, multi-level hash grid queries and
 // continuous collision (swept contacts), each against its CPU reference.
 #include "spatium_gpu45_common.h"
 #include <algorithm>
 #include "engine/spatial/GpuHierarchicalGrid.h"
-#include "engine/spatial/GpuRTree.h"
+#include "engine/spatial/GpuBoxTree.h"
 #include "engine/spatial/GpuSweptContacts.h"
 
 namespace nemi::spatial::test47 {
@@ -25,46 +25,40 @@ inline std::vector<Box> randomQueries(Rng& r,uint32_t count,int32_t extent,int32
     return qs;
 }
 
-inline void rtreeCase(gfx::Device& d,GpuRTreeQuery& gq,uint32_t n,uint32_t queries,int32_t extent,int32_t size,bool bulk,uint32_t seed){
+inline void boxTreeCase(gfx::Device& d,GpuBoxTree& gq,uint32_t n,uint32_t queries,int32_t extent,int32_t size,uint32_t seed){
     Rng r(seed);
-    RTree<3,uint32_t> tree;
-    std::vector<std::pair<uint32_t,RTree<3,uint32_t>::Bounds>> items;
+    std::vector<fledge::SpaceBox> boxes;
     for(uint32_t id=0;id<n;++id){
-        RTree<3,uint32_t>::Bounds b;
-        for(int a=0;a<3;++a){b.min[a]=r.range(-extent,extent);b.max[a]=b.min[a]+r.range(0,size);}
-        items.push_back({id*3+1,b});
+        fledge::SpaceBox b{id*3+1,{},{}};
+        for(size_t a=0;a<3;++a){b.low[a]=r.range(-extent,extent);b.high[a]=b.low[a]+r.range(0,size);}
+        boxes.push_back(b);
     }
-    if(bulk)tree.bulkLoad(items);
-    else{for(auto& [id,b]:items)tree.upsert(id,b);for(uint32_t k=0;k<n/4;++k)tree.erase(items[r.next()%n].first);}
-    GpuLoosePacket pk;require(packGpuRTree(tree,pk),"pack R-tree",d);
+    GpuBoxTreePacket pk;require(packGpuBoxes(boxes,pk),"pack box tree",d);
     const auto qs=randomQueries(r,queries,extent,size*4);
     const uint32_t cap=256;
     std::vector<std::vector<uint32_t>> want(queries);
-    for(uint32_t q=0;q<queries;++q){
-        RTree<3,uint32_t>::Bounds b;for(int a=0;a<3;++a){b.min[a]=qs[q][0][a];b.max[a]=qs[q][1][a];}
-        tree.query(b,want[q]);
-    }
+    for(uint32_t q=0;q<queries;++q)
+        for(const auto& b:boxes){
+            bool meet=true;
+            for(size_t a=0;a<3;++a)meet=meet&&b.low[a]<=qs[q][1][a]&&b.high[a]>=qs[q][0][a];
+            if(meet)want[q].push_back(uint32_t(b.id));
+        }
     Buffers bf(d);
     auto nodes=bf.upload(pk.nodes),children=bf.upload(pk.children),entries=bf.upload(pk.entries),qb=bf.upload(qs);
     auto rows=bf.upload(std::vector<uint32_t>(size_t(queries)*(cap+1),0));   // unused slots stay 0
-    GpuLooseParams p{};p.info={queries,cap,uint32_t(pk.nodes.size()),0};
+    GpuBoxTreeParams p{};p.info={queries,cap,uint32_t(pk.nodes.size()),0};
     submit(d,[&]{return gq.query(d,nodes,children,entries,qb,rows,p);});
-    const auto got=bf.read<uint32_t>(rows,size_t(queries)*(cap+1)),expect=rowsFromCpu(want,cap);
-    std::string where;
-    for(std::size_t k=0;k<got.size()&&where.empty();++k)if(got[k]!=expect[k])
-        where=" first difference: query "+std::to_string(k/(cap+1))+" slot "+std::to_string(k%(cap+1))+" gpu "+std::to_string(got[k])+
-              " cpu "+std::to_string(expect[k])+" (cpu count "+std::to_string(expect[k/(cap+1)*(cap+1)])+")";
-    require(where.empty(),"GPU R-tree query equals RTree::query n="+std::to_string(n)+where,d);
+    require(bf.read<uint32_t>(rows,size_t(queries)*(cap+1))==rowsFromCpu(want,cap),"GPU box tree equals a look at every box n="+std::to_string(n),d);
 }
-inline void runRTree(gfx::Device& d){
-    if(!GpuRTreeQuery::supported(d)){std::cout<<"SPATIUM GPU R-tree SKIP (unsupported)\n";return;}
-    GpuRTreeQuery q;require(q.initialize(d),"compile R-tree kernel",d);
-    rtreeCase(d,q,1,16,10,3,true,1);
-    rtreeCase(d,q,500,512,1000,40,false,2);
-    rtreeCase(d,q,20000,2048,100000,800,true,3);
-    rtreeCase(d,q,8000,1024,60,6,false,4);            // dense overlaps, many results
+inline void runBoxTree(gfx::Device& d){
+    if(!GpuBoxTree::supported(d)){std::cout<<"SPATIUM GPU box tree SKIP (unsupported)\n";return;}
+    GpuBoxTree q;require(q.initialize(d),"compile box tree kernel",d);
+    boxTreeCase(d,q,1,16,10,3,1);
+    boxTreeCase(d,q,500,512,1000,40,2);
+    boxTreeCase(d,q,20000,2048,100000,800,3);
+    boxTreeCase(d,q,8000,1024,60,6,4);                // dense overlaps, many results
     q.shutdown(d);
-    std::cout<<"SPATIUM GPU R-tree parity PASS (bit-identical to RTree::query)\n";
+    std::cout<<"SPATIUM GPU box tree parity PASS\n";
 }
 
 inline void gridCase(gfx::Device& d,GpuHierarchicalGrid& gq,uint32_t n,uint32_t queries,int32_t extent,int64_t base,uint32_t seed){
@@ -119,23 +113,20 @@ inline void runHierarchicalGrid(gfx::Device& d){
 
 inline void sweptCase(gfx::Device& d,GpuSweptContacts& gs,uint32_t movers,uint32_t statics,int32_t extent,int32_t speed,uint32_t seed,std::size_t& contacts){
     Rng r(seed);
-    using Body=lib::algorithms::SweptBody<3,uint32_t>;
-    std::vector<Body> bodies(movers);
+    std::vector<fledge::MovingBox> bodies(movers);
     for(uint32_t m=0;m<movers;++m){
-        auto& b=bodies[m];b.id=m;
-        for(int a=0;a<3;++a){
-            b.start.min[a]=r.range(-extent,extent);b.start.max[a]=b.start.min[a]+r.range(0,40);
-            b.delta[a]=(r.next()%5==0)?0:r.range(-speed,speed);
+        auto& b=bodies[m];b.box.id=m;
+        for(size_t a=0;a<3;++a){
+            b.box.low[a]=r.range(-extent,extent);b.box.high[a]=b.box.low[a]+r.range(0,40);
+            b.by[a]=(r.next()%5==0)?0:r.range(-speed,speed);
         }
     }
-    std::vector<std::array<int64_t,6>> boxes(statics);
-    std::vector<lib::algorithms::BvhEntry<3,uint32_t>> entries;
+    std::vector<fledge::SpaceBox> boxes(statics);
     for(uint32_t k=0;k<statics;++k){
-        for(int a=0;a<3;++a){boxes[k][a]=r.range(-extent,extent);boxes[k][3+a]=boxes[k][a]+r.range(0,200);}
-        entries.push_back({k,{{boxes[k][0],boxes[k][1],boxes[k][2]},{boxes[k][3],boxes[k][4],boxes[k][5]}}});
+        boxes[k].id=k;
+        for(size_t a=0;a<3;++a){boxes[k].low[a]=r.range(-extent,extent);boxes[k].high[a]=boxes[k].low[a]+r.range(0,200);}
     }
-    lib::algorithms::Bvh<3,uint32_t> bvh;bvh.build(entries,4);
-    const auto want=lib::algorithms::sweptContacts(bodies,statics?&bvh:nullptr);
+    const auto want=fledge::boxContacts(bodies,boxes);require(bool(want),"swept scene",d);
     GpuSweptPacket pk;require(packGpuSwept(bodies,boxes,pk),"pack swept scene",d);
     const uint32_t cap=1024;
     Buffers bf(d);
@@ -143,16 +134,10 @@ inline void sweptCase(gfx::Device& d,GpuSweptContacts& gs,uint32_t movers,uint32
                       bf.make(size_t(movers)*(1+size_t(cap)*4)*4)};
     GpuSweptParams p{};p.info={movers,cap,pk.moverRoot,pk.staticRoot};
     submit(d,[&]{return gs.dispatch(d,b,p);});
-    std::vector<lib::algorithms::SweptContact<uint32_t>> got;
+    std::vector<fledge::BoxContact> got;
     require(gpuSweptGather(bf.read<uint32_t>(b.rows,size_t(movers)*(1+size_t(cap)*4)),movers,cap,got),"swept rows fit",d);
-    bool same=got.size()==want.size();
-    for(std::size_t k=0;same&&k<got.size();++k){
-        const auto& x=got[k];const auto& y=want[k];
-        same=x.a==y.a&&x.b==y.b&&x.againstStatic==y.againstStatic&&x.time.negative==y.time.negative&&
-             x.time.numerator==y.time.numerator&&x.time.denominator==y.time.denominator;
-    }
-    require(same,"GPU swept contacts equal sweptContacts movers="+std::to_string(movers)+" ("+std::to_string(got.size())+
-            " vs "+std::to_string(want.size())+")",d);
+    require(got==*want,"GPU swept contacts equal fledge::boxContacts movers="+std::to_string(movers)+" ("+std::to_string(got.size())+
+            " vs "+std::to_string(want->size())+")",d);
     contacts+=got.size();
 }
 inline void runSweptContacts(gfx::Device& d){
@@ -166,11 +151,11 @@ inline void runSweptContacts(gfx::Device& d){
     sweptCase(d,gs,500,2000,8000,6000,5,contacts);    // fast movers through a static field
     sweptCase(d,gs,1500,300,400,150,6,contacts);      // dense: many pairs and static hits
     gs.shutdown(d);
-    std::cout<<"SPATIUM GPU CCD parity PASS ("<<contacts<<" contacts, exact times bit-identical to sweptContacts)\n";
+    std::cout<<"SPATIUM GPU CCD parity PASS ("<<contacts<<" contacts, exact times bit-identical to the CPU)\n";
 }
 
 inline void runStage47(gfx::Device& d){
-    runRTree(d);
+    runBoxTree(d);
     runHierarchicalGrid(d);
     runSweptContacts(d);
 }

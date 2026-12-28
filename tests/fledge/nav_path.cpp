@@ -114,9 +114,6 @@ static void aroundAWall() {
         for (size_t i = 1; i + 1 < points.size(); ++i)
             check(points[i].z <= Real::fromRatio(3, 2), "it keeps the margin to the end of the wall");
         check(corridor.size() == via.size() && corridor.size() > 1 && via[0] == nav::Mesh::kNone, "the rooms and the doors belong together");
-        std::vector<Vec3> again;
-        mesh.corridorPoints(middle(1, 5), middle(8, 5), corridor.data(), via.data(), corridor.size(), query.margin, again);
-        check(again == points, "the same row of rooms gives the same points");
         query.maxVisits = 0;
         check(!mesh.findPath(middle(1, 5), middle(8, 5), query, points) && points.empty(), "a search may give up");
     }

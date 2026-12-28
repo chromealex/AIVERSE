@@ -1,4 +1,4 @@
-// Coarser levels of the cells of a planet for finding ways (engine/nav/SphereNavigationLod.h, GpuSphereNavigationLod.h). A list
+// Coarser levels of the cells of a planet for finding ways (engine/fledge/SphereWays.h, engine/nav/GpuSphereNavigation.h). A list
 // for each cell is one buffer of words: where the list of each cell starts, then the lists.
 
 struct Params {

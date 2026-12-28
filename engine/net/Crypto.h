@@ -1,4 +1,4 @@
-// Small crypto toolbox for the battle transport (Monocypher underneath): random keys, AEAD
+// Small crypto toolbox for the battle transport (engine/fledge/Secrets.h underneath): random keys, AEAD
 // (XChaCha20-Poly1305), keyed BLAKE2b, hex. Networking/host code only; never the simulation.
 #pragma once
 #include <array>

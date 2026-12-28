@@ -1,4 +1,5 @@
 #include "apps/place/PlaceServer.h"
+#include "engine/fledge/Foresight.h"
 #include "engine/net/replica/WorldReplica.h"
 #include <algorithm>
 #include <chrono>
@@ -480,9 +481,10 @@ void PlaceServer::apply(Player& p, const Input& in) {
 }
 
 PlaceServer::PushSample PlaceServer::pushPose(const Player& p) const {
-    b3Vec3 fwd{-std::sin(p.state.yaw), 0, -std::cos(p.state.yaw)};
-    auto centre = add(add(p.state.position, mul(fwd, config_.pushReach)), {0, params_.height * 0.5f, 0});
-    return {tick_, centre, fwd, {}};
+    const auto& at = p.state.position;
+    const auto shove = fledge::shoveFrom({at.x, at.y, at.z}, p.state.yaw, config_.pushReach, params_.height);
+    const auto vec = [](render::float3 v) { return b3Vec3{v.x, v.y, v.z}; };
+    return {tick_, vec(shove.centre), vec(shove.ahead), vec(shove.way), {}};
 }
 
 // GPU-TWIN: exempt — bounded per-connection contact history. Geometry stays in the existing Box3D query.
@@ -508,7 +510,7 @@ void PlaceServer::push(Player& p) {
     const auto pose = pushPose(p);
     physics::QueryFilter f;
     f.mask = physics::kCategoryDynamic;
-    b3Vec3 dir{pose.forward.x * 0.94f, 0.34f, pose.forward.z * 0.94f};
+    const auto dir = pose.way;
     auto impulse = [&](BodyHandle h) {
         float mass = b3Body_GetMass(scene_->native(h));
         scene_->applyImpulse(h, mul(dir, std::min(mass, config_.pushMaxMass) * config_.pushSpeed));

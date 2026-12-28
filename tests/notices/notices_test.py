@@ -53,7 +53,7 @@ class Notices(unittest.TestCase):
                 self.assertEqual(hashlib.sha256(content).hexdigest(), e['sha256'])
                 content = content[e['offset']:e['offset'] + e['length']]
             self.assertIn(content.decode().strip(), result)
-        for author in ['Alex Silaev', 'Loup Vaillant', 'Bruno Levy', 'Nicolas De Carli',
+        for author in ['Alex Silaev', 'Bruno Levy', 'Nicolas De Carli',
                        'Alexey Tourbin', 'Jackson L. Allan', 'Jutta Degener',
                        'Tristan Grimmer', 'David Reid']:
             self.assertIn(author, result)

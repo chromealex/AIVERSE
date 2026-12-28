@@ -1,8 +1,7 @@
 // shaders.py: exact
-// Smooth ways over a planet, made of arcs and rounded corners (engine/nav/SphereRoute.h, GpuSphereRoute.h).
+// Smooth ways over a planet, made of arcs and rounded corners (engine/fledge/SphereWays.h, engine/nav/GpuSphereNavigation.h).
 use number
 use plane
-use cube_sphere
 use geodesic_sphere
 use sphere_steps
 
@@ -11,7 +10,7 @@ const ROUND = 1 // kinds of pieces: a rounded corner; 2 is a turn on the spot
 
 struct Params {
 	info: uvec4 // samples and pieces; or ways, the word where they start, the shortest step, samples for each step
-	extra: uvec4 // the length of the way; or cells along the side of a cube face or all cells
+	extra: uvec4 // the length of the way; or all cells
 }
 
 fn at(route: [u32], word: u32) -> number.Number { return plane.of(route[word], route[word+1]) }
@@ -98,27 +97,6 @@ fn on_piece(route: [u32], word, k, n: u32) -> number.Three {
 }
 
 // Can ways be walked? One is its first piece, how many, its first and its last cell. Results are those of sphere_lines.
-@compute(64)
-fn walk_cube(@builtin(global_invocation_id) id: uvec3, route, steps: [u32], warp: [uvec2], results: [uvec4], params: Params) {
-	let i = id.x
-	if i>=params.info.x { return }
-	let way = params.info.y+i*4
-	var w = sphere_steps.walk(route[way+2])
-	var piece = u32(0)
-	while w.clear&&piece<route[way+1] {
-		let word = (route[way]+piece)*WORDS
-		piece += 1
-		if route[word+34]==2 { continue }
-		let n = samples(route, word, params.info)
-		var k = u32(1)
-		while w.clear&&k<=n {
-			w = sphere_steps.enter(steps, w, cube_sphere.cell_of(warp, int(params.extra.x), on_piece(route, word, k, n)))
-			k += 1
-		}
-	}
-	results[i] = sphere_steps.result(w, route[way+3])
-}
-
 @compute(64)
 fn walk_geodesic(@builtin(global_invocation_id) id: uvec3, centres: [uvec4], route, steps: [u32], faces: [uvec4], first, neighbours: [u32], results: [uvec4], params: Params) {
 	let i = id.x

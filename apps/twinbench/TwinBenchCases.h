@@ -7,6 +7,7 @@
 #pragma once
 #include <cmath>
 #include "engine/compute/TwinBench.h"
+#include "engine/fledge/Crowd.h"
 #include "engine/nav/GpuOrca.h"
 #include "engine/spatial/GpuJumpFlood.h"
 #include "libraries/include/nemilib/algorithms/GpuGridFields.h"
@@ -260,14 +261,14 @@ public:
     }
     void runCpu() override {
         cpu_.resize(agents_);
-        std::vector<nav::OrcaLine> lines;
+        std::vector<fledge::CrowdOther<Real>> others;
         for (uint32_t a = 0; a < agents_; ++a) {
-            lines.clear();
+            others.clear();
             for (uint32_t j = 0; j < kNeighbours; ++j) {
                 const uint32_t b = nb_[size_t(a) * (kNeighbours + 1) + 1 + j] & 0x7fffffffu;
-                lines.push_back(nav::orcaAgentLine(pos_[a], vel_[a], rad_[a], pos_[b], vel_[b], rad_[b], invTH_, invDt_, Real::fromRatio(1, 2)));
+                others.push_back({pos_[b], vel_[b], rad_[b], Real::fromRatio(1, 2)});
             }
-            cpu_[a] = nav::orcaSolve(lines, speed_[a], pref_[a]);
+            cpu_[a] = fledge::keepClear<Real>({pos_[a], vel_[a], pref_[a], rad_[a], speed_[a]}, others, invTH_, invDt_);
         }
     }
     bool encodeGpu(gfx::Device& d) override {

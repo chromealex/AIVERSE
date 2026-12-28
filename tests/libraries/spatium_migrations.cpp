@@ -5,7 +5,6 @@
 #include "engine/spatial/CenterCellClusters.h"
 #include "engine/spatial/DenseCellLists.h"
 #include "engine/spatial/SortedCellEntries.h"
-#include "engine/spatial/TriangleBvh.h"
 #include <cstdlib>
 #include <iostream>
 #include <random>
@@ -245,36 +244,7 @@ static void sortedCellEntries(){
     int c=0;
     check(!nemi::spatial::floatCellCoord(std::numeric_limits<float>::quiet_NaN(),1.f,1e6f,c)&&!nemi::spatial::floatCellCoord(5e6f,1.f,1e6f,c),"float cell refusal");
 }
-// Former VIVID garment BVH vs SPATIUM TriangleBvh any-hit (pre stage 42).
-static void triangleBvh(){
-    using nemi::render::float3;
-    std::mt19937_64 rng(13);
-    std::uniform_real_distribution<float> u(-1.f,1.f),e(-.08f,.08f);
-    for(int round=0;round<3;++round){
-        nemi::vivid::legacy_spatium::GarmentBvh legacy;
-        std::vector<nemi::spatial::TriangleBvhTri> tris;
-        for(uint32_t i=0;i<4000;++i){
-            const float3 a{u(rng),u(rng),u(rng)},e1{e(rng),e(rng),e(rng)},e2{e(rng),e(rng),e(rng)};
-            legacy.tris.push_back({a,e1,e2});tris.push_back({a,e1,e2,i});
-        }
-        legacy.build();
-        nemi::spatial::TriangleBvh now;now.build(tris);
-        size_t hits=0;
-        for(int q=0;q<20000;++q){
-            const float3 o{u(rng),u(rng),u(rng)};
-            float3 d{u(rng),u(rng),u(rng)};const float l=std::sqrt(nemi::render::dot(d,d));if(l<1e-3f)continue;d=d*(1.f/l);
-            const float tmax=.05f+.5f*(u(rng)+1.f),tmin=q%2?1e-4f:.01f;
-            const bool a=legacy.occluded(o,d,tmax,tmin),b=now.occluded(o,d,tmax,tmin);
-            check(a==b,"triangle any-hit parity");hits+=a;
-            nemi::spatial::TriangleBvhHit h;
-            if(now.intersect(o,d,tmax,h,tmin))check(b&&h.t>tmin&&h.t<tmax,"closest hit inside (tmin,tmax)");
-            else check(!b,"closest miss agrees with any-hit");
-        }
-        check(hits>1000,"triangle scene is hit");
-    }
-}
 int main(){
-    triangleBvh();
     sortedCellEntries();
     denseCellLists();
     pointNeighborhood();

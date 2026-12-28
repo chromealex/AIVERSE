@@ -11,14 +11,14 @@ value struct Settings {
 	pow2, tight: int // 1 or 0
 }
 
-value struct Item {
+value struct Sprite {
 	w, h: int
 	rotate: int // 1: may be turned
 	first, last: int // of its rows in `rows`, a pair of columns for each; the same: a rectangle
 }
 
 struct Job {
-	items: [Item]
+	items: [Sprite]
 	rows: [int]
 	clusters, keys: [str]
 	set: Settings
@@ -670,7 +670,7 @@ fn _set(tight, pow2: int) -> Settings {
 	return Settings { most_page: 64, padding: 2, extrude: 1, align: 1, least_page: 16, pow2: pow2, tight: tight }
 }
 
-fn _square(side: int) -> Item = Item { w: side, h: side, rotate: 0, first: 0, last: 0 }
+fn _square(side: int) -> Sprite = Sprite { w: side, h: side, rotate: 0, first: 0, last: 0 }
 
 test "pages of rectangles" {
 	let items = [_square(12), _square(28), _square(12)]
@@ -687,7 +687,7 @@ test "shapes share a rectangle" {
 		push(stairs, 0)
 		push(stairs, i+1)
 	}
-	let items = [Item { w: 48, h: 48, rotate: 1, first: 0, last: 96 }, _square(16)]
+	let items = [Sprite { w: 48, h: 48, rotate: 1, first: 0, last: 96 }, _square(16)]
 	let p = pack(Job { items: items, rows: stairs, clusters: ["", ""], keys: ["a", "b"], set: _set(1, 0), shapes: [] })?
 	assert join(map(p.sizes, x => str(x)), " ")=="56 52"
 }

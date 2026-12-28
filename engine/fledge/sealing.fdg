@@ -1,0 +1,248 @@
+// XChaCha20-Poly1305: hides bytes with a key of 32 bytes and a number of 24 bytes that is used once, and adds a mark of 16
+// bytes that shows any change. What is done never depends on the secret bytes, so its time tells nothing about them.
+
+const MARK = 16
+
+// Four words, as one row of the state of ChaCha20.
+value struct _Row {
+	a, b, c, d: int
+}
+
+fn _word(data: [u8], at: int) -> int = data[at]|data[at+1]<<8|data[at+2]<<16|data[at+3]<<24
+
+fn _row(data: [u8], at: int) -> _Row = _Row { a: _word(data, at), b: _word(data, at+4), c: _word(data, at+8), d: _word(data, at+12) }
+
+fn _sum(x, y: _Row) -> _Row = unchecked(_Row { a: x.a+y.a, b: x.b+y.b, c: x.c+y.c, d: x.d+y.d })
+
+fn _turned(x, n: int) -> int = x<<n|x>>(32-n)&((1<<n)-1)
+
+fn _mixed(x, y: _Row, n: int) -> _Row = _Row { a: _turned(x.a^y.a, n), b: _turned(x.b^y.b, n), c: _turned(x.c^y.c, n), d: _turned(x.d^y.d, n) }
+
+fn _by_one(x: _Row) -> _Row = _Row { a: x.b, b: x.c, c: x.d, d: x.a }
+fn _by_two(x: _Row) -> _Row = _Row { a: x.c, b: x.d, c: x.a, d: x.b }
+fn _by_three(x: _Row) -> _Row = _Row { a: x.d, b: x.a, c: x.b, d: x.c }
+
+value struct _State {
+	top, first, second, count: _Row
+}
+
+fn _top() -> _Row = _Row { a: 0x61707865, b: 0x3320646e, c: 0x79622d32, d: 0x6b206574 }
+
+fn _rounds(s: _State) -> _State {
+	var a = s.top
+	var b = s.first
+	var c = s.second
+	var d = s.count
+	for _ in 0..10 {
+		a = _sum(a, b)
+		d = _mixed(d, a, 16)
+		c = _sum(c, d)
+		b = _mixed(b, c, 12)
+		a = _sum(a, b)
+		d = _mixed(d, a, 8)
+		c = _sum(c, d)
+		b = _mixed(b, c, 7)
+		b = _by_one(b)
+		c = _by_two(c)
+		d = _by_three(d)
+		a = _sum(a, b)
+		d = _mixed(d, a, 16)
+		c = _sum(c, d)
+		b = _mixed(b, c, 12)
+		a = _sum(a, b)
+		d = _mixed(d, a, 8)
+		c = _sum(c, d)
+		b = _mixed(b, c, 7)
+		b = _by_three(b)
+		c = _by_two(c)
+		d = _by_one(d)
+	}
+	return _State { top: a, first: b, second: c, count: d }
+}
+
+// The state from the key and the number, before the first block.
+fn _begin(key, once: [u8]) -> _State {
+	let s = _rounds(_State { top: _top(), first: _row(key, 0), second: _row(key, 16), count: _row(once, 0) })
+	return _State { top: _top(), first: s.top, second: s.count, count: _Row { a: 0, b: 0, c: _word(once, 16), d: _word(once, 20) } }
+}
+
+fn _block(s: _State) -> _State {
+	let r = _rounds(s)
+	return _State { top: _sum(r.top, s.top), first: _sum(r.first, s.first), second: _sum(r.second, s.second), count: _sum(r.count, s.count) }
+}
+
+fn _put_word(out: [u8], at, x: int) {
+	out[at] = x&255
+	out[at+1] = x>>8&255
+	out[at+2] = x>>16&255
+	out[at+3] = x>>24&255
+}
+
+fn _put_row(out: [u8], at: int, x: _Row) {
+	_put_word(out, at, x.a)
+	_put_word(out, at+4, x.b)
+	_put_word(out, at+8, x.c)
+	_put_word(out, at+12, x.d)
+}
+
+fn _with(x: _Row, data: [u8], at: int) -> _Row = _Row {
+	a: x.a^_word(data, at), b: x.b^_word(data, at+4), c: x.c^_word(data, at+8), d: x.d^_word(data, at+12)
+}
+
+fn _counted(s: _State, block: int) -> _State = _State {
+	top: s.top, first: s.first, second: s.second, count: _Row { a: block, b: 0, c: s.count.c, d: s.count.d }
+}
+
+// Hides or shows `size` bytes.
+fn _change(s: _State, out, data: [u8], size: int) {
+	var at = 0
+	var block = 1
+	while size-at>=64 {
+		let r = _block(_counted(s, block))
+		_put_row(out, at, _with(r.top, data, at))
+		_put_row(out, at+16, _with(r.first, data, at+16))
+		_put_row(out, at+32, _with(r.second, data, at+32))
+		_put_row(out, at+48, _with(r.count, data, at+48))
+		at += 64
+		block += 1
+	}
+	if at==size { return }
+	let rest: [u8] = array(64, 0)
+	let r = _block(_counted(s, block))
+	_put_row(rest, 0, r.top)
+	_put_row(rest, 16, r.first)
+	_put_row(rest, 32, r.second)
+	_put_row(rest, 48, r.count)
+	for i in at..size { out[i] = data[i]^rest[i-at] }
+	for i in 0..64 { rest[i] = 0 }
+}
+
+// Poly1305 with parts of 44, 44 and 42 bits.
+const _44: u64 = 0xfffffffffff
+const _42: u64 = 0x3ffffffffff
+
+struct _Check {
+	a, b, c: u64 // the sum
+	r0, r1, r2: u64
+	low, high: u64 // added at the end
+}
+
+fn _long_word(data: [u8], at: int) -> u64 {
+	let low = u64(_word(data, at))&0xffffffff
+	return low|u64(_word(data, at+4))<<32
+}
+
+fn _joined(low, high: int) -> u64 = u64(low)&0xffffffff|u64(high)<<32
+
+fn _check(s: _State) -> _Check {
+	let k = _block(_counted(s, 0))
+	let low = _joined(k.top.a, k.top.b)
+	let high = _joined(k.top.c, k.top.d)
+	return _Check {
+		a: 0, b: 0, c: 0, r0: low&0xffc0fffffff, r1: (low>>44|high<<20)&0xfffffc0ffff, r2: high>>24&0x00ffffffc0f,
+		low: _joined(k.first.a, k.first.b), high: _joined(k.first.c, k.first.d)
+	}
+}
+
+// Takes `size` bytes, as if there were zeros up to a whole block.
+fn _take(k: _Check, data: [u8], size: int) {
+	var at = 0
+	var a = k.a
+	var b = k.b
+	var c = k.c
+	let r0 = u128(k.r0)
+	let r1 = u128(k.r1)
+	let r2 = u128(k.r2)
+	let s1 = u128(k.r1*20)
+	let s2 = u128(k.r2*20)
+	let rest: [u8] = array(16, 0)
+	while at<size {
+		let whole = size-at>=16
+		if !whole { for i in at..size { rest[i-at] = data[i] } }
+		let low = whole ? _long_word(data, at) : _long_word(rest, 0)
+		let high = whole ? _long_word(data, at+8) : _long_word(rest, 8)
+		a += low&_44
+		b += (low>>44|high<<20)&_44
+		c += high>>24&_42|0x10000000000
+		let x = r0*a+s2*b+s1*c
+		let y = r1*a+r0*b+s2*c+(x>>44)
+		let z = r2*a+r1*b+r0*c+(y>>44)
+		a = (u64(x)&_44)+u64(z>>42)*5
+		b = (u64(y)&_44)+(a>>44)
+		a = a&_44
+		c = u64(z)&_42
+		at += 16
+	}
+	k.a = a
+	k.b = b
+	k.c = c
+	for i in 0..16 { rest[i] = 0 }
+}
+
+fn _mark(k: _Check) -> [u8] {
+	var a = k.a
+	var b = k.b
+	var c = k.c
+	for _ in 0..2 {
+		c += b>>44
+		b = b&_44
+		a += (c>>42)*5
+		c = c&_42
+		b += a>>44
+		a = a&_44
+	}
+	// less 2^130-5 if there is that much
+	let x = a+5
+	let y = b+(x>>44)
+	let z = c+(y>>44)
+	let more = u64(0)-(z>>42)
+	a = a&~more|x&_44&more
+	b = b&~more|y&_44&more
+	c = c&~more|z&_42&more
+	let below: u64 = a|b<<44
+	let low = u128(below)+k.low
+	let high = (b>>20|c<<24)+k.high+u64(low>>64)
+	let out: [u8] = array(MARK, 0)
+	for i in 0..8 {
+		out[i] = int(u64(low)>>i*8&255)
+		out[i+8] = int(high>>i*8&255)
+	}
+	k.r0 = 0
+	k.r1 = 0
+	k.r2 = 0
+	k.low = 0
+	k.high = 0
+	return out
+}
+
+fn _mark_of(s: _State, extra, hidden: [u8], size: int) -> [u8] {
+	let k = _check(s)
+	_take(k, extra, len(extra))
+	_take(k, hidden, size)
+	let sizes: [u8] = array(16, 0)
+	_put_word(sizes, 0, len(extra))
+	_put_word(sizes, 8, size)
+	_take(k, sizes, 16)
+	return _mark(k)
+}
+
+// `out` gets the hidden bytes and the mark. `extra` is not hidden, but the mark is also for it.
+fn seal(out, key, once, extra, plain: [u8]) {
+	let s = _begin(key, once)
+	_change(s, out, plain, len(plain))
+	let mark = _mark_of(s, extra, out, len(plain))
+	for i in 0..MARK { out[len(plain)+i] = mark[i] }
+}
+
+// If nothing was changed and the key is the right one, `out` gets the bytes.
+fn unseal(out, key, once, extra, sealed: [u8]) -> bool {
+	let size = len(sealed)-MARK
+	if size<0 { return false }
+	let s = _begin(key, once)
+	let mark = _mark_of(s, extra, sealed, size)
+	var wrong = 0
+	for i in 0..MARK { wrong = wrong|(mark[i]^sealed[size+i]) }
+	if wrong!=0 { return false }
+	_change(s, out, sealed, size)
+	return true
+}
