@@ -213,7 +213,18 @@
     "tests/render/splat_project.cpp",
     "tests/fledge/splat_files.cpp",
     "docs/splats.md",
-    "docs/agent-handoffs/fledge-render-splats-1.md"
+    "docs/agent-handoffs/fledge-render-splats-1.md",
+    "engine/fledge/splat_view.fdg",
+    "engine/fledge/splat_picture.fdg",
+    "engine/fledge/splat_ground.fdg",
+    "engine/render/splat/SplatView.cpp",
+    "engine/render/splat/SplatProject.h",
+    "engine/render/splat/SplatRender.h",
+    "engine/render/splat/SplatPreview.h",
+    "engine/render/splat/SplatProxy.h",
+    "engine/render/splat/SplatLight.h",
+    "tests/fledge/splat_view.cpp",
+    "docs/agent-handoffs/fledge-render-splats-2.md"
   ],
   "traits": {
     "editable": false,

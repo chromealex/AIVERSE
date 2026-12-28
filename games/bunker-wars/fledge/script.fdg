@@ -1,0 +1,271 @@
+// What a map and a profile script for a computer player of Bunker Wars: recorded openings, triggers, when it gives up, the test attack of
+// map 11001 and how often the others act. native/bw-ai keeps the state, as it is saved with the match, and does what is answered here.
+use battle
+use ranks
+use real
+
+const UNKNOWN = 254 // no owner before the present one
+
+// Comparisons: BwCmp of BwAI.h
+fn holds[T: real.Real](compare: int, a, b: T) -> bool {
+	if compare==0 { return a<b }
+	if compare==1 { return !(b<a) }
+	if compare==2 { return a==b }
+	if compare==3 { return !(a<b) }
+	if compare==4 { return b<a }
+	return !(a==b)
+}
+
+// The mode that the points of the map stand for
+fn mode[T: real.Real](b: battle.Battle[T]) -> int {
+	for p in b.plans {
+		if p.dominates!=0 { return ranks.DOMINATION }
+		if p.hill!=0 { return ranks.HILL }
+	}
+	return ranks.STANDARD
+}
+
+// ---- Openings: orders at the ticks of a recording, as long as the points look like it
+
+// At a tick a point is still the player's, and of this type, or neutral
+struct BwLook {
+	tick, point, kind: int
+}
+
+struct BwMove {
+	tick: int
+	kind: int // MOVE_SEND, MOVE_BUILD or MOVE_CAST
+	from, to: int
+}
+
+const MOVE_SEND = 0
+const MOVE_BUILD = 1
+const MOVE_CAST = 2
+
+const BROKEN = 0
+const OVER = 1
+const ON = 2
+
+// BROKEN, OVER or ON, the next move to come, then the moves to do now
+fn opening[T: real.Real](b: battle.Battle[T], looks: [BwLook], moves: [BwMove], next, now: int) -> [int] {
+	for l in looks {
+		if l.tick!=now { continue }
+		if l.point<0||l.point>=len(b.spots) { return [BROKEN, next] }
+		let s = b.spots[l.point]
+		if s.owner!=0&&(s.owner!=b.me||s.kind!=l.kind) { return [BROKEN, next] }
+	}
+	if next>=len(moves) { return [OVER, next] }
+	let out = [ON, next]
+	var i = next
+	while i<len(moves)&&moves[i].tick<=now {
+		let m = moves[i]
+		if m.kind==MOVE_CAST||_own(b, m.from)&&(m.kind==MOVE_BUILD||m.to<len(b.spots)) { push(out, i) }
+		i += 1
+	}
+	out[1] = i
+	return out
+}
+
+fn _own[T: real.Real](b: battle.Battle[T], point: int) -> bool = point>=0&&point<len(b.spots)&&b.spots[point].owner==b.me
+
+// ---- Triggers: groups of elements; each element does its deeds once, when its conditions hold
+
+struct BwElement {
+	group: int
+	all: int // 1: all conditions, 0: any
+	when, deeds: int // where its conditions and deeds begin; they end where those of the next one begin
+}
+
+struct BwWhen[T] {
+	value: T
+	progress: T // of a group on its way, below 0: any
+	kind: int
+	name: int // of a timer or a value
+	compare: int
+	point, from, to: int // -1: any
+	least, outside: int // units of a group, and of those out of the source
+	who: int // 0 anyone, 1 the player, 2 it and its allies, 3 its enemies
+	spare: int
+}
+
+const INSTANT = 0
+const TIMER = 1
+const VALUE = 2
+const CAPTURED = 3
+const MOVES = 4
+const TIME = 5
+
+struct BwDeed[T] {
+	value: T
+	kind, name: int
+}
+
+const SET_TIMER = 0
+const SET_VALUE = 1
+const SWITCH = 7 // groups; the other kinds are the host's
+
+struct BwSwitch {
+	deed, group, on: int
+}
+
+struct BwClock[T] {
+	left: T
+	value: T // of the value with this name
+	state: int // of the timer: NONE, RUNS or RANG
+	known: int // 1: the value has been set
+}
+
+const NONE = 0
+const RUNS = 1
+const RANG = 2
+
+struct Script[T] {
+	elements: [BwElement] // and one more that ends the last one
+	when: [BwWhen[T]]
+	deeds: [BwDeed[T]]
+	switches: [BwSwitch]
+	// The state, written here
+	groups: [u8] // 1: on
+	done: [u8] // by element
+	owners, before: [u8] // of each point, now and before that
+	clocks: [BwClock[T]] // by name
+}
+
+fn _is[T: real.Real](b: battle.Battle[T], who, owner: int) -> bool {
+	if who==1 { return owner==b.me }
+	if who==2 { return battle.ally(b, owner, b.me) }
+	return who==3 ? battle.hostile(b, owner, b.me) : true
+}
+
+fn _moves[T: real.Real](b: battle.Battle[T], w: BwWhen[T]) -> bool {
+	for g in b.marches {
+		if g.outside+g.inside<w.least||g.outside<w.outside||w.from>=0&&g.from>=0&&g.from!=w.from||w.to>=0&&g.to!=w.to||!_is(b, w.who, g.owner) { continue }
+		if w.progress<battle.zero(b) { return true }
+		if battle.zero(b)<g.length&&!(battle.number(b, 1)-g.nearest/g.length<w.progress) { return true }
+	}
+	return false
+}
+
+fn _true[T: real.Real](b: battle.Battle[T], s: Script[T], w: BwWhen[T]) -> bool {
+	if w.kind==INSTANT { return true }
+	if w.kind==TIMER { return s.clocks[w.name].state==RANG }
+	if w.kind==VALUE { return holds(w.compare, s.clocks[w.name].value, w.value) }
+	if w.kind==MOVES { return _moves(b, w) }
+	if w.kind==TIME { return holds(w.compare, b.time, w.value) }
+	if w.kind!=CAPTURED||w.point<0||w.point>=len(b.spots) { return false }
+	let was = int(s.before[w.point])
+	return was!=UNKNOWN&&!battle.ally(b, was, b.spots[w.point].owner)
+}
+
+fn _fires[T: real.Real](b: battle.Battle[T], s: Script[T], e: int) -> bool {
+	let all = s.elements[e].all!=0
+	for i in s.elements[e].when..s.elements[e+1].when {
+		if _true(b, s, s.when[i])!=all { return !all }
+	}
+	return all
+}
+
+// The deeds that the host has to do now, in turn
+fn fire[T: real.Real](b: battle.Battle[T], s: Script[T], passed: T) -> [int] {
+	let out: [int] = []
+	for i in 0..len(b.spots) {
+		if b.spots[i].owner!=int(s.owners[i]) {
+			s.before[i] = s.owners[i]
+			s.owners[i] = b.spots[i].owner
+		}
+	}
+	for i in 0..len(s.clocks) {
+		let c = s.clocks[i]
+		if c.state!=RUNS { continue }
+		let left = c.left-passed
+		s.clocks[i] = BwClock { left: left, value: c.value, state: battle.zero(b)<left ? RUNS : RANG, known: c.known }
+	}
+	for e in 0..len(s.elements)-1 {
+		if s.groups[s.elements[e].group]==0||s.done[e]!=0||!_fires(b, s, e) { continue }
+		s.done[e] = 1
+		for i in s.elements[e].deeds..s.elements[e+1].deeds {
+			let d = s.deeds[i]
+			if d.kind==SET_TIMER {
+				let c = s.clocks[d.name]
+				s.clocks[d.name] = BwClock { left: d.value, value: c.value, state: battle.zero(b)<d.value ? RUNS : RANG, known: c.known }
+			} else if d.kind==SET_VALUE {
+				let c = s.clocks[d.name]
+				s.clocks[d.name] = BwClock { left: c.left, value: d.value, state: c.state, known: 1 }
+			} else if d.kind==SWITCH {
+				for w in s.switches {
+					if w.deed==i { s.groups[w.group] = w.on }
+				}
+			} else {
+				push(out, i)
+			}
+		}
+	}
+	return out
+}
+
+// ---- Giving up
+
+struct BwCheck {
+	kind, compare, by: int
+}
+
+const POINTS = 0
+const UNITS = 1
+const MORALE = 2
+const SECONDS = 3
+
+fn _shares[T: real.Real](b: battle.Battle[T], c: BwCheck, mine, others: int) -> bool {
+	let all = mine+others
+	return all>0&&holds(c.compare, battle.number(b, mine*100/all+c.by), battle.number(b, others*100/all))
+}
+
+fn _bad[T: real.Real](b: battle.Battle[T], c: BwCheck) -> bool {
+	if c.kind==SECONDS { return holds(c.compare, b.time, battle.number(b, c.by)) }
+	if c.kind==POINTS {
+		var mine = 0
+		for s in b.spots {
+			if s.owner==b.me { mine += 1 }
+		}
+		return _shares(b, c, mine, len(b.spots)-mine)
+	}
+	var units = 0
+	var morale = battle.endless(b)
+	for p in 0..len(b.sides) {
+		let s = b.sides[p]
+		if p==b.me||s.neutral!=0||s.alive==0 { continue }
+		units += s.units
+		morale = battle.least(morale, s.morale)
+	}
+	let own = b.sides[b.me]
+	if c.kind==UNITS { return _shares(b, c, own.units, units) }
+	return morale<battle.endless(b)&&holds(c.compare, own.morale+battle.number(b, c.by), morale)
+}
+
+fn gives_up[T: real.Real](b: battle.Battle[T], checks: [BwCheck]) -> bool {
+	for c in checks {
+		if !_bad(b, c) { return false }
+	}
+	return true
+}
+
+// ---- Map 11001: a group sent at `target` is the test; then the player may take its side of the map
+
+// The state after this look: 0 the test, 1 the player develops, 2 as usual. taken: points of the side that a person had once
+fn develops[T: real.Real](b: battle.Battle[T], state, target: int, side, bots: [int], taken: [u8], first: bool) -> int {
+	var now = state
+	if state==0 {
+		for g in b.marches {
+			if g.to==target { now = 1 }
+		}
+	}
+	if now!=1&&!first { return now }
+	var all = true
+	for k in 0..len(side) {
+		if side[k]>=0&&side[k]<len(b.spots) {
+			let owner = b.spots[side[k]].owner
+			if owner!=0&&owner!=b.me&&!contains(bots, owner) { taken[k] = 1 }
+		}
+		all = all&&taken[k]!=0
+	}
+	return now==1&&all ? 2 : now
+}

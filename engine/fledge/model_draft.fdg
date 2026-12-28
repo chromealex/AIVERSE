@@ -385,6 +385,14 @@ fn turn(axis: vec3, angle: f32) -> vec4 {
 	return vec4(n.x*s, n.y*s, n.z*s, c)
 }
 
+// The matrix from the world to a camera at `eye` that looks at `to`.
+fn view(eye, to, up: vec3) -> mat4 {
+	let f = unit(to-eye)
+	let s = unit(cross(f, up))
+	let u = cross(s, f)
+	return mat4(vec4(s.x, u.x, -f.x, 0.0), vec4(s.y, u.y, -f.y, 0.0), vec4(s.z, u.z, -f.z, 0.0), vec4(-dot(s, eye), -dot(u, eye), dot(f, eye), 1.0))
+}
+
 fn unit_turn(q: vec4) -> vec4 {
 	let l = sqrt(dot(q, q))
 	return l>0.00000001 ? q/l : no_turn()

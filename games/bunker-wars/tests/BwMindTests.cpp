@@ -195,6 +195,53 @@ template <class S> struct Battle {
         return out;
     }
 
+    struct When { S value, progress; int32_t kind, name, compare, point, from, to, least, outside, who, spare; };
+    struct Deed { S value; int32_t kind, name; };
+    struct Clock { S left, value; int32_t state, known; };
+
+    // What random triggers do in ten looks, how an opening goes on, giving up and the test of map 11001
+    std::vector<int64_t> script(Dice dice) {
+        std::vector<int32_t> elements, switches, looks, moves, checks;   // rows of 4, 3, 3, 4 and 3 numbers
+        std::vector<When> when;
+        std::vector<Deed> deeds;
+        for (int e = 0; e < 8; ++e) {
+            elements.insert(elements.end(), {e / 2, dice(0, 2) > 0, int32_t(when.size()), int32_t(deeds.size())});
+            for (int i = dice(0, 2); i > 0; --i) {
+                const int kind = dice(0, 5);
+                when.push_back({part<S>(kind == 5 ? dice(0, 200) : dice(0, 3), 1), part<S>(dice(-9, 9), 10), kind, dice(0, 2), dice(0, 5), kind == 4 ? -1 : dice(0, 9), dice(-1, 3), dice(-1, 3), dice(-1, 9), dice(-1, 9), dice(0, 3), 0});
+            }
+            for (int i = dice(1, 3); i > 0; --i) {
+                deeds.push_back({part<S>(dice(0, 3), 1), dice(0, 3) == 0 ? 7 : dice(0, 2), dice(0, 2)});
+                if (deeds.back().kind == 7) switches.insert(switches.end(), {int32_t(deeds.size()) - 1, dice(0, 3), dice(0, 2) > 0});
+            }
+        }
+        elements.insert(elements.end(), {0, 0, int32_t(when.size()), int32_t(deeds.size())});
+        const auto rows = [](const std::vector<int32_t>& list, size_t wide) { return Items{const_cast<int32_t*>(list.data()), list.size() / wide, wide * 4}; };
+        std::vector<uint8_t> groups{1, 1, 0, 1}, done(8, 0), owners, before(spots.size(), 254), taken(3, 0);
+        for (const Spot& s : spots) owners.push_back(uint8_t(s.owner));
+        std::vector<Clock> clocks(3);
+        std::vector<int64_t> out;
+        for (int look = 0; look < 10; ++look) {
+            spots[size_t(dice(0, 9))].owner = dice(0, 3);
+            const auto now = ask(pick<S>(nemi_bw_fire, nemi_bw_fire_float), rows(elements, 4), in(when), in(deeds), rows(switches, 3), in(groups), in(done), in(owners), in(before), in(clocks), value(part<S>(1, 2)));
+            for (int64_t i = 0; i < now.len; ++i) {
+                check(deeds[size_t(now.ptr[i])].kind == 2, "only deeds of the host come back");
+                out.push_back(look * 100 + now.ptr[i]);
+            }
+        }
+        for (const Clock& c : clocks) out.insert(out.end(), {int64_t(c.left.bits()), int64_t(c.value.bits()), c.state, c.known});
+        for (int i = 0; i < 2; ++i) looks.insert(looks.end(), {dice(0, 9), dice(0, 9), 5});
+        for (int i = 0; i < 5; ++i) moves.insert(moves.end(), {i * 3, dice(0, 2), dice(0, 9), dice(0, 9)});
+        const auto opening = ask(pick<S>(nemi_bw_opening, nemi_bw_opening_float), rows(looks, 3), rows(moves, 4), dice(0, 5), dice(0, 9));
+        out.insert(out.end(), opening.ptr, opening.ptr + opening.len);
+        for (int i = 0; i < 2; ++i) checks.insert(checks.end(), {dice(0, 3), dice(0, 5), dice(-20, 60)});
+        out.push_back(ask(pick<S>(nemi_bw_gives_up, nemi_bw_gives_up_float), rows(checks, 3)));
+        const std::vector<int32_t> land{2, 5, 7}, bots{1, 3};
+        out.push_back(ask(pick<S>(nemi_bw_develops, nemi_bw_develops_float), dice(0, 2), 3, in(land), in(bots), in(taken), true));
+        out.insert(out.end(), taken.begin(), taken.end());
+        return out;
+    }
+
     std::vector<Step> ashley(Dice dice) {
         std::vector<S> breed;
         std::vector<int32_t> busy, needs{1, dice(0, 40)};
@@ -258,6 +305,15 @@ int main() {
     }
     std::printf("orders: %d sends, %d upgrades, %d later, %d states; as doubles %d of %d alike; digest %016llx\n", kinds[0], kinds[1], kinds[2], kinds[3], same, kBattles,
                 static_cast<unsigned long long>(digest));
+    uint64_t scripts = 0xCBF29CE484222325u;
+    size_t alikeScripts = 0;
+    for (int seed = 0; seed < kBattles; ++seed) {
+        const auto one = Battle<Fixed>(uint64_t(seed)).script({uint64_t(seed)});
+        alikeScripts += one.size() == Battle<FloatReal>(uint64_t(seed)).script({uint64_t(seed)}).size();
+        for (const int64_t v : one) scripts = (scripts ^ uint64_t(v)) * 0x100000001B3u;
+    }
+    std::printf("scripts: as doubles %zu of %d alike; digest %016llx\n", alikeScripts, kBattles, static_cast<unsigned long long>(scripts));
+    check(scripts == 0xe879268fe9422d28u && alikeScripts > size_t(kBattles) * 9 / 10, "recorded triggers and openings");
     size_t skills = 0;
     for (const size_t n : aimed) skills += n > 0;
     std::printf("skills: %zu of 37 aim; as doubles %zu of %d alike; digest %016llx\n", skills, alikeCasts, kBattles, static_cast<unsigned long long>(casts));
