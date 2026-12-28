@@ -4,7 +4,9 @@
   "owner": "engine",
   "changed_paths": [
     "demos/melting/Bench.cpp",
+    "docs/agent-handoffs/fledge-sim-destruction.md",
     "docs/agent-handoffs/fledge-sim-matter.md",
+    "docs/agents/destruction.md",
     "docs/agents/feature-policy.json",
     "docs/features/deformable-matter.json",
     "docs/features/fledge-sim.json",
@@ -15,10 +17,18 @@
     "engine/cloth/CMakeLists.txt",
     "engine/cloth/Cloth.cpp",
     "engine/core/simd/Float32Kernels.inl",
+    "engine/destruction/Debris.h",
+    "engine/destruction/Destruction.h",
+    "engine/destruction/Load.h",
+    "engine/destruction/Shards.h",
+    "engine/destruction/Split.h",
     "engine/fledge/ClothRules.cpp",
     "engine/fledge/ClothRules.h",
     "engine/fledge/Liquid.cpp",
     "engine/fledge/Liquid.h",
+    "engine/fledge/Rubble.cpp",
+    "engine/fledge/Rubble.h",
+    "engine/fledge/bearing.fdg",
     "engine/fledge/cloth.fdg",
     "engine/fledge/exports/sim.fdg",
     "engine/fledge/generated/nemi_fdg.c",
@@ -29,9 +39,11 @@
     "engine/fledge/liquid_lattice.fdg",
     "engine/fledge/liquid_mesh.fdg",
     "engine/fledge/real.fdg",
+    "engine/fledge/rubble.fdg",
     "engine/fledge/soft_body.fdg",
     "engine/fledge/soft_ground.fdg",
     "engine/fledge/space.fdg",
+    "engine/fledge/splinters.fdg",
     "engine/fluid/CMakeLists.txt",
     "engine/fluid/Liqua.h",
     "engine/fluid/LiquaFlip.h",
@@ -45,16 +57,23 @@
     "engine/world/ground/SoftGround.h",
     "engine/world/heat/HeatField.cpp",
     "engine/world/heat/HeatField.h",
+    "examples/destruction/building_demo.cpp",
     "platform/cmake/fledge/sim.cmake",
+    "tests/destruction_debris_test.cpp",
+    "tests/destruction_load_test.cpp",
+    "tests/destruction_shards_test.cpp",
+    "tests/destruction_split_test.cpp",
     "tests/fledge/cloth.cpp",
     "tests/fledge/heat.cpp",
     "tests/fledge/liquid.cpp",
+    "tests/fledge/rubble.cpp",
     "tests/fledge/soft_ground.cpp",
     "tests/fluid/liqua_flip_test.cpp",
     "tests/fluid/liqua_mesh_test.cpp",
     "tests/fluid/liqua_test.cpp",
     "tests/ground/soft_ground.cpp",
     "tests/heat/heat_field.cpp",
+    "tests/render/compute_gpu_destruction_fixture.h",
     "tests/render/compute_gpu_ground_fixture.h",
     "tests/render/compute_gpu_heat_fixture.h",
     "tools/fledge/generate.py"
@@ -68,7 +87,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Heat with phases, soft ground, soft bodies and the LIQUA liquids (particles, lattice, FLIP and APIC, surface for pictures) and cloth in Fledge behind the same classes; the C++ and its SIMD kernels are removed.",
+      "note": "Heat with phases, soft ground, soft bodies and the LIQUA liquids (particles, lattice, FLIP and APIC, surface for pictures), cloth, and debris, loads, splits and solids of destruction in Fledge behind the same classes; the C++ and its SIMD kernels are removed.",
       "evidence": []
     },
     "architecture": {
@@ -78,7 +97,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "HeatField without SimdBackend, with temperatures(); GroundField without SimdBackend and groundSlide; FlipWork with faces, wet and pressure instead of cells; the kernels liquaPoly6, liquaSpikyOverR and mesh_detail are gone.",
+      "note": "HeatField without SimdBackend, with temperatures(); GroundField without SimdBackend and groundSlide; FlipWork with faces, wet and pressure instead of cells; the kernels liquaPoly6, liquaSpikyOverR and mesh_detail are gone; destruction has loadShares, and debrisContact, debrisApply, debrisTopple, debrisStepReference and splitNearest are gone; the graph of a building must be mutual.",
       "evidence": []
     },
     "skill": {
@@ -113,7 +132,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "docs/fledge/sim.md: heat, ground, FLIP and APIC take 1.1 to 3 times as long, particles and cloth the same, the lattice a half to a third, the surface 1/23.",
+      "note": "docs/fledge/sim.md: heat, ground, FLIP and APIC take 1.1 to 3 times as long, particles and cloth the same, the lattice a half to a third, the surface 1/23, debris, loads and splits 0.45 to 0.7.",
       "evidence": []
     },
     "platforms": {
@@ -138,12 +157,12 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "tests/fledge/heat.cpp, soft_ground.cpp and liquid.cpp and cloth.cpp hold digests of the C++; heat_field, soft_ground, soft_body, heat_map, ground_map and liqua_* stay.",
+      "note": "tests/fledge/heat.cpp, soft_ground.cpp and liquid.cpp, cloth.cpp and rubble.cpp hold digests of the C++; heat_field, soft_ground, soft_body, heat_map, ground_map and liqua_* and destruction_* stay.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "docs/agent-handoffs/fledge-sim-matter.md",
+      "note": "docs/agent-handoffs/fledge-sim-matter.md, docs/agent-handoffs/fledge-sim-destruction.md",
       "evidence": []
     },
     "documentation": {
