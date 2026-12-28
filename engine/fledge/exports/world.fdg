@@ -1,20 +1,26 @@
 // C functions of the parts that belong to game logic and the world.
+use flood
 use grass_picture
 use grass_tuft
 use leaf
 use plant_far
 use plant_macro
+use real
 use rocks
+use shore
 use sprig
 use sprig_picture
-use trees
-use vectors
 use tree_curves
 use tree_foliage
 use tree_life
 use tree_mesh
 use tree_shoots
 use tree_species
+use trees
+use vectors
+use water
+use water_cells
+use water_sheet
 
 // Trees (engine/fledge/Trees.h). A form, a recipe, a growth and a skeleton are each one list, see trees.fdg.
 @export(nemi_fdg_tree_species_texts) fn tree_species_texts() -> [str] {
@@ -326,3 +332,82 @@ value struct TreeMoss {
 @export(nemi_fdg_rocks) fn rocks_of(x0, z0, x1, z1: long, rules: rocks.RockRules, height: fn(long, long) -> int, found: fn(rocks.RockSpot)) {
 	rocks.scatter(x0, z0, x1, z1, rules, height, found)
 }
+
+// Water of the simulation: water.fdg for engine/fledge/Water.h.
+@export(nemi_fdg_water_covers) fn water_covers(nodes: [real.Fix], river: bool, x, z: real.Fix) -> bool = water.covers(nodes, river, x, z)
+@export(nemi_fdg_water_covers_float) fn water_covers_float(nodes: [real.Float], river: bool, x, z: real.Float) -> bool = water.covers(nodes, river, x, z)
+@export(nemi_fdg_water_bank) fn water_bank(nodes: [real.Fix], river: bool, x, z: real.Fix, out: [real.Fix]) -> bool = water.bank(nodes, river, x, z, out)
+@export(nemi_fdg_water_bank_float) fn water_bank_float(nodes: [real.Float], river: bool, x, z: real.Float, out: [real.Float]) -> bool = water.bank(nodes, river, x, z, out)
+@export(nemi_fdg_water_box_bank) fn water_box_bank(x, z, half_x, half_z: real.Fix) -> real.Fix = water.box_bank(x, z, half_x, half_z)
+@export(nemi_fdg_water_box_bank_float) fn water_box_bank_float(x, z, half_x, half_z: real.Float) -> real.Float = water.box_bank(x, z, half_x, half_z)
+@export(nemi_fdg_water_current) fn water_current(flow, nodes, currents: [real.Fix], fade, x, z: real.Fix) { water.current(flow, nodes, currents, fade, x, z) }
+@export(nemi_fdg_water_current_float) fn water_current_float(flow, nodes, currents: [real.Float], fade, x, z: real.Float) { water.current(flow, nodes, currents, fade, x, z) }
+@export(nemi_fdg_water_swirl) fn water_swirl(flow, eddies: [real.Fix], x, z: real.Fix) { water.swirl(flow, eddies, x, z) }
+// Both at once.
+@export(nemi_fdg_water_flow) fn water_flow(flow, nodes, currents: [real.Fix], fade: real.Fix, eddies: [real.Fix], x, z: real.Fix) {
+	water.current(flow, nodes, currents, fade, x, z)
+	water.swirl(flow, eddies, x, z)
+}
+@export(nemi_fdg_water_swirl_float) fn water_swirl_float(flow, eddies: [real.Float], x, z: real.Float) { water.swirl(flow, eddies, x, z) }
+@export(nemi_fdg_water_flow_float) fn water_flow_float(flow, nodes, currents: [real.Float], fade: real.Float, eddies: [real.Float], x, z: real.Float) {
+	water.current(flow, nodes, currents, fade, x, z)
+	water.swirl(flow, eddies, x, z)
+}
+@export(nemi_fdg_water_slope) fn water_slope(grade, nodes: [real.Fix], river, flows: bool, x, z: real.Fix, level, flow: [real.Fix]) { water.slope(grade, nodes, river, flows, x, z, level, flow) }
+@export(nemi_fdg_water_slope_float) fn water_slope_float(grade, nodes: [real.Float], river, flows: bool, x, z: real.Float, level, flow: [real.Float]) { water.slope(grade, nodes, river, flows, x, z, level, flow) }
+@export(nemi_fdg_water_deflect) fn water_deflect(flow, at: [real.Fix], passes, turns: int, name: u64, x, z: real.Fix) { water.deflect(flow, at, passes, turns, name, x, z) }
+@export(nemi_fdg_water_deflect_float) fn water_deflect_float(flow, at: [real.Float], passes, turns: int, name: u64, x, z: real.Float) { water.deflect(flow, at, passes, turns, name, x, z) }
+@export(nemi_fdg_water_mouth) fn water_mouth(dx, dz, radius, blend: real.Fix) -> real.Fix = water.mouth(dx, dz, radius, blend)
+@export(nemi_fdg_water_mouth_float) fn water_mouth_float(dx, dz, radius, blend: real.Float) -> real.Float = water.mouth(dx, dz, radius, blend)
+@export(nemi_fdg_water_mix) fn water_mix(flow, mouths: [real.Fix], names: [u64]) { water.mix(flow, mouths, names) }
+@export(nemi_fdg_water_mix_float) fn water_mix_float(flow, mouths: [real.Float], names: [u64]) { water.mix(flow, mouths, names) }
+@export(nemi_fdg_water_good_fall) fn water_good_fall(points: [real.Fix], axis_x, axis_z, foam, speed: real.Fix) -> bool = water.good_fall(points, axis_x, axis_z, foam, speed)
+@export(nemi_fdg_water_good_fall_float) fn water_good_fall_float(points: [real.Float], axis_x, axis_z, foam, speed: real.Float) -> bool = water.good_fall(points, axis_x, axis_z, foam, speed)
+@export(nemi_fdg_water_heading) fn water_heading(points: [real.Fix], axis_x, axis_z: real.Fix, foot: bool, out: [real.Fix]) { water.heading(points, axis_x, axis_z, foot, out) }
+@export(nemi_fdg_water_heading_float) fn water_heading_float(points: [real.Float], axis_x, axis_z: real.Float, foot: bool, out: [real.Float]) { water.heading(points, axis_x, axis_z, foot, out) }
+@export(nemi_fdg_water_push) fn water_push(depth, high, lift, drag: real.Fix, up, speed, flow, out: [real.Fix]) { water.push(depth, high, lift, drag, up, speed, flow, out) }
+@export(nemi_fdg_water_push_float) fn water_push_float(depth, high, lift, drag: real.Float, up, speed, flow, out: [real.Float]) { water.push(depth, high, lift, drag, up, speed, flow, out) }
+@export(nemi_fdg_water_sea) fn water_sea(s, waves, at: [real.Fix], seconds: real.Fix, out: [real.Fix]) -> int = water.sea(s, waves, at, seconds, out)
+@export(nemi_fdg_water_sea_float) fn water_sea_float(s, waves, at: [real.Float], seconds: real.Float, out: [real.Float]) -> int = water.sea(s, waves, at, seconds, out)
+
+// Floods and banks: flood.fdg, shore.fdg.
+@export(nemi_fdg_flood_check) fn flood_check(side: int, x, z: long, cells, ports: [int], store: long) -> int = flood.check(flood.Grid { side, x, z, cells, ports }, store)
+// What went wrong goes to the end of `report`. Gives the edges over which water ran.
+@export(nemi_fdg_flood_step) fn flood_step(side: int, x, z: long, cells, ports: [int], rules: flood.FloodRules, store: long, report: [long], resists: fn(int, int, long, long, int) -> int) -> [flood.FloodEdge] {
+	let edges: [flood.FloodEdge] = []
+	report[flood.REPORT] = flood.step(flood.Grid { side, x, z, cells, ports }, rules, store, report, edges, resists)
+	return edges
+}
+@export(nemi_fdg_shore_speed) fn shore_speed(x, z: long) -> int = shore.speed(x, z)
+@export(nemi_fdg_shore_good) fn shore_good(place: [int], force: shore.ShoreForce) -> bool = shore.good(place, force)
+@export(nemi_fdg_shore_erode) fn shore_erode(place: [int], force: shore.ShoreForce, x, z: long) -> int = shore.erode(place, force, x, z)
+@export(nemi_fdg_shore_order) fn shore_order(cells: [long], names: [u64], from: [int]) -> bool = shore.order(cells, names, from)
+@export(nemi_fdg_shore_carry) fn shore_carry(cells: [long], names, links: [u64], side, ms, most: int) -> [int] = shore.carry(cells, names, links, side, ms, most)
+@export(nemi_fdg_shore_leaves) fn shore_leaves(amount, v: long, side, ms: int, rest: [long]) -> long = shore.leaves(amount, v, side, ms, rest, 0)
+
+// What may be asked of the shapes and currents before they are used.
+@export(nemi_fdg_water_good_shape) fn water_good_shape(nodes: [real.Fix], river: bool) -> bool = water.good_shape(nodes, river)
+@export(nemi_fdg_water_good_shape_float) fn water_good_shape_float(nodes: [real.Float], river: bool) -> bool = water.good_shape(nodes, river)
+@export(nemi_fdg_water_good_current) fn water_good_current(nodes, currents: [real.Fix], fade: real.Fix) -> bool = water.good_current(nodes, currents, fade)
+@export(nemi_fdg_water_good_current_float) fn water_good_current_float(nodes, currents: [real.Float], fade: real.Float) -> bool = water.good_current(nodes, currents, fade)
+@export(nemi_fdg_water_good_eddies) fn water_good_eddies(eddies: [real.Fix]) -> bool = water.good_eddies(eddies)
+@export(nemi_fdg_water_good_eddies_float) fn water_good_eddies_float(eddies: [real.Float]) -> bool = water.good_eddies(eddies)
+@export(nemi_fdg_water_good_slope) fn water_good_slope(grade: [real.Fix]) -> bool = water.good_slope(grade)
+@export(nemi_fdg_water_good_slope_float) fn water_good_slope_float(grade: [real.Float]) -> bool = water.good_slope(grade)
+@export(nemi_fdg_water_boxes) fn water_boxes(cells: [u8], width, height, most: int) -> [int] = water_cells.boxes(cells, width, height, most)
+
+// Drawn water: water_sheet.fdg for engine/fledge/WaterSheet.h. `slope` has its start (x, z) and what it rises for a metre of x and z.
+@export(nemi_fdg_water_sheet) fn water_sheet_of(kind: int, nodes: [f64], look: water_sheet.SheetLook, slope: [f64], face: fn(TreeFace), part: fn(water_sheet.SheetPart)) -> [water_sheet.SheetPoint] {
+	let s = water_sheet.sheet(kind, nodes, look)
+	if len(slope)==4 { water_sheet.lean(s.points, look.x, look.z, slope[0], slope[1], slope[2], slope[3]) }
+	_give_corners(s.corners, face)
+	for p in s.parts { part(p) }
+	return s.points
+}
+@export(nemi_fdg_water_ring_levels) fn water_ring_levels(cell: f64, half: int, radius: f64) -> int = water_sheet.ring_levels(cell, half, radius)
+@export(nemi_fdg_water_ring_middle) fn water_ring_middle(camera, step: f64) -> f64 = water_sheet.ring_middle(camera, step)
+@export(nemi_fdg_water_morph) fn water_morph(x, z, share: f32) -> water_sheet.SheetPlace = water_sheet.morph(x, z, share)
+@export(nemi_fdg_water_morph_share) fn water_morph_share(step: int) -> f32 = water_sheet.morph_share(step)
+@export(nemi_fdg_water_morph_next) fn water_morph_next(detail, step, wanted: int) -> int = water_sheet.morph_next(detail, step, wanted)
+@export(nemi_fdg_water_optics) fn water_optics(style: [f32]) { water_sheet.optics(style) }
+@export(nemi_fdg_water_fall) fn water_fall(points: [f64], axis_x, axis_z, foam, x, y, z: f64, steps: int, uv: f32) -> [water_sheet.FallPoint] = water_sheet.fall(points, axis_x, axis_z, foam, x, y, z, steps, uv)

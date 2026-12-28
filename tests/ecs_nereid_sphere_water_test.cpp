@@ -165,7 +165,9 @@ int main() {
                       "vessel and sampled sea differ by a tick");
                 for (Vec3 up : {Vec3{1_fx,{},{}},Vec3{-1_fx,{},{}},Vec3{{},1_fx,{}},
                                 Vec3{{},-1_fx,{}},Vec3{{},{},1_fx},Vec3{{},{},-1_fx}}) {
-                    const Real ref=nw::sphereWaveOffset(&wave,up,sim.dt()*Real::fromInt(contact.sampledTick));
+                    const auto& body=world.get<nw::WaterSphereComponent>(sea);
+                    const Real ref=nw::sampleWaterSphere(sea,body,body.center+up*body.surfaceRadius,&wave,
+                        sim.dt()*Real::fromInt(contact.sampledTick)).surfaceRadius-body.surfaceRadius;
                     check(std::abs(frames[0].offset(float(up.x.toDouble()),float(up.y.toDouble()),float(up.z.toDouble()))-
                           ref.toDouble())<0.001,"cube face phase");
                 }

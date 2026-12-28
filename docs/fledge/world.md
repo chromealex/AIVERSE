@@ -14,10 +14,14 @@ Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`
 | Far plants: pictures from a dome of directions | `plant_far.fdg` | C++ of `TerraWeavePlantImpostor.h` |
 | Tufts of grass, sedge and flowers, and their picture | `grass_tuft.fdg`, `grass_strip.fdg`, `grass_picture.fdg` | C++ of `TerraWeaveGrassTuft.h` |
 | Where rocks lie | `rocks.fdg` | C++ of `TerraWeaveRocks.h` |
+| Water of the simulation: what a pool or river covers, currents, banks, waves of a round planet, joints and falls of rivers | `water.fdg` | C++ of `engine/world/nereid`: `NereidFootprintDistance.h`, `NereidCurrentField.h`, `NereidRiverGrade.h`, `NereidFlowObstacles.h`, `NereidSphereWater.h`, `NereidConfluenceFlow.h`, `NereidCascadeFlow.h`, `NereidBuoyancySystems.h` |
+| Floods along rivers; banks that wash away and sand that settles | `flood.fdg`, `shore.fdg` | C++ of `NereidFloodRouting.h`, `NereidErosion.h`, `NereidSedimentTransport.h`, a part of `NereidPlanetSedimentTransport.h` |
+| Pools and rivers from the wet cells of old maps | `water_cells.fdg` | C++ of `NereidRasterImport.h` |
+| The surface of pools, rivers and falls to draw | `water_sheet.fdg` | C++ of `NereidWaterSurfaceMesh.h`, `NereidCascades.h` |
 
 ## Measurements and differences
 
-Linux, x64, Release, GCC. Results are the same to the bit; `tests/fledge/trees.cpp` keeps digests of the C++, `tree_foliage.cpp`, `tree_mesh.cpp`
+Linux, x64, Release, GCC. Results are the same to the bit; `tests/fledge/trees.cpp` and `water.cpp` keep digests of the C++, `tree_foliage.cpp`, `tree_mesh.cpp`
 and `plants.cpp` keep sums of its meshes and pictures.
 
 | Work | Before | Now |
@@ -42,6 +46,13 @@ and `plants.cpp` keep sums of its meshes and pictures.
 | Pictures of grass | 13.6 s | 11.9 s |
 | Pictures of plants far away, two sets | 2.72, 2.17 s | 3.24, 2.37 s |
 | Where 123492 rocks lie | 82 ms | 89 ms |
+| Is a place in the water, how far is the bank | 211, 487 ns | 156, 354 ns |
+| Current at a place: open, past obstacles | 847, 73 ns | 919, 87 ns |
+| Height of a river, joint of rivers, a fall, wave of a planet | 97, 1112, 1436, 242 ns | 226, 1788, 2009, 369 ns |
+| A bank washes away, sand settles | 154 ns, 78 us | 195 ns, 72 us |
+| A flood runs down | 186 us | 202 us |
+| Boxes and rings from the cells of a map | 19.8 us, 3.4 ms | 16.4 us, 1.6 ms |
+| Meshes of a pool and of a fall | 147, 10 us | 174, 12.5 us |
 - Leaves, grass and rocks against the old C++ built by Clang: 123492 rocks, all sizes, close-ups, skins, sheets, bark, far plants and the pictures of 20
   species of 21 are the same to the bit. In 14 of 135 meshes of grass a few numbers have another last bit, because GCC works out powers of
   constants itself. The skin of an acacia leaflet now ends at the edge of the leaflet; the C++ took the edge of the whole leaf for it (3 %
@@ -53,3 +64,7 @@ and `plants.cpp` keep sums of its meshes and pictures.
 - Slower than the C++: the light in a crown (1.15), shoots (1.13), a view of a life (1.4), sprigs (1.16), tufts of grass (1.24), pictures of plants far
   away (1.1 to 1.2), rocks (1.1), the smallest meshes. The times of one run differ by a tenth or more on the shared machine. An oak as a whole, from growth to its
   mesh, takes a quarter of the time it did.
+- Water: all numbers of the simulation are the same to the bit. The 2973 meshes of water have the same points and triangles; a place differs by at most
+  0.02 mm, because GCC joined multiplications and additions differently.
+- Water, slower: single questions that take less than 2 us, by the 20 to 80 ns of a call from C++ with its lists. The systems that ask them move to
+  Fledge with the ECS, and then nothing crosses the border.
