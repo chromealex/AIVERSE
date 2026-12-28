@@ -10,7 +10,7 @@
     "demos/client-command-controls/game.json",
     "demos/client-command-controls/maps/controls.json",
     "demos/client-command-controls/rules.json",
-    "demos/client-command-controls/scripts/view/controls.lua",
+    "demos/client-command-controls/scripts/view/controls.fdg",
     "engine/assets/lang/en.json",
     "engine/assets/lang/ru.json",
     "engine/assets/ui/hud.rml",

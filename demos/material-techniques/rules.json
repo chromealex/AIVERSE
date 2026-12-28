@@ -16,7 +16,7 @@
     }
   },
   "viewScripts": [
-    "scripts/view/distance.lua"
+    "scripts/view/distance.fdg"
   ],
   "victory": {
     "mode": "survive",
