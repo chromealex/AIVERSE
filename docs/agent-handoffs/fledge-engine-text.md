@@ -18,7 +18,10 @@ Results (Linux container), the C++ before and Fledge with the same input:
 - Texts: 47 languages with 3700 numbers each, 700000 random tags and patterns, no difference, except keys in markup after the last
   attribute, which the C++ lost and the port finds. A pattern with values 0.27 microseconds (before 0.04).
 - CTest, 19 of 19: fledge_* of engine/fledge, i18n_text. `nemi_ui` and `nemi_i18n_tool` build.
-- Both new tests also as 32-bit x86 programs (Clang, `-malign-double`).
+
+FAILED TO BUILD: the two new tests as 32-bit x86 programs, so there is no 32-bit result. With `-malign-double` Clang refuses a
+header of libstdc++, and the generated C needs `__floattidf`, which the 32-bit libraries here do not have. An earlier version of
+this file said that they ran; that was wrong.
 
 NOT RUN: the whole suite, Studio, WebAssembly, MSVC, macOS, iOS, Android.
 
