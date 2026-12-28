@@ -1,0 +1,148 @@
+// Reflections of what is on the screen. A ray goes from the surface over the screen in equal steps of pixels, from an offset that is another
+// for each pixel. A hit is where it goes from in front of the depths to behind them, no farther than the thickness that things have
+// (frame.screen_rays.y) and in front of the plane where it began, so no surface hits itself. A ray that passes behind a thing goes on. Hits
+// that are not sure fade out, and so does all that leaves the screen: the caller then shows its own surroundings, never black.
+// `water` leaves out what lies under the surface.
+
+use scene
+
+struct Hit {
+	colour: vec3
+	sure: float // 0: no hit
+}
+
+struct Place {
+	at: vec3
+	sky: bool
+}
+
+fn place_at(frame: scene.Frame, uv: vec2, depth: float) -> vec3 {
+	let w = frame.from_clip*vec4(uv*2.0-1.0, (depth-frame.shadow.z)/frame.shadow.y, 1.0)
+	return w.xyz/w.w
+}
+
+fn picture_uv(frame: scene.Frame, uv: vec2) -> vec2 { return vec2(uv.x, select(uv.y, 1.0-uv.y, frame.shadow.x>0.5)) }
+
+fn place_seen(frame: scene.Frame, depths: texture2d, depths_sampler: sampler, uv: vec2) -> Place {
+	let depth = sample_level(depths, depths_sampler, picture_uv(frame, uv), 0.0).x
+	return Place { at: place_at(frame, uv, depth), sky: depth>=0.9999 }
+}
+
+fn along(long: float, t: float, k0: float, k1: float) -> float { return long*t*k1/max(mix(k0, k1, t), 0.00000001) }
+
+fn brightness(c: vec3) -> float { return dot(c, vec3(0.2126, 0.7152, 0.0722)) }
+
+// One very bright texel must not flicker as a dot.
+fn limited(c: vec3, most: float) -> vec3 {
+	let l = brightness(c)
+	if l>most { return c*(most/l) }
+	return c
+}
+
+fn colour_seen(frame: scene.Frame, colours: texture2d, colours_sampler: sampler, uv: vec2) -> vec3 {
+	return limited(max(sample_level(colours, colours_sampler, picture_uv(frame, clamp(uv, vec2(0.0), vec2(1.0))), 0.0).rgb, vec3(0.0)), 32.0)
+}
+
+// 2x2 around the hit, so thin bright lines are smooth.
+fn soft_colour(frame: scene.Frame, colours: texture2d, colours_sampler: sampler, uv: vec2, pixel: vec2) -> vec3 {
+	return 0.25*(colour_seen(frame, colours, colours_sampler, uv+pixel)+colour_seen(frame, colours, colours_sampler, uv-pixel)+
+		colour_seen(frame, colours, colours_sampler, uv+vec2(pixel.x, -pixel.y))+colour_seen(frame, colours, colours_sampler, uv+vec2(-pixel.x, pixel.y)))
+}
+
+// `eye`: the way to it.
+fn reflected(frame: scene.Frame, colours: texture2d, colours_sampler: sampler, depths: texture2d, depths_sampler: sampler, place: vec3, n: vec3, eye: vec3, rough: float, water: bool) -> Hit {
+	let none = Hit { colour: vec3(0.0), sure: 0.0 }
+	if frame.view.w<0.5 { return none }
+	let ray = reflect(-eye, n)
+	if water&&ray.y<=0.01 { return none }
+	let ahead = frame.view.xyz
+	var long = frame.screen_rays.x
+	let rise = dot(ray, ahead)
+	let z0 = dot(place-frame.eye.xyz, ahead)
+	if rise<-0.0001 { long = min(long, max(z0-0.05, 0.0)/-rise*0.98) } // stop in front of the camera
+	if long<0.001 { return none }
+	let c0 = frame.view_projection*vec4(place, 1.0)
+	let c1 = frame.view_projection*vec4(place+ray*long, 1.0)
+	if c0.w<=0.000001||c1.w<=0.000001 { return none }
+	let k0 = 1.0/c0.w
+	let k1 = 1.0/c1.w
+	let s0 = c0.xy*k0*0.5+0.5
+	let way = c1.xy*k1*0.5+0.5-s0
+	var end = float(1.0) // where the ray leaves the screen
+	if way.x>0.000001 { end = min(end, (1.0-s0.x)/way.x) } else if way.x<-0.000001 { end = min(end, -s0.x/way.x) }
+	if way.y>0.000001 { end = min(end, (1.0-s0.y)/way.y) } else if way.y<-0.000001 { end = min(end, -s0.y/way.y) }
+	let all = vec2(size(depths))
+	let pixels = length(way*all)*max(end, 0.0)
+	if pixels<2.0 { return none }
+	let steps = clamp(ceil(pixels*0.5), 4.0, clamp(floor(frame.screen_rays.z), 4.0, 64.0))
+	let step_long = end/steps
+	// With frames that are mixed over time the fraction of the steps says which one this is.
+	let turn = fract(frame.screen_rays.z)*64.0
+	let offset = fract(52.982918*fract(dot(floor(s0*all)+turn*5.588238, vec2(0.06711056, 0.00583715))))
+	var last_t = float(0.0)
+	var last_z = z0
+	var front = true
+	for i in 0..64 {
+		if float(i)>=steps { break }
+		let t = (float(i)+1.0-offset)*step_long
+		let z = dot(place+ray*along(long, t, k0, k1)-frame.eye.xyz, ahead)
+		let seen = place_seen(frame, depths, depths_sampler, s0+way*t)
+		let behind = z-dot(seen.at-frame.eye.xyz, ahead)
+		if seen.sky||water&&seen.at.y<=place.y+0.02||behind<=0.0 {
+			front = true
+			last_t = t
+			last_z = z
+			continue
+		}
+		if front {
+			var low = last_t
+			var high = t
+			for k in 0..6 {
+				let middle = 0.5*(low+high)
+				let q = place+ray*along(long, middle, k0, k1)
+				let there = place_seen(frame, depths, depths_sampler, s0+way*middle)
+				if !there.sky&&dot(q-there.at, ahead)>0.0 { high = middle } else { low = middle }
+			}
+			let far = along(long, high, k0, k1)
+			let hit = place+ray*far
+			let uv = s0+way*high
+			let there = place_seen(frame, depths, depths_sampler, uv)
+			let gap = dot(hit-there.at, ahead)
+			let thick = frame.screen_rays.y+abs(z-last_z)*0.03125
+			let over = dot(there.at-place, n)
+			let least = 0.002+0.001*z0
+			if !there.sky&&gap<thick&&over>least {
+				let e = min(uv, 1.0-uv)
+				var sure = smoothstep(0.0, 0.08, min(e.x, e.y))*(1.0-smoothstep(0.7, 1.0, far/frame.screen_rays.x))
+				// A ray that only passes behind a thin thing fades over the thickness, else it would be drawn as a wide band of dots.
+				sure *= (1.0-smoothstep(thick-0.85*frame.screen_rays.y, thick, gap))*smoothstep(least, 4.0*least+0.03, over)
+				var c = soft_colour(frame, colours, colours_sampler, uv, 0.75/all)
+				let cone = rough*rough*far*0.5 // radius of what a rough surface shows
+				if cone>0.001 {
+					let side = normalize(cross(ahead, select(vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), abs(ahead.y)<0.99)))
+					let cs = frame.view_projection*vec4(hit+side*cone, 1.0)
+					// More than 3 % of the screen cannot be shown with 8 places: a rough wall must not have a sharp copy of a bright sign.
+					let whole = length(cs.xy/max(cs.w, 0.000001)*0.5+0.5-uv)
+					let radius = min(whole, 0.03)
+					if whole>0.03 { sure *= (0.03/whole)*(0.03/whole) }
+					if radius>1.5/all.x {
+						let most = max(2.0*brightness(c), 0.3)
+						let begin = offset*6.2831855
+						var sum = c*2.0
+						for k in 0..8 {
+							let angle = begin+float(k)*2.3999631
+							let r = radius*sqrt((float(k)+0.5)/8.0)
+							sum += limited(colour_seen(frame, colours, colours_sampler, uv+vec2(cos(angle), sin(angle))*r), most)
+						}
+						c = sum*0.1
+					}
+				}
+				return Hit { colour: c, sure: sure }
+			}
+		}
+		front = false
+		last_t = t
+		last_z = z
+	}
+	return none
+}

@@ -1139,7 +1139,7 @@ actual completed or visible output.
 
 The experimental automatic local tile path now also accepts ordinary
 opaque Renderer3D Mesh draws alongside the compatible model/PBR path.
-`MacroTileMeshShaders.h` adds native, base and candidate permutations of
+`NEMI_TILE` in `engine/render/shaders/lit.fdg` adds native, base and candidate permutations of
 the existing lit Mesh shader, with the original vertex/index layout,
 fixed-function depth, lighting, tint and geometry. Only clip xy is
 cropped; the original camera projection stays in U1. Native/base

@@ -7,7 +7,7 @@
 #include "MobileGlslPolicy.h"
 #include "RtScene.h"
 #include "../gfx/GpuTier.h"
-#include "Shaders.h"
+#include "engine/render/shaders/generated/lit.h"
 #include "shaders/generated/scene_flat.h"
 #include <algorithm>
 #include <chrono>
@@ -70,7 +70,7 @@ bool Renderer3D::init(gfx::Device& dev) {
     bool initialized = false;
     try {
         initialized = [&]() -> bool {
-            gfx::ShaderDesc ls; ls.glslVertex = shaders::kLitVS; ls.glslFragment = shaders::kLitFS; ls.msl = shaders::kLitMSL;
+            gfx::ShaderDesc ls; ls.glslVertex = lit::whole::kVertex; ls.glslFragment = lit::whole::kFragment; ls.msl = lit::whole::kMetal;
             // Explicit read-only water inspection; no scene/material mutation.
             const char* diagnostic=std::getenv("NEMI_NEREID_DIAGNOSTIC");
             const int diagnosticMode=diagnostic && std::string(diagnostic)=="depth"?1:
@@ -81,7 +81,8 @@ bool Renderer3D::init(gfx::Device& dev) {
                 diagnostic && std::string(diagnostic)=="flow"?6:0;
             std::string diagnosticGlsl,diagnosticMsl;
             if(diagnosticMode){
-                const auto prefix="#define NEMI_NEREID_DIAGNOSTIC "+std::to_string(diagnosticMode)+"\n";
+                static constexpr const char* kShown[]={"DEPTH","COEFFICIENTS","BASECOLOR","TRANSMISSION","COVERAGE","FLOW"};
+                const auto prefix=std::string("#define NEMI_NEREID_SHOW_")+kShown[diagnosticMode-1]+" 1\n";
                 diagnosticGlsl=prefix+ls.glslFragment;diagnosticMsl=prefix+ls.msl;
                 ls.glslFragment=diagnosticGlsl.c_str();ls.msl=diagnosticMsl.c_str();
             }

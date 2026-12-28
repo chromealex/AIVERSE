@@ -1,5 +1,5 @@
 // Opt-in EGL test. Build with C++20, the repository include root, EGL and GLESv3.
-// An optional argument supplies a previously exported production kLitFS body.
+// An optional argument supplies a previously exported fragment text of lit.fdg.
 // --profile: synchronized fragment-only timing at 1200x540; no scene capture or FPS claim.
 // --wave-lod / --optics-lod / --combined-lod: fixed-time image comparisons.
 // Add -profile to also time both variants.
@@ -9,7 +9,7 @@
 // --variant-profile: GPU throughput of the mobile variants (back-to-back full-coverage draws at 1200x540,
 //   one glFinish per batch, interleaved rounds); indicative synthetic ms per draw, not FPS.
 #include "engine/gfx/ColorSpace.h"
-#include "engine/render/Shaders.h"
+#include "engine/render/shaders/generated/lit.h"
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 #include <algorithm>
@@ -28,20 +28,21 @@ namespace {
 int width=256, height=144;
 using Vec=std::array<float,4>;
 using Image=std::vector<unsigned char>;
-using namespace nemi::render::shaders;
+using nemi::render::lit::whole::kVertex;
+const std::string kFragment=nemi::render::lit::whole::kFragment;
 void require(bool ok, const char* message) {
     if (!ok) { std::fprintf(stderr,"FAIL: %s\n",message); std::exit(1); }
 }
 
 GLuint program(bool hdr, bool mobile, bool hardware, const std::string& fragment,bool waveLod=false,bool opticsLod=false,
                bool disableReuse=false,bool probeReuse=false,bool disableWakeBudget=false,bool disableFoamLod=false,bool disableRippleLod=false,
-               bool lite=false,int diagnostic=0) {
+               bool lite=false,bool basecolor=false) {
     const std::string prefix=std::string("#version 300 es\nprecision highp float;\nprecision highp int;\n")+
         (hardware ? "#define NEMI_HW_SHADOW 1\n" : "")+nemi::gfx::colorShaderPrefix(false,hdr);
     GLuint p=glCreateProgram();
     for (auto type : {GL_VERTEX_SHADER,GL_FRAGMENT_SHADER}) {
         GLuint shader=glCreateShader(type);
-        const auto source=prefix+(type==GL_VERTEX_SHADER ? std::string(kLitVS) :
+        const auto source=prefix+(type==GL_VERTEX_SHADER ? std::string(kVertex) :
             std::string(mobile ? "#define NEMI_MOBILE_SINGLE_COMPARE 1\n" : "")+
             (waveLod ? "#define NEMI_NEREID_WAVE_LOD 1\n" : "")+
             (opticsLod ? "#define NEMI_NEREID_OPTICS_LOD 1\n" : "")+
@@ -51,7 +52,7 @@ GLuint program(bool hdr, bool mobile, bool hardware, const std::string& fragment
             (disableFoamLod ? "#define NEMI_NEREID_FOAM_LOD_DISABLED 1\n" : "")+
             (disableRippleLod ? "#define NEMI_NEREID_RIPPLE_LOD_DISABLED 1\n" : "")+
             (lite ? "#define NEMI_NEREID_MOBILE_LITE 1\n" : "")+
-            (diagnostic ? "#define NEMI_NEREID_DIAGNOSTIC "+std::to_string(diagnostic)+"\n" : std::string())+fragment);
+            (basecolor ? "#define NEMI_NEREID_SHOW_BASECOLOR 1\n" : "")+fragment);
         const char* code=source.c_str();
         glShaderSource(shader,1,&code,nullptr);
         glCompileShader(shader);
@@ -252,7 +253,7 @@ int main(int argc,char** argv) {
     const bool lodProfile=option=="--wave-lod-profile"||option=="--optics-lod-profile"||option=="--combined-lod-profile";
     const bool lod=waveLod||opticsLod;
     if (profile||lodProfile||variantProfile) { width=1200; height=540; }
-    std::string reference=kLitFS;
+    std::string reference=kFragment;
     if (argc==2 && !profile && !lod && !refractionReuse && !wakeBudget && !foamLod && !rippleLod && !mobileLite && !variantProfile) {
         std::ifstream input(argv[1]);
         reference.assign(std::istreambuf_iterator<char>(input),{});
@@ -288,13 +289,13 @@ int main(int argc,char** argv) {
         GLuint vbo=0, textures[7]={};
         inputs(true,vbo,textures,true,true);
         struct Variant { const char* name; GLuint program; int mode; };
-        const GLuint mobile=program(false,true,true,kLitFS);
-        const GLuint lite=program(false,true,true,kLitFS,false,false,false,false,false,false,false,true);
-        const GLuint liteWave=program(false,true,true,kLitFS,true,false,false,false,false,false,false,true);
-        const GLuint liteOptics=program(false,true,true,kLitFS,false,true,false,false,false,false,false,true);
-        const GLuint liteCombined=program(false,true,true,kLitFS,true,true,false,false,false,false,false,true);
-        const GLuint mobileCombined=program(false,true,true,kLitFS,true,true);
-        const GLuint basecolor=program(false,true,true,kLitFS,false,false,false,false,false,false,false,false,2);
+        const GLuint mobile=program(false,true,true,kFragment);
+        const GLuint lite=program(false,true,true,kFragment,false,false,false,false,false,false,false,true);
+        const GLuint liteWave=program(false,true,true,kFragment,true,false,false,false,false,false,false,true);
+        const GLuint liteOptics=program(false,true,true,kFragment,false,true,false,false,false,false,false,true);
+        const GLuint liteCombined=program(false,true,true,kFragment,true,true,false,false,false,false,false,true);
+        const GLuint mobileCombined=program(false,true,true,kFragment,true,true);
+        const GLuint basecolor=program(false,true,true,kFragment,false,false,false,false,false,false,false,false,true);
         for (float scale : {1.f,16.f}) for (int mode : {0,1,4}) {
             const float cameraHeight=scale==1.f?8.f:60.f;
             const std::vector<Variant> variants={{"fill",mobile,-1},{"mobile",mobile,mode},{"lite",lite,mode},
@@ -329,13 +330,13 @@ int main(int argc,char** argv) {
         GLuint vbo=0, textures[7]={};
         inputs(hardware,vbo,textures,opticsLod||refractionReuse||wakeBudget||foamLod||rippleLod,refractionReuse||wakeBudget||foamLod||rippleLod);
         auto before=profile ? 0u : program(hdr,argc==2,hardware,reference,false,refractionReuse||wakeBudget||foamLod||rippleLod,refractionReuse,false,wakeBudget,foamLod,rippleLod);
-        auto after=program(hdr,true,hardware,kLitFS,waveLod,opticsLod||refractionReuse||wakeBudget||foamLod||rippleLod);
+        auto after=program(hdr,true,hardware,kFragment,waveLod,opticsLod||refractionReuse||wakeBudget||foamLod||rippleLod);
         if (mobileLite) {
             // Every eligible packet: still/drifting water with optics, ripples and wakes, both reflection
             // planes, near and far (LOD-marked) footprints, all four LOD program variants.
             for(bool wave:{false,true})for(bool optics:{false,true}){
-                const GLuint mobile=program(hdr,true,hardware,kLitFS,wave,optics);
-                const GLuint lite=program(hdr,true,hardware,kLitFS,wave,optics,false,false,false,false,false,true);
+                const GLuint mobile=program(hdr,true,hardware,kFragment,wave,optics);
+                const GLuint lite=program(hdr,true,hardware,kFragment,wave,optics,false,false,false,false,false,true);
                 for(float tag:{-1.f,-1.25f,-2.f,-2.25f})for(float scale:{1.f,16.f,64.f})for(int mode:{0,1,4})
                     for(float time:{0.f,1.5f,4.5f}){
                         const float cameraHeight=scale==1.f?8.f:200.f;
@@ -399,7 +400,7 @@ int main(int argc,char** argv) {
                                 hardware,hdr,tag,scale,detail,mode,peak,double(sum)/a.size());
                 }
         } else if (refractionReuse) {
-            auto probe=program(hdr,true,hardware,kLitFS,false,true,false,true);
+            auto probe=program(hdr,true,hardware,kFragment,false,true,false,true);
             for(float tag:{-1.f,-1.25f})for(float scale:{1.f,8.f,12.f,16.f,64.f})
                 for(bool flip:{false,true})for(int mode:{1,3}){
                     const float cameraHeight=scale==1.f?8.f:200.f;
