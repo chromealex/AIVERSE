@@ -415,6 +415,12 @@ void nemi_editor_fdg_picture_flatten(fl_arr_u8 px, Color on);
 void nemi_editor_fdg_picture_blit(fl_arr_u8 to, int32_t w, int32_t h, fl_arr_u8 from, int32_t from_w, int32_t from_h, int32_t x, int32_t y, float opacity);
 void nemi_editor_fdg_picture_fill(fl_arr_u8 px, int32_t w, int32_t h, int32_t x, int32_t y, int32_t fill_w, int32_t fill_h, Color c);
 void nemi_editor_fdg_picture_mask(fl_arr_u8 px, int32_t w, int32_t h, int32_t shape, float radius);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_icon_mark(int32_t size);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_icon_page(int32_t size);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_icon_halo(fl_arr_u8 art, int32_t size, int32_t step);
 void nemi_editor_fdg_picture_quad(fl_arr_u8 to, int32_t w, int32_t h, fl_arr_u8 from, int32_t from_w, int32_t from_h, Quad q);
 void nemi_editor_fdg_picture_letters(fl_arr_u8 px, int32_t w, int32_t h, int32_t x, int32_t y, fl_str text, Color c, int32_t scale);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */

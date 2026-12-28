@@ -1,6 +1,8 @@
 // Pictures of icons (apps/editor/fledge/Pictures.h). The recorded result is that of the C++ that the Fledge code took the place of:
 // it must not change with the platform.
 #include "tools/branding/BrandImage.h"
+#include "tools/branding/Icons.h"
+#include "tools/branding/ProjectIcon.h"
 #include <cstdio>
 using namespace nemi::branding;
 
@@ -48,6 +50,16 @@ int main() {
     }
     bool good = hash == 0x57ba72b7u;
     if (!good) std::printf("the pictures differ: %08x\n", hash);
+    // The icons of the engine and of a project, with the numbers of the C++ before.
+    hash = 2166136261u;
+    for (int size : {16, 33, 64}) add(defaultIcon(size).rgba);
+    add(projectDocumentIcon(48).rgba);
+    const Image logo = picture(40, 30);
+    add(projectDocumentIcon(64, &logo).rgba);
+    if (hash != 0x8095f3a9u) {
+        std::printf("the icons differ: %08x\n", hash);
+        good = false;
+    }
     // The curves of these come from the C library, so only what is far from their edge is the same everywhere.
     for (auto* mask : {maskCircle, maskSquircle}) {
         Image a = makeImage(64, 64, {1, 1, 1, 1});

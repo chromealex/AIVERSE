@@ -7,6 +7,7 @@ Code: `apps`, Studio, MCP, Lua and `services`. Rules: [Fledge in the engine](../
 | Links in files of models that move or are replaced: GLB, OBJ, MTL, XML; the order of names | `apps/editor/fledge/resource_repair.fdg` | C++ of `apps/studio-native/{StudioModelRepairBytes,StudioTextResourceRepair,StudioAssetReferences}.h` |
 | Pages and outlines of texture atlases, for `tools/atlas` | `apps/editor/fledge/atlas_pack.fdg`, `atlas_mesh.fdg` | C++ of `tools/atlas/{AtlasPacker,AtlasMesh}.cpp` |
 | Pictures of icons and launch screens: size, masks, turned pictures, letters, `.ico` and `.icns` | `apps/editor/fledge/pictures.fdg` | C++ of `tools/branding/BrandImage.cpp` |
+| The mark of Nemi, the page of a project file with its band and the soft edge of a logo | `apps/editor/fledge/icon_art.fdg` | C++ of `tools/branding/{Icons,ProjectIcon}.cpp` |
 | Pictures of UI kits: designs from a seed, controls, resources, painted sheets, dyes | `apps/editor/fledge/ui_tiles.fdg`, `ui_icons.fdg`, `ui_art.fdg` | C++ of `tools/art2d/{UiSprites,UiPaint,UiControls}.cpp` |
 | Ground of a map in Studio: heights, borders of regions, the top of models | `apps/editor/fledge/ground.fdg` | C++ of `apps/studio-native/{StudioTerrainGeometry,StudioRegionBorders}.h`, `apps/editor/core/TerrainTileSurface.h` |
 | Plants from photos: cutout, normal map, crossed cards, closed flower head | `apps/editor/fledge/plant.fdg` | C++ of `tools/terrain/PhotoFoliage.cpp` |

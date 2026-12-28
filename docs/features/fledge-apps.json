@@ -3,6 +3,9 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "apps/editor/fledge/icon_art.fdg",
+    "tools/branding/ProjectIcon.cpp",
+    "tools/branding/Icons.cpp",
     "apps/client/MinimapPlanet.cpp",
     "engine/fledge/PlanetMap.cpp",
     "engine/fledge/PlanetMap.h",

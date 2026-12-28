@@ -5,6 +5,7 @@ use atlas_pack
 use cells as layers
 use ground
 use handles
+use icon_art
 use picking
 use pictures
 use plant
@@ -112,6 +113,18 @@ use ui_tiles
 
 @export(nemi_editor_fdg_picture_mask) fn picture_mask(px: [u8], w, h, shape: int, radius: f32) {
 	pictures.mask(pictures.Picture { w: w, h: h, px: px }, shape, radius)
+}
+
+@export(nemi_editor_fdg_icon_mark) fn icon_mark(size: int) -> [u8] {
+	return icon_art.mark(size)
+}
+
+@export(nemi_editor_fdg_icon_page) fn icon_page(size: int) -> [u8] {
+	return icon_art.page(size)
+}
+
+@export(nemi_editor_fdg_icon_halo) fn icon_halo(art: [u8], size, step: int) -> [u8] {
+	return icon_art.halo(art, size, step)
 }
 
 @export(nemi_editor_fdg_picture_quad) fn picture_quad(to: [u8], w, h: int, from: [u8], from_w, from_h: int, q: pictures.Quad) {

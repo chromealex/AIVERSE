@@ -41,6 +41,11 @@ void maskPicture(Canvas to, PictureMask shape, float radius);
 void drawPicture(Canvas to, Pixels from, const TurnedPicture& place);
 void drawLetters(Canvas to, int x, int y, std::string_view text, Paint paint, int scale);
 
+// Square pictures of size x size (icon_art.fdg).
+std::vector<uint8_t> markPicture(int size);       // the dark mark with the orange diamond on white
+std::vector<uint8_t> pagePicture(int size);       // paper with a folded corner and an orange band
+std::vector<uint8_t> haloPicture(std::span<const uint8_t> art, int size, int step); // a soft edge around `art`
+
 std::string iconBitmap(Pixels from);              // a part of an .ico file
 std::string iconRuns(std::span<const uint8_t> px); // the colours of a part "is32" or "il32" of an .icns file
 // Files of parts. `sizes`: width and height of each. `names`: four letters each.
