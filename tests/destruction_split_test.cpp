@@ -1,6 +1,7 @@
 // SHATTER D5: runtime Voronoi split (CPU reference of the GPU twin) and split pieces in the tick.
 #include "engine/destruction/Preview.h"
 #include "tests/AlwaysCheck.h"
+#include <climits>
 #include <iostream>
 #include <memory>
 #include <numeric>
@@ -26,9 +27,20 @@ static void reference() {
         else NEMI_TEST_CHECK(c[1] == 0xffffffffu && c[4] == 0);
     }
     NEMI_TEST_CHECK(total == 512);
-    for (std::uint32_t k = 0; k < 8; ++k)
-        for (std::uint32_t j = 0; j < 8; ++j)
-            for (std::uint32_t i = 0; i < 8; ++i) NEMI_TEST_CHECK(r.labels[(k * 8 + j) * 8 + i] == ds::splitNearest(in, i, j, k));
+    for (std::uint32_t n = 0; n < 512; ++n) {  // each sample belongs to the nearest site, the lowest of equal ones
+        const int at[3] = {int(n % 8) * 32 + 16, int(n / 8 % 8) * 32 + 16, int(n / 64) * 32 + 16};
+        std::uint32_t best = 0;
+        int nearest = INT_MAX;
+        for (std::uint32_t s = 0; s < 5; ++s) {
+            int d = 0;
+            for (int a = 0; a < 3; ++a) {
+                const int t = (at[a] - in.sites[s][a]) * in.weight[a] / 16;
+                d += t * t;
+            }
+            if (d < nearest) nearest = d, best = s;
+        }
+        NEMI_TEST_CHECK(r.labels[n] == best);
+    }
     // Contacts: only a < b, and the faces between different labels add up to the count of differing neighbour pairs.
     std::uint32_t faces = 0, expected = 0;
     for (std::uint32_t a = 0; a < 5; ++a)

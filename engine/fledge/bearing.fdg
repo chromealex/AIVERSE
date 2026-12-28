@@ -1,0 +1,265 @@
+// What breaks a structure (engine/destruction/Load.h): blasts around a point, and weight that finds no way to the ground. Whole numbers
+// only, the same on every machine and on the GPU (engine/compute/shaders/area_damage.fdg, load_paths.fdg). Lengths in 1/256 m.
+
+const NONE: long = 0xffffffff
+const FAR = 1<<30
+const MOST_MASS = 1<<19
+const MOST_CHUNKS = 4096
+const MOST_ACROSS = 1<<16 // a chunk of 256 m for bending
+const CHUNK = 8 // low corner, armour, high corner, 1 if it stands
+const BLAST = 8 // middle, radius, strength
+
+fn _gap(at, low, high: long) -> long = max(max(low-at, at-high), 0)
+
+// What the blast at `q` does to the chunk at `c`: all of it where the point is in the box, nothing at the radius.
+fn hit(chunks: [int], c: int, blasts: [int], q: int) -> long {
+	if chunks[c+7]!=1 { return 0 }
+	let radius = long(blasts[q+3])
+	var square: long = 0
+	for a in 0..3 {
+		let gap = _gap(long(blasts[q+a]), long(chunks[c+a]), long(chunks[c+4+a]))
+		if gap>=radius { return 0 }
+		square += gap*gap
+	}
+	let whole = radius*radius
+	if square>=whole { return 0 }
+	// the GPU has 32 bits, so the squares lose their low bits here
+	var k = 0
+	while whole>>k>=65536 { k += 1 }
+	let weight = min(((whole-square)>>k)*65535/(whole>>k), 65535)
+	return max((long(blasts[q+4])*weight>>16)-(long(chunks[c+3])&0xffffffff), 0)
+}
+
+// What all blasts together do to each chunk.
+fn hits(chunks, blasts: [int]) -> [u32] {
+	let out: [u32] = map(range(0, len(chunks)/CHUNK), i => 0)
+	for i in 0..len(out) {
+		var sum: long = 0
+		for q in 0..len(blasts)/BLAST { sum = min(sum+hit(chunks, CHUNK*i, blasts, BLAST*q), 0xffffffff) }
+		out[i] = sum
+	}
+	return out
+}
+
+// Chunks and what they touch: the neighbours of `i` are beside[first[i]..first[i+1]], in order, and `i` is among theirs. `height` has the bottom of each, or is
+// empty: then all neighbours carry each other. `box` has two corners of each, or is empty: then nothing bends.
+struct Graph {
+	mass, anchor, first, beside, height: [u32]
+	box: [int]
+}
+
+// `level` counts the steps to an anchor, `parent` is the first support, `load` the weight that a chunk hands on.
+struct Loads {
+	level, parent, load: [u32]
+}
+
+fn sound(g: Graph) -> bool {
+	let n = len(g.mass)
+	if n>MOST_CHUNKS||len(g.anchor)!=n||len(g.first)!=n+1||g.first[0]!=0||int(g.first[n])!=len(g.beside) { return false }
+	if len(g.height)!=0&&len(g.height)!=n||len(g.box)!=0&&len(g.box)!=6*n { return false }
+	for i in 0..len(g.box)/6 {
+		for a in 0..3 {
+			let low = long(g.box[6*i+a])
+			let high = long(g.box[6*i+a+3])
+			if low>high||low<-FAR||high>FAR||high-low>MOST_ACROSS { return false }
+		}
+	}
+	for i in 0..n {
+		if g.mass[i]>MOST_MASS||g.first[i]>g.first[i+1]||int(g.first[i+1])>len(g.beside) { return false }
+		for e in int(g.first[i])..int(g.first[i+1]) {
+			let j = int(g.beside[e])
+			if j>=n||j==i||e>int(g.first[i])&&j<=int(g.beside[e-1]) { return false }
+		}
+	}
+	// who touches whom is mutual
+	for i in 0..n {
+		for e in int(g.first[i])..int(g.first[i+1]) {
+			if !_beside(g, int(g.beside[e]), i) { return false }
+		}
+	}
+	return true
+}
+
+fn _beside(g: Graph, i, j: int) -> bool {
+	var low = int(g.first[i])
+	var high = int(g.first[i+1])
+	while low<high {
+		let middle = (low+high)/2
+		if int(g.beside[middle])<j { low = middle+1 } else { high = middle }
+	}
+	return low<int(g.first[i+1])&&int(g.beside[low])==j
+}
+
+// Whether `j` carries a part of `i`. Without heights: it is one step nearer to an anchor. With heights: it has one at all and stands
+// lower, so a slab lies on the column under it and never hangs from the one above.
+fn carries(g: Graph, level: [u32], j, i: int) -> bool {
+	if level[i]==NONE||level[i]==0||level[j]==NONE { return false }
+	return len(g.height)==0 ? level[j]+1==level[i] : g.height[j]<g.height[i]
+}
+
+fn _supports(g: Graph, level: [u32], i: int) -> int {
+	var many = 0
+	for e in int(g.first[i])..int(g.first[i+1]) {
+		if carries(g, level, int(g.beside[e]), i) { many += 1 }
+	}
+	return many
+}
+
+// The part of the load of `i` that `j` takes: all supports the same, the first one the rest as well.
+fn share(g: Graph, l: Loads, i, j: int) -> long {
+	if !carries(g, l.level, j, i) { return 0 }
+	let each = l.load[i]/long(_supports(g, l.level, i))
+	return j==int(l.parent[i]) ? l.load[i]-each*long(_supports(g, l.level, i)-1) : each
+}
+
+// The parts of all neighbours at once, one for each entry of `beside`; `carrying` gets 1 for those that carry.
+fn shares(g: Graph, l: Loads, carrying: [u8]) -> [u32] {
+	let out: [u32] = map(range(0, len(g.beside)), i => 0)
+	for i in 0..len(g.mass) {
+		let many = _supports(g, l.level, i)
+		if many==0 { continue }
+		let each = l.load[i]/long(many)
+		for e in int(g.first[i])..int(g.first[i+1]) {
+			let j = int(g.beside[e])
+			if !carries(g, l.level, j, i) { continue }
+			carrying[e] = 1
+			out[e] = j==int(l.parent[i]) ? l.load[i]-each*long(many-1) : each
+		}
+	}
+	return out
+}
+
+// `shared`: a chunk rests on all its supports and not only on the first.
+fn loads(g: Graph, shared: bool) -> Loads {
+	let n = len(g.mass)
+	let upright = len(g.height)!=0
+	let level: [u32] = map(range(0, n), i => g.anchor[i]!=0 ? 0 : NONE)
+	let parent: [u32] = map(range(0, n), i => NONE)
+	let load = copy(g.mass)
+	// round by round from the anchors; with heights a chunk is lifted again when one of its supports is, so its level
+	// ends as the longest way down and is above those of all its supports
+	var fresh: [int] = []
+	for i in 0..n {
+		if level[i]==0 { push(fresh, i) }
+	}
+	var deep = 0
+	while len(fresh)>0 {
+		let next: [int] = []
+		for j in fresh {
+			for e in int(g.first[j])..int(g.first[j+1]) {
+				let i = int(g.beside[e])
+				if g.anchor[i]!=0||level[i]==deep+1 { continue }
+				if upright ? g.height[j]<g.height[i] : level[i]==NONE {
+					level[i] = deep+1
+					push(next, i)
+				}
+			}
+		}
+		if len(next)>0 { deep += 1 }
+		fresh = next
+	}
+	let order: [[int]] = map(range(0, deep+1), i => [])
+	for i in 0..n {
+		if level[i]==NONE||level[i]==0 { continue }
+		push(order[int(level[i])], i)
+		for e in int(g.first[i])..int(g.first[i+1]) {
+			if carries(g, level, int(g.beside[e]), i) {
+				parent[i] = g.beside[e]
+				break
+			}
+		}
+	}
+	for back in 0..deep {
+		for i in order[deep-back] {
+			let first = int(parent[i])
+			if !shared {
+				load[first] = load[first]+load[i]
+				continue
+			}
+			let many = _supports(g, level, i)
+			let each = load[i]/long(many)
+			load[first] = load[first]+(load[i]-each*long(many))
+			for e in int(g.first[i])..int(g.first[i+1]) {
+				let j = int(g.beside[e])
+				if carries(g, level, j, i) { load[j] = load[j]+each }
+			}
+		}
+	}
+	return Loads { level, parent, load }
+}
+
+const WAYS = 16
+
+// 16 directions on the ground, 4096 long.
+fn _ways() -> [int] {
+	return [4096, 0, 3784, 1567, 2896, 2896, 1567, 3784, 0, 4096, -1567, 3784, -2896, 2896, -3784, 1567, -4096, 0, -3784, -1567, -2896, -2896, -1567, -3784, 0, -4096, 1567, -3784, 2896, -2896, 3784, -1567]
+}
+
+struct Span {
+	from, to: long
+}
+
+// Where chunk `i` and chunk `j` lie on each other along the axis `a`, from the middle of `i` and twice as long; 0 wide if they only touch.
+fn _patch(g: Graph, i, j, a: int) -> Span {
+	let low = long(g.box[6*i+a])
+	let high = long(g.box[6*i+a+3])
+	let from = min(max(max(low, long(g.box[6*j+a])), low), high)
+	let to = min(max(min(high, long(g.box[6*j+a+3])), low), high)
+	return Span { from: 2*min(from, to)-low-high, to: 2*max(from, to)-low-high }
+}
+
+// How much the joints of each chunk bend, for each joint with a support. Nothing while the load stands over the supports. Beyond them the
+// load times the way to their outline goes into the joints, over the height of the chunk.
+fn bending(g: Graph, l: Loads) -> [u32] {
+	let n = len(g.mass)
+	let out: [u32] = map(range(0, n), i => 0)
+	if len(g.box)!=6*n { return out }
+	let ways = _ways()
+	let reach: [long] = array(WAYS, 0)
+	// the part that the supports of each chunk take, for all chunks once
+	let each: [u32] = map(range(0, n), i => l.level[i]==NONE||l.level[i]==0 ? 0 : l.load[i]/long(max(_supports(g, l.level, i), 1)))
+	for i in 0..n {
+		if l.level[i]==NONE||l.level[i]==0||l.load[i]==0 { continue }
+		// its own weight stands in the middle, what rests on it in the middle of where they touch
+		var x: long = 0
+		var z: long = 0
+		var many = 0
+		for e in int(g.first[i])..int(g.first[i+1]) {
+			let j = int(g.beside[e])
+			let below = carries(g, l.level, j, i)
+			if !below&&!carries(g, l.level, i, j) { continue }
+			let across = _patch(g, i, j, 0)
+			let along = _patch(g, i, j, 2)
+			if below {
+				for u in 0..WAYS {
+					let wx = long(ways[2*u])
+					let wz = long(ways[2*u+1])
+					let far = max(across.from*wx, across.to*wx)+max(along.from*wz, along.to*wz)
+					reach[u] = many==0 ? far : max(reach[u], far)
+				}
+				many += 1
+			} else {
+				let rest = i==int(l.parent[j]) ? l.load[j]-each[j]*long(_supports(g, l.level, j)-1) : each[j]
+				x += long(rest)*((across.from+across.to)>>1)
+				z += long(rest)*((along.from+along.to)>>1)
+			}
+		}
+		if many==0 { continue }
+		let load = long(l.load[i])
+		x = x/load
+		z = z/load
+		var beyond: long = 0
+		for u in 0..WAYS { beyond = max(beyond, x*long(ways[2*u])+z*long(ways[2*u+1])-reach[u]) }
+		let height = 2*max(1, long(g.box[6*i+4])-long(g.box[6*i+1]))
+		out[i] = min(load*(beyond/4096)/(long(many)*height), 0x7fffffff)
+	}
+	return out
+}
+
+test "a slab on two columns" {
+	let g = Graph { mass: [5, 5, 101], anchor: [1, 1, 0], first: [0, 1, 2, 4], beside: [2, 2, 0, 1], height: [0, 0, 10], box: [] }
+	assert sound(g)
+	let l = loads(g, true)
+	assert l.load[0]==56&&l.load[1]==55&&l.level[2]==1&&share(g, l, 2, 0)==51&&share(g, l, 2, 1)==50
+	assert loads(g, false).load[0]==106
+}

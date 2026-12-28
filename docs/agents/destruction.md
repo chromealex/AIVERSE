@@ -130,7 +130,7 @@ cosmetic debris never enters the hash.
   islands), `scatter` (m/s, horizontal spawn speed seeded by the body key), `tumble` (Q8 scale of the seeded spawn
   spin) and `topple` (Q14 rad per tick; `DebrisParams::shape[0]`). Toppling: a body supported by the ground or a
   standing chunk that is not lying on its broadest face turns about a horizontal axis until its thinnest local axis is
-  vertical, and only then may rest (`debrisTopple`, same expressions in the GPU twin `dTopple`; bit for bit on Vulkan
+  vertical, and only then may rest (`_topple` in `engine/fledge/rubble.fdg`, same expressions in the GPU twin `dTopple`; bit for bit on Vulkan
   and GLES). It stands in for the missing torque so slabs and panels do not end standing on edge. All default off;
   saved (old saves with debris settings fail to load). `renderHeadlessModelFrame` gained an explicit-camera overload
   (first-person and cinematic captures).
