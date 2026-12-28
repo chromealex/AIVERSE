@@ -1261,7 +1261,6 @@ add_library(nemi_audio STATIC
     engine/audio/AudioReverb.cpp
     engine/audio/AudioDecode.cpp
     engine/audio/Synth.cpp
-    engine/audio/contact/ModalShape.cpp
     engine/audio/propagation/SoundSpace.cpp
     engine/audio/propagation/SoundPropagation.cpp
     engine/audio/contact/ContactSound.cpp
@@ -8281,10 +8280,12 @@ if(NEMI_BUILD_TESTS)
     set_tests_properties(physis_snowpack PROPERTIES LABELS "PHYSIS;PERSISTENCE;TerraWeave;MACRO")
     add_executable(nemi_physis_snowpack_model_test tests/physis_snowpack_model_test.cpp)
     target_include_directories(nemi_physis_snowpack_model_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_physis_snowpack_model_test PRIVATE nemi_fledge)
     add_test(NAME physis_snowpack_model COMMAND nemi_physis_snowpack_model_test)
     set_tests_properties(physis_snowpack_model PROPERTIES LABELS "PHYSIS;MACRO")
     add_executable(nemi_physis_area_snowpack_test tests/physis_area_snowpack_test.cpp)
     target_include_directories(nemi_physis_area_snowpack_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_physis_area_snowpack_test PRIVATE nemi_fledge)
     add_test(NAME physis_area_snowpack COMMAND nemi_physis_area_snowpack_test)
     set_tests_properties(physis_area_snowpack PROPERTIES LABELS "PHYSIS;MACRO")
     # Link the actual shared canonical sphere topology without a genre host.
@@ -8299,6 +8300,7 @@ if(NEMI_BUILD_TESTS)
     set_tests_properties(terraweave_snow_lattice PROPERTIES LABELS "TerraWeave;MACRO")
     add_executable(nemi_physis_snow_contact_model_test tests/physis_snow_contact_model_test.cpp)
     target_include_directories(nemi_physis_snow_contact_model_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_physis_snow_contact_model_test PRIVATE nemi_fledge)
     add_test(NAME physis_snow_contact_model COMMAND nemi_physis_snow_contact_model_test)
     set_tests_properties(physis_snow_contact_model PROPERTIES LABELS "PHYSIS;TerraWeave;MACRO")
     add_executable(nemi_physis_snow_contacts_test tests/physis_snow_contacts_test.cpp
@@ -8308,6 +8310,7 @@ if(NEMI_BUILD_TESTS)
     set_tests_properties(physis_snow_contacts PROPERTIES LABELS "PHYSIS;PERSISTENCE;TerraWeave;MACRO")
     add_executable(nemi_physis_snow_native_policy_test tests/physis_snow_native_policy_test.cpp)
     target_include_directories(nemi_physis_snow_native_policy_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_physis_snow_native_policy_test PRIVATE nemi_fledge)
     add_test(NAME physis_snow_native_policy COMMAND nemi_physis_snow_native_policy_test)
     set_tests_properties(physis_snow_native_policy PROPERTIES LABELS "PHYSIS;TerraWeave;MACRO")
     add_executable(nemi_terraweave_snow_refinement_test tests/terraweave_snow_refinement_test.cpp)

@@ -1,4 +1,4 @@
-// Contact sound (docs/contact-sound.md): vibrations against theory, the blow, friction, the SIMD path, the bank and a physics scene.
+// Contact sound (docs/contact-sound.md): vibrations against theory, the blow, friction, the bank and a physics scene.
 #if NEMI_CONTACT_SOUND_SCENE
 #include "engine/audio/contact/PhysicsSound.h"
 #endif
@@ -10,7 +10,6 @@
 #include <cstdio>
 #include <cstring>
 #include <numbers>
-#include <random>
 using namespace nemi;
 using namespace nemi::audio;
 using namespace nemi::audio::contact;
@@ -95,28 +94,6 @@ static void friction() {
     for (int i = 0; i < 40; ++i) f.render(x.data(), 4800);
     CHECK(f.level() < 1e-6f, "silent after a stop: %g", f.level());
 }
-static void parity() {
-    std::mt19937 rng(7);
-    std::uniform_real_distribution<float> u(-1, 1);
-    for (int n = 0; n < 200; ++n) {
-        std::vector<double> a(size_t(n) + 1), b(a.size()), c, d;
-        for (size_t i = 0; i < a.size(); ++i) { a[i] = double(u(rng)) * 1.1; b[i] = double(u(rng)) / 3; }
-        c = d = a;
-        const double x = dot(a.data() + 1, b.data(), n, simd::SimdBackend::Scalar), y = dot(a.data() + 1, b.data(), n);
-        add(c.data() + 1, .7, b.data(), n, simd::SimdBackend::Scalar); add(d.data() + 1, .7, b.data(), n);
-        CHECK(!std::memcmp(&x, &y, sizeof x) && c == d, "length %d differs", n);
-    }
-    for (int round = 0; round < 500; ++round) {
-        alignas(16) float c[kPadded], s[kPadded], g[kPadded], o[kPadded], x[kPadded], y[kPadded], x2[kPadded], y2[kPadded];
-        const int padded = 4 * (1 + round % (kPadded / 4));
-        for (int k = 0; k < kPadded; ++k) { const float r = .99f + .0099f * u(rng), w = 3 * u(rng); c[k] = r * std::cos(w); s[k] = r * std::sin(w); g[k] = u(rng); o[k] = u(rng); x[k] = x2[k] = u(rng); y[k] = y2[k] = u(rng); }
-        std::vector<float> f(1 + size_t(round) % 97), a(f.size(), .5f), b(a);
-        for (auto& v : f) v = u(rng);
-        resonatorBank(x, y, c, s, g, o, padded, f.data(), a.data(), int(f.size()), simd::SimdBackend::Scalar);
-        resonatorBank(x2, y2, c, s, g, o, padded, f.data(), b.data(), int(f.size()), simd::SimdBackend::Auto);
-        if (std::memcmp(a.data(), b.data(), a.size() * 4) || std::memcmp(x, x2, sizeof x) || std::memcmp(y, y2, sizeof y)) { CHECK(false, "round %d differs", round); return; }
-    }
-}
 static void bank() {
     AudioEngine e;
     AudioConfig cfg; cfg.openDevice = false; cfg.sampleRate = 48000;
@@ -177,7 +154,7 @@ static void scene() {
 #endif
 
 int main() {
-    vibrations(); blow(); friction(); parity(); bank();
+    vibrations(); blow(); friction(); bank();
 #if NEMI_CONTACT_SOUND_SCENE
     scene();
 #endif

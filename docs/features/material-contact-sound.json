@@ -20,7 +20,6 @@
     "docs/features/material-contact-sound.json",
     "engine/audio/contact/ContactSound.cpp",
     "engine/audio/contact/ContactSound.h",
-    "engine/audio/contact/ModalShape.cpp",
     "engine/audio/contact/ModalShape.h",
     "engine/audio/contact/PhysicsSound.cpp",
     "engine/audio/contact/PhysicsSound.h",
