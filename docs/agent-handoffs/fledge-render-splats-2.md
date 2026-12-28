@@ -13,9 +13,10 @@ Left in C++ until who calls them is in Fledge: `SplatProxyScene.h`, `SplatLightB
 
 Speed: docs/fledge/render.md, "Scans made of soft points".
 
-Checked on Linux, GCC, Release: `ctest -R "splat|fledge_splat"` passes, without the two tests on a GPU, which only compile, and `splat_ops`, which starts
+Checked on Linux, GCC, Release: `ctest -R "splat|fledge_splat"` passes, also `splat_gpu_vulkan` and `splat_gpu_gles` (Mesa software drivers,
+`EGL_PLATFORM=surfaceless`), which compare the shaders with this reference, but not `splat_ops`, which starts
 the `nemimcp` binary.
 
-NOT RUN: the shaders against this reference on a GPU, a frame, Studio, the client, MSVC, macOS, iOS, Android, WebAssembly.
+NOT RUN: a real graphics card, a frame, Studio, the client, MSVC, macOS, iOS, Android, WebAssembly.
 
 Next: the rest of MACRO and STRATA.
