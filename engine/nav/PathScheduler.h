@@ -20,15 +20,92 @@
 #pragma once
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
+#include <queue>
 #include <tuple>
 #include <vector>
 #include "GridLinks.h"
 #include "GridPathfinding.h"
 
 namespace nemi::nav {
+
+inline uint32_t gridOctile(const NavGrid& g,uint32_t a,uint32_t b){
+    const uint32_t dx=uint32_t(std::abs(int(a%g.width)-int(b%g.width))),dy=uint32_t(std::abs(int(a/g.width)-int(b/g.width)));
+    return 10*std::max(dx,dy)+4*std::min(dx,dy);
+}
+
+// Resumable grid A* (NAV stage 2): the path of gridAStar by a search that runs `budget` expansions per
+// call, so a scheduler can spread queries over frames (PathScheduler.h). With
+// off-mesh links it adds the enabled link edges after the 8 steps and uses
+// the LinkHeuristic bound (octile without links). An expansion is one live
+// pop (the goal's included). The GPU twin is the AStar kernel of
+// GpuGridPathQueries.h.
+class GridAStarQuery {
+    using QE=std::tuple<uint32_t,uint32_t,uint32_t>;   // f, ~g, cell
+    const NavGrid* g_=nullptr;
+    const GridLinks* links_=nullptr;
+    std::function<bool(uint32_t)> allowed_;
+    uint32_t start_=0,goal_=0,expanded_=0;
+    bool done_=true;
+    std::vector<uint32_t> gs_,parent_,plink_;
+    std::priority_queue<QE,std::vector<QE>,std::greater<QE>> q_;
+    LinkHeuristic h_;
+    GridPath result_;
+    uint32_t h(uint32_t v)const{return h_(v,[&](uint32_t a,uint32_t b){return gridOctile(*g_,a,b);});}
+    void finish(){
+        done_=true;
+        if(gs_.empty()||gs_[goal_]==kGridInfinity)return;
+        result_.cost=gs_[goal_];
+        for(uint32_t c=goal_;c!=kGridInfinity;c=parent_[c]){
+            result_.cells.push_back(c);
+            if(links_)result_.viaLink.push_back(plink_[c]?links_->edge(plink_[c]-1).link+1:0);
+        }
+        std::reverse(result_.cells.begin(),result_.cells.end());
+        std::reverse(result_.viaLink.begin(),result_.viaLink.end());
+    }
+public:
+    void begin(const NavGrid& g,uint32_t start,uint32_t goal,const GridLinks* links=nullptr,std::function<bool(uint32_t)> allowed={}){
+        g_=&g;links_=links&&!links->empty()?links:nullptr;allowed_=std::move(allowed);start_=start;goal_=goal;
+        expanded_=0;done_=false;result_=GridPath{};q_=decltype(q_){};gs_.clear();parent_.clear();plink_.clear();
+        if(start>=g.cells()||goal>=g.cells()||!g.cost[start]||!g.cost[goal]||(allowed_&&(!allowed_(start)||!allowed_(goal)))){done_=true;return;}
+        h_.target(links_,goal,[&](uint32_t a,uint32_t b){return gridOctile(g,a,b);});
+        gs_.assign(g.cells(),kGridInfinity);parent_.assign(g.cells(),kGridInfinity);
+        if(links_)plink_.assign(g.cells(),0);
+        gs_[start]=0;q_.push({h(start),~0u,start});
+    }
+    // Runs up to `budget` expansions (decremented); true once finished.
+    bool step(uint32_t& budget){
+        while(!done_&&budget){
+            if(q_.empty()){finish();break;}
+            const auto [f,ng,u]=q_.top();q_.pop();
+            if(~ng!=gs_[u])continue;
+            --budget;++expanded_;
+            if(u==goal_){finish();break;}
+            for(int k=0;k<8;++k){
+                uint32_t c=0;const int32_t v=g_->step(u,k,c);
+                if(v<0||(allowed_&&!allowed_(uint32_t(v))))continue;
+                const uint32_t nd=gs_[u]+c;
+                if(nd<gs_[size_t(v)]){gs_[size_t(v)]=nd;parent_[size_t(v)]=u;if(links_)plink_[size_t(v)]=0;q_.push({nd+h(uint32_t(v)),~nd,uint32_t(v)});}
+            }
+            if(links_)links_->forOut(u,[&](uint32_t e){
+                const auto& l=links_->edge(e);
+                if(!links_->enabled(e)||!g_->cost[l.to]||(allowed_&&!allowed_(l.to)))return;
+                const uint32_t nd=linkSatAdd(gs_[u],l.cost);
+                if(nd<gs_[l.to]){gs_[l.to]=nd;parent_[l.to]=u;plink_[l.to]=e+1;q_.push({linkSatAdd(nd,h(l.to)),~nd,l.to});}
+            });
+        }
+        if(!done_&&q_.empty())finish();
+        return done_;
+    }
+    GridPath run(){uint32_t budget=~0u;step(budget);return result_;}
+    bool done()const{return done_;}
+    uint32_t expanded()const{return expanded_;}
+    const GridPath& result()const{return result_;}
+};
 
 enum class PathCacheMode : uint8_t { Off, Exact, Cost };
 

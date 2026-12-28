@@ -365,8 +365,14 @@ R"(S6_SunPlace sun_place(S5_Frame frame_1, vec3 place_1, vec3 n_1, bool flat_1) 
     vec2 uv_1 = ((p_1.xy * 0.5) + vec2(0.5));
     vec3 p_2 = vec3(uv_1.x, ((shadow_1.x > 0.5) ? (1.0 - uv_1.y) : uv_1.y), ((p_1.z * shadow_1.y) + shadow_1.z));
     bool outside_1 = (((((p_2.x <= 0.0) || (p_2.x >= 1.0)) || (p_2.y <= 0.0)) || (p_2.y >= 1.0)) || (p_2.z >= 1.0));
-    if ((((frame_1.quality.x < 2.0)) || (frame_1.quality.y < 0.5))) {
-        return S6_SunPlace(p_2.xy, p_2.z, outside_1, vec2(0.0), 1.0);
+    S6_SunPlace simple_1 = S6_SunPlace(p_2.xy, p_2.z, outside_1, vec2(0.0), 1.0);
+#if defined(NEMI_MOBILE_SINGLE_COMPARE)
+    {
+        return simple_1;
+    }
+#endif
+    if (((frame_1.quality.x < 2.0) || (frame_1.quality.y < 0.5))) {
+        return simple_1;
     }
     vec2 dx_1 = dFdx(p_2.xy);
     vec2 dy_1 = dFdy(p_2.xy);
@@ -375,20 +381,20 @@ R"(S6_SunPlace sun_place(S5_Frame frame_1, vec3 place_1, vec3 n_1, bool flat_1) 
     float det_1 = ((dx_1.x * dy_1.y) - (dx_1.y * dy_1.x));
     slope_var_1 = ((abs(det_1) > 1e-10) ? (vec2(((dy_1.y * zx_1) - (dx_1.y * zy_1)), ((dx_1.x * zy_1) - (dy_1.x * zx_1))) / vec2(det_1)) : vec2(0.0));
     if (flat_1) {
-        vec2 _e151 = plane_slope(frame_1, n_1);
-        slope_var_1 = _e151;
+        vec2 _e150 = plane_slope(frame_1, n_1);
+        slope_var_1 = _e150;
     }
-    float _e152 = depth_in_metre(frame_1);
-    float _e155 = uv_in_metre(frame_1);
-    float steepest_1 = ((2.0 * _e152) / max(_e155, 1e-6));
-    vec2 _e159 = slope_var_1;
-    float steep_1 = length(_e159);
+    float _e151 = depth_in_metre(frame_1);
+    float _e154 = uv_in_metre(frame_1);
+    float steepest_1 = ((2.0 * _e151) / max(_e154, 1e-6));
+    vec2 _e158 = slope_var_1;
+    float steep_1 = length(_e158);
     if ((steep_1 > steepest_1)) {
-        vec2 _e162 = slope_var_1;
-        slope_var_1 = (_e162 * (steepest_1 / steep_1));
+        vec2 _e161 = slope_var_1;
+        slope_var_1 = (_e161 * (steepest_1 / steep_1));
     }
-    vec2 _e167 = slope_var_1;
-    return S6_SunPlace(p_2.xy, p_2.z, outside_1, _e167, max(length(dx_1), length(dy_1)));
+    vec2 _e166 = slope_var_1;
+    return S6_SunPlace(p_2.xy, p_2.z, outside_1, _e166, max(length(dx_1), length(dy_1)));
 }
 
 )",
@@ -531,118 +537,124 @@ R"(float sun_light(S5_Frame frame_1, highp sampler2DShadow sun_map_1, S6_SunPlac
     if (((frame_1.quality.y < 0.5) || at_1.outside)) {
         return 1.0;
     }
+#if defined(NEMI_MOBILE_SINGLE_COMPARE)
+    {
+        float _e17 = sun_compare(sun_map_1, at_1.uv, at_1.depth);
+        return _e17;
+    }
+#endif
     if ((frame_1.quality.x < 0.9)) {
-        float _e21 = sun_depth(at_1.uv);
-        return step(at_1.depth, _e21);
+        float _e24 = sun_depth(at_1.uv);
+        return step(at_1.depth, _e24);
     }
     if ((frame_1.quality.x < 2.0)) {
-        float _e29 = sun_compare(sun_map_1, at_1.uv, at_1.depth);
-        return _e29;
+        float _e32 = sun_compare(sun_map_1, at_1.uv, at_1.depth);
+        return _e32;
     }
     r_1 = frame_1.quality.z;
     if ((frame_1.quality.x < 5.0)) {
         bool loop_init_1 = true;
         while(true) {
             if (!loop_init_1) {
-                int _e68 = i_1;
-                i_1 = (_e68 + 1);
+                int _e71 = i_1;
+                i_1 = (_e71 + 1);
             }
             loop_init_1 = false;
-            int _e42 = i_1;
-            if ((_e42 < 4)) {
+            int _e45 = i_1;
+            if ((_e45 < 4)) {
             } else {
                 break;
             }
             {
-                int _e44 = i_1;
-                int _e48 = i_1;
-                float _e56 = r_1;
-                vec2 o_2 = ((vec2(float((_e44 - 2 * (_e44 / 2))), float((_e48 / 2))) - vec2(0.5)) * _e56);
-                float _e58 = few_1;
-                float _e65 = sun_compare(sun_map_1, (at_1.uv + o_2), (at_1.depth + dot(at_1.slope, o_2)));
-                few_1 = (_e58 + _e65);
+                int _e47 = i_1;
+                int _e51 = i_1;
+                float _e59 = r_1;
+                vec2 o_2 = ((vec2(float((_e47 - 2 * (_e47 / 2))), float((_e51 / 2))) - vec2(0.5)) * _e59);
+                float _e61 = few_1;
+                float _e68 = sun_compare(sun_map_1, (at_1.uv + o_2), (at_1.depth + dot(at_1.slope, o_2)));
+                few_1 = (_e61 + _e68);
             }
         }
-        float _e70 = few_1;
-        return (_e70 * 0.25);
+        float _e73 = few_1;
+        return (_e73 * 0.25);
     }
     float texel_1 = frame_1.shadow.w;
     if ((frame_1.quality.y > 1.5)) {
         bool large_1 = (flat_1 && (at_1.footprint < texel_1));
-        float _e82 = r_1;
-        float search_1 = min(_e82, (texel_1 * 6.0));
+        float _e85 = r_1;
+        float search_1 = min(_e85, (texel_1 * 6.0));
         bool loop_init_2 = true;
         while(true) {
             if (!loop_init_2) {
-                int _e153 = i_2;
-                i_2 = (_e153 + 1);
+                int _e156 = i_2;
+                i_2 = (_e156 + 1);
             }
             loop_init_2 = false;
-            int _e92 = i_2;
-            if ((_e92 < 16)) {
+            int _e95 = i_2;
+            if ((_e95 < 16)) {
             } else {
                 break;
             }
             {
                 o_1 = vec2(0.0);
-                int _e97 = i_2;
-                if ((_e97 >= 0)) {
-                    int _e100 = i_2;
-                    vec2 _e101 = disk(_e100);
-                    o_1 = (_e101 * search_1);
+                int _e100 = i_2;
+                if ((_e100 >= 0)) {
+                    int _e103 = i_2;
+                    vec2 _e104 = disk(_e103);
+                    o_1 = (_e104 * search_1);
                 }
                 if (large_1) {
-                    vec2 _e103 = found_1;
-                    vec2 _e105 = o_1;
-                    vec2 _e109 = o_1;
-                    vec2 _e113 = before_surface((at_1.uv + _e105), (at_1.depth + dot(at_1.slope, _e109)), at_1.slope);
-                    found_1 = (_e103 + _e113);
+                    vec2 _e106 = found_1;
+                    vec2 _e108 = o_1;
+                    vec2 _e112 = o_1;
+                    vec2 _e116 = before_surface((at_1.uv + _e108), (at_1.depth + dot(at_1.slope, _e112)), at_1.slope);
+                    found_1 = (_e106 + _e116);
                 } else {
-                    vec2 _e116 = o_1;
-                    tap_1 = (at_1.uv + _e116);
+                    vec2 _e119 = o_1;
+                    tap_1 = (at_1.uv + _e119);
                     if (flat_1) {
-                        vec2 _e119 = tap_1;
-                        tap_1 = clamp(((floor((_e119 / vec2(texel_1))) + vec2(0.5)) * texel_1), vec2((0.5 * texel_1)), vec2((1.0 - (0.5 * texel_1))));
+                        vec2 _e122 = tap_1;
+                        tap_1 = clamp(((floor((_e122 / vec2(texel_1))) + vec2(0.5)) * texel_1), vec2((0.5 * texel_1)), vec2((1.0 - (0.5 * texel_1))));
                     }
-                    vec2 _e138 = tap_1;
-                    vec2 _e143 = tap_1;
-                    float _e144 = sun_depth(_e143);
-                    float gap_1 = ((at_1.depth + dot(at_1.slope, (_e138 - at_1.uv))) - _e144);
+                    vec2 _e141 = tap_1;
+                    vec2 _e146 = tap_1;
+                    float _e147 = sun_depth(_e146);
+                    float gap_1 = ((at_1.depth + dot(at_1.slope, (_e141 - at_1.uv))) - _e147);
                     if ((gap_1 > 1e-6)) {
-                        vec2 _e148 = found_1;
-                        found_1 = (_e148 + vec2(gap_1, 1.0));
+                        vec2 _e151 = found_1;
+                        found_1 = (_e151 + vec2(gap_1, 1.0));
                     }
                 }
             }
         }
-        float _e156 = found_1.y;
-        if (((_e156 == 0.0) && (soft_1 <= 0.0))) {
+        float _e159 = found_1.y;
+        if (((_e159 == 0.0) && (soft_1 <= 0.0))) {
             if (flat_1) {
-                float _e165 = plane_compare(sun_map_1, at_1.uv, at_1.depth, at_1.slope);
-                return _e165;
+                float _e168 = plane_compare(sun_map_1, at_1.uv, at_1.depth, at_1.slope);
+                return _e168;
             }
             return 1.0;
         }
-        float _e168 = found_1.x;
-        float _e170 = found_1.y;
-        float _e174 = depth_in_metre(frame_1);
-        float _e180 = uv_in_metre(frame_1);
-        float half_shade_1 = ((((_e168 / max(_e170, 1.0)) / max(_e174, 1e-6)) * 0.05) * _e180);
-        float _e182 = r_1;
-        float _e188 = r_1;
-        r_1 = min(clamp(half_shade_1, min(_e182, (texel_1 * (large_1 ? 1.5 : 0.5))), _e188), search_1);
-        float _e196 = r_1;
-        if ((((flat_1 && !(large_1)) && (soft_1 <= 0.0)) && (_e196 <= texel_1))) {
-            float _e202 = plane_compare(sun_map_1, at_1.uv, at_1.depth, at_1.slope);
-            return _e202;
+        float _e171 = found_1.x;
+        float _e173 = found_1.y;
+        float _e177 = depth_in_metre(frame_1);
+        float _e183 = uv_in_metre(frame_1);
+        float half_shade_1 = ((((_e171 / max(_e173, 1.0)) / max(_e177, 1e-6)) * 0.05) * _e183);
+        float _e185 = r_1;
+        float _e191 = r_1;
+        r_1 = min(clamp(half_shade_1, min(_e185, (texel_1 * (large_1 ? 1.5 : 0.5))), _e191), search_1);
+        float _e199 = r_1;
+        if ((((flat_1 && !(large_1)) && (soft_1 <= 0.0)) && (_e199 <= texel_1))) {
+            float _e205 = plane_compare(sun_map_1, at_1.uv, at_1.depth, at_1.slope);
+            return _e205;
         }
     }
     if ((soft_1 > 0.0)) {
-        float _e208 = uv_in_metre(frame_1);
-        float inside_1 = (clamp(soft_1, 0.0, 1.0) * _e208);
-        float _e210 = r_1;
-        float _e211 = r_1;
-        r_1 = sqrt(((_e210 * _e211) + (inside_1 * inside_1)));
+        float _e211 = uv_in_metre(frame_1);
+        float inside_1 = (clamp(soft_1, 0.0, 1.0) * _e211);
+        float _e213 = r_1;
+        float _e214 = r_1;
+        r_1 = sqrt(((_e213 * _e214) + (inside_1 * inside_1)));
     }
     float part_1 = fract(frame_1.quality.x);
     if ((part_1 <= 0.25)) {
@@ -651,36 +663,36 @@ R"(float sun_light(S5_Frame frame_1, highp sampler2DShadow sun_map_1, S6_SunPlac
         bool loop_init_3 = true;
         while(true) {
             if (!loop_init_3) {
-                int _e295 = i_3;
-                i_3 = (_e295 + 1);
+                int _e298 = i_3;
+                i_3 = (_e298 + 1);
             }
             loop_init_3 = false;
-            int _e245 = i_3;
-            if ((_e245 < i_end_1)) {
+            int _e248 = i_3;
+            if ((_e248 < i_end_1)) {
             } else {
                 break;
             }
             {
-                int _e247 = i_3;
-                float square_1 = (1.0 - sqrt((1.0 - ((float((_e247 * (128 / i_end_1))) + 0.5) / 128.0))));
-                vec2 _e261 = way_1;
-                float _e264 = r_1;
-                vec2 o_3 = ((_e261 * sqrt(square_1)) * _e264);
-                float _e266 = total_1;
-                float _e273 = sun_compare(sun_map_1, (at_1.uv + o_3), (at_1.depth + dot(at_1.slope, o_3)));
-                total_1 = (_e266 + _e273);
-                float _e276 = way_1.x;
-                float _e280 = way_1.y;
-                float _e285 = way_1.x;
-                float _e289 = way_1.y;
-                way_1 = vec2(((_e276 * turn_2.x) - (_e280 * turn_2.y)), ((_e285 * turn_2.y) + (_e289 * turn_2.x)));
+                int _e250 = i_3;
+                float square_1 = (1.0 - sqrt((1.0 - ((float((_e250 * (128 / i_end_1))) + 0.5) / 128.0))));
+                vec2 _e264 = way_1;
+                float _e267 = r_1;
+                vec2 o_3 = ((_e264 * sqrt(square_1)) * _e267);
+                float _e269 = total_1;
+                float _e276 = sun_compare(sun_map_1, (at_1.uv + o_3), (at_1.depth + dot(at_1.slope, o_3)));
+                total_1 = (_e269 + _e276);
+                float _e279 = way_1.x;
+                float _e283 = way_1.y;
+                float _e288 = way_1.x;
+                float _e292 = way_1.y;
+                way_1 = vec2(((_e279 * turn_2.x) - (_e283 * turn_2.y)), ((_e288 * turn_2.y) + (_e292 * turn_2.x)));
             }
         }
-        float _e297 = total_1;
-        return (_e297 / float(i_end_1));
+        float _e300 = total_1;
+        return (_e300 / float(i_end_1));
     }
-    float _e306 = r_1;
-    if (((part_1 <= 0.6) && (_e306 >= (texel_1 * 3.2)))) {
+    float _e309 = r_1;
+    if (((part_1 <= 0.6) && (_e309 >= (texel_1 * 3.2)))) {
         float angle_1 = (6.2831855 * fract(((52.982918 * fract(dot(pixel_1, vec2(0.06711056, 0.00583715)))) + (floor((frame_1.eye.w * 60.0)) * 0.618034))));
         turn_1 = vec2(cos(angle_1), sin(angle_1));
     }
@@ -689,31 +701,31 @@ R"(float sun_light(S5_Frame frame_1, highp sampler2DShadow sun_map_1, S6_SunPlac
     bool loop_init_4 = true;
     while(true) {
         if (!loop_init_4) {
-            int _e376 = i_4;
-            i_4 = (_e376 + 1);
+            int _e379 = i_4;
+            i_4 = (_e379 + 1);
         }
         loop_init_4 = false;
-        int _e341 = i_4;
-        if ((_e341 < i_end_2)) {
+        int _e344 = i_4;
+        if ((_e344 < i_end_2)) {
         } else {
             break;
         }
         {
-            int _e343 = i_4;
-            vec2 _e344 = disk(_e343);
-            float _e347 = turn_1.x;
-            float _e351 = turn_1.y;
-            float _e356 = turn_1.y;
-            float _e360 = turn_1.x;
-            float _e364 = r_1;
-            vec2 o_4 = (vec2(((_e344.x * _e347) - (_e344.y * _e351)), ((_e344.x * _e356) + (_e344.y * _e360))) * _e364);
-            float _e366 = lit_1;
-            float _e373 = sun_compare(sun_map_1, (at_1.uv + o_4), (at_1.depth + dot(at_1.slope, o_4)));
-            lit_1 = (_e366 + _e373);
+            int _e346 = i_4;
+            vec2 _e347 = disk(_e346);
+            float _e350 = turn_1.x;
+            float _e354 = turn_1.y;
+            float _e359 = turn_1.y;
+            float _e363 = turn_1.x;
+            float _e367 = r_1;
+            vec2 o_4 = (vec2(((_e347.x * _e350) - (_e347.y * _e354)), ((_e347.x * _e359) + (_e347.y * _e363))) * _e367);
+            float _e369 = lit_1;
+            float _e376 = sun_compare(sun_map_1, (at_1.uv + o_4), (at_1.depth + dot(at_1.slope, o_4)));
+            lit_1 = (_e369 + _e376);
         }
     }
-    float _e378 = lit_1;
-    return (_e378 / float(count_1));
+    float _e381 = lit_1;
+    return (_e381 / float(count_1));
 }
 
 )",
@@ -806,118 +818,124 @@ R"(float sun_light(S5_Frame frame_1, highp sampler2D sun_map_1, S6_SunPlace at_1
     if (((frame_1.quality.y < 0.5) || at_1.outside)) {
         return 1.0;
     }
+#if defined(NEMI_MOBILE_SINGLE_COMPARE)
+    {
+        float _e17 = sun_compare(sun_map_1, at_1.uv, at_1.depth);
+        return _e17;
+    }
+#endif
     if ((frame_1.quality.x < 0.9)) {
-        float _e21 = sun_depth(sun_map_1, at_1.uv);
-        return step(at_1.depth, _e21);
+        float _e24 = sun_depth(sun_map_1, at_1.uv);
+        return step(at_1.depth, _e24);
     }
     if ((frame_1.quality.x < 2.0)) {
-        float _e29 = sun_compare(sun_map_1, at_1.uv, at_1.depth);
-        return _e29;
+        float _e32 = sun_compare(sun_map_1, at_1.uv, at_1.depth);
+        return _e32;
     }
     r_1 = frame_1.quality.z;
     if ((frame_1.quality.x < 5.0)) {
         bool loop_init_1 = true;
         while(true) {
             if (!loop_init_1) {
-                int _e68 = i_1;
-                i_1 = (_e68 + 1);
+                int _e71 = i_1;
+                i_1 = (_e71 + 1);
             }
             loop_init_1 = false;
-            int _e42 = i_1;
-            if ((_e42 < 4)) {
+            int _e45 = i_1;
+            if ((_e45 < 4)) {
             } else {
                 break;
             }
             {
-                int _e44 = i_1;
-                int _e48 = i_1;
-                float _e56 = r_1;
-                vec2 o_2 = ((vec2(float((_e44 - 2 * (_e44 / 2))), float((_e48 / 2))) - vec2(0.5)) * _e56);
-                float _e58 = few_1;
-                float _e65 = sun_compare(sun_map_1, (at_1.uv + o_2), (at_1.depth + dot(at_1.slope, o_2)));
-                few_1 = (_e58 + _e65);
+                int _e47 = i_1;
+                int _e51 = i_1;
+                float _e59 = r_1;
+                vec2 o_2 = ((vec2(float((_e47 - 2 * (_e47 / 2))), float((_e51 / 2))) - vec2(0.5)) * _e59);
+                float _e61 = few_1;
+                float _e68 = sun_compare(sun_map_1, (at_1.uv + o_2), (at_1.depth + dot(at_1.slope, o_2)));
+                few_1 = (_e61 + _e68);
             }
         }
-        float _e70 = few_1;
-        return (_e70 * 0.25);
+        float _e73 = few_1;
+        return (_e73 * 0.25);
     }
     float texel_1 = frame_1.shadow.w;
     if ((frame_1.quality.y > 1.5)) {
         bool large_1 = (flat_1 && (at_1.footprint < texel_1));
-        float _e82 = r_1;
-        float search_1 = min(_e82, (texel_1 * 6.0));
+        float _e85 = r_1;
+        float search_1 = min(_e85, (texel_1 * 6.0));
         bool loop_init_2 = true;
         while(true) {
             if (!loop_init_2) {
-                int _e153 = i_2;
-                i_2 = (_e153 + 1);
+                int _e156 = i_2;
+                i_2 = (_e156 + 1);
             }
             loop_init_2 = false;
-            int _e92 = i_2;
-            if ((_e92 < 16)) {
+            int _e95 = i_2;
+            if ((_e95 < 16)) {
             } else {
                 break;
             }
             {
                 o_1 = vec2(0.0);
-                int _e97 = i_2;
-                if ((_e97 >= 0)) {
-                    int _e100 = i_2;
-                    vec2 _e101 = disk(_e100);
-                    o_1 = (_e101 * search_1);
+                int _e100 = i_2;
+                if ((_e100 >= 0)) {
+                    int _e103 = i_2;
+                    vec2 _e104 = disk(_e103);
+                    o_1 = (_e104 * search_1);
                 }
                 if (large_1) {
-                    vec2 _e103 = found_1;
-                    vec2 _e105 = o_1;
-                    vec2 _e109 = o_1;
-                    vec2 _e113 = before_surface(sun_map_1, (at_1.uv + _e105), (at_1.depth + dot(at_1.slope, _e109)), at_1.slope);
-                    found_1 = (_e103 + _e113);
+                    vec2 _e106 = found_1;
+                    vec2 _e108 = o_1;
+                    vec2 _e112 = o_1;
+                    vec2 _e116 = before_surface(sun_map_1, (at_1.uv + _e108), (at_1.depth + dot(at_1.slope, _e112)), at_1.slope);
+                    found_1 = (_e106 + _e116);
                 } else {
-                    vec2 _e116 = o_1;
-                    tap_1 = (at_1.uv + _e116);
+                    vec2 _e119 = o_1;
+                    tap_1 = (at_1.uv + _e119);
                     if (flat_1) {
-                        vec2 _e119 = tap_1;
-                        tap_1 = clamp(((floor((_e119 / vec2(texel_1))) + vec2(0.5)) * texel_1), vec2((0.5 * texel_1)), vec2((1.0 - (0.5 * texel_1))));
+                        vec2 _e122 = tap_1;
+                        tap_1 = clamp(((floor((_e122 / vec2(texel_1))) + vec2(0.5)) * texel_1), vec2((0.5 * texel_1)), vec2((1.0 - (0.5 * texel_1))));
                     }
-                    vec2 _e138 = tap_1;
-                    vec2 _e143 = tap_1;
-                    float _e144 = sun_depth(sun_map_1, _e143);
-                    float gap_1 = ((at_1.depth + dot(at_1.slope, (_e138 - at_1.uv))) - _e144);
+                    vec2 _e141 = tap_1;
+                    vec2 _e146 = tap_1;
+                    float _e147 = sun_depth(sun_map_1, _e146);
+                    float gap_1 = ((at_1.depth + dot(at_1.slope, (_e141 - at_1.uv))) - _e147);
                     if ((gap_1 > 1e-6)) {
-                        vec2 _e148 = found_1;
-                        found_1 = (_e148 + vec2(gap_1, 1.0));
+                        vec2 _e151 = found_1;
+                        found_1 = (_e151 + vec2(gap_1, 1.0));
                     }
                 }
             }
         }
-        float _e156 = found_1.y;
-        if (((_e156 == 0.0) && (soft_1 <= 0.0))) {
+        float _e159 = found_1.y;
+        if (((_e159 == 0.0) && (soft_1 <= 0.0))) {
             if (flat_1) {
-                float _e165 = plane_compare(sun_map_1, at_1.uv, at_1.depth, at_1.slope);
-                return _e165;
+                float _e168 = plane_compare(sun_map_1, at_1.uv, at_1.depth, at_1.slope);
+                return _e168;
             }
             return 1.0;
         }
-        float _e168 = found_1.x;
-        float _e170 = found_1.y;
-        float _e174 = depth_in_metre(frame_1);
-        float _e180 = uv_in_metre(frame_1);
-        float half_shade_1 = ((((_e168 / max(_e170, 1.0)) / max(_e174, 1e-6)) * 0.05) * _e180);
-        float _e182 = r_1;
-        float _e188 = r_1;
-        r_1 = min(clamp(half_shade_1, min(_e182, (texel_1 * (large_1 ? 1.5 : 0.5))), _e188), search_1);
-        float _e196 = r_1;
-        if ((((flat_1 && !(large_1)) && (soft_1 <= 0.0)) && (_e196 <= texel_1))) {
-            float _e202 = plane_compare(sun_map_1, at_1.uv, at_1.depth, at_1.slope);
-            return _e202;
+        float _e171 = found_1.x;
+        float _e173 = found_1.y;
+        float _e177 = depth_in_metre(frame_1);
+        float _e183 = uv_in_metre(frame_1);
+        float half_shade_1 = ((((_e171 / max(_e173, 1.0)) / max(_e177, 1e-6)) * 0.05) * _e183);
+        float _e185 = r_1;
+        float _e191 = r_1;
+        r_1 = min(clamp(half_shade_1, min(_e185, (texel_1 * (large_1 ? 1.5 : 0.5))), _e191), search_1);
+        float _e199 = r_1;
+        if ((((flat_1 && !(large_1)) && (soft_1 <= 0.0)) && (_e199 <= texel_1))) {
+            float _e205 = plane_compare(sun_map_1, at_1.uv, at_1.depth, at_1.slope);
+            return _e205;
         }
     }
     if ((soft_1 > 0.0)) {
-        float _e208 = uv_in_metre(frame_1);
-        float inside_1 = (clamp(soft_1, 0.0, 1.0) * _e208);
-        float _e210 = r_1;
-        float _e211 = r_1;
-        r_1 = sqrt(((_e210 * _e211) + (inside_1 * inside_1)));
+        float _e211 = uv_in_metre(frame_1);
+        float inside_1 = (clamp(soft_1, 0.0, 1.0) * _e211);
+        float _e213 = r_1;
+        float _e214 = r_1;
+        r_1 = sqrt(((_e213 * _e214) + (inside_1 * inside_1)));
     }
     float part_1 = fract(frame_1.quality.x);
     if ((part_1 <= 0.25)) {
@@ -926,36 +944,36 @@ R"(float sun_light(S5_Frame frame_1, highp sampler2D sun_map_1, S6_SunPlace at_1
         bool loop_init_3 = true;
         while(true) {
             if (!loop_init_3) {
-                int _e295 = i_3;
-                i_3 = (_e295 + 1);
+                int _e298 = i_3;
+                i_3 = (_e298 + 1);
             }
             loop_init_3 = false;
-            int _e245 = i_3;
-            if ((_e245 < i_end_1)) {
+            int _e248 = i_3;
+            if ((_e248 < i_end_1)) {
             } else {
                 break;
             }
             {
-                int _e247 = i_3;
-                float square_1 = (1.0 - sqrt((1.0 - ((float((_e247 * (128 / i_end_1))) + 0.5) / 128.0))));
-                vec2 _e261 = way_1;
-                float _e264 = r_1;
-                vec2 o_3 = ((_e261 * sqrt(square_1)) * _e264);
-                float _e266 = total_1;
-                float _e273 = sun_compare(sun_map_1, (at_1.uv + o_3), (at_1.depth + dot(at_1.slope, o_3)));
-                total_1 = (_e266 + _e273);
-                float _e276 = way_1.x;
-                float _e280 = way_1.y;
-                float _e285 = way_1.x;
-                float _e289 = way_1.y;
-                way_1 = vec2(((_e276 * turn_2.x) - (_e280 * turn_2.y)), ((_e285 * turn_2.y) + (_e289 * turn_2.x)));
+                int _e250 = i_3;
+                float square_1 = (1.0 - sqrt((1.0 - ((float((_e250 * (128 / i_end_1))) + 0.5) / 128.0))));
+                vec2 _e264 = way_1;
+                float _e267 = r_1;
+                vec2 o_3 = ((_e264 * sqrt(square_1)) * _e267);
+                float _e269 = total_1;
+                float _e276 = sun_compare(sun_map_1, (at_1.uv + o_3), (at_1.depth + dot(at_1.slope, o_3)));
+                total_1 = (_e269 + _e276);
+                float _e279 = way_1.x;
+                float _e283 = way_1.y;
+                float _e288 = way_1.x;
+                float _e292 = way_1.y;
+                way_1 = vec2(((_e279 * turn_2.x) - (_e283 * turn_2.y)), ((_e288 * turn_2.y) + (_e292 * turn_2.x)));
             }
         }
-        float _e297 = total_1;
-        return (_e297 / float(i_end_1));
+        float _e300 = total_1;
+        return (_e300 / float(i_end_1));
     }
-    float _e306 = r_1;
-    if (((part_1 <= 0.6) && (_e306 >= (texel_1 * 3.2)))) {
+    float _e309 = r_1;
+    if (((part_1 <= 0.6) && (_e309 >= (texel_1 * 3.2)))) {
         float angle_1 = (6.2831855 * fract(((52.982918 * fract(dot(pixel_1, vec2(0.06711056, 0.00583715)))) + (floor((frame_1.eye.w * 60.0)) * 0.618034))));
         turn_1 = vec2(cos(angle_1), sin(angle_1));
     }
@@ -964,64 +982,75 @@ R"(float sun_light(S5_Frame frame_1, highp sampler2D sun_map_1, S6_SunPlace at_1
     bool loop_init_4 = true;
     while(true) {
         if (!loop_init_4) {
-            int _e376 = i_4;
-            i_4 = (_e376 + 1);
+            int _e379 = i_4;
+            i_4 = (_e379 + 1);
         }
         loop_init_4 = false;
-        int _e341 = i_4;
-        if ((_e341 < i_end_2)) {
+        int _e344 = i_4;
+        if ((_e344 < i_end_2)) {
         } else {
             break;
         }
         {
-            int _e343 = i_4;
-            vec2 _e344 = disk(_e343);
-            float _e347 = turn_1.x;
-            float _e351 = turn_1.y;
-            float _e356 = turn_1.y;
-            float _e360 = turn_1.x;
-            float _e364 = r_1;
-            vec2 o_4 = (vec2(((_e344.x * _e347) - (_e344.y * _e351)), ((_e344.x * _e356) + (_e344.y * _e360))) * _e364);
-            float _e366 = lit_1;
-            float _e373 = sun_compare(sun_map_1, (at_1.uv + o_4), (at_1.depth + dot(at_1.slope, o_4)));
-            lit_1 = (_e366 + _e373);
+            int _e346 = i_4;
+            vec2 _e347 = disk(_e346);
+            float _e350 = turn_1.x;
+            float _e354 = turn_1.y;
+            float _e359 = turn_1.y;
+            float _e363 = turn_1.x;
+            float _e367 = r_1;
+            vec2 o_4 = (vec2(((_e347.x * _e350) - (_e347.y * _e354)), ((_e347.x * _e359) + (_e347.y * _e363))) * _e367);
+            float _e369 = lit_1;
+            float _e376 = sun_compare(sun_map_1, (at_1.uv + o_4), (at_1.depth + dot(at_1.slope, o_4)));
+            lit_1 = (_e369 + _e376);
         }
     }
-    float _e378 = lit_1;
-    return (_e378 / float(count_1));
+    float _e381 = lit_1;
+    return (_e381 / float(count_1));
 }
 
 )",
 R"(#endif
 #if !defined(NEMI_NO_LIGHT_GRID)
+#if !defined(NEMI_NO_LIGHT_GRID)
 vec4 number(highp sampler2D light_map_1, int width_1, int i_1) {
     vec4 _e7 = texelFetch(light_map_1, ivec2((i_1 - width_1 * (i_1 / width_1)), (i_1 / width_1)), 0);
     return _e7;
 }
+#endif
 
 )",
-R"(vec3 axis(int i_1) {
+R"(#if !defined(NEMI_NO_LIGHT_GRID)
+vec3 axis(int i_1) {
     return vec3(((i_1 == 0) ? 1.0 : 0.0), ((i_1 == 1) ? 1.0 : 0.0), ((i_1 == 2) ? 1.0 : 0.0));
 }
+#endif
 
 )",
-R"(bool inside_grid(vec3 cell_1, vec3 cells_1) {
+R"(#if !defined(NEMI_NO_LIGHT_GRID)
+bool inside_grid(vec3 cell_1, vec3 cells_1) {
     return ((((((cell_1.x >= 0.0) && (cell_1.y >= 0.0)) && (cell_1.z >= 0.0)) && (cell_1.x < cells_1.x)) && (cell_1.y < cells_1.y)) && (cell_1.z < cells_1.z));
 }
+#endif
 
 )",
-R"(int cell_number(vec3 cell_1, vec3 cells_1) {
+R"(#if !defined(NEMI_NO_LIGHT_GRID)
+int cell_number(vec3 cell_1, vec3 cells_1) {
     return int((cell_1.x + (cells_1.x * (cell_1.y + (cells_1.y * cell_1.z)))));
 }
+#endif
 
 )",
-R"(bool flag(float flags_1, int bit_1) {
+R"(#if !defined(NEMI_NO_LIGHT_GRID)
+bool flag(float flags_1, int bit_1) {
     int _e3 = (int(flags_1) / bit_1);
     return ((_e3 - 2 * (_e3 / 2)) == 1);
 }
+#endif
 
 )",
-R"(vec3 cube_side(vec3 v_1) {
+R"(#if !defined(NEMI_NO_LIGHT_GRID)
+vec3 cube_side(vec3 v_1) {
     vec3 a_1 = abs(v_1);
     if (((a_1.x >= a_1.y) && (a_1.x >= a_1.z))) {
         return vec3(((v_1.x > 0.0) ? 0.0 : 1.0), (vec2(((v_1.x > 0.0) ? -(v_1.z) : v_1.z), v_1.y) / vec2(a_1.x)));
@@ -1031,9 +1060,11 @@ R"(vec3 cube_side(vec3 v_1) {
     }
     return vec3(((v_1.z > 0.0) ? 4.0 : 5.0), (vec2(((v_1.z > 0.0) ? v_1.x : -(v_1.x)), v_1.y) / vec2(a_1.z)));
 }
+#endif
 
 )",
-R"(float probe_sees(vec4 plane_1, vec3 q_1, float distance_1) {
+R"(#if !defined(NEMI_NO_LIGHT_GRID)
+float probe_sees(vec4 plane_1, vec3 q_1, float distance_1) {
     float square_1 = dot(plane_1.yzw, plane_1.yzw);
     float ratio_1 = dot(plane_1.yzw, q_1);
     if (((ratio_1 > 0.0) && ((ratio_1 * ratio_1) > (((0.0001 * square_1) * distance_1) * distance_1)))) {
@@ -1041,9 +1072,11 @@ R"(float probe_sees(vec4 plane_1, vec3 q_1, float distance_1) {
     }
     return (((distance_1 - 0.03) <= plane_1.x) ? 1.0 : 0.0);
 }
+#endif
 
 )",
-R"(float probe_shadow(highp sampler2D light_map_1, int width_1, int offset_1, vec3 q_1, float distance_1, bool moments_1) {
+R"(#if !defined(NEMI_NO_LIGHT_GRID)
+float probe_shadow(highp sampler2D light_map_1, int width_1, int offset_1, vec3 q_1, float distance_1, bool moments_1) {
     float plain_1 = 0.0;
     vec2 both_1 = vec2(0.0);
     int i_1 = 0;
@@ -1096,17 +1129,21 @@ R"(float probe_shadow(highp sampler2D light_map_1, int width_1, int offset_1, ve
     float part_1 = (spread_1 / (spread_1 + (more_1 * more_1)));
     return ((part_1 * part_1) * part_1);
 }
+#endif
 
 )",
-R"(vec3 three_dots(highp sampler2D light_map_1, int width_1, int i_1, vec4 n_1) {
+R"(#if !defined(NEMI_NO_LIGHT_GRID)
+vec3 three_dots(highp sampler2D light_map_1, int width_1, int i_1, vec4 n_1) {
     vec4 _e4 = number(light_map_1, width_1, i_1);
     vec4 _e8 = number(light_map_1, width_1, (i_1 + 1));
     vec4 _e12 = number(light_map_1, width_1, (i_1 + 2));
     return vec3(dot(_e4, n_1), dot(_e8, n_1), dot(_e12, n_1));
 }
+#endif
 
 )",
-R"(vec3 cube_way(int side_1, vec2 c_1) {
+R"(#if !defined(NEMI_NO_LIGHT_GRID)
+vec3 cube_way(int side_1, vec2 c_1) {
     if ((side_1 == 0)) {
         return vec3(1.0, c_1.y, -(c_1.x));
     }
@@ -1124,9 +1161,11 @@ R"(vec3 cube_way(int side_1, vec2 c_1) {
     }
     return vec3(-(c_1.x), c_1.y, -1.0);
 }
+#endif
 
 )",
-R"(ivec3 cube_texel(int resolution_1, int side_1, ivec2 texel_1) {
+R"(#if !defined(NEMI_NO_LIGHT_GRID)
+ivec3 cube_texel(int resolution_1, int side_1, ivec2 texel_1) {
     if (((((texel_1.x >= 0) && (texel_1.y >= 0)) && (texel_1.x < resolution_1)) && (texel_1.y < resolution_1))) {
         return ivec3(side_1, texel_1);
     }
@@ -1134,14 +1173,18 @@ R"(ivec3 cube_texel(int resolution_1, int side_1, ivec2 texel_1) {
     vec3 _e31 = cube_side(_e30);
     return ivec3(int(_e31.x), min(max(ivec2(ivec2(floor((((_e31.yz * 0.5) + vec2(0.5)) * float(resolution_1))))), ivec2(0)), ivec2((resolution_1 - 1))));
 }
+#endif
 
 )",
-R"(int cube_place(S3_Shadow s_1, ivec3 at_1) {
+R"(#if !defined(NEMI_NO_LIGHT_GRID)
+int cube_place(S3_Shadow s_1, ivec3 at_1) {
     return ((((s_1.offset + 1) + ((at_1.x * s_1.resolution) * s_1.resolution)) + (at_1.z * s_1.resolution)) + at_1.y);
 }
+#endif
 
 )",
-R"(float cube_lit(highp sampler2D light_map_1, int width_1, S3_Shadow s_1, ivec2 by_1) {
+R"(#if !defined(NEMI_NO_LIGHT_GRID)
+float cube_lit(highp sampler2D light_map_1, int width_1, S3_Shadow s_1, ivec2 by_1) {
     float depth_1 = 0.0;
     ivec3 _e8 = cube_texel(s_1.resolution, s_1.side, (s_1.texel + by_1));
     int _e9 = cube_place(s_1, _e8);
@@ -1158,27 +1201,33 @@ R"(float cube_lit(highp sampler2D light_map_1, int width_1, S3_Shadow s_1, ivec2
     float _e59 = depth_1;
     return (((s_1.distance_ - s_1.bias) <= _e59) ? 1.0 : 0.0);
 }
+#endif
 
 )",
-R"(float cube_smooth(highp sampler2D light_map_1, int width_1, S3_Shadow s_1, ivec2 by_1, vec2 f_1) {
+R"(#if !defined(NEMI_NO_LIGHT_GRID)
+float cube_smooth(highp sampler2D light_map_1, int width_1, S3_Shadow s_1, ivec2 by_1, vec2 f_1) {
     float _e5 = cube_lit(light_map_1, width_1, s_1, by_1);
     float _e10 = cube_lit(light_map_1, width_1, s_1, (by_1 + ivec2(1, 0)));
     float _e17 = cube_lit(light_map_1, width_1, s_1, (by_1 + ivec2(0, 1)));
     float _e22 = cube_lit(light_map_1, width_1, s_1, (by_1 + ivec2(1, 1)));
     return mix(mix(_e5, _e10, f_1.x), mix(_e17, _e22, f_1.x), f_1.y);
 }
+#endif
 
 )",
-R"(float spline(float x_1) {
+R"(#if !defined(NEMI_NO_LIGHT_GRID)
+float spline(float x_1) {
     float a_1 = abs(x_1);
     if ((a_1 < 1.0)) {
         return ((0.6666667 - (a_1 * a_1)) + (((0.5 * a_1) * a_1) * a_1));
     }
     return ((a_1 < 2.0) ? ((((2.0 - a_1) * (2.0 - a_1)) * (2.0 - a_1)) / 6.0) : 0.0);
 }
+#endif
 
 )",
-R"(float cube_shadow(highp sampler2D light_map_1, int width_1, int offset_1, vec3 from_1, vec3 n_1, float facing_1, int most_1) {
+R"(#if !defined(NEMI_NO_LIGHT_GRID)
+float cube_shadow(highp sampler2D light_map_1, int width_1, int offset_1, vec3 from_1, vec3 n_1, float facing_1, int most_1) {
     int taps_1 = 0;
     float lit_1 = 0.0;
     int j_1 = 0;
@@ -1392,6 +1441,7 @@ R"(float cube_shadow(highp sampler2D light_map_1, int width_1, int offset_1, vec
     float _e316 = sum_1.y;
     return (_e312 / max((_e314 * _e316), 1e-6));
 }
+#endif
 
 )",
 R"(#endif
@@ -2043,8 +2093,13 @@ R"(S3_Lit grid_light_buf4_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, 
 
 )",
 R"(bool has_grid_buf5_() {
-    float _e4 = u2[22].x;
-    return (_e4 > 0.0);
+#if defined(NEMI_MOBILE_SINGLE_COMPARE)
+    {
+        return false;
+    }
+#endif
+    float _e6 = u2[22].x;
+    return (_e6 > 0.0);
 }
 
 )",
@@ -3905,13 +3960,16 @@ NEMI_COMPUTE_GLSL(R"(vec2 before_surface(highp sampler2D sun_map_1, vec2 uv_1, f
 
 )"),
 NEMI_COMPUTE_GLSL(R"(#if !defined(NEMI_NO_LIGHT_GRID)
+#if !defined(NEMI_NO_LIGHT_GRID)
 vec4 number(highp sampler2D light_map_1, int width_1, int i_1) {
     vec4 _e7 = texelFetch(light_map_1, ivec2((i_1 - width_1 * (i_1 / width_1)), (i_1 / width_1)), 0);
     return _e7;
 }
+#endif
 
 )"),
 NEMI_COMPUTE_GLSL(R"(#if NEMI_HDR
+#if NEMI_HDR
 vec2 on_octahedron(vec3 n_1) {
     vec2 p_1 = (n_1.xy / vec2(max(((abs(n_1.x) + abs(n_1.y)) + abs(n_1.z)), 1e-8)));
     if ((n_1.z >= 0.0)) {
@@ -3919,6 +3977,7 @@ vec2 on_octahedron(vec3 n_1) {
     }
     return ((vec2(1.0) - abs(p_1.yx)) * vec2(((p_1.x >= 0.0) ? 1.0 : -1.0), ((p_1.y >= 0.0) ? 1.0 : -1.0)));
 }
+#endif
 
 )"),
 NEMI_COMPUTE_GLSL(R"(#endif
@@ -4391,8 +4450,13 @@ NEMI_COMPUTE_GLSL(R"(S3_Lit grid_light_buf4_res(highp sampler2D light_map_1, vec
 
 )"),
 NEMI_COMPUTE_GLSL(R"(bool has_grid_buf5_res() {
-    float _e4 = u2[22].x;
-    return (_e4 > 0.0);
+#if defined(NEMI_MOBILE_SINGLE_COMPARE)
+    {
+        return false;
+    }
+#endif
+    float _e6 = u2[22].x;
+    return (_e6 > 0.0);
 }
 
 )"),
@@ -5754,8 +5818,14 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S6_SunPlace sun_place(S
     float off = frame.quality.w;
     float3 p = map_place(frame.sun_projection, frame.shadow, place + n * off * (0.35f + back));
     bool outside = is_outside(p);
-    if (((frame.quality.x < 2.0f)) || (frame.quality.y < 0.5f)) {
-        return S6_SunPlace{p.xy, p.z, outside, float2(0.0f), 1.0f};
+    S6_SunPlace simple = S6_SunPlace{p.xy, p.z, outside, float2(0.0f), 1.0f};
+#if defined(NEMI_MOBILE_SINGLE_COMPARE)
+    {
+        return simple;
+    }
+#endif
+    if ((frame.quality.x < 2.0f) || (frame.quality.y < 0.5f)) {
+        return simple;
     }
     float2 dx = dfdx(p.xy);
     float2 dy = dfdy(p.xy);
@@ -5903,6 +5973,11 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float sun_light(S5_Fram
     if ((frame.quality.y < 0.5f) || at.outside) {
         return 1.0f;
     }
+#if defined(NEMI_MOBILE_SINGLE_COMPARE)
+    {
+        return sun_compare(sun_map, at.uv, at.depth);
+    }
+#endif
     if (frame.quality.x < 0.9f) {
         return step(at.depth, sun_depth(sun_map, at.uv));
     }
@@ -6551,6 +6626,11 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S3_Lit grid_light_buf4(
 
 )"),
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) bool has_grid_buf5(constant float4* lamps) {
+#if defined(NEMI_MOBILE_SINGLE_COMPARE)
+    {
+        return false;
+    }
+#endif
     return lamps[22].x > 0.0f;
 }
 
@@ -7309,6 +7389,11 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S3_Lit grid_light_buf4_
 
 )"),
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) bool has_grid_buf5_res(constant float4* lamps) {
+#if defined(NEMI_MOBILE_SINGLE_COMPARE)
+    {
+        return false;
+    }
+#endif
     return lamps[22].x > 0.0f;
 }
 

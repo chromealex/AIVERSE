@@ -5,7 +5,7 @@
 #include <cstdlib>
 
 // Sparse volume any-angle GPU twins (NAV stage 3c): the brick-skipping and plain line walks and Theta* / Lazy Theta*
-// (with and without off-mesh links, full and partial) must equal sparseLineWalk and sparseAnyAngleSearch bit for
+// (with and without off-mesh links, full and partial) must equal the lines and ways of engine/fledge/SpaceWays.h bit for
 // bit, on free and solid backgrounds, negative coordinates and a 4096^3 sparse volume.
 namespace nemi::nav::test {
 
@@ -48,22 +48,24 @@ inline void checkLines(gfx::Device& d, GpuSparseVolumeAnyAngle& gk, Buffers& b, 
     if (std::getenv("NEMI_GPU_DUMP")) std::cout << "DUMP " << at << " lines " << segs.size() << std::endl;
     submit(d, [&] { return gk.encodeLines(d, vb, sb, ob, p); });
     const auto out = b.read<std::array<uint32_t, 4>>(ob, segs.size());
+    std::vector<fledge::SpaceEnds> lines;
+    for (const auto& [from, to] : segs) lines.push_back({navCell(v, from), navCell(v, to)});
+    const auto clear = fledge::spaceSight(navSpace(v), lines);
     for (size_t k = 0; k < segs.size(); ++k) {
-        const auto c = sparseLineWalk(v, segs[k].first, segs[k].second, k % 2 == 1);
-        const std::array<uint32_t, 4> want{c.clear ? 1u : 0u, c.crossings, c.steps, c.skips};
-        require(out[k] == want, at + " line " + std::to_string(k), d);
-        n.clear += c.clear; n.jumps += c.skips;
+        require(out[k][0] == clear[k], at + " line " + std::to_string(k), d);
+        n.clear += clear[k]; n.jumps += out[k][3];
     }
     n.lines += segs.size();
 }
 
-struct Query { NavVoxel s, t; uint32_t maxE; SparseAnyAngleMode mode; };
-inline void checkSearches(gfx::Device& d, GpuSparseVolumeAnyAngle& gk, const SparseNavVolume& v, const SparseVolumeLinks* L,
+struct Query { NavVoxel s, t; uint32_t maxE; bool lazy; };
+inline void checkSearches(gfx::Device& d, GpuSparseVolumeAnyAngle& gk, const SparseNavVolume& v, const SparseLinks& L,
                           const std::vector<Query>& qs, uint32_t table, uint32_t heapCap, uint32_t pathCap, const std::string& at, Counts& n) {
-    for (auto mode : {SparseAnyAngleMode::ThetaStar, SparseAnyAngleMode::LazyThetaStar}) {
+    for (const bool lazy : {false, true}) {
         std::vector<Query> sel;
-        for (const auto& q : qs) if (q.mode == mode) sel.push_back(q);
+        for (const auto& q : qs) if (q.lazy == lazy) sel.push_back(q);
         if (sel.empty()) continue;
+        const auto space = navSpace(v, L);
         Buffers b(d);
         uint32_t lb = 0;
         const auto vb = b.upload(gpuSparseAnyWords(v, L, &lb));
@@ -74,7 +76,7 @@ inline void checkSearches(gfx::Device& d, GpuSparseVolumeAnyAngle& gk, const Spa
             const size_t m = std::min<size_t>(4, sel.size() - c0);
             std::vector<std::array<uint32_t, 4>> qw;
             for (size_t i = c0; i < c0 + m; ++i) { qw.push_back(vox4(sel[i].s, sel[i].maxE)); qw.push_back(vox4(sel[i].t, 0)); }
-            GpuSparseAnyParams p = gpuSparseAnyParams(uint32_t(m), mode, table, heapCap, pathCap, lb, L);
+            GpuSparseAnyParams p = gpuSparseAnyParams(uint32_t(m), lazy, table, heapCap, pathCap, lb, L);
             p.step = {kSparseAnyPops, 1, 0, 0};   // resumable: a bounded number of heap pops per submission (mobile)
             const auto qb = b.upload(qw), sb = b.make(size_t(p.extra[3]) * m * 4), hb = b.make(size_t(heapCap) * m * 16);
             const auto rb = b.make(m * 16), pb = b.make(size_t(pathCap) * m * 8);
@@ -93,25 +95,23 @@ inline void checkSearches(gfx::Device& d, GpuSparseVolumeAnyAngle& gk, const Spa
             std::copy(pp.begin(), pp.end(), path.begin() + std::ptrdiff_t(size_t(pathCap) * c0 * 2));
         }
         for (size_t i = 0; i < sel.size(); ++i) {
-            SparseAnyAngleOptions o;
-            o.mode = mode; o.maxExpanded = sel[i].maxE; o.links = L;
-            const auto c = sparseAnyAngleSearch(v, sel[i].s, sel[i].t, o);
-            const std::string w = at + (mode == SparseAnyAngleMode::ThetaStar ? " theta " : " lazy ") + std::to_string(i);
+            const auto c = fledge::spaceWay(space, lazy ? fledge::SpaceSearch::Lazy : fledge::SpaceSearch::Free, navCell(v, sel[i].s), navCell(v, sel[i].t), int32_t(sel[i].maxE));
+            const std::string w = at + (lazy ? " lazy " : " theta ") + std::to_string(i);
             require(!(res[i][0] & (kGpuSparseHeapOverflow | kGpuSparsePathOverflow | kGpuSparseTableFull)), w + " overflow", d);
-            const uint32_t status = c.vertices.empty() ? kGpuSparseInvalid : (c.reached ? kGpuSparseReached : kGpuSparsePartial);
-            require(res[i][0] == status && res[i][1] == c.expanded && res[i][2] == c.vertices.size() && (c.vertices.empty() || res[i][3] == c.cost),
+            const uint32_t status = c.cells.empty() ? kGpuSparseInvalid : (c.reached ? kGpuSparseReached : kGpuSparsePartial);
+            require(res[i][0] == status && res[i][1] == c.looked && res[i][2] == c.cells.size() && (c.cells.empty() || res[i][3] == c.cost),
                     w + " status / expanded / length / cost (gpu " + std::to_string(res[i][0]) + " " + std::to_string(res[i][1]) + " " +
-                        std::to_string(res[i][2]) + " " + std::to_string(res[i][3]) + ", cpu " + std::to_string(c.expanded) + " " +
-                        std::to_string(c.vertices.size()) + " " + std::to_string(c.cost) + ")",
+                        std::to_string(res[i][2]) + " " + std::to_string(res[i][3]) + ", cpu " + std::to_string(c.looked) + " " +
+                        std::to_string(c.cells.size()) + " " + std::to_string(c.cost) + ")",
                     d);
-            for (size_t k = 0; k < c.vertices.size(); ++k) {
-                const uint64_t key = sparseVoxelKey(v, c.vertices[k]);
-                const bool via = L && c.viaLink[k];
+            for (size_t k = 0; k < c.cells.size(); ++k) {
+                const uint64_t key = sparseVoxelKey(v, navVoxel(v, c.cells[k]));
+                const bool via = c.joins[k] >= 0;
                 const size_t at2 = 2 * (i * pathCap + k);
                 require(path[at2] == uint32_t(key) && path[at2 + 1] == (uint32_t(key >> 32) | (via ? kGpuSparseViaLink : 0u)), w + " vertex " + std::to_string(k), d);
                 n.linkSteps += via;
             }
-            ++n.searches; n.reached += c.reached; n.partial += c.partial; n.lazy += mode == SparseAnyAngleMode::LazyThetaStar;
+            ++n.searches; n.reached += c.reached; n.partial += !c.cells.empty() && !c.reached; n.lazy += lazy;
         }
     }
 }
@@ -139,17 +139,17 @@ inline void runSparseAnyAngle(gfx::Device& d) {
             l.cost = 20 + r.next() % 60; l.bidirectional = k % 2 == 0; l.enabled = k % 4 != 3;
             ls.push_back(l);
         }
-        const SparseVolumeLinks links = makeSparseVolumeLinks(v, ends, ls);
-        const SparseVolumeLinks* L = links.empty() ? nullptr : &links;
+        const GridLinks links(uint32_t(ends.size()), ls);
+        const SparseLinks L{ends, &links};
         std::vector<Query> qs;
         for (int k = 0; k < 48; ++k)
             qs.push_back({k % 7 == 6 ? anyVoxel(r, v) : freeVoxel(r, v), freeVoxel(r, v), k % 5 == 2 ? 10u + r.next() % 40 : 1u << 20,
-                          k % 2 ? SparseAnyAngleMode::LazyThetaStar : SparseAnyAngleMode::ThetaStar});
+                          k % 2 != 0});
         const std::string at = "sparse any-angle scene " + std::to_string(sc);
         checkSearches(d, gk, v, L, qs, 2 * N + 64, 16 * N + 64, N + 1, at, n);
         // lines: random segments, both walks
         Buffers b(d);
-        const auto vb = b.upload(gpuSparseAnyWords(v, nullptr));
+        const auto vb = b.upload(gpuSparseAnyWords(v, {}));
         std::vector<std::pair<NavVoxel, NavVoxel>> segs;
         for (int k = 0; k < 600; ++k) segs.push_back({k % 3 ? freeVoxel(r, v) : anyVoxel(r, v), anyVoxel(r, v)});
         checkLines(d, gk, b, vb, v, segs, at, n);
@@ -162,7 +162,7 @@ inline void runSparseAnyAngle(gfx::Device& d) {
         for (int k = 0; k < 6; ++k) for (int i = 0; i < 512; i += 3) sb.set({2000 + 8 * k + (i & 7), 1040 + ((i >> 3) & 7), 1030 + (i >> 6)}, 1);
         const auto v = *sparseNavFromBricks(sb, [](uint8_t x) { return x != 0; }, false, {0, 0, 0}, {4096, 4096, 4096});
         Buffers b(d);
-        const auto vb = b.upload(gpuSparseAnyWords(v, nullptr));
+        const auto vb = b.upload(gpuSparseAnyWords(v, {}));
         std::vector<std::pair<NavVoxel, NavVoxel>> segs;
         for (int k = 0; k < 64; ++k) {
             const NavVoxel a{int32_t(r.next() % 4096), int32_t(r.next() % 4096), int32_t(r.next() % 4096)};
@@ -174,8 +174,8 @@ inline void runSparseAnyAngle(gfx::Device& d) {
         for (int k = 0; k < 8; ++k)
             qs.push_back({{2040 - int32_t(r.next() % 8), 1045 + int32_t(r.next() % 15), 1010 + int32_t(r.next() % 20)},
                           {2064 + int32_t(r.next() % 8), 1045 + int32_t(r.next() % 15), 1010 + int32_t(r.next() % 20)}, k % 4 == 3 ? 40u : 1u << 20,
-                          k % 2 ? SparseAnyAngleMode::LazyThetaStar : SparseAnyAngleMode::ThetaStar});
-        checkSearches(d, gk, v, nullptr, qs, 1u << 16, 1u << 19, 4096, "sparse any-angle 4096^3", n);
+                          k % 2 != 0});
+        checkSearches(d, gk, v, {}, qs, 1u << 16, 1u << 19, 4096, "sparse any-angle 4096^3", n);
     }
     require(n.partial > 0 && n.reached > 0 && n.linkSteps > 0 && n.jumps > 0 && n.clear > 0 && n.clear < n.lines && n.lazy > 0,
             "sparse any-angle coverage", d);

@@ -7,6 +7,7 @@
 #include "engine/world/NereidUnderwaterView.h"
 #include "engine/render/Shaders.h"
 #include "engine/render/PostFx.h"
+#include "engine/render/shaders/generated/lit.h"
 #include "engine/render/shaders/generated/prisma_composite.h"
 #include "engine/render/NereidWaterReflectionPolicy.h"
 #include "engine/render/NereidRangeBatch.h"
@@ -206,9 +207,9 @@ int main() {
     check((render::kDrawWaterSurface & render::kDrawUnlit)==0 &&
           (render::kDrawWaterSurface & render::kDrawNoCastShadow)==0,
           "NEREID draw flag conflicts with existing flags");
-    check(std::string(render::shaders::kLitFS).find("u_params.x < -0.5")
+    check(std::string(render::lit::whole::kFragment).find("bool is_water_1 = (look_1.x < -0.5)")
           !=std::string::npos,"GLSL water flag missing");
-    check(std::string(render::shaders::kLitMSL).find("u.params.x < -0.5")
+    check(std::string(render::lit::whole::kMetal).find("bool is_water = look.x < (-0.5f)")
           !=std::string::npos,"Metal water flag missing");
     check(render::sameWaterReflectionPlane(12.f,12.01f),
           "same-level water must share primary planar reflection");
@@ -216,11 +217,11 @@ int main() {
           "water at a distinct elevation must not reuse a wrong mirror");
     check(!render::sameWaterReflectionPlane(12.f,12.03f),
           "water beyond plane epsilon must not use primary reflection");
-    check(std::string(render::shaders::kLitFS).find(
-          "u_params.x < -1.5 ? 0.0 : u_params.y")!=std::string::npos,
+    check(std::string(render::lit::whole::kFragment).find(
+          "(look_1.y >= 0.85) && (look_1.x >= -1.5)")!=std::string::npos,
           "GLSL secondary-plane reflection suppression missing");
-    check(std::string(render::shaders::kLitMSL).find(
-          "u.params.x < -1.5 ? 0.0 : u.params.y")!=std::string::npos,
+    check(std::string(render::lit::whole::kMetal).find(
+          "(look.y >= 0.85f) && (look.x >= (-1.5f))")!=std::string::npos,
           "Metal secondary-plane reflection suppression missing");
     // Stable patch reuses a resident ocean mesh until the camera moves into
     // another grid cell; small camera shifts are not GPU upload triggers.
@@ -741,15 +742,15 @@ int main() {
       "shape":"box","surfaceY":2,"bottomY":-5,"halfExtents":[10,10],
       "style":{"refractionStrength":2}
     }]}})"),"manifest must reject invalid refraction strength");
-    check(std::string(render::shaders::kLitFS).find(
-          "thickness = v_wpos.y - opaquePos.y")!=std::string::npos &&
-          std::string(render::shaders::kLitFS).find(
-          "u_params.x < -0.5 && u_trace2.w > 0.0")!=std::string::npos,
+    check(std::string(render::lit::whole::kFragment).find(
+          "float thick_1 = (place_1.y - ")!=std::string::npos &&
+          std::string(render::lit::whole::kFragment).find(
+          "is_water_1 && (frame_1.view.w > 0.0)")!=std::string::npos,
           "GLSL depth-gated NEREID optics missing");
-    check(std::string(render::shaders::kLitMSL).find(
-          "thickness = in.wpos.y - opaquePos.y")!=std::string::npos &&
-          std::string(render::shaders::kLitMSL).find(
-          "u.params.x < -0.5 && f.trace2.w > 0.0")!=std::string::npos,
+    check(std::string(render::lit::whole::kMetal).find(
+          "float thick = place.y - ground.y")!=std::string::npos &&
+          std::string(render::lit::whole::kMetal).find(
+          "is_water && (frame.view.w > 0.0f)")!=std::string::npos,
           "Metal depth-gated NEREID optics missing");
     // Stage 17 optics controls are opt-in and must invalidate cached visuals.
     auto opticalStyle=style;
@@ -778,16 +779,15 @@ int main() {
       "shape":"box","surfaceY":2,"bottomY":1,"halfExtents":[1,1],
       "style":{"shoreFoamDepth":21}
     }]}})"),"reject invalid depth foam width");
-    check(std::string(render::shaders::kLitFS).find(
-          "float transmission = exp(-opticalPath * u_color.r * clamp(albedo.a,0.0,1.0))")!=std::string::npos &&
-          std::string(render::shaders::kLitFS).find("float opticalPath = thickness + length(v_wpos - opaquePos)")!=std::string::npos &&
-          std::string(render::shaders::kLitFS).find(
-          "contactFoam=1.0-smoothstep(0.0,u_color.g,depth)")!=std::string::npos,
+    check(std::string(render::lit::whole::kFragment).find(
+          "float through_1 = exp(((-((thick_1 + length((place_1 - ")!=std::string::npos &&
+          std::string(render::lit::whole::kFragment).find(
+          "contact_1 = (1.0 - smoothstep(0.0, ")!=std::string::npos,
           "GLSL Beer-Lambert approximation or shore foam missing");
-    check(std::string(render::shaders::kLitMSL).find(
-          "float transmission = exp(-opticalPath * u.color.r * clamp(albedo.a,0.0,1.0))")!=std::string::npos &&
-          std::string(render::shaders::kLitMSL).find(
-          "contactFoam=1.0-smoothstep(0.0,u.color.g,depth)")!=std::string::npos,
+    check(std::string(render::lit::whole::kMetal).find(
+          "float through = exp((-(thick + length(place - ground))) * thing.colour.x * cover)")!=std::string::npos &&
+          std::string(render::lit::whole::kMetal).find(
+          "contact = 1.0f - smoothstep(0.0f, thing.colour.y, depth)")!=std::string::npos,
           "Metal Beer-Lambert approximation or shore foam missing");
     // Underwater visual state is derived from ECS/manifest snapshot only.
     // It neither mutates ECS nor requires a graphics or postfx backend.
@@ -840,13 +840,13 @@ int main() {
                                          {0_fx,8_fx,0_fx}).submerged,
           "disabled water may not affect camera optics");
     // Foam and extinction happen *after* SSR to keep shore foam visible.
-    const auto glShader=std::string(render::shaders::kLitFS);
-    const auto metalShader=std::string(render::shaders::kLitMSL);
-    const auto glFoam=glShader.find("if(contactFoam>0.0)");
-    const auto metalFoam=metalShader.find("if(contactFoam>0.0)");
+    const auto glShader=std::string(render::lit::whole::kFragment);
+    const auto metalShader=std::string(render::lit::whole::kMetal);
+    const auto glFoam=glShader.find("vec3(0.82, 0.91, 0.92)");
+    const auto metalFoam=metalShader.find("float3(0.82f, 0.91f, 0.92f)");
     check(glFoam!=std::string::npos && metalFoam!=std::string::npos &&
-          glFoam>glShader.find("vec3 rc = ssrWater") &&
-          metalFoam>metalShader.find("float3 rc = ssrWater"),
+          glFoam>glShader.rfind(" = reflected(") &&
+          metalFoam>metalShader.rfind(" = reflected("),
           "undistorted contact foam must composite after refraction and SSR");
     // Stage 18: Prisma's underwater shader is an opt-in composite variant.
     check(std::string(render::prisma_composite::kMetal).find(

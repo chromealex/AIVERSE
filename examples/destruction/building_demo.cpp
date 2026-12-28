@@ -295,16 +295,17 @@ void finishTower(Built& b, bool shared) {
     // Shared load (frame building): every support carries its share of what rests on it, so a column under the
     // middle of the slabs is far stronger than a corner one, and the joints are sized to the weight they hold.
     const auto solved = ds::loadPathsReference(g, shared);
+    const auto shares = ds::loadShares(g, solved);
     const auto bend = ds::bendingStress(g, solved);  // the engine adds the same bending (Settings::bendingLoad)
     auto supports = [&](std::size_t c, std::size_t s) {
-        return ds::supports(g, solved, std::uint32_t(s), std::uint32_t(c));
+        return ds::supports(g, shares, std::uint32_t(s), std::uint32_t(c));
     };
     const double basePerM2 = 900, safety = 1.7;
     for (const auto& [i, j, area] : touch) {
         double load = 0;
         if (shared) {
-            load = double(ds::loadShare(g, solved, std::uint32_t(i), std::uint32_t(j))) +
-                   double(ds::loadShare(g, solved, std::uint32_t(j), std::uint32_t(i)));
+            load = double(ds::loadShare(g, shares, std::uint32_t(i), std::uint32_t(j))) +
+                   double(ds::loadShare(g, shares, std::uint32_t(j), std::uint32_t(i)));
             if (supports(i, j)) load += bend[i];
             if (supports(j, i)) load += bend[j];
         } else {
@@ -357,6 +358,7 @@ void finishTower(Built& b, bool shared) {
                 h.offsets.push_back(std::uint32_t(h.adjacency.size()));
             }
             const auto s2 = ds::loadPathsReference(h, true);
+            const auto p2 = ds::loadShares(h, s2);
             const auto b2 = ds::bendingStress(h, s2);
             int severed = 0, fallen = 0;
             std::vector<double> stress(touch.size(), 0);
@@ -368,10 +370,10 @@ void finishTower(Built& b, bool shared) {
                 const bool fi = s2.level[i] == ds::kNone, fj = s2.level[j] == ds::kNone;
                 double st = 0;
                 const auto sup = [&](std::size_t c, std::size_t sp) {
-                    return ds::supports(h, s2, std::uint32_t(sp), std::uint32_t(c));
+                    return ds::supports(h, p2, std::uint32_t(sp), std::uint32_t(c));
                 };
-                if (sup(i, j)) st += ds::loadShare(h, s2, std::uint32_t(i), std::uint32_t(j)) + double(b2[i]);
-                if (sup(j, i)) st += ds::loadShare(h, s2, std::uint32_t(j), std::uint32_t(i)) + double(b2[j]);
+                if (sup(i, j)) st += ds::loadShare(h, p2, std::uint32_t(i), std::uint32_t(j)) + double(b2[i]);
+                if (sup(j, i)) st += ds::loadShare(h, p2, std::uint32_t(j), std::uint32_t(i)) + double(b2[j]);
                 if (pass == 0) {
                     stress[e] = st;
                     if (st > double(strength[e])) worst = std::max(worst, st / double(strength[e]));

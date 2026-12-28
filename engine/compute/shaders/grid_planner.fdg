@@ -1,4 +1,4 @@
-// A path over a grid that is kept while the grid changes: only what a change touches is searched again (engine/nav/IncrementalPath.h).
+// A path over a grid that is kept while the grid changes: only what a change touches is searched again (engine/fledge/GridWays.h).
 // One invocation has one planner, with its own copy of the grid in `cost`: one word for each cell, 0 for a wall. The links come after
 // all copies.
 //

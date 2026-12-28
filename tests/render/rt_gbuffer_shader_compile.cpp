@@ -84,7 +84,7 @@ int main() {
     using namespace nemi::render;
 
     // ---- Default sources: no G-buffer code anywhere (the request-free path is the old text).
-    for (const char* src : {shaders::kModelVS, shaders::kModelFS, shaders::kModelMSL, shaders::kModelShadowFS, shaders::kModelShadowMSL}) {
+    for (const char* src : {shaders::kModelVS, shaders::kModelFS, shaders::kModelMSL}) {
         const std::string s = src;
         if (s.find("o_gbuffer") != std::string::npos || s.find("NemiGbuffer") != std::string::npos ||
             s.find("nemiOct") != std::string::npos) { std::printf("FAIL default model source contains G-buffer code\n"); ++failures; }

@@ -9,7 +9,7 @@
 namespace nemi::nav {
 
 // GPU twins of VolumeNavigation.h, bit-identical, one thread per query:
-//  - Search: findVolumePath's A* over 26 neighbours (keys (f, g, cell), no corner cutting, link edges after the 26
+//  - Search: findVolumePath, an A* over 26 neighbours (keys (f, g, cell), no corner cutting, link edges after the 26
 //            steps with the LinkHeuristic bound over the octile-3D metric, nearest expanded cell for partial paths).
 //            Results: (found, expanded, cell count, status: 2 heap overflow, 4 path overflow); the raw cell path with
 //            kGpuVolumeViaLink on cells entered through a link. Smoothing is volumeLineClear on those cells.

@@ -1,11 +1,13 @@
 // C functions of the parts that belong to core: navigation, spatial search, data, packs, roads.
 
+use grid_ways
 use real
 use road_model
 use road_net
 use road_paint
 use road_rows
 use road_shapes
+use space_ways
 
 // RGBA of the tile of a material of the roads.
 @export(nemi_fdg_road_tile) fn road_tile(mat, size: int) -> [u8] {
@@ -89,4 +91,50 @@ fn _silent(issue: str) {}
 @export(nemi_fdg_road_cells_float) fn road_cells_float(net: [real.Float], kinds: [str], wide, high: int) -> [u8] {
 	let n = road_rows.read_net(net, kinds, (x, y) => x, false, _silent)
 	return road_rows.cover(n, road_net.build(n), wide, high)
+}
+
+// Searches on grids of cells: grid_ways.fdg says how the rows look.
+@export(nemi_fdg_grid_ways) fn grid_ways_of(kind, wide, high: int, cost: [u8], links: [long], ends: [int]) -> [long] {
+	return grid_ways.ways(kind, wide, high, cost, links, ends)
+}
+
+@export(nemi_fdg_grid_field) fn grid_field(wide, high: int, cost: [u8], links: [long], goals: [int]) -> [long] {
+	return grid_ways.field(wide, high, cost, links, goals)
+}
+
+@export(nemi_fdg_grid_pull) fn grid_pull(wide, high: int, cost: [u8], cells: [int], most: int) -> [int] {
+	return grid_ways.pull(wide, high, cost, cells, most)
+}
+
+@export(nemi_fdg_grid_replan) fn grid_replan(wide, high: int, cost: [u8], links: [long], start, goal: int, from_start: bool, steps: [int]) -> [long] {
+	return grid_ways.replan(wide, high, cost, links, start, goal, from_start, steps)
+}
+
+@export(nemi_fdg_grid_together) fn grid_together(wide, high: int, cost: [u8], links: [long], ends: [int], best: bool, wait: long, ticks, looked, tries: int) -> [long] {
+	return grid_ways.together(wide, high, cost, links, ends, best, wait, ticks, looked, tries)
+}
+
+@export(nemi_fdg_grid_meeting) fn grid_meeting(counts, cells: [int]) -> [int] {
+	return grid_ways.meeting(counts, cells)
+}
+
+// The same in three dimensions: space_ways.fdg.
+@export(nemi_fdg_space_ways) fn space_ways_of(kind: int, size, bricks: [int], blocked: [u32], links: [long], ends: [int], most: int) -> [long] {
+	return space_ways.ways(kind, size, bricks, blocked, links, ends, most)
+}
+
+@export(nemi_fdg_space_field) fn space_field(size, bricks: [int], blocked: [u32], links: [long], goals, area, line, cells: [int]) -> [long] {
+	return space_ways.field(size, bricks, blocked, links, goals, area, line, cells)
+}
+
+@export(nemi_fdg_space_pull) fn space_pull(size, bricks: [int], blocked: [u32], links: [long], way: [int], most: int) -> [int] {
+	return space_ways.pull(size, bricks, blocked, links, way, most)
+}
+
+@export(nemi_fdg_space_sight) fn space_sight(size, bricks: [int], blocked: [u32], lines: [int]) -> [int] {
+	return space_ways.sight(size, bricks, blocked, lines)
+}
+
+@export(nemi_fdg_space_rooms) fn space_rooms(size, bricks: [int], blocked: [u32], links: [long]) -> [long] {
+	return space_ways.rooms(size, bricks, blocked, links)
 }

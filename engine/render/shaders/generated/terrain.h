@@ -502,8 +502,14 @@ R"(S9_SunPlace sun_place(S7_Frame frame_1, vec3 place_1, vec3 n_1, bool flat_1) 
     vec2 uv_1 = ((p_1.xy * 0.5) + vec2(0.5));
     vec3 p_2 = vec3(uv_1.x, ((shadow_1.x > 0.5) ? (1.0 - uv_1.y) : uv_1.y), ((p_1.z * shadow_1.y) + shadow_1.z));
     bool outside_1 = (((((p_2.x <= 0.0) || (p_2.x >= 1.0)) || (p_2.y <= 0.0)) || (p_2.y >= 1.0)) || (p_2.z >= 1.0));
-    if ((((frame_1.quality.x < 2.0)) || (frame_1.quality.y < 0.5))) {
-        return S9_SunPlace(p_2.xy, p_2.z, outside_1, vec2(0.0), 1.0);
+    S9_SunPlace simple_1 = S9_SunPlace(p_2.xy, p_2.z, outside_1, vec2(0.0), 1.0);
+#if defined(NEMI_MOBILE_SINGLE_COMPARE)
+    {
+        return simple_1;
+    }
+#endif
+    if (((frame_1.quality.x < 2.0) || (frame_1.quality.y < 0.5))) {
+        return simple_1;
     }
     vec2 dx_1 = dFdx(p_2.xy);
     vec2 dy_1 = dFdy(p_2.xy);
@@ -512,20 +518,20 @@ R"(S9_SunPlace sun_place(S7_Frame frame_1, vec3 place_1, vec3 n_1, bool flat_1) 
     float det_1 = ((dx_1.x * dy_1.y) - (dx_1.y * dy_1.x));
     slope_1 = ((abs(det_1) > 1e-10) ? (vec2(((dy_1.y * zx_1) - (dx_1.y * zy_1)), ((dx_1.x * zy_1) - (dy_1.x * zx_1))) / vec2(det_1)) : vec2(0.0));
     if (flat_1) {
-        vec2 _e151 = plane_slope(frame_1, n_1);
-        slope_1 = _e151;
+        vec2 _e150 = plane_slope(frame_1, n_1);
+        slope_1 = _e150;
     }
-    float _e152 = depth_in_metre(frame_1);
-    float _e155 = uv_in_metre(frame_1);
-    float steepest_1 = ((2.0 * _e152) / max(_e155, 1e-6));
-    vec2 _e159 = slope_1;
-    float steep_1 = length(_e159);
+    float _e151 = depth_in_metre(frame_1);
+    float _e154 = uv_in_metre(frame_1);
+    float steepest_1 = ((2.0 * _e151) / max(_e154, 1e-6));
+    vec2 _e158 = slope_1;
+    float steep_1 = length(_e158);
     if ((steep_1 > steepest_1)) {
-        vec2 _e162 = slope_1;
-        slope_1 = (_e162 * (steepest_1 / steep_1));
+        vec2 _e161 = slope_1;
+        slope_1 = (_e161 * (steepest_1 / steep_1));
     }
-    vec2 _e167 = slope_1;
-    return S9_SunPlace(p_2.xy, p_2.z, outside_1, _e167, max(length(dx_1), length(dy_1)));
+    vec2 _e166 = slope_1;
+    return S9_SunPlace(p_2.xy, p_2.z, outside_1, _e166, max(length(dx_1), length(dy_1)));
 }
 
 )",
@@ -626,118 +632,124 @@ R"(float sun_light(S7_Frame frame_1, highp sampler2DShadow sun_map_1, S9_SunPlac
     if (((frame_1.quality.y < 0.5) || at_1.outside)) {
         return 1.0;
     }
+#if defined(NEMI_MOBILE_SINGLE_COMPARE)
+    {
+        float _e17 = sun_compare(sun_map_1, at_1.uv, at_1.depth);
+        return _e17;
+    }
+#endif
     if ((frame_1.quality.x < 0.9)) {
-        float _e21 = sun_depth(at_1.uv);
-        return step(at_1.depth, _e21);
+        float _e24 = sun_depth(at_1.uv);
+        return step(at_1.depth, _e24);
     }
     if ((frame_1.quality.x < 2.0)) {
-        float _e29 = sun_compare(sun_map_1, at_1.uv, at_1.depth);
-        return _e29;
+        float _e32 = sun_compare(sun_map_1, at_1.uv, at_1.depth);
+        return _e32;
     }
     r_1 = frame_1.quality.z;
     if ((frame_1.quality.x < 5.0)) {
         bool loop_init_1 = true;
         while(true) {
             if (!loop_init_1) {
-                int _e68 = i_1;
-                i_1 = (_e68 + 1);
+                int _e71 = i_1;
+                i_1 = (_e71 + 1);
             }
             loop_init_1 = false;
-            int _e42 = i_1;
-            if ((_e42 < 4)) {
+            int _e45 = i_1;
+            if ((_e45 < 4)) {
             } else {
                 break;
             }
             {
-                int _e44 = i_1;
-                int _e48 = i_1;
-                float _e56 = r_1;
-                vec2 o_2 = ((vec2(float((_e44 - 2 * (_e44 / 2))), float((_e48 / 2))) - vec2(0.5)) * _e56);
-                float _e58 = few_1;
-                float _e65 = sun_compare(sun_map_1, (at_1.uv + o_2), (at_1.depth + dot(at_1.slope, o_2)));
-                few_1 = (_e58 + _e65);
+                int _e47 = i_1;
+                int _e51 = i_1;
+                float _e59 = r_1;
+                vec2 o_2 = ((vec2(float((_e47 - 2 * (_e47 / 2))), float((_e51 / 2))) - vec2(0.5)) * _e59);
+                float _e61 = few_1;
+                float _e68 = sun_compare(sun_map_1, (at_1.uv + o_2), (at_1.depth + dot(at_1.slope, o_2)));
+                few_1 = (_e61 + _e68);
             }
         }
-        float _e70 = few_1;
-        return (_e70 * 0.25);
+        float _e73 = few_1;
+        return (_e73 * 0.25);
     }
     float texel_1 = frame_1.shadow.w;
     if ((frame_1.quality.y > 1.5)) {
         bool large_1 = (flat_1 && (at_1.footprint < texel_1));
-        float _e82 = r_1;
-        float search_1 = min(_e82, (texel_1 * 6.0));
+        float _e85 = r_1;
+        float search_1 = min(_e85, (texel_1 * 6.0));
         bool loop_init_2 = true;
         while(true) {
             if (!loop_init_2) {
-                int _e153 = i_2;
-                i_2 = (_e153 + 1);
+                int _e156 = i_2;
+                i_2 = (_e156 + 1);
             }
             loop_init_2 = false;
-            int _e92 = i_2;
-            if ((_e92 < 16)) {
+            int _e95 = i_2;
+            if ((_e95 < 16)) {
             } else {
                 break;
             }
             {
                 o_1 = vec2(0.0);
-                int _e97 = i_2;
-                if ((_e97 >= 0)) {
-                    int _e100 = i_2;
-                    vec2 _e101 = disk(_e100);
-                    o_1 = (_e101 * search_1);
+                int _e100 = i_2;
+                if ((_e100 >= 0)) {
+                    int _e103 = i_2;
+                    vec2 _e104 = disk(_e103);
+                    o_1 = (_e104 * search_1);
                 }
                 if (large_1) {
-                    vec2 _e103 = found_1;
-                    vec2 _e105 = o_1;
-                    vec2 _e109 = o_1;
-                    vec2 _e113 = before_surface((at_1.uv + _e105), (at_1.depth + dot(at_1.slope, _e109)), at_1.slope);
-                    found_1 = (_e103 + _e113);
+                    vec2 _e106 = found_1;
+                    vec2 _e108 = o_1;
+                    vec2 _e112 = o_1;
+                    vec2 _e116 = before_surface((at_1.uv + _e108), (at_1.depth + dot(at_1.slope, _e112)), at_1.slope);
+                    found_1 = (_e106 + _e116);
                 } else {
-                    vec2 _e116 = o_1;
-                    tap_1 = (at_1.uv + _e116);
+                    vec2 _e119 = o_1;
+                    tap_1 = (at_1.uv + _e119);
                     if (flat_1) {
-                        vec2 _e119 = tap_1;
-                        tap_1 = clamp(((floor((_e119 / vec2(texel_1))) + vec2(0.5)) * texel_1), vec2((0.5 * texel_1)), vec2((1.0 - (0.5 * texel_1))));
+                        vec2 _e122 = tap_1;
+                        tap_1 = clamp(((floor((_e122 / vec2(texel_1))) + vec2(0.5)) * texel_1), vec2((0.5 * texel_1)), vec2((1.0 - (0.5 * texel_1))));
                     }
-                    vec2 _e138 = tap_1;
-                    vec2 _e143 = tap_1;
-                    float _e144 = sun_depth(_e143);
-                    float gap_1 = ((at_1.depth + dot(at_1.slope, (_e138 - at_1.uv))) - _e144);
+                    vec2 _e141 = tap_1;
+                    vec2 _e146 = tap_1;
+                    float _e147 = sun_depth(_e146);
+                    float gap_1 = ((at_1.depth + dot(at_1.slope, (_e141 - at_1.uv))) - _e147);
                     if ((gap_1 > 1e-6)) {
-                        vec2 _e148 = found_1;
-                        found_1 = (_e148 + vec2(gap_1, 1.0));
+                        vec2 _e151 = found_1;
+                        found_1 = (_e151 + vec2(gap_1, 1.0));
                     }
                 }
             }
         }
-        float _e156 = found_1.y;
-        if (((_e156 == 0.0) && (soft_1 <= 0.0))) {
+        float _e159 = found_1.y;
+        if (((_e159 == 0.0) && (soft_1 <= 0.0))) {
             if (flat_1) {
-                float _e165 = plane_compare(sun_map_1, at_1.uv, at_1.depth, at_1.slope);
-                return _e165;
+                float _e168 = plane_compare(sun_map_1, at_1.uv, at_1.depth, at_1.slope);
+                return _e168;
             }
             return 1.0;
         }
-        float _e168 = found_1.x;
-        float _e170 = found_1.y;
-        float _e174 = depth_in_metre(frame_1);
-        float _e180 = uv_in_metre(frame_1);
-        float half_shade_1 = ((((_e168 / max(_e170, 1.0)) / max(_e174, 1e-6)) * 0.05) * _e180);
-        float _e182 = r_1;
-        float _e188 = r_1;
-        r_1 = min(clamp(half_shade_1, min(_e182, (texel_1 * (large_1 ? 1.5 : 0.5))), _e188), search_1);
-        float _e196 = r_1;
-        if ((((flat_1 && !(large_1)) && (soft_1 <= 0.0)) && (_e196 <= texel_1))) {
-            float _e202 = plane_compare(sun_map_1, at_1.uv, at_1.depth, at_1.slope);
-            return _e202;
+        float _e171 = found_1.x;
+        float _e173 = found_1.y;
+        float _e177 = depth_in_metre(frame_1);
+        float _e183 = uv_in_metre(frame_1);
+        float half_shade_1 = ((((_e171 / max(_e173, 1.0)) / max(_e177, 1e-6)) * 0.05) * _e183);
+        float _e185 = r_1;
+        float _e191 = r_1;
+        r_1 = min(clamp(half_shade_1, min(_e185, (texel_1 * (large_1 ? 1.5 : 0.5))), _e191), search_1);
+        float _e199 = r_1;
+        if ((((flat_1 && !(large_1)) && (soft_1 <= 0.0)) && (_e199 <= texel_1))) {
+            float _e205 = plane_compare(sun_map_1, at_1.uv, at_1.depth, at_1.slope);
+            return _e205;
         }
     }
     if ((soft_1 > 0.0)) {
-        float _e208 = uv_in_metre(frame_1);
-        float inside_1 = (clamp(soft_1, 0.0, 1.0) * _e208);
-        float _e210 = r_1;
-        float _e211 = r_1;
-        r_1 = sqrt(((_e210 * _e211) + (inside_1 * inside_1)));
+        float _e211 = uv_in_metre(frame_1);
+        float inside_1 = (clamp(soft_1, 0.0, 1.0) * _e211);
+        float _e213 = r_1;
+        float _e214 = r_1;
+        r_1 = sqrt(((_e213 * _e214) + (inside_1 * inside_1)));
     }
     float part_1 = fract(frame_1.quality.x);
     if ((part_1 <= 0.25)) {
@@ -746,36 +758,36 @@ R"(float sun_light(S7_Frame frame_1, highp sampler2DShadow sun_map_1, S9_SunPlac
         bool loop_init_3 = true;
         while(true) {
             if (!loop_init_3) {
-                int _e295 = i_3;
-                i_3 = (_e295 + 1);
+                int _e298 = i_3;
+                i_3 = (_e298 + 1);
             }
             loop_init_3 = false;
-            int _e245 = i_3;
-            if ((_e245 < i_end_1)) {
+            int _e248 = i_3;
+            if ((_e248 < i_end_1)) {
             } else {
                 break;
             }
             {
-                int _e247 = i_3;
-                float square_1 = (1.0 - sqrt((1.0 - ((float((_e247 * (128 / i_end_1))) + 0.5) / 128.0))));
-                vec2 _e261 = way_1;
-                float _e264 = r_1;
-                vec2 o_3 = ((_e261 * sqrt(square_1)) * _e264);
-                float _e266 = total_1;
-                float _e273 = sun_compare(sun_map_1, (at_1.uv + o_3), (at_1.depth + dot(at_1.slope, o_3)));
-                total_1 = (_e266 + _e273);
-                float _e276 = way_1.x;
-                float _e280 = way_1.y;
-                float _e285 = way_1.x;
-                float _e289 = way_1.y;
-                way_1 = vec2(((_e276 * turn_2.x) - (_e280 * turn_2.y)), ((_e285 * turn_2.y) + (_e289 * turn_2.x)));
+                int _e250 = i_3;
+                float square_1 = (1.0 - sqrt((1.0 - ((float((_e250 * (128 / i_end_1))) + 0.5) / 128.0))));
+                vec2 _e264 = way_1;
+                float _e267 = r_1;
+                vec2 o_3 = ((_e264 * sqrt(square_1)) * _e267);
+                float _e269 = total_1;
+                float _e276 = sun_compare(sun_map_1, (at_1.uv + o_3), (at_1.depth + dot(at_1.slope, o_3)));
+                total_1 = (_e269 + _e276);
+                float _e279 = way_1.x;
+                float _e283 = way_1.y;
+                float _e288 = way_1.x;
+                float _e292 = way_1.y;
+                way_1 = vec2(((_e279 * turn_2.x) - (_e283 * turn_2.y)), ((_e288 * turn_2.y) + (_e292 * turn_2.x)));
             }
         }
-        float _e297 = total_1;
-        return (_e297 / float(i_end_1));
+        float _e300 = total_1;
+        return (_e300 / float(i_end_1));
     }
-    float _e306 = r_1;
-    if (((part_1 <= 0.6) && (_e306 >= (texel_1 * 3.2)))) {
+    float _e309 = r_1;
+    if (((part_1 <= 0.6) && (_e309 >= (texel_1 * 3.2)))) {
         float angle_1 = (6.2831855 * fract(((52.982918 * fract(dot(pixel_1, vec2(0.06711056, 0.00583715)))) + (floor((frame_1.eye.w * 60.0)) * 0.618034))));
         turn_1 = vec2(cos(angle_1), sin(angle_1));
     }
@@ -784,31 +796,31 @@ R"(float sun_light(S7_Frame frame_1, highp sampler2DShadow sun_map_1, S9_SunPlac
     bool loop_init_4 = true;
     while(true) {
         if (!loop_init_4) {
-            int _e376 = i_4;
-            i_4 = (_e376 + 1);
+            int _e379 = i_4;
+            i_4 = (_e379 + 1);
         }
         loop_init_4 = false;
-        int _e341 = i_4;
-        if ((_e341 < i_end_2)) {
+        int _e344 = i_4;
+        if ((_e344 < i_end_2)) {
         } else {
             break;
         }
         {
-            int _e343 = i_4;
-            vec2 _e344 = disk(_e343);
-            float _e347 = turn_1.x;
-            float _e351 = turn_1.y;
-            float _e356 = turn_1.y;
-            float _e360 = turn_1.x;
-            float _e364 = r_1;
-            vec2 o_4 = (vec2(((_e344.x * _e347) - (_e344.y * _e351)), ((_e344.x * _e356) + (_e344.y * _e360))) * _e364);
-            float _e366 = lit_1;
-            float _e373 = sun_compare(sun_map_1, (at_1.uv + o_4), (at_1.depth + dot(at_1.slope, o_4)));
-            lit_1 = (_e366 + _e373);
+            int _e346 = i_4;
+            vec2 _e347 = disk(_e346);
+            float _e350 = turn_1.x;
+            float _e354 = turn_1.y;
+            float _e359 = turn_1.y;
+            float _e363 = turn_1.x;
+            float _e367 = r_1;
+            vec2 o_4 = (vec2(((_e347.x * _e350) - (_e347.y * _e354)), ((_e347.x * _e359) + (_e347.y * _e363))) * _e367);
+            float _e369 = lit_1;
+            float _e376 = sun_compare(sun_map_1, (at_1.uv + o_4), (at_1.depth + dot(at_1.slope, o_4)));
+            lit_1 = (_e369 + _e376);
         }
     }
-    float _e378 = lit_1;
-    return (_e378 / float(count_1));
+    float _e381 = lit_1;
+    return (_e381 / float(count_1));
 }
 
 )",
@@ -901,118 +913,124 @@ R"(float sun_light(S7_Frame frame_1, highp sampler2D sun_map_1, S9_SunPlace at_1
     if (((frame_1.quality.y < 0.5) || at_1.outside)) {
         return 1.0;
     }
+#if defined(NEMI_MOBILE_SINGLE_COMPARE)
+    {
+        float _e17 = sun_compare(sun_map_1, at_1.uv, at_1.depth);
+        return _e17;
+    }
+#endif
     if ((frame_1.quality.x < 0.9)) {
-        float _e21 = sun_depth(sun_map_1, at_1.uv);
-        return step(at_1.depth, _e21);
+        float _e24 = sun_depth(sun_map_1, at_1.uv);
+        return step(at_1.depth, _e24);
     }
     if ((frame_1.quality.x < 2.0)) {
-        float _e29 = sun_compare(sun_map_1, at_1.uv, at_1.depth);
-        return _e29;
+        float _e32 = sun_compare(sun_map_1, at_1.uv, at_1.depth);
+        return _e32;
     }
     r_1 = frame_1.quality.z;
     if ((frame_1.quality.x < 5.0)) {
         bool loop_init_1 = true;
         while(true) {
             if (!loop_init_1) {
-                int _e68 = i_1;
-                i_1 = (_e68 + 1);
+                int _e71 = i_1;
+                i_1 = (_e71 + 1);
             }
             loop_init_1 = false;
-            int _e42 = i_1;
-            if ((_e42 < 4)) {
+            int _e45 = i_1;
+            if ((_e45 < 4)) {
             } else {
                 break;
             }
             {
-                int _e44 = i_1;
-                int _e48 = i_1;
-                float _e56 = r_1;
-                vec2 o_2 = ((vec2(float((_e44 - 2 * (_e44 / 2))), float((_e48 / 2))) - vec2(0.5)) * _e56);
-                float _e58 = few_1;
-                float _e65 = sun_compare(sun_map_1, (at_1.uv + o_2), (at_1.depth + dot(at_1.slope, o_2)));
-                few_1 = (_e58 + _e65);
+                int _e47 = i_1;
+                int _e51 = i_1;
+                float _e59 = r_1;
+                vec2 o_2 = ((vec2(float((_e47 - 2 * (_e47 / 2))), float((_e51 / 2))) - vec2(0.5)) * _e59);
+                float _e61 = few_1;
+                float _e68 = sun_compare(sun_map_1, (at_1.uv + o_2), (at_1.depth + dot(at_1.slope, o_2)));
+                few_1 = (_e61 + _e68);
             }
         }
-        float _e70 = few_1;
-        return (_e70 * 0.25);
+        float _e73 = few_1;
+        return (_e73 * 0.25);
     }
     float texel_1 = frame_1.shadow.w;
     if ((frame_1.quality.y > 1.5)) {
         bool large_1 = (flat_1 && (at_1.footprint < texel_1));
-        float _e82 = r_1;
-        float search_1 = min(_e82, (texel_1 * 6.0));
+        float _e85 = r_1;
+        float search_1 = min(_e85, (texel_1 * 6.0));
         bool loop_init_2 = true;
         while(true) {
             if (!loop_init_2) {
-                int _e153 = i_2;
-                i_2 = (_e153 + 1);
+                int _e156 = i_2;
+                i_2 = (_e156 + 1);
             }
             loop_init_2 = false;
-            int _e92 = i_2;
-            if ((_e92 < 16)) {
+            int _e95 = i_2;
+            if ((_e95 < 16)) {
             } else {
                 break;
             }
             {
                 o_1 = vec2(0.0);
-                int _e97 = i_2;
-                if ((_e97 >= 0)) {
-                    int _e100 = i_2;
-                    vec2 _e101 = disk(_e100);
-                    o_1 = (_e101 * search_1);
+                int _e100 = i_2;
+                if ((_e100 >= 0)) {
+                    int _e103 = i_2;
+                    vec2 _e104 = disk(_e103);
+                    o_1 = (_e104 * search_1);
                 }
                 if (large_1) {
-                    vec2 _e103 = found_1;
-                    vec2 _e105 = o_1;
-                    vec2 _e109 = o_1;
-                    vec2 _e113 = before_surface(sun_map_1, (at_1.uv + _e105), (at_1.depth + dot(at_1.slope, _e109)), at_1.slope);
-                    found_1 = (_e103 + _e113);
+                    vec2 _e106 = found_1;
+                    vec2 _e108 = o_1;
+                    vec2 _e112 = o_1;
+                    vec2 _e116 = before_surface(sun_map_1, (at_1.uv + _e108), (at_1.depth + dot(at_1.slope, _e112)), at_1.slope);
+                    found_1 = (_e106 + _e116);
                 } else {
-                    vec2 _e116 = o_1;
-                    tap_1 = (at_1.uv + _e116);
+                    vec2 _e119 = o_1;
+                    tap_1 = (at_1.uv + _e119);
                     if (flat_1) {
-                        vec2 _e119 = tap_1;
-                        tap_1 = clamp(((floor((_e119 / vec2(texel_1))) + vec2(0.5)) * texel_1), vec2((0.5 * texel_1)), vec2((1.0 - (0.5 * texel_1))));
+                        vec2 _e122 = tap_1;
+                        tap_1 = clamp(((floor((_e122 / vec2(texel_1))) + vec2(0.5)) * texel_1), vec2((0.5 * texel_1)), vec2((1.0 - (0.5 * texel_1))));
                     }
-                    vec2 _e138 = tap_1;
-                    vec2 _e143 = tap_1;
-                    float _e144 = sun_depth(sun_map_1, _e143);
-                    float gap_1 = ((at_1.depth + dot(at_1.slope, (_e138 - at_1.uv))) - _e144);
+                    vec2 _e141 = tap_1;
+                    vec2 _e146 = tap_1;
+                    float _e147 = sun_depth(sun_map_1, _e146);
+                    float gap_1 = ((at_1.depth + dot(at_1.slope, (_e141 - at_1.uv))) - _e147);
                     if ((gap_1 > 1e-6)) {
-                        vec2 _e148 = found_1;
-                        found_1 = (_e148 + vec2(gap_1, 1.0));
+                        vec2 _e151 = found_1;
+                        found_1 = (_e151 + vec2(gap_1, 1.0));
                     }
                 }
             }
         }
-        float _e156 = found_1.y;
-        if (((_e156 == 0.0) && (soft_1 <= 0.0))) {
+        float _e159 = found_1.y;
+        if (((_e159 == 0.0) && (soft_1 <= 0.0))) {
             if (flat_1) {
-                float _e165 = plane_compare(sun_map_1, at_1.uv, at_1.depth, at_1.slope);
-                return _e165;
+                float _e168 = plane_compare(sun_map_1, at_1.uv, at_1.depth, at_1.slope);
+                return _e168;
             }
             return 1.0;
         }
-        float _e168 = found_1.x;
-        float _e170 = found_1.y;
-        float _e174 = depth_in_metre(frame_1);
-        float _e180 = uv_in_metre(frame_1);
-        float half_shade_1 = ((((_e168 / max(_e170, 1.0)) / max(_e174, 1e-6)) * 0.05) * _e180);
-        float _e182 = r_1;
-        float _e188 = r_1;
-        r_1 = min(clamp(half_shade_1, min(_e182, (texel_1 * (large_1 ? 1.5 : 0.5))), _e188), search_1);
-        float _e196 = r_1;
-        if ((((flat_1 && !(large_1)) && (soft_1 <= 0.0)) && (_e196 <= texel_1))) {
-            float _e202 = plane_compare(sun_map_1, at_1.uv, at_1.depth, at_1.slope);
-            return _e202;
+        float _e171 = found_1.x;
+        float _e173 = found_1.y;
+        float _e177 = depth_in_metre(frame_1);
+        float _e183 = uv_in_metre(frame_1);
+        float half_shade_1 = ((((_e171 / max(_e173, 1.0)) / max(_e177, 1e-6)) * 0.05) * _e183);
+        float _e185 = r_1;
+        float _e191 = r_1;
+        r_1 = min(clamp(half_shade_1, min(_e185, (texel_1 * (large_1 ? 1.5 : 0.5))), _e191), search_1);
+        float _e199 = r_1;
+        if ((((flat_1 && !(large_1)) && (soft_1 <= 0.0)) && (_e199 <= texel_1))) {
+            float _e205 = plane_compare(sun_map_1, at_1.uv, at_1.depth, at_1.slope);
+            return _e205;
         }
     }
     if ((soft_1 > 0.0)) {
-        float _e208 = uv_in_metre(frame_1);
-        float inside_1 = (clamp(soft_1, 0.0, 1.0) * _e208);
-        float _e210 = r_1;
-        float _e211 = r_1;
-        r_1 = sqrt(((_e210 * _e211) + (inside_1 * inside_1)));
+        float _e211 = uv_in_metre(frame_1);
+        float inside_1 = (clamp(soft_1, 0.0, 1.0) * _e211);
+        float _e213 = r_1;
+        float _e214 = r_1;
+        r_1 = sqrt(((_e213 * _e214) + (inside_1 * inside_1)));
     }
     float part_1 = fract(frame_1.quality.x);
     if ((part_1 <= 0.25)) {
@@ -1021,36 +1039,36 @@ R"(float sun_light(S7_Frame frame_1, highp sampler2D sun_map_1, S9_SunPlace at_1
         bool loop_init_3 = true;
         while(true) {
             if (!loop_init_3) {
-                int _e295 = i_3;
-                i_3 = (_e295 + 1);
+                int _e298 = i_3;
+                i_3 = (_e298 + 1);
             }
             loop_init_3 = false;
-            int _e245 = i_3;
-            if ((_e245 < i_end_1)) {
+            int _e248 = i_3;
+            if ((_e248 < i_end_1)) {
             } else {
                 break;
             }
             {
-                int _e247 = i_3;
-                float square_1 = (1.0 - sqrt((1.0 - ((float((_e247 * (128 / i_end_1))) + 0.5) / 128.0))));
-                vec2 _e261 = way_1;
-                float _e264 = r_1;
-                vec2 o_3 = ((_e261 * sqrt(square_1)) * _e264);
-                float _e266 = total_1;
-                float _e273 = sun_compare(sun_map_1, (at_1.uv + o_3), (at_1.depth + dot(at_1.slope, o_3)));
-                total_1 = (_e266 + _e273);
-                float _e276 = way_1.x;
-                float _e280 = way_1.y;
-                float _e285 = way_1.x;
-                float _e289 = way_1.y;
-                way_1 = vec2(((_e276 * turn_2.x) - (_e280 * turn_2.y)), ((_e285 * turn_2.y) + (_e289 * turn_2.x)));
+                int _e250 = i_3;
+                float square_1 = (1.0 - sqrt((1.0 - ((float((_e250 * (128 / i_end_1))) + 0.5) / 128.0))));
+                vec2 _e264 = way_1;
+                float _e267 = r_1;
+                vec2 o_3 = ((_e264 * sqrt(square_1)) * _e267);
+                float _e269 = total_1;
+                float _e276 = sun_compare(sun_map_1, (at_1.uv + o_3), (at_1.depth + dot(at_1.slope, o_3)));
+                total_1 = (_e269 + _e276);
+                float _e279 = way_1.x;
+                float _e283 = way_1.y;
+                float _e288 = way_1.x;
+                float _e292 = way_1.y;
+                way_1 = vec2(((_e279 * turn_2.x) - (_e283 * turn_2.y)), ((_e288 * turn_2.y) + (_e292 * turn_2.x)));
             }
         }
-        float _e297 = total_1;
-        return (_e297 / float(i_end_1));
+        float _e300 = total_1;
+        return (_e300 / float(i_end_1));
     }
-    float _e306 = r_1;
-    if (((part_1 <= 0.6) && (_e306 >= (texel_1 * 3.2)))) {
+    float _e309 = r_1;
+    if (((part_1 <= 0.6) && (_e309 >= (texel_1 * 3.2)))) {
         float angle_1 = (6.2831855 * fract(((52.982918 * fract(dot(pixel_1, vec2(0.06711056, 0.00583715)))) + (floor((frame_1.eye.w * 60.0)) * 0.618034))));
         turn_1 = vec2(cos(angle_1), sin(angle_1));
     }
@@ -1059,31 +1077,31 @@ R"(float sun_light(S7_Frame frame_1, highp sampler2D sun_map_1, S9_SunPlace at_1
     bool loop_init_4 = true;
     while(true) {
         if (!loop_init_4) {
-            int _e376 = i_4;
-            i_4 = (_e376 + 1);
+            int _e379 = i_4;
+            i_4 = (_e379 + 1);
         }
         loop_init_4 = false;
-        int _e341 = i_4;
-        if ((_e341 < i_end_2)) {
+        int _e344 = i_4;
+        if ((_e344 < i_end_2)) {
         } else {
             break;
         }
         {
-            int _e343 = i_4;
-            vec2 _e344 = disk(_e343);
-            float _e347 = turn_1.x;
-            float _e351 = turn_1.y;
-            float _e356 = turn_1.y;
-            float _e360 = turn_1.x;
-            float _e364 = r_1;
-            vec2 o_4 = (vec2(((_e344.x * _e347) - (_e344.y * _e351)), ((_e344.x * _e356) + (_e344.y * _e360))) * _e364);
-            float _e366 = lit_1;
-            float _e373 = sun_compare(sun_map_1, (at_1.uv + o_4), (at_1.depth + dot(at_1.slope, o_4)));
-            lit_1 = (_e366 + _e373);
+            int _e346 = i_4;
+            vec2 _e347 = disk(_e346);
+            float _e350 = turn_1.x;
+            float _e354 = turn_1.y;
+            float _e359 = turn_1.y;
+            float _e363 = turn_1.x;
+            float _e367 = r_1;
+            vec2 o_4 = (vec2(((_e347.x * _e350) - (_e347.y * _e354)), ((_e347.x * _e359) + (_e347.y * _e363))) * _e367);
+            float _e369 = lit_1;
+            float _e376 = sun_compare(sun_map_1, (at_1.uv + o_4), (at_1.depth + dot(at_1.slope, o_4)));
+            lit_1 = (_e369 + _e376);
         }
     }
-    float _e378 = lit_1;
-    return (_e378 / float(count_1));
+    float _e381 = lit_1;
+    return (_e381 / float(count_1));
 }
 
 )",
@@ -1207,34 +1225,45 @@ R"(vec3 material_light(vec3 base_1, vec3 n_1, vec3 way_1, vec3 eye_1, vec3 sun_1
 
 )",
 R"(#if !defined(NEMI_NO_LIGHT_GRID)
+#if !defined(NEMI_NO_LIGHT_GRID)
 vec4 number(highp sampler2D light_map_1, int width_1, int i_1) {
     vec4 _e7 = texelFetch(light_map_1, ivec2((i_1 - width_1 * (i_1 / width_1)), (i_1 / width_1)), 0);
     return _e7;
 }
+#endif
 
 )",
-R"(vec3 axis(int i_1) {
+R"(#if !defined(NEMI_NO_LIGHT_GRID)
+vec3 axis(int i_1) {
     return vec3(((i_1 == 0) ? 1.0 : 0.0), ((i_1 == 1) ? 1.0 : 0.0), ((i_1 == 2) ? 1.0 : 0.0));
 }
+#endif
 
 )",
-R"(bool inside_grid(vec3 cell_1, vec3 cells_1) {
+R"(#if !defined(NEMI_NO_LIGHT_GRID)
+bool inside_grid(vec3 cell_1, vec3 cells_1) {
     return ((((((cell_1.x >= 0.0) && (cell_1.y >= 0.0)) && (cell_1.z >= 0.0)) && (cell_1.x < cells_1.x)) && (cell_1.y < cells_1.y)) && (cell_1.z < cells_1.z));
 }
+#endif
 
 )",
-R"(int cell_number(vec3 cell_1, vec3 cells_1) {
+R"(#if !defined(NEMI_NO_LIGHT_GRID)
+int cell_number(vec3 cell_1, vec3 cells_1) {
     return int((cell_1.x + (cells_1.x * (cell_1.y + (cells_1.y * cell_1.z)))));
 }
+#endif
 
 )",
-R"(bool flag(float flags_1, int bit_1) {
+R"(#if !defined(NEMI_NO_LIGHT_GRID)
+bool flag(float flags_1, int bit_1) {
     int _e3 = (int(flags_1) / bit_1);
     return ((_e3 - 2 * (_e3 / 2)) == 1);
 }
+#endif
 
 )",
-R"(vec3 cube_side(vec3 v_1) {
+R"(#if !defined(NEMI_NO_LIGHT_GRID)
+vec3 cube_side(vec3 v_1) {
     vec3 a_1 = abs(v_1);
     if (((a_1.x >= a_1.y) && (a_1.x >= a_1.z))) {
         return vec3(((v_1.x > 0.0) ? 0.0 : 1.0), (vec2(((v_1.x > 0.0) ? -(v_1.z) : v_1.z), v_1.y) / vec2(a_1.x)));
@@ -1244,9 +1273,11 @@ R"(vec3 cube_side(vec3 v_1) {
     }
     return vec3(((v_1.z > 0.0) ? 4.0 : 5.0), (vec2(((v_1.z > 0.0) ? v_1.x : -(v_1.x)), v_1.y) / vec2(a_1.z)));
 }
+#endif
 
 )",
-R"(float probe_sees(vec4 plane_1, vec3 q_1, float distance_1) {
+R"(#if !defined(NEMI_NO_LIGHT_GRID)
+float probe_sees(vec4 plane_1, vec3 q_1, float distance_1) {
     float square_1 = dot(plane_1.yzw, plane_1.yzw);
     float ratio_1 = dot(plane_1.yzw, q_1);
     if (((ratio_1 > 0.0) && ((ratio_1 * ratio_1) > (((0.0001 * square_1) * distance_1) * distance_1)))) {
@@ -1254,9 +1285,11 @@ R"(float probe_sees(vec4 plane_1, vec3 q_1, float distance_1) {
     }
     return (((distance_1 - 0.03) <= plane_1.x) ? 1.0 : 0.0);
 }
+#endif
 
 )",
-R"(float probe_shadow(highp sampler2D light_map_1, int width_1, int offset_1, vec3 q_1, float distance_1, bool moments_1) {
+R"(#if !defined(NEMI_NO_LIGHT_GRID)
+float probe_shadow(highp sampler2D light_map_1, int width_1, int offset_1, vec3 q_1, float distance_1, bool moments_1) {
     float plain_1 = 0.0;
     vec2 both_1 = vec2(0.0);
     int i_1 = 0;
@@ -1309,17 +1342,21 @@ R"(float probe_shadow(highp sampler2D light_map_1, int width_1, int offset_1, ve
     float part_1 = (spread_var_1 / (spread_var_1 + (more_1 * more_1)));
     return ((part_1 * part_1) * part_1);
 }
+#endif
 
 )",
-R"(vec3 three_dots(highp sampler2D light_map_1, int width_1, int i_1, vec4 n_1) {
+R"(#if !defined(NEMI_NO_LIGHT_GRID)
+vec3 three_dots(highp sampler2D light_map_1, int width_1, int i_1, vec4 n_1) {
     vec4 _e4 = number(light_map_1, width_1, i_1);
     vec4 _e8 = number(light_map_1, width_1, (i_1 + 1));
     vec4 _e12 = number(light_map_1, width_1, (i_1 + 2));
     return vec3(dot(_e4, n_1), dot(_e8, n_1), dot(_e12, n_1));
 }
+#endif
 
 )",
-R"(vec3 cube_way(int side_1, vec2 c_1) {
+R"(#if !defined(NEMI_NO_LIGHT_GRID)
+vec3 cube_way(int side_1, vec2 c_1) {
     if ((side_1 == 0)) {
         return vec3(1.0, c_1.y, -(c_1.x));
     }
@@ -1337,9 +1374,11 @@ R"(vec3 cube_way(int side_1, vec2 c_1) {
     }
     return vec3(-(c_1.x), c_1.y, -1.0);
 }
+#endif
 
 )",
-R"(ivec3 cube_texel(int resolution_1, int side_1, ivec2 texel_1) {
+R"(#if !defined(NEMI_NO_LIGHT_GRID)
+ivec3 cube_texel(int resolution_1, int side_1, ivec2 texel_1) {
     if (((((texel_1.x >= 0) && (texel_1.y >= 0)) && (texel_1.x < resolution_1)) && (texel_1.y < resolution_1))) {
         return ivec3(side_1, texel_1);
     }
@@ -1347,14 +1386,18 @@ R"(ivec3 cube_texel(int resolution_1, int side_1, ivec2 texel_1) {
     vec3 _e31 = cube_side(_e30);
     return ivec3(int(_e31.x), min(max(ivec2(ivec2(floor((((_e31.yz * 0.5) + vec2(0.5)) * float(resolution_1))))), ivec2(0)), ivec2((resolution_1 - 1))));
 }
+#endif
 
 )",
-R"(int cube_place(S4_Shadow s_1, ivec3 at_1) {
+R"(#if !defined(NEMI_NO_LIGHT_GRID)
+int cube_place(S4_Shadow s_1, ivec3 at_1) {
     return ((((s_1.offset + 1) + ((at_1.x * s_1.resolution) * s_1.resolution)) + (at_1.z * s_1.resolution)) + at_1.y);
 }
+#endif
 
 )",
-R"(float cube_lit(highp sampler2D light_map_1, int width_1, S4_Shadow s_1, ivec2 by_1) {
+R"(#if !defined(NEMI_NO_LIGHT_GRID)
+float cube_lit(highp sampler2D light_map_1, int width_1, S4_Shadow s_1, ivec2 by_1) {
     float depth_1 = 0.0;
     ivec3 _e8 = cube_texel(s_1.resolution, s_1.side, (s_1.texel + by_1));
     int _e9 = cube_place(s_1, _e8);
@@ -1371,27 +1414,33 @@ R"(float cube_lit(highp sampler2D light_map_1, int width_1, S4_Shadow s_1, ivec2
     float _e59 = depth_1;
     return (((s_1.distance_ - s_1.bias) <= _e59) ? 1.0 : 0.0);
 }
+#endif
 
 )",
-R"(float cube_smooth(highp sampler2D light_map_1, int width_1, S4_Shadow s_1, ivec2 by_1, vec2 f_1) {
+R"(#if !defined(NEMI_NO_LIGHT_GRID)
+float cube_smooth(highp sampler2D light_map_1, int width_1, S4_Shadow s_1, ivec2 by_1, vec2 f_1) {
     float _e5 = cube_lit(light_map_1, width_1, s_1, by_1);
     float _e10 = cube_lit(light_map_1, width_1, s_1, (by_1 + ivec2(1, 0)));
     float _e17 = cube_lit(light_map_1, width_1, s_1, (by_1 + ivec2(0, 1)));
     float _e22 = cube_lit(light_map_1, width_1, s_1, (by_1 + ivec2(1, 1)));
     return mix(mix(_e5, _e10, f_1.x), mix(_e17, _e22, f_1.x), f_1.y);
 }
+#endif
 
 )",
-R"(float spline(float x_1) {
+R"(#if !defined(NEMI_NO_LIGHT_GRID)
+float spline(float x_1) {
     float a_1 = abs(x_1);
     if ((a_1 < 1.0)) {
         return ((0.6666667 - (a_1 * a_1)) + (((0.5 * a_1) * a_1) * a_1));
     }
     return ((a_1 < 2.0) ? ((((2.0 - a_1) * (2.0 - a_1)) * (2.0 - a_1)) / 6.0) : 0.0);
 }
+#endif
 
 )",
-R"(float cube_shadow(highp sampler2D light_map_1, int width_1, int offset_1, vec3 from_1, vec3 n_1, float facing_1, int most_1) {
+R"(#if !defined(NEMI_NO_LIGHT_GRID)
+float cube_shadow(highp sampler2D light_map_1, int width_1, int offset_1, vec3 from_1, vec3 n_1, float facing_1, int most_1) {
     int taps_1 = 0;
     float lit_1 = 0.0;
     int j_1 = 0;
@@ -1605,6 +1654,7 @@ R"(float cube_shadow(highp sampler2D light_map_1, int width_1, int offset_1, vec
     float _e316 = sum_1.y;
     return (_e312 / max((_e314 * _e316), 1e-6));
 }
+#endif
 
 )",
 R"(#endif
@@ -2343,8 +2393,13 @@ R"(S4_Lit grid_light_buf4_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, 
 
 )",
 R"(bool has_grid_buf5_() {
-    float _e4 = u2[22].x;
-    return (_e4 > 0.0);
+#if defined(NEMI_MOBILE_SINGLE_COMPARE)
+    {
+        return false;
+    }
+#endif
+    float _e6 = u2[22].x;
+    return (_e6 > 0.0);
 }
 
 )",
@@ -2490,193 +2545,6 @@ R"(void main() {
     vec4 _e55 = shaded_buf8_(_e23, corner_1, terrain_1, frame_1, tex1, _e45, tex15, tex18, tex19, tex20, _e53);
     _fs2p_location0 = _e55;
     return;
-}
-
-)",
-R"(S9_SunPlace sun_place(S7_Frame frame_1, vec3 place_1, vec3 n_1, bool flat_1) {
-    float off_1 = 0.0;
-    vec2 slope_1 = vec2(0.0);
-    float back_1 = (1.0 - clamp(dot(n_1, normalize(frame_1.sun.xyz)), 0.0, 1.0));
-    off_1 = frame_1.quality.w;
-    mat4x4 projection_1 = frame_1.sun_projection;
-    vec4 shadow_1 = frame_1.shadow;
-    float _e38 = off_1;
-    vec3 place_2 = (place_1 + ((n_1 * _e38) * (0.35 + back_1)));
-    vec4 clip_1 = (projection_1 * vec4(place_2, 1.0));
-    vec3 p_1 = (clip_1.xyz / vec3(clip_1.w));
-    vec2 uv_1 = ((p_1.xy * 0.5) + vec2(0.5));
-    vec3 p_2 = vec3(uv_1.x, ((shadow_1.x > 0.5) ? (1.0 - uv_1.y) : uv_1.y), ((p_1.z * shadow_1.y) + shadow_1.z));
-    bool outside_1 = (((((p_2.x <= 0.0) || (p_2.x >= 1.0)) || (p_2.y <= 0.0)) || (p_2.y >= 1.0)) || (p_2.z >= 1.0));
-    {
-        return S9_SunPlace(p_2.xy, p_2.z, outside_1, vec2(0.0), 1.0);
-    }
-    vec2 dx_1 = dFdx(p_2.xy);
-    vec2 dy_1 = dFdy(p_2.xy);
-    float zx_1 = dFdx(p_2.z);
-    float zy_1 = dFdy(p_2.z);
-    float det_1 = ((dx_1.x * dy_1.y) - (dx_1.y * dy_1.x));
-    slope_1 = ((abs(det_1) > 1e-10) ? (vec2(((dy_1.y * zx_1) - (dx_1.y * zy_1)), ((dx_1.x * zy_1) - (dy_1.x * zx_1))) / vec2(det_1)) : vec2(0.0));
-    if (flat_1) {
-        vec2 _e151 = plane_slope(frame_1, n_1);
-        slope_1 = _e151;
-    }
-    float _e152 = depth_in_metre(frame_1);
-    float _e155 = uv_in_metre(frame_1);
-    float steepest_1 = ((2.0 * _e152) / max(_e155, 1e-6));
-    vec2 _e159 = slope_1;
-    float steep_1 = length(_e159);
-    if ((steep_1 > steepest_1)) {
-        vec2 _e162 = slope_1;
-        slope_1 = (_e162 * (steepest_1 / steep_1));
-    }
-    vec2 _e167 = slope_1;
-    return S9_SunPlace(p_2.xy, p_2.z, outside_1, _e167, max(length(dx_1), length(dy_1)));
-}
-
-)",
-R"(#if defined(NEMI_HW_SHADOW)
-float sun_compare(highp sampler2DShadow sun_map_1, vec2 uv_1, float depth_1) {
-    {
-        vec4 _e4 = vec4(texture(sun_map_1, vec3(uv_1, depth_1)));
-        return _e4.x;
-    }
-}
-
-)",
-R"(float sun_light(S7_Frame frame_1, highp sampler2DShadow sun_map_1, S9_SunPlace at_1, vec2 pixel_1, float soft_1, bool flat_1) {
-    if (((frame_1.quality.y < 0.5) || at_1.outside)) {
-        return 1.0;
-    }
-    {
-        float _e16 = sun_compare(sun_map_1, at_1.uv, at_1.depth);
-        return _e16;
-    }
-}
-
-)",
-R"(float sun_light(S7_Frame frame_1, highp sampler2D sun_map_1, S9_SunPlace at_1, vec2 pixel_1, float soft_1, bool flat_1) {
-    if (((frame_1.quality.y < 0.5) || at_1.outside)) {
-        return 1.0;
-    }
-    {
-        float _e16 = sun_compare(sun_map_1, at_1.uv, at_1.depth);
-        return _e16;
-    }
-}
-
-)",
-R"(#endif
-bool has_grid_buf5_() {
-    {
-        return false;
-    }
-}
-
-)",
-R"(#if defined(NEMI_NO_LIGHT_GRID)
-vec3 simple_light_buf6_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, vec3 eye_1, float shine_1) {
-    vec3 c_1 = vec3(0.0);
-    int i_1 = 0;
-    bool _e6 = has_grid_buf5_();
-    if (_e6) {
-        S4_Lit _e9 = grid_light_buf4_(place_1, n_1, eye_1, 0.5, 1.0);
-        return (_e9.diffuse + (_e9.shine * shine_1));
-    }
-    float _e20 = u2[0].w;
-    if ((_e20 > 0.5)) {
-        vec2 _e24 = map_uv_buf1_(place_1.xz);
-        vec2 edge_1 = min(_e24, (vec2(1.0) - _e24));
-        vec4 _e30 = textureLod(light_map_1, vec2(_e24), 0.0);
-        float _e35 = u2[1].y;
-        vec3 m_1 = (_e30.xyz * (_e35 * clamp((min(edge_1.x, edge_1.y) * 7.0), 0.0, 1.0)));
-        c_1 = (m_1 * (0.4 + (0.3 * max(n_1.y, 0.0))));
-        if ((shine_1 > 0.6)) {
-            vec4 clouds_var_1 = u2[2];
-            float wave_1 = ((sin(((place_1.x * 3.1) + (clouds_var_1.x * 9.0))) * sin(((place_1.z * 2.7) - (clouds_var_1.y * 7.0)))) + (0.6 * sin((((place_1.x + place_1.z) * 4.7) - (clouds_var_1.x * 13.0)))));
-            vec3 _e89 = c_1;
-            c_1 = (_e89 + (m_1 * (shine_1 * (0.25 + ((0.35 * wave_1) * wave_1)))));
-        }
-    }
-    float _e101 = u2[1].x;
-    int i_end_1 = min(int(_e101), 8);
-    bool loop_init_1 = true;
-    while(true) {
-        if (!loop_init_1) {
-            int _e142 = i_1;
-            i_1 = (_e142 + 1);
-        }
-        loop_init_1 = false;
-        int _e107 = i_1;
-        if ((_e107 < i_end_1)) {
-        } else {
-            break;
-        }
-        {
-            int _e109 = i_1;
-            S4_Near _e110 = near_lamp_buf0_(_e109, place_1);
-            float part_1 = ((max(dot(n_1, _e110.way), 0.0) - 0.5) * 0.6);
-            vec3 _e119 = c_1;
-            int _e121 = i_1;
-            vec4 _e125 = u2[(13 + _e121)];
-            c_1 = (_e119 + (_e125.xyz * (_e110.fade * (part_1 + (pow(max(dot(n_1, normalize((_e110.way + eye_1))), 0.0), 40.0) * shine_1)))));
-        }
-    }
-    vec3 _e144 = c_1;
-    return max(_e144, vec3(0.0));
-}
-
-)",
-R"(#endif
-#if !defined(NEMI_NO_LIGHT_GRID)
-vec3 simple_light_buf6_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, vec3 eye_1, float shine_1) {
-    vec3 c_1 = vec3(0.0);
-    int i_1 = 0;
-    bool _e6 = has_grid_buf5_();
-    if (_e6) {
-        S4_Lit _e9 = grid_light_buf4_(light_map_1, place_1, n_1, eye_1, 0.5, 1.0);
-        return (_e9.diffuse + (_e9.shine * shine_1));
-    }
-    float _e20 = u2[0].w;
-    if ((_e20 > 0.5)) {
-        vec2 _e24 = map_uv_buf1_(place_1.xz);
-        vec2 edge_1 = min(_e24, (vec2(1.0) - _e24));
-        vec4 _e30 = textureLod(light_map_1, vec2(_e24), 0.0);
-        float _e35 = u2[1].y;
-        vec3 m_1 = (_e30.xyz * (_e35 * clamp((min(edge_1.x, edge_1.y) * 7.0), 0.0, 1.0)));
-        c_1 = (m_1 * (0.4 + (0.3 * max(n_1.y, 0.0))));
-        if ((shine_1 > 0.6)) {
-            vec4 clouds_var_1 = u2[2];
-            float wave_1 = ((sin(((place_1.x * 3.1) + (clouds_var_1.x * 9.0))) * sin(((place_1.z * 2.7) - (clouds_var_1.y * 7.0)))) + (0.6 * sin((((place_1.x + place_1.z) * 4.7) - (clouds_var_1.x * 13.0)))));
-            vec3 _e89 = c_1;
-            c_1 = (_e89 + (m_1 * (shine_1 * (0.25 + ((0.35 * wave_1) * wave_1)))));
-        }
-    }
-    float _e101 = u2[1].x;
-    int i_end_1 = min(int(_e101), 8);
-    bool loop_init_1 = true;
-    while(true) {
-        if (!loop_init_1) {
-            int _e142 = i_1;
-            i_1 = (_e142 + 1);
-        }
-        loop_init_1 = false;
-        int _e107 = i_1;
-        if ((_e107 < i_end_1)) {
-        } else {
-            break;
-        }
-        {
-            int _e109 = i_1;
-            S4_Near _e110 = near_lamp_buf0_(_e109, place_1);
-            float part_1 = ((max(dot(n_1, _e110.way), 0.0) - 0.5) * 0.6);
-            vec3 _e119 = c_1;
-            int _e121 = i_1;
-            vec4 _e125 = u2[(13 + _e121)];
-            c_1 = (_e119 + (_e125.xyz * (_e110.fade * (part_1 + (pow(max(dot(n_1, normalize((_e110.way + eye_1))), 0.0), 40.0) * shine_1)))));
-        }
-    }
-    vec3 _e144 = c_1;
-    return max(_e144, vec3(0.0));
 }
 
 )",
@@ -3329,8 +3197,13 @@ R"(S4_Lit grid_light_buf6_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, 
 
 )",
 R"(bool has_grid_buf7_() {
-    float _e4 = u2[22].x;
-    return (_e4 > 0.0);
+#if defined(NEMI_MOBILE_SINGLE_COMPARE)
+    {
+        return false;
+    }
+#endif
+    float _e6 = u2[22].x;
+    return (_e6 > 0.0);
 }
 
 )",
@@ -5410,22 +5283,22 @@ NEMI_COMPUTE_GLSL(R"(float stored(S8_Pages pages_1, ivec2 texel_1, int place_1, 
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(float filtered(S8_Pages pages_1, vec2 q_1, float depth_1, vec2 slope_1, int level_1, highp sampler2D picture_1, highp sampler2DArray table_1) {
+NEMI_COMPUTE_GLSL(R"(float filtered(S8_Pages pages_1, vec2 q_1, float depth_1, vec2 slope_1, int level_1, highp sampler2D picture_1, highp sampler2DArray table_1, bool split_1) {
     int places_1[4] = int[4](-2, -2, -2, -2);
     int moving_places_1[4] = int[4](-2, -2, -2, -2);
     float sum_1 = 0.0;
     float all_1 = 0.0;
     int i_1 = 0;
     float z_1 = 0.0;
-    if ((((pages_1.source.w == 1.0) != false) || (pages_1.source.w != floor(pages_1.source.w)))) {
+    if ((((pages_1.source.w == 1.0) != (false)) || (pages_1.source.w != floor(pages_1.source.w)))) {
         return -1.0;
     }
-    vec4 _e23 = level_of(pages_1, level_1);
-    bool _e31 = is_inside((floor((q_1 / vec2(_e23.z))) - _e23.xy), 1.0);
-    if ((!(_e31) || !(((depth_1 >= 0.0) && (depth_1 <= 1.0))))) {
+    vec4 _e25 = level_of(pages_1, level_1);
+    bool _e33 = is_inside((floor((q_1 / vec2(_e25.z))) - _e25.xy), 1.0);
+    if ((!(_e33) || !(((depth_1 >= 0.0) && (depth_1 <= 1.0))))) {
         return -1.0;
     }
-    vec2 middle_1 = ((q_1 / vec2(_e23.w)) - vec2(0.5));
+    vec2 middle_1 = ((q_1 / vec2(_e25.w)) - vec2(0.5));
     if (!(((abs(middle_1.x) <= 4194300.0) && (abs(middle_1.y) <= 4194300.0)))) {
         return -1.0;
     }
@@ -5436,19 +5309,19 @@ NEMI_COMPUTE_GLSL(R"(float filtered(S8_Pages pages_1, vec2 q_1, float depth_1, v
     bool loop_init_1 = true;
     while(true) {
         if (!loop_init_1) {
-            int _e166 = i_1;
-            i_1 = (_e166 + 1);
+            int _e193 = i_1;
+            i_1 = (_e193 + 1);
         }
         loop_init_1 = false;
-        int _e93 = i_1;
-        if ((_e93 < 16)) {
+        int _e96 = i_1;
+        if ((_e96 < 16)) {
         } else {
             break;
         }
         {
-            int _e95 = i_1;
             int _e98 = i_1;
-            ivec2 by_1 = ivec2((_e95 - 4 * (_e95 / 4)), (_e98 / 4));
+            int _e101 = i_1;
+            ivec2 by_1 = ivec2((_e98 - 4 * (_e98 / 4)), (_e101 / 4));
             vec2 off_1 = (vec2(vec2(((base_1 + by_1) - ivec2(1)))) - middle_1);
             vec2 w_1 = max(vec2(0.0), (vec2(2.0) - abs(off_1)));
             float a_1 = (w_1.x * w_1.y);
@@ -5458,93 +5331,93 @@ NEMI_COMPUTE_GLSL(R"(float filtered(S8_Pages pages_1, vec2 q_1, float depth_1, v
             ivec2 at_1 = (start_1 + by_1);
             ivec2 next_1 = (at_1 / ivec2(128));
             int key_1 = (next_1.x + (2 * next_1.y));
-            int _e131 = places_1[key_1];
-            if ((_e131 == -2)) {
-                int _e136 = page_place(pages_1, (page_1 + next_1), level_1, table_1);
-                places_1[key_1] = _e136;
-                int _e138 = places_1[key_1];
-                if ((_e138 < 0)) {
+            int _e134 = places_1[key_1];
+            if ((_e134 == -2)) {
+                int _e139 = page_place(pages_1, (page_1 + next_1), level_1, table_1);
+                places_1[key_1] = _e139;
+                int _e141 = places_1[key_1];
+                if ((_e141 < 0)) {
                     return -1.0;
                 }
             }
-            int _e146 = places_1[key_1];
-            float _e147 = stored(pages_1, (at_1 - (next_1 * 128)), _e146, picture_1);
-            z_1 = _e147;
-            float _e149 = z_1;
-            if ((_e149 < 0.0)) {
+            int _e149 = places_1[key_1];
+            float _e150 = stored(pages_1, (at_1 - (next_1 * 128)), _e149, picture_1);
+            z_1 = _e150;
+            float _e152 = z_1;
+            if ((_e152 < 0.0)) {
                 return -1.0;
             }
-            float _e154 = sum_1;
-            float _e159 = z_1;
-            sum_1 = (_e154 + (step((depth_1 + dot(slope_1, (off_1 * _e23.w))), _e159) * a_1));
-            float _e163 = all_1;
-            all_1 = (_e163 + a_1);
+            float _e181 = sum_1;
+            float _e186 = z_1;
+            sum_1 = (_e181 + (step((depth_1 + dot(slope_1, (off_1 * _e25.w))), _e186) * a_1));
+            float _e190 = all_1;
+            all_1 = (_e190 + a_1);
         }
     }
-    float _e168 = sum_1;
-    float _e169 = all_1;
-    float _e173 = all_1;
-    return ((_e173 > 0.0) ? (_e168 / max(_e169, 0.0001)) : -1.0);
+    float _e195 = sum_1;
+    float _e196 = all_1;
+    float _e200 = all_1;
+    return ((_e200 > 0.0) ? (_e195 / max(_e196, 0.0001)) : -1.0);
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(float visible(S8_Pages pages_1, vec3 place_1, vec3 n_1, float distance_1, float footprint_1, highp sampler2D picture_1, highp sampler2DArray table_1) {
+NEMI_COMPUTE_GLSL(R"(float visible(S8_Pages pages_1, vec3 place_1, vec3 n_1, float distance_1, float footprint_1, highp sampler2D picture_1, highp sampler2DArray table_1, bool split_1) {
     bool local_1 = false;
     bool local_2 = false;
     int i_1 = 0;
     float long_1 = length(n_1);
     float range_1 = (pages_1.range.y - pages_1.range.x);
     if (!((pages_1.range.w < 0.5))) {
-        bool _e23 = are_finite(vec4(place_1, footprint_1));
-        local_1 = !(_e23);
+        bool _e24 = are_finite(vec4(place_1, footprint_1));
+        local_1 = !(_e24);
     } else {
         local_1 = true;
     }
-    bool _e26 = local_1;
-    if (!(_e26)) {
-        bool _e30 = is_finite(long_1);
-        local_2 = !(_e30);
+    bool _e27 = local_1;
+    if (!(_e27)) {
+        bool _e31 = is_finite(long_1);
+        local_2 = !(_e31);
     } else {
         local_2 = true;
     }
-    bool _e33 = local_2;
-    if ((_e33 || !(((long_1 > 1e-7) && (range_1 > 0.0))))) {
+    bool _e34 = local_2;
+    if ((_e34 || !(((long_1 > 1e-7) && (range_1 > 0.0))))) {
         return -1.0;
     }
     vec3 normal_1 = (n_1 / vec3(long_1));
-    vec3 _e44 = as_light(pages_1, place_1);
-    if (((_e44.z < pages_1.range.x) || (_e44.z > pages_1.range.y))) {
+    vec3 _e45 = as_light(pages_1, place_1);
+    if (((_e45.z < pages_1.range.x) || (_e45.z > pages_1.range.y))) {
         return -1.0;
     }
-    int _e56 = choose_level(pages_1, _e44.xy, distance_1, footprint_1);
-    if ((_e56 < 0)) {
+    int _e57 = choose_level(pages_1, _e45.xy, distance_1, footprint_1);
+    if ((_e57 < 0)) {
         return -1.0;
     }
-    vec2 _e60 = surface_slope(pages_1, normal_1);
+    vec2 _e61 = surface_slope(pages_1, normal_1);
     float back_1 = (1.0 - clamp(dot(normal_1, pages_1.sun.xyz), 0.0, 1.0));
-    int i_end_1 = min((_e56 + 3), 8);
-    i_1 = _e56;
+    int i_end_1 = min((_e57 + 3), 8);
+    i_1 = _e57;
     bool loop_init_1 = true;
     while(true) {
         if (!loop_init_1) {
-            int _e103 = i_1;
-            i_1 = (_e103 + 1);
+            int _e104 = i_1;
+            i_1 = (_e104 + 1);
         }
         loop_init_1 = false;
-        int _e74 = i_1;
-        if ((_e74 < i_end_1)) {
+        int _e75 = i_1;
+        if ((_e75 < i_end_1)) {
         } else {
             break;
         }
         {
-            int _e76 = i_1;
-            vec4 _e77 = level_of(pages_1, _e76);
-            float texel_1 = _e77.w;
-            vec3 _e87 = as_light(pages_1, (place_1 + (normal_1 * ((texel_1 * pages_1.range.z) * (0.35 + back_1)))));
-            int _e98 = i_1;
-            float _e99 = filtered(pages_1, _e87.xy, (((pages_1.range.y - _e87.z) / range_1) - ((0.25 * texel_1) / range_1)), _e60, _e98, picture_1, table_1);
-            if ((_e99 >= 0.0)) {
-                return _e99;
+            int _e77 = i_1;
+            vec4 _e78 = level_of(pages_1, _e77);
+            float texel_1 = _e78.w;
+            vec3 _e88 = as_light(pages_1, (place_1 + (normal_1 * ((texel_1 * pages_1.range.z) * (0.35 + back_1)))));
+            int _e99 = i_1;
+            float _e100 = filtered(pages_1, _e88.xy, (((pages_1.range.y - _e88.z) / range_1) - ((0.25 * texel_1) / range_1)), _e61, _e99, picture_1, table_1, split_1);
+            if ((_e100 >= 0.0)) {
+                return _e100;
             }
         }
     }
@@ -5603,13 +5476,13 @@ NEMI_COMPUTE_GLSL(R"(float pixel_size(S8_Pages pages_1, S7_Frame frame_1, vec3 p
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(float page_light(S8_Pages pages_1, S7_Frame frame_1, vec3 place_1, vec3 n_1, float other_1, highp sampler2D picture_1, highp sampler2DArray table_1) {
+NEMI_COMPUTE_GLSL(R"(float page_light(S8_Pages pages_1, S7_Frame frame_1, vec3 place_1, vec3 n_1, float other_1, highp sampler2D picture_1, highp sampler2DArray table_1, bool split_1) {
     if (((frame_1.quality.y < 0.5) || (pages_1.range.w < 0.5))) {
         return other_1;
     }
-    float _e22 = pixel_size(pages_1, frame_1, place_1);
-    float _e23 = visible(pages_1, place_1, n_1, length((place_1 - frame_1.eye.xyz)), _e22, picture_1, table_1);
-    return ((_e23 >= 0.0) ? _e23 : other_1);
+    float _e23 = pixel_size(pages_1, frame_1, place_1);
+    float _e24 = visible(pages_1, place_1, n_1, length((place_1 - frame_1.eye.xyz)), _e23, picture_1, table_1, split_1);
+    return ((_e24 >= 0.0) ? _e24 : other_1);
 }
 
 )"),
@@ -6082,8 +5955,13 @@ NEMI_COMPUTE_GLSL(R"(S4_Lit grid_light_buf4_res(highp sampler2D light_map_1, vec
 
 )"),
 NEMI_COMPUTE_GLSL(R"(bool has_grid_buf5_res() {
-    float _e4 = u2[22].x;
-    return (_e4 > 0.0);
+#if defined(NEMI_MOBILE_SINGLE_COMPARE)
+    {
+        return false;
+    }
+#endif
+    float _e6 = u2[22].x;
+    return (_e6 > 0.0);
 }
 
 )"),
@@ -6224,13 +6102,13 @@ NEMI_COMPUTE_GLSL(R"(void main() {
         float _e45 = sun_light(whole_1.frame, tex0, _e28, corner_1.position.xy, 0.0, false);
         lit_1 = _e45;
         float _e50 = lit_1;
-        float _e55 = page_light(whole_1.pages, whole_1.frame, corner_1.place, _e23.n, _e50, tex25, tex26);
-        lit_1 = _e55;
+        float _e56 = page_light(whole_1.pages, whole_1.frame, corner_1.place, _e23.n, _e50, tex25, tex26, true);
+        lit_1 = _e56;
     }
-    float _e59 = lit_1;
-    Baked _e67 = u3;
-    vec4 _e69 = shaded_buf8_res(_e23, corner_1, terrain_1, whole_1.frame, tex1, _e59, tex15, tex18, tex19, tex20, _e67);
-    _fs2p_location0 = _e69;
+    float _e60 = lit_1;
+    Baked _e68 = u3;
+    vec4 _e70 = shaded_buf8_res(_e23, corner_1, terrain_1, whole_1.frame, tex1, _e60, tex15, tex18, tex19, tex20, _e68);
+    _fs2p_location0 = _e70;
     return;
 }
 
@@ -6246,13 +6124,13 @@ NEMI_COMPUTE_GLSL(R"(void main() {
         float _e45 = sun_light(whole_1.frame, tex0, _e28, corner_1.position.xy, 0.0, false);
         lit_1 = _e45;
         float _e50 = lit_1;
-        float _e55 = page_light(whole_1.pages, whole_1.frame, corner_1.place, _e23.n, _e50, tex25, tex26);
-        lit_1 = _e55;
+        float _e56 = page_light(whole_1.pages, whole_1.frame, corner_1.place, _e23.n, _e50, tex25, tex26, true);
+        lit_1 = _e56;
     }
-    float _e59 = lit_1;
-    Baked _e67 = u3;
-    vec4 _e69 = shaded_buf8_res(_e23, corner_1, terrain_1, whole_1.frame, tex1, _e59, tex15, tex18, tex19, tex20, _e67);
-    _fs2p_location0 = _e69;
+    float _e60 = lit_1;
+    Baked _e68 = u3;
+    vec4 _e70 = shaded_buf8_res(_e23, corner_1, terrain_1, whole_1.frame, tex1, _e60, tex15, tex18, tex19, tex20, _e68);
+    _fs2p_location0 = _e70;
     return;
 }
 
@@ -6268,13 +6146,13 @@ NEMI_COMPUTE_GLSL(R"(void main() {
         float _e45 = sun_light(whole_1.frame, tex0, _e28, corner_1.position.xy, 0.0, false);
         lit_1 = _e45;
         float _e50 = lit_1;
-        float _e55 = page_light(whole_1.pages, whole_1.frame, corner_1.place, _e23.n, _e50, tex25, tex26);
-        lit_1 = _e55;
+        float _e56 = page_light(whole_1.pages, whole_1.frame, corner_1.place, _e23.n, _e50, tex25, tex26, true);
+        lit_1 = _e56;
     }
-    float _e59 = lit_1;
-    Baked _e67 = u3;
-    vec4 _e69 = shaded_buf8_res(_e23, corner_1, terrain_1, whole_1.frame, tex1, _e59, tex15, tex18, tex19, tex20, _e67);
-    _fs2p_location0 = _e69;
+    float _e60 = lit_1;
+    Baked _e68 = u3;
+    vec4 _e70 = shaded_buf8_res(_e23, corner_1, terrain_1, whole_1.frame, tex1, _e60, tex15, tex18, tex19, tex20, _e68);
+    _fs2p_location0 = _e70;
     return;
 }
 
@@ -6290,13 +6168,13 @@ NEMI_COMPUTE_GLSL(R"(void main() {
         float _e45 = sun_light(whole_1.frame, tex0, _e28, corner_1.position.xy, 0.0, false);
         lit_1 = _e45;
         float _e50 = lit_1;
-        float _e55 = page_light(whole_1.pages, whole_1.frame, corner_1.place, _e23.n, _e50, tex25, tex26);
-        lit_1 = _e55;
+        float _e56 = page_light(whole_1.pages, whole_1.frame, corner_1.place, _e23.n, _e50, tex25, tex26, true);
+        lit_1 = _e56;
     }
-    float _e59 = lit_1;
-    Baked _e67 = u3;
-    vec4 _e69 = shaded_buf8_res(_e23, corner_1, terrain_1, whole_1.frame, tex1, _e59, tex15, tex18, tex19, tex20, _e67);
-    _fs2p_location0 = _e69;
+    float _e60 = lit_1;
+    Baked _e68 = u3;
+    vec4 _e70 = shaded_buf8_res(_e23, corner_1, terrain_1, whole_1.frame, tex1, _e60, tex15, tex18, tex19, tex20, _e68);
+    _fs2p_location0 = _e70;
     return;
 }
 
@@ -6312,13 +6190,13 @@ NEMI_COMPUTE_GLSL(R"(void main() {
         float _e45 = sun_light(whole_1.frame, tex0, _e28, corner_1.position.xy, 0.0, false);
         lit_1 = _e45;
         float _e50 = lit_1;
-        float _e55 = page_light(whole_1.pages, whole_1.frame, corner_1.place, _e23.n, _e50, tex25, tex26);
-        lit_1 = _e55;
+        float _e56 = page_light(whole_1.pages, whole_1.frame, corner_1.place, _e23.n, _e50, tex25, tex26, true);
+        lit_1 = _e56;
     }
-    float _e59 = lit_1;
-    Baked _e67 = u3;
-    vec4 _e69 = shaded_buf8_res(_e23, corner_1, terrain_1, whole_1.frame, tex1, _e59, tex15, tex18, tex19, tex20, _e67);
-    _fs2p_location0 = _e69;
+    float _e60 = lit_1;
+    Baked _e68 = u3;
+    vec4 _e70 = shaded_buf8_res(_e23, corner_1, terrain_1, whole_1.frame, tex1, _e60, tex15, tex18, tex19, tex20, _e68);
+    _fs2p_location0 = _e70;
     return;
 }
 
@@ -6334,13 +6212,13 @@ NEMI_COMPUTE_GLSL(R"(void main() {
         float _e45 = sun_light(whole_1.frame, tex0, _e28, corner_1.position.xy, 0.0, false);
         lit_1 = _e45;
         float _e50 = lit_1;
-        float _e55 = page_light(whole_1.pages, whole_1.frame, corner_1.place, _e23.n, _e50, tex25, tex26);
-        lit_1 = _e55;
+        float _e56 = page_light(whole_1.pages, whole_1.frame, corner_1.place, _e23.n, _e50, tex25, tex26, true);
+        lit_1 = _e56;
     }
-    float _e59 = lit_1;
-    Baked _e67 = u3;
-    vec4 _e69 = shaded_buf8_res(_e23, corner_1, terrain_1, whole_1.frame, tex1, _e59, tex15, tex18, tex19, tex20, _e67);
-    _fs2p_location0 = _e69;
+    float _e60 = lit_1;
+    Baked _e68 = u3;
+    vec4 _e70 = shaded_buf8_res(_e23, corner_1, terrain_1, whole_1.frame, tex1, _e60, tex15, tex18, tex19, tex20, _e68);
+    _fs2p_location0 = _e70;
     return;
 }
 
@@ -6351,22 +6229,22 @@ NEMI_COMPUTE_GLSL(R"(uniform highp sampler2D tex27;
 NEMI_COMPUTE_GLSL(R"(uniform highp sampler2DArray tex28;
 
 )"),
-NEMI_COMPUTE_GLSL(R"(float filtered(S8_Pages pages_1, vec2 q_1, float depth_1, vec2 slope_1, int level_1, highp sampler2D picture_1, highp sampler2DArray table_1, highp sampler2D moving_1, highp sampler2DArray moving_table_1) {
+NEMI_COMPUTE_GLSL(R"(float filtered(S8_Pages pages_1, vec2 q_1, float depth_1, vec2 slope_1, int level_1, highp sampler2D picture_1, highp sampler2DArray table_1, bool split_1, highp sampler2D moving_1, highp sampler2DArray moving_table_1) {
     int places_1[4] = int[4](-2, -2, -2, -2);
     int moving_places_1[4] = int[4](-2, -2, -2, -2);
     float sum_1 = 0.0;
     float all_1 = 0.0;
     int i_1 = 0;
     float z_1 = 0.0;
-    if ((((pages_1.source.w == 1.0) != true) || (pages_1.source.w != floor(pages_1.source.w)))) {
+    if ((((pages_1.source.w == 1.0) != (split_1)) || (pages_1.source.w != floor(pages_1.source.w)))) {
         return -1.0;
     }
-    vec4 _e23 = level_of(pages_1, level_1);
-    bool _e31 = is_inside((floor((q_1 / vec2(_e23.z))) - _e23.xy), 1.0);
-    if ((!(_e31) || !(((depth_1 >= 0.0) && (depth_1 <= 1.0))))) {
+    vec4 _e25 = level_of(pages_1, level_1);
+    bool _e33 = is_inside((floor((q_1 / vec2(_e25.z))) - _e25.xy), 1.0);
+    if ((!(_e33) || !(((depth_1 >= 0.0) && (depth_1 <= 1.0))))) {
         return -1.0;
     }
-    vec2 middle_1 = ((q_1 / vec2(_e23.w)) - vec2(0.5));
+    vec2 middle_1 = ((q_1 / vec2(_e25.w)) - vec2(0.5));
     if (!(((abs(middle_1.x) <= 4194300.0) && (abs(middle_1.y) <= 4194300.0)))) {
         return -1.0;
     }
@@ -6377,19 +6255,19 @@ NEMI_COMPUTE_GLSL(R"(float filtered(S8_Pages pages_1, vec2 q_1, float depth_1, v
     bool loop_init_1 = true;
     while(true) {
         if (!loop_init_1) {
-            int _e189 = i_1;
-            i_1 = (_e189 + 1);
+            int _e193 = i_1;
+            i_1 = (_e193 + 1);
         }
         loop_init_1 = false;
-        int _e94 = i_1;
-        if ((_e94 < 16)) {
+        int _e96 = i_1;
+        if ((_e96 < 16)) {
         } else {
             break;
         }
         {
-            int _e96 = i_1;
-            int _e99 = i_1;
-            ivec2 by_1 = ivec2((_e96 - 4 * (_e96 / 4)), (_e99 / 4));
+            int _e98 = i_1;
+            int _e101 = i_1;
+            ivec2 by_1 = ivec2((_e98 - 4 * (_e98 / 4)), (_e101 / 4));
             vec2 off_1 = (vec2(vec2(((base_1 + by_1) - ivec2(1)))) - middle_1);
             vec2 w_1 = max(vec2(0.0), (vec2(2.0) - abs(off_1)));
             float a_1 = (w_1.x * w_1.y);
@@ -6399,111 +6277,111 @@ NEMI_COMPUTE_GLSL(R"(float filtered(S8_Pages pages_1, vec2 q_1, float depth_1, v
             ivec2 at_1 = (start_1 + by_1);
             ivec2 next_1 = (at_1 / ivec2(128));
             int key_1 = (next_1.x + (2 * next_1.y));
-            int _e132 = places_1[key_1];
-            if ((_e132 == -2)) {
-                int _e137 = page_place(pages_1, (page_1 + next_1), level_1, table_1);
-                places_1[key_1] = _e137;
-                int _e139 = places_1[key_1];
-                if ((_e139 < 0)) {
+            int _e134 = places_1[key_1];
+            if ((_e134 == -2)) {
+                int _e139 = page_place(pages_1, (page_1 + next_1), level_1, table_1);
+                places_1[key_1] = _e139;
+                int _e141 = places_1[key_1];
+                if ((_e141 < 0)) {
                     return -1.0;
                 }
             }
-            int _e147 = places_1[key_1];
-            float _e148 = stored(pages_1, (at_1 - (next_1 * 128)), _e147, picture_1);
-            z_1 = _e148;
-            float _e150 = z_1;
-            if ((_e150 < 0.0)) {
+            int _e149 = places_1[key_1];
+            float _e150 = stored(pages_1, (at_1 - (next_1 * 128)), _e149, picture_1);
+            z_1 = _e150;
+            float _e152 = z_1;
+            if ((_e152 < 0.0)) {
                 return -1.0;
             }
-            {
-                int _e155 = moving_places_1[key_1];
-                if ((_e155 == -2)) {
-                    int _e160 = page_place(pages_1, (page_1 + next_1), level_1, moving_table_1);
-                    moving_places_1[key_1] = _e160;
-                    int _e162 = moving_places_1[key_1];
-                    if ((_e162 < 0)) {
+            if ((split_1)) {
+                int _e159 = moving_places_1[key_1];
+                if ((_e159 == -2)) {
+                    int _e164 = page_place(pages_1, (page_1 + next_1), level_1, moving_table_1);
+                    moving_places_1[key_1] = _e164;
+                    int _e166 = moving_places_1[key_1];
+                    if ((_e166 < 0)) {
                         return -1.0;
                     }
                 }
-                int _e170 = moving_places_1[key_1];
-                float _e171 = stored(pages_1, (at_1 - (next_1 * 128)), _e170, moving_1);
-                if ((_e171 < 0.0)) {
+                int _e174 = moving_places_1[key_1];
+                float _e175 = stored(pages_1, (at_1 - (next_1 * 128)), _e174, moving_1);
+                if ((_e175 < 0.0)) {
                     return -1.0;
                 }
-                float _e175 = z_1;
-                z_1 = min(_e175, _e171);
+                float _e179 = z_1;
+                z_1 = min(_e179, _e175);
             }
-            float _e177 = sum_1;
-            float _e182 = z_1;
-            sum_1 = (_e177 + (step((depth_1 + dot(slope_1, (off_1 * _e23.w))), _e182) * a_1));
-            float _e186 = all_1;
-            all_1 = (_e186 + a_1);
+            float _e181 = sum_1;
+            float _e186 = z_1;
+            sum_1 = (_e181 + (step((depth_1 + dot(slope_1, (off_1 * _e25.w))), _e186) * a_1));
+            float _e190 = all_1;
+            all_1 = (_e190 + a_1);
         }
     }
-    float _e191 = sum_1;
-    float _e192 = all_1;
+    float _e195 = sum_1;
     float _e196 = all_1;
-    return ((_e196 > 0.0) ? (_e191 / max(_e192, 0.0001)) : -1.0);
+    float _e200 = all_1;
+    return ((_e200 > 0.0) ? (_e195 / max(_e196, 0.0001)) : -1.0);
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(float visible(S8_Pages pages_1, vec3 place_1, vec3 n_1, float distance_1, float footprint_1, highp sampler2D picture_1, highp sampler2DArray table_1, highp sampler2D moving_1, highp sampler2DArray moving_table_1) {
+NEMI_COMPUTE_GLSL(R"(float visible(S8_Pages pages_1, vec3 place_1, vec3 n_1, float distance_1, float footprint_1, highp sampler2D picture_1, highp sampler2DArray table_1, bool split_1, highp sampler2D moving_1, highp sampler2DArray moving_table_1) {
     bool local_1 = false;
     bool local_2 = false;
     int i_1 = 0;
     float long_1 = length(n_1);
     float range_1 = (pages_1.range.y - pages_1.range.x);
     if (!((pages_1.range.w < 0.5))) {
-        bool _e23 = are_finite(vec4(place_1, footprint_1));
-        local_1 = !(_e23);
+        bool _e24 = are_finite(vec4(place_1, footprint_1));
+        local_1 = !(_e24);
     } else {
         local_1 = true;
     }
-    bool _e26 = local_1;
-    if (!(_e26)) {
-        bool _e30 = is_finite(long_1);
-        local_2 = !(_e30);
+    bool _e27 = local_1;
+    if (!(_e27)) {
+        bool _e31 = is_finite(long_1);
+        local_2 = !(_e31);
     } else {
         local_2 = true;
     }
-    bool _e33 = local_2;
-    if ((_e33 || !(((long_1 > 1e-7) && (range_1 > 0.0))))) {
+    bool _e34 = local_2;
+    if ((_e34 || !(((long_1 > 1e-7) && (range_1 > 0.0))))) {
         return -1.0;
     }
     vec3 normal_1 = (n_1 / vec3(long_1));
-    vec3 _e44 = as_light(pages_1, place_1);
-    if (((_e44.z < pages_1.range.x) || (_e44.z > pages_1.range.y))) {
+    vec3 _e45 = as_light(pages_1, place_1);
+    if (((_e45.z < pages_1.range.x) || (_e45.z > pages_1.range.y))) {
         return -1.0;
     }
-    int _e56 = choose_level(pages_1, _e44.xy, distance_1, footprint_1);
-    if ((_e56 < 0)) {
+    int _e57 = choose_level(pages_1, _e45.xy, distance_1, footprint_1);
+    if ((_e57 < 0)) {
         return -1.0;
     }
-    vec2 _e60 = surface_slope(pages_1, normal_1);
+    vec2 _e61 = surface_slope(pages_1, normal_1);
     float back_1 = (1.0 - clamp(dot(normal_1, pages_1.sun.xyz), 0.0, 1.0));
-    int i_end_1 = min((_e56 + 3), 8);
-    i_1 = _e56;
+    int i_end_1 = min((_e57 + 3), 8);
+    i_1 = _e57;
     bool loop_init_1 = true;
     while(true) {
         if (!loop_init_1) {
-            int _e103 = i_1;
-            i_1 = (_e103 + 1);
+            int _e104 = i_1;
+            i_1 = (_e104 + 1);
         }
         loop_init_1 = false;
-        int _e74 = i_1;
-        if ((_e74 < i_end_1)) {
+        int _e75 = i_1;
+        if ((_e75 < i_end_1)) {
         } else {
             break;
         }
         {
-            int _e76 = i_1;
-            vec4 _e77 = level_of(pages_1, _e76);
-            float texel_1 = _e77.w;
-            vec3 _e87 = as_light(pages_1, (place_1 + (normal_1 * ((texel_1 * pages_1.range.z) * (0.35 + back_1)))));
-            int _e98 = i_1;
-            float _e99 = filtered(pages_1, _e87.xy, (((pages_1.range.y - _e87.z) / range_1) - ((0.25 * texel_1) / range_1)), _e60, _e98, picture_1, table_1, moving_1, moving_table_1);
-            if ((_e99 >= 0.0)) {
-                return _e99;
+            int _e77 = i_1;
+            vec4 _e78 = level_of(pages_1, _e77);
+            float texel_1 = _e78.w;
+            vec3 _e88 = as_light(pages_1, (place_1 + (normal_1 * ((texel_1 * pages_1.range.z) * (0.35 + back_1)))));
+            int _e99 = i_1;
+            float _e100 = filtered(pages_1, _e88.xy, (((pages_1.range.y - _e88.z) / range_1) - ((0.25 * texel_1) / range_1)), _e61, _e99, picture_1, table_1, split_1, moving_1, moving_table_1);
+            if ((_e100 >= 0.0)) {
+                return _e100;
             }
         }
     }
@@ -6511,13 +6389,13 @@ NEMI_COMPUTE_GLSL(R"(float visible(S8_Pages pages_1, vec3 place_1, vec3 n_1, flo
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(float page_light(S8_Pages pages_1, S7_Frame frame_1, vec3 place_1, vec3 n_1, float other_1, highp sampler2D picture_1, highp sampler2DArray table_1, highp sampler2D moving_1, highp sampler2DArray moving_table_1) {
+NEMI_COMPUTE_GLSL(R"(float page_light(S8_Pages pages_1, S7_Frame frame_1, vec3 place_1, vec3 n_1, float other_1, highp sampler2D picture_1, highp sampler2DArray table_1, bool split_1, highp sampler2D moving_1, highp sampler2DArray moving_table_1) {
     if (((frame_1.quality.y < 0.5) || (pages_1.range.w < 0.5))) {
         return other_1;
     }
-    float _e22 = pixel_size(pages_1, frame_1, place_1);
-    float _e23 = visible(pages_1, place_1, n_1, length((place_1 - frame_1.eye.xyz)), _e22, picture_1, table_1, moving_1, moving_table_1);
-    return ((_e23 >= 0.0) ? _e23 : other_1);
+    float _e23 = pixel_size(pages_1, frame_1, place_1);
+    float _e24 = visible(pages_1, place_1, n_1, length((place_1 - frame_1.eye.xyz)), _e23, picture_1, table_1, split_1, moving_1, moving_table_1);
+    return ((_e24 >= 0.0) ? _e24 : other_1);
 }
 
 )"),
@@ -6532,13 +6410,13 @@ NEMI_COMPUTE_GLSL(R"(void main() {
         float _e45 = sun_light(whole_1.frame, tex0, _e28, corner_1.position.xy, 0.0, false);
         lit_1 = _e45;
         float _e50 = lit_1;
-        float _e55 = page_light(whole_1.pages, whole_1.frame, corner_1.place, _e23.n, _e50, tex25, tex26, tex27, tex28);
-        lit_1 = _e55;
+        float _e56 = page_light(whole_1.pages, whole_1.frame, corner_1.place, _e23.n, _e50, tex25, tex26, true, tex27, tex28);
+        lit_1 = _e56;
     }
-    float _e59 = lit_1;
-    Baked _e67 = u3;
-    vec4 _e69 = shaded_buf8_res(_e23, corner_1, terrain_1, whole_1.frame, tex1, _e59, tex15, tex18, tex19, tex20, _e67);
-    _fs2p_location0 = _e69;
+    float _e60 = lit_1;
+    Baked _e68 = u3;
+    vec4 _e70 = shaded_buf8_res(_e23, corner_1, terrain_1, whole_1.frame, tex1, _e60, tex15, tex18, tex19, tex20, _e68);
+    _fs2p_location0 = _e70;
     return;
 }
 
@@ -6554,13 +6432,13 @@ NEMI_COMPUTE_GLSL(R"(void main() {
         float _e45 = sun_light(whole_1.frame, tex0, _e28, corner_1.position.xy, 0.0, false);
         lit_1 = _e45;
         float _e50 = lit_1;
-        float _e55 = page_light(whole_1.pages, whole_1.frame, corner_1.place, _e23.n, _e50, tex25, tex26, tex27, tex28);
-        lit_1 = _e55;
+        float _e56 = page_light(whole_1.pages, whole_1.frame, corner_1.place, _e23.n, _e50, tex25, tex26, true, tex27, tex28);
+        lit_1 = _e56;
     }
-    float _e59 = lit_1;
-    Baked _e67 = u3;
-    vec4 _e69 = shaded_buf8_res(_e23, corner_1, terrain_1, whole_1.frame, tex1, _e59, tex15, tex18, tex19, tex20, _e67);
-    _fs2p_location0 = _e69;
+    float _e60 = lit_1;
+    Baked _e68 = u3;
+    vec4 _e70 = shaded_buf8_res(_e23, corner_1, terrain_1, whole_1.frame, tex1, _e60, tex15, tex18, tex19, tex20, _e68);
+    _fs2p_location0 = _e70;
     return;
 }
 
@@ -6576,13 +6454,13 @@ NEMI_COMPUTE_GLSL(R"(void main() {
         float _e45 = sun_light(whole_1.frame, tex0, _e28, corner_1.position.xy, 0.0, false);
         lit_1 = _e45;
         float _e50 = lit_1;
-        float _e55 = page_light(whole_1.pages, whole_1.frame, corner_1.place, _e23.n, _e50, tex25, tex26, tex27, tex28);
-        lit_1 = _e55;
+        float _e56 = page_light(whole_1.pages, whole_1.frame, corner_1.place, _e23.n, _e50, tex25, tex26, true, tex27, tex28);
+        lit_1 = _e56;
     }
-    float _e59 = lit_1;
-    Baked _e67 = u3;
-    vec4 _e69 = shaded_buf8_res(_e23, corner_1, terrain_1, whole_1.frame, tex1, _e59, tex15, tex18, tex19, tex20, _e67);
-    _fs2p_location0 = _e69;
+    float _e60 = lit_1;
+    Baked _e68 = u3;
+    vec4 _e70 = shaded_buf8_res(_e23, corner_1, terrain_1, whole_1.frame, tex1, _e60, tex15, tex18, tex19, tex20, _e68);
+    _fs2p_location0 = _e70;
     return;
 }
 
@@ -6598,13 +6476,13 @@ NEMI_COMPUTE_GLSL(R"(void main() {
         float _e45 = sun_light(whole_1.frame, tex0, _e28, corner_1.position.xy, 0.0, false);
         lit_1 = _e45;
         float _e50 = lit_1;
-        float _e55 = page_light(whole_1.pages, whole_1.frame, corner_1.place, _e23.n, _e50, tex25, tex26, tex27, tex28);
-        lit_1 = _e55;
+        float _e56 = page_light(whole_1.pages, whole_1.frame, corner_1.place, _e23.n, _e50, tex25, tex26, true, tex27, tex28);
+        lit_1 = _e56;
     }
-    float _e59 = lit_1;
-    Baked _e67 = u3;
-    vec4 _e69 = shaded_buf8_res(_e23, corner_1, terrain_1, whole_1.frame, tex1, _e59, tex15, tex18, tex19, tex20, _e67);
-    _fs2p_location0 = _e69;
+    float _e60 = lit_1;
+    Baked _e68 = u3;
+    vec4 _e70 = shaded_buf8_res(_e23, corner_1, terrain_1, whole_1.frame, tex1, _e60, tex15, tex18, tex19, tex20, _e68);
+    _fs2p_location0 = _e70;
     return;
 }
 
@@ -6620,13 +6498,13 @@ NEMI_COMPUTE_GLSL(R"(void main() {
         float _e45 = sun_light(whole_1.frame, tex0, _e28, corner_1.position.xy, 0.0, false);
         lit_1 = _e45;
         float _e50 = lit_1;
-        float _e55 = page_light(whole_1.pages, whole_1.frame, corner_1.place, _e23.n, _e50, tex25, tex26, tex27, tex28);
-        lit_1 = _e55;
+        float _e56 = page_light(whole_1.pages, whole_1.frame, corner_1.place, _e23.n, _e50, tex25, tex26, true, tex27, tex28);
+        lit_1 = _e56;
     }
-    float _e59 = lit_1;
-    Baked _e67 = u3;
-    vec4 _e69 = shaded_buf8_res(_e23, corner_1, terrain_1, whole_1.frame, tex1, _e59, tex15, tex18, tex19, tex20, _e67);
-    _fs2p_location0 = _e69;
+    float _e60 = lit_1;
+    Baked _e68 = u3;
+    vec4 _e70 = shaded_buf8_res(_e23, corner_1, terrain_1, whole_1.frame, tex1, _e60, tex15, tex18, tex19, tex20, _e68);
+    _fs2p_location0 = _e70;
     return;
 }
 
@@ -6642,13 +6520,13 @@ NEMI_COMPUTE_GLSL(R"(void main() {
         float _e45 = sun_light(whole_1.frame, tex0, _e28, corner_1.position.xy, 0.0, false);
         lit_1 = _e45;
         float _e50 = lit_1;
-        float _e55 = page_light(whole_1.pages, whole_1.frame, corner_1.place, _e23.n, _e50, tex25, tex26, tex27, tex28);
-        lit_1 = _e55;
+        float _e56 = page_light(whole_1.pages, whole_1.frame, corner_1.place, _e23.n, _e50, tex25, tex26, true, tex27, tex28);
+        lit_1 = _e56;
     }
-    float _e59 = lit_1;
-    Baked _e67 = u3;
-    vec4 _e69 = shaded_buf8_res(_e23, corner_1, terrain_1, whole_1.frame, tex1, _e59, tex15, tex18, tex19, tex20, _e67);
-    _fs2p_location0 = _e69;
+    float _e60 = lit_1;
+    Baked _e68 = u3;
+    vec4 _e70 = shaded_buf8_res(_e23, corner_1, terrain_1, whole_1.frame, tex1, _e60, tex15, tex18, tex19, tex20, _e68);
+    _fs2p_location0 = _e70;
     return;
 }
 
@@ -6980,8 +6858,14 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S9_SunPlace sun_place(S
     float off = frame.quality.w;
     float3 p = map_place(frame.sun_projection, frame.shadow, place + n * off * (0.35f + back));
     bool outside = is_outside(p);
-    if (((frame.quality.x < 2.0f)) || (frame.quality.y < 0.5f)) {
-        return S9_SunPlace{p.xy, p.z, outside, float2(0.0f), 1.0f};
+    S9_SunPlace simple = S9_SunPlace{p.xy, p.z, outside, float2(0.0f), 1.0f};
+#if defined(NEMI_MOBILE_SINGLE_COMPARE)
+    {
+        return simple;
+    }
+#endif
+    if ((frame.quality.x < 2.0f) || (frame.quality.y < 0.5f)) {
+        return simple;
     }
     float2 dx = dfdx(p.xy);
     float2 dy = dfdy(p.xy);
@@ -7072,6 +6956,11 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float sun_light(S7_Fram
     if ((frame.quality.y < 0.5f) || at.outside) {
         return 1.0f;
     }
+#if defined(NEMI_MOBILE_SINGLE_COMPARE)
+    {
+        return sun_compare(sun_map, at.uv, at.depth);
+    }
+#endif
     if (frame.quality.x < 0.9f) {
         return step(at.depth, sun_depth(sun_map, at.uv));
     }
@@ -7873,6 +7762,11 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S4_Lit grid_light_buf4(
 
 )"),
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) bool has_grid_buf5(constant float4* lamps) {
+#if defined(NEMI_MOBILE_SINGLE_COMPARE)
+    {
+        return false;
+    }
+#endif
     return lamps[22].x > 0.0f;
 }
 
@@ -7959,367 +7853,6 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
         lit = sun_light(frame, sun_map, at, corner.position.xy, 0.0f, false);
     }
     return shaded_buf8(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
-}
-
-)"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S9_SunPlace sun_place(S7_Frame frame, float3 place, float3 n, bool flat) {
-    float back = 1.0f - clamp(dot(n, normalize(frame.sun.xyz)), 0.0f, 1.0f);
-    float off = frame.quality.w;
-    float3 p = map_place(frame.sun_projection, frame.shadow, place + n * off * (0.35f + back));
-    bool outside = is_outside(p);
-    {
-        return S9_SunPlace{p.xy, p.z, outside, float2(0.0f), 1.0f};
-    }
-    float2 dx = dfdx(p.xy);
-    float2 dy = dfdy(p.xy);
-    float zx = dfdx(p.z);
-    float zy = dfdy(p.z);
-    float det = dx.x * dy.y - dx.y * dy.x;
-    float2 slope = select(float2(0.0f), float2(dy.y * zx - dx.y * zy, dx.x * zy - dy.x * zx) / det, abs(det) > 1e-10f);
-    if (flat) {
-        slope = plane_slope(frame, n);
-    }
-    float steepest = 2.0f * depth_in_metre(frame) / max(uv_in_metre(frame), 1e-6f);
-    float steep = length(slope);
-    if (steep > steepest) {
-        slope = slope * (steepest / steep);
-    }
-    return S9_SunPlace{p.xy, p.z, outside, slope, max(length(dx), length(dy))};
-}
-
-)"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float sun_light(S7_Frame frame, texture2d<float> sun_map, S9_SunPlace at, float2 pixel, float soft, bool flat) {
-    if ((frame.quality.y < 0.5f) || at.outside) {
-        return 1.0f;
-    }
-    {
-        return sun_compare(sun_map, at.uv, at.depth);
-    }
-}
-
-)"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float hill_shadow(S7_Frame frame, texture2d<float> heights, sampler height_sampler, float3 place) {
-    if (frame.field_height.y <= 0.0f) {
-        return 1.0f;
-    }
-    float2 uv = (place.xz - frame.field.xy) * frame.field.zw;
-    if ((((uv.x < 0.0f) || (uv.y < 0.0f)) || (uv.x > 1.0f)) || (uv.y > 1.0f)) {
-        return 1.0f;
-    }
-    float3 sun = normalize(frame.sun.xyz);
-    float across = length(sun.xz);
-    if ((sun.y <= 0.02f) || (across < 0.05f)) {
-        return 1.0f;
-    }
-    float2 way = sun.xz / across;
-    float rise = sun.y / across;
-    float grow = powr(frame.field_height.z / 0.6f, 1.0f / 20.0f);
-    float d = float(0.6f);
-    float dark = float(0.0f);
-    for (int i = 0, i_end5 = 20; i < i_end5; i++) {
-        float over = height(frame, heights, height_sampler, place.xz + way * d) - (place.y + frame.screen_rays.w + rise * d);
-        dark = max(dark, over / (d * frame.field_height.w));
-        if (dark >= 1.0f) {
-            break;
-        }
-        d = d * grow;
-    }
-    return 1.0f - clamp(dark, 0.0f, 1.0f);
-}
-
-)"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float probe_shadow(texture2d<float> light_map, int width, int offset, float3 q, float distance_, bool moments) {
-    float3 at = cube_side(q);
-    float2 texel = (at.yz * 0.5f + 0.5f) * 4.0f - 0.5f;
-    float2 f = fract(texel);
-    float plain = 0.0f;
-    float2 both = float2(0.0f);
-    for (int i = 0, i_end6 = 4; i < i_end6; i++) {
-        float2 corner = float2(float(i % 2), float(i / 2));
-        int2 p = int2(int2(clamp(floor(texel) + corner, float2(0.0f), float2(3.0f))));
-        float2 w = mix(1.0f - f, f, corner);
-        float4 hit = number(light_map, width, offset + 4 + int(at.x) * 16 + p.y * 4 + p.x);
-        if (moments) {
-            both = both + hit.xy * (w.x * w.y);
-        } else {
-            plain += w.x * w.y * probe_sees(hit, q, distance_);
-        }
-    }
-    if (!moments) {
-        return plain;
-    }
-    if (distance_ <= both.x) {
-        return 1.0f;
-    }
-    float spread_var = max(both.y - both.x * both.x, 0.0001f);
-    float more = distance_ - both.x;
-    float part = spread_var / (spread_var + more * more);
-    return part * part * part;
-}
-
-)"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float cube_shadow(texture2d<float> light_map, int width, int offset, float3 from, float3 n, float facing, int most) {
-    if (offset <= 0) {
-        return 1.0f;
-    }
-    float4 head = number(light_map, width, offset);
-    int resolution = int(head.x);
-    float texel = 2.0f * length(from) / float(resolution);
-    float3 p = from + n * (texel * (0.5f + 1.5f * sqrt(max(1.0f - facing * facing, 0.0f))));
-    float distance_ = length(p);
-    float3 way = p / max(distance_, 1e-6f);
-    int taps = most;
-    if (head.y < 0.0f) {
-        taps = min(taps, 4);
-    }
-    float3 at = cube_side(way);
-    float2 t = (at.yz * 0.5f + 0.5f) * float(resolution) - 0.5f;
-    float2 f = t - floor(t);
-    int2 base = int2(int2(floor(t)));
-    S4_Shadow s = S4_Shadow{offset, int(at.x), base, resolution, way, n, distance_, abs(head.y) + texel * 0.5f * (1.0f - facing)};
-    if (taps <= 1) {
-        return cube_smooth(light_map, width, s, int2(0), f);
-    }
-    float lit = 0.0f;
-    if (taps < 6) {
-        for (int j = 0, j_end7 = 4; j < j_end7; j++) {
-            float y = select(select(1.0f, f.y, j == 3), 1.0f - f.y, j == 0);
-            for (int i = 0, i_end8 = 4; i < i_end8; i++) {
-                float x = select(select(1.0f, f.x, i == 3), 1.0f - f.x, i == 0);
-                lit += x * y * cube_lit(light_map, width, s, int2(i - 1, j - 1));
-            }
-        }
-        return lit / 9.0f;
-    }
-    float spread_var = 1.0f;
-    float source = fract(head.x);
-    if (source > 0.0f) {
-        float2 before = float2(0.0f);
-        for (int j = (-1), j_end9 = 3; j < j_end9; j++) {
-            for (int i = (-1), i_end10 = 3; i < i_end10; i++) {
-                float d = number(light_map, width, cube_place(s, cube_texel(resolution, s.side, base + int2(i, j)))).x;
-                if (d < distance_ - s.bias_) {
-                    before = before + float2(d, 1.0f);
-                }
-            }
-        }
-        if (before.y > 0.0f) {
-            float caster = before.x / before.y;
-            spread_var = clamp(source * (distance_ - caster) / max(caster, 0.001f) / max(texel * 1.5f, 1e-6f), 1.0f, 2.0f);
-        }
-    }
-    float2 sum = float2(0.0f);
-    for (int k = 0, k_end11 = 6; k < k_end11; k++) {
-        sum = sum + float2(spline((float(k - 2) - f.x) / 1.5f), spline((float(k - 2) - f.y) / 1.5f));
-    }
-    for (int j = 0, j_end12 = 6; j < j_end12; j++) {
-        float y = spline((float(j - 2) - f.y) / 1.5f);
-        for (int i = 0, i_end13 = 6; i < i_end13; i++) {
-            float x = spline((float(i - 2) - f.x) / 1.5f);
-            if ((y > 0.0f) && (x > 0.0f)) {
-                if (spread_var <= 1.0f) {
-                    lit += x * y * cube_lit(light_map, width, s, int2(i - 2, j - 2));
-                } else {
-                    float2 q = t + (float2(float(i - 2), float(j - 2)) - f) * spread_var;
-                    lit += x * y * cube_smooth(light_map, width, s, int2(int2(floor(q))) - base, q - floor(q));
-                }
-            }
-        }
-    }
-    return lit / max(sum.x * sum.y, 1e-6f);
-}
-
-)"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 bounced_buf3(constant float4* lamps, texture2d<float> light_map, float3 place, float3 n) {
-    int width = int(lamps[22].w);
-    if ((lamps[23].w < 0.5f) || (number(light_map, width, 0).z <= 0.0f)) {
-        return float4(0.0f, 0.0f, 0.0f, 1.0f);
-    }
-    float4 grid = lamps[21];
-    float3 cells = lamps[22].xyz;
-    float3 at = (place - grid.xyz) * grid.w - 0.5f;
-    float3 f = fract(at);
-    bool phone = lamps[23].w < 1.5f;
-    int first = select(select(2, 1, f.y >= f.z), select(2, 0, f.x >= f.z), f.x >= f.y);
-    int last = select(select(2, 1, f.y <= f.z), select(2, 0, f.x <= f.z), f.x <= f.y);
-    if (first == last) {
-        last = (first + 2) % 3;
-    }
-    int middle = 3 - first - last;
-    float3 one = axis(first);
-    float3 two = axis(middle);
-    float3 three = axis(last);
-    float3 parts = float3(dot(f, one), dot(f, two), dot(f, three));
-    float4 sum = float4(0.0f);
-    float total = 0.0f;
-    float4 all_ = float4(0.0f);
-    float all_total = 0.0f;
-    for (int i = 0, i_end14 = 8; i < i_end14; i++) {
-        if ((phone && (i == 4)) && (total >= 0.05f)) {
-            break;
-        }
-        float3 corner = float3(float(i % 2), float((i / 2) % 2), float(i / 4));
-        float weight = 0.0f;
-        if (phone) {
-            if (i == 0) {
-                corner = float3(0.0f);
-                weight = 1.0f - parts.x;
-            }
-            if (i == 1) {
-                corner = one;
-                weight = parts.x - parts.y;
-            }
-            if (i == 2) {
-                corner = one + two;
-                weight = parts.y - parts.z;
-            }
-            if (i == 3) {
-                corner = one + two + three;
-                weight = parts.z;
-            }
-            if (i == 4) {
-                corner = three;
-            }
-            if (i == 5) {
-                corner = two;
-            }
-            if (i == 6) {
-                corner = one + three;
-            }
-            if (i == 7) {
-                corner = two + three;
-            }
-        }
-        float3 cell = floor(at) + corner;
-        float3 w = mix(1.0f - f, f, corner);
-        float space = w.x * w.y * w.z;
-        if (!phone) {
-            weight = space;
-        }
-        if ((!inside_grid(cell, cells)) || (max(weight, space) <= 1e-6f)) {
-            continue;
-        }
-        float4 head = number(light_map, width, cell_number(cell, cells));
-        int offset = int(head.z);
-        if (offset <= 0) {
-            continue;
-        }
-        float3 delta = place - (grid.xyz + (cell + 0.5f) / grid.w);
-        float distance_ = length(delta);
-        float seen = 1.0f;
-        if (flag(head.w, 16)) {
-            float3 to_probe = select(n, (-delta) / max(distance_, 1e-5f), distance_ > 1e-5f);
-            float facing = 0.5f * dot(to_probe, n) + 0.5f;
-            float3 off = delta + n * (0.24f / grid.w);
-            float reach = length(off);
-            float v = 1.0f;
-            if (reach > 1e-5f) {
-                v = max(probe_shadow(light_map, width, offset, off, reach, true), 0.05f);
-            }
-            if (v < 0.2f) {
-                v = v * v * v * 25.0f;
-            }
-            seen = (facing * facing + 0.2f) * v;
-        } else if (distance_ > 1e-5f) {
-            seen = probe_shadow(light_map, width, offset, delta, distance_, false);
-        }
-        weight = weight * seen;
-        space = space * seen;
-        if (max(weight, space) <= 0.0f) {
-            continue;
-        }
-        float4 side = float4(1.0f, n);
-        float3 value = float3(0.0f);
-        if (flag(head.w, 1)) {
-            value = three_dots(light_map, width, offset, side) * lamps[23].xyz;
-        }
-        if (flag(head.w, 2) && (dot(lamps[24].xyz, lamps[24].xyz) > 0.0f)) {
-            value = value + three_dots(light_map, width, offset + 100, side) * lamps[24].xyz;
-        }
-        if (flag(head.w, 4) && (dot(lamps[25].xyz, lamps[25].xyz) > 0.0f)) {
-            value = value + three_dots(light_map, width, offset + 103, side) * lamps[25].xyz;
-        }
-        float sky = 0.0f;
-        if (flag(head.w, 8)) {
-            sky = clamp(dot(number(light_map, width, offset + 106), side) / max(0.1f, 0.5f + 0.5f * n.y), 0.0f, 1.0f);
-        }
-        float4 light = float4(max(value, float3(0.0f)), sky);
-        sum = sum + light * weight;
-        total += weight;
-        if (phone) {
-            all_ = all_ + light * space;
-            all_total += space;
-        }
-    }
-    float4 result = float4(0.0f);
-    if (total > 1e-5f) {
-        result = sum / total;
-    }
-    if (phone && (total < 0.05f)) {
-        float4 other = float4(0.0f);
-        if (all_total > 1e-5f) {
-            other = all_ / all_total;
-        }
-        result = mix(other, result, smoothstep(0.005f, 0.05f, total));
-    }
-    bool known = flag(number(light_map, width, 0).w, 8) && inside_grid((place - grid.xyz) * grid.w, cells);
-    return float4(result.xyz, select(1.0f, result.w, known));
-}
-
-)"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S4_Lit grid_light_buf4(constant float4* lamps, texture2d<float> light_map, float3 place, float3 n, float3 eye, float rough, float bounce) {
-    float4 from_probes = bounced_buf3(lamps, light_map, place, n);
-    S4_Lit lit = S4_Lit{from_probes.xyz * bounce, float3(0.0f), from_probes.w};
-    float3 cell = floor((place - lamps[21].xyz) * lamps[21].w);
-    if (!inside_grid(cell, lamps[22].xyz)) {
-        return lit;
-    }
-    int width = int(lamps[22].w);
-    float4 head = number(light_map, width, cell_number(cell, lamps[22].xyz));
-    float power = mix(8.0f, 256.0f, (1.0f - rough) * (1.0f - rough));
-    for (int i = 0, i_end15 = int(head.y); i < i_end15; i++) {
-        S4_GridLamp lamp = grid_lamp_buf2(lamps, light_map, width, int(head.x) + i * 2, place, n, false, 6);
-        if (lamp.facing <= 0.0f) {
-            continue;
-        }
-        float3 between = lamp.way + eye;
-        float3 half_ = between * (1.0f / sqrt(max(dot(between, between), 1e-6f)));
-        lit.diffuse = lit.diffuse + lamp.light * lamp.facing;
-        lit.shine = lit.shine + lamp.light * (lamp.facing * powr(max(dot(n, half_), 0.0f), power) * (power + 8.0f) * 0.04f) * lamp.shines;
-    }
-    return lit;
-}
-
-)"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) bool has_grid_buf5(constant float4* lamps) {
-    {
-        return false;
-    }
-}
-
-)"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float3 simple_light_buf6(constant float4* lamps, texture2d<float> light_map, sampler light_sampler, float3 place, float3 n, float3 eye, float shine) {
-    if (has_grid_buf5(lamps)) {
-        S4_Lit lit = grid_light_buf4(lamps, light_map, place, n, eye, 0.5f, 1.0f);
-        return lit.diffuse + lit.shine * shine;
-    }
-    float3 c = float3(0.0f);
-    if (lamps[0].w > 0.5f) {
-        float2 uv = map_uv_buf1(lamps, place.xz);
-        float3 m = light_map.sample(light_sampler, uv, level(0.0f)).xyz * (lamps[1].y * map_fade(uv));
-        c = m * (0.4f + 0.3f * max(n.y, 0.0f));
-        if (shine > 0.6f) {
-            float4 clouds_var = lamps[2];
-            float wave = sin(place.x * 3.1f + clouds_var.x * 9.0f) * sin(place.z * 2.7f - clouds_var.y * 7.0f) + 0.6f * sin((place.x + place.z) * 4.7f - clouds_var.x * 13.0f);
-            c = c + m * (shine * (0.25f + 0.35f * wave * wave));
-        }
-    }
-    for (int i = 0, i_end16 = min(int(lamps[1].x), 8); i < i_end16; i++) {
-        S4_Near lamp = near_lamp_buf0(lamps, i, place);
-        float part = (max(dot(n, lamp.way), 0.0f) - 0.5f) * 0.6f;
-        c = c + lamps[13 + i].xyz * (lamp.fade * (part + powr(max(dot(n, normalize(lamp.way + eye)), 0.0f), 40.0f) * shine));
-    }
-    return max(c, float3(0.0f));
 }
 
 )"),
@@ -8636,6 +8169,11 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S4_Lit grid_light_buf6(
 
 )"),
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) bool has_grid_buf7(constant float4* lamps) {
+#if defined(NEMI_MOBILE_SINGLE_COMPARE)
+    {
+        return false;
+    }
+#endif
     return lamps[22].x > 0.0f;
 }
 
@@ -9842,8 +9380,8 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float stored(S8_Pages p
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float filtered(S8_Pages pages, float2 q, float depth, float2 slope, int level_, texture2d<float> picture, texture2d_array<float> table) {
-    if (((pages.source.w == 1.0f) != false) || (pages.source.w != floor(pages.source.w))) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float filtered(S8_Pages pages, float2 q, float depth, float2 slope, int level_, texture2d<float> picture, texture2d_array<float> table, bool split) {
+    if (((pages.source.w == 1.0f) != (false)) || (pages.source.w != floor(pages.source.w))) {
         return -1.0f;
     }
     float4 l = level_of(pages, level_);
@@ -9892,7 +9430,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float filtered(S8_Pages
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float visible(S8_Pages pages, float3 place, float3 n, float distance_, float footprint, texture2d<float> picture, texture2d_array<float> table) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float visible(S8_Pages pages, float3 place, float3 n, float distance_, float footprint, texture2d<float> picture, texture2d_array<float> table, bool split) {
     float long_ = length(n);
     float range = pages.range.y - pages.range.x;
     if ((((pages.range.w < 0.5f) || (!are_finite(float4(place, footprint)))) || (!is_finite(long_))) || (!((long_ > 1e-7f) && (range > 0.0f)))) {
@@ -9912,7 +9450,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float visible(S8_Pages 
     for (int i = level_, i_end25 = min(level_ + 3, 8); i < i_end25; i++) {
         float texel = level_of(pages, i).w;
         float3 p = as_light(pages, place + normal * (texel * pages.range.z * (0.35f + back)));
-        float lit = filtered(pages, p.xy, (pages.range.y - p.z) / range - 0.25f * texel / range, slope, i, picture, table);
+        float lit = filtered(pages, p.xy, (pages.range.y - p.z) / range - 0.25f * texel / range, slope, i, picture, table, split);
         if (lit >= 0.0f) {
             return lit;
         }
@@ -9951,11 +9489,11 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float pixel_size(S8_Pag
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float page_light(S8_Pages pages, S7_Frame frame, float3 place, float3 n, float other, texture2d<float> picture, texture2d_array<float> table) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float page_light(S8_Pages pages, S7_Frame frame, float3 place, float3 n, float other, texture2d<float> picture, texture2d_array<float> table, bool split) {
     if ((frame.quality.y < 0.5f) || (pages.range.w < 0.5f)) {
         return other;
     }
-    float lit = visible(pages, place, n, length(place - frame.eye.xyz), pixel_size(pages, frame, place), picture, table);
+    float lit = visible(pages, place, n, length(place - frame.eye.xyz), pixel_size(pages, frame, place), picture, table, split);
     return select(other, lit, lit >= 0.0f);
 }
 
@@ -10178,6 +9716,11 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S4_Lit grid_light_buf4_
 
 )"),
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) bool has_grid_buf5_res(constant float4* lamps) {
+#if defined(NEMI_MOBILE_SINGLE_COMPARE)
+    {
+        return false;
+    }
+#endif
     return lamps[22].x > 0.0f;
 }
 
@@ -10262,7 +9805,7 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
     float lit = float(1.0f);
     if (dot(g.n, whole.frame.sun.xyz) > 0.0f) {
         lit = sun_light(whole.frame, sun_map, at, corner.position.xy, 0.0f, false);
-        lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table);
+        lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true);
     }
     return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
 }
@@ -10275,7 +9818,7 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
     float lit = float(1.0f);
     if (dot(g.n, whole.frame.sun.xyz) > 0.0f) {
         lit = sun_light(whole.frame, sun_map, at, corner.position.xy, 0.0f, false);
-        lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table);
+        lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true);
     }
     return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
 }
@@ -10288,7 +9831,7 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
     float lit = float(1.0f);
     if (dot(g.n, whole.frame.sun.xyz) > 0.0f) {
         lit = sun_light(whole.frame, sun_map, at, corner.position.xy, 0.0f, false);
-        lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table);
+        lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true);
     }
     return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
 }
@@ -10301,7 +9844,7 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
     float lit = float(1.0f);
     if (dot(g.n, whole.frame.sun.xyz) > 0.0f) {
         lit = sun_light(whole.frame, sun_map, at, corner.position.xy, 0.0f, false);
-        lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table);
+        lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true);
     }
     return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
 }
@@ -10314,7 +9857,7 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
     float lit = float(1.0f);
     if (dot(g.n, whole.frame.sun.xyz) > 0.0f) {
         lit = sun_light(whole.frame, sun_map, at, corner.position.xy, 0.0f, false);
-        lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table);
+        lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true);
     }
     return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
 }
@@ -10327,14 +9870,14 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
     float lit = float(1.0f);
     if (dot(g.n, whole.frame.sun.xyz) > 0.0f) {
         lit = sun_light(whole.frame, sun_map, at, corner.position.xy, 0.0f, false);
-        lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table);
+        lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true);
     }
     return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float filtered(S8_Pages pages, float2 q, float depth, float2 slope, int level_, texture2d<float> picture, texture2d_array<float> table, texture2d<float> moving, texture2d_array<float> moving_table) {
-    if (((pages.source.w == 1.0f) != true) || (pages.source.w != floor(pages.source.w))) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float filtered(S8_Pages pages, float2 q, float depth, float2 slope, int level_, texture2d<float> picture, texture2d_array<float> table, bool split, texture2d<float> moving, texture2d_array<float> moving_table) {
+    if (((pages.source.w == 1.0f) != (split)) || (pages.source.w != floor(pages.source.w))) {
         return -1.0f;
     }
     float4 l = level_of(pages, level_);
@@ -10376,7 +9919,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float filtered(S8_Pages
         if (z < 0.0f) {
             return -1.0f;
         }
-        {
+        if (split) {
             if (moving_places[key] == (-2)) {
                 moving_places[key] = page_place(pages, page + next, level_, moving_table);
                 if (moving_places[key] < 0) {
@@ -10396,7 +9939,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float filtered(S8_Pages
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float visible(S8_Pages pages, float3 place, float3 n, float distance_, float footprint, texture2d<float> picture, texture2d_array<float> table, texture2d<float> moving, texture2d_array<float> moving_table) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float visible(S8_Pages pages, float3 place, float3 n, float distance_, float footprint, texture2d<float> picture, texture2d_array<float> table, bool split, texture2d<float> moving, texture2d_array<float> moving_table) {
     float long_ = length(n);
     float range = pages.range.y - pages.range.x;
     if ((((pages.range.w < 0.5f) || (!are_finite(float4(place, footprint)))) || (!is_finite(long_))) || (!((long_ > 1e-7f) && (range > 0.0f)))) {
@@ -10416,7 +9959,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float visible(S8_Pages 
     for (int i = level_, i_end25 = min(level_ + 3, 8); i < i_end25; i++) {
         float texel = level_of(pages, i).w;
         float3 p = as_light(pages, place + normal * (texel * pages.range.z * (0.35f + back)));
-        float lit = filtered(pages, p.xy, (pages.range.y - p.z) / range - 0.25f * texel / range, slope, i, picture, table, moving, moving_table);
+        float lit = filtered(pages, p.xy, (pages.range.y - p.z) / range - 0.25f * texel / range, slope, i, picture, table, split, moving, moving_table);
         if (lit >= 0.0f) {
             return lit;
         }
@@ -10425,11 +9968,11 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float visible(S8_Pages 
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float page_light(S8_Pages pages, S7_Frame frame, float3 place, float3 n, float other, texture2d<float> picture, texture2d_array<float> table, texture2d<float> moving, texture2d_array<float> moving_table) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float page_light(S8_Pages pages, S7_Frame frame, float3 place, float3 n, float other, texture2d<float> picture, texture2d_array<float> table, bool split, texture2d<float> moving, texture2d_array<float> moving_table) {
     if ((frame.quality.y < 0.5f) || (pages.range.w < 0.5f)) {
         return other;
     }
-    float lit = visible(pages, place, n, length(place - frame.eye.xyz), pixel_size(pages, frame, place), picture, table, moving, moving_table);
+    float lit = visible(pages, place, n, length(place - frame.eye.xyz), pixel_size(pages, frame, place), picture, table, split, moving, moving_table);
     return select(other, lit, lit >= 0.0f);
 }
 
@@ -10441,7 +9984,7 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
     float lit = float(1.0f);
     if (dot(g.n, whole.frame.sun.xyz) > 0.0f) {
         lit = sun_light(whole.frame, sun_map, at, corner.position.xy, 0.0f, false);
-        lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, moving_map, moving_table);
+        lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true, moving_map, moving_table);
     }
     return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
 }
@@ -10454,7 +9997,7 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
     float lit = float(1.0f);
     if (dot(g.n, whole.frame.sun.xyz) > 0.0f) {
         lit = sun_light(whole.frame, sun_map, at, corner.position.xy, 0.0f, false);
-        lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, moving_map, moving_table);
+        lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true, moving_map, moving_table);
     }
     return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
 }
@@ -10467,7 +10010,7 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
     float lit = float(1.0f);
     if (dot(g.n, whole.frame.sun.xyz) > 0.0f) {
         lit = sun_light(whole.frame, sun_map, at, corner.position.xy, 0.0f, false);
-        lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, moving_map, moving_table);
+        lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true, moving_map, moving_table);
     }
     return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
 }
@@ -10480,7 +10023,7 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
     float lit = float(1.0f);
     if (dot(g.n, whole.frame.sun.xyz) > 0.0f) {
         lit = sun_light(whole.frame, sun_map, at, corner.position.xy, 0.0f, false);
-        lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, moving_map, moving_table);
+        lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true, moving_map, moving_table);
     }
     return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
 }
@@ -10493,7 +10036,7 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
     float lit = float(1.0f);
     if (dot(g.n, whole.frame.sun.xyz) > 0.0f) {
         lit = sun_light(whole.frame, sun_map, at, corner.position.xy, 0.0f, false);
-        lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, moving_map, moving_table);
+        lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true, moving_map, moving_table);
     }
     return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
 }
@@ -10506,7 +10049,7 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
     float lit = float(1.0f);
     if (dot(g.n, whole.frame.sun.xyz) > 0.0f) {
         lit = sun_light(whole.frame, sun_map, at, corner.position.xy, 0.0f, false);
-        lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, moving_map, moving_table);
+        lit = page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true, moving_map, moving_table);
     }
     return shaded_buf8_res(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes);
 }
@@ -10519,172 +10062,166 @@ inline Program plain() {
             compute::joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86})};
 }
 
-inline Program single() {
-    return {compute::joined(kGlsl, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}),
-            compute::joined(kGlsl, {0, 1, 2, 3, 4, 17, 18, 19, 20, 21, 22, 23, 5, 6, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 13, 14, 34, 35, 36, 37, 38, 39, 103, 104, 105, 43, 44, 45, 106, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 95, 96, 97, 107, 108, 109, 100, 101, 102}),
-            compute::joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 87, 30, 31, 32, 88, 37, 89, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 90, 52, 53, 54, 55, 56, 57, 58, 91, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 92, 93, 94, 95, 84, 85, 86})};
-}
-
 inline Program compact() {
     return {compute::joined(kGlsl, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}),
-            compute::joined(kGlsl, {0, 1, 2, 3, 4, 17, 18, 19, 20, 21, 22, 23, 5, 6, 24, 25, 110, 26, 27, 28, 111, 29, 33, 13, 14, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 112, 56, 57, 113, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 114, 115, 116, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131}),
-            compute::joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 39, 40, 41, 96, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 97, 98, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110})};
+            compute::joined(kGlsl, {0, 1, 2, 3, 4, 17, 18, 19, 20, 21, 22, 23, 5, 6, 24, 25, 103, 26, 27, 28, 104, 29, 33, 13, 14, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 105, 56, 57, 106, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 107, 108, 109, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124}),
+            compute::joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 39, 40, 41, 87, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 88, 89, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101})};
 }
 
 inline Program textured() {
     return {compute::joined(kGlsl, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}),
-            compute::joined(kGlsl, {0, 1, 2, 3, 4, 132, 17, 18, 19, 20, 21, 22, 23, 5, 6, 24, 25, 26, 27, 28, 133, 134, 135, 136, 111, 137, 29, 30, 31, 32, 33, 138, 13, 14, 139, 140, 141, 142, 143, 144, 145, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 146}),
-            compute::joined(kMetal, {0, 1, 2, 3, 4, 111, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 112, 113, 17, 18, 19, 114, 115, 116, 117, 118, 119, 120, 121, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 122})};
+            compute::joined(kGlsl, {0, 1, 2, 3, 4, 125, 17, 18, 19, 20, 21, 22, 23, 5, 6, 24, 25, 26, 27, 28, 126, 127, 128, 129, 104, 130, 29, 30, 31, 32, 33, 131, 13, 14, 132, 133, 134, 135, 136, 137, 138, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 139}),
+            compute::joined(kMetal, {0, 1, 2, 3, 4, 102, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 103, 104, 17, 18, 19, 105, 106, 107, 108, 109, 110, 111, 112, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 113})};
 }
 
 inline Program fine() {
     return {compute::joined(kGlsl, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}),
-            compute::joined(kGlsl, {0, 1, 2, 3, 4, 132, 17, 18, 19, 20, 21, 22, 23, 5, 6, 24, 25, 26, 27, 28, 133, 134, 135, 136, 111, 147, 148, 149, 150, 137, 151, 29, 30, 31, 32, 33, 152, 13, 14, 139, 140, 141, 142, 153, 154, 155, 156, 157, 143, 144, 158, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 159}),
-            compute::joined(kMetal, {0, 1, 2, 3, 4, 111, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 112, 123, 17, 18, 19, 114, 115, 116, 117, 124, 125, 126, 127, 128, 129, 118, 119, 120, 130, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 131})};
+            compute::joined(kGlsl, {0, 1, 2, 3, 4, 125, 17, 18, 19, 20, 21, 22, 23, 5, 6, 24, 25, 26, 27, 28, 126, 127, 128, 129, 104, 140, 141, 142, 143, 130, 144, 29, 30, 31, 32, 33, 145, 13, 14, 132, 133, 134, 135, 146, 147, 148, 149, 150, 136, 137, 151, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 152}),
+            compute::joined(kMetal, {0, 1, 2, 3, 4, 102, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 103, 114, 17, 18, 19, 105, 106, 107, 108, 115, 116, 117, 118, 119, 120, 109, 110, 111, 121, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 122})};
 }
 
 inline Program fine_atlas() {
     return {compute::joined(kGlsl, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}),
-            compute::joined(kGlsl, {0, 1, 2, 3, 4, 132, 17, 18, 19, 20, 21, 22, 23, 5, 6, 24, 25, 26, 27, 28, 133, 134, 135, 136, 111, 147, 137, 151, 29, 30, 31, 32, 33, 152, 13, 14, 139, 140, 141, 142, 160, 154, 155, 156, 157, 143, 144, 161, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 162}),
-            compute::joined(kMetal, {0, 1, 2, 3, 4, 111, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 112, 123, 17, 18, 19, 114, 115, 116, 117, 132, 125, 126, 127, 128, 129, 118, 119, 120, 133, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 134})};
+            compute::joined(kGlsl, {0, 1, 2, 3, 4, 125, 17, 18, 19, 20, 21, 22, 23, 5, 6, 24, 25, 26, 27, 28, 126, 127, 128, 129, 104, 140, 130, 144, 29, 30, 31, 32, 33, 145, 13, 14, 132, 133, 134, 135, 153, 147, 148, 149, 150, 136, 137, 154, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 155}),
+            compute::joined(kMetal, {0, 1, 2, 3, 4, 102, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 103, 114, 17, 18, 19, 105, 106, 107, 108, 123, 116, 117, 118, 119, 120, 109, 110, 111, 124, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 125})};
 }
 
 inline Program detail() {
     return {compute::joined(kGlsl, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}),
-            compute::joined(kGlsl, {0, 1, 2, 3, 4, 17, 18, 19, 20, 21, 22, 23, 5, 6, 24, 25, 26, 27, 28, 137, 29, 163, 30, 31, 32, 33, 13, 14, 164, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 165}),
-            compute::joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 135, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 136})};
+            compute::joined(kGlsl, {0, 1, 2, 3, 4, 17, 18, 19, 20, 21, 22, 23, 5, 6, 24, 25, 26, 27, 28, 130, 29, 156, 30, 31, 32, 33, 13, 14, 157, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 158}),
+            compute::joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 126, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 127})};
 }
 
 inline Program detail_textured() {
     return {compute::joined(kGlsl, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}),
-            compute::joined(kGlsl, {0, 1, 2, 3, 4, 132, 17, 18, 19, 20, 21, 22, 23, 5, 6, 24, 25, 26, 27, 28, 134, 135, 136, 111, 137, 29, 163, 166, 30, 31, 32, 33, 167, 138, 13, 14, 139, 140, 141, 142, 143, 144, 168, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 169}),
-            compute::joined(kMetal, {0, 1, 2, 3, 4, 111, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 112, 113, 17, 18, 19, 114, 115, 116, 117, 118, 119, 120, 137, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 138})};
+            compute::joined(kGlsl, {0, 1, 2, 3, 4, 125, 17, 18, 19, 20, 21, 22, 23, 5, 6, 24, 25, 26, 27, 28, 127, 128, 129, 104, 130, 29, 156, 159, 30, 31, 32, 33, 160, 131, 13, 14, 132, 133, 134, 135, 136, 137, 161, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 162}),
+            compute::joined(kMetal, {0, 1, 2, 3, 4, 102, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 103, 104, 17, 18, 19, 105, 106, 107, 108, 109, 110, 111, 128, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 129})};
 }
 
 inline Program detail_fine() {
     return {compute::joined(kGlsl, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}),
-            compute::joined(kGlsl, {0, 1, 2, 3, 4, 132, 17, 18, 19, 20, 21, 22, 23, 5, 6, 24, 25, 26, 27, 28, 134, 135, 136, 111, 147, 148, 149, 150, 137, 151, 29, 163, 166, 30, 31, 32, 33, 167, 152, 13, 14, 139, 140, 141, 142, 153, 154, 155, 156, 157, 143, 144, 170, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 171}),
-            compute::joined(kMetal, {0, 1, 2, 3, 4, 111, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 112, 123, 17, 18, 19, 114, 115, 116, 117, 124, 125, 126, 127, 128, 129, 118, 119, 120, 139, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 140})};
+            compute::joined(kGlsl, {0, 1, 2, 3, 4, 125, 17, 18, 19, 20, 21, 22, 23, 5, 6, 24, 25, 26, 27, 28, 127, 128, 129, 104, 140, 141, 142, 143, 130, 144, 29, 156, 159, 30, 31, 32, 33, 160, 145, 13, 14, 132, 133, 134, 135, 146, 147, 148, 149, 150, 136, 137, 163, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 164}),
+            compute::joined(kMetal, {0, 1, 2, 3, 4, 102, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 103, 114, 17, 18, 19, 105, 106, 107, 108, 115, 116, 117, 118, 119, 120, 109, 110, 111, 130, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 131})};
 }
 
 inline Program shared() {
     return {compute::joined(kGlsl, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}),
-            compute::joined(kGlsl, {0, 1, 2, 3, 4, 17, 18, 19, 20, 21, 22, 23, 5, 6, 24, 25, 26, 27, 28, 137, 151, 29, 30, 31, 32, 33, 13, 14, 164, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 172}),
-            compute::joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 135, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 141})};
+            compute::joined(kGlsl, {0, 1, 2, 3, 4, 17, 18, 19, 20, 21, 22, 23, 5, 6, 24, 25, 26, 27, 28, 130, 144, 29, 30, 31, 32, 33, 13, 14, 157, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 165}),
+            compute::joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 126, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 132})};
 }
 
 inline Program shared_textured() {
     return {compute::joined(kGlsl, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}),
-            compute::joined(kGlsl, {0, 1, 2, 3, 4, 132, 17, 18, 19, 20, 21, 22, 23, 5, 6, 24, 25, 26, 27, 28, 133, 134, 135, 136, 111, 137, 151, 29, 30, 31, 32, 33, 167, 138, 13, 14, 139, 140, 141, 142, 143, 144, 168, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 173}),
-            compute::joined(kMetal, {0, 1, 2, 3, 4, 111, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 112, 113, 17, 18, 19, 114, 115, 116, 117, 118, 119, 120, 137, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 142})};
+            compute::joined(kGlsl, {0, 1, 2, 3, 4, 125, 17, 18, 19, 20, 21, 22, 23, 5, 6, 24, 25, 26, 27, 28, 126, 127, 128, 129, 104, 130, 144, 29, 30, 31, 32, 33, 160, 131, 13, 14, 132, 133, 134, 135, 136, 137, 161, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 166}),
+            compute::joined(kMetal, {0, 1, 2, 3, 4, 102, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 103, 104, 17, 18, 19, 105, 106, 107, 108, 109, 110, 111, 128, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 133})};
 }
 
 inline Program bounce() {
     return {compute::joined(kGlsl, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}),
-            compute::joined(kGlsl, {0, 1, 2, 3, 4, 17, 18, 19, 20, 21, 22, 23, 5, 6, 24, 25, 110, 174, 175, 29, 30, 31, 32, 176, 33, 13, 14, 34, 35, 36, 37, 38, 39, 40, 177, 44, 45, 178, 179, 51, 52, 180, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 114, 115, 116, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 181, 182}),
-            compute::joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 97, 98, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 143, 144})};
+            compute::joined(kGlsl, {0, 1, 2, 3, 4, 17, 18, 19, 20, 21, 22, 23, 5, 6, 24, 25, 103, 167, 168, 29, 30, 31, 32, 169, 33, 13, 14, 34, 35, 36, 37, 38, 39, 40, 170, 44, 45, 171, 172, 51, 52, 173, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 107, 108, 109, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 174, 175}),
+            compute::joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 88, 89, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 134, 135})};
 }
 
 inline Program bounce_textured() {
     return {compute::joined(kGlsl, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}),
-            compute::joined(kGlsl, {0, 1, 2, 3, 4, 132, 17, 18, 19, 20, 21, 22, 23, 5, 6, 24, 25, 110, 174, 175, 133, 134, 135, 136, 111, 137, 29, 30, 31, 32, 176, 33, 138, 13, 14, 139, 140, 141, 142, 143, 144, 145, 35, 36, 37, 38, 39, 40, 177, 44, 45, 178, 179, 51, 52, 180, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 114, 115, 116, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 181, 183}),
-            compute::joined(kMetal, {0, 1, 2, 3, 4, 111, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 112, 113, 17, 18, 19, 114, 115, 116, 117, 118, 119, 120, 121, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 97, 98, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 143, 145})};
+            compute::joined(kGlsl, {0, 1, 2, 3, 4, 125, 17, 18, 19, 20, 21, 22, 23, 5, 6, 24, 25, 103, 167, 168, 126, 127, 128, 129, 104, 130, 29, 30, 31, 32, 169, 33, 131, 13, 14, 132, 133, 134, 135, 136, 137, 138, 35, 36, 37, 38, 39, 40, 170, 44, 45, 171, 172, 51, 52, 173, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 107, 108, 109, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 174, 176}),
+            compute::joined(kMetal, {0, 1, 2, 3, 4, 102, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 103, 104, 17, 18, 19, 105, 106, 107, 108, 109, 110, 111, 112, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 88, 89, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 134, 136})};
 }
 
 inline Program bounce_fine() {
     return {compute::joined(kGlsl, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}),
-            compute::joined(kGlsl, {0, 1, 2, 3, 4, 132, 17, 18, 19, 20, 21, 22, 23, 5, 6, 24, 25, 110, 174, 175, 133, 134, 135, 136, 111, 147, 148, 149, 150, 137, 151, 29, 30, 31, 32, 176, 33, 152, 13, 14, 139, 140, 141, 142, 153, 154, 155, 156, 157, 143, 144, 158, 35, 36, 37, 38, 39, 40, 177, 44, 45, 178, 179, 51, 52, 180, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 114, 115, 116, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 181, 184}),
-            compute::joined(kMetal, {0, 1, 2, 3, 4, 111, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 112, 123, 17, 18, 19, 114, 115, 116, 117, 124, 125, 126, 127, 128, 129, 118, 119, 120, 130, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 97, 98, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 143, 146})};
+            compute::joined(kGlsl, {0, 1, 2, 3, 4, 125, 17, 18, 19, 20, 21, 22, 23, 5, 6, 24, 25, 103, 167, 168, 126, 127, 128, 129, 104, 140, 141, 142, 143, 130, 144, 29, 30, 31, 32, 169, 33, 145, 13, 14, 132, 133, 134, 135, 146, 147, 148, 149, 150, 136, 137, 151, 35, 36, 37, 38, 39, 40, 170, 44, 45, 171, 172, 51, 52, 173, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 107, 108, 109, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 174, 177}),
+            compute::joined(kMetal, {0, 1, 2, 3, 4, 102, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 103, 114, 17, 18, 19, 105, 106, 107, 108, 115, 116, 117, 118, 119, 120, 109, 110, 111, 121, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 88, 89, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 134, 137})};
 }
 
 inline Program bounce_detail() {
     return {compute::joined(kGlsl, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}),
-            compute::joined(kGlsl, {0, 1, 2, 3, 4, 17, 18, 19, 20, 21, 22, 23, 5, 6, 24, 25, 110, 174, 175, 137, 29, 163, 30, 31, 32, 176, 33, 13, 14, 164, 35, 36, 37, 38, 39, 40, 177, 44, 45, 178, 179, 51, 52, 180, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 114, 115, 116, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 181, 185}),
-            compute::joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 135, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 97, 98, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 143, 147})};
+            compute::joined(kGlsl, {0, 1, 2, 3, 4, 17, 18, 19, 20, 21, 22, 23, 5, 6, 24, 25, 103, 167, 168, 130, 29, 156, 30, 31, 32, 169, 33, 13, 14, 157, 35, 36, 37, 38, 39, 40, 170, 44, 45, 171, 172, 51, 52, 173, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 107, 108, 109, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 174, 178}),
+            compute::joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 126, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 88, 89, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 134, 138})};
 }
 
 inline Program bounce_detail_textured() {
     return {compute::joined(kGlsl, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}),
-            compute::joined(kGlsl, {0, 1, 2, 3, 4, 132, 17, 18, 19, 20, 21, 22, 23, 5, 6, 24, 25, 110, 174, 175, 134, 135, 136, 111, 137, 29, 163, 166, 30, 31, 32, 176, 33, 167, 138, 13, 14, 139, 140, 141, 142, 143, 144, 168, 35, 36, 37, 38, 39, 40, 177, 44, 45, 178, 179, 51, 52, 180, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 114, 115, 116, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 181, 186}),
-            compute::joined(kMetal, {0, 1, 2, 3, 4, 111, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 112, 113, 17, 18, 19, 114, 115, 116, 117, 118, 119, 120, 137, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 97, 98, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 143, 148})};
+            compute::joined(kGlsl, {0, 1, 2, 3, 4, 125, 17, 18, 19, 20, 21, 22, 23, 5, 6, 24, 25, 103, 167, 168, 127, 128, 129, 104, 130, 29, 156, 159, 30, 31, 32, 169, 33, 160, 131, 13, 14, 132, 133, 134, 135, 136, 137, 161, 35, 36, 37, 38, 39, 40, 170, 44, 45, 171, 172, 51, 52, 173, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 107, 108, 109, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 174, 179}),
+            compute::joined(kMetal, {0, 1, 2, 3, 4, 102, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 103, 104, 17, 18, 19, 105, 106, 107, 108, 109, 110, 111, 128, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 88, 89, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 134, 139})};
 }
 
 inline Program bounce_detail_fine() {
     return {compute::joined(kGlsl, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}),
-            compute::joined(kGlsl, {0, 1, 2, 3, 4, 132, 17, 18, 19, 20, 21, 22, 23, 5, 6, 24, 25, 110, 174, 175, 134, 135, 136, 111, 147, 148, 149, 150, 137, 151, 29, 163, 166, 30, 31, 32, 176, 33, 167, 152, 13, 14, 139, 140, 141, 142, 153, 154, 155, 156, 157, 143, 144, 170, 35, 36, 37, 38, 39, 40, 177, 44, 45, 178, 179, 51, 52, 180, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 114, 115, 116, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 181, 187}),
-            compute::joined(kMetal, {0, 1, 2, 3, 4, 111, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 112, 123, 17, 18, 19, 114, 115, 116, 117, 124, 125, 126, 127, 128, 129, 118, 119, 120, 139, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 97, 98, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 143, 149})};
+            compute::joined(kGlsl, {0, 1, 2, 3, 4, 125, 17, 18, 19, 20, 21, 22, 23, 5, 6, 24, 25, 103, 167, 168, 127, 128, 129, 104, 140, 141, 142, 143, 130, 144, 29, 156, 159, 30, 31, 32, 169, 33, 160, 145, 13, 14, 132, 133, 134, 135, 146, 147, 148, 149, 150, 136, 137, 163, 35, 36, 37, 38, 39, 40, 170, 44, 45, 171, 172, 51, 52, 173, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 107, 108, 109, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 174, 180}),
+            compute::joined(kMetal, {0, 1, 2, 3, 4, 102, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 103, 114, 17, 18, 19, 105, 106, 107, 108, 115, 116, 117, 118, 119, 120, 109, 110, 111, 130, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 88, 89, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 134, 140})};
 }
 
 inline Program pages() {
-    return {compute::joined(kGlsl, {0, 1, 2, 3, 188, 189, 4, 5, 190, 7, 8, 9, 10, 11, 12, 13, 14, 15, 191}),
-            compute::joined(kGlsl, {0, 1, 2, 3, 188, 189, 4, 17, 18, 19, 20, 21, 22, 23, 5, 190, 24, 25, 174, 175, 29, 30, 31, 32, 192, 193, 33, 13, 14, 34, 35, 36, 37, 38, 39, 40, 177, 44, 45, 178, 179, 51, 52, 180, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221}),
-            compute::joined(kMetal, {0, 1, 2, 3, 150, 151, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 152, 153, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178})};
+    return {compute::joined(kGlsl, {0, 1, 2, 3, 181, 182, 4, 5, 183, 7, 8, 9, 10, 11, 12, 13, 14, 15, 184}),
+            compute::joined(kGlsl, {0, 1, 2, 3, 181, 182, 4, 17, 18, 19, 20, 21, 22, 23, 5, 183, 24, 25, 167, 168, 29, 30, 31, 32, 185, 186, 33, 13, 14, 34, 35, 36, 37, 38, 39, 40, 170, 44, 45, 171, 172, 51, 52, 173, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214}),
+            compute::joined(kMetal, {0, 1, 2, 3, 141, 142, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 143, 144, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169})};
 }
 
 inline Program pages_textured() {
-    return {compute::joined(kGlsl, {0, 1, 2, 3, 188, 189, 4, 5, 190, 7, 8, 9, 10, 11, 12, 13, 14, 15, 191}),
-            compute::joined(kGlsl, {0, 1, 2, 3, 188, 189, 4, 132, 17, 18, 19, 20, 21, 22, 23, 5, 190, 24, 25, 174, 175, 133, 134, 135, 136, 111, 137, 29, 30, 31, 32, 192, 193, 33, 138, 13, 14, 139, 140, 141, 142, 143, 144, 145, 35, 36, 37, 38, 39, 40, 177, 44, 45, 178, 179, 51, 52, 180, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 222}),
-            compute::joined(kMetal, {0, 1, 2, 3, 150, 151, 4, 111, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 152, 153, 112, 113, 17, 18, 19, 114, 115, 116, 117, 118, 119, 120, 121, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 179})};
+    return {compute::joined(kGlsl, {0, 1, 2, 3, 181, 182, 4, 5, 183, 7, 8, 9, 10, 11, 12, 13, 14, 15, 184}),
+            compute::joined(kGlsl, {0, 1, 2, 3, 181, 182, 4, 125, 17, 18, 19, 20, 21, 22, 23, 5, 183, 24, 25, 167, 168, 126, 127, 128, 129, 104, 130, 29, 30, 31, 32, 185, 186, 33, 131, 13, 14, 132, 133, 134, 135, 136, 137, 138, 35, 36, 37, 38, 39, 40, 170, 44, 45, 171, 172, 51, 52, 173, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 215}),
+            compute::joined(kMetal, {0, 1, 2, 3, 141, 142, 4, 102, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 143, 144, 103, 104, 17, 18, 19, 105, 106, 107, 108, 109, 110, 111, 112, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 170})};
 }
 
 inline Program pages_fine() {
-    return {compute::joined(kGlsl, {0, 1, 2, 3, 188, 189, 4, 5, 190, 7, 8, 9, 10, 11, 12, 13, 14, 15, 191}),
-            compute::joined(kGlsl, {0, 1, 2, 3, 188, 189, 4, 132, 17, 18, 19, 20, 21, 22, 23, 5, 190, 24, 25, 174, 175, 133, 134, 135, 136, 111, 147, 148, 149, 150, 137, 151, 29, 30, 31, 32, 192, 193, 33, 152, 13, 14, 139, 140, 141, 142, 153, 154, 155, 156, 157, 143, 144, 158, 35, 36, 37, 38, 39, 40, 177, 44, 45, 178, 179, 51, 52, 180, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 223}),
-            compute::joined(kMetal, {0, 1, 2, 3, 150, 151, 4, 111, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 152, 153, 112, 123, 17, 18, 19, 114, 115, 116, 117, 124, 125, 126, 127, 128, 129, 118, 119, 120, 130, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 180})};
+    return {compute::joined(kGlsl, {0, 1, 2, 3, 181, 182, 4, 5, 183, 7, 8, 9, 10, 11, 12, 13, 14, 15, 184}),
+            compute::joined(kGlsl, {0, 1, 2, 3, 181, 182, 4, 125, 17, 18, 19, 20, 21, 22, 23, 5, 183, 24, 25, 167, 168, 126, 127, 128, 129, 104, 140, 141, 142, 143, 130, 144, 29, 30, 31, 32, 185, 186, 33, 145, 13, 14, 132, 133, 134, 135, 146, 147, 148, 149, 150, 136, 137, 151, 35, 36, 37, 38, 39, 40, 170, 44, 45, 171, 172, 51, 52, 173, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 216}),
+            compute::joined(kMetal, {0, 1, 2, 3, 141, 142, 4, 102, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 143, 144, 103, 114, 17, 18, 19, 105, 106, 107, 108, 115, 116, 117, 118, 119, 120, 109, 110, 111, 121, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 171})};
 }
 
 inline Program pages_detail() {
-    return {compute::joined(kGlsl, {0, 1, 2, 3, 188, 189, 4, 5, 190, 7, 8, 9, 10, 11, 12, 13, 14, 15, 191}),
-            compute::joined(kGlsl, {0, 1, 2, 3, 188, 189, 4, 17, 18, 19, 20, 21, 22, 23, 5, 190, 24, 25, 174, 175, 137, 29, 163, 30, 31, 32, 192, 193, 33, 13, 14, 164, 35, 36, 37, 38, 39, 40, 177, 44, 45, 178, 179, 51, 52, 180, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 224}),
-            compute::joined(kMetal, {0, 1, 2, 3, 150, 151, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 152, 153, 17, 18, 19, 135, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 181})};
+    return {compute::joined(kGlsl, {0, 1, 2, 3, 181, 182, 4, 5, 183, 7, 8, 9, 10, 11, 12, 13, 14, 15, 184}),
+            compute::joined(kGlsl, {0, 1, 2, 3, 181, 182, 4, 17, 18, 19, 20, 21, 22, 23, 5, 183, 24, 25, 167, 168, 130, 29, 156, 30, 31, 32, 185, 186, 33, 13, 14, 157, 35, 36, 37, 38, 39, 40, 170, 44, 45, 171, 172, 51, 52, 173, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 217}),
+            compute::joined(kMetal, {0, 1, 2, 3, 141, 142, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 143, 144, 17, 18, 19, 126, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 172})};
 }
 
 inline Program pages_detail_textured() {
-    return {compute::joined(kGlsl, {0, 1, 2, 3, 188, 189, 4, 5, 190, 7, 8, 9, 10, 11, 12, 13, 14, 15, 191}),
-            compute::joined(kGlsl, {0, 1, 2, 3, 188, 189, 4, 132, 17, 18, 19, 20, 21, 22, 23, 5, 190, 24, 25, 174, 175, 134, 135, 136, 111, 137, 29, 163, 166, 30, 31, 32, 192, 193, 33, 167, 138, 13, 14, 139, 140, 141, 142, 143, 144, 168, 35, 36, 37, 38, 39, 40, 177, 44, 45, 178, 179, 51, 52, 180, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 225}),
-            compute::joined(kMetal, {0, 1, 2, 3, 150, 151, 4, 111, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 152, 153, 112, 113, 17, 18, 19, 114, 115, 116, 117, 118, 119, 120, 137, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 182})};
+    return {compute::joined(kGlsl, {0, 1, 2, 3, 181, 182, 4, 5, 183, 7, 8, 9, 10, 11, 12, 13, 14, 15, 184}),
+            compute::joined(kGlsl, {0, 1, 2, 3, 181, 182, 4, 125, 17, 18, 19, 20, 21, 22, 23, 5, 183, 24, 25, 167, 168, 127, 128, 129, 104, 130, 29, 156, 159, 30, 31, 32, 185, 186, 33, 160, 131, 13, 14, 132, 133, 134, 135, 136, 137, 161, 35, 36, 37, 38, 39, 40, 170, 44, 45, 171, 172, 51, 52, 173, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 218}),
+            compute::joined(kMetal, {0, 1, 2, 3, 141, 142, 4, 102, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 143, 144, 103, 104, 17, 18, 19, 105, 106, 107, 108, 109, 110, 111, 128, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 173})};
 }
 
 inline Program pages_detail_fine() {
-    return {compute::joined(kGlsl, {0, 1, 2, 3, 188, 189, 4, 5, 190, 7, 8, 9, 10, 11, 12, 13, 14, 15, 191}),
-            compute::joined(kGlsl, {0, 1, 2, 3, 188, 189, 4, 132, 17, 18, 19, 20, 21, 22, 23, 5, 190, 24, 25, 174, 175, 134, 135, 136, 111, 147, 148, 149, 150, 137, 151, 29, 163, 166, 30, 31, 32, 192, 193, 33, 167, 152, 13, 14, 139, 140, 141, 142, 153, 154, 155, 156, 157, 143, 144, 170, 35, 36, 37, 38, 39, 40, 177, 44, 45, 178, 179, 51, 52, 180, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 226}),
-            compute::joined(kMetal, {0, 1, 2, 3, 150, 151, 4, 111, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 152, 153, 112, 123, 17, 18, 19, 114, 115, 116, 117, 124, 125, 126, 127, 128, 129, 118, 119, 120, 139, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 183})};
+    return {compute::joined(kGlsl, {0, 1, 2, 3, 181, 182, 4, 5, 183, 7, 8, 9, 10, 11, 12, 13, 14, 15, 184}),
+            compute::joined(kGlsl, {0, 1, 2, 3, 181, 182, 4, 125, 17, 18, 19, 20, 21, 22, 23, 5, 183, 24, 25, 167, 168, 127, 128, 129, 104, 140, 141, 142, 143, 130, 144, 29, 156, 159, 30, 31, 32, 185, 186, 33, 160, 145, 13, 14, 132, 133, 134, 135, 146, 147, 148, 149, 150, 136, 137, 163, 35, 36, 37, 38, 39, 40, 170, 44, 45, 171, 172, 51, 52, 173, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 219}),
+            compute::joined(kMetal, {0, 1, 2, 3, 141, 142, 4, 102, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 143, 144, 103, 114, 17, 18, 19, 105, 106, 107, 108, 115, 116, 117, 118, 119, 120, 109, 110, 111, 130, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 174})};
 }
 
 inline Program split() {
-    return {compute::joined(kGlsl, {0, 1, 2, 3, 188, 189, 4, 5, 190, 7, 8, 9, 10, 11, 12, 13, 14, 15, 191}),
-            compute::joined(kGlsl, {0, 1, 2, 3, 188, 189, 4, 17, 18, 19, 20, 21, 22, 23, 5, 190, 24, 25, 174, 175, 29, 30, 31, 32, 192, 193, 227, 228, 33, 13, 14, 34, 35, 36, 37, 38, 39, 40, 177, 44, 45, 178, 179, 51, 52, 180, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 229, 230, 206, 207, 231, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 232}),
-            compute::joined(kMetal, {0, 1, 2, 3, 150, 151, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 152, 153, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 184, 185, 166, 167, 186, 169, 170, 171, 172, 173, 174, 175, 176, 177, 187})};
+    return {compute::joined(kGlsl, {0, 1, 2, 3, 181, 182, 4, 5, 183, 7, 8, 9, 10, 11, 12, 13, 14, 15, 184}),
+            compute::joined(kGlsl, {0, 1, 2, 3, 181, 182, 4, 17, 18, 19, 20, 21, 22, 23, 5, 183, 24, 25, 167, 168, 29, 30, 31, 32, 185, 186, 220, 221, 33, 13, 14, 34, 35, 36, 37, 38, 39, 40, 170, 44, 45, 171, 172, 51, 52, 173, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 222, 223, 199, 200, 224, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 225}),
+            compute::joined(kMetal, {0, 1, 2, 3, 141, 142, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 143, 144, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 175, 176, 157, 158, 177, 160, 161, 162, 163, 164, 165, 166, 167, 168, 178})};
 }
 
 inline Program split_textured() {
-    return {compute::joined(kGlsl, {0, 1, 2, 3, 188, 189, 4, 5, 190, 7, 8, 9, 10, 11, 12, 13, 14, 15, 191}),
-            compute::joined(kGlsl, {0, 1, 2, 3, 188, 189, 4, 132, 17, 18, 19, 20, 21, 22, 23, 5, 190, 24, 25, 174, 175, 133, 134, 135, 136, 111, 137, 29, 30, 31, 32, 192, 193, 227, 228, 33, 138, 13, 14, 139, 140, 141, 142, 143, 144, 145, 35, 36, 37, 38, 39, 40, 177, 44, 45, 178, 179, 51, 52, 180, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 229, 230, 206, 207, 231, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 233}),
-            compute::joined(kMetal, {0, 1, 2, 3, 150, 151, 4, 111, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 152, 153, 112, 113, 17, 18, 19, 114, 115, 116, 117, 118, 119, 120, 121, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 184, 185, 166, 167, 186, 169, 170, 171, 172, 173, 174, 175, 176, 177, 188})};
+    return {compute::joined(kGlsl, {0, 1, 2, 3, 181, 182, 4, 5, 183, 7, 8, 9, 10, 11, 12, 13, 14, 15, 184}),
+            compute::joined(kGlsl, {0, 1, 2, 3, 181, 182, 4, 125, 17, 18, 19, 20, 21, 22, 23, 5, 183, 24, 25, 167, 168, 126, 127, 128, 129, 104, 130, 29, 30, 31, 32, 185, 186, 220, 221, 33, 131, 13, 14, 132, 133, 134, 135, 136, 137, 138, 35, 36, 37, 38, 39, 40, 170, 44, 45, 171, 172, 51, 52, 173, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 222, 223, 199, 200, 224, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 226}),
+            compute::joined(kMetal, {0, 1, 2, 3, 141, 142, 4, 102, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 143, 144, 103, 104, 17, 18, 19, 105, 106, 107, 108, 109, 110, 111, 112, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 175, 176, 157, 158, 177, 160, 161, 162, 163, 164, 165, 166, 167, 168, 179})};
 }
 
 inline Program split_fine() {
-    return {compute::joined(kGlsl, {0, 1, 2, 3, 188, 189, 4, 5, 190, 7, 8, 9, 10, 11, 12, 13, 14, 15, 191}),
-            compute::joined(kGlsl, {0, 1, 2, 3, 188, 189, 4, 132, 17, 18, 19, 20, 21, 22, 23, 5, 190, 24, 25, 174, 175, 133, 134, 135, 136, 111, 147, 148, 149, 150, 137, 151, 29, 30, 31, 32, 192, 193, 227, 228, 33, 152, 13, 14, 139, 140, 141, 142, 153, 154, 155, 156, 157, 143, 144, 158, 35, 36, 37, 38, 39, 40, 177, 44, 45, 178, 179, 51, 52, 180, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 229, 230, 206, 207, 231, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 234}),
-            compute::joined(kMetal, {0, 1, 2, 3, 150, 151, 4, 111, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 152, 153, 112, 123, 17, 18, 19, 114, 115, 116, 117, 124, 125, 126, 127, 128, 129, 118, 119, 120, 130, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 184, 185, 166, 167, 186, 169, 170, 171, 172, 173, 174, 175, 176, 177, 189})};
+    return {compute::joined(kGlsl, {0, 1, 2, 3, 181, 182, 4, 5, 183, 7, 8, 9, 10, 11, 12, 13, 14, 15, 184}),
+            compute::joined(kGlsl, {0, 1, 2, 3, 181, 182, 4, 125, 17, 18, 19, 20, 21, 22, 23, 5, 183, 24, 25, 167, 168, 126, 127, 128, 129, 104, 140, 141, 142, 143, 130, 144, 29, 30, 31, 32, 185, 186, 220, 221, 33, 145, 13, 14, 132, 133, 134, 135, 146, 147, 148, 149, 150, 136, 137, 151, 35, 36, 37, 38, 39, 40, 170, 44, 45, 171, 172, 51, 52, 173, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 222, 223, 199, 200, 224, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 227}),
+            compute::joined(kMetal, {0, 1, 2, 3, 141, 142, 4, 102, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 143, 144, 103, 114, 17, 18, 19, 105, 106, 107, 108, 115, 116, 117, 118, 119, 120, 109, 110, 111, 121, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 175, 176, 157, 158, 177, 160, 161, 162, 163, 164, 165, 166, 167, 168, 180})};
 }
 
 inline Program split_detail() {
-    return {compute::joined(kGlsl, {0, 1, 2, 3, 188, 189, 4, 5, 190, 7, 8, 9, 10, 11, 12, 13, 14, 15, 191}),
-            compute::joined(kGlsl, {0, 1, 2, 3, 188, 189, 4, 17, 18, 19, 20, 21, 22, 23, 5, 190, 24, 25, 174, 175, 137, 29, 163, 30, 31, 32, 192, 193, 227, 228, 33, 13, 14, 164, 35, 36, 37, 38, 39, 40, 177, 44, 45, 178, 179, 51, 52, 180, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 229, 230, 206, 207, 231, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 235}),
-            compute::joined(kMetal, {0, 1, 2, 3, 150, 151, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 152, 153, 17, 18, 19, 135, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 184, 185, 166, 167, 186, 169, 170, 171, 172, 173, 174, 175, 176, 177, 190})};
+    return {compute::joined(kGlsl, {0, 1, 2, 3, 181, 182, 4, 5, 183, 7, 8, 9, 10, 11, 12, 13, 14, 15, 184}),
+            compute::joined(kGlsl, {0, 1, 2, 3, 181, 182, 4, 17, 18, 19, 20, 21, 22, 23, 5, 183, 24, 25, 167, 168, 130, 29, 156, 30, 31, 32, 185, 186, 220, 221, 33, 13, 14, 157, 35, 36, 37, 38, 39, 40, 170, 44, 45, 171, 172, 51, 52, 173, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 222, 223, 199, 200, 224, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 228}),
+            compute::joined(kMetal, {0, 1, 2, 3, 141, 142, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 143, 144, 17, 18, 19, 126, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 175, 176, 157, 158, 177, 160, 161, 162, 163, 164, 165, 166, 167, 168, 181})};
 }
 
 inline Program split_detail_textured() {
-    return {compute::joined(kGlsl, {0, 1, 2, 3, 188, 189, 4, 5, 190, 7, 8, 9, 10, 11, 12, 13, 14, 15, 191}),
-            compute::joined(kGlsl, {0, 1, 2, 3, 188, 189, 4, 132, 17, 18, 19, 20, 21, 22, 23, 5, 190, 24, 25, 174, 175, 134, 135, 136, 111, 137, 29, 163, 166, 30, 31, 32, 192, 193, 227, 228, 33, 167, 138, 13, 14, 139, 140, 141, 142, 143, 144, 168, 35, 36, 37, 38, 39, 40, 177, 44, 45, 178, 179, 51, 52, 180, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 229, 230, 206, 207, 231, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 236}),
-            compute::joined(kMetal, {0, 1, 2, 3, 150, 151, 4, 111, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 152, 153, 112, 113, 17, 18, 19, 114, 115, 116, 117, 118, 119, 120, 137, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 184, 185, 166, 167, 186, 169, 170, 171, 172, 173, 174, 175, 176, 177, 191})};
+    return {compute::joined(kGlsl, {0, 1, 2, 3, 181, 182, 4, 5, 183, 7, 8, 9, 10, 11, 12, 13, 14, 15, 184}),
+            compute::joined(kGlsl, {0, 1, 2, 3, 181, 182, 4, 125, 17, 18, 19, 20, 21, 22, 23, 5, 183, 24, 25, 167, 168, 127, 128, 129, 104, 130, 29, 156, 159, 30, 31, 32, 185, 186, 220, 221, 33, 160, 131, 13, 14, 132, 133, 134, 135, 136, 137, 161, 35, 36, 37, 38, 39, 40, 170, 44, 45, 171, 172, 51, 52, 173, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 222, 223, 199, 200, 224, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 229}),
+            compute::joined(kMetal, {0, 1, 2, 3, 141, 142, 4, 102, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 143, 144, 103, 104, 17, 18, 19, 105, 106, 107, 108, 109, 110, 111, 128, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 175, 176, 157, 158, 177, 160, 161, 162, 163, 164, 165, 166, 167, 168, 182})};
 }
 
 inline Program split_detail_fine() {
-    return {compute::joined(kGlsl, {0, 1, 2, 3, 188, 189, 4, 5, 190, 7, 8, 9, 10, 11, 12, 13, 14, 15, 191}),
-            compute::joined(kGlsl, {0, 1, 2, 3, 188, 189, 4, 132, 17, 18, 19, 20, 21, 22, 23, 5, 190, 24, 25, 174, 175, 134, 135, 136, 111, 147, 148, 149, 150, 137, 151, 29, 163, 166, 30, 31, 32, 192, 193, 227, 228, 33, 167, 152, 13, 14, 139, 140, 141, 142, 153, 154, 155, 156, 157, 143, 144, 170, 35, 36, 37, 38, 39, 40, 177, 44, 45, 178, 179, 51, 52, 180, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 229, 230, 206, 207, 231, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 237}),
-            compute::joined(kMetal, {0, 1, 2, 3, 150, 151, 4, 111, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 152, 153, 112, 123, 17, 18, 19, 114, 115, 116, 117, 124, 125, 126, 127, 128, 129, 118, 119, 120, 139, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 184, 185, 166, 167, 186, 169, 170, 171, 172, 173, 174, 175, 176, 177, 192})};
+    return {compute::joined(kGlsl, {0, 1, 2, 3, 181, 182, 4, 5, 183, 7, 8, 9, 10, 11, 12, 13, 14, 15, 184}),
+            compute::joined(kGlsl, {0, 1, 2, 3, 181, 182, 4, 125, 17, 18, 19, 20, 21, 22, 23, 5, 183, 24, 25, 167, 168, 127, 128, 129, 104, 140, 141, 142, 143, 130, 144, 29, 156, 159, 30, 31, 32, 185, 186, 220, 221, 33, 160, 145, 13, 14, 132, 133, 134, 135, 146, 147, 148, 149, 150, 136, 137, 163, 35, 36, 37, 38, 39, 40, 170, 44, 45, 171, 172, 51, 52, 173, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 222, 223, 199, 200, 224, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 230}),
+            compute::joined(kMetal, {0, 1, 2, 3, 141, 142, 4, 102, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 143, 144, 103, 114, 17, 18, 19, 105, 106, 107, 108, 115, 116, 117, 118, 119, 120, 109, 110, 111, 130, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 175, 176, 157, 158, 177, 160, 161, 162, 163, 164, 165, 166, 167, 168, 183})};
 }
 
 } // namespace nemi::render::terrain
