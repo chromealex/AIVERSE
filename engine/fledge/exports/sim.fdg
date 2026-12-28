@@ -9,6 +9,7 @@ use liquid
 use liquid_flip
 use liquid_lattice
 use liquid_mesh
+use locomotion
 use neural
 use neural_model
 use neural_onnx
@@ -16,6 +17,7 @@ use neural_plan
 use real
 use rubble
 use snow
+use snow_tracks
 use snow_volume
 use soft_body
 use soft_ground
@@ -595,6 +597,19 @@ fn _liquid[T: real.Real](setup: [T], counts: [int], numbers, place, speed: [T], 
 @export(nemi_fdg_tornado_drop) fn tornado_drop(things: [real.Fix], words: [u32], places, ground: [real.Fix]) -> int = tornado.drop(things, words, places, ground)
 @export(nemi_fdg_tornado_drop_float) fn tornado_drop_float(things: [real.Float], words: [u32], places, ground: [real.Float]) -> int = tornado.drop(things, words, places, ground)
 
+// Tracks in the snow: snow_tracks.fdg for PhysisSnowContact*.h.
+@export(nemi_fdg_tracks_area) fn tracks_area(column: long, parts, x, z: int) -> long = snow_tracks.area(column, parts, x, z)
+@export(nemi_fdg_tracks_limit) fn tracks_limit(bulk: [long], rules: [u32]) -> long = snow_tracks.limit(bulk, 0, rules)
+@export(nemi_fdg_tracks_recover) fn tracks_recover(track: [u32], bulk: [long], fresh: long, rules: [u32]) { snow_tracks.recover(track, 0, bulk, 0, fresh, rules) }
+@export(nemi_fdg_tracks_press) fn tracks_press(bulk: [long], track: [u32], place, force, covered: long, rules: [u32]) -> long = snow_tracks.press(bulk, 0, track, 0, place, force, covered, rules)
+@export(nemi_fdg_tracks_sound) fn tracks_sound(tracks: [u32], rests: [u64], planet: bool, rules: [u32]) -> bool = snow_tracks.sound(tracks, rests, planet, rules)
+@export(nemi_fdg_tracks_tick) fn tracks_tick(rules: [u32], planet: bool, tracks: [u32], rests, columns, loads: [long], new_tracks: [u32], new_rests: [long], counts: [int]) -> bool = snow_tracks.tick(rules, planet, tracks, rests, columns, loads, new_tracks, new_rests, counts)
+@export(nemi_fdg_tracks_depth) fn tracks_depth(tracks: [u32], entity, place: long) -> long = snow_tracks.depth(tracks, entity, place)
+@export(nemi_fdg_tracks_footprint) fn tracks_footprint(x0, z0, x1, z1, force, column: long, rules: [u32], out: [long]) -> int = snow_tracks.footprint(x0, z0, x1, z1, force, column, rules, out)
+@export(nemi_fdg_tracks_spread) fn tracks_spread(places: [long], wanted: long) -> long = snow_tracks.spread(places, wanted)
+@export(nemi_fdg_tracks_pushes) fn tracks_pushes(impulse, rate: long) -> long = snow_tracks.pushes(impulse, rate)
+@export(nemi_fdg_tracks_part) fn tracks_part(steps, side: long, parts: int) -> int = snow_tracks.part(steps, side, parts)
+
 // Weather and lightning: weather.fdg and lightning.fdg for PhysisWeather.h and PhysisLightning.h.
 @export(nemi_fdg_air_power) fn air_power(x, p: real.Fix) -> real.Fix = weather.power(x, p)
 @export(nemi_fdg_air_power_float) fn air_power_float(x, p: real.Float) -> real.Float = weather.power(x, p)
@@ -738,3 +753,19 @@ fn _liquid[T: real.Real](setup: [T], counts: [int], numbers, place, speed: [T], 
 @export(nemi_fdg_volume_frames) fn volume_frames(l: volume.BlockLattice, layers: [volume.BlockLayer], start: [f32], samples: [volume.BlockSample]) -> [volume.BlockFrame] {
 	return volume.frames(volume.mesh(l, layers, start), samples)
 }
+
+// Characters: locomotion.fdg for engine/mechanics/Locomotion.h and LocomotionModes.h.
+@export(nemi_fdg_motion_sound) fn motion_sound(n: [real.Fix], w: [u32]) -> bool = locomotion.sound_motion(n, w)
+@export(nemi_fdg_motion_sound_float) fn motion_sound_float(n: [real.Float], w: [u32]) -> bool = locomotion.sound_motion(n, w)
+
+@export(nemi_fdg_motion_step) fn motion_step(n: [real.Fix], w: [u32], s: [real.Fix], m: [u32], marks: [u8], wx, wz: real.Fix, grounded, pressed, ceiling: bool, tick: long, dt: real.Fix) -> int = locomotion.move(n, w, s, m, marks, wx, wz, grounded, pressed, ceiling, tick, dt, false)
+@export(nemi_fdg_motion_step_float) fn motion_step_float(n: [real.Float], w: [u32], s: [real.Float], m: [u32], marks: [u8], wx, wz: real.Float, grounded, pressed, ceiling: bool, tick: long, dt: real.Float) -> int = locomotion.move(n, w, s, m, marks, wx, wz, grounded, pressed, ceiling, tick, dt, false)
+
+@export(nemi_fdg_locomotion_wrong) fn locomotion_wrong(mn, n: [real.Fix], rmt, rt: [u32], rf: [u8], rl: [long]) -> str = locomotion.wrong(mn, n, locomotion.Rules { mt: rmt, t: rt, f: rf, l: rl })
+@export(nemi_fdg_locomotion_wrong_float) fn locomotion_wrong_float(mn, n: [real.Float], rmt, rt: [u32], rf: [u8], rl: [long]) -> str = locomotion.wrong(mn, n, locomotion.Rules { mt: rmt, t: rt, f: rf, l: rl })
+
+@export(nemi_fdg_locomotion_sound_state) fn locomotion_sound_state(v, s: [real.Fix], mt, t: [u32], mf, f: [u8], l: [long]) -> bool = locomotion.sound_state(v, s, locomotion.Body { mt, t, mf, f, l })
+@export(nemi_fdg_locomotion_sound_state_float) fn locomotion_sound_state_float(v, s: [real.Float], mt, t: [u32], mf, f: [u8], l: [long]) -> bool = locomotion.sound_state(v, s, locomotion.Body { mt, t, mf, f, l })
+
+@export(nemi_fdg_locomotion_step) fn locomotion_step(mn, n: [real.Fix], rmt, rt: [u32], rf: [u8], rl: [long], v, s: [real.Fix], mt, t: [u32], mf, f: [u8], l: [long], p, g: [real.Fix], flags: int, wall, tick: long, dt: real.Fix, owner: int) -> long = locomotion.step(mn, n, locomotion.Rules { mt: rmt, t: rt, f: rf, l: rl }, v, s, locomotion.Body { mt, t, mf, f, l }, p, g, flags, wall, tick, dt, owner)
+@export(nemi_fdg_locomotion_step_float) fn locomotion_step_float(mn, n: [real.Float], rmt, rt: [u32], rf: [u8], rl: [long], v, s: [real.Float], mt, t: [u32], mf, f: [u8], l: [long], p, g: [real.Float], flags: int, wall, tick: long, dt: real.Float, owner: int) -> long = locomotion.step(mn, n, locomotion.Rules { mt: rmt, t: rt, f: rf, l: rl }, v, s, locomotion.Body { mt, t, mf, f, l }, p, g, flags, wall, tick, dt, owner)
