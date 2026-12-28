@@ -195,7 +195,7 @@ void BwImpl::resetBot(Ctx& c) {
     std::fill(ai.actionCounts_.begin(), ai.actionCounts_.end(), 0);
     ai.customState_ = 0; ai.customFlags_.clear();
     // Bishop / Ashley
-    ai.tasks_.clear(); ai.bScanData_.clear(); ai.bClusters_.clear(); ai.bMine_.clear(); ai.bError_ = Real{}; ai.bReady_ = false; ai.bAwait_ = Real::fromInt(-1);
+    ai.tasks_.clear(); ai.bScans_.clear(); ai.bOutlook_.clear(); ai.bReserved_.clear(); ai.bClusters_.clear(); ai.bError_ = Real{}; ai.bReady_ = false; ai.bAwait_ = Real::fromInt(-1);
     ai.ashleyTimer_ = Real{}; ai.activeTargets_.clear();
 }
 

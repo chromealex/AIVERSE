@@ -1,5 +1,5 @@
-// The Fledge code of the computer player (games/bunker-wars/fledge) without a simulation: made-up battles, the orders that AI6 gives in
-// them, and the losses at towers. The recorded numbers are of the code whose matches were the same, to the bit, as those of the C++ before it.
+// The Fledge code of the computer player (games/bunker-wars/fledge) without a simulation: made-up battles, what AI6, Bishop and
+// Ashley decide in them, and the losses at towers. The recorded numbers are of the code whose matches were the same, to the bit, as those of the C++ before it.
 #include "games/bunker-wars/fledge/Call.h"
 #include "engine/core/Fixed.h"
 #include <algorithm>
@@ -113,11 +113,52 @@ template <class S> struct Battle {
     template <class T> static Items in(const std::vector<T>& list) { return items(std::span<const T>(list)); }
 
     std::vector<Order> orders() {
-        const auto known = copiedAs<State>(pick<S>(nemi_bw_look, nemi_bw_look_float)(value(scene), in(spots), in(plans), in(guns), in(sides), in(marches), in(allied),
-            in(length), in(open), in(at), in(corners), in(cover), in(beside), in(reserved), value(mind.near), in(coming), in(times)));
+        const auto known = copiedAs<State>(ask(pick<S>(nemi_bw_look, nemi_bw_look_float), in(reserved), value(mind.near), in(coming), in(times)));
         check(known.size() == spots.size(), "a state for each point");
-        return copiedAs<Order>(pick<S>(nemi_bw_think, nemi_bw_think_float)(value(scene), in(spots), in(plans), in(guns), in(sides), in(marches), in(allied),
-            in(length), in(open), in(at), in(corners), in(cover), in(beside), value(mind), in(known), in(coming), in(after), in(factor), in(slots), in(hill), in(side)));
+        return copiedAs<Order>(ask(pick<S>(nemi_bw_think, nemi_bw_think_float), value(mind), in(known), in(coming), in(after), in(factor), in(slots), in(hill), in(side)));
+    }
+
+    template <class F, class... More> auto ask(F function, const More&... more) {
+        return function(value(scene), in(spots), in(plans), in(guns), in(sides), in(marches), in(allied), in(length), in(open), in(at), in(corners), in(cover), in(beside), more...);
+    }
+
+    struct Scan { S list[8]; };
+    struct Outlook { S list[4]; int32_t point, attacked, own, spare; };
+    struct Planner {
+        S attackShare, defenseShare, attackDelay, defenseDelay, breeds, pause, mistake;
+        int32_t attackLeast, defenseLeast, attackPoints, defensePoints, extra, mostAttacks, attacks, everything, supports, morale, picked, helps, converts, denied;
+    };
+    struct Errand { S wait; int32_t task, kind, from, to, units, spare; };
+    struct Step { int32_t kind, from, to, units; };
+
+    // The groups that Bishop plans and what it builds, as numbers
+    std::vector<int64_t> bishop(Dice dice) {
+        Planner m{part<S>(dice(5, 50), 1), part<S>(dice(5, 50), 1), part<S>(1, 2), part<S>(1, 2), part<S>(2, 1), part<S>(1, 2), part<S>(dice(0, 3), 10),
+                  dice(1, 8), dice(1, 8), dice(0, 3), dice(0, 3), dice(0, 4), dice(0, 2), 0, dice(0, 9) == 0, 1, 1, dice(0, 9) == 0, 1, dice(0, 1), dice(0, 3)};
+        std::vector<Outlook> outlook(spots.size());
+        const std::vector<int32_t> ignore(size_t(dice(0, 1)), 7), sources{1, 2, 3, 4}, targets(size_t(dice(0, 1)), 5);
+        const auto scans = copiedAs<Scan>(ask(pick<S>(nemi_bw_scan, nemi_bw_scan_float), value(m.breeds), value(m.attackDelay), in(ignore), in(outlook)));
+        check(scans.size() + ignore.size() == spots.size(), "a look at each point but the ignored");
+        outlook.resize(scans.size());
+        const auto clusters = copiedAs<int32_t>(ask(pick<S>(nemi_bw_clusters, nemi_bw_clusters_float), value(m.mistake), in(scans), in(outlook)));
+        std::vector<int32_t> reserved(scans.size(), 0), tasked(spots.size(), 0), tally{0, 0};
+        std::vector<int64_t> out;
+        for (const int job : {0, 1})
+            for (const auto& e : copiedAs<Errand>(ask(pick<S>(nemi_bw_plan, nemi_bw_plan_float), value(m), job, in(scans), in(outlook), in(clusters), in(reserved),
+                                                      in(tasked), in(sources), in(targets), in(ignore), in(tally)))) {
+                out.insert(out.end(), {int64_t(e.wait.bits()), e.kind, e.from, e.to, e.units});
+                check(spots[size_t(e.from)].owner == 1 && tasked[size_t(e.to)] == 1, "a group of an own point, and its target is known");
+            }
+        const auto built = ask(pick<S>(nemi_bw_build, nemi_bw_build_float), value(m), in(scans), in(outlook), in(reserved));
+        out.insert(out.end(), built.ptr, built.ptr + built.len);
+        return out;
+    }
+
+    std::vector<Step> ashley(Dice dice) {
+        std::vector<S> breed;
+        std::vector<int32_t> busy, needs{1, dice(0, 40)};
+        for (size_t i = 0; i < spots.size(); ++i) breed.push_back(part<S>(dice(5, 20), 10)), busy.push_back(dice(0, 9) == 0);
+        return copiedAs<Step>(ask(pick<S>(nemi_bw_ashley, nemi_bw_ashley_float), in(breed), in(busy), in(needs)));
     }
 
     std::vector<int> losses(int from, int to, int count) {
@@ -130,8 +171,10 @@ template <class S> struct Battle {
 
 int main() {
     const BunkerWarsMemory memory;
-    uint64_t digest = 0xCBF29CE484222325u;
+    uint64_t digest = 0xCBF29CE484222325u, older = digest;
     const auto mix = [&](int64_t v) { digest = (digest ^ uint64_t(v)) * 0x100000001B3u; };
+    const auto mixOlder = [&](int64_t v) { older = (older ^ uint64_t(v)) * 0x100000001B3u; };
+    size_t errands = 0, steps = 0, alikeOlder = 0;
     std::array<int, 4> kinds{};
     int same = 0;
     constexpr int kBattles = 600;
@@ -149,6 +192,13 @@ int main() {
             if (o.kind == 0 || o.kind == 2) check(o.units > 0 && exact.spots[size_t(o.from)].owner == 1 && o.units <= 80, "a group comes out of an own point");
         }
         same += alike;
+        const auto groups = exact.bishop({uint64_t(seed)}), quickGroups = quick.bishop({uint64_t(seed)});
+        const auto now = exact.ashley({uint64_t(seed)});
+        for (const int64_t v : groups) mixOlder(v);
+        for (const auto& s : now) mixOlder(s.kind), mixOlder(s.from), mixOlder(s.to), mixOlder(s.units);
+        errands += groups.size() / 5;
+        steps += now.size();
+        alikeOlder += groups.size() == quickGroups.size() && now.size() == quick.ashley({uint64_t(seed)}).size();
         const auto lost = exact.losses(1, 2, 30);
         int sum = 0;
         for (size_t i = 1; i + 1 < lost.size(); i += 2) sum += lost[i + 1];
@@ -159,6 +209,9 @@ int main() {
     }
     std::printf("orders: %d sends, %d upgrades, %d later, %d states; as doubles %d of %d alike; digest %016llx\n", kinds[0], kinds[1], kinds[2], kinds[3], same, kBattles,
                 static_cast<unsigned long long>(digest));
+    std::printf("Bishop: %zu groups, Ashley: %zu steps; as doubles %zu of %d alike; digest %016llx\n", errands, steps, alikeOlder, kBattles, static_cast<unsigned long long>(older));
+    check(errands > 100 && steps > 500 && alikeOlder > size_t(kBattles) * 9 / 10, "groups and steps of the older players");
+    check(older == 0xbf1d032131130e67u, "recorded groups and steps");
     check(kinds[0] > 50 && kinds[1] > 50 && kinds[2] > 20 && kinds[3] > 5, "battles of every kind");
     check(same > kBattles * 9 / 10, "both numbers of the simulation decide alike");
     check(digest == 0x813ac4654706c915u, "recorded orders");
