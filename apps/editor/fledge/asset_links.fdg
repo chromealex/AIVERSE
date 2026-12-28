@@ -14,7 +14,7 @@ const ROOT = "content/"
 // ---- paths
 
 // Without its last part.
-fn _folder(path: str) -> str {
+fn folder_of(path: str) -> str {
 	var end = len(path)
 	while end>0&&path[end-1]!='/' { end-- }
 	return path[..end]
@@ -25,7 +25,7 @@ fn _parts(path: str) -> [str] {
 }
 
 // The file that `name` means in `folder`, or an empty text if that is no file below "content/".
-fn _placed(folder, name: str) -> str {
+fn placed(folder, name: str) -> str {
 	if name==""||ends_with(name, "/")||name=="."||name==".."||ends_with(name, "/.")||ends_with(name, "/..") { return "" }
 	let out: [str] = []
 	for part in _parts(folder+name) {
@@ -50,7 +50,7 @@ fn gltf_path(source, uri: str) -> str {
 		if c==':'||c=='?'||c=='#'||c=='\\'||_control(c) { return "" }
 		if c=='%' { coded = true }
 	}
-	if !coded { return _placed(_folder(source), uri) }
+	if !coded { return placed(folder_of(source), uri) }
 	let out: [u8] = []
 	var i = 0
 	while i<len(uri) {
@@ -67,7 +67,7 @@ fn gltf_path(source, uri: str) -> str {
 		push(out, c)
 		i++
 	}
-	return _placed(_folder(source), str(out))
+	return placed(folder_of(source), str(out))
 }
 
 // OBJ files take each letter as it stands.
@@ -76,7 +76,7 @@ fn obj_path(source, name: str) -> str {
 	for c in name {
 		if c==':'||c=='\\'||_control(c) { return "" }
 	}
-	return _placed(_folder(source), name)
+	return placed(folder_of(source), name)
 }
 
 fn _gap(c: int) -> bool = c==' '||c=='\t'||c=='\r'
@@ -108,7 +108,7 @@ fn led_to(kind: int, source, name: str) -> str {
 
 // The way from the folder of `owner` to `target`, or an empty text without one.
 fn _way(owner, target: str) -> str {
-	let from = _parts(_folder(owner))
+	let from = _parts(folder_of(owner))
 	let to = _parts(target)
 	var same = 0
 	while same<len(from)&&same<len(to)&&from[same]==to[same] { same++ }
@@ -216,27 +216,27 @@ fn broken(all: Links, m, usual: Moves, free: [int], alone: bool) -> [int] {
 // ---- links in files
 
 // A document as rows, see game_data.fdg.
-struct _Doc {
+struct Doc {
 	s, plain: [u8]
 	rows: [data.TextSpot]
 }
 
 // `label` goes before an error.
-fn _read(label: str, s: [u8]) -> _Doc! {
+fn read(label: str, s: [u8]) -> Doc! {
 	let rows = array(data.most_rows(len(s)), data.TextSpot { kind: 0, from: 0, to: 0, count: 0 })
 	let plain: [u8] = array(len(s), 0)
 	let wrong = data.scan(s, rows, plain)
 	if wrong!="" { fail(label+wrong) }
-	return _Doc { s, plain, rows }
+	return Doc { s, plain, rows }
 }
 
-fn _text(d: _Doc, at: int) -> str {
+fn text_at(d: Doc, at: int) -> str {
 	let x = d.rows[at]
 	return str((x.count>0 ? d.plain : d.s)[x.from..x.to])
 }
 
 // The row after the value at `at`.
-fn _after(d: _Doc, at: int) -> int {
+fn after(d: Doc, at: int) -> int {
 	var i = at
 	var left = 1
 	while left>0 {
@@ -248,12 +248,12 @@ fn _after(d: _Doc, at: int) -> int {
 }
 
 // The row of a member of the object at `at`, or -1.
-fn _member(d: _Doc, at: int, name: str) -> int {
+fn member(d: Doc, at: int, name: str) -> int {
 	if d.rows[at].kind!=data.OBJECT { return -1 }
 	var i = at+1
 	for _ in 0..d.rows[at].count {
-		if _text(d, i)==name { return i+1 }
-		i = _after(d, i+1)
+		if text_at(d, i)==name { return i+1 }
+		i = after(d, i+1)
 	}
 	return -1
 }
@@ -261,24 +261,24 @@ fn _member(d: _Doc, at: int, name: str) -> int {
 // The buffers and pictures that a glTF document names: the place in it, the link and the file for each. The first text is the number of
 // those that are inside of the model.
 fn of_gltf(source, label: str, s: [u8]) -> [str]! {
-	let d = _read(label, s)?
+	let d = read(label, s)?
 	if d.rows[0].kind!=data.OBJECT { fail("Invalid glTF dependency document") }
 	let out = [""]
 	var inside = 0
 	for group in ["buffers", "images"] {
-		let at = _member(d, 0, group)
+		let at = member(d, 0, group)
 		if at<0 { continue }
 		if d.rows[at].kind!=data.LIST { fail("Invalid glTF resource array") }
 		var item = at+1
 		for n in 0..d.rows[at].count {
-			let uri = _member(d, item, "uri")
-			item = _after(d, item)
+			let uri = member(d, item, "uri")
+			item = after(d, item)
 			if uri<0 {
 				inside++
 				continue
 			}
 			if d.rows[uri].kind!=data.TEXT { fail("Invalid glTF resource URI") }
-			let link = _text(d, uri)
+			let link = text_at(d, uri)
 			push(out, $"/{group}/{n}/uri")
 			push(out, link)
 			push(out, gltf_path(source, link))
@@ -341,8 +341,8 @@ struct Texts {
 	labels: [str]
 }
 
-fn _document(t: Texts, i: int) -> _Doc! {
-	return _read(t.labels[i]=="" ? "" : t.labels[i]+": ", t.s[(i>0 ? t.ends[i-1] : 0)..t.ends[i]])
+fn _document(t: Texts, i: int) -> Doc! {
+	return read(t.labels[i]=="" ? "" : t.labels[i]+": ", t.s[(i>0 ? t.ends[i-1] : 0)..t.ends[i]])
 }
 
 // One of `paths` that a document names, with or without "content/", or for folders something in them: its number and that of the
@@ -350,7 +350,7 @@ fn _document(t: Texts, i: int) -> _Doc! {
 fn named(t: Texts, paths: [str], folder: [int]) -> [int]! {
 	for i in 0..len(t.ends) {
 		let d = _document(t, i)?
-		let texts = map(filter(range(0, _after(d, 0)), k => d.rows[k].kind==data.TEXT&&d.rows[k].to>d.rows[k].from), k => _text(d, k))
+		let texts = map(filter(range(0, after(d, 0)), k => d.rows[k].kind==data.TEXT&&d.rows[k].to>d.rows[k].from), k => text_at(d, k))
 		for p in 0..len(paths) {
 			for x in texts {
 				if _in(x, paths[p], folder[p]!=0)||starts_with(x, ROOT)&&_in(x[len(ROOT)..], paths[p], folder[p]!=0) { return [p, i] }
@@ -382,7 +382,7 @@ fn candidates(t: Texts, files: [str], room: int) -> [str]! {
 
 // `names`: the way to the value, `size`: the length of its pointer.
 struct _Walk {
-	d: _Doc
+	d: Doc
 	doc: int
 	known: {str: bool}
 	longest, room: int
@@ -397,11 +397,11 @@ fn _visit(w: _Walk) -> ! {
 	let x = w.d.rows[w.at]
 	if x.kind==data.TEXT {
 		let size = x.to-x.from
-		if size>w.longest&&!_starts(w.d, w.at) {
+		if size>w.longest&&!in_content(w.d, w.at) {
 			w.at++
 			return
 		}
-		let raw = _text(w.d, w.at)
+		let raw = text_at(w.d, w.at)
 		w.at++
 		let own = starts_with(raw, ROOT)
 		let path = own ? raw : ROOT+raw
@@ -419,7 +419,7 @@ fn _visit(w: _Walk) -> ! {
 	for i in 0..x.count {
 		var name = ""
 		if x.kind==data.OBJECT {
-			name = _text(w.d, w.at)
+			name = text_at(w.d, w.at)
 			w.at++
 			if contains(name, "~")||contains(name, "/") { name = replace(replace(name, "~", "~0"), "/", "~1") }
 		} else {
@@ -433,7 +433,7 @@ fn _visit(w: _Walk) -> ! {
 	w.size = size
 }
 
-fn _starts(d: _Doc, at: int) -> bool {
+fn in_content(d: Doc, at: int) -> bool {
 	let x = d.rows[at]
 	if x.to-x.from<len(ROOT) { return false }
 	let s = x.count>0 ? d.plain : d.s

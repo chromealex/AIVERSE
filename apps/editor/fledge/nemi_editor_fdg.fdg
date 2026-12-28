@@ -15,6 +15,7 @@ use preview_view
 use plant
 use old_names
 use relief
+use replays
 use resource_repair as repair
 use surface_proxy as proxy
 use ui_art
@@ -623,6 +624,32 @@ fn _layer(w, h: int, at: [u8]) -> layers.Layer {
 
 @export(nemi_editor_fdg_links_reached) fn links_reached(document, path: [str], start: str, folder, back: bool, most: int) -> [int] {
 	return links.reached(document, path, start, folder, back, most)
+}
+
+// ---- recorded replays of effects, see Replays.h
+
+@export(nemi_editor_fdg_replay_files) fn replay_files(kind: int, owner: str, text: [u8]) -> [str]! {
+	return replays.files_of(kind, owner, text)
+}
+
+@export(nemi_editor_fdg_replay_with_names) fn replay_with_names(document: str, from, to: [str]) -> str! {
+	return replays.with_names(document, from, to)
+}
+
+@export(nemi_editor_fdg_replay_mixed) fn replay_mixed(h: u64, bytes: [u8]) -> u64 {
+	return replays.mixed(h, bytes)
+}
+
+@export(nemi_editor_fdg_replay_glb) fn replay_glb(head: [u8], size, room: long) -> int! {
+	return replays.glb_text(head, size, room)
+}
+
+@export(nemi_editor_fdg_replay_path) fn replay_path(path: str) -> ! {
+	replays.check_path(path)?
+}
+
+@export(nemi_editor_fdg_replay_guid) fn replay_guid(s: str) -> bool {
+	return replays.is_guid(s)
 }
 
 // ---- the engine's server in the settings of AI clients, see AgentSettings.h

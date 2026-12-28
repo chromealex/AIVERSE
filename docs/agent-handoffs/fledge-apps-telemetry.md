@@ -6,7 +6,7 @@ Owner: apps. Branch `claude/project-thread-cysi54`, after docs/agent-handoffs/fl
 and takes paths out of texts. `TelemetryReport.cpp` only calls it. Consent, the queue of files and sending stay in `Telemetry.cpp`:
 they need the files and the HTTP of the platform.
 
-Old and new C++ calls on random texts, crashes and intervals, 4 seeds, 781398 checks: 40 differ, the looked at ones all as written under
+Old and new C++ calls on random texts, crashes and intervals, 4 seeds, 781399 checks: 41 differ, all as written under
 "Differences" in docs/fledge/apps.md (cut letters, negative zero).
 
 Before and now for one call (Linux container, GCC, -O3, while the machine was building):

@@ -696,6 +696,14 @@ int32_t nemi_editor_fdg_links_named(fl_arr_u8 texts, fl_arr_int ends, fl_arr_str
 int32_t nemi_editor_fdg_links_candidates(fl_arr_u8 texts, fl_arr_int ends, fl_arr_str labels, fl_arr_str files, int32_t room, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_int nemi_editor_fdg_links_reached(fl_arr_str document, fl_arr_str path, fl_str start, bool folder, bool back, int32_t most);
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_replay_files(int32_t kind, fl_str owner, fl_arr_u8 text, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_replay_with_names(fl_str document, fl_arr_str from, fl_arr_str to, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+uint64_t nemi_editor_fdg_replay_mixed(uint64_t h, fl_arr_u8 bytes);
+int32_t nemi_editor_fdg_replay_glb(fl_arr_u8 head, int64_t size, int64_t room, int32_t *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+int32_t nemi_editor_fdg_replay_path(fl_str path); /* 0: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+bool nemi_editor_fdg_replay_guid(fl_str s);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_str nemi_editor_fdg_agent_entry(fl_str command, fl_arr_str args, fl_str indent);
 /* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
