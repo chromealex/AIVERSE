@@ -1,8 +1,7 @@
 #pragma once
-#include "engine/gfx/MetalShaderSource.h"
+#include "engine/compute/shaders/generated/light_clusters.h"
 #include "ClusteredLightGrid.h"
 #include "GpuRadixSort.h"
-#include <string>
 
 namespace nemi::spatial {
 
@@ -66,96 +65,7 @@ inline ClusterLightLists parseGpuClusterOutput(std::span<const uint32_t> words,u
     return out;
 }
 
-namespace gpu_cluster_detail {
-// Same operation order as clusterLightTouches.
-inline constexpr char kTest[]=R"S(
-bool touches(Box b,Light l){
-    float m=1e-5f;
-    float r=l.sphere.w,scale=r,dist2=0.0f;
-    for(int k=0;k<3;++k){
-        float c=l.sphere[k];
-        float d=min(max(c,b.lo[k]),b.hi[k])-c;
-        dist2+=d*d;
-        scale+=abs(c);
-    }
-    float rr=r+m*scale;
-    if(dist2>rr*rr)return false;
-    if(l.cone.y==0.0f)return true;
-    float vx=(b.lo.x+b.hi.x)*0.5f-l.apex.x,vy=(b.lo.y+b.hi.y)*0.5f-l.apex.y,vz=(b.lo.z+b.hi.z)*0.5f-l.apex.z;
-    float ex=(b.hi.x-b.lo.x)*0.5f,ey=(b.hi.y-b.lo.y)*0.5f,ez=(b.hi.z-b.lo.z)*0.5f;
-    float rs=sqrt(ex*ex+ey*ey+ez*ez);
-    float ax=l.axis.x,ay=l.axis.y,az=l.axis.z;
-    float along=vx*ax+vy*ay+vz*az;
-    float cx=vy*az-vz*ay,cy=vz*ax-vx*az,cz=vx*ay-vy*ax;
-    float perp=sqrt(cx*cx+cy*cy+cz*cz);
-    float mc=m*(abs(vx)+abs(vy)+abs(vz)+rs+l.apex.w);
-    if(along>l.apex.w+rs+mc)return false;
-    if(along<-(rs+mc))return false;
-    if(l.axis.w*perp-along*l.cone.x>rs+mc)return false;
-    return true;
-}
-)S";
-static_assert(kClusterLightMargin==1e-5f,"keep the shader margin literal in sync");
-inline constexpr char kBody[]=R"S(
-    if(i>=p.info.x)return;
-    Box b=bounds[i];
-    if(p.info.w==0u){
-        uint n=0u;
-        for(uint j=0u;j<p.info.y;++j)if(touches(b,lights[j]))n+=1u;
-        scan[i]=n;
-        return;
-    }
-    uint off=scan[i],n=0u,base=4u+2u*p.info.x;
-    for(uint j=0u;j<p.info.y;++j){
-        if(!touches(b,lights[j]))continue;
-        uint at=off+n;
-        if(at<p.info.z)outWords[base+at]=j;
-        n+=1u;
-    }
-    outWords[4u+2u*i]=off;
-    outWords[5u+2u*i]=n;
-    if(i+1u==p.info.x){
-        uint total=off+n;
-        outWords[0]=total;
-        outWords[1]=total>p.info.z?1u:0u;
-        outWords[2]=p.info.z;
-        outWords[3]=p.info.x;
-    }
-)S";
-inline std::string source(bool metal){
-    std::string s;
-    if(metal){
-        s=NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
-using namespace metal;
-struct Box { float4 lo,hi; };
-struct Light { float4 sphere,apex,axis,cone; };
-struct Params { uint4 info; };
-)S");
-        s+=kTest;
-        s+="kernel void cs_main(device const Box* bounds [[buffer(0)]],device const Light* lights [[buffer(1)]],device uint* scan [[buffer(2)]],device uint* outWords [[buffer(3)]],constant Params& p [[buffer(8)]],uint i [[thread_position_in_grid]]){\n";
-    }else{
-        s=R"S(#version 450
-layout(local_size_x=64) in;
-struct Box { vec4 lo,hi; };
-struct Light { vec4 sphere,apex,axis,cone; };
-struct Params { uvec4 info; };
-layout(std140,binding=8) uniform ClusterUniforms { Params p; };
-layout(std430,binding=0) readonly buffer B{Box bounds[];};
-layout(std430,binding=1) readonly buffer L{Light lights[];};
-layout(std430,binding=2) buffer S{uint scan[];};
-layout(std430,binding=3) writeonly buffer O{uint outWords[];};
-)S";
-        s+=kTest;
-        s+="void main(){\n    uint i=gl_GlobalInvocationID.x;\n";
-    }
-    s+=kBody;
-    s+="}\n";
-    return s;
-}
-} // namespace gpu_cluster_detail
-
 class GpuClusteredLights {
-    using RadixPass=gpu_radix_detail::Pass;
     gfx::ComputeHandle assign_{},scan_{},add_{};
     gfx::Device* owner_=nullptr;
     template<class P>
@@ -176,12 +86,9 @@ public:
         if((owner_&&owner_!=&d)||!supported(d))return false;
         if(owner_==&d&&assign_.valid())return true;
         owner_=&d;
-        const auto m=gpu_cluster_detail::source(true),g=gpu_cluster_detail::source(false);
-        assign_=gpu_query_detail::createKernel(d,m.c_str(),g.c_str(),"SPATIUM GPU clustered lights",15u);
-        const auto sm=gpu_radix_detail::source(RadixPass::Scan,true),sg=gpu_radix_detail::source(RadixPass::Scan,false);
-        scan_=gpu_query_detail::createKernel(d,sm.c_str(),sg.c_str(),"SPATIUM GPU cluster scan",1u);
-        const auto am=gpu_radix_detail::source(RadixPass::Add,true),ag=gpu_radix_detail::source(RadixPass::Add,false);
-        add_=gpu_query_detail::createKernel(d,am.c_str(),ag.c_str(),"SPATIUM GPU cluster scan add",1u);
+        assign_=gpu_query_detail::createKernel(d,compute::light_clusters::assign(),"SPATIUM GPU clustered lights");
+        scan_=gpu_query_detail::createKernel(d,compute::radix_sort::scan(),"SPATIUM GPU cluster scan");
+        add_=gpu_query_detail::createKernel(d,compute::radix_sort::add(),"SPATIUM GPU cluster scan add");
         if(!assign_.valid()||!scan_.valid()||!add_.valid()){shutdown(d);return false;}
         return true;
     }

@@ -1,5 +1,5 @@
 #pragma once
-#include "engine/gfx/MetalShaderSource.h"
+#include "engine/compute/shaders/generated/ray_boxes.h"
 #include "GpuWideBvhQuery.h"
 #include "GpuRadixSort.h"
 #include <cmath>
@@ -50,90 +50,6 @@ inline std::vector<GpuRayHit> gpuRayReference(std::span<const GpuBounds> boxes,s
     return out;
 }
 
-namespace gpu_ray_detail {
-inline constexpr char kBody[]=R"S(
-    if(i>=p.info.x)return;
-    Ray r=rays[i];
-    uint best=0xffffffffu;
-    float bestT=r.dir.w;
-    for(uint root=0u;root<p.info.w;++root){
-        WNode top=nodes[root];
-        uint at=top.info.x,end=top.info.z;
-        if(at<p.info.w||at>=end||end>p.info.z)continue;
-        for(uint step=0u;step<127u&&at<end;++step){
-            WNode n=nodes[at];
-            float t;
-            if(n.info.w==0u&&!slab(r,n.bounds,bestT,t)){at=n.info.z;continue;}
-            if(n.info.y==0u){++at;continue;}
-            for(uint j=0u;j<n.info.y;++j){
-                uint e=n.info.x+j;
-                if(e>=p.info.y)break;
-                Entry en=entries[e];
-                if(slab(r,en.bounds,bestT,t)&&(best==0xffffffffu||t<bestT||(t==bestT&&en.info.x<best))){best=en.info.x;bestT=t;}
-            }
-            at=n.info.z;
-        }
-    }
-    hits[i]=uvec2(best,best==0xffffffffu?0u:floatBitsToUint(bestT));
-)S";
-inline constexpr char kSlab[]=R"S(
-bool slab(Ray r,Box b,float tMax,thread_t float& t){
-    float near=r.origin.w,far=tMax;
-    for(int a=0;a<3;++a){
-        if(!(b.lo[a]<=b.hi[a]))return false;
-        if(r.dir[a]==0.0){if(r.origin[a]<b.lo[a]||r.origin[a]>b.hi[a])return false;continue;}
-        float t1=(b.lo[a]-r.origin[a])/r.dir[a],t2=(b.hi[a]-r.origin[a])/r.dir[a];
-        near=max(near,min(t1,t2));far=min(far,max(t1,t2));
-    }
-    if(!(near<=far))return false;
-    t=near;return true;
-}
-)S";
-inline std::string source(bool metal){
-    std::string s;
-    if(metal){
-        s=NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
-using namespace metal;
-#define uvec2 uint2
-#define uvec4 uint4
-#define vec4 float4
-#define floatBitsToUint as_type<uint>
-#define thread_t thread
-struct Box { float4 lo,hi; };
-struct WNode { Box bounds; uint4 info; };
-struct Entry { Box bounds; uint4 info; };
-struct Ray { float4 origin,dir; };
-struct Params { uint4 info; };
-)S");
-        s+=kSlab;
-        s+="kernel void cs_main(device const WNode* nodes [[buffer(0)]],device const Entry* entries [[buffer(1)]],device const Ray* rays [[buffer(2)]],device uint2* hits [[buffer(3)]],constant Params& p [[buffer(8)]],uint i [[thread_position_in_grid]]){\n";
-    }else{
-        s=R"S(#version 450
-layout(local_size_x=64) in;
-#define thread_t
-struct Box { vec4 lo,hi; };
-struct WNode { Box bounds; uvec4 info; };
-struct Entry { Box bounds; uvec4 info; };
-struct Ray { vec4 origin,dir; };
-struct Params { uvec4 info; };
-layout(std140,binding=8) uniform RayUniforms { Params p; };
-layout(std430,binding=0) readonly buffer N{WNode nodes[];};
-layout(std430,binding=1) readonly buffer E{Entry entries[];};
-layout(std430,binding=2) readonly buffer R{Ray rays[];};
-layout(std430,binding=3) writeonly buffer H{uvec2 hits[];};
-)S";
-        // GLSL has no `thread` qualifier; out parameter instead.
-        std::string slab=kSlab;
-        slab=gpu_radix_detail::replaceAll(slab,"thread_t float& t","out float t");
-        s+=slab;
-        s+="void main(){\n    uint i=gl_GlobalInvocationID.x;\n";
-    }
-    s+=kBody;
-    s+="}\n";
-    return s;
-}
-} // namespace gpu_ray_detail
-
 class GpuRayQuery {
     gfx::ComputeHandle kernel_{};
     gfx::Device* owner_=nullptr;
@@ -148,8 +64,7 @@ public:
         if((owner_&&owner_!=&d)||!supported(d))return false;
         if(owner_==&d&&kernel_.valid())return true;
         owner_=&d;
-        const auto m=gpu_ray_detail::source(true),g=gpu_ray_detail::source(false);
-        kernel_=gpu_query_detail::createKernel(d,m.c_str(),g.c_str(),"SPATIUM GPU ray BVH",15u);
+        kernel_=gpu_query_detail::createKernel(d,compute::ray_boxes::firstHits(),"SPATIUM GPU ray BVH");
         if(!kernel_.valid()){shutdown(d);return false;}
         return true;
     }

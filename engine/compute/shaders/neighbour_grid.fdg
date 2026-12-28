@@ -1,0 +1,145 @@
+// Points near each other, through a grid of cells or a table of hashes (engine/spatial/GpuNeighborGrid.h).
+
+struct Params {
+	origin: ivec4 // w: 1 for the table
+	size: uvec4 // cells along x, y, z, or the size of the table, a power of 2; w: all of them
+	info: uvec4 // points, the size of a cell, the radius, neighbours at most
+}
+
+fn cell_in_grid(v, from: int, size, count: u32) -> int {
+	if v<from { return 0 }
+	return int(min(u32(v-from)/size, count-1))
+}
+
+fn cell_at(v: int, size: u32) -> int {
+	let s = int(size)
+	return select(-((s-1-v)/s), v/s, v>=0)
+}
+
+fn cell_of(p: Params, v: ivec4) -> ivec3 {
+	if p.origin.w!=0 { return ivec3(cell_at(v.x, p.info.y), cell_at(v.y, p.info.y), cell_at(v.z, p.info.y)) }
+	return ivec3(cell_in_grid(v.x, p.origin.x, p.info.y, p.size.x), cell_in_grid(v.y, p.origin.y, p.info.y, p.size.y), cell_in_grid(v.z, p.origin.z, p.info.y, p.size.z))
+}
+
+fn key_of(p: Params, c: ivec3) -> u32 {
+	if p.origin.w!=0 { return (u32(c.x)*73856093^u32(c.y)*19349663^u32(c.z)*83492791)&(p.size.x-1) }
+	return u32(c.x)+p.size.x*(u32(c.y)+p.size.y*u32(c.z))
+}
+
+// {cell, point}, to be sorted.
+@compute(64)
+fn keys(@builtin(global_invocation_id) id: uvec3, points: [ivec4], pairs: [uvec2], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	pairs[i] = uvec2(key_of(params, cell_of(params, points[i])), i)
+}
+
+@compute(64)
+fn clear(@builtin(global_invocation_id) id: uvec3, ranges: [uvec2], params: Params) {
+	if id.x<params.size.w { ranges[id.x] = uvec2(0) }
+}
+
+// Where the points of each cell start and end among the sorted ones.
+@compute(64)
+fn find_ranges(@builtin(global_invocation_id) id: uvec3, pairs: [uvec2], ranges: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let key = pairs[i].x
+	var first = i==0
+	if !first { first = pairs[i-1].x!=key }
+	if first { ranges[key*2] = i }
+	var last = i+1==params.info.x
+	if !last { last = pairs[i+1].x!=key }
+	if last { ranges[key*2+1] = i+1 }
+}
+
+// The points of neighbour cell n of 27, {0, 0} outside of the grid.
+fn range_of(ranges: [uvec2], p: Params, cell: ivec3) -> uvec2 {
+	if p.origin.w==0 {
+		if cell.x<0||cell.y<0||cell.z<0||cell.x>=int(p.size.x)||cell.y>=int(p.size.y)||cell.z>=int(p.size.z) { return uvec2(0) }
+	}
+	return ranges[key_of(p, cell)]
+}
+
+fn none() -> u32 { return u32(4294967295) }
+
+// The square of the distance, or none() if it is over the radius. A place of the table may hold points of other cells.
+fn near(p: Params, cell: ivec3, a, b: ivec4) -> u32 {
+	if p.origin.w!=0 {
+		let c = cell_of(p, b)
+		if c.x!=cell.x||c.y!=cell.y||c.z!=cell.z { return none() }
+	}
+	let d = uvec3(u32(abs(a.x-b.x)), u32(abs(a.y-b.y)), u32(abs(a.z-b.z)))
+	let r = p.info.z
+	if d.x>r||d.y>r||d.z>r { return none() }
+	let far = d.x*d.x+d.y*d.y+d.z*d.z
+	return select(far, none(), far>r*r)
+}
+
+// A row for each point: how many neighbours, then the first of them.
+@compute(64)
+fn neighbours(@builtin(global_invocation_id) id: uvec3, points: [ivec4], pairs, ranges: [uvec2], rows: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let p = points[i]
+	let home = cell_of(params, p)
+	let most = params.info.w
+	let row = i*(most+1)
+	var count = u32(0)
+	for n in 0..27 {
+		let cell = home+ivec3(n%3-1, n/3%3-1, n/9-1)
+		let range = range_of(ranges, params, cell)
+		for s in int(range.x)..int(range.y) {
+			let j = pairs[s].y
+			if j==i { continue }
+			if near(params, cell, p, points[j])==none() { continue }
+			if count<most { rows[row+1+count] = j }
+			count += 1
+		}
+	}
+	for k in int(min(count, most))..int(most) { rows[row+1+u32(k)] = u32(0) }
+	rows[row] = count
+}
+
+// The same with the nearest ones, in order; at most 16.
+@compute(64)
+fn nearest(@builtin(global_invocation_id) id: uvec3, points: [ivec4], pairs, ranges: [uvec2], rows: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let p = points[i]
+	let home = cell_of(params, p)
+	let most = params.info.w
+	let row = i*(most+1)
+	var best = array(16, uvec2(0)) // {square of the distance, point}
+	var count = u32(0)
+	for n in 0..27 {
+		let cell = home+ivec3(n%3-1, n/3%3-1, n/9-1)
+		let range = range_of(ranges, params, cell)
+		for s in int(range.x)..int(range.y) {
+			let j = pairs[s].y
+			if j==i { continue }
+			let far = near(params, cell, p, points[j])
+			if far==none() { continue }
+			let kept = min(count, most)
+			count += 1
+			if kept==most {
+				let last = best[most-1]
+				if last.x<far||last.x==far&&last.y<=j { continue }
+			}
+			var at = min(kept, most-1)
+			while at>0 {
+				let before = best[at-1]
+				if before.x<far||before.x==far&&before.y<=j { break }
+				best[at] = before
+				at -= 1
+			}
+			best[at] = uvec2(far, j)
+		}
+	}
+	for k in 0..int(most) {
+		var j = u32(0)
+		if u32(k)<count { j = best[k].y }
+		rows[row+1+u32(k)] = j
+	}
+	rows[row] = count
+}

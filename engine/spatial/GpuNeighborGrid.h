@@ -1,5 +1,5 @@
 #pragma once
-#include "engine/gfx/MetalShaderSource.h"
+#include "engine/compute/shaders/generated/neighbour_grid.h"
 #include "GpuRadixSort.h"
 #include "NeighborDistance.h"
 #include <bit>
@@ -178,141 +178,6 @@ inline std::vector<uint32_t> gpuNeighborReference(const std::vector<neighbor_det
 
 namespace gpu_neighbor_detail {
 enum class Pass:uint32_t{Hash,Clear,Ranges,Query,Nearest,Total};
-inline constexpr char kCell[]=R"S(
-uint axisCell(int v,int o,uint dim){
-    int d=v-o;
-    return d<0?0u:min(uint(d)/p.info.y,dim-1u);
-}
-int floorCell(int v,uint s){int si=int(s);return v>=0?v/si:-((-v+si-1)/si);}
-uint hashCell(int x,int y,int z,uint mask){return ((uint(x)*73856093u)^(uint(y)*19349663u)^(uint(z)*83492791u))&mask;}
-)S";
-inline constexpr char kHashBody[]=R"S(
-    if(i>=p.info.x)return;
-    ivec4 q=points[i];
-    uint key;
-    if(p.origin.w!=0)key=hashCell(floorCell(q.x,p.info.y),floorCell(q.y,p.info.y),floorCell(q.z,p.info.y),p.dims.x-1u);
-    else key=axisCell(q.x,p.origin.x,p.dims.x)+p.dims.x*(axisCell(q.y,p.origin.y,p.dims.y)+p.dims.y*axisCell(q.z,p.origin.z,p.dims.z));
-    pairs[i]=uvec2(key,i);
-)S";
-inline constexpr char kClearBody[]=R"S(
-    if(i>=p.dims.w)return;
-    ranges[i]=uvec2(0u,0u);
-)S";
-inline constexpr char kRangesBody[]=R"S(
-    if(i>=p.info.x)return;
-    uint k=pairs[i].x;
-    if(i==0u||pairs[i-1u].x!=k)ranges[k].x=i;
-    if(i+1u==p.info.x||pairs[i+1u].x!=k)ranges[k].y=i+1u;
-)S";
-inline constexpr char kQueryTest[]=R"S(
-            if(j==i)continue;
-            ivec4 o=points[j];
-            uint dx=uint(abs(q.x-o.x)),dy=uint(abs(q.y-o.y)),dz=uint(abs(q.z-o.z));
-            if(dx>r||dy>r||dz>r)continue;
-            if(dx*dx+dy*dy+dz*dz>r*r)continue;
-            if(n<p.info.w)outRows[i*stride+1u+n]=j;
-            n+=1u;
-)S";
-inline std::string queryBody(bool nearest=false){
-    std::string test=kQueryTest;
-    if(nearest)test=gpu_radix_detail::replaceAll(test,"            if(n<p.info.w)outRows[i*stride+1u+n]=j;\n            n+=1u;\n",R"S(            uint d2=dx*dx+dy*dy+dz*dz;
-            uint m=min(n,p.info.w);
-            n+=1u;
-            if(m<p.info.w||d2<bestD[m-1u]||(d2==bestD[m-1u]&&j<bestI[m-1u])){
-                uint at=min(m,p.info.w-1u);
-                while(at>0u&&(bestD[at-1u]>d2||(bestD[at-1u]==d2&&bestI[at-1u]>j))){bestD[at]=bestD[at-1u];bestI[at]=bestI[at-1u];--at;}
-                bestD[at]=d2;bestI[at]=j;
-            }
-)S");
-    std::string out=std::string(R"S(
-    if(i>=p.info.x)return;
-    ivec4 q=points[i];
-    uint r=p.info.z,stride=p.info.w+1u,n=0u;
-    uint bestD[16],bestI[16];
-    if(p.origin.w!=0){
-        int hx=floorCell(q.x,p.info.y),hy=floorCell(q.y,p.info.y),hz=floorCell(q.z,p.info.y);
-        for(int z=hz-1;z<=hz+1;++z)
-        for(int y=hy-1;y<=hy+1;++y)
-        for(int x=hx-1;x<=hx+1;++x){
-            uvec2 range=ranges[hashCell(x,y,z,p.dims.x-1u)];
-            for(uint s=range.x;s<range.y;++s){
-                uint j=pairs[s].y;
-                ivec4 c=points[j];
-                if(floorCell(c.x,p.info.y)!=x||floorCell(c.y,p.info.y)!=y||floorCell(c.z,p.info.y)!=z)continue;
-)S")+test+R"S(            }
-        }
-    }else{
-    uint cx=axisCell(q.x,p.origin.x,p.dims.x),cy=axisCell(q.y,p.origin.y,p.dims.y),cz=axisCell(q.z,p.origin.z,p.dims.z);
-    uint z1=min(cz+1u,p.dims.z-1u),y1=min(cy+1u,p.dims.y-1u),x1=min(cx+1u,p.dims.x-1u);
-    for(uint z=cz>0u?cz-1u:0u;z<=z1;++z)
-    for(uint y=cy>0u?cy-1u:0u;y<=y1;++y)
-    for(uint x=cx>0u?cx-1u:0u;x<=x1;++x){
-        uvec2 range=ranges[x+p.dims.x*(y+p.dims.y*z)];
-        for(uint s=range.x;s<range.y;++s){
-            uint j=pairs[s].y;
-)S"+test+R"S(        }
-    }
-    }
-)S";
-    if(nearest)out+="    for(uint k=0u;k<min(n,p.info.w);++k)outRows[i*stride+1u+k]=bestI[k];\n";
-    out+="    for(uint k=min(n,p.info.w);k<p.info.w;++k)outRows[i*stride+1u+k]=0u;\n    outRows[i*stride]=n;\n";
-    return out;
-}
-inline std::string source(Pass pass,bool metal){
-    const std::string query=queryBody(pass==Pass::Nearest);
-    const char* body=pass==Pass::Hash?kHashBody:pass==Pass::Clear?kClearBody:pass==Pass::Ranges?kRangesBody:query.c_str();
-    std::string s;
-    if(metal){
-        s=NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
-using namespace metal;
-#define uvec2 uint2
-#define uvec4 uint4
-#define ivec4 int4
-struct Params { int4 origin; uint4 dims,info; };
-)S");
-        s+=gpu_radix_detail::replaceAll(kCell,"p.info.y","cellSize");
-        s+="kernel void cs_main(";
-        switch(pass){
-        case Pass::Hash:s+="device const int4* points [[buffer(0)]],device uint2* pairs [[buffer(1)]],";break;
-        case Pass::Clear:s+="device uint2* ranges [[buffer(0)]],";break;
-        case Pass::Ranges:s+="device const uint2* pairs [[buffer(0)]],device uint* rangeWords [[buffer(1)]],";break;
-        default:s+="device const int4* points [[buffer(0)]],device const uint2* pairs [[buffer(1)]],device const uint2* ranges [[buffer(2)]],device uint* outRows [[buffer(3)]],";break;
-        }
-        s+="constant Params& p [[buffer(8)]],uint i [[thread_position_in_grid]]){\n    uint cellSize=p.info.y;\n";
-        std::string b=body;
-        if(pass==Pass::Ranges){
-            b=gpu_radix_detail::replaceAll(b,"ranges[k].x","rangeWords[k*2u]");
-            b=gpu_radix_detail::replaceAll(b,"ranges[k].y","rangeWords[k*2u+1u]");
-        }
-        // Metal has no uint(abs(int)) overload ambiguity issues, but abs of
-        // INT_MIN differences cannot occur: coordinates are within +-2^30.
-        s+=b;
-        s=gpu_radix_detail::replaceAll(s,"axisCell(q.","axisCell(cellSize,q.");
-        s=gpu_radix_detail::replaceAll(s,"uint axisCell(int v","uint axisCell(uint cellSize,int v");
-    }else{
-        s=R"S(#version 450
-layout(local_size_x=64) in;
-struct Params { ivec4 origin; uvec4 dims,info; };
-layout(std140,binding=8) uniform NeighborUniforms { Params p; };
-)S";
-        switch(pass){
-        case Pass::Hash:s+="layout(std430,binding=0) readonly buffer P{ivec4 points[];};\nlayout(std430,binding=1) writeonly buffer K{uvec2 pairs[];};\n";break;
-        case Pass::Clear:s+="layout(std430,binding=0) writeonly buffer R{uvec2 ranges[];};\n";break;
-        case Pass::Ranges:s+="layout(std430,binding=0) readonly buffer K{uvec2 pairs[];};\nlayout(std430,binding=1) writeonly buffer R{uint rangeWords[];};\n";break;
-        default:s+="layout(std430,binding=0) readonly buffer P{ivec4 points[];};\nlayout(std430,binding=1) readonly buffer K{uvec2 pairs[];};\nlayout(std430,binding=2) readonly buffer R{uvec2 ranges[];};\nlayout(std430,binding=3) writeonly buffer O{uint outRows[];};\n";break;
-        }
-        s+=kCell;
-        s+="void main(){\n    uint i=gl_GlobalInvocationID.x;\n";
-        std::string b=body;
-        if(pass==Pass::Ranges){
-            b=gpu_radix_detail::replaceAll(b,"ranges[k].x","rangeWords[k*2u]");
-            b=gpu_radix_detail::replaceAll(b,"ranges[k].y","rangeWords[k*2u+1u]");
-        }
-        s+=b;
-    }
-    s+="}\n";
-    return s;
-}
 } // namespace gpu_neighbor_detail
 
 class GpuNeighborGrid {
@@ -340,10 +205,14 @@ public:
         if(owner_==&d&&kernels_.back().valid())return true;
         owner_=&d;
         if(!radix_.initialize(d)){shutdown(d);return false;}
-        constexpr uint32_t masks[]={3u,1u,3u,15u,15u};
+        const compute::Kernel kernels[]={compute::neighbour_grid::keys(),
+            compute::neighbour_grid::clear(),
+            compute::neighbour_grid::findRanges(),
+            compute::neighbour_grid::neighbours(),
+            compute::neighbour_grid::nearest()};
+        static_assert(std::size(kernels)==size_t(Pass::Total));
         for(size_t i=0;i<kernels_.size();++i){
-            const auto m=gpu_neighbor_detail::source(Pass(i),true),g=gpu_neighbor_detail::source(Pass(i),false);
-            kernels_[i]=gpu_query_detail::createKernel(d,m.c_str(),g.c_str(),"SPATIUM GPU neighbour grid",masks[i]);
+            kernels_[i]=gpu_query_detail::createKernel(d,kernels[i],"SPATIUM GPU neighbour grid");
             if(!kernels_[i].valid()){shutdown(d);return false;}
         }
         return true;

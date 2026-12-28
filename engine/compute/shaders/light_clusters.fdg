@@ -1,0 +1,77 @@
+// Which lights reach which box of the view (engine/spatial/ClusteredLights.h, GpuClusteredLights.h). One dispatch counts, then
+// radix_sort sums the counts, then a second dispatch writes the lists.
+
+const MARGIN = 1e-5 // kClusterLightMargin
+
+struct Box {
+	low: vec4
+	high: vec4
+}
+
+struct Light {
+	ball: vec4 // the ball around all it lights
+	apex: vec4 // of a cone; w: how far it goes
+	axis: vec4 // w: the cosine of half its angle
+	cone: vec4 // the sine; y: 1 for a cone
+}
+
+struct Params {
+	info: uvec4 // boxes, lights, room for lights in the lists, 0 to count or 1 to write
+}
+
+fn reaches(low, high: vec3, l: Light) -> bool {
+	let radius = l.ball.w
+	var scale = radius
+	var far = 0.0
+	for k in 0..3 {
+		let c = l.ball[k]
+		let d = min(max(c, low[k]), high[k])-c
+		far += d*d
+		scale += abs(c)
+	}
+	let r = radius+MARGIN*scale
+	if far>r*r { return false }
+	if l.cone.y==0.0 { return true }
+	let v = (low+high)*0.5-l.apex.xyz
+	let e = (high-low)*0.5
+	let size = sqrt(e.x*e.x+e.y*e.y+e.z*e.z)
+	let a = l.axis.xyz
+	let along = v.x*a.x+v.y*a.y+v.z*a.z
+	let cx = v.y*a.z-v.z*a.y
+	let cy = v.z*a.x-v.x*a.z
+	let cz = v.x*a.y-v.y*a.x
+	let across = sqrt(cx*cx+cy*cy+cz*cz)
+	let margin = MARGIN*(abs(v.x)+abs(v.y)+abs(v.z)+size+l.apex.w)
+	return !(along>l.apex.w+size+margin)&&!(along<-(size+margin))&&!(l.axis.w*across-along*l.cone.x>size+margin)
+}
+
+// lists: {all, 1 if there was no room for all, the room, boxes}, for each box where its list starts and how many, then the lists.
+@compute(64)
+fn assign(@builtin(global_invocation_id) id: uvec3, boxes: [Box], lights: [Light], counts, lists: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let low = boxes[i].low.xyz
+	let high = boxes[i].high.xyz
+	let write = params.info.w!=0
+	let first = counts[i]
+	let base = 4+2*params.info.x+first
+	var count = u32(0)
+	for n in 0..int(params.info.y) {
+		if !reaches(low, high, lights[n]) { continue }
+		if write&&first+count<params.info.z { lists[base+count] = u32(n) }
+		count += 1
+	}
+	if !write {
+		counts[i] = count
+		return
+	}
+	lists[4+2*i] = first
+	lists[5+2*i] = count
+	if i+1==params.info.x {
+		let all = first+count
+		lists[0] = all
+		lists[1] = select(u32(0), u32(1), all>params.info.z)
+		lists[2] = params.info.z
+		lists[3] = params.info.x
+	}
+}

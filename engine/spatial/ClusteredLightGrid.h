@@ -155,7 +155,7 @@ inline std::vector<GpuBounds> buildClusterBounds(const ClusterGridConfig& c){
 }
 
 // The shared conservative test. Same float operation order as the shaders
-// (gpu_cluster_detail::kTest); no FMA-sensitive cancellation.
+// (engine/compute/shaders/light_clusters.fdg); no FMA-sensitive cancellation.
 inline bool clusterLightTouches(const GpuBounds& b,const GpuClusterLight& l,float marginScale=1.f){
     const float m=kClusterLightMargin*marginScale;
     // Sphere vs AABB, closest point.

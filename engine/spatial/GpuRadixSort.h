@@ -1,5 +1,5 @@
 #pragma once
-#include "engine/gfx/MetalShaderSource.h"
+#include "engine/compute/shaders/generated/radix_sort.h"
 #include "GpuQuery.h"
 #include <array>
 #include <string>
@@ -38,113 +38,8 @@ inline size_t gpuRadixScratchBytes(uint32_t count){return size_t(planGpuRadixSor
 namespace gpu_radix_detail {
 enum class Pass:uint32_t{Count,Scan,Add,Scatter,Total};
 struct alignas(16) Params {std::array<uint32_t,4> a{},b{};};
-static_assert(sizeof(Params)==32);
-// a=(count, blocks, shift, 0); b=(levelOffset, levelLength, upperOffset|~0, 0)
-inline constexpr char kCountBody[]=R"S(
-    for(uint d=0u;d<16u;++d)cnt[t*16u+d]=0u;
-    for(uint k=0u;k<4u;++k){
-        uint j=w*256u+t*4u+k;
-        if(j<p.a.x)cnt[t*16u+((keys[j].x>>p.a.z)&15u)]+=1u;
-    }
-    BARRIER
-    if(t<16u){
-        uint sum=0u;
-        for(uint q=0u;q<64u;++q)sum+=cnt[q*16u+t];
-        scan[t*p.a.y+w]=sum;
-    }
-)S";
-inline constexpr char kScanBody[]=R"S(
-    uint off=p.b.x,len=p.b.y,base=w*256u+t*4u;
-    uint v0=base<len?scan[off+base]:0u;
-    uint v1=base+1u<len?scan[off+base+1u]:0u;
-    uint v2=base+2u<len?scan[off+base+2u]:0u;
-    uint v3=base+3u<len?scan[off+base+3u]:0u;
-    part[t]=v0+v1+v2+v3;
-    BARRIER
-    if(t==0u){
-        uint acc=0u;
-        for(uint q=0u;q<64u;++q){uint x=part[q];part[q]=acc;acc+=x;}
-        if(p.b.z!=0xffffffffu)scan[p.b.z+w]=acc;
-    }
-    BARRIER
-    uint acc=part[t];
-    if(base<len)scan[off+base]=acc;
-    acc+=v0;
-    if(base+1u<len)scan[off+base+1u]=acc;
-    acc+=v1;
-    if(base+2u<len)scan[off+base+2u]=acc;
-    acc+=v2;
-    if(base+3u<len)scan[off+base+3u]=acc;
-)S";
-inline constexpr char kAddBody[]=R"S(
-    if(i<p.b.y)scan[p.b.x+i]+=scan[p.b.z+i/256u];
-)S";
-inline constexpr char kScatterBody[]=R"S(
-    for(uint d=0u;d<16u;++d)cnt[t*16u+d]=0u;
-    uvec2 kv[4];uint dg[4];
-    for(uint k=0u;k<4u;++k){
-        uint j=w*256u+t*4u+k;
-        dg[k]=16u;
-        if(j<p.a.x){kv[k]=keysIn[j];dg[k]=(kv[k].x>>p.a.z)&15u;cnt[t*16u+dg[k]]+=1u;}
-    }
-    BARRIER
-    if(t<16u){
-        uint acc=0u;
-        for(uint q=0u;q<64u;++q){uint x=cnt[q*16u+t];cnt[q*16u+t]=acc;acc+=x;}
-    }
-    BARRIER
-    for(uint k=0u;k<4u;++k){
-        if(dg[k]==16u)continue;
-        uint d=dg[k];
-        uint rank=cnt[t*16u+d];
-        cnt[t*16u+d]=rank+1u;
-        keysOut[scan[d*p.a.y+w]+rank]=kv[k];
-    }
-)S";
 inline std::string replaceAll(std::string s,const std::string& from,const std::string& to){
     for(size_t at=s.find(from);at!=std::string::npos;at=s.find(from,at+to.size()))s.replace(at,from.size(),to);
-    return s;
-}
-inline std::string source(Pass pass,bool metal){
-    const char* body=pass==Pass::Count?kCountBody:pass==Pass::Scan?kScanBody:pass==Pass::Add?kAddBody:kScatterBody;
-    std::string s;
-    if(metal){
-        s=NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
-using namespace metal;
-#define uvec2 uint2
-#define uvec4 uint4
-struct Params { uint4 a,b; };
-kernel void cs_main()S");
-        switch(pass){
-        case Pass::Count:s+="device const uint2* keys [[buffer(0)]],device uint* scan [[buffer(1)]],";break;
-        case Pass::Scan:case Pass::Add:s+="device uint* scan [[buffer(0)]],";break;
-        default:s+="device const uint2* keysIn [[buffer(0)]],device uint2* keysOut [[buffer(1)]],device const uint* scan [[buffer(2)]],";break;
-        }
-        s+="constant Params& p [[buffer(8)]],";
-        if(pass==Pass::Add)s+="uint i [[thread_position_in_grid]]){\n";
-        else{
-            s+="uint t [[thread_position_in_threadgroup]],uint w [[threadgroup_position_in_grid]]){\n";
-            s+=pass==Pass::Scan?"    threadgroup uint part[64];\n":"    threadgroup uint cnt[1024];\n";
-        }
-        s+=replaceAll(body,"BARRIER","threadgroup_barrier(mem_flags::mem_threadgroup);");
-    }else{
-        s=R"S(#version 450
-layout(local_size_x=64) in;
-struct Params { uvec4 a,b; };
-layout(std140,binding=8) uniform RadixUniforms { Params p; };
-)S";
-        switch(pass){
-        case Pass::Count:s+="layout(std430,binding=0) readonly buffer K{uvec2 keys[];};\nlayout(std430,binding=1) writeonly buffer S{uint scan[];};\nshared uint cnt[1024];\n";break;
-        case Pass::Scan:s+="layout(std430,binding=0) buffer S{uint scan[];};\nshared uint part[64];\n";break;
-        case Pass::Add:s+="layout(std430,binding=0) buffer S{uint scan[];};\n";break;
-        default:s+="layout(std430,binding=0) readonly buffer K{uvec2 keysIn[];};\nlayout(std430,binding=1) writeonly buffer O{uvec2 keysOut[];};\nlayout(std430,binding=2) readonly buffer S{uint scan[];};\nshared uint cnt[1024];\n";break;
-        }
-        s+="void main(){\n";
-        if(pass==Pass::Add)s+="    uint i=gl_GlobalInvocationID.x;\n";
-        else s+="    uint t=gl_LocalInvocationID.x,w=gl_WorkGroupID.x;\n";
-        s+=replaceAll(body,"BARRIER","memoryBarrierShared();barrier();");
-    }
-    s+="}\n";
     return s;
 }
 } // namespace gpu_radix_detail
@@ -169,10 +64,13 @@ public:
         if((owner_&&owner_!=&d)||!supported(d))return false;
         if(owner_==&d&&kernels_.back().valid())return true;
         owner_=&d;
-        constexpr uint32_t masks[]={3u,1u,1u,7u};
+        const compute::Kernel kernels[]={compute::radix_sort::count(),
+            compute::radix_sort::scan(),
+            compute::radix_sort::add(),
+            compute::radix_sort::scatter()};
+        static_assert(std::size(kernels)==size_t(Pass::Total));
         for(size_t i=0;i<kernels_.size();++i){
-            const auto m=gpu_radix_detail::source(Pass(i),true),g=gpu_radix_detail::source(Pass(i),false);
-            kernels_[i]=gpu_query_detail::createKernel(d,m.c_str(),g.c_str(),"SPATIUM GPU radix sort",masks[i]);
+            kernels_[i]=gpu_query_detail::createKernel(d,kernels[i],"SPATIUM GPU radix sort");
             if(!kernels_[i].valid()){shutdown(d);return false;}
         }
         return true;

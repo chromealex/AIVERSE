@@ -1,0 +1,48 @@
+// Boxes against a box or against planes, for what is drawn only (engine/spatial/GpuQueryTypes.h). A box with a value that is not
+// a number or too large, or with low above high, is not valid and counts as seen.
+
+struct Bounds {
+	low: vec4
+	high: vec4
+}
+
+// What the trees are made of: an entry (info.x: the box it is), a group of entries or a node of a tree.
+struct Item {
+	low: vec4
+	high: vec4
+	info: uvec4
+}
+
+fn finite(v: vec3) -> bool {
+	for k in 0..3 {
+		if (bitcast_u32(v[k])&2147483647)>2139095039||!(abs(v[k])<=1e15) { return false }
+	}
+	return true
+}
+
+fn valid(low, high: vec3) -> bool { return finite(low)&&finite(high)&&low.x<=high.x&&low.y<=high.y&&low.z<=high.z }
+
+fn meet(a_low, a_high, b_low, b_high: vec3) -> bool {
+	return !(a_high.x<b_low.x||b_high.x<a_low.x||a_high.y<b_low.y||b_high.y<a_low.y||a_high.z<b_low.z||b_high.z<a_low.z)
+}
+
+// All of the box is behind the plane, with some room for rounding.
+fn behind(low, high: vec3, plane: vec4) -> bool {
+	let x = plane.x*select(low.x, high.x, plane.x>=0.0)
+	let y = plane.y*select(low.y, high.y, plane.y>=0.0)
+	let z = plane.z*select(low.z, high.z, plane.z>=0.0)
+	let margin = (abs(x)+abs(y)+abs(z)+abs(plane.w))*2e-6+1e-6
+	return x+y+z+plane.w<-margin
+}
+
+// The same with more room, for a box around others whose planes may be far away.
+fn all_behind(low, high: vec3, plane: vec4) -> bool {
+	let x = plane.x*select(low.x, high.x, plane.x>=0.0)
+	let y = plane.y*select(low.y, high.y, plane.y>=0.0)
+	let z = plane.z*select(low.z, high.z, plane.z>=0.0)
+	let mx = abs(plane.x)*max(abs(low.x), abs(high.x))
+	let my = abs(plane.y)*max(abs(low.y), abs(high.y))
+	let mz = abs(plane.z)*max(abs(low.z), abs(high.z))
+	let margin = (mx+my+mz+abs(plane.w))*8e-6+4e-6
+	return x+y+z+plane.w<-margin
+}

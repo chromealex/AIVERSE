@@ -105,6 +105,7 @@ particles). Those shaders can move only together with the graphs.
   `@uniform(N) c: [uvec4]` (`liqua.fdg`).
 - Compare a new kernel with the one before it on random input, every word, in both modes, before you delete that one. The CTest
   `fledge_kernels_spirv` compiles all of them for Vulkan; the tests of each twin compare them with the CPU.
+- `atomic_add` and the like give the new value; GLSL and MSL give the old one. Only `atomic_exchange` gives the old one.
 - WebGPU finds the translation of a shader by the hash of its GLSL: record its pack again (docs/webgpu.md).
 
 The shaders need Fledge from its branch `claude/shader-structs` until that is in main: operators and copies of structs of

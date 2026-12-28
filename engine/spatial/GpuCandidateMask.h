@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/compute/shaders/generated/candidate_mask.h"
 #include "GpuCandidateMaskTypes.h"
 #include "GpuQuery.h"
 
@@ -14,10 +15,8 @@ public:
         if((owner_&&owner_!=&d)||!GpuFlatQuery::supported(d))return false;
         if(clear_.valid()&&mark_.valid())return true;
         owner_=&d;
-        clear_=gpu_query_detail::createKernel(d,gpu_query_detail::kResetMsl,
-            gpu_query_detail::kResetGlsl,"SPATIUM candidate mask clear",1u);
-        auto m=candidate_mask_detail::markSource(true),g=candidate_mask_detail::markSource(false);
-        mark_=gpu_query_detail::createKernel(d,m.c_str(),g.c_str(),"SPATIUM candidate mask mark",7u);
+        clear_=gpu_query_detail::createKernel(d,compute::flat_query::reset(),"SPATIUM candidate mask clear");
+        mark_=gpu_query_detail::createKernel(d,compute::candidate_mask::mark(),"SPATIUM candidate mask mark");
         if(!clear_.valid()||!mark_.valid()){shutdown(d);return false;}
         return true;
     }

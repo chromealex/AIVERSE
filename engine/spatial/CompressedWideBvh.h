@@ -1,5 +1,5 @@
 #pragma once
-#include "engine/gfx/MetalShaderSource.h"
+#include "engine/compute/shaders/generated/packed_bvh.h"
 #include "GpuPlocTypes.h"
 #include "GpuRayQuery.h"
 #include <bit>
@@ -304,120 +304,6 @@ inline CwbvhStats queryCwbvhCpu(const GpuCwbvhPacket& p,const GpuQueryParams& q,
     return stats;
 }
 
-namespace gpu_cwbvh_detail {
-inline constexpr char kChildBox[]=R"S(
-Box childBox(CW_ARG uint nb,uint slot){
-    Box b;b.lo=vec4(0.0f);b.hi=vec4(0.0f);
-    uint ew=cw[nb+3u],sh=8u*(slot&3u),hw=slot>>2u;
-    for(uint a=0u;a<3u;++a){
-        float o=uintBitsToFloat(cw[nb+a]);
-        float s=uintBitsToFloat((((ew>>(8u*a))&255u)-1u)<<23u);
-        float ql=float((cw[nb+8u+2u*a+hw]>>sh)&255u);
-        float qh=float((cw[nb+14u+2u*a+hw]>>sh)&255u);
-        b.lo[a]=o+ql*s;b.hi[a]=o+qh*s;
-    }
-    return b;
-}
-)S";
-// p.info = (rays, entries, nodes, depth). Error -> index 0xfffffffe.
-inline constexpr char kBody[]=R"S(
-    if(i>=p.info.x)return;
-    Ray r=rays[i];
-    uint best=0xffffffffu;
-    float bestT=r.dir.w;
-    uint stN[32];uint stM[32];
-    uint sp=0u,cur=0u;
-    bool have=p.info.z>0u,failed=false;
-    for(uint step=0u;have&&step<=p.info.z;++step){
-        uint nb=cur*20u;
-        uint imask=cw[nb+3u]>>24u,m0=cw[nb+6u],m1=cw[nb+7u],eb=cw[nb+5u];
-        uint hitMask=0u;
-        for(uint slot=0u;slot<8u;++slot){
-            uint meta=((slot<4u?m0:m1)>>(8u*(slot&3u)))&255u,count=(meta>>5u)&3u;
-            bool internal=((imask>>slot)&1u)!=0u;
-            if(!internal&&count==0u)continue;
-            float t;
-            if((meta&128u)==0u&&!slab(r,childBox(CW nb,slot),bestT,t))continue;
-            if(internal){hitMask|=1u<<slot;continue;}
-            for(uint k=0u;k<count;++k){
-                uint e=eb+(meta&31u)+k;
-                if(e>=p.info.y){failed=true;break;}
-                Entry en=entries[e];
-                if(slab(r,en.bounds,bestT,t)&&(best==0xffffffffu||t<bestT||(t==bestT&&en.info.x<best))){best=en.info.x;bestT=t;}
-            }
-        }
-        if(hitMask!=0u){
-            if(sp>=32u){failed=true;break;}
-            stN[sp]=cur;stM[sp]=hitMask;++sp;
-        }
-        have=false;
-        while(sp>0u&&!have){
-            uint top=sp-1u,parent=stN[top],mask=stM[top],pb=parent*20u,pick=8u;
-            float pickT=0.0f;
-            for(uint slot=0u;slot<8u;++slot){
-                if(((mask>>slot)&1u)==0u)continue;
-                uint meta=(cw[pb+6u+(slot>>2u)]>>(8u*(slot&3u)))&255u;
-                float t=r.origin.w;
-                if((meta&128u)==0u&&!slab(r,childBox(CW pb,slot),bestT,t)){mask&=~(1u<<slot);continue;}
-                if(pick==8u||t<pickT){pick=slot;pickT=t;}
-            }
-            if(pick==8u){--sp;continue;}
-            mask&=~(1u<<pick);
-            cur=cw[pb+4u]+uint(bitCount((cw[pb+3u]>>24u)&((1u<<pick)-1u)));
-            if(mask!=0u)stM[top]=mask;else --sp;
-            if(cur>=p.info.z){failed=true;break;}
-            have=true;
-        }
-        if(failed)break;
-    }
-    if(failed||have)hits[i]=uvec2(0xfffffffeu,0u);
-    else hits[i]=uvec2(best,best==0xffffffffu?0u:floatBitsToUint(bestT));
-)S";
-inline std::string source(bool metal){
-    std::string s;
-    if(metal){
-        s=NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
-using namespace metal;
-#define uvec2 uint2
-#define uvec4 uint4
-#define vec4 float4
-#define floatBitsToUint as_type<uint>
-#define uintBitsToFloat as_type<float>
-#define bitCount popcount
-#define thread_t thread
-#define CW_ARG device const uint* cw,
-#define CW cw,
-struct Box { float4 lo,hi; };
-struct Entry { Box bounds; uint4 info; };
-struct Ray { float4 origin,dir; };
-struct Params { uint4 info; };
-)S");
-        s+=gpu_ray_detail::kSlab;s+=kChildBox;
-        s+="kernel void cs_main(device const uint* cw [[buffer(0)]],device const Entry* entries [[buffer(1)]],device const Ray* rays [[buffer(2)]],device uint2* hits [[buffer(3)]],constant Params& p [[buffer(8)]],uint i [[thread_position_in_grid]]){\n";
-    }else{
-        s=R"S(#version 450
-layout(local_size_x=64) in;
-#define CW_ARG
-#define CW
-struct Box { vec4 lo,hi; };
-struct Entry { Box bounds; uvec4 info; };
-struct Ray { vec4 origin,dir; };
-struct Params { uvec4 info; };
-layout(std140,binding=8) uniform CwbvhUniforms { Params p; };
-layout(std430,binding=0) readonly buffer N{uint cw[];};
-layout(std430,binding=1) readonly buffer E{Entry entries[];};
-layout(std430,binding=2) readonly buffer R{Ray rays[];};
-layout(std430,binding=3) writeonly buffer H{uvec2 hits[];};
-)S";
-        s+=gpu_radix_detail::replaceAll(gpu_ray_detail::kSlab,"thread_t float& t","out float t");
-        s+=kChildBox;
-        s+="void main(){\n    uint i=gl_GlobalInvocationID.x;\n";
-    }
-    s+=kBody;s+="}\n";
-    return s;
-}
-} // namespace gpu_cwbvh_detail
-
 struct alignas(16) GpuCwbvhParams {
     std::array<uint32_t,4> info{}; // rays, entries, nodes, depth
 };
@@ -436,8 +322,7 @@ public:
         if((owner_&&owner_!=&d)||!supported(d))return false;
         if(owner_==&d&&kernel_.valid())return true;
         owner_=&d;
-        const auto m=gpu_cwbvh_detail::source(true),g=gpu_cwbvh_detail::source(false);
-        kernel_=gpu_query_detail::createKernel(d,m.c_str(),g.c_str(),"SPATIUM GPU CWBVH ray",15u);
+        kernel_=gpu_query_detail::createKernel(d,compute::packed_bvh::firstHits(),"SPATIUM GPU CWBVH ray");
         if(!kernel_.valid()){shutdown(d);return false;}
         return true;
     }

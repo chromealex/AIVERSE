@@ -1,0 +1,63 @@
+// The first box on a ray, through one or more flat trees (engine/spatial/WideBvh.h, GpuRayQuery.h).
+use slab
+
+struct Node {
+	low: vec4
+	high: vec4
+	info: uvec4 // first box and how many, the node after this one and those in it, 1 to go in without a test
+}
+
+struct Box {
+	low: vec4
+	high: vec4
+	info: uvec4 // x: its number
+}
+
+struct Ray {
+	origin: vec4 // w: where it starts
+	way: vec4 // w: where it ends
+}
+
+struct Params {
+	info: uvec4 // rays, boxes, nodes, roots
+}
+
+// The box and the bits of the way to it, or 0xffffffff.
+@compute(64)
+fn first_hits(@builtin(global_invocation_id) id: uvec3, nodes: [Node], boxes: [Box], rays: [Ray], hits: [uvec2], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let o = rays[i].origin
+	let d = rays[i].way
+	var best = u32(4294967295)
+	var best_t = d.w
+	for root in 0..int(params.info.w) {
+		var node = nodes[root].info.x
+		let end = nodes[root].info.z
+		if node<params.info.w||node>=end||end>params.info.z { continue }
+		for step in 0..127 {
+			if node>=end { break }
+			let info = nodes[node].info
+			if info.w==0 {
+				if !slab.enter(o.xyz, d.xyz, nodes[node].low.xyz, nodes[node].high.xyz, o.w, best_t).hit {
+					node = info.z
+					continue
+				}
+			}
+			if info.y==0 {
+				node += 1
+				continue
+			}
+			for j in int(info.x)..int(min(info.x+info.y, params.info.y)) {
+				let hit = slab.enter(o.xyz, d.xyz, boxes[j].low.xyz, boxes[j].high.xyz, o.w, best_t)
+				let number = boxes[j].info.x
+				if hit.hit&&(best==4294967295||hit.t<best_t||hit.t==best_t&&number<best) {
+					best = number
+					best_t = hit.t
+				}
+			}
+			node = info.z
+		}
+	}
+	hits[i] = uvec2(best, select(bitcast_u32(best_t), u32(0), best==4294967295))
+}

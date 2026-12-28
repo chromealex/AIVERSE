@@ -1,4 +1,5 @@
 // A box with round edges that moves along a line: what does it hit first (engine/spatial/ShapeCast.h, GpuShapeCast.h)?
+use slab
 
 struct Node {
 	low: vec4
@@ -22,86 +23,60 @@ struct Params {
 	info: uvec4 // shapes, bodies, nodes, roots
 }
 
-value struct Hit {
-	hit: bool
-	t: float
-}
-
-fn miss() -> Hit { return Hit { hit: false, t: 0.0 } }
-fn at(t: float) -> Hit { return Hit { hit: true, t: t } }
-
-fn box(o, d, low, high: vec3, from, to: float) -> Hit {
-	var near = from
-	var far = to
-	for a in 0..3 {
-		if !(low[a]<=high[a]) { return miss() }
-		if d[a]==0.0 {
-			if o[a]<low[a]||o[a]>high[a] { return miss() }
-			continue
-		}
-		let t1 = (low[a]-o[a])/d[a]
-		let t2 = (high[a]-o[a])/d[a]
-		near = max(near, min(t1, t2))
-		far = min(far, max(t1, t2))
-	}
-	if !(near<=far) { return miss() }
-	return at(near)
-}
-
-fn ball(o, d, centre: vec3, radius, from, to: float) -> Hit {
+fn ball(o, d, centre: vec3, radius, from, to: float) -> slab.Hit {
 	let c = o-centre
 	let outside = c.x*c.x+c.y*c.y+c.z*c.z-radius*radius
-	if outside<=0.0 { return at(from) }
+	if outside<=0.0 { return slab.at(from) }
 	let a = d.x*d.x+d.y*d.y+d.z*d.z
-	if !(a>0.0) { return miss() }
+	if !(a>0.0) { return slab.miss() }
 	let b = c.x*d.x+c.y*d.y+c.z*d.z
 	let root = b*b-a*outside
-	if b>=0.0||root<0.0 { return miss() }
+	if b>=0.0||root<0.0 { return slab.miss() }
 	let t = (-b-sqrt(root))/a
-	if !(t<=to) { return miss() }
-	return at(max(t, from))
+	if !(t<=to) { return slab.miss() }
+	return slab.at(max(t, from))
 }
 
 // A round edge along `axis` from `low` to `high`, at p on the next axis and q on the one after.
-fn edge(o, d: vec3, axis: int, p, q, low, high, radius, from, to: float) -> Hit {
+fn edge(o, d: vec3, axis: int, p, q, low, high, radius, from, to: float) -> slab.Hit {
 	let next = (axis+1)%3
 	let after = (axis+2)%3
 	let x = o[next]-p
 	let y = o[after]-q
 	let outside = x*x+y*y-radius*radius
 	if outside<=0.0 {
-		if o[axis]>=low&&o[axis]<=high { return at(from) }
-		return miss()
+		if o[axis]>=low&&o[axis]<=high { return slab.at(from) }
+		return slab.miss()
 	}
 	let a = d[next]*d[next]+d[after]*d[after]
-	if !(a>0.0) { return miss() }
+	if !(a>0.0) { return slab.miss() }
 	let b = x*d[next]+y*d[after]
 	let root = b*b-a*outside
-	if b>=0.0||root<0.0 { return miss() }
+	if b>=0.0||root<0.0 { return slab.miss() }
 	let t = (-b-sqrt(root))/a
-	if !(t<=to) { return miss() }
+	if !(t<=to) { return slab.miss() }
 	let first = max(t, from)
 	let along = o[axis]+d[axis]*first
-	if along<low||along>high { return miss() }
-	return at(first)
+	if along<low||along>high { return slab.miss() }
+	return slab.at(first)
 }
 
 // The way of the middle of the shape against the box grown by the shape: three boxes, twelve edges, eight corners.
-fn cast(s: Shape, box_low, box_high: vec3, to: float) -> Hit {
-	if !(box_low.x<=box_high.x&&box_low.y<=box_high.y&&box_low.z<=box_high.z) { return miss() }
+fn cast(s: Shape, box_low, box_high: vec3, to: float) -> slab.Hit {
+	if !(box_low.x<=box_high.x&&box_low.y<=box_high.y&&box_low.z<=box_high.z) { return slab.miss() }
 	let o = s.origin.xyz
 	let d = s.way.xyz
 	let from = s.origin.w
 	let radius = s.extent.w
 	let low = box_low-s.extent.xyz
 	let high = box_high+s.extent.xyz
-	var best = Hit { hit: false, t: to }
+	var best = slab.Hit { hit: false, t: to }
 	for a in 0..3 {
 		var l = low
 		var h = high
 		l[a] = l[a]-radius
 		h[a] = h[a]+radius
-		let hit = box(o, d, l, h, from, best.t)
+		let hit = slab.enter(o, d, l, h, from, best.t)
 		if hit.hit&&hit.t<=best.t { best = hit }
 	}
 	if radius>0.0 {
@@ -141,7 +116,7 @@ fn first_hits(@builtin(global_invocation_id) id: uvec3, nodes: [Node], bodies: [
 			if node>=end { break }
 			let info = nodes[node].info
 			if info.w==0 {
-				if !box(s.origin.xyz, s.way.xyz, nodes[node].low.xyz-grow, nodes[node].high.xyz+grow, s.origin.w, best_t).hit {
+				if !slab.enter(s.origin.xyz, s.way.xyz, nodes[node].low.xyz-grow, nodes[node].high.xyz+grow, s.origin.w, best_t).hit {
 					node = info.z
 					continue
 				}

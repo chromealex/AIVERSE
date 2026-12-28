@@ -10,7 +10,7 @@ NEMI_MSL_SOURCE(R"(#include <metal_stdlib>
 using namespace metal;
 
 )"),
-NEMI_MSL_SOURCE(R"(struct Hit {
+NEMI_MSL_SOURCE(R"(struct S1_Hit {
     bool hit;
     float t;
 };
@@ -42,17 +42,17 @@ NEMI_MSL_SOURCE(R"(struct Params {
 };
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Hit miss() {
-    return Hit{false, 0.0f};
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Hit miss() {
+    return S1_Hit{false, 0.0f};
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Hit at(float t) {
-    return Hit{true, t};
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Hit at(float t) {
+    return S1_Hit{true, t};
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Hit box(float3 o, float3 d, float3 low, float3 high, float from, float to) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Hit enter(float3 o, float3 d, float3 low, float3 high, float from, float to) {
     float near = from;
     float far = to;
     for (int a = 0, a_end1 = 3; a < a_end1; a++) {
@@ -77,7 +77,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Hit box(float3 o, float
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Hit edge(float3 o, float3 d, int axis, float p, float q, float low, float high, float radius, float from, float to) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Hit edge(float3 o, float3 d, int axis, float p, float q, float low, float high, float radius, float from, float to) {
     int next = (axis + 1) % 3;
     int after = (axis + 2) % 3;
     float x = o[next] - p;
@@ -111,7 +111,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Hit edge(float3 o, floa
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Hit ball(float3 o, float3 d, float3 centre, float radius, float from, float to) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Hit ball(float3 o, float3 d, float3 centre, float radius, float from, float to) {
     float3 c = o - centre;
     float outside = c.x * c.x + c.y * c.y + c.z * c.z - radius * radius;
     if (outside <= 0.0f) {
@@ -134,7 +134,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Hit ball(float3 o, floa
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Hit cast(Shape s, float3 box_low, float3 box_high, float to) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Hit cast(Shape s, float3 box_low, float3 box_high, float to) {
     if (!(((box_low.x <= box_high.x) && (box_low.y <= box_high.y)) && (box_low.z <= box_high.z))) {
         return miss();
     }
@@ -144,13 +144,13 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Hit cast(Shape s, float
     float radius = s.extent.w;
     float3 low = box_low - s.extent.xyz;
     float3 high = box_high + s.extent.xyz;
-    Hit best = Hit{false, to};
+    S1_Hit best = S1_Hit{false, to};
     for (int a = 0, a_end2 = 3; a < a_end2; a++) {
         float3 l = low;
         float3 h = high;
         l[a] = l[a] - radius;
         h[a] = h[a] + radius;
-        Hit hit = box(o, d, l, h, from, best.t);
+        S1_Hit hit = enter(o, d, l, h, from, best.t);
         if (hit.hit && (hit.t <= best.t)) {
             best = hit;
         }
@@ -160,7 +160,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Hit cast(Shape s, float
             int next = (a + 1) % 3;
             int after = (a + 2) % 3;
             for (int k = 0, k_end4 = 4; k < k_end4; k++) {
-                Hit hit = edge(o, d, a, select(low[next], high[next], (k & 1) != 0), select(low[after], high[after], (k & 2) != 0), low[a], high[a], radius, from, best.t);
+                S1_Hit hit = edge(o, d, a, select(low[next], high[next], (k & 1) != 0), select(low[after], high[after], (k & 2) != 0), low[a], high[a], radius, from, best.t);
                 if (hit.hit && (hit.t <= best.t)) {
                     best = hit;
                 }
@@ -168,7 +168,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Hit cast(Shape s, float
         }
         for (int k = 0, k_end5 = 8; k < k_end5; k++) {
             float3 corner = float3(select(low.x, high.x, (k & 1) != 0), select(low.y, high.y, (k & 2) != 0), select(low.z, high.z, (k & 4) != 0));
-            Hit hit = ball(o, d, corner, radius, from, best.t);
+            S1_Hit hit = ball(o, d, corner, radius, from, best.t);
             if (hit.hit && (hit.t <= best.t)) {
                 best = hit;
             }
@@ -204,7 +204,7 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device Node* nod
             }
             uint4 info = nodes[node].info;
             if (info.w == 0u) {
-                if (!box(s.origin.xyz, s.way.xyz, nodes[node].low.xyz - grow, nodes[node].high.xyz + grow, s.origin.w, best_t).hit) {
+                if (!enter(s.origin.xyz, s.way.xyz, nodes[node].low.xyz - grow, nodes[node].high.xyz + grow, s.origin.w, best_t).hit) {
                     node = info.z;
                     continue;
                 }
@@ -214,7 +214,7 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device Node* nod
                 continue;
             }
             for (int j = int(info.x), j_end8 = int(min(info.x + info.y, params.info.y)); j < j_end8; j++) {
-                Hit hit = cast(s, bodies[j].low.xyz, bodies[j].high.xyz, best_t);
+                S1_Hit hit = cast(s, bodies[j].low.xyz, bodies[j].high.xyz, best_t);
                 uint body = bodies[j].info.x;
                 if (hit.hit && (((best == 4294967295u) || (hit.t < best_t)) || ((hit.t == best_t) && (body < best)))) {
                     best = body;
@@ -236,7 +236,7 @@ R"(#version 450
 layout(local_size_x = 64) in;
 
 )",
-R"(struct Hit {
+R"(struct S1_Hit {
     bool hit;
     float t;
 };
@@ -273,17 +273,17 @@ R"(layout(std430, binding = 3) buffer Block3 { uvec2 b_hits[]; };
 R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
 )",
-R"(Hit miss() {
-    return Hit(false, 0.0);
+R"(S1_Hit miss() {
+    return S1_Hit(false, 0.0);
 }
 
 )",
-R"(Hit at(float t) {
-    return Hit(true, t);
+R"(S1_Hit at(float t) {
+    return S1_Hit(true, t);
 }
 
 )",
-R"(Hit box(vec3 o, vec3 d, vec3 low, vec3 high, float from, float to) {
+R"(S1_Hit enter(vec3 o, vec3 d, vec3 low, vec3 high, float from, float to) {
     float near = 0.0;
     float far = 0.0;
     int a = 0;
@@ -306,7 +306,7 @@ R"(Hit box(vec3 o, vec3 d, vec3 low, vec3 high, float from, float to) {
             int _e13 = a;
             int _e15 = a;
             if (!((low[_e13] <= high[_e15]))) {
-                Hit _e19 = miss();
+                S1_Hit _e19 = miss();
                 return _e19;
             }
             int _e20 = a;
@@ -322,7 +322,7 @@ R"(Hit box(vec3 o, vec3 d, vec3 low, vec3 high, float from, float to) {
                 }
                 bool _e38 = local_2;
                 if (_e38) {
-                    Hit _e39 = miss();
+                    S1_Hit _e39 = miss();
                     return _e39;
                 }
                 continue;
@@ -344,16 +344,16 @@ R"(Hit box(vec3 o, vec3 d, vec3 low, vec3 high, float from, float to) {
     float _e65 = near;
     float _e66 = far;
     if (!((_e65 <= _e66))) {
-        Hit _e69 = miss();
+        S1_Hit _e69 = miss();
         return _e69;
     }
     float _e70 = near;
-    Hit _e71 = at(_e70);
+    S1_Hit _e71 = at(_e70);
     return _e71;
 }
 
 )",
-R"(Hit edge(vec3 o_1, vec3 d_1, int axis, float p, float q, float low_1, float high_1, float radius, float from_1, float to_1) {
+R"(S1_Hit edge(vec3 o_1, vec3 d_1, int axis, float p, float q, float low_1, float high_1, float radius, float from_1, float to_1) {
     bool local_3 = false;
     int _e11 = (axis + 1);
     int next = (_e11 - 3 * (_e11 / 3));
@@ -370,69 +370,69 @@ R"(Hit edge(vec3 o_1, vec3 d_1, int axis, float p, float q, float low_1, float h
         }
         bool _e36 = local_3;
         if (_e36) {
-            Hit _e37 = at(from_1);
+            S1_Hit _e37 = at(from_1);
             return _e37;
         }
-        Hit _e38 = miss();
+        S1_Hit _e38 = miss();
         return _e38;
     }
     float a_3 = ((d_1[next] * d_1[next]) + (d_1[after] * d_1[after]));
     if (!((a_3 > 0.0))) {
-        Hit _e49 = miss();
+        S1_Hit _e49 = miss();
         return _e49;
     }
     float b = ((x * d_1[next]) + (y * d_1[after]));
     float root_1 = ((b * b) - (a_3 * outside));
     if (((b >= 0.0) || (root_1 < 0.0))) {
-        Hit _e63 = miss();
+        S1_Hit _e63 = miss();
         return _e63;
     }
     float t_1 = ((-(b) - sqrt(root_1)) / a_3);
     if (!((t_1 <= to_1))) {
-        Hit _e70 = miss();
+        S1_Hit _e70 = miss();
         return _e70;
     }
     float first = max(t_1, from_1);
     float along = (o_1[axis] + (d_1[axis] * first));
     if (((along < low_1) || (along > high_1))) {
-        Hit _e79 = miss();
+        S1_Hit _e79 = miss();
         return _e79;
     }
-    Hit _e80 = at(first);
+    S1_Hit _e80 = at(first);
     return _e80;
 }
 
 )",
-R"(Hit ball(vec3 o_2, vec3 d_2, vec3 centre, float radius_1, float from_2, float to_2) {
+R"(S1_Hit ball(vec3 o_2, vec3 d_2, vec3 centre, float radius_1, float from_2, float to_2) {
     vec3 c = (o_2 - centre);
     float outside_1 = ((((c.x * c.x) + (c.y * c.y)) + (c.z * c.z)) - (radius_1 * radius_1));
     if ((outside_1 <= 0.0)) {
-        Hit _e22 = at(from_2);
+        S1_Hit _e22 = at(from_2);
         return _e22;
     }
     float a_4 = (((d_2.x * d_2.x) + (d_2.y * d_2.y)) + (d_2.z * d_2.z));
     if (!((a_4 > 0.0))) {
-        Hit _e37 = miss();
+        S1_Hit _e37 = miss();
         return _e37;
     }
     float b_1 = (((c.x * d_2.x) + (c.y * d_2.y)) + (c.z * d_2.z));
     float root_2 = ((b_1 * b_1) - (a_4 * outside_1));
     if (((b_1 >= 0.0) || (root_2 < 0.0))) {
-        Hit _e57 = miss();
+        S1_Hit _e57 = miss();
         return _e57;
     }
     float t_2 = ((-(b_1) - sqrt(root_2)) / a_4);
     if (!((t_2 <= to_2))) {
-        Hit _e64 = miss();
+        S1_Hit _e64 = miss();
         return _e64;
     }
-    Hit _e66 = at(max(t_2, from_2));
+    S1_Hit _e66 = at(max(t_2, from_2));
     return _e66;
 }
 
 )",
-R"(Hit cast_(Shape s, vec3 box_low, vec3 box_high, float to_3) {
-    Hit best_1 = Hit(false, 0.0);
+R"(S1_Hit cast_(Shape s, vec3 box_low, vec3 box_high, float to_3) {
+    S1_Hit best_1 = S1_Hit(false, 0.0);
     int a_1 = 0;
     vec3 l = vec3(0.0);
     vec3 h = vec3(0.0);
@@ -440,7 +440,7 @@ R"(Hit cast_(Shape s, vec3 box_low, vec3 box_high, float to_3) {
     int k = 0;
     int k_1 = 0;
     if (!((((box_low.x <= box_high.x) && (box_low.y <= box_high.y)) && (box_low.z <= box_high.z)))) {
-        Hit _e16 = miss();
+        S1_Hit _e16 = miss();
         return _e16;
     }
     vec3 o_3 = s.origin.xyz;
@@ -449,7 +449,7 @@ R"(Hit cast_(Shape s, vec3 box_low, vec3 box_high, float to_3) {
     float radius_2 = s.extent.w;
     vec3 low_2 = (box_low - s.extent.xyz);
     vec3 high_2 = (box_high + s.extent.xyz);
-    best_1 = Hit(false, to_3);
+    best_1 = S1_Hit(false, to_3);
     bool loop_init_1 = true;
     while(true) {
         if (!loop_init_1) {
@@ -476,7 +476,7 @@ R"(Hit cast_(Shape s, vec3 box_low, vec3 box_high, float to_3) {
             vec3 _e53 = l;
             vec3 _e54 = h;
             float _e56 = best_1.t;
-            Hit _e57 = box(o_3, d_3, _e53, _e54, from_3, _e56);
+            S1_Hit _e57 = enter(o_3, d_3, _e53, _e54, from_3, _e56);
             float _e61 = best_1.t;
             if ((_e57.hit && (_e57.t <= _e61))) {
                 best_1 = _e57;
@@ -523,7 +523,7 @@ R"(Hit cast_(Shape s, vec3 box_low, vec3 box_high, float to_3) {
                         int _e106 = a_2;
                         int _e108 = a_2;
                         float _e111 = best_1.t;
-                        Hit _e112 = edge(o_3, d_3, _e89, (((_e92 & 1) != 0) ? high_2[next_1] : low_2[next_1]), (((_e100 & 2) != 0) ? high_2[after_1] : low_2[after_1]), low_2[_e106], high_2[_e108], radius_2, from_3, _e111);
+                        S1_Hit _e112 = edge(o_3, d_3, _e89, (((_e92 & 1) != 0) ? high_2[next_1] : low_2[next_1]), (((_e100 & 2) != 0) ? high_2[after_1] : low_2[after_1]), low_2[_e106], high_2[_e108], radius_2, from_3, _e111);
                         float _e116 = best_1.t;
                         if ((_e112.hit && (_e112.t <= _e116))) {
                             best_1 = _e112;
@@ -550,7 +550,7 @@ R"(Hit cast_(Shape s, vec3 box_low, vec3 box_high, float to_3) {
                 int _e148 = k_1;
                 vec3 corner = vec3((((_e132 & 1) != 0) ? high_2.x : low_2.x), (((_e140 & 2) != 0) ? high_2.y : low_2.y), (((_e148 & 4) != 0) ? high_2.z : low_2.z));
                 float _e156 = best_1.t;
-                Hit _e157 = ball(o_3, d_3, corner, radius_2, from_3, _e156);
+                S1_Hit _e157 = ball(o_3, d_3, corner, radius_2, from_3, _e156);
                 float _e161 = best_1.t;
                 if ((_e157.hit && (_e157.t <= _e161))) {
                     best_1 = _e157;
@@ -558,7 +558,7 @@ R"(Hit cast_(Shape s, vec3 box_low, vec3 box_high, float to_3) {
             }
         }
     }
-    Hit _e167 = best_1;
+    S1_Hit _e167 = best_1;
     return _e167;
 }
 
@@ -642,7 +642,7 @@ R"(void main() {
                         uint _e107 = node;
                         vec4 _e110 = b_nodes[_e107].high;
                         float _e115 = best_t;
-                        Hit _e116 = box(s_1.origin.xyz, s_1.way.xyz, (_e103.xyz - grow), (_e110.xyz + grow), s_1.origin.w, _e115);
+                        S1_Hit _e116 = enter(s_1.origin.xyz, s_1.way.xyz, (_e103.xyz - grow), (_e110.xyz + grow), s_1.origin.w, _e115);
                         if (!(_e116.hit)) {
                             node = info.z;
                             continue;
@@ -673,7 +673,7 @@ R"(void main() {
                             int _e145 = j;
                             vec4 _e148 = b_bodies[_e145].high;
                             float _e150 = best_t;
-                            Hit _e151 = cast_(s_1, _e142.xyz, _e148.xyz, _e150);
+                            S1_Hit _e151 = cast_(s_1, _e142.xyz, _e148.xyz, _e150);
                             int _e153 = j;
                             uint body = b_bodies[_e153].info.x;
                             if (_e151.hit) {

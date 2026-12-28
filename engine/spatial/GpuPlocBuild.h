@@ -1,5 +1,5 @@
 #pragma once
-#include "engine/gfx/MetalShaderSource.h"
+#include "engine/compute/shaders/generated/ploc_tree.h"
 #include "GpuPlocTypes.h"
 #include "GpuRadixSort.h"
 #include "GpuWideBvhQuery.h"
@@ -73,308 +73,6 @@ inline GpuPlocPlan planGpuPloc(uint32_t count,uint32_t iterations=0){
 
 namespace gpu_ploc_detail {
 enum class Pass:uint32_t{Keys,Init,Nearest,Flags,Merge,State,Finish,Flatten,RefitLeaves,RefitRange,Count};
-inline constexpr char kTypes[]=R"S(
-struct Bounds { vec4 lo,hi; };
-struct PlocNode { Bounds bounds; uvec4 link; uvec4 cost; uvec4 size; };
-struct WideNode { Bounds bounds; uvec4 info; };
-struct GridEntry { Bounds bounds; uvec4 info; };
-struct PlocParams { vec4 lo; vec4 keyScale; vec4 costScale; uvec4 info; uvec4 off; };
-)S";
-// info = (entries, directory capacity, iteration/range index, parity|mode)
-// off  = (nearest, clusters A, clusters B, state) word offsets.
-inline constexpr char kMath[]=R"S(
-float ftz(float x){return abs(x)<1.17549435e-38f?0.0f:x;}
-bool validBox(Bounds b){
-    for(uint k=0u;k<3u;++k)
-        if((floatBitsToUint(b.lo[k])&0x7fffffffu)>0x7f7fffffu ||
-           (floatBitsToUint(b.hi[k])&0x7fffffffu)>0x7f7fffffu ||
-           !(abs(b.lo[k])<=1e15f && abs(b.hi[k])<=1e15f && b.lo[k]<=b.hi[k]))
-            return false;
-    return true;
-}
-uint spreadBits(uint x){
-    x&=1023u;
-    x=(x|(x<<16u))&0x030000ffu;
-    x=(x|(x<<8u))&0x0300f00fu;
-    x=(x|(x<<4u))&0x030c30c3u;
-    return (x|(x<<2u))&0x09249249u;
-}
-float frameCoord(float v,float lo,float s){return ftz(ftz(ftz(v)-lo)*s);}
-uint keyAxis(Bounds b,uint a,float lo,float s){
-    float c=ftz(ftz(ftz(b.lo[a])+ftz(b.hi[a]))*0.5f);
-    return uint(clamp(frameCoord(c,lo,s),0.0f,1023.0f));
-}
-uint packCost(Bounds b,uint a,float lo,float s){
-    uint l=uint(clamp(floor(frameCoord(b.lo[a],lo,s)),0.0f,32767.0f));
-    uint h=uint(clamp(ceil(frameCoord(b.hi[a],lo,s)),0.0f,32767.0f));
-    return l|(h<<16u);
-}
-uint pairCost(uvec4 a,uvec4 b){
-    uint e0=max(a.x>>16u,b.x>>16u)-min(a.x&65535u,b.x&65535u);
-    uint e1=max(a.y>>16u,b.y>>16u)-min(a.y&65535u,b.y&65535u);
-    uint e2=max(a.z>>16u,b.z>>16u)-min(a.z&65535u,b.z&65535u);
-    return e0*e1+e1*e2+e2*e0;
-}
-float contentLo(PlocNode n,uint k){return (n.link.w&3u)==3u?1e30f:n.bounds.lo[k];}
-float contentHi(PlocNode n,uint k){return (n.link.w&3u)==3u?-1e30f:n.bounds.hi[k];}
-Bounds unionBox(PlocNode a,PlocNode b){
-    Bounds u;u.lo=vec4(0.0f);u.hi=vec4(0.0f);
-    for(uint k=0u;k<3u;++k){
-        u.lo[k]=min(contentLo(a,k),contentLo(b,k));
-        u.hi[k]=max(contentHi(a,k),contentHi(b,k));
-    }
-    return u;
-}
-PlocNode makeParent(PlocNode a,PlocNode b,uint ia,uint ib){
-    PlocNode n;
-    n.bounds=unionBox(a,b);
-    n.link=uvec4(ia,ib,0xffffffffu,(a.link.w|b.link.w)&1u);
-    n.cost=uvec4(0u);
-    for(uint k=0u;k<3u;++k)
-        n.cost[k]=min(a.cost[k]&65535u,b.cost[k]&65535u)|(max(a.cost[k]>>16u,b.cost[k]>>16u)<<16u);
-    n.cost.w=a.cost.w+b.cost.w;
-    uint s=n.cost.w<=8u?1u:1u+a.size.x+b.size.x;
-    n.size=uvec4(s,s<=127u?s:a.size.y+b.size.y,s<=127u?1u:a.size.z+b.size.z,0u);
-    return n;
-}
-PlocNode refitNode(PlocNode x,PlocNode a,PlocNode b){
-    x.bounds=unionBox(a,b);
-    x.link.w=(a.link.w|b.link.w)&1u;
-    return x;
-}
-)S";
-inline constexpr const char* kBodies[]={
-// Keys
-R"S(
- if(i>=p.info.x)return;
- Bounds b=source[i];
- uint key=0xffffffffu;
- if(validBox(b))
-    key=spreadBits(keyAxis(b,0u,p.lo.x,p.keyScale.x))|(spreadBits(keyAxis(b,1u,p.lo.y,p.keyScale.y))<<1u)|
-        (spreadBits(keyAxis(b,2u,p.lo.z,p.keyScale.z))<<2u);
- keys[i]=uvec2(key,i);
-)S",
-// Init
-R"S(
- uint n=p.info.x;
- if(i>=n)return;
- uint j=keys[i].y;
- if(j>=n)j=i;
- Bounds b=source[j];
- bool ok=validBox(b);
- PlocNode leaf;
- leaf.bounds=b;
- leaf.link=uvec4(j,0xffffffffu,0xffffffffu,ok?2u:3u);
- if(ok)leaf.cost=uvec4(packCost(b,0u,p.lo.x,p.costScale.x),packCost(b,1u,p.lo.y,p.costScale.y),
-                       packCost(b,2u,p.lo.z,p.costScale.z),1u);
- else leaf.cost=uvec4(2147418112u,2147418112u,2147418112u,1u);
- leaf.size=uvec4(1u,1u,1u,0u);
- nodes[i]=leaf;
- work[p.off.y+i]=i;
- if(i==0u){work[p.off.w]=n;work[p.off.w+1u]=n;work[p.off.w+2u]=0u;work[p.off.w+3u]=0u;}
-)S",
-// Nearest
-R"S(
- uint m=work[p.off.w];
- if(i>=m)return;
- uint cin=p.info.w==0u?p.off.y:p.off.z;
- uvec4 ci=nodes[work[cin+i]].cost;
- uint lo=i>8u?i-8u:0u,hi=min(m-1u,i+8u),best=0xffffffffu,bestTie=0xffffffffu,pick=i;
- for(uint j=lo;j<=hi;++j){
-    if(j==i)continue;
-    uint c=pairCost(ci,nodes[work[cin+j]].cost);
-    uint pl=min(i,j),tie=((max(i,j)-pl)<<22u)|((pl&1u)<<21u)|pl;
-    if(c<best||(c==best&&tie<bestTie)){best=c;bestTie=tie;pick=j;}
- }
- work[p.off.x+i]=pick;
-)S",
-// Flags
-R"S(
- if(i>=p.info.x)return;
- uint m=work[p.off.w],keep=0u;
- if(i<m){
-    uint j=work[p.off.x+i];
-    bool mutual=j!=i&&work[p.off.x+j]==i;
-    keep=(mutual&&i>j)?0u:1u;
- }
- work[i]=keep;
-)S",
-// Merge
-R"S(
- uint m=work[p.off.w];
- if(i>=m)return;
- uint cin=p.info.w==0u?p.off.y:p.off.z,cout=p.info.w==0u?p.off.z:p.off.y;
- uint j=work[p.off.x+i];
- bool mutual=j!=i&&work[p.off.x+j]==i;
- if(mutual&&i>j)return;
- uint pos=work[i],a=work[cin+i];
- if(!mutual){work[cout+pos]=a;return;}
- uint b=work[cin+j];
- uint id=work[p.off.w+1u]+(j-work[j]);
- nodes[id]=makeParent(nodes[a],nodes[b],a,b);
- nodes[a].link.z=id;
- nodes[b].link.z=id;
- work[cout+pos]=id;
-)S",
-// State (one thread)
-R"S(
- if(i!=0u)return;
- uint st=p.off.w,m=work[st],base=work[st+1u],merged=0u;
- if(m>1u){
-    uint last=m-1u,j=work[p.off.x+last];
-    bool mutual=j!=last&&work[p.off.x+j]==last;
-    uint survivors=work[last]+((mutual&&last>j)?0u:1u);
-    merged=m-survivors;
-    work[st]=survivors;work[st+1u]=base+merged;
- }
- work[st+4u+4u*p.info.z]=base;work[st+5u+4u*p.info.z]=base+merged;
-)S",
-// Finish (one thread)
-R"S(
- if(i!=0u)return;
- uint st=p.off.w,m=work[st],next=work[st+1u],start=next;
- uint c=p.info.w==0u?p.off.y:p.off.z;
- for(uint r=0u;r<32u&&m>1u;++r){
-    for(uint k=0u;k+1u<m;k+=2u){
-        uint a=work[c+k],b=work[c+k+1u];
-        nodes[next]=makeParent(nodes[a],nodes[b],a,b);
-        nodes[a].link.z=next;nodes[b].link.z=next;
-        work[c+k/2u]=next;++next;
-    }
-    if((m&1u)!=0u)work[c+m/2u]=work[c+m-1u];
-    m=(m+1u)/2u;
- }
- work[st]=m;work[st+1u]=next;
- work[st+4u+4u*p.info.z]=start;work[st+5u+4u*p.info.z]=next;
-)S",
-// Flatten
-R"S(
- uint n=p.info.x,total=2u*n-1u,cap=p.info.y;
- if(i>=total)return;
- uint root=n<=1u?0u:2u*n-2u;
- uvec4 rs=nodes[root].size;
- if(i<cap&&i>=rs.z){
-    WideNode z;z.bounds.lo=vec4(0.0f);z.bounds.hi=vec4(0.0f);z.info=uvec4(0u);wide[i]=z;
- }
- if(i==root){work[p.off.w+2u]=cap+rs.y;work[p.off.w+3u]=rs.z;}
- PlocNode x=nodes[i];
- bool isRoot=i==root;
- bool emitted=x.size.x<=127u&&(isRoot||nodes[x.link.z].cost.w>8u);
- if(i>=n&&!emitted)return;
- uint off=0u,eoff=0u,roff=0u,c=i;
- for(uint g=0u;g<total&&c!=root;++g){
-    uint par=nodes[c].link.z;
-    if(par>=total)break;
-    uvec4 pl=nodes[par].link;
-    if(c==pl.y){
-        uint l=pl.x;
-        eoff+=nodes[l].cost.w;off+=nodes[l].size.y;roff+=nodes[l].size.z;
-    }
-    if(nodes[par].size.x<=127u)++off;
-    c=par;
- }
- if(i<n){GridEntry e;e.bounds=x.bounds;e.info=uvec4(x.link.x,0u,0u,0u);entries[eoff]=e;}
- if(!emitted)return;
- uint pos=cap+off,flag=x.link.w&1u;
- WideNode w;w.bounds=x.bounds;
- if(x.cost.w<=8u)w.info=uvec4(eoff,x.cost.w,pos+1u,flag);
- else w.info=uvec4(0u,0u,pos+x.size.x,flag);
- wide[pos]=w;
- if(isRoot||nodes[x.link.z].size.x>127u){
-    WideNode d;d.bounds.lo=vec4(0.0f);d.bounds.hi=vec4(0.0f);d.info=uvec4(pos,0u,pos+x.size.x,0u);wide[roff]=d;
- }
-)S",
-// RefitLeaves
-R"S(
- if(i>=p.info.x)return;
- uint j=nodes[i].link.x;
- if(j>=p.info.x)return;
- Bounds b=source[j];
- nodes[i].bounds=b;
- nodes[i].link.w=validBox(b)?2u:3u;
-)S",
-// RefitRange: range p.info.z; p.info.w!=0 -> sequential (Finish range)
-R"S(
- uint st=p.off.w,first=work[st+4u+4u*p.info.z],end=work[st+5u+4u*p.info.z];
- uint total=2u*p.info.x-1u;
- if(end>total)return;
- if(p.info.w!=0u){
-    if(i!=0u)return;
-    for(uint id=first;id<end;++id){
-        PlocNode x=nodes[id];
-        nodes[id]=refitNode(x,nodes[x.link.x],nodes[x.link.y]);
-    }
-    return;
- }
- uint id=first+i;
- if(id>=end)return;
- PlocNode x=nodes[id];
- nodes[id]=refitNode(x,nodes[x.link.x],nodes[x.link.y]);
-)S"
-};
-inline constexpr const char* kGlslBindings[]={
-R"S(layout(std430,binding=0) readonly buffer A{Bounds source[];};
-layout(std430,binding=1) writeonly buffer B{uvec2 keys[];};)S",
-R"S(layout(std430,binding=0) readonly buffer A{Bounds source[];};
-layout(std430,binding=1) readonly buffer B{uvec2 keys[];};
-layout(std430,binding=2) writeonly buffer C{PlocNode nodes[];};
-layout(std430,binding=3) buffer D{uint work[];};)S",
-R"S(layout(std430,binding=0) readonly buffer A{PlocNode nodes[];};
-layout(std430,binding=1) buffer B{uint work[];};)S",
-R"S(layout(std430,binding=0) buffer A{uint work[];};)S",
-R"S(layout(std430,binding=0) buffer A{PlocNode nodes[];};
-layout(std430,binding=1) buffer B{uint work[];};)S",
-R"S(layout(std430,binding=0) buffer A{uint work[];};)S",
-R"S(layout(std430,binding=0) buffer A{PlocNode nodes[];};
-layout(std430,binding=1) buffer B{uint work[];};)S",
-R"S(layout(std430,binding=0) readonly buffer A{PlocNode nodes[];};
-layout(std430,binding=1) writeonly buffer B{WideNode wide[];};
-layout(std430,binding=2) writeonly buffer C{GridEntry entries[];};
-layout(std430,binding=3) buffer D{uint work[];};)S",
-R"S(layout(std430,binding=0) readonly buffer A{Bounds source[];};
-layout(std430,binding=1) buffer B{PlocNode nodes[];};)S",
-R"S(layout(std430,binding=0) buffer A{PlocNode nodes[];};
-layout(std430,binding=1) readonly buffer B{uint work[];};)S"
-};
-inline constexpr const char* kMslBindings[]={
-"device const Bounds* source [[buffer(0)]],device uint2* keys [[buffer(1)]],",
-"device const Bounds* source [[buffer(0)]],device const uint2* keys [[buffer(1)]],device PlocNode* nodes [[buffer(2)]],device uint* work [[buffer(3)]],",
-"device const PlocNode* nodes [[buffer(0)]],device uint* work [[buffer(1)]],",
-"device uint* work [[buffer(0)]],",
-"device PlocNode* nodes [[buffer(0)]],device uint* work [[buffer(1)]],",
-"device uint* work [[buffer(0)]],",
-"device PlocNode* nodes [[buffer(0)]],device uint* work [[buffer(1)]],",
-"device const PlocNode* nodes [[buffer(0)]],device WideNode* wide [[buffer(1)]],device GridEntry* entries [[buffer(2)]],device uint* work [[buffer(3)]],",
-"device const Bounds* source [[buffer(0)]],device PlocNode* nodes [[buffer(1)]],",
-"device PlocNode* nodes [[buffer(0)]],device const uint* work [[buffer(1)]],"
-};
-inline constexpr uint32_t kBufferCounts[]={2,4,2,1,2,1,2,4,2,2};
-static_assert(std::size(kBodies)==size_t(Pass::Count)&&std::size(kGlslBindings)==size_t(Pass::Count)&&
-              std::size(kMslBindings)==size_t(Pass::Count)&&std::size(kBufferCounts)==size_t(Pass::Count));
-inline std::string source(Pass pass,bool metal){
-    const auto n=uint32_t(pass);
-    std::string s=metal?NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
-using namespace metal;
-#define vec3 float3
-#define vec4 float4
-#define uvec2 uint2
-#define uvec3 uint3
-#define uvec4 uint4
-#define floatBitsToUint as_type<uint>
-#define uintBitsToFloat as_type<float>
-)S"):R"S(#version 450
-layout(local_size_x=64) in;
-)S";
-    s+=kTypes;s+=kMath;
-    if(metal){
-        s+="\nkernel void cs_main(";s+=kMslBindings[n];
-        s+="constant PlocParams& p [[buffer(8)]],uint i [[thread_position_in_grid]]){\n";
-    }else{
-        s+="\n";s+=kGlslBindings[n];
-        s+="\nlayout(std140,binding=8) uniform PlocUniforms{PlocParams p;};\nvoid main(){uint i=gl_GlobalInvocationID.x;\n";
-    }
-    s+=kBodies[n];s+="\n}\n";return s;
-}
 struct alignas(16) Params {
     std::array<float,4> lo{},keyScale{},costScale{};
     std::array<uint32_t,4> info{},off{};
@@ -463,18 +161,23 @@ public:
         if((owner_&&owner_!=&d)||!supported(d))return false;
         if(owner_==&d&&kernels_.back().valid())return true;
         owner_=&d;
+        const compute::Kernel kernels[]={compute::ploc_tree::keys(),
+            compute::ploc_tree::begin(),
+            compute::ploc_tree::findNearest(),
+            compute::ploc_tree::flags(),
+            compute::ploc_tree::join(),
+            compute::ploc_tree::count(),
+            compute::ploc_tree::finish(),
+            compute::ploc_tree::flatten(),
+            compute::ploc_tree::updateLeaves(),
+            compute::ploc_tree::updateRound()};
+        static_assert(std::size(kernels)==size_t(Pass::Count));
         for(size_t i=0;i<kernels_.size();++i){
-            const auto pass=Pass(i);
-            const auto m=gpu_ploc_detail::source(pass,true),g=gpu_ploc_detail::source(pass,false);
-            kernels_[i]=gpu_query_detail::createKernel(d,m.c_str(),g.c_str(),"SPATIUM GPU PLOC",
-                (1u<<gpu_ploc_detail::kBufferCounts[i])-1u);
+            kernels_[i]=gpu_query_detail::createKernel(d,kernels[i],"SPATIUM GPU PLOC");
             if(!kernels_[i].valid()){shutdown(d);return false;}
         }
-        using RP=gpu_radix_detail::Pass;
-        const auto sm=gpu_radix_detail::source(RP::Scan,true),sg=gpu_radix_detail::source(RP::Scan,false);
-        const auto am=gpu_radix_detail::source(RP::Add,true),ag=gpu_radix_detail::source(RP::Add,false);
-        scan_=gpu_query_detail::createKernel(d,sm.c_str(),sg.c_str(),"SPATIUM GPU PLOC scan",1u);
-        add_=gpu_query_detail::createKernel(d,am.c_str(),ag.c_str(),"SPATIUM GPU PLOC scan add",1u);
+        scan_=gpu_query_detail::createKernel(d,compute::radix_sort::scan(),"SPATIUM GPU PLOC scan");
+        add_=gpu_query_detail::createKernel(d,compute::radix_sort::add(),"SPATIUM GPU PLOC scan add");
         if(!scan_.valid()||!add_.valid()||!radix_.initialize(d)){shutdown(d);return false;}
         return true;
     }

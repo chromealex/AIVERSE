@@ -1,0 +1,99 @@
+// Which of many boxes are seen, through blocks of up to 64 near each other (engine/spatial/GpuGridQuery.h).
+use bounds
+
+struct Params {
+	low: vec4
+	high: vec4
+	planes: [vec4; 6]
+	info: uvec4 // boxes, 0 for the box low to high or 1 for planes, how many planes
+	grid: uvec4 // x: blocks
+}
+
+fn right(block: uvec4, count: u32) -> bool {
+	return block.y>0&&block.y<=64&&block.x<=count&&block.y<=count-block.x&&block.z<=1
+}
+
+// A group for each block, whose info is the first entry, how many and 1 to go in without a test. counters: how many are seen,
+// how many are not valid, 1 if the blocks are wrong, tested entries.
+@compute(64)
+fn query(@builtin(workgroup_id) group: uvec3, @builtin(num_workgroups) groups: uvec3, @builtin(local_invocation_id) local: uvec3, @workgroup(1) visible: [u32], @workgroup(1) group_count: [u32], @workgroup(1) group_first: [u32], blocks, entries: [bounds.Item], seen, counters: [u32], params: Params) {
+	let number = group.y*groups.x+group.x
+	let live = number<params.grid.x
+	let i = local.x
+	if i==0 {
+		visible[0] = u32(0)
+		group_count[0] = u32(0)
+		if live {
+			let info = blocks[number].info
+			if !right(info, params.info.x) {
+				atomic_or(counters[2], u32(1))
+			} else {
+				let low = blocks[number].low.xyz
+				let high = blocks[number].high.xyz
+				var inside = true
+				if info.z==0&&bounds.valid(low, high) {
+					if params.info.y==0 {
+						inside = bounds.meet(low, high, params.low.xyz, params.high.xyz)
+					} else {
+						for k in 0..int(params.info.z) {
+							if bounds.all_behind(low, high, params.planes[k]) {
+								inside = false
+								break
+							}
+						}
+					}
+				}
+				if inside {
+					visible[0] = u32(1)
+					atomic_add(counters[3], info.y)
+				}
+			}
+		}
+	}
+	barrier()
+	var emit = false
+	var index = u32(0)
+	if live&&visible[0]!=0 {
+		let info = blocks[number].info
+		if i<info.y {
+			let at = info.x+i
+			index = entries[at].info.x
+			if index>=params.info.x {
+				atomic_or(counters[2], u32(1))
+			} else {
+				let low = entries[at].low.xyz
+				let high = entries[at].high.xyz
+				emit = true
+				if !bounds.valid(low, high) {
+					atomic_add(counters[1], u32(1))
+				} else if params.info.y==0 {
+					emit = bounds.meet(low, high, params.low.xyz, params.high.xyz)
+				} else {
+					for k in 0..int(params.info.z) {
+						if bounds.behind(low, high, params.planes[k]) {
+							emit = false
+							break
+						}
+					}
+				}
+			}
+		}
+	}
+	var slot = u32(0)
+	if emit { slot = atomic_add(group_count[0], u32(1))-1 }
+	barrier()
+	if i==0 {
+		let count = group_count[0]
+		var first = u32(0)
+		if count>0 { first = atomic_add(counters[0], count)-count }
+		group_first[0] = first
+	}
+	barrier()
+	if emit {
+		if group_first[0]+slot<params.info.x {
+			seen[group_first[0]+slot] = index
+		} else {
+			atomic_or(counters[2], u32(1))
+		}
+	}
+}

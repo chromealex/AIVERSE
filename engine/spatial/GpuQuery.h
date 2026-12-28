@@ -1,129 +1,10 @@
 #pragma once
-#include "engine/gfx/MetalShaderSource.h"
+#include "engine/compute/shaders/generated/flat_query.h"
 #include "GpuQueryTypes.h"
 #include "engine/gfx/Gfx.h"
-#include <string>
 
 namespace nemi::spatial {
 namespace gpu_query_detail {
-
-// Shared predicate body for the Metal and portable GLSL entry points.
-// Float presentation only; never use this path for deterministic simulation.
-inline constexpr char kPredicate[]=R"S(
-bool validBounds(Bounds b) {
-    for(uint k=0u;k<3u;++k)
-        if((floatBitsToUint(b.lo[k])&0x7fffffffu)>0x7f7fffffu ||
-           (floatBitsToUint(b.hi[k])&0x7fffffffu)>0x7f7fffffu ||
-           !(abs(b.lo[k])<=1e15f && abs(b.hi[k])<=1e15f && b.lo[k]<=b.hi[k]))
-            return false;
-    return true;
-}
-bool queryVisible(Bounds b, Params p) {
-    if(p.info.y==0u) {
-        for(uint k=0u;k<3u;++k)
-            if(b.hi[k]<p.lo[k] || p.hi[k]<b.lo[k]) return false;
-        return true;
-    }
-    for(uint k=0u;k<p.info.z;++k) {
-        vec4 n=p.planes[k];
-        float x=n.x*(n.x>=0.0f?b.hi.x:b.lo.x);
-        float y=n.y*(n.y>=0.0f?b.hi.y:b.lo.y);
-        float z=n.z*(n.z>=0.0f?b.hi.z:b.lo.z);
-        float margin=(abs(x)+abs(y)+abs(z)+abs(n.w))*2e-6f+1e-6f;
-        if(((x+y)+z)+n.w < -margin) return false;
-    }
-    return true;
-}
-)S";
-
-inline std::string metalSource() {
-    return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
-using namespace metal;
-#define vec4 float4
-#define floatBitsToUint as_type<uint>
-struct Bounds { float4 lo,hi; };
-struct Params { float4 lo,hi; float4 planes[6]; uint4 info; };
-)S"))+kPredicate+NEMI_MSL_SOURCE(R"S(
-kernel void cs_main(device const Bounds* bounds [[buffer(0)]],
-                    device uint* indices [[buffer(1)]],
-                    device atomic_uint* counters [[buffer(2)]],
-                    constant Params& p [[buffer(8)]],
-                    uint i [[thread_position_in_grid]],
-                    uint li [[thread_position_in_threadgroup]]) {
-    // Workgroup-aggregated compaction: one global atomic per 64 threads.
-    threadgroup atomic_uint localCount;
-    threadgroup uint localBase;
-    if(li==0u)atomic_store_explicit(&localCount,0u,memory_order_relaxed);
-    threadgroup_barrier(mem_flags::mem_threadgroup);
-    bool emit=false;
-    if(i<p.info.x){
-        const Bounds b=bounds[i];
-        if(!validBounds(b)){
-            atomic_fetch_add_explicit(counters+1,1u,memory_order_relaxed);emit=true;
-        }else emit=queryVisible(b,p);
-    }
-    uint slot=0u;
-    if(emit)slot=atomic_fetch_add_explicit(&localCount,1u,memory_order_relaxed);
-    threadgroup_barrier(mem_flags::mem_threadgroup);
-    if(li==0u){
-        const uint n=atomic_load_explicit(&localCount,memory_order_relaxed);
-        localBase=n?atomic_fetch_add_explicit(counters,n,memory_order_relaxed):0u;
-    }
-    threadgroup_barrier(mem_flags::mem_threadgroup);
-    // Capacity is guaranteed >= input count by checked host binding.
-    if(emit&&localBase+slot<p.info.x)indices[localBase+slot]=i;
-}
-)S");
-}
-
-inline std::string glslSource() {
-    return std::string(R"S(#version 450
-layout(local_size_x=64) in;
-struct Bounds { vec4 lo,hi; };
-struct Params { vec4 lo,hi; vec4 planes[6]; uvec4 info; };
-layout(std430,binding=0) readonly buffer InputBounds { Bounds bounds[]; };
-layout(std430,binding=1) writeonly buffer OutputIndices { uint indices[]; };
-layout(std430,binding=2) buffer Counters { uint counters[]; };
-layout(std140,binding=8) uniform QueryParams { Params p; };
-)S")+kPredicate+R"S(
-shared uint localCount;
-shared uint localBase;
-void main() {
-    // Workgroup-aggregated compaction: one global atomic per 64 threads.
-    // Every invocation reaches every barrier (no early return).
-    uint i=gl_GlobalInvocationID.x;
-    uint li=gl_LocalInvocationID.x;
-    if(li==0u)localCount=0u;
-    memoryBarrierShared();barrier();
-    bool emit=false;
-    if(i<p.info.x){
-        Bounds b=bounds[i];
-        if(!validBounds(b)){atomicAdd(counters[1],1u);emit=true;}
-        else emit=queryVisible(b,p);
-    }
-    uint slot=0u;
-    if(emit)slot=atomicAdd(localCount,1u);
-    memoryBarrierShared();barrier();
-    if(li==0u)localBase=localCount>0u?atomicAdd(counters[0],localCount):0u;
-    memoryBarrierShared();barrier();
-    if(emit&&localBase+slot<p.info.x)indices[localBase+slot]=i;
-}
-)S";
-}
-inline constexpr char kResetMsl[]=NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
-using namespace metal;
-kernel void cs_main(device uint* counters [[buffer(0)]],
-                    constant uint4& info [[buffer(8)]],
-                    uint i [[thread_position_in_grid]]) {
-    if(i<info.x)counters[i]=0u;
-}
-)S");
-inline constexpr char kResetGlsl[]=R"S(#version 450
-layout(local_size_x=64) in;
-layout(std430,binding=0) writeonly buffer Counters { uint counters[]; };
-layout(std140,binding=8) uniform ResetParams { uvec4 info; };
-void main(){uint i=gl_GlobalInvocationID.x;if(i<info.x)counters[i]=0u;}
-)S";
 
 inline bool bufferFits(const gfx::Device& d,gfx::BufferHandle h,size_t bytes) {
     gfx::BufferInfo info{};
@@ -139,6 +20,10 @@ inline gfx::ComputeHandle createKernel(gfx::Device& d,const char* msl,
     desc.storageUniformSlots=9;
     desc.glesPortable=true;desc.glesBufferMask=mask;
     return d.createCompute(desc);
+}
+// Its buffers are bound at 0, 1, ... in the order of its parameters.
+inline gfx::ComputeHandle createKernel(gfx::Device& d,const compute::Kernel& kernel,const char* label) {
+    return createKernel(d,kernel.metal.c_str(),kernel.glsl.c_str(),label,(1u<<kernel.buffers)-1u);
 }
 } // namespace gpu_query_detail
 
@@ -176,12 +61,8 @@ public:
         if(!supported(d))return false;
         if(reset_.valid()&&query_.valid())return true;
         owner_=&d;
-        reset_=gpu_query_detail::createKernel(d,gpu_query_detail::kResetMsl,
-            gpu_query_detail::kResetGlsl,"SPATIUM query reset",1u);
-        const auto m=gpu_query_detail::metalSource();
-        const auto g=gpu_query_detail::glslSource();
-        query_=gpu_query_detail::createKernel(d,m.c_str(),g.c_str(),
-            "SPATIUM flat GPU query",7u);
+        reset_=gpu_query_detail::createKernel(d,compute::flat_query::reset(),"SPATIUM query reset");
+        query_=gpu_query_detail::createKernel(d,compute::flat_query::query(),"SPATIUM flat GPU query");
         if(!reset_.valid()||!query_.valid()){shutdown(d);return false;}
         return true;
     }

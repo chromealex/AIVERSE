@@ -2,15 +2,9 @@
 #include <algorithm>
 #include <cstdlib>
 #include <iostream>
-#include <string_view>
 using namespace nemi::spatial;
 static void check(bool ok){if(!ok){std::cerr<<"SPATIUM candidate mask parity failure\n";std::exit(1);}}
-int main(int argc,char** argv){
-    if(argc==2&&std::string_view(argv[1])=="--glsl"){
-        auto s=candidate_mask_detail::markSource(false);
-        s.replace(0,s.find('\n'),"#version 310 es\nprecision highp float;\nprecision highp int;");
-        std::cout<<s;return 0;
-    }
+int main(){
     uint32_t seed=1234567;
     auto random=[&](){seed^=seed<<13u;seed^=seed>>17u;seed^=seed<<5u;return seed;};
     size_t cases=0,ordinals=0;

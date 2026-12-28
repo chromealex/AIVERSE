@@ -1,0 +1,98 @@
+// Sorts pairs {key, value} by 4 bits of the key at a time and keeps the order of equal keys (engine/spatial/GpuRadixSort.h).
+// Groups of 64 invocations take 256 pairs each, 4 to an invocation.
+
+struct Params {
+	sort: uvec4 // pairs, groups, the first bit
+	scan: uvec4 // a level of sums: its first word, how many, the first word of the level above or 0xffffffff
+}
+
+// How often each digit is in each group: counts[digit*groups+group].
+@compute(64)
+fn count(@builtin(local_invocation_id) local: uvec3, @builtin(workgroup_id) group: uvec3, @workgroup(1024) digits: [u32], pairs: [uvec2], counts: [u32], params: Params) {
+	let t = local.x
+	for d in 0..16 { digits[t*16+u32(d)] = u32(0) }
+	for k in 0..4 {
+		let j = group.x*256+t*4+u32(k)
+		if j<params.sort.x {
+			let at = t*16+(pairs[j].x>>params.sort.z&15)
+			digits[at] = digits[at]+1
+		}
+	}
+	barrier()
+	if t<16 {
+		var sum = u32(0)
+		for q in 0..64 { sum += digits[u32(q)*16+t] }
+		counts[t*params.sort.y+group.x] = sum
+	}
+}
+
+// Each word becomes the sum of those before it in its 256; the sum of all goes to the level above.
+@compute(64)
+fn scan(@builtin(local_invocation_id) local: uvec3, @builtin(workgroup_id) group: uvec3, @workgroup(64) parts: [u32], counts: [u32], params: Params) {
+	let t = local.x
+	let first = group.x*256+t*4
+	var v = uvec4(0)
+	for k in 0..4 {
+		if first+u32(k)<params.scan.y { v[k] = counts[params.scan.x+first+u32(k)] }
+	}
+	parts[t] = v.x+v.y+v.z+v.w
+	barrier()
+	if t==0 {
+		var sum = u32(0)
+		for q in 0..64 {
+			let x = parts[q]
+			parts[q] = sum
+			sum += x
+		}
+		if params.scan.z!=4294967295 { counts[params.scan.z+group.x] = sum }
+	}
+	barrier()
+	var sum = parts[t]
+	for k in 0..4 {
+		if first+u32(k)<params.scan.y { counts[params.scan.x+first+u32(k)] = sum }
+		sum += v[k]
+	}
+}
+
+// Adds the sums of the level above to those of this one.
+@compute(64)
+fn add(@builtin(global_invocation_id) id: uvec3, counts: [u32], params: Params) {
+	let i = id.x
+	if i<params.scan.y { counts[params.scan.x+i] = counts[params.scan.x+i]+counts[params.scan.z+i/256] }
+}
+
+// Puts each pair where the sums say.
+@compute(64)
+fn scatter(@builtin(local_invocation_id) local: uvec3, @builtin(workgroup_id) group: uvec3, @workgroup(1024) digits: [u32], pairs, sorted: [uvec2], counts: [u32], params: Params) {
+	let t = local.x
+	for d in 0..16 { digits[t*16+u32(d)] = u32(0) }
+	var mine = array(4, uvec2(0))
+	var digit = uvec4(16)
+	for k in 0..4 {
+		let j = group.x*256+t*4+u32(k)
+		if j<params.sort.x {
+			mine[k] = pairs[j]
+			let d = mine[k].x>>params.sort.z&15
+			digit[k] = d
+			digits[t*16+d] = digits[t*16+d]+1
+		}
+	}
+	barrier()
+	if t<16 {
+		var sum = u32(0)
+		for q in 0..64 {
+			let at = u32(q)*16+t
+			let x = digits[at]
+			digits[at] = sum
+			sum += x
+		}
+	}
+	barrier()
+	for k in 0..4 {
+		let d = digit[k]
+		if d==16 { continue }
+		let rank = digits[t*16+d]
+		digits[t*16+d] = rank+1
+		sorted[counts[d*params.sort.y+group.x]+rank] = mine[k]
+	}
+}

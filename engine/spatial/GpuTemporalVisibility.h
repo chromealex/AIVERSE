@@ -1,76 +1,9 @@
 #pragma once
-#include "engine/gfx/MetalShaderSource.h"
+#include "engine/compute/shaders/generated/kept_query.h"
 #include "TemporalVisibilityTypes.h"
 #include "GpuQuery.h"
 
 namespace nemi::spatial {
-namespace gpu_temporal_detail {
-
-inline constexpr char kUpdateBody[]=R"S(
-    if(i>=p.info.x)return;
-    uint version=versions[i];
-    uint bits=0u;
-    if(p.info.w!=0u && state[i].x==version){
-        bits=state[i].y&3u;
-    }else{
-        Bounds b=bounds[i];
-        bool valid=validBounds(b);
-        bits=(!valid||queryVisible(b,p)?1u:0u)|(!valid?2u:0u)|4u;
-    }
-    state[i]=uvec2(version,bits);
-)S";
-inline constexpr char kCompactBody[]=R"S(
-    if(i>=p.info.x)return;
-    uint bits=state[i].y;
-    if((bits&4u)!=0u)ADD_COUNTER(3u);
-    if((bits&2u)!=0u)ADD_COUNTER(1u);
-    if((bits&1u)!=0u){
-        uint at=ADD_COUNTER(0u);
-        if(at<p.info.x)indices[at]=i;
-    }
-)S";
-inline constexpr char kTypes[]=R"S(
-struct Bounds { vec4 lo,hi; };
-struct Params { vec4 lo,hi; vec4 planes[6]; uvec4 info; };
-)S";
-inline constexpr char kUpdateGlslBindings[]=R"S(
-layout(std430,binding=0) readonly buffer InputBounds { Bounds bounds[]; };
-layout(std430,binding=1) readonly buffer Versions { uint versions[]; };
-layout(std430,binding=2) buffer State { uvec2 state[]; };
-)S";
-inline constexpr char kCompactGlslBindings[]=R"S(
-layout(std430,binding=0) readonly buffer State { uvec2 state[]; };
-layout(std430,binding=1) writeonly buffer Indices { uint indices[]; };
-layout(std430,binding=2) buffer Counters { uint counters[]; };
-#define ADD_COUNTER(n) atomicAdd(counters[n],1u)
-)S";
-inline std::string source(bool compact,bool metal){
-    std::string s=metal?NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
-using namespace metal;
-#define vec4 float4
-#define uvec2 uint2
-#define uvec4 uint4
-#define floatBitsToUint as_type<uint>
-#define ADD_COUNTER(n) atomic_fetch_add_explicit(counters+(n),1u,memory_order_relaxed)
-)S"):R"S(#version 450
-layout(local_size_x=64) in;
-)S";
-    s+=kTypes;
-    if(!compact)s+=gpu_query_detail::kPredicate;
-    if(metal){
-        s+="\nkernel void cs_main(";
-        s+=compact?
-            "device const uint2* state [[buffer(0)]],device uint* indices [[buffer(1)]],device atomic_uint* counters [[buffer(2)]],":
-            "device const Bounds* bounds [[buffer(0)]],device const uint* versions [[buffer(1)]],device uint2* state [[buffer(2)]],";
-        s+="constant Params& p [[buffer(8)]],uint i [[thread_position_in_grid]]){\n";
-    }else{
-        s+=compact?kCompactGlslBindings:kUpdateGlslBindings;
-        s+="\nlayout(std140,binding=8) uniform TemporalParams { Params p; };\nvoid main(){uint i=gl_GlobalInvocationID.x;\n";
-    }
-    s+=compact?kCompactBody:kUpdateBody;s+="\n}";return s;
-}
-} // namespace gpu_temporal_detail
-
 struct GpuTemporalVisibilityBuffers {
     gfx::BufferHandle bounds{},versions{},state{},indices{},counters{};
     bool operator==(const GpuTemporalVisibilityBuffers&)const=default;
@@ -123,12 +56,9 @@ public:
         if((owner_&&owner_!=&d)||!supported(d))return false;
         if(reset_.valid()&&update_.valid()&&compact_.valid())return true;
         owner_=&d;
-        reset_=gpu_query_detail::createKernel(d,gpu_query_detail::kResetMsl,
-            gpu_query_detail::kResetGlsl,"SPATIUM temporal reset",1u);
-        auto m=gpu_temporal_detail::source(false,true),g=gpu_temporal_detail::source(false,false);
-        update_=gpu_query_detail::createKernel(d,m.c_str(),g.c_str(),"SPATIUM temporal update",7u);
-        m=gpu_temporal_detail::source(true,true);g=gpu_temporal_detail::source(true,false);
-        compact_=gpu_query_detail::createKernel(d,m.c_str(),g.c_str(),"SPATIUM temporal compaction",7u);
+        reset_=gpu_query_detail::createKernel(d,compute::flat_query::reset(),"SPATIUM temporal reset");
+        update_=gpu_query_detail::createKernel(d,compute::kept_query::update(),"SPATIUM temporal update");
+        compact_=gpu_query_detail::createKernel(d,compute::kept_query::compact(),"SPATIUM temporal compaction");
         if(!reset_.valid()||!update_.valid()||!compact_.valid()){shutdown(d);return false;}
         return true;
     }
