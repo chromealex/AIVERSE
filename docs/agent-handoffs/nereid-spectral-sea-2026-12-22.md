@@ -77,3 +77,10 @@ from 12, 1.6 and 0.35 m and the heights are the same. Not run: `nereid_sea_rende
 **The film under a low eye (Dec 26 2026).** An eye 7 cm over the wet sand lay below the carrier of the run-up and looked at bare sand under it. Where the sand is lower than
 such an eye, the carrier now stays between the two; a ray that meets the ground before the still sea, or looks up, draws no water. `vSand` runs from 0 to 2, above 1 on dry land.
 Stills old against new at 12 and 1.6 m and the heights are the same; the 18 checks of the bed in the SDK (`tools/world/sea_beds.py`) pass. Not run locally: `nereid_sea_renderer`, Vulkan, Metal, a real GPU.
+
+**A settled bed asks 256 places again (Dec 28 2026).** `nereid_sea_renderer` failed on main with "the bed is learnt a little at a time and then left in peace".
+e1eb91bc5e added 48 probes a frame in the two levels by the eye on top of the 256 places asked in turn: 304, the limit of the test is 256. It is no matter of Metal:
+software Vulkan and GLES 3 fail with the same figure. 73962f81c6 on `claude/project-thread-42bkbe` takes the probes out of the 256 (`NereidSea.h`, `kAsks`, `kProbes`);
+the turn through a level takes 79 frames, was 64. No API or save format changes. C++ stays: a fix in the language of its file.
+Linux x64, gcc Release: `nereid_sea_renderer` (lavapipe) and `nereid_sea_gles` (llvmpipe) fail before and pass after, all their checks, 256 places a frame, bay and pond known
+after 254 and 255 frames. NOT RUN: Metal, Mac quick, a real GPU. Next: `nereid_sea_renderer` on the Mac.
