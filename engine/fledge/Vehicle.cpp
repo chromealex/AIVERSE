@@ -1,0 +1,40 @@
+#include "Vehicle.h"
+#include "Call.h"
+#include "engine/core/Fixed.h"
+#include <bit>
+
+namespace nemi::fledge {
+using detail::ThreadMemory;
+using detail::items;
+using detail::pick;
+using detail::value;
+
+#define CALL(name) pick<S>(nemi_fdg_##name, nemi_fdg_##name##_float)
+
+template <class S> bool soundVehicle(const VehicleRows<S>& v) {
+    const ThreadMemory memory;
+    return CALL(vehicle_sound)(v.kind, items(v.numbers), items(v.counts));
+}
+template <class S> bool soundVehicleState(std::span<const S, 17> state, std::span<const int64_t, 8> words) {
+    const ThreadMemory memory;
+    return CALL(vehicle_sound_state)(items(state), items(words));
+}
+template <class S> S vehicleSag(S mass, S gravity, S stiffness, int32_t wheels) {
+    const ThreadMemory memory;
+    return std::bit_cast<S>(CALL(vehicle_sag)(value(mass), value(gravity), value(stiffness), wheels));
+}
+template <class S> int32_t stepVehicle(const VehicleRows<S>& v, std::span<S, 17> state, std::span<int64_t, 8> words, uint32_t tick, S dt, const VehicleGiven<S>& g, const VehicleTold<S>& told) {
+    const ThreadMemory memory;
+    return CALL(vehicle_step)(v.kind, items(v.numbers), items(v.counts), items(state), items(words), int64_t(tick), value(dt), items(g.pedals), g.buttons, g.grounded,
+                              items(g.under), items(g.wheels), items(g.touch), items(g.health), items(told.numbers), items(told.marks), items(told.events));
+}
+
+#define BOTH(S) \
+    template bool soundVehicle(const VehicleRows<S>&); \
+    template bool soundVehicleState(std::span<const S, 17>, std::span<const int64_t, 8>); \
+    template S vehicleSag(S, S, S, int32_t); \
+    template int32_t stepVehicle(const VehicleRows<S>&, std::span<S, 17>, std::span<int64_t, 8>, uint32_t, S, const VehicleGiven<S>&, const VehicleTold<S>&);
+BOTH(Fixed)
+BOTH(FloatReal)
+
+} // namespace nemi::fledge

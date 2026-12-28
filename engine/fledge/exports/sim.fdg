@@ -17,6 +17,8 @@ use soft_body
 use soft_ground
 use space
 use splinters
+use traffic
+use vehicle
 use weather
 use winds
 
@@ -567,3 +569,48 @@ fn _liquid[T: real.Real](setup: [T], counts: [int], numbers, place, speed: [T], 
 
 @export(nemi_fdg_lightning_bolt) fn lightning_bolt(out: [real.Fix], start, end: space.Three[real.Fix], seed: u64) -> int = lightning.bolt(out, start, end, seed)
 @export(nemi_fdg_lightning_bolt_float) fn lightning_bolt_float(out: [real.Float], start, end: space.Three[real.Float], seed: u64) -> int = lightning.bolt(out, start, end, seed)
+
+// Vehicles: vehicle.fdg for engine/mechanics/VehicleControllers.h.
+@export(nemi_fdg_vehicle_sound) fn vehicle_sound(kind: int, numbers: [real.Fix], counts: [int]) -> bool = vehicle.sound(kind, numbers, counts)
+@export(nemi_fdg_vehicle_sound_float) fn vehicle_sound_float(kind: int, numbers: [real.Float], counts: [int]) -> bool = vehicle.sound(kind, numbers, counts)
+
+@export(nemi_fdg_vehicle_sound_state) fn vehicle_sound_state(state: [real.Fix], words: [long]) -> bool = vehicle.sound_state(state, words)
+@export(nemi_fdg_vehicle_sound_state_float) fn vehicle_sound_state_float(state: [real.Float], words: [long]) -> bool = vehicle.sound_state(state, words)
+
+@export(nemi_fdg_vehicle_sag) fn vehicle_sag(mass, gravity, stiffness: real.Fix, wheels: int) -> real.Fix = vehicle.sag(mass, gravity, stiffness, wheels)
+@export(nemi_fdg_vehicle_sag_float) fn vehicle_sag_float(mass, gravity, stiffness: real.Float, wheels: int) -> real.Float = vehicle.sag(mass, gravity, stiffness, wheels)
+
+@export(nemi_fdg_vehicle_step) fn vehicle_step(kind: int, numbers: [real.Fix], counts: [int], state: [real.Fix], words: [long], tick: long, dt: real.Fix, pedals: [real.Fix], buttons: int, on_ground: bool, under, wheels: [real.Fix], touch: [int], health, told: [real.Fix], marks: [int], events: [long]) -> int = vehicle.step(kind, numbers, counts, state, words, tick, dt, pedals, buttons, on_ground, under, wheels, touch, health, told, marks, events)
+@export(nemi_fdg_vehicle_step_float) fn vehicle_step_float(kind: int, numbers: [real.Float], counts: [int], state: [real.Float], words: [long], tick: long, dt: real.Float, pedals: [real.Float], buttons: int, on_ground: bool, under, wheels: [real.Float], touch: [int], health, told: [real.Float], marks: [int], events: [long]) -> int = vehicle.step(kind, numbers, counts, state, words, tick, dt, pedals, buttons, on_ground, under, wheels, touch, health, told, marks, events)
+
+// Streets and their traffic: traffic.fdg for engine/mechanics/Traffic.h.
+@export(nemi_fdg_traffic_net) fn traffic_net(wide, high: int, road: [u8], lane: real.Fix, parking, widest: int, road_at, junction_at: [int]) -> [int] = traffic.net(wide, high, road, lane, parking, widest, road_at, junction_at)
+@export(nemi_fdg_traffic_net_float) fn traffic_net_float(wide, high: int, road: [u8], lane: real.Float, parking, widest: int, road_at, junction_at: [int]) -> [int] = traffic.net(wide, high, road, lane, parking, widest, road_at, junction_at)
+
+@export(nemi_fdg_traffic_heading) fn traffic_heading(line, at: [real.Fix], along: real.Fix) -> real.Flat[real.Fix] = traffic.heading(line, at, along)
+@export(nemi_fdg_traffic_heading_float) fn traffic_heading_float(line, at: [real.Float], along: real.Float) -> real.Flat[real.Float] = traffic.heading(line, at, along)
+
+@export(nemi_fdg_traffic_middle) fn traffic_middle(line, at: [real.Fix], size, along: real.Fix) -> real.Flat[real.Fix] = traffic.middle(line, at, size, along)
+@export(nemi_fdg_traffic_middle_float) fn traffic_middle_float(line, at: [real.Float], size, along: real.Float) -> real.Flat[real.Float] = traffic.middle(line, at, size, along)
+
+@export(nemi_fdg_traffic_place) fn traffic_place(line, at: [real.Fix], size, along, across: real.Fix) -> real.Flat[real.Fix] = traffic.place(line, at, size, along, across)
+@export(nemi_fdg_traffic_place_float) fn traffic_place_float(line, at: [real.Float], size, along, across: real.Float) -> real.Flat[real.Float] = traffic.place(line, at, size, along, across)
+
+@export(nemi_fdg_traffic_nearest) fn traffic_nearest(line, at: [real.Fix], p: real.Flat[real.Fix]) -> real.Flat[real.Fix] = traffic.nearest(line, at, p)
+@export(nemi_fdg_traffic_nearest_float) fn traffic_nearest_float(line, at: [real.Float], p: real.Flat[real.Float]) -> real.Flat[real.Float] = traffic.nearest(line, at, p)
+
+@export(nemi_fdg_traffic_lane_line) fn traffic_lane_line(line, at: [real.Fix], size, across, from, to: real.Fix, way: int) -> [real.Fix] = traffic.lane_line(line, at, size, across, from, to, way)
+@export(nemi_fdg_traffic_lane_line_float) fn traffic_lane_line_float(line, at: [real.Float], size, across, from, to: real.Float, way: int) -> [real.Float] = traffic.lane_line(line, at, size, across, from, to, way)
+
+@export(nemi_fdg_traffic_drive) fn traffic_drive(out: [real.Fix], steer, throttle, brake, near, yaw, speed: real.Fix, from, to: real.Flat[real.Fix], wanted: real.Fix) -> bool = traffic.drive(out, traffic.Driver { steer, throttle, brake, near }, yaw, speed, from, to, wanted)
+@export(nemi_fdg_traffic_drive_float) fn traffic_drive_float(out: [real.Float], steer, throttle, brake, near, yaw, speed: real.Float, from, to: real.Flat[real.Float], wanted: real.Float) -> bool = traffic.drive(out, traffic.Driver { steer, throttle, brake, near }, yaw, speed, from, to, wanted)
+
+@export(nemi_fdg_traffic_pursue) fn traffic_pursue(p: real.Flat[real.Fix], points: [real.Fix], ahead: real.Fix) -> real.Flat[real.Fix] = traffic.pursue(p, points, ahead)
+@export(nemi_fdg_traffic_pursue_float) fn traffic_pursue_float(p: real.Flat[real.Float], points: [real.Float], ahead: real.Float) -> real.Flat[real.Float] = traffic.pursue(p, points, ahead)
+
+@export(nemi_fdg_traffic_bend) fn traffic_bend(a, b, c: real.Flat[real.Fix], steps: int) -> [real.Fix] = traffic.bend(a, b, c, steps)
+@export(nemi_fdg_traffic_bend_float) fn traffic_bend_float(a, b, c: real.Flat[real.Float], steps: int) -> [real.Float] = traffic.bend(a, b, c, steps)
+
+@export(nemi_fdg_traffic_walk_field) fn traffic_walk_field(wide, high: int, walk: [u8], start: int, steps, before: [int], most: int) { traffic.walk_field(wide, high, walk, start, steps, before, most) }
+// Empty if there is no way.
+@export(nemi_fdg_traffic_walk_way) fn traffic_walk_way(wide, high: int, walk: [u8], start, goal: int, seen: [int], stamp: int, steps, before: [int], most: int) -> [int] = traffic.walk_way(wide, high, walk, start, goal, seen, stamp, steps, before, most)??[]
