@@ -832,15 +832,6 @@ else()
 endif()
 add_test(NAME library_process_validation COMMAND nemi_library_process_validation_tests)
 
-add_executable(nemi_mesh_fracture_tests mesh_fracture_tests.cpp)
-target_link_libraries(nemi_mesh_fracture_tests PRIVATE NEMI::lib_mesh_fracture)
-if(MSVC)
-    target_compile_options(nemi_mesh_fracture_tests PRIVATE /W4 /WX)
-else()
-    target_compile_options(nemi_mesh_fracture_tests PRIVATE -Wall -Wextra -Werror -pedantic)
-endif()
-add_test(NAME library_mesh_fracture COMMAND nemi_mesh_fracture_tests)
-
 add_executable(nemi_palimpsest_tests palimpsest_tests.cpp
     ../../engine/core/Fixed.cpp ../../engine/core/FixedMath.cpp
     ../../engine/world/SpatialWorld.cpp ../../engine/world/TriangleCollision.cpp)

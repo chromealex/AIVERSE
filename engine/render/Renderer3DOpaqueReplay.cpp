@@ -1,5 +1,5 @@
 #include "Renderer3D.h"
-#include "MacroTileModelShaders.h"
+#include "MacroTileModel.h"
 #include "engine/render/shaders/generated/lit.h"
 #include <algorithm>
 #include <span>

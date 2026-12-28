@@ -905,7 +905,7 @@ postprocessing chain to run.
 
 Built-in reactive pipelines now use Screen blending for accumulation
 of multiple overlapping masks. The rigid fallback also reproduces
-the pixel-dither coverage rule of `ModelShaders` for dithered LOD
+the pixel-dither coverage rule of `model_draw.fdg` for dithered LOD
 crossfades: these pixels mark themselves reactive rather than
 incorrectly receiving normal rigid-object velocities. This is
 coverage-aware blur suppression, **not** full motion-vector
@@ -3745,7 +3745,7 @@ and `objectMotionReactiveCutoutPipeline_`.
 The main water/transparent/mesh pipeline is left unchanged.
 
 The shader repeats the fragment conditions of the ordinary
-`ModelShaders`: `baseTex` alpha, `baseColor.a`,
+`model_draw.fdg`: `baseTex` alpha, `baseColor.a`,
 optional vertex alpha (excluding
 vertex-occlusion/AO), `alphaCutoff`, KHR base-UV
 offset/scale/rotation, screen-space 4×4 LOD dither
@@ -3786,7 +3786,7 @@ the current frame. Animated LOD and
 the previous pose is absent. **Dissolve for
 animated objects is conservative** —
 the mask may cover fragments that
-the main ModelShaders discards by
+the main model_draw.fdg discards by
 object-space noise. Exact animated
 alpha-cutout/actor aperture requires a new
 current-object-space varying or a separate
@@ -3839,7 +3839,7 @@ Stage 54 were not changed.
 **Actually performed:** GitHub readback of
 `Renderer3D.{h,cpp}`,
 `shaders/object_cover.fdg`,
-`ModelShaders.h` and `Model.h`;
+`model_draw.fdg` and `Model.h`;
 **51/51 static source-presence, binding and
 ownership checks**, static balance of
 C++ and shader header brace scopes.

@@ -1513,7 +1513,7 @@ public:
     void setGeometryPacketTap(GeometryPacketTap tap) {
         geometryPacketTap_=std::move(tap);
     }
-    // Inside a custom lit draw (terrain): bind the terrain lightmap for NEMI_*_BAKED_TERRAIN (BakedShaders.h):
+    // Inside a custom lit draw (terrain): bind the terrain lightmap for NEMI_*_BAKED_TERRAIN (model_draw.fdg):
     // uniform block `uniformSlot`, RGBM page at `lightmapSlot`, shadow mask at `maskSlot` (placeholders when none).
     void bindBakedTerrain(int uniformSlot, int lightmapSlot, int maskSlot) { bakedGi_.bindTerrain(*this, uniformSlot, lightmapSlot, maskSlot); }
 

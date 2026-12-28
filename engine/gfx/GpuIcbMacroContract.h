@@ -21,6 +21,14 @@ inline uint8_t gpuIcbMacroShaderMode(std::string_view source) noexcept {
        source.find(gpuIcbMacroModeTag,pos)!=std::string_view::npos)return invalidGpuIcbMacroMode;
     return uint8_t(source[pos]-'0');
 }
+// The mode that the shader itself is made for (NEMI_MACRO of model_macro.fdg), whoever draws it: 0 none.
+inline uint8_t macroShaderMode(std::string_view source) noexcept {
+    constexpr std::string_view tag="#define NEMI_MACRO ";
+    const auto at=source.find(tag);
+    if(at==std::string_view::npos)return 0;
+    const auto pos=at+tag.size();
+    return pos+1<source.size()&&source[pos]>='0'&&source[pos]<='4'&&source[pos+1]=='\n'?uint8_t(source[pos]-'0'):invalidGpuIcbMacroMode;
+}
 constexpr size_t gpuIcbMacroUniformBytes(uint8_t mode) noexcept {
     return mode==1?48u:mode>=2&&mode<=4?112u:0u;
 }

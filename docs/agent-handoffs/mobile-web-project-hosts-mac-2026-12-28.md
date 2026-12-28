@@ -121,6 +121,38 @@ light up where the finger is, so touches follow the resolution. All three games 
 In fps_arena and voxel_sandbox the step to 0.667 came about 6 s after the return, at a window of only 24.8 ms, while the measured runs stayed at
 0.800 with 26-30 ms for much longer. Whether the pause counts in the governor was not looked into.
 
+## After: mobile shader defines (HostShaderDefines)
+
+The hosts never set the GLSL defines that `GameClient` sets for phones, so the sun shadow was filtered by hand (four fetches and the arithmetic) in
+every pixel. `apps/client/HostShaderDefines.h` now holds them for all three hosts. Source 2d3babfa6f, the same phone, touches and route,
+1200x540 with `AIVERSE_ADAPTIVE=off`, about 43 s of driving per run:
+
+| Racing | Runs, fps | Mean |
+|---|---|---|
+| A: as before | 10.6, 10.8 | 10.7 |
+| B: without the static light grid | 11.1, 10.2 | 10.7 |
+| C: B and hardware shadow filter | 21.1, 20.3, 20.3 | 20.6 |
+| D: C and opaque meshes with a program without water code | 20.6, 19.8, 20.0 | 20.1 |
+| E: D, shadows off | 25.9 | 25.9 |
+| F: D, lights off | 19.9 | 19.9 |
+| G: D, `AIVERSE_DEPTH_PREPASS=1` | 20.6 | 20.6 |
+
+The hardware filter is the whole gain. The program without water code (D) gave identical pixels and no speed, so it was removed again; the light grid
+define changes nothing here but stays, it shortens shader builds on other phones. Shadows still cost about 11 ms a frame. E, F and G ran once.
+
+Normal game with the governor (source 2d3babfa6f, so with the program of row D, which C shows to be no slower without):
+
+| Game | fps before | fps after | GPU busy | Rendered at |
+|---|---|---|---|---|
+| racing | 21.8 | 31 | 100 % | 960x432 after 12 s |
+| fps_arena | 35.5 | 56 | 89 % | 960x432 after 55 s |
+| voxel_sandbox, walking | 34.3 | 57 | 87 % | 960x432 after 11 s |
+| voxel_sandbox, digging | 37.3 | 48 | 98 % | 960x432 after 11 s |
+
+One step was enough everywhere; before, three of the four went down to 800x360. A and D look the same on the start line (shadows, road, car,
+colours). No shader or GL errors in the log. Part of the fps_arena run is after the player died. In headless Chromium with a phone screen racing and
+voxel_sandbox draw and take touches. The final source without the program of row D: compile checks only, not measured again.
+
 ## Next step
 
-Play the games on a real iPhone. Find what makes a pixel of racing this expensive at the lowest tiers.
+Play the games on a real iPhone.

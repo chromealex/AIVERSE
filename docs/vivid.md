@@ -722,7 +722,7 @@ The Creator renders a real editable head via VIVID GPU compute streams with Moti
 
 ## Stage 6D — opt-in human BRDF skin/eye/hair shading (2026-11-19)
 
-The existing `render::Material::shading` enum now adds explicit `Skin`, `Eye` and `Hair` modes while leaving legacy `Pbr` and `Unlit` values intact. `humanProfile` provides two surface-specific float parameters; `GpuMaterialState.h` includes them in exact batching equivalence/hashes, so different skin/eye/hair shaders cannot be merged accidentally. `Renderer3DModels.cpp` passes the opt-in shading mode/profile through the existing U2 material layout without changing shader ABI size. Paired MSL and GLSL `ModelShaders.h` fragment branches add approximate skin wrapped/transmitted diffuse, tear-film/cornea highlights and tangent-directed hair glints. The shared `HumanMaterials` layer creates the matching graphs and maps DNA fields into these PBR profiles.
+The existing `render::Material::shading` enum now adds explicit `Skin`, `Eye` and `Hair` modes while leaving legacy `Pbr` and `Unlit` values intact. `humanProfile` provides two surface-specific float parameters; `GpuMaterialState.h` includes them in exact batching equivalence/hashes, so different skin/eye/hair shaders cannot be merged accidentally. `Renderer3DModels.cpp` passes the opt-in shading mode/profile through the existing U2 material layout without changing shader ABI size. Paired MSL and GLSL `model_draw.fdg` fragment branches add approximate skin wrapped/transmitted diffuse, tear-film/cornea highlights and tangent-directed hair glints. The shared `HumanMaterials` layer creates the matching graphs and maps DNA fields into these PBR profiles.
 
 This is an **efficient physically inspired approximation**, not measured multi-layer skin diffusion, a spectral eye refraction model or physically accurate Marschner strand scattering. It runs through ordinary Nemi colour/shadow/material pipelines and does not change legacy PBR unless `HumanSurface` opts in. The renderer, new BRDF shader permutations and eye/hair screenshots **are not yet compiled or GPU-tested** on Mac after these changes.
 
@@ -1537,7 +1537,7 @@ semantic integration and real hardware tests. See
 
 The Stage 7AT/7AU Metal GPU ID kernels now use the **same 3-row × 4-float
 skinning matrix semantics and operation order** as the native
-`ModelShaders.h` `SKINNED` vertex deformation. Instead of first
+`model_draw.fdg` `SKINNED` vertex deformation. Instead of first
 multiplying each skin matrix by the selected model-world transform
 and then blending transformed positions, VIVID now builds
 `nodeWorld[joint] * inverseBind[joint]` in *model space*, converts

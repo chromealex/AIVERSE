@@ -631,7 +631,7 @@ The isolated fragment source generators in
 
 `engine/render/VirtualTextureDeformedFeedback.h` provides the opt-in
 `render::VirtualTextureDeformedModelFeedback` adapter. It uses the
-same `ModelShaders.h` GLSL/MSL deformation functions as the main
+same `model_draw.fdg` GLSL/MSL deformation functions as the main
 model pass (rather than a simplified second implementation),
 including `U3` joint palette, baked joint texture `tex7`,
 `U4` morph weights and `tex8` morph deltas. The adapter creates
@@ -946,7 +946,7 @@ packed into an **immutable** VT page archive, a compatible model base
 image may upload a much smaller regular `tex1` fallback rather than
 the original full-resolution RGBA8 texture. The regular model shader
 uses this small fallback until the virtual atlas has resident pages.
-No change is needed in `ModelShaders.h`'s physical sampling function.
+No change is needed in `model_draw.fdg`'s physical sampling function.
 
 Use **before `render::uploadModel()`**, while the source RGBA8
 pixels remain in `Image::rgba` or `Image::sharedRgba`:
@@ -1851,7 +1851,7 @@ must still gate grouping.
 `GpuMaterialResourceBinding` now optionally contains
 `pbrEnabled`, six texture handles corresponding to fragment slots
 1..6, and 36 floats representing the exact nine float4 rows of
-ModelShaders' U2. It checks finite U2 values and valid texture handles,
+model_draw.fdg' U2. It checks finite U2 values and valid texture handles,
 and includes the full source handles/U2 in the resource-table hash
 and exact equality. Existing VT/alpha and frame-generation ticket
 semantics remain intact. These are CPU-only primitives; they do not
@@ -2030,7 +2030,7 @@ compiler and GPU tests have **NOT RUN**.
 
 ## Stage 10AI — Metal Shader Graph ICB fragment argument ABI
 
-`ModelShaders.h` has a dedicated `NEMI_SG_ICB_GRAPH`
+`model_draw.fdg` has a dedicated `NEMI_SG_ICB_GRAPH`
 `IcbPbrTextures` argument-buffer layout for fragment-only graphs.
 It encodes up to four graph textures in IDs 26/28/30/32 (normal
 texture index 13..16) and samplers in IDs 27/29/31 for 13..15.
@@ -2192,7 +2192,7 @@ The executable checks bounded exact deduplication; per-frame generation invalida
 ### Stage 10AP — focus verifier executes GPU ICB material and MSL layout tests
 
 The portable `gpu_icb_material_contract` CTest now also includes
-`ModelShaders.h` and checks that the actual generated MSL source has
+`model_draw.fdg` and checks that the actual generated MSL source has
 matching atlas/page-table argument ID declarations for every Shader Graph
 source count N=0..4 (atlas at 13+N, table at 14+N), and that tex16
 does **not** declare dynamic Metal sampler 16.
@@ -3131,7 +3131,7 @@ checked native GPU-ICB cases within the opt-in fixture:
 2. Four independent graph sources at slots 13, 14, 15, 16.
    The corresponding Metal argument-buffer texture resource IDs
    are 26, 28, 30, 32. Slot 16 uses the same constexpr
-   repeat/linear sampler contract as production `ModelShaders.h`,
+   repeat/linear sampler contract as production `model_draw.fdg`,
    because dynamic fragment sampler binding stops at slot 15.
 
 Both cases use two real GPU-encoded indexed commands with

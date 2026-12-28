@@ -2726,7 +2726,7 @@
       "api_paths": [
         "libraries/include/nemilib/mechanics/anatomy/Anatomy.h",
         "libraries/include/nemilib/mechanics/anatomy/AnatomyEcs.h",
-        "engine/geometry/fracture/MeshFracture.h"
+        "engine/fledge/Breaking.h"
       ]
     },
     "msvc-pcg32-c4146": {

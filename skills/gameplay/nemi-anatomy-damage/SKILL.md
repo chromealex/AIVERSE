@@ -21,7 +21,7 @@ Use this skill when entities need data-driven body-part hierarchies with tissue 
   - `libraries/include/nemilib/mechanics/anatomy/AnatomyPersistence.h` (`AnatomySerializer::store`/`restore`, `saveAnatomy`, `loadAnatomy`, `anatomyHash`, `storeAnatomy`, `restoreAnatomy`)
   - `libraries/include/nemilib/mechanics/anatomy/AnatomyWoundsBridge.h` (`AnatomyWoundsBridge::buildRequests` for `engine/mechanics/WoundsDisease.h`)
 - Optional ECS adapter: `libraries/include/nemilib/mechanics/anatomy/AnatomyEcs.h` (`AnatomyProfileRegistry`, `AnatomyBodyComponent`, `AnatomyCommandQueue`, `AnatomyTickEventLog`, `AnatomyEcsSystem`)
-- Companion geometry-slicing package (presentation/cooking only, zero `engine/render` dependency): `NEMI::lib_mesh_fracture` (`engine/geometry/fracture/MeshFracture.h`, skill `skills/core/nemi-mesh-fracture/SKILL.md`) consumes deterministic `cutOrigin`/`cutNormal`/`fractureSeed`/`fractureStyle`/`capSurfaceTag` cues emitted by `NEMI::lib_anatomy_damage` for arbitrary plane cuts, 2D radial glass shatter, and 3D Voronoi fracturing.
+- Companion geometry-slicing package (presentation/cooking only, zero `engine/render` dependency): `NEMI::lib_mesh_fracture` (`engine/fledge/Breaking.h`, skill `skills/core/nemi-mesh-fracture/SKILL.md`) consumes deterministic `cutOrigin`/`cutNormal`/`fractureSeed`/`fractureStyle`/`capSurfaceTag` cues emitted by `NEMI::lib_anatomy_damage` for arbitrary plane cuts, 2D radial glass shatter, and 3D Voronoi fracturing.
 - Build selection: CMake target `NEMI::lib_anatomy_damage` (links `nemi_engine`, depends on `combat-actions` and `wounds-disease`); native OBJECT modules call `nemi_native_use_libraries(target anatomy-damage)`.
 
 ## Data first (presets and JSON schema)
@@ -59,7 +59,7 @@ Start from the four validated example profiles under `examples/libraries/mechani
 
 ## Validation and limits
 
-- Unit and preset suite: CTest `library_anatomy_damage` (`tests/libraries/anatomy_tests.cpp`), `library_anatomy_example` (`examples/libraries/mechanics/anatomy/AnatomyExample.cpp`), and companion `library_mesh_fracture` (`tests/libraries/mesh_fracture_tests.cpp`).
+- Unit and preset suite: CTest `library_anatomy_damage` (`tests/libraries/anatomy_tests.cpp`), `library_anatomy_example` (`examples/libraries/mechanics/anatomy/AnatomyExample.cpp`), and companion `fledge_breaking` (`tests/fledge/breaking.cpp`).
 - Cross-genre ECS proof: CTest `ecs_cross_genre_anatomy_test` (`tests/ecs_cross_genre_anatomy_test.cpp`).
 - Catalog and layer checks: `python3 tools/libraries/catalog.py check`, `python3 tools/skills/catalog.py check`, `python3 tools/skills/audit.py --strict`, `python3 tools/layers/check_layers.py`.
-- Limits: `NEMI::lib_anatomy_damage` is pure deterministic simulation; arbitrary triangle mesh plane slicing and Voronoi shattering live in companion `NEMI::lib_mesh_fracture` (`engine/geometry/fracture/MeshFracture.h`), while ragdoll physics and GPU rendering remain in their dedicated engine/host owners.
+- Limits: `NEMI::lib_anatomy_damage` is pure deterministic simulation; arbitrary triangle mesh plane slicing and Voronoi shattering live in companion `NEMI::lib_mesh_fracture` (`engine/fledge/Breaking.h`), while ragdoll physics and GPU rendering remain in their dedicated engine/host owners.

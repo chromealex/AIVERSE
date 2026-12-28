@@ -1,7 +1,7 @@
 // RtDeform: GPU pose buffers for deforming geometry in the ray tracing scene (RtScene).
 //
 // The raster path deforms in the vertex shader (SKINNED / BAKED / MORPH permutations of
-// ModelShaders.h); a BLAS needs the deformed positions in a buffer. RtDeform owns one pose buffer
+// model_draw.fdg); a BLAS needs the deformed positions in a buffer. RtDeform owns one pose buffer
 // per deforming object (full 60-byte ModelVertex stream, model-relative vertex indices, exactly the
 // layout of Model::vb) and fills it with a compute pass that reproduces the vertex-shader
 // deformation: morph targets (deltas in Model::morphTex), then linear blend skinning from a joint
@@ -50,7 +50,7 @@ struct RtDeformJob {
     // Baked clips.
     gfx::TextureHandle bakedTex;
     float bakedRowA = 0, bakedRowB = 0, bakedMix = 0;
-    // Morphs (ModelShaders.h U4 semantics).
+    // Morphs (model_draw.fdg U4 semantics).
     gfx::TextureHandle morphTex;
     uint32_t morphActive = 0, morphTexel = 0, morphFirstVertex = 0, morphVertexCount = 0, morphTargets = 0, morphTexWidth = 0;
     bool sourceStorageBindable = false; // Vulkan storage path, no device address required

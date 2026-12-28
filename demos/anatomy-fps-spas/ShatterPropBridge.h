@@ -2,7 +2,7 @@
 // Thin demo adapter binding Bay B destructible props (Tempered Glass Pane & Concrete Wall)
 // onto the engine's single destruction owner: SHATTER (engine/destruction/Destruction.h,
 // owner contract docs/agents/destruction.md) and its Box3D debris bridge
-// (engine/physics/DestructionDebris.h).
+// (engine/destruction/DestructionDebris.h).
 //
 // SHATTER owns every Destructible, Chunk, damage inbox (applyDamage / applyAreaDamage),
 // breakage/detachment event, debris island, budget, and expiry. lib_mesh_fracture provides
@@ -10,7 +10,7 @@
 // debris bodies inside physics::Scene.
 
 #include "SofArenaLevel.h"
-#include "engine/physics/DestructionDebris.h"
+#include "engine/destruction/DestructionDebris.h"
 #include "engine/render/Math3D.h"
 #include <algorithm>
 #include <array>

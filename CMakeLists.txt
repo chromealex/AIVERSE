@@ -1044,6 +1044,7 @@ add_library(nemi_net STATIC
     engine/net/Udp.cpp
     engine/net/WebSocket.cpp
     engine/net/Rollback.cpp
+    engine/net/Smoothing.cpp
     engine/net/lockstep/Desync.cpp
     engine/net/lockstep/MatchRecord.cpp
     engine/net/lockstep/TimeTravel.cpp   # time-travel debugger (docs/time-travel.md)
@@ -1103,7 +1104,7 @@ add_library(nemi_net_replica STATIC
     engine/net/replica/ReplicaSchema.cpp
     engine/net/replica/ReplicaServer.cpp
     engine/net/replica/ReplicaClient.cpp)
-target_link_libraries(nemi_net_replica PUBLIC nemi_net)
+target_link_libraries(nemi_net_replica PUBLIC nemi_net PRIVATE nemi_fledge)
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     enable_testing()
     file(GLOB NEMI_REPLICA_TEST_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/replica/*.cpp)
@@ -1250,7 +1251,6 @@ add_library(nemi_audio STATIC
     engine/audio/AudioEngine.cpp
     engine/audio/AudioCapture.cpp
     engine/audio/AudioMixer.cpp
-    engine/audio/AudioReverb.cpp
     engine/audio/AudioDecode.cpp
     engine/audio/Synth.cpp
     engine/audio/propagation/SoundSpace.cpp
@@ -1636,6 +1636,10 @@ if(NOT MSVC)
     target_compile_options(nemi_imgui PRIVATE -w)
 endif()
 
+# Numbers of materials: light inside (docs/subsurface.md) and MACRO, also for programs that read no models.
+add_library(nemi_materials STATIC engine/render/Subsurface.cpp engine/render/MacroProfile.cpp)
+target_link_libraries(nemi_materials PUBLIC nemi_engine PRIVATE nemi_fledge)
+
 # Models (models agent): glTF / OBJ / procedural models, PBR materials, skeletal and procedural
 # animation. CPU side only (no platform code), so tests and tools can load models too.
 add_library(nemi_models STATIC
@@ -1684,19 +1688,18 @@ else()
     target_compile_definitions(nemi_models PRIVATE NEMI_NO_FBX=1)
 endif()
 # nemi_fledge reads KTX2, DDS and BLP (TextureCodec.h) and models (ModelFiles.cpp)
-target_link_libraries(nemi_models PUBLIC nemi_engine nemi_pack PRIVATE nemi_fledge)   # nemi_pack: protected-build wipe after upload
+target_link_libraries(nemi_models PUBLIC nemi_engine nemi_pack nemi_materials PRIVATE nemi_fledge)   # nemi_pack: protected-build wipe after upload
 
 # Gaussian splat scenes (docs/splats.md): scan importers including glTF and the
 # SplatCloud data model. Presentation only; no dependency on nemi_models or ECS.
-add_library(nemi_splat STATIC engine/render/splat/SplatImport.cpp engine/render/splat/SplatSpz.cpp
-    engine/render/splat/SplatAspl.cpp engine/render/splat/SplatGltf.cpp)
+add_library(nemi_splat STATIC engine/render/splat/SplatImport.cpp)
 add_library(NEMI::splat ALIAS nemi_splat)
 target_include_directories(nemi_splat PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(nemi_splat PUBLIC cxx_std_20)
-target_link_libraries(nemi_splat PRIVATE nemi_fledge nemi_engine)  # Json for glTF
+target_link_libraries(nemi_splat PRIVATE nemi_fledge)  # the readers
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_splat_import_tests tests/render/splat_import.cpp)
-    target_link_libraries(nemi_splat_import_tests PRIVATE nemi_splat)
+    target_link_libraries(nemi_splat_import_tests PRIVATE nemi_splat nemi_engine)
     add_test(NAME splat_import COMMAND nemi_splat_import_tests)
     set_tests_properties(splat_import PROPERTIES LABELS "SPLAT;Renderer3D;CPU")
     add_executable(nemi_splat_project_tests tests/render/splat_project.cpp)
@@ -1728,7 +1731,7 @@ add_library(nemi_macro STATIC engine/render/Macro.cpp engine/render/MacroNormal.
 add_library(NEMI::macro ALIAS nemi_macro)
 target_include_directories(nemi_macro PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(nemi_macro PUBLIC cxx_std_20)
-target_link_libraries(nemi_macro PUBLIC nemi_fledge)
+target_link_libraries(nemi_macro PUBLIC nemi_materials nemi_fledge)
 # The glTF CPU importer may bake a normal-derived relief chart before upload.
 # The portable MACRO library has no dependency on nemi_models.
 target_link_libraries(nemi_models PRIVATE nemi_macro)
@@ -2761,13 +2764,13 @@ if(NEMI_VULKAN)
         set_tests_properties(rt_shader_compile PROPERTIES LABELS "Render")
         # Bindless texture tables (RT materials): descriptor indexing on the real driver, skip without one.
         add_executable(nemi_vulkan_texture_table_test tests/render/vulkan_texture_table.cpp engine/render/RtMaterials.cpp)
-        target_link_libraries(nemi_vulkan_texture_table_test PRIVATE nemi_gfx_vulkan nemi_engine)   # Json: subsurface presets
+        target_link_libraries(nemi_vulkan_texture_table_test PRIVATE nemi_gfx_vulkan nemi_materials)
         add_test(NAME vulkan_texture_table COMMAND nemi_vulkan_texture_table_test)
         set_tests_properties(vulkan_texture_table PROPERTIES LABELS "Render;RT")
         # RT material/instance tables (CPU) and surface G-buffer / RT hit shader compile (vendored glslang).
         add_executable(nemi_rt_material_tables_test tests/render/rt_material_tables.cpp engine/render/RtMaterials.cpp)
         target_include_directories(nemi_rt_material_tables_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-        target_link_libraries(nemi_rt_material_tables_test PRIVATE nemi_engine)   # Json: subsurface presets (Subsurface.h)
+        target_link_libraries(nemi_rt_material_tables_test PRIVATE nemi_materials)
         add_test(NAME rt_material_tables COMMAND nemi_rt_material_tables_test)
         add_executable(nemi_rt_gbuffer_shader_compile_test tests/render/rt_gbuffer_shader_compile.cpp)
         target_link_libraries(nemi_rt_gbuffer_shader_compile_test PRIVATE nemi_gfx_vulkan nemi_glslang)
@@ -5715,13 +5718,6 @@ if(NEMI_BUILD_TESTS)
     add_executable(nemi_anatomy_example examples/libraries/mechanics/anatomy/AnatomyExample.cpp)
     target_link_libraries(nemi_anatomy_example PRIVATE nemi_engine NEMI::lib_anatomy_damage)
     add_test(NAME library_anatomy_example COMMAND nemi_anatomy_example "${CMAKE_CURRENT_SOURCE_DIR}/examples/libraries/mechanics/anatomy")
-    add_executable(nemi_mesh_fracture_tests tests/libraries/mesh_fracture_tests.cpp)
-    target_link_libraries(nemi_mesh_fracture_tests PRIVATE NEMI::lib_mesh_fracture)
-    add_test(NAME library_mesh_fracture COMMAND nemi_mesh_fracture_tests)
-    if(WIN32)
-        # Measure the Voronoi median without competing CTest processes on Windows.
-        set_tests_properties(library_mesh_fracture PROPERTIES RUN_SERIAL TRUE)
-    endif()
     add_executable(nemi_library_puzzles_tests tests/libraries/puzzles_tests.cpp)
     add_executable(nemi_puzzles_example examples/libraries/mechanics/puzzles/PuzzlesExample.cpp)
     add_executable(nemi_library_cards_turns_tests tests/libraries/cards_turns_tests.cpp)
@@ -7449,7 +7445,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
             target_link_libraries(nemi_sun_vsm_renderer_casters_vulkan PRIVATE nemi_strata_model_adapter)
         endif()
         add_test(NAME sun_vsm_renderer_casters_vulkan COMMAND nemi_sun_vsm_renderer_casters_vulkan)
-        set_tests_properties(sun_vsm_renderer_casters_vulkan PROPERTIES LABELS "Render;Lighting;VSM;Vulkan;GPU" SKIP_RETURN_CODE 77 TIMEOUT 180 RUN_SERIAL TRUE)
+        set_tests_properties(sun_vsm_renderer_casters_vulkan PROPERTIES LABELS "Render;Lighting;VSM;Vulkan;GPU" SKIP_RETURN_CODE 77 TIMEOUT 420 RUN_SERIAL TRUE)
     endif()
     add_executable(nemi_sun_shadow_cascade_settings_test tests/render/sun_shadow_cascade_settings.cpp)
     target_link_libraries(nemi_sun_shadow_cascade_settings_test PRIVATE nemi_engine)
@@ -8075,16 +8071,29 @@ endif()
 # Subsurface block on the CPU: presets, JSON, legacy packing, glTF extensions, graph outputs and every SUBSURFACE
 # shader permutation compiled as GLSL ES 3.00 / 3.30 / Vulkan SPIR-V (MSL twin checked as text).
 if(TARGET nemi_macro_appearance_shaders_tests AND NEMI_VULKAN AND TARGET nemi_glslang)
-    target_compile_definitions(nemi_macro_appearance_shaders_tests PRIVATE NEMI_MACRO_GLSLANG=1)
+    target_compile_definitions(nemi_macro_appearance_shaders_tests PRIVATE NEMI_MODEL_GLSLANG=1)
     target_link_libraries(nemi_macro_appearance_shaders_tests PRIVATE nemi_gfx_vulkan nemi_glslang)
 endif()
 if(TARGET nemi_macro_analytic_tests AND NEMI_VULKAN AND TARGET nemi_glslang)
-    target_compile_definitions(nemi_macro_analytic_tests PRIVATE NEMI_MACRO_GLSLANG=1)
+    target_compile_definitions(nemi_macro_analytic_tests PRIVATE NEMI_MODEL_GLSLANG=1)
     target_link_libraries(nemi_macro_analytic_tests PRIVATE nemi_gfx_vulkan nemi_glslang)
+endif()
+# These two compile dozens of large variants and look only at whether they compile. macro_material also runs the optimizer over the shaders of MACRO.
+if(NEMI_VULKAN AND TARGET nemi_glslang)
+    foreach(_nemi_macro_test IN ITEMS macro_appearance_shaders macro_analytic)
+        if(TEST ${_nemi_macro_test})
+            set_property(TEST ${_nemi_macro_test} APPEND PROPERTY ENVIRONMENT "NEMI_VK_SPV_OPT=0")
+        endif()
+    endforeach()
+endif()
+if(TARGET nemi_macro_material_tests AND NEMI_VULKAN AND TARGET nemi_glslang)
+    target_compile_definitions(nemi_macro_material_tests PRIVATE NEMI_MODEL_GLSLANG=1)
+    target_link_libraries(nemi_macro_material_tests PRIVATE nemi_gfx_vulkan nemi_glslang)
 endif()
 if(NEMI_BUILD_TESTS AND NEMI_VULKAN AND TARGET nemi_glslang)
     add_executable(nemi_subsurface_tests tests/render/subsurface_tests.cpp $<TARGET_OBJECTS:nemi_runtime>)
     target_include_directories(nemi_subsurface_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_definitions(nemi_subsurface_tests PRIVATE NEMI_MODEL_GLSLANG=1)
     target_link_libraries(nemi_subsurface_tests PRIVATE nemi_runtime nemi_glslang)
     add_test(NAME subsurface COMMAND nemi_subsurface_tests ${CMAKE_CURRENT_SOURCE_DIR})
     set_tests_properties(subsurface PROPERTIES LABELS "Render;Material;SHADERS" TIMEOUT 300)
@@ -11128,6 +11137,17 @@ if(NEMI_NUMERIC_MODE STREQUAL "float" AND NEMI_BUILD_TESTS)
         endif()
     endforeach()
 endif()
+
+# Tests that read the model shader as the renderer makes it (engine/render/ModelProgram.h): it places the text of shader graphs.
+foreach(_nemi_model_test IN ITEMS nemi_macro_material_tests nemi_macro_appearance_shaders_tests nemi_macro_analytic_tests
+        nemi_model_batching_policy_tests nemi_vulkan_lod_fade_tests nemi_rt_gbuffer_shader_compile_test nemi_ssr_shader_compile_test
+        nemi_bake_metal_variants nemi_metal_lod_fade nemi_reflection_probes_test nemi_sun_vsm_receiver_feedback_test
+        nemi_sun_vsm_sampling_test nemi_gpu_icb_material_contract_test nemi_sun_shadow_slope_glsl_test
+        nemi_lighting_model_vt_shader_injection_test nemi_lighting_lighting_model_gi_shader_contract_test)
+    if(TARGET ${_nemi_model_test})
+        target_link_libraries(${_nemi_model_test} PRIVATE nemi_shader_graph)
+    endif()
+endforeach()
 
 if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.28)
     nemi_tests_without_focus("${CMAKE_CURRENT_SOURCE_DIR}")

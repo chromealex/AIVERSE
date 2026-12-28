@@ -4007,10 +4007,8 @@ kernel void cs_main(device const DrawArgs* generated [[buffer(0)]],
         const uint8_t macroMode=gpuIcbMacroShaderMode(shaderSource);
         const bool macroHeight=shaderSource.find("#define NEMI_MACRO_MDI_HEIGHT 1")!=std::string_view::npos;
         const bool fused=macroMode>=1&&macroMode<=4;
-        const bool macroU6=shaderSource.find("constant MacroAppearanceU& macroAppearance [[buffer(7)]]")!=std::string_view::npos;
-        if(macroMode==invalidGpuIcbMacroMode||macroU6!=fused||
-           macroHeight!=gpuIcbMacroUsesHeight(macroMode)||
-           (fused&&(shaderSource.find("[[depth(any)]]")!=std::string_view::npos)!=(macroMode>=2)))
+        if(macroMode==invalidGpuIcbMacroMode||macroShaderMode(shaderSource)!=macroMode||
+           macroHeight!=gpuIcbMacroUsesHeight(macroMode))
             return reject("invalid MACRO GPU ICB shader mode");
         if((nativeReceiver||fused)&&
            shaderSource.find("#define GPU_INSTANCE_BUFFER 1")==std::string_view::npos)

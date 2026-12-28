@@ -4,7 +4,7 @@
 #import <Metal/Metal.h>
 #include "engine/gfx/ColorSpace.h"
 #include "engine/render/GpuSceneDrawCommands.h"
-#include "engine/render/ModelShaders.h"
+#include "ModelVariants.h"
 #include <cstdio>
 #include <cmath>
 using namespace nemi::render;
@@ -25,18 +25,14 @@ static int probe(bool grouped) { @autoreleasepool {
     REQUIRE(compute);
     auto pipeline=[dev newComputePipelineStateWithFunction:[compute newFunctionWithName:@"cs_main"] error:&error];
     REQUIRE(pipeline);
-    std::string src=nemi::gfx::colorShaderPrefix(true,false)+
-        (grouped ? "#define NEMI_INST 4\n" : "")+"#define LODFADE 1\n#define NEMI_Q 2\n"+shaders::kModelMSL;
-    const auto start=src.find("uint2 lp=uint2(in.pos.xy)");
-    const auto end=src.find("#endif",start);
-    REQUIRE(start!=std::string::npos && end!=std::string::npos);
-    src+="\nfragment float4 probe(VOut in [[stage_in]]) {\n"+src.substr(start,end-start)+
-         "return float4(in.lod.y,1-in.lod.y,0,1); }\n";
+    ModelVariant variant;
+    variant.lodFade=true;variant.instances=grouped?4:1;
+    const std::string src=nemi::gfx::colorShaderPrefix(true,false)+nemi::test::lodProbe(nemi::test::chosen(variant).metal,true);
     auto lib=compile(src);
     REQUIRE(lib);
     auto desc=[MTLRenderPipelineDescriptor new];
     desc.vertexFunction=[lib newFunctionWithName:@"vs_main"];
-    desc.fragmentFunction=[lib newFunctionWithName:@"probe"];
+    desc.fragmentFunction=[lib newFunctionWithName:@"fs_main"];
     auto vd=[MTLVertexDescriptor new];
     const MTLVertexFormat formats[]={MTLVertexFormatFloat3,MTLVertexFormatFloat3,MTLVertexFormatFloat2,
                                      MTLVertexFormatFloat4,MTLVertexFormatUChar4Normalized};

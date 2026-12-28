@@ -3,11 +3,16 @@
 #include "FullBodyIK.h"
 #include "AnimationMotion.h"
 #include "AnimationController.h"
+#include "PoseCalls.h"
 #include <algorithm>
 #include <cmath>
+#include <exception>
 #include <functional>
+#include <limits>
 #include <stdexcept>
 
+// Graphs are in Fledge: engine/fledge/graph_settings.fdg reads them, graph.fdg has their clocks and transitions, pose.fdg their mixes. Here is
+// what goes through the nodes, since operations, traits and the parameters by name belong to the host.
 namespace nemi::render {
 // A node has at most one subgraph, motion search, or layer controller.
 // Exclusive ownership makes copies independent even several subgraphs deep.
@@ -55,55 +60,36 @@ std::unique_ptr<AnimationGraphInstance> AnimationGraphInstance::cloneForPreparat
 }
 
 namespace {
-[[noreturn]] void bad(const std::string& s) { throw std::runtime_error("animationGraph: " + s); }
-float number(const Json& j, float fallback) {
-    if (j.isNull()) return fallback;
-    if (!j.isNumber()) bad("expected a number");
-    const double n = j.toDouble();
-    if (!std::isfinite(n) || std::abs(n) > 1000000) bad("number outside finite range +/-1000000");
-    return float(n);
-}
-float3 vector(const Json& j) {
-    if (!j.isArray() || j.size() != 3) bad("expected [x,y,z]");
-    return {number(j[0],0), number(j[1],0), number(j[2],0)};
-}
-int ref(const std::map<std::string,int>& ids, const std::string& name, const char* what) {
-    auto i = ids.find(name);
-    if (i == ids.end()) bad(std::string("unknown ") + what + " '" + name + "'");
-    return i->second;
-}
+using Graph = AnimationGraph;
+static_assert(sizeof(Graph::Transition) == sizeof(GraphWay) && offsetof(Graph::Transition, count) == offsetof(GraphWay, count) &&
+              offsetof(Graph::Transition, after) == offsetof(GraphWay, after));
+static_assert(sizeof(Graph::Condition) == sizeof(GraphCondition) && offsetof(Graph::Condition, value) == offsetof(GraphCondition, value) &&
+              offsetof(Graph::Condition, test) == offsetof(GraphCondition, test_is));
+static_assert(sizeof(Graph::ClipStep) == sizeof(GraphClip) && offsetof(Graph::ClipStep, leader) == offsetof(GraphClip, leader) &&
+              offsetof(Graph::ClipStep, length) == offsetof(GraphClip, length) && offsetof(Graph::ClipStep, part) == offsetof(GraphClip, part) &&
+              offsetof(Graph::ClipStep, second) == offsetof(GraphClip, second));
+static_assert(int(Graph::Kind::Bind) == GraphKind_Bind && int(Graph::Kind::Additive) == GraphKind_Add && int(Graph::Kind::TwoBoneIK) == GraphKind_Reach &&
+              int(Graph::Kind::Native) == GraphKind_Own && int(Graph::Kind::Stack) == GraphKind_Stack && int(Graph::Kind::Subgraph) == GraphKind_Child &&
+              int(Graph::Kind::Rig) == GraphKind_Rig && int(Graph::Kind::MotionMatching) == GraphKind_Search && int(Graph::Kind::Controller) == GraphKind_Control);
+
 float value(const AnimationParameters& p, const std::string& name, float fallback) {
     auto i = p.values.find(name);
     return i == p.values.end() || !std::isfinite(i->second) ? fallback : i->second;
 }
-void blend(Pose& a, const Pose& b, float w, const std::vector<uint8_t>& mask = {}, bool morph = true) {
-    for (size_t i=0; i<a.size(); ++i) {
-        if (!mask.empty() && !mask[i]) continue;
-        auto& x=a[i]; const auto& y=b[i];
-        x.t=x.t+(y.t-x.t)*w; x.s=x.s+(y.s-x.s)*w; x.r=nlerp(x.r,y.r,w);
-        if(morph) for(int k=0;k<kMaxMorphTargets;++k) x.w[k]+=(y.w[k]-x.w[k])*w;
-    }
+
+// In a graph without shapes every pose has those of the bind pose, so only places, turns and sizes are worked on.
+fl_arr_f32 shapes(const Pose& pose, bool morph) { return morph ? numbers(pose) : fl_arr_f32{}; }
+
+void blend(Pose& a, const Pose& b, float w, const std::vector<uint8_t>& mask, bool morph) {
+    nemi_fdg_pose_blend(rows(a), shapes(a, morph), rows(b), shapes(b, morph), {}, {}, w, {const_cast<uint8_t*>(mask.data()), int64_t(mask.size())});
 }
-// Copy a pose; in a morph-free graph every internal pose already holds the
-// bind morph weights, so only translation/rotation/scale need copying.
+
 void assignPose(Pose& to, const Pose& from, bool morph) {
-    if (morph || to.size()!=from.size()) { to=from; return; }
-    for (size_t i=0; i<to.size(); ++i) { to[i].t=from[i].t; to[i].r=from[i].r; to[i].s=from[i].s; }
+    if (morph || to.size() != from.size()) to = from;
+    else nemi_fdg_pose_rest(rows(to), rows(from));
 }
-bool validPose(const Pose& p,size_t size){
-    if(p.size()!=size)return false;
-    for(const auto& n:p){for(float v:{n.t.x,n.t.y,n.t.z,n.r.x,n.r.y,n.r.z,n.r.w,n.s.x,n.s.y,n.s.z})if(!std::isfinite(v))return false;for(float v:n.w)if(!std::isfinite(v))return false;}
-    return true;
-}
-bool matches(const AnimationGraph::Condition& c, const AnimationParameters& p) {
-    float x=value(p,c.parameter,0);
-    if(c.op=="gt") return x>c.value;
-    if(c.op=="ge") return x>=c.value;
-    if(c.op=="lt") return x<c.value;
-    if(c.op=="le") return x<=c.value;
-    if(c.op=="ne") return x!=c.value;
-    return x==c.value;
-}
+
+bool validPose(const Pose& p, size_t size) { return p.size() == size && nemi_fdg_pose_finite(numbers(p)); }
 }
 bool AnimationParameters::set(const std::string& name,float v) {
     if(name.empty() || name.size()>128 || !std::isfinite(v) || std::abs(v)>1000000 || (!values.count(name)&&values.size()>=128)) return false;
@@ -114,201 +100,216 @@ bool AnimationParameters::set(const std::string& name,float3 v) {
        std::max({std::abs(v.x),std::abs(v.y),std::abs(v.z)})>1000000 || (!vectors.count(name)&&vectors.size()>=128)) return false;
     vectors[name]=v; return true;
 }
-class AnimationGraphCompiler {
-    using Kind = AnimationGraph::Kind;
+// Makes the graphs from the pieces that graph_settings.fdg gives. What throws in here must not go through Fledge: it is kept, and thrown again
+// after the call.
+struct GraphReader {
     using Node = AnimationGraph::Node;
-    using State = AnimationGraph::State;
-    using Condition = AnimationGraph::Condition;
-    using Transition = AnimationGraph::Transition;
-    using Notify = AnimationGraph::Notify;
-    using Trait = AnimationGraph::Trait;
-public:
-    static std::shared_ptr<const AnimationGraph> compile(const Model&,const Json&,const AnimationOperations&,const AnimationTraits&,const AnimationGraphs&);
-    static std::shared_ptr<const AnimationGraph> compileImpl(const Model&,const Json&,AnimationGraphCompiler&,int);
+    struct Open {
+        std::shared_ptr<AnimationGraph> graph;
+        const Json* settings;
+        Node next; // what is known already of the node that is read
+    };
+    const Model& model;
     const AnimationOperations& operations;
     const AnimationTraits& traits;
-    AnimationGraphs graphs;
-    std::vector<std::string> stack;
-    size_t nodes=0, frames=0;
+    std::map<std::string, const Json*> graphs;
+    std::vector<Open> open;
+    std::shared_ptr<const AnimationGraph> left; // that was read last
+    std::exception_ptr failure;
+
+    static GraphReader& of(void* x) { return *static_cast<GraphReader*>(x); }
+    AnimationGraph& graph() { return *open.back().graph; }
+    Node& next() { return open.back().next; }
+    AnimationGraph::State& state() { return graph().states_.back(); }
+    const Json& settings(int node) { return (*open.back().settings)["nodes"][size_t(node)]; }
+    void enter(const Json& settings) {
+        open.push_back({std::make_shared<AnimationGraph>(), &settings, {}});
+        graph().model_ = &model;
+    }
+    void leave();
+
+    template <class R, class F> R guarded(R stopped, F&& f) {
+        try {
+            return f();
+        } catch (...) {
+            failure = std::current_exception();
+            return stopped;
+        }
+    }
+    AnimationGraph::Trait& trait(int number) {
+        auto& list = next().traits;
+        if (list.size() <= size_t(number)) list.resize(size_t(number) + 1);
+        return list[size_t(number)];
+    }
+
+    static bool rig(void* x, int node, int number);
+    static int search(void* x, int node);
+    static bool controller(void* x, int node);
+    static int operation(void* x, int node, fl_str name);
+    static int implementation(void* x, int node, int number, fl_str name);
+    static void node(void* x, GraphNode from, fl_str id, fl_str parameter, fl_str target, fl_str pole);
+    static void condition(void* x, fl_str parameter, GraphTest test, float value);
+    static void initial(void* x, fl_str id, int output, bool first);
 };
-std::shared_ptr<const AnimationGraph> AnimationGraph::compile(const Model& m,const Json& j,const AnimationOperations& operations,const AnimationTraits& traits,const AnimationGraphs& graphs) {
-    return AnimationGraphCompiler::compile(m,j,operations,traits,graphs);
+
+bool GraphReader::rig(void* x, int node, int number) {
+    GraphReader& r = of(x);
+    return r.guarded(false, [&] {
+        const Json& own = r.settings(node);
+        auto made = AnimationRig::compile(r.model, (number < 0 ? own : own["traits"][size_t(number)])["units"], r.graph().defaults_);
+        (number < 0 ? r.next().rig : r.trait(number).rig) = std::move(made);
+        return true;
+    });
 }
-std::shared_ptr<const AnimationGraph> AnimationGraphCompiler::compile(const Model& m,const Json& j,const AnimationOperations& operations,const AnimationTraits& traits,const AnimationGraphs& graphs) {
-    AnimationGraphCompiler context{operations,traits,graphs,{},0,0};
-    if(j.has("graphs")&&!j["graphs"].isObject())bad("graphs must be an object");
-    for(const auto& [id,definition]:j["graphs"].members())context.graphs[id]=definition;
-    if(context.graphs.size()>64)bad("at most 64 graph definitions");
-    return AnimationGraphCompiler::compileImpl(m,j,context,0);
+
+int GraphReader::search(void* x, int node) {
+    GraphReader& r = of(x);
+    return r.guarded(-1, [&] {
+        r.next().motion = MotionDatabase::compile(r.model, r.settings(node)["database"], r.graph().defaults_);
+        return int(r.next().motion->frames.size());
+    });
 }
-std::shared_ptr<const AnimationGraph> AnimationGraphCompiler::compileImpl(const Model& m,const Json& j,AnimationGraphCompiler& context,int depth) {
-    if(depth>8)bad("nested graph depth exceeds 8");
-    const auto& operations=context.operations;
-    if(!j.isObject()) bad("expected object");
-    auto g=std::make_shared<AnimationGraph>(); g->model_=&m;
-    if(j.has("parameters")&&!j["parameters"].isObject()) bad("parameters must be an object");
-    for(auto& [key,v]:j["parameters"].members()) {
-        bool ok=v.isArray()?g->defaults_.set(key,vector(v)):g->defaults_.set(key,v.type()==Json::Type::Bool?float(v.boolean()):number(v,0));
-        if(!ok) bad("invalid parameter '"+key+"'");
-    }
-    auto scalar=[&](const std::string& name){ if(!name.empty()&&!g->defaults_.values.count(name)) bad("undeclared scalar parameter '"+name+"'"); };
-    auto vec=[&](const std::string& name){ if(!g->defaults_.vectors.count(name)) bad("undeclared vector parameter '"+name+"'"); };
-    std::map<std::string,int> ids;
-    if(!j["nodes"].isArray()||j["nodes"].size()==0||j["nodes"].size()>128) bad("nodes must contain 1..128 entries");
-    context.nodes+=j["nodes"].size(); if(context.nodes>512)bad("expanded graph exceeds 512 nodes");
-    for(const auto& v:j["nodes"].items()) {
-        Node n; n.id=v.getStr("id");
-        if(n.id.empty()||ids.count(n.id)) bad("empty or duplicate node id '"+n.id+"'");
-        std::string kind=v.getStr("kind");
-        if(kind=="bind") n.kind=Kind::Bind;
-        else if(kind=="clip") {
-            n.kind=Kind::Clip; n.clip=m.findClip(v.getStr("clip"));
-            if(n.clip<0) bad("node '"+n.id+"': unknown clip '"+v.getStr("clip")+"'");
-            n.speed=number(v["speed"],1); n.loop=v.getBool("loop",true);
-            if(n.speed<0) bad("negative clip speed");
-            if(v.has("notifies")) {
-                if(!v["notifies"].isArray() || v["notifies"].size()>256)
-                    bad("clip notifies must be an array of up to 256 keys");
-                for(const auto& key:v["notifies"].items()) {
-                    const float time=number(key["time"],-1.f);
-                    const std::string name=key.getStr("name");
-                    const float duration=m.clips[size_t(n.clip)].duration;
-                    if(!key.isObject() || name.empty() || name.size()>128 ||
-                       time<0 || time>duration || (n.loop && time>=duration))
-                        bad("invalid clip notify time/name");
-                    n.notifies.push_back({time,name});
-                }
-            }
-        } else if(kind=="blend"||kind=="additive") {
-            n.kind=kind=="blend"?Kind::Blend:Kind::Additive;
-            n.a=ref(ids,v.getStr("a"),"earlier input node"); n.b=ref(ids,v.getStr("b"),"earlier input node");
-            n.sync=v.getBool("sync",false);
-            if(n.sync) {
-                if(n.kind!=Kind::Blend||n.a==n.b) bad("node '"+n.id+"': sync requires a blend of two different clips");
-                for(int input:{n.a,n.b}) {
-                    const auto& clip=g->nodes_[size_t(input)];
-                    if(clip.kind!=Kind::Clip||!clip.loop||!(m.clips[size_t(clip.clip)].duration>0.f))
-                        bad("node '"+n.id+"': sync inputs must be looping clips with a positive duration");
-                    for(const auto& other:g->nodes_)
-                        if(other.sync&&(other.a==input||other.b==input))
-                            bad("node '"+n.id+"': clip '"+clip.id+"' already belongs to another sync blend");
-                }
-            }
-        } else if(kind=="twoBoneIK") {
-            n.kind=Kind::TwoBoneIK; n.a=ref(ids,v.getStr("input"),"earlier input node");
-            n.hip=m.findNode(v.getStr("hip")); n.knee=m.findNode(v.getStr("knee")); n.foot=m.findNode(v.getStr("foot"));
-            if(n.hip<0||n.knee<0||n.foot<0||n.hip==n.knee||n.knee==n.foot||n.hip==n.foot ||
-               m.nodes[size_t(n.knee)].parent!=n.hip||m.nodes[size_t(n.foot)].parent!=n.knee) bad("node '"+n.id+"': IK requires a direct hip/knee/foot chain");
-            n.target=v.getStr("target"); n.pole=v.getStr("pole"); vec(n.target); vec(n.pole);
-        } else if(kind=="stack"||kind=="rig") {
-            n.kind=kind=="stack"?Kind::Stack:Kind::Rig;
-            n.a=ref(ids,v.getStr("input"),"earlier input node");
-            if(kind=="rig")n.rig=AnimationRig::compile(m,v["units"],g->defaults_);
-        } else if(kind=="motionMatching") {
-            n.kind=Kind::MotionMatching;n.motion=MotionDatabase::compile(m,v["database"],g->defaults_);
-            context.frames+=n.motion->frames.size();if(context.frames>16384)bad("expanded graph exceeds 16384 motion frames");
-        } else if(kind=="controller") {
-            n.kind=Kind::Controller;n.controller=AnimationController::compile(m,v["controller"],g->defaults_);
-        } else if(kind=="subgraph") {
-            n.kind=Kind::Subgraph;auto name=v.getStr("graph");auto it=context.graphs.find(name);
-            if(it==context.graphs.end())bad("unknown subgraph '"+name+"'");
-            if(std::find(context.stack.begin(),context.stack.end(),name)!=context.stack.end())bad("recursive subgraph '"+name+"'");
-            context.stack.push_back(name);n.subgraph=compileImpl(m,it->second,context,depth+1);context.stack.pop_back();
-            if(v.has("bindings")&&!v["bindings"].isObject())bad("bindings must be an object");
-            for(const auto& [child,parent]:v["bindings"].members()){
-                if(!parent.isString())bad("binding must name a parent parameter");
-                if(n.subgraph->defaults().values.count(child))scalar(parent.str());
-                else if(n.subgraph->defaults().vectors.count(child))vec(parent.str());
-                else bad("unknown child parameter '"+child+"'");
-                if (parent.str().empty())
-                  bad("empty parent parameter");
-                n.bindings[child] = parent.str();
-            }
-        } else if(kind=="native") {
-            n.kind=Kind::Native; n.a=ref(ids,v.getStr("input"),"earlier input node");
-            auto it=operations.find(v.getStr("operation"));
-            if(it==operations.end()||!it->second||!it->second->evaluate||it->second->stateFloats>256) bad("unknown or invalid native operation");
-            n.operation=it->second; n.config=v["config"];
-            if(n.operation->validate) n.operation->validate(m,n.config);
-        } else bad("unknown node kind '"+kind+"'");
-        if(v.has("traits")) {
-            if(n.kind!=Kind::Stack||!v["traits"].isArray()||v["traits"].size()>16)bad("traits require a stack node with at most 16 entries");
-            for(const auto& item:v["traits"].items()) {
-                Trait trait;trait.config=item["config"];
-                if(item.getStr("kind")=="rig")trait.rig=AnimationRig::compile(m,item["units"],g->defaults_);
-                else {
-                    auto ti=context.traits.find(item.getStr("trait"));
-                    if(ti==context.traits.end()||!ti->second||ti->second->stateFloats>256)bad("unknown/invalid trait");
-                    trait.implementation=ti->second;
-                    if(ti->second->validate)ti->second->validate(m,trait.config);
-                }
-                n.traits.push_back(std::move(trait));
-            }
-        }
-        n.weight=number(v["weight"],1); if(n.weight<0||n.weight>1) bad("weight must be 0..1");
-        n.parameter=v.getStr("parameter"); scalar(n.parameter);
-        if(v.has("mask")) {
-            int root=m.findNode(v.getStr("mask")); if(root<0) bad("unknown mask root '"+v.getStr("mask")+"'");
-            n.mask=subtreeMask(m,root);
-        }
-        ids[n.id]=int(g->nodes_.size()); g->nodes_.push_back(std::move(n));
-    }
-    std::map<std::string,int> states;
-    if(!j.has("states")) {
-        State s; s.id="default"; s.output=ref(ids,j.getStr("output"),"output node"); g->states_.push_back(s);
-    } else {
-        if(!j["states"].isArray()||j["states"].size()==0||j["states"].size()>64) bad("states must contain 1..64 entries");
-        for(const auto& v:j["states"].items()) {
-            State s; s.id=v.getStr("id"); s.output=ref(ids,v.getStr("output"),"output node");
-            if(s.id.empty()||states.count(s.id)) bad("empty or duplicate state id");
-            states[s.id]=int(g->states_.size()); g->states_.push_back(s);
-        }
-        g->initial_=ref(states,j.getStr("initial",g->states_[0].id),"initial state");
-        for(size_t i=0;i<g->states_.size();++i) {
-            const Json& ts=j["states"][i]["transitions"];
-            if(!ts.isNull()&&(!ts.isArray()||ts.size()>64)) bad("transitions must be an array of at most 64 entries");
-            for(const auto& v:ts.items()) {
-                Transition t; t.to=ref(states,v.getStr("to"),"destination state");
-                t.fade=number(v["fade"],.2f); t.after=number(v["after"],0);
-                if(t.fade<0||t.after<0) bad("negative transition time");
-                if((!v["when"].isArray()&&!(v["when"].isObject()&&v["when"].size()==0))||v["when"].size()>32) bad("transition when must be an array of at most 32 conditions");
-                for(const auto& c:v["when"].items()) {
-                    Condition condition{c.getStr("parameter"),c.getStr("op","eq"),number(c["value"],1)};
-                    if(condition.parameter.empty()) bad("empty condition parameter");
-                    scalar(condition.parameter);
-                    if(condition.op!="eq"&&condition.op!="ne"&&condition.op!="gt"&&condition.op!="ge"&&condition.op!="lt"&&condition.op!="le") bad("unknown comparison '"+condition.op+"'");
-                    t.conditions.push_back(condition);
-                }
-                g->states_[i].transitions.push_back(t);
-            }
-        }
-    }
-    g->morphFree_=true;
-    for(const auto& clip:m.clips) for(const auto& ch:clip.channels) if(ch.path==AnimChannel::Weights) g->morphFree_=false;
-    for(const auto& n:g->nodes_) {
-        if(n.operation || n.controller || (n.subgraph && !n.subgraph->morphFree())) g->morphFree_=false;
-        for(const auto& t:n.traits) if(t.implementation) g->morphFree_=false;
-    }
-    // Compile one linear evaluation program per state, sharing each DAG node once.
-    for(auto& state:g->states_) {
-        std::vector<uint8_t> needed(g->nodes_.size()); needed[size_t(state.output)]=1;
-        for(int i=state.output;i>=0;--i) if(needed[size_t(i)]) {
-            const auto& n=g->nodes_[size_t(i)];
-            if(n.a>=0) needed[size_t(n.a)]=1;
-            if(n.b>=0) needed[size_t(n.b)]=1;
-        }
-        for(size_t i=0;i<needed.size();++i) if(needed[i]) state.program.push_back(int(i));
-    }
-    auto contacts = [](const auto& rig) {
-        if (rig) for (const auto& unit : rig->units())
-            if (unit.locomotion || (unit.fullBody && unit.fullBody->contacts())) return true;
-        return false;
+
+bool GraphReader::controller(void* x, int node) {
+    GraphReader& r = of(x);
+    return r.guarded(false, [&] {
+        r.next().controller = AnimationController::compile(r.model, r.settings(node)["controller"], r.graph().defaults_);
+        return true;
+    });
+}
+
+int GraphReader::operation(void* x, int node, fl_str name) {
+    GraphReader& r = of(x);
+    return r.guarded(2, [&] {
+        const auto i = r.operations.find(text(name));
+        if (i == r.operations.end() || !i->second || !i->second->evaluate || i->second->stateFloats > 256) return 1;
+        r.next().operation = i->second;
+        r.next().config = r.settings(node)["config"];
+        if (i->second->validate) i->second->validate(r.model, r.next().config);
+        return 0;
+    });
+}
+
+int GraphReader::implementation(void* x, int node, int number, fl_str name) {
+    GraphReader& r = of(x);
+    return r.guarded(2, [&] {
+        const auto i = r.traits.find(text(name));
+        if (i == r.traits.end() || !i->second || i->second->stateFloats > 256) return 1;
+        AnimationGraph::Trait& trait = r.trait(number);
+        trait.implementation = i->second;
+        trait.config = r.settings(node)["traits"][size_t(number)]["config"];
+        if (i->second->validate) i->second->validate(r.model, trait.config);
+        return 0;
+    });
+}
+
+void GraphReader::node(void* x, GraphNode from, fl_str id, fl_str parameter, fl_str target, fl_str pole) {
+    GraphReader& r = of(x);
+    Node& n = r.next();
+    n.kind = AnimationGraph::Kind(from.kind);
+    n.id = text(id);
+    n.parameter = text(parameter);
+    n.target = text(target);
+    n.pole = text(pole);
+    n.a = from.a; n.b = from.b; n.clip = from.clip;
+    n.hip = from.hip; n.knee = from.knee; n.foot = from.foot;
+    n.weight = from.weight; n.speed = from.speed;
+    n.loop = from.loop; n.sync = from.sync;
+    if (from.mask >= 0) n.mask = subtreeMask(r.model, from.mask);
+    if (n.kind == AnimationGraph::Kind::Subgraph) n.subgraph = std::move(r.left);
+    AnimationGraph::ClipStep& step = r.graph().clipSteps_.emplace_back();
+    step.node = int(r.graph().nodes_.size());
+    step.first = int(r.graph().noteTimes_.size());
+    step.loop = n.loop;
+    if (n.clip >= 0) step.length = r.model.clips[size_t(n.clip)].duration;
+    r.graph().nodes_.push_back(std::move(n));
+    n = {};
+}
+
+void GraphReader::initial(void* x, fl_str id, int output, bool first) {
+    AnimationGraph& g = of(x).graph();
+    if (first) g.initial_ = int(g.states_.size());
+    AnimationGraph::State& s = g.states_.emplace_back();
+    s.id = text(id);
+    s.output = output;
+}
+
+void GraphReader::condition(void* x, fl_str parameter, GraphTest test, float value) {
+    AnimationGraph::State& s = of(x).state();
+    const std::string name = text(parameter);
+    const size_t at = size_t(std::find(s.parameters.begin(), s.parameters.end(), name) - s.parameters.begin());
+    if (at == s.parameters.size()) s.parameters.push_back(name);
+    s.conditions.push_back({int(at), value, test});
+    ++s.transitions.back().count;
+}
+
+void GraphReader::leave() {
+    AnimationGraph& g = graph();
+    const auto contacts = [](const auto& rig) {
+        return rig && std::any_of(rig->units().begin(), rig->units().end(),
+                                  [](const auto& unit) { return unit.locomotion || (unit.fullBody && unit.fullBody->contacts()); });
     };
-    for (const auto& node : g->nodes_) {
-        if ((node.subgraph && node.subgraph->hasContacts()) || contacts(node.rig)) g->contacts_ = true;
-        for (const auto& trait : node.traits) if (contacts(trait.rig)) g->contacts_ = true;
+    g.morphFree_ = true;
+    for (const auto& clip : model.clips)
+        for (const auto& ch : clip.channels) g.morphFree_ = g.morphFree_ && ch.path != AnimChannel::Weights;
+    for (const Node& n : g.nodes_) {
+        if (n.operation || n.controller || (n.subgraph && !n.subgraph->morphFree())) g.morphFree_ = false;
+        if ((n.subgraph && n.subgraph->hasContacts()) || contacts(n.rig)) g.contacts_ = true;
+        for (const auto& t : n.traits) {
+            if (t.implementation) g.morphFree_ = false;
+            if (contacts(t.rig)) g.contacts_ = true;
+        }
     }
-    return g;
+    left = std::move(open.back().graph);
+    open.pop_back();
+}
+
+std::shared_ptr<const AnimationGraph> AnimationGraph::compile(const Model& m, const Json& j, const AnimationOperations& operations,
+                                                              const AnimationTraits& traits, const AnimationGraphs& graphs) {
+    GraphReader r{m, operations, traits, {}, {}, {}, {}};
+    Json more = Json::object();
+    for (const auto& [id, definition] : graphs) {
+        more.set(id, definition);
+        r.graphs[id] = &definition;
+    }
+    for (const auto& [id, definition] : j["graphs"].members()) r.graphs[id] = &definition;
+    r.enter(j);
+    std::vector<int> parents;
+    for (const auto& n : m.nodes) parents.push_back(n.parent);
+    const std::string settings = j.dump(-1), others = more.dump(-1);
+    const ThreadMemory memory;
+    const int refused = nemi_fdg_graph_read(
+        given(settings), given(others), {[](void* x, fl_str name) { return GraphReader::of(x).model.findNode(text(name)); }, &r},
+        {[](void* x, fl_str name) { return GraphReader::of(x).model.findClip(text(name)); }, &r},
+        {[](void* x, int clip) { return GraphReader::of(x).model.clips[size_t(clip)].duration; }, &r}, whole(parents),
+        {[](void* x, fl_str name, float v) { return GraphReader::of(x).graph().defaults_.set(text(name), v); }, &r},
+        {[](void* x, fl_str name, vec3 v) { return GraphReader::of(x).graph().defaults_.set(text(name), float3{v.x, v.y, v.z}); }, &r},
+        {[](void* x, fl_str name) { return GraphReader::of(x).graph().defaults_.values.count(text(name)) != 0; }, &r},
+        {[](void* x, fl_str name) { return GraphReader::of(x).graph().defaults_.vectors.count(text(name)) != 0; }, &r},
+        {[](void* x, fl_str name) {
+             const AnimationParameters& of = GraphReader::of(x).left->defaults();
+             return of.values.count(text(name)) ? 1 : of.vectors.count(text(name)) ? 2 : 0;
+         }, &r},
+        {GraphReader::rig, &r}, {GraphReader::search, &r}, {GraphReader::controller, &r}, {GraphReader::operation, &r}, {GraphReader::implementation, &r},
+        {[](void* x, fl_str name) { GraphReader::of(x).enter(*GraphReader::of(x).graphs.at(text(name))); }, &r},
+        {[](void* x) { GraphReader::of(x).leave(); }, &r}, {GraphReader::node, &r},
+        {[](void* x, float time, fl_str name) {
+             AnimationGraph& g = GraphReader::of(x).graph();
+             g.nodes_.back().notifies.push_back(text(name));
+             g.noteTimes_.push_back(time);
+             ++g.clipSteps_.back().count;
+         }, &r},
+        {[](void* x, fl_str child, fl_str own) { GraphReader::of(x).graph().nodes_.back().bindings[text(child)] = text(own); }, &r},
+        {GraphReader::initial, &r}, {[](void* x, int node) { GraphReader::of(x).state().program.push_back(node); }, &r},
+        {[](void* x, int to, float fade, float after) {
+             State& s = GraphReader::of(x).state();
+             s.transitions.push_back({to, int(s.conditions.size()), 0, fade, after});
+         }, &r},
+        {GraphReader::condition, &r});
+    if (r.failure) std::rethrow_exception(r.failure);
+    if (refused) throw std::runtime_error(nemi_fdg_error());
+    r.leave();
+    return r.left;
 }
 void AnimationGraphInstance::reset(AnimationGraphPlayback& playback, std::shared_ptr<const AnimationGraph> g) {
     playback.executionProfile_.reset();
@@ -325,8 +326,6 @@ void AnimationGraphInstance::reset(AnimationGraphPlayback& playback, std::shared
     playback.nativeState_.clear();
     playback.world_.clear();
     playback.clocks_.clear();
-    playback.unwrappedClocks_.clear();
-    playback.clipStarted_.clear();
     playback.notifies_.clear();
     playback.nodes_.clear();
     if (!playback.graph_)
@@ -337,11 +336,9 @@ void AnimationGraphInstance::reset(AnimationGraphPlayback& playback, std::shared
     playback.poses_.resize(playback.graph_->nodes().size(), playback.bind_);
     playback.nativeState_.resize(playback.poses_.size());
     playback.clocks_.resize(playback.poses_.size());
-    playback.unwrappedClocks_.resize(playback.poses_.size());
-    playback.clipStarted_.assign(playback.poses_.size(), 1);
     playback.last_ = playback.bind_;
-    playback.syncRate_.assign(playback.poses_.size(), -1.);
-    playback.syncLeader_.assign(playback.poses_.size(), -1);
+    playback.clipSteps_ = playback.graph_->clipSteps();
+    playback.pending_.clear();
     for (size_t i = 0; i < playback.poses_.size(); ++i)
         if (playback.graph_->nodes()[i].operation)
             playback.nativeState_[i].resize(playback.graph_->nodes()[i].operation->stateFloats);
@@ -520,7 +517,7 @@ AnimationGraphInstance::snapshotPreviewClocks(const AnimationGraphPlayback& play
         if (n.kind != AnimationGraph::Kind::Clip) continue;
         if (n.clip < 0 || size_t(n.clip) >= model->clips.size()) return std::nullopt;
         const auto& clip = model->clips[size_t(n.clip)];
-        const double clock = playback.clocks_[i], duration = double(clip.duration);
+        const double clock = playback.clocks_[i].time, duration = double(clip.duration);
         if (!std::isfinite(clock) || !std::isfinite(duration) || duration < 0 ||
             clock < 0 || clock > duration + 1e-4) return std::nullopt;
         snapshot.clips.push_back({n.id, clip.name, duration, clock, n.loop});
@@ -558,7 +555,7 @@ bool AnimationGraphInstance::restorePreviewClocks(AnimationGraphPlayback& playba
     size_t clipIndex = 0;
     for (size_t i = 0; i < playback.graph_->nodes().size(); ++i)
         if (playback.graph_->nodes()[i].kind == AnimationGraph::Kind::Clip)
-            playback.clocks_[i] = snapshot.clips[clipIndex++].clock;
+            playback.clocks_[i].time = snapshot.clips[clipIndex++].clock;
     return true;
 }
 AnimationGraphInstance::PlaybackSnapshot
@@ -574,9 +571,9 @@ AnimationGraphInstance::snapshotPlayback(const AnimationGraphPlayback& playback)
            size_t(node.clip)>=playback.graph_->model()->clips.size())continue;
         const auto& clip=playback.graph_->model()->clips[size_t(node.clip)];
         if(!(clip.duration>0.f) || !std::isfinite(clip.duration) ||
-           !std::isfinite(playback.clocks_[i]))continue;
+           !std::isfinite(playback.clocks_[i].time))continue;
         out.clips.push_back({node.id,clip.name,
-            std::clamp(float(playback.clocks_[i]/double(clip.duration)),0.f,1.f),
+            std::clamp(float(playback.clocks_[i].time/double(clip.duration)),0.f,1.f),
             node.loop});
     }
     return out;
@@ -621,11 +618,8 @@ bool AnimationGraphInstance::restorePlayback(AnimationGraphPlayback& playback, c
     playback.time_=std::clamp(snapshot.stateTime,0.f,1000000.f);
     playback.fadeTime_=playback.fadeDuration_=0.f;
     playback.notifies_.clear();
-    for(const auto& [i,seconds]:matched) {
-        playback.clocks_[i]=seconds;
-        playback.unwrappedClocks_[i]=seconds;
-        playback.clipStarted_[i]=0; // do not synthesize time-zero notify on reload
-    }
+    for(const auto& [i,seconds]:matched)
+        playback.clocks_[i]={seconds,seconds,false}; // do not synthesize time-zero notify on reload
     return true;
 }
 bool AnimationGraphInstance::rebindPlayback(AnimationGraphPlayback& playback,
@@ -643,7 +637,7 @@ std::optional<float> AnimationGraphInstance::clipTime(const AnimationGraphPlayba
     for(size_t i=0;i<playback.graph_->nodes().size();++i)
         if(playback.graph_->nodes()[i].id==node &&
            playback.graph_->nodes()[i].kind==AnimationGraph::Kind::Clip)
-            return float(playback.clocks_[i]);
+            return float(playback.clocks_[i].time);
     return std::nullopt;
 }
 bool AnimationGraphInstance::seekClipNode(AnimationGraphPlayback& playback, const std::string& node,float seconds) {
@@ -653,11 +647,9 @@ bool AnimationGraphInstance::seekClipNode(AnimationGraphPlayback& playback, cons
         if(n.id!=node || n.kind!=AnimationGraph::Kind::Clip)continue;
         const float duration=playback.graph_->model()->clips[size_t(n.clip)].duration;
         if(duration<=0.f)return false;
-        const double time=n.loop?std::fmod(double(seconds),double(duration)):
+        const double time=n.loop?nemi_fdg_graph_in_round(double(seconds),duration):
             std::min(double(seconds),double(duration));
-        playback.unwrappedClocks_[i]=time;
-        playback.clocks_[i]=time;
-        playback.clipStarted_[i]=0; // never generate phantom time-zero notifies
+        playback.clocks_[i]={time,time,false}; // never generate phantom time-zero notifies
         return true;
     }
     return false;
@@ -700,41 +692,73 @@ Json AnimationGraphInstance::executionProfileReport(const AnimationGraphPlayback
     r.set("note",Json::string("Inclusive CPU wall-clock scopes. Subgraphs/rigs are included in parent node time; sync, transition and final pose work outside scopes is not fully attributed. Trace stores only the latest explicitly begun interval; instrumentation overhead is included."));
     return r;
 }
+void AnimationGraphInstance::stepClips(AnimationGraphPlayback& playback, float dt) {
+    auto& steps = playback.pending_;
+    if (steps.empty()) return;
+    constexpr size_t kNotifyLimit = 1024;
+    GraphTold told[kNotifyLimit];
+    const size_t before = playback.notifies_.size();
+    const int count = nemi_fdg_graph_go_on(items(std::span(steps)), items(std::span(playback.clocks_)), view(playback.graph_->noteTimes()), dt,
+                                           {told, int64_t(before < kNotifyLimit ? kNotifyLimit - before : 0)});
+    for (int i = 0; i < count; ++i) {
+        const AnimationGraph::Node& n = playback.graph_->nodes()[size_t(steps[size_t(told[i].clip)].node)];
+        playback.notifies_.push_back({n.id, n.notifies[size_t(told[i].note)], told[i].part, told[i].round});
+    }
+    if (playback.notifies_.size() >= kNotifyLimit &&
+        std::any_of(steps.begin(), steps.end(), [](const auto& s) { return s.count > 0 && s.length > 0; })) {
+        playback.healthy_ = false;
+        playback.error_ = "animation notify budget exceeded";
+    }
+    steps.clear();
+}
 void AnimationGraphInstance::update(AnimationGraphPlayback& playback, float dt) {
     playback.notifies_.clear();
     if (!playback.graph_ || !std::isfinite(dt) || dt < 0)
         return;
+    const SmallMemory memory;
     dt = std::min(dt, 1.f); // bound work and clocks after a suspended host resumes
     playback.time_ = std::min(playback.time_ + dt, 1000000.f);
     playback.fadeTime_ += dt;
     // Sync groups: a synced blend drives both clips at the weight-blended
     // cycle rate; the later clip follows the earlier clip's normalized phase.
-    std::fill(playback.syncRate_.begin(), playback.syncRate_.end(), -1.);
-    std::fill(playback.syncLeader_.begin(), playback.syncLeader_.end(), -1);
-    for (int instruction : playback.graph_->states()[size_t(playback.state_)].program) {
+    const auto& program = playback.graph_->states()[size_t(playback.state_)].program;
+    for (int instruction : program) {
         const auto& n = playback.graph_->nodes()[size_t(instruction)];
+        if (n.kind == AnimationGraph::Kind::Clip) {
+            playback.clipSteps_[size_t(instruction)].pair = false;
+            playback.clipSteps_[size_t(instruction)].leader = -1;
+        }
         if (!n.sync)
             continue;
         graph_profile::Scope timing(playback.executionProfile_ ? &*playback.executionProfile_ : nullptr,
                                     size_t(instruction), graph_profile::Phase::Sync);
-        const auto& a = playback.graph_->nodes()[size_t(n.a)];
-        const auto& b = playback.graph_->nodes()[size_t(n.b)];
-        const double da = playback.graph_->model()->clips[size_t(a.clip)].duration,
-                     db = playback.graph_->model()->clips[size_t(b.clip)].duration;
-        const double ra = std::clamp(value(playback.parameters_, a.parameter, a.speed), 0.f, 1000000.f) / da;
-        const double rb = std::clamp(value(playback.parameters_, b.parameter, b.speed), 0.f, 1000000.f) / db;
-        const double w = std::clamp(value(playback.parameters_, n.parameter, n.weight), 0.f, 1.f);
-        const double cycles =
-            ra > 0 && rb > 0 ? 1. / ((1. - w) / ra + w / rb) : (1. - w) * ra + w * rb; // blended cycle duration
-        playback.syncRate_[size_t(n.a)] = cycles * da;
-        playback.syncRate_[size_t(n.b)] = cycles * db;
-        playback.syncLeader_[size_t(std::max(n.a, n.b))] = std::min(n.a, n.b);
+        const float part = value(playback.parameters_, n.parameter, n.weight);
+        const auto pair = [&](int own, int other, bool second) {
+            const auto& of = playback.graph_->nodes()[size_t(own)];
+            auto& step = playback.clipSteps_[size_t(own)];
+            step.pair = true;
+            step.second = second;
+            step.part = part;
+            step.speed = playback.clipSteps_[size_t(other)].otherSpeed = value(playback.parameters_, of.parameter, of.speed);
+            step.otherLength = playback.clipSteps_[size_t(other)].length;
+            if (own > other) step.leader = other;
+        };
+        pair(n.a, n.b, false);
+        pair(n.b, n.a, true);
     }
-    for (int instruction : playback.graph_->states()[size_t(playback.state_)].program) {
+    for (int instruction : program) {
         const size_t i = size_t(instruction);
         const auto& n = playback.graph_->nodes()[i];
         graph_profile::Scope timing(playback.executionProfile_ ? &*playback.executionProfile_ : nullptr, i,
                                     graph_profile::Phase::Update);
+        if (n.kind == AnimationGraph::Kind::Clip) {
+            auto& step = playback.clipSteps_[i];
+            if (!step.pair) step.speed = value(playback.parameters_, n.parameter, n.speed);
+            playback.pending_.push_back(step);
+            if (playback.executionProfile_) stepClips(playback, dt);
+            continue;
+        }
+        if (n.subgraph || !n.traits.empty()) stepClips(playback, dt); // what those tell or refuse comes after what the clips before them do
         if (playback.nodes_[i].rig)
             playback.nodes_[i].rig->pendingTime = std::min(.1f, playback.nodes_[i].rig->pendingTime + dt);
         for (auto& t : playback.nodes_[i].traits)
@@ -770,78 +794,28 @@ void AnimationGraphInstance::update(AnimationGraphPlayback& playback, float dt) 
                 !op->postUpdate(n.traits[t].config, playback.parameters_, dt, st.data))
                 traitFailure(playback, i, t);
         }
-        if (n.kind != AnimationGraph::Kind::Clip)
-            continue;
-        const float duration = playback.graph_->model()->clips[size_t(n.clip)].duration;
-        const double prev = playback.unwrappedClocks_[i];
-        double advance =
-            playback.syncRate_[i] >= 0.
-                ? double(dt) * playback.syncRate_[i]
-                : double(dt) * std::clamp(value(playback.parameters_, n.parameter, n.speed), 0.f, 1000000.f);
-        if (const int leader = playback.syncLeader_[i]; leader >= 0) {
-            const double leaderDuration =
-                playback.graph_->model()->clips[size_t(playback.graph_->nodes()[size_t(leader)].clip)].duration;
-            advance = playback.unwrappedClocks_[size_t(leader)] / leaderDuration * double(duration) - prev;
-        }
-        const double next = prev + advance;
-        if (duration > 0.f && !n.notifies.empty()) {
-            constexpr size_t kNotifyLimit = 1024;
-            for (const auto& key : n.notifies) {
-                if (playback.notifies_.size() >= kNotifyLimit)
-                    break;
-                const double before = prev - (playback.clipStarted_[i] ? 1.e-9 : 0.);
-                const double until = n.loop ? next : std::min(next, double(duration));
-                const auto emit = [&](double at, int64_t cycle) {
-                    if (playback.notifies_.size() >= kNotifyLimit)
-                        return;
-                    const float phase = advance > 0 ? float(std::clamp((at - prev) / advance, 0., 1.)) : 0.f;
-                    playback.notifies_.push_back({n.id, key.name, phase, cycle});
-                };
-                if (n.loop) {
-                    const int64_t first =
-                        std::max<int64_t>(0, int64_t(std::floor((before - double(key.time)) / duration)) + 1);
-                    const int64_t last = int64_t(std::floor((until - double(key.time)) / duration));
-                    for (int64_t cycle = first; cycle <= last && playback.notifies_.size() < kNotifyLimit; ++cycle) {
-                        const double at = double(key.time) + double(cycle) * duration;
-                        if (at > before && at <= until)
-                            emit(at, cycle);
-                    }
-                } else if (key.time > before && key.time <= until) {
-                    emit(key.time, 0);
-                }
-            }
-            if (playback.notifies_.size() >= kNotifyLimit) {
-                playback.healthy_ = false;
-                playback.error_ = "animation notify budget exceeded";
-            }
-        }
-        playback.clipStarted_[i] = 0;
-        playback.unwrappedClocks_[i] = n.loop ? next : std::min(next, double(duration));
-        playback.clocks_[i] = duration > 0 ? (n.loop ? std::fmod(playback.unwrappedClocks_[i], double(duration))
-                                                     : playback.unwrappedClocks_[i])
-                                           : 0;
     }
+    stepClips(playback, dt);
     std::stable_sort(
         playback.notifies_.begin(), playback.notifies_.end(),
         [](const AnimationGraphNotify& a, const AnimationGraphNotify& b) { return a.framePhase < b.framePhase; });
-    for (const auto& t : playback.graph_->states()[size_t(playback.state_)].transitions) {
-        if (playback.time_ < t.after || !std::all_of(
-                                            t.conditions.begin(), t.conditions.end(),
-                                            [&](const auto& c) { return matches(c, playback.parameters_); }))
-            continue;
+    const auto& state = playback.graph_->states()[size_t(playback.state_)];
+    if (state.transitions.empty()) return;
+    playback.values_.clear();
+    for (const std::string& name : state.parameters) playback.values_.push_back(value(playback.parameters_, name, 0));
+    const int way = nemi_fdg_graph_open_way(items(std::span(state.transitions)), items(std::span(state.conditions)), view(playback.values_), playback.time_);
+    if (way >= 0) {
+        const auto& t = state.transitions[size_t(way)];
         evaluate(playback, playback.last_);
         playback.source_ = playback.last_;
         playback.state_ = t.to;
         playback.time_ = 0;
         playback.fadeTime_ = 0;
         playback.fadeDuration_ = t.fade;
-        std::fill(playback.clocks_.begin(), playback.clocks_.end(), 0);
-        std::fill(playback.unwrappedClocks_.begin(), playback.unwrappedClocks_.end(), 0);
-        std::fill(playback.clipStarted_.begin(), playback.clipStarted_.end(), 1);
+        std::fill(playback.clocks_.begin(), playback.clocks_.end(), AnimationGraphPlayback::Clock{});
         for (auto& storage : playback.nativeState_)
             std::fill(storage.begin(), storage.end(), 0);
         resetNodes(playback);
-        break;
     }
 }
 void AnimationGraphInstance::evaluateCurrent(AnimationGraphPlayback& playback, Pose& result) {
@@ -873,8 +847,7 @@ void AnimationGraphInstance::evaluateCurrent(AnimationGraphPlayback& playback, P
         else if (n.kind == AnimationGraph::Kind::Clip) {
             assignPose(p, playback.bind_, morph);
             const auto& clip = model.clips[size_t(n.clip)];
-            double t = playback.clocks_[i];
-            sampleClip(clip, float(t), p);
+            sampleClip(clip, float(playback.clocks_[i].time), p);
         } else {
             assignPose(p, playback.poses_[size_t(n.a)], morph);
             if (n.kind == AnimationGraph::Kind::Stack) {
@@ -912,20 +885,8 @@ void AnimationGraphInstance::evaluateCurrent(AnimationGraphPlayback& playback, P
                 blend(p, playback.poses_[size_t(n.b)], w, n.mask, morph);
             else if (n.kind == AnimationGraph::Kind::Additive) {
                 const auto& delta = playback.poses_[size_t(n.b)];
-                for (size_t k = 0; k < p.size(); ++k) {
-                    if (!n.mask.empty() && !n.mask[k])
-                        continue;
-                    const auto& d = delta[k];
-                    const auto& r = playback.bind_[k];
-                    auto& x = p[k];
-                    x.t += (d.t - r.t) * w;
-                    const quat inv{-r.r.x, -r.r.y, -r.r.z, r.r.w};
-                    x.r = qnormalize(x.r * nlerp(quat{}, inv * d.r, w));
-                    x.s += (d.s - r.s) * w;
-                    if (morph)
-                        for (int c = 0; c < kMaxMorphTargets; ++c)
-                            x.w[c] += (d.w[c] - r.w[c]) * w;
-                }
+                nemi_fdg_pose_blend(rows(p), shapes(p, morph), rows(delta), shapes(delta, morph), rows(playback.bind_), shapes(playback.bind_, morph), w,
+                                    {const_cast<uint8_t*>(n.mask.data()), int64_t(n.mask.size())});
             } else if (n.kind == AnimationGraph::Kind::Native) {
                 n.operation->evaluate(model, n.config, playback.parameters_, playback.nativeState_[i], p);
             } else {
@@ -951,6 +912,7 @@ void AnimationGraphInstance::evaluate(AnimationGraphPlayback& playback, Pose& re
         result.clear();
         return;
     }
+    const SmallMemory memory;
     evaluateCurrent(playback, result);
     if (playback.fadeDuration_ > 0 && playback.fadeTime_ < playback.fadeDuration_ && !playback.source_.empty()) {
         float w = std::clamp(playback.fadeTime_ / playback.fadeDuration_, 0.f, 1.f);
