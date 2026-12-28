@@ -4,7 +4,7 @@ Issue #341. Stage 11. The goal is to migrate first-party spatial-query implement
 
 ## Canonical API
 
-`engine/spatial/{Spatial,Bvh,SpatialTree,AdaptiveSpatial,HierarchicalSpatial}.h` own integer spatial primitives. The former library include paths are removed; the CMake target `NEMI::lib_spatial` and namespace `nemi::lib::algorithms` are unchanged. Engine code must not include the libraries layer. Integer simulation stays deterministic with an explicit CPU backend; presentation may use measured CPU/GPU routing once parity and device gates pass.
+`engine/spatial/{Spatial,Bvh,AdaptiveSpatial,HierarchicalSpatial}.h` own integer spatial primitives. The former library include paths are removed; the CMake target `NEMI::lib_spatial` and namespace `nemi::lib::algorithms` are unchanged. Engine code must not include the libraries layer. Integer simulation stays deterministic with an explicit CPU backend; presentation may use measured CPU/GPU routing once parity and device gates pass.
 
 ## First consumers
 
@@ -100,7 +100,7 @@ The scene acceptance left pending by stages 11-18 now runs natively in CTest:
 | PHYSIS (field index source migrated) | `engine/physis/PhysisSpatialIndex.h` | Signed coordinates, generation and ownership rules, deterministic fixed-point semantics. |
 | Terrain / caverns / specialized water (finite NEREID BVH migrated) | `engine/world/TerraWeaveCavernsSdfSpatialIndex.h`, `TerraWeaveCavernsRaycast.h`; TerraWeave/NEREID consumers | Preserve streaming and revision invalidation, SDF/terrain narrow phase, water contact semantics. |
 | Rendering | `engine/render/Geometry.cpp` (geometryBoxVisible), StrataView and shader callers | Six homogeneous clip planes are not the View four-side-plane predicate; preserve transform, depth convention and renderer ownership. |
-| GI / lighting | `engine/render/GiGpuBvh.h`, `LumaWeaveDdgiSpatialIndex.h`, `LumaWeaveDdgiSpatialLookup.h`, `LumaWeaveDdgiSpatialGpu.h`, `LumaWeaveHybridAoGpuMorton.h`, `engine/bake/Bvh.h` | Preserve triangle traversal, ray hit semantics, packed layouts, GPU lifetime and owner-specific acceleration structures. |
+| GI / lighting | `engine/render/GiGpuBvh.h`, `LumaWeaveDdgiSpatialIndex.h`, `LumaWeaveDdgiSpatialLookup.h`, `LumaWeaveDdgiSpatialGpu.h`, `LumaWeaveHybridAoGpuMorton.h` | Preserve triangle traversal, ray hit semantics, packed layouts, GPU lifetime and owner-specific acceleration structures. |
 | VFX | `engine/fx/SpectraFunctionalSpatialIndex.h` | Preserve packed 4x4x4 candidate masks and shader ABI. |
 | AI, navigation, network interest, streaming, picking | Full source inventory pending | Classify query semantics, deterministic authority, output order and caller lifetime. |
 

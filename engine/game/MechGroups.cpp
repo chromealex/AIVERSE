@@ -1,7 +1,7 @@
 // agent-mech stage 2, groups: formations (line, box, wedge, loose; marching at the pace of the slowest),
 // walls built in a line, merging two units into one (archon) and splitting one into several.
 #include "Internal.h"
-#include "engine/nav/Formations.h"
+#include "engine/fledge/Crowd.h"
 #include <algorithm>
 #include <cmath>
 
@@ -23,7 +23,7 @@ bool GameCore::applyMechCommand3(Simulation& sim, const Command& cmd) {
         std::sort(us.begin(), us.end(), [](Entity a, Entity b) { return a.index < b.index; });
         Real maxR{};
         for (Entity e : us) maxR = fxMax(maxR, rules_->types[w.get<Unit>(e).type].radius);
-        const auto offs = nav::formationOffsets(int(std::clamp<int64_t>(cmd.param, 0, 3)), int(us.size()), maxR * 2 + Real::fromRatio(2, 5));
+        const auto offs = fledge::formation<Real>(fledge::Formation(std::clamp<int64_t>(cmd.param, 0, 3)), int32_t(us.size()), maxR * 2 + Real::fromRatio(2, 5));
         const uint32_t group = gs.mech.nextGroup++;
         for (size_t i = 0; i < us.size(); ++i) {
             if (!w.has<Formation>(us[i])) w.add<Formation>(us[i], Formation{});
@@ -45,12 +45,14 @@ bool GameCore::applyMechCommand3(Simulation& sim, const Command& cmd) {
             c += w.get<Transform>(e).pos;
         }
         c = c / Real::fromInt(int64_t(cmd.units.size()));
-        const nav::FormationFrame frame = nav::formationMarchFrame(flat(cmd.point - c));   // NAV (Formations.h)
-        for (Entity e : cmd.units) {
-            const Vec3 off = w.get<Formation>(e).offset;
+        std::vector<Vec3> offsets;
+        for (Entity e : cmd.units) offsets.push_back(w.get<Formation>(e).offset);
+        const auto slots = fledge::formationSlots<Real>(cmd.point, flat(cmd.point - c), offsets);
+        for (size_t i = 0; i < cmd.units.size(); ++i) {
+            const Entity e = cmd.units[i];
             Order o;
             o.type = cmd.type == kCmdMove ? OrderType::Move : cmd.type == kCmdAttack ? OrderType::AttackMove : OrderType::Patrol;
-            o.point = flat(nav::formationSlot(cmd.point, frame, off));
+            o.point = flat(slots[i]);
             o.point2 = w.get<Transform>(e).pos;
             o.param = 1;
             issue(sim, e, o, cmd.flags & kCmdQueue);

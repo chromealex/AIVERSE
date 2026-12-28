@@ -41,12 +41,13 @@ Code: `audio`, `voice`, `video`, `net`, `platform`, `xr`. Rules: [Fledge in the 
 - Addresses: a port is a number from 1 to 65535. The C++ cut larger ones to 16 bits. An IPv6 address without brackets has no port.
 - `GPU-TWIN: exempt` and `SIMD: exempt` for the network: some hundred bytes for each packet, one after the other.
 - Reliable messages: a tick with a message of 60 bytes takes 1.2 µs (C++ 0.28), with 20 000 bytes 13.8 µs (C++ 16).
-- Messages of a match: ticks without commands are written in 0.45 µs (C++ 0.13) and read in 0.32 µs (0.01), 500 commands (60 KB) in 159 µs
-  (114) and 150 µs (78). A refused message leaves the struct as it was; the C++ left half of it there.
+- Messages of a match: ticks without commands are written in 0.07 µs (C++ 0.10) and read in 0.05 µs (0.01), 500 commands (60 KB) in 28 µs
+  (56) and 46 µs (33). Writing and reading together take less time than in the C++. A refused message leaves the struct as it was; the C++
+  left half of it there.
 - Sockets, the clock and random numbers of the system stay C++ (`Socket.cpp`, `Udp.cpp`, `Crypto.cpp`): they call the platform.
-- The locks (XChaCha20-Poly1305 with an open part, BLAKE2b with a key) stay the C library `third_party/monocypher`. `crypto` of Fledge has
-  no lock with an open part and needs libsodium. Keys pass through Fledge only in memory of the host, which wipes it.
-- The encrypted way takes the same time as the C++ (0.98 to 1.07), as packets are locked where they are now. The simulated network 1.1 times.
+- Packets and tickets are locked by `sealing.fdg` and `blake.fdg` of the area core. Keys pass through Fledge only in memory of the host, which
+  wipes it.
+- The encrypted way takes the same time as the C++ (0.98 to 1.07) with the locks of Monocypher, as packets are locked where they are now. The simulated network 1.1 times.
 - Small calls that come often use `SmallMemory` of `Call.h`, which frees memory at the end of the thread and not after each call (50 ns less).
 - Chance is `random.Pcg` and numbers in bytes are `encoding` of Fledge. `random.below` draws 64 bits, the engine 32, so the network for tests
   has its own five lines: seeds keep their losses.

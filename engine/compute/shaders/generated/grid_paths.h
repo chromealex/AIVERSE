@@ -1010,8 +1010,8 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device uint* cos
         int dy = 0;
         if ((scratch[before_var + u] & flag()) == 0u) {
             uint from = parent(scratch[before_var + u]);
-            dx = sign(x - int(from % width));
-            dy = sign(y - int(from / width));
+            dx = clamp(x - int(from % width), -1, 1);
+            dy = clamp(y - int(from / width), -1, 1);
         }
         uint list = headings_buf14(cost, params, x, y, dx, dy);
         while (list != 0u) {
@@ -3651,131 +3651,131 @@ NEMI_COMPUTE_GLSL(R"(void main() {
             if (((_e158 & _e159) == 0u)) {
                 uint _e166 = b_scratch[(before_var_4 + u_3)];
                 uint _e167 = parent(_e166);
-                dx = sign((x_17 - int((_e167 - width_16 * (_e167 / width_16)))));
-                dy = sign((y_17 - int((_e167 / width_16))));
+                dx = min(max((x_17 - int((_e167 - width_16 * (_e167 / width_16)))), -1), 1);
+                dy = min(max((y_17 - int((_e167 / width_16))), -1), 1);
             }
-            int _e176 = dx;
-            int _e177 = dy;
-            uint _e178 = headings_buf14_(params_6, x_17, y_17, _e176, _e177);
-            list = _e178;
+            int _e180 = dx;
+            int _e181 = dy;
+            uint _e182 = headings_buf14_(params_6, x_17, y_17, _e180, _e181);
+            list = _e182;
             while(true) {
-                uint _e180 = list;
-                if ((_e180 != 0u)) {
+                uint _e184 = list;
+                if ((_e184 != 0u)) {
                 } else {
                     break;
                 }
                 {
-                    uint _e183 = list;
-                    ivec2 _e189 = way((int((_e183 & 15u)) - 1));
-                    uint _e190 = list;
-                    list = (_e190 >> 4u);
-                    int _e195 = leap_from_buf13_(params_6, x_17, y_17, _e189.x, _e189.y, goal_10);
-                    if ((_e195 < 0)) {
+                    uint _e187 = list;
+                    ivec2 _e193 = way((int((_e187 & 15u)) - 1));
+                    uint _e194 = list;
+                    list = (_e194 >> 4u);
+                    int _e199 = leap_from_buf13_(params_6, x_17, y_17, _e193.x, _e193.y, goal_10);
+                    if ((_e199 < 0)) {
                         continue;
                     }
-                    uint v = uint(_e195);
-                    uint _e202 = b_scratch[(marks_1 + v)];
-                    if ((_e202 != 0u)) {
+                    uint v = uint(_e199);
+                    uint _e206 = b_scratch[(marks_1 + v)];
+                    if ((_e206 != 0u)) {
                         continue;
                     }
-                    uint _e205 = distance_(width_16, unit_1, u_3, v);
-                    uint next = (here + _e205);
-                    uint _e210 = b_scratch[(costs + v)];
-                    if ((next >= _e210)) {
+                    uint _e209 = distance_(width_16, unit_1, u_3, v);
+                    uint next = (here + _e209);
+                    uint _e214 = b_scratch[(costs + v)];
+                    if ((next >= _e214)) {
                         continue;
                     }
                     b_scratch[(costs + v)] = next;
                     b_scratch[(before_var_4 + v)] = u_3;
-                    uint _e218 = guess_buf5_res(aim_8, v);
-                    uint _e219 = n_2;
-                    uint _e223 = offer_buf2_res(base_27, room_8, _e219, uvec4((next + _e218), _e218, v, 0u));
-                    uint _e224 = n_2;
-                    if ((_e223 == _e224)) {
-                        uint _e226 = state_2;
-                        state_2 = (_e226 | 2u);
+                    uint _e222 = guess_buf5_res(aim_8, v);
+                    uint _e223 = n_2;
+                    uint _e227 = offer_buf2_res(base_27, room_8, _e223, uvec4((next + _e222), _e222, v, 0u));
+                    uint _e228 = n_2;
+                    if ((_e227 == _e228)) {
+                        uint _e230 = state_2;
+                        state_2 = (_e230 | 2u);
                     }
-                    n_2 = _e223;
+                    n_2 = _e227;
                 }
             }
-            uint _e229 = edges_2;
-            if ((_e229 == 0u)) {
+            uint _e233 = edges_2;
+            if ((_e233 == 0u)) {
                 continue;
             }
-            uint _e232 = edges_2;
-            int j_end24_ = int(_e232);
-            uint _e235 = first_buf6_res_res(table_9, 0u, u_3);
-            j_2 = int(_e235);
+            uint _e236 = edges_2;
+            int j_end24_ = int(_e236);
+            uint _e239 = first_buf6_res_res(table_9, 0u, u_3);
+            j_2 = int(_e239);
             bool loop_init_7 = true;
             while(true) {
                 if (!loop_init_7) {
-                    int _e306 = j_2;
-                    j_2 = (_e306 + 1);
+                    int _e310 = j_2;
+                    j_2 = (_e310 + 1);
                 }
                 loop_init_7 = false;
-                int _e238 = j_2;
-                if ((_e238 < j_end24_)) {
+                int _e242 = j_2;
+                if ((_e242 < j_end24_)) {
                 } else {
                     break;
                 }
                 {
-                    int _e241 = j_2;
-                    uvec4 _e243 = row_buf4_res(table_9, 0u, uint(_e241));
-                    if ((_e243.x != u_3)) {
+                    int _e245 = j_2;
+                    uvec4 _e247 = row_buf4_res(table_9, 0u, uint(_e245));
+                    if ((_e247.x != u_3)) {
                         break;
                     }
-                    uint _e247 = flag();
-                    if (!(((_e243.w & _e247) != 0u))) {
-                        uint _e257 = b_cost[_e243.y];
-                        local_3 = (_e257 == 0u);
+                    uint _e251 = flag();
+                    if (!(((_e247.w & _e251) != 0u))) {
+                        uint _e261 = b_cost[_e247.y];
+                        local_3 = (_e261 == 0u);
                     } else {
                         local_3 = true;
                     }
-                    bool _e261 = local_3;
-                    if (!(_e261)) {
-                        uint _e269 = b_scratch[(marks_1 + _e243.y)];
-                        local_4 = (_e269 != 0u);
+                    bool _e265 = local_3;
+                    if (!(_e265)) {
+                        uint _e273 = b_scratch[(marks_1 + _e247.y)];
+                        local_4 = (_e273 != 0u);
                     } else {
                         local_4 = true;
                     }
-                    bool _e273 = local_4;
-                    if (_e273) {
+                    bool _e277 = local_4;
+                    if (_e277) {
                         continue;
                     }
-                    uint _e275 = sum(here, _e243.z);
-                    uint _e280 = b_scratch[(costs + _e243.y)];
-                    if ((_e275 >= _e280)) {
+                    uint _e279 = sum(here, _e247.z);
+                    uint _e284 = b_scratch[(costs + _e247.y)];
+                    if ((_e279 >= _e284)) {
                         continue;
                     }
-                    b_scratch[(costs + _e243.y)] = _e275;
-                    uint _e290 = flag();
-                    b_scratch[(before_var_4 + _e243.y)] = (u_3 | _e290);
-                    uint _e293 = guess_buf5_res(aim_8, _e243.y);
-                    uint _e294 = n_2;
-                    uint _e295 = sum(_e275, _e293);
-                    uint _e299 = offer_buf2_res(base_27, room_8, _e294, uvec4(_e295, _e293, _e243.y, 0u));
-                    uint _e300 = n_2;
-                    if ((_e299 == _e300)) {
-                        uint _e302 = state_2;
-                        state_2 = (_e302 | 2u);
+                    b_scratch[(costs + _e247.y)] = _e279;
+                    uint _e294 = flag();
+                    b_scratch[(before_var_4 + _e247.y)] = (u_3 | _e294);
+                    uint _e297 = guess_buf5_res(aim_8, _e247.y);
+                    uint _e298 = n_2;
+                    uint _e299 = sum(_e279, _e297);
+                    uint _e303 = offer_buf2_res(base_27, room_8, _e298, uvec4(_e299, _e297, _e247.y, 0u));
+                    uint _e304 = n_2;
+                    if ((_e303 == _e304)) {
+                        uint _e306 = state_2;
+                        state_2 = (_e306 | 2u);
                     }
-                    n_2 = _e299;
+                    n_2 = _e303;
                 }
             }
         }
     }
-    bool _e308 = found_2;
-    if (!(_e308)) {
-        uint _e312 = none();
-        uint _e313 = settled_2;
-        uint _e315 = state_2;
-        b_results[i] = uvec4(_e312, _e313, 0u, _e315);
+    bool _e312 = found_2;
+    if (!(_e312)) {
+        uint _e316 = none();
+        uint _e317 = settled_2;
+        uint _e319 = state_2;
+        b_results[i] = uvec4(_e316, _e317, 0u, _e319);
         return;
     }
-    uint _e322 = trace_buf0_res_res(before_var_4, start_8, goal_10, (i * params_6.caps.z), params_6.caps.z);
-    uint _e328 = b_scratch[(costs + goal_10)];
-    uint _e329 = settled_2;
-    uint _e330 = state_2;
-    b_results[i] = uvec4(_e328, _e329, _e322, ((_e330 | 1u) | ((_e322 > params_6.caps.z) ? 4u : 0u)));
+    uint _e326 = trace_buf0_res_res(before_var_4, start_8, goal_10, (i * params_6.caps.z), params_6.caps.z);
+    uint _e332 = b_scratch[(costs + goal_10)];
+    uint _e333 = settled_2;
+    uint _e334 = state_2;
+    b_results[i] = uvec4(_e332, _e333, _e326, ((_e334 | 1u) | ((_e326 > params_6.caps.z) ? 4u : 0u)));
     return;
 }
 

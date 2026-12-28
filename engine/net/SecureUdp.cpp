@@ -30,7 +30,7 @@ Key deriveKey(const Key& base, bool toServer, uint32_t sid, std::span<const uint
 std::optional<Wire> openPacket(std::span<uint8_t> d, const Nonce& nonce, const Key& key) {
     if (d.size() < kPacketHead + kMacSize) return {};
     const auto body = d.subspan(kPacketHead, d.size() - kPacketHead - kMacSize);
-    if (!aeadOpenHere(key, nonce, d.data(), kPacketHead, body.data(), body.size(), body.data() + body.size())) return {};
+    if (!aeadOpenHere(key, nonce, d.data(), kPacketHead, body.data(), body.size())) return {};
     return body;
 }
 
@@ -66,7 +66,7 @@ struct Session {
         std::memcpy(packet.data(), lock.head.data(), kPacketHead);
         plain[0] = inner;
         if (n) std::memcpy(plain + 1, body, n);
-        aeadSealHere(sendKey, lock.nonce, lock.head.data(), kPacketHead, plain, 1 + n, plain + 1 + n);
+        aeadSealHere(sendKey, lock.nonce, lock.head.data(), kPacketHead, plain, 1 + n);
         raw(packet);
     }
     void flush(uint64_t now) {

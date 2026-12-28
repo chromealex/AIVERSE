@@ -13,6 +13,7 @@ Results (Linux container, x64), old and new code in one program, with the same r
 
 - 80 000 runs (tickets with damage, three kinds of networks, whole links with loss, repeated and damaged packets, a new address): 0 differ.
 - 1 200 runs with the address and undefined sanitizers are clean (before the last changes for speed).
+- These runs and times are with Monocypher; since the merge the locks are `sealing.fdg` (area core), which is slower than Monocypher for now.
 - Time: whole links 0.98 to 1.07 times the C++, tickets 1.0 to 1.15, the simulated network 1.1, the loopback 1.2 (40 ns for each message).
 - CTest: `fledge_net_secure`, `nemi_battle_tests` and the other `fledge_` tests pass.
 

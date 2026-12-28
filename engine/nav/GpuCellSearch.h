@@ -1,138 +1,24 @@
 #pragma once
 #include "engine/compute/shaders/generated/cell_search.h"
 #include "engine/spatial/GpuComputeKernel.h"
-#include "CellGridSearch.h"
-#include "CellHpa.h"
-#include "CellClusterHpa.h"
-#include "CellFlowField.h"
-#include "CellRouteGraph.h"
+#include "engine/fledge/MapWays.h"
 #include <array>
 #include <string>
 #include <vector>
 
 namespace nemi::nav {
 
-// GPU twins of the caller-rule cell searches (CellGridSearch.h, CellHpa.h, CellClusterHpa.h, CellFlowField.h),
-// bit-identical. The caller's step rules stay on the CPU: they are baked once into a step table (CSR: per node its
-// steps in the caller's own order, each (to, cost)), which is all the kernels read.
-//  - Search, one thread per query: best-first search over a step table with keys (f, h, node), lazy deletion, a
-//    settle budget and the closest-by-heuristic fallback of cellAStar. Heuristic: none (Dijkstra), octile 10/14 to the
-//    goal on a W-wide grid, or a per-node table. Seeds carry start costs (multi-source fields). It is the twin of
-//      cellAStar (map grid and cube-sphere paths: bakeCellSteps + octile or table heuristic),
-//      cellMaskDijkstra / cellHpaClusterCosts and cellClusterCosts (HPA* intra-cluster costs: bakeCellMask /
-//      bakeClusterSteps), cellHpaRoute / cellClusterHpaRoute (abstract route: bakeCellHpaRoute /
-//      bakeClusterHpaRoute; start / goal costs come from Search queries first), cellFlowLocal (flow-field values,
-//      reverse steps: bakeFlowSteps) and the entrance-graph distances D of hierarchical flow fields
-//      (bakeFlowEntrances; D of every settled entrance equals the resumable CPU search).
-//    Costs add as integerDijkstra does (a sum past UINT32_MAX - 1 is clamped there). Results per query:
-//    (found, settled, path length, status: 2 heap overflow, 4 path overflow); g and parent stay in scratch at
-//    [i * stride, + nodes) and [+ nodes, + 2 nodes); the path start .. goal (or .. the closest node) when a goal is
-//    given.
-//  - Descent, one thread per node: cellFlowDescent over a descent table (per node its (neighbour, step + penalty, k)
-//    in k order: bakeFlowDescent) and a value array.
-// cellMaskDijkstra's graph: local cells of a cwid x rows move mask, 10 / 14.
-inline CellStepTable bakeCellMask(const std::vector<uint8_t>& mask, int cwid, int rows) {
-    return bakeCellSteps(size_t(cwid * rows), [&](int li, auto&& relax) {
-        const uint8_t m = mask[size_t(li)];
-        for (int n = 0; n < 8; ++n)
-            if (m & (1 << n)) relax(li + kCellDy[n] * cwid + kCellDx[n], n >= 4 ? 14u : 10u);
-    });
-}
-// cellClusterCosts's graph of cluster c (local indices).
-template <class Neighbor, class CanMove>
-CellStepTable bakeClusterSteps(const CellClusterTopo& T, int W, int c, Neighbor&& neighbor, CanMove&& canMove) {
-    const auto& C = T.clusters[size_t(c)];
-    auto local = [&](int cell) { return (cell / W - C.gy0) * C.cw + (cell % W - C.gx0); };
-    return bakeCellSteps(size_t(C.cw * C.ch), [&](int li, auto&& relax) {
-        const int cell = (C.gy0 + li / C.cw) * W + C.gx0 + li % C.cw;
-        for (int k = 0; k < 8; ++k) {
-            const int n = neighbor(cell, k);
-            if (n < 0 || T.clusterOfCell[size_t(n)] != c || !canMove(cell, k)) continue;
-            relax(local(n), k >= 4 ? 14u : 10u);
-        }
-    });
-}
-// cellFlowLocal's reverse graph of cluster c (c < 0: the whole grid), local indices.
-template <class M>
-CellStepTable bakeFlowSteps(const M& m, int c, int clear) {
-    const int w = m.width();
-    int x0, y0, cw, ch;
-    m.clusterRect(c, x0, y0, cw, ch);
-    auto inR = [&](int cell) { const int x = cell % w - x0, y = cell / w - y0; return cell >= 0 && x >= 0 && y >= 0 && x < cw && y < ch; };
-    return bakeCellSteps(size_t(cw) * size_t(ch), [&](int lu, auto&& relax) {
-        const int u = (lu / cw + y0) * w + (lu % cw + x0);
-        const uint32_t pen = clear > 0 ? m.penalty(u, clear) : 0u;
-        for (int k = 0; k < 8; ++k) {
-            const int v = m.neighbor(u, k);
-            if (v < 0 || !inR(v)) continue;
-            bool diag = false;
-            if (!m.stepInto(v, u, diag)) continue;
-            relax((v / w - y0) * cw + (v % w - x0), (diag ? 14u : 10u) + pen);
-        }
-    });
-}
-// The reverse entrance graph of a hierarchical flow field (ids: per-cluster base + entrance index, as f.base).
-template <class M>
-CellStepTable bakeFlowEntrances(M& m, std::vector<int32_t>& base) {
-    const CellFlowGraphView gv = m.graph();
-    const auto& nodes = *gv.nodes;
-    const int nc = m.clusterCount();
-    base.assign(size_t(nc) + 1, 0);
-    for (int c = 0; c < nc; ++c) base[size_t(c) + 1] = base[size_t(c)] + int32_t(nodes[size_t(c)].size());
-    return bakeCellSteps(size_t(base.back()), [&](int id, auto&& relax) {
-        const int cc = int(std::upper_bound(base.begin(), base.end(), id) - base.begin()) - 1;
-        const size_t li = size_t(id - base[size_t(cc)]), kk = nodes[size_t(cc)].size();
-        const auto& dist = (*gv.dist)[size_t(cc)];
-        for (size_t j = 0; j < kk; ++j) {
-            if (j == li) continue;
-            const uint32_t cost = dist[j * kk + li];
-            if (cost != CellFlowField::kInf) relax(base[size_t(cc)] + int32_t(j), cost);
-        }
-        const int cell = nodes[size_t(cc)][li];
-        for (int32_t across : (*gv.partners)[size_t(cc)][li]) {
-            const int oc = m.clusterOf(across);
-            if (oc < 0) continue;
-            const auto& on = nodes[size_t(oc)];
-            auto it = std::lower_bound(on.begin(), on.end(), across);
-            if (it == on.end() || *it != across) continue;
-            relax(base[size_t(oc)] + int32_t(it - on.begin()), m.crossCost(cell, across));
-        }
-    });
-}
-// The goal-area seeds of cellFlowComputeD: (entrance id, D) in push order.
-template <class M>
-std::vector<std::array<uint32_t, 2>> flowEntranceSeeds(M& m, const std::vector<int32_t>& seeds, const std::vector<int32_t>& base) {
-    const CellFlowGraphView gv = m.graph();
-    std::vector<int> goalClusters;
-    for (int32_t s : seeds) goalClusters.push_back(m.clusterOf(s));
-    std::sort(goalClusters.begin(), goalClusters.end());
-    goalClusters.erase(std::unique(goalClusters.begin(), goalClusters.end()), goalClusters.end());
-    std::vector<std::array<uint32_t, 2>> out;
-    std::vector<uint32_t> val;
-    for (int c : goalClusters) {
-        if (c < 0) continue;
-        std::vector<std::pair<int32_t, uint32_t>> sd;
-        for (int32_t s : seeds) if (m.clusterOf(s) == c) sd.push_back({s, 0u});
-        cellFlowLocal(m, c, sd, 0, val);
-        const auto& nodes = (*gv.nodes)[size_t(c)];
-        for (size_t i = 0; i < nodes.size(); ++i)
-            out.push_back({uint32_t(base[size_t(c)] + int32_t(i)), val[size_t(cellFlowLocalIndex(m, c, nodes[i]))]});
-    }
-    return out;
-}
-// cellFlowDescent's candidates per cell of a W x H grid: (neighbour, step + penalty, k), k order.
-template <class M>
-CellStepTable bakeFlowDescent(const M& m, size_t cells, int clear, std::vector<uint32_t>& kOfStep) {
-    kOfStep.clear();
-    return bakeCellSteps(cells, [&](int cell, auto&& relax) {
-        for (int k = 0; k < 8; ++k) {
-            const int n = m.neighbor(cell, k);
-            if (n < 0 || !m.stepTo(cell, k)) continue;
-            relax(n, (k >= 4 ? 14u : 10u) + (clear > 0 ? m.penalty(n, clear) : 0u));
-            kOfStep.push_back(uint32_t(k));
-        }
-    });
-}
+// The searches over the cells of a map (engine/fledge/MapWays.h) on the GPU, bit for bit alike. The steps go there as
+// tables (fledge::MapTable: per node where each step leads and its cost), which is all the kernels read.
+//  - Search, one thread per query: best-first search over a table with keys (f, h, node), a limit of settled nodes, and
+//    the node with the least guess if the goal is out of reach. Guess: none, octile 10/14 to the goal on a map of some
+//    width, or a table. Seeds carry start costs (several goals of a field). It does
+//      mapWay (mapCellTable, octile or a table of guesses), the costs between the doors of a tile (mapTileTable),
+//      mapRoute (mapRouteTable), mapCosts (mapBackTable) and the costs of the doors of MapField (mapDoorTable).
+//    Sums past UINT32_MAX - 1 are clamped there. Results per query: (found, settled, path length, status: 2 heap
+//    overflow, 4 path overflow); g and parent stay in scratch at [i * stride, + nodes) and [+ nodes, + 2 nodes); the path
+//    start .. goal (or .. the nearest node) when a goal is given.
+//  - Descent, one thread per node: mapDown over mapCellTable and a value array; gives the place of the step in the table.
 
 // ---- GPU side ------------------------------------------------------------------------------------------------
 inline constexpr uint32_t kGpuCellNone = 0xffffffffu;
@@ -153,7 +39,7 @@ struct alignas(16) GpuCellParams {
 // Packs step tables and other words into one data buffer.
 struct GpuCellData {
     std::vector<uint32_t> words;
-    uint32_t add(const CellStepTable& t) {
+    uint32_t add(const fledge::MapTable& t) {
         const uint32_t at = uint32_t(words.size()), steps = at + uint32_t(t.first.size());
         for (uint32_t f : t.first) words.push_back(steps + 2 * f);
         for (const auto& s : t.steps) { words.push_back(s[0]); words.push_back(s[1]); }
@@ -189,7 +75,7 @@ public:
         if (!p.info[0] || p.info[0] > kMaxGpuQueryEntries || !gpuBuffersDistinct({data, queries, scratch, heap, results, path})) return false;
         return set_.encode(d, Search, {data, queries, scratch, heap, results, path}, &p, sizeof p, p.info[0]);
     }
-    // descent: a bakeFlowDescent table packed at data offset 0. p.info[0]: nodes; p.extra[0]: values offset.
+    // descent: a mapCellTable packed at data offset 0. p.info[0]: nodes; p.extra[0]: values offset.
     bool encodeDescent(gfx::Device& d, gfx::BufferHandle descent, gfx::BufferHandle values, gfx::BufferHandle out, const GpuCellParams& p) {
         if (!p.info[0] || p.info[0] > kMaxGpuQueryEntries || !gpuBuffersDistinct({descent, values, out})) return false;
         return set_.encode(d, Descent, {descent, values, out}, &p, sizeof p, p.info[0]);

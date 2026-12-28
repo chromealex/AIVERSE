@@ -7,7 +7,10 @@
 use scene
 
 const HARDWARE = feature("hardware_shadow")
-const BENDS = feature("bends") // the surface has bones or comes from a baked animation
+
+// The surface has bones or comes from a baked animation.
+// shaders.py: open bends = defined(SKINNED) || defined(BAKED)
+fn bends() -> bool { return true }
 
 // shaders.py: open tests_once = defined(NEMI_MOBILE_SINGLE_COMPARE)
 fn tests_once() -> bool { return true }
@@ -83,7 +86,9 @@ fn sun_place(frame: scene.Frame, place: vec3, n: vec3, flat: bool) -> SunPlace {
 	let back = 1.0-clamp(dot(n, normalize(frame.sun.xyz)), 0.0, 1.0) // surfaces along the light need the most distance
 	var off = frame.quality.w
 	// A surface that bends has many small planes in one wide filter: keep the distance to 4 texels.
-	if BENDS&&frame.quality.y<1.5 { off = off*clamp(frame.quality.z/max(frame.shadow.w, 0.0000001)*0.15, 1.0, 4.0) }
+	if bends() {
+		if frame.quality.y<1.5 { off = off*clamp(frame.quality.z/max(frame.shadow.w, 0.0000001)*0.15, 1.0, 4.0) }
+	}
 	let p = map_place(frame.sun_projection, frame.shadow, place+n*off*(0.35+back))
 	let outside = is_outside(p)
 	let simple = SunPlace { uv: p.xy, depth: p.z, outside: outside, slope: vec2(0.0), footprint: 1.0 }
@@ -95,7 +100,9 @@ fn sun_place(frame: scene.Frame, place: vec3, n: vec3, flat: bool) -> SunPlace {
 	let zy = dpdy(p.z)
 	let det = dx.x*dy.y-dx.y*dy.x
 	var slope = select(vec2(0.0), vec2(dy.y*zx-dx.y*zy, dx.x*zy-dy.x*zx)/det, abs(det)>0.0000000001)
-	if BENDS&&frame.quality.y<1.5 { slope = vec2(0.0) }
+	if bends() {
+		if frame.quality.y<1.5 { slope = vec2(0.0) }
+	}
 	if flat { slope = plane_slope(frame, n) }
 	// A wall along the light has a depth without a limit in the filter, and the sun would shine through a roof in bands: at most
 	// 2 metres of depth for each metre across.

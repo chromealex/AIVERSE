@@ -72,6 +72,17 @@ inline std::vector<std::string> texts(const fl_arr_str& list) {
     return out;
 }
 
+// Texts for a call; `list` keeps them alive.
+struct GivenTexts {
+    std::vector<fl_str> list;
+    GivenTexts() = default;
+    GivenTexts(const std::vector<std::string>& from) {
+        list.reserve(from.size());
+        for (const std::string& s : from) list.push_back(given(s));
+    }
+    operator fl_arr_str() { return {list.data(), int64_t(list.size())}; }
+};
+
 // Memory of the caller as the array type that a function takes. The generated header numbers the types of functions that
 // exist for both numbers of the simulation (real.fdg), so code does not name them.
 struct Items {

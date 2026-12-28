@@ -14,6 +14,22 @@ constexpr int kMapRow = 200, kSettingsRow = 201;   // MAP and SETTINGS in net_me
 template <class M, class T> concept Is = std::same_as<std::remove_const_t<M>, T>;
 template <class T> concept Number = std::integral<T> || std::is_enum_v<T>;
 
+constexpr size_t kSpare = 64;       // SPARE in net_message.fdg
+constexpr size_t kKept = 1 << 16;   // numbers and bytes of a row whose memory the thread keeps for the next message
+
+struct Row {
+    std::vector<int64_t> numbers;
+    Bytes bytes;
+    void tidy() {
+        if (numbers.capacity() > kKept) numbers = {};
+        if (bytes.capacity() > kKept) bytes = {};
+    }
+};
+Row& threadRow() {
+    static thread_local Row row;
+    return row;
+}
+
 // Fills a row.
 class Out {
 public:
@@ -47,19 +63,23 @@ public:
         one(c.param);
         list(c.args, [&](int64_t x) { one(x); });
     }
-    Bytes packet(int kind, bool named) const {
-        Bytes out;
-        const ThreadMemory memory;
-        const auto body = nemi_fdg_message_write(kind, items(std::span(row_)), items(std::span(bytes_)));
-        out.reserve(size_t(body.len) + 1);
-        if (named) out.push_back(uint8_t(kind));
-        out.insert(out.end(), body.ptr, body.ptr + body.len);
+    Bytes packet(int kind, bool named) {
+        Bytes out(row_.size() * 8 + bytes_.size() + named);
+        if (named) out[0] = uint8_t(kind);
+        const SmallMemory memory;
+        const int32_t size = nemi_fdg_message_write(kind, items(std::span(row_)), items(std::span(bytes_)), items(std::span(out).subspan(named)));
+        out.resize(size_t(size) + named);
         return out;
     }
+    Out() { row_.clear(); bytes_.clear(); }
+    ~Out() { kept_.tidy(); }
+    Out(const Out&) = delete;
+    Out& operator=(const Out&) = delete;
 
 private:
-    std::vector<int64_t> row_;
-    Bytes bytes_;
+    Row& kept_ = threadRow();
+    std::vector<int64_t>& row_ = kept_.numbers;
+    Bytes& bytes_ = kept_.bytes;
 };
 
 // Takes the values out of a row that Fledge has checked.
@@ -184,13 +204,18 @@ template <class M> Bytes packed(Msg kind, const M& m) { return packed(int(kind),
 
 template <class M> bool unpacked(int kind, ByteReader& r, M& m) {
     const std::span<const uint8_t> bytes = r.rest();
-    int32_t used = -1;
     if (!r.ok() || bytes.size() > kMost) return false;
-    const ThreadMemory memory;
-    const auto row = nemi_fdg_message_read(kind, items(bytes), Items{&used, 1, sizeof used});
+    Row& kept = threadRow();
+    if (kept.numbers.size() < bytes.size() + kSpare) kept.numbers.resize(bytes.size() + kSpare);
+    int32_t used = -1;
+    {
+        const SmallMemory memory;
+        used = nemi_fdg_message_read(kind, items(bytes), items(std::span(kept.numbers)));
+    }
     if (used < 0) return false;
-    In in(row.ptr, bytes.data());
+    In in(kept.numbers.data(), bytes.data());
     fields(in, m);
+    kept.tidy();
     r.skip(size_t(used));
     return true;
 }

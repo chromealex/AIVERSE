@@ -1,28 +1,23 @@
 #pragma once
 #include "engine/compute/shaders/generated/swept_boxes.h"
 #include "GpuComputeKernel.h"
-#include "GpuRTree.h"
-#include "SweptBroadphase.h"
+#include "GpuBoxTree.h"
+#include "ExactIntegerMetric.h"
+#include <algorithm>
 
 namespace nemi::spatial {
 
-// GPU twin of continuous collision detection (SPATIUM stage 47):
-// lib::algorithms::sweptContacts, i.e. swept boxes against each other and
-// against a static set, with exact rational time of impact. Swept mover boxes
-// and static boxes are packed as two R-trees (GpuRTree.h) in one box-tree
-// packet; one GPU thread per mover walks the mover tree (pairs with a higher
-// mover index) and the static tree, and evaluates sweptTimeOfImpact in exact
-// 32/64-bit integers. Each record is {other, flags (1 = static, 2 = negative
-// time), numerator, denominator}; gpuSweptGather sorts the records like
-// sweptContacts, so the result equals the CPU contact list bit for bit
-// (ExactRatio fields included). Mover ids are indices 0..n-1, static ids are
-// indices too; coordinates and deltas must satisfy |v| < 2^29.
+// Which boxes touch when they move in a straight line, and when, as fledge::boxContacts. The ways of the movers and the
+// boxes that stand still are two trees (GpuBoxTree.h) in one packet; one GPU thread per mover walks the first for movers
+// with a higher index and the second, and computes the time exactly in whole numbers. Each record is {other, flags (1 =
+// stands still, 2 = negative time), numerator, denominator}; gpuSweptGather sorts them, so the list is that of the CPU to
+// the bit. Ids are the places in the lists; coordinates and ways must be below 2^29 either way.
 struct alignas(16) GpuSweptMover {
     std::array<int32_t,4> lo{},hi{},delta{};
 };
 static_assert(sizeof(GpuSweptMover)==48);
 struct GpuSweptPacket {
-    GpuLoosePacket tree;                   // mover tree first, then static tree
+    GpuBoxTreePacket tree;                   // mover tree first, then static tree
     std::vector<GpuSweptMover> movers;
     uint32_t moverRoot=0xffffffffu,staticRoot=0xffffffffu;
 };
@@ -34,40 +29,37 @@ struct GpuSweptBuffers {
 };
 inline constexpr int64_t kGpuSweptLimit=int64_t(1)<<29;
 
-inline void gpuSweptAppend(GpuLoosePacket& dst,const GpuLoosePacket& src){
+inline void gpuSweptAppend(GpuBoxTreePacket& dst,const GpuBoxTreePacket& src){
     const uint32_t nodeBase=uint32_t(dst.nodes.size()),childBase=uint32_t(dst.children.size()),entryBase=uint32_t(dst.entries.size());
     for(auto n:src.nodes){n.info[0]+=entryBase;n.info[2]+=childBase;dst.nodes.push_back(n);}
     for(uint32_t c:src.children)dst.children.push_back(c+nodeBase);
     dst.entries.insert(dst.entries.end(),src.entries.begin(),src.entries.end());
 }
 
-template<class Id>
-bool packGpuSwept(const std::vector<lib::algorithms::SweptBody<3,Id>>& movers,
-                  const std::vector<std::array<int64_t,6>>& statics,GpuSweptPacket& out){
+inline bool packGpuSwept(std::span<const fledge::MovingBox> movers,std::span<const fledge::SpaceBox> statics,GpuSweptPacket& out){
     out={};
     bool ok=true;
     auto fit=[&](int64_t v){if(v<=-kGpuSweptLimit||v>=kGpuSweptLimit)ok=false;return int32_t(std::clamp<int64_t>(v,-kGpuSweptLimit,kGpuSweptLimit));};
-    using Tree=RTree<3,uint32_t>;
-    std::vector<std::pair<uint32_t,Tree::Bounds>> swept,fixed;
+    std::vector<fledge::SpaceBox> ways,fixed;
     for(std::size_t m=0;m<movers.size();++m){
         const auto& b=movers[m];
-        if(uint64_t(b.id)!=m)ok=false;
-        GpuSweptMover g;Tree::Bounds s;
-        for(int a=0;a<3;++a){
-            g.lo[a]=fit(b.start.min[a]);g.hi[a]=fit(b.start.max[a]);g.delta[a]=fit(b.delta[a]);
-            s.min[a]=std::min<int64_t>(g.lo[a],int64_t(g.lo[a])+g.delta[a]);
-            s.max[a]=std::max<int64_t>(g.hi[a],int64_t(g.hi[a])+g.delta[a]);
+        if(b.box.id!=int64_t(m))ok=false;
+        GpuSweptMover g;fledge::SpaceBox s{int64_t(m),{},{}};
+        for(std::size_t a=0;a<3;++a){
+            g.lo[a]=fit(b.box.low[a]);g.hi[a]=fit(b.box.high[a]);g.delta[a]=fit(b.by[a]);
+            s.low[a]=std::min<int64_t>(g.lo[a],int64_t(g.lo[a])+g.delta[a]);
+            s.high[a]=std::max<int64_t>(g.hi[a],int64_t(g.hi[a])+g.delta[a]);
         }
-        out.movers.push_back(g);swept.push_back({uint32_t(m),s});
+        out.movers.push_back(g);ways.push_back(s);
     }
     for(std::size_t k=0;k<statics.size();++k){
-        Tree::Bounds s;
-        for(int a=0;a<3;++a){s.min[a]=fit(statics[k][a]);s.max[a]=fit(statics[k][3+a]);}
-        fixed.push_back({uint32_t(k),s});
+        if(statics[k].id!=int64_t(k))ok=false;
+        fledge::SpaceBox s{int64_t(k),{},{}};
+        for(std::size_t a=0;a<3;++a){s.low[a]=fit(statics[k].low[a]);s.high[a]=fit(statics[k].high[a]);}
+        fixed.push_back(s);
     }
-    Tree mt,st;mt.bulkLoad(swept);st.bulkLoad(fixed);
-    GpuLoosePacket mp,sp;
-    if(!packGpuRTree(mt,mp)||!packGpuRTree(st,sp))ok=false;
+    GpuBoxTreePacket mp,sp;
+    if(!packGpuBoxes(ways,mp)||!packGpuBoxes(fixed,sp))ok=false;
     if(!mp.nodes.empty())out.moverRoot=0;
     if(!sp.nodes.empty())out.staticRoot=uint32_t(mp.nodes.size());
     gpuSweptAppend(out.tree,mp);gpuSweptAppend(out.tree,sp);
@@ -76,7 +68,7 @@ bool packGpuSwept(const std::vector<lib::algorithms::SweptBody<3,Id>>& movers,
 
 // Rebuilds the sorted contact list from GPU rows (false if a row overflowed).
 inline bool gpuSweptGather(const std::vector<uint32_t>& rows,uint32_t movers,uint32_t maxContacts,
-                           std::vector<lib::algorithms::SweptContact<uint32_t>>& out){
+                           std::vector<fledge::BoxContact>& out){
     out.clear();
     const std::size_t stride=1+std::size_t(maxContacts)*4;
     for(uint32_t m=0;m<movers;++m){
@@ -84,14 +76,13 @@ inline bool gpuSweptGather(const std::vector<uint32_t>& rows,uint32_t movers,uin
         if(r[0]>maxContacts)return false;
         for(uint32_t k=0;k<r[0];++k){
             const uint32_t* c=r+1+k*4;
-            lib::algorithms::SweptContact<uint32_t> x;
-            x.time={(c[1]&2u)!=0,c[2],c[3]};x.a=m;x.b=c[0];x.againstStatic=(c[1]&1u)!=0;
-            out.push_back(x);
+            out.push_back({m,c[0],{c[2],c[3],(c[1]&2u)!=0},(c[1]&1u)!=0});
         }
     }
-    std::sort(out.begin(),out.end(),[](const auto& x,const auto& y){
-        if(auto c=x.time<=>y.time;c!=0)return c<0;
-        if(x.againstStatic!=y.againstStatic)return !x.againstStatic;
+    const auto when=[](const fledge::BoxContact& x){return ExactRatio{x.time.negative,x.time.above,x.time.below};};
+    std::sort(out.begin(),out.end(),[&](const auto& x,const auto& y){
+        if(auto c=when(x)<=>when(y);c!=0)return c<0;
+        if(x.still!=y.still)return !x.still;
         return std::pair(x.a,x.b)<std::pair(y.a,y.b);
     });
     return true;

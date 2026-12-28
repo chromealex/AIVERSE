@@ -1,17 +1,14 @@
 #pragma once
 #include "engine/compute/shaders/generated/near_points.h"
+#include "engine/fledge/SpaceIndex.h"
 #include "GpuComputeKernel.h"
-#include "KdTree.h"
+#include <cmath>
 
 namespace nemi::spatial {
 
-// GPU k-nearest neighbours over a KdTree<3> (SPATIUM stage 45): one thread per
-// query walks the uploaded tree with the same branch-and-bound order as
-// KdTree::nearestK and keeps the k smallest (distance^2, id) pairs.
-// Exactness: points and queries must be integer valued with |coordinate| <=
-// kGpuKnnCoordLimit, so every squared distance is an exact uint32 and equals
-// the double distance KdTree computes; the (distance^2, id) order is total, so
-// the GPU rows are bit-identical to KdTree::nearestK.
+// The k nearest points on the GPU: one thread per question walks the tree of fledge::pointTree and keeps the k smallest
+// (distance^2, id) pairs. Points and questions must be whole numbers up to kGpuKnnCoordLimit, so every square is an exact
+// uint32 and the rows are those of fledge::nearPoints to the bit.
 inline constexpr int32_t kGpuKnnCoordLimit=1<<14;
 inline constexpr uint32_t kGpuKnnMaxK=32;
 struct alignas(16) GpuKdNode {
@@ -25,7 +22,7 @@ struct alignas(16) GpuKnnParams {
 // Output row q: k uvec2 (id, distance^2); missing slots (k > points) are (~0, ~0).
 struct GpuKnnBuffers {
     gfx::BufferHandle nodes;   // GpuKdNode per tree node
-    gfx::BufferHandle order;   // uint per point (KdTree::order)
+    gfx::BufferHandle order;   // uint per point 
     gfx::BufferHandle points;  // int4 per point id (xyz)
     gfx::BufferHandle queries; // int4 per query (xyz)
     gfx::BufferHandle out;     // queries * k * uvec2
@@ -35,38 +32,29 @@ struct GpuKnnPacket {
     std::vector<std::array<int32_t,4>> points;
     std::vector<uint32_t> order;
 };
-// Packs a built tree. Returns false if a coordinate is not an integer within
-// the exact range (the CPU tree is still usable; the GPU twin is not).
-inline bool packGpuKnn(const KdTree<3>& tree,GpuKnnPacket& out){
+// False if a coordinate is not a whole number within the limit.
+inline bool packGpuKnn(std::span<const fledge::SpacePoint> points,GpuKnnPacket& out){
     out={};
-    for(uint32_t i=0;i<tree.size();++i){
+    for(const auto& p:points){
         std::array<int32_t,4> q{};
-        for(int a=0;a<3;++a){
-            const float x=tree.point(i)[a];
-            if(!(std::fabs(x)<=float(kGpuKnnCoordLimit))||std::floor(x)!=x)return false;
-            q[a]=int32_t(x);
+        for(std::size_t a=0;a<3;++a){
+            if(!(std::fabs(p[a])<=double(kGpuKnnCoordLimit))||std::floor(p[a])!=p[a])return false;
+            q[a]=int32_t(p[a]);
         }
         out.points.push_back(q);
     }
-    for(const auto& n:tree.nodes()){
+    const auto rows=fledge::pointTree(points);
+    if(rows.empty())return false;
+    const auto count=std::size_t(rows[0]);
+    for(std::size_t i=0;i<count;++i){
+        const double* n=&rows[1+i*10];
         GpuKdNode g;
-        for(int a=0;a<3;++a){g.lo[a]=n.lo[a];g.hi[a]=n.hi[a];}
-        g.info={n.first,n.count,n.left,n.right};
+        for(std::size_t a=0;a<3;++a){g.lo[a]=float(n[a]);g.hi[a]=float(n[3+a]);}
+        for(std::size_t a=0;a<4;++a)g.info[a]=uint32_t(int32_t(n[6+a]));
         out.nodes.push_back(g);
     }
-    out.order=tree.order();
+    for(std::size_t i=1+count*10;i<rows.size();++i)out.order.push_back(uint32_t(rows[i]));
     return true;
-}
-// CPU reference rows in the GPU layout (KdTree::nearestK).
-inline std::vector<std::array<uint32_t,2>> gpuKnnReference(const KdTree<3>& tree,
-                                                         std::span<const std::array<int32_t,4>> queries,uint32_t k){
-    std::vector<std::array<uint32_t,2>> rows(queries.size()*k,{~0u,~0u});
-    std::vector<KdTree<3>::Neighbor> nb;
-    for(size_t q=0;q<queries.size();++q){
-        tree.nearestK({float(queries[q][0]),float(queries[q][1]),float(queries[q][2])},k,nb);
-        for(size_t j=0;j<nb.size();++j)rows[q*k+j]={nb[j].id,uint32_t(nb[j].distanceSquared)};
-    }
-    return rows;
 }
 
 class GpuKdTreeKnn {

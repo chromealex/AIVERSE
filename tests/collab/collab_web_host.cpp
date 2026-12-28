@@ -1,7 +1,7 @@
 // Native side of the browser participant interop test (docs/collab.md, C10; driven by
 // apps/studio-web/tests/collabWebInterop.test.mjs). Hosts a COLLAB session on loopback (directly or through
 // an in-process room relay) with one native participant, and answers line commands on stdin:
-//   seal <keyhex> <noncehex> <adhex> <plainhex>  -> "sealed <hex>"      (Monocypher crypto_aead_lock)
+//   seal <keyhex> <noncehex> <adhex> <plainhex>  -> "sealed <hex>"      (engine/net/Crypto.h aeadSeal)
 //   doc                                         -> "doc <host document JSON>"
 //   native <label> <ops JSON array>             -> native participant edits; "ok"
 //   nativedoc                                   -> "nativedoc <native participant's document JSON>"

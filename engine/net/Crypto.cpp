@@ -1,7 +1,7 @@
 #include "Crypto.h"
 #include <cstdlib>
 #include <cstring>
-#include "../../third_party/monocypher/monocypher.h"
+#include "engine/fledge/Secrets.h"
 #include "engine/meta/Encoding.h"
 #include "engine/pack/Sha256.h"
 #if defined(_WIN32)
@@ -53,7 +53,7 @@ bool isZero(const Key& k) { uint8_t acc = 0; for (uint8_t b : k) acc |= b; retur
 
 std::vector<uint8_t> aeadSeal(const Key& key, const Nonce& nonce, const uint8_t* ad, size_t adSize, const uint8_t* plain, size_t n) {
     std::vector<uint8_t> out(n + kMacSize);
-    crypto_aead_lock(out.data(), out.data() + n, key.data(), nonce.data(), ad, adSize, plain, n);
+    fledge::seal(out, key, nonce, {ad, adSize}, {plain, n});
     return out;
 }
 
@@ -61,35 +61,33 @@ bool aeadOpen(const Key& key, const Nonce& nonce, const uint8_t* ad, size_t adSi
               std::vector<uint8_t>& plain) {
     plain.clear();
     if (n < kMacSize) return false;
-    const size_t len = n - kMacSize;
-    plain.resize(len);
-    if (crypto_aead_unlock(plain.data(), sealed + len, key.data(), nonce.data(), ad, adSize, sealed, len) != 0) { plain.clear(); return false; }
-    return true;
+    plain.resize(n - kMacSize);
+    const bool open = fledge::unseal(plain, key, nonce, {ad, adSize}, {sealed, n});
+    if (!open) plain.clear();
+    return open;
 }
 
-void aeadSealHere(const Key& key, const Nonce& nonce, const uint8_t* ad, size_t adSize, uint8_t* data, size_t n, uint8_t* mac) {
-    crypto_aead_lock(data, mac, key.data(), nonce.data(), ad, adSize, data, n);
+void aeadSealHere(const Key& key, const Nonce& nonce, const uint8_t* ad, size_t adSize, uint8_t* data, size_t n) {
+    fledge::seal({data, n + kMacSize}, key, nonce, {ad, adSize}, {data, n});
 }
 
-bool aeadOpenHere(const Key& key, const Nonce& nonce, const uint8_t* ad, size_t adSize, uint8_t* data, size_t n, const uint8_t* mac) {
-    return crypto_aead_unlock(data, mac, key.data(), nonce.data(), ad, adSize, data, n) == 0;
+bool aeadOpenHere(const Key& key, const Nonce& nonce, const uint8_t* ad, size_t adSize, uint8_t* data, size_t n) {
+    return fledge::unseal({data, n}, key, nonce, {ad, adSize}, {data, n + kMacSize});
 }
 
 std::vector<uint8_t> keyedHash(const Key& key, const uint8_t* data, size_t n, size_t outSize) {
     if (outSize < 16) outSize = 16;
     if (outSize > 64) outSize = 64;
     std::vector<uint8_t> out(outSize);
-    crypto_blake2b_keyed(out.data(), outSize, key.data(), key.size(), data, n);
+    fledge::blake2b(out, {data, n}, key);
     return out;
 }
 
 bool equalBytes(const uint8_t* a, const uint8_t* b, size_t n) {
-    uint8_t acc = 0;
-    for (size_t i = 0; i < n; ++i) acc |= uint8_t(a[i] ^ b[i]);
-    return acc == 0;
+    return fledge::sameBytes({a, n}, {b, n});
 }
 
-void wipe(void* p, size_t n) { crypto_wipe(p, n); }
+void wipe(void* p, size_t n) { fledge::wipe(p, n); }
 
 std::string toHexString(const uint8_t* data, size_t n) { return pack::toHex(data, n); }
 

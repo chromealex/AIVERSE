@@ -14,17 +14,16 @@
     "docs/features/nav-stage3-volume.json",
     "docs/nav.md",
     "engine/fledge/SpaceWays.h",
-    "engine/nav/CellRouteGraph.h",
     "engine/nav/GpuCellSearch.h",
     "engine/nav/GpuSparseVolumeAnyAngle.h",
     "engine/nav/GpuSparseVolumeFlowField.h",
     "engine/nav/GpuSparseVolumeHierarchy.h",
     "engine/nav/GpuSphereNavigation.h",
     "engine/nav/SparseNavVolume.h",
-    "engine/nav/SphereNavigation.h",
+    "engine/fledge/SphereWays.h",
     "skills/core/nemi-nav/SKILL.md",
     "tests/libraries/nav_sparse.cpp",
-    "tests/libraries/nav_sphere.cpp",
+    "tests/fledge/sphere_ways.cpp",
     "tests/render/nav_gpu_fixture.h",
     "tests/render/nav_gpu_sparse_anyangle_fixture.h",
     "tests/render/nav_gpu_sparse_flow_fixture.h",
@@ -44,7 +43,7 @@
       "evidence": [
         "engine/nav/SparseNavVolume.h",
         "engine/fledge/SpaceWays.h",
-        "engine/nav/SphereNavigation.h"
+        "engine/fledge/SphereWays.h"
       ]
     },
     "architecture": {

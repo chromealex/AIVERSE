@@ -10478,7 +10478,7 @@ typedef int8_t tn_i8;
 typedef struct S_1_Point S_1_Point;
 typedef struct S_1_Corner S_1_Corner;
 typedef struct S_2_Settings S_2_Settings;
-typedef struct S_2_Item S_2_Item;
+typedef struct S_2_Sprite S_2_Sprite;
 typedef struct S_2_Job S_2_Job;
 typedef struct S_2_Place S_2_Place;
 typedef struct S_2_Pages S_2_Pages;
@@ -10512,7 +10512,7 @@ typedef struct S_6__Placed S_6__Placed;
 typedef struct S_6__Turn S_6__Turn;
 typedef struct S_6__Corner S_6__Corner;
 typedef struct S_6_PeerLine S_6_PeerLine;
-typedef struct S_6_Pull S_6_Pull;
+typedef struct S_6_Knob S_6_Knob;
 typedef struct S_6_PullDrag S_6_PullDrag;
 typedef struct S_8_Ray S_8_Ray;
 typedef struct S_8_PickBox S_8_PickBox;
@@ -10528,14 +10528,14 @@ typedef struct S_10_PreviewView S_10_PreviewView;
 typedef struct S_10_PreviewWay S_10_PreviewWay;
 typedef struct S_10__Arm S_10__Arm;
 typedef struct S_11_Photo S_11_Photo;
-typedef struct S_11_Stand S_11_Stand;
+typedef struct S_11_Clump S_11_Clump;
 typedef struct S_11__Way S_11__Way;
 typedef struct S_13_Corners S_13_Corners;
 typedef struct S_13_Dab S_13_Dab;
 typedef struct S_13_Touched S_13_Touched;
 typedef struct S_13_Globe S_13_Globe;
 typedef struct S_13_Points S_13_Points;
-typedef struct S_13_Spot S_13_Spot;
+typedef struct S_13_Daub S_13_Daub;
 typedef struct S_13__Hits S_13__Hits;
 typedef struct S_14_Slot S_14_Slot;
 typedef struct S_15__V S_15__V;
@@ -10619,18 +10619,18 @@ _Static_assert(sizeof(struct S_2_Settings) == 28, "layout");
 #endif
 static inline S_2_Settings *B_S_2_Settings(S_2_Settings v) { S_2_Settings *p = tn_alloc(sizeof(S_2_Settings)); *p = v; return p; }
 static inline S_2_Settings *BI_S_2_Settings(S_2_Settings v, tn_side *s) { S_2_Settings *p = tn_alloc_in(s, sizeof(S_2_Settings)); *p = v; return p; }
-struct S_2_Item { int32_t f0; int32_t f1; int32_t f2; int32_t f3; int32_t f4; };
+struct S_2_Sprite { int32_t f0; int32_t f1; int32_t f2; int32_t f3; int32_t f4; };
 #if __SIZEOF_POINTER__ == 8
-_Static_assert((sizeof(struct S_2_Item) + 7) / 8 == 3, "layout");
-_Static_assert(__builtin_offsetof(struct S_2_Item, f0) == 0, "layout");
-_Static_assert(__builtin_offsetof(struct S_2_Item, f1) == 4, "layout");
-_Static_assert(__builtin_offsetof(struct S_2_Item, f2) == 8, "layout");
-_Static_assert(__builtin_offsetof(struct S_2_Item, f3) == 12, "layout");
-_Static_assert(__builtin_offsetof(struct S_2_Item, f4) == 16, "layout");
-_Static_assert(sizeof(struct S_2_Item) == 20, "layout");
+_Static_assert((sizeof(struct S_2_Sprite) + 7) / 8 == 3, "layout");
+_Static_assert(__builtin_offsetof(struct S_2_Sprite, f0) == 0, "layout");
+_Static_assert(__builtin_offsetof(struct S_2_Sprite, f1) == 4, "layout");
+_Static_assert(__builtin_offsetof(struct S_2_Sprite, f2) == 8, "layout");
+_Static_assert(__builtin_offsetof(struct S_2_Sprite, f3) == 12, "layout");
+_Static_assert(__builtin_offsetof(struct S_2_Sprite, f4) == 16, "layout");
+_Static_assert(sizeof(struct S_2_Sprite) == 20, "layout");
 #endif
-static inline S_2_Item *B_S_2_Item(S_2_Item v) { S_2_Item *p = tn_alloc(sizeof(S_2_Item)); *p = v; return p; }
-static inline S_2_Item *BI_S_2_Item(S_2_Item v, tn_side *s) { S_2_Item *p = tn_alloc_in(s, sizeof(S_2_Item)); *p = v; return p; }
+static inline S_2_Sprite *B_S_2_Sprite(S_2_Sprite v) { S_2_Sprite *p = tn_alloc(sizeof(S_2_Sprite)); *p = v; return p; }
+static inline S_2_Sprite *BI_S_2_Sprite(S_2_Sprite v, tn_side *s) { S_2_Sprite *p = tn_alloc_in(s, sizeof(S_2_Sprite)); *p = v; return p; }
 struct S_2_Place { int32_t f0; int32_t f1; int32_t f2; int32_t f3; };
 #if __SIZEOF_POINTER__ == 8
 _Static_assert((sizeof(struct S_2_Place) + 7) / 8 == 2, "layout");
@@ -10888,16 +10888,16 @@ _Static_assert(sizeof(struct S_6_PeerLine) == 28, "layout");
 #endif
 static inline S_6_PeerLine *B_S_6_PeerLine(S_6_PeerLine v) { S_6_PeerLine *p = tn_alloc(sizeof(S_6_PeerLine)); *p = v; return p; }
 static inline S_6_PeerLine *BI_S_6_PeerLine(S_6_PeerLine v, tn_side *s) { S_6_PeerLine *p = tn_alloc_in(s, sizeof(S_6_PeerLine)); *p = v; return p; }
-struct S_6_Pull { S_vec3 f0; float f1; };
+struct S_6_Knob { S_vec3 f0; float f1; };
 #if __SIZEOF_POINTER__ == 8
-_Static_assert((sizeof(struct S_6_Pull) + 7) / 8 == 2, "layout");
-_Static_assert(__builtin_offsetof(struct S_6_Pull, f0) == 0, "layout");
-_Static_assert(__builtin_offsetof(struct S_6_Pull, f1) == 12, "layout");
-_Static_assert(sizeof(struct S_6_Pull) == 16, "layout");
+_Static_assert((sizeof(struct S_6_Knob) + 7) / 8 == 2, "layout");
+_Static_assert(__builtin_offsetof(struct S_6_Knob, f0) == 0, "layout");
+_Static_assert(__builtin_offsetof(struct S_6_Knob, f1) == 12, "layout");
+_Static_assert(sizeof(struct S_6_Knob) == 16, "layout");
 #endif
-static inline S_6_Pull *B_S_6_Pull(S_6_Pull v) { S_6_Pull *p = tn_alloc(sizeof(S_6_Pull)); *p = v; return p; }
-static inline S_6_Pull *BI_S_6_Pull(S_6_Pull v, tn_side *s) { S_6_Pull *p = tn_alloc_in(s, sizeof(S_6_Pull)); *p = v; return p; }
-struct S_6_PullDrag { S_6_Pull f0; S_6_Pull f1; S_vec3 f2; S_vec3 f3; int32_t f4; int32_t f5; int32_t f6; };
+static inline S_6_Knob *B_S_6_Knob(S_6_Knob v) { S_6_Knob *p = tn_alloc(sizeof(S_6_Knob)); *p = v; return p; }
+static inline S_6_Knob *BI_S_6_Knob(S_6_Knob v, tn_side *s) { S_6_Knob *p = tn_alloc_in(s, sizeof(S_6_Knob)); *p = v; return p; }
+struct S_6_PullDrag { S_6_Knob f0; S_6_Knob f1; S_vec3 f2; S_vec3 f3; int32_t f4; int32_t f5; int32_t f6; };
 #if __SIZEOF_POINTER__ == 8
 _Static_assert((sizeof(struct S_6_PullDrag) + 7) / 8 == 9, "layout");
 _Static_assert(__builtin_offsetof(struct S_6_PullDrag, f0) == 0, "layout");
@@ -11075,18 +11075,18 @@ _Static_assert(sizeof(struct S_10__Arm) == 24, "layout");
 #endif
 static inline S_10__Arm *B_S_10__Arm(S_10__Arm v) { S_10__Arm *p = tn_alloc(sizeof(S_10__Arm)); *p = v; return p; }
 static inline S_10__Arm *BI_S_10__Arm(S_10__Arm v, tn_side *s) { S_10__Arm *p = tn_alloc_in(s, sizeof(S_10__Arm)); *p = v; return p; }
-struct S_11_Stand { int32_t f0; int32_t f1; float f2; float f3; float f4; };
+struct S_11_Clump { int32_t f0; int32_t f1; float f2; float f3; float f4; };
 #if __SIZEOF_POINTER__ == 8
-_Static_assert((sizeof(struct S_11_Stand) + 7) / 8 == 3, "layout");
-_Static_assert(__builtin_offsetof(struct S_11_Stand, f0) == 0, "layout");
-_Static_assert(__builtin_offsetof(struct S_11_Stand, f1) == 4, "layout");
-_Static_assert(__builtin_offsetof(struct S_11_Stand, f2) == 8, "layout");
-_Static_assert(__builtin_offsetof(struct S_11_Stand, f3) == 12, "layout");
-_Static_assert(__builtin_offsetof(struct S_11_Stand, f4) == 16, "layout");
-_Static_assert(sizeof(struct S_11_Stand) == 20, "layout");
+_Static_assert((sizeof(struct S_11_Clump) + 7) / 8 == 3, "layout");
+_Static_assert(__builtin_offsetof(struct S_11_Clump, f0) == 0, "layout");
+_Static_assert(__builtin_offsetof(struct S_11_Clump, f1) == 4, "layout");
+_Static_assert(__builtin_offsetof(struct S_11_Clump, f2) == 8, "layout");
+_Static_assert(__builtin_offsetof(struct S_11_Clump, f3) == 12, "layout");
+_Static_assert(__builtin_offsetof(struct S_11_Clump, f4) == 16, "layout");
+_Static_assert(sizeof(struct S_11_Clump) == 20, "layout");
 #endif
-static inline S_11_Stand *B_S_11_Stand(S_11_Stand v) { S_11_Stand *p = tn_alloc(sizeof(S_11_Stand)); *p = v; return p; }
-static inline S_11_Stand *BI_S_11_Stand(S_11_Stand v, tn_side *s) { S_11_Stand *p = tn_alloc_in(s, sizeof(S_11_Stand)); *p = v; return p; }
+static inline S_11_Clump *B_S_11_Clump(S_11_Clump v) { S_11_Clump *p = tn_alloc(sizeof(S_11_Clump)); *p = v; return p; }
+static inline S_11_Clump *BI_S_11_Clump(S_11_Clump v, tn_side *s) { S_11_Clump *p = tn_alloc_in(s, sizeof(S_11_Clump)); *p = v; return p; }
 struct S_11__Way { float f0; float f1; float f2; };
 #if __SIZEOF_POINTER__ == 8
 _Static_assert((sizeof(struct S_11__Way) + 7) / 8 == 2, "layout");
@@ -11120,20 +11120,20 @@ _Static_assert(sizeof(struct S_13_Touched) == 16, "layout");
 #endif
 static inline S_13_Touched *B_S_13_Touched(S_13_Touched v) { S_13_Touched *p = tn_alloc(sizeof(S_13_Touched)); *p = v; return p; }
 static inline S_13_Touched *BI_S_13_Touched(S_13_Touched v, tn_side *s) { S_13_Touched *p = tn_alloc_in(s, sizeof(S_13_Touched)); *p = v; return p; }
-struct S_13_Spot { float f0; float f1; float f2; float f3; float f4; float f5; int32_t f6; };
+struct S_13_Daub { float f0; float f1; float f2; float f3; float f4; float f5; int32_t f6; };
 #if __SIZEOF_POINTER__ == 8
-_Static_assert((sizeof(struct S_13_Spot) + 7) / 8 == 4, "layout");
-_Static_assert(__builtin_offsetof(struct S_13_Spot, f0) == 0, "layout");
-_Static_assert(__builtin_offsetof(struct S_13_Spot, f1) == 4, "layout");
-_Static_assert(__builtin_offsetof(struct S_13_Spot, f2) == 8, "layout");
-_Static_assert(__builtin_offsetof(struct S_13_Spot, f3) == 12, "layout");
-_Static_assert(__builtin_offsetof(struct S_13_Spot, f4) == 16, "layout");
-_Static_assert(__builtin_offsetof(struct S_13_Spot, f5) == 20, "layout");
-_Static_assert(__builtin_offsetof(struct S_13_Spot, f6) == 24, "layout");
-_Static_assert(sizeof(struct S_13_Spot) == 28, "layout");
+_Static_assert((sizeof(struct S_13_Daub) + 7) / 8 == 4, "layout");
+_Static_assert(__builtin_offsetof(struct S_13_Daub, f0) == 0, "layout");
+_Static_assert(__builtin_offsetof(struct S_13_Daub, f1) == 4, "layout");
+_Static_assert(__builtin_offsetof(struct S_13_Daub, f2) == 8, "layout");
+_Static_assert(__builtin_offsetof(struct S_13_Daub, f3) == 12, "layout");
+_Static_assert(__builtin_offsetof(struct S_13_Daub, f4) == 16, "layout");
+_Static_assert(__builtin_offsetof(struct S_13_Daub, f5) == 20, "layout");
+_Static_assert(__builtin_offsetof(struct S_13_Daub, f6) == 24, "layout");
+_Static_assert(sizeof(struct S_13_Daub) == 28, "layout");
 #endif
-static inline S_13_Spot *B_S_13_Spot(S_13_Spot v) { S_13_Spot *p = tn_alloc(sizeof(S_13_Spot)); *p = v; return p; }
-static inline S_13_Spot *BI_S_13_Spot(S_13_Spot v, tn_side *s) { S_13_Spot *p = tn_alloc_in(s, sizeof(S_13_Spot)); *p = v; return p; }
+static inline S_13_Daub *B_S_13_Daub(S_13_Daub v) { S_13_Daub *p = tn_alloc(sizeof(S_13_Daub)); *p = v; return p; }
+static inline S_13_Daub *BI_S_13_Daub(S_13_Daub v, tn_side *s) { S_13_Daub *p = tn_alloc_in(s, sizeof(S_13_Daub)); *p = v; return p; }
 struct S_14_Slot { int32_t f0; int32_t f1; int32_t f2; int32_t f3; int32_t f4; };
 #if __SIZEOF_POINTER__ == 8
 _Static_assert((sizeof(struct S_14_Slot) + 7) / 8 == 3, "layout");
@@ -11958,15 +11958,15 @@ static void f_plant_hide(tn_arr * v0, tn_arr * v1);
 static tn_arr * f_plant_normals(tn_arr * v0, int32_t v1, int32_t v2);
 static void f_plant_spread(tn_arr * v0, int32_t v1, int32_t v2, int32_t v3);
 static tn_enum * f_plant_root(tn_arr * v0, int32_t v1, int32_t v2);
-static tn_arr * f_plant_cards(S_11_Stand v0, tn_arr * v1, int32_t v2, uint8_t v3);
+static tn_arr * f_plant_cards(S_11_Clump v0, tn_arr * v1, int32_t v2, uint8_t v3);
 static tn_arr * f_plant_card_triangles(int32_t v0, int32_t v1, uint8_t v2);
-static tn_enum * f_plant_bloom(S_11_Stand v0, tn_arr * v1, int32_t v2, int32_t v3, int32_t v4);
+static tn_enum * f_plant_bloom(S_11_Clump v0, tn_arr * v1, int32_t v2, int32_t v3, int32_t v4);
 static tn_arr * f_plant_bloom_triangles(int32_t v0, int32_t v1);
 static S_13_Touched f_relief_sculpt(tn_arr * v0, int32_t v1, int32_t v2, int32_t v3, S_13_Dab v4);
 static tn_arr * f_relief_rows(tn_arr * v0, int32_t v1, int32_t v2, float v3, float v4);
 static tn_arr * f_relief_heights(tn_arr * v0, int32_t v1, int32_t v2, int32_t v3, int32_t v4, float v5, float v6);
 static void f_globe_follow(int32_t v0, int32_t v1, tn_arr * v2, tn_arr * v3, tn_arr * v4);
-static int32_t f_globe_sculpt_nemi_editor_fdg(int32_t v0, int32_t v1, tn_arr * v2, tn_arr * v3, tn_arr * v4, tn_arr * v5, int32_t v6, S_13_Spot v7);
+static int32_t f_globe_sculpt_nemi_editor_fdg(int32_t v0, int32_t v1, tn_arr * v2, tn_arr * v3, tn_arr * v4, tn_arr * v5, int32_t v6, S_13_Daub v7);
 static S_15_Sheet * f__sheet(int32_t v0, tn_arr * v1, tn_arr * v2, tn_arr * v3);
 static tn_enum * f_side_draw(tn_arr * v0, tn_arr * v1, tn_arr * v2, tn_arr * v3, tn_arr * v4, S_15_ProxySide v5, int32_t v6, tn_arr * v7, tn_arr * v8, tn_arr * v9, int32_t v10, int32_t v11, int32_t v12, tn_arr * v13, int64_t v14);
 static void f_side_grow(int32_t v0, tn_arr * v1, tn_arr * v2, tn_arr * v3, int32_t v4, int32_t v5, int32_t v6, int32_t v7);
@@ -12020,7 +12020,7 @@ static tn_arr * f_file_tga(tn_arr * v0, int32_t v1, int32_t v2, uint8_t v3);
 static tn_arr * f_file_halved(tn_arr * v0, int32_t v1, int32_t v2);
 static tn_arr * f_file_astc(tn_arr * v0);
 static tn_arr * f_file_astc_ktx2(int32_t v0, uint8_t v1, int32_t v2, int32_t v3, tn_arr * v4);
-static int32_t f_planet_sculpt(tn_arr * v0, int32_t v1, tn_arr * v2, tn_arr * v3, int32_t v4, S_13_Spot v5);
+static int32_t f_planet_sculpt(tn_arr * v0, int32_t v1, tn_arr * v2, tn_arr * v3, int32_t v4, S_13_Daub v5);
 static S_vec3 f_planet_way(int32_t v0, float v1, float v2, int32_t v3);
 static tn_arr * f_planet_covered(int32_t v0, float v1, float v2, float v3, float v4);
 static tn_arr * f_picture_averaged(tn_arr * v0, int32_t v1, int32_t v2, int32_t v3, int32_t v4, uint8_t v5);
@@ -12080,7 +12080,7 @@ static int64_t f__whole(S_2_Pages * v0);
 static S_2_Job * f__job(S_2_Job * v0, int32_t v1, int32_t v2);
 static tn_enum * f_pack(S_2_Job * v0);
 static S_2_Settings f__set(int32_t v0, int32_t v1);
-static S_2_Item f__square_atlas_pack(int32_t v0);
+static S_2_Sprite f__square_atlas_pack(int32_t v0);
 static void f_disc(S_3_Layer * v0, int32_t v1, int32_t v2, int32_t v3, int32_t v4);
 static void f_rect(S_3_Layer * v0, int32_t v1, int32_t v2, int32_t v3, int32_t v4, int32_t v5);
 static void f_raise(tn_arr * v0, int32_t v1, int32_t v2, int32_t v3, int32_t v4, int32_t v5, int32_t v6);
@@ -12249,12 +12249,12 @@ static tn_arr * f_normals(S_11_Photo * v0);
 static void f_spread(S_11_Photo * v0, int32_t v1);
 static tn_enum * f_root(S_11_Photo * v0);
 static S_11__Way f__way(float v0, float v1, float v2);
-static void f__vertex(tn_arr * v0, S_11_Stand v1, float v2, float v3, float v4, S_11__Way v5, float v6, float v7);
-static tn_arr * f_cards(S_11_Stand v0, tn_arr * v1, int32_t v2, uint8_t v3);
+static void f__vertex(tn_arr * v0, S_11_Clump v1, float v2, float v3, float v4, S_11__Way v5, float v6, float v7);
+static tn_arr * f_cards(S_11_Clump v0, tn_arr * v1, int32_t v2, uint8_t v3);
 static tn_arr * f_card_triangles(int32_t v0, int32_t v1, uint8_t v2);
 static int32_t f__first(S_11_Photo * v0, int32_t v1);
 static int32_t f__last(S_11_Photo * v0, int32_t v1);
-static tn_enum * f_bloom(S_11_Stand v0, S_11_Photo * v1, int32_t v2, int32_t v3, int32_t v4);
+static tn_enum * f_bloom(S_11_Clump v0, S_11_Photo * v1, int32_t v2, int32_t v3, int32_t v4);
 static void f__triangle_plant(tn_arr * v0, int32_t v1, int32_t v2, int32_t v3);
 static tn_arr * f_bloom_triangles(int32_t v0, int32_t v1);
 static int32_t f__count_plant(tn_map * v0, int32_t v1);
@@ -12296,8 +12296,8 @@ static tn_arr * f_heights(tn_arr * v0, int32_t v1, int32_t v2, int32_t v3, int32
 static int32_t f__corner_relief(S_13_Globe * v0, int32_t v1, int32_t v2, int32_t v3);
 static int32_t f__fine(S_13_Globe * v0, int32_t v1, int32_t v2, int32_t v3);
 static void f_follow(S_13_Globe * v0, tn_arr * v1);
-static int32_t f_globe_sculpt_relief(S_13_Globe * v0, S_13_Points * v1, uint8_t v2, S_13_Spot v3);
-static int32_t f_coarse_sculpt(tn_arr * v0, int32_t v1, S_13_Points * v2, uint8_t v3, S_13_Spot v4);
+static int32_t f_globe_sculpt_relief(S_13_Globe * v0, S_13_Points * v1, uint8_t v2, S_13_Daub v3);
+static int32_t f_coarse_sculpt(tn_arr * v0, int32_t v1, S_13_Points * v2, uint8_t v3, S_13_Daub v4);
 static float f__angle(S_13_Points * v0, int32_t v1, float v2, float v3, float v4);
 static float f__near(tn_arr * v0, S_13_Points * v1, int32_t v2, float v3);
 static S_vec3 f_face_way(int32_t v0, float v1, float v2, int32_t v3);
@@ -13146,7 +13146,7 @@ t97->f2 = v0;
 tn_enum * t98 = f_root(t97);
 return t98;
 }
-static tn_arr * f_plant_cards(S_11_Stand v0, tn_arr * v1, int32_t v2, uint8_t v3) {
+static tn_arr * f_plant_cards(S_11_Clump v0, tn_arr * v1, int32_t v2, uint8_t v3) {
 tn_arr * t99 = f_cards(v0, v1, v2, v3);
 return t99;
 }
@@ -13154,7 +13154,7 @@ static tn_arr * f_plant_card_triangles(int32_t v0, int32_t v1, uint8_t v2) {
 tn_arr * t100 = f_card_triangles(v0, v1, v2);
 return t100;
 }
-static tn_enum * f_plant_bloom(S_11_Stand v0, tn_arr * v1, int32_t v2, int32_t v3, int32_t v4) {
+static tn_enum * f_plant_bloom(S_11_Clump v0, tn_arr * v1, int32_t v2, int32_t v3, int32_t v4) {
 int32_t t101 = v0.f0;
 int32_t t102 = v0.f1;
 S_11_Photo * t103 = tn_alloc(sizeof(S_11_Photo));
@@ -13195,7 +13195,7 @@ t111->f3 = v3;
 f_follow(t111, v4);
 tn_release(mark);
 }
-static int32_t f_globe_sculpt_nemi_editor_fdg(int32_t v0, int32_t v1, tn_arr * v2, tn_arr * v3, tn_arr * v4, tn_arr * v5, int32_t v6, S_13_Spot v7) {
+static int32_t f_globe_sculpt_nemi_editor_fdg(int32_t v0, int32_t v1, tn_arr * v2, tn_arr * v3, tn_arr * v4, tn_arr * v5, int32_t v6, S_13_Daub v7) {
 S_13_Globe * v8;
 S_13_Globe * t112 = tn_alloc(sizeof(S_13_Globe));
 t112->f0 = v0;
@@ -13450,7 +13450,7 @@ static tn_arr * f_file_astc_ktx2(int32_t v0, uint8_t v1, int32_t v2, int32_t v3,
 tn_arr * t174 = f_astc_ktx2(v0, v1, v2, v3, v4);
 return t174;
 }
-static int32_t f_planet_sculpt(tn_arr * v0, int32_t v1, tn_arr * v2, tn_arr * v3, int32_t v4, S_13_Spot v5) {
+static int32_t f_planet_sculpt(tn_arr * v0, int32_t v1, tn_arr * v2, tn_arr * v3, int32_t v4, S_13_Daub v5) {
 S_13_Points * t175 = tn_alloc(sizeof(S_13_Points));
 t175->f0 = v2;
 t175->f1 = v3;
@@ -15805,7 +15805,7 @@ break;
 return t1174;
 }
 static void f__prepare(S_2_Job * v0) {
-S_2_Item v1;
+S_2_Sprite v1;
 tn_arr * v2;
 S_2_Shape * v3;
 S_2_Shape * v4;
@@ -15816,7 +15816,7 @@ return;
 tn_arr * t1180 = v0->f0;
 tn_arr * t1181 = t1180;
 for (int64_t it1181 = 0; it1181 < t1181->len; it1181++) { 
-v1 = ((S_2_Item *)t1181->p)[it1181];
+v1 = ((S_2_Sprite *)t1181->p)[it1181];
 tn_arr * t1183 = v0->f1;
 int32_t t1184 = v1.f3;
 int32_t t1185 = v1.f4;
@@ -15883,13 +15883,13 @@ if (__builtin_expect(t1203->len == t1203->cap, 0)) tn_grow(t1203, 4);
 
 }
 static uint8_t f__fits(S_2_Job * v0, int32_t v1, int32_t v2) {
-S_2_Item v3;
+S_2_Sprite v3;
 S_2_Size v4;
 S_2_Size v5;
 tn_arr * t1206 = v0->f0;
 int64_t t1207 = (int64_t)v1;
 if (__builtin_expect((uint64_t)t1207 >= (uint64_t)t1206->len, 0)) tn_panic(1, 50331991, t1207, t1206->len);
-S_2_Item t1208 = ((S_2_Item *)t1206->p)[t1207];
+S_2_Sprite t1208 = ((S_2_Sprite *)t1206->p)[t1207];
 v3 = t1208;
 int32_t t1209 = v0->f4.f6;
 if ((t1209 == 1)) {
@@ -15998,7 +15998,7 @@ t1256->f1 = t1255;
 return t1256;
 }
 static S_2_Place f__add_atlas_pack(S_2_Job * v0, S_2_Bin * v1, int32_t v2) {
-S_2_Item v3;
+S_2_Sprite v3;
 S_2_Place v4;
 int32_t v5;
 int32_t v6;
@@ -16019,7 +16019,7 @@ int32_t v20;
 tn_arr * t1257 = v0->f0;
 int64_t t1258 = (int64_t)v2;
 if (__builtin_expect((uint64_t)t1258 >= (uint64_t)t1257->len, 0)) tn_panic(1, 50332018, t1258, t1257->len);
-S_2_Item t1259 = ((S_2_Item *)t1257->p)[t1258];
+S_2_Sprite t1259 = ((S_2_Sprite *)t1257->p)[t1258];
 v3 = t1259;
 v4 = ((S_2_Place){ .f0 = (-1), .f1 = 0, .f2 = 0, .f3 = 0 });
 int32_t t1260 = v0->f4.f6;
@@ -16223,19 +16223,19 @@ s1340(&q1340, v2, 0);
 return v2;
 }
 static uint8_t f__before(S_2_Job * v0, int32_t v1, int32_t v2) {
-S_2_Item v3;
-S_2_Item v4;
+S_2_Sprite v3;
+S_2_Sprite v4;
 int64_t v5;
 int64_t v6;
 tn_arr * t1342 = v0->f0;
 int64_t t1343 = (int64_t)v1;
 if (__builtin_expect((uint64_t)t1343 >= (uint64_t)t1342->len, 0)) tn_panic(1, 50332067, t1343, t1342->len);
-S_2_Item t1344 = ((S_2_Item *)t1342->p)[t1343];
+S_2_Sprite t1344 = ((S_2_Sprite *)t1342->p)[t1343];
 v3 = t1344;
 tn_arr * t1345 = v0->f0;
 int64_t t1346 = (int64_t)v2;
 if (__builtin_expect((uint64_t)t1346 >= (uint64_t)t1345->len, 0)) tn_panic(1, 50332068, t1346, t1345->len);
-S_2_Item t1347 = ((S_2_Item *)t1345->p)[t1346];
+S_2_Sprite t1347 = ((S_2_Sprite *)t1345->p)[t1346];
 v4 = t1347;
 int32_t t1348 = v3.f0;
 int32_t t1349 = v3.f1;
@@ -16393,7 +16393,7 @@ int32_t t1402;
 tn_arr * t1403 = v0->f0;
 int64_t t1404 = (int64_t)v6;
 if (__builtin_expect((uint64_t)t1404 >= (uint64_t)t1403->len, 0)) tn_panic(1, 50332121, t1404, t1403->len);
-int32_t t1405 = ((S_2_Item *)t1403->p)[t1404].f2;
+int32_t t1405 = ((S_2_Sprite *)t1403->p)[t1404].f2;
 uint8_t t1406 = (t1405 == 1);
 switch (t1406) {
 case INT64_C(1):
@@ -16619,7 +16619,7 @@ int64_t v4;
 int32_t v5;
 int32_t v6;
 int32_t v7;
-S_2_Item v8;
+S_2_Sprite v8;
 int32_t v9;
 int32_t v10;
 tn_arr * v11;
@@ -16652,7 +16652,7 @@ v7 = ((int32_t *)t1496->p)[it1496];
 tn_arr * t1499 = v0->f0;
 int64_t t1500 = (int64_t)v7;
 if (__builtin_expect((uint64_t)t1500 >= (uint64_t)t1499->len, 0)) tn_panic(1, 50332168, t1500, t1499->len);
-S_2_Item t1501 = ((S_2_Item *)t1499->p)[t1500];
+S_2_Sprite t1501 = ((S_2_Sprite *)t1499->p)[t1500];
 v8 = t1501;
 int32_t t1502 = v8.f0;
 int32_t t1503 = f__footprint(t1502, v3);
@@ -17117,11 +17117,11 @@ tn_arr *r1665 = v0->f3; int64_t l1665 = r1665 ? r1665->len : 0; void *d1665 = r1
 if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t1661, l1663) && tn_fits(INT64_C(0), 0, t1661, l1664) && tn_fits(INT64_C(0), 0, t1661, l1665), 1, 1.0)) {
 for (v3 = 0; v3 < t1661; v3++) { tn_release(m1662);
 int64_t t1667 = (int64_t)v3;
-int32_t t1668 = ((S_2_Item *)d1663)[t1667].f0;
+int32_t t1668 = ((S_2_Sprite *)d1663)[t1667].f0;
 uint8_t t1669 = (t1668 <= 0);
 if (!t1669) {
 int64_t t1670 = (int64_t)v3;
-int32_t t1671 = ((S_2_Item *)d1664)[t1670].f1;
+int32_t t1671 = ((S_2_Sprite *)d1664)[t1670].f1;
 t1669 = (t1671 <= 0);
 }
 uint8_t t1672 = t1669;
@@ -17148,13 +17148,13 @@ for (v3 = 0; v3 < t1661; v3++) { tn_release(m1662);
 tn_arr * t1683 = v0->f0;
 int64_t t1684 = (int64_t)v3;
 if (__builtin_expect((uint64_t)t1684 >= (uint64_t)t1683->len, 0)) tn_panic(1, 50332264, t1684, t1683->len);
-int32_t t1685 = ((S_2_Item *)t1683->p)[t1684].f0;
+int32_t t1685 = ((S_2_Sprite *)t1683->p)[t1684].f0;
 uint8_t t1686 = (t1685 <= 0);
 if (!t1686) {
 tn_arr * t1687 = v0->f0;
 int64_t t1688 = (int64_t)v3;
 if (__builtin_expect((uint64_t)t1688 >= (uint64_t)t1687->len, 0)) tn_panic(1, 50332264, t1688, t1687->len);
-int32_t t1689 = ((S_2_Item *)t1687->p)[t1688].f1;
+int32_t t1689 = ((S_2_Sprite *)t1687->p)[t1688].f1;
 t1686 = (t1689 <= 0);
 }
 uint8_t t1690 = t1686;
@@ -17555,8 +17555,8 @@ return t1828;
 static S_2_Settings f__set(int32_t v0, int32_t v1) {
 return ((S_2_Settings){ .f0 = 64, .f1 = 2, .f2 = 1, .f3 = 1, .f4 = 16, .f5 = v1, .f6 = v0 });
 }
-static S_2_Item f__square_atlas_pack(int32_t v0) {
-return ((S_2_Item){ .f0 = v0, .f1 = v0, .f2 = 0, .f3 = 0, .f4 = 0 });
+static S_2_Sprite f__square_atlas_pack(int32_t v0) {
+return ((S_2_Sprite){ .f0 = v0, .f1 = v0, .f2 = 0, .f3 = 0, .f4 = 0 });
 }
 static void f_disc(S_3_Layer * v0, int32_t v1, int32_t v2, int32_t v3, int32_t v4) {
 int32_t v5;
@@ -23687,13 +23687,13 @@ return t4048;
 }
 static S_6_PullDrag f_pull_begin_handles(tn_arr * v0, S_6_HandleEye v1, tn_arr * v2, uint8_t v3, float v4, float v5) {
 S_vec3 v6;
-S_6_Pull v7;
+S_6_Knob v7;
 S_6_PullDrag v8;
 S_vec3 v9;
 S_6__Ray v10;
 float v11;
 int32_t v12;
-S_6_Pull v13;
+S_6_Knob v13;
 S_vec3 v14;
 S_6__Spot v15;
 float v16;
@@ -23701,7 +23701,7 @@ S_6__Hit v17;
 S_vec3 v18;
 S_vec3 t4049 = f_shader_new_vec3_float((0.0f));
 v6 = t4049;
-v7 = ((S_6_Pull){ .f0 = v6, .f1 = (0.0f) });
+v7 = ((S_6_Knob){ .f0 = v6, .f1 = (0.0f) });
 S_vec3 t4050 = v1.f1;
 int32_t t4051;
 uint8_t t4052 = v3;
@@ -23727,7 +23727,7 @@ int32_t t4056 = t4055;
 int64_t l4057 = v2->len; void *d4057 = v2->p;
 if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t4056, l4057), 1, 1.0)) {
 for (v12 = 0; v12 < t4056; v12++) { 
-S_6_Pull t4059 = ((S_6_Pull *)d4057)[(int64_t)v12];
+S_6_Knob t4059 = ((S_6_Knob *)d4057)[(int64_t)v12];
 v13 = t4059;
 S_vec3 t4060 = v13.f0;
 v14 = t4060;
@@ -23781,7 +23781,7 @@ v8.f4 = v12;
 for (v12 = 0; v12 < t4056; v12++) { 
 int64_t t4080 = (int64_t)v12;
 if (__builtin_expect((uint64_t)t4080 >= (uint64_t)l4057, 0)) tn_panic(1, 117441499, t4080, l4057);
-S_6_Pull t4081 = ((S_6_Pull *)d4057)[t4080];
+S_6_Knob t4081 = ((S_6_Knob *)d4057)[t4080];
 v13 = t4081;
 S_vec3 t4082 = v13.f0;
 v14 = t4082;
@@ -23844,7 +23844,7 @@ S_vec3 v9;
 float v10;
 S_vec3 v11;
 v6 = v2;
-S_6_Pull t4101 = v6.f0;
+S_6_Knob t4101 = v6.f0;
 v6.f1 = t4101;
 v6.f6 = 0;
 S_6__Ray t4102 = f__ray(v0, v1, v3, v4);
@@ -23916,7 +23916,7 @@ tn_arr * v5;
 S_vec3 v6;
 S_vec3 v7;
 int32_t v8;
-S_6_Pull v9;
+S_6_Knob v9;
 int64_t v10;
 S_6__Spot v11;
 int32_t v12;
@@ -23940,7 +23940,7 @@ char *m4139 = tn_mark();
 for (v8 = 0; v8 < t4138; v8++) { tn_release(m4139);
 int64_t t4141 = (int64_t)v8;
 if (__builtin_expect((uint64_t)t4141 >= (uint64_t)v2->len, 0)) tn_panic(1, 117441547, t4141, v2->len);
-S_6_Pull t4142 = ((S_6_Pull *)v2->p)[t4141];
+S_6_Knob t4142 = ((S_6_Knob *)v2->p)[t4141];
 v9 = t4142;
 int64_t t4143;
 uint8_t t4144 = (v8 == v4);
@@ -28315,7 +28315,7 @@ break;
 }
 return t5930;
 }
-static void f__vertex(tn_arr * v0, S_11_Stand v1, float v2, float v3, float v4, S_11__Way v5, float v6, float v7) {
+static void f__vertex(tn_arr * v0, S_11_Clump v1, float v2, float v3, float v4, S_11__Way v5, float v6, float v7) {
 S_11__Way v8;
 float v9;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
@@ -28353,7 +28353,7 @@ if (__builtin_expect(v0->len == v0->cap, 0)) tn_grow_in(v0, 4, ks);
 if (__builtin_expect(v0->len == v0->cap, 0)) tn_grow_in(v0, 4, ks);
 ((float *)v0->p)[v0->len++] = v7;
 }
-static tn_arr * f_cards(S_11_Stand v0, tn_arr * v1, int32_t v2, uint8_t v3) {
+static tn_arr * f_cards(S_11_Clump v0, tn_arr * v1, int32_t v2, uint8_t v3) {
 int32_t v4;
 float v5;
 float v6;
@@ -28602,7 +28602,7 @@ return t6013;
 
 return (-1);
 }
-static tn_enum * f_bloom(S_11_Stand v0, S_11_Photo * v1, int32_t v2, int32_t v3, int32_t v4) {
+static tn_enum * f_bloom(S_11_Clump v0, S_11_Photo * v1, int32_t v2, int32_t v3, int32_t v4) {
 float v5;
 tn_arr * v6;
 int32_t v7;
@@ -31107,7 +31107,7 @@ if (__builtin_expect((uint64_t)t6945 >= (uint64_t)t6944->len, 0)) tn_panic(1, 23
 
 tn_release(mark);
 }
-static int32_t f_globe_sculpt_relief(S_13_Globe * v0, S_13_Points * v1, uint8_t v2, S_13_Spot v3) {
+static int32_t f_globe_sculpt_relief(S_13_Globe * v0, S_13_Points * v1, uint8_t v2, S_13_Daub v3) {
 int32_t v4;
 float v5;
 float v6;
@@ -31532,7 +31532,7 @@ if (__builtin_expect((uint64_t)t7126 >= (uint64_t)t7124->len, 0)) tn_panic(1, 23
 int32_t t7136 = v34;
 tn_release(mark); return t7136;
 }
-static int32_t f_coarse_sculpt(tn_arr * v0, int32_t v1, S_13_Points * v2, uint8_t v3, S_13_Spot v4) {
+static int32_t f_coarse_sculpt(tn_arr * v0, int32_t v1, S_13_Points * v2, uint8_t v3, S_13_Daub v4) {
 float v5;
 float v6;
 S_13__Hits * v7;
@@ -41894,14 +41894,14 @@ FL_STATIC_ASSERT(offsetof(Slot, key) == 4);
 FL_STATIC_ASSERT(offsetof(Slot, key_end) == 8);
 FL_STATIC_ASSERT(offsetof(Slot, from) == 12);
 FL_STATIC_ASSERT(offsetof(Slot, to) == 16);
-typedef struct Item { int32_t w; int32_t h; int32_t rotate; int32_t first; int32_t last; } Item; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(Item) == 20);
-FL_STATIC_ASSERT(FL_ALIGNOF(Item) == 4);
-FL_STATIC_ASSERT(offsetof(Item, w) == 0);
-FL_STATIC_ASSERT(offsetof(Item, h) == 4);
-FL_STATIC_ASSERT(offsetof(Item, rotate) == 8);
-FL_STATIC_ASSERT(offsetof(Item, first) == 12);
-FL_STATIC_ASSERT(offsetof(Item, last) == 16);
+typedef struct Sprite { int32_t w; int32_t h; int32_t rotate; int32_t first; int32_t last; } Sprite; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Sprite) == 20);
+FL_STATIC_ASSERT(FL_ALIGNOF(Sprite) == 4);
+FL_STATIC_ASSERT(offsetof(Sprite, w) == 0);
+FL_STATIC_ASSERT(offsetof(Sprite, h) == 4);
+FL_STATIC_ASSERT(offsetof(Sprite, rotate) == 8);
+FL_STATIC_ASSERT(offsetof(Sprite, first) == 12);
+FL_STATIC_ASSERT(offsetof(Sprite, last) == 16);
 typedef struct Settings { int32_t most_page; int32_t padding; int32_t extrude; int32_t align; int32_t least_page; int32_t pow2; int32_t tight; } Settings; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(Settings) == 28);
 FL_STATIC_ASSERT(FL_ALIGNOF(Settings) == 4);
@@ -41974,14 +41974,14 @@ FL_STATIC_ASSERT(offsetof(GroundArea, x0) == 0);
 FL_STATIC_ASSERT(offsetof(GroundArea, z0) == 4);
 FL_STATIC_ASSERT(offsetof(GroundArea, x1) == 8);
 FL_STATIC_ASSERT(offsetof(GroundArea, z1) == 12);
-typedef struct Stand { int32_t w; int32_t h; float root; float height; float lean; } Stand; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(Stand) == 20);
-FL_STATIC_ASSERT(FL_ALIGNOF(Stand) == 4);
-FL_STATIC_ASSERT(offsetof(Stand, w) == 0);
-FL_STATIC_ASSERT(offsetof(Stand, h) == 4);
-FL_STATIC_ASSERT(offsetof(Stand, root) == 8);
-FL_STATIC_ASSERT(offsetof(Stand, height) == 12);
-FL_STATIC_ASSERT(offsetof(Stand, lean) == 16);
+typedef struct Clump { int32_t w; int32_t h; float root; float height; float lean; } Clump; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Clump) == 20);
+FL_STATIC_ASSERT(FL_ALIGNOF(Clump) == 4);
+FL_STATIC_ASSERT(offsetof(Clump, w) == 0);
+FL_STATIC_ASSERT(offsetof(Clump, h) == 4);
+FL_STATIC_ASSERT(offsetof(Clump, root) == 8);
+FL_STATIC_ASSERT(offsetof(Clump, height) == 12);
+FL_STATIC_ASSERT(offsetof(Clump, lean) == 16);
 typedef struct Touched { int32_t x0; int32_t y0; int32_t x1; int32_t y1; } Touched; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(Touched) == 16);
 FL_STATIC_ASSERT(FL_ALIGNOF(Touched) == 4);
@@ -41997,16 +41997,16 @@ FL_STATIC_ASSERT(offsetof(Dab, z) == 4);
 FL_STATIC_ASSERT(offsetof(Dab, radius) == 8);
 FL_STATIC_ASSERT(offsetof(Dab, strength) == 12);
 FL_STATIC_ASSERT(offsetof(Dab, seed) == 16);
-typedef struct Spot { float x; float y; float z; float radius; float strength; float hardness; int32_t seed; } Spot; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(Spot) == 28);
-FL_STATIC_ASSERT(FL_ALIGNOF(Spot) == 4);
-FL_STATIC_ASSERT(offsetof(Spot, x) == 0);
-FL_STATIC_ASSERT(offsetof(Spot, y) == 4);
-FL_STATIC_ASSERT(offsetof(Spot, z) == 8);
-FL_STATIC_ASSERT(offsetof(Spot, radius) == 12);
-FL_STATIC_ASSERT(offsetof(Spot, strength) == 16);
-FL_STATIC_ASSERT(offsetof(Spot, hardness) == 20);
-FL_STATIC_ASSERT(offsetof(Spot, seed) == 24);
+typedef struct Daub { float x; float y; float z; float radius; float strength; float hardness; int32_t seed; } Daub; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Daub) == 28);
+FL_STATIC_ASSERT(FL_ALIGNOF(Daub) == 4);
+FL_STATIC_ASSERT(offsetof(Daub, x) == 0);
+FL_STATIC_ASSERT(offsetof(Daub, y) == 4);
+FL_STATIC_ASSERT(offsetof(Daub, z) == 8);
+FL_STATIC_ASSERT(offsetof(Daub, radius) == 12);
+FL_STATIC_ASSERT(offsetof(Daub, strength) == 16);
+FL_STATIC_ASSERT(offsetof(Daub, hardness) == 20);
+FL_STATIC_ASSERT(offsetof(Daub, seed) == 24);
 typedef struct ProxyLook { float r; float g; float b; float a; float metallic; float roughness; float normal_scale; float occlusion; float cutoff; float turn; float move_x; float move_y; float scale_x; float scale_y; int32_t base; int32_t metal; int32_t normal; int32_t shade; int32_t masked; int32_t two_sided; int32_t colored; } ProxyLook; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(ProxyLook) == 84);
 FL_STATIC_ASSERT(FL_ALIGNOF(ProxyLook) == 4);
@@ -42148,12 +42148,12 @@ FL_STATIC_ASSERT(offsetof(FlatTriangle, by) == 12);
 FL_STATIC_ASSERT(offsetof(FlatTriangle, cx) == 16);
 FL_STATIC_ASSERT(offsetof(FlatTriangle, cy) == 20);
 FL_STATIC_ASSERT(offsetof(FlatTriangle, color) == 24);
-typedef struct Pull { vec3 at; float radius; } Pull; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(Pull) == 16);
-FL_STATIC_ASSERT(FL_ALIGNOF(Pull) == 4);
-FL_STATIC_ASSERT(offsetof(Pull, at) == 0);
-FL_STATIC_ASSERT(offsetof(Pull, radius) == 12);
-typedef struct PullDrag { Pull from; Pull now; vec3 normal; vec3 start; int32_t number; int32_t sizes; int32_t good; } PullDrag; /* fields: largest first, as Fledge keeps them */
+typedef struct Knob { vec3 at; float radius; } Knob; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Knob) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(Knob) == 4);
+FL_STATIC_ASSERT(offsetof(Knob, at) == 0);
+FL_STATIC_ASSERT(offsetof(Knob, radius) == 12);
+typedef struct PullDrag { Knob from; Knob now; vec3 normal; vec3 start; int32_t number; int32_t sizes; int32_t good; } PullDrag; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(PullDrag) == 68);
 FL_STATIC_ASSERT(FL_ALIGNOF(PullDrag) == 4);
 FL_STATIC_ASSERT(offsetof(PullDrag, from) == 0);
@@ -42253,10 +42253,10 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_str) == FL_ALIGNOF(int64_t));
 typedef struct { int32_t *ptr; int64_t len; } fl_arr_int;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_int) == FL_ALIGNOF(int64_t));
 #endif
-#ifndef FL_TYPE_fl_arr_Item
-#define FL_TYPE_fl_arr_Item
-typedef struct { Item *ptr; int64_t len; } fl_arr_Item;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Item) == FL_ALIGNOF(int64_t));
+#ifndef FL_TYPE_fl_arr_Sprite
+#define FL_TYPE_fl_arr_Sprite
+typedef struct { Sprite *ptr; int64_t len; } fl_arr_Sprite;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Sprite) == FL_ALIGNOF(int64_t));
 #endif
 #ifndef FL_TYPE_fl_arr_f32
 #define FL_TYPE_fl_arr_f32
@@ -42303,10 +42303,10 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_PickBox) == FL_ALIGNOF(int64_t));
 typedef struct { FlatTriangle *ptr; int64_t len; } fl_arr_FlatTriangle;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_FlatTriangle) == FL_ALIGNOF(int64_t));
 #endif
-#ifndef FL_TYPE_fl_arr_Pull
-#define FL_TYPE_fl_arr_Pull
-typedef struct { Pull *ptr; int64_t len; } fl_arr_Pull;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Pull) == FL_ALIGNOF(int64_t));
+#ifndef FL_TYPE_fl_arr_Knob
+#define FL_TYPE_fl_arr_Knob
+typedef struct { Knob *ptr; int64_t len; } fl_arr_Knob;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Knob) == FL_ALIGNOF(int64_t));
 #endif
 #ifndef FL_TYPE_fl_arr_PeerLine
 #define FL_TYPE_fl_arr_PeerLine
@@ -42347,7 +42347,7 @@ int32_t nemi_editor_fdg_utf16(fl_str text, int32_t order, fl_arr_u8 *out); /* 0 
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_str nemi_editor_fdg_xml_escaped(fl_str text);
 /* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
-int32_t nemi_editor_fdg_atlas_pack(fl_arr_Item items, fl_arr_int rows, fl_arr_str clusters, fl_arr_str keys, Settings s, fl_arr_int *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+int32_t nemi_editor_fdg_atlas_pack(fl_arr_Sprite items, fl_arr_int rows, fl_arr_str clusters, fl_arr_str keys, Settings s, fl_arr_int *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_int nemi_editor_fdg_atlas_shape(int32_t w, int32_t h, fl_arr_int rows, int32_t extrude, bool turned);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
@@ -42409,11 +42409,11 @@ fl_arr_u8 nemi_editor_fdg_plant_normals(fl_arr_u8 px, int32_t w, int32_t h);
 void nemi_editor_fdg_plant_spread(fl_arr_u8 px, int32_t w, int32_t h, int32_t rows);
 int32_t nemi_editor_fdg_plant_root(fl_arr_u8 px, int32_t w, int32_t h, float *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
-fl_arr_f32 nemi_editor_fdg_plant_cards(Stand s, fl_arr_f32 outline, int32_t planes, bool fan);
+fl_arr_f32 nemi_editor_fdg_plant_cards(Clump s, fl_arr_f32 outline, int32_t planes, bool fan);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_int nemi_editor_fdg_plant_card_triangles(int32_t n, int32_t planes, bool fan);
 /* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
-int32_t nemi_editor_fdg_plant_bloom(Stand s, fl_arr_u8 px, int32_t split, int32_t rows, int32_t sides, fl_arr_f32 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+int32_t nemi_editor_fdg_plant_bloom(Clump s, fl_arr_u8 px, int32_t split, int32_t rows, int32_t sides, fl_arr_f32 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_int nemi_editor_fdg_plant_bloom_triangles(int32_t rows, int32_t sides);
 Touched nemi_editor_fdg_relief_sculpt(fl_arr_i16 corners, int32_t w, int32_t h, int32_t brush, Dab dab);
@@ -42422,7 +42422,7 @@ fl_arr_u8 nemi_editor_fdg_relief_rows(fl_arr_i16 at, int32_t w, int32_t h, float
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_i16 nemi_editor_fdg_relief_heights(fl_arr_u16 px, int32_t from_w, int32_t from_h, int32_t w, int32_t h, float scale, float low);
 void nemi_editor_fdg_globe_follow(int32_t cells, int32_t scale, fl_arr_i16 fine, fl_arr_i16 corners, fl_arr_i16 before);
-int32_t nemi_editor_fdg_globe_sculpt(int32_t cells, int32_t scale, fl_arr_i16 fine, fl_arr_i16 corners, fl_arr_f32 way, fl_arr_int first, int32_t brush, Spot spot);
+int32_t nemi_editor_fdg_globe_sculpt(int32_t cells, int32_t scale, fl_arr_i16 fine, fl_arr_i16 corners, fl_arr_f32 way, fl_arr_int first, int32_t brush, Daub spot);
 int32_t nemi_editor_fdg_side_draw(fl_arr_f32 at, fl_arr_int look, fl_arr_ProxyLook looks, fl_arr_ProxyPicture images, fl_arr_u8 px, ProxySide side, int32_t w, fl_arr_u8 color, fl_arr_u8 normal, fl_arr_u8 packed, int32_t left, int32_t top, int32_t size, fl_arr_f32 depth, int64_t work, int64_t *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
 void nemi_editor_fdg_side_grow(int32_t w, fl_arr_u8 color, fl_arr_u8 normal, fl_arr_u8 packed, int32_t left, int32_t top, int32_t size, int32_t steps);
 void nemi_editor_fdg_cells_disc(int32_t w, int32_t h, fl_arr_u8 at, int32_t x, int32_t y, int32_t radius, int32_t item);
@@ -42465,10 +42465,10 @@ fl_arr_FlatTriangle nemi_editor_fdg_handles_draw(fl_arr_f32 m, HandleEye eye, Ha
 int32_t nemi_editor_fdg_corner_hit(float w, float h, float yaw, float pitch, float x, float y);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_FlatTriangle nemi_editor_fdg_corner_draw(float w, float h, float yaw, float pitch, bool flat);
-PullDrag nemi_editor_fdg_pull_begin(fl_arr_f32 m, HandleEye eye, fl_arr_Pull all, bool sizes, float x, float y);
+PullDrag nemi_editor_fdg_pull_begin(fl_arr_f32 m, HandleEye eye, fl_arr_Knob all, bool sizes, float x, float y);
 PullDrag nemi_editor_fdg_pull_drag(fl_arr_f32 m, HandleEye eye, PullDrag drag, float x, float y, bool snap);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
-fl_arr_FlatTriangle nemi_editor_fdg_pull_draw(fl_arr_f32 m, HandleEye eye, fl_arr_Pull all, bool sizes, int32_t hot);
+fl_arr_FlatTriangle nemi_editor_fdg_pull_draw(fl_arr_f32 m, HandleEye eye, fl_arr_Knob all, bool sizes, int32_t hot);
 float nemi_editor_fdg_shell_inside(fl_arr_f32 corners, int32_t size, fl_arr_u32 order);
 bool nemi_editor_fdg_shell_hides(vec3 eye, vec3 ahead, bool flat, vec3 center, float bound, float inner);
 PreviewAct nemi_editor_fdg_preview_press(PreviewHand before, PreviewPress p);
@@ -42493,7 +42493,7 @@ fl_arr_u8 nemi_editor_fdg_file_halved(fl_arr_u8 px, int32_t w, int32_t h);
 fl_arr_int nemi_editor_fdg_file_astc(fl_arr_u8 bytes);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_u8 nemi_editor_fdg_file_astc_ktx2(int32_t block, bool srgb, int32_t w, int32_t h, fl_arr_long sizes);
-int32_t nemi_editor_fdg_planet_sculpt(fl_arr_i16 at, int32_t cells, fl_arr_f32 way, fl_arr_int first, int32_t brush, Spot spot);
+int32_t nemi_editor_fdg_planet_sculpt(fl_arr_i16 at, int32_t cells, fl_arr_f32 way, fl_arr_int first, int32_t brush, Daub spot);
 vec3 nemi_editor_fdg_planet_way(int32_t face, float a, float b, int32_t cells);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_int nemi_editor_fdg_planet_covered(int32_t cells, float x, float y, float z, float radius);
@@ -42508,9 +42508,9 @@ void nemi_editor_fdg_picture_green_down(fl_arr_u8 px, int32_t w, int32_t h);
 static inline Slot fl_out_Slot(S_14_Slot v) { Slot r; memcpy(&r, &v, sizeof r); return r; }
 static inline S_14_Slot fl_in_Slot(Slot v) { S_14_Slot r; memcpy(&r, &v, sizeof r); return r; }
 FL_STATIC_ASSERT(sizeof(Slot) == sizeof(S_14_Slot));
-static inline Item fl_out_Item(S_2_Item v) { Item r; memcpy(&r, &v, sizeof r); return r; }
-static inline S_2_Item fl_in_Item(Item v) { S_2_Item r; memcpy(&r, &v, sizeof r); return r; }
-FL_STATIC_ASSERT(sizeof(Item) == sizeof(S_2_Item));
+static inline Sprite fl_out_Sprite(S_2_Sprite v) { Sprite r; memcpy(&r, &v, sizeof r); return r; }
+static inline S_2_Sprite fl_in_Sprite(Sprite v) { S_2_Sprite r; memcpy(&r, &v, sizeof r); return r; }
+FL_STATIC_ASSERT(sizeof(Sprite) == sizeof(S_2_Sprite));
 static inline Settings fl_out_Settings(S_2_Settings v) { Settings r; memcpy(&r, &v, sizeof r); return r; }
 static inline S_2_Settings fl_in_Settings(Settings v) { S_2_Settings r; memcpy(&r, &v, sizeof r); return r; }
 FL_STATIC_ASSERT(sizeof(Settings) == sizeof(S_2_Settings));
@@ -42532,18 +42532,18 @@ FL_STATIC_ASSERT(sizeof(GroundSpan) == sizeof(S_5_GroundSpan));
 static inline GroundArea fl_out_GroundArea(S_5_GroundArea v) { GroundArea r; memcpy(&r, &v, sizeof r); return r; }
 static inline S_5_GroundArea fl_in_GroundArea(GroundArea v) { S_5_GroundArea r; memcpy(&r, &v, sizeof r); return r; }
 FL_STATIC_ASSERT(sizeof(GroundArea) == sizeof(S_5_GroundArea));
-static inline Stand fl_out_Stand(S_11_Stand v) { Stand r; memcpy(&r, &v, sizeof r); return r; }
-static inline S_11_Stand fl_in_Stand(Stand v) { S_11_Stand r; memcpy(&r, &v, sizeof r); return r; }
-FL_STATIC_ASSERT(sizeof(Stand) == sizeof(S_11_Stand));
+static inline Clump fl_out_Clump(S_11_Clump v) { Clump r; memcpy(&r, &v, sizeof r); return r; }
+static inline S_11_Clump fl_in_Clump(Clump v) { S_11_Clump r; memcpy(&r, &v, sizeof r); return r; }
+FL_STATIC_ASSERT(sizeof(Clump) == sizeof(S_11_Clump));
 static inline Touched fl_out_Touched(S_13_Touched v) { Touched r; memcpy(&r, &v, sizeof r); return r; }
 static inline S_13_Touched fl_in_Touched(Touched v) { S_13_Touched r; memcpy(&r, &v, sizeof r); return r; }
 FL_STATIC_ASSERT(sizeof(Touched) == sizeof(S_13_Touched));
 static inline Dab fl_out_Dab(S_13_Dab v) { Dab r; memcpy(&r, &v, sizeof r); return r; }
 static inline S_13_Dab fl_in_Dab(Dab v) { S_13_Dab r; memcpy(&r, &v, sizeof r); return r; }
 FL_STATIC_ASSERT(sizeof(Dab) == sizeof(S_13_Dab));
-static inline Spot fl_out_Spot(S_13_Spot v) { Spot r; memcpy(&r, &v, sizeof r); return r; }
-static inline S_13_Spot fl_in_Spot(Spot v) { S_13_Spot r; memcpy(&r, &v, sizeof r); return r; }
-FL_STATIC_ASSERT(sizeof(Spot) == sizeof(S_13_Spot));
+static inline Daub fl_out_Daub(S_13_Daub v) { Daub r; memcpy(&r, &v, sizeof r); return r; }
+static inline S_13_Daub fl_in_Daub(Daub v) { S_13_Daub r; memcpy(&r, &v, sizeof r); return r; }
+FL_STATIC_ASSERT(sizeof(Daub) == sizeof(S_13_Daub));
 static inline ProxyLook fl_out_ProxyLook(S_15_ProxyLook v) { ProxyLook r; memcpy(&r, &v, sizeof r); return r; }
 static inline S_15_ProxyLook fl_in_ProxyLook(ProxyLook v) { S_15_ProxyLook r; memcpy(&r, &v, sizeof r); return r; }
 FL_STATIC_ASSERT(sizeof(ProxyLook) == sizeof(S_15_ProxyLook));
@@ -42583,9 +42583,9 @@ FL_STATIC_ASSERT(sizeof(HandleSteps) == sizeof(S_6_HandleSteps));
 static inline FlatTriangle fl_out_FlatTriangle(S_6_FlatTriangle v) { FlatTriangle r; memcpy(&r, &v, sizeof r); return r; }
 static inline S_6_FlatTriangle fl_in_FlatTriangle(FlatTriangle v) { S_6_FlatTriangle r; memcpy(&r, &v, sizeof r); return r; }
 FL_STATIC_ASSERT(sizeof(FlatTriangle) == sizeof(S_6_FlatTriangle));
-static inline Pull fl_out_Pull(S_6_Pull v) { Pull r; memcpy(&r, &v, sizeof r); return r; }
-static inline S_6_Pull fl_in_Pull(Pull v) { S_6_Pull r; memcpy(&r, &v, sizeof r); return r; }
-FL_STATIC_ASSERT(sizeof(Pull) == sizeof(S_6_Pull));
+static inline Knob fl_out_Knob(S_6_Knob v) { Knob r; memcpy(&r, &v, sizeof r); return r; }
+static inline S_6_Knob fl_in_Knob(Knob v) { S_6_Knob r; memcpy(&r, &v, sizeof r); return r; }
+FL_STATIC_ASSERT(sizeof(Knob) == sizeof(S_6_Knob));
 static inline PullDrag fl_out_PullDrag(S_6_PullDrag v) { PullDrag r; memcpy(&r, &v, sizeof r); return r; }
 static inline S_6_PullDrag fl_in_PullDrag(PullDrag v) { S_6_PullDrag r; memcpy(&r, &v, sizeof r); return r; }
 FL_STATIC_ASSERT(sizeof(PullDrag) == sizeof(S_6_PullDrag));
@@ -42772,13 +42772,13 @@ __attribute__((visibility("default"))) fl_str nemi_editor_fdg_xml_escaped(fl_str
 	} else tn_lib_failed(&fr);
 	return r;
 }
-__attribute__((visibility("default"))) int32_t nemi_editor_fdg_atlas_pack(fl_arr_Item fl_a0, fl_arr_int fl_a1, fl_arr_str fl_a2, fl_arr_str fl_a3, Settings fl_a4, fl_arr_int *fl_out) {
+__attribute__((visibility("default"))) int32_t nemi_editor_fdg_atlas_pack(fl_arr_Sprite fl_a0, fl_arr_int fl_a1, fl_arr_str fl_a2, fl_arr_str fl_a3, Settings fl_a4, fl_arr_int *fl_out) {
 	tn_lib_frame fr;
 	volatile int32_t r = 101;
 	tn_lib_enter(&fr, 1);
 	if (!sigsetjmp(fr.j, 0)) {
 		tn_lib_globals_ready();
-		tn_arr * q0 = tn_lib_view((fl_a0).ptr, (fl_a0).len, sizeof(S_2_Item));
+		tn_arr * q0 = tn_lib_view((fl_a0).ptr, (fl_a0).len, sizeof(S_2_Sprite));
 		tn_arr * q1 = tn_lib_view((fl_a1).ptr, (fl_a1).len, sizeof(int32_t));
 		tn_arr * q2 = tn_lib_strs((fl_a2).ptr, (fl_a2).len);
 		tn_arr * q3 = tn_lib_strs((fl_a3).ptr, (fl_a3).len);
@@ -43500,14 +43500,14 @@ __attribute__((visibility("default"))) int32_t nemi_editor_fdg_plant_root(fl_arr
 	} else tn_lib_failed(&fr);
 	return r;
 }
-__attribute__((visibility("default"))) fl_arr_f32 nemi_editor_fdg_plant_cards(Stand fl_a0, fl_arr_f32 fl_a1, int32_t fl_a2, bool fl_a3) {
+__attribute__((visibility("default"))) fl_arr_f32 nemi_editor_fdg_plant_cards(Clump fl_a0, fl_arr_f32 fl_a1, int32_t fl_a2, bool fl_a3) {
 	tn_lib_frame fr;
 	volatile fl_arr_f32 r;
 	memset((void *)&r, 0, sizeof r);
 	tn_lib_enter(&fr, 1);
 	if (!sigsetjmp(fr.j, 0)) {
 		tn_lib_globals_ready();
-		S_11_Stand q0 = fl_in_Stand(fl_a0);
+		S_11_Clump q0 = fl_in_Clump(fl_a0);
 		tn_arr * q1 = tn_lib_view((fl_a1).ptr, (fl_a1).len, sizeof(float));
 		int32_t q2 = (int32_t)(fl_a2);
 		uint8_t q3 = (uint8_t)((fl_a3) != 0);
@@ -43535,13 +43535,13 @@ __attribute__((visibility("default"))) fl_arr_int nemi_editor_fdg_plant_card_tri
 	} else tn_lib_failed(&fr);
 	return r;
 }
-__attribute__((visibility("default"))) int32_t nemi_editor_fdg_plant_bloom(Stand fl_a0, fl_arr_u8 fl_a1, int32_t fl_a2, int32_t fl_a3, int32_t fl_a4, fl_arr_f32 *fl_out) {
+__attribute__((visibility("default"))) int32_t nemi_editor_fdg_plant_bloom(Clump fl_a0, fl_arr_u8 fl_a1, int32_t fl_a2, int32_t fl_a3, int32_t fl_a4, fl_arr_f32 *fl_out) {
 	tn_lib_frame fr;
 	volatile int32_t r = 101;
 	tn_lib_enter(&fr, 1);
 	if (!sigsetjmp(fr.j, 0)) {
 		tn_lib_globals_ready();
-		S_11_Stand q0 = fl_in_Stand(fl_a0);
+		S_11_Clump q0 = fl_in_Clump(fl_a0);
 		tn_arr * q1 = tn_lib_view((fl_a1).ptr, (fl_a1).len, sizeof(uint8_t));
 		int32_t q2 = (int32_t)(fl_a2);
 		int32_t q3 = (int32_t)(fl_a3);
@@ -43644,7 +43644,7 @@ __attribute__((visibility("default"))) void nemi_editor_fdg_globe_follow(int32_t
 		tn_lib_leave(&fr);
 	} else tn_lib_failed(&fr);
 }
-__attribute__((visibility("default"))) int32_t nemi_editor_fdg_globe_sculpt(int32_t fl_a0, int32_t fl_a1, fl_arr_i16 fl_a2, fl_arr_i16 fl_a3, fl_arr_f32 fl_a4, fl_arr_int fl_a5, int32_t fl_a6, Spot fl_a7) {
+__attribute__((visibility("default"))) int32_t nemi_editor_fdg_globe_sculpt(int32_t fl_a0, int32_t fl_a1, fl_arr_i16 fl_a2, fl_arr_i16 fl_a3, fl_arr_f32 fl_a4, fl_arr_int fl_a5, int32_t fl_a6, Daub fl_a7) {
 	tn_lib_frame fr;
 	volatile int32_t r;
 	memset((void *)&r, 0, sizeof r);
@@ -43658,7 +43658,7 @@ __attribute__((visibility("default"))) int32_t nemi_editor_fdg_globe_sculpt(int3
 		tn_arr * q4 = tn_lib_view((fl_a4).ptr, (fl_a4).len, sizeof(float));
 		tn_arr * q5 = tn_lib_view((fl_a5).ptr, (fl_a5).len, sizeof(int32_t));
 		int32_t q6 = (int32_t)(fl_a6);
-		S_13_Spot q7 = fl_in_Spot(fl_a7);
+		S_13_Daub q7 = fl_in_Daub(fl_a7);
 		int32_t x = f_globe_sculpt_nemi_editor_fdg(q0, q1, q2, q3, q4, q5, q6, q7);
 		tn_lib_ok();
 		r = (int32_t)(x);
@@ -44203,7 +44203,7 @@ __attribute__((visibility("default"))) fl_arr_FlatTriangle nemi_editor_fdg_corne
 	} else tn_lib_failed(&fr);
 	return r;
 }
-__attribute__((visibility("default"))) PullDrag nemi_editor_fdg_pull_begin(fl_arr_f32 fl_a0, HandleEye fl_a1, fl_arr_Pull fl_a2, bool fl_a3, float fl_a4, float fl_a5) {
+__attribute__((visibility("default"))) PullDrag nemi_editor_fdg_pull_begin(fl_arr_f32 fl_a0, HandleEye fl_a1, fl_arr_Knob fl_a2, bool fl_a3, float fl_a4, float fl_a5) {
 	tn_lib_frame fr;
 	volatile PullDrag r;
 	memset((void *)&r, 0, sizeof r);
@@ -44212,7 +44212,7 @@ __attribute__((visibility("default"))) PullDrag nemi_editor_fdg_pull_begin(fl_ar
 		tn_lib_globals_ready();
 		tn_arr * q0 = tn_lib_view((fl_a0).ptr, (fl_a0).len, sizeof(float));
 		S_6_HandleEye q1 = fl_in_HandleEye(fl_a1);
-		tn_arr * q2 = tn_lib_view((fl_a2).ptr, (fl_a2).len, sizeof(S_6_Pull));
+		tn_arr * q2 = tn_lib_view((fl_a2).ptr, (fl_a2).len, sizeof(S_6_Knob));
 		uint8_t q3 = (uint8_t)((fl_a3) != 0);
 		float q4 = (float)(fl_a4);
 		float q5 = (float)(fl_a5);
@@ -44243,7 +44243,7 @@ __attribute__((visibility("default"))) PullDrag nemi_editor_fdg_pull_drag(fl_arr
 	} else tn_lib_failed(&fr);
 	return r;
 }
-__attribute__((visibility("default"))) fl_arr_FlatTriangle nemi_editor_fdg_pull_draw(fl_arr_f32 fl_a0, HandleEye fl_a1, fl_arr_Pull fl_a2, bool fl_a3, int32_t fl_a4) {
+__attribute__((visibility("default"))) fl_arr_FlatTriangle nemi_editor_fdg_pull_draw(fl_arr_f32 fl_a0, HandleEye fl_a1, fl_arr_Knob fl_a2, bool fl_a3, int32_t fl_a4) {
 	tn_lib_frame fr;
 	volatile fl_arr_FlatTriangle r;
 	memset((void *)&r, 0, sizeof r);
@@ -44252,7 +44252,7 @@ __attribute__((visibility("default"))) fl_arr_FlatTriangle nemi_editor_fdg_pull_
 		tn_lib_globals_ready();
 		tn_arr * q0 = tn_lib_view((fl_a0).ptr, (fl_a0).len, sizeof(float));
 		S_6_HandleEye q1 = fl_in_HandleEye(fl_a1);
-		tn_arr * q2 = tn_lib_view((fl_a2).ptr, (fl_a2).len, sizeof(S_6_Pull));
+		tn_arr * q2 = tn_lib_view((fl_a2).ptr, (fl_a2).len, sizeof(S_6_Knob));
 		uint8_t q3 = (uint8_t)((fl_a3) != 0);
 		int32_t q4 = (int32_t)(fl_a4);
 		tn_arr * x = f_pull_draw_nemi_editor_fdg(q0, q1, q2, q3, q4);
@@ -44577,7 +44577,7 @@ __attribute__((visibility("default"))) fl_arr_u8 nemi_editor_fdg_file_astc_ktx2(
 	} else tn_lib_failed(&fr);
 	return r;
 }
-__attribute__((visibility("default"))) int32_t nemi_editor_fdg_planet_sculpt(fl_arr_i16 fl_a0, int32_t fl_a1, fl_arr_f32 fl_a2, fl_arr_int fl_a3, int32_t fl_a4, Spot fl_a5) {
+__attribute__((visibility("default"))) int32_t nemi_editor_fdg_planet_sculpt(fl_arr_i16 fl_a0, int32_t fl_a1, fl_arr_f32 fl_a2, fl_arr_int fl_a3, int32_t fl_a4, Daub fl_a5) {
 	tn_lib_frame fr;
 	volatile int32_t r;
 	memset((void *)&r, 0, sizeof r);
@@ -44589,7 +44589,7 @@ __attribute__((visibility("default"))) int32_t nemi_editor_fdg_planet_sculpt(fl_
 		tn_arr * q2 = tn_lib_view((fl_a2).ptr, (fl_a2).len, sizeof(float));
 		tn_arr * q3 = tn_lib_view((fl_a3).ptr, (fl_a3).len, sizeof(int32_t));
 		int32_t q4 = (int32_t)(fl_a4);
-		S_13_Spot q5 = fl_in_Spot(fl_a5);
+		S_13_Daub q5 = fl_in_Daub(fl_a5);
 		int32_t x = f_planet_sculpt(q0, q1, q2, q3, q4, q5);
 		tn_lib_ok();
 		r = (int32_t)(x);

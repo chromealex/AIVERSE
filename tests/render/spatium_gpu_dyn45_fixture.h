@@ -1,45 +1,8 @@
 #pragma once
 #include "spatium_gpu45_common.h"
 #include "engine/spatial/GpuBvhRotations.h"
-#include "engine/spatial/GpuLooseOctree.h"
 
 namespace nemi::spatial::test45 {
-inline void runLooseOctree(gfx::Device& d){
-    if(!GpuLooseOctree::supported(d)){std::cout<<"SPATIUM GPU loose octree SKIP\n";return;}
-    GpuLooseOctree go;require(go.initialize(d),"compile loose octree kernel",d);
-    using Tree=lib::algorithms::LooseOctree<uint32_t>;
-    Rng r(77);
-    Tree::Bounds root{{-100000,-100000,-100000},{100000,100000,100000}};
-    Tree tree(root,10);
-    for(uint32_t id=0;id<20000;++id){
-        Tree::Bounds b;
-        const bool big=id%50==0;
-        for(int a=0;a<3;++a){const int64_t c=r.range(-95000,95000),e=big?r.range(1000,4000):r.range(1,300);b.min[size_t(a)]=c-e;b.max[size_t(a)]=c+e;}
-        tree.upsert(id*3+1,b);
-    }
-    for(uint32_t id=0;id<2000;++id)tree.erase(id*3+1);   // churn: freed nodes in the snapshot
-    GpuLoosePacket pk;require(packGpuLooseOctree(tree,pk),"pack loose octree",d);
-    const uint32_t nq=3000,cap=256;
-    std::vector<std::array<int32_t,8>> qs(nq);
-    for(auto& q:qs)for(int a=0;a<3;++a){const int32_t c=r.range(-100000,100000),e=r.range(0,15000);q[size_t(a)]=c-e;q[size_t(a)+4]=c+e;}
-    Buffers b(d);
-    const auto nb=b.upload(pk.nodes),cb=b.upload(pk.children),eb=b.upload(pk.entries),qb=b.upload(qs),rb=b.make(size_t(nq)*(cap+1)*4);
-    GpuLooseParams p{};p.info={nq,cap,uint32_t(pk.nodes.size()),0};
-    submit(d,[&]{return go.query(d,nb,cb,eb,qb,rb,p);});
-    const auto rows=b.read<uint32_t>(rb,size_t(nq)*(cap+1));
-    size_t total=0;
-    std::vector<uint32_t> want;
-    for(uint32_t k=0;k<nq;++k){
-        Tree::Bounds q{{qs[k][0],qs[k][1],qs[k][2]},{qs[k][4],qs[k][5],qs[k][6]}};
-        tree.query(q,want);
-        const uint32_t* row=&rows[size_t(k)*(cap+1)];
-        require(row[0]==want.size(),"GPU loose octree count query "+std::to_string(k),d);
-        for(size_t j=0;j<std::min<size_t>(want.size(),cap);++j)require(row[1+j]==want[j],"GPU loose octree ids query "+std::to_string(k),d);
-        total+=want.size();
-    }
-    go.shutdown(d);
-    std::cout<<"SPATIUM GPU loose octree parity PASS ("<<pk.nodes.size()<<" nodes, "<<nq<<" queries, "<<total<<" ids, bit-identical)\n";
-}
 inline void runBvhRotations(gfx::Device& d){
     if(!GpuBvhRotations::supported(d)){std::cout<<"SPATIUM GPU BVH rotations SKIP\n";return;}
     GpuBvhRotations gr;require(gr.initialize(d),"compile BVH rotation kernels",d);

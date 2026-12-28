@@ -52,7 +52,7 @@ test('addresses: direct, relay and TLS relay for HTTPS pages', () => {
   assert.equal(parseInvite('aiverse-collab:1:ws://h:1#' + 'ab'.repeat(32)).address, 'ws://h:1');
 });
 
-test('crypto matches native Monocypher', { skip: !HOST && 'NEMI_COLLAB_WEB_HOST not set' }, async () => {
+test('crypto matches the native engine', { skip: !HOST && 'NEMI_COLLAB_WEB_HOST not set' }, async () => {
   const h = startHost();
   await h.next();   // invite
   for (const [n, adLen] of [[0, 0], [1, 3], [15, 16], [16, 17], [17, 0], [63, 5], [64, 64], [65, 1], [1000, 33], [70000, 12]]) {

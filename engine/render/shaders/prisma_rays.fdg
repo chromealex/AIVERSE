@@ -453,7 +453,7 @@ fn traced_apply(
 		return vec4(rgb, color.a)
 	} // debug instance colours (rt/phantoms): shown as traced
 	let fade = 1.0-smoothstep(u.p0.z, u.p0.y, rough)
-	let weight = clamp(conf*fade*u.p0.x, 0.0, 1.0)
+	let much = clamp(conf*fade*u.p0.x, 0.0, 1.0)
 	let E = sample_level(surround, surround_sampler, uv, 0.0).rgb
 	// The model shader fogs the pixel after adding E (mix with the fog colour by 1 - exp(-dist * density)):
 	// the replaced term is scaled by the same transmittance (p0.w = fog density, 0 = no fog).
@@ -462,6 +462,6 @@ fn traced_apply(
 	// wrote (measured in the museum hall 4 mirror floor: E ~1.2x around box-probe reflections of bright LED
 	// strips), `color - E` went negative and the max(0) clamp left black "tubes" under every reflected strip.
 	// Consistent pixels (E <= colour) are unchanged.
-	let k = weight*transmittance
+	let k = much*transmittance
 	return vec4(max(color.rgb-min(E, color.rgb)*k+rgb*W.rgb*k, vec3(0.0)), color.a)
 }

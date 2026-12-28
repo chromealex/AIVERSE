@@ -372,12 +372,12 @@ use voice_sound
 }
 
 // Messages of a match
-@export(nemi_fdg_message_read) fn message_read(kind: int, d: [u8], used: [int]) -> [long] {
-	return net_message.read(kind, d, used)
+@export(nemi_fdg_message_read) fn message_read(kind: int, d: [u8], row: [long]) -> int {
+	return net_message.read(kind, d, row)
 }
 
-@export(nemi_fdg_message_write) fn message_write(kind: int, row: [long], texts: [u8]) -> [u8] {
-	return net_message.write(kind, row, texts)
+@export(nemi_fdg_message_write) fn message_write(kind: int, row: [long], texts, out: [u8]) -> int {
+	return net_message.write(kind, row, texts, out)
 }
 
 // Vibrations of solid objects (engine/audio/contact/ModalShape.h).

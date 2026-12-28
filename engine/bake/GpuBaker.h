@@ -1,9 +1,9 @@
-// GPU path of the lightmap baker (Baker.cpp), Vulkan / GLES 3.1 / Metal from one kernel body.
+// GPU path of the lightmap baker (engine/fledge/light_bake.fdg), Vulkan / GLES 3.1 / Metal from one kernel body.
 // GPU-TWIN: exempt — baked output, not sim state; tolerance-verified. The baker is a float Monte Carlo path tracer;
 // a fixed-point rewrite was declined (user decision 2026-12-12), so the GPU path is checked against the CPU baker
 // within a stated tolerance instead of bit for bit.
 //
-// What runs where: bakeLightingWith (Baker.cpp) does the scene build, regions, rasterization, denoise, dilation,
+// What runs where: bakeLightingWith (Baker.cpp) lets Fledge do the scene build, regions, rasterization, denoise, dilation,
 // RGBM encoding and probes exactly as the CPU bake; only the per-texel integration of each page (hemisphere paths,
 // bounces, sun / light shadow rays, sun visibility mask, AO, directional moments) runs here. It is the same
 // algorithm line by line with the same random streams (PCG32 on (lo, hi) pairs, keyed by the texel like the CPU)
@@ -74,56 +74,35 @@ class GpuLightBaker {
         using namespace gpu_bake_detail;
         if (scene_ == &rt && !fresh) return true;
         releaseScene();
-        const BakeScene& sc = *rt.scene;
-        std::vector<std::array<float, 6>> boxes(rt.geometry.size());
+        std::vector<std::array<float, 6>> boxes(rt.tris.size());
         for (size_t i = 0; i < boxes.size(); ++i) {
-            const auto& g = rt.geometry[i];
+            const detail::Tri& g = rt.tris[i];
             const render::float3 a = g.v0, b = g.v0 + g.e1, c = g.v0 + g.e2;
             boxes[i] = {std::min({a.x, b.x, c.x}), std::min({a.y, b.y, c.y}), std::min({a.z, b.z, c.z}),
                         std::max({a.x, b.x, c.x}), std::max({a.y, b.y, c.y}), std::max({a.z, b.z, c.z})};
         }
         spatial::FloatBoxHierarchy h; h.build(boxes, 4);
-        std::vector<GTri> tris(rt.geometry.size());
+        std::vector<GTri> tris(rt.tris.size());
         for (size_t j = 0; j < h.order.size(); ++j) {
-            const auto& g = rt.geometry[h.order[j]];
-            const detail::Tri& t = rt.tris[g.id];
+            const detail::Tri& t = rt.tris[h.order[j]];
             GTri& o = tris[j];
-            o.v0 = f4(g.v0); o.e1 = f4(g.e1); o.e2 = f4(g.e2);
-            o.n0 = f4(t.n0); o.n1 = f4(t.n1); o.n2 = f4(t.n2); o.fn = f4(t.fn);
+            o.v0 = f4(t.v0); o.e1 = f4(t.e1); o.e2 = f4(t.e2);
+            o.n0 = f4(t.n0); o.n1 = f4(t.n1); o.n2 = f4(t.n2); o.fn = f4(t.face);
             o.uv01 = {t.t0.x, t.t0.y, t.t1.x, t.t1.y}; o.uv2 = {t.t2.x, t.t2.y, 0, 0};
-            o.col = {t.colors[0], t.colors[1], t.colors[2], t.material};
+            o.col = {t.colors[0], t.colors[1], t.colors[2], uint32_t(t.material)};
         }
-        std::vector<GMat> mats(sc.materials.size());
-        std::vector<uint32_t> texels;
-        for (size_t m = 0; m < mats.size(); ++m) {
-            const BakeMaterial& bm = sc.materials[m];
-            GMat& o = mats[m];
-            o.albedo = f4(bm.albedo, bm.alphaCutoff); o.emissive = f4(bm.emissive);
-            uint32_t flags = (bm.vertexColors ? 1u : 0u) | (bm.doubleSided ? 2u : 0u);
-            const auto& img = bm.texture;
-            if (img && img->width > 0 && img->rgba.size() >= size_t(img->width) * size_t(img->height) * 4) {
-                o.tex = {uint32_t(texels.size()), uint32_t(img->width), uint32_t(img->height), 0};
-                for (size_t k = 0; k < size_t(img->width) * size_t(img->height); ++k)
-                    texels.push_back(uint32_t(img->rgba[k * 4]) | uint32_t(img->rgba[k * 4 + 1]) << 8 |
-                                     uint32_t(img->rgba[k * 4 + 2]) << 16 | uint32_t(img->rgba[k * 4 + 3]) << 24);
-                flags |= 4u;
-                if (bm.alphaCutoff >= 0) flags |= 8u;
-            }   // a short image: the CPU alpha test reads it as present and albedo ignores it, so neither flag
-            o.tex[3] = flags;
-        }
+        std::vector<GMat> mats;
+        for (const detail::Matter& m : rt.matters)
+            mats.push_back({f4(m.albedo, m.cutoff), f4(m.emissive), {uint32_t(m.texels), uint32_t(m.width), uint32_t(m.height), uint32_t(m.flags)}});
         std::vector<GLight> lights;
-        for (const auto& l : sc.lights) {
-            GLight o;
-            o.posR = f4(l.pos, l.radius); o.color = f4(l.color, l.bakedOnly ? 1.f : 0.f);
-            o.dir = f4(l.dir, l.cosOuter); o.extra = {l.cosInner, 0, 0, 0};
-            lights.push_back(o);
-        }
+        for (const detail::Lamp& l : rt.lamps)
+            lights.push_back({f4(l.pos, l.radius), f4(l.color, l.bakedOnly ? 1.f : 0.f), f4(l.dir, l.outer), {l.inner, 0, 0, 0}});
         nodeCount_ = uint32_t(h.nodes.size()); lightCount_ = uint32_t(lights.size());
         nodes_ = make(h.nodes.size() * sizeof(spatial::GpuBoxNode), h.nodes.data());
         tris_ = make(tris.size() * sizeof(GTri), tris.data());
         mats_ = make(mats.size() * sizeof(GMat), mats.data());
         lights_ = make(lights.size() * sizeof(GLight), lights.data());
-        tex_ = make(texels.size() * 4, texels.data());
+        tex_ = make(rt.texels.size() * 4, rt.texels.data());
         if (!nodes_.valid() || !tris_.valid() || !mats_.valid() || !lights_.valid() || !tex_.valid()) {
             error = "GPU bake: scene upload failed: " + device_->lastError(); releaseScene(); return false;
         }
@@ -163,12 +142,13 @@ public:
         }
         if (tx.empty()) return true;
         Params p;
-        p.info = {0, 0, lightCount_, (rt.scene->sun.on ? 1u : 0u) | (st.directional ? 2u : 0u) | (st.mode == BakedMode::Subtractive ? 4u : 0u)};
-        p.counts = {uint32_t(st.samples), uint32_t(st.bounces), uint32_t(st.maskSamples), nodeCount_};
-        p.sunDir = f4(rt.sunDir, rt.sunCos); p.sunColor = f4(rt.sunColor, rt.eps);
-        p.skyTop = f4(rt.scene->sky.sky, rt.scene->sky.intensity);
-        p.skyGround = f4(rt.scene->sky.ground, 1.0f / std::max(st.texelsPerUnit, 0.01f));
-        p.misc = {st.indirectIntensity, st.aoDistance, st.aoStrength, 0};
+        const detail::Work& w = rt.work;
+        p.info = {0, 0, lightCount_, uint32_t(w.flags)};
+        p.counts = {uint32_t(w.samples), uint32_t(w.bounces), uint32_t(w.sunRays), nodeCount_};
+        p.sunDir = f4(w.sun, w.sunCos); p.sunColor = f4(w.sunColor, w.eps);
+        p.skyTop = f4(w.sky, w.skyStrength);
+        p.skyGround = f4(w.ground, w.texelWorld);
+        p.misc = {w.strength, w.aoDistance, w.aoStrength, 0};
         const gfx::BufferHandle tb = make(tx.size() * sizeof(GTexel), tx.data()), ob = make(tx.size() * sizeof(GOut), nullptr);
         if (!tb.valid() || !ob.valid()) {
             if (tb.valid()) d.destroyBuffer(tb);
@@ -199,12 +179,7 @@ public:
         for (size_t k = 0; k < tx.size(); ++k) {
             const GOut& o = outv[k];
             if (o.ind[3] == 0.0f) continue;   // buried texel: dilation fills it (CPU: continue)
-            const size_t at = where[k];
-            R.indirect[at * 3] = o.ind[0]; R.indirect[at * 3 + 1] = o.ind[1]; R.indirect[at * 3 + 2] = o.ind[2];
-            R.direct[at * 3] = o.dir[0]; R.direct[at * 3 + 1] = o.dir[1]; R.direct[at * 3 + 2] = o.dir[2];
-            R.mask[at] = o.dir[3];
-            if (st.directional) R.moments[at] = {o.mom[0], o.mom[1], o.mom[2]};
-            R.valid[at] = 1;
+            R.lit[where[k]] = {{o.ind[0], o.ind[1], o.ind[2]}, {o.dir[0], o.dir[1], o.dir[2]}, {o.mom[0], o.mom[1], o.mom[2]}, o.dir[3], 1};
         }
         return true;
     }

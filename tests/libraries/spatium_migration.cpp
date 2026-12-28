@@ -1,5 +1,4 @@
 #include "engine/spatial/AdaptiveSpatial.h"
-#include "engine/spatial/SpatialTree.h"
 #include "engine/spatial/GpuQueryTypes.h"
 #include "engine/core/simd/StrictFp.h"
 #include <array>
@@ -60,10 +59,6 @@ int main(){
     check(rejected&&index.size()==entries.size());
     std::vector<size_t> hit;
     index.queryPoint({0,0},hit);check(hit==std::vector<size_t>({0,1,2}));
-    Quadtree<size_t> tree({{-100,-100},{100,100}});
-    tree.upsert(1,{{-1,-1},{1,1}});
-    tree.query({{0,0},{0,0}},hit);check(hit==std::vector<size_t>{1});
-    tree.clear();check(tree.size()==0);
     // Compare the shared exact and conservative plane policies to their
     // previous formulas. Near-plane semantics intentionally remain distinct.
     size_t planeQueries=0;

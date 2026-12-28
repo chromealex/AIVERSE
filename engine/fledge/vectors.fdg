@@ -1,0 +1,29 @@
+// Points and ways in space in f32, for geometry and pictures.
+use math
+
+value struct Vec {
+	x, y, z: f32
+}
+
+value struct Uv {
+	u, v: f32
+}
+
+fn +(a, b: Vec) -> Vec = Vec { x: a.x+b.x, y: a.y+b.y, z: a.z+b.z }
+fn -(a, b: Vec) -> Vec = Vec { x: a.x-b.x, y: a.y-b.y, z: a.z-b.z }
+fn *(a: Vec, k: f32) -> Vec = Vec { x: a.x*k, y: a.y*k, z: a.z*k }
+
+fn vec(x, y, z: f32) -> Vec = Vec { x: x, y: y, z: z }
+
+fn uv(u, v: f32) -> Uv = Uv { u: u, v: v }
+
+fn up(y: f32) -> Vec = vec(0.0, y, 0.0)
+
+fn dot(a, b: Vec) -> f32 = a.x*b.x+a.y*b.y+a.z*b.z
+
+fn cross(a, b: Vec) -> Vec = vec(a.y*b.z-a.z*b.y, a.z*b.x-a.x*b.z, a.x*b.y-a.y*b.x)
+
+fn unit(a: Vec) -> Vec {
+	let long = math.sqrt(dot(a, a))
+	return long>0.00000001 ? a*(1.0/long) : up(1.0)
+}

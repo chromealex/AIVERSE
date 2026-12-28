@@ -3,7 +3,7 @@
 #include "Pack.h"
 #include "Sha256.h"   // toHex
 #include "http/HttpRequest.h"
-#include "third_party/monocypher/monocypher.h"
+#include "engine/fledge/Secrets.h"
 #include "engine/core/Obfuscate.h"   // protected builds: no telltale strings / constants (Stage 6)
 
 #include <atomic>
@@ -46,7 +46,7 @@ struct ScrambleSecret {
                                NEMI_OBF_U64(0xff00a4516a1b2e8dull), NEMI_OBF_U64(0x05e18b4429d71362ull)};
         for (int i = 0; i < 32; ++i) bytes[i] = uint8_t(w[i / 8] >> (8 * (i % 8)));
     }
-    ~ScrambleSecret() { crypto_wipe(bytes, sizeof bytes); }
+    ~ScrambleSecret() { fledge::wipe(bytes, sizeof bytes); }
 };
 // msg = domain | tail (domains are NEMI_OBF strings: invisible to `strings` in a protected build).
 std::string domainMessage(const std::string& domain, const uint8_t* tail, size_t size) {
@@ -59,7 +59,7 @@ std::string domainMessage(const std::string& domain, const uint8_t* tail, size_t
 Key scrambleKey(const Key& k) {
     const ScrambleSecret secret;
     uint8_t stream[32];
-    crypto_blake2b(stream, sizeof stream, secret.bytes, sizeof secret.bytes);
+    fledge::blake2b(stream, secret.bytes);
     Key out{};
     for (size_t i = 0; i < out.size(); ++i) out[i] = uint8_t(k[i] ^ stream[i]);
     return out;
@@ -70,8 +70,7 @@ Key layoutPad(const Key& share) {
     std::string msg = domainMessage(NEMI_OBF("aiverse-protect-layout-v1"), share.data(), share.size());
     const ScrambleSecret secret;
     Key pad{};
-    crypto_blake2b_keyed(pad.data(), pad.size(), secret.bytes, sizeof secret.bytes,
-                         reinterpret_cast<const uint8_t*>(msg.data()), msg.size());
+    fledge::blake2b(pad, fledge::bytesOf(msg), secret.bytes);
     wipeString(msg);
     return pad;
 }
@@ -144,7 +143,7 @@ void maskWithLayout(uint8_t* data, size_t size, const KeyLayout& layout) {
             msg.push_back('\0');   // 24-byte domain field, as before
             const uint64_t n = i / 32;
             for (int b = 0; b < 8; ++b) msg.push_back(char(uint8_t(n >> (8 * b))));
-            crypto_blake2b_keyed(block.data(), 32, layout.share.data(), 32, reinterpret_cast<const uint8_t*>(msg.data()), msg.size());
+            fledge::blake2b(block, fledge::bytesOf(msg), layout.share);
         }
         data[i] ^= block[i % 32];
     }
@@ -174,7 +173,7 @@ bool acceptProtectedPack(Pack& pack, std::string* why) {
 #if defined(NEMI_PROTECT_CONTENT)
     const uint8_t expected[] = {NEMI_PROTECT_CONTENT};
     static_assert(sizeof expected == 32, "NEMI_PROTECT_CONTENT must be 32 bytes");
-    if (crypto_verify32(expected, pack.tocDigest().data()) != 0) {
+    if (!fledge::sameBytes(expected, pack.tocDigest())) {
         if (why) *why = "content does not belong to this build";
         return false;
     }
@@ -240,17 +239,17 @@ Key wrapServerKey(const Key& buildSecret, const BuildId& build, const GrantNonce
     std::string msg = domainMessage(NEMI_OBF("aiverse-protect-grant-v1"), build.data(), build.size());
     msg.append(reinterpret_cast<const char*>(nonce.data()), nonce.size());
     uint8_t pad[32];
-    crypto_blake2b_keyed(pad, sizeof pad, buildSecret.data(), buildSecret.size(), reinterpret_cast<const uint8_t*>(msg.data()), msg.size());
+    fledge::blake2b(pad, fledge::bytesOf(msg), buildSecret);
     Key out{};
     for (size_t i = 0; i < out.size(); ++i) out[i] = uint8_t(k[i] ^ pad[i]);
-    crypto_wipe(pad, sizeof pad);
+    fledge::wipe(pad, sizeof pad);
     return out;
 }
 
 KeyCheck keyCheck(const Key& k) {
     std::string msg = domainMessage(NEMI_OBF("aiverse-protect-kcv-v1"), k.data(), k.size());
     uint8_t h[32];
-    crypto_blake2b(h, sizeof h, reinterpret_cast<const uint8_t*>(msg.data()), msg.size());
+    fledge::blake2b(h, fledge::bytesOf(msg));
     wipeString(msg);
     KeyCheck out{};
     std::memcpy(out.data(), h, out.size());

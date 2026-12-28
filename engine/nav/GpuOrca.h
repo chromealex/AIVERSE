@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/compute/shaders/generated/orca.h"
 #include "engine/spatial/GpuComputeKernel.h"
-#include "Orca.h"
+#include "engine/core/Fixed.h"
 #include <array>
 #include <string>
 #include <vector>
@@ -15,9 +15,9 @@ using spatial::gpuKernelSupported;
 using spatial::kMaxGpuQueryEntries;
 namespace gpu_query_detail = spatial::gpu_query_detail;
 
-// GPU twin of ORCA (Orca.h, SPATIUM stage 46): one thread per agent builds the
-// half-plane of every listed neighbour with orcaAgentLine and solves RVO2's
-// linear program (orcaSolve: lp2, then lp3 when infeasible) in the same Q47.16
+// GPU twin of ORCA (fledge::keepClear, engine/fledge/Crowd.h): one thread per agent builds the
+// half-plane of every listed neighbour and solves RVO2's
+// linear program (lp2, then lp3 when infeasible) in the same Q47.16
 // fixed point as the CPU (number.fdg), so the new velocities are
 // bit-identical to the simulation's.
 // Inputs per agent (4 x uvec4, Fixed raw values as lo/hi words):
