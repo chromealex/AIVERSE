@@ -356,10 +356,26 @@ struct AnimChannel {
     uint8_t comps = 3;                // 3 (T, S), 4 (R), morph target count (Weights)
 };
 
+// The channels of a clip in one piece of memory, for the pose code in Fledge. A copy of a clip starts without it, so that
+// changed keys are never played from the old ones; without it a clip plays too, only slower.
+struct PackedChannels;
+class PackedLink {
+    std::shared_ptr<const PackedChannels> channels_;
+public:
+    PackedLink() = default;
+    PackedLink(const PackedLink&) {}
+    PackedLink(PackedLink&&) noexcept = default;
+    PackedLink& operator=(const PackedLink&) { channels_.reset(); return *this; }
+    PackedLink& operator=(PackedLink&&) noexcept = default;
+    void set(std::shared_ptr<const PackedChannels> channels) { channels_ = std::move(channels); }
+    const PackedChannels* get() const { return channels_.get(); }
+};
+
 struct AnimClip {
     std::string name;
     float duration = 0;
     std::vector<AnimChannel> channels;
+    PackedLink packed; // packClips(), after the last change of the channels
     // Source timeline (FBX take start / frame rate) for frame-range splits (ModelClips.h), and the
     // horizontal root speed removed by a clip sidecar's in-place conversion (units / s).
     float sourceStart = 0, sourceFps = 0, rootSpeed = 0;

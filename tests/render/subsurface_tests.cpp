@@ -80,14 +80,14 @@ int nemiMain(int argc, char** argv) {
             const Subsurface p = subsurfacePreset(name);
             check(p.mode != SubsurfaceMode::None && subsurfaceActive(p) && p.preset == name, "preset '" + name + "' is active");
         }
-        // The embedded header must equal the JSON file (tools/render/gen_subsurface_presets.py).
+        // The embedded text must equal the JSON file (tools/render/gen_subsurface_presets.py).
         if (argc > 1) {
             std::ifstream in(std::string(argv[1]) + "/engine/assets/materials/subsurface-presets.json", std::ios::binary);
             std::stringstream text; text << in.rdbuf();
             check(in.good() || !text.str().empty(), "preset JSON readable");
             std::string json = text.str();
-            std::erase(json, '\r'); // a Windows checkout with core.autocrlf=true has CRLF; the header is LF
-            check(json == kSubsurfacePresetsJson, "SubsurfacePresetsData.h matches subsurface-presets.json (run tools/render/gen_subsurface_presets.py)");
+            std::erase(json, '\r'); // a Windows checkout with core.autocrlf=true has CRLF; the embedded text is LF
+            check(json == subsurfacePresetText(), "subsurface_presets.fdg matches subsurface-presets.json (run tools/render/gen_subsurface_presets.py)");
         }
         // Skin preset reproduces the former VIVID skin constants at full scattering.
         const Subsurface skin = subsurfacePreset("skin");

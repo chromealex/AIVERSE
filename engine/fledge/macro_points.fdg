@@ -1,0 +1,231 @@
+// Points on a grain that a view needs (MACRO): the grain is an ellipsoid, each of the six sides of a cube around it is cut into four again and again
+// until a part is small enough on the screen. All in metres from the middle of the grain, so that no digits are lost far from the start of a world.
+use collections
+use encoding
+use math
+
+const MOST_DEPTH = 24
+const MOST_POINTS = 4194304
+const MOST_LOOKS = 16777216
+
+value struct GrainShape {
+	u, up, v: f64 // radii
+	turn: f64 // around its up axis
+}
+
+value struct GrainEye {
+	x, y, z: f64
+	fx, fy, fz, rx, ry, rz, ux, uy, uz: f64 // forward, right, up
+	half_x, half_y: f64 // half of the picture at a metre from the eye; without perspective in metres
+	nearest, farthest: f64
+	pixels: f64 // the size that a part may have
+	least: f64 // finer parts mean nothing
+	width, height: int // of the picture
+	depth, points, looks: int // limits
+	flat: bool // no perspective
+}
+
+value struct Spot {
+	side, level, u, v: int
+}
+
+value struct Vec {
+	x, y, z: f64
+}
+
+struct Points {
+	spots: [Spot]
+	looks, hidden: int
+	limited: bool // a limit left coarser parts
+	finest: bool // there is nothing finer
+}
+
+fn _dot(a, b: Vec) -> f64 { return a.x*b.x+a.y*b.y+a.z*b.z }
+
+fn _times(a: Vec, s: f64) -> Vec { return Vec { x: a.x*s, y: a.y*s, z: a.z*s } }
+
+fn _one(a: Vec) -> Vec { return _times(a, 1.0/sqrt(_dot(a, a))) }
+
+fn _finite(x: f64) -> bool { return x-x==0.0 }
+
+fn _is_one(a: Vec) -> bool { return abs(_dot(a, a)-1.0)<1e-8 }
+
+fn _in(x, low, high: f64) -> bool { return x>=low&&x<=high }
+
+fn good_shape(s: GrainShape) -> bool {
+	return _in(s.u, 1e-12, 1000.0)&&_in(s.up, 1e-12, 1000.0)&&_in(s.v, 1e-12, 1000.0)&&abs(s.turn)<=1000000.0
+}
+
+fn good_spot(c: Spot) -> bool {
+	return c.side>=0&&c.side<6&&c.level>=0&&c.level<=MOST_DEPTH&&c.u>=0&&c.v>=0&&c.u<1<<c.level&&c.v<1<<c.level
+}
+
+fn _good_eye(e: GrainEye) -> bool {
+	let f = Vec { x: e.fx, y: e.fy, z: e.fz }
+	let r = Vec { x: e.rx, y: e.ry, z: e.rz }
+	let u = Vec { x: e.ux, y: e.uy, z: e.uz }
+	if !(abs(e.x)<=1e10)||!(abs(e.y)<=1e10)||!(abs(e.z)<=1e10)||!_is_one(f)||!_is_one(r)||!_is_one(u) { return false }
+	if !(abs(_dot(f, r))<1e-8)||!(abs(_dot(f, u))<1e-8)||!(abs(_dot(r, u))<1e-8) { return false }
+	return _in(e.half_x, 1e-12, 1e9)&&_in(e.half_y, 1e-12, 1e9)&&e.nearest>=1e-15&&e.farthest>e.nearest&&e.farthest<=1e12&&e.width>0&&e.height>0&&
+		e.width<=65536&&e.height<=65536&&_in(e.pixels, 0.25, 64.0)&&e.least>=1e-15&&_finite(e.least)&&e.depth>=0&&e.depth<=MOST_DEPTH&&e.points>=6&&
+		e.points<=MOST_POINTS&&e.looks>=6&&e.looks<=MOST_LOOKS
+}
+
+// From the middle of the cube to the middle of a part.
+fn _direction(c: Spot) -> Vec {
+	let side = f64(1<<c.level)
+	let u = 2.0*(f64(c.u)+0.5)/side-1.0
+	let v = 2.0*(f64(c.v)+0.5)/side-1.0
+	let d = match c.side {
+		0 => Vec { x: 1.0, y: u, z: v }
+		1 => Vec { x: -1.0, y: u, z: v }
+		2 => Vec { x: u, y: 1.0, z: v }
+		3 => Vec { x: u, y: -1.0, z: v }
+		4 => Vec { x: u, y: v, z: 1.0 }
+		_ => Vec { x: u, y: v, z: -1.0 }
+	}
+	return _one(d)
+}
+
+value struct _Turned {
+	s: GrainShape
+	c, n: f64 // cosine and sine
+}
+
+fn _turned(s: GrainShape) -> _Turned { return _Turned { s: s, c: math.cos(s.turn), n: math.sin(s.turn) } }
+
+fn _turn(t: _Turned, a: Vec) -> Vec { return Vec { x: t.c*a.x-t.n*a.z, y: a.y, z: t.n*a.x+t.c*a.z } }
+
+fn _place(t: _Turned, d: Vec) -> Vec { return _turn(t, Vec { x: t.s.u*d.x, y: t.s.up*d.y, z: t.s.v*d.z }) }
+
+struct Sample {
+	at, normal: Vec
+}
+
+fn sample(s: GrainShape, c: Spot) -> Sample? {
+	if !good_shape(s)||!good_spot(c) { return none }
+	let t = _turned(s)
+	let d = _direction(c)
+	return Sample { at: _place(t, d), normal: _one(_turn(t, Vec { x: d.x/s.u, y: d.y/s.up, z: d.z/s.v })) }
+}
+
+// How many there are at a level, 0 for one that is too deep.
+fn count(level: int) -> long {
+	return level>=0&&level<=MOST_DEPTH ? long(6)<<(2*level) : 0
+}
+
+// Around a part: a point of a side of the cube is never farther from the middle of its part than half of its diagonal, and to go to the ellipsoid
+// makes no distance longer than its largest radius does.
+fn _radius(t: _Turned, level: int) -> f64 {
+	return 1.4142135623730951*max(max(t.s.u, t.s.up), t.s.v)/f64(1<<level)
+}
+
+// How large a part is on the screen, or 0 if the view does not have it.
+fn _pixels(t: _Turned, e: GrainEye, c: Spot) -> f64 {
+	let p = _place(t, _direction(c))
+	let d = Vec { x: p.x-e.x, y: p.y-e.y, z: p.z-e.z }
+	let x = _dot(d, Vec { x: e.rx, y: e.ry, z: e.rz })
+	let y = _dot(d, Vec { x: e.ux, y: e.uy, z: e.uz })
+	let z = _dot(d, Vec { x: e.fx, y: e.fy, z: e.fz })
+	let extra = 32.0*2.220446049250313e-16*(abs(x)+abs(y)+abs(z)+max(max(t.s.u, t.s.up), t.s.v))
+	let r = _radius(t, c.level)+extra
+	if z+r<e.nearest||z-r>e.farthest { return 0.0 }
+	if e.flat {
+		if abs(x)>e.half_x+r||abs(y)>e.half_y+r { return 0.0 }
+	} else if abs(x)-z*e.half_x>r*math.hypot(1.0, e.half_x)||abs(y)-z*e.half_y>r*math.hypot(1.0, e.half_y) {
+		return 0.0
+	}
+	let scale = max(f64(e.width)/(2.0*e.half_x), f64(e.height)/(2.0*e.half_y))
+	return 2.0*r*scale/(e.flat ? 1.0 : max(e.nearest, z-r))
+}
+
+// A part as a number: first its size on the screen, then its name, so that of two of one size the first name is the larger number.
+const _NAMES: u64 = 0xffffffffffffffff
+
+fn _name(c: Spot) -> u64 { return u64(c.side)<<53|u64(c.level)<<48|u64(c.v)<<24|u64(c.u) }
+
+fn _spot(name: u64) -> Spot {
+	return Spot { side: int(name>>53), level: int(name>>48&31), u: int(name&0xffffff), v: int(name>>24&0xffffff) }
+}
+
+fn _put(waiting: collections.Heap[u128], pixels: f64, c: Spot) {
+	collections.heap_push(waiting, u128(encoding.f64_bits(pixels))<<64|u128(_NAMES^_name(c)))
+}
+
+// The largest on the screen first. What waits and what is done together are never more than the limit: a part gives its place to its quarters.
+fn plan(s: GrainShape, e: GrainEye) -> Points! {
+	if !good_shape(s)||!_good_eye(e) { fail("invalid MACRO virtual point shape or view") }
+	let t = _turned(s)
+	let names: [u64] = []
+	let to = Points { spots: [], looks: 0, hidden: 0, limited: false, finest: false }
+	let waiting: collections.Heap[u128] = collections.max_heap()
+	for side in 0..6 {
+		let c = Spot { side: side, level: 0, u: 0, v: 0 }
+		_look(t, e, c, to, waiting)
+	}
+	while collections.heap_len(waiting)>0 {
+		_next(t, e, to, names, waiting)
+	}
+	sort(names)
+	for n in names { push(to.spots, _spot(n)) }
+	return to
+}
+
+fn _look(t: _Turned, e: GrainEye, c: Spot, to: Points, waiting: collections.Heap[u128]) {
+	to.looks += 1
+	let pixels = _pixels(t, e, c)
+	if pixels>0.0 { _put(waiting, pixels, c) } else { to.hidden += 1 }
+}
+
+// The next part is done, or its quarters wait in its place.
+fn _next(t: _Turned, e: GrainEye, to: Points, names: [u64], waiting: collections.Heap[u128]) {
+	let top = collections.heap_pop(waiting)??0
+	let name = _NAMES^u64(top&u128(_NAMES))
+	let c = _spot(name)
+	if encoding.f64_from_bits(u64(top>>64))<=e.pixels {
+		push(names, name)
+		return
+	}
+	if c.level==e.depth||_radius(t, c.level)<=e.least {
+		to.finest = true
+		push(names, name)
+		return
+	}
+	if e.looks-to.looks<4 {
+		to.limited = true
+		push(names, name)
+		return
+	}
+	var size = array(4, 0.0)
+	var seen = 0
+	for k in 0..4 {
+		size[k] = _pixels(t, e, _quarter(c, k))
+		if size[k]>0.0 { seen += 1 }
+	}
+	to.looks += 4
+	to.hidden += 4-seen
+	if len(names)+collections.heap_len(waiting)+seen>e.points {
+		to.limited = true
+		push(names, name)
+		return
+	}
+	for k in 0..4 { if size[k]>0.0 { _put(waiting, size[k], _quarter(c, k)) } }
+}
+
+fn _quarter(c: Spot, k: int) -> Spot {
+	return Spot { side: c.side, level: c.level+1, u: c.u*2+(k&1), v: c.v*2+(k>>1) }
+}
+
+test "names keep a part, a near view has more of them" {
+	let c = Spot { side: 5, level: 24, u: 16777215, v: 3 }
+	assert(_spot(_name(c)).side==5&&_spot(_name(c)).level==24&&_spot(_name(c)).u==16777215&&_spot(_name(c)).v==3)
+	assert(count(0)==6&&count(24)==1688849860263936&&count(25)==0)
+	let s = GrainShape { u: 0.00025, up: 0.0002, v: 0.00025, turn: 0.0 }
+	var e = GrainEye { x: 0.0, y: 0.0, z: 0.002, fx: 0.0, fy: 0.0, fz: -1.0, rx: 1.0, ry: 0.0, rz: 0.0, ux: 0.0, uy: 1.0, uz: 0.0, half_x: 0.5, half_y: 0.5,
+		nearest: 1e-8, farthest: 1.0, pixels: 40.0, least: 1e-8, width: 1920, height: 1080, depth: 18, points: 4096, looks: 32768, flat: false }
+	let near = plan(s, e)?
+	e.z = 0.2
+	let far = plan(s, e)?
+	assert(len(near.spots)>100&&len(far.spots)==6&&near.spots[0].side<=near.spots[9].side)
+	assert(!good_spot(Spot { side: 6, level: 0, u: 0, v: 0 }))
+}

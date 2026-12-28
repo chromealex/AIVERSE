@@ -11462,20 +11462,20 @@ static void f__add(tn_arr * v0, int32_t v1, int32_t v2);
 static tn_arr * f__numbers(int32_t v0);
 static tn_arr * f__split(tn_arr * v0);
 static int32_t f__converted(S_2_BwPlan v0, int32_t v1);
-static S_5_Fix f___real(S_5_Fix v0, S_5_Fix v1);
-static S_5_Fix f___real_21(S_5_Fix v0, S_5_Fix v1);
-static S_5_Fix f___real_22(S_5_Fix v0, S_5_Fix v1);
-static S_5_Fix f___real_23(S_5_Fix v0, S_5_Fix v1);
+static inline S_5_Fix f___real(S_5_Fix v0, S_5_Fix v1);
+static inline S_5_Fix f___real_21(S_5_Fix v0, S_5_Fix v1);
+static inline S_5_Fix f___real_22(S_5_Fix v0, S_5_Fix v1);
+static inline S_5_Fix f___real_23(S_5_Fix v0, S_5_Fix v1);
 static uint8_t f____real(S_5_Fix v0, S_5_Fix v1);
 static uint8_t f___real_25(S_5_Fix v0, S_5_Fix v1);
 static uint64_t f__square_root(uint64_t v0);
-static S_5_Fix f__in_circle(S_5_Fix v0);
+static inline S_5_Fix f__in_circle(S_5_Fix v0);
 static int64_t f__wave(int64_t v0);
 static int64_t f__bearing(int64_t v0, int64_t v1);
-static S_5_Float f___real_30(S_5_Float v0, S_5_Float v1);
-static S_5_Float f___real_31(S_5_Float v0, S_5_Float v1);
-static S_5_Float f___real_32(S_5_Float v0, S_5_Float v1);
-static S_5_Float f___real_33(S_5_Float v0, S_5_Float v1);
+static inline S_5_Float f___real_30(S_5_Float v0, S_5_Float v1);
+static inline S_5_Float f___real_31(S_5_Float v0, S_5_Float v1);
+static inline S_5_Float f___real_32(S_5_Float v0, S_5_Float v1);
+static inline S_5_Float f___real_33(S_5_Float v0, S_5_Float v1);
 static uint8_t f____real_34(S_5_Float v0, S_5_Float v1);
 static uint8_t f___real_35(S_5_Float v0, S_5_Float v1);
 static double f_sin(double v0);
@@ -11515,40 +11515,40 @@ static double f_sin2(double v0);
 static double f_cos2(double v0);
 static float f_sin2f(float v0);
 static float f_cos2f(float v0);
-static S_5_Fix f_times_real(S_5_Fix v0, int64_t v1);
-static S_5_Fix f_part_real(S_5_Fix v0, int64_t v1);
-static S_5_Fix f_root_real(S_5_Fix v0);
-static S_5_Fix f_whole_real(S_5_Fix v0, int64_t v1);
+static inline S_5_Fix f_times_real(S_5_Fix v0, int64_t v1);
+static inline S_5_Fix f_part_real(S_5_Fix v0, int64_t v1);
+static inline S_5_Fix f_root_real(S_5_Fix v0);
+static inline S_5_Fix f_whole_real(S_5_Fix v0, int64_t v1);
 static int64_t f_steps_real(S_5_Fix v0);
-static S_5_Fix f_minus_real(S_5_Fix v0);
-static S_5_Fix f_from_steps_real(S_5_Fix v0, int64_t v1);
-static S_5_Fix f_ratio_real(S_5_Fix v0, int64_t v1, int64_t v2);
+static inline S_5_Fix f_minus_real(S_5_Fix v0);
+static inline S_5_Fix f_from_steps_real(S_5_Fix v0, int64_t v1);
+static inline S_5_Fix f_ratio_real(S_5_Fix v0, int64_t v1, int64_t v2);
 static int64_t f_floored_real(S_5_Fix v0);
 static int64_t f_cut_real(S_5_Fix v0);
 static double f_float_real(S_5_Fix v0);
-static S_5_Fix f_sine_real(S_5_Fix v0);
-static S_5_Fix f_cosine_real(S_5_Fix v0);
-static S_5_Fix f_tangent_real(S_5_Fix v0);
-static S_5_Fix f_bearing_real(S_5_Fix v0, S_5_Fix v1);
-static S_5_Fix f_arc_sine_real(S_5_Fix v0);
-static S_5_Fix f_arc_cosine_real(S_5_Fix v0);
-static S_5_Float f_times_real_92(S_5_Float v0, int64_t v1);
-static S_5_Float f_part_real_93(S_5_Float v0, int64_t v1);
-static S_5_Float f_root_real_94(S_5_Float v0);
-static S_5_Float f_whole_real_95(S_5_Float v0, int64_t v1);
+static inline S_5_Fix f_sine_real(S_5_Fix v0);
+static inline S_5_Fix f_cosine_real(S_5_Fix v0);
+static inline S_5_Fix f_tangent_real(S_5_Fix v0);
+static inline S_5_Fix f_bearing_real(S_5_Fix v0, S_5_Fix v1);
+static inline S_5_Fix f_arc_sine_real(S_5_Fix v0);
+static inline S_5_Fix f_arc_cosine_real(S_5_Fix v0);
+static inline S_5_Float f_times_real_92(S_5_Float v0, int64_t v1);
+static inline S_5_Float f_part_real_93(S_5_Float v0, int64_t v1);
+static inline S_5_Float f_root_real_94(S_5_Float v0);
+static inline S_5_Float f_whole_real_95(S_5_Float v0, int64_t v1);
 static int64_t f_steps_real_96(S_5_Float v0);
-static S_5_Float f_minus_real_97(S_5_Float v0);
-static S_5_Float f_from_steps_real_98(S_5_Float v0, int64_t v1);
-static S_5_Float f_ratio_real_99(S_5_Float v0, int64_t v1, int64_t v2);
+static inline S_5_Float f_minus_real_97(S_5_Float v0);
+static inline S_5_Float f_from_steps_real_98(S_5_Float v0, int64_t v1);
+static inline S_5_Float f_ratio_real_99(S_5_Float v0, int64_t v1, int64_t v2);
 static int64_t f_floored_real_100(S_5_Float v0);
 static int64_t f_cut_real_101(S_5_Float v0);
 static double f_float_real_102(S_5_Float v0);
-static S_5_Float f_sine_real_103(S_5_Float v0);
-static S_5_Float f_cosine_real_104(S_5_Float v0);
-static S_5_Float f_tangent_real_105(S_5_Float v0);
-static S_5_Float f_bearing_real_106(S_5_Float v0, S_5_Float v1);
-static S_5_Float f_arc_sine_real_107(S_5_Float v0);
-static S_5_Float f_arc_cosine_real_108(S_5_Float v0);
+static inline S_5_Float f_sine_real_103(S_5_Float v0);
+static inline S_5_Float f_cosine_real_104(S_5_Float v0);
+static inline S_5_Float f_tangent_real_105(S_5_Float v0);
+static inline S_5_Float f_bearing_real_106(S_5_Float v0, S_5_Float v1);
+static inline S_5_Float f_arc_sine_real_107(S_5_Float v0);
+static inline S_5_Float f_arc_cosine_real_108(S_5_Float v0);
 static E0 f_times_real_109(E0 v0, int64_t v1);
 static E0 f_part_real_110(E0 v0, int64_t v1);
 static E0 f_root_real_111(E0 v0);
@@ -11596,68 +11596,68 @@ static void f_defend_real_Float_(S_3_Plan__42 * v0, tn_arr * v1);
 static void f_attack_real_Float_(S_3_Plan__42 * v0, tn_arr * v1);
 static tn_arr * f_build_real_Float_(S_3_Plan__42 * v0);
 static double f_clamp_f64_(double v0, double v1, double v2);
-static S_5_Fix f_zero_real_Fix_(S_2_Battle__36 * v0);
-static S_5_Fix f_front_real_Fix_(S_2_Battle__36 * v0, int32_t v1);
-static S_5_Fix f_endless_real_Fix_(S_2_Battle__36 * v0);
+static inline S_5_Fix f_zero_real_Fix_(S_2_Battle__36 * v0);
+static inline S_5_Fix f_front_real_Fix_(S_2_Battle__36 * v0, int32_t v1);
+static inline S_5_Fix f_endless_real_Fix_(S_2_Battle__36 * v0);
 static uint8_t f_ally_real_Fix_(S_2_Battle__36 * v0, int32_t v1, int32_t v2);
-static S_5_Fix f_least_real_Fix_(S_5_Fix v0, S_5_Fix v1);
-static S_5_Fix f_most_real_Fix_(S_5_Fix v0, S_5_Fix v1);
-static S_5_Fix f_number_real_Fix_(S_2_Battle__36 * v0, int64_t v1);
-static S_5_Fix f_row_time_real_Fix_(S_2_Battle__36 * v0, int32_t v1);
+static inline S_5_Fix f_least_real_Fix_(S_5_Fix v0, S_5_Fix v1);
+static inline S_5_Fix f_most_real_Fix_(S_5_Fix v0, S_5_Fix v1);
+static inline S_5_Fix f_number_real_Fix_(S_2_Battle__36 * v0, int64_t v1);
+static inline S_5_Fix f_row_time_real_Fix_(S_2_Battle__36 * v0, int32_t v1);
 static S_4_Ranks__43 * f__ranks_real_Fix_(S_4_Think__37 * v0, int32_t v1);
 static S_4_Free * f__free_real_Fix_(S_4_Think__37 * v0, tn_arr * v1);
 static void f__fill_real_Fix_(S_4_Think__37 * v0, tn_arr * v1, S_4_Free * v2, tn_arr * v3);
 static uint8_t f__send_real_Fix_(S_4_Think__37 * v0, S_4_Rank__44 v1, tn_arr * v2, tn_arr * v3);
 static uint8_t f__build_real_Fix__ranks(S_4_Think__37 * v0, S_4_Rank__44 v1, S_4_Free * v2, tn_arr * v3);
 static int32_t f_losses_real_Fix_(S_2_Battle__36 * v0, int32_t v1, int32_t v2, int32_t v3, int32_t v4, tn_enum * v5);
-static S_5_Float f_zero_real_Float_(S_2_Battle__39 * v0);
-static S_5_Float f_front_real_Float_(S_2_Battle__39 * v0, int32_t v1);
-static S_5_Float f_endless_real_Float_(S_2_Battle__39 * v0);
+static inline S_5_Float f_zero_real_Float_(S_2_Battle__39 * v0);
+static inline S_5_Float f_front_real_Float_(S_2_Battle__39 * v0, int32_t v1);
+static inline S_5_Float f_endless_real_Float_(S_2_Battle__39 * v0);
 static uint8_t f_ally_real_Float_(S_2_Battle__39 * v0, int32_t v1, int32_t v2);
-static S_5_Float f_least_real_Float_(S_5_Float v0, S_5_Float v1);
-static S_5_Float f_most_real_Float_(S_5_Float v0, S_5_Float v1);
-static S_5_Float f_number_real_Float_(S_2_Battle__39 * v0, int64_t v1);
-static S_5_Float f_row_time_real_Float_(S_2_Battle__39 * v0, int32_t v1);
+static inline S_5_Float f_least_real_Float_(S_5_Float v0, S_5_Float v1);
+static inline S_5_Float f_most_real_Float_(S_5_Float v0, S_5_Float v1);
+static inline S_5_Float f_number_real_Float_(S_2_Battle__39 * v0, int64_t v1);
+static inline S_5_Float f_row_time_real_Float_(S_2_Battle__39 * v0, int32_t v1);
 static S_4_Ranks__45 * f__ranks_real_Float_(S_4_Think__40 * v0, int32_t v1);
 static S_4_Free * f__free_real_Float_(S_4_Think__40 * v0, tn_arr * v1);
 static void f__fill_real_Float_(S_4_Think__40 * v0, tn_arr * v1, S_4_Free * v2, tn_arr * v3);
 static uint8_t f__send_real_Float_(S_4_Think__40 * v0, S_4_Rank__46 v1, tn_arr * v2, tn_arr * v3);
 static uint8_t f__build_real_Float__ranks(S_4_Think__40 * v0, S_4_Rank__46 v1, S_4_Free * v2, tn_arr * v3);
 static int32_t f_losses_real_Float_(S_2_Battle__39 * v0, int32_t v1, int32_t v2, int32_t v3, int32_t v4, tn_enum * v5);
-static S_5_Fix f__longest_real_Fix__ashley(S_2_Battle__36 * v0);
+static inline S_5_Fix f__longest_real_Fix__ashley(S_2_Battle__36 * v0);
 static int32_t f__price_real_Fix_(S_2_Battle__36 * v0, tn_arr * v1, S_5_Fix v2, int32_t v3, int32_t v4);
 static int32_t f__share_real_Fix_(S_2_Battle__36 * v0, int32_t v1, int32_t v2);
 static void f__build_real_Fix__ashley(S_2_Battle__36 * v0, tn_arr * v1);
-static S_5_Fix f__longest_real_Fix__bishop(S_2_Battle__36 * v0);
+static inline S_5_Fix f__longest_real_Fix__bishop(S_2_Battle__36 * v0);
 static uint8_t f_can_go_real_Fix_(S_2_Battle__36 * v0, int32_t v1, int32_t v2);
-static S_5_Fix f_distance_real_Fix_(S_2_Battle__36 * v0, int32_t v1, int32_t v2);
-static S_5_Fix f__bred_real_Fix_(S_2_Battle__36 * v0, S_5_Fix v1, int32_t v2, S_5_Fix v3, uint8_t v4);
+static inline S_5_Fix f_distance_real_Fix_(S_2_Battle__36 * v0, int32_t v1, int32_t v2);
+static inline S_5_Fix f__bred_real_Fix_(S_2_Battle__36 * v0, S_5_Fix v1, int32_t v2, S_5_Fix v3, uint8_t v4);
 static int32_t f__whole_real_Fix__bishop(S_5_Fix v0);
 static int32_t f_dead_real_Fix_(S_2_Battle__36 * v0, int32_t v1, int32_t v2, int32_t v3, int32_t v4);
-static S_3_Force__48 f__force_real_Fix_(S_2_Battle__36 * v0, tn_arr * v1, tn_arr * v2, tn_arr * v3, int32_t v4, uint8_t v5);
-static S_5_Fix f__fade_real_Fix_(S_5_Fix v0, S_5_Fix v1);
-static S_5_Fix f__to_neutral_real_Fix_(S_2_Battle__36 * v0, tn_arr * v1, int32_t v2, int32_t v3);
+static inline S_3_Force__48 f__force_real_Fix_(S_2_Battle__36 * v0, tn_arr * v1, tn_arr * v2, tn_arr * v3, int32_t v4, uint8_t v5);
+static inline S_5_Fix f__fade_real_Fix_(S_5_Fix v0, S_5_Fix v1);
+static inline S_5_Fix f__to_neutral_real_Fix_(S_2_Battle__36 * v0, tn_arr * v1, int32_t v2, int32_t v3);
 static uint8_t f__help_real_Fix__bishop(S_3_Plan__41 * v0, tn_arr * v1);
 static void f__support_real_Fix_(S_3_Plan__41 * v0, tn_arr * v1);
 static uint8_t f__attack_real_Fix_(S_3_Plan__41 * v0, tn_arr * v1);
-static S_5_Fix f_full_real_Fix_(S_3_BwScan__27 v0);
-static S_5_Float f__longest_real_Float__ashley(S_2_Battle__39 * v0);
+static inline S_5_Fix f_full_real_Fix_(S_3_BwScan__27 v0);
+static inline S_5_Float f__longest_real_Float__ashley(S_2_Battle__39 * v0);
 static int32_t f__price_real_Float_(S_2_Battle__39 * v0, tn_arr * v1, S_5_Float v2, int32_t v3, int32_t v4);
 static int32_t f__share_real_Float_(S_2_Battle__39 * v0, int32_t v1, int32_t v2);
 static void f__build_real_Float__ashley(S_2_Battle__39 * v0, tn_arr * v1);
-static S_5_Float f__longest_real_Float__bishop(S_2_Battle__39 * v0);
+static inline S_5_Float f__longest_real_Float__bishop(S_2_Battle__39 * v0);
 static uint8_t f_can_go_real_Float_(S_2_Battle__39 * v0, int32_t v1, int32_t v2);
-static S_5_Float f_distance_real_Float_(S_2_Battle__39 * v0, int32_t v1, int32_t v2);
-static S_5_Float f__bred_real_Float_(S_2_Battle__39 * v0, S_5_Float v1, int32_t v2, S_5_Float v3, uint8_t v4);
+static inline S_5_Float f_distance_real_Float_(S_2_Battle__39 * v0, int32_t v1, int32_t v2);
+static inline S_5_Float f__bred_real_Float_(S_2_Battle__39 * v0, S_5_Float v1, int32_t v2, S_5_Float v3, uint8_t v4);
 static int32_t f__whole_real_Float__bishop(S_5_Float v0);
 static int32_t f_dead_real_Float_(S_2_Battle__39 * v0, int32_t v1, int32_t v2, int32_t v3, int32_t v4);
-static S_3_Force__50 f__force_real_Float_(S_2_Battle__39 * v0, tn_arr * v1, tn_arr * v2, tn_arr * v3, int32_t v4, uint8_t v5);
-static S_5_Float f__fade_real_Float_(S_5_Float v0, S_5_Float v1);
-static S_5_Float f__to_neutral_real_Float_(S_2_Battle__39 * v0, tn_arr * v1, int32_t v2, int32_t v3);
+static inline S_3_Force__50 f__force_real_Float_(S_2_Battle__39 * v0, tn_arr * v1, tn_arr * v2, tn_arr * v3, int32_t v4, uint8_t v5);
+static inline S_5_Float f__fade_real_Float_(S_5_Float v0, S_5_Float v1);
+static inline S_5_Float f__to_neutral_real_Float_(S_2_Battle__39 * v0, tn_arr * v1, int32_t v2, int32_t v3);
 static uint8_t f__help_real_Float__bishop(S_3_Plan__42 * v0, tn_arr * v1);
 static void f__support_real_Float_(S_3_Plan__42 * v0, tn_arr * v1);
 static uint8_t f__attack_real_Float_(S_3_Plan__42 * v0, tn_arr * v1);
-static S_5_Float f_full_real_Float_(S_3_BwScan__31 v0);
+static inline S_5_Float f_full_real_Float_(S_3_BwScan__31 v0);
 static uint8_t f_upgrades_real_Fix_(S_2_Battle__36 * v0, int32_t v1);
 static E2 f__defense_rank_real_Fix_(S_4_Think__37 * v0, int32_t v1, int32_t v2, int32_t v3);
 static void f__add_real_Fix_(tn_arr * v0, E2 v1);
@@ -11666,10 +11666,10 @@ static E2 f__convert_rank_real_Fix_(S_4_Think__37 * v0, int32_t v1, int32_t v2);
 static E2 f__fill_rank_real_Fix_(S_4_Think__37 * v0, int32_t v1, int32_t v2);
 static E2 f__target_rank_real_Fix_(S_4_Think__37 * v0, int32_t v1, int32_t v2, int32_t v3);
 static int32_t f__whole_real_Fix__ranks(S_5_Fix v0);
-static S_5_Fix f__counter_attack_real_Fix_(S_4_Think__37 * v0, int32_t v1, int32_t v2);
+static inline S_5_Fix f__counter_attack_real_Fix_(S_4_Think__37 * v0, int32_t v1, int32_t v2);
 static int32_t f_ceiled_real_Fix_(S_5_Fix v0);
 static int32_t f_count_objectives_real_Fix_(S_2_Battle__36 * v0, int32_t v1);
-static S_2_Spread__52 f_ways_to_enemies_real_Fix_(S_2_Battle__36 * v0, int32_t v1, int32_t v2);
+static inline S_2_Spread__52 f_ways_to_enemies_real_Fix_(S_2_Battle__36 * v0, int32_t v1, int32_t v2);
 static uint8_t f__before_frost_real_Fix_(S_4_Think__37 * v0, S_4_Rank__44 v1, int32_t v2, int32_t v3);
 static uint8_t f__goes_short_real_Fix_(S_4_Think__37 * v0, S_4_Rank__44 v1, int32_t v2);
 static int32_t f__covered_real_Fix_(S_2_Battle__36 * v0, int32_t v1, int32_t v2);
@@ -11681,69 +11681,69 @@ static E3 f__convert_rank_real_Float_(S_4_Think__40 * v0, int32_t v1, int32_t v2
 static E3 f__fill_rank_real_Float_(S_4_Think__40 * v0, int32_t v1, int32_t v2);
 static E3 f__target_rank_real_Float_(S_4_Think__40 * v0, int32_t v1, int32_t v2, int32_t v3);
 static int32_t f__whole_real_Float__ranks(S_5_Float v0);
-static S_5_Float f__counter_attack_real_Float_(S_4_Think__40 * v0, int32_t v1, int32_t v2);
+static inline S_5_Float f__counter_attack_real_Float_(S_4_Think__40 * v0, int32_t v1, int32_t v2);
 static int32_t f_ceiled_real_Float_(S_5_Float v0);
 static int32_t f_count_objectives_real_Float_(S_2_Battle__39 * v0, int32_t v1);
-static S_2_Spread__54 f_ways_to_enemies_real_Float_(S_2_Battle__39 * v0, int32_t v1, int32_t v2);
+static inline S_2_Spread__54 f_ways_to_enemies_real_Float_(S_2_Battle__39 * v0, int32_t v1, int32_t v2);
 static uint8_t f__before_frost_real_Float_(S_4_Think__40 * v0, S_4_Rank__46 v1, int32_t v2, int32_t v3);
 static uint8_t f__goes_short_real_Float_(S_4_Think__40 * v0, S_4_Rank__46 v1, int32_t v2);
 static int32_t f__covered_real_Float_(S_2_Battle__39 * v0, int32_t v1, int32_t v2);
-static S_5_Fix f_longest_real_Fix_(S_2_Battle__36 * v0);
+static inline S_5_Fix f_longest_real_Fix_(S_2_Battle__36 * v0);
 static int32_t f_count_role_real_Fix_(S_2_Battle__36 * v0, int32_t v1, int32_t v2);
-static S_5_Fix f__between_real_Fix_(S_5_Fix v0, S_5_Fix v1, S_5_Fix v2);
-static S_3_Move__55 f__move_real_Fix_(S_3_Plan__41 * v0, int32_t v1, int32_t v2, int32_t v3, uint8_t v4);
+static inline S_5_Fix f__between_real_Fix_(S_5_Fix v0, S_5_Fix v1, S_5_Fix v2);
+static inline S_3_Move__55 f__move_real_Fix_(S_3_Plan__41 * v0, int32_t v1, int32_t v2, int32_t v3, uint8_t v4);
 static uint8_t f__too_few_real_Fix_(S_2_Battle__36 * v0, S_3_Move__55 v1, S_5_Fix v2, int32_t v3);
 static int32_t f__least_group_real_Fix_(S_2_Battle__36 * v0, int32_t v1, S_5_Fix v2, int32_t v3);
-static S_3_Move__55 f__with_real_Fix_(S_3_Move__55 v0, int32_t v1);
+static inline S_3_Move__55 f__with_real_Fix_(S_3_Move__55 v0, int32_t v1);
 static uint8_t f__task_real_Fix_(S_3_Plan__41 * v0, tn_arr * v1, int32_t v2, int32_t v3);
 static uint8_t f__even_real_Fix_(S_3_Plan__41 * v0, tn_arr * v1);
 static tn_arr * f__attackers_real_Fix_(S_3_Plan__41 * v0, tn_arr * v1, int32_t v2);
 static tn_arr * f__enough_real_Fix_(S_3_Plan__41 * v0, tn_arr * v1, int32_t v2);
-static S_5_Float f_longest_real_Float_(S_2_Battle__39 * v0);
+static inline S_5_Float f_longest_real_Float_(S_2_Battle__39 * v0);
 static int32_t f_count_role_real_Float_(S_2_Battle__39 * v0, int32_t v1, int32_t v2);
-static S_5_Float f__between_real_Float_(S_5_Float v0, S_5_Float v1, S_5_Float v2);
-static S_3_Move__57 f__move_real_Float_(S_3_Plan__42 * v0, int32_t v1, int32_t v2, int32_t v3, uint8_t v4);
+static inline S_5_Float f__between_real_Float_(S_5_Float v0, S_5_Float v1, S_5_Float v2);
+static inline S_3_Move__57 f__move_real_Float_(S_3_Plan__42 * v0, int32_t v1, int32_t v2, int32_t v3, uint8_t v4);
 static uint8_t f__too_few_real_Float_(S_2_Battle__39 * v0, S_3_Move__57 v1, S_5_Float v2, int32_t v3);
 static int32_t f__least_group_real_Float_(S_2_Battle__39 * v0, int32_t v1, S_5_Float v2, int32_t v3);
-static S_3_Move__57 f__with_real_Float_(S_3_Move__57 v0, int32_t v1);
+static inline S_3_Move__57 f__with_real_Float_(S_3_Move__57 v0, int32_t v1);
 static uint8_t f__task_real_Float_(S_3_Plan__42 * v0, tn_arr * v1, int32_t v2, int32_t v3);
 static uint8_t f__even_real_Float_(S_3_Plan__42 * v0, tn_arr * v1);
 static tn_arr * f__attackers_real_Float_(S_3_Plan__42 * v0, tn_arr * v1, int32_t v2);
 static tn_arr * f__enough_real_Float_(S_3_Plan__42 * v0, tn_arr * v1, int32_t v2);
 static uint8_t f__can_defend_real_Fix_(S_4_Think__37 * v0, int32_t v1, int32_t v2, int32_t v3);
 static int32_t f__smithies_real_Fix_(S_4_Think__37 * v0, int32_t v1);
-static S_5_Fix f__worth_real_Fix_(S_4_Think__37 * v0, int32_t v1, int32_t v2, int32_t v3);
+static inline S_5_Fix f__worth_real_Fix_(S_4_Think__37 * v0, int32_t v1, int32_t v2, int32_t v3);
 static E2 f__convert_to_real_Fix_(S_4_Think__37 * v0, int32_t v1, int32_t v2, int32_t v3, S_5_Fix v4);
 static E2 f__attack_rank_real_Fix_(S_4_Think__37 * v0, int32_t v1, int32_t v2);
-static S_5_Fix f__absolute_real_Fix_(S_2_Battle__36 * v0, S_5_Fix v1);
-static S_4_Hill__59 f__hill_real_Fix_(S_4_Think__37 * v0, int32_t v1);
-static S_2_Spread__52 f_ways_to_own_real_Fix_(S_2_Battle__36 * v0, int32_t v1, int32_t v2);
-static S_2_Spread__52 f__ways_real_Fix_(S_2_Battle__36 * v0, int32_t v1, void * v2);
-static S_5_Fix f__span_real_Fix_(S_5_Flat__13 v0, S_5_Flat__13 v1);
+static inline S_5_Fix f__absolute_real_Fix_(S_2_Battle__36 * v0, S_5_Fix v1);
+static inline S_4_Hill__59 f__hill_real_Fix_(S_4_Think__37 * v0, int32_t v1);
+static inline S_2_Spread__52 f_ways_to_own_real_Fix_(S_2_Battle__36 * v0, int32_t v1, int32_t v2);
+static inline S_2_Spread__52 f__ways_real_Fix_(S_2_Battle__36 * v0, int32_t v1, void * v2);
+static inline S_5_Fix f__span_real_Fix_(S_5_Flat__13 v0, S_5_Flat__13 v1);
 static uint8_t f__reaches_real_Fix_(S_2_BwGun__10 v0, S_5_Flat__13 v1, S_5_Flat__13 v2, int32_t v3, int32_t v4);
 static uint8_t f__can_defend_real_Float_(S_4_Think__40 * v0, int32_t v1, int32_t v2, int32_t v3);
 static int32_t f__smithies_real_Float_(S_4_Think__40 * v0, int32_t v1);
-static S_5_Float f__worth_real_Float_(S_4_Think__40 * v0, int32_t v1, int32_t v2, int32_t v3);
+static inline S_5_Float f__worth_real_Float_(S_4_Think__40 * v0, int32_t v1, int32_t v2, int32_t v3);
 static E3 f__convert_to_real_Float_(S_4_Think__40 * v0, int32_t v1, int32_t v2, int32_t v3, S_5_Float v4);
 static E3 f__attack_rank_real_Float_(S_4_Think__40 * v0, int32_t v1, int32_t v2);
-static S_5_Float f__absolute_real_Float_(S_2_Battle__39 * v0, S_5_Float v1);
-static S_4_Hill__60 f__hill_real_Float_(S_4_Think__40 * v0, int32_t v1);
-static S_2_Spread__54 f_ways_to_own_real_Float_(S_2_Battle__39 * v0, int32_t v1, int32_t v2);
-static S_2_Spread__54 f__ways_real_Float_(S_2_Battle__39 * v0, int32_t v1, void * v2);
-static S_5_Float f__span_real_Float_(S_5_Flat__23 v0, S_5_Flat__23 v1);
+static inline S_5_Float f__absolute_real_Float_(S_2_Battle__39 * v0, S_5_Float v1);
+static inline S_4_Hill__60 f__hill_real_Float_(S_4_Think__40 * v0, int32_t v1);
+static inline S_2_Spread__54 f_ways_to_own_real_Float_(S_2_Battle__39 * v0, int32_t v1, int32_t v2);
+static inline S_2_Spread__54 f__ways_real_Float_(S_2_Battle__39 * v0, int32_t v1, void * v2);
+static inline S_5_Float f__span_real_Float_(S_5_Flat__23 v0, S_5_Flat__23 v1);
 static uint8_t f__reaches_real_Float_(S_2_BwGun__20 v0, S_5_Flat__23 v1, S_5_Flat__23 v2, int32_t v3, int32_t v4);
-static S_3_Excess__61 f__with_way_real_Fix_(S_3_Plan__41 * v0, S_3_Excess__61 v1, int32_t v2);
+static inline S_3_Excess__61 f__with_way_real_Fix_(S_3_Plan__41 * v0, S_3_Excess__61 v1, int32_t v2);
 static int32_t f__spare_real_Fix_(S_3_Plan__41 * v0, int32_t v1);
-static S_3_Excess__62 f__with_way_real_Float_(S_3_Plan__42 * v0, S_3_Excess__62 v1, int32_t v2);
+static inline S_3_Excess__62 f__with_way_real_Float_(S_3_Plan__42 * v0, S_3_Excess__62 v1, int32_t v2);
 static int32_t f__spare_real_Float_(S_3_Plan__42 * v0, int32_t v1);
 static int32_t f_ways_beside_real_Fix_(S_2_Battle__36 * v0, int32_t v1);
-static S_5_Fix f__lerp_real_Fix_(S_5_Fix v0, S_5_Fix v1, S_5_Fix v2);
+static inline S_5_Fix f__lerp_real_Fix_(S_5_Fix v0, S_5_Fix v1, S_5_Fix v2);
 static int32_t f__friends_coming_real_Fix_(S_4_Think__37 * v0, int32_t v1, int32_t v2);
-static S_5_Fix f__help_real_Fix__ranks(S_4_Think__37 * v0, int32_t v1, S_5_Fix v2);
+static inline S_5_Fix f__help_real_Fix__ranks(S_4_Think__37 * v0, int32_t v1, S_5_Fix v2);
 static int32_t f_ways_beside_real_Float_(S_2_Battle__39 * v0, int32_t v1);
-static S_5_Float f__lerp_real_Float_(S_5_Float v0, S_5_Float v1, S_5_Float v2);
+static inline S_5_Float f__lerp_real_Float_(S_5_Float v0, S_5_Float v1, S_5_Float v2);
 static int32_t f__friends_coming_real_Float_(S_4_Think__40 * v0, int32_t v1, int32_t v2);
-static S_5_Float f__help_real_Float__ranks(S_4_Think__40 * v0, int32_t v1, S_5_Float v2);
+static inline S_5_Float f__help_real_Float__ranks(S_4_Think__40 * v0, int32_t v1, S_5_Float v2);
 static uint8_t f__beside_real_Fix_(S_2_Battle__36 * v0, int32_t v1, int32_t v2);
 static uint8_t f__beside_real_Float_(S_2_Battle__39 * v0, int32_t v1, int32_t v2);
 static uint8_t f_ways_to_enemies_real_Fix__lambda(void * v0, int32_t v1);
@@ -12838,23 +12838,23 @@ break;
 }
 return t104;
 }
-static S_5_Fix f___real(S_5_Fix v0, S_5_Fix v1) {
+static inline S_5_Fix f___real(S_5_Fix v0, S_5_Fix v1) {
 int64_t t111 = v0.f0;
 int64_t t112 = v1.f0;
 return ((S_5_Fix){ .f0 = (t111 + t112) });
 }
-static S_5_Fix f___real_21(S_5_Fix v0, S_5_Fix v1) {
+static inline S_5_Fix f___real_21(S_5_Fix v0, S_5_Fix v1) {
 int64_t t113 = v0.f0;
 int64_t t114 = v1.f0;
 return ((S_5_Fix){ .f0 = (t113 - t114) });
 }
-static S_5_Fix f___real_22(S_5_Fix v0, S_5_Fix v1) {
+static inline S_5_Fix f___real_22(S_5_Fix v0, S_5_Fix v1) {
 int64_t t115 = v0.f0;
 int64_t t116 = v1.f0;
 tn_i128 t117 = ((((tn_i128)((tn_i128)t115)) * ((tn_i128)((tn_i128)t116))) + ((tn_i128)((tn_u128)UINT64_C(0) << 64 | UINT64_C(32768)))) >> (16 & 127);
 return ((S_5_Fix){ .f0 = ((int64_t)(t117)) });
 }
-static S_5_Fix f___real_23(S_5_Fix v0, S_5_Fix v1) {
+static inline S_5_Fix f___real_23(S_5_Fix v0, S_5_Fix v1) {
 int64_t v2;
 int64_t t118 = v1.f0;
 if ((t118 == INT64_C(0))) {
@@ -12925,7 +12925,7 @@ v1 = (v1 + UINT64_C(1));
 
 return v1;
 }
-static S_5_Fix f__in_circle(S_5_Fix v0) {
+static inline S_5_Fix f__in_circle(S_5_Fix v0) {
 int64_t t139 = v0.f0;
 int64_t t140 = INT64_C(-65536);
 int64_t t141 = t140 > t139 ? t140 : t139;
@@ -13180,22 +13180,22 @@ break;
 }
 return t198;
 }
-static S_5_Float f___real_30(S_5_Float v0, S_5_Float v1) {
+static inline S_5_Float f___real_30(S_5_Float v0, S_5_Float v1) {
 double t202 = v0.f0;
 double t203 = v1.f0;
 return ((S_5_Float){ .f0 = (t202 + t203) });
 }
-static S_5_Float f___real_31(S_5_Float v0, S_5_Float v1) {
+static inline S_5_Float f___real_31(S_5_Float v0, S_5_Float v1) {
 double t204 = v0.f0;
 double t205 = v1.f0;
 return ((S_5_Float){ .f0 = (t204 - t205) });
 }
-static S_5_Float f___real_32(S_5_Float v0, S_5_Float v1) {
+static inline S_5_Float f___real_32(S_5_Float v0, S_5_Float v1) {
 double t206 = v0.f0;
 double t207 = v1.f0;
 return ((S_5_Float){ .f0 = (t206 * t207) });
 }
-static S_5_Float f___real_33(S_5_Float v0, S_5_Float v1) {
+static inline S_5_Float f___real_33(S_5_Float v0, S_5_Float v1) {
 double t208 = v1.f0;
 if ((t208 == (0.0))) {
 double t209;
@@ -13267,17 +13267,17 @@ static double f_sin2(double v0) { return x_fdg_math_sin2(v0); }
 static double f_cos2(double v0) { return x_fdg_math_cos2(v0); }
 static float f_sin2f(float v0) { return x_fdg_math_sin2f(v0); }
 static float f_cos2f(float v0) { return x_fdg_math_cos2f(v0); }
-static S_5_Fix f_times_real(S_5_Fix v0, int64_t v1) {
+static inline S_5_Fix f_times_real(S_5_Fix v0, int64_t v1) {
 int64_t t218 = v0.f0;
 return ((S_5_Fix){ .f0 = (t218 * v1) });
 }
-static S_5_Fix f_part_real(S_5_Fix v0, int64_t v1) {
+static inline S_5_Fix f_part_real(S_5_Fix v0, int64_t v1) {
 int64_t t219 = v0.f0;
 if (__builtin_expect(v1 == 0, 0)) tn_panic(2, 100663364, 0, 0);
 if (__builtin_expect(v1 == -1 && t219 == INT64_MIN, 0)) tn_panic(3, 100663364, 0, 0);
 return ((S_5_Fix){ .f0 = (t219 / v1) });
 }
-static S_5_Fix f_root_real(S_5_Fix v0) {
+static inline S_5_Fix f_root_real(S_5_Fix v0) {
 int64_t t220 = v0.f0;
 if ((t220 <= INT64_C(0))) {
 return ((S_5_Fix){ .f0 = INT64_C(0) });
@@ -13292,21 +13292,21 @@ int64_t t224 = v0.f0;
 uint64_t t225 = f__square_root(((uint64_t)t224));
 return ((S_5_Fix){ .f0 = ((int64_t)((uint64_t)((int64_t)t225) << (8 & 63))) });
 }
-static S_5_Fix f_whole_real(S_5_Fix v0, int64_t v1) {
+static inline S_5_Fix f_whole_real(S_5_Fix v0, int64_t v1) {
 return ((S_5_Fix){ .f0 = (v1 * INT64_C(65536)) });
 }
 static int64_t f_steps_real(S_5_Fix v0) {
 int64_t t226 = v0.f0;
 return t226;
 }
-static S_5_Fix f_minus_real(S_5_Fix v0) {
+static inline S_5_Fix f_minus_real(S_5_Fix v0) {
 int64_t t227 = v0.f0;
 return ((S_5_Fix){ .f0 = (- t227) });
 }
-static S_5_Fix f_from_steps_real(S_5_Fix v0, int64_t v1) {
+static inline S_5_Fix f_from_steps_real(S_5_Fix v0, int64_t v1) {
 return ((S_5_Fix){ .f0 = v1 });
 }
-static S_5_Fix f_ratio_real(S_5_Fix v0, int64_t v1, int64_t v2) {
+static inline S_5_Fix f_ratio_real(S_5_Fix v0, int64_t v1, int64_t v2) {
 int64_t v3;
 int64_t v4;
 int64_t t228;
@@ -13361,17 +13361,17 @@ static double f_float_real(S_5_Fix v0) {
 int64_t t240 = v0.f0;
 return (((double)t240) / (65536.0));
 }
-static S_5_Fix f_sine_real(S_5_Fix v0) {
+static inline S_5_Fix f_sine_real(S_5_Fix v0) {
 int64_t t241 = v0.f0;
 int64_t t242 = f__wave(t241);
 return ((S_5_Fix){ .f0 = t242 });
 }
-static S_5_Fix f_cosine_real(S_5_Fix v0) {
+static inline S_5_Fix f_cosine_real(S_5_Fix v0) {
 int64_t t243 = v0.f0;
 int64_t t244 = f__wave(((t243 & INT64_C(65535)) + INT64_C(16384)));
 return ((S_5_Fix){ .f0 = t244 });
 }
-static S_5_Fix f_tangent_real(S_5_Fix v0) {
+static inline S_5_Fix f_tangent_real(S_5_Fix v0) {
 S_5_Fix v1;
 S_5_Fix v2;
 S_5_Fix t245 = f_sine_real(v0);
@@ -13400,13 +13400,13 @@ return t251;
 S_5_Fix t252 = f___real_23(v1, v2);
 return t252;
 }
-static S_5_Fix f_bearing_real(S_5_Fix v0, S_5_Fix v1) {
+static inline S_5_Fix f_bearing_real(S_5_Fix v0, S_5_Fix v1) {
 int64_t t253 = v0.f0;
 int64_t t254 = v1.f0;
 int64_t t255 = f__bearing(t253, t254);
 return ((S_5_Fix){ .f0 = t255 });
 }
-static S_5_Fix f_arc_sine_real(S_5_Fix v0) {
+static inline S_5_Fix f_arc_sine_real(S_5_Fix v0) {
 S_5_Fix v1;
 S_5_Fix t256 = f__in_circle(v0);
 v1 = t256;
@@ -13416,7 +13416,7 @@ S_5_Fix t259 = f_root_real(t258);
 S_5_Fix t260 = f_bearing_real(v1, t259);
 return t260;
 }
-static S_5_Fix f_arc_cosine_real(S_5_Fix v0) {
+static inline S_5_Fix f_arc_cosine_real(S_5_Fix v0) {
 S_5_Fix v1;
 S_5_Fix t261 = f__in_circle(v0);
 v1 = t261;
@@ -13426,15 +13426,15 @@ S_5_Fix t264 = f_root_real(t263);
 S_5_Fix t265 = f_bearing_real(t264, v1);
 return t265;
 }
-static S_5_Float f_times_real_92(S_5_Float v0, int64_t v1) {
+static inline S_5_Float f_times_real_92(S_5_Float v0, int64_t v1) {
 double t266 = v0.f0;
 return ((S_5_Float){ .f0 = (t266 * ((double)v1)) });
 }
-static S_5_Float f_part_real_93(S_5_Float v0, int64_t v1) {
+static inline S_5_Float f_part_real_93(S_5_Float v0, int64_t v1) {
 S_5_Float t267 = f___real_33(v0, ((S_5_Float){ .f0 = ((double)v1) }));
 return t267;
 }
-static S_5_Float f_root_real_94(S_5_Float v0) {
+static inline S_5_Float f_root_real_94(S_5_Float v0) {
 double t268;
 double t269 = v0.f0;
 uint8_t t270 = (t269 <= (0.0));
@@ -13453,7 +13453,7 @@ break;
 }
 return ((S_5_Float){ .f0 = t268 });
 }
-static S_5_Float f_whole_real_95(S_5_Float v0, int64_t v1) {
+static inline S_5_Float f_whole_real_95(S_5_Float v0, int64_t v1) {
 return ((S_5_Float){ .f0 = ((double)v1) });
 }
 static int64_t f_steps_real_96(S_5_Float v0) {
@@ -13486,14 +13486,14 @@ break;
 }
 return t274;
 }
-static S_5_Float f_minus_real_97(S_5_Float v0) {
+static inline S_5_Float f_minus_real_97(S_5_Float v0) {
 double t278 = v0.f0;
 return ((S_5_Float){ .f0 = (- t278) });
 }
-static S_5_Float f_from_steps_real_98(S_5_Float v0, int64_t v1) {
+static inline S_5_Float f_from_steps_real_98(S_5_Float v0, int64_t v1) {
 return ((S_5_Float){ .f0 = (((double)v1) / (65536.0)) });
 }
-static S_5_Float f_ratio_real_99(S_5_Float v0, int64_t v1, int64_t v2) {
+static inline S_5_Float f_ratio_real_99(S_5_Float v0, int64_t v1, int64_t v2) {
 return ((S_5_Float){ .f0 = (((double)v1) / ((double)v2)) });
 }
 static int64_t f_floored_real_100(S_5_Float v0) {
@@ -13511,19 +13511,19 @@ static double f_float_real_102(S_5_Float v0) {
 double t284 = v0.f0;
 return t284;
 }
-static S_5_Float f_sine_real_103(S_5_Float v0) {
+static inline S_5_Float f_sine_real_103(S_5_Float v0) {
 double t285 = v0.f0;
 return ((S_5_Float){ .f0 = (f_sin((t285 * (6.283185307179586)))) });
 }
-static S_5_Float f_cosine_real_104(S_5_Float v0) {
+static inline S_5_Float f_cosine_real_104(S_5_Float v0) {
 double t286 = v0.f0;
 return ((S_5_Float){ .f0 = (f_cos((t286 * (6.283185307179586)))) });
 }
-static S_5_Float f_tangent_real_105(S_5_Float v0) {
+static inline S_5_Float f_tangent_real_105(S_5_Float v0) {
 double t287 = v0.f0;
 return ((S_5_Float){ .f0 = (f_tan((t287 * (6.283185307179586)))) });
 }
-static S_5_Float f_bearing_real_106(S_5_Float v0, S_5_Float v1) {
+static inline S_5_Float f_bearing_real_106(S_5_Float v0, S_5_Float v1) {
 double v2;
 double t288 = v0.f0;
 uint8_t t289 = (t288 == (0.0));
@@ -13552,12 +13552,12 @@ break;
 }
 return ((S_5_Float){ .f0 = t293 });
 }
-static S_5_Float f_arc_sine_real_107(S_5_Float v0) {
+static inline S_5_Float f_arc_sine_real_107(S_5_Float v0) {
 double t295 = v0.f0;
 double t296 = f_clamp_f64_(t295, (-1.0), (1.0));
 return ((S_5_Float){ .f0 = ((f_asin(t296)) / (6.283185307179586)) });
 }
-static S_5_Float f_arc_cosine_real_108(S_5_Float v0) {
+static inline S_5_Float f_arc_cosine_real_108(S_5_Float v0) {
 double t297 = v0.f0;
 double t298 = f_clamp_f64_(t297, (-1.0), (1.0));
 return ((S_5_Float){ .f0 = ((f_acos(t298)) / (6.283185307179586)) });
@@ -18070,12 +18070,12 @@ return v2;
 }
 return v0;
 }
-static S_5_Fix f_zero_real_Fix_(S_2_Battle__36 * v0) {
+static inline S_5_Fix f_zero_real_Fix_(S_2_Battle__36 * v0) {
 S_5_Fix t1557 = v0->f9;
 S_5_Fix t1558 = f_whole_real(t1557, INT64_C(0));
 return t1558;
 }
-static S_5_Fix f_front_real_Fix_(S_2_Battle__36 * v0, int32_t v1) {
+static inline S_5_Fix f_front_real_Fix_(S_2_Battle__36 * v0, int32_t v1) {
 S_5_Fix v2;
 int32_t v3;
 int32_t v4;
@@ -18198,7 +18198,7 @@ break;
 }
 return t1598;
 }
-static S_5_Fix f_endless_real_Fix_(S_2_Battle__36 * v0) {
+static inline S_5_Fix f_endless_real_Fix_(S_2_Battle__36 * v0) {
 S_5_Fix t1603 = v0->f9;
 S_5_Fix t1604 = f_whole_real(t1603, INT64_C(1073741824));
 return t1604;
@@ -18233,7 +18233,7 @@ if (__builtin_expect((uint64_t)t1614 >= (uint64_t)t1610->len, 0)) tn_panic(1, 50
 int32_t t1615 = ((tn_u8 *)t1610->p)[t1614];
 return (t1615 != 0);
 }
-static S_5_Fix f_least_real_Fix_(S_5_Fix v0, S_5_Fix v1) {
+static inline S_5_Fix f_least_real_Fix_(S_5_Fix v0, S_5_Fix v1) {
 S_5_Fix t1616;
 uint8_t t1617 = f___real_25(v1, v0);
 uint8_t t1618 = t1617;
@@ -18250,7 +18250,7 @@ break;
 }
 return t1616;
 }
-static S_5_Fix f_most_real_Fix_(S_5_Fix v0, S_5_Fix v1) {
+static inline S_5_Fix f_most_real_Fix_(S_5_Fix v0, S_5_Fix v1) {
 S_5_Fix t1619;
 uint8_t t1620 = f___real_25(v0, v1);
 uint8_t t1621 = t1620;
@@ -18267,12 +18267,12 @@ break;
 }
 return t1619;
 }
-static S_5_Fix f_number_real_Fix_(S_2_Battle__36 * v0, int64_t v1) {
+static inline S_5_Fix f_number_real_Fix_(S_2_Battle__36 * v0, int64_t v1) {
 S_5_Fix t1622 = v0->f9;
 S_5_Fix t1623 = f_whole_real(t1622, v1);
 return t1623;
 }
-static S_5_Fix f_row_time_real_Fix_(S_2_Battle__36 * v0, int32_t v1) {
+static inline S_5_Fix f_row_time_real_Fix_(S_2_Battle__36 * v0, int32_t v1) {
 S_5_Fix t1624;
 uint8_t t1625 = v0->f12;
 uint8_t t1626 = t1625;
@@ -19366,12 +19366,12 @@ int64_t t2120 = f_floored_real(v9);
 if (__builtin_expect((int32_t)t2120 != t2120, 0)) tn_panic(17, 50331831, t2120, 4);
 return ((int32_t)t2120);
 }
-static S_5_Float f_zero_real_Float_(S_2_Battle__39 * v0) {
+static inline S_5_Float f_zero_real_Float_(S_2_Battle__39 * v0) {
 S_5_Float t2121 = v0->f9;
 S_5_Float t2122 = f_whole_real_95(t2121, INT64_C(0));
 return t2122;
 }
-static S_5_Float f_front_real_Float_(S_2_Battle__39 * v0, int32_t v1) {
+static inline S_5_Float f_front_real_Float_(S_2_Battle__39 * v0, int32_t v1) {
 S_5_Float v2;
 int32_t v3;
 int32_t v4;
@@ -19494,7 +19494,7 @@ break;
 }
 return t2162;
 }
-static S_5_Float f_endless_real_Float_(S_2_Battle__39 * v0) {
+static inline S_5_Float f_endless_real_Float_(S_2_Battle__39 * v0) {
 S_5_Float t2167 = v0->f9;
 S_5_Float t2168 = f_whole_real_95(t2167, INT64_C(1073741824));
 return t2168;
@@ -19529,7 +19529,7 @@ if (__builtin_expect((uint64_t)t2178 >= (uint64_t)t2174->len, 0)) tn_panic(1, 50
 int32_t t2179 = ((tn_u8 *)t2174->p)[t2178];
 return (t2179 != 0);
 }
-static S_5_Float f_least_real_Float_(S_5_Float v0, S_5_Float v1) {
+static inline S_5_Float f_least_real_Float_(S_5_Float v0, S_5_Float v1) {
 S_5_Float t2180;
 uint8_t t2181 = f___real_35(v1, v0);
 uint8_t t2182 = t2181;
@@ -19546,7 +19546,7 @@ break;
 }
 return t2180;
 }
-static S_5_Float f_most_real_Float_(S_5_Float v0, S_5_Float v1) {
+static inline S_5_Float f_most_real_Float_(S_5_Float v0, S_5_Float v1) {
 S_5_Float t2183;
 uint8_t t2184 = f___real_35(v0, v1);
 uint8_t t2185 = t2184;
@@ -19563,12 +19563,12 @@ break;
 }
 return t2183;
 }
-static S_5_Float f_number_real_Float_(S_2_Battle__39 * v0, int64_t v1) {
+static inline S_5_Float f_number_real_Float_(S_2_Battle__39 * v0, int64_t v1) {
 S_5_Float t2186 = v0->f9;
 S_5_Float t2187 = f_whole_real_95(t2186, v1);
 return t2187;
 }
-static S_5_Float f_row_time_real_Float_(S_2_Battle__39 * v0, int32_t v1) {
+static inline S_5_Float f_row_time_real_Float_(S_2_Battle__39 * v0, int32_t v1) {
 S_5_Float t2188;
 uint8_t t2189 = v0->f12;
 uint8_t t2190 = t2189;
@@ -20662,7 +20662,7 @@ int64_t t2684 = f_floored_real_100(v9);
 if (__builtin_expect((int32_t)t2684 != t2684, 0)) tn_panic(17, 50331831, t2684, 4);
 return ((int32_t)t2684);
 }
-static S_5_Fix f__longest_real_Fix__ashley(S_2_Battle__36 * v0) {
+static inline S_5_Fix f__longest_real_Fix__ashley(S_2_Battle__36 * v0) {
 S_5_Fix t2685 = f_longest_real_Fix_(v0);
 S_5_Fix t2686 = f_number_real_Fix_(v0, INT64_C(1));
 S_5_Fix t2687 = f_most_real_Fix_(t2685, t2686);
@@ -20942,7 +20942,7 @@ if (__builtin_expect(v1->len == v1->cap, 0)) tn_grow_in(v1, sizeof(S_1_BwStep), 
 }
 
 }
-static S_5_Fix f__longest_real_Fix__bishop(S_2_Battle__36 * v0) {
+static inline S_5_Fix f__longest_real_Fix__bishop(S_2_Battle__36 * v0) {
 S_5_Fix t2806 = f_longest_real_Fix_(v0);
 S_5_Fix t2807 = f_number_real_Fix_(v0, INT64_C(1));
 S_5_Fix t2808 = f_most_real_Fix_(t2806, t2807);
@@ -20964,7 +20964,7 @@ t2809 = (t2817 != 0);
 }
 return t2809;
 }
-static S_5_Fix f_distance_real_Fix_(S_2_Battle__36 * v0, int32_t v1, int32_t v2) {
+static inline S_5_Fix f_distance_real_Fix_(S_2_Battle__36 * v0, int32_t v1, int32_t v2) {
 int32_t v3;
 tn_arr * t2818 = v0->f0;
 int32_t t2819 = t2818->len;
@@ -21008,7 +21008,7 @@ break;
 }
 return t2824;
 }
-static S_5_Fix f__bred_real_Fix_(S_2_Battle__36 * v0, S_5_Fix v1, int32_t v2, S_5_Fix v3, uint8_t v4) {
+static inline S_5_Fix f__bred_real_Fix_(S_2_Battle__36 * v0, S_5_Fix v1, int32_t v2, S_5_Fix v3, uint8_t v4) {
 S_2_BwSpot__9 v5;
 S_5_Fix v6;
 S_5_Fix v7;
@@ -21079,7 +21079,7 @@ static int32_t f_dead_real_Fix_(S_2_Battle__36 * v0, int32_t v1, int32_t v2, int
 int32_t t2865 = f_losses_real_Fix_(v0, v1, v2, v3, v4, ((tn_enum *)&tags[1]));
 return t2865;
 }
-static S_3_Force__48 f__force_real_Fix_(S_2_Battle__36 * v0, tn_arr * v1, tn_arr * v2, tn_arr * v3, int32_t v4, uint8_t v5) {
+static inline S_3_Force__48 f__force_real_Fix_(S_2_Battle__36 * v0, tn_arr * v1, tn_arr * v2, tn_arr * v3, int32_t v4, uint8_t v5) {
 S_5_Fix v6;
 S_2_BwSpot__9 v7;
 S_5_Fix v8;
@@ -21281,14 +21281,14 @@ break;
 S_3_Force__48 t2947 = ((S_3_Force__48){ .f0 = t2943, .f1 = v9 });
 tn_release(mark); return t2947;
 }
-static S_5_Fix f__fade_real_Fix_(S_5_Fix v0, S_5_Fix v1) {
+static inline S_5_Fix f__fade_real_Fix_(S_5_Fix v0, S_5_Fix v1) {
 S_5_Fix t2948 = f_whole_real(v0, INT64_C(0));
 S_5_Fix t2949 = f___real_21(t2948, v0);
 S_5_Fix t2950 = f___real_22(t2949, v1);
 S_5_Fix t2951 = f___real(v0, t2950);
 return t2951;
 }
-static S_5_Fix f__to_neutral_real_Fix_(S_2_Battle__36 * v0, tn_arr * v1, int32_t v2, int32_t v3) {
+static inline S_5_Fix f__to_neutral_real_Fix_(S_2_Battle__36 * v0, tn_arr * v1, int32_t v2, int32_t v3) {
 S_5_Fix v4;
 int32_t v5;
 int32_t v6;
@@ -21994,7 +21994,7 @@ tn_release(m3252);
 tn_side_exit(&sv0);
 return v22;
 }
-static S_5_Fix f_full_real_Fix_(S_3_BwScan__27 v0) {
+static inline S_5_Fix f_full_real_Fix_(S_3_BwScan__27 v0) {
 S_5_Fix t3271 = v0.f1;
 S_5_Fix t3272 = v0.f5;
 S_5_Fix t3273 = f___real(t3271, t3272);
@@ -22002,7 +22002,7 @@ S_5_Fix t3274 = v0.f0;
 S_5_Fix t3275 = f___real_21(t3273, t3274);
 return t3275;
 }
-static S_5_Float f__longest_real_Float__ashley(S_2_Battle__39 * v0) {
+static inline S_5_Float f__longest_real_Float__ashley(S_2_Battle__39 * v0) {
 S_5_Float t3276 = f_longest_real_Float_(v0);
 S_5_Float t3277 = f_number_real_Float_(v0, INT64_C(1));
 S_5_Float t3278 = f_most_real_Float_(t3276, t3277);
@@ -22282,7 +22282,7 @@ if (__builtin_expect(v1->len == v1->cap, 0)) tn_grow_in(v1, sizeof(S_1_BwStep), 
 }
 
 }
-static S_5_Float f__longest_real_Float__bishop(S_2_Battle__39 * v0) {
+static inline S_5_Float f__longest_real_Float__bishop(S_2_Battle__39 * v0) {
 S_5_Float t3397 = f_longest_real_Float_(v0);
 S_5_Float t3398 = f_number_real_Float_(v0, INT64_C(1));
 S_5_Float t3399 = f_most_real_Float_(t3397, t3398);
@@ -22304,7 +22304,7 @@ t3400 = (t3408 != 0);
 }
 return t3400;
 }
-static S_5_Float f_distance_real_Float_(S_2_Battle__39 * v0, int32_t v1, int32_t v2) {
+static inline S_5_Float f_distance_real_Float_(S_2_Battle__39 * v0, int32_t v1, int32_t v2) {
 int32_t v3;
 tn_arr * t3409 = v0->f0;
 int32_t t3410 = t3409->len;
@@ -22348,7 +22348,7 @@ break;
 }
 return t3415;
 }
-static S_5_Float f__bred_real_Float_(S_2_Battle__39 * v0, S_5_Float v1, int32_t v2, S_5_Float v3, uint8_t v4) {
+static inline S_5_Float f__bred_real_Float_(S_2_Battle__39 * v0, S_5_Float v1, int32_t v2, S_5_Float v3, uint8_t v4) {
 S_2_BwSpot__19 v5;
 S_5_Float v6;
 S_5_Float v7;
@@ -22419,7 +22419,7 @@ static int32_t f_dead_real_Float_(S_2_Battle__39 * v0, int32_t v1, int32_t v2, i
 int32_t t3456 = f_losses_real_Float_(v0, v1, v2, v3, v4, ((tn_enum *)&tags[1]));
 return t3456;
 }
-static S_3_Force__50 f__force_real_Float_(S_2_Battle__39 * v0, tn_arr * v1, tn_arr * v2, tn_arr * v3, int32_t v4, uint8_t v5) {
+static inline S_3_Force__50 f__force_real_Float_(S_2_Battle__39 * v0, tn_arr * v1, tn_arr * v2, tn_arr * v3, int32_t v4, uint8_t v5) {
 S_5_Float v6;
 S_2_BwSpot__19 v7;
 S_5_Float v8;
@@ -22621,14 +22621,14 @@ break;
 S_3_Force__50 t3538 = ((S_3_Force__50){ .f0 = t3534, .f1 = v9 });
 tn_release(mark); return t3538;
 }
-static S_5_Float f__fade_real_Float_(S_5_Float v0, S_5_Float v1) {
+static inline S_5_Float f__fade_real_Float_(S_5_Float v0, S_5_Float v1) {
 S_5_Float t3539 = f_whole_real_95(v0, INT64_C(0));
 S_5_Float t3540 = f___real_31(t3539, v0);
 S_5_Float t3541 = f___real_32(t3540, v1);
 S_5_Float t3542 = f___real_30(v0, t3541);
 return t3542;
 }
-static S_5_Float f__to_neutral_real_Float_(S_2_Battle__39 * v0, tn_arr * v1, int32_t v2, int32_t v3) {
+static inline S_5_Float f__to_neutral_real_Float_(S_2_Battle__39 * v0, tn_arr * v1, int32_t v2, int32_t v3) {
 S_5_Float v4;
 int32_t v5;
 int32_t v6;
@@ -23334,7 +23334,7 @@ tn_release(m3843);
 tn_side_exit(&sv0);
 return v22;
 }
-static S_5_Float f_full_real_Float_(S_3_BwScan__31 v0) {
+static inline S_5_Float f_full_real_Float_(S_3_BwScan__31 v0) {
 S_5_Float t3862 = v0.f1;
 S_5_Float t3863 = v0.f5;
 S_5_Float t3864 = f___real_30(t3862, t3863);
@@ -23971,7 +23971,7 @@ int64_t t4128 = f_cut_real(v0);
 if (__builtin_expect((int32_t)t4128 != t4128, 0)) tn_panic(17, 83886187, t4128, 4);
 return ((int32_t)t4128);
 }
-static S_5_Fix f__counter_attack_real_Fix_(S_4_Think__37 * v0, int32_t v1, int32_t v2) {
+static inline S_5_Fix f__counter_attack_real_Fix_(S_4_Think__37 * v0, int32_t v1, int32_t v2) {
 S_2_Battle__36 * v3;
 S_2_Spread__52 v4;
 S_5_Fix v5;
@@ -24127,7 +24127,7 @@ v2 = t4196;
 
 return v2;
 }
-static S_2_Spread__52 f_ways_to_enemies_real_Fix_(S_2_Battle__36 * v0, int32_t v1, int32_t v2) {
+static inline S_2_Spread__52 f_ways_to_enemies_real_Fix_(S_2_Battle__36 * v0, int32_t v1, int32_t v2) {
 int32_t v3;
 #if __SIZEOF_POINTER__ == 8
 void * t4197 = tn_alloc(20);
@@ -25027,7 +25027,7 @@ int64_t t4587 = f_cut_real_101(v0);
 if (__builtin_expect((int32_t)t4587 != t4587, 0)) tn_panic(17, 83886187, t4587, 4);
 return ((int32_t)t4587);
 }
-static S_5_Float f__counter_attack_real_Float_(S_4_Think__40 * v0, int32_t v1, int32_t v2) {
+static inline S_5_Float f__counter_attack_real_Float_(S_4_Think__40 * v0, int32_t v1, int32_t v2) {
 S_2_Battle__39 * v3;
 S_2_Spread__54 v4;
 S_5_Float v5;
@@ -25183,7 +25183,7 @@ v2 = t4655;
 
 return v2;
 }
-static S_2_Spread__54 f_ways_to_enemies_real_Float_(S_2_Battle__39 * v0, int32_t v1, int32_t v2) {
+static inline S_2_Spread__54 f_ways_to_enemies_real_Float_(S_2_Battle__39 * v0, int32_t v1, int32_t v2) {
 int32_t v3;
 #if __SIZEOF_POINTER__ == 8
 void * t4656 = tn_alloc(20);
@@ -25454,7 +25454,7 @@ if (__builtin_expect((uint64_t)t4783 >= (uint64_t)t4782->len, 0)) tn_panic(1, 50
 int32_t t4784 = ((int32_t *)t4782->p)[t4783];
 return t4784;
 }
-static S_5_Fix f_longest_real_Fix_(S_2_Battle__36 * v0) {
+static inline S_5_Fix f_longest_real_Fix_(S_2_Battle__36 * v0) {
 S_5_Fix v1;
 S_5_Fix v2;
 S_5_Fix t4785 = f_zero_real_Fix_(v0);
@@ -25519,7 +25519,7 @@ v3 = t4805;
 
 return v3;
 }
-static S_5_Fix f__between_real_Fix_(S_5_Fix v0, S_5_Fix v1, S_5_Fix v2) {
+static inline S_5_Fix f__between_real_Fix_(S_5_Fix v0, S_5_Fix v1, S_5_Fix v2) {
 S_5_Fix t4806;
 uint8_t t4807 = f___real_25(v0, v1);
 uint8_t t4808 = t4807;
@@ -25550,7 +25550,7 @@ break;
 }
 return t4806;
 }
-static S_3_Move__55 f__move_real_Fix_(S_3_Plan__41 * v0, int32_t v1, int32_t v2, int32_t v3, uint8_t v4) {
+static inline S_3_Move__55 f__move_real_Fix_(S_3_Plan__41 * v0, int32_t v1, int32_t v2, int32_t v3, uint8_t v4) {
 S_2_Battle__36 * v5;
 int32_t v6;
 S_5_Fix v7;
@@ -25633,7 +25633,7 @@ int32_t t4848 = f__whole_real_Fix__bishop(t4847);
 int32_t t4849 = t4848 > v3 ? t4848 : v3;
 return t4849;
 }
-static S_3_Move__55 f__with_real_Fix_(S_3_Move__55 v0, int32_t v1) {
+static inline S_3_Move__55 f__with_real_Fix_(S_3_Move__55 v0, int32_t v1) {
 int32_t t4850 = v0.f0;
 int32_t t4851 = v0.f1;
 int32_t t4852 = v0.f2;
@@ -26345,7 +26345,7 @@ break;
 }
 return t5201;
 }
-static S_5_Float f_longest_real_Float_(S_2_Battle__39 * v0) {
+static inline S_5_Float f_longest_real_Float_(S_2_Battle__39 * v0) {
 S_5_Float v1;
 S_5_Float v2;
 S_5_Float t5206 = f_zero_real_Float_(v0);
@@ -26410,7 +26410,7 @@ v3 = t5226;
 
 return v3;
 }
-static S_5_Float f__between_real_Float_(S_5_Float v0, S_5_Float v1, S_5_Float v2) {
+static inline S_5_Float f__between_real_Float_(S_5_Float v0, S_5_Float v1, S_5_Float v2) {
 S_5_Float t5227;
 uint8_t t5228 = f___real_35(v0, v1);
 uint8_t t5229 = t5228;
@@ -26441,7 +26441,7 @@ break;
 }
 return t5227;
 }
-static S_3_Move__57 f__move_real_Float_(S_3_Plan__42 * v0, int32_t v1, int32_t v2, int32_t v3, uint8_t v4) {
+static inline S_3_Move__57 f__move_real_Float_(S_3_Plan__42 * v0, int32_t v1, int32_t v2, int32_t v3, uint8_t v4) {
 S_2_Battle__39 * v5;
 int32_t v6;
 S_5_Float v7;
@@ -26524,7 +26524,7 @@ int32_t t5269 = f__whole_real_Float__bishop(t5268);
 int32_t t5270 = t5269 > v3 ? t5269 : v3;
 return t5270;
 }
-static S_3_Move__57 f__with_real_Float_(S_3_Move__57 v0, int32_t v1) {
+static inline S_3_Move__57 f__with_real_Float_(S_3_Move__57 v0, int32_t v1) {
 int32_t t5271 = v0.f0;
 int32_t t5272 = v0.f1;
 int32_t t5273 = v0.f2;
@@ -27310,7 +27310,7 @@ int32_t t5664 = ((S_2_BwSide__11 *)t5662->p)[t5663].f8;
 int32_t t5665 = 4 < t5664 ? 4 : t5664;
 return t5665;
 }
-static S_5_Fix f__worth_real_Fix_(S_4_Think__37 * v0, int32_t v1, int32_t v2, int32_t v3) {
+static inline S_5_Fix f__worth_real_Fix_(S_4_Think__37 * v0, int32_t v1, int32_t v2, int32_t v3) {
 S_2_Battle__36 * v4;
 S_2_BwSpot__9 v5;
 int32_t v6;
@@ -27709,7 +27709,7 @@ S_5_Fix t5855 = f___real_21(v6, t5854);
 S_5_Fix t5856 = f___real_23(t5855, v24);
 return ((E2){ .tag = 0, .v0_0 = ((S_4_Rank__44){ .f0 = 3, .f1 = v2, .f2 = t5856, .f3 = v23 }) });
 }
-static S_5_Fix f__absolute_real_Fix_(S_2_Battle__36 * v0, S_5_Fix v1) {
+static inline S_5_Fix f__absolute_real_Fix_(S_2_Battle__36 * v0, S_5_Fix v1) {
 S_5_Fix t5857;
 S_5_Fix t5858 = f_zero_real_Fix_(v0);
 uint8_t t5859 = f___real_25(v1, t5858);
@@ -27728,7 +27728,7 @@ break;
 }
 return t5857;
 }
-static S_4_Hill__59 f__hill_real_Fix_(S_4_Think__37 * v0, int32_t v1) {
+static inline S_4_Hill__59 f__hill_real_Fix_(S_4_Think__37 * v0, int32_t v1) {
 S_5_Fix v2;
 S_5_Fix v3;
 S_5_Fix v4;
@@ -27796,7 +27796,7 @@ v3 = t5896;
 
 return ((S_4_Hill__59){ .f0 = v4, .f1 = v2, .f2 = v3 });
 }
-static S_2_Spread__52 f_ways_to_own_real_Fix_(S_2_Battle__36 * v0, int32_t v1, int32_t v2) {
+static inline S_2_Spread__52 f_ways_to_own_real_Fix_(S_2_Battle__36 * v0, int32_t v1, int32_t v2) {
 int32_t v3;
 void * t5897 = tn_alloc(12);
 *(void **)t5897 = (void *)f_ways_to_own_real_Fix__lambda;
@@ -27804,7 +27804,7 @@ void * t5897 = tn_alloc(12);
 S_2_Spread__52 t5898 = f__ways_real_Fix_(v0, v1, t5897);
 return t5898;
 }
-static S_2_Spread__52 f__ways_real_Fix_(S_2_Battle__36 * v0, int32_t v1, void * v2) {
+static inline S_2_Spread__52 f__ways_real_Fix_(S_2_Battle__36 * v0, int32_t v1, void * v2) {
 S_5_Fix v3;
 S_5_Fix v4;
 S_5_Fix v5;
@@ -27903,7 +27903,7 @@ break;
 }
 return ((S_2_Spread__52){ .f0 = t5925, .f1 = t5930, .f2 = v4 });
 }
-static S_5_Fix f__span_real_Fix_(S_5_Flat__13 v0, S_5_Flat__13 v1) {
+static inline S_5_Fix f__span_real_Fix_(S_5_Flat__13 v0, S_5_Flat__13 v1) {
 S_5_Fix v2;
 S_5_Fix v3;
 S_5_Fix t5934 = v1.f0;
@@ -28029,7 +28029,7 @@ int32_t t6007 = ((S_2_BwSide__21 *)t6005->p)[t6006].f8;
 int32_t t6008 = 4 < t6007 ? 4 : t6007;
 return t6008;
 }
-static S_5_Float f__worth_real_Float_(S_4_Think__40 * v0, int32_t v1, int32_t v2, int32_t v3) {
+static inline S_5_Float f__worth_real_Float_(S_4_Think__40 * v0, int32_t v1, int32_t v2, int32_t v3) {
 S_2_Battle__39 * v4;
 S_2_BwSpot__19 v5;
 int32_t v6;
@@ -28428,7 +28428,7 @@ S_5_Float t6198 = f___real_31(v6, t6197);
 S_5_Float t6199 = f___real_33(t6198, v24);
 return ((E3){ .tag = 0, .v0_0 = ((S_4_Rank__46){ .f0 = 3, .f1 = v2, .f2 = t6199, .f3 = v23 }) });
 }
-static S_5_Float f__absolute_real_Float_(S_2_Battle__39 * v0, S_5_Float v1) {
+static inline S_5_Float f__absolute_real_Float_(S_2_Battle__39 * v0, S_5_Float v1) {
 S_5_Float t6200;
 S_5_Float t6201 = f_zero_real_Float_(v0);
 uint8_t t6202 = f___real_35(v1, t6201);
@@ -28447,7 +28447,7 @@ break;
 }
 return t6200;
 }
-static S_4_Hill__60 f__hill_real_Float_(S_4_Think__40 * v0, int32_t v1) {
+static inline S_4_Hill__60 f__hill_real_Float_(S_4_Think__40 * v0, int32_t v1) {
 S_5_Float v2;
 S_5_Float v3;
 S_5_Float v4;
@@ -28515,7 +28515,7 @@ v3 = t6239;
 
 return ((S_4_Hill__60){ .f0 = v4, .f1 = v2, .f2 = v3 });
 }
-static S_2_Spread__54 f_ways_to_own_real_Float_(S_2_Battle__39 * v0, int32_t v1, int32_t v2) {
+static inline S_2_Spread__54 f_ways_to_own_real_Float_(S_2_Battle__39 * v0, int32_t v1, int32_t v2) {
 int32_t v3;
 void * t6240 = tn_alloc(12);
 *(void **)t6240 = (void *)f_ways_to_own_real_Float__lambda;
@@ -28523,7 +28523,7 @@ void * t6240 = tn_alloc(12);
 S_2_Spread__54 t6241 = f__ways_real_Float_(v0, v1, t6240);
 return t6241;
 }
-static S_2_Spread__54 f__ways_real_Float_(S_2_Battle__39 * v0, int32_t v1, void * v2) {
+static inline S_2_Spread__54 f__ways_real_Float_(S_2_Battle__39 * v0, int32_t v1, void * v2) {
 S_5_Float v3;
 S_5_Float v4;
 S_5_Float v5;
@@ -28622,7 +28622,7 @@ break;
 }
 return ((S_2_Spread__54){ .f0 = t6268, .f1 = t6273, .f2 = v4 });
 }
-static S_5_Float f__span_real_Float_(S_5_Flat__23 v0, S_5_Flat__23 v1) {
+static inline S_5_Float f__span_real_Float_(S_5_Flat__23 v0, S_5_Flat__23 v1) {
 S_5_Float v2;
 S_5_Float v3;
 S_5_Float t6277 = v1.f0;
@@ -28674,7 +28674,7 @@ S_5_Float t6311 = f___real_30(t6309, t6310);
 uint8_t t6312 = f___real_35(t6308, t6311);
 return (!t6312);
 }
-static S_3_Excess__61 f__with_way_real_Fix_(S_3_Plan__41 * v0, S_3_Excess__61 v1, int32_t v2) {
+static inline S_3_Excess__61 f__with_way_real_Fix_(S_3_Plan__41 * v0, S_3_Excess__61 v1, int32_t v2) {
 int32_t v3;
 tn_arr * t6313 = v0->f3;
 int32_t t6314 = v1.f0;
@@ -28722,7 +28722,7 @@ int32_t t6336 = ((int32_t *)t6334->p)[t6335];
 int32_t t6337; if (__builtin_expect(__builtin_sub_overflow(t6333, t6336, &t6337), 0)) tn_panic(217, 67109227, 0, 0);
 return t6337;
 }
-static S_3_Excess__62 f__with_way_real_Float_(S_3_Plan__42 * v0, S_3_Excess__62 v1, int32_t v2) {
+static inline S_3_Excess__62 f__with_way_real_Float_(S_3_Plan__42 * v0, S_3_Excess__62 v1, int32_t v2) {
 int32_t v3;
 tn_arr * t6338 = v0->f3;
 int32_t t6339 = v1.f0;
@@ -28860,7 +28860,7 @@ if (__builtin_expect((uint64_t)t6410 >= (uint64_t)t6409->len, 0)) tn_panic(1, 50
 ((int32_t *)t6409->p)[t6410] = v3;
 return v3;
 }
-static S_5_Fix f__lerp_real_Fix_(S_5_Fix v0, S_5_Fix v1, S_5_Fix v2) {
+static inline S_5_Fix f__lerp_real_Fix_(S_5_Fix v0, S_5_Fix v1, S_5_Fix v2) {
 S_5_Fix t6411 = f___real_21(v1, v0);
 S_5_Fix t6412 = f___real_22(t6411, v2);
 S_5_Fix t6413 = f___real(v0, t6412);
@@ -28901,7 +28901,7 @@ v3 = t6428;
 
 return v3;
 }
-static S_5_Fix f__help_real_Fix__ranks(S_4_Think__37 * v0, int32_t v1, S_5_Fix v2) {
+static inline S_5_Fix f__help_real_Fix__ranks(S_4_Think__37 * v0, int32_t v1, S_5_Fix v2) {
 S_2_Battle__36 * v3;
 int32_t v4;
 S_5_Fix v5;
@@ -29061,7 +29061,7 @@ if (__builtin_expect((uint64_t)t6510 >= (uint64_t)t6509->len, 0)) tn_panic(1, 50
 ((int32_t *)t6509->p)[t6510] = v3;
 return v3;
 }
-static S_5_Float f__lerp_real_Float_(S_5_Float v0, S_5_Float v1, S_5_Float v2) {
+static inline S_5_Float f__lerp_real_Float_(S_5_Float v0, S_5_Float v1, S_5_Float v2) {
 S_5_Float t6511 = f___real_31(v1, v0);
 S_5_Float t6512 = f___real_32(t6511, v2);
 S_5_Float t6513 = f___real_30(v0, t6512);
@@ -29102,7 +29102,7 @@ v3 = t6528;
 
 return v3;
 }
-static S_5_Float f__help_real_Float__ranks(S_4_Think__40 * v0, int32_t v1, S_5_Float v2) {
+static inline S_5_Float f__help_real_Float__ranks(S_4_Think__40 * v0, int32_t v1, S_5_Float v2) {
 S_2_Battle__39 * v3;
 int32_t v4;
 S_5_Float v5;

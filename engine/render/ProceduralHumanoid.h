@@ -104,6 +104,7 @@ inline Model makeHumanoidSkeleton(HumanoidBones* out = nullptr) {
     }
     m.order.resize(m.nodes.size());
     for (size_t i = 0; i < m.order.size(); ++i) m.order[i] = int(i);
+    packClips(m);
     if (out) *out = b;
     return m;
 }
@@ -281,6 +282,7 @@ inline void addGaitVariants(Model& m, const HumanoidBones& b, int count) {
         m.clips.push_back(detail::bake(m, b, name, cycle, [&](float t) {
             return detail::gaitFrame(t, speed, cycle, duty, .08f + .1f * u, .015f + .015f * u, .35f + .35f * u, .25f + .95f * u);
         }));
+        packClip(m.clips.back());
     }
 }
 
