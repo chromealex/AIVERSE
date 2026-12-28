@@ -560,7 +560,6 @@ fn _plain(w: fw.World, first, owner: int, dt: f32) -> int {
 	let p = w.p
 	let q = w.q
 	let emitters = w.emitters
-	let round = w.s[fw.S_CURVED]&_HAS_UP!=0
 	var count = w.s[fw.S_PARTICLES]
 	var i = first
 	while i<count {
@@ -589,7 +588,7 @@ fn _plain(w: fw.World, first, owner: int, dt: f32) -> int {
 				age = 0.999/per_life // it stays in its last moment until a new one takes its place
 			}
 			let place = p[i].place
-			var speed = p[i].speed+(round ? _pull(w, place, gravity) : gravity)*(dt*p[i].scale*p[i].gravity)
+			var speed = p[i].speed+gravity*(dt*p[i].scale*p[i].gravity)
 			if slowed { speed = speed*(evenly ? left : _dragged(w, i, e, drag, speed, min(age*per_life, 1.0), dt)) }
 			let turn = spins ? _turn(w, i, spin, e, min(age*per_life, 1.0), dt) : p[i].spin*dt
 			p[i].age = age
@@ -641,7 +640,7 @@ fn _full(w: fw.World, i, e: int, dt: f32) -> bool {
 // Steps particle i, or more. Gives the place of the next one, which is i again if it ended.
 fn _step(w: fw.World, i, owner: int, dt: f32) -> int {
 	let e = fw.emitter_of(w, w.q[i].effect, w.q[i].emitter)
-	if !w.emitters[e].modules { return _plain(w, i, owner, dt) }
+	if !w.emitters[e].modules&&w.s[fw.S_CURVED]&_HAS_UP==0 { return _plain(w, i, owner, dt) }
 	return _full(w, i, e, dt) ? i+1 : i
 }
 
@@ -659,7 +658,7 @@ fn fade(w: fw.World) {
 
 // A step of everything. `share`: which part of the particles the quality leaves.
 fn update(w: fw.World, dt, share: f32) {
-	for slot in 0..w.s[fw.S_SLOTS] { fx_spawn.step(w, slot, dt, share) }
+	fx_spawn.step(w, 0, w.s[fw.S_SLOTS], dt, share)
 	w.r[fw.R_CLOCK] += dt
 	var i = 0
 	while i<w.s[fw.S_PARTICLES] { i = _step(w, i, 0, dt) }
@@ -671,7 +670,7 @@ fn warm(w: fw.World, slot: int, seconds, dt, share: f32) {
 	let handle = fw.handle_of(w, slot)
 	var time: f32 = 0.0
 	while time<seconds {
-		fx_spawn.step(w, slot, dt, share)
+		fx_spawn.step(w, slot, slot+1, dt, share)
 		var i = 0
 		while i<w.s[fw.S_PARTICLES] {
 			i = w.q[i].owner==handle ? _step(w, i, handle, dt) : i+1

@@ -53,32 +53,33 @@ Random effects of two kinds, simple ones and ones with every module, ran in the 
 in every bit, with one exception, the noise. It is scaled once at the end and not at each of eight corners, which moves the last bit; against
 the old C++ with this one line changed it is equal too.
 
-Nanoseconds for a particle and a step, the best of 100 runs on a machine without other work:
+Nanoseconds for a particle and a step, the best of 48 runs on a machine without other work:
 
 | Effect, particles | Before | Now | Ratio |
 | --- | --- | --- | --- |
-| arcane_portal, 10163 | 41.7 | 41.7 | 1.00 |
-| campfire, 1738 | 79.0 | 84.0 | 1.06 |
-| fireflies, 892 | 72.9 | 69.1 | 0.95 |
-| explosion_big, 630 | 12.1 | 14.1 | 1.17 |
-| arcane_motes, 530 | 75.8 | 74.7 | 0.99 |
-| floor_mist, 412 | 7.9 | 6.7 | 0.85 |
-| fire_smoke, 276 | 13.0 | 17.3 | 1.33 |
-| explosion, 204 | 12.8 | 14.0 | 1.09 |
-| level_up, 141 | 11.6 | 10.9 | 0.94 |
-| build_dust, 98 | 11.6 | 11.2 | 0.97 |
-| death_puff, 34 | 13.3 | 16.3 | 1.23 |
-| linear, 28 | 17.6 | 29.3 | 1.66 |
-| display, 28 | 17.6 | 29.3 | 1.66 |
-| hit_spark, 11 | 19.2 | 36.0 | 1.88 |
-| arrow_hit, 9 | 18.6 | 33.2 | 1.78 |
-| unit_ready, 4 | 27.4 | 61.8 | 2.26 |
+| arcane_portal, 10163 | 51.3 | 50.9 | 0.99 |
+| campfire, 1738 | 100.3 | 105.7 | 1.05 |
+| fireflies, 892 | 92.0 | 73.0 | 0.79 |
+| explosion_big, 630 | 12.1 | 12.1 | 1.00 |
+| arcane_motes, 530 | 92.7 | 89.2 | 0.96 |
+| floor_mist, 412 | 8.2 | 5.7 | 0.70 |
+| fire_smoke, 276 | 12.9 | 14.5 | 1.12 |
+| explosion, 204 | 12.7 | 12.3 | 0.97 |
+| level_up, 141 | 11.8 | 9.4 | 0.80 |
+| build_dust, 98 | 11.9 | 9.1 | 0.76 |
+| death_puff, 34 | 13.3 | 14.1 | 1.06 |
+| linear, 28 | 17.5 | 22.5 | 1.29 |
+| display, 28 | 14.2 | 22.6 | 1.59 |
+| hit_spark, 11 | 19.2 | 33.1 | 1.72 |
+| arrow_hit, 9 | 18.7 | 30.1 | 1.61 |
+| unit_ready, 4 | 27.3 | 53.1 | 1.95 |
 
-Random effects with every module: 378 before, 429 now (1.14).
+Slower are random effects with every module at once (373 before, 426 now, 1.14), the fire with smoke, which has many plays with few
+particles each, and a world with fewer than 30 particles in all, where a step costs
+0.1 to 0.2 us more: that is the call itself.
 
-Large effects of the engine are as fast as before. Slower are effects of some hundred particles with many plays (fire with smoke 1.33, the big explosion 1.17)
-and a world that has fewer than 30 particles in all, where a step costs about 0.3 us more. Both come from the same thing: each access to an
-array reads its head and checks the bound again, for plays and emitters several times in a row. To be cured in the compiler of Fledge.
+A loop reads the head of an array once only if the array is a local and nothing in the loop calls a function of C, because that could change its
+length. So `_plain` in `fx_step.fdg` is for flat worlds; a curved world asks the engine where up is and goes through `_full`.
 
 Other differences: a cube root is `pow(u, 1/3)` in 64 bits; there are at most twice as many trails as particles, and 256 more; the
 generation of a play no longer reaches a wrong value when it wraps around.

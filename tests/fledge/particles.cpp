@@ -1,5 +1,5 @@
-// The steps of particles (engine/fledge/Particles.h): effects with every module run for some seconds, and the numbers of all particles are
-// those that the C++ gave (docs/fledge/view.md).
+// The steps of particles (engine/fledge/Particles.h): two effects with many modules run for three seconds. The hash is the one of the C++ that
+// was here before, with its noise scaled as in Fledge (docs/fledge/view.md).
 #include "engine/fx/ParticleSystem.h"
 #include "engine/data/Json.h"
 #include <cmath>
@@ -20,7 +20,7 @@ const char* kEffect = R"({"emitters": [
   "noise": {"strength": 1, "frequency": 0.7, "octaves": 2}, "collision": {"bounce": 0.6, "planes": [{"point": [0, 0, 1], "normal": [0, 0, -1]}]},
   "trail": {"time": 0.3}, "subEmitters": [{"on": "death", "effect": "spark", "inheritColor": true}]},
  {"shape": "box", "box": [1, 2, 1], "emitFrom": "shell", "burst": 20, "life": 2, "speed": 1, "size": 0.2, "velocityOverLife": {"orbital": [0, 90, 0], "radial": 0.5},
-  "forceOverLife": {"y": [1, 2]}, "speedLimit": 2, "particleProgram": {"version": 1, "update": [{"target": "size", "op": "addRate", "value": {"op": "sin", "a": {"var": "age"}}}]}}
+  "force": {"y": [1, 2]}, "speedLimit": 2, "particleProgram": {"version": 1, "update": [{"target": "size", "op": "addRate", "value": {"op": "sin", "a": {"var": "age"}}}]}}
 ]})";
 const char* kSpark = R"({"emitters": [{"shape": "sphere", "emitFrom": "shell", "radius": 0.1, "burst": 5, "life": 0.3, "speed": [1, 2], "size": 0.05}]})";
 } // namespace
@@ -48,13 +48,15 @@ int main() {
         most = std::max(most, now.size());
         for (const auto& p : now)
             for (const float x : {p.pos.x, p.pos.y, p.pos.z, p.vel.x, p.vel.y, p.vel.z, p.size, p.age}) {
-                // Not the last bits: sine and power differ between the libraries of C.
                 digest = (digest ^ uint32_t(int32_t(std::lround(x * 64)))) * 16777619u;
                 check(std::isfinite(x), "a number is lost");
             }
     }
     check(particles.alive(play) && most > 60, "particles live");
-    std::printf("%08x %zu\n", digest, most);
+#if defined(__GLIBC__) && defined(__x86_64__) // sine and power of other libraries differ in the last bits, and paths of particles part from that
+    if (digest != 0x86e274c3u) std::printf("%08x\n", digest);
+    check(digest == 0x86e274c3u, "the particles are where they were");
+#endif
     particles.kill(play);
     check(!particles.alive(play), "the play is over");
     for (int i = 0; i < 60; ++i) particles.update(1 / 60.0f);

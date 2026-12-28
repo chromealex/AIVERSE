@@ -460,64 +460,69 @@ fn _rate(w: fw.World, e: int, r: tb.Range, time: f32) -> f32 {
 	return tb.constant(r) ? r.low : fw.at(w, e, r, _share(w, e, time), fw.unit(w))
 }
 
-fn _emit(w: fw.World, b: _Birth, dt, share: f32) {
-	let e = b.e
-	let k = b.emitter
-	let from = w.plays[b.slot].time-w.counts[b.slot*fw.COUNTS+fw.DELAY+k]
-	let to = from+dt
-	if to<0.0 { return }
-	if w.states[b.slot].bursts_done&(1<<k)==0 {
-		w.states[b.slot].bursts_done += 1<<k
-		if w.emitters[e].burst>0 { _burst(w, b, max(1, fw.whole(w, f32(w.emitters[e].burst)*share))) }
-	}
-	_bursts(w, b, from, to, share)
-	let endless = w.emitters[e].looped
-	if !endless&&from>=w.emitters[e].duration { return }
-	var count: f32 = 0.0
-	let a = max(from, 0.0)
-	let z = endless ? to : min(to, w.emitters[e].duration)
-	if tb.some(w.emitters[e].rate)&&z>a { count += _rate(w, e, w.emitters[e].rate, (a+z)*0.5)*share*(z-a) }
-	let here = w.plays[b.slot].place
-	let before = w.plays[b.slot].before
-	let along = tb.some(w.emitters[e].per_meter)
-	let way: f32 = along ? fw.long_of(here-before) : 0.0
-	if along { count += _rate(w, e, w.emitters[e].per_meter, from)*share*way/w.plays[b.slot].scale }
-	let counted = b.slot*fw.COUNTS+fw.COUNTED+k
-	count += w.counts[counted]
-	var n = count<1.0 ? 0 : int(count)
-	w.counts[counted] = count-f32(n)
-	// The last step of a play that moved ends with a particle where it stopped.
-	let at_end = w.states[b.slot].finishing&&share>0.0&&along&&way>0.000001
-	if at_end { n = max(1, n) }
-	for i in 0..n { // along the way of this step
-		let f: f32 = at_end&&i==n-1 ? 1.0 : (f32(i)+fw.unit(w))/f32(n)
-		_bear(w, _Birth { slot: b.slot, effect: b.effect, emitter: k, e, part: f*dt, rank: f32(i)/f32(n) }, before+(here-before)*f)
-	}
-	let mode = w.emitters[e].arc_mode
-	if mode==_ARC_LOOP||mode==_ARC_BACK { w.counts[b.slot*fw.COUNTS+fw.ARC+k] += w.emitters[e].arc_speed*dt }
-}
-
-// A step of a play: what its emitters make. `share`: which part of the particles the quality leaves.
-fn step(w: fw.World, slot: int, dt, share: f32) {
-	if !w.states[slot].used { return }
-	let effect = w.states[slot].effect
-	let start = fw.effect_of(w, effect)
-	let own = dt*w.plays[slot].time_times
-	if w.states[slot].emitting&&!w.states[slot].stopped {
-		for k in 0..fw.emitters_of(w, effect) {
-			let e = fw.emitter_of(w, effect, k)
-			let quiet = w.states[slot].bursts_done&(1<<k)!=0&&w.plays[slot].time-w.counts[slot*fw.COUNTS+fw.DELAY+k]>=w.emitters[e].quiet_from
-			if !quiet&&w.emitters[e].min_quality<=w.s[fw.S_QUALITY] { _emit(w, _Birth { slot, effect, emitter: k, e, part: 0.0, rank: -1.0 }, own, share) }
+// Plays first..end take a step: new particles, and where the plays are. A play that is over and has no particles left becomes free.
+fn step(w: fw.World, first, end: int, dt, share: f32) {
+	// What stands in locals is read once for the whole loop.
+	let states = w.states
+	let plays = w.plays
+	let counts = w.counts
+	let emitters = w.emitters
+	let effects = w.effects
+	let table = w.table
+	let quality = w.s[fw.S_QUALITY]
+	for slot in first..end {
+		if !states[slot].used { continue }
+		let effect = states[slot].effect
+		let own = dt*plays[slot].time_times
+		let here = plays[slot].place
+		let before = plays[slot].before
+		let moved = here-before
+		if states[slot].emitting&&!states[slot].stopped {
+			let row = effects[3*effect+1]
+			for k in 0..effects[3*effect+2] {
+				let e = row+k
+				let from = plays[slot].time-counts[slot*fw.COUNTS+fw.DELAY+k]
+				let to = from+own
+				let burst_done = states[slot].bursts_done&(1<<k)!=0
+				if emitters[e].min_quality>quality||to<0.0||burst_done&&from>=emitters[e].quiet_from { continue }
+				if !burst_done {
+					states[slot].bursts_done += 1<<k
+					if emitters[e].burst>0 { _burst(w, _Birth { slot, effect, emitter: k, e, part: 0.0, rank: -1.0 }, max(1, fw.whole(w, f32(emitters[e].burst)*share))) }
+				}
+				if emitters[e].bursts>0 { _bursts(w, _Birth { slot, effect, emitter: k, e, part: 0.0, rank: -1.0 }, from, to, share) }
+				let endless = emitters[e].looped
+				if !endless&&from>=emitters[e].duration { continue }
+				var count = counts[slot*fw.COUNTS+fw.COUNTED+k]
+				let a = max(from, 0.0)
+				let z = endless ? to : min(to, emitters[e].duration)
+				var more: f32 = 0.0
+				if tb.some(emitters[e].rate)&&z>a { more += _rate(w, e, emitters[e].rate, (a+z)*0.5)*share*(z-a) }
+				let along = tb.some(emitters[e].per_meter)
+				let way: f32 = along ? fw.long_of(moved) : 0.0
+				if along { more += _rate(w, e, emitters[e].per_meter, from)*share*way/plays[slot].scale }
+				count += more
+				var n = count<1.0 ? 0 : int(count)
+				counts[slot*fw.COUNTS+fw.COUNTED+k] = count-f32(n)
+				// The last step of a play that moved ends with a particle where it stopped.
+				let at_end = states[slot].finishing&&share>0.0&&along&&way>0.000001
+				if at_end { n = max(1, n) }
+				for i in 0..n { // along the way of this step
+					let f: f32 = at_end&&i==n-1 ? 1.0 : (f32(i)+fw.unit(w))/f32(n)
+					_bear(w, _Birth { slot, effect, emitter: k, e, part: f*own, rank: f32(i)/f32(n) }, before+moved*f)
+				}
+				let mode = emitters[e].arc_mode
+				if mode==_ARC_LOOP||mode==_ARC_BACK { counts[slot*fw.COUNTS+fw.ARC+k] += emitters[e].arc_speed*own }
+			}
 		}
+		plays[slot].time += own
+		plays[slot].moved = moved
+		if dt>0.0 { plays[slot].speed = moved*(1.0/dt) }
+		plays[slot].before = here
+		if states[slot].finishing { states[slot].stopped = true }
+		if states[slot].emitting {
+			let over = table[effects[3*effect]+tb.ENDLESS]==0.0&&plays[slot].time>=table[effects[3*effect]+tb.ENDS]
+			if states[slot].stopped||over { states[slot].emitting = false }
+		}
+		if !states[slot].emitting&&states[slot].live==0 { fw.free_play(w, slot) }
 	}
-	w.plays[slot].time += own
-	let here = w.plays[slot].place
-	let moved = here-w.plays[slot].before
-	w.plays[slot].moved = moved
-	if dt>0.0 { w.plays[slot].speed = moved*(1.0/dt) }
-	w.plays[slot].before = here
-	if w.states[slot].finishing { w.states[slot].stopped = true }
-	let over = w.table[start+tb.ENDLESS]==0.0&&w.plays[slot].time>=w.table[start+tb.ENDS]
-	if w.states[slot].emitting&&(w.states[slot].stopped||over) { w.states[slot].emitting = false }
-	if !w.states[slot].emitting&&w.states[slot].live==0 { fw.free_play(w, slot) }
 }

@@ -8,10 +8,10 @@ Owner: view, fx, ui. Branch `claude/project-thread-fwc56w`, into the port branch
 - Deleted: `FxEmit.cpp`, `FxNoise.h`, `SpectraStaticSphereCollision.h`.
 - Still C++: lookup of colours and sizes for drawing, all of `FxRender.cpp`, `Spectra*`.
 
-Differences and measurements: docs/fledge/view.md. Slower than before: effects of some hundred particles with many plays, 1.1 to 1.3 times, and worlds with
-fewer than 30 particles.
+Differences and measurements: docs/fledge/view.md. Slower than before: random effects with every module
+1.14, the fire with smoke 1.12 and worlds with fewer than 30 particles, 0.1 to 0.2 us for
+a step.
 
-Results: RESULTS
+Results are in the commit after this one.
 
-Next: the compiler of Fledge reads the head of an array and checks the bound at every access; keep them for accesses with the same index.
-Then `FxRender.cpp`.
+Next: `FxRender.cpp`.
