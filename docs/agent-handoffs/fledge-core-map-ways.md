@@ -14,3 +14,6 @@ the long way over tiles, `map_flow.fdg` fields of costs for many bodies, `map_ta
 Checks on Linux x64 (gcc 13), old C++ against Fledge: 540 random flat maps and 210 maps of bodies in space with changing cells, blocked
 places, slopes, all layers, limits and requests over ticks: every way, field, tile and room is equal. Time for ways 34.4 s before and
 43.9 s now, fields 17.0 s and 13.1 s. `tests/fledge/map_grid.cpp` has the digests of the old code.
+
+In the engine build: `fledge_map_grid`, `fledge_secrets`, `nemi_mods_tests` and `nemi_nav_gpu_vulkan` (lavapipe) pass. Ways take 1.28 times
+as long as before; the rule is now "as fast or faster", so this is still to do.

@@ -1,10 +1,11 @@
 #pragma once
 #include "nav_gpu_graph_fixture.h"
 #include "engine/nav/GpuCircleNavigation.h"
+#include "tests/libraries/nav_circle_graph.h"
 #include "tests/NumericCheck.h"
 
 // Circles algorithm GPU twin: every table slot (tangent nodes with CORDIC angles, straight candidates, crossing
-// angles, arcs) must equal buildCircleTables bit for bit; routes over the GPU tables equal CircleNavigation's
+// angles, arcs) must equal the tables of circle_ways.fdg bit for bit; routes over the GPU tables equal CircleNavigation's
 // findPath, and the GPU graph twin over the packed graph with off-mesh links gives the same route costs.
 // Float numeric mode (Q16 kernel vs double CPU): positions and angles within 1e-3, integer costs (1/256 units)
 // within 2 + 0.1%; table entries agree for at least 99% of slots, routes for at least 90% of the queries (a route
@@ -90,7 +91,7 @@ inline void runCircles(gfx::Device& d) {
                 const uint32_t la = cg.idOfSlot(gt.freeBase() + 2 * i), lb = cg.idOfSlot(gt.freeBase() + 2 * i + 1);
                 if (la == kCircleNone || lb == kCircleNone || la == lb) continue;
                 GridLink l; l.from = la; l.to = lb;
-                l.cost = circle_detail::costOf(links[i].cost > Real{} ? links[i].cost : (links[i].to - links[i].from).length());
+                l.cost = circleCost(links[i].cost > Real{} ? links[i].cost : (links[i].to - links[i].from).length());
                 l.bidirectional = links[i].bidirectional; l.enabled = links[i].enabled;
                 gl.push_back(l);
             }

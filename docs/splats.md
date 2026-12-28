@@ -335,16 +335,16 @@ especially under tree canopies. This is a top surface and cannot represent
 stacked floors. Use a collision asset authored separately for those.
 
 Load the same saved bytes for both consumers. The host supplies the
-generation bounds, cell size and agent dimensions in `nav::GenConfig cfg`.
-Use `engine/nav/StaticMeshScene.h` and, with optional NEMI::physics,
+bounds of the world, cell size and agent dimensions in `fledge::GroundSettings settings`.
+Use `engine/nav/StaticMeshScene.h`, `engine/nav/NavGround.h` and, with optional NEMI::physics,
 `engine/physics/Scene.h`.
 
 ```cpp
 auto doc = Json::parse(bytes);
 auto geometry = nav::staticMeshSceneTriangles(doc);
-nav::NavMeshBuilder navmesh;
+nav::Mesh navmesh;
 std::string error;
-if (!navmesh.build(cfg, geometry, {}, &error)) throw JsonError(error);
+if (!nav::buildGroundMesh(navmesh, settings, geometry, {}, &error)) throw JsonError(error);
 auto collision = physics::Scene::staticCopy(doc);
 ```
 
@@ -352,8 +352,8 @@ The NAV reader accepts one static mesh with baked coordinates. Loading
 the geometry, mapping bodies to entities and stepping physics remain
 explicit host actions. Never regenerate collision per frame or from live GPU
 state. Only asset I/O is exempt in render.splat_proxy_scene and
-nav.static_mesh_scene. Projection, proxy scatter and navigation generation
-use the existing twin implementations. See `tests/render/splat_proxy_scene.cpp`
+nav.static_mesh_scene. Projection and proxy scatter use the existing twin
+implementations; the package `navigation/ground` makes the mesh. See `tests/render/splat_proxy_scene.cpp`
 for navigation across a gap, ray queries and contact with a falling sphere.
 
 ### Align an exported proxy with a map object (G6e)

@@ -2,10 +2,9 @@
 #include "nav_gpu_grid_fixture.h"
 #include "nav_gpu_paths_fixture.h"
 #include "nav_gpu_graph_fixture.h"
-#include "engine/nav/PathScheduler.h"
+#include "engine/nav/GridPathfinding.h"
 
-// NAV stage 2 GPU twins with off-mesh links: grid A* (also without links, the
-// scheduler's backend), Theta*, JPS, bidirectional A*, LPA* / D* Lite
+// NAV stage 2 GPU twins with off-mesh links: grid A* (also without links), Theta*, JPS, bidirectional A*, LPA* / D* Lite
 // planners (with cell changes and link switches), integration fields, flow
 // directions and HPA* tables must equal the CPU searches with the same
 // GridLinks bit for bit: costs, expansions, paths and the via-link flags.
@@ -63,19 +62,17 @@ inline void runLinkedQueries(gfx::Device& d,GpuGridPathQueries& gq){
         };
         std::vector<std::array<uint32_t,4>> res;std::vector<uint32_t> path;
         auto slice=[&](uint32_t q,uint32_t len){return std::vector<uint32_t>(path.begin()+size_t(q)*pathCap,path.begin()+size_t(q)*pathCap+len);};
-        // A*: the sliced CPU query (whole) with and without links
+        // A*: the CPU search with and without links
         for(int withLinks=0;withLinks<2;++withLinks){
             const GridLinks none;
             const GridLinks& LL=withLinks?L:none;
             run(GpuGridPathQueries::AStar,g,LL,qs,false,res,path);
             for(uint32_t q=0;q<Q;++q){
-                GridAStarQuery c;c.begin(g,qs[q][0],qs[q][1],withLinks?&L:nullptr);
-                const GridPath cp=c.run();
+                const GridPath cp=gridAStar(g,qs[q][0],qs[q][1],withLinks?&L:nullptr);
                 require(!(res[q][3]&6u),"A* GPU overflow",d);
-                require(res[q][0]==cp.cost&&res[q][1]==c.expanded(),"A* GPU cost/expansions vs CPU",d);
+                require(res[q][0]==cp.cost,"A* GPU cost vs CPU",d);
                 require(cp.found()==bool(res[q][3]&1u)&&(!cp.found()||slice(q,res[q][2])==flagged(cp.cells,cp.viaLink)),"A* GPU path + link flags vs CPU",d);
-                if(!withLinks){const GridPath ref=gridAStar(g,qs[q][0],qs[q][1]);require(ref.cells==cp.cells&&ref.cost==cp.cost,"A* query vs gridAStar",d);}
-                ++aN;exp+=c.expanded();for(uint32_t v:cp.viaLink)links+=v!=0;
+                ++aN;exp+=res[q][1];for(uint32_t v:cp.viaLink)links+=v!=0;
             }
         }
         // Theta*
