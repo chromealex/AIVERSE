@@ -737,8 +737,9 @@ inline void loadStage(World& world, std::uint32_t tick) {
         if (bending && !validLoadGraph(in.graph)) in.graph.box.clear();  // over the extent cap: shares only
         const auto solved = loadPathsReference(in.graph, shared);
         const auto bend = bendingStress(in.graph, solved);  // zeros without boxes
+        const auto shares = shared ? loadShares(in.graph, solved) : LoadShares{};
         // (child, support) -> carrying bond, with the load it carries. Tree mode: the parent takes the whole load
-        // of the child; shared mode: every support takes its share (loadShare) plus the child's bending.
+        // of the child; shared mode: every support takes its share (loadShares) plus the child's bending.
         std::map<std::pair<std::uint64_t, std::uint64_t>, std::pair<Entity, std::uint32_t>> carrier;
         for (std::uint32_t i = 0; i < in.graph.size(); ++i) {
             if (solved.parent[i] == kNone) continue;
@@ -748,8 +749,8 @@ inline void loadStage(World& world, std::uint32_t tick) {
             }
             for (std::uint32_t k = in.graph.offsets[i]; k < in.graph.offsets[i + 1]; ++k) {
                 const std::uint32_t j = in.graph.adjacency[k];
-                if (!supports(in.graph, solved, j, i)) continue;
-                const std::uint64_t stress = std::uint64_t(loadShare(in.graph, solved, i, j)) + bend[i];
+                if (!shares.carries[k]) continue;
+                const std::uint64_t stress = std::uint64_t(shares.load[k]) + bend[i];
                 carrier[{in.chunks[i].packed(), in.chunks[j].packed()}] = {kNullEntity, std::uint32_t(std::min<std::uint64_t>(stress, 0xffffffffu))};
             }
         }

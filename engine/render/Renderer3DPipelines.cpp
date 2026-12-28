@@ -9,6 +9,8 @@
 #include "../gfx/GpuTier.h"
 #include "SubsurfaceShaders.h"
 #include "ModelShaders.h"
+#include "ModelGraphText.h"
+#include "engine/render/shaders/generated/model_shadow.h"
 #include "MacroCompositeShaders.h"
 #include "MacroParticleMixShaders.h"
 #include "MacroSedimentSampling.h"
@@ -449,9 +451,11 @@ gfx::PipelineHandle ModelPipelineCache::get(Renderer3D& r, const ModelItem& it, 
         }
         if (lightmap || probes) defs += "#define NEMI_GIQ " + std::to_string(r.bakedGi_.bakedQuality() == BakedQuality::Low ? 1 : 2) + "\n";
         defs += "#define NEMI_Q " + std::to_string(int(r.matQuality_)) + "\n";
-        std::string vs = defs + (shadow ? shaders::kModelShadowVS : shaders::kModelVS);
+        if (skinned || baked) defs += std::string("#define NEMI_BONES ") + (skinned ? "240" : "20") + "\n";
+        if (shadow && graph) defs += "#define NEMI_VERTEX_GRAPH 1\n#define NEMI_GRAPH 1\n";
+        std::string vs = defs + (shadow ? model_shadow::whole::kVertex : shaders::kModelVS);
         std::string fs = defs + (probeSlot >= 0 ? reflection_probe::glslAtlasDeclaration(probeSlot) : std::string()) +
-            (shadow ? shaders::kModelShadowFS : shaders::kModelFS);
+            (shadow ? model_shadow::whole::kFragment : shaders::kModelFS);
         // WebGL does not consume MSL. Keep it only for the existing paired
         // source-injection contracts until those are split into backend stages.
 #if defined(__EMSCRIPTEN__)
@@ -460,7 +464,7 @@ gfx::PipelineHandle ModelPipelineCache::get(Renderer3D& r, const ModelItem& it, 
         constexpr bool buildMsl = true;
 #endif
         std::string msl;
-        if (buildMsl) msl = defs + (shadow ? shaders::kModelShadowMSL : shaders::kModelMSL);
+        if (buildMsl) msl = defs + (shadow ? model_shadow::whole::kMetal : shaders::kModelMSL);
         if(dynamicGi && (vtSampling||macroGi)) {
             // Resolve names before the Vulkan source binding translator sees them.
             auto rename=[](std::string& text,const std::string& from,const std::string& to) {
@@ -480,7 +484,14 @@ gfx::PipelineHandle ModelPipelineCache::get(Renderer3D& r, const ModelItem& it, 
             modelPipes_.push_back({pkey, {}});
             return {};
         }
-        if (graph) {
+        if (graph && shadow) {
+            model_graph::placeVertex(vs,false,*graph,graphTextureSlot);
+            model_graph::placeShadow(fs,false,*graph,graphTextureSlot);
+            if (buildMsl) {
+                model_graph::placeVertex(msl,true,*graph,graphTextureSlot);
+                model_graph::placeShadow(msl,true,*graph,graphTextureSlot);
+            }
+        } else if (graph) {
             auto replace = [](std::string& source,const std::string& marker,const std::string& text) {
                 const auto at=source.find(marker);if(at!=std::string::npos)source.replace(at,marker.size(),text);
             };
@@ -566,7 +577,7 @@ gfx::PipelineHandle ModelPipelineCache::get(Renderer3D& r, const ModelItem& it, 
                 // A GPU-encoded ICB does not bind per-command vertex textures.
                 if(vertexOnly || (metal && !graphIcbCandidate)) {
                     const std::string pos=metal?"d.p":"p", normal=metal?"d.n":"n";
-                    std::string code="{\n"+std::string(metal?"float2 sg_uv=uvTransform(m,in.uv);":"vec2 sg_uv=uvTransform(a_uv);");
+                    std::string code="{\n"+std::string(metal?"float2 sg_uv=uvTransform(m,in.uv),sg_uv0=in.uv;":"vec2 sg_uv=uvTransform(a_uv),sg_uv0=a_uv;")+v+" sg_anim=I.anim;";
                     code+=v3+" sg_object="+pos+".xyz, sg_world=(I.model*"+pos+").xyz;\n";
                     code+=v3+" sg_c0=I.model[0].xyz,sg_c1=I.model[1].xyz,sg_c2=I.model[2].xyz;\n";
                     code+=v3+" sg_normal="+(metal?"float3x3":"mat3")+"(cross(sg_c1,sg_c2),cross(sg_c2,sg_c0),cross(sg_c0,sg_c1))*"+normal+"*(dot(sg_c0,cross(sg_c1,sg_c2))<0.0?-1.0:1.0);\n";

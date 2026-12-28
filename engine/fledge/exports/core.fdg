@@ -7,6 +7,7 @@ use road_net
 use road_paint
 use road_rows
 use road_shapes
+use space_ways
 
 // RGBA of the tile of a material of the roads.
 @export(nemi_fdg_road_tile) fn road_tile(mat, size: int) -> [u8] {
@@ -115,4 +116,25 @@ fn _silent(issue: str) {}
 
 @export(nemi_fdg_grid_meeting) fn grid_meeting(counts, cells: [int]) -> [int] {
 	return grid_ways.meeting(counts, cells)
+}
+
+// The same in three dimensions: space_ways.fdg.
+@export(nemi_fdg_space_ways) fn space_ways_of(kind: int, size, bricks: [int], blocked: [u32], links: [long], ends: [int], most: int) -> [long] {
+	return space_ways.ways(kind, size, bricks, blocked, links, ends, most)
+}
+
+@export(nemi_fdg_space_field) fn space_field(size, bricks: [int], blocked: [u32], links: [long], goals, area, line, cells: [int]) -> [long] {
+	return space_ways.field(size, bricks, blocked, links, goals, area, line, cells)
+}
+
+@export(nemi_fdg_space_pull) fn space_pull(size, bricks: [int], blocked: [u32], links: [long], way: [int], most: int) -> [int] {
+	return space_ways.pull(size, bricks, blocked, links, way, most)
+}
+
+@export(nemi_fdg_space_sight) fn space_sight(size, bricks: [int], blocked: [u32], lines: [int]) -> [int] {
+	return space_ways.sight(size, bricks, blocked, lines)
+}
+
+@export(nemi_fdg_space_rooms) fn space_rooms(size, bricks: [int], blocked: [u32], links: [long]) -> [long] {
+	return space_ways.rooms(size, bricks, blocked, links)
 }

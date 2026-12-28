@@ -12,6 +12,7 @@ if not validator:
     raise SystemExit('glslangValidator is required')
 source = r'''
 #include "engine/render/ModelShaders.h"
+#include "engine/render/shaders/generated/model_shadow.h"
 #include "engine/gfx/ColorSpace.h"
 #include <fstream>
 #include <string>
@@ -22,9 +23,9 @@ int main(){for(int es=0;es<2;++es)for(int shadow=0;shadow<2;++shadow)for(int mas
  defs+=nemi::gfx::colorShaderPrefix(false,false);
  defs+="#define NEMI_INST 28\n#define NEMI_Q 2\n#define LODFADE 1\n";
  if(mask)defs+="#define ALPHAMASK 1\n";
- if(skin)defs+=skin==1?"#define SKINNED 1\n":skin==2?"#define BAKED 1\n":"#define MORPH 1\n";
- std::ofstream(name+".vert")<<defs<<(shadow?kModelShadowVS:kModelVS);
- std::ofstream(name+".frag")<<defs<<(shadow?kModelShadowFS:kModelFS);
+ if(skin)defs+=skin==1?"#define SKINNED 1\n#define NEMI_BONES 240\n":skin==2?"#define BAKED 1\n#define NEMI_BONES 20\n":"#define MORPH 1\n";
+ std::ofstream(name+".vert")<<defs<<(shadow?nemi::render::model_shadow::whole::kVertex:kModelVS);
+ std::ofstream(name+".frag")<<defs<<(shadow?nemi::render::model_shadow::whole::kFragment:kModelFS);
 }}
 '''
 with tempfile.TemporaryDirectory(prefix='model-lod-shaders-') as directory:

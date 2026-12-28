@@ -1,4 +1,5 @@
 // C functions of the parts that belong to the simulation, the world and physics.
+use bearing
 use cloth
 use heat
 use liquid
@@ -6,9 +7,11 @@ use liquid_flip
 use liquid_lattice
 use liquid_mesh
 use real
+use rubble
 use space
 use soft_body
 use soft_ground
+use splinters
 
 // Heat in matter: heat.fdg for engine/world/heat/HeatField.cpp. The names of the materials, and their numbers.
 @export(nemi_fdg_heat_names) fn heat_names() -> [str] = map(heat.materials(), m => m.name)
@@ -291,4 +294,69 @@ fn _liquid[T: real.Real](setup: [T], counts: [int], numbers, place, speed: [T], 
 @export(nemi_fdg_cloth_healthy) fn cloth_healthy(place: [f32]) -> bool = cloth.healthy(place)
 @export(nemi_fdg_cloth_step) fn cloth_step(t: cloth.Traits, air: cloth.Air, capsules: [f32], links: [cloth.Link], rest, place, before, speed, forces, weights: [f32], seconds: f32) -> f32 {
 	return cloth.step(t, air, capsules, links, rest, place, before, speed, forces, weights, seconds)
+}
+
+// Rubble: rubble.fdg for engine/destruction/Debris.h.
+@export(nemi_fdg_rubble_rules) fn rubble_rules(r: rubble.FallRules) -> bool = rubble.sound_rules(r)
+@export(nemi_fdg_rubble_body) fn rubble_body(body: [int]) -> bool = rubble.sound_body(body)
+@export(nemi_fdg_rubble_turn) fn rubble_turn(turn: [int]) -> bool = rubble.sound_turn(turn)
+@export(nemi_fdg_rubble_box) fn rubble_box(box: [int]) -> bool = rubble.sound_box(box)
+@export(nemi_fdg_rubble_matrix) fn rubble_matrix(x, y, z, w: int) -> rubble.RubbleAxes = rubble.matrix(x, y, z, w)
+@export(nemi_fdg_rubble_around) fn rubble_around(turn: [int], x, y, z: int) { rubble.around(turn, 0, x, y, z) }
+@export(nemi_fdg_rubble_rotate) fn rubble_rotate(turn: [int], x, y, z: int) { rubble.rotate(turn, 0, x, y, z) }
+@export(nemi_fdg_rubble_fall) fn rubble_fall(body, turn: [int], r: rubble.FallRules) { rubble.fall(body, 0, turn, 0, r) }
+@export(nemi_fdg_rubble_tick) fn rubble_tick(bodies, turns, boxes: [int], r: rubble.FallRules) { rubble.tick(bodies, turns, boxes, r) }
+
+// Blasts and weight: bearing.fdg for engine/destruction/Load.h.
+@export(nemi_fdg_blast_hits) fn blast_hits(chunks, blasts: [int]) -> [u32] = bearing.hits(chunks, blasts)
+
+@export(nemi_fdg_bearing_sound) fn bearing_sound(mass, anchor, first, beside, height: [u32], box: [int]) -> bool {
+	return bearing.sound(bearing.Graph { mass, anchor, first, beside, height, box })
+}
+
+// Into `level`, `parent` and `load`, one of each chunk.
+@export(nemi_fdg_bearing_loads) fn bearing_loads(mass, anchor, first, beside, height: [u32], shared: bool, level, parent, load: [u32]) {
+	let l = bearing.loads(bearing.Graph { mass, anchor, first, beside, height, box: [] }, shared)
+	for i in 0..len(level) {
+		level[i] = l.level[i]
+		parent[i] = l.parent[i]
+		load[i] = l.load[i]
+	}
+}
+
+@export(nemi_fdg_bearing_bending) fn bearing_bending(mass, first, beside, height: [u32], box: [int], level, parent, load: [u32]) -> [u32] {
+	return bearing.bending(bearing.Graph { mass, anchor: [], first, beside, height, box }, bearing.Loads { level, parent, load })
+}
+
+// For each entry of `beside` the part of the load that this neighbour carries, and into `carries` whether it does.
+@export(nemi_fdg_bearing_shares) fn bearing_shares(mass, first, beside, height, level, parent, load: [u32], carries: [u8]) -> [u32] {
+	return bearing.shares(bearing.Graph { mass, anchor: [], first, beside, height, box: [] }, bearing.Loads { level, parent, load }, carries)
+}
+
+// Pieces of a chunk: splinters.fdg for engine/destruction/Split.h and Shards.h.
+@export(nemi_fdg_split_sound) fn split_sound(grid: int, weights, sites: [int]) -> bool = splinters.sound(grid, weights, sites)
+@export(nemi_fdg_split) fn split(grid: int, weights, sites: [int], labels, cells, contacts: [u32]) {
+	splinters.split(grid, weights, sites, splinters.Split { labels, cells, contacts })
+}
+@export(nemi_fdg_split_sites) fn split_sites(key: u64, grid, many: int, focus: [int], radius: int) -> [int] = splinters.sites(key, grid, many, focus, radius)
+// A solid crosses as one list: how many faces, and of each face the number of its corners, 1 if a cut made it, its normal, its corners.
+@export(nemi_fdg_solid_box) fn solid_box(low, high: [f64]) -> [f64] = splinters.pack([splinters.box(low, high)])
+@export(nemi_fdg_solid_from_mesh) fn solid_from_mesh(points: [f32], triangles: [u32]) -> [f64] = splinters.pack([splinters.from_mesh(points, triangles)])
+
+@export(nemi_fdg_solid_clip) fn solid_clip(solid, normal: [f64], distance: f64, cut: bool) -> [f64] {
+	return splinters.pack([splinters.clip(splinters.unpack(solid), normal, distance, cut)])
+}
+
+@export(nemi_fdg_solid_cells) fn solid_cells(solid, sites: [f64]) -> [f64] = splinters.pack(splinters.cells(splinters.unpack(solid), sites))
+@export(nemi_fdg_solid_cuts) fn solid_cuts(piece, whole: [f64], near: f64) -> [f64] = splinters.pack([splinters.mark_cuts(splinters.unpack(piece), splinters.unpack(whole), near)])
+@export(nemi_fdg_solid_volume) fn solid_volume(solid: [f64]) -> f64 = splinters.volume(splinters.unpack(solid))
+
+// Fills the lists, which have the right lengths.
+@export(nemi_fdg_solid_mesh) fn solid_mesh(solid: [f64], scale: f64, points, normals, uvs: [f32], outside, inside: [u32]) {
+	let m = splinters.mesh(splinters.unpack(solid), scale)
+	for i in 0..len(points) { points[i] = m.points[i] }
+	for i in 0..len(normals) { normals[i] = m.normals[i] }
+	for i in 0..len(uvs) { uvs[i] = m.uvs[i] }
+	for i in 0..len(outside) { outside[i] = m.outside[i] }
+	for i in 0..len(inside) { inside[i] = m.inside[i] }
 }

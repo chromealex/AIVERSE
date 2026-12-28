@@ -60,18 +60,11 @@ game rules (`movement.pathfinding`).
   `findVolumePath(grid, start, goal, maxExpanded, smooth, links)`; moved from the bots library, links over cell
   indices). GPU twin `GpuVolumeNavigation.h`.
 - Sparse 3D source: `SparseNavVolume.h` (8x8x8 bricks free / solid / mixed, background for absent bricks;
-  `sparseNavFromBricks`, `sparseNavFromOctree`, `sparseNavFromGrid`, `sparseNavChangedBricks`, `gpuWords`).
-- Sparse volume hierarchy: `SparseVolumeHierarchy.h` (bricks as clusters, closed-form free bricks, `build`,
-  `update(next, changedBricks)` == rebuild, `findPath(s, g, links, maxExpanded, inflateShift)`; link ids = anchor
-  ids). GPU twin `GpuSparseVolumeHierarchy.h` (Costs per cluster, Query per query).
-- Sparse 3D flow fields: `SparseVolumeFlowField.h` (`build(vol, goals, SparseFlowRegion, SparseFlowLinks)`,
-  `sample(p)` direction for an agent, `update` == rebuild). GPU twin `GpuSparseVolumeFlowField.h` (relaxation
-  sweeps + directions; bounded region, about 8191 bricks).
-- Sparse volume any-angle (large sparse 3D space on `SparseNavVolume.h`): `SparseVolumeAnyAngle.h`
-  (`sparseLineWalk` / `sparseLineOfSight`: exact integer DDA with the 26-neighbour no-corner-cutting rule, skips
-  free bricks in closed form; `sparseThetaStar`, `sparseLazyThetaStar`, `sparseAnyAngleSearch` with budget and
-  partial path; links via `makeSparseVolumeLinks` (GridLinks over endpoint voxels, never shortcut);
-  `sparseStringPull`). GPU twin `GpuSparseVolumeAnyAngle.h` (line walks and searches, one thread each).
+  `sparseNavFromBricks`, `sparseNavFromOctree`, `sparseNavFromGrid`, `gpuWords`, `navSpace(volume, links)` for the searches).
+- Searches in 3D: `engine/fledge/SpaceWays.h` (package `navigation` of Fledge): `spaceWays` (`Cheapest`, `Free`, `Lazy`, `Regions`,
+  `RegionsExact`), `spaceField` (costs and next cells for a group, `SpaceArea` bounds it), `spaceSight`, `spacePull`. Ask for many ways
+  in one call: each call prepares the space. GPU twins `GpuSparseVolumeHierarchy.h`, `GpuSparseVolumeFlowField.h`,
+  `GpuSparseVolumeAnyAngle.h`.
 - Planets (sphere cell topologies, no map grid): `SphereNavigation.h` over `spatial::CubeSphereTopology` or
   `spatial::GeodesicSphere` (`setCellCosts` 0 blocked / 1..255, `setLinks` over cell ids, `findPath` A* with an
   admissible chord heuristic, `buildHpa` + `findPathHpa` (face tiles / coarse geodesic patches / caller clusters),

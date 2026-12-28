@@ -13,7 +13,7 @@
 
 namespace nemi::terraweave {
 
-// The graph shader uses I.anim only for rigid, non-lightmapped instances
+// The graph shader uses sg_anim only for rigid, non-lightmapped instances
 // explicitly opting into ModelDraw::vertexParameters. This Program is trusted
 // engine-generated code, NOT arbitrary user-supplied shader source.
 // Vertex alpha holds a 0..1 crown height weight and is ignored by the
@@ -28,23 +28,23 @@ inline const std::shared_ptr<const render::graph::Program>& canopyWindGraph() {
         p->vertexGlsl=R"(
 float tw_weight=clamp(sg_color.a,0.0,1.0);
 tw_weight*=tw_weight;
-float tw_phase=I.anim.z+sg_world.x*0.073+sg_world.z*0.051+
+float tw_phase=sg_anim.z+sg_world.x*0.073+sg_world.z*0.051+
                sg_object.y*0.27;
 float tw_wave=0.62+0.38*sin(tw_phase)+
-              I.anim.w*0.25*sin(tw_phase*2.13+sg_object.x*0.43);
-vec4 tw_offset=vec4(I.anim.x*tw_weight*tw_wave,0.0,
-                    I.anim.y*tw_weight*tw_wave,0.0);
+              sg_anim.w*0.25*sin(tw_phase*2.13+sg_object.x*0.43);
+vec4 tw_offset=vec4(sg_anim.x*tw_weight*tw_wave,0.0,
+                    sg_anim.y*tw_weight*tw_wave,0.0);
 )";
 #if !defined(__EMSCRIPTEN__)
         p->vertexMsl=R"(
 float tw_weight=clamp(sg_color.a,0.0,1.0);
 tw_weight*=tw_weight;
-float tw_phase=I.anim.z+sg_world.x*0.073+sg_world.z*0.051+
+float tw_phase=sg_anim.z+sg_world.x*0.073+sg_world.z*0.051+
                sg_object.y*0.27;
 float tw_wave=0.62+0.38*sin(tw_phase)+
-              I.anim.w*0.25*sin(tw_phase*2.13+sg_object.x*0.43);
-float4 tw_offset=float4(I.anim.x*tw_weight*tw_wave,0.0,
-                        I.anim.y*tw_weight*tw_wave,0.0);
+              sg_anim.w*0.25*sin(tw_phase*2.13+sg_object.x*0.43);
+float4 tw_offset=float4(sg_anim.x*tw_weight*tw_wave,0.0,
+                        sg_anim.y*tw_weight*tw_wave,0.0);
 )";
 #endif
         return std::shared_ptr<const render::graph::Program>(std::move(p));
@@ -68,12 +68,12 @@ float tw_angle=(sg_color.r*2.0-1.0)*0.5235987756;
 float tw_amp=0.75+sg_color.g*0.5;
 float tw_cs=cos(tw_angle),tw_sn=sin(tw_angle);
 vec2 tw_wind=vec2(
-    I.anim.x*tw_cs-I.anim.y*tw_sn,
-    I.anim.x*tw_sn+I.anim.y*tw_cs);
-float tw_phase=I.anim.z+sg_color.b*6.28318530718+
+    sg_anim.x*tw_cs-sg_anim.y*tw_sn,
+    sg_anim.x*tw_sn+sg_anim.y*tw_cs);
+float tw_phase=sg_anim.z+sg_color.b*6.28318530718+
                sg_object.y*0.27;
 float tw_wave=0.62+0.38*sin(tw_phase)+
-              I.anim.w*0.25*sin(tw_phase*2.13);
+              sg_anim.w*0.25*sin(tw_phase*2.13);
 vec4 tw_offset=vec4(tw_wind.x*tw_weight*tw_amp*tw_wave,
                     0.0,tw_wind.y*tw_weight*tw_amp*tw_wave,0.0);
 )";
@@ -85,12 +85,12 @@ float tw_angle=(sg_color.r*2.0-1.0)*0.5235987756;
 float tw_amp=0.75+sg_color.g*0.5;
 float tw_cs=cos(tw_angle),tw_sn=sin(tw_angle);
 float2 tw_wind=float2(
-    I.anim.x*tw_cs-I.anim.y*tw_sn,
-    I.anim.x*tw_sn+I.anim.y*tw_cs);
-float tw_phase=I.anim.z+sg_color.b*6.28318530718+
+    sg_anim.x*tw_cs-sg_anim.y*tw_sn,
+    sg_anim.x*tw_sn+sg_anim.y*tw_cs);
+float tw_phase=sg_anim.z+sg_color.b*6.28318530718+
                sg_object.y*0.27;
 float tw_wave=0.62+0.38*sin(tw_phase)+
-              I.anim.w*0.25*sin(tw_phase*2.13);
+              sg_anim.w*0.25*sin(tw_phase*2.13);
 float4 tw_offset=float4(tw_wind.x*tw_weight*tw_amp*tw_wave,
                         0.0,tw_wind.y*tw_weight*tw_amp*tw_wave,0.0);
 )";
@@ -113,14 +113,14 @@ float tw_weight=clamp(sg_color.a,0.0,1.0);
 tw_weight*=tw_weight;
 vec2 tw_wind=clamp(
     (sg_color.rg*255.0-vec2(128.0))/127.0,-1.0,1.0);
-float tw_phase=I.anim.z+
+float tw_phase=sg_anim.z+
                sg_world.x*0.007+sg_world.z*0.011+
                sg_object.y*0.27;
 float tw_wave=0.62+0.38*sin(tw_phase)+
               sg_color.b*0.25*sin(tw_phase*2.13);
 vec4 tw_offset=vec4(
-    tw_wind.x*I.anim.x*tw_weight*tw_wave,
-    0.0,tw_wind.y*I.anim.x*tw_weight*tw_wave,0.0);
+    tw_wind.x*sg_anim.x*tw_weight*tw_wave,
+    0.0,tw_wind.y*sg_anim.x*tw_weight*tw_wave,0.0);
 )";
 #if !defined(__EMSCRIPTEN__)
         p->vertexMsl=R"(
@@ -128,14 +128,14 @@ float tw_weight=clamp(sg_color.a,0.0,1.0);
 tw_weight*=tw_weight;
 float2 tw_wind=clamp(
     (sg_color.rg*255.0-float2(128.0))/127.0,-1.0,1.0);
-float tw_phase=I.anim.z+
+float tw_phase=sg_anim.z+
                sg_world.x*0.007+sg_world.z*0.011+
                sg_object.y*0.27;
 float tw_wave=0.62+0.38*sin(tw_phase)+
               sg_color.b*0.25*sin(tw_phase*2.13);
 float4 tw_offset=float4(
-    tw_wind.x*I.anim.x*tw_weight*tw_wave,
-    0.0,tw_wind.y*I.anim.x*tw_weight*tw_wave,0.0);
+    tw_wind.x*sg_anim.x*tw_weight*tw_wave,
+    0.0,tw_wind.y*sg_anim.x*tw_weight*tw_wave,0.0);
 )";
 #endif
         return std::shared_ptr<const render::graph::Program>(std::move(p));
@@ -177,7 +177,7 @@ inline uint32_t horizonSpatialWindVertexColor(
            (phase<<16)|(amplitude<<8)|direction;
 }
 
-// Existing rigid-instance I.anim = {local wind X, local wind Z, phase,
+// Existing rigid-instance sg_anim = {local wind X, local wind Z, phase,
 // secondary gust}. Caller supplies PHYSIS-neutral integer wind and tick.
 // Convert world wind into the object's local yaw once, before GPU instancing.
 // 0.35m maximum local displacement at maximum validated input.

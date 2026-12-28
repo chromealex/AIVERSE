@@ -1,0 +1,452 @@
+// A chunk that breaks into pieces around some points (engine/destruction/Split.h, Shards.h). Two halves: the share of each piece on a grid of
+// samples, in whole numbers for the simulation and the same on the GPU (engine/compute/shaders/chunk_split.fdg), and the exact solid
+// of each piece for pictures.
+use math
+
+// The grid has 32 units for each sample; sample (i, j, k) is at 32*i+16. `weights` are the sides of the chunk, the longest 256.
+const UNIT = 32
+const CELL = 8 // samples, low corner, high corner, 1 if it stands on the bottom
+const NONE: long = 0xffffffff
+
+struct Split {
+	labels, cells, contacts: [u32]
+}
+
+fn sound(grid: int, weights, sites: [int]) -> bool {
+	let many = len(sites)/4
+	if grid<2||grid>32||many<2||many>32 { return false }
+	for w in weights {
+		if w<1||w>256 { return false }
+	}
+	for i in 0..many {
+		for a in 0..3 {
+			if sites[4*i+a]<0||sites[4*i+a]>=UNIT*grid { return false }
+		}
+		if sites[4*i+3]!=0 { return false }
+	}
+	return true
+}
+
+fn _far(at, site, weight: int) -> int {
+	let d = (at-site)*weight/16
+	return d*d
+}
+
+// Into `out`: the nearest site of each sample, the first of equal ones; and for each pair of pieces the sides of samples between them.
+fn split(grid: int, weights, sites: [int], out: Split) {
+	let many = len(sites)/4
+	let labels = out.labels
+	let cells = out.cells
+	let contacts = out.contacts
+	for i in 0..CELL*many { cells[i] = i%CELL>=1&&i%CELL<=3 ? NONE : 0 }
+	for i in 0..many*many { contacts[i] = 0 }
+	let best: [int] = array(grid, 0)
+	let owner: [int] = array(grid, 0)
+	let across: [int] = array(grid*many, 0)
+	for s in 0..many {
+		for i in 0..grid { across[s*grid+i] = _far(UNIT*i+16, sites[4*s], weights[0]) }
+	}
+	for k in 0..grid {
+		for j in 0..grid {
+			for i in 0..grid { best[i] = 0x7fffffff }
+			for s in 0..many {
+				let rest = _far(UNIT*j+16, sites[4*s+1], weights[1])+_far(UNIT*k+16, sites[4*s+2], weights[2])
+				let row = s*grid
+				for i in 0..grid {
+					let d = across[row+i]+rest
+					let nearer = d<best[i]
+					best[i] = nearer ? d : best[i]
+					owner[i] = nearer ? s : owner[i]
+				}
+			}
+			for i in 0..grid {
+				let at = (k*grid+j)*grid+i
+				let own = owner[i]
+				labels[at] = own
+				_count(cells, CELL*own, i, j, k)
+				if i>0 { _meet(contacts, many, own, int(labels[at-1])) }
+				if j>0 { _meet(contacts, many, own, int(labels[at-grid])) }
+				if k>0 { _meet(contacts, many, own, int(labels[at-grid*grid])) }
+			}
+		}
+	}
+}
+
+fn _count(cells: [u32], c, i, j, k: int) {
+	cells[c] = cells[c]+1
+	cells[c+1] = min(cells[c+1], i)
+	cells[c+2] = min(cells[c+2], j)
+	cells[c+3] = min(cells[c+3], k)
+	cells[c+4] = max(cells[c+4], i)
+	cells[c+5] = max(cells[c+5], j)
+	cells[c+6] = max(cells[c+6], k)
+	if j==0 { cells[c+7] = 1 }
+}
+
+fn _meet(contacts: [u32], many, a, b: int) {
+	if a==b { return }
+	let at = min(a, b)*many+max(a, b)
+	contacts[at] = contacts[at]+1
+}
+
+// `many` sites that follow from a key, 4 numbers each. `focus` (three numbers, or none) draws the first half of them into a cube around it, so
+// that pieces are small where the chunk was hit.
+fn sites(key: u64, grid, many: int, focus: [int], radius: int) -> [int] {
+	let out: [int] = []
+	let span = UNIT*grid
+	var state = key
+	for n in 0..many {
+		for a in 0..3 {
+			state = state+u64(0x9e3779b97f4a7c15)
+			var z = state
+			z = (z^(z>>30))*u64(0xbf58476d1ce4e5b9)
+			z = (z^(z>>27))*u64(0x94d049bb133111eb)
+			let v = long((z^(z>>31))>>32)
+			let near = len(focus)==3&&radius>0&&n<many/2
+			push(out, near ? min(max(focus[a]+int(v%long(2*radius+1))-radius, 0), span-1) : int(v%long(span)))
+		}
+		push(out, 0)
+	}
+	return out
+}
+
+// A convex solid. Face `f` has the corners `loops[f]`, three numbers each, in any direction of turn; `normals` point out.
+// `inside` marks faces that a cut made.
+struct Solid {
+	loops: [[f64]]
+	normals: [f64]
+	inside: [bool]
+}
+
+// Solids as one list: how many faces, and of each face the number of its corners, 1 if a cut made it, its normal, its corners.
+fn pack(solids: [Solid]) -> [f64] {
+	let out: [f64] = []
+	for s in solids {
+		push(out, f64(len(s.loops)))
+		for f in 0..len(s.loops) {
+			push(out, f64(len(s.loops[f])/3))
+			push(out, s.inside[f] ? 1.0 : 0.0)
+			_corner(out, s.normals[3*f], s.normals[3*f+1], s.normals[3*f+2])
+			for v in s.loops[f] { push(out, v) }
+		}
+	}
+	return out
+}
+
+fn unpack(from: [f64]) -> Solid {
+	let s = Solid { loops: [], normals: [], inside: [] }
+	var at = 1
+	for f in 0..int(from[0]) {
+		let size = 3*int(from[at])
+		_face(s, from[at+5..at+5+size], from[at+2], from[at+3], from[at+4], from[at+1]!=0.0)
+		at += 5+size
+	}
+	return s
+}
+
+fn box(low, high: [f64]) -> Solid {
+	let s = Solid { loops: [], normals: [], inside: [] }
+	for a in 0..3 {
+		let b = (a+1)%3
+		let c = (a+2)%3
+		for side in 0..2 {
+			let loop: [f64] = array(12, 0.0)
+			for k in 0..4 {
+				loop[3*k+a] = side==1 ? high[a] : low[a]
+				loop[3*k+b] = k==1||k==2 ? high[b] : low[b]
+				loop[3*k+c] = k>=2 ? high[c] : low[c]
+			}
+			push(s.loops, loop)
+			for x in 0..3 { push(s.normals, x!=a ? 0.0 : side==1 ? 1.0 : -1.0) }
+			push(s.inside, false)
+		}
+	}
+	return s
+}
+
+fn is_solid(s: Solid) -> bool = len(s.loops)>=4
+
+fn _length(x, y, z: f64) -> f64 = math.sqrt(x*x+y*y+z*z)
+
+// The part of the solid where the normal times the place is at most `d`. The face that closes it is marked `inside`. The result may be
+// no solid any more.
+fn clip(s: Solid, normal: [f64], distance: f64, inside: bool) -> Solid {
+	let length = _length(normal[0], normal[1], normal[2])
+	if length<=0.0 { return s }
+	let per = 1.0/length
+	let nx = normal[0]*per
+	let ny = normal[1]*per
+	let nz = normal[2]*per
+	let d = distance/length
+	var size = 0.0
+	for loop in s.loops {
+		for i in 0..len(loop)/3 { size = max(size, abs(loop[3*i])+abs(loop[3*i+1])+abs(loop[3*i+2])) }
+	}
+	let near = 1e-9*max(1.0, size)
+	let out = Solid { loops: [], normals: [], inside: [] }
+	let rim: [f64] = []
+	var cut = false
+	for f in 0..len(s.loops) {
+		let loop = s.loops[f]
+		let kept: [f64] = []
+		let many = len(loop)/3
+		for i in 0..many {
+			let a = 3*i
+			let b = 3*((i+1)%many)
+			let da = nx*loop[a]+ny*loop[a+1]+nz*loop[a+2]-d
+			let db = nx*loop[b]+ny*loop[b+1]+nz*loop[b+2]-d
+			if da<=near { _corner(kept, loop[a], loop[a+1], loop[a+2]) }
+			if abs(da)<=near { _corner(rim, loop[a], loop[a+1], loop[a+2]) }
+			if da<-near&&db>near||da>near&&db<-near {
+				let t = da/(da-db)
+				let x = loop[a]+(loop[b]-loop[a])*t
+				let y = loop[a+1]+(loop[b+1]-loop[a+1])*t
+				let z = loop[a+2]+(loop[b+2]-loop[a+2])*t
+				_corner(kept, x, y, z)
+				_corner(rim, x, y, z)
+			}
+			cut = cut||da>near
+		}
+		if len(kept)>=9 { _face(out, kept, s.normals[3*f], s.normals[3*f+1], s.normals[3*f+2], s.inside[f]) }
+	}
+	if !cut { return s }
+	let corners = _different(rim, near*16.0)
+	if len(corners)>=9 { _face(out, _around(corners, nx, ny, nz), nx, ny, nz, inside) }
+	return out
+}
+
+fn _corner(out: [f64], x, y, z: f64) {
+	push(out, x)
+	push(out, y)
+	push(out, z)
+}
+
+fn _face(s: Solid, loop: [f64], nx, ny, nz: f64, inside: bool) {
+	push(s.loops, loop)
+	_corner(s.normals, nx, ny, nz)
+	push(s.inside, inside)
+}
+
+fn _different(points: [f64], near: f64) -> [f64] {
+	let out: [f64] = []
+	for i in 0..len(points)/3 {
+		var fresh = true
+		for k in 0..len(out)/3 {
+			fresh = fresh&&_length(points[3*i]-out[3*k], points[3*i+1]-out[3*k+1], points[3*i+2]-out[3*k+2])>near
+		}
+		if fresh { _corner(out, points[3*i], points[3*i+1], points[3*i+2]) }
+	}
+	return out
+}
+
+// Points of a plane in the order of their angle around the middle of all.
+fn _around(points: [f64], nx, ny, nz: f64) -> [f64] {
+	let many = len(points)/3
+	var cx = 0.0
+	var cy = 0.0
+	var cz = 0.0
+	for i in 0..many {
+		cx += points[3*i]
+		cy += points[3*i+1]
+		cz += points[3*i+2]
+	}
+	let per = 1.0/f64(many)
+	cx = cx*per
+	cy = cy*per
+	cz = cz*per
+	// two directions in the plane
+	let flat = abs(nx)<0.9
+	var ux = flat ? ny*0.0-nz*0.0 : ny*0.0-nz
+	var uy = flat ? nz-nx*0.0 : nz*0.0-nx*0.0
+	var uz = flat ? nx*0.0-ny : nx-ny*0.0
+	let length = _length(ux, uy, uz)
+	ux = length>0.0 ? ux*(1.0/length) : 0.0
+	uy = length>0.0 ? uy*(1.0/length) : 0.0
+	uz = length>0.0 ? uz*(1.0/length) : 0.0
+	let vx = ny*uz-nz*uy
+	let vy = nz*ux-nx*uz
+	let vz = nx*uy-ny*ux
+	let angles: [f64] = []
+	for i in 0..many {
+		let x = points[3*i]-cx
+		let y = points[3*i+1]-cy
+		let z = points[3*i+2]-cz
+		push(angles, math.atan2(x*vx+y*vy+z*vz, x*ux+y*uy+z*uz))
+	}
+	let out: [f64] = []
+	let order = range(0, many)
+	sort_by(order, i => angles[i])
+	for i in order { _corner(out, points[3*i], points[3*i+1], points[3*i+2]) }
+	return out
+}
+
+// The solid between the planes of the triangles of a convex mesh; around a mesh with hollows it is its hull.
+fn from_mesh(points: [f32], triangles: [u32]) -> Solid {
+	let low = [1e30, 1e30, 1e30]
+	let high = [-1e30, -1e30, -1e30]
+	for i in 0..len(points)/3 {
+		for a in 0..3 {
+			low[a] = min(low[a], f64(points[3*i+a]))
+			high[a] = max(high[a], f64(points[3*i+a]))
+		}
+	}
+	let empty = Solid { loops: [], normals: [], inside: [] }
+	if low[0]>high[0] { return empty }
+	for a in 0..3 {
+		let pad = (high[a]-low[a])*0.01
+		low[a] = low[a]-pad
+		high[a] = high[a]+pad
+	}
+	let planes: [f64] = []
+	for t in 0..len(triangles)/3 {
+		let corner: [f64] = []
+		for v in triangles[3*t..3*t+3] { _corner(corner, f64(points[3*int(v)]), f64(points[3*int(v)+1]), f64(points[3*int(v)+2])) }
+		let n = _area(corner, 3, 6)
+		let length = _length(n[0], n[1], n[2])
+		if length<1e-12 { continue }
+		let per = 1.0/length
+		let x = n[0]*per
+		let y = n[1]*per
+		let z = n[2]*per
+		let d = x*corner[0]+y*corner[1]+z*corner[2]
+		var known = false
+		for p in 0..len(planes)/4 {
+			known = known||planes[4*p]*x+planes[4*p+1]*y+planes[4*p+2]*z>1.0-1e-6&&abs(planes[4*p+3]-d)<1e-5
+		}
+		if !known {
+			_corner(planes, x, y, z)
+			push(planes, d)
+		}
+	}
+	var s = box(low, high)
+	for p in 0..len(planes)/4 {
+		let less = clip(s, planes[4*p..4*p+3], planes[4*p+3], false)
+		if is_solid(less) { s = less }
+	}
+	return s
+}
+
+// The part of the solid that is nearer to each site than to all others. Of two sites in one place the first gets it.
+fn cells(whole: Solid, sites: [f64]) -> [Solid] {
+	let out: [Solid] = []
+	let many = len(sites)/3
+	for i in 0..many {
+		var s = whole
+		for j in 0..many {
+			if i==j||!is_solid(s) { continue }
+			let x = sites[3*j]-sites[3*i]
+			let y = sites[3*j+1]-sites[3*i+1]
+			let z = sites[3*j+2]-sites[3*i+2]
+			if _length(x, y, z)<1e-12 {
+				if j<i { s = Solid { loops: [], normals: [], inside: [] } }
+				continue
+			}
+			let middle = x*((sites[3*i]+sites[3*j])*0.5)+y*((sites[3*i+1]+sites[3*j+1])*0.5)+z*((sites[3*i+2]+sites[3*j+2])*0.5)
+			s = clip(s, [x, y, z], middle, true)
+		}
+		push(out, is_solid(s) ? s : Solid { loops: [], normals: [], inside: [] })
+	}
+	return out
+}
+
+// Marks the faces of a piece that are not on a face of the whole that it was cut from.
+fn mark_cuts(piece, whole: Solid, near: f64) -> Solid {
+	for f in 0..len(piece.loops) {
+		let x = piece.normals[3*f]
+		let y = piece.normals[3*f+1]
+		let z = piece.normals[3*f+2]
+		let loop = piece.loops[f]
+		var outside = false
+		for w in 0..len(whole.loops) {
+			let face = whole.loops[w]
+			let wx = whole.normals[3*w]
+			let wy = whole.normals[3*w+1]
+			let wz = whole.normals[3*w+2]
+			if len(face)==0||!(wx*x+wy*y+wz*z>1.0-1e-6) { continue }
+			outside = outside||abs(wx*loop[0]+wy*loop[1]+wz*loop[2]-(wx*face[0]+wy*face[1]+wz*face[2]))<near
+		}
+		piece.inside[f] = !outside
+	}
+	return piece
+}
+
+struct Mesh {
+	points, normals, uvs: [f32]
+	outside, inside: [u32]
+}
+
+// Triangles with flat normals. The texture lies on the two axes that a face shows most of, `scale` metres to a turn.
+fn mesh(s: Solid, scale: f64) -> Mesh {
+	let m = Mesh { points: [], normals: [], uvs: [], outside: [], inside: [] }
+	for f in 0..len(s.loops) {
+		let loop = s.loops[f]
+		let many = len(loop)/3
+		if many<3 { continue }
+		let normal = s.normals[3*f..3*f+3]
+		var axis = 0
+		for a in 1..3 {
+			if abs(normal[a])>abs(normal[axis]) { axis = a }
+		}
+		let base = len(m.points)/3
+		for i in 0..many {
+			for a in 0..3 {
+				push(m.points, f32(loop[3*i+a]))
+				push(m.normals, f32(normal[a]))
+			}
+			push(m.uvs, f32(loop[3*i+(axis+1)%3]/scale))
+			push(m.uvs, f32(loop[3*i+(axis+2)%3]/scale))
+		}
+		let triangles = s.inside[f] ? m.inside : m.outside
+		for k in 1..many-1 {
+			let n = _area(loop, 3*k, 3*k+3)
+			let flip = n[0]*normal[0]+n[1]*normal[1]+n[2]*normal[2]<0.0
+			push(triangles, base)
+			push(triangles, base+(flip ? k+1 : k))
+			push(triangles, base+(flip ? k : k+1))
+		}
+	}
+	return m
+}
+
+// The cross product of the ways from the first corner to two others.
+fn _area(loop: [f64], b, c: int) -> [f64] {
+	let bx = loop[b]-loop[0]
+	let by = loop[b+1]-loop[1]
+	let bz = loop[b+2]-loop[2]
+	let cx = loop[c]-loop[0]
+	let cy = loop[c+1]-loop[1]
+	let cz = loop[c+2]-loop[2]
+	return [by*cz-bz*cy, bz*cx-bx*cz, bx*cy-by*cx]
+}
+
+// Cubic metres.
+fn volume(s: Solid) -> f64 {
+	var sum = 0.0
+	for f in 0..len(s.loops) {
+		let p = s.loops[f]
+		for k in 1..len(p)/3-1 {
+			let b = 3*k
+			let c = b+3
+			let part = (p[0]*(p[b+1]*p[c+2]-p[b+2]*p[c+1])+p[1]*(p[b+2]*p[c]-p[b]*p[c+2])+p[2]*(p[b]*p[c+1]-p[b+1]*p[c]))/6.0
+			let n = _area(p, b, c)
+			sum += n[0]*s.normals[3*f]+n[1]*s.normals[3*f+1]+n[2]*s.normals[3*f+2]>=0.0 ? part : -part
+		}
+	}
+	return sum
+}
+
+test "pieces fill the whole" {
+	let whole = box([0.0, 0.0, 0.0], [2.0, 1.0, 1.0])
+	let places = sites(7, 8, 5, [], 0)
+	assert sound(8, [256, 128, 128], places)
+	let shares = Split { labels: map(range(0, 512), i => 0), cells: map(range(0, 40), i => 0), contacts: map(range(0, 25), i => 0) }
+	split(8, [256, 128, 128], places, shares)
+	var samples: long = 0
+	for i in 0..5 { samples += shares.cells[CELL*i] }
+	assert samples==512
+	let at: [f64] = []
+	for i in 0..5 { _corner(at, f64(places[4*i])/128.0, f64(places[4*i+1])/256.0, f64(places[4*i+2])/256.0) }
+	var sum = 0.0
+	for piece in cells(whole, at) { sum += volume(piece) }
+	assert abs(sum-2.0)<1e-9
+}

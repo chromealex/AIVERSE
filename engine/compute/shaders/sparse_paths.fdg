@@ -1,4 +1,4 @@
-// Straight lines through a volume of bricks and paths that turn at any angle there (engine/nav/SparseVolumeAnyAngle.h). A distance is
+// Straight lines through a volume of bricks and paths that turn at any angle there (engine/fledge/SpaceWays.h). A distance is
 // 10 for one cell, rounded down.
 use brick_volume
 use heap

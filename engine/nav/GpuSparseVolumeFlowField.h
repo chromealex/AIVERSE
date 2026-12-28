@@ -4,14 +4,155 @@
 #include "engine/compute/shaders/generated/graph_field.h"
 #include "engine/spatial/GpuComputeKernel.h"
 #include "GpuGridNavigation.h"
-#include "SparseVolumeFlowField.h"
+#include "SparseNavVolume.h"
+#include <algorithm>
 #include <array>
+#include <cstdlib>
+#include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
 namespace nemi::nav {
 
-// GPU twin of SparseVolumeFlowField.h (NAV stage 3b), bit-identical, one shader body for Vulkan / GLES / Metal.
+inline constexpr uint32_t kSparseFlowInfinity = 0xffffffffu;
+inline constexpr uint32_t kSparseFlowLink = 26, kSparseFlowNone = 0xffffffffu;
+
+struct SparseFlowStep { int8_t dx = 0, dy = 0, dz = 0; uint8_t cost = 0; };
+inline constexpr std::array<SparseFlowStep, 26> kSparseFlowSteps = [] {
+    std::array<SparseFlowStep, 26> s{};
+    int k = 0;
+    for (int dz = -1; dz <= 1; ++dz) for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) {
+        if (!dx && !dy && !dz) continue;
+        const int axes = (dx != 0) + (dy != 0) + (dz != 0);
+        s[std::size_t(k++)] = {int8_t(dx), int8_t(dy), int8_t(dz), uint8_t(axes == 1 ? 10 : axes == 2 ? 14 : 17)};
+    }
+    return s;
+}();
+
+// Where a field may go. For spaceField: SpaceArea with `near` = brickRadius, or with the route and the width of the corridor.
+struct SparseFlowRegion {
+    bool useCorridor = false;
+    std::vector<NavVoxel> corridor;   // sorted, unique brick keys (useCorridor)
+    int32_t brickRadius = -1;         // >= 0: Chebyshev brick distance from a goal brick
+    uint32_t maxBricks = 65536;       // stored-brick cap
+    bool bounded() const { return useCorridor || brickRadius >= 0; }
+};
+
+namespace sparse_flow_detail {
+inline bool brickOverlapsBounds(const SparseNavVolume& vol, NavVoxel key) {
+    for (int a = 0; a < 3; ++a) {
+        const int64_t b0 = int64_t(key[std::size_t(a)]) * kNavBrick, b1 = b0 + kNavBrick;
+        if (b1 <= vol.lo[std::size_t(a)] || b0 >= vol.hi[std::size_t(a)]) return false;
+    }
+    return true;
+}
+inline int32_t brickChebyshev(NavVoxel a, NavVoxel b) {
+    return std::max({std::abs(a[0] - b[0]), std::abs(a[1] - b[1]), std::abs(a[2] - b[2])});
+}
+inline bool regionAllows(const SparseNavVolume& vol, const SparseFlowRegion& r, const std::vector<NavVoxel>& goalBricks, NavVoxel key) {
+    if (!brickOverlapsBounds(vol, key)) return false;
+    if (r.useCorridor && !std::binary_search(r.corridor.begin(), r.corridor.end(), key)) return false;
+    if (r.brickRadius >= 0) {
+        bool near = false;
+        for (const auto& g : goalBricks) if (brickChebyshev(g, key) <= r.brickRadius) { near = true; break; }
+        if (!near) return false;
+    }
+    return true;
+}
+// Solid mask of one brick (bit set = solid), out-of-bounds voxels included.
+inline std::array<uint32_t, kNavBrickMaskWords> brickMask(const SparseNavVolume& vol, NavVoxel key) {
+    std::array<uint32_t, kNavBrickMaskWords> m{};
+    const int64_t b = vol.findBrick(key);
+    const NavBrickState s = b < 0 ? (vol.backgroundSolid ? NavBrickState::Solid : NavBrickState::Free) : vol.states[std::size_t(b)];
+    if (s == NavBrickState::Solid) m.fill(0xffffffffu);
+    else if (s == NavBrickState::Mixed) for (uint32_t w = 0; w < kNavBrickMaskWords; ++w) m[w] = vol.masks[vol.maskOffset[std::size_t(b)] + w];
+    bool fullyInside = true;
+    for (int a = 0; a < 3; ++a) {
+        const int64_t b0 = int64_t(key[std::size_t(a)]) * kNavBrick;
+        if (b0 < vol.lo[std::size_t(a)] || b0 + kNavBrick > vol.hi[std::size_t(a)]) fullyInside = false;
+    }
+    if (!fullyInside)
+        for (uint32_t l = 0; l < kNavBrickVoxels; ++l) if (!vol.inside(navVoxelOf(key, l))) m[l >> 5] |= 1u << (l & 31u);
+    return m;
+}
+inline std::vector<NavVoxel> goalBricksOf(const SparseNavVolume& vol, std::span<const NavVoxel> goals) {
+    std::vector<NavVoxel> b;
+    for (const auto& g : goals) if (vol.inside(g)) b.push_back(navBrickOf(g));
+    std::sort(b.begin(), b.end());
+    b.erase(std::unique(b.begin(), b.end()), b.end());
+    return b;
+}
+inline int64_t floorDiv(int64_t a, int64_t b) { const int64_t q = a / b; return (a % b != 0 && ((a < 0) != (b < 0))) ? q - 1 : q; }
+} // namespace sparse_flow_detail
+
+// Corridor of bricks along a route of voxels (consecutive points joined by a brick-space line), widened by `widen`
+// bricks (Chebyshev). Sorted and unique, ready for SparseFlowRegion::corridor.
+inline std::vector<NavVoxel> sparseFlowCorridor(std::span<const NavVoxel> route, int32_t widen) {
+    std::vector<NavVoxel> line;
+    for (std::size_t i = 0; i < route.size(); ++i) {
+        const NavVoxel b = navBrickOf(route[i]);
+        if (i == 0) { line.push_back(b); continue; }
+        const NavVoxel a = navBrickOf(route[i - 1]);
+        const int64_t n = sparse_flow_detail::brickChebyshev(a, b);
+        for (int64_t s = 1; s <= n; ++s) {
+            NavVoxel p{};
+            for (int ax = 0; ax < 3; ++ax) {
+                const int64_t d = int64_t(b[std::size_t(ax)]) - a[std::size_t(ax)];
+                p[std::size_t(ax)] = int32_t(a[std::size_t(ax)] + sparse_flow_detail::floorDiv(2 * d * s + n, 2 * n));
+            }
+            line.push_back(p);
+        }
+    }
+    std::sort(line.begin(), line.end());
+    line.erase(std::unique(line.begin(), line.end()), line.end());
+    if (widen <= 0) return line;
+    std::vector<NavVoxel> out;
+    out.reserve(line.size() * std::size_t(2 * widen + 1) * std::size_t(2 * widen + 1));
+    for (const auto& b : line)
+        for (int32_t z = -widen; z <= widen; ++z) for (int32_t y = -widen; y <= widen; ++y) for (int32_t x = -widen; x <= widen; ++x)
+            out.push_back({b[0] + x, b[1] + y, b[2] + z});
+    std::sort(out.begin(), out.end());
+    out.erase(std::unique(out.begin(), out.end()), out.end());
+    return out;
+}
+
+// Every brick a field with this region may touch that is not entirely solid, sorted (the slots of the GPU twin).
+// nullopt when the region is unbounded or holds more than region.maxBricks such bricks.
+inline std::optional<std::vector<NavVoxel>> sparseFlowCandidateBricks(const SparseNavVolume& vol, std::span<const NavVoxel> goals,
+                                                                     const SparseFlowRegion& region) {
+    using namespace sparse_flow_detail;
+    if (!region.bounded()) return std::nullopt;
+    const auto gb = goalBricksOf(vol, goals);
+    std::vector<NavVoxel> cand;
+    auto consider = [&](NavVoxel k) {
+        if (regionAllows(vol, region, gb, k) && vol.brickState(k) != NavBrickState::Solid) cand.push_back(k);
+    };
+    if (region.useCorridor) {
+        for (const auto& k : region.corridor) consider(k);
+    } else {
+        const NavVoxel blo = navBrickOf(vol.lo), bhi = navBrickOf({vol.hi[0] - 1, vol.hi[1] - 1, vol.hi[2] - 1});
+        for (const auto& g : gb) {
+            NavVoxel a{}, b{};
+            uint64_t n = 1;
+            for (int ax = 0; ax < 3; ++ax) {
+                a[std::size_t(ax)] = std::max(blo[std::size_t(ax)], g[std::size_t(ax)] - region.brickRadius);
+                b[std::size_t(ax)] = std::min(bhi[std::size_t(ax)], g[std::size_t(ax)] + region.brickRadius);
+                if (b[std::size_t(ax)] < a[std::size_t(ax)]) n = 0;
+                else n *= uint64_t(b[std::size_t(ax)] - a[std::size_t(ax)] + 1);
+            }
+            if (n > (uint64_t(1) << 24)) return std::nullopt;
+            if (!n) continue;
+            for (int32_t x = a[0]; x <= b[0]; ++x) for (int32_t y = a[1]; y <= b[1]; ++y) for (int32_t z = a[2]; z <= b[2]; ++z) consider({x, y, z});
+        }
+        std::sort(cand.begin(), cand.end());
+        cand.erase(std::unique(cand.begin(), cand.end()), cand.end());
+    }
+    if (cand.size() > region.maxBricks) return std::nullopt;
+    return cand;
+}
+
+// GPU twin of spaceField (engine/fledge/SpaceWays.h) (NAV stage 3b), bit-identical, one shader body for Vulkan / GLES / Metal.
 //  - Slots: the candidate bricks of the region (sparseFlowCandidateBricks: every allowed brick that is not entirely
 //    solid, sorted). Voxel thread i = slot * 512 + local; the global voxel index has the same form on the CPU side
 //    of the comparison (gpuSparseFlowIndex). Voxels of other bricks are solid, as on the CPU (region = wall).
@@ -44,7 +185,7 @@ inline uint32_t gpuSparseFlowIndex(const SparseNavVolume& vol, const std::vector
     if (it == slots.end() || *it != k || vol.solid(v)) return kSparseFlowInfinity;
     return uint32_t(it - slots.begin()) * kNavBrickVoxels + navLocalIndex(v);
 }
-inline std::vector<uint32_t> gpuSparseFlowWords(const SparseNavVolume& vol, const std::vector<NavVoxel>& slots, const SparseFlowLinks& links = {}) {
+inline std::vector<uint32_t> gpuSparseFlowWords(const SparseNavVolume& vol, const std::vector<NavVoxel>& slots, const SparseLinks& links = {}) {
     const uint32_t S = uint32_t(slots.size());
     const bool lk = links.active() && links.links->nodes() == links.voxels.size();
     const uint32_t E = lk ? uint32_t(links.links->edgeCount()) : 0u;

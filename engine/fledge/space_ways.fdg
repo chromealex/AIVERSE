@@ -1,0 +1,170 @@
+// Ways through spaces of three dimensions for C++, with the package `navigation`. A space comes as rows of numbers.
+use navigation/volume
+use navigation/volume_field
+use navigation/volume_regions
+
+// Which way to look for.
+const CHEAPEST = 0
+const FREE = 1 // turns at any angle
+const LAZY = 2 // the same, looking for obstacles less often
+const REGIONS = 3 // fast in a large space, a little dearer
+const REGIONS_EXACT = 4
+
+// `size`: the cells along x, y and z, then whether cells of bricks that are not named are blocked. `bricks`: x, y and z of each
+// named brick, `blocked`: 16 words for each, bit x+8*y+64*z. `links`: ten numbers each: both cells, cost, both ways, open, 0.
+fn _space(size, bricks: [int], blocked: [u32], links: [long]) -> volume.Space? {
+	let s = volume.space(size[0], size[1], size[2], size[3]!=0)?
+	let usual = s.filled ? 0xFFFFFFFF : 0
+	for b in 0..len(bricks)/3 {
+		for i in 0..512 {
+			if blocked[b*16+i/32]==usual { continue }
+			let bit = blocked[b*16+i/32]>>(i%32)&1
+			if (bit!=0)==s.filled { continue }
+			let c = volume.cell(bricks[b*3]*8+i%8, bricks[b*3+1]*8+i/8%8, bricks[b*3+2]*8+i/64)
+			if volume.inside(s, c) { volume.set(s, c, bit!=0) }
+		}
+	}
+	for i in 0..len(links)/10 {
+		let l = volume.Link { from: _cell(links, i*10), to: _cell(links, i*10+3), cost: links[i*10+6], both_ways: links[i*10+7]!=0 }
+		let n = volume.link(s, l)?
+		s.open[n] = links[i*10+8]!=0
+	}
+	return s
+}
+
+fn _cell(row: [long], at: int) -> volume.Cell {
+	return volume.cell(int(row[at]), int(row[at+1]), int(row[at+2]))
+}
+
+fn _goal(row: [int], at: int) -> volume.Cell {
+	return volume.cell(row[at], row[at+1], row[at+2])
+}
+
+fn _way(s: volume.Space, r: volume_regions.Regions, kind: int, start, goal: volume.Cell, most: int) -> volume.Path? {
+	if kind==CHEAPEST { return volume.path(s, start, goal, most) }
+	if kind==FREE||kind==LAZY { return volume.free_path(s, start, goal, most, kind==LAZY) }
+	return volume_regions.path(r, start, goal, most, kind==REGIONS_EXACT)
+}
+
+// For each six numbers of `ends` (start and goal) the cost, whether the goal is reached, how many cells were looked at, how many are
+// on the way, then for each of these x, y, z and the link that leads to it or -1. Without a way -1, 0, 0 and 0. Empty if the space is
+// not valid.
+fn ways(kind: int, size, bricks: [int], blocked: [u32], links: [long], ends: [int], most: int) -> [long] {
+	let out: [long] = []
+	if let s = _space(size, bricks, blocked, links) {
+		let r = volume_regions.regions(s)
+		for i in 0..len(ends)/6 {
+			if let p = _way(s, r, kind, _goal(ends, i*6), _goal(ends, i*6+3), most) {
+				push(out, p.cost)
+				push(out, p.reached ? 1 : 0)
+				push(out, p.looked)
+				push(out, len(p.cells))
+				for j in 0..len(p.cells) {
+					push(out, p.cells[j].x)
+					push(out, p.cells[j].y)
+					push(out, p.cells[j].z)
+					push(out, p.links[j])
+				}
+			} else {
+				push(out, -1)
+				for _ in 0..3 { push(out, 0) }
+			}
+		}
+	}
+	return out
+}
+
+// Costs to the nearest goal for `cells`: five numbers for each: the cost, the next cell and the link that leads there or -1; all -1
+// where there is no way, and no next cell at a goal. `area`: bricks from a goal or -1, bricks beside `line`, how many bricks at most.
+// Empty if the space is not valid or the field needs more bricks.
+fn field(size, bricks: [int], blocked: [u32], links: [long], goals, area, line, cells: [int]) -> [long] {
+	let out: [long] = []
+	if let s = _space(size, bricks, blocked, links) {
+		let within = volume_field.Area { near: area[0], along: map(range(0, len(line)/3), i => _goal(line, i*3)), wide: area[1], most: area[2] }
+		if let f = volume_field.field(s, map(range(0, len(goals)/3), i => _goal(goals, i*3)), within) {
+			for i in 0..len(cells)/3 {
+				let c = _goal(cells, i*3)
+				push(out, volume_field.cost(f, c)??-1)
+				let to = volume_field.next(f, c)??volume_field.Next { cell: volume.cell(-1, -1, -1), link: -1 }
+				push(out, to.cell.x)
+				push(out, to.cell.y)
+				push(out, to.cell.z)
+				push(out, to.link)
+			}
+		}
+	}
+	return out
+}
+
+// Leaves out cells of a way that are not needed to see from one to the next, at most `most` ahead. `way`: x, y, z and the link that
+// leads to the cell or -1. The result looks the same.
+fn pull(size, bricks: [int], blocked: [u32], links: [long], way: [int], most: int) -> [int] {
+	let out: [int] = []
+	if len(way)<4 { return out }
+	if let s = _space(size, bricks, blocked, links) {
+		let n = len(way)/4
+		let p = volume.Path { cells: map(range(0, n), i => _goal(way, i*4)), links: map(range(0, n), i => way[i*4+3]), cost: 0, reached: true, looked: 0 }
+		let q = volume.pull(s, p, most)
+		for i in 0..len(q.cells) {
+			push(out, q.cells[i].x)
+			push(out, q.cells[i].y)
+			push(out, q.cells[i].z)
+			push(out, q.links[i])
+		}
+	}
+	return out
+}
+
+// For each six numbers of `lines` (two cells) whether one sees the other.
+fn sight(size, bricks: [int], blocked: [u32], lines: [int]) -> [int] {
+	if let s = _space(size, bricks, blocked, []) {
+		return map(range(0, len(lines)/6), i => int(volume.sight(s, _goal(lines, i*6), _goal(lines, i*6+3))))
+	}
+	return []
+}
+
+// What the search by regions knows of each brick that has something in or beside it, for the kernel that searches on the GPU, sorted
+// by x, y and z: these three, whether the brick is free, how many doors, how many steps out; the doors (x+8*y+64*z); for each door
+// and the end its first step; for each step the cell it leads to and its cost; the costs from door to door, 4294967295 for no way.
+// Empty if the space is not valid.
+fn rooms(size, bricks: [int], blocked: [u32], links: [long]) -> [long] {
+	let out: [long] = []
+	if let s = _space(size, bricks, blocked, links) {
+		let near: {long: bool} = {}
+		for key in keys(s._bricks) {
+			let b = volume._cell(key)
+			for i in 0..27 {
+				let n = volume.cell(b.x+i%3-1, b.y+i/3%3-1, b.z+i/9-1)
+				if n.x>=0&&n.y>=0&&n.z>=0 { near[volume._key(n)] = true }
+			}
+		}
+		for l in s.links {
+			for c in [l.from, l.to] { near[volume._brick(c)] = true }
+		}
+		let r = volume_regions.regions(s)
+		let order = keys(near)
+		sort(order)
+		for key in order {
+			let b = volume._cell(key)
+			if volume_regions._kind(s, b)!=volume_regions._Kind.Blocked { _room(out, b, volume_regions._region(r, b)) }
+		}
+	}
+	return out
+}
+
+fn _room(out: [long], b: volume.Cell, g: volume_regions._Region) {
+	for x in [b.x, b.y, b.z, int(g.free), len(g.doors), len(g.outs)] { push(out, x) }
+	for door in g.doors { push(out, door) }
+	for i in 0..len(g.doors)+1 { push(out, g.first[i]) }
+	for o in g.outs {
+		for x in [o.to.x, o.to.y, o.to.z] { push(out, x) }
+		push(out, o.cost)
+	}
+	if !g.free {
+		for cost in g.costs { push(out, cost) }
+		return
+	}
+	for from in g.doors {
+		for to in g.doors { push(out, volume._open_cost(volume_regions._in(b, from), volume_regions._in(b, to))) }
+	}
+}

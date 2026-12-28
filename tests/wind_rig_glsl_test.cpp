@@ -29,7 +29,7 @@ out vec3 v_out;
 void main() {
   vec4 p = vec4(a_pos, 1.0); vec3 n = a_nrm;
   {
-  vec2 sg_uv = vec2(0.0);
+  vec2 sg_uv = vec2(0.0), sg_uv0 = vec2(0.0); vec4 sg_anim = I.anim;
   vec3 sg_object=p.xyz, sg_world=(I.model*p).xyz;
   vec3 sg_c0=I.model[0].xyz,sg_c1=I.model[1].xyz,sg_c2=I.model[2].xyz;
   vec3 sg_normal=mat3(cross(sg_c1,sg_c2),cross(sg_c2,sg_c0),cross(sg_c0,sg_c1))*n;
