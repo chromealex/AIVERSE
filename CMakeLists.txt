@@ -1467,9 +1467,11 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
 endif()
 
 # VOCE speech synthesis (presentation only): text -> phonemes -> prosody -> closed-form harmonic + noise renderer.
-add_library(nemi_speech STATIC engine/audio/speech/SpeechText.cpp engine/audio/speech/SpeechRender.cpp engine/audio/speech/SpeechIpa.cpp)
-target_include_directories(nemi_speech PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_compile_features(nemi_speech PUBLIC cxx_std_20)
+# The code is Fledge (engine/fledge/Speech.cpp).
+add_library(nemi_speech INTERFACE)
+target_include_directories(nemi_speech INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_features(nemi_speech INTERFACE cxx_std_20)
+target_link_libraries(nemi_speech INTERFACE nemi_fledge)
 target_link_libraries(nemi_audio PUBLIC nemi_speech)
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_speech_tests tests/speech/speech_test.cpp)
@@ -1645,14 +1647,14 @@ add_library(nemi_models STATIC
     engine/render/GlobalGeometryPool.cpp
     engine/render/PictureStones.cpp   # stones of a ground picture: finder and places
     engine/render/ModelFiles.cpp   # readers in Fledge: OBJ, PLY, STL, 3DS
-    engine/render/ModelGltf.cpp
+    engine/render/GltfDress.cpp
     engine/render/Animation.cpp
     engine/render/neural/NeuralSurface.cpp
     engine/render/TextureGen.cpp)
 # STRATA hashes the imported normal bits. Fused dot products on ARM used
 # to invalidate an otherwise identical glTF archive cooked on x86 or Wasm.
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
-    set_property(SOURCE engine/render/ModelGltf.cpp APPEND PROPERTY COMPILE_OPTIONS "-ffp-contract=off")
+    set_property(SOURCE engine/render/GltfDress.cpp APPEND PROPERTY COMPILE_OPTIONS "-ffp-contract=off")
 endif()
 option(NEMI_BLP "Runtime BLP1/BLP2 image decoding" ON)
 if(NOT NEMI_BLP)
@@ -1726,6 +1728,7 @@ add_library(nemi_macro STATIC engine/render/Macro.cpp engine/render/MacroNormal.
 add_library(NEMI::macro ALIAS nemi_macro)
 target_include_directories(nemi_macro PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(nemi_macro PUBLIC cxx_std_20)
+target_link_libraries(nemi_macro PUBLIC nemi_fledge)
 # The glTF CPU importer may bake a normal-derived relief chart before upload.
 # The portable MACRO library has no dependency on nemi_models.
 target_link_libraries(nemi_models PRIVATE nemi_macro)
@@ -3503,7 +3506,7 @@ if(NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS)
         target_link_libraries(nemi_vorbisenc PUBLIC m)
     endif()
     add_library(nemi_audiopack STATIC tools/audiopack/AudioPack.cpp)
-    target_link_libraries(nemi_audiopack PUBLIC nemi_audio nemi_vorbisenc)
+    target_link_libraries(nemi_audiopack PUBLIC nemi_audio nemi_vorbisenc PRIVATE nemi_editor_fledge)
     add_executable(nemi_audiopack_tool tools/audiopack/main.cpp)
     set_target_properties(nemi_audiopack_tool PROPERTIES OUTPUT_NAME nemi_audiopack)
     target_link_libraries(nemi_audiopack_tool PRIVATE nemi_audiopack)
@@ -3514,7 +3517,7 @@ endif()
 # Game-only source exports omit host tools, including tools/migrate.
 if(NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS OR TARGET nemi_editor_core)
     add_library(nemi_project_migrate STATIC tools/migrate/ProjectMigrate.cpp)
-    target_link_libraries(nemi_project_migrate PUBLIC nemi_engine)
+    target_link_libraries(nemi_project_migrate PUBLIC nemi_engine PRIVATE nemi_editor_fledge)
     target_compile_features(nemi_project_migrate PUBLIC cxx_std_20)
 endif()
 
@@ -3522,7 +3525,7 @@ if(NEMI_BUILD_TOOLS)
     add_executable(nemibuild tools/nemibuild/main.cpp tools/nemibuild/FileRules.cpp tools/nemibuild/Plugins.cpp)
     target_sources(nemibuild PRIVATE tools/nemibuild/TextureCompress.cpp)   # agent-unity-materials: ASTC packaging
     target_sources(nemibuild PRIVATE tools/nemibuild/Toolchains.cpp tools/nemibuild/ToolchainInstall.cpp)   # toolchains agent
-    target_link_libraries(nemibuild PRIVATE nemi_engine nemi_pack_writer nemi_audiopack nemi_plugins nemi_project_migrate)
+    target_link_libraries(nemibuild PRIVATE nemi_engine nemi_pack_writer nemi_audiopack nemi_plugins nemi_project_migrate nemi_editor_fledge)
     set_property(SOURCE tools/nemibuild/main.cpp APPEND PROPERTY COMPILE_DEFINITIONS "NEMI_ENGINE_VERSION=\"${PROJECT_VERSION}\"")
     add_executable(assetpipe tools/assetpipe/main.cpp)
     target_link_libraries(assetpipe PRIVATE nemi_pack_writer)
@@ -4504,6 +4507,7 @@ if(NEMI_BUILD_TESTS)
     add_executable(nemi_graphcheck tools/importers/unity_materials/graphcheck.cpp)
     target_link_libraries(nemi_graphcheck PRIVATE nemi_shader_graph)
     target_sources(nemi_tests PRIVATE tools/nemibuild/TextureCompress.cpp)
+    target_link_libraries(nemi_tests PRIVATE nemi_editor_fledge)
     if(Python3_Interpreter_FOUND)
         add_test(NAME unity_materials COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/importers/unity_materials/test_materials.py)
         set_tests_properties(unity_materials PROPERTIES ENVIRONMENT "NEMI_GRAPHCHECK=$<TARGET_FILE:nemi_graphcheck>")
@@ -6206,7 +6210,7 @@ endif()
 if(NEMI_ENABLE_PHYSICS AND NOT EMSCRIPTEN)
     add_library(nemi_place STATIC apps/place/PlaceProtocol.cpp apps/place/PlaceServer.cpp apps/place/PlaceClient.cpp apps/place/PlacePredict.cpp apps/place/PlaceSim.cpp
                 apps/place/PlaceAdmission.cpp apps/place/PlaceLink.cpp)
-    target_link_libraries(nemi_place PUBLIC nemi_net_replica NEMI::physics)
+    target_link_libraries(nemi_place PUBLIC nemi_net_replica NEMI::physics PRIVATE nemi_fledge)
     target_include_directories(nemi_place PUBLIC ${PROJECT_SOURCE_DIR})
 
     # Explicit native performance-acceptance mode for Debug test builds:
@@ -6357,7 +6361,7 @@ add_subdirectory(engine/fluid)
 # Offline surface proxies (host tool) reuse the model format, PNG encoder and ordinary rendering paths.
 if(TARGET nemi_modeling)
     add_library(nemi_surface_proxy STATIC tools/modeling/SurfaceProxy.cpp)
-    target_link_libraries(nemi_surface_proxy PUBLIC nemi_modeling PRIVATE nemi_branding)
+    target_link_libraries(nemi_surface_proxy PUBLIC nemi_modeling PRIVATE nemi_branding nemi_editor_fledge)
 endif()
 if(TARGET nemi_editor_core)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/SurfaceProxyOps.cpp)
@@ -6402,8 +6406,7 @@ if(NEMI_BUILD_TESTS AND TARGET nemi_editor_core)
 endif()
 if(NEMI_BUILD_STRATA)
     add_library(nemi_strata_builder STATIC
-        engine/render/StrataBuilder.cpp
-        engine/render/StrataSeamTopology.cpp)
+        engine/render/StrataBuilder.cpp)
     target_link_libraries(nemi_strata_builder PUBLIC nemi_fledge)
     target_include_directories(nemi_strata_builder PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
     add_library(nemi_strata_model_adapter STATIC
@@ -8961,12 +8964,12 @@ endif()
 
 if(TARGET nemi_modeling)
     add_library(nemi_photo_foliage STATIC tools/terrain/PhotoFoliage.cpp)
-    target_link_libraries(nemi_photo_foliage PRIVATE nemi_modeling nemi_branding)
+    target_link_libraries(nemi_photo_foliage PRIVATE nemi_modeling nemi_branding nemi_editor_fledge)
     if(TARGET nemi_atlas_builder)
         target_link_libraries(nemi_photo_foliage PRIVATE nemi_atlas_builder)
     else()
         target_sources(nemi_photo_foliage PRIVATE tools/atlas/AtlasMesh.cpp)
-        target_link_libraries(nemi_photo_foliage PRIVATE nemi_atlas nemi_editor_fledge)
+        target_link_libraries(nemi_photo_foliage PRIVATE nemi_atlas)
     endif()
     if(TARGET nemi_editor_core)
         target_sources(nemi_editor_core PRIVATE apps/editor/core/PhotoFoliageOps.cpp)

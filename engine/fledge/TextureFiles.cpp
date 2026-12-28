@@ -84,6 +84,7 @@ bool decodeBlocksSlice(const CompressedImage& in, int level, int imageIndex, std
         rgba.assign(one.begin(), one.end());
         return true;
     }
+    if (isAstc(in.format)) return false;   // `rgba` stays as it is: decodeImage tells by it that only the GPU reads this
     return decodePicture(in.format, one, w, h, in.format == BlockFormat::BC1 && (in.vkFormat == 131 || in.vkFormat == 132), rgba);
 }
 

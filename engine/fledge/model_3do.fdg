@@ -286,7 +286,7 @@ fn _piece(r: _Reader, at: long, parent: int) -> int! {
 	let materials = keys(by_material)
 	sort(materials)
 	if len(materials)>0 {
-		let mesh = model_draft.Mesh { name: node.name, parts: [], joints: [] }
+		let mesh = model_draft.mesh(node.name)
 		for m in materials {
 			let first_index = len(d.indices)
 			let first_vertex = len(d.vertices)

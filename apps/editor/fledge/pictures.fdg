@@ -14,6 +14,52 @@ value struct Color {
 fn byte(v: f32) -> int = int(math.roundf(min(max(v, 0.0), 1.0)*255.0))
 fn _part(v: int) -> f32 = f32(v)/255.0
 
+// ---- pictures of ground
+
+// Another size: the mean of the pixels under each new one, or only the first of them.
+fn averaged(from: Picture, w, h: int, mean: bool) -> [u8] {
+	let out: [u8] = array(w*h*4, 0)
+	for y in 0..h {
+		let y0 = int(long(y)*from.h/h)
+		let y1 = mean ? max(y0+1, int(long(y+1)*from.h/h)) : y0+1
+		for x in 0..w {
+			let x0 = int(long(x)*from.w/w)
+			let x1 = mean ? max(x0+1, int(long(x+1)*from.w/w)) : x0+1
+			let count = long((y1-y0)*(x1-x0))
+			for c in 0..4 {
+				var sum: long = 0
+				for j in y0..y1 {
+					for i in x0..x1 { sum += int(from.px[(j*from.w+i)*4+c]) }
+				}
+				out[(y*w+x)*4+c] = int((sum+count/2)/count)
+			}
+		}
+	}
+	return out
+}
+
+fn _slope(p: Picture, x, y, channel: int) -> f64 {
+	let at = ((y+p.h)%p.h*p.w+(x+p.w)%p.w)*4
+	return (f64(int(p.px[at+channel]))-127.5)/max(f64(int(p.px[at+2]))-127.5, 6.0)
+}
+
+// Normal maps come with green up or down the rows. Only one of the two is the slope of a surface, the one with the smaller curl:
+// that one is left in the picture.
+fn green_down(p: Picture) {
+	var same: f64 = 0.0
+	var turned: f64 = 0.0
+	for y in 0..p.h {
+		for x in 0..p.w {
+			let a = (_slope(p, x, y+1, 0)-_slope(p, x, y-1, 0))*f64(p.h)
+			let b = (_slope(p, x+1, y, 1)-_slope(p, x-1, y, 1))*f64(p.w)
+			same += (a-b)*(a-b)
+			turned += (a+b)*(a+b)
+		}
+	}
+	if turned>=same { return }
+	for i in 0..p.w*p.h { p.px[i*4+1] = 255-int(p.px[i*4+1]) }
+}
+
 // ---- size
 
 value struct _Weight {

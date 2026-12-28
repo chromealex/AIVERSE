@@ -14,6 +14,7 @@ Code: `audio`, `voice`, `video`, `net`, `platform`, `xr`. Rules: [Fledge in the 
 | WebSocket and HTTP/1.1: handshake, frames, heads, bodies in chunks, addresses | `engine/fledge/net_web.fdg` | C++ of `engine/net/WebSocket.cpp`, `PlainHttp.cpp`, but for sockets and time limits |
 | Messages of a match: layouts, limits, what is refused | `engine/fledge/net_message.fdg` | `engine/net/Protocol.cpp`, `BattleProtocol.cpp` |
 | Sounds of blows, scraping and rolling: vibrations of a shape, materials, the force, the resonators | `engine/fledge/contact_modes.fdg`, `contact_sound.fdg` | `engine/audio/contact/ModalShape.cpp` and C++ of `ContactSound.cpp`, but for JSON |
+| Speech from text: numbers, stress and sounds in Russian and English, melody, letters of the IPA, shapes of the mouth, the voice | `engine/fledge/speech_words.fdg`, `speech_plan.fdg`, `speech_ipa.fdg`, `speech_voice.fdg` | `engine/audio/speech/SpeechText.cpp`, `SpeechIpa.cpp`, `SpeechRender.cpp` |
 
 ## Measurements and differences
 
@@ -48,3 +49,8 @@ Code: `audio`, `voice`, `video`, `net`, `platform`, `xr`. Rules: [Fledge in the 
   quieter (0 to 3 % for a blow on a ball, up to 80 % for the very quiet friction of a small capsule).
 - `GPU-TWIN: exempt` for contact: every sample of a resonator needs the one before; an analysis runs once for each shape when it is loaded.
 - Reading "contact" of audio.json stays C++ (`ContactSound.cpp`) until JSON is Fledge, and so does `PhysicsSound.cpp`, which asks the physics.
+- Speech: the same sounds, times and samples to the bit with the same C library. A line takes 1.1 times as long to plan as in the C++, the
+  table of the voice 0.96 times, the samples 1.02 times.
+- Speech: a value in brackets such as `[rate 1.2]` is a decimal number; `inf`, `nan` and hexadecimal numbers are passed over now.
+- `SIMD: exempt` for speech: the harmonics call the `sin` of the C library, whose results a vector version would change, as before. The GPU
+  twin (`GpuSpeechRender.h`) is the fast way.

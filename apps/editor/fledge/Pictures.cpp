@@ -66,6 +66,32 @@ void drawLetters(Canvas to, int x, int y, std::string_view text, Paint paint, in
     nemi_editor_fdg_picture_letters(items(to.px), to.w, to.h, x, y, given(text), value(paint), scale);
 }
 
+std::vector<uint8_t> averagedPicture(Pixels from, int w, int h, bool mean) {
+    const EditorMemory memory;
+    return copiedAs<uint8_t>(nemi_editor_fdg_picture_averaged(items(from.px), from.w, from.h, w, h, mean));
+}
+
+void turnGreenDown(Canvas normals) {
+    const EditorMemory memory;
+    nemi_editor_fdg_picture_green_down(items(normals.px), normals.w, normals.h);
+}
+
+std::vector<uint8_t> markPicture(int size) {
+    const EditorMemory memory;
+    return copiedAs<uint8_t>(nemi_editor_fdg_icon_mark(size));
+}
+
+std::vector<uint8_t> pagePicture(int size) {
+    const EditorMemory memory;
+    return copiedAs<uint8_t>(nemi_editor_fdg_icon_page(size));
+}
+
+std::vector<uint8_t> haloPicture(std::span<const uint8_t> art, int size, int step) {
+    const EditorMemory memory;
+    if (size <= 0 || art.size() < size_t(size) * size_t(size) * 4) return {};
+    return copiedAs<uint8_t>(nemi_editor_fdg_icon_halo(items(art), size, step));
+}
+
 std::string iconBitmap(Pixels from) {
     const EditorMemory memory;
     return bytes(nemi_editor_fdg_icon_bitmap(items(from.px), from.w, from.h));

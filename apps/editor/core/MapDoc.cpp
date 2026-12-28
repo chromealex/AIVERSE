@@ -1,5 +1,6 @@
 #include "apps/editor/core/DocumentLightIdentity.h"
 #include "MapDoc.h"
+#include "apps/editor/fledge/Cells.h"
 #include "PreviewMapReadScope.h"
 #include "ProjectFileEdits.h"
 #include "engine/pack/Sha256.h"
@@ -740,21 +741,11 @@ void MapDoc::resize(int w, int h) {
     w = std::clamp(w, 8, game::kMaxMapSize); h = std::clamp(h, 8, game::kMaxMapSize);
     beginEdit();
     MapData& d = data;
-    auto remap = [&](auto& v, auto fill) {
-        std::remove_reference_t<decltype(v)> out(size_t(w * h), fill);
-        for (int y = 0; y < std::min(h, d.h); ++y)
-            for (int x = 0; x < std::min(w, d.w); ++x) out[size_t(y * w + x)] = v[size_t(y * d.w + x)];
-        v.swap(out);
-    };
-    remap(d.cells, '.'); remap(d.levels, int8_t(0)); remap(d.heights, int16_t(0));
-    remap(d.fieldRes, int8_t(-1)); remap(d.fieldAmt, uint8_t(0)); remap(d.regions, '.');
-    if (!d.corners.empty()) {
-        std::vector<int16_t> out(size_t((w + 1) * (h + 1)), 0);
-        // keep the overlap; new rows / columns continue the old edge height (no cliff at the seam)
-        for (int y = 0; y <= h; ++y)
-            for (int x = 0; x <= w; ++x) out[size_t(y * (w + 1) + x)] = d.corners[size_t(std::min(y, d.h) * (d.w + 1) + std::min(x, d.w))];
-        d.corners.swap(out);
-    }
+    const auto resize = [&](auto& layer, int fill) { fledge::resizeLayer(layer, d.w, d.h, w, h, fill); };
+    resize(d.cells, '.'); resize(d.levels, 0); resize(d.heights, 0);
+    resize(d.fieldRes, 255); resize(d.fieldAmt, 0); resize(d.regions, '.');   // 255: none
+    // new rows / columns continue the old edge height (no cliff at the seam)
+    if (!d.corners.empty()) fledge::resizeLayer(d.corners, d.w + 1, d.h + 1, w + 1, h + 1, -1);
     d.detail.clear(); d.detailSplat.clear(); d.detailScale = 0;   // resize drops the visual detail (re-synthesised / re-sculpted)
     d.w = w; d.h = h;
 }
@@ -767,25 +758,20 @@ void MapDoc::setCorners(bool on) {
 }
 
 namespace {
-template <class Fn> void brush(const MapData& d, int cx, int cy, int r, Fn&& fn) {
-    for (int y = cy - r; y <= cy + r; ++y)
-        for (int x = cx - r; x <= cx + r; ++x)
-            if (d.inside(x, y) && (x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r + r) fn(d.idx(x, y));
+template <class Item> void disc(const MapData& d, std::vector<Item>& layer, int cx, int cy, int r, int item) {
+    fledge::paintDisc({d.w, d.h, layer}, cx, cy, r, item);
 }
-template <class Fn> void rect(const MapData& d, int x0, int y0, int x1, int y1, Fn&& fn) {
-    if (x0 > x1) std::swap(x0, x1);
-    if (y0 > y1) std::swap(y0, y1);
-    for (int y = std::max(0, y0); y <= std::min(d.h - 1, y1); ++y)
-        for (int x = std::max(0, x0); x <= std::min(d.w - 1, x1); ++x) fn(d.idx(x, y));
+template <class Item> void rect(const MapData& d, std::vector<Item>& layer, int x0, int y0, int x1, int y1, int item) {
+    fledge::paintRect({d.w, d.h, layer}, x0, y0, x1, y1, item);
 }
 } // namespace
 
-void MapDoc::paint(int cx, int cy, int r, char c) { brush(data, cx, cy, r, [&](size_t i) { data.cells[i] = c; }); touched(); }
-void MapDoc::paintRect(int x0, int y0, int x1, int y1, char c) { rect(data, x0, y0, x1, y1, [&](size_t i) { data.cells[i] = c; }); touched(); }
-void MapDoc::setLevel(int cx, int cy, int r, int lv) { brush(data, cx, cy, r, [&](size_t i) { data.levels[i] = int8_t(std::clamp(lv, 0, 9)); }); touched(); }
-void MapDoc::setLevelRect(int x0, int y0, int x1, int y1, int lv) { rect(data, x0, y0, x1, y1, [&](size_t i) { data.levels[i] = int8_t(std::clamp(lv, 0, 9)); }); touched(); }
-void MapDoc::paintRegion(int cx, int cy, int r, char c) { brush(data, cx, cy, r, [&](size_t i) { data.regions[i] = c; }); touched(); }
-void MapDoc::paintRegionRect(int x0, int y0, int x1, int y1, char c) { rect(data, x0, y0, x1, y1, [&](size_t i) { data.regions[i] = c; }); touched(); }
+void MapDoc::paint(int cx, int cy, int r, char c) { disc(data, data.cells, cx, cy, r, c); touched(); }
+void MapDoc::paintRect(int x0, int y0, int x1, int y1, char c) { rect(data, data.cells, x0, y0, x1, y1, c); touched(); }
+void MapDoc::setLevel(int cx, int cy, int r, int lv) { disc(data, data.levels, cx, cy, r, std::clamp(lv, 0, 9)); touched(); }
+void MapDoc::setLevelRect(int x0, int y0, int x1, int y1, int lv) { rect(data, data.levels, x0, y0, x1, y1, std::clamp(lv, 0, 9)); touched(); }
+void MapDoc::paintRegion(int cx, int cy, int r, char c) { disc(data, data.regions, cx, cy, r, c); touched(); }
+void MapDoc::paintRegionRect(int x0, int y0, int x1, int y1, char c) { rect(data, data.regions, x0, y0, x1, y1, c); touched(); }
 
 void MapDoc::paintField(int cx, int cy, int r, const std::string& res, int amount) {
     int ri = -1;
@@ -794,38 +780,20 @@ void MapDoc::paintField(int cx, int cy, int r, const std::string& res, int amoun
         ri = int(it - data.fieldResources.begin());
         if (it == data.fieldResources.end()) data.fieldResources.push_back(res);
     }
-    brush(data, cx, cy, r, [&](size_t i) {
-        if (amount <= 0) { data.fieldRes[i] = -1; data.fieldAmt[i] = 0; return; }
-        data.fieldRes[i] = int8_t(ri);
-        data.fieldAmt[i] = uint8_t(std::clamp(amount, 1, 9));
-    });
+    disc(data, data.fieldRes, cx, cy, r, ri);
+    disc(data, data.fieldAmt, cx, cy, r, amount > 0 ? std::min(amount, 9) : 0);
     touched();
 }
 
 void MapDoc::raise(int cx, int cy, int r, int delta) {
-    for (int y = cy - r; y <= cy + r; ++y)
-        for (int x = cx - r; x <= cx + r; ++x) {
-            if (!data.inside(x, y)) continue;
-            float dd = std::sqrt(float((x - cx) * (x - cx) + (y - cy) * (y - cy)));
-            if (dd > r + 0.5f) continue;
-            float k = 1.0f - dd / float(r + 1);
-            auto& hv = data.heights[data.idx(x, y)];
-            hv = int16_t(std::clamp(int(hv) + int(std::lround(delta * k)), -160, 320));
-        }
+    fledge::raiseCells(data.heights, data.w, data.h, cx, cy, r, delta);
     touched();
 }
 
 void MapDoc::autoRamps() {
     // Every ramp cell must touch both levels; extend lone ramp cells across the cliff edge.
-    std::vector<char> c = data.cells;
-    for (int y = 0; y < data.h; ++y)
-        for (int x = 0; x < data.w; ++x) {
-            if (data.cell(x, y) != '/') continue;
-            for (auto [dx, dy] : {std::pair{1, 0}, std::pair{-1, 0}, std::pair{0, 1}, std::pair{0, -1}})
-                if (data.inside(x + dx, y + dy) && std::abs(data.level(x + dx, y + dy) - data.level(x, y)) == 1 && data.cell(x + dx, y + dy) == '.')
-                    c[data.idx(x + dx, y + dy)] = '/';
-        }
-    data.cells.swap(c);
+    const auto made = fledge::withLongerRamps({data.w, data.h, data.cells}, data.levels);
+    data.cells.assign(made.begin(), made.end());
     touched();
 }
 
@@ -833,21 +801,16 @@ void MapDoc::mirror(bool point) {
     beginEdit();
     auto& d = data;
     const int W = d.w, H = d.h;
-    for (int y = 0; y < H; ++y)
-        for (int x = W / 2; x < W; ++x) {
-            size_t to = d.idx(x, y), from = d.idx(W - 1 - x, point ? H - 1 - y : y);
-            d.cells[to] = d.cells[from]; d.levels[to] = d.levels[from]; d.heights[to] = d.heights[from];
-            d.fieldRes[to] = d.fieldRes[from]; d.fieldAmt[to] = d.fieldAmt[from];
-        }
+    const auto copyHalf = [&](auto& layer) { fledge::mirrorCells({W, H, layer}, W / 2, point); };
+    copyHalf(d.cells); copyHalf(d.levels); copyHalf(d.heights); copyHalf(d.fieldRes); copyHalf(d.fieldAmt);
     if (!d.detail.empty() && d.detailScale > 0) { // visual detail heightmap (+ splat) follows the cells
-        const int k = d.detailScale, SW = W * k + 1, SH = H * k + 1;
-        const bool sp = d.detailSplat.size() == size_t(SW) * size_t(SH) * 4;
-        for (int j = 0; j < SH; ++j)
-            for (int i = (SW + 1) / 2; i < SW; ++i) {
-                const size_t to = size_t(j) * size_t(SW) + size_t(i), from = size_t(point ? SH - 1 - j : j) * size_t(SW) + size_t(SW - 1 - i);
-                d.detail[to] = d.detail[from];
-                if (sp) std::memcpy(&d.detailSplat[to * 4], &d.detailSplat[from * 4], 4);
-            }
+        const int SW = W * d.detailScale + 1, SH = H * d.detailScale + 1;
+        fledge::mirrorCells({SW, SH, d.detail}, (SW + 1) / 2, point);
+        if (d.detailSplat.size() == size_t(SW) * size_t(SH) * 4) {
+            fledge::Cells splat(SW, SH, d.detailSplat);
+            splat.size = 4;
+            fledge::mirrorCells(splat, (SW + 1) / 2, point);
+        }
     }
     std::vector<DocEntity> left;
     std::vector<int> map(d.entities.size(), -1);
@@ -885,28 +848,19 @@ void MapDoc::mirrorPoint() { mirror(true); }
 std::string MapDoc::ascii(int maxW) const {
     const auto& d = data;
     int step = std::max(1, (d.w + maxW - 1) / maxW);
-    std::vector<std::string> rows;
-    for (int y = 0; y < d.h; y += step) {
-        std::string r;
-        for (int x = 0; x < d.w; x += step) {
-            size_t i = d.idx(x, y);
-            char c = d.cells[i];
-            if (c == '.' && d.levels[i] > 0) c = char('0' + d.levels[i]);
-            if (d.fieldRes[i] >= 0 && d.fieldAmt[i] > 0) c = '$';
-            r += c;
-        }
-        rows.push_back(r);
+    std::vector<uint8_t> riches(d.fieldRes.size());
+    for (size_t i = 0; i < riches.size(); ++i) riches[i] = d.fieldRes[i] >= 0 && d.fieldAmt[i] > 0;
+    std::vector<int32_t> things;
+    std::string names;
+    for (const auto& e : d.entities) {
+        things.push_back(int(e.x) / step);
+        things.push_back(int(e.z) / step);
+        names += hostileOwner(e.owner) ? 'x' : e.owner > 0 && e.owner <= 26 ? char('A' + (e.owner - 1)) : e.owner < 0 ? 'x' : 'n';
     }
-    for (size_t k = 0; k < d.entities.size(); ++k) {
-        const auto& e = d.entities[k];
-        int x = int(e.x) / step, y = int(e.z) / step;
-        if (y >= 0 && y < int(rows.size()) && x >= 0 && x < int(rows[size_t(y)].size()))
-            rows[size_t(y)][size_t(x)] = hostileOwner(e.owner) ? 'x' : e.owner > 0 && e.owner <= 26 ? char('A' + (e.owner - 1)) : e.owner < 0 ? 'x' : 'n';
-    }
+    auto cells = d.cells;
     std::string out = "legend: . ground ~ water # blocked , no-build = shallow / ramp R rock 1-9 cliff level $ resource field; "
                       "A/B/C.. objects of player 1/2/3.., n neutral, x hostile creeps; scale 1:" + std::to_string(step) + "\n";
-    for (auto& r : rows) out += r + "\n";
-    return out;
+    return out + fledge::mapLetters({d.w, d.h, cells}, d.levels, riches, step, things, names);
 }
 
 std::vector<Issue> MapDoc::validate(const game::Rules& rules, const Json& rulesJson) const {
