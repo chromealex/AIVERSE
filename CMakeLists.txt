@@ -1476,9 +1476,11 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
 endif()
 
 # VOCE speech synthesis (presentation only): text -> phonemes -> prosody -> closed-form harmonic + noise renderer.
-add_library(nemi_speech STATIC engine/audio/speech/SpeechText.cpp engine/audio/speech/SpeechRender.cpp engine/audio/speech/SpeechIpa.cpp)
-target_include_directories(nemi_speech PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_compile_features(nemi_speech PUBLIC cxx_std_20)
+# The code is Fledge (engine/fledge/Speech.cpp).
+add_library(nemi_speech INTERFACE)
+target_include_directories(nemi_speech INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_features(nemi_speech INTERFACE cxx_std_20)
+target_link_libraries(nemi_speech INTERFACE nemi_fledge)
 target_link_libraries(nemi_audio PUBLIC nemi_speech)
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_speech_tests tests/speech/speech_test.cpp)
