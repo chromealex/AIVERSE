@@ -465,15 +465,16 @@ void functionalVolumeParity(gfx::Device& d){
 // The program alone, for particles of others: moves by the velocity, a wrong statement leaves the particle as it was.
 void programAlone(gfx::Device& d){
     using namespace nemi::spectra;
-    using program::Field;using program::Op;
+    // Numbers of particle_program.fdg.
+    constexpr uint32_t kSet=0,kAddRate=2,kPositionX=4,kVelocityX=7,kSize=10;
     struct Particle {std::array<float,4> place,velocity,tint,size;};
     const std::array<Particle,3> start{{{{1,2,3,0},{4,5,6,1},{1,1,1,1},{1,0,0,0}},{{7,8,9,-1},{4,5,6,1},{1,1,1,1},{1,0,0,0}},
         {{1e7f,0,0,0},{1e7f,0,0,1},{1,1,1,1},{1,0,0,0}}}};
     gpu_program::Payload code;code.statementCount=2;code.instructionCount=2;
-    code.statements[0]={1,uint32_t(program::Action::AddRate),uint32_t(Field::PositionX),0,1,{}};
-    code.statements[1]={1,uint32_t(program::Action::Set),uint32_t(Field::Size),1,1,{}};
-    code.instructions[0]={uint32_t(Op::Read),uint32_t(Field::VelocityX),0,0};
-    code.instructions[1]={uint32_t(Op::Read),uint32_t(Field::Param0),0,0};
+    code.statements[0]={1,kAddRate,kPositionX,0,1,{}};
+    code.statements[1]={1,kSet,kSize,1,1,{}};
+    code.instructions[0]={gpu_program::kRead,kVelocityX,0,0};
+    code.instructions[1]={gpu_program::kRead,gpu_program::kParam0,0,0};
     gfx::BufferDesc desc;desc.type=gfx::BufferType::Storage;desc.size=sizeof(start);desc.data=start.data();
     const auto states=d.createBuffer(desc);
     gpu_program::VmPass pass;

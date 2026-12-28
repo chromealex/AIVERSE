@@ -5,4 +5,4 @@
 - Licence: `Apache-2.0 OR MIT`; used here under MIT (`LICENSE.txt`).
 - Kept: `vk_platform.h`, `vulkan_core.h`, the platform headers `vulkan_xlib.h`, `vulkan_win32.h`,
   `vulkan_android.h` and `vk_video/` (included by `vulkan_core.h`). No loader: the engine loads
-  `libvulkan` / `vulkan-1.dll` at run time (`engine/gfx/vulkan/VkApi.h`).
+  `libvulkan` / `vulkan-1.dll` at run time (`engine/gfx/fledge/vulkan/open.fdg`).

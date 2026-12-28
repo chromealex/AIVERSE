@@ -1,18 +1,22 @@
 // C functions of the parts that belong to sound, voice, video, network and platforms.
 use contact_modes
 use contact_sound
+use desync
+use mixer
 use movie_file
 use music
 use net_air
 use net_lan
 use net_link
 use net_message
+use net_pace
 use net_secure
 use net_web
 use replica_client
 use replica_layout
 use replica_server
 use sound
+use sound_space
 use sound_words
 use speech_ipa
 use speech_plan
@@ -714,4 +718,216 @@ use voice_sound
 
 @export(nemi_fdg_replica_patched) fn replica_patched(old, change, out: [u8]) -> int {
 	return replica_layout.patched(old, change, out)
+}
+
+// Reports about a match that went apart, checksums of each tick, what differs (engine/net/lockstep/Desync.h, TimeTravel.h).
+@export(nemi_fdg_desync_size) fn desync_size(head: desync.DesyncHead, entries: [desync.DesyncPart], labels: [desync.DesyncLabel]) -> long {
+	return desync.size_of(head, entries, labels)
+}
+
+@export(nemi_fdg_desync_write) fn desync_write(head: desync.DesyncHead, text: [u8], entries: [desync.DesyncPart], labels: [desync.DesyncLabel], values: [desync.DesyncValue], state, out: [u8]) {
+	desync.write(head, text, entries, labels, values, state, out)
+}
+
+@export(nemi_fdg_desync_read) fn desync_read(d: [u8], counts: bool, entries: [desync.DesyncPart], labels: [desync.DesyncLabel], values: [desync.DesyncValue]) -> desync.DesyncHead {
+	return desync.read(d, counts, entries, labels, values)
+}
+
+@export(nemi_fdg_desync_trace_write) fn desync_trace_write(head: desync.DesyncHead, text: [u8], sums: [u64], out: [u8]) {
+	desync.trace_write(head, text, sums, out)
+}
+
+@export(nemi_fdg_desync_trace_read) fn desync_trace_read(d: [u8]) -> desync.DesyncHead {
+	return desync.trace_read(d)
+}
+
+@export(nemi_fdg_desync_trace_sums) fn desync_trace_sums(d: [u8], at: int, out: [u64]) {
+	desync.trace_sums(d, at, out)
+}
+
+@export(nemi_fdg_desync_differences) fn desync_differences(a_text: [u8], a: [desync.DesyncPart], a_labels: [desync.DesyncLabel], a_values: [desync.DesyncValue], b_text: [u8], b: [desync.DesyncPart], b_labels: [desync.DesyncLabel], b_values: [desync.DesyncValue], with_values: bool, found: [desync.DesyncFound]) -> int {
+	return desync.differences(a_text, a, a_labels, a_values, b_text, b, b_labels, b_values, with_values, found)
+}
+
+@export(nemi_fdg_desync_value_text) fn desync_value_text(v: desync.DesyncValue) -> str {
+	return desync.value_text(v)
+}
+
+@export(nemi_fdg_desync_part_text) fn desync_part_text(kind: int, name: str, id: u64) -> str {
+	return desync.part_text(kind, name, id)
+}
+
+@export(nemi_fdg_desync_difference_text) fn desync_difference_text(label: str, number: int, a, b: desync.DesyncValue, has_a, has_b: bool) -> str {
+	return desync.difference_text(label, number, a, b, has_a, has_b)
+}
+
+@export(nemi_fdg_desync_search) fn desync_search(from, to, step: long) -> desync.DesyncSearch {
+	return desync.search(from, to, step)
+}
+
+@export(nemi_fdg_desync_searched) fn desync_searched(s: desync.DesyncSearch, same, first: bool) -> desync.DesyncSearch {
+	return desync.searched(s, same, first)
+}
+
+// Keeping step with the server and showing corrections (engine/net/Rollback.h, Smoothing.h).
+@export(nemi_fdg_pace_ahead) fn pace_ahead(tick, server_tick: long, since: u64, turn: long, tick_rate, rate: f64) -> int {
+	return net_pace.ahead(tick, server_tick, since, turn, tick_rate, rate)
+}
+
+@export(nemi_fdg_pace_speed) fn pace_speed(ahead: int) -> f64 {
+	return net_pace.speed(ahead)
+}
+
+@export(nemi_fdg_pace_asked) fn pace_asked(speed: f64) -> int {
+	return net_pace.asked(speed)
+}
+
+@export(nemi_fdg_shown_correct) fn shown_correct(rows: [net_pace.ShownOffset], count: int, id: u64, x, y, most: f32) -> int {
+	return net_pace.correct(rows, count, id, x, y, most)
+}
+
+@export(nemi_fdg_shown_fade) fn shown_fade(rows: [net_pace.ShownOffset], count: int, time, half: f32) -> int {
+	return net_pace.fade(rows, count, time, half)
+}
+
+@export(nemi_fdg_shown_offset) fn shown_offset(rows: [net_pace.ShownOffset], count: int, id: u64) -> net_pace.ShownOffset {
+	return net_pace.offset(rows, count, id)
+}
+
+// How sound gets through the geometry of a level (engine/audio/propagation/SoundSpace.h).
+@export(nemi_fdg_sound_surface_names) fn sound_surface_names() -> [str] {
+	return sound_space.names()
+}
+
+@export(nemi_fdg_sound_surfaces) fn sound_surfaces() -> [f32] {
+	return sound_space.surfaces()
+}
+
+@export(nemi_fdg_sound_space_paint) fn sound_space_paint(g: sound_space.SoundGrid, cells: [u8], centre, size: sound_space.SoundSpot, yaw: f32, surface: int) -> bool {
+	return sound_space.paint(g, cells, centre, size, yaw, surface)
+}
+
+@export(nemi_fdg_sound_space_start) fn sound_space_start(g: sound_space.SoundGrid, cells: [u8], ear: sound_space.SoundSpot) -> int {
+	return sound_space.start(g, cells, ear)
+}
+
+@export(nemi_fdg_sound_space_room) fn sound_space_room(g: sound_space.SoundGrid, cells: [u8], root: int) -> sound_space.SoundPlace {
+	return sound_space.room(g, cells, root)
+}
+
+@export(nemi_fdg_sound_space_search) fn sound_space_search(g: sound_space.SoundGrid, cells: [u8], length: [f32], bend, first: [int], closed: [u8], open: [u64], root: int, reach: f32, budget: int) -> [u64] {
+	return sound_space.search(g, cells, length, bend, first, closed, open, root, reach, budget)
+}
+
+@export(nemi_fdg_sound_space_path) fn sound_space_path(g: sound_space.SoundGrid, cells: [u8], length: [f32], bend, first: [int], root: int, source, ear: sound_space.SoundSpot) -> sound_space.SoundWay {
+	return sound_space.path(g, cells, length, bend, first, root, source, ear)
+}
+
+@export(nemi_fdg_sound_space_corners) fn sound_space_corners(g: sound_space.SoundGrid, cells: [u8], length: [f32], bend: [int], root: int, source: sound_space.SoundSpot) -> [int] {
+	return sound_space.corners(g, cells, length, bend, root, source)
+}
+
+// The mixer of the audio thread (engine/audio/AudioMixer.h).
+@export(nemi_fdg_mix_gain) fn mix_gain(d: mixer.MixDistance, distance, hearing: f32) -> f32 {
+	return mixer.gain(d, distance, hearing)
+}
+
+@export(nemi_fdg_mix_far) fn mix_far(t, from: f32) -> f32 {
+	return mixer.far_weight(t, from)
+}
+
+@export(nemi_fdg_mix_place) fn mix_place(l: mixer.MixEar, e: mixer.MixAir, d: mixer.MixDistance, p: sound_space.SoundSpot) -> mixer.MixPlaced {
+	return mixer.place(l, e, d, p)
+}
+
+@export(nemi_fdg_mix_play) fn mix_play(state: [mixer.MixState], gains: [f32], voices: [mixer.MixVoice], groups: [mixer.MixGroup], streams: [mixer.MixMusic], c: mixer.MixPlay) -> int {
+	return mixer.play(state, gains, voices, groups, streams, c)
+}
+
+@export(nemi_fdg_mix_stop) fn mix_stop(state: [mixer.MixState], voices: [mixer.MixVoice], id: long, fade: f32) {
+	mixer.stop(state, voices, id, fade)
+}
+
+@export(nemi_fdg_mix_stop_all) fn mix_stop_all(state: [mixer.MixState], voices: [mixer.MixVoice], buses: long, fade: f32) {
+	mixer.stop_all(state, voices, buses, fade)
+}
+
+@export(nemi_fdg_mix_change) fn mix_change(state: [mixer.MixState], voices: [mixer.MixVoice], id: long, what: int, volume, pan, pitch: f32) {
+	mixer.change(state, voices, id, what, volume, pan, pitch)
+}
+
+@export(nemi_fdg_mix_pause) fn mix_pause(voices: [mixer.MixVoice], id: long, paused: bool) {
+	mixer.pause(voices, id, paused)
+}
+
+@export(nemi_fdg_mix_seek) fn mix_seek(voices: [mixer.MixVoice], id: long, seconds: f32) {
+	mixer.seek(voices, id, seconds)
+}
+
+@export(nemi_fdg_mix_move) fn mix_move(voices: [mixer.MixVoice], id: long, x, y, z: f32) {
+	mixer.move(voices, id, x, y, z)
+}
+
+@export(nemi_fdg_mix_level) fn mix_level(state: [mixer.MixState], voices: [mixer.MixVoice], field: bool, enclosed: f32) {
+	mixer.level(state, voices, field, enclosed)
+}
+
+@export(nemi_fdg_mix_begin) fn mix_begin(state: [mixer.MixState], n: int) -> bool {
+	return mixer.begin(state, n)
+}
+
+@export(nemi_fdg_mix_duck) fn mix_duck(state: [mixer.MixState], voices: [mixer.MixVoice], n: int) {
+	mixer.duck(state, voices, n)
+}
+
+@export(nemi_fdg_mix_voice) fn mix_voice(state: [mixer.MixState], gains: [f32], voices: [mixer.MixVoice], i: int, pcm: [i16], ring: [f32], head: long, ready: int, out, send: [f32], n: int, g: sound_space.SoundGrid, cells: [u8], length: [f32], bend, first: [int], root: int) {
+	mixer.voice(state, gains, voices, i, pcm, ring, head, ready, out, send, n, g, cells, length, bend, first, root)
+}
+
+@export(nemi_fdg_mix_music_switch) fn mix_music_switch(state: [mixer.MixState], streams: [mixer.MixMusic], same: bool) -> bool {
+	return mixer.switch(state, streams, same)
+}
+
+@export(nemi_fdg_mix_music_start) fn mix_music_start(state: [mixer.MixState], streams: [mixer.MixMusic], fade: f32, back: bool) -> int {
+	return mixer.start(state, streams, fade, back)
+}
+
+@export(nemi_fdg_mix_music_opens) fn mix_music_opens(state: [mixer.MixState], streams: [mixer.MixMusic], m: int, order: [int]) {
+	mixer.opens(state, streams, m, order)
+}
+
+@export(nemi_fdg_mix_music_block) fn mix_music_block(streams: [mixer.MixMusic], m: int) {
+	mixer.block(streams, m)
+}
+
+@export(nemi_fdg_mix_music_stop) fn mix_music_stop(state: [mixer.MixState], streams: [mixer.MixMusic], fade: f32) {
+	mixer.stop_music(state, streams, fade)
+}
+
+@export(nemi_fdg_mix_music_turn) fn mix_music_turn(state: [mixer.MixState], gains: [f32], streams: [mixer.MixMusic], m: int, order: [int], tracks: [mixer.MixTrack], layers: [mixer.MixLayer], decoded, track, out: [f32], n, answer: int) -> int {
+	return mixer.turn(state, gains, streams, m, order, tracks, layers, decoded, track, out, n, answer)
+}
+
+@export(nemi_fdg_mix_echo_lines) fn mix_echo_lines(rate: int, lines: [mixer.MixEcho]) -> int {
+	return mixer.echo_lines(rate, lines)
+}
+
+@export(nemi_fdg_mix_echo_size) fn mix_echo_size(size: f32) -> f32 {
+	return mixer.echo_size(size)
+}
+
+@export(nemi_fdg_mix_echo_seconds) fn mix_echo_seconds(seconds: f32) -> f32 {
+	return mixer.echo_seconds(seconds)
+}
+
+@export(nemi_fdg_mix_echo_damping) fn mix_echo_damping(damping: f32) -> f32 {
+	return mixer.echo_damping(damping)
+}
+
+@export(nemi_fdg_mix_echo) fn mix_echo(lines: [mixer.MixEcho], held: [f32], input, out: [f32], n: int, feedback, damp, wet: f32) {
+	mixer.echo(lines, held, input, out, n, feedback, damp, wet)
+}
+
+@export(nemi_fdg_mix_limit) fn mix_limit(state: [mixer.MixState], out: [f32], n: int) {
+	mixer.limit(state, out, n)
 }

@@ -19,6 +19,9 @@ struct NodePose { float3 t; quat r; float3 s{1, 1, 1}; float w[kMaxMorphTargets]
 using Pose = std::vector<NodePose>;
 
 void bindPose(const Model& m, Pose& pose);
+// Makes the clips quick to play (AnimClip::packed); loadModel and Model::finalize() do it. Call it again after a change of the keys.
+void packClip(AnimClip& clip);
+void packClips(Model& m);
 // Blends `clip` at time `t` into `pose` with weight w (1 = replace). mask: per-node 0/1, null = all.
 void sampleClip(const AnimClip& clip, float t, Pose& pose, float w = 1, const std::vector<uint8_t>* mask = nullptr);
 void worldMatrices(const Model& m, const Pose& pose, std::vector<mat4>& world);
@@ -116,8 +119,6 @@ public:
     static bool finished(const AnimatorPlayback&, int layer);          // non-looping clip reached its end (or nothing playing)
 private:
     static bool valid(int l) { return l >= 0 && l < kLayers; }
-    static void advance(const AnimatorPlayback&, Track& t, float dt);
-    static void sampleTrack(const AnimatorPlayback&, const Track& t, Pose& pose, float w, const std::vector<uint8_t>* mask);
 };
 
 // ---------------------------------------------------------------- procedural

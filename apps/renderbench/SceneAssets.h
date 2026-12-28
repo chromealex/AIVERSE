@@ -184,7 +184,7 @@ struct SceneAssets {
                         int node=a.model->findNode(anim->nodes.at(size_t(channel.node)).name);
                         if(node>=0){channel.node=node;mapped.push_back(std::move(channel));++channels;}
                     }
-                    clip.channels=std::move(mapped);if(!clip.channels.empty())a.model->clips.push_back(std::move(clip));
+                    clip.channels=std::move(mapped);if(!clip.channels.empty()){packClip(clip);a.model->clips.push_back(std::move(clip));}
                 }
                 if(!channels)throw std::runtime_error("animation has no matching channels: "+animation);
                 a.animated=true;bindPose(*a.model,a.pose);

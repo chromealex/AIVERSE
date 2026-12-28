@@ -18,6 +18,9 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 | Sounds of blows, scraping and rolling: vibrations of a shape, materials, the force, the resonators | `engine/fledge/contact_modes.fdg`, `contact_sound.fdg` | `engine/audio/contact/ModalShape.cpp` and C++ of `ContactSound.cpp`, but for JSON |
 | Speech from text: numbers, stress and sounds in Russian and English, melody, letters of the IPA, shapes of the mouth, the voice | `engine/fledge/speech_words.fdg`, `speech_plan.fdg`, `speech_ipa.fdg`, `speech_voice.fdg` | `engine/audio/speech/SpeechText.cpp`, `SpeechIpa.cpp`, `SpeechRender.cpp` |
 | Objects that a server shows to its clients: layout of the fields, who sees what, snapshots, what is shown between them, the clock | `engine/fledge/replica_layout.fdg`, `replica_server.fdg`, `replica_client.fdg` | C++ of `engine/net/replica/ReplicaServer.cpp`, `ReplicaClient.cpp`, `ReplicaSchema.cpp`, but for messages, input frames and callbacks |
+| Reports of desyncs, traces of checksums and their comparison; the pace of a match with rollback and the offsets after a correction | `engine/fledge/desync.fdg`, `net_pace.fdg` | C++ of `engine/net/lockstep/Desync.cpp`, `TimeTravel.cpp`, `engine/net/Rollback.cpp`, `Smoothing.h`, but for what runs a simulation |
+| Ways of sound through a level: around corners, through openings and walls, the room of the ear | `engine/fledge/sound_space.fdg` | `engine/audio/propagation/SoundSpace.cpp` |
+| The mixer: places in space, limits of voices, resampling and filters, music with layers, reverb, ducking, limiter | `engine/fledge/mixer.fdg` | `engine/audio/AudioMixer.cpp`, `AudioReverb.cpp`, but for clips, feeds, decoders and the queue |
 
 ## Measurements and differences
 
@@ -76,3 +79,11 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
   from object to object; for one object the order is the same.
 - `GPU-TWIN: exempt` for objects: bits of some hundred objects for each client, one after the other. `SIMD: exempt` for the same reason.
 - Nothing of this area was taken away because nobody calls it. `engine/spatial/SparseCellBuckets.h` has no user now; it stays.
+- Reports of desyncs: writing takes 0.7 times as long as in the C++, comparing 0.65 times, reading 1.5 times. The offset of one object after a
+  correction costs 24 ns (C++ 6). `GPU-TWIN: exempt` and `SIMD: exempt`: small files, one number after the other.
+- Ways of sound and the mixer give the same samples to the bit with the same C library. The search of a level takes 0.8 times as long as in the
+  C++. A block of the mixer takes 0.6 to 0.97 times, but voices for headphones 1.1 times with gcc (0.85 times against clang).
+- The limiter had a soft edge behind it. Its gain never lets a sample come near that edge, so the edge is gone; the samples are the same.
+- `GPU-TWIN: exempt` for the mixer: some dozens of voices for each block of 5 ms; for ways of sound: a queue with one small front, and the
+  sound thread needs the answer at once.
+- Decoders of music files (miniaudio), devices and the queue between the threads stay C and C++.

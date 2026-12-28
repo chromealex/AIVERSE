@@ -1,0 +1,272 @@
+// A whole body that reaches several places at once: hands to what they hold, feet to where they stand, and nothing of it inside of a wall
+// (touch.fdg). In each round every joint turns a little towards all that is asked of the bones below it.
+use model_draft
+use pose
+use touch
+use vector
+
+value struct BodyRules {
+	root: int
+	rounds: int
+	near: f32 // good enough
+	damping: f32
+	root_part: f32 // how much of the way the root goes
+}
+
+value struct BodyJoint {
+	still: vec4 // the turn of the model without any clip
+	low, high, liked: vec3 // turns around an axis, its length is the angle
+	bone: int
+	stiff: f32 // 1: never turns
+	limited: bool
+}
+
+// A bone that should come to a place, and to a turn if `turn_weight` is more than 0.
+value struct BodyWish {
+	target, angles: vec3
+	bone: int
+	weight, turn_weight: f32
+	aimed: bool // false: there is no such place now, it stays where it is
+}
+
+value struct BodyReport {
+	rounds: int
+	error: f32
+	done: bool
+	touch: touch.TouchReport
+}
+
+struct Body {
+	rules: BodyRules
+	joints: [BodyJoint] // the last ones of the limbs first
+	wishes: [BodyWish]
+	parents, order: [int]
+	touches: bool
+	touch: touch.Touch
+}
+
+// Whether a bone is `other` or below it.
+fn below(parents: [int], bone, other: int) -> bool {
+	var b = bone
+	for k in 0..len(parents)+1 {
+		if b<0 { return false }
+		if b==other { return true }
+		b = parents[b]
+	}
+	return false
+}
+
+fn back(q: vec4) -> vec4 {
+	return vec4(-q.x, -q.y, -q.z, q.w)
+}
+
+fn times(a, b: vec4) -> vec4 {
+	return model_draft.turned_by(a, b)
+}
+
+// Angles around x, then y, then z.
+fn turn_of_angles(r: vec3) -> vec4 {
+	return times(times(pose.around(vec3(0.0, 0.0, 1.0), r.z), pose.around(vec3(0.0, 1.0, 0.0), r.y)), pose.around(vec3(1.0, 0.0, 0.0), r.x))
+}
+
+// A turn as an axis with the angle for its length, and back.
+fn _as_axis(turn: vec4) -> vec3 {
+	var q = model_draft.unit_turn(turn)
+	if q.w<0.0 { q = -q }
+	let v = q.xyz
+	let long = touch.size_of(v)
+	return long<0.0000001 ? vec3(0.0) : v*(2.0*atan2(long, q.w)/long)
+}
+
+fn _from_axis(v: vec3) -> vec4 {
+	let long = touch.size_of(v)
+	return long<0.0000001 ? model_draft.no_turn() : pose.around(v*(1.0/long), long)
+}
+
+fn _held(j: BodyJoint, turn: vec4) -> vec4 {
+	if !j.limited { return turn }
+	let v = _as_axis(times(back(j.still), turn))
+	let kept = vec3(min(max(v.x, j.low.x), j.high.x), min(max(v.y, j.low.y), j.high.y), min(max(v.z, j.low.z), j.high.z))
+	return model_draft.unit_turn(times(j.still, _from_axis(kept)))
+}
+
+// The equations of a joint: a matrix with 3 lines, the same on both sides of its middle, and what it should give.
+struct _Sums {
+	a00, a10, a11, a20, a21, a22: f32
+	b: vec3
+}
+
+fn _solved(s: _Sums) -> vec3 {
+	let least: f32 = 0.000000000001
+	let l00 = sqrt(max(s.a00, least))
+	let l10 = s.a10/l00
+	let l11 = sqrt(max(s.a11-l10*l10, least))
+	let l20 = s.a20/l00
+	let l21 = (s.a21-l20*l10)/l11
+	let l22 = sqrt(max(s.a22-l20*l20-l21*l21, least))
+	let y0 = s.b.x/l00
+	let y1 = (s.b.y-l10*y0)/l11
+	let y2 = (s.b.z-l20*y0-l21*y1)/l22
+	let x2 = y2/l22
+	let x1 = (y1-l21*x2)/l11
+	return vec3((y0-l10*x1-l20*x2)/l00, x1, x2)
+}
+
+struct _Work {
+	limb: pose.Limb
+	feet: [touch.Planted]
+	places: [touch.PlaceGoal] // the first ones are the wishes
+	turns: [touch.TurnGoal]
+	wished_places, wished_turns: int
+}
+
+fn _off(w: _Work, g: touch.PlaceGoal) -> vec3 {
+	return g.target-pose.point(w.limb.world[g.bone], g.offset)
+}
+
+fn _turned_off(w: _Work, g: touch.TurnGoal) -> vec3 {
+	return _as_axis(times(g.target, back(pose.turn_of(w.limb.world[g.bone]))))
+}
+
+// What the feet and walls ask for as the body is now.
+fn _look(b: Body, w: _Work) {
+	if !b.touches { return }
+	while len(w.places)>w.wished_places { pop(w.places) }
+	while len(w.turns)>w.wished_turns { pop(w.turns) }
+	touch.goals(b.touch, w.limb.rows, w.limb.world, w.feet, w.places, w.turns)
+}
+
+fn _error(b: Body, w: _Work) -> f32 {
+	_look(b, w)
+	var most: f32 = 0.0
+	for g in w.places { most = max(most, touch.size_of(_off(w, g))*min(g.weight, 1.0)) }
+	for g in w.turns { most = max(most, touch.size_of(_turned_off(w, g))*min(g.weight, 1.0)) }
+	return b.touches ? max(most, touch.balance(b.touch, w.limb.world, w.feet).error) : most
+}
+
+// The way of the root in one round.
+fn _step(b: Body, w: _Work) -> vec3 {
+	var way = vec3(0.0)
+	var sum: f32 = 0.0
+	for i in 0..w.wished_places {
+		way = way+_off(w, w.places[i])*w.places[i].weight
+		sum += w.places[i].weight
+	}
+	let part: f32 = sum>0.0 ? b.rules.root_part/sum : 0.0
+	way = way*part
+	if !b.touches { return way }
+	var more = vec3(0.0)
+	sum = 0.0
+	for i in w.wished_places..len(w.places) {
+		more = more+_off(w, w.places[i])*w.places[i].weight
+		sum += w.places[i].weight
+	}
+	if sum>0.0 { way = way+more*(b.touch.rules.root_part/sum) }
+	way = way+touch.balance(b.touch, w.limb.world, w.feet).by
+	let long = touch.size_of(way)
+	return long>b.touch.rules.most ? way*(b.touch.rules.most/long) : way
+}
+
+fn _turn_joint(b: Body, w: _Work, j: BodyJoint) {
+	let start = b.rules.damping*b.rules.damping
+	let s = _Sums { a00: start, a10: 0.0, a11: start, a20: 0.0, a21: 0.0, a22: start, b: vec3(0.0) }
+	let middle = w.limb.world[j.bone][3].xyz
+	for g in w.places {
+		if !below(b.parents, g.bone, j.bone) { continue }
+		let point = pose.point(w.limb.world[g.bone], g.offset)
+		let r = point-middle
+		let off = g.target-point
+		let x = cross(vec3(1.0, 0.0, 0.0), r)
+		let y = cross(vec3(0.0, 1.0, 0.0), r)
+		let z = cross(vec3(0.0, 0.0, 1.0), r)
+		s.a00 += dot(x, x)*g.weight
+		s.a10 += dot(y, x)*g.weight
+		s.a11 += dot(y, y)*g.weight
+		s.a20 += dot(z, x)*g.weight
+		s.a21 += dot(z, y)*g.weight
+		s.a22 += dot(z, z)*g.weight
+		s.b = s.b+vec3(dot(x, off)*g.weight, dot(y, off)*g.weight, dot(z, off)*g.weight)
+	}
+	for g in w.turns {
+		if !below(b.parents, g.bone, j.bone) { continue }
+		s.b = s.b+_turned_off(w, g)*g.weight
+		s.a00 += g.weight
+		s.a11 += g.weight
+		s.a22 += g.weight
+	}
+	var change = _solved(s)*(1.0-j.stiff)
+	let angle = touch.size_of(change)
+	if angle>0.35 { change = change*(0.35/angle) }
+	let up = b.parents[j.bone]
+	let above: vec4 = up<0 ? model_draft.no_turn() : pose.turn_of(w.limb.world[up])
+	let own = times(times(times(back(above), _from_axis(change)), above), w.limb.rows[j.bone].turn)
+	w.limb.rows[j.bone].turn = _held(j, model_draft.unit_turn(own))
+	pose.refresh(w.limb, j.bone)
+}
+
+fn _stands(b: Body, feet: [touch.Planted], bone: int) -> bool {
+	for i in 0..len(b.touch.feet) {
+		if b.touch.feet[i].bone==bone&&feet[i].planted { return true }
+	}
+	return false
+}
+
+fn _wishes(b: Body, w: _Work) {
+	for e in b.wishes {
+		if e.weight<=0.0 { continue }
+		if b.touches&&_stands(b, w.feet, e.bone) { continue } // where it stands counts more
+		let target: vec3 = e.aimed ? e.target : w.limb.world[e.bone][3].xyz
+		push(w.places, touch.PlaceGoal { offset: vec3(0.0), target: target, bone: e.bone, weight: e.weight })
+		if e.turn_weight>0.0 { push(w.turns, touch.TurnGoal { target: turn_of_angles(e.angles), bone: e.bone, weight: e.weight*e.turn_weight }) }
+	}
+	w.wished_places = len(w.places)
+	w.wished_turns = len(w.turns)
+}
+
+// Moves `rows`; `feet` are where the feet stood before and stand now. `world` is room for the joints.
+fn solve(b: Body, rows: [pose.Row], world: [mat4], feet: [touch.Planted], strength: f32) -> BodyReport {
+	var out = BodyReport { rounds: 0, error: 0.0, done: false, touch: touch.no_report() }
+	let part = min(strength, 1.0)
+	let limb = pose.Limb { rows: rows, world: world, parents: b.parents, order: b.order }
+	let w = _Work { limb: limb, feet: feet, places: [], turns: [], wished_places: 0, wished_turns: 0 }
+	pose.place(rows, b.parents, b.order, world)
+	if b.touches { touch.plant(b.touch, world, feet) }
+	_wishes(b, w)
+	if len(w.places)==0&&len(w.turns)==0&&!b.touches {
+		out.done = true
+		return out
+	}
+	let places = map(rows, r => r.place)
+	let turns = map(rows, r => r.turn)
+	for j in b.joints {
+		if j.stiff<1.0 { rows[j.bone].turn = _held(j, model_draft.unit_turn(times(rows[j.bone].turn, _from_axis(j.liked*(1.0-j.stiff))))) }
+	}
+	pose.place(rows, b.parents, b.order, world)
+	let root = b.rules.root
+	let up = b.parents[root]
+	for round in 0..b.rules.rounds {
+		out.error = _error(b, w)
+		if out.error<=b.rules.near { break }
+		out.rounds = round+1
+		let step = _step(b, w)
+		let own: vec3 = up<0 ? step : pose.way(model_draft.inverse(world[up]), step)
+		rows[root].place = rows[root].place+own
+		pose.refresh(limb, root)
+		for j in b.joints {
+			if j.stiff>=1.0 { continue }
+			_look(b, w)
+			_turn_joint(b, w, j)
+		}
+	}
+	if part<1.0 {
+		for i in 0..len(rows) {
+			rows[i].place = places[i]+(rows[i].place-places[i])*part
+			rows[i].turn = pose.between(turns[i], rows[i].turn, part)
+		}
+	}
+	pose.place(rows, b.parents, b.order, world)
+	out.error = _error(b, w)
+	out.done = out.error<=b.rules.near
+	if b.touches { out.touch = touch.report(b.touch, rows, world, feet) }
+	return out
+}

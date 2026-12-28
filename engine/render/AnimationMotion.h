@@ -3,7 +3,7 @@
 namespace nemi::render {
 class MotionDatabase {
 public:
-    struct Frame {int clip=0;float time=0;std::vector<float> features;};
+    struct Frame {int clip=0;float time=0;};
     // Future root sample: position (always) and, when `facing` names a vector
     // parameter, the root's facing direction (xz, normalized) at that time.
     struct Trajectory {float time=.3f;std::string parameter,facing;};
@@ -27,8 +27,13 @@ public:
     std::vector<float> weights;
     std::vector<uint8_t> clipLoops; // per model clip; clips default to looping
     std::vector<Frame> frames;
-    // Search layout: features * sqrt(weight), one contiguous row per frame.
-    std::vector<float> scaled, scale;
+private:
+    friend class MotionPlayer;
+    void row(int clip,float time,bool all,std::vector<float>& out) const;
+    // For the calls into engine/fledge/pose_search.fdg.
+    Pose bind_;
+    std::vector<int> parents_;
+    std::vector<float> ready_; // the rows of the frames as the search reads them
 };
 struct MotionPlayback {
     int clip() const {return clip_;} float time()const{return time_;} float cost()const{return cost_;}

@@ -1,16 +1,43 @@
 // C functions of the parts that belong to rendering, effects and views.
 
+use controller as control
+use controller_settings
 use decimate
 use encoding
+use graph
+use graph_settings
+use json
+use macro_look
+use macro_plan
+use macro_points
+use macro_profile
 use macro_relief
+use macro_screen
+use macro_surface
 use model_draft
 use model_files
+use pose
+use pose_play as plays
+use pose_rules as rules
+use pose_search as motion
+use splat_aspl
+use splat_cloud
+use splat_files
+use splat_scan
 use strata
+use strata_seams
+use subsurface
+use subsurface_presets
 use texture_blocks as blocks
 use texture_blp
 use texture_files
 use texture_gen
 use texture_pack
+use pose_rig as rigs
+use reach_body as limbs
+use rig_settings
+use surface_walk
+use touch
 
 // Textures in blocks (engine/fledge/TextureFiles.h): one block to 16 pixels, or a whole picture. `solid` makes all pixels opaque.
 @export(nemi_fdg_texture_block) fn texture_block(format: blocks.Format, data, out: [u8]) -> bool {
@@ -139,12 +166,18 @@ value struct DraftJoint {
 	dx, dy, dz, dw: f32
 }
 
-// What comes as bytes: lists of i32 and f32, or a name. Those of a mesh, a part or a node come after it.
-enum More { Planes, Branches, Leaves, Clusters, Rows, RowBytes, Baked, Variant, LightName, Light, NodeBends, MeshBends, BendName, Simpler, Looks, Moves }
+// The next corners of triangles, 16 of them or fewer at the end: a call for each would take longer than to read them.
+value struct DraftCorners {
+	count: int
+	a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p: int
+}
+
+// What comes as bytes: lists of i32 and f32, or a name. Those of a mesh, a part, a node or a material come after it.
+enum More { Planes, Branches, Leaves, Clusters, Rows, RowBytes, Baked, Variant, LightName, Light, NodeBends, MeshBends, BendName, Simpler, Looks, Moves, Scatter }
 
 // The engine keeps what it gets.
 struct _Taker {
-	index: fn(int)
+	corners: fn(DraftCorners)
 	mesh: fn(str)
 	part: fn(model_draft.DraftPart)
 	slot: fn(int) // the next joint of the last part
@@ -191,8 +224,22 @@ fn _material(m: model_draft.Material) -> DraftMaterial {
 		eye: m.eye!=none, shadow: m.shadow, vertex_colours: m.vertex_colours, mix_by_alpha: mix.by_alpha }
 }
 
+fn _corners(all: [int], to: fn(DraftCorners)) {
+	let whole = len(all)/16*16
+	var i = 0
+	while i<whole {
+		to(DraftCorners { count: 16, a: all[i], b: all[i+1], c: all[i+2], d: all[i+3], e: all[i+4], f: all[i+5], g: all[i+6], h: all[i+7], i: all[i+8], j: all[i+9], k: all[i+10], l: all[i+11], m: all[i+12], n: all[i+13], o: all[i+14], p: all[i+15] })
+		i += 16
+	}
+	if i<len(all) {
+		let rest = array(16, 0)
+		for k in 0..len(all)-i { rest[k] = all[i+k] }
+		to(DraftCorners { count: len(all)-i, a: rest[0], b: rest[1], c: rest[2], d: rest[3], e: rest[4], f: rest[5], g: rest[6], h: rest[7], i: rest[8], j: rest[9], k: rest[10], l: rest[11], m: rest[12], n: rest[13], o: rest[14], p: rest[15] })
+	}
+}
+
 fn _give(d: model_draft.Draft, to: _Taker) -> [model_draft.DraftVertex] {
-	for i in d.indices { to.index(i) }
+	_corners(d.indices, to.corners)
 	for m in d.meshes {
 		to.mesh(m.name)
 		for i in 0..len(m.parts) {
@@ -216,7 +263,10 @@ fn _give(d: model_draft.Draft, to: _Taker) -> [model_draft.DraftVertex] {
 		let kind = l.kind==model_draft.Shine.Sun ? 0 : l.kind==model_draft.Shine.Point ? 1 : 2
 		to.more(More.Light, _bytes([kind])+_floats([l.colour.x, l.colour.y, l.colour.z, l.strength, l.reach, l.inner, l.outer]))
 	}
-	for m in d.materials { to.material(_material(m), m.name) }
+	for m in d.materials {
+		to.material(_material(m), m.name)
+		if let b = m.scatter { to.more(More.Scatter, _floats(_numbers(b))+_bytes(_marks(b))+b.preset) }
+	}
 	for k in d.skins {
 		to.skin(k.name)
 		for i in 0..len(k.nodes) {
@@ -268,17 +318,23 @@ fn _bytes(all: [int]) -> str {
 	return str(out)
 }
 
-@export(nemi_fdg_model_file) fn model_file(format: model_files.ModelFormat, file, path: str, warn: fn(str), picture: fn(str, bool) -> int, exact: fn(str, str) -> int,
+@export(nemi_fdg_model_vertices) fn model_vertices(format: model_files.ModelFormat, file: [u8]) -> int {
+	return model_files.vertices(format, file)
+}
+
+// `room` has the vertices that `nemi_fdg_model_vertices` said, and gets them; without it they are the result.
+@export(nemi_fdg_model_file) fn model_file(format: model_files.ModelFormat, file: [u8], path: str, room: [model_draft.DraftVertex], warn: fn(str), picture: fn(str, bool) -> int, exact: fn(str, str) -> int,
 	has: fn(str) -> bool, text: fn() -> str, decode: fn(str, bool) -> int, width: fn(int) -> int, pixels: fn(int) -> str, paint: fn(int, str),
 	draw: fn(str, int, bool, str) -> int, embedded: fn(int, str, str), texture: fn(DraftTexture, str, str, str) -> int, alias: fn(str, int),
-	dress: fn(int, DraftMaterial, str, bool, str, str) -> int, index: fn(int), mesh: fn(str), part: fn(model_draft.DraftPart), slot: fn(int), node: fn(DraftNode, str),
+	dress: fn(int, DraftMaterial, str, str, str) -> int, corners: fn(DraftCorners), mesh: fn(str), part: fn(model_draft.DraftPart), slot: fn(int), node: fn(DraftNode, str),
 	material: fn(DraftMaterial, str), skin: fn(str), joint: fn(DraftJoint), clip: fn(f32, str), channel: fn(DraftChannel),
 	number: fn(f32), more: fn(More, str)) -> [model_draft.DraftVertex]! {
-	let d = model_files.read(format, file, model_draft.Host { path, warn, picture, exact, has, text, decode, width, pixels, paint, draw, embedded, alias,
+	let d = model_files.read(format, file, model_draft.Host { path, room, warn, picture, exact, has, text, decode, width, pixels, paint, draw, embedded, alias,
 		texture: t => texture(DraftTexture { source: t.source, inside: t.inside, near: t.near, repeats: t.repeats, last: t.last }, t.path, t.name, t.suffix),
-		dress: (i, m, last, document, pictures) => dress(i, _material(m), m.name, last, document, _bytes(pictures)) })?
+		dress: (i, m, document, pictures) => dress(i, _material(m), m.name, document, _bytes(pictures)) })?
 	if let s = d.sight { _give_sight(s, more) }
-	return _give(d, _Taker { index, mesh, part, slot, node, material, skin, joint, clip, channel, number, more })
+	let vertices = _give(d, _Taker { corners, mesh, part, slot, node, material, skin, joint, clip, channel, number, more })
+	return len(room)>0 ? [] : vertices
 }
 
 @export(nemi_fdg_model_tangents) fn model_tangents(vertices: [model_draft.DraftVertex], indices: [int], first, count: int) {
@@ -355,4 +411,729 @@ fn _bytes(all: [int]) -> str {
 	counts[0] = long(a.parents)
 	counts[1] = long(a.nodes)
 	counts[2] = a.edges
+}
+
+// `parts` has the first index, the indices, the first matrix and the matrices of each; `counts` gets the six of the audit.
+@export(nemi_fdg_strata_seams) fn seams_audit(points: [f32], indices, parts: [int], moves: [f32], tolerant: bool, counts: [long]) -> ! {
+	let list: [strata_seams.Part] = []
+	for i in 0..len(parts)/4 {
+		let k = i*4
+		push(list, strata_seams.Part { first: parts[k], count: parts[k+1], move: parts[k+2], moves: parts[k+3] })
+	}
+	let a = strata_seams.audit(points, indices, list, moves, tolerant)?
+	counts[0] = long(a.partitions)
+	counts[1] = a.segments
+	counts[2] = a.matched
+	counts[3] = a.near
+	counts[4] = a.tangled
+	counts[5] = a.crowded
+}
+
+// Light inside of things (engine/render/Subsurface.h). A block is 17 numbers, six marks (mode, channel and picture of the thickness, lamps,
+// ambient, occluded) and a name.
+fn _block(numbers: [f32], marks: [int], name: str) -> subsurface.Block {
+	let n = numbers
+	return subsurface.Block { mode: subsurface.mode_of(marks[0]), preset: name, colour: _three(n, 0), free: _three(n, 3), strength: n[6], backlight: n[7],
+		falloff: n[8], wrap: n[9], thin: n[10], tint: _three(n, 11), thickness: n[14], picture: marks[2], channel: marks[1], forward: n[15], bends: n[16],
+		lamps: marks[3]!=0, ambient: marks[4]!=0, occluded: marks[5]!=0 }
+}
+
+fn _three(from: [f32], i: int) -> vec3 {
+	let x = from[i]
+	let y = from[i+1]
+	let z = from[i+2]
+	return vec3(x, y, z)
+}
+
+fn _numbers(b: subsurface.Block) -> [f32] {
+	return [b.colour.x, b.colour.y, b.colour.z, b.free.x, b.free.y, b.free.z, b.strength, b.backlight, b.falloff, b.wrap, b.thin, b.tint.x, b.tint.y, b.tint.z,
+		b.thickness, b.forward, b.bends]
+}
+
+fn _marks(b: subsurface.Block) -> [int] {
+	return [subsurface.number_of(b.mode), b.channel, b.picture, b.lamps ? 1 : 0, b.ambient ? 1 : 0, b.occluded ? 1 : 0]
+}
+
+fn _put_block(b: subsurface.Block, numbers: [f32], marks: [int]) {
+	let n = _numbers(b)
+	let k = _marks(b)
+	for i in 0..len(n) { numbers[i] = n[i] }
+	for i in 0..len(k) { marks[i] = k[i] }
+}
+
+// Reads JSON into the block; gives its name, "1" and the path of a picture to load or "" twice, then warnings.
+@export(nemi_fdg_subsurface_apply) fn subsurface_apply(text, name: str, numbers: [f32], marks: [int]) -> [str]! {
+	let b = _block(numbers, marks, name)
+	let r = subsurface.apply(b, json.parse(text)?)
+	_put_block(b, numbers, marks)
+	let out: [str] = [b.preset, r.picture==none ? "" : "1", r.picture??""]
+	for w in r.warnings { push(out, w) }
+	return out
+}
+
+// False if there is no such preset.
+@export(nemi_fdg_subsurface_preset) fn subsurface_preset(name: str, numbers: [f32], marks: [int]) -> bool {
+	if let b = subsurface.preset(name) {
+		_put_block(b, numbers, marks)
+		return true
+	}
+	return false
+}
+
+@export(nemi_fdg_subsurface_presets) fn subsurface_presets_text() -> str { return subsurface_presets.TEXT }
+
+@export(nemi_fdg_subsurface_text) fn subsurface_text(numbers: [f32], marks: [int], name: str) -> str { return subsurface.text(_block(numbers, marks, name)) }
+
+@export(nemi_fdg_subsurface_pack) fn subsurface_pack(numbers: [f32], marks: [int], source: int, out: [f32]) {
+	subsurface.pack(_block(numbers, marks, ""), source, out)
+}
+
+@export(nemi_fdg_subsurface_from_old) fn subsurface_from_old(thin, strength, red, green, blue, scale, depth: f32, numbers: [f32], marks: [int]) {
+	_put_block(subsurface.from_old(thin, strength, vec3(red, green, blue), scale, depth), numbers, marks)
+}
+
+value struct SubsurfaceRange {
+	low, high, usual: f32
+}
+
+// Three texts for each key of a material: its name, its kind and what it is.
+@export(nemi_fdg_subsurface_keys) fn subsurface_keys() -> [str] {
+	let out: [str] = []
+	for p in subsurface.parameters() {
+		push(out, p.key)
+		push(out, p.kind)
+		push(out, p.about)
+	}
+	return out
+}
+
+@export(nemi_fdg_subsurface_range) fn subsurface_range(i: int) -> SubsurfaceRange {
+	let p = subsurface.parameters()[i]
+	return SubsurfaceRange { low: p.low, high: p.high, usual: p.usual }
+}
+
+// MACRO of a material (engine/render/MacroMaterialBlock.h).
+@export(nemi_fdg_macro_preset) fn macro_preset(name: str) -> macro_profile.MacroMaterial { return macro_profile.preset(name) }
+
+@export(nemi_fdg_macro_presets) fn macro_presets() -> [str] { return macro_profile.presets() }
+
+@export(nemi_fdg_macro_good) fn macro_good(p: macro_profile.MacroMaterial) -> bool { return macro_profile.good(p) }
+
+@export(nemi_fdg_macro_good_plate) fn macro_good_plate(p: macro_profile.MacroMaterial) -> bool { return macro_profile.good_plate(p) }
+
+@export(nemi_fdg_macro_good_layout) fn macro_good_layout(p: macro_profile.MacroMaterial) -> bool { return macro_profile.good_layout(p) }
+
+@export(nemi_fdg_macro_good_path) fn macro_good_path(path: str) -> bool { return macro_profile.good_path(path) }
+
+// `library`: from the library of a project, else from a glTF, whose picture of heights is `height`.
+@export(nemi_fdg_macro_read) fn macro_read(text: str, height: int, library: bool) -> macro_profile.MacroMaterial! {
+	let j = json.parse(text)?
+	if library { return macro_profile.library(j) }
+	return macro_profile.read(j, height)
+}
+
+// Grains of MACRO for a view (engine/render/Macro.h).
+@export(nemi_fdg_macro_good_patch) fn macro_good_patch(p: macro_plan.GrainPatch) -> bool { return macro_plan.good_patch(p) }
+
+// A grain without a size if the patch has none there.
+@export(nemi_fdg_macro_grain) fn macro_grain(p: macro_plan.GrainPatch, u, v: int) -> macro_plan.Grain {
+	return macro_plan.grain(p, u, v)??macro_plan.Grain { hash: 0, u: 0, v: 0, x: 0.0, y: 0.0, z: 0.0, size: 0.0, aspect: 0.0, turn: 0.0, chance: 0.0 }
+}
+
+fn _plan_row(p: macro_plan.Plan, counts: [long]) -> [int] {
+	counts[0] = p.all
+	counts[1] = p.drawn
+	counts[2] = p.left
+	counts[3] = p.hidden
+	counts[4] = long(p.nodes)
+	counts[5] = p.limited ? 1 : 0
+	let out: [int] = array(len(p.regions)*4, 0)
+	for i in 0..len(p.regions) {
+		let r = p.regions[i]
+		out[i*4] = r.u
+		out[i*4+1] = r.v
+		out[i*4+2] = r.side
+		out[i*4+3] = match r.detail {
+			Aggregate => 0
+			Point => 1
+			Surfel => 2
+			Analytic => 3
+		}
+	}
+	return out
+}
+
+// `clip`: the matrix by columns. Gives u, v, side and detail (macro::Representation) of each region; `counts` gets all grains, those drawn, left
+// to the material, not in the picture, the nodes and whether a limit was met.
+@export(nemi_fdg_macro_plan) fn macro_plan_view(p: macro_plan.GrainPatch, clip: [f32], v: macro_plan.GrainView, counts: [long]) -> [int]! {
+	return _plan_row(macro_plan.plan(clip, v, p)?, counts)
+}
+
+// The same for all patches of a scene; `choices` gets one for each patch.
+@export(nemi_fdg_macro_scene) fn macro_plan_scene(patches: [macro_plan.GrainPatch], clip: [f32], v: macro_plan.GrainView, counts: [long],
+	choices: [macro_plan.GrainChoice]) -> [int]! {
+	let s = macro_plan.scene(clip, v, patches)?
+	for i in 0..len(s.choices) { choices[i] = s.choices[i] }
+	return _plan_row(s.plan, counts)
+}
+
+// Relief and grains on a part of a surface (engine/render/MacroSurface.h). `given`: the heights of the tile are from a picture. A patch with a
+// side of 0 is none.
+fn _patch(p: macro_plan.GrainPatch?) -> macro_plan.GrainPatch {
+	if let good = p { return good }
+	return macro_plan.GrainPatch { surface: 0, first_u: 0, first_v: 0, side: 0, x: 0.0, y: 0.0, z: 0.0, ux: 0.0, uy: 0.0, uz: 0.0, vx: 0.0, vy: 0.0, vz: 0.0,
+		lift: 0.0, look: macro_profile.plain(), most: 0, ready: false }
+}
+
+fn _tile(heights, normals: [f32], width, height: int, given: bool) -> macro_surface.Tile {
+	return macro_surface.Tile { heights: heights, normals: normals, width: width, height: height, given: given }
+}
+
+@export(nemi_fdg_macro_pitch) fn macro_pitch(look: macro_profile.MacroMaterial, heights, normals: [f32], width, height: int, given: bool) -> f32 {
+	return macro_surface.pitch(look, _tile(heights, normals, width, height, given))
+}
+
+@export(nemi_fdg_macro_relief_patch) fn macro_relief_patch(look: macro_profile.MacroMaterial, heights, normals: [f32], width, height: int, given: bool,
+	p: macro_plan.GrainPatch) -> macro_plan.GrainPatch {
+	return _patch(macro_surface.relief_patch(look, _tile(heights, normals, width, height, given), p))
+}
+
+@export(nemi_fdg_macro_grain_patch) fn macro_grain_patch(look: macro_profile.MacroMaterial, p: macro_plan.GrainPatch) -> macro_plan.GrainPatch {
+	return _patch(macro_surface.grain_patch(look, p))
+}
+
+@export(nemi_fdg_macro_good_map) fn macro_good_map(look: macro_profile.MacroMaterial, m: macro_surface.SurfaceMap) -> bool {
+	return macro_surface.good_map(look, m)
+}
+
+@export(nemi_fdg_macro_cells) fn macro_cells(p: macro_plan.GrainPatch, look: macro_profile.MacroMaterial, heights, normals: [f32], width, height: int,
+	given: bool, m: macro_surface.SurfaceMap, u, v, side, detail, most: int, out: [macro_surface.SurfaceCell]) -> ! {
+	macro_surface.cells(p, look, _tile(heights, normals, width, height, given), m, u, v, side, detail, most, out)?
+}
+
+// Gives how many grains are there; `below` gets the normal and the place in the pictures of each.
+@export(nemi_fdg_macro_grains) fn macro_grains(p: macro_plan.GrainPatch, look: macro_profile.MacroMaterial, heights, normals: [f32], width, height: int,
+	given: bool, m: macro_surface.SurfaceMap, u, v, side, detail, most: int, out: [macro_plan.Grain], below: [f32]) -> int! {
+	return macro_surface.grains_on(p, look, _tile(heights, normals, width, height, given), m, u, v, side, detail, most, out, below)
+}
+
+// The grain of one cell; `out` gets the height and the normal below it.
+@export(nemi_fdg_macro_grain_found) fn macro_grain_found(look: macro_profile.MacroMaterial, p: macro_plan.GrainPatch, u, v: int, heights, normals: [f32],
+	width, height: int, pu, pv: f32, grain: [macro_plan.Grain], out: [f32]) -> macro_surface.GrainFound {
+	if !macro_surface.grains_of(look, p) { return macro_surface.GrainFound.Wrong }
+	if let g = macro_plan.grain(p, u, v) {
+		grain[0] = g
+		return macro_surface.found(look, p, g, _tile(heights, normals, width, height, true), pu, pv, out)
+	}
+	return macro_surface.GrainFound.Wrong
+}
+
+// Fine colour of a material (engine/render/MacroAppearance.h).
+@export(nemi_fdg_macro_colour) fn macro_colour(look: macro_profile.MacroMaterial, p: macro_look.ColourPlace) -> macro_look.FineColour {
+	return macro_look.surface(look, p)
+}
+
+@export(nemi_fdg_macro_grain_colour) fn macro_grain_colour(look: macro_profile.MacroMaterial, p: macro_look.ColourPlace,
+	at: macro_look.GrainPlace) -> macro_look.FineColour {
+	return macro_look.with_grain(look, p, at)
+}
+
+// Points on a grain (engine/render/MacroVirtualPoints.h). A part is its side, level, u and v. `out` gets a point and its normal.
+@export(nemi_fdg_macro_point) fn macro_point(s: macro_points.GrainShape, side, level, u, v: int, out: [f64]) -> bool {
+	if let p = macro_points.sample(s, macro_points.Spot { side: side, level: level, u: u, v: v }) {
+		for i in 0..2 {
+			let a = i==0 ? p.at : p.normal
+			out[i*3] = a.x
+			out[i*3+1] = a.y
+			out[i*3+2] = a.z
+		}
+		return true
+	}
+	return false
+}
+
+@export(nemi_fdg_macro_point_count) fn macro_point_count(level: int) -> long { return macro_points.count(level) }
+
+// `counts` gets the parts looked at, those not in the picture, whether a limit was met and whether there is nothing finer.
+@export(nemi_fdg_macro_points) fn macro_points_of(s: macro_points.GrainShape, e: macro_points.GrainEye, counts: [int]) -> [int]! {
+	let p = macro_points.plan(s, e)?
+	counts[0] = p.looks
+	counts[1] = p.hidden
+	counts[2] = p.limited ? 1 : 0
+	counts[3] = p.finest ? 1 : 0
+	let out: [int] = array(len(p.spots)*4, 0)
+	for i in 0..len(p.spots) {
+		let c = p.spots[i]
+		out[i*4] = c.side
+		out[i*4+1] = c.level
+		out[i*4+2] = c.u
+		out[i*4+3] = c.v
+	}
+	return out
+}
+
+// Points of a picture (engine/render/MacroScreen.h).
+@export(nemi_fdg_macro_raster) fn macro_raster(width, height, detail, each: int, most: long, from_zero: bool) -> macro_screen.ScreenRaster {
+	return macro_screen.raster(width, height, detail, each, most, from_zero)??macro_screen.ScreenRaster { width: 0, height: 0, columns: 0, rows: 0, step: 0,
+		each: 0, detail: 0, count: 0, limited: false, from_zero: false, good: false }
+}
+
+// A half of 0 for a point that is not there.
+@export(nemi_fdg_macro_screen_place) fn macro_screen_place(g: macro_screen.ScreenRaster, number: long) -> macro_screen.ScreenPlace {
+	return macro_screen.place(g, number)??macro_screen.ScreenPlace { x: 0.0, y: 0.0, half_x: 0.0, half_y: 0.0 }
+}
+
+// Gives the depth from 0 to 1, or -1 if the point is not on the triangle. For the rows see engine/fledge/macro_screen.fdg.
+@export(nemi_fdg_macro_on_triangle) fn macro_on_triangle(g: macro_screen.ScreenRaster, p: macro_screen.ScreenPlace, corners, out: [f32]) -> f64 {
+	return macro_screen.on_triangle(g, p, corners, out)??-1.0
+}
+
+@export(nemi_fdg_macro_screen_point) fn macro_screen_point(g: macro_screen.ScreenRaster, p: macro_screen.ScreenPlace, from: [f32], depth: f64,
+	nx, ny, nz, height: f32, out: [f32]) -> bool {
+	return macro_screen.moved(g, p, from, depth, nx, ny, nz, height, out)
+}
+
+// Poses (engine/render/Animation.h). A pose is the engine's own render::NodePose for each node.
+@export(nemi_fdg_pose_sample) fn pose_sample(rows: [pose.Row], numbers: [f32], clip: [pose.ClipTrack], times, values: [f32], threes: [vec3], fours: [vec4],
+	time, weight: f32, mask: [u8], added: bool) {
+	let p = pose.Pose { rows: rows, numbers: numbers }
+	let n = pose.ClipNumbers { times: times, values: values, threes: threes, fours: fours }
+	if added { pose.add(p, clip, n, time, weight) } else { pose.sample(p, clip, n, time, weight, mask) }
+}
+
+@export(nemi_fdg_pose_place) fn pose_place(rows: [pose.Row], parents, order: [int], world: [mat4]) {
+	pose.place(rows, parents, order, world)
+}
+
+@export(nemi_fdg_pose_mix) fn pose_mix(rows, to: [pose.Row], part: f32) {
+	pose.mix_all(rows, to, part)
+}
+
+@export(nemi_fdg_pose_reach) fn pose_reach(rows: [pose.Row], world: [mat4], parents, order: [int], a, b, c: int, target, pole: vec3, weight: f32) {
+	pose.reach(pose.Limb { rows: rows, world: world, parents: parents, order: order }, a, b, c, target, pole, weight)
+}
+
+@export(nemi_fdg_pose_turn_of) fn pose_turn_of(matrix: mat4) -> vec4 {
+	return pose.turn_of(matrix)
+}
+
+// The first row of the table, or with frames the rows of a clip.
+@export(nemi_fdg_pose_bake) fn pose_bake(bind: [pose.Row], parents, order, joints: [int], back, world: [mat4], clip: [pose.ClipTrack], times: [f32],
+	threes: [vec3], fours: [vec4], rate, length: f32, frames: int, out: [vec4]) {
+	let r = pose.Rig { bind: bind, parents: parents, order: order, joints: joints, back: back }
+	let n = pose.ClipNumbers { times: times, values: times, threes: threes, fours: fours }
+	if frames==0 { pose.bake_still(r, world, out) } else { pose.bake(r, clip, n, rate, length, frames, out) }
+}
+
+@export(nemi_fdg_play_start) fn play_start(l: plays.PlayLayer, base: bool, wish: plays.PlayWish, count: int, length: fn(int) -> f32) -> plays.PlayLayer {
+	return plays.play(l, base, wish, plays.Clips { count: count, length: length })
+}
+
+@export(nemi_fdg_play_stop) fn play_stop(l: plays.PlayLayer, base: bool, fade: f32) -> plays.PlayLayer {
+	return plays.stop(l, base, fade)
+}
+
+@export(nemi_fdg_play_seek) fn play_seek(l: plays.PlayLayer, seconds: f32, count: int, length: fn(int) -> f32) -> plays.PlayLayer? {
+	let clips = plays.Clips { count: count, length: length }
+	return seconds-seconds==0.0&&plays.can_seek(l, clips) ? plays.seek(l, seconds, clips) : none
+}
+
+@export(nemi_fdg_play_go_on) fn play_go_on(layers: [plays.PlayLayer], extras: [plays.PlayExtra], seconds: f32, count: int, length: fn(int) -> f32) {
+	plays.go_on(layers, extras, seconds, plays.Clips { count: count, length: length })
+}
+
+@export(nemi_fdg_play_steps) fn play_steps(layers: [plays.PlayLayer], extras: [plays.PlayExtra], count: int, length: fn(int) -> f32, out: [plays.PlayStep]) -> int {
+	return plays.steps(layers, extras, plays.Clips { count: count, length: length }, out)
+}
+
+@export(nemi_fdg_pose_rules) fn pose_rules(list: [rules.PoseRule], now: rules.PoseNow, ages, lifts: [f32], states: [rules.PoseRuleState], rows: [pose.Row],
+	object: mat4) -> mat4 {
+	return rules.apply(list, now, ages, lifts, states, rows, object)
+}
+
+@export(nemi_fdg_play_mix) fn play_mix(l: plays.PlayLayer, clip2: int, part: f32, count: int) -> plays.PlayLayer {
+	return plays.mix(l, clip2, part, count)
+}
+
+@export(nemi_fdg_play_finished) fn play_finished(t: plays.PlayTrack, length: f32) -> bool {
+	return plays.finished(t, length)
+}
+
+@export(nemi_fdg_play_second_time) fn play_second_time(t: plays.PlayTrack, first, second: f32) -> f32 {
+	return plays.second_time(t, first, second)
+}
+
+// Without numbers the use of shapes stays.
+@export(nemi_fdg_pose_come_from) fn pose_come_from(rows: [pose.Row], numbers: [f32], other: [pose.Row], other_numbers: [f32], part: f32) {
+	pose.come_from(pose.Pose { rows: rows, numbers: numbers }, pose.Pose { rows: other, numbers: other_numbers }, part)
+}
+
+// Motion matching (engine/render/AnimationMotion.h). The lists of the settings come through the calls.
+@export(nemi_fdg_motion_read) fn motion_read(text: str, node, clip: fn(str) -> int, vector: fn(str) -> bool, bone: fn(int), trail: fn(f32, str, str),
+	use_clip: fn(int, bool), weight: fn(f32)) -> motion.SearchRules! {
+	let set = motion.read(json.parse(text)?, motion.Known { node: node, clip: clip, vector: vector })?
+	for b in set.bones { bone(b) }
+	for t in set.trails { trail(t.time, t.parameter, t.facing) }
+	for c in set.clips { use_clip(c.clip, c.loop) }
+	for w in set.weights { weight(w) }
+	return set.rules
+}
+
+@export(nemi_fdg_motion_moments) fn motion_moments(length, fps: f32) -> int! {
+	return motion.moments(length, fps)
+}
+
+// The row of a moment, or only what is known of its bones.
+@export(nemi_fdg_motion_features) fn motion_features(bind: [pose.Row], parents, order: [int], clip: [pose.ClipTrack], times: [f32], threes: [vec3],
+	fours: [vec4], length: f32, set: motion.SearchRules, bones: [int], trails: [motion.TrailTime], loop: bool, time: f32, out: [f32]) {
+	let rig = pose.Rig { bind: bind, parents: parents, order: order, joints: [], back: [] }
+	let m = motion.mover(rig, clip, pose.ClipNumbers { times: times, values: times, threes: threes, fours: fours }, length)
+	if len(trails)>0 {
+		motion.features(m, set, bones, trails, loop, time, out)
+	} else {
+		motion.bones(m, bones, set.root, set.fps, time, array(len(parents), mat4(1.0)), out)
+	}
+}
+
+@export(nemi_fdg_motion_room) fn motion_room(count, width: int) -> int {
+	return motion.room(count, width)
+}
+
+@export(nemi_fdg_motion_ready) fn motion_ready(rows, weights, out: [f32]) {
+	motion.ready(rows, weights, out)
+}
+
+@export(nemi_fdg_motion_search) fn motion_search(set: motion.SearchRules, moments: [motion.Moment], rows, wish, weights: [f32], now: motion.Moment) -> motion.MotionFound {
+	return motion.search(set, moments, rows, wish, weights, now)
+}
+
+@export(nemi_fdg_motion_go_on) fn motion_go_on(set: motion.SearchRules, now: motion.MotionNow, seconds, length: f32, loop: bool) -> motion.MotionNow {
+	return motion.go_on(set, now, seconds, length, loop)
+}
+
+@export(nemi_fdg_motion_other) fn motion_other(set: motion.SearchRules, now: motion.MotionNow, found: motion.MotionFound, m: motion.Moment) -> bool {
+	return motion.other(set, now, found, m)
+}
+
+@export(nemi_fdg_motion_flat) fn motion_flat(v, other: vec3) -> vec3 {
+	return motion.flat(v, other)
+}
+
+// Rigs (engine/render/AnimationRig.h): moves of bones, bodies that reach, feet on the ground, walking.
+
+// Reads the units of a rig, or with `walks` only the settings of one walking body. What it finds goes to the host piece by piece: after a move of
+// the kind Body comes the body, after one of the kind Walk the walk; `touches` begins what the last body or walk touches.
+@export(nemi_fdg_rig_read) fn rig_read(text: str, walks: bool, node: fn(str) -> int, number, vector: fn(str) -> bool, bind: [pose.Row],
+	parents, order: [int], move: fn(rigs.RigMove, str, str, str, str, str, str), body: fn(limbs.BodyRules, bool), joint: fn(limbs.BodyJoint),
+	wish: fn(limbs.BodyWish, str, str, str), walk: fn(surface_walk.WalkRules, str, str, str, str, str), leg: fn(surface_walk.WalkLeg, str),
+	touches: fn(touch.TouchRules), foot: fn(touch.TouchFoot, str), rod: fn(touch.TouchRod), thing: fn(touch.TouchThing, str), mass: fn(touch.TouchMass)) -> ! {
+	let host = rig_settings.RigHost { node: node, number: number, vector: vector, bind: bind, parents: parents, order: order }
+	let to = _RigParts { body: body, joint: joint, wish: wish, walk: walk, leg: leg, touches: touches, foot: foot, rod: rod, thing: thing, mass: mass }
+	let j = json.parse(text)?
+	if walks {
+		_give_walk(rig_settings.walk(j, host)?, to)
+		return
+	}
+	for m in rig_settings.rig(j, host)? {
+		move(m.move, m.weight, m.place, m.angles, m.size, m.target, m.pole)
+		if let b = m.body { _give_body(b, to) }
+		if let w = m.walk { _give_walk(w, to) }
+	}
+}
+
+struct _RigParts {
+	body: fn(limbs.BodyRules, bool)
+	joint: fn(limbs.BodyJoint)
+	wish: fn(limbs.BodyWish, str, str, str)
+	walk: fn(surface_walk.WalkRules, str, str, str, str, str)
+	leg: fn(surface_walk.WalkLeg, str)
+	touches: fn(touch.TouchRules)
+	foot: fn(touch.TouchFoot, str)
+	rod: fn(touch.TouchRod)
+	thing: fn(touch.TouchThing, str)
+	mass: fn(touch.TouchMass)
+}
+
+fn _give_touch(s: rig_settings.TouchSettings, to: _RigParts) {
+	to.touches(s.rules)
+	for i in 0..len(s.feet) { to.foot(s.feet[i], s.plants[i]) }
+	for r in s.rods { to.rod(r) }
+	for i in 0..len(s.things) { to.thing(s.things[i], s.places[i]) }
+	for m in s.masses { to.mass(m) }
+}
+
+fn _give_body(s: rig_settings.BodySettings, to: _RigParts) {
+	to.body(s.rules, s.touch!=none)
+	for j in s.joints { to.joint(j) }
+	for i in 0..len(s.wishes) { to.wish(s.wishes[i], s.names[i].target, s.names[i].angles, s.names[i].weight) }
+	if let t = s.touch { _give_touch(t, to) }
+}
+
+fn _give_walk(s: rig_settings.WalkSettings, to: _RigParts) {
+	to.walk(s.rules, s.velocity, s.holds, s.again, s.height, s.tilt)
+	for i in 0..len(s.legs) { to.leg(s.legs[i], s.on[i]) }
+	_give_touch(s.touch, to)
+	if let b = s.body { _give_body(b, to) }
+}
+
+@export(nemi_fdg_rig_move) fn rig_move(moves: [rigs.RigMove], rows: [pose.Row], parents, order: [int], world: [mat4]) {
+	rigs.move_all(moves, pose.Limb { rows: rows, world: world, parents: parents, order: order })
+}
+
+// The world around a model: `known` false means that the model is where the world is; the last three tell which questions have an answer.
+value struct TouchHost {
+	host: mat4
+	known, sees, feels, moves: bool
+}
+
+fn _around(h: TouchHost, ray: fn(vec3, vec3) -> touch.TouchHit, ball: fn(vec3, f32) -> touch.TouchHit, surface: fn(u64) -> touch.TouchFrame) -> touch.TouchWorld {
+	let host: mat4 = h.host
+	return touch.TouchWorld { host: host, back: model_draft.inverse(host), known: h.known, sees: h.sees, feels: h.feels, moves: h.moves, ray: ray,
+		ball: ball, surface: surface }
+}
+
+@export(nemi_fdg_body_solve) fn body_solve(solver: limbs.BodyRules, joints: [limbs.BodyJoint], wishes: [limbs.BodyWish], parents, order: [int],
+	touches: bool, touching: touch.TouchRules, feet: [touch.TouchFoot], plants: [f32], rods: [touch.TouchRod], things: [touch.TouchThing],
+	masses: [touch.TouchMass], host: TouchHost, ray: fn(vec3, vec3) -> touch.TouchHit, ball: fn(vec3, f32) -> touch.TouchHit,
+	surface: fn(u64) -> touch.TouchFrame, rows: [pose.Row], world: [mat4], planted: [touch.Planted], strength: f32) -> limbs.BodyReport {
+	let t = touch.Touch { rules: touching, feet: feet, plants: plants, rods: rods, things: things, masses: masses, world: _around(host, ray, ball, surface) }
+	let b = limbs.Body { rules: solver, joints: joints, wishes: wishes, parents: parents, order: order, touches: touches, touch: t }
+	return limbs.solve(b, rows, world, planted, strength)
+}
+
+// What a pose touches as it is.
+@export(nemi_fdg_touch_report) fn touch_report(touching: touch.TouchRules, feet: [touch.TouchFoot], rods: [touch.TouchRod], things: [touch.TouchThing],
+	masses: [touch.TouchMass], host: TouchHost, ray: fn(vec3, vec3) -> touch.TouchHit, ball: fn(vec3, f32) -> touch.TouchHit,
+	surface: fn(u64) -> touch.TouchFrame, rows: [pose.Row], world: [mat4], planted: [touch.Planted]) -> touch.TouchReport {
+	let t = touch.Touch { rules: touching, feet: feet, plants: [], rods: rods, things: things, masses: masses, world: _around(host, ray, ball, surface) }
+	return touch.report(t, rows, world, planted)
+}
+
+// `now` has one item. `body` counts only if `collides`: it keeps `rods` out of walls.
+@export(nemi_fdg_walk_solve) fn walk_solve(gait: surface_walk.WalkRules, legs: [surface_walk.WalkLeg], parents, order: [int], touching: touch.TouchRules,
+	things: [touch.TouchThing], host: TouchHost, ray: fn(vec3, vec3) -> touch.TouchHit, ball: fn(vec3, f32) -> touch.TouchHit,
+	surface: fn(u64) -> touch.TouchFrame, collides: bool, body: limbs.BodyRules, joints: [limbs.BodyJoint], body_touching: touch.TouchRules,
+	rods: [touch.TouchRod], wish: surface_walk.WalkWish, rows: [pose.Row], world: [mat4], now: [surface_walk.WalkNow], steps: [surface_walk.WalkStep]) {
+	let w = _around(host, ray, ball, surface)
+	let around = touch.Touch { rules: touching, feet: [], plants: [], rods: [], things: things, masses: [], world: w }
+	let inner = touch.Touch { rules: body_touching, feet: [], plants: [], rods: rods, things: things, masses: [], world: w }
+	let none = vec3(0.0)
+	let wishes = map(legs, l => limbs.BodyWish { target: none, angles: none, bone: l.foot, weight: 1.0, turn_weight: 0.0, aimed: true })
+	let b = limbs.Body { rules: body, joints: joints, wishes: wishes, parents: parents, order: order, touches: true, touch: inner }
+	surface_walk.solve(surface_walk.Walk { rules: gait, legs: legs, touch: around, parents: parents, order: order, collides: collides, body: b }, wish,
+		rows, world, now, steps)
+}
+
+// Balls and rays against shapes, for hosts that answer such questions.
+
+@export(nemi_fdg_touch_ray_box) fn touch_ray_box(start, end, low, high: vec3, place: mat4) -> touch.TouchHit {
+	return touch.ray_box(start, end, low, high, place)
+}
+
+@export(nemi_fdg_touch_ball_turned_box) fn touch_ball_turned_box(center: vec3, radius: f32, low, high: vec3, place: mat4) -> touch.TouchHit {
+	return touch.ball_turned_box(center, radius, low, high, place)
+}
+
+@export(nemi_fdg_touch_ball_box) fn touch_ball_box(center: vec3, radius: f32, low, high: vec3) -> touch.TouchHit {
+	return touch.ball_box(center, radius, low, high)
+}
+
+@export(nemi_fdg_touch_ball_plane) fn touch_ball_plane(center: vec3, radius: f32, point, normal: vec3) -> touch.TouchHit {
+	return touch.ball_plane(center, radius, point, normal)
+}
+
+@export(nemi_fdg_touch_ball_ball) fn touch_ball_ball(center: vec3, radius: f32, other: vec3, other_radius: f32) -> touch.TouchHit {
+	return touch.ball_ball(center, radius, other, other_radius)
+}
+
+// Controllers (engine/render/AnimationController.h). The host keeps the lists that the settings give, in the order of these calls.
+@export(nemi_fdg_control_read) fn control_read(text: str, clip, node: fn(str) -> int, known: fn(str) -> bool, lengths: [f32], name: fn(str),
+	clips: fn(control.ControlMotion), child: fn(control.ControlChild), state: fn(control.ControlState, str), way: fn(control.ControlWay),
+	condition: fn(control.ControlCondition), layer: fn(control.ControlLayer, str), input: fn(control.ControlInput), trigger: fn(int),
+	mask: fn(controller_settings.ControlMask)) -> ! {
+	let host = controller_settings.ControlHost { clip: clip, node: node, known: known, lengths: lengths }
+	let s = controller_settings.read(json.parse(text)?, host)?
+	let c = s.control
+	for n in s.names { name(n) }
+	for m in c.motions { clips(m) }
+	for k in c.children { child(k) }
+	for i in 0..len(c.states) { state(c.states[i], s.states[i]) }
+	for w in c.ways { way(w) }
+	for k in c.conditions { condition(k) }
+	for i in 0..len(c.layers) { layer(c.layers[i], s.layers[i]) }
+	for i in c.inputs { input(i) }
+	for t in c.triggers { trigger(t) }
+	for m in s.masks { mask(m) }
+}
+
+@export(nemi_fdg_control_start) fn control_start(state: int) -> control.ControlNow {
+	return control.started(state)
+}
+
+// Sets the inputs among `values`. The bits of the answer: layers whose pose the host has to keep now.
+@export(nemi_fdg_control_go_on) fn control_go_on(motions: [control.ControlMotion], children: [control.ControlChild], states: [control.ControlState],
+	ways: [control.ControlWay], conditions: [control.ControlCondition], layers: [control.ControlLayer], inputs: [control.ControlInput], triggers: [int],
+	lengths, values: [f32], now: [control.ControlNow], last: [f32], latched: [u8], scratch: [f32], seconds: f32) -> int {
+	let c = control.Control { motions: motions, children: children, states: states, ways: ways, conditions: conditions, layers: layers, inputs: inputs,
+		triggers: triggers, lengths: lengths, values: values, scratch: scratch }
+	return control.go_on(c, now, last, latched, seconds)
+}
+
+// The steps to the pose of now, or with a layer, 0 and on, to the one that it had when its change was cut.
+@export(nemi_fdg_control_steps) fn control_steps(motions: [control.ControlMotion], children: [control.ControlChild], states: [control.ControlState],
+	layers: [control.ControlLayer], lengths, values: [f32], now: [control.ControlNow], scratch: [f32], cut: int, out: [control.ControlStep]) -> control.ControlPlan {
+	let c = control.Control { motions: motions, children: children, states: states, ways: [], conditions: [], layers: layers, inputs: [], triggers: [],
+		lengths: lengths, values: values, scratch: scratch }
+	return cut<0 ? control.steps(c, now, out) : control.cut_steps(c, cut, now[cut], out)
+}
+
+// The rows of another pose, without the use of shapes.
+@export(nemi_fdg_pose_rest) fn pose_rest(rows, from: [pose.Row]) {
+	pose.rest(rows, from)
+}
+
+// A pose towards another one, with the use of shapes if both have numbers.
+@export(nemi_fdg_pose_towards) fn pose_towards(rows: [pose.Row], numbers: [f32], other: [pose.Row], other_numbers: [f32], part: f32) {
+	pose.towards(pose.Pose { rows: rows, numbers: numbers }, pose.Pose { rows: other, numbers: other_numbers }, part)
+}
+
+// A layer onto a pose: `parts` has the part of each node, or is empty. With `still`, what the layer moves since that is added.
+@export(nemi_fdg_pose_lay) fn pose_lay(rows: [pose.Row], numbers: [f32], layer: [pose.Row], layer_numbers: [f32], still: [pose.Row], still_numbers,
+	parts: [f32], part: f32) {
+	pose.lay(pose.Pose { rows: rows, numbers: numbers }, pose.Pose { rows: layer, numbers: layer_numbers },
+		pose.Pose { rows: still, numbers: still_numbers }, parts, part)
+}
+
+@export(nemi_fdg_pose_blend) fn pose_blend(rows: [pose.Row], numbers: [f32], other: [pose.Row], other_numbers: [f32], still: [pose.Row], still_numbers: [f32],
+	part: f32, mask: [u8]) {
+	pose.blend(pose.Pose { rows: rows, numbers: numbers }, pose.Pose { rows: other, numbers: other_numbers },
+		pose.Pose { rows: still, numbers: still_numbers }, part, mask)
+}
+
+@export(nemi_fdg_pose_finite) fn pose_finite(numbers: [f32]) -> bool {
+	return pose.finite(numbers)
+}
+
+// Graphs of poses (engine/render/AnimationGraph.h). The host makes the graphs from the pieces: graph_settings.fdg says what each call is. A
+// refusal without a text: a call has stopped the reading.
+@export(nemi_fdg_graph_read) fn graph_read(text, more: str, joint, clip: fn(str) -> int, length: fn(int) -> f32, parents: [int], number: fn(str, f32) -> bool,
+	vector: fn(str, vec3) -> bool, is_number, is_vector: fn(str) -> bool, child_is: fn(str) -> int, rig: fn(int, int) -> bool, search: fn(int) -> int,
+	controller: fn(int) -> bool, operation: fn(int, str) -> int, trait: fn(int, int, str) -> int, enter: fn(str), leave: fn(),
+	node: fn(graph.GraphNode, str, str, str, str), note: fn(f32, str), bind: fn(str, str), state: fn(str, int, bool), step: fn(int),
+	way: fn(int, f32, f32), condition: fn(str, graph.GraphTest, f32)) -> ! {
+	let host = graph_settings.GraphHost { joint: joint, clip: clip, length: length, parents: parents, number: number, vector: vector, is_number: is_number,
+		is_vector: is_vector, child_is: child_is, rig: rig, search: search, controller: controller, operation: operation, trait: trait, enter: enter,
+		leave: leave, node: node, note: note, bind: bind, state: state, step: step, way: way, condition: condition }
+	graph_settings.read(json.parse(text)?, json.parse(more)?, host)?
+}
+
+@export(nemi_fdg_graph_open_way) fn graph_open_way(ways: [graph.GraphWay], conditions: [graph.GraphCondition], values: [f32], time: f32) -> int {
+	return graph.open_way(ways, conditions, values, time)
+}
+
+@export(nemi_fdg_graph_go_on) fn graph_go_on(clips: [graph.GraphClip], clocks: [graph.GraphClock], notes: [f32], seconds: f32, out: [graph.GraphTold]) -> int {
+	return graph.go_on(clips, clocks, notes, seconds, out)
+}
+
+@export(nemi_fdg_graph_in_round) fn graph_in_round(all: f64, length: f32) -> f64 {
+	return graph.in_round(all, length)
+}
+
+// Scans of soft points (engine/render/splat/SplatImport.h).
+@export(nemi_fdg_splat_kind) fn splat_kind(name: str, file: [u8]) -> splat_scan.SplatKind {
+	return splat_files.kind_of(name, file)
+}
+
+@export(nemi_fdg_splat_in_ply) fn splat_in_ply(file: [u8]) -> bool {
+	return splat_files.is_scan(file)
+}
+
+// What is known of a scan, also after an error. `room` is for how many points the numbers of the cloud have places.
+value struct SplatAbout {
+	declared, degree, dropped: int
+	count, room, cloud_degree: int
+	kind: splat_scan.SplatKind
+	frame: splat_scan.SplatFrame
+	smoothed: bool
+}
+
+fn _splat_given(s: splat_scan.Scan, about: fn(SplatAbout), warn: fn(str), chunk: fn(splat_cloud.SplatChunk)) -> [f32] {
+	var a = SplatAbout { declared: s.declared, degree: s.degree, dropped: s.dropped, count: 0, room: 0, cloud_degree: 0, kind: s.kind, frame: s.frame, smoothed: false }
+	if let c = s.cloud {
+		a.count = c.count
+		a.room = c.room
+		a.cloud_degree = c.degree
+		a.smoothed = c.smoothed
+	}
+	about(a)
+	for w in s.warnings { warn(w) }
+	for c in s.chunks { chunk(c) }
+	if let c = s.cloud { return c.n }
+	return []
+}
+
+// How many points a file seems to have and the degree of their harmonics, 0 points if that is not known yet.
+@export(nemi_fdg_splat_size) fn splat_size(kind: splat_scan.SplatKind, name: str, file: [u8], ask: splat_scan.SplatAsk) -> splat_scan.SplatSize {
+	return splat_files.size(kind, name, file, ask)
+}
+
+// The numbers go to the lists if these are for as many points as the file has, else they are the result, one kind after another as splat_cloud.fdg
+// has them. With a kind the points are as in the file.
+@export(nemi_fdg_splat_read) fn splat_read(kind: splat_scan.SplatKind, name: str, file: [u8], ask: splat_scan.SplatAsk, degree: int, places, sizes, turns, covers, colours, more: [f32], about: fn(SplatAbout), has: fn(str) -> bool,
+	text: fn() -> str, warn: fn(str), chunk: fn(splat_cloud.SplatChunk)) -> [f32]! {
+	let s = splat_scan.scan(kind)
+	if len(covers)>0 { s.room = splat_cloud.of_lists(len(covers), degree, false, places, sizes, turns, covers, colours, more) }
+	if let _ = splat_files.read(s, name, file, ask, splat_scan.Host { has, text }) {} else e {
+		_splat_given(s, about, warn, chunk)
+		fail(e)
+	}
+	return _splat_given(s, about, warn, chunk)
+}
+
+fn _splat_show(n, room: [f32], first: fn()) {
+	for i in 0..min(len(n), len(room)) { room[i] = n[i] }
+	first()
+}
+
+// Reads an .aspl file of `size` bytes in pieces. `room` gets the numbers of the first ones, and `first` is called for them with what `about` and
+// the chunks say. Nothing at all comes for a packed file.
+@export(nemi_fdg_splat_stream) fn splat_stream(size: long, ask: splat_scan.SplatAsk, pages: int, about: fn(SplatAbout), room: [f32], load: fn(long, int) -> bool,
+	text: fn() -> str, warn: fn(str), chunk: fn(splat_cloud.SplatChunk), first: fn()) -> [f32]! {
+	let s = splat_scan.scan(splat_scan.SplatKind.Aspl)
+	if let whole = splat_aspl.stream(s, size, ask, pages, load, text, part => _splat_show(_splat_given(part, about, warn, chunk), room, first)) {
+		if !whole { return [] }
+	} else e {
+		_splat_given(s, about, warn, chunk)
+		fail(e)
+	}
+	return _splat_given(s, about, warn, chunk)
+}
+
+// The bytes of an .aspl file. `level` 1 to 9 packs it, 0 does not.
+@export(nemi_fdg_splat_write) fn splat_write(count, degree: int, smoothed: bool, places, sizes, turns, covers, colours, more: [f32], level: int) -> str! {
+	return splat_aspl.write(splat_cloud.of_lists(count, degree, smoothed, places, sizes, turns, covers, colours, more), level)?
+}
+
+@export(nemi_fdg_splat_arrange) fn splat_arrange(places, sizes, covers: [f32], order: [int], chunks: [splat_cloud.SplatChunk]) {
+	splat_cloud.arrange(splat_cloud.of_lists(len(order), 0, false, places, sizes, [], covers, [], []), order, chunks)
+}
+
+@export(nemi_fdg_splat_turns) fn splat_turns(turns: [f32]) {
+	splat_cloud.clean_turns(splat_cloud.of_lists(len(turns)/4, 0, false, [], [], turns, [], [], []))
+}
+
+@export(nemi_fdg_splat_mirror) fn splat_mirror(degree: int, by: vec3, places, turns, more: [f32]) {
+	splat_cloud.mirror(splat_cloud.of_lists(len(places)/3, degree, false, places, [], turns, [], [], more), by)
+}
+
+// How many points are left, in front.
+@export(nemi_fdg_splat_drop) fn splat_drop(count, degree: int, places, sizes, turns, covers, colours, more: [f32]) -> int {
+	let c = splat_cloud.of_lists(count, degree, false, places, sizes, turns, covers, colours, more)
+	splat_cloud.drop_bad(c)
+	return c.count
+}
+
+// How many points are gone.
+@export(nemi_fdg_splat_edit) fn splat_edit(count, degree: int, places, sizes, turns, covers, colours, more: [f32], edit: splat_cloud.SplatEdit) -> int! {
+	return splat_cloud.edit(splat_cloud.of_lists(count, degree, false, places, sizes, turns, covers, colours, more), edit)?
 }
