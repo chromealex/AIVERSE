@@ -1,0 +1,159 @@
+// VOCE web demo: pick a line and a voice, hear it, watch the mouth follow the phonemes (weights of sound.speaking) and the
+// karaoke caption (sound.caption). "neural" and "neural_male" play lines baked with Kokoro neural voices through VOCE's
+// on-device path (nemi_speech_say, audio/speech_providers.json; the engine places lips and words on the recording),
+// the other voices are VOCE's formant synthesizer running on the device. docs/speech.md
+use json
+use math
+use sound
+use ui
+use view
+
+struct Line {
+	short: str
+	text: str
+	lang: str
+}
+
+struct Label { short: str }
+
+const SPEAKER = 1
+
+struct State {
+	lines: [Line]
+	line: int
+	voice: str
+	seed: int
+	speed: f64
+}
+
+fn lines() -> [Line] {
+	return [
+		Line { short: "Стой!", text: "Стой! Кто идёт?", lang: "ru" },
+		Line { short: "Путник", text: "Здравствуй, путник. Дорога на север закрыта до утра.", lang: "ru" },
+		Line { short: "Hello", text: "Hello, traveller. The north road is closed until morning.", lang: "en" },
+		Line { short: "Замок", text: "Я нашёл *древний* з+амок. [pause 300] Идём, пока светло.", lang: "ru" },
+		Line { short: "Числа", text: "До цели 1250 метров, осталось 3 минуты.", lang: "ru" },
+		Line { short: "Mission", text: "Mission complete. Returning to base in 15 seconds.", lang: "en" },
+		Line { short: "Вопрос?", text: "Ты правда думаешь, что он вернётся?", lang: "ru" }
+	]
+}
+
+// A line without the marks of speech: [pause 300], + before a stressed vowel and * around a word
+fn plain(text: str) -> str {
+	var out = ""
+	for part in split(text, "[pause ") {
+		var rest = part
+		if out!=""||starts_with(text, "[pause ") {
+			let end = find(part, "]")
+			if end>=0 { rest = part[end+1..] }
+		}
+		out += rest
+	}
+	return replace(replace(out, "+", ""), "*", "")
+}
+
+// x, which is not negative, with two decimals
+fn two(x: f64) -> str {
+	let n = int(math.floor(x*100.0+0.5))
+	return $"{n/100}.{n/10%10}{n%10}"
+}
+
+fn publish(s: State) {
+	ui.data("lines", json.write(map(s.lines, l => Label { short: l.short })))
+	ui.data("voices", json.write(["neural", "neural_male", "narrator", "guard", "heroine", "child", "elder", "giant", "robot", "ghost", "crowd"]))
+	ui.number("line", f64(s.line+1))
+	ui.text("voice", s.voice)
+	ui.number("seed", f64(s.seed))
+	ui.text("speed", $"{two(s.speed)}")
+	ui.text("text", s.lines[s.line].text)
+}
+
+// "neural" and "neural_male": the baked Kokoro voice of the line's language
+fn voice_for(s: State, line: int) -> str {
+	if s.voice!="neural"&&s.voice!="neural_male" { return s.voice }
+	var voice = "neural_ru"
+	if s.lines[line].lang=="en" { voice = "neural_en" }
+	if s.voice=="neural_male" { voice += "_m" }
+	return voice
+}
+
+fn say(s: State, line: int, interrupt: bool) {
+	sound.say(s.lines[line].text, sound.Say { voice: voice_for(s, line), seed: s.seed, pitch: s.speed, speaker: SPEAKER, label: s.voice, interrupt: interrupt })
+}
+
+fn close_mouth() {
+	ui.text("mouthH", "8dp")
+	ui.text("mouthW", "70dp")
+	ui.text("mouthTop", "40dp")
+	ui.flag("captionOn", false)
+}
+
+fn start() -> State {
+	for event in ["frame", "ui.line", "ui.voice", "ui.seed", "ui.speed", "ui.say", "ui.stop", "ui.queue"] { view.listen(event) }
+	close_mouth()
+	for key in ["before", "word", "after"] { ui.text(key, "") }
+	ui.text("status", "Press Speak (browsers start audio after the first click).")
+	let s = State { lines: lines(), line: 1, voice: "neural", seed: 1, speed: 1.0 }
+	publish(s)
+	ui.open("speech")
+	return s
+}
+
+fn dp(size: f64) -> str {
+	return $"{int(math.floor(size+0.5))}dp"
+}
+
+fn draw(voice: str) {
+	let line = sound.speaker(SPEAKER)
+	if line==0 {
+		close_mouth()
+		return
+	}
+	if let now = sound.speaking(line) {
+		let open = 4.0+46.0*now.aa+16.0*now.ee+34.0*now.oh+6.0*now.fv
+		ui.text("mouthH", dp(open))
+		ui.text("mouthW", dp(70.0+50.0*now.ee-26.0*now.oh-10.0*now.mbp))
+		ui.text("mouthTop", dp(44.0-open/2.0))
+		let parts = sound.caption(line)
+		ui.flag("captionOn", true)
+		ui.text("before", plain(parts[0]))
+		ui.text("word", plain(parts[1]))
+		ui.text("after", plain(parts[2]))
+		var word = "-"
+		if now.word>0 { word = str(now.word) }
+		ui.text("status", $"{voice}  {two(now.time)} s  word {word}  aa {two(now.aa)} ee {two(now.ee)} oh {two(now.oh)} fv {two(now.fv)} mbp {two(now.mbp)}  queued {sound.queued(SPEAKER)}")
+	} else { close_mouth() }
+}
+
+fn on_event(s: State, event: str) -> bool {
+	match event {
+		"frame" => draw(s.voice)
+		"ui.line" => {
+			let line = int(ui.arg_number(0))-1
+			if line>=0&&line<len(s.lines) { s.line = line }
+			publish(s)
+			say(s, s.line, true)
+		}
+		"ui.voice" => {
+			s.voice = ui.arg_text(0)
+			publish(s)
+			say(s, s.line, true)
+		}
+		"ui.seed" => {
+			s.seed = max(1, s.seed+int(ui.arg_number(0)))
+			publish(s)
+		}
+		"ui.speed" => {
+			s.speed = min(1.5, max(0.7, s.speed+0.1*ui.arg_number(0)))
+			publish(s)
+		}
+		"ui.say" => say(s, s.line, true)
+		"ui.stop" => sound.silence(SPEAKER)
+		"ui.queue" => {
+			say(s, s.line, true)
+			for k in 1..3 { say(s, (s.line+k)%len(s.lines), false) }
+		}
+		_ => {}
+	}
+	return false
+}

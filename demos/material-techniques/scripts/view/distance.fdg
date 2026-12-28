@@ -1,0 +1,31 @@
+use ui
+use view
+use math
+
+struct State { framed: bool }
+
+fn frame(zoom: f64) {
+	view.set_camera(10.0, 10.0, zoom, 35.0, 25.0)
+}
+
+fn start() -> State {
+	for event in ["frame", "ui.near", "ui.far", "ui.reset"] { view.listen(event) }
+	ui.open("distance")
+	return State { framed: false }
+}
+
+fn on_event(s: State, event: str) -> bool {
+	match event {
+		"ui.near" => frame(9.0)
+		"ui.far" => frame(34.0)
+		"ui.reset" => frame(16.0)
+		_ => {
+			if !s.framed {
+				frame(16.0)
+				s.framed = true
+			}
+			if let camera = view.camera() { ui.number("distance", math.floor(camera.zoom+0.5)) }
+		}
+	}
+	return false
+}
