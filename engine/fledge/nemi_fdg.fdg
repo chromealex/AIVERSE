@@ -6,6 +6,7 @@ use contours
 use curves
 use decimate
 use fonts
+use generators
 use glyphs
 use mesh_edit
 use nav_field
@@ -209,4 +210,21 @@ fn _give_drawing(d: contours.Drawing, ends, counts: [int]) -> [curves.Flat] {
 	let d = svg.outlines_of(text, width, height, tolerance, skipped)?
 	for i in 0..svg.KINDS { counts[1+i] = skipped[i] }
 	return _give_drawing(d, ends, counts)
+}
+
+// JSON: the kinds of generators in the order of their numbers.
+@export(nemi_fdg_generators) fn generator_kinds() -> str {
+	return generators.catalog()
+}
+
+@export(nemi_fdg_generator_settings) fn generator_settings(kind: int, seed: u64, vary: bool, given: [f32]) -> [f32]! {
+	return generators.settings(kind, seed, vary, given)
+}
+
+@export(nemi_fdg_generate) fn generate(kind: int, seed: u64, values: [f32], way: [curves.Flat]) -> str {
+	return generators.document(kind, seed, values, way)
+}
+
+@export(nemi_fdg_generator_variant) fn generator_variant(seed: u64, number: int) -> u64 {
+	return generators.variant(seed, number)
 }

@@ -1,0 +1,213 @@
+// Writes the document of a model: materials, lists of boxes, tubes and leaf cards, and other nodes. Draws random
+// numbers that are the same on every system.
+
+use math
+use solids
+
+const PI: f32 = 3.1415927
+
+// SplitMix64.
+struct Dice {
+	state: u64
+}
+
+const _STEP: u64 = 0x9e3779b97f4a7c15
+
+fn dice(seed: u64) -> Dice {
+	return Dice { state: seed*_STEP+u64(0x632be59bd9b4e019) }
+}
+
+fn _next(d: Dice) -> u64 {
+	d.state = d.state+_STEP
+	var z = d.state
+	z = (z^(z>>30))*u64(0xbf58476d1ce4e5b9)
+	z = (z^(z>>27))*u64(0x94d049bb133111eb)
+	return z^(z>>31)
+}
+
+// Another seed for the use `salt`.
+fn mixed(seed, salt: u64) -> u64 {
+	return _next(dice(seed^(salt*u64(0xd6e8feb86659fd93))))
+}
+
+// From 0 up to, not including, 1.
+fn part(d: Dice) -> f32 {
+	return f32(_next(d)>>40)*(1.0/16777216.0)
+}
+
+fn between(d: Dice, a, b: f32) -> f32 {
+	return a+(b-a)*part(d)
+}
+
+// From a to b, both included.
+fn whole(d: Dice, a, b: int) -> int {
+	return b<=a ? a : a+int(_next(d)%u64(b-a+1))
+}
+
+fn chance(d: Dice, p: f32) -> bool {
+	return part(d)<p
+}
+
+const BOXES = 0
+const TUBES = 1
+const CARDS = 2
+
+struct _List {
+	kind: int
+	role: str // the name of the node and of its material
+	rows: [str]
+}
+
+struct Draft {
+	materials: [str]
+	lists: [_List]
+	nodes: [str] // after the lists
+	sides: int // of a tube
+}
+
+fn draft() -> Draft {
+	return Draft { materials: [], lists: [], nodes: [], sides: 7 }
+}
+
+fn vec(x, y, z: f32) -> solids.Vec3 {
+	return solids.Vec3 { x: x, y: y, z: z }
+}
+
+// At most `places` digits after the point, rounded from the exact value, a tie to the even digit.
+fn _digits(value: f32, places: int, trimmed: bool) -> str {
+	var scale = 1
+	for _ in 0..places { scale = scale*10 }
+	// Exact: an f32 has 24 bits and the scale less than 20.
+	let exact = abs(f64(value))*f64(scale)
+	var n = long(exact)
+	let rest = exact-f64(n)
+	if rest>0.5||rest==0.5&&n%2==1 { n++ }
+	let sign = value<0.0&&n!=0 ? "-" : ""
+	var after = str(n%scale+scale)[1..]
+	if trimmed {
+		var end = len(after)
+		while end>0&&after[end-1]=='0' { end-- }
+		after = after[..end]
+	}
+	return sign+str(n/scale)+(after=="" ? "" : "."+after)
+}
+
+fn number(value: f32) -> str {
+	return _digits(value, 5, true)
+}
+
+// With six digits after the point, for messages.
+fn exact(value: f32) -> str {
+	return _digits(value, 6, false)
+}
+
+fn numbers(values: [f32]) -> str {
+	return "["+join(map(values, v => number(v)), ",")+"]"
+}
+
+fn place(p: solids.Vec3) -> str {
+	return numbers([p.x, p.y, p.z])
+}
+
+fn text(s: str) -> str {
+	return "\""+s+"\""
+}
+
+// {"a":1} from "a", "1": the values are JSON.
+fn object(pairs: [str]) -> str {
+	return "{"+join(map(range(0, len(pairs)/2), i => text(pairs[i*2])+":"+pairs[i*2+1]), ",")+"}"
+}
+
+fn list(items: [str]) -> str {
+	return "["+join(items, ",")+"]"
+}
+
+fn material(m: Draft, name: str, color: solids.Vec3, roughness, metallic: f32) {
+	push(m.materials, object(["id", text(name), "color", numbers([color.x, color.y, color.z, 1.0]), "roughness", number(roughness), "metallic", number(metallic)]))
+}
+
+fn _row(m: Draft, kind: int, role: str, values: [f32]) {
+	let row = numbers(values)
+	for l in m.lists {
+		if l.kind==kind&&l.role==role {
+			push(l.rows, row)
+			return
+		}
+	}
+	push(m.lists, _List { kind: kind, role: role, rows: [row] })
+}
+
+fn count(m: Draft, kind: int, role: str) -> int {
+	for l in m.lists {
+		if l.kind==kind&&l.role==role { return len(l.rows) }
+	}
+	return 0
+}
+
+// What a box may have besides its middle and size.
+value struct Lean {
+	turn: solids.Vec3 // around x, y and z
+	narrow_x, narrow_z: f32 // the size of the top: 1 as the bottom, 0 an edge
+	shift_x, shift_z: f32 // the top moves by this many half sizes
+}
+
+fn upright(turn: solids.Vec3) -> Lean {
+	return Lean { turn: turn, narrow_x: 1.0, narrow_z: 1.0, shift_x: 0.0, shift_z: 0.0 }
+}
+
+fn box(m: Draft, role: str, middle, size, turn: solids.Vec3) {
+	shaped_box(m, role, middle, size, upright(turn))
+}
+
+fn shaped_box(m: Draft, role: str, c, s: solids.Vec3, l: Lean) {
+	if s.x<=0.0001||s.y<=0.0001||s.z<=0.0001 { return }
+	_row(m, BOXES, role, [c.x, c.y, c.z, s.x, s.y, s.z, l.turn.x, l.turn.y, l.turn.z, l.narrow_x, l.narrow_z, l.shift_x, l.shift_z])
+}
+
+fn tube(m: Draft, role: str, a, b: solids.Vec3, wide, narrow: f32) {
+	if solids.length(solids.less(b, a))<0.0001 { return }
+	_row(m, TUBES, role, [a.x, a.y, a.z, b.x, b.y, b.z, max(wide, 0.002), max(narrow, 0.002)])
+}
+
+fn card(m: Draft, role: str, c, up: solids.Vec3, size, turn: f32) {
+	_row(m, CARDS, role, [c.x, c.y, c.z, up.x, up.y, up.z, size, turn])
+}
+
+fn _node(l: _List, sides: int) -> str {
+	let rows = list(l.rows)
+	if l.kind==BOXES { return object(["id", text(l.role), "material", text(l.role), "geometry", object(["kind", text("boxes"), "boxes", rows])]) }
+	let name = l.kind==TUBES ? "skeleton" : "foliage"
+	let shape = l.kind==TUBES ? ["kind", text(name), "sides", str(sides), "segments", rows] : ["kind", text(name), "cards", rows]
+	return object(["id", text(l.role+"_"+name), "material", text(l.role), "geometry", object(shape)])
+}
+
+fn finished(m: Draft) -> str {
+	let lists = copy(m.lists)
+	sort_by(lists, l => str(l.kind)+l.role)
+	let nodes = map(lists, l => _node(l, m.sides))
+	for n in m.nodes { push(nodes, n) }
+	return object(["materials", list(m.materials), "nodes", list(nodes)])
+}
+
+fn _shade(x: f32) -> f32 {
+	return min(max(x, 0.0), 1.0)
+}
+
+// The color a little lighter or darker, warmer or colder.
+fn varied(d: Dice, c: solids.Vec3, amount: f32) -> solids.Vec3 {
+	let k = 1.0+between(d, -amount, amount)
+	let red = 1.0+between(d, -amount, amount)*0.5
+	let blue = 1.0+between(d, -amount, amount)*0.5
+	return vec(_shade(c.x*k*red), _shade(c.y*k), _shade(c.z*k*blue))
+}
+
+fn varied_of(d: Dice, colors: [solids.Vec3], amount: f32) -> solids.Vec3 {
+	return varied(d, colors[whole(d, 0, len(colors)-1)], amount)
+}
+
+// Turns a point around y as boxes turn.
+fn turned(yaw: f32, p: solids.Vec3) -> solids.Vec3 {
+	let c = math.cos(yaw)
+	let s = math.sin(yaw)
+	return vec(c*p.x+s*p.z, p.y, c*p.z-s*p.x)
+}
