@@ -1103,7 +1103,7 @@ add_library(nemi_net_replica STATIC
     engine/net/replica/ReplicaSchema.cpp
     engine/net/replica/ReplicaServer.cpp
     engine/net/replica/ReplicaClient.cpp)
-target_link_libraries(nemi_net_replica PUBLIC nemi_net)
+target_link_libraries(nemi_net_replica PUBLIC nemi_net PRIVATE nemi_fledge)
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     enable_testing()
     file(GLOB NEMI_REPLICA_TEST_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/replica/*.cpp)

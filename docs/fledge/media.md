@@ -17,6 +17,7 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 | A bad network for tests and hosts in the local network | `engine/fledge/net_air.fdg`, `net_lan.fdg` | C++ of `engine/net/SimNet.cpp`, `Loopback.cpp`, `LanDiscovery.cpp`, but for queues and sockets |
 | Sounds of blows, scraping and rolling: vibrations of a shape, materials, the force, the resonators | `engine/fledge/contact_modes.fdg`, `contact_sound.fdg` | `engine/audio/contact/ModalShape.cpp` and C++ of `ContactSound.cpp`, but for JSON |
 | Speech from text: numbers, stress and sounds in Russian and English, melody, letters of the IPA, shapes of the mouth, the voice | `engine/fledge/speech_words.fdg`, `speech_plan.fdg`, `speech_ipa.fdg`, `speech_voice.fdg` | `engine/audio/speech/SpeechText.cpp`, `SpeechIpa.cpp`, `SpeechRender.cpp` |
+| Objects that a server shows to its clients: layout of the fields, who sees what, snapshots, what is shown between them, the clock | `engine/fledge/replica_layout.fdg`, `replica_server.fdg`, `replica_client.fdg` | C++ of `engine/net/replica/ReplicaServer.cpp`, `ReplicaClient.cpp`, `ReplicaSchema.cpp`, but for messages, input frames and callbacks |
 
 ## Measurements and differences
 
@@ -69,3 +70,9 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 - Speech: a value in brackets such as `[rate 1.2]` is a decimal number; `inf`, `nan` and hexadecimal numbers are passed over now.
 - `SIMD: exempt` for speech: the harmonics call the `sin` of the C library, whose results a vector version would change, as before. The GPU
   twin (`GpuSpeechRender.h`) is the fast way.
+- Objects: snapshots are the same to the bit. A broadcast of 20 000 objects to 64 clients takes 0.6 times as long as in the C++ (0.67 ms), the
+  smaller cases 0.85 to 1.05 times; a client reads in 0.3 to 0.95 times. A client without news takes 0.25 µs (C++ 0.21).
+- Objects: values that are set wait in the server and go into its numbers together. Reliable messages of one broadcast can go in another order
+  from object to object; for one object the order is the same.
+- `GPU-TWIN: exempt` for objects: bits of some hundred objects for each client, one after the other. `SIMD: exempt` for the same reason.
+- Nothing of this area was taken away because nobody calls it. `engine/spatial/SparseCellBuckets.h` has no user now; it stays.
