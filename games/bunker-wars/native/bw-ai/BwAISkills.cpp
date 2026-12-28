@@ -118,6 +118,7 @@ struct Caster {
     BwAI::Caster& k;
     BwWorld& W() { return c.world(); }
     std::vector<BwAI::PS>& ms() { return c.ai.ms_; }
+    const BwAI::PSTimes& times(int point) { return c.ai.msTimes_[size_t(point)]; }
     uint8_t me() { return c.me(); }
     Info info() { return infoOf(c, k.ability); }
     void reset() { k.heat = Real{}; }
@@ -206,7 +207,7 @@ struct Caster {
                 if (w.pts[size_t(g.to)].owner != me() || c.ally(me(), g.owner)) continue;
                 const BwAI::PS& st = ms()[size_t(g.to)];
                 if (st.defense > st.attackOnWay) continue;
-                if (k.kind == BwSkill::Slowdown && (st.defenseOnWay <= Real{} || st.minTimeAttack > st.minTimeDefense)) continue;
+                if (k.kind == BwSkill::Slowdown && (st.defenseOnWay <= Real{} || times(g.to).minTimeAttack > times(g.to).minTimeDefense)) continue;
                 h.addGroup(c, g, true, k.kind == BwSkill::BetrayalGarden2 ? range / 2 : Real::fromInt(-1));
             }
             return peak(h);
@@ -246,7 +247,7 @@ struct Caster {
             int best = -1;
             for (int i = 0; i < n; ++i) {
                 const BwAI::PS& st = ms()[size_t(i)];
-                if (w.pts[size_t(i)].owner != me() || st.attackOnWay < st.protection() || st.minTimeAttack > in.duration / 4) continue;
+                if (w.pts[size_t(i)].owner != me() || st.attackOnWay < st.protection() || times(i).minTimeAttack > in.duration / 4) continue;
                 if (st.fullDefense() < Real{} && -st.fullDefense() / st.attackOnWay > Real::fromRatio(3, 10))
                     if (best < 0 || st.fullDefense() < ms()[size_t(best)].fullDefense()) best = i;
             }
@@ -258,8 +259,8 @@ struct Caster {
             if (in.duration <= Real{}) return false;
             for (int i = 0; i < n; ++i) {
                 const BwAI::PS& st = ms()[size_t(i)];
-                if (st.fullDefense() > Real{} || w.pts[size_t(i)].owner != me() || st.minTimeAttack > a.castTime) continue;
-                if (st.lastTimeAttack - st.minTimeAttack > in.duration) continue;   // the attack outlasts the shield
+                if (st.fullDefense() > Real{} || w.pts[size_t(i)].owner != me() || times(i).minTimeAttack > a.castTime) continue;
+                if (times(i).lastTimeAttack - times(i).minTimeAttack > in.duration) continue;   // the attack outlasts the shield
                 if (usePoint(i)) return true;
             }
             return false;
@@ -297,7 +298,7 @@ struct Caster {
             for (int i = 0; i < n; ++i) {
                 const BwAI::PS& st = ms()[size_t(i)];
                 const uint8_t o = w.pts[size_t(i)].owner;
-                if (st.attackOnWay <= Real{} || st.fullDefense() < Real{} || st.minTimeAttack > dur / 2 || c.neutral(o)) continue;
+                if (st.attackOnWay <= Real{} || st.fullDefense() < Real{} || times(i).minTimeAttack > dur / 2 || c.neutral(o)) continue;
                 if (st.firstEnemy < 0 || !c.ally(me(), uint8_t(st.firstEnemy)) || c.ally(me(), o)) continue;
                 if (Real::fromInt(w.pts[size_t(i)].value) > st.attackOnWay) continue;
                 if (best < 0 || w.pts[size_t(best)].value > w.pts[size_t(i)].value) best = i;
