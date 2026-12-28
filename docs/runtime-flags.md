@@ -124,7 +124,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `AIVERSE_HAPTICS_PROBE` | apps/client | `apps/client/GameClient.cpp` |  |
 | `AIVERSE_HDR` | engine/render | `engine/render/Prisma.cpp` |  |
 | `AIVERSE_HOSTED_MAP` | apps/client | `apps/client/HostedClient.cpp` |  |
-| `AIVERSE_HW_SHADOW` | apps/client | `apps/client/GameClient.cpp` |  |
+| `AIVERSE_HW_SHADOW` | apps/client | `apps/client/HostShaderDefines.h` |  |
 | `AIVERSE_ICB_PROFILE` | engine/gfx | `engine/gfx/metal/GfxMetal.mm`, `engine/render/Renderer3DModelBatches.cpp` |  |
 | `AIVERSE_ICB_PROFILE_REPORT_EVERY` | engine/gfx | `engine/gfx/metal/GfxMetal.mm` |  |
 | `AIVERSE_ICB_SLOW_TRACE` | engine/gfx | `engine/gfx/metal/GfxMetal.mm` |  |
@@ -137,7 +137,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `AIVERSE_LENS_LOG` | apps/client | `apps/client/GameClient.cpp` |  |
 | `AIVERSE_LIGHTS` | engine/render | `engine/render/Lights.cpp` | testing override: off\|low\|medium\|high |
 | `AIVERSE_LIGHT_CACHE` | apps/renderbench | `apps/renderbench/Bench.h` |  |
-| `AIVERSE_LIGHT_GRID` | apps/client | `apps/client/GameClient.cpp` |  |
+| `AIVERSE_LIGHT_GRID` | apps/client | `apps/client/HostShaderDefines.h` |  |
 | `AIVERSE_LIQUA_MESH` | engine/view | `engine/view/game/GameLiquids.cpp` | Override mesh rendering for LIQUA volumes with 1 or 0. Other values keep the normal selection. |
 | `AIVERSE_LIVEPATCH_MODULES` | apps/client | `engine/game/NativeHotReload.cpp` |  |
 | `AIVERSE_LIVEPATCH_PARITY_TICKS` | apps/client | `apps/client/GameClientLivePatch.cpp` |  |
