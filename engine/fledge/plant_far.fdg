@@ -74,19 +74,28 @@ fn _fill(c: _Camera, face: int) {
 	let area = (q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x)
 	if abs(area)<0.000001 { return }
 	let card = c.points[ka].material!=0
+	let opaque = c.cutoff*255.0
+	let turned = area<0.0
+	let across = q.x-p.x
+	let down = r.y-p.y
 	let left = max(0, sprig_picture.low3(p.x, q.x, r.x))
 	let last = min(s.wide-1, sprig_picture.high3(p.x, q.x, r.x))
 	for y in max(0, sprig_picture.low3(p.y, q.y, r.y))..min(s.high-1, sprig_picture.high3(p.y, q.y, r.y))+1 {
 		let dy = f32(y)+0.5-p.y
+		let row_b = dy*(r.x-p.x)
+		let row_c = across*dy
 		for x in left..last+1 {
 			let dx = f32(x)+0.5-p.x
-			let sb = (dx*(r.y-p.y)-dy*(r.x-p.x))/area
-			let sc = ((q.x-p.x)*dy-(q.y-p.y)*dx)/area
-			if sb<0.0||sc<0.0||sb+sc>1.0 { continue }
+			let to_b = dx*down-row_b
+			let to_c = row_c-(q.y-p.y)*dx
+			if turned ? to_b>0.0||to_c>0.0 : to_b<0.0||to_c<0.0 { continue } // outside, and no need to divide
+			let sb = to_b/area
+			let sc = to_c/area
+			if sb+sc>1.0 { continue }
 			let z = p.z+(q.z-p.z)*sb+(r.z-p.z)*sc
 			let i = y*s.wide+x
 			if z<=s.z[i] { continue }
-			if card&&f32(c.sprigs.colour[4*_texel(c, c.points[ka], c.points[kb], c.points[kc], 1.0-sb-sc, sb, sc)+3])<c.cutoff*255.0 { continue }
+			if card&&f32(c.sprigs.colour[4*_texel(c, c.points[ka], c.points[kb], c.points[kc], 1.0-sb-sc, sb, sc)+3])<opaque { continue }
 			s.z[i] = z
 			s.face[i] = face
 			s.b[i] = sb

@@ -31,11 +31,9 @@ struct Ctx {
     std::string shape;                    // terrain shape of the preset
     Grid hg;                              // corner heights, kHU per world unit
     int32_t sea = 0;
-    int32_t relief = 6 * kHU;
     std::vector<char> cell;               // map rows characters
     std::vector<int8_t> lvl;
     std::vector<uint8_t> biome, occ;      // occ: 1 object, 2 corridor, 3 base core
-    std::vector<int32_t> moist;
     std::vector<P2> starts;               // per player (Q16 cell units, base centre)
     Json entities = Json::array(), fields = Json::array(), roads = Json::array();
     std::vector<std::string> warnings;
@@ -82,11 +80,7 @@ struct Ctx {
 };
 
 // GenTerrain.cpp
-void genHeights(Ctx& c);
-void flattenBases(Ctx& c);
-void classifyCells(Ctx& c);
-void genLanesTerrain(Ctx& c);
-void genCavesTerrain(Ctx& c);
+void makeMap(Ctx& c);
 void ensureConnectivity(Ctx& c);
 void buildGrid(const Ctx& c, game::MapGrid& g, bool withObjects);
 // reachable cells from (sx, sy) on the ground layer (diggable cells count as passable when `dig`)
@@ -127,7 +121,6 @@ bool generateCity(Ctx& c, const GenRequest& req, Json& map, std::string* err);  
 // GenContent.cpp
 enum class Kind : uint8_t { Mine, Tree, Spot, Spawner, Creep, Wanderer, NeutralStruct, Other };
 Kind classify(const Ctx& c, int ti);      // what a game type is to the generator (mine, tree, spot, creep, ...)
-void chooseStarts(Ctx& c);
 void placeContent(Ctx& c);
 void validateFairness(Ctx& c);
 void unblockStarts(Ctx& c);               // removes objects that cut starts off from each other

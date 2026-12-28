@@ -4,6 +4,7 @@
 // both read the same skins, so a close-up only adds to a card. For drawing only.
 //
 // GPU-TWIN: exempt. Painted once for each species.
+use lattice
 use leaf
 use math
 use sprig
@@ -175,10 +176,10 @@ fn _noise(x, y: f32, wide, high: int, seed: u64) -> f32 {
 	let v = y-fy
 	let a = u*u*(3.0-2.0*u)
 	let b = v*v*(3.0-2.0*v)
-	let west = seed^leaf.line(_wrap(long(fx), wide))
-	let east = seed^leaf.line(_wrap(long(fx)+1, wide))
-	let low = leaf.row(_wrap(long(fy), high))
-	let up = leaf.row(_wrap(long(fy)+1, high))
+	let west = seed^lattice.line(_wrap(long(fx), wide))
+	let east = seed^lattice.line(_wrap(long(fx)+1, wide))
+	let low = lattice.row(_wrap(long(fy), high))
+	let up = lattice.row(_wrap(long(fy)+1, high))
 	return (_share(west^low)*(1.0-a)+_share(east^low)*a)*(1.0-b)+(_share(west^up)*(1.0-a)+_share(east^up)*a)*b
 }
 fn _even(x, y: f32, period: int, seed: u64) -> f32 = _noise(x, y, period, period, seed)
@@ -197,9 +198,9 @@ fn _cell(x, y: f32, wide, high: int, seed: u64) -> _Cell {
 	var next: f32 = 81.0
 	var best = seed
 	for j in -1..2 {
-		let row = leaf.row(_wrap(long(fy)+j, high))
+		let row = lattice.row(_wrap(long(fy)+j, high))
 		for i in -1..2 {
-			let spot = leaf.line(_wrap(long(fx)+i, wide))^row
+			let spot = lattice.line(_wrap(long(fx)+i, wide))^row
 			let px = f32(i)+0.12+0.76*_share(seed^spot)-dx
 			let py = f32(j)+0.12+0.76*_share(seed^77^spot)-dy
 			let d = px*px+py*py

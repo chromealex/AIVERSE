@@ -30,7 +30,7 @@ LIBRARIES = {
 }
 ONLY_64_BITS = {"nemi_gfx_fdg"}  # Vulkan of Fledge's std: its handles are pointers, which are too small on 32 bits
 LAYOUT = re.compile(r'^_Static_assert\((.*), "layout"\);$', re.M)
-VALUES = re.compile(r"^static (S_\w+ f_\w+\()", re.M)
+VALUES = re.compile(r"^static ((?:S_\w+|u?int(?:8|32|64)_t|double|float) f_\w+\()", re.M)
 QUICK = re.compile(r"^(\s*)if \((.*\btn_fits\(.*)\) \{$", re.M)
 FILES = re.compile(r'(const char tn_prog_files\[\] = \{)([ 0-9,]*)(\};)')
 
@@ -74,7 +74,8 @@ def with_likely_loops(code):
 
 def with_inlined_values(code):
     """GCC inlines a function that is not marked only if it is tiny, and a vector or a matrix that a call gives back goes through
-    memory. Marked as in C++, code with vectors takes about two thirds of the time. Clang does this without the mark."""
+    memory. Marked as in C++, code with vectors takes about two thirds of the time, and code with numbers a tenth less. The library does
+    not grow by it. Clang does this without the mark."""
     return VALUES.sub(r"static inline \1", code)
 
 

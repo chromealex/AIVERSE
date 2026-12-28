@@ -3,6 +3,7 @@
 // of a leaf belongs to the season and the species. For drawing only.
 //
 // GPU-TWIN: exempt. Painted once into the pictures of a species.
+use lattice
 use math
 use trees
 use tree_curves
@@ -191,10 +192,8 @@ fn smooth(a, b, x: f32) -> f32 {
 }
 fn square(x: f32) -> f32 = x*x
 
-fn line(x: long) -> u64 = trees.mix(unchecked(u64(x))+u64(0x9e3779b97f4a7c15))
-fn row(y: long) -> u64 = trees.mix(unchecked(u64(y))+u64(0xd1b54a32d192ed03))
 fn share(h: u64) -> f32 = f32(int(h>>40))*(1.0/16777216.0)
-fn hash(x, y: long, seed: u64) -> f32 = share(trees.mix(seed^line(x)^row(y)))
+fn hash(x, y: long, seed: u64) -> f32 = share(lattice.hash(x, y, seed))
 
 fn noise(x, y: f32, seed: u64) -> f32 {
 	let fx = floor(x)
@@ -205,10 +204,10 @@ fn noise(x, y: f32, seed: u64) -> f32 {
 	let b = v*v*(3.0-2.0*v)
 	let i = long(fx)
 	let j = long(fy)
-	let west = seed^line(i)
-	let east = seed^line(i+1)
-	let low = row(j)
-	let high = row(j+1)
+	let west = seed^lattice.line(i)
+	let east = seed^lattice.line(i+1)
+	let low = lattice.row(j)
+	let high = lattice.row(j+1)
 	return (share(trees.mix(west^low))*(1.0-a)+share(trees.mix(east^low))*a)*(1.0-b)+(share(trees.mix(west^high))*(1.0-a)+share(trees.mix(east^high))*a)*b
 }
 
@@ -227,9 +226,9 @@ fn _cell(x, y: f32, seed: u64) -> _Wall {
 	var next: f32 = 81.0
 	var best = seed
 	for j in -1..2 {
-		let row = row(long(fy)+j)
+		let row = lattice.row(long(fy)+j)
 		for i in -1..2 {
-			let spot = line(long(fx)+i)^row
+			let spot = lattice.line(long(fx)+i)^row
 			let px = f32(i)+0.15+0.7*share(trees.mix(seed^spot))-dx
 			let py = f32(j)+0.15+0.7*share(trees.mix(seed^77^spot))-dy
 			let d = px*px+py*py
