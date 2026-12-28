@@ -11,6 +11,9 @@ Code: `render`, `gfx`, `fx`, `view`, `ui`, `compute` and what is left of the sha
 | Maps of Quake III, BSP, with their scripts | `model_bsp.fdg`, `bsp_scripts.fdg` | `engine/render/ModelBsp.cpp`, `BspShaderImages.h` |
 | Collada, DAE | `model_dae.fdg`, `dae_data.fdg` (sources, materials), `dae_shape.fdg`, `dae_nodes.fdg`, `dae_motion.fdg`; `xml.fdg` | `engine/render/ModelDae.cpp` |
 | glTF 2.0, .gltf and .glb | `model_gltf.fdg`, `gltf_data.fdg` (buffers, accessors), `gltf_looks.fdg` (pictures, materials), `gltf_shape.fdg`, `gltf_scene.fdg` | `engine/render/ModelGltf.cpp` |
+| Pictures drawn from a description, their noise and cells | `texture_gen.fdg` | the code in `engine/render/TextureGen.cpp` |
+| The relief of a surface from its map of normals | `macro_relief.fdg` | the code in `engine/render/MacroNormal.cpp` |
+| Clusters and levels of detail of STRATA and the check of their edges | `strata.fdg` | the code in `engine/render/StrataBuilder.cpp`, `StrataSeamTopology.cpp` |
 
 ## Textures
 
@@ -35,6 +38,21 @@ normals 11 / 16.
 `GPU-TWIN: exempt` for reading files: the work is a stream of bits at load time, and a card that has the format takes the blocks as they are.
 Packing and smaller levels have their twin in `engine/compute/shaders/block_textures.fdg`. `SIMD: exempt`: the C compiler makes vectors of
 the loops where it can; blocks go through tables and bits.
+
+A generated picture takes a seed of 53 bits (the C++ took 64). 1024 x 1024 pixels, milliseconds before and now: noise 145 / 172, brick 123 / 144,
+wood 181 / 206, hexagons 88 / 89. `engine/render/shaders/texture_patterns.fdg` is the twin on the graphics card.
+
+## Relief
+
+`engine/render/MacroNormal.h` declares the functions. 512 x 512 normals, 767 rounds: 1.4 / 2.8 seconds; it runs at import only. One sample of a
+relief: 65 / 120 ns. `GPU-TWIN: exempt`: each round needs sums over the whole tile in a fixed order, and the result is a part of the asset.
+
+## STRATA
+
+`strata.fdg` builds the whole tree in one call; `engine/render/StrataBuilder.h` and `StrataSeamTopology.h` declare it. A mesh with both a triangle
+that names a point twice and an edge that is there twice may be refused for the other of the two. 500000 triangles: 5.6 / 6.3 seconds.
+What works on a group gives back a number, so that its memory is free at once: with arrays as results the same took 15.8 seconds.
+`GPU-TWIN: exempt`: work at import, whose steps depend on each other. `SIMD: exempt`: tables of points and edges.
 
 ## Models
 

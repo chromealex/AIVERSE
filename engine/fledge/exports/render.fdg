@@ -1,11 +1,15 @@
 // C functions of the parts that belong to rendering, effects and views.
 
+use decimate
 use encoding
+use macro_relief
 use model_draft
 use model_files
+use strata
 use texture_blocks as blocks
 use texture_blp
 use texture_files
+use texture_gen
 use texture_pack
 
 // Textures in blocks (engine/fledge/TextureFiles.h): one block to 16 pixels, or a whole picture. `solid` makes all pixels opaque.
@@ -279,4 +283,76 @@ fn _bytes(all: [int]) -> str {
 
 @export(nemi_fdg_model_tangents) fn model_tangents(vertices: [model_draft.DraftVertex], indices: [int], first, count: int) {
 	model_draft.tangents(vertices, indices, first, count)
+}
+
+// Pictures from a description (engine/render/TextureGen.h).
+@export(nemi_fdg_texture_make) fn texture_make(description: str, size: [int]) -> [u8]! {
+	let p = texture_gen.make(description)?
+	size[0] = p.size
+	return p.rgba
+}
+
+@export(nemi_fdg_texture_patterns) fn texture_patterns() -> [str] {
+	let out: [str] = []
+	for p in texture_gen.patterns() {
+		push(out, p.name)
+		push(out, p.help)
+	}
+	return out
+}
+
+// Red, green and blue of its colours, two at least; nothing if there is no such pattern.
+@export(nemi_fdg_texture_palette) fn texture_palette(pattern: str) -> [f32] {
+	let out: [f32] = []
+	for p in texture_gen.patterns() {
+		if p.name==pattern {
+			for c in texture_gen.palette(p.colours) {
+				push(out, c.x)
+				push(out, c.y)
+				push(out, c.z)
+			}
+		}
+	}
+	return out
+}
+
+@export(nemi_fdg_texture_noise) fn texture_noise(u, v: f32, period, octaves: int, seed: u32) -> f32 {
+	return texture_gen.noise(u, v, period, octaves, seed)
+}
+
+@export(nemi_fdg_texture_cells) fn texture_cells(u, v: f32, period: int, seed: u32) -> f32 {
+	return texture_gen.cells(u, v, period, seed)
+}
+
+// The relief of a surface from its map of normals (engine/render/MacroNormal.h). `numbers` gets the rounds, what is left of
+// the difference and how much smaller the heights are to stay in their bound.
+@export(nemi_fdg_relief_make) fn relief_make(colours, relief: [u8], tile: macro_relief.ReliefTile, heights, normals: [f32], numbers: [f64]) -> ! {
+	let r = macro_relief.make(colours, relief, tile, heights, normals)?
+	numbers[0] = f64(r.iterations)
+	numbers[1] = r.left
+	numbers[2] = f64(r.scale)
+}
+
+@export(nemi_fdg_relief_sample) fn relief_sample(heights, normals: [f32], width, height: int, u, v: f32, out: [f32]) -> bool {
+	return macro_relief.sample(heights, normals, width, height, u, v, out)
+}
+
+// STRATA (engine/render/StrataBuilder.h). The tree is one row of numbers: how many nodes, roots, indices, leaves, points and
+// corners of leaves and rejected parents there are, then all of them: a node as its first child, children, first index,
+// indices and the bits of its error and its box.
+@export(nemi_fdg_strata_build) fn strata_build(points: [decimate.Point], indices: [int], values, weights: [f32], options: strata.StrataOptions) -> [int]! {
+	let t = strata.build(strata.Mesh { points: points, indices: indices, values: values, weights: weights }, options)?
+	return strata.row(t)
+}
+
+@export(nemi_fdg_strata_same_contour) fn strata_same_contour(a, b: [int]) -> ! {
+	strata.same_contour(a, b)?
+}
+
+// `nodes` has the first child, children, first index and indices of each; `counts` gets parents, nodes and outer edges.
+@export(nemi_fdg_strata_audit) fn strata_audit(nodes, indices: [int], counts: [long]) -> ! {
+	let a = strata.audit(strata.nodes_of(nodes), indices)?
+	counts[0] = long(a.parents)
+	counts[1] = long(a.nodes)
+	counts[2] = a.edges
 }

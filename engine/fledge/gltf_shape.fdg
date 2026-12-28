@@ -2,6 +2,7 @@
 use gltf_data as gltf
 use gltf_looks
 use json
+use json_values as js
 use math
 use model_draft
 
@@ -58,7 +59,7 @@ fn _packed(r, g, b, a: f32) -> int {
 }
 
 fn _attributes(f: gltf.File, r: _Raw, at: json.Value) -> ! {
-	let places = gltf.table(f, gltf.whole(at["POSITION"], -1), 3, "POSITION")?
+	let places = gltf.table(f, js.whole(at["POSITION"], -1), 3, "POSITION")?
 	let count = len(places)/3
 	r.vertices = array(count, model_draft.vertex(vec3(0.0), vec3(0.0)))
 	let vs = r.vertices
@@ -67,8 +68,8 @@ fn _attributes(f: gltf.File, r: _Raw, at: json.Value) -> ! {
 		vs[i].y = places[i*3+1]
 		vs[i].z = places[i*3+2]
 	}
-	if gltf.has_key(at, "NORMAL") {
-		let v = gltf.table(f, gltf.whole(at["NORMAL"], -1), 3, "NORMAL")?
+	if js.has_key(at, "NORMAL") {
+		let v = gltf.table(f, js.whole(at["NORMAL"], -1), 3, "NORMAL")?
 		for i in 0..min(count, len(v)/3) {
 			let x: f32 = v[i*3]
 			let y: f32 = v[i*3+1]
@@ -76,19 +77,19 @@ fn _attributes(f: gltf.File, r: _Raw, at: json.Value) -> ! {
 			model_draft.set_normal(vs, i, model_draft.unit(vec3(x, y, z)))
 		}
 	}
-	if gltf.has_key(at, "TEXCOORD_0") {
-		let v = gltf.table(f, gltf.whole(at["TEXCOORD_0"], -1), 2, "TEXCOORD_0")?
+	if js.has_key(at, "TEXCOORD_0") {
+		let v = gltf.table(f, js.whole(at["TEXCOORD_0"], -1), 2, "TEXCOORD_0")?
 		for i in 0..min(count, len(v)/2) {
 			vs[i].u = v[i*2]
 			vs[i].v = v[i*2+1]
 		}
 	}
 	if r.baked {
-		let v = gltf.table(f, gltf.whole(at["TEXCOORD_1"], -1), 2, "TEXCOORD_1")?
+		let v = gltf.table(f, js.whole(at["TEXCOORD_1"], -1), 2, "TEXCOORD_1")?
 		for i in 0..min(count, len(v)/2) { vs[i].joints = model_draft.place_in_light(v[i*2], v[i*2+1]) }
 	}
-	if gltf.has_key(at, "TANGENT") {
-		let v = gltf.table(f, gltf.whole(at["TANGENT"], -1), 4, "TANGENT")?
+	if js.has_key(at, "TANGENT") {
+		let v = gltf.table(f, js.whole(at["TANGENT"], -1), 4, "TANGENT")?
 		for i in 0..min(count, len(v)/4) {
 			vs[i].tx = v[i*4]
 			vs[i].ty = v[i*4+1]
@@ -96,19 +97,19 @@ fn _attributes(f: gltf.File, r: _Raw, at: json.Value) -> ! {
 			vs[i].tw = v[i*4+3]<0.0 ? -1.0 : 1.0
 		}
 	}
-	if gltf.has_key(at, "COLOR_0") { _colours(f, gltf.whole(at["COLOR_0"], -1), vs)? }
+	if js.has_key(at, "COLOR_0") { _colours(f, js.whole(at["COLOR_0"], -1), vs)? }
 }
 
 fn _joints(f: gltf.File, r: _Raw, at: json.Value) -> ! {
-	r.joints = gltf.wholes(f, gltf.whole(at["JOINTS_0"], -1), 4, "JOINTS_0")?
+	r.joints = gltf.wholes(f, js.whole(at["JOINTS_0"], -1), 4, "JOINTS_0")?
 	if len(r.joints)<len(r.vertices)*4 { fail($"{r.where}: JOINTS_0 shorter than POSITION") }
-	r.weights = gltf.table(f, gltf.whole(at["WEIGHTS_0"], -1), 4, "WEIGHTS_0")?
+	r.weights = gltf.table(f, js.whole(at["WEIGHTS_0"], -1), 4, "WEIGHTS_0")?
 	if len(r.weights)<len(r.vertices)*4 { fail($"{r.where}: WEIGHTS_0 shorter than POSITION") }
-	if gltf.has_key(at, "JOINTS_1") { gltf.warn(f, $"{r.where}: more than 4 joint influences per vertex; extra influences are ignored") }
+	if js.has_key(at, "JOINTS_1") { gltf.warn(f, $"{r.where}: more than 4 joint influences per vertex; extra influences are ignored") }
 }
 
 fn _bends(f: gltf.File, r: _Raw, targets: json.Value) -> ! {
-	let count = gltf.count(targets)
+	let count = js.count(targets)
 	if count==0 { return }
 	if count>MOST_BENDS { fail($"{r.where}: morph target count exceeds GPU channel limit") }
 	let size = len(r.vertices)
@@ -117,8 +118,8 @@ fn _bends(f: gltf.File, r: _Raw, targets: json.Value) -> ! {
 		for k in 0..2 {
 			let key = k==0 ? "POSITION" : "NORMAL"
 			let target = json.at(targets, t)
-			if !gltf.has_key(target, key) { continue }
-			let v = gltf.table(f, gltf.whole(target[key], -1), 3, $"morph {key}")?
+			if !js.has_key(target, key) { continue }
+			let v = gltf.table(f, js.whole(target[key], -1), 3, $"morph {key}")?
 			for i in 0..min(size, len(v)/3) { for e in 0..3 { r.bends.moves[(t*size+i)*6+k*3+e] = v[i*3+e] } }
 		}
 	}
@@ -164,10 +165,10 @@ fn _of(b: model_draft.Bends, size: int, which: [int]) -> model_draft.Bends {
 
 fn _variants(f: gltf.File, r: _Raw, mappings: json.Value) {
 	for m in json.items(mappings) {
-		let material = gltf.whole(m["material"], -1)
+		let material = js.whole(m["material"], -1)
 		if material<0||material>=len(f.d.materials) { continue }
 		for v in json.items(m["variants"]) {
-			let i = gltf.whole(v, -1)
+			let i = js.whole(v, -1)
 			if i<0||i>65535 { continue }
 			while len(r.looks)<=i { push(r.looks, -1) }
 			r.looks[i] = material
@@ -177,37 +178,37 @@ fn _variants(f: gltf.File, r: _Raw, mappings: json.Value) {
 
 fn _primitive(f: gltf.File, mesh: model_draft.Mesh, p: json.Value, bent: bool) -> ! {
 	let where = $"mesh '{mesh.name}'"
-	let mode = gltf.whole(p["mode"], 4)
+	let mode = js.whole(p["mode"], 4)
 	if mode<4 {
 		gltf.warn(f, $"{where}: points / lines primitives are skipped")
 		return
 	}
 	let ext = p["extensions"]
-	if gltf.has_key(ext, "KHR_draco_mesh_compression")||gltf.has_key(ext, "EXT_meshopt_compression") {
+	if js.has_key(ext, "KHR_draco_mesh_compression")||js.has_key(ext, "EXT_meshopt_compression") {
 		fail($"{where}: compressed geometry (Draco / meshopt) is not supported, export uncompressed")
 	}
 	let at = p["attributes"]
-	if !gltf.has_key(at, "POSITION") { fail($"{where}: primitive without POSITION") }
-	let second = gltf.has_key(at, "TEXCOORD_1")
-	let baked = second&&!(bent&&gltf.has_key(at, "JOINTS_0"))
+	if !js.has_key(at, "POSITION") { fail($"{where}: primitive without POSITION") }
+	let second = js.has_key(at, "TEXCOORD_1")
+	let baked = second&&!(bent&&js.has_key(at, "JOINTS_0"))
 	if second&&!baked { gltf.warn(f, $"{where}: TEXCOORD_1 of a skinned mesh is ignored (lit by light probes)") }
 	let r = _Raw { where: where, mesh: mesh, material: 0, baked: baked, tangents: false, looks: [], vertices: [], indices: [], joints: [], weights: [],
 		bends: model_draft.Bends { count: 0, moves: [] } }
 	_attributes(f, r, at)?
-	if bent&&gltf.has_key(at, "JOINTS_0")&&gltf.has_key(at, "WEIGHTS_0") { _joints(f, r, at)? }
+	if bent&&js.has_key(at, "JOINTS_0")&&js.has_key(at, "WEIGHTS_0") { _joints(f, r, at)? }
 	_bends(f, r, p["targets"])?
-	if gltf.has_key(p, "indices") {
-		r.indices = gltf.wholes(f, gltf.whole(p["indices"], -1), 1, "indices")?
+	if js.has_key(p, "indices") {
+		r.indices = gltf.wholes(f, js.whole(p["indices"], -1), 1, "indices")?
 		if any(r.indices, i => i<0||i>=len(r.vertices)) { fail($"{where}: index out of range") }
 	} else {
 		r.indices = range(0, len(r.vertices))
 	}
 	r.indices = _strips(r.indices, mode)
-	if !gltf.has_key(at, "NORMAL") { _flat(r) }
-	r.material = min(max(gltf.whole(p["material"], -1), -1), len(f.d.materials)-1)
+	if !js.has_key(at, "NORMAL") { _flat(r) }
+	r.material = min(max(js.whole(p["material"], -1), -1), len(f.d.materials)-1)
 	if r.material<0 { r.material = gltf_looks.plain(f) }
 	_variants(f, r, ext["KHR_materials_variants"]["mappings"])
-	r.tangents = f.d.materials[r.material].normals>=0&&!gltf.has_key(at, "TANGENT")
+	r.tangents = f.d.materials[r.material].normals>=0&&!js.has_key(at, "TANGENT")
 	if len(r.joints)==0 { _part(f.d, r, r.indices) } else { _bent(f.d, r) }
 }
 
@@ -281,7 +282,7 @@ fn _bent_vertex(r: _Raw, i: int, slots: {int: int}) -> model_draft.DraftVertex {
 
 fn _levels(mesh: json.Value) -> json.Value {
 	let extra = mesh["extras"]
-	return gltf.has_key(extra, "aiverseLods") ? extra["aiverseLods"] : extra["rtsLods"]
+	return js.has_key(extra, "aiverseLods") ? extra["aiverseLods"] : extra["rtsLods"]
 }
 
 // The skin of each mesh, also of the simpler versions, which are not in the scene.
@@ -290,7 +291,7 @@ fn _skins(f: gltf.File, all: [json.Value]) -> {int: bool} {
 	for n in f.d.nodes {
 		if n.mesh<0||n.skin<0||n.mesh>=len(all) { continue }
 		out[n.mesh] = true
-		for level in json.items(_levels(all[n.mesh])) { out[gltf.whole(level["mesh"], -1)] = true }
+		for level in json.items(_levels(all[n.mesh])) { out[js.whole(level["mesh"], -1)] = true }
 	}
 	return out
 }
@@ -312,16 +313,16 @@ fn _names(m: model_draft.Mesh, j: json.Value) -> ! {
 	}
 	if len(m.bend_names)>MOST_BENDS { fail($"mesh '{m.name}': named morph channels exceed supported limit") }
 	for p in json.items(j["primitives"]) {
-		if gltf.count(p["targets"])!=len(m.bend_names) { fail($"mesh '{m.name}': targetNames count differs from primitive morph channels") }
+		if js.count(p["targets"])!=len(m.bend_names) { fail($"mesh '{m.name}': targetNames count differs from primitive morph channels") }
 	}
 }
 
 fn _simpler(m: model_draft.Mesh, i, meshes: int, levels: json.Value) -> ! {
 	var before = f32(1e30)
 	for level in json.items(levels) {
-		if !gltf.is_number(level["mesh"])||!gltf.is_number(level["maxPixels"]) { fail("LOD requires mesh and maxPixels numbers") }
-		let which = gltf.number(level["mesh"], -1.0)
-		let pixels = gltf.small(level["maxPixels"], 0.0)
+		if !js.is_number(level["mesh"])||!js.is_number(level["maxPixels"]) { fail("LOD requires mesh and maxPixels numbers") }
+		let which = js.number(level["mesh"], -1.0)
+		let pixels = js.small(level["maxPixels"], 0.0)
 		if !(which>=0.0&&which<f64(meshes)&&which==floor(which)&&int(which)!=i&&pixels>0.0&&pixels<before) { fail($"mesh '{m.name}': invalid LOD mesh or pixel threshold") }
 		before = pixels
 		push(m.simpler, model_draft.Simpler { mesh: int(which), pixels: pixels, bends: [] })
@@ -358,12 +359,12 @@ fn read(f: gltf.File) -> ! {
 	let d = f.d
 	let bent = _skins(f, all)
 	for i in 0..len(all) {
-		let m = model_draft.mesh(gltf.text(all[i]["name"], $"mesh{i}"))
+		let m = model_draft.mesh(js.text(all[i]["name"], $"mesh{i}"))
 		_names(m, all[i])?
 		for p in json.items(all[i]["primitives"]) { _primitive(f, m, p, has(bent, i))? }
 		let used = all[i]["weights"]
-		if gltf.count(used)>MOST_BENDS { fail($"mesh '{m.name}': default morph weights exceed 64-channel limit") }
-		for w in json.items(used) { push(m.bent, gltf.small(w, 0.0)) }
+		if js.count(used)>MOST_BENDS { fail($"mesh '{m.name}': default morph weights exceed 64-channel limit") }
+		for w in json.items(used) { push(m.bent, js.small(w, 0.0)) }
 		_simpler(m, i, len(all), _levels(all[i]))?
 		push(d.meshes, m)
 	}

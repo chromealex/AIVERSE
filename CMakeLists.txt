@@ -1735,6 +1735,7 @@ add_library(nemi_macro STATIC engine/render/Macro.cpp engine/render/MacroNormal.
 add_library(NEMI::macro ALIAS nemi_macro)
 target_include_directories(nemi_macro PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(nemi_macro PUBLIC cxx_std_20)
+target_link_libraries(nemi_macro PUBLIC nemi_fledge)
 # The glTF CPU importer may bake a normal-derived relief chart before upload.
 # The portable MACRO library has no dependency on nemi_models.
 target_link_libraries(nemi_models PRIVATE nemi_macro)
@@ -6411,8 +6412,7 @@ if(NEMI_BUILD_TESTS AND TARGET nemi_editor_core)
 endif()
 if(NEMI_BUILD_STRATA)
     add_library(nemi_strata_builder STATIC
-        engine/render/StrataBuilder.cpp
-        engine/render/StrataSeamTopology.cpp)
+        engine/render/StrataBuilder.cpp)
     target_link_libraries(nemi_strata_builder PUBLIC nemi_fledge)
     target_include_directories(nemi_strata_builder PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
     add_library(nemi_strata_model_adapter STATIC

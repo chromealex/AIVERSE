@@ -10,11 +10,12 @@ use gltf_looks
 use gltf_scene
 use gltf_shape
 use json
+use json_values as js
 use model_draft
 
 fn read(file: str, host: model_draft.Host) -> model_draft.Draft! {
 	let f = gltf.open(file, host)?
-	for v in json.items(f.doc["extensions"]["KHR_materials_variants"]["variants"]) { push(f.d.variants, gltf.text(v["name"], $"variant{len(f.d.variants)}")) }
+	for v in json.items(f.doc["extensions"]["KHR_materials_variants"]["variants"]) { push(f.d.variants, js.text(v["name"], $"variant{len(f.d.variants)}")) }
 	gltf_looks.pictures(f)?
 	gltf_looks.materials(f)?
 	gltf_scene.lights(f)?

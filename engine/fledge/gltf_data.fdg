@@ -2,6 +2,7 @@
 use digests
 use encoding
 use json
+use json_values as js
 use math
 use model_draft
 
@@ -28,91 +29,9 @@ fn warn(f: File, s: str) {
 	f.host.warn(s)
 }
 
-// Values
-
-fn is_number(v: json.Value) -> bool {
-	return match v {
-		Num(n) => true
-		_ => false
-	}
-}
-
-fn is_object(v: json.Value) -> bool {
-	return match v {
-		Obj(m) => true
-		_ => false
-	}
-}
-
-fn is_null(v: json.Value) -> bool {
-	return match v {
-		Null => true
-		_ => false
-	}
-}
-
-fn has_key(v: json.Value, key: str) -> bool {
-	return match v {
-		Obj(m) => has(m, key)
-		_ => false
-	}
-}
-
-fn number(v: json.Value, other: f64) -> f64 {
-	return match v {
-		Num(n) => n
-		_ => other
-	}
-}
-
-fn small(v: json.Value, other: f32) -> f32 {
-	return f32(number(v, f64(other)))
-}
-
-fn _whole(x: f64) -> int {
-	return int(min(max(x, -2147483648.0), 2147483647.0))
-}
-
-fn whole(v: json.Value, other: int) -> int {
-	return _whole(number(v, f64(other)))
-}
-
 // A count or a place in a buffer.
 fn _size(v: json.Value) -> long {
-	return long(min(max(number(v, 0.0), 0.0), 1e15))
-}
-
-fn text(v: json.Value, other: str) -> str {
-	return match v {
-		Str(s) => s
-		_ => other
-	}
-}
-
-fn truth(v: json.Value) -> bool {
-	return match v {
-		Bool(b) => b
-		_ => false
-	}
-}
-
-fn count(v: json.Value) -> int {
-	return match v {
-		Arr(a) => len(a)
-		Obj(m) => len(m)
-		_ => 0
-	}
-}
-
-fn vec3_of(v: json.Value, other: f32) -> vec3 {
-	let x = small(json.at(v, 0), other)
-	let y = small(json.at(v, 1), other)
-	let z = small(json.at(v, 2), other)
-	return vec3(x, y, z)
-}
-
-fn vec4_of(v: json.Value, other: f32) -> vec4 {
-	return vec4(vec3_of(v, other), small(json.at(v, 3), other))
+	return long(min(max(js.number(v, 0.0), 0.0), 1e15))
 }
 
 // The bytes behind the comma of a "data:" URI, or none.
@@ -135,7 +54,7 @@ fn open(file: str, host: model_draft.Host) -> File! {
 		plain: -1, warned: {} }
 	if len(file)>=_HEAD&&starts_with(file, "glTF") { _pieces(f, file)? }
 	if let doc = json.parse(f.text) { f.doc = doc } else e { fail($"invalid JSON: {e}") }
-	let version = text(f.doc["asset"]["version"], "2.0")
+	let version = js.text(f.doc["asset"]["version"], "2.0")
 	if !starts_with(version, "2") { fail($"only glTF 2.x is supported (asset.version {version})") }
 	_extensions(f)?
 	_buffers(f)?
@@ -182,7 +101,7 @@ fn _extensions(f: File) -> ! {
 fn _buffers(f: File) -> ! {
 	let all = json.items(f.doc["buffers"])
 	for i in 0..len(all) {
-		let uri = text(all[i]["uri"], "")
+		let uri = js.text(all[i]["uri"], "")
 		if uri=="" {
 			if f.inside=="" { fail($"buffer {i} has no uri and there is no GLB binary chunk") }
 			push(f.buffers, f.inside)
@@ -210,8 +129,8 @@ struct View {
 
 fn view(f: File, i: int) -> View! {
 	let v = json.at(f.doc["bufferViews"], i)
-	if !is_object(v) { fail($"bufferView {i} out of range") }
-	let b = whole(v["buffer"], -1)
+	if !js.is_object(v) { fail($"bufferView {i} out of range") }
+	let b = js.whole(v["buffer"], -1)
 	if b<0||b>=len(f.buffers) { fail($"bufferView {i}: bad buffer") }
 	let from = _size(v["byteOffset"])
 	let size = _size(v["byteLength"])
@@ -295,16 +214,16 @@ struct Rows {
 
 fn rows(f: File, i: int) -> Rows! {
 	let a = json.at(f.doc["accessors"], i)
-	if !is_object(a) { fail($"accessor {i} out of range") }
-	let kind = text(a["type"], "")
-	let code = whole(a["componentType"], 0)
+	if !js.is_object(a) { fail($"accessor {i} out of range") }
+	let kind = js.text(a["type"], "")
+	let code = js.whole(a["componentType"], 0)
 	let width = _width(kind)
 	let count = _size(a["count"])
 	if width==0||code<5120||code>5126 { fail($"accessor {i}: bad type") }
 	if count*width>=1073741824 { fail($"accessor {i} has too many numbers") }
-	let r = Rows { number: i, width: width, count: int(count), form: _form(code), parts: truth(a["normalized"]), data: none, at: 0, stride: 0, columns: false, some: a["sparse"] }
-	if has_key(a, "bufferView") {
-		let v = view(f, whole(a["bufferView"], -1))?
+	let r = Rows { number: i, width: width, count: int(count), form: _form(code), parts: js.truth(a["normalized"]), data: none, at: 0, stride: 0, columns: false, some: a["sparse"] }
+	if js.has_key(a, "bufferView") {
+		let v = view(f, js.whole(a["bufferView"], -1))?
 		let from = _size(a["byteOffset"])
 		let one = _bytes(r.form)
 		r.columns = width==9&&one<=2
@@ -327,13 +246,13 @@ fn _place(r: Rows, c: int) -> int {
 
 // Calls `put` with the place among all numbers and the number, for the rows that differ.
 fn _others(f: File, r: Rows, put: fn(int, f64)) -> ! {
-	if !is_object(r.some) { return }
+	if !js.is_object(r.some) { return }
 	let count = _size(r.some["count"])
 	let which = r.some["indices"]
 	let what = r.some["values"]
-	let a = view(f, whole(which["bufferView"], -1))?
-	let b = view(f, whole(what["bufferView"], -1))?
-	let form = _form(whole(which["componentType"], 5125))
+	let a = view(f, js.whole(which["bufferView"], -1))?
+	let b = view(f, js.whole(what["bufferView"], -1))?
+	let form = _form(js.whole(which["componentType"], 5125))
 	let from = _size(which["byteOffset"])
 	let values = _size(what["byteOffset"])
 	let one = _bytes(r.form)
@@ -364,7 +283,7 @@ fn _set(to: [f32], i: int, x: f64) {
 }
 
 fn _set_whole(to: [int], i: int, x: f64) {
-	to[i] = _whole(x)
+	to[i] = js.integer(x)
 }
 
 fn _check(r: Rows, width: int, what: str) -> ! {
@@ -400,7 +319,7 @@ fn wholes(f: File, i, width: int, what: str) -> [int]! {
 				}
 			}
 		} else {
-			for k in 0..r.count { for c in 0..r.width { out[k*r.width+c] = _whole(_one(s, r.at+k*r.stride+_place(r, c), r.form, r.parts)) } }
+			for k in 0..r.count { for c in 0..r.width { out[k*r.width+c] = js.integer(_one(s, r.at+k*r.stride+_place(r, c), r.form, r.parts)) } }
 		}
 	}
 	_others(f, r, (i, x) => _set_whole(out, i, x))?
