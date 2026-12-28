@@ -1,0 +1,48 @@
+#pragma once
+// Pictures of UI kits, for tools/art2d. Written in Fledge (ui_tiles.fdg, ui_icons.fdg, ui_art.fdg). Pixels as in Pictures.h. Throws
+// std::runtime_error for a wrong name or sheet.
+#include "Pictures.h"
+
+namespace nemi::fledge {
+
+// Of UiPalette::contour, surface and ornament; the same order as in ui_tiles.fdg.
+inline constexpr const char* kUiContours[] = {"round", "bevel", "slant", "notch", "capsule"};
+inline constexpr const char* kUiSurfaces[] = {"satin", "glass", "metal", "outline", "flat"};
+inline constexpr const char* kUiOrnaments[] = {"none", "studs", "stars", "wings", "stripes", "inlay"};
+
+struct UiPalette {
+    Paint accent, trim, base, rim;
+    int32_t finish;
+    int32_t contour, surface, ornament;
+    int32_t radius, stroke, lift, relief;
+    int32_t rays, crown;
+    int32_t pixel; // 1: drawn in large pixels
+};
+
+UiPalette uiPalette(std::string_view style); // modern, flat, candy, pixel, relic, neon
+UiPalette uiDesign(uint32_t seed);
+
+std::vector<uint8_t> uiControl(const UiPalette& palette, std::string_view name, int w, int h, int scale);
+std::vector<std::string> uiResources();
+std::vector<uint8_t> uiResource(const UiPalette& palette, int resource, int scale); // 64 by 64 points
+std::vector<uint8_t> uiSign(std::string_view name, Paint paint);                    // 128 by 128 pixels
+
+struct UiPicture {
+    std::vector<uint8_t> px;
+    int w, h;
+};
+std::vector<UiPicture> cutUiSheet(Pixels sheet, int rows, int columns);
+
+// `cool`: the light on a resource is blue, else red.
+void shadeUiPicture(Canvas to, std::string_view name, bool cool, bool resource, Paint accent);
+void showUiState(std::span<uint8_t> px, std::string_view state); // normal, hover, pressed, disabled
+
+struct UiDyes {
+    Paint border, surface, ornament;
+    int32_t hasBorder, hasSurface, hasOrnament; // 1 or 0
+    int32_t panel, painted, flat;               // 1 or 0; not a panel: a button
+};
+void dyeUiPicture(Canvas to, const UiDyes& dyes);
+std::vector<uint8_t> uiPlate(int w, int h, int scale, bool flat, Paint paint, Paint rim);
+
+} // namespace nemi::fledge

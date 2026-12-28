@@ -1,0 +1,945 @@
+// Files of MP4 and MOV: the table of contents (moov) read into tracks and samples, and written. engine/video/Mp4.h says more.
+// The host reads and writes the bytes of the file; nothing here trusts them: what does not fit is refused.
+use math
+use encoding
+
+const MOST_SAMPLES = 50000000
+const WHOLE: long = 0x100000000
+
+enum MovieKind { Video, Audio, Other }
+
+enum MovieCodec { Unknown, H264, Hevc, Vp9, Av1, Mjpeg, Aac, PcmS16LE, PcmS16BE, PcmF32LE, Opus }
+
+// One picture or piece of sound, in the time of its track. Uncompressed sound has one for each run of frames.
+value struct MovieSample {
+	offset: long
+	dts: long
+	pts: long
+	size: u32
+	duration: u32
+	sync: bool
+}
+
+value struct MovieTrack {
+	duration: long
+	shift: long // time in the media at which showing begins
+	id: u32
+	four: u32 // name of the format
+	timescale: u32
+	rate: u32
+	width: u16
+	height: u16
+	channels: u16
+	bits: u16
+	turned: int // clockwise
+	config: int // place of the record of the codec in moov
+	config_size: int
+	samples: int
+	kind: MovieKind
+	codec: MovieCodec
+}
+
+value struct MovieHead {
+	duration: long
+	timescale: u32
+	tracks: int
+	good: bool
+}
+
+struct Movie {
+	timescale: long
+	duration: long
+	tracks: [MovieTrack]
+	samples: [MovieSample] // of all tracks
+}
+
+struct Cursor {
+	d: [u8]
+	at: int
+	end: int
+	ok: bool
+}
+
+struct Table {
+	t: [MovieTrack] // one
+	handler: str
+	times: [long]   // pairs of count and value
+	shifts: [long]  // the same
+	keys: [long]
+	has_keys: bool
+	size: long // of every sample, or 0
+	count: long
+	sizes: [long]
+	runs: [long]   // pairs: first chunk, samples in a chunk
+	chunks: [long]
+	matrix: [long]
+}
+
+fn pcm(c: MovieCodec) -> bool {
+	return c==PcmS16LE||c==PcmS16BE||c==PcmF32LE
+}
+
+fn _need(c: Cursor, n: long) -> bool {
+	if c.ok&&n>c.end-c.at { c.ok = false }
+	return c.ok
+}
+
+// A number of n bytes, or 0 at the end.
+fn _n(c: Cursor, n: int) -> long {
+	if !_need(c, n) { return 0 }
+	var v: long = 0
+	for i in 0..n { v = v<<8|long(c.d[c.at+i]) }
+	c.at += n
+	return v
+}
+
+fn _signed(x: long) -> long {
+	return x>=0x80000000 ? x-WHOLE : x
+}
+
+fn _skip(c: Cursor, n: int) {
+	if _need(c, n) { c.at += n }
+}
+
+fn _left(c: Cursor) -> int {
+	return c.ok ? c.end-c.at : 0
+}
+
+// The name of a box; what is no letter is a ?.
+fn four(x: long) -> str {
+	var out: [u8] = []
+	for shift in [24, 16, 8, 0] {
+		let c = int(x>>shift&255)
+		push(out, c>=32&&c<127 ? c : 63)
+	}
+	return str(out)
+}
+
+struct Box {
+	name: str
+	raw: long
+	body: Cursor
+}
+
+fn _no_box(c: Cursor) -> Box {
+	return Box { name: "", raw: 0, body: c }
+}
+
+// Goes to the next box. False at the end; a damaged one makes `c` not ok.
+fn _box(c: Cursor, out: Box) -> bool {
+	if _left(c)<8 { return false }
+	let start = c.at
+	var size = _n(c, 4)
+	out.raw = _n(c, 4)
+	if size==1 {
+		size = _n(c, 8)
+	} else if size==0 {
+		size = c.end-start
+	}
+	if !c.ok||size<c.at-start||size>c.end-start {
+		c.ok = false
+		return false
+	}
+	let stop = start+int(size)
+	out.name = _exact(out.raw)
+	out.body = Cursor { d: c.d, at: c.at, end: stop, ok: true }
+	c.at = stop
+	return true
+}
+
+// Names with bytes that are no letters must not look like known ones.
+fn _exact(x: long) -> str {
+	let s = four(x)
+	return contains(s, "?") ? "" : s
+}
+
+// What an esds box says: the codec, and the record for the decoder.
+fn _esds(c: Cursor, t: [MovieTrack]) {
+	_skip(c, 4)
+	while _left(c)>=2 {
+		let tag = _n(c, 1)
+		var size: long = 0
+		for i in 0..4 {
+			let b = _n(c, 1)
+			size = size<<7|(b&127)
+			if b&128==0 { break }
+		}
+		if !c.ok||size>_left(c) { return }
+		if tag==3 {
+			_skip(c, 2)
+			let flags = _n(c, 1)
+			if flags&128!=0 { _skip(c, 2) }
+			if flags&64!=0 { _skip(c, int(_n(c, 1))) }
+			if flags&32!=0 { _skip(c, 2) }
+		} else if tag==4 {
+			let kind = _n(c, 1)
+			if kind==0x40||kind==0x66||kind==0x67||kind==0x68 { t[0].codec = Aac }
+			_skip(c, 12)
+		} else if tag==5 {
+			t[0].config = c.at
+			t[0].config_size = int(size)
+			return
+		} else {
+			_skip(c, int(size))
+		}
+	}
+}
+
+fn _picture_entry(c: Cursor, name: str, t: [MovieTrack]) {
+	_skip(c, 24)
+	t[0].width = int(_n(c, 2))
+	t[0].height = int(_n(c, 2))
+	_skip(c, 50)
+	t[0].codec = match name {
+		"avc1" => H264
+		"avc3" => H264
+		"hvc1" => Hevc
+		"hev1" => Hevc
+		"vp09" => Vp9
+		"av01" => Av1
+		"jpeg" => Mjpeg
+		"mjpa" => Mjpeg
+		"MJPG" => Mjpeg
+		_ => t[0].codec
+	}
+	let b = _no_box(c)
+	while _box(c, b) {
+		if contains(["avcC", "hvcC", "vpcC", "av1C"], b.name) {
+			t[0].config = b.body.at
+			t[0].config_size = b.body.end-b.body.at
+		}
+	}
+}
+
+fn _sound_entry(c: Cursor, name: str, t: [MovieTrack]) {
+	_skip(c, 8)
+	let version = _n(c, 2)
+	_skip(c, 6)
+	t[0].channels = int(_n(c, 2))
+	t[0].bits = int(_n(c, 2))
+	_skip(c, 4)
+	t[0].rate = _n(c, 4)>>16
+	var flags: long = 0
+	if version==1 {
+		_skip(c, 16)
+	} else if version==2 {
+		_skip(c, 4)
+		let rate = encoding.f64_from_bits(u64(_n(c, 4))<<32|u64(_n(c, 4)))
+		if rate>0.0&&rate<10000000.0 { t[0].rate = long(rate+0.5) }
+		t[0].channels = int(_n(c, 4)&65535)
+		_skip(c, 4)
+		t[0].bits = int(_n(c, 4)&65535)
+		flags = _n(c, 4)
+		_skip(c, 8)
+	}
+	let bits = t[0].bits
+	match name {
+		"sowt" => t[0].codec = bits==16 ? PcmS16LE : Unknown
+		"twos" => t[0].codec = bits==16 ? PcmS16BE : Unknown
+		"lpcm" => {
+			let floats = flags&1!=0
+			let big = flags&2!=0
+			if !floats&&bits==16 { t[0].codec = big ? PcmS16BE : PcmS16LE }
+			if floats&&!big&&bits==32 { t[0].codec = PcmF32LE }
+		}
+		"Opus" => t[0].codec = Opus
+		_ => {}
+	}
+	let b = _no_box(c)
+	while _box(c, b) {
+		if b.name=="esds" {
+			_esds(b.body, t)
+		} else if b.name=="wave" {
+			// QuickTime puts esds into it
+			let inner = _no_box(b.body)
+			while _box(b.body, inner) {
+				if inner.name=="esds" { _esds(inner.body, t) }
+			}
+		} else if b.name=="pcmC"&&name=="ipcm" {
+			_skip(b.body, 4)
+			let little = _n(b.body, 1)&1!=0
+			let size = int(_n(b.body, 1))
+			if b.body.ok {
+				if size==16 { t[0].codec = little ? PcmS16LE : PcmS16BE }
+				t[0].bits = size
+			}
+		}
+	}
+}
+
+// The count of a table whose rows have `size` bytes, or -1 if they are not all there.
+fn _rows(c: Cursor, size: int) -> int {
+	let n = _n(c, 4)
+	return n*size>_left(c) ? -1 : int(n)
+}
+
+fn _list(c: Cursor, n, size: int) -> [long] {
+	let out: [long] = array(n, 0)
+	for i in 0..n { out[i] = _n(c, size) }
+	return out
+}
+
+// The tables of samples. What is wrong with them, or "".
+fn _tables(c: Cursor, r: Table) -> str {
+	let b = _no_box(c)
+	while _box(c, b) {
+		let k = b.body
+		match b.name {
+			"stsd" => {
+				_skip(k, 4)
+				if _n(k, 4)>=1 {
+					let e = _no_box(k)
+					if _box(k, e) {
+						r.t[0].four = e.raw
+						if r.handler=="vide" {
+							r.t[0].kind = Video
+							_picture_entry(e.body, e.name, r.t)
+						} else if r.handler=="soun" {
+							r.t[0].kind = Audio
+							_sound_entry(e.body, e.name, r.t)
+						}
+					}
+				}
+			}
+			"stts" => {
+				_skip(k, 4)
+				let n = _rows(k, 8)
+				if n<0 { return "stts table truncated" }
+				r.times = _list(k, n*2, 4)
+			}
+			"ctts" => {
+				let version = _n(k, 1)
+				_skip(k, 3)
+				let n = _rows(k, 8)
+				if n<0 { return "ctts table truncated" }
+				r.shifts = _list(k, n*2, 4)
+				for i in 0..n {
+					let v = r.shifts[i*2+1]
+					r.shifts[i*2+1] = version==0 ? min(v, 0x7FFFFFFF) : _signed(v)
+				}
+			}
+			"stss" => {
+				_skip(k, 4)
+				let n = _rows(k, 4)
+				if n<0 { return "stss table truncated" }
+				r.has_keys = true
+				r.keys = _list(k, n, 4)
+			}
+			"stsz" => {
+				_skip(k, 4)
+				r.size = _n(k, 4)
+				r.count = _n(k, 4)
+				if r.count>MOST_SAMPLES { return "too many samples" }
+				if r.size==0 {
+					if r.count*4>_left(k) { return "stsz table truncated" }
+					r.sizes = _list(k, int(r.count), 4)
+				}
+			}
+			"stz2" => return "compact sample sizes (stz2) are not supported"
+			"stsc" => {
+				_skip(k, 4)
+				let n = _rows(k, 12)
+				if n<0 { return "stsc table truncated" }
+				r.runs = array(n*2, 0)
+				for i in 0..n {
+					r.runs[i*2] = _n(k, 4)
+					r.runs[i*2+1] = _n(k, 4)
+					_skip(k, 4)
+				}
+			}
+			"stco" => {
+				_skip(k, 4)
+				let n = _rows(k, 4)
+				if n<0 { return "chunk offset table truncated" }
+				r.chunks = _list(k, n, 4)
+			}
+			"co64" => {
+				_skip(k, 4)
+				let n = _rows(k, 8)
+				if n<0 { return "chunk offset table truncated" }
+				r.chunks = _list(k, n, 8)
+			}
+			_ => {}
+		}
+		if !k.ok { return "malformed sample table box "+four(b.raw) }
+	}
+	return c.ok ? "" : "malformed stbl"
+}
+
+fn _media(c: Cursor, r: Table) -> str {
+	let b = _no_box(c)
+	while _box(c, b) {
+		if b.name=="mdhd" {
+			let wide = _n(b.body, 1)==1
+			_skip(b.body, wide ? 19 : 11)
+			r.t[0].timescale = _n(b.body, 4)
+			r.t[0].duration = _n(b.body, wide ? 8 : 4)
+		} else if b.name=="hdlr" {
+			_skip(b.body, 8)
+			r.handler = _exact(_n(b.body, 4))
+		} else if b.name=="minf" {
+			let s = _no_box(b.body)
+			while _box(b.body, s) {
+				if s.name=="stbl" {
+					let why = _tables(s.body, r)
+					if why!="" { return why }
+				}
+			}
+		}
+	}
+	return ""
+}
+
+fn _track(c: Cursor, r: Table) -> str {
+	let b = _no_box(c)
+	while _box(c, b) {
+		if b.name=="tkhd" {
+			let wide = _n(b.body, 1)==1
+			_skip(b.body, wide ? 19 : 11)
+			r.t[0].id = _n(b.body, 4)
+			_skip(b.body, wide ? 28 : 24)
+			r.matrix = _list(b.body, 9, 4)
+			if !b.body.ok { r.matrix = [] }
+		} else if b.name=="edts" {
+			let e = _no_box(b.body)
+			while _box(b.body, e) {
+				if e.name=="elst" { _edits(e.body, r.t) }
+			}
+		} else if b.name=="mdia" {
+			let why = _media(b.body, r)
+			if why!="" { return why }
+		}
+	}
+	return ""
+}
+
+// The first part that is not empty time.
+fn _edits(c: Cursor, t: [MovieTrack]) {
+	let wide = _n(c, 1)==1
+	_skip(c, 3)
+	let n = _n(c, 4)
+	for i in 0..int(min(n, long(_left(c)))) {
+		if !c.ok { return }
+		_skip(c, wide ? 8 : 4)
+		let at = wide ? _n(c, 8) : _signed(_n(c, 4))
+		_skip(c, 4)
+		if at>=0 {
+			t[0].shift = at
+			return
+		}
+	}
+}
+
+fn _turned(m: [long]) -> int {
+	if len(m)!=9 { return 0 }
+	let one: long = 0x10000
+	let a = [_signed(m[0]), _signed(m[1]), _signed(m[3]), _signed(m[4])]
+	if a[0]==0&&a[1]==one&&a[2]==-one&&a[3]==0 { return 90 }
+	if a[0]==-one&&a[1]==0&&a[2]==0&&a[3]==-one { return 180 }
+	if a[0]==0&&a[1]==-one&&a[2]==one&&a[3]==0 { return 270 }
+	return 0
+}
+
+// Goes through pairs of count and value.
+struct Runs {
+	list: [long]
+	at: int
+	left: long
+}
+
+fn _runs(list: [long]) -> Runs {
+	return Runs { list: list, at: 0, left: len(list)>0 ? list[0] : 0 }
+}
+
+fn _next(r: Runs) -> long {
+	if len(r.list)==0 { return 0 }
+	while r.left==0&&r.at+2<len(r.list) {
+		r.at += 2
+		r.left = r.list[r.at]
+	}
+	if r.left>0 { r.left-- }
+	return r.list[r.at+1]
+}
+
+fn _outside(offset, size, total: long) -> bool {
+	return offset<0||offset>total||size>total-offset
+}
+
+// Adds the samples of a track. `total` is the size of the file: no table can say more than that, so no count of a
+// hostile file takes memory that the file does not have.
+fn _samples(r: Table, total: long, out: [MovieSample]) -> str {
+	let t = r.t[0]
+	let count = r.size>0 ? r.count : long(len(r.sizes))
+	if count==0 { return "" }
+	if len(r.runs)==0||len(r.chunks)==0||len(r.times)==0 { return $"track {t.id} has an incomplete sample table" }
+	let whole = pcm(t.codec)
+	let frame = whole ? long(t.channels*(t.bits/8)) : 0
+	if whole&&frame==0 { return "PCM track without channels" }
+	if !whole&&r.size*count>total { return "sample table describes more data than the file" }
+	let times = _runs(r.times)
+	let shifts = _runs(r.shifts)
+	let keys = array(r.has_keys ? int(count) : 0, false)
+	for k in r.keys {
+		if r.has_keys&&k>=1&&k<=count { keys[int(k-1)] = true }
+	}
+	var n = 0
+	var dts: long = 0
+	var run = 0
+	for chunk in 0..len(r.chunks) {
+		if n>=count { break }
+		while run+2<len(r.runs)&&r.runs[run+2]<=chunk+1 { run += 2 }
+		let each = r.runs[run+1]
+		if each==0||each>MOST_SAMPLES { return "invalid samples per chunk" }
+		let here = int(min(each, count-n))
+		var offset = r.chunks[chunk]
+		if whole {
+			if _outside(offset, here*frame, total) { return "a sample runs past the end of the file" }
+			var time: long = 0
+			for i in 0..here { time += _next(times) }
+			push(out, MovieSample { offset: offset, dts: dts, pts: dts, size: here*frame, duration: min(time, WHOLE-1), sync: true })
+			dts += time
+			n += here
+			continue
+		}
+		for i in 0..here {
+			let size = r.size>0 ? r.size : r.sizes[n]
+			let time = _next(times)
+			if _outside(offset, size, total) { return "a sample runs past the end of the file" }
+			push(out, MovieSample { offset: offset, dts: dts, pts: dts+_next(shifts), size: size, duration: time, sync: !r.has_keys||keys[n] })
+			dts += time
+			offset += size
+			n++
+		}
+	}
+	return !whole&&n!=count ? "chunk table covers fewer samples than stsz" : ""
+}
+
+// Reads the inside of moov.
+fn read(moov: [u8], total: long) -> Movie! {
+	let c = Cursor { d: moov, at: 0, end: len(moov), ok: true }
+	let m = Movie { timescale: 0, duration: 0, tracks: [], samples: [] }
+	let b = _no_box(c)
+	while _box(c, b) {
+		if b.name=="mvhd" {
+			let wide = _n(b.body, 1)==1
+			_skip(b.body, wide ? 19 : 11)
+			m.timescale = _n(b.body, 4)
+			m.duration = _n(b.body, wide ? 8 : 4)
+		} else if b.name=="trak" {
+			let r = Table { t: [_empty()], handler: "", times: [], shifts: [], keys: [], has_keys: false, size: 0, count: 0, sizes: [], runs: [], chunks: [], matrix: [] }
+			let why = _track(b.body, r)
+			if why!="" { fail(why) }
+			if r.t[0].timescale==0 { continue }
+			r.t[0].turned = _turned(r.matrix)
+			let before = len(m.samples)
+			let wrong = _samples(r, total, m.samples)
+			if wrong!="" { fail(wrong) }
+			r.t[0].samples = len(m.samples)-before
+			push(m.tracks, r.t[0])
+		} else if b.name=="mvex" {
+			fail("fragmented MP4 (mvex) is not supported yet")
+		}
+	}
+	if !c.ok { fail("malformed moov") }
+	return m
+}
+
+// The next part of a file: 16 bytes of it, or what is left. Gives its name, the size of its head and the whole size. What is
+// wrong: 1 the head is cut short, 2 the part is.
+fn part(head: [u8], left: long, out: [long]) -> int {
+	let c = Cursor { d: head, at: 0, end: len(head), ok: true }
+	var size = _n(c, 4)
+	out[0] = _n(c, 4)
+	if size==1 {
+		size = _n(c, 8)
+		if !c.ok { return 1 }
+	} else if size==0 {
+		size = left
+	}
+	out[1] = c.at
+	out[2] = size
+	return size<c.at||size>left ? 2 : 0
+}
+
+// No file has more tracks than this.
+fn most_tracks(moov: [u8]) -> int {
+	let c = Cursor { d: moov, at: 0, end: len(moov), ok: true }
+	let b = _no_box(c)
+	var n = 0
+	while _box(c, b) {
+		if b.name=="trak" { n++ }
+	}
+	return n
+}
+
+// `read` for the host: fills `head` and `tracks` and gives the samples.
+fn read_flat(moov: [u8], total: long, head: [MovieHead], tracks: [MovieTrack]) -> [MovieSample] {
+	if let m = read(moov, total) {
+		head[0] = MovieHead { duration: m.duration, timescale: m.timescale, tracks: len(m.tracks), good: true }
+		for i in 0..len(m.tracks) { tracks[i] = m.tracks[i] }
+		return m.samples
+	}
+	return []
+}
+
+fn refusal(moov: [u8], total: long) -> str {
+	if let m = read(moov, total) { return "" } else err { return err }
+}
+
+fn _empty() -> MovieTrack {
+	return MovieTrack { duration: 0, shift: 0, id: 0, four: 0, timescale: 0, rate: 0, width: 0, height: 0, channels: 0, bits: 0, turned: 0, config: 0, config_size: 0, samples: 0, kind: Other, codec: Unknown }
+}
+
+// Without 64-bit numbers that are too large, for times.
+fn scaled(a, by, of: long) -> long {
+	return of<=0 ? 0 : a/of*by+a%of*by/of
+}
+
+// The last sample at or before a time from which decoding can begin; 0 if there is none.
+fn key_before(samples: [MovieSample], time: long) -> int {
+	var best = 0
+	var found = false
+	for i in 0..len(samples) {
+		if samples[i].sync&&samples[i].pts<=time&&(!found||samples[i].pts>=samples[best].pts) {
+			best = i
+			found = true
+		}
+	}
+	return best
+}
+
+// Writing.
+value struct MovieOut {
+	next: long // time after the last sample
+	start: u32 // time in the media at which showing begins
+	timescale: u32
+	rate: u32
+	width: u16
+	height: u16
+	channels: u16
+	turned: int
+	kind: MovieKind
+	codec: MovieCodec
+	shifted: bool // some sample is shown at another time than decoded
+	all_keys: bool
+}
+
+fn _be(o: [u8], v: long, size: int) {
+	for i in 0..size { push(o, int(v>>(8*(size-1-i))&255)) }
+}
+
+fn _tag(o: [u8], s: str) {
+	for c in s { push(o, c) }
+}
+
+fn _zeros(o: [u8], n: int) {
+	for i in 0..n { push(o, 0) }
+}
+
+fn _open(o: [u8], name: str) -> int {
+	let at = len(o)
+	_be(o, 0, 4)
+	_tag(o, name)
+	return at
+}
+
+fn _full(o: [u8], name: str, version, flags: int) -> int {
+	let at = _open(o, name)
+	push(o, version)
+	_be(o, flags, 3)
+	return at
+}
+
+fn _close(o: [u8], at: int) {
+	let size = len(o)-at
+	for i in 0..4 { o[at+i] = size>>(24-8*i)&255 }
+}
+
+// Rows of a, b that turn around the picture and keep it in place.
+fn _matrix(o: [u8], turned, w, h: int) {
+	let one = 0x10000
+	let m = match turned {
+		90 => [0, one, 0, -one, 0, 0, h<<16, 0]
+		180 => [-one, 0, 0, 0, -one, 0, w<<16, h<<16]
+		270 => [0, -one, 0, one, 0, 0, 0, w<<16]
+		_ => [one, 0, 0, 0, one, 0, 0, 0]
+	}
+	for v in m { _be(o, v, 4) }
+	_be(o, 0x40000000, 4)
+}
+
+// The beginning of a file up to the first sample. The size of the last box, 8 bytes at the end, is set later.
+fn opening(quicktime: bool) -> [u8] {
+	let o: [u8] = []
+	let at = _open(o, "ftyp")
+	if quicktime {
+		_tag(o, "qt  ")
+		_be(o, 0, 4)
+		_tag(o, "qt  ")
+	} else {
+		_tag(o, "isom")
+		_be(o, 0x200, 4)
+		_tag(o, "isomiso2avc1mp41")
+	}
+	_close(o, at)
+	_be(o, 1, 4)
+	_tag(o, "mdat")
+	_be(o, 16, 8)
+	return o
+}
+
+// Why such a track cannot be written, or "".
+fn track_refused(t: MovieOut, config: int) -> str {
+	if t.kind==Video {
+		if t.codec!=H264&&t.codec!=Hevc&&t.codec!=Mjpeg { return "unsupported video codec for muxing" }
+		if t.width==0||t.height==0||t.timescale==0 { return "video track needs a size and a timescale" }
+		if !contains([0, 90, 180, 270], t.turned) { return "rotation must be 0, 90, 180 or 270" }
+		return t.codec!=Mjpeg&&config==0 ? "H.264/HEVC track needs avcC/hvcC" : ""
+	}
+	if t.codec!=Aac&&t.codec!=PcmS16LE { return "unsupported audio codec for muxing" }
+	if t.rate==0||t.rate>=65536||t.channels==0 { return "audio track needs a rate below 65536 Hz and channels" }
+	return t.codec==Aac&&config==0 ? "AAC track needs an AudioSpecificConfig" : ""
+}
+
+// Why a sample of `size` bytes cannot follow, or "". `first`: the track has none yet.
+fn sample_refused(t: MovieOut, first: bool, size, dts, duration: long) -> str {
+	if pcm(t.codec) {
+		if size%(t.channels*2)!=0 { return "PCM data is not a whole number of frames" }
+	} else if duration==0 {
+		return "sample duration is zero"
+	}
+	if dts<t.next { return "decode time goes backwards" }
+	if dts>t.next {
+		if first { return "first sample must start at time 0 (use an edit for delays)" }
+		if pcm(t.codec) { return "PCM gap" }
+	}
+	return ""
+}
+
+fn _formats(o: [u8], t: MovieOut, config: [u8], quicktime: bool) {
+	let table = _full(o, "stsd", 0, 0)
+	_be(o, 1, 4)
+	if t.kind==Video {
+		let e = _open(o, t.codec==H264 ? "avc1" : t.codec==Hevc ? "hvc1" : "jpeg")
+		_zeros(o, 6)
+		_be(o, 1, 2)
+		_zeros(o, 12)
+		_be(o, quicktime&&t.codec==Mjpeg ? 512 : 0, 4)
+		_be(o, t.width, 2)
+		_be(o, t.height, 2)
+		_be(o, 0x00480000, 4)
+		_be(o, 0x00480000, 4)
+		_be(o, 0, 4)
+		_be(o, 1, 2)
+		let name = t.codec==Mjpeg ? "Photo - JPEG" : "Nemi REEL"
+		push(o, len(name))
+		_tag(o, name)
+		_zeros(o, 31-len(name))
+		_be(o, 0x18FFFF, 4)
+		if t.codec!=Mjpeg {
+			let c = _open(o, t.codec==H264 ? "avcC" : "hvcC")
+			for x in config { push(o, x) }
+			_close(o, c)
+		}
+		_close(o, e)
+	} else {
+		let e = _open(o, t.codec==Aac ? "mp4a" : quicktime ? "sowt" : "ipcm")
+		_zeros(o, 6)
+		_be(o, 1, 2)
+		_zeros(o, 8)
+		_be(o, t.channels, 2)
+		_be(o, 16, 2)
+		_be(o, 0, 4)
+		_be(o, t.rate<<16, 4)
+		if t.codec==Aac {
+			let es = _full(o, "esds", 0, 0)
+			let n = len(config)
+			for x in [3, 23+n, 0, 0, 0, 4, 15+n, 0x40, 0x15] { push(o, x&255) }
+			_zeros(o, 11)
+			push(o, 5)
+			push(o, n&255)
+			for x in config { push(o, x) }
+			for x in [6, 1, 2] { push(o, x) }
+			_close(o, es)
+		} else if !quicktime {
+			let p = _full(o, "pcmC", 0, 0)
+			_be(o, 0x0110, 2) // little end first, 16 bits
+			_close(o, p)
+		}
+		_close(o, e)
+	}
+	_close(o, table)
+}
+
+// A table of runs of equal values: count and value.
+fn _run_table(o: [u8], list: [long]) {
+	let at = len(o)
+	_be(o, 0, 4)
+	var runs = 0
+	var i = 0
+	while i<len(list) {
+		var n = 1
+		while i+n<len(list)&&list[i+n]==list[i] { n++ }
+		_be(o, n, 4)
+		_be(o, list[i], 4)
+		runs++
+		i += n
+	}
+	for k in 0..4 { o[at+k] = runs>>(24-8*k)&255 }
+}
+
+fn _sum(list: [u32]) -> long {
+	var out: long = 0
+	for x in list { out += x }
+	return out
+}
+
+// How long a track is shown, in 1/1000 s.
+fn shown(t: MovieOut, durations, frames: [u32]) -> long {
+	return max(_sum(pcm(t.codec) ? frames : durations)-t.start, 0)*1000/max(t.timescale, 1)
+}
+
+// The box of a track. `keys` are the numbers of samples, from 1, at which decoding can begin; `frames` the samples of each chunk.
+fn track(t: MovieOut, id: int, config: [u8], sizes, durations: [u32], shifts: [int], keys: [u32], chunks: [long], frames: [u32], quicktime, wide: bool) -> [u8] {
+	let o: [u8] = []
+	let whole = pcm(t.codec)
+	let length = _sum(whole ? frames : durations)
+	let count = whole ? length : long(len(sizes))
+	let time = min(shown(t, durations, frames), WHOLE-1)
+	let sound = t.kind==Audio
+	let trak = _open(o, "trak")
+	let head = _full(o, "tkhd", 0, 3)
+	_be(o, 0, 8)
+	_be(o, id, 4)
+	_be(o, 0, 4)
+	_be(o, time, 4)
+	_zeros(o, 10)
+	_be(o, sound ? 1 : 0, 2)
+	_be(o, sound ? 0x0100 : 0, 2)
+	_be(o, 0, 2)
+	_matrix(o, t.turned, t.width, t.height)
+	_be(o, t.width<<16, 4)
+	_be(o, t.height<<16, 4)
+	_close(o, head)
+	if t.start>0 {
+		let edts = _open(o, "edts")
+		let elst = _full(o, "elst", 0, 0)
+		_be(o, 1, 4)
+		_be(o, time, 4)
+		_be(o, t.start, 4)
+		_be(o, 0x10000, 4)
+		_close(o, elst)
+		_close(o, edts)
+	}
+	let mdia = _open(o, "mdia")
+	let long_time = length>=WHOLE
+	let mdhd = _full(o, "mdhd", long_time ? 1 : 0, 0)
+	_zeros(o, long_time ? 16 : 8)
+	_be(o, t.timescale, 4)
+	_be(o, length, long_time ? 8 : 4)
+	_be(o, 0x55C40000, 4) // no language
+	_close(o, mdhd)
+	let hdlr = _full(o, "hdlr", 0, 0)
+	if quicktime { _tag(o, "mhlr") } else { _be(o, 0, 4) }
+	_tag(o, sound ? "soun" : "vide")
+	_zeros(o, 12)
+	if quicktime { push(o, 12) }
+	_tag(o, sound ? "SoundHandler" : "VideoHandler")
+	if !quicktime { push(o, 0) }
+	_close(o, hdlr)
+	let minf = _open(o, "minf")
+	let mhd = sound ? _full(o, "smhd", 0, 0) : _full(o, "vmhd", 0, 1)
+	_zeros(o, sound ? 4 : 8)
+	_close(o, mhd)
+	let dinf = _open(o, "dinf")
+	let dref = _full(o, "dref", 0, 0)
+	_be(o, 1, 4)
+	_close(o, _full(o, "url ", 0, 1))
+	_close(o, dref)
+	_close(o, dinf)
+	let stbl = _open(o, "stbl")
+	_formats(o, t, config, quicktime)
+	let stts = _full(o, "stts", 0, 0)
+	if whole {
+		_be(o, 1, 4)
+		_be(o, count, 4)
+		_be(o, 1, 4)
+	} else {
+		_run_table(o, map(durations, x => x))
+	}
+	_close(o, stts)
+	if !whole&&t.shifted {
+		let b = _full(o, "ctts", any(shifts, x => x<0) ? 1 : 0, 0)
+		_run_table(o, map(shifts, x => long(x)))
+		_close(o, b)
+	}
+	if !whole&&!t.all_keys {
+		let b = _full(o, "stss", 0, 0)
+		_be(o, len(keys), 4)
+		for k in keys { _be(o, k, 4) }
+		_close(o, b)
+	}
+	let stsz = _full(o, "stsz", 0, 0)
+	if whole {
+		_be(o, t.channels*2, 4)
+		_be(o, count, 4)
+	} else {
+		let same = len(sizes)>0&&all(sizes, x => x==sizes[0])
+		_be(o, same ? sizes[0] : 0, 4)
+		_be(o, len(sizes), 4)
+		if !same {
+			for x in sizes { _be(o, x, 4) }
+		}
+	}
+	_close(o, stsz)
+	let stsc = _full(o, "stsc", 0, 0)
+	let firsts = filter(range(0, len(frames)), i => i==0||frames[i]!=frames[i-1])
+	_be(o, len(firsts), 4)
+	for i in firsts {
+		_be(o, i+1, 4)
+		_be(o, frames[i], 4)
+		_be(o, 1, 4)
+	}
+	_close(o, stsc)
+	let far = wide||len(chunks)>0&&chunks[len(chunks)-1]>=WHOLE
+	let stco = _full(o, far ? "co64" : "stco", 0, 0)
+	_be(o, len(chunks), 4)
+	for x in chunks { _be(o, x, far ? 8 : 4) }
+	for at in [stco, stbl, minf, mdia, trak] { _close(o, at) }
+	return o
+}
+
+// The table of contents around the boxes of `count` tracks. `time` is that of the longest, in 1/1000 s.
+fn contents(tracks: [u8], count: int, time: long) -> [u8] {
+	let o: [u8] = []
+	let moov = _open(o, "moov")
+	let head = _full(o, "mvhd", 0, 0)
+	_be(o, 0, 8)
+	_be(o, 1000, 4)
+	_be(o, min(time, WHOLE-1), 4)
+	_be(o, 0x10000, 4)
+	_be(o, 0x0100, 2)
+	_zeros(o, 10)
+	_matrix(o, 0, 0, 0)
+	_zeros(o, 24)
+	_be(o, count+1, 4)
+	_close(o, head)
+	for x in tracks { push(o, x) }
+	_close(o, moov)
+	return o
+}
+
+test "written and read" {
+	let t = MovieOut { next: 0, start: 0, timescale: 30, rate: 0, width: 64, height: 32, channels: 0, turned: 90, kind: Video, codec: Mjpeg, shifted: false, all_keys: false }
+	let box = track(t, 1, [], [10, 12], [1, 2], [0, 0], [1], [100, 110], [1, 1], false, false)
+	let all = contents(box, 1, shown(t, [1, 2], [1, 1]))
+	let m = read(all[8..], 200)??Movie { timescale: 0, duration: 0, tracks: [], samples: [] }
+	assert m.timescale==1000&&m.duration==100&&len(m.tracks)==1&&len(m.samples)==2
+	assert m.tracks[0].turned==90&&m.tracks[0].width==64&&m.tracks[0].codec==Mjpeg&&four(m.tracks[0].four)=="jpeg"
+	assert m.samples[1].offset==110&&m.samples[1].dts==1&&!m.samples[1].sync&&key_before(m.samples, 5)==0
+}
+
+test "a file cut short" {
+	if let m = read([0, 0, 0, 16, 109, 118, 104, 100], 8) { assert false }
+	assert len(opening(true))==20+16
+}

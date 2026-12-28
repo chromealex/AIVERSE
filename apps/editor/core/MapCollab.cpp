@@ -1,12 +1,11 @@
 #include "apps/editor/core/MapCollab.h"
+#include "engine/data/Base64.h"
 #include <cstring>
 #include <set>
 
 namespace nemi::editor {
 
 namespace {
-const char* kB64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
 std::vector<uint8_t> bytesOf(const std::vector<char>& v) { return {v.begin(), v.end()}; }
 std::vector<uint8_t> bytesOf(const std::vector<int8_t>& v) {
     std::vector<uint8_t> out(v.size());
@@ -30,7 +29,6 @@ bool readLayer(const Json& j, LayerView& out, std::string* err) {
     out.w = int(w); out.h = int(h); out.elem = size_t(e); out.fill = uint8_t(fill);
     out.data.assign(size_t(w) * size_t(h) * out.elem, out.fill);
     const int T = MapCollabCodec::kTile;
-    std::vector<uint8_t> bytes;
     for (const auto& [k, v] : j["t"].members()) {
         const size_t us = k.find('_');
         if (us == std::string::npos || !v.isString()) return fail("bad grid tile");
@@ -38,10 +36,11 @@ bool readLayer(const Json& j, LayerView& out, std::string* err) {
         try { tx = std::stoi(k.substr(0, us)); ty = std::stoi(k.substr(us + 1)); } catch (...) { return fail("bad grid tile key"); }
         if (tx < 0 || ty < 0 || tx * T >= out.w || ty * T >= out.h) return fail("grid tile outside the layer");
         const int x0 = tx * T, y0 = ty * T, tw = std::min(T, out.w - x0), th = std::min(T, out.h - y0);
-        if (!base64Decode(v.str(), bytes) || bytes.size() != size_t(tw) * size_t(th) * out.elem) return fail("bad grid tile bytes");
+        const auto bytes = data::base64DecodeStrict(v.str());
+        if (!bytes || bytes->size() != size_t(tw) * size_t(th) * out.elem) return fail("bad grid tile bytes");
         for (int y = 0; y < th; ++y)
             std::memcpy(out.data.data() + (size_t(y0 + y) * size_t(out.w) + size_t(x0)) * out.elem,
-                        bytes.data() + size_t(y) * size_t(tw) * out.elem, size_t(tw) * out.elem);
+                        bytes->data() + size_t(y) * size_t(tw) * out.elem, size_t(tw) * out.elem);
     }
     return true;
 }
@@ -55,45 +54,6 @@ template <class T> void fillFrom(const LayerView& l, std::vector<T>& out) {
     }
 }
 } // namespace
-
-std::string base64Encode(const uint8_t* p, size_t n) {
-    std::string out;
-    out.reserve((n + 2) / 3 * 4);
-    for (size_t i = 0; i < n; i += 3) {
-        const uint32_t v = uint32_t(p[i]) << 16 | (i + 1 < n ? uint32_t(p[i + 1]) << 8 : 0) | (i + 2 < n ? uint32_t(p[i + 2]) : 0);
-        out += kB64[v >> 18 & 63];
-        out += kB64[v >> 12 & 63];
-        out += i + 1 < n ? kB64[v >> 6 & 63] : '=';
-        out += i + 2 < n ? kB64[v & 63] : '=';
-    }
-    return out;
-}
-
-bool base64Decode(const std::string& s, std::vector<uint8_t>& out) {
-    out.clear();
-    if (s.size() % 4) return false;
-    out.reserve(s.size() / 4 * 3);
-    auto val = [](char c) -> int {
-        if (c >= 'A' && c <= 'Z') return c - 'A';
-        if (c >= 'a' && c <= 'z') return c - 'a' + 26;
-        if (c >= '0' && c <= '9') return c - '0' + 52;
-        if (c == '+') return 62;
-        if (c == '/') return 63;
-        return -1;
-    };
-    for (size_t i = 0; i < s.size(); i += 4) {
-        const bool last = i + 4 == s.size();
-        const int a = val(s[i]), b = val(s[i + 1]);
-        const int c = (last && s[i + 2] == '=') ? -2 : val(s[i + 2]);
-        const int d = (last && s[i + 3] == '=') ? -2 : val(s[i + 3]);
-        if (a < 0 || b < 0 || c == -1 || d == -1 || (c == -2 && d != -2)) return false;
-        const uint32_t v = uint32_t(a) << 18 | uint32_t(b) << 12 | uint32_t(c < 0 ? 0 : c) << 6 | uint32_t(d < 0 ? 0 : d);
-        out.push_back(uint8_t(v >> 16));
-        if (c >= 0) out.push_back(uint8_t(v >> 8 & 0xFF));
-        if (d >= 0) out.push_back(uint8_t(v & 0xFF));
-    }
-    return true;
-}
 
 Json MapCollabCodec::encodeLayer(const std::string& name, int w, int h, size_t elem, const std::vector<uint8_t>& data, uint8_t fill) {
     Layer& c = cache_[name];
@@ -120,7 +80,7 @@ Json MapCollabCodec::encodeLayer(const std::string& name, int w, int h, size_t e
                 const size_t at = (size_t(y0 + y) * size_t(w) + size_t(x0)) * elem;
                 bytes.insert(bytes.end(), data.begin() + long(at), data.begin() + long(at + size_t(tw) * elem));
             }
-            tiles.set(key, Json::string(base64Encode(bytes.data(), bytes.size())));
+            tiles.set(key, Json::string(data::base64Encode(bytes.data(), bytes.size())));
         }
     }
     c.w = w; c.h = h; c.elem = elem; c.data = data; c.tiles = tiles;

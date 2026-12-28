@@ -8,7 +8,6 @@
 // External estimators (MediaPipe sidecar tools/mocap/mediapipe_landmarks.py, OpenPose, RTMPose dumps) are run by the
 // user; their files come in through mocap_import. No operation starts a process.
 #include "MocapOps.h"
-#include "MapCollab.h"     // base64Decode
 #include "PrismaOps.h"     // encodePngRgba
 #include "BrandingOps.h"   // base64Encode
 #include "engine/animation/capture/CaptureVideo.h"
@@ -22,6 +21,7 @@
 #include "engine/animation/capture/PoseSolver.h"
 #include "engine/animation/capture/TrackCleanup.h"
 #include "engine/animation/director/ClipBake.h"
+#include "engine/data/Base64.h"
 #include "libraries/include/nemilib/animation/HumanoidProfile.h"
 #include <nemilib/modeling/Modeling.h>
 #include "engine/animation/capture/PoseImage.h"
@@ -466,10 +466,10 @@ void registerMocapOps(Workspace& ws) {
             std::string text = p.getStr("image");
             if (const auto comma = text.find(','); text.rfind("data:", 0) == 0 && comma != std::string::npos) text.erase(0, comma + 1);
             require(text.size() <= kMaxPictureBytes * 4 / 3 + 4, "picture is larger than 8 MiB");
-            std::vector<uint8_t> bytes;
-            require(base64Decode(text, bytes), "picture is not valid base64");
+            const auto bytes = data::base64DecodeStrict(text);
+            require(bytes.has_value(), "picture is not valid base64");
             render::Image picture;
-            require(render::decodeImage(std::string(bytes.begin(), bytes.end()), picture) && picture.width > 0 && picture.height > 0 &&
+            require(render::decodeImage(std::string(bytes->begin(), bytes->end()), picture) && picture.width > 0 && picture.height > 0 &&
                         picture.rgba.size() == size_t(picture.width) * size_t(picture.height) * 4,
                     "picture is not a PNG or JPEG");
             cap::EstimatorOptions opts;
