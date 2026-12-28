@@ -1,7 +1,14 @@
 #pragma once
 #include "engine/gfx/Gfx.h"
 #include "engine/render/SpriteShaders.h"
-#include "engine/fx/ParticleShaders.h"
+#include "engine/render/shaders/generated/particle_crystals.h"
+#include "engine/render/shaders/generated/particle_display.h"
+#include "engine/render/shaders/generated/particle_dots.h"
+#include "engine/render/shaders/generated/particle_multiply.h"
+#include "engine/render/shaders/generated/particle_quads.h"
+#include "engine/render/shaders/generated/particle_records.h"
+#include "engine/render/shaders/generated/particle_sources.h"
+#include "engine/render/shaders/generated/particle_volumes.h"
 #include "engine/view/game/GameTerrainShaders.h"
 #include "engine/view/game/GamePlanetShaders.h"
 #include "engine/view/game/GameGroundFxShaders.h"
@@ -16,8 +23,14 @@ inline bool checkHdrShaders(gfx::Device& device) {
         {"sprite",kSpriteVS,kSpriteFS,kSpriteMSL,""},
         {"lit sprite",kSpriteLitVS,kSpriteLitFS,kSpriteLitMSL,""},
         {"water sprite",kSpriteLitVS,kSpriteWaterFS,kSpriteWaterMSL,""},
-        {"particle",fx::shaders::kParticleVS,fx::shaders::kParticleFS,fx::shaders::kParticleMSL,""},
-        {"multiply particle",fx::shaders::kParticleVS,fx::shaders::kParticleMulFS,fx::shaders::kParticleMulMSL,""},
+        {"particle quads",render::particle_quads::kVertex,render::particle_quads::kFragment,render::particle_quads::kMetal,""},
+        {"particle multiply",render::particle_multiply::kVertex,render::particle_multiply::kFragment,render::particle_multiply::kMetal,""},
+        {"particle sources",render::particle_sources::kVertex,render::particle_sources::kFragment,render::particle_sources::kMetal,""},
+        {"particle records",render::particle_records::kVertex,render::particle_records::kFragment,render::particle_records::kMetal,""},
+        {"particle display",render::particle_display::kVertex,render::particle_display::kFragment,render::particle_display::kMetal,""},
+        {"particle dots",render::particle_dots::kVertex,render::particle_dots::kFragment,render::particle_dots::kMetal,""},
+        {"particle crystals",render::particle_crystals::kVertex,render::particle_crystals::kFragment,render::particle_crystals::kMetal,""},
+        {"particle volumes",render::particle_volumes::kVertex,render::particle_volumes::kFragment,render::particle_volumes::kMetal,""},
         {"terrain low",kTerrainVS,kTerrainFS,kTerrainMSL,"#define TERRAIN_TIER 0\n#define TERRAIN_DETAIL 0\n"},
         {"terrain high",kTerrainVS,kTerrainFS,kTerrainMSL,"#define TERRAIN_TIER 2\n#define TERRAIN_DETAIL 1\n"},
         {"planet",kPlanetVS,kPlanetFS,kPlanetMSL,"#define PLANET_TIER 1\n#define PLANET_DETAIL 1\n"},

@@ -1,0 +1,36 @@
+// One record for a particle, the vertex shader makes the quad of it (engine/fx/SpectraGpuParticles.cpp).
+// precision: medium
+use particle_look as look
+
+struct View {
+	projection: mat4
+	fog: vec4
+	camera: vec4
+	look: vec4 // as in particle_look, w: how many sources have a tint, below 0 for one tint of all
+	right: vec4
+	up: vec4
+	sources: [vec4; 16]
+	tints: [vec4; 16]
+}
+
+@vertex
+fn vs_main(@location(0) center: vec3, @location(1) size: vec2, @location(2) tint: vec4, @location(3) source: vec4, @builtin(vertex_index) index: int, view: View) -> look.Corner {
+	let n = index&3
+	let uv = vec2(select(0.0, 1.0, n==1||n==2), select(0.0, 1.0, n<2))
+	let side = vec2(2.0*uv.x-1.0, 1.0-2.0*uv.y)
+	let at = center+size.x*(view.right.xyz*side.x+view.up.xyz*side.y)
+	var c = tint
+	if view.look.w<0.0 { c = c*view.tints[0] }
+	for k in 0..min(int(view.look.w), 16) {
+		if look.same(source, view.sources[k]) {
+			c = c*view.tints[k]
+			break
+		}
+	}
+	return look.corner(at, uv, c, view.projection, view.fog, view.camera, view.look)
+}
+
+@fragment
+fn fs_main(corner: look.Corner, view: View, picture: texture2d, picture_sampler: sampler) -> vec4 {
+	return look.shown(sample(picture, picture_sampler, corner.uv)*corner.colour, view.look)
+}

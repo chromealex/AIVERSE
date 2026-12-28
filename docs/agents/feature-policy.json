@@ -1891,7 +1891,7 @@
         "id": "windows-msvc-portability"
       },
       "api_paths": [
-        "engine/fx/SpectraGpuShaders.h",
+        "engine/render/shaders/particle_records.fdg",
         "engine/nav/MapGrid.h",
         "engine/mechanics/MobBehaviour.h",
         "apps/editor/core/ProjectDocumentJournal.h"

@@ -17,12 +17,12 @@
 #include "engine/render/RtDebugShadersMetal.h"
 #include "engine/render/GiGpuSmallSceneShaders.h"
 #include "engine/render/GiGpuVulkanShaders.h"
-#include "engine/fx/SpectraFxCrystalParticleShaders.h"
+#include "engine/render/MacroAnalyticShaders.h"
+#include "engine/render/shaders/generated/particle_crystals.h"
 #include "engine/compute/shaders/generated/emitter.h"
 #include "engine/compute/shaders/generated/particles.h"
 #include "engine/fx/SpectraFxGpuAlphaSort.h"
 #include "engine/fx/SpectraFxGpuCompaction.h"
-#include "engine/fx/SpectraVolumetricParticleShaders.h"
 #include "engine/render/GeometryClipmapMacroCompositeShaders.h"
 #include "engine/render/GeometryClipmapMacroReliefShaders.h"
 #include <fstream>
@@ -191,37 +191,6 @@ int main(int argc,char** argv) {
         std::cerr<<"FAIL native hardware material query source missing\n";return 1;
     }
 #endif
-    namespace volume=nemi::spectra::volume;
-    namespace volumeRender=nemi::spectra::volume::render_shaders;
-    const std::string* volumeSources[]={
-        &volume::shaders::kMetalSource,&volume::shaders::kGLSLSource,
-        &volumeRender::kMetalSource,&volumeRender::kGLSLSource,
-        &volumeRender::kFunctionalMetalSource,&volumeRender::kFunctionalGLSLSource,
-        &volumeRender::kBatchMetalSource,&volumeRender::kBatchGLSLSource,
-        &volumeRender::kHybridMetalSource,&volumeRender::kHybridGLSLSource
-    };
-    for(const auto* source:volumeSources){
-#if defined(__EMSCRIPTEN__)
-        if(!source->empty()){
-            std::cerr<<"FAIL SpectraFX compute volume source retained\n";return 1;
-        }
-#else
-        if(source->size()<1000){
-            std::cerr<<"FAIL SpectraFX compute volume source missing\n";return 1;
-        }
-#endif
-    }
-#if defined(__EMSCRIPTEN__)
-    if(!volumeRender::functionalVariant("unused",false,true).empty()){
-        std::cerr<<"FAIL SpectraFX Web volume variant generated\n";return 1;
-    }
-#endif
-    if(std::string_view(nemi::spectra::shaders::kProceduralBillboardGLSLVertex).empty()||
-       std::string_view(nemi::spectra::shaders::kProceduralBillboardGLSLFragment).empty()||
-       std::string_view(nemi::spectra::volumetric_particles::vertex).empty()||
-       std::string_view(nemi::spectra::volumetric_particles::fragment).empty()){
-        std::cerr<<"FAIL portable SpectraFX raster shader missing\n";return 1;
-    }
     const auto rtGlsl=rtrefl::glslKernel(32),rtMetal=rtrefl::mslKernel(32);
 #if defined(__EMSCRIPTEN__)
     if(!rtGlsl.empty()||!rtMetal.empty()||!rtrefl::glslKernelCommon(32).empty()||
@@ -244,9 +213,9 @@ int main(int argc,char** argv) {
        !unique(fs,"    } // lit material\n")) {
         std::cerr<<"FAIL source injection markers\n";return 1;
     }
-    const auto& crystalMetal=nemi::fx::gpu_render_shaders::kCrystalParticleMetal;
-    const auto& crystalFragment=nemi::fx::gpu_render_shaders::kCrystalParticleFS;
-    if(crystalFragment.find("macroClipCrystalArm(")==std::string::npos){
+    const std::string_view crystalMetal=nemi::render::particle_crystals::kMetal;
+    const std::string_view crystalFragment=nemi::render::particle_crystals::kFragment;
+    if(crystalFragment.find("crystal_hit(")==std::string_view::npos){
         std::cerr<<"FAIL SpectraFX GLSL crystal kernel\n";return 1;
     }
 #if defined(__EMSCRIPTEN__)
@@ -261,7 +230,7 @@ int main(int argc,char** argv) {
     }
 #else
     if(macro::kAnalyticMsl.size()<10000||crystalMetal.size()<1000||
-       crystalMetal.find("macroClipCrystalArm(")==std::string::npos){
+       crystalMetal.find("crystal_hit(")==std::string_view::npos){
         std::cerr<<"FAIL native MSL missing\n";return 1;
     }
 #endif

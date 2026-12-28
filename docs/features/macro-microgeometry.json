@@ -380,7 +380,7 @@
     "tools/skills/audit.py",
     "tools/skills/catalog.py",
     "engine/render/MacroCrystalShaders.h",
-    "engine/fx/SpectraFxCrystalParticleShaders.h",
+    "engine/render/shaders/particle_crystals.fdg",
     "engine/fx/SpectraFxGpuBillboardRenderer.h",
     "engine/fx/SpectraFxGpuEmitterAsset.h",
     "engine/fx/SpectraFxHybridEmitter.h",

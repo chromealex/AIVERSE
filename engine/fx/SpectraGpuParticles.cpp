@@ -1,11 +1,13 @@
 #include "SpectraGpuParticles.h"
-#include "SpectraVolumetricParticleShaders.h"
+#include "engine/render/shaders/generated/particle_quads.h"
+#include "engine/render/shaders/generated/particle_records.h"
+#include "engine/render/shaders/generated/particle_sources.h"
+#include "engine/render/shaders/generated/particle_volumes.h"
 #include "SpectraGpuVolumeGrid.h"
 #include "engine/compute/Pipeline.h"
 #include "engine/compute/shaders/generated/emitter.h"
 #include "engine/compute/shaders/generated/gas.h"
 #include "engine/compute/shaders/generated/puff_order.h"
-#include "SpectraGpuShaders.h"
 #include "SpectraGpuProgram.h"
 #include "SpectraGpuMaterial.h"
 #include "ParticleShaders.h"
@@ -365,6 +367,14 @@ bool ComputeParticles::initGpu() {
     texture.filter=gfx::Filter::Linear;texture.label="SpectraFX GPU soft sprite";
     texture_=device_->createTexture(texture);
 
+    if(desc_.volumeMaterial.enabled&&!desc_.volumeMaterial.texture){
+        // The one shader of all volumes takes a texture always.
+        const uint8_t full[2]={255,255};
+        gfx::TextureDesc one;one.width=one.height=1;one.depth=2;one.dimension=gfx::TextureDimension::Texture3D;
+        one.format=gfx::PixelFormat::R8;one.data=full;one.label="SpectraFX particle volume without a texture";
+        volumeTexture_=device_->createTexture(one);
+        if(!volumeTexture_.valid()){reason_="Native 3D textures unavailable";return false;}
+    }
     if(desc_.volumeMaterial.texture){
         const auto& a=*desc_.volumeMaterial.texture;
         if(!device_->supportsTextureDimension(gfx::TextureDimension::Texture3D)){
@@ -392,37 +402,18 @@ bool ComputeParticles::initGpu() {
         if(!volumeTexture_.valid()){reason_="Particle volume texture allocation failed";return false;}
     }
     gfx::ShaderDesc shader;
-    std::string volumeMetal,volumeFragment,volumeVertex;
     // Shader source storage must outlive createShader() on all RHI backends.
     gpu_material::Shaders materialShaders;
     if(materialActive)materialShaders=gpu_material::makeShaders(graphMaterial,expandedGraphTokens_);
-    std::string expandedMetal,expandedVertex,expandedFragment;
-    shader.glslVertex=materialActive?materialShaders.glslVertex.c_str():
-        proceduralActive_&&vulkan?shaders::kProceduralBillboardGLSLVertex:fx::shaders::kParticleVS;
-    shader.glslFragment=materialActive?materialShaders.glslFragment.c_str():
-        proceduralActive_&&vulkan?shaders::kProceduralBillboardGLSLFragment:fx::shaders::kParticleFS;
-    shader.msl=materialActive?materialShaders.msl.c_str():
-        proceduralActive_?shaders::kProceduralBillboardMetal:fx::shaders::kParticleMSL;
-    if(expandedGraphTokens_&&!materialActive){
-        const std::string define="#define SPECTRA_EXPANDED_SOURCE_TOKENS 1\n";
-        expandedMetal=define+shader.msl;expandedVertex=define+shader.glslVertex;expandedFragment=define+shader.glslFragment;
-        shader.msl=expandedMetal.c_str();shader.glslVertex=expandedVertex.c_str();shader.glslFragment=expandedFragment.c_str();
-    }
-    if(desc_.volumeMaterial.enabled){
-        shader.glslVertex=volumetric_particles::vertex;shader.glslFragment=volumetric_particles::fragment;
-        shader.msl=volumetric_particles::metal;
-        std::string defines;
-        if(desc_.volumeMaterial.texture)defines+="#define SPECTRA_TEXTURE_VOLUME 1\n";
-        if(volumeBrickMap_.valid())defines+="#define SPECTRA_SPARSE_VOLUME 1\n";
-        if(desc_.volumeMaterial.depthAware)defines+="#define SPECTRA_VOLUME_DEPTH 1\n";
-        if(!defines.empty()){
-            volumeMetal=defines+shader.msl;volumeFragment=defines+shader.glslFragment;
-            volumeVertex=defines+shader.glslVertex;
-            shader.msl=volumeMetal.c_str();shader.glslFragment=volumeFragment.c_str();
-            shader.glslVertex=volumeVertex.c_str();
-        }
-    }
-    shader.textureSlots=volumeBrickMap_.valid()?3:desc_.volumeMaterial.enabled&&desc_.volumeMaterial.depthAware?2:(desc_.volumeMaterial.enabled&&!desc_.volumeMaterial.texture?0:1);shader.uniformSlots=1;
+    const auto use=[&](const char* vertex,const char* fragment,const char* metal){
+        shader.glslVertex=vertex;shader.glslFragment=fragment;shader.msl=metal;
+    };
+    if(materialActive)use(materialShaders.glslVertex.c_str(),materialShaders.glslFragment.c_str(),materialShaders.msl.c_str());
+    else if(desc_.volumeMaterial.enabled)use(render::particle_volumes::kVertex,render::particle_volumes::kFragment,render::particle_volumes::kMetal);
+    else if(proceduralActive_)use(render::particle_records::kVertex,render::particle_records::kFragment,render::particle_records::kMetal);
+    else if(expandedGraphTokens_)use(render::particle_sources::kVertex,render::particle_sources::kFragment,render::particle_sources::kMetal);
+    else use(render::particle_quads::kVertex,render::particle_quads::kFragment,render::particle_quads::kMetal);
+    shader.textureSlots=desc_.volumeMaterial.enabled?3:1;shader.uniformSlots=1;
     shader.label=materialActive?"SpectraFX GPU particle material":"SpectraFX GPU billboard";
     vertexShader_=device_->createShader(shader);
     if(vertexShader_.valid()) {
@@ -431,15 +422,14 @@ bool ComputeParticles::initGpu() {
         pd.attrs[0]={0,gfx::VertexFormat::Float3,0};
         pd.attrs[1]={1,gfx::VertexFormat::Float2,12};
         pd.attrs[2]={2,gfx::VertexFormat::UByte4N,20};
-        const bool proceduralSourceAttribute=proceduralActive_&&vulkan&&!desc_.volumeMaterial.enabled;
+        const bool proceduralSourceAttribute=proceduralActive_&&!desc_.volumeMaterial.enabled;
         if(materialActive||proceduralSourceAttribute)pd.attrs[3]={3,gfx::VertexFormat::Float4,24};
         if(expandedGraphTokens_)pd.attrs[4]={4,gfx::VertexFormat::Float4,40};
-        pd.attrCount=proceduralActive_&&!vulkan?0:(expandedGraphTokens_?5:((materialActive||proceduralSourceAttribute)?4:3));
-        // Plain expanded source shader declares a reserved graph attribute 3
-        // to keep attribute numbering identical to generated materials.
+        pd.attrCount=expandedGraphTokens_?5:materialActive||proceduralSourceAttribute?4:3;
+        // A material of a graph has its inputs here, the plain shader skips them.
         if(expandedGraphTokens_)pd.attrs[3]={3,gfx::VertexFormat::Float4,24};
-        pd.stride=proceduralActive_&&!vulkan?0:graphDrawVertexStride(expandedGraphTokens_);
-        pd.vertexPerInstance=proceduralActive_&&vulkan;
+        pd.stride=graphDrawVertexStride(expandedGraphTokens_);
+        pd.vertexPerInstance=proceduralActive_;
         pd.indexType=wideIndices?gfx::IndexType::UInt32:gfx::IndexType::UInt16;
         pd.cull=gfx::CullMode::None;pd.blend=desc_.volumeMaterial.enabled?gfx::BlendMode::Premultiplied:gfx::BlendMode::Additive;
         pd.depthTest=!(desc_.volumeMaterial.enabled&&desc_.volumeMaterial.depthAware);pd.depthWrite=false;
@@ -1701,7 +1691,7 @@ void ComputeParticles::draw(const fx::FxFog& fog,const fx::LiveFxAppearance& app
         VolumeDrawUniforms v{u,
             {volumeLightDirection_.x,volumeLightDirection_.y,volumeLightDirection_.z,m.directIntensity},
             {volumeLightColor_.x,volumeLightColor_.y,volumeLightColor_.z,m.ambient},
-            {float(m.shadowSteps),m.shadowStrength,m.anisotropy,0},viewProj_.inverse(),
+            {float(m.shadowSteps),m.shadowStrength,m.anisotropy,m.depthAware?1.f:0.f},viewProj_.inverse(),
             {float(viewWidth_),float(viewHeight_),device_->info().clipDepthZeroToOne?1.f:2.f,device_->info().renderTargetFlipY?1.f:0.f},
             {m.adaptiveLod?1.f:0.f,float(m.minimumSteps),m.lodSmallPixels,m.lodFullPixels},volumeSparseControl_,
             {appearance.tint[0],appearance.tint[1],appearance.tint[2],appearance.tint[3]}};
@@ -1717,20 +1707,13 @@ void ComputeParticles::draw(const fx::FxFog& fog,const fx::LiveFxAppearance& app
         }
         device_->setUniforms(0,&g,sizeof(g));
     }else device_->setUniforms(0,&u,sizeof(u));
-    if(!desc_.volumeMaterial.enabled)device_->setTexture(0,texture_);
-    else if(volumeTexture_.valid()){
+    if(desc_.volumeMaterial.enabled){
         const auto fence=device_->gpuSubmissionFence();
         volumeTextureFence_=fence?std::max(volumeTextureFence_,fence):GpuAllocationBudget::unknownFence;
         device_->setTexture(0,volumeTexture_);
-    }
-    if(desc_.volumeMaterial.enabled&&desc_.volumeMaterial.depthAware){
-        if(!volumeTexture_.valid())device_->setTexture(0,texture_);
-        device_->setTexture(1,drawVolumeDepth_);
-    }
-    if(volumeBrickMap_.valid()){
-        if(!desc_.volumeMaterial.depthAware)device_->setTexture(1,texture_);
-        device_->setTexture(2,volumeBrickMap_);
-    }
+        device_->setTexture(1,desc_.volumeMaterial.depthAware?drawVolumeDepth_:texture_);
+        device_->setTexture(2,volumeBrickMap_.valid()?volumeBrickMap_:texture_);
+    }else device_->setTexture(0,texture_);
     if(gpuIndirectActive_) {
         // No CPU readback, and no unsafe direct-draw fallback when GPU
         // authored arguments cannot be submitted. CPU's count is only an

@@ -1860,7 +1860,7 @@ public:
             vd.attributes[d.attrs[i].location].bufferIndex = 0;
         }
         vd.layouts[0].stride = d.stride;
-        vd.layouts[0].stepFunction = MTLVertexStepFunctionPerVertex;
+        vd.layouts[0].stepFunction = d.vertexPerInstance ? MTLVertexStepFunctionPerInstance : MTLVertexStepFunctionPerVertex;
 
         MTLRenderPipelineDescriptor* pd = [MTLRenderPipelineDescriptor new];
         pd.vertexFunction = s->vs;

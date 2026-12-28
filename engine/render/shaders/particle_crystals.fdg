@@ -1,0 +1,176 @@
+// Particles as snow crystals (engine/fx/SpectraFxGpuBillboardRenderer.h): a quad around each, and a ray through it in each pixel.
+use crystal
+
+struct View {
+	projection: mat4
+	back: mat4 // the inverse of it
+	colour: vec4 // w: radius
+	info: vec4 // particles in a row of the texture, 1 if `order` tells which are drawn, shape, 1 if depth goes from 0 to 1
+	x: vec4 // axes of the crystal; w: length of an arm
+	y: vec4 // w: length of a branch
+	z: vec4 // w: thickness
+	change: vec4 // how much the crystals differ, turns in a life, above 0.5: smooth edges, seed
+}
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) ndc: vec2
+	@location(1) uv: vec2
+	// Bits of floats: they are the same for the whole quad.
+	@location(2) particle: uvec4
+	@location(3) x: uvec4
+	@location(4) y: uvec4
+	@location(5) z: uvec4
+	@location(6) depth: u32
+}
+
+fn bits(v: vec4) -> uvec4 { return uvec4(bitcast_u32(v.x), bitcast_u32(v.y), bitcast_u32(v.z), bitcast_u32(v.w)) }
+fn of_bits(v: uvec4) -> vec4 { return vec4(bitcast_float(v.x), bitcast_float(v.y), bitcast_float(v.z), bitcast_float(v.w)) }
+
+fn mixed(a: u32) -> u32 {
+	var x = a
+	x = (x^(x>>16))*2146121005
+	x = (x^(x>>15))*2221713035
+	return x^(x>>16)
+}
+
+// From 0 to 1, the same for the same particle, seed and channel.
+fn chance(id, seed, channel: u32) -> float { return float(mixed(id^mixed(seed)^mixed(channel))>>8)*(1.0/16777215.0) }
+
+fn turned(v, axis: vec3, angle: float) -> vec3 {
+	let c = cos(angle)
+	return v*c+cross(axis, v)*sin(angle)+axis*(dot(axis, v)*(1.0-c))
+}
+
+value struct Axes {
+	x: vec4
+	y: vec4
+	z: vec4
+}
+
+// The axes of one crystal, by the number of its birth and not by its place in a list.
+fn axes_of(id: u32, left: float, view: View) -> Axes {
+	let seed = u32(view.change.w)
+	let vary = view.change.x
+	let tau = 6.283185307179586
+	let high = 2.0*chance(id, seed, 2)-1.0
+	let round = sqrt(max(0.0, 1.0-high*high))
+	let around = tau*chance(id, seed, 3)
+	let axis = normalize(view.x.xyz*(round*cos(around))+view.y.xyz*(round*sin(around))+view.z.xyz*high)
+	let yaw = vary*tau*chance(id, seed, 4)
+	let over = clamp(1.0-left, 0.0, 1.0)
+	let turns = tau*view.change.y*over*mix(0.65, 1.35, chance(id, seed, 6))*select(1.0, -1.0, chance(id, seed, 7)<0.5)
+	let angle = vary*1.3*(chance(id, seed, 5)-0.5)+turns
+	return Axes { x: vec4(turned(turned(view.x.xyz, view.z.xyz, yaw), axis, angle), mix(view.x.w, 0.82+0.1*chance(id, seed, 0), vary)),
+		y: vec4(turned(turned(view.y.xyz, view.z.xyz, yaw), axis, angle), mix(view.y.w, 0.24+0.12*chance(id, seed, 1), vary)),
+		z: vec4(turned(view.z.xyz, axis, angle), view.z.w) }
+}
+
+// places: {place, how much of its life is left}, ids: the number of the birth in four bytes.
+@vertex
+fn vs_main(@location(0) corner: vec2, @builtin(instance_index) n: int, view: View, places, order, ids: texture2d) -> Corner {
+	let row = int(view.info.x)
+	var slot = n
+	if view.info.y>0.5 { slot = int(load(order, ivec2(n%row, n/row)).x+0.5) }
+	let at = ivec2(slot%row, slot/row)
+	var p = load(places, at)
+	var axes = Axes { x: view.x, y: view.y, z: view.z }
+	if (view.change.x>0.0||view.change.y>0.0)&&p.w>0.0 {
+		let b = uvec4(floor(load(ids, at)*255.0+0.5))
+		let id = b.x|(b.y<<8)|(b.z<<16)|(b.w<<24)
+		if id==0 { p.w = 0.0 } else { axes = axes_of(id, p.w, view) }
+	}
+	var out = Corner { position: vec4(2.0, 2.0, 0.5, 1.0), ndc: vec2(0.0), uv: vec2(0.0), particle: bits(p), x: bits(axes.x), y: bits(axes.y), z: bits(axes.z), depth: bitcast_u32(-1.0) }
+	if !(p.w>0.0)||!crystal.finite4(p) { return out }
+	// The quad is around the whole box of the crystal. One that crosses the plane of the eye is not drawn.
+	var low = vec2(1e20)
+	var high = vec2(-1e20)
+	for i in 0..8 {
+		let s = vec3(select(-1.0, 1.0, (i&1)!=0), select(-1.0, 1.0, (i&2)!=0), select(-1.0, 1.0, (i&4)!=0))
+		let c = view.projection*vec4(p.xyz+(axes.x.xyz*s.x+axes.y.xyz*s.y+axes.z.xyz*(s.z*axes.z.w*0.5))*view.colour.w, 1.0)
+		if !crystal.finite4(c)||!(c.w>0.000001) { return out }
+		low = min(low, c.xy/c.w)
+		high = max(high, c.xy/c.w)
+	}
+	let half = (high-low)*0.5
+	if !(half.x>1e-8&&half.y>1e-8) { return out }
+	let a = max(low, vec2(-1.0))
+	let b = min(high, vec2(1.0))
+	if !(a.x<b.x&&a.y<b.y) { return out }
+	let center = view.projection*vec4(p.xyz, 1.0)
+	if !crystal.finite4(center)||!(center.w>0.000001) { return out }
+	let depth = center.z/center.w
+	out.depth = bitcast_u32(select(depth*0.5+0.5, depth, view.info.w>0.5))
+	out.ndc = mix(a, b, corner*0.5+0.5)
+	out.uv = (out.ndc-(high+low)*0.5)/half
+	out.position = vec4(out.ndc, 0.5, 1.0)
+	return out
+}
+
+// The depth where the ray through a point of the screen meets the crystal, or -1.
+fn ray_depth(ndc: vec2, particle, x, y, z: vec4, view: View) -> float {
+	let zero_to_one = view.info.w>0.5
+	let near = select(-1.0, 0.0, zero_to_one)
+	let h0 = view.back*vec4(ndc, near, 1.0)
+	let h1 = view.back*vec4(ndc, (near+1.0)*0.5, 1.0)
+	if !crystal.finite4(h0)||!crystal.finite4(h1)||abs(h0.w)<1e-10||abs(h1.w)<1e-10 { return -1.0 }
+	let eye = h0.xyz/h0.w
+	let way = h1.xyz/h1.w-eye
+	let long = length(way)
+	if !(long>1e-8)||!crystal.finite(long) { return -1.0 }
+	let direction = way/long
+	let radius = view.colour.w
+	// It starts just before the ball around the crystal and counts in its radius.
+	let from = eye-particle.xyz
+	let start = max(0.0, -dot(from, direction)-2.0*radius)
+	let q = (from+direction*start)/radius
+	let hit = crystal.crystal_hit(int(view.info.z), vec3(dot(q, x.xyz), dot(q, y.xyz), dot(q, z.xyz)/z.w+0.5),
+		vec3(dot(direction, x.xyz), dot(direction, y.xyz), dot(direction, z.xyz)/z.w), 0.0, 4.0, x.w, y.w, false)
+	if !hit.hit { return -1.0 }
+	let c = view.projection*vec4(eye+direction*(start+hit.low*radius), 1.0)
+	if !crystal.finite4(c)||!(c.w>0.000001) { return -1.0 }
+	let depth = select(c.z/c.w*0.5+0.5, c.z/c.w, zero_to_one)
+	if !(depth>=0.0&&depth<=1.0) { return -1.0 }
+	return depth
+}
+
+struct Pixel {
+	@location(0) colour: vec4
+	@builtin(frag_depth) depth: float
+}
+
+// Far away it is a soft dot; the closer, the more of the real shape. With smooth edges a pixel has four rays.
+@fragment
+fn fs_main(corner: Corner, view: View) -> Pixel {
+	let across = dpdx(corner.ndc)
+	let along = dpdy(corner.ndc)
+	let foot = max(length(dpdx(corner.uv)), length(dpdy(corner.uv)))
+	let detail = smoothstep(5.0, 24.0, 1.0/max(foot, 1e-8))
+	let particle = of_bits(corner.particle)
+	let middle = bitcast_float(corner.depth)
+	let seen = middle>=0.0&&middle<=1.0
+	var dot_alpha = 0.0
+	if seen { dot_alpha = clamp(1.0-dot(corner.uv, corner.uv), 0.0, 1.0)*select(0.4, 0.85, view.info.z<8.5) }
+	var alpha = dot_alpha*(1.0-detail)
+	var depth = clamp(middle, 0.0, 1.0)
+	if detail>0.0 {
+		var nearest = 2.0
+		var hits = 0.0
+		let rays = select(1, 4, view.change.z>0.5)
+		for i in 0..rays {
+			var ndc = corner.ndc
+			if rays>1 { ndc = ndc+across*select(-0.25, 0.25, (i&1)!=0)+along*select(-0.25, 0.25, (i&2)!=0) }
+			let d = ray_depth(ndc, particle, of_bits(corner.x), of_bits(corner.y), of_bits(corner.z), view)
+			if d>=0.0 {
+				nearest = min(nearest, d)
+				hits += 1.0
+			}
+		}
+		if hits>0.0 {
+			alpha = mix(dot_alpha, hits/float(rays), detail)
+			depth = select(nearest, mix(middle, nearest, detail), seen)
+		}
+	}
+	if !(particle.w>0.0)||!(alpha>0.0) { discard() }
+	return Pixel { colour: vec4(view.colour.rgb, particle.w*alpha), depth: depth }
+}

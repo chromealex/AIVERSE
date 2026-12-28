@@ -3,8 +3,8 @@
 #include <cmath>
 #include <cstring>
 #include "FxInternal.h"
-#include "FxReactiveShaders.h"
-#include "FxDisplayShaders.h"
+#include "engine/render/shaders/generated/particle_display.h"
+#include "engine/render/shaders/generated/sprite_reactive.h"
 #include "engine/render/Renderer3D.h"
 
 namespace nemi::fx {
@@ -541,9 +541,9 @@ uint32_t ParticleSystem::renderReactive(gfx::Device& device,
     auto& I = *impl_;
     if (!I.reactiveShader.valid()) {
         gfx::ShaderDesc shader;
-        shader.glslVertex = reactive_shaders::kVS;
-        shader.glslFragment = reactive_shaders::kFS;
-        shader.msl = reactive_shaders::kMSL;
+        shader.glslVertex = render::sprite_reactive::kVertex;
+        shader.glslFragment = render::sprite_reactive::kFragment;
+        shader.msl = render::sprite_reactive::kMetal;
         shader.textureSlots = 2;
         shader.uniformSlots = 1;
         shader.label = "prisma particle reactive coverage";
@@ -611,8 +611,8 @@ uint32_t ParticleSystem::renderDisplay(gfx::Device& device,gfx::TextureHandle de
        I.displayRuns.empty() || !I.vb.valid() || !I.ib.valid())return 0;
     if(!I.displayShader.valid()) {
         gfx::ShaderDesc shader;
-        shader.glslVertex=display_shaders::kVS;shader.glslFragment=display_shaders::kFS;
-        shader.msl=display_shaders::kMSL;shader.textureSlots=2;shader.uniformSlots=1;
+        shader.glslVertex=render::particle_display::kVertex;shader.glslFragment=render::particle_display::kFragment;
+        shader.msl=render::particle_display::kMetal;shader.textureSlots=2;shader.uniformSlots=1;
         shader.label="display additive particles";
         I.displayShader=device.createShader(shader);
     }

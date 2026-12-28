@@ -1,8 +1,6 @@
 // Real production Vulkan RHI acceptance. Software ICD is valid API evidence,
 // not discrete-GPU performance evidence. No compatible device => CTest SKIP.
 #include "engine/gfx/vulkan/Vulkan.h"
-#include "engine/gfx/vulkan/VkShaderCompiler.h"
-#include "engine/fx/SpectraGpuShaders.h"
 #include "engine/fx/SpectraGpuVmDispatch.h"
 #include "engine/fx/SpectraGpuParticles.h"
 #include "engine/fx/SpectraSceneVolumeWorld.h"
@@ -552,10 +550,6 @@ void memory(gfx::Device& d){
 int main(){
     std::string error;
     using namespace nemi::spectra;
-    gfx::vk::SpirvProgram raster;
-    if(!gfx::vk::compileProgram(shaders::kProceduralBillboardGLSLVertex,shaders::kProceduralBillboardGLSLFragment,false,raster)){
-        std::fprintf(stderr,"FAIL Vulkan procedural shader: %s\n",raster.error.c_str());return 1;
-    }
     auto d=gfx::createVulkanDevice(gfx::VulkanWindow{},&error);
     if(!d||!supportsSpectraCompute(*d,true)){
         std::printf("SKIP Vulkan allocator hardware/descriptor capability: %s\n",error.c_str());return 77;

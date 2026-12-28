@@ -2,7 +2,6 @@
 // compute-written RGBA32F texture, one instanced draw for a single batch.
 // This is opt-in. The CPU ParticleSystem remains the complete fallback.
 #pragma once
-#include "engine/gfx/MetalShaderSource.h"
 
 #include <algorithm>
 #include <cmath>
@@ -15,105 +14,12 @@
 #include "SpectraFxGpuEvolution.h"
 #include "SpectraFxGpuCompaction.h"
 #include "SpectraFxGpuAlphaSort.h"
-#include "SpectraFxCrystalParticleShaders.h"
 #include "FxLiveAppearance.h"
 #include "../render/MacroCrystal.h"
+#include "../render/shaders/generated/particle_crystals.h"
+#include "../render/shaders/generated/particle_dots.h"
 
 namespace nemi::fx {
-namespace gpu_render_shaders {
-inline constexpr const char* kVS=R"GLSL(
-layout(location=0) in vec2 a_corner;
-layout(std140) uniform U0 {
-    mat4 u_viewProj;
-    vec4 u_cameraRight;
-    vec4 u_cameraUp;
-    vec4 u_colorSize;
-    vec4 u_meta;
-};
-uniform highp sampler2D tex0;
-uniform highp sampler2D tex1;
-uniform highp sampler2D tex2;
-out mediump vec2 v_uv;
-out lowp vec4 v_color;
-void main() {
-    int instance=gl_InstanceID;
-    int width=int(u_meta.x);
-    // GPU compaction maps packed instance indices to live particle slots.
-    // The fallback uses the original full-capacity slot ID.
-    int slot=u_meta.y>0.5
-        ? int(texelFetch(tex1,ivec2(instance%width,instance/width),0).x+0.5)
-        : instance;
-    vec4 p=texelFetch(tex0,ivec2(slot%width,slot/width),0);
-    vec4 tint=vec4(1.0);float scale=1.0;
-    if(u_meta.w>0.5){
-        ivec2 at=ivec2(2*(slot%width),slot/width);
-        tint=texelFetch(tex2,at,0);scale=texelFetch(tex2,at+ivec2(1,0),0).x;
-    }
-    vec3 world=p.xyz+(u_cameraRight.xyz*a_corner.x+
-                       u_cameraUp.xyz*a_corner.y)*(u_colorSize.w*scale);
-    gl_Position=u_viewProj*vec4(world,1.0);
-    v_uv=a_corner*0.5+0.5;
-    v_color=vec4(u_colorSize.rgb*tint.rgb,p.w*u_meta.z*tint.a);
-}
-)GLSL";
-inline constexpr const char* kFS=R"GLSL(
-precision mediump float;
-in mediump vec2 v_uv;
-in lowp vec4 v_color;
-out lowp vec4 o_color;
-void main() {
-    vec2 uv=v_uv*2.0-1.0;
-    float alpha=clamp(1.0-dot(uv,uv),0.0,1.0);
-    o_color=vec4(v_color.rgb,v_color.a*alpha);
-}
-)GLSL";
-inline constexpr const char* kMetal=NEMI_MSL_SOURCE(R"MSL(
-#include <metal_stdlib>
-using namespace metal;
-struct U0 {
-    float4x4 viewProj;
-    float4 cameraRight;
-    float4 cameraUp;
-    float4 colorSize;
-    float4 meta;
-};
-struct VIn { float2 corner [[attribute(0)]]; };
-struct VOut { float4 position [[position]]; float2 uv; half4 color; };
-vertex VOut vs_main(VIn in [[stage_in]],
-                    uint instance [[instance_id]],
-                    constant U0& u [[buffer(1)]],
-                    texture2d<float> tex0 [[texture(0)]],
-                    texture2d<float> tex1 [[texture(1)]],
-                    texture2d<float> tex2 [[texture(2)]]) {
-    const uint width=uint(u.meta.x);
-    const uint slot=u.meta.y>0.5f
-        ? uint(tex1.read(uint2(instance%width,instance/width)).x+0.5f)
-        : instance;
-    const float4 p=tex0.read(uint2(slot%width,slot/width));
-    float4 tint=float4(1.0f);float scale=1.0f;
-    if(u.meta.w>0.5f){
-        const uint2 at=uint2(2u*(slot%width),slot/width);
-        tint=tex2.read(at);scale=tex2.read(at+uint2(1u,0u)).x;
-    }
-    const float3 world=p.xyz+(u.cameraRight.xyz*in.corner.x+
-                               u.cameraUp.xyz*in.corner.y)*(u.colorSize.w*scale);
-    VOut o;
-    o.position=u.viewProj*float4(world,1.0);
-    o.uv=in.corner*0.5+0.5;
-    // Metal does not implicitly narrow float3/float to half4 components.
-    // Convert explicitly to half before interpolating across the rasterizer.
-    o.color=half4(half(u.colorSize.r*tint.r),half(u.colorSize.g*tint.g),
-                  half(u.colorSize.b*tint.b),half(p.w*u.meta.z*tint.a));
-    return o;
-}
-fragment half4 fs_main(VOut in [[stage_in]]) {
-    const float2 xy=in.uv*2.0-1.0;
-    const float alpha=clamp(1.0-dot(xy,xy),0.0,1.0);
-    return half4(in.color.rgb,in.color.a*half(alpha));
-}
-)MSL");
-} // namespace gpu_render_shaders
-
 class SpectraFxGpuBillboardRenderer {
 public:
     enum class Shape : uint8_t { Billboard=0, HexCrystal=8, Snowflake=9 };
@@ -168,9 +74,9 @@ public:
         if(crystalShader_.valid()&&crystalAlpha_.valid()&&crystalAdditive_.valid())return true;
         releaseCrystal();
         gfx::ShaderDesc shader{};
-        shader.glslVertex=gpu_render_shaders::kCrystalParticleVS;
-        shader.glslFragment=gpu_render_shaders::kCrystalParticleFS.c_str();
-        shader.msl=gpu_render_shaders::kCrystalParticleMetal.c_str();
+        shader.glslVertex=render::particle_crystals::kVertex;
+        shader.glslFragment=render::particle_crystals::kFragment;
+        shader.msl=render::particle_crystals::kMetal;
         shader.textureSlots=3;
         shader.uniformSlots=1;
         shader.label="SpectraFX analytic crystals";
@@ -211,9 +117,9 @@ public:
             device_=nullptr;return false;
         }
         gfx::ShaderDesc shader{};
-        shader.glslVertex=gpu_render_shaders::kVS;
-        shader.glslFragment=gpu_render_shaders::kFS;
-        shader.msl=gpu_render_shaders::kMetal;
+        shader.glslVertex=render::particle_dots::kVertex;
+        shader.glslFragment=render::particle_dots::kFragment;
+        shader.msl=render::particle_dots::kMetal;
         shader.textureSlots=3;
         shader.uniformSlots=1;
         shader.label="SpectraFX GPU billboards";

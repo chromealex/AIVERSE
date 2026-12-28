@@ -1,0 +1,32 @@
+// Quads of particles from many sources in one buffer; a source can have a tint of its own while it lives
+// (engine/fx/SpectraGpuParticles.cpp).
+// precision: medium
+use particle_look as look
+
+struct View {
+	projection: mat4
+	fog: vec4
+	camera: vec4
+	look: vec4 // as in particle_look, w: how many sources have a tint
+	right: vec4
+	up: vec4
+	sources: [vec4; 16]
+	tints: [vec4; 16]
+}
+
+@vertex
+fn vs_main(@location(0) at: vec3, @location(1) uv: vec2, @location(2) tint: vec4, @location(4) source: vec4, view: View) -> look.Corner {
+	var c = tint
+	for k in 0..min(int(view.look.w), 16) {
+		if look.same(source, view.sources[k]) {
+			c = c*view.tints[k]
+			break
+		}
+	}
+	return look.corner(at, uv, c, view.projection, view.fog, view.camera, view.look)
+}
+
+@fragment
+fn fs_main(corner: look.Corner, view: View, picture: texture2d, picture_sampler: sampler) -> vec4 {
+	return look.shown(sample(picture, picture_sampler, corner.uv)*corner.colour, view.look)
+}

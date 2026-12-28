@@ -181,12 +181,10 @@ int main() {
         expect(!SpectraFxGpuBillboardRenderer::validAppearance(a),"invalid native shape rejected");
         a=crystal.appearance;a.crystalNormal={0,0,0};
         expect(!SpectraFxGpuBillboardRenderer::validAppearance(a),"degenerate native crystal orientation rejected");
-        expect(gpu_render_shaders::kCrystalParticleFS.find("macroCrystalShapeHit")!=std::string::npos&&
-               gpu_render_shaders::kCrystalParticleFS.find("gl_FragDepth=s.depth")!=std::string::npos&&
-               gpu_render_shaders::kCrystalParticleMetal.find("[[depth(any)]]")!=std::string::npos,
+        expect(std::string(render::particle_crystals::kFragment).find("crystal_hit(")!=std::string::npos&&
+               std::string(render::particle_crystals::kFragment).find("gl_FragDepth = ")!=std::string::npos&&
+               std::string(render::particle_crystals::kMetal).find("[[depth(any)]]")!=std::string::npos,
                "shared normalized ray kernel and native resolved depth output");
-        expect(gpu_render_shaders::kCrystalParticleFS.find("if(!(detail>0.0))return o;")!=std::string::npos,
-               "unresolved crystal skips analytical intersection");
     }
 
     // Birth IDs are exact across the entire uint32 range, not float-cast
@@ -223,10 +221,6 @@ int main() {
         expect(!R::requiresCrystalIdentity(a),"legacy billboard requires no identity texture");
         a.shape=R::Shape::Snowflake;a.crystalVariation=0.f;a.crystalTumbleTurns=0.f;
         expect(!R::requiresCrystalIdentity(a),"fixed crystal with AA requires no identity texture");
-        expect(std::string(gpu_render_shaders::kCrystalParticleVS).find("crystalBirthId(texelFetch(tex2,address,0))")!=std::string::npos&&
-               gpu_render_shaders::kCrystalParticleMetal.find("crystalBirthId(tex2.read(address))")!=std::string::npos&&
-               gpu_render_shaders::kCrystalParticleFS.find("int taps=edgeAA?4:1;")!=std::string::npos,
-               "birth identity fetched by remapped address; bounded optional AA");
     }
 
     // Cached GPU emitter assets are served without file IO on every Play;

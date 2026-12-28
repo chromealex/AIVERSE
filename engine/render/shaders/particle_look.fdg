@@ -1,0 +1,35 @@
+// What the shaders of particles share: engine/fx/ParticleSystem.cpp and engine/fx/SpectraGpuParticles.cpp.
+use colour
+
+struct View {
+	projection: mat4 // with the view
+	fog: vec4 // display colour, density
+	camera: vec4
+	look: vec4 // 1 for added light: fog takes alpha, not the colour; 1 if alpha is in the colour already; 1 for a multiplied one: fog makes it white
+}
+
+// The fog between the camera and a corner.
+fn fogged(c: vec4, at: vec3, fog, camera, look: vec4) -> vec4 {
+	let f = 1.0-exp(-length(at-camera.xyz)*fog.w)
+	let into = mix(fog.rgb*mix(1.0, c.a, look.y), vec3(1.0), look.z)
+	return vec4(mix(c.rgb, into, f*(1.0-look.x)), c.a*(1.0-f*look.x))
+}
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) uv: vec2
+	@location(1) colour: vec4
+}
+
+fn corner(at: vec3, uv: vec2, c: vec4, projection: mat4, fog, camera, look: vec4) -> Corner {
+	return Corner { position: projection*vec4(at, 1.0), uv: uv, colour: fogged(c, at, fog, camera, look) }
+}
+
+// A display colour as the target of the scene has it.
+fn shown(c, look: vec4) -> vec4 {
+	if !colour.HDR { return c }
+	if look.y>0.5 { return vec4(colour.from_srgb(c.rgb/max(c.a, 0.0001))*c.a, c.a) }
+	return vec4(colour.from_srgb(c.rgb), c.a)
+}
+
+fn same(a, b: vec4) -> bool { return a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w }

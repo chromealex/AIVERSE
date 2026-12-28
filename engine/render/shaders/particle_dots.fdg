@@ -1,0 +1,39 @@
+// Soft round particles that face the camera (engine/fx/SpectraFxGpuBillboardRenderer.h): their places are in a texture.
+
+struct View {
+	projection: mat4
+	right: vec4
+	up: vec4
+	colour: vec4 // w: radius
+	info: vec4 // particles in a row of the texture, 1 if `order` tells which are drawn, opacity, 1 if each has a look of its own
+}
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) uv: vec2
+	@location(1) colour: vec4
+}
+
+// places: {place, how much of its life is left}, looks: {tint}, {size} for each.
+@vertex
+fn vs_main(@location(0) corner: vec2, @builtin(instance_index) n: int, view: View, places, order, looks: texture2d) -> Corner {
+	let row = int(view.info.x)
+	var slot = n
+	if view.info.y>0.5 { slot = int(load(order, ivec2(n%row, n/row)).x+0.5) }
+	let at = ivec2(slot%row, slot/row)
+	let p = load(places, at)
+	var tint = vec4(1.0)
+	var size = view.colour.w
+	if view.info.w>0.5 {
+		tint = load(looks, ivec2(2*at.x, at.y))
+		size = size*load(looks, ivec2(2*at.x+1, at.y)).x
+	}
+	let world = p.xyz+(view.right.xyz*corner.x+view.up.xyz*corner.y)*size
+	return Corner { position: view.projection*vec4(world, 1.0), uv: corner*0.5+0.5, colour: vec4(view.colour.rgb*tint.rgb, p.w*view.info.z*tint.a) }
+}
+
+@fragment
+fn fs_main(corner: Corner) -> vec4 {
+	let uv = corner.uv*2.0-1.0
+	return vec4(corner.colour.rgb, corner.colour.a*clamp(1.0-dot(uv, uv), 0.0, 1.0))
+}

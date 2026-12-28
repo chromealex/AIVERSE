@@ -1,0 +1,13 @@
+// Particles as quads that the CPU or a kernel has made. For the weakest phones: one read of a texture and one product for a pixel.
+// precision: medium
+use particle_look as look
+
+@vertex
+fn vs_main(@location(0) at: vec3, @location(1) uv: vec2, @location(2) tint: vec4, view: look.View) -> look.Corner {
+	return look.corner(at, uv, tint, view.projection, view.fog, view.camera, view.look)
+}
+
+@fragment
+fn fs_main(corner: look.Corner, view: look.View, picture: texture2d, picture_sampler: sampler) -> vec4 {
+	return look.shown(sample(picture, picture_sampler, corner.uv)*corner.colour, view.look)
+}

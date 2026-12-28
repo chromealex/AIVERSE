@@ -10,6 +10,7 @@ for a gfx::ShaderDesc. Like the C of tools/fledge/generate.py the headers are co
 Fledge counts resources in the order of the parameters. The engine binds by slot (engine/gfx/Gfx.h), so this script gives
 each uniform and each texture a slot: in the order in which their names first appear, in the vertex shader and then in the
 fragment shader. The same name in both is the same slot. A sampler has the slot of the texture it is used with.
+A file with the line `// precision: medium` has mediump in its fragment shader, for phones where that is much faster.
 Clip space stays that of the engine: its matrices are made for the backend, so what Fledge adds for OpenGL is taken out.
 
 A file of engine/compute/shaders gives a function for each @compute entry point: name.fdg with `fn pair_forces` gives
@@ -134,11 +135,22 @@ def both(plain, hdr):
     return plain if plain == hdr else f"#if NEMI_HDR\n{hdr}#else\n{plain}#endif\n"
 
 
+def medium(text):
+    """A fragment shader in mediump. GLSL ES links a uniform block only if its members have the same precision in both stages."""
+    for block in re.findall(r"uniform U\d+ \{ (\w+) ", text):
+        members = re.search(rf"^struct {block} \{{\n(.*?)^\}};", text, re.M | re.S)[1]
+        text = text.replace(members, re.sub(r"^ +", r"\g<0>highp ", members, flags=re.M))
+    return "precision mediump float;\n\n" + text.replace("uniform highp sampler2D", "uniform mediump sampler2D")
+
+
 def header(compiler, file):
     variants = []
+    low = re.search(r"^// precision: medium$", file.read_text(encoding="utf-8"), re.M)
     for hdr in ([], ["--feature", "hdr"]):
         slots = Slots()
         vertex, fragment = glsl(compiled(compiler, file, "webgl2", *hdr), slots)
+        if low:
+            fragment = medium(fragment)
         variants.append([used(tidy(t)) for t in (vertex, fragment, msl(compiled(compiler, file, "msl", *hdr), slots))])
     vertex, fragment, metal = (literal("\n" + both(*pair)) for pair in zip(*variants))
     return f"""// Made by tools/fledge/shaders.py from {file.name}. Do not edit.

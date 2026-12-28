@@ -1,0 +1,222 @@
+// Particles as small clouds: rays through a round, box or capsule shape with noise in it or with the density from a 3D texture
+// (engine/fx/SpectraGpuParticles.cpp). A record of a particle is only the place where the ray can meet it.
+use colour
+
+struct View {
+	projection: mat4
+	fog: vec4
+	camera: vec4 // w: frames in the texture
+	look: vec4 // density, glow, steps, shape: 2 box, 3 capsule, others ball
+	axes: vec4 // of the shape; w: items of the texture on a side, 0 without one
+	noise: vec4 // scale, strength, octaves
+	light: vec4 // direction, strength
+	light_colour: vec4 // w: light from all sides
+	shadow: vec4 // steps, strength, how much the light goes on forward, 1 if the depth of the scene stops the ray
+	back: mat4 // the inverse of `projection`
+	depth: vec4 // pixels of the target, range of depth: 1 or 2 (from -1), 1 if rows go down
+	detail: vec4 // 1: fewer steps for small ones, the fewest, pixels where that starts and ends
+	bricks: vec4 // bricks in a row of the volume, 0 if the texture has all of it; sizes of the atlas in bricks
+	tint: vec4
+}
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) world: vec3
+	// Bits of floats: they are the same for the whole quad.
+	@location(1) ball: uvec4
+	@location(2) colour: uvec4
+	@location(3) age: u32
+}
+
+fn bits(v: vec4) -> uvec4 { return uvec4(bitcast_u32(v.x), bitcast_u32(v.y), bitcast_u32(v.z), bitcast_u32(v.w)) }
+fn of_bits(v: uvec4) -> vec4 { return vec4(bitcast_float(v.x), bitcast_float(v.y), bitcast_float(v.z), bitcast_float(v.w)) }
+
+fn random(p: vec3) -> float { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7)))*43758.5453) }
+
+fn noise(p: vec3) -> float {
+	let a = floor(p)
+	let g = p-a
+	let f = g*g*(3.0-2.0*g)
+	return mix(mix(mix(random(a), random(a+vec3(1.0, 0.0, 0.0)), f.x), mix(random(a+vec3(0.0, 1.0, 0.0)), random(a+vec3(1.0, 1.0, 0.0)), f.x), f.y),
+		mix(mix(random(a+vec3(0.0, 0.0, 1.0)), random(a+vec3(1.0, 0.0, 1.0)), f.x), mix(random(a+vec3(0.0, 1.0, 1.0)), random(a+vec3(1.0, 1.0, 1.0)), f.x), f.y), f.z)
+}
+
+fn shape_density(p: vec3, shape: int) -> float {
+	var q = p
+	if shape==2 {
+		q = abs(q)
+		return max(0.0, 1.0-max(q.x, max(q.y, q.z)))
+	}
+	if shape==3 { q.y = q.y-clamp(q.y, -1.0, 1.0) }
+	return max(0.0, 1.0-dot(q, q))
+}
+
+fn reach_of(axes: vec3, shape: int) -> float {
+	if shape==2 { return length(axes) }
+	let widest = max(axes.x, max(axes.y, axes.z))
+	if shape==3 { return widest+axes.y }
+	return widest
+}
+
+@vertex
+fn vs_main(@location(0) center: vec3, @location(1) size: vec2, @location(2) tint: vec4, @builtin(vertex_index) index: int, view: View) -> Corner {
+	let base = max(size.x, 0.0001)
+	let r = base*reach_of(view.axes.xyz, int(view.look.w))
+	let delta = center-view.camera.xyz
+	let d = length(delta)
+	let c = vec4(tint.rgb, tint.a*view.tint.a)
+	let n = index&3
+	let q = vec2(select(-1.0, 1.0, n==1||n==2), select(-1.0, 1.0, n>1))
+	var out = Corner { position: vec4(2.0, 2.0, 2.0, 1.0), world: center, ball: bits(vec4(center, base)), colour: bits(c), age: bitcast_u32(size.y) }
+	let m = view.projection
+	if view.shadow.w>0.5&&c.a>0.0 {
+		// One that crosses the near plane, or any without perspective, gets the whole screen: its rays that miss are stopped later.
+		let row = vec4(m[0].w, m[1].w, m[2].w, m[3].w)
+		let near = vec4(m[0].z, m[1].z, m[2].z, m[3].z)+select(vec4(0.0), row, view.depth.z>1.5)
+		if d<=r*1.01||length(row.xyz)<0.000001||dot(near, vec4(center, 1.0))<=r*length(near.xyz) {
+			out.position = vec4(q, 0.0, 1.0)
+			return out
+		}
+	}
+	if d<=r*1.01||c.a<=0.0 { return out }
+	let way = delta/d
+	let right = normalize(cross(select(vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), abs(way.y)<0.95), way))
+	let up = cross(way, right)
+	out.world = center+r*d/sqrt(d*d-r*r)*(right*q.x+up*q.y)
+	out.position = m*vec4(out.world, 1.0)
+	return out
+}
+
+// 1 for one that is large on the screen, 0 for a small one.
+fn detail_of(center: vec3, radius: float, view: View) -> float {
+	if view.detail.x<0.5 { return 1.0 }
+	let m = view.projection
+	let clip = m*vec4(center, 1.0)
+	let w = vec3(m[0].w, m[1].w, m[2].w)
+	let least = clip.w-radius*length(w)
+	if least<=max(0.00001, clip.w*0.00001) { return 1.0 }
+	let ndc = clip.xy/clip.w
+	let x = vec3(m[0].x, m[1].x, m[2].x)
+	let y = vec3(m[0].y, m[1].y, m[2].y)
+	return smoothstep(view.detail.z, view.detail.w, radius*max(length(x-ndc.x*w)*view.depth.x, length(y-ndc.y*w)*view.depth.y)/least)
+}
+
+// The density at a place of one frame. Most of a volume is often empty: then the texture has only the bricks that are not, and
+// `bricks` tells where each is.
+fn stored(texel: vec3, frame: float, view: View, density: texture3d, density_sampler: sampler, bricks: texture2d) -> float {
+	let side = view.axes.w
+	if view.bricks.x<0.5 {
+		return sample_level(density, density_sampler, vec3(texel.xy/side, (texel.z+frame*side)/(side*view.camera.w)), 0.0).r
+	}
+	let row = u32(view.bricks.x)
+	let p = texel-0.5
+	let brick = min(uvec3(p/4.0), uvec3(row-1))
+	let raw = load(bricks, ivec2(uvec2(brick.y*row+brick.x, u32(frame)*row+brick.z)))
+	let b = uvec3(floor(raw.rgb*255.0+0.5))
+	let number = b.x+(b.y<<8)+(b.z<<16)
+	if number==0 { return 0.0 }
+	let id = number-1
+	let across = u32(view.bricks.y)
+	let down = u32(view.bricks.z)
+	let at = vec3(uvec3(id%across, id/across%down, id/(across*down)))*6.0+p-vec3(brick)*4.0+1.5
+	return sample_level(density, density_sampler, at/(view.bricks.yzw*6.0), 0.0).r
+}
+
+fn density_at(q: vec3, ball: vec4, thick, age: float, view: View, density: texture3d, density_sampler: sampler, bricks: texture2d) -> float {
+	let shape = int(view.look.w)
+	var value = shape_density(q, shape)
+	if value>0.0&&view.noise.y>0.0 {
+		var p = q*view.noise.x+fract(ball.xyz*0.071)*19.0
+		var sum = 0.0
+		var weight = 0.5
+		var total = 0.0
+		for i in 0..int(view.noise.z) {
+			sum += noise(p)*weight
+			total += weight
+			p = p*2.03+vec3(13.7, 5.1, 9.2)
+			weight *= 0.5
+		}
+		value *= mix(1.0, sum/max(total, 0.0001), view.noise.y)
+	}
+	value *= view.look.x*thick
+	if view.axes.w>0.5 {
+		let place = clamp(q/vec3(1.0, select(1.0, 2.0, shape==3), 1.0)*0.5+0.5, 0.0, 1.0)
+		let texel = place*(view.axes.w-1.0)+0.5
+		let f = clamp(age, 0.0, 1.0)*(view.camera.w-1.0)
+		let a = floor(f)
+		value *= mix(stored(texel, a, view, density, density_sampler, bricks), stored(texel, min(a+1.0, view.camera.w-1.0), view, density, density_sampler, bricks), f-a)
+	}
+	return value
+}
+
+// How much light goes on at this angle, 1 on average.
+fn phase(c, g: float) -> float {
+	let d = max(0.01, 1.0+g*g-2.0*g*c)
+	return (1.0-g*g)/(d*sqrt(d))
+}
+
+@fragment
+fn fs_main(corner: Corner, view: View, density: texture3d, density_sampler: sampler, scene, bricks: texture2d) -> vec4 {
+	let ball = of_bits(corner.ball)
+	let tint = of_bits(corner.colour)
+	let age = bitcast_float(corner.age)
+	var way = normalize(corner.world-view.camera.xyz)
+	var from = view.camera.xyz-ball.xyz
+	var reach = 1e8
+	if view.shadow.w>0.5 {
+		let pixel = ivec2(corner.position.xy)
+		if pixel.x>=int(view.depth.x)||pixel.y>=int(view.depth.y) { discard() }
+		let depth = load(scene, pixel).x
+		if !(depth>=0.0&&depth<=1.0) { discard() }
+		let screen = (vec2(pixel)+0.5)/view.depth.xy
+		let ndc = vec2(screen.x, select(screen.y, 1.0-screen.y, view.depth.w>0.5))*2.0-1.0
+		let near = view.back*vec4(ndc, 1.0-view.depth.z, 1.0)
+		let end = view.back*vec4(ndc, min(depth, 0.99999)*view.depth.z+1.0-view.depth.z, 1.0)
+		if abs(near.w)<1e-8||abs(end.w)<1e-8 { discard() }
+		let eye = near.xyz/near.w
+		let delta = end.xyz/end.w-eye
+		reach = length(delta)
+		if !(reach>0.000001) { discard() }
+		way = delta/reach
+		from = eye-ball.xyz
+	}
+	let axes = ball.w*view.axes.xyz
+	let r = ball.w*reach_of(view.axes.xyz, int(view.look.w))
+	let b = dot(from, way)
+	let inside = b*b-dot(from, from)+r*r
+	if inside<=0.0||tint.a<=0.0 { discard() }
+	let t0 = max(0.0, -b-sqrt(inside))
+	let t1 = min(reach, -b+sqrt(inside))
+	if t1<=t0 { discard() }
+	let detail = detail_of(ball.xyz, r, view)
+	let steps = int(clamp(floor(mix(view.detail.y, view.look.z, detail)+0.5), 4.0, 32.0))
+	let ds = (t1-t0)/float(steps)
+	var clear = 1.0
+	var rgb = vec3(0.0)
+	var own = tint.rgb
+	if colour.HDR { own = colour.from_srgb(own) }
+	own = own*view.tint.rgb
+	let light = view.light.xyz
+	let shadow_steps = int(floor(view.shadow.x*detail+0.5))
+	for i in 0..steps {
+		let at = from+way*(t0+(float(i)+0.5)*ds)
+		let here = density_at(at/axes, ball, tint.a, age, view, density, density_sampler, bricks)
+		if here<=0.0 { continue }
+		let alpha = 1.0-exp(-here*ds)
+		let lb = dot(at, light)
+		let out = max(0.0, -lb+sqrt(max(0.0, lb*lb-dot(at, at)+r*r)))
+		var before = 0.0
+		if shadow_steps>0&&out>0.0 {
+			let dl = out/float(shadow_steps)
+			for j in 0..shadow_steps {
+				before += density_at((at+light*((float(j)+0.5)*dl))/axes, ball, tint.a, age, view, density, density_sampler, bricks)*dl
+			}
+		}
+		let lit = vec3(view.light_colour.w)+view.light_colour.xyz*(view.light.w*exp(-before*view.shadow.y)*phase(dot(way, light), view.shadow.z))
+		rgb = rgb+clear*alpha*own*(lit+view.look.y)
+		clear *= 1.0-alpha
+		if clear<0.001 { break }
+	}
+	let fog = 1.0-exp(-length(ball.xyz-view.camera.xyz)*view.fog.w)
+	return vec4(mix(rgb, view.fog.rgb*(1.0-clear), fog), 1.0-clear)
+}

@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <vector>
 #include "engine/fx/SpectraFxGpuBillboardRenderer.h"
+#include "engine/gfx/ColorSpace.h"
 
 namespace {
 struct F4 {float x,y,z,w;};
@@ -169,7 +170,7 @@ int main() {
         NSError* error=nil;
         id<MTLLibrary> library=[device newLibraryWithSource:
             [NSString stringWithUTF8String:
-                nemi::fx::gpu_render_shaders::kMetal]
+                (nemi::gfx::colorShaderPrefix(true,false)+nemi::render::particle_dots::kMetal).c_str()]
             options:nil error:&error];
         if(!library) {
             std::fprintf(stderr,"FAIL [spectrafx-metal-billboard] MSL: %s\n",
