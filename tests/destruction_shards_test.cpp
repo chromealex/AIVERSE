@@ -1,6 +1,8 @@
 // SHATTER D6: shard geometry (exact convex pieces of runtime splits, interior faces, UVs, debris poses).
+#include "engine/core/HashPrimitives.h"
 #include "engine/destruction/Shards.h"
 #include "tests/AlwaysCheck.h"
+#include <cmath>
 #include <iostream>
 #include <memory>
 
@@ -9,6 +11,13 @@ namespace ds = nemi::destruction;
 
 static bool near(double a, double b, double eps) { return std::abs(a - b) <= eps; }
 
+static ds::ShardVec sub(const ds::ShardVec& a, const ds::ShardVec& b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
+static double dot(const ds::ShardVec& a, const ds::ShardVec& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+static ds::ShardVec cross(const ds::ShardVec& a, const ds::ShardVec& b) {
+    return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+}
+static double length(const ds::ShardVec& a) { return std::sqrt(dot(a, a)); }
+
 static void geometry() {
     // A box cut by Voronoi cells: volumes add up, every cell has interior faces, the exterior area is the box's.
     const auto box = ds::boxShape(ds::ShardVec{0, 0, 0}, ds::ShardVec{2, 1, 0.5});
@@ -16,7 +25,7 @@ static void geometry() {
     std::vector<ds::ShardVec> sites;
     std::uint64_t s = 7;
     for (int i = 0; i < 12; ++i) {
-        const auto a = ds::splitMix(s), b = ds::splitMix(s), c = ds::splitMix(s);
+        const auto a = nemi::splitMix64Next(s), b = nemi::splitMix64Next(s), c = nemi::splitMix64Next(s);
         sites.push_back({double(a % 2000) / 1000, double(b % 1000) / 1000, double(c % 500) / 1000});
     }
     sites.push_back(sites[3]);  // duplicate: the lower index owns the cell
@@ -34,10 +43,10 @@ static void geometry() {
         for (std::size_t t = 0; t + 2 < m.exterior.size(); t += 3) {
             auto P = [&](std::uint32_t k) { return ds::ShardVec{m.positions[k * 3], m.positions[k * 3 + 1], m.positions[k * 3 + 2]}; };
             const auto a = P(m.exterior[t]), b = P(m.exterior[t + 1]), c3 = P(m.exterior[t + 2]);
-            const auto n = ds::shard_detail::cross(ds::shard_detail::sub(b, a), ds::shard_detail::sub(c3, a));
-            outside += ds::shard_detail::length(n) / 2;
+            const auto n = cross(sub(b, a), sub(c3, a));
+            outside += length(n) / 2;
             const ds::ShardVec fn{m.normals[m.exterior[t] * 3], m.normals[m.exterior[t] * 3 + 1], m.normals[m.exterior[t] * 3 + 2]};
-            NEMI_TEST_CHECK(ds::shard_detail::dot(n, fn) >= -1e-9);  // counter-clockwise seen from outside
+            NEMI_TEST_CHECK(dot(n, fn) >= -1e-9);  // counter-clockwise seen from outside
         }
     }
     NEMI_TEST_CHECK(near(volume, 1.0, 1e-6));

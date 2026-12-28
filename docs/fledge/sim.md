@@ -12,6 +12,9 @@ Code: `sim`, `world`, `game`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`
 | LIQUA: water with FLIP and APIC | `liquid_flip.fdg` | the step in `LiquaFlip.h` |
 | LIQUA: surface for pictures | `liquid_mesh.fdg` | the marching cubes in `LiquaMesh.h` |
 | Cloth | `cloth.fdg` | the solver in `Cloth.cpp` |
+| Destruction: debris that falls, rolls and topples, damage of a blast | `rubble.fdg` | the ticks in `Debris.h` |
+| Destruction: loads and bending of a building | `bearing.fdg` | the solver in `Load.h` |
+| Destruction: splitting of a part, solids of the pieces | `splinters.fdg` | `Split.h`, the cutting in `Shards.h` |
 
 What is left of these files holds the memory of a field and calls the functions. Their `io` layouts did not change, so saved
 games open.
@@ -35,6 +38,9 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | APIC, 4096 particles, one step | Fixed 1.57 ms, Float 1.11 ms | 2.30 ms, 1.88 ms |
 | Surface of 1000 particles on 33x33x29 samples | 178 to 257 ms | 7.7 to 11.3 ms |
 | Cloth of 24x24 cells, one tick | 0.37 ms | 0.375 ms |
+| Debris, 2000 bodies among 1000 boxes, one tick | 10.5 ms | 4.6 ms |
+| Loads of a building of 4000 chunks | 1.46 ms | 1.01 ms |
+| Split of 32x32x32 cells between 32 sites | 2.6 ms | 1.6 ms |
 
 The temperature of one cell costs a call (0.1 us), so code that reads many takes `HeatField::temperatures()` once.
 
@@ -47,6 +53,8 @@ scene data and components, as they stand on the ECS and on NEREID.
 - `HeatField` and `GroundField` have no choice of a SIMD backend any more: there is one code.
 - A soft body that is thrown stops 1 km from the corner of the field. The C++ ran over the end of its numbers there and could
   loop for ever. Up to that place the numbers are the same.
+- The graph of a building must be mutual: if chunk A names B as a neighbour, B names A. A graph that does not is refused; the C++ took it
+  and gave loads without a meaning.
 
 ## Loops that become SIMD
 
