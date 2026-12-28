@@ -12,6 +12,7 @@ Code: navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18
 | Ways in three dimensions: cheapest, with free turns, over regions, fields of costs, lines, straightening | package `navigation` of Fledge, `engine/fledge/space_ways.fdg`, `SpaceWays.h` | `SparseVolumeHierarchy.h`, `SparseVolumeFlowField.h`, `SparseVolumeAnyAngle.h` and the search of `VolumeNavigation.h` in `engine/nav` |
 | Ways over a sphere: cheapest, with a coarse search first, fields of costs, straight walks, straightening, round routes, coarser spheres | package `navigation` of Fledge, `engine/fledge/sphere_ways.fdg`, `SphereWays.h` | `SphereNavigation.h`, `SphereNavigationLod.h`, `SphereRoute.h`, `GpuSphereNavigationLod.h`, `GpuSphereRoute.h` in `engine/nav` |
 | Trees of boxes and points for kernels, the nearest points, when boxes that move touch | package `spatial` of Fledge, `engine/fledge/space_rows.fdg`, `SpaceIndex.h` | `KdTree.h`, `RTree.h`, `SpatialTree.h`, `SweptBroadphase.h`, `GpuRTree.h`, `GpuLooseOctree.h` |
+| Content packs: names and patterns, the table of contents read and written, what goes to which file of a split pack, the report of sizes | `engine/fledge/pack_file.fdg` | the format code of `engine/pack/Pack.cpp` and `PackWriter.cpp`; files, keys, sealing and open packs are still C++ |
 | Units that keep clear of each other (ORCA), flocks, formations | `engine/fledge/crowd_rules.fdg`, `Crowd.h` | `Orca.h`, `Flocking.h`, `Formations.h` in `engine/nav` |
 | Angles of the simulation: sine, cosine, tangent, bearing, arc sine and cosine in turns | `engine/fledge/real.fdg` | nothing yet: `engine/core/FixedMath.cpp` stays until no C++ calls it |
 
@@ -22,6 +23,9 @@ Code: navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18
 - `engine/core/Random.h` is `random.pcg(seed, stream)` of the standard library, with the same numbers.
 
 - Arrays that C++ gives are read in place. Code that writes to one must take a `copy` first, else it changes the memory of the caller.
+
+- Exported types have their names without a module in `generated/nemi_fdg.h` until two modules have the same one: a new type can rename an old
+  one (`Box` became `outline_Box`). Compile all of `nemi_fledge` after `generate.py`.
 
 ## Measurements
 
