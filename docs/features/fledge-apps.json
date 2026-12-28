@@ -23,6 +23,8 @@
     "apps/editor/fledge/Cells.h",
     "apps/editor/fledge/OldNames.cpp",
     "apps/editor/fledge/OldNames.h",
+    "apps/editor/fledge/Picking.cpp",
+    "apps/editor/fledge/Picking.h",
     "apps/editor/fledge/Ground.cpp",
     "apps/editor/fledge/Ground.h",
     "apps/editor/fledge/Pictures.cpp",
@@ -41,6 +43,9 @@
     "apps/editor/fledge/atlas_pack.fdg",
     "apps/editor/fledge/cells.fdg",
     "apps/editor/fledge/old_names.fdg",
+    "apps/editor/fledge/picking.fdg",
+    "apps/studio-native/StudioPlanetGlobe.h",
+    "apps/studio-native/StudioVisualPicking.h",
     "tools/migrate/ProjectMigrate.cpp",
     "apps/editor/fledge/fledge.lock",
     "apps/editor/fledge/fledge.toml",
@@ -72,6 +77,7 @@
     "docs/agent-handoffs/fledge-apps-base64.md",
     "docs/agent-handoffs/fledge-apps-cells.md",
     "docs/agent-handoffs/fledge-apps-old-names.md",
+    "docs/agent-handoffs/fledge-apps-picking.md",
     "docs/agent-handoffs/fledge-apps-ground.md",
     "docs/agent-handoffs/fledge-apps-match-rules.md",
     "docs/agent-handoffs/fledge-apps-pictures.md",
@@ -134,7 +140,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Links in files of models (apps/editor/fledge) behind StudioModelRepairBytes.h, StudioTextResourceRepair.h and StudioAssetReferences.h; pages and outlines of texture atlases behind tools/atlas; pictures of icons and launch screens behind tools/branding; pictures of UI kits behind tools/art2d; plants from photos behind tools/terrain; edits of map layers behind MapDoc.cpp; old names in projects behind tools/migrate; flat pictures of distant models behind tools/modeling; brushes for heights of maps and planets behind TerrainOps.cpp and PlanetDetailOps.cpp; heights of the ground, borders of regions and the top of models in Studio; victory, waves, automatic buildings and selling (engine/fledge/match_rules.fdg) behind engine/game/StdRules.cpp, their Lua deleted. The rest of apps and the Lua of triggers and UI are still to move.",
+      "note": "Links in files of models (apps/editor/fledge) behind StudioModelRepairBytes.h, StudioTextResourceRepair.h and StudioAssetReferences.h; pages and outlines of texture atlases behind tools/atlas; pictures of icons and launch screens behind tools/branding; pictures of UI kits behind tools/art2d; plants from photos behind tools/terrain; edits of map layers behind MapDoc.cpp; old names in projects behind tools/migrate; picking with the pointer in Studio; flat pictures of distant models behind tools/modeling; brushes for heights of maps and planets behind TerrainOps.cpp and PlanetDetailOps.cpp; heights of the ground, borders of regions and the top of models in Studio; victory, waves, automatic buildings and selling (engine/fledge/match_rules.fdg) behind engine/game/StdRules.cpp, their Lua deleted. The rest of apps and the Lua of triggers and UI are still to move.",
       "evidence": []
     },
     "architecture": {
@@ -144,7 +150,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "nemi::fledge::glbJsonLength, glbPrefix, wavefrontSlots, patchedSlots and others (apps/editor/fledge/ResourceRepair.h); packAtlas, atlasShape, atlasOutline, polygonArea (apps/editor/fledge/Atlas.h); resizedPicture, drawPicture, icoFile, icnsFile and others (apps/editor/fledge/Pictures.h); uiControl, uiResource, cutUiSheet, dyeUiPicture and others (apps/editor/fledge/UiKit.h); plantCards, plantBloom, plantNormals and others (apps/editor/fledge/Plant.h); groundHeight, regionBorders, coverTop and others (apps/editor/fledge/Ground.h); sculptCorners, sculptGlobe, heightRows and others (apps/editor/fledge/Relief.h); paintDisc, mirrorCells, resizeLayer, mapLetters and others (apps/editor/fledge/Cells.h); renameJsonKey, renameEngineInCode, renameTargets and others (apps/editor/fledge/OldNames.h); drawSurfaceSide, growSurfaceSide (apps/editor/fledge/SurfaceSides.h); lostSides, wonBy, dueWaves, waveOffset, pickBuilding, grownCost, sellShare (engine/fledge/MatchRules.h).",
+      "note": "nemi::fledge::glbJsonLength, glbPrefix, wavefrontSlots, patchedSlots and others (apps/editor/fledge/ResourceRepair.h); packAtlas, atlasShape, atlasOutline, polygonArea (apps/editor/fledge/Atlas.h); resizedPicture, drawPicture, icoFile, icnsFile and others (apps/editor/fledge/Pictures.h); uiControl, uiResource, cutUiSheet, dyeUiPicture and others (apps/editor/fledge/UiKit.h); plantCards, plantBloom, plantNormals and others (apps/editor/fledge/Plant.h); groundHeight, regionBorders, coverTop and others (apps/editor/fledge/Ground.h); sculptCorners, sculptGlobe, heightRows and others (apps/editor/fledge/Relief.h); paintDisc, mirrorCells, resizeLayer, mapLetters and others (apps/editor/fledge/Cells.h); renameJsonKey, renameEngineInCode, renameTargets and others (apps/editor/fledge/OldNames.h); rayTriangles, rayBox, rayBoxes (apps/editor/fledge/Picking.h); drawSurfaceSide, growSurfaceSide (apps/editor/fledge/SurfaceSides.h); lostSides, wonBy, dueWaves, waveOffset, pickBuilding, grownCost, sellShare (engine/fledge/MatchRules.h).",
       "evidence": []
     },
     "skill": {
@@ -209,7 +215,7 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "docs/agent-handoffs/fledge-apps-resource-repair.md, docs/agent-handoffs/fledge-apps-match-rules.md, docs/agent-handoffs/fledge-apps-atlas.md, docs/agent-handoffs/fledge-apps-pictures.md, docs/agent-handoffs/fledge-apps-ui-kits.md, docs/agent-handoffs/fledge-apps-base64.md, docs/agent-handoffs/fledge-apps-ground.md, docs/agent-handoffs/fledge-apps-plant.md, docs/agent-handoffs/fledge-apps-relief.md, docs/agent-handoffs/fledge-apps-surface-proxy.md, docs/agent-handoffs/fledge-apps-cells.md, docs/agent-handoffs/fledge-apps-old-names.md",
+      "note": "docs/agent-handoffs/fledge-apps-resource-repair.md, docs/agent-handoffs/fledge-apps-match-rules.md, docs/agent-handoffs/fledge-apps-atlas.md, docs/agent-handoffs/fledge-apps-pictures.md, docs/agent-handoffs/fledge-apps-ui-kits.md, docs/agent-handoffs/fledge-apps-base64.md, docs/agent-handoffs/fledge-apps-ground.md, docs/agent-handoffs/fledge-apps-plant.md, docs/agent-handoffs/fledge-apps-relief.md, docs/agent-handoffs/fledge-apps-surface-proxy.md, docs/agent-handoffs/fledge-apps-cells.md, docs/agent-handoffs/fledge-apps-old-names.md, docs/agent-handoffs/fledge-apps-picking.md",
       "evidence": []
     },
     "documentation": {

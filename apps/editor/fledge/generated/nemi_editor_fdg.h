@@ -203,6 +203,30 @@ FL_STATIC_ASSERT(offsetof(ProxySide, low_u) == 36);
 FL_STATIC_ASSERT(offsetof(ProxySide, high_u) == 40);
 FL_STATIC_ASSERT(offsetof(ProxySide, low_v) == 44);
 FL_STATIC_ASSERT(offsetof(ProxySide, high_v) == 48);
+typedef struct Ray { float x; float y; float z; float to_x; float to_y; float to_z; } Ray; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Ray) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(Ray) == 4);
+FL_STATIC_ASSERT(offsetof(Ray, x) == 0);
+FL_STATIC_ASSERT(offsetof(Ray, y) == 4);
+FL_STATIC_ASSERT(offsetof(Ray, z) == 8);
+FL_STATIC_ASSERT(offsetof(Ray, to_x) == 12);
+FL_STATIC_ASSERT(offsetof(Ray, to_y) == 16);
+FL_STATIC_ASSERT(offsetof(Ray, to_z) == 20);
+typedef struct PickBox { float x; float y; float z; float half_x; float half_y; float half_z; float yaw; } PickBox; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(PickBox) == 28);
+FL_STATIC_ASSERT(FL_ALIGNOF(PickBox) == 4);
+FL_STATIC_ASSERT(offsetof(PickBox, x) == 0);
+FL_STATIC_ASSERT(offsetof(PickBox, y) == 4);
+FL_STATIC_ASSERT(offsetof(PickBox, z) == 8);
+FL_STATIC_ASSERT(offsetof(PickBox, half_x) == 12);
+FL_STATIC_ASSERT(offsetof(PickBox, half_y) == 16);
+FL_STATIC_ASSERT(offsetof(PickBox, half_z) == 20);
+FL_STATIC_ASSERT(offsetof(PickBox, yaw) == 24);
+typedef struct PickHit { int32_t number; float distance; } PickHit; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(PickHit) == 8);
+FL_STATIC_ASSERT(FL_ALIGNOF(PickHit) == 4);
+FL_STATIC_ASSERT(offsetof(PickHit, number) == 0);
+FL_STATIC_ASSERT(offsetof(PickHit, distance) == 4);
 #ifndef FL_TYPE_fl_arr_u8
 #define FL_TYPE_fl_arr_u8
 typedef struct { uint8_t *ptr; int64_t len; } fl_arr_u8;
@@ -257,6 +281,16 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ProxyLook) == FL_ALIGNOF(int64_t));
 #define FL_TYPE_fl_arr_ProxyPicture
 typedef struct { ProxyPicture *ptr; int64_t len; } fl_arr_ProxyPicture;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ProxyPicture) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_u32
+#define FL_TYPE_fl_arr_u32
+typedef struct { uint32_t *ptr; int64_t len; } fl_arr_u32;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_u32) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_PickBox
+#define FL_TYPE_fl_arr_PickBox
+typedef struct { PickBox *ptr; int64_t len; } fl_arr_PickBox;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_PickBox) == FL_ALIGNOF(int64_t));
 #endif
 
 /* the library: nemi_editor_fdg_init is optional (the first call does it); see spec/export.md */
@@ -386,6 +420,9 @@ fl_arr_int nemi_editor_fdg_names_targets(fl_str s, fl_arr_str old);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_u8 nemi_editor_fdg_names_edited(fl_str s, fl_arr_int edits, fl_arr_str names);
 bool nemi_editor_fdg_lua_defines(fl_str s, fl_str name);
+float nemi_editor_fdg_ray_triangles(Ray ray, fl_arr_f32 corners, int32_t size, fl_arr_u32 order, float edge, float flat);
+float nemi_editor_fdg_ray_box(Ray ray, PickBox box);
+PickHit nemi_editor_fdg_ray_boxes(Ray ray, fl_arr_PickBox all);
 
 #ifdef __cplusplus
 }

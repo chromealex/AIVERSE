@@ -4,6 +4,7 @@ use atlas_mesh
 use atlas_pack
 use cells as layers
 use ground
+use picking
 use pictures
 use plant
 use old_names
@@ -366,4 +367,16 @@ fn _layer(w, h: int, at: [u8]) -> layers.Layer {
 
 @export(nemi_editor_fdg_lua_defines) fn lua_defines(s, name: str) -> bool {
 	return old_names.defines(s, name)
+}
+
+@export(nemi_editor_fdg_ray_triangles) fn ray_triangles(ray: picking.Ray, corners: [f32], size: int, order: [u32], edge, flat: f32) -> f32 {
+	return picking.triangles(ray, corners, size, order, edge, flat)
+}
+
+@export(nemi_editor_fdg_ray_box) fn ray_box(ray: picking.Ray, box: picking.PickBox) -> f32 {
+	return picking.box(ray, box)
+}
+
+@export(nemi_editor_fdg_ray_boxes) fn ray_boxes(ray: picking.Ray, all: [picking.PickBox]) -> picking.PickHit {
+	return picking.boxes(ray, all)
 }
