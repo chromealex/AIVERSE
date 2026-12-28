@@ -1,5 +1,6 @@
 // C functions of the parts that belong to rendering, effects and views.
 
+use encoding
 use model_draft
 use model_files
 use texture_blocks as blocks
@@ -199,12 +200,35 @@ fn _give(d: model_draft.Draft, to: _Taker) -> [model_draft.DraftVertex] {
 	return d.vertices
 }
 
-@export(nemi_fdg_model_file) fn model_file(format: model_files.ModelFormat, file, path: str, warn: fn(str), picture: fn(str, bool) -> int, has: fn(str) -> bool,
-	text: fn() -> str, decode: fn(str, bool) -> int, width: fn(int) -> int, pixels: fn(int) -> str, paint: fn(int, str),
+// Each list as bytes with its number: engine/render/ModelFiles.cpp. The clusters of a part are a list of their own.
+fn _give_sight(s: model_draft.Sight, to: fn(int, str)) {
+	to(0, _bytes(map(s.planes, v => _bits(v))))
+	to(1, _bytes(s.branches))
+	to(2, _bytes(s.leaves))
+	for c in s.clusters { to(3, _bytes(c)) }
+	to(4, s.rows)
+	let size = s.row_bytes
+	to(5, _bytes([unchecked(int(size))]))
+	to(6, _bytes(s.light))
+}
+
+fn _bits(v: f32) -> int {
+	return unchecked(int(encoding.f32_bits(f64(v))))
+}
+
+fn _bytes(all: [int]) -> str {
+	let out: [u8] = array(len(all)*4, 0)
+	for i in 0..len(all) { for k in 0..4 { out[i*4+k] = all[i]>>(k*8)&255 } }
+	return str(out)
+}
+
+@export(nemi_fdg_model_file) fn model_file(format: model_files.ModelFormat, file, path: str, warn: fn(str), picture: fn(str, bool) -> int, exact: fn(str, str) -> int,
+	has: fn(str) -> bool, text: fn() -> str, decode: fn(str, bool) -> int, width: fn(int) -> int, pixels: fn(int) -> str, paint: fn(int, str),
 	draw: fn(str, int, bool, str) -> int, index: fn(int), mesh: fn(str), part: fn(model_draft.DraftPart), slot: fn(int), node: fn(DraftNode, str),
 	material: fn(DraftMaterial, str), skin: fn(str), joint: fn(DraftJoint), clip: fn(f32, str), channel: fn(DraftChannel),
-	number: fn(f32)) -> [model_draft.DraftVertex]! {
-	let d = model_files.read(format, file, model_draft.Host { path, warn, picture, has, text, decode, width, pixels, paint, draw })?
+	number: fn(f32), sight: fn(int, str)) -> [model_draft.DraftVertex]! {
+	let d = model_files.read(format, file, model_draft.Host { path, warn, picture, exact, has, text, decode, width, pixels, paint, draw })?
+	if let s = d.sight { _give_sight(s, sight) }
 	return _give(d, _Taker { index, mesh, part, slot, node, material, skin, joint, clip, channel, number })
 }
 

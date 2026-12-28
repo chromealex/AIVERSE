@@ -1,0 +1,89 @@
+// Which picture a surface of a Quake III map shows: the scripts next to the maps tell it. Of a surface with several stages only the first
+// picture is taken, or else that for the editor.
+use model_draft
+
+struct Scripts {
+	host: model_draft.Host
+	root: str
+	left: int // bytes that may still be read
+	seen: {str: bool}
+	pictures: {str: str}
+}
+
+// Whether it can be a path below the root of the game.
+fn allowed(name: str) -> bool {
+	return name!=""&&len(name)<256&&name[0]!='/'&&!contains(name, "..")&&!contains(name, ":")&&!contains(name, "\\")
+}
+
+fn scripts(host: model_draft.Host, root: str) -> Scripts {
+	let s = Scripts { host: host, root: root, left: 16777216, seen: {}, pictures: {} }
+	if host.has(root+"scripts/shaderlist.txt") {
+		let list = host.text()
+		if len(list)<=65536 {
+			for line in split(list, "\n") { for name in model_draft.words(_bare(line)) { _load(s, name) } }
+		}
+	}
+	return s
+}
+
+// The picture for a surface; its own name if no script says another.
+fn picture(s: Scripts, surface: str) -> str {
+	if !allowed(surface) { return "" }
+	let parts = split(surface, "/")
+	if len(parts)>2 { _load(s, parts[1]) }
+	return get(s.pictures, lower(surface), surface)
+}
+
+fn _bare(line: str) -> str {
+	return split(line, "//")[0]
+}
+
+fn _load(s: Scripts, name: str) {
+	if !allowed(name)||contains(name, "/")||len(s.seen)>=512||has(s.seen, name) { return }
+	s.seen[name] = true
+	if !s.host.has(s.root+"scripts/"+name+".shader") { return }
+	let source = s.host.text()
+	if len(source)>2097152||len(source)>s.left { return }
+	s.left -= len(source)
+	var surface = ""
+	var editor = ""
+	var base = ""
+	var depth = 0
+	for line in split(source, "\n") {
+		var command = "" // it takes the next word
+		for word in model_draft.words(replace(replace(_bare(line), "{", " { "), "}", " } ")) {
+			if word=="{" {
+				depth++
+				command = ""
+			} else if word=="}" {
+				if depth==1&&surface!="" {
+					if (base!=""||editor!="")&&!has(s.pictures, surface) { s.pictures[surface] = base!="" ? base : editor }
+					base = ""
+					editor = ""
+					surface = ""
+				}
+				depth = max(0, depth-1)
+				command = ""
+			} else if depth==0 {
+				surface = lower(word)
+			} else if command!="" {
+				if word[0]!='$'&&word[0]!='*'&&allowed(word) {
+					if command=="qer_editorimage" { editor = word } else if base=="" { base = word }
+				}
+				command = ""
+			} else {
+				let key = lower(word)
+				if depth==1&&key=="qer_editorimage"||depth==2&&(key=="map"||key=="clampmap") { command = key }
+			}
+		}
+	}
+}
+
+test "a script" {
+	let host = model_draft.no_host("maps/a.bsp")
+	host.has = path => path=="g/scripts/base.shader"
+	host.text = () => "textures/base/Wall // comment\n{\nqer_editorimage e.tga\n{ map $lightmap\n}{\nmap base/b.tga\nclampmap c.tga }}\nx{qer_editorimage\ny}"
+	let s = scripts(host, "g/")
+	assert picture(s, "textures/base/wall")=="base/b.tga"
+	assert picture(s, "x")=="x"&&picture(s, "../x")==""
+}
