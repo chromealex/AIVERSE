@@ -8,6 +8,7 @@ Code: `apps`, Studio, MCP, Lua and `services`. Rules: [Fledge in the engine](../
 | Pages and outlines of texture atlases, for `tools/atlas` | `apps/editor/fledge/atlas_pack.fdg`, `atlas_mesh.fdg` | C++ of `tools/atlas/{AtlasPacker,AtlasMesh}.cpp` |
 | Pictures of icons and launch screens: size, masks, turned pictures, letters, `.ico` and `.icns` | `apps/editor/fledge/pictures.fdg` | C++ of `tools/branding/BrandImage.cpp` |
 | Pictures of UI kits: designs from a seed, controls, resources, painted sheets, dyes | `apps/editor/fledge/ui_tiles.fdg`, `ui_icons.fdg`, `ui_art.fdg` | C++ of `tools/art2d/{UiSprites,UiPaint,UiControls}.cpp` |
+| Ground of a map in Studio: heights, borders of regions, the top of models | `apps/editor/fledge/ground.fdg` | C++ of `apps/studio-native/{StudioTerrainGeometry,StudioRegionBorders}.h`, `apps/editor/core/TerrainTileSurface.h` |
 | Base64 and PNG of the editor and Studio | `engine/fledge/digests.fdg` of the engine | Seven copies in `apps/editor/core` and `apps/studio-native` |
 | Who is out, who won, waves, automatic buildings, selling | `engine/fledge/match_rules.fdg` | `engine/game/lua/{victory,waves,commands}.lua` |
 

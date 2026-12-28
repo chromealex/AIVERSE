@@ -110,6 +110,18 @@ FL_STATIC_ASSERT(offsetof(Dyes, has_ornament) == 56);
 FL_STATIC_ASSERT(offsetof(Dyes, panel) == 60);
 FL_STATIC_ASSERT(offsetof(Dyes, painted) == 64);
 FL_STATIC_ASSERT(offsetof(Dyes, flat) == 68);
+typedef struct GroundSpan { float low; float high; } GroundSpan; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(GroundSpan) == 8);
+FL_STATIC_ASSERT(FL_ALIGNOF(GroundSpan) == 4);
+FL_STATIC_ASSERT(offsetof(GroundSpan, low) == 0);
+FL_STATIC_ASSERT(offsetof(GroundSpan, high) == 4);
+typedef struct GroundArea { int32_t x0; int32_t z0; int32_t x1; int32_t z1; } GroundArea; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(GroundArea) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(GroundArea) == 4);
+FL_STATIC_ASSERT(offsetof(GroundArea, x0) == 0);
+FL_STATIC_ASSERT(offsetof(GroundArea, z0) == 4);
+FL_STATIC_ASSERT(offsetof(GroundArea, x1) == 8);
+FL_STATIC_ASSERT(offsetof(GroundArea, z1) == 12);
 #ifndef FL_TYPE_fl_arr_u8
 #define FL_TYPE_fl_arr_u8
 typedef struct { uint8_t *ptr; int64_t len; } fl_arr_u8;
@@ -139,6 +151,16 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Item) == FL_ALIGNOF(int64_t));
 #define FL_TYPE_fl_arr_f32
 typedef struct { float *ptr; int64_t len; } fl_arr_f32;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_f32) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_i16
+#define FL_TYPE_fl_arr_i16
+typedef struct { int16_t *ptr; int64_t len; } fl_arr_i16;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_i16) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_i8
+#define FL_TYPE_fl_arr_i8
+typedef struct { int8_t *ptr; int64_t len; } fl_arr_i8;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_i8) == FL_ALIGNOF(int64_t));
 #endif
 
 /* the library: nemi_editor_fdg_init is optional (the first call does it); see spec/export.md */
@@ -209,6 +231,14 @@ void nemi_editor_fdg_ui_state(fl_arr_u8 px, fl_str name);
 void nemi_editor_fdg_ui_dye(fl_arr_u8 px, int32_t w, int32_t h, Dyes dyes);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_u8 nemi_editor_fdg_ui_plate(int32_t w, int32_t h, int32_t scale, bool flat, Color c, Color rim);
+float nemi_editor_fdg_ground_corner(int32_t w, int32_t h, fl_arr_i16 corners, fl_arr_i16 fine, fl_arr_i8 levels, float level, int32_t x, int32_t z);
+float nemi_editor_fdg_ground_height(int32_t w, int32_t h, fl_arr_i16 corners, fl_arr_i16 fine, fl_arr_i8 levels, float level, int32_t scale, fl_arr_i16 detail, float x, float z);
+float nemi_editor_fdg_ground_drawn(int32_t w, int32_t h, fl_arr_i16 corners, fl_arr_i16 fine, fl_arr_i8 levels, float level, int32_t scale, fl_arr_i16 detail, float x, float z);
+GroundSpan nemi_editor_fdg_ground_span(int32_t w, int32_t h, fl_arr_i16 corners, fl_arr_i16 fine, fl_arr_i8 levels, float level);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_f32 nemi_editor_fdg_ground_borders(int32_t w, int32_t h, fl_arr_i16 corners, fl_arr_i16 fine, fl_arr_i8 levels, float level, fl_arr_u8 regions, GroundArea area, bool on_ground, int32_t chosen);
+void nemi_editor_fdg_ground_cover(int32_t w, int32_t h, fl_arr_f32 at, fl_arr_f32 triangles);
+float nemi_editor_fdg_ground_top(int32_t w, int32_t h, fl_arr_f32 at, float x, float z, float other);
 
 #ifdef __cplusplus
 }

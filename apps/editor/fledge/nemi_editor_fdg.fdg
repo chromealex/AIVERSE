@@ -2,6 +2,7 @@
 // this file call them (docs/fledge-in-engine.md). A game does not contain this library.
 use atlas_mesh
 use atlas_pack
+use ground
 use pictures
 use resource_repair as repair
 use ui_art
@@ -177,4 +178,37 @@ use ui_tiles
 
 @export(nemi_editor_fdg_ui_plate) fn ui_plate(w, h, scale: int, flat: bool, c, rim: pictures.Color) -> [u8] {
 	return ui_art.plate(w, h, scale, flat, c, rim)
+}
+
+// The ground of a map as the editor shows it (Ground.h).
+fn _land(w, h: int, corners, fine: [i16], levels: [i8], level: f32) -> ground.Land {
+	return ground.Land { w: w, h: h, corners: corners, fine: fine, levels: levels, level: level }
+}
+
+@export(nemi_editor_fdg_ground_corner) fn ground_corner(w, h: int, corners, fine: [i16], levels: [i8], level: f32, x, z: int) -> f32 {
+	return ground.corner(_land(w, h, corners, fine, levels, level), x, z)
+}
+
+@export(nemi_editor_fdg_ground_height) fn ground_height(w, h: int, corners, fine: [i16], levels: [i8], level: f32, scale: int, detail: [i16], x, z: f32) -> f32 {
+	return ground.height(_land(w, h, corners, fine, levels, level), ground.Detail { scale: scale, fine: detail }, x, z)
+}
+
+@export(nemi_editor_fdg_ground_drawn) fn ground_drawn(w, h: int, corners, fine: [i16], levels: [i8], level: f32, scale: int, detail: [i16], x, z: f32) -> f32 {
+	return ground.drawn(_land(w, h, corners, fine, levels, level), ground.Detail { scale: scale, fine: detail }, x, z)
+}
+
+@export(nemi_editor_fdg_ground_span) fn ground_span(w, h: int, corners, fine: [i16], levels: [i8], level: f32) -> ground.GroundSpan {
+	return ground.span(_land(w, h, corners, fine, levels, level))
+}
+
+@export(nemi_editor_fdg_ground_borders) fn ground_borders(w, h: int, corners, fine: [i16], levels: [i8], level: f32, regions: [u8], area: ground.GroundArea, on_ground: bool, chosen: int) -> [f32] {
+	return ground.borders(_land(w, h, corners, fine, levels, level), regions, area, on_ground, chosen)
+}
+
+@export(nemi_editor_fdg_ground_cover) fn ground_cover(w, h: int, at, triangles: [f32]) {
+	ground.cover(ground.Top { w: w, h: h, at: at }, triangles)
+}
+
+@export(nemi_editor_fdg_ground_top) fn ground_top(w, h: int, at: [f32], x, z, other: f32) -> f32 {
+	return ground.top_height(ground.Top { w: w, h: h, at: at }, x, z, other)
 }

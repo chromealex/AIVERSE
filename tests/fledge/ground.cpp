@@ -1,0 +1,67 @@
+// The ground of a map in the editor (Ground.h): corners, heights, borders of regions and the top of models. The digest was
+// recorded when 300000 random results were equal to those of the C++ before.
+#include "apps/editor/fledge/Ground.h"
+#include "engine/data/Checksums.h"
+#include "tests/TestCheck.h"
+#include <limits>
+#include <random>
+
+using namespace nemi;
+
+namespace {
+struct Digest {
+    std::vector<uint8_t> all;
+    void add(float v) {
+        const auto* at = reinterpret_cast<const uint8_t*>(&v);
+        all.insert(all.end(), at, at + sizeof v);
+    }
+};
+}
+
+int main() {
+    std::mt19937 random(11);
+    Digest digest;
+    const auto between = [&](float a, float b) { return a + (b - a) * float(random() % 4097) / 4096.f; };
+    for (int turn = 0; turn < 40; ++turn) {
+        const int w = 1 + int(random() % 40), h = 1 + int(random() % 40), scale = int(random() % 4);
+        std::vector<int16_t> corners(turn % 2 ? size_t(w + 1) * size_t(h + 1) : 0), fine(size_t(w) * size_t(h)), detail;
+        std::vector<int8_t> levels(fine.size());
+        std::vector<char> regions(fine.size());
+        if (scale) detail.resize(size_t(w * scale + 1) * size_t(h * scale + 1));
+        for (auto& v : corners) v = int16_t(int(random() % 90) - 45);
+        for (auto& v : fine) v = int16_t(random() % 40);
+        for (auto& v : detail) v = int16_t(int(random() % 2000) - 1000);
+        for (auto& v : levels) v = int8_t(random() % 10);
+        for (auto& v : regions) v = ".ABC"[random() % 4];
+        const fledge::GroundOfMap map{w, h, corners, fine, levels, between(.5f, 3), scale, detail};
+        for (int i = 0; i < 50; ++i) {
+            const float x = between(-2, float(w) + 2), z = between(-2, float(h) + 2);
+            digest.add(fledge::groundCorner(map, int(x), int(z)));
+            digest.add(fledge::groundHeight(map, x, z));
+            digest.add(fledge::drawnGroundHeight(map, x, z));
+        }
+        const auto heights = fledge::groundHeights(map);
+        digest.add(heights.low);
+        digest.add(heights.high);
+        const auto borders = fledge::regionBorders(map, regions, {0, 0, w, h}, turn % 3 != 0, 'B');
+        for (const auto& s : borders.segments)
+            for (const float v : {s.ax, s.ay, s.az, s.bx, s.by, s.bz, s.region}) digest.add(v);
+        std::vector<float> top(size_t(2 * w + 1) * size_t(2 * h + 1), -std::numeric_limits<float>::infinity());
+        std::vector<float> triangles(9 * 12);
+        for (auto& v : triangles) v = between(-3, 20);
+        fledge::coverTop(top, 2 * w + 1, 2 * h + 1, triangles);
+        for (int i = 0; i < 50; ++i)
+            digest.add(fledge::topHeight(top, 2 * w + 1, 2 * h + 1, between(-2, float(w) + 2), between(-2, float(h) + 2), -7));
+    }
+    {   // a dense view: fewer lines, not more segments
+        const std::vector<int8_t> none;
+        std::vector<char> regions(260 * 260);
+        for (size_t i = 0; i < regions.size(); ++i) regions[i] = "ABC"[(i / 260 + i % 260) % 3];
+        const auto borders = fledge::regionBorders({260, 260, {}, {}, none, 1.5f, 0, {}}, regions, {0, 0, 260, 260}, false, 'B');
+        NEMI_TEST_CHECK(borders.stride > 1 && borders.segments.size() <= 32768);
+    }
+    const uint32_t made = data::crc32(digest.all);
+    if (made != 0xd531a003u) std::fprintf(stderr, "digest %08x\n", made);
+    NEMI_TEST_CHECK(made == 0xd531a003u);
+    std::puts("ground: ok");
+}
