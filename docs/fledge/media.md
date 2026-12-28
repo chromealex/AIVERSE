@@ -21,6 +21,10 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 | Reports of desyncs, traces of checksums and their comparison; the pace of a match with rollback and the offsets after a correction | `engine/fledge/desync.fdg`, `net_pace.fdg` | C++ of `engine/net/lockstep/Desync.cpp`, `TimeTravel.cpp`, `engine/net/Rollback.cpp`, `Smoothing.h`, but for what runs a simulation |
 | Ways of sound through a level: around corners, through openings and walls, the room of the ear | `engine/fledge/sound_space.fdg` | `engine/audio/propagation/SoundSpace.cpp` |
 | The mixer: places in space, limits of voices, resampling and filters, music with layers, reverb, ducking, limiter | `engine/fledge/mixer.fdg` | `engine/audio/AudioMixer.cpp`, `AudioReverb.cpp`, but for clips, feeds, decoders and the queue |
+| What a player feels: effects, rules for events, the mix, what goes to pads and phones, events of vehicles, contacts and earthquakes; the files about it | `engine/fledge/haptics.fdg`, `haptics_file.fdg` | C++ of `engine/platform/HapticsData.h`, `HapticSources.h`, `haptics/HapticsCommon.cpp`, but for the devices |
+| Actions of a player from keys, sticks and fingers: modifiers, triggers, chords, contexts, who uses up a control, conflicts | `engine/fledge/input_flow.fdg` | C++ of `engine/platform/input/EnhancedInputCore.h` |
+| The files about it: `input/actions.json`, the profile of a player, the layouts that every game can start from | `engine/fledge/input_file.fdg`, `input_presets.fdg` | C++ of `engine/platform/EnhancedInputConfig.h`, `EnhancedInputPresets.h` |
+| Fingers, spoken commands and the hands of a headset as controls | `engine/fledge/touch_motion.fdg`, `voice_command.fdg`, `xr_hands.fdg` | C++ of `EnhancedInputAdapter.h`, `input/VoiceInput.h`, `input/XrInput.h`, but for events of the system |
 
 ## Measurements and differences
 
@@ -87,3 +91,18 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 - `GPU-TWIN: exempt` for the mixer: some dozens of voices for each block of 5 ms; for ways of sound: a queue with one small front, and the
   sound thread needs the answer at once.
 - Decoders of music files (miniaudio), devices and the queue between the threads stay C and C++.
+- Haptics: the same numbers and texts as in the C++ for 2 000 random cases. A frame costs 63 ns with nothing to play (C++ 26) and 190 ns with
+  effects (C++ 117 to 164), a vehicle 60 ns (C++ 22 to 29): it is the price of the call from C++, which goes away with the C++ around it. Reading the
+  block of a game takes 22 µs (C++ 16), once at the start. If a file has a field twice, the last one counts; before it was the first.
+  `GPU-TWIN: exempt` and `SIMD: exempt`: at most 16 effects.
+- Input: the same actions, texts and messages as in the C++ for 20 000 random schemes, 150 000 random files and random fingers, words and hands.
+  A frame with 12 actions takes 2.2 to 3.4 µs (C++ 7.8 to 12), with 80 actions 9 to 16 µs (C++ 125 to 241). Reading a file of actions takes
+  0.6 times as long, the profile of a player 0.7 times.
+- Slower than the C++, because each is a call of its own: one key 28 to 50 ns (C++ 10 to 14), a moving finger 80 to 100 ns (11 to 21), both hands
+  of a headset 650 ns (380 to 440), a spoken sentence among 20 up to 1 µs (0.5 to 0.7), writing a file 70 µs (28), a ready layout 36 µs (6 to 8).
+- Numbers with an exponent, such as `1e2`, are now accepted in the files about input. A number that no f64 can hold makes the file unreadable.
+- `GPU-TWIN: exempt` and `SIMD: exempt` for input: some dozens of actions, one after the other.
+- Control of sounds: audio.json, the limits, variants and distant sounds, settings and lines of speech give the same as in the C++ for 1280 random
+  banks and 2176 random speech parts. Starting a sound takes 0.9 times as long, one that is too far away 0.6 times, the loudness of a clip 0.5 times.
+- Slower: reading a bank of 60 sounds takes 0.10 ms (C++ 0.06) and the settings 1.4 µs (1.0), once at the start; the key of a spoken line 0.22 µs (0.10).
+- Values such as 0.4 in audio.json keep all their digits; the C++ rounded them to 1/65536.

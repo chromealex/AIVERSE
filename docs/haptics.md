@@ -7,7 +7,7 @@ write simulation state, commands or checksums.
 
 | Piece | Where |
 |---|---|
-| Effects, envelopes, motor mapping, waveforms, rules, settings, mixer (header-only, device-free) | `engine/platform/HapticsData.h` |
+| Effects, envelopes, motor mapping, waveforms, rules, settings, mixer (Fledge, device-free) | `engine/fledge/haptics.fdg`, `haptics_file.fdg` behind `engine/platform/HapticsData.h` |
 | Device system (`platform::haptics::system()`) and backend interface | `engine/platform/Haptics.h`, `engine/platform/haptics/HapticsCommon.cpp` |
 | Event sources (physics contacts, vehicle telemetry, quake, player damage / shots) | `engine/platform/HapticSources.h` |
 | Player preference in the InputFlow user profile | `engine/platform/EnhancedInputConfig.h` (`Profile::haptics`), `EnhancedInputUserProfiles.h` (`setHaptics`, `hapticSettings`) |
