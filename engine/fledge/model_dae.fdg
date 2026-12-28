@@ -91,7 +91,7 @@ fn _stiff_use(m: _Made, node: int, url: str, bound: {str: str}) -> ! {
 
 fn _stiff(m: _Made, shape: dae_shape.Shape, bound: {str: str}) -> int {
 	let d = m.f.d
-	let mesh = model_draft.Mesh { name: shape.name, parts: [], joints: [] }
+	let mesh = model_draft.mesh(shape.name)
 	for p in shape.parts {
 		let material = _material(m, bound, p.material)
 		let first_index = len(d.indices)
@@ -274,7 +274,7 @@ fn _skin(m: _Made, u: dae_nodes.Use, controller, skin: xml.Element, shape: dae_s
 	if let e = xml.child(skin, "vertex_weights") {
 		let weights = _weights(f, name, e, len(made.nodes), shape.places)?
 		push(f.d.skins, made)
-		let mesh = model_draft.Mesh { name: shape.name, parts: [], joints: [] }
+		let mesh = model_draft.mesh(shape.name)
 		for p in shape.parts { _bent(m, mesh, p, _material(m, bound, p.material), weights, bind) }
 		push(f.d.meshes, mesh)
 		_attach(m, u.node, len(f.d.meshes)-1, len(f.d.skins)-1)

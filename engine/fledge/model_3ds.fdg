@@ -456,7 +456,7 @@ fn _mesh(r: _Reader, o: _Object, m: mat4) -> int {
 	}
 	let order = range(0, count)
 	sort_by(order, f => materials[f])
-	let mesh = model_draft.Mesh { name: o.name, parts: [], joints: [] }
+	let mesh = model_draft.mesh(o.name)
 	let heads: [int] = array(len(o.places), -1) // vertices already made for a place, the last first
 	let others: [int] = []
 	let groups: [int] = [] // for each vertex the groups of its face

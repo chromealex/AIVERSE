@@ -3,7 +3,7 @@
 // the engine's full terrain/detail/water/planet renderer.
 #pragma once
 #include "apps/editor/core/MapDoc.h"
-#include "engine/view/game/GameTerrainSurface.h"
+#include "apps/editor/fledge/Ground.h"
 #include "apps/editor/core/TerraWeavePlanetCavernsDoc.h"
 #include "engine/render/Renderer3D.h"
 #include "engine/world/TerraWeaveCavernsArchive.h"
@@ -26,64 +26,26 @@ struct TerrainPreviewStats {
     std::string cutDiagnostic;
 };
 
-inline float terrainPreviewCorner(const editor::MapData& d, int x, int z, float levelHeight = 1.5f) {
-    if (d.w <= 0 || d.h <= 0) return 0.0f;
-    x = std::clamp(x, 0, d.w);
-    z = std::clamp(z, 0, d.h);
-    const size_t cornerCount = size_t(d.w + 1) * size_t(d.h + 1);
-    if (d.corners.size() == cornerCount)
-        return float(d.corners[size_t(z) * size_t(d.w + 1) + size_t(x)]) / 16.0f;
-    const int cx = std::clamp(x, 0, d.w - 1);
-    const int cz = std::clamp(z, 0, d.h - 1);
-    const size_t offset = size_t(cz) * size_t(d.w) + size_t(cx);
-    const float fine = offset < d.heights.size() ? float(d.heights[offset]) / 16.0f : 0.0f;
-    const float cliff = offset < d.levels.size() ? float(d.levels[offset]) * levelHeight : 0.0f;
-    return fine + cliff;
-}
-
 inline int terrainDetailScale(const editor::MapData& d) {
     const int k=d.detailScale;
     return k>0 && k<=8 && d.w>0 && d.h>0 && d.w<INT32_MAX/k && d.h<INT32_MAX/k &&
         (uint64_t(d.w)*k+1)*(uint64_t(d.h)*k+1)==d.detail.size() ? k : 0;
 }
 
+inline fledge::GroundOfMap terrainPreviewGround(const editor::MapData& d, float levelHeight, bool baseGrid=false) {
+    return {d.w,d.h,d.corners,d.heights,d.levels,levelHeight,baseGrid ? 0 : terrainDetailScale(d),d.detail};
+}
+
+inline float terrainPreviewCorner(const editor::MapData& d, int x, int z, float levelHeight = 1.5f) {
+    return fledge::groundCorner(terrainPreviewGround(d,levelHeight,true),x,z);
+}
+
 inline float terrainPreviewHeight(const editor::MapData& d, float x, float z, float levelHeight = 1.5f, bool baseGrid=false) {
-    if (d.w <= 0 || d.h <= 0) return 0;
-    x = std::clamp(x, 0.0f, float(d.w));
-    z = std::clamp(z, 0.0f, float(d.h));
-    if (const int k=baseGrid ? 0 : terrainDetailScale(d)) {
-        const int width=d.w*k, height=d.h*k;
-        const float sx=x*k, sz=z*k;
-        const int ix=int(sx), iz=int(sz), jx=std::min(ix+1,width), jz=std::min(iz+1,height);
-        auto h=[&](int a,int b){return d.detail[size_t(b)*(width+1)+a]/16.f;};
-        return game::terrain::quadSurface(h(ix,iz),h(jx,iz),h(ix,jz),h(jx,jz),sx-ix,sz-iz);
-    }
-    const int x0 = int(std::floor(x)), z0 = int(std::floor(z));
-    const int x1 = std::min(x0 + 1, d.w), z1 = std::min(z0 + 1, d.h);
-    const float tx = x - float(x0), tz = z - float(z0);
-    const float a = terrainPreviewCorner(d, x0, z0, levelHeight);
-    const float b = terrainPreviewCorner(d, x1, z0, levelHeight);
-    const float c = terrainPreviewCorner(d, x1, z1, levelHeight);
-    const float e = terrainPreviewCorner(d, x0, z1, levelHeight);
-    return (a * (1-tx) + b * tx) * (1-tz) + (e * (1-tx) + c * tx) * tz;
+    return fledge::groundHeight(terrainPreviewGround(d,levelHeight,baseGrid),x,z);
 }
 
 inline float terrainMeshHeight(const editor::MapData& d, float x, float z, float levelHeight = 1.5f, bool baseGrid=false) {
-    if (d.w <= 0 || d.h <= 0) return 0;
-    x = std::clamp(x, 0.0f, float(d.w));
-    z = std::clamp(z, 0.0f, float(d.h));
-    const int detail=baseGrid ? 0 : terrainDetailScale(d);
-    const int scale=std::max(1,detail);
-    const int width=d.w*scale,height=d.h*scale;
-    const int step=std::max(1,(std::max(width,height)+255)/256);
-    const float sx=x*scale,sz=z*scale;
-    const int ix=std::min(int(sx),width-1)/step*step,iz=std::min(int(sz),height-1)/step*step;
-    const int ex=std::min(ix+step,width),ez=std::min(iz+step,height);
-    const auto corner=[&](int a,int b){
-        return detail ? d.detail[size_t(b)*(width+1)+a]/16.f : terrainPreviewCorner(d,a,b,levelHeight);
-    };
-    return game::terrain::quadSurface(corner(ix,iz),corner(ex,iz),corner(ix,ez),corner(ex,ez),
-                                      (sx-ix)/(ex-ix),(sz-iz)/(ez-iz));
+    return fledge::drawnGroundHeight(terrainPreviewGround(d,levelHeight,baseGrid),x,z);
 }
 
 inline uint32_t terrainPreviewColor(char kind) {
@@ -157,10 +119,15 @@ inline TerrainPreviewStats buildTerrainPreview(const editor::MapData& d,
     const int step=std::max(1,(std::max(width,height)+255)/256);
     stats.step=step;stats.handled=true;
     const int nx=(width+step-1)/step,nz=(height+step-1)/step;
+    std::vector<float> heights; // of the corners of all squares, each asked once
+    heights.reserve(size_t(nx+1)*size_t(nz+1));
+    for(int iz=0;iz<=nz;++iz)for(int ix=0;ix<=nx;++ix){
+        const int sx=std::min(width,ix*step),sz=std::min(height,iz*step);
+        heights.push_back(detail ? d.detail[size_t(sz)*(width+1)+sx]/16.f : terrainPreviewCorner(d,sx,sz,levelHeight));
+    }
     const auto vertex=[&](int sx,int sz){
-        const float x=float(sx)/scale,z=float(sz)/scale;
-        const float y=detail ? d.detail[size_t(sz)*(width+1)+sx]/16.f : terrainPreviewCorner(d,sx,sz,levelHeight);
-        return float3{x,y,z};
+        const size_t at=size_t((sz+step-1)/step)*size_t(nx+1)+size_t((sx+step-1)/step);
+        return float3{float(sx)/scale,heights[at],float(sz)/scale};
     };
     const auto cell=[&](int x,int z){
         const int ex=std::min(width,x+step),ez=std::min(height,z+step);

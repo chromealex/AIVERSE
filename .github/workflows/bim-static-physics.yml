@@ -29,7 +29,7 @@ on:
       - 'engine/buildings/BuildingLiftAuthoredModels.h'
       - 'engine/buildings/BuildingAuthoredNavSource.h'
       - 'engine/nav/NavMesh.h'
-      - 'engine/render/ModelGltf.cpp'
+      - 'engine/render/GltfDress.cpp'
       - 'engine/render/Model.h'
       - 'engine/buildings/BuildingRenderer3DScene.h'
       - 'engine/buildings/BuildingLiftCheckpointPersistence.h'

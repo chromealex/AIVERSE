@@ -1,0 +1,90 @@
+// Values of a JSON document with another one for what is missing or of another kind.
+use json
+
+fn is_number(v: json.Value) -> bool {
+	return match v {
+		Num(n) => true
+		_ => false
+	}
+}
+
+fn is_object(v: json.Value) -> bool {
+	return match v {
+		Obj(m) => true
+		_ => false
+	}
+}
+
+fn is_array(v: json.Value) -> bool {
+	return match v {
+		Arr(a) => true
+		_ => false
+	}
+}
+
+fn is_null(v: json.Value) -> bool {
+	return match v {
+		Null => true
+		_ => false
+	}
+}
+
+fn has_key(v: json.Value, key: str) -> bool {
+	return match v {
+		Obj(m) => has(m, key)
+		_ => false
+	}
+}
+
+fn number(v: json.Value, other: f64) -> f64 {
+	return match v {
+		Num(n) => n
+		_ => other
+	}
+}
+
+fn small(v: json.Value, other: f32) -> f32 {
+	return f32(number(v, f64(other)))
+}
+
+// The integer of a number, at the ends of the range for what is out of it.
+fn integer(x: f64) -> int {
+	return int(min(max(x, -2147483648.0), 2147483647.0))
+}
+
+fn whole(v: json.Value, other: int) -> int {
+	return integer(number(v, f64(other)))
+}
+
+fn text(v: json.Value, other: str) -> str {
+	return match v {
+		Str(s) => s
+		_ => other
+	}
+}
+
+fn truth(v: json.Value) -> bool {
+	return match v {
+		Bool(b) => b
+		_ => false
+	}
+}
+
+fn count(v: json.Value) -> int {
+	return match v {
+		Arr(a) => len(a)
+		Obj(m) => len(m)
+		_ => 0
+	}
+}
+
+fn vec3_of(v: json.Value, other: f32) -> vec3 {
+	let x = small(json.at(v, 0), other)
+	let y = small(json.at(v, 1), other)
+	let z = small(json.at(v, 2), other)
+	return vec3(x, y, z)
+}
+
+fn vec4_of(v: json.Value, other: f32) -> vec4 {
+	return vec4(vec3_of(v, other), small(json.at(v, 3), other))
+}
