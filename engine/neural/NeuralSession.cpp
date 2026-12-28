@@ -1,6 +1,6 @@
 // SYNAPSE planner and CPU session, see NeuralSession.h.
 // Outside the GPU twin rule: planning (shape inference, constant folding, arena layout) is control code that runs once per
-// model; the kernels it schedules are in NeuralOps.h with their GPU twins in GpuNeural.h.
+// model; the kernels it schedules are in engine/fledge/neural.fdg with their GPU twins in GpuNeural.h.
 #include "NeuralSession.h"
 #include "GpuNeural.h"
 #include "engine/compute/ComputeProfile.h"
@@ -30,63 +30,18 @@ struct NeedsData : PlanError {
 
 [[noreturn]] void fail(const std::string& s) { throw PlanError(s); }
 
-// CPU execution of one step: convolutions and matrix products one output row at a time (bit-identical to the per-element reference),
-// large steps split over the host's worker pool (elements are independent).
+// CPU execution of one step; a large one is split over the host's worker pool (its parts are independent).
 void runStepCpu(const StepParams& p, const StepMemory<float>& m, WorkerPool* pool) {
+    const auto step = kernelStep(p, m);
     const Kernel k = Kernel(p.kernel);
-    const bool parallel = pool && pool->lanes() > 1;
-    if (k == Kernel::Conv && p.i[10] == 1) {   // stride 1 along W: register-blocked, four output channels per task
-        const uint32_t N = uint32_t(p.i[0]), M = uint32_t(p.i[4]), OH = uint32_t(p.i[5]), G = uint32_t(p.i[15]);
-        const uint32_t Mg = M / G, blocks = (Mg + 3) / 4, tasks = N * OH * G * blocks;
-        auto body = [&](size_t b, size_t e) {
-            for (size_t t = b; t < e; ++t) {
-                const uint32_t blk = uint32_t(t % blocks), g = uint32_t(t / blocks % G), oh = uint32_t(t / (blocks * G) % OH);
-                const uint32_t n = uint32_t(t / (blocks * G * OH));
-                const uint32_t mo0 = g * Mg + blk * 4;
-                const uint32_t mc = std::min<uint32_t>(4, g * Mg + Mg - mo0);
-                convRowBlock(p, m, n, oh, mo0, mc);
-            }
-        };
-        if (parallel && p.count >= 4096 && tasks > 1) pool->parallelForRanges(tasks, std::max<size_t>(1, tasks / (pool->lanes() * 8)), body);
-        else body(0, tasks);
+    const bool rows = k == Kernel::Conv || k == Kernel::ConvTranspose;
+    const uint32_t parts = fledge::neural::parts(step);
+    if (!pool || pool->lanes() <= 1 || parts <= 1 || p.count < (rows || k == Kernel::MatMul ? 4096u : 16384u)) {
+        fledge::neural::run(step, 0, parts);
         return;
     }
-    if (k == Kernel::Conv || k == Kernel::ConvTranspose) {
-        const uint32_t ow = uint32_t(std::max(1, p.i[6])), rows = p.count / ow;
-        auto body = [&](size_t b, size_t e) {
-            std::vector<float> acc(ow);
-            for (size_t r = b; r < e; ++r) convRow(p, m, uint32_t(r), acc.data(), k == Kernel::ConvTranspose);
-        };
-        if (parallel && p.count >= 4096 && rows > 1) pool->parallelForRanges(rows, std::max<size_t>(1, rows / (pool->lanes() * 4)), body);
-        else body(0, rows);
-        return;
-    }
-    if (k == Kernel::Pointwise && p.i[1] > 0 && p.i[8 + p.i[1] - 1] >= 8) {
-        const uint32_t len = uint32_t(p.i[8 + p.i[1] - 1]), runs = p.count / len;
-        auto body = [&](size_t b, size_t e) {
-            for (size_t r = b; r < e; ++r) pointwiseRun(p, m, uint32_t(r) * len, len);
-        };
-        if (parallel && p.count >= 16384 && runs > 1) pool->parallelForRanges(runs, std::max<size_t>(1, runs / (pool->lanes() * 4)), body);
-        else body(0, runs);
-        return;
-    }
-    if (k == Kernel::MatMul && p.i[1] >= 8) {
-        const uint32_t n = uint32_t(p.i[1]), rows = p.count / n;
-        auto body = [&](size_t b, size_t e) {
-            std::vector<float> acc(n);
-            for (size_t r = b; r < e; ++r) matMulRow(p, m, uint32_t(r), acc.data());
-        };
-        if (parallel && p.count >= 4096 && rows > 1) pool->parallelForRanges(rows, std::max<size_t>(1, rows / (pool->lanes() * 4)), body);
-        else body(0, rows);
-        return;
-    }
-    if (parallel && p.count >= 16384) {
-        pool->parallelForRanges(p.count, std::max<size_t>(1024, p.count / (pool->lanes() * 4)), [&](size_t b, size_t e) {
-            for (size_t i = b; i < e; ++i) runElement(p, m, uint32_t(i));
-        });
-        return;
-    }
-    runStep(p, m);
+    pool->parallelForRanges(parts, std::max<size_t>(rows ? 1 : 1024, parts / (pool->lanes() * 4)),
+                            [&](size_t b, size_t e) { fledge::neural::run(step, uint32_t(b), uint32_t(e)); });
 }
 
 int64_t normAxis(int64_t a, size_t rank) {
@@ -288,7 +243,7 @@ private:
             }
             probeLoaded_ = true;
         }
-        const StepMemory<float> mem{plan_.weights.data(), probeA_.data()};
+        const StepMemory<float> mem{plan_.weights, probeA_};
         for (; probeDone_ < plan_.steps.size(); ++probeDone_) {
             StepParams p = plan_.steps[probeDone_];
             for (int k = 0; k < 8; ++k) {
@@ -457,7 +412,7 @@ private:
         if (p.count == 0) return;
         if (folding_) {
             for (int k = 0; k < 8; ++k) p.slot[size_t(k)] = r[size_t(k)].kind == SlotRef::Fold ? r[size_t(k)].id + r[size_t(k)].offset : 0;
-            runStep(p, StepMemory<double>{nullptr, foldA_.data()});
+            runStep(p, StepMemory<double>{{}, foldA_});
             return;
         }
         const int s = int(plan_.steps.size());
@@ -1744,7 +1699,7 @@ private:
         copy(s, d, region, ss, contiguousStrides(region), 0, 0);
     }
 
-    // ---- quantized operators (NeuralQuant.h) ----------------------------------------------------------------------
+    // ---- quantized operators ----------------------------------------------------------------------
     // Constant int32 values stored bit for bit in W.
     std::string bitsConst(const std::string& name, std::vector<int32_t> v) {
         Value c;
@@ -1798,7 +1753,7 @@ private:
     void multipliers(const std::string& base, double sa, const std::vector<double>& sb, double sy) {
         std::vector<int32_t> ms, ns;
         for (double b : sb) {
-            const QuantMultiplier q = quantizeMultiplier(sa * b / sy);
+            const auto q = quantizeMultiplier(sa * b / sy);
             ms.push_back(q.m);
             ns.push_back(q.n);
         }
@@ -2126,7 +2081,7 @@ bool NeuralSession::createShared(const NeuralModel& model, std::shared_ptr<const
 // CPU run of the current plan with its guards. 1 done, 0 a guard did not hold.
 static int runPlanCpu(const NeuralPlan& plan, std::vector<float>& arena, const std::vector<NeuralSession::StepGroup>& groups,
                       compute::ComputeProfiler* profiler, WorkerPool* pool) {
-    const StepMemory<float> mem{plan.weights.data(), arena.data()};
+    const StepMemory<float> mem{plan.weights, arena};
     size_t g = 0;
     auto guardsHold = [&](uint32_t step) {
         for (; g < plan.guards.size() && plan.guards[g].step <= step; ++g)

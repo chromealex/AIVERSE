@@ -8,6 +8,7 @@
     "docs/agent-handoffs/fledge-sim-destruction.md",
     "docs/agent-handoffs/fledge-sim-matter.md",
     "docs/agent-handoffs/fledge-sim-physis.md",
+    "docs/agent-handoffs/fledge-sim-streets.md",
     "docs/agents/destruction.md",
     "docs/agents/feature-policy.json",
     "docs/features/deformable-matter.json",
@@ -35,6 +36,10 @@
     "engine/fledge/Liquid.h",
     "engine/fledge/Rubble.cpp",
     "engine/fledge/Rubble.h",
+    "engine/fledge/Traffic.cpp",
+    "engine/fledge/Traffic.h",
+    "engine/fledge/Vehicle.cpp",
+    "engine/fledge/Vehicle.h",
     "engine/fledge/Weather.cpp",
     "engine/fledge/Weather.h",
     "engine/fledge/bearing.fdg",
@@ -58,6 +63,8 @@
     "engine/fledge/soft_ground.fdg",
     "engine/fledge/space.fdg",
     "engine/fledge/splinters.fdg",
+    "engine/fledge/traffic.fdg",
+    "engine/fledge/vehicle.fdg",
     "engine/fledge/weather.fdg",
     "engine/fledge/winds.fdg",
     "engine/fluid/CMakeLists.txt",
@@ -65,6 +72,8 @@
     "engine/fluid/LiquaFlip.h",
     "engine/fluid/LiquaLattice.h",
     "engine/fluid/LiquaMesh.h",
+    "engine/mechanics/Traffic.h",
+    "engine/mechanics/VehicleControllers.h",
     "engine/physis/Physis.h",
     "engine/physis/PhysisAreaSnowpack.h",
     "engine/physis/PhysisClimate.h",
@@ -98,6 +107,7 @@
     "tests/fledge/physis.cpp",
     "tests/fledge/rubble.cpp",
     "tests/fledge/soft_ground.cpp",
+    "tests/fledge/streets.cpp",
     "tests/fluid/liqua_flip_test.cpp",
     "tests/fluid/liqua_mesh_test.cpp",
     "tests/fluid/liqua_test.cpp",
@@ -119,7 +129,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Heat with phases, soft ground, soft bodies and the LIQUA liquids (particles, lattice, FLIP and APIC, surface for pictures), cloth, and debris, loads, splits and solids of destruction in Fledge behind the same classes; climate, snow, disasters, wind, storms, gravity, weather and lightning of PHYSIS; the C++ and its SIMD kernels are removed.",
+      "note": "Heat with phases, soft ground, soft bodies and the LIQUA liquids (particles, lattice, FLIP and APIC, surface for pictures), cloth, and debris, loads, splits and solids of destruction in Fledge behind the same classes; climate, snow, disasters, wind, storms, gravity, weather and lightning of PHYSIS; vehicles and the traffic of streets; the C++ and its SIMD kernels are removed.",
       "evidence": []
     },
     "architecture": {

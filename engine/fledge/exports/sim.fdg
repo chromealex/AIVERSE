@@ -9,6 +9,7 @@ use liquid
 use liquid_flip
 use liquid_lattice
 use liquid_mesh
+use neural
 use real
 use rubble
 use snow
@@ -19,6 +20,7 @@ use space
 use splinters
 use traffic
 use vehicle
+use volume
 use weather
 use winds
 
@@ -577,6 +579,9 @@ fn _liquid[T: real.Real](setup: [T], counts: [int], numbers, place, speed: [T], 
 @export(nemi_fdg_vehicle_sound_state) fn vehicle_sound_state(state: [real.Fix], words: [long]) -> bool = vehicle.sound_state(state, words)
 @export(nemi_fdg_vehicle_sound_state_float) fn vehicle_sound_state_float(state: [real.Float], words: [long]) -> bool = vehicle.sound_state(state, words)
 
+@export(nemi_fdg_vehicle_sound_pedals) fn vehicle_sound_pedals(pedals: [real.Fix]) -> bool = vehicle.sound_pedals(pedals)
+@export(nemi_fdg_vehicle_sound_pedals_float) fn vehicle_sound_pedals_float(pedals: [real.Float]) -> bool = vehicle.sound_pedals(pedals)
+
 @export(nemi_fdg_vehicle_sag) fn vehicle_sag(mass, gravity, stiffness: real.Fix, wheels: int) -> real.Fix = vehicle.sag(mass, gravity, stiffness, wheels)
 @export(nemi_fdg_vehicle_sag_float) fn vehicle_sag_float(mass, gravity, stiffness: real.Float, wheels: int) -> real.Float = vehicle.sag(mass, gravity, stiffness, wheels)
 
@@ -614,3 +619,31 @@ fn _liquid[T: real.Real](setup: [T], counts: [int], numbers, place, speed: [T], 
 @export(nemi_fdg_traffic_walk_field) fn traffic_walk_field(wide, high: int, walk: [u8], start: int, steps, before: [int], most: int) { traffic.walk_field(wide, high, walk, start, steps, before, most) }
 // Empty if there is no way.
 @export(nemi_fdg_traffic_walk_way) fn traffic_walk_way(wide, high: int, walk: [u8], start, goal: int, seen: [int], stamp: int, steps, before: [int], most: int) -> [int] = traffic.walk_way(wide, high, walk, start, goal, seen, stamp, steps, before, most)??[]
+
+// Steps of neural networks: neural.fdg for engine/neural. The memories and numbers of a step are those of StepParams.
+@export(nemi_fdg_neural_parts) fn neural_parts(kernel, count: int, i: [int]) -> int = neural.parts(kernel, count, i)
+@export(nemi_fdg_neural_run) fn neural_run(w, a: [f32], bits, slot, i: [int], f: [f32], kernel, from, to: int) {
+	neural.run(neural.Step { w, a, bits, slot, i, f }, kernel, from, to)
+}
+
+@export(nemi_fdg_neural_fold) fn neural_fold(a: [f64], slot, i: [int], f: [f32], kernel, count: int) {
+	neural.fold(neural.Step { w: a, a, bits: [], slot, i, f }, kernel, count)
+}
+
+@export(nemi_fdg_neural_factor) fn neural_factor(r: f64) -> neural.WholeFactor = neural.factor(r)
+@export(nemi_fdg_neural_requantize) fn neural_requantize(sum, m, n: int) -> int = neural.requantize(sum, m, n)
+
+// A block of soft matter that a sphere presses: volume.fdg for engine/cloth/Volume.cpp.
+@export(nemi_fdg_volume_problem) fn volume_problem(l: volume.BlockLattice, layers: [volume.BlockLayer], start: [f32]) -> str = volume.mesh(l, layers, start).problem
+@export(nemi_fdg_volume_points) fn volume_points(l: volume.BlockLattice, layers: [volume.BlockLayer], start: [f32]) -> [f32] = volume.numbers(volume.mesh(l, layers, start).points)
+@export(nemi_fdg_volume_rules) fn volume_rules(l: volume.BlockLattice, layers: [volume.BlockLayer], start: [f32]) -> [volume.BlockRule] = volume.mesh(l, layers, start).rules
+@export(nemi_fdg_volume_groups) fn volume_groups(l: volume.BlockLattice, layers: [volume.BlockLayer], start: [f32]) -> [int] = volume.mesh(l, layers, start).groups
+@export(nemi_fdg_volume_solids) fn volume_solids(l: volume.BlockLattice, layers: [volume.BlockLayer], start: [f32]) -> [int] = volume.mesh(l, layers, start).solids
+@export(nemi_fdg_volume_control) fn volume_control(l: volume.BlockLattice, layers: [volume.BlockLayer], start: [f32]) -> volume.BlockControl = volume.mesh(l, layers, start).control
+@export(nemi_fdg_volume_run) fn volume_run(l: volume.BlockLattice, layers: [volume.BlockLayer], start: [f32], spheres: [f32]) -> [volume.BlockSample] {
+	return volume.run(volume.mesh(l, layers, start), spheres)
+}
+
+@export(nemi_fdg_volume_frames) fn volume_frames(l: volume.BlockLattice, layers: [volume.BlockLayer], start: [f32], samples: [volume.BlockSample]) -> [volume.BlockFrame] {
+	return volume.frames(volume.mesh(l, layers, start), samples)
+}

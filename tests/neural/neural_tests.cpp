@@ -285,7 +285,7 @@ void fastPathTest(const std::string& dir) {
             if (t.kind == 0) std::copy(t.data.begin(), t.data.end(), s.input(t.name).begin());
         std::vector<float> a(s.arena().begin(), s.arena().end());
         s.run();
-        const StepMemory<float> mem{s.plan().weights.data(), a.data()};
+        const StepMemory<float> mem{s.plan().weights, a};
         for (const StepParams& p : s.plan().steps) runStep(p, mem);
         for (const PlanIo& io : s.plan().outputs)
             if (!(io.slot & kSlotConst))
@@ -491,7 +491,7 @@ int main(int argc, char** argv) {
     }
     {   // integer multiplier: r = M / 2^n within 2^-31 relative
         for (double r : {0.75, 1e-3, 3.2e-5, 1.0 / 3.0, 0.0123456789}) {
-            const QuantMultiplier q = quantizeMultiplier(r);
+            const auto q = quantizeMultiplier(r);
             check(std::fabs(double(q.m) / std::ldexp(1.0, q.n) - r) <= r * 1e-9, "quantizeMultiplier " + std::to_string(r));
         }
         check(requantize(1000, 1 << 30, 31) == 500 && requantize(-1001, 1 << 30, 31) == -500 && requantize(3, 1 << 30, 31) == 2,

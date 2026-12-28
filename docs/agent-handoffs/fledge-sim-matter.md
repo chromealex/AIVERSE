@@ -23,7 +23,7 @@ WebAssembly, MSVC, macOS, iOS, Android.
 
 Slower than before: conduction of heat (1.6 to 2 times), a step of the ground (1.4 to 3), FLIP and APIC (1.2 to 1.7).
 
-Deleted afterwards: `engine/cloth/Volume.{h,cpp}`, `VolumeStep.inc`, `VolumeTypes.inc` and `VolumeMetal.h.in`. Nothing called them and they had no test.
+The soft block of `engine/cloth/Volume.{h,cpp}` is in Fledge too: docs/agent-handoffs/fledge-sim-volume.md.
 
 Next: destruction (`Split.h`, `Load.h`, `Debris.h`, `Shards.h`), then mechanics and PHYSIS. What stands on the ECS (`LiquaZone.h`,
 `LiquaFlood.h`, `LiquaNereid.h`, batches and far cloths) waits for the core of the simulation.

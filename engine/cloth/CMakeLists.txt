@@ -1,4 +1,4 @@
-add_library(nemi_cloth STATIC Cloth.cpp TemporalLod.cpp)
+add_library(nemi_cloth STATIC Cloth.cpp TemporalLod.cpp Volume.cpp)
 target_include_directories(nemi_cloth PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(nemi_cloth PRIVATE nemi_fledge)
 if(NOT EMSCRIPTEN)

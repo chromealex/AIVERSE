@@ -12,6 +12,7 @@ Code: `sim`, `world`, `game`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`
 | LIQUA: water with FLIP and APIC | `liquid_flip.fdg` | the step in `LiquaFlip.h` |
 | LIQUA: surface for pictures | `liquid_mesh.fdg` | the marching cubes in `LiquaMesh.h` |
 | Cloth | `cloth.fdg` | the solver in `Cloth.cpp` |
+| Soft block of foam or gel under the hand, on the processor and the GPU | `volume.fdg`, `compute/shaders/volume.fdg` | `VolumeStep.inc`, `VolumeMetal.h.in` |
 | Destruction: debris that falls, rolls and topples, damage of a blast | `rubble.fdg` | the ticks in `Debris.h` |
 | Destruction: loads and bending of a building | `bearing.fdg` | the solver in `Load.h` |
 | Destruction: splitting of a part, solids of the pieces | `splinters.fdg` | `Split.h`, the cutting in `Shards.h` |
@@ -20,6 +21,9 @@ Code: `sim`, `world`, `game`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`
 | PHYSIS: fire, floods, quakes | `disasters.fdg` | the tick in `PhysisDisasters.h` |
 | PHYSIS: wind, storms, gravity, loads on bodies | `winds.fdg` | `PhysisWind.h`, `PhysisStorm.h`, `PhysisGravity.h`, `PhysisForces.h` |
 | PHYSIS: airs, banks of rain, fog and dust, lightning | `weather.fdg`, `lightning.fdg` | `PhysisWeather.h`, `PhysisLightning.h` |
+| Vehicles: wheels with gears, tyres and springs, tracks, hovercraft, aircraft | `vehicle.fdg` | the steps in `VehicleControllers.h` |
+| SYNAPSE: the kernels of neural networks | `neural.fdg` | `NeuralOps.h`, `NeuralQuant.h` |
+| Streets: the net of roads, curved roads, drivers, ways on foot | `traffic.fdg` | `mechanics/Traffic.h` |
 
 What is left of these files holds the memory of a field and calls the functions. Their `io` layouts did not change, so saved
 games open.
@@ -47,6 +51,12 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | Loads of a building of 4000 chunks | 1.46 ms | 1.01 ms |
 | Split of 32x32x32 cells between 32 sites | 2.6 ms | 1.6 ms |
 | PHYSIS, worlds of a random test with all parts | 197 to 236 ms | 213 to 246 ms |
+| One step of a vehicle, all kinds mixed | 0.3 us | 0.5 us |
+| One decision of a driver in traffic | 0.2 us | 0.28 us |
+| Longest ways on foot in a city | 4.8 ms | 3.4 ms |
+| Soft blocks of a random test | 109 to 123 ms | 137 to 160 ms |
+| Network, product of matrices, plain and turned | 2.3 ms, 16.1 ms | 2.3 ms, 18.6 ms |
+| Network, convolution 3x3, 1x1, by channel | 29.3 ms, 11.4 ms, 1.8 ms | 25.9 ms, 18.0 ms, 1.0 ms |
 
 The temperature of one cell costs a call (0.1 us), so code that reads many takes `HeatField::temperatures()` once.
 

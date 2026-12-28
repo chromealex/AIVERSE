@@ -165,6 +165,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("caverns.density", "caverns", "engine/world/TerraWeaveCavernsMesh.h", "engine/render/TerraWeaveCavernsGpuMesh.h", BitExact) \
     X("caverns.mesh", "caverns", "engine/world/TerraWeaveCavernsMesh.h", "engine/render/TerraWeaveCavernsGpuMesh.h", BitExact) \
     X("cloth.solver", "cloth", "engine/cloth/Cloth.h", "engine/cloth/ClothGpu.h", Tolerance) \
+    X("cloth.block", "cloth", "engine/cloth/Volume.h", "engine/compute/shaders/volume.fdg", Tolerance) \
     X("fluid.liqua_substep", "fluid", "engine/fluid/Liqua.h", "engine/fluid/GpuLiqua.h", BitExact) \
     X("fluid.liqua_lattice", "fluid", "engine/fluid/LiquaLattice.h", "engine/fluid/GpuLiquaLattice.h", BitExact) \
     X("fluid.liqua_smoke", "fluid", "engine/fluid/LiquaLattice.h", "engine/fluid/GpuLiquaLattice.h", BitExact) \
@@ -224,14 +225,14 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("physis.weather", "physis", "engine/physis/PhysisWeather.h", "", Exempt) \
     X("audio.contact_scene", "audio", "engine/audio/contact/PhysicsSound.cpp", "", Exempt) \
     X("audio.spatial_mix", "audio", "engine/audio/AudioMixer.h", "", Exempt) \
-    X("neural.gemm", "neural", "engine/neural/NeuralOps.h", "engine/neural/GpuNeural.h", Tolerance) \
-    X("neural.conv", "neural", "engine/neural/NeuralOps.h", "engine/neural/GpuNeural.h", Tolerance) \
-    X("neural.pointwise", "neural", "engine/neural/NeuralOps.h", "engine/neural/GpuNeural.h", Tolerance) \
-    X("neural.reduce", "neural", "engine/neural/NeuralOps.h", "engine/neural/GpuNeural.h", Tolerance) \
-    X("neural.layout", "neural", "engine/neural/NeuralOps.h", "engine/neural/GpuNeural.h", Tolerance) \
-    X("neural.recurrent", "neural", "engine/neural/NeuralOps.h", "engine/neural/GpuNeural.h", Tolerance) \
-    X("neural.int_gemm", "neural", "engine/neural/NeuralQuant.h", "engine/neural/GpuNeural.h", BitExact) \
-    X("neural.quantize", "neural", "engine/neural/NeuralQuant.h", "engine/neural/GpuNeural.h", BitExact) \
+    X("neural.gemm", "neural", "engine/fledge/neural.fdg", "engine/neural/GpuNeural.h", Tolerance) \
+    X("neural.conv", "neural", "engine/fledge/neural.fdg", "engine/neural/GpuNeural.h", Tolerance) \
+    X("neural.pointwise", "neural", "engine/fledge/neural.fdg", "engine/neural/GpuNeural.h", Tolerance) \
+    X("neural.reduce", "neural", "engine/fledge/neural.fdg", "engine/neural/GpuNeural.h", Tolerance) \
+    X("neural.layout", "neural", "engine/fledge/neural.fdg", "engine/neural/GpuNeural.h", Tolerance) \
+    X("neural.recurrent", "neural", "engine/fledge/neural.fdg", "engine/neural/GpuNeural.h", Tolerance) \
+    X("neural.int_gemm", "neural", "engine/fledge/neural.fdg", "engine/neural/GpuNeural.h", BitExact) \
+    X("neural.quantize", "neural", "engine/fledge/neural.fdg", "engine/neural/GpuNeural.h", BitExact) \
     X("modeling.sculpt", "modeling", "libraries/include/nemilib/modeling/Sculpt.h", "libraries/include/nemilib/modeling/GpuSculpt.h", Tolerance) \
     X("modeling.joint_sweep", "modeling", "libraries/include/nemilib/modeling/JointSweep.h", "libraries/include/nemilib/modeling/GpuJointSweep.h", Tolerance) \
     X("modeling.joints", "modeling", "libraries/modeling/Joints.cpp", "", Exempt) \
