@@ -101,7 +101,8 @@ bed right under the water, `seaUnder()`: three steps down the picture along the 
 shore, `farPoint()`: the sides of a rock wore white dashes of surf that belonged to nothing. A point of the picture whose own ground stands
 far before the water stays dry, `landBefore()`. Where the run up the sand fades out behind a bank, sand above the waves is dry in every pixel: the mesh over it is
 only half lifted there, and its cells stood on the beach as dark teeth.
-High land a little before the water is no shore of it either, from 80 m on.
+High land a little before the water is no shore of it either, from 80 m on. On a wall, and
+where the picture goes from a rock to the water behind it, there is no surf: the shallows there are a line thinner than a pixel, and it was drawn as white dashes.
 The share of the waves behind an island (`fetch()`) looks along twelve ways; cells beside each other take other ways and other steps, and `evenOut()` gives the
 mean of four by four of them. With the same twelve ways in every cell the share jumped by a third from one cell to the next: steps in the edge of the sea, dark bands on it.
 

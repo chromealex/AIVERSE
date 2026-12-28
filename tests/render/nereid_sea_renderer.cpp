@@ -224,7 +224,7 @@ void horizon(gfx::Device& d,float height,double away,bool wet) {
     constexpr double zNear=1,zFar=1e6;
     {gfx::PassDesc p;p.colorTarget=sheet;p.clearColor[3]=height;p.depthTarget=behind;p.clearDepth=float(std::min(1.0,1-(zNear*zFar/away-zNear)/(zFar-zNear)));d.beginPass(p);d.endPass();}
     Camera cam;cam.zNear=float(zNear);cam.zFar=float(zFar);cam.fovY=fov;cam.setPose({0,0,0},quat{});
-    sea::SeaFrame f;f.eye={0,R+high,0};f.x={1,0,0};f.y={0,1,0};f.z={0,0,1};f.wide[0]=f.wide[1]=std::tan(fov/2);f.clip=cam.proj(1,false)*cam.view();f.zNear=cam.zNear;f.zFar=cam.zFar;f.width=f.height=n;f.depth=behind;f.sheet=sheet;
+    sea::SeaFrame f;f.eye={0,R+high,0};f.x={1,0,0};f.y={0,1,0};f.z={0,0,1};f.wide[0]=f.wide[1]=std::tan(fov/2);f.clip=cam.proj(1,d.info().clipDepthZeroToOne)*cam.view();f.zNear=cam.zNear;f.zFar=cam.zFar;f.width=f.height=n;f.depth=behind;f.sheet=sheet;
     s.prepare(d,f);
     {gfx::PassDesc p;p.colorTarget=out;p.depthTarget=depth;for(int i=0;i<4;++i)p.clearColor[i]=0;d.beginPass(p);s.draw(d,f);d.endPass();}
     std::vector<uint8_t> got;d.captureTexture(out,[&](int,int,std::vector<uint8_t> p){got=std::move(p);});d.endFrame();
@@ -255,7 +255,7 @@ void beneath(gfx::Device& d) {
         Camera cam;cam.zNear=.05f;cam.zFar=4000;cam.fovY=fov;cam.setPose({0,0,0},quat::axisAngle({0,1,0},float(k)*1.7f)*quat::axisAngle({1,0,0},.8f));
         const mat4 v=cam.view();sea::SeaFrame f;f.seconds=20+k*3.1;const double x=k*37.0,z=k*-61.0;
         f.x={v.at(0,0),v.at(0,1),v.at(0,2)};f.y={v.at(1,0),v.at(1,1),v.at(1,2)};f.z={v.at(2,0),v.at(2,1),v.at(2,2)};
-        f.wide[0]=f.wide[1]=std::tan(fov/2);f.clip=cam.proj(1,false)*v;f.zNear=cam.zNear;f.zFar=cam.zFar;f.width=f.height=n;f.depth=behind;f.sheet=sheet;
+        f.wide[0]=f.wide[1]=std::tan(fov/2);f.clip=cam.proj(1,d.info().clipDepthZeroToOne)*v;f.zNear=cam.zNear;f.zFar=cam.zFar;f.width=f.height=n;f.depth=behind;f.sheet=sheet;
         d.beginFrame(n,n);
         f.eye={x,R-2,z};s.prepare(d,f);f.eye.y=R+s.heightAt(f.eye)-.9;s.prepare(d,f);
         {gfx::PassDesc p;p.colorTarget=sheet;p.clearColor[3]=-4000;p.depthTarget=behind;p.clearDepth=1;d.beginPass(p);d.endPass();}
@@ -277,7 +277,7 @@ void surf(gfx::Device& d) {
     Camera cam;cam.zNear=zNear;cam.zFar=zFar;cam.fovY=fov;cam.setPose({0,0,0},quat::axisAngle({0,1,0},3.f)*quat::axisAngle({1,0,0},-.2f));
     const mat4 v=cam.view();sea::SeaFrame f;f.eye={0,R+high,0};
     f.x={v.at(0,0),v.at(0,1),v.at(0,2)};f.y={v.at(1,0),v.at(1,1),v.at(1,2)};f.z={v.at(2,0),v.at(2,1),v.at(2,2)};
-    f.wide[1]=std::tan(fov/2);f.wide[0]=f.wide[1]*w/n;f.clip=cam.proj(float(w)/n,false)*v;f.zNear=zNear;f.zFar=zFar;f.width=w;f.height=n;f.rowsDown=d.info().renderTargetFlipY;
+    f.wide[1]=std::tan(fov/2);f.wide[0]=f.wide[1]*w/n;f.clip=cam.proj(float(w)/n,d.info().clipDepthZeroToOne)*v;f.zNear=zNear;f.zFar=zFar;f.width=w;f.height=n;f.rowsDown=d.info().renderTargetFlipY;
     char glue[700];std::snprintf(glue,sizeof glue,
         "vec3 seaOut(vec3 c){ vec2 a=vec2(gl_FragCoord.x/%d.*2.-1.,(gl_FragCoord.y/%d.*2.-1.)*%d.)*vec2(%f,%f); float t=gl_FragCoord.z*2.-1., far=2.*%f*%f/(%f+%f-t*(%f-%f));\n"
         "float y=%f+far*dot(vec3(%f,%f,%f),vec3(a,-1.)); return vec3(y>.12?1.:0.); } vec3 seaSky(vec3 d,vec3 s,float at){ return vec3(.5); }\n",
@@ -326,7 +326,7 @@ void murk(gfx::Device& d) {
         {gfx::PassDesc p;p.colorTarget=marks;p.clearColor[0]=p.clearColor[2]=0;p.clearColor[1]=silt;p.clearColor[3]=1;p.depthTarget=depth;d.beginPass(p);d.endPass();}
         Camera cam;cam.zNear=zNear;cam.zFar=zFar;cam.fovY=fov;cam.setPose({0,0,0},quat::axisAngle({1,0,0},-1.4f));const mat4 v=cam.view();
         sea::SeaFrame f;f.eye={0,R+high,0};f.seconds=20;f.x={v.at(0,0),v.at(0,1),v.at(0,2)};f.y={v.at(1,0),v.at(1,1),v.at(1,2)};f.z={v.at(2,0),v.at(2,1),v.at(2,2)};
-        f.wide[0]=f.wide[1]=std::tan(fov/2);f.clip=cam.proj(1,false)*v;f.zNear=zNear;f.zFar=zFar;f.width=f.height=n;f.depth=behind;f.sheet=sheet;f.marks=marks;
+        f.wide[0]=f.wide[1]=std::tan(fov/2);f.clip=cam.proj(1,d.info().clipDepthZeroToOne)*v;f.zNear=zNear;f.zFar=zFar;f.width=f.height=n;f.depth=behind;f.sheet=sheet;f.marks=marks;
         s.prepare(d,f);{gfx::PassDesc p;p.colorTarget=out;p.depthTarget=depth;for(int i=0;i<4;++i)p.clearColor[i]=diver?1.f:0.f;d.beginPass(p);s.draw(d,f);d.endPass();}
         std::vector<uint8_t> got;d.captureTexture(out,[&](int,int,std::vector<uint8_t> p){got=std::move(p);});d.endFrame();
         for(int i=0;i<4&&got.empty();++i){d.waitIdle();d.beginFrame(n,n);d.endFrame();}
