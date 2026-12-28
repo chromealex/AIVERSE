@@ -361,11 +361,11 @@ int main(){
             NEMI_TEST_CHECK(read(mtl).find("../Models/repair-texture.png")!=std::string::npos);
             studioReplayAssetMove(project,*recorded,false);
             NEMI_TEST_CHECK(read(obj)==objBytes&&read(mtl)==mtlBytes);
-            const auto utf16=studioDaeEncodeUtf16(daeBytes,1);
+            const auto utf16=fledge::toUtf16(daeBytes,1);
             write(dae,utf16);
             move=StudioTransferPlan::internal(project,"Other",{"Models/repair-texture.png"});
             (void)move.apply(move.token(),{},{},&recorded,true);
-            NEMI_TEST_CHECK(studioDaeUtf16Endian(read(dae))==1);
+            NEMI_TEST_CHECK(fledge::utf16Order(read(dae))==1);
             NEMI_TEST_CHECK(studioDaeRepairText(read(dae)).find("../Other/repair-texture.png")!=std::string::npos);
             studioReplayAssetMove(project,*recorded,false);
             NEMI_TEST_CHECK(read(dae)==utf16);

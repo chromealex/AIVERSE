@@ -1,0 +1,45 @@
+// The code of Studio and of the editor tools that is written in Fledge. Every @export is a C function; the headers next to
+// this file call them (docs/fledge-in-engine.md). A game does not contain this library.
+use resource_repair as repair
+
+// Links in files of models (ResourceRepair.h).
+@export(nemi_editor_fdg_glb_json) fn glb_json(bytes: str) -> int! {
+	return repair.glb_json(bytes)
+}
+
+@export(nemi_editor_fdg_glb_prefix_fits) fn glb_prefix_fits(prefix: str, tail: long) -> bool {
+	return repair.prefix_fits(prefix, tail)
+}
+
+// Nothing if the file would be too long.
+@export(nemi_editor_fdg_glb_prefix) fn glb_prefix(json: str, tail: long) -> [u8] {
+	return repair.prefix(json, tail)??[]
+}
+
+@export(nemi_editor_fdg_hex) fn hex(bytes: str) -> [u8]! {
+	return repair.hex(bytes)
+}
+
+@export(nemi_editor_fdg_unhex) fn unhex(text: str) -> [u8]! {
+	return repair.unhex(text)
+}
+
+@export(nemi_editor_fdg_wavefront) fn wavefront(text: str, obj: bool) -> [repair.Slot] {
+	return repair.wavefront(text, obj)
+}
+
+@export(nemi_editor_fdg_patched) fn patched(text: str, names: [str], from, to: [int], keys, values: [str]) -> str! {
+	return repair.patched(text, names, from, to, keys, values)
+}
+
+@export(nemi_editor_fdg_utf16_order) fn utf16_order(text: str) -> int {
+	return repair.utf16_order(text)
+}
+
+@export(nemi_editor_fdg_utf16) fn utf16(text: str, order: int) -> [u8]! {
+	return repair.utf16(text, order)
+}
+
+@export(nemi_editor_fdg_xml_escaped) fn xml_escaped(text: str) -> str {
+	return repair.escaped(text)
+}
