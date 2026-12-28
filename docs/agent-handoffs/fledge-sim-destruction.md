@@ -12,7 +12,7 @@ Results (Linux container, x64, GCC):
 
 - Old against new side by side with random input, three seeds, equal to the bit: about 9300 ticks of debris for each seed, blasts, loads, shares, bending,
   splits, about 19000 faces of solids for each seed. `tests/fledge/rubble.cpp` keeps digests of the old C++.
-- CTest passes, after the merge with the shared branch: all `fledge_*` tests (46) and all destruction tests (10, `destruction_bake` too).
+- CTest passes, after a merge with the shared branch: 47 `fledge_*` tests and all destruction tests (10). Not built here: the 6 tests of texture and model files, which are of another area.
 - `nemi_compute_gpu_vulkan` (Lavapipe) and `nemi_compute_gpu_gles` (Mesa): all twins pass, destruction to the bit.
 
 NOT RUN: the whole suite, Metal, WebAssembly, MSVC, macOS, iOS, Android.
