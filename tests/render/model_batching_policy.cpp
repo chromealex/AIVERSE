@@ -14,7 +14,7 @@
 #include "engine/render/StaticCrossModelBatchPolicy.h"
 #include "engine/render/ModelLodTransition.h"
 #include "engine/render/EcsStaticModelRender.h"
-#include "engine/render/ModelShaders.h"
+#include "ModelVariants.h"
 #include "engine/render/ModelSamplingPolicy.h"
 #include <cstdlib>
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "model batching check failed: %s at %d\n", #x, __LINE__); std::exit(1); } } while (0)
@@ -890,11 +890,13 @@ int main() {
     // the legacy permutation must still select the original MU0 block.
     {
         CHECK(36u * sizeof(float) == 144u);
-        CHECK(std::strstr(shaders::kModelMSL, "GPU_INSTANCE_BUFFER") != nullptr);
-        CHECK(std::strstr(shaders::kModelMSL,
-            "#define INSTANCE gpuInstances[iid]") != nullptr);
-        CHECK(std::strstr(shaders::kModelMSL,
-            "#define INSTANCE u.inst[iid]") != nullptr);
+        ModelVariant v;
+        v.instances = 32;
+        const auto block = nemi::test::chosen(v).metal;
+        v.gpuBuffer = true;
+        const auto buffer = nemi::test::chosen(v).metal;
+        CHECK(nemi::test::has(buffer, "device const") && nemi::test::has(buffer, "[[instance_id]]"));
+        CHECK(!nemi::test::has(block, "device const") && nemi::test::has(block, "constant") && nemi::test::has(block, "[[buffer(1)]]"));
     }
 
     // Adaptive ICB is a three-way policy, not a disguised CPU MDI fallback:

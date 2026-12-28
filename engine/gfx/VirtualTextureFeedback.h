@@ -461,7 +461,7 @@ inline std::string virtualTextureMaskedFeedbackFragmentMSL(
     return shader;
 }
 
-// Matches Renderer3D ModelShaders.h LODFADE 4x4 ordered screen-space
+// Matches Renderer3D model_draw.fdg LODFADE 4x4 ordered screen-space
 // coverage. Supply the same threshold/invert as the visible model pass.
 // The feedback viewport must use the same pixel grid as the scene, or
 // coverage will differ (downsampled feedback needs explicit coordinate map).

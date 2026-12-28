@@ -17,7 +17,7 @@ fn finite4(v: vec4) -> bool { return finite3(v.xyz)&&finite(v.w) }
 
 fn arm(i: int) -> vec2 {
 	let k = i%6
-	let high = 0.8660254037844386
+	let high = float(0.8660254037844386)
 	if k==0 { return vec2(1.0, 0.0) }
 	if k==1 { return vec2(0.5, high) }
 	if k==2 { return vec2(-0.5, high) }

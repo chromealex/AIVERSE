@@ -217,7 +217,7 @@ docs/handoffs/prisma-stage-night-sky-2026-11-30.md.
 
 ## Museum shine: probe normalization, SSR footprint, dark adaptation (2026-11-30, branch museum/shine)
 
-- **Reflection probe normalization** (`ModelShaders.h`, GLSL + MSL): inside a probe the specular is scaled by
+- **Reflection probe normalization** (`model_draw.fdg`, GLSL + MSL): inside a probe the specular is scaled by
   luma(amb + dd + sun * ndl * sh + dynamic GI) / luma(probe band 3 around n), clamped to [0, 1] (as UE's
   reflection captures): a room whose lights are off, a dark corner or a wall lit only by emissive panels no
   longer mirrors the bright room the probe captured. RT hit shading (`RtReflectionShaders.h`) is unchanged.

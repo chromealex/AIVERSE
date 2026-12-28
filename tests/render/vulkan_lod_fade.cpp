@@ -4,7 +4,7 @@
 #include "engine/gfx/vulkan/Vulkan.h"
 #include "engine/gfx/vulkan/VkShaderCompiler.h"
 #include "engine/render/GpuSceneDrawCommands.h"
-#include "engine/render/ModelShaders.h"
+#include "ModelVariants.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -19,17 +19,14 @@ static int probe(bool grouped) {
         std::fprintf(stderr,"GLSL: %s\n",error.c_str());
         return 1;
     }
-    const std::string defs="#define LODFADE 1\n#define NEMI_INST "+std::to_string(grouped?4:1)+"\n#define NEMI_Q 2\n";
-    const std::string vs=defs+shaders::kModelVS;
-    const std::string production=shaders::kModelFS;
-    const size_t begin=production.find("ivec2 lp=ivec2(floor(gl_FragCoord.xy))");
-    const size_t end=production.find("#endif",begin);
-    REQUIRE(begin!=std::string::npos && end!=std::string::npos);
-    const std::string fs="flat in vec4 v_lod; out vec4 color; void main(){\n"+
-        production.substr(begin,end-begin)+"color=vec4(v_lod.y,1.0-v_lod.y,0,1); }";
+    ModelVariant variant;
+    variant.lodFade=true;variant.instances=grouped?4:1;
+    const auto production=modelTexts(variant,false);
+    const auto chosen=nemi::test::chosen(variant,{{"NEMI_VULKAN","1"}});
+    const std::string vs=chosen.vertex,fs=nemi::test::lodProbe(chosen.fragment,false);
     nemi::gfx::vk::SpirvProgram pair;
     REQUIRE(nemi::gfx::vk::compileProgram(vs,fs,false,pair));
-    REQUIRE(nemi::gfx::vk::compileProgram(vs,defs+shaders::kModelFS,false,pair));
+    REQUIRE(nemi::gfx::vk::compileProgram(production.vertex,production.fragment,false,pair));
     std::puts("PASS Vulkan LOD compute, model shader and dither probe compilation");
     auto dev=createVulkanDevice(VulkanWindow{},&error);
     if (!dev || !dev->supportsGpuAuthoredIndirectDraw()) {
