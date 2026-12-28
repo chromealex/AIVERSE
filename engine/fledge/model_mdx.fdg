@@ -364,7 +364,7 @@ struct _Vertices {
 
 fn _meshes(m: _Made) -> ! {
 	let back = _backwards(m.s)
-	let mesh = model_draft.Mesh { name: "mesh", parts: [], joints: [] }
+	let mesh = model_draft.mesh("mesh")
 	var levels = false
 	for i in 0..len(m.s.geosets) {
 		let g = m.s.geosets[i]

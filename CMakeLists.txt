@@ -1654,14 +1654,14 @@ add_library(nemi_models STATIC
     engine/render/GlobalGeometryPool.cpp
     engine/render/PictureStones.cpp   # stones of a ground picture: finder and places
     engine/render/ModelFiles.cpp   # readers in Fledge: OBJ, PLY, STL, 3DS
-    engine/render/ModelGltf.cpp
+    engine/render/GltfDress.cpp
     engine/render/Animation.cpp
     engine/render/neural/NeuralSurface.cpp
     engine/render/TextureGen.cpp)
 # STRATA hashes the imported normal bits. Fused dot products on ARM used
 # to invalidate an otherwise identical glTF archive cooked on x86 or Wasm.
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
-    set_property(SOURCE engine/render/ModelGltf.cpp APPEND PROPERTY COMPILE_OPTIONS "-ffp-contract=off")
+    set_property(SOURCE engine/render/GltfDress.cpp APPEND PROPERTY COMPILE_OPTIONS "-ffp-contract=off")
 endif()
 option(NEMI_BLP "Runtime BLP1/BLP2 image decoding" ON)
 if(NOT NEMI_BLP)
@@ -1735,6 +1735,7 @@ add_library(nemi_macro STATIC engine/render/Macro.cpp engine/render/MacroNormal.
 add_library(NEMI::macro ALIAS nemi_macro)
 target_include_directories(nemi_macro PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(nemi_macro PUBLIC cxx_std_20)
+target_link_libraries(nemi_macro PUBLIC nemi_fledge)
 # The glTF CPU importer may bake a normal-derived relief chart before upload.
 # The portable MACRO library has no dependency on nemi_models.
 target_link_libraries(nemi_models PRIVATE nemi_macro)
@@ -6423,8 +6424,7 @@ if(NEMI_BUILD_TESTS AND TARGET nemi_editor_core)
 endif()
 if(NEMI_BUILD_STRATA)
     add_library(nemi_strata_builder STATIC
-        engine/render/StrataBuilder.cpp
-        engine/render/StrataSeamTopology.cpp)
+        engine/render/StrataBuilder.cpp)
     target_link_libraries(nemi_strata_builder PUBLIC nemi_fledge)
     target_include_directories(nemi_strata_builder PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
     add_library(nemi_strata_model_adapter STATIC
