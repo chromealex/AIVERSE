@@ -237,14 +237,14 @@ private:
 };
 
 namespace tread_detail {
-// I.anim = {world height of the root, share of the lean, reach, up axis} (TreadModel::parameters): the last two say how to
+// sg_anim = {world height of the root, share of the lean, reach, up axis} (TreadModel::parameters): the last two say how to
 // read the way to the root of the plant out of the texture coordinates (GroundTreadModel.h).
 inline constexpr const char* kBody = R"(
 %VEC4% td_a=floor(SG_TEXEL0(0,%SIDE%)*255.0+0.5),td_b=floor(SG_TEXEL0(1,%SIDE%)*255.0+0.5),td_c=floor(SG_TEXEL0(2,%SIDE%)*255.0+0.5);
 %VEC2% td_low=%VEC2%(td_a.x+td_a.y*256.0+td_a.z*65536.0,td_b.x+td_b.y*256.0+td_b.z*65536.0)-8388608.0;
 float td_cell=max((td_c.x+td_c.y*256.0+td_c.z*65536.0)/65536.0,0.001);
-%VEC2% td_way=(fract(%UV%*8192.0)*2.0-1.0)*I.anim.z;
-%VEC3% td_ca=I.anim.w<0.5?sg_c1:sg_c0,td_cb=I.anim.w>1.5?sg_c1:sg_c2;
+%VEC2% td_way=(fract(sg_uv0*8192.0)*2.0-1.0)*sg_anim.z;
+%VEC3% td_ca=sg_anim.w<0.5?sg_c1:sg_c0,td_cb=sg_anim.w>1.5?sg_c1:sg_c2;
 %VEC2% td_uv=(sg_world.xz+td_ca.xz*td_way.x+td_cb.xz*td_way.y)/td_cell-0.5-td_low;
 %VEC3% td_move=%VEC3%(0.0,0.0,0.0);
 if(td_uv.x>=0.0&&td_uv.y>=0.0&&td_uv.x<%SIDE%.0-1.0&&td_uv.y<%SIDE%.0-1.0){
@@ -255,8 +255,8 @@ if(td_uv.x>=0.0&&td_uv.y>=0.0&&td_uv.x<%SIDE%.0-1.0&&td_uv.y<%SIDE%.0-1.0){
   %VEC2% td_lean=(td_s.xy*255.0-128.0)/127.0;
   float td_n=length(td_lean);
   if(td_n>0.002){
-    float td_t=min(td_n,1.0)*%FLAT%*I.anim.y;
-    float td_h=min(max(sg_world.y-I.anim.x,0.0),td_s.z*%TALL%);
+    float td_t=min(td_n,1.0)*%FLAT%*sg_anim.y;
+    float td_h=min(max(sg_world.y-sg_anim.x,0.0),td_s.z*%TALL%);
     td_move=%VEC3%(td_lean.x/td_n*sin(td_t)*td_h,(cos(td_t)-1.0)*td_h,td_lean.y/td_n*sin(td_t)*td_h);
   }
 }
@@ -269,7 +269,6 @@ inline std::string specialize(bool metal) {
     const auto rep = [&](const std::string& from, const std::string& to) {
         for (size_t at = 0; (at = s.find(from, at)) != std::string::npos; at += to.size()) s.replace(at, from.size(), to);
     };
-    rep("%UV%", metal ? "in.uv" : "a_uv");
     rep("%SIDE%", std::to_string(kTreadSide));
     rep("%FLAT%", std::to_string(kTreadFlat));
     rep("%TALL%", std::to_string(kTreadTallest));

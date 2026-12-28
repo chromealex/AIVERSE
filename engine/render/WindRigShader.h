@@ -22,7 +22,7 @@ float wr_count=floor(wr_h.x*255.0+0.5)+floor(wr_h.y*255.0+0.5)*256.0;
 float wr_unit=exp2(floor(wr_h.z*255.0+0.5)-20.0);
 float wr_node=floor(sg_color.x*255.0+0.5)+floor(sg_color.y*255.0+0.5)*256.0;
 float wr_flutter=sg_color.z;
-%VEC3% wr_W=%VEC3%(I.anim.x,0.0,I.anim.y);
+%VEC3% wr_W=%VEC3%(sg_anim.x,0.0,sg_anim.y);
 float wr_strength=length(wr_W);
 %VEC3% wr_q=sg_object;
 %VEC3% wr_off=%VEC3%(0.0,0.0,0.0);
@@ -59,8 +59,8 @@ for(int wr_l=0;wr_l<4;++wr_l){
   %VEC% wr_m1=SG_TEXEL1(wr_a1%64,wr_a1/64);
   float wr_m=mix(wr_m0[wr_i0&3],wr_m1[wr_i1&3],wr_f-float(wr_i0));
   %VEC3% wr_perp=wr_W-wr_axis*dot(wr_W,wr_axis);
-  float wr_ph=I.anim.z*(0.6+1.4*wr_stiff)+wr_phase0*6.2831853;
-  float wr_wave=0.62+0.38*sin(wr_ph)+I.anim.w*0.25*sin(wr_ph*2.13+1.7);
+  float wr_ph=sg_anim.z*(0.6+1.4*wr_stiff)+wr_phase0*6.2831853;
+  float wr_wave=0.62+0.38*sin(wr_ph)+sg_anim.w*0.25*sin(wr_ph*2.13+1.7);
   %VEC3% wr_d=wr_perp*(wr_m*wr_flex*wr_wave);
   float wr_side=1.0-abs(wr_axis.y);
   wr_d.y+=wr_strength*wr_m*wr_flex*0.25*wr_side*sin(wr_ph*1.31+0.9);
@@ -70,7 +70,7 @@ for(int wr_l=0;wr_l<4;++wr_l){
   wr_node=wr_parent;
 }
 %VEC3% wr_on=normalize(transpose(%MAT3%(sg_c0,sg_c1,sg_c2))*sg_normal+%VEC3%(0.0,1e-6,0.0));
-float wr_fl=wr_flutter*wr_strength*0.08*sin(I.anim.z*6.7+dot(sg_object,%VEC3%(3.1,1.7,2.3)));
+float wr_fl=wr_flutter*wr_strength*0.08*sin(sg_anim.z*6.7+dot(sg_object,%VEC3%(3.1,1.7,2.3)));
 %VEC% wr_offset=%VEC%(wr_off+wr_on*wr_fl,0.0);
 )";
 
@@ -211,7 +211,7 @@ inline std::shared_ptr<const graph::Program> windRigDebugGraph(WindDebugView vie
 
 // Scene-wide wind for every rigged draw that does not set its own vertex
 // parameters (Renderer3D::setSceneWind). Wind is world m/s; the result is the
-// object-local displacement the shader expects (I.anim convention).
+// object-local displacement the shader expects (sg_anim convention).
 struct SceneWind {
     float x = 0, z = 0;              // world wind, m/s
     float seconds = 0;               // presentation time

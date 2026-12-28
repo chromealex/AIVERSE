@@ -25,6 +25,7 @@ uniform U1 { Inst u_inst[1]; };
 void main() {
   vec4 p = vec4(a_pos, 1.0);
   {
+  vec2 sg_uv0 = a_uv; vec4 sg_anim = I.anim;
   vec3 sg_object=p.xyz, sg_world=(I.model*p).xyz;
   vec3 sg_c0=I.model[0].xyz,sg_c1=I.model[1].xyz,sg_c2=I.model[2].xyz;
 #define SG_TEXEL0(x,y) texelFetch(tex13,ivec2(x,y),0)
