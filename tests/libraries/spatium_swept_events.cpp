@@ -1,6 +1,5 @@
 // SPATIUM swept broad phase (exact TOI) and pair begin/end events.
 #include "engine/spatial/PairEvents.h"
-#include "engine/spatial/SweepAndPrune.h"
 #include "engine/spatial/SweptBroadphase.h"
 #include <cstdlib>
 #include <iostream>
@@ -85,8 +84,7 @@ int main(){
         check(expected>20,"non-trivial swept scene");
         for(size_t k=1;k<contacts.size();++k)check(!(contacts[k].time<contacts[k-1].time),"sorted by time of impact");
     }
-    // Pair events over a persistent SAP.
-    SweepAndPrune<3,uint32_t> sap;
+    // Pair events over the pairs of a tree.
     PairEvents<uint32_t> events;
     std::vector<std::pair<uint32_t,Box>> objects;
     for(uint32_t i=0;i<400;++i)objects.push_back({i,box(3000,80)});
@@ -94,8 +92,8 @@ int main(){
     for(int frame=0;frame<30;++frame){
         for(auto& o:objects)for(int a=0;a<3;++a){const int64_t s=int64_t(rng()%41)-20;o.second.min[a]+=s;o.second.max[a]+=s;}
         std::vector<BvhEntry<3,uint32_t>> rows;for(auto& o:objects)rows.push_back({o.first,o.second});
-        sap.update(rows);
-        std::vector<std::pair<uint32_t,uint32_t>> found;sap.pairs(found);
+        Bvh<3,uint32_t> tree;tree.build(rows,4);
+        std::vector<std::pair<uint32_t,uint32_t>> found;tree.selfPairs(found);
         events.update(found);
         std::vector<std::pair<uint32_t,uint32_t>> brute;
         for(size_t i=0;i<objects.size();++i)for(size_t j=i+1;j<objects.size();++j){

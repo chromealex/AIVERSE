@@ -161,7 +161,7 @@ CPU `SpatialGrid::radius/nearest/segment` no longer use `long double` (80-bit on
 Reuse these before writing a new broad phase or neighbour search:
 - Long segments: `GridSegment.h` `visitSegmentCells` (exact integer DDA, half-open cells, budgeted). `SpatialWorld::cast` walks it for long sweeps and falls back to the box query by a cost model.
 - Static snapshots: `SortedCellGrid.h` (CSR cells, stamp dedup, batch queries).
-- Pairs: `SweepAndPrune.h` (persistent insertion-sorted SAP), `Bvh::overlappingPairs/selfPairs` (dual-tree). Churning dynamic sets: `DynamicAabbTree.h` (fat AABBs, rotations).
+- Pairs: `Bvh::overlappingPairs/selfPairs` (dual-tree). All pairs again and again, and boxes that move all the time: the Fledge package `spatial` (`fledge add https://github.com/chromealex/fledge --path packages/spatial`), `use spatial/sweep` (`sweep`, `update`, `pairs`) and `use spatial/moving` (`tree(margin)`, `put`, `erase`, `query`, answers for boxes with their margin). It has the answers of the C++ `SweepAndPrune.h`, `IncrementalSap.h` and `DynamicAabbTree.h`, which are gone.
 - kNN: `SpatialGrid::nearest` uses exact Chebyshev shell expansion; `Bvh::nearest(p,k,out)` is branch-and-bound. Both are exact with stable-ID ties.
 - `Bvh::build(entries,leaf,BvhBuildPolicy::Sah)` (integer binned SAH) and `rebuildIfDegraded(percent)`; `AdaptiveSpatial::Config::{bvhPolicy,rebuildPercent}`.
 - `SpatialTree<...,Loose=true>` = `LooseQuadtree/LooseOctree`; `NeighborList.h` `VerletNeighborList` (radius + skin); `ParallelQueryBatch.h` (deterministic batch over any parallelFor).
@@ -194,7 +194,7 @@ Reuse these before writing a private version:
 - Lights and fields: `ClusteredLightGrid.h` + `GpuClusteredLights.h` (view-space froxel clusters, sphere/spot lights, CSR lists; GPU output is the CPU list or a documented conservative superset), `JumpFlood.h` + `GpuJumpFlood.h` (2D/3D JFA nearest seed and distance, 1+JFA/JFA+1/JFA+2, GPU bit-exact with the CPU replay).
 - GPU BVH: `GpuPlocTypes.h` + `GpuPlocBuild.h` (GPU PLOC build and refit, bit-identical to the CPU reference, wide-forest output for `GpuRayQuery`/`GpuWideBvhQuery`), `CompressedWideBvh.h` (8-wide, 8-bit quantized children, CPU and GPU closest-hit/AABB/frustum).
 - Structures: `SparseBrickVolume.h` (8^3 bricks, ordered index, empty-brick skipping ray march), `Tetrahedralization.h` (exact predicates, Delaunay, point location with barycentric weights, e.g. light probes), `KdTree.h` (radius, k-nearest, nearest), `BoundingSphere.h` (Welzl minimal sphere, Ritter, merge).
-- Queries: `PotentiallyVisibleSet.h` (conservative from-region PVS over portals, versioned serialization), `RayPacket.h` (packet traversal over `Bvh`, identical to single rays), `MotionBvh.h` (bounds at t0/t1, exact queries at a time, over an interval, timed rays), `IncrementalSap.h` (persistent sweep-and-prune with insertion-sort updates and begin/end events).
+- Queries: `PotentiallyVisibleSet.h` (conservative from-region PVS over portals, versioned serialization), `RayPacket.h` (packet traversal over `Bvh`, identical to single rays), `MotionBvh.h` (bounds at t0/t1, exact queries at a time, over an interval, timed rays).
 - Tests: `spatium_structures44`, `spatium_queries44`, `spatium_lights_jfa44`, `spatium_gpu_builds44_cpu`, `spatium_lod_obb44`; GPU fixtures in `spatium_gpu_vulkan`/`spatium_gpu_gles`.
 
 
