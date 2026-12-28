@@ -1,0 +1,144 @@
+// The weather of PHYSIS (engine/physis): one tick of the air and the ground of each cell of its grid. Every number is one of the
+// simulation (real.fdg), so all machines agree. Cells do not read each other here: any split of the work gives the same result.
+use real
+
+// Numbers of one cell in the lists.
+const AIR = 7 // temperature, humidity, pressure, wind along x and z, rain, snow
+const PUSH = 6 // what acts on the air: temperature, humidity, pressure, wind along x and z, rain
+const GROUND = 3 // wetness, snow as metres of water, ice
+const MATTER = 7 // wetting, drying, snow that stays, melting, freezing, thawing, temperature of freezing
+const ZONE = 7 // temperature, humidity, pressure, wind along x and z, swing of temperature and of humidity over the year
+const FRONT = 11 // middle, speed, radius, then what it adds, as PUSH
+
+// SplitMix64: random bits that depend on the number alone.
+fn mix(n: u64) -> u64 {
+	var x = n+u64(0x9e3779b97f4a7c15)
+	x = (x^(x>>30))*u64(0xbf58476d1ce4e5b9)
+	x = (x^(x>>27))*u64(0x94d049bb133111eb)
+	return x^(x>>31)
+}
+
+fn key(seed: u64, x, z: int) -> u64 = mix(seed^u64(long(x)&0xffffffff)<<32^u64(long(z)&0xffffffff))
+
+// -512 to 511 out of ten bits of `bits`.
+fn _swing(bits: u64, from: int) -> long = long(bits>>from&1023)-512
+
+// The first air of the cells `at`: the base with a little of chance.
+fn start[T: real.Real](air: [T], at: [int], seed: u64, warm, damp: T) {
+	let zero = real.whole(warm, 0)
+	for i in 0..len(at)/2 {
+		let bits = key(seed, at[2*i], at[2*i+1])
+		air[AIR*i] = real.within(warm+real.from_steps(zero, _swing(bits, 0)*64), real.whole(zero, -80), real.whole(zero, 80))
+		air[AIR*i+1] = real.within(damp+real.from_steps(zero, _swing(bits, 10)*16), zero, real.whole(zero, 1))
+	}
+}
+
+// One tick of the air. `push` and `more` are what acts on it, `warm` and `damp` where it returns to.
+fn blow[T: real.Real](air, push, more: [T], at: [int], seed, tick: u64, warm, damp: T) {
+	let zero = real.whole(warm, 0)
+	let one = real.whole(zero, 1)
+	let moment = mix(tick+u64(0x6a09e667f3bcc909))
+	let cold = real.whole(zero, -80)
+	let hot = real.whole(zero, 80)
+	let gale = real.whole(zero, 30)
+	let calm = real.whole(zero, 1013)
+	let wet = real.ratio(zero, 3, 4)
+	for i in 0..len(at)/2 {
+		let bits = mix(key(seed, at[2*i], at[2*i+1])^moment)
+		let a = _swing(bits, 0)
+		let b = _swing(bits, 10)
+		let c = _swing(bits, 20)
+		let n = AIR*i
+		let p = PUSH*i
+		let temperature = real.within(air[n]+real.part(warm+(push[p]+more[p])-air[n], 64)+real.from_steps(zero, a*8), cold, hot)
+		let humidity = real.within(air[n+1]+real.part(real.within(damp+(push[p+1]+more[p+1]), zero, one)-air[n+1], 32)+real.from_steps(zero, b*4), zero, one)
+		air[n] = temperature
+		air[n+1] = humidity
+		air[n+3] = real.within(air[n+3]+real.part(push[p+3]+more[p+3]-air[n+3], 32)+real.from_steps(zero, b*32), real.minus(gale), gale)
+		air[n+4] = real.within(air[n+4]+real.part(push[p+4]+more[p+4]-air[n+4], 32)+real.from_steps(zero, c*32), real.minus(gale), gale)
+		air[n+2] = real.within(air[n+2]+real.part(calm+(push[p+2]+more[p+2])-air[n+2], 64), real.whole(zero, 800), real.whole(zero, 1200))
+		let falls = real.within(real.times(humidity-wet, 4)+(push[p+5]+more[p+5]), zero, one)
+		air[n+5] = zero<temperature ? falls : zero
+		air[n+6] = zero<temperature ? zero : falls
+	}
+}
+
+const SIMPLE = 0 // snow and ice grow and melt here
+const LAYERS = 1 // snow.fdg has the snow
+const OUTSIDE = 2 // the game writes snow and ice
+
+// One tick of the ground under the air.
+fn settle[T: real.Real](ground, air, matter: [T], snow: int, zero: T) {
+	let one = real.whole(zero, 1)
+	let ten = real.whole(zero, 10)
+	for i in 0..len(ground)/GROUND {
+		let g = GROUND*i
+		let a = AIR*i
+		let m = MATTER*i
+		let wet = real.within(ground[g]+air[a+5]*matter[m]-matter[m+1], zero, one)
+		ground[g] = wet
+		if snow==OUTSIDE { continue }
+		let frozen = !(matter[m+6]<air[a])
+		if snow==SIMPLE { ground[g+1] = real.within(ground[g+1]+air[a+6]*matter[m+2]-(frozen ? zero : matter[m+3]), zero, ten) }
+		ground[g+2] = real.within(ground[g+2]+(frozen ? wet*matter[m+4] : real.minus(matter[m+5])), zero, one)
+	}
+}
+
+// The time of the year: -1 in midwinter, at tick 0, and 1 in midsummer, straight lines between. `year` and `phase` in ticks.
+fn season[T: real.Real](tick: u64, year, phase: long, zero: T) -> T {
+	if year<4 { return zero }
+	let t = long((tick+u64(phase))%u64(year))
+	let half = year/2
+	if t<=half { return real.whole(zero, -1)+real.ratio(zero, 2*t, half) }
+	return real.whole(zero, 1)-real.ratio(zero, 2*(t-half), year-half)
+}
+
+// Writes into `push` what the zone of each cell and all fronts do. `years` has the year and the phase of a zone; a year of -1 is
+// a cell without one.
+fn forces[T: real.Real](push: [T], at: [int], zones: [T], years: [long], fronts: [T], tick: u64, zero: T) {
+	let one = real.whole(zero, 1)
+	for i in 0..len(at)/2 {
+		let p = PUSH*i
+		let z = ZONE*i
+		if years[2*i]<0 {
+			for k in 0..PUSH { push[p+k] = zero }
+		} else {
+			let now = season(tick, years[2*i], years[2*i+1], zero)
+			push[p] = zones[z]+zones[z+5]*now
+			push[p+1] = zones[z+1]+zones[z+6]*now
+			for k in 2..5 { push[p+k] = zones[z+k] }
+			push[p+5] = zero
+		}
+		for f in 0..len(fronts)/FRONT {
+			let n = FRONT*f
+			let radius = fronts[n+4]
+			if !(zero<radius) { continue }
+			let far = real.size(real.whole(zero, long(at[2*i]))-fronts[n])+real.size(real.whole(zero, long(at[2*i+1]))-fronts[n+1])
+			let weight = real.within(one-far/radius, zero, one)
+			for k in 0..PUSH { push[p+k] = push[p+k]+fronts[n+5+k]*weight }
+		}
+	}
+}
+
+test "seasons" {
+	let zero = real.Fix { raw: 0 }
+	assert(season(u64(0), 100, 0, zero).raw==-65536)
+	assert(season(u64(25), 100, 0, zero).raw==0)
+	assert(season(u64(50), 100, 0, zero).raw==65536)
+	assert(season(u64(75), 100, 0, zero).raw==0)
+	assert(season(u64(123), 3, 0, zero).raw==0)
+}
+
+test "rain above zero, snow below" {
+	let zero = real.Fix { raw: 0 }
+	let n: fn(long) -> real.Fix = v => real.Fix { raw: v*65536 }
+	let air = [n(20), n(1), n(1013), zero, zero, zero, zero, n(-20), n(1), n(1013), zero, zero, zero, zero]
+	let push = array(12, zero)
+	blow(air, push, push, [0, 0, 1, 0], u64(1), u64(0), n(0), n(1))
+	assert(zero<air[5]&&air[6]==zero)
+	assert(air[12]==zero&&zero<air[13])
+	let ground = array(6, zero)
+	let one = n(1)
+	settle(ground, air, [one, zero, one, zero, one, zero, zero, one, zero, one, zero, one, zero, zero], SIMPLE, zero)
+	assert(zero<ground[0]&&ground[1]==zero&&ground[4]==air[13])
+}
