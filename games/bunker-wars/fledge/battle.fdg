@@ -108,6 +108,13 @@ fn distance[T: real.Real](b: Battle[T], i, j: int) -> T {
 	return i==j ? zero(b) : b.ways.length[i*n+j]
 }
 
+// The longest way between two points
+fn longest[T: real.Real](b: Battle[T]) -> T {
+	var best = zero(b)
+	for way in b.ways.length { best = most(best, way) }
+	return best
+}
+
 fn can_go[T: real.Real](b: Battle[T], i, j: int) -> bool = i!=j&&b.ways.open[i*len(b.spots)+j]!=0
 
 fn _span[T: real.Real](a, b: real.Flat[T]) -> T {

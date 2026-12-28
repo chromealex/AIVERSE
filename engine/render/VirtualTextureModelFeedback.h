@@ -183,7 +183,7 @@ private:
         u.addressModes[0] = float(uint32_t(map.addressU));
         u.addressModes[1] = float(uint32_t(map.addressV));
 
-        // Identical KHR_texture_transform convention to ModelShaders.h:
+        // Identical KHR_texture_transform convention to model_draw.fdg:
         // uv = rotate(uv0 * scale, -rotation) + offset.
         const float c=std::cos(material.uvRotation),s=std::sin(material.uvRotation);
         u.alphaUv0[0] = c*material.uvScale.x;

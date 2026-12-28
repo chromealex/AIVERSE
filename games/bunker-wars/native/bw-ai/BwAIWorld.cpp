@@ -1,7 +1,6 @@
 // Bunker Wars computer player: the battle as BW sees it (points, players, groups in transit), the routes, what of it goes to
 // the Fledge code (fledge/*.fdg), commands. Everything here only reads the simulation.
-#include "BwAIInternal.h"
-#include "games/bunker-wars/fledge/Call.h"
+#include "BwAIFledge.h"
 
 #include <algorithm>
 #include <map>
@@ -305,93 +304,46 @@ bool BwAI::Ctx::route(int i, int j) {
     return W.open[size_t(i) * n + size_t(j)] != 0;
 }
 
-// ---- what the Fledge code reads (fledge/battle.fdg)
-namespace {
-using namespace fledge::detail;
-#define CALL(name) pick<Real>(nemi_bunker_wars_c::nemi_bw_##name, nemi_bunker_wars_c::nemi_bw_##name##_float)
-
-struct Spot { Real defense, nextDefense, production, screenTime; int32_t kind, owner, role, level, units, room, leaving, onScreen; };
-struct Plan { int32_t upgrading, dominates, hill, nextLevel, toHouse, toTower, toSmithy, upgradeCost, houseCost, towerCost, smithyCost, smithies; };
-struct Gun { Real x, z, range, cooldown; int32_t shoots, spare; };
-struct Side { Real damage, speed, morale; int32_t alive, neutral, team, units, room, smithies, moraleLevel, unit; };
-struct March { Real nearest, farthest, length; int32_t id, owner, from, to, outside, inside, fake, spare; };
-struct Scene { Real time, rowDistance, release; int32_t rows, slots, me, spare; };
-static_assert(sizeof(Spot) == 32 + 4 * sizeof(Real) && sizeof(Real) == 8);
-
-template <class T> std::span<const T> rowsOf(const std::vector<T>& list) { return list; }
-
-std::vector<Spot> spotsOf(const BwWorld& W) {
-    std::vector<Spot> out;
-    out.reserve(W.pts.size());
-    for (const BwPoint& p : W.pts)
-        out.push_back({p.def, p.defNext, p.prod, p.screenTime, p.type, p.owner, int32_t(p.role), p.level, p.value, p.max, p.pendingOut, p.onScreen});
-    return out;
-}
-
-std::vector<Plan> plansOf(const Rules& R, const BwWorld& W) {
-    std::vector<Plan> out;
-    out.reserve(W.pts.size());
-    constexpr size_t house = size_t(BwRole::House), tower = size_t(BwRole::Tower), smithy = size_t(BwRole::Smithy);
-    for (const BwPoint& p : W.pts)
-        out.push_back({p.upgrading, p.dom, p.koth, p.nextLevel, p.convertTo[house], p.convertTo[tower], p.convertTo[smithy], p.upgradeCost,
-                       p.convertCost[house], p.convertCost[tower], p.convertCost[smithy],
-                       p.convertTo[smithy] >= 0 ? R.types[size_t(p.convertTo[smithy])].playerModsMax : 0});
-    return out;
-}
-
-std::vector<March> marchesOf(const BwWorld& W) {
-    std::vector<March> out;
-    out.reserve(W.groups.size());
-    for (const BwGroup& g : W.groups)
-        out.push_back({g.minDist, g.maxDist, g.routeLen, int32_t(g.id), g.owner, g.from, g.to, g.count, g.pending, g.fake, 0});
-    return out;
-}
-} // namespace
-
-// The parts that stay as they are for the whole think
-struct BwAI::Ctx::Rows {
-    Scene scene{};
-    std::vector<Spot> spots;
-    std::vector<Gun> guns;
-    std::vector<Side> sides;
-    std::vector<uint8_t> allied;
-};
+// ---- what the Fledge code reads
+using fledge::detail::BunkerWarsMemory;
+using fledge::detail::copiedAs;
+using fledge::detail::value;
 
 BwAI::Ctx::Ctx(Simulation& s, GameCore& mod, BwAI& bot, const BwAIConfig& c, const BwProfile& p, Real d)
     : sim(s), m(mod), R(mod.rules()), ai(bot), cfg(c), prof(p), dt(d) {}
 BwAI::Ctx::~Ctx() = default;
 
-BwAI::Ctx::Rows& BwAI::Ctx::rows() {
-    if (rows_) return *rows_;
+const BwRows& BwAI::Ctx::rows() {
     const BwWorld& W = world();
-    rows_ = std::make_unique<Rows>();
-    size_t slots = 1;
-    for (auto& p : sim.players()) slots = std::max<size_t>(slots, size_t(p.slot) + 1);
-    rows_->scene = {W.time, W.rowDistance, W.releaseRate, W.rows, int32_t(slots), me(), 0};
-    rows_->spots = spotsOf(W);
-    for (const BwPoint& p : W.pts) rows_->guns.push_back({p.pos.x, p.pos.z, p.towerRange, p.towerCooldown, p.tower, 0});
-    rows_->sides.reserve(W.players.size());
-    for (const BwPlayer& p : W.players)
-        rows_->sides.push_back({p.damage, p.speed, p.morale, p.alive, p.neutral, p.team, p.units, p.maxUnits, p.smithy, p.moraleLevel, p.unitType});
-    rows_->allied.resize(slots * slots);
-    for (size_t a = 0; a < slots; ++a)
-        for (size_t b = 0; b < slots; ++b) rows_->allied[a * slots + b] = ally(uint8_t(a), uint8_t(b));
-    return *rows_;
-}
-
-#define BW_WAYS(rt, W) \
-    items(rowsOf((rt).len)), items(rowsOf((W).open)), items(rowsOf((rt).at)), items(rowsOf((rt).corners)), items(rowsOf((rt).cover)), items(rowsOf((rt).roadsInRange))
-
-int BwAI::Ctx::towerKillsOnRoute(int from, int to, int count, uint8_t owner, std::vector<std::pair<int, int>>* byTower) {
-    const BunkerWarsMemory memory;
-    const Rows& r = rows();
-    const auto found = CALL(losses)(value(r.scene), items(rowsOf(r.spots)), items(rowsOf(r.guns)), items(rowsOf(r.sides)), items(rowsOf(r.allied)),
-                                    BW_WAYS(ai.routes_, world()), from, to, count, owner);
-    if (byTower) {
-        byTower->clear();
-        for (int64_t i = 1; i + 1 < found.len; i += 2) byTower->push_back({found.ptr[i], found.ptr[i + 1]});
+    if (!rows_) {   // what stays as it is for the whole think
+        rows_ = std::make_unique<BwRows>();
+        BwRows& r = *rows_;
+        size_t slots = 1;
+        for (auto& p : sim.players()) slots = std::max<size_t>(slots, size_t(p.slot) + 1);
+        r.scene = {W.time, W.rowDistance, W.releaseRate, W.rows, int32_t(slots), me(), 0};
+        for (const BwPoint& p : W.pts) r.guns.push_back({p.pos.x, p.pos.z, p.towerRange, p.towerCooldown, p.tower, 0});
+        r.sides.reserve(W.players.size());
+        for (const BwPlayer& p : W.players)
+            r.sides.push_back({p.damage, p.speed, p.morale, p.alive, p.neutral, p.team, p.units, p.maxUnits, p.smithy, p.moraleLevel, p.unitType});
+        for (const BwGroup& g : W.groups)
+            r.marches.push_back({g.minDist, g.maxDist, g.routeLen, int32_t(g.id), g.owner, g.from, g.to, g.count, g.pending, g.fake, 0});
+        r.allied.resize(slots * slots);
+        for (size_t a = 0; a < slots; ++a)
+            for (size_t b = 0; b < slots; ++b) r.allied[a * slots + b] = ally(uint8_t(a), uint8_t(b));
+        r.spots.reserve(W.pts.size());
+        r.plans.reserve(W.pts.size());
     }
-    return found.len > 0 ? found.ptr[0] : 0;
+    // the player's own commands change these
+    rows_->spots.clear();
+    rows_->plans.clear();
+    constexpr size_t house = size_t(BwRole::House), tower = size_t(BwRole::Tower), smithy = size_t(BwRole::Smithy);
+    for (const BwPoint& p : W.pts) {
+        rows_->spots.push_back({p.def, p.defNext, p.prod, p.screenTime, p.type, p.owner, int32_t(p.role), p.level, p.value, p.max, p.pendingOut, p.onScreen});
+        rows_->plans.push_back({p.upgrading, p.dom, p.koth, p.nextLevel, p.convertTo[house], p.convertTo[tower], p.convertTo[smithy], p.upgradeCost,
+                                p.convertCost[house], p.convertCost[tower], p.convertCost[smithy],
+                                p.convertTo[smithy] >= 0 ? R.types[size_t(p.convertTo[smithy])].playerModsMax : 0});
+    }
+    return *rows_;
 }
 
 // ---- AI6MapState.Update
@@ -401,12 +353,9 @@ void BwImpl::updateMapState(Ctx& c) {
     BwAI& ai = c.ai;
     const size_t n = W.pts.size();
     if (ai.reserved_.size() != n) ai.reserved_.assign(n, 0);
-    const Ctx::Rows& r = c.rows();
-    ai.msUnits_.assign(n * size_t(r.scene.slots), 0);
+    ai.msUnits_.assign(n * size_t(c.rows().scene.slots), 0);
     ai.msTimes_.assign(n, {});
-    ai.ms_ = copiedAs<BwAI::PS>(CALL(look)(value(r.scene), items(rowsOf(spotsOf(W))), items(rowsOf(plansOf(c.R, W))), items(rowsOf(r.guns)),
-        items(rowsOf(r.sides)), items(rowsOf(marchesOf(W))), items(rowsOf(r.allied)), BW_WAYS(ai.routes_, W), items(rowsOf(ai.reserved_)),
-        value(c.px(200)), items(rowsOf(ai.msUnits_)), items(rowsOf(ai.msTimes_))));
+    ai.ms_ = copiedAs<BwAI::PS>(bwAsk(c, BW_CALL(look), bwList(ai.reserved_), value(c.px(200)), bwList(ai.msUnits_), bwList(ai.msTimes_)));
     ai.ownPoints_ = int(std::count_if(W.pts.begin(), W.pts.end(), [&](const BwPoint& p) { return p.owner == c.me(); }));
 }
 
@@ -414,7 +363,6 @@ std::vector<BwOrder> BwImpl::think(Ctx& c, const BwMind& mind, const std::vector
     const BunkerWarsMemory memory;
     BwWorld& W = c.world();
     const BwAI& ai = c.ai;
-    const Ctx::Rows& r = c.rows();
     std::vector<Real> after, factor, hill;
     for (size_t i = 0; i < W.pts.size(); ++i) {
         after.push_back(c.prof.attackTimeout(int(i)));
@@ -425,15 +373,7 @@ std::vector<BwOrder> BwImpl::think(Ctx& c, const BwMind& mind, const std::vector
         slots.push_back(p.slot);
         hill.push_back(mind.mode == int32_t(BwMode::KingOfTheHill) ? c.kothScore(p.slot) : Real{});
     }
-    return copiedAs<BwOrder>(CALL(think)(value(r.scene), items(rowsOf(spotsOf(W))), items(rowsOf(plansOf(c.R, W))), items(rowsOf(r.guns)),
-        items(rowsOf(r.sides)), items(rowsOf(marchesOf(W))), items(rowsOf(r.allied)), BW_WAYS(ai.routes_, W), value(mind), items(rowsOf(ai.ms_)),
-        items(rowsOf(ai.msUnits_)), items(rowsOf(after)), items(rowsOf(factor)), items(rowsOf(slots)), items(rowsOf(hill)), items(rowsOf(side))));
-}
-
-int BwAI::Ctx::countRole(int player, BwRole r) {
-    int n = 0;
-    for (auto& p : world().pts) if (p.role == r && (player < 0 || p.owner == player)) ++n;
-    return n;
+    return copiedAs<BwOrder>(bwAsk(c, BW_CALL(think), value(mind), bwList(ai.ms_), bwList(ai.msUnits_), bwList(after), bwList(factor), bwList(slots), bwList(hill), bwList(side)));
 }
 
 namespace {

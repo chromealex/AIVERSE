@@ -60,9 +60,14 @@
     "games/bunker-wars/fledge/generated/nemi_bunker_wars_fdg.h",
     "games/bunker-wars/fledge/nemi_bunker_wars_fdg.fdg",
     "games/bunker-wars/fledge/ranks.fdg",
+    "games/bunker-wars/fledge/ashley.fdg",
+    "games/bunker-wars/fledge/bishop.fdg",
+    "games/bunker-wars/native/bw-ai/BwAIFledge.h",
+    "docs/agent-handoffs/fledge-clients-bunker-wars-older.md",
     "games/bunker-wars/fledge/real.fdg",
     "games/bunker-wars/native/bw-ai/BwAI.cpp",
     "games/bunker-wars/native/bw-ai/BwAI.h",
+    "games/bunker-wars/native/bw-ai/BwAIBots.cpp",
     "games/bunker-wars/native/bw-ai/BwAIInternal.h",
     "games/bunker-wars/native/bw-ai/BwAISkills.cpp",
     "games/bunker-wars/native/bw-ai/BwAIWorld.cpp",
@@ -91,7 +96,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "View scripts of games in Fledge: modules view, ui, game and sound (engine/fledge/scripts), their host in engine/view/game/GameViewScript.cpp, five demos and the test game lua_lab. AI6, the main computer player of Bunker Wars (games/bunker-wars/fledge). The clients, the UI Lua and the other scripts are still C++ and Lua.",
+      "note": "View scripts of games in Fledge: modules view, ui, game and sound (engine/fledge/scripts), their host in engine/view/game/GameViewScript.cpp, five demos and the test game lua_lab. AI6, Bishop and Ashley, the computer players of Bunker Wars (games/bunker-wars/fledge). The clients, the UI Lua and the other scripts are still C++ and Lua.",
       "evidence": []
     },
     "architecture": {

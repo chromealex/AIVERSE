@@ -120,14 +120,14 @@ struct Builder {
                 const auto kind=ui::patch::mode(mode.substr(0,mode.find('-')));
                 bool xAxis=mode.ends_with("-x") || mode.ends_with("-xy");
                 bool yAxis=mode.ends_with("-y") || mode.ends_with("-xy");
-                const ui::patch::Axis xs(kind,w,part.width,unit),ys(kind,h,part.height,unit);
+                const auto xs=ui::patch::samples(kind,w,part.width,unit),ys=ui::patch::samples(kind,h,part.height,unit);
                 Image strip;
                 if (!xAxis || !yAxis) strip=branding::resize(part,xAxis ? part.width : w,yAxis ? part.height : h);
                 const Image& source=xAxis && yAxis ? part : strip;
                 for (int row=0;row<h;++row) {
-                    const int v=yAxis ? ys.sample(row,part.height) : row;
+                    const int v=yAxis ? ys[size_t(row)] : row;
                     for (int col=0;col<w;++col) {
-                        const int u=xAxis ? xs.sample(col,part.width) : col;
+                        const int u=xAxis ? xs[size_t(col)] : col;
                         std::copy_n(source.px(u,v),4,out.image.px(x+col,y+row));
                     }
                 }
@@ -161,7 +161,6 @@ struct Builder {
 
     void patchControl(const Options& o,bool panel) {
         using ui::patch::Layout;
-        using ui::patch::Rect;
         const int border=src.illustrated ? 68 : 48;
         const int crest=src.illustrated ? 84 : 48;
         const int offset=(256-crest)/2;
@@ -173,7 +172,7 @@ struct Builder {
         const int resolution=panel || !src.illustrated ? 2 : 1;
         auto art=material(o,panel);
         const string center=o.transparent ? "hidden" : o.centerMode;
-        layout.visit(o.w,o.h,float(scale)/resolution,[&](int i,int j,Rect s,Rect d,float unit) {
+        for (const auto& [i,j,s,d,unit] : layout.cells(o.w,o.h,float(scale)/resolution)) {
             const bool face=i==2 && j==2;
             string name;
             if (panel) {
@@ -187,12 +186,12 @@ struct Builder {
             if (mode=="stretch") mode="fit";
             else if (mode!="hidden") mode+=face ? "-xy" : i%2 ? "-x" : "-y";
             add(name,crop(art,s.x,s.y,s.w,s.h),d.x,d.y,d.w,d.h,mode,unit);
-        });
+        }
         if (!record) return;
         out.patch=std::move(art);
         const string id="kit-"+o.kind;
         runtime="@spritesheet "+id+"-patch {\n  src: patch.png;\n  resolution: "+std::to_string(resolution)+"x;\n";
-        auto sprite=[&](const char* suffix,Rect r) {
+        auto sprite=[&](const char* suffix,const ui::patch::Rect& r) {
             runtime+="  "+id+suffix+":";
             for (int v : {r.x,r.y,r.w,r.h}) runtime+=" "+std::to_string(v)+"px";
             runtime+=";\n";

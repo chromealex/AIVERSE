@@ -248,16 +248,15 @@ struct BwAI {
     struct Task { uint8_t type = 0; Entity target; std::vector<TaskSrc> src; };   // 0 attack, 1 defense
     std::vector<Task> tasks_;
     int bAttacks_ = 0;                                            // myAttacksCount
-    struct BPoint {                                               // AIBishop.PointData (scan result, not saved: rescanned)
-        int point = -1; Real nearest{}, incomeDamage{}, incomeDefense{}, attackValue{}, potByMe{}, potDefense{}, potDamage{}, real{};
-        Real danger{}, timeToAttack{}, timeToDefence{}, waveDuration{}, myAttack{}, potDamageT{}, potDefenseT{}, minTimeEnemies{}, minTimeAllies{};
-        Real avgLenEnemies{}; int reserved = 0, incomeDefenseCount = 0;
-        Real protection{}; Real fullDefense() const { return incomeDefense + protection - incomeDamage; }
+    // The last look of Bishop at the map, not saved (BwScan, BwOutlook of fledge/bishop.fdg): a row for each point that is not ignored
+    struct Scan {
+        Real incomeDamage{}, incomeDefense{}, nearDefense{}, nearDamage{}, units{}, protection{}, attacked{}, wave{};
+        Real fullDefense() const { return incomeDefense + protection - incomeDamage; }
     };
-    std::vector<BPoint> bScanData_;
-    std::vector<std::vector<int>> bClusters_;
-    std::vector<int> bMine_;
-    Real bMaxRoute_{};
+    struct Outlook { Real damage{}, defense{}, enemies{}, allies{}; int32_t point = -1, attacked = 0, own = 0, spare = 0; };
+    std::vector<Scan> bScans_;
+    std::vector<Outlook> bOutlook_;
+    std::vector<int32_t> bReserved_, bClusters_;                  // units of tasks; clusters: how many, then which rows
     // derived (not saved)
     BwRoutes routes_;
 };

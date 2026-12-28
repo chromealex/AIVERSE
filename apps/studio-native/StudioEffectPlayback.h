@@ -20,7 +20,7 @@ public:
         if(p.has("source")){
             fx::EffectDef def;
             std::vector<std::string> errors;
-            if(!fx::parseEffect(Json::parse(p.getStr("source")),"Preview",def,errors,fx::projectSdfReader(project_)) || def.emitters.empty())
+            if(!fx::parseEffectText(p.getStr("source"),"Preview",def,errors,fx::projectSdfReader(project_)) || def.emitters.empty())
                 throw std::runtime_error(errors.empty()?"The effect needs an emitter":errors.front());
             if(!device_.waitForResourceIdle())throw std::runtime_error("Particle preview GPU is busy");
             particles_.clear();

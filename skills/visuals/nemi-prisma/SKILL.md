@@ -1251,7 +1251,7 @@ variants, but only for the main presentation camera
 (`geometryMainView_`), a flagged `kDrawActorReveal`
 ModelItem and a nonzero `actorReveal.w`. Renderer3D computes
 the same actor center/radius, view-axis and perspective
-attenuation as normal ModelShaders; fragment shaders replay
+attenuation as normal model_draw.fdg; fragment shaders replay
 the 4×4 screen dither aperture. Rigid U0 cutout uniforms
 now occupy 240 bytes, with world matrix and reveal
 vectors added after prior fields. Both shader variants

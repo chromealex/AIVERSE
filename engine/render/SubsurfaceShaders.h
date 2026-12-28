@@ -1,55 +1,17 @@
-// SUBSURFACE permutation of the model colour shaders (ModelShaders.h, GLSL + MSL kept in sync).
+// The light in and through thin and waxy materials, for the hits of ray tracing (RtHitShading.h, Rt*Shaders.h). What a model shows itself is
+// engine/render/shaders/model_inner.fdg with the same formulas: change both.
 //
-// Materials whose subsurface block is active (MaterialSubsurface.h) get this text injected into the ordinary
-// model fragment shader at build time; every other material compiles the unchanged ModelShaders.h source
-// (no #if blocks were added there, so non-subsurface permutations are byte-for-byte the former programs).
-//
-// One path for every translucent material, replacing the former thin-sheet, wrap/backlight and VIVID skin
-// formulas in that permutation:
-//   * sun: thin sheet split (diffuse * ((1 - thin) N.L + thin back-N.L * through)), wrapped diffuse and the
-//     backlight lobe, attenuated in volume mode by the path length through the object read from the sun
-//     shadow map (Beer-Lambert with the per-channel mean free path);
-//   * local lights (point, spot, static light grid with its baked cube shadows) through the same lobe, the
-//     path being half the thickness (thickness map or constant);
-//   * ambient / probes / environment / dynamic GI from the far side for thin sheets;
+//   * sun: thin sheet split (diffuse * ((1 - thin) N.L + thin back-N.L * through)), wrapped diffuse and the backlight lobe, weaker by the
+//     way through the object (Beer-Lambert with the mean free path of each channel);
+//   * local lights (point, spot, static light grid with its baked cube shadows) through the same lobe, the path being half the thickness;
+//   * the light from the far side for thin sheets;
 //   * "through" = transmissionTint * Henyey-Greenstein phase (normalised to 1 for g = 0) * Fresnel loss.
-// With the rows produced by legacySubsurface() the sun terms evaluate the same expressions as the former code.
 //
-// U2 rows (Subsurface.h gpuPackSubsurface): m_sss0..m_sss4 after m_eyeOptics.
+// The rows of a material: Subsurface.h gpuPackSubsurface.
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
-#include <string>
 
-namespace nemi::render::subsurface {
-
-namespace detail {
-inline bool replaceOnce(std::string& source, const std::string& from, const std::string& to) {
-    const auto at = source.find(from);
-    if (at == std::string::npos || source.find(from, at + from.size()) != std::string::npos) return false;
-    source.replace(at, from.size(), to);
-    return true;
-}
-// Replaces [start, end-of(end)] — both unique — with `to`.
-inline bool replaceRange(std::string& source, const std::string& start, const std::string& end, const std::string& to) {
-    const auto a = source.find(start);
-    if (a == std::string::npos || source.find(start, a + start.size()) != std::string::npos) return false;
-    const auto b = source.find(end, a);
-    if (b == std::string::npos) return false;
-    source.replace(a, b + end.size() - a, to);
-    return true;
-}
-inline bool insertBefore(std::string& source, const std::string& marker, const std::string& text) {
-    const auto at = source.find(marker);
-    if (at == std::string::npos || source.find(marker, at + marker.size()) != std::string::npos) return false;
-    source.insert(at, text);
-    return true;
-}
-} // namespace detail
-
-// ---------------------------------------------------------------- GLSL
-inline const char* kGlslRows = "vec4 m_eyeOptics; vec4 m_sss0; vec4 m_sss1; vec4 m_sss2; vec4 m_sss3; vec4 m_sss4; };";
-
-// Shared GLSL core (raster SUBSURFACE permutation and RT hit shading, RtHitShading.h): the block rows
+// Shared GLSL core (RT hit shading, RtHitShading.h): the block rows
 // (Subsurface.h gpuPackSubsurface) as one struct, and every subsurface formula once.
 #define NEMI_GLSL_SUBSURFACE_CORE R"(
 // ---- subsurface block (SubsurfaceShaders.h): c0 color.rgb strength, c1 tint.rgb wrap,
@@ -165,99 +127,6 @@ vec3 nemiSssLocal(NemiSss s, vec3 wpos, vec3 n, vec3 V, float thin, float depth,
 }
 )"
 
-inline const char* kGlslFunctions = NEMI_GLSL_SUBSURFACE_CORE NEMI_GLSL_SUBSURFACE_LOCAL;
-
-inline const char* kGlslSurface = R"(    // Subsurface block inputs (Shader Graph outputs subsurfaceColor / thickness / transmission override them).
-    NemiSss sss = NemiSss(m_sss0, m_sss1, m_sss2, m_sss3, m_sss4);
-    vec3 sss_color = m_sss0.rgb;
-    float sss_transmission = clamp(m_sss3.x/255.0,0.0,1.0);
-    float sss_thickness = 1.0;
-#if NEMI_Q >= 1
-    if (m_sss4.y > 0.5) {
-        vec4 sssT = m_sss4.y > 1.5 ? texture(tex2, v_uv) : texture(tex4, v_uv);
-        sss_thickness = dot(sssT, vec4(equal(ivec4(0, 1, 2, 3), ivec4(int(m_sss4.z + 0.5)))));
-    }
-#endif
-)";
-
-inline const char* kGlslThinOld = R"(    float thin = m_uv1.y > 0.5 ? 0.0 : clamp(floor(m_light.w)/255.0,0.0,1.0)*(1.0-metallic);
-    float sssDepth = fract(m_light.w);
-)";
-inline const char* kGlslThinNew = R"(    float thin = (m_uv1.y > 0.5 && m_uv1.y < 1.5) ? 0.0 : clamp(sss_transmission,0.0,1.0)*(1.0-metallic);
-    float sssDepth = m_sss2.w * clamp(sss_thickness, 0.0, 1.0);
-)";
-
-inline const char* kGlslDirectOld = "    if(thin>0.0) direct = sun * ((1.0-thin)*ndl+thin*backNdl) * sh;\n";
-inline const char* kGlslDirectNew = R"(    vec3 sss_through = nemiSssThrough(sss, L, V, ndv);
-    if (m_sss4.y > 0.5 && m_sss2.w == 0.0) sss_through *= exp(-m_sss2.rgb * clamp(sss_thickness, 0.0, 1.0));
-    if(thin>0.0) direct = sun * ((1.0-thin)*ndl+thin*backNdl*sss_through) * sh;
-)";
-
-inline const char* kGlslScatterStart = "    if (m_uv1.z > 0.0 && m_uv1.y < 0.5) {\n";
-inline const char* kGlslScatterEnd = "        col += diff * m_light.rgb * sun * scatter * ao;\n    }\n";
-inline const char* kGlslScatterNew = R"(    if (m_sss0.w > 0.0) {
-        float back = nemiSssBack(sss, n, L);
-        vec3 transmission = vec3(1.0);
-        if (sssDepth > 0.0) {
-            transmission = vec3(0.0);
-            if (back > 0.0 && v_draw.x > 0.5 && u_quality.y > 0.5) {
-                vec4 lp = u_lightViewProj * vec4(v_wpos, 1.0);
-                vec3 p = lp.xyz / lp.w;
-                vec2 uv = p.xy * 0.5 + 0.5;
-                if (u_shadow.x > 0.5) uv.y = 1.0 - uv.y;
-                float d = p.z * u_shadow.y + u_shadow.z;
-                if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0 && d > 0.0 && d < 1.0) {
-                    float entry = sunDepth(uv);
-                    float depthPerWorld = length(vec3(u_lightViewProj[0].z, u_lightViewProj[1].z, u_lightViewProj[2].z)) * u_shadow.y;
-                    float path = (d - entry) / max(depthPerWorld, 1e-6);
-                    if (entry < 0.9999 && path > 0.0001 && path < sssDepth)
-                        transmission = exp(-m_sss2.rgb * path / m_sss2.w);
-                }
-            }
-        }
-        vec3 scatter = nemiSssSunScatter(sss, n, L, ndl, sh, back, transmission, sss_through);
-        col += diff * sss_color * sun * scatter * (mod(m_sss4.w, 8.0) >= 4.0 ? ao : 1.0);
-    }
-    if (mod(m_sss4.w, 2.0) >= 1.0) col += diff * nemiSssLocal(sss, v_wpos, n, V, thin, sssDepth * 0.5, sss_color);
-    if (thin > 0.0 && mod(m_sss4.w, 4.0) >= 2.0) {
-        // Thin sheets: ambient light of the far hemisphere, split like the direct light.
-        vec3 ambBack = mix(ground, sky, -n.y * 0.5 + 0.5);
-#if defined(NEMI_MODEL_ENVIRONMENT)
-        ambBack = environmentBand(-n, 4.0) * ambientVisibility;
-#endif
-#if defined(PROBES) || defined(LIGHTMAP)
-        ambBack = amb;
-#endif
-        vec3 backGi = ambBack * sss_through - amb;
-#if defined(DYNAMIC_GI)
-        backGi += dynamicGiAt(v_wpos, -n) * sss_through - dynamicGiAt(v_wpos, n);
-#endif
-        col += diff * thin * backGi * ao;
-    }
-)";
-
-inline const char* kGlslSkinStart = "        float scatter = clamp(m_uv1.z, 0.0, 1.0);\n";
-inline const char* kGlslSkinEnd = "transmitted * scatter * 0.12);\n";
-inline const char* kGlslSkinNew = "        // skin scattering: subsurface block (SubsurfaceShaders.h), preset \"skin\"\n";
-
-// The vertex stage declares the same U2 block (GL/Vulkan link the two declarations).
-inline bool injectGlslVertex(std::string& vs) {
-    return detail::replaceOnce(vs, "vec4 m_eyeOptics; };", kGlslRows);
-}
-inline bool injectGlsl(std::string& fs) {
-    using namespace detail;
-    return replaceOnce(fs, "vec4 m_eyeOptics; };", kGlslRows) &&
-           insertBefore(fs, "void main() {", kGlslFunctions) &&
-           insertBefore(fs, "    // SG_SURFACE\n", kGlslSurface) &&
-           replaceOnce(fs, kGlslThinOld, kGlslThinNew) &&
-           replaceOnce(fs, kGlslDirectOld, kGlslDirectNew) &&
-           replaceRange(fs, kGlslScatterStart, kGlslScatterEnd, kGlslScatterNew) &&
-           replaceRange(fs, kGlslSkinStart, kGlslSkinEnd, kGlslSkinNew);
-}
-
-// ---------------------------------------------------------------- MSL (same expressions; rows passed explicitly)
-inline const char* kMslRows = "float4 eyeOptics; float4 sss0; float4 sss1; float4 sss2; float4 sss3; float4 sss4; };";
-
 #define NEMI_MSL_SUBSURFACE_CORE NEMI_MSL_SOURCE(R"(
 // ---- subsurface block (SubsurfaceShaders.h), same formulas as NEMI_GLSL_SUBSURFACE_CORE
 struct NemiSss { float4 c0; float4 c1; float4 c2; float4 c3; float4 c4; };
@@ -361,90 +230,3 @@ static float3 nemiSssLocal(NemiSss s, constant LightU& l, texture2d<float> lm, f
     return sum;
 }
 )")
-
-inline const char* kMslFunctions = NEMI_MSL_SUBSURFACE_CORE NEMI_MSL_SUBSURFACE_LOCAL;
-
-inline const char* kMslSurface = R"(    // Subsurface block inputs (Shader Graph outputs subsurfaceColor / thickness / transmission override them).
-    NemiSss sss = {m.sss0, m.sss1, m.sss2, m.sss3, m.sss4};
-    float3 sss_color = m.sss0.rgb;
-    float sss_transmission = clamp(m.sss3.x/255.0f,0.0f,1.0f);
-    float sss_thickness = 1.0f;
-#if NEMI_Q >= 1
-    if (m.sss4.y > 0.5f) {
-        float4 sssT = m.sss4.y > 1.5f ? tex2.sample(s2, in.uv) : tex4.sample(s4, in.uv);
-        sss_thickness = dot(sssT, select(float4(0.0f), float4(1.0f), int4(0, 1, 2, 3) == int4(int(m.sss4.z + 0.5f))));
-    }
-#endif
-)";
-
-inline const char* kMslThinOld = R"(    float thin = m.uv1.y > 0.5 ? 0.0 : clamp(floor(m.light.w)/255.0f,0.0f,1.0f)*(1.0f-metallic);
-    float sssDepth = fract(m.light.w);
-)";
-inline const char* kMslThinNew = R"(    float thin = (m.uv1.y > 0.5 && m.uv1.y < 1.5) ? 0.0 : clamp(sss_transmission,0.0f,1.0f)*(1.0f-metallic);
-    float sssDepth = m.sss2.w * clamp(sss_thickness, 0.0f, 1.0f);
-)";
-
-inline const char* kMslDirectOld = "    if(thin>0.0) direct = sun * ((1.0-thin)*ndl+thin*backNdl) * sh;\n";
-inline const char* kMslDirectNew = R"(    float3 sss_through = nemiSssThrough(sss, L, V, ndv);
-    if (m.sss4.y > 0.5 && m.sss2.w == 0.0f) sss_through *= exp(-m.sss2.rgb * clamp(sss_thickness, 0.0f, 1.0f));
-    if(thin>0.0) direct = sun * ((1.0-thin)*ndl+thin*backNdl*sss_through) * sh;
-)";
-
-inline const char* kMslScatterStart = "    if (m.uv1.z > 0.0 && m.uv1.y < 0.5) {\n";
-inline const char* kMslScatterEnd = "        col += diff * m.light.rgb * sun * scatter * ao;\n    }\n";
-inline const char* kMslScatterNew = R"(    if (m.sss0.w > 0.0f) {
-        float back = nemiSssBack(sss, n, L);
-        float3 transmission = float3(1.0f);
-        if (sssDepth > 0.0f) {
-            transmission = float3(0.0f);
-            if (back > 0.0f && in.draw.x > 0.5f && f.quality.y > 0.5f) {
-                float4 lp = f.lightViewProj * float4(in.wpos, 1.0f);
-                float3 p = lp.xyz / lp.w;
-                float2 uv = p.xy * 0.5f + 0.5f;
-                if (f.shadow.x > 0.5f) uv.y = 1.0f - uv.y;
-                float d = p.z * f.shadow.y + f.shadow.z;
-                if (uv.x > 0.0f && uv.x < 1.0f && uv.y > 0.0f && uv.y < 1.0f && d > 0.0f && d < 1.0f) {
-                    float entry = sunDepth(tex0, uv);
-                    float depthPerWorld = length(float3(f.lightViewProj[0].z, f.lightViewProj[1].z, f.lightViewProj[2].z)) * f.shadow.y;
-                    float path = (d - entry) / max(depthPerWorld, 1e-6f);
-                    if (entry < 0.9999f && path > 0.0001f && path < sssDepth)
-                        transmission = exp(-m.sss2.rgb * path / m.sss2.w);
-                }
-            }
-        }
-        float3 scatter = nemiSssSunScatter(sss, n, L, ndl, sh, back, transmission, sss_through);
-        col += diff * sss_color * sun * scatter * (fmod(m.sss4.w, 8.0f) >= 4.0f ? ao : 1.0f);
-    }
-    if (fmod(m.sss4.w, 2.0f) >= 1.0f) col += diff * nemiSssLocal(sss, lu, tex9, in.wpos, n, V, thin, sssDepth * 0.5f, sss_color);
-    if (thin > 0.0f && fmod(m.sss4.w, 4.0f) >= 2.0f) {
-        float3 ambBack = mix(ground, sky, -n.y * 0.5f + 0.5f);
-#if defined(NEMI_MODEL_ENVIRONMENT)
-        ambBack = environmentBand(tex13, s13, environment, -n, 4.0f) * ambientVisibility;
-#endif
-#if defined(PROBES) || defined(LIGHTMAP)
-        ambBack = amb;
-#endif
-        float3 backGi = ambBack * sss_through - amb;
-#if defined(DYNAMIC_GI)
-        backGi += dynamicGiAt(DYNAMIC_GI_TEXTURE, dgi, in.wpos, -n) * sss_through - dynamicGiAt(DYNAMIC_GI_TEXTURE, dgi, in.wpos, n);
-#endif
-        col += diff * thin * backGi * ao;
-    }
-)";
-
-inline const char* kMslSkinStart = "        float scatter = clamp(m.uv1.z, 0.0, 1.0);\n";
-inline const char* kMslSkinEnd = "transmitted * scatter * 0.12);\n";
-inline const char* kMslSkinNew = "        // skin scattering: subsurface block (SubsurfaceShaders.h), preset \"skin\"\n";
-
-inline bool injectMsl(std::string& msl) {
-    using namespace detail;
-    return replaceOnce(msl, "float4 eyeOptics; };", kMslRows) &&
-           insertBefore(msl, "fragment float4 fs_main(", kMslFunctions) &&
-           insertBefore(msl, "    // SG_SURFACE\n", kMslSurface) &&
-           replaceOnce(msl, kMslThinOld, kMslThinNew) &&
-           replaceOnce(msl, kMslDirectOld, kMslDirectNew) &&
-           replaceRange(msl, kMslScatterStart, kMslScatterEnd, kMslScatterNew) &&
-           replaceRange(msl, kMslSkinStart, kMslSkinEnd, kMslSkinNew);
-}
-
-} // namespace nemi::render::subsurface
