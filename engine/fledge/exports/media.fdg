@@ -9,6 +9,9 @@ use net_link
 use net_message
 use net_secure
 use net_web
+use replica_client
+use replica_layout
+use replica_server
 use sound
 use sound_words
 use speech_ipa
@@ -630,4 +633,85 @@ use voice_sound
 
 @export(nemi_fdg_lan_read) fn lan_read(d: [u8], game: u64) -> net_lan.LanWord {
 	return net_lan.read(d, game)
+}
+
+// Replication of objects from a server to its clients (engine/net/replica/Replica.h).
+@export(nemi_fdg_replica_refused) fn replica_refused(name: str, others, names: [str], defs: [replica_layout.ReplicaDef], priority, radius: f32, position: int) -> str {
+	return replica_layout.refused(name, others, names, defs, priority, radius, position)
+}
+
+@export(nemi_fdg_replica_layout) fn replica_layout_of(defs: [replica_layout.ReplicaDef], first, sent: int, fields, snaps: [replica_layout.ReplicaField]) -> replica_layout.ReplicaClass {
+	return replica_layout.layout(defs, first, sent, fields, snaps)
+}
+
+@export(nemi_fdg_replica_press) fn replica_press(field: [replica_layout.ReplicaField], value: [replica_layout.ReplicaValue], out: [u64]) {
+	replica_layout.press(field[0], value[0], out, 0)
+}
+
+@export(nemi_fdg_replica_open) fn replica_open(field: [replica_layout.ReplicaField], numbers: [u64]) -> replica_layout.ReplicaValue {
+	return replica_layout.open(field[0], numbers, 0)
+}
+
+@export(nemi_fdg_replica_begin) fn replica_begin(c: replica_layout.ReplicaClass, fields: [replica_layout.ReplicaField], numbers: [u64], thing: [replica_server.ReplicaThing], epoch: u64) {
+	replica_server.begin(c, fields, numbers, thing, epoch)
+}
+
+@export(nemi_fdg_replica_place) fn replica_place(c: replica_layout.ReplicaClass, fields: [replica_layout.ReplicaField], numbers: [u64], thing: [replica_server.ReplicaThing]) {
+	replica_server.place(c, fields, numbers, thing, 0)
+}
+
+@export(nemi_fdg_replica_change) fn replica_change(things: [replica_server.ReplicaThing], classes: [replica_layout.ReplicaClass], fields: [replica_layout.ReplicaField], numbers: [u64], values: [replica_layout.ReplicaValue], epoch: u64, logged: [u64], log: [int]) -> int {
+	return replica_server.change(things, classes, fields, numbers, values, epoch, logged, log)
+}
+
+@export(nemi_fdg_replica_moved) fn replica_moved(viewers, before: [f32], slack: f32) -> bool {
+	return replica_server.moved(viewers, before, slack)
+}
+
+@export(nemi_fdg_replica_cells) fn replica_cells(things: [replica_server.ReplicaThing], size: f32, deep: bool, usual: f32, start: [int], spots: [replica_server.ReplicaSpot], lists, owned: [int]) -> replica_server.ReplicaCells {
+	return replica_server.cells(things, size, deep, usual, start, spots, lists, owned)
+}
+
+@export(nemi_fdg_replica_look) fn replica_look(things: [replica_server.ReplicaThing], sights: [replica_server.ReplicaSight], classes: [replica_layout.ReplicaClass], tracks: [replica_server.ReplicaTrack], peer: [replica_server.ReplicaPeer], cells: replica_server.ReplicaCells, size: f32, deep: bool, start: [int], spots: [replica_server.ReplicaSpot], lists, owned: [int], viewers: [f32], found: [int]) -> long {
+	return replica_server.look(things, sights, classes, tracks, peer, cells, size, deep, start, spots, lists, owned, viewers, found)
+}
+
+@export(nemi_fdg_replica_distance) fn replica_distance(things: [replica_server.ReplicaThing], sights: [replica_server.ReplicaSight], tracks: [replica_server.ReplicaTrack], thing, slot: int, viewers: [f32]) -> f32 {
+	return replica_server.distance(things, sights, tracks, thing, slot, viewers)
+}
+
+@export(nemi_fdg_replica_snapshot) fn replica_snapshot(things: [replica_server.ReplicaThing], sights: [replica_server.ReplicaSight], classes: [replica_layout.ReplicaClass], fields: [replica_layout.ReplicaField], numbers: [u64], tracks: [replica_server.ReplicaTrack], peer: [replica_server.ReplicaPeer], listed, works, leaves: [int], data: [u64], free: [int], sent: [replica_server.ReplicaSent], found, changes: [int], viewers: [f32], now: [replica_server.ReplicaTurn], picks: [replica_server.ReplicaPick], ranks: [replica_server.ReplicaRank], events: [replica_server.ReplicaEvent], out: [u8], made: [replica_server.ReplicaMade]) {
+	replica_server.snapshot(things, sights, classes, fields, numbers, tracks, peer, listed, works, leaves, data, free, sent, found, changes, viewers, now, picks, ranks, events, out, made)
+}
+
+@export(nemi_fdg_replica_arrived) fn replica_arrived(peer: [replica_server.ReplicaPeer], sent: [replica_server.ReplicaSent], newest, bits: long, now: u64) -> long {
+	return replica_server.arrived(peer, sent, newest, bits, now)
+}
+
+@export(nemi_fdg_replica_read) fn replica_read(packet: [u8], newest: long, known: [replica_client.ReplicaKnown], held: [replica_client.ReplicaHeld], numbers: [u64], classes: [replica_layout.ReplicaClass], fields: [replica_layout.ReplicaField], class_bits: int, removed: [int], entries: [replica_client.ReplicaEntry], came: [u64]) -> replica_client.ReplicaHead {
+	return replica_client.read(packet, newest, known, held, numbers, classes, fields, class_bits, removed, entries, came)
+}
+
+@export(nemi_fdg_replica_apply) fn replica_apply(classes: [replica_layout.ReplicaClass], fields: [replica_layout.ReplicaField], entries: [replica_client.ReplicaEntry], came: [u64], held: [replica_client.ReplicaHeld], numbers: [u64], times: [f64], past: [replica_layout.ReplicaValue], time, interval, shown: f64) {
+	replica_client.apply(classes, fields, entries, came, held, numbers, times, past, time, interval, shown)
+}
+
+@export(nemi_fdg_replica_values) fn replica_values(classes: [replica_layout.ReplicaClass], fields: [replica_layout.ReplicaField], known: [replica_client.ReplicaKnown], held: [replica_client.ReplicaHeld], times: [f64], past: [replica_layout.ReplicaValue], time, newest, further: f64) {
+	replica_client.values_at(classes, fields, known, held, times, past, time, newest, further)
+}
+
+@export(nemi_fdg_replica_clock_snapshot) fn replica_clock_snapshot(clock: [replica_client.ReplicaClock], pace: replica_client.ReplicaPace, now: u64, time: f64, gap: long) {
+	replica_client.clock_snapshot(clock, pace, now, time, gap)
+}
+
+@export(nemi_fdg_replica_clock_goes) fn replica_clock_goes(clock: [replica_client.ReplicaClock], pace: replica_client.ReplicaPace, now: u64, has_snapshot: bool) -> int {
+	return replica_client.clock_goes(clock, pace, now, has_snapshot)
+}
+
+@export(nemi_fdg_replica_patch) fn replica_patch(old, now, out: [u8]) -> int {
+	return replica_layout.patch(old, now, out)
+}
+
+@export(nemi_fdg_replica_patched) fn replica_patched(old, change, out: [u8]) -> int {
+	return replica_layout.patched(old, change, out)
 }

@@ -1,32 +1,10 @@
-// Schema, quantization, bit I/O and hostile input (docs/replica.md § Wire format).
+// Schema, quantization and hostile input (docs/replica.md § Wire format). Reading and writing bits is tested in replica_layout.fdg.
 #include <algorithm>
 #include <random>
 #include <stdexcept>
 #include "tests/replica/ReplicaTest.h"
 
 namespace rt {
-
-TEST(bits_round_trip_any_width) {
-    std::mt19937_64 rng(7);
-    std::vector<std::pair<uint64_t, int>> vals;
-    wire::BitWriter w;
-    for (int i = 0; i < 5000; ++i) {
-        int bits = int(rng() % 65);
-        uint64_t v = rng();
-        if (bits < 64) v &= bits ? (uint64_t(1) << bits) - 1 : 0;
-        vals.push_back({v, bits});
-        w.put(v, bits);
-        if (i % 7 == 0) { uint32_t x = uint32_t(rng() >> (rng() % 32)); vals.push_back({x, -1}); w.var(x); }
-    }
-    Bytes out;
-    w.finish(out);
-    wire::BitReader r(out.data(), out.size());
-    bool ok = true;
-    for (auto& [v, bits] : vals) ok &= (bits < 0 ? uint64_t(r.var()) : r.get(bits)) == v;
-    CHECK(ok && r.ok() && r.remaining() < 8);
-    r.get(64); r.get(64);
-    CHECK(!r.ok());                 // reading past the end fails, never crashes
-}
 
 TEST(quantize_int_bool_bounds) {
     FieldDef f{"n", FieldKind::Int, -5, 10};
