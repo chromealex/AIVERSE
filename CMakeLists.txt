@@ -500,6 +500,8 @@ add_library(nemi_engine STATIC
     engine/sim/ScenarioTimeline.cpp
     engine/sim/ProjectileData.cpp)
 target_include_directories(nemi_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+include(platform/cmake/Fledge.cmake)
+target_link_libraries(nemi_engine PUBLIC nemi_fledge)
 
 # A direct engine build must enforce the same policy with CTest disabled.
 # Run on every build so newly added source files are checked without reconfiguration.
@@ -1667,8 +1669,6 @@ target_include_directories(nemi_imgui PUBLIC third_party/imgui)
 if(NOT MSVC)
     target_compile_options(nemi_imgui PRIVATE -w)
 endif()
-
-include(platform/cmake/Fledge.cmake)
 
 # Models (models agent): glTF / OBJ / procedural models, PBR materials, skeletal and procedural
 # animation. CPU side only (no platform code), so tests and tools can load models too.
@@ -9400,6 +9400,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     # Register historical standalone regressions as ordinary native CTests.
     # This also makes the unified root runner discover them.
     add_executable(nemi_resonance_test tests/physics/resonance.cpp engine/core/Fixed.cpp)
+    target_link_libraries(nemi_resonance_test PRIVATE nemi_fledge)
     target_include_directories(nemi_resonance_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_resonance_test PRIVATE cxx_std_20)
     add_test(NAME resonance_policy COMMAND nemi_resonance_test)

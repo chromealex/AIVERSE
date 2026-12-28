@@ -53,22 +53,20 @@
     },
     {
       "id": "graphs",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "layer": "simulation",
       "status": "cpp-foundation",
       "source": "engine/core/Graphs.h",
       "skill": "skills/core/nemi-graphs/SKILL.md",
-      "summary": "Graph traversal, weighted paths, connectivity, spanning forests and integral flows",
-      "notes": "Integer graph algorithms; signed paths flag negative cycles; flow budgets and restrictions documented in skill. No new verification.",
+      "summary": "Breadth-first ways, topological order, cheapest ways from many sources and connected parts",
+      "notes": "The code is the Fledge package graphs (engine/fledge/Graphs.h). Integer costs below 2^63 - 1; an edge, a vertex or a cost that is not valid gives no result.",
       "verifiedPlatforms": [],
       "cmakeTarget": "NEMI::lib_graphs",
       "runtime": "header",
-      "linkDependencies": [],
-      "packageDependencies": [],
-      "dependencies": [
-        "engine/core/GraphFlow.h",
-        "engine/core/GraphAnalysis.h"
-      ]
+      "linkDependencies": [
+        "nemi_fledge"
+      ],
+      "packageDependencies": []
     },
     {
       "id": "spatial",

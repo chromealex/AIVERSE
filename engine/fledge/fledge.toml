@@ -10,3 +10,4 @@ glyphs = { git = "https://github.com/chromealex/fledge", path = "packages/glyphs
 grid = { git = "https://github.com/chromealex/fledge", path = "packages/grid", rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f" }
 noise = { git = "https://github.com/chromealex/fledge", path = "packages/noise", rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f" }
 bignum = { git = "https://github.com/chromealex/fledge", path = "packages/bignum", rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f" }
+graphs = { git = "https://github.com/chromealex/fledge", path = "packages/graphs", rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f" }

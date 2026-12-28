@@ -1040,7 +1040,19 @@
     "docs/agent-handoffs/fledge-engine-numbers.md",
     "engine/fledge/BigNumber.cpp",
     "engine/fledge/BigNumber.h",
-    "tests/fledge/big_number.cpp"
+    "tests/fledge/big_number.cpp",
+    "docs/agent-handoffs/fledge-engine-graphs.md",
+    "engine/core/Graphs.h",
+    "engine/core/GraphFlow.h",
+    "engine/core/GraphAnalysis.h",
+    "engine/fledge/Graphs.h",
+    "engine/fledge/Graphs.cpp",
+    "tests/fledge/graphs.cpp",
+    "engine/meta/CMakeLists.txt",
+    "demos/prisma-compositor/build.sh",
+    "tests/world_processes_verify.sh",
+    "tests/libraries/nav_path_migration.cpp",
+    "skills/core/nemi-graphs/SKILL.md"
   ],
   "traits": {
     "editable": false,

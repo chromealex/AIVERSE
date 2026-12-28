@@ -14,6 +14,7 @@ use fonts
 use generators
 use geodesic
 use glyphs
+use graphs
 use grid as plane_grid
 use grid/volume as box_grid
 use locale_text
@@ -737,4 +738,49 @@ fn _format(counts: [int], words: [str]) -> number_format.Format {
 
 @export(nemi_fdg_big_shown) fn big_shown(limbs: [int], counts: [int], words: [str]) -> str {
 	return number_format.big(bignum.Big { limbs: limbs }, _format(counts, words))
+}
+
+// Graphs (engine/fledge/Graphs.h). The edges of vertex u lead to the vertices `to` from `starts[u]` up to `starts[u+1]`.
+fn _graph(starts, to: [int]) -> [[int]] {
+	let g: [[int]] = []
+	for u in 0..len(starts)-1 { push(g, to[starts[u]..starts[u+1]]) }
+	return g
+}
+
+// The number of edges to each vertex, -1 where there is no way, then the vertex before each, or -1.
+@export(nemi_fdg_graph_bfs) fn graph_bfs(starts, to: [int], start: int) -> [int] {
+	let out: [int] = []
+	if let p = graphs.bfs(_graph(starts, to), start) {
+		for d in p.distance { push(out, d==graphs.INFINITE ? -1 : int(d)) }
+		for v in p.parent { push(out, v) }
+	}
+	return out
+}
+
+@export(nemi_fdg_graph_order) fn graph_order(starts, to: [int]) -> [int] {
+	return graphs.topological(_graph(starts, to))??[-1]
+}
+
+@export(nemi_fdg_graph_parts) fn graph_parts(starts, to: [int]) -> [int] {
+	return graphs.weak_components(_graph(starts, to))??[-1]
+}
+
+// The cost to each vertex, then the id of its source; [-1] for what is not valid. A source has a vertex, a cost and an id.
+@export(nemi_fdg_graph_nearest) fn graph_nearest(starts, to: [int], costs, sources: [long], most: long) -> [long] {
+	let g: [[graphs.Edge]] = []
+	for u in 0..len(starts)-1 {
+		let row: [graphs.Edge] = []
+		for i in starts[u]..starts[u+1] { push(row, graphs.Edge { to: to[i], cost: costs[i] }) }
+		push(g, row)
+	}
+	let from: [graphs.Source] = []
+	for i in 0..len(sources)/3 {
+		push(from, graphs.Source { vertex: int(sources[i*3]), cost: sources[i*3+1], id: sources[i*3+2] })
+	}
+	if let n = graphs.nearest(g, from, most) {
+		let out = n.distance
+		for id in n.id { push(out, id) }
+		return out
+	}
+	return [-1]
 }

@@ -1,13 +1,17 @@
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/catalog.json")
-# Public header-only algorithms: usable by native project modules and standalone hosts.
+# Public algorithms: usable by native project modules and standalone hosts. Some of them are written in Fledge.
+if(NOT TARGET nemi_fledge)
+    include("${CMAKE_CURRENT_LIST_DIR}/../platform/cmake/Fledge.cmake")
+endif()
 add_library(nemi_libraries INTERFACE)
 add_library(NEMI::libraries ALIAS nemi_libraries)
 
 # Pure policies use libraries; persistence additionally needs engine public headers only.
 add_library(nemi_strategy_library INTERFACE)
 add_library(NEMI::strategy ALIAS nemi_strategy_library)
-target_link_libraries(nemi_strategy_library INTERFACE nemi_libraries nemi_fledge)   # BigNumber.h
+target_link_libraries(nemi_strategy_library INTERFACE nemi_libraries)
 target_include_directories(nemi_strategy_library INTERFACE "${CMAKE_CURRENT_LIST_DIR}/..")
+target_link_libraries(nemi_libraries INTERFACE nemi_fledge)
 target_compile_features(nemi_libraries INTERFACE cxx_std_20)
 target_include_directories(nemi_libraries INTERFACE "${CMAKE_CURRENT_LIST_DIR}/include" "${CMAKE_CURRENT_LIST_DIR}/..")   # library headers include engine/... (lower layer)
 # Optional engine adapter includes native Command types. Pure gameplay headers remain standalone.

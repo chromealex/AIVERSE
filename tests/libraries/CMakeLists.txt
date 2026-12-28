@@ -372,7 +372,7 @@ endif()
 if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/../../engine/core/Fixed.cpp")
     add_executable(nemi_library_city_tests city_tests.cpp ../../engine/core/Fixed.cpp)
     # Include paths only: Fixed.cpp is compiled in, the package targets would also pull nemi_engine.
-    target_link_libraries(nemi_library_city_tests PRIVATE NEMI::gameplay_native)
+    target_link_libraries(nemi_library_city_tests PRIVATE NEMI::gameplay_native nemi_fledge)
     if(NOT MSVC)
         target_compile_options(nemi_library_city_tests PRIVATE -Wall -Wextra -Werror -pedantic -Wno-misleading-indentation)
     endif()
