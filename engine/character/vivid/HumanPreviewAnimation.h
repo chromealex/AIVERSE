@@ -158,7 +158,7 @@ inline render::AnimClip humanPreviewClip(const render::Model& model,int poseInde
  }
  return clip;
 }
-inline int appendHumanPreviewClips(render::Model& model){const int base=int(model.clips.size());for(int i=0;i<4;++i)for(bool face:{false,true})model.clips.push_back(humanPreviewClip(model,i,face));return base;}
+inline int appendHumanPreviewClips(render::Model& model){const int base=int(model.clips.size());for(int i=0;i<4;++i)for(bool face:{false,true}){model.clips.push_back(humanPreviewClip(model,i,face));render::packClip(model.clips.back());}return base;}
 
 inline FaceFrame humanPreviewExpressionFrame(std::string_view expression,float time){
  FaceFrame result{};

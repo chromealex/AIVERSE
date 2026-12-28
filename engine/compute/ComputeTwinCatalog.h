@@ -330,11 +330,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("audio.speech_text", "audio", "engine/fledge/speech_words.fdg", "", Exempt) \
     X("audio.speech_controls", "audio", "engine/fledge/speech_voice.fdg", "", Exempt) \
     X("audio.speech_neural", "audio", "engine/audio/speech/NeuralVoice.h", "", Exempt) \
-    X("fracture.plane_slicer", "fracture", "engine/geometry/fracture/MeshPlaneSlicer.h", "", Exempt) \
-    X("fracture.cap_triangulator", "fracture", "engine/geometry/fracture/MeshCapTriangulator.h", "", Exempt) \
-    X("fracture.connectivity", "fracture", "engine/geometry/fracture/MeshConnectivity.h", "", Exempt) \
-    X("fracture.shard_properties", "fracture", "engine/geometry/fracture/ShardProperties.h", "", Exempt) \
-    X("fracture.voronoi", "fracture", "engine/geometry/fracture/VoronoiFracture.h", "", Exempt) \
+    X("fracture.pieces", "fracture", "engine/fledge/breaking.fdg", "", Exempt) \
     X("gameplay.polaris_pairs", "gameplay", "engine/mechanics/Polaris.h", "engine/mechanics/GpuPolaris.h", Tolerance) \
     X("gameplay.resonance_response", "gameplay", "engine/mechanics/Resonance.h", "engine/mechanics/GpuResonance.h", Tolerance) \
     X("gameplay.resonance_transfer", "gameplay", "engine/mechanics/Resonance.h", "engine/mechanics/GpuResonance.h", Tolerance) \

@@ -5,8 +5,7 @@
 // pixel behaviour is checked by captures.
 #include "engine/gfx/ColorSpace.h"
 #include "engine/gfx/vulkan/VkShaderCompiler.h"
-#include "engine/render/ModelShaders.h"
-#include "engine/render/ReflectionProbeShaders.h"
+#include "ModelVariants.h"
 #include "engine/render/shaders/generated/lit.h"
 #include "engine/render/shaders/generated/prisma_composite.h"
 #include "engine/render/shaders/generated/prisma_motion.h"
@@ -60,15 +59,18 @@ void require(bool condition, const char* what) {
 int main() {
     glslang::InitializeProcess();
     using namespace nemi::render;
-    const std::string lit = lit::whole::kFragment, model = shaders::kModelFS;
+    const std::string lit = lit::whole::kFragment;
     // The forward ray follows the authored step count (no fixed 24-step cap) and never returns black
     // on a miss (hit = 0 keeps the caller's environment); models pass their roughness.
     require(lit.find("< 64)") != std::string::npos, "SSR march allows 64 screen steps");
     require(lit.find("stepLen *= growth") == std::string::npos, "no geometric world steps (slices)");
     require(lit.find(" = reflected(") != std::string::npos, "water keeps its reflections of the screen");
     // Models trace along a softened normal and pass the widened roughness (GLSL and MSL in step).
-    require(model.find("ssrTrace(v_wpos + n * 0.02, nt, V, roughT, hit)") != std::string::npos, "GLSL model SSR passes roughness");
-    require(std::string(shaders::kModelMSL).find("ssrTrace(f, tex11, s11, tex12, s12, in.wpos + n * 0.02f, nt, V, roughT, hit)") != std::string::npos,
+    ModelVariant ordinary;
+    ordinary.normalMap = true;
+    const auto model = test::chosen(ordinary, {{"NEMI_HDR", "1"}});
+    require(test::has(test::terms(model.fragment), "=reflectedframe,tex11,tex12,") && test::has(model.fragment, ", eye_1, wide_"), "GLSL model SSR passes roughness");
+    require(test::has(model.metal, "= reflected(frame, colours, colours_sampler, depths, depths_sampler, place + n * 0.02f, even, eye, wide, false)"),
             "MSL model SSR passes roughness");
     // Firefly suppression and stable jitter: 2x2 colour footprint, limited cone taps, soft hit confidence, no per-frame
     // white-noise jitter in the forward path; the same in MSL and the PRISMA pass.
@@ -87,38 +89,45 @@ int main() {
     require(prismaSsr.find("limited(") != std::string::npos && prismaSsr.find("hit_conf") != std::string::npos &&
             prismaSsr.find("hash") == std::string::npos, "PRISMA SSR: tap limit, hit confidence, no white-noise jitter");
     check("lit (water SSR)", lit::whole::kVertex, lit);
-    const char* variants[] = {
-        "#define NEMI_INST 1\n#define NEMI_Q 2\n",
-        "#define NEMI_INST 1\n#define NORMALMAP 1\n#define NEMI_Q 2\n",
-        "#define NEMI_INST 1\n#define NORMALMAP 1\n#define NEMI_MODEL_ENVIRONMENT 1\n#define NEMI_Q 2\n",
-        "#define NEMI_INST 16\n#define NEMI_Q 1\n",
-        "#define NEMI_INST 1\n#define NEMI_Q 0\n",
+    using Change = void (*)(ModelVariant&);
+    const auto checkModel = [](const std::string& label, const ModelVariant& v) {
+        const auto texts = modelTexts(v, false);
+        check(label, texts.vertex, texts.fragment);
     };
-    for (const char* defines : variants) {
-        std::string label = std::string("model SSR ") + defines;
-        for (auto& c : label) if (c == '\n') c = ' ';
-        check(label, std::string(defines) + shaders::kModelVS, std::string(defines) + model);
+    const std::pair<const char*, Change> variants[] = {
+        {"plain", [](ModelVariant&) {}},
+        {"normal map", [](ModelVariant& v) { v.normalMap = true; }},
+        {"normal map, environment", [](ModelVariant& v) { v.normalMap = v.environment = true; }},
+        {"16 instances, middle quality", [](ModelVariant& v) { v.instances = 16; v.quality = 1; }},
+        {"low quality", [](ModelVariant& v) { v.quality = 0; }},
+    };
+    for (const auto& [name, change] : variants) {
+        ModelVariant v;
+        change(v);
+        checkModel(std::string("model SSR, ") + name, v);
     }
     // Local reflection probes (ReflectionProbes.h): the atlas at the first free slot of the
     // permutation, the U1 tail, with and without environment / dynamic GI / lightmap / skinning.
-    struct ProbeVariant { const char* defines; int slot; };
+    struct ProbeVariant { const char* name; int slot; Change change; };
     const ProbeVariant probeVariants[] = {
-        {"#define NEMI_INST 1\n#define NEMI_Q 2\n", 13},
-        {"#define NEMI_INST 1\n#define NORMALMAP 1\n#define NEMI_Q 2\n", 13},
-        {"#define NEMI_INST 1\n#define NORMALMAP 1\n#define NEMI_MODEL_ENVIRONMENT 1\n#define NEMI_Q 2\n", 14},
-        {"#define NEMI_INST 16\n#define NEMI_Q 1\n", 13},
-        {"#define NEMI_INST 1\n#define DYNAMIC_GI 1\n#define NEMI_Q 2\n", 14},
-        {"#define NEMI_INST 1\n#define LIGHTMAP 1\n#define NEMI_GIQ 2\n#define NEMI_Q 2\n", 13},
-        {"#define NEMI_INST 1\n#define PROBES 1\n#define NEMI_GIQ 2\n#define NEMI_Q 2\n", 13},
-        {"#define NEMI_INST 1\n#define SKINNED 1\n#define NORMALMAP 1\n#define NEMI_Q 2\n", 13},
+        {"plain", 13, [](ModelVariant&) {}},
+        {"normal map", 13, [](ModelVariant& v) { v.normalMap = true; }},
+        {"normal map, environment", 14, [](ModelVariant& v) { v.normalMap = v.environment = true; }},
+        {"16 instances, middle quality", 13, [](ModelVariant& v) { v.instances = 16; v.quality = 1; }},
+        {"light from everywhere", 14, [](ModelVariant& v) { v.boxes = true; v.boxesSlot = 13; }},
+        {"light map", 13, [](ModelVariant& v) { v.lightmap = true; }},
+        {"probes", 13, [](ModelVariant& v) { v.probes = true; }},
+        {"skinned, normal map", 13, [](ModelVariant& v) { v.skinned = v.normalMap = true; }},
     };
-    for (const auto& v : probeVariants) {
-        const std::string defines = std::string(v.defines) + reflection_probe::defines(v.slot);
-        std::string label = "model probes slot " + std::to_string(v.slot) + " " + v.defines;
-        for (auto& c : label) if (c == '\n') c = ' ';
-        check(label, defines + shaders::kModelVS, defines + reflection_probe::glslAtlasDeclaration(v.slot) + model);
+    for (const auto& probe : probeVariants) {
+        ModelVariant v;
+        probe.change(v);
+        require(!test::has(test::chosen(v).fragment, "Rooms rooms;"), "GLSL probes only when asked for");
+        v.roomsSlot = probe.slot;
+        const auto text = test::chosen(v).fragment;
+        require(test::has(text, "Rooms rooms;") && test::has(text, "sampler2D tex" + std::to_string(probe.slot) + ";"), "GLSL probes in their slot");
+        checkModel("model probes slot " + std::to_string(probe.slot) + ", " + probe.name, v);
     }
-    require(model.find("#if defined(NEMI_REFLECTION_PROBES)") != std::string::npos, "GLSL probes only under the define");
     // Probe prefilter (six faces -> one atlas tile), fragment shader on every backend.
     check("reflection probe prefilter", probe_filter::kVertex, probe_filter::kFragment);
     check("PRISMA screenSpaceReflections", prisma_rays::reflections::kVertex, prisma_rays::reflections::kFragment);

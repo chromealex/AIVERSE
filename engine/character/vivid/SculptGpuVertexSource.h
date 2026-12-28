@@ -207,7 +207,7 @@ inline bool prepareSculptGpuVertexSource(
                     const auto joint=primitive.jointPalette[local];
                     if(std::size_t(joint)>=skin->joints.size())return false;
                     influence.joints[k]=joint;
-                    // Same UNORM8 -> float4 conversion as ModelShaders
+                    // Same UNORM8 -> float4 conversion as model_draw.fdg
                     // before the GPU's own dot(weight) normalization.
                     influence.weights[k]=float(weight)/255.f;
                     weightSum+=influence.weights[k];

@@ -234,7 +234,7 @@ void AudioEngine::init(const AudioConfig& cfg) {
             dc.periodSizeInMilliseconds = ma_uint32(periodMs);
             dc.dataCallback = deviceCallback;
             dc.pUserData = &m;
-            dc.noClip = MA_TRUE;  // the mixer soft-clips
+            dc.noClip = MA_TRUE;  // the mixer limits
             if (ma_device_init(&m.ctx, &dc, &m.dev) == MA_SUCCESS) {
                 m.devOk = true;
                 rate = int(m.dev.sampleRate);

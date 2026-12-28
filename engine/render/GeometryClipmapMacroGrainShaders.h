@@ -4,6 +4,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "engine/render/GeometryClipmapMacroReplayShaders.h"
+#include "engine/render/MacroAnalyticShaders.h"
 #include "engine/render/TerrainControlMacroGrains.h"
 
 namespace nemi::render::shaders {

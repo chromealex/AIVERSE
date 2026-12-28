@@ -7,7 +7,7 @@
 
 namespace nemi::render {
 
-// Shader Graph outputs that feed the block (ModelShaders.h SUBSURFACE permutation).
+// Shader Graph outputs that feed the block (model_draw.fdg SUBSURFACE permutation).
 inline bool graphWritesSubsurface(const Material& m) {
     if (!m.shaderGraph) return false;
     const auto& o = m.shaderGraph->outputs;

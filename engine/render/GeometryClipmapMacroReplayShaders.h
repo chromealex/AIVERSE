@@ -3,9 +3,17 @@
 // depth. It preserves every ordinary terrain occluder in the replay.
 #pragma once
 #include "engine/render/GeometryClipmapMacroShaders.h"
-#include "engine/render/MacroTileModelShaders.h"
+#include "engine/render/MacroTileModel.h"
 
 namespace nemi::render::shaders {
+inline bool replaceTileModelAll(std::string& s,const std::string& from,const std::string& to){
+    size_t pos=0;bool found=false;
+    while((pos=s.find(from,pos))!=std::string::npos){
+        s.replace(pos,from.size(),to);pos+=to.size();found=true;
+    }
+    return found;
+}
+
 inline GeometryClipmapPbrShaderSource geometryClipmapMacroReplayShaderSource(
         bool transition,bool virtualColor,bool far,bool appearance,bool nativeCentre) {
     auto s=appearance?geometryClipmapMacroShaderSource(transition,virtualColor,far):
@@ -30,10 +38,10 @@ inline GeometryClipmapPbrShaderSource geometryClipmapMacroReplayShaderSource(
     // Shadow PCF must use original physical pixel coordinates, not the
     // local scratch target pixel. Derivatives intentionally use the actual
     // raster density. Preserve original clip z/w and all PBR inputs.
-    macro::replaceTileModelAll(s.fragment,"gl_FragCoord.xy",
+    replaceTileModelAll(s.fragment,"gl_FragCoord.xy",
         "(macroTileScreen.xy+gl_FragCoord.xy*macroTileScreen.z)");
 #if !defined(__EMSCRIPTEN__)
-    macro::replaceTileModelAll(s.metal,"in.position.xy",
+    replaceTileModelAll(s.metal,"in.position.xy",
         "(macroTile.screen.xy+in.position.xy*macroTile.screen.z)");
 #endif
     terrainVirtualReplace(s.fragment,"layout(location=0) out vec4 o_colour;",

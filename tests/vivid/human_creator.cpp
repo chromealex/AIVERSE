@@ -14,7 +14,7 @@
 #include "engine/character/vivid/SculptGpuRendererMaskSources.h"
 #include "engine/character/vivid/SculptGpuColorPixelOracle.h"
 #include "engine/character/vivid/SculptGpuVertexSource.h"
-#include "engine/render/ModelShaders.h"
+#include "tests/render/ModelVariants.h"
 #include <string_view>
 #include <limits>
 #include "engine/character/vivid/MorphLodTransfer.h"
@@ -632,12 +632,14 @@ void test() {
             "VIVID skinned GPU position differs from renderer 3x4 row reference");
         const auto msl=nemi::compute::vivid::sculptCorners().metal;
         const auto maskedMsl=nemi::compute::vivid::sculptMaskedCorners().metal;
-        const auto renderMsl=std::string_view(shaders::kModelMSL);
+        nemi::render::ModelVariant posed;
+        posed.skinned=true;
+        const auto renderMsl=nemi::test::terms(nemi::test::chosen(posed).metal);
         req(msl.find("dot(x, bind)")!=std::string::npos &&
             maskedMsl.find("dot(x, bind)")!=std::string::npos &&
-            renderMsl.find("r0 += sk.v[slot * 3] * wv[k]")!=
-                std::string_view::npos &&
-            renderMsl.find("dot(r0, d.p)")!=std::string_view::npos,
+            nemi::test::has(renderMsl,"at=intpartjoints,k+0.5*3;") &&
+            nemi::test::has(renderMsl,"b.x=b.x+rows[at]*w;b.y=b.y+rows[at+1]*w;b.z=b.z+rows[at+2]*w;") &&
+            nemi::test::has(renderMsl,"dotbones.x,float4p,1.0"),
             "Metal sculpt compute no longer mirrors Renderer3D skin row order");
         const auto good=source.indices;
         model.meshes[0].primitives[0].jointPalette={999};
