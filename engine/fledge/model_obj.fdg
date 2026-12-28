@@ -224,7 +224,7 @@ fn read(file: str, host: model_draft.Host) -> model_draft.Draft! {
 	let heads: [int] = array(len(places), -1)
 	for g in groups {
 		if len(g.corners)==0 { continue }
-		let mesh = model_draft.Mesh { name: g.name, parts: [], joints: [] }
+		let mesh = model_draft.mesh(g.name)
 		let numbers = keys(g.corners)
 		sort(numbers)
 		for m in numbers {

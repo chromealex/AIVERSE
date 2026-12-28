@@ -14,6 +14,8 @@ Results (Linux container, GCC, -O3 for the Fledge code):
   100 painted buttons: pictures, parts, manifest and RCSS are equal byte for byte. The time is the same (45.5 s, before 44.8 s).
 - `fledge test` 17 of 17. `tests/fledge/ui_kit.cpp`, compiled by hand, passes.
 
-NOT RUN: CTest `fledge_ui_kit` and `ui_sprites`, `nemi_tests`, a build in float mode, WebAssembly, MSVC, macOS, iOS, Android.
+CTest `fledge_ui_kit` and `ui_sprites` pass (Release).
+
+NOT RUN: `ui_sprites_mcp` (needs `nemimcp`), `nemi_tests`, a build in float mode, WebAssembly, MSVC, macOS, iOS, Android.
 
 Next: the parts of `apps/studio-native` that only compute.

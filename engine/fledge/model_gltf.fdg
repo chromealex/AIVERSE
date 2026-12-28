@@ -1,0 +1,27 @@
+// glTF 2.0, .gltf with its buffers in files or in the text, and .glb.
+//
+// Read are triangles, strips and fans with all kinds of numbers, sparse ones too; nodes, scenes, skins, shapes to bend to (64 of each part),
+// movements of all three kinds; materials with metal and roughness, their pictures, KHR_texture_transform, KHR_materials_unlit,
+// _emissive_strength, _pbrSpecularGlossiness (converted), _variants and what `Host.dress` knows; lights. Left out with a warning are cameras and
+// a second set of texture coordinates in materials; packed meshes and pictures (Draco, meshopt, KTX2, WebP) are a fault where the file needs
+// them. The second set of a mesh that does not bend is its place in a page of baked light.
+use gltf_data as gltf
+use gltf_looks
+use gltf_scene
+use gltf_shape
+use json
+use json_values as js
+use model_draft
+
+fn read(file: str, host: model_draft.Host) -> model_draft.Draft! {
+	let f = gltf.open(file, host)?
+	for v in json.items(f.doc["extensions"]["KHR_materials_variants"]["variants"]) { push(f.d.variants, js.text(v["name"], $"variant{len(f.d.variants)}")) }
+	gltf_looks.pictures(f)?
+	gltf_looks.materials(f)?
+	gltf_scene.lights(f)?
+	gltf_scene.nodes(f)?
+	gltf_scene.skins(f)?
+	gltf_shape.read(f)?
+	gltf_scene.clips(f)?
+	return f.d
+}

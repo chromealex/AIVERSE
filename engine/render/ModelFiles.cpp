@@ -2,8 +2,14 @@
 // Model is made of it.
 #include "Model.h"
 #include "BspVisibility.h"
+#include "GltfDress.h"
 #include "ModelInterchange.h"
+#include "engine/core/WorkerPool.h"
 #include "engine/fledge/Call.h"
+#include <algorithm>
+#include <atomic>
+#include <optional>
+#include <thread>
 #include <cstring>
 #include <exception>
 #include <memory>
@@ -28,8 +34,12 @@ struct Taker {
     std::string file{}; // the last one that was read, or pixels
     std::exception_ptr error{};
 
+    std::vector<std::string> said{};
+    bool once = false; // no warning twice
     void warn(std::string_view text) {
-        if (warnings) warnings->push_back(path + ": " + std::string(text));
+        if (!warnings) return;
+        if (once && std::find(said.begin(), said.end(), text) != said.end()) return;
+        warnings->push_back(path + ": " + std::string(said.emplace_back(text)));
     }
 
     int picture(std::string name, bool only) {
@@ -93,12 +103,75 @@ struct Taker {
         m.meshes.back().primitives.push_back(std::move(out));
     }
 
+    // Pictures inside of a file of glTF, unpacked side by side when the first is asked for.
+    struct Embedded {
+        int source;
+        std::string bytes;
+        Image image{};
+        bool good = false;
+    };
+    std::vector<Embedded> embedded{};
+    bool unpacked = false;
+    std::map<int, Image> pictures{}; // from files, by their number in glTF
+
+    void unpack() {
+        unpacked = true;
+        std::atomic<size_t> next{0};
+        const size_t workers = std::min<size_t>({embedded.size(), 8, std::max(1u, std::thread::hardware_concurrency())});
+        const auto work = [&](size_t) {
+            for (size_t i; (i = next.fetch_add(1)) < embedded.size();) {
+                embedded[i].good = decodeImage(embedded[i].bytes, embedded[i].image);
+                embedded[i].bytes = {};
+            }
+        };
+        if (workers > 1) runOnThreads(workers, work);
+        else work(0);
+    }
+
+    // A texture of glTF is an image of its own. The last that uses a picture takes its pixels.
+    int texture(const DraftTexture& t, const std::string& at, std::string name, const std::string& suffix) {
+        if (!unpacked) unpack();
+        Image* from = nullptr;
+        if (t.inside) {
+            const auto it = std::find_if(embedded.begin(), embedded.end(), [&](const Embedded& e) { return e.source == t.source; });
+            if (it != embedded.end() && it->good) from = &it->image;
+        } else if (const auto known = pictures.find(t.source); known != pictures.end()) from = &known->second;
+        else {
+            Image image;
+            image.name = std::move(name);
+            if (readModelImage(at, read, image)) from = &pictures.emplace(t.source, std::move(image)).first->second;
+        }
+        if (!from) return -1;
+        Image image = t.last ? std::move(*from) : *from;
+        image.nearest = t.near;
+        image.repeat = t.repeats;
+        image.name += suffix;
+        return keep(std::move(image));
+    }
+
+    // What GltfDress.cpp adds to a material before it is given.
+    std::optional<Json> document{};
+    std::map<int, Material> dressed{};
+    int dress(int number, const DraftMaterial& from, const fl_str& name, bool details, const fl_str& json, std::string_view textures) {
+        if (!document) document = Json::parse(text(json));
+        std::vector<int> images(textures.size() / sizeof(int));
+        if (!images.empty()) std::memcpy(images.data(), textures.data(), textures.size());
+        Material out = made(from, name);
+        if (const auto before = dressed.find(number); before != dressed.end()) out.subsurface = before->second.subsurface;
+        once = true;
+        dressGltf(m, *document, size_t(number), images, out, details, [&](const std::string& what) { warn(what); });
+        const int normals = out.normalTex;
+        dressed.insert_or_assign(number, std::move(out));
+        return normals;
+    }
+
     void node(const DraftNode& n, const fl_str& name) {
         Node out;
         out.name = text(name);
         out.parent = n.parent;
         out.mesh = n.mesh;
         out.skin = n.skin;
+        out.light = n.light;
         out.t = {n.x, n.y, n.z};
         out.r = {n.qx, n.qy, n.qz, n.qw};
         out.s = {n.sx, n.sy, n.sz};
@@ -106,6 +179,18 @@ struct Taker {
     }
 
     void material(const DraftMaterial& from, const fl_str& name) {
+        Material out = made(from, name);
+        if (const auto more = dressed.find(int(m.materials.size())); more != dressed.end()) {
+            const Material& d = more->second;
+            out.subsurface = d.subsurface;
+            out.macro = d.macro;
+            out.macroDerivedHeightTex = d.macroDerivedHeightTex;
+            out.macroSurfaceRay = d.macroSurfaceRay;
+            out.normalScale = d.normalScale;
+        }
+        m.materials.push_back(std::move(out));
+    }
+    static Material made(const DraftMaterial& from, const fl_str& name) {
         Material out;
         out.name = text(name);
         out.baseColor = {from.red, from.green, from.blue, from.alpha};
@@ -118,6 +203,12 @@ struct Taker {
         out.alphaCutoff = from.cutoff;
         out.doubleSided = from.both_sides;
         if (from.unlit) out.shading = ShadingModel::Unlit;
+        if (from.eye) {
+            out.shading = ShadingModel::Eye;
+            out.eyeOptics = {from.cornea_x, from.cornea_y, from.cornea_z, from.cornea_w};
+            out.humanProfile = {from.bends_light, from.tears};
+        }
+        if (from.mix_material >= 0) out.macroParticleMix = {from.mix_material, uint32_t(from.mix_seed), from.mix_part, from.mix_cell, from.mix_by_alpha};
         out.castShadow = from.shadow;
         out.vertexColors = from.vertex_colours;
         out.baseTex = from.picture;
@@ -128,7 +219,12 @@ struct Taker {
         out.teamTex = from.team_picture;
         out.uvOffset = {from.u, from.v};
         out.uvScale = {from.u_size, from.v_size};
-        m.materials.push_back(std::move(out));
+        out.uvRotation = from.uv_turn;
+        out.normalScale = from.bumps;
+        out.occlusionStrength = from.occlusion;
+        out.shadowDiffusion = from.shadow_spread;
+        out.thinTransmission = from.through;
+        return out;
     }
 
     void joint(const DraftJoint& j) {
@@ -143,27 +239,65 @@ struct Taker {
         out.node = c.node;
         out.path = AnimChannel::Path(c.path);
         out.interp = AnimChannel::Interp(c.join);
-        out.comps = out.path == AnimChannel::Rotation ? 4 : 3;
+        const int keys = c.times * (out.interp == AnimChannel::CubicSpline ? 3 : 1);
+        out.comps = out.path == AnimChannel::Rotation ? 4 : out.path == AnimChannel::Weights ? uint8_t(c.values / std::max(keys, 1)) : 3;
         times = size_t(c.times);
         out.times.reserve(times);
         out.values.reserve(size_t(c.values));
         m.clips.back().channels.push_back(std::move(out));
     }
-    // A list of render::BspVisibility, by the numbers in exports/render.fdg.
-    void sight(int what, std::string_view bytes) {
+    BspVisibility& sight() {
         if (!seen) seen = std::make_shared<BspVisibility>();
-        const auto fill = [&](auto& list) {
+        return *seen;
+    }
+    // Lists and names: `More` in exports/render.fdg.
+    void more(int32_t what, std::string_view bytes) {
+        const auto fill = [](auto& list, std::string_view bytes) {
             list.resize(bytes.size() / sizeof list[0]);
             if (!list.empty()) std::memcpy(list.data(), bytes.data(), list.size() * sizeof list[0]);
         };
+        const auto after = [&](size_t skipped) { return bytes.substr(std::min(skipped, bytes.size())); };
         switch (what) {
-        case 0: fill(seen->planes); break;
-        case 1: fill(seen->branches); break;
-        case 2: fill(seen->leafClusters); break;
-        case 3: fill(seen->primitiveClusters.emplace_back()); break;
-        case 4: fill(seen->rows); break;
-        case 5: std::memcpy(&seen->rowBytes, bytes.data(), sizeof seen->rowBytes); break;
-        default: fill(seen->lightmapImages); break;
+        case More_Planes: fill(sight().planes, bytes); break;
+        case More_Branches: fill(sight().branches, bytes); break;
+        case More_Leaves: fill(sight().leafClusters, bytes); break;
+        case More_Clusters: fill(sight().primitiveClusters.emplace_back(), bytes); break;
+        case More_Rows: fill(sight().rows, bytes); break;
+        case More_RowBytes: std::memcpy(&sight().rowBytes, bytes.data(), sizeof sight().rowBytes); break;
+        case More_Baked: fill(sight().lightmapImages, bytes); break;
+        case More_Variant: m.variants.emplace_back(bytes); break;
+        case More_LightName: m.lights.emplace_back().name = bytes; break;
+        case More_Light: {
+            float v[8];
+            int kind;
+            std::memcpy(v, bytes.data(), sizeof v);
+            std::memcpy(&kind, v, sizeof kind);
+            ModelLight& l = m.lights.back();
+            l.type = ModelLight::Type(kind);
+            l.color = {v[1], v[2], v[3]};
+            l.intensity = v[4];
+            l.range = v[5];
+            l.innerCone = v[6];
+            l.outerCone = v[7];
+            break;
+        }
+        case More_NodeBends: std::memcpy(m.nodes.back().weights, bytes.data(), std::min(bytes.size(), sizeof m.nodes.back().weights)); break;
+        case More_MeshBends: fill(m.meshes.back().weights, bytes); break;
+        case More_BendName: m.meshes.back().morphTargetNames.emplace_back(bytes); break;
+        case More_Simpler: {
+            ModelLod& lod = m.meshes.back().lods.emplace_back();
+            std::memcpy(&lod.mesh, bytes.data(), 4);
+            std::memcpy(&lod.maxPixels, bytes.data() + 4, 4);
+            fill(lod.morphSourceForTarget, after(8));
+            break;
+        }
+        case More_Looks: fill(m.meshes.back().primitives.back().variantMaterial, bytes); break;
+        case More_Moves: {
+            Primitive& p = m.meshes.back().primitives.back();
+            std::memcpy(&p.morphTargets, bytes.data(), 4);
+            fill(p.morphDeltas, after(4));
+            break;
+        }
         }
     }
     std::shared_ptr<BspVisibility> seen{};
@@ -216,6 +350,15 @@ std::unique_ptr<Model> load(ModelFormat format, const std::string& path, const s
             function<[](Taker& t, fl_str s, int32_t width, bool repeat, fl_str pixels) {
                 return int32_t(t.draw(text(s), width, repeat, text(pixels)));
             }>(taker),
+            function<[](Taker& t, int32_t source, fl_str s, fl_str bytes) {
+                auto& e = t.embedded.emplace_back(Taker::Embedded{source, text(bytes)});
+                e.image.name = text(s);
+            }>(taker),
+            function<[](Taker& t, DraftTexture p, fl_str at, fl_str s, fl_str suffix) { return int32_t(t.texture(p, text(at), text(s), text(suffix))); }>(taker),
+            function<[](Taker& t, fl_str s, int32_t picture) { t.m.imageAliases.emplace(text(s), picture); }>(taker),
+            function<[](Taker& t, int32_t i, DraftMaterial m, fl_str s, bool details, fl_str json, fl_str pictures) {
+                return int32_t(t.dress(i, m, s, details, json, text(pictures)));
+            }>(taker),
             function<[](Taker& t, int32_t i) { t.m.indices.push_back(uint32_t(i)); }>(taker),
             function<[](Taker& t, fl_str s) { t.m.meshes.emplace_back().name = text(s); }>(taker),
             function<[](Taker& t, DraftPart p) { t.part(p); }>(taker),
@@ -230,7 +373,7 @@ std::unique_ptr<Model> load(ModelFormat format, const std::string& path, const s
                 clip.duration = length;
             }>(taker),
             function<[](Taker& t, DraftChannel c) { t.channel(c); }>(taker), function<[](Taker& t, float v) { t.number(v); }>(taker),
-            function<[](Taker& t, int32_t what, fl_str bytes) { t.sight(what, text(bytes)); }>(taker), &vertices);
+            function<[](Taker& t, int32_t what, fl_str bytes) { t.more(what, text(bytes)); }>(taker), &vertices);
         if (taker.error) std::rethrow_exception(taker.error);
         if (status) {
             const std::string what = nemi_fdg_error();
@@ -244,6 +387,10 @@ std::unique_ptr<Model> load(ModelFormat format, const std::string& path, const s
     return model;
 }
 } // namespace
+
+std::unique_ptr<Model> loadGltf(const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings) {
+    return load(ModelFormat_Gltf, path, bytes, read, warnings);
+}
 
 #if !defined(NEMI_NO_OBJ)
 std::unique_ptr<Model> loadObj(const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings) {

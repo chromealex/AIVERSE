@@ -7,8 +7,23 @@ Code: `apps`, Studio, MCP, Lua and `services`. Rules: [Fledge in the engine](../
 | Links in files of models that move or are replaced: GLB, OBJ, MTL, XML; the order of names | `apps/editor/fledge/resource_repair.fdg` | C++ of `apps/studio-native/{StudioModelRepairBytes,StudioTextResourceRepair,StudioAssetReferences}.h` |
 | Pages and outlines of texture atlases, for `tools/atlas` | `apps/editor/fledge/atlas_pack.fdg`, `atlas_mesh.fdg` | C++ of `tools/atlas/{AtlasPacker,AtlasMesh}.cpp` |
 | Pictures of icons and launch screens: size, masks, turned pictures, letters, `.ico` and `.icns` | `apps/editor/fledge/pictures.fdg` | C++ of `tools/branding/BrandImage.cpp` |
+| The mark of Nemi, the page of a project file with its band and the soft edge of a logo | `apps/editor/fledge/icon_art.fdg` | C++ of `tools/branding/{Icons,ProjectIcon}.cpp` |
 | Pictures of UI kits: designs from a seed, controls, resources, painted sheets, dyes | `apps/editor/fledge/ui_tiles.fdg`, `ui_icons.fdg`, `ui_art.fdg` | C++ of `tools/art2d/{UiSprites,UiPaint,UiControls}.cpp` |
+| Ground of a map in Studio: heights, borders of regions, the top of models | `apps/editor/fledge/ground.fdg` | C++ of `apps/studio-native/{StudioTerrainGeometry,StudioRegionBorders}.h`, `apps/editor/core/TerrainTileSurface.h` |
+| Plants from photos: cutout, normal map, crossed cards, closed flower head | `apps/editor/fledge/plant.fdg` | C++ of `tools/terrain/PhotoFoliage.cpp` |
+| Brushes for heights of maps and planets, 16-bit height pictures | `apps/editor/fledge/relief.fdg` | C++ of `apps/editor/core/{TerrainOps,PlanetDetailOps}.cpp` |
+| Brushes on planets without fine heights, cells under a brush | `apps/editor/fledge/relief.fdg` | C++ of `apps/editor/core/PlanetOps.cpp` |
+| Pictures of ground before stones are looked for in them: size, direction of green | `apps/editor/fledge/pictures.fdg` | C++ of `apps/editor/core/PictureStoneOps.cpp` |
+| Flat pictures of a model that stand for it far away | `apps/editor/fledge/surface_proxy.fdg` | C++ of `tools/modeling/SurfaceProxy.cpp` |
+| Edits of map layers: discs, rectangles, hills, ramps, mirror, another size, the map as letters | `apps/editor/fledge/cells.fdg` | C++ of `apps/editor/core/{MapDoc,TerrainOps}.cpp` |
+| Old names in projects: members of JSON, words and the engine in code, targets in CMake | `apps/editor/fledge/old_names.fdg` | C++ of `tools/migrate/ProjectMigrate.cpp` |
+| What the pointer meets in Studio: ground, turned boxes, the globe of a planet; what a planet hides | `apps/editor/fledge/picking.fdg` | C++ of `apps/studio-native/{StudioVisualPicking,StudioPlanetGlobe}.h`, `StudioScene.cpp` |
+| Handles that move, turn and scale, handles of places that pull on a planet, axes in the corner, ways of the camera, marks of other people in Studio | `apps/editor/fledge/handles.fdg` | C++ of `apps/studio-native/StudioScene.cpp` |
+| Clicks, drags and the camera in the preview window of Studio | `apps/editor/fledge/preview_view.fdg` | C++ of `apps/studio-native/StudioPreviewInput.h` |
+| Sounds and textures of a built game: IMA ADPCM, TGA and ASTC files, smaller levels, KTX 2.0 | `apps/editor/fledge/game_files.fdg`; WAV from `engine/fledge/sound.fdg` | C++ of `tools/audiopack/AudioPack.cpp` and `tools/nemibuild/TextureCompress.cpp` |
 | Base64 and PNG of the editor and Studio | `engine/fledge/digests.fdg` of the engine | Seven copies in `apps/editor/core` and `apps/studio-native` |
+| The small map of a planet and of a star system: ground, fog, units, orbits, clicks | `engine/fledge/planet_map.fdg` | C++ of `apps/client/MinimapPlanet.cpp` |
+| What a client of the multiplayer place foresees: bodies, steps of others, fading of wrong guesses, pushes, lifts | `engine/fledge/foresight.fdg` | C++ of `apps/place/{PlacePredict,PlaceServer,PlaceProtocol}.cpp` |
 | Who is out, who won, waves, automatic buildings, selling | `engine/fledge/match_rules.fdg` | `engine/game/lua/{victory,waves,commands}.lua` |
 
 ## The library of the editor

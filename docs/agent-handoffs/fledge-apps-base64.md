@@ -11,4 +11,6 @@ Results (Linux container, GCC): the copies and the engine's functions with the s
 and 300 random pictures: right base64 and PNG are equal byte for byte; no damaged text that was read before is refused now. The changed
 files of `apps/editor/core` compile.
 
-NOT RUN: Studio (needs a build of `apps/studio-native`), `nemi_collab_studio_tests`, `nemi_tests`, WebAssembly, MSVC, macOS, iOS, Android.
+CTest `collab_studio_tests` passes (Release).
+
+NOT RUN: Studio (needs a build of `apps/studio-native`), `nemi_tests`, WebAssembly, MSVC, macOS, iOS, Android.
