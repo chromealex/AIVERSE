@@ -348,14 +348,15 @@ void murk(gfx::Device& d) {
 void stack(gfx::Device& d) {
     Shot s;s.eye={-170,160,20};s.pitch=-.384f;s.yaw=3.14159f;s.w=1920;s.h=1080;const Image open=take(d,s);rock=true;const Image now=take(d,s);s.sea=false;const Image dry=take(d,s);rock=false;s.sea=false;const Image bed=take(d,s);
     const auto off=[&](const Image& a,const Image& b,int x,int y){const auto at=(size_t(y)*size_t(s.w)+size_t(x))*4;double o=0;for(size_t c=0;c<3;++c)o+=std::fabs(double(a.p[at+c])-double(b.p[at+c]));return o;};
-    int low=0;long side=0,dashes=0;const auto stone=[&](int x,int y){return x>=0&&x<s.w&&off(now,dry,x,y)<2&&off(dry,bed,x,y)>30;};
-    for(int y=0;y<s.h;++y)for(int x=0;x<s.w;++x)if(stone(x,y))low=std::max(low,y);
-    for(int y=0;y<low-30;++y)for(int x=0;x<s.w;++x)if(!stone(x,y)) {
+    int low=0,high=s.h;long side=0,dashes=0;const auto stone=[&](int x,int y){return x>=0&&x<s.w&&off(now,dry,x,y)<2&&off(dry,bed,x,y)>30;};
+    for(int y=0;y<s.h;++y)for(int x=0;x<s.w;++x)if(stone(x,y)){low=std::max(low,y);high=std::min(high,y);}
+    // Down to two thirds of it: at its foot there is surf.
+    for(int y=0;y<high+(low-high)*2/3;++y)for(int x=0;x<s.w;++x)if(!stone(x,y)) {
         bool by=false;for(int k=1;k<4;++k)by|=stone(x-k,y)||stone(x+k,y);
         if(by){++side;dashes+=off(now,open,x,y)>90;}
     }
     std::printf("rock in the sea: %ld of %ld points beside it are not the water behind it\n",dashes,side);
-    require(side>300&&dashes*50<side,"no dashes along the sides of a rock");
+    require(side>300&&dashes*100<side,"no dashes along the sides of a rock");
 }
 // The sheltered side of the island, where the run up the sand fades out. How far the water comes changes with the waves, but its edge is a line:
 // the cells of the mesh stood over it as teeth. Seen: in every column the highest point that is not dry sand, against the columns around it.
