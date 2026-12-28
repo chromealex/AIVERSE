@@ -19,6 +19,8 @@ Results (Linux container, x64):
 - WebAssembly in headless Chromium: `tests/video/web/camera_probe.sh`, `encode_probe.sh` and `decode_probe.sh` pass. The last did not link
   before: it lacked `VideoEncoderWeb.cpp`.
 
-NOT RUN: MSVC, macOS, iOS, Android, the system codecs there, the whole suite.
+- With `nemimcp`: `audio_sound_space_mcp`, `audio_contact_sound_mcp`, `audio_sound_gen_mcp`, `voice_mcp` and `video_ops` pass.
+
+NOT RUN: `video_clip_ops` and `video_demo_frames` (skipped here), MSVC, macOS, iOS, Android, the system codecs there, the whole suite.
 
 Next: `engine/net` — reliable delivery, WebSocket frames, then messages and rollback.

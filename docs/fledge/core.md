@@ -7,6 +7,7 @@ Code: navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18
 | Pictures of roads: tiles of the materials, painted marks, strips over edges and seams, carriageways with their lines | `engine/fledge/road_paint.fdg` | C++ of `engine/roads/RoadKit.cpp` |
 | Lamps, trees, signs, shelters and other simple shapes along roads | `engine/fledge/road_shapes.fdg` | C++ of `engine/roads/RoadKit.cpp` |
 | Shape of a road network: sampled lines, branches from lanes, junctions, side gaps, bridges and tunnels, bays, wear, checks, covered cells | `engine/fledge/road_net.fdg`, `road_rows.fdg` | `buildRoadGeometry` and `rasterizeRoads` of `engine/roads/RoadNet.cpp` |
+| Meshes of roads: carriageways, curbs, verges, bays, barriers, bridges, tunnels, junctions, paint, wear, puddles, props, heights for wheels, merging of small networks | `engine/fledge/road_model.fdg` with `road_mesh`, `road_strips`, `road_marks`, `road_wear`, `road_boxes` | `Mesher` and the helpers of `engine/roads/RoadView.cpp` |
 | Angles of the simulation: sine, cosine, tangent, bearing, arc sine and cosine in turns | `engine/fledge/real.fdg` | nothing yet: `engine/core/FixedMath.cpp` stays until no C++ calls it |
 
 ## For code of all areas
