@@ -1,6 +1,9 @@
 # C++ game modules
 
-**Gameplay logic is C++** (owner rule, 2026-12-05): a project's match rules, victory conditions, player commands,
+**New code is Fledge, not C++ or Lua** (owner rule, 2026-12-28, [details](agents/contracts/architecture-common.md#new-code-is-fledge-not-c-or-lua-owner-rule-2026-12-28)).
+A C++ module is then only the bridge that registers it. The text below describes the modules that exist.
+
+The rule before that (2026-12-05): a project's match rules, victory conditions, player commands,
 event reactions and AI live in its `native/` modules. Lua is allowed only for UI logic (`ui/`, HUD documents, view
 scripts that present events), for LivePatch previews that are never persisted (docs/livepatch.md, Stage 30) and,
 since 2026-12-12, for a module's Debug-only **Lua twin** (`native/<module>/<id>.twin.lua`, [Lua twins](#lua-twins-livepatch-debug-builds)):

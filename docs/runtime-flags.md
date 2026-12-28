@@ -353,7 +353,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `AIVERSE_TERRAIN_STATS` | engine/view | `engine/view/game/GamePlanetRender.cpp`, `engine/view/game/GameTerrainDetailMesh.cpp`, `engine/view/game/GameTerrainRender.cpp` |  |
 | `AIVERSE_TEXTURE_GRAPH_REQUIRE_GPU_TIMINGS` | engine/gfx | `engine/gfx/metal/GfxMetal.mm` |  |
 | `AIVERSE_TIME_OF_DAY` | engine/view | `engine/view/game/GameLightsData.cpp` |  |
-| `AIVERSE_TOUCH_CONTROLS` | apps/client | `apps/client/ClientDirectControl.cpp` | testing: desktop screenshots |
+| `AIVERSE_TOUCH_CONTROLS` | apps/client | `apps/client/ClientDirectControl.cpp`, `engine/ui/TouchControls.h` | testing: desktop screenshots |
 | `AIVERSE_TOUCH_EMULATE` | engine/platform | `engine/platform/linux/PlatformLinux.cpp` |  |
 | `AIVERSE_TRACE` | engine/render | `engine/render/Renderer3DTrace.cpp` |  |
 | `AIVERSE_UI_SAFE_AREA` | apps/client | `apps/client/ClientScript.cpp`, `apps/editor/core/UiOps.cpp` |  |
