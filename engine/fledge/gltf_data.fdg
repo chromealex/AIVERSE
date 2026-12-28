@@ -3,12 +3,17 @@ use digests
 use encoding
 use json
 use json_values as js
-use math
 use model_draft
 
 const _HEAD = 12 // bytes before the pieces of a GLB
 const _JSON = 0x4E4F534A
 const _BIN = 0x004E4942
+
+// Bytes of a file, without a copy.
+struct Buffer {
+	data: str
+	from, size: int
+}
 
 struct File {
 	host: model_draft.Host
@@ -16,8 +21,8 @@ struct File {
 	folder: str
 	text: str
 	doc: json.Value
-	inside: str // the buffer of a GLB
-	buffers: [str]
+	inside: Buffer? // of a GLB
+	buffers: [Buffer]
 	pictures: [int] // for each texture the picture, or -1
 	plain: int // the material of what has none, or -1
 	warned: {str: bool}
@@ -50,7 +55,7 @@ fn from_uri(uri: str) -> str? {
 // Opening
 
 fn open(file: str, host: model_draft.Host) -> File! {
-	let f = File { host: host, d: model_draft.draft(), folder: model_draft.folder(host.path), text: file, doc: json.Value.Null, inside: "", buffers: [], pictures: [],
+	let f = File { host: host, d: model_draft.draft(), folder: model_draft.folder(host.path), text: file, doc: json.Value.Null, inside: none, buffers: [], pictures: [],
 		plain: -1, warned: {} }
 	if len(file)>=_HEAD&&starts_with(file, "glTF") { _pieces(f, file)? }
 	if let doc = json.parse(f.text) { f.doc = doc } else e { fail($"invalid JSON: {e}") }
@@ -73,7 +78,7 @@ fn _pieces(f: File, file: str) -> ! {
 		let kind = encoding.from_u32_le(file, i+4)
 		if at+8+size>end { fail("truncated GLB chunk") }
 		if kind==_JSON { f.text = file[i+8..i+8+int(size)] }
-		if kind==_BIN&&f.inside=="" { f.inside = file[i+8..i+8+int(size)] }
+		if kind==_BIN&&size>0&&f.inside==none { f.inside = Buffer { data: file, from: i+8, size: int(size) } }
 		at += 8+((size+3)&~long(3))
 	}
 	if f.text=="" { fail("GLB has no JSON chunk") }
@@ -98,24 +103,27 @@ fn _extensions(f: File) -> ! {
 	}
 }
 
+fn _whole(data: str) -> Buffer {
+	return Buffer { data: data, from: 0, size: len(data) }
+}
+
 fn _buffers(f: File) -> ! {
 	let all = json.items(f.doc["buffers"])
 	for i in 0..len(all) {
 		let uri = js.text(all[i]["uri"], "")
 		if uri=="" {
-			if f.inside=="" { fail($"buffer {i} has no uri and there is no GLB binary chunk") }
-			push(f.buffers, f.inside)
+			if let b = f.inside { push(f.buffers, b) } else { fail($"buffer {i} has no uri and there is no GLB binary chunk") }
 		} else if starts_with(uri, "data:") {
 			let comma = find(uri, ",")
 			let mark = find(uri, ";base64")
 			if comma<0||mark<0||mark>comma { fail($"buffer {i}: unsupported data URI") }
-			if let data = from_uri(uri) { push(f.buffers, data) } else { fail($"buffer {i}: unsupported data URI") }
+			if let data = from_uri(uri) { push(f.buffers, _whole(data)) } else { fail($"buffer {i}: unsupported data URI") }
 		} else {
 			let path = f.folder+model_draft.decoded(uri)
 			if !f.host.has(path) { fail($"buffer file '{path}' not found") }
-			push(f.buffers, f.host.text())
+			push(f.buffers, _whole(f.host.text()))
 		}
-		if len(f.buffers[i])<_size(all[i]["byteLength"]) { fail($"buffer {i} is shorter than its byteLength") }
+		if f.buffers[i].size<_size(all[i]["byteLength"]) { fail($"buffer {i} is shorter than its byteLength") }
 	}
 }
 
@@ -134,8 +142,9 @@ fn view(f: File, i: int) -> View! {
 	if b<0||b>=len(f.buffers) { fail($"bufferView {i}: bad buffer") }
 	let from = _size(v["byteOffset"])
 	let size = _size(v["byteLength"])
-	if from+size>len(f.buffers[b]) { fail($"bufferView {i} out of range") }
-	return View { data: f.buffers[b], from: int(from), size: size, stride: _size(v["byteStride"]) }
+	let all = f.buffers[b]
+	if from+size>all.size { fail($"bufferView {i} out of range") }
+	return View { data: all.data, from: all.from+int(from), size: size, stride: _size(v["byteStride"]) }
 }
 
 fn bytes_of(v: View) -> str {
@@ -269,7 +278,16 @@ fn numbers(f: File, r: Rows) -> [f32]! {
 	if let v = r.data {
 		let s = v.data
 		if r.form==_Form.F32 {
-			for i in 0..r.count { for c in 0..r.width { out[i*r.width+c] = f32(encoding.from_f32_le(s, r.at+i*r.stride+c*4)) } }
+			let together = r.stride==r.width*4 // all of it as one row
+			let width = together ? r.count*r.width : r.width
+			let stride = r.stride
+			var row = r.at
+			var to = 0
+			for _ in 0..(together ? 1 : r.count) {
+				for c in 0..width { out[to+c] = model_draft.f32_at(s, row+c*4) }
+				to += width
+				row += stride
+			}
 		} else {
 			for i in 0..r.count { for c in 0..r.width { out[i*r.width+c] = f32(_one(s, r.at+i*r.stride+_place(r, c), r.form, r.parts)) } }
 		}
@@ -298,6 +316,31 @@ fn table(f: File, i, width: int, what: str) -> [f32]! {
 	return out
 }
 
+fn _four(x, y, z, w: f32) -> vec4 {
+	return vec4(x, y, z, w)
+}
+
+// Calls `put` for the first `most` rows of `width` numbers: with the row and its numbers, 0 for those that are not there.
+fn each(f: File, i, width: int, what: str, most: int, put: fn(int, vec4)) -> ! {
+	let r = rows(f, i)?
+	if r.form==_Form.F32&&r.width==width&&!js.is_object(r.some) {
+		if let v = r.data {
+			for k in 0..min(most, r.count) {
+				let at = r.at+k*r.stride
+				put(k, _four(model_draft.f32_at(v.data, at), model_draft.f32_at(v.data, at+4), width>2 ? model_draft.f32_at(v.data, at+8) : 0.0,
+					width>3 ? model_draft.f32_at(v.data, at+12) : 0.0))
+			}
+			return
+		}
+	}
+	let v = numbers(f, r)?
+	_check(r, width, what)?
+	for k in 0..min(most, r.count) {
+		let at = k*width
+		put(k, _four(v[at], v[at+1], width>2 ? v[at+2] : 0.0, width>3 ? v[at+3] : 0.0))
+	}
+}
+
 fn wholes(f: File, i, width: int, what: str) -> [int]! {
 	let r = rows(f, i)?
 	let out: [int] = array(r.count*r.width, 0)
@@ -311,12 +354,15 @@ fn wholes(f: File, i, width: int, what: str) -> [int]! {
 				}
 			}
 		} else if r.form==_Form.U32 {
-			for k in 0..r.count {
-				for c in 0..r.width {
-					let at = r.at+k*r.stride+c*4
-					let low = s[at]|s[at+1]<<8|s[at+2]<<16
-					out[k*r.width+c] = s[at+3]<128 ? low|s[at+3]<<24 : 2147483647
-				}
+			let together = r.stride==r.width*4
+			let width = together ? r.count*r.width : r.width
+			let stride = r.stride
+			var row = r.at
+			var to = 0
+			for _ in 0..(together ? 1 : r.count) {
+				for c in 0..width { out[to+c] = int(min(encoding.from_u32_le(s, row+c*4), long(2147483647))) }
+				to += width
+				row += stride
 			}
 		} else {
 			for k in 0..r.count { for c in 0..r.width { out[k*r.width+c] = js.integer(_one(s, r.at+k*r.stride+_place(r, c), r.form, r.parts)) } }
