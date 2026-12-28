@@ -1,6 +1,6 @@
 // Native GLES probe of the exact shared production foam LOD helper.
-#include "engine/render/NereidWaveShaders.h"
-#include "engine/render/NereidFoamLodShaders.h"
+#include "engine/render/shaders/generated/lit.h"
+#include "tests/render/metal_functions.h"
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 #include <array>
@@ -27,9 +27,11 @@ int main(){
     auto surface=eglCreatePbufferSurface(display,config,size);auto context=eglCreateContext(display,config,EGL_NO_CONTEXT,version);
     require(surface!=EGL_NO_SURFACE&&context!=EGL_NO_CONTEXT&&eglMakeCurrent(display,surface,surface,context),"EGL context");
     const auto vs=compile(GL_VERTEX_SHADER,"#version 300 es\nvoid main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Position=vec4(p*2.0-1.0,0,1);}");
-    const std::string fs=std::string("#version 300 es\nprecision highp float;precision highp int;\n#define NEMI_MOBILE_SINGLE_COMPARE 1\n#define NEMI_NEREID_OPTICS_LOD 1\n")+
-        NEMI_GLSL_NEREID_WAVES+NEMI_GLSL_NEREID_FOAM_LOD+
-        "uniform float footprint;uniform float detail;uniform int route;out vec4 color;void main(){vec4 w=nereidRapidBandWeights(footprint);if(route==0){color=w;return;}float f=nereidRapidFieldFiltered(vec2(12.37,-8.19),vec2(.9,-.3),2.0,detail,w);float c=mix(nereidRapidMeanCoverage(detail),smoothstep(.48,.78,f),w.y);color=vec4(f,c,w.y,1);}";
+    const std::string metal=nemi::render::lit::whole::kMetal;
+    const std::string lit=nemi::render::lit::whole::kFragment; // its functions, with another main
+    const std::string fs=std::string("#version 300 es\nprecision highp float;precision highp int;\n#define NEMI_MOBILE_SINGLE_COMPARE 1\n#define NEMI_NEREID_OPTICS_LOD 1\n#define NEMI_HDR 0\n")+
+        lit.substr(0,lit.find("void main()"))+metalFunction(metal,"float4 foam_weights")+
+        "uniform float footprint;uniform float detail;uniform int route;void main(){vec4 w=foam_weights(footprint);if(route==0){_fs2p_location0=w;return;}float f=seen_foam(vec2(12.37,-8.19),vec2(.9,-.3),2.0,detail,w);float c=mix(foam_mean(detail),smoothstep(.48,.78,f),w.y);_fs2p_location0=vec4(f,c,w.y,1);}";
     const auto frag=compile(GL_FRAGMENT_SHADER,fs);GLuint p=glCreateProgram();glAttachShader(p,vs);glAttachShader(p,frag);glLinkProgram(p);
     GLint linked=0;glGetProgramiv(p,GL_LINK_STATUS,&linked);require(linked,"link helper probe");
     glUseProgram(p);glDisable(GL_DITHER);glViewport(0,0,1,1);

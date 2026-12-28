@@ -6,6 +6,7 @@
 // The MSL twin needs the Metal compiler (Mac); here it is checked only for the same bound.
 // Far sun cascade (Renderer3D::setSunShadowCascade): the model and lit-mesh fragments of both twins read
 // texture 24 through shadowCascadeAt, and the model FS still compiles with the Vulkan define that enables it.
+#include "engine/render/shaders/generated/lit.h"
 #include "glslang/Public/ShaderLang.h"
 #include "glslang/Public/ResourceLimits.h"
 #include "engine/gfx/ColorSpace.h"
@@ -34,6 +35,7 @@ static bool bounded(const char* label, const std::string& src, const char* clamp
 }
 static bool linkModelES(int instances, bool opaque, int quality) {
     using namespace nemi::render::shaders;
+    const std::string kLitFS = nemi::render::lit::whole::kFragment, kLitMSL = nemi::render::lit::whole::kMetal;
     const std::string prefix = "#version 300 es\nprecision highp float;\nprecision highp int;\n" +
         nemi::gfx::colorShaderPrefix(false, false) + "#define NEMI_INST " + std::to_string(instances) +
         "\n#define NEMI_Q " + std::to_string(quality) + "\n" + (opaque ? "#define NEMI_OPAQUE_UNLIT 1\n" : "");
@@ -60,6 +62,7 @@ static bool linkModelES(int instances, bool opaque, int quality) {
 
 int main() {
     using namespace nemi::render::shaders;
+    const std::string kLitFS = nemi::render::lit::whole::kFragment, kLitMSL = nemi::render::lit::whole::kMetal;
     bool ok = bounded("GLSL", NEMI_GLSL_SHADOW, "if (slope > slopeLimit) gradient *= slopeLimit / slope;");
     ok = bounded("MSL", NEMI_MSL_SHADOW, "if (slope > slopeLimit) gradient *= slopeLimit / slope;") && ok;
     // Both backends must evaluate material graphs and auxiliary outputs before
@@ -90,8 +93,9 @@ int main() {
     ok = compile("model FS GLSL 450 Vulkan (far cascade)", "#version 450\n#define NEMI_VULKAN 1\n" +
                  nemi::gfx::colorShaderPrefix(false, false) + defs + kModelFS, 450, ECoreProfile) && ok;
     for(bool model:{false,true})for(bool split:{false,true}){
-        std::string v=model?kModelVS:kLitVS,g=model?kModelFS:kLitFS,m=model?kModelMSL:kLitMSL;
-        const bool injected=nemi::render::sun_vsm_sampling_shader::injectReceiverVariant(v,g,m,model,split);
+        std::string v=kModelVS,g=kModelFS,m=kModelMSL;
+        const bool injected=!model||nemi::render::sun_vsm_sampling_shader::injectReceiverVariant(v,g,m,split);
+        if(!model)g=std::string("#define NEMI_SUN_PAGES 1\n")+(split?"#define NEMI_SUN_PAGES_SPLIT 1\n":"")+kLitFS;
         ok=injected&&ok;
         if(injected)ok=compile(split?(model?"split VSM model GLSL 450 Vulkan":"split VSM lit GLSL 450 Vulkan"):
             (model?"VSM model GLSL 450 Vulkan":"VSM lit GLSL 450 Vulkan"),
@@ -110,8 +114,8 @@ int main() {
     has("MSL model uses the far cascade", kModelMSL, "shadowCascadeAt(f, in.wpos, shadowNormal, in.pos.xy, tex0, s0, m.emissive.w, tex24, false, thin > 0.0f)");
     has("MSL model binds texture 24", kModelMSL, "depth2d<float> tex24 [[texture(24)]]");
     has("MSL ICB model encodes texture 24", kModelMSL, "depth2d<float> tex24 [[id(48)]]");
-    has("GLSL lit uses the far cascade", kLitFS, "shadowCascadeAt(v_wpos, n, 0.0)");
-    has("MSL lit binds texture 24", kLitMSL, "depth2d<float> tex24 [[texture(24)]]");
+    has("GLSL lit uses the far cascade", kLitFS, "whole_sun_light(frame_1, tex0, tex24, ");
+    has("MSL lit binds texture 24", kLitMSL, "texture2d<float> far_sun_map [[texture(24)]]");
     has("GLSL far cascade is Vulkan-only", NEMI_GLSL_SHADOW, "#ifdef NEMI_VULKAN\nuniform highp sampler2D tex24;");
     ok = compile("mobile low quality alpha mask", "#version 300 es\nprecision highp float;\nprecision highp int;\n" +
                  nemi::gfx::colorShaderPrefix(false, false) +
@@ -141,7 +145,7 @@ int main() {
         ok = compile("single compare NEREID combined LOD", es +
                      "#define NEMI_NEREID_WAVE_LOD 1\n#define NEMI_NEREID_OPTICS_LOD 1\n" + kLitFS, 300, EEsProfile) && ok;
         ok = compile("single compare NEREID transmission", es +
-                     "#define NEMI_NEREID_DIAGNOSTIC 4\n" + kLitFS, 300, EEsProfile) && ok;
+                     "#define NEMI_NEREID_SHOW_TRANSMISSION 1\n" + kLitFS, 300, EEsProfile) && ok;
         ok = compile("single compare terrain", es + nemi::game::terrainProgram({.singleCompare = true}).fragment, 300, EEsProfile) && ok;
     }
     glslang::FinalizeProcess();

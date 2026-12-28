@@ -18,6 +18,9 @@ knows (gfx::Device::setGlslPrelude). The MSL is made without it, or with it wher
 A line `// shaders.py: open NAME = CONDITION` leaves a branch for the engine, which defines what is in CONDITION before the text: `if NAME() {`
 on a function `fn NAME() -> bool { return true }` of the file becomes `#if CONDITION`. For programs with more switches than one can compile
 in advance. Such a function has to be the whole condition of its `if`. A texture that only such branches read is declared only with them.
+A line `// shaders.py: only OWNER.NAME = CONDITION` does this for a varying (OWNER is its struct), a vertex input (OWNER is the entry point; without
+it the value is 0), the last output of a fragment shader or a member of a uniform block, and `// shaders.py: size U3 = NAME` gives the array in that block the size that the engine defines.
+A line `// shaders.py: place 29 = 25 if CONDITION` gives the texture of slot 29 the slot 25 under a condition.
 A file with the line `// shaders.py: hole NAME` uses the function NAME of a file *_hole.fdg, and its text has only /*NAME*/ in that
 function: the engine fills it in at run time (render::graph::fill).
 A file with the line `// shaders.py: functions` has no entry points. Its header has the text of its functions, kGlsl and kMetal, for
@@ -45,6 +48,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -55,6 +59,7 @@ COMPUTE = ROOT / "engine/compute/shaders"
 CLIP = r"^ *gl_Position\.yz = vec2\(-gl_Position\.y, gl_Position\.z \* 2\.0 - gl_Position\.w\);\n"
 
 
+COPYING = threading.Lock()
 OPEN = re.compile(r"^// shaders\.py: open (\w+) = (.+)$", re.M)
 
 
@@ -84,7 +89,8 @@ def called(folder):
 
 
 def compiled(compiler, file, target, *options):
-    folder = called(file.parent).name if opens_of(file) else file.parent
+    with COPYING: # one copy for all threads
+        folder = called(file.parent).name if opens_of(file) else file.parent
     run = subprocess.run([compiler, "shader", file.name, "--target", target, *options], cwd=folder, capture_output=True, text=True)
     if run.returncode or run.stdout.startswith("{"):
         sys.exit(f"fledge shader {file.name} --target {target} failed:\n{run.stdout}{run.stderr}")
@@ -301,11 +307,12 @@ def both(plain, hdr):
     return plain if plain == hdr else f"#if NEMI_HDR\n{hdr}#else\n{plain}#endif\n"
 
 
-def comparing(text):
-    """GLSL whose sun_map is a texture that compares: the function sun_compare of sun_shadow.fdg gives the depth as the level."""
+def comparing(text, slots):
+    """GLSL whose textures sun_map* compare: the function sun_compare of sun_shadow.fdg gives the depth as the level."""
     text = re.sub(r"\bsampler2D (sun_map\w*)", r"sampler2DShadow \1", text)
-    slot = re.search(r"\(fs_main_sun_map\)|(tex0)", text)
-    text = text.replace("uniform highp sampler2D tex0;", "uniform highp sampler2DShadow tex0;") if slot else text
+    for name, slot in slots.textures.items():
+        if name.startswith("sun_map"):
+            text = text.replace(f"uniform highp sampler2D tex{slot};", f"uniform highp sampler2DShadow tex{slot};")
     text = re.sub(r"textureLod\((sun_map\w*), vec2\((\w+)\), (\w+)\)", r"vec4(texture(\1, vec3(\2, \3)))", text)
     return text
 
@@ -339,25 +346,61 @@ def condition(where, defines):
     return " || ".join(parts)
 
 
-def joined(variants, defines):
-    """One text of the texts for all variants: what is not in each of them stands behind an #if."""
-    def sorted_slots(text):
-        lines = sorted(re.findall(r"^uniform highp [^\n]* tex\d+;\n\n", text, re.M), key=lambda line: int(re.search(r"tex(\d+);", line)[1]))
-        return re.sub(r"^uniform highp [^\n]* tex\d+;\n\n", lambda _: lines.pop(0), text, flags=re.M)
-
+def union(split):
+    """All parts in the order that each variant has them in, None when there is none."""
     order = []
-    variants = {which: sorted_slots(text) for which, text in variants.items()}
-    split = {which: re.sub(r"^\};\n(?=\w)", "};\n\n", text, flags=re.M).strip("\n").split("\n\n") for which, text in variants.items()}
     for parts in split.values():
         at = 0
         for part in parts:
             if part in order[at:]:
                 at = order.index(part, at) + 1
             elif part in order:
-                sys.exit(f"variants have their parts in another order: {part[:80]}")
+                return None
             else:
                 order.insert(at, part)
                 at += 1
+    return order
+
+
+def same_order(split):
+    """The parts of all variants with their functions in one order, each after those that it calls: a branch that a variant does not have
+    changes which function the compiler meets first."""
+    named = {}
+    for parts in split.values():
+        for part in parts:
+            head = re.match(r"(?!struct|layout|uniform)[\w() ]*?\b(\w+)\([^\n]*\) \{\n", part)
+            if head and part not in named.setdefault(head[1], []):
+                named[head[1]].append(part)
+    order = {}
+
+    def visit(part):
+        if part in order:
+            return
+        for name in dict.fromkeys(re.findall(r"\b(\w+)(?=\()", part.split("\n", 1)[1])):
+            for other in named.get(name, []):
+                visit(other)
+        order[part] = len(order)
+
+    for parts in named.values():
+        for part in parts:
+            visit(part)
+    return {which: [part for part in parts if part not in order] + sorted((part for part in parts if part in order), key=order.get) for which, parts in split.items()}
+
+
+def joined(variants, defines):
+    """One text of the texts for all variants: what is not in each of them stands behind an #if."""
+    def sorted_slots(text):
+        lines = sorted(re.findall(r"^uniform highp [^\n]* tex\d+;\n\n", text, re.M), key=lambda line: int(re.search(r"tex(\d+);", line)[1]))
+        return re.sub(r"^uniform highp [^\n]* tex\d+;\n\n", lambda _: lines.pop(0), text, flags=re.M)
+
+    variants = {which: sorted_slots(text) for which, text in variants.items()}
+    split = {which: re.sub(r"^\};\n(?=\w)", "};\n\n", text, flags=re.M).strip("\n").split("\n\n") for which, text in variants.items()}
+    order = union(split)
+    if order is None:
+        split = same_order(split)
+        order = union(split)
+    if order is None:
+        sys.exit("variants have their parts in another order")
     text, before = [], True
     for part in order:
         now = condition({which for which, parts in split.items() if part in parts}, defines)
@@ -415,40 +458,124 @@ def opened(text, opens):
     if left:
         sys.exit(f"an open switch can only be the whole condition of an if: {left[0].strip()}")
 
+    # GLSL: a function that only such branches call is there only with them, for what it reads may not be.
+    kinds = {}
+
     def readers(body, name):
-        """The condition on which `body` reads `name`: "" when it always does."""
-        stack, found = [], []
+        """The ways to where `body` reads `name`, each a set of conditions; [frozenset()] when it always does."""
+        stack, found, inside = [], [], [frozenset()]
+        # Variants have functions of the same name, so they are counted from the end.
+        left = Counter(re.findall(r"^\w[\w ]* (\w+)\([^;\n]*\) \{$", body, re.M))
         for line in body.splitlines():
+            head = re.match(r"\w[\w ]* (\w+)\([^;]*\) \{$", line)
+            if head:
+                inside = kinds.get((head[1], left[head[1]]), [frozenset()])
+                left[head[1]] -= 1
             if line.startswith("#if "):
                 stack.append(line[4:])
-            elif line == "#else":
-                stack[-1] = f"!({stack[-1]})"
-            elif line == "#endif":
+            elif line == "#else" and stack:
+                stack[-1] = negated(stack[-1])
+            elif line == "#endif" and stack: # else of an #if around the function itself
                 stack.pop()
-            elif re.search(rf"\b{name}\b", line):
-                if not stack:
-                    return ""
-                one = " && ".join(f"({part})" for part in stack) if len(stack) > 1 else stack[0]
-                if one not in found:
-                    found.append(one)
-        return " || ".join(f"({one})" for one in found) if len(found) > 1 else "".join(found)
+            elif re.search(rf"\b{name}\b", line) and not (head and head[1] == name):
+                found += [way | frozenset(stack) for way in inside]
+        return shortest(found)
+
+    if not re.search(r"^(?:vertex|fragment) ", text, re.M):
+        found = list(re.finditer(r"^\w[\w ]* (\w+)\([^;\n]*\) \{\n.*?^\}\n", text, re.M | re.S))
+        places, count = [], Counter()
+        for head in reversed(found):
+            count[head[1]] += 1
+            ways = [frozenset()] if head[1] == "main" else readers(text[head.end():], head[1])
+            if ways and frozenset() not in ways:
+                kinds[head[1], count[head[1]]] = ways
+                places.append((head, ways))
+        for head, ways in places:
+            text = f"{text[:head.start()]}#if {either(ways)}\n{head[0]}#endif\n{text[head.end():]}"
+        kinds = {} # their #if says it now
 
     def declared(m):
-        rest = text[m.end():]
-        when = readers(rest[:rest.index("\nvoid main() {")] + rest[rest.index("\nvoid main() {"):], m[1])
+        when = either(readers(text[m.end():], m[1] or m[2]))
         return f"#if {when}\n{m[0]}#endif\n" if when else m[0]
 
-    text = re.sub(r"^uniform highp \w+ (\w+);\n", declared, text, flags=re.M)
-    parts = re.split(r"(?=^fragment )", text, flags=re.M)
+    text = re.sub(r"^(?:uniform highp \w+ (\w+);|layout\(std140\) uniform U\d+ \{ [^\n]*?(\w+)(?:\[\w+\])?; \};)\n", declared, text, flags=re.M)
+    parts = re.split(r"(?=^(?:vertex|fragment) )", text, flags=re.M)
     for i, part in enumerate(parts[1:], 1):
         head, body = part.split("\n", 1)
         body = body[:body.index("\n}\n")]
-        for item, name in re.findall(r"(, (?:texture\w+<\w+>|sampler) (\w+) \[\[\w+\(\d+\)\]\])", head):
-            when = readers(body, name)
+        for item, name in re.findall(r"(, (?:texture\w+<\w+>|sampler|constant \w+[&*]) (\w+) \[\[\w+\(\d+\)\]\])", head):
+            when = either(readers(body, name))
             if when:
                 head = head.replace(item, f"\n#if {when}\n    {item}\n#endif\n    ")
         parts[i] = head + "\n" + part.split("\n", 1)[1]
     return re.sub(r"\n {4}(?=\n#if )", "", "".join(parts))
+
+
+def negated(condition):
+    if re.fullmatch(r"!?(?:defined\(\w+\)|\w+)", condition):
+        return condition[1:] if condition[0] == "!" else f"!{condition}"
+    return condition[2:-1] if re.fullmatch(r"!\([^()]*(?:\([^()]*\)[^()]*)*\)", condition) else f"!({condition})"
+
+
+def shortest(ways):
+    """The same ways without those that others include, and without a condition where both it and its opposite lead there."""
+    ways = list(dict.fromkeys(ways))
+    while True:
+        for one, other in itertools.permutations(ways, 2):
+            if one < other:
+                ways.remove(other)
+                break
+            apart = one ^ other
+            if len(apart) == 2 and len(one - other) == 1 and negated(*(one - other)) in other:
+                ways = [way for way in dict.fromkeys(way if way not in (one, other) else one & other for way in ways)]
+                break
+        else:
+            return ways
+
+
+def either(ways):
+    """The condition for any of these ways, "" when there is always one."""
+    if frozenset() in ways or not ways:
+        return ""
+    texts = [" && ".join(f"({one})" for one in sorted(way)) if len(way) > 1 else next(iter(way)) for way in ways]
+    return " || ".join(f"({one})" for one in texts) if len(texts) > 1 else texts[0]
+
+
+ONLY = re.compile(r"^// shaders\.py: only (\w+)\.(\w+) = (.+)$", re.M)
+
+
+def partial(text, source):
+    """What the lines `only` say: a varying, a vertex input or a member of a uniform block that is there under a condition."""
+    for owner, name, when in ONLY.findall(source):
+        whole = re.search(rf"^(?:struct {owner} \{{(.*?)^\}}|fn {owner}\((.*?)\) ->)", source, re.M | re.S)
+        found = whole and re.search(rf"(?:@location\((\d+)\) (?:@\w+ )?)?\b{name}: *\[?(\w+)", whole[1] or whole[2])
+        if not found:
+            sys.exit(f"{owner}.{name}: a line `only` for something that is not there")
+        kind = {"vec2": "vec2", "vec3": "vec3", "vec4": "vec4", "float": "float", "int": "int", "ivec2": "ivec2", "u32": "uint"}.get(found[2], found[2])
+        zero = f"{kind}({'0' if kind in ('int', 'uint', 'ivec2') else '0.0'})"
+        if found[1] and whole[2] is not None: # a vertex input
+            text = re.sub(rf"^layout\(location = {found[1]}\) in \w+ (_p2vs_location{found[1]});\n", lambda m: f"#if {when}\n{m[0]}#else\n#define {m[1]} {zero}\n#endif\n", text, flags=re.M)
+            text = re.sub(rf"^ *\w+ {name} \[\[attribute\({found[1]}\)\]\];\n", lambda m: f"#if {when}\n{m[0]}#endif\n", text, flags=re.M)
+            text = re.sub(rf"^( *(\w+) {name} = )[^\n]*\bin_\.{name}\b[^\n]*;\n", lambda m: f"#if {when}\n{m[0]}#else\n{m[1]}{m[2]}(0.0);\n#endif\n", text, flags=re.M)
+        elif found[1] and re.search(rf"^@fragment\nfn \w+\(.*\) -> {owner} \{{", source, re.M):
+            # The last output. Metal has it in the struct and in what makes one.
+            text = re.sub(rf"^(?:layout\(location = {found[1]}\) out \w+| *) ?_fs2p_location{found[1]}(?: = [^\n]*)?;\n", lambda m: f"#if {when}\n{m[0]}#endif\n", text, flags=re.M)
+            if re.search(rf"^ *\w+ {name} \[\[color\({found[1]}\)\]\];\n\}};", text, re.M):
+                text = re.sub(rf"^ *\w+ {name} \[\[color\({found[1]}\)\]\];\n", lambda m: f"#if {when}\n{m[0]}#endif\n", text, flags=re.M)
+                text = re.sub(rf"^([^\n]*\b{owner} ?\{{[^\n]*), \w+\([^()\n]*\)( ?\}};)\n", lambda m: f"#if {when}\n{m[0]}#else\n{m[1]}{m[2]}\n#endif\n", text, flags=re.M)
+        elif found[1]:
+            place = f"_vs2fs_location{found[1]}"
+            text = re.sub(rf"^\w+ in \w+ {place};\n", lambda m: f"#if {when}\n{m[0]}#else\n#define {place} {zero}\n#endif\n", text, flags=re.M)
+            text = re.sub(rf"^\w+ out (\w+) {place};\n", lambda m: f"#if {when}\n{m[0]}#else\n{m[1]} {place};\n#endif\n", text, flags=re.M)
+        else:
+            text = re.sub(rf"^struct (?:S\d+_)?{owner} \{{\n.*?^\}}", lambda m: re.sub(rf"^ *(?:highp )?\w+ {name}(?:\[\d+\])?;\n", lambda one: f"#if {when}\n{one[0]}#endif\n", m[0], flags=re.M), text, flags=re.M | re.S)
+    for slot, size in re.findall(r"^// shaders\.py: size U(\d+) = (\w+)$", source, re.M):
+        text = re.sub(rf"^(layout\(std140\) uniform U{slot} \{{ \w+ \w+\[)\d+(?=\]; \}};)", rf"\g<1>{size}", text, flags=re.M)
+    for slot, other, when in re.findall(r"^// shaders\.py: place (\d+) = (\d+) if (.+)$", source, re.M):
+        text = re.sub(rf"^(uniform \w+ \w+ tex){slot};\n", rf"#if {when}\n\g<1>{other};\n#define tex{slot} tex{other}\n#else\n\g<0>#endif\n", text, flags=re.M)
+        if f"[[texture({slot})]]" in text:
+            text = f"#if {when}\n#define PLACE_{slot} {other}\n#else\n#define PLACE_{slot} {slot}\n#endif\n" + text.replace(f"[[texture({slot})]]", f"[[texture(PLACE_{slot})]]")
+    return text
 
 
 def program(compiler, file, wanted, features, switches, merged):
@@ -466,8 +593,9 @@ def program(compiler, file, wanted, features, switches, merged):
     if merged:
         for which in itertools.product((False, True), repeat=1 + len(switches)):
             here = [name for name, on in zip(["hdr", *(name for name, _, _ in switches)], which) if on]
-            for text, found in zip(glsl(texts("webgl2", here), slots_of(source, features), wanted), glsl_variants):
-                text = comparing(text) if "hardware_shadow" in here and "sun_map" in used(tidy(text)) else text
+            slots = slots_of(source, features)
+            for text, found in zip(glsl(texts("webgl2", here), slots, wanted), glsl_variants):
+                text = comparing(text, slots) if "hardware_shadow" in here and "sun_map" in used(tidy(text)) else text
                 found[which] = numbered(lean(tidy(text)) if slots_of(source, []).fixed else used(tidy(text)))
     variants = []
     for hdr in ([], ["hdr"]):
@@ -484,9 +612,9 @@ def program(compiler, file, wanted, features, switches, merged):
         variants.append([used(tidy(vertex)), used(holes(tidy(fragment), holed, names)), used(holes(tidy(metal), holed, names))])
     opens = opens_of(file)
     if not merged:
-        return tuple(opened(both(*pair), opens) for pair in zip(*variants))
+        return tuple(partial(opened(both(*pair), opens), source) for pair in zip(*variants))
     metal = joined({(False,): variants[0][2], (True,): variants[1][2]}, ["NEMI_HDR"])
-    return tuple(opened(text, opens) for text in (*(joined(found, ["NEMI_HDR", *(define for _, define, _ in switches)]) for found in glsl_variants), metal))
+    return tuple(partial(opened(text, opens), source) for text in (*(joined(found, ["NEMI_HDR", *(define for _, define, _ in switches)]) for found in glsl_variants), metal))
 
 
 def constants(vertex, fragment, metal):

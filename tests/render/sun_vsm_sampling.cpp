@@ -1,3 +1,4 @@
+#include "engine/render/shaders/generated/lit.h"
 #include "engine/render/SunShadowSamplingShaders.h"
 #include "engine/render/ModelShaders.h"
 #include "engine/render/MacroAppearanceShaders.h"
@@ -122,9 +123,11 @@ void run(){
         NEMI_TEST_CHECK(nemi::game::terrainProgram({.tier=2}).fragment.find("tex26")==std::string::npos);
     }
     using namespace nemi::render::shaders;
-    for(bool model:{false,true})for(bool split:{false,true}){
-        std::string vs=model?kModelVS:kLitVS,fs=model?kModelFS:kLitFS,msl=model?kModelMSL:kLitMSL;
-        NEMI_TEST_CHECK(sun_vsm_sampling_shader::injectReceiverVariant(vs,fs,msl,model,split));
+    for(const std::string text:{nemi::render::lit::whole::kFragment,nemi::render::lit::whole::kMetal})
+        for(const char* part:{"#if defined(NEMI_SUN_PAGES)","defined(NEMI_SUN_PAGES_SPLIT)"})NEMI_TEST_CHECK(text.find(part)!=std::string::npos);
+    for(bool split:{false,true}){
+        std::string vs=kModelVS,fs=kModelFS,msl=kModelMSL;
+        NEMI_TEST_CHECK(sun_vsm_sampling_shader::injectReceiverVariant(vs,fs,msl,split));
         NEMI_TEST_CHECK(fs.find("sunVsmCascadeAt(")!=std::string::npos&&
                            fs.find("sampler2DArray tex26")!=std::string::npos&&
                            msl.find("texture(26)")!=std::string::npos);
@@ -141,7 +144,7 @@ void run(){
             mode==3?nemi::render::macro::injectHeightReliefShaders(fs,msl,true):
             nemi::render::macro::injectCompositeReliefShaders(fs,msl,true);
         NEMI_TEST_CHECK(macro);
-        NEMI_TEST_CHECK(sun_vsm_sampling_shader::injectReceiverVariant(vs,fs,msl,true,split));
+        NEMI_TEST_CHECK(sun_vsm_sampling_shader::injectReceiverVariant(vs,fs,msl,split));
         NEMI_TEST_CHECK(fs.find("shadowCascadeAt(v_wpos, shadowNormal")==std::string::npos&&
                            fs.find("shadowCascadeAt(macroHit.position, shadowNormal")==std::string::npos&&
                            fs.find("sunVsmCascadeAt(")!=std::string::npos&&

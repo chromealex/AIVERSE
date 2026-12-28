@@ -69,11 +69,9 @@ struct Look {
 };
 layout(std140) uniform U0 { Look u0; };
 
-#if (defined(PF_CA) || defined(PF_DISTORT)) || (!(defined(PF_CA) || defined(PF_DISTORT))) || (defined(PF_SHARPEN)) || (defined(PF_UNDERWATER)) || (defined(PF_WATERLINE)) || (defined(PF_LENS_WATER)) || (defined(PF_GRAPH))
 uniform highp sampler2D tex0;
-#endif
 
-#if (defined(PF_BLOOM)) || ((defined(PF_FLARE)) && (defined(PF_BLOOM)))
+#if defined(PF_BLOOM)
 uniform highp sampler2D tex1;
 #endif
 
@@ -113,7 +111,7 @@ uniform highp sampler2D tex9;
 uniform highp sampler2D tex10;
 #endif
 
-#if (defined(PF_FLARE)) && (defined(PF_DIRT_TEX))
+#if (defined(PF_DIRT_TEX)) && (defined(PF_FLARE))
 uniform highp sampler2D tex11;
 #endif
 
@@ -132,6 +130,7 @@ uniform highp sampler2D tex14;
 smooth in vec2 _vs2fs_location0;
 layout(location = 0) out vec4 _fs2p_location0;
 
+#if defined(PF_DISTORT)
 vec2 distorted(vec2 sp_1, vec4 d0_, vec4 d1_) {
     vec2 c = vec2(0.0);
     vec2 v = vec2(0.0);
@@ -163,7 +162,9 @@ vec2 distorted(vec2 sp_1, vec4 d0_, vec4 d1_) {
     vec2 _e79 = c;
     return ((_e79 * 0.5) + vec2(0.5));
 }
+#endif
 
+#if defined(PF_SHOCK)
 vec2 shock_offset(vec2 sp_2, vec4 w, float strength, float aspect) {
     if (((w.z <= 0.0) || (strength == 0.0))) {
         return vec2(0.0);
@@ -174,15 +175,19 @@ vec2 shock_offset(vec2 sp_2, vec4 w, float strength, float aspect) {
     float ring = (exp(((-(x_1) * x_1) * 3.0)) * x_1);
     return ((((d_1 / vec2(max(r, 0.0001))) * vec2((1.0 / max(aspect, 0.0001)), 1.0)) * ring) * strength);
 }
+#endif
 
 vec2 turned(vec2 at_1, float flip) {
     return vec2(at_1.x, ((flip > 0.5) ? (1.0 - at_1.y) : at_1.y));
 }
 
+#if (defined(PF_CA) || defined(PF_DISTORT)) || (defined(PF_UNDERWATER)) || (defined(PF_WATERLINE)) || (defined(PF_LENS_WATER))
 vec2 way(vec2 d, float flip_1) {
     return vec2(d.x, ((flip_1 > 0.5) ? -(d.y) : d.y));
 }
+#endif
 
+#if ((!defined(PF_DIRT_TEX)) && (defined(PF_FLARE))) || (defined(PF_LENS_WATER))
 float lens_hash(vec2 p) {
     vec3 q_1 = vec3(0.0);
     q_1 = fract((vec3(p.x, p.y, p.x) * 0.1031));
@@ -195,7 +200,9 @@ float lens_hash(vec2 p) {
     float _e25 = q_1.z;
     return fract(((_e20 + _e22) * _e25));
 }
+#endif
 
+#if (!defined(PF_DIRT_TEX)) && (defined(PF_FLARE))
 float dirt_layer(vec2 p_1, float scale, float seed) {
     float v_1 = 0.0;
     int y_1 = -1;
@@ -250,6 +257,7 @@ float dirt_layer(vec2 p_1, float scale, float seed) {
     float _e71 = v_1;
     return _e71;
 }
+#endif
 
 vec3 display(vec3 c_1, vec4 filt) {
     vec3 light = vec3(0.0);
@@ -275,20 +283,26 @@ float noise(vec2 p_2) {
     return fract((sin(dot(p_2, vec2(12.9898, 78.233))) * 43758.547));
 }
 
+#if defined(PF_WATERLINE)
 vec3 unprojected(Look u, vec2 sp_3, float z) {
     vec4 h = ((((u.inverse_view_proj0_ * ((sp_3.x * 2.0) - 1.0)) + (u.inverse_view_proj1_ * ((sp_3.y * 2.0) - 1.0))) + (u.inverse_view_proj2_ * z)) + u.inverse_view_proj3_);
     return ((h.xyz / vec3(max(abs(h.w), 1e-6))) * ((h.w >= 0.0) ? 1.0 : -1.0));
 }
+#endif
 
+#if defined(PF_WATERLINE)
 float water_wave(vec2 p_3, float t, vec4 w_1) {
     float k = (6.2831855 / max(w_1.z, 0.05));
     float c_4 = ((t * w_1.w) * k);
     return (w_1.y * (((0.6 * sin(((p_3.x * k) + c_4))) + (0.4 * sin((((p_3.y * k) * 0.71) - (c_4 * 1.3))))) + (0.25 * sin(((((p_3.x + p_3.y) * k) * 1.9) + (c_4 * 0.7))))));
 }
+#endif
 
+#if defined(PF_GRAPH)
 vec4 graph_over(vec2 sg_uv, vec2 sg_screen, vec4 sg_input, float sg_time, vec4 sg_filt, float sg_flip, highp sampler2D sg_picture, highp sampler2D sg_first, highp sampler2D sg_second, highp sampler2D sg_third, highp sampler2D sg_fourth) {
     /*graph_over*/
 }
+#endif
 
 void main() {
     S1_Corner corner_var = S1_Corner(gl_FragCoord, _vs2fs_location0);
@@ -416,11 +430,11 @@ void main() {
     {
         float _e265 = sp.y;
         float dy = abs((_e265 - u_1.tilt.x));
-        float m_1 = smoothstep((u_1.tilt.y * 0.5), (((u_1.tilt.y * 0.5) + u_1.tilt.z) + 0.0001), dy);
+)"
+R"(        float m_1 = smoothstep((u_1.tilt.y * 0.5), (((u_1.tilt.y * 0.5) + u_1.tilt.z) + 0.0001), dy);
         vec3 _e284 = col;
         vec4 _e288 = textureLod(tex2, vec2(_e170), 0.0);
-)"
-R"(        col = mix(_e284, _e288.xyz, m_1);
+        col = mix(_e284, _e288.xyz, m_1);
     }
 #endif
 #if defined(PF_BLOOM)
@@ -702,10 +716,10 @@ R"(        col = mix(_e284, _e288.xyz, m_1);
                         int _e1143 = ix;
                         int _e1145 = iy;
                         vec2 neighbour = vec2(float(_e1143), float(_e1145));
-                        vec2 id_1 = (cell_2 + neighbour);
-                        float _e1153 = lens_hash((id_1 + vec2(73.1, 19.7)));
 )"
-R"(                        if ((_e1153 > u_1.lens_water0_.z)) {
+R"(                        vec2 id_1 = (cell_2 + neighbour);
+                        float _e1153 = lens_hash((id_1 + vec2(73.1, 19.7)));
+                        if ((_e1153 > u_1.lens_water0_.z)) {
                             continue;
                         }
                         float _e1157 = lens_hash(id_1);
@@ -1017,17 +1031,11 @@ inline __attribute__((always_inline)) float4 graph_over(float2 sg_uv, float2 sg_
     /*graph_over*/
 }
 
-fragment float4 composite(S1_Corner corner_var [[stage_in]], constant Look& u [[buffer(1)]]
-#if (defined(PF_CA) || defined(PF_DISTORT)) || (!(defined(PF_CA) || defined(PF_DISTORT))) || (defined(PF_SHARPEN)) || (defined(PF_UNDERWATER)) || (defined(PF_WATERLINE)) || (defined(PF_LENS_WATER)) || (defined(PF_GRAPH))
-    , texture2d<float> scene [[texture(0)]]
-#endif
-#if (defined(PF_CA) || defined(PF_DISTORT)) || (!(defined(PF_CA) || defined(PF_DISTORT))) || (defined(PF_SHARPEN)) || (defined(PF_UNDERWATER)) || (defined(PF_WATERLINE)) || (defined(PF_LENS_WATER)) || (defined(PF_GRAPH))
-    , sampler scene_sampler [[sampler(0)]]
-#endif
-#if (defined(PF_BLOOM)) || ((defined(PF_FLARE)) && (defined(PF_BLOOM)))
+fragment float4 composite(S1_Corner corner_var [[stage_in]], constant Look& u [[buffer(1)]], texture2d<float> scene [[texture(0)]], sampler scene_sampler [[sampler(0)]]
+#if defined(PF_BLOOM)
     , texture2d<float> glow [[texture(1)]]
 #endif
-#if (defined(PF_BLOOM)) || ((defined(PF_FLARE)) && (defined(PF_BLOOM)))
+#if defined(PF_BLOOM)
     , sampler glow_sampler [[sampler(1)]]
 #endif
 #if defined(PF_TILT)
@@ -1084,10 +1092,10 @@ fragment float4 composite(S1_Corner corner_var [[stage_in]], constant Look& u [[
 #if defined(PF_FLARE)
     , sampler ghosts_sampler [[sampler(10)]]
 #endif
-#if (defined(PF_FLARE)) && (defined(PF_DIRT_TEX))
+#if (defined(PF_DIRT_TEX)) && (defined(PF_FLARE))
     , texture2d<float> dirt [[texture(11)]]
 #endif
-#if (defined(PF_FLARE)) && (defined(PF_DIRT_TEX))
+#if (defined(PF_DIRT_TEX)) && (defined(PF_FLARE))
     , sampler dirt_sampler [[sampler(11)]]
 #endif
 #if defined(PF_STREAKS)
@@ -1202,8 +1210,7 @@ fragment float4 composite(S1_Corner corner_var [[stage_in]], constant Look& u [[
             dirt_mask = smudges(s * float2(u.px.y / u.px.x, 1.0f));
         }
 #endif
-)"
-R"(        col = col + ghosts.sample(ghosts_sampler, uv, level(0.0f)).xyz * u.flare.xyz * (1.0f + u.flare.w * dirt_mask);
+        col = col + ghosts.sample(ghosts_sampler, uv, level(0.0f)).xyz * u.flare.xyz * (1.0f + u.flare.w * dirt_mask);
 #if defined(PF_BLOOM)
         {
             col = col + glow.sample(glow_sampler, uv, level(0.0f)).xyz * u.bloom.xyz * (u.flare.w * dirt_mask);
@@ -1223,7 +1230,8 @@ R"(        col = col + ghosts.sample(ghosts_sampler, uv, level(0.0f)).xyz * u.fl
 #endif
 #if defined(PF_AUTO_EXPOSURE)
     {
-        col = col * clamp(exposure.sample(exposure_sampler, float2(0.5f), level(0.0f)).x, 0.00024414f, 4096.0f);
+)"
+R"(        col = col * clamp(exposure.sample(exposure_sampler, float2(0.5f), level(0.0f)).x, 0.00024414f, 4096.0f);
     }
 #endif
     col = display(col, u.filt);
@@ -1426,15 +1434,15 @@ R"(        col = col + ghosts.sample(ghosts_sampler, uv, level(0.0f)).xyz * u.fl
         float lens_amount = u.lens_water0.x * lens_dry * (1.0f - in_sheet);
         float3 original = scene.sample(scene_sampler, uv, level(0.0f)).xyz;
         float3 bent = scene.sample(scene_sampler, clamp(uv + way(offset, u.px.z), float2(0.002f), float2(0.998f)), level(0.0f)).xyz;
-)"
-R"(        col = col + (bent - original) * lens_amount;
+        col = col + (bent - original) * lens_amount;
         col = col * (1.0f - 0.055f * rim * lens_amount);
         col = col + float3(0.035f) * glint * lens_amount;
         col = col + float3(1.0f, 0.96f, 0.86f) * powr(glint, 3.0f) * u.lens_water2.y * 0.8f * lens_amount;
         if (in_sheet > 0.001f) {
             float fy = s.y * u.lens_water1.w;
             float2 flow_n = 0.6f * float2(sin(fy * 90.0f + lens_age * 16.0f + sin(s.x * 41.0f) * 1.5f), cos(s.x * 83.0f - fy * 37.0f + lens_age * 9.0f)) + 0.4f * float2(sin(s.x * 173.0f + fy * 121.0f + lens_age * 21.0f), sin(fy * 157.0f - s.x * 61.0f + lens_age * 17.0f));
-            float edge_band = 1.0f - smoothstep(0.0f, 0.03f, abs(sheet_top - s.y));
+)"
+R"(            float edge_band = 1.0f - smoothstep(0.0f, 0.03f, abs(sheet_top - s.y));
             float2 sheet_offset = (flow_n * 1.1f + float2(0.0f, (-2.2f) * edge_band)) * lens_pixel * u.lens_water0.w;
             float3 sheet_original = scene.sample(scene_sampler, uv, level(0.0f)).xyz;
             float3 sheet_bent = scene.sample(scene_sampler, clamp(uv + way(sheet_offset, u.px.z), float2(0.002f), float2(0.998f)), level(0.0f)).xyz;

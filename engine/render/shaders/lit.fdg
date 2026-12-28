@@ -1,0 +1,631 @@
+// Surfaces with the colour of their corners (roads, props, terrain without its own material) and the water of NEREID.
+//
+// The engine makes many variants of it: what `open` names is chosen there, with defines before the text (Renderer3DDevice.cpp,
+// NereidMobileLite.h, Renderer3DRipples.cpp, Renderer3DVirtualShadows.cpp, Renderer3DOpaqueReplay.cpp).
+//
+// look.x tells what is drawn: 0 to 1 how much it glows by itself, 2 only its colour, from 10 on a picture for debugging, below -0.5 water:
+// -1 flat, -2 without the reflection, -3 falling. Its fraction says how rough waves may be on phones (nereid_lod.fdg).
+
+use colour
+use height_shadow
+use lamp_light
+use nereid_lod
+use nereid_waves
+use page_lamps
+use scene
+use screen_rays
+use sun_pages
+use sun_shadow
+use water_mirror
+
+// shaders.py: program whole = lit_vertex lit_fragment: split_pages
+// shaders.py: switch hardware_shadow NEMI_HW_SHADOW
+// shaders.py: switch no_light_grid NEMI_NO_LIGHT_GRID
+// shaders.py: open is_simple = defined(NEMI_MOBILE_SINGLE_COMPARE)
+// shaders.py: open waves_fade = defined(NEMI_MOBILE_SINGLE_COMPARE) && defined(NEMI_NEREID_WAVE_LOD)
+// shaders.py: open optics_fade = defined(NEMI_MOBILE_SINGLE_COMPARE) && defined(NEMI_NEREID_OPTICS_LOD)
+// shaders.py: open details_fade = defined(NEMI_MOBILE_SINGLE_COMPARE) && (defined(NEMI_NEREID_WAVE_LOD) || defined(NEMI_NEREID_OPTICS_LOD))
+// shaders.py: open foam_fades = defined(NEMI_MOBILE_SINGLE_COMPARE) && defined(NEMI_NEREID_OPTICS_LOD) && !defined(NEMI_NEREID_FOAM_LOD_DISABLED)
+// shaders.py: open rings_fade = defined(NEMI_MOBILE_SINGLE_COMPARE) && defined(NEMI_NEREID_OPTICS_LOD) && !defined(NEMI_NEREID_RIPPLE_LOD_DISABLED)
+// shaders.py: open tails_fade = defined(NEMI_MOBILE_SINGLE_COMPARE) && defined(NEMI_NEREID_OPTICS_LOD) && !defined(NEMI_NEREID_WAKE_BUDGET_DISABLED)
+// shaders.py: open keeps_depth = defined(NEMI_MOBILE_SINGLE_COMPARE) && defined(NEMI_NEREID_OPTICS_LOD) && !defined(NEMI_NEREID_REFRACTION_REUSE_DISABLED)
+// shaders.py: open shows_kept_depth = defined(NEMI_MOBILE_SINGLE_COMPARE) && defined(NEMI_NEREID_OPTICS_LOD) && defined(NEMI_NEREID_REFRACTION_REUSE_PROBE)
+// shaders.py: open is_lite = defined(NEMI_NEREID_MOBILE_LITE)
+// shaders.py: open has_ring_picture = defined(NEMI_NEREID_RIPPLE_ATLAS)
+// shaders.py: open has_ring_mask = defined(NEMI_NEREID_RIPPLE_ATLAS) && defined(NEMI_NEREID_RIPPLE_GPU_CULL)
+// shaders.py: open has_ring_choice = defined(NEMI_NEREID_RIPPLE_ATLAS) && defined(NEMI_NEREID_RIPPLE_GPU_SELECTION)
+// shaders.py: open has_two_mirrors = defined(NEMI_NEREID_DUAL_REFLECTION)
+// shaders.py: open shows_depth = defined(NEMI_NEREID_SHOW_DEPTH)
+// shaders.py: open shows_values = defined(NEMI_NEREID_SHOW_COEFFICIENTS)
+// shaders.py: open shows_base = defined(NEMI_NEREID_SHOW_BASECOLOR)
+// shaders.py: open shows_clearness = defined(NEMI_NEREID_SHOW_TRANSMISSION)
+// shaders.py: open shows_cover = defined(NEMI_NEREID_SHOW_COVERAGE)
+// shaders.py: open shows_flow = defined(NEMI_NEREID_SHOW_FLOW)
+// shaders.py: open has_sun_pages = defined(NEMI_SUN_PAGES)
+// shaders.py: open has_split_pages = defined(NEMI_SUN_PAGES) && defined(NEMI_SUN_PAGES_SPLIT)
+// shaders.py: open has_page_lamps = defined(NEMI_PAGE_LAMPS)
+// shaders.py: open is_tile = defined(NEMI_TILE)
+// shaders.py: open is_native_tile = defined(NEMI_TILE) && defined(NEMI_TILE_NATIVE)
+// shaders.py: only Thing.rings = !defined(NEMI_NEREID_RIPPLE_ATLAS)
+// shaders.py: only Thing.ring_shapes = !defined(NEMI_NEREID_RIPPLE_ATLAS)
+// shaders.py: only Thing.ring_rows = defined(NEMI_NEREID_RIPPLE_ATLAS)
+// shaders.py: only View.probes_a = defined(NEMI_SUN_PAGES)
+// shaders.py: only View.probes_b = defined(NEMI_SUN_PAGES)
+// shaders.py: only View.probes_c = defined(NEMI_SUN_PAGES)
+// shaders.py: only View.probes_d = defined(NEMI_SUN_PAGES)
+// shaders.py: only View.probes_e = defined(NEMI_SUN_PAGES)
+// shaders.py: only View.probes_f = defined(NEMI_SUN_PAGES)
+// shaders.py: only View.probes_g = defined(NEMI_SUN_PAGES)
+// shaders.py: only View.pages = defined(NEMI_SUN_PAGES)
+// shaders.py: only Drawn.tile = defined(NEMI_TILE)
+// shaders.py: place 29 = 25 if !defined(NEMI_SUN_PAGES)
+// shaders.py: place 30 = 26 if !defined(NEMI_SUN_PAGES)
+// shaders.py: place 31 = 27 if !defined(NEMI_SUN_PAGES)
+
+struct Thing {
+	model: mat4
+	colour: vec4 // of water: how much light a metre takes, how deep foam reaches, how much the deep is tinted
+	look: vec4 // what it is, shine, 1: it gets shadows (from 2 to 3: a disc of water that goes over into the next one), glow or how much water bends what is under it
+	ring_rows: vec4 // first event in the picture, how many, 1+row of the mask, 1+row of the choice
+	rings: [vec4; 16] // place, radius, strength
+	ring_shapes: [vec4; 16] // heading, how narrow, 1: the tail of a ship
+	wind: vec4 // way, gusts, how much it moves the water
+	flow: vec4 // way, foam, scale of the foam
+	foam: vec4 // colour, how fine
+	flow_field: vec4 // corner of the map of flow, 1/size
+}
+
+// As sun_pages.PagedFrame.
+struct View {
+	frame: scene.Frame
+	probes_a: mat4
+	probes_b: mat4
+	probes_c: mat4
+	probes_d: mat4
+	probes_e: mat4
+	probes_f: mat4
+	probes_g: vec4
+	pages: sun_pages.Pages
+}
+
+// One tile of a picture with more pixels than the screen (engine/render/MacroScreenTile.h).
+struct Tile {
+	crop: vec4
+	screen: vec4 // its first pixel, pixels of the screen in one
+	owner: vec4 // which thing, 1: it is there for sure
+}
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) n: vec3
+	@location(1) place: vec3
+	@location(2) paint: vec4
+}
+
+struct Drawn {
+	@location(0) colour: vec4
+	@location(1) tile: vec4
+}
+
+fn is_simple() -> bool { return true }
+fn waves_fade() -> bool { return true }
+fn optics_fade() -> bool { return true }
+fn details_fade() -> bool { return true }
+fn foam_fades() -> bool { return true }
+fn rings_fade() -> bool { return true }
+fn tails_fade() -> bool { return true }
+fn keeps_depth() -> bool { return true }
+fn shows_kept_depth() -> bool { return true }
+fn is_lite() -> bool { return true }
+fn has_ring_picture() -> bool { return true }
+fn has_ring_mask() -> bool { return true }
+fn has_ring_choice() -> bool { return true }
+fn has_two_mirrors() -> bool { return true }
+fn shows_depth() -> bool { return true }
+fn shows_values() -> bool { return true }
+fn shows_base() -> bool { return true }
+fn shows_clearness() -> bool { return true }
+fn shows_cover() -> bool { return true }
+fn shows_flow() -> bool { return true }
+fn has_sun_pages() -> bool { return true }
+fn has_split_pages() -> bool { return true }
+fn has_page_lamps() -> bool { return true }
+fn is_tile() -> bool { return true }
+fn is_native_tile() -> bool { return true }
+
+// Every other corner on the rim of a disc of water goes to the line between its neighbours, as the next coarser disc has it.
+fn on_coarser_rim(p: vec2, part: float) -> vec2 {
+	if dot(p, p)==0.0 { return p }
+	let turn = 0.09817477
+	let number = floor(atan2(p.y, p.x)/turn)
+	let odd = number-2.0*floor(number*0.5)
+	let e = (number+odd)*turn
+	let o = (number+1.0-odd)*turn
+	let off = abs(cos(e)*p.y-sin(e)*p.x)/sin(turn)
+	return p-vec2(cos(o), sin(o))*off*(1.0-cos(turn))*part
+}
+
+@vertex
+fn lit_vertex(@location(0) at: vec3, @location(1) n: vec3, @location(2) paint: vec4, @slot(0) thing: Thing, @slot(1) view: View, @slot(7) tile: Tile) -> Corner {
+	var own = at
+	if thing.look.z>=2.0&&thing.look.z<=3.0 {
+		let moved = on_coarser_rim(own.xz, thing.look.z-2.0)
+		own = vec3(moved.x, own.y, moved.y)
+	}
+	let place = thing.model*vec4(own, 1.0)
+	var position = view.frame.view_projection*place
+	if is_tile() { position = vec4(position.xy*tile.crop.xy+position.w*tile.crop.zw, position.zw) }
+	return Corner { position: position, n: (thing.model*vec4(n, 0.0)).xyz, place: place.xyz, paint: paint }
+}
+
+fn foam_field(moved: vec2, flow: vec2, scale: float, detail: float) -> float { return nereid_lod.seen_foam(moved, flow, scale, detail, vec4(1.0)) }
+
+fn within(p: vec2, low: float, high: float) -> bool { return p.x>low&&p.y>low&&p.x<high&&p.y<high }
+
+// Foam where water meets something breaks up.
+fn broken(p: vec2) -> float { return 0.65+0.35*sin(dot(p, vec2(2.7, 4.1))+sin(dot(p, vec2(-3.3, 1.9)))) }
+
+// Two floats of a number: which row of a picture with 256 columns.
+fn cell(i: int) -> ivec2 { return ivec2(i%256, i/256) }
+
+// Foam behind rocks: places upstream where something stands out of the water leave a tail that gets narrow.
+fn tail_foam(frame: scene.Frame, depths: texture2d, depths_sampler: sampler, place: vec3, n: vec3, flow: vec2, detail: float, footprint: float) -> float {
+	let speed = length(flow)
+	if speed<=0.01 { return 0.0 }
+	let way = flow/max(speed, 0.001)
+	var count = 4
+	if detail>0.5 { count = 8 }
+	if detail>1.5 { count = 16 }
+	var few = vec2(0.0)
+	if tails_fade() { few = nereid_lod.fewer_places(footprint, count) }
+	var foam = float(0.0)
+	for i in 0..count {
+		var weight = float(1.0)
+		if tails_fade() { weight = nereid_lod.place_weight(i, count, few) }
+		if weight<=0.0 { continue }
+		let far = float(i)/float(count-1)
+		let reach = 0.2+1.4*far
+		var from = place-vec3(way.x, 0.0, way.y)*reach
+		from.y += dot(n.xz, way)/max(abs(n.y), 0.1)*reach
+		let clip = frame.view_projection*vec4(from, 1.0)
+		if clip.w<=0.0 { continue }
+		let uv = clip.xy/clip.w*0.5+0.5
+		if uv.x<0.001||uv.y<0.001||uv.x>0.999||uv.y>0.999 { continue }
+		let depth = sample_level(depths, depths_sampler, screen_rays.picture_uv(frame, uv), 0.0).x
+		if depth>=0.9999 { continue }
+		let hit = screen_rays.place_at(frame, uv, depth)
+		let height = hit.y-from.y
+		let near = 1.0-smoothstep(0.35, 0.8, length(hit.xz-from.xz))
+		let rock = smoothstep(0.01, 0.10, height)*(1.0-smoothstep(2.0, 3.0, height))*near
+		let across = abs(dot(hit.xz-place.xz, vec2(-way.y, way.x)))
+		let wide = 0.55*(1.0-reach*0.4)
+		foam += rock*(1.0-smoothstep(wide*0.3, wide, across))*(0.70-0.50*far)*weight
+	}
+	return clamp(foam*1.2/float(count), 0.0, 0.6)
+}
+
+// The reflection on water of NEREID, as much of it as real water shows.
+fn sea_mirrored(lamps: [vec4], reflection: texture2d, reflection_sampler: sampler, second: texture2d, second_sampler: sampler, pixel: vec2, c: vec3, n: vec3, eye: vec3) -> vec3 {
+	let sky = lamps[lamp_light.SKY]
+	if sky.y<=0.0 { return c }
+	let more = lamps[lamp_light.ROOMS] // y: how much less of it, z: how much of the second one
+	let uv = vec2(1.0-pixel.x*sky.z, pixel.y*sky.w)+n.xz*0.012
+	var r = sample_level(reflection, reflection_sampler, uv, 0.0).rgb
+	if has_two_mirrors() {
+		if more.z>0.0 { r = mix(r, sample_level(second, second_sampler, uv, 0.0).rgb, clamp(more.z, 0.0, 1.0)) }
+	}
+	let share = 0.02+0.98*pow(1.0-max(dot(n, eye), 0.0), 5.0)
+	return mix(c, r, share*sky.y*(1.0-clamp(more.y, 0.0, 1.0)))
+}
+
+// `owner`: the depth of the pixel and whose it is, for a tile.
+fn finished(c: vec4, owner: vec4) -> Drawn {
+	var drawn = Drawn { colour: c, tile: vec4(0.0) }
+	if is_tile() { drawn.tile = owner }
+	if is_native_tile() { drawn.colour = drawn.tile }
+	return drawn
+}
+
+@fragment
+fn lit_fragment(corner: Corner, @slot(0) thing: Thing, @slot(1) view: View, @slot(2) @uniform(83) lamps: [vec4], @slot(3) @uniform(246) near_lamps: [vec4], @slot(7) tile: Tile, @slot(0) sun_map: texture2d, @slot(0) sun_sampler: sampler, @slot(1) light_map: texture2d, @slot(1) light_sampler: sampler, @slot(2) reflection: texture2d, @slot(2) reflection_sampler: sampler, @slot(3) heights: texture2d, @slot(3) height_sampler: sampler, @slot(4) colours: texture2d, @slot(4) colours_sampler: sampler, @slot(5) depths: texture2d, @slot(5) depths_sampler: sampler, @slot(6) flows: texture2d, @slot(6) flows_sampler: sampler, @slot(7) second: texture2d, @slot(7) second_sampler: sampler, @slot(8) ring_choice: texture2d, @slot(9) ring_events: texture2d, @slot(24) far_sun_map: texture2d, @slot(25) sun_pages_map: texture2d, @slot(26) page_table: texture2d_array, @slot(27) moving_map: texture2d, @slot(28) moving_table: texture2d_array, @slot(29) lamp_atlas: texture2d, @slot(30) lamp_table: texture2d_array, @slot(31) sun_map_spot: texture2d, @slot(31) spot_sampler: sampler) -> Drawn {
+	let frame = view.frame
+	let look = thing.look
+	let place = corner.place
+	let is_water = look.x<-0.5
+	let flow_detail = thing.foam.a
+	var pixel = corner.position.xy
+	var owner = vec4(0.0)
+	if is_tile() {
+		pixel = tile.screen.xy+pixel*tile.screen.z
+		owner = vec4(corner.position.z, tile.owner.xyz)
+	}
+	let to_eye = frame.eye.xyz-place
+	let distance = length(to_eye)
+
+	// The host marks water that may fade with 64/256 to 112/256 in the fraction. All of a draw has the same mark, so what looks at the
+	// pixels next to this one may stand behind it.
+	var footprint = float(0.0)
+	var rougher = float(1.0)
+	var is_marked = false
+	if details_fade() {
+		let mark = fract(-look.x)
+		let code = mark*256.0
+		is_marked = look.x>-2.5&&is_water&&code>=64.0&&code<=112.0&&code==floor(code)
+		rougher = select(1.5+(mark-0.375)*8.0, 1.0+(mark-0.25)*4.0, mark<=0.375)
+		if is_marked { footprint = nereid_lod.footprint_of(place.xz, distance)*rougher }
+	}
+	var bend_weight = float(1.0)
+	if optics_fade() { bend_weight = 1.0-smoothstep(0.8, 2.0, footprint) }
+
+	if !is_lite() {
+		if look.x>9.5 {
+			let mode = int(look.x-10.0+0.5)
+			if mode==2 { return finished(vec4(normalize(corner.n)*0.5+0.5, 1.0), owner) }
+			if mode==4 { return finished(vec4(vec3(clamp(distance/100.0, 0.0, 1.0)), 1.0), owner) }
+			if mode==9 { return finished(vec4(fract(abs(place)*0.05), 1.0), owner) }
+		}
+	}
+	if look.x>1.5&&look.x<9.5 { return finished(vec4(colour.encode(thing.colour.rgb), 1.0), owner) }
+	let paint = vec4(corner.paint.rgb*select(thing.colour.rgb, vec3(1.0), is_water), corner.paint.a*thing.colour.a)
+	let cover = clamp(paint.a, 0.0, 1.0)
+	if shows_values() {
+		if is_water { return finished(vec4(thing.colour.r*0.25, thing.colour.g, thing.colour.b, 1.0), owner) }
+	}
+	var base = colour.decode(paint.rgb)
+	if shows_base() {
+		if is_water { return finished(vec4(base, 1.0), owner) }
+	}
+	var n = normalize(corner.n)
+
+	var flow = thing.flow.xyz
+	var is_local = false
+	if !is_lite() {
+		is_local = is_water&&thing.flow_field.z>0.0&&thing.flow_field.w>0.0
+		if is_local { flow = sample(flows, flows_sampler, (place.xz-thing.flow_field.xy)*thing.flow_field.zw).xyz }
+	}
+	if shows_flow() {
+		if is_water { return finished(vec4(clamp(flow.xy*0.1+0.5, 0.0, 1.0), clamp(length(flow.xy)*0.2, 0.0, 1.0), 1.0), owner) }
+	}
+	// What flows differently at each place would be pulled apart in time, so it starts again every 4 seconds; a second one, half a turn
+	// later, hides that.
+	let starts_again = is_local&&length(flow.xy)>0.001
+	let turn = fract(frame.eye.w*0.25)
+	let time0 = select(frame.eye.w, turn*4.0, starts_again)
+	let time1 = select(time0, fract(turn+0.5)*4.0, starts_again)
+	let blend = select(0.0, abs(turn*2.0-1.0), starts_again)
+	let moved0 = place.xz-flow.xy*time0
+	let moved1 = place.xz-flow.xy*time1
+
+	var foam_cells = float(0.0)
+	if foam_fades() {
+		if is_marked {
+			let pixel0 = max(length(dpdx(moved0)), length(dpdy(moved0)))
+			let pixel1 = max(length(dpdx(moved1)), length(dpdy(moved1)))
+			let cells = max(pixel0, pixel1)*abs(thing.flow.w)*1.3*smoothstep(24.0, 64.0, distance)*rougher
+			if nereid_lod.is_number(cells) { foam_cells = cells }
+		}
+	}
+
+	// Water that lies flat; what is below 0.04 with much shine is a pool of rain.
+	let is_open = (is_water||look.y>=0.85&&place.y<0.04)&&n.y>0.9
+	if is_open {
+		let clouds = lamps[lamp_light.CLOUDS]
+		let seconds = select((clouds.x+clouds.y)*20.0, frame.eye.w, is_water)
+		let windy = select(0.0, thing.wind.w, is_water)
+		var p = place.xz-thing.wind.xy*seconds*(0.02*windy)
+		var p1 = p
+		if is_water {
+			p -= flow.xy*time0
+			p1 -= flow.xy*time1
+		}
+		// A river carries its waves: their own way would make the light on them slide sideways.
+		let own_time = select(seconds, 0.0, is_water&&length(flow.xy)>0.001)
+		let fade = clamp(1.0-distance/160.0, 0.3, 1.0)
+		var g = vec2(0.0)
+		if waves_fade() {
+			g = nereid_lod.seen_slope(p, own_time, is_water, footprint)
+			if starts_again { g = mix(g, nereid_lod.seen_slope(p1, own_time, is_water, footprint), blend) }
+		} else {
+			g = nereid_waves.slope(p, own_time, is_water)
+			if starts_again { g = mix(g, nereid_waves.slope(p1, own_time, is_water), blend) }
+		}
+		let wind = length(thing.wind.xy)
+		let gust = (0.4+0.6*clamp(thing.wind.z, 0.0, 1.0))*windy
+		g += thing.wind.xy/max(wind, 0.001)*(clamp(wind*0.006, 0.0, 0.32)*gust)
+		n = normalize(vec3(-g.x*fade, 1.0, -g.y*fade))
+		var patches = nereid_waves.patches(p, own_time)
+		if starts_again { patches = mix(patches, nereid_waves.patches(p1, own_time), blend) }
+		base *= 0.84+0.22*patches
+	}
+	if !is_lite() {
+		if look.x<-2.5 { // falling water: fast streaks downwards
+			let streak = sin(place.y*8.0+place.x*1.8-frame.eye.w*3.6)
+			let over = sin(place.z*12.0-place.y*3.2-frame.eye.w*4.5)
+			n = normalize(n+vec3(streak*0.12, 0.06*over, over*0.12))
+			base *= 0.87+0.13*streak*streak
+		}
+		if is_water&&flow.z>0.001&&n.y>0.5 { // rapids
+			let way = flow.xy/max(length(flow.xy), 0.001)
+			var field = float(0.0)
+			var foam = float(0.0)
+			if foam_fades() {
+				if foam_cells>0.10 {
+					let weights = nereid_lod.foam_weights(foam_cells)
+					field = nereid_lod.seen_foam(moved0, flow.xy, thing.flow.w, flow_detail, weights)
+					if starts_again&&weights.y>0.0 { field = mix(field, nereid_lod.seen_foam(moved1, flow.xy, thing.flow.w, flow_detail, weights), blend) }
+					foam = mix(nereid_lod.foam_mean(flow_detail), smoothstep(0.48, 0.78, field), weights.y)*flow.z
+				}
+			}
+			if foam_cells<=0.10 {
+				field = foam_field(moved0, flow.xy, thing.flow.w, flow_detail)
+				if starts_again { field = mix(field, foam_field(moved1, flow.xy, thing.flow.w, flow_detail), blend) }
+				foam = smoothstep(0.48, 0.78, field)*flow.z
+			}
+			base = mix(base, thing.foam.rgb, clamp(foam*0.78, 0.0, 0.78))
+			if flow_detail>0.5 { n = normalize(n+vec3(-way.y*(field-0.5)*foam*0.17, 0.0, way.x*(field-0.5)*foam*0.17)) }
+		}
+	}
+	if is_water { // rings of what fell in, and the tails of ships
+		var slope = vec2(0.0)
+		var foam = float(0.0)
+		var mask = u32(65535)
+		var is_chosen = false
+		var count = 16
+		if has_ring_picture() { count = min(int(thing.ring_rows.y), 16) }
+		if has_ring_mask() {
+			if thing.ring_rows.z>=0.5 {
+				let row = int(thing.ring_rows.z)-1
+				let four = load(ring_choice, ivec2(row%64, row/64))
+				mask = u32(four.x)|u32(four.y)<<u32(4)|u32(four.z)<<u32(8)|u32(four.w)<<u32(12)
+			}
+		}
+		if has_ring_choice() {
+			is_chosen = thing.ring_rows.w>0.5
+			if is_chosen { count = 16 }
+		}
+		for i in 0..count {
+			var ring = vec4(0.0)
+			var shape = vec4(0.0)
+			if has_ring_picture() {
+				var event = int(thing.ring_rows.x)+i
+				if has_ring_choice() {
+					if is_chosen {
+						event = int(load(ring_choice, cell((int(thing.ring_rows.w)-1)*4+i/4))[i%4])-1
+						if event<0 { break }
+						ring = load(ring_events, cell(event*2))
+						shape = load(ring_events, cell(event*2+1))
+					}
+				}
+				if !is_chosen {
+					if (mask&(u32(1)<<u32(i)))==u32(0) { continue }
+					ring = load(second, cell(event*2))
+					shape = load(second, cell(event*2+1))
+				}
+			} else {
+				ring = thing.rings[i]
+				shape = thing.ring_shapes[i]
+			}
+			if is_lite() {
+				if ring.w<=0.0 { break } // the host puts those that are there first
+			}
+			if ring.w<=0.0 { continue }
+			var seen = float(1.0)
+			var wide = float(0.0)
+			if rings_fade() {
+				if footprint>0.1 {
+					seen = nereid_lod.ring_seen(footprint, ring.z)
+					if seen<=0.0 { continue }
+					wide = footprint*smoothstep(0.1, 0.35, footprint)
+				}
+			}
+			let delta = place.xz-ring.xy
+			var far = length(delta)
+			var way = delta/max(far, 0.001)
+			var part = float(1.0)
+			if shape.w>0.5 {
+				let heading = normalize(shape.xy)
+				let side = vec2(-heading.y, heading.x)
+				let along = dot(delta, heading)
+				let across = dot(delta, side)
+				let narrow = max(shape.z, 1.0)
+				wide *= narrow
+				far = length(vec2(along*0.75, across*narrow))
+				way = (heading*(along*0.5625)+side*(across*narrow*narrow))/max(far, 0.001)
+				part = smoothstep(-0.1, 0.55, -along/max(ring.z, 0.001))
+			}
+			let off = far-ring.z
+			if rings_fade() {
+				if wide>0.0 {
+					let high = nereid_lod.wide_ring(off, min(wide, 4096.0), seen)*part
+					slope += way*(-off*4.0*high.y*ring.w)
+					foam += high.x*ring.w*0.42
+					continue
+				}
+			}
+			let high = exp(-off*off*2.0)*part
+			slope += way*(-off*4.0*high*ring.w)
+			foam += high*ring.w*0.42
+		}
+		n = normalize(n+vec3(-slope.x, 0.0, -slope.y))
+		base = mix(base, vec3(0.82, 0.92, 0.94), clamp(foam, 0.0, 0.65))
+	}
+
+	let sun_way = normalize(frame.sun.xyz)
+	let eye = normalize(to_eye)
+	let facing = max(dot(n, sun_way), 0.0)
+	let at = sun_shadow.sun_place(frame, place, n, false)
+	var lit = float(1.0)
+	if facing>0.0&&look.z>=0.5 {
+		if sun_shadow.has_far_map() {
+			lit = sun_shadow.whole_sun_light(frame, sun_map, sun_sampler, far_sun_map, at, place, n, pixel, 0.0, false)
+		} else {
+			lit = sun_shadow.sun_light(frame, sun_map, sun_sampler, at, pixel, 0.0, false)
+		}
+		if has_sun_pages() {
+			if has_split_pages() {
+				lit = sun_pages.page_light(view.pages, frame, place, n, lit, sun_pages_map, page_table, true, moving_map, moving_table)
+			} else {
+				lit = sun_pages.page_light(view.pages, frame, place, n, lit, sun_pages_map, page_table, false, sun_pages_map, page_table)
+			}
+		}
+		// A phone that tests one texel has no ray over the hills either.
+		if !is_simple() { lit = min(lit, height_shadow.hill_shadow(frame, heights, height_sampler, place)) }
+	}
+	lit *= lamp_light.cloud_shade(lamps, place)
+	let sun = colour.decode(frame.sun_colour.rgb)*frame.sun.w
+	var near = vec4(0.0, 0.0, 0.0, 1.0) // light of lamps, how much of the light from everywhere arrives
+	if has_page_lamps() {
+		near = vec4(page_lamps.simple_light(near_lamps, place, n, eye, look.y, lamp_atlas, lamp_table, sun_map_spot, spot_sampler), lamp_light.room_open(lamps, place, n))
+	}
+	if !has_page_lamps() {
+		if is_lite() {
+			near = vec4(lamp_light.simple_light(lamps, light_map, light_sampler, place, n, eye, look.y), 1.0)
+		} else {
+			near = lamp_light.simple_light_and_sky(lamps, light_map, light_sampler, place, n, eye, look.y)
+		}
+	}
+	let around = mix(colour.decode(frame.ground.rgb), colour.decode(frame.sky.rgb), n.y*0.5+0.5)*near.w
+	let shiny = max(dot(n, normalize(sun_way+eye)), 0.0)
+	var shine = pow(shiny, 40.0)*look.y
+	if look.y>=0.85&&place.y>=0.04 { shine = pow(shiny, 180.0)*0.04 }
+	if is_open { shine = pow(shiny, 260.0)*1.4+pow(shiny, 30.0)*0.06 }
+	let edge = 1.0-max(dot(n, eye), 0.0)
+	let rim = pow(edge, 3.0)*0.25
+	var c = base*(around+sun*facing*lit)+sun*shine*lit+around*rim*base
+	c += base*near.rgb
+	c = mix(c, base, clamp(look.x, 0.0, 1.0))+base*(select(look.w, 0.0, is_water)*(1.0+lamp_light.night_glow(lamps)))
+	c = scene.fogged(c, colour.decode(frame.fog.rgb), frame.fog.w, distance)
+	c = colour.tone(c, frame.sky.w>0.5)
+	let plain = colour.encode(c)
+	var shown = plain
+	if look.y>=0.85&&look.x>=-1.5 {
+		if is_water {
+			shown = sea_mirrored(lamps, reflection, reflection_sampler, second, second_sampler, pixel, shown, n, eye)
+		} else {
+			shown = water_mirror.mirrored(lamps, reflection, reflection_sampler, pixel, shown, place, n, eye, place.y<0.04)
+		}
+	}
+	if !is_simple() {
+		if look.y>=0.85&&(place.y>=0.04||is_water)&&frame.view.w>0.5 {
+			let clouds = lamps[lamp_light.CLOUDS]
+			var up = n
+			if !is_water { up = normalize(n+vec3(sin(place.z*3.0+clouds.x*11.0), 0.0, sin(place.x*2.6-clouds.y*9.0))*0.02) }
+			let hit = screen_rays.reflected(frame, colours, colours_sampler, depths, depths_sampler, place, up, eye, 0.0, true)
+			let share = select(0.08, 0.12, place.y<0.04)+0.45*pow(edge, 3.0)
+			shown = mix(shown, mix(plain, hit.colour, share), hit.sure)
+		}
+	}
+
+	// Water shows what lies under it, from the colours and depths of the screen before it was drawn.
+	var shore = float(1.0)
+	var contact = float(0.0)
+	var clear = float(0.0)
+	var shown_clearness = float(-1.0)
+	var shown_depth = float(-100000.0)
+	if is_water&&frame.view.w>0.0&&(look.w>0.001||thing.colour.r>0.001||thing.colour.g>0.001||thing.colour.b>0.001) {
+		let clip = frame.view_projection*vec4(place, 1.0)
+		if clip.w>0.0 {
+			let screen = clip.xy/clip.w*0.5+0.5
+			var has_kept = false
+			var kept_depth = float(1.0)
+			var kept_place = vec3(0.0)
+			// The shore is where water is as deep as nothing; waves must not move it.
+			if look.x>-2.5&&within(screen, 0.001, 0.999) {
+				kept_depth = sample_level(depths, depths_sampler, screen_rays.picture_uv(frame, screen), 0.0).x
+				has_kept = true
+				if kept_depth<0.9999 {
+					kept_place = screen_rays.place_at(frame, screen, kept_depth)
+					let depth = place.y-kept_place.y
+					shown_depth = depth
+					shore = smoothstep(0.0, 0.035, depth)
+					if thing.colour.g>0.001&&depth>0.0&&depth<1000.0 {
+						contact = 1.0-smoothstep(0.0, thing.colour.g, depth)
+						if !is_lite() {
+							var tail_weight = float(1.0)
+							if optics_fade() { tail_weight = 1.0-smoothstep(0.4, 1.6, footprint) }
+							if tail_weight>0.0 { contact = max(contact, tail_foam(frame, depths, depths_sampler, place, corner.n, flow.xy, flow_detail, footprint)*tail_weight) }
+						}
+					}
+				}
+			}
+			var bent = screen
+			if bend_weight>0.0 { bent = screen+n.xz*(0.009*look.w*cover*bend_weight) }
+			if within(bent, 0.005, 0.995) {
+				let uv = screen_rays.picture_uv(frame, bent)
+				var keeps_place = false
+				var keeps = false
+				if optics_fade() {
+					keeps_place = bend_weight==0.0&&has_kept
+					keeps = keeps_place
+				}
+				if keeps_depth() {
+					// The same texel, well inside of it, has the same depth, but not the same place.
+					if !keeps_place&&has_kept&&bend_weight>0.0&&bend_weight<1.0 {
+						let all = size(depths)
+						if all.x>0&&all.y>0&&all.x<=8192&&all.y<=8192 {
+							let a = screen_rays.picture_uv(frame, screen)*vec2(all)
+							let b = uv*vec2(all)
+							let ta = floor(a)
+							let tb = floor(b)
+							keeps = ta.x==tb.x&&ta.y==tb.y&&within(fract(a), 0.0625, 0.9375)&&within(fract(b), 0.0625, 0.9375)
+						}
+					}
+				}
+				if shows_kept_depth() {
+					if keeps_place { return finished(vec4(0.0, 0.0, 1.0, 1.0), owner) }
+					if keeps { return finished(vec4(0.0, 1.0, 0.0, 1.0), owner) }
+					return finished(vec4(1.0, 0.0, 0.0, 1.0), owner)
+				}
+				var depth = kept_depth
+				if !keeps { depth = sample_level(depths, depths_sampler, uv, 0.0).x }
+				if depth<0.9999 {
+					var ground = kept_place
+					if !keeps_place { ground = screen_rays.place_at(frame, bent, depth) }
+					let thick = place.y-ground.y
+					if thick>0.02&&thick<1000.0 {
+						// Light goes down through the water and comes back along the look.
+						let through = exp(-(thick+length(place-ground))*thing.colour.r*cover)
+						shown_clearness = through
+						let under = sample_level(colours, colours_sampler, uv, 0.0).rgb*through+colour.encode(base)*(1.0-through)*thing.colour.b
+						let mirror = (0.02+0.98*pow(edge, 5.0))*clamp(look.y, 0.0, 1.0)*cover
+						clear = 1.0-smoothstep(0.99965, 0.9999, depth) // far away depths say little
+						shown = mix(shown, under, clear*(1.0-mirror))
+					}
+				}
+			}
+		}
+	}
+	if shows_kept_depth() { return finished(vec4(0.0, 0.0, 0.0, 1.0), owner) }
+	if contact>0.0 {
+		var weight = float(1.0)
+		if optics_fade() { weight = 1.0-smoothstep(0.35, 1.1, footprint) }
+		var breaks = float(0.65)
+		if weight>0.0 {
+			breaks = broken(moved0)
+			if starts_again { breaks = mix(breaks, broken(moved1), blend) }
+			if weight<1.0 { breaks = mix(0.65, breaks, weight) }
+		}
+		shown = mix(shown, vec3(0.82, 0.91, 0.92), clamp(contact*breaks*0.72*cover, 0.0, 0.72))
+	}
+	let whole = mix(paint.a, 1.0, clear)*shore
+	if shows_depth() {
+		if is_water {
+			if shown_depth<-99999.0 { return finished(vec4(0.0, 0.0, 1.0, 1.0), owner) }
+			return finished(vec4(clamp(shown_depth*0.25, 0.0, 1.0), select(0.0, 1.0, shown_depth<0.0), 0.0, 1.0), owner)
+		}
+	}
+	if shows_clearness() {
+		if is_water {
+			if shown_clearness<0.0 { return finished(vec4(0.0, 0.0, 1.0, 1.0), owner) }
+			return finished(vec4(vec3(shown_clearness), 1.0), owner)
+		}
+	}
+	if shows_cover() {
+		if is_water { return finished(vec4(vec3(whole), 1.0), owner) }
+	}
+	if clear>0.0 { // what is under the water has no fog yet
+		let fog = colour.encode(colour.tone(colour.decode(frame.fog.rgb), frame.sky.w>0.5))
+		shown = mix(shown, fog, (1.0-exp(-distance*frame.fog.w))*clear)
+	}
+	return finished(vec4(shown, whole), owner)
+}
