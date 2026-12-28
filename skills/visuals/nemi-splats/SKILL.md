@@ -32,7 +32,7 @@ Guide and stage state: `docs/splats.md`. Code: `engine/render/splat/` (target `n
    `lodBias` 0 draws every splat; higher drops low-importance splats of far chunks first.
 4. For glTF, export a static KHR_gaussian_splatting scene (POINTS, ellipse). Bundle external buffers
    under the scan directory or embed them. Check warnings with `splat_info` and convert to .aspl before shipping.
-   Ordinary glTF models stay with the model importer. Mesh `.ply` files belong to the model importer (`ModelPly.cpp`); `detectSplatFormat` tells them apart.
+   Ordinary glTF models stay with the model importer. Mesh `.ply` files belong to the model importer (`engine/fledge/model_ply.fdg`); `detectSplatFormat` tells them apart.
 5. A new splat algorithm needs a GPU twin (Vulkan/GLES/Metal from one body) checked against the CPU reference by
    a stated tolerance; load-time code is exempt with a `GPU-TWIN: exempt` comment and a catalog row.
 

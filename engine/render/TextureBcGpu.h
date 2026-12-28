@@ -15,15 +15,16 @@ inline size_t gpuBcScratchBytes(int n,bool mips){size_t total=0;while(mips&&n>1)
 inline bool validateGpuBc(std::span<const uint8_t> rgba,int side,Format f,std::span<const uint8_t> blocks){
     if(rgba.size()!=size_t(side)*side*4||blocks.size()!=gpuBlockCount(side)*bytes(f))return false;
     const auto baseline=encodeLevel(rgba,side,side,f);
-    const auto format=f==Format::BC1?BlockFormat::BC1:f==Format::BC3?BlockFormat::BC3:f==Format::BC4?BlockFormat::BC4:BlockFormat::BC5;
+    const auto format=blockFormat(f);
     const int bw=(side+3)/4,channels=f==Format::BC4?1:f==Format::BC5?2:f==Format::BC1?3:4;
+    std::vector<uint8_t> made,wanted;
+    if(!decodePicture(format,blocks,bw*4,bw*4,false,made)||!decodePicture(format,baseline,bw*4,bw*4,false,wanted))return false;
     for(int by=0;by<bw;++by)for(int bx=0;bx<bw;++bx){
-        const size_t at=(size_t(by)*bw+bx)*bytes(f);uint8_t gpu[64]{},cpu[64]{};
-        if(!decodeBlock(format,blocks.data()+at,gpu)||!decodeBlock(format,baseline.data()+at,cpu))return false;
         int ge=0,ce=0;
         for(int y=0;y<4;++y)for(int x=0;x<4;++x)for(int c=0;c<channels;++c){
             const int v=rgba[(size_t(std::min(side-1,by*4+y))*side+std::min(side-1,bx*4+x))*4+c];
-            int g=int(gpu[(y*4+x)*4+c])-v,k=int(cpu[(y*4+x)*4+c])-v;ge+=g*g;ce+=k*k;
+            const size_t at=(size_t(by*4+y)*bw*4+size_t(bx*4+x))*4+c;
+            int g=int(made[at])-v,k=int(wanted[at])-v;ge+=g*g;ce+=k*k;
         }
         if(ge>ce+16*channels*64+ce/5)return false;
     }
@@ -42,13 +43,9 @@ inline bool validateGpuBcChain(std::span<const uint8_t> rgba,int side,Format f,b
 }
 inline Encoded wrapGpuBcChain(int side,Format f,bool color,bool mips,std::span<const uint8_t> blocks){
     if(blocks.size()!=gpuBcBytes(side,f,mips))throw std::invalid_argument("Invalid GPU BC chain extent");
-    std::vector<std::vector<uint8_t>> levels;size_t offset=0;int n=side;
-    for(;;){
-        const size_t bytesHere=gpuBlockCount(n)*bytes(f);
-        levels.emplace_back(blocks.begin()+offset,blocks.begin()+offset+bytesHere);offset+=bytesHere;
-        if(!mips||n==1)break;n=std::max(1,n/2);
-    }
-    return wrapDds(side,side,f,color,levels);
+    int levels=1;
+    while(mips&&side>>levels>0)++levels;
+    return wrapDds(side,side,f,color,levels,blocks);
 }
 
 // GPU twin of encodeLevel and nextMip on every compute backend (Vulkan, GLES 3.1,
