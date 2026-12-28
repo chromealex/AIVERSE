@@ -1,11 +1,13 @@
 #pragma once
-// What the headers of the Fledge parts share to call the C functions. Only for the .cpp files of this folder.
+// What the headers of the Fledge parts share to call the C functions. Only for .cpp files that wrap such functions.
 #include "generated/nemi_fdg.h"
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <limits>
 #include <span>
+#include <string>
+#include <string_view>
 #include <type_traits>
 #include <vector>
 
@@ -41,6 +43,22 @@ inline std::vector<uint32_t> copied(const fl_arr_int& list) {
 template<class Out, class List> std::vector<Out> copiedAs(const List& list) {
     std::vector<Out> out(static_cast<size_t>(list.len));
     if (!out.empty()) std::memcpy(out.data(), list.ptr, out.size() * sizeof(Out));
+    return out;
+}
+
+// Text for a call. A view without memory is the empty text, and what Fledge cannot take (2 GB) too.
+inline fl_str given(std::string_view text) {
+    return text.empty() || text.size() > kMost ? fl_str{"", 0} : fl_str{text.data(), int64_t(text.size())};
+}
+
+inline std::string text(const fl_str& from) {
+    return from.ptr ? std::string(from.ptr, size_t(from.len)) : std::string();
+}
+
+inline std::vector<std::string> texts(const fl_arr_str& list) {
+    std::vector<std::string> out;
+    out.reserve(size_t(list.len));
+    for (int64_t i = 0; i < list.len; ++i) out.push_back(text(list.ptr[i]));
     return out;
 }
 

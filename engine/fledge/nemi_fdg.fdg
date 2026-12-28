@@ -11,6 +11,7 @@ use fonts
 use generators
 use geodesic
 use glyphs
+use locale_text
 use mesh_edit
 use nav_field
 use nav_path
@@ -22,6 +23,7 @@ use shapes
 use silhouettes
 use solids
 use svg
+use text_direction
 use triangle_order
 use unwrap
 
@@ -427,4 +429,83 @@ fn _give_drawing(d: contours.Drawing, ends, counts: [int]) -> [curves.Flat] {
 
 @export(nemi_fdg_delaunay_find) fn delaunay_find(at: [exact.Spot], cells: [delaunay.Cell], sides: [delaunay.Side], p: exact.Spot, hint: int) -> delaunay.Found {
 	return delaunay.find(at, cells, sides, p, hint)
+}
+
+// Right-to-left text of the UI: engine/i18n/TextDirection.h. Directions are 0 (that of the first letter), 1 and 2 (from
+// the right).
+@export(nemi_fdg_rtl_language) fn rtl_language(tag: str) -> bool {
+	return text_direction.is_rtl_language(tag)
+}
+
+@export(nemi_fdg_rtl_char) fn rtl_char(c: int) -> bool {
+	return text_direction.is_rtl(c)
+}
+
+@export(nemi_fdg_text_has_rtl) fn text_has_rtl(bytes: [u8]) -> bool {
+	return text_direction.has_rtl(bytes)
+}
+
+@export(nemi_fdg_text_first_strong) fn text_first_strong(text: [int]) -> int {
+	return text_direction.first_strong(text)
+}
+
+@export(nemi_fdg_text_decode) fn text_decode(bytes: [u8]) -> [int] {
+	return text_direction.decode(bytes)
+}
+
+@export(nemi_fdg_text_encode) fn text_encode(text: [int]) -> [u8] {
+	return text_direction.encode(text)
+}
+
+@export(nemi_fdg_text_shape) fn text_shape(text: [int]) -> [int] {
+	return text_direction.shape(text)
+}
+
+@export(nemi_fdg_text_order) fn text_order(text: [int], direction: int) -> [int] {
+	return text_direction.visual(text, direction)
+}
+
+@export(nemi_fdg_text_drawn) fn text_drawn(bytes: [u8], direction: int) -> [u8] {
+	return text_direction.drawn(bytes, direction)
+}
+
+// The text side of localization: engine/i18n/Localization.h. Plural categories are numbers in the order of i18n::Plural.
+@export(nemi_fdg_language_tag) fn language_tag(tag: str) -> str {
+	return locale_text.tag_of(tag)
+}
+
+@export(nemi_fdg_language_base) fn language_base(tag: str) -> str {
+	return locale_text.base_of(tag)
+}
+
+@export(nemi_fdg_plural) fn plural_of(tag: str, n: long) -> int {
+	return locale_text.plural(tag, n)
+}
+
+@export(nemi_fdg_plurals_needed) fn plurals_needed(tag: str) -> int {
+	return locale_text.plurals_needed(tag)
+}
+
+@export(nemi_fdg_pattern_fill) fn pattern_fill(pattern: str, names, values: [str]) -> str {
+	return locale_text.fill(pattern, names, values)
+}
+
+@export(nemi_fdg_pattern_names) fn pattern_names(pattern: str) -> [str] {
+	return locale_text.placeholders(pattern)
+}
+
+@export(nemi_fdg_pattern_balanced) fn pattern_balanced(pattern: str) -> bool {
+	return locale_text.balanced(pattern)
+}
+
+@export(nemi_fdg_pattern_visible) fn pattern_visible(pattern: str) -> str {
+	return locale_text.visible(pattern)
+}
+
+@export(nemi_fdg_pseudo_text) fn pseudo_text(text: str) -> str {
+	return locale_text.pseudo(text)
+}
+
+@export(nemi_fdg_markup_keys) fn markup_keys(markup: str) -> [str] {
+	return locale_text.markup_keys(markup)
 }

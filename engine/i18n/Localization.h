@@ -51,6 +51,7 @@ public:
     bool number(std::string_view name, int64_t& out) const;
     bool firstNumber(int64_t& out) const;  // plural selector when no "count" is given
 private:
+    friend std::string format(std::string_view pattern, const Args& args);
     struct A { std::string name, text; int64_t n = 0; bool isNum = false; };
     std::vector<A> args_;
 };

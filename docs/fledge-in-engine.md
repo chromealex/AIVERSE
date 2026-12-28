@@ -24,6 +24,8 @@ works after every step. Code that Fledge already has as a package or in its stan
 | Field of a generated navigation mesh | `engine/fledge/nav_field.fdg` | C++ of `engine/nav/NavMeshGeneration.h` |
 | Rectangles and portals of a navigation mesh | `engine/fledge/nav_rooms.fdg` | C++ of `engine/nav/NavMesh.h` |
 | Paths over a navigation mesh: search, off-mesh links, funnel | `engine/fledge/nav_path.fdg` | C++ of `engine/nav/NavMesh.h` |
+| Right-to-left text: UTF-8, joined Arabic letters, the order of a line | `engine/fledge/text_direction.fdg` | C++ of `engine/i18n/TextDirection.cpp` |
+| Language tags, plural forms, placeholders, pseudo-localization, keys in UI markup | `engine/fledge/locale_text.fdg` | C++ of `engine/i18n/Localization.cpp` |
 | Shader of the gradient sky | `engine/render/shaders/sky_dome.fdg`, `colour.fdg` | GLSL and MSL of `SkyDomeShaders.h` |
 | Shaders of the selection outline, plane mirrors and the reactive mask of water sprites and particles | `engine/render/shaders/selection_outline.fdg`, `planar_mirror.fdg`, `sprite_reactive.fdg` | GLSL and MSL of `engine/render` |
 | Shaders that draw particles: quads, multiplied ones, many sources in one buffer, records of the GPU, display colours, round dots, snow crystals, small clouds | `engine/render/shaders/particle_*.fdg` with `particle_look.fdg` and `crystal.fdg` | GLSL and MSL of `engine/fx` |
@@ -50,7 +52,7 @@ works after every step. Code that Fledge already has as a package or in its stan
 After a change in a `.fdg` file:
 
 ```sh
-cd engine/fledge && fledge fmt nemi_fdg.fdg triangle_order.fdg fonts.fdg solids.fdg nav_field.fdg bevel.fdg mesh_edit.fdg curves.fdg outlines.fdg contours.fdg svg.fdg model_text.fdg buildings.fdg plants.fdg generators.fdg silhouettes.fdg real.fdg nav_path.fdg nav_rooms.fdg shapes.fdg exact.fdg delaunay.fdg rounding.fdg geodesic.fdg && fledge test nemi_fdg.fdg
+cd engine/fledge && fledge fmt nemi_fdg.fdg triangle_order.fdg fonts.fdg solids.fdg nav_field.fdg bevel.fdg mesh_edit.fdg curves.fdg outlines.fdg contours.fdg svg.fdg model_text.fdg buildings.fdg plants.fdg generators.fdg silhouettes.fdg real.fdg nav_path.fdg nav_rooms.fdg shapes.fdg exact.fdg delaunay.fdg rounding.fdg geodesic.fdg text_direction.fdg locale_text.fdg && fledge test nemi_fdg.fdg
 cd ../.. && python3 tools/fledge/generate.py      # --check only compares
 ```
 
@@ -156,11 +158,12 @@ on 28 December 2026.
 - Where the C++ has an error, the port need not repeat it; say so here. xatlas takes 0.0 and -0.0 as different places and
   leaves a cut there, the port joins them. Where two corners of a
   Voronoi cell lie at one angle, the C++ kept the order that the `std::sort` of the platform gave; the port keeps that in
-  which they were found. xatlas also gave other last bits with another C library; the port does not.
+  which they were found. The search for keys in UI markup gave up at a quote without a second one and so lost the keys after
+  the last attribute; the port finds them. xatlas also gave other last bits with another C library; the port does not.
 - Measure both. The simplifier in Fledge takes about 1.3 to 1.5 times as long as the C++ on Linux; it runs at import, not
   in a frame. The unwrap takes about 0.6 of the time of xatlas. A picture of a glyph takes 1.4 to 1.8 times as long as
   with stb_truetype, about 10 microseconds, once for each glyph and size. A short call costs 0.1 to 0.2 microseconds, so
-  the UI keeps the distances of pairs of letters. Booleans take about a ninth of the time of the C++ before,
+  the UI keeps the distances of pairs of letters. A pattern with values takes 0.27 microseconds instead of 0.04, a line of Arabic as long as before. Booleans take about a ninth of the time of the C++ before,
   the navigation field as long as before, bevels about half as long. Code of the frame has to be as fast as what it replaces.
 - Keep the licence of ported code in `engine/fledge/licenses` and in `third_party/notices.json`.
 - The rules for GPU twins and SIMD ([architecture](agents/contracts/architecture-common.md)) hold for Fledge as for C++. The navigation
