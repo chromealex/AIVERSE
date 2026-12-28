@@ -58,8 +58,8 @@ using namespace detail;
 // gameplay clock are World resources; the Lua VM and shared host services are reached through hostOf(sim), the
 // module registration, exactly like the sys* systems. No system captures the host.
 namespace {
-void sysScriptWaves(Simulation& s) { hostOf(s).scripts()->callStd(s, StdFn::Waves); }        // lua/waves.lua
-void sysScriptVictory(Simulation& s) { hostOf(s).scripts()->callStd(s, StdFn::Victory); }    // lua/victory.lua
+void sysScriptWaves(Simulation& s) { hostOf(s).scripts()->callStd(s, StdFn::Waves); }        // StdRules.cpp
+void sysScriptVictory(Simulation& s) { hostOf(s).scripts()->callStd(s, StdFn::Victory); }    // StdRules.cpp
 void sysScriptTriggers(Simulation& s) {   // last: sees every event of the tick (lua/triggers.lua)
     if (!triggerSet(s.world()).defs.empty()) hostOf(s).scripts()->callStd(s, StdFn::Triggers);
 }
@@ -217,7 +217,7 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     if (rules_->settlers) sim.addSystem(coreSystemAccess("settlers"), sysSettlers);
     if (rules_->lanes.enabled) sim.addSystem(coreSystemAccess("lanes"), sysLanes);
     sim.addSystem(coreSystemAccess("garrison"), sysGarrison);
-    sim.addSystem(coreSystemAccess("waves"), sysScriptWaves);   // lua/waves.lua
+    sim.addSystem(coreSystemAccess("waves"), sysScriptWaves);   // StdRules.cpp
     sim.addSystem(coreSystemAccess("neutrals"), sysNeutrals);
     if (rules_->dungeon) sim.addSystem(coreSystemAccess("dungeon"), sysDungeon); // only for games that use it
     sim.addSystem(coreSystemAccess("orders"), sysOrders);
@@ -251,7 +251,7 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     sim.addSystem(coreSystemAccess("vision"), sysVision);
     if (const EnvDef* ed = environmentDef(sim.world()); ed && envHasFog(*ed)) sim.addSystem(coreSystemAccess("environment3"), [](Simulation& s) { tickEnvironmentFog(s, hostOf(s)); });   // fog without memory / start reveal (Environment.cpp)
     if (modes_->any) sim.addSystem(coreSystemAccess("modes"), sysModes);   // Modes.cpp: match modes decide before victory
-    sim.addSystem(coreSystemAccess("victory"), sysScriptVictory);   // lua/victory.lua
+    sim.addSystem(coreSystemAccess("victory"), sysScriptVictory);   // StdRules.cpp
     sim.addSystem(coreSystemAccess("triggers"), sysScriptTriggers);   // last: sees every event of the tick
     if (script_->hasUserScripts()) {
         sim.addSystem(coreSystemAccess("scripts"), sysScripts); // after triggers: same events
@@ -1519,7 +1519,7 @@ void GameCore::applyCommand(Simulation& sim, const Command& cmd) {
     }
 
     if (cmd.type == kCmdScript) { script_->runCommand(sim, cmd); return; }   // rules "commands" (ScriptCommands.cpp)
-    if (cmd.type == kCmdAutoBuild) { script_->callStd(sim, StdFn::AutoBuild, {cmd.player, cmd.param}); return; }   // lua/commands.lua
+    if (cmd.type == kCmdAutoBuild) { script_->callStd(sim, StdFn::AutoBuild, {cmd.player, cmd.param}); return; }   // StdRules.cpp
 
     if (cmd.type == kCmdSend && hypnotisedSend(sim, cmd)) return;   // send out of a hypnotised garrison
     std::vector<Entity> sel;
@@ -1788,7 +1788,7 @@ void GameCore::applyCommand(Simulation& sim, const Command& cmd) {
             placeStructure(sim, cmd.player, st, cmd.point, kNullEntity, true);
             return; // one placement per command
         }
-        case kCmdSell: script_->callStd(sim, StdFn::Sell, {cmd.player, int64_t(e.packed())}); break;   // lua/commands.lua
+        case kCmdSell: script_->callStd(sim, StdFn::Sell, {cmd.player, int64_t(e.packed())}); break;   // StdRules.cpp
         case kCmdDeploy: {
             if (t.deploysTo == kNoType) break;
             Vec3 at = w.get<Transform>(e).pos;

@@ -113,6 +113,7 @@ sessions first, as every one of them has to make the generated files again.
 - C++ code does not call the C functions. It uses a small header next to them, such as `engine/fledge/MeshReduce.h`,
   which checks the input, copies the results and frees the memory of the thread.
 - The CMake target is `nemi_fledge` (`platform/cmake/Fledge.cmake`).
+- Studio and the editor have a second library, `apps/editor/fledge` ([apps](fledge/apps.md#the-library-of-the-editor)).
 
 After a change in a `.fdg` file:
 

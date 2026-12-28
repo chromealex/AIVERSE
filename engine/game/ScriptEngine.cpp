@@ -6,6 +6,7 @@
 #include <iterator>
 #include "Internal.h"
 #include "StdLua.h"
+#include "StdRules.h"
 #include "UserScriptEvidence.h"
 #include <stdexcept>
 #include "engine/pulse/LuaScopes.h"
@@ -75,6 +76,7 @@ struct ScriptEngine::Impl {
     int stdRefs[size_t(StdFn::Count)];
     uint32_t stdPeriod[size_t(StdFn::Count)] = {};   // std.period.<name>: call when tick % period == 0 (0: never)
     bool stdFailed[size_t(StdFn::Count)] = {};
+    bool stdNative[size_t(StdFn::Count)] = {};       // no script of the game: StdRules.cpp
 
     Impl(ScriptEngine& s, GameCore& mod) : self(s), m(mod) { for (int& r : stdRefs) r = LUA_NOREF; }
 
@@ -637,14 +639,18 @@ void ScriptEngine::load(Simulation& sim, const Json& rules, const Json& map) {
         }
     }
 
-    // the standard library first (engine code: no budget); scripts/std/<name>.lua of the game replaces a module
+    // the standard library first (engine code: no budget); scripts/std/<name>.lua of the game replaces a module. Those without a
+    // file in stdlua::kFiles are in StdRules.cpp
     vm.loading = true;
     lua_sethook(L, nullptr, 0, 0);
-    for (const stdlua::File* f = stdlua::kFiles; f->name; ++f) {
-        const std::string over = std::string("scripts/std/") + f->name + ".lua";
+    for (const char* module : {"commands", "triggers", "victory", "waves"}) {
+        const std::string over = std::string("scripts/std/") + module + ".lua";
         auto it = vm.sources.find(over);
         const bool own = it != vm.sources.end();
-        const std::string name = own ? over : std::string("std/") + f->name + ".lua";
+        const stdlua::File* f = stdlua::kFiles;
+        while (f->name && std::string_view(f->name) != module) ++f;
+        if (!own && !f->name) continue;
+        const std::string name = own ? over : std::string("std/") + module + ".lua";
         const std::string text = own ? it->second : std::string(reinterpret_cast<const char*>(f->data), f->size);
         std::string err;
         if (!loadChunk(vm, name, text, err) || lua_pcall(L, 0, 0, 0) != LUA_OK) {
@@ -653,12 +659,15 @@ void ScriptEngine::load(Simulation& sim, const Json& rules, const Json& map) {
         }
     }
     static const char* const kStdNames[] = {"victory", "waves", "triggers", "auto_build", "sell"};
+    static const char* const kStdModules[] = {"victory", "waves", "triggers", "commands", "commands"};
     static_assert(sizeof(kStdNames) / sizeof(kStdNames[0]) == size_t(StdFn::Count));
     // modules schedule themselves: std.period.<name> = N (every N ticks, 0 = not needed by this game)
     lua_getglobal(L, "std");
     lua_getfield(L, -1, "period");
     const bool hasPeriods = lua_istable(L, -1);
     for (size_t k = 0; k < size_t(StdFn::Count); ++k) {
+        im.stdNative[k] = StdFn(k) != StdFn::Triggers && !vm.sources.count(std::string("scripts/std/") + kStdModules[k] + ".lua");
+        if (im.stdNative[k]) continue;
         im.stdPeriod[k] = 1;
         if (hasPeriods) {
             lua_getfield(L, -1, kStdNames[k]);
@@ -859,6 +868,17 @@ void ScriptEngine::tick(Simulation& sim) {
 
 void ScriptEngine::callStd(Simulation& sim, StdFn fn, std::initializer_list<int64_t> args) {
     Impl& im = *impl_;
+    if (im.stdNative[size_t(fn)]) {
+        const auto arg = [&](size_t i) { return args.begin()[i]; };
+        switch (fn) {
+            case StdFn::Victory: if (sim.tick() % kVictoryPeriod == 0) sysVictoryRules(sim); break;
+            case StdFn::Waves: sysWaveRules(sim); break;
+            case StdFn::AutoBuild: autoBuild(sim, uint8_t(arg(0)), arg(1)); break;
+            case StdFn::Sell: sellStructure(sim, uint8_t(arg(0)), Entity::fromPacked(uint64_t(arg(1)))); break;
+            default: break;
+        }
+        return;
+    }
     const int ref = im.stdRefs[size_t(fn)];
     const uint32_t period = im.stdPeriod[size_t(fn)];
     if (ref == LUA_NOREF || period == 0 || (period > 1 && sim.tick() % period != 0)) return;

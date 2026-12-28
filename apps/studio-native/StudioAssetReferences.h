@@ -681,7 +681,7 @@ inline std::vector<editor::ProjectFileEdit> studioPlanGltfRepairs(const std::fil
             const auto slot=std::find_if(slots.begin(),slots.end(),[&](const auto& value){return value.key==key;});
             if(slot==slots.end()||slot->value!=demand.original)
                 throw std::runtime_error("Text resource changed during repair planning");
-            replacements.emplace(key,fs::path(path).extension()==".dae"?studioXmlResourceEscape(demand.desired):demand.desired);
+            replacements.emplace(key,fs::path(path).extension()==".dae"?fledge::xmlEscaped(demand.desired):demand.desired);
         }
         auto after=studioPatchResourceText(fs::path(path),before,slots,replacements);
         if(after.size()>StudioResourceEditBudget/2-afterBytes)throw std::runtime_error("Text resource repair budget exceeded");
@@ -759,7 +759,7 @@ inline std::string studioCanonicalGltfRepair(const std::string& path,const std::
         for(const auto& slot:slots){
             if(std::filesystem::path(path).extension()==".dae"){
                 const auto resolved=studioDaeResourcePath(path,slot.value);
-                if(!resolved.empty())normalized.emplace(slot.key,studioXmlResourceEscape(resolved));
+                if(!resolved.empty())normalized.emplace(slot.key,fledge::xmlEscaped(resolved));
             }else{
                 const auto& value=slot.value;
                 if(!value.empty()&&value.front()!='/'&&value.find_first_of(":\\")==std::string::npos)
