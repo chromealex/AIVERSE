@@ -71,10 +71,7 @@ def with_likely_loops(code):
 def with_inlined_values(code):
     """GCC inlines a function that is not marked only if it is tiny, and a vector or a matrix that a call gives back goes through
     memory. Marked as in C++, code with vectors takes about two thirds of the time. Clang does this without the mark."""
-    code, count = VALUES.subn(r"static inline \1", code)
-    if not count:
-        sys.exit("no functions with struct results found in the generated C: has the compiler changed?")
-    return code
+    return VALUES.sub(r"static inline \1", code)
 
 
 def stub_tools(folder):
@@ -135,6 +132,8 @@ def make(name, compiler, folder, made_by=""):
     wide, narrow = (with_inlined_values(with_likely_loops(without_local_paths((folder / file).read_text(encoding="utf-8"))))
                     for file in (f"{name}.c", f"{name}32.c"))
     code = portable(name, wide, narrow, made_by)
+    if name == "nemi_fdg" and "static inline S_" not in code:
+        sys.exit("no functions with struct results found in the generated C: has the compiler changed?")
     if name != "nemi_fdg":
         code = code.replace("tn_prog_files", f"{name}_files")  # the one global name that both libraries would have
     return {
