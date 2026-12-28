@@ -361,7 +361,8 @@ fn direction(m: mat4, v: vec3) -> vec3 {
 	return (m*vec4(v, 0.0)).xyz
 }
 
-fn _turn_of(x, y, z: vec3) -> vec4 {
+// The turn that brings the axes there.
+fn turn_of(x, y, z: vec3) -> vec4 {
 	let sum = x.x+y.y+z.z
 	if sum>0.0 {
 		let s = sqrt(sum+1.0)*2.0
@@ -387,7 +388,7 @@ fn put(n: Node, m: mat4) {
 	n.at = m[3].xyz
 	n.size = vec3(sqrt(dot(x, x)), sqrt(dot(y, y)), sqrt(dot(z, z)))
 	if dot(cross(x, y), z)<0.0 { n.size.x = -n.size.x }
-	n.turn = _turn_of(abs(n.size.x)>0.000000000001 ? x/n.size.x : vec3(1.0, 0.0, 0.0), abs(n.size.y)>0.000000000001 ? y/n.size.y : vec3(0.0, 1.0, 0.0),
+	n.turn = turn_of(abs(n.size.x)>0.000000000001 ? x/n.size.x : vec3(1.0, 0.0, 0.0), abs(n.size.y)>0.000000000001 ? y/n.size.y : vec3(0.0, 1.0, 0.0),
 		abs(n.size.z)>0.000000000001 ? z/n.size.z : vec3(0.0, 0.0, 1.0))
 }
 

@@ -2,6 +2,7 @@
 use model_3do
 use model_3ds
 use model_bsp
+use model_dae
 use model_draft
 use model_mdx
 use model_obj
@@ -11,7 +12,7 @@ use model_vox
 use model_vxl
 use model_w3d
 
-enum ModelFormat { Obj, Ply, Stl, Max3ds, Vox, Vxl, Mdx, Mdl, Ta3do, W3d, Bsp }
+enum ModelFormat { Obj, Ply, Stl, Max3ds, Vox, Vxl, Mdx, Mdl, Ta3do, W3d, Bsp, Dae }
 
 fn read(format: ModelFormat, file: str, host: model_draft.Host) -> model_draft.Draft! {
 	return match format {
@@ -25,6 +26,7 @@ fn read(format: ModelFormat, file: str, host: model_draft.Host) -> model_draft.D
 		Mdl => model_mdx.read_text(file, host)?
 		Ta3do => model_3do.read(file, host)?
 		Bsp => model_bsp.read(file, host)?
+		Dae => model_dae.read(file, host)?
 		W3d => model_w3d.read(file, host)?
 	}
 }

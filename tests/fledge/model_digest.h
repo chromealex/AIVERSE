@@ -51,7 +51,8 @@ inline void add(const std::string& s) {
     add(int64_t(s.size()));
     add(s.data(), s.size());
 }
-inline void add(float3 v) { add(v.x); add(v.y); add(v.z); }
+inline uint32_t* moving = &hash; // set to &loose where places of nodes and movements come from sines
+inline void add(float3 v, uint32_t& to = hash) { add(v.x, to); add(v.y, to); add(v.z, to); }
 inline void add(quat q) { add(q.x, loose); add(q.y, loose); add(q.z, loose); add(q.w, loose); }
 
 inline void add(const Model& m) {
@@ -77,9 +78,9 @@ inline void add(const Model& m) {
         add(int64_t(n.parent));
         add(int64_t(n.mesh));
         add(int64_t(n.skin));
-        add(n.t);
+        add(n.t, *moving);
         add(n.r);
-        add(n.s);
+        add(n.s, *moving);
     }
     for (const auto& t : m.materials) {
         add(t.name);
@@ -111,7 +112,7 @@ inline void add(const Model& m) {
         for (const auto& h : c.channels) {
             for (const int v : {h.node, int(h.path), int(h.interp), int(h.comps)}) add(int64_t(v));
             for (const float f : h.times) add(f);
-            for (const float f : h.values) add(f, h.path == AnimChannel::Rotation ? loose : hash);
+            for (const float f : h.values) add(f, h.path == AnimChannel::Rotation ? loose : *moving);
         }
     }
 }

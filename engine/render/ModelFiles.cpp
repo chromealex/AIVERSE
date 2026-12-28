@@ -255,6 +255,9 @@ std::unique_ptr<Model> loadObj(const std::string& path, const std::string& bytes
 std::unique_ptr<Model> load3do(const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings) {
     return load(ModelFormat_Ta3do, path, bytes, read, warnings);
 }
+std::unique_ptr<Model> loadDae(const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings) {
+    return load(ModelFormat_Dae, path, bytes, read, warnings);
+}
 std::unique_ptr<Model> loadBsp(const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings) {
     return load(ModelFormat_Bsp, path, bytes, read, warnings);
 }
