@@ -11,6 +11,7 @@
 #include "engine/render/shaders/generated/prisma_composite.h"
 #include "engine/render/shaders/generated/prisma_motion.h"
 #include "engine/render/shaders/generated/prisma_rays.h"
+#include "engine/render/shaders/generated/probe_filter.h"
 #include <glslang/Public/ResourceLimits.h>
 #include <glslang/Public/ShaderLang.h>
 #include <cstdio>
@@ -117,7 +118,7 @@ int main() {
     }
     require(model.find("#if defined(NEMI_REFLECTION_PROBES)") != std::string::npos, "GLSL probes only under the define");
     // Probe prefilter (six faces -> one atlas tile), fragment shader on every backend.
-    check("reflection probe prefilter", reflection_probe::kPrefilterVS, reflection_probe::kPrefilterFS);
+    check("reflection probe prefilter", probe_filter::kVertex, probe_filter::kFragment);
     check("PRISMA screenSpaceReflections", prisma_rays::reflections::kVertex, prisma_rays::reflections::kFragment);
     // PRISMA temporal resolve: jitter-aware history confidence.
     check("PRISMA temporalResolve", prisma_motion::temporal::kVertex, prisma_motion::temporal::kFragment);
