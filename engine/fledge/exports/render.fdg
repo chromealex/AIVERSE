@@ -23,7 +23,10 @@ use pose_search as motion
 use splat_aspl
 use splat_cloud
 use splat_files
+use splat_ground
+use splat_picture
 use splat_scan
+use splat_view
 use strata
 use strata_seams
 use subsurface
@@ -1136,4 +1139,86 @@ fn _splat_show(n, room: [f32], first: fn()) {
 // How many points are gone.
 @export(nemi_fdg_splat_edit) fn splat_edit(count, degree: int, places, sizes, turns, covers, colours, more: [f32], edit: splat_cloud.SplatEdit) -> int! {
 	return splat_cloud.edit(splat_cloud.of_lists(count, degree, false, places, sizes, turns, covers, colours, more), edit)?
+}
+
+// Scans as a camera sees them (engine/render/splat/SplatProject.h, SplatRender.h, SplatPreview.h).
+@export(nemi_fdg_splat_records) fn splat_records(degree: int, places, sizes, turns, covers, colours: [f32], order: [int], chunks: [splat_cloud.SplatChunk], out: [f32]) {
+	splat_view.records(splat_cloud.of_lists(len(covers), degree, false, places, sizes, turns, covers, colours, []), order, chunks, out)
+}
+
+@export(nemi_fdg_splat_ordered_more) fn splat_ordered_more(degree: int, more: [f32], order: [int], out: [f32]) {
+	splat_view.ordered_more(splat_cloud.of_lists(len(order), degree, false, [], [], [], [], [], more), order, out)
+}
+
+@export(nemi_fdg_splat_looking) fn splat_looking(look: splat_view.SplatLook, low, high: vec3) -> splat_view.SplatLook {
+	return splat_view.looking(look, low, high)
+}
+
+// `colours` is the same memory as `seen`. How many points show.
+@export(nemi_fdg_splat_project) fn splat_project(records, more: [f32], look: splat_view.SplatLook, seen: [f32], colours, pairs: [int]) -> int {
+	let keys: [int] = array(len(pairs)/2, 0)
+	let shown = splat_view.project(records, more, look, seen, colours, keys)
+	splat_view.sort(keys, pairs)
+	return shown
+}
+
+@export(nemi_fdg_splat_gather) fn splat_gather(seen, pairs, out: [int]) {
+	splat_picture.gather(seen, pairs, out)
+}
+
+// `colours` is the same memory as `points`.
+@export(nemi_fdg_splat_paint) fn splat_paint(points: [f32], colours: [int], count, wide, high: int, out: [f32]) {
+	splat_picture.paint(points, colours, count, wide, high, out)
+}
+
+@export(nemi_fdg_splat_depths) fn splat_depths(points: [f32], colours: [int], count, wide, high: int, cut: f32, out: [f32]) {
+	splat_picture.depths(points, colours, count, wide, high, cut, out)
+}
+
+// `seen_bits` and `ordered_bits` are the same memory as `seen` and `ordered`.
+@export(nemi_fdg_splat_preview) fn splat_preview(degree: int, smoothed: bool, places, sizes, turns, covers, colours, more: [f32], shot: splat_picture.SplatShot,
+	seen: [f32], seen_bits: [int], ordered: [f32], ordered_bits: [int], out: [u8]) -> int {
+	let c = splat_cloud.of_lists(len(covers), degree, smoothed, places, sizes, turns, covers, colours, more)
+	return splat_picture.preview(c, shot, splat_picture.Room { seen: seen, ordered: ordered, colours: seen_bits, ordered_colours: ordered_bits }, out)
+}
+
+// Solid ground and light of a scan (engine/render/splat/SplatProxy.h, SplatLight.h).
+@export(nemi_fdg_splat_sources) fn splat_sources(places, sizes, turns, covers, out: [f32]) {
+	splat_ground.sources(splat_cloud.of_lists(len(covers), 0, false, places, sizes, turns, covers, [], []), out)
+}
+
+@export(nemi_fdg_splat_grid) fn splat_grid(places: [f32], cell: f32, most: long) -> splat_ground.SplatGrid {
+	return splat_ground.grid(splat_cloud.of_lists(len(places)/3, 0, false, places, [], [], [], [], []), cell, most)
+}
+
+@export(nemi_fdg_splat_cells) fn splat_cells(sources: [f32], grid: splat_ground.SplatGrid, by, cover, up: f32, tops, counts: [int]) {
+	splat_ground.cells(sources, grid, by, cover, up, tops, counts)
+}
+
+@export(nemi_fdg_splat_settle) fn splat_settle(tops, counts: [int], least: long) {
+	splat_ground.settle(tops, counts, least)
+}
+
+@export(nemi_fdg_splat_mesh) fn splat_mesh(grid: splat_ground.SplatGrid, tops: [int]) -> [f32] {
+	return splat_ground.mesh(grid, tops)
+}
+
+@export(nemi_fdg_splat_corners) fn splat_corners(out: [int]) {
+	splat_ground.corners(out)
+}
+
+@export(nemi_fdg_splat_shades) fn splat_shades(colours, out: [f32]) {
+	splat_ground.colours(splat_cloud.of_lists(len(colours)/3, 0, false, [], [], [], [], colours, []), out)
+}
+
+@export(nemi_fdg_splat_light) fn splat_light(sources, shades: [f32], count: int, place: vec3, lanes: int, out: [f32]) {
+	splat_ground.light(sources, shades, count, place, lanes, out)
+}
+
+@export(nemi_fdg_splat_light_sum) fn splat_light_sum(lanes: [f32], count: int, out: [f32]) -> f32 {
+	return splat_ground.sum(lanes, count, out)
+}
+
+@export(nemi_fdg_splat_light_on) fn splat_light_on(numbers: [f32], side: vec3) -> vec3 {
+	return splat_ground.on(numbers, side)
 }
