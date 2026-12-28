@@ -142,10 +142,8 @@ fn _parts(out: [Token], code: [int], separator, from, to, language: int) {
 	for k in 0..len(code)+1 {
 		if k<len(code)&&code[k]!=separator { continue }
 		if k>begin {
-			let t = _token(Say, from, to)
-			t.code = code[begin..k]
-			t.language = language
-			push(out, t)
+			let part = k-begin==len(code) ? code : code[begin..k]
+			push(out, Token { kind: Say, code: part, from, to, value: 0.0, mark: 0, language })
 		}
 		begin = k+1
 	}
@@ -242,12 +240,7 @@ fn _word(l: Line, t: Token, stressed: int) -> int {
 	var last = stressed
 	for c in t.code {
 		if c=='+' { continue }
-		let bytes: [u8] = []
-		words.put(bytes, c)
-		for b in bytes {
-			l.letters[l.made] = b
-			l.made++
-		}
+		l.made += words.put_at(l.letters, l.made, c)
 	}
 	let begin = l.time
 	for p in parts {
