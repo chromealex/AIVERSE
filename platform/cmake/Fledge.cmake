@@ -72,6 +72,16 @@ target_compile_features(nemi_editor_fledge PUBLIC cxx_std_20)
 target_link_libraries(nemi_editor_fledge PUBLIC Threads::Threads)
 nemi_fledge_add_c(nemi_editor_fledge nemi_editor_fdg ${NEMI_FLEDGE_ROOT}/apps/editor/fledge/generated/nemi_editor_fdg.c)
 
+# Graphics backends (engine/gfx/fledge): only for programs with that backend, which add its C++ side themselves. The Vulkan of
+# Fledge has no 32-bit form.
+function(nemi_fledge_add_gfx target)
+    target_include_directories(${target} PUBLIC ${NEMI_FLEDGE_ROOT})
+    target_link_libraries(${target} PUBLIC Threads::Threads)
+    if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+        nemi_fledge_add_c(${target} nemi_gfx_fdg ${NEMI_FLEDGE_ROOT}/engine/gfx/fledge/generated/nemi_gfx_fdg.c)
+    endif()
+endfunction()
+
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_mesh_reduce_tests tests/fledge/mesh_reduce.cpp)
     target_link_libraries(nemi_mesh_reduce_tests PRIVATE nemi_fledge)

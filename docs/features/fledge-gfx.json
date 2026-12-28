@@ -5,19 +5,59 @@
   "changed_paths": [
     "CMakeLists.txt",
     "docs/agent-handoffs/fledge-gfx-shader-text.md",
+    "docs/agent-handoffs/fledge-gfx-vulkan.md",
     "docs/agents/feature-policy.json",
     "docs/features/fledge-gfx.json",
     "docs/features/webgpu-web.json",
     "docs/fledge/gfx.md",
+    "docs/vulkan.md",
     "docs/webgpu.md",
     "engine/fledge/GlslText.cpp",
     "engine/fledge/exports/gfx.fdg",
     "engine/fledge/generated/nemi_fdg.c",
     "engine/fledge/generated/nemi_fdg.h",
     "engine/fledge/glsl_text.fdg",
+    "engine/gfx/fledge/VulkanDevice.cpp",
+    "engine/gfx/fledge/fledge.lock",
+    "engine/gfx/fledge/fledge.toml",
+    "engine/gfx/fledge/generated/VERSION",
+    "engine/gfx/fledge/generated/nemi_gfx_fdg.c",
+    "engine/gfx/fledge/generated/nemi_gfx_fdg.h",
+    "engine/gfx/fledge/nemi_gfx_fdg.fdg",
+    "engine/gfx/fledge/vulkan/buffers.fdg",
+    "engine/gfx/fledge/vulkan/calls.fdg",
+    "engine/gfx/fledge/vulkan/compute.fdg",
+    "engine/gfx/fledge/vulkan/draw.fdg",
+    "engine/gfx/fledge/vulkan/frame.fdg",
+    "engine/gfx/fledge/vulkan/memory.fdg",
+    "engine/gfx/fledge/vulkan/open.fdg",
+    "engine/gfx/fledge/vulkan/rays.fdg",
+    "engine/gfx/fledge/vulkan/reads.fdg",
+    "engine/gfx/fledge/vulkan/state.fdg",
+    "engine/gfx/fledge/vulkan/swapchain.fdg",
+    "engine/gfx/fledge/vulkan/textures.fdg",
+    "engine/gfx/fledge/vulkan/timing.fdg",
+    "engine/gfx/vulkan/GfxVulkan.cpp",
+    "engine/gfx/vulkan/VkApi.cpp",
+    "engine/gfx/vulkan/VkApi.h",
+    "engine/gfx/vulkan/VkCompute.cpp",
+    "engine/gfx/vulkan/VkDevice.h",
+    "engine/gfx/vulkan/VkDraw.cpp",
     "engine/gfx/vulkan/VkGlslText.cpp",
+    "engine/gfx/vulkan/VkRayTracing.cpp",
+    "engine/gfx/vulkan/VkResources.cpp",
+    "engine/gfx/vulkan/VkScopeTiming.h",
+    "engine/gfx/vulkan/VkSurface.cpp",
+    "engine/gfx/vulkan/VkSurface.h",
+    "engine/gfx/vulkan/VkTextureTable.cpp",
+    "platform/cmake/Fledge.cmake",
     "platform/cmake/fledge/gfx.cmake",
+    "tests/compute/game_orca_gpu_vulkan.cpp",
+    "tests/fledge/gfx_vulkan.cpp",
     "tests/fledge/glsl_text.cpp",
+    "tests/render/vulkan_cached_readback.cpp",
+    "tests/render/vulkan_scope_timing.cpp",
+    "third_party/vulkan/README.md",
     "tools/fledge/generate.py"
   ],
   "traits": {
@@ -29,7 +69,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Shader text for Vulkan and WebGPU in Fledge (engine/fledge/glsl_text.fdg) behind VkGlslText.h. The backends themselves are open.",
+      "note": "Shader text (engine/fledge/glsl_text.fdg) and the whole Vulkan device (engine/gfx/fledge/vulkan) in Fledge. The other backends, texture streaming and engine/compute are open.",
       "evidence": []
     },
     "architecture": {
@@ -74,22 +114,22 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Milliseconds before and now in docs/fledge/gfx.md.",
+      "note": "Before and now in docs/fledge/gfx.md: milliseconds for the text, instructions and nanoseconds per call for Vulkan.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Linux x64 only. MSVC, macOS, iOS, Android and WebAssembly are open.",
+      "note": "Linux x64 on lavapipe only. MSVC, macOS (MoltenVK), Android and real GPUs are open; 32-bit Android takes OpenGL ES.",
       "evidence": []
     },
     "dependencies": {
       "status": "not_run",
-      "note": "None added.",
+      "note": "Module vk of Fledge in place of the loader in C++; nothing added.",
       "evidence": []
     },
     "headless": {
       "status": "not_run",
-      "note": "The tests need no window.",
+      "note": "The tests need no window; swapchains were not run.",
       "evidence": []
     },
     "examples": {
@@ -99,12 +139,12 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "tests/fledge/glsl_text.cpp holds the result of the C++ before for 20000 texts; tests/webgpu/glsl_text_test.cpp.",
+      "note": "tests/fledge/glsl_text.cpp, tests/webgpu/glsl_text_test.cpp, tests/fledge/gfx_vulkan.cpp, tests in the .fdg files, and the ctests with vulkan in their names.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "docs/agent-handoffs/fledge-gfx-shader-text.md",
+      "note": "docs/agent-handoffs/fledge-gfx-shader-text.md, fledge-gfx-vulkan.md",
       "evidence": []
     },
     "documentation": {

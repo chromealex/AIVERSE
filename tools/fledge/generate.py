@@ -11,6 +11,7 @@ of the compiler that made the files; another one may write other C, so --check a
 """
 import argparse
 import difflib
+import itertools
 import json
 import os
 import re
@@ -24,7 +25,9 @@ ROOT = Path(__file__).resolve().parents[2]
 LIBRARIES = {
     "nemi_fdg": ROOT / "engine/fledge",
     "nemi_editor_fdg": ROOT / "apps/editor/fledge",
+    "nemi_gfx_fdg": ROOT / "engine/gfx/fledge",
 }
+ONLY_64_BITS = {"nemi_gfx_fdg"}  # Vulkan of Fledge's std: its handles are pointers, which are too small on 32 bits
 LAYOUT = re.compile(r'^_Static_assert\((.*), "layout"\);$', re.M)
 QUICK = re.compile(r"^(\s*)if \((.*\btn_fits\(.*)\) \{$", re.M)
 FILES = re.compile(r'(const char tn_prog_files\[\] = \{)([ 0-9,]*)(\};)')
@@ -111,18 +114,26 @@ def portable(name, wide, narrow):
     return "\n".join(out) + "\n"
 
 
+def wide_only(name, code):
+    return (f"// Made by tools/fledge/generate.py from {LIBRARIES[name].relative_to(ROOT).as_posix()}. Do not edit.\n"
+            f"#if __SIZEOF_POINTER__ == 8\n{code}#endif\n")
+
+
 def make(name, compiler, folder):
     source = LIBRARIES[name]
     fledge(source, compiler, "fetch", "--locked")
     tools = stub_tools(folder)
-    fledge(source, compiler, "build", "--target", "wasm32-browser", "--lib", "static", f"{name}.fdg",
-           "-o", folder / f"lib{name}32.a", "--emit-c", folder / f"{name}32.c", WASI_SDK_PATH=tools)
+    if name not in ONLY_64_BITS:
+        fledge(source, compiler, "build", "--target", "wasm32-browser", "--lib", "static", f"{name}.fdg",
+               "-o", folder / f"lib{name}32.a", "--emit-c", folder / f"{name}32.c", WASI_SDK_PATH=tools)
     fledge(source, compiler, "build", "--release", "--lib", "static", f"{name}.fdg",
            "-o", folder / f"lib{name}.a", "--emit-c", folder / f"{name}.c", PATH=f"{tools / 'bin'}{os.pathsep}{os.environ['PATH']}")
     version = subprocess.run([compiler, "--version"], capture_output=True, text=True, check=True).stdout
-    wide, narrow = (with_likely_loops(without_local_paths((folder / file).read_text(encoding="utf-8")))
-                    for file in (f"{name}.c", f"{name}32.c"))
-    code = portable(name, wide, narrow)
+    if name in ONLY_64_BITS:
+        code = wide_only(name, without_local_paths((folder / f"{name}.c").read_text(encoding="utf-8")))
+    else:
+        code = portable(name, *(with_likely_loops(without_local_paths((folder / file).read_text(encoding="utf-8")))
+                                for file in (f"{name}.c", f"{name}32.c")))
     if name != "nemi_fdg":
         code = code.replace("tn_prog_files", f"{name}_files")  # the one global name that both libraries would have
     return {
@@ -133,16 +144,17 @@ def make(name, compiler, folder):
 
 
 def same_types():
-    """C++ of the editor includes the headers of both libraries, so a type may not have the same name in both."""
+    """C++ of the editor includes the headers of several libraries, so a type may not have the same name in two."""
     names = [set(re.findall(r"^typedef struct (\w+) ", (folder / f"generated/{name}.h").read_text(encoding="utf-8"), re.M))
              for name, folder in LIBRARIES.items()]
-    if both := (names[0] & names[1]) - {"vec2", "vec3", "vec4"}:
-        sys.exit(f"both libraries export a type with this name: {', '.join(sorted(both))}; rename one")
+    for one, other in itertools.combinations(names, 2):
+        if both := (one & other) - {"vec2", "vec3", "vec4"}:
+            sys.exit(f"two libraries export a type with this name: {', '.join(sorted(both))}; rename one")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("library", nargs="*", metavar="library", help=f"{' or '.join(LIBRARIES)}; without a name both")
+    parser.add_argument("library", nargs="*", metavar="library", help=f"{' or '.join(LIBRARIES)}; without a name all")
     parser.add_argument("--check", action="store_true")
     options = parser.parse_args()
     for name in options.library:

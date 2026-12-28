@@ -110,7 +110,7 @@ from launch scripts. GPU timing remains available independently.
 When the device has `VK_KHR_acceleration_structure`, `VK_KHR_ray_query`, `VK_KHR_deferred_host_operations`,
 `VK_KHR_buffer_device_address`, `VK_EXT_descriptor_indexing`, `VK_KHR_spirv_1_4` and
 `VK_KHR_shader_float_controls` with the `rayQuery`, `accelerationStructure` and `bufferDeviceAddress` features,
-the backend enables them (`engine/gfx/vulkan/VkRayTracing.cpp`) and reports `DeviceInfo::rayTracing`
+the backend enables them (`engine/gfx/fledge/vulkan/rays.fdg`) and reports `DeviceInfo::rayTracing`
 (`rayTracingHardware` = not a CPU device; lavapipe is software). Only then do geometry buffers carry
 `SHADER_DEVICE_ADDRESS | ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY` usage and buffer memory
 `VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT`; devices without ray tracing are unchanged. `NEMI_VK_RAYTRACING=0`
