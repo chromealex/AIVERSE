@@ -6,7 +6,7 @@
 // checks it again for the whole tree.
 use decimate
 use encoding
-use math
+use spatial/curve
 
 struct StrataOptions {
 	points: int // the most of a leaf, 3 to 255
@@ -82,19 +82,6 @@ fn _size(b: Box) -> f32 {
 	return f32(sqrt(x*x+y*y+z*z))
 }
 
-// The order of places along a curve that keeps neighbours close (Morton): the 21 bits of x with two free ones after each.
-fn spread(v: int) -> long {
-	var x = long(v)&0x1fffff
-	x = (x|x<<32)&0x1f00000000ffff
-	x = (x|x<<16)&0x1f0000ff0000ff
-	x = (x|x<<8)&0x100f00f00f00f00f
-	x = (x|x<<4)&0x10c30c30c30c30c3
-	x = (x|x<<2)&0x1249249249249249
-	return x
-}
-
-fn _curve(x, y, z: int) -> long { return spread(x)|spread(y)<<1|spread(z)<<2 }
-
 fn _part(x, low, high: f32) -> int {
 	let size = high-low
 	return size>0.0 ? int(min(max((x-low)/size, 0.0), 1.0)*2097151.0) : 0
@@ -121,7 +108,7 @@ fn _triangle_order(m: Mesh) -> [int] {
 		let x = _part((a.x+b.x+c.x)/third, all.low.x, all.high.x)
 		let y = _part((a.y+b.y+c.y)/third, all.low.y, all.high.y)
 		let z = _part((a.z+b.z+c.z)/third, all.low.z, all.high.z)
-		keys[t] = _curve(x, y, z)
+		keys[t] = curve.morton3(x, y, z)
 	}
 	let order = range(0, n)
 	sort_by(order, t => keys[t])
@@ -385,7 +372,7 @@ fn _by_place(w: _Work, ids: [int]) {
 		let x = _part_10(b.low.x, b.high.x, all.low.x, all.high.x)
 		let y = _part_10(b.low.y, b.high.y, all.low.y, all.high.y)
 		let z = _part_10(b.low.z, b.high.z, all.low.z, all.high.z)
-		keys[id] = _curve(x, y, z)
+		keys[id] = curve.morton3(x, y, z)
 	}
 	sort_by(ids, id => keys[id])
 }

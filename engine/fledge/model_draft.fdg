@@ -2,6 +2,7 @@
 // to the engine, which keeps it as render::Model. Here are also the calculations that several readers share.
 use encoding
 use math
+use subsurface
 use texture_pack
 
 // The 60 bytes of render::ModelVertex.
@@ -119,6 +120,7 @@ struct Material {
 	through: f32 // the part of the light that goes through
 	eye: Eye?
 	mix: Mix?
+	scatter: subsurface.Block? // light inside of it
 }
 
 enum Path { Place, Turn, Size, Bend } // render::AnimChannel::Path
@@ -195,7 +197,7 @@ struct Host {
 	embedded: fn(int, str, str) // a file of a picture in the model, for `texture`: a number, its name and its bytes
 	texture: fn(Texture) -> int // the number of the picture, or -1
 	alias: fn(str, int) // another name of a picture
-	dress: fn(int, Material, bool, str, [int]) -> int // see model_gltf.fdg
+	dress: fn(int, Material, str, [int]) -> int // see model_gltf.fdg
 	draw: fn(str, int, bool, str) -> int // a new picture: its name, its width, whether it repeats, its pixels
 }
 
@@ -223,7 +225,7 @@ fn mesh(name: str) -> Mesh {
 fn material(name: str) -> Material {
 	return Material { name: name, colour: vec4(1.0), metal: 0.0, rough: 0.8, glow: vec3(0.0), glow_strength: 1.0, team: Team.None, alpha: Alpha.Opaque, cutoff: 0.5, both_sides: false, unlit: false, shadow: true, vertex_colours: true,
 		picture: -1, normals: -1, glow_picture: -1, metal_picture: -1, occlusion_picture: -1, team_picture: -1, uv_at: vec2(0.0), uv_size: vec2(1.0), uv_turn: 0.0, bumps: 1.0, occlusion: 1.0, shadow_spread: 0.0, through: 0.0,
-		eye: none, mix: none }
+		eye: none, mix: none, scatter: none }
 }
 
 // The part of what came after `first_index` and `first_vertex`.
@@ -776,7 +778,7 @@ fn number(t: Text) -> bool {
 fn no_host(path: str) -> Host {
 	return Host { path: path, warn: s => _nothing(s), picture: (s, only) => -1, exact: (path, name) => -1, has: s => false, text: () => "", decode: (name, repeats) => -1, width: i => 0,
 		pixels: i => "", paint: (i, pixels) => _nothing(pixels), embedded: (i, name, bytes) => _nothing(bytes), texture: t => -1, alias: (name, i) => _nothing(name),
-		dress: (i, m, last, document, pictures) => m.normals, draw: (name, width, repeats, pixels) => -1 }
+		dress: (i, m, document, pictures) => m.normals, draw: (name, width, repeats, pixels) => -1 }
 }
 
 fn _nothing(s: str) {}

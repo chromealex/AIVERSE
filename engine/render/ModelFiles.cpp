@@ -4,6 +4,7 @@
 #include "BspVisibility.h"
 #include "GltfDress.h"
 #include "ModelInterchange.h"
+#include "Subsurface.h"
 #include "engine/core/WorkerPool.h"
 #include "engine/fledge/Call.h"
 #include <algorithm>
@@ -152,14 +153,13 @@ struct Taker {
     // What GltfDress.cpp adds to a material before it is given.
     std::optional<Json> document{};
     std::map<int, Material> dressed{};
-    int dress(int number, const DraftMaterial& from, const fl_str& name, bool details, const fl_str& json, std::string_view textures) {
+    int dress(int number, const DraftMaterial& from, const fl_str& name, const fl_str& json, std::string_view textures) {
         if (!document) document = Json::parse(text(json));
         std::vector<int> images(textures.size() / sizeof(int));
         if (!images.empty()) std::memcpy(images.data(), textures.data(), textures.size());
         Material out = made(from, name);
-        if (const auto before = dressed.find(number); before != dressed.end()) out.subsurface = before->second.subsurface;
         once = true;
-        dressGltf(m, *document, size_t(number), images, out, details, [&](const std::string& what) { warn(what); });
+        dressGltf(m, *document, size_t(number), images, out, [&](const std::string& what) { warn(what); });
         const int normals = out.normalTex;
         dressed.insert_or_assign(number, std::move(out));
         return normals;
@@ -182,7 +182,6 @@ struct Taker {
         Material out = made(from, name);
         if (const auto more = dressed.find(int(m.materials.size())); more != dressed.end()) {
             const Material& d = more->second;
-            out.subsurface = d.subsurface;
             out.macro = d.macro;
             out.macroDerivedHeightTex = d.macroDerivedHeightTex;
             out.macroSurfaceRay = d.macroSurfaceRay;
@@ -298,6 +297,7 @@ struct Taker {
             fill(p.morphDeltas, after(4));
             break;
         }
+        case More_Scatter: m.materials.back().subsurface = subsurfaceFrom(bytes); break;
         }
     }
     std::shared_ptr<BspVisibility> seen{};
@@ -356,8 +356,8 @@ std::unique_ptr<Model> load(ModelFormat format, const std::string& path, const s
             }>(taker),
             function<[](Taker& t, DraftTexture p, fl_str at, fl_str s, fl_str suffix) { return int32_t(t.texture(p, text(at), text(s), text(suffix))); }>(taker),
             function<[](Taker& t, fl_str s, int32_t picture) { t.m.imageAliases.emplace(text(s), picture); }>(taker),
-            function<[](Taker& t, int32_t i, DraftMaterial m, fl_str s, bool details, fl_str json, fl_str pictures) {
-                return int32_t(t.dress(i, m, s, details, json, text(pictures)));
+            function<[](Taker& t, int32_t i, DraftMaterial m, fl_str s, fl_str json, fl_str pictures) {
+                return int32_t(t.dress(i, m, s, json, text(pictures)));
             }>(taker),
             function<[](Taker& t, int32_t i) { t.m.indices.push_back(uint32_t(i)); }>(taker),
             function<[](Taker& t, fl_str s) { t.m.meshes.emplace_back().name = text(s); }>(taker),

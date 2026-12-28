@@ -13,6 +13,13 @@ Code: `render`, `gfx`, `fx`, `view`, `ui`, `compute` and what is left of the sha
 | glTF 2.0, .gltf and .glb | `model_gltf.fdg`, `gltf_data.fdg` (buffers, accessors), `gltf_looks.fdg` (pictures, materials), `gltf_shape.fdg`, `gltf_scene.fdg` | `engine/render/ModelGltf.cpp` |
 | Pictures drawn from a description, their noise and cells | `texture_gen.fdg` | the code in `engine/render/TextureGen.cpp` |
 | The relief of a surface from its map of normals | `macro_relief.fdg` | the code in `engine/render/MacroNormal.cpp` |
+| What a material says about MACRO: presets, reading, limits | `macro_profile.fdg` | `MacroMaterial.h`, `MacroMaterialAuthoring.h`, `MacroMaterialBlock.h` |
+| Which grains of MACRO a view draws | `macro_plan.fdg` | the code in `engine/render/Macro.cpp` |
+| Relief and grains of MACRO | `macro_surface.fdg` | the code in `engine/render/MacroSurface.cpp` |
+| Colours of MACRO grains | `macro_look.fdg` | the code in `engine/render/MacroAppearance.cpp` |
+| Points on a MACRO grain | `macro_points.fdg` | the code in `engine/render/MacroVirtualPoints.cpp` |
+| MACRO on a picture of the screen | `macro_screen.fdg` | the code in `engine/render/MacroScreen.cpp` |
+| Light inside of materials: presets, reading, rows for the shader | `subsurface.fdg` | the code in `engine/render/Subsurface.h` |
 | Clusters and levels of detail of STRATA and the check of their edges | `strata.fdg` | the code in `engine/render/StrataBuilder.cpp`, `StrataSeamTopology.cpp` |
 | Borders between the parts of a model, for STRATA | `strata_seams.fdg` | the code in `engine/render/StrataSourceSeams.cpp` |
 
@@ -48,6 +55,34 @@ wood 181 / 206, hexagons 88 / 89. `engine/render/shaders/texture_patterns.fdg` i
 `engine/render/MacroNormal.h` declares the functions. 512 x 512 normals, 767 rounds: 1.4 / 2.8 seconds; it runs at import only. One sample of a
 relief: 65 / 120 ns. `GPU-TWIN: exempt`: each round needs sums over the whole tile in a fixed order, and the result is a part of the asset.
 
+## Numbers of materials
+
+`engine/render/Subsurface.cpp` and `MacroProfile.cpp` call them; both are in the library `nemi_materials`, also for programs without models. The
+presets of light inside are in `engine/assets/materials/subsurface-presets.json`; `tools/render/gen_subsurface_presets.py` makes
+`subsurface_presets.fdg` of them. What stays in `MacroMaterialBlock.h` are the data and small functions that headers of shaders use.
+
+glTF reads light inside with the same code. A number of JSON above 1.8e308 is a fault of the text. In a glTF a seed of a grain above 2^53 needs
+quotes, else it loses digits; elsewhere it does not.
+
+Nanoseconds before and now: rows for the shader 31 / 188, a check of a MACRO profile below 1 / 57, a grain 43 / 109. Microseconds: to read a
+profile 1.5 / 2.5, a preset of light inside 2 / 14. A plan of 256 patches, 1365 nodes: 0.07 / 0.10 ms.
+`GPU-TWIN: exempt`: reading and checks at load time. The shaders of MACRO find grains per pixel (`macro_analytic`); the plan is their
+reference on the CPU.
+
+## What Fledge has ready
+
+Look into `packages/` and `spec/modules/` of Fledge before each new part. General algorithms are used from there and extended there by a pull
+request; the engine keeps no copy (owner, 2026-12-28). In use: `decimate`, `zstd`, `json`, `encoding`, `math`, `sort_by`, `collections`,
+`noise/picture` (texture generator), `noise/lattice` (MACRO), `spatial/curve` (STRATA). The last three are pinned to the commit of
+chromealex/fledge pull request 76 until it is merged. Waiting for the next compiler: `url.decode_loose` (names in glTF), `unicode.from_utf16`
+(XML), `random.mix`.
+For the next parts: `image` in place of stb, `inflate`, `simd`, `glyphs`, `vk`, `webgl`, `webgpu`, `com` with `fledge bind` for Direct3D 12, `objc` for Metal.
+
+## MACRO in detail
+
+Before and now: 64 x 64 grains 0.98 / 0.65 ms, 64 x 64 cells 2.09 / 1.50 ms, a colour 743 / 772 ns, the colour of a grain 1556 / 1538 ns, the
+points of a grain 27.1 / 19.8 ms, a point of a picture 228 / 464 ns (three calls into the library, which are most of it).
+
 ## STRATA
 
 `strata.fdg` builds the whole tree in one call; `engine/render/StrataBuilder.h` and `StrataSeamTopology.h` declare it. A mesh with both a triangle
@@ -61,8 +96,7 @@ every level. A model of 1.26 million triangles in four parts, milliseconds befor
 
 ## Models
 
-`engine/render/GltfDress.cpp` keeps what materials of glTF say about light inside of things and about MACRO, until `Subsurface.h` and
-`MacroMaterial.h` are in Fledge. `engine/render/Xml.h` stays until the headers of Studio that read XML use `xml.fdg`.
+`engine/render/GltfDress.cpp` keeps what makes pictures for MACRO of a glTF (`MacroNormalBake.h`, `MacroSurfaceGraph.h`), until these are in Fledge. `engine/render/Xml.h` stays until the headers of Studio that read XML use `xml.fdg`.
 
 A reader makes a `Draft` of vertices, triangles, meshes, nodes, materials and movements. `exports/render.fdg` gives it to
 `engine/render/ModelFiles.cpp` piece by piece, which makes a `Model` of it until `Model` itself is in Fledge. A reader asks for pictures and

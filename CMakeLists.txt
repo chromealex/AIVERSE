@@ -1642,6 +1642,10 @@ if(NOT MSVC)
     target_compile_options(nemi_imgui PRIVATE -w)
 endif()
 
+# Numbers of materials: light inside (docs/subsurface.md) and MACRO, also for programs that read no models.
+add_library(nemi_materials STATIC engine/render/Subsurface.cpp engine/render/MacroProfile.cpp)
+target_link_libraries(nemi_materials PUBLIC nemi_engine PRIVATE nemi_fledge)
+
 # Models (models agent): glTF / OBJ / procedural models, PBR materials, skeletal and procedural
 # animation. CPU side only (no platform code), so tests and tools can load models too.
 add_library(nemi_models STATIC
@@ -1690,7 +1694,7 @@ else()
     target_compile_definitions(nemi_models PRIVATE NEMI_NO_FBX=1)
 endif()
 # nemi_fledge reads KTX2, DDS and BLP (TextureCodec.h) and models (ModelFiles.cpp)
-target_link_libraries(nemi_models PUBLIC nemi_engine nemi_pack PRIVATE nemi_fledge)   # nemi_pack: protected-build wipe after upload
+target_link_libraries(nemi_models PUBLIC nemi_engine nemi_pack nemi_materials PRIVATE nemi_fledge)   # nemi_pack: protected-build wipe after upload
 
 # Gaussian splat scenes (docs/splats.md): scan importers including glTF and the
 # SplatCloud data model. Presentation only; no dependency on nemi_models or ECS.
@@ -1734,7 +1738,7 @@ add_library(nemi_macro STATIC engine/render/Macro.cpp engine/render/MacroNormal.
 add_library(NEMI::macro ALIAS nemi_macro)
 target_include_directories(nemi_macro PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(nemi_macro PUBLIC cxx_std_20)
-target_link_libraries(nemi_macro PUBLIC nemi_fledge)
+target_link_libraries(nemi_macro PUBLIC nemi_materials nemi_fledge)
 # The glTF CPU importer may bake a normal-derived relief chart before upload.
 # The portable MACRO library has no dependency on nemi_models.
 target_link_libraries(nemi_models PRIVATE nemi_macro)
@@ -2766,13 +2770,13 @@ if(NEMI_VULKAN)
         set_tests_properties(rt_shader_compile PROPERTIES LABELS "Render")
         # Bindless texture tables (RT materials): descriptor indexing on the real driver, skip without one.
         add_executable(nemi_vulkan_texture_table_test tests/render/vulkan_texture_table.cpp engine/render/RtMaterials.cpp)
-        target_link_libraries(nemi_vulkan_texture_table_test PRIVATE nemi_gfx_vulkan nemi_engine)   # Json: subsurface presets
+        target_link_libraries(nemi_vulkan_texture_table_test PRIVATE nemi_gfx_vulkan nemi_materials)
         add_test(NAME vulkan_texture_table COMMAND nemi_vulkan_texture_table_test)
         set_tests_properties(vulkan_texture_table PROPERTIES LABELS "Render;RT")
         # RT material/instance tables (CPU) and surface G-buffer / RT hit shader compile (vendored glslang).
         add_executable(nemi_rt_material_tables_test tests/render/rt_material_tables.cpp engine/render/RtMaterials.cpp)
         target_include_directories(nemi_rt_material_tables_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-        target_link_libraries(nemi_rt_material_tables_test PRIVATE nemi_engine)   # Json: subsurface presets (Subsurface.h)
+        target_link_libraries(nemi_rt_material_tables_test PRIVATE nemi_materials)
         add_test(NAME rt_material_tables COMMAND nemi_rt_material_tables_test)
         add_executable(nemi_rt_gbuffer_shader_compile_test tests/render/rt_gbuffer_shader_compile.cpp)
         target_link_libraries(nemi_rt_gbuffer_shader_compile_test PRIVATE nemi_gfx_vulkan nemi_glslang)

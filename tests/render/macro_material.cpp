@@ -1360,8 +1360,6 @@ int main(){
         auto kind=static_cast<MicrostructurePreset>(i);
         auto preset=microstructurePreset(kind);
         NEMI_TEST_CHECK(validMaterialProfile(preset));
-        MicrostructurePreset parsed{};
-        NEMI_TEST_CHECK(parseMicrostructurePreset(microstructurePresetName(kind),parsed)&&parsed==kind);
         if(preset.mode==MaterialMode::Granular)
             NEMI_TEST_CHECK(analyticSurfaceEnabled(preset));
     }

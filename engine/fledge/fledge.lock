@@ -7,11 +7,12 @@ unwrap = { spec = "git+https://github.com/chromealex/fledge dir:packages/unwrap@
 glyphs = { spec = "git+https://github.com/chromealex/fledge dir:packages/glyphs@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "glyphs" }
 geometry = { spec = "git+https://github.com/chromealex/fledge dir:packages/geometry@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "geometry" }
 grid = { spec = "git+https://github.com/chromealex/fledge dir:packages/grid@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "grid" }
-noise = { spec = "git+https://github.com/chromealex/fledge dir:packages/noise@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "noise" }
+noise = { spec = "git+https://github.com/chromealex/fledge dir:packages/noise@ref:f4d85ddcd646ef65d72c9fd6e9d7743669e08c84", id = "noise" }
 bignum = { spec = "git+https://github.com/chromealex/fledge dir:packages/bignum@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "bignum" }
 graphs = { spec = "git+https://github.com/chromealex/fledge dir:packages/graphs@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "graphs" }
 zstd = { spec = "git+https://github.com/chromealex/fledge dir:packages/zstd@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "zstd" }
 navigation = { spec = "git+https://github.com/chromealex/fledge dir:packages/navigation@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "navigation" }
+spatial = { spec = "git+https://github.com/chromealex/fledge dir:packages/spatial@ref:f4d85ddcd646ef65d72c9fd6e9d7743669e08c84", id = "spatial" }
 
 [[package]]
 id = "decimate"
@@ -58,8 +59,8 @@ id = "noise"
 name = "noise"
 source = "git+https://github.com/chromealex/fledge"
 path = "packages/noise"
-rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f"
-hash = "sha256-5cafcd1a60474f1ced5938031b6acc37a94c8537f639054581be3173efc7d13a"
+rev = "f4d85ddcd646ef65d72c9fd6e9d7743669e08c84"
+hash = "sha256-caebaa3d2d2798b590d39cee14980b46e1b1afa99baa914233328054b6356cc4"
 
 [[package]]
 id = "bignum"
@@ -92,3 +93,11 @@ source = "git+https://github.com/chromealex/fledge"
 path = "packages/navigation"
 rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f"
 hash = "sha256-25c8abadb34ac605216a0deebf538b47f973c910427932f471be90ff3d981d00"
+
+[[package]]
+id = "spatial"
+name = "spatial"
+source = "git+https://github.com/chromealex/fledge"
+path = "packages/spatial"
+rev = "f4d85ddcd646ef65d72c9fd6e9d7743669e08c84"
+hash = "sha256-3845e2eb2443959ec2582ee9c074a3678f614d3dbf3c0593fa5dc1f2b3ee7e8a"
