@@ -27,6 +27,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Controllers: layers of states, ways between them, mixes of clips | `controller_settings.fdg`, `controller.fdg` | the code in `engine/render/AnimationController.cpp` |
 | Graphs of poses: their settings, clocks of clips, what clips tell, transitions, mixes | `graph_settings.fdg`, `graph.fdg`, `pose.fdg` | the reader and the calculations in `engine/render/AnimationGraph.cpp` |
 | Scans made of soft points: PLY, .splat, .spz, .aspl, glTF; writing .aspl; the order and the chunks for the shader; cutting and turning a scan | `ply.fdg`, `splat_files.fdg`, `splat_aspl.fdg`, `splat_gltf.fdg`, `splat_cloud.fdg`, `splat_scan.fdg` | `SplatSpz.cpp`, `SplatAspl.cpp`, `SplatGltf.cpp` and the code in `SplatImport.cpp`, `SplatChunks.h`, `SplatConvert.h` of `engine/render/splat` |
+| Scans as a camera sees them, the picture of a scan for Studio, its solid ground and its light | `splat_view.fdg`, `splat_picture.fdg`, `splat_ground.fdg` | the code in `SplatProject.h`, `SplatRender.h`, `SplatPreview.h`, `SplatProxy.h`, `SplatLight.h` |
 | Borders between the parts of a model, for STRATA | `strata_seams.fdg` | the code in `engine/render/StrataSourceSeams.cpp` |
 
 ## Textures
@@ -159,7 +160,12 @@ Different from the C++ before: a wrong checksum in the gzip of a `.spz` is an er
 Milliseconds before and now, 100 000 points (glTF 20 000): PLY 66 / 40, PLY as text 112 / 14, `.aspl` 10.9 / 10.6, writing it 113 / 82, the order
 42.8 / 10.4, `.spz` 4 25.8 / 26.8. Slower: `.splat` 3.1 / 4.4, glTF with uneven nodes 18.9 / 23.6, `.spz` 3 of random numbers 14.2 / 20.5 (one with numbers
 like those of a real scan 58 / 54). The std reads a number byte by byte; with the faster `encoding` of the next Fledge these are 3.9, 22 and 19.6.
-`GPU-TWIN: exempt`: files are read once. `SIMD`: the loops over the lists have no checks inside, so the compiler makes vectors of them.
+
+What a camera sees, the ground and the light are the reference for the shaders `splat_view.fdg` and `splats.fdg` of `engine/compute/shaders`; the equal
+keys are sorted in two steps of 8 bits. Milliseconds before and now, 100 000 points: seeing and sorting 16.1 / 13.6, a picture 9.0 / 8.7, how far 5.3 / 5.3.
+Slower, all of it done once for a scan: records for the shaders 0.9 / 1.5 (in chunks 1.8 / 2.8), ground 2.1 / 2.8, its mesh 1.4 / 1.9, light 2.3 / 3.1.
+
+`GPU-TWIN: exempt` for the files: they are read once. `SIMD`: the loops over the lists have no checks inside, so the compiler makes vectors of them.
 
 ## Models
 
