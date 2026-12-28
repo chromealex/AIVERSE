@@ -28,6 +28,7 @@
 #include "engine/view/game/GameGroundFx.h"
 #include "engine/view/game/GameOverlays.h"
 #include "engine/view/game/GameTerrainRender.h"
+#include "engine/view/game/GameTerrainProgram.h"
 #include "engine/view/game/GameTerrainSamplerBudget.h"
 using namespace nemi::render;   // as from this point of the former single tests.cpp
 #include "UnitTestsFiles.h"
@@ -3829,7 +3830,7 @@ TEST(terrain_staged_compile_rejection_with_log_is_not_rebuilt_each_frame) {
         gfx::ShaderHandle createShader(const gfx::ShaderDesc& d) override {
             const std::string label=d.label?d.label:"";
             if(label=="terrain staged pipeline" &&
-               std::string(d.glslFragment).find("#define TERRAIN_TIER 0\n")==std::string::npos) {
+               d.glslFragment!=game::terrainProgram({.tier=0}).fragment) {
                 ++rejected;
                 return {};
             }

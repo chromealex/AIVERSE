@@ -16,6 +16,11 @@ NEMI_MSL_SOURCE(R"(struct Params {
 };
 
 )"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) uint none() {
+    return uint(4294967295u);
+}
+
+)"),
 NEMI_MSL_SOURCE(R"(// workgroup size 64 1 1
 kernel void cs_main(uint3 id [[thread_position_in_grid]], device uint* values [[buffer(0)]], device uint* counter [[buffer(1)]], constant Params& params [[buffer(8)]]) {
     uint i = id.x;
@@ -47,11 +52,6 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) int2 way(int k) {
         return int2(select(0, 1 - 2 * k, k < 2), select(0, 5 - 2 * k, k >= 2));
     }
     return int2(select(-1, 1, (k % 2) == 0), select(-1, 1, k < 6));
-}
-
-)"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) uint none() {
-    return uint(4294967295u);
 }
 
 )"),
@@ -969,32 +969,32 @@ NEMI_COMPUTE_GLSL(R"(void main() {
 )")};
 
 inline Kernel clear() {
-    return {joined(kMetal, {0, 1, 2}),
+    return {joined(kMetal, {0, 1, 2, 3}),
             joined(kGlsl, {0, 1, 2, 3, 4, 5}), 2};
 }
 
 inline Kernel plant() {
-    return {joined(kMetal, {0, 1, 3}),
+    return {joined(kMetal, {0, 1, 4}),
             joined(kGlsl, {0, 6, 7, 8, 3, 9}), 3};
 }
 
 inline Kernel sweep() {
-    return {joined(kMetal, {0, 1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14}),
+    return {joined(kMetal, {0, 1, 5, 2, 6, 7, 8, 9, 10, 11, 12, 13, 14}),
             joined(kGlsl, {0, 6, 10, 11, 3, 4, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21}), 3};
 }
 
 inline Kernel directions() {
-    return {joined(kMetal, {0, 1, 5, 4, 6, 7, 8, 9, 10, 11, 12, 13, 15}),
+    return {joined(kMetal, {0, 1, 2, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15}),
             joined(kGlsl, {0, 6, 22, 23, 3, 4, 12, 13, 14, 24, 25, 26, 27, 28, 29, 30}), 3};
 }
 
 inline Kernel clusterClear() {
-    return {joined(kMetal, {0, 1, 16}),
+    return {joined(kMetal, {0, 1, 2, 16}),
             joined(kGlsl, {0, 31, 10, 11, 3, 4, 32}), 3};
 }
 
 inline Kernel clusterSweep() {
-    return {joined(kMetal, {0, 1, 4, 5, 6, 17, 18, 19, 20}),
+    return {joined(kMetal, {0, 1, 5, 2, 6, 17, 18, 19, 20}),
             joined(kGlsl, {0, 6, 33, 8, 34, 3, 4, 12, 13, 35, 36, 37, 38}), 4};
 }
 

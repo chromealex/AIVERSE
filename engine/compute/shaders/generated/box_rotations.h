@@ -17,6 +17,11 @@ NEMI_MSL_SOURCE(R"(struct Params {
 };
 
 )"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) uint none() {
+    return uint(4294967295u);
+}
+
+)"),
 NEMI_MSL_SOURCE(R"(// workgroup size 64 1 1
 kernel void cs_main(uint3 id [[thread_position_in_grid]], const device uint* parents [[buffer(0)]], device uint* depth [[buffer(1)]], device atomic_uint* counter [[buffer(2)]], constant Params& params [[buffer(8)]]) {
     uint i = id.x;
@@ -44,11 +49,6 @@ NEMI_MSL_SOURCE(R"(struct S1_Node {
     float4 high;
     uint4 info;
 };
-
-)"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) uint none() {
-    return uint(4294967295u);
-}
 
 )"),
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) uint area(float4 low, float4 high, float4 from, float4 scale) {
@@ -341,12 +341,12 @@ NEMI_COMPUTE_GLSL(R"(void main() {
 )")};
 
 inline Kernel depths() {
-    return {joined(kMetal, {0, 1, 2}),
+    return {joined(kMetal, {0, 1, 2, 3}),
             joined(kGlsl, {0, 1, 2, 3, 4, 5, 6}), 3};
 }
 
 inline Kernel turns() {
-    return {joined(kMetal, {0, 3, 1, 4, 5, 6}),
+    return {joined(kMetal, {0, 4, 1, 2, 5, 6}),
             joined(kGlsl, {0, 7, 8, 9, 10, 4, 5, 11, 12}), 4};
 }
 

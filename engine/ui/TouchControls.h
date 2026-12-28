@@ -138,6 +138,15 @@ public:
             list->AddText(font, px, {b.x - size.x / 2, b.y - size.y / 2}, IM_COL32(255, 255, 255, 235), text.c_str());
         }
     }
+    // Upper edge of the resting stick and left edge of the top button row, for panels that must stay clear of them.
+    float stickTop() const { return platform::windowHeight() - platform::safeAreaInsets().bottom - 166 * scale(); }
+    float topRowLeft() const {
+        const auto in = platform::safeAreaInsets();
+        float left = platform::windowWidth() - in.right;
+        for (const auto& b : buttons_)
+            if (b.anchorY == 0) left = std::min(left, in.left + (platform::windowWidth() - in.left - in.right) * b.anchorX + (b.x - b.radius) * scale());
+        return left;
+    }
     // Size of the controls on this screen: 1 on a phone held sideways, larger on a tablet.
     float scale() const {
         const float shorter = std::min(platform::windowWidth(), platform::windowHeight());

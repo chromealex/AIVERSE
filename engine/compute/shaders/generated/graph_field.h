@@ -15,6 +15,11 @@ NEMI_MSL_SOURCE(R"(struct Params {
 };
 
 )"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) uint none() {
+    return uint(4294967295u);
+}
+
+)"),
 NEMI_MSL_SOURCE(R"(// workgroup size 64 1 1
 kernel void cs_main(uint3 id [[thread_position_in_grid]], device uint* values [[buffer(0)]], device uint* counter [[buffer(1)]], constant Params& params [[buffer(8)]]) {
     uint i = id.x;
@@ -292,22 +297,22 @@ NEMI_COMPUTE_GLSL(R"(void main() {
 )")};
 
 inline Kernel clear() {
-    return {joined(kMetal, {0, 1, 2}),
+    return {joined(kMetal, {0, 1, 2, 3}),
             joined(kGlsl, {0, 1, 2, 3, 4, 5}), 2};
 }
 
 inline Kernel plant() {
-    return {joined(kMetal, {0, 1, 3}),
+    return {joined(kMetal, {0, 1, 4}),
             joined(kGlsl, {0, 6, 7, 3, 8}), 2};
 }
 
 inline Kernel sweep() {
-    return {joined(kMetal, {0, 1, 4}),
+    return {joined(kMetal, {0, 1, 2, 5}),
             joined(kGlsl, {0, 9, 10, 11, 12, 3, 4, 13}), 4};
 }
 
 inline Kernel follow() {
-    return {joined(kMetal, {0, 1, 5}),
+    return {joined(kMetal, {0, 1, 2, 6}),
             joined(kGlsl, {0, 9, 10, 14, 15, 3, 4, 16}), 4};
 }
 

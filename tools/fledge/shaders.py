@@ -23,6 +23,7 @@ function: the engine fills it in at run time (render::graph::fill).
 A file with the line `// shaders.py: functions` has no entry points. Its header has the text of its functions, kGlsl and kMetal, for
 the shaders that the engine writes at run time (texture_graph::gpu::metalSource and materializedGlsl put it in). Such a file can be in
 both directories; its header is always in nemi::render.
+A line `// shaders.py: bytes NAME` says that the vertex input NAME is gfx::VertexFormat::UByte4: Metal reads it as whole numbers only.
 A file with the line `// precision: medium` has mediump in its fragment shader, for phones where that is much faster.
 Clip space stays that of the engine: its matrices are made for the backend, so what Fledge adds for OpenGL is taken out.
 
@@ -195,7 +196,7 @@ def tidy(text):
 
 def used(text):
     """Without the functions and structs that nothing uses: each stage has those of the whole file."""
-    item = re.compile(r"^(?:struct (\w+) \{|(?!layout|vertex|fragment|kernel)\w[\w ()]*?\b(\w+)\([^;{]*\) \{)\n.*?^\};?\n\n?", re.M | re.S)
+    item = re.compile(r"^(?:struct (\w+) \{|(?!layout|vertex|fragment|kernel)(?:inline __attribute__\(\(always_inline\)\) )?\w[\w ]*? (\w+)\([^;{]*\) \{)\n.*?^\};?\n\n?", re.M | re.S)
     words = re.compile(r"\b[A-Za-z_]\w*\b")
     there = Counter(words.findall(text))
     items = [(found[1] or found[2], found.span(), Counter(words.findall(found[0]))) for found in item.finditer(text)]
@@ -476,6 +477,8 @@ def program(compiler, file, wanted, features, switches, merged):
         if low:
             fragment = medium(fragment)
         metal = msl(texts("msl", hdr), slots, wanted)
+        for name in re.findall(r"^// shaders\.py: bytes (\w+)$", source, re.M):
+            metal = re.sub(rf"\bfloat4 (?={name} \[\[attribute)", "uchar4 ", metal).replace(f"= in_.{name};", f"= float4(in_.{name});")
         if slots.fixed:
             vertex, fragment, metal = (lean(tidy(text)) for text in (vertex, fragment, metal))
         variants.append([used(tidy(vertex)), used(holes(tidy(fragment), holed, names)), used(holes(tidy(metal), holed, names))])

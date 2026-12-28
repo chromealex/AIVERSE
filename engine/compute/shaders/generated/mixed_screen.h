@@ -397,6 +397,12 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], texture2d<float, acces
 }
 
 )"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 nearest_texel(texture2d<float> t, int2 p, int2 large) {
+    int2 side = int2(int(t.get_width()), int(t.get_height()));
+    return t.read(uint2(min(int2(int2((float2(float2(p)) + float2(0.5f)) * float2(float2(side)) / float2(float2(large)))), side - int2(1))));
+}
+
+)"),
 NEMI_MSL_SOURCE(R"(// workgroup size 8 8 1
 kernel void cs_main(uint3 id [[thread_position_in_grid]], texture2d<float, access::write> out [[texture(0)]], texture2d<float> scene [[texture(1)]], texture2d<float> material [[texture(2)]], texture2d<float> mirrored [[texture(3)]], texture2d<float> around [[texture(4)]], texture2d<float> contact [[texture(5)]], texture2d<float> weight [[texture(6)]], texture2d<float> old [[texture(7)]], texture2d<float> direct [[texture(8)]], texture2d<float> depth [[texture(9)]], texture2d<float> surface [[texture(10)]], constant Screen& params [[buffer(8)]]) {
     if ((id.x >= params.screen.x) || (id.y >= params.screen.y)) {
@@ -430,12 +436,6 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], texture2d<float, acces
         more = more - direct.read(uint2(p)).xyz * (1.0f - clamp(c.x, 0.0f, 1.0f));
     }
     out.write(float4(max(base.xyz + more, float3(0.0f)), base.w), uint2(p));
-}
-
-)"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 nearest_texel(texture2d<float> t, int2 p, int2 large) {
-    int2 side = int2(int(t.get_width()), int(t.get_height()));
-    return t.read(uint2(min(int2(int2((float2(float2(p)) + float2(0.5f)) * float2(float2(side)) / float2(float2(large)))), side - int2(1))));
 }
 
 )"),
@@ -1761,12 +1761,12 @@ inline Kernel enlarge() {
 }
 
 inline Kernel compose() {
-    return {joined(kMetal, {0, 16, 21}),
+    return {joined(kMetal, {0, 16, 21, 22}),
             joined(kGlsl, {0, 23, 33, 34, 35, 36, 37, 38, 39, 40, 26, 41, 42}), 0, 8, 8, 1, 10};
 }
 
 inline Kernel composeGuided() {
-    return {joined(kMetal, {0, 16, 8, 19, 22, 23}),
+    return {joined(kMetal, {0, 16, 8, 19, 21, 23}),
             joined(kGlsl, {0, 23, 33, 34, 35, 36, 37, 38, 39, 40, 43, 44, 26, 14, 31, 41, 45}), 0, 8, 8, 1, 10};
 }
 

@@ -1,0 +1,32 @@
+// The two plainest programs of Renderer3D: things that only leave their depth in the map of the sun, and lines and triangles with a
+// colour of their own.
+//
+// shaders.py: program shade = shade_vertex shade_fragment
+// shaders.py: program lines = line_vertex line_fragment
+
+use colour
+use scene
+
+struct Place { @builtin(position) position: vec4 }
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) tint: vec4
+}
+
+@vertex
+fn shade_vertex(@location(0) at: vec3, @slot(0) model: mat4, @slot(1) frame: scene.Frame) -> Place {
+	return Place { position: frame.sun_projection*(model*vec4(at, 1.0)) }
+}
+
+@fragment
+fn shade_fragment() {}
+
+// Only the frame: WebGL does not draw when the buffer in a slot is smaller than the shader says.
+@vertex
+fn line_vertex(@location(0) at: vec3, @location(1) tint: vec4, @slot(1) frame: scene.Frame) -> Corner {
+	return Corner { position: frame.view_projection*vec4(at, 1.0), tint: tint }
+}
+
+@fragment
+fn line_fragment(corner: Corner) -> vec4 { return colour.shown(corner.tint) }

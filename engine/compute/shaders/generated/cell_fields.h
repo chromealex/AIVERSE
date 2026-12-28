@@ -16,6 +16,14 @@ NEMI_MSL_SOURCE(R"(struct Params {
 };
 
 )"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) int up(int a, int b) {
+    if (a >= 0) {
+        return (a + b - 1) / b;
+    }
+    return -((-a) / b);
+}
+
+)"),
 NEMI_MSL_SOURCE(R"(// workgroup size 64 1 1
 kernel void cs_main(uint3 id [[thread_position_in_grid]], const device uint* seeds [[buffer(0)]], device int* sites [[buffer(1)]], device int* starts [[buffer(2)]], device int* out [[buffer(3)]], constant Params& params [[buffer(8)]]) {
     if (id.x >= params.info.y) {
@@ -849,42 +857,42 @@ NEMI_COMPUTE_GLSL(R"(void main() {
 )")};
 
 inline Kernel rowDistances() {
-    return {joined(kMetal, {0, 1, 2}),
+    return {joined(kMetal, {0, 1, 2, 3}),
             joined(kGlsl, {0, 1, 2, 3, 4, 5, 6, 7}), 4};
 }
 
 inline Kernel columnDistances() {
-    return {joined(kMetal, {0, 1, 3}),
+    return {joined(kMetal, {0, 1, 2, 4}),
             joined(kGlsl, {0, 8, 2, 3, 9, 5, 6, 10}), 4};
 }
 
 inline Kernel joinSides() {
-    return {joined(kMetal, {0, 1, 4}),
+    return {joined(kMetal, {0, 1, 5}),
             joined(kGlsl, {0, 1, 11, 12, 5, 13}), 3};
 }
 
 inline Kernel spreadBegin() {
-    return {joined(kMetal, {0, 1, 5}),
+    return {joined(kMetal, {0, 1, 6}),
             joined(kGlsl, {0, 14, 15, 16, 5, 17}), 3};
 }
 
 inline Kernel spread() {
-    return {joined(kMetal, {0, 1, 6}),
+    return {joined(kMetal, {0, 1, 7}),
             joined(kGlsl, {0, 14, 18, 19, 5, 20}), 3};
 }
 
 inline Kernel volumeBegin() {
-    return {joined(kMetal, {0, 1, 7}),
+    return {joined(kMetal, {0, 1, 8}),
             joined(kGlsl, {0, 21, 22, 5, 23}), 2};
 }
 
 inline Kernel volumePlant() {
-    return {joined(kMetal, {0, 1, 8}),
+    return {joined(kMetal, {0, 1, 9}),
             joined(kGlsl, {0, 21, 24, 25, 5, 26}), 3};
 }
 
 inline Kernel volumeStep() {
-    return {joined(kMetal, {0, 1, 9}),
+    return {joined(kMetal, {0, 1, 10}),
             joined(kGlsl, {0, 21, 27, 28, 29, 5, 30}), 4};
 }
 

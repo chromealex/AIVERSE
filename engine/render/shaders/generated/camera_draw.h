@@ -109,7 +109,6 @@ void main() {
 )";
 
 inline constexpr const char* kMetal = NEMI_MSL_SOURCE(R"(
-#if NEMI_HDR
 struct Corner {
     float4 position [[position]];
     float2 uv [[user(locn0)]];
@@ -162,101 +161,6 @@ fragment float4 fs_main(Corner corner [[stage_in]], texture2d<float> right [[tex
     return front.sample(pixels, t, level(0.0f));
 }
 
-inline __attribute__((always_inline)) float2 mapped(float4 map, float2 move_, float2 at) {
-    return map.xy * at.x + map.zw * at.y + move_;
-}
-
-inline __attribute__((always_inline)) bool inside(float2 uv) {
-    return (((uv.x >= 0.0f) && (uv.x <= 1.0f)) && (uv.y >= 0.0f)) && (uv.y <= 1.0f);
-}
-
-inline __attribute__((always_inline)) float3 encode(float3 c) {
-    {
-        return max(c, float3(0.0f));
-    }
-}
-
-inline __attribute__((always_inline)) float3 from_srgb(float3 display) {
-    float3 c = max(display, float3(0.0f));
-    float3 low = c / 12.92f;
-    float3 high = powr((c + 0.055f) / 1.055f, float3(2.4f));
-    return float3(select(high.x, low.x, c.x <= 0.04045f), select(high.y, low.y, c.y <= 0.04045f), select(high.z, low.z, c.z <= 0.04045f));
-}
-
-inline __attribute__((always_inline)) float3 decode(float3 c) {
-    {
-        return from_srgb(c);
-    }
-}
-#else
-struct Corner {
-    float4 position [[position]];
-    float2 uv [[user(locn0)]];
-};
-
-struct screen_vertex_in {
-    float2 at [[attribute(0)]];
-};
-
-vertex Corner vs_main(screen_vertex_in in_ [[stage_in]]) {
-    float2 at = in_.at;
-    return Corner{float4(at, 0.0f, 1.0f), at * 0.5f + 0.5f};
-}
-
-inline __attribute__((always_inline)) float2 turned(float2 uv, float down) {
-    return float2(uv.x, select(uv.y, 1.0f - uv.y, down > 0.5f));
-}
-
-fragment float4 fs_main(Corner corner [[stage_in]], texture2d<float> right [[texture(0)]], texture2d<float> left [[texture(1)]], texture2d<float> up [[texture(2)]], texture2d<float> down [[texture(3)]], texture2d<float> back [[texture(4)]], texture2d<float> front [[texture(5)]], sampler pixels [[sampler(0)]], constant float4& options [[buffer(1)]]) {
-    float around = (corner.uv.x - 0.5f) * 6.2831855f;
-    float high = (corner.uv.y - 0.5f) * 3.1415927f;
-    float3 way = float3(sin(around) * cos(high), sin(high), (-cos(around)) * cos(high));
-    float3 a = abs(way);
-    bool by_x = (a.x >= a.y) && (a.x >= a.z);
-    bool by_y = (!by_x) && (a.y >= a.z);
-    float2 t = float2(0.0f);
-    if (by_x) {
-        t = float2(select(-way.z, way.z, way.x >= 0.0f), way.y) / a.x;
-    } else if (by_y) {
-        t = float2(way.x, select(-way.z, way.z, way.y >= 0.0f)) / a.y;
-    } else {
-        t = float2(select(way.x, -way.x, way.z >= 0.0f), way.y) / a.z;
-    }
-    t = turned(t * 0.5f + 0.5f, options.x);
-    if (by_x && (way.x >= 0.0f)) {
-        return right.sample(pixels, t, level(0.0f));
-    }
-    if (by_x) {
-        return left.sample(pixels, t, level(0.0f));
-    }
-    if (by_y && (way.y >= 0.0f)) {
-        return up.sample(pixels, t, level(0.0f));
-    }
-    if (by_y) {
-        return down.sample(pixels, t, level(0.0f));
-    }
-    if (way.z >= 0.0f) {
-        return back.sample(pixels, t, level(0.0f));
-    }
-    return front.sample(pixels, t, level(0.0f));
-}
-
-inline __attribute__((always_inline)) float2 mapped(float4 map, float2 move_, float2 at) {
-    return map.xy * at.x + map.zw * at.y + move_;
-}
-
-inline __attribute__((always_inline)) bool inside(float2 uv) {
-    return (((uv.x >= 0.0f) && (uv.x <= 1.0f)) && (uv.y >= 0.0f)) && (uv.y <= 1.0f);
-}
-
-inline __attribute__((always_inline)) float3 encode(float3 c) {
-    return sqrt(c);
-}
-
-inline __attribute__((always_inline)) float3 decode(float3 c) {
-    return c * c;
-}
-#endif
 )");
 
 } // namespace panorama
@@ -311,7 +215,6 @@ void main() {
 )";
 
 inline constexpr const char* kMetal = NEMI_MSL_SOURCE(R"(
-#if NEMI_HDR
 struct Corner {
     float4 position [[position]];
     float2 uv [[user(locn0)]];
@@ -338,75 +241,6 @@ fragment float4 fs_main(Corner corner [[stage_in]], texture2d<float> light [[tex
     return float4(clamp(srgb, float3(0.0f), float3(1.0f)), clamp(hdr.w, 0.0f, 1.0f));
 }
 
-inline __attribute__((always_inline)) float2 mapped(float4 map, float2 move_, float2 at) {
-    return map.xy * at.x + map.zw * at.y + move_;
-}
-
-inline __attribute__((always_inline)) bool inside(float2 uv) {
-    return (((uv.x >= 0.0f) && (uv.x <= 1.0f)) && (uv.y >= 0.0f)) && (uv.y <= 1.0f);
-}
-
-inline __attribute__((always_inline)) float3 encode(float3 c) {
-    {
-        return max(c, float3(0.0f));
-    }
-}
-
-inline __attribute__((always_inline)) float3 from_srgb(float3 display) {
-    float3 c = max(display, float3(0.0f));
-    float3 low = c / 12.92f;
-    float3 high = powr((c + 0.055f) / 1.055f, float3(2.4f));
-    return float3(select(high.x, low.x, c.x <= 0.04045f), select(high.y, low.y, c.y <= 0.04045f), select(high.z, low.z, c.z <= 0.04045f));
-}
-
-inline __attribute__((always_inline)) float3 decode(float3 c) {
-    {
-        return from_srgb(c);
-    }
-}
-#else
-struct Corner {
-    float4 position [[position]];
-    float2 uv [[user(locn0)]];
-};
-
-struct screen_vertex_in {
-    float2 at [[attribute(0)]];
-};
-
-vertex Corner vs_main(screen_vertex_in in_ [[stage_in]]) {
-    float2 at = in_.at;
-    return Corner{float4(at, 0.0f, 1.0f), at * 0.5f + 0.5f};
-}
-
-inline __attribute__((always_inline)) float2 turned(float2 uv, float down) {
-    return float2(uv.x, select(uv.y, 1.0f - uv.y, down > 0.5f));
-}
-
-fragment float4 fs_main(Corner corner [[stage_in]], texture2d<float> light [[texture(0)]], sampler pixels [[sampler(0)]], constant float4& options [[buffer(1)]]) {
-    float4 hdr = light.sample(pixels, turned(corner.uv, options.y));
-    float3 bright = max(hdr.xyz * options.x, float3(0.0f));
-    float3 mapped_var = bright / (1.0f + bright);
-    float3 srgb = mix(12.92f * mapped_var, 1.055f * powr(mapped_var, float3(1.0f / 2.4f)) - 0.055f, step(float3(0.0031308f), mapped_var));
-    return float4(clamp(srgb, float3(0.0f), float3(1.0f)), clamp(hdr.w, 0.0f, 1.0f));
-}
-
-inline __attribute__((always_inline)) float2 mapped(float4 map, float2 move_, float2 at) {
-    return map.xy * at.x + map.zw * at.y + move_;
-}
-
-inline __attribute__((always_inline)) bool inside(float2 uv) {
-    return (((uv.x >= 0.0f) && (uv.x <= 1.0f)) && (uv.y >= 0.0f)) && (uv.y <= 1.0f);
-}
-
-inline __attribute__((always_inline)) float3 encode(float3 c) {
-    return sqrt(c);
-}
-
-inline __attribute__((always_inline)) float3 decode(float3 c) {
-    return c * c;
-}
-#endif
 )");
 
 } // namespace photo
@@ -458,7 +292,6 @@ void main() {
 )";
 
 inline constexpr const char* kMetal = NEMI_MSL_SOURCE(R"(
-#if NEMI_HDR
 struct Corner {
     float4 position [[position]];
     float2 uv [[user(locn0)]];
@@ -482,72 +315,6 @@ fragment float4 fs_main(Corner corner [[stage_in]], texture2d<float> picture [[t
     return float4(c.xyz, c.w * options.y);
 }
 
-inline __attribute__((always_inline)) float2 mapped(float4 map, float2 move_, float2 at) {
-    return map.xy * at.x + map.zw * at.y + move_;
-}
-
-inline __attribute__((always_inline)) bool inside(float2 uv) {
-    return (((uv.x >= 0.0f) && (uv.x <= 1.0f)) && (uv.y >= 0.0f)) && (uv.y <= 1.0f);
-}
-
-inline __attribute__((always_inline)) float3 encode(float3 c) {
-    {
-        return max(c, float3(0.0f));
-    }
-}
-
-inline __attribute__((always_inline)) float3 from_srgb(float3 display) {
-    float3 c = max(display, float3(0.0f));
-    float3 low = c / 12.92f;
-    float3 high = powr((c + 0.055f) / 1.055f, float3(2.4f));
-    return float3(select(high.x, low.x, c.x <= 0.04045f), select(high.y, low.y, c.y <= 0.04045f), select(high.z, low.z, c.z <= 0.04045f));
-}
-
-inline __attribute__((always_inline)) float3 decode(float3 c) {
-    {
-        return from_srgb(c);
-    }
-}
-#else
-struct Corner {
-    float4 position [[position]];
-    float2 uv [[user(locn0)]];
-};
-
-struct screen_vertex_in {
-    float2 at [[attribute(0)]];
-};
-
-vertex Corner vs_main(screen_vertex_in in_ [[stage_in]]) {
-    float2 at = in_.at;
-    return Corner{float4(at, 0.0f, 1.0f), at * 0.5f + 0.5f};
-}
-
-inline __attribute__((always_inline)) float2 turned(float2 uv, float down) {
-    return float2(uv.x, select(uv.y, 1.0f - uv.y, down > 0.5f));
-}
-
-fragment float4 fs_main(Corner corner [[stage_in]], texture2d<float> picture [[texture(0)]], sampler pixels [[sampler(0)]], constant float4& options [[buffer(1)]]) {
-    float4 c = picture.sample(pixels, turned(corner.uv, options.x));
-    return float4(c.xyz, c.w * options.y);
-}
-
-inline __attribute__((always_inline)) float2 mapped(float4 map, float2 move_, float2 at) {
-    return map.xy * at.x + map.zw * at.y + move_;
-}
-
-inline __attribute__((always_inline)) bool inside(float2 uv) {
-    return (((uv.x >= 0.0f) && (uv.x <= 1.0f)) && (uv.y >= 0.0f)) && (uv.y <= 1.0f);
-}
-
-inline __attribute__((always_inline)) float3 encode(float3 c) {
-    return sqrt(c);
-}
-
-inline __attribute__((always_inline)) float3 decode(float3 c) {
-    return c * c;
-}
-#endif
 )");
 
 } // namespace layer
@@ -771,10 +538,6 @@ struct Pixel {
     float depth [[depth(any)]];
 };
 
-inline __attribute__((always_inline)) float2 turned(float2 uv, float down) {
-    return float2(uv.x, select(uv.y, 1.0f - uv.y, down > 0.5f));
-}
-
 vertex Corner vs_main(uint i_in [[vertex_id]]) {
     int i = int(i_in);
     float2 p = float2(float((i << 1) & 2), float(i & 2)) * 2.0f - 1.0f;
@@ -846,10 +609,6 @@ struct Pixel {
     float4 colour [[color(0)]];
     float depth [[depth(any)]];
 };
-
-inline __attribute__((always_inline)) float2 turned(float2 uv, float down) {
-    return float2(uv.x, select(uv.y, 1.0f - uv.y, down > 0.5f));
-}
 
 vertex Corner vs_main(uint i_in [[vertex_id]]) {
     int i = int(i_in);

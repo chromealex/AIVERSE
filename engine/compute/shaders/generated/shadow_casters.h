@@ -35,6 +35,17 @@ NEMI_MSL_SOURCE(R"(struct Params {
 };
 
 )"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Range along_hull_buf0(const device Cascade* cascades, uint c, uint corners, float2 axis) {
+    Range r = Range{3.4e38f, -3.4e38f};
+    for (int k = 0, k_end1 = int(corners); k < k_end1; k++) {
+        float4 two = cascades[c].hull[k >> 1];
+        float s = dot(axis, select(two.xy, two.zw, (k & 1) != 0));
+        r = Range{min(r.low, s), max(r.high, s)};
+    }
+    return r;
+}
+
+)"),
 NEMI_MSL_SOURCE(R"(// workgroup size 64 1 1
 kernel void cs_main(uint3 id [[thread_position_in_grid]], const device Box* boxes [[buffer(0)]], const device Cascade* cascades [[buffer(1)]], device uint* masks [[buffer(2)]], constant Params& params [[buffer(8)]]) {
     uint i = id.x;
@@ -372,7 +383,7 @@ NEMI_COMPUTE_GLSL(R"(void main() {
 )")};
 
 inline Kernel casters() {
-    return {joined(kMetal, {0, 1, 2, 3, 4, 5}),
+    return {joined(kMetal, {0, 1, 2, 3, 4, 5, 6}),
             joined(kGlsl, {0, 1, 2, 3, 4, 5, 6}), 3};
 }
 

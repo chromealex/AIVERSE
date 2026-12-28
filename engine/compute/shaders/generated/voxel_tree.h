@@ -28,6 +28,26 @@ NEMI_MSL_SOURCE(R"(struct Params {
 };
 
 )"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Cell find_buf0(const device uint* nodes, const device uint* values, uint levels, int3 v) {
+    uint node = uint(0);
+    for (int l = 0, l_end1 = int(levels); l < l_end1; l++) {
+        uint shift = (levels - 1u) - uint(l);
+        uint c = (((uint(v.x) >> shift) & 1u) | (((uint(v.y) >> shift) & 1u) << 1)) | (((uint(v.z) >> shift) & 1u) << 2);
+        uint bit = uint(1) << c;
+        uint word = nodes[node];
+        if ((word & bit) == 0u) {
+            return Cell{uint(l) + 1u, uint(0), false};
+        }
+        uint child = (word >> 8) + popcount((word & 255u) & (bit - 1u));
+        if ((uint(l) + 1u) == levels) {
+            return Cell{levels, values[child], true};
+        }
+        node = child;
+    }
+    return Cell{uint(0), uint(0), false};
+}
+
+)"),
 NEMI_MSL_SOURCE(R"(// workgroup size 64 1 1
 kernel void cs_main(uint3 id [[thread_position_in_grid]], const device uint* nodes [[buffer(0)]], const device uint* values [[buffer(1)]], const device Ray* ways [[buffer(2)]], device uint4* hits [[buffer(3)]], constant Params& params [[buffer(8)]]) {
     uint i = id.x;
@@ -430,7 +450,7 @@ NEMI_COMPUTE_GLSL(R"(void main() {
 )")};
 
 inline Kernel rays() {
-    return {joined(kMetal, {0, 1, 2, 3, 4}),
+    return {joined(kMetal, {0, 1, 2, 3, 4, 5}),
             joined(kGlsl, {0, 1, 2, 3, 4, 5, 6, 7}), 4};
 }
 

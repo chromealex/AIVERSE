@@ -124,7 +124,7 @@ SoundResult ProceduralMusicProvider::generate(const SoundRequest& req, SoundProg
     r.ignored = plan.ignored;
     std::string stems;
     for (const auto& s : r.stems) stems += (stems.empty() ? "" : ", ") + s.name;
-    r.summary = plan.summary() + ": " + stems;
+    r.summary = plan.summary + ": " + stems;
     r.ok = true;
     if (progress) progress->set(1);
     return r;

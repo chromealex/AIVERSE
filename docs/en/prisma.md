@@ -3838,7 +3838,7 @@ Stage 54 were not changed.
 
 **Actually performed:** GitHub readback of
 `Renderer3D.{h,cpp}`,
-`Renderer3DReactiveShaders.h`,
+`shaders/object_cover.fdg`,
 `ModelShaders.h` and `Model.h`;
 **51/51 static source-presence, binding and
 ownership checks**, static balance of
@@ -3865,25 +3865,12 @@ and the reactive path gets a separate **GPU shader variant**.
 
 ### Reactive-only vertex stage
 
-`Renderer3DReactiveShaders.h` now provides two
-testable generation functions:
-`reactive_shaders::animatedVertexGlsl(source,baked)` and
-`reactive_shaders::animatedMsl(source,baked)`.
-They take the existing `kDeformedVS/kDeformedMSL`
-or `kBakedVS/kBakedMSL`, substitute UV
-(`ModelVertex` attribute 2), vertex color/alpha
-(attribute 4) and the **current deformed object-space pose**,
-keeping the previous skin/morph/baked sources
-(attributes 5/6, U0/U3/U4/U5 and texture 7/8).
-The resulting local text variants
-are passed to `createShader`; the original
-motion shaders and velocity output stay the same.
-If the expected source anchor is missing, the generator
-returns an empty string, and Renderer3D does not
-create an invalid reactive pipeline.
+The programs `posed` and `clip` of `shaders/object_cover.fdg` have the pose, UV
+(`ModelVertex` attribute 2) and vertex alpha (attribute 4) of the current frame.
+They take the skin, morph targets and baked clips from `shaders/model_pose.fdg`, as the
+programs of `shaders/object_motion.fdg` do (attributes 5/6, U0/U3/U4/U5 and texture 7/8).
 
-`kAnimatedFS` (GLSL) and the generated MSL fragment
-use the new `ReactiveAnimatedU1`, 160 bytes:
+Their fragment shader uses the new `ReactiveAnimatedU1`, 160 bytes:
 `lod[4],uv0[4],uv1[4],maskInfo[4],world[16],
 reveal[4],revealAxis[4]`. It occupies the
 ordinary uniform slot 1 (Metal buffer 2) and does not

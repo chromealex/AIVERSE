@@ -136,6 +136,11 @@ vertex Corner vs_main(vs_main_in in_ [[stage_in]]) {
     return Corner{float4(at, 0.0f, 1.0f), at * 0.5f + float2(0.5f)};
 }
 
+inline __attribute__((always_inline)) float4 texel_at(texture2d<float> t, float2 uv) {
+    int2 all_ = int2(int(t.get_width()), int(t.get_height()));
+    return t.read(uint2(clamp(int2(int(floor(uv.x * float(all_.x))), int(floor(uv.y * float(all_.y)))), int2(0), all_ - int2(1))));
+}
+
 fragment float4 fs_main(Corner corner [[stage_in]], constant View& view [[buffer(1)]], texture2d<float> light [[texture(0)]], texture2d<float> colours [[texture(1)]], texture2d<float> depth [[texture(2)]], texture2d<float> own_depth [[texture(3)]]) {
     float2 uv = float2(corner.uv.x, select(corner.uv.y, 1.0f - corner.uv.y, view.options.x > 0.5f));
     float d = texel_at(depth, uv).x;

@@ -128,30 +128,6 @@ fragment Two fs_main(float4 at [[position]], constant Moment& m [[buffer(1)]], t
     return Two{float4(z + times_i(iz * k.x / l), iz * k.y / l + times_i(iz * k.x * f)), float4(iz * k.y + times_i((-z) * k.x * k.x / l), (-z) * k.y * k.y / l + times_i((-z) * k.x * k.y / l)) * f};
 }
 
-inline __attribute__((always_inline)) float4 turned(float4 v, float2 w) {
-    return float4(v.x * w.x - v.y * w.y, v.x * w.y + v.y * w.x, v.z * w.x - v.w * w.y, v.z * w.y + v.w * w.x);
-}
-
-inline __attribute__((always_inline)) Two mean(int band, int4 which, int2 p, texture2d<float> first, texture2d<float> second, sampler smooth_first, sampler smooth_second) {
-    int side = int2(int(first.get_width()), int(first.get_height())).y;
-    int2 from = int2(band * side, 0);
-    if (which.z == 0) {
-        return Two{first.read(uint2(p + from)), second.read(uint2(p + from))};
-    }
-    int k = (1 << which.z) >> 1;
-    float2 z = 1.0f / float2(float(side) * 5.0f, float(side));
-    int2 corner = p * (1 << which.z) + from;
-    float4 a = float4(0.0f);
-    float4 b = float4(0.0f);
-    for (int j = 0, j_end2 = k; j < j_end2; j++) {
-        for (int i = 0, i_end3 = k; i < i_end3; i++) {
-            float2 u = (float2(float2(corner + int2(i, j) * 2)) + 1.0f) * z;
-            a = a + first.sample(smooth_first, u, level(0.0f));
-            b = b + second.sample(smooth_second, u, level(0.0f));
-        }
-    }
-    return Two{a / float(k * k), b / float(k * k)};
-}
 )");
 
 } // namespace moment
@@ -262,10 +238,6 @@ vertex Corner vs_main(uint i_in [[vertex_id]]) {
     return Corner{float4(float((i << 1) & 2) * 2.0f - 1.0f, float(i & 2) * 2.0f - 1.0f, 0.0f, 1.0f)};
 }
 
-inline __attribute__((always_inline)) float2 times_i(float2 v) {
-    return float2(-v.y, v.x);
-}
-
 inline __attribute__((always_inline)) float4 turned(float4 v, float2 w) {
     return float4(v.x * w.x - v.y * w.y, v.x * w.y + v.y * w.x, v.z * w.x - v.w * w.y, v.z * w.y + v.w * w.x);
 }
@@ -292,26 +264,6 @@ fragment Two fs_main(float4 at [[position]], constant int4& step_ [[buffer(1)]],
     return Two{a, b};
 }
 
-inline __attribute__((always_inline)) Two mean(int band, int4 which, int2 p, texture2d<float> first, texture2d<float> second, sampler smooth_first, sampler smooth_second) {
-    int side = int2(int(first.get_width()), int(first.get_height())).y;
-    int2 from = int2(band * side, 0);
-    if (which.z == 0) {
-        return Two{first.read(uint2(p + from)), second.read(uint2(p + from))};
-    }
-    int k = (1 << which.z) >> 1;
-    float2 z = 1.0f / float2(float(side) * 5.0f, float(side));
-    int2 corner = p * (1 << which.z) + from;
-    float4 a = float4(0.0f);
-    float4 b = float4(0.0f);
-    for (int j = 0, j_end2 = k; j < j_end2; j++) {
-        for (int i = 0, i_end3 = k; i < i_end3; i++) {
-            float2 u = (float2(float2(corner + int2(i, j) * 2)) + 1.0f) * z;
-            a = a + first.sample(smooth_first, u, level(0.0f));
-            b = b + second.sample(smooth_second, u, level(0.0f));
-        }
-    }
-    return Two{a / float(k * k), b / float(k * k)};
-}
 )");
 
 } // namespace turn
@@ -417,14 +369,6 @@ vertex Corner vs_main(uint i_in [[vertex_id]]) {
     return Corner{float4(float((i << 1) & 2) * 2.0f - 1.0f, float(i & 2) * 2.0f - 1.0f, 0.0f, 1.0f)};
 }
 
-inline __attribute__((always_inline)) float2 times_i(float2 v) {
-    return float2(-v.y, v.x);
-}
-
-inline __attribute__((always_inline)) float4 turned(float4 v, float2 w) {
-    return float4(v.x * w.x - v.y * w.y, v.x * w.y + v.y * w.x, v.z * w.x - v.w * w.y, v.z * w.y + v.w * w.x);
-}
-
 fragment Two fs_main(float4 at [[position]], constant Moment& m [[buffer(1)]], texture2d<float> first [[texture(0)]], texture2d<float> second [[texture(1)]], texture2d<float> before [[texture(2)]]) {
     int2 p = int2(int2(at.xy));
     int i = p.x / int2(int(first.get_width()), int(first.get_height())).y;
@@ -452,26 +396,6 @@ fragment Two fs_main(float4 at [[position]], constant Moment& m [[buffer(1)]], t
     return Two{float4(one.y, one.z, one.x, max(foam, old * exp((-m.at.w) / lasts))), float4(s, s * s)};
 }
 
-inline __attribute__((always_inline)) Two mean(int band, int4 which, int2 p, texture2d<float> first, texture2d<float> second, sampler smooth_first, sampler smooth_second) {
-    int side = int2(int(first.get_width()), int(first.get_height())).y;
-    int2 from = int2(band * side, 0);
-    if (which.z == 0) {
-        return Two{first.read(uint2(p + from)), second.read(uint2(p + from))};
-    }
-    int k = (1 << which.z) >> 1;
-    float2 z = 1.0f / float2(float(side) * 5.0f, float(side));
-    int2 corner = p * (1 << which.z) + from;
-    float4 a = float4(0.0f);
-    float4 b = float4(0.0f);
-    for (int j = 0, j_end2 = k; j < j_end2; j++) {
-        for (int i = 0, i_end3 = k; i < i_end3; i++) {
-            float2 u = (float2(float2(corner + int2(i, j) * 2)) + 1.0f) * z;
-            a = a + first.sample(smooth_first, u, level(0.0f));
-            b = b + second.sample(smooth_second, u, level(0.0f));
-        }
-    }
-    return Two{a / float(k * k), b / float(k * k)};
-}
 )");
 
 } // namespace band
@@ -611,14 +535,6 @@ struct Four {
 vertex Corner vs_main(uint i_in [[vertex_id]]) {
     int i = int(i_in);
     return Corner{float4(float((i << 1) & 2) * 2.0f - 1.0f, float(i & 2) * 2.0f - 1.0f, 0.0f, 1.0f)};
-}
-
-inline __attribute__((always_inline)) float2 times_i(float2 v) {
-    return float2(-v.y, v.x);
-}
-
-inline __attribute__((always_inline)) float4 turned(float4 v, float2 w) {
-    return float4(v.x * w.x - v.y * w.y, v.x * w.y + v.y * w.x, v.z * w.x - v.w * w.y, v.z * w.y + v.w * w.x);
 }
 
 inline __attribute__((always_inline)) Two mean(int band, int4 which, int2 p, texture2d<float> first, texture2d<float> second, sampler smooth_first, sampler smooth_second) {
@@ -767,14 +683,6 @@ vertex Corner vs_main(uint i_in [[vertex_id]]) {
     return Corner{float4(float((i << 1) & 2) * 2.0f - 1.0f, float(i & 2) * 2.0f - 1.0f, 0.0f, 1.0f)};
 }
 
-inline __attribute__((always_inline)) float2 times_i(float2 v) {
-    return float2(-v.y, v.x);
-}
-
-inline __attribute__((always_inline)) float4 turned(float4 v, float2 w) {
-    return float4(v.x * w.x - v.y * w.y, v.x * w.y + v.y * w.x, v.z * w.x - v.w * w.y, v.z * w.y + v.w * w.x);
-}
-
 inline __attribute__((always_inline)) Two mean(int band, int4 which, int2 p, texture2d<float> first, texture2d<float> second, sampler smooth_first, sampler smooth_second) {
     int side = int2(int(first.get_width()), int(first.get_height())).y;
     int2 from = int2(band * side, 0);
@@ -915,14 +823,6 @@ struct Two {
 vertex Corner vs_main(uint i_in [[vertex_id]]) {
     int i = int(i_in);
     return Corner{float4(float((i << 1) & 2) * 2.0f - 1.0f, float(i & 2) * 2.0f - 1.0f, 0.0f, 1.0f)};
-}
-
-inline __attribute__((always_inline)) float2 times_i(float2 v) {
-    return float2(-v.y, v.x);
-}
-
-inline __attribute__((always_inline)) float4 turned(float4 v, float2 w) {
-    return float4(v.x * w.x - v.y * w.y, v.x * w.y + v.y * w.x, v.z * w.x - v.w * w.y, v.z * w.y + v.w * w.x);
 }
 
 inline __attribute__((always_inline)) Two mean(int band, int4 which, int2 p, texture2d<float> first, texture2d<float> second, sampler smooth_first, sampler smooth_second) {

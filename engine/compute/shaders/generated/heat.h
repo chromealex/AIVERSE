@@ -16,6 +16,11 @@ NEMI_MSL_SOURCE(R"(struct Params {
 };
 
 )"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) uint matter_of_buf0(const device uint* matter, uint c) {
+    return (matter[c >> 2] >> ((c & 3u) * 8u)) & 255u;
+}
+
+)"),
 NEMI_MSL_SOURCE(R"(// workgroup size 64 1 1
 kernel void cs_main(uint3 id [[thread_position_in_grid]], const device uint* matter [[buffer(0)]], const device int4* laws [[buffer(1)]], const device int2* air [[buffer(2)]], const device int* energy [[buffer(3)]], device int2* out [[buffer(4)]], constant Params& params [[buffer(8)]]) {
     uint c = id.x + uint(params.size_.w);
@@ -233,12 +238,12 @@ NEMI_COMPUTE_GLSL(R"(void main() {
 )")};
 
 inline Kernel temperatures() {
-    return {joined(kMetal, {0, 1, 2}),
+    return {joined(kMetal, {0, 1, 2, 3}),
             joined(kGlsl, {0, 1, 2, 3, 4, 5, 6, 7, 8}), 5};
 }
 
 inline Kernel exchange() {
-    return {joined(kMetal, {0, 1, 3}),
+    return {joined(kMetal, {0, 1, 2, 4}),
             joined(kGlsl, {0, 1, 9, 10, 11, 6, 12, 13}), 4};
 }
 

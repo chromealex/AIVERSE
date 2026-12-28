@@ -1,0 +1,110 @@
+// One reflection probe: six pictures of what is around it (+x, -x, +y, -y, +z, -z) become a tile of 130x264 texels of the atlas, four
+// bands of 128x64 with a frame of one texel, from a mirror to a rough surface (engine/render/ReflectionProbes.h; probe_boxes.fdg reads
+// it). It is a fragment shader, for it has to run where there is no compute.
+
+use colour
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) uv: vec2
+}
+
+@vertex
+fn vs_main(@location(0) at: vec2) -> Corner { return Corner { position: vec4(at, 0.0, 1.0), uv: at*0.5+0.5 } }
+
+// The bits of a number the other way round, as a fraction.
+fn mirrored(i: int) -> float {
+	var b = u32(i)
+	b = (b<<16)|(b>>16)
+	b = ((b&u32(0x55555555))<<1)|((b&u32(0xaaaaaaaa))>>1)
+	b = ((b&u32(0x33333333))<<2)|((b&u32(0xcccccccc))>>2)
+	b = ((b&u32(0x0f0f0f0f))<<4)|((b&u32(0xf0f0f0f0))>>4)
+	b = ((b&u32(0x00ff00ff))<<8)|((b&u32(0xff00ff00))>>8)
+	return float(b)*0.00000000023283064365386963
+}
+
+fn way(u, v: float) -> vec3 {
+	let phi = (u-0.5)*6.28318530718
+	let theta = v*3.14159265359
+	return vec3(cos(phi)*sin(theta), cos(theta), sin(phi)*sin(theta))
+}
+
+// The light from a way. params: 1: drawn pictures are upside down, 1: they hold light, 0: colours for the screen
+fn light(params: vec4, side0, side1, side2, side3, side4, side5: texture2d, smooth_sampler: sampler, d: vec3) -> vec3 {
+	let a = abs(d)
+	var side = 0
+	var t = vec2(0.0)
+	if a.x>=a.y&&a.x>=a.z {
+		side = select(1, 0, d.x>=0.0)
+		t = vec2(select(-d.z, d.z, d.x>=0.0), d.y)/a.x
+	} else if a.y>=a.z {
+		side = select(3, 2, d.y>=0.0)
+		t = vec2(d.x, select(-d.z, d.z, d.y>=0.0))/a.y
+	} else {
+		side = select(5, 4, d.z>=0.0)
+		t = vec2(select(d.x, -d.x, d.z>=0.0), d.y)/a.z
+	}
+	t = t*0.5+0.5
+	let at = vec2(t.x, select(t.y, 1.0-t.y, params.x>0.5))
+	var c = vec3(0.0)
+	if side==0 { c = sample_level(side0, smooth_sampler, at, 0.0).rgb }
+	if side==1 { c = sample_level(side1, smooth_sampler, at, 0.0).rgb }
+	if side==2 { c = sample_level(side2, smooth_sampler, at, 0.0).rgb }
+	if side==3 { c = sample_level(side3, smooth_sampler, at, 0.0).rgb }
+	if side==4 { c = sample_level(side4, smooth_sampler, at, 0.0).rgb }
+	if side==5 { c = sample_level(side5, smooth_sampler, at, 0.0).rgb }
+	c = max(c, vec3(0.0))
+	if params.y<0.5 { c = colour.from_srgb(c) }
+	return min(c, vec3(65504.0))
+}
+
+// The middle between the view and the light for the sample (u, v) of GGX.
+fn half_way(rough, u, v: float) -> vec3 {
+	let a = rough*rough
+	let z = sqrt((1.0-u)/(1.0+(a*a-1.0)*u))
+	let s = sqrt(max(0.0, 1.0-z*z))
+	let phi = 6.28318530718*v
+	return vec3(s*cos(phi), s*sin(phi), z)
+}
+
+@fragment
+fn fs_main(
+	corner: Corner,
+	@slot(0) params: vec4,
+	@slot(0) side0: texture2d,
+	@slot(1) side1: texture2d,
+	@slot(2) side2: texture2d,
+	@slot(3) side3: texture2d,
+	@slot(4) side4: texture2d,
+	@slot(5) side5: texture2d,
+	@slot(0) smooth_sampler: sampler
+) -> vec4 {
+	let down = select(corner.uv.y, 1.0-corner.uv.y, params.x>0.5)
+	let row = clamp(int(floor(down*264.0)), 0, 263)
+	let band = row/66
+	let x = (clamp(int(floor(corner.uv.x*130.0)), 0, 129)+127)%128
+	let y = clamp(row-band*66-1, 0, 63)
+	var sum = vec3(0.0)
+	if band==0 {
+		// A mirror: 4x4 ways over the texel, so that thin bright lines do not break.
+		for j in 0..4 {
+			for i in 0..4 {
+				sum += light(params, side0, side1, side2, side3, side4, side5, smooth_sampler, way((float(x)+(float(i)+0.5)*0.25)/128.0, (float(y)+(float(j)+0.5)*0.25)/64.0))
+			}
+		}
+		return vec4(sum*0.0625, 1.0)
+	}
+	let n = way((float(x)+0.5)/128.0, (float(y)+0.5)/64.0)
+	let t = normalize(cross(select(vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), abs(n.y)<0.99), n))
+	let b = cross(n, t)
+	var weights = float(0.0)
+	for i in 0..256 {
+		let h = half_way(float(band)/3.0, (float(i)+0.5)/256.0, mirrored(i))
+		let l = 2.0*h.z*h-vec3(0.0, 0.0, 1.0)
+		if l.z>0.0 {
+			sum += light(params, side0, side1, side2, side3, side4, side5, smooth_sampler, normalize(t*l.x+b*l.y+n*l.z))*l.z
+			weights += l.z
+		}
+	}
+	return vec4(clamp(sum/max(weights, 0.000001), vec3(0.0), vec3(65504.0)), 1.0)
+}
