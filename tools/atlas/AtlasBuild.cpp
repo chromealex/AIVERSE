@@ -550,72 +550,22 @@ void finishStats(AtlasStats& st, const pack::WriteStats& ws) {
 }
 
 // ------------------------------------------------------------------ reporting
-Json AtlasStats::toJson() const {
-    Json j = Json::object();
-    j.set("enabled", Json::fromBool(enabled));
-    j.set("profile", Json::string(profile));
-    j.set("maxPage", Json::number(int64_t(maxPage)));
-    j.set("candidates", Json::number(int64_t(candidates)));
-    j.set("atlased", Json::number(int64_t(atlased)));
-    j.set("framedSheets", Json::number(int64_t(atlasedSheets)));
-    j.set("duplicates", Json::number(int64_t(duplicates)));
-    j.set("pages", Json::number(int64_t(pages)));
-    j.set("occupancyPercent", Json::number(occupancy() * 100.0, 1));
-    j.set("sourceBytes", Json::number(int64_t(sourceBytes)));
-    j.set("atlasBytes", Json::number(int64_t(pageBytes)));
-    j.set("storedBytes", Json::number(int64_t(storedBytes)));
-    j.set("bytesSaved", Json::number(int64_t(sourceBytes) - int64_t(storedBytes ? storedBytes : pageBytes)));
-    j.set("gpuBytesBefore", Json::number(int64_t(gpuBytesBefore)));
-    j.set("gpuBytesAfter", Json::number(int64_t(gpuBytesAfter)));
-    // texture switches when everything of a group is drawn: one per texture before, one per page after
-    j.set("textureBindsBefore", Json::number(int64_t(atlased)));
-    j.set("textureBindsAfter", Json::number(int64_t(pages)));
-    Json g = Json::array();
-    for (auto& s : groups) {
-        Json o = Json::object();
-        o.set("group", Json::string(s.name));
-        o.set("textures", Json::number(int64_t(s.textures)));
-        o.set("unique", Json::number(int64_t(s.unique)));
-        o.set("pages", Json::number(int64_t(s.pages)));
-        o.set("occupancyPercent", Json::number(s.pageArea ? 100.0 * double(s.usedArea) / double(s.pageArea) : 0.0, 1));
-        g.push(std::move(o));
+fledge::AtlasReport AtlasStats::summary() const {
+    fledge::AtlasReport r;
+    r.enabled = enabled;
+    r.profile = profile;
+    r.largestPage = maxPage, r.candidates = candidates, r.textures = atlased, r.sheets = atlasedSheets, r.copies = duplicates, r.pages = pages;
+    r.source = sourceBytes, r.made = pageBytes, r.stored = storedBytes;
+    r.gpuBefore = gpuBytesBefore, r.gpuAfter = gpuBytesAfter, r.used = usedArea, r.area = pageArea;
+    for (const auto& g : groups) r.groups.push_back({g.name, g.textures, g.unique, g.pages, g.usedArea, g.pageArea});
+    for (const auto& [path, reason] : excluded) {
+        const auto fix = resizeFixes.find(path);
+        r.leftOut.push_back({path, reason, fix != resizeFixes.end() ? fix->second : -1});
     }
-    j.set("groups", std::move(g));
-    Json ex = Json::array();
-    for (auto& [p, r] : excluded) {
-        Json o = Json::object();
-        o.set("path", Json::string(p));
-        o.set("reason", Json::string(r));
-        if (auto fix = resizeFixes.find(p); fix != resizeFixes.end())
-            o.set("fixMaxSize", Json::number(int64_t(fix->second)));
-        ex.push(std::move(o));
-    }
-    j.set("excluded", std::move(ex));
-    return j;
+    return r;
 }
 
-std::string AtlasStats::report() const {
-    if (!enabled) return "атласы текстур: выключены (game.json atlas.enable = false)\n";
-    if (atlased == 0 && excluded.empty()) return "атласы текстур: нет подходящих 2D-изображений\n";
-    char buf[256];
-    std::string s;
-    std::snprintf(buf, sizeof buf, "атласы текстур (профиль %s, страница до %d):\n", profile.c_str(), maxPage); s += buf;
-    std::snprintf(buf, sizeof buf, "  %d текстур -> %d стр., заполнение %.1f%%, дубликатов %d\n", atlased, pages, occupancy() * 100.0, duplicates); s += buf;
-    uint64_t after = storedBytes ? storedBytes : pageBytes;
-    s += "  в паке: было " + pack::formatBytes(sourceBytes) + " -> стало " + pack::formatBytes(after);
-    s += sourceBytes >= after ? " (экономия " + pack::formatBytes(sourceBytes - after) + ")\n" : " (больше на " + pack::formatBytes(after - sourceBytes) + ")\n";
-    s += "  видеопамять: было " + pack::formatBytes(gpuBytesBefore) + " -> стало " + pack::formatBytes(gpuBytesAfter) + "\n";
-    for (auto& g : groups) {
-        std::snprintf(buf, sizeof buf, "  группа %-16s %4d текстур (%d уник.) -> %d стр., %.1f%%\n", g.name.c_str(), g.textures, g.unique, g.pages,
-                      g.pageArea ? 100.0 * double(g.usedArea) / double(g.pageArea) : 0.0);
-        s += buf;
-    }
-    size_t shown = 0;
-    for (auto& [p, r] : excluded) {
-        if (shown++ == 10) { s += "  ... ещё " + std::to_string(excluded.size() - 10) + " не в атласе\n"; break; }
-        s += "  не в атласе: " + p + " — " + r + "\n";
-    }
-    return s;
-}
+Json AtlasStats::toJson() const { return Json::parse(fledge::atlasJson(summary())); }
+std::string AtlasStats::report() const { return fledge::atlasText(summary()); }
 
 } // namespace nemi::atlas

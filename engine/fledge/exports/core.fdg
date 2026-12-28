@@ -1,5 +1,6 @@
 // C functions of the parts that belong to core: navigation, spatial search, data, packs, roads.
 
+use amounts
 use blake
 use breaking
 use collections
@@ -347,7 +348,7 @@ fn _silent(issue: str) {}
 }
 
 @export(nemi_fdg_pack_bytes_text) fn pack_bytes_text(n: long) -> str {
-	return pack_file.bytes_text(n)
+	return amounts.bytes_text(n)
 }
 
 @export(nemi_fdg_pack_report) fn pack_report(paths: [str], entries: [pack_file.PackEntry], copies: [u8], packed: long, top: int) -> str {

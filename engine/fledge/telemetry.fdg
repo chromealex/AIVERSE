@@ -1,6 +1,7 @@
 // Reports about the devices of players (docs/device-telemetry.md): frame times, memory, heat, crashes as JSON of schema 1, and
 // the rule that no path of a device leaves it. engine/services/Telemetry.h says when a report is made and sent.
 
+use amounts
 use game_data
 
 // Frame times are counted in steps of 0.25 ms up to 50 ms, of 2 ms up to 250 ms, and in one last step for longer ones.
@@ -52,30 +53,6 @@ fn percentile(steps: [int], count, longest, q: f64) -> f64 {
 		i++
 	}
 	return longest
-}
-
-// v with 0, 1 or 2 digits after the point, rounded as printf does it: to the nearest, a tie to the even digit.
-fn decimal(v: f64, places: int) -> str {
-	if v-v!=0.0 { // no number, or without end
-		return decimal(0.0, places)
-	}
-	let size = min(abs(v), 9.0e15)
-	let scale = places==0 ? 1 : places==1 ? 10 : 100
-	var whole = long(size)
-	// Two parts of the rest whose products have no rounding of their own.
-	let rest = size-f64(whole)
-	let high = floor(rest*67108864.0)/67108864.0
-	let low = (rest-high)*f64(scale)
-	var digits = int(high*f64(scale))
-	let over = high*f64(scale)-f64(digits)-0.5
-	if over>-low||over==-low&&(places==0 ? whole%2 : long(digits)%2)==1 { digits++ }
-	if digits==scale {
-		digits = 0
-		whole++
-	}
-	let sign = v<0.0 ? "-" : ""
-	if places==0 { return $"{sign}{whole}" }
-	return $"{sign}{whole}.{places==2&&digits<10 ? "0" : ""}{digits}"
 }
 
 // Tab, line feed, carriage return and " ' ( ) , ; < > as bits, then [ ] { }: what ends a path. A space does too.
@@ -161,29 +138,29 @@ fn _worst(row: [f64]) -> str {
 // The report of one interval of a session. steps: how many frames each step has; row: the numbers named above.
 fn interval(session: str, number: long, about: [str], size: [long], steps: [int], row: [f64]) -> str {
 	let count = row[COUNT]
-	let at: fn(f64) -> str = q => decimal(percentile(steps, count, row[LONGEST], q), 2)
-	let mean = decimal(count>0.0 ? row[SUM]/count : 0.0, 2)
-	let times = $"\"p50Ms\":{at(0.5)},\"p95Ms\":{at(0.95)},\"p99Ms\":{at(0.99)},\"maxMs\":{decimal(row[LONGEST], 2)}"
+	let at: fn(f64) -> str = q => amounts.decimal(percentile(steps, count, row[LONGEST], q), 2)
+	let mean = amounts.decimal(count>0.0 ? row[SUM]/count : 0.0, 2)
+	let times = $"\"p50Ms\":{at(0.5)},\"p95Ms\":{at(0.95)},\"p99Ms\":{at(0.99)},\"maxMs\":{amounts.decimal(row[LONGEST], 2)}"
 	let slow = $"\"over33\":{long(row[OVER_33])},\"over50\":{long(row[OVER_50])}"
-	let left = row[LEFT]>=0.0 ? ",\"availMiB\":"+decimal(row[LEFT], 1) : ""
-	let used = $"\"rssMiB\":{decimal(row[MEMORY], 1)},\"peakMiB\":{decimal(row[PEAK], 1)}{left}"
+	let left = row[LEFT]>=0.0 ? ",\"availMiB\":"+amounts.decimal(row[LEFT], 1) : ""
+	let used = $"\"rssMiB\":{amounts.decimal(row[MEMORY], 1)},\"peakMiB\":{amounts.decimal(row[PEAK], 1)}{left}"
 	let heat = [$"\"known\":{_yes(row[HEAT_KNOWN])}"]
 	let names = heat_names()
-	for i in 1..len(names) { push(heat, $"\"{names[i]}Sec\":{decimal(row[HEAT+i], 1)}") }
+	for i in 1..len(names) { push(heat, $"\"{names[i]}Sec\":{amounts.decimal(row[HEAT+i], 1)}") }
 	push(heat, $"\"worst\":\"{_worst(row)}\"")
 	return join([
 		$"{{{_head("interval", session, about, size)}",
-		$"\"seq\":{number},\"durationSec\":{decimal(row[LASTED], 1)}",
+		$"\"seq\":{number},\"durationSec\":{amounts.decimal(row[LASTED], 1)}",
 		$"\"frames\":{{\"count\":{long(count)},\"meanMs\":{mean},{times},{slow}}}",
 		$"\"memory\":{{\"known\":{_yes(row[MEMORY_KNOWN])},{used}}}",
 		$"\"thermal\":{{{join(heat, ",")}}}",
-		$"\"throttled\":{_yes(row[THROTTLED])},\"throttleSec\":{decimal(row[THROTTLED], 1)}}}"
+		$"\"throttled\":{_yes(row[THROTTLED])},\"throttleSec\":{amounts.decimal(row[THROTTLED], 1)}}}"
 		], ",")
 }
 
 fn crash_report(c: Crash, about: [str], size: [long]) -> str {
 	let frames = map(c.frames[..min(len(c.frames), MOST_FRAMES)], f => _said(f, 200))
-	let uptime = c.uptime>=0.0 ? ",\"uptimeSec\":"+decimal(c.uptime, 1) : ""
+	let uptime = c.uptime>=0.0 ? ",\"uptimeSec\":"+amounts.decimal(c.uptime, 1) : ""
 	let what = $"\"type\":{_said(c.kind, 16)},\"name\":{_said(c.name, 64)},\"message\":{_said(c.message, 512)}"
 	return $"{{{_head("crash", c.session, about, size)},\"crash\":{{{what},\"frames\":[{join(frames, ",")}]{uptime}}}}}"
 }
@@ -240,11 +217,6 @@ fn may_send_to(url: str) -> bool {
 	let stop = find(host, starts_with(host, "[") ? "]" : ":")
 	let name = starts_with(host, "[") ? host[..stop+1] : stop<0 ? host : host[..stop]
 	return name=="localhost"||name=="127.0.0.1"||name=="[::1]"
-}
-
-test "numbers are rounded as printf does it" {
-	assert decimal(0.125, 2)=="0.12"&&decimal(0.375, 2)=="0.38"&&decimal(1.005, 2)=="1.00"&&decimal(0.995, 2)=="0.99"
-	assert decimal(0.25, 1)=="0.2"&&decimal(9.96, 1)=="10.0"&&decimal(2.5, 0)=="2"&&decimal(3.5, 0)=="4"&&decimal(-1.5, 1)=="-1.5"
 }
 
 test "paths leave only their last name" {

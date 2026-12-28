@@ -453,6 +453,31 @@ FL_STATIC_ASSERT(sizeof(Extent) == 8);
 FL_STATIC_ASSERT(FL_ALIGNOF(Extent) == 4);
 FL_STATIC_ASSERT(offsetof(Extent, w) == 0);
 FL_STATIC_ASSERT(offsetof(Extent, h) == 4);
+typedef struct AtlasGroupRow { int64_t used; int64_t area; int32_t textures; int32_t unique; int32_t pages; } AtlasGroupRow; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(AtlasGroupRow) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(AtlasGroupRow) == 8);
+FL_STATIC_ASSERT(offsetof(AtlasGroupRow, used) == 0);
+FL_STATIC_ASSERT(offsetof(AtlasGroupRow, area) == 8);
+FL_STATIC_ASSERT(offsetof(AtlasGroupRow, textures) == 16);
+FL_STATIC_ASSERT(offsetof(AtlasGroupRow, unique) == 20);
+FL_STATIC_ASSERT(offsetof(AtlasGroupRow, pages) == 24);
+typedef struct SplitPart { int64_t size; int64_t files; } SplitPart; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(SplitPart) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(SplitPart) == 8);
+FL_STATIC_ASSERT(offsetof(SplitPart, size) == 0);
+FL_STATIC_ASSERT(offsetof(SplitPart, files) == 8);
+typedef struct PackedFile { int64_t raw; int64_t stored; bool packed; bool copy; } PackedFile; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(PackedFile) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(PackedFile) == 8);
+FL_STATIC_ASSERT(offsetof(PackedFile, raw) == 0);
+FL_STATIC_ASSERT(offsetof(PackedFile, stored) == 8);
+FL_STATIC_ASSERT(offsetof(PackedFile, packed) == 16);
+FL_STATIC_ASSERT(offsetof(PackedFile, copy) == 17);
+typedef struct ChangedFile { int64_t before; int64_t after; } ChangedFile; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(ChangedFile) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(ChangedFile) == 8);
+FL_STATIC_ASSERT(offsetof(ChangedFile, before) == 0);
+FL_STATIC_ASSERT(offsetof(ChangedFile, after) == 8);
 #ifndef FL_TYPE_fl_arr_u8
 #define FL_TYPE_fl_arr_u8
 typedef struct { uint8_t *ptr; int64_t len; } fl_arr_u8;
@@ -552,6 +577,26 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_AudioFile) == FL_ALIGNOF(int64_t));
 #define FL_TYPE_fl_arr_Order
 typedef struct { Order *ptr; int64_t len; } fl_arr_Order;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Order) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_AtlasGroupRow
+#define FL_TYPE_fl_arr_AtlasGroupRow
+typedef struct { AtlasGroupRow *ptr; int64_t len; } fl_arr_AtlasGroupRow;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_AtlasGroupRow) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_SplitPart
+#define FL_TYPE_fl_arr_SplitPart
+typedef struct { SplitPart *ptr; int64_t len; } fl_arr_SplitPart;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_SplitPart) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_PackedFile
+#define FL_TYPE_fl_arr_PackedFile
+typedef struct { PackedFile *ptr; int64_t len; } fl_arr_PackedFile;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_PackedFile) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_ChangedFile
+#define FL_TYPE_fl_arr_ChangedFile
+typedef struct { ChangedFile *ptr; int64_t len; } fl_arr_ChangedFile;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ChangedFile) == FL_ALIGNOF(int64_t));
 #endif
 
 /* the library: nemi_editor_fdg_init is optional (the first call does it); see spec/export.md */
@@ -875,6 +920,12 @@ fl_str nemi_editor_fdg_tiles_put(fl_arr_u8 at, int32_t w, int32_t h, int32_t siz
 fl_str nemi_editor_fdg_agent_task(fl_str title, fl_str dir, fl_str base, fl_str idea, fl_str wishes, fl_arr_str languages);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_str nemi_editor_fdg_agent_said(fl_str client, fl_arr_u8 line);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_str nemi_editor_fdg_report_atlas(fl_arr_str texts, bool enabled, fl_arr_long numbers, fl_arr_AtlasGroupRow groups, fl_arr_int largest, bool people);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_str nemi_editor_fdg_report_split(fl_arr_long numbers, fl_arr_str parts, fl_arr_SplitPart sizes, fl_arr_str sources, fl_str content);
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_report_pack(fl_arr_str names, fl_arr_PackedFile files, fl_arr_str changed, fl_arr_ChangedFile changes, fl_str target, fl_str sheets, fl_arr_long numbers, fl_arr_str parts, fl_arr_SplitPart sizes, fl_arr_str sources, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
 
 #ifdef __cplusplus
 }

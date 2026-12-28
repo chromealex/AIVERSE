@@ -9,6 +9,7 @@ use geometry/outline as outlines
 use build_files as game_parts
 use build_modules as optional
 use build_plugins as native
+use build_report as reports
 use build_settings as asks
 use cell_rows
 use cells as layers
@@ -989,4 +990,40 @@ fn _options(o: optional.Options) -> [str] {
 
 @export(nemi_editor_fdg_agent_said) fn agent_said(client: str, line: [u8]) -> [str] {
 	return agent_work.said(client, line)
+}
+
+// ---- what a build says about its pack (BuildReport.h); the order of `numbers` is in build_report.fdg
+
+fn _atlas(texts: [str], enabled: bool, numbers: [long], groups: [reports.AtlasGroupRow], largest: [int]) -> reports.AtlasReport {
+	let end = 1+len(groups)
+	return reports.AtlasReport {
+		enabled: enabled, profile: texts[0], numbers: numbers, names: texts[1..end], groups: groups, left_out: texts[end..], largest: largest
+	}
+}
+
+// texts: the profile, the names of the groups, then path and reason of each picture that is left out.
+@export(nemi_editor_fdg_report_atlas) fn report_atlas(texts: [str], enabled: bool, numbers: [long], groups: [reports.AtlasGroupRow], largest: [int], people: bool) -> str {
+	let a = _atlas(texts, enabled, numbers, groups, largest)
+	return people ? reports.atlas_text(a) : data.write(reports.atlas_document(a))
+}
+
+fn _split(numbers: [long], parts: [str], sizes: [reports.SplitPart], sources: [str]) -> reports.SplitReport {
+	return reports.SplitReport { base: numbers[0], total: numbers[1], limit: numbers[2], parts: parts, sizes: sizes, sources: sources }
+}
+
+@export(nemi_editor_fdg_report_split) fn report_split(numbers: [long], parts: [str], sizes: [reports.SplitPart], sources: [str], content: str) -> str {
+	return reports.split_text(_split(numbers, parts, sizes, sources), content)
+}
+
+// `sheets` is what report_atlas wrote; numbers: raw, packed, copies, level, then those of report_split, if there is one.
+@export(nemi_editor_fdg_report_pack) fn report_pack(
+	names: [str], files: [reports.PackedFile], changed: [str], changes: [reports.ChangedFile], target, sheets: str, numbers: [long], parts: [str],
+	sizes: [reports.SplitPart], sources: [str]
+) -> str! {
+	let p = reports.PackReport {
+		names: names, files: files, raw: numbers[0], packed: numbers[1], copies: numbers[2], changed: changed, changes: changes, target: target,
+		level: int(numbers[3])
+	}
+	let split = len(numbers)>4 ? [_split(numbers[4..], parts, sizes, sources)] : []
+	return data.indented(reports.document(p, data.parse(sheets)?, split), 2)
 }

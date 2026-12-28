@@ -89,6 +89,7 @@
 #include "tools/nemibuild/ToolchainUtil.h"
 #include "apps/editor/fledge/BuildFiles.h"
 #include "apps/editor/fledge/BuildModules.h"
+#include "apps/editor/fledge/BuildReport.h"
 #include "apps/editor/fledge/BuildSettings.h"
 #include "engine/game/UserScriptEvidence.h"
 #include "tools/models/ModelConvert.h"
@@ -415,28 +416,12 @@ nemi::atlas::AtlasConfig atlasConfig(const Options& o) {
     }
 }
 
-// Machine-readable build report (editor Build window): pack totals, heaviest entries, atlases.
-Json packReportJson(const nemi::pack::WriteStats& st, const nemi::atlas::AtlasStats& as) {
-    Json j = Json::object();
-    j.set("rawBytes", Json::number(int64_t(st.rawBytes)));
-    j.set("packBytes", Json::number(int64_t(st.packBytes)));
-    j.set("entries", Json::number(int64_t(st.items.size())));
-    j.set("duplicates", Json::number(int64_t(st.duplicates)));
-    std::vector<const nemi::pack::WriteStats::Item*> top;
-    for (auto& it : st.items) top.push_back(&it);
-    std::stable_sort(top.begin(), top.end(), [](auto* a, auto* b) { return a->storedSize > b->storedSize; });
-    Json t = Json::array();
-    for (size_t i = 0; i < top.size() && i < 15; ++i) {
-        Json e = Json::object();
-        e.set("path", Json::string(top[i]->path));
-        e.set("rawBytes", Json::number(int64_t(top[i]->rawSize)));
-        e.set("storedBytes", Json::number(int64_t(top[i]->storedSize)));
-        t.push(std::move(e));
-    }
-    j.set("top", std::move(t));
-    Json r = Json::object();
-    r.set("pack", std::move(j));
-    r.set("atlas", as.toJson());
+// The build report for the Build window of the editor.
+nemi::fledge::PackReport packReport(const nemi::pack::WriteStats& st, const nemi::build::FileRulesReport& rules, const std::string& target, int level) {
+    nemi::fledge::PackReport r;
+    r.raw = st.rawBytes, r.packed = st.packBytes, r.copies = st.duplicates, r.target = target, r.level = level;
+    for (const auto& it : st.items) r.files.push_back({it.path, it.rawSize, it.storedSize, it.codec == nemi::pack::Codec::Zstd, it.duplicate});
+    for (const auto& it : rules.items) r.changed.push_back({it.path, it.what, it.before, it.after});
     return r;
 }
 
@@ -642,18 +627,12 @@ fs::path contentPack(Options& o) {
     nemi::atlas::finishStats(as, st);
     for (auto& m : st.warnings) info("предупреждение: " + m);
     std::string report = nemi::pack::sizeReport(st, 15) + as.report();
+    nemi::fledge::SplitReport split{sr.baseBytes, sr.totalBytes, sc.opt.chunkSize, {}, sc.sources};
+    for (const auto& c : sr.chunks) split.parts.push_back({c.file, c.sha256, c.size, c.files});
     if (sc.enabled) {
-        report += "разбиение: в сборке " + nemi::pack::formatBytes(sr.baseBytes) + ", докачка " + std::to_string(sr.chunks.size()) +
-                  " част. (до " + nemi::pack::formatBytes(sc.opt.chunkSize) + "), всего " + nemi::pack::formatBytes(sr.totalBytes) + "\n";
-        for (auto& c : sr.chunks) report += "  " + c.file + "  " + nemi::pack::formatBytes(c.size) + ", файлов " + std::to_string(c.files) + "\n";
-        if (sr.chunks.empty()) report += "  всё поместилось в сборку — докачивать нечего\n";
-        else if (sc.sources.empty())
-            report += "ВНИМАНИЕ: в game.json нет packaging.sources — игре неоткуда скачивать части (если игра не задаёт источник сама)\n";
-        else {
-            report += "выложите папку chunks/ по адресу:";
-            for (auto& s : sc.sources) report += " " + s;
-            report += "  ({hash} = " + [&] { char b[17]; std::snprintf(b, sizeof b, "%016llx", static_cast<unsigned long long>(st.contentHash)); return std::string(b); }() + ")\n";
-        }
+        char content[17];
+        std::snprintf(content, sizeof content, "%016llx", static_cast<unsigned long long>(st.contentHash));
+        report += nemi::fledge::splitText(split, content);
     }
     for (auto& n : notes) report += n + "\n";
     if (w.external())
@@ -661,53 +640,8 @@ fs::path contentPack(Options& o) {
     std::stringstream ss(report);
     for (std::string line; std::getline(ss, line);) info(line);
     writeText(dir / "size-report.txt", report);
-    {
-        Json rep = packReportJson(st, as);
-        {   // every entry (the editor's Build window lists and sorts them) + what the file rules did
-            Json files = Json::array();
-            for (auto& it : st.items) {
-                Json e = Json::object();
-                e.set("path", Json::string(it.path));
-                e.set("rawBytes", Json::number(int64_t(it.rawSize)));
-                e.set("storedBytes", Json::number(int64_t(it.storedSize)));
-                e.set("codec", Json::string(it.codec == nemi::pack::Codec::Zstd ? "zstd" : "store"));
-                if (it.duplicate) e.set("duplicate", Json::fromBool(true));
-                files.push(std::move(e));
-            }
-            rep.set("files", std::move(files));
-            Json rules = Json::array();
-            for (auto& it : fr.items) {
-                Json e = Json::object();
-                e.set("path", Json::string(it.path)); e.set("what", Json::string(it.what));
-                e.set("before", Json::number(int64_t(it.before))); e.set("after", Json::number(int64_t(it.after)));
-                rules.push(std::move(e));
-            }
-            rep.set("fileRules", std::move(rules));
-            rep.set("target", Json::string(o.profile));
-            rep.set("level", Json::number(int64_t(wo.level)));
-        }
-        if (sc.enabled) {
-            Json s = Json::object();
-            s.set("baseBytes", Json::number(int64_t(sr.baseBytes)));
-            s.set("totalBytes", Json::number(int64_t(sr.totalBytes)));
-            s.set("chunkSize", Json::number(int64_t(sc.opt.chunkSize)));
-            Json arr = Json::array();
-            for (auto& c : sr.chunks) {
-                Json e = Json::object();
-                e.set("file", Json::string(c.file));
-                e.set("bytes", Json::number(int64_t(c.size)));
-                e.set("files", Json::number(int64_t(c.files)));
-                e.set("sha256", Json::string(c.sha256));
-                arr.push(std::move(e));
-            }
-            s.set("chunks", std::move(arr));
-            Json src = Json::array();
-            for (auto& u : sc.sources) src.push(Json::string(u));
-            s.set("sources", std::move(src));
-            rep.set("split", std::move(s));
-        }
-        writeText(dir / "size-report.json", rep.dump(2) + "\n");
-    }
+    writeText(dir / "size-report.json",
+              nemi::fledge::packJson(packReport(st, fr, o.profile, wo.level), as.summary(), sc.enabled ? &split : nullptr) + "\n");
     o.packFiles[key] = out;
     return out;
 }

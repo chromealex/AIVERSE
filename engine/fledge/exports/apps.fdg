@@ -1,4 +1,5 @@
 // C functions of the parts that belong to Studio, the programs and scripts.
+use amounts
 use foresight
 use match_rules as rules
 use planet_map
@@ -138,7 +139,7 @@ use telemetry
 }
 
 @export(nemi_fdg_device_decimal) fn device_decimal(v: f64, places: int) -> str {
-	return telemetry.decimal(v, places)
+	return amounts.decimal(v, places)
 }
 
 @export(nemi_fdg_device_without_paths) fn device_without_paths(s: str) -> str {
