@@ -591,7 +591,7 @@ fn on_event(s: State, event: str) -> bool {
 ```
 
 Only events that a script listens to reach it: names of `view.on`, `frame`, and `ui.NAME` for `event('NAME')` of a document. The modules are
-`view`, `ui`, `game` and `sound` in `engine/fledge/scripts`; each function has a comment there. A project may have scripts of both kinds.
+`view`, `ui`, `game`, `native` and `sound` in `engine/fledge/scripts`; each function has a comment there. A project may have scripts of both kinds.
 
 They are machine code of the game, not text that the game reads: `tools/fledge/scripts.py` compiles those of this repository, `nemibuild`
 those of a project (needs `fledge`). A changed script does nothing until the next build, and the log says so. An error ends the script, not

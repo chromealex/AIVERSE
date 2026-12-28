@@ -1,4 +1,5 @@
-/* What scripts of games in Fledge call in the engine: the `extern fn` lines of view.fdg, ui.fdg, game.fdg and sound.fdg.
+/* What scripts of games in Fledge call in the engine: the `extern fn` lines of view.fdg, ui.fdg, game.fdg, native.fdg and
+ * sound.fdg.
  * The scripts can be a DLL of their own (NEMI_FLEDGE_DLL), which cannot see functions of the program, so the program
  * gives them this table (Host.c has the functions with the names that Fledge looks for). */
 #ifndef NEMI_FLEDGE_SCRIPTS_HOST_H
@@ -23,6 +24,11 @@
     V(view_selection, (int64_t *out, int32_t n), (out, n)) \
     V(view_select, (const int64_t *units, int32_t n), (units, n)) \
     V(view_log, (const char *text), (text)) \
+    X(bool, view_position, (int64_t unit, double *out), (unit, out)) \
+    X(bool, view_to_screen, (double x, double z, double y, double *out), (x, z, y, out)) \
+    V(view_draw, (const double *points, const uint32_t *colors, int32_t n, int32_t layer), (points, colors, n, layer)) \
+    X(bool, view_send, (const char *command, const double *args, int32_t n, const int64_t *units, int32_t many), \
+      (command, args, n, units, many)) \
     V(ui_open, (const char *name, const char *params), (name, params)) \
     V(ui_close, (const char *name), (name)) \
     V(ui_text, (const char *key, const char *value), (key, value)) \
@@ -33,6 +39,17 @@
     X(const char *, ui_arg_text, (int32_t at), (at)) \
     X(int32_t, game_find_units, (int32_t owner, const char *kind), (owner, kind)) \
     V(game_found, (int64_t *out, int32_t n), (out, n)) \
+    X(bool, game_unit, (int64_t id, double *out), (id, out)) \
+    X(const char *, game_unit_kind, (int64_t id), (id)) \
+    X(double, game_resource, (int32_t player, const char *name), (player, name)) \
+    X(int32_t, game_tick, (void), ()) \
+    X(int32_t, native_snapshot, (const char *module), (module)) \
+    X(int32_t, native_field, (int32_t value, const char *key), (value, key)) \
+    X(int32_t, native_item, (int32_t value, int32_t at), (value, at)) \
+    X(int32_t, native_count, (int32_t value), (value)) \
+    X(double, native_number, (int32_t value), (value)) \
+    X(int64_t, native_whole, (int32_t value), (value)) \
+    X(const char *, native_text, (int32_t value), (value)) \
     X(int32_t, sound_say, (const char *text, const char *voice, int32_t seed, double pitch, int64_t speaker, const char *label, bool interrupt), \
       (text, voice, seed, pitch, speaker, label, interrupt)) \
     V(sound_silence, (int64_t speaker, double fade), (speaker, fade)) \

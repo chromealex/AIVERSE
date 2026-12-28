@@ -136,6 +136,51 @@ void hostSelect(const int64_t* units, int32_t n) {
     if (selected.size() > 256) return running->logLine(true, "view.select: at most 256 units");
     running->select(std::move(selected));
 }
+bool hostPosition(int64_t unit, double* out) {
+    const Entity e = Entity::fromPacked(uint64_t(unit));
+    render::float3 p{};
+    if (!e.valid() || !running->visualPosition || !running->visualPosition(e.packed(), p)) return false;
+    out[0] = p.x; out[1] = p.z; out[2] = p.y;
+    return true;
+}
+bool hostToScreen(double x, double z, double y, double* out) {
+    render::float2 p{0, 0};
+    const bool seen = toWindow(running->camera, float(x), float(y), float(z), p);
+    out[0] = p.x; out[1] = p.y;
+    return seen;
+}
+void hostDraw(const double* points, const uint32_t* colors, int32_t n, int32_t layer) {
+    auto& im = *running;
+    if (n % 3 != 0) return im.logLine(true, "view.draw: not a whole number of triangles");
+    if (im.drawVerts + size_t(n) > (size_t(1) << 20)) return im.logLine(true, "view.draw: more than 1048576 corners this frame");
+    std::vector<ViewDrawVertex> corners(size_t(std::max(n, 0)));   // validated first: a failed call adds nothing
+    for (size_t i = 0; i < corners.size(); ++i) {
+        corners[i].x = float(points[i * 2]); corners[i].y = float(points[i * 2 + 1]); corners[i].rgba = colors[i];
+        if (!std::isfinite(corners[i].x) || !std::isfinite(corners[i].y)) return im.logLine(true, "view.draw: a corner has to be finite");
+    }
+    if (!corners.empty()) im.draw({}, layer, corners);
+}
+bool hostSend(const char* id, const double* args, int32_t n, const int64_t* units, int32_t many) {
+    auto& im = *running;
+    const auto wrong = [&](const std::string& what) { im.logLine(true, "view.send '" + std::string(id) + "': " + what); return false; };
+    ScriptEngine* engine = im.vm.module->scripts();
+    const int k = engine ? engine->findCommand(id) : -1;
+    if (k < 0) return wrong("no such command");
+    const ScriptCommandDef& command = engine->commands()[size_t(k)];
+    if (n != argSlots(command)) return wrong("needs " + std::to_string(argSlots(command)) + " values, got " + std::to_string(n));
+    for (int32_t i = 0; i < n; ++i) if (!(std::abs(args[i]) < 1e14)) return wrong("a value is out of range");
+    Command c;
+    c.type = kCmdScript;
+    c.param = k;
+    for (const auto& a : command.args) {
+        if (a.kind == ScriptArgDef::Point) appendScriptPoint(c, realFromDouble(args[0]), realFromDouble(args[1]));
+        else c.args.push_back(int64_t(args[0]));
+        args += a.slots();
+    }
+    for (int32_t i = 0; i < many; ++i) c.units.push_back(Entity::fromPacked(uint64_t(units[i])));
+    if (im.commands.size() < 64) im.commands.push_back(std::move(c));
+    return true;
+}
 void hostLog(const char* text) { running->logLine(false, text); }
 
 // JSON of a script; an error goes to the log
@@ -186,6 +231,66 @@ int32_t hostFindUnits(int32_t owner, const char* kind) {
     return int32_t(im.found.size());
 }
 
+const World* livingUnit(int64_t id, Entity& e) {
+    e = Entity::fromPacked(uint64_t(id));
+    const World& world = running->vm.sim->world();
+    return e.valid() && world.alive(e) && world.tryGetConst<Unit>(e) && world.tryGetConst<Owner>(e) && world.tryGetConst<Transform>(e) ? &world : nullptr;
+}
+bool hostUnit(int64_t id, double* out) {
+    Entity e;
+    const World* world = livingUnit(id, e);
+    if (!world) return false;
+    const Vec3 at = world->tryGetConst<Transform>(e)->pos;
+    out[0] = world->tryGetConst<Owner>(e)->player;
+    out[1] = at.x.toDouble();
+    out[2] = at.z.toDouble();
+    out[3] = world->tryGetConst<Unit>(e)->hp.toDouble();
+    out[4] = running->vm.module->stat(*running->vm.sim, e, Stat::MaxHp).toDouble();
+    return true;
+}
+const char* hostUnitKind(int64_t id) {
+    Entity e;
+    const World* world = livingUnit(id, e);
+    return give(world ? running->vm.module->rules().types[world->tryGetConst<Unit>(e)->type].id : std::string());
+}
+double hostResource(int32_t player, const char* name) {
+    const World& world = running->vm.sim->world();
+    const int at = running->vm.module->rules().findResource(name);
+    if (at < 0) { running->logLine(true, std::string("game.resource: no resource '") + name + "'"); return 0; }
+    return player >= 0 && size_t(player) < sideEconomySlots(world) ? sideEconomy(world, uint8_t(player)).stock[size_t(at)].toDouble() : 0;
+}
+int32_t hostTick() { return int32_t(running->vm.sim->tick()); }
+
+int32_t hold(const Json& value) {
+    if (value.isNull()) return 0;
+    running->values.push_back(&value);
+    return int32_t(running->values.size());
+}
+const Json& held(int32_t value) {
+    static const Json nothing;
+    return value > 0 && size_t(value) <= running->values.size() ? *running->values[size_t(value) - 1] : nothing;
+}
+int32_t hostSnapshot(const char* module) {
+    auto& im = *running;
+    im.shown.push_back(im.vm.module->native().viewSnapshot(*im.vm.module, *im.vm.sim, im.player, module));
+    return hold(im.shown.back());
+}
+int32_t hostField(int32_t value, const char* key) { return hold(held(value)[key]); }
+int32_t hostItem(int32_t value, int32_t at) {
+    const Json& list = held(value);
+    return list.isArray() && at >= 0 && size_t(at) < list.items().size() ? hold(list.items()[size_t(at)]) : 0;
+}
+int32_t hostCount(int32_t value) { const Json& list = held(value); return list.isArray() ? int32_t(list.items().size()) : 0; }
+double hostValueNumber(int32_t value) {
+    const Json& v = held(value);
+    return v.boolean() ? 1 : v.fx().toDouble();
+}
+int64_t hostWhole(int32_t value) {
+    const Json& v = held(value);
+    return v.isString() ? std::strtoll(v.str().c_str(), nullptr, 10) : int64_t(hostValueNumber(value));
+}
+const char* hostValueText(int32_t value) { return give(held(value).str()); }
+
 int32_t hostSay(const char* text, const char* voice, int32_t seed, double pitch, int64_t speaker, const char* label, bool interrupt) {
     if (!running->sound) return 0;
     ScriptSpeech s;
@@ -227,9 +332,13 @@ const nemi_script_host kScriptHost = {
     .view_player = hostPlayer, .view_screen = hostScreen, .view_notice = hostNotice, .view_effect = hostEffect,
     .view_sound = hostSound, .view_camera = hostCamera, .view_set_camera = hostSetCamera,
     .view_selection_count = hostSelectionCount, .view_selection = hostFound, .view_select = hostSelect, .view_log = hostLog,
+    .view_position = hostPosition, .view_to_screen = hostToScreen, .view_draw = hostDraw, .view_send = hostSend,
     .ui_open = hostUiOpen, .ui_close = hostUiClose, .ui_text = hostUiText, .ui_number = hostUiNumber, .ui_flag = hostUiFlag,
     .ui_data = hostUiData, .ui_arg_number = hostArgNumber, .ui_arg_text = hostArgText,
-    .game_find_units = hostFindUnits, .game_found = hostFound,
+    .game_find_units = hostFindUnits, .game_found = hostFound, .game_unit = hostUnit,
+    .game_unit_kind = hostUnitKind, .game_resource = hostResource, .game_tick = hostTick,
+    .native_snapshot = hostSnapshot, .native_field = hostField, .native_item = hostItem, .native_count = hostCount,
+    .native_number = hostValueNumber, .native_whole = hostWhole, .native_text = hostValueText,
     .sound_say = hostSay, .sound_silence = hostSilence, .sound_speaker = hostSpeaker, .sound_queued = hostQueued,
     .sound_speaking = hostSpeaking, .sound_caption = hostCaption};
 } // namespace
@@ -267,6 +376,8 @@ bool ViewScripts::Impl::callCompiled(std::string_view name) {
         if (script->disabled || !script->events.contains(name)) continue;
         const Running now(*this);
         taken = script->call.fn(script->call.ctx, {name.data(), int64_t(name.size())}) || taken;
+        values.clear();
+        shown.clear();
         if (const std::string error = scriptError(); !error.empty()) {
             logLine(true, script->file + " " + error + " [view script disabled]");
             script->disabled = true;

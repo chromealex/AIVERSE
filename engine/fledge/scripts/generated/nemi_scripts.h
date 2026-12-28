@@ -62,6 +62,10 @@ fl_fn_str__bool nemi_scripts_start3(void);
 fl_fn_str__bool nemi_scripts_start4(void);
 /* the result lives until the call after next on this thread: copy it, or call nemi_scripts_keep() to keep it until nemi_scripts_thread_end() */
 fl_fn_str__bool nemi_scripts_start5(void);
+/* the result lives until the call after next on this thread: copy it, or call nemi_scripts_keep() to keep it until nemi_scripts_thread_end() */
+fl_fn_str__bool nemi_scripts_start6(void);
+/* the result lives until the call after next on this thread: copy it, or call nemi_scripts_keep() to keep it until nemi_scripts_thread_end() */
+fl_fn_str__bool nemi_scripts_start7(void);
 
 #ifdef __cplusplus
 }
