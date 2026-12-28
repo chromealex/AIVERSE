@@ -21,8 +21,6 @@
 #include "nav_gpu_sparse_flow_fixture.h"
 #include "nav_gpu_sparse_anyangle_fixture.h"
 #include "nav_gpu_sphere_fixture.h"
-#include "nav_gpu_sphere_lod_fixture.h"
-#include "nav_gpu_sphere_route_fixture.h"
 
 namespace nemi::nav::test {
 inline int run(gfx::Device& d){
@@ -49,8 +47,6 @@ inline int run(gfx::Device& d){
     one("runSparseFlow",runSparseFlow);
     one("runSparseAnyAngle",runSparseAnyAngle);
     one("runSphere",runSphere);
-    one("runSphereLod",runSphereLod);
-    one("runSphereRoutes",runSphereRoutes);
     return failed?1:0;
 }
 } // namespace nemi::nav::test

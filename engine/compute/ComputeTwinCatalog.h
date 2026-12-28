@@ -77,9 +77,9 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("nav.sparse_volume_any_angle", "nav", "engine/fledge/SpaceWays.h", "engine/nav/GpuSparseVolumeAnyAngle.h", BitExact) \
     X("nav.sparse_volume_flow_field", "nav", "engine/fledge/SpaceWays.h", "engine/nav/GpuSparseVolumeFlowField.h", BitExact) \
     X("nav.sparse_volume_hierarchy", "nav", "engine/fledge/SpaceWays.h", "engine/nav/GpuSparseVolumeHierarchy.h", BitExact) \
-    X("nav.sphere_navigation", "nav", "engine/nav/SphereNavigation.h", "engine/nav/GpuSphereNavigation.h", BitExact) \
-    X("nav.sphere_navigation_lod", "nav", "engine/nav/SphereNavigationLod.h", "engine/nav/GpuSphereNavigationLod.h", BitExact) \
-    X("nav.sphere_route", "nav", "engine/nav/SphereRoute.h", "engine/nav/GpuSphereRoute.h", BitExact) \
+    X("nav.sphere_navigation", "nav", "engine/fledge/SphereWays.h", "engine/nav/GpuSphereNavigation.h", BitExact) \
+    X("nav.sphere_navigation_lod", "nav", "engine/fledge/SphereWays.h", "engine/nav/GpuSphereNavigation.h", BitExact) \
+    X("nav.sphere_route", "nav", "engine/fledge/SphereWays.h", "engine/nav/GpuSphereNavigation.h", Tolerance) \
     X("nav.volume_navigation", "nav", "engine/nav/VolumeNavigation.h", "engine/nav/GpuVolumeNavigation.h", BitExact) \
     X("noise.integer_noise", "noise", "engine/fledge/Noise.h", "libraries/include/nemilib/algorithms/GpuNoise.h", BitExact) \
     X("grid.fields", "grid", "engine/fledge/Grid.h", "libraries/include/nemilib/algorithms/GpuGridFields.h", BitExact) \

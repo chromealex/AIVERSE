@@ -1,6 +1,6 @@
 // Abstract HPA* route graphs as step tables (NAV): the graph cellHpaRoute / cellClusterHpaRoute search, baked so that
 // cellAStar (CPU) and GpuCellSearch's Search kernel (GPU, GpuCellSearch.h) run it bit for bit alike. Moved out of
-// GpuCellSearch.h so CPU-only code (planet navigation, SphereNavigation.h) can use it without the GPU headers.
+// GpuCellSearch.h so CPU-only code can use it without the GPU headers.
 #pragma once
 #include <algorithm>
 #include <cstdint>
@@ -58,7 +58,7 @@ inline CellRouteGraph bakeCellHpaRoute(const CellHpaGraph& G, int w, int sx, int
 }
 // Cube-sphere / stitched variant (cellClusterHpaRoute): heurCell(cell) -> uint32_t, entrance crossings cost
 // crossCost(cell, across) (10 in the overload without it, as cellClusterHpaRoute; planet navigation passes the real
-// step cost, SphereNavigation.h).
+// step cost).
 template <class Heur, class CrossCost>
 CellRouteGraph bakeClusterHpaRoute(const CellClusterHpaGraph& G, const CellClusterTopo& T, int sc, int gc, Heur&& heurCell,
                                    const std::vector<uint32_t>& fromS, const std::vector<uint32_t>& toT, CrossCost&& crossCost) {

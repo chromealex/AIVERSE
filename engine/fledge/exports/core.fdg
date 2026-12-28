@@ -8,6 +8,7 @@ use road_paint
 use road_rows
 use road_shapes
 use space_ways
+use sphere_ways
 
 // RGBA of the tile of a material of the roads.
 @export(nemi_fdg_road_tile) fn road_tile(mat, size: int) -> [u8] {
@@ -137,4 +138,37 @@ fn _silent(issue: str) {}
 
 @export(nemi_fdg_space_rooms) fn space_rooms(size, bricks: [int], blocked: [u32], links: [long]) -> [long] {
 	return space_ways.rooms(size, bricks, blocked, links)
+}
+
+// Ways over a sphere: sphere_ways.fdg says how the rows look.
+@export(nemi_fdg_sphere_ways) fn sphere_ways_of(far: bool, frequency: int, cost: [u8], links: [long], ends: [int], most: int) -> [long] {
+	return sphere_ways.ways(far, frequency, cost, links, ends, most)
+}
+
+@export(nemi_fdg_sphere_field) fn sphere_field(frequency: int, cost: [u8], links: [long], goals: [int]) -> [long] {
+	return sphere_ways.field(frequency, cost, links, goals)
+}
+
+@export(nemi_fdg_sphere_walks) fn sphere_walks(frequency: int, cost: [u8], ends: [int]) -> [long] {
+	return sphere_ways.walks(frequency, cost, ends)
+}
+
+@export(nemi_fdg_sphere_pull) fn sphere_pull(frequency: int, cost: [u8], links: [long], way: [int], most: int) -> [long] {
+	return sphere_ways.pull(frequency, cost, links, way, most)
+}
+
+@export(nemi_fdg_sphere_route) fn sphere_route(frequency: int, cost: [u8], links: [long], way: [int], radius: f64, distances: [f64]) -> [f64] {
+	return sphere_ways.route(frequency, cost, links, way, radius, distances)
+}
+
+@export(nemi_fdg_sphere_steps) fn sphere_steps(kind, level, frequency: int, cost: [u8], links: [long]) -> [u32] {
+	return sphere_ways.steps(kind, level, frequency, cost, links)
+}
+
+@export(nemi_fdg_sphere_bounds) fn sphere_bounds(level, frequency: int, cost: [u8], links: [long], goals: [int]) -> [u32] {
+	return sphere_ways.bounds(level, frequency, cost, links, goals)
+}
+
+@export(nemi_fdg_sphere_levels) fn sphere_levels(frequency: int, cost: [u8], links: [long]) -> [int] {
+	return sphere_ways.levels(frequency, cost, links)
 }

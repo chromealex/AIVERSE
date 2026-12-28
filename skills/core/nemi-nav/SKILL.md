@@ -65,16 +65,9 @@ game rules (`movement.pathfinding`).
   `RegionsExact`), `spaceField` (costs and next cells for a group, `SpaceArea` bounds it), `spaceSight`, `spacePull`. Ask for many ways
   in one call: each call prepares the space. GPU twins `GpuSparseVolumeHierarchy.h`, `GpuSparseVolumeFlowField.h`,
   `GpuSparseVolumeAnyAngle.h`.
-- Planets (sphere cell topologies, no map grid): `SphereNavigation.h` over `spatial::CubeSphereTopology` or
-  `spatial::GeodesicSphere` (`setCellCosts` 0 blocked / 1..255, `setLinks` over cell ids, `findPath` A* with an
-  admissible chord heuristic, `buildHpa` + `findPathHpa` (face tiles / coarse geodesic patches / caller clusters),
-  `flowField` + `flowStep` / `flowFollow`, `lineWalk` great-circle line of sight, `smoothPath`, `sampleRoute`). GPU
-  twin `GpuSphereNavigation.h`: searches are `GpuCellSearch` over the baked tables, `GpuSphereLines` line walks
-  (one kernel per topology, `encodeCube` / `encodeGeodesic`, SPATIUM's shader cellFromDir inline).
-- Planet LOD and routes: `SphereNavigationLod.h` (`findPathLod` coarse route + fine corridor A*, fallback keeps
-  reachability; `flowFieldInCorridor`), incremental HPA* refresh after `setCellCost` / `setLinkEnabled`;
-  `SphereRoute.h` (`smoothRouteTurns` fillets, `sampleSmoothRoute`, `followSphereRoute`). GPU twins
-  `GpuSphereNavigationLod.h`, `GpuSphereRoute.h`.
+- Planets without a map grid: `engine/fledge/SphereWays.h` (package `navigation` of Fledge) over the cells of `spatial::GeodesicSphere`:
+  `sphereWays` (`coarseFirst` for far goals), `sphereField`, `sphereWalks`, `spherePull`, `sphereRoute` (round turns, places, headings).
+  Fledge code uses `navigation/sphere` and `navigation/sphere_route` itself, also to follow a route. GPU twins `GpuSphereNavigation.h`.
 - Scheduling: `PathScheduler.h` (`GridPathScheduler` submit / cancel / setPriority / tick, budget per tick, aging,
   `GridPathCache` Exact / Cost / Off, `gridChanged`, `linkChanged`, `takeBatch` / `finishBatch` for the GPU AStar
   batch backend). Asynchronous requests of any caller: `PathRequestQueue.h` (`tick` for whole searches,

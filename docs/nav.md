@@ -32,7 +32,7 @@ and Metal from one shader body) that is checked against the CPU bit for bit (`ne
 | sparse volumes: search over regions, bricks as clusters (in the Fledge package `navigation`) | `engine/fledge/SpaceWays.h` | `GpuSparseVolumeHierarchy.h` |
 | sparse volumes: 3D flow fields for groups (in the Fledge package `navigation`) | `engine/fledge/SpaceWays.h` | `GpuSparseVolumeFlowField.h` |
 | sparse volumes: Theta*, Lazy Theta*, brick-skipping line of sight, string pulling (in the Fledge package `navigation`) | `engine/fledge/SpaceWays.h` | `GpuSparseVolumeAnyAngle.h` |
-| planets: A*, HPA*, flow fields on cube-sphere and geodesic cells, great-circle smoothing | `SphereNavigation.h`, `CellRouteGraph.h` | `GpuSphereNavigation.h` (+ `GpuCellSearch.h` kernels) |
+| planets: ways, fields, coarser levels, straight and round routes on geodesic cells (in the Fledge package `navigation`) | `engine/fledge/SphereWays.h` | `GpuSphereNavigation.h` (+ `GpuCellSearch.h` kernels) |
 | cave route following / steering (ECS) | `CaveEcsRouteFollow.h`, `CaveEcsSteering.h`, `CaveSimulationNavigation.h` | - |
 
 Users: the engine's game map grid (`engine/game/MapGrid`, see "Game map grid" below), the bots library
@@ -207,37 +207,19 @@ cutting), off-mesh links, integers, the same result on every machine.
 
 ## Planets
 
-Paths on a sphere surface for any project, without the game map grid. `SphereNavigation nav(topology)` takes a SPATIUM
-`SphereCellTopology`: `CubeSphereTopology` or `GeodesicSphere(n)`, steps from `bakeSphereSteps`.
+Ways over a sphere, without the game map grid, are those of the Fledge package `navigation` (`navigation/sphere`, `navigation/sphere_route`).
+C++ calls them through `engine/fledge/SphereWays.h`. The cells are the hexagons and twelve pentagons of `spatial::GeodesicSphere(n)`,
+with the same numbers. Planets of the game map (cube-sphere) are searched by `game::MapGrid`.
 
-- Cell costs `setCellCosts` (0 blocked, 1..255 multiplier), links `setLinks` / `setLinkEnabled` over cell ids. A step
-  costs (chord + 1) x the cost of the cell entered; on the cube sphere a diagonal step also needs both side cells open.
-- `findPath` (A*, heuristic floor(chord) x minimum cost, admissible and consistent), `buildHpa` + `findPathHpa` (cube
-  sphere: face tiles across seams, the same clusters as `CellClusterHpa`; geodesic: nearest cell of a coarser geodesic
-  grid), `flowField(goals)` + `flowNext` / `flowFollow`.
-- Great-circle smoothing: `lineWalk(a, b)` follows the arc between two cell centres, `smoothPath` string-pulls the cell
-  path (never longer, never across a link), `sampleRoute` gives position and heading along the arcs.
-- GPU: A*, HPA* and flow fields run on `GpuCellSearch.h`'s kernels over the baked tables; `GpuSphereLines` does the arc
-  line of sight in one dispatch (SPATIUM's shader `cubeSphereCellFromDir` / `geodesicCellFromDir` inline), and smoothing on the GPU gives the same route as the CPU.
-- **Levels of detail** (`SphereNavigationLod.h`): coarser levels of the same topology (cube face size N >> l,
-  geodesic frequency n >> l); a cell's parent is the coarser level's cellFromDir of its centre, so levels nest. A coarse
-  cell is open when any of its fine cells is open (cost = rounded mean scaled by open share). `findPathLod` picks a
-  level by distance, finds a coarse route, widens it by `margin` rings into a corridor and runs fine A* inside it,
-  falling back to the full fine A* when the corridor fails, so reachability always equals plain A*. Measured on
-  cube(96) / geodesic(80): about 0.5 ms per query against 1.6 / 2.2 ms for A*, cost within 1% of optimal.
-  `flowFieldInCorridor` limits flow fields to the corridor.
-- **Incremental HPA\***: `setCellCost` / `setLinkEnabled` mark only the affected clusters; the next query refreshes
-  their entrances and inner costs (0.6 ms after one blocked cell against 80-130 ms for a full rebuild); the result
-  equals a full rebuild.
-- **Smooth routes** (`SphereRoute.h`): `smoothRouteTurns(nav, route, {radius})` replaces corners with circular-arc
-  fillets on the sphere, each checked against the cells (smaller radius or the sharp corner when blocked; never next to a
-  link). `sampleSmoothRoute(route, s)` gives position and unit heading; `followSphereRoute` gives an agent progress,
-  lookahead target, desired heading, speed and replan / arrived / link flags (the `Steering.h` conventions).
-  GPU-TWIN: exempt for `followSphereRoute` (per-agent control logic); sampling and clearance walks have twins.
-- GPU: `GpuSphereNavigationLod.h` (coarse costs, corridor rings, corridor step tables; searches on `GpuCellSearch`),
-  `GpuSphereRoute.h` (route samples, fillet clearance walks with SPATIUM's shader cellFromDir inline).
-- Verify: `nemi_nav_sphere_lod_tests`, `nemi_nav_sphere_route_tests`, `nemi_nav_sphere_tests` (both topologies, A* == Dijkstra, seams and 7-neighbour corners, flow fields,
-  smoothing), GPU parity in `nemi_nav_gpu_*`.
+- `SphereCosts`: the frequency, a cost for each cell (0 blocked, 1..255) and links. A step costs (chord + 1) x the cost of the cell entered.
+- `sphereWays` finds the cheapest ways; with `coarseFirst` it searches a coarser sphere first and then only near that way, which is faster
+  for far goals and may be a little dearer, but finds a way exactly when the full search does. `sphereField` gives a group the cost and the
+  next cell everywhere.
+- `sphereWalks` follows the arc between two cells, `spherePull` straightens a way (never dearer, never across a link), `sphereRoute` makes
+  round turns that stay on open cells and gives places and headings. To follow a route use `sphere_route.follow` from Fledge code.
+- GPU (`GpuSphereNavigation.h`): ways and fields run on `GpuCellSearch.h`'s kernels over `sphereSteps`; `GpuSphereLines` walks arcs,
+  `GpuSphereLevels` makes coarser spheres and corridors, `GpuSphereRoutes` samples and walks routes (places to 0.001, the rest bit for bit).
+- Verify: `nemi_fledge_sphere_ways_tests` (costs against a plain Dijkstra, a digest of the results), GPU parity in `nemi_nav_gpu_*`.
 
 ## Path requests: scheduler and cache
 

@@ -287,8 +287,6 @@
     "engine/nav/GpuNavFunnel.h",
     "engine/nav/GpuOrca.h",
     "engine/nav/GpuSphereNavigation.h",
-    "engine/nav/GpuSphereNavigationLod.h",
-    "engine/nav/GpuSphereRoute.h",
     "engine/spatial/GpuCubeSphere.h",
     "engine/spatial/GpuGeodesicSphere.h",
     "engine/spatial/GpuSdfPrimitiveBvh.h",
@@ -1519,7 +1517,13 @@
     "engine/render/shaders/model_graph.fdg",
     "engine/render/shaders/model_shadow.fdg",
     "engine/render/shaders/model_shape.fdg",
-    "engine/render/shaders/page_feedback.fdg"
+    "engine/render/shaders/page_feedback.fdg",
+    "engine/fledge/SphereWays.cpp",
+    "engine/fledge/SphereWays.h",
+    "engine/fledge/sphere_ways.fdg",
+    "tests/fledge/sphere_ways.cpp",
+    "tests/render/nav_gpu_sphere_fixture.h",
+    "docs/agent-handoffs/fledge-core-sphere-ways.md"
   ],
   "traits": {
     "editable": false,

@@ -7,3 +7,4 @@ nemi_fledge_test(road_model engine/roads/RoadModel.cpp engine/roads/RoadNet.cpp 
                  engine/core/Fixed.cpp engine/core/FixedMath.cpp engine/data/Json.cpp)
 nemi_fledge_test(grid_ways)
 nemi_fledge_test(space_ways)
+nemi_fledge_test(sphere_ways engine/spatial/CubeSphere.cpp engine/core/Fixed.cpp engine/core/FixedMath.cpp)
