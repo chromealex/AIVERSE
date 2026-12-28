@@ -41,6 +41,7 @@ struct Reading {
 struct Writing {
     std::vector<uint8_t> bytes;
     bool distances;
+    bool whole = false;   // large volumes too, not the name of their file
 
     void raw(const void* from, size_t size) {
         const auto* b = static_cast<const uint8_t*>(from);
@@ -80,7 +81,7 @@ void fields(auto& a, FxCollision& c) {
     if constexpr (requires { a.distances; }) {
         StaticSdfVolume none;
         std::string nowhere;
-        const bool filed = c.staticSdf.dimension > kStaticSdfInlineMaxDimension;
+        const bool filed = !a.whole && c.staticSdf.dimension > kStaticSdfInlineMaxDimension;
         if (a.distances && filed && !validSdfResourcePath(c.staticSdfAsset)) throw std::runtime_error("High-resolution SDF requires external asset export");
         pass(a, a.distances && !filed ? c.staticSdf : none, a.distances && filed ? c.staticSdfAsset : nowhere);
     } else pass(a, c.staticSdf, c.staticSdfAsset);
@@ -157,6 +158,12 @@ bool readEffect(const std::string& json, const std::string& where, fx::EffectDef
     errors.insert(errors.end(), faults.begin(), faults.end());
     links = std::move(r.links);
     return true;
+}
+
+std::vector<unsigned char> effectBytes(const fx::EffectDef& effect) {
+    Writing w{{}, true, true};
+    one(w, const_cast<fx::EffectDef&>(effect));
+    return std::move(w.bytes);
 }
 
 std::string writeEffect(const fx::EffectDef& effect, bool distances) {
