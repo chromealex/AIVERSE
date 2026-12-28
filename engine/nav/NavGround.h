@@ -1,8 +1,6 @@
 #pragma once
 // A navigation mesh from triangle geometry (docs/nav.md "Generation"): floors and steps from engine/fledge/NavGround.h, rooms, doors
 // and paths from NavMesh.h. Games written in Fledge use the package `navigation/ground` itself, which also takes changes in place.
-#include <cmath>
-#include <cstdlib>
 #include <string>
 #include "engine/fledge/NavGround.h"
 #include "engine/nav/NavMesh.h"
@@ -12,7 +10,7 @@ namespace nemi::nav {
 class GroundSource final {
 public:
     explicit GroundSource(const fledge::GroundFloors& ground) : ground_(ground) {}
-    static Real real(double v) { return fromQ16(std::llround(v * 65536)); }
+    static Real real(double v) { return realFromDouble(v); }
     void spans(int32_t x, int32_t z, std::vector<Span>& out) const {
         for (int32_t i = first(x, z); i < first(x, z) + count(x, z); ++i)
             out.push_back({real(ground_.floors[size_t(i)].height), uint16_t(ground_.floors[size_t(i)].area)});

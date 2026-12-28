@@ -46,7 +46,7 @@ game rules (`movement.pathfinding`).
 - Circles (`CircleNavigation.h`): `CircleNavigation::build(circles, {agentRadius}, links)`, `findPath(start, goal)` ->
   straight / arc (`circle`, `ccw`) / link steps, `setLinkEnabled`, `route(tables)`. GPU twin `GpuCircleNavigation.h`
   (tables bit-identical; search on read-back tables or `GpuGraphSearch` over `withLinks`).
-- Composite planner (`CompositePlanner.h`, `CompositeRegions.h`): regions with their own algorithm (grid A* / JPS /
+- Composite planner (`CompositePlanner.h`, ready regions in `tests/libraries/nav_composite_regions.h`): regions with their own algorithm (grid A* / JPS /
   Theta*, navmesh, circles, any callback), `compositeGridTransitions`, links, `markDirty(region)`, `findPath`; GPU via
   `prepare()` + `GpuGraphSearch`.
 - Groups: `engine/fledge/Crowd.h` (`formation` line / box / wedge / loose, `formationSlots`, `formationSlot3D`, `flock`); ways of agents

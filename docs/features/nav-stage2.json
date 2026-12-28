@@ -30,7 +30,7 @@
     "engine/game/MechGroups.cpp",
     "engine/nav/CircleNavigation.h",
     "engine/nav/CompositePlanner.h",
-    "engine/nav/CompositeRegions.h",
+    "tests/libraries/nav_composite_regions.h",
     "engine/fledge/Crowd.h",
     "engine/nav/GpuCellSearch.h",
     "engine/nav/GpuCircleNavigation.h",

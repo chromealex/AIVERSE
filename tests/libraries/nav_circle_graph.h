@@ -8,6 +8,13 @@
 namespace nemi::nav {
 
 inline uint32_t circlePairIndex(uint32_t i, uint32_t j, uint32_t n) { return i * n - i * (i + 1) / 2 + (j - i - 1); }   // i < j
+inline bool insideAny(const std::vector<NavCircle>& cs, Vec2 p, Real skin) {
+    for (const auto& c : cs) {
+        const Real rr = c.r - skin;
+        if (rr > Real{} && (p - c.c).lengthSq() < rr * rr) return true;
+    }
+    return false;
+}
 inline bool segmentClear(const std::vector<NavCircle>& cs, Vec2 a, Vec2 b, Real skin) {
     const Vec2 d = b - a;
     const Real dd = d.lengthSq();

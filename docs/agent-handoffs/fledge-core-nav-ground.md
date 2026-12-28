@@ -17,3 +17,6 @@ Checks on Linux x64 (gcc 13):
 - Circles, old C++ against Fledge: 900 scenes with 6 ways each in both number modes, no difference; 2.11 s before and 1.72 s now
   (fixed), 1.20 and 0.88 s (float).
 - MessagePack, old against new: 60000 values and 480000 reads with damaged data, no difference, also in the texts of errors.
+- `CompositeRegions.h` moved to `tests/libraries/nav_composite_regions.h`: only tests used it.
+- Engine build: `nav_circles`, `nav_composite`, `nav_generation`, `nav_links`, `nav_search`, `nav_volume`, `nav_gpu_vulkan` (lavapipe),
+  `library_navmesh`, `nemi_remote_tests` and `splat_proxy_scene` pass. NOT RUN: `nav_gpu_gles`, Metal, WebAssembly, `nemi_tests` as a whole.

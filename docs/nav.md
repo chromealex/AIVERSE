@@ -23,7 +23,7 @@ and Metal from one shader body) that is checked against the CPU bit for bit (`ne
 | corridor following, steering, smoothing | Fledge packages `navigation/corridor`, `navigation/crowd` | none |
 | ways over the cells of a map, long ways over tiles, flow fields (the map grid's own searches) | `engine/fledge/MapWays.h` (`map_steps.fdg`, `map_ways.fdg`, `map_flow.fdg`) | `GpuCellSearch.h` over the tables of `map_tables.fdg` |
 | circles (paths among circular obstacles) | `CircleNavigation.h` | `GpuCircleNavigation.h` |
-| composite planner (an algorithm per map region) | `CompositePlanner.h`, `CompositeRegions.h` | `GpuGraphSearch.h` (abstract graph) |
+| composite planner (an algorithm per map region) | `CompositePlanner.h` | `GpuGraphSearch.h` (abstract graph) |
 | formations (slot offsets, march frame, 3D slots), flocking | `engine/fledge/Crowd.h` | `GpuNavGroups.h` |
 | ways of agents that never meet: in turn, or the cheapest together (in the Fledge package `navigation`) | `engine/fledge/GridWays.h` (`gridTogether`) | `GpuNavGroups.h` (meetings of pairs) |
 | path request scheduling: priorities, aging, search budget per tick, path cache | `PathRequestQueue.h` | `GpuCellSearch.h` for the map grid's searches |
@@ -111,7 +111,7 @@ GPU graph twin (`GpuGraphSearch.h`).
 ## Composite planner: different algorithms for different parts of a map
 
 `engine/nav/CompositePlanner.h` splits a map into regions, each answered by its own algorithm, and stitches them.
-Use `buildComposite(planner, regions, regionOf, transitions, links)` in `CompositeRegions.h` with
+Use `buildComposite(planner, regions, regionOf, transitions, links)` in `tests/libraries/nav_composite_regions.h` with
 `CompositeGridRegion` (grid A*, JPS or Theta*), `CompositeMeshRegion` or `CompositeCircleRegion` records.
 The planner stores their configuration by value. Keep the referenced navigation data alive during queries.
 For a custom policy use `planner.build(selectors, regionOf, solve, transitions, links)`. Each selector

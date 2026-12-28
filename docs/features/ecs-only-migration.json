@@ -14,7 +14,7 @@
     "engine/buildings/BuildingNavSource.h",
     "engine/game/MapGrid.cpp",
     "engine/mechanics/world/CollisionStream.h",
-    "engine/nav/CompositeRegions.h",
+    "tests/libraries/nav_composite_regions.h",
     "engine/nav/NavGround.h",
     "engine/render/TerraWeaveHorizonScene.h",
     "engine/world/CollisionStream.cpp",
