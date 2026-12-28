@@ -4346,6 +4346,12 @@ if(TARGET nemi_editor_core)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/ScriptOps.cpp)
 endif()
 target_sources(nemi_game_view PRIVATE engine/view/game/GameViewScript.cpp engine/view/game/ScriptSound.cpp)
+target_link_libraries(nemi_game_view PRIVATE nemi_scripts)
+if(NEMI_BUILD_TESTS)
+    nemi_fledge_test(view_scripts)
+    target_link_libraries(nemi_fledge_view_scripts_tests PRIVATE nemi_game_view)
+    set_tests_properties(fledge_view_scripts PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+endif()
 
 # Generic GPU canvases and Lua world-space paint layers.
 target_sources(nemi_game_view PRIVATE engine/render/RenderTexture.cpp engine/view/game/GamePaintLayers.cpp engine/view/game/GameGroundCanvas.cpp)

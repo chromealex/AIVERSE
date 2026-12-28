@@ -89,7 +89,7 @@ def audit(project):
                              "detail": "simulation Lua; port to a C++ native module under native/"})
         for script in view:
             referenced.add(script)
-            if not is_ui_lua(script):
+            if not is_ui_lua(script) and not script.endswith(".fdg"):
                 findings.append({"level": "warning", "file": rel, "script": script, "rule": "presentation-lua",
                                  "detail": "view Lua outside ui/; keep only if it is UI logic"})
     for path in sorted(root.rglob("*.lua")):
