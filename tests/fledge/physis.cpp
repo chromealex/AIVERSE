@@ -1,8 +1,9 @@
 // PHYSIS over the Fledge rules (climate.fdg, snow.fdg, snow_volume.fdg, disasters.fdg, winds.fdg, weather.fdg, lightning.fdg,
-// tornado.fdg): worlds with everything in them end in the same bits as with the C++ that they took the place of. The digests come from that C++.
+// tornado.fdg, snow_tracks.fdg): worlds with everything in them end in the same bits as with the C++ that they took the place of. The digests come from that C++.
 #include "engine/physis/PhysisAreaSnowpack.h"
 #include "engine/physis/PhysisForces.h"
 #include "engine/physis/PhysisLightning.h"
+#include "engine/physis/PhysisSnowContactFootprint.h"
 #include "engine/physis/PhysisTornado.h"
 #include "engine/physis/PhysisWeather.h"
 #include <bit>
@@ -186,6 +187,48 @@ void columns() {
     }
 }
 
+// Footprints on columns of snow, tick after tick.
+void tracks() {
+    for (int round = 0; round < 12; ++round) {
+        World world;
+        SnowContactState start;
+        start.config = {uint32_t(pick(2, 40)), uint32_t(pick(0, 9000)), uint32_t(pick(9001, 200000)), uint32_t(pick(0, 9000)), uint32_t(pick(1, 2000)), uint32_t(pick(0, 1000)), uint32_t(pick(1, 120))};
+        start.topology = SnowContactTopology(round % 2);
+        world.setResource<SnowContactState>(start);
+        std::vector<Entity> columns, slots;
+        std::vector<SnowContactColumnInput> snow;
+        for (int i = 0; i < 9; ++i) {
+            columns.push_back(world.create());
+            const auto area = uint64_t(pick(10000, 90000000));
+            snow.push_back({{area, area * uint64_t(pick(20000, 200000)), area * uint64_t(pick(0, 20000))}, 0, i != 4});
+        }
+        for (int i = 0; i < 400; ++i) { slots.push_back(world.create()); world.add<SnowLoadContact>(slots.back(), SnowLoadContact{}); }
+        for (uint64_t tick = 1; tick <= 20; ++tick) {
+            std::vector<SnowLoadContact> loads;
+            for (int i = 0; i < 6; ++i) {
+                const auto n = size_t(pick(0, 8));
+                const auto u = uint32_t(pick(0, 60000)), v = uint32_t(pick(0, 60000));
+                const SnowContactRectangle foot{columns[n], u, v, u + uint32_t(pick(1, 5000)), v + uint32_t(pick(1, 5000)), uint64_t(pick(1, 900000000))};
+                if (const auto parts = rasterizeSnowContactRectangle(foot, snow[n].bulk.area, tick, start.config); parts && loads.size() + parts->size() <= slots.size())
+                    loads.insert(loads.end(), parts->begin(), parts->end());
+            }
+            if (!publishSnowContactSamples(world, tick, slots, loads)) ++failures;
+            for (auto& column : snow) column.freshDepthRaw = uint32_t(pick(0, 3) ? 0 : pick(0, 900));
+            const auto plan = planSnowContactTick(world, tick, start.topology, [&](Entity e, SnowContactColumnInput& out) { out = snow[e.index - columns[0].index]; return true; });
+            if (!plan) { ++failures; return; }
+            for (const auto& c : plan->columns) {
+                auto& bulk = snow[c.column.index - columns[0].index].bulk;
+                bulk.bulk = round % 2 ? c.bulk : (c.bulk + c.area - 1) / c.area * c.area;
+                add(c.bulk);
+            }
+            for (const auto& t : plan->next.tracks) { add(uint64_t(t.site.v) << 16 | t.site.u); add(uint64_t(t.indent.depthRaw)); add(uint64_t(t.indent.rateCarry)); }
+            for (const auto& r : plan->next.remainders) add(r.volume);
+            add(uint64_t(plan->compactedBins));
+            world.setResource<SnowContactState>(plan->next);
+        }
+    }
+}
+
 } // namespace
 
 int main() {
@@ -193,6 +236,7 @@ int main() {
     state = 2; worlds(true); expect("snow in layers", 0xad96d4b4b8b6f29d, 0x585ad58d09f65b76);
     state = 3; columns(); expect("columns of unequal area", 0x3f88b78b84c8116c, 0x644c439931fdcbae);
     state = 4; tornadoes(); expect("tornadoes", 0xe9032457f160b31e, 0x157b9b4881d1c869);
+    state = 5; tracks(); expect("tracks in the snow", 0xd183f8e527f967fa, 0xd183f8e527f967fa);
     if (!failures) std::puts("PHYSIS over Fledge: PASS");
     return failures != 0;
 }
