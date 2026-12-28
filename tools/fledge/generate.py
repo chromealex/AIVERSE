@@ -67,19 +67,21 @@ def with_likely_loops(code):
     return code
 
 
-def stub_sdk(folder):
-    """What the compiler looks for before it writes C for 32-bit pointers. Only that C is wanted: nothing is built."""
+def stub_tools(folder):
+    """What the compiler starts after it has written the C: tools that make empty files. Only the C is wanted, and to compile it
+    takes minutes. The folder is the WASI SDK, its `bin` the tools for this computer."""
     clang = folder / "sdk/bin/clang"
     clang.parent.mkdir(parents=True)
     (folder / "sdk/share/wasi-sysroot").mkdir(parents=True)
-    clang.write_text('#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && : >"$2"; shift; done\n')
+    clang.write_text('#!/bin/sh\n[ "$1" = --version ] && echo "clang version 0"\n'
+                     'while [ $# -gt 0 ]; do [ "$1" = -o ] && : >"$2"; shift; done\n')
     clang.chmod(0o755)
-    for tool in ("clang++", "llvm-ar", "llvm-ranlib", "wasm-ld"):
+    for tool in ("clang++", "llvm-ar", "llvm-ranlib", "wasm-ld", "ar", "ranlib", "ld", "objcopy", "strip"):
         shutil.copy(clang, clang.parent / tool)
     return clang.parent.parent
 
 
-def portable(name, wide, narrow):
+def portable(name, wide, narrow, made_by):
     """One file for both sizes of a pointer. The compiler writes the sizes of array items as numbers, so the C for 64 bits
     corrupts arrays of texts, arrays and structs on 32 bits (WebAssembly, 32-bit ARM). Where the two differ, both stay."""
     wide = wide.splitlines()
@@ -91,7 +93,7 @@ def portable(name, wide, narrow):
     if not any(LAYOUT.match(line) for line in wide):
         sys.exit("no layout checks found in the generated C: has the compiler changed?")
     out = [
-        f"// Made by tools/fledge/generate.py from {LIBRARIES[name].relative_to(ROOT).as_posix()}. Do not edit.",
+        f"// Made by {made_by}. Do not edit.",
         "// 32-bit ARM and x86, where only Clang has integers of this size.",
         "#ifndef __SIZEOF_INT128__",
         "#define __int128 _BitInt(128)",
@@ -109,17 +111,20 @@ def portable(name, wide, narrow):
     return "\n".join(out) + "\n"
 
 
-def make(name, compiler, folder):
+def make(name, compiler, folder, made_by=""):
     source = LIBRARIES[name]
-    fledge(source, compiler, "fetch", "--locked")
+    made_by = made_by or f"tools/fledge/generate.py from {source.relative_to(ROOT).as_posix()}"
+    if (source / "fledge.lock").is_file():
+        fledge(source, compiler, "fetch", "--locked")
+    tools = stub_tools(folder)
     fledge(source, compiler, "build", "--target", "wasm32-browser", "--lib", "static", f"{name}.fdg",
-           "-o", folder / f"lib{name}32.a", "--emit-c", folder / f"{name}32.c", WASI_SDK_PATH=stub_sdk(folder))
+           "-o", folder / f"lib{name}32.a", "--emit-c", folder / f"{name}32.c", WASI_SDK_PATH=tools)
     fledge(source, compiler, "build", "--release", "--lib", "static", f"{name}.fdg",
-           "-o", folder / f"lib{name}.a", "--emit-c", folder / f"{name}.c")
+           "-o", folder / f"lib{name}.a", "--emit-c", folder / f"{name}.c", PATH=f"{tools / 'bin'}{os.pathsep}{os.environ['PATH']}")
     version = subprocess.run([compiler, "--version"], capture_output=True, text=True, check=True).stdout
     wide, narrow = (with_likely_loops(without_local_paths((folder / file).read_text(encoding="utf-8")))
                     for file in (f"{name}.c", f"{name}32.c"))
-    code = portable(name, wide, narrow)
+    code = portable(name, wide, narrow, made_by)
     if name != "nemi_fdg":
         code = code.replace("tn_prog_files", f"{name}_files")  # the one global name that both libraries would have
     return {

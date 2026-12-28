@@ -22,7 +22,7 @@ and Metal from one shader body) that is checked against the CPU bit for bit (`ne
 | off-mesh links in every search | `GridLinks.h`, `OffMeshLinks.h` | in every twin |
 | corridor following, steering, smoothing | Fledge packages `navigation/corridor`, `navigation/crowd` | none |
 | ways over the cells of a map, long ways over tiles, flow fields (the map grid's own searches) | `engine/fledge/MapWays.h` (`map_steps.fdg`, `map_ways.fdg`, `map_flow.fdg`) | `GpuCellSearch.h` over the tables of `map_tables.fdg` |
-| circles (paths among circular obstacles) | `CircleNavigation.h` | `GpuCircleNavigation.h` |
+| circles (paths among circular obstacles) | Fledge package `navigation/circles` | none |
 | composite planner (an algorithm per map region) | `CompositePlanner.h` | `GpuGraphSearch.h` (abstract graph) |
 | formations (slot offsets, march frame, 3D slots), flocking | `engine/fledge/Crowd.h` | `GpuNavGroups.h` |
 | ways of agents that never meet: in turn, or the cheapest together (in the Fledge package `navigation`) | `engine/fledge/GridWays.h` (`gridTogether`) | `GpuNavGroups.h` (meetings of pairs) |
@@ -94,19 +94,8 @@ them any more: nothing in it followed a way like that.
 
 ## Circles: paths among circular obstacles
 
-`engine/nav/CircleNavigation.h` finds exact shortest paths among circular obstacles at any angle (tangent visibility
-graph). `CircleNavigation::build(circles, config, links)` grows every circle by `agentRadius`; `findPath(start, goal)`
-returns `CircleRoute` steps: straight tangent runs, arcs around a circle (`circle`, `ccw`) and off-mesh link steps
-(`link`). Nodes are the tangent points of the four bitangents of every circle pair and of the two tangents from every
-free point (path ends and link ends); edges are tangent segments no circle cuts and arcs between neighbouring tangent
-points no other circle crosses or covers. A* over the graph with the link-aware bound of `GridLinks.h`; links can be
-one-way, two-way, switched with `setLinkEnabled`; `cost` 0 means the straight distance. Costs are integers in 1/256
-units (lengths rounded up, the heuristic rounded down). Limits: 256 circles, 31 links per query.
-
-Everything is computed on fixed tables (`CircleTables`, one slot per candidate), so the GPU twin
-`GpuCircleNavigation.h` fills the same tables bit for bit (Q47.16, CORDIC atan2 in turns as `fxAtan2Turns`);
-`CircleNavigation::route(tables)` searches tables read back from the GPU, or pack the graph with `withLinks` for the
-GPU graph twin (`GpuGraphSearch.h`).
+The Fledge package does this: `navigation/circles` finds the shortest way between round obstacles at any angle, with arcs, doors and
+jumps, and gives it as points for `navigation/crowd`. The engine has no copy and no GPU kernels of it any more: nothing in it used them.
 
 ## Composite planner: different algorithms for different parts of a map
 
@@ -451,11 +440,8 @@ writer). Stage log and binding rules: [docs/agents/caverns.md](agents/caverns.md
   (`tests/render/nav_gpu_links_fixture.h`).
 - `nemi_nav_generation_tests`: floors, stacked floors, slopes, low ceilings, distance to walls, areas, paths through the mesh,
   wrong settings, a digest of the results.
-- `nemi_nav_circles_tests`: no obstacle = straight line, one circle = analytic tangent + arc length, every route
-  feasible, A* equals Dijkstra on random scenes, links (teleport through a wall of circles, disabled, one-way); GPU:
-  `tests/render/nav_gpu_circles_fixture.h`.
 - `nemi_nav_composite_tests`: grid quadrants by grid A*, JPS, Theta* and the navigation mesh (reachability equals a
-  whole-grid A*, every segment walkable, abstract A* = Dijkstra), a grid next to a field of circles, links, dirty
+  whole-grid A*, every segment walkable, abstract A* = Dijkstra), links, dirty
   region == fresh planner; GPU: `tests/render/nav_gpu_composite_fixture.h`.
 - `nemi_nav_groups_tests`: formation offsets / slots and flocking against the former code, CBS and cooperative A*
   on random scenes (conflict-free, valid, CBS never costlier), links in transit; GPU:

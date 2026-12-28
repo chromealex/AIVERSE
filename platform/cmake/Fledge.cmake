@@ -72,6 +72,15 @@ target_compile_features(nemi_editor_fledge PUBLIC cxx_std_20)
 target_link_libraries(nemi_editor_fledge PUBLIC Threads::Threads)
 nemi_fledge_add_c(nemi_editor_fledge nemi_editor_fdg ${NEMI_FLEDGE_ROOT}/apps/editor/fledge/generated/nemi_editor_fdg.c)
 
+# The view scripts of games in Fledge (docs/fledge/clients.md): nemi_scripts, for engine/view/game/GameViewScript.cpp.
+set(NEMI_SCRIPTS_DIR ${NEMI_FLEDGE_ROOT}/engine/fledge/scripts/generated CACHE PATH
+    "What tools/fledge/scripts.py made: the view scripts that this build has")
+file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/fledge/scripts.cpp CONTENT "// a library needs a file of its own where the C is a DLL\n")
+add_library(nemi_scripts STATIC EXCLUDE_FROM_ALL ${CMAKE_BINARY_DIR}/fledge/scripts.cpp)
+target_include_directories(nemi_scripts PUBLIC ${NEMI_SCRIPTS_DIR} ${NEMI_FLEDGE_ROOT})
+target_link_libraries(nemi_scripts PUBLIC Threads::Threads)
+nemi_fledge_add_c(nemi_scripts nemi_scripts "${NEMI_SCRIPTS_DIR}/nemi_scripts.c;${NEMI_FLEDGE_ROOT}/engine/fledge/scripts/Host.c")
+
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_mesh_reduce_tests tests/fledge/mesh_reduce.cpp)
     target_link_libraries(nemi_mesh_reduce_tests PRIVATE nemi_fledge)

@@ -68,7 +68,7 @@
     }
   ],
   "viewScripts": [
-    "scripts/view/orders.lua"
+    "scripts/view/orders.fdg"
   ],
   "overlays": [
     {
