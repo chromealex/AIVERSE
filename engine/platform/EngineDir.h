@@ -16,6 +16,9 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+// Legacy Win16 pointer macros collide with engine distance and geometry names.
+#undef near
+#undef far
 #endif
 
 namespace nemi::platform {
