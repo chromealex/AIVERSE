@@ -3,7 +3,7 @@ name: nemi-spatial
 description: Reuse generic integer spatial grids, hashes, BVH, quadtrees and octrees in native C++.
 ---
 # Spatial
-Link NEMI::lib_spatial or NEMI::libraries. Include `engine/spatial/Spatial.h`, Bvh.h or SpatialTree.h. Namespace nemi::lib::algorithms.
+Link NEMI::lib_spatial or NEMI::libraries. Include `engine/spatial/Spatial.h` or Bvh.h. Namespace nemi::lib::algorithms.
 - SpatialGrid2D/3D: ordered cells; SpatialHash2D/3D: hashed cells; both support upsert, erase, query, queryBatch.
 - Bvh2D/3D: build from Entry{id,bounds}, refit same IDs, queryPoint/query. Prefer for static large overlapping extents.
 - Quadtree/Octree: fixed root, dynamic upsert/erase, node recycling.
@@ -164,7 +164,7 @@ Reuse these before writing a new broad phase or neighbour search:
 - Pairs: `Bvh::overlappingPairs/selfPairs` (dual-tree). All pairs again and again, and boxes that move all the time: the Fledge package `spatial` (`fledge add https://github.com/chromealex/fledge --path packages/spatial`), `use spatial/sweep` (`sweep`, `update`, `pairs`) and `use spatial/moving` (`tree(margin)`, `put`, `erase`, `query`, answers for boxes with their margin). It has the answers of the C++ `SweepAndPrune.h`, `IncrementalSap.h` and `DynamicAabbTree.h`, which are gone.
 - kNN: `SpatialGrid::nearest` uses exact Chebyshev shell expansion; `Bvh::nearest(p,k,out)` is branch-and-bound. Both are exact with stable-ID ties.
 - `Bvh::build(entries,leaf,BvhBuildPolicy::Sah)` (integer binned SAH) and `rebuildIfDegraded(percent)`; `AdaptiveSpatial::Config::{bvhPolicy,rebuildPercent}`.
-- `SpatialTree<...,Loose=true>` = `LooseQuadtree/LooseOctree`; `NeighborList.h` `VerletNeighborList` (radius + skin); `ParallelQueryBatch.h` (deterministic batch over any parallelFor).
+- `NeighborList.h` `VerletNeighborList` (radius + skin); `ParallelQueryBatch.h` (deterministic batch over any parallelFor).
 - Moving camera: `RegionClass` classifiers, `Bvh::visitVisible/visitVisibilityDelta`, `IncrementalVisibility.h`. Bump the tree revision after any refit/rebuild.
 - GPU: `GpuRadixSort.h` (stable 4-bit LSD, portable, no subgroups); Morton build uses it when `GpuMortonBuffers::radixScratch` is set. `GpuNeighborGrid.h` gives exact integer fixed-radius neighbour rows with `gpuNeighborReference` as CPU fallback. Flat query compaction aggregates per workgroup; grid query runs one workgroup per block.
 
@@ -176,9 +176,9 @@ SPATIUM is the single home for space partitioning, hashing, broad phase, neighbo
 Reuse before writing a private grid, BVH or culling loop:
 - GPU: `GpuRayQuery.h` (batched stackless closest-hit rays over the plain wide BVH forest, `gpuRayReference` CPU fallback); `GpuNeighborGrid.h` hashed unbounded mode (no world box) and k-nearest rows.
 - Occlusion/culling: `CpuOcclusionRaster.h` (conservative CPU depth raster feeding `buildHzbPyramid`/`hzbBoxHidden`), `ShadowCasterCulling.h` (`DirectionalShadowCull`), `PortalVisibility.h` (`PortalGraph::visibleCells`, cells + portals with view-plane clipping).
-- Broad phase: `SweptBroadphase.h` (`sweptContacts`, exact rational time of impact for CCD), `PairEvents.h` (`PairEvents<Id>` begin/end from any pair source), `InterestManagement.h` (`InterestManager` network AOI with enter/leave hysteresis).
+- Broad phase: `engine/fledge/SpaceIndex.h` (`fledge::boxContacts`, exact rational time of impact for CCD), `PairEvents.h` (`PairEvents<Id>` begin/end from any pair source), `InterestManagement.h` (`InterestManager` network AOI with enter/leave hysteresis).
 - Trees: `Bvh::rebuildDegradedSubtrees(percent)` (treelet repair), `BvhBuildPolicy::Ploc`; curves: `SpaceFillingCurve.h` (`mortonKey/mortonKey3/hilbertKey` and decode).
-- Owner adapters (pick by shape of the data): `SortedCellGrid` (static integer snapshot; `visitPoint`, `visitCellMembers`, `visitOccupiedCells`), `SparseCellBuckets` (persistent per-frame integer buckets), `DenseCellLists` (one-cell bounded map, ascending members), `SortedCellEntries` + `floatCellCoord` (float-keyed solver scratch with capacity reuse), `CenterCellClusters` (loose cluster grid / point buckets with `visitNeighborhood`), `KeyedIntervalIndex` (keyed 1-axis prefix-max sweep), `TriangleBvh` (float triangle BVH, binned SAH, closest/any hit, alpha test).
+- Owner adapters (pick by shape of the data): `SortedCellGrid` (static integer snapshot; `visitPoint`, `visitCellMembers`, `visitOccupiedCells`), `SparseCellBuckets` (persistent per-frame integer buckets), `DenseCellLists` (one-cell bounded map, ascending members), `SortedCellEntries` + `floatCellCoord` (float-keyed solver scratch with capacity reuse), `CenterCellClusters` (loose cluster grid / point buckets with `visitNeighborhood`), `KeyedIntervalIndex` (keyed 1-axis prefix-max sweep), `fledge::RayTree` (`engine/fledge/RayTree.h`: rays against float triangles, first or any hit).
 - Not migrated in stage 42 (closed in stage 43, below). Subgroup traversal waits for an RHI subgroup capability.
 
 ## SPATIUM stage 43 — every remaining private copy moved
@@ -193,7 +193,7 @@ Reuse these before writing a private version:
 - LOD and shapes: `QuadtreeLod.h` (`refineQuadtreeDepthFirst` owner-driven walk used by MACRO `planView` and the planet chunk tree; `selectQuadtreeLod` best-first selection with budget, restricted 2:1 neighbours and morph factor), `OrientedBox.h` (OBB SAT, OBB-AABB, ray, distance, frustum, PCA fit; physics static boxes and local fog use it). Fixed-point combat hitboxes and IK contact generation stay with their owners.
 - Lights and fields: `ClusteredLightGrid.h` + `GpuClusteredLights.h` (view-space froxel clusters, sphere/spot lights, CSR lists; GPU output is the CPU list or a documented conservative superset), `JumpFlood.h` + `GpuJumpFlood.h` (2D/3D JFA nearest seed and distance, 1+JFA/JFA+1/JFA+2, GPU bit-exact with the CPU replay).
 - GPU BVH: `GpuPlocTypes.h` + `GpuPlocBuild.h` (GPU PLOC build and refit, bit-identical to the CPU reference, wide-forest output for `GpuRayQuery`/`GpuWideBvhQuery`), `CompressedWideBvh.h` (8-wide, 8-bit quantized children, CPU and GPU closest-hit/AABB/frustum).
-- Structures: `SparseBrickVolume.h` (8^3 bricks, ordered index, empty-brick skipping ray march), `Tetrahedralization.h` (exact predicates, Delaunay, point location with barycentric weights, e.g. light probes), `KdTree.h` (radius, k-nearest, nearest), `BoundingSphere.h` (Welzl minimal sphere, Ritter, merge).
+- Structures: `SparseBrickVolume.h` (8^3 bricks, ordered index, empty-brick skipping ray march), `Tetrahedralization.h` (exact predicates, Delaunay, point location with barycentric weights, e.g. light probes), `BoundingSphere.h` (Welzl minimal sphere, Ritter, merge).
 - Queries: `PotentiallyVisibleSet.h` (conservative from-region PVS over portals, versioned serialization), `RayPacket.h` (packet traversal over `Bvh`, identical to single rays), `MotionBvh.h` (bounds at t0/t1, exact queries at a time, over an interval, timed rays).
 - Tests: `spatium_structures44`, `spatium_queries44`, `spatium_lights_jfa44`, `spatium_gpu_builds44_cpu`, `spatium_lod_obb44`; GPU fixtures in `spatium_gpu_vulkan`/`spatium_gpu_gles`.
 
@@ -201,19 +201,19 @@ Reuse these before writing a private version:
 ## SPATIUM stage 45 — new algorithms, every one with a GPU twin
 Every algorithm below has a CPU reference and a GPU twin (Vulkan, GLES and Metal from one shader body via `GpuComputeKernel.h`), checked against each other in `spatium_gpu_vulkan`/`spatium_gpu_gles` (`NEMI_SPATIUM_GPU_ONLY=45` runs only these). Integer formulations are bit-identical; float twins are conservative supersets or documented tolerances.
 - Shared GPU scaffolding: `GpuComputeKernel.h` (`GpuKernelSet`). Write new SPATIUM kernels once in Fledge in `engine/compute/shaders/` (exact 64-bit helpers in `wide.fdg` and `number.fdg`) and run `tools/fledge/shaders.py`, not GLSL and MSL by hand.
-- Queries: `GpuKdTreeKnn.h` (k nearest over `KdTree`, bit-identical), `ShapeCast.h` + `GpuShapeCast.h` (sphere/box/rounded-box sweeps over the wide BVH packet), `engine/fledge/Convex.h` (`fledge::convexPair`: distance with the nearest points, or depth with the normal; package `geometry`) + `GpuConvexQuery.h` (GJK/EPA twin, status 3 means: ask `convexPair`).
+- Queries: `GpuKdTreeKnn.h` (k nearest, bit-identical to `fledge::nearPoints` of `engine/fledge/SpaceIndex.h`; package `spatial/kd`), `ShapeCast.h` + `GpuShapeCast.h` (sphere/box/rounded-box sweeps over the wide BVH packet), `engine/fledge/Convex.h` (`fledge::convexPair`: distance with the nearest points, or depth with the normal; package `geometry`) + `GpuConvexQuery.h` (GJK/EPA twin, status 3 means: ask `convexPair`).
 - Visibility: `GpuOcclusionRaster.h` (twin of `CpuOcclusionRaster`, conservative), `GpuPortalVisibility.h` (batched eyes over `PortalVisibility`, superset), `CascadedShadowCulling.h` + `GpuCascadedShadowCull.h` (practical splits, texel-snapped cascades, per-caster cascade masks).
 - Fields: `MeshSdf.h` (signed distance from a closed mesh with pseudonormals, `SdfVolume` bake/sample/gradient/sphere trace) + `GpuMeshSdf.h`; `SdfPrimitiveBvh.h` (BVH over sphere/rounded box/capsule SDFs) + `GpuSdfPrimitiveBvh.h`; `FloatBoxHierarchy.h` is their shared box tree.
-- Structures: `SparseVoxelOctree.h` + `GpuSparseVoxelOctree.h` (pointerless SVO, empty-subtree skipping rays, equal to a dense DDA), `GpuLooseOctree.h` (GPU box queries over the existing `LooseOctree`), `BvhRotations.h` + `GpuBvhRotations.h` (tree-rotation optimisation after refits, GPU tree identical to CPU).
+- Structures: `SparseVoxelOctree.h` + `GpuSparseVoxelOctree.h` (pointerless SVO, empty-subtree skipping rays, equal to a dense DDA), `BvhRotations.h` + `GpuBvhRotations.h` (tree-rotation optimisation after refits, GPU tree identical to CPU).
 - Geometry: `ConvexHull3.h` (exact integer quickhull) + `GpuConvexHull.h` (batched hulls, same plane sets), `ConvexDecomposition.h` (exact solid voxelization + V-HACD-like split into convex parts) + `GpuMeshVoxelizer.h` (bit-identical voxel grid), `Delaunay2.h` (exact Bowyer-Watson, Voronoi cells) + `GpuDelaunay2.h` (per-point fan walk). The nemilib float `delaunay`/`voronoi` stay for their callers; GPU spatial hashing is the existing `GpuNeighborGrid` hashed mode.
 - Path search and navigation are not SPATIUM: they live in the NAV library (`engine/nav`, `nemi::nav`, skill `nemi-nav`), which builds on SPATIUM. Do not add pathfinding, avoidance or other non-spatial algorithms here.
 - Tests: `spatium_queries45`, `spatium_structures45`; GPU fixtures `tests/render/spatium_gpu_*45_fixture.h`.
 
 
 ## SPATIUM stage 47 — R-tree, multi-level grid on GPU, CCD on GPU
-- R-tree: `RTree.h` (`RTree<N,Id,M>`, N = 1..3, int32 bounds): R* choose-subtree and split, erase with condense and reinsertion, STR `bulkLoad`, sorted unique `query`, `valid()` invariants. Exact 128-bit volumes, so the shape is identical on every platform. GPU twin `GpuRTree.h` (`packGpuRTree` + `GpuRTreeQuery`, shares the box-tree kernel of `GpuLooseOctree.h`).
+- Boxes that come and go: Fledge package `spatial` (`rtree`, `moving`, `bvh`, `cells`). GPU queries `GpuBoxTree.h` (`packGpuBoxes` + `GpuBoxTree`: ascending ids of the boxes that meet each box).
 - Multi-level hash grid: the existing `HierarchicalSpatial.h` (one level per object by size, oversized fallback; `visitEntries` for snapshots). GPU twin `GpuHierarchicalGrid.h` (sorted cell tables per level, lower-corner reporting so each id appears once, scan list for huge entries).
-- Continuous collision: the existing `SweptBroadphase.h` (`sweptContacts`, exact rational time of impact). GPU twin `GpuSweptContacts.h` (swept movers and statics as two packed R-trees, exact 32/64-bit TOI, `gpuSweptGather` sorts like the CPU).
+- Continuous collision: `fledge::boxContacts` of `engine/fledge/SpaceIndex.h`. GPU twin `GpuSweptContacts.h` (ways of the movers and boxes that stand still as two trees, exact 32/64-bit TOI, `gpuSweptGather` sorts like the CPU).
 - GPU box-tree rows keep the maxResults smallest ids; zero the rows buffer if you compare unused slots.
 - Tests: `spatium_structures47` (R-tree vs brute force incl. erase/bulk load; CPU replay of the grid kernel), GPU `tests/render/spatium_gpu47_fixture.h` in `spatium_gpu_vulkan`/`spatium_gpu_gles`/`spatium_gpu_metal` (`NEMI_SPATIUM_GPU_ONLY=47`).
 

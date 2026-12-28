@@ -1,0 +1,91 @@
+// BLAKE2b (RFC 7693): a hash of 1 to 64 bytes, also with a key of up to 64 bytes.
+
+fn _start() -> [u64] = [
+	0x6a09e667f3bcc908, 0xbb67ae8584caa73b, 0x3c6ef372fe94f82b, 0xa54ff53a5f1d36f1, 0x510e527fade682d1, 0x9b05688c2b3e6c1f,
+	0x1f83d9abfb41bd6b, 0x5be0cd19137e2179
+]
+
+// Which words of the message come next, in the order of the hexadecimal digits from the last one, for 10 rounds.
+fn _orders() -> [u64] = [
+	0xfedcba9876543210, 0x357b20c16df984ae, 0x491763eadf250c8b, 0x8f04a562ebcd1397, 0xd386cb1efa427509,
+	0x91ef57d438b0a6c2, 0xb8293670a4def15c, 0xa2684f05931ce7bd, 0x5a417d2c803b9ef6, 0x0dc3e9bf5167482a
+]
+
+const _BLOCK = 128
+
+fn _turned(x: u64, n: int) -> u64 = x>>n|x<<(64-n)
+
+fn _mix(v: [u64], a, b, c, d: int, x, y: u64) {
+	v[a] = v[a]+v[b]+x
+	v[d] = _turned(v[d]^v[a], 32)
+	v[c] = v[c]+v[d]
+	v[b] = _turned(v[b]^v[c], 24)
+	v[a] = v[a]+v[b]+y
+	v[d] = _turned(v[d]^v[a], 16)
+	v[c] = v[c]+v[d]
+	v[b] = _turned(v[b]^v[c], 63)
+}
+
+// Takes the block in m; `count`: how many bytes there were with this one.
+fn _take(h, m, v, start, orders: [u64], count: long, last: bool) {
+	for i in 0..8 {
+		v[i] = h[i]
+		v[i+8] = start[i]
+	}
+	v[12] = v[12]^u64(count)
+	if last { v[14] = ~v[14] }
+	for round in 0..12 {
+		let o = orders[round%10]
+		_mix(v, 0, 4, 8, 12, m[int(o&15)], m[int(o>>4&15)])
+		_mix(v, 1, 5, 9, 13, m[int(o>>8&15)], m[int(o>>12&15)])
+		_mix(v, 2, 6, 10, 14, m[int(o>>16&15)], m[int(o>>20&15)])
+		_mix(v, 3, 7, 11, 15, m[int(o>>24&15)], m[int(o>>28&15)])
+		_mix(v, 0, 5, 10, 15, m[int(o>>32&15)], m[int(o>>36&15)])
+		_mix(v, 1, 6, 11, 12, m[int(o>>40&15)], m[int(o>>44&15)])
+		_mix(v, 2, 7, 8, 13, m[int(o>>48&15)], m[int(o>>52&15)])
+		_mix(v, 3, 4, 9, 14, m[int(o>>56&15)], m[int(o>>60&15)])
+	}
+	for i in 0..8 { h[i] = h[i]^v[i]^v[i+8] }
+}
+
+// The words of a block that begins at some byte; bytes after the end are 0.
+fn _read(m: [u64], data: [u8], at: int) {
+	for i in 0..16 {
+		var word: u64 = 0
+		for k in 0..8 {
+			let p = at+i*8+k
+			if p<len(data) { word = word|u64(data[p])<<k*8 }
+		}
+		m[i] = word
+	}
+}
+
+// Fills `out`, 1 to 64 bytes.
+fn hash(out, key, data: [u8]) {
+	let h = _start()
+	let start = _start()
+	let orders = _orders()
+	h[0] = h[0]^u64(0x01010000^len(key)<<8^len(out))
+	let m: [u64] = array(16, 0)
+	let v: [u64] = array(16, 0)
+	var count: long = 0
+	if len(key)>0 {
+		_read(m, key, 0)
+		count = _BLOCK
+		_take(h, m, v, start, orders, count, len(data)==0)
+	}
+	if len(key)==0||len(data)>0 {
+		var at = 0
+		while len(data)-at>_BLOCK {
+			_read(m, data, at)
+			at += _BLOCK
+			count += _BLOCK
+			_take(h, m, v, start, orders, count, false)
+		}
+		_read(m, data, at)
+		_take(h, m, v, start, orders, count+len(data)-at, true)
+	}
+	for i in 0..len(out) { out[i] = int(h[i/8]>>i%8*8&255) }
+	for i in 0..16 { m[i] = 0; v[i] = 0 }
+	for i in 0..8 { h[i] = 0 }
+}

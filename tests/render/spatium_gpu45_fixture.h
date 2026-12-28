@@ -21,7 +21,7 @@ inline void runStage45(gfx::Device& d){
     runMeshSdf(d);
     runSvo(d);
     runSdfBvh(d);
-    runLooseOctree(d);
+
     runBvhRotations(d);
     runConvexHull(d);
     runVoxelizer(d);

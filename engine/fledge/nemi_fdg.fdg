@@ -150,19 +150,6 @@ fn _net[T: real.Real](rooms: [nav_path.Room], doors: [nav_path.Door[T]], spot, p
 	return nav_path.Net { rooms: rooms, doors: doors, x: spot[0], z: spot[1], cell: spot[2], margin: spot[3], prices: prices, areas: areas }
 }
 
-// The points of a string through the given doors of a row of rooms.
-@export(nemi_fdg_nav_pull) fn nav_pull(rooms: [nav_path.Room], doors: [nav_path.Door[real.Fix]], spot: [real.Fix], from, to: nav_path.Stop[real.Fix], ways, row: [int]) -> [nav_path.Stop[real.Fix]] {
-	let out: [nav_path.Stop[real.Fix]] = []
-	nav_path.pull(_net(rooms, doors, spot, [], 0), from, to, ways, row, out)
-	return out
-}
-
-@export(nemi_fdg_nav_pull_float) fn nav_pull_float(rooms: [nav_path.Room], doors: [nav_path.Door[real.Float]], spot: [real.Float], from, to: nav_path.Stop[real.Float], ways, row: [int]) -> [nav_path.Stop[real.Float]] {
-	let out: [nav_path.Stop[real.Float]] = []
-	nav_path.pull(_net(rooms, doors, spot, [], 0), from, to, ways, row, out)
-	return out
-}
-
 // The rooms of a tile of a navigation mesh: nav_rooms.rooms. `owner` gets the room of each span.
 @export(nemi_fdg_nav_rooms) fn nav_rooms_of(w, d: int, first: [int], y: [real.Fix], area: [int], flat: bool, owner: [int], link: fn(int, int, int, int, int, int) -> bool) -> [nav_rooms.Rect] {
 	return nav_rooms.rooms(nav_rooms.Columns { w: w, d: d, first: first, y: y, owner: owner, link: link }, area, flat)

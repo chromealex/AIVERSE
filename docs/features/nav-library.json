@@ -35,7 +35,7 @@
     "engine/nav/GridLineOfSight.h",
     "engine/nav/GridPathfinding.h",
     "engine/nav/NavMesh.h",
-    "engine/nav/Orca.h",
+    "engine/fledge/Crowd.h",
     "engine/spatial/GpuFixedPoint.h",
     "engine/spatial/GraphHierarchy.h",
     "engine/spatial/GraphRegionCache.h",

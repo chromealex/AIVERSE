@@ -12,6 +12,11 @@ struct Instance {
 	lod: vec4 // share of the pixels, 1: the others, slot of the material, colour of a hit
 }
 
+// shaders.py: only Material.inner = defined(NEMI_SUBSURFACE)
+// shaders.py: only Material.inner_tint = defined(NEMI_SUBSURFACE)
+// shaders.py: only Material.inner_depth = defined(NEMI_SUBSURFACE)
+// shaders.py: only Material.inner_thin = defined(NEMI_SUBSURFACE)
+// shaders.py: only Material.inner_map = defined(NEMI_SUBSURFACE)
 struct Material {
 	base: vec4
 	emissive: vec4 // colour, how soft shadows are on it
@@ -23,6 +28,11 @@ struct Material {
 	reveal: vec4 // the actor and the radius around it
 	axis: vec4 // from the actor to the camera, how the radius shrinks on the way
 	eye: vec4 // the iris in the texture, depth of the chamber; or snow
+	inner: vec4 // the rows of model_inner.fdg, only for what light goes into
+	inner_tint: vec4
+	inner_depth: vec4
+	inner_thin: vec4
+	inner_map: vec4
 }
 
 struct Shape {

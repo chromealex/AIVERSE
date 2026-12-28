@@ -1,0 +1,386 @@
+// Ed25519 signatures (RFC 8032), with SHA-512. Checking works on public bytes only. Signing takes the same steps for every
+// key, but the engine never signs: authors do it with their own tools, and tests do.
+
+fn _rounds() -> [u64] = [
+	0x428a2f98d728ae22, 0x7137449123ef65cd, 0xb5c0fbcfec4d3b2f, 0xe9b5dba58189dbbc, 0x3956c25bf348b538,
+	0x59f111f1b605d019, 0x923f82a4af194f9b, 0xab1c5ed5da6d8118, 0xd807aa98a3030242, 0x12835b0145706fbe,
+	0x243185be4ee4b28c, 0x550c7dc3d5ffb4e2, 0x72be5d74f27b896f, 0x80deb1fe3b1696b1, 0x9bdc06a725c71235,
+	0xc19bf174cf692694, 0xe49b69c19ef14ad2, 0xefbe4786384f25e3, 0x0fc19dc68b8cd5b5, 0x240ca1cc77ac9c65,
+	0x2de92c6f592b0275, 0x4a7484aa6ea6e483, 0x5cb0a9dcbd41fbd4, 0x76f988da831153b5, 0x983e5152ee66dfab,
+	0xa831c66d2db43210, 0xb00327c898fb213f, 0xbf597fc7beef0ee4, 0xc6e00bf33da88fc2, 0xd5a79147930aa725,
+	0x06ca6351e003826f, 0x142929670a0e6e70, 0x27b70a8546d22ffc, 0x2e1b21385c26c926, 0x4d2c6dfc5ac42aed,
+	0x53380d139d95b3df, 0x650a73548baf63de, 0x766a0abb3c77b2a8, 0x81c2c92e47edaee6, 0x92722c851482353b,
+	0xa2bfe8a14cf10364, 0xa81a664bbc423001, 0xc24b8b70d0f89791, 0xc76c51a30654be30, 0xd192e819d6ef5218,
+	0xd69906245565a910, 0xf40e35855771202a, 0x106aa07032bbd1b8, 0x19a4c116b8d2d0c8, 0x1e376c085141ab53,
+	0x2748774cdf8eeb99, 0x34b0bcb5e19b48a8, 0x391c0cb3c5c95a63, 0x4ed8aa4ae3418acb, 0x5b9cca4f7763e373,
+	0x682e6ff3d6b2b8a3, 0x748f82ee5defb2fc, 0x78a5636f43172f60, 0x84c87814a1f0ab72, 0x8cc702081a6439ec,
+	0x90befffa23631e28, 0xa4506cebde82bde9, 0xbef9a3f7b2c67915, 0xc67178f2e372532b, 0xca273eceea26619c,
+	0xd186b8c721c0c207, 0xeada7dd6cde0eb1e, 0xf57d4f7fee6ed178, 0x06f067aa72176fba, 0x0a637dc5a2c898a6,
+	0x113f9804bef90dae, 0x1b710b35131c471b, 0x28db77f523047d84, 0x32caab7b40c72493, 0x3c9ebe0a15c9bebc,
+	0x431d67c49c100d4c, 0x4cc5d4becb3e42b6, 0x597f299cfc657e2a, 0x5fcb6fab3ad6faec, 0x6c44198c4a475817
+]
+
+fn _turned(x: u64, n: int) -> u64 = x>>n|x<<(64-n)
+
+fn _take_block(h, k, w: [u64], data: [u8], from: int) {
+	for i in 0..16 {
+		var word: u64 = 0
+		for b in 0..8 { word = word<<8|u64(data[from+i*8+b]) }
+		w[i] = word
+	}
+	for i in 16..80 {
+		let x = w[i-15]
+		let y = w[i-2]
+		w[i] = w[i-16]+(_turned(x, 1)^_turned(x, 8)^x>>7)+w[i-7]+(_turned(y, 19)^_turned(y, 61)^y>>6)
+	}
+	var a = h[0]
+	var b = h[1]
+	var c = h[2]
+	var d = h[3]
+	var e = h[4]
+	var f = h[5]
+	var g = h[6]
+	var last = h[7]
+	for i in 0..80 {
+		let one = last+(_turned(e, 14)^_turned(e, 18)^_turned(e, 41))+(e&f^~e&g)+k[i]+w[i]
+		let two = (_turned(a, 28)^_turned(a, 34)^_turned(a, 39))+(a&b^a&c^b&c)
+		last = g
+		g = f
+		f = e
+		e = d+one
+		d = c
+		c = b
+		b = a
+		a = one+two
+	}
+	h[0] = h[0]+a
+	h[1] = h[1]+b
+	h[2] = h[2]+c
+	h[3] = h[3]+d
+	h[4] = h[4]+e
+	h[5] = h[5]+f
+	h[6] = h[6]+g
+	h[7] = h[7]+last
+}
+
+fn sha512(data: [u8]) -> [u8] {
+	let h: [u64] = [
+		0x6a09e667f3bcc908, 0xbb67ae8584caa73b, 0x3c6ef372fe94f82b, 0xa54ff53a5f1d36f1, 0x510e527fade682d1,
+		0x9b05688c2b3e6c1f, 0x1f83d9abfb41bd6b, 0x5be0cd19137e2179
+	]
+	let k = _rounds()
+	let w: [u64] = array(80, 0)
+	let whole = len(data)/128*128
+	for i in 0..whole/128 { _take_block(h, k, w, data, i*128) }
+	let left = len(data)-whole
+	let end: [u8] = array(left+17<=128 ? 128 : 256, 0)
+	for i in 0..left { end[i] = data[whole+i] }
+	end[left] = 128
+	let bits = long(len(data))*8
+	for i in 0..8 { end[len(end)-1-i] = int(bits>>i*8&255) }
+	for i in 0..len(end)/128 { _take_block(h, k, w, end, i*128) }
+	let out: [u8] = array(64, 0)
+	for i in 0..64 { out[i] = int(h[i/8]>>(7-i%8)*8&255) }
+	return out
+}
+
+// A number modulo 2^255-19 in parts of 51 bits. Parts may be a little larger between two products.
+value struct _Field {
+	a, b, c, d, e: u64
+}
+
+const _51: u64 = 0x7ffffffffffff
+
+fn _zero() -> _Field = _Field { a: 0, b: 0, c: 0, d: 0, e: 0 }
+fn _one() -> _Field = _Field { a: 1, b: 0, c: 0, d: 0, e: 0 }
+
+// -121665/121666, two times that, and a square root of -1
+fn _curve() -> _Field = _Field { a: 929955233495203, b: 466365720129213, c: 1662059464998953, d: 2033849074728123, e: 1442794654840575 }
+fn _curve_twice() -> _Field = _Field { a: 1859910466990425, b: 932731440258426, c: 1072319116312658, d: 1815898335770999, e: 633789495995903 }
+fn _root() -> _Field = _Field { a: 1718705420411056, b: 234908883556509, c: 2233514472574048, d: 2117202627021982, e: 765476049583133 }
+
+fn _carried(a, b, c, d, e: u128) -> _Field {
+	let b1 = b+(a>>51)
+	let c1 = c+(b1>>51)
+	let d1 = d+(c1>>51)
+	let e1 = e+(d1>>51)
+	let a1 = (u64(a)&_51)+u64(e1>>51)*19
+	return _Field { a: a1&_51, b: (u64(b1)&_51)+(a1>>51), c: u64(c1)&_51, d: u64(d1)&_51, e: u64(e1)&_51 }
+}
+
+fn _sum(x, y: _Field) -> _Field = _Field { a: x.a+y.a, b: x.b+y.b, c: x.c+y.c, d: x.d+y.d, e: x.e+y.e }
+
+// Adds 4 times the modulus, so that nothing goes below zero.
+fn _less(x, y: _Field) -> _Field = _carried(
+	u128(x.a+0x1fffffffffffb4-y.a), u128(x.b+0x1ffffffffffffc-y.b), u128(x.c+0x1ffffffffffffc-y.c),
+	u128(x.d+0x1ffffffffffffc-y.d), u128(x.e+0x1ffffffffffffc-y.e)
+)
+
+fn _product(x, y: _Field) -> _Field {
+	let a = u128(x.a)
+	let b = u128(x.b)
+	let c = u128(x.c)
+	let d = u128(x.d)
+	let e = u128(x.e)
+	let b19 = u128(x.b*19)
+	let c19 = u128(x.c*19)
+	let d19 = u128(x.d*19)
+	let e19 = u128(x.e*19)
+	return _carried(
+		a*y.a+b19*y.e+c19*y.d+d19*y.c+e19*y.b, a*y.b+b*y.a+c19*y.e+d19*y.d+e19*y.c, a*y.c+b*y.b+c*y.a+d19*y.e+e19*y.d,
+		a*y.d+b*y.c+c*y.b+d*y.a+e19*y.e, a*y.e+b*y.d+c*y.c+d*y.b+e*y.a
+	)
+}
+
+fn _square(x: _Field) -> _Field = _product(x, x)
+
+// x to a power whose binary digits are all 1, from `bits` digits, but for two places.
+fn _power(x: _Field, bits, zero, other: int) -> _Field {
+	var out = _one()
+	for i in 1..bits+1 {
+		out = _square(out)
+		if bits-i!=zero&&bits-i!=other { out = _product(out, x) }
+	}
+	return out
+}
+
+fn _inverse(x: _Field) -> _Field = _power(x, 255, 2, 4)
+
+// The one form below the modulus.
+fn _lowest(x: _Field) -> _Field {
+	let y = _carried(u128(x.a), u128(x.b), u128(x.c), u128(x.d), u128(x.e))
+	let z = _carried(u128(y.a), u128(y.b), u128(y.c), u128(y.d), u128(y.e))
+	var more = (z.a+19)>>51
+	more = (z.b+more)>>51
+	more = (z.c+more)>>51
+	more = (z.d+more)>>51
+	more = (z.e+more)>>51
+	let a = z.a+more*19
+	let b = z.b+(a>>51)
+	let c = z.c+(b>>51)
+	let d = z.d+(c>>51)
+	let e = z.e+(d>>51)
+	return _Field { a: a&_51, b: b&_51, c: c&_51, d: d&_51, e: e&_51 }
+}
+
+fn _is_zero(x: _Field) -> bool {
+	let y = _lowest(x)
+	return (y.a|y.b|y.c|y.d|y.e)==0
+}
+
+fn _word(data: [u8], at: int) -> u64 {
+	var out: u64 = 0
+	for i in 0..8 { out = out|u64(data[at+i])<<i*8 }
+	return out
+}
+
+fn _put(out: [u8], at: int, x: u64) {
+	for i in 0..8 { out[at+i] = int(x>>i*8&255) }
+}
+
+// 32 bytes; the highest bit does not count.
+fn _field(data: [u8], at: int) -> _Field {
+	let p = _word(data, at)
+	let q = _word(data, at+8)
+	let r = _word(data, at+16)
+	let s = _word(data, at+24)
+	return _Field { a: p&_51, b: (p>>51|q<<13)&_51, c: (q>>38|r<<26)&_51, d: (r>>25|s<<39)&_51, e: s>>12&_51 }
+}
+
+// x/z, y/z and x*y/z on the curve -x*x+y*y = 1+d*x*x*y*y
+value struct _Point {
+	x, y, z, t: _Field
+}
+
+fn _nowhere() -> _Point = _Point { x: _zero(), y: _one(), z: _one(), t: _zero() }
+
+fn _base() -> _Point = _Point {
+	x: _Field { a: 1738742601995546, b: 1146398526822698, c: 2070867633025821, d: 562264141797630, e: 587772402128613 },
+	y: _Field { a: 1801439850948184, b: 1351079888211148, c: 450359962737049, d: 900719925474099, e: 1801439850948198 }, z: _one(),
+	t: _Field { a: 1841354044333475, b: 16398895984059, c: 755974180946558, d: 900171276175154, e: 1821297809914039 }
+}
+
+fn _added(p, q: _Point) -> _Point {
+	let a = _product(_less(p.y, p.x), _less(q.y, q.x))
+	let b = _product(_sum(p.y, p.x), _sum(q.y, q.x))
+	let c = _product(_product(p.t, _curve_twice()), q.t)
+	let d = _product(_sum(p.z, p.z), q.z)
+	return _joined(_less(b, a), _less(d, c), _sum(d, c), _sum(b, a))
+}
+
+fn _joined(e, f, g, h: _Field) -> _Point = _Point { x: _product(e, f), y: _product(g, h), z: _product(f, g), t: _product(e, h) }
+
+fn _twice(p: _Point) -> _Point {
+	let a = _square(p.x)
+	let b = _square(p.y)
+	let z = _square(p.z)
+	let h = _sum(a, b)
+	let e = _less(h, _square(_sum(p.x, p.y)))
+	let g = _less(a, b)
+	return _joined(e, _sum(_sum(z, z), g), g, h)
+}
+
+fn _negative(p: _Point) -> _Point = _Point { x: _less(_zero(), p.x), y: p.y, z: p.z, t: _less(_zero(), p.t) }
+
+// The point from its y and the lowest bit of x, or none.
+fn _point(data: [u8], at: int) -> _Point? {
+	let y = _field(data, at)
+	let yy = _square(y)
+	let u = _less(yy, _one())
+	let v = _sum(_product(yy, _curve()), _one())
+	let v3 = _product(_square(v), v)
+	let v7 = _product(_square(v3), v)
+	var x = _product(_product(u, v3), _power(_product(u, v7), 252, 1, -1))
+	let check = _product(v, _square(x))
+	if !_is_zero(_less(check, u)) {
+		if !_is_zero(_sum(check, u)) { return none }
+		x = _product(x, _root())
+	}
+	if int(_lowest(x).a&1)!=data[at+31]>>7 { x = _less(_zero(), x) }
+	return _Point { x: x, y: y, z: _one(), t: _product(x, y) }
+}
+
+fn _put_point(out: [u8], p: _Point) {
+	let i = _inverse(p.z)
+	let x = _lowest(_product(p.x, i))
+	let y = _lowest(_product(p.y, i))
+	_put(out, 0, y.a|y.b<<51)
+	_put(out, 8, y.b>>13|y.c<<38)
+	_put(out, 16, y.c>>26|y.d<<25)
+	_put(out, 24, y.d>>39|y.e<<12|(x.a&1)<<63)
+}
+
+// The number of points of the group, in words.
+fn _order() -> [u64] = [0x5812631a5cf5d3ed, 0x14def9dea2f79cd6, 0x0, 0x1000000000000000]
+
+// x modulo the order. Every bit of x takes the same steps.
+fn _within(x: [u64]) -> [u64] {
+	let order = _order()
+	let r: [u64] = array(4, 0)
+	let less: [u64] = array(4, 0)
+	for i in 1..len(x)*64+1 {
+		let bit = len(x)*64-i
+		var carry = x[bit/64]>>bit%64&1
+		var lack: i128 = 0
+		for k in 0..4 {
+			let next = r[k]>>63
+			r[k] = r[k]<<1|carry
+			carry = next
+			let gap = i128(r[k])-order[k]+lack
+			less[k] = u64(gap&0xffffffffffffffff)
+			lack = gap>>64
+		}
+		let keep = u64(lack&0xffffffffffffffff)
+		for k in 0..4 { r[k] = r[k]&keep|less[k]&~keep }
+	}
+	return r
+}
+
+fn _words(data: [u8], from, count: int) -> [u64] {
+	let out: [u64] = array(count, 0)
+	for i in 0..count { out[i] = _word(data, from+i*8) }
+	return out
+}
+
+fn _below_order(x: [u64]) -> bool {
+	let order = _order()
+	var lack: i128 = 0
+	for k in 0..4 { lack = (i128(x[k])-order[k]+lack)>>64 }
+	return lack!=0
+}
+
+fn _number(data: [u8]) -> [u64] = _within(_words(sha512(data), 0, 8))
+
+// If `mark`, 64 bytes, is a signature of the message by the owner of `key`, 32 bytes. Marks with a number that is too
+// large are wrong; points of low order make no difference.
+fn signed(key, message, mark: [u8]) -> bool {
+	let s = _words(mark, 32, 4)
+	if !_below_order(s) { return false }
+	let who = _point(key, 0)
+	let once = _point(mark, 0)
+	if who==none||once==none { return false }
+	let all: [u8] = array(64+len(message), 0)
+	for i in 0..32 {
+		all[i] = mark[i]
+		all[i+32] = key[i]
+	}
+	for i in 0..len(message) { all[i+64] = message[i] }
+	let h = _number(all)
+	let base = _base()
+	let minus = _negative(who??_nowhere())
+	let both = _added(base, minus)
+	var sum = _nowhere()
+	for i in 1..254 {
+		let bit = 253-i
+		sum = _twice(sum)
+		let one = s[bit/64]>>bit%64&1
+		let two = h[bit/64]>>bit%64&1
+		if one+two!=0 { sum = _added(sum, one==0 ? minus : two==0 ? base : both) }
+	}
+	sum = _twice(_twice(_twice(_added(sum, _negative(once??_nowhere())))))
+	return _is_zero(sum.x)&&_is_zero(_less(sum.y, sum.z))
+}
+
+fn _chosen(x, y: _Field, m: u64) -> _Field = _Field {
+	a: x.a^m&(x.a^y.a), b: x.b^m&(x.b^y.b), c: x.c^m&(x.c^y.c), d: x.d^m&(x.d^y.d), e: x.e^m&(x.e^y.e)
+}
+
+// The base point that many times.
+fn _times(x: [u64]) -> _Point {
+	let base = _base()
+	var sum = _nowhere()
+	for i in 1..257 {
+		let bit = 256-i
+		sum = _twice(sum)
+		let next = _added(sum, base)
+		let m = u64(0)-(x[bit/64]>>bit%64&1)
+		sum = _Point {
+			x: _chosen(sum.x, next.x, m), y: _chosen(sum.y, next.y, m), z: _chosen(sum.z, next.z, m), t: _chosen(sum.t, next.t, m)
+		}
+	}
+	return sum
+}
+
+fn _secret(hash: [u8]) -> [u64] {
+	let a = _words(hash, 0, 4)
+	a[0] = a[0]&~u64(7)
+	a[3] = a[3]&0x3fffffffffffffff|0x4000000000000000
+	return a
+}
+
+// The public key, 32 bytes, for a secret one.
+fn public_key(secret: [u8]) -> [u8] {
+	let out: [u8] = array(32, 0)
+	_put_point(out, _times(_secret(sha512(secret))))
+	return out
+}
+
+fn sign(secret, message: [u8]) -> [u8] {
+	let hash = sha512(secret)
+	let a = _secret(hash)
+	let key = public_key(secret)
+	let hidden = hash[32..64]
+	for c in message { push(hidden, c) }
+	let once = _number(hidden)
+	let mark: [u8] = array(64, 0)
+	_put_point(mark, _times(once))
+	let all = mark[0..32]
+	for c in key { push(all, c) }
+	for c in message { push(all, c) }
+	let h = _number(all)
+	let sum: [u64] = array(8, 0)
+	for i in 0..4 { sum[i] = once[i] }
+	for i in 0..4 {
+		var carry: u128 = 0
+		for k in 0..4 {
+			let x = u128(h[i])*a[k]+sum[i+k]+carry
+			sum[i+k] = u64(x&0xffffffffffffffff)
+			carry = x>>64
+		}
+		sum[i+4] = u64(carry)
+	}
+	let s = _within(sum)
+	for i in 0..4 { _put(mark, 32+i*8, s[i]) }
+	for i in 0..64 { hash[i] = 0 }
+	return mark
+}

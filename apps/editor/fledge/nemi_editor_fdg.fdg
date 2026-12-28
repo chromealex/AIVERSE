@@ -68,7 +68,7 @@ use wizard_tutorial
 
 // Atlases of textures (Atlas.h).
 // The number of pages, width and height of each, then for each item its page, x, y and 1 if it is turned.
-@export(nemi_editor_fdg_atlas_pack) fn pack_atlas(items: [atlas_pack.Item], rows: [int], clusters, keys: [str], s: atlas_pack.Settings) -> [int]! {
+@export(nemi_editor_fdg_atlas_pack) fn pack_atlas(items: [atlas_pack.Sprite], rows: [int], clusters, keys: [str], s: atlas_pack.Settings) -> [int]! {
 	let p = atlas_pack.pack(atlas_pack.Job { items: items, rows: rows, clusters: clusters, keys: keys, set: s, shapes: [] })?
 	let out = [len(p.sizes)/2]
 	for x in p.sizes { push(out, x) }
@@ -261,7 +261,7 @@ fn _land(w, h: int, corners, fine: [i16], levels: [i8], level: f32) -> ground.La
 	return plant.root(plant.Photo { w: w, h: h, px: px })
 }
 
-@export(nemi_editor_fdg_plant_cards) fn plant_cards(s: plant.Stand, outline: [f32], planes: int, fan: bool) -> [f32] {
+@export(nemi_editor_fdg_plant_cards) fn plant_cards(s: plant.Clump, outline: [f32], planes: int, fan: bool) -> [f32] {
 	return plant.cards(s, outline, planes, fan)
 }
 
@@ -269,7 +269,7 @@ fn _land(w, h: int, corners, fine: [i16], levels: [i8], level: f32) -> ground.La
 	return plant.card_triangles(n, planes, fan)
 }
 
-@export(nemi_editor_fdg_plant_bloom) fn plant_bloom(s: plant.Stand, px: [u8], split, rows, sides: int) -> [f32]! {
+@export(nemi_editor_fdg_plant_bloom) fn plant_bloom(s: plant.Clump, px: [u8], split, rows, sides: int) -> [f32]! {
 	return plant.bloom(s, plant.Photo { w: s.w, h: s.h, px: px }, split, rows, sides)
 }
 
@@ -294,7 +294,7 @@ fn _land(w, h: int, corners, fine: [i16], levels: [i8], level: f32) -> ground.La
 	relief.follow(relief.Globe { cells: cells, scale: scale, fine: fine, corners: corners }, before)
 }
 
-@export(nemi_editor_fdg_globe_sculpt) fn globe_sculpt(cells, scale: int, fine, corners: [i16], way: [f32], first: [int], brush: int, spot: relief.Spot) -> int {
+@export(nemi_editor_fdg_globe_sculpt) fn globe_sculpt(cells, scale: int, fine, corners: [i16], way: [f32], first: [int], brush: int, spot: relief.Daub) -> int {
 	let globe = relief.Globe { cells: cells, scale: scale, fine: fine, corners: corners }
 	return relief.globe_sculpt(globe, relief.Points { way: way, first: first }, relief.brush(brush), spot)
 }
@@ -430,7 +430,7 @@ fn _layer(w, h: int, at: [u8]) -> layers.Layer {
 	return handles.corner_draw(w, h, yaw, pitch, flat)
 }
 
-@export(nemi_editor_fdg_pull_begin) fn pull_begin(m: [f32], eye: handles.HandleEye, all: [handles.Pull], sizes: bool, x, y: f32) -> handles.PullDrag {
+@export(nemi_editor_fdg_pull_begin) fn pull_begin(m: [f32], eye: handles.HandleEye, all: [handles.Knob], sizes: bool, x, y: f32) -> handles.PullDrag {
 	return handles.pull_begin(m, eye, all, sizes, x, y)
 }
 
@@ -438,7 +438,7 @@ fn _layer(w, h: int, at: [u8]) -> layers.Layer {
 	return handles.pull_drag(m, eye, drag, x, y, snap)
 }
 
-@export(nemi_editor_fdg_pull_draw) fn pull_draw(m: [f32], eye: handles.HandleEye, all: [handles.Pull], sizes: bool, hot: int) -> [handles.FlatTriangle] {
+@export(nemi_editor_fdg_pull_draw) fn pull_draw(m: [f32], eye: handles.HandleEye, all: [handles.Knob], sizes: bool, hot: int) -> [handles.FlatTriangle] {
 	return handles.pull_draw(m, eye, all, sizes, hot)
 }
 
@@ -516,7 +516,7 @@ fn _layer(w, h: int, at: [u8]) -> layers.Layer {
 }
 
 // Brushes on a planet (Relief.h) and pictures of ground (Pictures.h).
-@export(nemi_editor_fdg_planet_sculpt) fn planet_sculpt(at: [i16], cells: int, way: [f32], first: [int], brush: int, spot: relief.Spot) -> int {
+@export(nemi_editor_fdg_planet_sculpt) fn planet_sculpt(at: [i16], cells: int, way: [f32], first: [int], brush: int, spot: relief.Daub) -> int {
 	return relief.coarse_sculpt(at, cells, relief.Points { way: way, first: first }, relief.brush(brush), spot)
 }
 

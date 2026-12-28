@@ -2,8 +2,7 @@
 #include "engine/compute/shaders/generated/groups.h"
 #include "engine/spatial/GpuComputeKernel.h"
 #include "engine/core/FixedMath.h"
-#include "Flocking.h"
-#include "Formations.h"
+#include "engine/fledge/Crowd.h"
 #include "engine/fledge/GridWays.h"
 #include <array>
 #include <string>
@@ -12,8 +11,8 @@
 namespace nemi::nav {
 
 // GPU twins of NAV stage 2d, Q47.16 fixed point (number.fdg), bit-identical:
-//  - Flock:     flockSteerAll (Flocking.h), one thread per agent over every other agent, obstacle push supplied.
-//  - Slots:     formationOffset + formationMarchFrame + formationSlot + formationSlot3D (Formations.h), one thread per
+//  - Flock:     fledge::flock (engine/fledge/Crowd.h), one thread per agent over every other agent, obstacle push supplied.
+//  - Slots:     fledge::formation, formationSlots and formationSlot3D, one thread per
 //               member; sin / cos read the same quarter-wave table as fxSinTurns (gpuSinTable).
 //  - Conflicts: where two tracks meet, as fledge::gridMeeting, for every pair of agents at once. The ways themselves
 //               (fledge::gridTogether) are searched one after the other on the CPU.
@@ -44,12 +43,12 @@ struct alignas(16) GpuGroupParams {
     std::array<uint32_t, 4> c4{};     // 1/4, -1
 };
 
-inline void gpuFlockAgent(const FlockAgent& a, Vec3 goal, Vec3 push, std::vector<std::array<uint32_t, 4>>& out) {
+inline void gpuFlockAgent(const fledge::FlockBird<Real>& a, Vec3 goal, Vec3 push, std::vector<std::array<uint32_t, 4>>& out) {
     const uint64_t id = uint64_t(a.id);
     out.push_back({uint32_t(id), uint32_t(id >> 32), 0, 0});
     gpuPushVec3(a.position, out); gpuPushVec3(a.velocity, out); gpuPushVec3(goal, out); gpuPushVec3(push, out);
 }
-inline GpuGroupParams gpuFlockParams(uint32_t agents, const FlockConfig& c) {
+inline GpuGroupParams gpuFlockParams(uint32_t agents, const fledge::FlockRules<Real>& c) {
     GpuGroupParams p;
     auto two = [](Real a, Real b) {
         const auto x = gpuGroupWords(a), y = gpuGroupWords(b);

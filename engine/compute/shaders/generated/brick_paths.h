@@ -1150,7 +1150,7 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device uint* vol
         }
         if (!walls) {
             while (!same(cell, to)) {
-                cell = cell + sign(to - cell);
+                cell = cell + clamp(to - cell, int3(-1), int3(1));
                 if (length__var < room) {
                     path[at + length__var] = words(cell, uint(0));
                 }
@@ -1271,8 +1271,8 @@ NEMI_COMPUTE_GLSL(R"(bool same(ivec3 a_2, ivec3 b_2) {
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(ivec3 brick(ivec3 cell_1) {
-    return ivec3((cell_1.x >> 3u), (cell_1.y >> 3u), (cell_1.z >> 3u));
+NEMI_COMPUTE_GLSL(R"(ivec3 brick(ivec3 cell_2) {
+    return ivec3((cell_2.x >> 3u), (cell_2.y >> 3u), (cell_2.z >> 3u));
 }
 
 )"),
@@ -1287,8 +1287,8 @@ NEMI_COMPUTE_GLSL(R"(bool brick_volume_before(ivec3 a_3, ivec3 b_3) {
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(uint place(ivec3 cell_2) {
-    return (uint((cell_2.x & 7)) + (8u * (uint((cell_2.y & 7)) + (8u * uint((cell_2.z & 7))))));
+NEMI_COMPUTE_GLSL(R"(uint place(ivec3 cell_3) {
+    return (uint((cell_3.x & 7)) + (8u * (uint((cell_3.y & 7)) + (8u * uint((cell_3.z & 7))))));
 }
 
 )"),
@@ -1401,20 +1401,20 @@ NEMI_COMPUTE_GLSL(R"(int find_buf3_(uint base_2, uint count_4, ivec3 key) {
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(bool inside_buf4_(ivec3 cell_3) {
+NEMI_COMPUTE_GLSL(R"(bool inside_buf4_(ivec3 cell_4) {
     ivec3 _e2 = corner_buf2_(0u);
     ivec3 _e4 = corner_buf2_(3u);
-    return ((((((cell_3.x >= _e2.x) && (cell_3.y >= _e2.y)) && (cell_3.z >= _e2.z)) && (cell_3.x < _e4.x)) && (cell_3.y < _e4.y)) && (cell_3.z < _e4.z));
+    return ((((((cell_4.x >= _e2.x) && (cell_4.y >= _e2.y)) && (cell_4.z >= _e2.z)) && (cell_4.x < _e4.x)) && (cell_4.y < _e4.y)) && (cell_4.z < _e4.z));
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(bool solid_buf5_(ivec3 cell_4) {
-    bool _e1 = inside_buf4_(cell_4);
+NEMI_COMPUTE_GLSL(R"(bool solid_buf5_(ivec3 cell_5) {
+    bool _e1 = inside_buf4_(cell_5);
     if (!(_e1)) {
         return true;
     }
     uint count_7 = b_volume[7];
-    ivec3 _e8 = brick(cell_4);
+    ivec3 _e8 = brick(cell_5);
     int _e9 = find_buf3_(8u, count_7, _e8);
     if ((_e9 < 0)) {
         uint _e14 = b_volume[6];
@@ -1424,14 +1424,14 @@ NEMI_COMPUTE_GLSL(R"(bool solid_buf5_(ivec3 cell_4) {
     if (((word & 3u) != 2u)) {
         return ((word & 3u) == 1u);
     }
-    uint _e34 = place(cell_4);
+    uint _e34 = place(cell_5);
     uint _e47 = b_volume[(((8u + (4u * count_7)) + (word >> 2u)) + (_e34 >> 5u))];
     return (((_e47 >> uint((_e34 & 31u))) & 1u) != 0u);
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(bool may_step_buf6_(ivec3 cell_5, ivec3 d_2) {
-    bool _e3 = solid_buf5_((cell_5 + d_2));
+NEMI_COMPUTE_GLSL(R"(bool may_step_buf6_(ivec3 cell_6, ivec3 d_2) {
+    bool _e3 = solid_buf5_((cell_6 + d_2));
     if (_e3) {
         return false;
     }
@@ -1440,19 +1440,19 @@ NEMI_COMPUTE_GLSL(R"(bool may_step_buf6_(ivec3 cell_5, ivec3 d_2) {
         return true;
     }
     if ((d_2.x != 0)) {
-        bool _e17 = solid_buf5_((cell_5 + ivec3(d_2.x, 0, 0)));
+        bool _e17 = solid_buf5_((cell_6 + ivec3(d_2.x, 0, 0)));
         if (_e17) {
             return false;
         }
     }
     if ((d_2.y != 0)) {
-        bool _e27 = solid_buf5_((cell_5 + ivec3(0, d_2.y, 0)));
+        bool _e27 = solid_buf5_((cell_6 + ivec3(0, d_2.y, 0)));
         if (_e27) {
             return false;
         }
     }
     if ((d_2.z != 0)) {
-        bool _e37 = solid_buf5_((cell_5 + ivec3(0, 0, d_2.z)));
+        bool _e37 = solid_buf5_((cell_6 + ivec3(0, 0, d_2.z)));
         if (_e37) {
             return false;
         }
@@ -1752,8 +1752,8 @@ NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 5) buffer Block5 { uvec4 b_results
 NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 6) buffer Block6 { uvec4 b_path[]; };
 
 )"),
-NEMI_COMPUTE_GLSL(R"(uvec4 words(ivec3 cell_6, uint last_1) {
-    return uvec4(uint(cell_6.x), uint(cell_6.y), uint(cell_6.z), last_1);
+NEMI_COMPUTE_GLSL(R"(uvec4 words(ivec3 cell_7, uint last_1) {
+    return uvec4(uint(cell_7.x), uint(cell_7.y), uint(cell_7.z), last_1);
 }
 
 )"),
@@ -1778,8 +1778,8 @@ NEMI_COMPUTE_GLSL(R"(uint sum(uint a_5, uint b_5) {
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(uint hash(ivec3 cell_7, uint places) {
-    uint _e15 = (((uint(cell_7.x) * 73856093u) ^ (uint(cell_7.y) * 19349663u)) ^ (uint(cell_7.z) * 83492791u));
+NEMI_COMPUTE_GLSL(R"(uint hash(ivec3 cell_8, uint places) {
+    uint _e15 = (((uint(cell_8.x) * 73856093u) ^ (uint(cell_8.y) * 19349663u)) ^ (uint(cell_8.z) * 83492791u));
     return (_e15 - places * (_e15 / places));
 }
 
@@ -1875,20 +1875,20 @@ NEMI_COMPUTE_GLSL(R"(int find_buf3_res(uint base_7, uint count_5, ivec3 key_3) {
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(bool inside_buf4_res(ivec3 cell_8) {
+NEMI_COMPUTE_GLSL(R"(bool inside_buf4_res(ivec3 cell_9) {
     ivec3 _e2 = corner_buf2_res(0u);
     ivec3 _e4 = corner_buf2_res(3u);
-    return ((((((cell_8.x >= _e2.x) && (cell_8.y >= _e2.y)) && (cell_8.z >= _e2.z)) && (cell_8.x < _e4.x)) && (cell_8.y < _e4.y)) && (cell_8.z < _e4.z));
+    return ((((((cell_9.x >= _e2.x) && (cell_9.y >= _e2.y)) && (cell_9.z >= _e2.z)) && (cell_9.x < _e4.x)) && (cell_9.y < _e4.y)) && (cell_9.z < _e4.z));
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(bool solid_buf5_res(ivec3 cell_9) {
-    bool _e1 = inside_buf4_res(cell_9);
+NEMI_COMPUTE_GLSL(R"(bool solid_buf5_res(ivec3 cell_10) {
+    bool _e1 = inside_buf4_res(cell_10);
     if (!(_e1)) {
         return true;
     }
     uint count_7 = b_volume[7];
-    ivec3 _e8 = brick(cell_9);
+    ivec3 _e8 = brick(cell_10);
     int _e9 = find_buf3_res(8u, count_7, _e8);
     if ((_e9 < 0)) {
         uint _e14 = b_volume[6];
@@ -1898,14 +1898,14 @@ NEMI_COMPUTE_GLSL(R"(bool solid_buf5_res(ivec3 cell_9) {
     if (((word & 3u) != 2u)) {
         return ((word & 3u) == 1u);
     }
-    uint _e34 = place(cell_9);
+    uint _e34 = place(cell_10);
     uint _e47 = b_volume[(((8u + (4u * count_7)) + (word >> 2u)) + (_e34 >> 5u))];
     return (((_e47 >> uint((_e34 & 31u))) & 1u) != 0u);
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(bool may_step_buf6_res(ivec3 cell_10, ivec3 d_3) {
-    bool _e3 = solid_buf5_res((cell_10 + d_3));
+NEMI_COMPUTE_GLSL(R"(bool may_step_buf6_res(ivec3 cell_11, ivec3 d_3) {
+    bool _e3 = solid_buf5_res((cell_11 + d_3));
     if (_e3) {
         return false;
     }
@@ -1914,19 +1914,19 @@ NEMI_COMPUTE_GLSL(R"(bool may_step_buf6_res(ivec3 cell_10, ivec3 d_3) {
         return true;
     }
     if ((d_3.x != 0)) {
-        bool _e17 = solid_buf5_res((cell_10 + ivec3(d_3.x, 0, 0)));
+        bool _e17 = solid_buf5_res((cell_11 + ivec3(d_3.x, 0, 0)));
         if (_e17) {
             return false;
         }
     }
     if ((d_3.y != 0)) {
-        bool _e27 = solid_buf5_res((cell_10 + ivec3(0, d_3.y, 0)));
+        bool _e27 = solid_buf5_res((cell_11 + ivec3(0, d_3.y, 0)));
         if (_e27) {
             return false;
         }
     }
     if ((d_3.z != 0)) {
-        bool _e37 = solid_buf5_res((cell_10 + ivec3(0, 0, d_3.z)));
+        bool _e37 = solid_buf5_res((cell_11 + ivec3(0, 0, d_3.z)));
         if (_e37) {
             return false;
         }
@@ -2127,10 +2127,10 @@ NEMI_COMPUTE_GLSL(R"(uvec4 row_buf12_(uint table, uint list_1, uint j_4) {
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(uint guess_buf13_(Query q_2, ivec3 cell_11) {
+NEMI_COMPUTE_GLSL(R"(uint guess_buf13_(Query q_2, ivec3 cell_12) {
     uint best = 0u;
     int e = 0;
-    uint _e3 = distance_(cell_11, q_2.goal);
+    uint _e3 = distance_(cell_12, q_2.goal);
     best = _e3;
     int e_end6_ = int(q_2.edges);
     bool loop_init_2 = true;
@@ -2150,7 +2150,7 @@ NEMI_COMPUTE_GLSL(R"(uint guess_buf13_(Query q_2, ivec3 cell_11) {
             uvec4 _e17 = row_buf12_(q_2.links, 2u, uint(_e15));
             ivec3 _e21 = corner_buf2_res((q_2.ends + (3u * _e17.x)));
             uint _e22 = best;
-            uint _e23 = distance_(cell_11, _e21);
+            uint _e23 = distance_(cell_12, _e21);
             int _e26 = e;
             uint _e30 = b_scratch[(q_2.weights + uint(_e26))];
             uint _e31 = sum(_e23, _e30);
@@ -2492,8 +2492,8 @@ NEMI_COMPUTE_GLSL(R"(void list_crossings_buf18_(ivec3 brick_var_3, uint at_5) {
             int _e73 = entrance(_e3.x, _e5.x, brick_var_3.x, _e14.x);
             int _e78 = entrance(_e3.y, _e5.y, brick_var_3.y, _e14.y);
             int _e83 = entrance(_e3.z, _e5.z, brick_var_3.z, _e14.z);
-            ivec3 cell_12 = ivec3(_e73, _e78, _e83);
-            uint _e85 = place(cell_12);
+            ivec3 cell_13 = ivec3(_e73, _e78, _e83);
+            uint _e85 = place(cell_13);
             uint _e89 = n_10;
             to_1 = ((at_5 + 1u) + (2u * _e89));
             while(true) {
@@ -2801,6 +2801,7 @@ NEMI_COMPUTE_GLSL(R"(void main() {
     Seen seen = Seen(0u, 0u, 0u);
     uint settled = 0u;
     uint end = 0u;
+    ivec3 cell = ivec3(0);
     uint list = 0u;
     bool local_1 = false;
     uint count_2 = 0u;
@@ -2818,7 +2819,7 @@ NEMI_COMPUTE_GLSL(R"(void main() {
     uint c_1 = 0u;
     uint length_var = 1u;
     uint t_2 = 0u;
-    ivec3 cell = ivec3(0);
+    ivec3 cell_1 = ivec3(0);
     bool local_3 = false;
     bool walls = false;
     uint count_3 = 0u;
@@ -3047,471 +3048,478 @@ NEMI_COMPUTE_GLSL(R"(void main() {
                 continue;
             }
             ivec3 _e451 = cell_at_buf10_(q_5, u_1);
-            bool _e452 = same(_e451, goal);
-            if (_e452) {
+            cell = _e451;
+            ivec3 _e453 = cell;
+            bool _e454 = same(_e453, goal);
+            if (_e454) {
                 end = u_1;
                 break;
             }
-            uint _e453 = settled;
-            settled = (_e453 + 1u);
-            uint _e456 = settled;
-            if ((_e456 > first_var_2.w)) {
+            uint _e455 = settled;
+            settled = (_e455 + 1u);
+            uint _e458 = settled;
+            if ((_e458 > first_var_2.w)) {
                 break;
             }
-            ivec3 _e459 = brick(_e451);
-            int _e462 = find_buf3_res(_e7.keys, _e7.count, _e459);
+            ivec3 _e461 = cell;
+            ivec3 _e462 = brick(_e461);
+            int _e465 = find_buf3_res(_e7.keys, _e7.count, _e462);
             list = (lists + 128u);
-            if ((_e462 < 0)) {
-                bool _e468 = same(_e459, _e186);
-                if (_e468) {
+            if ((_e465 < 0)) {
+                bool _e471 = same(_e462, _e186);
+                if (_e471) {
                     list = lists;
                 } else {
-                    bool _e469 = same(_e459, _e187);
-                    if (_e469) {
+                    bool _e472 = same(_e462, _e187);
+                    if (_e472) {
                         list = (lists + 64u);
                     } else {
-                        uint _e472 = list;
-                        list_crossings_buf18_(_e459, _e472);
+                        uint _e475 = list;
+                        list_crossings_buf18_(_e462, _e475);
                     }
                 }
             }
-            uint _e473 = place(_e451);
-            uint _e474 = list;
-            uint _e475 = crossing_buf16_(_e7, _e462, _e474, _e473);
+            ivec3 _e476 = cell;
+            uint _e477 = place(_e476);
+            uint _e478 = list;
+            uint _e479 = crossing_buf16_(_e7, _e465, _e478, _e477);
             if ((u_1 != 0u)) {
-                uint _e480 = none();
-                local_1 = (_e475 == _e480);
+                uint _e484 = none();
+                local_1 = (_e479 == _e484);
             } else {
                 local_1 = false;
             }
-            bool _e483 = local_1;
-            if (_e483) {
+            bool _e487 = local_1;
+            if (_e487) {
                 continue;
             }
-            if ((_e462 >= 0)) {
-                uint node_2 = b_volume[(_e7.first + uint(_e462))];
-                uint _e499 = b_volume[((_e7.first + uint(_e462)) + 1u)];
-                count_2 = (_e499 - node_2);
-                uint _e502 = count_2;
-                int j_end22_ = int(_e502);
+            if ((_e465 >= 0)) {
+                uint node_2 = b_volume[(_e7.first + uint(_e465))];
+                uint _e503 = b_volume[((_e7.first + uint(_e465)) + 1u)];
+                count_2 = (_e503 - node_2);
+                uint _e506 = count_2;
+                int j_end22_ = int(_e506);
                 j_2 = 0;
                 bool loop_init_18 = true;
                 while(true) {
                     if (!loop_init_18) {
-                        int _e554 = j_2;
-                        j_2 = (_e554 + 1);
+                        int _e558 = j_2;
+                        j_2 = (_e558 + 1);
                     }
                     loop_init_18 = false;
-                    int _e506 = j_2;
-                    if ((_e506 < j_end22_)) {
+                    int _e510 = j_2;
+                    if ((_e510 < j_end22_)) {
                     } else {
                         break;
                     }
                     {
-                        int _e508 = j_2;
-                        if ((uint(_e508) == _e475)) {
+                        int _e512 = j_2;
+                        if ((uint(_e512) == _e479)) {
                             continue;
                         }
-                        int _e514 = j_2;
-                        uint _e518 = b_volume[((_e7.nodes + node_2) + uint(_e514))];
-                        ivec3 _e521 = cell_of(_e459, (_e518 & 511u));
+                        int _e518 = j_2;
+                        uint _e522 = b_volume[((_e7.nodes + node_2) + uint(_e518))];
+                        ivec3 _e525 = cell_of(_e462, (_e522 & 511u));
                         cost_1 = 0u;
                         if ((u_1 != 0u)) {
-                            uint _e532 = b_volume[(_e7.costs + uint(_e462))];
-                            uint _e533 = count_2;
-                            int _e536 = j_2;
-                            uint _e540 = b_costs[((_e532 + (_e475 * _e533)) + uint(_e536))];
-                            cost_1 = _e540;
+                            uint _e536 = b_volume[(_e7.costs + uint(_e465))];
+                            uint _e537 = count_2;
+                            int _e540 = j_2;
+                            uint _e544 = b_costs[((_e536 + (_e479 * _e537)) + uint(_e540))];
+                            cost_1 = _e544;
                         } else {
-                            bool _e541 = start_walls;
-                            if (_e541) {
-                                int _e543 = j_2;
-                                uint _e547 = b_scratch[(from_start + uint(_e543))];
-                                cost_1 = _e547;
+                            bool _e545 = start_walls;
+                            if (_e545) {
+                                int _e547 = j_2;
+                                uint _e551 = b_scratch[(from_start + uint(_e547))];
+                                cost_1 = _e551;
                             } else {
-                                uint _e548 = distance_(start_2, _e521);
-                                cost_1 = _e548;
+)"
+R"(                                uint _e552 = distance_(start_2, _e525);
+                                cost_1 = _e552;
                             }
                         }
-)"
-R"(                        Seen _e549 = seen;
-                        uint _e550 = cost_1;
-                        Seen _e552 = go_buf14_(q_5, _e549, u_1, here_1, _e521, _e550, 0u);
-                        seen = _e552;
+                        Seen _e553 = seen;
+                        uint _e554 = cost_1;
+                        Seen _e556 = go_buf14_(q_5, _e553, u_1, here_1, _e525, _e554, 0u);
+                        seen = _e556;
                     }
                 }
             } else {
-                uint _e556 = none();
-                last = _e556;
+                uint _e560 = none();
+                last = _e560;
                 n = 0u;
-                uint _e561 = list;
-                uint _e563 = b_scratch[_e561];
-                int t_end23_ = int(_e563);
+                uint _e565 = list;
+                uint _e567 = b_scratch[_e565];
+                int t_end23_ = int(_e567);
                 t = 0;
                 bool loop_init_19 = true;
                 while(true) {
                     if (!loop_init_19) {
-                        int _e593 = t;
-                        t = (_e593 + 1);
+                        int _e598 = t;
+                        t = (_e598 + 1);
                     }
                     loop_init_19 = false;
-                    int _e567 = t;
-                    if ((_e567 < t_end23_)) {
+                    int _e571 = t;
+                    if ((_e571 < t_end23_)) {
                     } else {
                         break;
                     }
                     {
-                        uint _e570 = list;
-                        int _e574 = t;
-                        uint other_3 = b_scratch[((_e570 + 1u) + (2u * uint(_e574)))];
-                        uint _e580 = last;
-                        if ((other_3 == _e580)) {
+                        uint _e574 = list;
+                        int _e578 = t;
+                        uint other_3 = b_scratch[((_e574 + 1u) + (2u * uint(_e578)))];
+                        uint _e584 = last;
+                        if ((other_3 == _e584)) {
                             continue;
                         }
                         last = other_3;
-                        uint _e582 = n;
-                        if ((_e582 != _e475)) {
-                            ivec3 _e584 = cell_of(_e459, other_3);
-                            Seen _e585 = seen;
-                            uint _e586 = distance_(_e451, _e584);
-                            Seen _e588 = go_buf14_(q_5, _e585, u_1, here_1, _e584, _e586, 0u);
-                            seen = _e588;
+                        uint _e586 = n;
+                        if ((_e586 != _e479)) {
+                            ivec3 _e588 = cell_of(_e462, other_3);
+                            Seen _e589 = seen;
+                            ivec3 _e590 = cell;
+                            uint _e591 = distance_(_e590, _e588);
+                            Seen _e593 = go_buf14_(q_5, _e589, u_1, here_1, _e588, _e591, 0u);
+                            seen = _e593;
                         }
-                        uint _e589 = n;
-                        n = (_e589 + 1u);
+                        uint _e594 = n;
+                        n = (_e594 + 1u);
                     }
                 }
             }
             if (!(goal_crosses)) {
-                bool _e598 = same(_e459, _e187);
-                local_2 = _e598;
+                bool _e603 = same(_e462, _e187);
+                local_2 = _e603;
             } else {
                 local_2 = false;
             }
-            bool _e600 = local_2;
-            if (_e600) {
-                uint _e601 = distance_(_e451, goal);
-                cost_2 = _e601;
+            bool _e605 = local_2;
+            if (_e605) {
+                ivec3 _e606 = cell;
+                uint _e607 = distance_(_e606, goal);
+                cost_2 = _e607;
                 if ((u_1 == 0u)) {
-                    bool _e605 = start_walls;
-                    if (_e605) {
-                        uint _e611 = b_scratch[(from_start + params_1.caps.z)];
-                        cost_2 = _e611;
+                    bool _e611 = start_walls;
+                    if (_e611) {
+                        uint _e617 = b_scratch[(from_start + params_1.caps.z)];
+                        cost_2 = _e617;
                     }
                 } else {
-                    bool _e612 = goal_walls;
-                    if (_e612) {
-                        uint _e616 = b_scratch[(to_goal + _e475)];
-                        cost_2 = _e616;
+                    bool _e618 = goal_walls;
+                    if (_e618) {
+                        uint _e622 = b_scratch[(to_goal + _e479)];
+                        cost_2 = _e622;
                     }
                 }
-                Seen _e617 = seen;
-                uint _e618 = cost_2;
-                Seen _e620 = go_buf14_(q_5, _e617, u_1, here_1, goal, _e618, 0u);
-                seen = _e620;
+                Seen _e623 = seen;
+                uint _e624 = cost_2;
+                Seen _e626 = go_buf14_(q_5, _e623, u_1, here_1, goal, _e624, 0u);
+                seen = _e626;
             }
-            uint _e621 = none();
-            if ((_e475 == _e621)) {
+            uint _e627 = none();
+            if ((_e479 == _e627)) {
                 continue;
             }
-            if ((_e462 >= 0)) {
-                uint _e630 = b_volume[(_e7.first + uint(_e462))];
-                uint node_3 = (_e630 + _e475);
-                uint _e638 = b_volume[((_e7.overs + node_3) + 1u)];
-                int w_end24_ = int(_e638);
-                uint _e644 = b_volume[(_e7.overs + node_3)];
-                w = int(_e644);
+            if ((_e465 >= 0)) {
+                uint _e636 = b_volume[(_e7.first + uint(_e465))];
+                uint node_3 = (_e636 + _e479);
+                uint _e644 = b_volume[((_e7.overs + node_3) + 1u)];
+                int w_end24_ = int(_e644);
+                uint _e650 = b_volume[(_e7.overs + node_3)];
+                w = int(_e650);
                 bool loop_init_20 = true;
                 while(true) {
                     if (!loop_init_20) {
-                        int _e665 = w;
-                        w = (_e665 + 1);
+                        int _e671 = w;
+                        w = (_e671 + 1);
                     }
                     loop_init_20 = false;
-                    int _e647 = w;
-                    if ((_e647 < w_end24_)) {
+                    int _e653 = w;
+                    if ((_e653 < w_end24_)) {
                     } else {
                         break;
                     }
                     {
-                        int _e651 = w;
-                        uint way_var_1 = (_e7.ways + (4u * uint(_e651)));
-                        Seen _e655 = seen;
-                        ivec3 _e656 = corner_buf2_res(way_var_1);
-                        uint _e661 = b_volume[(way_var_1 + 3u)];
-                        Seen _e663 = go_buf14_(q_5, _e655, u_1, here_1, _e656, _e661, 0u);
-                        seen = _e663;
+                        int _e657 = w;
+                        uint way_var_1 = (_e7.ways + (4u * uint(_e657)));
+                        Seen _e661 = seen;
+                        ivec3 _e662 = corner_buf2_res(way_var_1);
+                        uint _e667 = b_volume[(way_var_1 + 3u)];
+                        Seen _e669 = go_buf14_(q_5, _e661, u_1, here_1, _e662, _e667, 0u);
+                        seen = _e669;
                     }
                 }
-                uint _e671 = b_volume[(_e7.nodes + node_3)];
-                uint ends = (_e671 >> 9u);
-                uint _e674 = edges;
-                if (((_e674 != 0u) && (ends != 0u))) {
-                    uint _e680 = edges;
-                    int j_end25_ = int(_e680);
-                    uint _e686 = first_buf15_(q_5.links, 0u, (ends - 1u));
-                    j_3 = int(_e686);
+                uint _e677 = b_volume[(_e7.nodes + node_3)];
+                uint ends = (_e677 >> 9u);
+                uint _e680 = edges;
+                if (((_e680 != 0u) && (ends != 0u))) {
+                    uint _e686 = edges;
+                    int j_end25_ = int(_e686);
+                    uint _e692 = first_buf15_(q_5.links, 0u, (ends - 1u));
+                    j_3 = int(_e692);
                     bool loop_init_21 = true;
                     while(true) {
                         if (!loop_init_21) {
-                            int _e725 = j_3;
-                            j_3 = (_e725 + 1);
+                            int _e731 = j_3;
+                            j_3 = (_e731 + 1);
                         }
                         loop_init_21 = false;
-                        int _e689 = j_3;
-                        if ((_e689 < j_end25_)) {
+                        int _e695 = j_3;
+                        if ((_e695 < j_end25_)) {
                         } else {
                             break;
                         }
                         {
-                            int _e693 = j_3;
-                            uvec4 _e695 = row_buf12_(q_5.links, 0u, uint(_e693));
-                            if ((_e695.x != (ends - 1u))) {
+                            int _e699 = j_3;
+                            uvec4 _e701 = row_buf12_(q_5.links, 0u, uint(_e699));
+                            if ((_e701.x != (ends - 1u))) {
                                 break;
                             }
-                            if (((_e695.w & 2147483648u) != 0u)) {
+                            if (((_e701.w & 2147483648u) != 0u)) {
                                 continue;
                             }
-                            ivec3 _e710 = corner_buf2_res((q_5.ends + (3u * _e695.y)));
-                            bool _e711 = solid_buf5_res(_e710);
-                            if (_e711) {
+                            ivec3 _e716 = corner_buf2_res((q_5.ends + (3u * _e701.y)));
+                            bool _e717 = solid_buf5_res(_e716);
+                            if (_e717) {
                                 continue;
                             }
-                            uvec4 _e717 = row_buf12_(q_5.links, 2u, (_e695.w & 2147483647u));
-                            uint which = _e717.w;
-                            Seen _e719 = seen;
-                            Seen _e723 = go_buf14_(q_5, _e719, u_1, here_1, _e710, _e695.z, (which + 1u));
-                            seen = _e723;
+                            uvec4 _e723 = row_buf12_(q_5.links, 2u, (_e701.w & 2147483647u));
+                            uint which = _e723.w;
+                            Seen _e725 = seen;
+                            Seen _e729 = go_buf14_(q_5, _e725, u_1, here_1, _e716, _e701.z, (which + 1u));
+                            seen = _e729;
                         }
                     }
                 }
             } else {
-                uint _e728 = list;
-                uint _e730 = b_scratch[_e728];
-                int t_end26_ = int(_e730);
+                uint _e734 = list;
+                uint _e736 = b_scratch[_e734];
+                int t_end26_ = int(_e736);
                 t_1 = 0;
                 bool loop_init_22 = true;
                 while(true) {
                     if (!loop_init_22) {
-                        int _e767 = t_1;
-                        t_1 = (_e767 + 1);
+                        int _e774 = t_1;
+                        t_1 = (_e774 + 1);
                     }
                     loop_init_22 = false;
-                    int _e734 = t_1;
-                    if ((_e734 < t_end26_)) {
+                    int _e740 = t_1;
+                    if ((_e740 < t_end26_)) {
                     } else {
                         break;
                     }
                     {
-                        uint _e737 = list;
-                        int _e741 = t_1;
-                        uint _e746 = b_scratch[((_e737 + 1u) + (2u * uint(_e741)))];
-                        if ((_e746 != _e473)) {
+                        uint _e743 = list;
+                        int _e747 = t_1;
+                        uint _e752 = b_scratch[((_e743 + 1u) + (2u * uint(_e747)))];
+                        if ((_e752 != _e477)) {
                             continue;
                         }
-                        uint _e749 = list;
-                        int _e753 = t_1;
-                        uint _e758 = b_scratch[((_e749 + 2u) + (2u * uint(_e753)))];
-                        ivec3 _e760 = way(int(_e758));
-                        Seen _e761 = seen;
-                        uint _e763 = length_(_e760);
-                        Seen _e765 = go_buf14_(q_5, _e761, u_1, here_1, (_e451 + _e760), _e763, 0u);
-                        seen = _e765;
+                        uint _e755 = list;
+                        int _e759 = t_1;
+                        uint _e764 = b_scratch[((_e755 + 2u) + (2u * uint(_e759)))];
+                        ivec3 _e766 = way(int(_e764));
+                        Seen _e767 = seen;
+                        ivec3 _e768 = cell;
+                        uint _e770 = length_(_e766);
+                        Seen _e772 = go_buf14_(q_5, _e767, u_1, here_1, (_e768 + _e766), _e770, 0u);
+                        seen = _e772;
                     }
                 }
             }
         }
     }
-    uint _e770 = seen.state;
-    state = _e770;
-    uint _e771 = end;
-    uint _e772 = none();
-    if ((_e771 == _e772)) {
-        uint _e779 = settled;
-        uint _e781 = state;
-        b_results[(2u * i)] = uvec4(0u, _e779, 0u, _e781);
-        uint _e792 = seen.cells;
-        b_results[((2u * i) + 1u)] = uvec4(0u, 0u, _e792, 0u);
+    uint _e777 = seen.state;
+    state = _e777;
+    uint _e778 = end;
+    uint _e779 = none();
+    if ((_e778 == _e779)) {
+        uint _e786 = settled;
+        uint _e788 = state;
+        b_results[(2u * i)] = uvec4(0u, _e786, 0u, _e788);
+        uint _e799 = seen.cells;
+        b_results[((2u * i) + 1u)] = uvec4(0u, 0u, _e799, 0u);
         return;
     }
-    uint _e797 = end;
-    c_1 = _e797;
+    uint _e804 = end;
+    c_1 = _e804;
     while(true) {
-        uint _e799 = c_1;
-        uint _e800 = none();
-        if ((_e799 != _e800)) {
+        uint _e806 = c_1;
+        uint _e807 = none();
+        if ((_e806 != _e807)) {
         } else {
             break;
         }
         {
-            uint _e803 = crossings;
-            uint _e806 = c_1;
-            b_scratch[(chain + _e803)] = _e806;
-            uint _e807 = crossings;
-            crossings = (_e807 + 1u);
-            uint _e812 = c_1;
-            uint _e818 = b_scratch[((own + (7u * _e812)) + 4u)];
-            c_1 = _e818;
+            uint _e810 = crossings;
+            uint _e813 = c_1;
+            b_scratch[(chain + _e810)] = _e813;
+            uint _e814 = crossings;
+            crossings = (_e814 + 1u);
+            uint _e819 = c_1;
+            uint _e825 = b_scratch[((own + (7u * _e819)) + 4u)];
+            c_1 = _e825;
         }
     }
-    uvec4 _e822 = words(start_2, 0u);
-    b_path[at_9] = _e822;
-    uint _e825 = crossings;
-    t_2 = (_e825 - 1u);
+    uvec4 _e829 = words(start_2, 0u);
+    b_path[at_9] = _e829;
+    uint _e832 = crossings;
+    t_2 = (_e832 - 1u);
     while(true) {
-        uint _e829 = t_2;
-        if ((_e829 > 0u)) {
+        uint _e836 = t_2;
+        if ((_e836 > 0u)) {
         } else {
             break;
         }
         {
-            uint _e833 = t_2;
-            uint _e836 = b_scratch[(chain + _e833)];
-            ivec3 _e837 = cell_at_buf10_(q_5, _e836);
-            cell = _e837;
             uint _e840 = t_2;
-            uint next_2 = b_scratch[((chain + _e840) - 1u)];
-            ivec3 _e846 = cell_at_buf10_(q_5, next_2);
+            uint _e843 = b_scratch[(chain + _e840)];
+            ivec3 _e844 = cell_at_buf10_(q_5, _e843);
+            cell_1 = _e844;
+            uint _e847 = t_2;
+            uint next_2 = b_scratch[((chain + _e847) - 1u)];
+            ivec3 _e853 = cell_at_buf10_(q_5, next_2);
             uint link_1 = b_scratch[((own + (7u * next_2)) + 5u)];
-            uint _e855 = t_2;
-            t_2 = (_e855 - 1u);
-            ivec3 _e858 = cell;
-            ivec3 _e859 = brick(_e858);
+            uint _e862 = t_2;
+            t_2 = (_e862 - 1u);
+            ivec3 _e865 = cell_1;
+            ivec3 _e866 = brick(_e865);
             if (!((link_1 != 0u))) {
-                ivec3 _e865 = brick(_e846);
-                bool _e866 = same(_e865, _e859);
-                local_3 = !(_e866);
+                ivec3 _e872 = brick(_e853);
+                bool _e873 = same(_e872, _e866);
+                local_3 = !(_e873);
             } else {
                 local_3 = true;
             }
-            bool _e869 = local_3;
-            if (_e869) {
-                uint _e870 = length_var;
-                if ((_e870 < room_5)) {
-                    uint _e873 = length_var;
-                    uvec4 _e876 = words(_e846, link_1);
-                    b_path[(at_9 + _e873)] = _e876;
-                }
+            bool _e876 = local_3;
+            if (_e876) {
                 uint _e877 = length_var;
-                length_var = (_e877 + 1u);
+                if ((_e877 < room_5)) {
+                    uint _e880 = length_var;
+                    uvec4 _e883 = words(_e853, link_1);
+                    b_path[(at_9 + _e880)] = _e883;
+                }
+                uint _e884 = length_var;
+                length_var = (_e884 + 1u);
                 continue;
             }
-            int _e882 = find_buf3_res(_e7.keys, _e7.count, _e859);
+            int _e889 = find_buf3_res(_e7.keys, _e7.count, _e866);
             walls = false;
-            if ((_e882 >= 0)) {
-                uint _e892 = b_volume[(_e7.kinds + uint(_e882))];
-                walls = (_e892 != 1u);
+            if ((_e889 >= 0)) {
+                uint _e899 = b_volume[(_e7.kinds + uint(_e889))];
+                walls = (_e899 != 1u);
             }
-            bool _e895 = walls;
-            if (!(_e895)) {
+            bool _e902 = walls;
+            if (!(_e902)) {
                 while(true) {
-                    ivec3 _e897 = cell;
-                    bool _e898 = same(_e897, _e846);
-                    if (!(_e898)) {
+                    ivec3 _e904 = cell_1;
+                    bool _e905 = same(_e904, _e853);
+                    if (!(_e905)) {
                     } else {
                         break;
                     }
                     {
-                        ivec3 _e900 = cell;
-                        ivec3 _e901 = cell;
-                        cell = (_e900 + sign((_e846 - _e901)));
-                        uint _e905 = length_var;
-                        if ((_e905 < room_5)) {
-                            uint _e908 = length_var;
-                            ivec3 _e911 = cell;
-                            uvec4 _e913 = words(_e911, 0u);
-                            b_path[(at_9 + _e908)] = _e913;
+                        ivec3 _e907 = cell_1;
+                        ivec3 _e908 = cell_1;
+                        cell_1 = (_e907 + min(max((_e853 - _e908), ivec3(-1)), ivec3(1)));
+                        uint _e916 = length_var;
+                        if ((_e916 < room_5)) {
+                            uint _e919 = length_var;
+                            ivec3 _e922 = cell_1;
+                            uvec4 _e924 = words(_e922, 0u);
+                            b_path[(at_9 + _e919)] = _e924;
                         }
-                        uint _e914 = length_var;
-                        length_var = (_e914 + 1u);
+                        uint _e925 = length_var;
+                        length_var = (_e925 + 1u);
                     }
                 }
                 continue;
             }
-            uint _e917 = state;
-            ivec3 _e918 = cell;
-            uint _e919 = walk_buf8_(_e859, _e918, _e846, within, before_var_1, base_11, items_room);
-            state = (_e917 | _e919);
-            ivec3 _e921 = cell;
-            uint _e922 = place(_e921);
-            uint _e923 = place(_e846);
+            uint _e928 = state;
+            ivec3 _e929 = cell_1;
+            uint _e930 = walk_buf8_(_e866, _e929, _e853, within, before_var_1, base_11, items_room);
+            state = (_e928 | _e930);
+            ivec3 _e932 = cell_1;
+            uint _e933 = place(_e932);
+            uint _e934 = place(_e853);
             count_3 = 0u;
-            w_1 = _e923;
+            w_1 = _e934;
             while(true) {
-                uint _e927 = w_1;
-                if ((_e927 != _e922)) {
-                    uint _e931 = w_1;
-                    uint _e932 = none();
-                    local_4 = (_e931 != _e932);
+                uint _e938 = w_1;
+)"
+R"(                if ((_e938 != _e933)) {
+                    uint _e942 = w_1;
+                    uint _e943 = none();
+                    local_4 = (_e942 != _e943);
                 } else {
                     local_4 = false;
                 }
-                bool _e935 = local_4;
-                if (_e935) {
-                } else {
-)"
-R"(                    break;
-                }
-                {
-                    uint _e936 = count_3;
-                    count_3 = (_e936 + 1u);
-                    uint _e940 = w_1;
-                    uint _e943 = b_scratch[(before_var_1 + _e940)];
-                    w_1 = _e943;
-                }
-            }
-            uint _e944 = length_var;
-            uint _e945 = count_3;
-            length_var = (_e944 + _e945);
-            uint _e947 = length_var;
-            k = _e947;
-            w_1 = _e923;
-            while(true) {
-                uint _e949 = w_1;
-                if ((_e949 != _e922)) {
-                    uint _e953 = w_1;
-                    uint _e954 = none();
-                    local_5 = (_e953 != _e954);
-                } else {
-                    local_5 = false;
-                }
-                bool _e957 = local_5;
-                if (_e957) {
+                bool _e946 = local_4;
+                if (_e946) {
                 } else {
                     break;
                 }
                 {
-                    uint _e958 = k;
-                    k = (_e958 - 1u);
-                    uint _e961 = k;
-                    if ((_e961 < room_5)) {
-                        uint _e964 = k;
-                        uint _e967 = w_1;
-                        ivec3 _e968 = cell_of(_e859, _e967);
-                        uvec4 _e970 = words(_e968, 0u);
-                        b_path[(at_9 + _e964)] = _e970;
+                    uint _e947 = count_3;
+                    count_3 = (_e947 + 1u);
+                    uint _e951 = w_1;
+                    uint _e954 = b_scratch[(before_var_1 + _e951)];
+                    w_1 = _e954;
+                }
+            }
+            uint _e955 = length_var;
+            uint _e956 = count_3;
+            length_var = (_e955 + _e956);
+            uint _e958 = length_var;
+            k = _e958;
+            w_1 = _e934;
+            while(true) {
+                uint _e960 = w_1;
+                if ((_e960 != _e933)) {
+                    uint _e964 = w_1;
+                    uint _e965 = none();
+                    local_5 = (_e964 != _e965);
+                } else {
+                    local_5 = false;
+                }
+                bool _e968 = local_5;
+                if (_e968) {
+                } else {
+                    break;
+                }
+                {
+                    uint _e969 = k;
+                    k = (_e969 - 1u);
+                    uint _e972 = k;
+                    if ((_e972 < room_5)) {
+                        uint _e975 = k;
+                        uint _e978 = w_1;
+                        ivec3 _e979 = cell_of(_e866, _e978);
+                        uvec4 _e981 = words(_e979, 0u);
+                        b_path[(at_9 + _e975)] = _e981;
                     }
-                    uint _e972 = w_1;
-                    uint _e975 = b_scratch[(before_var_1 + _e972)];
-                    w_1 = _e975;
+                    uint _e983 = w_1;
+                    uint _e986 = b_scratch[(before_var_1 + _e983)];
+                    w_1 = _e986;
                 }
             }
         }
     }
-    uint _e976 = length_var;
-    if ((_e976 > room_5)) {
-        uint _e978 = state;
-        state = (_e978 | 4u);
-    }
-    uint _e986 = settled;
     uint _e987 = length_var;
-    uint _e988 = state;
-    b_results[(2u * i)] = uvec4(1u, _e986, _e987, _e988);
-    uint _e998 = end;
-    uint _e1004 = b_scratch[((own + (7u * _e998)) + 3u)];
-    uint _e1005 = crossings;
-    uint _e1007 = seen.cells;
-    b_results[((2u * i) + 1u)] = uvec4(_e1004, _e1005, _e1007, 0u);
+    if ((_e987 > room_5)) {
+        uint _e989 = state;
+        state = (_e989 | 4u);
+    }
+    uint _e997 = settled;
+    uint _e998 = length_var;
+    uint _e999 = state;
+    b_results[(2u * i)] = uvec4(1u, _e997, _e998, _e999);
+    uint _e1009 = end;
+    uint _e1015 = b_scratch[((own + (7u * _e1009)) + 3u)];
+    uint _e1016 = crossings;
+    uint _e1018 = seen.cells;
+    b_results[((2u * i) + 1u)] = uvec4(_e1015, _e1016, _e1018, 0u);
     return;
 }
 

@@ -9,7 +9,9 @@
 #include "../gfx/GpuTier.h"
 #include "SubsurfaceShaders.h"
 #include "ModelShaders.h"
+#include "ModelDrawText.h"
 #include "ModelGraphText.h"
+#include "engine/render/shaders/generated/model_draw.h"
 #include "engine/render/shaders/generated/model_shadow.h"
 #include "MacroCompositeShaders.h"
 #include "MacroParticleMixShaders.h"
@@ -439,7 +441,10 @@ gfx::PipelineHandle ModelPipelineCache::get(Renderer3D& r, const ModelItem& it, 
         if (maskPass) defs += "#define SELECTION_MASK 1\n";
         if (shaderKey & kKeyDrawCallView) defs += "#define DRAW_CALL_VIEW 1\n";
         if (materialCapture) defs += surfaceCapture ? "#define LUMAWEAVE_SURFACE 1\n" : "#define LUMAWEAVE_MATERIAL 1\n";
-        if (studioShaderBits && !materialCapture) defs += "#define STUDIO_DEBUG_VIEW " + std::to_string(studioShaderBits >> 17) + "\n";
+        // engine/render/shaders/model_draw.fdg draws all but MACRO surfaces.
+        const bool plainColour = !shadow && !macroAppearance && !macroSlab && !particleSide && !tileReplay && !surfaceRay;
+        if ((studioShaderBits && !materialCapture) || plainColour)
+            defs += "#define STUDIO_DEBUG_VIEW " + std::to_string(materialCapture ? 0u : studioShaderBits >> 17) + "\n";
         if (lightmap) defs += "#define LIGHTMAP 1\n";
         if (probes) defs += "#define PROBES 1\n";
         if (dynamicGi) {
@@ -452,10 +457,26 @@ gfx::PipelineHandle ModelPipelineCache::get(Renderer3D& r, const ModelItem& it, 
         if (lightmap || probes) defs += "#define NEMI_GIQ " + std::to_string(r.bakedGi_.bakedQuality() == BakedQuality::Low ? 1 : 2) + "\n";
         defs += "#define NEMI_Q " + std::to_string(int(r.matQuality_)) + "\n";
         if (skinned || baked) defs += std::string("#define NEMI_BONES ") + (skinned ? "240" : "20") + "\n";
+        const bool certifyDiffuse=!subsurface&&!graph&&!vtSampling&&!lightmap&&!probes;
         if (shadow && graph) defs += "#define NEMI_VERTEX_GRAPH 1\n#define NEMI_GRAPH 1\n";
-        std::string vs = defs + (shadow ? model_shadow::whole::kVertex : shaders::kModelVS);
-        std::string fs = defs + (probeSlot >= 0 ? reflection_probe::glslAtlasDeclaration(probeSlot) : std::string()) +
-            (shadow ? model_shadow::whole::kFragment : shaders::kModelFS);
+        if (plainColour) {
+            defs += "#define NEMI_SURFACES " + std::to_string(int(gbufferMrt)) + "\n";
+            if (!lightmap && !probes) defs += "#define NEMI_GIQ 0\n";
+            if (materialPalette && !skinned && !baked) defs += "#define NEMI_BONES 128\n";
+            if (certifyDiffuse) defs += "#define NEMI_ORDINARY 1\n";
+            if (aoPreviousDeformation) defs += "#define NEMI_OLD_POSE 1\n";
+            if (subsurface) defs += "#define NEMI_SUBSURFACE 1\n";
+            if (vtTrilinear) defs += "#define NEMI_MODEL_VT_LEVELS 1\n";
+            if (graph) defs += "#define NEMI_GRAPH 1\n";
+            // Metal takes no texture of a vertex graph in draws that the GPU makes itself.
+            if (graph && !graphIcbCandidate) defs += "#define NEMI_VERTEX_GRAPH 1\n";
+            if (sunVsmReceiver) defs += "#define NEMI_SUN_PAGES 1\n";
+            if (splitSunVsm) defs += "#define NEMI_SUN_PAGES_SPLIT 1\n";
+            if (localSurfaceReceiver) defs += "#define NEMI_PAGE_LAMPS 1\n";
+        }
+        std::string vs = defs + (shadow ? model_shadow::whole::kVertex : plainColour ? model_draw::whole::kVertex : shaders::kModelVS);
+        std::string fs = defs + (probeSlot >= 0 && !plainColour ? reflection_probe::glslAtlasDeclaration(probeSlot) : std::string()) +
+            (shadow ? model_shadow::whole::kFragment : plainColour ? model_draw::whole::kFragment : shaders::kModelFS);
         // WebGL does not consume MSL. Keep it only for the existing paired
         // source-injection contracts until those are split into backend stages.
 #if defined(__EMSCRIPTEN__)
@@ -464,8 +485,10 @@ gfx::PipelineHandle ModelPipelineCache::get(Renderer3D& r, const ModelItem& it, 
         constexpr bool buildMsl = true;
 #endif
         std::string msl;
-        if (buildMsl) msl = defs + (shadow ? model_shadow::whole::kMetal : shaders::kModelMSL);
-        if(dynamicGi && (vtSampling||macroGi)) {
+        // The backend knows by these lines what its own draws can use.
+        if (buildMsl && plainColour) msl = std::string("#define NEMI_MODEL_SSR 1\n") + (gbufferMrt ? "#define NEMI_SURFACE_GBUFFER 1\n" : "");
+        if (buildMsl) msl += defs + (shadow ? model_shadow::whole::kMetal : plainColour ? model_draw::whole::kMetal : shaders::kModelMSL);
+        if(dynamicGi && macroGi) {
             // Resolve names before the Vulkan source binding translator sees them.
             auto rename=[](std::string& text,const std::string& from,const std::string& to) {
                 size_t at=0;while((at=text.find(from,at))!=std::string::npos) {
@@ -476,7 +499,7 @@ gfx::PipelineHandle ModelPipelineCache::get(Renderer3D& r, const ModelItem& it, 
             rename(fs,"tex13","tex"+std::to_string(dynamicGiTextureSlot));
         }
         // Before the graph: its subsurface outputs assign the variables this injection declares.
-        if (subsurface && (!subsurface::injectGlslVertex(vs) || !subsurface::injectGlsl(fs) || (buildMsl && !subsurface::injectMsl(msl)))) {
+        if (subsurface && !plainColour && (!subsurface::injectGlslVertex(vs) || !subsurface::injectGlsl(fs) || (buildMsl && !subsurface::injectMsl(msl)))) {
             r.modelError_ = "subsurface model shader injection failed";
             ShaderEntry failedEntry;
             failedEntry.failed = true;
@@ -490,6 +513,15 @@ gfx::PipelineHandle ModelPipelineCache::get(Renderer3D& r, const ModelItem& it, 
             if (buildMsl) {
                 model_graph::placeVertex(msl,true,*graph,graphTextureSlot);
                 model_graph::placeShadow(msl,true,*graph,graphTextureSlot);
+            }
+        } else if (plainColour) {
+            const model_draw_text::Slots slots{vtSampling?virtualAtlasSlot:-1,dynamicGi?dynamicGiTextureSlot:-1,vtSampling?7:6,probeSlot};
+            for (const bool metal : {false,true}) {
+                if (metal && !buildMsl) continue;
+                auto& text=metal?msl:fs;
+                if (graph && !graphIcbCandidate) model_graph::placeVertex(metal?msl:vs,metal,*graph,graphTextureSlot);
+                if (graph) model_draw_text::placeGraph(text,metal,*graph,graphTextureSlot,vtTrilinear?2:vtSampling?1:0,subsurface!=0);
+                model_draw_text::place(text,metal,slots);
             }
         } else if (graph) {
             auto replace = [](std::string& source,const std::string& marker,const std::string& text) {
@@ -611,7 +643,7 @@ gfx::PipelineHandle ModelPipelineCache::get(Renderer3D& r, const ModelItem& it, 
         }
         const bool extendedVtSlots = r.dev_->info().backend == gfx::Backend::Metal &&
                                      r.dev_->maxFragmentTextureSlots() > 16;
-        if (vtSampling && !(buildMsl ?
+        if (vtSampling && !plainColour && !(buildMsl ?
             injectModelVirtualTextureSampling(fs,msl,virtualAtlasSlot,virtualTableSlot,
                                               extendedVtSlots,vtTrilinear) :
             injectModelVirtualTextureGlsl(fs,virtualAtlasSlot,virtualTableSlot,
@@ -637,8 +669,7 @@ gfx::PipelineHandle ModelPipelineCache::get(Renderer3D& r, const ModelItem& it, 
         }
         // Surface G-buffer: second colour output derived from the final sources (graph/VT included).
         // The request-free path never reaches this, so its sources stay byte-for-byte unchanged.
-        const bool certifyDiffuse=!subsurface&&!graph&&!vtSampling&&!lightmap&&!probes;
-        if (gbufferMrt && (!gbuffer::injectModelGlsl(fs) || (buildMsl && !gbuffer::injectModelMsl(msl)) ||
+        if (gbufferMrt && !plainColour && (!gbuffer::injectModelGlsl(fs) || (buildMsl && !gbuffer::injectModelMsl(msl)) ||
                            (gbufferMrt == 2 && (!gbuffer::injectSpecularGlsl(fs) || (buildMsl && !gbuffer::injectSpecularMsl(msl)))) ||
                             (gbufferMrt >= 3 && (!gbuffer::injectIndirectDiffuseGlsl(fs,certifyDiffuse) ||
                                                 (buildMsl && !gbuffer::injectIndirectDiffuseMsl(msl,certifyDiffuse)))) ||
@@ -662,13 +693,13 @@ gfx::PipelineHandle ModelPipelineCache::get(Renderer3D& r, const ModelItem& it, 
             r.modelError_="particle material shader interface mismatch";
             return {};
         }
-        if(sunVsmReceiver&&!(localSurfaceReceiver?local_vsm_surface_shader::injectCombined(vs,fs,msl,splitSunVsm):
+        if(sunVsmReceiver&&!plainColour&&!(localSurfaceReceiver?local_vsm_surface_shader::injectCombined(vs,fs,msl,splitSunVsm):
            sun_vsm_sampling_shader::injectReceiverVariant(vs,fs,msl,splitSunVsm))){
             ShaderEntry failedEntry;failedEntry.failed=true;
             modelShaders_.push_back({skey,failedEntry});modelPipes_.push_back({pkey,{}});
             return {};
         }
-        if(localSurfaceReceiver&&!sunVsmReceiver&&!local_vsm_surface_shader::injectModel(fs,msl)){
+        if(localSurfaceReceiver&&!sunVsmReceiver&&!plainColour&&!local_vsm_surface_shader::injectModel(fs,msl)){
             ShaderEntry failedEntry;failedEntry.failed=true;
             modelShaders_.push_back({skey,failedEntry});modelPipes_.push_back({pkey,{}});
             return {};
@@ -679,8 +710,9 @@ gfx::PipelineHandle ModelPipelineCache::get(Renderer3D& r, const ModelItem& it, 
         if (r.dev_->info().backend==gfx::Backend::Metal && !shadow && (!instanced || !lodFade) &&
             !gpuInstances && !skinned && !baked && !morph &&
             !lightmap && !probes && !materialPalette && !outline && !maskPass &&
-            !materialCapture && !gbufferMrt && msl==defs+shaders::kModelMSL) {
-            msl += "\n// NEMI_RIGID_MESH_ENTRY\n";
+            !materialCapture && !gbufferMrt && plainColour && !graph && !vtSampling && !subsurface &&
+            !sunVsmReceiver && !localSurfaceReceiver) {
+            msl = model_draw_text::withMesh(msl);
         }
         sd.glslVertex = vs.c_str(); sd.glslFragment = fs.c_str(); sd.msl = msl.c_str();
         sd.linearTarget = gbufferMrt||tileReplay||displacedReceiver;   // MRT pipelines declare RGBA16F directly (no backend HDR variant)

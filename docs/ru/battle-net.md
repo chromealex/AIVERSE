@@ -8,7 +8,7 @@
 
 | Компонент | Где | Что |
 |---|---|---|
-| Криптография | `engine/net/Crypto.*`, `third_party/monocypher` (4.0.2, BSD-2/CC0) | XChaCha20-Poly1305, keyed BLAKE2b, энтропия ОС |
+| Криптография | `engine/net/Crypto.*`, `engine/fledge/Secrets.h` | XChaCha20-Poly1305, keyed BLAKE2b, энтропия ОС |
 | Билеты матча | `engine/net/MatchTicket.*` | запечатанные билеты для каждого игрока, `compatibilityKey()` |
 | Защищённый транспорт | `engine/net/SecureUdp.*`, `Datagram.h` | шифрованный UDP с рукопожатием, окном защиты от повторов, сменой NAT-адреса, пингом боя |
 | Симулятор мобильной связи | `engine/net/SimNet.*` | потери, пачки потерь, задержка, джиттер, дубликаты, смена адреса, приостановка приложения на виртуальных часах |

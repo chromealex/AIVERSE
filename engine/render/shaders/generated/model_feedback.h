@@ -55,6 +55,21 @@ struct S4_Material {
     vec4 reveal;
     vec4 axis;
     vec4 eye;
+#if defined(NEMI_SUBSURFACE)
+    vec4 inner;
+#endif
+#if defined(NEMI_SUBSURFACE)
+    vec4 inner_tint;
+#endif
+#if defined(NEMI_SUBSURFACE)
+    vec4 inner_depth;
+#endif
+#if defined(NEMI_SUBSURFACE)
+    vec4 inner_thin;
+#endif
+#if defined(NEMI_SUBSURFACE)
+    vec4 inner_map;
+#endif
 };
 struct Corner {
     vec4 position;
@@ -348,6 +363,21 @@ struct S4_Material {
     vec4 reveal;
     vec4 axis;
     vec4 eye;
+#if defined(NEMI_SUBSURFACE)
+    vec4 inner;
+#endif
+#if defined(NEMI_SUBSURFACE)
+    vec4 inner_tint;
+#endif
+#if defined(NEMI_SUBSURFACE)
+    vec4 inner_depth;
+#endif
+#if defined(NEMI_SUBSURFACE)
+    vec4 inner_thin;
+#endif
+#if defined(NEMI_SUBSURFACE)
+    vec4 inner_map;
+#endif
 };
 struct Corner {
     vec4 position;
@@ -497,8 +527,6 @@ void main() {
     if (((pages.policy.x > 0.5) && ((alpha * material.base.w) < material.misc.x))) {
         {
             discard;
-            _fs2p_location0 = vec4(0.0);
-            return;
         }
     }
     if ((pages.policy.y > 0.5)) {
@@ -509,8 +537,6 @@ void main() {
         if (((pages.policy.w > 0.5) ? (share < pages.policy.z) : (share >= pages.policy.z))) {
             {
                 discard;
-                _fs2p_location0 = vec4(0.0);
-                return;
             }
         }
     }
@@ -573,6 +599,21 @@ struct S4_Material {
     float4 reveal;
     float4 axis;
     float4 eye;
+#if defined(NEMI_SUBSURFACE)
+    float4 inner;
+#endif
+#if defined(NEMI_SUBSURFACE)
+    float4 inner_tint;
+#endif
+#if defined(NEMI_SUBSURFACE)
+    float4 inner_depth;
+#endif
+#if defined(NEMI_SUBSURFACE)
+    float4 inner_thin;
+#endif
+#if defined(NEMI_SUBSURFACE)
+    float4 inner_map;
+#endif
 };
 
 struct Corner {
@@ -817,7 +858,6 @@ fragment float4 fs_main(Corner corner [[stage_in]], constant S4_Material& materi
     if ((pages.policy.x > 0.5f) && (alpha * material.base.w < material.misc.x)) {
         {
             discard_fragment();
-            return float4(0.0f);
         }
     }
     if (pages.policy.y > 0.5f) {
@@ -825,7 +865,6 @@ fragment float4 fs_main(Corner corner [[stage_in]], constant S4_Material& materi
         if (select(share >= pages.policy.z, share < pages.policy.z, pages.policy.w > 0.5f)) {
             {
                 discard_fragment();
-                return float4(0.0f);
             }
         }
     }

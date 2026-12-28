@@ -1,0 +1,20 @@
+// The light of a sky from a picture (Renderer3D::setModelEnvironment): 5 bands of 128x64 texels with a rim of one, 4 for more and more rough
+// surfaces and one for what comes from everywhere, and below them how much light a surface throws back.
+//
+// how: turn of the sky, strength
+
+const TURN = 6.2831855
+const HALF_TURN = 3.1415927
+
+fn band(sky: texture2d, sky_sampler: sampler, how: vec4, way: vec3, number: float) -> vec3 {
+	let u = fract(atan2(way.z, way.x)/TURN+0.5+how.x/TURN)
+	let v = acos(clamp(way.y, -1.0, 1.0))/HALF_TURN
+	return sample_level(sky, sky_sampler, vec2((1.0+u*128.0)/130.0, (number*66.0+1.0+v*64.0)/float(size(sky).y)), 0.0).rgb*how.y
+}
+
+// Two parts of a mirror: how much of its own colour, how much of white. `other` when the picture does not have them.
+fn thrown_back(sky: texture2d, sky_sampler: sampler, facing, rough: float, other: vec2) -> vec2 {
+	let all = size(sky)
+	let found = sample_level(sky, sky_sampler, vec2((1.0+clamp(facing, 0.0, 1.0)*128.0)/130.0, (331.0+clamp(rough, 0.0, 1.0)*128.0)/460.0), 0.0).rg
+	return select(other, found, all.x==130&&all.y==460)
+}

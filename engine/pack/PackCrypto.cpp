@@ -4,7 +4,7 @@
 #include <cstdlib>
 #include <cstring>
 
-#include "third_party/monocypher/monocypher.h"
+#include "engine/fledge/Secrets.h"
 #include "engine/core/Obfuscate.h"
 
 #if defined(_WIN32)
@@ -62,7 +62,7 @@ std::array<uint8_t, 24> deriveNonce(uint64_t contentHash, uint8_t chunk, uint64_
     msg[8] = chunk;
     put64(msg + 9, offset);
     std::array<uint8_t, 24> nonce{};
-    crypto_blake2b(nonce.data(), nonce.size(), msg, sizeof msg);
+    fledge::blake2b(nonce, msg);
     return nonce;
 }
 
@@ -72,33 +72,24 @@ std::array<uint8_t, 24> tocNonce(uint64_t contentHash) {
     put64(tail, contentHash);
     msg.append(reinterpret_cast<const char*>(tail), sizeof tail);
     std::array<uint8_t, 24> nonce{};
-    crypto_blake2b(nonce.data(), nonce.size(), reinterpret_cast<const uint8_t*>(msg.data()), msg.size());
+    fledge::blake2b(nonce, fledge::bytesOf(msg));
     return nonce;
 }
 
 std::string sealBytes(const Key& key, const std::array<uint8_t, 24>& nonce, const std::string& plain) {
     std::string out(plain.size() + kPackMacSize, '\0');
-    auto* cipher = reinterpret_cast<uint8_t*>(out.data());
-    uint8_t* mac = cipher + plain.size();
-    crypto_aead_lock(cipher, mac, key.data(), nonce.data(), nullptr, 0,
-                     reinterpret_cast<const uint8_t*>(plain.data()), plain.size());
+    fledge::seal({reinterpret_cast<uint8_t*>(out.data()), out.size()}, key, nonce, {}, fledge::bytesOf(plain));
     return out;
 }
 
 bool openBytes(const Key& key, const std::array<uint8_t, 24>& nonce, const std::string& sealed, std::string& plain) {
     if (sealed.size() < kPackMacSize) { plain.clear(); return false; }
-    const size_t n = sealed.size() - kPackMacSize;
-    plain.assign(n, '\0');
-    const auto* cipher = reinterpret_cast<const uint8_t*>(sealed.data());
-    const uint8_t* mac = cipher + n;
-    if (crypto_aead_unlock(reinterpret_cast<uint8_t*>(plain.data()), mac, key.data(), nonce.data(),
-                           nullptr, 0, cipher, n) != 0) {
-        plain.clear();
-        return false;
-    }
-    return true;
+    plain.assign(sealed.size() - kPackMacSize, '\0');
+    const bool open = fledge::unseal({reinterpret_cast<uint8_t*>(plain.data()), plain.size()}, key, nonce, {}, fledge::bytesOf(sealed));
+    if (!open) plain.clear();
+    return open;
 }
 
-void wipeBytes(void* data, size_t size) { if (data && size) crypto_wipe(data, size); }
+void wipeBytes(void* data, size_t size) { if (data) fledge::wipe(data, size); }
 
 } // namespace nemi::pack

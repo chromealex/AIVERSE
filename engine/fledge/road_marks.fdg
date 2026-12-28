@@ -3,6 +3,7 @@
 
 use math
 use road_mesh
+use vectors
 use road_net
 use road_strips
 
@@ -274,8 +275,8 @@ fn _back_and_forth(x: f32) -> f32 {
 
 fn _is_soil(mat: int) -> bool = mat==road_mesh.GRASS||mat==road_mesh.DIRT
 
-fn _place(m: road_mesh.Mesh, shape, model: str, x, z, at: road_mesh.Vec, scale, over: f32) {
-	let ground = road_mesh.vec(at.x, at.y+over, at.z)
+fn _place(m: road_mesh.Mesh, shape, model: str, x, z, at: vectors.Vec, scale, over: f32) {
+	let ground = vectors.vec(at.x, at.y+over, at.z)
 	push(m.placed, road_mesh.Placed { shape: shape, model: model, x: x*scale, z: z*scale, at: ground, tall: scale })
 }
 
@@ -350,11 +351,11 @@ fn _exits(m: road_mesh.Mesh, j: road_net.Junction[f32], arm: int) -> [bool] {
 	return out
 }
 
-fn _leaving(m: road_mesh.Mesh, j: road_net.Junction[f32], arm: int) -> road_mesh.Vec {
+fn _leaving(m: road_mesh.Mesh, j: road_net.Junction[f32], arm: int) -> vectors.Vec {
 	let points = m.roads[j.arms[arm]].points
 	let first = j.ends[arm]==0
 	let t = first ? points[0].t : points[len(points)-1].t
-	return first ? road_mesh.vec(t.x, 0.0, t.y) : road_mesh.vec(-t.x, 0.0, -t.y)
+	return first ? vectors.vec(t.x, 0.0, t.y) : vectors.vec(-t.x, 0.0, -t.y)
 }
 
 fn _arrow(exits: [bool], lane, lanes: int) -> int {
@@ -425,7 +426,7 @@ fn _mouth(w: road_strips.Way, end: int, j: road_net.Junction[f32]) {
 		}
 		let x = line.t*(-away)
 		let at = road_mesh.at(m, line, sign*(outer+own.shoulder+0.6*metre), own.high)
-		_place(m, "stop_sign", "", x, road_mesh.vec(-x.z, 0.0, x.x), at, 1.0, -road_mesh.LIFT)
+		_place(m, "stop_sign", "", x, vectors.vec(-x.z, 0.0, x.x), at, 1.0, -road_mesh.LIFT)
 	}
 	if many&&paints {
 		let first = d+(stops ? 7.0*metre : 3.0*metre)
@@ -464,24 +465,24 @@ fn _lights(w: road_strips.Way, p: road_mesh.Point, own: road_mesh.Side, lanes: [
 	let out = p.n*sign
 	let ahead = p.t*facing
 	let thin = 0.1*metre
-	road_mesh.box(m, road_mesh.METAL, base+road_mesh.up(3.0*metre), out*thin, road_mesh.up(3.0*metre), ahead*thin)
+	road_mesh.box(m, road_mesh.METAL, base+vectors.up(3.0*metre), out*thin, vectors.up(3.0*metre), ahead*thin)
 	let half = (curb-w.kind.median*0.5)*0.5
 	let arm = 0.08*metre
-	road_mesh.box(m, road_mesh.METAL, base+road_mesh.up(5.7*metre)-out*half, out*half, road_mesh.up(arm), ahead*arm)
+	road_mesh.box(m, road_mesh.METAL, base+vectors.up(5.7*metre)-out*half, out*half, vectors.up(arm), ahead*arm)
 	var off = w.kind.median*0.5
 	for l in lanes {
 		let c = off+l.width*0.5
 		off += l.width
-		if l.use_of!=_PARKING { _head(m, base-out*(curb-c)+road_mesh.up(5.0*metre), out, ahead) }
+		if l.use_of!=_PARKING { _head(m, base-out*(curb-c)+vectors.up(5.0*metre), out, ahead) }
 	}
-	_head(m, base+road_mesh.up(2.6*metre)+ahead*(0.18*metre), out, ahead)
+	_head(m, base+vectors.up(2.6*metre)+ahead*(0.18*metre), out, ahead)
 }
 
-fn _head(m: road_mesh.Mesh, c, out, ahead: road_mesh.Vec) {
+fn _head(m: road_mesh.Mesh, c, out, ahead: vectors.Vec) {
 	let metre = m.metre
-	road_mesh.box(m, road_mesh.DARK, c, out*(0.18*metre), road_mesh.up(0.5*metre), ahead*(0.14*metre))
+	road_mesh.box(m, road_mesh.DARK, c, out*(0.18*metre), vectors.up(0.5*metre), ahead*(0.14*metre))
 	for i in 0..3 {
-		let lamp = c+road_mesh.up((0.32-0.32*f32(i))*metre)+ahead*(0.15*metre)
-		road_mesh.box(m, road_mesh.RED+i, lamp, out*(0.11*metre), road_mesh.up(0.11*metre), ahead*(0.02*metre))
+		let lamp = c+vectors.up((0.32-0.32*f32(i))*metre)+ahead*(0.15*metre)
+		road_mesh.box(m, road_mesh.RED+i, lamp, out*(0.11*metre), vectors.up(0.11*metre), ahead*(0.02*metre))
 	}
 }
