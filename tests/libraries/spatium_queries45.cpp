@@ -1,8 +1,6 @@
-// SPATIUM stage 45: shape casts, cascaded shadow culling, grid
-// navigation (Dijkstra fields, flow directions, A*, HPA*) and the CPU side of
-// the GPU kNN packer, against brute-force oracles. Standalone (headers only).
+// SPATIUM stage 45: shape casts, cascaded shadow culling
+// against brute-force oracles. Standalone (headers only).
 #include "engine/spatial/CascadedShadowCulling.h"
-#include "engine/spatial/GpuKdTreeKnn.h"
 #include "engine/spatial/ShapeCast.h"
 #include <cmath>
 #include <cstdio>
@@ -92,28 +90,9 @@ static void testCascades(){
     CHECK(stable>=3);
     std::printf("  cascades: %zu in-slice casters kept, masks equal per-cascade culling\n",inside);
 }
-static void testKnnPacker(){
-    std::mt19937 rng(5);
-    std::vector<KdTree<3>::Point> pts(500);
-    for(auto& p:pts)for(auto& x:p)x=float(int(rng()%2001)-1000);
-    KdTree<3> tree;CHECK(tree.build(pts,4));
-    GpuKnnPacket pk;CHECK(packGpuKnn(tree,pk));
-    CHECK(pk.order.size()==500&&pk.nodes.size()==tree.nodes().size());
-    std::vector<std::array<int32_t,4>> qs{{0,0,0,0},{1500,-20,3,0}};
-    const auto rows=gpuKnnReference(tree,qs,5);
-    for(size_t q=0;q<qs.size();++q){
-        std::vector<std::pair<uint32_t,uint32_t>> all;
-        for(uint32_t i=0;i<500;++i){uint32_t d=0;for(int a=0;a<3;++a){const int64_t e=int64_t(pts[i][a])-qs[q][a];d+=uint32_t(e*e);}all.push_back({d,i});}
-        std::sort(all.begin(),all.end());
-        for(size_t j=0;j<5;++j)CHECK(rows[q*5+j][0]==all[j].second&&rows[q*5+j][1]==all[j].first);
-    }
-    pts[3][1]=0.5f;KdTree<3> frac;CHECK(frac.build(pts,4));CHECK(!packGpuKnn(frac,pk));
-    std::printf("  kNN packer: rows equal brute force, fractional coordinates rejected\n");
-}
 int main(){
     testShapeCast();
     testCascades();
-    testKnnPacker();
     if(failures){std::printf("spatium_queries45: %d FAILURES\n",failures);return 1;}
     std::printf("spatium_queries45: all checks passed\n");
     return 0;

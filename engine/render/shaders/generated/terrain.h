@@ -493,10 +493,18 @@ R"(S9_SunPlace sun_place(S7_Frame frame_1, vec3 place_1, vec3 n_1, bool flat_1) 
     vec2 slope_1 = vec2(0.0);
     float back_1 = (1.0 - clamp(dot(n_1, normalize(frame_1.sun.xyz)), 0.0, 1.0));
     off_1 = frame_1.quality.w;
+#if defined(SKINNED) || defined(BAKED)
+    {
+        if ((frame_1.quality.y < 1.5)) {
+            float _e21 = off_1;
+            off_1 = (_e21 * clamp(((frame_1.quality.z / max(frame_1.shadow.w, 1e-7)) * 0.15), 1.0, 4.0));
+        }
+    }
+#endif
     mat4x4 projection_1 = frame_1.sun_projection;
     vec4 shadow_1 = frame_1.shadow;
-    float _e38 = off_1;
-    vec3 place_2 = (place_1 + ((n_1 * _e38) * (0.35 + back_1)));
+    float _e37 = off_1;
+    vec3 place_2 = (place_1 + ((n_1 * _e37) * (0.35 + back_1)));
     vec4 clip_1 = (projection_1 * vec4(place_2, 1.0));
     vec3 p_1 = (clip_1.xyz / vec3(clip_1.w));
     vec2 uv_1 = ((p_1.xy * 0.5) + vec2(0.5));
@@ -517,26 +525,33 @@ R"(S9_SunPlace sun_place(S7_Frame frame_1, vec3 place_1, vec3 n_1, bool flat_1) 
     float zy_1 = dFdy(p_2.z);
     float det_1 = ((dx_1.x * dy_1.y) - (dx_1.y * dy_1.x));
     slope_1 = ((abs(det_1) > 1e-10) ? (vec2(((dy_1.y * zx_1) - (dx_1.y * zy_1)), ((dx_1.x * zy_1) - (dy_1.x * zx_1))) / vec2(det_1)) : vec2(0.0));
+#if defined(SKINNED) || defined(BAKED)
+    {
+        if ((frame_1.quality.y < 1.5)) {
+            slope_1 = vec2(0.0);
+        }
+    }
+#endif
     if (flat_1) {
-        vec2 _e150 = plane_slope(frame_1, n_1);
-        slope_1 = _e150;
+        vec2 _e148 = plane_slope(frame_1, n_1);
+        slope_1 = _e148;
     }
-    float _e151 = depth_in_metre(frame_1);
-    float _e154 = uv_in_metre(frame_1);
-    float steepest_1 = ((2.0 * _e151) / max(_e154, 1e-6));
-    vec2 _e158 = slope_1;
-    float steep_1 = length(_e158);
+    float _e149 = depth_in_metre(frame_1);
+    float _e152 = uv_in_metre(frame_1);
+    float steepest_1 = ((2.0 * _e149) / max(_e152, 1e-6));
+    vec2 _e156 = slope_1;
+    float steep_1 = length(_e156);
     if ((steep_1 > steepest_1)) {
-        vec2 _e161 = slope_1;
-        slope_1 = (_e161 * (steepest_1 / steep_1));
+        vec2 _e159 = slope_1;
+        slope_1 = (_e159 * (steepest_1 / steep_1));
     }
-    vec2 _e166 = slope_1;
-    return S9_SunPlace(p_2.xy, p_2.z, outside_1, _e166, max(length(dx_1), length(dy_1)));
+    vec2 _e164 = slope_1;
+    return S9_SunPlace(p_2.xy, p_2.z, outside_1, _e164, max(length(dx_1), length(dy_1)));
 }
 
 )",
 R"(#if defined(NEMI_HW_SHADOW)
-float sun_depth(vec2 uv_1) {
+float sun_depth(highp sampler2DShadow sun_map_1, vec2 uv_1) {
     {
         return 1.0;
     }
@@ -600,7 +615,7 @@ vec2 disk(int i_1) {
 
 )",
 R"(#if defined(NEMI_HW_SHADOW)
-vec2 before_surface(vec2 uv_1, float depth_1, vec2 slope_1) {
+vec2 before_surface(highp sampler2DShadow sun_map_1, vec2 uv_1, float depth_1, vec2 slope_1) {
     {
         return vec2(0.0);
     }
@@ -639,7 +654,7 @@ R"(float sun_light(S7_Frame frame_1, highp sampler2DShadow sun_map_1, S9_SunPlac
     }
 #endif
     if ((frame_1.quality.x < 0.9)) {
-        float _e24 = sun_depth(at_1.uv);
+        float _e24 = sun_depth(sun_map_1, at_1.uv);
         return step(at_1.depth, _e24);
     }
     if ((frame_1.quality.x < 2.0)) {
@@ -702,7 +717,7 @@ R"(float sun_light(S7_Frame frame_1, highp sampler2DShadow sun_map_1, S9_SunPlac
                     vec2 _e106 = found_1;
                     vec2 _e108 = o_1;
                     vec2 _e112 = o_1;
-                    vec2 _e116 = before_surface((at_1.uv + _e108), (at_1.depth + dot(at_1.slope, _e112)), at_1.slope);
+                    vec2 _e116 = before_surface(sun_map_1, (at_1.uv + _e108), (at_1.depth + dot(at_1.slope, _e112)), at_1.slope);
                     found_1 = (_e106 + _e116);
                 } else {
                     vec2 _e119 = o_1;
@@ -713,7 +728,7 @@ R"(float sun_light(S7_Frame frame_1, highp sampler2DShadow sun_map_1, S9_SunPlac
                     }
                     vec2 _e141 = tap_1;
                     vec2 _e146 = tap_1;
-                    float _e147 = sun_depth(_e146);
+                    float _e147 = sun_depth(sun_map_1, _e146);
                     float gap_1 = ((at_1.depth + dot(at_1.slope, (_e141 - at_1.uv))) - _e147);
                     if ((gap_1 > 1e-6)) {
                         vec2 _e151 = found_1;
@@ -6856,6 +6871,13 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float uv_in_metre(S7_Fr
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S9_SunPlace sun_place(S7_Frame frame, float3 place, float3 n, bool flat) {
     float back = 1.0f - clamp(dot(n, normalize(frame.sun.xyz)), 0.0f, 1.0f);
     float off = frame.quality.w;
+#if defined(SKINNED) || defined(BAKED)
+    {
+        if (frame.quality.y < 1.5f) {
+            off = off * clamp(frame.quality.z / max(frame.shadow.w, 1e-7f) * 0.15f, 1.0f, 4.0f);
+        }
+    }
+#endif
     float3 p = map_place(frame.sun_projection, frame.shadow, place + n * off * (0.35f + back));
     bool outside = is_outside(p);
     S9_SunPlace simple = S9_SunPlace{p.xy, p.z, outside, float2(0.0f), 1.0f};
@@ -6873,6 +6895,13 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S9_SunPlace sun_place(S
     float zy = dfdy(p.z);
     float det = dx.x * dy.y - dx.y * dy.x;
     float2 slope = select(float2(0.0f), float2(dy.y * zx - dx.y * zy, dx.x * zy - dy.x * zx) / det, abs(det) > 1e-10f);
+#if defined(SKINNED) || defined(BAKED)
+    {
+        if (frame.quality.y < 1.5f) {
+            slope = float2(0.0f);
+        }
+    }
+#endif
     if (flat) {
         slope = plane_slope(frame, n);
     }
@@ -6911,10 +6940,12 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float2 disk(int i) {
     float4 row = float4(0.0f);
     if (two < 4) {
         row = float4x4(float4(-0.613f, 0.617f, 0.17f, -0.04f), float4(-0.299f, 0.791f, 0.645f, 0.493f), float4(-0.651f, 0.717f, 0.421f, 0.027f), float4(-0.817f, -0.271f, -0.705f, -0.668f))[two];
-    } else if (two < 8) {
-        row = float4x4(float4(0.977f, -0.108f, 0.063f, -0.233f), float4(0.346f, -0.894f, -0.272f, 0.416f), float4(-0.025f, 0.919f, -0.389f, -0.144f), float4(0.733f, -0.627f, 0.282f, 0.512f))[two - 4];
     } else {
-        row = float4x4(float4(-0.9f, 0.16f, 0.88f, 0.25f), float4(-0.48f, -0.86f, 0.49f, 0.86f), float4(-0.08f, -0.98f, 0.97f, -0.36f), float4(-0.96f, -0.36f, 0.41f, -0.73f))[two - 8];
+        if (two < 8) {
+            row = float4x4(float4(0.977f, -0.108f, 0.063f, -0.233f), float4(0.346f, -0.894f, -0.272f, 0.416f), float4(-0.025f, 0.919f, -0.389f, -0.144f), float4(0.733f, -0.627f, 0.282f, 0.512f))[two - 4];
+        } else {
+            row = float4x4(float4(-0.9f, 0.16f, 0.88f, 0.25f), float4(-0.48f, -0.86f, 0.49f, 0.86f), float4(-0.08f, -0.98f, 0.97f, -0.36f), float4(-0.96f, -0.36f, 0.41f, -0.73f))[two - 8];
+        }
     }
     return select(row.xy, row.zw, (i % 2) == 1);
 }
@@ -7469,19 +7500,21 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float4 covered(float fi
         float shade = clamp(0.75f + (n - clouds(q + float2(0.06f, 0.08f))) * 4.0f, 0.45f, 1.15f);
         cover = mix(look.second.xyz, look.cover.xyz, smoothstep(0.25f, 0.75f, n)) * shade;
         wash = mix(wash, wash * (0.8f + 0.4f * clouds(p / (3.0f * scale) - t * 0.01f)), look.second.w);
-    } else if (kind == 2) {
-        cover = look.cover.xyz * (0.9f + 0.2f * clouds(p / (4.0f * scale)));
-        cover = mix(cover, look.second.xyz, (1.0f - smoothstep(0.0f, 0.12f, fract((p.x + p.y) / (0.9f * scale)))) * 0.35f * look.second.w);
-    } else if (kind == 3) {
-        float2 f = fract(p / scale);
-        float d = min(min(f.x, 1.0f - f.x), min(f.y, 1.0f - f.y));
-        cover = mix(look.cover.xyz, look.second.xyz, (1.0f - smoothstep(0.0f, 0.04f, d)) * look.second.w);
-    } else if (kind == 4) {
-        int2 q = int2(int(pixel.x) % 4, int(pixel.y) % 4);
-        int order = (q.x % 2) * 8 + (q.y % 2) * 4 + q.x / 2 * 2 + q.y / 2;
-        float least = (float(order) + 0.5f) / 16.0f;
-        over = select(0.0f, look.cover.w, over / max(look.cover.w, 0.001f) > least);
-        old = select(0.0f, look.explored.w, old / max(look.explored.w, 0.001f) > least);
+    } else {
+        if (kind == 2) {
+            cover = look.cover.xyz * (0.9f + 0.2f * clouds(p / (4.0f * scale)));
+            cover = mix(cover, look.second.xyz, (1.0f - smoothstep(0.0f, 0.12f, fract((p.x + p.y) / (0.9f * scale)))) * 0.35f * look.second.w);
+        } else if (kind == 3) {
+            float2 f = fract(p / scale);
+            float d = min(min(f.x, 1.0f - f.x), min(f.y, 1.0f - f.y));
+            cover = mix(look.cover.xyz, look.second.xyz, (1.0f - smoothstep(0.0f, 0.04f, d)) * look.second.w);
+        } else if (kind == 4) {
+            int2 q = int2(int(pixel.x) % 4, int(pixel.y) % 4);
+            int order = (q.x % 2) * 8 + (q.y % 2) * 4 + q.x / 2 * 2 + q.y / 2;
+            float least = (float(order) + 0.5f) / 16.0f;
+            over = select(0.0f, look.cover.w, over / max(look.cover.w, 0.001f) > least);
+            old = select(0.0f, look.explored.w, old / max(look.explored.w, 0.001f) > least);
+        }
     }
     if (((look.grade.z > 0.0f) && (old > 0.0f)) && ((int(pixel.y) % 3) == 0)) {
         old = max(old, look.grade.z);

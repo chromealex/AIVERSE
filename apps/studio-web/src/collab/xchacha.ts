@@ -1,5 +1,5 @@
 /**
- * XChaCha20-Poly1305 (IETF draft construction, the same bytes as Monocypher's crypto_aead_lock and libsodium's
+ * XChaCha20-Poly1305 (IETF draft construction, the same bytes as engine/fledge/sealing.fdg and libsodium's
  * crypto_aead_xchacha20poly1305_ietf) for the browser participant of a COLLAB session (docs/collab.md, C10).
  * WebCrypto has no ChaCha20, so this is a small portable implementation. Sealed = ciphertext || 16-byte tag.
  *

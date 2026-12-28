@@ -42,19 +42,6 @@ NavAnswer<S> findNavPath(const NavNet<S>& net, const BasicVec3<S>& from, const B
     return answer;
 }
 
-template <class S>
-std::vector<BasicVec3<S>> pullNavString(const NavNet<S>& net, const BasicVec3<S>& from, const BasicVec3<S>& to,
-                                        std::span<const uint32_t> doors, std::span<const uint32_t> row) {
-    const S spot[] = {net.x, net.z, net.cell, net.margin};
-    const NavStop<S> first{from, 0}, last{to, 0};
-    const ThreadMemory memory;
-    const auto stops = pick<S>(nemi_fdg_nav_pull, nemi_fdg_nav_pull_float)(
-        items(net.rooms), items(net.doors), items(std::span(spot)), value(first), value(last), items(doors), items(row));
-    std::vector<BasicVec3<S>> out(size_t(stops.len));
-    for (size_t i = 0; i < out.size(); ++i) std::memcpy(static_cast<void*>(&out[i]), &stops.ptr[i], sizeof out[i]);
-    return out;
-}
-
 template <class S> std::vector<uint32_t> navStringBends(std::span<const NavGate<S>> gates) {
     const ThreadMemory memory;
     return copied(pick<S>(nemi_fdg_nav_bends, nemi_fdg_nav_bends_float)(items(gates)));
@@ -63,8 +50,6 @@ template <class S> std::vector<uint32_t> navStringBends(std::span<const NavGate<
 #define NEMI_NAV_PATH(S) \
     template NavAnswer<S> findNavPath(const NavNet<S>&, const BasicVec3<S>&, const BasicVec3<S>&, uint32_t, uint32_t, \
                                       std::span<const NavHop<S>>, size_t, bool, NavSearch<S>&); \
-    template std::vector<BasicVec3<S>> pullNavString(const NavNet<S>&, const BasicVec3<S>&, const BasicVec3<S>&, \
-                                                     std::span<const uint32_t>, std::span<const uint32_t>); \
     template std::vector<uint32_t> navStringBends(std::span<const NavGate<S>>);
 NEMI_NAV_PATH(Fixed)
 NEMI_NAV_PATH(FloatReal)

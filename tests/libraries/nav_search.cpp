@@ -5,7 +5,7 @@
 #include "engine/nav/BestFirstSearch.h"
 #include "engine/nav/GridLineOfSight.h"
 #include "engine/nav/GridPathfinding.h"
-#include "engine/nav/Orca.h"
+#include "engine/fledge/Crowd.h"
 #include "tests/libraries/nav_grid_checks.h"
 #include "tests/libraries/nav_search_legacy.h"
 #include <cstdio>
@@ -98,22 +98,20 @@ static void orcaParity(){
         const Real invTH=Real::fromRatio(1,int64_t(1+r.below(4))),invDt=Real::fromInt(int64_t(5+r.below(30)));
         const Vec2 pa{r.fx(-50,50),r.fx(-50,50)},va{r.fx(-4,4),r.fx(-4,4)};
         const Real ra=r.fx(0,2)+Real::fromRatio(1,4);
-        std::vector<OrcaLine> now;std::vector<L::Line> old;
+        std::vector<fledge::CrowdOther<Real>> now;std::vector<L::Line> old;
         const int k=int(r.below(12));
         for(int j=0;j<k;++j){
             const Vec2 pb=pa+Vec2{r.fx(-6,6),r.fx(-6,6)},vb{r.fx(-4,4),r.fx(-4,4)};
             const Real rb=r.fx(0,2)+Real::fromRatio(1,4),resp=r.below(3)?Real::fromRatio(1,2):Real::fromInt(1);
-            const auto a=orcaAgentLine(pa,va,ra,pb,vb,rb,invTH,invDt,resp);
             const auto b=L::orcaLine(pa,va,ra,pb,vb,rb,invTH,invDt,resp);
-            CHECK(same(a.point,b.point)&&same(a.dir,b.dir));
-            now.push_back(a);old.push_back({b.point,b.dir});
+            now.push_back({pb,vb,rb,resp});old.push_back({b.point,b.dir});
         }
         const Real speed=r.fx(0,5)+Real::fromRatio(1,8);
         const Vec2 pref{r.fx(-5,5),r.fx(-5,5)};
         Vec2 res;
         const size_t fail=L::lp2(old,speed,pref,false,res);
         if(fail<old.size()){L::lp3(old,fail,speed,res);++lp3;}
-        CHECK(same(orcaSolve(now,speed,pref),res));
+        CHECK(same(fledge::keepClear<Real>({pa,va,pref,ra,speed},now,invTH,invDt),res));
         solved+=k>0;
     }
     CHECK(lp3>100);

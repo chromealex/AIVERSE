@@ -67,10 +67,10 @@ void volumeNav(){
     auto again=findVolumePath(*g,{2_fx,2_fx,10_fx},{20_fx,2_fx,10_fx});CHECK(again->points==p->points);    // deterministic
     auto cut=findVolumePath(*g,{2_fx,2_fx,10_fx},{20_fx,2_fx,10_fx},20);CHECK(cut&&cut->partial);
     CHECK(!findVolumePath(*g,{11_fx,2_fx,10_fx},{20_fx,2_fx,10_fx}));            // start inside the wall
-    FlockConfig fc;std::vector<FlockAgent> flock{{1,{0_fx,{},{}},{}},{2,{1_fx,{},{}},{}},{3,{0_fx,{},1_fx},{}}};
-    auto none=[](Vec3){return Vec3{};};auto a=flockSteer(fc,flock[0],flock,{0_fx,{},50_fx},none);CHECK(a.x<Real{}&&a.lengthSq()<=fc.maxAccel*fc.maxAccel+1_fx);
-    auto slot=formationSlot3D({},Real::fromRatio(1,4),{},{{},{},-2_fx});CHECK(fxAbs(slot.x+2_fx)<Real::fromRatio(1,100)&&fxAbs(slot.z)<Real::fromRatio(1,100));
-    auto up=formationSlot3D({},{},Real::fromRatio(1,4),{{},{},2_fx});CHECK(fxAbs(up.y-2_fx)<Real::fromRatio(1,100));
+    FlockConfig fc;std::vector<FlockAgent> birds{{1,{0_fx,{},{}},{}},{2,{1_fx,{},{}},{}},{3,{0_fx,{},1_fx},{}}};
+    const Vec3 goal{0_fx,{},50_fx};auto a=::nemi::fledge::flock<Real>(fc,birds,{&goal,1})[0];CHECK(a.x<Real{}&&a.lengthSq()<=fc.maxAccel*fc.maxAccel+1_fx);
+    auto slot=formationSlot3D<Real>({},Real::fromRatio(1,4),{},{{},{},-2_fx});CHECK(fxAbs(slot.x+2_fx)<Real::fromRatio(1,100)&&fxAbs(slot.z)<Real::fromRatio(1,100));
+    auto up=formationSlot3D<Real>({},{},Real::fromRatio(1,4),{{},{},2_fx});CHECK(fxAbs(up.y-2_fx)<Real::fromRatio(1,100));
 }
 
 void destruction(){

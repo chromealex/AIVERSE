@@ -6,6 +6,7 @@
 #include "../data/Json.h"
 #include "../render/Model.h"
 #include "Half.h"
+#include "engine/fledge/Call.h"
 
 namespace nemi::bake {
 
@@ -62,11 +63,9 @@ bool parseHex64(const std::string& s, uint64_t& v) {
 }
 
 void encodeRgbm(float3 c, float range, uint8_t out[4]) {
-    const float r = std::max(0.0f, c.x) / range, g = std::max(0.0f, c.y) / range, b = std::max(0.0f, c.z) / range;
-    float m = std::clamp(std::max({r, g, b, 1e-6f}), 0.0f, 1.0f);
-    m = std::ceil(m * 255.0f) / 255.0f;
-    auto q = [](float x) { return uint8_t(std::clamp(x, 0.0f, 1.0f) * 255.0f + 0.5f); };
-    out[0] = q(r / m); out[1] = q(g / m); out[2] = q(b / m); out[3] = q(m);
+    using namespace fledge::detail;
+    const ThreadMemory memory;
+    std::memcpy(out, nemi_fdg_bake_rgbm(value(c), range).ptr, 4);
 }
 float3 decodeRgbm(const uint8_t in[4], float range) {
     const float m = float(in[3]) / 255.0f * range / 255.0f;
@@ -75,23 +74,11 @@ float3 decodeRgbm(const uint8_t in[4], float range) {
 
 float3 LightProbeGrid::irradiance(float3 pos, float3 n) const {
     if (empty() || nx <= 0 || ny <= 0 || nz <= 0) return {};
-    float f[3] = {(pos.x - origin.x) / cell.x, (pos.y - origin.y) / cell.y, (pos.z - origin.z) / cell.z};
-    const int dims[3] = {nx, ny, nz};
-    int i0[3]; float t[3];
-    for (int k = 0; k < 3; ++k) {
-        f[k] = std::clamp(f[k], 0.0f, float(dims[k] - 1));
-        i0[k] = std::min(int(f[k]), std::max(dims[k] - 2, 0));
-        t[k] = dims[k] > 1 ? f[k] - float(i0[k]) : 0.0f;
-    }
-    float acc[12] = {};
-    for (int c = 0; c < 8; ++c) {
-        int ix = std::min(i0[0] + (c & 1), nx - 1), iy = std::min(i0[1] + ((c >> 1) & 1), ny - 1), iz = std::min(i0[2] + ((c >> 2) & 1), nz - 1);
-        float w = ((c & 1) ? t[0] : 1 - t[0]) * (((c >> 1) & 1) ? t[1] : 1 - t[1]) * (((c >> 2) & 1) ? t[2] : 1 - t[2]);
-        const float* p = &coeffs[size_t(ix + nx * (iy + ny * iz)) * 12];
-        for (int k = 0; k < 12; ++k) acc[k] += p[k] * w;
-    }
-    auto ch = [&](int c) { return std::max(0.0f, acc[c] + acc[3 + c] * n.x + acc[6 + c] * n.y + acc[9 + c] * n.z); };
-    return {ch(0), ch(1), ch(2)};
+    using namespace fledge::detail;
+    const struct { float3 origin, cell; int32_t n[3]; } grid{origin, cell, {nx, ny, nz}};
+    const ThreadMemory memory;
+    const auto c = nemi_fdg_bake_from_probes(value(grid), items(std::span(coeffs)), value(pos), value(n));
+    return {c.x, c.y, c.z};
 }
 
 std::string bakeFolderFor(const std::string& mapPath) {

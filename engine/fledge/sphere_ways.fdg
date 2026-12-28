@@ -1,0 +1,213 @@
+// Ways over a sphere for C++, with the package `navigation`. The cells, their neighbours and their numbers follow from the frequency.
+// Costs, links and ways come and go as rows of numbers; links as in grid_ways.fdg.
+use navigation
+use navigation/flock
+use navigation/sphere
+use navigation/sphere_route
+
+fn _sphere(frequency: int, cost: [u8], links: [long]) -> sphere.Sphere? {
+	if len(cost)!=10*frequency*frequency+2 { return none }
+	let s = sphere.sphere(frequency)?
+	s.grid = navigation.grid(len(cost), 1, cost)?
+	for i in 0..len(links)/6 {
+		let l = navigation.Link {
+			from: int(links[i*6]), to: int(links[i*6+1]), cost: links[i*6+2], both_ways: links[i*6+3]!=0, ticks: int(links[i*6+4])
+		}
+		let n = navigation.link(s.grid, l)?
+		s.grid.open[n] = links[i*6+5]!=0
+	}
+	return s
+}
+
+// For each two numbers of `ends` (start and goal) the cost, whether the goal is reached, how many cells were looked at, how many are on
+// the way, then for each of these the cell and the link that leads to it or -1. Without a way -1, 0, 0 and 0. `far` searches on a
+// coarser sphere first. Empty if the sphere is not valid.
+fn ways(far: bool, frequency: int, cost: [u8], links: [long], ends: [int], most: int) -> [long] {
+	let out: [long] = []
+	if let s = _sphere(frequency, cost, links) {
+		let levels: [sphere.Levels] = []
+		if far { push(levels, sphere.levels(s)) }
+		for i in 0..len(ends)/2 {
+			var way: sphere.Path? = none
+			if far { way = sphere.far_path(levels[0], ends[i*2], ends[i*2+1], most) } else { way = sphere.path(s, ends[i*2], ends[i*2+1], most) }
+			if let p = way {
+				push(out, p.cost)
+				push(out, p.reached ? 1 : 0)
+				push(out, p.looked)
+				push(out, len(p.cells))
+				_write(out, p)
+			} else {
+				push(out, -1)
+				for _ in 0..3 { push(out, 0) }
+			}
+		}
+	}
+	return out
+}
+
+fn _write(out: [long], p: sphere.Path) {
+	for j in 0..len(p.cells) {
+		push(out, p.cells[j])
+		push(out, p.links[j])
+	}
+}
+
+// The cost from each cell to the nearest goal, then the next cell on the way for each; -1 where there is none.
+fn field(frequency: int, cost: [u8], links: [long], goals: [int]) -> [long] {
+	let out: [long] = []
+	if let s = _sphere(frequency, cost, links) {
+		let far = sphere.distances(s, goals)
+		for x in far { push(out, x==navigation.INFINITE ? -1 : x) }
+		for c in 0..len(far) { push(out, sphere.next(s, far, c)) }
+	}
+	return out
+}
+
+// For each two cells of `ends` the walk along the shortest arc: whether it gets there, the last cell, the cost, how many cells it enters.
+fn walks(frequency: int, cost: [u8], ends: [int]) -> [long] {
+	let out: [long] = []
+	if let s = _sphere(frequency, cost, []) {
+		for i in 0..len(ends)/2 {
+			let w = sphere.walk(s, ends[i*2], ends[i*2+1])
+			push(out, w.clear ? 1 : 0)
+			push(out, len(w.cells)>0 ? w.cells[len(w.cells)-1] : -1)
+			push(out, w.cost)
+			push(out, max(len(w.cells)-1, 0))
+		}
+	}
+	return out
+}
+
+fn _path(way: [int]) -> sphere.Path {
+	let n = range(0, len(way)/2)
+	return sphere.Path { cells: map(n, i => way[i*2]), links: map(n, i => way[i*2+1]), cost: 0, reached: true, looked: 0 }
+}
+
+// Leaves out cells of a way that are not needed to walk straight from one to the next. `way`: each cell and the link that leads to it or
+// -1. The result: the cost, then a way that looks the same.
+fn pull(frequency: int, cost: [u8], links: [long], way: [int], most: int) -> [long] {
+	let out: [long] = []
+	if len(way)<2 { return out }
+	if let s = _sphere(frequency, cost, links) {
+		let p = sphere.pull(s, _path(way), most)
+		push(out, p.cost)
+		_write(out, p)
+	}
+	return out
+}
+
+// A route with round turns along a way of `pull`: its length, how many cells it goes through, how many pieces; these cells; the radius of
+// the turn at each cell of the way; 19 numbers for each piece: 0 for an arc, 1 for a turn, 2 for a link, the link or -1, the points a, b
+// and c, the axis of the arc, the weight of b, the part of the piece from and to, where it starts and its length; then 8 for each of
+// `distances`: the place, the heading, the piece, whether it is the end.
+fn route(frequency: int, cost: [u8], links: [long], way: [int], radius: f64, distances: [f64]) -> [f64] {
+	let out: [f64] = []
+	if len(way)<2 { return out }
+	if let s = _sphere(frequency, cost, links) {
+		let r = sphere_route.route(s, _path(way), radius)
+		push(out, r.length)
+		push(out, f64(len(r.cells)))
+		push(out, f64(len(r._pieces)))
+		for c in r.cells { push(out, f64(c)) }
+		for x in r.radii { push(out, x) }
+		for p in r._pieces {
+			push(out, f64(p.kind))
+			push(out, f64(p.link))
+			for v in [p.a, p.b, p.c, p.normal] { _point(out, v) }
+			for x in [p.weight, p.from, p.to, p.start, p.length] { push(out, x) }
+		}
+		for d in distances {
+			let p = sphere_route.at(r, d)
+			_point(out, p.direction)
+			_point(out, p.heading)
+			push(out, f64(p.piece))
+			push(out, f64(int(p.end)))
+		}
+	}
+	return out
+}
+
+fn _point(out: [f64], v: flock.Vec) {
+	push(out, v.x)
+	push(out, v.y)
+	push(out, v.z)
+}
+
+// ---- What the kernels on the GPU read ----
+
+const GROUND = 0 // steps to the neighbours
+const ALL = 1 // and over open links
+const BACK = 2 // all, from the cell they lead to
+
+// The steps of each cell: where they start, then the cell and the cost of each. `level`: 0 for the sphere, else a coarser one.
+fn steps(kind, level, frequency: int, cost: [u8], links: [long]) -> [u32] {
+	if let s = _at_level(level, frequency, cost, links) {
+		let g = s.grid
+		let n = sphere.cells(s)
+		let rows: [[u32]] = array(n, [])
+		for u in 0..n { rows[u] = [] }
+		for u in 0..n {
+			if g.cost[u]==0 { continue }
+			for j in s._first[u]..s._first[u+1] {
+				let v = s._to[j]
+				if g.cost[v]!=0 { _step(rows, kind, u, v, (s._far[j]+1)*g.cost[v]) }
+			}
+			if kind==GROUND { continue }
+			for j in navigation._leaving(g, u) {
+				if navigation._usable(g, j) { _step(rows, kind, u, g.edges[j].to, g.edges[j].cost) }
+			}
+		}
+		let out: [u32] = []
+		var at = n+1
+		for row in rows {
+			push(out, at)
+			at += len(row)
+		}
+		push(out, at)
+		for row in rows {
+			for x in row { push(out, x) }
+		}
+		return out
+	}
+	return []
+}
+
+fn _step(rows: [[u32]], kind, from, to: int, cost: long) {
+	let row = rows[kind==BACK ? to : from]
+	push(row, kind==BACK ? from : to)
+	push(row, cost)
+}
+
+fn _at_level(level, frequency: int, cost: [u8], links: [long]) -> sphere.Sphere? {
+	let s = _sphere(frequency, cost, links)?
+	if level==0 { return s }
+	let l = sphere.levels(s)
+	if level<0||level>len(l._coarse) { return none }
+	return l._coarse[level-1]
+}
+
+// For each goal and each cell a lower bound of the cost from there to the goal.
+fn bounds(level, frequency: int, cost: [u8], links: [long], goals: [int]) -> [u32] {
+	let out: [u32] = []
+	if let s = _at_level(level, frequency, cost, links) {
+		for goal in goals {
+			let b = sphere._bound(s, goal)
+			for c in 0..sphere.cells(s) { push(out, sphere._left(s, b, c)) }
+		}
+	}
+	return out
+}
+
+// Each coarser sphere: its frequency, for each cell of the finest one the cell above it, then the costs of its cells.
+fn levels(frequency: int, cost: [u8], links: [long]) -> [int] {
+	let out: [int] = []
+	if let s = _sphere(frequency, cost, links) {
+		let l = sphere.levels(s)
+		for i in 0..len(l._coarse) {
+			push(out, l._coarse[i].frequency)
+			for c in l._up[i] { push(out, c) }
+			for c in l._coarse[i].grid.cost { push(out, c) }
+		}
+	}
+	return out
+}

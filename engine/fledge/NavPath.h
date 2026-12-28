@@ -70,11 +70,6 @@ template <class S>
 NavAnswer<S> findNavPath(const NavNet<S>& net, const BasicVec3<S>& from, const BasicVec3<S>& to, uint32_t start, uint32_t end,
                          std::span<const NavHop<S>> hops, size_t mostVisits, bool byDoors, NavSearch<S>& search);
 
-// The points of the string through `doors`, which join the rooms of `row`.
-template <class S>
-std::vector<BasicVec3<S>> pullNavString(const NavNet<S>& net, const BasicVec3<S>& from, const BasicVec3<S>& to,
-                                        std::span<const uint32_t> doors, std::span<const uint32_t> row);
-
 template <class S> struct NavGate {
     BasicVec2<S> left, right;
 };

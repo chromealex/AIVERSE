@@ -58,8 +58,7 @@ Write new small fixed-size nests on members the same way, or use the explicit SI
 |---|---|---|---|---|
 | SPATIUM bounded neighbour cube rejection (4 lanes, 8 with AVX2) | `engine/spatial/NeighborDistance.h` | `neighbor_detail::inside` | `simd_neighbor` | `GpuNeighborGrid.h` |
 | SPATIUM flat query scan (AABB and conservative frustum, invalid bounds fail open) | `engine/spatial/SpatialSimd.h` `spatialQueryFlags`, `spatialQueryCollect` | `gpuQueryVisible`, `validGpuBounds` | `simd_spatial_query` | `engine/spatial/GpuQuery.h` |
-| Grid A* step masks (8 moves, cliff levels and ramps, no corner cutting) | `engine/nav/GridStepMasks.h` `gridStepMasks`, cached per movement layer by `MapGrid::stepMasksFor` and read by `MapGrid::flatSteps` | `gridStepMaskRef` (the `canStep` / `stepOk` tests) | `simd_nav_step_mask` | exempt: rebuilt on small dirty rectangles |
-| Sphere A* step masks (planet maps, neighbour table) | `engine/nav/GridStepMasks.h` `sphereStepMasks` (neighbour planes gathered per direction, 64-cell blocks), cached by `MapGrid::stepMasksFor` and read by `MapGrid::astarSphere` | `sphereStepMaskRef` (`MapGrid::canMoveDir`) | `simd_nav_step_mask` | exempt: rebuilt around reported cells |
+| Steps possible from the cells of a map (8 directions, levels and ramps, no corner cutting) | `engine/fledge/map_steps.fdg`, cached per movement layer by `MapGrid::stepsFor`; one byte per cell read by every search | the recorded digests | `fledge_map_grid` | exempt: only changed cells are asked again |
 | Slopes of soft ground, load carried by a patch | `engine/fledge/soft_ground.fdg` `_move`, `_push`: plain loops that the C compiler turns into SIMD of the target | the recorded digests | `fledge_soft_ground` | `engine/world/ground/GpuGround.h` (slopes) |
 | Heat conduction between cells (integer enthalpy) | `engine/fledge/heat.fdg` `_exchange`: plain loops that the C compiler turns into SIMD of the target | the recorded digests | `fledge_heat` | `engine/world/heat/GpuHeat.h` |
 | Contact sound: bank of resonators | `engine/fledge/contact_sound.fdg` `_bank` | the same loop, made into vectors by the C compiler | `fledge_contact` | exempt: every sample needs the one before it |
@@ -93,7 +92,7 @@ about 45% of simulation time is grid A* (`SearchFrontier::pop`, `MapGrid::canSte
 `MapGrid::stepPath`; on planets `astarSphere` / `canMoveDir`). The priority queue is sequential; the SIMD-friendly part
 is the per-neighbour step test.
 
-Stage 2 replaced it with per-cell step masks (`GridStepMasks.h`): up to 24 `canStep` calls per expanded node became
+Stage 2 replaced it with per-cell step masks (now `engine/fledge/map_steps.fdg`, without SIMD kernels of its own): up to 24 `canStep` calls per expanded node became
 one byte. Same 16 headless matches before and after (8 templates x seeds 7 and 11): every checksum equal; total
 simulation time 62.1 s -> 49.5 s (1.26x; skirmish 1.2-1.4x, wildfire 1.3-1.45x, fourages 1.1-1.25x on repeated
 interleaved runs). `canStep` / `passable` left the profile; the A* frontier (`SearchFrontier::pop`) is now the top

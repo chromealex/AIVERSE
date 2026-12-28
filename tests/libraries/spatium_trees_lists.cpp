@@ -3,7 +3,6 @@
 #include "engine/spatial/AdaptiveSpatial.h"
 #include "engine/spatial/NeighborList.h"
 #include "engine/spatial/ParallelQueryBatch.h"
-#include "engine/spatial/SpatialTree.h"
 #include <limits>
 #include <cstdlib>
 #include <iostream>
@@ -82,45 +81,6 @@ static void adaptiveRebuild(){
     check(rebuilt,"degraded BVH rebuilt");
 }
 
-static void looseTree(){
-    std::mt19937_64 rng(11);
-    const Box root{{0,0,0},{(1<<20)-1,(1<<20)-1,(1<<20)-1}};
-    Octree<uint32_t> tight(root,12);LooseOctree<uint32_t> loose(root,12);
-    std::vector<Row> rows;
-    for(uint32_t i=0;i<5000;++i){
-        // Many boxes straddle the top-level split planes.
-        std::array<int64_t,3> c{(1<<19)+int64_t(rng()%4096)-2048,int64_t(rng()%(1<<20)),int64_t(rng()%(1<<20))};
-        Box b=around(c,int64_t(1+rng()%64));
-        for(size_t a=0;a<3;++a){b.min[a]=std::max<int64_t>(b.min[a],0);b.max[a]=std::min<int64_t>(b.max[a],(1<<20)-1);}
-        tight.upsert(i,b);loose.upsert(i,b);rows.push_back({i,b});
-    }
-    check(loose.rootCount()*10<tight.rootCount(),"loose octree keeps straddlers out of the root");
-    std::vector<uint32_t> a,b;
-    for(int q=0;q<300;++q){
-        const Box box=around({int64_t(rng()%(1<<20)),int64_t(rng()%(1<<20)),int64_t(rng()%(1<<20))},int64_t(rng()%40000));
-        loose.query(box,a);tight.query(box,b);
-        check(a==b&&a==brute(rows,box),"loose octree parity");
-    }
-    for(uint32_t i=0;i<5000;i+=2)loose.erase(i);
-    for(uint32_t i=0;i<5000;i+=2)rows[i].bounds=Box{{-1,-1,-1},{-1,-1,-1}};
-    const Box all{{0,0,0},{(1<<20)-1,(1<<20)-1,(1<<20)-1}};
-    loose.query(all,a);
-    check(a==brute(rows,all)&&loose.size()==2500,"loose octree erase");
-
-    // Whole int64 range: node regions are padded towards both limits (signed overflow before the fix, UBSan).
-    constexpr auto lo=std::numeric_limits<int64_t>::min(),hi=std::numeric_limits<int64_t>::max();
-    LooseOctree<uint32_t> wide(Box{{lo,lo,lo},{hi,hi,hi}},12);
-    std::vector<Row> edge;
-    const std::array<int64_t,5> at{lo,lo/2,0,hi/2,hi-64};
-    uint32_t id=0;
-    for(auto x:at)for(auto y:at){const Box e{{x,y,-8},{x+63,y+63,8}};wide.upsert(id,e);edge.push_back({id++,e});}
-    for(auto x:at){
-        const Box q{{x,lo,lo},{x+63,hi,hi}};
-        wide.query(q,a);
-        check(a==brute(edge,q),"loose octree parity at the int64 limits");
-    }
-}
-
 static void verlet(){
     std::mt19937_64 rng(13);
     using List=VerletNeighborList<2,uint32_t>;
@@ -174,7 +134,6 @@ static void parallelBatch(){
 int main(){
     sah<2>();sah<4>();sah<8>();
     adaptiveRebuild();
-    looseTree();
     verlet();
     parallelBatch();
     std::cout<<"SPATIUM trees/lists OK\n";

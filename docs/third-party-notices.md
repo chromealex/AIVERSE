@@ -35,7 +35,6 @@ which libraries they link. It does not imply that every listed component ships.
 | meshoptimizer (its simplifier and vertex order, ported to Fledge) | MIT |
 | miniaudio | MIT-0 / Unlicense; current header and separate license (their copyright years differ) |
 | stb, stb_image_write, stb_vorbis | MIT / Unlicense |
-| Monocypher | BSD-2-Clause option selected; notices from both vendored source headers |
 | RmlUi | MIT (6.3: the root license covers every source file), robin_hood, itlib, debugger font OFL-1.1 notice |
 | ufbx | MIT / Unlicense |
 | xatlas (its unwrap, ported to Fledge) | MIT; Thekla/NVIDIA attributions, OpenNL BSD-style notice |

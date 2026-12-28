@@ -3,7 +3,7 @@
 #include "Face.h"
 #include "HumanAppearance.h"
 #include "engine/spatial/CenterCellClusters.h"
-#include "engine/spatial/TriangleBvh.h"
+#include "engine/fledge/RayTree.h"
 #include <algorithm>
 #include <cctype>
 #include <regex>
@@ -337,7 +337,7 @@ int cullMetaHumanBodyUnderClothing(render::Model& m,float radius,float visibleFr
     }
     // Garment triangles (skinned bind pose) for the visibility test.
     // SPATIUM float triangle BVH (any-hit).
-    std::vector<spatial::TriangleBvhTri> garmentTris,skinTris;
+    std::vector<fledge::RayTri> garmentTris,skinTris;
     for(int g:garments) {
         const auto& node=m.nodes[std::size_t(g)];
         for(const auto& p:m.meshes[std::size_t(node.mesh)].primitives) {
@@ -347,11 +347,11 @@ int cullMetaHumanBodyUnderClothing(render::Model& m,float radius,float visibleFr
             for(std::uint32_t t=0;t+2<p.indexCount;t+=3) {
                 const std::uint32_t a=m.indices[p.firstIndex+t]-p.firstVertex,b=m.indices[p.firstIndex+t+1]-p.firstVertex,c=m.indices[p.firstIndex+t+2]-p.firstVertex;
                 if(a>=p.vertexCount||b>=p.vertexCount||c>=p.vertexCount)continue;
-                garmentTris.push_back({local[a],local[b]-local[a],local[c]-local[a],std::uint32_t(garmentTris.size())});
+                garmentTris.push_back({local[a],local[b]-local[a],local[c]-local[a],std::int32_t(garmentTris.size())});
             }
         }
     }
-    spatial::TriangleBvh bvh;
+    fledge::RayTree bvh;
     bvh.build(std::move(garmentTris));
     // The skin itself occludes too (a hood opening is not a view onto the shoulders: the head and neck
     // are in the way). Hits nearer than 1 cm are ignored (the skin's own curvature).
@@ -365,11 +365,11 @@ int cullMetaHumanBodyUnderClothing(render::Model& m,float radius,float visibleFr
             for(std::uint32_t t=0;t+2<p.indexCount;t+=3) {
                 const std::uint32_t a=m.indices[p.firstIndex+t]-p.firstVertex,b=m.indices[p.firstIndex+t+1]-p.firstVertex,c=m.indices[p.firstIndex+t+2]-p.firstVertex;
                 if(a>=p.vertexCount||b>=p.vertexCount||c>=p.vertexCount)continue;
-                skinTris.push_back({local[a],local[b]-local[a],local[c]-local[a],std::uint32_t(skinTris.size())});
+                skinTris.push_back({local[a],local[b]-local[a],local[c]-local[a],std::int32_t(skinTris.size())});
             }
         }
     }
-    spatial::TriangleBvh skinBvh;
+    fledge::RayTree skinBvh;
     skinBvh.build(std::move(skinTris));
     // Enclosed: of a dense ray set over the skin's outward hemisphere, cosine-weighted (projected area,
     // as a viewer sees it), less than `visibleFraction` escapes the garments within 40 cm. An open
@@ -393,7 +393,7 @@ int cullMetaHumanBodyUnderClothing(render::Model& m,float radius,float visibleFr
         for(const auto& d:dirs) {
             const float c=render::dot(d,n);
             if(c<=0)continue;   // into the body
-            if(!bvh.occluded(o,d,0.40f,1e-4f)&&!skinBvh.occluded(o,d,0.40f,0.01f)){escaped+=c;if(escaped>allowed)return false;}
+            if(!bvh.any(o,d,0.40f,1e-4f)&&!skinBvh.any(o,d,0.40f,0.01f)){escaped+=c;if(escaped>allowed)return false;}
         }
         return true;
     };

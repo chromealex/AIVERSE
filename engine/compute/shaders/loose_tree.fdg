@@ -1,4 +1,4 @@
-// Which things meet a box, through a loose tree of regions (engine/spatial/SpatialTree.h, GpuLooseOctree.h)?
+// Which things meet a box, through a tree of boxes (GpuBoxTree.h)?
 
 use rows
 
