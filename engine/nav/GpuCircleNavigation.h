@@ -10,7 +10,7 @@
 namespace nemi::nav {
 
 // GPU twin of the circles algorithm (CircleNavigation.h), Q47.16 fixed point (number.fdg), bit-identical
-// to buildCircleTables: the tangent visibility graph is built on the GPU, one thread per table slot.
+// to the tables of engine/fledge/circle_ways.fdg: the tangent visibility graph is built on the GPU, one thread per table slot.
 //  - Nodes:  tangent points (pair and point candidates) and free points: position, angle (CORDIC atan2 in
 //            turns, the FixedMath.h table), circle, valid (not inside another grown circle).
 //  - Segs:   straight candidates (bitangents, point tangents, point-point): cost when no circle cuts them.

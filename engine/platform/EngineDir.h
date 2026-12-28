@@ -17,8 +17,13 @@
 #endif
 #include <windows.h>
 // Legacy Win16 pointer macros collide with engine distance and geometry names.
+// FAR and NEAR expand to them, and ole2.h or shobjidl.h included later still use those.
 #undef near
 #undef far
+#undef NEAR
+#undef FAR
+#define NEAR
+#define FAR
 #endif
 
 namespace nemi::platform {

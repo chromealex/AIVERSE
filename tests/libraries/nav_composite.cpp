@@ -4,7 +4,7 @@
 // a grid region next to an open field of circles; off-mesh links (teleport, disabled, one-way); a dirty region
 // recomputed after an edit equals a fresh planner; string pulling across regions keeps link ends.
 // Standalone (headers + Fixed.cpp, FixedMath.cpp).
-#include "engine/nav/CompositeRegions.h"
+#include "tests/libraries/nav_composite_regions.h"
 #include <type_traits>
 #include <cmath>
 #include <cstdio>
@@ -182,7 +182,7 @@ void circlesField() {
     for (int y = 0; y < 32; y += 2) {
         if (!g.passable(23, y)) continue;
         const Vec2 in = f.center(23, uint32_t(y)), out{fx(24) + fx(1, 2), in.y};
-        if (circle_detail::insideAny(circ.circles(), out, cfg.skin)) continue;
+        if (insideAny(circ.circles(), out, cfg.skin)) continue;
         ts.push_back({0, 1, in, out, 0});
     }
     CompositePlanner p;
@@ -192,7 +192,7 @@ void circlesField() {
         const uint32_t a = r.next() % g.cells();
         if (!g.cost[a]) continue;
         const Vec2 pa = f.center(a % 24, a / 24), pb{fx(26 + int(r.next() % 32)), fx(int(r.next() % 32)) + fx(1, 2)};
-        if (circle_detail::insideAny(circ.circles(), pb, cfg.skin)) continue;
+        if (insideAny(circ.circles(), pb, cfg.skin)) continue;
         const auto path = p.findPath(pa, pb);
         if (!path.reached) continue;
         ++routes;
@@ -206,7 +206,7 @@ void circlesField() {
                 // arc chords may cut the circle by its sagitta: test against circles shrunk by 1/16
                 std::vector<NavCircle> shrunk = circ.circles();
                 for (auto& c : shrunk) c.r = c.r - fx(1, 16);
-                CHECK(circle_detail::segmentClear(shrunk, u, v, Real{}));
+                CHECK(segmentClear(shrunk, u, v, Real{}));
             }
         }
         for (const auto& st : path.steps) arcsSeen += st.kind == CompositeStep::Leg && st.region == 1 && st.last > st.first + 1;

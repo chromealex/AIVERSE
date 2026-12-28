@@ -1,19 +1,12 @@
 #include "LanDiscovery.h"
 #ifndef __EMSCRIPTEN__
-#include "Protocol.h"
 #include "../core/Hash.h"
+#include "engine/fledge/NetSecure.h"
 #include <algorithm>
 
 namespace nemi::net {
 namespace {
-constexpr uint32_t magic = 0x4e4c5641;
-constexpr size_t querySize = 96;
 uint64_t gameKey(const std::string& game) { Hasher hash; hash.str(game); return hash.value(); }
-ByteWriter header(uint8_t kind, uint64_t game, uint64_t query) {
-    ByteWriter packet;
-    packet.u32(magic); packet.u32(kProtocolVersion); packet.u8(kind); packet.u64(game); packet.u64(query);
-    return packet;
-}
 }
 
 void LanDiscovery::close() {
@@ -37,35 +30,25 @@ void LanDiscovery::update(uint64_t now) {
     if (!socket_.isOpen()) return;
     if (!relayPort_ && now >= nextQuery_) {
         ++query_;
-        auto packet = header(1,gameId_,query_);
-        packet.buf.resize(querySize);
-        socket_.sendBroadcast(broadcast_,packet.buf.data(),packet.buf.size());
+        const auto packet = fledge::net::lanWrite(fledge::net::kLanCall, gameId_, query_, 0, {});
+        socket_.sendBroadcast(broadcast_, packet.data(), packet.size());
         nextQuery_ = now + 1500;
     }
     for (int i=0; i<32; ++i) {
-        uint8_t bytes[querySize+1];
+        uint8_t bytes[fledge::net::kLanSize + 1];
         Address sender;
         const auto n = socket_.recvFrom(sender,bytes,sizeof(bytes));
         if (n < 0) break;
-        if (size_t(n) > querySize) continue;
-        ByteReader reader(bytes,size_t(n));
-        if (reader.u32()!=magic || reader.u32()!=kProtocolVersion) continue;
-        const auto kind = reader.u8();
-        if (reader.u64()!=gameId_) continue;
-        const auto token = reader.u64();
-        if (!reader.ok()) continue;
-        if (relayPort_ && kind==1 && size_t(n)==querySize) {
-            auto reply = header(2,gameId_,token);
-            reply.u16(relayPort_); reply.str(label_);
-            socket_.sendTo(sender,reply.buf.data(),reply.buf.size());
-        } else if (!relayPort_ && kind==2 && token==query_) {
-            const auto portNumber = reader.u16();
-            const auto label = reader.str();
-            if (!reader.ok() || !reader.atEnd() || !portNumber || label.size()>60) continue;
+        const auto word = fledge::net::lanRead({bytes, size_t(n)}, gameId_);
+        if (relayPort_ && word.kind == fledge::net::kLanCall) {
+            const auto reply = fledge::net::lanWrite(fledge::net::kLanAnswer, gameId_, word.call, relayPort_, label_);
+            socket_.sendTo(sender, reply.data(), reply.size());
+        } else if (!relayPort_ && word.kind == fledge::net::kLanAnswer && word.call == query_) {
+            const std::string label(reinterpret_cast<const char*>(bytes) + fledge::net::kLanLabel, size_t(word.labelSize));
             const auto source = sender.str();
             const auto split = source.rfind(':');
             if (split==std::string::npos) continue;
-            const auto address = source.substr(0,split+1)+std::to_string(portNumber);
+            const auto address = source.substr(0,split+1)+std::to_string(word.port);
             if (hosts_.size()<128 || hosts_.count(address)) hosts_[address] = {label,now};
         }
     }

@@ -1,0 +1,46 @@
+// Games in the local network find each other (engine/net/LanDiscovery.h): a call to everybody, and answers with the port and the name
+// of a host. A call is as long as the longest answer, so nobody can use a host to send more than they pay for.
+use encoding
+use net_message
+
+const MARK = 0x4e4c5641
+const CALL = 1
+const ANSWER = 2
+const SIZE = 96
+const HEAD = 25      // mark, version, kind, game, number of the call
+const MOST_LABEL = 60
+
+value struct LanWord {
+	call: u64        // number of the call, given back by an answer
+	kind: int        // CALL, ANSWER, or 0 for what is not ours
+	port: int
+	label_size: int  // the label begins at byte 31
+}
+
+// Fills 96 bytes, and says how many of them to send.
+fn write(kind: int, game, call: u64, port: int, label, out: [u8]) -> int {
+	for i in 0..SIZE { out[i] = 0 }
+	encoding.put_le(out, 0, u64(MARK), 4)
+	encoding.put_le(out, 4, u64(net_message.VERSION), 4)
+	out[8] = kind
+	encoding.put_le(out, 9, game, 8)
+	encoding.put_le(out, 17, call, 8)
+	if kind==CALL { return SIZE }
+	let size = min(len(label), MOST_LABEL)
+	encoding.put_le(out, HEAD, u64(port), 2)
+	encoding.put_le(out, HEAD+2, u64(size), 4)
+	for i in 0..size { out[HEAD+6+i] = label[i] }
+	return HEAD+6+size
+}
+
+fn read(d: [u8], game: u64) -> LanWord {
+	let none = LanWord{call: 0, kind: 0, port: 0, label_size: 0}
+	if len(d)<HEAD||len(d)>SIZE||encoding.get_le(d, 0, 4)!=u64(MARK)||encoding.get_le(d, 4, 4)!=u64(net_message.VERSION)||encoding.get_le(d, 9, 8)!=game { return none }
+	let call = encoding.get_le(d, 17, 8)
+	if d[8]==CALL&&len(d)==SIZE { return LanWord{call: call, kind: CALL, port: 0, label_size: 0} }
+	if d[8]!=ANSWER||len(d)<HEAD+6 { return none }
+	let port = int(encoding.get_le(d, HEAD, 2))
+	let size = encoding.get_le(d, HEAD+2, 4)
+	if port==0||size>u64(MOST_LABEL)||HEAD+6+int(size)!=len(d) { return none }
+	return LanWord{call: call, kind: ANSWER, port: port, label_size: int(size)}
+}

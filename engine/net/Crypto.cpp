@@ -2,6 +2,8 @@
 #include <cstdlib>
 #include <cstring>
 #include "engine/fledge/Secrets.h"
+#include "engine/meta/Encoding.h"
+#include "engine/pack/Sha256.h"
 #if defined(_WIN32)
 #include <windows.h>
 #include <bcrypt.h>
@@ -65,6 +67,14 @@ bool aeadOpen(const Key& key, const Nonce& nonce, const uint8_t* ad, size_t adSi
     return open;
 }
 
+void aeadSealHere(const Key& key, const Nonce& nonce, const uint8_t* ad, size_t adSize, uint8_t* data, size_t n) {
+    fledge::seal({data, n + kMacSize}, key, nonce, {ad, adSize}, {data, n});
+}
+
+bool aeadOpenHere(const Key& key, const Nonce& nonce, const uint8_t* ad, size_t adSize, uint8_t* data, size_t n) {
+    return fledge::unseal({data, n}, key, nonce, {ad, adSize}, {data, n + kMacSize});
+}
+
 std::vector<uint8_t> keyedHash(const Key& key, const uint8_t* data, size_t n, size_t outSize) {
     if (outSize < 16) outSize = 16;
     if (outSize > 64) outSize = 64;
@@ -79,29 +89,12 @@ bool equalBytes(const uint8_t* a, const uint8_t* b, size_t n) {
 
 void wipe(void* p, size_t n) { fledge::wipe(p, n); }
 
-std::string toHexString(const uint8_t* data, size_t n) {
-    static const char* d = "0123456789abcdef";
-    std::string s(n * 2, '0');
-    for (size_t i = 0; i < n; ++i) { s[2 * i] = d[data[i] >> 4]; s[2 * i + 1] = d[data[i] & 15]; }
-    return s;
-}
+std::string toHexString(const uint8_t* data, size_t n) { return pack::toHex(data, n); }
 
 bool fromHexString(const std::string& hex, std::vector<uint8_t>& out) {
-    out.clear();
-    if (hex.size() % 2) return false;
-    auto v = [](char c) -> int {
-        if (c >= '0' && c <= '9') return c - '0';
-        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-        return -1;
-    };
-    out.reserve(hex.size() / 2);
-    for (size_t i = 0; i < hex.size(); i += 2) {
-        int hi = v(hex[i]), lo = v(hex[i + 1]);
-        if (hi < 0 || lo < 0) { out.clear(); return false; }
-        out.push_back(uint8_t(hi * 16 + lo));
-    }
-    return true;
+    auto bytes = meta::enc::unhex(hex);
+    out = bytes ? std::move(*bytes) : std::vector<uint8_t>();
+    return bytes.has_value();
 }
 
 std::optional<Key> keyFromHex(const std::string& hex) {

@@ -40,14 +40,13 @@ game rules (`movement.pathfinding`).
   teleports), `withLinks(graph, links)` for graph searches. Every grid search takes `const GridLinks*`
   (`gridAStar`, `gridFind`, `gridFlow`, `GridAStarQuery`); paths report `viaLink`. Mesh: `Mesh::setLinks`, `Mesh::findRoute` (walk and link
   legs), `Query::areaMask`. Point-to-point planner and tick traversal: `OffMeshLinks.h` (moved from nav-links).
-- Generation (`NavMeshGeneration.h`): `GenConfig` (cell, voxel, agent height/climb/radius, slope, tile),
-  `NavMeshBuilder::build(config, triangles, areaBoxes)`, obstacles (`addObstacle`/`moveObstacle`/`removeObstacle`),
-  `setTriangles`, `update()` (tiled rebuild), `mesh()`, `contours()`, `digest()`. GPU twin `GpuNavGeneration.h`.
+- Mesh from triangles: `nav::buildGroundMesh` (`NavGround.h`) over the Fledge package `navigation/ground`; `GroundSettings`, `GroundBox`.
+  Code in Fledge uses the package itself, which also changes a mesh in place.
 - Following and steering: Fledge packages `navigation/corridor` and `navigation/crowd`; the engine has no copy.
 - Circles (`CircleNavigation.h`): `CircleNavigation::build(circles, {agentRadius}, links)`, `findPath(start, goal)` ->
   straight / arc (`circle`, `ccw`) / link steps, `setLinkEnabled`, `route(tables)`. GPU twin `GpuCircleNavigation.h`
   (tables bit-identical; search on read-back tables or `GpuGraphSearch` over `withLinks`).
-- Composite planner (`CompositePlanner.h`, `CompositeRegions.h`): regions with their own algorithm (grid A* / JPS /
+- Composite planner (`CompositePlanner.h`, ready regions in `tests/libraries/nav_composite_regions.h`): regions with their own algorithm (grid A* / JPS /
   Theta*, navmesh, circles, any callback), `compositeGridTransitions`, links, `markDirty(region)`, `findPath`; GPU via
   `prepare()` + `GpuGraphSearch`.
 - Groups: `engine/fledge/Crowd.h` (`formation` line / box / wedge / loose, `formationSlots`, `formationSlot3D`, `flock`); ways of agents
@@ -64,9 +63,7 @@ game rules (`movement.pathfinding`).
 - Planets without a map grid: `engine/fledge/SphereWays.h` (package `navigation` of Fledge) over the cells of `spatial::GeodesicSphere`:
   `sphereWays` (`coarseFirst` for far goals), `sphereField`, `sphereWalks`, `spherePull`, `sphereRoute` (round turns, places, headings).
   Fledge code uses `navigation/sphere` and `navigation/sphere_route` itself, also to follow a route. GPU twins `GpuSphereNavigation.h`.
-- Scheduling: `PathScheduler.h` (`GridPathScheduler` submit / cancel / setPriority / tick, budget per tick, aging,
-  `GridPathCache` Exact / Cost / Off, `gridChanged`, `linkChanged`, `takeBatch` / `finishBatch` for the GPU AStar
-  batch backend). Asynchronous requests of any caller: `PathRequestQueue.h` (`tick` for whole searches,
+- Scheduling. Asynchronous requests of any caller: `PathRequestQueue.h` (`tick` for whole searches,
   `tickJobs` for resumable ones, `status` / `cancel` / `setPriority`, versioned cache); resumable ways over
   cells `fledge::MapSearch`. The map grid's `requestPath` / `servePathRequests` split `findPath` (`beginPath` / `stepPath`)
   over ticks; GPU batch via `pathStepTable` + `GpuCellSearch` + `finishPathCells`.

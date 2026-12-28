@@ -3,22 +3,26 @@
 #include <chrono>
 #include <cstring>
 #include "../core/Hash.h"
-#include "../sim/Command.h"
+#include "engine/fledge/NetSecure.h"
 
 namespace nemi::net {
 
 namespace {
-constexpr uint8_t kSealedMagic[4] = {'A', 'I', 'V', 'T'};
-constexpr size_t kMaxPlayerId = 64;
+using Keys = std::array<uint8_t, fledge::net::kTicketKeys>;   // to the server, then to the client
+static_assert(kMacSize == 16);
 
-void putKey(ByteWriter& w, const Key& k) { w.buf.insert(w.buf.end(), k.begin(), k.end()); }
-bool getKey(ByteReader& r, Key& k) { for (auto& b : k) b = r.u8(); return r.ok(); }
+Keys joined(const TicketClaims& c) {
+    Keys both;
+    std::memcpy(both.data(), c.c2s.data(), 32);
+    std::memcpy(both.data() + 32, c.s2c.data(), 32);
+    return both;
+}
 
-Bytes publicHeader(uint64_t matchId, uint64_t expires, uint64_t compat) {
-    ByteWriter w;
-    w.buf.insert(w.buf.end(), kSealedMagic, kSealedMagic + 4);
-    w.u32(kTicketVersion); w.u64(matchId); w.u64(expires); w.u64(compat);
-    return w.buf;
+void take(TicketClaims& c, const fledge::net::Ticket& t, const Bytes& bytes) {
+    c.playerId.assign(bytes.begin() + t.player, bytes.begin() + t.player + t.playerSize);
+    c.slot = uint8_t(t.slot);
+    std::memcpy(c.c2s.data(), bytes.data() + t.keys, 32);
+    std::memcpy(c.s2c.data(), bytes.data() + t.keys + 32, 32);
 }
 } // namespace
 
@@ -30,17 +34,19 @@ uint64_t unixMs() {
 ClientTicket issueTicket(const Key& serverKey, TicketClaims claims, const std::string& serverAddress) {
     if (isZero(claims.c2s)) claims.c2s = randomKey();
     if (isZero(claims.s2c)) claims.s2c = randomKey();
-    if (claims.playerId.size() > kMaxPlayerId) claims.playerId.resize(kMaxPlayerId);
-    ByteWriter priv;
-    priv.str(claims.playerId); priv.u8(claims.slot); putKey(priv, claims.c2s); putKey(priv, claims.s2c);
+    if (claims.playerId.size() > 64) claims.playerId.resize(64);
+    std::array<uint8_t, fledge::net::kTicketSecret> secret;
+    Keys keys = joined(claims);
+    const size_t size = fledge::net::ticketSecret(claims.playerId, claims.slot, keys, secret);
     Nonce nonce;
     secureRandom(nonce.data(), nonce.size());
-    const Bytes head = publicHeader(claims.matchId, claims.expiresAtMs, claims.compatHash);
-    Bytes sealed = head;   // sealed = public header || nonce || cipher || mac
+    const auto head = fledge::net::ticketHead(claims.matchId, claims.expiresAtMs, claims.compatHash);
+    Bytes sealed(head.begin(), head.end());   // sealed = public header || nonce || cipher || mac
     sealed.insert(sealed.end(), nonce.begin(), nonce.end());
-    Bytes c = aeadSeal(serverKey, nonce, head.data(), head.size(), priv.buf.data(), priv.buf.size());
+    const Bytes c = aeadSeal(serverKey, nonce, head.data(), head.size(), secret.data(), size);
     sealed.insert(sealed.end(), c.begin(), c.end());
-    wipe(priv.buf.data(), priv.buf.size());
+    wipe(secret.data(), secret.size());
+    wipe(keys.data(), keys.size());
     ClientTicket t;
     t.server = serverAddress;
     t.claims = claims;
@@ -49,34 +55,30 @@ ClientTicket issueTicket(const Key& serverKey, TicketClaims claims, const std::s
 }
 
 std::optional<TicketClaims> openTicket(const Key& serverKey, const Bytes& sealed, uint64_t nowUnixMs) {
-    constexpr size_t kHead = 4 + 4 + 8 + 8 + 8;
-    if (sealed.size() < kHead + 24 + kMacSize || sealed.size() > 512) return std::nullopt;
-    if (std::memcmp(sealed.data(), kSealedMagic, 4) != 0) return std::nullopt;
-    ByteReader r(sealed.data() + 4, kHead - 4);
-    if (r.u32() != kTicketVersion) return std::nullopt;
-    TicketClaims c;
-    c.matchId = r.u64(); c.expiresAtMs = r.u64(); c.compatHash = r.u64();
-    if (!r.ok() || nowUnixMs >= c.expiresAtMs) return std::nullopt;
+    const auto open = fledge::net::ticketOpen(sealed, nowUnixMs);
+    if (!open.good) return std::nullopt;
+    constexpr size_t kHead = fledge::net::kTicketHead;
     Nonce nonce;
-    std::memcpy(nonce.data(), sealed.data() + kHead, 24);
+    std::memcpy(nonce.data(), sealed.data() + kHead, nonce.size());
     Bytes plain;
     if (!aeadOpen(serverKey, nonce, sealed.data(), kHead, sealed.data() + kHead + 24, sealed.size() - kHead - 24, plain)) return std::nullopt;
-    ByteReader p(plain.data(), plain.size());
-    c.playerId = p.str(); c.slot = p.u8();
-    const bool ok = getKey(p, c.c2s) && getKey(p, c.s2c) && p.atEnd() && !c.playerId.empty() && c.playerId.size() <= kMaxPlayerId && c.slot;
+    TicketClaims c;
+    c.matchId = open.match; c.expiresAtMs = open.expires; c.compatHash = open.build;
+    const auto secret = fledge::net::ticketReadSecret(plain);
+    if (secret.good) take(c, secret, plain);
     wipe(plain.data(), plain.size());
-    if (!ok) return std::nullopt;
+    if (!secret.good) return std::nullopt;
     return c;
 }
 
 std::string ClientTicket::encode() const {
-    ByteWriter w;
-    w.u32(kTicketVersion);
-    w.str(server); w.u64(claims.matchId); w.str(claims.playerId); w.u8(claims.slot); w.u64(claims.compatHash);
-    w.u64(claims.expiresAtMs); putKey(w, claims.c2s); putKey(w, claims.s2c);
-    w.u32(uint32_t(sealed.size())); w.buf.insert(w.buf.end(), sealed.begin(), sealed.end());
-    std::string s = "aivt1." + toHexString(w.buf.data(), w.buf.size());
-    wipe(w.buf.data(), w.buf.size());
+    fledge::net::Ticket numbers;
+    numbers.match = claims.matchId; numbers.expires = claims.expiresAtMs; numbers.build = claims.compatHash; numbers.slot = claims.slot;
+    Keys keys = joined(claims);
+    Bytes bytes = fledge::net::ticketPack(numbers, server, claims.playerId, keys, sealed);
+    wipe(keys.data(), keys.size());
+    std::string s = "aivt1." + toHexString(bytes.data(), bytes.size());
+    wipe(bytes.data(), bytes.size());
     return s;
 }
 
@@ -84,18 +86,16 @@ std::optional<ClientTicket> ClientTicket::decode(const std::string& text) {
     if (text.rfind("aivt1.", 0) != 0 || text.size() > 4096) return std::nullopt;
     Bytes b;
     if (!fromHexString(text.substr(6), b)) return std::nullopt;
-    ByteReader r(b.data(), b.size());
+    const auto parts = fledge::net::ticketUnpack(b);
     ClientTicket t;
-    if (r.u32() != kTicketVersion) return std::nullopt;
-    t.server = r.str(); t.claims.matchId = r.u64(); t.claims.playerId = r.str(); t.claims.slot = r.u8();
-    t.claims.compatHash = r.u64(); t.claims.expiresAtMs = r.u64();
-    getKey(r, t.claims.c2s); getKey(r, t.claims.s2c);
-    const uint32_t n = r.u32();
-    if (!r.ok() || n > 512) return std::nullopt;
-    for (uint32_t i = 0; i < n; ++i) t.sealed.push_back(r.u8());
-    const bool ok = r.ok() && r.atEnd() && t.server.size() <= 256;
+    if (parts.good) {
+        t.server.assign(b.begin() + parts.server, b.begin() + parts.server + parts.serverSize);
+        t.claims.matchId = parts.match; t.claims.compatHash = parts.build; t.claims.expiresAtMs = parts.expires;
+        take(t.claims, parts, b);
+        t.sealed.assign(b.begin() + parts.sealed, b.begin() + parts.sealed + parts.sealedSize);
+    }
     wipe(b.data(), b.size());
-    if (!ok) return std::nullopt;
+    if (!parts.good) return std::nullopt;
     return t;
 }
 

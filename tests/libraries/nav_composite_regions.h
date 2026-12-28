@@ -4,7 +4,8 @@
 #include <functional>
 #include <numeric>
 #include <variant>
-#include "engine/nav/CircleNavigation.h"
+#include "tests/libraries/nav_circle_graph.h"
+#include "engine/core/FixedMath.h"
 #include "engine/nav/CompositePlanner.h"
 #include "engine/nav/GridPathfinding.h"
 #include "engine/nav/NavMesh.h"
