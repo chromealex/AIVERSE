@@ -117,19 +117,6 @@ TEST(nemibuild_camera_permission_continuity) {
 }
 
 // Every folder exportSources copies (iOS / Android exports) must exist: copyTree fails on a missing one.
-// The Visual Studio path of buildWindows ships what the game runs with (exe, plugin runtime, notices, content), as the
-// MinGW path does, not the whole build/<Config> folder with every engine .lib and exes of earlier game names.
-TEST(nemibuild_windows_output_is_runtime_only) {
-    const std::string code = readText(std::filesystem::path(NEMI_SOURCE_DIR) / "tools" / "nemibuild" / "main.cpp");
-    const size_t from = code.find("void buildWindows("), to = code.find("void buildLinux(");
-    CHECK(from != std::string::npos && to != std::string::npos && from < to);
-    if (from == std::string::npos || to == std::string::npos || from >= to) return;
-    const std::string body = code.substr(from, to - from);
-    CHECK(countOf(body, "copyDir(dir, out / g.exe)") == 0);
-    CHECK(countOf(body, "copyPluginRuntime(o, \"windows\", out / g.exe)") == 2);
-    CHECK(countOf(body, "placeContent(o, out / g.exe / \"content\")") == 2);
-}
-
 TEST(nemibuild_export_sources_folders_exist) {
     namespace fs = std::filesystem;
     const fs::path engine = NEMI_SOURCE_DIR;
@@ -153,26 +140,7 @@ TEST(nemibuild_export_sources_folders_exist) {
     CHECK(fs::is_regular_file(engine / "tools/ecs/check_ecs.py"));
 }
 
-// The Visual Studio build of a game compiles in parallel: MultiToolTask with a global cl.exe cap, -j, and no
-// MSBuild worker nodes or idle PDB server left behind. Both the native Windows build and the exported build.bat.
-TEST(nemibuild_windows_build_is_parallel) {
-    const std::string code = readText(std::filesystem::path(NEMI_SOURCE_DIR) / "tools" / "nemibuild" / "main.cpp");
-    const size_t from = code.find("void buildWindows("), to = code.find("void buildLinux(");
-    CHECK(from != std::string::npos && to != std::string::npos && from < to);
-    if (from == std::string::npos || to == std::string::npos || from >= to) return;
-    const std::string body = code.substr(from, to - from);
-    auto count = [&](const std::string& s) {
-        size_t n = 0;
-        for (size_t p = body.find(s); p != std::string::npos; p = body.find(s, p + 1)) ++n;
-        return n;
-    };
-    CHECK(count("CMAKE_VS_GLOBALS=UseMultiToolTask=true;EnforceProcessCountAcrossBuilds=true") == 2);
-    CHECK(count("/p:CL_MPCount=") == 2);
-    CHECK(count("MSBUILDDISABLENODEREUSE") == 2);
-    CHECK(count("_MSPDBSRV_=-shutdowntime 30") == 1 && count("\"_MSPDBSRV_\", \"-shutdowntime 30\"") == 1);
-    CHECK(body.find("msvcCompileJobs(o)") != std::string::npos);
-    CHECK(body.find("-j %NUMBER_OF_PROCESSORS%") != std::string::npos);
-}
+// How the commands of each platform look and what goes into its folder: tests/fledge/build_platforms.cpp.
 
 // Android's resource merger refuses an XML comment containing "--" (Mac report 2026-12-13: --markup Debug APK failed
 // in :app:mergeDebugResources). The network security config nemibuild writes must stay valid XML.
