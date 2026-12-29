@@ -42,4 +42,11 @@ struct Shapes {
 // Lists for a call into Fledge, which reads them only.
 inline fl_arr_f32 row(const std::vector<float>& list) { return {const_cast<float*>(list.data()), int64_t(list.size())}; }
 inline fl_arr_int row(const std::vector<int32_t>& list) { return {const_cast<int32_t*>(list.data()), int64_t(list.size())}; }
+// Rows of four that stay after later calls.
+inline render::float4 four(const vec4& v) { return {v.x, v.y, v.z, v.w}; }
+inline std::vector<render::float4> fours(const fl_arr_vec4& rows) {
+    std::vector<render::float4> out;
+    for (int64_t i = 0; i < rows.len; ++i) out.push_back(four(rows.ptr[i]));
+    return out;
+}
 } // namespace nemi::demo

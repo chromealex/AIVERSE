@@ -1,6 +1,8 @@
 # CTests of the Fledge parts of this area: nemi_fledge_test(name [sources...]).
 nemi_fledge_test(actor_hands)
 nemi_fledge_test(actor_screen)
+nemi_fledge_test(city_load)
+nemi_fledge_test(match_report)
 nemi_fledge_test(client_files)
 target_link_libraries(nemi_fledge_client_files_tests PRIVATE nemi_engine nemi_pack)
 nemi_fledge_test(pad_cursor apps/client/ClientGamepad.cpp apps/client/ClientGamepadKeys.cpp
