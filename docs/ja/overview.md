@@ -421,7 +421,7 @@ docker build -f apps/server/Dockerfile -t nemi-server .             # server in 
 - **ソケット**：手に持つ武器、背中の荷物（運んでいる資源に応じて）、弾の発射点、エフェクトの位置（煙、炎、排気）。クリップのイベントと
   `GameView::events()/effects()` を音とパーティクルに使います。
 - **段階**：足場と建設段階、体力に応じた損傷版、出現時と死亡時のディゾルブ、選択時の輪郭線、建物を置くときの半透明のゴースト、ポートレート。
-- **形式**：さらに **FBX**（ufbx）と圧縮テクスチャ **KTX2**（ETC2/BC/ASTC、GPU 上でも圧縮のまま）。**Collada**、**3DS**、**PLY**、
+- **形式**：さらに **FBX**と圧縮テクスチャ **KTX2**（ETC2/BC/ASTC、GPU 上でも圧縮のまま）。**Collada**、**3DS**、**PLY**、
   **STL**。ボクセル **MagicaVoxel .vox** と **.vxl/.hva**（Tiberian Sun、Red Alert 2）。ユーザーが持つゲームのコピーからのクラシック RTS の
   モデル：**Warcraft III .mdx/.mdl**（+ BLP）、**Total Annihilation .3do**、**C&C Generals .w3d**（+ DDS）。assimp が読めるその他の形式
   （.blend、.lwo、.x、.ms3d、.md2/.md3、.smd、.b3d…）はユーティリティ **modelconv** が glTF に変換します。エディターは開くときと保存するときに

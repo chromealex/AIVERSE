@@ -182,7 +182,7 @@ fn _channel(f: gltf.File, clip: model_draft.Clip, target, sampler: json.Value) -
 fn clips(f: gltf.File) -> ! {
 	let all = json.items(f.doc["animations"])
 	for i in 0..len(all) {
-		let clip = model_draft.Clip { name: js.text(all[i]["name"], $"animation{i}"), length: 0.0, channels: [] }
+		let clip = model_draft.clip(js.text(all[i]["name"], $"animation{i}"), 0.0)
 		for c in json.items(all[i]["channels"]) { _channel(f, clip, c["target"], json.at(all[i]["samplers"], max(0, js.whole(c["sampler"], 0))))? }
 		if len(clip.channels)>0 { push(f.d.clips, clip) }
 	}

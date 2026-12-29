@@ -13,6 +13,7 @@ git checkout -q -- "${made[@]}"
 
 join() {
 	git fetch -q origin "$target"
+	mapfile -t made < <(git ls-files "*/fledge/generated/VERSION" --with-tree=FETCH_HEAD | xargs -n1 dirname | sort -u | while read -r d; do ! git cat-file -e "FETCH_HEAD:$d" 2>/dev/null || echo "$d"; done)   # a new library of this branch stays
 	if ! git merge -q --no-edit FETCH_HEAD; then
 		if [ -n "$(git diff --name-only --diff-filter=U -- . "${made[@]/#/:!}")" ]; then
 			git diff --name-only --diff-filter=U -- . "${made[@]/#/:!}"
@@ -35,7 +36,7 @@ python3 tools/fledge/generate.py | tail -1 | cut -c1-300
 	git diff --name-only --diff-filter=d FETCH_HEAD HEAD -- 'engine/fledge/*.cpp' 'engine/*/fledge/*.cpp' 'tests/fledge/*.cpp' | sort -u
 	ls engine/fledge/generated/nemi_fdg*.c
 } | xargs -P "$(nproc)" -I{} bash -c '
-	case {} in *.c) gcc -std=gnu11 -fsyntax-only -w {} ;; *) g++ -std=c++20 -fsyntax-only -w -I. -Iengine -isystem third_party -isystem third_party/box3d/include -Itests/fledge/android_shim "-DNEMI_TEST_CLASSES=\"\"" {} ;; esac' ||
+	case {} in *.c) gcc -std=gnu11 -fsyntax-only -w {} ;; *) g++ -std=c++20 -fsyntax-only -w -I. -Iengine -Ilibraries/include -isystem third_party -isystem third_party/box3d/include {} ;; esac' ||
 	{ echo "syntax: not pushed"; exit 1; }
 if [ -n "$GENERATED" ]; then
 	git add -A -- "${made[@]}"

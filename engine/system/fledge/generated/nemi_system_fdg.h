@@ -129,61 +129,6 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_int_int__void) == FL_ALIGNOF(void *));
 typedef struct { bool (*fn)(void *ctx, int32_t); void *ctx; } fl_fn_int__bool;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int__bool) == FL_ALIGNOF(void *));
 #endif
-#ifndef FL_TYPE_fl_fn_ptr_long__void
-#define FL_TYPE_fl_fn_ptr_long__void
-typedef struct { void (*fn)(void *ctx, void *, int64_t); void *ctx; } fl_fn_ptr_long__void;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_ptr_long__void) == FL_ALIGNOF(void *));
-#endif
-#ifndef FL_TYPE_fl_arr_f64
-#define FL_TYPE_fl_arr_f64
-typedef struct { double *ptr; int64_t len; } fl_arr_f64;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_f64) == FL_ALIGNOF(int64_t));
-#endif
-#ifndef FL_TYPE_fl_fn_ptr_int_long_long__void
-#define FL_TYPE_fl_fn_ptr_int_long_long__void
-typedef struct { void (*fn)(void *ctx, void *, int32_t, int64_t, int64_t); void *ctx; } fl_fn_ptr_int_long_long__void;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_ptr_int_long_long__void) == FL_ALIGNOF(void *));
-#endif
-#ifndef FL_TYPE_fl_fn_int__void
-#define FL_TYPE_fl_fn_int__void
-typedef struct { void (*fn)(void *ctx, int32_t); void *ctx; } fl_fn_int__void;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int__void) == FL_ALIGNOF(void *));
-#endif
-#ifndef FL_TYPE_fl_fn_str_str_int__void
-#define FL_TYPE_fl_fn_str_str_int__void
-typedef struct { void (*fn)(void *ctx, fl_str, fl_str, int32_t); void *ctx; } fl_fn_str_str_int__void;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_str_str_int__void) == FL_ALIGNOF(void *));
-#endif
-#ifndef FL_TYPE_fl_fn_ptr_ptr_int_int_int_int_int_long__void
-#define FL_TYPE_fl_fn_ptr_ptr_int_int_int_int_int_long__void
-typedef struct { void (*fn)(void *ctx, void *, void *, int32_t, int32_t, int32_t, int32_t, int32_t, int64_t); void *ctx; } fl_fn_ptr_ptr_int_int_int_int_int_long__void;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_ptr_ptr_int_int_int_int_int_long__void) == FL_ALIGNOF(void *));
-#endif
-#ifndef FL_TYPE_fl_fn_long_int_int_int_long__void
-#define FL_TYPE_fl_fn_long_int_int_int_long__void
-typedef struct { void (*fn)(void *ctx, int64_t, int32_t, int32_t, int32_t, int64_t); void *ctx; } fl_fn_long_int_int_int_long__void;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_long_int_int_int_long__void) == FL_ALIGNOF(void *));
-#endif
-#ifndef FL_TYPE_fl_fn_int_int__void
-#define FL_TYPE_fl_fn_int_int__void
-typedef struct { void (*fn)(void *ctx, int32_t, int32_t); void *ctx; } fl_fn_int_int__void;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_int__void) == FL_ALIGNOF(void *));
-#endif
-#ifndef FL_TYPE_fl_fn_f32_f32_f32_f32__void
-#define FL_TYPE_fl_fn_f32_f32_f32_f32__void
-typedef struct { void (*fn)(void *ctx, float, float, float, float); void *ctx; } fl_fn_f32_f32_f32_f32__void;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_f32_f32_f32_f32__void) == FL_ALIGNOF(void *));
-#endif
-#ifndef FL_TYPE_fl_fn_ptr_ptr_ptr_int_int_int_int_int__void
-#define FL_TYPE_fl_fn_ptr_ptr_ptr_int_int_int_int_int__void
-typedef struct { void (*fn)(void *ctx, void *, void *, void *, int32_t, int32_t, int32_t, int32_t, int32_t); void *ctx; } fl_fn_ptr_ptr_ptr_int_int_int_int_int__void;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_ptr_ptr_ptr_int_int_int_int_int__void) == FL_ALIGNOF(void *));
-#endif
-#ifndef FL_TYPE_fl_fn_ptr_int__bool
-#define FL_TYPE_fl_fn_ptr_int__bool
-typedef struct { bool (*fn)(void *ctx, void *, int32_t); void *ctx; } fl_fn_ptr_int__bool;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_ptr_int__bool) == FL_ALIGNOF(void *));
-#endif
 
 /* the library: nemi_system_fdg_init is optional (the first call does it); see spec/export.md */
 #define FLEDGE_NEMI_SYSTEM_FDG_ABI_VERSION 1u
@@ -311,60 +256,6 @@ void nemi_system_fdg_java_leave(int64_t vm);
 bool nemi_system_fdg_android_event(fl_arr_long row, fl_arr_f32 pad_rows, void *event, int64_t vm, float scale, fl_fn_int__bool known, fl_fn_int_f32_f32_f32_f32_long_int__void tell);
 void nemi_system_fdg_android_wishes(fl_fn_str__void give);
 void nemi_system_fdg_android_fast_cores(void);
-void nemi_system_fdg_android_say(int32_t kind, fl_str line);
-int32_t nemi_system_fdg_android_density(int64_t assets);
-float nemi_system_fdg_android_fit(int64_t window, bool weak, float factor, fl_arr_int size);
-bool nemi_system_fdg_android_fit_asked(void);
-void nemi_system_fdg_android_window_size(int64_t window, fl_arr_int size);
-bool nemi_system_fdg_gles_begin(fl_arr_long row, fl_fn_str__void gpu);
-bool nemi_system_fdg_gles_open(fl_arr_long row, int64_t window);
-void nemi_system_fdg_gles_size(fl_arr_long row, fl_arr_int size);
-void nemi_system_fdg_gles_show(fl_arr_long row);
-void nemi_system_fdg_gles_close(fl_arr_long row);
-void nemi_system_fdg_gles_end(fl_arr_long row);
-bool nemi_system_fdg_apk_open(fl_arr_long row, int64_t assets, fl_str path);
-bool nemi_system_fdg_apk_read(fl_arr_long row, int64_t from, void *to, int64_t bytes);
-void nemi_system_fdg_apk_close(fl_arr_long row);
-bool nemi_system_fdg_apk_whole(int64_t assets, fl_str path, fl_fn_ptr_long__void take);
-int32_t nemi_system_fdg_android_catch_prints(void);
-bool nemi_system_fdg_android_next_prints(int32_t from, fl_arr_u8 kept, fl_arr_int held);
-int32_t nemi_system_fdg_android_drain(int64_t queue, fl_fn_int__bool known);
-bool nemi_system_fdg_android_frame(fl_arr_f64 row, fl_arr_f32 wall, fl_arr_f32 cpu, double start, double ms, double window, int64_t most, fl_str backend);
-int32_t nemi_system_fdg_apple_close(fl_arr_long row);
-int32_t nemi_system_fdg_apple_reset(fl_arr_long row);
-bool nemi_system_fdg_apple_open_pictures(fl_arr_long row, bool hevc, bool full, void *sets, fl_arr_long sizes, int32_t prefix);
-bool nemi_system_fdg_apple_put(fl_arr_long row, void *data, int32_t size, bool alone, int64_t time, int64_t duration, fl_fn_ptr_ptr_ptr_int_int_int_int_int_int_long__void take);
-int32_t nemi_system_fdg_apple_finish(fl_arr_long row, fl_fn_ptr_ptr_ptr_int_int_int_int_int_int_long__void take);
-bool nemi_system_fdg_apple_start_pictures(fl_arr_long row, int32_t width, int32_t height, int32_t frames, int32_t per, int32_t kilobits, int32_t keys);
-bool nemi_system_fdg_apple_put_picture(fl_arr_long row, void *light, void *color, int32_t stride, int32_t color_stride, int64_t time);
-int32_t nemi_system_fdg_apple_waiting(fl_arr_long row);
-int32_t nemi_system_fdg_apple_end(fl_arr_long row);
-bool nemi_system_fdg_apple_results(fl_arr_long row, fl_fn_ptr_ptr_ptr_int_int_int_int_int_int_long__void take);
-bool nemi_system_fdg_apple_open_sound(fl_arr_long row, void *cookie, int32_t size, int32_t rate, int32_t channels, int32_t other_channels);
-bool nemi_system_fdg_apple_put_sound(fl_arr_long row, void *data, int32_t size, fl_fn_ptr_int__void take);
-int32_t nemi_system_fdg_apple_start_sound(fl_arr_long row, int32_t rate, int32_t channels);
-int32_t nemi_system_fdg_apple_encode_sound(fl_arr_long row, void *data, int32_t count, bool end, fl_fn_ptr_int_long_long__void take);
-bool nemi_system_fdg_apple_tls_client(fl_arr_long row, fl_str host, fl_str roots, bool verify, fl_arr_str protocols, fl_fn_str__void told);
-void nemi_system_fdg_apple_tls_step(fl_arr_long row, void *data, int32_t size, void *plain, int32_t plain_size, void *room, fl_fn_int__void take, fl_fn_str__void told, fl_fn_str__void chosen);
-void nemi_system_fdg_apple_tls_close(fl_arr_long row);
-void nemi_system_fdg_apple_cameras(bool computer, fl_fn_str_str_int__void found, fl_fn_int_int_int__void mode);
-/* the result lives until the call after next on this thread: copy it, or call nemi_system_fdg_keep() to keep it until nemi_system_fdg_thread_end() */
-fl_str nemi_system_fdg_apple_camera_start(fl_arr_long row, bool computer, fl_str id, int32_t width, int32_t height, int32_t fps, void *viewer);
-void nemi_system_fdg_apple_camera_stop(fl_arr_long row);
-void nemi_system_fdg_apple_camera_picture(fl_arr_long row, void *sample, fl_fn_ptr_ptr_int_int_int_int_int_long__void take);
-/* the result lives until the call after next on this thread: copy it, or call nemi_system_fdg_keep() to keep it until nemi_system_fdg_thread_end() */
-fl_str nemi_system_fdg_arcore_find(fl_arr_long row, int64_t vm, int64_t game);
-/* the result lives until the call after next on this thread: copy it, or call nemi_system_fdg_keep() to keep it until nemi_system_fdg_thread_end() */
-fl_str nemi_system_fdg_arcore_start(fl_arr_long row, fl_arr_long planes, fl_arr_long anchors, int64_t vm, int64_t game, bool horizontal, bool vertical, bool light, bool depth);
-void nemi_system_fdg_arcore_stop(fl_arr_long row, fl_arr_long planes, fl_arr_long anchors);
-void nemi_system_fdg_arcore_display(fl_arr_long row, int32_t turn, int32_t width, int32_t height);
-int32_t nemi_system_fdg_arcore_update(fl_arr_long row);
-void nemi_system_fdg_arcore_read(fl_arr_long row, fl_arr_long planes, fl_arr_long anchors, int32_t n, fl_arr_f32 numbers, fl_fn_int__void camera, fl_fn_long_int_int_int_long__void plane, fl_fn_int_int__void anchor, fl_fn_f32_f32_f32_f32__void light);
-int64_t nemi_system_fdg_arcore_add(fl_arr_long row, fl_arr_long planes, int64_t plane, fl_arr_f32 pose);
-void nemi_system_fdg_arcore_drop(fl_arr_long row, int64_t anchor);
-void nemi_system_fdg_arcore_picture(fl_arr_long row, fl_arr_f32 six, fl_fn_ptr_ptr_ptr_int_int_int_int_int__void take);
-void nemi_system_fdg_arcore_depth(fl_arr_long row, fl_arr_f32 six, fl_fn_ptr_int_int_int__void take);
-int32_t nemi_system_fdg_java_http(int64_t vm, fl_str address, fl_str method, fl_arr_str headers, void *body, int32_t size, int32_t connect, int32_t read, bool follow, bool alone, fl_fn_int__bool began, fl_fn_str_str__void header, fl_fn_ptr_int__bool took);
 
 #ifdef __cplusplus
 }

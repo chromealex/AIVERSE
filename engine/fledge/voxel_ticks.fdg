@@ -1,0 +1,155 @@
+// What blocks of a world do by themselves: fluids flow, sand falls, grass grows. A fluid carries how far it is from its source, 0 to 7, and 8 when it falls.
+// The world lies in the C++ (engine/toolkit/voxelticks/VoxelTicks.h): it answers for a block, changes one and tells what is next.
+use chances
+use random
+
+// Of each kind of block.
+const K_FLUID = 0
+const K_SPREAD = 1
+const K_WAIT = 2 // ticks of a fluid
+const K_ENDLESS = 3 // two sources make a third
+const K_FALLS = 4
+const K_SOLID = 5
+const K_GIVES_WAY = 6
+const K_GROWS = 7 // into this block
+const K_CHANCE = 8 // of 4096
+const K_OPACITY = 9
+const KIND = 10
+
+const _FALLING = 8
+const _LEVEL = 7
+const _WHOLE = 15
+const _DOWN = 2
+
+value struct Spot { x, y, z: int }
+
+struct Work {
+	kinds: [int]
+	meets: [int] // a fluid, one that it touches, what a source and what flowing fluid becomes
+	fall_wait: int
+	what: fn(int, int, int) -> int // the block at a place, <<8 with what it carries; -1 if nothing is there
+	set: fn(int, int, int, int, int) -> bool
+	later: fn(int, int, int, int) -> bool // comes back to a place after so many ticks
+}
+
+fn _of(w: Work, block, what: int) -> int = w.kinds[(block*KIND<len(w.kinds) ? block*KIND : 0)+what]
+
+fn _side(p: Spot, side: int) -> Spot {
+	let step = side%2==0 ? -1 : 1
+	return Spot { x: p.x+(side<2 ? step : 0), y: p.y+(side==2||side==3 ? step : 0), z: p.z+(side>3 ? step : 0) }
+}
+
+fn _what(w: Work, p: Spot) -> int = w.what(p.x, p.y, p.z)
+
+// A place and those beside it look again if they are of a kind that moves.
+fn notify(w: Work, p: Spot) {
+	_look(w, p)
+	for side in 0..6 { _look(w, _side(p, side)) }
+}
+
+fn _look(w: Work, p: Spot) {
+	let here = _what(w, p)
+	if here<0 { return }
+	let block = here>>8
+	let fluid = _of(w, block, K_FLUID)!=0
+	if fluid||_of(w, block, K_FALLS)!=0 { w.later(p.x, p.y, p.z, fluid ? _of(w, block, K_WAIT) : w.fall_wait) }
+}
+
+fn _set(w: Work, p: Spot, block, carried: int) -> bool {
+	if !w.set(p.x, p.y, p.z, block, carried) { return false }
+	notify(w, p)
+	return true
+}
+
+fn _is(w: Work, here, fluid: int) -> bool = here>=0&&_of(w, here>>8, K_FLUID)==fluid
+
+fn _open(w: Work, here, fluid: int) -> bool = here>=0&&_of(w, here>>8, K_GIVES_WAY)!=0&&_of(w, here>>8, K_FLUID)==0
+
+// The place p has its turn.
+fn turn(w: Work, p: Spot) {
+	let here = _what(w, p)
+	if here<0 { return }
+	if _of(w, here>>8, K_FLUID)!=0 { _flow(w, p, here>>8, here&255) } else if _of(w, here>>8, K_FALLS)!=0 {
+		let below = _side(p, _DOWN)
+		let under = _what(w, below)
+		if under<0||_of(w, under>>8, K_GIVES_WAY)==0 { return }
+		_set(w, p, 0, 0)
+		_set(w, below, here>>8, here&255)
+	}
+}
+
+// Lava next to water becomes stone.
+fn _meet(w: Work, p: Spot, fluid, carried: int) -> bool {
+	for i in 0..len(w.meets)/4 {
+		if w.meets[i*4]!=fluid { continue }
+		for side in 0..6 {
+			if side==_DOWN||!_is(w, _what(w, _side(p, side)), w.meets[i*4+1]) { continue }
+			let to = w.meets[i*4+(carried&_WHOLE==0 ? 2 : 3)]
+			if to!=0 { return _set(w, p, to, 0) }
+		}
+	}
+	return false
+}
+
+fn _flow(w: Work, p: Spot, block, was: int) {
+	let fluid = _of(w, block, K_FLUID)
+	let spread = _of(w, block, K_SPREAD)
+	var carried = was
+	if _meet(w, p, fluid, carried) { return }
+	let below = _side(p, _DOWN)
+	if carried&_WHOLE!=0 { // it lives from what is above or beside it
+		var want = -1
+		if _is(w, _what(w, _side(p, 3)), fluid) { want = _FALLING } else {
+			var best = 99
+			var sources = 0
+			for side in [0, 1, 4, 5] {
+				let n = _what(w, _side(p, side))
+				if !_is(w, n, fluid) { continue }
+				if n&_WHOLE==0 { sources++ }
+				best = min(best, n&_FALLING!=0 ? 0 : n&_LEVEL)
+			}
+			let under = _what(w, below)
+			let rests = under>=0&&(_of(w, under>>8, K_SOLID)!=0||_is(w, under, fluid)&&under&_WHOLE==0)
+			if _of(w, block, K_ENDLESS)!=0&&sources>=2&&rests { want = 0 } else if best+1<=spread { want = best+1 }
+		}
+		if want<0 {
+			_set(w, p, 0, 0)
+			return
+		}
+		if want!=carried {
+			_set(w, p, block, want)
+			carried = want
+		}
+	}
+	let under = _what(w, below)
+	if _open(w, under, fluid) {
+		_set(w, below, block, _FALLING)
+		return
+	}
+	if _is(w, under, fluid)&&under&_WHOLE!=0 { return } // it feeds what flows below
+	let next = (carried&_FALLING!=0 ? 0 : carried&_LEVEL)+1
+	if next>spread { return }
+	for side in [0, 1, 4, 5] {
+		let to = _side(p, side)
+		let n = _what(w, to)
+		if _open(w, n, fluid)||_is(w, n, fluid)&&n&_WHOLE!=0&&n&_FALLING==0&&n&_LEVEL>next { _set(w, to, block, next) }
+	}
+}
+
+// Things grow in a piece of 16 blocks each way that starts at x, y, z.
+fn grow(w: Work, x, y, z, times: int, state: [long]) {
+	let g = chances.stream(state)
+	for _ in 0..times {
+		let i = int(random.draw(g)%4096)
+		let roll = int(random.draw(g)%4096)
+		let p = Spot { x: x+(i&15), y: y+(i>>8), z: z+(i>>4&15) }
+		let here = _what(w, p)
+		if here<0 { continue }
+		let chance = _of(w, here>>8, K_CHANCE)
+		if chance==0||roll>=chance { continue }
+		let above = _what(w, _side(p, 3))
+		if above>=0&&_of(w, above>>8, K_OPACITY)>1 { continue } // it needs room
+		_set(w, p, _of(w, here>>8, K_GROWS), 0)
+	}
+	chances.keep(state, g)
+}
