@@ -11,6 +11,7 @@ The numbers of the passes, FBX, rays and draws by the card are in [render.md](re
 | `post_eye` | how the eye of a view gets used to the light |
 | `post_finish` | the picture that is shown, SMAA or FXAA, FSR 1, into the pass of the caller |
 | `post_lens` | the lens of close views: the distance that it follows, the blur behind, fewer samples under load |
+| `post_traced` | reflections with rays: how much the card can do in time, whether they run and why not, the rays, their noise, the last mix, what the rays did |
 | `post_report` | what became of each effect of the author, and why it was not drawn |
 | `post_compositor` | the `compositor` of a profile: reading it, its order, drawing it |
 
@@ -24,7 +25,7 @@ What waits is a row too, with the number of the card's work, or without one wher
 
 `Prisma::runCompositor` and `runSteps` give programs and pictures through calls, because `Prisma.cpp` still makes them.
 
-`PrismaDrawing` of `PrismaPasses.h` is the C++ side of `post_scene`, `post_eye`, `post_lens` and `post_finish`; `prismaTold` of `post_report`.
+`PrismaDrawing` of `PrismaPasses.h` is the C++ side of `post_scene`, `post_eye`, `post_lens`, `post_traced` and `post_finish`; `prismaTold` of `post_report`.
 
 Gone: `PrismaRenderGraph.h`, `PrismaGraphDispatch.h`, `PrismaGraphResourcePool.h`, `PrismaRhiExecutor.h`, `PrismaBloomGraph.h`. `PrismaGpuRetirement.h`
 stays for `Renderer3DMotion.h` and `PrismaScreenLighting.h` until these move.

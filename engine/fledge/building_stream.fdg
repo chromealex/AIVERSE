@@ -1,0 +1,113 @@
+// Which of many buildings are shown (engine/toolkit/BuildingStreamPolicy.h): the nearest ones, as far as the limits of models and uploads go.
+// CPU-ONLY: a choice made once for a frame, over at most 65536 boxes.
+
+const MOST = 65536
+
+fn sound(enter, exit: f64, places, models, uploads: u64) -> bool =
+	enter-enter==0.0&&exit-exit==0.0&&enter>=0.0&&exit>=enter&&exit<=4000000.0&&places<=u64(65536)&&models<=u64(4096)&&uploads<=u64(4096)
+
+value struct _Seen { far: f64, id: u64, at: int }
+
+fn _gap(low, high, x: f64) -> f64 {
+	var out = low-x
+	if out<x-high { out = x-high }
+	return out<0.0 ? 0.0 : out
+}
+
+// Squared, from an eye that stands `x`, `y`, `z` from the corner of the building; -1 for a box that is none.
+// `r`: width and depth, both corners of the box as built, then the eye.
+fn away(r: [f64], at, yaw: int) -> f64 {
+	let w = r[at]
+	let d = r[at+1]
+	if !(w-w==0.0&&d-d==0.0&&w>0.0&&d>0.0) { return -1.0 }
+	for n in 0..3 {
+		let low = r[at+2+n]
+		let high = r[at+5+n]
+		if !(low-low==0.0&&high-high==0.0&&low<=high) { return -1.0 }
+	}
+	let along = yaw==1||yaw==3 // the depth lies along x
+	var x0 = r[along ? at+4 : at+2]
+	var x1 = r[along ? at+7 : at+5]
+	var z0 = r[along ? at+2 : at+4]
+	var z1 = r[along ? at+5 : at+7]
+	if yaw==1||yaw==2 {
+		let whole = along ? d : w
+		let low = x0
+		x0 = whole-x1
+		x1 = whole-low
+	}
+	if yaw==2||yaw==3 {
+		let whole = along ? w : d
+		let low = z0
+		z0 = whole-z1
+		z1 = whole-low
+	}
+	let x = _gap(x0, x1, r[at+8])
+	let y = _gap(r[at+3], r[at+6], r[at+9])
+	let z = _gap(z0, z1, r[at+10])
+	let out = x*x+y*y+z*z
+	return out-out==0.0 ? out : -1.0
+}
+
+// How many are too far, how many must wait and how many models are new, then the places of those that are shown, nearest first.
+// `models`: equal numbers for equal models; `ready`: is it loaded. `turns`: the yaw, or -1 for a building that is not sound.
+fn plan(enter, exit: f64, places, uploads, kinds: int, ids: [u64], turns: [int], sizes: [f64], shown: [bool], models: [int], ready: fn(int) -> bool) -> [int]! {
+	let known: {u64: bool} = {}
+	let near: [_Seen] = []
+	var outside = 0
+	var most = 0
+	for i in 0..len(ids) {
+		let far = turns[i]<0||has(known, ids[i]) ? -1.0 : away(sizes, 11*i, turns[i])
+		if far<0.0 { fail("Invalid or duplicate building stream candidate") }
+		known[ids[i]] = true
+		let reach = shown[i] ? exit : enter
+		if far>reach*reach { outside += 1 } else { push(near, _Seen { far, id: ids[i], at: i }) }
+		most = max(most, models[i]+1)
+	}
+	sort_by(near, s => s.id)
+	sort_by(near, s => s.far)
+	let state = array(most, 0) // of a model: 1 chosen, 2 not loaded, 3 loaded
+	let out = [outside, 0, 0]
+	var chosen = 0
+	for s in near {
+		let m = models[s.at]
+		if len(out)-3>=places {
+			out[1] += 1
+			continue
+		}
+		if state[m]!=1 {
+			if chosen>=kinds {
+				out[1] += 1
+				continue
+			}
+			if state[m]==0 { state[m] = ready(m) ? 3 : 2 }
+			if state[m]==2 {
+				if out[2]>=uploads {
+					out[1] += 1
+					continue
+				}
+				out[2] += 1
+			}
+			state[m] = 1
+			chosen += 1
+		}
+		push(out, s.at)
+	}
+	return out
+}
+
+fn _row(x: f64) -> [f64] = [4.0, 6.0, 0.0, 0.0, 0.0, 4.0, 3.0, 6.0, x, 0.0, 0.0]
+
+test "the nearest buildings" {
+	let sizes: [f64] = []
+	for x in [30.0, 10.0, 500.0, 20.0] {
+		for v in _row(x) { push(sizes, v) }
+	}
+	let known: fn(int) -> bool = m => m==1
+	match plan(250.0, 300.0, 8, 1, 8, [5, 6, 7, 8], [0, 0, 0, 0], sizes, [false, false, false, false], [0, 1, 0, 2], known) {
+		ok(out) => { assert len(out)==5&&out[0]==1&&out[1]==1&&out[2]==1&&out[3]==1&&out[4]==3 }
+		err(e) => { assert false }
+	}
+	assert away(_row(10.0), 0, 0)==36.0&&away(_row(10.0), 0, 1)==16.0
+	assert sound(250.0, 300.0, u64(2048), u64(256), u64(4))&&!sound(5.0, 4.0, u64(1), u64(1), u64(1))
+}
