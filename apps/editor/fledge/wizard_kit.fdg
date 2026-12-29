@@ -253,8 +253,7 @@ fn types_of(rules: data.Node) -> [WizardType] {
 	return out
 }
 
-fn open(text: str) -> Game! {
-	let given = data.parse(text)?
+fn open(given: data.Node) -> Game {
 	let spec = data.member(given, "spec")
 	let texts: {str: {str: str}} = {}
 	let old = data.member(given, "texts")

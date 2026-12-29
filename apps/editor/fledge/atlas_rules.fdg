@@ -1,0 +1,350 @@
+// What of a game goes to texture atlases and how (docs/game-format.md "Texture atlases"), and the pixels of their pages.
+use game_data as data
+use game_rows as rows
+use globs
+
+let _KEYS = ["enable", "maxPage", "padding", "extrude", "trim", "pageSize", "pageFormat", "maxTextureSize", "mipLevels", "groups", "files"]
+let _RULES = [
+	"group", "atlasGroup", "noAtlas", "wrap", "kind", "rotate", "trim", "mips", "splitAlpha", "padding", "extrude", "mesh", "tight", "frames", "meshVertices"
+]
+
+struct Config { most_page, padding, extrude, most_texture, mip_levels: int, enabled, pow2, trim, png: bool }
+
+fn _bad(what: str) -> ! { fail("game.json atlas: "+what) }
+
+fn _is_number(o: rows.Object, name: str) -> bool = rows.kind_of(o.doc, rows.get(o, name))==data.NUMBER
+
+// Whole number, or `otherwise` when it is none.
+fn _int(o: rows.Object, name: str, otherwise: int) -> int = _is_number(o, name) ? _whole(o.doc, rows.get(o, name)) : otherwise
+
+fn _whole(d: rows.Doc, at: rows.At) -> int = int(max(-2147483648.0, min(2147483647.0, floor(rows.number(d, at)))))
+
+fn _yes(o: rows.Object, name: str, otherwise: bool) -> bool {
+	let at = rows.get(o, name)
+	return rows.kind_of(o.doc, at)==data.TRUTH ? rows.says(o.doc, at.row, "true") : otherwise
+}
+
+fn _text(o: rows.Object, name, otherwise: str) -> str {
+	let at = rows.get(o, name)
+	return rows.kind_of(o.doc, at)==data.TEXT ? rows.text_of(o.doc, at.row) : otherwise
+}
+
+fn _check_keys(o: rows.Object, known: [str], wrong: str) -> ! {
+	for name in o.names {
+		let key = rows.text_of(o.doc, name)
+		if !contains(known, key) { _bad(wrong+"unknown key '"+key+"'")? }
+	}
+}
+
+// The "atlas" of game.json, which is the whole document.
+fn config(d: rows.Doc, profile: str) -> Config! {
+	let low = profile=="web"||profile=="android"||contains(profile, "low")
+	let c = Config {
+		most_page: low ? 2048 : 4096, padding: 2, extrude: 1, most_texture: 0, mip_levels: 2, enabled: true, pow2: false, trim: true, png: false
+	}
+	let top = rows.At { row: 0 }
+	if rows.kind_of(d, top)==data.NOTHING { return c }
+	if rows.kind_of(d, top)!=data.OBJECT { _bad("must be an object")? }
+	let a = rows.object_of(d, top)
+	_check_keys(a, copy(_KEYS), "")?
+	c.enabled = _yes(a, "enable", true)
+	_page_size(c, a, profile)?
+	c.padding = _int(a, "padding", 2)
+	c.extrude = _int(a, "extrude", 1)
+	if c.padding<0||c.padding>64||c.extrude<0||c.extrude>32 { _bad("padding must be 0..64, extrude 0..32")? }
+	c.trim = _yes(a, "trim", true)
+	c.most_texture = _int(a, "maxTextureSize", 0)
+	c.mip_levels = _int(a, "mipLevels", 2)
+	if c.mip_levels<0||c.mip_levels>5 { _bad("mipLevels must be 0..5")? }
+	let format = _text(a, "pageFormat", "rtex")
+	if format!="rtex"&&format!="png" { _bad("pageFormat must be \"rtex\" or \"png\"")? }
+	c.png = format=="png"
+	_check_rules(a, "groups", "groups must be an object")?
+	_check_rules(a, "files", "files must be an object of \"<glob>\": { ... }")?
+	return c
+}
+
+fn _page_size(c: Config, a: rows.Object, profile: str) -> ! {
+	let at = rows.get(a, "maxPage")
+	match rows.kind_of(a.doc, at) {
+		data.NUMBER => { c.most_page = _whole(a.doc, at) }
+		data.OBJECT => {
+			let sizes = rows.object_of(a.doc, at)
+			if rows.get(sizes, profile).row>=0 {
+				c.most_page = _int(sizes, profile, 0)
+			} else if rows.get(sizes, "default").row>=0 {
+				c.most_page = _int(sizes, "default", 0)
+			}
+		}
+		data.NOTHING => c.pow2 = false
+		_ => _bad("maxPage must be a number or {\"<profile>\": size, \"default\": size}")?
+	}
+	let size = _text(a, "pageSize", "mul4")
+	if size!="pow2"&&size!="mul4" { _bad("pageSize must be \"pow2\" or \"mul4\"")? }
+	c.pow2 = size=="pow2"
+	let n = c.most_page
+	if n<64||n>16384||(c.pow2 ? n&n-1 : n%4)!=0 { _bad($"maxPage {n} must be 64..16384 and a {c.pow2 ? "power of two" : "multiple of 4"}")? }
+}
+
+fn _check_rules(a: rows.Object, name, wrong: str) -> ! {
+	let at = rows.get(a, name)
+	if at.row<0 { return }
+	if rows.kind_of(a.doc, at)!=data.OBJECT { _bad(wrong)? }
+	let all = rows.object_of(a.doc, at)
+	for i in 0..len(all.names) {
+		let what = name+"['"+rows.text_of(a.doc, all.names[i])+"']"
+		if rows.kind_of(a.doc, all.values[i])!=data.OBJECT { _bad(what+" must be an object")? }
+		_check_keys(rows.object_of(a.doc, all.values[i]), copy(_RULES), what+": ")?
+	}
+}
+
+// ---- what a picture is
+
+// How a picture is drawn into an atlas; `group` "": not at all.
+struct Props {
+	group, kind: str
+	no_atlas, repeat, rotate, mips, trim, split_alpha, mesh, tight, frames: bool
+	padding, extrude, corners: int
+}
+
+// The rules of a game: patterns of "files" in their order and what is said for groups.
+struct Rules { patterns: [str], files: [rows.Object], groups: rows.Object }
+
+// `d`: a list of "groups" and "files".
+fn rules(d: rows.Doc) -> Rules {
+	let both = rows.list_of(d, rows.At { row: 0 })
+	let files = rows.object_of(d, both[1])
+	return Rules {
+		patterns: map(files.names, n => rows.text_of(d, n)), files: map(files.values, v => rows.object_of(d, v)), groups: rows.object_of(d, both[0])
+	}
+}
+
+// Folders of pictures -> group. All else, such as textures of models or of ground that repeats, stays as it is unless a rule names a group.
+fn _group_of(path: str) -> str {
+	let p = starts_with(path, "engine/") ? path[7..] : path
+	let slash = find(p, "/")
+	if slash<0 { return "" }
+	return match lower(p[0..slash]) {
+		"ui"|"icons"|"portraits"|"cursors"|"hud" => "ui"
+		"sprites"|"units"|"buildings"|"structures"|"characters" => "units"
+		"tiles"|"tilesets"|"terrain" => "tiles"
+		"effects"|"fx"|"vfx"|"particles" => "effects"
+		_ => ""
+	}
+}
+
+fn _stem(path: str) -> str {
+	let parts = split(path, "/")
+	let name = parts[len(parts)-1]
+	var end = len(name)
+	for i in 0..len(name) { if name[i]=='.' { end = i } }
+	return lower(name[0..end])
+}
+
+fn _ends(s: str, ends: [str]) -> bool = any(ends, e => ends_with(s, e))
+
+fn _apply(p: Props, o: rows.Object) {
+	for i in 0..len(o.names) {
+		let key = rows.text_of(o.doc, o.names[i])
+		let at = o.values[i]
+		let yes = rows.kind_of(o.doc, at)==data.TRUTH&&rows.says(o.doc, at.row, "true")
+		let said = rows.kind_of(o.doc, at)==data.TEXT ? rows.text_of(o.doc, at.row) : ""
+		let n = rows.kind_of(o.doc, at)==data.NUMBER ? _whole(o.doc, at) : 0
+		match key {
+			"noAtlas" => p.no_atlas = yes
+			"wrap" => p.repeat = said=="repeat"
+			"kind" => p.kind = said
+			"rotate" => p.rotate = yes
+			"trim" => p.trim = yes
+			"mips" => p.mips = yes
+			"splitAlpha" => p.split_alpha = yes
+			"padding" => p.padding = n
+			"extrude" => p.extrude = n
+			"mesh" => p.mesh = yes
+			"tight" => p.tight = yes
+			"frames" => p.frames = yes
+			"meshVertices" => p.corners = n
+			_ => continue
+		}
+	}
+}
+
+// `grid`: the game uses the picture as a sheet of frames, by places in the whole of it.
+fn props_of(all: Rules, path: str, trim, grid: bool) -> Props {
+	let p = Props {
+		group: _group_of(path), kind: "color", no_atlas: false, repeat: false, rotate: false, mips: false, trim: true, split_alpha: false
+		mesh: false, tight: false, frames: false, padding: -1, extrude: -1, corners: 8
+	}
+	let fits: [int] = []
+	for i in 0..len(all.patterns) {
+		if !globs.matches(all.patterns[i], path) { continue }
+		push(fits, i)
+		for key in ["group", "atlasGroup"] { if rows.get(all.files[i], key).row>=0 { p.group = _text(all.files[i], key, "") } }
+	}
+	if p.group=="" { return p }
+	p.trim = trim&&p.group!="tiles" // sets of tiles keep their grid
+	p.split_alpha = p.group=="tiles" // solid ground is drawn without blending
+	let stem = _stem(path)
+	if _ends(stem, ["_n", "_nrm", "_normal", "_normals"])||contains(path, "/normals/") {
+		p.kind = "normal"
+	} else if ends_with(stem, "_mask") {
+		p.kind = "mask"
+	}
+	p.repeat = _ends(stem, ["_repeat", "_tiling", "_wrap"])
+	_apply(p, rows.below(all.groups, p.group))
+	for i in fits { _apply(p, all.files[i]) }
+	if p.tight { p.mesh = true }
+	if p.kind!="color" { // their alpha is data, it does not say what can be seen
+		p.trim = false
+		p.mesh = false
+		p.tight = false
+	}
+	if grid&&!p.frames {
+		p.trim = false
+		p.rotate = false
+		p.mesh = false
+		p.tight = false
+	}
+	return p
+}
+
+// ---- sheets of frames
+
+struct Sheet { path: str, wide, tall: int }
+
+// Every "sheet": "<path>" of a document with the "frame": [w, h] next to it; 0, 0: the whole picture is one frame.
+fn sheets(d: rows.Doc) -> [Sheet] {
+	let out: [Sheet] = []
+	_find_sheets(d, rows.At { row: 0 }, out)
+	return out
+}
+
+fn _find_sheets(d: rows.Doc, at: rows.At, out: [Sheet]) {
+	let kind = rows.kind_of(d, at)
+	if kind!=data.OBJECT&&kind!=data.LIST { return }
+	var row = at.row+1
+	for _ in 0..d.rows[at.row].count {
+		let named = kind==data.OBJECT
+		let value = rows.At { row: named ? row+1 : row }
+		if named&&rows.kind_of(d, value)==data.TEXT&&rows.says(d, row, "sheet") {
+			let s = Sheet { path: _plain_path(rows.text_of(d, value.row)), wide: 0, tall: 0 }
+			let frame = rows.list_of(d, rows.value_of(d, at, "frame"))
+			if len(frame)>0&&rows.kind_of(d, frame[0])==data.NUMBER {
+				s.wide = _whole(d, frame[0])
+				s.tall = len(frame)>1&&rows.kind_of(d, frame[1])==data.NUMBER ? _whole(d, frame[1]) : s.wide
+			}
+			push(out, s)
+		} else {
+			_find_sheets(d, value, out)
+		}
+		row = rows.after(d, value.row)
+	}
+}
+
+fn _plain_path(path: str) -> str = join(filter(split(replace(path, "\\", "/"), "/"), p => p!=""&&p!="."), "/")
+
+// ---- pixels, 0xAABBGGRR
+
+// x, y, w, h of what can be seen of a picture, one pixel when nothing can; then 1 if all of that is solid.
+fn seen(px: [u32], w, h: int, trim: bool) -> [int] {
+	var x0 = trim ? w : 0
+	var x1 = trim ? 0 : w // the end
+	var y0 = trim ? h : 0
+	var y1 = trim ? 0 : h
+	if trim {
+		for y in 0..h {
+			let row = y*w
+			var x = 0
+			while x<w&&px[row+x]>>24==0 { x++ }
+			if x==w { continue }
+			y0 = min(y0, y)
+			y1 = y+1
+			x0 = min(x0, x)
+			x = w
+			while x>x1&&px[row+x-1]>>24==0 { x-- }
+			x1 = max(x1, x)
+		}
+		if y1==0 { return [0, 0, 1, 1, w*h>0&&px[0]>>24==255 ? 1 : 0] }
+	}
+	return [x0, y0, x1-x0, y1-y0, _is_solid(px, w, x0, y0, x1, y1) ? 1 : 0]
+}
+
+fn _is_solid(px: [u32], w, x0, y0, x1, y1: int) -> bool {
+	for y in y0..y1 {
+		for x in x0..x1 { if px[y*w+x]>>24!=255 { return false } }
+	}
+	return true
+}
+
+// A picture at x, y of a page, turned clockwise when asked, with its border drawn `more` pixels outwards.
+fn draw(page: [u32], wide: int, px: [u32], w, h, x, y: int, turned: bool, more: int) {
+	let across = turned ? h : w
+	let down = turned ? w : h
+	for r in -more..down+more {
+		let from = min(max(r, 0), down-1)
+		let to = (y+r)*wide+x
+		if turned {
+			for i in 0..across { page[to+i] = px[(h-1-i)*w+from] }
+		} else {
+			for i in 0..across { page[to+i] = px[from*w+i] }
+		}
+		for i in 1..more+1 {
+			page[to-i] = page[to]
+			page[to+across-1+i] = page[to+across-1]
+		}
+	}
+}
+
+// Only the pixels of a shape: `shape` has its first row, then the first and the last column of each, on the page.
+fn draw_shape(page: [u32], wide: int, px: [u32], w, h, x, y: int, turned: bool, shape: [int]) {
+	for r in 0..(len(shape)-1)/2 {
+		let down = shape[0]+r
+		for i in shape[1+2*r]..shape[2+2*r] {
+			let from_x = min(max(turned ? down : i, 0), w-1)
+			let from_y = min(max(turned ? h-1-i : down, 0), h-1)
+			page[(y+down)*wide+x+i] = px[from_y*w+from_x]
+		}
+	}
+}
+
+// ---- names
+
+fn page_name(group: str) -> str {
+	let out = data.bytes_of(group)
+	for i in 0..len(out) {
+		let c = int(out[i])
+		if c=='|' {
+			out[i] = '-'
+		} else if !(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='-'||c=='_') {
+			out[i] = '_'
+		}
+	}
+	return str(out)
+}
+
+// Pictures share pages with those of the same key.
+fn group_key(p: Props, solid: bool) -> str {
+	let alpha = p.split_alpha ? solid ? "|opaque" : "|alpha" : ""
+	return p.group+(p.kind=="color" ? "" : "|"+p.kind)+alpha+(p.mips ? "|mips" : "")+(p.tight ? "|tight" : "")
+}
+
+test "rules of a game" {
+	let text = "[{\"ui\":{\"padding\":4}},{\"ui/*.png\":{\"rotate\":true},\"models/*\":{\"group\":\"m\"}}]"
+	if let d = rows.open(data.bytes_of(text)) {
+		let all = rules(d)
+		let p = props_of(all, "ui/Sword_n.png", true, false)
+		assert p.group=="ui"&&p.kind=="normal"&&p.rotate&&!p.trim&&p.padding==4
+		assert props_of(all, "models/a.png", true, false).group=="m"&&props_of(all, "a.png", true, false).group==""
+		assert group_key(props_of(all, "terrain/a_mask.png", true, false), true)=="tiles|mask|opaque"
+	} else {
+		assert false
+	}
+}
+
+test "pixels" {
+	let s = seen([0, 0xff000001, 0, 0, 0xff000002, 0], 3, 2, true)
+	assert s[0]==1&&s[1]==0&&s[2]==1&&s[3]==2&&s[4]==1
+	let page: [u32] = array(25, 0)
+	draw(page, 5, [1, 2, 3, 4, 5, 6], 3, 2, 1, 1, true, 1)
+	assert page[6]==4&&page[7]==1&&page[16]==6&&page[24]==0&&page[0]==4&&page[13]==2&&page[8]==1
+}
