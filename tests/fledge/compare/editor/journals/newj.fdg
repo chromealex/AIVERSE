@@ -1,0 +1,68 @@
+use fs
+use game_data as data
+use process
+use project_history as history
+use project_journal as journal
+fn _edits(a: data.Node) -> [history.FileEdit] = map(a.items, x => history.FileEdit { path: x.items[0].text, before: x.items[1].text, after: x.items[2].text, is_new: x.items[3].text=="true" })
+fn _nothing() -> ! {}
+fn _hold() -> journal.Disk = journal.Disk { lock: p => _nothing(), unlock: p => _none(), set_mode: (p, m) => _mode(p, m) }
+fn _mode(p: str, m: int) -> ! { let _ = process.run("chmod", [_octal(m), p])? }
+fn _none() {}
+fn _octal(x: int) -> str = x<8 ? str(x) : _octal(x/8)+str(x%8)
+fn _said(x: bool) -> str = x ? "1" : "0"
+fn _do(root: str, o: data.Node, kept: [journal.Journal]) -> str! {
+	let k = o.items[0].text
+	if k=="open" {
+		delete_all(kept)
+		push(kept, journal.open(root, _hold())?)
+		return "ok"
+	}
+	if k=="close" { delete_all(kept); return "ok" }
+	if k=="apply" { journal.apply(root, _edits(o.items[1]), _hold())?; return "ok" }
+	if k=="recover_all" { return _said(journal.recover_all(root, _hold())?) }
+	if k=="write"||k=="rm"||k=="chmod"||k=="link" {
+		let p = root+"/"+o.items[1].text
+		if k=="write" { if let _ = fs.write(p, o.items[2].text) {} }
+		if k=="rm" { if let _ = fs.remove(p) {} }
+		if k=="chmod" { if let _ = process.run("chmod", [_octal(int(o.items[2].text)), p]) {} }
+		if k=="link" { if let _ = fs.remove(p) {}
+			if let _ = process.run("ln", ["-s", o.items[2].text, p]) {} }
+		return "ok"
+	}
+	if len(kept)==0 { return "-" }
+	let j = kept[0]
+	if k=="begin" { return _said(journal.begin(j, _edits(o.items[1]))?) }
+	if k=="publish" { journal.publish(j, int(o.items[1].text))? }
+	if k=="commit" { journal.commit(j)? }
+	if k=="recover" { return _said(journal.recover(j)?) }
+	return "ok"
+}
+fn delete_all(k: [journal.Journal]) { while len(k)>0 { pop(k) } }
+fn _walk(root, at: str, out: [str]) {
+	for name in fs.list(root+"/"+at)??[] {
+		let p = at=="" ? name : at+"/"+name
+		if ends_with(p, ".lock") { continue }
+		if fs.is_link(root+"/"+p) { push(out, p+" link") } else if fs.is_dir(root+"/"+p) { _walk(root, p, out) } else {
+			let i = fs.info(root+"/"+p)??fs.Info { size: 0, modified: 0.0, is_dir: false, is_file: true, mode: 0 }
+			let b = fs.read(root+"/"+p, 0, i.size)??"?"
+			push(out, p+" "+(contains(p, "document-journal/") ? "" : _octal(i.mode))+" "+journal.digest(b)[0..8])
+		}
+	}
+}
+fn main() {
+	var n = 0
+	for l in split(read_file(args()[0]), "\n") {
+		if l=="" { continue }
+		let root = args()[1]+"/"+str(n)+"/p"
+		print($"== {n}")
+		n++
+		let kept: [journal.Journal] = []
+		for o in data.member(data.parse(l)?, "ops").items {
+			if let a = _do(root, o, kept) { print(o.items[0].text+" "+a) } else e { print(o.items[0].text+" ! "+e) }
+			let t: [str] = []
+			_walk(root, "", t)
+			sort(t)
+			for x in t { print("  "+x) }
+		}
+	}
+}

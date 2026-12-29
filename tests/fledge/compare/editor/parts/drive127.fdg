@@ -1,0 +1,142 @@
+use digests
+use document_paths as paths
+use fs
+use game_data as data
+use open_project
+use project_history as history
+
+fn _hex(x: str) -> str = str(digests.hex(digests.sha256(data.bytes_of(x)), false))
+
+fn _read(path: str) -> str! {
+	let info = fs.info(path)?
+	return fs.read(path, 0, info.size)?
+}
+
+fn _put(path, text: str) -> ! {
+	if !fs.exists(fs.dir(path)) { fs.make_dir(fs.dir(path))? }
+	fs.write(path, text)?
+}
+
+fn _publish(dir: str, edits: [history.FileEdit]) -> ! {
+	for e in edits {
+		if e.is_new ? fs.exists(dir+"/"+e.path) : _read(dir+"/"+e.path)??"-"!=e.before { fail("changed "+e.path) }
+	}
+	for e in edits { if e.is_new||e.before!=e.after { _put(dir+"/"+e.path, e.after)? } }
+}
+
+fn _begin(dir: str, expected: [str], first: str) -> str! {
+	let path = dir+"/"+history.CHECKPOINT
+	if fs.exists(path)!=(len(expected)>0) { fail("Project history changed in another editor; reopen the project") }
+	if len(expected)==0 {
+		_put(path, first)?
+		return first
+	}
+	let now = _read(path)?
+	if now!=expected[0] { fail("Project history changed in another editor; reopen the project") }
+	return now
+}
+
+fn _check(rules: data.Node) -> ! {
+	let x = data.member(rules, "encounters")
+	if x.kind!=data.OBJECT&&x.kind!=data.NOTHING { fail("encounters: expected an object") }
+}
+
+fn _of(x: str) -> str = x=="" ? "-" : x
+
+fn _sha(path: str) -> str = _hex(_read(path)??"-")[0..12]
+
+fn _show(p: open_project.Project) {
+	let s = open_project.status(p)
+	let version = data.text_in(s, "version", "")
+	let bare = data.without(data.without(data.without(s, "version"), "persistenceWarning"), "bytes")
+	var at = len(version)-1
+	while version[at]!=':' { at-- }
+	var line = data.write(bare)+" "+version[at..]+$" w{p.warning=="" ? 0 : 1}|"
+	for f in p.files { line += f+":"+_sha(p.dir+"/"+f)+" " }
+	print(line+"g:"+_sha(p.dir+"/game.json")+" h:"+_sha(p.dir+"/"+history.CHECKPOINT)+" n:"+_sha(p.dir+"/maps/zznew.json"))
+	print(_hex(data.write(p.manifest))+" "+_hex(data.write(p.rules)))
+}
+
+fn _said(x: bool, e: str) -> str = (x ? "1 " : "0 ")+e
+
+fn _done(f: fn() -> !) -> str { if let _ = f() { return "1 " } else e { return "0 "+e } }
+
+struct Held { p: open_project.Project }
+
+fn _do(h: Held, a: data.Node, old: str) -> str {
+	let p = h.p
+	let w = a.items[0].text
+	let one = len(a.items)>1 ? a.items[1].text : ""
+	if w=="rules" { p.rules = paths.with_value(p.rules, paths.steps(one), a.items[2])??p.rules }
+	if w=="game" { p.manifest = paths.with_value(p.manifest, paths.steps(one), a.items[2])??p.manifest }
+	if w=="norules" { p.rules = data.without(p.rules, one) }
+	if w=="nogame" { p.manifest = data.without(p.manifest, one) }
+	if w=="save" { return _done(() => open_project.save_rules(p, one, [])) }
+	if w=="savenew" { return _done(() => open_project.save_rules(p, one, [history.FileEdit { path: "maps/zznew.json", before: "", after: a.items[2].text, is_new: true }])) }
+	if w=="savegame" { return _done(() => open_project.save_manifest(p, one)) }
+	if w=="undo" { return _done(() => open_project.step(p, false, open_project.version(p))) }
+	if w=="redo" { return _done(() => open_project.step(p, true, open_project.version(p))) }
+	if w=="stale" { return _done(() => open_project.step(p, false, old)) }
+	if w=="reload" { return _said(open_project.reload(p), "") }
+	if w=="dirty" { p.rules_dirty = true }
+	if w=="dirtygame" { p.manifest_dirty = true }
+	if w=="hurt" {
+		let at = p.dir+"/"+history.CHECKPOINT
+		let t = _read(at)??""
+		if len(t)>1 {
+			let i = int(long(len(t))*int(a.items[1].text)/10000)
+			let _ = _put(at, t[0..i]+a.items[2].text+t[i+1..])
+		}
+	}
+	if w=="staged" {
+		if let es = open_project.staged_save(p) {
+			var all = ""
+			for e in es {
+				let _ = _put(p.dir+"/"+e.path, e.after)
+				all += _hex(e.before)+_hex(e.after)
+			}
+			return "1 "+_hex(all)
+		} else e { return "0 "+e }
+	}
+	if w=="open" { if let q = open_project.opened(p.dir, p.host) { h.p = q } else e { return "0 "+e } }
+	if w=="touch" { let _ = fs.append(p.dir+"/"+one, "\n") }
+	if w=="rmnew" { let _ = fs.remove(p.dir+"/maps/zznew.json") }
+	return "1 "
+}
+
+let _epochs = [0]
+
+fn _host(dir: str) -> open_project.ProjectHost {
+	return open_project.ProjectHost {
+		read: _read, publish: _publish, begin_history: _begin, check: _check, check_actor: _ => _none(), epoch: () => _epoch()
+	}
+}
+
+fn _none() -> ! {}
+
+fn _epoch() -> str {
+	_epochs[0] += 1
+	return "e"+str(_epochs[0])
+}
+
+fn main() {
+	var n = 0
+	for line in split(read_file(args()[0]), "\n") {
+		if line=="" { continue }
+		let c = data.parse(line)??data.nothing()
+		print("== "+str(n))
+		n++
+		let dir = data.text_in(c, "dir", "")+args()[1]
+		if let p = open_project.opened(dir, _host(dir)) {
+			_show(p)
+			let h = Held { p }
+			var old = open_project.version(p)
+			for a in data.member(c, "steps").items {
+				let said = _do(h, a, old)
+				old = open_project.version(h.p)
+				print(a.items[0].text+" "+said)
+				_show(h.p)
+			}
+		} else e { print("! "+e) }
+	}
+}
