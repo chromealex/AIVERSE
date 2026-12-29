@@ -129,6 +129,12 @@ Vegetation, C++ / Fledge, gcc -O2, ms: 4,000 patches of grass 274 / 265; 400 roc
 `sea_floor.fdg` (the bed around the eye) and `sea_look.fdg` (what the shaders are told): `prepare` of 2,120 frames, C++ / Fledge, gcc, 7.8 / 7.4 s with a
 ground that costs most of it.
 
+`strata_cull.fdg`, `strata_mask.fdg` and `strata_scene_tree.fdg` choose clusters of STRATA on the device, make the mask that skips instances, and keep the
+trees for it from frame to frame (`engine/render/StrataGpuCulling.cpp` has the rows and kernels; `StrataSpatialSnapshotGpu.h` and `StrataSpatialBatchMask.h`
+only know whose scene it is). 1.8 million random operations in 1,500 runs with refused uploads, dispatches and buffers: every buffer, upload, kernel, number
+and receipt as with the C++. One difference: the kernels of a mask are made once for all three storages, not once for each. The parity tests on Vulkan
+(lavapipe) pass; Metal is not run.
+
 ## Slower than the C++ was
 
 To speed up when all has moved. Times are C++ / Fledge.
@@ -142,3 +148,4 @@ To speed up when all has moved. Times are C++ / Fledge.
 - Boxes, 65,536 at once: which are seen 0.16 / 1.8 ms (the C++ had AVX2 by hand), asked one by one 0.8 / 3.8 ms, a tree in the order of the curve 1.1 / 11.4 ms, 94 boxes of it
   mended 0.02 / 0.17 ms, small nodes made 1.9 / 4.4 ms and asked 0.75 / 1.6 ms.
 - Editing together: a document crosses as text and is read again after each change of it.
+- STRATA: one choice of clusters with all calls of a test device 13 / 16 us (gcc -O1 on both sides, with the cost of the test itself).

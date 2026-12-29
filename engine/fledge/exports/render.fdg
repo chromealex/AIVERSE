@@ -5,6 +5,8 @@ use ao_covers
 use ao_ranges
 use batch_choice
 use body_shapes
+use box_tests
+use box_trees
 use camera_blocks
 use camera_boom
 use camera_ground
@@ -89,6 +91,7 @@ use model_draft
 use model_files
 use model_given
 use model_rows
+use morton_routes
 use motion_capture
 use moved_vertices
 use moving_lamps
@@ -159,8 +162,11 @@ use sprite_draw
 use stage_times
 use strata
 use strata_cook
+use strata_cull
+use strata_mask
 use strata_pages
 use strata_room
+use strata_scene_tree
 use strata_seams
 use strata_tree
 use subsurface
@@ -4577,6 +4583,145 @@ fn _heat_field(c: heat.Config, laws: [heat.Law], matter: [u8], energy, air: [int
 }
 
 @export(nemi_fdg_ground_seam_good) fn ground_seam_good(x_high, z_high, x_low, z_low, height: f32) -> bool { return ground_triangle.seam_good(x_high, z_high, x_low, z_low, height) }
+
+// Choosing clusters of STRATA on the device: engine/render/StrataGpuCulling.h, StrataSpatialSnapshot*.h, StrataSpatialBatchMask.h. The caller keeps the rows.
+fn _culling(door: ptr, kernels: [u32], slots: [strata_cull.CullSlot], kept: [u32], frames: [long], used: [int], histories: [strata_cull.CullHistory], history_frames: [long], history_buffers: [int], counts: [long]) -> strata_cull.Cull {
+	return strata_cull.Cull { g: gpu.Gpu { door }, kernels, slots, kept, frames, used, histories, history_frames, history_buffers, counts }
+}
+
+// `kernels`: 9 of the tree, 2 to search, 2 to mark, 6 to mend; or none.
+fn _masks(kernels: [u32], leases: [strata_mask.MaskLease], buffers: [int], domains: [f32]) -> strata_mask.Masks {
+	if len(kernels)<19 { return strata_mask.Masks { trees: [], search: [], mark: [], mends: [], leases, buffers, domains } }
+	return strata_mask.Masks { trees: kernels[0..9], search: kernels[9..11], mark: kernels[11..13], mends: kernels[13..19], leases, buffers, domains }
+}
+
+@export(nemi_fdg_cull_choose) fn cull_choose(door: ptr, kernels: [u32], slots: [strata_cull.CullSlot], kept: [u32], frames: [long], used: [int], histories: [strata_cull.CullHistory], history_frames: [long], history_buffers: [int], counts: [long],
+	mask_kernels: [u32], leases: [strata_mask.MaskLease], mask_buffers: [int], domains: [f32],
+	kind: strata_cull.CullKind, metadata: int, numbers: [f32], words: [u32], view: strata_cull.CullView, matrix: [f32], matrix_words: [u32], frame: long, slice: strata_cull.CullSlice,
+	input: [strata_mask.MaskInput], buffers: [int], domain, cells: [f32], question: [u32], out: [strata_cull.Chosen]) -> bool {
+	let c = _culling(door, kernels, slots, kept, frames, used, histories, history_frames, history_buffers, counts)
+	let m = _masks(mask_kernels, leases, mask_buffers, domains)
+	let o = strata_cull.Order { metadata, numbers, words, view, matrix, matrix_words, frame, slice }
+	var asked: strata_mask.MaskAsked? = none
+	if len(input)>0 { asked = strata_mask.MaskAsked { input: input[0], buffers, domain, cells, words: question } }
+	if let r = strata_cull.choose(c, m, kind, o, asked) {
+		out[0] = r
+		return true
+	}
+	return false
+}
+
+@export(nemi_fdg_cull_free) fn cull_free(door: ptr, leases: [strata_mask.MaskLease], mask_buffers: [int], domains: [f32], input: strata_mask.MaskInput, buffers: [int]) -> bool {
+	return strata_mask.free(gpu.Gpu { door }, _masks([], leases, mask_buffers, domains), strata_mask.MaskAsked { input, buffers, domain: [], cells: [], words: [] })
+}
+
+@export(nemi_fdg_cull_forget) fn cull_forget(leases: [strata_mask.MaskLease]) {
+	strata_mask.forget(_masks([], leases, [], []))
+}
+
+// What a receipt still holds, `what`: 0 whether its lists may be read, 1 a choice for shadows, 2 the buffer of the draws that a test may read.
+@export(nemi_fdg_cull_holds) fn cull_holds(door: ptr, slots: [strata_cull.CullSlot], frames: [long], used: [int], receipt: strata_cull.Chosen, what: int) -> int {
+	let c = _culling(door, [], slots, [], frames, used, [], [], [], [])
+	if what==0 { return strata_cull.readable(c, receipt) ? 1 : 0 }
+	if what==1 { return strata_cull.holds_caster(c, receipt) ? 1 : 0 }
+	return strata_cull.probe(c, receipt)
+}
+
+@export(nemi_fdg_cull_holds_metal) fn cull_holds_metal(door: ptr, slots: [strata_cull.CullSlot], kept: [u32], frames: [long], used: [int], receipt: strata_cull.Chosen, metadata: int, words: [u32], view: strata_cull.CullView, matrix: [u32]) -> bool {
+	let c = _culling(door, [], slots, kept, frames, used, [], [], [], [])
+	let none_of = strata_cull.CullSlice { frame: 0, fence: 0, mask: 0, metadata: 0, route: 0, count: 0, ordinal: 0 }
+	return strata_cull.holds_metal(c, receipt, strata_cull.Order { metadata, numbers: [], words, view, matrix: [], matrix_words: matrix, frame: 0, slice: none_of })
+}
+
+@export(nemi_fdg_cull_holds_draws) fn cull_holds_draws(door: ptr, slots: [strata_cull.CullSlot], kept: [u32], frames: [long], used: [int], draw: strata_cull.CullDraw, world, matrix: [u32]) -> bool {
+	return strata_cull.holds_draws(_culling(door, [], slots, kept, frames, used, [], [], [], []), draw, world, matrix)
+}
+
+@export(nemi_fdg_cull_bounded) fn cull_bounded(door: ptr, slots: [strata_cull.CullSlot], frames: [long], used: [int], draw: strata_cull.CullDraw) -> long {
+	return strata_cull.bounded(_culling(door, [], slots, [], frames, used, [], [], [], []), draw)
+}
+
+@export(nemi_fdg_cull_drop) fn cull_drop(door: ptr, slots: [strata_cull.CullSlot], history_buffers: [int]) {
+	strata_cull.drop(_culling(door, [], slots, [], [], [], [], [], history_buffers, []))
+}
+
+@export(nemi_fdg_mask_bytes) fn mask_bytes(count: int, stays: bool) -> long = strata_mask.needs(box_trees.curve_plan(count), stays).bytes
+
+@export(nemi_fdg_view_question) fn view_question(matrix, boxes, worlds, cells: [f32]) -> bool {
+	let q = box_tests.view_question(matrix, boxes, worlds)
+	for i in 0..len(q) { cells[i] = q[i] }
+	return len(q)>0
+}
+
+@export(nemi_fdg_strata_scene) fn strata_scene(local, numbers: [f32], words: [u32], view: strata_cull.CullView, matrix, boxes, domain, cells: [f32]) -> bool {
+	if let s = strata_scene_tree.scene(local, numbers, words, view, matrix) {
+		for i in 0..len(s.boxes) { boxes[i] = s.boxes[i] }
+		for i in 0..8 { domain[i] = s.domain[i] }
+		for i in 0..len(s.cells) { cells[i] = s.cells[i] }
+		return true
+	}
+	return false
+}
+
+fn _stores(m: strata_mask.Masks, stores: [strata_scene_tree.SceneStore], buffers: [int], names: [u64], boxes, domains: [f32], next: [int], limits: strata_scene_tree.SceneLimits) -> strata_scene_tree.Stores {
+	return strata_scene_tree.Stores { masks: m, stores, buffers, names, boxes, domains, next, limits }
+}
+
+fn _mask_made(g: gpu.Gpu, m: strata_mask.Masks, a: strata_mask.MaskAsked, count: long, did: [int]) -> int {
+	did[0] = strata_mask.prepare(g, m, a, count, a.input.metadata)
+	return did[0]
+}
+
+fn _scene_chosen(c: strata_cull.Cull, m: strata_mask.Masks, o: strata_cull.Order, a: strata_mask.MaskAsked, out: [strata_cull.Chosen]) -> int {
+	if let r = strata_cull.choose(c, m, strata_cull.CullKind.Masked, o, a) {
+		out[0] = r
+		return r.route
+	}
+	return morton_routes.REFUSED
+}
+
+// Puts the boxes of a scene into a storage and makes the mask of a view with it; `did[0]` is what was done with the tree. The storage or -1.
+@export(nemi_fdg_scene_mask) fn scene_mask(door: ptr, mask_kernels: [u32], leases: [strata_mask.MaskLease], mask_buffers: [int], mask_domains: [f32],
+	stores: [strata_scene_tree.SceneStore], store_buffers: [int], names: [u64], store_boxes, store_domains: [f32], next: [int], limits: strata_scene_tree.SceneLimits,
+	source: strata_scene_tree.SceneSource, words: [u32], boxes, domain, cells: [f32], may: fn(int) -> bool, did: [int]) -> int {
+	let g = gpu.Gpu { door }
+	let m = _masks(mask_kernels, leases, mask_buffers, mask_domains)
+	let s = _stores(m, stores, store_buffers, names, store_boxes, store_domains, next, limits)
+	let n = len(boxes)/8
+	let b = strata_scene_tree.SceneBoxes { boxes, domain, cells, words: box_tests.view_words(cells, n) }
+	let i = strata_scene_tree.use_store(g, s, source, b, words, may, a => _mask_made(g, m, a, n, did))
+	if i==-2 { strata_scene_tree.forget(s) }
+	return max(i, -1)
+}
+
+// The same and at once the choice of the clusters.
+@export(nemi_fdg_scene_choose) fn scene_choose(door: ptr, kernels: [u32], slots: [strata_cull.CullSlot], kept: [u32], frames: [long], used: [int], histories: [strata_cull.CullHistory], history_frames: [long], history_buffers: [int], counts: [long],
+	mask_kernels: [u32], leases: [strata_mask.MaskLease], mask_buffers: [int], mask_domains: [f32],
+	stores: [strata_scene_tree.SceneStore], store_buffers: [int], names: [u64], store_boxes, store_domains: [f32], next: [int], limits: strata_scene_tree.SceneLimits,
+	source: strata_scene_tree.SceneSource, numbers: [f32], words: [u32], view: strata_cull.CullView, matrix: [f32], matrix_words: [u32], boxes, domain, cells: [f32], may: fn(int) -> bool, out: [strata_cull.Chosen]) -> bool {
+	let c = _culling(door, kernels, slots, kept, frames, used, histories, history_frames, history_buffers, counts)
+	let m = _masks(mask_kernels, leases, mask_buffers, mask_domains)
+	let s = _stores(m, stores, store_buffers, names, store_boxes, store_domains, next, limits)
+	let slice = strata_cull.CullSlice { frame: 0, fence: 0, mask: 0, metadata: 0, route: 0, count: 0, ordinal: 0 }
+	let o = strata_cull.Order { metadata: source.metadata, numbers, words, view, matrix, matrix_words, frame: gpu.frame(c.g), slice }
+	let b = strata_scene_tree.SceneBoxes { boxes, domain, cells, words: box_tests.view_words(cells, len(boxes)/8) }
+	return strata_scene_tree.use_store(c.g, s, source, b, words, may, a => _scene_chosen(c, m, o, a, out))>=0
+}
+
+@export(nemi_fdg_scene_forget) fn scene_forget(leases: [strata_mask.MaskLease], stores: [strata_scene_tree.SceneStore]) {
+	let limits = strata_scene_tree.SceneLimits { bytes: 0, work: 0, capacity: 0, verify: false }
+	strata_scene_tree.forget(_stores(_masks([], leases, [], []), stores, [], [], [], [], [], limits))
+}
+
+// Gives the buffers of all storages back, unless the device still uses one.
+@export(nemi_fdg_scene_drop) fn scene_drop(door: ptr, stores: [strata_scene_tree.SceneStore], buffers: [int]) -> bool {
+	let g = gpu.Gpu { door }
+	let limits = strata_scene_tree.SceneLimits { bytes: 0, work: 0, capacity: 0, verify: false }
+	let s = _stores(_masks([], [], [], []), stores, buffers, [], [], [], [], limits)
+	if !strata_scene_tree.idle(g, s) { return false }
+	strata_scene_tree.drop(g, s)
+	return true
+}
 
 // ---- lamps on the graphics card
 

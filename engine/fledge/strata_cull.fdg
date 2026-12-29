@@ -1,0 +1,677 @@
+// Picks the clusters of STRATA models on the graphics device: the kernels are engine/compute/shaders/strata_select.fdg, the same choice on the
+// CPU is strata_tree.fdg. A choice is a list of ranges of indices, on Vulkan also the arguments of the draws, and the device never tells the CPU what
+// it chose, except to tests. Buffers go around with 3 frames; those of a frame that the device still reads are never written. A caller gets a
+// receipt with the numbers of the buffers, and may ask later whether they still hold exactly this.
+use box_tests
+use gpu
+use morton_routes
+use strata_mask
+
+const FRAMES = 3
+const SUBMITS = 64 // choices in a frame
+const SLOTS = 192
+const INSTANCE = 20 // words: a matrix, primitive, enabled, token, 0
+const KEPT = 32 // words that a slot keeps: the matrix of its instance, that of the view
+const RANGE = 32 // bytes
+const DRAW = 20
+const COUNTERS = 16
+const MOST_NODES = 262144
+const HISTORIES = 256
+const HISTORY_BYTES: long = 32*1024*1024
+
+const SELECT = 0 // kernels
+const CLEAR = 1
+const FINISH = 2
+
+// What the select kernel writes and reads.
+const _DRAWS = 1
+const _MASK = 2
+const _VERIFY = 4
+
+value struct CullView {
+	revision: long // of the source and of the settings, for a history
+	width, height: int
+	threshold: f32 // pixels
+	hysteresis: f32 // 0: no history
+	most: u32 // ranges
+	base_vertex: int
+	fallback_first, fallback_count: u32 // the whole primitive, drawn if the choice fails
+	fallback_base: int
+	pass, nodes: u32 // of the history
+	most_indices: u32 // of one instance, 0: any
+	from_zero: bool // depth from 0 to 1
+	frustum: bool
+	fallback: bool
+}
+
+// What a slot was used for, added up.
+const CASTER = 1 // all clusters whatever the view sees, for shadows
+const MASKED = 2
+const METAL_CHECKED = 4 // one instance on Metal whose mask the kernel checked
+const PRODUCTION = 8 // its draws may be drawn
+const PROBE = 16 // its draws may be read back
+const BOUNDED = 32 // it draws at most so many indices
+
+value struct CullSlot {
+	view: CullView
+	fence: long // of a caster or a masked one: until when it is in use
+	instances_bytes, ranges_bytes, draws_bytes, offsets_bytes: long
+	instances, ranges, counters, draws, offsets: int // buffers
+	metadata: int
+	claims, route: int
+	primitive, enabled, token, reserved: u32 // the instance
+}
+
+value struct CullHistory {
+	revision, last, tried: long
+	metadata, token, primitive, pass: u32
+	nodes, width, height: u32
+	hysteresis: f32
+	from_zero, live: bool
+}
+
+// Counts, in the order of GpuTemporalStats.
+const HELD_BYTES = 0
+const HELD = 1
+const WITH_HISTORY = 2
+const COLD = 3
+const EXPIRED = 4
+const REFUSED = 5
+const MOST_BYTES = 6
+const MOST_HELD = 7
+const DONE = 8
+const MOST_SUBMITS = 9
+const BEGUN = 10
+const OPENED = 11
+const NOT_OPENED = 12
+const DISPATCHES = 13
+const ACCEPTED = 14
+const FAILED = 15
+const THREADS = 16
+const HISTORY_CLEARS = 17
+const SELECTIONS = 18
+const DRAW_CLEARS = 19
+const CHECKS = 20
+const COUNTS = 21
+
+struct Cull {
+	g: gpu.Gpu
+	kernels: [u32]
+	slots: [CullSlot]
+	kept: [u32]
+	frames: [long] // which frame each third of the slots belongs to
+	used: [int]
+	histories: [CullHistory]
+	history_frames: [long] // 3 for each history
+	history_buffers: [int]
+	counts: [long]
+}
+
+enum CullKind { Plain, Caster, Masked, Slice, Production, GuardedSlice, Probe }
+
+value struct CullSlice {
+	frame, fence: long
+	mask, metadata, route: int
+	count, ordinal: u32
+}
+
+struct Order {
+	metadata: int
+	numbers: [f32] // of the instances
+	words: [u32] // the same
+	view: CullView
+	matrix: [f32]
+	matrix_words: [u32]
+	frame: long
+	slice: CullSlice
+}
+
+// The receipt.
+value struct Chosen {
+	frame: long
+	ranges, counters, draws, history, offsets: int
+	submission, route: int
+	most, instances: u32
+	with_history: bool
+	masked: bool
+}
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn _no_history(v: CullView) -> CullView {
+	var n = v
+	n.hysteresis = 0.0
+	n.nodes = 0
+	n.pass = 0
+	n.revision = 0
+	return n
+}
+
+fn _whole_fallback(v: CullView) -> bool {
+	return v.fallback&&v.fallback_count>0&&v.fallback_count%3==0&&v.fallback_base==v.base_vertex&&long(v.fallback_first)+v.fallback_count<=0xFFFFFFFF
+}
+
+const PHYSICAL = 1 // GpuExecutionKind
+
+fn _with_mask(c: Cull, m: strata_mask.Masks, kind: CullKind, o: Order, a: strata_mask.MaskAsked, single: bool) -> Chosen? {
+	let i = a.input
+	let v = o.view
+	if !i.certified||i.frame!=gpu.frame(c.g) { return none }
+	if kind==CullKind.Masked {
+		if v.most_indices!=0||v.fallback { return none }
+	} else {
+		if gpu.fact(c.g, gpu.BACKEND)!=gpu.VULKAN||!gpu.can(c.g, gpu.MULTI_DRAW)||!i.verify||i.metadata!=o.metadata||i.frame==0||!single||o.words[19]!=0||!_whole_fallback(v) { return none }
+	}
+	return _choose(c, m, kind, o, a)
+}
+
+// `asked`: for kinds with a mask that has to be made. None: the caller draws as it did without STRATA on the device.
+fn choose(c: Cull, m: strata_mask.Masks, kind: CullKind, o: Order, asked: strata_mask.MaskAsked?) -> Chosen? {
+	let g = c.g
+	let v = o.view
+	let vulkan = gpu.fact(g, gpu.BACKEND)==gpu.VULKAN
+	let metal = gpu.fact(g, gpu.BACKEND)==gpu.METAL
+	if kind==CullKind.Plain { return _choose(c, m, kind, o, asked) }
+	if !gpu.healthy(g) {
+		if kind==CullKind.Masked { strata_mask.forget(m) }
+		return none
+	}
+	if !gpu.can_update_shared(g)||gpu.fence(g)==0||!(metal||vulkan) { return none }
+	if vulkan&&!gpu.can_with(g, gpu.STORAGE_UNIFORMS, 9, 0) { return none }
+	if len(o.words)<INSTANCE { return none }
+	let single = o.words[17]==1&&o.words[18]!=0
+	if kind==CullKind.Caster {
+		if vulkan&&!gpu.can(g, gpu.STORAGE_COPY)||gpu.frame(g)==0||!single||v.most==0||v.most>2048 { return none }
+		var all = _no_history(v)
+		all.frustum = false
+		all.fallback = false
+		let order = Order { metadata: o.metadata, numbers: o.numbers, words: o.words, view: all, matrix: o.matrix, matrix_words: o.matrix_words, frame: gpu.frame(g), slice: o.slice }
+		return _choose(c, m, kind, order, none)
+	}
+	if !v.frustum||v.hysteresis!=0.0 { return none }
+	if kind==CullKind.Masked||kind==CullKind.Probe {
+		if let a = asked { return _with_mask(c, m, kind, o, a, single) }
+		return none
+	}
+	let s = o.slice
+	if s.frame==0||s.frame!=gpu.frame(g)||s.fence==0||s.fence!=gpu.fence(g)||s.metadata!=o.metadata||s.count==0||s.count>morton_routes.MOST||s.ordinal>=s.count { return none }
+	if s.route==morton_routes.REFUSED||s.mask==o.metadata||!gpu.fits(g, s.mask, (long(s.count)+1)*4)||!single||o.words[19]!=0||v.most_indices!=0 { return none }
+	if kind==CullKind.Slice {
+		if v.fallback { return none }
+	} else {
+		if !vulkan||kind==CullKind.Production&&gpu.fact(g, gpu.EXECUTION)!=PHYSICAL||!gpu.can(g, gpu.MULTI_DRAW)||!_whole_fallback(v) { return none }
+	}
+	return _choose(c, m, kind, o, asked)
+}
+
+fn _fine(c: Cull, o: Order, vulkan: bool) -> bool {
+	let g = c.g
+	let v = o.view
+	let n = len(o.words)/INSTANCE
+	if !vulkan&&gpu.fact(g, gpu.BACKEND)!=gpu.METAL||!_finite(v.hysteresis)||v.hysteresis<0.0||v.hysteresis>0.45 { return false }
+	if v.hysteresis>0.0&&(n!=1||v.pass==0||v.revision==0||v.nodes==0||v.nodes>MOST_NODES||o.words[17]==0) { return false }
+	if !gpu.can(g, gpu.COMPUTE)||o.metadata==0 { return false }
+	if v.most_indices!=0 {
+		if !vulkan||o.frame!=gpu.frame(g)||n!=1||o.words[17]==0||!v.fallback||v.most_indices%3!=0||v.fallback_count>v.most_indices { return false }
+	}
+	if vulkan&&(v.most>2048||v.base_vertex<0||v.fallback&&(v.fallback_count==0||v.fallback_count%3!=0||v.fallback_base<0||v.fallback_base!=v.base_vertex)) { return false }
+	if o.frame==0||n==0||n>4096||v.most==0||v.most>65536||v.width<=0||v.height<=0||v.width>32768||v.height>32768 { return false }
+	if !_finite(v.threshold)||v.threshold<=0.0||v.threshold>10000.0 { return false }
+	for x in o.matrix {
+		if !_finite(x) { return false }
+	}
+	for i in 0..n {
+		for k in 0..16 {
+			if !_finite(o.numbers[i*INSTANCE+k]) { return false }
+		}
+	}
+	return gpu.frame(g)==0||gpu.frame(g)==o.frame
+}
+
+// A buffer of at least so many bytes in place of `old`; 0 if there is none, then the old one stays.
+fn _grown(g: gpu.Gpu, kind, old: int, has, needs: long, label: str) -> int {
+	if old!=0&&has>=needs { return old }
+	let new = gpu.create_buffer(g, kind, needs, 0, label)
+	if new!=0&&old!=0 { gpu.destroy_buffer(g, old) }
+	return new
+}
+
+fn _begin(c: Cull, kernel: int) -> bool {
+	c.counts[BEGUN] += 1
+	let ok = gpu.begin_compute(c.g, int(c.kernels[kernel]))
+	c.counts[ok ? OPENED : NOT_OPENED] += 1
+	return ok
+}
+
+fn _run(c: Cull, kernel: int, buffers: [int], numbers: [u32], threads: long, stage: int) -> bool {
+	if !_begin(c, kernel) { return false }
+	for i in 0..len(buffers) { gpu.compute_buffer(c.g, i, buffers[i]) }
+	gpu.compute_words(c.g, numbers)
+	c.counts[DISPATCHES] += 1
+	c.counts[THREADS] += threads
+	c.counts[stage] += 1
+	let ok = gpu.dispatch(c.g, threads, 1)
+	c.counts[ok ? ACCEPTED : FAILED] += 1
+	gpu.end_compute(c.g)
+	return ok
+}
+
+fn _yes(b: bool) -> long = b ? 1 : 0
+fn _word(x: int) -> long = long(x)&0xFFFFFFFF
+
+fn _choose(c: Cull, m: strata_mask.Masks, kind: CullKind, o: Order, asked: strata_mask.MaskAsked?) -> Chosen? {
+	let g = c.g
+	let v = o.view
+	let vulkan = gpu.fact(g, gpu.BACKEND)==gpu.VULKAN
+	let caster = kind==CullKind.Caster
+	let sliced = kind==CullKind.Slice||kind==CullKind.Production||kind==CullKind.GuardedSlice
+	let masked = sliced||kind==CullKind.Masked||kind==CullKind.Probe
+	let draws = vulkan&&!caster
+	let remembers = v.hysteresis>0.0
+	let n = len(o.words)/INSTANCE
+	if !_fine(c, o, vulkan)||len(c.kernels)<3 { return none }
+	let third = int(o.frame%FRAMES)
+	if c.frames[third]!=o.frame {
+		// The third is free when the device is done with its frame, and those that others read after the choice when it is done with their fence.
+		if c.frames[third]!=0&&(gpu.done_frame(g)==0||gpu.done_frame(g)<c.frames[third]) { return none }
+		for i in third*SUBMITS..(third+1)*SUBMITS {
+			let fence = c.slots[i].fence
+			if fence!=0&&gpu.done_fence(g)<fence { return none }
+		}
+		c.frames[third] = o.frame
+		c.used[third] = 0
+	}
+	let submission = c.used[third]
+	if submission>=SUBMITS { return none }
+	let at = third*SUBMITS+submission
+	var s = c.slots[at]
+	s.fence = 0
+	s.claims = 0
+	s.metadata = 0
+	c.slots[at] = s
+	let most = long(v.most)
+	let bytes = long(n)*INSTANCE*4
+	s.instances = _keep(c, at, 0, _grown(g, gpu.STORAGE, s.instances, s.instances_bytes, bytes, "STRATA instances"), bytes)
+	if s.instances==0 { return none }
+	s.ranges = _keep(c, at, 1, _grown(g, gpu.STORAGE, s.ranges, s.ranges_bytes, most*RANGE, "STRATA chosen ranges"), most*RANGE)
+	if s.ranges==0 { return none }
+	if draws {
+		s.draws = _keep(c, at, 2, _grown(g, gpu.INDIRECT, s.draws, s.draws_bytes, most*DRAW, "STRATA draws"), most*DRAW)
+		if s.draws==0 { return none }
+	}
+	if s.counters==0 {
+		s.counters = _keep(c, at, 3, _grown(g, gpu.STORAGE, 0, 0, COUNTERS, "STRATA counters"), COUNTERS)
+		if s.counters==0 { return none }
+	}
+	if caster {
+		s.offsets = _keep(c, at, 4, _grown(g, gpu.STORAGE, s.offsets, s.offsets_bytes, (most+1)*4, "STRATA places of triangles"), (most+1)*4)
+		if s.offsets==0 { return none }
+	}
+	var h = _Past { at: -1, before: s.counters, after: s.counters, warm: false }
+	if remembers {
+		h = _remember(c, o)
+		if h.at<0 {
+			c.counts[REFUSED] += 1
+			return none
+		}
+	}
+	let zero: [u32] = [0, 0, 0, 0]
+	var route = morton_routes.REFUSED
+	var mask = s.counters
+	var ordinal: long = _yes(h.warm)
+	var verify = false
+	if caster||masked {
+		// The slot is used from here on, whatever fails: its buffers may be in work that was written down already.
+		let own = [s.instances, s.ranges, s.counters, c.slots[at].draws, c.slots[at].offsets]
+		if sliced {
+			route = o.slice.route
+			mask = o.slice.mask
+			ordinal = o.slice.ordinal
+			verify = true
+			if any(own, b => b==mask) { return none }
+		} else if let a = asked {
+			mask = a.buffers[strata_mask.MASK]
+			verify = a.input.verify
+			for i in 0..strata_mask.HANDLES {
+				if a.buffers[i]!=0&&any(own, b => b==a.buffers[i]) { return none }
+			}
+		}
+		c.used[third] = submission+1
+		s = c.slots[at]
+		s.fence = gpu.fence(g)
+		c.slots[at] = s
+		if let a = asked {
+			if masked&&!sliced {
+				route = strata_mask.prepare(g, m, a, n, o.metadata)
+				if route==morton_routes.REFUSED { return none }
+			}
+		}
+		if !gpu.update_storage(g, s.instances, o.words, len(o.words), 0) { return none }
+	} else {
+		gpu.update_words(g, s.instances, o.words, len(o.words), 0)
+	}
+	if remembers&&!_run(c, CLEAR, [h.after], [v.nodes, 1, 0, 0], v.nodes, HISTORY_CLEARS) { return none }
+	if caster||masked {
+		if !gpu.update_storage(g, s.counters, zero, 4, 0) { return none }
+	} else {
+		gpu.update_words(g, s.counters, zero, 4, 0)
+	}
+	if draws&&!_run(c, CLEAR, [s.draws], [v.most, 5, 0, 0], most, DRAW_CLEARS) { return none }
+	// Every place of the kernel has a buffer; one that the flags turn off is never touched.
+	let numbers: [u32] = array(32, 0)
+	for i in 0..16 { numbers[i] = o.matrix_words[i] }
+	numbers[16] = n
+	numbers[17] = v.most
+	numbers[18] = v.width
+	numbers[19] = v.height
+	numbers[20] = box_tests.bits(v.threshold)
+	numbers[21] = _yes(v.from_zero)
+	numbers[22] = _yes(v.frustum)
+	numbers[23] = _word(v.base_vertex)
+	numbers[24] = remembers ? long(v.nodes) : 0
+	numbers[25] = ordinal
+	numbers[26] = remembers ? box_tests.bits(v.hysteresis) : 0
+	numbers[27] = v.most_indices
+	numbers[28] = (draws ? _DRAWS : 0)+(masked ? _MASK : 0)+(verify ? _VERIFY : 0)
+	let bound = [o.metadata, s.instances, s.ranges, s.counters, draws ? s.draws : s.counters, h.before, h.after, mask]
+	if !_run(c, SELECT, bound, numbers, n, SELECTIONS) { return none }
+	if remembers||draws {
+		// After a broken or too long choice all draws are taken back and the history stays: nothing is ever drawn in parts.
+		let check: [u32] = [v.most, draws ? long(v.most) : 0, _yes(v.fallback), v.fallback_first, v.fallback_count, _word(v.fallback_base), remembers ? long(v.nodes) : 0, _yes(h.warm)]
+		let threads = max(long(check[1]), long(check[6]))
+		if !_run(c, FINISH, [draws ? s.draws : s.counters, s.counters, h.before, h.after], check, threads, CHECKS) { return none }
+	}
+	if remembers {
+		var past = c.histories[h.at]
+		c.history_frames[h.at*FRAMES+third] = o.frame
+		past.last = o.frame
+		past.width = v.width
+		past.height = v.height
+		past.from_zero = v.from_zero
+		past.hysteresis = v.hysteresis
+		c.histories[h.at] = past
+		c.counts[WITH_HISTORY] += 1
+		if !h.warm { c.counts[COLD] += 1 }
+	}
+	if caster||masked {
+		if !gpu.healthy(g)||c.slots[at].fence!=gpu.fence(g) { return none }
+	} else {
+		c.used[third] = submission+1
+	}
+	var claims = caster ? CASTER : masked ? MASKED : 0
+	let single = n==1&&o.words[17]==1&&o.words[18]!=0&&o.words[19]==0
+	if !vulkan&&verify&&single&&!remembers&&v.most<=256 { claims |= METAL_CHECKED }
+	if kind==CullKind.Production { claims |= PRODUCTION }
+	if verify&&draws&&n==1 { claims |= PROBE }
+	if draws&&!masked&&v.most_indices!=0 { claims |= BOUNDED }
+	s = c.slots[at]
+	s.view = v
+	s.claims = claims
+	s.route = route
+	s.metadata = o.metadata
+	s.primitive = o.words[16]
+	s.enabled = o.words[17]
+	s.token = o.words[18]
+	s.reserved = o.words[19]
+	c.slots[at] = s
+	for i in 0..16 {
+		c.kept[at*KEPT+i] = o.words[i]
+		c.kept[at*KEPT+16+i] = o.matrix_words[i]
+	}
+	c.counts[DONE] += 1
+	c.counts[MOST_SUBMITS] = max(c.counts[MOST_SUBMITS], long(c.used[third]))
+	return Chosen {
+		frame: o.frame, ranges: s.ranges, counters: s.counters, draws: draws&&(!masked||kind==CullKind.Production) ? s.draws : 0,
+		history: remembers ? h.after : 0, offsets: caster ? s.offsets : 0, submission, route, most: v.most, instances: n, with_history: remembers, masked
+	}
+}
+
+// Writes a new buffer into the slot at once, so that it is never lost when something later fails.
+fn _keep(c: Cull, at, which, buffer: int, bytes: long) -> int {
+	if buffer==0 { return 0 }
+	var s = c.slots[at]
+	if which==0&&s.instances!=buffer {
+		s.instances = buffer
+		s.instances_bytes = bytes
+	}
+	if which==1&&s.ranges!=buffer {
+		s.ranges = buffer
+		s.ranges_bytes = bytes
+	}
+	if which==2&&s.draws!=buffer {
+		s.draws = buffer
+		s.draws_bytes = bytes
+	}
+	if which==3 { s.counters = buffer }
+	if which==4&&s.offsets!=buffer {
+		s.offsets = buffer
+		s.offsets_bytes = bytes
+	}
+	c.slots[at] = s
+	return buffer
+}
+
+value struct _Past {
+	at: int // -1: none
+	before, after: int // buffers with a word for each cluster: was it refined
+	warm: bool
+}
+
+fn _expire(c: Cull, frame: long) {
+	let done = gpu.done_frame(c.g)
+	if done==0 { return }
+	for i in 0..HISTORIES {
+		let h = c.histories[i]
+		if !h.live { continue }
+		let last = max(h.last, h.tried)
+		var busy = false
+		for k in 0..FRAMES { busy = busy||c.history_frames[i*FRAMES+k]>done }
+		if last==0||frame<=last||frame-last<=120||busy { continue }
+		_forget_history(c, i)
+		c.counts[EXPIRED] += 1
+	}
+}
+
+fn _forget_history(c: Cull, i: int) {
+	for k in i*FRAMES..(i+1)*FRAMES {
+		if c.history_buffers[k]!=0 {
+			gpu.destroy_buffer(c.g, c.history_buffers[k])
+			c.counts[HELD_BYTES] -= long(c.histories[i].nodes)*4
+		}
+		c.history_buffers[k] = 0
+		c.history_frames[k] = 0
+	}
+	c.histories[i] = _new_history(false, 0)
+	c.counts[HELD] -= 1
+}
+
+fn _new_history(live: bool, nodes: long) -> CullHistory {
+	return CullHistory { revision: 0, last: 0, tried: 0, metadata: 0, token: 0, primitive: 0, pass: 0, nodes, width: 0, height: 0, hysteresis: 0.0, from_zero: true, live }
+}
+
+// The history of one instance in one pass: one buffer for each of 3 frames, so what the frame before wrote is only read.
+fn _remember(c: Cull, o: Order) -> _Past {
+	let g = c.g
+	let v = o.view
+	let refused = _Past { at: -1, before: 0, after: 0, warm: false }
+	if o.words[18]==0 { return refused }
+	_expire(c, o.frame)
+	var at = -1
+	var free = -1
+	for i in 0..HISTORIES {
+		let h = c.histories[i]
+		if !h.live {
+			if free<0 { free = i }
+		} else if h.metadata==_word(o.metadata)&&h.token==o.words[18]&&h.primitive==o.words[16]&&h.pass==v.pass&&h.revision==v.revision {
+			at = i
+			break
+		}
+	}
+	let new = at<0
+	if new {
+		if free<0 { return refused }
+		at = free
+		var h = _new_history(true, v.nodes)
+		h.metadata = _word(o.metadata)
+		h.token = o.words[18]
+		h.primitive = o.words[16]
+		h.pass = v.pass
+		h.revision = v.revision
+		c.histories[at] = h
+		c.counts[HELD] += 1
+	}
+	var h = c.histories[at]
+	let third = int(o.frame%FRAMES)
+	let slot = at*FRAMES+third
+	let written = c.history_frames[slot]
+	if h.nodes!=v.nodes||h.last>=o.frame&&h.last!=0||written==o.frame { return refused } // a second try in a frame could write what is read
+	if written!=0&&(gpu.done_frame(g)==0||written>gpu.done_frame(g)) { return refused }
+	var warm = h.last!=0&&o.frame>h.last&&o.frame-h.last<FRAMES&&h.width==v.width&&h.height==v.height&&h.from_zero==v.from_zero&&h.hysteresis==v.hysteresis
+	var before = 0
+	if warm {
+		let from = at*FRAMES+int(h.last%FRAMES)
+		warm = from!=slot&&c.history_buffers[from]!=0&&c.history_frames[from]==h.last
+		if warm { before = c.history_buffers[from] }
+	}
+	if c.history_buffers[slot]==0 {
+		let bytes = long(h.nodes)*4
+		var made = 0
+		if bytes<=HISTORY_BYTES-c.counts[HELD_BYTES] {
+			let zeros: [u32] = array(int(h.nodes), 0)
+			made = gpu.create_words(g, gpu.STORAGE, zeros, 0, "STRATA refined clusters")
+		}
+		if made==0 {
+			if new { _forget_history(c, at) }
+			return refused
+		}
+		c.history_buffers[slot] = made
+		c.counts[HELD_BYTES] += bytes
+		c.counts[MOST_BYTES] = max(c.counts[MOST_BYTES], c.counts[HELD_BYTES])
+	}
+	let after = c.history_buffers[slot]
+	c.history_frames[slot] = o.frame
+	h.tried = o.frame
+	c.histories[at] = h
+	c.counts[MOST_HELD] = max(c.counts[MOST_HELD], c.counts[HELD])
+	return _Past { at, before: warm ? before : after, after, warm }
+}
+
+// ---- receipts
+
+// The slot that a receipt of this frame is from, or -1.
+fn _slot(c: Cull, r: Chosen) -> int {
+	if r.frame==0||r.ranges==0||r.counters==0||r.most==0||r.frame!=gpu.frame(c.g) { return -1 }
+	let third = int(r.frame%FRAMES)
+	if c.frames[third]!=r.frame||r.submission<0||r.submission>=c.used[third]||r.submission>=SUBMITS { return -1 }
+	let at = third*SUBMITS+r.submission
+	return c.slots[at].ranges==r.ranges&&c.slots[at].counters==r.counters ? at : -1
+}
+
+fn _now(c: Cull, at: int) -> bool = gpu.healthy(c.g)&&gpu.fence(c.g)!=0&&c.slots[at].fence==gpu.fence(c.g)
+
+// Whether the counters and ranges may be asked back.
+fn readable(c: Cull, r: Chosen) -> bool {
+	let backend = gpu.fact(c.g, gpu.BACKEND)
+	return (backend==gpu.METAL||backend==gpu.VULKAN)&&r.most<=2048&&_slot(c, r)>=0
+}
+
+fn holds_caster(c: Cull, r: Chosen) -> bool {
+	let at = _slot(c, r)
+	if at<0||r.offsets==0||r.with_history||r.draws!=0||r.instances!=1||!_now(c, at) { return false }
+	let s = c.slots[at]
+	return s.claims&CASTER!=0&&s.view.most==r.most&&s.offsets==r.offsets
+}
+
+// The buffer with the draws of a choice that only a test may read, or 0.
+fn probe(c: Cull, r: Chosen) -> int {
+	let at = _slot(c, r)
+	if at<0||gpu.fact(c.g, gpu.BACKEND)!=gpu.VULKAN||!r.masked||r.draws!=0||r.route==morton_routes.REFUSED||r.instances!=1||r.with_history||r.offsets!=0 { return 0 }
+	if r.most>2048||!_now(c, at) { return 0 }
+	let s = c.slots[at]
+	return s.claims&PROBE!=0&&s.view.most==r.most&&s.route==r.route&&s.draws_bytes>=long(r.most)*DRAW ? s.draws : 0
+}
+
+fn same_view(a, b: CullView) -> bool {
+	return a.revision==b.revision&&a.width==b.width&&a.height==b.height&&a.threshold==b.threshold&&a.hysteresis==b.hysteresis&&a.most==b.most&&_same_rest(a, b)
+}
+
+fn _same_rest(a, b: CullView) -> bool {
+	return a.base_vertex==b.base_vertex&&a.fallback_first==b.fallback_first&&a.fallback_count==b.fallback_count&&a.fallback_base==b.fallback_base&&a.pass==b.pass&&_same_flags(a, b)
+}
+
+fn _same_flags(a, b: CullView) -> bool {
+	return a.nodes==b.nodes&&a.most_indices==b.most_indices&&a.from_zero==b.from_zero&&a.frustum==b.frustum&&a.fallback==b.fallback
+}
+
+fn _same_words(c: Cull, at: int, words: [u32]) -> bool {
+	for i in 0..16 {
+		if c.kept[at+i]!=words[i] { return false }
+	}
+	return true
+}
+
+fn holds_metal(c: Cull, r: Chosen, o: Order) -> bool {
+	let at = _slot(c, r)
+	if at<0||gpu.fact(c.g, gpu.BACKEND)!=gpu.METAL||!r.masked||r.draws!=0||r.with_history||r.history!=0||r.offsets!=0||r.instances!=1||r.most>256 { return false }
+	if r.route==morton_routes.REFUSED||o.metadata==0||!_now(c, at) { return false }
+	let s = c.slots[at]
+	if s.claims&METAL_CHECKED==0||s.view.most!=r.most||s.route!=r.route||s.metadata!=o.metadata { return false }
+	if s.primitive!=o.words[16]||s.enabled!=o.words[17]||s.token!=o.words[18]||s.reserved!=o.words[19] { return false }
+	return _same_words(c, at*KEPT, o.words)&&_same_words(c, at*KEPT+16, o.matrix_words)&&same_view(s.view, o.view)
+}
+
+// What a renderer has in its hands when it wants to draw.
+value struct CullDraw {
+	draws, metadata: int
+	most, primitive, token, first, count: u32
+	base: int
+	width, height: int
+}
+
+fn _draws(s: CullSlot, d: CullDraw) -> bool {
+	let v = s.view
+	return s.draws==d.draws&&s.metadata==d.metadata&&v.most==d.most&&s.primitive==d.primitive&&s.token==d.token&&v.fallback_first==d.first&&v.fallback_count==d.count&&v.fallback_base==d.base
+}
+
+// Whether these draws are of this frame, for exactly this instance and view, and may be drawn.
+fn holds_draws(c: Cull, d: CullDraw, world, matrix: [u32]) -> bool {
+	let g = c.g
+	let frame = gpu.frame(g)
+	if frame==0||gpu.fence(g)==0||!gpu.healthy(g)||d.draws==0||d.metadata==0||gpu.fact(g, gpu.BACKEND)!=gpu.VULKAN||gpu.fact(g, gpu.EXECUTION)!=PHYSICAL { return false }
+	let third = int(frame%FRAMES)
+	if c.frames[third]!=frame { return false }
+	for at in third*SUBMITS..third*SUBMITS+c.used[third] {
+		let s = c.slots[at]
+		if s.claims&PRODUCTION!=0&&s.fence==gpu.fence(g)&&_draws(s, d)&&s.view.base_vertex==d.base&&s.view.width==d.width&&s.view.height==d.height {
+			if _same_words(c, at*KEPT, world)&&_same_words(c, at*KEPT+16, matrix) { return true }
+		}
+	}
+	return false
+}
+
+// The most indices that these draws have, 0 if nobody knows.
+fn bounded(c: Cull, d: CullDraw) -> long {
+	let g = c.g
+	let frame = gpu.frame(g)
+	if frame==0||!gpu.healthy(g)||d.draws==0||d.metadata==0||gpu.fact(g, gpu.BACKEND)!=gpu.VULKAN { return 0 }
+	let third = int(frame%FRAMES)
+	if c.frames[third]!=frame { return 0 }
+	for at in third*SUBMITS..third*SUBMITS+c.used[third] {
+		let s = c.slots[at]
+		if s.claims&BOUNDED!=0&&_draws(s, d) { return s.view.most_indices }
+	}
+	return 0
+}
+
+// Gives all buffers back. The caller has waited for the device.
+fn drop(c: Cull) {
+	for i in 0..SLOTS {
+		let s = c.slots[i]
+		for b in [s.instances, s.ranges, s.counters, s.draws, s.offsets] {
+			if b!=0 { gpu.destroy_buffer(c.g, b) }
+		}
+	}
+	for b in c.history_buffers {
+		if b!=0 { gpu.destroy_buffer(c.g, b) }
+	}
+}

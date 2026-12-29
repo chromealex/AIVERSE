@@ -1,0 +1,188 @@
+// The boxes of a STRATA scene and the storages for trees over them on the graphics device: which storage is free, what its tree needs for the boxes of
+// this frame, and what it holds afterwards. strata_mask.fdg makes the mask with it.
+use box_tests
+use box_trees
+use gpu
+use morton_routes
+use strata_cull
+use strata_mask
+
+struct SceneBoxes {
+	boxes: [f32]
+	domain: [f32]
+	cells: [f32] // the question for box_gpu.fdg
+	words: [u32]
+}
+
+// `local`: the box of all clusters of each instance's primitive. None where the mask could hide something: only views that cut, without a history, a
+// fallback or a limit of indices.
+fn scene(local, numbers: [f32], words: [u32], v: strata_cull.CullView, matrix: [f32]) -> SceneBoxes? {
+	let n = len(words)/strata_cull.INSTANCE
+	if n==0||n>morton_routes.MOST||!v.frustum||v.hysteresis!=0.0||v.most_indices!=0||v.fallback||v.width<=0||v.height<=0||v.most==0 { return none }
+	if v.threshold-v.threshold!=0.0||v.threshold<=0.0 { return none }
+	let tokens: [u32] = array(n, 0)
+	let worlds = array(16*n, f32(0.0))
+	let boxes = array(8*n, f32(0.0))
+	var domain = array(8, f32(0.0))
+	let one = array(8, f32(0.0))
+	let place = array(16, f32(0.0))
+	for i in 0..n {
+		let at = i*strata_cull.INSTANCE
+		tokens[i] = words[at+18]
+		if words[at+17]>1||words[at+19]!=0||tokens[i]==0 { return none }
+		for k in 0..16 {
+			place[k] = numbers[at+k]
+			worlds[16*i+k] = place[k]
+		}
+		if !box_tests.moved(local[8*i..8*i+8], place, one) { return none }
+		for k in 0..8 { boxes[8*i+k] = one[k] }
+		if i==0 { domain = copy(one) }
+		for a in 0..3 {
+			domain[a] = min(domain[a], one[a])
+			domain[a+4] = max(domain[a+4], one[a+4])
+		}
+	}
+	sort(tokens)
+	for i in 1..n {
+		if tokens[i]==tokens[i-1] { return none }
+	}
+	let cells = box_tests.view_question(matrix, local, worlds)
+	if len(cells)==0 { return none }
+	return SceneBoxes { boxes, domain, cells, words: box_tests.view_words(cells, n) }
+}
+
+// Where the boxes are from; numbers that the owner gives.
+value struct SceneSource {
+	owner, model, asset, revision: u64
+	scene, epoch: u64 // `epoch` moves on when things change that these do not say
+	metadata: int
+}
+
+value struct SceneStore {
+	source: SceneSource
+	stamp: morton_routes.MortonStamp
+	fence, bytes: long
+}
+
+value struct SceneLimits {
+	bytes: long // of all storages
+	work: long // of one step of a tree
+	capacity: int // boxes
+	verify: bool
+}
+
+struct Stores {
+	masks: strata_mask.Masks
+	stores: [SceneStore]
+	buffers: [int]
+	names: [u64] // 2 for each box of each storage
+	boxes: [f32]
+	domains: [f32]
+	next: [int] // the storage to try first
+	limits: SceneLimits
+}
+
+fn _nothing() -> morton_routes.MortonStamp = morton_routes.MortonStamp { scene: 0, storage: 0, topology: 0, geometry: 0, previous: 0, count: 0 }
+
+fn forget(s: Stores) {
+	strata_mask.forget(s.masks)
+	for i in 0..strata_mask.STORES { _forget(s, i) }
+}
+
+fn _forget(s: Stores, i: int) {
+	let o = s.stores[i]
+	s.stores[i] = SceneStore { source: o.source, stamp: _nothing(), fence: o.fence, bytes: o.bytes }
+}
+
+fn _same(a, b: SceneSource) -> bool {
+	return a.owner==b.owner&&a.model==b.model&&a.asset==b.asset&&a.revision==b.revision&&a.metadata==b.metadata
+}
+
+fn idle(g: gpu.Gpu, s: Stores) -> bool {
+	return all(range(0, strata_mask.STORES), i => morton_routes.finished(u64(s.stores[i].fence), u64(gpu.done_fence(g))))
+}
+
+// Finds a storage, puts the boxes there and lets `then` make a mask with it: it gives what was done with the tree, which has to be what
+// was foreseen. `may` says whether a step is wanted. The storage; or do without the mask: -1 nothing was written, -2 some of it was.
+fn use_store(g: gpu.Gpu, s: Stores, source: SceneSource, b: SceneBoxes, words: [u32], may: fn(int) -> bool, then: fn(strata_mask.MaskAsked) -> int) -> int {
+	let n = len(b.boxes)/8
+	let names = array(2*n, u64(0))
+	for i in 0..n {
+		names[2*i] = u64(words[i*strata_cull.INSTANCE+18])
+		names[2*i+1] = u64(words[i*strata_cull.INSTANCE+16])
+	}
+	let most = s.limits.capacity
+	for t in 0..strata_mask.STORES {
+		let i = (s.next[0]+t)%strata_mask.STORES
+		let o = s.stores[i]
+		if !morton_routes.finished(u64(o.fence), u64(gpu.done_fence(g))) { continue }
+		let same = _same(o.source, source)
+		let stamp = same ? o.stamp : _nothing()
+		let held = int(stamp.count)==n ? n : 0
+		let old = morton_routes.Boxes { names: s.names[2*most*i..2*(most*i+held)], boxes: s.boxes[8*most*i..8*(most*i+held)], source: o.source.epoch }
+		let domain = s.domains[8*i..8*i+8]
+		let dirty: [u32] = array(n, 0)
+		let asked = morton_routes.propose(old, stamp, morton_routes.Boxes { names, boxes: b.boxes, source: source.epoch }, source.scene, u64(i+1), domain, dirty)
+		if let u = asked {
+			let route = morton_routes.choose(same&&morton_routes.valid(stamp), stamp, u)
+			if route==morton_routes.REFUSED||!may(route)||!_buffers(g, s, i) { continue }
+			let input = strata_mask.MaskInput {
+				update: u, frame: gpu.frame(g), topology: long(u.stamp.topology), bytes: s.stores[i].bytes, work: s.limits.work, metadata: source.metadata, store: i,
+				certified: true, verify: s.limits.verify
+			}
+			let buffers = array(strata_mask.HANDLES+1, 0)
+			for k in 0..strata_mask.HANDLES { buffers[k] = s.buffers[i*strata_mask.HANDLES+k] }
+			let ask = strata_mask.MaskAsked { input, buffers, domain, cells: b.cells, words: b.words }
+			if !strata_mask.free(g, s.masks, ask) { continue }
+			// In use from here on, and empty until all has been written down.
+			s.stores[i] = SceneStore { source, stamp: _nothing(), fence: gpu.fence(g), bytes: s.stores[i].bytes }
+			s.next[0] = (i+1)%strata_mask.STORES
+			if !gpu.update_storage_floats(g, buffers[0], b.boxes, 8*n, 0)||u.dirty>0&&!gpu.update_storage(g, buffers[10], dirty, u.dirty, 0) {
+				return -2
+			}
+			let did = then(ask)
+			if did!=route {
+				if did!=morton_routes.REFUSED { forget(s) }
+				return -2
+			}
+			s.stores[i] = SceneStore { source, stamp: u.stamp, fence: s.stores[i].fence, bytes: s.stores[i].bytes }
+			for k in 0..2*n { s.names[2*most*i+k] = names[k] }
+			for k in 0..8*n { s.boxes[8*most*i+k] = b.boxes[k] }
+			for k in 0..8 { s.domains[8*i+k] = domain[k] }
+			return i
+		}
+	}
+	return -1
+}
+
+fn _buffers(g: gpu.Gpu, s: Stores, i: int) -> bool {
+	if s.buffers[i*strata_mask.HANDLES]!=0 { return true }
+	let p = box_trees.curve_plan(s.limits.capacity)
+	if !p.valid||p.entries==0 { return false }
+	let n = long(p.entries)
+	let bytes: [long] = [n*32, n*8, n*8, long(p.leaves)*48, n*48, long(p.nodes)*48, n*4, 16, (n+1)*4, n*4, n*4, long(p.leaves+1)*4]
+	let all = sum(bytes)
+	var held: long = 0
+	for o in s.stores { held += o.bytes }
+	if held>s.limits.bytes||all>s.limits.bytes-held { return false }
+	let made = array(strata_mask.HANDLES, 0)
+	for k in 0..strata_mask.HANDLES {
+		made[k] = gpu.create_buffer(g, gpu.STORAGE, bytes[k], 0, "STRATA tree over instances")
+		if made[k]==0 {
+			for b in made {
+				if b!=0 { gpu.destroy_buffer(g, b) }
+			}
+			return false
+		}
+	}
+	for k in 0..strata_mask.HANDLES { s.buffers[i*strata_mask.HANDLES+k] = made[k] }
+	let o = s.stores[i]
+	s.stores[i] = SceneStore { source: o.source, stamp: o.stamp, fence: o.fence, bytes: all }
+	return true
+}
+
+fn drop(g: gpu.Gpu, s: Stores) {
+	for b in s.buffers {
+		if b!=0 { gpu.destroy_buffer(g, b) }
+	}
+}
