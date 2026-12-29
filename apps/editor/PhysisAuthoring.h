@@ -100,7 +100,7 @@ inline bool edit(MapDoc& doc, const char* name, Json params, std::string* error,
 // All digits; null for a number that no document can have.
 inline Json number(double value) {
     if (!std::isfinite(value)) return {};
-    return Json::numberText(exactNumber(value));
+    return Json::numberText(::nemi::exactNumber(value));
 }
 inline Json place(double x, double y, double z) {
     Json out = Json::array();
