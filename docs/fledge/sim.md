@@ -353,6 +353,9 @@ particles in both number modes (six seeds in fixed point, two in float, 720 runs
 - `engine/fluid/LiquaGpuStep.h`: `liquid_steps.fdg`
 - `engine/fluid/LiquaRender.h`: `liquid_draw.fdg`
 - `engine/fluid/LiquaRender.cpp`: `liquid_draw.fdg`
+- `engine/mechanics/GpuUmbra.h`: `mechanic_gpu.fdg`
+- `engine/mechanics/GpuResonance.h`: `mechanic_gpu.fdg`
+- `engine/mechanics/GpuPolaris.h`: `mechanic_gpu.fdg`
 
 ## Slow places left for the end of the move
 

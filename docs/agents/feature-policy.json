@@ -210,7 +210,6 @@
         "engine/spatial/BoundedRanking.h",
         "engine/spatial/BudgetedPointBuckets.h",
         "engine/spatial/OrderedCellMap.h",
-        "engine/spatial/HomogeneousClip.h",
         "engine/compute/shaders/clip_box.fdg",
         "engine/spatial/GpuCandidateMaskTypes.h",
         "engine/spatial/GpuCandidateMask.h",
@@ -234,7 +233,6 @@
         "engine/render/StrataMetalIcbArguments.h",
         "engine/render/StrataMetalIcbInstanceRows.h",
         "engine/render/StrataMetalIcbProbe.h",
-        "engine/spatial/FloatCellRange.h",
         "engine/gfx/GpuPresentationWorkBudget.h",
         "engine/render/StrataMetalFrameCost.h",
         "engine/render/StrataMetalIcbRoster.h"
