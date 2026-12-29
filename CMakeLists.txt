@@ -3470,7 +3470,7 @@ if(NEMI_BUILD_TOOLS OR NEMI_BUILD_STUDIO_HTML5)
     # Editor core: project/map documents and the operation registry shared by the editor and nemimcp.
     add_library(nemi_editor_core STATIC apps/editor/core/MapDoc.cpp apps/editor/core/MapDocPlanet.cpp apps/editor/core/Workspace.cpp apps/editor/core/StudioPlayTools.cpp apps/editor/core/Net.cpp apps/editor/core/McpInstall.cpp apps/editor/core/Projects.cpp
     apps/editor/core/DataOps.cpp apps/editor/core/BalanceOps.cpp apps/editor/core/NumberOps.cpp apps/editor/core/NeuralModelOps.cpp apps/editor/core/XrOps.cpp apps/editor/core/ShellCommand.cpp
-    apps/editor/core/SimTools.cpp apps/editor/core/ScenarioOps.cpp apps/editor/core/SchemaOps.cpp apps/editor/core/PruneOps.cpp apps/editor/core/StrategicOps.cpp
+    apps/editor/core/SimTools.cpp apps/editor/core/ScenarioOps.cpp apps/editor/core/SchemaOps.cpp apps/editor/core/StrategicOps.cpp
     apps/editor/core/WorldInspect.cpp)   # scenario_run, rules_lint, rules_schema keys
     target_link_libraries(nemi_editor_core PUBLIC nemi_game nemi_pack) # Studio history uses shared SHA-256
     target_link_libraries(nemi_editor_core PUBLIC nemi_editor_fledge)
@@ -3499,8 +3499,7 @@ if(NEMI_BUILD_TOOLS OR NEMI_BUILD_STUDIO_HTML5)
     target_link_libraries(nemi_editor_core PUBLIC nemi_audio)
     target_link_libraries(nemi_editor_core PRIVATE nemi_game_audio)            # audio_sound_paths
     target_link_libraries(nemi_editor_core PRIVATE nemi_neural)   # neural_* ops (SYNAPSE)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/PlaytestOps.cpp)       # playtest_* (engine/playtest, docs/playtest.md)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/SoftlockOps.cpp)       # map_softlock_check (docs/softlock-check.md)
+    target_sources(nemi_editor_core PRIVATE apps/editor/core/CheckOps.cpp)          # playtest_*, map_softlock_check, rules_prune
     target_link_libraries(nemi_editor_core PRIVATE NEMI::lib_puzzle_solvers)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/MapCollab.cpp apps/editor/core/MapCollabSession.cpp apps/editor/core/MapCollabPresence.cpp apps/editor/core/MapCollabFiles.cpp apps/editor/core/MapCollabJournal.cpp)   # map as a COLLAB document (docs/collab.md)
     target_link_libraries(nemi_editor_core PUBLIC nemi_collab)

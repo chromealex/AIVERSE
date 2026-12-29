@@ -150,7 +150,6 @@ std::optional<Json> schemaAnswer(Workspace& ws, const std::string& what, const J
 
 void registerSchemaOps(Workspace& ws) {
     registerFledgeOps(ws, "schema");
-    registerPruneOps(ws);
 
     // edits report unknown keys right away
     for (const char* name : {"rules_set", "rules_merge", "map_validate"}) {
