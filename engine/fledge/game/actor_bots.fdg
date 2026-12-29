@@ -139,11 +139,11 @@ fn begin(h: host.Host) -> ! {
 	if h.rules.bots==""||h.rules.bots=="null" { return }
 	let s = _settings(actor_rules.book(h.rules.bots)?)?
 	if h.land==none { s.rooms = _all_rooms(h)? }
-	for _ in 0..h.people.count { push(s.minds, _nothing()) }
+	for _ in 0..h.people.count { push(s.minds, no_memory()) }
 	h.minds = s
 }
 
-fn _nothing() -> Memory = Memory { w: array(mind.REACTION, 0), known: vec.new_v3(), lost: false }
+fn no_memory() -> Memory = Memory { w: array(mind.REACTION, 0), known: vec.new_v3(), lost: false }
 
 // ---- the rooms of the houses ----
 
@@ -615,7 +615,7 @@ fn _decide(h: host.Host, s: Bots, k: int, mem: Memory, want: host.Lying?, goal: 
 	_keys(h, k, still[0] ? 0 : w[mind.AHEAD], still[0] ? 0 : w[mind.ASIDE], w[mind.KEYS], n[mind.YAW], n[mind.PITCH], act[0])
 	mem.lost = !mind.sound_state(w, n)
 	if mem.lost {
-		mem.w = _nothing().w
+		mem.w = no_memory().w
 		mem.known = vec.new_v3()
 		return
 	}
@@ -660,12 +660,12 @@ fn bytes(a: archive.Archive, x: Memory) {
 
 // What one bot kept; if it can not be, that one begins anew.
 fn read(a: archive.Archive) -> Memory {
-	let x = _nothing()
+	let x = no_memory()
 	if archive.left(a)==0 { return Memory { w: x.w, known: x.known, lost: true } }
 	let version = archive.wide(archive.Archive { writing: false, data: a.data, at: a.at, ok: true, from_steps: false }, 0, 4)
 	bytes(a, x)
 	if version==1&&a.ok&&archive.left(a)==0&&mind.sound_state(x.w, [x.known.x, x.known.y, x.known.z]) { return x }
-	let lost = _nothing()
+	let lost = no_memory()
 	lost.lost = true
 	return lost
 }
