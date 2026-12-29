@@ -258,7 +258,6 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("playtest.softlock", "playtest", "engine/playtest/SoftlockCheck.cpp", "", Exempt) \
     X("playtest.softlock_map", "playtest", "engine/game/SoftlockMap.cpp", "", Exempt) \
     X("i18n.text_direction", "i18n", "engine/i18n/TextDirection.h", "", Exempt) \
-    X("i18n.font_set", "i18n", "engine/i18n/FontSet.h", "", Exempt) \
     X("i18n.project_tables", "i18n", "engine/i18n/ProjectLocalization.h", "", Exempt) \
     X("i18n.source_strings", "i18n", "engine/i18n/SourceStrings.cpp", "", Exempt) \
     X("ui.patch_layout", "ui", "engine/ui/UiPatch.h", "", Exempt) \
