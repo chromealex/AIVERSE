@@ -6,13 +6,13 @@ use math
 // Rest; a as in father; e as in see; o as in go; f, s and sh; m, b and p with closed lips.
 enum Mouth { Rest, Aa, Ee, Oh, Fv, Mbp }
 
-value struct Key {
+value struct MouthKey {
 	time: f64 // seconds
 	mouth: Mouth
 	weight: f64 // 0.0 to 1.0
 }
 
-struct Settings {
+value struct MouthSettings {
 	frame: f64 // seconds of sound that are judged together
 	quiet, loud: f64 // from silence to a full opening, as the root mean square of the samples
 	noisy: f64 // changes of the sign per sample, from which on a bright sound is an f or s
@@ -21,15 +21,15 @@ struct Settings {
 	attack, release: f64 // seconds in which the mouth opens and closes
 }
 
-fn usual() -> Settings {
-	return Settings { frame: 0.02, quiet: 0.02, loud: 0.2, noisy: 0.25, bright: 1.2, dark: 0.6, gap: 0.06, attack: 0.04, release: 0.08 }
+fn usual() -> MouthSettings {
+	return MouthSettings { frame: 0.02, quiet: 0.02, loud: 0.2, noisy: 0.25, bright: 1.2, dark: 0.6, gap: 0.06, attack: 0.04, release: 0.08 }
 }
 
 // The keys for a recording with one channel.
-fn hear(samples: [f32], rate: int, s: Settings) -> [Key] {
-	let keys: [Key] = []
+fn hear(samples: [f32], rate: int, s: MouthSettings) -> [MouthKey] {
+	let keys: [MouthKey] = []
 	if len(samples)==0||rate<=0 { return keys }
-	let frame = max(16, int(s.frame*f64(rate)))
+	let frame = max(16, int(math.round(s.frame*f64(rate))))
 	let mouths: [Mouth] = []
 	let loud: [f64] = []
 	var low = 0.0
@@ -41,7 +41,8 @@ fn hear(samples: [f32], rate: int, s: Settings) -> [Key] {
 		var highs = 0.0
 		var turns = 0
 		for i in from..to {
-			let x = f64(samples[i])
+			let heard = f64(samples[i])
+			let x = heard-heard==0.0 ? heard : 0.0
 			low += 0.1*(x-low)
 			all += x*x
 			lows += low*low
@@ -54,21 +55,21 @@ fn hear(samples: [f32], rate: int, s: Settings) -> [Key] {
 		push(mouths, level<s.quiet ? Rest : noisy&&ratio>s.bright ? Fv : ratio>=s.bright ? Ee : ratio<=s.dark ? Oh : Aa)
 		push(loud, min(max((level-s.quiet)/(s.loud-s.quiet), 0.0), 1.0))
 	}
-	_close(mouths, loud, max(1, int(s.gap/s.frame)))
+	_close(mouths, loud, max(1, int(math.round(s.gap/s.frame))))
 	var weight = 0.0
 	var now = Rest
 	for i in 0..len(mouths) {
 		let time = f64(i)*s.frame
 		let target = mouths[i]==Rest ? 0.0 : max(0.3, loud[i])
 		if mouths[i]!=now&&weight>0.0 {
-			push(keys, Key { time: time, mouth: now, weight: 0.0 })
+			push(keys, MouthKey { time: time, mouth: now, weight: 0.0 })
 			weight = 0.0
 		}
 		weight += (target-weight)*min(1.0, s.frame/(target>weight ? s.attack : s.release))
 		now = mouths[i]
-		if len(keys)==0||keys[len(keys)-1].mouth!=now||abs(keys[len(keys)-1].weight-weight)>0.05 { push(keys, Key { time: time, mouth: now, weight: weight }) }
+		if len(keys)==0||keys[len(keys)-1].mouth!=now||abs(keys[len(keys)-1].weight-weight)>0.05 { push(keys, MouthKey { time: time, mouth: now, weight: weight }) }
 	}
-	push(keys, Key { time: f64(len(mouths))*s.frame, mouth: Rest, weight: 0.0 })
+	push(keys, MouthKey { time: f64(len(mouths))*s.frame, mouth: Rest, weight: 0.0 })
 	return keys
 }
 
@@ -89,7 +90,7 @@ fn _close(mouths: [Mouth], loud: [f64], gap: int) {
 }
 
 // The keys for a text in Latin letters that is spoken in so many seconds.
-fn read(text: str, seconds: f64) -> [Key] {
+fn read(text: str, seconds: f64) -> [MouthKey] {
 	let mouths: [Mouth] = []
 	let parts: [f64] = []
 	let s = lower(text)
@@ -106,15 +107,15 @@ fn read(text: str, seconds: f64) -> [Key] {
 		}
 		i += both==none ? 1 : 2
 	}
-	let keys: [Key] = []
+	let keys: [MouthKey] = []
 	if len(parts)==0||seconds<=0.0 { return keys }
 	let all = sum(parts)
 	var time = 0.0
 	for k in 0..len(parts) {
-		push(keys, Key { time: time, mouth: mouths[k], weight: mouths[k]==Rest ? 0.0 : 1.0 })
+		push(keys, MouthKey { time: time, mouth: mouths[k], weight: mouths[k]==Rest ? 0.0 : 1.0 })
 		time += seconds*parts[k]/all
 	}
-	push(keys, Key { time: seconds, mouth: Rest, weight: 0.0 })
+	push(keys, MouthKey { time: seconds, mouth: Rest, weight: 0.0 })
 	return keys
 }
 
@@ -140,7 +141,7 @@ fn _letter(c: int) -> Mouth {
 
 // How much of each shape the mouth has at a time, in the order of Mouth: a key holds and blends into the next one in
 // its last 60 ms.
-fn at(keys: [Key], time: f64) -> [f64] {
+fn at(keys: [MouthKey], time: f64) -> [f64] {
 	let w = array(6, 0.0)
 	if len(keys)==0 {
 		w[0] = 1.0

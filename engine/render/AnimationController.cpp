@@ -19,6 +19,7 @@ struct AnimationController::Parts {
     std::vector<ControlWay> ways;
     std::vector<ControlCondition> conditions;
     std::vector<ControlLayer> layers;
+    std::vector<std::string> layerNames;
     std::vector<ControlInput> inputs;
     std::vector<int> triggers;
     std::vector<std::vector<float>> masks; // per layer, per node 0..1; empty = whole model
@@ -80,14 +81,17 @@ std::shared_ptr<const AnimationController> AnimationController::compile(const Mo
                  reader(x).parts.stateNames.push_back(text(name));
              }, &to},
             into<ControlWay, fl_fn_ControlWay__void, &P::ways>(to), into<ControlCondition, fl_fn_ControlCondition__void, &P::conditions>(to),
-            {[](void* x, ControlLayer layer, fl_str) {
+            {[](void* x, ControlLayer layer, fl_str name) {
                  reader(x).parts.layers.push_back(layer);
+                 reader(x).parts.layerNames.push_back(text(name));
                  reader(x).parts.masks.emplace_back();
              }, &to},
             into<ControlInput, fl_fn_ControlInput__void, &P::inputs>(to), into<int, fl_fn_int__void, &P::triggers>(to), {takeMask, &to}) != 0)
         throw std::runtime_error(nemi_fdg_error());
     return std::make_shared<AnimationController>(model, std::move(parts));
 }
+
+const std::vector<std::string>& AnimationController::layerNames() const { return parts_->layerNames; }
 
 // ---------------------------------------------------------------- player
 
