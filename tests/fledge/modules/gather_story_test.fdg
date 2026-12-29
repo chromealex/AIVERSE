@@ -1,21 +1,26 @@
 // CommunityStory.h, without an external adviser. The fixture supplies
 // deposits with their original ordinals and a current contact snapshot.
 use ecs_world as world
+use game/ai_llm_bridge as llm
 use game/archive
 use game/digest
 use game/game
 use game/gather_journal as journal
 use game/gather_story as story
 use game/match_run as run
+use game/pairs
 use game/persistent_ecs as kept
 use game/pools
+use memories
 use mind_plans as mind
 use mind_turns as turns
 use tales
 
 struct Fixture { m: run.Run, r: story.Runtime, ctx: story.Context }
 
-fn _setup() -> Fixture! {
+fn _setup() -> Fixture! = _fixture(0)
+
+fn _fixture(reply_ticks: long) -> Fixture! {
 	let g = game.new_game()
 	let m = run.run_of(g, 1, 2, true, run.Role.Offline)
 	let t = turns.new_turns(g.world)
@@ -24,6 +29,7 @@ fn _setup() -> Fixture! {
 	caps[1] = 1
 	caps[2+turns.STORY] = story.STORY_CREDITS
 	caps[2+turns.DIALOGUE] = story.DIALOGUE_CREDITS
+	if reply_ticks>0 { caps[2+turns.ADVICE] = llm.CREDITS }
 	assert turns.share(t, caps)
 	let p = mind.new_planner(t)
 	game.create(g)
@@ -36,6 +42,11 @@ fn _setup() -> Fixture! {
 		let e = pools.in_world(a)
 		world.put(p.gates, e, turns.no_stamp())
 		world.put(t.thinkers, e, turns.MindThinker { revision: 0, channels: long(1)<<turns.DIALOGUE, seen: turns.NEVER })
+	}
+	if reply_ticks>0 {
+		let bridge = llm.install(m,t,0x7ffe,"demo.ai.community.llm-expiry")?
+		llm.attach(bridge,actors[0])
+		story.enable_advice(r,m,bridge,reply_ticks)
 	}
 	kept.seal(m.parts)
 	let traits: [u16] = array(24, 0)
@@ -52,12 +63,17 @@ fn _setup() -> Fixture! {
 fn _tick(x: Fixture, now: long, agents: [int]) {
 	let r = x.r
 	let t = r.planner.turns
+	x.m.g.tick = now
+	if let a = r.advice { llm.expire(a.bridge) }
 	let ordinals: [int] = []
 	for i in 0..len(agents) { push(ordinals, i*2+1) }
 	assert story.collect(r, now, ordinals, map(agents, i => r.agents[i]))
 	story.sample(r, now, x.ctx.leader)
 	if story.pending(r, r.agents[0], x.ctx) {
-		world.put(t.thinkers, pools.in_world(r.agents[0]), turns.MindThinker { revision: u64(now+1), channels: long(1)<<turns.DIALOGUE, seen: now })
+		let speaker = pools.in_world(r.agents[0])
+		let revision = story.awaiting(r) ? t.thinkers.data[world.row(t.thinkers,speaker)].revision : u64(now+1)
+		let channels = (long(1)<<turns.DIALOGUE)|(r.advice==none ? 0 : long(1)<<turns.ADVICE)
+		world.put(t.thinkers,speaker,turns.MindThinker { revision,channels,seen:now })
 	}
 	turns.give(t, now)
 	assert story.advance(r, now, x.ctx)
@@ -127,4 +143,70 @@ test "gather story rejects repeated event batches and keeps source ordinals" {
 	assert story.collect(x.r, 3, [], [])
 	let h = x.r.histories.data[0]
 	assert h.cursor==3&&h.big[1]==(u64(2)<<32)+18&&h.big[0]==1
+}
+
+fn _waiting() -> Fixture! {
+	let x = _fixture(2)?
+	_review(x)
+	x.ctx.head = [0,0,3,3,4]
+	for i in 1..4 {
+		push(x.ctx.episodes,memories.MindEpisode {
+			id:u64(i),subject:i==1 ? 1 : 2,source:0,happened:4,learned:4,topic:1,
+			importance:200,confidence:1000,origin:i==3 ? 1 : 0
+		})
+	}
+	_tick(x,5,[])
+	assert story.awaiting(x.r)&&x.r.journals.data[0].scene.inside
+	let t = x.r.planner.turns
+	let e = pools.in_world(x.r.agents[0])
+	assert turns.thought(t,e,5,turns.ADVICE)&&!turns.thought(t,e,5,turns.DIALOGUE)
+	return x
+}
+
+test "review exports only scoped firsthand successes and routes a preference through the dialogue gate" {
+	let x = _waiting()?
+	let a = pairs.the(x.r.advice)
+	let actor = x.r.agents[0]
+	let q = pairs.the(llm.state(a.bridge,actor)).request
+	assert q.id==1&&q.issued==5&&q.expires==7&&q.purpose==llm.DIALOGUE
+	assert q.catalog==story.DIALOGUE_CATALOG&&q.scope==turns.packed(x.r.base)
+	assert len(q.options)==2&&q.options[0]==1&&q.options[1]==3
+	assert len(q.facts)==3&&q.facts[0].value==800&&q.facts[1].value==500
+	assert q.facts[2].key==4&&q.facts[2].value==1
+	x.m.g.tick = 6
+	let stamp = llm.fingerprint(q)
+	assert !llm.apply(a.bridge,pairs.the(llm.reply(0x7ffe,actor,q.id,stamp,2,6)))
+	assert llm.apply(a.bridge,pairs.the(llm.reply(0x7ffe,actor,q.id,stamp,1,6)))
+	_tick(x,6,[])
+	assert pairs.the(llm.state(a.bridge,actor)).phase==llm.CONSUMED
+	let d = x.r.dialogues.data[0]
+	assert d.choice==1&&d.score==10000&&x.r.journals.data[0].scene.backlog[0].choice==1
+	assert turns.thought(x.r.planner.turns,pools.in_world(actor),6,turns.DIALOGUE)
+}
+
+test "waiting saves its sole attempt and expiry falls back without a second request" {
+	let x = _waiting()?
+	let a = archive.writer()
+	assert kept.through(x.m.parts,a,none)==""
+	let y = _fixture(2)?
+	y.ctx = x.ctx
+	assert kept.through(y.m.parts,archive.reader(a.data),none)==""
+	let bridge = pairs.the(y.r.advice).bridge
+	let actor = y.r.agents[0]
+	let q = pairs.the(llm.state(bridge,actor)).request
+	world.put(y.r.planner.turns.thinkers,pools.in_world(actor),turns.MindThinker { revision:q.revision,channels:0,seen:5 })
+	_tick(y,6,[])
+	assert story.awaiting(y.r)&&y.r.journals.data[0].scene.inside
+	_tick(y,7,[])
+	let b = pairs.the(llm.state(bridge,actor))
+	assert b.phase==llm.EXPIRED&&b.last_request==1&&y.r.journals.data[0].scene.backlog[0].choice==3
+}
+
+test "withdrawn disclosure cancels advice and the scorer may only acknowledge" {
+	let x = _waiting()?
+	x.ctx.disclosure = 0
+	_tick(x,6,[])
+	let bridge = pairs.the(x.r.advice).bridge
+	assert pairs.the(llm.state(bridge,x.r.agents[0])).phase==llm.CANCELLED
+	assert x.r.dialogues.data[0].choice==1&&x.r.dialogues.data[0].score==0
 }

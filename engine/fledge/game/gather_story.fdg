@@ -4,6 +4,7 @@
 use archive as ar
 use ecs
 use ecs_world as world
+use game/ai_llm_bridge as llm
 use game/ai_policy_parts as policy
 use game/gather_journal as journal
 use game/match_run as run
@@ -74,6 +75,7 @@ struct Runtime {
 	histories: world.Pool[History]
 	journals: world.Pool[journal.Journal]
 	dialogues: world.Pool[Dialogue]
+	advice: Advice?
 }
 
 fn _proposal() -> Proposal = Proposal { status: 0, target: 0, rule: 0, work: 0, score: 0, event: 0, subject: 0, object: 0, id: 0 }
@@ -192,7 +194,7 @@ fn install(m: run.Run, p: mind.Planner, base: pools.Entity, agents: [pools.Entit
 	let w = m.g.world
 	let r = Runtime {
 		planner: p, base: pools.in_world(base), agents: copy(agents), defs,
-		histories: world.member(w), journals: world.member(w), dialogues: world.member(w)
+		histories: world.member(w), journals: world.member(w), dialogues: world.member(w), advice:none
 	}
 	policy.save_pool(m.g, m.parts, "ai.story.opportunity", r.histories, _history(), _history_part)
 	policy.save_pool(m.g, m.parts, "demo.ai.community.story", r.journals, journal.blank(), journal.part)
@@ -325,9 +327,98 @@ fn _offer(r: Runtime, h: History, j: journal.Journal, ctx: Context, now: long, o
 	}
 }
 
+// CommunityStory.h. Both advice purposes share one bridge on the first
+// worker. The review itself has one persistent bit and never retries.
+const DIALOGUE_CATALOG: u64 = 0x434f4d4d4c4c4d31
+struct Advice {
+	bridge: llm.Runtime
+	ticks: long
+	attempted: world.Pool[bool]
+}
+
+fn _attempted_part(a: ar.Archive, x: bool) -> bool = ar.flag(a,x)
+
+fn enable_advice(r: Runtime, m: run.Run, bridge: llm.Runtime, ticks: long) {
+	if ticks==0 { return }
+	let attempted: world.Pool[bool] = world.member(m.g.world)
+	policy.save_pool(m.g,m.parts,"demo.ai.community.llm-dialogue",attempted,false,_attempted_part)
+	world.put(attempted,pools.in_world(r.agents[0]),false)
+	r.advice = Advice { bridge,ticks,attempted }
+}
+
+fn awaiting(r: Runtime) -> bool {
+	if let a = r.advice {
+		if let b = llm.state(a.bridge,r.agents[0]) { return llm.pending(b)&&b.request.purpose==llm.DIALOGUE }
+	}
+	return false
+}
+
+// Only trust, sociability and allowed firsthand success counts enter the
+// vocabulary. The depot identity stays in routing metadata.
+fn _snapshot(r: Runtime, ctx: Context, s: scenes.StoryState, revision: u64) -> llm.Request? {
+	if turns.packed(r.base)==0||!pending(r,r.agents[0],ctx)||len(ctx.traits)<2||len(ctx.head)<5||len(ctx.limits)<3 { return none }
+	if !memories.sound(ctx.head,ctx.limits,ctx.episodes,len(ctx.episodes)) { return none }
+	let facts = [llm.Fact { key:1,value:ctx.trust },llm.Fact { key:2,value:int(ctx.traits[1]) }]
+	let options: [long] = [1]
+	let available = scenes.choices(r.defs.world,s)
+	let allowed = ctx.knowledge&ctx.disclosure
+	for node in 1..3 {
+		if ctx.trust<500||allowed>>(node-1)&1==0||!contains(available,long(node+1)) { continue }
+		push(options,node+1)
+		var count = 0
+		for e in ctx.episodes {
+			if e.origin==0&&e.subject==u64(node)&&e.topic==1 { count++ }
+		}
+		push(facts,llm.Fact { key:node+2,value:count })
+	}
+	return llm.Request {
+		id:0,revision,scope:turns.packed(r.base),catalog:DIALOGUE_CATALOG,issued:0,expires:0,purpose:llm.DIALOGUE,facts,options
+	}
+}
+
+fn _matches(r: Runtime, ctx: Context, s: scenes.StoryState, q: llm.Request) -> bool {
+	let t = r.planner.turns
+	let i = world.row(t.thinkers,pools.in_world(r.agents[0]))
+	if i<0||t.thinkers.data[i].revision!=q.revision { return false }
+	if let snapshot = _snapshot(r,ctx,s,q.revision) { return llm.matches(q,snapshot) }
+	return false
+}
+
+// -1 waits without consuming a dialogue grant. Zero means local scoring.
+fn _preference(r: Runtime, a: Advice, ctx: Context, s: scenes.StoryState, now: long, revision: u64) -> long {
+	let actor = r.agents[0]
+	let i = world.row(a.attempted,pools.in_world(actor))
+	if i<0 { return 0 }
+	if let b = llm.state(a.bridge,actor) {
+		if llm.pending(b) {
+			let q = b.request
+			if q.purpose!=llm.DIALOGUE||now>=q.expires||!_matches(r,ctx,s,q) {
+				llm.cancel(a.bridge,actor)
+				return 0
+			}
+			if b.phase==llm.WAITING { return -1 }
+			if let id = llm.consume(a.bridge,actor,q.scope,q.catalog,
+				(request,choice)=>_matches(r,ctx,s,request)&&(choice==0||contains(request.options,choice))) { return id }
+			llm.cancel(a.bridge,actor)
+			return 0
+		}
+		if a.attempted.data[i]||b.last_request>=_MAX||a.ticks>turns.NEVER-now { return 0 }
+		if let q = _snapshot(r,ctx,s,revision) {
+			if len(q.options)<2 { return 0 }
+			world.changes(a.attempted,i)
+			a.attempted.data[i] = true
+			q.id = b.last_request+1
+			q.issued = now
+			q.expires = now+a.ticks
+			if llm.request(a.bridge,actor,q,a.ticks,request=>_matches(r,ctx,s,request)) { return -1 }
+		}
+	}
+	return 0
+}
+
 // Scene 1 has exactly three choices. small_talk reads the packed option
 // columns: either acknowledge unconditionally or disclose one known topic.
-fn _line(r: Runtime, s: scenes.StoryState, ctx: Context, now: long, revision: u64) -> Dialogue {
+fn _line(r: Runtime, s: scenes.StoryState, ctx: Context, now: long, revision: u64, preference: long) -> Dialogue {
 	let d = _dialogue()
 	d.listener = pools.in_world(r.agents[1])
 	d.tick = now
@@ -344,11 +435,12 @@ fn _line(r: Runtime, s: scenes.StoryState, ctx: Context, now: long, revision: u6
 		let k = i*talk.LINE
 		ids[k] = u64(i+1)
 		weights[4*k+32] = contains(available, long(i+1)) ? 1 : 0
+		if i+1==preference { words[2*k+8] = 10000 }
 		if i==0 { continue }
 		ids[k+1] = u64(1)<<(i-1)
 		ids[k+2] = ids[k+1]
 		weights[4*k+14] = 500
-		words[2*k+8] = 100
+		words[2*k+8] += 100
 		weights[4*k+23] = 100 // sociability
 	}
 	let big: [u64] = [d.conversation, d.turn, turns.packed(d.listener), ctx.knowledge, ctx.disclosure]
@@ -383,8 +475,13 @@ fn _speak(r: Runtime, s: scenes.StoryState, ctx: Context, now: long, commands: [
 	let listener = pools.in_world(r.agents[1])
 	let i = turns.seen_now(t, speaker, now)
 	if i<0||ecs.same(speaker, listener)||!world.alive(t.world.entities, listener)||turns.packed(listener)==0||!world.has(r.dialogues, speaker) { return }
+	var preference: long = 0
+	if let a = r.advice {
+		preference = _preference(r,a,ctx,s,now,t.thinkers.data[i].revision)
+		if preference<0 { return }
+	}
 	if !turns.use_turn(t, speaker, now, turns.DIALOGUE, DIALOGUE_CREDITS) { return }
-	let d = _line(r, s, ctx, now, t.thinkers.data[i].revision)
+	let d = _line(r, s, ctx, now, t.thinkers.data[i].revision, preference)
 	world.put(r.dialogues, speaker, d)
 	let gate = world.row(r.planner.gates, speaker)
 	if gate>=0&&d.status==talk.CHOSEN&&d.topics&~ctx.knowledge==0&&turns.thought(t, speaker, now, turns.DIALOGUE) {

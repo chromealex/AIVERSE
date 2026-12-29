@@ -9,6 +9,7 @@
     "tests/fledge/modules/gather_story_test.fdg",
     "tests/fledge/modules/gather_reports_test.fdg",
     "docs/agent-handoffs/fledge-clients-gather-story.md",
+    "docs/agent-handoffs/fledge-clients-gather-dialogue.md",
     "docs/agent-handoffs/fledge-clients-gather-reports.md",
     "engine/fledge/game/waypoint_analysis.fdg",
     "tests/fledge/modules/waypoint_analysis_test.fdg",

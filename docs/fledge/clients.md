@@ -692,3 +692,18 @@ eligible path for each root, with credibility reduced at every hop.
 A grant can be spent even if disclosure fails. Slot utility uses the
 prior SOCIETY sample and never changes reservations. Run
 `python3 tools/fledge/module_tests.py gather_reports`.
+
+## Optional gather dialogue advice
+
+Port the opt-in single review request from CommunityStory.h. Preserve
+the restricted facts, recheck current legal choices and owner revision,
+and keep the same dialogue scorer and action gate on fallback or reply.
+Exercise waiting, expiry, authorization changes and valid preferences.
+
+`game/gather_story.enable_advice` attaches the single-attempt component
+to the first worker only when dialogue advice is enabled. The request
+contains trust, sociability and permitted firsthand success counts.
+The story waits for a reply or expiry without spending a dialogue grant.
+A permitted response adds 10,000 to one legal choice before local scoring.
+The direct decoder cases in `gather_story_test.fdg` run offline. The
+example's command ID overlaps the live-edit reservation in both hosts.
