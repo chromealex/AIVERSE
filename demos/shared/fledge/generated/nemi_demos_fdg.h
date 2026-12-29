@@ -62,6 +62,26 @@ FL_STATIC_ASSERT(offsetof(DemosVault, has_key) == 44);
 FL_STATIC_ASSERT(offsetof(DemosVault, lever) == 45);
 FL_STATIC_ASSERT(offsetof(DemosVault, finished) == 46);
 FL_STATIC_ASSERT(offsetof(DemosVault, walking) == 47);
+#ifndef FLEDGE_vec3
+#define FLEDGE_vec3
+typedef struct vec3 { float x; float y; float z; } vec3; /* fields: largest first, as Fledge keeps them */
+#endif
+FL_STATIC_ASSERT(sizeof(vec3) == 12);
+FL_STATIC_ASSERT(FL_ALIGNOF(vec3) == 4);
+FL_STATIC_ASSERT(offsetof(vec3, x) == 0);
+FL_STATIC_ASSERT(offsetof(vec3, y) == 4);
+FL_STATIC_ASSERT(offsetof(vec3, z) == 8);
+typedef struct DemosMelt { int32_t solid; int32_t liquid; int32_t hottest; } DemosMelt; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(DemosMelt) == 12);
+FL_STATIC_ASSERT(FL_ALIGNOF(DemosMelt) == 4);
+FL_STATIC_ASSERT(offsetof(DemosMelt, solid) == 0);
+FL_STATIC_ASSERT(offsetof(DemosMelt, liquid) == 4);
+FL_STATIC_ASSERT(offsetof(DemosMelt, hottest) == 8);
+typedef struct DemosRings { float note; bool blow; } DemosRings; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(DemosRings) == 8);
+FL_STATIC_ASSERT(FL_ALIGNOF(DemosRings) == 4);
+FL_STATIC_ASSERT(offsetof(DemosRings, note) == 0);
+FL_STATIC_ASSERT(offsetof(DemosRings, blow) == 4);
 typedef struct DemosListener { float x; float z; float yaw; float stride; } DemosListener; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(DemosListener) == 16);
 FL_STATIC_ASSERT(FL_ALIGNOF(DemosListener) == 4);
@@ -77,15 +97,6 @@ FL_STATIC_ASSERT(offsetof(DemosBurst, y) == 4);
 FL_STATIC_ASSERT(offsetof(DemosBurst, z) == 8);
 FL_STATIC_ASSERT(offsetof(DemosBurst, age) == 12);
 FL_STATIC_ASSERT(offsetof(DemosBurst, radius) == 16);
-#ifndef FLEDGE_vec3
-#define FLEDGE_vec3
-typedef struct vec3 { float x; float y; float z; } vec3; /* fields: largest first, as Fledge keeps them */
-#endif
-FL_STATIC_ASSERT(sizeof(vec3) == 12);
-FL_STATIC_ASSERT(FL_ALIGNOF(vec3) == 4);
-FL_STATIC_ASSERT(offsetof(vec3, x) == 0);
-FL_STATIC_ASSERT(offsetof(vec3, y) == 4);
-FL_STATIC_ASSERT(offsetof(vec3, z) == 8);
 typedef struct DemosXrHit { float x; float y; float z; int32_t kind; } DemosXrHit; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(DemosXrHit) == 16);
 FL_STATIC_ASSERT(FL_ALIGNOF(DemosXrHit) == 4);
@@ -112,6 +123,11 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_vec4) == FL_ALIGNOF(int64_t));
 #define FL_TYPE_fl_arr_u8
 typedef struct { uint8_t *ptr; int64_t len; } fl_arr_u8;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_u8) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_f64
+#define FL_TYPE_fl_arr_f64
+typedef struct { double *ptr; int64_t len; } fl_arr_f64;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_f64) == FL_ALIGNOF(int64_t));
 #endif
 #ifndef FL_TYPE_fl_arr_long
 #define FL_TYPE_fl_arr_long
@@ -180,6 +196,28 @@ fl_arr_vec4 nemi_demos_soft_ground(fl_arr_f32 stones, int32_t crossing, float x,
 fl_arr_vec4 nemi_demos_town(fl_arr_int owners, fl_arr_int up, int32_t tick, fl_arr_f32 people);
 /* the result lives until the call after next on this thread: copy it, or call nemi_demos_fdg_keep() to keep it until nemi_demos_fdg_thread_end() */
 fl_arr_vec4 nemi_demos_workshop(fl_arr_f32 things, fl_arr_f32 bars, fl_arr_f32 ripples, float z, float half);
+/* the result lives until the call after next on this thread: copy it, or call nemi_demos_fdg_keep() to keep it until nemi_demos_fdg_thread_end() */
+fl_arr_int nemi_demos_bench_shape(int32_t what);
+vec3 nemi_demos_bench_cell(float x, float y, float z, int32_t wide, int32_t deep);
+vec4 nemi_demos_bench_hit(fl_arr_u8 matter, int32_t wide, int32_t high, int32_t deep, float x, float y, float z, float dx, float dy, float dz);
+DemosMelt nemi_demos_bench_tally(fl_arr_u8 matter, fl_arr_int energies, fl_arr_int warmth, fl_arr_int middles, int32_t stone);
+/* the result lives until the call after next on this thread: copy it, or call nemi_demos_fdg_keep() to keep it until nemi_demos_fdg_thread_end() */
+fl_str nemi_demos_house_bank(void);
+/* the result lives until the call after next on this thread: copy it, or call nemi_demos_fdg_keep() to keep it until nemi_demos_fdg_thread_end() */
+fl_str nemi_demos_house_materials(void);
+/* the result lives until the call after next on this thread: copy it, or call nemi_demos_fdg_keep() to keep it until nemi_demos_fdg_thread_end() */
+fl_arr_f32 nemi_demos_house_doors(void);
+/* the result lives until the call after next on this thread: copy it, or call nemi_demos_fdg_keep() to keep it until nemi_demos_fdg_thread_end() */
+fl_arr_f32 nemi_demos_house_walls(fl_arr_f32 doors);
+/* the result lives until the call after next on this thread: copy it, or call nemi_demos_fdg_keep() to keep it until nemi_demos_fdg_thread_end() */
+fl_arr_f32 nemi_demos_house_places(void);
+/* the result lives until the call after next on this thread: copy it, or call nemi_demos_fdg_keep() to keep it until nemi_demos_fdg_thread_end() */
+fl_arr_f32 nemi_demos_house_blocks(fl_arr_f32 walls, fl_arr_f32 doors, int32_t material, float corner_x, float corner_z, float wide, float deep);
+int32_t nemi_demos_house_door_at(fl_arr_f32 doors, float x, float y, float z, float dx, float dy, float dz);
+void nemi_demos_house_walk(fl_arr_f32 who, float x, float z);
+void nemi_demos_house_step(fl_arr_f32 who, float seconds, fl_arr_f32 walls, fl_arr_f32 doors, fl_arr_f32 places, fl_arr_f32 way);
+void nemi_demos_house_swing(fl_arr_f32 doors, fl_arr_f32 beats, float seconds);
+DemosRings nemi_demos_house_rings(fl_arr_f64 clock, double seconds);
 /* the result lives until the call after next on this thread: copy it, or call nemi_demos_fdg_keep() to keep it until nemi_demos_fdg_thread_end() */
 fl_arr_vec4 nemi_demos_rooms(float time, int32_t material, fl_arr_f32 walls, fl_arr_f32 doors, DemosListener who, fl_arr_f32 sources, fl_arr_f32 ways, fl_arr_int points);
 /* the result lives until the call after next on this thread: copy it, or call nemi_demos_fdg_keep() to keep it until nemi_demos_fdg_thread_end() */

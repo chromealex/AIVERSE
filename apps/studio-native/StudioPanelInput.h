@@ -9,6 +9,7 @@
 #include "engine/platform/Platform.h"
 #include "engine/platform/EnhancedInputConfig.h"
 #include "engine/platform/EnhancedInputAdapter.h"
+#include "apps/editor/fledge/FlatHand.h"
 #include <array>
 #include <cmath>
 #include <map>
@@ -28,7 +29,6 @@ public:
     static constexpr std::array<uint64_t,7> keyboardIds{101,102,103,104,108,109,110};
     static constexpr std::array<const char*,7> keyboardLabels{"Rotate","Delete","DeleteAlt","Cancel","HierarchyRename","HierarchyFocus","HierarchyDuplicate"};
     static constexpr std::array<Key,7> keyboardDefaults{Key::R,Key::Delete,Key::Backspace,Key::Escape,Key::F2,Key::F,Key::D};
-    static constexpr double dragThreshold=4; // panel pixels before a press becomes a drag
     struct Sample {
         unsigned buttons=0;      // DOM mask: primary=1, secondary=2, middle=4
         double x=0,y=0;          // pointer position in panel pixels
@@ -174,11 +174,11 @@ public:
     // Focus, capture or owner loss: no stale button or half-finished drag survives.
     std::vector<Event> cancel(){
         std::vector<Event> out;
-        if(dragging_)out.push_back({"dragCancel",lastX_,lastY_});
+        if(hand_.dragging)out.push_back({"dragCancel",lastX_,lastY_});
         adapter_.focusLost();
         for(int i=0;i<3;++i)flow_->setControl({pfi::Device::MouseButton,i},0.f);
         flow_->update(0);
-        primary_=false;dragging_=false;travel_=0;hasPosition_=false;pen_=false;pressure_=1;
+        hand_={};hasPosition_=false;pen_=false;
         return out;
     }
     // The host can query modifiers after an ordinary list widget activation.
@@ -211,7 +211,7 @@ public:
                 flow_->setControl({Device::MouseAxis,2},pen_?float(s.pressure):0.f);
             }
             flow_->addDelta({Device::MouseWheel,1},float(s.wheel));
-            const char* command=nullptr;
+            auto command=fledge::FlatEventKind::Select; // none
             bool rotate=false,remove=false,escape=false,secondaryUp=false,undo=false,redo=false;
             for(const auto& e:flow_->update(float(s.seconds))){
                 if(e.phase!=Phase::Triggered)continue;
@@ -221,58 +221,22 @@ public:
                 else if(e.action=="SecondaryRelease")secondaryUp=true;
                 else if(e.action=="Undo")undo=true;
                 else if(e.action=="Redo")redo=true;
-                else if(hierarchy&&e.action=="HierarchyRename")command="rename";
-                else if(hierarchy&&e.action=="HierarchyFocus")command="focus";
-                else if(hierarchy&&e.action=="HierarchyDuplicate")command="duplicate";
+                else if(hierarchy&&e.action=="HierarchyRename")command=fledge::FlatEventKind::Rename;
+                else if(hierarchy&&e.action=="HierarchyFocus")command=fledge::FlatEventKind::Focus;
+                else if(hierarchy&&e.action=="HierarchyDuplicate")command=fledge::FlatEventKind::Duplicate;
             }
             const bool shift=value("Shift").actuated();
             const bool primary=value("Primary").actuated(),middle=value("Middle").actuated(),secondary=value("Secondary").actuated();
-            auto emit=[&](const char* kind,double x,double y,double ddx=0,double ddy=0,double amount=0){
-                out.push_back({kind,x,y,ddx,ddy,amount,shift});
-            };
-            // Pen strokes: drag events carry the resolved pressure (at least 0.001 so a feather touch stays a pen
-            // sample); mouse drags keep amount 0.
-            if(pen_&&primary)pressure_=std::max(0.001,double(value("Pressure").x));
-            const double strokeAmount=pen_?pressure_:0;
-            // Primary: press, drag beyond the threshold, release. A second button aborts the gesture.
-            if(primary&&!primary_){
-                pressX_=lastX_;pressY_=lastY_;travel_=0;dragging_=false;
-                aborted_=middle||secondary||(annotation&&!s.hasPointer);
-                // Drawing starts on the semantic press; tiny marks matter.
-                if(annotation&&!aborted_){dragging_=true;emit("dragStart",pressX_,pressY_,0,0,strokeAmount);}
+            const auto motion=value("PointerMotion"),pan=value("Pan"),zoom=value("Zoom");
+            const fledge::FlatSample sample{lastX_,lastY_,motion.x,motion.y,pan.actuated()?pan.x:0,pan.actuated()?pan.y:0,
+                zoom.actuated()?zoom.x:0,value("Pressure").x,primary,middle,secondary,s.hasPointer,
+                s.hasPointer&&!s.buttons&&(dx!=0||dy!=0),pen_,annotation,hierarchy,rotate,remove,escape,secondaryUp,undo,redo,command};
+            for(const auto& e:fledge::flatEvents(hand_,sample)){
+                const Event event{kinds[size_t(e.kind)],e.x,e.y,e.dx,e.dy,e.amount,shift};
+                if(e.kind==fledge::FlatEventKind::Hover&&!out.empty()&&out.back().kind=="hover")out.back()=event;
+                else out.push_back(event);
             }
-            if(primary&&(middle||secondary)&&!aborted_){
-                if(dragging_)emit("dragCancel",lastX_,lastY_);
-                aborted_=true;dragging_=false;
-            }
-            if(primary&&!aborted_){
-                const auto motion=value("PointerMotion");
-                // Travel is measured from the press point: the pointer jump that arrives with the press itself (an
-                // instant click whose move, down and up share one frame) is not a drag.
-                travel_=std::max(travel_,std::hypot(lastX_-pressX_,lastY_-pressY_));
-                if(!dragging_&&travel_>dragThreshold){dragging_=true;emit("dragStart",pressX_,pressY_,0,0,strokeAmount);}
-                if(dragging_&&(motion.x!=0||motion.y!=0))emit("drag",lastX_,lastY_,motion.x,motion.y,strokeAmount);
-            }
-            if(!primary&&primary_&&!aborted_)emit(dragging_?"dragEnd":"select",lastX_,lastY_,0,0,dragging_?strokeAmount:0);
-            if(!primary){dragging_=false;aborted_=false;travel_=0;}
-            primary_=primary;
-            const auto pan=value("Pan");
-            if(pan.actuated())emit("pan",lastX_,lastY_,pan.x,pan.y);
-            const auto zoom=value("Zoom");
-            if(zoom.actuated())emit("zoom",lastX_,lastY_,0,0,zoom.x);
-            if(!annotation&&s.hasPointer&&!s.buttons&&(dx!=0||dy!=0)){
-                if(!out.empty()&&out.back().kind=="hover")out.back()={"hover",lastX_,lastY_,0,0,0,shift};
-                else emit("hover",lastX_,lastY_);
-            }
-            if(rotate&&!hierarchy)emit("rotate",lastX_,lastY_);
-            if(command&&!dragging_&&!remove&&!escape)emit(command,lastX_,lastY_);
-            if(undo&&!dragging_)emit("undo",lastX_,lastY_);
-            if(redo&&!dragging_)emit("redo",lastX_,lastY_);
-            if(remove&&!dragging_)emit("delete",lastX_,lastY_);
-            if(escape||(secondaryUp&&!primary)){
-                if(dragging_){emit("dragCancel",lastX_,lastY_);dragging_=false;aborted_=true;}
-                else emit("cancel",lastX_,lastY_);
-            }
+            hand_=fledge::flatNext(hand_,sample);
         }
         return out;
     }
@@ -282,9 +246,11 @@ private:
     std::vector<pfi::VoiceCommand> voiceCommands_;
     std::unique_ptr<pfi::VoiceGrammar> voiceGrammar_;
     std::unique_ptr<pfi::VoiceInput> voice_;
-    bool primary_=false,dragging_=false,aborted_=false,hasPosition_=false,pen_=false;
-    double pressure_=1;
-    double travel_=0,pressX_=0,pressY_=0,lastX_=0,lastY_=0;
+    fledge::FlatHand hand_;
+    bool hasPosition_=false,pen_=false;
+    double lastX_=0,lastY_=0;
+    static constexpr std::array<const char*,16> kinds{"select","dragStart","drag","dragEnd","dragCancel","pan","zoom","hover","rotate","delete",
+        "cancel","undo","redo","rename","focus","duplicate"}; // FlatEventKind
     void def(pfi::InputAction a){if(!flow_->defineAction(std::move(a)))throw std::logic_error("Panel input action");}
     pfi::Value value(const char* n)const{const auto* s=flow_->state(n);return s&&s->active?s->value:pfi::Value{};}
     static bool bounded(double v,double limit){return std::isfinite(v)&&std::abs(v)<=limit;}

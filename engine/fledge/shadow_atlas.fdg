@@ -1,0 +1,94 @@
+// The pages of shadow_pages.fdg on the graphics card: one large depth, the table that says where a page lies in it, and the passes that draw pages
+// (engine/render/VirtualShadowDepthAtlas.h, which knows whose pages they are and when the card is done with them).
+use gpu
+use gpu_draw as draw
+
+// Places in `own`.
+const DEPTH = 0
+const TABLE = 1
+const SHADER = 2 // of a triangle that wipes a page
+const PIPE = 3
+const CORNERS = 4
+const INDICES = 5
+const OWN = 6
+
+const PAGE = 128 // texels of a side
+const WIPE_BYTES = 30 // of the triangle
+
+// Columns of an atlas for so many pages: it is as good as square.
+fn columns(pages: int) -> int {
+	var n = 1
+	while n*n<pages { n += 1 }
+	return n
+}
+
+// `texts`: vertex, fragment and Metal of the shader. Where it stops at something that fails, `own` keeps what is there already.
+fn make(g: gpu.Gpu, own: [u32], width, height, wide, high, layers: int, texts: [str]) -> bool {
+	let d = draw.texture_desc(width, height, draw.DEPTH, draw.TARGET, "virtual shadow depth atlas")
+	d.levels = 1
+	own[DEPTH] = draw.create_texture(g, d, [])
+	if own[DEPTH]==0 { return false }
+	// Its rows are uploaded before anything reads it.
+	let t = draw.texture_desc(wide, high, draw.RGBA8, 0, "")
+	t.dimension = draw.D2_ARRAY
+	t.layers = layers
+	t.levels = 1
+	own[TABLE] = draw.create_texture(g, t, [])
+	if own[TABLE]==0 { return false }
+	let s = draw.shader_desc(texts[0], texts[1], texts[2], "virtual shadow page clear", 0, 0)
+	s.linked = true
+	own[SHADER] = draw.create_shader(g, s)
+	if own[SHADER]==0 { return false }
+	let p = draw.pipeline_desc(int(own[SHADER]), [draw.Attribute { location: 0, format: draw.FLOAT2, at: 0 }], 8, "virtual shadow page depth overwrite")
+	p.indices = draw.UINT16
+	p.depth_only = true
+	p.color_write = false
+	p.depth_always = true
+	p.cull = draw.CULL_NONE
+	own[PIPE] = draw.create_pipeline(g, p)
+	if own[PIPE]==0 { return false }
+	own[CORNERS] = gpu.create_floats(g, gpu.VERTEX, [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0], 0, "virtual shadow clear vertices")
+	own[INDICES] = gpu.create_bytes(g, gpu.INDEX, [0, 0, 1, 0, 2, 0], 0, "virtual shadow clear indices")
+	return own[CORNERS]!=0&&own[INDICES]!=0
+}
+
+fn drop(g: gpu.Gpu, own: [u32]) {
+	if own[PIPE]!=0 { draw.destroy_pipeline(g, int(own[PIPE])) }
+	if own[SHADER]!=0 { draw.destroy_shader(g, int(own[SHADER])) }
+	if own[CORNERS]!=0 { gpu.destroy_buffer(g, int(own[CORNERS])) }
+	if own[INDICES]!=0 { gpu.destroy_buffer(g, int(own[INDICES])) }
+	if own[DEPTH]!=0 { draw.destroy_texture(g, int(own[DEPTH])) }
+	if own[TABLE]!=0 { draw.destroy_texture(g, int(own[TABLE])) }
+	for i in 0..OWN { own[i] = 0 }
+}
+
+// A triangle at the far end that is always written: the clear of a pass would wipe the pages beside it too.
+fn _wipe(g: gpu.Gpu, own: [u32]) -> bool {
+	if !draw.set_pipeline_checked(g, int(own[PIPE])) { return false }
+	draw.set_vertices(g, int(own[CORNERS]), 0)
+	draw.set_indices(g, int(own[INDICES]), 0)
+	return draw.draw_checked(g, 3, 0, 0, 1, true)
+}
+
+// Draws pages into their places. `page` draws what casts shadows into the page of that number and is false if anything is missing; then the page
+// is not good, but the card may still write to it. The whole atlas is wiped at the `first` pass, later the pages that are drawn. False if no pass
+// can be begun.
+fn pages(g: gpu.Gpu, own: [u32], slots: [int], in_row: int, first: bool, good: [int], page: fn(int) -> bool) -> bool {
+	let depth = draw.attachment(int(own[DEPTH]), 0, 0)
+	depth.clear = first
+	if !draw.begin_targets(g, [], depth, 1.0, true) { return false }
+	for i in 0..len(slots) {
+		var done = slots[i]>=0&&gpu.healthy(g)
+		if done {
+			let x = slots[i]%in_row*PAGE
+			let y = slots[i]/in_row*PAGE
+			draw.viewport(g, x, y, PAGE, PAGE)
+			draw.scissor(g, x, y, PAGE, PAGE)
+			done = (first||_wipe(g, own))&&page(i)
+		}
+		good[i] = done ? 1 : 0
+	}
+	draw.scissor(g, 0, 0, 0, 0)
+	draw.end_pass(g)
+	return true
+}

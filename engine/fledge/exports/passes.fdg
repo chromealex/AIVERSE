@@ -1,0 +1,100 @@
+// What engine/render needs of the passes of a frame, beside exports/render.fdg.
+use frame_graph
+use frame_plan
+use gpu
+use json_tree
+use post_compositor
+use post_draw
+use post_store
+
+fn _store(door: ptr, rows: [long]) -> post_store.Store = post_store.Store { g: gpu.Gpu { door }, rows }
+
+// ---- the pictures of PRISMA
+
+@export(nemi_fdg_store_wait) fn store_wait(door: ptr, rows: [long], texture: int) { post_store.wait_for(_store(door, rows), texture, 0) }
+
+@export(nemi_fdg_store_collect) fn store_collect(door: ptr, rows: [long], done: long) { post_store.collect(_store(door, rows), done) }
+
+@export(nemi_fdg_store_release) fn store_release(door: ptr, rows: [long], all: bool) { post_store.release(_store(door, rows), all) }
+
+@export(nemi_fdg_store_size) fn store_size(door: ptr, rows: [long], width, height: int, make: bool) -> long {
+	let s = _store(door, rows)
+	return make ? post_store.size_of(s, width, height) : post_store.known_size(s, width, height)
+}
+
+@export(nemi_fdg_store_retire_others) fn store_retire_others(door: ptr, rows: [long], sizes: [int]) -> int = post_store.retire_others(_store(door, rows), sizes)
+
+@export(nemi_fdg_store_target) fn store_target(door: ptr, rows: [long], owner: long, role, width, height, format: int, smooth: bool, label: str) -> int {
+	return post_store.target(_store(door, rows), owner, role, width, height, format, smooth, label)
+}
+
+@export(nemi_fdg_store_depth) fn store_depth(door: ptr, rows: [long], owner: long, width, height: int, scratch: bool) -> int {
+	return post_store.depth(_store(door, rows), owner, width, height, scratch)
+}
+
+@export(nemi_fdg_store_storage) fn store_storage(door: ptr, rows: [long], owner: long) -> bool {
+	let s = _store(door, rows)
+	return post_store.give_storage(s, post_store.find_key(s, owner, post_store.SCENE))
+}
+
+@export(nemi_fdg_store_other_scene) fn store_other_scene(door: ptr, rows: [long], width, height, format, other: int) -> bool {
+	return post_store.prepare_other_scene(_store(door, rows), width, height, format, other)
+}
+
+@export(nemi_fdg_store_drop_others) fn store_drop_others(door: ptr, rows: [long]) { post_store.drop_other_scenes(_store(door, rows)) }
+
+@export(nemi_fdg_store_waiting) fn store_waiting(door: ptr, rows, out: [long]) { post_store.count_waiting(_store(door, rows), out) }
+
+@export(nemi_fdg_store_memory) fn store_memory(door: ptr, rows, views, owned, view_out, out: [long]) {
+	post_store.count_memory(_store(door, rows), views, owned, view_out, out)
+}
+
+// ---- its passes
+
+struct DrawnWith {
+	owner: long
+	triangle: int
+	passes: int // that were drawn before
+	hdr: bool
+}
+
+fn _drawing(door: ptr, rows: [long], pipelines: [int], w: DrawnWith) -> post_draw.Drawing {
+	return post_draw.Drawing { s: _store(door, rows), owner: w.owner, pipelines, triangle: w.triangle, hdr: w.hdr, passes: w.passes, error: "" }
+}
+
+@export(nemi_fdg_post_pass) fn post_pass(door: ptr, rows: [long], w: DrawnWith, to: post_draw.Picture, pipeline: int, numbers: [f32], textures: [int]) -> int {
+	let d = _drawing(door, rows, [], w)
+	post_draw.pass_over(d, to, pipeline, numbers, textures)
+	return d.passes
+}
+
+// `way`: 0 as they stand, 1 through a graph, 2 with the way down of the glow in the pool of the graph. `drawn`: the passes that were drawn, with
+// those before, and the picture. Gives an error.
+@export(nemi_fdg_post_run_steps) fn post_run_steps(door: ptr, rows: [long], pipelines: [int], w: DrawnWith, source: post_draw.Picture, steps: [int], numbers: [f32], result, way: int, drawn: [int]) -> str {
+	let d = _drawing(door, rows, pipelines, w)
+	let count = len(steps)/6
+	drawn[1] = way==0 ? post_draw.run_steps(d, source, steps, numbers, 0, count, result) : post_draw.run_step_graph(d, source, steps, numbers, 0, count, result, way==2)
+	drawn[0] = d.passes
+	return d.error
+}
+
+// The numbers of a compositor: how many pictures, passes, the output, then three for each picture, four for each pass and the order.
+@export(nemi_fdg_compositor_read) fn compositor_read(doc: str, amounts: [f32], shader: fn(int) -> bool) -> [int]! {
+	let c = post_compositor.read(json_tree.read(doc)?, shader)?
+	for i in 0..len(c.amounts) { amounts[i] = c.amounts[i] }
+	let out: [int] = [len(c.names), len(c.order), c.output]
+	for list in [c.pictures, c.passes, c.order] { for v in list { push(out, v) } }
+	return out
+}
+
+@export(nemi_fdg_compositor_run) fn compositor_run(door: ptr, rows: [long], w: DrawnWith, scene: post_draw.Picture, form: [int], amounts: [f32], cameras: [int], flip, seconds: f32, drawn: [int], program: fn(int) -> int, image: fn(int, int) -> int) -> post_compositor.CompositorEnd {
+	let d = _drawing(door, rows, [], w)
+	let pictures = 3+form[0]*post_compositor.PICTURE
+	let passes = pictures+form[1]*post_compositor.PASS
+	let c = post_compositor.Compositor { names: [], pictures: form[3..pictures], passes: form[pictures..passes], order: form[passes..passes+form[1]], amounts, output: form[2] }
+	let out = post_compositor.compose(d, scene, c, cameras, flip, seconds, program, image)
+	drawn[0] = d.passes
+	return out
+}
+
+@export(nemi_fdg_compositor_program) fn compositor_program(does: int) -> int = post_compositor.program_of(does)

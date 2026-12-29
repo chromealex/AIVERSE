@@ -1,0 +1,244 @@
+// The house of the sound demo: its walls and doors, the walk of the one who listens, and when its things sound. demos/sound-rooms/House.h
+// keeps the state in rows of numbers and carries it to the mixer.
+use math
+
+const WALL = 4 // numbers of one wall: middle x, z, width, depth
+const DOOR = 5 // of one door: x, z, 1 when it is along x, 1 when it is open, how far it swung
+const PLACE = 3 // of one thing that sounds
+const BLOCK = 7 // of one block of matter: middle, size, number of its material in `materials`
+const HIGH: f32 = 2.8
+const _THICK: f32 = 0.25
+const _WIDE: f32 = 1.3 // a door
+const _LEAF: f32 = 0.1 // how thick a door is
+const _LEFT: f32 = -6.0
+const _RIGHT: f32 = 6.0
+const _BACK: f32 = -4.6
+const _FRONT: f32 = 4.6
+const _HALL_BACK: f32 = -0.9
+const _HALL_FRONT: f32 = 0.9
+const _SPLIT: f32 = 1.0
+const _BODY: f32 = 0.3
+const _TURN: f32 = 6.2831853
+const _EARTH = 4
+const _WOOD = 1
+
+const X = 0 // numbers of the listener
+const Z = 1
+const YAW = 2
+const STRIDE = 3
+const GOAL_X = 4
+const GOAL_Z = 5
+const WALKS = 6
+
+let _SONG: [int] = [0, 4, 7, 12, 11, 7, 4, 7, 5, 9, 12, 17, 16, 12, 9, 12] // semitones above C
+
+fn bank() -> str { return @"{""spatial"":{""minDistance"":2.5,""maxDistance"":40,""rolloff"":""inverse"",""airAbsorption"":0},""sounds"":{
+  ""note"":{""synth"":[{""wave"":""triangle"",""freq"":261.63,""duration"":0.55,""attack"":0.004,""release"":0.45,""volume"":0.8},
+  {""wave"":""sine"",""freq"":523.25,""duration"":0.4,""attack"":0.004,""release"":0.35,""volume"":0.3},
+  {""wave"":""square"",""freq"":261.63,""duration"":0.2,""release"":0.18,""lowpass"":2500,""volume"":0.12}],""maxInstances"":8},
+  ""anvil"":{""contact"":{""material"":""steel"",""shape"":{""box"":[0.5,0.03,0.09]},""against"":""steel"",""speed"":[1.5,2.5],""variations"":3},""maxInstances"":4},
+  ""water"":{""synth"":[{""wave"":""noise"",""freq"":9000,""duration"":3,""attack"":0.001,""release"":0.001,""lowpass"":3500,""volume"":0.35}],""loop"":true}}}" }
+
+// The first four are those that the walls can have.
+fn materials() -> str { return "concrete wood glass curtain earth" }
+
+fn doors() -> [f32] {
+	return [
+		-3.4, _HALL_BACK, 1.0, 1.0, 1.0,
+		3.6, _HALL_BACK, 1.0, 0.0, 0.0,
+		-1.6, _HALL_FRONT, 1.0, 1.0, 1.0,
+		_RIGHT, 0.0, 0.0, 1.0, 1.0
+	]
+}
+
+// Radio, anvil, water
+fn places() -> [f32] { return [-4.7, 1.1, -3.6, 4.4, 0.9, -3.3, 9.6, 0.8, 0.4] }
+
+fn _put(out: [f32], x, z, wide, deep: f32) {
+	push(out, x)
+	push(out, z)
+	push(out, wide)
+	push(out, deep)
+}
+
+// A wall along x with gaps for its doors
+fn _row(out, doors: [f32], first, last, z: f32) {
+	var from = first
+	for d in 0..len(doors)/DOOR {
+		let x = doors[d*DOOR]
+		if doors[d*DOOR+2]==0.0||doors[d*DOOR+1]!=z||x<=from||x>=last { continue }
+		_put(out, (from+x-_WIDE/2.0)/2.0, z, x-_WIDE/2.0-from, _THICK)
+		from = x+_WIDE/2.0
+	}
+	_put(out, (from+last)/2.0, z, last-from, _THICK)
+}
+
+fn walls(doors: [f32]) -> [f32] {
+	let out: [f32] = []
+	let half: f32 = _THICK/2.0
+	_row(out, doors, _LEFT-half, _RIGHT+half, _BACK)
+	_row(out, doors, _LEFT-half, _RIGHT+half, _FRONT)
+	_row(out, doors, _LEFT+half, _RIGHT-half, _HALL_BACK)
+	_row(out, doors, _LEFT+half, _RIGHT-half, _HALL_FRONT)
+	_put(out, _LEFT, 0.0, _THICK, _FRONT-_BACK-_THICK)
+	for i in 0..2 {
+		let side: f32 = i==0 ? -1.0 : 1.0
+		_put(out, _RIGHT, side*(_FRONT-half+_WIDE/2.0)/2.0, _THICK, _FRONT-half-_WIDE/2.0)
+	}
+	_put(out, 0.0, (_BACK+_HALL_BACK)/2.0, _THICK, _HALL_BACK-_BACK-_THICK)
+	_put(out, _SPLIT+1.2, (_FRONT+_HALL_FRONT)/2.0, _THICK, _FRONT-_HALL_FRONT-_THICK)
+	return out
+}
+
+fn _block(out: [f32], middle, size: vec3, material: int) {
+	push(out, middle.x)
+	push(out, middle.y)
+	push(out, middle.z)
+	push(out, size.x)
+	push(out, size.y)
+	push(out, size.z)
+	push(out, f32(material))
+}
+
+// What sound meets: the ground of a space of `wide` times `deep` metres from its corner, the house and its shut doors.
+fn blocks(walls, doors: [f32], material: int, corner_x, corner_z, wide, deep: f32) -> [f32] {
+	let out: [f32] = []
+	_block(out, vec3(corner_x+wide/2.0, -0.12, corner_z+deep/2.0), vec3(wide, 0.2, deep), _EARTH)
+	_block(out, vec3(0.0, -0.12, 0.0), vec3(_RIGHT-_LEFT, 0.2, _FRONT-_BACK), _WOOD)
+	_block(out, vec3(0.0, HIGH+0.12, 0.0), vec3(_RIGHT-_LEFT+_THICK, 0.2, _FRONT-_BACK+_THICK), 0) // the page does not draw the roof
+	for w in 0..len(walls)/WALL {
+		let i = w*WALL
+		_block(out, vec3(walls[i], HIGH/2.0, walls[i+1]), vec3(walls[i+2], HIGH, walls[i+3]), material)
+	}
+	for d in 0..len(doors)/DOOR {
+		if doors[d*DOOR+3]==0.0 { _block(out, vec3(doors[d*DOOR], HIGH/2.0, doors[d*DOOR+1]), vec3(_door_x(doors, d), HIGH, _door_z(doors, d)), _WOOD) }
+	}
+	return out
+}
+
+fn _door_x(doors: [f32], d: int) -> f32 { return doors[d*DOOR+2]!=0.0 ? _WIDE : _LEAF }
+fn _door_z(doors: [f32], d: int) -> f32 { return doors[d*DOOR+2]!=0.0 ? _LEAF : _WIDE }
+
+// The part of a ray that is between two planes: from x to y.
+fn _slab(part: vec2, at, along, middle, half: f32) -> vec2 {
+	if abs(along)<1e-6 { return abs(at-middle)>half ? vec2(part.x, -1.0) : part }
+	let p = (middle-half-at)/along
+	let q = (middle+half-at)/along
+	return vec2(max(part.x, min(p, q)), min(part.y, max(p, q)))
+}
+
+// The door that a ray meets first, -1 for none
+fn door_at(doors: [f32], from, along: vec3) -> int {
+	var best = -1
+	var nearest: f32 = 1e9
+	for d in 0..len(doors)/DOOR {
+		let across = doors[d*DOOR+2]!=0.0
+		let half_x: f32 = across ? _WIDE/2.0 : 0.3
+		let half_z: f32 = across ? 0.3 : _WIDE/2.0
+		var part = _slab(vec2(0.0, 1e9), from.x, along.x, doors[d*DOOR], half_x)
+		part = _slab(part, from.y, along.y, 0.65, 0.65)
+		part = _slab(part, from.z, along.z, doors[d*DOOR+1], half_z)
+		if part.x<=part.y&&part.x<nearest {
+			nearest = part.x
+			best = d
+		}
+	}
+	return best
+}
+
+fn walk_to(who: [f32], x, z: f32) {
+	who[GOAL_X] = clamp(x, -6.8, 11.4)
+	who[GOAL_Z] = clamp(z, -5.7, 5.7)
+	who[WALKS] = 1.0
+}
+
+// A round body slides along a box
+fn _slide(who: [f32], x, z, wide, deep: f32) {
+	let px = clamp(who[X], x-wide/2.0, x+wide/2.0)
+	let pz = clamp(who[Z], z-deep/2.0, z+deep/2.0)
+	let ox = who[X]-px
+	let oz = who[Z]-pz
+	let r = math.hypot(ox, oz)
+	if r<_BODY&&r>1e-5 {
+		who[X] = px+ox/r*_BODY
+		who[Z] = pz+oz/r*_BODY
+	}
+}
+
+// The same turn without whole rounds; of a half round the side that leaves an even count of them, as C's remainder does
+fn _short(turn: f32) -> f32 {
+	let whole = f64(_TURN)
+	let rounds = floor(f64(turn)/whole)
+	let rest = f64(turn)-rounds*whole
+	let more = rest*2.0>whole||rest*2.0==whole&&rounds-2.0*floor(rounds/2.0)!=0.0
+	return f32(more ? rest-whole : rest)
+}
+
+// `way`: places on the free way to the goal, three numbers each; none when nobody knows it. Sound and feet use the same one.
+fn step(who: [f32], seconds: f32, walls, doors, places, way: [f32]) {
+	if math.hypot(who[GOAL_X]-who[X], who[GOAL_Z]-who[Z])<0.12 {
+		who[WALKS] = 0.0
+		return
+	}
+	var to_x = who[GOAL_X]
+	var to_z = who[GOAL_Z]
+	for i in 1..len(way)/3 {
+		to_x = way[i*3]
+		to_z = way[i*3+2]
+		if math.hypot(to_x-who[X], to_z-who[Z])>0.4 { break }
+	}
+	let from_x = who[X]
+	let from_z = who[Z]
+	let dx = to_x-from_x
+	let dz = to_z-from_z
+	let far: f32 = max(1e-4, math.hypot(dx, dz))
+	let go: f32 = min(1.9*seconds, far)
+	who[X] += dx/far*go
+	who[Z] += dz/far*go
+	for pass in 0..2 {
+		for w in 0..len(walls)/WALL { _slide(who, walls[w*WALL], walls[w*WALL+1], walls[w*WALL+2], walls[w*WALL+3]) }
+		for d in 0..len(doors)/DOOR {
+			if doors[d*DOOR+3]==0.0 { _slide(who, doors[d*DOOR], doors[d*DOOR+1], _door_x(doors, d), _door_z(doors, d)) }
+		}
+		_slide(who, places[0], places[2]-0.1, 1.3, 0.6)
+		_slide(who, places[3], places[5], 0.9, 0.6)
+		_slide(who, places[6], places[8], 1.5, 1.5)
+	}
+	let gone = math.hypot(who[X]-from_x, who[Z]-from_z)
+	if gone<0.1*go { // a shut door
+		who[WALKS] = 0.0
+		return
+	}
+	let near = _short(math.atan2(who[X]-from_x, who[Z]-from_z)-who[YAW])
+	who[YAW] += clamp(near, -6.0*seconds, 6.0*seconds)
+	who[STRIDE] += gone*5.0
+}
+
+// Doors swing and the light of the sounds falls.
+fn swing(doors, beats: [f32], seconds: f32) {
+	for d in 0..len(doors)/DOOR { doors[d*DOOR+4] += clamp(doors[d*DOOR+3]-doors[d*DOOR+4], -4.0*seconds, 4.0*seconds) }
+	let less = math.exp(-4.0*seconds)
+	for i in 0..len(beats) { beats[i] *= less }
+}
+
+// What starts to sound now. `clock`: seconds to the next note and the next blow, notes until now.
+value struct DemosRings {
+	note: f32 // how fast the note plays, 0 for none
+	blow: bool
+}
+
+fn rings(clock: [f64], seconds: f64) -> DemosRings {
+	var now = DemosRings { note: 0.0, blow: false }
+	clock[0] -= seconds
+	if clock[0]<=0.0 {
+		clock[0] = max(clock[0]+0.3, 0.0)
+		now.note = f32(math.pow(2.0, f64(f32(_SONG[int(clock[2])%len(_SONG)])/12.0)))
+		clock[2] += 1.0
+	}
+	clock[1] -= seconds
+	if clock[1]<=0.0 {
+		clock[1] = max(clock[1]+1.4, 0.0)
+		now.blow = true
+	}
+	return now
+}

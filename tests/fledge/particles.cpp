@@ -1,4 +1,4 @@
-// The steps of particles (engine/fx/fledge/Particles.h): two effects with many modules run for three seconds. The hash is the one of the C++ that
+// The steps of particles (engine/fledge/fx_step.fdg): two effects with many modules run for three seconds. The hash is the one of the C++ that
 // was here before, with its noise scaled as in Fledge (docs/fledge/view.md).
 #include "engine/fx/ParticleSystem.h"
 #include "engine/data/Json.h"

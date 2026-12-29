@@ -1,10 +1,12 @@
 #pragma once
 // A device that does nothing and notes everything it is told, for comparing code that drives a graphics card with what it did before.
-// `fails`: that many of 1000 things that can fail do. `text` keeps lines when it is not null (to find where two runs part).
+// `fails`: that many of 1000 things that can fail do. With NEMI_TRACE in the environment every call is a line on stderr, with the
+// hash after it: to find where two runs part.
 #include "engine/gfx/Gfx.h"
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <string>
@@ -19,10 +21,12 @@ struct TraceDevice : nemi::gfx::Device {
     int fails = 0;
     uint64_t fence = 1, completed = 0;
     bool healthy = true, atlas = true, targets = true, one = true, many = true, idle = true, scopes = false;
-    std::string* text = nullptr;
+    const bool told = std::getenv("NEMI_TRACE") != nullptr;
     std::map<uint32_t, nemi::gfx::BufferInfo> buffers;
     std::map<uint32_t, nemi::gfx::TextureInfo> textures;
     std::vector<GpuTiming> times;
+    struct Reading { TextureReadFn to; int width, height; };
+    std::vector<Reading> readings;   // asked for with readTextureAsync: the test answers when it likes
 
     void add(uint64_t v) { hash = (hash ^ v) * 1099511628211ull, hash ^= hash >> 29; }
     void bytes(const void* p, size_t n) {
@@ -44,11 +48,10 @@ struct TraceDevice : nemi::gfx::Device {
             std::memcpy(&w, &x, 8);
             add(w);
         }
-        if (!text) return;
-        *text += name;
-        char s[40];
-        for (const double v : values) std::snprintf(s, sizeof s, " %.9g", v), *text += s;
-        *text += '\n';
+        if (!told) return;
+        std::fputs(name, stderr);
+        for (const double v : values) std::fprintf(stderr, " %.9g", v);
+        std::fprintf(stderr, " #%08x\n", unsigned(hash));
     }
     bool good() {
         dice = dice * 1664525u + 1013904223u;
@@ -146,6 +149,12 @@ struct TraceDevice : nemi::gfx::Device {
         return note("copy color depth", {double(a.id), double(b.id), double(c.id), double(d.id)}), good();
     }
 
+    bool readTextureAsync(nemi::gfx::TextureHandle t, nemi::gfx::TextureReadbackDesc d, TextureReadFn to) override {
+        note("read texture", {double(t.id), double(d.mipLevel), double(d.arrayLayer)});
+        if (!good() || !textures.count(t.id)) return false;
+        readings.push_back({std::move(to), textures[t.id].width, textures[t.id].height});
+        return true;
+    }
     nemi::gfx::ComputeHandle createCompute(const nemi::gfx::ComputeDesc& d) override { return note("create compute", {double(d.localSizeX), double(d.localSizeY)}), word(d.label), nemi::gfx::ComputeHandle{good() ? ++made : 0}; }
     void destroyCompute(nemi::gfx::ComputeHandle c) override { note("destroy compute", {double(c.id)}); }
     bool beginCompute(nemi::gfx::ComputeHandle c) override { return note("begin compute", {double(c.id)}), good(); }

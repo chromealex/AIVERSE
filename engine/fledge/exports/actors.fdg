@@ -1,6 +1,7 @@
 // People that are put together from several skeletons and what actors do (engine/character/vivid, engine/actor).
 use decimate
 use face_mix
+use face_card
 use face_routes
 use face_shapes
 use flights
@@ -23,7 +24,9 @@ use region_book
 use region_owners
 use region_rest
 use rules_doc
+use gpu
 use sculpt_draw
+use sculpt_ids
 use sculpt_sent
 use vectors
 
@@ -163,6 +166,64 @@ use vectors
 @export(nemi_fdg_sculpt_sources) fn sculpt_sources(vertices, authored: int, from, to, out: [int]) -> bool {
 	return sculpt_sent.sources(vertices, authored, from, to, out)
 }
+
+// The pass that finds the triangle under the pointer (engine/character/vivid/SculptIds.cpp). `row` is what it keeps.
+@export(nemi_fdg_sculpt_ids_open) fn sculpt_ids_open(
+	door: ptr, row: [long], vertex, fragment, metal, hole_vertex, hole_fragment, hole_metal: str, kernel, hole_kernel: ptr
+) -> bool {
+	return sculpt_ids.open(gpu.Gpu { door }, row, vertex, fragment, metal, hole_vertex, hole_fragment, hole_metal, kernel, hole_kernel)
+}
+@export(nemi_fdg_sculpt_ids_is_open) fn sculpt_ids_is_open(row: [long]) -> bool = sculpt_ids.is_open(row)
+@export(nemi_fdg_sculpt_ids_waits) fn sculpt_ids_waits(row: [long]) -> bool = sculpt_ids.is_waiting(row)
+@export(nemi_fdg_sculpt_ids_targets) fn sculpt_ids_targets(row: [long]) -> bool = sculpt_ids.has_targets(row)
+@export(nemi_fdg_sculpt_ids_kernel) fn sculpt_ids_kernel(row: [long], holes: bool) -> bool = sculpt_ids.has_kernel(row, holes)
+@export(nemi_fdg_sculpt_ids_hide) fn sculpt_ids_hide(corners: [sculpt_draw.SculptCorner]) -> bool = sculpt_ids.hide(corners)
+@export(nemi_fdg_sculpt_ids_holes_hide) fn sculpt_ids_holes_hide(corners: [sculpt_draw.SculptHoleCorner], look: [f32]) -> bool {
+	return sculpt_ids.holes_hide(corners, look)
+}
+@export(nemi_fdg_sculpt_ids_follows) fn sculpt_ids_follows(
+	indices: [sculpt_draw.SculptIndex], all: [int], parts: [sculpt_draw.SculptPart], solid: [sculpt_draw.SculptCorner], skins: [sculpt_draw.SculptSkin],
+	joints: [mat4], places: [sculpt_draw.SculptHole], points: int
+) -> bool {
+	return sculpt_ids.follows(indices, all, parts, solid, skins, joints, places, points)
+}
+@export(nemi_fdg_sculpt_ids_holes_follow) fn sculpt_ids_holes_follow(
+	indices: [sculpt_draw.SculptIndex], from: int, corners: [sculpt_draw.SculptHoleCorner], places: [sculpt_draw.SculptHole], look, other: [f32]
+) -> bool {
+	return sculpt_ids.holes_follow(indices, from, corners, places, look, other)
+}
+@export(nemi_fdg_sculpt_ids_look) fn sculpt_ids_look(
+	door: ptr, row: [long], frame: long, view: [f32], w, h, x, y: int, corners: [sculpt_draw.SculptCorner], from: ptr, holes: [sculpt_ids.SculptHoleDraw],
+	streams: [sculpt_ids.SculptStream], depth: bool
+) -> bool {
+	return sculpt_ids.look(gpu.Gpu { door }, row, frame, view, w, h, x, y, corners, from, holes, streams, depth)
+}
+@export(nemi_fdg_sculpt_ids_take) fn sculpt_ids_take(door: ptr, row: [long], color: [u8], depth: [f32]) -> int {
+	return sculpt_ids.take(gpu.Gpu { door }, row, color, depth)
+}
+@export(nemi_fdg_sculpt_ids_close) fn sculpt_ids_close(door: ptr, row: [long]) -> bool = sculpt_ids.close(gpu.Gpu { door }, row)
+
+// The kernels that move faces on the graphics card (engine/character/vivid/FaceCard.h). `row` and `shared` are what an owner keeps.
+@export(nemi_fdg_face_card_text) fn face_card_text(f: face_card.FaceFault) -> str = face_card.fault_text(f)
+@export(nemi_fdg_face_card_share) fn face_card_share(door: ptr, row, from, counts: [long], morph, pack: long) -> face_card.FaceFault {
+	return face_card.share(gpu.Gpu { door }, row, from, counts, morph, pack)
+}
+@export(nemi_fdg_face_card_own) fn face_card_own(door: ptr, row: [long], vertices, shapes: long, moves, packs, alone: bool) -> face_card.FaceFault {
+	return face_card.own(gpu.Gpu { door }, row, vertices, shapes, moves, packs, alone)
+}
+@export(nemi_fdg_face_card_move) fn face_card_move(door: ptr, shared, row: [long], weights: [f32], normalized: bool) -> face_card.FaceFault {
+	return face_card.move(gpu.Gpu { door }, shared, row, weights, normalized)
+}
+@export(nemi_fdg_face_card_pack) fn face_card_pack(door: ptr, shared, row: [long], moved, count: long) -> face_card.FaceFault {
+	return face_card.pack(gpu.Gpu { door }, shared, row, moved, count)
+}
+@export(nemi_fdg_face_card_turn) fn face_card_turn(door: ptr, row: [long]) -> face_card.FaceFault = face_card.turn(gpu.Gpu { door }, row)
+@export(nemi_fdg_face_card_face) fn face_card_face(door: ptr, shared, row: [long], weights, last: [f32], normalized: bool) -> face_card.FaceFault {
+	return face_card.face(gpu.Gpu { door }, shared, row, weights, last, normalized)
+}
+@export(nemi_fdg_face_card_now) fn face_card_now(door: ptr, row: [long]) -> bool = face_card.is_now(gpu.Gpu { door }, row)
+@export(nemi_fdg_face_card_sure) fn face_card_sure(door: ptr, row: [long]) -> bool = face_card.is_sure(gpu.Gpu { door }, row)
+@export(nemi_fdg_face_card_drop) fn face_card_drop(door: ptr, row: [long]) { face_card.drop(gpu.Gpu { door }, row) }
 
 // Faces that the graphics card moves (engine/character/vivid/Gpu*.h, CpuActorStream.h).
 @export(nemi_fdg_morph_pack) fn morph_pack(points: [face_shapes.ShapePoint], out: [morph_bounds.MorphRow]) -> bool = morph_bounds.pack(points, out)

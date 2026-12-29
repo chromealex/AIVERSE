@@ -27,7 +27,7 @@
     "apps/client/main.cpp",
     "apps/editor/core/MapDoc.cpp",
     "apps/editor/core/MapDoc.h",
-    "apps/editor/core/PulseOps.h",
+    "apps/editor/fledge/pulse_ops.fdg",
     "apps/editor/core/Workspace.cpp",
     "apps/studio-native/CMakeLists.txt",
     "apps/studio-native/StudioGameSurface.cpp",

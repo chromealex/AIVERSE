@@ -645,6 +645,21 @@ but still go on. Particles of a graph that are made again no longer start with t
   them with groups on the graphics card: no difference, 1.06 times the time (to do). Texts, definitions and the particles of the processor stay C++ until
   their owners move.
 
+- `fx_show.fdg` is the particle system of the processor (`ParticleSystem.h`): which effects there are, their pictures, meshes and batches, plays, looks
+  that an editor changes, the camera, and all that goes to the graphics card for the scene, the mask of what moves and the finished picture. It holds
+  the memory of the particles itself now; before, C++ held it and gave it with every call. C++ keeps names, files and definitions of effects, the
+  texts of shaders and graphs and the questions about the world, in `ParticleSystem.cpp`.
+  Differences: `reloadAll` gives the pipelines back that show particles on the finished picture (they stayed for good before); a graphics card that
+  refuses a shader at the start gets the others back; an effect that was called for and replaced by one with fewer calls before it started is left
+  out (that read past the end of a list). More than 5,000 random scenarios, no other difference, 1.1 times the time (to do).
+
+- `fx_cues.fdg` starts effects for ticks of the game and for what they hang on (`SpectraCueScheduler.h`, `CueScheduler.cpp`): each tick once, budgets of a
+  tick, a picture and what lasts, what goes when the game goes back in time. C++ keeps the names. 4,500 random scenarios: no difference.
+
+Memory: the objects above answer in rounds that free what an operation makes (docs/fledge-in-engine.md, "Objects"). Until stage 40 they did not: a
+question to C++ went through a function value, and an object of the graph particles or of the pool grew with each frame. Now questions go through
+`engine/fledge/AskDoor.h`, and the process has the same size after 12,000 frames of the pool and 5,000 pictures of the particle system.
+
 ### 2D skeletons
 
 12200 random skeletons with every kind of constraint, attachment, curve and animation were read, played, mixed and drawn by the old C++ and

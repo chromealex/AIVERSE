@@ -21,7 +21,7 @@
     "libraries/include/nemilib/modeling/Modeling.h",
     "libraries/include/nemilib/modeling/TextureBake.h",
     "libraries/modeling/Document.cpp",
-    "libraries/modeling/TextureBake.cpp",
+    "engine/fledge/model_paint.fdg",
     "skills/visuals/nemi-modeling/SKILL.md",
     "tests/modeling/modeling.cpp",
     "tests/modeling/texture_bake.cpp",
@@ -39,7 +39,7 @@
       "status": "pass",
       "note": "Document key \"bake\" (TextureBake.cpp): cage-ray normal, occlusion, curvature and wear (edge, dirt, chips; presets paintedMetal/oldMetal/dustyStone) from a source node into the node's UVs and, with lods:true, each LOD level; material copies per level; build report textureBakes.",
       "evidence": [
-        "libraries/modeling/TextureBake.cpp",
+        "engine/fledge/model_paint.fdg",
         "libraries/include/nemilib/modeling/TextureBake.h",
         "docs/evidence/modeling-texture-bake-0c0b3439.json"
       ]
@@ -54,7 +54,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "Modeling.h: applyTextureBakes, textureBakeCatalog; TextureBake.h: makeBakeSource, bakeTraceTexel, bakeWearTexel, weldedCurvature; GpuTextureBake.h: GpuTextureBake.",
+      "note": "Modeling.h: textureBakeCatalog; TextureBake.h: makeBakeSource, bakeTraceTexel, bakeWearTexel, weldedCurvature; GpuTextureBake.h: GpuTextureBake.",
       "evidence": [
         "libraries/include/nemilib/modeling/Modeling.h",
         "libraries/include/nemilib/modeling/GpuTextureBake.h"

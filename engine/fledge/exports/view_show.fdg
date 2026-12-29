@@ -1,0 +1,20 @@
+// C functions of effects of particles that play (fx_show.fdg), to be made and called in a memory of its own. `door` is that of the graphics device
+// (engine/compute/fledge/DeviceDoor.h) or none, `at` the numbers that an operation wants. FACTS gives the address of its numbers for C.
+use fx_show
+use gpu
+
+@export(nemi_fdg_fx_show) fn fx_show_of(door: ptr, has_device: bool, kept: [long], ask: fn(fx_show.FxAsk, long, long, ptr) -> long, named: fn(fx_show.FxAsk, str) -> long, text: fn(fx_show.FxAsk, long) -> str, lies: ptr) -> fn(fx_show.FxDo, ptr, long, long, ptr) -> long {
+	let s = fx_show.show(gpu.Gpu { door }, has_device, kept, ask, named, text, lies)
+	return (what, by, a, b, at) => fx_show.operate(s, what, by, a, b, at)
+}
+
+// What a quality allows: particles, share of what emitters make, size in the picture, distance, whether far ones are drawn first.
+@export(nemi_fdg_fx_limits) fn fx_limits(quality: int) -> [f32] {
+	let l = fx_show.limits(quality)
+	return [f32(l.particles), l.share, l.most_size, l.far, l.sorts ? 1.0 : 0.0]
+}
+
+@export(nemi_fdg_fx_usual_quality) fn fx_usual_quality(name: str, mobile, weak: bool) -> int = fx_show.usual_quality(name, mobile, weak)
+
+// Names that need no file, a line for each.
+@export(nemi_fdg_fx_names) fn fx_names(meshes: bool) -> str = meshes ? fx_show.mesh_names() : fx_show.picture_names()

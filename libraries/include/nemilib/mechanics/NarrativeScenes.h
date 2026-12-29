@@ -6,17 +6,17 @@
 // participants per line, cinematic cue requests, ambient barks (priority + cooldowns + conditions) and visual-novel
 // helpers (backlog, read-line detection, skip-read, auto-advance in ticks). Integer-only, deterministic (ascending IDs),
 // one stepNarrative per authoritative tick with strictly increasing ticks; commands are deduplicated by ID.
+// The rules are in engine/fledge/story_scenes.fdg.
 // All text is localization keys. The policy returns events, cue requests and bark lines; UI, audio, cameras,
 // animation and rewards belong to their owners. Legacy Story/StoryState (Narrative.h) stay unchanged.
 #include "NarrativeCues.h"
-#include <algorithm>
+#include "engine/mechanics/fledge/Stories.h"
 #include <array>
 #include <cstdint>
-#include <limits>
 #include <map>
 #include <optional>
-#include <span>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 namespace nemi::lib::mechanics {
@@ -103,230 +103,106 @@ struct NarrativeEvent {NarrativeEventKind kind=NarrativeEventKind::LineShown;int
 struct BarkLine {int64_t request=0,bark=0,speaker=0;std::string textKey;};
 struct NarrativeReport {std::vector<NarrativeEvent> events;std::vector<CueRequest> cues;std::vector<BarkLine> barks;};
 
-// ---- Validation. Empty string when valid, otherwise "path: reason" with definition IDs as [id=N].
-inline bool meterRangeOk(const MeterRange& m){return m.minimum>= -kSceneMeterLimit&&m.minimum<=m.initial&&m.initial<=m.maximum&&m.maximum<=kSceneMeterLimit;}
-inline std::string narrativeConfigError(const NarrativeConfig& c){
-    if(c.autoAdvanceTicks<1||c.autoAdvanceTicks>kSceneMaxTicks)return "autoAdvanceTicks: must be 1..10000000";
-    if(c.skipLinesPerTick<1||c.skipLinesPerTick>kSceneMaxSkipLines)return "skipLinesPerTick: must be 1..64";
-    if(c.backlogLimit<1||c.backlogLimit>kSceneMaxBacklog)return "backlogLimit: must be 1..10000";
-    if(c.barkCooldownTicks>kSceneMaxTicks||c.speakerCooldownTicks>kSceneMaxTicks)return "barkCooldownTicks: cooldowns must be 0..10000000";
-    if(c.maxPending<1||c.maxPending>kSceneMaxPending)return "maxPending: must be 1..65536";
-    if(c.maxBarkRequests<1||c.maxBarkRequests>kSceneMaxBarkRequests)return "maxBarkRequests: must be 1..4096";
-    if(!meterRangeOk(c.meter))return "meter: requires -1000000000 <= minimum <= initial <= maximum <= 1000000000";
-    return {};
-}
-inline bool valid(const NarrativeConfig& c){return narrativeConfigError(c).empty();}
+// ---- Definitions and state as rows of numbers for story_scenes.fdg, which says what stands where.
 namespace scene_detail {
-inline std::string at(const std::string& path,const char* list,int64_t id){return path+list+"[id="+std::to_string(id)+"]";}
-inline std::string idx(const std::string& path,std::size_t i){return path+"["+std::to_string(i)+"]";}
-inline bool inDomain(const SceneFactDef& f,int64_t v){return v>=f.minimum&&v<=f.maximum;}
-inline bool knower(const NarrativeWorld& w,int64_t c){return c==0||w.characters.contains(c);}
-inline std::string cues(std::span<const SceneCue> list,const std::string& path){
-    if(list.size()>kNarrativeSceneMaxCues)return path+": at most 32 cues";
-    for(std::size_t i=0;i<list.size();++i){if(list[i].id<=0)return idx(path,i)+".id: must be positive";if(list[i].delay>kSceneMaxTicks)return idx(path,i)+".delay: must be 0..10000000 ticks";}
-    return {};
+using fledge::StoryRow;
+inline fledge::StoryLimits limits(const NarrativeConfig& c){
+    return {c.autoAdvanceTicks,c.skipLinesPerTick,c.backlogLimit,c.barkCooldownTicks,c.speakerCooldownTicks,c.maxPending,c.maxBarkRequests,c.meter.minimum,c.meter.maximum,c.meter.initial};
 }
-inline std::string condition(const NarrativeWorld& w,const SceneCondition& c,const std::string& path,std::size_t depth,std::size_t& terms){
-    using K=SceneConditionKind;
-    if(depth>kSceneMaxDepth)return path+": nested deeper than 16";
-    if(++terms>kSceneMaxTerms)return path+": more than 256 condition terms";
-    if(uint8_t(c.op)>uint8_t(SceneCompare::Between))return path+".op: unknown operator";
-    bool group=c.kind==K::All||c.kind==K::Any||c.kind==K::Not;
-    if(!group&&!c.children.empty())return path+": a leaf condition has no terms";
-    if(!group&&c.op==SceneCompare::Between&&c.value>c.value2)return path+": min exceeds max";
-    switch(c.kind){
-    case K::All:case K::Any:if(c.children.empty())return path+": expected at least one term";break;
-    case K::Not:if(c.children.size()!=1)return path+".not: expected exactly one term";break;
-    case K::Fact:{
-        auto f=w.facts.find(c.subject);if(f==w.facts.end())return path+".fact: unknown fact "+std::to_string(c.subject);
-        if(f->second.type!=SceneFactType::Int){
-            if(c.op!=SceneCompare::Eq&&c.op!=SceneCompare::Ne)return path+".op: bool and enum facts allow eq/ne only";
-            if(!inDomain(f->second,c.value))return path+".value: outside the fact's values";
-        }break;}
-    case K::Meter:if(c.character<=0||!w.characters.contains(c.character))return path+".character: unknown character "+std::to_string(c.character);
-        if(uint8_t(c.meter)>=kSocialMeterCount)return path+".meter: unknown meter";
-        break;
-    case K::Knows:if(!w.facts.contains(c.subject))return path+".knows: unknown fact "+std::to_string(c.subject);
-        if(!knower(w,c.character))return path+".character: unknown character "+std::to_string(c.character);
-        break;
-    case K::Flag:if(!w.flags.contains(c.subject))return path+".flag: unknown flag "+std::to_string(c.subject);break;
-    case K::Visited:if(!w.nodes.contains(c.subject))return path+".visited: unknown node "+std::to_string(c.subject);
-        if(c.value<0)return path+".value: visit counts are nonnegative";
-        break;
-    case K::Chapter:case K::Act:break;
-    case K::Chose:{
-        auto n=w.nodes.find(c.subject);if(n==w.nodes.end())return path+".node: unknown node "+std::to_string(c.subject);
-        if(std::none_of(n->second.choices.begin(),n->second.choices.end(),[&](const SceneChoice& x){return x.id==c.value;}))return path+".chose: node "+std::to_string(c.subject)+" has no choice "+std::to_string(c.value);
-        break;}
-    default:return path+": unknown condition kind";
-    }
-    for(std::size_t i=0;i<c.children.size();++i)if(auto e=condition(w,c.children[i],idx(path+".terms",i),depth+1,terms);!e.empty())return e;
-    return {};
+inline void put(StoryRow& n,const SceneCondition& c){
+    const auto from=n.size();n.insert(n.end(),{int64_t(c.kind),int64_t(c.op),c.subject,c.character,c.value,c.value2,int64_t(c.meter),0,int64_t(c.children.size())});
+    for(const auto& x:c.children)put(n,x);
+    n[from+7]=int64_t(n.size()-from);
 }
-inline std::string conditions(const NarrativeWorld& w,std::span<const SceneCondition> list,const std::string& path){
-    if(list.size()>kSceneMaxTerms)return path+": at most 256 conditions";
-    std::size_t terms=0;
-    for(std::size_t i=0;i<list.size();++i)if(auto e=condition(w,list[i],idx(path,i),1,terms);!e.empty())return e;
-    return {};
+inline int64_t list(StoryRow& n,const std::vector<SceneCondition>& all){const auto at=int64_t(n.size());n.push_back(int64_t(all.size()));for(const auto& c:all)put(n,c);return at;}
+inline int64_t list(StoryRow& n,const std::vector<SceneCue>& all){const auto at=int64_t(n.size());n.push_back(int64_t(all.size()));for(const auto& c:all)n.insert(n.end(),{c.id,c.delay});return at;}
+inline int64_t list(StoryRow& n,const std::vector<int64_t>& all){const auto at=int64_t(n.size());n.push_back(int64_t(all.size()));n.insert(n.end(),all.begin(),all.end());return at;}
+inline int64_t list(StoryRow& n,const std::vector<SceneEffect>& all){
+    const auto at=int64_t(n.size());n.push_back(int64_t(all.size()));
+    for(const auto& e:all){n.insert(n.end(),{int64_t(e.kind),e.subject,e.character,e.value,int64_t(e.meter),e.delay,e.byScene});(void)list(n,e.characters);}
+    return at;
 }
-inline std::string effects(const NarrativeWorld& w,std::span<const SceneEffect> list,const std::string& path){
-    using K=SceneEffectKind;if(list.size()>kSceneMaxList)return path+": at most 256 effects";
-    for(std::size_t i=0;i<list.size();++i){
-        const auto& e=list[i];auto p=idx(path,i);
-        switch(e.kind){
-        case K::SetFact:case K::AddFact:{
-            auto f=w.facts.find(e.subject);if(f==w.facts.end())return p+".fact: unknown fact "+std::to_string(e.subject);
-            if(e.kind==K::SetFact&&!inDomain(f->second,e.value))return p+".value: outside the fact's domain";
-            if(e.kind==K::AddFact&&f->second.type!=SceneFactType::Int)return p+".add: only int facts can be added to";
-            break;}
-        case K::SetMeter:case K::AddMeter:{
-            auto c=w.characters.find(e.character);if(e.character<=0||c==w.characters.end())return p+".character: unknown character "+std::to_string(e.character);
-            if(uint8_t(e.meter)>=kSocialMeterCount)return p+".meter: unknown meter";
-            const auto& r=c->second.meters[uint8_t(e.meter)];
-            if(e.kind==K::SetMeter&&(e.value<r.minimum||e.value>r.maximum))return p+".value: outside the meter bounds";
-            if(e.kind==K::AddMeter&&(e.value< -2*kSceneMeterLimit||e.value>2*kSceneMeterLimit))return p+".value: change out of range";
-            break;}
-        case K::Reveal:case K::Forget:{
-            if(!w.facts.contains(e.subject))return p+".fact: unknown fact "+std::to_string(e.subject);
-            if(e.characters.empty()||e.characters.size()>kSceneMaxParticipants)return p+".characters: expected 1..32 characters";
-            for(std::size_t k=0;k<e.characters.size();++k){
-                if(!knower(w,e.characters[k]))return idx(p+".characters",k)+": unknown character "+std::to_string(e.characters[k]);
-                if(std::count(e.characters.begin(),e.characters.end(),e.characters[k])>1)return idx(p+".characters",k)+": duplicate character";
-            }break;}
-        case K::SetFlag:if(!w.flags.contains(e.subject))return p+".flag: unknown flag "+std::to_string(e.subject);break;
-        case K::SetChapter:if(!w.chapters.contains(e.subject))return p+".chapter: unknown chapter "+std::to_string(e.subject);break;
-        case K::Schedule:if(!w.consequences.contains(e.subject))return p+".schedule: unknown consequence "+std::to_string(e.subject);
-            if(e.delay<1||e.delay>kSceneMaxTicks)return p+".delay: must be 1..10000000";
-            break;
-        case K::Cancel:if(!w.consequences.contains(e.subject))return p+".cancel: unknown consequence "+std::to_string(e.subject);break;
-        default:return p+": unknown effect kind";
-        }
-    }return {};
+inline int64_t list(StoryRow& n,const std::vector<SceneChoice>& all){
+    const auto at=int64_t(n.size());n.push_back(int64_t(all.size()));n.resize(n.size()+7*all.size());auto to=std::size_t(at)+1;
+    for(const auto& c:all){
+        const int64_t row[]={c.id,c.next,!c.textKey.empty(),c.once,list(n,c.conditions),list(n,c.effects),list(n,c.cues)};
+        for(auto v:row)n[to++]=v;
+    }return at;
 }
-inline std::string key(const std::string& text,const std::string& path){return text.empty()?path+": expected a nonempty localization key":std::string{};}
+inline StoryRow story(const NarrativeWorld& w){
+    StoryRow n(25);n[0]=w.initialChapter;std::size_t head=1;
+    // `lists` puts what belongs to a record before it and gives the record.
+    const auto all=[&](const auto& map,auto&& record){
+        const auto ids=n.size(),places=ids+map.size();n.resize(places+map.size());n[head++]=int64_t(map.size());n[head++]=int64_t(ids);n[head++]=int64_t(places);std::size_t i=0;
+        for(const auto& [id,x]:map){const auto row=record(x);n[ids+i]=id;n[places+i++]=int64_t(n.size());n.insert(n.end(),row.begin(),row.end());}
+    };
+    all(w.facts,[](const SceneFactDef& f){
+        StoryRow row{f.id,int64_t(f.type),f.minimum,f.maximum,f.initial,f.persistent,int64_t(f.values.size())};
+        for(const auto& s:f.values){row.push_back(int64_t(s.size()));for(std::size_t i=0;i<s.size();++i){if(i%8==0)row.push_back(0);row.back()|=int64_t(uint64_t(uint8_t(s[i]))<<(8*(i%8)));}}
+        return row;
+    });
+    all(w.characters,[](const SceneCharacter& c){std::array<int64_t,11> row{c.id,!c.nameKey.empty()};auto* to=&row[2];for(const auto& m:c.meters){*to++=m.minimum;*to++=m.maximum;*to++=m.initial;}return row;});
+    all(w.flags,[](const SceneFlagDef& f){return std::array<int64_t,2>{f.id,f.persistent};});
+    all(w.chapters,[](const SceneChapter& c){return std::array<int64_t,3>{c.id,c.act,!c.titleKey.empty()};});
+    all(w.scenes,[](const NarrativeSceneDef& s){return std::array<int64_t,3>{s.id,s.entry,s.chapter};});
+    all(w.nodes,[&](const SceneNode& x){
+        return std::array<int64_t,10>{x.id,x.speaker,x.next,!x.textKey.empty(),x.linear,x.autoTicks,list(n,x.participants),list(n,x.cues),list(n,x.onEnter),list(n,x.choices)};
+    });
+    all(w.consequences,[&](const SceneConsequence& c){return std::array<int64_t,4>{c.id,list(n,c.conditions),list(n,c.effects),list(n,c.cues)};});
+    all(w.barks,[&](const SceneBark& b){return std::array<int64_t,9>{b.id,b.trigger,b.speaker,b.priority,b.cooldown,!b.textKey.empty(),b.once,list(n,b.conditions),list(n,b.cues)};});
+    return n;
 }
-inline std::string narrativeWorldError(const NarrativeWorld& w){
-    namespace d=scene_detail;
-    if(w.nodes.empty()&&w.barks.empty())return "nodes: expected at least one node or bark";
-    if(w.facts.size()>kSceneMaxFacts||w.characters.size()>kSceneMaxCharacters||w.flags.size()>kSceneMaxFlags||w.chapters.size()>kSceneMaxChapters||w.scenes.size()>kNarrativeMaxScenes
-        ||w.nodes.size()>kSceneMaxNodes||w.consequences.size()>kSceneMaxConsequences||w.barks.size()>kSceneMaxBarks)return "definitions: too many facts, characters, flags, chapters, scenes, nodes, consequences or barks";
-    for(const auto& [id,f]:w.facts){
-        auto p=d::at("","facts",id);if(id<=0||f.id!=id)return p+".id: must be positive and match its key";
-        if(f.type==SceneFactType::Bool&&(f.minimum!=0||f.maximum!=1))return p+": bool facts range 0..1";
-        if(f.type==SceneFactType::Enum){
-            if(f.values.empty()||f.values.size()>kSceneMaxEnumValues||f.minimum!=0||f.maximum!=int64_t(f.values.size())-1)return p+".values: expected 1..256 values";
-            for(std::size_t i=0;i<f.values.size();++i)if(f.values[i].empty()||std::count(f.values.begin(),f.values.end(),f.values[i])>1)return d::idx(p+".values",i)+": empty or duplicate value";
-        }else if(!f.values.empty())return p+".values: only enum facts have values";
-        if(uint8_t(f.type)>uint8_t(SceneFactType::Enum)||f.minimum>f.maximum)return p+": min exceeds max";
-        if(!d::inDomain(f,f.initial))return p+".initial: outside the fact's domain";
-    }
-    for(const auto& [id,c]:w.characters){
-        auto p=d::at("","characters",id);if(id<=0||c.id!=id)return p+".id: must be positive and match its key";
-        if(auto e=d::key(c.nameKey,p+".nameKey");!e.empty())return e;
-        for(const auto& m:c.meters)if(!meterRangeOk(m))return p+".meters: requires minimum <= initial <= maximum within +-1000000000";
-    }
-    for(const auto& [id,f]:w.flags)if(id<=0||f.id!=id)return d::at("","flags",id)+".id: must be positive and match its key";
-    for(const auto& [id,c]:w.chapters){
-        auto p=d::at("","chapters",id);if(id<=0||c.id!=id)return p+".id: must be positive and match its key";
-        if(c.act<1||c.act>1000000)return p+".act: must be 1..1000000";
-        if(auto e=d::key(c.titleKey,p+".titleKey");!e.empty())return e;
-    }
-    if(w.initialChapter&&!w.chapters.contains(w.initialChapter))return "initialChapter: unknown chapter "+std::to_string(w.initialChapter);
-    for(const auto& [id,s]:w.scenes){
-        auto p=d::at("","scenes",id);if(id<=0||s.id!=id)return p+".id: must be positive and match its key";
-        if(!w.nodes.contains(s.entry))return p+".entry: unknown node "+std::to_string(s.entry);
-        if(s.chapter&&!w.chapters.contains(s.chapter))return p+".chapter: unknown chapter "+std::to_string(s.chapter);
-    }
-    for(const auto& [id,n]:w.nodes){
-        auto p=d::at("","nodes",id);if(id<=0||n.id!=id)return p+".id: must be positive and match its key";
-        if(auto e=d::key(n.textKey,p+".textKey");!e.empty())return e;
-        if(!d::knower(w,n.speaker))return p+".speaker: unknown character "+std::to_string(n.speaker);
-        if(n.participants.size()>kSceneMaxParticipants)return p+".participants: at most 32";
-        for(std::size_t i=0;i<n.participants.size();++i){
-            if(n.participants[i]<=0||!w.characters.contains(n.participants[i]))return d::idx(p+".participants",i)+": unknown character "+std::to_string(n.participants[i]);
-            if(std::count(n.participants.begin(),n.participants.end(),n.participants[i])>1)return d::idx(p+".participants",i)+": duplicate character";
-        }
-        if(n.autoTicks>kSceneMaxTicks)return p+".autoTicks: must be 0..10000000";
-        if(auto e=d::cues(n.cues,p+".cues");!e.empty())return e;
-        if(auto e=d::effects(w,n.onEnter,p+".onEnter");!e.empty())return e;
-        if(n.linear){
-            if(!n.choices.empty())return p+": a linear line has no choices";
-            if(n.next&&!w.nodes.contains(n.next))return p+".next: unknown node "+std::to_string(n.next);
-            continue;
-        }
-        if(n.next)return p+".next: a choice node continues through its choices";
-        if(n.choices.empty()||n.choices.size()>kSceneMaxChoices)return p+".choices: expected 1..128 choices";
-        for(const auto& c:n.choices){
-            auto q=d::at(p+".","choices",c.id);if(c.id<=0)return q+".id: must be positive";
-            if(std::count_if(n.choices.begin(),n.choices.end(),[&](const SceneChoice& x){return x.id==c.id;})>1)return q+".id: duplicate choice";
-            if(auto e=d::key(c.textKey,q+".textKey");!e.empty())return e;
-            if(c.next&&!w.nodes.contains(c.next))return q+".next: unknown node "+std::to_string(c.next);
-            if(auto e=d::conditions(w,c.conditions,q+".conditions");!e.empty())return e;
-            if(auto e=d::effects(w,c.effects,q+".effects");!e.empty())return e;
-            if(auto e=d::cues(c.cues,q+".cues");!e.empty())return e;
-        }
-    }
-    for(const auto& [id,c]:w.consequences){
-        auto p=d::at("","consequences",id);if(id<=0||c.id!=id)return p+".id: must be positive and match its key";
-        if(auto e=d::conditions(w,c.conditions,p+".conditions");!e.empty())return e;
-        if(auto e=d::effects(w,c.effects,p+".effects");!e.empty())return e;
-        if(auto e=d::cues(c.cues,p+".cues");!e.empty())return e;
-    }
-    for(const auto& [id,b]:w.barks){
-        auto p=d::at("","barks",id);if(id<=0||b.id!=id)return p+".id: must be positive and match its key";
-        if(b.trigger<=0)return p+".trigger: must be positive";
-        if(!d::knower(w,b.speaker))return p+".speaker: unknown character "+std::to_string(b.speaker);
-        if(auto e=d::key(b.textKey,p+".textKey");!e.empty())return e;
-        if(b.priority< -kScenePriorityLimit||b.priority>kScenePriorityLimit)return p+".priority: must be -1000000..1000000";
-        if(b.cooldown< -1||b.cooldown>int64_t(kSceneMaxTicks))return p+".cooldown: must be 0..10000000 ticks";
-        if(auto e=d::conditions(w,b.conditions,p+".conditions");!e.empty())return e;
-        if(auto e=d::cues(b.cues,p+".cues");!e.empty())return e;
-    }
-    // Every line must be able to reach an ending (graph-wise, ignoring conditions): rejects cycles without exits.
-    std::map<int64_t,std::vector<int64_t>> into;std::vector<int64_t> open;std::map<int64_t,bool> exits;
-    auto edge=[&](int64_t from,int64_t to){if(to==0){if(!exits[from]){exits[from]=true;open.push_back(from);}}else into[to].push_back(from);};
-    for(const auto& [id,n]:w.nodes){if(n.linear)edge(id,n.next);else for(const auto& c:n.choices)edge(id,c.next);}
-    while(!open.empty()){auto n=open.back();open.pop_back();for(auto from:into[n])if(!exits[from]){exits[from]=true;open.push_back(from);}}
-    for(const auto& [id,n]:w.nodes){(void)n;if(!exits[id])return d::at("","nodes",id)+": cannot reach an ending (cycle without exit)";}
-    return {};
+template<class K> std::pair<int64_t,int64_t> keyOf(const K& k){if constexpr(std::is_same_v<K,SceneKey>)return k;else return {k,0};}
+// The maps of a state in the order of the rows.
+template<class S,class F> void tables(S& s,F&& f){f(s.facts);f(s.meters);f(s.knowledge);f(s.flags);f(s.taken);f(s.visits);f(s.read);f(s.barks.lastBark);f(s.barks.lastSpeaker);f(s.barks.counts);}
+inline StoryRow row(const NarrativeState& s){
+    StoryRow n{s.scene,s.node,s.chapter,s.scenesStarted,int64_t(s.nextSeq),int64_t(s.nextCue),int64_t(s.lastCommand),s.lastTick,s.lineStart,s.initialized,s.inScene,s.lineWasRead,s.autoMode,s.skipMode};
+    tables(s,[&](const auto& map){
+        n.push_back(int64_t(map.size()));auto at=n.size();n.resize(at+3*map.size());
+        for(const auto& [k,v]:map){const auto [a,b]=keyOf(k);n[at]=a;n[at+map.size()]=b;n[at+++2*map.size()]=int64_t(v);}
+    });
+    n.push_back(int64_t(s.pending.size()));for(const auto& p:s.pending)n.insert(n.end(),{p.consequence,p.byScene,p.due,int64_t(p.seq),p.source});
+    n.push_back(int64_t(s.backlog.size()));for(const auto& b:s.backlog)n.insert(n.end(),{b.node,b.speaker,b.choice,b.tick,b.scene});
+    return n;
 }
+// The state at the beginning of the row; `at` then stands behind it.
+inline NarrativeState state(const StoryRow& n,std::size_t& at){
+    NarrativeState s;s.scene=n[0];s.node=n[1];s.chapter=n[2];s.scenesStarted=n[3];s.nextSeq=uint64_t(n[4]);s.nextCue=uint64_t(n[5]);s.lastCommand=uint64_t(n[6]);
+    s.lastTick=uint32_t(n[7]);s.lineStart=uint32_t(n[8]);s.initialized=n[9];s.inScene=n[10];s.lineWasRead=n[11];s.autoMode=n[12];s.skipMode=n[13];at=14;
+    tables(s,[&](auto& map){
+        const auto size=std::size_t(n[at++]);using Map=std::remove_reference_t<decltype(map)>;
+        for(std::size_t i=0;i<size;++i,++at){
+            const auto v=typename Map::mapped_type(n[at+2*size]);
+            if constexpr(std::is_same_v<typename Map::key_type,SceneKey>)map.emplace_hint(map.end(),SceneKey{n[at],n[at+size]},v);else map.emplace_hint(map.end(),n[at],v);
+        }at+=2*size;
+    });
+    s.pending.resize(std::size_t(n[at++]));for(auto& p:s.pending){p={n[at],n[at+1]!=0,n[at+2],uint64_t(n[at+3]),n[at+4]};at+=5;}
+    s.backlog.resize(std::size_t(n[at++]));for(auto& b:s.backlog){b={n[at],n[at+1],n[at+2],uint32_t(n[at+3]),n[at+4]};at+=5;}
+    return s;
+}
+}
+// ---- Validation. Empty string when valid, otherwise "path: reason" with definition IDs as [id=N].
+inline std::string narrativeConfigError(const NarrativeConfig& c){return fledge::storyLimitsFault(scene_detail::limits(c));}
+inline bool valid(const NarrativeConfig& c){return narrativeConfigError(c).empty();}
+inline std::string narrativeWorldError(const NarrativeWorld& w){return fledge::storyFault(scene_detail::story(w));}
 inline bool valid(const NarrativeWorld& w){return narrativeWorldError(w).empty();}
 
 // ---- Queries.
-inline bool sceneCompare(SceneCompare op,int64_t v,int64_t a,int64_t b){
-    switch(op){case SceneCompare::Eq:return v==a;case SceneCompare::Ne:return v!=a;case SceneCompare::Lt:return v<a;case SceneCompare::Le:return v<=a;
-    case SceneCompare::Gt:return v>a;case SceneCompare::Ge:return v>=a;case SceneCompare::Between:return v>=a&&v<=b;}return false;
-}
 inline int64_t socialMeter(const NarrativeState& s,int64_t character,SocialMeter m){auto it=s.meters.find({character,int64_t(m)});return it==s.meters.end()?0:it->second;}
 inline bool knows(const NarrativeState& s,int64_t character,int64_t fact){return s.knowledge.contains({character,fact});}
-inline bool sceneCondition(const NarrativeWorld& w,const NarrativeState& s,const SceneCondition& c){
-    using K=SceneConditionKind;
-    switch(c.kind){
-    case K::All:return std::all_of(c.children.begin(),c.children.end(),[&](const SceneCondition& x){return sceneCondition(w,s,x);});
-    case K::Any:return std::any_of(c.children.begin(),c.children.end(),[&](const SceneCondition& x){return sceneCondition(w,s,x);});
-    case K::Not:return c.children.size()==1&&!sceneCondition(w,s,c.children[0]);
-    case K::Fact:{auto it=s.facts.find(c.subject);return it!=s.facts.end()&&sceneCompare(c.op,it->second,c.value,c.value2);}
-    case K::Meter:{auto it=s.meters.find({c.character,int64_t(c.meter)});return it!=s.meters.end()&&sceneCompare(c.op,it->second,c.value,c.value2);}
-    case K::Knows:return knows(s,c.character,c.subject);
-    case K::Flag:return s.flags.contains(c.subject);
-    case K::Visited:{auto it=s.visits.find(c.subject);return sceneCompare(c.op,it==s.visits.end()?0:it->second,c.value,c.value2);}
-    case K::Chapter:return sceneCompare(c.op,s.chapter,c.value,c.value2);
-    case K::Act:{auto it=w.chapters.find(s.chapter);return sceneCompare(c.op,it==w.chapters.end()?0:it->second.act,c.value,c.value2);}
-    case K::Chose:return s.taken.contains({c.subject,c.value});
-    }return false;
+inline bool sceneConditions(const NarrativeWorld& w,const NarrativeState& s,const std::vector<SceneCondition>& list){
+    if(list.empty())return true;
+    auto n=scene_detail::story(w);const auto at=scene_detail::list(n,list);
+    return fledge::storyHolds(n,scene_detail::row(s),int32_t(at));
 }
-inline bool sceneConditions(const NarrativeWorld& w,const NarrativeState& s,std::span<const SceneCondition> list){
-    return std::all_of(list.begin(),list.end(),[&](const SceneCondition& c){return sceneCondition(w,s,c);});
-}
+inline bool sceneCondition(const NarrativeWorld& w,const NarrativeState& s,const SceneCondition& c){return sceneConditions(w,s,std::vector<SceneCondition>{c});}
 inline bool sceneChoiceAllowed(const NarrativeWorld& w,const NarrativeState& s,const SceneChoice& c){
     return !(c.once&&s.taken.contains({s.node,c.id}))&&sceneConditions(w,s,c.conditions);
 }
 // Available choice IDs of the current line, ascending; empty for a linear line or outside a scene.
 inline std::vector<int64_t> sceneChoices(const NarrativeWorld& w,const NarrativeState& s){
-    std::vector<int64_t> out;auto n=w.nodes.find(s.node);if(!s.inScene||n==w.nodes.end())return out;
-    for(const auto& c:n->second.choices)if(sceneChoiceAllowed(w,s,c))out.push_back(c.id);
-    std::sort(out.begin(),out.end());
-    return out;
+    if(!s.inScene)return {};
+    return fledge::storyChoices(scene_detail::story(w),scene_detail::row(s));
 }
 inline bool lineRead(const NarrativeState& s,int64_t node){auto it=s.read.find(node);return it!=s.read.end()&&it->second>0;}
 // Skip-read: the current line is linear and was already read before this visit.
@@ -334,196 +210,37 @@ inline bool canSkipLine(const NarrativeWorld& w,const NarrativeState& s){auto n=
 // Tick at which auto mode advances the current line (nullopt for choices / outside scenes).
 inline std::optional<uint32_t> autoAdvanceTick(const NarrativeWorld& w,const NarrativeConfig& c,const NarrativeState& s){
     auto n=w.nodes.find(s.node);if(!s.inScene||n==w.nodes.end()||!n->second.linear)return {};
-    uint64_t at=uint64_t(s.lineStart)+(n->second.autoTicks?n->second.autoTicks:c.autoAdvanceTicks);
-    return at>std::numeric_limits<uint32_t>::max()?std::optional<uint32_t>{}:std::optional<uint32_t>(uint32_t(at));
+    const auto at=fledge::storyGoesOn(s.lineStart,n->second.autoTicks,c.autoAdvanceTicks);
+    return at<0?std::optional<uint32_t>{}:std::optional<uint32_t>(uint32_t(at));
 }
 
 // Fresh state: every fact at its initial value (overrides must be in domain), every meter at its initial value.
 inline std::optional<NarrativeState> beginNarrative(const NarrativeWorld& w,const NarrativeConfig& c,const std::map<int64_t,int64_t>& overrides={}){
-    if(!valid(w)||!valid(c))return {};
-    NarrativeState s;
-    for(const auto& [id,f]:w.facts)s.facts[id]=f.initial;
-    for(auto [id,v]:overrides){auto f=w.facts.find(id);if(f==w.facts.end()||!scene_detail::inDomain(f->second,v))return {};s.facts[id]=v;}
-    for(const auto& [id,ch]:w.characters)for(std::size_t m=0;m<kSocialMeterCount;++m)s.meters[{id,int64_t(m)}]=ch.meters[m].initial;
-    s.chapter=w.initialChapter;return s;
+    fledge::StoryRow others;for(auto [id,v]:overrides)others.insert(others.end(),{id,v});
+    const auto n=fledge::beginStory(scene_detail::story(w),scene_detail::limits(c),others);std::size_t at=0;
+    return n.empty()?std::optional<NarrativeState>{}:scene_detail::state(n,at);
 }
 
-// ---- Stepping.
-namespace scene_detail {
-struct Step {const NarrativeWorld& w;const NarrativeConfig& c;NarrativeState& s;NarrativeReport& r;uint32_t tick;};
-inline void event(Step& st,NarrativeEventKind k,int64_t subject,int64_t character=0,int64_t value=0,int64_t extra=0){st.r.events.push_back({k,subject,character,value,extra});}
-inline int64_t clampAdd(int64_t v,int64_t d,int64_t lo,int64_t hi){
-    v=std::clamp(v,lo,hi);
-    if(d>=0){uint64_t room=uint64_t(hi)-uint64_t(v);return uint64_t(d)>room?hi:int64_t(uint64_t(v)+uint64_t(d));}
-    uint64_t room=uint64_t(v)-uint64_t(lo),mag=uint64_t(0)-uint64_t(d);return mag>room?lo:int64_t(uint64_t(v)-mag);
-}
-inline void cues(Step& st,std::span<const SceneCue> list,CueSource source,int64_t node,int64_t choice,int64_t speaker,int64_t bark=0,int64_t consequence=0){
-    for(const auto& c:list)st.r.cues.push_back({st.s.nextCue++,c.id,node,choice,st.s.inScene?st.s.scene:0,speaker,bark,consequence,st.tick,c.delay,source});
-}
-inline bool apply(Step& st,std::span<const SceneEffect> list,int64_t source){
-    using K=SceneEffectKind;auto& s=st.s;
-    for(const auto& e:list){
-        switch(e.kind){
-        case K::SetFact:case K::AddFact:{
-            auto f=st.w.facts.find(e.subject);auto v=s.facts.find(e.subject);if(f==st.w.facts.end()||v==s.facts.end())return false;
-            int64_t old=v->second,now=e.kind==K::SetFact?e.value:clampAdd(old,e.value,f->second.minimum,f->second.maximum);
-            if(!inDomain(f->second,now))return false;
-            if(now!=old){
-                v->second=now;
-                event(st,NarrativeEventKind::FactChanged,e.subject,0,now,old);
-            }
-            break;}
-        case K::SetMeter:case K::AddMeter:{
-            auto c=st.w.characters.find(e.character);auto v=s.meters.find({e.character,int64_t(e.meter)});if(c==st.w.characters.end()||v==s.meters.end())return false;
-            const auto& r=c->second.meters[uint8_t(e.meter)];int64_t old=v->second,now=e.kind==K::SetMeter?std::clamp(e.value,r.minimum,r.maximum):clampAdd(old,e.value,r.minimum,r.maximum);
-            if(now!=old){v->second=now;event(st,NarrativeEventKind::MeterChanged,e.character,int64_t(e.meter),now,old);}break;}
-        case K::Reveal:for(auto who:e.characters)if(s.knowledge.emplace(SceneKey{who,e.subject},st.tick).second)event(st,NarrativeEventKind::Revealed,e.subject,who);break;
-        case K::Forget:for(auto who:e.characters)if(s.knowledge.erase({who,e.subject}))event(st,NarrativeEventKind::Forgotten,e.subject,who);break;
-        case K::SetFlag:if(s.flags.emplace(e.subject,st.tick).second)event(st,NarrativeEventKind::FlagSet,e.subject);break;
-        case K::SetChapter:if(s.chapter!=e.subject){event(st,NarrativeEventKind::ChapterChanged,e.subject,0,e.subject,s.chapter);s.chapter=e.subject;}break;
-        case K::Schedule:{
-            if(s.pending.size()>=st.c.maxPending){event(st,NarrativeEventKind::ConsequenceDropped,e.subject,0,0,1);break;}
-            int64_t due=e.byScene?s.scenesStarted+int64_t(e.delay):int64_t(st.tick)+int64_t(e.delay);
-            s.pending.push_back({e.subject,e.byScene,due,s.nextSeq++,source});event(st,NarrativeEventKind::ConsequenceScheduled,e.subject,0,due,e.byScene);break;}
-        case K::Cancel:{
-            auto before=s.pending.size();std::erase_if(s.pending,[&](const PendingConsequence& p){return p.consequence==e.subject;});
-            if(before!=s.pending.size())event(st,NarrativeEventKind::ConsequenceCancelled,e.subject,0,int64_t(before-s.pending.size()));
-            break;}
-        default:return false;
-        }
-    }return true;
-}
-inline bool fire(Step& st,bool byScene,int64_t now){
-    std::vector<PendingConsequence> due;
-    std::erase_if(st.s.pending,[&](const PendingConsequence& p){if(p.byScene!=byScene||p.due>now)return false;due.push_back(p);return true;});
-    std::sort(due.begin(),due.end(),[](const PendingConsequence& a,const PendingConsequence& b){return std::pair(a.due,a.seq)<std::pair(b.due,b.seq);});
-    for(const auto& p:due){
-        auto def=st.w.consequences.find(p.consequence);if(def==st.w.consequences.end()){event(st,NarrativeEventKind::ConsequenceDropped,p.consequence);continue;}
-        if(!sceneConditions(st.w,st.s,def->second.conditions)){event(st,NarrativeEventKind::ConsequenceSkipped,p.consequence,0,p.due);continue;}
-        event(st,NarrativeEventKind::ConsequenceFired,p.consequence,0,p.due,int64_t(p.seq));cues(st,def->second.cues,CueSource::Consequence,0,0,0,0,p.consequence);
-        if(!apply(st,def->second.effects,p.source))return false;
-    }return true;
-}
-inline bool enter(Step& st,int64_t id){
-    auto it=st.w.nodes.find(id);if(it==st.w.nodes.end())return false;const auto& n=it->second;auto& s=st.s;
-    s.node=id;auto& v=s.visits[id];if(v<std::numeric_limits<int64_t>::max())++v;auto& rd=s.read[id];s.lineWasRead=rd>0;if(rd<std::numeric_limits<int64_t>::max())++rd;
-    s.lineStart=st.tick;s.backlog.push_back({id,n.speaker,0,st.tick,s.scene});
-    if(s.backlog.size()>st.c.backlogLimit)s.backlog.erase(s.backlog.begin(),s.backlog.begin()+std::ptrdiff_t(s.backlog.size()-st.c.backlogLimit));
-    event(st,NarrativeEventKind::LineShown,id,n.speaker,s.scene,s.lineWasRead);cues(st,n.cues,CueSource::NodeEnter,id,0,n.speaker);
-    return apply(st,n.onEnter,id);
-}
-inline bool go(Step& st,int64_t next){
-    if(next)return enter(st,next);
-    event(st,NarrativeEventKind::SceneEnded,st.s.scene,0,st.s.node);st.s.inScene=false;st.s.node=0;st.s.lineWasRead=false;st.s.skipMode=false;return true;
-}
-inline bool command(Step& st,const NarrativeCommand& cmd){
-    auto& s=st.s;using C=NarrativeCommandKind;
-    switch(cmd.kind){
-    case C::StartScene:{
-        auto sc=st.w.scenes.find(cmd.value);if(s.inScene||sc==st.w.scenes.end()||s.scenesStarted==std::numeric_limits<int64_t>::max())return false;
-        ++s.scenesStarted;s.scene=cmd.value;s.inScene=true;
-        for(const auto& [id,f]:st.w.facts)if(!f.persistent){auto& v=s.facts[id];if(v!=f.initial){event(st,NarrativeEventKind::FactChanged,id,0,f.initial,v);v=f.initial;}}
-        for(const auto& [id,f]:st.w.flags)if(!f.persistent)s.flags.erase(id);
-        if(sc->second.chapter&&sc->second.chapter!=s.chapter){event(st,NarrativeEventKind::ChapterChanged,sc->second.chapter,0,sc->second.chapter,s.chapter);s.chapter=sc->second.chapter;}
-        event(st,NarrativeEventKind::SceneStarted,cmd.value,0,s.scenesStarted);
-        return fire(st,true,s.scenesStarted)&&enter(st,sc->second.entry);}
-    case C::Advance:{auto n=st.w.nodes.find(s.node);if(!s.inScene||n==st.w.nodes.end()||!n->second.linear)return false;return go(st,n->second.next);}
-    case C::Choose:{
-        auto n=st.w.nodes.find(s.node);if(!s.inScene||n==st.w.nodes.end()||n->second.linear)return false;
-        auto c=std::find_if(n->second.choices.begin(),n->second.choices.end(),[&](const SceneChoice& x){return x.id==cmd.value;});
-        if(c==n->second.choices.end()||!sceneChoiceAllowed(st.w,s,*c))return false;
-        s.taken[{s.node,c->id}]=st.tick;if(!s.backlog.empty()&&s.backlog.back().node==s.node)s.backlog.back().choice=c->id;
-        event(st,NarrativeEventKind::ChoiceTaken,c->id,n->second.speaker,s.node);cues(st,c->cues,CueSource::Choice,s.node,c->id,n->second.speaker);
-        return apply(st,c->effects,s.node)&&go(st,c->next);}
-    case C::SetAuto:case C::SetSkip:{
-        if(cmd.value!=0&&cmd.value!=1)return false;
-        bool& mode=cmd.kind==C::SetAuto?s.autoMode:s.skipMode;
-        if(mode!=(cmd.value==1)){mode=cmd.value==1;event(st,NarrativeEventKind::ModeChanged,cmd.kind==C::SetAuto?0:1,0,cmd.value);}return true;}
-    }return false;
-}
-inline bool better(const SceneBark& a,const BarkMemory& m,const SceneBark* b){
-    if(!b)return true;
-    if(a.priority!=b->priority)return a.priority>b->priority;
-    auto la=m.lastBark.find(a.id),lb=m.lastBark.find(b->id);
-    if((la==m.lastBark.end())!=(lb==m.lastBark.end()))return la==m.lastBark.end();         // never spoken first
-    if(la!=m.lastBark.end()&&la->second!=lb->second)return la->second<lb->second;         // then least recently spoken
-    return a.id<b->id;
-}
-inline void barks(Step& st,std::vector<BarkRequest> requests){
-    auto& s=st.s;std::sort(requests.begin(),requests.end(),[](const BarkRequest& a,const BarkRequest& b){return a.id<b.id;});std::vector<int64_t> busy;
-    for(const auto& q:requests){
-        const SceneBark* best=nullptr;
-        for(const auto& [id,b]:st.w.barks){
-            if(b.trigger!=q.trigger||(!q.speakers.empty()&&std::find(q.speakers.begin(),q.speakers.end(),b.speaker)==q.speakers.end())
-                ||std::find(busy.begin(),busy.end(),b.speaker)!=busy.end()||(b.once&&s.barks.counts.contains(id)))continue;
-            auto last=s.barks.lastBark.find(id);uint32_t cooldown=b.cooldown<0?st.c.barkCooldownTicks:uint32_t(b.cooldown);
-            if(last!=s.barks.lastBark.end()&&st.tick-last->second<cooldown)continue;
-            auto spoke=s.barks.lastSpeaker.find(b.speaker);if(spoke!=s.barks.lastSpeaker.end()&&st.tick-spoke->second<st.c.speakerCooldownTicks)continue;
-            if(!sceneConditions(st.w,s,b.conditions)||!better(b,s.barks,best))continue;
-            best=&b;
-        }
-        if(!best){event(st,NarrativeEventKind::BarkNone,q.id,0,q.trigger);continue;}
-        s.barks.lastBark[best->id]=st.tick;s.barks.lastSpeaker[best->speaker]=st.tick;auto& count=s.barks.counts[best->id];if(count<std::numeric_limits<int64_t>::max())++count;
-        busy.push_back(best->speaker);st.r.barks.push_back({q.id,best->id,best->speaker,best->textKey});
-        event(st,NarrativeEventKind::BarkSpoken,best->id,best->speaker,q.id,q.trigger);cues(st,best->cues,CueSource::Bark,0,0,best->speaker,best->id);
-    }
-}
-}
 // One authoritative tick: due tick consequences, commands by ascending ID (each atomic; old/duplicate IDs and
 // invalid commands are rejected with CommandRejected and change nothing), skip-read / auto-advance, then barks.
 // Returns nullopt and leaves `state` untouched for a repeated/backwards tick, invalid config/input or a state
 // that does not belong to `world` (validate the world once with narrativeWorldError / readNarrativeWorld).
 inline std::optional<NarrativeReport> stepNarrative(const NarrativeWorld& w,const NarrativeConfig& c,NarrativeState& state,uint32_t tick,const NarrativeInput& input={}){
-    namespace d=scene_detail;
-    if(!valid(c)||(state.initialized&&tick<=state.lastTick)||input.commands.size()>kSceneMaxCommands||input.barks.size()>c.maxBarkRequests)return {};
-    if(state.inScene&&!w.nodes.contains(state.node))return {};
-    auto commands=input.commands;std::sort(commands.begin(),commands.end(),[](const NarrativeCommand& a,const NarrativeCommand& b){return a.id<b.id;});
-    for(std::size_t i=0;i<commands.size();++i)if(commands[i].id==0||uint8_t(commands[i].kind)>uint8_t(NarrativeCommandKind::SetSkip)||(i&&commands[i].id==commands[i-1].id))return {};
-    for(std::size_t i=0;i<input.barks.size();++i){
-        const auto& q=input.barks[i];if(q.id<=0||q.trigger<=0||q.speakers.size()>kSceneMaxParticipants)return {};
-        for(std::size_t k=0;k<i;++k)if(input.barks[k].id==q.id)return {};
-    }
-    NarrativeState s=state;NarrativeReport r;d::Step st{w,c,s,r,tick};s.initialized=true;s.lastTick=tick;
-    if(!d::fire(st,false,tick))return {};
-    for(const auto& cmd:commands){
-        if(cmd.id<=s.lastCommand){d::event(st,NarrativeEventKind::CommandRejected,int64_t(cmd.id),0,int64_t(cmd.kind),1);continue;}
-        NarrativeState trial=s;NarrativeReport tr;d::Step ts{w,c,trial,tr,tick};
-        if(!d::command(ts,cmd)){d::event(st,NarrativeEventKind::CommandRejected,int64_t(cmd.id),0,int64_t(cmd.kind),0);continue;}
-        trial.lastCommand=cmd.id;s=std::move(trial);
-        r.events.insert(r.events.end(),tr.events.begin(),tr.events.end());r.cues.insert(r.cues.end(),tr.cues.begin(),tr.cues.end());
-    }
-    if(s.inScene&&s.skipMode){
-        for(uint32_t i=0;i<c.skipLinesPerTick&&s.inScene;++i){
-            auto n=w.nodes.find(s.node);if(n==w.nodes.end())return {};
-            if(!n->second.linear||!s.lineWasRead){d::event(st,NarrativeEventKind::SkipStopped,s.node,0,0,n->second.linear?0:1);s.skipMode=false;break;}
-            d::event(st,NarrativeEventKind::AutoAdvanced,s.node,0,0,1);if(!d::go(st,n->second.next))return {};
-        }
-    }else if(s.inScene&&s.autoMode){
-        auto at=autoAdvanceTick(w,c,s);
-        if(at&&tick>=*at){d::event(st,NarrativeEventKind::AutoAdvanced,s.node);if(!d::go(st,w.nodes.at(s.node).next))return {};}
-    }
-    d::barks(st,input.barks);
-    state=std::move(s);return r;
+    if(input.commands.size()>kSceneMaxCommands||input.barks.size()>c.maxBarkRequests)return {};
+    std::vector<fledge::StoryCommand> orders;for(const auto& o:input.commands)orders.push_back({o.id,int64_t(o.kind),o.value});
+    fledge::StoryRow requests;for(const auto& b:input.barks){requests.insert(requests.end(),{b.id,b.trigger});(void)scene_detail::list(requests,b.speakers);}
+    const auto n=fledge::stepStory(scene_detail::story(w),scene_detail::limits(c),scene_detail::row(state),tick,orders,requests);
+    if(n.empty())return {};
+    std::size_t at=0;state=scene_detail::state(n,at);NarrativeReport r;
+    r.events.resize(std::size_t(n[at++]));for(auto& e:r.events){e={NarrativeEventKind(n[at]),n[at+1],n[at+2],n[at+3],n[at+4]};at+=5;}
+    r.cues.resize(std::size_t(n[at++]));
+    for(auto& q:r.cues){q={uint64_t(n[at]),n[at+1],n[at+2],n[at+3],n[at+4],n[at+5],n[at+6],n[at+7],uint32_t(n[at+8]),uint32_t(n[at+9]),CueSource(n[at+10])};at+=11;}
+    r.barks.resize(std::size_t(n[at++]));for(auto& b:r.barks){b={n[at],n[at+1],n[at+2],w.barks.at(n[at+1]).textKey};at+=3;}
+    return r;
 }
 
 // Structural + definition binding check for a restored state (call after mechanics::load). Empty when it fits.
 inline std::string narrativeStateError(const NarrativeWorld& w,const NarrativeConfig& c,const NarrativeState& s){
-    if(s.facts.size()!=w.facts.size())return "facts: state does not match the fact definitions";
-    for(const auto& [id,v]:s.facts){auto f=w.facts.find(id);if(f==w.facts.end()||!scene_detail::inDomain(f->second,v))return "facts["+std::to_string(id)+"]: unknown or out of domain";}
-    if(s.meters.size()!=w.characters.size()*kSocialMeterCount)return "meters: state does not match the characters";
-    for(const auto& [k,v]:s.meters){auto ch=w.characters.find(k.first);if(ch==w.characters.end()||k.second<0||k.second>=int64_t(kSocialMeterCount))return "meters: unknown character "+std::to_string(k.first);
-        const auto& r=ch->second.meters[std::size_t(k.second)];if(v<r.minimum||v>r.maximum)return "meters["+std::to_string(k.first)+"]: out of bounds";}
-    for(const auto& [k,t]:s.knowledge)if(!scene_detail::knower(w,k.first)||!w.facts.contains(k.second)||t>s.lastTick)return "knowledge: unknown knower or fact";
-    for(const auto& [id,t]:s.flags)if(!w.flags.contains(id)||t>s.lastTick)return "flags["+std::to_string(id)+"]: unknown flag";
-    for(const auto& [k,t]:s.taken)if(!w.nodes.contains(k.first)||t>s.lastTick)return "taken: unknown node "+std::to_string(k.first);
-    for(const auto* m:{&s.visits,&s.read})for(const auto& [id,v]:*m)if(!w.nodes.contains(id)||v<1)return "visits: unknown node "+std::to_string(id);
-    for(const auto& p:s.pending)if(!w.consequences.contains(p.consequence))return "pending: unknown consequence "+std::to_string(p.consequence);
-    if(s.pending.size()>c.maxPending||s.backlog.size()>c.backlogLimit)return "pending: exceeds configured limits";
-    for(const auto& b:s.backlog)if(!w.nodes.contains(b.node))return "backlog: unknown node "+std::to_string(b.node);
-    for(const auto& [id,t]:s.barks.lastBark){(void)t;if(!w.barks.contains(id))return "barks: unknown bark "+std::to_string(id);}
-    if(s.chapter&&!w.chapters.contains(s.chapter))return "chapter: unknown chapter "+std::to_string(s.chapter);
-    if(s.inScene&&(!w.scenes.contains(s.scene)||!w.nodes.contains(s.node)))return "scene: unknown scene or node";
-    if(s.scene&&!w.scenes.contains(s.scene))return "scene: unknown scene "+std::to_string(s.scene);
-    return {};
+    return fledge::storyStateFault(scene_detail::story(w),scene_detail::limits(c),scene_detail::row(s));
 }
 }

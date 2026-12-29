@@ -1,3 +1,4 @@
+#include "apps/editor/fledge/LiveForest.h"
 #include "apps/editor/core/ErosionZoneGizmo.h"
 #include "apps/editor/core/TreeWindGizmo.h"
 #include "apps/editor/core/TerrainSlopeArrows.h"
@@ -176,12 +177,7 @@ int main() {
     {
         // The trunk lies along world +X. The capsule has radius .5 m,
         // total length 6 m; the prototype trunk is 3 m by .25 m radius.
-        mat4 body;
-        body.at(0,0)=0; body.at(1,0)=-1;
-        body.at(0,1)=1; body.at(1,1)=0;
-        body=mat4::translate({8,7,6})*body;
-        const lib::worldprocess::PlanetArborTrunk trunk{7,300,25};
-        const auto transform=studioFallenArborTransform(body,trunk,.5f,2.5f);
+        const auto transform=*fledge::forestTrunk({{8,7,6},{1,0,0},{0,-1,0},.5f,2.5f,1,25,300});
         const auto root=transform.transformPoint({0,0,0});
         const auto tip=transform.transformPoint({0,3,0});
         const auto bark=transform.transformPoint({.25f,1.5f,0});

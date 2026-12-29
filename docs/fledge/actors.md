@@ -26,3 +26,11 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
   the same worlds and texts of errors for 20,000 changed maps, and the look over a match before it is saved or taken in (`match_saved.fdg`) says the same
   of 30,000 matches with wrong values (`tests/fledge/match_map.cpp`). A small match starts in 230 instead of 262. Slower: a save of a match with four
   people and 12 ticks of history takes 79 instead of 66, as the match is written into a list of numbers first.
+- The pass that finds the triangle under the pointer (`sculpt_ids.fdg` behind `SculptGpuIdPass`) sends the card the same buffers, kernels and draws and
+  refuses the same on 18,000 random looks with wrong values and a card that fails at any call (`tests/fledge/sculpt_ids.cpp`). When one buffer cannot
+  be made, the others are not asked for any more. A look at 80,000 triangles takes 2.0 to 2.2 ms with the corners from the processor and 3.7 with those
+  from the card, on a card that does nothing.
+- The kernels that move a face (`face_card.fdg` behind `GpuActorStream`, `GpuMorphDeformer`, `GpuMorphMeshStream` and `GpuMorphSharedAsset`, which keep one
+  row of numbers each, `FaceCard.h`) see the same buffers, numbers and order on 6000 random scenes with two people, wrong values, lost frames and a card
+  that fails at any call, as Metal, Vulkan and GLES (`tests/fledge/face_card.cpp`). Without a fence on Vulkan a refusal now gives its reason, before it
+  was silent. A face of 50 shapes on 20,000 vertices takes 0.48 instead of 0.48 on Metal and 0.94 instead of 0.82 on Vulkan, on a card that does nothing.

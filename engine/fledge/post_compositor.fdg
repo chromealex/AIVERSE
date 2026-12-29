@@ -1,0 +1,200 @@
+// A frame compositor: passes with names that work on the scene and on pictures of other cameras, before all effects of PRISMA. It is read
+// from `postfx.compositor` of a project (docs/prisma.md) and drawn here.
+use frame_graph
+use frame_plan
+use json_tree as tree
+use gpu_draw as draw
+use post_chain as chain
+use post_draw
+use post_store as store
+
+const MOST_PASSES = 12
+const MOST_CAMERAS = 8
+
+// What passes do
+const DOWNSAMPLE = 0
+const BRIGHT = 1
+const BLUR_X = 2
+const BLUR_Y = 3
+const ADD = 4
+const SHADER = 5 // a graph of the project
+fn _names() -> [str] = ["downsample", "bright", "blurX", "blurY", "add", "shaderGraph"]
+
+const PICTURE = 3 // of a picture: a side of the scene is so many times larger, number of the camera or -1, place in the memory of the graph or -1
+const PASS = 4 // of a pass: what it does, first picture, second or -1, target
+
+struct Compositor {
+	names: [str] // of the pictures
+	pictures, passes, order: [int]
+	amounts: [f32]
+	output: int
+}
+
+fn _fault(message: str) -> ! { fail($"postfx.compositor: {message}") }
+
+fn _number(t: tree.Tree, other: f64) -> f64 = t.kind==tree.NUMBER ? tree.number_of(t) : other
+
+fn _find(c: Compositor, name: str) -> int! {
+	let i = find(c.names, name)
+	if i<0 { _fault($"unknown target {name}")? }
+	return i
+}
+
+// `shader` looks at the graph of a pass by its place in the list and says what is wrong with it.
+fn read(doc: tree.Tree, shader: fn(int) -> bool) -> Compositor! {
+	let c = Compositor { names: [], pictures: [], passes: [], order: [], amounts: [], output: 0 }
+	let targets = tree.part(doc, "targets")
+	let passes = tree.part(doc, "passes")
+	if targets.kind!=tree.LIST||len(targets.items)==0||len(targets.items)>MOST_PASSES||passes.kind!=tree.LIST||len(passes.items)!=len(targets.items) {
+		_fault("expected 1–12 targets and one producer per target")?
+	}
+	let f = frame_graph.graph()
+	_declare(c, f, "scene", 1, -1, true)?
+	let sources = tree.part(doc, "sources")
+	if tree.has_name(doc, "sources")&&(sources.kind!=tree.LIST||len(sources.items)>MOST_CAMERAS) { _fault("expected at most eight camera sources")? }
+	for s in sources.items {
+		let camera = _number(tree.part(s, "cameraInput"), -1.0)
+		if !(camera>=0.0&&camera<f64(MOST_CAMERAS)&&camera==floor(camera)) { _fault("cameraInput must index the camera dependency list (0 through 7)")? }
+		_declare(c, f, tree.text_of(s, "id", ""), 1, int(camera), true)?
+	}
+	for t in targets.items {
+		let part = tree.has_name(t, "divisor") ? _number(tree.part(t, "divisor"), 0.0) : 1.0
+		if !(part==1.0||part==2.0||part==4.0||part==8.0) { _fault("invalid target divisor")? }
+		_declare(c, f, tree.text_of(t, "id", ""), int(part), -1, false)?
+	}
+	c.output = _find(c, tree.text_of(doc, "output", ""))?
+	if f.pictures[c.output].flags&frame_plan.OUTSIDE!=0||c.pictures[c.output*PICTURE]!=1 { _fault("output must be a full-resolution target")? }
+	let used = array(len(c.names), false)
+	for i in 0..len(passes.items) { _pass(c, f, passes.items[i], i, used, shader)? }
+	match frame_graph.plan(f) {
+		err(e) => { _fault(e)? }
+		ok(p) => {
+			for i in p.order { push(c.order, i) }
+			for i in 0..len(c.names) { c.pictures[i*PICTURE+2] = p.uses[i].slot }
+		}
+	}
+	for i in 1..len(used) { if used[i]==(i==c.output) { _fault("expected a single output and no disconnected branches")? } }
+	return c
+}
+
+fn _declare(c: Compositor, f: frame_graph.FrameGraph, name: str, part, camera: int, outside: bool) -> ! {
+	if name==""||len(name)>96||find(c.names, name)>=0 { _fault($"invalid or duplicate target {name}")? }
+	// The size stands for that of any window.
+	frame_graph.add_picture(f, name, frame_graph.RGBA16F, 8/part, 8/part, frame_plan.SHARES|(outside ? frame_plan.OUTSIDE : 0))
+	push(c.names, name)
+	push(c.pictures, part)
+	push(c.pictures, camera)
+	push(c.pictures, -1)
+}
+
+fn _pass(c: Compositor, f: frame_graph.FrameGraph, p: tree.Tree, i: int, used: [bool], shader: fn(int) -> bool) -> ! {
+	let name = tree.text_of(p, "op", "")
+	let does = find(_names(), name)
+	if does<0 { _fault($"unknown operation {name}")? }
+	let amount = tree.has_name(p, "amount") ? _number(tree.part(p, "amount"), -1.0) : 1.0
+	if !(amount>=0.0&&amount<=16.0) { _fault("amount must be between 0 and 16")? }
+	let inputs = tree.part(p, "inputs")
+	if inputs.kind!=tree.LIST||len(inputs.items)!=(does==ADD ? 2 : 1) { _fault($"unexpected input count for {name}")? }
+	let id = tree.text_of(p, "id", "")
+	if id==""||len(id)>96 { _fault("invalid pass id")? }
+	let reads: [int] = []
+	for v in inputs.items {
+		let from = _find(c, v.kind==tree.TEXT ? v.text : "")?
+		push(reads, from)
+		used[from] = true
+	}
+	let to = _find(c, tree.text_of(p, "target", ""))?
+	if f.pictures[to].flags&frame_plan.OUTSIDE!=0 { _fault("external inputs are read-only")? }
+	frame_graph.add_pass(f, id, frame_graph.RASTER, reads, [to], [])
+	push(c.passes, does)
+	push(c.passes, reads[0])
+	push(c.passes, len(reads)>1 ? reads[1] : -1)
+	push(c.passes, to)
+	push(c.amounts, f32(amount))
+	if does==SHADER&&!shader(i) { _fault("the shader graph can not be used")? }
+}
+
+// ---- a frame
+
+const TO_SLOT = 256 // the role of the first place in memory
+
+// Why nothing was drawn
+const NO_CAMERA = 1 // and the picture that is missing
+const NO_TARGET = 2
+const NO_PROGRAM = 3
+
+value struct CompositorEnd {
+	texture, width, height: int
+	fault, missing: int
+}
+
+fn _nothing(scene: post_draw.Picture, fault, missing: int) -> CompositorEnd = CompositorEnd { texture: scene.texture, width: scene.width, height: scene.height, fault, missing }
+
+// The program of a pass as Prisma::Prog counts them, for all but SHADER.
+fn program_of(does: int) -> int = does==BRIGHT ? chain.PREFILTER : does==DOWNSAMPLE ? chain.DOWN : does==ADD ? chain.UP : chain.BLUR
+
+// The scene after all passes, or as it was if one can not be drawn. `program` makes the pipeline of a pass ready, `image` the picture of a
+// place in its shader graph, 0 where there is none and -1 if it is missing. `seconds` since the first frame with a graph.
+fn compose(d: post_draw.Drawing, scene: post_draw.Picture, c: Compositor, cameras: [int], flip, seconds: f32, program: fn(int) -> int, image: fn(int, int) -> int) -> CompositorEnd {
+	let pictures: [post_draw.Picture] = [scene]
+	for i in 1..len(c.pictures)/PICTURE {
+		let camera = c.pictures[i*PICTURE+1]
+		if camera>=0 {
+			if cameras[camera]==0 { return _nothing(scene, NO_CAMERA, i) }
+			if let t = draw.texture_info(d.s.g, cameras[camera]) {
+				if t.width<=0||t.height<=0||t.format!=draw.RGBA16F&&t.format!=draw.RGBA8 { return _nothing(scene, NO_CAMERA, i) }
+				push(pictures, post_draw.Picture { texture: cameras[camera], width: t.width, height: t.height })
+			} else { return _nothing(scene, NO_CAMERA, i) }
+			continue
+		}
+		let part = c.pictures[i*PICTURE]
+		let t = post_draw.target(d, TO_SLOT+c.pictures[i*PICTURE+2], scene.width/part, scene.height/part)
+		if t.texture==0||store.depth(d.s, d.owner, t.width, t.height, true)==0 { return _nothing(scene, NO_TARGET, i) }
+		push(pictures, t)
+	}
+	let pipelines = array(len(c.order), 0)
+	let images = array(4*len(c.order), 0)
+	for i in c.order {
+		pipelines[i] = program(i)
+		if pipelines[i]==0 { return _nothing(scene, NO_PROGRAM, i) }
+		if c.passes[i*PASS]!=SHADER { continue }
+		for k in 0..4 {
+			images[4*i+k] = image(i, k)
+			if images[4*i+k]<0 { return _nothing(scene, NO_PROGRAM, i) }
+		}
+	}
+	for i in c.order {
+		let does = c.passes[i*PASS]
+		let from = pictures[c.passes[i*PASS+1]]
+		let textures: [int] = [0, from.texture]
+		let numbers: [f32] = [1.0/f32(from.width), 1.0/f32(from.height), flip, 0.0]
+		if does==SHADER {
+			for _ in 0..38*4 { push(numbers, 0.0) } // the block of the last pass of PRISMA, see post_frame.compose
+			numbers[14*4] = seconds
+			for k in 0..4 {
+				if images[4*i+k]==0 { continue }
+				push(textures, 5+k)
+				push(textures, images[4*i+k])
+			}
+		} else {
+			let amount = c.amounts[i]
+			push(numbers, does==BLUR_Y ? 0.0 : amount)
+			push(numbers, does==BLUR_Y ? amount : does==BRIGHT ? 0.5 : 0.0)
+			for _ in 0..6 { push(numbers, 0.0) }
+			if does==ADD {
+				push(textures, 1)
+				push(textures, pictures[c.passes[i*PASS+2]].texture)
+			}
+		}
+		post_draw.pass_over(d, pictures[c.passes[i*PASS+3]], pipelines[i], numbers, textures)
+	}
+	let out = pictures[c.output]
+	return CompositorEnd { texture: out.texture, width: out.width, height: out.height, fault: 0, missing: 0 }
+}
+
+test "passes go in the order that they need" {
+	let doc = "{\"targets\": [{\"id\": \"half\", \"divisor\": 2}, {\"id\": \"blur\", \"divisor\": 2}, {\"id\": \"output\"}], \"output\": \"output\", \"passes\": [{\"id\": \"combine\", \"op\": \"add\", \"inputs\": [\"blur\", \"scene\"], \"target\": \"output\"}, {\"id\": \"extract\", \"op\": \"bright\", \"inputs\": [\"scene\"], \"target\": \"half\"}, {\"id\": \"spread\", \"op\": \"blurX\", \"inputs\": [\"half\"], \"target\": \"blur\"}]}"
+	let c = read(tree.read(doc)?, (i) => false)?
+	assert c.order[0]==1&&c.order[1]==2&&c.order[2]==0
+	assert c.output==3&&c.pictures[PICTURE]==2&&c.pictures[PICTURE+2]!=c.pictures[2*PICTURE+2]
+}
