@@ -14,7 +14,6 @@
 
 namespace nemi::editor {
 
-void registerMaterialOps(Workspace& ws);
 render::texture_graph::ImageResolver textureGraphImageResolver(const Workspace& ws);
 // Native owner only: publish completed validated pixels as a new texture asset.
 Json publishTextureGraphImage(Workspace& ws,const std::string& name,const std::string& output,const render::Image& image);
@@ -40,5 +39,7 @@ std::vector<std::string> checkMaterial(const Json& m);
 Json subsurfaceCatalogJson();
 // What material_ops.fdg asks: "material.<what>"; nullopt when it is not one of these.
 std::optional<Json> materialAnswer(Workspace& ws, const std::string& what, const Json& with);
+// The same for texture_graph_ops.fdg: "texture.<what>".
+std::optional<Json> textureAnswer(Workspace& ws, const std::string& what, const Json& with);
 
 } // namespace nemi::editor

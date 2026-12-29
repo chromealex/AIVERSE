@@ -1,9 +1,9 @@
 // Spline road network: map "roadNetwork" parsing and the shared geometry (RoadNet.h, docs/roads.md).
 #include "RoadNet.h"
-#include <algorithm>
 #include <stdexcept>
 #include "RoadRows.h"
 #include "engine/fledge/RoadNet.h"
+#include "engine/roads/fledge/RoadLines.h"
 
 namespace nemi::roads {
 
@@ -11,133 +11,20 @@ using namespace detail;
 
 namespace {
 
-const Real kOne = Real::fromInt(1), kHalf = Real::fromRatio(1, 2);
-
-Vec2 unit(Vec2 v, Vec2 def = {Real::fromInt(1), {}}) {
-    const Real l = v.length();
-    return q16(l) > 8 ? v / l : def;
-}
-Vec2 lerp(Vec2 a, Vec2 b, Real t) { return a + (b - a) * t; }
-Real lerpF(Real a, Real b, Real t) { return a + (b - a) * t; }
+static_assert(sizeof(RoadSample) == 7 * sizeof(Real));
+std::span<const Real> numbers(const RoadEdgeGeom& g) { return {reinterpret_cast<const Real*>(g.pts.data()), g.pts.size() * 7}; }
 
 } // namespace
 
-Vec2 roadNormal(Vec2 t) { return {-t.y, t.x}; }
-
-Real roadBayWidth(const RoadEdgeGeom& g, int side, Real s) {
-    Real w{};
-    for (auto& b : g.bays) {
-        if (b.side != side || s <= b.s0 || s >= b.s3) continue;
-        Real k = kOne;
-        if (s < b.s1) k = (s - b.s0) / (b.s1 - b.s0);
-        else if (s > b.s2) k = (b.s3 - s) / (b.s3 - b.s2);
-        k = k * k * (Real::fromInt(3) - k * 2);   // smoothstep: the kerb bends in and out gently
-        w = fxMax(w, b.width * k);
-    }
-    return w;
-}
-
-Vec2 roadBezier(Vec2 a, Vec2 c1, Vec2 c2, Vec2 b, Real t) {
-    const Real u = kOne - t;
-    return a * (u * u * u) + c1 * (u * u * t * 3) + c2 * (u * t * t * 3) + b * (t * t * t);
-}
-Real roadBezierScalar(Real a, Real c1, Real c2, Real b, Real t) {
-    const Real u = kOne - t;
-    return a * (u * u * u) + c1 * (u * u * t * 3) + c2 * (u * t * t * 3) + b * (t * t * t);
-}
-
-Real roadLaneOffset(const RoadTypeDef& t, int dir, int k, bool leftHand) {
-    const auto& v = t.lanesOf(dir);
-    Real off = t.median / 2;
-    for (int i = 0; i < k && i < int(v.size()); ++i) off += v[size_t(i)].width;
-    if (k >= 0 && k < int(v.size())) off += v[size_t(k)].width / 2;
-    else off += (v.empty() ? Real::fromRatio(7, 8) : v.back().width) / 2;
-    // forward lanes on the right of the centre line (right-hand traffic)
-    const int s = (dir > 0) != leftHand ? 1 : -1;
-    return off * s;
-}
-
-// ------------------------------------------------------------------ geometry
-
 RoadSample roadSampleAt(const RoadEdgeGeom& g, Real s) {
-    if (g.pts.empty()) return {};
-    if (s <= g.pts.front().s) return g.pts.front();
-    if (s >= g.pts.back().s) return g.pts.back();
-    size_t lo = 0, hi = g.pts.size() - 1;
-    while (hi - lo > 1) { const size_t m = (lo + hi) / 2; (g.pts[m].s <= s ? lo : hi) = m; }
-    const RoadSample& a = g.pts[lo];
-    const RoadSample& b = g.pts[hi];
-    const Real span = b.s - a.s;
-    const Real t = span > Real{} ? (s - a.s) / span : Real{};
-    RoadSample r;
-    r.p = lerp(a.p, b.p, t);
-    r.t = unit(lerp(a.t, b.t, t), a.t);
-    r.s = s;
-    r.y = lerpF(a.y, b.y, t);
-    r.e = lerpF(a.e, b.e, t);
-    return r;
+    const std::vector<Real> at = fledge::roadAt(numbers(g), s);
+    return {{at[0], at[1]}, {at[2], at[3]}, at[4], at[5], at[6]};
 }
 
 void roadProject(const RoadEdgeGeom& g, Vec2 p, Real& s, Real& lateral) {
-    s = {}; lateral = {};
-    if (g.pts.size() < 2) return;
-    Real best{};
-    bool have = false;
-    for (size_t i = 0; i + 1 < g.pts.size(); ++i) {
-        const Vec2 a = g.pts[i].p, d = g.pts[i + 1].p - a;
-        const Real L2 = d.lengthSq();
-        Real t = L2 > Real{} ? fxClamp((p - a).dot(d) / L2, {}, kOne) : Real{};
-        const Vec2 q = a + d * t;
-        const Real dist = (p - q).lengthSq();
-        if (!have || dist < best) {
-            have = true; best = dist;
-            s = lerpF(g.pts[i].s, g.pts[i + 1].s, t);
-            lateral = (p - q).dot(roadNormal(unit(d)));
-        }
-    }
-}
-
-Vec2 roadLanePoint(const RoadTypeDef& t, const RoadEdgeGeom& g, int dir, int k, Real s, bool leftHand) {
-    const RoadSample r = roadSampleAt(g, s);
-    return r.p + roadNormal(r.t) * roadLaneOffset(t, dir, k, leftHand);
-}
-
-void roadStripPolygons(const RoadEdgeGeom& g, Real s0, Real s1, Real left, Real right, std::vector<std::vector<Vec2>>& out) {
-    if (g.pts.size() < 2 || s1 <= s0) return;
-    std::vector<RoadSample> pts;
-    pts.push_back(roadSampleAt(g, s0));
-    for (auto& p : g.pts) if (p.s > s0 && p.s < s1) pts.push_back(p);
-    pts.push_back(roadSampleAt(g, s1));
-    for (size_t i = 0; i + 1 < pts.size(); ++i) {
-        const Vec2 na = roadNormal(pts[i].t), nb = roadNormal(pts[i + 1].t);
-        out.push_back({pts[i].p + na * left, pts[i + 1].p + nb * left, pts[i + 1].p + nb * right, pts[i].p + na * right});
-    }
-}
-
-void roadFillPolygon(const std::vector<Vec2>& poly, int w, int h, const std::function<void(int)>& fn) {
-    if (poly.size() < 3) return;
-    Real x0 = poly[0].x, x1 = x0, z0 = poly[0].y, z1 = z0;
-    for (auto& p : poly) { x0 = fxMin(x0, p.x); x1 = fxMax(x1, p.x); z0 = fxMin(z0, p.y); z1 = fxMax(z1, p.y); }
-    const int cx0 = std::max(0, int(x0.floorInt())), cx1 = std::min(w - 1, int(x1.floorInt()));
-    const int cz0 = std::max(0, int(z0.floorInt())), cz1 = std::min(h - 1, int(z1.floorInt()));
-    std::vector<Real> xs;
-    for (int z = cz0; z <= cz1; ++z) {
-        const Real zc = Real::fromInt(z) + kHalf;
-        xs.clear();
-        for (size_t i = 0; i < poly.size(); ++i) {   // crossings of the row through the cell centres (even-odd)
-            const Vec2 a = poly[i], b = poly[(i + 1) % poly.size()];
-            if ((a.y <= zc) == (b.y <= zc)) continue;
-            xs.push_back(a.x + (b.x - a.x) * ((zc - a.y) / (b.y - a.y)));
-        }
-        std::sort(xs.begin(), xs.end());
-        for (size_t k = 0; k + 1 < xs.size(); k += 2)
-            for (int x = std::max(cx0, int((xs[k] - kHalf).floorInt()) + 1); x <= cx1; ++x) {
-                const Real xc = Real::fromInt(x) + kHalf;
-                if (xc < xs[k]) continue;
-                if (xc >= xs[k + 1]) break;
-                fn(z * w + x);
-            }
-    }
+    const std::vector<Real> at = fledge::roadNearest(numbers(g), p);
+    s = at[0];
+    lateral = at[1];
 }
 
 RoadGeometry buildRoadGeometry(const RoadNetwork& n, const std::vector<RoadTypeDef>& types, const RoadGround& ground, Real step, Real cellMetres) {
@@ -162,8 +49,7 @@ Json roadDecks(const RoadNetwork& n, const std::vector<RoadTypeDef>& types, cons
         for (auto& sp : g.spans) {
             // Open movable drawbridges are not drivable decks (vehicles must stop before the lifted/swung span).
             if (!sp.tunnel && !n.edges[i].bridge.passable()) { ++k; continue; }
-            // the deck reaches a little past the span onto the ground, so cars drive up onto it
-            const Real s0 = fxMax(sp.s0 - Real::fromInt(2), Real{}), s1 = fxMin(sp.s1 + Real::fromInt(2), g.length);
+            const std::vector<Real> way = fledge::roadDeck(numbers(g), sp.s0, sp.s1, g.length);
             Json d = Json::object();
             d.set("id", Json::string("road_" + std::to_string(n.edges[i].id) + "_" + std::to_string(k++)));
             d.set("width", Json::number((t.carriageway(1) + t.carriageway(-1)) + Real::fromRatio(1, 2)));
@@ -171,19 +57,13 @@ Json roadDecks(const RoadNetwork& n, const std::vector<RoadTypeDef>& types, cons
                 d.set("bridgeScheme", Json::string(n.edges[i].bridge.scheme));
                 d.set("bridgeMaterial", Json::string(n.edges[i].bridge.material));
             }
+            if (way.size() < 6) continue;
             Json path = Json::array();
-            Real last = Real::fromInt(-1000);
-            auto add = [&](const RoadSample& r) {
-                if (r.s - last < Real::fromRatio(1, 4)) return;
-                last = r.s;
+            for (size_t at = 0; at < way.size(); at += 3) {
                 Json p = Json::array();
-                p.push(Json::number(r.p.x)); p.push(Json::number(r.p.y)); p.push(Json::number(r.e));
+                for (size_t c = at; c < at + 3; ++c) p.push(Json::number(way[c]));
                 path.push(p);
-            };
-            add(roadSampleAt(g, s0));
-            for (auto& p : g.pts) if (p.s > s0 && p.s < s1) add(p);
-            add(roadSampleAt(g, s1));
-            if (path.size() < 2) continue;
+            }
             d.set("path", path);
             if (sp.tunnel) d.set("tunnel", Json::fromBool(true));
             list.push(d);

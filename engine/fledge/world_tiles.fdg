@@ -1,0 +1,166 @@
+// Pieces of a world as they are loaded (engine/world/WorldScene.cpp): the mesh of their ground, models that are put on them, heights and closed
+// ground for the plants, clearings that a game makes, and which pieces a region needs.
+//
+// GPU-TWIN: exempt. Once for a piece that is loaded or changed.
+use math
+use real
+
+// Rectangles are four longs, cm: x0, z0, x1, z1, the ends not in them.
+fn _good(x0, z0, x1, z1, edge: long) -> bool = x0<x1&&z0<z1&&x0>=-edge&&z0>=-edge&&x1<=edge&&z1<=edge
+
+// Whether all of them are in a world that ends at `edge`.
+fn good(r: [long], edge: long) -> bool {
+	for i in 0..len(r)/4 { if !_good(r[4*i], r[4*i+1], r[4*i+2], r[4*i+3], edge) { return false } }
+	return true
+}
+
+value struct _Area {
+	x0, z0, x1, z1: long
+}
+fn _before(a, b: _Area) -> bool = a.z0!=b.z0 ? a.z0<b.z0 : a.x0!=b.x0 ? a.x0<b.x0 : a.z1!=b.z1 ? a.z1<b.z1 : a.x1<b.x1
+
+// By rows, each one once.
+fn tidy(r: [long]) -> [long] {
+	let all: [_Area] = []
+	for i in 0..len(r)/4 { push(all, _Area { x0: r[4*i], z0: r[4*i+1], x1: r[4*i+2], z1: r[4*i+3] }) }
+	sort_by(all, (a, b) => _before(a, b))
+	let out: [long] = []
+	for i in 0..len(all) {
+		let a = all[i]
+		if i>0&&!_before(all[i-1], a) { continue }
+		push(out, a.x0)
+		push(out, a.z0)
+		push(out, a.x1)
+		push(out, a.z1)
+	}
+	return out
+}
+
+fn _add_cut(out: [long], x0, z0, x1, z1, edge: long) {
+	if x1<=-edge||z1<=-edge||x0>=edge||z0>=edge { return }
+	let west = max(x0, -edge)
+	let north = max(z0, -edge)
+	let east = min(x1, edge)
+	let south = min(z1, edge)
+	if east<=west||south<=north { return }
+	push(out, west)
+	push(out, north)
+	push(out, east)
+	push(out, south)
+}
+
+// The ground of a piece of `side` m, as far as it is in the world.
+fn piece(x, z: long, side: int, edge: long) -> [long] {
+	let out: [long] = []
+	let wide = long(side)*100
+	_add_cut(out, x*wide, z*wide, x*wide+wide, z*wide+wide, edge)
+	return out
+}
+
+// The ground under boxes (x0, y0, z0, x1, y1, z1 in m from the corner of a piece at `x`, `z` cm).
+fn covered[T: real.Real](boxes: [T], x, z, edge: long) -> [long] {
+	let out: [long] = []
+	for i in 0..len(boxes)/6 {
+		_add_cut(
+			out,
+			x+long(floor(real.float(boxes[6*i])*100.0)),
+			z+long(floor(real.float(boxes[6*i+2])*100.0)),
+			x+long(math.ceil(real.float(boxes[6*i+3])*100.0)),
+			z+long(math.ceil(real.float(boxes[6*i+5])*100.0)),
+			edge
+		)
+	}
+	return out
+}
+
+fn heights[T: real.Real](from: [T], out: [int]) { for i in 0..len(from) { out[i] = int(math.round(real.float(from[i])*100.0)) } }
+
+// How far the corners of a grid over `side` m are from its first one, cm.
+fn corners[T: real.Real](one: T, side, count: int) -> [long] {
+	return map(range(0, count), i => _cm(real.steps(real.ratio(one, long(i)*side, long(count-1)))))
+}
+fn _cm(steps: long) -> long {
+	let n = steps*100
+	return n>=0 ? (n+32768)/65536 : (n-32768)/65536
+}
+
+// A mesh of ground: for each triangle its three corners, 60 bytes each as render.ModelVertex has them, of which the places are there already. `scale`,
+// `east` and `south`: how a texture lies on it.
+const WIDE = 15 // f32 of a vertex
+fn ground(vertices: [f32], scale, east, south: f32) {
+	for t in 0..len(vertices)/(3*WIDE) {
+		let at = 3*WIDE*t
+		let a = _at(vertices, at)
+		let up = _unit(cross(_at(vertices, at+WIDE)-a, _at(vertices, at+2*WIDE)-a))
+		for k in 0..3 {
+			let i = at+k*WIDE
+			vertices[i+3] = up.x
+			vertices[i+4] = up.y
+			vertices[i+5] = up.z
+			vertices[i+6] = vertices[i]*scale+east
+			vertices[i+7] = vertices[i+2]*scale+south
+		}
+	}
+}
+fn _at(v: [f32], i: int) -> vec3 = vec3(v[i], v[i+1], v[i+2])
+fn _unit(v: vec3) -> vec3 {
+	let far = sqrt(v.x*v.x+v.y*v.y+v.z*v.z)
+	return far>1.0e-8 ? v*(f32(1.0)/far) : vec3(0.0, 1.0, 0.0)
+}
+
+// A model in a piece: moved to `place`, turned by `turn` degrees (first around z, then x, then y) and made `size` as large.
+fn put(place, turn, size: vec3) -> mat4 {
+	let deg: f32 = 0.0174532925199433
+	let cy = cos(turn.y*deg)
+	let sy = sin(turn.y*deg)
+	let cx = cos(turn.x*deg)
+	let sx = sin(turn.x*deg)
+	let cz = cos(turn.z*deg)
+	let sz = sin(turn.z*deg)
+	let moved = mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(place.x, place.y, place.z, 1.0))
+	let round_y = mat4(vec4(cy, 0.0, -sy, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(sy, 0.0, cy, 0.0), vec4(0.0, 0.0, 0.0, 1.0))
+	let round_x = mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, cx, sx, 0.0), vec4(0.0, -sx, cx, 0.0), vec4(0.0, 0.0, 0.0, 1.0))
+	let round_z = mat4(vec4(cz, sz, 0.0, 0.0), vec4(-sz, cz, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0))
+	let sized = mat4(vec4(size.x, 0.0, 0.0, 0.0), vec4(0.0, size.y, 0.0, 0.0), vec4(0.0, 0.0, size.z, 0.0), vec4(0.0, 0.0, 0.0, 1.0))
+	return moved*round_y*round_x*round_z*sized
+}
+
+// Whether a model from `low` to `high` stays over its piece, `over` m beyond its edges at most.
+fn stays(at: mat4, low, high: vec3, side, over: f32) -> bool {
+	for k in 0..8 {
+		let x: f32 = (k&1)!=0 ? high.x : low.x
+		let y: f32 = (k&2)!=0 ? high.y : low.y
+		let z: f32 = (k&4)!=0 ? high.z : low.z
+		let p = at*vec4(x, y, z, 1.0)
+		if !(p.x>=-over&&p.z>=-over&&p.x<=side+over&&p.z<=side+over&&abs(p.y)<=10000.0) { return false }
+	}
+	return true
+}
+
+// Whether a region of the world, m, with `halo` around it touches pieces and all of them are there. `cells`: x, z of all pieces in the order of x.
+fn region_there(cells: [int], there: [bool], side: int, x0, z0, x1, z1: f64) -> bool {
+	let size = f64(side)
+	var touched = false
+	for i in 0..len(there) {
+		let x = f64(cells[2*i])*size
+		let z = f64(cells[2*i+1])*size
+		if x>x1 { break }
+		if x+size<x0||z>z1||z+size<z0 { continue }
+		touched = true
+		if !there[i] { return false }
+	}
+	return touched
+}
+
+test "clearings are in order and end with the world" {
+	let r = tidy([long(5), 5, 9, 9, 0, 0, 3, 3, 5, 5, 9, 9])
+	assert len(r)==8&&r[0]==0&&r[4]==5&&good(r, 9)&&!good(r, 8)
+	let p = piece(-2, 0, 64, 10000)
+	assert p[0]==-10000&&p[2]==-6400&&len(piece(3, 0, 64, 10000))==0
+}
+
+test "a model stays on its piece" {
+	let at = put(vec3(32.0, 0.0, 32.0), vec3(0.0, 90.0, 0.0), vec3(1.0))
+	assert stays(at, vec3(-1.0), vec3(1.0), 64.0, 0.0)&&!stays(at, vec3(-1.0, -1.0, -40.0), vec3(1.0), 64.0, 0.0)
+	assert region_there([0, 0, 1, 0], [true, false], 64, 0.0, 0.0, 10.0, 10.0)&&!region_there([0, 0, 1, 0], [true, false], 64, 0.0, 0.0, 65.0, 10.0)
+}

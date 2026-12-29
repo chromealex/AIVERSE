@@ -740,12 +740,12 @@ Draft PR #26 and never merge main without user authorization.
 For HDR High + explicitly authored/opted-in Auto Exposure and a
 `postfx` Shader Graph with four project textures, never assume
 the old fixed `TEX8` binding. Read
-`engine/render/PrismaCompositeTextureLayout.h` first:
+`places` in `engine/fledge/post_programs.fdg` and the places in `engine/fledge/post_picture.fdg` first:
 
 - Composite fixed inputs: textures 0..4. The four bounded graph
-  texture slots: 5..8. Auto exposure: 8 when 0..3 graph textures
-  are used, **9 when four** graph textures are present.
-- The same CPU-only constexpr layout MUST drive generation of
+  texture slots: 5..8. Auto exposure is always at **9**, with or
+  without a graph.
+- These same numbers MUST drive generation of
   GLSL/MSL sampler declarations, `ShaderDesc.textureSlots`,
   shader preprocessor `PF_AUTO_EXPOSURE_SLOT9`, and runtime
   `Device::setTexture`. Do not hard-code a second conflicting
@@ -1030,10 +1030,9 @@ negative-caches failed GPU upload attempts as well as failed
 decode; `Prisma::setImageLoader()` is the existing fence-safe
 owner cache reset, not an automatic filesystem watcher.
 
-Recompute `PrismaCompositeTextureLayout::plan` using the
-actual FINAL selected pipeline, not the authored graph's
-texture count. Stage-55 four-texture graph exposure uses
-`TEX9`; a graphless AE fallback uses `TEX8`.
+The places of the textures follow the FINAL selected pipeline, not
+the authored graph's texture count: `_choose` and `_textures` of
+`engine/fledge/post_picture.fdg`. Exposure uses `TEX9` in each variant.
 Do NOT bind textures 5..8 if the selected composite has no
 graph; do not report graph execution merely because a fixed
 pipeline exists. The CPU-only
