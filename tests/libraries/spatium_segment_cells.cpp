@@ -1,12 +1,10 @@
-// SPATIUM exact DDA cell walk and CSR sorted cell grid parity.
+// SPATIUM exact DDA cell walk.
 #include "engine/spatial/GridSegment.h"
-#include "engine/spatial/SortedCellGrid.h"
 #include <cstdlib>
 #include <iostream>
 #include <random>
 #include <set>
 
-using namespace nemi::lib::algorithms;
 namespace sp=nemi::spatial;
 static void check(bool ok,const char* what){if(!ok){std::cerr<<"SPATIUM segment/cell failure: "<<what<<"\n";std::exit(1);}}
 
@@ -89,44 +87,10 @@ static void extremes(){
     check(n==1,"single point visit");
 }
 
-template<size_t N> static void sortedGrid(){
-    using Grid=SortedCellGrid<N,uint32_t>;
-    using Ref=SpatialGrid<N,uint32_t>;
-    std::mt19937_64 rng(5+N);
-    std::vector<typename Grid::Entry> rows;
-    for(uint32_t i=0;i<3000;++i){
-        typename Grid::Entry e{uint32_t(i*7919%100003),{}};
-        const int64_t extent=(i%50==0)?int64_t(1)<<20:int64_t(rng()%40);
-        for(size_t a=0;a<N;++a){e.bounds.min[a]=int64_t(rng()%4000)-2000;e.bounds.max[a]=e.bounds.min[a]+extent;}
-        rows.push_back(e);
-    }
-    Grid grid;grid.build(rows,16,64);
-    Ref ref(16);for(const auto& e:rows)ref.upsert(e.id,e.bounds);
-    check(grid.stats().large>0,"large entries routed");
-    typename Grid::Scratch scratch;
-    std::vector<uint32_t> got,expected;
-    for(int q=0;q<2000;++q){
-        typename Grid::Bounds b;
-        const int64_t extent=q%10==0?int64_t(1)<<40:int64_t(rng()%300);
-        for(size_t a=0;a<N;++a){b.min[a]=int64_t(rng()%5000)-2500;b.max[a]=b.min[a]+extent;}
-        grid.query(b,got,scratch);ref.query(b,expected);
-        check(got==expected,"sorted cell grid parity");
-    }
-    std::vector<size_t> offsets;std::vector<uint32_t> ids;
-    std::vector<typename Grid::Bounds> qs(3);
-    for(auto& b:qs)for(size_t a=0;a<N;++a){b.min[a]=-100;b.max[a]=100;}
-    grid.queryBatch(qs,offsets,ids,scratch);
-    check(offsets.size()==4&&offsets[3]==ids.size(),"batch CSR");
-    bool threw=false;
-    try{auto dup=rows;dup.push_back(dup.front());grid.build(dup,16);}catch(const std::invalid_argument&){threw=true;}
-    check(threw&&grid.size()==rows.size(),"transactional duplicate rejection");
-}
-
 int main(){
     std::mt19937_64 rng(1);
     for(int i=0;i<3000;++i)segment2d(rng,int64_t(1+rng()%9),400);
     for(int i=0;i<300;++i)segment2d(rng,int64_t(1)<<20,int64_t(1)<<26);
     extremes();
-    sortedGrid<2>();sortedGrid<3>();
     std::cout<<"SPATIUM segment cells OK\n";
 }

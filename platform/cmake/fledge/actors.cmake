@@ -47,3 +47,6 @@ target_link_libraries(nemi_fledge_land_moves_tests PRIVATE nemi_models nemi_engi
 nemi_fledge_test(world_pieces)
 target_include_directories(nemi_fledge_world_pieces_tests PRIVATE libraries/include)
 target_link_libraries(nemi_fledge_world_pieces_tests PRIVATE nemi_client_runtime nemi_models nemi_engine nemi_world)
+nemi_fledge_test(world_papers)
+target_include_directories(nemi_fledge_world_papers_tests PRIVATE libraries/include)
+target_link_libraries(nemi_fledge_world_papers_tests PRIVATE nemi_models nemi_engine nemi_world)
