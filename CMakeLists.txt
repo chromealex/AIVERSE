@@ -910,16 +910,14 @@ target_sources(nemi_game PRIVATE engine/game/AIControllers.cpp)
 # Localization: string tables, plurals, language choice (presentation only, no sim dependency).
 # Project tools read JSON directly. Only the game adapter needs typed rules.
 # nemi_text: right-to-left shaping/reorder (needs only nemi_fledge; the UI font engine and the tools
-# share it). Translation.cpp: the agent translation round trip.
+# share it).
 add_library(nemi_text STATIC engine/i18n/TextDirection.cpp)
 target_include_directories(nemi_text PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(nemi_text PUBLIC nemi_fledge)
 add_library(nemi_i18n_tables STATIC
-    engine/i18n/SourceStrings.cpp
     engine/i18n/Localization.cpp
     engine/i18n/GameLanguage.cpp
     engine/i18n/SystemLanguage.cpp
-    engine/i18n/Translation.cpp
     engine/i18n/ProjectLocalization.cpp)
 target_link_libraries(nemi_i18n_tables PUBLIC nemi_engine nemi_text)
 add_library(nemi_i18n STATIC engine/game/Localize.cpp)
@@ -934,9 +932,6 @@ if(NEMI_BUILD_TESTS)
     add_executable(nemi_locale_text_tests tests/fledge/locale_text.cpp)
     target_link_libraries(nemi_locale_text_tests PRIVATE nemi_i18n_tables)
     add_test(NAME fledge_locale_text COMMAND nemi_locale_text_tests)
-    add_executable(nemi_fledge_string_table_tests tests/fledge/string_table.cpp)
-    target_link_libraries(nemi_fledge_string_table_tests PRIVATE nemi_i18n_tables)
-    add_test(NAME fledge_string_table COMMAND nemi_fledge_string_table_tests)
 endif()
 if(APPLE)
     target_link_libraries(nemi_i18n_tables PUBLIC "-framework CoreFoundation")

@@ -1,10 +1,8 @@
-// Localization text tests: right-to-left shaping and reorder, fonts of a project, the agent
-// translation round trip (pending batch -> checked apply). Argument: path to engine/assets/fonts/ui.ttf.
+// Localization text tests: right-to-left shaping and reorder, fonts of a project. The round trip of a
+// translation is tested in engine/fledge/string_table_tests.fdg. Argument: path to engine/assets/fonts/ui.ttf.
 #include "engine/data/Json.h"
 #include "engine/i18n/ProjectLocalization.h"
-#include "engine/i18n/SourceStrings.h"
 #include "engine/i18n/TextDirection.h"
-#include "engine/i18n/Translation.h"
 #include "tests/TestCheck.h"
 
 #include <chrono>
@@ -22,28 +20,6 @@ namespace fs = std::filesystem;
 namespace {
 
 std::string u8(std::u32string_view s) { return encodeUtf8(s); }
-
-void testSourceStrings() {
-    const auto manifest = Json::parse(R"({"name":"Example","maps":[{"file":"maps/a.b.json","title":"Valley"}]})");
-    const auto rules = Json::parse(R"({"resources":{"wood":{}},"types":{
-        "builder":{"name":"@unit.builder","abilities":[{"id":"work","name":"Work"},{"id":"work","name":"Duplicate"}]}
-    }, "commands":{
-        "work":{"label":"Work order"}, "restore":{}, "explicit":{"label":"@custom.key"},
-        "literal":{"label":"@@literal"}, "missing":null
-    }})");
-    const auto map = Json::parse(R"({"name":"Home","players":[{"name":"@team.red"},{"name":"Blue"}]})");
-    const auto strings = game::collectSourceStrings(manifest, rules, {{"maps/a.b.json", map}});
-    CHECK(strings.size() == 8);
-    CHECK(strings[0].key == "game.name" && strings[0].text == "Example");
-    CHECK(strings[1].key == "map.a.b.title" && strings[1].where == "game.json");
-    CHECK(strings[2].key == "map.a.b.name" && strings[2].where == "maps/a.b.json");
-    CHECK(strings[3].key == "map.a.b.player.2" && strings[3].text == "Blue");
-    CHECK(strings[4].key == "resource.wood" && strings[4].text == "wood");
-    CHECK(strings[5].key == "ability.work" && strings[5].text == "Work");
-    CHECK(strings[6].key == "scriptCommand.work" && strings[6].text == "Work order");
-    CHECK(strings[6].where == "rules.json commands");
-    CHECK(strings[7].key == "scriptCommand.restore" && strings[7].text == "restore");
-}
 
 void testUtf8() {
     const std::string s = "Aé日😀";
@@ -149,64 +125,15 @@ void testProjectFonts(const fs::path& font) {
     fs::remove_all(dir);
 }
 
-Catalog catalog(const char* json) {
-    Catalog c;
-    c.merge(Json::parse(json));
-    return c;
-}
-
-void testTranslationRoundTrip() {
-    CHECK(siteLanguages().size() == 9 && siteLanguages()[2] == "zh-CN");
-    CHECK(builtinSelfName("de") == "Deutsch" && builtinSelfName("pt-BR") == "Português (Brasil)" && builtinSelfName("xx").empty());
-    const Catalog base = catalog(R"({"menu.play": "Play", "hud.gold": "Gold: {amount}",
-        "hud.units": {"one": "{count} unit", "other": "{count} units"}, "menu.quit": "Quit"})");
-    // A table written by `nemi_i18n extract`: one translated key, one TODO copy, two missing.
-    const std::string raw = "// game - de\n{\n  \"@language\": \"Deutsch\",\n  \"menu.play\": \"Spielen\",\n"
-                            "  \"hud.gold\": \"Gold: {amount}\",  // TODO\n}\n";
-    const auto todo = todoKeys(raw);
-    CHECK(todo.size() == 1 && todo.count("hud.gold"));
-    const Catalog target = catalog(raw.c_str());
-    const auto st = languageStatus(base, target, "de", todo);
-    CHECK(st.total == 4 && st.translated == 1 && st.todo == 1 && st.missing == 2);
-    const Json batch = pendingBatch(base, "en", target, "de", todo, 2);   // hud.gold (TODO), hud.units, menu.quit
-    CHECK(batch.getStr("language") == "de" && batch.getStr("direction") == "ltr" && batch["strings"].size() == 2 &&
-          batch.getInt("remaining") == 1 && batch["pluralForms"].size() == 2);
-    // Answers: one with a wrong placeholder (refused), plural with both forms, the TODO line, a new key.
-    const Json answers = Json::parse(R"({"hud.gold": "Gold: {amount}", "menu.quit": "Beenden",
-        "hud.units": {"one": "{count} Einheit", "other": "{count} Einheiten"}, "menu.play": "Spielen {x}", "nope": "x"})");
-    const ApplyResult r = applyTranslations(raw, base, "en", "de", answers);
-    CHECK(r.errors() == 2);   // {x} unknown placeholder, "nope" unknown key
-    CHECK(r.applied.size() == 3);
-    const Catalog after = catalog(r.text.c_str());
-    CHECK(after.find("menu.quit")->text == "Beenden" && after.find("menu.play")->text == "Spielen");
-    CHECK(after.find("hud.units")->plural && after.find("hud.units")->forms[int(Plural::Other)] == "{count} Einheiten");
-    CHECK(todoKeys(r.text).empty());   // the TODO marker of hud.gold is gone
-    CHECK(r.text.find("// game - de") == 0);   // header comment kept
-    // Missing plural form and missing placeholder are refused; Japanese takes a string for a plural key.
-    const ApplyResult bad = applyTranslations(raw, base, "en", "ru", Json::parse(
-        R"({"hud.units": {"one": "{count} отряд", "other": "{count} отряда"}, "hud.gold": "Золото"})"));
-    CHECK(bad.errors() == 3 && bad.applied.empty());   // few + many missing, {amount} missing
-    const ApplyResult ja = applyTranslations("", base, "en", "ja", Json::parse(R"({"hud.units": "{count} ユニット", "menu.play": "プレイ"})"));
-    CHECK(ja.errors() == 0 && ja.applied.size() == 2);
-    const Catalog jc = catalog(ja.text.c_str());
-    CHECK(jc.meta().at("@language") == "日本語" && jc.find("hud.units")->plural && jc.find("menu.play")->text == "プレイ");
-    // The batch shape with "translation" filled in is accepted too.
-    const ApplyResult viaBatch = applyTranslations(raw, base, "en", "de",
-        Json::parse(R"({"strings": [{"key": "menu.quit", "source": "Quit", "translation": "Beenden"}]})"));
-    CHECK(viaBatch.errors() == 0 && viaBatch.applied.size() == 1);
-}
-
 } // namespace
 
 int main(int argc, char** argv) {
     if (argc < 2) { std::fprintf(stderr, "usage: nemi_i18n_text_tests <ui.ttf>\n"); return 2; }
-    testSourceStrings();
     testUtf8();
     testDirection();
     testHebrewReorder();
     testArabicShaping();
     testProjectFonts(argv[1]);
-    testTranslationRoundTrip();
     std::printf("i18n text tests: ok\n");
     return 0;
 }

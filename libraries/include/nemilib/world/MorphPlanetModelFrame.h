@@ -1,6 +1,8 @@
 // Strict native model-frame binding for planetary MORPH. No render or
 // physics dependency; reuse the existing persistent GravityBinding units.
 #pragma once
+#include "engine/fledge/PlanetSteps.h"
+#include <array>
 #include "engine/world/MorphPhysisGravity.h"
 #include <string_view>
 
@@ -18,20 +20,13 @@ inline std::optional<PlanetModelFrame> resolvePlanetModelFrame(
     if(!wt)return {}; // legacy chart axes may be skewed; not a rigid model frame
     const auto frame=gravity_detail::ownerFrame(world,&surface,owner);
     if(!frame||surface.bodies[size_t(frame->body)].id!=body)return {};
-    const auto one=Real::fromInt(1),eps=Real::fromRatio(1,100);
-    for(auto v:{wt->scale.x,wt->scale.y,wt->scale.z})if(fxAbs(v-one)>eps)return {};
     // Full affine is the canonical render transform. Reject scaled/sheared
     // hierarchy and inconsistent translation, not merely the TRS summary.
-    const Vec3 axes[]={frame->east,frame->up,frame->south};
-    for(int col=0;col<3;++col){
-        const auto& axis=axes[col];
-        const Real values[]={axis.x,axis.y,axis.z};
-        for(int row=0;row<3;++row)
-            if(fxAbs(wt->affine.at(row,col)-values[row])>eps)return {};
-    }
-    const Real pos[]={frame->origin.x,frame->origin.y,frame->origin.z};
-    for(int row=0;row<3;++row)
-        if(fxAbs(wt->affine.at(row,3)-pos[row])>eps)return {};
+    std::array<Real,15> is{wt->scale.x,wt->scale.y,wt->scale.z};
+    for(int row=0;row<3;++row)for(int col=0;col<4;++col)is[size_t(3+4*row+col)]=wt->affine.at(row,col);
+    const std::array<Real,12> wanted{frame->east.x,frame->east.y,frame->east.z,frame->up.x,frame->up.y,frame->up.z,
+        frame->south.x,frame->south.y,frame->south.z,frame->origin.x,frame->origin.y,frame->origin.z};
+    if(!fledge::standsIn<Real>(is,wanted))return {};
     return PlanetModelFrame{owner,*frame,unitsPerMetre};
 }
 inline bool planetModelNodeCurrent(const World& world,const PlanetModelFrame& frame,
