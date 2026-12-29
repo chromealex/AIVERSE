@@ -16,12 +16,14 @@ const FRAGMENT = @"struct U0 { u_tint : vec4f, }
 @fragment fn main() {}
 "
 
+fn list(a: [int]) -> str { return join(map(a, x => str(x)), " ") }
+
 test "bindings of a module" {
 	let b = pack.bindings(FRAGMENT)
 	assert len(b)==10
-	assert map(b, x => x.kind)==[pack.UNIFORM, pack.TEXTURE, pack.SAMPLER, pack.DEPTH_TEXTURE, pack.COMPARISON, pack.TEXTURE, pack.TEXTURE, pack.STORAGE_TEXTURE,
-		pack.STORAGE, pack.READ_STORAGE]
-	assert map(b, x => x.group*100+x.binding)==[0, 8, 108, 9, 109, 10, 11, 0, 12, 13]
+	assert list(map(b, x => x.kind))==list([pack.UNIFORM, pack.TEXTURE, pack.SAMPLER, pack.DEPTH_TEXTURE, pack.COMPARISON, pack.TEXTURE, pack.TEXTURE, pack.STORAGE_TEXTURE,
+		pack.STORAGE, pack.READ_STORAGE])
+	assert list(map(b, x => x.group*100+x.binding))=="0 8 108 9 109 10 11 0 12 13"
 	assert b[1].dim==pack.FLAT&&b[5].dim==pack.CUBE
 	assert b[6].sample==pack.UINT
 	assert b[7].format=="rgba8unorm"&&b[7].access=="write"
