@@ -518,7 +518,7 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "docs/agent-handoffs/fledge-render-textures.md, fledge-render-models.md",
+      "note": "docs/agent-handoffs/fledge-render-textures.md, fledge-render-models.md, fledge-render-texture-graphs.md, fledge-render-relief-graphs.md",
       "evidence": []
     },
     "documentation": {
