@@ -1,0 +1,54 @@
+use fs
+use game/ai_llm_bridge as llm
+use game/community_session as session
+use game/gather_lab
+use game/match_run as run
+use game/match_setup as setup
+use game/pairs
+use game_data as data
+use process
+
+fn _read(name: str) -> str! {
+	let path = (process.env("CPATH")??"../..")+"/examples/native/universal_ai_gather/"+name
+	return fs.read(path,0,fs.info(path)?.size)?
+}
+
+test "local Gather host keeps the game checkpoint and filters future commands by speaker" {
+	let rules = data.parse(_read("rules.json")?)?
+	let map_ = _read("maps/gather.json")?
+	let entry = data.member(rules,"nativeModules").items[0]
+	let cfg = data.member(entry,"config")
+	data.put(data.member(cfg,"community"),"llmReplyTicks",data.number_of(2))
+	let text = data.write(rules)
+	let s = session.start(text,map_,29,20,2)?
+	let lab = session.live(s)?
+	let m = s.played.run
+	let regular = setup.begin(setup.Wish { rules:text,map_,seed:29,rate:20,delay:2,record:true,ways:-1,host:none,script:none,role:run.Role.Offline })?
+	assert run.checksum(m)==run.checksum(regular.run)
+	assert run.step(m)&&run.step(regular.run)
+	assert run.checksum(m)==run.checksum(regular.run)
+	let speaker = s.played.placed[2]
+	let cmd = pairs.the(llm.reply(gather_lab.REPLY,speaker,1,1,0,m.g.tick+1))
+	assert !session.submit(lab,cmd,cmd.tick)
+	cmd.player = 2
+	assert !session.submit(lab,cmd,10)
+	cmd.player = 0
+	cmd.units = [s.played.placed[3]]
+	assert !session.submit(lab,cmd,10)
+	cmd.units = [speaker]
+	m.session = true
+	assert !session.submit(lab,cmd,10)
+	m.session = false
+	assert session.submit(lab,cmd,10)
+	assert len(m.pending[cmd.tick])==1
+}
+
+test "local Gather host refuses a live match with no advice and foreign factories" {
+	let rules = _read("rules.json")?
+	let map_ = _read("maps/gather.json")?
+	let s = session.start(rules,map_,29,20,2)?
+	if let _ = session.live(s) { assert false } else why { assert starts_with(why,"Enable community") }
+	let doc = data.parse(rules)?
+	data.put(data.member(doc,"nativeModules").items[0],"id",data.text_of("ai_waypoints"))
+	if let _ = session.start(data.write(doc),map_,29,20,2) { assert false } else why { assert starts_with(why,"Unexpected native") }
+}

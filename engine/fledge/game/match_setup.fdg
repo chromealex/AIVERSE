@@ -228,7 +228,8 @@ fn _node(text, what: str) -> data.Node! {
 }
 
 // The game has its seats and nothing else.
-fn _begin(g: game.Game, w: Wish, rules_, map_: data.Node) -> Played! {
+fn _begin(g: game.Game, w: Wish, rules_, map_: data.Node,
+	attach: fn(match_run.Run,rule_scripts.Scripts,data.Node,[pools.Entity]) -> !) -> Played! {
 	let made = rules_of(rules_)?
 	g.core.rules = made.whole
 	g.core.grid = true
@@ -298,7 +299,7 @@ fn _begin(g: game.Game, w: Wish, rules_, map_: data.Node) -> Played! {
 	if start.has_part(s, "physis") { nature_setup.setup(s, run, _book(data.write(whole))?)? }
 	if w.host==none {
 		let built_in = run.parts.all[..]
-		project_modules.attach(run, own, rules_, placed)?
+		attach(run, own, rules_, placed)?
 		if len(run.parts.all)>len(built_in) { match_run.keep_project_parts(run, built_in) }
 	}
 	match_run.finish_setup(run)
@@ -320,15 +321,17 @@ fn _seated(seed: u64, rate: long, map_: data.Node) -> game.Game {
 fn _planet(rules_: data.Node, text: str) -> map_made.Begun! {
 	let map_ = _node(text, "map")?
 	let w = Wish { rules: "", map_: "", seed: 1, rate: 20, ways: -1, host: none, script: none, delay: 2, record: true, role: match_run.Role.Offline }
-	let m = _begin(_seated(w.seed, w.rate, map_), w, rules_, map_)?
+	let m = _begin(_seated(w.seed, w.rate, map_), w, rules_, map_, project_modules.attach)?
 	let grid = pairs.the(m.g.state).grid
 	return map_made.Begun { grid, starts: map_made.starts(pairs.the(grid.surf), m.s.r.b, start.part(m.s, "players"))? }
 }
 
-fn begin(w: Wish) -> Played! {
+fn begin(w: Wish) -> Played! = begin_with(w,project_modules.attach)
+
+fn begin_with(w: Wish, attach: fn(match_run.Run,rule_scripts.Scripts,data.Node,[pools.Entity]) -> !) -> Played! {
 	let map_ = _node(w.map_, "map")?
 	let rules_ = rules_ready.for_map(data.resolve(_node(w.rules, "rules")?)?, map_)?
-	return _begin(_seated(w.seed, w.rate, map_), w, rules_, map_)
+	return _begin(_seated(w.seed, w.rate, map_), w, rules_, map_, attach)
 }
 
 fn _small(map_: str) -> Wish = Wish {

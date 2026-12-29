@@ -16,13 +16,13 @@ fn _unchanged(fields, saved: {str: long}) -> bool {
 	return len(fields)==len(saved)
 }
 
-fn _install(r: match_run.Run, s: rule_scripts.Scripts, id: str, config: data.Node, command: int, placed: [pools.Entity]) -> ! {
+fn _install(r: match_run.Run, s: rule_scripts.Scripts, id: str, config: data.Node, command: int, placed: [pools.Entity], connect: fn(gather_module.Lab) -> gather_module.Hooks!) -> ! {
 	let waves = wave_rules.handles(id)
 	var fields: {str: long} = {}
 	if id=="ai_director_lab" {
 		director_module.install(r, config, placed)?
 	} else if id=="ai_gather_lab" {
-		gather_module.install(r, placed, config, gather_lab.connect)?
+		gather_module.install(r, placed, config, connect)?
 	} else if id=="ai_waypoints" {
 		waypoint_module.install(r, placed, config)?
 	} else if waves {
@@ -40,6 +40,10 @@ fn _install(r: match_run.Run, s: rule_scripts.Scripts, id: str, config: data.Nod
 }
 
 fn attach(r: match_run.Run, s: rule_scripts.Scripts, rules: data.Node, placed: [pools.Entity]) -> ! {
+	attach_with(r,s,rules,placed,gather_lab.connect)?
+}
+
+fn attach_with(r: match_run.Run, s: rule_scripts.Scripts, rules: data.Node, placed: [pools.Entity], connect: fn(gather_module.Lab) -> gather_module.Hooks!) -> ! {
 	let list = data.member(rules, "nativeModules")
 	if data.has_name(rules, "nativeModules")&&list.kind!=data.LIST { fail("nativeModules: expected an array") }
 	let ids: {str: bool} = {}
@@ -64,7 +68,7 @@ fn attach(r: match_run.Run, s: rule_scripts.Scripts, rules: data.Node, placed: [
 			if has(commands, command) { fail(prefix+"duplicate command") }
 			commands[command] = true
 		}
-		_install(r, s, id, config, command, placed)?
+		_install(r, s, id, config, command, placed, connect)?
 	}
 	for c in s.commands {
 		if c.native!=""&&!has(ids, c.native) { fail("commands."+c.id+".native: module '"+c.native+"' is not listed in rules nativeModules") }

@@ -439,3 +439,9 @@ project installer, including trip outcomes and the election.
 
 Connect optional dialogue and strategy requests to one speaker and one
 bridge. Test individual switches, budget admission, expiry and restore.
+
+### Local Gather Lab host
+
+Reuse the match setup and project module installer for a local session.
+Validate the physical speaker, listener and depot before exporting scoped
+observations or admitting a recorded command for the next tick.

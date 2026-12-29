@@ -129,7 +129,9 @@ fn _accepted(lab: Lab, i: int, action: long) {
 	}
 }
 
-fn connect(l: gather.Lab) -> gather.Hooks! {
+fn connect(l: gather.Lab) -> gather.Hooks! = bind(l,[])
+
+fn bind(l: gather.Lab, sessions: [Lab]) -> gather.Hooks! {
 	let h = gather.hooks()
 	if !l.community.enabled { return h }
 	if l.planner.turns.own[2+turns.EVOLUTION]<trials.CREDITS { fail("gatherLab.community: Evolution cap insufficient") }
@@ -141,6 +143,7 @@ fn connect(l: gather.Lab) -> gather.Hooks! {
 	let lab = Lab { c,e,choices:none,bridge:none,advice:none }
 	if creative.present(l) { lab.choices = creative.setup(l,c.worker,a=>community.may(c,a))? }
 	_install_advice(lab)?
+	push(sessions,lab)
 	h.check = i=>_check(lab,i)
 	h.moving = i=>_moving(lab,i)
 	h.sample = rows=>community.sample(c,rows)
