@@ -528,6 +528,9 @@ target_link_libraries(nemi_engine PUBLIC nemi_fledge)
 # Parts of nemi_fledge call the documents and rules of nemi_engine, and those call nemi_fledge: CMake
 # repeats both on the command line, as a linker reads each library once.
 target_link_libraries(nemi_fledge INTERFACE $<LINK_ONLY:nemi_engine>)
+if(TARGET nemi_editor_fledge)
+    target_link_libraries(nemi_editor_fledge INTERFACE $<LINK_ONLY:nemi_engine>)
+endif()
 
 # A direct engine build must enforce the same policy with CTest disabled.
 # Run on every build so newly added source files are checked without reconfiguration.
