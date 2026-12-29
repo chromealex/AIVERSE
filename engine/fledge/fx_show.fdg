@@ -877,12 +877,8 @@ fn _set_parameter(s: Shown, handle, which: int, value: f32, alive: bool) -> bool
 	return changed
 }
 
-fn _changed(e: fw.Eight, which: int, value: f32) -> fw.Eight {
-	let v: [f32] = array(8, 0.0)
-	fw.put_eight(v, 0, e)
-	v[which] = value
-	return fw.eight(v, 0)
-}
+// Without an array: this runs for each particle.
+fn _changed(e: fw.Eight, which: int, value: f32) -> fw.Eight = fw.Eight { a: which==0 ? value : e.a, b: which==1 ? value : e.b, c: which==2 ? value : e.c, d: which==3 ? value : e.d, e: which==4 ? value : e.e, f: which==5 ? value : e.f, g: which==6 ? value : e.g, h: which==7 ? value : e.h }
 
 fn _move(s: Shown, handle: int, v: [f32]) {
 	let w = s.w

@@ -1,0 +1,145 @@
+// Small stories (engine/mechanics/Narrative.h): places with texts, choices that ask for facts and change them. Scenes with people, a camera and waiting are
+// in story_scenes.fdg.
+//
+// GPU-TWIN: exempt. One choice of a player at a time.
+use keyed
+
+const _LAST: long = 9223372036854775807
+const _MOST = 10000 // places, and facts
+
+value struct TaleFact { // a condition: the fact is from low to high; a change: it becomes low, or grows by it
+	key, low, high: long
+	adds: bool
+}
+
+value struct TaleChoice {
+	id, next: long // 0: the story ends
+	conditions, changes: int // so many facts, one after the other
+	text: bool // it has one
+}
+
+value struct TalePlace {
+	key, id: long // the same in a valid story
+	choices: int
+	text: bool
+}
+
+// Everything one after the other, places sorted by their keys.
+struct Tale {
+	places: [TalePlace]
+	choices: [TaleChoice]
+	facts: [TaleFact]
+}
+
+fn _find(t: Tale, key: long) -> int {
+	var low = 0
+	var high = len(t.places)
+	while low<high {
+		let mid = (low+high)/2
+		if t.places[mid].key<key { low = mid+1 } else { high = mid }
+	}
+	return low<len(t.places)&&t.places[low].key==key ? low : -1
+}
+
+fn valid(t: Tale) -> bool {
+	if len(t.places)==0||len(t.places)>_MOST { return false }
+	var c = 0
+	var f = 0
+	for p in t.places {
+		if p.key<=0||p.id!=p.key||!p.text||p.choices>128 { return false }
+		for i in c..c+p.choices {
+			let one = t.choices[i]
+			if one.id<=0||!one.text||(one.next!=0&&_find(t, one.next)<0) { return false }
+			for before in c..i { if t.choices[before].id==one.id { return false } }
+			if one.changes>256||one.conditions>256 { return false }
+			for k in f..f+one.conditions+one.changes { if t.facts[k].key<=0||(k<f+one.conditions&&t.facts[k].low>t.facts[k].high) { return false } }
+			f += one.conditions+one.changes
+		}
+		c += p.choices
+	}
+	return true
+}
+
+fn may_begin(t: Tale, place: long, known: [long]) -> bool = valid(t)&&_find(t, place)>=0&&len(known)<=_MOST&&all(known, key => key>0)
+
+fn _allowed(t: Tale, facts: keyed.Table, from, count: int) -> bool {
+	for k in from..from+count {
+		let c = t.facts[k]
+		let i = keyed.at(facts, c.key, 0)
+		if c.low>c.high||i<0||facts.v[i]<c.low||facts.v[i]>c.high { return false }
+	}
+	return true
+}
+
+// The first choice of a place and its first fact.
+value struct _Start {
+	choice, fact: int
+}
+
+fn _start(t: Tale, place: int) -> _Start {
+	var c = 0
+	for p in 0..place { c += t.places[p].choices }
+	var f = 0
+	for i in 0..c { f += t.choices[i].conditions+t.choices[i].changes }
+	return _Start { choice: c, fact: f }
+}
+
+// What may be chosen, by number.
+fn choices(t: Tale, place: long, facts: keyed.Table) -> [long] {
+	let out: [long] = []
+	let at = _find(t, place)
+	if at<0 { return out }
+	let start = _start(t, at)
+	var f = start.fact
+	for i in start.choice..start.choice+t.places[at].choices {
+		let c = t.choices[i]
+		if _allowed(t, facts, f, c.conditions) { push(out, c.id) }
+		f += c.conditions+c.changes
+	}
+	sort(out)
+	return out
+}
+
+// Changes the facts and the visits. Returns the next place, 0: the story has ended, -1: that cannot be chosen (the tables may be changed then).
+fn choose(t: Tale, place, id: long, facts, visits: keyed.Table) -> long {
+	if !valid(t) { return -1 }
+	let at = _find(t, place)
+	if at<0 { return -1 }
+	let start = _start(t, at)
+	var f = start.fact
+	for i in start.choice..start.choice+t.places[at].choices {
+		let c = t.choices[i]
+		if c.id!=id {
+			f += c.conditions+c.changes
+			continue
+		}
+		if !_allowed(t, facts, f, c.conditions) { return -1 }
+		f += c.conditions
+		for k in f..f+c.changes {
+			let change = t.facts[k]
+			let had = keyed.value_or(facts, change.key, 0, 0)
+			if change.adds&&(change.low>0 ? had>_LAST-change.low : had<-_LAST-1-change.low) { return -1 }
+			keyed.put(facts, change.key, 0, change.adds ? had+change.low : change.low)
+		}
+		if len(facts.a)>_MOST { return -1 }
+		if c.next!=0&&keyed.count_up(visits, c.next)==_LAST { return -1 }
+		return c.next
+	}
+	return -1
+}
+
+test "a door that asks for a key" {
+	let t = Tale {
+		places: [TalePlace { key: 1, id: 1, choices: 2, text: true }, TalePlace { key: 2, id: 2, choices: 0, text: true }]
+		choices: [TaleChoice { id: 5, next: 2, conditions: 1, changes: 1, text: true }, TaleChoice { id: 4, next: 0, conditions: 0, changes: 0, text: true }]
+		facts: [TaleFact { key: 7, low: 1, high: 3, adds: false }, TaleFact { key: 7, low: -1, high: 0, adds: true }]
+	}
+	let facts = keyed.empty()
+	let visits = keyed.empty()
+	assert may_begin(t, 1, [])&&!may_begin(t, 3, [])
+	assert len(choices(t, 1, facts))==1&&choose(t, 1, 5, facts, visits)==-1
+	keyed.put(facts, 7, 0, 1)
+	assert choices(t, 1, facts)[0]==4&&len(choices(t, 1, facts))==2
+	assert choose(t, 1, 5, facts, visits)==2&&keyed.value_or(facts, 7, 0, 9)==0&&keyed.value_or(visits, 2, 0, 0)==1
+	assert choose(t, 1, 4, facts, visits)==0
+}

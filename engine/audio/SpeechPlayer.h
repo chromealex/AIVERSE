@@ -36,13 +36,11 @@
 
 #include <array>
 #include <functional>
-#include "engine/core/ECS.h"
 #include <map>
 #include <set>
 #include <memory>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <vector>
 
 namespace nemi {
@@ -132,7 +130,8 @@ struct SpeechCaption {
 
 class SpeechPlayer {
 public:
-    explicit SpeechPlayer(AudioEngine& engine) : engine_(engine) {}
+    explicit SpeechPlayer(AudioEngine& engine);
+    ~SpeechPlayer();
     // Reads the bank's "speech" section (absent = no named voices; "default" still works). False with a readable
     // message on malformed data.
     bool load(const Json& bank, std::string* error = nullptr);
@@ -154,7 +153,7 @@ public:
     std::shared_ptr<const SpeechLine> line(std::string_view voice, std::string_view text, uint32_t characterSeed = 0);
     // True when the line can play now; otherwise starts rendering it (neural voices) and returns false.
     bool prepare(std::string_view voice, std::string_view text, uint32_t characterSeed = 0);
-    size_t rendering() const { return pending_.size(); }   // neural lines being rendered
+    size_t rendering() const;   // neural lines being rendered
     // Plays a line; p.clip is ignored. kNoVoice when nothing plays (no mixer, no playback sound, empty text) and while
     // a neural line renders (it then plays once ready, from update()).
     VoiceId say(std::string_view voice, std::string_view text, const PlayParams& p = {}, uint32_t characterSeed = 0);
@@ -171,65 +170,29 @@ public:
     void silence(uint64_t speaker, float fade = 0.1f);     // stops the line and drops the queue
     std::vector<SpeechCaption> captions() const;           // playing speaker lines, oldest first
 
-    size_t cached() const { return cache_.size(); }
-    size_t cacheHits() const { return hits_; }
-    size_t cacheMisses() const { return misses_; }
+    size_t cached() const;
+    size_t cacheHits() const;
+    size_t cacheMisses() const;
     const std::vector<std::string>& warnings() const { return warnings_; }
 
 private:
+    struct Desk;   // who speaks when: engine/fledge/speech_desk.fdg, with the orders and lines it knows by number
+    std::unique_ptr<Desk> desk_;
     std::function<bool(const std::string&, std::string&)> reader_;
-    size_t bakedHits_ = 0;
-    std::set<std::string> warnedBaked_;
-    std::shared_ptr<SpeechLine> bakedLine(const SpeechVoiceDef& def, const speech::Voice& v, std::string_view text);
-    using LineHash = uint64_t;   // FNV of voice settings + text (a cache key, not an entity)
-    struct LineKey { SpeechVoiceDef def; speech::Voice voice; LineHash key = 0; };
-    LineKey lineKey(std::string_view voice, std::string_view text, uint32_t characterSeed) const;
-    std::shared_ptr<const SpeechLine> cachedLine(uint64_t key);
-    void remember(uint64_t key, std::shared_ptr<const SpeechLine> line);
-    std::shared_ptr<const SpeechLine> neuralLine(const LineKey& k, speech::SpeechAudio&& audio, std::string_view text);
-    std::shared_ptr<const SpeechLine> formantLine(const LineKey& k, std::string_view text);
-    void warnNeural(const SpeechVoiceDef& def, const std::string& why);
-    VoiceId play(std::string_view voice, std::shared_ptr<const SpeechLine> line, const PlayParams& p);
     std::shared_ptr<SpeechNeuralBackend> neural_;
-    struct Pending { uint64_t ticket = 0; LineKey key; std::string text; };
-    std::unordered_map<LineHash, Pending> pending_;
-    // Neural lines sent through say() / anonymous speak(): played once rendered.
-    struct Waiting { uint64_t key = 0; std::string voice, text; PlayParams params; uint32_t seed = 0; };
-    std::vector<Waiting> waiting_;
-    std::unordered_map<LineHash, std::shared_ptr<const SpeechLine>> rendered_;   // finished, someone still waits
-    std::set<std::string> warnedNeural_;
     AudioEngine& engine_;
     std::map<std::string, SpeechVoiceDef, std::less<>> voices_;
     std::string sound_ = "speech";
-    size_t cacheMax_ = 64, hits_ = 0, misses_ = 0;
-    // Ordered by synthesis hash, independent of speaker identity. Each
-    // asset has one entry and hits only advance its recency stamp.
-    struct CachedLine {
-        LineHash hash;
-        uint64_t used;
-        std::shared_ptr<const SpeechLine> line;
-    };
-    std::vector<CachedLine> cache_;
-    uint64_t cacheClock_ = 0;
-    CachedLine* lookup(LineHash key);
-    std::unordered_map<VoiceId, std::shared_ptr<const SpeechLine>> playing_;
-    struct Speaker {
-        uint64_t id = 0;
-        VoiceId current = kNoVoice;
-        std::string label;
-        uint64_t started = 0;
-        std::vector<SpeakOrder> queue;
-        std::vector<SpeakOrder> rendering;   // the next line, waiting for its neural audio (0 or 1 entries)
-    };
-    // Stable external IDs can use all 64 bits, including different
-    // generations sharing an index. Only handles live in the sorted join.
-    World speechWorld_;
-    std::vector<Entity> speakerOrder_;
-    size_t speakerSlot(uint64_t id) const;
-    Entity speakerEntity(uint64_t id) const;
-    uint64_t starts_ = 0;
-    VoiceId start(Speaker& s, SpeakOrder& o);
     std::vector<std::string> warnings_;
+    std::set<std::string> warnedBaked_, warnedNeural_;
+    size_t bakedHits_ = 0;
+
+    struct LineKey { SpeechVoiceDef def; speech::Voice voice; uint64_t key = 0; };   // FNV of the settings and the text
+    LineKey lineKey(std::string_view voice, std::string_view text, uint32_t characterSeed) const;
+    std::shared_ptr<SpeechLine> bakedLine(const SpeechVoiceDef& def, const speech::Voice& v, std::string_view text);
+    std::shared_ptr<const SpeechLine> makeLine(const LineKey& k, std::string_view text);
+    void warnNeural(const SpeechVoiceDef& def, const std::string& why);
+    const std::string& soundOf(const SpeechVoiceDef* def) const { return def && !def->sound.empty() ? def->sound : sound_; }
 };
 
 // Reads one voice object (keys above) into `out`. Empty string when valid, else the error.

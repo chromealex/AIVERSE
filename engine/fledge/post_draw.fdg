@@ -1,0 +1,169 @@
+// How PRISMA draws its passes (engine/render/Prisma.cpp): a pass covers its whole target with one triangle. The steps of post_chain.fdg and
+// the passes of a compositor (post_compositor.fdg) run here.
+use frame_graph
+use frame_plan
+use gpu
+use gpu_draw as draw
+use post_chain as chain
+use post_store as store
+
+struct Drawing {
+	s: store.Store
+	owner: long // the size, see post_store.size_of
+	pipelines: [int] // by the numbers of Prisma::Prog
+	triangle: int
+	hdr: bool
+	passes: int // that were drawn
+	error: str
+}
+
+value struct Picture {
+	texture, width, height: int
+}
+
+fn format_of(d: Drawing) -> int = d.hdr ? draw.RGBA16F : draw.RGBA8
+
+fn target(d: Drawing, role, width, height: int) -> Picture {
+	let at = store.target(d.s, d.owner, role, width, height, format_of(d), true, "postfx target")
+	return Picture { texture: int(d.s.rows[at+store.TEXTURE]), width: max(width, 1), height: max(height, 1) }
+}
+
+fn _open(d: Drawing, to: Picture, depth, pipeline: int) {
+	let p = draw.pass_desc(to.texture, depth)
+	p.r = 0.0
+	p.g = 0.0
+	p.b = 0.0
+	draw.begin_pass(d.s.g, p)
+	_ready(d, to.width, to.height, pipeline)
+}
+
+fn _ready(d: Drawing, width, height, pipeline: int) {
+	draw.viewport(d.s.g, 0, 0, width, height)
+	draw.set_pipeline(d.s.g, pipeline)
+	draw.set_vertices(d.s.g, d.triangle, 0)
+}
+
+// `textures`: place in the shader and picture, one pair after the other. An effect that could not be prepared is left out and never goes
+// to the screen. False then.
+fn pass_over(d: Drawing, to: Picture, pipeline: int, numbers: [f32], textures: [int]) -> bool {
+	if to.texture==0||pipeline==0 { return false }
+	_open(d, to, store.depth(d.s, d.owner, to.width, to.height, true), pipeline)
+	draw.set_floats(d.s.g, 0, numbers)
+	for i in 0..len(textures)/2 { draw.set_texture(d.s.g, textures[2*i], textures[2*i+1]) }
+	draw.draw(d.s.g, 3, 0)
+	draw.end_pass(d.s.g)
+	d.passes += 1
+	return true
+}
+
+// ---- steps
+
+const _WIDE = 56 // numbers of the blocks of the shaders: Space of post.fdg, the meter with its region, or three rows
+
+fn _step_numbers(d: Drawing, room: [f32], program: int, numbers: [f32], i: int) {
+	let wide = program==chain.GHOST||program==chain.HISTOGRAM||program==chain.HISTOGRAM_MEAN
+	for k in 0..chain.NUMBERS { room[k] = numbers[i*chain.NUMBERS+k] }
+	gpu.float_uniforms(d.s.g.door, draw.SET_UNIFORMS, 0, room, 4*(wide ? _WIDE : program==chain.EXPOSURE_LOG ? 20 : 12))
+}
+
+fn _is_down(role: int) -> bool = role>=chain.TO_BLOOM_DOWN&&role<chain.TO_BLOOM_UP
+
+// Draws the steps `first`.. of the list and gives the picture of the target `result`, 0 if there is none.
+fn run_steps(d: Drawing, source: Picture, steps: [int], numbers: [f32], first, count, result: int) -> int {
+	let room = array(_WIDE, f32(0.0))
+	for i in first..first+count {
+		let at = i*chain.STEP
+		let to = target(d, steps[at+1], steps[at+2], steps[at+3])
+		let depth = store.depth(d.s, d.owner, to.width, to.height, true)
+		let pipeline = d.pipelines[steps[at]]
+		if to.texture==0||pipeline==0 { continue }
+		_open(d, to, depth, pipeline)
+		_step_numbers(d, room, steps[at], numbers, i)
+		draw.set_texture(d.s.g, 0, _have(d, source, steps[at+4]))
+		if steps[at+5]!=chain.NONE { draw.set_texture(d.s.g, 1, _have(d, source, steps[at+5])) }
+		draw.draw(d.s.g, 3, 0)
+		draw.end_pass(d.s.g)
+		d.passes += 1
+	}
+	return _have(d, source, result)
+}
+
+fn _have(d: Drawing, source: Picture, role: int) -> int = role==chain.SOURCE ? source.texture : store.texture_of(d.s, d.owner, role)
+
+struct StepGraph {
+	graph: frame_graph.FrameGraph
+	places: [int] // for each step the numbers of its pictures: first, second or -1, target
+	result: int
+}
+
+// The steps as a graph. With `pooled` the way down of the glow lives in the pool of the graph.
+fn step_graph(source: Picture, format: int, steps: [int], first, count, result: int, pooled: bool) -> StepGraph {
+	let f = frame_graph.graph()
+	let out = StepGraph { graph: f, places: [], result: 0 }
+	let latest: {int: int} = {} // a target that is written twice is two pictures of the graph
+	latest[chain.SOURCE] = frame_graph.add_picture(f, "source", format, source.width, source.height, frame_plan.OUTSIDE|frame_plan.SHARES)
+	for i in 0..count {
+		let at = (first+i)*chain.STEP
+		let a = latest[steps[at+4]]
+		let b = steps[at+5]==chain.NONE ? -1 : latest[steps[at+5]]
+		let flags = frame_plan.SHARES|(pooled&&_is_down(steps[at+1]) ? 0 : frame_plan.OUTSIDE)
+		let to = frame_graph.add_picture(f, $"step-{i}-output", format, steps[at+2], steps[at+3], flags)
+		latest[steps[at+1]] = to
+		push(out.places, a)
+		push(out.places, b)
+		push(out.places, to)
+		let reads: [int] = [a]
+		if b>=0 { push(reads, b) }
+		frame_graph.add_pass(f, $"step-{i}", frame_graph.RASTER, reads, [to], [])
+	}
+	out.result = latest[result]
+	return out
+}
+
+// The same picture through a graph, which is asked for with a switch. If it can not begin, the steps are drawn as above.
+fn run_step_graph(d: Drawing, source: Picture, steps: [int], numbers: [f32], first, count, result: int, pooled: bool) -> int {
+	let format = d.hdr ? frame_graph.RGBA16F : frame_graph.RGBA8
+	let w = source.texture!=0 ? step_graph(source, format, steps, first, count, result, pooled) : StepGraph { graph: frame_graph.graph(), places: [], result: 0 }
+	let plan = frame_graph.plan(w.graph)
+	var ready = source.texture!=0
+	let outside = array(len(w.graph.pictures), 0)
+	let depths: [int] = []
+	match plan {
+		err(e) => { ready = false }
+		ok(p) => {
+			if ready {
+				outside[0] = source.texture
+				for i in 0..count {
+					let at = (first+i)*chain.STEP
+					if !(pooled&&_is_down(steps[at+1])) {
+						let t = target(d, steps[at+1], steps[at+2], steps[at+3]).texture
+						outside[w.places[3*i+2]] = t
+						ready = ready&&t!=0
+					}
+					let depth = store.depth(d.s, d.owner, steps[at+2], steps[at+3], true)
+					push(depths, depth)
+					ready = ready&&depth!=0
+				}
+			}
+			if ready {
+				let room = array(_WIDE, f32(0.0))
+				let ran = frame_graph.run_plan(d.s, d.owner, w.graph, p, outside, true, (i) => depths[i], (i, textures) => _graph_step(d, w, room, steps, numbers, first, i, textures))
+				d.passes += ran.passes
+				if ran.error=="" { return ran.textures[w.result] }
+				if d.error=="" { d.error = ran.error }
+				if ran.passes>0 { return 0 } // a graph of which a part was drawn is not drawn again
+			}
+		}
+	}
+	return run_steps(d, source, steps, numbers, first, count, result)
+}
+
+fn _graph_step(d: Drawing, w: StepGraph, room: [f32], steps: [int], numbers: [f32], first, i: int, textures: [int]) -> bool {
+	let at = (first+i)*chain.STEP
+	_ready(d, steps[at+2], steps[at+3], d.pipelines[steps[at]])
+	_step_numbers(d, room, steps[at], numbers, first+i)
+	draw.set_texture(d.s.g, 0, textures[w.places[3*i]])
+	if w.places[3*i+1]>=0 { draw.set_texture(d.s.g, 1, textures[w.places[3*i+1]]) }
+	draw.draw(d.s.g, 3, 0)
+	return true
+}

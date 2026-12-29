@@ -32,6 +32,7 @@
 #include "apps/studio-native/StudioRegionBorders.h"
 #include "apps/studio-native/StudioModelPicking.h"
 #include "apps/editor/fledge/Handles.h"
+#include "apps/editor/fledge/LiveForest.h"
 #include "apps/studio-native/StudioDocumentVisuals.h"
 #include "apps/studio-native/StudioPlanetPreview.h"
 #include "apps/studio-native/StudioPlanetProcessOverlays.h"
@@ -676,7 +677,8 @@ private:
     std::chrono::steady_clock::time_point planetForestTextureCheck_{};
     size_t planetForestModelBytes_=0;
     bool planetForestModelsPending_=false;
-    struct ForestFarChunk { render::Mesh mesh; Json rows; float scale=-1.f; size_t bytes=0; };
+    struct ForestFarPlant { int64_t cell=-1,species=0; std::string key; fledge::LivingPlant plant; };
+    struct ForestFarChunk { render::Mesh mesh; std::vector<fledge::LivingPlant> plants; float scale=-1.f; size_t bytes=0; };
     std::map<int64_t,ForestFarChunk> planetForestFarChunks_;
     std::string planetForestFarBody_,planetForestFarProject_,planetForestFarPath_,planetForestFarEpoch_;
     uint64_t planetForestFarRevision_=0;
@@ -686,7 +688,7 @@ private:
     std::string planetForestBlendIdentity_;
     render::Mesh planetForestBlendProxy_;
     void clearPlanetForestFarMesh();
-    void drawPlanetForestFarChunks(const Json& rows,float flora,int width,int height);
+    void drawPlanetForestFarChunks(std::vector<ForestFarPlant> rows,float flora,int width,int height);
     void clearPlanetForestModels();
     void syncPlanetForestModels(const editor::MapDoc& doc,const std::string& projectPath);
     bool planetForestLiveCurrent(const editor::MapDoc& doc,const std::string& projectPath)const;

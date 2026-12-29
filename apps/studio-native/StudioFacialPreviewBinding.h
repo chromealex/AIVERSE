@@ -181,25 +181,12 @@ public:
         if(!validStudioFacialRigDraft(draft,&diagnostic))
             throw std::invalid_argument("Invalid facial rig: "+diagnostic);
         const std::string path=checkedModelPath(catalog,guid);
+        Json asked=Json::object();asked.set("draft",draft);
+        const Json inputs=fledge::editorStep("panel_rules","face_inputs",asked)["result"];
         std::map<std::string,float> defaults;
         std::map<std::string,std::array<float,3>> vectors;
-        for(const auto& morph:draft["morphs"].items()) {
-            const std::string name=morph.getStr("parameter");
-            defaults.try_emplace(name,0.f);
-        }
-        for(const auto& op:draft["rig"].items()) {
-            const auto name=op.getStr("weightParameter");
-            if(!name.empty())defaults.try_emplace(name,1.f);
-            for(const char* key:{"target","pole","translationParameter",
-                                 "rotationParameter","scaleParameter"}) {
-                const auto param=op.getStr(key);
-                if(!param.empty())vectors.try_emplace(param,
-                    std::array<float,3>{0.f,0.f,0.f});
-            }
-        }
-        for(const auto& item:vectors)
-            if(defaults.contains(item.first))
-                throw std::invalid_argument("Facial input declared as both scalar and vector: "+item.first);
+        for(const auto& [name,value]:inputs["values"].members())defaults.emplace(name,float(value.toDouble()));
+        for(const auto& [name,value]:inputs["vectors"].members())vectors.emplace(name,std::array<float,3>{});
         // Publish the COMPLETE new binding only after native GUID and
         // authoring schema checks. This is NOT a Model/Graph/GPU compile.
         if(guid_!=guid){appearance_.reset();face_.reset();}
@@ -220,38 +207,15 @@ public:
                   const Json& vectors) {
         if(!bound() || revision_!=expectedRevision)
             throw std::runtime_error("Stale facial preview selection; bind model again");
-        if(!values.isObject() || values.size()>256 ||
-           (!vectors.isNull() && !vectors.isObject()) ||
-           vectors.size()>256)
-            throw std::invalid_argument("Facial inputs must be bounded typed objects");
-        auto candidate=values_;
-        auto vectorCandidate=vectors_;
-        for(const auto& [name,value]:values.members()) {
-            const auto it=candidate.find(name);
-            if(it==candidate.end() || !value.isNumber())
-                throw std::invalid_argument("Unknown/non-numeric facial input: "+name);
-            const double number=value.toDouble();
-            if(!std::isfinite(number) || number<0. || number>1.)
-                throw std::invalid_argument("Facial preview input must be 0..1");
-            it->second=float(number);
-        }
-        for(const auto& [name,entry]:vectors.members()) {
-            auto it=vectorCandidate.find(name);
-            if(it==vectorCandidate.end() || !entry.isArray() ||
-               entry.size()!=3)
-                throw std::invalid_argument("Unknown/non-vector facial IK input: "+name);
-            std::array<float,3> next{};
-            for(size_t axis=0;axis<3;++axis) {
-                const auto& coord=entry[axis];
-                if(!coord.isNumber() || !std::isfinite(coord.toDouble()) ||
-                   std::abs(coord.toDouble())>1000000.)
-                    throw std::invalid_argument("Nonfinite/out-of-range facial IK vector");
-                next[axis]=float(coord.toDouble());
-            }
-            it->second=next;
-        }
-        values_=std::move(candidate);
-        vectors_=std::move(vectorCandidate);
+        Json asked=Json::object(),inputs=Json::object(),places=Json::object();
+        for(const auto& [name,value]:values_)inputs.set(name,Json());
+        for(const auto& [name,value]:vectors_)places.set(name,Json());
+        asked.set("values",values);asked.set("vectors",vectors);
+        asked.set("inputs",std::move(inputs));asked.set("places",std::move(places));
+        fledge::editorStep("panel_rules","face_controls",asked);
+        for(const auto& [name,value]:values.members())values_[name]=float(value.toDouble());
+        for(const auto& [name,value]:vectors.members())
+            for(size_t axis=0;axis<3;++axis)vectors_[name][axis]=float(value[axis].toDouble());
         return describe();
     }
     Json describe() const {

@@ -30,7 +30,6 @@ use far_ground
 use far_updates
 use flat_mirror
 use fog_regions
-use frame_plan
 use game_data
 use game_rows
 use geometry/space
@@ -56,6 +55,7 @@ use heat
 use json
 use json_tree
 use lamp_cells
+use lamp_draw
 use lamp_choice
 use lamp_frame
 use lamp_grid
@@ -140,7 +140,10 @@ use sea_waves
 use seen_frame
 use shadow_casters
 use shadow_leaves
+use shadow_atlas
 use shadow_pages
+use shadow_seek
+use shadow_tiles
 use shadow_wishes
 use skin_covers
 use sky_bands
@@ -2696,16 +2699,6 @@ fn _post_settings(kind: int, on: bool, least: int, values: [f32], text: str) -> 
 
 @export(nemi_fdg_post_new_zone) fn post_new_zone(name: str, shape: int, at: vec3) -> str! { return json_tree.write(post_volumes.made(name, shape, at)?) }
 
-// bytes[]: of all slots, then how many slots. The order of the passes; the uses and slots go to the caller, as many as there are pictures.
-@export(nemi_fdg_frame_plan) fn frame_plan_of(pictures: [frame_plan.FramePicture], names, passes: [str], links: [int], uses: [frame_plan.FrameUse], slots: [frame_plan.FrameSlot], bytes: [long]) -> [int]! {
-	let p = frame_plan.plan(pictures, names, passes, links)?
-	for i in 0..len(p.uses) { uses[i] = p.uses[i] }
-	for i in 0..len(p.slots) { slots[i] = p.slots[i] }
-	bytes[0] = p.bytes
-	bytes[1] = long(len(p.slots))
-	return p.order
-}
-
 // ---- graphs of textures
 
 fn _yes(marks: [int]) -> [bool] {
@@ -4584,3 +4577,83 @@ fn _heat_field(c: heat.Config, laws: [heat.Law], matter: [u8], energy, air: [int
 }
 
 @export(nemi_fdg_ground_seam_good) fn ground_seam_good(x_high, z_high, x_low, z_low, height: f32) -> bool { return ground_triangle.seam_good(x_high, z_high, x_low, z_low, height) }
+
+// ---- lamps on the graphics card
+
+@export(nemi_fdg_lamps_make) fn lamps_make(door: ptr, own: [u32], texts: [str]) -> bool = lamp_draw.make(gpu.Gpu { door }, own, texts)
+
+@export(nemi_fdg_lamps_whole) fn lamps_whole(own: [u32], map: bool) -> bool = lamp_draw.whole(own, map)
+
+@export(nemi_fdg_lamps_drop) fn lamps_drop(door: ptr, own: [u32]) { lamp_draw.drop(gpu.Gpu { door }, own) }
+
+@export(nemi_fdg_lamps_take) fn lamps_take(own: [u32], at: int) -> lamp_draw.LampOld = lamp_draw.take(own, at)
+
+@export(nemi_fdg_lamps_replace) fn lamps_replace(door: ptr, own: [u32], at, w, h: int, bright: bool, label, depth_label: str) -> lamp_draw.LampOld {
+	return lamp_draw.replace(gpu.Gpu { door }, own, at, w, h, bright, label, depth_label)
+}
+
+@export(nemi_fdg_lamps_cone) fn lamps_cone(door: ptr, own: [u32], size: int) -> lamp_draw.LampOld = lamp_draw.cone(gpu.Gpu { door }, own, size)
+
+@export(nemi_fdg_lamps_swap_mirrors) fn lamps_swap_mirrors(own: [u32]) { lamp_draw.swap_mirrors(own) }
+
+@export(nemi_fdg_lamps_begin_mirror) fn lamps_begin_mirror(door: ptr, own: [u32], w, h: int, clear: vec3) { lamp_draw.begin_mirror(gpu.Gpu { door }, own, w, h, clear) }
+
+@export(nemi_fdg_lamps_grid) fn lamps_grid(door: ptr, own: [u32], at: ptr, rows: int) -> lamp_draw.LampOld = lamp_draw.grid(gpu.Gpu { door }, own, at, rows)
+
+@export(nemi_fdg_lamps_change) fn lamps_change(door: ptr, own, changed: [u32], at: ptr, rows: int) -> int = lamp_draw.change(gpu.Gpu { door }, own, changed, at, rows)
+
+@export(nemi_fdg_lamps_pages) fn lamps_pages(door: ptr, own: [u32], texts: [str]) -> bool = lamp_draw.pages(gpu.Gpu { door }, own, texts)
+
+@export(nemi_fdg_lamps_map) fn lamps_map(door: ptr, own: [u32], m: lamp_draw.GroundSheet, corners: ptr, squares: int, drawn: [int], entries: [f32]) -> int {
+	return lamp_draw.map(gpu.Gpu { door }, own, m, corners, squares, drawn, entries)
+}
+
+@export(nemi_fdg_lamps_dark_spots) fn lamps_dark_spots(door: ptr, own: [u32], spots: [lamp_frame.DarkSpot], view: [f32], out: [lamp_frame.GlowCorner], at: ptr) {
+	lamp_draw.dark_spots(gpu.Gpu { door }, own, spots, view, out, at)
+}
+
+@export(nemi_fdg_lamps_glows) fn lamps_glows(door: ptr, own: [u32], lamps, more: [lamp_frame.PointLamp], right, up: vec3, view: [f32], out: [lamp_frame.GlowCorner], at: ptr) -> lamp_draw.LampGlows {
+	return lamp_draw.glows(gpu.Gpu { door }, own, lamps, more, right, up, view, out, at)
+}
+
+@export(nemi_fdg_lamps_bind) fn lamps_bind(door: ptr, own: [u32], block: [f32], block_slot, light, light_slot, mirror_slot: int, mirrored: bool) {
+	lamp_draw.bind(gpu.Gpu { door }, own, block, block_slot, light, light_slot, mirror_slot, mirrored)
+}
+
+// ---- pages of shadows on the graphics card
+
+@export(nemi_fdg_shadow_atlas_columns) fn shadow_atlas_columns(pages: int) -> int = shadow_atlas.columns(pages)
+
+@export(nemi_fdg_shadow_atlas_make) fn shadow_atlas_make(door: ptr, own: [u32], width, height, wide, high, layers: int, texts: [str]) -> bool {
+	return shadow_atlas.make(gpu.Gpu { door }, own, width, height, wide, high, layers, texts)
+}
+
+@export(nemi_fdg_shadow_atlas_drop) fn shadow_atlas_drop(door: ptr, own: [u32]) { shadow_atlas.drop(gpu.Gpu { door }, own) }
+
+@export(nemi_fdg_shadow_atlas_pages) fn shadow_atlas_pages(door: ptr, own: [u32], slots: [int], in_row: int, first: bool, good: [int], page: fn(int) -> bool) -> bool {
+	return shadow_atlas.pages(gpu.Gpu { door }, own, slots, in_row, first, good, page)
+}
+
+@export(nemi_fdg_shadow_seek_make) fn shadow_seek_make(door: ptr, own: [u32], texts: [str], label: str) -> bool = shadow_seek.make(gpu.Gpu { door }, own, texts, label)
+
+@export(nemi_fdg_shadow_seek_drop) fn shadow_seek_drop(door: ptr, own: [u32]) { shadow_seek.drop(gpu.Gpu { door }, own) }
+
+@export(nemi_fdg_shadow_seek) fn shadow_seek_for(door: ptr, own: [u32], depth, w, h: int, block: [f32]) -> bool = shadow_seek.seek(gpu.Gpu { door }, own, depth, w, h, block)
+
+@export(nemi_fdg_shadow_tiles_make) fn shadow_tiles_make(door: ptr, own: [u32], s: shadow_tiles.TileSheet, pages: int, moving: bool, wide, high, layers: int, texts: [str]) -> bool {
+	return shadow_tiles.make(gpu.Gpu { door }, own, s, pages, moving, wide, high, layers, texts)
+}
+
+@export(nemi_fdg_shadow_tiles_whole) fn shadow_tiles_whole(own: [u32]) -> bool = shadow_tiles.whole(own)
+
+@export(nemi_fdg_shadow_tiles_drop) fn shadow_tiles_drop(door: ptr, own: [u32]) { shadow_tiles.drop(gpu.Gpu { door }, own) }
+
+@export(nemi_fdg_shadow_tiles_regions) fn shadow_tiles_regions(door: ptr, own: [u32], rects: [int], region: fn(int)) -> bool = shadow_tiles.regions(gpu.Gpu { door }, own, rects, region)
+
+@export(nemi_fdg_shadow_tiles_write) fn shadow_tiles_write(door: ptr, own: [u32], s: shadow_tiles.TileSheet, cells: [int], still, merge, first: bool) -> int {
+	return shadow_tiles.tiles(gpu.Gpu { door }, own, s, cells, still ? shadow_tiles.STILL : shadow_tiles.ATLAS, merge, first)
+}
+
+@export(nemi_fdg_shadow_tiles_bind) fn shadow_tiles_bind(door: ptr, own: [u32], atlas_slot, table_slot, block_slot: int, block: [f32]) {
+	shadow_tiles.bind(gpu.Gpu { door }, own, atlas_slot, table_slot, block_slot, block)
+}

@@ -1,0 +1,505 @@
+// Who speaks when (engine/audio/SpeechPlayer.h): lines that are ready are kept for a while, lines of neural voices are awaited, and each
+// character says one line after the other. The host has the texts, the sounds and the players; here an order (somebody is to say a text) and
+// a line (its sound) are the numbers of its tables.
+// GPU-TWIN: exempt, a few lines and characters.
+// SIMD: exempt, the same.
+extern fn _tell(to: ptr, from: [int], n: long) = "memcpy"
+
+// What the host does: (what, x, y).
+enum DeskAsk {
+	KEY         // of the sound that order x asks for
+	RANK        // how urgent order x is; more goes first
+	SLOW        // 1 if a neural voice renders order x
+	SUBMIT      // has order x rendered; gives a ticket, 0: refused
+	DONE        // the line of ticket x, 0: not yet, -1: nobody renders any more
+	MAKE        // the line of order x, at once
+	PLAY        // order x with line y; gives the voice, 0: none
+	PLAYING     // 1 while voice x plays
+	STOP        // voice x; y: 1 as the host asked, 0 in a hurry
+	MOVE_VOICE  // x to where the host wants it
+	MOVE_ORDER  // the same for an order that waits
+	FREE_ORDER  // x is not needed any more
+	FREE_LINE   // the same
+	CAPTION     // the voice x of a character says order y
+}
+
+// The operations: (what, x, y).
+enum DeskOp {
+	CLEAR    // everything; keeps x lines from now on
+	LINE     // the line of order x; good until the next operation
+	PREPARE  // 1 if order x can be played now, else it is being rendered
+	SAY      // order x of nobody; gives the voice. The order is ours now.
+	SPEAK    // order x of character y; the same
+	URGENT   // the same, and he stops what he says
+	UPDATE   // once for each frame
+	SAID     // the line that voice x says, 0: none
+	VOICE    // of character x, 0: he is silent
+	QUEUED   // lines that character x still has to say
+	MOVE     // character x and all he says
+	SILENCE  // character x
+	CAPTIONS // asks CAPTION for each who speaks, oldest first
+}
+
+// What the host may look at without a call.
+const CACHED = 0
+const HITS = 1
+const MISSES = 2
+const RENDERING = 3
+const FACTS = 4
+
+value struct DeskLine {
+	hash: u64
+	used: long
+	line: int
+}
+
+value struct DeskTicket {
+	hash: u64
+	ticket: long
+}
+
+value struct DeskWait {
+	hash: u64
+	order: int
+}
+
+value struct DeskVoice {
+	voice: long
+	line: int
+}
+
+struct DeskSpeaker {
+	id: u64
+	current: long  // voice
+	said: int      // its order
+	started: long
+	rendering: int // the order that comes next and is not ready
+	queue: [int]
+	ranks: [int]   // of the queue
+}
+
+struct Desk {
+	ask: fn(DeskAsk, long, long) -> long
+	most: int
+	clock: long
+	starts: long
+	cache: [DeskLine]       // by hash
+	pending: [DeskTicket]
+	ready: [DeskLine]       // rendered, and somebody still waits
+	waiting: [DeskWait]     // orders of nobody
+	playing: [DeskVoice]
+	speakers: [DeskSpeaker] // by id
+	idle: [DeskSpeaker]     // to use again
+	users: [int]            // of each line
+	held: int               // the line that the host may be looking at
+	facts: [int]
+	out: ptr
+}
+
+fn open(ask: fn(DeskAsk, long, long) -> long, most: int, facts: ptr) -> fn(DeskOp, long, long) -> long {
+	let d = Desk {
+		ask, most, clock: 0, starts: 0, cache: [], pending: [], ready: [], waiting: [], playing: [], speakers: [], idle: [], users: [], held: 0,
+		facts: array(FACTS, 0), out: facts
+	}
+	return (op, x, y) => _call(d, op, x, y)
+}
+
+fn _call(d: Desk, op: DeskOp, x, y: long) -> long {
+	var r: long = 0
+	match op {
+		SAID => {
+			for v in d.playing {
+				if v.voice==x { return v.line }
+			}
+			return 0
+		}
+		VOICE => {
+			let i = _place(d, u64(x))
+			return _is(d, i, u64(x))&&_sounds(d, d.speakers[i].current) ? d.speakers[i].current : 0
+		}
+		QUEUED => {
+			let i = _place(d, u64(x))
+			return _is(d, i, u64(x)) ? len(d.speakers[i].queue)+(d.speakers[i].rendering!=0 ? 1 : 0) : 0
+		}
+		MOVE => {
+			_move(d, u64(x))
+			return 0
+		}
+		CAPTIONS => {
+			_captions(d)
+			return 0
+		}
+		CLEAR => _clear(d, int(x))
+		LINE => { r = _line(d, int(x)) }
+		PREPARE => { r = _prepare(d, int(x)) ? 1 : 0 }
+		SAY => { r = _say(d, int(x)) }
+		SPEAK => { r = _speak(d, int(x), u64(y), false) }
+		URGENT => { r = _speak(d, int(x), u64(y), true) }
+		UPDATE => _update(d)
+		SILENCE => _silence(d, u64(x))
+	}
+	_facts(d)
+	return r
+}
+
+fn _facts(d: Desk) {
+	d.facts[CACHED] = len(d.cache)
+	d.facts[RENDERING] = len(d.pending)
+	_tell(d.out, d.facts, 4*FACTS)
+}
+
+fn _asks(d: Desk, what: DeskAsk, x: long) -> long = d.ask(what, x, 0)
+
+// ---- Lines and who uses them.
+
+fn _use(d: Desk, line: int) {
+	while len(d.users)<=line { push(d.users, 0) }
+	d.users[line]++
+}
+
+fn _leave(d: Desk, line: int) {
+	if line<=0 { return }
+	d.users[line]--
+	if d.users[line]==0 { _asks(d, FREE_LINE, line) }
+}
+
+// The host may look at this line until the next one.
+fn _hold(d: Desk, line: int) {
+	_use(d, line)
+	_leave(d, d.held)
+	d.held = line
+}
+
+fn _at(list: [DeskLine], hash: u64) -> int {
+	var a = 0
+	var b = len(list)
+	while a<b {
+		let m = (a+b)/2
+		if list[m].hash<hash { a = m+1 } else { b = m }
+	}
+	return a
+}
+
+fn _has(list: [DeskLine], hash: u64) -> bool {
+	let i = _at(list, hash)
+	return i<len(list)&&list[i].hash==hash
+}
+
+fn _pending(d: Desk, hash: u64) -> bool {
+	for p in d.pending {
+		if p.hash==hash { return true }
+	}
+	return false
+}
+
+fn _keep(d: Desk, hash: u64, line: int) {
+	if d.most==0 { return }
+	d.clock++
+	_use(d, line)
+	let here = DeskLine { hash, used: d.clock, line }
+	var i = _at(d.cache, hash)
+	if i<len(d.cache)&&d.cache[i].hash==hash {
+		let old = d.cache[i].line
+		d.cache[i] = here
+		_leave(d, old)
+		return
+	}
+	if len(d.cache)==d.most {
+		var oldest = 0
+		for k in 1..len(d.cache) {
+			if d.cache[k].used<d.cache[oldest].used { oldest = k }
+		}
+		let gone = remove(d.cache, oldest)
+		_leave(d, gone.line)
+		if oldest<i { i-- }
+	}
+	insert(d.cache, i, here)
+}
+
+fn _line(d: Desk, order: int) -> int {
+	let hash = u64(_asks(d, KEY, order))
+	let i = _at(d.cache, hash)
+	if i<len(d.cache)&&d.cache[i].hash==hash {
+		d.facts[HITS]++
+		d.clock++
+		d.cache[i].used = d.clock
+		_hold(d, d.cache[i].line)
+		return d.held
+	}
+	d.facts[MISSES]++
+	_hold(d, int(_asks(d, MAKE, order)))
+	_keep(d, hash, d.held)
+	return d.held
+}
+
+// The line of an order that can be played now.
+fn _rendered(d: Desk, order: int, hash: u64) -> int {
+	let i = _at(d.ready, hash)
+	return i<len(d.ready)&&d.ready[i].hash==hash ? d.ready[i].line : _line(d, order)
+}
+
+fn _prepare(d: Desk, order: int) -> bool {
+	if _asks(d, SLOW, order)==0 { return true }
+	let hash = u64(_asks(d, KEY, order))
+	if _has(d.cache, hash) { return true }
+	if _pending(d, hash) { return false }
+	let ticket = _asks(d, SUBMIT, order)
+	if ticket==0 { return true }
+	push(d.pending, DeskTicket { hash, ticket })
+	return false
+}
+
+fn _play(d: Desk, order, line: int) -> long {
+	let voice = d.ask(PLAY, order, line)
+	if voice!=0 {
+		_use(d, line)
+		_forget(d, voice)
+		push(d.playing, DeskVoice { voice, line })
+	}
+	return voice
+}
+
+fn _sounds(d: Desk, voice: long) -> bool {
+	for v in d.playing {
+		if v.voice==voice { return true }
+	}
+	return false
+}
+
+fn _forget(d: Desk, voice: long) {
+	for i in 0..len(d.playing) {
+		if d.playing[i].voice==voice {
+			let gone = remove(d.playing, i)
+			_leave(d, gone.line)
+			return
+		}
+	}
+}
+
+fn _say(d: Desk, order: int) -> long {
+	if !_prepare(d, order) {
+		push(d.waiting, DeskWait { hash: u64(_asks(d, KEY, order)), order })
+		return 0
+	}
+	let voice = _play(d, order, _line(d, order))
+	_asks(d, FREE_ORDER, order)
+	return voice
+}
+
+// ---- Characters.
+
+fn _place(d: Desk, id: u64) -> int {
+	var a = 0
+	var b = len(d.speakers)
+	while a<b {
+		let m = (a+b)/2
+		if d.speakers[m].id<id { a = m+1 } else { b = m }
+	}
+	return a
+}
+
+fn _is(d: Desk, i: int, id: u64) -> bool = i<len(d.speakers)&&d.speakers[i].id==id
+
+fn _free(d: Desk, order: int) {
+	if order!=0 { _asks(d, FREE_ORDER, order) }
+}
+
+// He has nothing more to say; what he says now goes on.
+fn _empty(d: Desk, s: DeskSpeaker) {
+	for o in s.queue { _free(d, o) }
+	while len(s.queue)>0 {
+		pop(s.queue)
+		pop(s.ranks)
+	}
+	_free(d, s.rendering)
+	s.rendering = 0
+}
+
+fn _new(d: Desk, id: u64) -> DeskSpeaker {
+	if len(d.idle)==0 { return DeskSpeaker { id, current: 0, said: 0, started: 0, rendering: 0, queue: [], ranks: [] } }
+	let s = pop(d.idle)
+	s.id = id
+	return s
+}
+
+fn _gone(d: Desk, i: int) {
+	let s = remove(d.speakers, i)
+	_empty(d, s)
+	_free(d, s.said)
+	s.said = 0
+	s.current = 0
+	push(d.idle, s)
+}
+
+fn _speak(d: Desk, order: int, id: u64, urgent: bool) -> long {
+	let i = _place(d, id)
+	if !_is(d, i, id) { insert(d.speakers, i, _new(d, id)) }
+	let s = d.speakers[i]
+	if urgent {
+		if s.current!=0 {
+			d.ask(STOP, s.current, 0)
+			_forget(d, s.current)
+		}
+		s.current = 0
+		_empty(d, s)
+	}
+	if s.current!=0&&_sounds(d, s.current)||s.rendering!=0 {
+		let rank = int(_asks(d, RANK, order))
+		var at = 0
+		while at<len(s.queue)&&s.ranks[at]>=rank { at++ }
+		insert(s.queue, at, order)
+		insert(s.ranks, at, rank)
+		return 0
+	}
+	return _start(d, s, order)
+}
+
+fn _start(d: Desk, s: DeskSpeaker, order: int) -> long {
+	s.current = 0
+	if !_prepare(d, order) {
+		s.rendering = order
+		return 0
+	}
+	s.current = _play(d, order, _rendered(d, order, u64(_asks(d, KEY, order))))
+	_free(d, s.said)
+	s.said = order
+	d.starts++
+	s.started = d.starts
+	return s.current
+}
+
+fn _move(d: Desk, id: u64) {
+	let i = _place(d, id)
+	if !_is(d, i, id) { return }
+	let s = d.speakers[i]
+	if s.current!=0 { _asks(d, MOVE_VOICE, s.current) }
+	for o in s.queue { _asks(d, MOVE_ORDER, o) }
+	if s.rendering!=0 { _asks(d, MOVE_ORDER, s.rendering) }
+}
+
+fn _silence(d: Desk, id: u64) {
+	let i = _place(d, id)
+	if !_is(d, i, id) { return }
+	let voice = d.speakers[i].current
+	if voice!=0 {
+		d.ask(STOP, voice, 1)
+		_forget(d, voice)
+	}
+	_gone(d, i)
+}
+
+fn _captions(d: Desk) {
+	var last: long = 0
+	while true {
+		var next = -1
+		for i in 0..len(d.speakers) {
+			let s = d.speakers[i]
+			if s.current!=0&&s.started>last&&(next<0||s.started<d.speakers[next].started) { next = i }
+		}
+		if next<0 { return }
+		last = d.speakers[next].started
+		d.ask(CAPTION, d.speakers[next].current, d.speakers[next].said)
+	}
+}
+
+// ---- Each frame.
+
+fn _update(d: Desk) {
+	// Lines that are rendered now. They stay ready until those who wait have played them, even when no lines are kept.
+	var i = 0
+	while i<len(d.pending) {
+		let p = d.pending[i]
+		let line = int(_asks(d, DONE, p.ticket))
+		if line==0 {
+			i++
+			continue
+		}
+		remove(d.pending, i)
+		if line<0 { continue }
+		_hold(d, line)
+		_keep(d, p.hash, line)
+		_use(d, line)
+		let at = _at(d.ready, p.hash)
+		let here = DeskLine { hash: p.hash, used: 0, line }
+		if at<len(d.ready)&&d.ready[at].hash==p.hash {
+			let old = d.ready[at].line
+			d.ready[at] = here
+			_leave(d, old)
+		} else {
+			insert(d.ready, at, here)
+		}
+	}
+	i = 0
+	while i<len(d.waiting) {
+		let w = d.waiting[i]
+		if _pending(d, w.hash) {
+			i++
+			continue
+		}
+		_play(d, w.order, _rendered(d, w.order, w.hash))
+		remove(d.waiting, i)
+		_free(d, w.order)
+	}
+	i = 0
+	while i<len(d.playing) {
+		if _asks(d, PLAYING, d.playing[i].voice)!=0 {
+			i++
+			continue
+		}
+		let gone = remove(d.playing, i)
+		_leave(d, gone.line)
+	}
+	i = 0
+	while i<len(d.speakers) {
+		if _goes_on(d, d.speakers[i]) { i++ } else { _gone(d, i) }
+	}
+	i = 0
+	while i<len(d.ready) {
+		if _awaited(d, d.ready[i].hash) {
+			i++
+			continue
+		}
+		let gone = remove(d.ready, i)
+		_leave(d, gone.line)
+	}
+}
+
+// Lets a character say what comes next; false once he has nothing to say.
+fn _goes_on(d: Desk, s: DeskSpeaker) -> bool {
+	if s.current!=0&&!_sounds(d, s.current) { s.current = 0 }
+	if s.current==0&&s.rendering!=0 {
+		let next = s.rendering
+		s.rendering = 0
+		_start(d, s, next)
+	}
+	while s.current==0&&s.rendering==0&&len(s.queue)>0 {
+		remove(s.ranks, 0)
+		_start(d, s, remove(s.queue, 0))
+	}
+	// What he says next is rendered while he speaks.
+	if len(s.queue)>0 { _prepare(d, s.queue[0]) }
+	return s.current!=0||len(s.queue)>0||s.rendering!=0
+}
+
+fn _awaited(d: Desk, hash: u64) -> bool {
+	for w in d.waiting {
+		if w.hash==hash { return true }
+	}
+	for s in d.speakers {
+		if s.rendering!=0&&u64(_asks(d, KEY, s.rendering))==hash { return true }
+	}
+	return false
+}
+
+fn _clear(d: Desk, most: int) {
+	d.most = most
+	d.clock = 0
+	while len(d.speakers)>0 { _gone(d, len(d.speakers)-1) }
+	while len(d.waiting)>0 { _free(d, pop(d.waiting).order) }
+	while len(d.playing)>0 { _leave(d, pop(d.playing).line) }
+	while len(d.ready)>0 { _leave(d, pop(d.ready).line) }
+	while len(d.cache)>0 { _leave(d, pop(d.cache).line) }
+	while len(d.pending)>0 { pop(d.pending) }
+	_leave(d, d.held)
+	d.held = 0
+}

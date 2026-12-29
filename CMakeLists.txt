@@ -1636,10 +1636,9 @@ target_sources(nemi_fx PRIVATE engine/fx/SpectraGraphRuntime.cpp engine/fx/Effec
                                  engine/fx/GasGrid.cpp)
 # Shared presentation world unifies compatible effects across graph instances.
 target_sources(nemi_fx PRIVATE engine/fx/SpectraBatchWorld.cpp)
-# Optional generic tick-cue/attachment scheduler over shared CPU BatchWorld.
-target_sources(nemi_fx PRIVATE engine/fx/SpectraCueScheduler.cpp engine/fx/SpectraFxFiles.cpp engine/fx/SpectraFxGpuParticles.cpp)
+target_sources(nemi_fx PRIVATE engine/fx/SpectraFxFiles.cpp engine/fx/SpectraFxGpuParticles.cpp)
 # Genre-neutral pooled GPU emitter resource groups with shared CPU fallback.
-target_sources(nemi_fx PRIVATE engine/fx/fledge/GraphPool.cpp)
+target_sources(nemi_fx PRIVATE engine/fx/fledge/CueScheduler.cpp engine/fx/fledge/GraphPool.cpp)
 target_sources(nemi_fx PRIVATE engine/fx/SpectraGpuCueBridge.cpp)
 target_link_libraries(nemi_fx PUBLIC nemi_engine nemi_shader_graph)
 # SpectraFX is the official public name; retain nemi_fx for existing clients.
@@ -2891,6 +2890,11 @@ if(NEMI_VULKAN)
             COMMAND nemi_vivid_vulkan_sculpt_id_tests)
         set_tests_properties(vivid_vulkan_sculpt_id
             PROPERTIES SKIP_RETURN_CODE 77)
+        add_executable(nemi_vivid_vulkan_face_tests tests/vivid/vulkan_face.cpp)
+        target_link_libraries(nemi_vivid_vulkan_face_tests PRIVATE nemi_gfx_vulkan nemi_models nemi_vivid_actor)
+        target_compile_features(nemi_vivid_vulkan_face_tests PRIVATE cxx_std_20)
+        add_test(NAME vivid_vulkan_face COMMAND nemi_vivid_vulkan_face_tests)
+        set_tests_properties(vivid_vulkan_face PROPERTIES SKIP_RETURN_CODE 77)
     endif()
 endif()
 
@@ -3516,7 +3520,7 @@ if(NEMI_BUILD_TOOLS OR NEMI_BUILD_STUDIO_HTML5)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/TimeTravelOps.cpp)     # timetravel_* (engine/net/lockstep/TimeTravel.h)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/TerraWeaveOps.cpp)     # terraweave_* (engine/world/TerraWeave*.h)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/GroundOps.cpp)         # ground_* (engine/world/ground)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/MechanicComposerOps.cpp)       # mechanic_* (docs/mechanic-composer.md)
+    target_sources(nemi_editor_core PRIVATE apps/editor/core/MechanicOps.cpp)       # mechanic_* (docs/mechanic-composer.md)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/NeuralMaterialOps.cpp) # neural_material_* (docs/neural-materials.md)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/WorldShardOps.cpp)     # world_shard_trial (docs/distributed-world.md)
     target_link_libraries(nemi_editor_core PRIVATE nemi_world_shard)
@@ -3583,7 +3587,7 @@ endif()
 if(NEMI_BUILD_TOOLS OR NEMI_BUILD_STUDIO_HTML5)
     # MCP server for AI agents: drives the running editor live, or edits project files directly.
     add_executable(nemimcp tools/mcp/main.cpp)
-    target_link_libraries(nemimcp PRIVATE nemi_editor_core)
+    target_link_libraries(nemimcp PRIVATE nemi_editor_core nemi_build_fledge)
     target_compile_definitions(nemimcp PRIVATE NEMI_SOURCE_DIR="${NEMI_BAKED_SOURCE_DIR}")
 endif()
 
@@ -4321,7 +4325,7 @@ endif()
 # Material library and procedural textures (models agent): material_* / texture_* editor operations
 # (materials.json, rules view "materials" / "assign"); the Materials window previews them.
 if(TARGET nemi_editor_core)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/AnimationOps.cpp apps/editor/core/MaterialOps.cpp apps/editor/core/ShaderGraphOps.cpp apps/editor/core/GeometryOps.cpp tools/nemibuild/TextureCompress.cpp)
+    target_sources(nemi_editor_core PRIVATE apps/editor/core/AiGraphOps.cpp apps/editor/core/AnimationOps.cpp apps/editor/core/MaterialOps.cpp apps/editor/core/ShaderGraphOps.cpp apps/editor/core/GeometryOps.cpp tools/nemibuild/TextureCompress.cpp)
     target_link_libraries(nemi_editor_core PUBLIC nemi_models nemi_pack)
 endif()
 if(TARGET nemimcp)

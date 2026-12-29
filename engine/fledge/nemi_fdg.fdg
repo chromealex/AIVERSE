@@ -18,6 +18,7 @@ use exports/core as _core
 use exports/gfx as _gfx
 use exports/media as _media
 use exports/modeling as _modeling
+use exports/passes as _passes
 use exports/render as _render
 use exports/sim as _sim
 use exports/view as _view
@@ -34,6 +35,7 @@ use exports/view_paint as _view_paint
 use exports/view_plants as _view_plants
 use exports/view_pool as _view_pool
 use exports/view_cloud as _view_cloud
+use exports/view_cues as _view_cues
 use exports/view_graph_pool as _view_graph_pool
 use exports/view_show as _view_show
 use exports/view_shores as _view_shores
