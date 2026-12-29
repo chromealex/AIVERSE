@@ -86,11 +86,11 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float value(int x, int 
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float noise(float x, float y, uint seed) {
-    int xi = int(floor(x));
-    int yi = int(floor(y));
-    float fx = x - float(xi);
-    float fy = y - float(yi);
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float noise(float2 p, uint seed) {
+    int xi = int(floor(p.x));
+    int yi = int(floor(p.y));
+    float fx = p.x - float(xi);
+    float fy = p.y - float(yi);
     fx = fx * fx * (3.0f - 2.0f * fx);
     fy = fy * fy * (3.0f - 2.0f * fy);
     float a = value(xi, yi, seed);
@@ -150,7 +150,7 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device int* grid
         h = h + (mean[0] - h) * f * part;
     } else if (what == 4u) {
         float fine = params.shape.y;
-        float n = noise(x * fine, z * fine, seed) * 0.6f + noise(x * fine * 3.1f, z * fine * 3.1f, seed + 5u) * 0.3f + (1.0f - abs(noise(x * fine * 7.3f, z * fine * 7.3f, seed + 9u))) * 0.1f;
+        float n = noise(float2(x * fine, z * fine), seed) * 0.6f + noise(float2(x * fine * 3.1f, z * fine * 3.1f), seed + 5u) * 0.3f + (1.0f - abs(noise(float2(x * fine * 7.3f, z * fine * 7.3f), seed + 9u))) * 0.1f;
         h = h + strength * f * n;
     } else if (what == 2u) {
         float sum = 0.0f;
@@ -176,7 +176,7 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device int* grid
                 flow = flow + (up - steep) * 0.2f;
             }
         }
-        flow = flow * (1.0f + 0.5f * noise(x * 4.0f, z * 4.0f, seed + 17u));
+        flow = flow * (1.0f + 0.5f * noise(float2(x * 4.0f, z * 4.0f), seed + 17u));
         h = h + flow * f * part;
     } else if ((what == 7u) && (params.stamp.z != 0u)) {
         int width = int(params.stamp.x);
@@ -389,9 +389,9 @@ NEMI_COMPUTE_GLSL(R"(Place place(Params params_1, uint i) {
         return Place(0, 0, 0u, false);
     }
     int _e32 = int(i);
-    int x_5 = (params_1.rect.x + (_e32 - width * (_e32 / width)));
+    int x_4 = (params_1.rect.x + (_e32 - width * (_e32 / width)));
     int z_3 = (params_1.rect.y + (int(i) / width));
-    return Place(x_5, z_3, uint(((z_3 * int(params_1.info.y)) + x_5)), true);
+    return Place(x_4, z_3, uint(((z_3 * int(params_1.info.y)) + x_4)), true);
 }
 
 )"),
@@ -407,31 +407,31 @@ NEMI_COMPUTE_GLSL(R"(float value(int x_2, int y, uint seed) {
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(float noise(float x_3, float y_1, uint seed_1) {
+NEMI_COMPUTE_GLSL(R"(float noise(vec2 p, uint seed_1) {
     float fx = 0.0;
     float fy = 0.0;
-    int xi = int(floor(x_3));
-    int yi = int(floor(y_1));
-    fx = (x_3 - float(xi));
-    fy = (y_1 - float(yi));
-    float _e13 = fx;
-    float _e14 = fx;
+    int xi = int(floor(p.x));
+    int yi = int(floor(p.y));
+    fx = (p.x - float(xi));
+    fy = (p.y - float(yi));
     float _e16 = fx;
-    fx = ((_e13 * _e14) * (3.0 - (2.0 * _e16)));
-    float _e22 = fy;
-    float _e23 = fy;
+    float _e17 = fx;
+    float _e19 = fx;
+    fx = ((_e16 * _e17) * (3.0 - (2.0 * _e19)));
     float _e25 = fy;
-    fy = ((_e22 * _e23) * (3.0 - (2.0 * _e25)));
-    float _e31 = value(xi, yi, seed_1);
-    float _e34 = value(xi, (yi + 1), seed_1);
-    float _e37 = value((xi + 1), yi, seed_1);
-    float _e39 = fx;
-    float low = (_e31 + ((_e37 - _e31) * _e39));
-    float _e46 = value((xi + 1), (yi + 1), seed_1);
-    float _e48 = fx;
-    float high = (_e34 + ((_e46 - _e34) * _e48));
-    float _e52 = fy;
-    return (low + ((high - low) * _e52));
+    float _e26 = fy;
+    float _e28 = fy;
+    fy = ((_e25 * _e26) * (3.0 - (2.0 * _e28)));
+    float _e34 = value(xi, yi, seed_1);
+    float _e37 = value(xi, (yi + 1), seed_1);
+    float _e40 = value((xi + 1), yi, seed_1);
+    float _e42 = fx;
+    float low = (_e34 + ((_e40 - _e34) * _e42));
+    float _e49 = value((xi + 1), (yi + 1), seed_1);
+    float _e51 = fx;
+    float high = (_e37 + ((_e49 - _e37) * _e51));
+    float _e55 = fy;
+    return (low + ((high - low) * _e55));
 }
 
 )"),
@@ -447,9 +447,9 @@ NEMI_COMPUTE_GLSL(R"(int quantized(float h_2) {
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(float height_buf0_(Params params_2, int x_4, int z_2) {
+NEMI_COMPUTE_GLSL(R"(float height_buf0_(Params params_2, int x_3, int z_2) {
     int width_1 = int(params_2.info.y);
-    int _e21 = b_grid[((min(max(z_2, 0), (int(params_2.info.z) - 1)) * width_1) + min(max(x_4, 0), (width_1 - 1)))];
+    int _e21 = b_grid[((min(max(z_2, 0), (int(params_2.info.z) - 1)) * width_1) + min(max(x_3, 0), (width_1 - 1)))];
     return (float(_e21) / 16.0);
 }
 
@@ -478,7 +478,7 @@ NEMI_COMPUTE_GLSL(R"(void main() {
     float _e24 = fall(_e17, radius_1, params_3.shape.x);
     float part = clamp(strength, 0.0, 1.0);
     h = (float(old) / 16.0);
-    float x_6 = (float(_e4.x) * params_3.cell.x);
+    float x_5 = (float(_e4.x) * params_3.cell.x);
     float z_4 = (float(_e4.z) * params_3.cell.x);
     uint what = params_3.info.x;
     uint seed_2 = params_3.info.w;
@@ -505,23 +505,23 @@ NEMI_COMPUTE_GLSL(R"(void main() {
                 } else {
                     if ((what == 4u)) {
                         float fine = params_3.shape.y;
-                        float _e84 = noise((x_6 * fine), (z_4 * fine), seed_2);
-                        float _e95 = noise(((x_6 * fine) * 3.1), ((z_4 * fine) * 3.1), (seed_2 + 5u));
-                        float _e107 = noise(((x_6 * fine) * 7.3), ((z_4 * fine) * 7.3), (seed_2 + 9u));
-                        float n = (((_e84 * 0.6) + (_e95 * 0.3)) + ((1.0 - abs(_e107)) * 0.1));
-                        float _e114 = h;
-                        h = (_e114 + ((strength * _e24) * n));
+                        float _e85 = noise(vec2((x_5 * fine), (z_4 * fine)), seed_2);
+                        float _e97 = noise(vec2(((x_5 * fine) * 3.1), ((z_4 * fine) * 3.1)), (seed_2 + 5u));
+                        float _e110 = noise(vec2(((x_5 * fine) * 7.3), ((z_4 * fine) * 7.3)), (seed_2 + 9u));
+                        float n = (((_e85 * 0.6) + (_e97 * 0.3)) + ((1.0 - abs(_e110)) * 0.1));
+                        float _e117 = h;
+                        h = (_e117 + ((strength * _e24) * n));
                     } else {
                         if ((what == 2u)) {
                             bool loop_init = true;
                             while(true) {
                                 if (!loop_init) {
-                                    int _e159 = b;
-                                    b = (_e159 + 1);
+                                    int _e162 = b;
+                                    b = (_e162 + 1);
                                 }
                                 loop_init = false;
-                                int _e125 = b;
-                                if ((_e125 < 2)) {
+                                int _e128 = b;
+                                if ((_e128 < 2)) {
                                 } else {
                                     break;
                                 }
@@ -530,72 +530,72 @@ NEMI_COMPUTE_GLSL(R"(void main() {
                                     bool loop_init_1 = true;
                                     while(true) {
                                         if (!loop_init_1) {
-                                            int _e156 = a;
-                                            a = (_e156 + 1);
+                                            int _e159 = a;
+                                            a = (_e159 + 1);
                                         }
                                         loop_init_1 = false;
-                                        int _e130 = a;
-                                        if ((_e130 < 2)) {
+                                        int _e133 = a;
+                                        if ((_e133 < 2)) {
                                         } else {
                                             break;
                                         }
                                         {
-                                            float _e132 = sum_1;
-                                            int _e134 = a;
-                                            int _e144 = b;
-                                            float _e153 = height_buf0_(params_3, min(max((_e4.x + _e134), (low_1.x - 1)), (high_1.x + 1)), min(max((_e4.z + _e144), (low_1.y - 1)), (high_1.y + 1)));
-                                            sum_1 = (_e132 + _e153);
+                                            float _e135 = sum_1;
+                                            int _e137 = a;
+                                            int _e147 = b;
+                                            float _e156 = height_buf0_(params_3, min(max((_e4.x + _e137), (low_1.x - 1)), (high_1.x + 1)), min(max((_e4.z + _e147), (low_1.y - 1)), (high_1.y + 1)));
+                                            sum_1 = (_e135 + _e156);
                                         }
                                     }
                                 }
                             }
-                            float _e161 = h;
-                            float _e162 = sum_1;
-                            float _e165 = h;
-                            h = (_e161 + ((((_e162 / 9.0) - _e165) * _e24) * part));
+                            float _e164 = h;
+                            float _e165 = sum_1;
+                            float _e168 = h;
+                            h = (_e164 + ((((_e165 / 9.0) - _e168) * _e24) * part));
                         } else {
                             if ((what == 6u)) {
                                 float steep = (0.6 * params_3.cell.x);
                                 bool loop_init_2 = true;
                                 while(true) {
                                     if (!loop_init_2) {
-                                        int _e239 = k;
-                                        k = (_e239 + 1);
+                                        int _e242 = k;
+                                        k = (_e242 + 1);
                                     }
                                     loop_init_2 = false;
-                                    int _e181 = k;
-                                    if ((_e181 < 4)) {
+                                    int _e184 = k;
+                                    if ((_e184 < 4)) {
                                     } else {
                                         break;
                                     }
                                     {
-                                        int _e183 = k;
-                                        int _e188 = k;
-                                        int a_1 = ((_e188 < 2) ? (1 - (2 * _e183)) : 0);
-                                        int _e193 = k;
-                                        int _e198 = k;
-                                        int b_1 = ((_e198 >= 2) ? (5 - (2 * _e193)) : 0);
-                                        float _e221 = height_buf0_(params_3, min(max((_e4.x + a_1), (low_1.x - 2)), (high_1.x + 2)), min(max((_e4.z + b_1), (low_1.y - 2)), (high_1.y + 2)));
-                                        float _e222 = h;
-                                        float down = (_e222 - _e221);
+                                        int _e186 = k;
+                                        int _e191 = k;
+                                        int a_1 = ((_e191 < 2) ? (1 - (2 * _e186)) : 0);
+                                        int _e196 = k;
+                                        int _e201 = k;
+                                        int b_1 = ((_e201 >= 2) ? (5 - (2 * _e196)) : 0);
+                                        float _e224 = height_buf0_(params_3, min(max((_e4.x + a_1), (low_1.x - 2)), (high_1.x + 2)), min(max((_e4.z + b_1), (low_1.y - 2)), (high_1.y + 2)));
+                                        float _e225 = h;
+                                        float down = (_e225 - _e224);
                                         if ((down > steep)) {
-                                            float _e225 = flow;
-                                            flow = (_e225 - ((down - steep) * 0.25));
+                                            float _e228 = flow;
+                                            flow = (_e228 - ((down - steep) * 0.25));
                                         }
-                                        float _e230 = h;
-                                        float up = (_e221 - _e230);
+                                        float _e233 = h;
+                                        float up = (_e224 - _e233);
                                         if ((up > steep)) {
-                                            float _e233 = flow;
-                                            flow = (_e233 + ((up - steep) * 0.2));
+                                            float _e236 = flow;
+                                            flow = (_e236 + ((up - steep) * 0.2));
                                         }
                                     }
                                 }
-                                float _e241 = flow;
-                                float _e248 = noise((x_6 * 4.0), (z_4 * 4.0), (seed_2 + 17u));
-                                flow = (_e241 * (1.0 + (0.5 * _e248)));
-                                float _e254 = h;
-                                float _e255 = flow;
-                                h = (_e254 + ((_e255 * _e24) * part));
+                                float _e244 = flow;
+                                float _e252 = noise(vec2((x_5 * 4.0), (z_4 * 4.0)), (seed_2 + 17u));
+                                flow = (_e244 * (1.0 + (0.5 * _e252)));
+                                float _e258 = h;
+                                float _e259 = flow;
+                                h = (_e258 + ((_e259 * _e24) * part));
                             } else {
                                 if (((what == 7u) && (params_3.stamp.z != 0u))) {
                                     int width_2 = int(params_3.stamp.x);
@@ -615,14 +615,14 @@ NEMI_COMPUTE_GLSL(R"(void main() {
                                         int b1_ = min((b0_ + 1), (rows - 1));
                                         float fx_1 = (px - float(a0_));
                                         float fy_1 = (py - float(b0_));
-                                        float _e342 = b_stamp[((b0_ * width_2) + a0_)];
-                                        float _e350 = b_stamp[((b0_ * width_2) + a1_)];
-                                        float upper = ((_e342 * (1.0 - fx_1)) + (_e350 * fx_1));
-                                        float _e357 = b_stamp[((b1_ * width_2) + a0_)];
-                                        float _e365 = b_stamp[((b1_ * width_2) + a1_)];
-                                        float lower = ((_e357 * (1.0 - fx_1)) + (_e365 * fx_1));
-                                        float _e368 = h;
-                                        h = (_e368 + ((strength * ((upper * (1.0 - fy_1)) + (lower * fy_1))) * min(1.0, (_e24 * 4.0))));
+                                        float _e346 = b_stamp[((b0_ * width_2) + a0_)];
+                                        float _e354 = b_stamp[((b0_ * width_2) + a1_)];
+                                        float upper = ((_e346 * (1.0 - fx_1)) + (_e354 * fx_1));
+                                        float _e361 = b_stamp[((b1_ * width_2) + a0_)];
+                                        float _e369 = b_stamp[((b1_ * width_2) + a1_)];
+                                        float lower = ((_e361 * (1.0 - fx_1)) + (_e369 * fx_1));
+                                        float _e372 = h;
+                                        h = (_e372 + ((strength * ((upper * (1.0 - fy_1)) + (lower * fy_1))) * min(1.0, (_e24 * 4.0))));
                                     }
                                 }
                             }
@@ -632,9 +632,9 @@ NEMI_COMPUTE_GLSL(R"(void main() {
             }
         }
     }
-    float _e384 = h;
-    int _e385 = quantized(_e384);
-    b_out[_e4.at] = _e385;
+    float _e388 = h;
+    int _e389 = quantized(_e388);
+    b_out[_e4.at] = _e389;
     return;
 }
 
