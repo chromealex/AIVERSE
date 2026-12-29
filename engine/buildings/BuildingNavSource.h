@@ -3,10 +3,10 @@
 // A geometry-to-raster adapter, not another navmesh implementation.
 // Stairs and lifts continue to use the explicit off-mesh circulation API.
 #include "engine/buildings/BuildingNavMeshBridge.h"
-#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
-#include <limits>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -20,6 +20,12 @@ struct BuildingNavSourceOptions {
     int32_t maxColumns=1024*1024;
     uint16_t floorArea=1;
 };
+
+// engine/fledge/building_ground.fdg; `S` is Fixed or FloatReal.
+template<class S> std::vector<S> walkHeights(std::span<const S> building,std::span<const S> boxes,std::span<const int32_t> kinds,
+                                             int32_t yaw,int32_t columns,std::span<int32_t> ends);
+template<class S> std::vector<uint8_t> walkPasses(std::span<const S> building,std::span<const S> boxes,std::span<const int32_t> kinds,int32_t yaw,
+                                                 int32_t columns,std::span<const S> heights,std::span<const int32_t> ends,std::span<int32_t> starts);
 
 class BuildingNavSource final {
 public:
@@ -45,16 +51,23 @@ public:
         const int64_t nz=(q16(extentZ)+q16(options.cell)-1)/q16(options.cell);
         if(nx<=0||nz<=0||nx>INT32_MAX||nz>INT32_MAX||
            nx*nz>options.maxColumns)return fail("Building nav raster budget exceeded");
-        // Stage all spans first: a failed initialization must not publish
+        // Everything is made first: a failed initialization must not publish
         // a partially initialized Source to the existing nav::Mesh.
-        std::vector<Solid> staged;
-        staged.reserve(graph.solids.size());
+        BuildingNavSource candidate;
+        const std::array<Real,8> numbers={origin.x,origin.y,origin.z,options.cell,w,d,options.actorHeight,options.stepHeight};
+        std::vector<Real> boxes;
+        std::vector<int32_t> kinds;
+        boxes.reserve(6*graph.solids.size());
+        kinds.reserve(graph.solids.size());
         for(const auto& part:graph.solids) {
             if(!(part.x0<part.x1&&part.y0<part.y1&&part.z0<part.z1))
                 return fail("Invalid building solid bounds");
-            staged.push_back({part.part,
-                fixed(part.x0),fixed(part.y0),fixed(part.z0),
-                fixed(part.x1),fixed(part.y1),fixed(part.z1)});
+            for(const float side:{part.x0,part.y0,part.z0,part.x1,part.y1,part.z1})boxes.push_back(fixed(side));
+            // The lift is dynamic and stairs have explicit paths: one stands on floors only. Movable leaves and panels
+            // are exclusively owned by the runtime aperture collider layer, never by the static nav source.
+            kinds.push_back((part.part==BuildingGraphPart::Floor?1:0)|
+                (part.part==BuildingGraphPart::DoorLeaf||part.part==BuildingGraphPart::RoofPanel||
+                 part.part==BuildingGraphPart::ElevatorPlatform?0:2));
         }
         nav::Config cfg;
         cfg.width=static_cast<int32_t>(nx);
@@ -63,18 +76,11 @@ public:
         cfg.originZ=origin.z;
         cfg.cell=options.cell;
         cfg.flat=true; // floor layer heights remain explicit
-        BuildingNavSource candidate;
         candidate.config_=cfg;candidate.options_=options;
-        candidate.origin_=origin;candidate.width_=w;
-        candidate.depth_=d;candidate.yaw_=yaw;
-        candidate.solids_=std::move(staged);
-        candidate.columns_.resize(size_t(nx*nz));
-        // Raster in fixed-size deterministic column order. A cell whose
-        // footprint extends outside the building is conservatively empty.
-        for(int32_t z=0;z<cfg.depth;++z)
-            for(int32_t x=0;x<cfg.width;++x)
-                candidate.sampleColumn(x,z,
-                    candidate.columns_[size_t(z)*size_t(cfg.width)+size_t(x)]);
+        candidate.ends_.resize(size_t(nx*nz));
+        candidate.starts_.resize(size_t(2*nx*nz));
+        candidate.heights_=walkHeights<Real>(numbers,boxes,kinds,int32_t(yaw),cfg.width,candidate.ends_);
+        candidate.passes_=walkPasses<Real>(numbers,boxes,kinds,int32_t(yaw),cfg.width,candidate.heights_,candidate.ends_,candidate.starts_);
         *this=std::move(candidate);
         if(error)error->clear();
         return true;
@@ -84,96 +90,31 @@ public:
     Real standingHeight()const noexcept{return options_.actorHeight;}
     void spans(int32_t x,int32_t z,std::vector<nav::Span>& out)const {
         if(!inside(x,z))return;
-        const auto& col=columns_[size_t(z)*size_t(config_.width)+size_t(x)];
-        out.insert(out.end(),col.begin(),col.end());
+        for(const Real y:column(x,z))out.push_back({y,options_.floorArea});
     }
     bool link(int32_t x0,int32_t z0,uint32_t i,
               int32_t x1,int32_t z1,uint32_t j)const {
         if(!inside(x0,z0)||!inside(x1,z1)||
            (std::abs(x1-x0)+std::abs(z1-z0))!=1)return false;
-        const auto& a=columns_[size_t(z0)*size_t(config_.width)+size_t(x0)];
-        const auto& b=columns_[size_t(z1)*size_t(config_.width)+size_t(x1)];
-        if(i>=a.size()||j>=b.size()||
-           fxAbs(a[i].y-b[j].y)>options_.stepHeight)return false;
-        const Real y=fxMax(a[i].y,b[j].y);
-        const Real wx=config_.originX+
-            config_.cell*int64_t(x0+x1+1)/2;
-        const Real wz=config_.originZ+
-            config_.cell*int64_t(z0+z1+1)/2;
-        const auto [lx,lz]=local(wx,wz);
-        if(lx<Real{}||lz<Real{}||lx>=width_||lz>=depth_)return false;
-        // Sweep the boundary midpoint against structural walls/partitions
-        // including door leaf collision. We don't create a fake portal
-        // across a closed partition or a wall.
-        return !blocked(lx,lz,y-origin_.y);
+        if(x1<x0||z1<z0){std::swap(x0,x1);std::swap(z0,z1);std::swap(i,j);}
+        const size_t here=column(x0,z0).size(),there=column(x1,z1).size();
+        const size_t start=size_t(starts_[2*(size_t(z0)*size_t(config_.width)+size_t(x0))+(z1>z0?1:0)]);
+        return i<here&&j<there&&passes_[start+i*there+j]!=0;
     }
 private:
-    struct Solid {
-        BuildingGraphPart part;
-        Real x0,y0,z0,x1,y1,z1;
-    };
     bool inside(int32_t x,int32_t z)const noexcept{
         return x>=0&&z>=0&&x<config_.width&&z<config_.depth;
     }
-    std::pair<Real,Real> local(Real wx,Real wz)const {
-        const Real x=wx-origin_.x,z=wz-origin_.z;
-        switch(yaw_) {
-            case 1:return {z,depth_-x};
-            case 2:return {width_-x,depth_-z};
-            case 3:return {width_-z,x};
-            default:return {x,z};
-        }
-    }
-    static bool supports(BuildingGraphPart part){
-        // ElevatorPlatform is dynamic and intentionally omitted from the
-        // static mesh. StairTreads are handled by explicit stair paths.
-        return part==BuildingGraphPart::Floor;
-    }
-    bool blocked(Real x,Real z,Real y)const {
-        const Real skin=Real::fromRatio(1,100);
-        for(const auto& s:solids_) {
-            // Movable leaves/panels are exclusively owned by the runtime
-            // aperture collider layer, never by the static nav source.
-            if(s.part==BuildingGraphPart::DoorLeaf||
-               s.part==BuildingGraphPart::RoofPanel||
-               s.part==BuildingGraphPart::ElevatorPlatform)continue;
-            if(x<s.x0||x>=s.x1||z<s.z0||z>=s.z1)continue;
-            // Only geometry actually intersecting the actor's standing
-            // headroom obstructs this surface. A higher floor slab must
-            // not erase a lower floor if sufficient headroom remains.
-            if(s.y1<=y+skin||s.y0>=y+options_.actorHeight)continue;
-            return true;
-        }
-        return false;
-    }
-    void sampleColumn(int32_t x,int32_t z,
-                      std::vector<nav::Span>& out)const {
-        const Real wx=config_.originX+config_.cell*int64_t(2*x+1)/2;
-        const Real wz=config_.originZ+config_.cell*int64_t(2*z+1)/2;
-        const auto [lx,lz]=local(wx,wz);
-        if(lx<Real{}||lz<Real{}||lx>=width_||lz>=depth_)return;
-        for(const auto& s:solids_) {
-            if(!supports(s.part)||lx<s.x0||lx>=s.x1||
-               lz<s.z0||lz>=s.z1)continue;
-            const Real y=origin_.y+s.y1;
-            if(!blocked(lx,lz,s.y1))
-                out.push_back({y,options_.floorArea});
-        }
-        std::sort(out.begin(),out.end(),[](const auto& a,const auto& b){
-            if(a.y!=b.y)return a.y<b.y;
-            return a.area<b.area;
-        });
-        out.erase(std::unique(out.begin(),out.end(),[](const auto& a,const auto& b){
-            return a.y==b.y&&a.area==b.area;
-        }),out.end());
+    std::span<const Real> column(int32_t x,int32_t z)const {
+        const size_t at=size_t(z)*size_t(config_.width)+size_t(x),first=at?size_t(ends_[at-1]):0;
+        return {heights_.data()+first,size_t(ends_[at])-first};
     }
     nav::Config config_{};
     BuildingNavSourceOptions options_{};
-    Vec3 origin_{};
-    Real width_{},depth_{};
-    uint32_t yaw_=0;
-    std::vector<Solid> solids_;
-    std::vector<std::vector<nav::Span>> columns_;
+    std::vector<Real> heights_;     // where one can stand, column after column
+    std::vector<int32_t> ends_;     // of the heights of each column
+    std::vector<uint8_t> passes_;   // for each pair of neighbouring columns: each height here with each height there
+    std::vector<int32_t> starts_;   // of the pairs of each column, with the next in the row and in the next row
 };
 
 } // namespace nemi::building

@@ -36,14 +36,15 @@ struct BuildingRoomRoute {
 enum class BuildingLiftPhase : uint8_t {
     Open, Closing, Traveling, Opening, Offline
 };
+// Fields largest first, as Fledge keeps its LiftNow: lists of them cross as they lie.
 struct BuildingLiftSnapshot {
-    uint32_t featureIndex=0;
-    BuildingLiftPhase phase=BuildingLiftPhase::Open;
-    uint32_t currentFloor=0,targetFloor=0;
     int64_t platformYmm=0;
-    uint32_t phaseElapsedMs=0;
     uint64_t revision=1;
+    uint32_t featureIndex=0;
+    uint32_t currentFloor=0,targetFloor=0;
+    uint32_t phaseElapsedMs=0;
     uint32_t passengerCount=0;
+    BuildingLiftPhase phase=BuildingLiftPhase::Open;
     bool doorsOpen()const{return phase==BuildingLiftPhase::Open;}
     bool operator==(const BuildingLiftSnapshot&)const=default;
 };
@@ -401,7 +402,7 @@ private:
         floorsMm_=std::move(heights);
         cabin().pendingMotion.reset();
         cabin().travelRemainder=0;
-        cabin().state={pose.featureIndex,BuildingLiftPhase::Open,0,0,floorsMm_[0],0,1};
+        cabin().state={.platformYmm=floorsMm_[0],.featureIndex=pose.featureIndex};
         cabin().pose=pose;
     }
     bool beginTrip(uint32_t floor){

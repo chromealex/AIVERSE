@@ -1,0 +1,141 @@
+// Where a person can stand and walk inside a building: columns of a grid through its boxes, for the mesh of ways.
+use real
+
+// The numbers of a building: where it is, a cell of the grid, its width and depth before it is turned, the room that a person needs
+// above the ground, and how high one goes up at once.
+const X = 0
+const Y = 1
+const Z = 2
+const CELL = 3
+const WIDE = 4
+const DEEP = 5
+const HEAD = 6
+const STEP = 7
+
+// Of a box, bits: one can stand on it; it is a wall or the like (doors and lifts are looked after elsewhere).
+const FLOOR = 1
+const SHUTS = 2
+
+// Quarters of a turn: the place inside the building of a place in the world.
+fn _in_x[T: real.Real](g: [T], turn: int, x, z: T) -> T = turn==1 ? z : turn==2 ? g[WIDE]-x : turn==3 ? g[WIDE]-z : x
+fn _in_z[T: real.Real](g: [T], turn: int, x, z: T) -> T = turn==1 ? g[DEEP]-x : turn==2 ? g[DEEP]-z : turn==3 ? x : z
+
+// Six numbers for each box: x, y, z of both corners. Is the place v within it along the side (0: x, 2: z)?
+fn _spans[T: real.Real](b: [T], at, side: int, v: T) -> bool = !(v<b[at+side])&&v<b[at+side+3]
+
+// All places of a row of the grid have one coordinate inside the building in common: only the boxes around it matter to them.
+fn _around[T: real.Real](b: [T], side: int, v: T, near: [int]) -> int {
+	var found = 0
+	for i in 0..len(b)/6 {
+		if _spans(b, 6*i, side, v) {
+			near[found] = i
+			found++
+		}
+	}
+	return found
+}
+
+// Is something of the `count` boxes in `over` in the way of a person who stands at the height y?
+fn _shut[T: real.Real](b: [T], over: [int], count: int, y, head: T) -> bool {
+	let low = y+real.ratio(y, 1, 100)
+	let high = y+head
+	for k in 0..count { if low<b[over[k]+4]&&b[over[k]+1]<high { return true } }
+	return false
+}
+
+fn _within[T: real.Real](g: [T], x, z: T) -> bool {
+	let none = real.whole(x, 0)
+	return !(x<none)&&!(z<none)&&x<g[WIDE]&&z<g[DEEP]
+}
+
+// n halves of a cell
+fn _halves[T: real.Real](g: [T], n: long) -> T = real.part(real.times(g[CELL], n), 2)
+
+// The heights at which one can stand, column after column, each once and from below. `ends`: where the heights of each column end.
+fn heights[T: real.Real](g, b: [T], kinds: [int], turn, columns: int, ends: [int]) -> [T] {
+	let out: [T] = []
+	let near = array(len(kinds), 0) // boxes around the row
+	let over = array(len(kinds), 0) // those of them over the place that shut it, by their first number
+	let across = turn%2==0 ? 0 : 2
+	var found = 0
+	for cell in 0..len(ends) {
+		let wx = g[X]+_halves(g, long(cell%columns)*2+1)-g[X]
+		let wz = g[Z]+_halves(g, long(cell/columns)*2+1)-g[Z]
+		let x = _in_x(g, turn, wx, wz)
+		let z = _in_z(g, turn, wx, wz)
+		if cell%columns==0 { found = _around(b, 2-across, across==0 ? z : x, near) }
+		let first = len(out)
+		if _within(g, x, z) {
+			let v = across==0 ? x : z
+			var shuts = 0
+			for k in 0..found {
+				let i = near[k]
+				if (kinds[i]&SHUTS)==0||!_spans(b, 6*i, across, v) { continue }
+				over[shuts] = 6*i
+				shuts++
+			}
+			for k in 0..found {
+				let i = near[k]
+				if (kinds[i]&FLOOR)==0||!_spans(b, 6*i, across, v)||_shut(b, over, shuts, b[6*i+4], g[HEAD]) { continue }
+				let y = g[Y]+b[6*i+4]
+				var at = len(out)
+				while at>first&&y<out[at-1] { at-- }
+				if at>first&&out[at-1]==y { continue }
+				push(out, y)
+				var last = len(out)-1
+				while last>at {
+					out[last] = out[last-1]
+					last--
+				}
+				out[at] = y
+			}
+		}
+		ends[cell] = len(out)
+	}
+	return out
+}
+
+// Can one walk between two neighbours of the grid? For each column and each of its neighbours, the next in the row and the one in the
+// next row, there is a 1 or a 0 for each height here with each height there. Structural walls and partitions stop a walk at the middle
+// of the border between both. `starts`: where the answers of each of these pairs of columns begin, two for each column.
+fn passes[T: real.Real](g, b: [T], kinds: [int], turn, columns: int, heights: [T], ends, starts: [int]) -> [u8] {
+	let out: [u8] = []
+	let near = [array(len(kinds), 0), array(len(kinds), 0)]
+	let found = [0, 0]
+	let over = array(len(kinds), 0)
+	let across = turn%2==0 ? 0 : 2
+	for cell in 0..len(ends) {
+		let x = cell%columns
+		let z = cell/columns
+		let first = cell==0 ? 0 : ends[cell-1]
+		for way in 0..2 {
+			starts[2*cell+way] = len(out)
+			let wx = g[X]+_halves(g, long(x)*2+(way==0 ? 2 : 1))-g[X]
+			let wz = g[Z]+_halves(g, long(z)*2+(way==0 ? 1 : 2))-g[Z]
+			let px = _in_x(g, turn, wx, wz)
+			let pz = _in_z(g, turn, wx, wz)
+			if x==0 { found[way] = _around(b, 2-across, across==0 ? pz : px, near[way]) }
+			let other = way==0 ? cell+1 : cell+columns
+			if first==ends[cell]||(way==0 ? x+1==columns : other>=len(ends))||ends[other-1]==ends[other] { continue }
+			let inside = _within(g, px, pz)
+			var shuts = 0
+			if inside {
+				for k in 0..found[way] {
+					let i = near[way][k]
+					if (kinds[i]&SHUTS)==0||!_spans(b, 6*i, across, across==0 ? px : pz) { continue }
+					over[shuts] = 6*i
+					shuts++
+				}
+			}
+			for i in first..ends[cell] {
+				let from = heights[i]
+				for j in ends[other-1]..ends[other] {
+					let to = heights[j]
+					let good = inside&&!(from<to ? g[STEP]<to-from : g[STEP]<from-to)&&!_shut(b, over, shuts, (from<to ? to : from)-g[Y], g[HEAD])
+					push(out, good ? 1 : 0)
+				}
+			}
+		}
+	}
+	return out
+}

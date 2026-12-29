@@ -34,6 +34,12 @@ use far_ground
 use horizon
 use horizon_archive
 use land
+use lift_frames
+use game_data
+use game_rows
+use lift_model
+use lift_layout
+use building_ground
 use leaf
 use look_fields
 use look_graph
@@ -1397,4 +1403,47 @@ fn _surface(nodes: [near_surface.NearNode], points: [vectors.Vec], corners, ids:
 	ranges: [building_pages.RoomRange], vertices: int, parts: [building_pages.RoomPart], materials: int, before, after: [int], limit: int, out: [int]
 ) -> [building_pages.RoomGroup] {
 	return building_pages.rooms(ranges, vertices, parts, materials, before, after, limit, out)
+}
+
+// What a server tells about the lifts of a building (engine/buildings/BuildingLiftReplication.h).
+@export(nemi_fdg_lift_fault) fn lift_fault(scene: u64, lifts: [lift_frames.LiftNow], riders: [lift_frames.LiftRider]) -> str {
+	return lift_frames.fault(scene, lifts, riders)
+}
+@export(nemi_fdg_lift_packed) fn lift_packed(scene, tick: u64, lifts: [lift_frames.LiftNow], riders: [lift_frames.LiftRider]) -> [u8] {
+	return lift_frames.packed(scene, tick, lifts, riders)
+}
+@export(nemi_fdg_lift_head) fn lift_head(from: [u8]) -> lift_frames.LiftFrame! = lift_frames.head(from)
+@export(nemi_fdg_lift_read) fn lift_read(from: [u8], lifts: [lift_frames.LiftNow], riders: [lift_frames.LiftRider]) -> bool! {
+	return lift_frames.read(from, lifts, riders)?
+}
+
+// How the parts of a drawn lift move, and what belongs to it (engine/buildings/BuildingLiftAuthored*.h).
+@export(nemi_fdg_lift_layout) fn lift_layout_read(texts: [u8], spots: [game_data.TextSpot], root: int) -> [long]! {
+	return lift_layout.read(game_rows.Doc { text: texts, plain: texts, rows: spots }, game_rows.At { row: root })?
+}
+@export(nemi_fdg_lift_leaves) fn lift_leaves(row: [long], floor: int) -> lift_layout.LiftLeaves = lift_layout.leaves(row, floor)
+@export(nemi_fdg_lift_places) fn lift_places(row: [long], s: lift_layout.LiftState, out: [long]) -> bool = lift_layout.places(row, s, out)
+@export(nemi_fdg_lift_boxes) fn lift_boxes(texts: [u8], spots: [game_data.TextSpot], parts: int) -> [long]! {
+	return lift_layout.boxes(game_rows.Doc { text: texts, plain: texts, rows: spots }, game_rows.At { row: 0 }, parts)?
+}
+@export(nemi_fdg_lift_model) fn lift_model_check(
+	texts: [u8], spots: [game_data.TextSpot], lift_texts: [u8], lift_spots: [game_data.TextSpot], binary: long
+) -> bool! {
+	return lift_model.check(
+		game_rows.Doc { text: texts, plain: texts, rows: spots }, game_rows.Doc { text: lift_texts, plain: lift_texts, rows: lift_spots }, binary
+	)?
+}
+
+// Where one can walk inside a building (engine/buildings/BuildingNavSource.h).
+@export(nemi_fdg_walk_heights) fn walk_heights(g, boxes: [real.Fix], kinds: [int], turn, columns: int, ends: [int]) -> [real.Fix] {
+	return building_ground.heights(g, boxes, kinds, turn, columns, ends)
+}
+@export(nemi_fdg_walk_heights_float) fn walk_heights_float(g, boxes: [real.Float], kinds: [int], turn, columns: int, ends: [int]) -> [real.Float] {
+	return building_ground.heights(g, boxes, kinds, turn, columns, ends)
+}
+@export(nemi_fdg_walk_passes) fn walk_passes(g, boxes: [real.Fix], kinds: [int], turn, columns: int, heights: [real.Fix], ends, starts: [int]) -> [u8] {
+	return building_ground.passes(g, boxes, kinds, turn, columns, heights, ends, starts)
+}
+@export(nemi_fdg_walk_passes_float) fn walk_passes_float(g, boxes: [real.Float], kinds: [int], turn, columns: int, heights: [real.Float], ends, starts: [int]) -> [u8] {
+	return building_ground.passes(g, boxes, kinds, turn, columns, heights, ends, starts)
 }

@@ -10775,6 +10775,44 @@ FL_STATIC_ASSERT(sizeof(RoomPart) == 8);
 FL_STATIC_ASSERT(FL_ALIGNOF(RoomPart) == 4);
 FL_STATIC_ASSERT(offsetof(RoomPart, material) == 0);
 FL_STATIC_ASSERT(offsetof(RoomPart, count) == 4);
+typedef struct LiftNow { int64_t height; uint64_t revision; uint32_t name; uint32_t floor; uint32_t wanted; uint32_t elapsed; uint32_t riders; uint8_t phase; } LiftNow; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(LiftNow) == 40);
+FL_STATIC_ASSERT(FL_ALIGNOF(LiftNow) == 8);
+FL_STATIC_ASSERT(offsetof(LiftNow, height) == 0);
+FL_STATIC_ASSERT(offsetof(LiftNow, revision) == 8);
+FL_STATIC_ASSERT(offsetof(LiftNow, name) == 16);
+FL_STATIC_ASSERT(offsetof(LiftNow, floor) == 20);
+FL_STATIC_ASSERT(offsetof(LiftNow, wanted) == 24);
+FL_STATIC_ASSERT(offsetof(LiftNow, elapsed) == 28);
+FL_STATIC_ASSERT(offsetof(LiftNow, riders) == 32);
+FL_STATIC_ASSERT(offsetof(LiftNow, phase) == 36);
+typedef struct LiftRider { uint64_t actor; uint32_t lift; } LiftRider; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(LiftRider) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(LiftRider) == 8);
+FL_STATIC_ASSERT(offsetof(LiftRider, actor) == 0);
+FL_STATIC_ASSERT(offsetof(LiftRider, lift) == 8);
+typedef struct LiftFrame { uint64_t scene; uint64_t tick; int32_t lifts; int32_t riders; } LiftFrame; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(LiftFrame) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(LiftFrame) == 8);
+FL_STATIC_ASSERT(offsetof(LiftFrame, scene) == 0);
+FL_STATIC_ASSERT(offsetof(LiftFrame, tick) == 8);
+FL_STATIC_ASSERT(offsetof(LiftFrame, lifts) == 16);
+FL_STATIC_ASSERT(offsetof(LiftFrame, riders) == 20);
+typedef struct LiftLeaves { int32_t less; int32_t more; bool along_x; } LiftLeaves; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(LiftLeaves) == 12);
+FL_STATIC_ASSERT(FL_ALIGNOF(LiftLeaves) == 4);
+FL_STATIC_ASSERT(offsetof(LiftLeaves, less) == 0);
+FL_STATIC_ASSERT(offsetof(LiftLeaves, more) == 4);
+FL_STATIC_ASSERT(offsetof(LiftLeaves, along_x) == 8);
+typedef struct LiftState { int64_t height; uint64_t revision; int32_t phase; int32_t elapsed; int32_t floor; int32_t wanted; } LiftState; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(LiftState) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(LiftState) == 8);
+FL_STATIC_ASSERT(offsetof(LiftState, height) == 0);
+FL_STATIC_ASSERT(offsetof(LiftState, revision) == 8);
+FL_STATIC_ASSERT(offsetof(LiftState, phase) == 16);
+FL_STATIC_ASSERT(offsetof(LiftState, elapsed) == 20);
+FL_STATIC_ASSERT(offsetof(LiftState, floor) == 24);
+FL_STATIC_ASSERT(offsetof(LiftState, wanted) == 28);
 typedef struct Space { int32_t advance; int32_t bearing; } Space; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(Space) == 8);
 FL_STATIC_ASSERT(FL_ALIGNOF(Space) == 4);
@@ -14462,6 +14500,16 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_RoomRange) == FL_ALIGNOF(int64_t));
 #define FL_TYPE_fl_arr_RoomPart
 typedef struct { RoomPart *ptr; int64_t len; } fl_arr_RoomPart;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_RoomPart) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_LiftNow
+#define FL_TYPE_fl_arr_LiftNow
+typedef struct { LiftNow *ptr; int64_t len; } fl_arr_LiftNow;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_LiftNow) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_LiftRider
+#define FL_TYPE_fl_arr_LiftRider
+typedef struct { LiftRider *ptr; int64_t len; } fl_arr_LiftRider;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_LiftRider) == FL_ALIGNOF(int64_t));
 #endif
 #ifndef FL_TYPE_fl_arr_Step
 #define FL_TYPE_fl_arr_Step
@@ -18415,6 +18463,27 @@ void nemi_fdg_page_fill(fl_arr_u8 page, int32_t r, int32_t g, int32_t b, int32_t
 void nemi_fdg_page_paint(fl_arr_u8 page, int32_t size, fl_arr_PageChart charts, int32_t material, fl_arr_u8 pattern, int32_t n);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_RoomGroup nemi_fdg_room_groups(fl_arr_RoomRange ranges, int32_t vertices, fl_arr_RoomPart parts, int32_t materials, fl_arr_int before, fl_arr_int after, int32_t limit, fl_arr_int a7);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_lift_fault(uint64_t scene, fl_arr_LiftNow lifts, fl_arr_LiftRider riders);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_u8 nemi_fdg_lift_packed(uint64_t scene, uint64_t tick, fl_arr_LiftNow lifts, fl_arr_LiftRider riders);
+int32_t nemi_fdg_lift_head(fl_arr_u8 from, LiftFrame *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+int32_t nemi_fdg_lift_read(fl_arr_u8 from, fl_arr_LiftNow lifts, fl_arr_LiftRider riders, bool *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_lift_layout(fl_arr_u8 texts, fl_arr_TextSpot spots, int32_t root, fl_arr_long *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+LiftLeaves nemi_fdg_lift_leaves(fl_arr_long row, int32_t floor);
+bool nemi_fdg_lift_places(fl_arr_long row, LiftState s, fl_arr_long a2);
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_lift_boxes(fl_arr_u8 texts, fl_arr_TextSpot spots, int32_t parts, fl_arr_long *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+int32_t nemi_fdg_lift_model(fl_arr_u8 texts, fl_arr_TextSpot spots, fl_arr_u8 lift_texts, fl_arr_TextSpot lift_spots, int64_t binary, bool *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_Fix nemi_fdg_walk_heights(fl_arr_Fix g, fl_arr_Fix boxes, fl_arr_int kinds, int32_t turn, int32_t columns, fl_arr_int ends);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_Float nemi_fdg_walk_heights_float(fl_arr_Float g, fl_arr_Float boxes, fl_arr_int kinds, int32_t turn, int32_t columns, fl_arr_int ends);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_u8 nemi_fdg_walk_passes(fl_arr_Fix g, fl_arr_Fix boxes, fl_arr_int kinds, int32_t turn, int32_t columns, fl_arr_Fix heights, fl_arr_int ends, fl_arr_int starts);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_u8 nemi_fdg_walk_passes_float(fl_arr_Float g, fl_arr_Float boxes, fl_arr_int kinds, int32_t turn, int32_t columns, fl_arr_Float heights, fl_arr_int ends, fl_arr_int starts);
 int32_t nemi_fdg_font_open(fl_arr_u8 data, int32_t index, Tables *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
 int32_t nemi_fdg_font_glyph(fl_arr_u8 data, Tables tables, int32_t code);
 Space nemi_fdg_font_space(fl_arr_u8 data, Tables tables, int32_t glyph);
