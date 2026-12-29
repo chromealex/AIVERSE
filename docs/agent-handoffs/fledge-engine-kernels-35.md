@@ -1,0 +1,35 @@
+# Fledge port, shaders and render, stage 57: headers that nobody used
+
+The owner chose (28 December) to move the headers of the renderer that no part of the engine includes to Fledge, not only to delete them.
+
+- Nine modules in `engine/fledge`: `distance_volume`, `distance_ground`, `distance_bricks`, `distance_surface`, `probes`, `lamp_light`,
+  `screen_trace`, `double_buffer`, `page_wishes`. They replace 169 headers `engine/render/LumaWeave*.h`, which are deleted. What each one has:
+  `docs/fledge/render.md`.
+- About half of the headers bound buffers to shaders that are in Fledge since the stages before. They have no new text.
+- Nothing calls the modules yet, as nothing called the headers. They are not in the C library, which would grow by 15 000 lines: `engine/fledge/not_called.fdg` names them for their tests.
+
+Not moved, because the document of textures or a skill tells games to use them; they move with `Renderer3D`:
+`ModelVirtualTextureArchiveBinding.h`, `TerraWeaveVirtualAtlas{Archive,Domains}.h`, `TerraWeaveVirtualTextureFeedback.h`,
+`VirtualTextureDeformedFeedback.h`, `TerraWeaveCavernsEditedSceneTransaction.h`. Headers of `world`, `buildings`, `fx`, `sim`, `view`,
+`markup`, `core` and `grpc` that nobody includes belong to the sessions of those areas.
+
+After the merge with the shared branch and 6.0.0 (47f6b085a, 76e0795ad) the Vulkan backend is in Fledge. `bindComputeGeometryRead` with its
+parameter `current` (stage 55, handoff 33) moved there: `engine/gfx/fledge/vulkan/{compute,calls,open,state}.fdg`, `VulkanDevice.cpp`. That is
+code of the area `gfx`.
+
+Results (Linux container, Mesa in software):
+
+- `fledge test not_called.fdg`: 54 passed. Distances, 2000 edits and 20 000 rays on the screen give the numbers of the C++; the times are in
+  `docs/fledge/render.md`.
+- After the merge, before the headers were deleted: `rt_dynamic_geometry_vulkan` 105 checks (section D failed before `current`),
+  `rt_reflections_vulkan` 115, `rt_scene_contract` 144, `rt_vulkan_accel` 73, `rt_shading_complete_vulkan` 57, `rt_reflections_params` 49,
+  `rt_reflection_chain_vulkan` 37, `rt_renderer_vulkan` 25, `rt_hit_lighting_vulkan` 23, `rt_terrain_vulkan` 21, `fledge_kernels` 904 kernels,
+  `lumaweave_hybrid_ao_gpu_layout` 12439, `rt_deform_visibility_{caster,vulkan}`, `rt_denoise_vulkan`, `rt_gbuffer_vulkan`,
+  `rt_gbuffer_shader_compile`, `rt_shader_compile`, `rt_material_tables`, `vivid_gpu_contract`, `light_shaders_glsl`, `shader_source_storage`:
+  no failures.
+- `fledge test nemi_fdg.fdg`: 1 failure that is not from here, the test `addresses` in `net_web.fdg` (area `media`): `http://h:0` is taken as
+  port 80. It fails on the shared branch too.
+
+AFTER
+
+NOT RUN: Metal, WebGPU, a real GPU, Studio, Windows, Android.

@@ -154,6 +154,7 @@ After a change in a `.fdg` file:
 
 ```sh
 cd engine/fledge && fledge fmt *.fdg exports/*.fdg && fledge test nemi_fdg.fdg
+fledge test not_called.fdg                        # modules that no C++ code calls yet
 cd ../.. && python3 tools/fledge/generate.py      # --check only compares
 ```
 

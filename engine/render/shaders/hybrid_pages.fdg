@@ -1,4 +1,4 @@
-// Colours of a virtual texture where rays of LumaWeave hit (engine/render/LumaWeaveHybridVirtualTexture.h).
+// Colours of a virtual texture where rays of LumaWeave hit (which pages they need: engine/fledge/page_wishes.fdg).
 use virtual_pages as pages
 
 struct Query {
