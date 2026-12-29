@@ -16,8 +16,10 @@ use gpu
 use ground_stream
 use ground_tasks
 use house_damage
+use house_doors
 use house_ground
 use house_links
+use house_orders
 use house_panes
 use house_rider
 use house_walker
@@ -570,3 +572,34 @@ fn _forest(cut, fallen, dead, growing, care, roots: [u64], tick: u64) -> forest_
 @export(nemi_fdg_cabin_room) fn cabin_room(floors: [long], thick: f32) -> f32 = lift_frame.room(floors, thick)
 @export(nemi_fdg_moved_corners) fn moved_corners(corners: [u32], base, points: long) -> bool = lift_frame.moved_corners(corners, base, points)
 
+// Doors, gates and lifts that move in the world, and the order of what a house does in one tick (engine/buildings).
+@export(nemi_fdg_leaf_swap) fn leaf_swap(first, many: int, was, will: bool, ask: fn(int, int, int) -> long) -> int = house_doors.swap(first, many, was, will, ask)
+@export(nemi_fdg_leaf_agree) fn leaf_agree(held: [u8], ask: fn(int, int, int) -> long) -> int = house_doors.agree(held, ask)
+@export(nemi_fdg_leaf_hold) fn leaf_hold(open: [u8], many: int, ask: fn(int, int, int) -> long) -> int = house_doors.hold(open, many, ask)
+@export(nemi_fdg_leaf_landings) fn leaf_landings(open, now: [u8], ask: fn(int, int, int) -> long) -> bool = house_doors.landings(open, now, ask)
+@export(nemi_fdg_leaf_begin) fn leaf_begin(s, d: [long], at: int, open: bool, who, all: long) -> int = house_doors.begin(s, d, at, open, who, all)
+@export(nemi_fdg_leaf_advance) fn leaf_advance(s, d: [long], shut: [real.Fix], rises: [u8], many, step: int, box: [real.Fix], ask: fn(int, int, int) -> long) -> int = house_doors.advance(s, d, shut, rises, many, step, box, ask)
+@export(nemi_fdg_leaf_advance_float) fn leaf_advance_float(s, d: [long], shut: [real.Float], rises: [u8], many, step: int, box: [real.Float], ask: fn(int, int, int) -> long) -> int = house_doors.advance(s, d, shut, rises, many, step, box, ask)
+@export(nemi_fdg_leaf_set) fn leaf_set(s, d: [long], shut: [real.Fix], at: int, open: bool, who, all: long, box: [real.Fix], ask: fn(int, int, int) -> long) -> int = house_doors.set(s, d, shut, at, open, who, all, box, ask)
+@export(nemi_fdg_leaf_set_float) fn leaf_set_float(s, d: [long], shut: [real.Float], at: int, open: bool, who, all: long, box: [real.Float], ask: fn(int, int, int) -> long) -> int = house_doors.set(s, d, shut, at, open, who, all, box, ask)
+@export(nemi_fdg_leaf_fault) fn leaf_fault(d, ids: [long], shut: [real.Fix], saved: [long]) -> int = house_doors.leaves_fault(d, ids, shut, saved)
+@export(nemi_fdg_leaf_fault_float) fn leaf_fault_float(d, ids: [long], shut: [real.Float], saved: [long]) -> int = house_doors.leaves_fault(d, ids, shut, saved)
+@export(nemi_fdg_leaf_resume) fn leaf_resume(s, d, saved: [long], all: long) -> bool = house_doors.resume(s, d, saved, all)
+@export(nemi_fdg_leaf_reach) fn leaf_reach(shut: [real.Fix], more: bool, out: [real.Fix]) { house_doors.reach(shut, more, out) }
+@export(nemi_fdg_leaf_reach_float) fn leaf_reach_float(shut: [real.Float], more: bool, out: [real.Float]) { house_doors.reach(shut, more, out) }
+@export(nemi_fdg_leaf_stays) fn leaf_stays(at: [real.Fix], x, z: int, heights, boxes: [real.Fix], marks: [u8]) { house_doors.stays(at, x, z, heights, boxes, marks) }
+@export(nemi_fdg_leaf_stays_float) fn leaf_stays_float(at: [real.Float], x, z: int, heights, boxes: [real.Float], marks: [u8]) { house_doors.stays(at, x, z, heights, boxes, marks) }
+@export(nemi_fdg_leaf_between) fn leaf_between(at: [real.Fix], cells: [int], here, there: [real.Fix], i, j: int, boxes: [real.Fix], out: [int]) -> bool = house_doors.between(at, cells, here, there, i, j, boxes, out)
+@export(nemi_fdg_leaf_between_float) fn leaf_between_float(at: [real.Float], cells: [int], here, there: [real.Float], i, j: int, boxes: [real.Float], out: [int]) -> bool = house_doors.between(at, cells, here, there, i, j, boxes, out)
+@export(nemi_fdg_lift_riders_fit) fn lift_riders_fit(now, then: [real.Fix], whose, riders: [u64], rise: [real.Fix]) -> bool = house_doors.riders_fit(now, then, whose, riders, rise[0])
+@export(nemi_fdg_lift_riders_fit_float) fn lift_riders_fit_float(now, then: [real.Float], whose, riders: [u64], rise: [real.Float]) -> bool = house_doors.riders_fit(now, then, whose, riders, rise[0])
+@export(nemi_fdg_lift_over) fn lift_over(feet, one, other, n: [real.Fix]) -> bool = house_doors.over(feet, one, other, n[0], n[1], n[2])
+@export(nemi_fdg_lift_over_float) fn lift_over_float(feet, one, other, n: [real.Float]) -> bool = house_doors.over(feet, one, other, n[0], n[1], n[2])
+@export(nemi_fdg_lift_lifted) fn lift_lifted(last, number: u64, from, to, most: long) -> int = house_doors.lifted(last, number, from, to, most)
+@export(nemi_fdg_order_slabs) fn order_slabs(stepped: bool, ask: fn(int, int, int) -> long) -> int = house_orders.slabs(stepped, ask)
+@export(nemi_fdg_order_leaves) fn order_leaves(ask: fn(int, int, int) -> long) -> int = house_orders.leaves(ask)
+@export(nemi_fdg_order_enqueue) fn order_enqueue(good: bool, last, actor, number: u64, waiting: [u64], most: int) -> int = house_orders.enqueue(good, last, actor, number, waiting, most)
+@export(nemi_fdg_order_ride) fn order_ride(spend, time: long, ask: fn(int, int, int) -> long) -> int = house_orders.ride(spend, time, ask)
+@export(nemi_fdg_order_lifts) fn order_lifts(many: int, shut, sensor: bool, ask: fn(int, int, int) -> long) -> int = house_orders.lifts(many, shut, sensor, ask)
+@export(nemi_fdg_order_retire) fn order_retire(many: int, ask: fn(int, int, int) -> long) -> int = house_orders.retire(many, ask)
+@export(nemi_fdg_order_newer) fn order_newer(tick, last: u64, some: bool, now, before: [u64]) -> int = house_orders.newer(tick, last, some, now, before)

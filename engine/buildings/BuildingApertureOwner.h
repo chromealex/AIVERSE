@@ -3,6 +3,7 @@
 // buildings. Uses the EXISTING SpatialWorld and revisioned graph router.
 // The authored fraction and stepped motion share one physical AABB formula.
 // Graph traversal is authorized only at the fully open, acknowledged endpoint.
+#include "engine/buildings/BuildingDoorRules.h"
 #include "engine/buildings/BuildingGraphChanges.h"
 #include <engine/toolkit/RuntimeBuildingGenerator.h>
 #include <cmath>
@@ -136,17 +137,14 @@ public:
         for(uint32_t id:seen)
             if(spatial.colliders().contains(id))
                 return fail("Aperture collider ID is already owned");
-        std::vector<uint32_t> inserted;
-        for(const auto& [id,e]:staged){
-            (void)id;
-            if(e.pose.open)continue;
-            if(!spatial.add({e.colliderId,
-                physicalBounds(e.pose.bounds,e.pose.physicalPermille)})){
-                for(uint32_t rollback:inserted)spatial.remove(rollback);
-                return fail("Could not publish initial aperture collision");
-            }
-            inserted.push_back(e.colliderId);
-        }
+        std::vector<const Entry*> list;
+        std::vector<uint8_t> open;
+        for(const auto& [id,e]:staged){(void)id;list.push_back(&e);open.push_back(e.pose.open);}
+        const auto put=rules::inWorld(spatial,[&](int32_t i){return list[size_t(i)]->colliderId;},
+            [&](int32_t i,int32_t){const auto& p=list[size_t(i)]->pose;return physicalBounds(p.bounds,p.physicalPermille);},
+            [](int32_t,int32_t,int32_t){return int64_t(0);});
+        if(rules::holdLeaves(open,1,rules::asker(put))>=0)
+            return fail("Could not publish initial aperture collision");
         entries_=std::move(staged);
         sceneId_=sceneId;
         obstruction_=std::move(obstruction);
@@ -164,65 +162,33 @@ public:
         world::SpatialWorld& spatial,BuildingGraphChangeRouter& router,
         uint32_t domains) {
         BuildingApertureUpdate out;
-        if(!attached_||faulted_||pendingChange_||motionActive()){
-            out.error="Scene inactive or prior graph event awaiting acknowledgement";
-            return out;
+        int32_t at=-1;
+        auto all=openings(&socketId,&at);
+        const auto answers=rules::inWorld(spatial,[&](int32_t){return std::next(entries_.begin(),all.at)->second.colliderId;},
+            [&](int32_t,int32_t after){return all.box[after?2:0];},
+            [&](int32_t,int32_t,int32_t){return int64_t(obstruction_(all.box[6]));});
+        const auto moved=attached_?rules::setOpening(all,at,open,domains,kBuildingGraphAll,rules::asker(answers)):rules::Moved::Busy;
+        switch(moved){
+            case rules::Moved::Done:break;
+            case rules::Moved::There:
+                out.collisionCommitted=true;out.graphsAcknowledged=true;out.revision=revision_;return out;
+            case rules::Moved::Busy:out.error="Scene inactive or prior graph event awaiting acknowledgement";return out;
+            case rules::Moved::Nobody:out.error="Invalid aperture or graph domains";return out;
+            case rules::Moved::Lost:out.error="Aperture collider lost ownership";return out;
+            case rules::Moved::Blocked:out.error="Authoritative obstruction sensor blocks closure";return out;
+            default:out.error="Could not install closed aperture collider";return out;
         }
-        auto it=entries_.find(socketId);
-        if(it==entries_.end()||domains==0||(domains&~kBuildingGraphAll)){
-            out.error="Invalid aperture or graph domains";return out;
-        }
-        auto& e=it->second;
-        const uint16_t previous=e.pose.physicalPermille;
-        const uint16_t target=open?1000:0;
-        const auto before=physicalBounds(e.pose.bounds,previous);
-        const auto found=spatial.colliders().find(e.colliderId);
-        if(previous==1000 ? found!=spatial.colliders().end() :
-           found==spatial.colliders().end()||
-           !sameBounds(found->second.bounds,before)){
-            out.error="Aperture collider lost ownership";return out;
-        }
-        if(previous==target){
-            out.collisionCommitted=true;out.graphsAcknowledged=true;
-            out.revision=revision_;return out;
-        }
-        // Closing from a partially open authored pose is NOT a no-op.
-        // Invalidate the old physical position as well as the opening.
-        const auto affected=previous==1000?e.pose.bounds:
-            unionBounds(before,e.pose.bounds);
-        if(!open&&obstruction_(affected)){
-            out.error="Authoritative obstruction sensor blocks closure";return out;
-        }
-        if(open){
-            spatial.remove(e.colliderId);
-        }else if(!spatial.add({e.colliderId,e.pose.bounds})){
-            out.error="Could not install closed aperture collider";return out;
-        }
-        e.pose.open=open;
-        e.pose.physicalPermille=target;
-        e.pose.revision=++revision_;
-        pendingChange_=BuildingGraphChange{
-            sceneId_,revision_,e.pose.featureIndex,
-            BuildingGraphChangeKind::ApertureChanged,
-            domains,affected,open};
-        out.collisionCommitted=true;
-        out.revision=revision_;
-        const auto dispatch=router.publish(*pendingChange_);
-        out.graphsAcknowledged=dispatch.complete;
-        out.error=dispatch.error;
-        if(dispatch.complete)pendingChange_.reset();
-        return out;
+        // Closing from a partially open authored pose invalidates the old physical position as well as the opening.
+        const auto& e=taken(all,at);
+        pendingChange_=BuildingGraphChange{sceneId_,revision_,e.pose.featureIndex,
+            BuildingGraphChangeKind::ApertureChanged,domains,all.box[6],open};
+        return tell(router);
     }
 
     BuildingApertureUpdate retryGraphPublication(BuildingGraphChangeRouter& router){
         BuildingApertureUpdate out;
         if(!pendingChange_){out.error="No pending graph publication";return out;}
-        out.collisionCommitted=true;
-        out.revision=pendingChange_->revision;
-        const auto dispatch=router.publish(*pendingChange_);
-        out.graphsAcknowledged=dispatch.complete;out.error=dispatch.error;
-        if(dispatch.complete)pendingChange_.reset();
-        return out;
+        return tell(router);
     }
 
     // Opt-in stepped physical motion. The single conservative full-width
@@ -230,20 +196,15 @@ public:
     // No gameplay passage authorization is granted until fully opened.
     bool beginMotion(const std::string& socketId,bool open,
                      uint32_t domains,std::string* error=nullptr){
-        if(!attached_||faulted_||pendingChange_||motionActive()||
-           !domains||(domains&~kBuildingGraphAll)){
-            if(error)*error="Motion requires idle scene and valid graph consumers";
+        int32_t at=-1;
+        auto all=openings(&socketId,&at);
+        const auto begun=attached_?rules::beginOpening(all,at,open,domains,kBuildingGraphAll):rules::Moved::Busy;
+        if(begun!=rules::Moved::Done){
+            if(error)*error=begun==rules::Moved::Busy?"Motion requires idle scene and valid graph consumers":
+                "Invalid aperture or already at requested endpoint";
             return false;
         }
-        auto it=entries_.find(socketId);
-        if(it==entries_.end()||
-           it->second.pose.physicalPermille==(open?1000:0)){
-            if(error)*error="Invalid aperture or already at requested endpoint";
-            return false;
-        }
-        it->second.pose.moving=true;
-        it->second.targetOpen=open;
-        it->second.motionDomains=domains;
+        taken(all,at);
         if(error)error->clear();
         return true;
     }
@@ -254,63 +215,27 @@ public:
     BuildingApertureUpdate advanceMotion(world::SpatialWorld& spatial,
                        BuildingGraphChangeRouter& router,uint16_t stepPermille=100){
         BuildingApertureUpdate out;
-        if(!attached_||faulted_||pendingChange_||stepPermille==0||stepPermille>250){
-            out.error="Motion unavailable, pending graph ACK or invalid step";return out;
-        }
-        auto it=std::find_if(entries_.begin(),entries_.end(),
-            [](const auto& pair){return pair.second.pose.moving;});
-        if(it==entries_.end()){out.error="No moving aperture";return out;}
-        auto& e=it->second;
-        const auto prev=e.pose.physicalPermille;
-        const uint16_t next=e.targetOpen?
-            uint16_t(std::min<int>(1000,int(prev)+stepPermille)):
-            uint16_t(std::max<int>(0,int(prev)-stepPermille));
-        const auto before=physicalBounds(e.pose.bounds,prev);
-        const auto after=physicalBounds(e.pose.bounds,next);
-        const auto swept=unionBounds(before,after);
-        if(obstruction_(swept)){
-            out.error="Actor/vehicle/cargo obstructs swept aperture trajectory";
+        auto all=openings();
+        const auto answers=rules::inWorld(spatial,[&](int32_t){return std::next(entries_.begin(),all.at)->second.colliderId;},
+            [&](int32_t,int32_t after){return all.box[after?2:0];},
+            [&](int32_t,int32_t,int32_t){return int64_t(obstruction_(all.box[6]));});
+        const auto moved=attached_?rules::advanceOpening(all,1,stepPermille,rules::asker(answers)):rules::Moved::Busy;
+        if(moved!=rules::Moved::Done){
+            faulted_=all.broken!=0;
+            out.error=moved==rules::Moved::Busy?"Motion unavailable, pending graph ACK or invalid step":
+                moved==rules::Moved::Idle?"No moving aperture":
+                moved==rules::Moved::Blocked?"Actor/vehicle/cargo obstructs swept aperture trajectory":
+                moved==rules::Moved::Lost?(all.rows[size_t(all.at)].open?"Opened aperture unexpectedly has a collider":
+                    "Moving aperture collider ownership lost"):
+                moved==rules::Moved::Broken?"Motion failed and collider rollback failed; scene faulted":
+                    "Motion collider publication rejected and rolled back";
             return out;
         }
-        const auto found=spatial.colliders().find(e.colliderId);
-        // The existing owner must still own the previous published AABB.
-        // Fully opened barriers have no collider. The first closing step
-        // creates one; every subsequent step must match the old bounds.
-        const bool wasAbsent=prev==1000&&e.pose.open;
-        if(wasAbsent){
-            if(found!=spatial.colliders().end()){
-                out.error="Opened aperture unexpectedly has a collider";return out;
-            }
-        }else if(found==spatial.colliders().end()||
-                 !sameBounds(found->second.bounds,before)){
-            out.error="Moving aperture collider ownership lost";return out;
-        }
-        if(!wasAbsent)spatial.remove(e.colliderId);
-        const bool finished=e.targetOpen?next==1000:next==0;
-        // At a fully open endpoint, release the physical barrier. Otherwise
-        // keep exactly one dynamic collider at the next committed position.
-        if(!(finished&&e.targetOpen)&&
-           !spatial.add({e.colliderId,after})){
-            if(!wasAbsent&&!spatial.add({e.colliderId,before})){
-                faulted_=true;
-                out.error="Motion failed and collider rollback failed; scene faulted";
-            }else out.error="Motion collider publication rejected and rolled back";
-            return out;
-        }
-        e.pose.physicalPermille=next;
-        e.pose.open=finished&&e.targetOpen;
-        e.pose.moving=!finished;
-        e.pose.revision=++revision_;
+        const auto& e=taken(all,all.at);
         pendingChange_=BuildingGraphChange{sceneId_,revision_,
             e.pose.featureIndex,BuildingGraphChangeKind::Moved,
-            e.motionDomains,swept,e.pose.open};
-        out.collisionCommitted=true;
-        out.revision=revision_;
-        const auto dispatched=router.publish(*pendingChange_);
-        out.graphsAcknowledged=dispatched.complete;
-        out.error=dispatched.error;
-        if(dispatched.complete)pendingChange_.reset();
-        return out;
+            e.motionDomains,all.box[6],e.pose.open};
+        return tell(router);
     }
 
     bool motionActive()const noexcept{
@@ -354,17 +279,6 @@ public:
         sceneId_=revision_=0;attached_=false;faulted_=false;
     }
 private:
-    static bool sameBounds(const world::Bounds& a,const world::Bounds& b){
-        return a.min.x==b.min.x&&a.min.y==b.min.y&&a.min.z==b.min.z&&
-               a.max.x==b.max.x&&a.max.y==b.max.y&&a.max.z==b.max.z;
-    }
-    static world::Bounds unionBounds(const world::Bounds& a,
-                                      const world::Bounds& b){
-        return {{fxMin(a.min.x,b.min.x),fxMin(a.min.y,b.min.y),
-                 fxMin(a.min.z,b.min.z)},
-                {fxMax(a.max.x,b.max.x),fxMax(a.max.y,b.max.y),
-                 fxMax(a.max.z,b.max.z)}};
-    }
     // Full-width conservative slab translates by its own horizontal span.
     static world::Bounds physicalBounds(const world::Bounds& original,
                                          uint16_t permille){
@@ -376,6 +290,35 @@ private:
         bool targetOpen=false;
         uint32_t motionDomains=0;
     };
+    // The openings as house_doors.fdg knows them, in the order of the map; `at` gets the place of one of them, or -1.
+    rules::Openings openings(const std::string* socketId=nullptr,int32_t* at=nullptr)const{
+        rules::Openings out;
+        out.broken=faulted_;out.waits=pendingChange_.has_value();out.number=int64_t(revision_);
+        for(const auto& [id,e]:entries_){
+            if(socketId&&*socketId==id)*at=int32_t(out.rows.size());
+            const auto& p=e.pose;
+            out.rows.push_back({p.physicalPermille,p.open,p.moving,e.targetOpen,int64_t(p.revision),e.motionDomains});
+            out.shut.push_back(p.bounds);out.rises.push_back(0);
+        }
+        return out;
+    }
+    Entry& taken(const rules::Openings& from,int64_t at){
+        auto& e=std::next(entries_.begin(),at)->second;
+        const auto& r=from.rows[size_t(at)];
+        e.pose.physicalPermille=uint16_t(r.share);e.pose.open=r.open!=0;e.pose.moving=r.moves!=0;e.pose.revision=uint64_t(r.changed);
+        e.targetOpen=r.goal!=0;e.motionDomains=uint32_t(r.owners);
+        faulted_=from.broken!=0;revision_=uint64_t(from.number);
+        return e;
+    }
+    BuildingApertureUpdate tell(BuildingGraphChangeRouter& router){
+        BuildingApertureUpdate out;
+        out.collisionCommitted=true;
+        out.revision=pendingChange_->revision;
+        const auto dispatch=router.publish(*pendingChange_);
+        out.graphsAcknowledged=dispatch.complete;out.error=dispatch.error;
+        if(dispatch.complete)pendingChange_.reset();
+        return out;
+    }
     std::map<std::string,Entry> entries_;
     ObstructionProbe obstruction_;
     std::optional<BuildingGraphChange> pendingChange_;
