@@ -560,9 +560,9 @@ static inline S_vec4 f_shader_add_vec4_vec4(S_vec4 v0, S_vec4 v1);
 static inline S_vec3 f_shader_add_vec3_vec3(S_vec3 v0, S_vec3 v1);
 static inline int64_t f_fx_arena_of_lambda(void * v0, uint8_t v1, void * v2, int64_t v3, int64_t v4, void * v5);
 static inline int64_t f_fx_emitter_of_lambda(void * v0, uint8_t v1, void * v2, int64_t v3, int64_t v4, void * v5);
-struct c_mesh_reduce_892 { S_gpu_particles__Turn * p_67; float *o_67; };
-static void w_mesh_reduce_798(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_892 *c = c_;
+struct c_mesh_reduce_891 { S_gpu_particles__Turn * p_67; float *o_67; };
+static void w_mesh_reduce_797(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_891 *c = c_;
 S_gpu_particles__Turn * p_67 = c->p_67; float *o_67 = c->o_67;
 S_gpu_particles__Turn v9;
 for (int64_t i_67 = lo; i_67 < hi; i_67++) {
@@ -2102,8 +2102,8 @@ int64_t n_14 = x_14->len;
 S_gpu_particles__Turn *p_14 = x_14->p;
 tn_arr *t_14 = tn_arr_new(n_14, 4, 15636365501);
 float *o_14 = t_14->p;
-struct c_mesh_reduce_892 c_mesh_reduce_892 = { p_14, o_14 };
-if (tn_par(w_mesh_reduce_798, &c_mesh_reduce_892, sizeof c_mesh_reduce_892, n_14, 6, 0)) {
+struct c_mesh_reduce_891 c_mesh_reduce_891 = { p_14, o_14 };
+if (tn_par(w_mesh_reduce_797, &c_mesh_reduce_891, sizeof c_mesh_reduce_891, n_14, 6, 0)) {
 } else {
 for (int64_t i_14 = 0; i_14 < n_14; i_14++) {
 v9 = p_14[i_14];

@@ -2360,9 +2360,9 @@ static tn_arr * f__list_house_kit_BuildingStyleProp__direct_n_2(S_house_kit_Row 
 static tn_arr * f__list_house_kit_StructureForm__direct_n(S_house_kit_Row * v0, void * v1);
 static tn_map * f__table_nemi_fdg_vec3__direct_n(S_house_kit_Row * v0, void * v1);
 static tn_arr * f__list_str__direct_n_2(S_house_kit_Row * v0, void * v1);
-struct c_mesh_reduce_243 { S_building_stream__Seen * p_39; uint64_t *o_39; };
-static void w_mesh_reduce_227(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_243 *c = c_;
+struct c_mesh_reduce_242 { S_building_stream__Seen * p_39; uint64_t *o_39; };
+static void w_mesh_reduce_226(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_242 *c = c_;
 S_building_stream__Seen * p_39 = c->p_39; uint64_t *o_39 = c->o_39;
 S_building_stream__Seen v18;
 for (int64_t i_39 = lo; i_39 < hi; i_39++) {
@@ -2371,9 +2371,9 @@ uint64_t t_40 = v18.f1;
 o_39[i_39] = t_40;
 }
 }
-struct c_mesh_reduce_244 { S_building_stream__Seen * p_41; double *o_41; };
-static void w_mesh_reduce_228(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_244 *c = c_;
+struct c_mesh_reduce_243 { S_building_stream__Seen * p_41; double *o_41; };
+static void w_mesh_reduce_227(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_243 *c = c_;
 S_building_stream__Seen * p_41 = c->p_41; double *o_41 = c->o_41;
 S_building_stream__Seen v19;
 for (int64_t i_41 = lo; i_41 < hi; i_41++) {
@@ -2382,9 +2382,9 @@ double t_42 = v19.f0;
 o_41[i_41] = t_42;
 }
 }
-struct c_mesh_reduce_248 { S_house_kit_BuildingFeatureAnchor * * p_49; S_house_kit_BuildingFeatureAnchor * *o_49; };
-static void w_mesh_reduce_232(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_248 *c = c_;
+struct c_mesh_reduce_247 { S_house_kit_BuildingFeatureAnchor * * p_49; S_house_kit_BuildingFeatureAnchor * *o_49; };
+static void w_mesh_reduce_231(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_247 *c = c_;
 S_house_kit_BuildingFeatureAnchor * * p_49 = c->p_49; S_house_kit_BuildingFeatureAnchor * *o_49 = c->o_49;
 S_house_kit_BuildingFeatureAnchor * v1;
 for (int64_t i_49 = lo; i_49 < hi; i_49++) {
@@ -2393,9 +2393,9 @@ S_house_kit_BuildingFeatureAnchor * t_50 = f_copy_building_feature_anchor(v1);
 o_49[i_49] = t_50;
 }
 }
-struct c_mesh_reduce_249 { S_house_kit_BuildingGraphSolid * * p_51; S_house_kit_BuildingGraphSolid * *o_51; };
-static void w_mesh_reduce_233(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_249 *c = c_;
+struct c_mesh_reduce_248 { S_house_kit_BuildingGraphSolid * * p_51; S_house_kit_BuildingGraphSolid * *o_51; };
+static void w_mesh_reduce_232(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_248 *c = c_;
 S_house_kit_BuildingGraphSolid * * p_51 = c->p_51; S_house_kit_BuildingGraphSolid * *o_51 = c->o_51;
 S_house_kit_BuildingGraphSolid * v1;
 for (int64_t i_51 = lo; i_51 < hi; i_51++) {
@@ -2404,9 +2404,9 @@ S_house_kit_BuildingGraphSolid * t_52 = f_copy_building_graph_solid(v1);
 o_51[i_51] = t_52;
 }
 }
-struct c_mesh_reduce_250 { S_house_kit_BuildingGraphSocket * * p_53; S_house_kit_BuildingGraphSocket * *o_53; };
-static void w_mesh_reduce_234(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_250 *c = c_;
+struct c_mesh_reduce_249 { S_house_kit_BuildingGraphSocket * * p_53; S_house_kit_BuildingGraphSocket * *o_53; };
+static void w_mesh_reduce_233(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_249 *c = c_;
 S_house_kit_BuildingGraphSocket * * p_53 = c->p_53; S_house_kit_BuildingGraphSocket * *o_53 = c->o_53;
 S_house_kit_BuildingGraphSocket * v2;
 for (int64_t i_53 = lo; i_53 < hi; i_53++) {
@@ -2415,9 +2415,9 @@ S_house_kit_BuildingGraphSocket * t_54 = f_copy_building_graph_socket(v2);
 o_53[i_53] = t_54;
 }
 }
-struct c_mesh_reduce_251 { S_house_kit_BuildingGraphRoom * * p_55; S_house_kit_BuildingGraphRoom * *o_55; };
-static void w_mesh_reduce_235(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_251 *c = c_;
+struct c_mesh_reduce_250 { S_house_kit_BuildingGraphRoom * * p_55; S_house_kit_BuildingGraphRoom * *o_55; };
+static void w_mesh_reduce_234(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_250 *c = c_;
 S_house_kit_BuildingGraphRoom * * p_55 = c->p_55; S_house_kit_BuildingGraphRoom * *o_55 = c->o_55;
 S_house_kit_BuildingGraphRoom * v3;
 for (int64_t i_55 = lo; i_55 < hi; i_55++) {
@@ -2426,9 +2426,9 @@ S_house_kit_BuildingGraphRoom * t_56 = f_copy_building_graph_room(v3);
 o_55[i_55] = t_56;
 }
 }
-struct c_mesh_reduce_252 { S_house_kit_BuildingGraphConnection * * p_57; S_house_kit_BuildingGraphConnection * *o_57; };
-static void w_mesh_reduce_236(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_252 *c = c_;
+struct c_mesh_reduce_251 { S_house_kit_BuildingGraphConnection * * p_57; S_house_kit_BuildingGraphConnection * *o_57; };
+static void w_mesh_reduce_235(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_251 *c = c_;
 S_house_kit_BuildingGraphConnection * * p_57 = c->p_57; S_house_kit_BuildingGraphConnection * *o_57 = c->o_57;
 S_house_kit_BuildingGraphConnection * v4;
 for (int64_t i_57 = lo; i_57 < hi; i_57++) {
@@ -2437,9 +2437,9 @@ S_house_kit_BuildingGraphConnection * t_58 = f_copy_building_graph_connection(v4
 o_57[i_57] = t_58;
 }
 }
-struct c_mesh_reduce_253 { S_house_kit_BuildingExteriorAperture * * p_59; S_house_kit_BuildingExteriorAperture * *o_59; };
-static void w_mesh_reduce_237(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_253 *c = c_;
+struct c_mesh_reduce_252 { S_house_kit_BuildingExteriorAperture * * p_59; S_house_kit_BuildingExteriorAperture * *o_59; };
+static void w_mesh_reduce_236(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_252 *c = c_;
 S_house_kit_BuildingExteriorAperture * * p_59 = c->p_59; S_house_kit_BuildingExteriorAperture * *o_59 = c->o_59;
 S_house_kit_BuildingExteriorAperture * v5;
 for (int64_t i_59 = lo; i_59 < hi; i_59++) {
@@ -2448,9 +2448,9 @@ S_house_kit_BuildingExteriorAperture * t_60 = f_copy_building_exterior_aperture(
 o_59[i_59] = t_60;
 }
 }
-struct c_mesh_reduce_254 { S_house_kit_BuildingTerraceAccess * * p_61; S_house_kit_BuildingTerraceAccess * *o_61; };
-static void w_mesh_reduce_238(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_254 *c = c_;
+struct c_mesh_reduce_253 { S_house_kit_BuildingTerraceAccess * * p_61; S_house_kit_BuildingTerraceAccess * *o_61; };
+static void w_mesh_reduce_237(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_253 *c = c_;
 S_house_kit_BuildingTerraceAccess * * p_61 = c->p_61; S_house_kit_BuildingTerraceAccess * *o_61 = c->o_61;
 S_house_kit_BuildingTerraceAccess * v6;
 for (int64_t i_61 = lo; i_61 < hi; i_61++) {
@@ -2459,9 +2459,9 @@ S_house_kit_BuildingTerraceAccess * t_62 = f_copy_building_terrace_access(v6);
 o_61[i_61] = t_62;
 }
 }
-struct c_mesh_reduce_255 { S_house_kit_BuildingGraphBalcony * * p_63; S_house_kit_BuildingGraphBalcony * *o_63; };
-static void w_mesh_reduce_239(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_255 *c = c_;
+struct c_mesh_reduce_254 { S_house_kit_BuildingGraphBalcony * * p_63; S_house_kit_BuildingGraphBalcony * *o_63; };
+static void w_mesh_reduce_238(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_254 *c = c_;
 S_house_kit_BuildingGraphBalcony * * p_63 = c->p_63; S_house_kit_BuildingGraphBalcony * *o_63 = c->o_63;
 S_house_kit_BuildingGraphBalcony * v7;
 for (int64_t i_63 = lo; i_63 < hi; i_63++) {
@@ -2470,9 +2470,9 @@ S_house_kit_BuildingGraphBalcony * t_64 = f_copy_building_graph_balcony(v7);
 o_63[i_63] = t_64;
 }
 }
-struct c_mesh_reduce_256 { S_house_kit_BuildingGraphVisualPrism * * p_65; S_house_kit_BuildingGraphVisualPrism * *o_65; };
-static void w_mesh_reduce_240(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_256 *c = c_;
+struct c_mesh_reduce_255 { S_house_kit_BuildingGraphVisualPrism * * p_65; S_house_kit_BuildingGraphVisualPrism * *o_65; };
+static void w_mesh_reduce_239(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_255 *c = c_;
 S_house_kit_BuildingGraphVisualPrism * * p_65 = c->p_65; S_house_kit_BuildingGraphVisualPrism * *o_65 = c->o_65;
 S_house_kit_BuildingGraphVisualPrism * v8;
 for (int64_t i_65 = lo; i_65 < hi; i_65++) {
@@ -2481,9 +2481,9 @@ S_house_kit_BuildingGraphVisualPrism * t_66 = f_copy_building_graph_visual_prism
 o_65[i_65] = t_66;
 }
 }
-struct c_mesh_reduce_257 { S_house_kit_BuildingGraphRoomUse * * p_67; S_house_kit_BuildingGraphRoomUse * *o_67; };
-static void w_mesh_reduce_241(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_257 *c = c_;
+struct c_mesh_reduce_256 { S_house_kit_BuildingGraphRoomUse * * p_67; S_house_kit_BuildingGraphRoomUse * *o_67; };
+static void w_mesh_reduce_240(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_256 *c = c_;
 S_house_kit_BuildingGraphRoomUse * * p_67 = c->p_67; S_house_kit_BuildingGraphRoomUse * *o_67 = c->o_67;
 S_house_kit_BuildingGraphRoomUse * v9;
 for (int64_t i_67 = lo; i_67 < hi; i_67++) {
@@ -2492,9 +2492,9 @@ S_house_kit_BuildingGraphRoomUse * t_68 = f_copy_building_graph_room_use(v9);
 o_67[i_67] = t_68;
 }
 }
-struct c_mesh_reduce_258 { S_house_kit_BuildingGraphFurniture * * p_69; S_house_kit_BuildingGraphFurniture * *o_69; };
-static void w_mesh_reduce_242(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_258 *c = c_;
+struct c_mesh_reduce_257 { S_house_kit_BuildingGraphFurniture * * p_69; S_house_kit_BuildingGraphFurniture * *o_69; };
+static void w_mesh_reduce_241(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_257 *c = c_;
 S_house_kit_BuildingGraphFurniture * * p_69 = c->p_69; S_house_kit_BuildingGraphFurniture * *o_69 = c->o_69;
 S_house_kit_BuildingGraphFurniture * v10;
 for (int64_t i_69 = lo; i_69 < hi; i_69++) {
@@ -2503,9 +2503,9 @@ S_house_kit_BuildingGraphFurniture * t_70 = f_copy_building_graph_furniture(v10)
 o_69[i_69] = t_70;
 }
 }
-struct c_mesh_reduce_259 { S_house_kit_BuildingFurnitureSocket * * p_71; S_house_kit_BuildingFurnitureSocket * *o_71; };
-static void w_mesh_reduce_243(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_259 *c = c_;
+struct c_mesh_reduce_258 { S_house_kit_BuildingFurnitureSocket * * p_71; S_house_kit_BuildingFurnitureSocket * *o_71; };
+static void w_mesh_reduce_242(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_258 *c = c_;
 S_house_kit_BuildingFurnitureSocket * * p_71 = c->p_71; S_house_kit_BuildingFurnitureSocket * *o_71 = c->o_71;
 S_house_kit_BuildingFurnitureSocket * v11;
 for (int64_t i_71 = lo; i_71 < hi; i_71++) {
@@ -2514,9 +2514,9 @@ S_house_kit_BuildingFurnitureSocket * t_72 = f_copy_building_furniture_socket(v1
 o_71[i_71] = t_72;
 }
 }
-struct c_mesh_reduce_260 { S_house_kit_BuildingGraphInteriorLight * * p_73; S_house_kit_BuildingGraphInteriorLight * *o_73; };
-static void w_mesh_reduce_244(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_260 *c = c_;
+struct c_mesh_reduce_259 { S_house_kit_BuildingGraphInteriorLight * * p_73; S_house_kit_BuildingGraphInteriorLight * *o_73; };
+static void w_mesh_reduce_243(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_259 *c = c_;
 S_house_kit_BuildingGraphInteriorLight * * p_73 = c->p_73; S_house_kit_BuildingGraphInteriorLight * *o_73 = c->o_73;
 S_house_kit_BuildingGraphInteriorLight * v12;
 for (int64_t i_73 = lo; i_73 < hi; i_73++) {
@@ -2525,9 +2525,9 @@ S_house_kit_BuildingGraphInteriorLight * t_74 = f_copy_building_graph_interior_l
 o_73[i_73] = t_74;
 }
 }
-struct c_mesh_reduce_261 { S_house_kit_BuildingGraphDecor * * p_75; S_house_kit_BuildingGraphDecor * *o_75; };
-static void w_mesh_reduce_245(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_261 *c = c_;
+struct c_mesh_reduce_260 { S_house_kit_BuildingGraphDecor * * p_75; S_house_kit_BuildingGraphDecor * *o_75; };
+static void w_mesh_reduce_244(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_260 *c = c_;
 S_house_kit_BuildingGraphDecor * * p_75 = c->p_75; S_house_kit_BuildingGraphDecor * *o_75 = c->o_75;
 S_house_kit_BuildingGraphDecor * v13;
 for (int64_t i_75 = lo; i_75 < hi; i_75++) {
@@ -2536,9 +2536,9 @@ S_house_kit_BuildingGraphDecor * t_76 = f_copy_building_graph_decor(v13);
 o_75[i_75] = t_76;
 }
 }
-struct c_mesh_reduce_262 { S_house_kit_BuildingRemovedDamage * * p_77; S_house_kit_BuildingRemovedDamage * *o_77; };
-static void w_mesh_reduce_246(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_262 *c = c_;
+struct c_mesh_reduce_261 { S_house_kit_BuildingRemovedDamage * * p_77; S_house_kit_BuildingRemovedDamage * *o_77; };
+static void w_mesh_reduce_245(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_261 *c = c_;
 S_house_kit_BuildingRemovedDamage * * p_77 = c->p_77; S_house_kit_BuildingRemovedDamage * *o_77 = c->o_77;
 S_house_kit_BuildingRemovedDamage * v14;
 for (int64_t i_77 = lo; i_77 < hi; i_77++) {
@@ -2547,9 +2547,9 @@ S_house_kit_BuildingRemovedDamage * t_78 = f_copy_building_removed_damage(v14);
 o_77[i_77] = t_78;
 }
 }
-struct c_mesh_reduce_263 { S_house_kit_BuildingStairMetrics * * p_79; S_house_kit_BuildingStairMetrics * *o_79; };
-static void w_mesh_reduce_247(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_263 *c = c_;
+struct c_mesh_reduce_262 { S_house_kit_BuildingStairMetrics * * p_79; S_house_kit_BuildingStairMetrics * *o_79; };
+static void w_mesh_reduce_246(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_262 *c = c_;
 S_house_kit_BuildingStairMetrics * * p_79 = c->p_79; S_house_kit_BuildingStairMetrics * *o_79 = c->o_79;
 S_house_kit_BuildingStairMetrics * v15;
 for (int64_t i_79 = lo; i_79 < hi; i_79++) {
@@ -2558,9 +2558,9 @@ S_house_kit_BuildingStairMetrics * t_80 = f_copy_building_stair_metrics(v15);
 o_79[i_79] = t_80;
 }
 }
-struct c_mesh_reduce_264 { S_house_kit_BuildingExteriorAccess * * p_81; S_house_kit_BuildingExteriorAccess * *o_81; };
-static void w_mesh_reduce_248(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_264 *c = c_;
+struct c_mesh_reduce_263 { S_house_kit_BuildingExteriorAccess * * p_81; S_house_kit_BuildingExteriorAccess * *o_81; };
+static void w_mesh_reduce_247(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_263 *c = c_;
 S_house_kit_BuildingExteriorAccess * * p_81 = c->p_81; S_house_kit_BuildingExteriorAccess * *o_81 = c->o_81;
 S_house_kit_BuildingExteriorAccess * v16;
 for (int64_t i_81 = lo; i_81 < hi; i_81++) {
@@ -2569,9 +2569,9 @@ S_house_kit_BuildingExteriorAccess * t_82 = f_copy_building_exterior_access(v16)
 o_81[i_81] = t_82;
 }
 }
-struct c_mesh_reduce_265 { S_house_kit_StyledBuildingLight * * p_83; S_house_kit_StyledBuildingLight * *o_83; };
-static void w_mesh_reduce_249(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_265 *c = c_;
+struct c_mesh_reduce_264 { S_house_kit_StyledBuildingLight * * p_83; S_house_kit_StyledBuildingLight * *o_83; };
+static void w_mesh_reduce_248(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_264 *c = c_;
 S_house_kit_StyledBuildingLight * * p_83 = c->p_83; S_house_kit_StyledBuildingLight * *o_83 = c->o_83;
 S_house_kit_StyledBuildingLight * v1;
 for (int64_t i_83 = lo; i_83 < hi; i_83++) {
@@ -2580,9 +2580,9 @@ S_house_kit_StyledBuildingLight * t_84 = f_copy_styled_building_light(v1);
 o_83[i_83] = t_84;
 }
 }
-struct c_mesh_reduce_266 { S_house_kit_BuildingRoomVisualRange * * p_85; S_house_kit_BuildingRoomVisualRange * *o_85; };
-static void w_mesh_reduce_250(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_266 *c = c_;
+struct c_mesh_reduce_265 { S_house_kit_BuildingRoomVisualRange * * p_85; S_house_kit_BuildingRoomVisualRange * *o_85; };
+static void w_mesh_reduce_249(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_265 *c = c_;
 S_house_kit_BuildingRoomVisualRange * * p_85 = c->p_85; S_house_kit_BuildingRoomVisualRange * *o_85 = c->o_85;
 S_house_kit_BuildingRoomVisualRange * v2;
 for (int64_t i_85 = lo; i_85 < hi; i_85++) {
@@ -2591,9 +2591,9 @@ S_house_kit_BuildingRoomVisualRange * t_86 = f_copy_building_room_visual_range(v
 o_85[i_85] = t_86;
 }
 }
-struct c_mesh_reduce_267 { S_house_kit_StyledBuildingLod * * p_87; S_house_kit_StyledBuildingLod * *o_87; };
-static void w_mesh_reduce_251(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_267 *c = c_;
+struct c_mesh_reduce_266 { S_house_kit_StyledBuildingLod * * p_87; S_house_kit_StyledBuildingLod * *o_87; };
+static void w_mesh_reduce_250(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_266 *c = c_;
 S_house_kit_StyledBuildingLod * * p_87 = c->p_87; S_house_kit_StyledBuildingLod * *o_87 = c->o_87;
 S_house_kit_StyledBuildingLod * v3;
 for (int64_t i_87 = lo; i_87 < hi; i_87++) {
@@ -2602,9 +2602,9 @@ S_house_kit_StyledBuildingLod * t_88 = f_copy_styled_building_lod(v3);
 o_87[i_87] = t_88;
 }
 }
-struct c_mesh_reduce_268 { S_house_kit_StyleMaterial * * p_89; S_house_kit_StyleMaterial * *o_89; };
-static void w_mesh_reduce_252(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_268 *c = c_;
+struct c_mesh_reduce_267 { S_house_kit_StyleMaterial * * p_89; S_house_kit_StyleMaterial * *o_89; };
+static void w_mesh_reduce_251(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_267 *c = c_;
 S_house_kit_StyleMaterial * * p_89 = c->p_89; S_house_kit_StyleMaterial * *o_89 = c->o_89;
 S_house_kit_StyleMaterial * v1;
 for (int64_t i_89 = lo; i_89 < hi; i_89++) {
@@ -2613,9 +2613,9 @@ S_house_kit_StyleMaterial * t_90 = f_copy_style_material(v1);
 o_89[i_89] = t_90;
 }
 }
-struct c_mesh_reduce_269 { tn_arr * * p_91; S_game_data_Node * *o_91; };
-static void w_mesh_reduce_253(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_269 *c = c_;
+struct c_mesh_reduce_268 { tn_arr * * p_91; S_game_data_Node * *o_91; };
+static void w_mesh_reduce_252(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_268 *c = c_;
 tn_arr * * p_91 = c->p_91; S_game_data_Node * *o_91 = c->o_91;
 tn_arr * v1;
 for (int64_t i_91 = lo; i_91 < hi; i_91++) {
@@ -2624,9 +2624,9 @@ S_game_data_Node * t_92 = f_words_answer(v1);
 o_91[i_91] = t_92;
 }
 }
-struct c_mesh_reduce_270 { S_house_kit_BuildingRoofSection * p_93; S_game_data_Node * *o_93; };
-static void w_mesh_reduce_254(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_270 *c = c_;
+struct c_mesh_reduce_269 { S_house_kit_BuildingRoofSection * p_93; S_game_data_Node * *o_93; };
+static void w_mesh_reduce_253(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_269 *c = c_;
 S_house_kit_BuildingRoofSection * p_93 = c->p_93; S_game_data_Node * *o_93 = c->o_93;
 S_house_kit_BuildingRoofSection v9;
 for (int64_t i_93 = lo; i_93 < hi; i_93++) {
@@ -2680,9 +2680,9 @@ S_game_data_Node * t_117 = f_object_answer(t_101, t_116);
 o_93[i_93] = t_117;
 }
 }
-struct c_mesh_reduce_271 { S_vec2 * p_118; S_game_data_Node * *o_118; };
-static void w_mesh_reduce_255(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_271 *c = c_;
+struct c_mesh_reduce_270 { S_vec2 * p_118; S_game_data_Node * *o_118; };
+static void w_mesh_reduce_254(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_270 *c = c_;
 S_vec2 * p_118 = c->p_118; S_game_data_Node * *o_118 = c->o_118;
 S_vec2 v10;
 for (int64_t i_118 = lo; i_118 < hi; i_118++) {
@@ -2702,9 +2702,9 @@ S_game_data_Node * t_124 = f_list_answer(t_123);
 o_118[i_118] = t_124;
 }
 }
-struct c_mesh_reduce_272 { S_house_kit_BuildingGraphTerrace * p_125; S_game_data_Node * *o_125; };
-static void w_mesh_reduce_256(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_272 *c = c_;
+struct c_mesh_reduce_271 { S_house_kit_BuildingGraphTerrace * p_125; S_game_data_Node * *o_125; };
+static void w_mesh_reduce_255(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_271 *c = c_;
 S_house_kit_BuildingGraphTerrace * p_125 = c->p_125; S_game_data_Node * *o_125 = c->o_125;
 S_house_kit_BuildingGraphTerrace v11;
 for (int64_t i_125 = lo; i_125 < hi; i_125++) {
@@ -2743,9 +2743,9 @@ S_game_data_Node * t_140 = f_object_answer(t_130, t_139);
 o_125[i_125] = t_140;
 }
 }
-struct c_mesh_reduce_273 { S_house_kit_BuildingTerraceAccess * * p_141; S_game_data_Node * *o_141; };
-static void w_mesh_reduce_257(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_273 *c = c_;
+struct c_mesh_reduce_272 { S_house_kit_BuildingTerraceAccess * * p_141; S_game_data_Node * *o_141; };
+static void w_mesh_reduce_256(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_272 *c = c_;
 S_house_kit_BuildingTerraceAccess * * p_141 = c->p_141; S_game_data_Node * *o_141 = c->o_141;
 S_house_kit_BuildingTerraceAccess * v12;
 for (int64_t i_141 = lo; i_141 < hi; i_141++) {
@@ -2789,9 +2789,9 @@ S_game_data_Node * t_159 = f_object_answer(t_147, t_158);
 o_141[i_141] = t_159;
 }
 }
-struct c_mesh_reduce_274 { S_house_kit_BuildingGraphBalcony * * p_160; S_game_data_Node * *o_160; };
-static void w_mesh_reduce_258(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_274 *c = c_;
+struct c_mesh_reduce_273 { S_house_kit_BuildingGraphBalcony * * p_160; S_game_data_Node * *o_160; };
+static void w_mesh_reduce_257(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_273 *c = c_;
 S_house_kit_BuildingGraphBalcony * * p_160 = c->p_160; S_game_data_Node * *o_160 = c->o_160;
 S_house_kit_BuildingGraphBalcony * v13;
 for (int64_t i_160 = lo; i_160 < hi; i_160++) {
@@ -2861,9 +2861,9 @@ S_game_data_Node * t_194 = f_object_answer(t_171, t_193);
 o_160[i_160] = t_194;
 }
 }
-struct c_mesh_reduce_275 { S_house_kit_BuildingGraphRoomUse * * p_195; S_game_data_Node * *o_195; };
-static void w_mesh_reduce_259(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_275 *c = c_;
+struct c_mesh_reduce_274 { S_house_kit_BuildingGraphRoomUse * * p_195; S_game_data_Node * *o_195; };
+static void w_mesh_reduce_258(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_274 *c = c_;
 S_house_kit_BuildingGraphRoomUse * * p_195 = c->p_195; S_game_data_Node * *o_195 = c->o_195;
 S_house_kit_BuildingGraphRoomUse * v14;
 for (int64_t i_195 = lo; i_195 < hi; i_195++) {
@@ -2893,9 +2893,9 @@ S_game_data_Node * t_205 = f_object_answer(t_198, t_204);
 o_195[i_195] = t_205;
 }
 }
-struct c_mesh_reduce_276 { S_house_kit_BuildingGraphFurniture * * p_206; S_game_data_Node * *o_206; };
-static void w_mesh_reduce_260(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_276 *c = c_;
+struct c_mesh_reduce_275 { S_house_kit_BuildingGraphFurniture * * p_206; S_game_data_Node * *o_206; };
+static void w_mesh_reduce_259(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_275 *c = c_;
 S_house_kit_BuildingGraphFurniture * * p_206 = c->p_206; S_game_data_Node * *o_206 = c->o_206;
 S_house_kit_BuildingGraphFurniture * v15;
 for (int64_t i_206 = lo; i_206 < hi; i_206++) {
@@ -2965,9 +2965,9 @@ S_game_data_Node * t_240 = f_object_answer(t_217, t_239);
 o_206[i_206] = t_240;
 }
 }
-struct c_mesh_reduce_277 { S_house_kit_BuildingRemovedDamage * * p_241; S_game_data_Node * *o_241; S_house_kit_FunctionalBuildingRecipe * v6; };
-static void w_mesh_reduce_261(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_277 *c = c_;
+struct c_mesh_reduce_276 { S_house_kit_BuildingRemovedDamage * * p_241; S_game_data_Node * *o_241; S_house_kit_FunctionalBuildingRecipe * v6; };
+static void w_mesh_reduce_260(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_276 *c = c_;
 S_house_kit_BuildingRemovedDamage * * p_241 = c->p_241; S_game_data_Node * *o_241 = c->o_241;
 S_house_kit_FunctionalBuildingRecipe * v6 = c->v6;
 S_house_kit_BuildingRemovedDamage * v16;
@@ -3014,9 +3014,9 @@ S_game_data_Node * t_262 = f_object_answer(t_246, t_261);
 o_241[i_241] = t_262;
 }
 }
-struct c_mesh_reduce_278 { S_house_kit_BuildingFurnitureSocket * * p_263; S_game_data_Node * *o_263; };
-static void w_mesh_reduce_262(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_278 *c = c_;
+struct c_mesh_reduce_277 { S_house_kit_BuildingFurnitureSocket * * p_263; S_game_data_Node * *o_263; };
+static void w_mesh_reduce_261(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_277 *c = c_;
 S_house_kit_BuildingFurnitureSocket * * p_263 = c->p_263; S_game_data_Node * *o_263 = c->o_263;
 S_house_kit_BuildingFurnitureSocket * v17;
 for (int64_t i_263 = lo; i_263 < hi; i_263++) {
@@ -3076,9 +3076,9 @@ S_game_data_Node * t_291 = f_object_answer(t_272, t_290);
 o_263[i_263] = t_291;
 }
 }
-struct c_mesh_reduce_279 { S_house_kit_BuildingGraphInteriorLight * * p_292; S_game_data_Node * *o_292; };
-static void w_mesh_reduce_263(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_279 *c = c_;
+struct c_mesh_reduce_278 { S_house_kit_BuildingGraphInteriorLight * * p_292; S_game_data_Node * *o_292; };
+static void w_mesh_reduce_262(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_278 *c = c_;
 S_house_kit_BuildingGraphInteriorLight * * p_292 = c->p_292; S_game_data_Node * *o_292 = c->o_292;
 S_house_kit_BuildingGraphInteriorLight * v18;
 for (int64_t i_292 = lo; i_292 < hi; i_292++) {
@@ -3137,9 +3137,9 @@ S_game_data_Node * t_319 = f_object_answer(t_301, t_318);
 o_292[i_292] = t_319;
 }
 }
-struct c_mesh_reduce_280 { S_house_kit_BuildingGraphDecor * * p_320; S_game_data_Node * *o_320; };
-static void w_mesh_reduce_264(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_280 *c = c_;
+struct c_mesh_reduce_279 { S_house_kit_BuildingGraphDecor * * p_320; S_game_data_Node * *o_320; };
+static void w_mesh_reduce_263(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_279 *c = c_;
 S_house_kit_BuildingGraphDecor * * p_320 = c->p_320; S_game_data_Node * *o_320 = c->o_320;
 S_house_kit_BuildingGraphDecor * v19;
 for (int64_t i_320 = lo; i_320 < hi; i_320++) {
@@ -3185,9 +3185,9 @@ S_game_data_Node * t_340 = f_object_answer(t_326, t_339);
 o_320[i_320] = t_340;
 }
 }
-struct c_mesh_reduce_281 { S_house_kit_BuildingDamageZone * p_341; S_game_data_Node * *o_341; };
-static void w_mesh_reduce_265(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_281 *c = c_;
+struct c_mesh_reduce_280 { S_house_kit_BuildingDamageZone * p_341; S_game_data_Node * *o_341; };
+static void w_mesh_reduce_264(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_280 *c = c_;
 S_house_kit_BuildingDamageZone * p_341 = c->p_341; S_game_data_Node * *o_341 = c->o_341;
 S_house_kit_BuildingDamageZone v10;
 for (int64_t i_341 = lo; i_341 < hi; i_341++) {
@@ -3222,9 +3222,9 @@ S_game_data_Node * t_354 = f_object_answer(t_345, t_353);
 o_341[i_341] = t_354;
 }
 }
-struct c_mesh_reduce_282 { S_scene_manifest__Need * * p_355; tn_str * *o_355; };
-static void w_mesh_reduce_266(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_282 *c = c_;
+struct c_mesh_reduce_281 { S_scene_manifest__Need * * p_355; tn_str * *o_355; };
+static void w_mesh_reduce_265(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_281 *c = c_;
 S_scene_manifest__Need * * p_355 = c->p_355; tn_str * *o_355 = c->o_355;
 S_scene_manifest__Need * v6;
 for (int64_t i_355 = lo; i_355 < hi; i_355++) {
@@ -3233,9 +3233,9 @@ tn_str * t_356 = v6->f0;
 o_355[i_355] = t_356;
 }
 }
-struct c_mesh_reduce_283 { S_scene_manifest__Thing * p_357; int64_t *o_357; };
-static void w_mesh_reduce_267(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_283 *c = c_;
+struct c_mesh_reduce_282 { S_scene_manifest__Thing * p_357; int64_t *o_357; };
+static void w_mesh_reduce_266(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_282 *c = c_;
 S_scene_manifest__Thing * p_357 = c->p_357; int64_t *o_357 = c->o_357;
 S_scene_manifest__Thing v15;
 for (int64_t i_357 = lo; i_357 < hi; i_357++) {
@@ -3244,74 +3244,74 @@ int64_t t_358 = v15.f0;
 o_357[i_357] = t_358;
 }
 }
-struct c_mesh_reduce_1131 { tn_str * * p_282; S_game_data_Node * *o_282; };
-static void w_mesh_reduce_1011(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1131 *c = c_;
-tn_str * * p_282 = c->p_282; S_game_data_Node * *o_282 = c->o_282;
+struct c_mesh_reduce_1135 { tn_str * * p_313; S_game_data_Node * *o_313; };
+static void w_mesh_reduce_1015(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1135 *c = c_;
+tn_str * * p_313 = c->p_313; S_game_data_Node * *o_313 = c->o_313;
 tn_str * v1;
-for (int64_t i_282 = lo; i_282 < hi; i_282++) {
-v1 = p_282[i_282];
-S_game_data_Node * t_283 = f_text_of_game_data(v1);
-o_282[i_282] = t_283;
+for (int64_t i_313 = lo; i_313 < hi; i_313++) {
+v1 = p_313[i_313];
+S_game_data_Node * t_314 = f_text_of_game_data(v1);
+o_313[i_313] = t_314;
 }
 }
-struct c_mesh_reduce_1132 { S_house_kit_StyleMaterial * * p_284; S_house_kit_StyleMaterial * *o_284; };
-static void w_mesh_reduce_1012(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1132 *c = c_;
-S_house_kit_StyleMaterial * * p_284 = c->p_284; S_house_kit_StyleMaterial * *o_284 = c->o_284;
+struct c_mesh_reduce_1136 { S_house_kit_StyleMaterial * * p_315; S_house_kit_StyleMaterial * *o_315; };
+static void w_mesh_reduce_1016(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1136 *c = c_;
+S_house_kit_StyleMaterial * * p_315 = c->p_315; S_house_kit_StyleMaterial * *o_315 = c->o_315;
 S_house_kit_StyleMaterial * v20;
-for (int64_t i_284 = lo; i_284 < hi; i_284++) {
-v20 = p_284[i_284];
-S_house_kit_StyleMaterial * t_285 = f_copy_style_material(v20);
-o_284[i_284] = t_285;
+for (int64_t i_315 = lo; i_315 < hi; i_315++) {
+v20 = p_315[i_315];
+S_house_kit_StyleMaterial * t_316 = f_copy_style_material(v20);
+o_315[i_315] = t_316;
 }
 }
-struct c_mesh_reduce_1133 { S_vec2 * p_286; float *o_286; };
-static void w_mesh_reduce_1013(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1133 *c = c_;
-S_vec2 * p_286 = c->p_286; float *o_286 = c->o_286;
+struct c_mesh_reduce_1137 { S_vec2 * p_317; float *o_317; };
+static void w_mesh_reduce_1017(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1137 *c = c_;
+S_vec2 * p_317 = c->p_317; float *o_317 = c->o_317;
 S_vec2 v9;
-for (int64_t i_286 = lo; i_286 < hi; i_286++) {
-v9 = p_286[i_286];
-float t_287 = v9.f1;
-o_286[i_286] = t_287;
+for (int64_t i_317 = lo; i_317 < hi; i_317++) {
+v9 = p_317[i_317];
+float t_318 = v9.f1;
+o_317[i_317] = t_318;
 }
 }
-struct c_mesh_reduce_1134 { S_vec2 * p_288; float *o_288; };
-static void w_mesh_reduce_1014(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1134 *c = c_;
-S_vec2 * p_288 = c->p_288; float *o_288 = c->o_288;
+struct c_mesh_reduce_1138 { S_vec2 * p_319; float *o_319; };
+static void w_mesh_reduce_1018(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1138 *c = c_;
+S_vec2 * p_319 = c->p_319; float *o_319 = c->o_319;
 S_vec2 v10;
-for (int64_t i_288 = lo; i_288 < hi; i_288++) {
-v10 = p_288[i_288];
-float t_289 = v10.f0;
-o_288[i_288] = t_289;
+for (int64_t i_319 = lo; i_319 < hi; i_319++) {
+v10 = p_319[i_319];
+float t_320 = v10.f0;
+o_319[i_319] = t_320;
 }
 }
-typedef struct { int64_t none; } c_mesh_reduce_1135;
-static inline uint8_t l_mesh_reduce_121(c_mesh_reduce_1135 *c, S_house_kit_Hole * v68, S_house_kit_Hole * v69) {
+typedef struct { int64_t none; } c_mesh_reduce_1139;
+static inline uint8_t l_mesh_reduce_121(c_mesh_reduce_1139 *c, S_house_kit_Hole * v68, S_house_kit_Hole * v69) {
 uint8_t t_1 = f__by_start(v68, v69);
 uint8_t r = t_1;
 return r;
 }
-TN_SORT_BY(s_mesh_reduce_121, S_house_kit_Hole *, c_mesh_reduce_1135, l_mesh_reduce_121)
-typedef struct { int64_t none; } c_mesh_reduce_1136;
-static inline uint8_t l_mesh_reduce_122(c_mesh_reduce_1136 *c, S_house_kit_Hole * v78, S_house_kit_Hole * v79) {
+TN_SORT_BY(s_mesh_reduce_121, S_house_kit_Hole *, c_mesh_reduce_1139, l_mesh_reduce_121)
+typedef struct { int64_t none; } c_mesh_reduce_1140;
+static inline uint8_t l_mesh_reduce_122(c_mesh_reduce_1140 *c, S_house_kit_Hole * v78, S_house_kit_Hole * v79) {
 uint8_t t_1 = f__by_start(v78, v79);
 uint8_t r = t_1;
 return r;
 }
-TN_SORT_BY(s_mesh_reduce_122, S_house_kit_Hole *, c_mesh_reduce_1136, l_mesh_reduce_122)
-typedef struct { int64_t none; } c_mesh_reduce_1137;
-static inline uint8_t l_mesh_reduce_123(c_mesh_reduce_1137 *c, S_house_kit_Hole * v84, S_house_kit_Hole * v85) {
+TN_SORT_BY(s_mesh_reduce_122, S_house_kit_Hole *, c_mesh_reduce_1140, l_mesh_reduce_122)
+typedef struct { int64_t none; } c_mesh_reduce_1141;
+static inline uint8_t l_mesh_reduce_123(c_mesh_reduce_1141 *c, S_house_kit_Hole * v84, S_house_kit_Hole * v85) {
 uint8_t t_1 = f__by_start(v84, v85);
 uint8_t r = t_1;
 return r;
 }
-TN_SORT_BY(s_mesh_reduce_123, S_house_kit_Hole *, c_mesh_reduce_1137, l_mesh_reduce_123)
-struct c_mesh_reduce_1138 { S_house_kit_BuildingGraphBalcony * * p_2; tn_u8 *o_2; S_house_kit_BuildingGraphSocket * v158; int32_t v166; int32_t v167; };
-static void w_mesh_reduce_1015(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1138 *c = c_;
+TN_SORT_BY(s_mesh_reduce_123, S_house_kit_Hole *, c_mesh_reduce_1141, l_mesh_reduce_123)
+struct c_mesh_reduce_1142 { S_house_kit_BuildingGraphBalcony * * p_2; tn_u8 *o_2; S_house_kit_BuildingGraphSocket * v158; int32_t v166; int32_t v167; };
+static void w_mesh_reduce_1019(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1142 *c = c_;
 S_house_kit_BuildingGraphBalcony * * p_2 = c->p_2; tn_u8 *o_2 = c->o_2;
 S_house_kit_BuildingGraphSocket * v158 = c->v158;
 int32_t v166 = c->v166;
@@ -3334,9 +3334,9 @@ t_7 = (t_8 == v167);
 if (t_7) { *acc = 1; return; }
 }
 }
-struct c_mesh_reduce_1139 { S_house_kit_BuildingGraphConnection * * p_9; tn_u8 *o_9; S_house_kit_BuildingGraphRoom * v5; };
-static void w_mesh_reduce_1016(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1139 *c = c_;
+struct c_mesh_reduce_1143 { S_house_kit_BuildingGraphConnection * * p_9; tn_u8 *o_9; S_house_kit_BuildingGraphRoom * v5; };
+static void w_mesh_reduce_1020(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1143 *c = c_;
 S_house_kit_BuildingGraphConnection * * p_9 = c->p_9; tn_u8 *o_9 = c->o_9;
 S_house_kit_BuildingGraphRoom * v5 = c->v5;
 S_house_kit_BuildingGraphConnection * v7;
@@ -3358,9 +3358,9 @@ t_11 = t_14;
 if (t_11) { *acc = 1; return; }
 }
 }
-struct c_mesh_reduce_1140 { S_house_kit_BuildingExteriorAperture * * p_17; tn_u8 *o_17; S_house_kit_BuildingGraphRoom * v5; };
-static void w_mesh_reduce_1017(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1140 *c = c_;
+struct c_mesh_reduce_1144 { S_house_kit_BuildingExteriorAperture * * p_17; tn_u8 *o_17; S_house_kit_BuildingGraphRoom * v5; };
+static void w_mesh_reduce_1021(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1144 *c = c_;
 S_house_kit_BuildingExteriorAperture * * p_17 = c->p_17; tn_u8 *o_17 = c->o_17;
 S_house_kit_BuildingGraphRoom * v5 = c->v5;
 S_house_kit_BuildingExteriorAperture * v9;
@@ -3371,9 +3371,9 @@ tn_str * t_19 = v5->f0;
 if (((uint8_t)tn_streq(t_18, t_19))) { *acc = 1; return; }
 }
 }
-struct c_mesh_reduce_1141 { S_house_kit_BuildingTerraceAccess * * p_20; tn_u8 *o_20; S_house_kit_BuildingGraphRoom * v5; };
-static void w_mesh_reduce_1018(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1141 *c = c_;
+struct c_mesh_reduce_1145 { S_house_kit_BuildingTerraceAccess * * p_20; tn_u8 *o_20; S_house_kit_BuildingGraphRoom * v5; };
+static void w_mesh_reduce_1022(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1145 *c = c_;
 S_house_kit_BuildingTerraceAccess * * p_20 = c->p_20; tn_u8 *o_20 = c->o_20;
 S_house_kit_BuildingGraphRoom * v5 = c->v5;
 S_house_kit_BuildingTerraceAccess * v11;
@@ -3384,9 +3384,9 @@ tn_str * t_22 = v5->f0;
 if (((uint8_t)tn_streq(t_21, t_22))) { *acc = 1; return; }
 }
 }
-struct c_mesh_reduce_1142 { S_house_kit_BuildingGraphSolid * * p_23; tn_u8 *o_23; S_house_kit_BuildingGraphSolid * v31; };
-static void w_mesh_reduce_1019(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1142 *c = c_;
+struct c_mesh_reduce_1146 { S_house_kit_BuildingGraphSolid * * p_23; tn_u8 *o_23; S_house_kit_BuildingGraphSolid * v31; };
+static void w_mesh_reduce_1023(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1146 *c = c_;
 S_house_kit_BuildingGraphSolid * * p_23 = c->p_23; tn_u8 *o_23 = c->o_23;
 S_house_kit_BuildingGraphSolid * v31 = c->v31;
 S_house_kit_BuildingGraphSolid * v32;
@@ -3427,8 +3427,8 @@ t_38 = ((uint8_t)tn_lt_f32((t_40 + (0.001f)), t_39));
 if (t_38) { *acc = 1; return; }
 }
 }
-typedef struct { int64_t none; float v9; float v10; } c_mesh_reduce_1143;
-static inline uint8_t l_mesh_reduce_124(c_mesh_reduce_1143 *c, S_vec2 v12, S_vec2 v13) {
+typedef struct { int64_t none; float v9; float v10; } c_mesh_reduce_1147;
+static inline uint8_t l_mesh_reduce_124(c_mesh_reduce_1147 *c, S_vec2 v12, S_vec2 v13) {
 float v9 = c->v9;
 float v10 = c->v10;
 float t_1 = v12.f0;
@@ -3446,10 +3446,10 @@ float t_12 = fabsf(t_11);
 uint8_t r = ((uint8_t)tn_lt_f32((t_3 + t_6), (t_9 + t_12)));
 return r;
 }
-TN_SORT_BY(s_mesh_reduce_124, S_vec2, c_mesh_reduce_1143, l_mesh_reduce_124)
-struct c_mesh_reduce_1144 { S_house_kit_BuildingFurnitureSocket * * p_13; tn_u8 *o_13; S_house_kit_BuildingGraphFurniture * v4; float v16; float v1; float v17; };
-static void w_mesh_reduce_1020(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1144 *c = c_;
+TN_SORT_BY(s_mesh_reduce_124, S_vec2, c_mesh_reduce_1147, l_mesh_reduce_124)
+struct c_mesh_reduce_1148 { S_house_kit_BuildingFurnitureSocket * * p_13; tn_u8 *o_13; S_house_kit_BuildingGraphFurniture * v4; float v16; float v1; float v17; };
+static void w_mesh_reduce_1024(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1148 *c = c_;
 S_house_kit_BuildingFurnitureSocket * * p_13 = c->p_13; tn_u8 *o_13 = c->o_13;
 S_house_kit_BuildingGraphFurniture * v4 = c->v4;
 float v16 = c->v16;
@@ -3477,9 +3477,9 @@ t_20 = ((uint8_t)tn_lt_f32(t_23, ((2.0f) * v1)));
 if (t_20) { *acc = 1; return; }
 }
 }
-struct c_mesh_reduce_1145 { S_house_kit_BuildingGraphConnection * * p_24; tn_u8 *o_24; S_house_kit_BuildingGraphRoom * v2; };
-static void w_mesh_reduce_1021(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1145 *c = c_;
+struct c_mesh_reduce_1149 { S_house_kit_BuildingGraphConnection * * p_24; tn_u8 *o_24; S_house_kit_BuildingGraphRoom * v2; };
+static void w_mesh_reduce_1025(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1149 *c = c_;
 S_house_kit_BuildingGraphConnection * * p_24 = c->p_24; tn_u8 *o_24 = c->o_24;
 S_house_kit_BuildingGraphRoom * v2 = c->v2;
 S_house_kit_BuildingGraphConnection * v4;
@@ -3501,9 +3501,9 @@ t_26 = t_29;
 if (t_26) { *acc = 1; return; }
 }
 }
-struct c_mesh_reduce_1146 { S_house_kit_BuildingGraphSolid * * p_32; tn_u8 *o_32; float v16; float v14; float v15; };
-static void w_mesh_reduce_1022(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1146 *c = c_;
+struct c_mesh_reduce_1150 { S_house_kit_BuildingGraphSolid * * p_32; tn_u8 *o_32; float v16; float v14; float v15; };
+static void w_mesh_reduce_1026(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1150 *c = c_;
 S_house_kit_BuildingGraphSolid * * p_32 = c->p_32; tn_u8 *o_32 = c->o_32;
 float v16 = c->v16;
 float v14 = c->v14;
@@ -3547,9 +3547,9 @@ t_46 = ((v15 + (0.22f)) <= t_47);
 if (t_46) { *acc = 1; return; }
 }
 }
-struct c_mesh_reduce_1147 { S_house_kit_BuildingGraphSolid * * p_48; tn_u8 *o_48; float v16; float v14; float v15; };
-static void w_mesh_reduce_1023(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1147 *c = c_;
+struct c_mesh_reduce_1151 { S_house_kit_BuildingGraphSolid * * p_48; tn_u8 *o_48; float v16; float v14; float v15; };
+static void w_mesh_reduce_1027(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1151 *c = c_;
 S_house_kit_BuildingGraphSolid * * p_48 = c->p_48; tn_u8 *o_48 = c->o_48;
 float v16 = c->v16;
 float v14 = c->v14;
@@ -6275,8 +6275,8 @@ int64_t n_37 = x_37->len;
 S_building_stream__Seen *p_37 = x_37->p;
 tn_arr *t_37 = tn_arr_new(n_37, 8, 122490454083);
 uint64_t *o_37 = t_37->p;
-struct c_mesh_reduce_243 c_mesh_reduce_243 = { p_37, o_37 };
-if (tn_par(w_mesh_reduce_227, &c_mesh_reduce_243, sizeof c_mesh_reduce_243, n_37, 6, 0)) {
+struct c_mesh_reduce_242 c_mesh_reduce_242 = { p_37, o_37 };
+if (tn_par(w_mesh_reduce_226, &c_mesh_reduce_242, sizeof c_mesh_reduce_242, n_37, 6, 0)) {
 } else {
 for (int64_t i_37 = 0; i_37 < n_37; i_37++) {
 v18 = p_37[i_37];
@@ -6290,8 +6290,8 @@ int64_t n_39 = x_39->len;
 S_building_stream__Seen *p_39 = x_39->p;
 tn_arr *t_39 = tn_arr_new(n_39, 8, 122490454084);
 double *o_39 = t_39->p;
-struct c_mesh_reduce_244 c_mesh_reduce_244 = { p_39, o_39 };
-if (tn_par(w_mesh_reduce_228, &c_mesh_reduce_244, sizeof c_mesh_reduce_244, n_39, 6, 0)) {
+struct c_mesh_reduce_243 c_mesh_reduce_243 = { p_39, o_39 };
+if (tn_par(w_mesh_reduce_227, &c_mesh_reduce_243, sizeof c_mesh_reduce_243, n_39, 6, 0)) {
 } else {
 for (int64_t i_39 = 0; i_39 < n_39; i_39++) {
 v19 = p_39[i_39];
@@ -7120,8 +7120,8 @@ tn_arr *t_6 = tn_arr_new(n_6, 8, 94757717345);
 tn_arr *t_6 = tn_arr_new(n_6, 4, 94757717345);
 #endif
 S_house_kit_BuildingFeatureAnchor * *o_6 = t_6->p;
-struct c_mesh_reduce_248 c_mesh_reduce_248 = { p_6, o_6 };
-if (tn_par(w_mesh_reduce_232, &c_mesh_reduce_248, sizeof c_mesh_reduce_248, n_6, 52, 0)) {
+struct c_mesh_reduce_247 c_mesh_reduce_247 = { p_6, o_6 };
+if (tn_par(w_mesh_reduce_231, &c_mesh_reduce_247, sizeof c_mesh_reduce_247, n_6, 52, 0)) {
 } else {
 for (int64_t i_6 = 0; i_6 < n_6; i_6++) {
 v1 = p_6[i_6];
@@ -7431,8 +7431,8 @@ tn_arr *t_2 = tn_arr_new(n_2, 8, 94757717417);
 tn_arr *t_2 = tn_arr_new(n_2, 4, 94757717417);
 #endif
 S_house_kit_BuildingGraphSolid * *o_2 = t_2->p;
-struct c_mesh_reduce_249 c_mesh_reduce_249 = { p_2, o_2 };
-if (tn_par(w_mesh_reduce_233, &c_mesh_reduce_249, sizeof c_mesh_reduce_249, n_2, 76, 0)) {
+struct c_mesh_reduce_248 c_mesh_reduce_248 = { p_2, o_2 };
+if (tn_par(w_mesh_reduce_232, &c_mesh_reduce_248, sizeof c_mesh_reduce_248, n_2, 76, 0)) {
 } else {
 for (int64_t i_2 = 0; i_2 < n_2; i_2++) {
 v1 = p_2[i_2];
@@ -7450,8 +7450,8 @@ tn_arr *t_5 = tn_arr_new(n_5, 8, 94757717417);
 tn_arr *t_5 = tn_arr_new(n_5, 4, 94757717417);
 #endif
 S_house_kit_BuildingGraphSocket * *o_5 = t_5->p;
-struct c_mesh_reduce_250 c_mesh_reduce_250 = { p_5, o_5 };
-if (tn_par(w_mesh_reduce_234, &c_mesh_reduce_250, sizeof c_mesh_reduce_250, n_5, 64, 0)) {
+struct c_mesh_reduce_249 c_mesh_reduce_249 = { p_5, o_5 };
+if (tn_par(w_mesh_reduce_233, &c_mesh_reduce_249, sizeof c_mesh_reduce_249, n_5, 64, 0)) {
 } else {
 for (int64_t i_5 = 0; i_5 < n_5; i_5++) {
 v2 = p_5[i_5];
@@ -7469,8 +7469,8 @@ tn_arr *t_8 = tn_arr_new(n_8, 8, 94757717417);
 tn_arr *t_8 = tn_arr_new(n_8, 4, 94757717417);
 #endif
 S_house_kit_BuildingGraphRoom * *o_8 = t_8->p;
-struct c_mesh_reduce_251 c_mesh_reduce_251 = { p_8, o_8 };
-if (tn_par(w_mesh_reduce_235, &c_mesh_reduce_251, sizeof c_mesh_reduce_251, n_8, 52, 0)) {
+struct c_mesh_reduce_250 c_mesh_reduce_250 = { p_8, o_8 };
+if (tn_par(w_mesh_reduce_234, &c_mesh_reduce_250, sizeof c_mesh_reduce_250, n_8, 52, 0)) {
 } else {
 for (int64_t i_8 = 0; i_8 < n_8; i_8++) {
 v3 = p_8[i_8];
@@ -7488,8 +7488,8 @@ tn_arr *t_11 = tn_arr_new(n_11, 8, 94757717417);
 tn_arr *t_11 = tn_arr_new(n_11, 4, 94757717417);
 #endif
 S_house_kit_BuildingGraphConnection * *o_11 = t_11->p;
-struct c_mesh_reduce_252 c_mesh_reduce_252 = { p_11, o_11 };
-if (tn_par(w_mesh_reduce_236, &c_mesh_reduce_252, sizeof c_mesh_reduce_252, n_11, 52, 0)) {
+struct c_mesh_reduce_251 c_mesh_reduce_251 = { p_11, o_11 };
+if (tn_par(w_mesh_reduce_235, &c_mesh_reduce_251, sizeof c_mesh_reduce_251, n_11, 52, 0)) {
 } else {
 for (int64_t i_11 = 0; i_11 < n_11; i_11++) {
 v4 = p_11[i_11];
@@ -7508,8 +7508,8 @@ tn_arr *t_15 = tn_arr_new(n_15, 8, 94757717417);
 tn_arr *t_15 = tn_arr_new(n_15, 4, 94757717417);
 #endif
 S_house_kit_BuildingExteriorAperture * *o_15 = t_15->p;
-struct c_mesh_reduce_253 c_mesh_reduce_253 = { p_15, o_15 };
-if (tn_par(w_mesh_reduce_237, &c_mesh_reduce_253, sizeof c_mesh_reduce_253, n_15, 40, 0)) {
+struct c_mesh_reduce_252 c_mesh_reduce_252 = { p_15, o_15 };
+if (tn_par(w_mesh_reduce_236, &c_mesh_reduce_252, sizeof c_mesh_reduce_252, n_15, 40, 0)) {
 } else {
 for (int64_t i_15 = 0; i_15 < n_15; i_15++) {
 v5 = p_15[i_15];
@@ -7529,8 +7529,8 @@ tn_arr *t_20 = tn_arr_new(n_20, 8, 94757717417);
 tn_arr *t_20 = tn_arr_new(n_20, 4, 94757717417);
 #endif
 S_house_kit_BuildingTerraceAccess * *o_20 = t_20->p;
-struct c_mesh_reduce_254 c_mesh_reduce_254 = { p_20, o_20 };
-if (tn_par(w_mesh_reduce_238, &c_mesh_reduce_254, sizeof c_mesh_reduce_254, n_20, 42, 0)) {
+struct c_mesh_reduce_253 c_mesh_reduce_253 = { p_20, o_20 };
+if (tn_par(w_mesh_reduce_237, &c_mesh_reduce_253, sizeof c_mesh_reduce_253, n_20, 42, 0)) {
 } else {
 for (int64_t i_20 = 0; i_20 < n_20; i_20++) {
 v6 = p_20[i_20];
@@ -7548,8 +7548,8 @@ tn_arr *t_23 = tn_arr_new(n_23, 8, 94757717417);
 tn_arr *t_23 = tn_arr_new(n_23, 4, 94757717417);
 #endif
 S_house_kit_BuildingGraphBalcony * *o_23 = t_23->p;
-struct c_mesh_reduce_255 c_mesh_reduce_255 = { p_23, o_23 };
-if (tn_par(w_mesh_reduce_239, &c_mesh_reduce_255, sizeof c_mesh_reduce_255, n_23, 52, 0)) {
+struct c_mesh_reduce_254 c_mesh_reduce_254 = { p_23, o_23 };
+if (tn_par(w_mesh_reduce_238, &c_mesh_reduce_254, sizeof c_mesh_reduce_254, n_23, 52, 0)) {
 } else {
 for (int64_t i_23 = 0; i_23 < n_23; i_23++) {
 v7 = p_23[i_23];
@@ -7569,8 +7569,8 @@ tn_arr *t_28 = tn_arr_new(n_28, 8, 94757717417);
 tn_arr *t_28 = tn_arr_new(n_28, 4, 94757717417);
 #endif
 S_house_kit_BuildingGraphVisualPrism * *o_28 = t_28->p;
-struct c_mesh_reduce_256 c_mesh_reduce_256 = { p_28, o_28 };
-if (tn_par(w_mesh_reduce_240, &c_mesh_reduce_256, sizeof c_mesh_reduce_256, n_28, 0, 2)) {
+struct c_mesh_reduce_255 c_mesh_reduce_255 = { p_28, o_28 };
+if (tn_par(w_mesh_reduce_239, &c_mesh_reduce_255, sizeof c_mesh_reduce_255, n_28, 0, 2)) {
 } else {
 for (int64_t i_28 = 0; i_28 < n_28; i_28++) {
 v8 = p_28[i_28];
@@ -7590,8 +7590,8 @@ tn_arr *t_33 = tn_arr_new(n_33, 8, 94757717417);
 tn_arr *t_33 = tn_arr_new(n_33, 4, 94757717417);
 #endif
 S_house_kit_BuildingGraphRoomUse * *o_33 = t_33->p;
-struct c_mesh_reduce_257 c_mesh_reduce_257 = { p_33, o_33 };
-if (tn_par(w_mesh_reduce_241, &c_mesh_reduce_257, sizeof c_mesh_reduce_257, n_33, 36, 0)) {
+struct c_mesh_reduce_256 c_mesh_reduce_256 = { p_33, o_33 };
+if (tn_par(w_mesh_reduce_240, &c_mesh_reduce_256, sizeof c_mesh_reduce_256, n_33, 36, 0)) {
 } else {
 for (int64_t i_33 = 0; i_33 < n_33; i_33++) {
 v9 = p_33[i_33];
@@ -7609,8 +7609,8 @@ tn_arr *t_36 = tn_arr_new(n_36, 8, 94757717417);
 tn_arr *t_36 = tn_arr_new(n_36, 4, 94757717417);
 #endif
 S_house_kit_BuildingGraphFurniture * *o_36 = t_36->p;
-struct c_mesh_reduce_258 c_mesh_reduce_258 = { p_36, o_36 };
-if (tn_par(w_mesh_reduce_242, &c_mesh_reduce_258, sizeof c_mesh_reduce_258, n_36, 52, 0)) {
+struct c_mesh_reduce_257 c_mesh_reduce_257 = { p_36, o_36 };
+if (tn_par(w_mesh_reduce_241, &c_mesh_reduce_257, sizeof c_mesh_reduce_257, n_36, 52, 0)) {
 } else {
 for (int64_t i_36 = 0; i_36 < n_36; i_36++) {
 v10 = p_36[i_36];
@@ -7628,8 +7628,8 @@ tn_arr *t_39 = tn_arr_new(n_39, 8, 94757717417);
 tn_arr *t_39 = tn_arr_new(n_39, 4, 94757717417);
 #endif
 S_house_kit_BuildingFurnitureSocket * *o_39 = t_39->p;
-struct c_mesh_reduce_259 c_mesh_reduce_259 = { p_39, o_39 };
-if (tn_par(w_mesh_reduce_243, &c_mesh_reduce_259, sizeof c_mesh_reduce_259, n_39, 54, 0)) {
+struct c_mesh_reduce_258 c_mesh_reduce_258 = { p_39, o_39 };
+if (tn_par(w_mesh_reduce_242, &c_mesh_reduce_258, sizeof c_mesh_reduce_258, n_39, 54, 0)) {
 } else {
 for (int64_t i_39 = 0; i_39 < n_39; i_39++) {
 v11 = p_39[i_39];
@@ -7647,8 +7647,8 @@ tn_arr *t_42 = tn_arr_new(n_42, 8, 94757717417);
 tn_arr *t_42 = tn_arr_new(n_42, 4, 94757717417);
 #endif
 S_house_kit_BuildingGraphInteriorLight * *o_42 = t_42->p;
-struct c_mesh_reduce_260 c_mesh_reduce_260 = { p_42, o_42 };
-if (tn_par(w_mesh_reduce_244, &c_mesh_reduce_260, sizeof c_mesh_reduce_260, n_42, 70, 0)) {
+struct c_mesh_reduce_259 c_mesh_reduce_259 = { p_42, o_42 };
+if (tn_par(w_mesh_reduce_243, &c_mesh_reduce_259, sizeof c_mesh_reduce_259, n_42, 70, 0)) {
 } else {
 for (int64_t i_42 = 0; i_42 < n_42; i_42++) {
 v12 = p_42[i_42];
@@ -7666,8 +7666,8 @@ tn_arr *t_45 = tn_arr_new(n_45, 8, 94757717417);
 tn_arr *t_45 = tn_arr_new(n_45, 4, 94757717417);
 #endif
 S_house_kit_BuildingGraphDecor * *o_45 = t_45->p;
-struct c_mesh_reduce_261 c_mesh_reduce_261 = { p_45, o_45 };
-if (tn_par(w_mesh_reduce_245, &c_mesh_reduce_261, sizeof c_mesh_reduce_261, n_45, 50, 0)) {
+struct c_mesh_reduce_260 c_mesh_reduce_260 = { p_45, o_45 };
+if (tn_par(w_mesh_reduce_244, &c_mesh_reduce_260, sizeof c_mesh_reduce_260, n_45, 50, 0)) {
 } else {
 for (int64_t i_45 = 0; i_45 < n_45; i_45++) {
 v13 = p_45[i_45];
@@ -7685,8 +7685,8 @@ tn_arr *t_48 = tn_arr_new(n_48, 8, 94757717417);
 tn_arr *t_48 = tn_arr_new(n_48, 4, 94757717417);
 #endif
 S_house_kit_BuildingRemovedDamage * *o_48 = t_48->p;
-struct c_mesh_reduce_262 c_mesh_reduce_262 = { p_48, o_48 };
-if (tn_par(w_mesh_reduce_246, &c_mesh_reduce_262, sizeof c_mesh_reduce_262, n_48, 108, 0)) {
+struct c_mesh_reduce_261 c_mesh_reduce_261 = { p_48, o_48 };
+if (tn_par(w_mesh_reduce_245, &c_mesh_reduce_261, sizeof c_mesh_reduce_261, n_48, 108, 0)) {
 } else {
 for (int64_t i_48 = 0; i_48 < n_48; i_48++) {
 v14 = p_48[i_48];
@@ -7704,8 +7704,8 @@ tn_arr *t_51 = tn_arr_new(n_51, 8, 94757717417);
 tn_arr *t_51 = tn_arr_new(n_51, 4, 94757717417);
 #endif
 S_house_kit_BuildingStairMetrics * *o_51 = t_51->p;
-struct c_mesh_reduce_263 c_mesh_reduce_263 = { p_51, o_51 };
-if (tn_par(w_mesh_reduce_247, &c_mesh_reduce_263, sizeof c_mesh_reduce_263, n_51, 68, 0)) {
+struct c_mesh_reduce_262 c_mesh_reduce_262 = { p_51, o_51 };
+if (tn_par(w_mesh_reduce_246, &c_mesh_reduce_262, sizeof c_mesh_reduce_262, n_51, 68, 0)) {
 } else {
 for (int64_t i_51 = 0; i_51 < n_51; i_51++) {
 v15 = p_51[i_51];
@@ -7723,8 +7723,8 @@ tn_arr *t_54 = tn_arr_new(n_54, 8, 94757717417);
 tn_arr *t_54 = tn_arr_new(n_54, 4, 94757717417);
 #endif
 S_house_kit_BuildingExteriorAccess * *o_54 = t_54->p;
-struct c_mesh_reduce_264 c_mesh_reduce_264 = { p_54, o_54 };
-if (tn_par(w_mesh_reduce_248, &c_mesh_reduce_264, sizeof c_mesh_reduce_264, n_54, 60, 0)) {
+struct c_mesh_reduce_263 c_mesh_reduce_263 = { p_54, o_54 };
+if (tn_par(w_mesh_reduce_247, &c_mesh_reduce_263, sizeof c_mesh_reduce_263, n_54, 60, 0)) {
 } else {
 for (int64_t i_54 = 0; i_54 < n_54; i_54++) {
 v16 = p_54[i_54];
@@ -7793,8 +7793,8 @@ tn_arr *t_12 = tn_arr_new(n_12, 8, 94757717441);
 tn_arr *t_12 = tn_arr_new(n_12, 4, 94757717441);
 #endif
 S_house_kit_StyledBuildingLight * *o_12 = t_12->p;
-struct c_mesh_reduce_265 c_mesh_reduce_265 = { p_12, o_12 };
-if (tn_par(w_mesh_reduce_249, &c_mesh_reduce_265, sizeof c_mesh_reduce_265, n_12, 78, 0)) {
+struct c_mesh_reduce_264 c_mesh_reduce_264 = { p_12, o_12 };
+if (tn_par(w_mesh_reduce_248, &c_mesh_reduce_264, sizeof c_mesh_reduce_264, n_12, 78, 0)) {
 } else {
 for (int64_t i_12 = 0; i_12 < n_12; i_12++) {
 v1 = p_12[i_12];
@@ -7812,8 +7812,8 @@ tn_arr *t_15 = tn_arr_new(n_15, 8, 94757717441);
 tn_arr *t_15 = tn_arr_new(n_15, 4, 94757717441);
 #endif
 S_house_kit_BuildingRoomVisualRange * *o_15 = t_15->p;
-struct c_mesh_reduce_266 c_mesh_reduce_266 = { p_15, o_15 };
-if (tn_par(w_mesh_reduce_250, &c_mesh_reduce_266, sizeof c_mesh_reduce_266, n_15, 38, 0)) {
+struct c_mesh_reduce_265 c_mesh_reduce_265 = { p_15, o_15 };
+if (tn_par(w_mesh_reduce_249, &c_mesh_reduce_265, sizeof c_mesh_reduce_265, n_15, 38, 0)) {
 } else {
 for (int64_t i_15 = 0; i_15 < n_15; i_15++) {
 v2 = p_15[i_15];
@@ -7831,8 +7831,8 @@ tn_arr *t_18 = tn_arr_new(n_18, 8, 94757717441);
 tn_arr *t_18 = tn_arr_new(n_18, 4, 94757717441);
 #endif
 S_house_kit_StyledBuildingLod * *o_18 = t_18->p;
-struct c_mesh_reduce_267 c_mesh_reduce_267 = { p_18, o_18 };
-if (tn_par(w_mesh_reduce_251, &c_mesh_reduce_267, sizeof c_mesh_reduce_267, n_18, 0, 2)) {
+struct c_mesh_reduce_266 c_mesh_reduce_266 = { p_18, o_18 };
+if (tn_par(w_mesh_reduce_250, &c_mesh_reduce_266, sizeof c_mesh_reduce_266, n_18, 0, 2)) {
 } else {
 for (int64_t i_18 = 0; i_18 < n_18; i_18++) {
 v3 = p_18[i_18];
@@ -8248,8 +8248,8 @@ tn_arr *t_4 = tn_arr_new(n_4, 8, 94757717533);
 tn_arr *t_4 = tn_arr_new(n_4, 4, 94757717533);
 #endif
 S_house_kit_StyleMaterial * *o_4 = t_4->p;
-struct c_mesh_reduce_268 c_mesh_reduce_268 = { p_4, o_4 };
-if (tn_par(w_mesh_reduce_252, &c_mesh_reduce_268, sizeof c_mesh_reduce_268, n_4, 170, 0)) {
+struct c_mesh_reduce_267 c_mesh_reduce_267 = { p_4, o_4 };
+if (tn_par(w_mesh_reduce_251, &c_mesh_reduce_267, sizeof c_mesh_reduce_267, n_4, 170, 0)) {
 } else {
 for (int64_t i_4 = 0; i_4 < n_4; i_4++) {
 v1 = p_4[i_4];
@@ -8746,8 +8746,8 @@ tn_arr *t_1 = tn_arr_new(n_1, 8, 136868528221);
 tn_arr *t_1 = tn_arr_new(n_1, 4, 136868528221);
 #endif
 S_game_data_Node * *o_1 = t_1->p;
-struct c_mesh_reduce_269 c_mesh_reduce_269 = { p_1, o_1 };
-if (tn_par(w_mesh_reduce_253, &c_mesh_reduce_269, sizeof c_mesh_reduce_269, n_1, 0, 2)) {
+struct c_mesh_reduce_268 c_mesh_reduce_268 = { p_1, o_1 };
+if (tn_par(w_mesh_reduce_252, &c_mesh_reduce_268, sizeof c_mesh_reduce_268, n_1, 0, 2)) {
 } else {
 for (int64_t i_1 = 0; i_1 < n_1; i_1++) {
 v1 = p_1[i_1];
@@ -9041,8 +9041,8 @@ tn_arr *t_17 = tn_arr_new(n_17, 8, 136868528256);
 tn_arr *t_17 = tn_arr_new(n_17, 4, 136868528256);
 #endif
 S_game_data_Node * *o_17 = t_17->p;
-struct c_mesh_reduce_270 c_mesh_reduce_270 = { p_17, o_17 };
-if (tn_par(w_mesh_reduce_254, &c_mesh_reduce_270, sizeof c_mesh_reduce_270, n_17, 0, 2)) {
+struct c_mesh_reduce_269 c_mesh_reduce_269 = { p_17, o_17 };
+if (tn_par(w_mesh_reduce_253, &c_mesh_reduce_269, sizeof c_mesh_reduce_269, n_17, 0, 2)) {
 } else {
 for (int64_t i_17 = 0; i_17 < n_17; i_17++) {
 v9 = p_17[i_17];
@@ -9108,8 +9108,8 @@ tn_arr *t_45 = tn_arr_new(n_45, 8, 136868528257);
 tn_arr *t_45 = tn_arr_new(n_45, 4, 136868528257);
 #endif
 S_game_data_Node * *o_45 = t_45->p;
-struct c_mesh_reduce_271 c_mesh_reduce_271 = { p_45, o_45 };
-if (tn_par(w_mesh_reduce_255, &c_mesh_reduce_271, sizeof c_mesh_reduce_271, n_45, 0, 2)) {
+struct c_mesh_reduce_270 c_mesh_reduce_270 = { p_45, o_45 };
+if (tn_par(w_mesh_reduce_254, &c_mesh_reduce_270, sizeof c_mesh_reduce_270, n_45, 0, 2)) {
 } else {
 for (int64_t i_45 = 0; i_45 < n_45; i_45++) {
 v10 = p_45[i_45];
@@ -9161,8 +9161,8 @@ tn_arr *t_70 = tn_arr_new(n_70, 8, 136868528263);
 tn_arr *t_70 = tn_arr_new(n_70, 4, 136868528263);
 #endif
 S_game_data_Node * *o_70 = t_70->p;
-struct c_mesh_reduce_272 c_mesh_reduce_272 = { p_70, o_70 };
-if (tn_par(w_mesh_reduce_256, &c_mesh_reduce_272, sizeof c_mesh_reduce_272, n_70, 0, 2)) {
+struct c_mesh_reduce_271 c_mesh_reduce_271 = { p_70, o_70 };
+if (tn_par(w_mesh_reduce_255, &c_mesh_reduce_271, sizeof c_mesh_reduce_271, n_70, 0, 2)) {
 } else {
 for (int64_t i_70 = 0; i_70 < n_70; i_70++) {
 v11 = p_70[i_70];
@@ -9213,8 +9213,8 @@ tn_arr *t_89 = tn_arr_new(n_89, 8, 136868528264);
 tn_arr *t_89 = tn_arr_new(n_89, 4, 136868528264);
 #endif
 S_game_data_Node * *o_89 = t_89->p;
-struct c_mesh_reduce_273 c_mesh_reduce_273 = { p_89, o_89 };
-if (tn_par(w_mesh_reduce_257, &c_mesh_reduce_273, sizeof c_mesh_reduce_273, n_89, 742, 0)) {
+struct c_mesh_reduce_272 c_mesh_reduce_272 = { p_89, o_89 };
+if (tn_par(w_mesh_reduce_256, &c_mesh_reduce_272, sizeof c_mesh_reduce_272, n_89, 742, 0)) {
 } else {
 for (int64_t i_89 = 0; i_89 < n_89; i_89++) {
 v12 = p_89[i_89];
@@ -9270,8 +9270,8 @@ tn_arr *t_111 = tn_arr_new(n_111, 8, 136868528265);
 tn_arr *t_111 = tn_arr_new(n_111, 4, 136868528265);
 #endif
 S_game_data_Node * *o_111 = t_111->p;
-struct c_mesh_reduce_274 c_mesh_reduce_274 = { p_111, o_111 };
-if (tn_par(w_mesh_reduce_258, &c_mesh_reduce_274, sizeof c_mesh_reduce_274, n_111, 0, 2)) {
+struct c_mesh_reduce_273 c_mesh_reduce_273 = { p_111, o_111 };
+if (tn_par(w_mesh_reduce_257, &c_mesh_reduce_273, sizeof c_mesh_reduce_273, n_111, 0, 2)) {
 } else {
 for (int64_t i_111 = 0; i_111 < n_111; i_111++) {
 v13 = p_111[i_111];
@@ -9353,8 +9353,8 @@ tn_arr *t_149 = tn_arr_new(n_149, 8, 136868528266);
 tn_arr *t_149 = tn_arr_new(n_149, 4, 136868528266);
 #endif
 S_game_data_Node * *o_149 = t_149->p;
-struct c_mesh_reduce_275 c_mesh_reduce_275 = { p_149, o_149 };
-if (tn_par(w_mesh_reduce_259, &c_mesh_reduce_275, sizeof c_mesh_reduce_275, n_149, 284, 0)) {
+struct c_mesh_reduce_274 c_mesh_reduce_274 = { p_149, o_149 };
+if (tn_par(w_mesh_reduce_258, &c_mesh_reduce_274, sizeof c_mesh_reduce_274, n_149, 284, 0)) {
 } else {
 for (int64_t i_149 = 0; i_149 < n_149; i_149++) {
 v14 = p_149[i_149];
@@ -9396,8 +9396,8 @@ tn_arr *t_163 = tn_arr_new(n_163, 8, 136868528267);
 tn_arr *t_163 = tn_arr_new(n_163, 4, 136868528267);
 #endif
 S_game_data_Node * *o_163 = t_163->p;
-struct c_mesh_reduce_276 c_mesh_reduce_276 = { p_163, o_163 };
-if (tn_par(w_mesh_reduce_260, &c_mesh_reduce_276, sizeof c_mesh_reduce_276, n_163, 0, 2)) {
+struct c_mesh_reduce_275 c_mesh_reduce_275 = { p_163, o_163 };
+if (tn_par(w_mesh_reduce_259, &c_mesh_reduce_275, sizeof c_mesh_reduce_275, n_163, 0, 2)) {
 } else {
 for (int64_t i_163 = 0; i_163 < n_163; i_163++) {
 v15 = p_163[i_163];
@@ -9479,8 +9479,8 @@ tn_arr *t_201 = tn_arr_new(n_201, 8, 136868528268);
 tn_arr *t_201 = tn_arr_new(n_201, 4, 136868528268);
 #endif
 S_game_data_Node * *o_201 = t_201->p;
-struct c_mesh_reduce_277 c_mesh_reduce_277 = { p_201, o_201, v6 };
-if (tn_par(w_mesh_reduce_261, &c_mesh_reduce_277, sizeof c_mesh_reduce_277, n_201, 0, 2)) {
+struct c_mesh_reduce_276 c_mesh_reduce_276 = { p_201, o_201, v6 };
+if (tn_par(w_mesh_reduce_260, &c_mesh_reduce_276, sizeof c_mesh_reduce_276, n_201, 0, 2)) {
 } else {
 for (int64_t i_201 = 0; i_201 < n_201; i_201++) {
 v16 = p_201[i_201];
@@ -9538,8 +9538,8 @@ tn_arr *t_226 = tn_arr_new(n_226, 8, 136868528269);
 tn_arr *t_226 = tn_arr_new(n_226, 4, 136868528269);
 #endif
 S_game_data_Node * *o_226 = t_226->p;
-struct c_mesh_reduce_278 c_mesh_reduce_278 = { p_226, o_226 };
-if (tn_par(w_mesh_reduce_262, &c_mesh_reduce_278, sizeof c_mesh_reduce_278, n_226, 0, 2)) {
+struct c_mesh_reduce_277 c_mesh_reduce_277 = { p_226, o_226 };
+if (tn_par(w_mesh_reduce_261, &c_mesh_reduce_277, sizeof c_mesh_reduce_277, n_226, 0, 2)) {
 } else {
 for (int64_t i_226 = 0; i_226 < n_226; i_226++) {
 v17 = p_226[i_226];
@@ -9611,8 +9611,8 @@ tn_arr *t_258 = tn_arr_new(n_258, 8, 136868528270);
 tn_arr *t_258 = tn_arr_new(n_258, 4, 136868528270);
 #endif
 S_game_data_Node * *o_258 = t_258->p;
-struct c_mesh_reduce_279 c_mesh_reduce_279 = { p_258, o_258 };
-if (tn_par(w_mesh_reduce_263, &c_mesh_reduce_279, sizeof c_mesh_reduce_279, n_258, 0, 2)) {
+struct c_mesh_reduce_278 c_mesh_reduce_278 = { p_258, o_258 };
+if (tn_par(w_mesh_reduce_262, &c_mesh_reduce_278, sizeof c_mesh_reduce_278, n_258, 0, 2)) {
 } else {
 for (int64_t i_258 = 0; i_258 < n_258; i_258++) {
 v18 = p_258[i_258];
@@ -9683,8 +9683,8 @@ tn_arr *t_289 = tn_arr_new(n_289, 8, 136868528271);
 tn_arr *t_289 = tn_arr_new(n_289, 4, 136868528271);
 #endif
 S_game_data_Node * *o_289 = t_289->p;
-struct c_mesh_reduce_280 c_mesh_reduce_280 = { p_289, o_289 };
-if (tn_par(w_mesh_reduce_264, &c_mesh_reduce_280, sizeof c_mesh_reduce_280, n_289, 0, 2)) {
+struct c_mesh_reduce_279 c_mesh_reduce_279 = { p_289, o_289 };
+if (tn_par(w_mesh_reduce_263, &c_mesh_reduce_279, sizeof c_mesh_reduce_279, n_289, 0, 2)) {
 } else {
 for (int64_t i_289 = 0; i_289 < n_289; i_289++) {
 v19 = p_289[i_289];
@@ -10393,8 +10393,8 @@ tn_arr *t_36 = tn_arr_new(n_36, 8, 136868528372);
 tn_arr *t_36 = tn_arr_new(n_36, 4, 136868528372);
 #endif
 S_game_data_Node * *o_36 = t_36->p;
-struct c_mesh_reduce_281 c_mesh_reduce_281 = { p_36, o_36 };
-if (tn_par(w_mesh_reduce_265, &c_mesh_reduce_281, sizeof c_mesh_reduce_281, n_36, 0, 2)) {
+struct c_mesh_reduce_280 c_mesh_reduce_280 = { p_36, o_36 };
+if (tn_par(w_mesh_reduce_264, &c_mesh_reduce_280, sizeof c_mesh_reduce_280, n_36, 0, 2)) {
 } else {
 for (int64_t i_36 = 0; i_36 < n_36; i_36++) {
 v10 = p_36[i_36];
@@ -13776,8 +13776,8 @@ tn_arr *t_41 = tn_arr_new(n_41, 8, 102257131606);
 tn_arr *t_41 = tn_arr_new(n_41, 4, 102257131606);
 #endif
 tn_str * *o_41 = t_41->p;
-struct c_mesh_reduce_282 c_mesh_reduce_282 = { p_41, o_41 };
-if (tn_par(w_mesh_reduce_266, &c_mesh_reduce_282, sizeof c_mesh_reduce_282, n_41, 6, 0)) {
+struct c_mesh_reduce_281 c_mesh_reduce_281 = { p_41, o_41 };
+if (tn_par(w_mesh_reduce_265, &c_mesh_reduce_281, sizeof c_mesh_reduce_281, n_41, 6, 0)) {
 } else {
 for (int64_t i_41 = 0; i_41 < n_41; i_41++) {
 v6 = p_41[i_41];
@@ -14006,8 +14006,8 @@ int64_t n_122 = x_122->len;
 S_scene_manifest__Thing *p_122 = x_122->p;
 tn_arr *t_122 = tn_arr_new(n_122, 8, 102257131625);
 int64_t *o_122 = t_122->p;
-struct c_mesh_reduce_283 c_mesh_reduce_283 = { p_122, o_122 };
-if (tn_par(w_mesh_reduce_267, &c_mesh_reduce_283, sizeof c_mesh_reduce_283, n_122, 6, 0)) {
+struct c_mesh_reduce_282 c_mesh_reduce_282 = { p_122, o_122 };
+if (tn_par(w_mesh_reduce_266, &c_mesh_reduce_282, sizeof c_mesh_reduce_282, n_122, 6, 0)) {
 } else {
 for (int64_t i_122 = 0; i_122 < n_122; i_122++) {
 v15 = p_122[i_122];
@@ -21170,8 +21170,8 @@ tn_arr *t_1 = tn_arr_new(n_1, 8, 19377684491);
 tn_arr *t_1 = tn_arr_new(n_1, 4, 19377684491);
 #endif
 S_game_data_Node * *o_1 = t_1->p;
-struct c_mesh_reduce_1131 c_mesh_reduce_1131 = { p_1, o_1 };
-if (tn_par(w_mesh_reduce_1011, &c_mesh_reduce_1131, sizeof c_mesh_reduce_1131, n_1, 80, 0)) {
+struct c_mesh_reduce_1135 c_mesh_reduce_1135 = { p_1, o_1 };
+if (tn_par(w_mesh_reduce_1015, &c_mesh_reduce_1135, sizeof c_mesh_reduce_1135, n_1, 80, 0)) {
 } else {
 for (int64_t i_1 = 0; i_1 < n_1; i_1++) {
 v1 = p_1[i_1];
@@ -21487,8 +21487,8 @@ tn_arr *t_56 = tn_arr_new(n_56, 8, 19394461749);
 tn_arr *t_56 = tn_arr_new(n_56, 4, 19394461749);
 #endif
 S_house_kit_StyleMaterial * *o_56 = t_56->p;
-struct c_mesh_reduce_1132 c_mesh_reduce_1132 = { p_56, o_56 };
-if (tn_par(w_mesh_reduce_1012, &c_mesh_reduce_1132, sizeof c_mesh_reduce_1132, n_56, 170, 0)) {
+struct c_mesh_reduce_1136 c_mesh_reduce_1136 = { p_56, o_56 };
+if (tn_par(w_mesh_reduce_1016, &c_mesh_reduce_1136, sizeof c_mesh_reduce_1136, n_56, 170, 0)) {
 } else {
 for (int64_t i_56 = 0; i_56 < n_56; i_56++) {
 v20 = p_56[i_56];
@@ -27547,8 +27547,8 @@ int64_t n_29 = x_29->len;
 S_vec2 *p_29 = x_29->p;
 tn_arr *t_29 = tn_arr_new(n_29, 4, 19411239083);
 float *o_29 = t_29->p;
-struct c_mesh_reduce_1133 c_mesh_reduce_1133 = { p_29, o_29 };
-if (tn_par(w_mesh_reduce_1013, &c_mesh_reduce_1133, sizeof c_mesh_reduce_1133, n_29, 6, 0)) {
+struct c_mesh_reduce_1137 c_mesh_reduce_1137 = { p_29, o_29 };
+if (tn_par(w_mesh_reduce_1017, &c_mesh_reduce_1137, sizeof c_mesh_reduce_1137, n_29, 6, 0)) {
 } else {
 for (int64_t i_29 = 0; i_29 < n_29; i_29++) {
 v9 = p_29[i_29];
@@ -27562,8 +27562,8 @@ int64_t n_31 = x_31->len;
 S_vec2 *p_31 = x_31->p;
 tn_arr *t_31 = tn_arr_new(n_31, 4, 19411239084);
 float *o_31 = t_31->p;
-struct c_mesh_reduce_1134 c_mesh_reduce_1134 = { p_31, o_31 };
-if (tn_par(w_mesh_reduce_1014, &c_mesh_reduce_1134, sizeof c_mesh_reduce_1134, n_31, 6, 0)) {
+struct c_mesh_reduce_1138 c_mesh_reduce_1138 = { p_31, o_31 };
+if (tn_par(w_mesh_reduce_1018, &c_mesh_reduce_1138, sizeof c_mesh_reduce_1138, n_31, 6, 0)) {
 } else {
 for (int64_t i_31 = 0; i_31 < n_31; i_31++) {
 v10 = p_31[i_31];
@@ -29955,7 +29955,7 @@ if (__builtin_expect(v66->len == v66->cap, 0)) tn_grow(v66, 4);
 }
 
 
-c_mesh_reduce_1135 q_546 = { 0 };
+c_mesh_reduce_1139 q_546 = { 0 };
 s_mesh_reduce_121(&q_546, v66, 1);
 int32_t t_547 = v66->len;
 int32_t t_548 = t_547;
@@ -30084,7 +30084,7 @@ if (t_602) {
 continue;
 }
 v77 = 0;
-c_mesh_reduce_1136 q_603 = { 0 };
+c_mesh_reduce_1140 q_603 = { 0 };
 s_mesh_reduce_122(&q_603, v66, 1);
 tn_arr * t_604 = v54;
 for (int64_t it_604 = 0; it_604 < t_604->len; it_604++) { 
@@ -30173,7 +30173,7 @@ return t_631;
 tn_release(m_600); tn_del_round(dr_601);
 tn_side_exit(&sv5); tn_del_out(dr_601);
 }
-c_mesh_reduce_1137 q_632 = { 0 };
+c_mesh_reduce_1141 q_632 = { 0 };
 s_mesh_reduce_123(&q_632, v45, 1);
 tn_arr * t_633 = v45;
 int32_t t_634 = t_633->len;
@@ -31525,8 +31525,8 @@ tn_arr *x_1068 = t_1067;
 int64_t n_1068 = x_1068->len;
 S_house_kit_BuildingGraphBalcony * *p_1068 = x_1068->p;
 uint8_t t_1068 = 0;
-struct c_mesh_reduce_1138 c_mesh_reduce_1138 = { p_1068, 0, v158, v166, v167 };
-if (tn_par(w_mesh_reduce_1015, &c_mesh_reduce_1138, sizeof c_mesh_reduce_1138, n_1068, 34, 1)) {
+struct c_mesh_reduce_1142 c_mesh_reduce_1142 = { p_1068, 0, v158, v166, v167 };
+if (tn_par(w_mesh_reduce_1019, &c_mesh_reduce_1142, sizeof c_mesh_reduce_1142, n_1068, 34, 1)) {
 t_1068 = tn_par_any();
 } else {
 for (int64_t i_1068 = 0; i_1068 < n_1068; i_1068++) {
@@ -37610,8 +37610,8 @@ tn_arr *x_10 = t_9;
 int64_t n_10 = x_10->len;
 S_house_kit_BuildingGraphConnection * *p_10 = x_10->p;
 uint8_t t_10 = 0;
-struct c_mesh_reduce_1139 c_mesh_reduce_1139 = { p_10, 0, v5 };
-if (tn_par(w_mesh_reduce_1016, &c_mesh_reduce_1139, sizeof c_mesh_reduce_1139, n_10, 55, 1)) {
+struct c_mesh_reduce_1143 c_mesh_reduce_1143 = { p_10, 0, v5 };
+if (tn_par(w_mesh_reduce_1020, &c_mesh_reduce_1143, sizeof c_mesh_reduce_1143, n_10, 55, 1)) {
 t_10 = tn_par_any();
 } else {
 for (int64_t i_10 = 0; i_10 < n_10; i_10++) {
@@ -37638,8 +37638,8 @@ tn_arr *x_19 = t_18;
 int64_t n_19 = x_19->len;
 S_house_kit_BuildingExteriorAperture * *p_19 = x_19->p;
 uint8_t t_19 = 0;
-struct c_mesh_reduce_1140 c_mesh_reduce_1140 = { p_19, 0, v5 };
-if (tn_par(w_mesh_reduce_1017, &c_mesh_reduce_1140, sizeof c_mesh_reduce_1140, n_19, 26, 1)) {
+struct c_mesh_reduce_1144 c_mesh_reduce_1144 = { p_19, 0, v5 };
+if (tn_par(w_mesh_reduce_1021, &c_mesh_reduce_1144, sizeof c_mesh_reduce_1144, n_19, 26, 1)) {
 t_19 = tn_par_any();
 } else {
 for (int64_t i_19 = 0; i_19 < n_19; i_19++) {
@@ -37655,8 +37655,8 @@ tn_arr *x_23 = t_22;
 int64_t n_23 = x_23->len;
 S_house_kit_BuildingTerraceAccess * *p_23 = x_23->p;
 uint8_t t_23 = 0;
-struct c_mesh_reduce_1141 c_mesh_reduce_1141 = { p_23, 0, v5 };
-if (tn_par(w_mesh_reduce_1018, &c_mesh_reduce_1141, sizeof c_mesh_reduce_1141, n_23, 26, 1)) {
+struct c_mesh_reduce_1145 c_mesh_reduce_1145 = { p_23, 0, v5 };
+if (tn_par(w_mesh_reduce_1022, &c_mesh_reduce_1145, sizeof c_mesh_reduce_1145, n_23, 26, 1)) {
 t_23 = tn_par_any();
 } else {
 for (int64_t i_23 = 0; i_23 < n_23; i_23++) {
@@ -38010,8 +38010,8 @@ tn_arr *x_106 = t_105;
 int64_t n_106 = x_106->len;
 S_house_kit_BuildingGraphSolid * *p_106 = x_106->p;
 uint8_t t_106 = 0;
-struct c_mesh_reduce_1142 c_mesh_reduce_1142 = { p_106, 0, v31 };
-if (tn_par(w_mesh_reduce_1019, &c_mesh_reduce_1142, sizeof c_mesh_reduce_1142, n_106, 43, 1)) {
+struct c_mesh_reduce_1146 c_mesh_reduce_1146 = { p_106, 0, v31 };
+if (tn_par(w_mesh_reduce_1023, &c_mesh_reduce_1146, sizeof c_mesh_reduce_1146, n_106, 43, 1)) {
 t_106 = tn_par_any();
 } else {
 for (int64_t i_106 = 0; i_106 < n_106; i_106++) {
@@ -38176,7 +38176,7 @@ tn_arr * t_26 = tn_arr_new(4, sizeof(S_vec2), 19411241017);
 ((S_vec2 *)t_26->p)[2] = t_23;
 ((S_vec2 *)t_26->p)[3] = t_25;
 v11 = t_26;
-c_mesh_reduce_1143 q_27 = { 0, v9, v10 };
+c_mesh_reduce_1147 q_27 = { 0, v9, v10 };
 s_mesh_reduce_124(&q_27, v11, 1);
 uint8_t t_28;
 uint8_t t_29 = v4->f3;
@@ -38384,8 +38384,8 @@ tn_arr *x_93 = t_92;
 int64_t n_93 = x_93->len;
 S_house_kit_BuildingFurnitureSocket * *p_93 = x_93->p;
 uint8_t t_93 = 0;
-struct c_mesh_reduce_1144 c_mesh_reduce_1144 = { p_93, 0, v4, v16, v1, v17 };
-if (tn_par(w_mesh_reduce_1020, &c_mesh_reduce_1144, sizeof c_mesh_reduce_1144, n_93, 21, 1)) {
+struct c_mesh_reduce_1148 c_mesh_reduce_1148 = { p_93, 0, v4, v16, v1, v17 };
+if (tn_par(w_mesh_reduce_1024, &c_mesh_reduce_1148, sizeof c_mesh_reduce_1148, n_93, 21, 1)) {
 t_93 = tn_par_any();
 } else {
 for (int64_t i_93 = 0; i_93 < n_93; i_93++) {
@@ -38516,8 +38516,8 @@ tn_arr *x_14 = t_13;
 int64_t n_14 = x_14->len;
 S_house_kit_BuildingGraphConnection * *p_14 = x_14->p;
 uint8_t t_14 = 0;
-struct c_mesh_reduce_1145 c_mesh_reduce_1145 = { p_14, 0, v2 };
-if (tn_par(w_mesh_reduce_1021, &c_mesh_reduce_1145, sizeof c_mesh_reduce_1145, n_14, 55, 1)) {
+struct c_mesh_reduce_1149 c_mesh_reduce_1149 = { p_14, 0, v2 };
+if (tn_par(w_mesh_reduce_1025, &c_mesh_reduce_1149, sizeof c_mesh_reduce_1149, n_14, 55, 1)) {
 t_14 = tn_par_any();
 } else {
 for (int64_t i_14 = 0; i_14 < n_14; i_14++) {
@@ -38631,8 +38631,8 @@ tn_arr *x_47 = t_46;
 int64_t n_47 = x_47->len;
 S_house_kit_BuildingGraphSolid * *p_47 = x_47->p;
 uint8_t t_47 = 0;
-struct c_mesh_reduce_1146 c_mesh_reduce_1146 = { p_47, 0, v16, v14, v15 };
-if (tn_par(w_mesh_reduce_1022, &c_mesh_reduce_1146, sizeof c_mesh_reduce_1146, n_47, 35, 1)) {
+struct c_mesh_reduce_1150 c_mesh_reduce_1150 = { p_47, 0, v16, v14, v15 };
+if (tn_par(w_mesh_reduce_1026, &c_mesh_reduce_1150, sizeof c_mesh_reduce_1150, n_47, 35, 1)) {
 t_47 = tn_par_any();
 } else {
 for (int64_t i_47 = 0; i_47 < n_47; i_47++) {
@@ -38682,8 +38682,8 @@ tn_arr *x_64 = t_63;
 int64_t n_64 = x_64->len;
 S_house_kit_BuildingGraphSolid * *p_64 = x_64->p;
 uint8_t t_64 = 0;
-struct c_mesh_reduce_1147 c_mesh_reduce_1147 = { p_64, 0, v16, v14, v15 };
-if (tn_par(w_mesh_reduce_1023, &c_mesh_reduce_1147, sizeof c_mesh_reduce_1147, n_64, 31, 1)) {
+struct c_mesh_reduce_1151 c_mesh_reduce_1151 = { p_64, 0, v16, v14, v15 };
+if (tn_par(w_mesh_reduce_1027, &c_mesh_reduce_1151, sizeof c_mesh_reduce_1151, n_64, 31, 1)) {
 t_64 = tn_par_any();
 } else {
 for (int64_t i_64 = 0; i_64 < n_64; i_64++) {
