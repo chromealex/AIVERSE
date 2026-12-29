@@ -37,7 +37,7 @@ fn need(kind: int, rays, visits: long) -> AoAheadNeed {
 	valid, whole: bool
 }
 
-fn _no_news() -> AoAheadNews = AoAheadNews { source: 0, revision: 0, view: 0, fence: 0, rays: 0, a: 0, b: 0, c: 0, d: 0, valid: false, whole: false }
+fn no_news() -> AoAheadNews = AoAheadNews { source: 0, revision: 0, view: 0, fence: 0, rays: 0, a: 0, b: 0, c: 0, d: 0, valid: false, whole: false }
 
 // AHEAD uses the first three buffers: what the hardware found, short rays, what they found. CHECKED: what the hardware found, what both say, steps, the end.
 @c value struct AoAheadRoom {
@@ -67,7 +67,20 @@ struct Ahead {
 
 fn _empty() -> AoAheadRoom {
 	let b = build.no_buffer()
-	return AoAheadRoom { hits: b, second: b, third: b, fourth: b, last: b, bytes: 0, fence: 0, asked: 0, ticket: _no_news(), count: 0, ready: false, leaving: false }
+	return AoAheadRoom { hits: b, second: b, third: b, fourth: b, last: b, bytes: 0, fence: 0, asked: 0, ticket: no_news(), count: 0, ready: false, leaving: false }
+}
+
+fn no_state(kind: int) -> AoAheadState = AoAheadState { kind, busy: false, broken: false, known: false, counting: false, counts: false, latest: no_news() }
+
+fn ahead(g: gpu.Gpu, kernel: fn(int) -> int, ledger: fn(int, long) -> long, kind: int) -> Ahead {
+	return Ahead { g, kernel, ledger, s: [no_state(kind)], kernels: array(hard.KERNELS, 0), rooms: array(3, _empty()) }
+}
+
+fn no_trial() -> AoTrial = AoTrial { tag: 0, fence: 0, view: 0, ahead: false }
+
+fn no_trials() -> AoTrials {
+	let none = AoPace { mean: 0.0, view: 0, samples: 0, none: 0 }
+	return AoTrials { soft: none, hard: none, last: 0, last_hard: 0, last_soft: 0, known: false, better: false }
 }
 
 fn ahead_bytes(rooms: [AoAheadRoom]) -> long {
@@ -79,7 +92,7 @@ fn ahead_bytes(rooms: [AoAheadRoom]) -> long {
 fn _forget(o: Ahead, i: int) {
 	if o.rooms[i].asked!=0 { gpu.drop(o.g, o.rooms[i].asked) }
 	o.rooms[i].asked = 0
-	o.rooms[i].ticket = _no_news()
+	o.rooms[i].ticket = no_news()
 }
 
 fn _drop(o: Ahead, i: int) {
