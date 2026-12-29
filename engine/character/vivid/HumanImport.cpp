@@ -1,6 +1,7 @@
 // The files are read in Fledge: engine/fledge/people_files.fdg.
 #include "HumanImport.h"
 #include "engine/fledge/Call.h"
+#include "engine/fledge/JsonOut.h"
 #include <algorithm>
 #include <bit>
 #include <cstdint>
@@ -17,16 +18,33 @@ void require(bool condition,const char* message){
 void need(int failed) {
     if (failed != 0) throw std::invalid_argument(nemi_fdg_error());
 }
-// The manifest as people_files.fdg reads it.
-std::vector<std::string> row(const HumanImportManifest& m) {
-    std::vector<std::string> out{std::to_string(m.version), m.modelPath, m.dnaPath, m.appearancePath, m.morphPath, m.scalpColliderMesh,
-                                 m.authoredHair ? "1" : "0", std::to_string(m.facialLods.size()), std::to_string(m.routes.size())};
-    for (const auto& lod : m.facialLods) out.insert(out.end(), {lod.meshName, lod.sourceMeshName, lod.mappingPath});
-    for (const auto& route : m.routes)
-        out.insert(out.end(), {std::to_string(int(route.channel)), route.targetName, std::to_string(std::bit_cast<std::uint32_t>(route.gain))});
-    for (const auto& [name, surface] : m.materials) out.insert(out.end(), {name, std::to_string(int(surface))});
-    return out;
-}
+// The manifest as people_files.fdg takes it: one text, and numbers with the places of its pieces.
+struct Row {
+    std::string text;
+    std::vector<std::int32_t> n;
+
+    void piece(const std::string& s) {
+        n.push_back(std::int32_t(text.size()));
+        text += s;
+        n.push_back(std::int32_t(text.size()));
+    }
+    explicit Row(const HumanImportManifest& m) {
+        text.reserve(1024);
+        n.reserve(15 + m.facialLods.size() * 6 + m.routes.size() * 4 + m.materials.size() * 3);
+        n = {std::int32_t(m.version), m.authoredHair, std::int32_t(m.facialLods.size()), std::int32_t(m.routes.size()), std::int32_t(m.materials.size())};
+        for (const auto* path : {&m.modelPath, &m.dnaPath, &m.appearancePath, &m.morphPath, &m.scalpColliderMesh}) piece(*path);
+        for (const auto& lod : m.facialLods) piece(lod.meshName), piece(lod.sourceMeshName), piece(lod.mappingPath);
+        for (const auto& route : m.routes) {
+            n.insert(n.end(), {std::int32_t(route.channel), std::bit_cast<std::int32_t>(route.gain)});
+            piece(route.targetName);
+        }
+        for (const auto& [name, surface] : m.materials) {
+            n.push_back(std::int32_t(surface));
+            piece(name);
+        }
+    }
+};
+Items letters(std::string_view s) { return items(std::span(reinterpret_cast<const std::uint8_t*>(s.data()), s.size())); }
 void fillMissingPrimitiveRanges(render::Model& model) {
     for (auto& mesh : model.meshes)
         for (auto& p : mesh.primitives) {
@@ -67,33 +85,47 @@ std::string file(const render::FileReader& read,
 } // namespace
 
 void HumanImportManifest::validate() const {
-    const auto texts = row(*this);
-    const ThreadMemory memory;
-    need(nemi_fdg_person_check(GivenTexts(texts)));
+    const Row row(*this);
+    const SmallMemory memory;
+    need(nemi_fdg_person_check(letters(row.text), items(std::span(row.n))));
 }
 HumanImportManifest HumanImportManifest::fromJson(const Json& src) {
-    const std::string from = src.dump(-1);
+    JsonRows doc;
+    doc.add(src);
     const ThreadMemory memory;
-    fl_arr_str out{};
-    need(nemi_fdg_person_read(given(from), &out));
-    const auto t = texts(out);
+    fl_arr_int out{};
+    need(nemi_fdg_person_read(letters({doc.texts.data(), doc.texts.size()}), items(std::span(doc.rows)), &out));
+    const std::int32_t* n = out.ptr;
+    const auto next = [&] { return *n++; };
+    const auto piece = [&] {
+        const auto from = std::size_t(next());
+        return std::string(doc.texts.data() + from, std::size_t(next()) - from);
+    };
     HumanImportManifest m;
-    m.version = std::uint32_t(std::stoul(t[0]));
-    m.modelPath = t[1], m.dnaPath = t[2], m.appearancePath = t[3], m.morphPath = t[4], m.scalpColliderMesh = t[5];
-    m.authoredHair = t[6] == "1";
-    std::size_t at = 9;
-    for (int n = std::stoi(t[7]); n > 0; --n, at += 3) m.facialLods.push_back({t[at], t[at + 1], t[at + 2]});
-    for (int n = std::stoi(t[8]); n > 0; --n, at += 3)
-        m.routes.push_back({Channel(std::stoi(t[at])), t[at + 1], std::bit_cast<float>(std::uint32_t(std::stoul(t[at + 2])))});
-    for (; at < t.size(); at += 2) m.materials.emplace(t[at], HumanSurface(std::stoi(t[at + 1])));
+    m.version = std::uint32_t(next());
+    m.authoredHair = next() != 0;
+    const int lods = next(), routes = next(), materials = next();
+    for (auto* path : {&m.modelPath, &m.dnaPath, &m.appearancePath, &m.morphPath, &m.scalpColliderMesh}) *path = piece();
+    m.facialLods.resize(std::size_t(lods));
+    for (auto& lod : m.facialLods) lod.meshName = piece(), lod.sourceMeshName = piece(), lod.mappingPath = piece();
+    m.routes.resize(std::size_t(routes));
+    for (auto& route : m.routes) {
+        route.channel = Channel(next());
+        route.gain = std::bit_cast<float>(next());
+        route.targetName = piece();
+    }
+    for (int i = 0; i < materials; ++i) {
+        const auto surface = HumanSurface(next());
+        m.materials.emplace(piece(), surface);
+    }
     return m;
 }
 Json HumanImportManifest::toJson() const {
-    const auto texts = row(*this);
+    const Row row(*this);
     const ThreadMemory memory;
-    fl_str out{};
-    need(nemi_fdg_person_write(GivenTexts(texts), &out));
-    return Json::parse(text(out));
+    fl_arr_int out{};
+    need(nemi_fdg_person_write(letters(row.text), items(std::span(row.n)), &out));
+    return fledge::jsonFrom(out);
 }
 SparseMorphLibrary parseHumanMorphs(const Json& json, std::size_t vertices) {
     return morphs(json.dump(-1), vertices, vertices);

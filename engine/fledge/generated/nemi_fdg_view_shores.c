@@ -414,7 +414,7 @@ static inline uint8_t f__other_view_shore_mesh(S_view_shore_mesh__Work * v0, int
 static void f__span_view_shore_mesh(S_view_shore_mesh__Work * v0, S_view_shore_mesh__Span * v1);
 static void f__on_quay(S_view_shore_mesh__Work * v0, S_view_shore_mesh__Span * v1, S_view_shores2_ShorePoint v2);
 static void f__rubble(S_view_shore_mesh__Work * v0, S_view_shore_mesh__Span * v1);
-static void f__things(S_view_shore_mesh__Work * v0, S_view_shore_mesh__Span * v1);
+static void f__things_view_shore_mesh(S_view_shore_mesh__Work * v0, S_view_shore_mesh__Span * v1);
 static void f__thing_view_shore_mesh(S_view_shore_mesh__Work * v0, int32_t v1, tn_str * v2, S_vec3 v3, S_vec3 v4, S_vec3 v5, float v6);
 static void f__umbrella(S_view_shore_mesh__Work * v0, S_vec3 v1, S_vec3 v2, S_vec3 v3, float v4);
 static void f__tower_view_shore_mesh(S_view_shore_mesh__Work * v0, S_vec3 v1, S_vec3 v2, S_vec3 v3);
@@ -3708,7 +3708,7 @@ t_97 = t_98;
 if (t_97) {
 f__rubble(v0, v1);
 }
-f__things(v0, v1);
+f__things_view_shore_mesh(v0, v1);
 }
 static void f__on_quay(S_view_shore_mesh__Work * v0, S_view_shore_mesh__Span * v1, S_view_shores2_ShorePoint v2) {
 S_view_shores2_ShoreLook v3;
@@ -4019,7 +4019,7 @@ tn_side_exit(&sv1);
 tn_release(m_5);
 tn_side_exit(&sv0);
 }
-static void f__things(S_view_shore_mesh__Work * v0, S_view_shore_mesh__Span * v1) {
+static void f__things_view_shore_mesh(S_view_shore_mesh__Work * v0, S_view_shore_mesh__Span * v1) {
 S_view_shores2_ShoreLook v2;
 float v3;
 int32_t v4;
@@ -7384,17 +7384,17 @@ int32_t t_2 = tn_f2i32(v1);
 v5 = t_2;
 v6 = (v0 - ((float)v4));
 v7 = (v1 - ((float)v5));
-if (__builtin_expect(v2 == 0, 0)) tn_panic(2, 12700352529, 0, 0);
-if (__builtin_expect(v2 == -1 && v4 == INT32_MIN, 0)) tn_panic(3, 12700352529, 0, 0);
+if (__builtin_expect(v2 == 0, 0)) tn_panic(2, 12817793041, 0, 0);
+if (__builtin_expect(v2 == -1 && v4 == INT32_MIN, 0)) tn_panic(3, 12817793041, 0, 0);
 v8 = (v4 % v2);
-int32_t t_3; if (__builtin_expect(__builtin_add_overflow(v4, 1, &t_3), 0)) tn_panic(217, 12700352530, 0, 0);
-if (__builtin_expect(v2 == 0, 0)) tn_panic(2, 12700352530, 0, 0);
+int32_t t_3; if (__builtin_expect(__builtin_add_overflow(v4, 1, &t_3), 0)) tn_panic(217, 12817793042, 0, 0);
+if (__builtin_expect(v2 == 0, 0)) tn_panic(2, 12817793042, 0, 0);
 v9 = (t_3 % v2);
-if (__builtin_expect(v2 == 0, 0)) tn_panic(2, 12700352531, 0, 0);
-if (__builtin_expect(v2 == -1 && v5 == INT32_MIN, 0)) tn_panic(3, 12700352531, 0, 0);
+if (__builtin_expect(v2 == 0, 0)) tn_panic(2, 12817793043, 0, 0);
+if (__builtin_expect(v2 == -1 && v5 == INT32_MIN, 0)) tn_panic(3, 12817793043, 0, 0);
 v10 = (v5 % v2);
-int32_t t_4; if (__builtin_expect(__builtin_add_overflow(v5, 1, &t_4), 0)) tn_panic(217, 12700352532, 0, 0);
-if (__builtin_expect(v2 == 0, 0)) tn_panic(2, 12700352532, 0, 0);
+int32_t t_4; if (__builtin_expect(__builtin_add_overflow(v5, 1, &t_4), 0)) tn_panic(217, 12817793044, 0, 0);
+if (__builtin_expect(v2 == 0, 0)) tn_panic(2, 12817793044, 0, 0);
 v11 = (t_4 % v2);
 v12 = ((v6 * v6) * ((3.0f) - ((2.0f) * v6)));
 v13 = ((v7 * v7) * ((3.0f) - ((2.0f) * v7)));
