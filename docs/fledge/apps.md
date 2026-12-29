@@ -122,6 +122,7 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Liquids, soft ground, static scenery and STRATA, far stand-ins of models, for agents | `apps/editor/fledge/{liqua_ops,ground_ops,geometry_ops,proxy_ops}.fdg` | C++ of `apps/editor/core/{LiquaOps,GroundOps,GeometryOps,SurfaceProxyOps}.cpp` |
 | Landscapes of TERRAWEAVE for agents and the previews of Studio: hills, digging, meadows, forests, painted terrain, far rings | `apps/editor/fledge/terraweave_ops.fdg` | C++ of `apps/editor/core/TerraWeave{Ops,EarthworksOps,ClipmapOps,SparseOps,MapAdapter}.h` |
 | Graphs of animation, avatars, montages, root motion and ragdolls for agents and Studio | `apps/editor/fledge/animation_ops.fdg` | C++ of `apps/editor/core/AnimationOps.cpp`, `AnimationDocument.cpp` |
+| Journals: changes of several documents of a project that all happen or none does; new textures that a crash leaves half made | `apps/editor/fledge/{project_journal,texture_journal}.fdg` | `apps/editor/core/{ProjectDocumentJournal,TexturePublicationJournal,PublicationArchive,PublicationIntegrity}.h`, `ProjectFileEdits.cpp`; waits for its callers and for `fs.lock` and `fs.set_mode` of Fledge |
 | An editor with no window (`core/Workspace`, answers of `core/FledgeOps.cpp`, `core/MapOps.cpp` and `core/GameDocuments.cpp`) | `workspace.fdg`, `file_host.fdg`, `map_host.fdg`, `game_host.fdg`, `field_host.fdg`, `road_host.fdg`, `tile_host.fdg`, `overlay_host.fdg`, `loaded_rules.fdg`, `headless.fdg`, `op_groups.fdg` | Moved but for the answers in the handoff, waits for the switch |
 | Files of a map (`load`, `save` of `core/MapDoc.cpp`, the rest of `core/MapHistoryPersistence.cpp`) | `map_files.fdg`, `safe_files.fdg` | Moved but for the lock and `fs.sync`, waits for the switch |
 | An open project and its history (`core/ProjectHistory.h`, `ProjectHistoryPersistence.cpp`, `Project` of `core/Workspace.cpp`) | `open_project.fdg`, `project_history.fdg` | Moved, waits for the switch: no C++ calls it |
@@ -212,6 +213,11 @@ The order of writes with `fs.sync` is still C++ only, and so is the match that `
 - `apps/editor/core/RoadOps.cpp`: `road_host.fdg`, `road_edit.fdg`
 - `apps/editor/core/RouteOps.cpp`: `road_host.fdg`
 - `apps/editor/core/TileOps.cpp`: `tile_host.fdg`
+- `apps/editor/core/ProjectDocumentJournal.h`: `project_journal.fdg`
+- `apps/editor/core/ProjectFileEdits.cpp`: `project_journal.fdg`
+- `apps/editor/core/TexturePublicationJournal.h`: `texture_journal.fdg`
+- `apps/editor/core/PublicationArchive.h`: `texture_journal.fdg`
+- `apps/editor/core/PublicationIntegrity.h`: `texture_journal.fdg`
 - `apps/editor/core/ProjectHistory.h`: `project_history.fdg`
 - `apps/editor/core/ProjectHistoryPersistence.cpp`: `project_history.fdg`
 - `engine/scene/SceneAsset.h`: `scene_manifest.fdg`, `scene_loading.fdg`
