@@ -1099,6 +1099,52 @@ FL_STATIC_ASSERT(FL_ALIGNOF(Deal) == 8);
 FL_STATIC_ASSERT(offsetof(Deal, worth) == 0);
 FL_STATIC_ASSERT(offsetof(Deal, what) == 8);
 FL_STATIC_ASSERT(offsetof(Deal, career) == 12);
+typedef struct LobbyRoom { int32_t me; int32_t host; } LobbyRoom; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(LobbyRoom) == 8);
+FL_STATIC_ASSERT(FL_ALIGNOF(LobbyRoom) == 4);
+FL_STATIC_ASSERT(offsetof(LobbyRoom, me) == 0);
+FL_STATIC_ASSERT(offsetof(LobbyRoom, host) == 4);
+typedef struct LobbySeat { int32_t client; int32_t kind; bool ready; bool named; } LobbySeat; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(LobbySeat) == 12);
+FL_STATIC_ASSERT(FL_ALIGNOF(LobbySeat) == 4);
+FL_STATIC_ASSERT(offsetof(LobbySeat, client) == 0);
+FL_STATIC_ASSERT(offsetof(LobbySeat, kind) == 4);
+FL_STATIC_ASSERT(offsetof(LobbySeat, ready) == 8);
+FL_STATIC_ASSERT(offsetof(LobbySeat, named) == 9);
+typedef struct LoadThing { float x; float z; int32_t kind; } LoadThing; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(LoadThing) == 12);
+FL_STATIC_ASSERT(FL_ALIGNOF(LoadThing) == 4);
+FL_STATIC_ASSERT(offsetof(LoadThing, x) == 0);
+FL_STATIC_ASSERT(offsetof(LoadThing, z) == 4);
+FL_STATIC_ASSERT(offsetof(LoadThing, kind) == 8);
+typedef struct LoadKind { float reach; bool loaded; } LoadKind; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(LoadKind) == 8);
+FL_STATIC_ASSERT(FL_ALIGNOF(LoadKind) == 4);
+FL_STATIC_ASSERT(offsetof(LoadKind, reach) == 0);
+FL_STATIC_ASSERT(offsetof(LoadKind, loaded) == 4);
+#ifndef FLEDGE_vec2
+#define FLEDGE_vec2
+typedef struct vec2 { float x; float y; } vec2; /* fields: largest first, as Fledge keeps them */
+#endif
+FL_STATIC_ASSERT(sizeof(vec2) == 8);
+FL_STATIC_ASSERT(FL_ALIGNOF(vec2) == 4);
+FL_STATIC_ASSERT(offsetof(vec2, x) == 0);
+FL_STATIC_ASSERT(offsetof(vec2, y) == 4);
+typedef struct EcologyGround { int64_t left; int64_t top; int64_t right; int64_t bottom; int64_t fertile; int64_t dirty; } EcologyGround; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(EcologyGround) == 48);
+FL_STATIC_ASSERT(FL_ALIGNOF(EcologyGround) == 8);
+FL_STATIC_ASSERT(offsetof(EcologyGround, left) == 0);
+FL_STATIC_ASSERT(offsetof(EcologyGround, top) == 8);
+FL_STATIC_ASSERT(offsetof(EcologyGround, right) == 16);
+FL_STATIC_ASSERT(offsetof(EcologyGround, bottom) == 24);
+FL_STATIC_ASSERT(offsetof(EcologyGround, fertile) == 32);
+FL_STATIC_ASSERT(offsetof(EcologyGround, dirty) == 40);
+typedef struct EcologyTree { int64_t x; int64_t z; bool dead; } EcologyTree; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(EcologyTree) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(EcologyTree) == 8);
+FL_STATIC_ASSERT(offsetof(EcologyTree, x) == 0);
+FL_STATIC_ASSERT(offsetof(EcologyTree, z) == 8);
+FL_STATIC_ASSERT(offsetof(EcologyTree, dead) == 16);
 typedef struct PackHead { int64_t toc_at; int64_t toc_stored; int64_t toc_raw; int64_t toc_hash; int64_t content; int64_t chunk_table; int64_t version; int64_t flags; int64_t count; } PackHead; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(PackHead) == 72);
 FL_STATIC_ASSERT(FL_ALIGNOF(PackHead) == 8);
@@ -3117,14 +3163,6 @@ FL_STATIC_ASSERT(FL_ALIGNOF(HandBuzz) == 8);
 FL_STATIC_ASSERT(offsetof(HandBuzz, nanos) == 0);
 FL_STATIC_ASSERT(offsetof(HandBuzz, strength) == 8);
 FL_STATIC_ASSERT(offsetof(HandBuzz, pitch) == 12);
-#ifndef FLEDGE_vec2
-#define FLEDGE_vec2
-typedef struct vec2 { float x; float y; } vec2; /* fields: largest first, as Fledge keeps them */
-#endif
-FL_STATIC_ASSERT(sizeof(vec2) == 8);
-FL_STATIC_ASSERT(FL_ALIGNOF(vec2) == 4);
-FL_STATIC_ASSERT(offsetof(vec2, x) == 0);
-FL_STATIC_ASSERT(offsetof(vec2, y) == 4);
 typedef struct PlugPart { int32_t kind; int32_t at; int32_t size; int32_t count; } PlugPart; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(PlugPart) == 16);
 FL_STATIC_ASSERT(FL_ALIGNOF(PlugPart) == 4);
@@ -13555,6 +13593,31 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_DealWare) == FL_ALIGNOF(int64_t));
 typedef struct { Deal *ptr; int64_t len; } fl_arr_Deal;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Deal) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_arr_LobbySeat
+#define FL_TYPE_fl_arr_LobbySeat
+typedef struct { LobbySeat *ptr; int64_t len; } fl_arr_LobbySeat;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_LobbySeat) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_LoadThing
+#define FL_TYPE_fl_arr_LoadThing
+typedef struct { LoadThing *ptr; int64_t len; } fl_arr_LoadThing;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_LoadThing) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_LoadKind
+#define FL_TYPE_fl_arr_LoadKind
+typedef struct { LoadKind *ptr; int64_t len; } fl_arr_LoadKind;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_LoadKind) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_EcologyGround
+#define FL_TYPE_fl_arr_EcologyGround
+typedef struct { EcologyGround *ptr; int64_t len; } fl_arr_EcologyGround;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_EcologyGround) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_EcologyTree
+#define FL_TYPE_fl_arr_EcologyTree
+typedef struct { EcologyTree *ptr; int64_t len; } fl_arr_EcologyTree;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_EcologyTree) == FL_ALIGNOF(int64_t));
+#endif
 #ifndef FL_TYPE_fl_fn_Fix_Fix__Fix
 #define FL_TYPE_fl_fn_Fix_Fix__Fix
 typedef struct { Fix (*fn)(void *ctx, Fix, Fix); void *ctx; } fl_fn_Fix_Fix__Fix;
@@ -18144,6 +18207,27 @@ fl_arr_str nemi_fdg_city_deals(fl_str kind, fl_str business, DealDoor door, fl_a
 int32_t nemi_fdg_city_door(fl_arr_long far, int64_t reach);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_u8 nemi_fdg_zip_pack(fl_arr_str names, fl_arr_u8 files, fl_arr_int sizes);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_str nemi_fdg_lobby_install(fl_str file, fl_arr_u64 key);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_lobby_installed(uint64_t key, fl_str name, fl_str address);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_lobby_clock(int64_t seconds);
+int32_t nemi_fdg_lobby_queue(int32_t told, bool in_match);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_lobby_note(int32_t state, bool own);
+int32_t nemi_fdg_lobby_doors(int32_t phase, int32_t taken, int32_t seats, bool same);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_str nemi_fdg_lobby_seats(LobbyRoom r, bool i_host, fl_arr_LobbySeat all, fl_arr_int a3);
+float nemi_fdg_load_reach(float streaming, float wide, float high);
+float nemi_fdg_load_far(float x, float z, float reach);
+void nemi_fdg_load_marks(fl_arr_LoadThing things, fl_arr_LoadKind kinds, vec2 at, float first, float seen, bool planet, fl_arr_int a6);
+void nemi_fdg_load_tasks(fl_arr_int marks, fl_arr_LoadKind kinds, float first, bool planet, bool warm, fl_arr_int a5);
+int32_t nemi_fdg_load_nearest(fl_arr_LoadThing things, fl_arr_LoadKind kinds, vec2 at, fl_arr_int waiting);
+int32_t nemi_fdg_load_warmup(fl_str word, int32_t other);
+float nemi_fdg_load_progress(float done, float part, int32_t all, bool ready);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_ecology_page(fl_arr_EcologyGround grounds, fl_arr_EcologyTree trees);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_u8 nemi_fdg_road_tile(int32_t mat, int32_t size);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */

@@ -28,6 +28,9 @@ Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. R
 | The ZIP that the page of `examples/ui-sprites` gives | `engine/fledge/zip_store.fdg` | The same in `examples/ui-sprites/generator.cpp` |
 | The settings of a place that its server reads from the scene, and how much it sends | `engine/fledge/place_config.fdg`, called through `engine/fledge/PlaceSettings.h` | The same in `apps/place/PlaceServer.cpp` |
 | What a player can do at the doors of a city with an economy: the nearest door, titles and deals | `engine/fledge/city_deals.fdg`, called through `engine/fledge/CityDeals.h` | The same in `apps/client/ClientCommerce.cpp` |
+| Online play in the client: the file with the player's name, rows of queues, rooms and seats, who may start; clocks | `engine/fledge/lobby.fdg`, called through `engine/fledge/Lobby.h` | The same in `apps/client/{Lobby,ClientUi}.cpp` |
+| Which models a map needs before its first picture, the order of the others, how far the loading is | `engine/fledge/load_plan.fdg`, called through `engine/fledge/LoadPlan.h` | The same in `apps/client/ClientLoading.cpp` |
+| The picture of the forest that `nemi_evolve_forest_demo --svg` writes | `engine/fledge/ecology_page.fdg` | The same in `EvolveForestDemo.cpp` |
 
 ## View scripts
 
