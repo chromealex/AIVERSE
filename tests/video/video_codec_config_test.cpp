@@ -14,6 +14,7 @@
 using namespace nemi::video;
 
 namespace {
+using nemi::video::Track;   // the header of the Fledge code has another one outside of namespaces
 int failures = 0;
 #define CHECK(c) do { if (!(c)) { std::fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); ++failures; } } while (0)
 
