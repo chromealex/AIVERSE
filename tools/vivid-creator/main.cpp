@@ -169,7 +169,6 @@ struct CreatorApp {
     // Updated positions are always supplied in the groom's local space.
     std::vector<render::float3> scalpBindPositions;
     std::vector<render::float3> scalpAnimatedPositions;
-    std::vector<render::float3> scalpSkinScratch;
     int scalpPoseNode=-1;
     std::unique_ptr<ScalpSkinning> scalpSkinning;
     render::mat4 scalpBindNodeInverse{};
@@ -273,7 +272,6 @@ struct CreatorApp {
         human={};
         scalpBindPositions.clear();
         scalpAnimatedPositions.clear();
-        scalpSkinScratch.clear();
         scalpPoseNode=-1;
         scalpSkinning.reset();
         cache->pruneExpired();
@@ -675,8 +673,6 @@ struct CreatorApp {
             std::vector<mat4> nextFacePose(proposed.head->nodes.size());
             std::vector<float3> nextScalpAnimated(
                 proposedScalp.bindPositions.size());
-            std::vector<float3> nextScalpSkinScratch(
-                proposedScalp.bindPositions.size());
             try {
                 nextWorld=std::make_unique<World>();
                 nextEntity=nextWorld->create();
@@ -805,7 +801,6 @@ struct CreatorApp {
             facePose=std::move(nextFacePose);
             scalpBindPositions=std::move(proposedScalp.bindPositions);
             scalpAnimatedPositions=std::move(nextScalpAnimated);
-            scalpSkinScratch=std::move(nextScalpSkinScratch);
             scalpPoseNode=proposedScalp.node;
             scalpSkinning=std::move(proposedScalp.skinning);
             scalpBindNodeInverse=proposedScalp.nodeBindInverse;
@@ -2119,8 +2114,7 @@ struct CreatorApp {
                     // MotionWeave owns all node matrices; the VIVID adapter
                     // only performs presentation CPU skinning of scalp proxy.
                     validPose=scalpSkinning->evaluate(
-                        facePose,frameHead,scalpAnimatedPositions,
-                        scalpSkinScratch);
+                        facePose,frameHead,scalpAnimatedPositions);
                 } else {
                     const auto delta=frameHead.inverse() *
                         facePose[std::size_t(scalpPoseNode)] *
