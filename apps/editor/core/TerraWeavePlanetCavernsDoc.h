@@ -214,6 +214,7 @@ inline CavePlanetCutPlan planLocalSurfaceCut(const CavePlanetFrame& frame,
         throw std::invalid_argument("Caverns chart cut source identity");
     std::map<int,CavePlanetSurfaceSlot> faces;
     const auto n=frame.surface().bodies[size_t(frame.body())].faceSize;
+    const auto charts=projectPlanetSurface(frame,patch.bodyTriangles);
     for(size_t i=0;i<patch.cells.size();++i){
         const auto cell=patch.cells[i];
         if(cell.face<0||cell.face>=6||cell.x<0||cell.x>=n||cell.z<0||cell.z>=n)
@@ -222,7 +223,7 @@ inline CavePlanetCutPlan planLocalSurfaceCut(const CavePlanetFrame& frame,
         slot.key={cell.face,0,0,n,0};
         for(size_t j=0;j<2;++j){
             const auto& body=patch.bodyTriangles[i*2+j];
-            const auto chart=projectPlanetSurfaceTriangle(frame,body);
+            const auto& chart=charts[i*2+j];
             const auto& source=patch.chartTriangles[i*2+j];
             if(chart.a!=source.a||chart.b!=source.b||chart.c!=source.c)
                 throw std::invalid_argument("Caverns chart cut source projection mismatch");

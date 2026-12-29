@@ -1,9 +1,7 @@
 // Terrain stage of the generator after engine/fledge/map_shape.fdg: ways between bases and what is written to the map. Integer only.
 #include "GenInternal.h"
-#include "engine/fledge/Call.h"
-#include "engine/nav/BestFirstSearch.h"
+#include "GenFledge.h"
 #include <cstdlib>
-#include <queue>
 
 namespace nemi::gen {
 
@@ -60,8 +58,7 @@ void makeMap(Ctx& c) {
     c.lvl.resize(n);
     c.biome.resize(n);
     std::vector<int32_t> moist(n);
-    const auto bytes = [](auto& list) { return fledge::detail::items(std::span(reinterpret_cast<uint8_t*>(list.data()), list.size())); };
-    const auto made = nemi_fdg_map_make(plan, fledge::detail::items(std::span(given)), fledge::detail::items(std::span(c.hg.v)), bytes(c.cell), bytes(c.lvl), bytes(c.biome), fledge::detail::items(std::span(moist)));
+    const auto made = nemi_fdg_map_make(plan, listOf(given), listOf(c.hg.v), listOf(c.cell), listOf(c.lvl), listOf(c.biome), listOf(moist));
     if (made.len < 3) throw std::runtime_error("generate: the map could not be made");
     const std::span out(made.ptr, size_t(made.len));
     c.starts.clear();
@@ -79,7 +76,7 @@ std::vector<int16_t> cornersOut(const Ctx& c) {
     return out;
 }
 
-void buildGrid(const Ctx& c, game::MapGrid& g, bool withObjects) {
+void buildGrid(const Ctx& c, game::MapGrid& g) {
     g.init(c.w, c.h);
     for (int i = 0; i < c.w * c.h; ++i) {
         const int dk = c.R.findDiggable(c.cell[size_t(i)]);
@@ -96,141 +93,37 @@ void buildGrid(const Ctx& c, game::MapGrid& g, bool withObjects) {
         for (size_t k = 0; k < tr.slopeClasses.size() && k < 15; ++k) g.slopeLimit[k + 1] = game::MapGrid::slopeUnits(tr.slopeClasses[k]);
         g.enableHeightfield(c.R.levelHeight);
     }
-    if (withObjects) for (auto& r : c.blockRects) g.block(r[0], r[1], r[2], r[3], 1);
+    for (auto& r : c.blockRects) g.block(r[0], r[1], r[2], r[3], 1);
 }
 
-std::vector<uint8_t> reachable(const Ctx& c, const game::MapGrid& g, int sx, int sy, bool dig) {
-    std::vector<uint8_t> seen(size_t(c.w * c.h), 0);
-    if (!c.inside(sx, sy)) return seen;
-    auto ok = [&](int x0, int y0, int x1, int y1) {
-        if (dig && g.dig[size_t(c.ci(x1, y1))]) return true;
-        return g.stepAllowed(x0, y0, x1, y1, game::kLayerGround);
-    };
-    std::queue<int> q;
-    q.push(c.ci(sx, sy)); seen[size_t(c.ci(sx, sy))] = 1;
-    while (!q.empty()) {
-        int i = q.front(); q.pop();
-        int x = i % c.w, y = i / c.w;
-        for (auto [dx, dy] : {std::pair{1, 0}, std::pair{-1, 0}, std::pair{0, 1}, std::pair{0, -1}}) {
-            int nx = x + dx, ny = y + dy;
-            if (!c.inside(nx, ny) || seen[size_t(c.ci(nx, ny))]) continue;
-            if (dig && g.dig[size_t(i)] == 0 && !g.passable(x, y, game::kLayerGround) && !(x == sx && y == sy)) continue;
-            if (!ok(x, y, nx, ny)) continue;
-            seen[size_t(c.ci(nx, ny))] = 1; q.push(c.ci(nx, ny));
-        }
-    }
-    return seen;
+::MapFold foldOf(const Ctx& c) {
+    return {.kind = int32_t(c.sym.kind), .n = c.sym.n, .wide = c.w, .high = c.h, .exact = std::is_same_v<Real, Fixed>};
 }
 
-// cheapest cell path from a to b where every non-walkable step costs extra (GenInternal.h)
-std::vector<int> repairPath(const Ctx& c, const game::MapGrid& g, int ax, int ay, int bx, int by, bool dig, const std::vector<uint8_t>* objects) {
-    const int N = c.w * c.h;
-    std::vector<int32_t> dist(static_cast<size_t>(N), INT32_MAX), par(static_cast<size_t>(N), -1);
-    using It = std::pair<int32_t, int32_t>;
-    nav::SearchFrontier<It> pq;   // SPATIUM best-first search (BestFirstSearch.h)
-    const int s = c.ci(ax, ay), t = c.ci(bx, by);
-    dist[size_t(s)] = 0; pq.push({0, s});
-    nav::runBestFirstSearch(pq, [&](const It& e) {
-        if (e.first != dist[size_t(e.second)]) return nav::SearchStep::Skip;
-        return e.second == t ? nav::SearchStep::Stop : nav::SearchStep::Expand;
-    }, [&](const It& e, auto&) {
-        const int i = e.second;
-        const int x = i % c.w, y = i / c.w;
-        for (auto [dx, dy] : {std::pair{1, 0}, std::pair{-1, 0}, std::pair{0, 1}, std::pair{0, -1}}) {
-            const int nx = x + dx, ny = y + dy;
-            if (!c.inside(nx, ny) || (!objects && (nx == 0 || ny == 0 || nx == c.w - 1 || ny == c.h - 1))) continue;   // never carve the rim
-            const int j = c.ci(nx, ny);
-            int cost = 10;
-            const bool walk = (dig && g.dig[size_t(j)]) || g.stepAllowed(x, y, nx, ny, game::kLayerGround);
-            if (!walk) cost = objects ? 1000000 : c.cell[size_t(j)] == '~' ? 60 : 90;   // objects mode: terrain is already connected
-            else if (objects && (*objects)[size_t(j)]) cost = (*objects)[size_t(j)] == 2 ? 5000 : 25;
-            if (dist[size_t(i)] + cost < dist[size_t(j)]) { dist[size_t(j)] = dist[size_t(i)] + cost; par[size_t(j)] = i; pq.push({dist[size_t(j)], j}); }
-        }
-    });
-    std::vector<int> path;
-    if (dist[size_t(t)] == INT32_MAX) return path;
-    for (int i = t; i >= 0; i = par[size_t(i)]) path.push_back(i);
-    std::reverse(path.begin(), path.end());
-    return path;
+::MapFooting footingOf(const Ctx& c) {
+    return {.steepest = game::MapGrid::slopeUnits(c.R.terrain.maxSlopeGround), .smooth = c.model == game::TerrainModel::Heightfield, .digs = c.digPlain != 0};
+}
+
+std::vector<uint8_t> diggableLetters(const Ctx& c) {
+    std::vector<uint8_t> out;
+    for (const auto& d : c.R.diggables) out.push_back(uint8_t(d.ch));
+    return out;
 }
 
 void ensureConnectivity(Ctx& c) {
     if (c.connect == "none" || c.starts.size() < 2) return;
-    const bool dig = c.digPlain != 0;
-    const int32_t maxStep = c.model == game::TerrainModel::Heightfield
-        ? int32_t((int64_t(q16(c.R.terrain.maxSlopeGround)) * kHU >> 16) * 7 / 10) : 0;   // margin under the limit
-    for (int round = 0; round < 12; ++round) {
-        game::MapGrid g;
-        buildGrid(c, g, false);
-        const int sx = int(c.starts[0].x >> 16), sy = int(c.starts[0].y >> 16);
-        std::vector<uint8_t> seen = reachable(c, g, sx, sy, dig);
-        int bad = -1;
-        for (size_t k = 1; k < c.starts.size(); ++k)
-            if (!seen[size_t(c.ci(int(c.starts[k].x >> 16), int(c.starts[k].y >> 16)))]) { bad = int(k); break; }
-        if (bad < 0) {
-            c.info.set("repairs", Json::number(int64_t(round)));
-            // reserve the walkable route between consecutive starts so objects never wall it off
-            for (size_t k = 1; k < c.starts.size(); ++k) {
-                std::vector<int> p = repairPath(c, g, int(c.starts[k - 1].x >> 16), int(c.starts[k - 1].y >> 16), int(c.starts[k].x >> 16), int(c.starts[k].y >> 16), dig);
-                if (!p.empty()) c.corridors.push_back(std::move(p));
-            }
-            return;
-        }
-        std::vector<int> path = repairPath(c, g, sx, sy, int(c.starts[size_t(bad)].x >> 16), int(c.starts[size_t(bad)].y >> 16), dig);
-        if (path.empty()) break;
-        c.corridors.push_back(path);
-        if (c.model == game::TerrainModel::Heightfield) {
-            // a road along the path: smoothed heights, climb per cell limited to a quarter of the slope limit,
-            // written to the corners of the path cells and their neighbours (all symmetric images)
-            std::vector<int32_t> t(path.size());
-            for (size_t k = 0; k < path.size(); ++k) {
-                int64_t sum = 0; int cnt = 0;
-                for (int d = -4; d <= 4; ++d) {
-                    const int64_t j = int64_t(k) + d;
-                    if (j < 0 || j >= int64_t(path.size())) continue;
-                    sum += std::max(c.hg.cell(path[size_t(j)] % c.w, path[size_t(j)] / c.w), c.sea + kHU / 4); ++cnt;
-                }
-                t[k] = int32_t(sum / cnt);
-            }
-            const int32_t step = std::max<int32_t>(1, maxStep * 10 / 28);
-            for (size_t k = 1; k < t.size(); ++k) t[k] = std::clamp(t[k], t[k - 1] - step, t[k - 1] + step);
-            for (size_t k = t.size() - 1; k-- > 0;) t[k] = std::clamp(t[k], t[k + 1] - step, t[k + 1] + step);
-            for (size_t k = 0; k < path.size(); ++k) {
-                const int x = path[k] % c.w, y = path[k] / c.w;
-                for (int cy = y - 1; cy <= y + 2; ++cy)
-                    for (int cx = x - 1; cx <= x + 2; ++cx) {
-                        if (cx < 0 || cy < 0 || cx > c.w || cy > c.h) continue;
-                        c.forCornerImages(cx, cy, [&](int ix, int iy) { c.hg.at(ix, iy) = t[k]; });
-                    }
-                c.forImages(x, y, [&](int ix, int iy, int) { char& ch = c.cell[size_t(c.ci(ix, iy))]; if (ch == '~' || ch == '#' || ch == '=') ch = '.'; });
-            }
-            continue;
-        }
-        // fix every blocking step on the path, on all symmetric images
-        int8_t curLv = c.lvl[size_t(path[0])];
-        for (size_t k = 1; k < path.size(); ++k) {
-            const int i = path[k], pi = path[k - 1];
-            const int x = i % c.w, y = i / c.w, px = pi % c.w, py = pi / c.w;
-            const bool walk = (dig && g.dig[size_t(i)]) || g.stepAllowed(px, py, x, y, game::kLayerGround);
-            if (walk) { curLv = c.lvl[size_t(i)]; continue; }
-            c.forImages(x, y, [&](int ix, int iy, int) {
-                char& ch = c.cell[size_t(c.ci(ix, iy))];
-                if (ch == '~') ch = c.connect == "shallows" || c.shape == "islands" ? '=' : '.';
-                else if (ch == '#') ch = c.rockBases ? 'R' : '.';
-                else if (dig && c.R.findDiggable(ch) < 0 && !(game::cellFlagsFromChar(ch) & game::kCellGround)) ch = '.';
-            });
-            if (c.model == game::TerrainModel::Levels) {
-                const int8_t l = c.lvl[size_t(i)];
-                if (l != curLv) {   // ramp: step the level by one toward the target and mark both cells
-                    const int8_t nl = int8_t(curLv + (l > curLv ? 1 : -1));
-                    c.forImages(x, y, [&](int ix, int iy, int) { c.lvl[size_t(c.ci(ix, iy))] = nl; c.cell[size_t(c.ci(ix, iy))] = '/'; });
-                    c.forImages(px, py, [&](int ix, int iy, int) { if (c.cell[size_t(c.ci(ix, iy))] != '~') c.cell[size_t(c.ci(ix, iy))] = '/'; });
-                    curLv = nl;
-                } else curLv = l;
-            }
-        }
-    }
-    c.warn("start areas could not be fully connected (check terrain params)");
+    const fledge::detail::ThreadMemory memory;
+    const bool smooth = c.model == game::TerrainModel::Heightfield;
+    const int32_t steepest = smooth ? int32_t((int64_t(q16(c.R.terrain.maxSlopeGround)) * kHU >> 16) * 7 / 10) : 0;   // margin under the limit
+    const ::MapRepair repair{.climb = std::max(1, steepest * 10 / 28), .sea = c.sea, .fords = c.connect == "shallows" || c.shape == "islands", .rock_bases = c.rockBases};
+    const std::vector<uint8_t> letters = diggableLetters(c);
+    std::vector<int32_t> starts;
+    for (const P2& s : c.starts) starts.push_back(c.ci(int(s.x >> 16), int(s.y >> 16)));
+    const auto made = nemi_fdg_map_join(foldOf(c), footingOf(c), listOf(letters), listOf(c.cell), listOf(c.lvl), listOf(c.hg.v), listOf(starts), repair);
+    if (made.len < 1) throw std::runtime_error("generate: the bases of the map could not be joined");
+    if (made.ptr[0] < 0) c.warn("start areas could not be fully connected (check terrain params)");
+    else c.info.set("repairs", Json::number(int64_t(made.ptr[0])));
+    c.corridors.assign(made.ptr + 1, made.ptr + made.len);
 }
 
 Json materialRows(const Ctx& c) {

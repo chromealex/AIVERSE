@@ -1,3 +1,4 @@
+#include "engine/spatial/BudgetedPointBvh.h"
 #include "engine/world/TerraWeaveCavernsRaycast.h"
 #include <cstdlib>
 #include <iostream>
@@ -50,12 +51,12 @@ int main(){
     canonicalizeCaveSnapshot(*source);
     size_t fields=0,rays=0,meshes=0;
     for(const CaveSdfIndexConfig cfg:std::array<CaveSdfIndexConfig,4>{
-        CaveSdfIndexConfig{100,1,1},CaveSdfIndexConfig{4096,256,262144},
-        CaveSdfIndexConfig{1000000,65536,4000000},CaveSdfIndexConfig{500,8,64}}){
+        CaveSdfIndexConfig{100},CaveSdfIndexConfig{4096},
+        CaveSdfIndexConfig{1000000},CaveSdfIndexConfig{500}}){
         const CaveSnapshotSpatialIndex index(source,cfg);
         check(index.revision()==source->sourceRevision&&index.frozenSnapshot()==source);
-        check(index.stats().stampPostings<=cfg.maxCellPostings&&
-              index.stats().entrancePostings<=cfg.maxCellPostings);
+        check(index.stats().stamps==source->stamps.size()&&
+              index.stats().entrances==source->entrances.size());
         auto verify=[&](PointCm p){
             check(index.field(p)==caveSnapshotFieldCm(*source,p));
             ++fields;

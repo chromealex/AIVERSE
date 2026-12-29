@@ -6,7 +6,10 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | --- | --- | --- |
 | Links in files of models that move or are replaced: GLB, OBJ, MTL, XML; the order of names | `apps/editor/fledge/resource_repair.fdg` | C++ of `apps/studio-native/{StudioModelRepairBytes,StudioTextResourceRepair,StudioAssetReferences}.h` |
 | Pages and outlines of texture atlases, for `tools/atlas` | packages `atlas` and `geometry` (`outline`) of Fledge | C++ of `tools/atlas/{AtlasPacker,AtlasMesh}.cpp` |
+| Which pictures go to atlases, the frames of sheets, drawing of the pages (docs/game-format.md "Texture atlases") | `apps/editor/fledge/atlas_rules.fdg` | `tools/atlas/AtlasBuild.cpp` (rest of it: groups, files, counting) |
+| Projects of 4.x and 5.x for this engine: what each file is, its steps, the project file and the report | `apps/editor/fledge/project_steps.fdg` | `tools/migrate/ProjectMigrate.cpp` (rest of it: reading, writing, the include graph of the rules) |
 | Pictures of icons and launch screens: size, masks, turned pictures, letters, `.ico` and `.icns` | `apps/editor/fledge/pictures.fdg` | C++ of `tools/branding/BrandImage.cpp` |
+| Changes of road networks in the editor: snapping, cutting, drawing with branches from lanes and bridges over water, moving, removing | `engine/fledge/road_edit.fdg` | `apps/editor/core/RoadOps.cpp` (rest of it: the operations) |
 | The mark of Nemi, the page of a project file with its band and the soft edge of a logo | `apps/editor/fledge/icon_art.fdg` | C++ of `tools/branding/{Icons,ProjectIcon}.cpp` |
 | Pictures of UI kits: designs from a seed, controls, resources, painted sheets, dyes | `apps/editor/fledge/ui_tiles.fdg`, `ui_icons.fdg`, `ui_art.fdg` | C++ of `tools/art2d/{UiSprites,UiPaint,UiControls}.cpp` |
 | Ground of a map in Studio: heights, borders of regions, the top of models | `apps/editor/fledge/ground.fdg` | C++ of `apps/studio-native/{StudioTerrainGeometry,StudioRegionBorders}.h`, `apps/editor/core/TerrainTileSurface.h` |
@@ -36,6 +39,9 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Files of a build: rules of `packaging.files`, pictures counted in pixels, names of licenses | `apps/editor/fledge/build_files.fdg` | `tools/nemibuild` `FileRules.cpp` (rest of it: pictures and ASTC), `UiSpriteSheets.h`, `Notices.h` |
 | Map layers in a shared document: changed squares as base64 | `apps/editor/fledge/map_tiles.fdg` | the tiles of `apps/editor/core/MapCollab.cpp` |
 | Map layers as texts of its document, with the discs and rectangles of old maps | `apps/editor/fledge/cell_rows.fdg` | the layers of `MapDoc::parseJson`, `toJson` and of the bodies in `MapDocPlanet.cpp` |
+| The report of a playtest: classes of runs, balance, the pages (docs/playtest.md) | `engine/fledge/playtest_report.fdg` | `engine/playtest/PlaytestReport.cpp` (rest of it: the calls) |
+| Who is stuck, idle or at a dead end in a playtest, its pictures from above (docs/playtest.md) | `engine/fledge/playtest_watch.fdg`, `playtest_frame.fdg` | `engine/playtest/Playtest.cpp` (rest of it: reading the simulation, PNG, JSON of a run) |
+| Mechanics from a description: building blocks, reading, the change of the rules (docs/mechanic-composer.md) | `engine/fledge/mechanic_blocks.fdg`, `mechanic_words.fdg`, `mechanic_plan.fdg` | `engine/playtest/MechanicComposer.cpp` (rest of it: JSON of parts and changes, writing them into the rules) |
 | Whether the player of a map can get stuck (docs/softlock-check.md) | `engine/fledge/softlock.fdg` | the search of `engine/playtest/SoftlockCheck.cpp` (rest of it: the calls) |
 | Report of a build about its pack, atlas and parts | `apps/editor/fledge/build_report.fdg` | `packReportJson` and the texts of `tools/nemibuild/main.cpp`, `AtlasStats::toJson`, `report` |
 | The task of the agent that finishes the wizard's game, and what its program writes | `apps/editor/fledge/agent_work.fdg` | `apps/editor/core/WizardAgent.cpp` (rest of it: finding and running the program) |

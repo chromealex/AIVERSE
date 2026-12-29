@@ -1,0 +1,210 @@
+// The sound of a physics scene (engine/audio/contact/PhysicsSound.h): which blows of a tick are heard and which of them sound the
+// same, which bodies scrape or roll, and how loud the stream of each is.
+// GPU-TWIN: exempt — a few blows and streams for each tick, handed to the mixer.
+// SIMD: exempt — a few numbers for each blow; the loop over a block is one the compiler turns into SIMD.
+use math
+
+const _EDGE = 5 // cells of a body along each axis: a blow elsewhere in a cell sounds the same
+
+value struct BangHit {
+	weight: f32 // speed times the lighter mass
+	a: u32
+	b: u32
+}
+
+value struct BangPlace {
+	x: f32
+	y: f32
+	z: f32
+	i: f32 // rotation
+	j: f32
+	k: f32
+	s: f32
+	ex: f32 // extents of the shape
+	ey: f32
+	ez: f32
+	endless: bool
+}
+
+value struct BangBlow {
+	speed: f32 // as heard: in steps of half a doubling
+	loud: f32  // factor for the real speed
+	x: f32     // on the first body, in its space
+	y: f32
+	z: f32
+	nx: f32
+	ny: f32
+	nz: f32
+	ox: f32    // on the other one
+	oy: f32
+	oz: f32
+	onx: f32
+	ony: f32
+	onz: f32
+	held: f32  // a body that rests on others cannot ring freely
+	step: int
+	cell: int
+	grip: int
+}
+
+value struct RubBody {
+	vx: f32
+	vy: f32
+	vz: f32
+	body: u32
+	to: int // where its touches end
+}
+
+value struct RubTouch {
+	other: u32
+	px: f32
+	py: f32
+	pz: f32
+	nx: f32 // into the body
+	ny: f32
+	nz: f32
+	sx: f32 // slip
+	sy: f32
+	sz: f32
+	force: f32
+}
+
+value struct RubFound {
+	weight: f32
+	speed: f32
+	force: f32
+	body: u32
+	touch: int // the hardest one, -1: none
+	rolling: bool
+}
+
+// The blows from strong to weak.
+fn order(hits: [BangHit], out: [int]) {
+	for i in 0..len(out) { out[i] = i }
+	if len(out)<2 { return }
+	sort_by(out, (i, k) => _before(hits[i], hits[k]))
+}
+
+fn _before(x, y: BangHit) -> bool {
+	if x.weight!=y.weight { return x.weight>y.weight }
+	return x.a!=y.a ? x.a<y.a : x.b<y.b
+}
+
+value struct Three {
+	x: f32
+	y: f32
+	z: f32
+}
+
+fn _cross(ax, ay, az, bx, by, bz: f32) -> Three = Three { x: ay*bz-az*by, y: az*bx-ax*bz, z: ax*by-ay*bx }
+
+// A direction of the world in the space of the body.
+fn _turned(p: BangPlace, x, y, z: f32) -> Three {
+	let a = _cross(p.i, p.j, p.k, x, y, z)
+	let b = _cross(p.i, p.j, p.k, a.x-p.s*x, a.y-p.s*y, a.z-p.s*z)
+	return Three { x: x+2.0*b.x, y: y+2.0*b.y, z: z+2.0*b.z }
+}
+
+fn _along(x, extent: f32) -> int = int(math.clamp((x/extent+0.5)*f32(_EDGE), 0.0, f32(_EDGE-1)))
+
+fn _cell(b: BangPlace, at: Three) -> int {
+	return b.endless ? 0 : (_along(at.x, b.ex)*_EDGE+_along(at.y, b.ey))*_EDGE+_along(at.z, b.ez)
+}
+
+// The normal goes from a to b; `resting` is the number of touches of a with bodies other than b.
+fn blow(a, b: BangPlace, x, y, z, nx, ny, nz, speed: f32, resting: int) -> BangBlow {
+	let step = int(math.roundf(math.log2f(max(speed, 0.05))*2.0))
+	let heard = math.powf(2.0, f32(step)/2.0)
+	let at = _turned(a, x-a.x, y-a.y, z-a.z)
+	let n = _turned(a, -nx, -ny, -nz)
+	let other = _turned(b, x-b.x, y-b.y, z-b.z)
+	let on = _turned(b, nx, ny, nz)
+	let held: f32 = min(0.8, 0.2*f32(resting))
+	return BangBlow {
+		speed: heard
+		loud: math.powf(speed/heard, 0.5)
+		x: at.x
+		y: at.y
+		z: at.z
+		nx: n.x
+		ny: n.y
+		nz: n.z
+		ox: other.x
+		oy: other.y
+		oz: other.z
+		onx: on.x
+		ony: on.y
+		onz: on.z
+		held
+		step
+		cell: _cell(a, at)*_EDGE*_EDGE*_EDGE+_cell(b, other)
+		grip: int(held*5.0)
+	}
+}
+
+// The bodies that scrape or roll and are heard, the loudest first; gives how many of `out` are filled.
+fn rubs(bodies: [RubBody], touches: [RubTouch], out: [RubFound]) -> int {
+	var count = 0
+	var from = 0
+	for b in bodies {
+		var force: f32 = 0.0
+		var slide: f32 = 0.0
+		var roll: f32 = 0.0
+		var most: f32 = 0.0
+		var hardest = -1
+		for i in from..b.to {
+			let t = touches[i]
+			let into = b.vx*t.nx+b.vy*t.ny+b.vz*t.nz
+			let x = b.vx-into*t.nx
+			let y = b.vy-into*t.ny
+			let z = b.vz-into*t.nz
+			force += t.force
+			slide += t.force*math.sqrt(t.sx*t.sx+t.sy*t.sy+t.sz*t.sz)
+			roll += t.force*math.sqrt(x*x+y*y+z*z)
+			if t.force>most {
+				most = t.force
+				hardest = i
+			}
+		}
+		from = b.to
+		if force<=0.0 { continue }
+		slide /= force
+		roll /= force
+		let rolling = slide<0.25*roll
+		let speed = rolling ? roll : slide
+		if !(speed>0.04) { continue }
+		let one = RubFound { weight: speed*force, speed, force, body: b.body, touch: hardest, rolling }
+		// into its place among the loudest
+		if count==len(out)&&(count==0||!_louder(one, out[count-1])) { continue }
+		var at = count<len(out) ? count : count-1
+		while at>0&&_louder(one, out[at-1]) {
+			out[at] = out[at-1]
+			at -= 1
+		}
+		out[at] = one
+		if count<len(out) { count += 1 }
+	}
+	return count
+}
+
+fn _louder(x, y: RubFound) -> bool = x.weight!=y.weight ? x.weight>y.weight : x.body<y.body
+
+// How many samples a stream gets now, so that it stays about `ahead` samples in front of the mixer.
+fn wanted(queued, ahead, tick: int) -> int {
+	return queued==0 ? ahead : queued<ahead ? tick+tick/4 : queued<2*ahead ? tick-tick/4 : 0
+}
+
+// Loudness on the scale of ContactSound.h toClip().
+fn _loudness(peak: f32) -> f32 {
+	return peak>0.0 ? math.powf(math.clamp((20.0*math.log10f(peak/2.0e-5)-35.0)/85.0, 0.0, 1.0), 1.6) : 0.0
+}
+
+// Brings a block of pressure to full scale; gives the factor at its end, `before` is that of the block before (0: the first).
+fn block(samples: [f32], level, before: f32) -> f32 {
+	let target: f32 = level>1.0e-7 ? _loudness(level)/level : 0.0
+	let to = before==0.0||target<before ? target : before+(target-before)*0.1 // never above full scale
+	let n = len(samples)
+	let count = f32(n)
+	for i in 0..n { samples[i] = min(1.0, max(-1.0, samples[i]*(before+(to-before)*f32(i+1)/count))) }
+	return to
+}
