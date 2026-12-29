@@ -506,6 +506,12 @@ of the world 101 / 228 ns, the light at a point 42 / 74 ns.
 
 `GPU-TWIN`: the grid is the twin of `gi_probes`; trees are made on the CPU and read by the card. `SIMD`: the boxes of a node are met four numbers at once.
 
+On the graphics card (`gi_card.fdg`): `GiGpuSmallScene.h` and `GiGpuPagedCasterPacket.h` only declare now, `engine/render/fledge/GiCard.cpp` hands over what
+they hold. Sent are the pieces of 4 KB whose bytes changed, as before. 7903 good changes and answers of random scenes on a device that sometimes refuses give the
+same 37747 calls as the C++ before (`tests/fledge/light_card.cpp`). `gi_card.fdg` also has the rules of grids around a camera of `GiMainGpuBridge.h`, and
+`caster_refit.fdg` the calls of `GiGpuCasterRefitMetal.h` and `GiGpuClusterCasterBatch.h`: equal for 200000 random grids and 60000 random batches, but what these
+classes keep from frame to frame is still C++.
+
 ## Lamps of LumaWeave in detail
 
 `luma_lights.fdg` says how large a picture and how many tries a view may have, slows down when the card is late, gives the light of all lamps at a
