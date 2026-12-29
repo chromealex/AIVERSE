@@ -1,0 +1,411 @@
+// Buildings of boxes that break (engine/mechanics/StructureDestruction.h): the state of one, its steps and its save. What harm does, what stands and how rubble
+// falls is structures.fdg.
+//
+// GPU-TWIN: exempt. A few hits on one building.
+use archive
+use real
+use space
+use state_saves
+use structures
+
+const KIND = 202 // of its saves
+const _MOST_HITS = 4096
+
+struct Box[T] { low, high: space.Three[T] }
+
+struct Piece[T] {
+	id, health, armour: long
+	box: Box[T]
+	holds: bool // by itself
+	across, up, along: int // into how many it breaks each way, once
+	breaks: long // one hit of at least so much breaks it; 0: none does
+}
+
+struct Rubble[T] {
+	id, piece: long
+	box: Box[T]
+	speed: space.Three[T]
+	came: long // tick
+	still: bool
+}
+
+struct Building[T] {
+	pieces: [Piece[T]] // rising by id
+	rubble: [Rubble[T]] // the same
+	next, next_rubble: long
+	last: long // tick
+	begun: bool
+}
+
+struct BuildingRules[T] {
+	gravity, ground, near, rest, bounce: T // near: how far two pieces that touch may be apart; rest: the speed at which rubble lies still
+	lasts: long // ticks that rubble stays
+	most, most_rubble: long
+	falls: bool // what nothing holds falls
+}
+
+struct Blow[T] {
+	id: long
+	at: space.Three[T]
+	radius: T
+	amount: long // at the centre, nothing at the radius
+	push: space.Three[T]
+}
+
+// Kinds: structures.DAMAGED, BROKEN...
+struct Broke {
+	kind: int
+	piece, value: long
+}
+
+struct Child { id, parent: long }
+
+struct Report[T] {
+	removed, added: [Box[T]]
+	dirty: [Box[T]] // one around all that changed, or none
+	events: [Broke]
+	rubble: [Rubble[T]]
+	children: [Child] // also those that went in the same tick
+}
+
+fn building[T]() -> Building[T] = Building { pieces: [], rubble: [], next: 1, next_rubble: 1, last: 0, begun: false }
+
+fn usual_rules[T: real.Real](one: T) -> BuildingRules[T] {
+	return BuildingRules {
+		gravity: real.ratio(one, 98, 10), ground: real.whole(one, 0), near: real.ratio(one, 1, 20), rest: real.ratio(one, 1, 2), bounce: real.ratio(one, 1, 5), lasts: 1800, most: 8192,
+		most_rubble: 2048, falls: true
+	}
+}
+
+fn _numbers[T: real.Real](c: BuildingRules[T]) -> [T] = [c.gravity, c.ground, c.near, c.rest, c.bounce]
+fn sound_rules[T: real.Real](c: BuildingRules[T]) -> bool = structures.sound_rules(_numbers(c), c.most, c.most_rubble)
+
+struct _Rows[T] {
+	words: [long]
+	n: [T]
+	halves: [int]
+}
+
+fn _put_box[T](n: [T], at: int, b: Box[T]) {
+	n[at] = b.low.x
+	n[at+1] = b.low.y
+	n[at+2] = b.low.z
+	n[at+3] = b.high.x
+	n[at+4] = b.high.y
+	n[at+5] = b.high.z
+}
+fn _box_at[T](n: [T], at: int) -> Box[T] = Box { low: space.Three { x: n[at], y: n[at+1], z: n[at+2] }, high: space.Three { x: n[at+3], y: n[at+4], z: n[at+5] } }
+fn _put[T](n: [T], at: int, v: space.Three[T]) {
+	n[at] = v.x
+	n[at+1] = v.y
+	n[at+2] = v.z
+}
+
+fn _pieces[T: real.Real](list: [Piece[T]], zero: T) -> _Rows[T] {
+	let step = structures.STEP
+	let r = _Rows { words: array(step*len(list), long(0)), n: array(step*len(list), zero), halves: array(2*step*len(list), 0) }
+	for i in 0..len(list) {
+		let p = list[i]
+		let a = step*i
+		r.words[a] = p.id
+		r.words[a+structures.P_HEALTH] = p.health
+		r.words[a+structures.P_ARMOUR] = p.armour
+		r.words[a+structures.P_BREAKS] = p.breaks
+		_put_box(r.n, a+structures.P_BOX, p.box)
+		r.halves[2*a+structures.PH_HOLDS] = p.holds ? 1 : 0
+		r.halves[2*a+structures.PH_PARTS] = p.across
+		r.halves[2*a+structures.PH_PARTS+1] = p.up
+		r.halves[2*a+structures.PH_PARTS+2] = p.along
+	}
+	return r
+}
+
+struct _Fallen[T] {
+	words: [long]
+	n: [T]
+	came: [u32]
+	still: [u8]
+}
+fn _rubble[T: real.Real](list: [Rubble[T]], zero: T) -> _Fallen[T] {
+	let step = structures.STEP
+	let came: [u32] = array(2*step*len(list), 0)
+	let still: [u8] = array(8*step*len(list), 0)
+	let r = _Fallen { words: array(step*len(list), long(0)), n: array(step*len(list), zero), came, still }
+	for i in 0..len(list) {
+		let d = list[i]
+		let a = step*i
+		r.words[a] = d.id
+		r.words[a+structures.D_PIECE] = d.piece
+		_put_box(r.n, a+structures.D_BOX, d.box)
+		_put(r.n, a+structures.D_SPEED, d.speed)
+		r.came[2*a+structures.DH_CAME] = d.came
+		r.still[8*a+structures.DM_STILL] = d.still ? 1 : 0
+	}
+	return r
+}
+
+fn sound_piece[T: real.Real](p: Piece[T]) -> bool {
+	let r = _pieces([p], real.whole(p.box.low.x, 0))
+	return structures.sound_piece(r.words, r.n, r.halves, 0)
+}
+
+fn sound[T: real.Real](zero: T, s: Building[T]) -> bool {
+	for i in 1..len(s.pieces) { if s.pieces[i].id<=s.pieces[i-1].id { return false } }
+	for i in 1..len(s.rubble) { if s.rubble[i].id<=s.rubble[i-1].id { return false } }
+	let p = _pieces(s.pieces, zero)
+	let r = _rubble(s.rubble, zero)
+	return structures.sound(p.words, p.n, p.halves, r.words, r.n, s.next, s.next_rubble)
+}
+
+fn _place[T](list: [Piece[T]], id: long) -> int {
+	var low = 0
+	var high = len(list)
+	while low<high {
+		let middle = (low+high)/2
+		if list[middle].id<id { low = middle+1 } else { high = middle }
+	}
+	return low
+}
+
+// One with the id 0 gets the next free one. Do not change it afterwards.
+fn add[T: real.Real](s: Building[T], p: Piece[T]) -> bool {
+	if p.id==0 { p.id = s.next }
+	let at = _place(s.pieces, p.id)
+	if !sound_piece(p)||at<len(s.pieces)&&s.pieces[at].id==p.id { return false }
+	s.next = max(s.next, p.id+1)
+	insert(s.pieces, at, p)
+	return true
+}
+
+fn _six[T: real.Real](b: Box[T]) -> [T] {
+	let n = array(6, b.low.x)
+	_put_box(n, 0, b)
+	return n
+}
+fn touch[T: real.Real](a, b: Box[T], near: T) -> bool = structures.touch(_six(a), 0, _six(b), 0, near)
+fn gap[T: real.Real](b: Box[T], p: space.Three[T]) -> T = structures.gap(_six(b), 0, p.x, p.y, p.z)
+
+// For each piece whether it stands: 1, or 0.
+fn standing[T: real.Real](s: Building[T], near: T) -> [u8] {
+	let marks: [u8] = array(len(s.pieces), 0)
+	let r = _pieces(s.pieces, near)
+	structures.held(r.n, r.halves, near, marks)
+	return marks
+}
+
+// The same where the owner says which pieces pass on what holds them, and which ones touch.
+fn standing_by[T: real.Real](s: Building[T], passes: fn(Piece[T]) -> bool, touches: fn(Piece[T], Piece[T]) -> bool) -> [u8] {
+	let marks: [u8] = array(len(s.pieces), 0)
+	let sources: [u8] = []
+	for p in s.pieces { push(sources, passes(p) ? (p.holds ? 3 : 2) : 0) }
+	structures.held_by(sources, (a, b) => touches(s.pieces[a], s.pieces[b]), marks)
+	return marks
+}
+
+fn _least[T: real.Real](a, b: space.Three[T]) -> space.Three[T] = space.Three { x: real.least(a.x, b.x), y: real.least(a.y, b.y), z: real.least(a.z, b.z) }
+fn _most[T: real.Real](a, b: space.Three[T]) -> space.Three[T] = space.Three { x: real.most(a.x, b.x), y: real.most(a.y, b.y), z: real.most(a.z, b.z) }
+fn _grow[T: real.Real](r: Report[T], b: Box[T]) {
+	if len(r.dirty)==0 { push(r.dirty, b) } else { r.dirty[0] = Box { low: _least(r.dirty[0].low, b.low), high: _most(r.dirty[0].high, b.high) } }
+}
+
+fn _event[T](r: Report[T], kind: int, piece, value: long) { push(r.events, Broke { kind, piece, value }) }
+
+fn _drop[T](s: Building[T], r: Report[T], piece: long, box: Box[T], speed: space.Three[T], tick: long) {
+	let d = Rubble { id: s.next_rubble, piece, box, speed, came: tick, still: false }
+	s.next_rubble += 1
+	push(s.rubble, d)
+	push(r.rubble, Rubble { id: d.id, piece, box, speed, came: tick, still: false })
+	_event(r, structures.RUBBLE, piece, d.id)
+}
+
+fn step[T: real.Real](c: BuildingRules[T], s: Building[T], tick: long, dt: T, blows: [Blow[T]]) -> Report[T]? = step_with(c, s, tick, dt, blows, (b, _) => standing(b, c.near))
+
+// `stands` says for each piece that is left whether it stands, when something went. None, and nothing done, if the tick is not later than the last one or a
+// blow, the rules or the building make no sense.
+fn step_with[T: real.Real](c: BuildingRules[T], s: Building[T], tick: long, dt: T, blows: [Blow[T]], stands: fn(Building[T], Report[T]) -> [u8]) -> Report[T]? {
+	let zero = real.whole(dt, 0)
+	if !sound_rules(c)||!(zero<dt)||!real.at_most(dt, real.whole(dt, 1))||s.begun&&tick<=s.last||len(blows)>_MOST_HITS||!sound(zero, s) { return none }
+	let hits = array(structures.HIT*len(blows), long(0))
+	let h = array(structures.HIT*len(blows), zero)
+	for i in 0..len(blows) {
+		let a = structures.HIT*i
+		hits[a] = blows[i].id
+		hits[a+structures.H_AMOUNT] = blows[i].amount
+		h[a+structures.H_RADIUS] = blows[i].radius
+		_put(h, a+structures.H_CENTRE, blows[i].at)
+		_put(h, a+structures.H_PUSH, blows[i].push)
+	}
+	let rows = _pieces(s.pieces, zero)
+	let told = structures.strike(rows.words, rows.n, rows.halves, hits, h, s.next, s.next_rubble, len(s.rubble), c.most, c.most_rubble)
+	if len(told)==0 { return none }
+	s.begun = true
+	s.last = tick
+	let r: Report[T] = Report { removed: [], added: [], dirty: [], events: [], rubble: [], children: [] }
+	let nowhere = space.Three { x: zero, y: zero, z: zero }
+	var speed = nowhere
+	var last = Box { low: nowhere, high: nowhere }
+	var i = 1
+	while i<len(told) {
+		let code = int(told[i])
+		let id = told[i+1]
+		let v = told[i+2]
+		i += 3
+		if code==structures.FROM {
+			speed = blows[int(id)].push
+			continue
+		}
+		if code==structures.RUBBLE {
+			_drop(s, r, id, last, speed, tick)
+			continue
+		}
+		let at = _place(s.pieces, id)
+		_event(r, code, id, v)
+		if code==structures.DAMAGED {
+			s.pieces[at].health -= v
+			continue
+		}
+		let old = s.pieces[at]
+		last = old.box
+		remove(s.pieces, at)
+		push(r.removed, old.box)
+		_grow(r, old.box)
+		if code!=structures.BROKEN { continue }
+		let whole = _six(old.box)
+		let part = array(6, zero)
+		for k in 0..int(v) {
+			let child = told[i+1]
+			let health = told[i+2]
+			i += 3
+			let y = k/old.across%old.up
+			structures.part(whole, 0, k%old.across, y, k/(old.across*old.up), old.across, old.up, old.along, part)
+			let box = _box_at(part, 0)
+			s.next = child+1
+			push(r.children, Child { id: child, parent: id })
+			if health>0 {
+				push(s.pieces, Piece { id: child, health, armour: old.armour, box, holds: old.holds&&y==0, across: 1, up: 1, along: 1, breaks: 0 })
+				push(r.added, box)
+				continue
+			}
+			i += 3
+			_event(r, structures.DESTROYED, child, 0)
+			_grow(r, box)
+			if i<len(told)&&int(told[i])==structures.RUBBLE {
+				i += 3
+				_drop(s, r, child, box, speed, tick)
+			}
+		}
+	}
+	if c.falls&&len(r.removed)>0 {
+		let marks = stands(s, r)
+		let stay: [Piece[T]] = []
+		for k in 0..len(s.pieces) {
+			let p = s.pieces[k]
+			if marks[k]!=0 {
+				push(stay, p)
+				continue
+			}
+			push(r.removed, p.box)
+			_grow(r, p.box)
+			_event(r, structures.FELL, p.id, 0)
+			if len(s.rubble)<c.most_rubble { _drop(s, r, p.id, p.box, nowhere, tick) }
+		}
+		s.pieces = stay
+	}
+	if len(s.rubble)>0 { _fall(c, s, r, tick, dt) }
+	return r
+}
+
+fn _fall[T: real.Real](c: BuildingRules[T], s: Building[T], r: Report[T], tick: long, dt: T) {
+	let rows = _rubble(s.rubble, dt)
+	let told = structures.fall(_numbers(c), dt, tick, c.lasts, rows.n, rows.came, rows.still)
+	for i in 0..len(s.rubble) {
+		let a = structures.STEP*i
+		let d = s.rubble[i]
+		d.box = _box_at(rows.n, a+structures.D_BOX)
+		d.speed = space.Three { x: rows.n[a+structures.D_SPEED], y: rows.n[a+structures.D_SPEED+1], z: rows.n[a+structures.D_SPEED+2] }
+		d.still = rows.still[8*a+structures.DM_STILL]!=0
+	}
+	let goes = array(len(s.rubble), false)
+	for i in 1..len(told) {
+		let d = s.rubble[int(told[i])]
+		let rests = long(i)<=told[0]
+		_event(r, rests ? structures.STILL : structures.GONE, d.piece, d.id)
+		if !rests { goes[int(told[i])] = true }
+	}
+	if long(len(told)-1)==told[0] { return }
+	let stay: [Rubble[T]] = []
+	for i in 0..len(goes) { if !goes[i] { push(stay, s.rubble[i]) } }
+	s.rubble = stay
+}
+
+// ---- saves
+
+fn _go_box[T: real.Real](a: archive.Archive, b: Box[T]) -> Box[T] {
+	let low = archive.point(a, b.low)
+	return Box { low, high: archive.point(a, b.high) }
+}
+
+fn _go_piece[T: real.Real](a: archive.Archive, p: Piece[T]) -> Piece[T] {
+	let key = archive.wide(a, p.id, 8)
+	let id = archive.wide(a, p.id, 8)
+	if key!=id { a.ok = false }
+	let box = _go_box(a, p.box)
+	let health = archive.wide(a, p.health, 8)
+	let armour = archive.wide(a, p.armour, 8)
+	let holds = archive.flag(a, p.holds)
+	let across = archive.signed(a, p.across, 4)
+	let up = archive.signed(a, p.up, 4)
+	let along = archive.signed(a, p.along, 4)
+	return Piece { id, health, armour, box, holds, across, up, along, breaks: archive.wide(a, p.breaks, 8) }
+}
+
+fn _go_rubble[T: real.Real](a: archive.Archive, d: Rubble[T]) -> Rubble[T] {
+	let key = archive.wide(a, d.id, 8)
+	let id = archive.wide(a, d.id, 8)
+	if key!=id { a.ok = false }
+	let piece = archive.wide(a, d.piece, 8)
+	let box = _go_box(a, d.box)
+	let speed = archive.point(a, d.speed)
+	let came = archive.wide(a, d.came, 4)
+	return Rubble { id, piece, box, speed, came, still: archive.flag(a, d.still) }
+}
+
+fn _none[T](zero: T) -> space.Three[T] = space.Three { x: zero, y: zero, z: zero }
+fn _no_box[T](zero: T) -> Box[T] = Box { low: _none(zero), high: _none(zero) }
+
+fn go[T: real.Real](a: archive.Archive, zero: T, s: Building[T]) {
+	let piece = Piece { id: 0, health: 0, armour: 0, box: _no_box(zero), holds: false, across: 1, up: 1, along: 1, breaks: 0 }
+	let one = Rubble { id: 0, piece: 0, box: _no_box(zero), speed: _none(zero), came: 0, still: false }
+	s.pieces = archive.many(a, s.pieces, 8, () => piece, p => _go_piece(a, p))
+	s.rubble = archive.many(a, s.rubble, 8, () => one, d => _go_rubble(a, d))
+	s.next = archive.wide(a, s.next, 8)
+	s.next_rubble = archive.wide(a, s.next_rubble, 8)
+	s.last = archive.wide(a, s.last, 4)
+	s.begun = archive.flag(a, s.begun)
+}
+
+fn save[T: real.Real](zero: T, s: Building[T]) -> [u8] = state_saves.save(KIND, s, x => sound(zero, x), (a, x) => go(a, zero, x))
+fn load[T: real.Real](zero: T, data: [u8]) -> Building[T]? {
+	let fresh: Building[T] = building()
+	return state_saves.load(KIND, data, fresh, x => sound(zero, x), (a, x) => go(a, zero, x))
+}
+
+fn _of(x, y, z: long) -> space.Three[real.Fix] = space.Three { x: real.Fix { raw: x*65536 }, y: real.Fix { raw: y*65536 }, z: real.Fix { raw: z*65536 } }
+
+test "what nothing holds falls" {
+	let one = real.Fix { raw: 65536 }
+	let zero = real.Fix { raw: 0 }
+	let s: Building[real.Fix] = building()
+	for y in 0..3 {
+		assert add(s, Piece { id: 0, health: 100, armour: 0, box: Box { low: _of(0, long(y), 0), high: _of(1, long(y+1), 1) }, holds: y==0, across: 1, up: 1, along: 1, breaks: 0 })
+	}
+	let c = usual_rules(one)
+	let marks = standing(s, c.near)
+	assert marks[2]==1
+	let blow = Blow { id: 1, at: space.Three { x: real.ratio(one, 1, 2), y: real.ratio(one, 3, 2), z: real.ratio(one, 1, 2) }, radius: real.ratio(one, 1, 4), amount: 200, push: _of(1, 0, 0) }
+	if let r = step(c, s, 1, real.ratio(one, 1, 20), [blow]) { assert len(r.removed)==2&&len(s.pieces)==1&&len(s.rubble)==2&&len(r.events)==5 } else { assert false }
+	let data = save(zero, s)
+	if let again = load(zero, data) { assert len(again.rubble)==2&&again.next==4 } else { assert false }
+	data[10] = 9
+	if let _again = load(zero, data) { assert false }
+}

@@ -1,0 +1,210 @@
+// The order in which threads build programs, without OpenGL. Shaders are given to them ahead of use, for every shader that a loading scene
+// makes. Those that the device draws with go first, the smallest first: more of the scene appears early. A program that nobody
+// wanted for AHEAD drawn frames is probably not used by this scene and waits until it is: building it anyway makes the PowerVR driver
+// compile it once more on a thread of its own for some seconds, and the game runs slower meanwhile.
+use time
+
+const AHEAD = 30
+const ROOM = 4096 // more shaders than a scene has
+
+// Complete sources, as the driver gets them, and the key of the program.
+struct Text {
+	vertex: str
+	fragment: str
+	key: long
+}
+
+// `data`: the format of the binary in 4 bytes, then the binary; nothing if it did not link.
+struct Built {
+	id: long
+	stored: bool // the thread kept it in the folder
+	ms: long
+	data: [u8]
+}
+
+// A program that no thread has taken. Only small things stand here, as the threads copy them; the texts wait in a channel.
+struct Job {
+	id: long
+	size: int
+	frame: long
+	wanted: bool
+	asleep: bool
+	text: chan[Text]
+}
+
+struct _Line {
+	jobs: [Job]
+	stop: bool
+}
+
+struct Queue {
+	line: mutex[_Line]
+	wake: chan[int] // something may be there to do
+	built: chan[Built]
+	count: atomic // of what went into `built`
+	frame: atomic // drawn frames
+}
+
+fn queue() -> Queue {
+	return Queue { line: mutex(_Line { jobs: [], stop: false }), wake: channel(ROOM), built: channel(ROOM), count: atomic(0), frame: atomic(0) }
+}
+
+fn add(q: Queue, id: long, t: Text) {
+	let text: chan[Text] = channel(1)
+	send(text, t)
+	let job = Job { id, size: len(t.fragment), frame: atomic_get(q.frame), wanted: false, asleep: false, text }
+	lock q.line as s { push(s.jobs, job) }
+	send(q.wake, 1)
+}
+
+fn _find(jobs: [Job], id: long) -> int {
+	for i in 0..len(jobs) {
+		if jobs[i].id==id { return i }
+	}
+	return -1
+}
+
+// The device draws with it from now on, but does not wait for it.
+fn want(q: Queue, id: long) {
+	var there = false
+	lock q.line as s {
+		let i = _find(s.jobs, id)
+		if i>=0&&!s.jobs[i].wanted {
+			s.jobs[i].wanted = true
+			there = true
+		}
+	}
+	if there { send(q.wake, 1) }
+}
+
+// The device needs it now. True: no thread had taken it, and the device builds it itself, which is faster than to wait for the others.
+fn claim(q: Queue, id: long) -> bool {
+	var mine = false
+	lock q.line as s {
+		let i = _find(s.jobs, id)
+		if i>=0 {
+			remove(s.jobs, i)
+			mine = true
+		}
+	}
+	return mine
+}
+
+fn _best(jobs: [Job], frame: long) -> int {
+	var best = -1
+	for i in 0..len(jobs) {
+		if jobs[i].wanted&&(best<0||jobs[i].size<jobs[best].size) { best = i }
+	}
+	if best>=0 { return best }
+	for i in 0..len(jobs) {
+		if jobs[i].asleep { continue }
+		if frame-jobs[i].frame<=AHEAD { return i }
+		jobs[i].asleep = true // want() brings it back
+	}
+	return -1
+}
+
+fn _take(q: Queue) -> Job? {
+	let frame = atomic_get(q.frame)
+	lock q.line as s {
+		if s.stop { return none }
+		let i = _best(s.jobs, frame)
+		if i<0 { return none }
+		return remove(s.jobs, i)
+	}
+	return none
+}
+
+// The next one for this thread, which waits for it; none after stop().
+fn next(q: Queue) -> Job? {
+	for _ in q.wake {
+		if let job = _take(q) { return job }
+	}
+	return none
+}
+
+fn give(q: Queue, b: Built) {
+	send(q.built, b)
+	atomic_add(q.count, 1)
+}
+
+fn stop(q: Queue) {
+	lock q.line as s { s.stop = true }
+	close(q.wake)
+}
+
+// A thread that gives back the two texts, one for each item of `gate`.
+fn _echo(q: Queue, gate: chan[int]) {
+	while true {
+		let job = next(q)
+		if let j = job {
+			receive(gate)
+			if let t = receive(j.text) {
+				let data: [u8] = []
+				for b in t.vertex+t.fragment { push(data, b) }
+				give(q, Built { id: j.id, stored: false, ms: 0, data })
+			}
+		} else { return }
+	}
+}
+
+fn _text(name: str, size: int) -> Text { return Text { vertex: name, fragment: join(array(size, "f"), ""), key: 0 } }
+
+test "each program is built once, by a thread or by the device" {
+	let q = queue()
+	let gate: chan[int] = channel(1)
+	close(gate)
+	let tasks = map(range(0, 3), i => spawn _echo(q, gate))
+	for i in 0..40 { add(q, i, _text($"v{i}", 1)) }
+	var mine = 0
+	for i in 0..40 {
+		if claim(q, i) { mine += 1 }
+	}
+	let seen = array(40, 0)
+	for _ in mine..40 {
+		if let b = receive(q.built) {
+			seen[int(b.id)] += 1
+			assert str(b.data)==$"v{b.id}f"
+		}
+	}
+	assert sum(seen)==40-mine&&max(seen)<=1
+	stop(q)
+	for t in tasks { wait(t) }
+}
+
+fn _order(q: Queue, n: int) -> str {
+	var out = ""
+	for _ in 0..n {
+		if let b = receive(q.built) { out += str(b.data[0]-48) }
+	}
+	return out
+}
+
+test "wanted ones first and the smallest first; what nobody wants waits" {
+	let q = queue()
+	let gate: chan[int] = channel(10)
+	let t = spawn _echo(q, gate)
+	add(q, 1, _text("1", 1))
+	while claim(q, 99)||_waiting(q)>0 { time.sleep(1) } // the thread has it
+	add(q, 2, _text("2", 1))
+	add(q, 3, _text("3", 4))
+	add(q, 4, _text("4", 2))
+	assert !claim(q, 1)
+	want(q, 3)
+	want(q, 4)
+	atomic_add(q.frame, AHEAD+1)
+	add(q, 5, _text("5", 1))
+	for _ in 0..4 { send(gate, 0) }
+	assert _order(q, 4)=="1435"
+	assert _waiting(q)==1
+	want(q, 2)
+	send(gate, 0)
+	assert _order(q, 1)=="2"
+	stop(q)
+	wait(t)
+}
+
+fn _waiting(q: Queue) -> int {
+	lock q.line as s { return len(s.jobs) }
+	return 0
+}
