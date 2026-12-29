@@ -22,7 +22,7 @@ const _STAY = 9
 
 fn _bounded[T: real.Real](n: [T], a: int, most: long) -> bool {
 	let high = real.whole(n[a], most)
-	return !(high<real.size(n[a]))&&!(high<real.size(n[a+1]))&&!(high<real.size(n[a+2]))
+	return real.at_most(real.size(n[a]), high)&&real.at_most(real.size(n[a+1]), high)&&real.at_most(real.size(n[a+2]), high)
 }
 
 fn _at[T](n: [T], a: int) -> space.Three[T] = space.Three { x: n[a], y: n[a+1], z: n[a+2] }
@@ -68,7 +68,7 @@ fn _different(rows: [long], size: int) -> bool {
 // The best objective by its number, -1 for none, -2 if something is wrong; `told[0]` is its score.
 fn choose[T: real.Real](w: [long], team: long, from: space.Three[T], o: [long], places: [T], current: long, told: [long]) -> int {
 	let far = real.whole(from.x, 100000)
-	if !sound_weights(w)||team<=0||current<0||far<real.size(from.x)||far<real.size(from.y)||far<real.size(from.z)||len(o)>1024*OBJECTIVE { return -2 }
+	if !sound_weights(w)||team<=0||current<0||!real.at_most(real.size(from.x), far)||!real.at_most(real.size(from.y), far)||!real.at_most(real.size(from.z), far)||len(o)>1024*OBJECTIVE { return -2 }
 	for i in 0..len(o)/OBJECTIVE { if !sound_objective(o, i, places) { return -2 } }
 	if !_different(o, OBJECTIVE) { return -2 }
 	var best = -1
@@ -280,7 +280,7 @@ fn step[T: real.Real](q: Squad[T], tick: long, at: space.Three[T], stance: int) 
 	let bad = Plan { sound: false, roles: none_of, counts: no_counts, orders: none_of, goals: no_goals }
 	let s = q.s
 	let far = real.whole(at.x, 100000)
-	if !sound_settings(q.c, q.r)||!sound_memory(s, q.roles, q.heading)||stance>1||far<real.size(at.x)||far<real.size(at.y)||far<real.size(at.z)||len(q.members)>256*MEMBER||s[_STARTED]!=0&&tick<=s[_LAST_TICK] { return bad }
+	if !sound_settings(q.c, q.r)||!sound_memory(s, q.roles, q.heading)||stance>1||!real.at_most(real.size(at.x), far)||!real.at_most(real.size(at.y), far)||!real.at_most(real.size(at.z), far)||len(q.members)>256*MEMBER||s[_STARTED]!=0&&tick<=s[_LAST_TICK] { return bad }
 	var alive: [int] = []
 	for i in 0..len(q.members)/MEMBER {
 		let m = MEMBER*i

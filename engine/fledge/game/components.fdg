@@ -1,0 +1,1461 @@
+use game/attack_timing
+use game/clones
+use game/game_data
+use game/num
+use game/pools
+use game/projectile_program
+use game/vec
+
+const UNIT_IN_HAND = 16
+const UNIT_IN_CARGO = 128
+const UNIT_OFF_MAP: int = UNIT_IN_HAND|UNIT_IN_CARGO
+const UNIT_POSSESSED = 32
+const UNIT_SILENT = 8
+const EV_TRAIN_DONE = 6
+const EV_WAVE = 20
+const EV_RAID_OBJECTIVE = 83
+const EV_ITEM = 60
+const EV_RAID_INTERACT = 82
+const EV_RAID_CHANNEL = 79
+const EV_RAID_POINT = 78
+const UNIT_UNDER_CONSTRUCTION = 2
+const EV_ATTACK_CANCELLED = 108
+const EV_ATTACK_RECOVERY_END = 109
+const UNIT_DISABLED = 4
+const UNIT_HOLD = 1
+const EV_FIELD_OP = 106
+const EV_ENV = 101
+const EV_GARRISON_CHANGED = 51
+const EV_TELEGRAPH_START = 98
+const EV_TELEGRAPH_END = 100
+const EV_TELEGRAPH_STRIKE = 99
+const EV_BOSS_ENGAGED = 92
+const EV_BOSS_PHASE = 93
+const EV_BOSS_ENRAGED = 94
+const EV_BOSS_DEFEATED = 96
+const EV_BOSS_ADDS = 95
+const EV_BOSS_WINDOW = 97
+const EV_UPGRADED = 22
+const EV_ATTACK = 3
+const UNIT_FOLLOWER = 512
+const EV_GROUP_TELEPORT = 72
+const EV_CAST_START = 47
+const NEED_WORK = 2
+const EV_SPAWNED = 1
+const EV_DIED = 2
+const UNIT_HIDDEN = 1024
+const EV_SOLD = 18
+const EV_PLAYER_DEFEATED = 11
+const EV_RAID_PHASE = 77
+const CMD_ATTACK = 2
+const CMD_END_TURN = 56
+const CMD_TRAIN = 8
+const UNIT_IN_TRANSIT = 64
+const CMD_TRANSIT = 33
+const CMD_MOVE = 1
+const CMD_STOP = 3
+const CMD_RALLY = 10
+const CMD_LEARN = 52
+const CMD_SMART = 11
+const CMD_UPGRADE = 21
+const CMD_TRADE = 44
+const CMD_TRADE_ROUTE = 45
+const CMD_USE_ITEM = 49
+const CMD_BUY_ITEM = 48
+const CMD_LOAD = 36
+const CMD_MERGE = 42
+const CMD_RETREAT = 35
+const CMD_UNLOAD = 37
+const CMD_CONNECT_ROAD = 32
+const CMD_DIG = 23
+const CMD_PAINT_ROOM = 24
+const CMD_DEPLOY = 16
+const CMD_PLACE = 14
+const CMD_REINFORCE = 18
+const CMD_AUTO_BUILD = 20
+const CMD_CLAIM = 19
+const CMD_PLAYER_ABILITY = 30
+const CMD_RESEARCH = 13
+const CMD_SEND = 12
+const CMD_GATHER = 6
+const EV_NOT_ENOUGH = 12
+const EV_PROG_XP = 85
+const EV_PROG_LEVEL = 86
+const EV_PROG_OFFER = 87
+const EV_PROG_PERK = 88
+const EV_PROG_RECRUIT = 89
+const EV_CAPTURED = 10
+const EV_PLAYER_ABILITY = 34
+const EV_TRANSIT_END = 53
+const CMD_PROGRESSION = 59
+const EV_PROG_SUMMON = 91
+const EV_PROG_ORB = 90
+const EV_PAVED = 73
+const EV_TRAP_FIRED = 71
+const EV_BOUNTY = 110
+const GATHER_ONCE_PARAM: int = -2
+const EV_GATHERED = 9
+const EV_ASSAULT = 104
+const EV_LEARNED = 66
+const EV_CREWED = 68
+const UNIT_INFECTED = 256
+const EV_INFECTED = 69
+const EV_CREW_KILLED = 67
+const EV_HIT = 4
+const EV_SUBMERGED = 70
+const EV_LANES_CHANGED = 38
+const EV_DELIVERED = 36
+const EV_ROAD_BUILT = 37
+const CMD_BUILD_ROAD = 31
+const EV_PRODUCED = 35
+const EV_AREA_START = 41
+const EV_AREA_TRIGGER = 42
+const EV_PROJECTILE_LAUNCH = 44
+const EV_IMPACT = 45
+const EV_SHOT_END = 103
+const EV_STATUS_END = 40
+const EV_AREA_END = 43
+const EV_CHANNEL_END = 49
+const DEFEAT_MODE = 2
+const EV_CHAIN_JUMP = 46
+const EV_CAMPAIGN_WOUND = 114
+const NEED_HUNGER = 0
+const NEED_SLEEP = 1
+const EV_FORTIFIED = 76
+const EV_DUG = 24
+const EV_CAMPAIGN_FIGHT_END = 113
+const EV_POSSESSED = 32
+const CMD_PICK_UP = 25
+const CMD_DROP = 26
+const CMD_SLAP = 27
+const CMD_POSSESS = 28
+const CMD_DIRECT = 29
+const EV_ROOM_PAINTED = 26
+const EV_PICKED_UP = 29
+const EV_DROPPED = 30
+const EV_SLAPPED = 31
+const EV_PAYDAY = 33
+const EV_CREATURE_LEFT = 28
+const EV_RECRUITED = 27
+const EV_REMOVED = 116
+const ATTACK_STARTS_WINDUP: int = 1
+const EV_ATTACK_WINDUP = 107
+const EV_ATTACK_RELEASED = 115
+const EV_MISS = 16
+const EV_BUILD_DONE = 8
+const EV_RESEARCHED = 13
+const EV_READY_TO_PLACE = 17
+const EV_LOW_POWER = 21
+const EV_TRANSIT_START = 52
+const EV_MODE_PHASE = 102
+const MODE_KOH_ALARM = 7
+const MODE_ZONE_CHANGED = 10
+const MODE_ZONE_LOST = 9
+const MODE_TIME_STEP = 5
+const MODE_TIME_UP = 6
+const MODE_DOM_HELD = 8
+const MODE_SD_COUNTER = 1
+const MODE_SD_PREVIEW = 2
+const MODE_SD_START = 3
+const MODE_SD_END = 4
+const CMD_PATROL = 5
+const EV_TURN = 75
+const CMD_SURRENDER = 22
+const CMD_LOCK = 55
+const CMD_ROTATE = 54
+const EV_MORALE = 74
+const CMD_BOUNTY = 53
+const EV_TRADED = 58
+const EV_CYCLE_PHASE = 57
+const EV_OBJECTIVE = 62
+const EV_DIALOG = 63
+const EV_CAMERA = 64
+const EV_MISSION_END = 65
+const CMD_TRIBUTE = 46
+const CMD_DIPLOMACY = 47
+const CMD_DROP_ITEM = 50
+const CMD_PICK_ITEM = 51
+const EV_DIPLOMACY = 59
+const EV_MERGED = 61
+const CMD_FORMATION = 40
+const CMD_BUILD_LINE = 41
+const CMD_SPLIT = 43
+const EV_LEVEL_UP = 14
+const CMD_GUARD = 38
+const CMD_FOLLOW = 39
+const EV_UNLOADED = 56
+const EV_LOADED = 55
+const CMD_STANCE = 34
+const EV_STATUS_START = 39
+const EV_TERRITORY = 25
+const EV_BUILD_PLACED = 7
+const EV_ABILITY = 15
+const EV_CHANNEL_START = 48
+const HIT_CRITICAL: int = 1<<0
+const EV_MESSAGE = 23
+const CMD_HOLD = 4
+const CMD_REPAIR = 65
+const CMD_RECLAIM = 66
+const CMD_SELF_DESTRUCT = 67
+const CMD_PROMPT = 64
+const CMD_CAREER = 63
+const CMD_COMMERCE = 61
+const CMD_DIRECT_CONTROL_ENTER = 60
+const CMD_DIRECT_CONTROL = 61696
+const CMD_DIRECT_CONTROL_ABILITY = 61697
+const CMD_RAID = 58
+const EV_RAID_LOOT = 81
+const EV_RAID_PLAYER = 84
+const EV_RAID_EXTRACTED = 80
+const CMD_BUILD = 7
+const EV_PLAYER_LEFT = 112
+const CMD_CHAT = 68
+const EV_CHAT = 111
+const CMD_SCRIPT = 57
+const DEFEAT_SURRENDERED = 1
+const EV_REGION_CLAIMED = 19
+const CMD_CANCEL_TRAIN = 9
+const CMD_SELL = 15
+const CMD_ABILITY = 17
+const EV_TRAIN_STARTED = 5
+const EV_ALERT = 50
+const CMD_DIRECT_CONTROL_WEAPON = 62
+
+enum OrderType { Move, AttackMove, Attack, Patrol, Gather, Return, Build, Repair, Enter, Cast, Dig, ClaimCell, Need, Haul, Board, Unload, Follow, Rearm, Trade, PickItem, Merge, Reclaim }
+
+fn ordinal_order_type(x: OrderType) -> int {
+	return match x {
+		Move => 0
+		AttackMove => 1
+		Attack => 2
+		Patrol => 3
+		Gather => 4
+		Return => 5
+		Build => 6
+		Repair => 7
+		Enter => 8
+		Cast => 9
+		Dig => 10
+		ClaimCell => 11
+		Need => 12
+		Haul => 13
+		Board => 14
+		Unload => 15
+		Follow => 16
+		Rearm => 17
+		Trade => 18
+		PickItem => 19
+		Merge => 20
+		Reclaim => 21
+	}
+}
+
+fn order_type_of(n: int) -> OrderType {
+	if n==1 { return OrderType.AttackMove }
+	if n==2 { return OrderType.Attack }
+	if n==3 { return OrderType.Patrol }
+	if n==4 { return OrderType.Gather }
+	if n==5 { return OrderType.Return }
+	if n==6 { return OrderType.Build }
+	if n==7 { return OrderType.Repair }
+	if n==8 { return OrderType.Enter }
+	if n==9 { return OrderType.Cast }
+	if n==10 { return OrderType.Dig }
+	if n==11 { return OrderType.ClaimCell }
+	if n==12 { return OrderType.Need }
+	if n==13 { return OrderType.Haul }
+	if n==14 { return OrderType.Board }
+	if n==15 { return OrderType.Unload }
+	if n==16 { return OrderType.Follow }
+	if n==17 { return OrderType.Rearm }
+	if n==18 { return OrderType.Trade }
+	if n==19 { return OrderType.PickItem }
+	if n==20 { return OrderType.Merge }
+	if n==21 { return OrderType.Reclaim }
+	return OrderType.Move
+}
+
+struct Mobile {
+	path: [vec.V3]
+	path_pos: int
+	goal: vec.V3
+	moving: bool
+	goal_radius: num.Num
+	stuck: num.Num
+	road_path: [u16]
+	vel: vec.V3
+	yield_home: vec.V3
+	yield_until: long
+	yielded: bool
+	flow: bool
+	flow_radius: int
+	flow_stuck: int
+	flow_goal_cell: int
+	flow_area: num.Num
+	flow_near: int
+	flow_arrived: int
+	path_wait: long
+	path_wait_tick: long
+	path_wait_nodes: int
+	path_wait_priority: int
+	path_wait_soft: int
+	path_wait_clear: int
+	plan: vec.V2
+	plan_tick: long
+}
+
+struct Statuses {
+	list: [StatusInst]
+	flags: long
+}
+
+struct Combat {
+	cooldown: [num.Num]
+	target_: pools.Entity
+	acquire_timer: int
+	auto_target: bool
+	charge_target: pools.Entity
+	charge_start: long
+	slot_target: pools.Entity
+	slot: int
+	slot_tick: long
+	slot_pos: vec.V3
+	attack_timing: [attack_timing.AttackTimingState]
+}
+
+struct Order {
+	type_: OrderType
+	target_: pools.Entity
+	point: vec.V3
+	point2: vec.V3
+	param: int
+	state: int
+	timer: num.Num
+	flow: bool
+	remembered: bool
+}
+
+struct Orders {
+	queue: [Order]
+}
+
+@c value struct Garrison {
+	count_: int
+	growth: num.Num
+	damage_acc: num.Num
+	pending_out: int
+	lost: int
+	pending_group: u32
+	pending_target: pools.Entity
+}
+
+struct AbilityState {
+	ready_at: [u32]
+	charges: [u8]
+	charge_at: [u32]
+	init: bool
+	busy_until: long
+}
+
+struct Production {
+	queue: [ProdItem]
+	rally: vec.V3
+	has_rally: bool
+	rally_target: pools.Entity
+	ready: int
+	charges: int
+	charge_timer: num.Num
+}
+
+struct Buffs {
+	list: [Buff]
+	stun_until: long
+}
+
+struct Buff {
+	stat: game_data.Stat
+	add: num.Num
+	mul: num.Num
+	until: long
+	source_type: int
+	stacking_group: int
+}
+
+struct Projectile {
+	target_: pools.Entity
+	source: pools.Entity
+	aim: vec.V3
+	speed: num.Num
+	damage: num.Num
+	splash: num.Num
+	damage_type: int
+	owner: int
+	layers: int
+	eff_list: int
+	eff_index: int
+	on_hit: int
+	on_hit_chance: num.Num
+	source_type: int
+	start: vec.V3
+	travel: num.Num
+	total: num.Num
+	scale: num.Num
+	program: projectile_program.State
+	weapon: int
+}
+
+@c value struct CharacterUnit {
+	slot: u8
+}
+
+@c value struct TeleportBack {
+	home: vec.V3
+	at: u32
+	caster: pools.Entity
+}
+
+@c value struct TrapState {
+	charges: int
+	ready_at: u32
+}
+
+@c value struct Weathering {
+	bare: num.Num
+}
+
+struct Lane {
+	a: pools.Entity
+	b: pools.Entity
+	offset: int
+	points: [vec.V3]
+}
+
+@c value struct GroupTag {
+	id: u32
+	from: pools.Entity
+	to: pools.Entity
+}
+
+struct StatusInst {
+	def: int
+	owner: int
+	source: pools.Entity
+	source_type: int
+	until: long
+	next_tick: long
+	stacks: int
+	shield: num.Num
+	acc: num.Num
+	link_: pools.Entity
+	revert_type: int
+	revert_owner: int
+	reverts_owner: bool
+	captured_by: int
+	spent: int
+	group: long
+}
+
+@c value struct LaneWalker {
+	lane: int
+	pos: u16
+	reverse_: bool
+}
+
+struct Inventory {
+	have: [num.Num]
+	incoming: [num.Num]
+	reserved: [num.Num]
+}
+
+@c value struct Carrier {
+	from: pools.Entity
+	to: pools.Entity
+	res: i16
+	amount: num.Num
+	loaded: num.Num
+}
+
+struct Area {
+	caster: pools.Entity
+	source_type: int
+	eff_list: int
+	eff_index: int
+	fire_at: long
+	next_at: long
+	end_at: long
+	radius: num.Num
+	triggers: int
+	touched: [u64]
+	dir: vec.V3
+	dest: vec.V3
+	lane: int
+	lane_pos: int
+	lane_reverse: bool
+	follow: pools.Entity
+	scale: num.Num
+	goal: pools.Entity
+	arrived: bool
+	deaths: int
+	spent: int
+}
+
+@c value struct Transfer {
+	from: pools.Entity
+	to: pools.Entity
+	owner: u8
+	to_grab: num.Num
+	collected: num.Num
+	acc: num.Num
+	grab_left: num.Num
+	grab_vel: num.Num
+	wait_: num.Num
+	fill_left: num.Num
+	fill_vel: num.Num
+}
+
+@c value struct Pulled {
+	target_: pools.Entity
+	start: vec.V3
+	dist: num.Num
+	way: num.Num
+	vel: num.Num
+	accel: num.Num
+	min_vel: num.Num
+	max_vel: num.Num
+	done: bool
+}
+
+@c value struct Summon {
+	expire: u32
+	summoner_type: u16
+	summoner: pools.Entity
+}
+
+@c value struct Possessed {
+	dir: vec.V3
+	target_: pools.Entity
+	fire: bool
+	last_tick: u32
+}
+
+@c value struct Advancer {
+	unused: u8
+}
+
+@c value struct Transit {
+	from: i16
+	to: i16
+	depart: u32
+	arrive: u32
+	from_world: vec.V3
+	to_world: vec.V3
+	arrival: vec.V3
+}
+
+@c value struct ResourceStock {
+	res: i16
+	amount: num.Num
+	infinite: bool
+}
+
+@c value struct Extractor {
+	node_type: u16
+	remaining: num.Num
+}
+
+@c value struct Channel {
+	payload: i16
+	target_: pools.Entity
+	point: vec.V3
+	start_pos: vec.V3
+	next_at: u32
+	end_at: u32
+	ability: int
+	interval: num.Num
+}
+
+@c value struct Footprint {
+	x: int
+	y: int
+	w: int
+	h: int
+}
+
+@c value struct Unit {
+	type_: u16
+	hp: num.Num
+	flags: u16
+	last_attacker: u8
+	facing: vec.V3
+	energy: num.Num
+	last_hit_by: pools.Entity
+}
+
+@c value struct Cargo {
+	res: i16
+	amount: num.Num
+	last_node: pools.Entity
+	last_pos: vec.V3
+	field: bool
+}
+
+@c value struct Construction {
+	progress: num.Num
+	paid: num.Num
+	builder: pools.Entity
+	self_build: bool
+}
+
+struct Hero {
+	level: int
+	xp: num.Num
+	skill: [u8]
+	points: int
+}
+
+@c value struct Squad {
+	reinforce_timer: num.Num
+	reinforcing: bool
+}
+
+@c value struct Shield {
+	value_: num.Num
+	last_hit: u32
+}
+
+@c value struct Eater {
+	kills: int
+}
+
+@c value struct Capture {
+	progress: num.Num
+	team: u8
+}
+
+@c value struct Needs {
+	hunger: num.Num
+	sleep: num.Num
+	happiness: num.Num
+	pay_timer: num.Num
+	unhappy_time: num.Num
+	leaving: bool
+}
+
+@c value struct PortalState {
+	timer: num.Num
+}
+
+@c value struct AutoTrainState {
+	timer: num.Num
+}
+
+@c value struct ClaimState {
+	acc: num.Num
+}
+
+@c value struct Workshop {
+	progress: num.Num
+	running: bool
+}
+
+@c value struct Guard {
+	home: vec.V3
+	leash: num.Num
+	returning: bool
+	next_wander: u32
+}
+
+struct ProdItem {
+	item: int
+	progress: num.Num
+	paid: num.Num
+	upgrade: bool
+	time_mult: num.Num
+}
+
+fn new_capture() -> Capture {
+	return Capture {
+		progress: num.zero(),
+		team: 0
+	}
+}
+
+fn new_channel() -> Channel {
+	return Channel {
+		payload: -1,
+		target_: pools.nobody(),
+		point: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		start_pos: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		next_at: 0,
+		end_at: 0,
+		ability: 0,
+		interval: num.zero()
+	}
+}
+
+fn new_unit() -> Unit {
+	return Unit {
+		type_: 0,
+		hp: num.zero(),
+		flags: 0,
+		last_attacker: 0,
+		facing: vec.V3 { x: num.of(1), y: num.zero(), z: num.zero() },
+		energy: num.zero(),
+		last_hit_by: pools.nobody()
+	}
+}
+
+fn new_buff() -> Buff {
+	return Buff {
+		stat: game_data.Stat.Damage,
+		add: num.zero(),
+		mul: num.of(1),
+		until: 0,
+		source_type: game_data.NO_TYPE,
+		stacking_group: 0
+	}
+}
+
+fn new_hero() -> Hero {
+	return Hero {
+		level: 1,
+		xp: num.zero(),
+		skill: array(8, 0),
+		points: 0
+	}
+}
+
+fn new_auto_train_state() -> AutoTrainState {
+	return AutoTrainState {
+		timer: num.zero()
+	}
+}
+
+fn new_statuses() -> Statuses {
+	return Statuses {
+		list: [],
+		flags: 0
+	}
+}
+
+fn new_production() -> Production {
+	return Production {
+		queue: [],
+		rally: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		has_rally: false,
+		rally_target: pools.nobody(),
+		ready: game_data.NO_TYPE,
+		charges: 0,
+		charge_timer: num.zero()
+	}
+}
+
+fn new_orders() -> Orders {
+	return Orders {
+		queue: []
+	}
+}
+
+fn new_advancer() -> Advancer {
+	return Advancer {
+		unused: 0
+	}
+}
+
+fn new_needs() -> Needs {
+	return Needs {
+		hunger: num.zero(),
+		sleep: num.zero(),
+		happiness: num.of(1),
+		pay_timer: num.zero(),
+		unhappy_time: num.zero(),
+		leaving: false
+	}
+}
+
+fn new_carrier() -> Carrier {
+	return Carrier {
+		from: pools.nobody(),
+		to: pools.nobody(),
+		res: -1,
+		amount: num.zero(),
+		loaded: num.zero()
+	}
+}
+
+fn new_prod_item() -> ProdItem {
+	return ProdItem {
+		item: 0,
+		progress: num.zero(),
+		paid: num.zero(),
+		upgrade: false,
+		time_mult: num.of(1)
+	}
+}
+
+fn new_status_inst() -> StatusInst {
+	return StatusInst {
+		def: 0,
+		owner: 0,
+		source: pools.nobody(),
+		source_type: 0xFFFF,
+		until: 0,
+		next_tick: 0,
+		stacks: 1,
+		shield: num.zero(),
+		acc: num.zero(),
+		link_: pools.nobody(),
+		revert_type: 0xFFFF,
+		revert_owner: 0,
+		reverts_owner: false,
+		captured_by: 0,
+		spent: 0,
+		group: 0
+	}
+}
+
+fn new_order() -> Order {
+	return Order {
+		type_: OrderType.Move,
+		target_: pools.nobody(),
+		point: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		point2: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		param: 0,
+		state: 0,
+		timer: num.zero(),
+		flow: false,
+		remembered: false
+	}
+}
+
+fn new_mobile() -> Mobile {
+	return Mobile {
+		path: [],
+		path_pos: 0,
+		goal: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		moving: false,
+		goal_radius: num.zero(),
+		stuck: num.zero(),
+		road_path: [],
+		vel: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		yield_home: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		yield_until: 0,
+		yielded: false,
+		flow: false,
+		flow_radius: 0,
+		flow_stuck: 0,
+		flow_goal_cell: -1,
+		flow_area: num.zero(),
+		flow_near: 0,
+		flow_arrived: -1,
+		path_wait: 0,
+		path_wait_tick: 0,
+		path_wait_nodes: 40000,
+		path_wait_priority: 0,
+		path_wait_soft: 0,
+		path_wait_clear: 0,
+		plan: vec.V2 { x: num.zero(), y: num.zero() },
+		plan_tick: 0
+	}
+}
+
+fn new_workshop() -> Workshop {
+	return Workshop {
+		progress: num.zero(),
+		running: false
+	}
+}
+
+fn new_ability_state() -> AbilityState {
+	return AbilityState {
+		ready_at: array(8, 0),
+		charges: array(8, 0),
+		charge_at: array(8, 0),
+		init: false,
+		busy_until: 0
+	}
+}
+
+fn new_eater() -> Eater {
+	return Eater {
+		kills: 0
+	}
+}
+
+fn new_transit() -> Transit {
+	return Transit {
+		from: 0,
+		to: 0,
+		depart: 0,
+		arrive: 0,
+		from_world: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		to_world: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		arrival: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+	}
+}
+
+fn new_claim_state() -> ClaimState {
+	return ClaimState {
+		acc: num.zero()
+	}
+}
+
+fn new_pulled() -> Pulled {
+	return Pulled {
+		target_: pools.nobody(),
+		start: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		dist: num.zero(),
+		way: num.zero(),
+		vel: num.zero(),
+		accel: num.zero(),
+		min_vel: num.zero(),
+		max_vel: num.zero(),
+		done: false
+	}
+}
+
+fn new_squad() -> Squad {
+	return Squad {
+		reinforce_timer: num.zero(),
+		reinforcing: false
+	}
+}
+
+fn new_portal_state() -> PortalState {
+	return PortalState {
+		timer: num.zero()
+	}
+}
+
+fn new_buffs() -> Buffs {
+	return Buffs {
+		list: [],
+		stun_until: 0
+	}
+}
+
+fn new_transfer() -> Transfer {
+	return Transfer {
+		from: pools.nobody(),
+		to: pools.nobody(),
+		owner: 0,
+		to_grab: num.zero(),
+		collected: num.zero(),
+		acc: num.zero(),
+		grab_left: num.zero(),
+		grab_vel: num.zero(),
+		wait_: num.zero(),
+		fill_left: num.zero(),
+		fill_vel: num.zero()
+	}
+}
+
+fn new_summon() -> Summon {
+	return Summon {
+		expire: 0,
+		summoner_type: 0xFFFF,
+		summoner: pools.nobody()
+	}
+}
+
+fn new_combat() -> Combat {
+	return Combat {
+		cooldown: array(4, num.zero()),
+		target_: pools.nobody(),
+		acquire_timer: 0,
+		auto_target: false,
+		charge_target: pools.nobody(),
+		charge_start: 0,
+		slot_target: pools.nobody(),
+		slot: -1,
+		slot_tick: 0,
+		slot_pos: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		attack_timing: [attack_timing.new_attack_timing_state(), attack_timing.new_attack_timing_state(), attack_timing.new_attack_timing_state(), attack_timing.new_attack_timing_state()]
+	}
+}
+
+fn new_garrison() -> Garrison {
+	return Garrison {
+		count_: 0,
+		growth: num.zero(),
+		damage_acc: num.zero(),
+		pending_out: 0,
+		lost: 0,
+		pending_group: 0,
+		pending_target: pools.nobody()
+	}
+}
+
+fn new_projectile() -> Projectile {
+	return Projectile {
+		target_: pools.nobody(),
+		source: pools.nobody(),
+		aim: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		speed: num.zero(),
+		damage: num.zero(),
+		splash: num.zero(),
+		damage_type: 0,
+		owner: 0,
+		layers: 0,
+		eff_list: -1,
+		eff_index: -1,
+		on_hit: -1,
+		on_hit_chance: num.zero(),
+		source_type: 0xFFFF,
+		start: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		travel: num.zero(),
+		total: num.zero(),
+		scale: num.of(1),
+		program: projectile_program.new_state(),
+		weapon: -1
+	}
+}
+
+fn new_cargo() -> Cargo {
+	return Cargo {
+		res: -1,
+		amount: num.zero(),
+		last_node: pools.nobody(),
+		last_pos: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		field: false
+	}
+}
+
+fn new_area() -> Area {
+	return Area {
+		caster: pools.nobody(),
+		source_type: 0xFFFF,
+		eff_list: -1,
+		eff_index: -1,
+		fire_at: 0,
+		next_at: 0,
+		end_at: 0,
+		radius: num.zero(),
+		triggers: 0,
+		touched: [],
+		dir: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		dest: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		lane: -1,
+		lane_pos: 0,
+		lane_reverse: false,
+		follow: pools.nobody(),
+		scale: num.of(1),
+		goal: pools.nobody(),
+		arrived: false,
+		deaths: 0,
+		spent: 0
+	}
+}
+
+fn new_construction() -> Construction {
+	return Construction {
+		progress: num.zero(),
+		paid: num.zero(),
+		builder: pools.nobody(),
+		self_build: false
+	}
+}
+
+fn clone_buff(x: Buff) -> Buff = Buff { stat: x.stat, add: x.add, mul: x.mul, until: x.until, source_type: x.source_type, stacking_group: x.stacking_group }
+
+fn become_buff(x, from: Buff) {
+	x.stat = from.stat
+	x.add = from.add
+	x.mul = from.mul
+	x.until = from.until
+	x.source_type = from.source_type
+	x.stacking_group = from.stacking_group
+}
+
+fn clone_production(x: Production) -> Production = Production { queue: clones.clone_list_prod_item(x.queue), rally: x.rally, has_rally: x.has_rally, rally_target: x.rally_target, ready: x.ready, charges: x.charges, charge_timer: x.charge_timer }
+
+fn become_production(x, from: Production) {
+	x.queue = clones.clone_list_prod_item(from.queue)
+	x.rally = from.rally
+	x.has_rally = from.has_rally
+	x.rally_target = from.rally_target
+	x.ready = from.ready
+	x.charges = from.charges
+	x.charge_timer = from.charge_timer
+}
+
+fn clone_orders(x: Orders) -> Orders = Orders { queue: clones.clone_list_order(x.queue) }
+
+fn become_orders(x, from: Orders) {
+	x.queue = clones.clone_list_order(from.queue)
+}
+
+fn clone_status_inst(x: StatusInst) -> StatusInst = StatusInst { def: x.def, owner: x.owner, source: x.source, source_type: x.source_type, until: x.until, next_tick: x.next_tick, stacks: x.stacks, shield: x.shield, acc: x.acc, link_: x.link_, revert_type: x.revert_type, revert_owner: x.revert_owner, reverts_owner: x.reverts_owner, captured_by: x.captured_by, spent: x.spent, group: x.group }
+
+fn become_status_inst(x, from: StatusInst) {
+	x.def = from.def
+	x.owner = from.owner
+	x.source = from.source
+	x.source_type = from.source_type
+	x.until = from.until
+	x.next_tick = from.next_tick
+	x.stacks = from.stacks
+	x.shield = from.shield
+	x.acc = from.acc
+	x.link_ = from.link_
+	x.revert_type = from.revert_type
+	x.revert_owner = from.revert_owner
+	x.reverts_owner = from.reverts_owner
+	x.captured_by = from.captured_by
+	x.spent = from.spent
+	x.group = from.group
+}
+
+fn clone_order(x: Order) -> Order = Order { type_: x.type_, target_: x.target_, point: x.point, point2: x.point2, param: x.param, state: x.state, timer: x.timer, flow: x.flow, remembered: x.remembered }
+
+fn become_order(x, from: Order) {
+	x.type_ = from.type_
+	x.target_ = from.target_
+	x.point = from.point
+	x.point2 = from.point2
+	x.param = from.param
+	x.state = from.state
+	x.timer = from.timer
+	x.flow = from.flow
+	x.remembered = from.remembered
+}
+
+fn clone_projectile(x: Projectile) -> Projectile = Projectile { target_: x.target_, source: x.source, aim: x.aim, speed: x.speed, damage: x.damage, splash: x.splash, damage_type: x.damage_type, owner: x.owner, layers: x.layers, eff_list: x.eff_list, eff_index: x.eff_index, on_hit: x.on_hit, on_hit_chance: x.on_hit_chance, source_type: x.source_type, start: x.start, travel: x.travel, total: x.total, scale: x.scale, program: projectile_program.clone_state(x.program), weapon: x.weapon }
+
+fn become_projectile(x, from: Projectile) {
+	x.target_ = from.target_
+	x.source = from.source
+	x.aim = from.aim
+	x.speed = from.speed
+	x.damage = from.damage
+	x.splash = from.splash
+	x.damage_type = from.damage_type
+	x.owner = from.owner
+	x.layers = from.layers
+	x.eff_list = from.eff_list
+	x.eff_index = from.eff_index
+	x.on_hit = from.on_hit
+	x.on_hit_chance = from.on_hit_chance
+	x.source_type = from.source_type
+	x.start = from.start
+	x.travel = from.travel
+	x.total = from.total
+	x.scale = from.scale
+	x.program = projectile_program.clone_state(from.program)
+	x.weapon = from.weapon
+}
+
+fn clone_area(x: Area) -> Area = Area { caster: x.caster, source_type: x.source_type, eff_list: x.eff_list, eff_index: x.eff_index, fire_at: x.fire_at, next_at: x.next_at, end_at: x.end_at, radius: x.radius, triggers: x.triggers, touched: x.touched[..], dir: x.dir, dest: x.dest, lane: x.lane, lane_pos: x.lane_pos, lane_reverse: x.lane_reverse, follow: x.follow, scale: x.scale, goal: x.goal, arrived: x.arrived, deaths: x.deaths, spent: x.spent }
+
+fn become_area(x, from: Area) {
+	x.caster = from.caster
+	x.source_type = from.source_type
+	x.eff_list = from.eff_list
+	x.eff_index = from.eff_index
+	x.fire_at = from.fire_at
+	x.next_at = from.next_at
+	x.end_at = from.end_at
+	x.radius = from.radius
+	x.triggers = from.triggers
+	x.touched = from.touched[..]
+	x.dir = from.dir
+	x.dest = from.dest
+	x.lane = from.lane
+	x.lane_pos = from.lane_pos
+	x.lane_reverse = from.lane_reverse
+	x.follow = from.follow
+	x.scale = from.scale
+	x.goal = from.goal
+	x.arrived = from.arrived
+	x.deaths = from.deaths
+	x.spent = from.spent
+}
+
+fn buff_with(stat: game_data.Stat, add: num.Num, mul: num.Num, until: long, source_type: int) -> Buff {
+	let it = new_buff()
+	it.stat = stat
+	it.add = add
+	it.mul = mul
+	it.until = until
+	it.source_type = source_type
+	return it
+}
+
+fn summon_with(expire: long) -> Summon {
+	var it = new_summon()
+	it.expire = expire
+	return it
+}
+
+fn prod_item_with(item: int, progress: num.Num, paid: num.Num) -> ProdItem {
+	let it = new_prod_item()
+	it.item = item
+	it.progress = progress
+	it.paid = paid
+	return it
+}
+
+fn clone_prod_item(x: ProdItem) -> ProdItem = ProdItem { item: x.item, progress: x.progress, paid: x.paid, upgrade: x.upgrade, time_mult: x.time_mult }
+
+fn become_prod_item(x, from: ProdItem) {
+	x.item = from.item
+	x.progress = from.progress
+	x.paid = from.paid
+	x.upgrade = from.upgrade
+	x.time_mult = from.time_mult
+}
+
+@c value struct AuthoredPose {
+	has_y: bool
+	y: num.Num
+	rot_x: num.Num
+	rot_z: num.Num
+	scale: vec.V3
+}
+
+@c value struct DamageTaken {
+	mul: num.Num
+}
+
+struct DefeatGuard {
+	on: int
+}
+
+@c value struct GarrisonGrowthMod {
+	rate: num.Num
+	cap: int
+}
+
+struct ScriptStats {
+	list: [Entry]
+}
+
+@c value struct SendGate {
+	refuse_incoming: u8
+	refuse_outgoing: u8
+}
+
+@c value struct SpeedModifier {
+	add: num.Num
+	mul: num.Num
+}
+
+@c value struct UpgradeModifier {
+	cost: num.Num
+	time: num.Num
+	replace_type: int
+	refuse: u8
+}
+
+struct Entry {
+	stat: int
+	base: num.Num
+}
+
+fn new_teleport_back() -> TeleportBack {
+	return TeleportBack {
+		home: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		at: 0,
+		caster: pools.nobody()
+	}
+}
+
+fn new_character_unit() -> CharacterUnit {
+	return CharacterUnit {
+		slot: 0
+	}
+}
+
+fn new_upgrade_modifier() -> UpgradeModifier {
+	return UpgradeModifier {
+		cost: num.of(1),
+		time: num.of(1),
+		replace_type: -1,
+		refuse: 0
+	}
+}
+
+fn new_garrison_growth_mod() -> GarrisonGrowthMod {
+	return GarrisonGrowthMod {
+		rate: num.of(1),
+		cap: -1
+	}
+}
+
+fn new_resource_stock() -> ResourceStock {
+	return ResourceStock {
+		res: -1,
+		amount: num.zero(),
+		infinite: false
+	}
+}
+
+fn new_speed_modifier() -> SpeedModifier {
+	return SpeedModifier {
+		add: num.zero(),
+		mul: num.of(1)
+	}
+}
+
+fn new_group_tag() -> GroupTag {
+	return GroupTag {
+		id: 0,
+		from: pools.nobody(),
+		to: pools.nobody()
+	}
+}
+
+fn new_footprint() -> Footprint {
+	return Footprint {
+		x: 0,
+		y: 0,
+		w: 0,
+		h: 0
+	}
+}
+
+fn new_trap_state() -> TrapState {
+	return TrapState {
+		charges: 0,
+		ready_at: 0
+	}
+}
+
+fn new_defeat_guard() -> DefeatGuard {
+	return DefeatGuard {
+		on: 1
+	}
+}
+
+fn new_possessed() -> Possessed {
+	return Possessed {
+		dir: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		target_: pools.nobody(),
+		fire: false,
+		last_tick: 0
+	}
+}
+
+fn new_extractor() -> Extractor {
+	return Extractor {
+		node_type: 0,
+		remaining: num.zero()
+	}
+}
+
+fn new_weathering() -> Weathering {
+	return Weathering {
+		bare: num.zero()
+	}
+}
+
+fn new_inventory() -> Inventory {
+	return Inventory {
+		have: [],
+		incoming: [],
+		reserved: []
+	}
+}
+
+fn new_shield() -> Shield {
+	return Shield {
+		value_: num.zero(),
+		last_hit: 0
+	}
+}
+
+fn new_script_stats() -> ScriptStats {
+	return ScriptStats {
+		list: []
+	}
+}
+
+fn new_guard() -> Guard {
+	return Guard {
+		home: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		leash: num.zero(),
+		returning: false,
+		next_wander: 0
+	}
+}
+
+fn new_damage_taken() -> DamageTaken {
+	return DamageTaken {
+		mul: num.of(1)
+	}
+}
+
+fn new_lane_walker() -> LaneWalker {
+	return LaneWalker {
+		lane: -1,
+		pos: 0,
+		reverse_: false
+	}
+}
+
+fn new_authored_pose() -> AuthoredPose {
+	return AuthoredPose {
+		has_y: false,
+		y: num.zero(),
+		rot_x: num.zero(),
+		rot_z: num.zero(),
+		scale: vec.V3 { x: num.of(1), y: num.of(1), z: num.of(1) }
+	}
+}
+
+fn new_send_gate() -> SendGate {
+	return SendGate {
+		refuse_incoming: 0,
+		refuse_outgoing: 0
+	}
+}
+
+// Grouped modifiers retain distinct strengths until their own expiration. Equal
+// modifiers from the same type are interchangeable; refreshing extends their lifetime.
+fn upsert_timed_buff(buffs: Buffs, incoming: Buff) {
+	for each_current in buffs.list {
+		var current = each_current
+		if current.stat!=incoming.stat||current.source_type!=incoming.source_type||current.stacking_group!=incoming.stacking_group {
+			continue
+		}
+		if incoming.stacking_group==0 {
+			become_buff(current, clone_buff(incoming))
+			return
+		}
+		if current.add==incoming.add&&current.mul==incoming.mul {
+			if incoming.until>current.until {
+				current.until = incoming.until
+			}
+			return
+		}
+	}
+	push(buffs.list, clone_buff(incoming))
+}
+
+// Rect parameter of kCmdDig / kCmdPaintRoom: width and height in cells (1..64) and a signed 24-bit extra value.
+fn rect_param(w: int, h: int, extra: int) -> long {
+	return ((h&0xFFFF)<<40)|((w&0xFFFF)<<24)|(extra&0xFFFFFF)
+}
+
+fn unpack_rect(p: long, w: [int], h: [int], extra: [int]) {
+	w[0] = int((p>>24)&0xFFFF)
+	h[0] = int((p>>40)&0xFFFF)
+	extra[0] = int(p&0xFFFFFF)
+	if (extra[0]&0x800000)!=0 {
+		extra[0] -= 0x1000000
+	}
+}
+
+// Mask for clearing unit flags. Clearing used to go through uint8_t masks, which also dropped kUnitInfected; that
+// stays exactly as it was (checksums), while kUnitFollower (and later high flags) survive.
+fn k_keep_flags(not_mask: int) -> int {
+	return (not_mask&0xFF)|UNIT_FOLLOWER
+}
+
+// Physical shot cues fire at release for both instantaneous and timed attacks.
+fn weapon_cue_event_type(type_: int, flags: int) -> int {
+	if type_==EV_ATTACK&&(flags&ATTACK_STARTS_WINDUP)!=0 {
+		return 0
+	}
+	return type_==EV_ATTACK_RELEASED ? EV_ATTACK : type_
+}

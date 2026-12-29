@@ -1,0 +1,154 @@
+// Food in the water that was counted in cells of 32 m without the name of its water is given to cells of 4 m that have one
+// (engine/world/TerraWeaveForestMicroNutrients.h), by a plan of the author of the level: the whole of a cell or nothing. And where a river meets
+// another one: the nearest cell of 4 m that is really under its water (engine/world/TerraWeaveNereidMicroNutrients.h).
+//
+// GPU-TWIN: exempt. Once for an old save, and some mouths of rivers.
+use dead_wood
+use lattice
+use plant_soil
+
+// One cell of 32 m and how many of the shares after those of the claims before belong to it.
+value struct SplitClaim {
+	x, z: long
+	shares: int
+}
+
+const FINE = 0
+const TWICE = 1 // the same cell again, or no or too many shares
+const UNKNOWN = 2
+const BAD_SHARE = 3
+const NOT_ALL = 4
+const TOO_MUCH = 5
+const TOO_MANY = 6
+
+const MOST_SHARES = 64
+
+fn inside(body: u64, x, z: long) -> bool {
+	let edge = plant_soil.FIELD/dead_wood.FINE_CELL
+	return body!=0&&x>-edge&&x<edge&&z>-edge&&z<edge
+}
+
+fn _before(a, b: dead_wood.WaterFood) -> bool = a.body<b.body||a.body==b.body&&(a.x<b.x||a.x==b.x&&a.z<b.z)
+fn _same(a, b: dead_wood.WaterFood) -> bool = a.body==b.body&&a.x==b.x&&a.z==b.z
+
+fn _find(cells: [dead_wood.SoilFood], x, z: long) -> int {
+	var low = 0
+	var high = len(cells)
+	while low<high {
+		let mid = (low+high)/2
+		let c = cells[mid]
+		if c.x<x||c.x==x&&c.z<z { low = mid+1 } else { high = mid }
+	}
+	return low<len(cells)&&cells[low].x==x&&cells[low].z==z ? low : -1
+}
+
+// The cells of 4 m afterwards. `taken` gets a 1 for each cell of 32 m that is empty now, `report` what went wrong and the units that were moved.
+fn split(
+	coarse: [dead_wood.SoilFood],
+	fine: [dead_wood.WaterFood],
+	claims: [SplitClaim],
+	shares: [dead_wood.WaterFood],
+	wet: fn(int) -> bool,
+	taken: [int],
+	report: [u64]
+) -> [dead_wood.WaterFood] {
+	report[0] = u64(FINE)
+	report[1] = u64(0)
+	var from = 0
+	for c in claims {
+		let at = _find(coarse, c.x, c.z)
+		let fault = _claim(coarse, c, at, shares, from, wet, taken)
+		if fault!=FINE {
+			report[0] = u64(fault)
+			return []
+		}
+		taken[at] = 1
+		if report[1]>unchecked(u64(-1))-coarse[at].units {
+			report[0] = u64(TOO_MUCH)
+			return []
+		}
+		report[1] += coarse[at].units
+		from += c.shares
+	}
+	let new = shares[0..len(shares)]
+	sort_by(new, (a, b) => _before(a, b))
+	let out: [dead_wood.WaterFood] = []
+	var i = 0
+	var k = 0
+	while i<len(fine)||k<len(new) {
+		let next = k==len(new)||i<len(fine)&&!_before(new[k], fine[i]) ? fine[i] : new[k]
+		if k==len(new)||i<len(fine)&&!_before(new[k], fine[i]) { i += 1 } else { k += 1 }
+		let last = len(out)-1
+		if last<0||!_same(out[last], next) {
+			push(out, next)
+		} else if out[last].units>unchecked(u64(-1))-next.units {
+			report[0] = u64(TOO_MUCH)
+			return []
+		} else {
+			out[last].units += next.units
+		}
+	}
+	if len(out)>dead_wood.MOST { report[0] = u64(TOO_MANY) }
+	return out
+}
+
+fn _claim(coarse: [dead_wood.SoilFood], c: SplitClaim, at: int, shares: [dead_wood.WaterFood], from: int, wet: fn(int) -> bool, taken: [int]) -> int {
+	if at>=0&&taken[at]==1||c.shares<1||c.shares>MOST_SHARES { return TWICE }
+	if at<0 { return UNKNOWN }
+	var all = u64(0)
+	for i in from..from+c.shares {
+		let s = shares[i]
+		if s.units==0||!inside(s.body, s.x, s.z)||lattice.cell(s.x, 8)!=c.x||lattice.cell(s.z, 8)!=c.z { return BAD_SHARE }
+		for k in from..i { if _same(shares[k], s) { return BAD_SHARE } }
+		if !wet(i) { return BAD_SHARE }
+		if all>unchecked(u64(-1))-s.units { return TOO_MUCH }
+		all += s.units
+	}
+	return all==coarse[at].units ? FINE : NOT_ALL
+}
+
+value struct NearCell {
+	x, z: long
+	found: int // 1: here, 0: none, -1: such water cannot be
+}
+
+// The wet cell of 4 m that is nearest to x, z cm, at most `reach` cells away. `water(x, z)`: 1 wet, 0 not, -1 impossible.
+fn nearest(x, z: long, reach: int, water: fn(long, long) -> int) -> NearCell {
+	let size = dead_wood.FINE_CELL
+	let cx = lattice.cell(x, size)
+	let cz = lattice.cell(z, size)
+	var best = NearCell { x: 0, z: 0, found: 0 }
+	var least: long = 0
+	for dz in -reach..reach+1 {
+		for dx in -reach..reach+1 {
+			let ax = cx+dx
+			let az = cz+dz
+			let wet = water(ax, az)
+			if wet<0 { return NearCell { x: ax, z: az, found: -1 } }
+			if wet==0 { continue }
+			let vx = ax*size+size/2-x
+			let vz = az*size+size/2-z
+			let far = vx*vx+vz*vz
+			// Of two that are as near the one further west counts, then the one further north.
+			if best.found==0||far<least||far==least&&(ax<best.x||ax==best.x&&az<best.z) {
+				best = NearCell { x: ax, z: az, found: 1 }
+				least = far
+			}
+		}
+	}
+	return best
+}
+
+test "a cell is split as a whole and the nearest water is found" {
+	let coarse = [dead_wood.SoilFood { x: 0, z: 0, units: 10 }, dead_wood.SoilFood { x: 0, z: 1, units: 3 }]
+	let fine = [dead_wood.WaterFood { body: 2, x: 1, z: 1, units: 4 }]
+	let shares = [dead_wood.WaterFood { body: 2, x: 1, z: 1, units: 6 }, dead_wood.WaterFood { body: 1, x: 7, z: 0, units: 4 }]
+	let taken = [0, 0]
+	let report = [u64(0), u64(0)]
+	let out = split(coarse, fine, [SplitClaim { x: 0, z: 0, shares: 2 }], shares, i => true, taken, report)
+	assert report[0]==0&&report[1]==10&&len(out)==2&&out[0].body==1&&out[1].units==10&&taken[1]==0
+	split(coarse, fine, [SplitClaim { x: 0, z: 1, shares: 1 }], shares, i => true, taken, report)
+	assert report[0]==u64(BAD_SHARE)
+	let n = nearest(200, 200, 2, (x, z) => x==0&&z==0 ? 0 : 1)
+	assert n.found==1&&n.x==-1&&n.z==0
+}

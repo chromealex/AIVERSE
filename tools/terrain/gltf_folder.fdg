@@ -1,0 +1,48 @@
+// A model as .gltf with its .bin beside it, both out of the .glb that draft_glb.fdg writes; textures lie in a folder that models share.
+use answer
+use encoding
+use fs
+use game_data as data
+
+struct Split {
+	doc: data.Node
+	bin: str
+}
+
+let KINDS = ["basecolor", "normal", "orm", "ao"] // pictures of a material, in the order of its textures
+
+fn split_glb(glb: str) -> Split! {
+	let size = int(encoding.get_le(data.bytes_of(glb[12..16]), 0, 4))
+	let count = int(encoding.get_le(data.bytes_of(glb[20+size..24+size]), 0, 4))
+	return Split { doc: data.parse(glb[20..20+size])?, bin: glb[28+size..28+size+count] }
+}
+
+fn _index(i: int) -> data.Node = answer.object(["index"], [data.number_of(i)])
+
+// Material `m` uses four textures from number `first` on.
+fn bind(doc: data.Node, m, first: int) {
+	let look = data.member(doc, "materials").items[m]
+	let pbr = data.member(look, "pbrMetallicRoughness")
+	data.put(pbr, "baseColorTexture", _index(first))
+	data.put(pbr, "metallicRoughnessTexture", _index(first+2))
+	data.put(look, "normalTexture", _index(first+1))
+	data.put(look, "occlusionTexture", _index(first+3))
+}
+
+fn picture(uri: str) -> data.Node = answer.object(["uri"], [data.text_of(uri)])
+fn texture(source: int) -> data.Node = answer.object(["source"], [data.number_of(source)])
+
+// <name>.gltf and <name>.bin.
+fn write(out, name: str, s: Split) -> ! {
+	fs.write(fs.join(out, name+".bin"), s.bin)?
+	fs.write(fs.join(out, name+".gltf"), data.indented(s.doc, 2))?
+}
+
+fn name_bin(s: Split, name: str) { data.put(data.member(s.doc, "buffers").items[0], "uri", data.text_of(name+".bin")) }
+
+test "a file in two" {
+	let text = "{\"buffers\":[{\"byteLength\":4}]} "
+	let s = split_glb("glTF"+encoding.u32_le(2)+encoding.u32_le(0)+encoding.u32_le(len(text))+"JSON"+text+encoding.u32_le(4)+"BIN\0"+"abcd")??Split { doc: data.nothing(), bin: "" }
+	name_bin(s, "x")
+	assert s.bin=="abcd"&&data.write(s.doc)=="{\"buffers\":[{\"byteLength\":4,\"uri\":\"x.bin\"}]}"
+}

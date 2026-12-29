@@ -1,0 +1,448 @@
+use game/melee
+use game/num
+use game/outside
+use game/pairs
+use game/telegraph
+use telegraph as engine_telegraph
+use game/vec
+
+const TELEGRAPH_MAX_TARGETS: int = 4096
+
+struct CasterPose {
+	position: vec.V2
+	yaw: num.Num
+	alive: bool
+}
+
+struct TelegraphTarget {
+	id: long
+	team: long
+	position: vec.V2
+	radius: num.Num
+	targetable: bool
+}
+
+enum TelegraphEvent { Started, Released, Strike, Ended, Cancelled }
+
+fn ordinal_telegraph_event(x: TelegraphEvent) -> int {
+	return match x {
+		Started => 0
+		Released => 1
+		Strike => 2
+		Ended => 3
+		Cancelled => 4
+	}
+}
+
+fn telegraph_event_of(n: int) -> TelegraphEvent {
+	if n==1 { return TelegraphEvent.Released }
+	if n==2 { return TelegraphEvent.Strike }
+	if n==3 { return TelegraphEvent.Ended }
+	if n==4 { return TelegraphEvent.Cancelled }
+	return TelegraphEvent.Started
+}
+
+struct TelegraphDef {
+	id: long
+	area: AreaDef
+	anchor: AreaAnchor
+	offset: vec.V2
+	windup: long
+	active: long
+	recovery: long
+	interval: long
+	cooldown: long
+	damage: long
+	damage_min: long
+	falloff: bool
+	once_per_target: bool
+	track_aim: bool
+	sweep: bool
+	cancel_on_source_death: bool
+	friendly_fire: bool
+	min_range: num.Num
+	max_range: num.Num
+	statuses: [long]
+}
+
+struct TelegraphInstance {
+	id: long
+	attack: long
+	source: long
+	team: long
+	target_: long
+	started: long
+	last_tick: long
+	last_strike: long
+	pose: AreaPose
+	caster: vec.V2
+	live: bool
+	stepped: bool
+	released: bool
+	struck: bool
+	hit: [long]
+}
+
+struct AreaPose {
+	origin: vec.V2
+	yaw: num.Num
+}
+
+struct TelegraphStep {
+	phase: melee.AttackPhase
+	events: [TelegraphEvent]
+	hits: [TelegraphHit]
+	view: TelegraphView
+}
+
+struct TelegraphHit {
+	target_: long
+	damage: long
+	falloff_milli: long
+	statuses: [long]
+}
+
+struct TelegraphView {
+	instance: long
+	attack: long
+	source: long
+	team: long
+	shape: AreaShape
+	pose: AreaPose
+	radius: num.Num
+	inner: num.Num
+	half_angle: num.Num
+	length: num.Num
+	half_width: num.Num
+	phase: melee.AttackPhase
+	progress_milli: long
+	active_milli: long
+	live: bool
+}
+
+struct AttackRows {
+	numbers: [num.Num]
+	words: [long]
+	view: telegraph.AttackRows
+}
+
+enum AreaAnchor { Source, Aim }
+
+fn ordinal_area_anchor(x: AreaAnchor) -> int {
+	return match x {
+		Source => 0
+		Aim => 1
+	}
+}
+
+fn area_anchor_of(n: int) -> AreaAnchor {
+	if n==1 { return AreaAnchor.Aim }
+	return AreaAnchor.Source
+}
+
+enum AreaShape { Circle, Cone, Line, Ring }
+
+fn ordinal_area_shape(x: AreaShape) -> int {
+	return match x {
+		Circle => 0
+		Cone => 1
+		Line => 2
+		Ring => 3
+	}
+}
+
+fn area_shape_of(n: int) -> AreaShape {
+	if n==1 { return AreaShape.Cone }
+	if n==2 { return AreaShape.Line }
+	if n==3 { return AreaShape.Ring }
+	return AreaShape.Circle
+}
+
+struct AreaDef {
+	shape: AreaShape
+	radius: num.Num
+	inner: num.Num
+	half_angle: num.Num
+	length: num.Num
+	half_width: num.Num
+}
+
+fn new_telegraph_view() -> TelegraphView {
+	return TelegraphView {
+		instance: 0,
+		attack: 0,
+		source: 0,
+		team: 0,
+		shape: AreaShape.Circle,
+		pose: new_area_pose(),
+		radius: num.zero(),
+		inner: num.zero(),
+		half_angle: num.zero(),
+		length: num.zero(),
+		half_width: num.zero(),
+		phase: melee.AttackPhase.Idle,
+		progress_milli: 0,
+		active_milli: 0,
+		live: false
+	}
+}
+
+fn new_telegraph_instance() -> TelegraphInstance {
+	return TelegraphInstance {
+		id: 0,
+		attack: 0,
+		source: 0,
+		team: 0,
+		target_: 0,
+		started: 0,
+		last_tick: 0,
+		last_strike: 0,
+		pose: new_area_pose(),
+		caster: vec.V2 { x: num.zero(), y: num.zero() },
+		live: false,
+		stepped: false,
+		released: false,
+		struck: false,
+		hit: []
+	}
+}
+
+fn new_attack_rows() -> AttackRows {
+	return AttackRows {
+		numbers: array(10, num.zero()),
+		words: array(15, 0),
+		view: telegraph.new_attack_rows()
+	}
+}
+
+fn new_telegraph_target() -> TelegraphTarget {
+	return TelegraphTarget {
+		id: 0,
+		team: 0,
+		position: vec.V2 { x: num.zero(), y: num.zero() },
+		radius: num.zero(),
+		targetable: true
+	}
+}
+
+fn new_telegraph_step() -> TelegraphStep {
+	return TelegraphStep {
+		phase: melee.AttackPhase.Idle,
+		events: [],
+		hits: [],
+		view: new_telegraph_view()
+	}
+}
+
+fn new_area_pose() -> AreaPose {
+	return AreaPose {
+		origin: vec.V2 { x: num.zero(), y: num.zero() },
+		yaw: num.zero()
+	}
+}
+
+fn new_area_def() -> AreaDef {
+	return AreaDef {
+		shape: AreaShape.Circle,
+		radius: num.of(1),
+		inner: num.zero(),
+		half_angle: num.ratio(1, 8),
+		length: num.of(1),
+		half_width: num.ratio(1, 2)
+	}
+}
+
+fn clone_telegraph_target(x: TelegraphTarget) -> TelegraphTarget = TelegraphTarget { id: x.id, team: x.team, position: x.position, radius: x.radius, targetable: x.targetable }
+
+fn become_telegraph_target(x, from: TelegraphTarget) {
+	x.id = from.id
+	x.team = from.team
+	x.position = from.position
+	x.radius = from.radius
+	x.targetable = from.targetable
+}
+
+fn clone_area_pose(x: AreaPose) -> AreaPose = AreaPose { origin: x.origin, yaw: x.yaw }
+
+fn become_area_pose(x, from: AreaPose) {
+	x.origin = from.origin
+	x.yaw = from.yaw
+}
+
+fn telegraph_view_with(pose: AreaPose) -> TelegraphView {
+	let it = new_telegraph_view()
+	it.pose = pose
+	return it
+}
+
+// Should the caster stand still? Windup and recovery freeze the pose (attack pose lock); a sweep moves.
+fn telegraph_locks_movement(defs: {long: TelegraphDef}, s: TelegraphInstance, tick: long) -> bool {
+	let it = s.attack
+	if !has(defs, it)||!s.live||tick<s.started {
+		return false
+	}
+	let age = tick-s.started&4294967295
+	let d = defs[it]
+	return age<telegraph_length(d)&&!(d.sweep&&age>=d.windup&&age<d.windup+d.active)
+}
+
+fn telegraph_length(d: TelegraphDef) -> long {
+	return d.windup+d.active+d.recovery
+}
+
+// Charge helper: how far along the line a sweeping caster should be at this tick (0..length); the owner moves it.
+fn sweep_reach(defs: {long: TelegraphDef}, s: TelegraphInstance, tick: long) -> num.Num {
+	let it = s.attack
+	if !has(defs, it)||!defs[it].sweep||tick<s.started+defs[it].windup {
+		return num.zero()
+	}
+	let d = defs[it]
+	return num.part(num.times(d.area.length, min(((tick-s.started&4294967295)-d.windup&4294967295)+1, d.active)), d.active)
+}
+
+fn view_of(d: TelegraphDef, s: TelegraphInstance, phase: melee.AttackPhase, progress: long, active: long) -> TelegraphView {
+	let v = new_telegraph_view()
+	v.instance = s.id
+	v.attack = s.attack
+	v.source = s.source
+	v.team = s.team
+	v.shape = d.area.shape
+	v.pose = clone_area_pose(s.pose)
+	v.radius = d.area.radius
+	v.inner = d.area.inner
+	v.half_angle = d.area.half_angle
+	v.length = d.area.length
+	v.half_width = d.area.half_width
+	v.phase = phase
+	v.progress_milli = progress
+	v.active_milli = active
+	v.live = s.live&&phase!=melee.AttackPhase.Idle
+	return v
+}
+
+fn make_attack_rows(d: TelegraphDef) -> AttackRows {
+	let me = new_attack_rows()
+	me.numbers = [num.zero(), d.area.radius, d.area.inner, d.area.half_angle, d.area.length, d.area.half_width, d.offset.x, d.offset.y, d.min_range, d.max_range]
+	me.words = [d.id, d.damage, d.damage_min, d.windup, d.active, d.recovery, d.interval, d.cooldown, d.anchor==AreaAnchor.Aim ? 1 : 0, d.falloff ? 1 : 0, d.once_per_target ? 1 : 0, d.track_aim ? 1 : 0, d.sweep ? 1 : 0, d.cancel_on_source_death ? 1 : 0, d.friendly_fire ? 1 : 0]
+	me.view = telegraph.AttackRows { kind: ordinal_area_shape(d.area.shape), numbers: me.numbers, words: me.words, statuses: d.statuses }
+	return me
+}
+
+fn valid(defs: {long: TelegraphDef}) -> bool {
+	if len(defs)==0||len(defs)>4096 {
+		return false
+	}
+	for key in pairs.in_order_of_keys(defs) {
+		if key!=defs[key].id||!valid2(defs[key]) {
+			return false
+		}
+	}
+	return true
+}
+
+fn valid2(d: TelegraphDef) -> bool {
+	return outside.telegraph_sound_attack(make_attack_rows(d).view)
+}
+
+fn telegraph_view(defs: {long: TelegraphDef}, s: TelegraphInstance, tick: long) -> TelegraphView {
+	let it = s.attack
+	if !has(defs, it)||tick<s.started {
+		return telegraph_view_with(new_area_pose())
+	}
+	let d = defs[it]
+	let shown: [long] = array(2, 0)
+	let phase = outside.telegraph_telegraph_shown(d.windup, d.active, d.recovery, tick-s.started&4294967295, shown)
+	return view_of(d, s, melee.attack_phase_of(phase), shown[0], shown[1])
+}
+
+// Starts an attack at `tick` toward `aim` (frozen unless trackAim). The first stepTelegraph call may use this tick.
+fn begin_telegraph(defs: {long: TelegraphDef}, attack: long, instance: long, tick: long, source: long, team: long, caster: CasterPose, aim: vec.V2, target_: long) -> TelegraphInstance? {
+	let it = attack
+	if !has(defs, it)||instance<=0||source<=0||team<0||target_<0||!caster.alive {
+		return none
+	}
+	let s = new_telegraph_instance()
+	s.id = instance
+	s.attack = attack
+	s.source = source
+	s.team = team
+	s.target_ = target_
+	s.started = tick
+	s.last_tick = tick
+	s.live = true
+	s.caster = caster.position
+	let who = [caster.position.x, caster.position.y, caster.yaw]
+	let to = [aim.x, aim.y]
+	let at_place = [s.pose.origin.x, s.pose.origin.y, s.pose.yaw]
+	let so = !outside.telegraph_begin_attack(make_attack_rows(defs[it]).view, tick, who, to, at_place)
+	s.pose = AreaPose { origin: vec.V2 { x: at_place[0], y: at_place[1] }, yaw: at_place[2] }
+	if so {
+		return none
+	}
+	return s
+}
+
+fn area_right(yaw: num.Num) -> vec.V2 {
+	return vec.V2 { x: num.cosine(yaw), y: -num.sine(yaw) }
+}
+
+// Does a target circle (centre p, radius r >= 0) touch the area? Touching counts. `reach` scales a Line's length
+// (sweeps grow with the active window); 1 = full length. Invalid data never hits.
+fn area_hits(a: AreaDef, pose: AreaPose, p: vec.V2, r: num.Num, reach: num.Num) -> bool {
+	return outside.telegraph_area_touches(ordinal_area_shape(a.shape), numbers(a), numbers2(pose), p.x, p.y, r, reach)
+}
+
+fn numbers2(p: AreaPose) -> [num.Num] {
+	return [p.origin.x, p.origin.y, p.yaw]
+}
+
+fn numbers(a: AreaDef) -> [num.Num] {
+	return [num.zero(), a.radius, a.inner, a.half_angle, a.length, a.half_width]
+}
+
+fn step_telegraph(defs: {long: TelegraphDef}, state: TelegraphInstance, tick: long, caster: CasterPose, aim: vec.V2?, targets: [TelegraphTarget]) -> TelegraphStep? {
+	if !has(defs, state.attack)||len(targets)>TELEGRAPH_MAX_TARGETS { return none }
+	let d = defs[state.attack]
+	// The state changes only if all of it is sound.
+	let place = [state.pose.origin.x, state.pose.origin.y, state.pose.yaw, state.caster.x, state.caster.y]
+	let now: [long] = [state.started, state.last_tick, state.last_strike, state.live ? 1 : 0, state.stepped ? 1 : 0, state.released ? 1 : 0, state.struck ? 1 : 0]
+	let to = aim ?? vec.new_v2()
+	let who = [caster.position.x, caster.position.y, caster.yaw, to.x, to.y]
+	let many = len(targets)
+	let ids = array(6*many, long(0))
+	let numbers = array(6*many, num.zero())
+	let marks: [u8] = array(48*many, 0)
+	for i in 0..many {
+		let t = targets[i]
+		ids[6*i] = t.id
+		ids[6*i+1] = t.team
+		numbers[6*i+2] = t.position.x
+		numbers[6*i+3] = t.position.y
+		numbers[6*i+4] = t.radius
+		marks[48*i+40] = t.targetable ? 1 : 0
+	}
+	let found = array(4*many, long(0))
+	let view = array(4, long(0))
+	let told = engine_telegraph.step(outside.attack_of(make_attack_rows(d).view), engine_telegraph.Run { place: place, state: now, source: state.source, team: state.team }, tick, who,
+		caster.alive, aim!=none, engine_telegraph.Targets { ids: ids, numbers: numbers, marks: marks, many: many }, state.hit, found, view)
+	if told<0 { return none }
+	state.pose = AreaPose { origin: vec.V2 { x: place[0], y: place[1] }, yaw: place[2] }
+	state.caster = vec.V2 { x: place[3], y: place[4] }
+	state.last_tick = now[1]
+	state.last_strike = now[2]
+	state.live = now[3]!=0
+	state.stepped = now[4]!=0
+	state.released = now[5]!=0
+	state.struck = now[6]!=0
+	let out = new_telegraph_step()
+	for e in 0..5 { if told&(1<<e)!=0 { push(out.events, telegraph_event_of(e)) } }
+	for i in 0..int(view[0]) {
+		let id = targets[int(found[4*i])].id
+		push(out.hits, TelegraphHit { target_: id, damage: found[4*i+1], falloff_milli: found[4*i+2], statuses: d.statuses[..] })
+		if found[4*i+3]!=0 { insert(state.hit, outside.combat_rising_slot(state.hit, id), id) }
+	}
+	out.view = view_of(d, state, melee.attack_phase_of(int(view[1])), view[2], view[3])
+	if told&engine_telegraph.CANCELLED!=0 { out.view.live = false } else { out.phase = out.view.phase }
+	return out
+}
+// deep

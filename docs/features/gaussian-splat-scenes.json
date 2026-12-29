@@ -88,7 +88,7 @@
     "tests/render/splat_import.cpp",
     "tests/render/splat_project.cpp",
     "tests/render/splat_scene_fixture.h",
-    "tools/splat/splatconv.cpp",
+    "tools/programs/fledge/splatconv.fdg",
     "engine/render/splat/SplatComponents.h",
     "engine/render/splat/SplatSceneDocument.h",
     "engine/render/splat/SplatPreview.h",

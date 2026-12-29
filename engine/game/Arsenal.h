@@ -102,13 +102,10 @@ void setupArsenal(Simulation& sim, GameCore& m, const Json& rulesJson);
 const ArsenalRules* arsenalRules(const World& w);              // null: the game has no arsenal
 ArsenalStore* arsenalStore(Simulation& sim);
 const ArsenalStore* arsenalStore(const World& w);
-bool arsenalCommand(Simulation& sim, const Command& cmd);      // true: kCmdDirectControlWeapon handled
-void tickArsenal(Simulation& sim, GameCore& m);               // after the vehicles: crates, loadouts, firing
 void hashArsenal(Simulation& sim, Hasher& h, bool includeCadence = true);
 void ioArsenal(Simulation& sim, Archive& a);
 const ArsenalHand* arsenalHand(Simulation& sim, uint8_t player);
 bool arsenalIsCrate(Simulation& sim, Entity e);
 // kill rewards for passive neutral victims ("payNeutral"): the bounty of the type, paid to `killer`
-void arsenalNeutralKill(Simulation& sim, GameCore& m, Entity victim, uint8_t killer);
 
 } // namespace nemi::game

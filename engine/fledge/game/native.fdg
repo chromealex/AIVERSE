@@ -1,0 +1,9 @@
+const NATIVE_HOOK_COMMAND = 1
+
+struct NativeModules { hooks: long }
+
+fn new_native_modules() -> NativeModules {
+	return NativeModules {
+		hooks: 0
+	}
+}

@@ -152,12 +152,14 @@ struct Findings {
 	box: [f32]
 }
 
-fn _three(box: [f32], at: int) -> str = $"[{_short(box[at])}, {_short(box[at+1])}, {_short(box[at+2])}]"
+fn three(box: [f32], at: int) -> str = $"[{_short(box[at])}, {_short(box[at+1])}, {_short(box[at+2])}]"
 
 fn _short(x: f32) -> str {
 	let t = str(x)
 	return ends_with(t, ".0") ? t[0..len(t)-2] : t
 }
+
+fn has_warnings(f: Findings) -> bool = f.counts[NOT_FINITE]+f.counts[BAD_AGE]+f.counts[BAD_LIFE]+f.counts[NOT_ALIKE]>0
 
 fn report(f: Findings, places, frames: bool) -> str {
 	let c = f.counts
@@ -173,15 +175,15 @@ fn report(f: Findings, places, frames: bool) -> str {
 		push(lines, $"\"invalidAgeSlots\": {c[BAD_AGE]}")
 		push(lines, $"\"invalidCpuLifetimeSlots\": {c[BAD_LIFE]}")
 		push(lines, $"\"mismatchedLifeSlots\": {c[NOT_ALIKE]}")
-		push(lines, $"\"semanticWarnings\": {c[NOT_FINITE]+c[BAD_AGE]+c[BAD_LIFE]+c[NOT_ALIKE]>0}")
+		push(lines, $"\"semanticWarnings\": {has_warnings(f)}")
 		if frames {
 			push(lines, $"\"gpuFrameSerial\": {f.frame}")
 			push(lines, $"\"capturedRevision\": {f.revision}")
 			push(lines, $"\"payloadCRC32\": {f.sum}")
 		}
 		if places&&f.has_box {
-			push(lines, "\"worldBoundsMin\": "+_three(f.box, 0))
-			push(lines, "\"worldBoundsMax\": "+_three(f.box, 3))
+			push(lines, "\"worldBoundsMin\": "+three(f.box, 0))
+			push(lines, "\"worldBoundsMax\": "+three(f.box, 3))
 		}
 	}
 	return "{\n  "+join(lines, ",\n  ")+"\n}\n"

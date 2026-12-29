@@ -2933,12 +2933,13 @@ CTest, запуск редактора/снимки экрана, тесты п�
 успех НЕ подтверждает численный паритет CPU/Metal или
 корректное игровое состояние.
 
-Переиспользуемый офлайн-CLI `tools/spectrafx/inspect_spfx.cpp`
+Переиспользуемый офлайн-CLI `tools/programs/fledge/inspect_spfx.fdg`
 требует лишь нативного компилятора C++20 и заголовков
 репозитория:
 
 ```sh
-c++ -std=c++20 -O2 -I. tools/spectrafx/inspect_spfx.cpp -o inspect_spfx
+bash tools/fledge/object.sh nemi_tools_fdg.o tools
+cc -DNEMI_TOOL='"inspect_spfx"' tools/programs/fledge/main.c nemi_tools_fdg.o -lm -lpthread -o inspect_spfx
 ./inspect_spfx path/to/checkpoint.spfx
 ./inspect_spfx --json path/to/checkpoint.spfx
 ```
@@ -3059,7 +3060,7 @@ privacy.includeWorldBounds=true;
 privacy.includeGpuIdentifiers=true;
 ```
 
-`tools/spectrafx/inspect_spfx.cpp` теперь по умолчанию выводит отредактированный текст
+`tools/programs/fledge/inspect_spfx.fdg` теперь по умолчанию выводит отредактированный текст
 и `--json`. Явный аргумент `--report <safe.json>`
 создаёт один локальный JSON-отчёт, никогда не выгружается автоматически и не
 включает автоматически сырую контрольную точку. Необязательные флаги CLI
@@ -3197,7 +3198,7 @@ GPU-кадра, и отказывается перезаписывать сущ�
 очищенных счётчиков выборок; внешние GPU-пулы не
 наследуют не относящуюся к ним историю превью редактора.
 
-Офлайн-утилита `tools/spectrafx/inspect_spfx.cpp` теперь
+Офлайн-утилита `tools/programs/fledge/inspect_spfx.fdg` теперь
 также поддерживает:
 
 ```sh

@@ -1,0 +1,799 @@
+use game/clones
+use game/game_data
+use game/json_values
+use game/num
+use game/projectile_data
+use game/vec
+
+const ST_FLYING = 512
+const ST_INVULNERABLE = 16
+const ST_STUN = 1
+const ST_ROOT = 8
+const ST_INVISIBLE = 32
+const ST_REVEALED = 32768
+const ST_DISARM = 4
+const ST_SPREADS = 4096
+const ST_FAKE = 1024
+const ST_IGNORE_DEFENSE = 2048
+const GOAL_NONE = 0
+const GOAL_TARGET = 2
+const GOAL_GROUP_TARGET = 3
+const GOAL_GROUP_SOURCE = 4
+const GOAL_OWN_STRUCTURE = 5
+const GOAL_ENEMY_STRUCTURE = 6
+const GOAL_CASTER = 7
+const GOAL_POINT = 1
+const ST_SILENCE = 2
+const ST_SKILL_IMMUNE = 131072
+const ST_UNTARGETABLE = 65536
+const ST_BLIND = 128
+const ST_LOCK = 64
+const ST_FREEZE_REGEN = 8192
+const ST_HYPNOTISED = 262144
+const ST_ALERT = 16384
+
+enum EffectKind { Damage, Heal, Stun, Buff, Spawn, Blink, Status, Dispel, Knockback, Teleport, Resource, EnergyBurn, Reveal, Kill, Area, Projectile, Chain, Cast, GarrisonKill, GarrisonAdd, GarrisonConvert, GarrisonPanic, Capture, Swap, Transform, Level, Equalize, Link, Redirect, SendBack, Clone, Formation, Convert, PlayerStatus, EqualizeResource, Sacrifice, StealSkill, Cooldown, AddCharges, TeleportGroup, Script, Field, Pull, Defeat, GarrisonSend, CloseGroups }
+
+fn ordinal_effect_kind(x: EffectKind) -> int {
+	return match x {
+		Damage => 0
+		Heal => 1
+		Stun => 2
+		Buff => 3
+		Spawn => 4
+		Blink => 5
+		Status => 6
+		Dispel => 7
+		Knockback => 8
+		Teleport => 9
+		Resource => 10
+		EnergyBurn => 11
+		Reveal => 12
+		Kill => 13
+		Area => 14
+		Projectile => 15
+		Chain => 16
+		Cast => 17
+		GarrisonKill => 18
+		GarrisonAdd => 19
+		GarrisonConvert => 20
+		GarrisonPanic => 21
+		Capture => 22
+		Swap => 23
+		Transform => 24
+		Level => 25
+		Equalize => 26
+		Link => 27
+		Redirect => 28
+		SendBack => 29
+		Clone => 30
+		Formation => 31
+		Convert => 32
+		PlayerStatus => 33
+		EqualizeResource => 34
+		Sacrifice => 35
+		StealSkill => 36
+		Cooldown => 37
+		AddCharges => 38
+		TeleportGroup => 39
+		Script => 40
+		Field => 41
+		Pull => 42
+		Defeat => 43
+		GarrisonSend => 44
+		CloseGroups => 45
+	}
+}
+
+fn effect_kind_of(n: int) -> EffectKind {
+	if n==1 { return EffectKind.Heal }
+	if n==2 { return EffectKind.Stun }
+	if n==3 { return EffectKind.Buff }
+	if n==4 { return EffectKind.Spawn }
+	if n==5 { return EffectKind.Blink }
+	if n==6 { return EffectKind.Status }
+	if n==7 { return EffectKind.Dispel }
+	if n==8 { return EffectKind.Knockback }
+	if n==9 { return EffectKind.Teleport }
+	if n==10 { return EffectKind.Resource }
+	if n==11 { return EffectKind.EnergyBurn }
+	if n==12 { return EffectKind.Reveal }
+	if n==13 { return EffectKind.Kill }
+	if n==14 { return EffectKind.Area }
+	if n==15 { return EffectKind.Projectile }
+	if n==16 { return EffectKind.Chain }
+	if n==17 { return EffectKind.Cast }
+	if n==18 { return EffectKind.GarrisonKill }
+	if n==19 { return EffectKind.GarrisonAdd }
+	if n==20 { return EffectKind.GarrisonConvert }
+	if n==21 { return EffectKind.GarrisonPanic }
+	if n==22 { return EffectKind.Capture }
+	if n==23 { return EffectKind.Swap }
+	if n==24 { return EffectKind.Transform }
+	if n==25 { return EffectKind.Level }
+	if n==26 { return EffectKind.Equalize }
+	if n==27 { return EffectKind.Link }
+	if n==28 { return EffectKind.Redirect }
+	if n==29 { return EffectKind.SendBack }
+	if n==30 { return EffectKind.Clone }
+	if n==31 { return EffectKind.Formation }
+	if n==32 { return EffectKind.Convert }
+	if n==33 { return EffectKind.PlayerStatus }
+	if n==34 { return EffectKind.EqualizeResource }
+	if n==35 { return EffectKind.Sacrifice }
+	if n==36 { return EffectKind.StealSkill }
+	if n==37 { return EffectKind.Cooldown }
+	if n==38 { return EffectKind.AddCharges }
+	if n==39 { return EffectKind.TeleportGroup }
+	if n==40 { return EffectKind.Script }
+	if n==41 { return EffectKind.Field }
+	if n==42 { return EffectKind.Pull }
+	if n==43 { return EffectKind.Defeat }
+	if n==44 { return EffectKind.GarrisonSend }
+	if n==45 { return EffectKind.CloseGroups }
+	return EffectKind.Damage
+}
+
+enum TargetKind { None, Self, Unit, Point, Structure, Group, Player, PointPair }
+
+fn ordinal_target_kind(x: TargetKind) -> int {
+	return match x {
+		None => 0
+		Self => 1
+		Unit => 2
+		Point => 3
+		Structure => 4
+		Group => 5
+		Player => 6
+		PointPair => 7
+	}
+}
+
+fn target_kind_of(n: int) -> TargetKind {
+	if n==1 { return TargetKind.Self }
+	if n==2 { return TargetKind.Unit }
+	if n==3 { return TargetKind.Point }
+	if n==4 { return TargetKind.Structure }
+	if n==5 { return TargetKind.Group }
+	if n==6 { return TargetKind.Player }
+	if n==7 { return TargetKind.PointPair }
+	return TargetKind.None
+}
+
+struct AbilityDef {
+	id: str
+	name: str
+	target_: TargetKind
+	range_: num.Num
+	cooldown: num.Num
+	initial_cooldown: num.Num
+	energy_cost: num.Num
+	cost: [game_data.Amount]
+	required_level: int
+	requires: [int]
+	autocast: bool
+	effects: [EffectDef]
+	payload: int
+	aura: bool
+	aura_radius: num.Num
+	cast_time: num.Num
+	backswing: num.Num
+	channel: bool
+	channel_time: num.Num
+	channel_interval: num.Num
+	charges_max: int
+	smart: SmartRule
+	levels: [AbilityDef]
+	card_slot: json_values.Json
+}
+
+struct PlayerAbilityDef {
+	id: str
+	name: str
+	cost: [game_data.Amount]
+	cooldown: num.Num
+	initial_cooldown: num.Num
+	charges_max: int
+	rearm_cost: [game_data.Amount]
+	rearm_time: num.Num
+	target_: TargetKind
+	effects: [EffectDef]
+	payload: int
+	cast_time: num.Num
+	requires: [int]
+	passive: bool
+	status: int
+	auto_every: num.Num
+	smart: SmartRule
+	levels: [PlayerAbilityDef]
+}
+
+enum SmartRule { Auto, LowestHpAlly, DensestEnemy, StrongestEnemyStructure, WeakestOwnStructure, LargestEnemyGroup, OwnStructureUnderAttack, Self, EnemyPlayer, DebuffedOwn, OwnProducer }
+
+fn ordinal_smart_rule(x: SmartRule) -> int {
+	return match x {
+		Auto => 0
+		LowestHpAlly => 1
+		DensestEnemy => 2
+		StrongestEnemyStructure => 3
+		WeakestOwnStructure => 4
+		LargestEnemyGroup => 5
+		OwnStructureUnderAttack => 6
+		Self => 7
+		EnemyPlayer => 8
+		DebuffedOwn => 9
+		OwnProducer => 10
+	}
+}
+
+fn smart_rule_of(n: int) -> SmartRule {
+	if n==1 { return SmartRule.LowestHpAlly }
+	if n==2 { return SmartRule.DensestEnemy }
+	if n==3 { return SmartRule.StrongestEnemyStructure }
+	if n==4 { return SmartRule.WeakestOwnStructure }
+	if n==5 { return SmartRule.LargestEnemyGroup }
+	if n==6 { return SmartRule.OwnStructureUnderAttack }
+	if n==7 { return SmartRule.Self }
+	if n==8 { return SmartRule.EnemyPlayer }
+	if n==9 { return SmartRule.DebuffedOwn }
+	if n==10 { return SmartRule.OwnProducer }
+	return SmartRule.Auto
+}
+
+struct EffectDef {
+	kind: EffectKind
+	amount: num.Num
+	amount_max: num.Num
+	random_amount: bool
+	chain_fx: str
+	use_weapon_damage: bool
+	weapon_damage: num.Num
+	weapon_index: int
+	percent: num.Num
+	radius: num.Num
+	duration: num.Num
+	chance: num.Num
+	damage_type: int
+	mod: game_data.StatMod
+	spawn_type: int
+	count_: int
+	limit: int
+	enemies: bool
+	allies: bool
+	filter_: TargetFilter
+	status: int
+	payload: int
+	delivery: DeliveryDef
+	resource: int
+	transfer: bool
+	gain: [game_data.Amount]
+	to_type: int
+	keep_chance: num.Num
+	level_delta: int
+	dispel_tags: u64
+	dispel_from: int
+	mode: int
+	fake: bool
+	of_lost: bool
+	from_caster: bool
+	kill_tags: u64
+	tp_from: int
+	tp_to: int
+	script_fn: str
+	script_args: json_values.Json
+	field_name: str
+	field: int
+	field_op: int
+	field_amount: num.Num
+	field_value: int
+	budget: int
+	area_radius: bool
+	levels: num.Num
+	levels_max: bool
+	slot_mask: long
+	duration_max: num.Num
+	every: num.Num
+	run_to: int
+	max_points: int
+	target_chance: num.Num
+	swap_type: bool
+}
+
+enum Shape { Target, Circle, Line, Cone, Ring, Map, Group }
+
+fn ordinal_shape(x: Shape) -> int {
+	return match x {
+		Target => 0
+		Circle => 1
+		Line => 2
+		Cone => 3
+		Ring => 4
+		Map => 5
+		Group => 6
+	}
+}
+
+fn shape_of(n: int) -> Shape {
+	if n==1 { return Shape.Circle }
+	if n==2 { return Shape.Line }
+	if n==3 { return Shape.Cone }
+	if n==4 { return Shape.Ring }
+	if n==5 { return Shape.Map }
+	if n==6 { return Shape.Group }
+	return Shape.Target
+}
+
+enum AreaMotion { Static, Toward, Lane, Wander, Follow, Orbit }
+
+fn ordinal_area_motion(x: AreaMotion) -> int {
+	return match x {
+		Static => 0
+		Toward => 1
+		Lane => 2
+		Wander => 3
+		Follow => 4
+		Orbit => 5
+	}
+}
+
+fn area_motion_of(n: int) -> AreaMotion {
+	if n==1 { return AreaMotion.Toward }
+	if n==2 { return AreaMotion.Lane }
+	if n==3 { return AreaMotion.Wander }
+	if n==4 { return AreaMotion.Follow }
+	if n==5 { return AreaMotion.Orbit }
+	return AreaMotion.Static
+}
+
+enum AreaTrigger { Once, Periodic, Contact }
+
+fn ordinal_area_trigger(x: AreaTrigger) -> int {
+	return match x {
+		Once => 0
+		Periodic => 1
+		Contact => 2
+	}
+}
+
+fn area_trigger_of(n: int) -> AreaTrigger {
+	if n==1 { return AreaTrigger.Periodic }
+	if n==2 { return AreaTrigger.Contact }
+	return AreaTrigger.Once
+}
+
+struct TargetFilter {
+	shape: Shape
+	width: num.Num
+	angle: num.Num
+	ring: num.Num
+	enemies: bool
+	allies: bool
+	self_: bool
+	neutral: bool
+	layers: int
+	units: bool
+	structures: bool
+	garrisons: bool
+	in_transit: bool
+	tags: u64
+	ignore_tags: u64
+	type_: int
+	min_level: int
+	max_level: int
+	max_targets: int
+	sort_: SortBy
+	own_first: bool
+	area: str
+	explicit_shape: bool
+	route: int
+	aspect: num.Num
+}
+
+enum SortBy { None, Nearest, Farthest, LowestHp, HighestHp, LevelLow, LevelHigh, GarrisonLow, GarrisonHigh, Random }
+
+fn ordinal_sort_by(x: SortBy) -> int {
+	return match x {
+		None => 0
+		Nearest => 1
+		Farthest => 2
+		LowestHp => 3
+		HighestHp => 4
+		LevelLow => 5
+		LevelHigh => 6
+		GarrisonLow => 7
+		GarrisonHigh => 8
+		Random => 9
+	}
+}
+
+fn sort_by_of(n: int) -> SortBy {
+	if n==1 { return SortBy.Nearest }
+	if n==2 { return SortBy.Farthest }
+	if n==3 { return SortBy.LowestHp }
+	if n==4 { return SortBy.HighestHp }
+	if n==5 { return SortBy.LevelLow }
+	if n==6 { return SortBy.LevelHigh }
+	if n==7 { return SortBy.GarrisonLow }
+	if n==8 { return SortBy.GarrisonHigh }
+	if n==9 { return SortBy.Random }
+	return SortBy.None
+}
+
+enum Stacking { Refresh, Stack, Independent, Keep }
+
+fn ordinal_stacking(x: Stacking) -> int {
+	return match x {
+		Refresh => 0
+		Stack => 1
+		Independent => 2
+		Keep => 3
+	}
+}
+
+fn stacking_of(n: int) -> Stacking {
+	if n==1 { return Stacking.Stack }
+	if n==2 { return Stacking.Independent }
+	if n==3 { return Stacking.Keep }
+	return Stacking.Refresh
+}
+
+struct StatusDef {
+	id: str
+	name: str
+	tags: u64
+	flags: long
+	mods: [game_data.StatMod]
+	tick_amount: num.Num
+	tick_damage_type: int
+	tick_interval: num.Num
+	tick_payload: int
+	shield: num.Num
+	stacking: Stacking
+	max_stacks: int
+	on_expire: int
+	on_captured: int
+	on_hit: int
+	income_mult: [game_data.Amount]
+	garrison_per_second: num.Num
+	send_share: num.Num
+	capture_sent: bool
+	view: json_values.Json
+	spread_chance: num.Num
+	slots: long
+	on_spawn: int
+	end_on_capture: bool
+	commandable: bool
+	command_capture: bool
+	command_percent: num.Num
+	transfer: bool
+	transfer_grab: num.Num
+	transfer_fill: num.Num
+	transfer_speed: num.Num
+	transfer_percent: num.Num
+	collect: bool
+	collect_add: num.Num
+	hit_cap: num.Num
+	end_when_empty: bool
+	death_gain: [game_data.Amount]
+}
+
+struct DeliveryDef {
+	flight: projectile_data.ProjectileFlight
+	speed: num.Num
+	homing: bool
+	arc: bool
+	collide: bool
+	arc_height: num.Num
+	scatter: num.Num
+	falloff: num.Num
+	delay: num.Num
+	lifetime: num.Num
+	interval: num.Num
+	trigger: AreaTrigger
+	motion: AreaMotion
+	max_triggers: int
+	sight: num.Num
+	blocks_vision: num.Num
+	teleport: bool
+	teleport_offset: vec.V3
+	death_spawn: int
+	jumps: int
+	jump_radius: num.Num
+	jump_falloff: num.Num
+	origins: int
+	consume: bool
+	goal: int
+	on_arrive: int
+	on_expire: int
+	on_death: int
+	lifetime_max: num.Num
+	accel: num.Num
+	min_speed: num.Num
+	max_speed: num.Num
+	from_point: bool
+	grow: num.Num
+	orbit_a: num.Num
+	orbit_b: num.Num
+	orbit_speed: num.Num
+	orbit_expand: num.Num
+	stagger: num.Num
+	offsets: [vec.V2]
+	shuffle: bool
+	shots: int
+}
+
+fn new_effect_def() -> EffectDef {
+	return EffectDef {
+		kind: EffectKind.Damage,
+		amount: num.zero(),
+		amount_max: num.zero(),
+		random_amount: false,
+		chain_fx: "",
+		use_weapon_damage: false,
+		weapon_damage: num.zero(),
+		weapon_index: 0,
+		percent: num.zero(),
+		radius: num.zero(),
+		duration: num.zero(),
+		chance: num.of(1),
+		damage_type: 0,
+		mod: game_data.new_stat_mod(),
+		spawn_type: 0xFFFF,
+		count_: 1,
+		limit: 0,
+		enemies: true,
+		allies: false,
+		filter_: new_target_filter(),
+		status: -1,
+		payload: -1,
+		delivery: new_delivery_def(),
+		resource: -1,
+		transfer: false,
+		gain: [],
+		to_type: 0xFFFF,
+		keep_chance: num.zero(),
+		level_delta: 0,
+		dispel_tags: 0,
+		dispel_from: 0,
+		mode: 0,
+		fake: false,
+		of_lost: false,
+		from_caster: false,
+		kill_tags: 0,
+		tp_from: 0,
+		tp_to: 0,
+		script_fn: "",
+		script_args: json_values.new_json(),
+		field_name: "",
+		field: -1,
+		field_op: 0,
+		field_amount: num.zero(),
+		field_value: 0,
+		budget: 0,
+		area_radius: false,
+		levels: num.zero(),
+		levels_max: false,
+		slot_mask: 0,
+		duration_max: num.zero(),
+		every: num.zero(),
+		run_to: -1,
+		max_points: 1,
+		target_chance: num.of(1),
+		swap_type: false
+	}
+}
+
+fn clone_effect_def(x: EffectDef) -> EffectDef = EffectDef { kind: x.kind, amount: x.amount, amount_max: x.amount_max, random_amount: x.random_amount, chain_fx: x.chain_fx, use_weapon_damage: x.use_weapon_damage, weapon_damage: x.weapon_damage, weapon_index: x.weapon_index, percent: x.percent, radius: x.radius, duration: x.duration, chance: x.chance, damage_type: x.damage_type, mod: game_data.clone_stat_mod(x.mod), spawn_type: x.spawn_type, count_: x.count_, limit: x.limit, enemies: x.enemies, allies: x.allies, filter_: clone_target_filter(x.filter_), status: x.status, payload: x.payload, delivery: clone_delivery_def(x.delivery), resource: x.resource, transfer: x.transfer, gain: clones.clone_list_amount(x.gain), to_type: x.to_type, keep_chance: x.keep_chance, level_delta: x.level_delta, dispel_tags: x.dispel_tags, dispel_from: x.dispel_from, mode: x.mode, fake: x.fake, of_lost: x.of_lost, from_caster: x.from_caster, kill_tags: x.kill_tags, tp_from: x.tp_from, tp_to: x.tp_to, script_fn: x.script_fn, script_args: x.script_args, field_name: x.field_name, field: x.field, field_op: x.field_op, field_amount: x.field_amount, field_value: x.field_value, budget: x.budget, area_radius: x.area_radius, levels: x.levels, levels_max: x.levels_max, slot_mask: x.slot_mask, duration_max: x.duration_max, every: x.every, run_to: x.run_to, max_points: x.max_points, target_chance: x.target_chance, swap_type: x.swap_type }
+
+fn become_effect_def(x, from: EffectDef) {
+	x.kind = from.kind
+	x.amount = from.amount
+	x.amount_max = from.amount_max
+	x.random_amount = from.random_amount
+	x.chain_fx = from.chain_fx
+	x.use_weapon_damage = from.use_weapon_damage
+	x.weapon_damage = from.weapon_damage
+	x.weapon_index = from.weapon_index
+	x.percent = from.percent
+	x.radius = from.radius
+	x.duration = from.duration
+	x.chance = from.chance
+	x.damage_type = from.damage_type
+	x.mod = game_data.clone_stat_mod(from.mod)
+	x.spawn_type = from.spawn_type
+	x.count_ = from.count_
+	x.limit = from.limit
+	x.enemies = from.enemies
+	x.allies = from.allies
+	x.filter_ = clone_target_filter(from.filter_)
+	x.status = from.status
+	x.payload = from.payload
+	x.delivery = clone_delivery_def(from.delivery)
+	x.resource = from.resource
+	x.transfer = from.transfer
+	x.gain = clones.clone_list_amount(from.gain)
+	x.to_type = from.to_type
+	x.keep_chance = from.keep_chance
+	x.level_delta = from.level_delta
+	x.dispel_tags = from.dispel_tags
+	x.dispel_from = from.dispel_from
+	x.mode = from.mode
+	x.fake = from.fake
+	x.of_lost = from.of_lost
+	x.from_caster = from.from_caster
+	x.kill_tags = from.kill_tags
+	x.tp_from = from.tp_from
+	x.tp_to = from.tp_to
+	x.script_fn = from.script_fn
+	x.script_args = from.script_args
+	x.field_name = from.field_name
+	x.field = from.field
+	x.field_op = from.field_op
+	x.field_amount = from.field_amount
+	x.field_value = from.field_value
+	x.budget = from.budget
+	x.area_radius = from.area_radius
+	x.levels = from.levels
+	x.levels_max = from.levels_max
+	x.slot_mask = from.slot_mask
+	x.duration_max = from.duration_max
+	x.every = from.every
+	x.run_to = from.run_to
+	x.max_points = from.max_points
+	x.target_chance = from.target_chance
+	x.swap_type = from.swap_type
+}
+
+fn new_delivery_def() -> DeliveryDef {
+	return DeliveryDef {
+		flight: projectile_data.new_projectile_flight(),
+		speed: num.of(12),
+		homing: false,
+		arc: false,
+		collide: false,
+		arc_height: num.of(2),
+		scatter: num.zero(),
+		falloff: num.zero(),
+		delay: num.zero(),
+		lifetime: num.zero(),
+		interval: num.of(1),
+		trigger: AreaTrigger.Once,
+		motion: AreaMotion.Static,
+		max_triggers: 0,
+		sight: num.zero(),
+		blocks_vision: num.zero(),
+		teleport: false,
+		teleport_offset: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		death_spawn: 0xFFFF,
+		jumps: 0,
+		jump_radius: num.of(4),
+		jump_falloff: num.of(1),
+		origins: -1,
+		consume: false,
+		goal: 0,
+		on_arrive: -1,
+		on_expire: -1,
+		on_death: -1,
+		lifetime_max: num.zero(),
+		accel: num.zero(),
+		min_speed: num.zero(),
+		max_speed: num.zero(),
+		from_point: false,
+		grow: num.zero(),
+		orbit_a: num.zero(),
+		orbit_b: num.zero(),
+		orbit_speed: num.zero(),
+		orbit_expand: num.zero(),
+		stagger: num.zero(),
+		offsets: [],
+		shuffle: false,
+		shots: 0
+	}
+}
+
+fn new_target_filter() -> TargetFilter {
+	return TargetFilter {
+		shape: Shape.Target,
+		width: num.of(1),
+		angle: num.ratio(1, 2),
+		ring: num.zero(),
+		enemies: true,
+		allies: false,
+		self_: false,
+		neutral: false,
+		layers: 0xFF,
+		units: true,
+		structures: true,
+		garrisons: false,
+		in_transit: false,
+		tags: 0,
+		ignore_tags: 0,
+		type_: 0xFFFF,
+		min_level: 0,
+		max_level: 1<<20,
+		max_targets: 0,
+		sort_: SortBy.None,
+		own_first: false,
+		area: "",
+		explicit_shape: false,
+		route: 0,
+		aspect: num.of(1)
+	}
+}
+
+fn clone_delivery_def(x: DeliveryDef) -> DeliveryDef = DeliveryDef { flight: projectile_data.clone_projectile_flight(x.flight), speed: x.speed, homing: x.homing, arc: x.arc, collide: x.collide, arc_height: x.arc_height, scatter: x.scatter, falloff: x.falloff, delay: x.delay, lifetime: x.lifetime, interval: x.interval, trigger: x.trigger, motion: x.motion, max_triggers: x.max_triggers, sight: x.sight, blocks_vision: x.blocks_vision, teleport: x.teleport, teleport_offset: x.teleport_offset, death_spawn: x.death_spawn, jumps: x.jumps, jump_radius: x.jump_radius, jump_falloff: x.jump_falloff, origins: x.origins, consume: x.consume, goal: x.goal, on_arrive: x.on_arrive, on_expire: x.on_expire, on_death: x.on_death, lifetime_max: x.lifetime_max, accel: x.accel, min_speed: x.min_speed, max_speed: x.max_speed, from_point: x.from_point, grow: x.grow, orbit_a: x.orbit_a, orbit_b: x.orbit_b, orbit_speed: x.orbit_speed, orbit_expand: x.orbit_expand, stagger: x.stagger, offsets: x.offsets[..], shuffle: x.shuffle, shots: x.shots }
+
+fn become_delivery_def(x, from: DeliveryDef) {
+	x.flight = projectile_data.clone_projectile_flight(from.flight)
+	x.speed = from.speed
+	x.homing = from.homing
+	x.arc = from.arc
+	x.collide = from.collide
+	x.arc_height = from.arc_height
+	x.scatter = from.scatter
+	x.falloff = from.falloff
+	x.delay = from.delay
+	x.lifetime = from.lifetime
+	x.interval = from.interval
+	x.trigger = from.trigger
+	x.motion = from.motion
+	x.max_triggers = from.max_triggers
+	x.sight = from.sight
+	x.blocks_vision = from.blocks_vision
+	x.teleport = from.teleport
+	x.teleport_offset = from.teleport_offset
+	x.death_spawn = from.death_spawn
+	x.jumps = from.jumps
+	x.jump_radius = from.jump_radius
+	x.jump_falloff = from.jump_falloff
+	x.origins = from.origins
+	x.consume = from.consume
+	x.goal = from.goal
+	x.on_arrive = from.on_arrive
+	x.on_expire = from.on_expire
+	x.on_death = from.on_death
+	x.lifetime_max = from.lifetime_max
+	x.accel = from.accel
+	x.min_speed = from.min_speed
+	x.max_speed = from.max_speed
+	x.from_point = from.from_point
+	x.grow = from.grow
+	x.orbit_a = from.orbit_a
+	x.orbit_b = from.orbit_b
+	x.orbit_speed = from.orbit_speed
+	x.orbit_expand = from.orbit_expand
+	x.stagger = from.stagger
+	x.offsets = from.offsets[..]
+	x.shuffle = from.shuffle
+	x.shots = from.shots
+}
+
+fn clone_target_filter(x: TargetFilter) -> TargetFilter = TargetFilter { shape: x.shape, width: x.width, angle: x.angle, ring: x.ring, enemies: x.enemies, allies: x.allies, self_: x.self_, neutral: x.neutral, layers: x.layers, units: x.units, structures: x.structures, garrisons: x.garrisons, in_transit: x.in_transit, tags: x.tags, ignore_tags: x.ignore_tags, type_: x.type_, min_level: x.min_level, max_level: x.max_level, max_targets: x.max_targets, sort_: x.sort_, own_first: x.own_first, area: x.area, explicit_shape: x.explicit_shape, route: x.route, aspect: x.aspect }
+
+fn become_target_filter(x, from: TargetFilter) {
+	x.shape = from.shape
+	x.width = from.width
+	x.angle = from.angle
+	x.ring = from.ring
+	x.enemies = from.enemies
+	x.allies = from.allies
+	x.self_ = from.self_
+	x.neutral = from.neutral
+	x.layers = from.layers
+	x.units = from.units
+	x.structures = from.structures
+	x.garrisons = from.garrisons
+	x.in_transit = from.in_transit
+	x.tags = from.tags
+	x.ignore_tags = from.ignore_tags
+	x.type_ = from.type_
+	x.min_level = from.min_level
+	x.max_level = from.max_level
+	x.max_targets = from.max_targets
+	x.sort_ = from.sort_
+	x.own_first = from.own_first
+	x.area = from.area
+	x.explicit_shape = from.explicit_shape
+	x.route = from.route
+	x.aspect = from.aspect
+}

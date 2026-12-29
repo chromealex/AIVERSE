@@ -6,7 +6,7 @@ usuário, um mapa de tutorial guiado, dicas discretas nas partidas, fases gerada
 recompensa diária, perfil, configurações, resultado), compras e anúncios quando pedidos, idiomas, identidade visual e uma
 verificação com bots. Tudo o que ele escreve são dados de jogo comuns, que podem ser editados depois.
 
-Código: `apps/editor/core/GameWizard*.cpp` (sem UI), `apps/editor/core/WizardOps.cpp` (MCP), `apps/editor/EditorGameWizard.cpp`
+Código: `apps/editor/fledge/wizard_*.fdg` (sem UI), `apps/editor/fledge/wizard_ops.fdg` (MCP), `apps/editor/core/GameWizard.cpp`
 (a página do hub). Kit de execução copiado para cada jogo: `tools/wizard/kit/` (Lua + RmlUi, veja o README dele).
 
 ## Respostas (`WizardSpec`, todas opcionais)

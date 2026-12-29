@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Compiles the engine's Fledge code (or that of its OpenGL backend, the browser, the editor or nemibuild) into one object, with the flags of platform/cmake/Fledge.cmake, for
+# Compiles the engine's Fledge code (or that of its OpenGL backend, the browser, the editor, nemibuild or the small programs) into one object, with the flags of platform/cmake/Fledge.cmake, for
 # scripts and checks that compile a few engine files by hand: engine/data/Json.cpp and most of the engine call it.
-# Usage: tools/fledge/object.sh <out.o> [engine|gl|web|editor|build]. CC chooses the compiler; emcc is built for the web.
+# Usage: tools/fledge/object.sh <out.o> [engine|gl|web|editor|build|tools]. CC chooses the compiler; emcc is built for the web.
 set -euo pipefail
 out="${1:?object to write}"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -11,6 +11,7 @@ case "${2:-engine}" in
     web) sources=("$root/engine/platform/web/fledge/generated/nemi_web_fdg.c") ;;
     editor) sources=("$root/apps/editor/fledge/generated/nemi_editor_fdg.c") ;;
     build) sources=("$root/tools/nemibuild/fledge/generated/nemi_build_fdg.c") ;;
+    tools) sources=("$root/tools/programs/fledge/generated/nemi_tools_fdg.c" "$root/tools/programs/fledge/run.c") ;;   # then: cc -DNEMI_TOOL='"NAME"' tools/programs/fledge/main.c <out.o> -lm -lpthread
     *) echo "unknown library: $2" >&2; exit 2 ;;
 esac
 cc="${CC:-cc}"

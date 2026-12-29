@@ -1,0 +1,35 @@
+use game/num
+use game/senses
+use game/vec
+use game/wounds_disease
+
+struct CampaignFight {
+	senses: senses.SensesState
+	health: wounds_disease.HealthState
+	last_hp: num.Num
+	penalty_milli: long
+	crouching: bool
+	aim_yaw: num.Num
+	previous_position: vec.V3
+	shot_noise_pending: bool
+}
+
+fn new_campaign_fight() -> CampaignFight {
+	return CampaignFight {
+		senses: senses.new_senses_state(),
+		health: wounds_disease.new_health_state(),
+		last_hp: num.zero(),
+		penalty_milli: 0,
+		crouching: false,
+		aim_yaw: num.zero(),
+		previous_position: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		shot_noise_pending: false
+	}
+}
+
+fn campaign_fight_with(senses_: senses.SensesState, health: wounds_disease.HealthState) -> CampaignFight {
+	let it = new_campaign_fight()
+	it.senses = senses_
+	it.health = health
+	return it
+}

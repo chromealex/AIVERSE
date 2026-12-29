@@ -1,0 +1,41 @@
+use game/game_data
+use game/num
+use game/surface
+use game/vec
+
+fn half() -> num.Num = num.ratio(1, 2)
+
+// Ground distance: flat maps ignore height (xz); on planets the 3D chord (body-local positions; positions
+// on different bodies are kBodySpacing apart, so never in range of each other).
+fn dist2_d(a: vec.V3, b: vec.V3) -> num.Num {
+	return surface.on_sphere(a) ? vec.length(a-b) : vec.length2(vec.ground(a-b))
+}
+
+// Drop the height of a flat-map position (planet positions are 3D and kept as they are).
+fn flat(from_v: vec.V3) -> vec.V3 {
+	var v = from_v
+	if surface.on_sphere(v) {
+		return v
+	}
+	v.y = num.zero()
+	return v
+}
+
+fn max_weapon_range(t: game_data.UnitType) -> num.Num {
+	var r = num.zero()
+	for w in t.weapons {
+		r = num.most(r, w.range_)
+	}
+	return r
+}
+
+// Point b inside the ellipse around a with x radius r and z radius r * aspect.
+fn in_range_ellipse(a: vec.V3, b: vec.V3, r: num.Num, aspect: num.Num) -> bool {
+	let ry = r*aspect
+	if r<=num.zero()||ry<=num.zero() {
+		return false
+	}
+	let dx = (b.x-a.x)/r
+	let dz = (b.z-a.z)/ry
+	return dx*dx+dz*dz<=num.one()
+}

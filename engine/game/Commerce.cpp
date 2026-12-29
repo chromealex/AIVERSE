@@ -1,5 +1,6 @@
 // Commerce: premises, businesses, the bank (see Commerce.h, docs/commerce.md).
 #include "Commerce.h"
+#include "engine/game/fledge/MatchSession.h"
 #include <algorithm>
 #include <stdexcept>
 #include "Systems.h"
@@ -38,8 +39,6 @@ static void pay(Simulation& sim, GameCore& m, uint16_t rec, Real amount);
 static void closeBusiness(Premise& p);
 static void vacate(Simulation& sim, GameCore& m, Premise& p, uint16_t who);
 static Real expected(const CommerceRules& R, const Premise& p);
-static void endDay(Simulation& sim, GameCore& m, CommerceStore& st);
-static void endWeek(Simulation& sim, GameCore& m, CommerceStore& st);
 
 
 CommerceRules parseCommerce(const Json& j, const std::vector<std::string>& res, uint32_t tickRate, const std::vector<std::string>& types) {
@@ -556,188 +555,8 @@ const char* commerceRefusal(Simulation& sim, GameCore&, uint8_t slot, CommerceOp
     }
 }
 
-bool commerceAct(Simulation& sim, GameCore& m, uint8_t slot, CommerceOp op, int premise, int64_t value) {
-    const CommerceRules& R = rulesOf(sim.world());
-    if (commerceRefusal(sim, m, slot, op, premise, value)) return false;
-    auto& st = *commerceStore(sim);
-    const uint16_t player = recOf(st, slot);
-    CommerceAccount& acc = st.accounts[player];
-    if (op == CommerceOp::Borrow) { acc.debt += Real::fromInt(value); pay(sim, m, player, Real::fromInt(value)); return true; }
-    if (op == CommerceOp::Repay) {
-        const Real amount = fxMin(fxMin(Real::fromInt(value), acc.debt), cashOf(sim, player));
-        acc.debt -= amount;                         // first, so that pay() has nothing to add back
-        pay(sim, m, player, Real{} - amount);
-        if (acc.debt <= Real{}) { acc.debt = {}; acc.missed = 0; }
-        return true;
-    }
-    Premise& p = st.premises[size_t(premise)];
-    switch (op) {
-    case CommerceOp::Rent: pay(sim, m, player, Real{} - p.rentWeek); p.tenant = player; break;   // the first week up front
-    case CommerceOp::Leave: p.tenant = 0; closeBusiness(p); break;
-    case CommerceOp::Buy: pay(sim, m, player, Real{} - p.price); p.owner = player; p.tenant = 0; break;   // a tenant who buys keeps his business
-    case CommerceOp::Sell: p.owner = 0; closeBusiness(p); pay(sim, m, player, p.price * R.sellShare); break;
-    case CommerceOp::Open: pay(sim, m, player, Real{} - R.businesses[size_t(value)].setup); p.business = int16_t(value); p.lastNet = {}; p.total = {}; break;
-    case CommerceOp::Close: closeBusiness(p); break;
-    case CommerceOp::Stash: {
-        const Real amount = fxMin(Real::fromInt(value), cashOf(sim, player));
-        pay(sim, m, player, Real{} - amount);
-        p.stashCash += amount;
-        break;
-    }
-    case CommerceOp::Unstash: {
-        const Real amount = fxMin(Real::fromInt(value), p.stashCash);
-        p.stashCash -= amount;
-        pay(sim, m, player, amount);
-        break;
-    }
-    case CommerceOp::StashWeapons: case CommerceOp::TakeWeapons: {
-        const ArsenalRules* ar = arsenalRules(sim.world());
-        auto& ammo = arsenalStore(sim)->hands[slot].ammo;
-        const auto& ws = ar->weapons;
-        p.stashAmmo.resize(ammo.size(), 0);
-        for (size_t s = 0; s < ammo.size() && s < ws.size(); ++s) {
-            if (ammo[s] < 0) continue;   // unlimited: nothing to store
-            if (op == CommerceOp::StashWeapons) { p.stashAmmo[s] += ammo[s]; ammo[s] = 0; }
-            else { const int32_t n = std::min(p.stashAmmo[s], ws[s].max - ammo[s]); ammo[s] += n; p.stashAmmo[s] -= n; }
-        }
-        break;
-    }
-    case CommerceOp::Hire: ++p.staff; break;
-    case CommerceOp::Fire: --p.staff; break;
-    case CommerceOp::Manager: p.manager = !p.manager; break;
-    case CommerceOp::Purchase: {
-        const CommerceOffer& o = R.offers[size_t(value)];
-        pay(sim, m, player, Real{} - o.price);
-        if (const uint16_t seller = p.runBy(); seller != 0 && seller != player) pay(sim, m, seller, o.price);
-        if (!o.weapon.empty()) {
-            const ArsenalRules* ar = arsenalRules(sim.world());
-            const auto& ws = ar->weapons;
-            size_t slot = 0;
-            while (ws[slot].weapon != o.weapon) ++slot;
-            int32_t& ammo = arsenalStore(sim)->hands[slot].ammo[slot];
-            ammo = std::min<int32_t>(ws[slot].max, ammo + o.ammo);
-        } else {
-            // the car waits at the kerb next to the door: the first free spot of a small ring
-            const MapGrid& g = m.state(sim).grid;
-            const UnitType& vt = m.rules().types[size_t(o.vehicle)];
-            Vec3 at = p.at;
-            static const int ring[8][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {2, 0}, {-2, 0}, {0, 2}, {0, -2}};
-            for (auto& d : ring) {
-                const Vec3 c = p.at + Vec3{Real::fromInt(d[0]), Real{}, Real::fromInt(d[1])};
-                if (g.passableAt(c, vt.pathLayer)) { at = c; break; }
-            }
-            const Entity car = m.spawn(sim, uint16_t(o.vehicle), 0, at);
-            if (car.valid()) acc.cars.push_back(car);
-        }
-        break;
-    }
-    default: return false;
-    }
-    return true;
-}
-
-bool commerceCommand(Simulation& sim, GameCore& m, const Command& cmd) {
-    if (cmd.type != kCmdCommerce) return false;
-    if (!commerceRules(sim.world()) || cmd.param < 0) return true;
-    commerceAct(sim, m, cmd.player, CommerceOp(cmd.param & 0xFF), int((cmd.param >> 8) & 0xFFFF), cmd.param >> 24);
-    return true;
-}
+bool commerceAct(Simulation& sim, GameCore& m, uint8_t slot, CommerceOp op, int premise, int64_t value) { return callMatch(sim, MatchCall::CommerceAct, MatchArgs().add(int64_t(slot)).add(int64_t(op)).add(int64_t(premise)).add(value)) != 0; }
 
 // ================================================================= the clock
-
-void tickCommerce(Simulation& sim, GameCore& m) {
-    const CommerceRules& R = rulesOf(sim.world());
-    auto* st = commerceStore(sim);
-    if (!st) return;
-    if (sim.tick() % 10 == 0 && directControlRules(sim.world())) {   // who came by his business today
-        for (size_t pl = 1; pl < st->slotRec.size(); ++pl) {
-            const uint16_t rec = st->slotRec[pl];
-            if (!rec) continue;
-            const Entity hero = directControlHeroOf(sim, uint8_t(pl));
-            if (!hero.valid() || !sim.world().alive(hero)) continue;
-            const Vec3 hp = sim.world().get<Transform>(hero).pos;
-            const Real reach = fxMax(R.range, Real::fromInt(2));
-            for (auto& p : st->premises)
-                if (p.business >= 0 && !p.visited && p.runBy() == rec && flat(hp - p.at).length() <= reach) p.visited = true;
-        }
-        for (auto& a : st->accounts)   // wrecked cars leave the books
-            a.cars.erase(std::remove_if(a.cars.begin(), a.cars.end(), [&](Entity e) { return !sim.world().alive(e); }), a.cars.end());
-    }
-    if (sim.tick() == 0 || sim.tick() % R.dayTicks) return;
-    endDay(sim, m, *st);
-    if (commerceDay(sim) % uint32_t(R.weekDays) == 0) endWeek(sim, m, *st);
-}
-
-static void endDay(Simulation& sim, GameCore& m, CommerceStore& st) {
-    const CommerceRules& R = rulesOf(sim.world());
-    for (auto& a : st.accounts) a.dayNet = {};
-    for (auto& p : st.premises) {
-        const uint16_t who = p.runBy();
-        if (p.business < 0 || who == 0) continue;
-        const BusinessType& b = R.businesses[size_t(p.business)];
-        // walk-in customers already paid `served`; the rest of the day's trade is booked now
-        const Real rest = fxMax(expected(R, p) - p.served, Real{});
-        const Real net = p.served + rest - b.costDay;
-        pay(sim, m, who, rest - b.costDay);
-        p.served = {};
-        p.visited = false;
-        p.lastNet = net;
-        p.total += net;
-        st.accounts[who].dayNet += net;
-        st.accounts[who].weekNet += net;
-    }
-    if (R.absentDays > 0)   // whoever has been away too long is sold out: the money waits in his wallet
-        for (size_t i = 1; i < st.accounts.size(); ++i) {
-            const CommerceAccount& a = st.accounts[i];
-            if (a.slot != 0 || commerceDay(sim) < a.lastSeenDay + uint32_t(R.absentDays)) continue;
-            bool holds = false;
-            for (auto& p : st.premises) holds = holds || p.owner == i || p.tenant == i;
-            if (holds) liquidate(sim, m, st, uint16_t(i));
-        }
-}
-
-static void endWeek(Simulation& sim, GameCore& m, CommerceStore& st) {
-    const CommerceRules& R = rulesOf(sim.world());
-    for (size_t pl = 1; pl < st.accounts.size(); ++pl) {
-        CommerceAccount& a = st.accounts[pl];
-        const uint16_t who = uint16_t(pl);
-        a.lastRent = {};
-        a.lastLoanPayment = {};
-        a.lastWages = {};
-        for (auto& p : st.premises) {   // wages first: people before the landlord and the bank
-            if (p.business < 0 || p.runBy() != who) continue;
-            const Real wages = R.businesses[size_t(p.business)].wageWeek * int64_t(p.staff) + (p.manager ? R.managerWageWeek : Real{});
-            pay(sim, m, who, Real{} - wages);
-            a.lastWages += wages;
-        }
-        for (auto& p : st.premises) {
-            if (p.tenant != who) continue;
-            if (cashOf(sim, who) >= p.rentWeek) { pay(sim, m, who, Real{} - p.rentWeek); a.lastRent += p.rentWeek; }
-            else { p.tenant = 0; closeBusiness(p); vacate(sim, m, p, who); }   // evicted
-        }
-        if (a.debt > Real{}) {
-            const Real interest = a.debt * R.rateWeek;
-            const Real due = fxMin(a.debt, fxMax(a.debt / R.termWeeks, Real::fromInt(1))) + interest;
-            a.debt += interest;
-            const Real paid = fxMin(due, fxMax(cashOf(sim, who), Real{}));
-            a.debt -= paid;
-            pay(sim, m, who, Real{} - paid);
-            a.lastLoanPayment = paid;
-            a.missed = paid < due ? uint8_t(std::min(255, a.missed + 1)) : uint8_t(0);
-            if (a.missed > R.graceWeeks) {   // the bank takes property, in map order
-                for (auto& p : st.premises) {
-                    if (a.debt <= Real{}) break;
-                    if (p.owner != who) continue;
-                    p.owner = 0;
-                    if (p.tenant == 0) { closeBusiness(p); vacate(sim, m, p, who); }
-                    a.debt -= p.price * R.collateralShare;
-                }
-                if (a.debt <= Real{}) { pay(sim, m, who, Real{} - a.debt); a.debt = {}; a.missed = 0; }
-            }
-        }
-        a.lastWeekNet = a.weekNet;
-        a.weekNet = {};
-    }
-}
 
 } // namespace nemi::game

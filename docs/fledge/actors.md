@@ -65,3 +65,14 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
   linked rooms, cells of a map that a change touches (`house_links.fdg`), ground to stand on (`house_ground.fdg`), pieces of a house and what stays up
   (`house_damage.fdg`), cabins of lifts and the corners of models (`lift_frame.fdg`), all in `tests/fledge/house_people.cpp`. A step of a walker takes
   1.7 instead of 1.8. Slower: a step of a rider 0.31 instead of 0.27, news to eight owners 0.14 instead of 0.10, a house to break 7.4 instead of 7.0.
+- Doors, gates, roofs and lifts that move in the world (`house_doors.fdg`: what a step does with their boxes and how it puts them back, going on after a
+  match was loaded, ground that they take away, whether those who ride go along with the cabin; `house_orders.fdg`: the order of what a house does in one
+  tick) give the same as before in 300 houses with 40 ticks each, 100 lifts with 60 and 150 lifts that somebody made with 30, with commands that are wrong,
+  bodies in the way, boxes that somebody else changed and owners that refuse among them (`tests/fledge/house_moves.cpp`). Slower: 24,000 ticks of slabs
+  60 ms instead of 37, the same with two leaves and the ground around them 594 instead of 411, 24,000 ticks of lifts 54 instead of 34, of made lifts 147
+  instead of 141.
+- Shores, trees that fall, food in the water of old saves and news about the land (`shore_banks.fdg`, `fallen_tree.fdg`, `wood_split.fdg`,
+  `land_news.fdg`) give the same as before on 400 random lands with water, 2400 falling trees with their bodies in a physics scene, 300 plans to split
+  cells, 4000 mouths of rivers and 3000 packets of news, bad ones among them (`tests/fledge/land_moves.cpp`). Faster: 400 lands 21 ms instead of 69, as
+  the water over a corner is looked up once and not five times; 300 plans 3.7 instead of 17.6. Slower: 4000 searches for the nearest water 5.8 ms
+  instead of 3.0, 3000 checks of packets 1.9 instead of 1.2, 2400 falling trees 4.6 instead of 3.8.

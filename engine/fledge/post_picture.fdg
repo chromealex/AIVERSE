@@ -1,0 +1,287 @@
+// The end of a frame of PRISMA: what glows and streaks beside the picture (post_chain.fdg), the scene at its own size if it was drawn larger,
+// the last pass with everything that is left (post_frame.compose), then post_finish.fdg. The last pass has a program for each set of effects,
+// which the caller makes when it is asked for; a set that a device can not have gives way to a smaller one, so that something is always shown.
+use gpu
+use gpu_draw as draw
+use post_chain as chain
+use post_draw
+use post_effects as fx
+use post_finish as ending
+use post_frame as frame
+use post_passes as passes
+use post_store as store
+
+const BOX = 29 // a program, as Prisma::Prog counts them
+const TO_SMOOTH = 1 // targets, as the roles of Prisma.cpp count them
+const TO_BOX = 73
+
+// Bits of `PictureLight.graphs`: which groups are drawn through a graph (frame_graph.fdg).
+const GRAPH_BLOOM = 1
+const GRAPH_FIRST = 2 // of the glow its first pass alone
+const GRAPH_POOL = 4
+const GRAPH_TILT = 8
+const GRAPH_SHAFTS = 16
+
+value struct PictureLight {
+	sun: vec3
+	strength: f32
+	width, height: int // of the scene; frames that were brought together may be larger
+	level, graphs: int
+	flipped: bool
+}
+
+// What was drawn beside the picture: textures, 0 for what is not there.
+value struct PictureGlow {
+	share, red, green, blue: f32 // see post_chain.PostGlow
+	bloom, flare, streaks, halo, tilt, shafts: int
+}
+
+fn _graph(which, graphs: int) -> bool = match which {
+	chain.OF_BLOOM => (graphs&GRAPH_BLOOM)!=0
+	chain.OF_TILT => (graphs&GRAPH_TILT)!=0
+	chain.OF_SHAFTS => (graphs&GRAPH_SHAFTS)!=0
+	_ => false
+}
+
+// Each effect has its own bright pass and is added in the last pass before tone mapping, so that dirt on the lens takes part. `program` makes a
+// program ready, `named` hears which group comes next.
+fn glow(d: post_draw.Drawing, source: post_draw.Picture, kinds: [int], values, view: [f32], l: PictureLight, program: fn(int) -> bool, named: fn(int)) -> PictureGlow {
+	let steps = array(chain.MOST_STEPS*chain.STEP, 0)
+	let groups = array(chain.MOST_GROUPS*chain.GROUP, 0)
+	let numbers = array(chain.MOST_STEPS*chain.NUMBERS, f32(0.0))
+	let nowhere = frame.SunPlace { x: 0.5, y: 0.5, strength: 0.0 }
+	let sun = find(kinds, fx.SUN_SHAFTS)>=0 ? frame.sun_place(view, l.sun, l.strength) : nowhere
+	let s = chain.PostSource { width: l.width, height: l.height, level: l.level, flipped: l.flipped }
+	let made = chain.picture_steps(steps, groups, numbers, kinds, values, s, sun)
+	let added = array(chain.MOST_GROUPS, 0)
+	for i in 0..made.groups {
+		let at = i*chain.GROUP
+		let which = groups[at]
+		named(which)
+		var ready = source.texture!=0
+		for k in 5..chain.GROUP { ready = program(groups[at+k])&&ready }
+		let first = groups[at+1]
+		let count = groups[at+2]
+		if ready&&groups[at+4]!=0 {
+			for k in first..first+count { ready = post_draw.target(d, steps[k*chain.STEP+1], steps[k*chain.STEP+2], steps[k*chain.STEP+3]).texture!=0&&ready }
+		}
+		if ready { added[which] = _group(d, source, steps, numbers, first, count, groups[at+3], which==chain.OF_BLOOM, _graph(which, l.graphs), l.graphs) }
+	}
+	return PictureGlow {
+		share: made.bloom_share, red: made.red, green: made.green, blue: made.blue, bloom: added[chain.OF_BLOOM], flare: added[chain.OF_FLARE],
+		streaks: added[chain.OF_STREAKS], halo: added[chain.OF_HALO], tilt: added[chain.OF_TILT], shafts: added[chain.OF_SHAFTS]
+	}
+}
+
+fn _group(d: post_draw.Drawing, source: post_draw.Picture, steps: [int], numbers: [f32], first, count, result: int, bloom, graph: bool, graphs: int) -> int {
+	if graph { return post_draw.run_step_graph(d, source, steps, numbers, first, count, result, bloom&&(graphs&GRAPH_POOL)!=0) }
+	if bloom&&(graphs&GRAPH_FIRST)!=0 {
+		let to = steps[first*chain.STEP+1]
+		post_draw.run_step_graph(d, source, steps, numbers, first, 1, to, false)
+		return post_draw.run_steps(d, source, steps, numbers, first+1, count-1, count>1 ? result : to)
+	}
+	return post_draw.run_steps(d, source, steps, numbers, first, count, result)
+}
+
+// Smooth edges of a picture with eight bits for a colour, before all else. The same picture if it could not be drawn.
+fn smooth(d: post_draw.Drawing, source: post_draw.Picture, v: [f32], level: int, flipped, graph: bool) -> post_draw.Picture {
+	if source.texture==0 { return source }
+	let to = post_draw.target(d, TO_SMOOTH, source.width, source.height)
+	if to.texture==0||store.depth(d.s, d.owner, source.width, source.height, false)==0 { return source }
+	let numbers = array(chain.NUMBERS, f32(0.0))
+	passes.screen(numbers, passes.SMOOTH, v, source.width, source.height, source.width, source.height, level, 1, flipped)
+	let step: [int] = [ending.FXAA, TO_SMOOTH, source.width, source.height, chain.SOURCE, chain.NONE]
+	let before = d.passes
+	if graph { post_draw.run_step_graph(d, source, step, numbers, 0, 1, TO_SMOOTH, false) } else { post_draw.run_steps(d, source, step, numbers, 0, 1, TO_SMOOTH) }
+	return d.passes>before ? to : source
+}
+
+// A scene that has `each` points across for one of the result.
+fn shrink(d: post_draw.Drawing, source: post_draw.Picture, width, height, each, level: int, flipped: bool) -> post_draw.Picture {
+	let to = post_draw.target(d, TO_BOX, width, height)
+	let depth = store.depth(d.s, d.owner, width, height, true)
+	if to.texture==0||to.texture==source.texture||depth==0 { return source }
+	let numbers = array(passes.SPACE*4, f32(0.0))
+	passes.screen(numbers, passes.SHRINK, [], width, height, source.width, source.height, level, each, flipped)
+	post_draw.pass_over(d, to, d.pipelines[BOX], numbers, [0, source.texture])
+	return gpu.healthy(d.s.g) ? to : source
+}
+
+// ---- the last pass
+
+const DOES_EXPOSURE = 8192 // beside the bits of post_frame.fdg
+
+const MOST_PICTURES = 4 // that a graph of the author may have
+
+// Places of the pictures in the shader (shaders/prisma_composite.fdg); 0 is the picture itself.
+const AT_BLOOM = 1
+const AT_TILT = 2
+const AT_SHAFTS = 3
+const AT_TABLE = 4
+const AT_GRAPH = 5
+const AT_EXPOSURE = 9
+const AT_FLARE = 10
+const AT_DIRT = 11
+const AT_STREAKS = 12
+const AT_HALO = 13
+const AT_DEPTH = 14
+
+// What `PictureMakers.picture` is asked for: a picture of the graph by its number, or
+const DIRT = 4 // on the lens, 0 if there is none
+const TABLE = 5 // of colours
+const TABLE_SIDE = 6
+
+struct PictureMakers {
+	program: fn(int) -> bool // makes a program ready
+	last: fn(int, bool) -> int // the pipeline of the last pass for these effects, with the graph of the author or without
+	graph: fn(int) -> int // how many pictures the graph has, for the same effects; -1-n if one of the n is missing
+	picture: fn(int) -> int
+}
+
+value struct PictureEnd {
+	source: post_draw.Picture
+	exposure, depth, black: int // textures
+	area, search: int // the tables of SMAA
+	out_height: int
+	each: int // points of the scene for one of the result across, 0 if it was not drawn larger
+	settled: bool // frames were brought together
+	foreign: bool // a foreign program made the picture larger
+	larger: bool // the picture may be made larger at the end
+	smaa, graph: bool
+}
+
+value struct PictureShown {
+	does: int // 0 also for the emergency
+	water: int // effects of the water
+	pictures: int // of the graph
+	shown, graph, whole: bool // `graph`: it was drawn; `whole`: none of its pictures is missing
+	shrunk: bool
+	enlarges: bool // it was to be made larger, `larger`: it was
+	smaa, fxaa, larger: bool
+}
+
+value struct _Last {
+	pipeline, does: int
+	graph: bool
+}
+
+// First the graph of the author with all else, then without what a device may lack: the depth below water, the exposure. Then all without the
+// graph, and at the end the bare picture.
+fn _choose(does, pictures: int, graph, exposure: bool, last: fn(int, bool) -> int) -> _Last {
+	var now = exposure&&(!graph||pictures<=MOST_PICTURES) ? does|DOES_EXPOSURE : does
+	var pipeline = last(now, graph)
+	for bit in [frame.DOES_UNDER_DEPTH, DOES_EXPOSURE] {
+		if pipeline==0&&(now&bit)!=0 {
+			now -= bit
+			pipeline = last(now, graph)
+		}
+	}
+	if pipeline!=0 { return _Last { pipeline, does: now, graph } }
+	if graph {
+		if exposure { pipeline = last(does|DOES_EXPOSURE, false) }
+		if pipeline!=0 { return _Last { pipeline, does: does|DOES_EXPOSURE, graph: false } }
+		pipeline = last(does, false)
+		if pipeline!=0 { return _Last { pipeline, does, graph: false } }
+	}
+	return _Last { pipeline: last(0, false), does: 0, graph: false }
+}
+
+fn _or(texture, black: int) -> int = texture!=0 ? texture : black
+
+fn _put(all: [int], at, texture: int) {
+	push(all, at)
+	push(all, texture)
+}
+
+fn _textures(l: _Last, source: int, g: PictureGlow, e: PictureEnd, images: [int], m: PictureMakers) -> [int] {
+	let all: [int] = [0, source, AT_BLOOM, _or(g.bloom, e.black), AT_TILT, _or(g.tilt, e.black), AT_SHAFTS, _or(g.shafts, e.black)]
+	_put(all, AT_TABLE, (l.does&frame.DOES_TABLE)!=0 ? m.picture(TABLE) : e.black)
+	if (l.does&frame.DOES_UNDER_DEPTH)!=0 { _put(all, AT_DEPTH, e.depth) }
+	if l.graph { for i in 0..MOST_PICTURES { _put(all, AT_GRAPH+i, i<len(images) ? images[i] : e.black) } }
+	if (l.does&DOES_EXPOSURE)!=0 { _put(all, AT_EXPOSURE, e.exposure) }
+	if (l.does&frame.DOES_FLARE)!=0 { _put(all, AT_FLARE, g.flare) }
+	if (l.does&frame.DOES_DIRT)!=0 { _put(all, AT_DIRT, m.picture(DIRT)) }
+	if (l.does&frame.DOES_STREAKS)!=0 { _put(all, AT_STREAKS, g.streaks) }
+	if (l.does&frame.DOES_HALATION)!=0 { _put(all, AT_HALO, g.halo) }
+	return all
+}
+
+fn _has(g: PictureGlow) -> int {
+	var has = 0
+	if g.tilt!=0 { has |= frame.HAS_TILT }
+	if g.bloom!=0 { has |= frame.HAS_BLOOM }
+	if g.shafts!=0 { has |= frame.HAS_SHAFTS }
+	if g.flare!=0 { has |= frame.HAS_FLARE }
+	if g.streaks!=0 { has |= frame.HAS_STREAKS }
+	if g.halo!=0 { has |= frame.HAS_HALATION }
+	return has
+}
+
+fn _of(kinds: [int], values: [f32], kind: int) -> [f32] {
+	let at = find(kinds, kind)*fx.MOST
+	return at>=0 ? values[at..at+fx.MOST] : array(fx.MOST, f32(0.0))
+}
+
+// `given`: what the frame is; its sizes and which pictures are there are found here. The pass of the caller stays open.
+fn show(
+	d: post_draw.Drawing, out: draw.PassDesc, e: PictureEnd, g: PictureGlow, kinds: [int], values, view, waves: [f32], water: frame.Underwater, wet: frame.LensWet,
+	given: frame.PostView, m: PictureMakers, named: fn(),
+) -> PictureShown {
+	var source = e.source
+	if e.each>0&&m.program(BOX) { source = shrink(d, source, given.out_width, e.out_height, e.each, given.level, given.flipped) }
+	named()
+	var f = given
+	// The last pass runs at the size of the scene if the picture is made larger after it.
+	let enlarges = e.larger&&!e.settled&&!e.foreign&&(f.out_width>f.scene_width||e.out_height>f.scene_height)&&m.program(ending.FSR_LARGER)&&m.program(ending.FSR_CRISP)
+	f.width = enlarges ? f.scene_width : f.out_width
+	f.height = enlarges ? f.scene_height : e.out_height
+	f.has = _has(g)
+	f.bloom_share = g.share
+	f.shaft_red = g.red
+	f.shaft_green = g.green
+	f.shaft_blue = g.blue
+	if g.flare!=0&&m.picture(DIRT)!=0 { f.has |= frame.HAS_DIRT }
+	f.table = find(kinds, fx.LUT)>=0 ? m.picture(TABLE_SIDE) : 0
+	f.depth = e.depth!=0&&e.depth!=out.depth
+	let numbers = array(4*frame.ROWS, f32(0.0))
+	let made = frame.compose(numbers, kinds, values, view, waves, water, wet, f)
+	let found = e.graph ? m.graph(made.does) : 0
+	let whole = found>=0
+	let images: [int] = []
+	for i in 0..(whole ? found : -1-found) { push(images, m.picture(i)) }
+	let l = _choose(made.does, len(images), e.graph&&whole, e.exposure!=0, m.last)
+	let shown = l.pipeline!=0
+	let smaa = shown&&e.smaa
+	// One kind of smooth edges is enough.
+	let fxaa = shown&&!smaa&&f.hdr&&!e.settled&&find(kinds, fx.FXAA)>=0&&m.program(ending.FXAA)
+	let end = ending.PostEnding {
+		width: f.width, height: f.height, out_width: f.out_width, out_height: e.out_height, level: f.level, smaa, fxaa, larger: shown&&enlarges, flipped: f.flipped,
+		area: e.area, search: e.search
+	}
+	let textures = shown ? _textures(l, source.texture, g, e, images, m) : []
+	let done = ending.finish(d, out, end, l.pipeline, numbers, textures, _of(kinds, values, fx.SMAA), _of(kinds, values, fx.FXAA), _of(kinds, values, fx.FSR))
+	return PictureShown {
+		does: l.does, water: made.more, pictures: len(images), shown, graph: l.graph&&shown, whole, shrunk: source.texture!=e.source.texture, enlarges, smaa: done.smaa,
+		fxaa: done.fxaa, larger: done.larger
+	}
+}
+
+fn _tried(does, pictures: int, graph, exposure: bool, works: fn(int, bool) -> bool) -> _Last {
+	return _choose(does, pictures, graph, exposure, (mask, with) => works(mask, with) ? 7 : 0)
+}
+
+test "a device that lacks a program gets the next best one" {
+	let under = frame.DOES_UNDER_DEPTH|frame.DOES_BLOOM
+	let all = _tried(under, 2, true, true, (mask, graph) => true)
+	assert(all.does==under|DOES_EXPOSURE&&all.graph)
+	let dry = _tried(under, 2, true, true, (mask, graph) => (mask&frame.DOES_UNDER_DEPTH)==0)
+	assert(dry.does==frame.DOES_BLOOM|DOES_EXPOSURE&&dry.graph)
+	let plain = _tried(under, 2, true, true, (mask, graph) => !graph)
+	assert(plain.does==under|DOES_EXPOSURE&&!plain.graph)
+	let fixed = _tried(under, 0, false, true, (mask, graph) => (mask&DOES_EXPOSURE)==0)
+	assert(fixed.does==frame.DOES_BLOOM)
+	let bare = _tried(under, 2, true, true, (mask, graph) => mask==0)
+	assert(bare.pipeline==7&&bare.does==0&&!bare.graph)
+	assert(_tried(under, 5, true, true, (mask, graph) => true).does==under)
+	assert(_tried(under, 0, false, false, (mask, graph) => false).pipeline==0)
+}

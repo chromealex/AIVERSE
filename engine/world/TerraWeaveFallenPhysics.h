@@ -2,13 +2,12 @@
 // Only authoritative native hosts opt into Box3D; deterministic ground/root
 // events stay integer and can be saved/replicated independently of float sim.
 #pragma once
-#include "engine/world/TerraWeaveRootEvents.h"
+#include "engine/world/TerraWeaveFallenTree.h"
 #include "engine/world/TerraWeaveForestScene.h"
 #include "engine/world/TerraWeaveDeadwoodPresentation.h"
 #include "engine/physics/Scene.h"
 #include "engine/render/Renderer3D.h"
 #include <algorithm>
-#include <cmath>
 #include <cstdint>
 #include <map>
 #include <stdexcept>
@@ -20,31 +19,6 @@ namespace nemi::terraweave {
 struct FallenRenderOriginCm {
     int64_t x=0,y=0,z=0;
 };
-
-struct FallenPlantBodySpec {
-    uint32_t heightCm=800;       // configure per species/model
-    uint32_t radiusCm=24;
-    uint32_t modelScalePermille=1000;
-    uint32_t initialTiltMilliDegrees=12000;
-    float density=650.0f;        // Box3D density is host presentation/physics
-    float angularSpeed=0.9f;     // radians/sec along fall axis
-    float friction=0.8f;
-};
-
-inline void validateFallenPlantBodySpec(const FallenPlantBodySpec& s){
-    if(s.heightCm<30 || s.heightCm>100000 ||
-       s.radiusCm<1 || s.radiusCm>10000 ||
-       s.radiusCm*2u>=s.heightCm ||
-       s.modelScalePermille<1 || s.modelScalePermille>10000 ||
-       s.initialTiltMilliDegrees<1000 ||
-       s.initialTiltMilliDegrees>40000 ||
-       !std::isfinite(s.density) || s.density<0.01f ||
-       s.density>100000.f || !std::isfinite(s.angularSpeed) ||
-       s.angularSpeed<0 || s.angularSpeed>20.f ||
-       !std::isfinite(s.friction) ||
-       s.friction<0 || s.friction>2.f)
-        throw std::invalid_argument("TerraWeave invalid fallen-plant physics");
-}
 
 struct FallenPlantBodyInfo {
     AnchoredPlantId id{};
@@ -96,54 +70,16 @@ public:
         if(bodies_.size()>=kMaxFallenBodies)
             throw std::length_error("TerraWeave fallen-body budget");
 
-        int32_t fx=fall.fallDirectionXPermille;
-        int32_t fz=fall.fallDirectionZPermille;
-        if(!fx && !fz){
-            const uint64_t h=detail::mix64(
-                fall.id.key^(uint64_t(fall.id.speciesId)<<32));
-            static constexpr int32_t dirs[8][2]={
-                {1000,0},{707,707},{0,1000},{-707,707},
-                {-1000,0},{-707,-707},{0,-1000},{707,-707}
-            };
-            fx=dirs[h%8u][0];fz=dirs[h%8u][1];
-        }
-        const float dx=float(fx)*0.001f,dz=float(fz)*0.001f;
-        const float length=std::sqrt(dx*dx+dz*dz);
-        if(length<0.001f || !std::isfinite(length))
-            throw std::invalid_argument("TerraWeave invalid fall direction");
-        const float ux=dx/length,uz=dz/length;
-        const float height=float(spec.heightCm)*
-            float(spec.modelScalePermille)*0.00001f;
-        const float radius=float(spec.radiusCm)*
-            float(spec.modelScalePermille)*0.00001f;
-        if(radius>100.f || height>10000.f ||
-           height<=2.f*radius)
-            throw std::out_of_range(
-                "TerraWeave falling plant exceeds Box3D body bounds");
-        constexpr float kRadPerMilliDegree=0.000017453292519943295f;
-        const float tilt=float(spec.initialTiltMilliDegrees)*
-            kRadPerMilliDegree;
-        // Rotate world +Y toward the failing-bank direction by a small
-        // initial tilt. Gravity and angular velocity carry the remaining
-        // topple; the physics scene determines actual contacts.
-        const b3Vec3 axis{uz,0,-ux};
+        const auto body=fledge::fallingBody(fall,spec);
         physics::BodyDesc desc;
         desc.motion=physics::Motion::Dynamic;
         desc.shape=physics::ShapeKind::Capsule;
-        desc.radius=radius;
-        desc.halfHeight=std::max(0.01f,height*0.5f-radius);
-        desc.position={
-            float(fall.xCm)*0.01f+ux*(height*0.5f)*std::sin(tilt),
-            float(fall.plantedHeightCm)*0.01f+
-                (height*0.5f)*std::cos(tilt),
-            float(fall.zCm)*0.01f+uz*(height*0.5f)*std::sin(tilt)
-        };
-        desc.rotation=b3MakeQuatFromAxisAngle(axis,tilt);
-        desc.angularVelocity={
-            axis.x*spec.angularSpeed,
-            axis.y*spec.angularSpeed,
-            axis.z*spec.angularSpeed
-        };
+        desc.radius=body.radius;
+        desc.halfHeight=body.half;
+        desc.position={body.place[0],body.place[1],body.place[2]};
+        // Gravity and this first turn do the rest; what it touches is up to the physics.
+        desc.rotation=b3MakeQuatFromAxisAngle({body.axis[0],body.axis[1],body.axis[2]},body.tilt);
+        desc.angularVelocity={body.spin[0],body.spin[1],body.spin[2]};
         desc.density=spec.density;
         desc.friction=spec.friction;
         desc.linearDamping=0.08f;

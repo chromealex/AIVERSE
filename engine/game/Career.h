@@ -60,7 +60,6 @@ inline int64_t careerPack(CareerOp op, int career) { return int64_t(op) | int64_
 CareerRules parseCareers(const Json& j);                        // throws readable errors
 void setupCareers(Simulation& sim, const Json& rulesJson);      // sets or erases CareerRules / CareerStore
 const CareerRules* careerRules(const World& w);                 // null: the game has no careers
-bool careerCommand(Simulation& sim, const Command& cmd);        // true: kCmdCareer handled
 void hashCareers(Simulation& sim, Hasher& h);
 void ioCareers(Simulation& sim, Archive& a);
 

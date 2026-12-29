@@ -5,9 +5,10 @@
 #include "engine/mechanics/Namespace.h"
 #include "engine/mechanics/EcsMechanicSystems.h"
 #include "engine/core/Fixed.h"
-#include <algorithm>
 #include <cstdint>
+#include <span>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -46,25 +47,12 @@ inline bool advanceKinematicPursuit(Vec3& position,Vec3 destination,
 // No physics, raycasts or RNG. The caller resolves moving targets before each
 // Pursuit step. TimedEndpoint preserves its original fixed-tick interpolation.
 // The arrived bit distinguishes a hit from a projectile that merely timed out.
-inline bool stepKinematicProjectile(KinematicProjectileComponent& shot) {
-    if(!shot.alive || shot.duration==0 || shot.duration>100000 ||
-       shot.elapsed>shot.duration ||
-       (shot.mode==KinematicMotionMode::Pursuit &&
-        shot.distancePerTick<=Real{}))return false;
-    shot.arrived=false;
-    if(shot.elapsed==shot.duration){shot.alive=false;return true;}
-    ++shot.elapsed;
-    if(shot.mode==KinematicMotionMode::Pursuit) {
-        shot.arrived=advanceKinematicPursuit(shot.position,shot.destination,
-                                            shot.distancePerTick);
-    } else {
-        const Real fraction=Real::fromRatio(shot.elapsed,shot.duration);
-        shot.position=shot.origin+(shot.destination-shot.origin)*fraction;
-        shot.arrived=shot.elapsed==shot.duration;
-    }
-    if(shot.arrived || shot.elapsed==shot.duration)shot.alive=false;
-    return true;
-}
+// In Fledge: homing_shots.fdg.
+bool stepKinematicProjectile(KinematicProjectileComponent& shot);
+// All shots of a pool for one tick. `gone`: the rows of those that are over, `landed`: of those that arrived now, by entity.
+void flyKinematicProjectiles(std::span<KinematicProjectileComponent> shots,std::span<const Entity> owners,
+                             std::vector<std::int32_t>& gone,std::vector<std::int32_t>& landed);
+void inEntityOrder(std::span<const Entity> owners,std::span<std::int32_t> rows);
 
 // Games can substitute a deterministic target resolver that returns an updated
 // destination every tick. A dead target may keep its last known destination.
@@ -89,30 +77,35 @@ void addKinematicProjectileSystem(Simulation& sim,std::string name,
         .include(callbackAccess),
         [onArrival=std::move(onArrival),
          resolveDestination=std::move(resolveDestination)](Simulation& current) mutable {
-            std::vector<KinematicArrivalEvent> arrivals;
-            std::vector<Entity> expired;
             World& world=current.world();
-            eachEcsMechanic<KinematicProjectileComponent>(world,
-                [&](Entity entity,KinematicProjectileComponent& shot) {
-                    if(!world.alive(entity))return;
-                    if(!shot.alive){expired.push_back(entity);return;}
+            auto* shots=world.prepareExistingWrite<KinematicProjectileComponent>();
+            if(!shots)return;
+            std::vector<std::int32_t> gone,landed;
+            // Without a resolver all shots go at once. With one each shot asks for its aim just before it moves.
+            if constexpr(std::is_same_v<DestinationResolver,KeepKinematicDestination>) {
+                flyKinematicProjectiles(world.writeColumn<KinematicProjectileComponent>()->values(),shots->owners(),gone,landed);
+            } else {
+                const size_t count=shots->size();
+                for(size_t i=0;i<count;++i) {
+                    if(!world.alive(shots->entityAt(i)))continue;
+                    auto& shot=shots->dataAt(i);
+                    if(!shot.alive){gone.push_back(std::int32_t(i));continue;}
                     if(shot.mode==KinematicMotionMode::Pursuit)
                         shot.destination=resolveDestination(current,shot);
-                    if(!stepKinematicProjectile(shot))return;
-                    if(!shot.alive) {
-                        if(shot.arrived)
-                            arrivals.push_back({entity,shot.owner,shot.target,
-                                                shot.shotId,shot.position});
-                        expired.push_back(entity);
-                    }
-                });
-            // Pool swap-removals can change dense iteration order as older
-            // projectiles expire. Preserve canonical shot/Entity ordering for
-            // simultaneous arrivals regardless of earlier lifecycle changes.
-            std::sort(arrivals.begin(),arrivals.end(),
-                [](const KinematicArrivalEvent& a,const KinematicArrivalEvent& b) {
-                    return a.projectile.index<b.projectile.index;
-                });
+                    if(!stepKinematicProjectile(shot)||shot.alive)continue;
+                    if(shot.arrived)landed.push_back(std::int32_t(i));
+                    gone.push_back(std::int32_t(i));
+                }
+                inEntityOrder(shots->owners(),landed);
+            }
+            // The callbacks may change the pool: take all that they need before.
+            std::vector<KinematicArrivalEvent> arrivals;
+            std::vector<Entity> expired;
+            for(const auto row:landed) {
+                const auto& shot=std::as_const(*shots).dataAt(size_t(row));
+                arrivals.push_back({shots->entityAt(size_t(row)),shot.owner,shot.target,shot.shotId,shot.position});
+            }
+            for(const auto row:gone)expired.push_back(shots->entityAt(size_t(row)));
             for(const auto& event:arrivals)onArrival(current,event);
             for(Entity entity:expired)world.destroyLater(entity);
         });

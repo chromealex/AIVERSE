@@ -42,7 +42,7 @@ value struct ShotFlight {
 const _FAR = 100000 // metres from the middle of the world
 const _FASTEST = 1000 // metres a second
 
-fn _within[T: real.Real](v: T, most: long) -> bool = !(v<real.whole(v, -most))&&!(real.whole(v, most)<v)
+fn _within[T: real.Real](v: T, most: long) -> bool = real.in_range(v, real.whole(v, -most), real.whole(v, most))
 
 fn _three[T: real.Real](n: [T], at: int) -> space.Three[T] = space.Three { x: n[at], y: n[at+1], z: n[at+2] }
 

@@ -143,19 +143,6 @@ void careerLoad(World& w, uint8_t player, const Json& data) {
     }
 }
 
-bool careerCommand(Simulation& sim, const Command& cmd) {
-    if (cmd.type != kCmdCareer) return false;
-    World& w = sim.world();
-    const CareerRules* r = careerRules(w);
-    if (!r || cmd.param < 0) return true;
-    const int career = int(cmd.param >> 8);
-    if (career >= int(r->careers.size()) || !r->careers[size_t(career)].open) return true;   // by invitation only
-    const CareerOp op = CareerOp(cmd.param & 0xFF);
-    if (op == CareerOp::Join) careerJoin(w, cmd.player, career);
-    else if (op == CareerOp::Leave) careerLeave(w, cmd.player, career);
-    return true;
-}
-
 void hashCareers(Simulation& sim, Hasher& h) {
     const World& w = sim.world();
     if (!careerRules(w)) return;

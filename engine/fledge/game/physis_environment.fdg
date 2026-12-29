@@ -1,0 +1,32 @@
+use game/num
+use game/vec
+
+struct EnvironmentalResponse {
+	temperature: num.Num
+	humidity: num.Num
+	wind: vec.V2
+	rain: num.Num
+	snow: num.Num
+	wetness: num.Num
+	snowpack: num.Num
+	ice: num.Num
+	traction_multiplier: num.Num
+	runoff_potential: num.Num
+	fire_suppression: num.Num
+}
+
+fn new_environmental_response() -> EnvironmentalResponse {
+	return EnvironmentalResponse {
+		temperature: num.zero(),
+		humidity: num.zero(),
+		wind: vec.V2 { x: num.zero(), y: num.zero() },
+		rain: num.zero(),
+		snow: num.zero(),
+		wetness: num.zero(),
+		snowpack: num.zero(),
+		ice: num.zero(),
+		traction_multiplier: num.of(1),
+		runoff_potential: num.zero(),
+		fire_suppression: num.zero()
+	}
+}

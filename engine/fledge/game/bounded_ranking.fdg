@@ -1,0 +1,48 @@
+use game/multi_target_selection
+
+struct BoundedRanking {
+	items: [multi_target_selection.RankedWeaponTarget]
+	limit: int
+	count_: int
+}
+
+fn new_bounded_ranking() -> BoundedRanking {
+	return BoundedRanking {
+		items: [multi_target_selection.new_ranked_weapon_target(), multi_target_selection.new_ranked_weapon_target(), multi_target_selection.new_ranked_weapon_target(), multi_target_selection.new_ranked_weapon_target(), multi_target_selection.new_ranked_weapon_target(), multi_target_selection.new_ranked_weapon_target(), multi_target_selection.new_ranked_weapon_target(), multi_target_selection.new_ranked_weapon_target(), multi_target_selection.new_ranked_weapon_target(), multi_target_selection.new_ranked_weapon_target(), multi_target_selection.new_ranked_weapon_target(), multi_target_selection.new_ranked_weapon_target(), multi_target_selection.new_ranked_weapon_target(), multi_target_selection.new_ranked_weapon_target(), multi_target_selection.new_ranked_weapon_target(), multi_target_selection.new_ranked_weapon_target()],
+		limit: 0,
+		count_: 0
+	}
+}
+
+fn consider(me: BoundedRanking, value_: multi_target_selection.RankedWeaponTarget, before: fn(multi_target_selection.RankedWeaponTarget, multi_target_selection.RankedWeaponTarget) -> bool, same: fn(multi_target_selection.RankedWeaponTarget, multi_target_selection.RankedWeaponTarget) -> bool) {
+	if me.limit==0 {
+		return
+	}
+	for i in 0..me.count_ {
+		if same(me.items[i], value_) {
+			return
+		}
+	}
+	var at = 0
+	while at<me.count_&&!before(value_, me.items[at]) {
+		at += 1
+	}
+	if at>=me.limit {
+		return
+	}
+	if me.count_<me.limit {
+		me.count_ += 1
+	}
+	var i = me.count_-1
+	while i>at {
+		me.items[i] = me.items[i-1]
+		i -= 1
+	}
+	me.items[at] = multi_target_selection.clone_ranked_weapon_target(value_)
+}
+
+fn make_bounded_ranking(limit: int) -> BoundedRanking {
+	let me = new_bounded_ranking()
+	me.limit = limit>16 ? 16 : limit
+	return me
+}

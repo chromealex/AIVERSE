@@ -1,0 +1,142 @@
+use game/command
+use game/num
+use game/pools
+use game/vec
+
+struct SimEvent {
+	type_: int
+	player: int
+	a: pools.Entity
+	b: pools.Entity
+	value_: long
+	pos: vec.V3
+	flags: int
+	resource: int
+	subject_type: int
+	subject_owner: int
+	subject_key: u64
+	message: MatchMessage?
+	chain: ChainJumpPresentation?
+	presentation: Presentation
+	motion: MotionPathPresentation?
+}
+
+struct MotionPathPresentation {
+	start: vec.V3
+	source_anchored: bool
+}
+
+struct ChainJumpPresentation {
+	origin: vec.V3
+	payload: int
+}
+
+struct MatchMessage {
+	text: str
+	style: str
+	duration: f32
+}
+
+enum Presentation { None, MotionFinished }
+
+fn ordinal_presentation(x: Presentation) -> int {
+	return match x {
+		None => 0
+		MotionFinished => 1
+	}
+}
+
+fn presentation_of(n: int) -> Presentation {
+	if n==1 { return Presentation.MotionFinished }
+	return Presentation.None
+}
+
+fn new_sim_event() -> SimEvent {
+	return SimEvent {
+		type_: 0,
+		player: 0,
+		a: pools.nobody(),
+		b: pools.nobody(),
+		value_: 0,
+		pos: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		flags: 0,
+		resource: 65535,
+		subject_type: 65535,
+		subject_owner: 65535,
+		subject_key: 18446744073709551615,
+		message: none,
+		chain: none,
+		presentation: Presentation.None,
+		motion: none
+	}
+}
+
+fn new_match_message() -> MatchMessage {
+	return MatchMessage {
+		text: "",
+		style: "",
+		duration: 2.5
+	}
+}
+
+fn sim_event_with(type_: int, player: int, a: pools.Entity, b: pools.Entity, value_: long, pos: vec.V3) -> SimEvent {
+	let it = new_sim_event()
+	it.type_ = type_
+	it.player = player
+	it.a = a
+	it.b = b
+	it.value_ = value_
+	it.pos = pos
+	return it
+}
+
+fn sim_event_with2(type_: int, player: int, a: pools.Entity, b: pools.Entity, value_: long, pos: vec.V3, flags: int) -> SimEvent {
+	let it = new_sim_event()
+	it.type_ = type_
+	it.player = player
+	it.a = a
+	it.b = b
+	it.value_ = value_
+	it.pos = pos
+	it.flags = flags
+	return it
+}
+
+fn sim_event_with3(type_: int, player: int, a: pools.Entity, b: pools.Entity, value_: long) -> SimEvent {
+	let it = new_sim_event()
+	it.type_ = type_
+	it.player = player
+	it.a = a
+	it.b = b
+	it.value_ = value_
+	return it
+}
+
+fn sim_event_with4(type_: int, player: int) -> SimEvent {
+	let it = new_sim_event()
+	it.type_ = type_
+	it.player = player
+	return it
+}
+
+struct PlayerInfo {
+	slot: int
+	name: str
+	team: int
+	alive: bool
+	controller: command.SeatController
+}
+
+struct PlayerRoster {
+	by_slot: [pools.Entity]
+}
+
+fn new_player_info() -> PlayerInfo {
+	return PlayerInfo {
+		slot: 0,
+		name: "",
+		team: 0,
+		alive: true,
+		controller: command.SeatController.Human
+	}
+}

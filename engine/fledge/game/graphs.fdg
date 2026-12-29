@@ -1,0 +1,6 @@
+fn unreachable() -> int = 2147483647
+
+struct BfsResult {
+	distance: [int]
+	parent: [int]
+}

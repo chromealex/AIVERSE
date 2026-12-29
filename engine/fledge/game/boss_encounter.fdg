@@ -1,0 +1,363 @@
+use game/chance
+use game/encounters
+use game/num
+use game/outside
+use game/pairs
+use game/perks
+use game/telegraphs
+
+const BOSS_MAX_PHASES: int = 16
+const BOSS_MAX_ADDS: int = 8
+
+struct BossInput {
+	hp: long
+	max_hp: long
+	target_distance: num.Num?
+	busy: bool
+	alive_adds: [u32]
+}
+
+enum BossEventKind { Engaged, PhaseEntered, Enraged, Attack, SpawnAdds, Defeated }
+
+fn ordinal_boss_event_kind(x: BossEventKind) -> int {
+	return match x {
+		Engaged => 0
+		PhaseEntered => 1
+		Enraged => 2
+		Attack => 3
+		SpawnAdds => 4
+		Defeated => 5
+	}
+}
+
+fn boss_event_kind_of(n: int) -> BossEventKind {
+	if n==1 { return BossEventKind.PhaseEntered }
+	if n==2 { return BossEventKind.Enraged }
+	if n==3 { return BossEventKind.Attack }
+	if n==4 { return BossEventKind.SpawnAdds }
+	if n==5 { return BossEventKind.Defeated }
+	return BossEventKind.Engaged
+}
+
+struct BossDef {
+	id: long
+	archetype: int
+	phases: [BossPhaseDef]
+	enrage: EnrageDef
+}
+
+struct BossState {
+	boss: long
+	phase: long
+	started: long
+	phase_started: long
+	ready_at: long
+	last_tick: long
+	cursor: long
+	attack_ready: {long: long}
+	uses: {long: long}
+	add_next: [u32]
+	pending_attack: long
+	pending_key: long
+	busy: bool
+	enraged: bool
+	defeated: bool
+	initialized: bool
+}
+
+struct BossStep {
+	events: [BossEvent]
+	attack: long
+	damage_milli: long
+	speed_milli: long
+	cooldown_milli: long
+	phase: long
+	transitioning: bool
+}
+
+struct BossEvent {
+	kind: BossEventKind
+	value_: long
+	unit: long
+	count_: long
+	min_radius: num.Num
+	max_radius: num.Num
+}
+
+struct Book {
+	id: long
+	phases: [long]
+	attacks: [long]
+	waves: [long]
+	ranges: [num.Num]
+	rings: [num.Num]
+	rage: [long]
+}
+
+struct EnrageDef {
+	after_ticks: long
+	hp_below_milli: long
+	damage_milli: long
+	speed_milli: long
+	cooldown_milli: long
+}
+
+struct BossPhaseDef {
+	id: long
+	hp_below_milli: long
+	damage_milli: long
+	speed_milli: long
+	cooldown_milli: long
+	after_ticks: long
+	global_cooldown: long
+	transition_ticks: long
+	mode: PatternMode
+	pattern: [BossPatternEntry]
+	adds: [AddWaveDef]
+}
+
+enum PatternMode { ByRange, Sequence, Weighted }
+
+fn ordinal_pattern_mode(x: PatternMode) -> int {
+	return match x {
+		ByRange => 0
+		Sequence => 1
+		Weighted => 2
+	}
+}
+
+fn pattern_mode_of(n: int) -> PatternMode {
+	if n==1 { return PatternMode.Sequence }
+	if n==2 { return PatternMode.Weighted }
+	return PatternMode.ByRange
+}
+
+struct BossPatternEntry {
+	attack: long
+	alternate: long
+	min_range: num.Num
+	max_range: num.Num
+	weight: long
+}
+
+struct AddWaveDef {
+	unit: long
+	count_: long
+	max_alive: long
+	every: long
+	min_radius: num.Num
+	max_radius: num.Num
+}
+
+fn new_boss_input() -> BossInput {
+	return BossInput {
+		hp: 1,
+		max_hp: 1,
+		target_distance: none,
+		busy: false,
+		alive_adds: []
+	}
+}
+
+fn new_boss_event() -> BossEvent {
+	return BossEvent {
+		kind: BossEventKind.Engaged,
+		value_: 0,
+		unit: 0,
+		count_: 0,
+		min_radius: num.zero(),
+		max_radius: num.zero()
+	}
+}
+
+fn new_book() -> Book {
+	return Book {
+		id: 0,
+		phases: [],
+		attacks: [],
+		waves: [],
+		ranges: [],
+		rings: [],
+		rage: array(5, 0)
+	}
+}
+
+fn clone_boss_event(x: BossEvent) -> BossEvent = BossEvent { kind: x.kind, value_: x.value_, unit: x.unit, count_: x.count_, min_radius: x.min_radius, max_radius: x.max_radius }
+
+fn become_boss_event(x, from: BossEvent) {
+	x.kind = from.kind
+	x.value_ = from.value_
+	x.unit = from.unit
+	x.count_ = from.count_
+	x.min_radius = from.min_radius
+	x.max_radius = from.max_radius
+}
+
+fn boss_event_with(kind: BossEventKind, value_: long, unit: long, count_: long) -> BossEvent {
+	let it = new_boss_event()
+	it.kind = kind
+	it.value_ = value_
+	it.unit = unit
+	it.count_ = count_
+	return it
+}
+
+fn new_boss_state() -> BossState {
+	return BossState {
+		boss: 0,
+		phase: 0,
+		started: 0,
+		phase_started: 0,
+		ready_at: 0,
+		last_tick: 0,
+		cursor: 0,
+		attack_ready: {},
+		uses: {},
+		add_next: [],
+		pending_attack: 0,
+		pending_key: 0,
+		busy: false,
+		enraged: false,
+		defeated: false,
+		initialized: false
+	}
+}
+
+fn new_boss_step() -> BossStep {
+	return BossStep {
+		events: [],
+		attack: 0,
+		damage_milli: 1000,
+		speed_milli: 1000,
+		cooldown_milli: 1000,
+		phase: 0,
+		transitioning: false
+	}
+}
+
+fn _of(list: {long: long}, id: long) -> long {
+	let x = id
+	return !has(list, x) ? long(0) : list[x]
+}
+
+// Once per boss per tick. RNG (sim.rng() or one saved with the sim) is drawn only by Weighted phases with two or
+// more eligible entries. Invalid input or a repeated/backwards tick returns nullopt with the state unchanged.
+fn step_boss(bosses: {long: BossDef}, attacks: {long: telegraphs.TelegraphDef}, state: BossState, tick: long, in_: BossInput, rng: chance.Random) -> BossStep? {
+	let it = state.boss
+	if !has(bosses, it)||len(bosses[it].phases)>BOSS_MAX_PHASES||!telegraphs.valid(attacks) {
+		return none
+	}
+	let b = bosses[it]
+	let s = state
+	let room = perks.new_call_rows()
+	let book = make_book(room, b.id)
+	for i in 0..len(b.phases) {
+		add(book, b.phases[i], attacks, in_.alive_adds, id => _of(s.attack_ready, id), id => _of(s.uses, id))
+	}
+	enraged(book, b.enrage)
+	// The state and the ticks of the next waves behind it.
+	let words: [long] = array(20, 0)
+	let known: [long] = [s.phase, s.started, s.phase_started, s.ready_at, s.last_tick, s.cursor, s.pending_attack, s.pending_key, s.busy ? 1 : 0, s.enraged ? 1 : 0, s.defeated ? 1 : 0, s.initialized ? 1 : 0]
+	for i in 0..12 { words[i] = known[i] }
+	for i in 0..min(len(s.add_next), 8) { words[12+i] = s.add_next[i] }
+	let chance_: [long] = [chance.state(rng), chance.inc(rng)]
+	let running = s.busy&&!in_.busy ? s.pending_attack : -9223372036854775807
+	let told = perks.row2(room)
+	outside.encounters_step_boss(book_op_x(book), words, encounters.BossMoment { tick: tick, health: in_.hp, most: in_.max_hp, there: in_.target_distance!=none, busy: in_.busy, rest: !has(attacks, running) ? long(0) : attacks[running].cooldown }, in_.target_distance ?? num.zero(), chance_, told)
+	if len(told)==0 {
+		let result: BossStep? = none
+		perks.drop_call_rows(room)
+		return result
+	}
+	chance.restore(rng, chance_[0], chance.inc(rng))
+	s.phase = words[0]
+	s.started = words[1]
+	s.phase_started = words[2]
+	s.ready_at = words[3]
+	s.last_tick = words[4]
+	s.cursor = words[5]
+	s.pending_attack = words[6]
+	s.pending_key = words[7]
+	s.busy = words[8]!=0
+	s.enraged = words[9]!=0
+	s.defeated = words[10]!=0
+	s.initialized = words[11]!=0
+	if told[5]!=0 {
+		s.attack_ready[told[5]] = told[6]
+	}
+	if told[0]!=0 {
+		s.uses[s.pending_key] = get(s.uses, s.pending_key, 0)+1
+	}
+	let p = b.phases[s.phase]
+	let result: BossStep? = new_boss_step()
+	let out = pairs.the(result)
+	out.attack = told[0]
+	out.damage_milli = told[1]
+	out.speed_milli = told[2]
+	out.cooldown_milli = told[3]
+	out.transitioning = told[4]!=0
+	out.phase = s.phase
+	var i = 7
+	while i<len(told) {
+		let e = boss_event_with(boss_event_kind_of(int(told[i])), told[i+1], told[i+2], told[i+3])
+		if e.kind==BossEventKind.PhaseEntered {
+			pairs.resize(s.add_next, len(b.phases[s.phase].adds), 0)
+		} else if e.kind==BossEventKind.SpawnAdds {
+			let a = p.adds[int(e.value_)]
+			e.min_radius = a.min_radius
+			e.max_radius = a.max_radius
+		}
+		push(out.events, clone_boss_event(e))
+		i += 4
+	}
+	var i2 = 0
+	while i2<len(s.add_next)&&i2<BOSS_MAX_ADDS {
+		s.add_next[i2] = words[12+i2]
+		i2 += 1
+	}
+	let result2 = result
+	perks.drop_call_rows(room)
+	return result2
+}
+
+fn book_op_x(me: Book) -> encounters.BossBook {
+	return encounters.BossBook { id: me.id, phases: me.phases, attacks: me.attacks, ranges: me.ranges, waves: me.waves, rings: me.rings, rage: me.rage }
+}
+
+fn enraged(me: Book, e: EnrageDef) {
+	me.rage = [e.after_ticks, e.hp_below_milli, e.damage_milli, e.speed_milli, e.cooldown_milli]
+}
+
+fn add(me: Book, p: BossPhaseDef, known: {long: telegraphs.TelegraphDef}, alive: [u32], ready: fn(long) -> long, used: fn(long) -> long) {
+	pairs.append(me.phases, [p.id, p.hp_below_milli, p.damage_milli, p.speed_milli, p.cooldown_milli, p.after_ticks, p.global_cooldown, p.transition_ticks, ordinal_pattern_mode(p.mode), len(me.attacks)/6, len(p.pattern), len(me.waves)/5, len(p.adds)])
+	for e in p.pattern {
+		pairs.append(me.attacks, [e.attack, e.alternate, e.weight, has(known, e.attack)&&(e.alternate==0||has(known, e.alternate)) ? 1 : 0, ready(e.attack), used(e.attack)])
+		push(me.ranges, e.min_range)
+		push(me.ranges, e.max_range)
+	}
+	for i in 0..len(p.adds) {
+		let a = p.adds[i]
+		pairs.append(me.waves, [a.unit, a.count_, a.max_alive, a.every, i<len(alive) ? alive[i] : long(0)])
+		push(me.rings, a.min_radius)
+		push(me.rings, a.max_radius)
+	}
+}
+
+fn make_book(room: perks.CallRows, boss: long) -> Book {
+	let me = new_book()
+	me.id = boss
+	me.phases = perks.row2(room)
+	me.attacks = perks.row2(room)
+	me.waves = perks.row2(room)
+	me.ranges = numbers(0)
+	me.rings = numbers(1)
+	pairs.clear(me.ranges)
+	pairs.clear(me.rings)
+	return me
+}
+
+fn numbers(i: int) -> [num.Num] {
+	return []
+}
+
+// new_boss_step()

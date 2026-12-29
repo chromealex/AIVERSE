@@ -1,6 +1,7 @@
 // Grid fields: setup, kernels (map_fields.fdg), emitters, per-cell effects, hooks for vision / pathing / speed, hashing and saves.
 // See GridFields.h for the state / config split and the determinism contract.
 #include "GridFields.h"
+#include "engine/game/fledge/MatchSession.h"
 #include "Systems.h"
 #include "../core/Archive.h"
 #include "engine/fledge/MapFields.h"
@@ -68,12 +69,6 @@ GridFieldStore* gridFieldStore(Simulation& sim) { return sim.world().resource<Gr
 
 int gridFieldLayers(const GridFieldsData& D, int field) {
     return field >= 0 && size_t(field) < D.layerCount.size() ? D.layerCount[size_t(field)] : 0;
-}
-
-int gridFieldLayerFor(const GridFieldsData& D, int field, uint8_t owner) {
-    if (field < 0 || size_t(field) >= D.defs.size()) return -1;
-    if (!D.defs[size_t(field)].perPlayer) return 0;
-    return owner >= 1 && int(owner) < gridFieldLayers(D, field) ? int(owner) : -1;
 }
 
 static fledge::FieldBoard boardOf(const GridFieldsData& D, size_t fi, GridFieldStore::Field& f) {
@@ -276,72 +271,7 @@ int gridFieldFillCircle(Simulation& sim, GameCore& m, int field, Real x, Real z,
 
 // ================================================================= kernels
 
-static void fieldRunKernel(Simulation& sim, GameCore& m, int fi, size_t kIndex) {
-    GridFieldsData& D = dataOf(sim.world());
-    GridFieldStore& st = *gridFieldStore(sim);
-    GridFieldStore::Field& f = st.fields[size_t(fi)];
-    const FieldKernelDef& k = D.defs[size_t(fi)].kernels[kIndex];
-    if (std::none_of(f.live.begin(), f.live.end(), [](uint16_t n) { return n != 0; })) return;   // an idle field
-    static_assert(int(FieldKernelKind::Spread) == int(fledge::FieldStep::Spread) && int(FieldKernelKind::Consume) == int(fledge::FieldStep::Consume));
-    const fledge::FieldRule rule{.kind = fledge::FieldStep(k.kind), .eight = k.eight, .needsFuel = k.fuel.any(), .amount = k.amount, .percent = k.percent,
-                                 .rate = k.rate, .above = k.above, .below = k.below, .set = k.set, .chance = k.chance, .fuelChance = k.fuelChance,
-                                 .fuelLeast = k.fuel.fieldMin, .shallow = k.minDepth, .out = k.out,
-                                 .scale = size_t(fi) < D.spreadScale.size() ? D.spreadScale[size_t(fi)] : 65536};   // rain lowers the grass fire spread
-    std::span<const uint8_t> fuel;
-    int other = -1;
-    if (k.kind == FieldKernelKind::Consume) other = k.fuelField;
-    if (k.kind == FieldKernelKind::Spread) {
-        other = k.fuel.field;
-        fuel = D.fuelMask[size_t(fi)][kIndex];
-        if (k.fuel.tags) {   // and cells with a unit of the fuel tags (trees)
-            auto& mask = scratchOf(sim.world()).tagMask;
-            mask.assign(fuel.begin(), fuel.end());
-            mask.resize(f.cells());
-            const Rules& R = m.rules();
-            sim.world().each<Unit, Transform>([&](Entity, Unit& u, Transform& t) {
-                if (u.hp <= Real{} || !(R.types[u.type].tags & k.fuel.tags)) return;
-                int cx, cz;
-                if (gridFieldCellOf(D, fi, t.pos.x, t.pos.z, cx, cz)) mask[size_t(cz * f.w + cx)] = 1;
-            });
-            fuel = mask;
-        }
-    }
-    const auto hooks = hooksOf(D, size_t(fi));
-    fledge::FieldBoard board = boardOf(D, size_t(fi), f), food{};
-    board.hooks = hooks;
-    std::vector<int32_t> foodHooks;
-    if (other >= 0) {
-        foodHooks = hooksOf(D, size_t(other));
-        food = boardOf(D, size_t(other), st.fields[size_t(other)]);
-        food.hooks = foodHooks;
-    }
-    auto& change = scratchOf(sim.world()).change;
-    if (k.kind == FieldKernelKind::Flow && change.size() < f.cells()) change.resize(f.cells());
-    int64_t random[]{int64_t(sim.rng().state()), int64_t(sim.rng().increment())};
-    const auto done = fledge::fieldStep(board, other >= 0 ? &food : nullptr, rule, D.ground[size_t(fi)], fuel, random, change);
-    sim.rng().restore(uint64_t(random[0]), uint64_t(random[1]));
-    fieldApply(sim, m, size_t(fi), size_t(other >= 0 ? other : fi), done);
-}
-
 // ================================================================= emitters and effects
-
-static void fieldEmit(Simulation& sim, GameCore& m) {
-    GridFieldsData& D = dataOf(sim.world());
-    const uint32_t tick = sim.tick();
-    for (uint32_t p : D.emitPeriods) {
-        if (tick % p != 0) continue;
-        sim.world().each<Unit, Owner, Transform>([&](Entity, Unit& u, Owner& o, Transform& t) {
-            if (u.type >= D.emitters.size() || D.emitters[u.type].empty() || u.hp <= Real{} || (u.flags & kUnitOffMap)) return;
-            for (const GridFieldEmitter& em : D.emitters[u.type]) {
-                if (em.def.period != p || ((u.flags & kUnitUnderConstruction) && !em.def.whileBuilding)) continue;
-                const int layer = gridFieldLayerFor(D, em.def.field, o.player);
-                if (layer < 0) continue;
-                const int mode = em.def.mode == 0 ? 1 : em.def.mode == 1 ? 2 : 0;
-                gridFieldFillCircle(sim, m, em.def.field, t.pos.x, t.pos.z, em.def.radius, layer, em.def.amount, mode);
-            }
-        });
-    }
-}
 
 static int32_t fieldValueFor(const GridFieldStore::Field& f, const GridFieldDef& d, const FieldEffectDef& e, size_t cell, uint8_t owner, Simulation& sim, const GameCore& m) {
     if (!d.perPlayer) return f.v[cell];
@@ -355,84 +285,9 @@ static int32_t fieldValueFor(const GridFieldStore::Field& f, const GridFieldDef&
 }
 
 namespace {
-bool anyLive(const GridFieldStore::Field& f) { for (auto c : f.live) if (c) return true; return false; }
-bool unitMatches(const FieldEffectDef& e, const UnitType& t) {
-    if (t.structure ? !e.structures : !e.units) return false;
-    if (e.tags && !(t.tags & e.tags)) return false;
-    return !(t.tags & e.notTags);
-}
 } // namespace
 
-static void fieldEffects(Simulation& sim, GameCore& m) {
-    GridFieldsData& D = dataOf(sim.world());
-    const uint32_t tick = sim.tick();
-    GridFieldStore& st = *gridFieldStore(sim);
-    World& w = sim.world();
-    const Rules& R = m.rules();
-    struct Hit { Entity e; uint8_t owner; size_t eff; int32_t value; };
-    std::vector<Hit> hits;
-    for (size_t fi = 0; fi < D.defs.size(); ++fi) {
-        const GridFieldDef& d = D.defs[fi];
-        const GridFieldStore::Field& f = st.fields[fi];
-        for (size_t ei = 0; ei < d.effects.size(); ++ei) {
-            const FieldEffectDef& e = d.effects[ei];
-            if (e.kind != FieldEffectKind::Damage && e.kind != FieldEffectKind::Status && e.kind != FieldEffectKind::Yield) continue;
-            if (tick % e.period != 0) continue;
-            const bool idle = !anyLive(f) && d.def < e.above;
-            if (idle) continue;
-            const Real perRun = e.perSecond * int64_t(e.period) / int64_t(sim.tickRate());
-            if (e.kind == FieldEffectKind::Yield && d.perPlayer) {   // per owned cell
-                for (int l = 1; l < f.layers; ++l) {
-                    const int64_t sum = fledge::fieldSum(std::span(f.v).subspan(size_t(l) * f.cells(), f.cells()), e.above, e.scaled);
-                    if (sum && e.above > 0) m.addResource(sim, uint8_t(l), uint16_t(e.resource), perRun * sum / e.above);
-                    else if (sum) m.addResource(sim, uint8_t(l), uint16_t(e.resource), perRun * sum);
-                }
-                continue;
-            }
-            hits.clear();
-            w.each<Unit, Owner, Transform>([&](Entity ent, Unit& u, Owner& o, Transform& t) {
-                if (u.hp <= Real{} || (u.flags & kUnitOffMap) || !unitMatches(e, R.types[u.type])) return;
-                int cx, cz;
-                if (!gridFieldCellOf(D, int(fi), t.pos.x, t.pos.z, cx, cz)) return;
-                const int32_t v = fieldValueFor(f, d, e, size_t(cz * f.w + cx), o.player, sim, m);
-                if (v >= e.above) hits.push_back({ent, o.player, ei, v});
-            });
-            for (const Hit& h : hits) {
-                if (!w.alive(h.e) || !w.has<Unit>(h.e)) continue;
-                const Real scale = e.scaled && e.above > 0 ? Real::fromInt(h.value) / e.above : Real::fromInt(1);
-                switch (e.kind) {
-                case FieldEffectKind::Damage:
-                    if (w.get<Unit>(h.e).hp > Real{}) m.dealDamage(sim, h.e, perRun * scale, e.damageType, kNullEntity, 0);
-                    break;
-                case FieldEffectKind::Status: {
-                    EffectCtx ctx;
-                    ctx.point = w.get<Transform>(h.e).pos;
-                    const Real dur = e.seconds > Real{} ? e.seconds : Real::fromInt(int64_t(e.period) * 2) / int64_t(sim.tickRate());
-                    m.addStatus(sim, h.e, e.status, dur, ctx);
-                    break;
-                }
-                case FieldEffectKind::Yield:
-                    if (h.owner >= 1 && h.owner < sideEconomySlots(w)) m.addResource(sim, h.owner, uint16_t(e.resource), perRun * scale);
-                    break;
-                default: break;
-                }
-            }
-        }
-    }
-}
-
-void tickGridFields(Simulation& sim, GameCore& m) {
-    GridFieldsData& D = dataOf(sim.world());
-    if (D.defs.empty()) return;
-    fieldEmit(sim, m);
-    const uint32_t tick = sim.tick();
-    for (size_t fi = 0; fi < D.defs.size(); ++fi)
-        for (size_t i = 0; i < D.defs[fi].kernels.size(); ++i) {
-            const FieldKernelDef& k = D.defs[fi].kernels[i];
-            if (tick >= k.phase && (tick - k.phase) % k.period == 0) fieldRunKernel(sim, m, int(fi), i);
-        }
-    fieldEffects(sim, m);
-}
+void tickGridFields(Simulation& sim, GameCore& m) { runMatchSystem(sim, MatchSystem::Gridfields); }
 
 Real gridFieldSpeedMul(Simulation& sim, const GameCore& m, Vec3 pos, uint8_t owner) {
     GridFieldsData& D = dataOf(sim.world());
@@ -486,19 +341,6 @@ void gridFieldReveal(Simulation& sim, const std::function<void(uint8_t, size_t)>
                         for (int p = toAll ? 1 : layer; p < (toAll ? np : layer + 1); ++p) see(uint8_t(p), size_t(my * D.mapW + mx));
             }
         }
-}
-
-void gridFieldApplyEffect(Simulation& sim, GameCore& m, const EffectDef& e, const EffectCtx& ctx) {
-    GridFieldsData& D = dataOf(sim.world());
-    if (e.field < 0 || size_t(e.field) >= D.defs.size()) return;
-    World& w = sim.world();
-    Vec3 at = ctx.point;
-    if (w.alive(ctx.target) && w.has<Transform>(ctx.target)) at = w.get<Transform>(ctx.target).pos;
-    const int layer = gridFieldLayerFor(D, e.field, ctx.owner);
-    if (layer < 0) return;
-    const int32_t v = D.defs[size_t(e.field)].raw(e.fieldAmount * ctx.scale);
-    const int mode = e.fieldOp == 0 ? 1 : e.fieldOp == 1 ? 0 : 2;
-    gridFieldFillCircle(sim, m, e.field, at.x, at.z, e.radius, layer, v, mode);
 }
 
 // ================================================================= hashing and saves

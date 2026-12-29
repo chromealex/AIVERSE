@@ -2,6 +2,7 @@
 #include "Scene.h"
 #include "SceneFile.h"
 #include "Character.h"
+#include "fledge/BodyRules.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -10,7 +11,6 @@
 namespace nemi::physics {
 namespace {
 constexpr float kMaxCoord = 100000, kMaxSpeed = 1000;
-constexpr size_t kMaxMeshVertices = 65536, kMaxMeshTriangles = 131072;
 constexpr size_t kReuseAfter = 256; // free slots kept cold before one is reused
 
 bool finite(float x, float limit) { return std::isfinite(x) && std::abs(x) <= limit; }
@@ -21,10 +21,19 @@ b3Vec3 sub(b3Vec3 a, b3Vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
 b3Vec3 scale(b3Vec3 a, float s) { return {a.x * s, a.y * s, a.z * s}; }
 float dot(b3Vec3 a, b3Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 bool normalizeQuat(b3Quat& q) {
-    float l = std::sqrt(q.v.x * q.v.x + q.v.y * q.v.y + q.v.z * q.v.z + q.s * q.s);
-    if (!std::isfinite(l) || l < 1e-6f) return false;
-    q = {{q.v.x / l, q.v.y / l, q.v.z / l}, q.s / l};
-    return true;
+    static_assert(sizeof q == 4 * sizeof(float));
+    return fledge::straightTurn(&q.v.x);
+}
+bool possible(const BodyDesc& d) { // but for its mesh
+    const auto [w, h, l] = d.size;
+    const auto &p = d.position, &v = d.linearVelocity, &a = d.angularVelocity;
+    return fledge::bodyPossible({{w, h, l}, {p.x, p.y, p.z}, {v.x, v.y, v.z}, {a.x, a.y, a.z}, d.radius, d.halfHeight, d.density, d.friction, d.restitution,
+                                 d.linearDamping, d.angularDamping, d.gravityScale, d.meshMass, d.meshInertia, int(d.motion), int(d.shape), d.meshImpactLimit,
+                                 int(d.meshImpactPolicy), d.bullet, d.sensor});
+}
+bool possible(const std::vector<b3Vec3>& points, const std::vector<int32_t>& corners, bool exact) {
+    const float slop = 0.005f * b3GetLengthUnitsPerMeter();
+    return fledge::meshPossible(points.empty() ? nullptr : &points[0].x, points.size(), corners, exact ? 0.01f * slop * slop : 0);
 }
 b3QueryFilter queryFilter(uint64_t mask) { return {kCategoryQuery, mask, 0, nullptr}; }
 
@@ -163,17 +172,7 @@ BodyHandle Scene::handleOf(b3BodyId body) {
 // GPU-TWIN: exempt — Box3D host API validates and owns the native acceleration structure.
 // Stage all input first. Box3D may reorder its scratch arrays and skip tiny triangles.
 static b3MeshData* cookSceneMesh(std::vector<b3Vec3> vertices, std::vector<int32_t> indices, bool exact) {
-    if (vertices.size()<3 || vertices.size()>kMaxMeshVertices || indices.size()<3 ||
-        indices.size()%3 || indices.size()>3*kMaxMeshTriangles) return nullptr;
-    for (auto v:vertices) if (!finite(v,kMaxCoord)) return nullptr;
-    for (auto i:indices) if (i<0 || size_t(i)>=vertices.size()) return nullptr;
-    if (exact) {
-        const float slop=0.005f*b3GetLengthUnitsPerMeter();
-        for (size_t i=0;i<indices.size();i+=3) {
-            auto a=vertices[indices[i]], b=vertices[indices[i+1]], c=vertices[indices[i+2]];
-            if (0.5f*b3Length(b3Cross(b3Sub(b,a),b3Sub(c,a))) < 0.01f*slop*slop) return nullptr;
-        }
-    }
+    if (!possible(vertices,indices,exact)) return nullptr;
     b3MeshDef md{};
     md.vertices=vertices.data();
     md.indices=indices.data();
@@ -217,33 +216,8 @@ bool Scene::replaceMesh(BodyHandle h,const std::vector<b3Vec3>& vertices,const s
 
 BodyHandle Scene::create(const BodyDesc& d) {
     if (bodyCount() >= maxBodies_) return kNoBody;
-    if (!finite(d.position, kMaxCoord) || !finite(d.linearVelocity, kMaxSpeed) || !finite(d.angularVelocity, kMaxSpeed)) return kNoBody;
     b3Quat q = d.rotation;
-    if (!normalizeQuat(q)) return kNoBody;
-    if (!inRange(d.density, 1e-4f, 1e6f) || !inRange(d.friction, 0, 10) || !inRange(d.restitution, 0, 1) ||
-        !inRange(d.linearDamping, 0, 1000) || !inRange(d.angularDamping, 0, 1000) || !inRange(d.gravityScale, -100, 100)) return kNoBody;
-    switch (d.shape) {
-    case ShapeKind::Box:
-        if (!inRange(d.size.x, 0.01f, 20000) || !inRange(d.size.y, 0.01f, 20000) || !inRange(d.size.z, 0.01f, 20000)) return kNoBody;
-        break;
-    case ShapeKind::Sphere:
-        if (!inRange(d.radius, 0.005f, 1000)) return kNoBody;
-        break;
-    case ShapeKind::Capsule:
-        if (!inRange(d.radius, 0.005f, 1000) || !inRange(d.halfHeight, 0.005f, 1000)) return kNoBody;
-        break;
-    case ShapeKind::Mesh:
-        if(!validMeshImpactPolicy(d.meshImpactPolicy)||!validMeshImpactLimit(d.meshImpactLimit))return kNoBody;
-        if(d.motion==Motion::Dynamic&&(!inRange(d.meshMass,.001f,1e6f)||
-            !inRange(d.meshInertia,.001f,1e6f)||d.bullet))return kNoBody;
-        if ((d.motion != Motion::Static && d.motion != Motion::Dynamic) || d.sensor || d.vertices.size() < 3 || d.vertices.size() > kMaxMeshVertices ||
-            d.indices.size() < 3 || d.indices.size() % 3 || d.indices.size() > 3 * kMaxMeshTriangles) return kNoBody;
-        for (auto& v : d.vertices) if (!finite(v, kMaxCoord)) return kNoBody;
-        for (auto i : d.indices) if (i < 0 || size_t(i) >= d.vertices.size()) return kNoBody;
-        break;
-    default:
-        return kNoBody;
-    }
+    if (!normalizeQuat(q) || !possible(d) || (d.shape == ShapeKind::Mesh && !possible(d.vertices, d.indices, false))) return kNoBody;
 
     uint32_t index;
     if (!free_.empty() && (free_.size() >= kReuseAfter || slots_.size() >= maxBodies_)) {
@@ -667,11 +641,11 @@ std::vector<RayHit> Scene::raycastAll(b3Vec3 origin, b3Vec3 translation, const Q
         return 1; // all hits
     };
     b3World_CastRay(world(), origin, translation, queryFilter(filter.mask), fcn, &ctx);
-    std::sort(hits.begin(), hits.end(), [](const RayHit& a, const RayHit& b) { return a.fraction != b.fraction ? a.fraction < b.fraction : a.body < b.body; });
-    // One hit per body (compound / mesh shapes can report several)
+    // One hit per body (compound / mesh shapes can report several), the nearest first.
+    std::vector<fledge::RayFound> found;
+    for (const auto& h : hits) found.push_back({h.fraction, h.body});
     std::vector<RayHit> unique;
-    for (auto& h : hits)
-        if (std::none_of(unique.begin(), unique.end(), [&](const RayHit& u) { return u.body == h.body; })) unique.push_back(h);
+    for (const int i : fledge::firstHits(found)) unique.push_back(hits[size_t(i)]);
     return unique;
 }
 
@@ -747,15 +721,11 @@ bool Scene::moveCharacterOriented(BodyHandle h,const CharacterState& st,b3Quat l
 void Scene::applyPushes(const std::vector<Push>& pushes) {
     for (const auto& p : pushes) {
         auto* s = slot(p.body);
-        if (!s || s->motion != Motion::Dynamic || !finite(p.point, kMaxCoord) || !finite(p.direction, 2) || !inRange(p.speed, 0, kMaxSpeed) ||
-            !inRange(p.maxImpulse, 0, 1e7f)) continue;
-        float len = std::sqrt(dot(p.direction, p.direction));
-        if (len < 1e-3f) continue;
-        b3Vec3 dir = scale(p.direction, 1 / len);
-        float rel = p.speed - dot(b3Body_GetWorldPointVelocity(s->id, p.point), dir);
-        if (rel <= 0) continue;
-        float impulse = std::min(rel * b3Body_GetMass(s->id), p.maxImpulse);
-        b3Body_ApplyLinearImpulse(s->id, scale(dir, impulse), p.point, true);
+        if (!s || s->motion != Motion::Dynamic || !finite(p.point, kMaxCoord)) continue;
+        const auto v = b3Body_GetWorldPointVelocity(s->id, p.point);
+        b3Vec3 impulse;
+        if (fledge::pushedBody({{p.point.x, p.point.y, p.point.z}, {p.direction.x, p.direction.y, p.direction.z}, {v.x, v.y, v.z}, p.speed, p.maxImpulse, b3Body_GetMass(s->id)}, &impulse.x))
+            b3Body_ApplyLinearImpulse(s->id, impulse, p.point, true);
     }
 }
 }

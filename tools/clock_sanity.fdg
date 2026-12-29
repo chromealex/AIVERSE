@@ -1,0 +1,83 @@
+// Whether the clocks of the processor's time tell what the clock on the wall tells while a program only computes, before anybody puts
+// differences of a picture down to a thread that had to wait.
+//
+//   python3 tools/fledge/run.py --release OUT tools/clock_sanity.fdg     then start OUT
+use amounts
+use c
+
+const _SPAN = 30000 // microseconds of plain arithmetic, without waiting, memory or files
+
+extern fn clock_gettime(clock: int, to: ptr) -> int
+
+if target.os=="macos" {
+	const _WALL = 6
+	const _PROCESS = 12
+	const _THREAD = 16
+	const _BASIC_INFO = 3
+	const _WORDS = 10
+
+	extern fn mach_thread_self() -> u32
+	extern fn thread_info(thread: u32, kind: int, to: ptr, count: ptr) -> int
+
+	// The time of the thread as the kernel counts it: seconds and microseconds in its programs, then in the kernel
+	fn _kernel_ms() -> f64 {
+		let to = c.alloc(4*_WORDS)
+		let count = c.alloc(4)
+		c.set_u32_at(count, 0, _WORDS)
+		let bad = thread_info(mach_thread_self(), _BASIC_INFO, to, count)
+		let ms = 1000.0*f64(long(c.u32_at(to, 0))+long(c.u32_at(to, 2)))+0.001*f64(long(c.u32_at(to, 1))+long(c.u32_at(to, 3)))
+		c.free(to)
+		c.free(count)
+		return bad!=0 ? -1.0 : ms
+	}
+} else {
+	const _WALL = 1
+	const _PROCESS = 2
+	const _THREAD = 3
+
+	fn _kernel_ms() -> f64 = -1.0
+}
+
+fn _ms(clock: int) -> f64 {
+	let to = c.alloc(16)
+	let bad = clock_gettime(clock, to)
+	let ms = f64(c.u64_at(to, 0))*1000.0+f64(c.u64_at(to, 1))*0.000001
+	c.free(to)
+	return bad!=0 ? -1.0 : ms
+}
+
+fn main() {
+	let wall_start: f64 = _ms(_WALL)
+	let thread_start: f64 = _ms(_THREAD)
+	let process_start: f64 = _ms(_PROCESS)
+	let kernel_start: f64 = _kernel_ms()
+	var state: u64 = 0x123456789abcdef
+	var rounds = 0
+	while rounds==0||_ms(_WALL)-wall_start<f64(_SPAN)/1000.0 {
+		for _ in 0..4096 {
+			state ^= state<<13
+			state ^= state>>7
+			state ^= state<<17
+		}
+		rounds++
+	}
+	let thread: f64 = _ms(_THREAD)-thread_start
+	let process: f64 = _ms(_PROCESS)-process_start
+	let kernel: f64 = _kernel_ms()-kernel_start
+	let wall: f64 = _ms(_WALL)-wall_start
+	print($"Clock sanity (CPU-bound, no Metal): wall_ms={amounts.decimal(wall, 6)} thread_cpu_ms={amounts.decimal(thread, 6)} process_cpu_ms={amounts.decimal(process, 6)} thread_to_wall={amounts.decimal(thread/wall, 6)} process_to_wall={amounts.decimal(process/wall, 6)} iterations={rounds} checksum={state}")
+	if target.os=="macos" { print($"Mach THREAD_BASIC_INFO delta_ms={amounts.decimal(kernel, 6)} mach_to_wall={amounts.decimal(kernel/wall, 6)}") }
+	if thread_start<0.0||process_start<0.0 {
+		print("Clock sanity FAIL: CPU clock unavailable")
+		exit(2)
+	}
+	if wall<20.0 {
+		print("Clock sanity FAIL: invalid busy loop")
+		exit(3)
+	}
+	if thread<wall*0.5||thread>wall*1.2 {
+		print("Clock sanity INCONSISTENT: thread CPU clock differs greatly from busy wall clock; Stage 95 offcpu is not trustworthy")
+		exit(4)
+	}
+	print("Clock sanity PASS: busy-loop thread CPU and wall clocks agree")
+}

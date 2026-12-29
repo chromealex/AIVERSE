@@ -96,6 +96,11 @@
     "apps/editor/fledge/proxy_ops.fdg",
     "apps/editor/fledge/terraweave_ops.fdg",
     "apps/editor/fledge/animation_ops.fdg",
+    "apps/editor/fledge/material_ops.fdg",
+    "apps/editor/fledge/material_library.fdg",
+    "apps/editor/fledge/wizard_work.fdg",
+    "apps/editor/fledge/wizard_ops.fdg",
+    "apps/editor/fledge/agent_cli.fdg",
     "apps/editor/fledge/native_build.fdg",
     "apps/editor/fledge/project_rules.fdg",
     "apps/editor/fledge/agent_clients.fdg",
@@ -507,10 +512,7 @@
     "tests/fledge/pictures.cpp",
     "tests/fledge/relief.cpp",
     "tests/fledge/resource_repair.cpp",
-    "tests/fledge/ui_kit.cpp",
     "tests/tests_world.cpp",
-    "tools/art2d/UiControls.cpp",
-    "tools/art2d/UiPaint.cpp",
     "tools/art2d/UiSprites.cpp",
     "tools/atlas/AtlasMesh.cpp",
     "tools/atlas/AtlasPacker.cpp",
@@ -869,7 +871,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "tests/fledge/atlas.cpp, tests/fledge/pictures.cpp, tests/fledge/ui_kit.cpp, tests/fledge/ground.cpp, tests/fledge/relief.cpp, tests/terraweave_photo_foliage.cpp, tests/geometry/surface_proxy.cpp, tests/fledge/resource_repair.cpp, tests/fledge/match_rules.cpp; Studio tests asset_transfer, move_journal, asset_catalog.",
+      "note": "tests/fledge/atlas.cpp, tests/fledge/pictures.cpp, apps/editor/fledge/ui_sprites.fdg, tests/fledge/ground.cpp, tests/fledge/relief.cpp, tests/terraweave_photo_foliage.cpp, tests/geometry/surface_proxy.cpp, tests/fledge/resource_repair.cpp, tests/fledge/match_rules.cpp; Studio tests asset_transfer, move_journal, asset_catalog.",
       "evidence": []
     },
     "handoff": {
