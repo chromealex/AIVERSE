@@ -35,7 +35,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) int sign_of(S1_Wide a) 
 
 )"),
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Wide op_sub(S1_Wide a, S1_Wide b) {
-    return S1_Wide{a.low - b.low, a.high - b.high - select(uint(0), uint(1), a.low < b.low)};
+    return S1_Wide{a.low - b.low, (a.high - b.high) - select(uint(0), uint(1), a.low < b.low)};
 }
 
 )"),
@@ -65,7 +65,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) int turn(int2 a, int2 b
 )"),
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Wide op_add(S1_Wide a, S1_Wide b) {
     uint low = a.low + b.low;
-    return S1_Wide{low, a.high + b.high + select(uint(0), uint(1), low < a.low)};
+    return S1_Wide{low, (a.high + b.high) + select(uint(0), uint(1), low < a.low)};
 }
 
 )"),
