@@ -50,8 +50,6 @@ typedef uint8_t RelaySay;
 enum { RelaySay_SEND = 0, RelaySay_PASS = 1, RelaySay_PASS_FROM = 2, RelaySay_CLOSE = 3 };
 typedef uint8_t Wave;
 enum { Wave_Sine = 0, Wave_Square = 1, Wave_Saw = 2, Wave_Triangle = 3, Wave_Noise = 4 };
-typedef uint8_t FrameKind;
-enum { FrameKind_Silence = 0, FrameKind_Decoded = 1, FrameKind_Fec = 2, FrameKind_Concealed = 3 };
 typedef uint8_t MovieKind;
 enum { MovieKind_Video = 0, MovieKind_Audio = 1, MovieKind_Other = 2 };
 typedef uint8_t MovieCodec;
@@ -80,6 +78,22 @@ typedef uint8_t PieceKind;
 enum { PieceKind_Message = 0, PieceKind_Block = 1, PieceKind_TooLarge = 2, PieceKind_Packed = 3 };
 typedef uint8_t HttpStage;
 enum { HttpStage_Head = 0, HttpStage_Body = 1, HttpStage_Chunks = 2, HttpStage_Ready = 3 };
+typedef uint8_t TalkOp;
+enum { TalkOp_SAY = 0, TalkOp_PACKET = 1, TalkOp_HOLD = 2, TalkOp_SET_UP = 3, TalkOp_CLOSE_TALK = 4 };
+typedef uint8_t VoiceCodecAsk;
+enum { VoiceCodecAsk_NEW_WRITER = 0, VoiceCodecAsk_NEW_READER = 1, VoiceCodecAsk_FREE_WRITER = 2, VoiceCodecAsk_FREE_READER = 3, VoiceCodecAsk_SET = 4, VoiceCodecAsk_WRITE = 5, VoiceCodecAsk_READ = 6, VoiceCodecAsk_FORGET = 7 };
+typedef uint8_t EarOp;
+enum { EarOp_ARRIVE = 0, EarOp_HEAR = 1, EarOp_EMPTY = 2, EarOp_CLOSE_EAR = 3 };
+typedef uint8_t ChatOp;
+enum { ChatOp_UPDATE = 0, ChatOp_PAUSE = 1, ChatOp_FRESH = 2, ChatOp_MODE = 3, ChatOp_CHANNEL = 4, ChatOp_HOLD = 5, ChatOp_ONLY_TO = 6, ChatOp_OWN = 7, ChatOp_PLACE = 8, ChatOp_NO_PLACE = 9, ChatOp_POSE = 10, ChatOp_MUTE = 11, ChatOp_BLOCK = 12, ChatOp_GAIN = 13, ChatOp_OUTPUT = 14, ChatOp_SET_CHAT = 15, ChatOp_ADD_GAIN = 16, ChatOp_ADD_MUTED = 17, ChatOp_START_CHAT = 18, ChatOp_LOOK = 19, ChatOp_SPEAKERS = 20, ChatOp_CLOSE = 21 };
+typedef uint8_t ChatAsk;
+enum { ChatAsk_MIC = 0, ChatAsk_LISTEN = 1, ChatAsk_SEND = 2, ChatAsk_RECEIVE = 3, ChatAsk_STORED = 4, ChatAsk_FEED = 5, ChatAsk_HEARD = 6, ChatAsk_START = 7, ChatAsk_STOP = 8, ChatAsk_VOLUME = 9, ChatAsk_MOVE = 10, ChatAsk_QUIET = 11, ChatAsk_AUDIBLE = 12, ChatAsk_BLOCKED = 13, ChatAsk_UNBLOCKED = 14, ChatAsk_TO_ONE = 15, ChatAsk_STANDS = 16 };
+typedef uint8_t RelayOp;
+enum { RelayOp_JOIN = 0, RelayOp_LEAVE = 1, RelayOp_RULES = 2, RelayOp_PLACED = 3, RelayOp_UNPLACED = 4, RelayOp_SILENCE = 5, RelayOp_MUTED = 6, RelayOp_PARTED = 7, RelayOp_WHISPER = 8, RelayOp_LISTENING = 9, RelayOp_ROUTE = 10, RelayOp_WISHED = 11, RelayOp_WHO_HEARS = 12, RelayOp_WHO_IS = 13, RelayOp_IS_THERE = 14 };
+typedef uint8_t RoomOp;
+enum { RoomOp_MAY_COME = 0, RoomOp_COME = 1, RoomOp_WELCOMED = 2, RoomOp_ROUND = 3, RoomOp_SILENT = 4, RoomOp_THROW_OUT = 5, RoomOp_MEMBERS = 6 };
+typedef uint8_t RoomAsk;
+enum { RoomAsk_TURN = 0, RoomAsk_NEXT_FAST = 1, RoomAsk_NEXT = 2, RoomAsk_SEND_FAST = 3, RoomAsk_SEND = 4, RoomAsk_SHUT = 5 };
 typedef uint8_t Format;
 enum { Format_Plain = 0, Format_Etc2Rgb = 1, Format_Etc2Rgba = 2, Format_EacR11 = 3, Format_Bc1 = 4, Format_Bc3 = 5, Format_Bc4 = 6, Format_Bc7 = 7, Format_Astc4 = 8, Format_Astc6 = 9, Format_Bc5 = 10, Format_Bc6Unsigned = 11, Format_Bc6Signed = 12, Format_Bc2 = 13 };
 typedef uint8_t ModelFormat;
@@ -1620,82 +1634,6 @@ FL_STATIC_ASSERT(offsetof(PacketHead, seq) == 4);
 FL_STATIC_ASSERT(offsetof(PacketHead, size) == 6);
 FL_STATIC_ASSERT(offsetof(PacketHead, channel) == 8);
 FL_STATIC_ASSERT(offsetof(PacketHead, flags) == 9);
-typedef struct JitterBuffer { int64_t last_ms; float jitter; int32_t least; int32_t most; int32_t missing; int32_t boost; int32_t calm; int32_t next; int32_t first; int32_t last; bool playing; bool has_first; bool has_last; } JitterBuffer; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(JitterBuffer) == 48);
-FL_STATIC_ASSERT(FL_ALIGNOF(JitterBuffer) == 8);
-FL_STATIC_ASSERT(offsetof(JitterBuffer, last_ms) == 0);
-FL_STATIC_ASSERT(offsetof(JitterBuffer, jitter) == 8);
-FL_STATIC_ASSERT(offsetof(JitterBuffer, least) == 12);
-FL_STATIC_ASSERT(offsetof(JitterBuffer, most) == 16);
-FL_STATIC_ASSERT(offsetof(JitterBuffer, missing) == 20);
-FL_STATIC_ASSERT(offsetof(JitterBuffer, boost) == 24);
-FL_STATIC_ASSERT(offsetof(JitterBuffer, calm) == 28);
-FL_STATIC_ASSERT(offsetof(JitterBuffer, next) == 32);
-FL_STATIC_ASSERT(offsetof(JitterBuffer, first) == 36);
-FL_STATIC_ASSERT(offsetof(JitterBuffer, last) == 40);
-FL_STATIC_ASSERT(offsetof(JitterBuffer, playing) == 44);
-FL_STATIC_ASSERT(offsetof(JitterBuffer, has_first) == 45);
-FL_STATIC_ASSERT(offsetof(JitterBuffer, has_last) == 46);
-typedef struct JitterSlot { uint16_t seq; uint16_t size; uint8_t flags; bool full; } JitterSlot; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(JitterSlot) == 6);
-FL_STATIC_ASSERT(FL_ALIGNOF(JitterSlot) == 2);
-FL_STATIC_ASSERT(offsetof(JitterSlot, seq) == 0);
-FL_STATIC_ASSERT(offsetof(JitterSlot, size) == 2);
-FL_STATIC_ASSERT(offsetof(JitterSlot, flags) == 4);
-FL_STATIC_ASSERT(offsetof(JitterSlot, full) == 5);
-typedef struct JitterCounts { uint32_t received; uint32_t decoded; uint32_t fec; uint32_t concealed; uint32_t late; uint32_t twice; uint32_t dropped; uint32_t spurts; uint32_t held; float jitter; int32_t target; int32_t queued; } JitterCounts; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(JitterCounts) == 48);
-FL_STATIC_ASSERT(FL_ALIGNOF(JitterCounts) == 4);
-FL_STATIC_ASSERT(offsetof(JitterCounts, received) == 0);
-FL_STATIC_ASSERT(offsetof(JitterCounts, decoded) == 4);
-FL_STATIC_ASSERT(offsetof(JitterCounts, fec) == 8);
-FL_STATIC_ASSERT(offsetof(JitterCounts, concealed) == 12);
-FL_STATIC_ASSERT(offsetof(JitterCounts, late) == 16);
-FL_STATIC_ASSERT(offsetof(JitterCounts, twice) == 20);
-FL_STATIC_ASSERT(offsetof(JitterCounts, dropped) == 24);
-FL_STATIC_ASSERT(offsetof(JitterCounts, spurts) == 28);
-FL_STATIC_ASSERT(offsetof(JitterCounts, held) == 32);
-FL_STATIC_ASSERT(offsetof(JitterCounts, jitter) == 36);
-FL_STATIC_ASSERT(offsetof(JitterCounts, target) == 40);
-FL_STATIC_ASSERT(offsetof(JitterCounts, queued) == 44);
-typedef struct JitterStep { int32_t slot; FrameKind kind; } JitterStep; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(JitterStep) == 8);
-FL_STATIC_ASSERT(FL_ALIGNOF(JitterStep) == 4);
-FL_STATIC_ASSERT(offsetof(JitterStep, slot) == 0);
-FL_STATIC_ASSERT(offsetof(JitterStep, kind) == 4);
-typedef struct RelayRules { float radius; uint32_t rate; uint32_t burst; bool watchers_talk; bool watchers_hear; } RelayRules; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(RelayRules) == 16);
-FL_STATIC_ASSERT(FL_ALIGNOF(RelayRules) == 4);
-FL_STATIC_ASSERT(offsetof(RelayRules, radius) == 0);
-FL_STATIC_ASSERT(offsetof(RelayRules, rate) == 4);
-FL_STATIC_ASSERT(offsetof(RelayRules, burst) == 8);
-FL_STATIC_ASSERT(offsetof(RelayRules, watchers_talk) == 12);
-FL_STATIC_ASSERT(offsetof(RelayRules, watchers_hear) == 13);
-typedef struct RelayMember { double tokens; int64_t refilled; uint32_t id; uint32_t group; uint32_t whisper; float x; float y; float z; uint8_t team; bool watches; bool silenced; bool placed; bool primed; } RelayMember; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(RelayMember) == 48);
-FL_STATIC_ASSERT(FL_ALIGNOF(RelayMember) == 8);
-FL_STATIC_ASSERT(offsetof(RelayMember, tokens) == 0);
-FL_STATIC_ASSERT(offsetof(RelayMember, refilled) == 8);
-FL_STATIC_ASSERT(offsetof(RelayMember, id) == 16);
-FL_STATIC_ASSERT(offsetof(RelayMember, group) == 20);
-FL_STATIC_ASSERT(offsetof(RelayMember, whisper) == 24);
-FL_STATIC_ASSERT(offsetof(RelayMember, x) == 28);
-FL_STATIC_ASSERT(offsetof(RelayMember, y) == 32);
-FL_STATIC_ASSERT(offsetof(RelayMember, z) == 36);
-FL_STATIC_ASSERT(offsetof(RelayMember, team) == 40);
-FL_STATIC_ASSERT(offsetof(RelayMember, watches) == 41);
-FL_STATIC_ASSERT(offsetof(RelayMember, silenced) == 42);
-FL_STATIC_ASSERT(offsetof(RelayMember, placed) == 43);
-FL_STATIC_ASSERT(offsetof(RelayMember, primed) == 44);
-typedef struct RelayTraffic { int64_t received; int64_t forwarded; int64_t malformed; int64_t limited; int64_t refused; int64_t unknown; } RelayTraffic; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(RelayTraffic) == 48);
-FL_STATIC_ASSERT(FL_ALIGNOF(RelayTraffic) == 8);
-FL_STATIC_ASSERT(offsetof(RelayTraffic, received) == 0);
-FL_STATIC_ASSERT(offsetof(RelayTraffic, forwarded) == 8);
-FL_STATIC_ASSERT(offsetof(RelayTraffic, malformed) == 16);
-FL_STATIC_ASSERT(offsetof(RelayTraffic, limited) == 24);
-FL_STATIC_ASSERT(offsetof(RelayTraffic, refused) == 32);
-FL_STATIC_ASSERT(offsetof(RelayTraffic, unknown) == 40);
 typedef struct CodedPicture { int32_t width; int32_t height; int32_t coded_width; int32_t coded_height; int32_t profile; int32_t level; int32_t chroma; int32_t depth; int32_t primaries; int32_t transfer; int32_t matrix; bool coloured; bool full; } CodedPicture; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(CodedPicture) == 48);
 FL_STATIC_ASSERT(FL_ALIGNOF(CodedPicture) == 4);
@@ -3686,6 +3624,97 @@ FL_STATIC_ASSERT(offsetof(ShardWord, kind) == 20);
 FL_STATIC_ASSERT(offsetof(ShardWord, part) == 24);
 FL_STATIC_ASSERT(offsetof(ShardWord, parts) == 28);
 FL_STATIC_ASSERT(offsetof(ShardWord, size) == 32);
+typedef struct JitterCounts { uint32_t received; uint32_t decoded; uint32_t fec; uint32_t concealed; uint32_t late; uint32_t twice; uint32_t dropped; uint32_t spurts; uint32_t held; float jitter; int32_t target; int32_t queued; } JitterCounts; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(JitterCounts) == 48);
+FL_STATIC_ASSERT(FL_ALIGNOF(JitterCounts) == 4);
+FL_STATIC_ASSERT(offsetof(JitterCounts, received) == 0);
+FL_STATIC_ASSERT(offsetof(JitterCounts, decoded) == 4);
+FL_STATIC_ASSERT(offsetof(JitterCounts, fec) == 8);
+FL_STATIC_ASSERT(offsetof(JitterCounts, concealed) == 12);
+FL_STATIC_ASSERT(offsetof(JitterCounts, late) == 16);
+FL_STATIC_ASSERT(offsetof(JitterCounts, twice) == 20);
+FL_STATIC_ASSERT(offsetof(JitterCounts, dropped) == 24);
+FL_STATIC_ASSERT(offsetof(JitterCounts, spurts) == 28);
+FL_STATIC_ASSERT(offsetof(JitterCounts, held) == 32);
+FL_STATIC_ASSERT(offsetof(JitterCounts, jitter) == 36);
+FL_STATIC_ASSERT(offsetof(JitterCounts, target) == 40);
+FL_STATIC_ASSERT(offsetof(JitterCounts, queued) == 44);
+typedef struct TalkSetup { float quieter; float above; int32_t mode; int32_t channel; int32_t bits; int32_t effort; int32_t loss; bool high_pass; bool denoise; bool loudness; bool repair; bool pauses; } TalkSetup; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(TalkSetup) == 36);
+FL_STATIC_ASSERT(FL_ALIGNOF(TalkSetup) == 4);
+FL_STATIC_ASSERT(offsetof(TalkSetup, quieter) == 0);
+FL_STATIC_ASSERT(offsetof(TalkSetup, above) == 4);
+FL_STATIC_ASSERT(offsetof(TalkSetup, mode) == 8);
+FL_STATIC_ASSERT(offsetof(TalkSetup, channel) == 12);
+FL_STATIC_ASSERT(offsetof(TalkSetup, bits) == 16);
+FL_STATIC_ASSERT(offsetof(TalkSetup, effort) == 20);
+FL_STATIC_ASSERT(offsetof(TalkSetup, loss) == 24);
+FL_STATIC_ASSERT(offsetof(TalkSetup, high_pass) == 28);
+FL_STATIC_ASSERT(offsetof(TalkSetup, denoise) == 29);
+FL_STATIC_ASSERT(offsetof(TalkSetup, loudness) == 30);
+FL_STATIC_ASSERT(offsetof(TalkSetup, repair) == 31);
+FL_STATIC_ASSERT(offsetof(TalkSetup, pauses) == 32);
+typedef struct ChatSetup { TalkSetup talk; float volume; float duck; float full; float silent; } ChatSetup; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(ChatSetup) == 52);
+FL_STATIC_ASSERT(FL_ALIGNOF(ChatSetup) == 4);
+FL_STATIC_ASSERT(offsetof(ChatSetup, talk) == 0);
+FL_STATIC_ASSERT(offsetof(ChatSetup, volume) == 36);
+FL_STATIC_ASSERT(offsetof(ChatSetup, duck) == 40);
+FL_STATIC_ASSERT(offsetof(ChatSetup, full) == 44);
+FL_STATIC_ASSERT(offsetof(ChatSetup, silent) == 48);
+typedef struct ChatGain { int64_t id; float gain; } ChatGain; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(ChatGain) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(ChatGain) == 8);
+FL_STATIC_ASSERT(offsetof(ChatGain, id) == 0);
+FL_STATIC_ASSERT(offsetof(ChatGain, gain) == 8);
+typedef struct ChatSpeaker { JitterCounts net; uint32_t id; float level; float volume; int32_t channel; bool speaking; bool muted; bool placed; } ChatSpeaker; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(ChatSpeaker) == 68);
+FL_STATIC_ASSERT(FL_ALIGNOF(ChatSpeaker) == 4);
+FL_STATIC_ASSERT(offsetof(ChatSpeaker, net) == 0);
+FL_STATIC_ASSERT(offsetof(ChatSpeaker, id) == 48);
+FL_STATIC_ASSERT(offsetof(ChatSpeaker, level) == 52);
+FL_STATIC_ASSERT(offsetof(ChatSpeaker, volume) == 56);
+FL_STATIC_ASSERT(offsetof(ChatSpeaker, channel) == 60);
+FL_STATIC_ASSERT(offsetof(ChatSpeaker, speaking) == 64);
+FL_STATIC_ASSERT(offsetof(ChatSpeaker, muted) == 65);
+FL_STATIC_ASSERT(offsetof(ChatSpeaker, placed) == 66);
+typedef struct ChatNow { int64_t frames; int64_t sent; int64_t received; int64_t dropped; float level; int32_t mode; int32_t channel; bool talking; bool speech; } ChatNow; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(ChatNow) == 48);
+FL_STATIC_ASSERT(FL_ALIGNOF(ChatNow) == 8);
+FL_STATIC_ASSERT(offsetof(ChatNow, frames) == 0);
+FL_STATIC_ASSERT(offsetof(ChatNow, sent) == 8);
+FL_STATIC_ASSERT(offsetof(ChatNow, received) == 16);
+FL_STATIC_ASSERT(offsetof(ChatNow, dropped) == 24);
+FL_STATIC_ASSERT(offsetof(ChatNow, level) == 32);
+FL_STATIC_ASSERT(offsetof(ChatNow, mode) == 36);
+FL_STATIC_ASSERT(offsetof(ChatNow, channel) == 40);
+FL_STATIC_ASSERT(offsetof(ChatNow, talking) == 44);
+FL_STATIC_ASSERT(offsetof(ChatNow, speech) == 45);
+typedef struct RelayTraffic { int64_t received; int64_t forwarded; int64_t malformed; int64_t limited; int64_t refused; int64_t unknown; } RelayTraffic; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(RelayTraffic) == 48);
+FL_STATIC_ASSERT(FL_ALIGNOF(RelayTraffic) == 8);
+FL_STATIC_ASSERT(offsetof(RelayTraffic, received) == 0);
+FL_STATIC_ASSERT(offsetof(RelayTraffic, forwarded) == 8);
+FL_STATIC_ASSERT(offsetof(RelayTraffic, malformed) == 16);
+FL_STATIC_ASSERT(offsetof(RelayTraffic, limited) == 24);
+FL_STATIC_ASSERT(offsetof(RelayTraffic, refused) == 32);
+FL_STATIC_ASSERT(offsetof(RelayTraffic, unknown) == 40);
+typedef struct RelayRules { float radius; uint32_t rate; uint32_t burst; bool watchers_talk; bool watchers_hear; } RelayRules; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(RelayRules) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(RelayRules) == 4);
+FL_STATIC_ASSERT(offsetof(RelayRules, radius) == 0);
+FL_STATIC_ASSERT(offsetof(RelayRules, rate) == 4);
+FL_STATIC_ASSERT(offsetof(RelayRules, burst) == 8);
+FL_STATIC_ASSERT(offsetof(RelayRules, watchers_talk) == 12);
+FL_STATIC_ASSERT(offsetof(RelayRules, watchers_hear) == 13);
+typedef struct VoiceRoomCounts { int64_t accepted; int64_t again; int64_t full; int64_t closed; int64_t wishes; } VoiceRoomCounts; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(VoiceRoomCounts) == 40);
+FL_STATIC_ASSERT(FL_ALIGNOF(VoiceRoomCounts) == 8);
+FL_STATIC_ASSERT(offsetof(VoiceRoomCounts, accepted) == 0);
+FL_STATIC_ASSERT(offsetof(VoiceRoomCounts, again) == 8);
+FL_STATIC_ASSERT(offsetof(VoiceRoomCounts, full) == 16);
+FL_STATIC_ASSERT(offsetof(VoiceRoomCounts, closed) == 24);
+FL_STATIC_ASSERT(offsetof(VoiceRoomCounts, wishes) == 32);
 typedef struct Texture { int64_t red; int64_t green; int64_t blue; int64_t alpha; int32_t vulkan; int32_t width; int32_t height; int32_t depth; int32_t layers; int32_t faces; int32_t levels; int32_t start; int32_t bytes; Format format; Format stored; bool srgb; bool line; bool volume; bool packed; bool masked; bool grey; } Texture; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(Texture) == 80);
 FL_STATIC_ASSERT(FL_ALIGNOF(Texture) == 8);
@@ -13754,36 +13783,6 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Chain) == FL_ALIGNOF(int64_t));
 typedef struct { PacketHead *ptr; int64_t len; } fl_arr_PacketHead;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_PacketHead) == FL_ALIGNOF(int64_t));
 #endif
-#ifndef FL_TYPE_fl_arr_JitterBuffer
-#define FL_TYPE_fl_arr_JitterBuffer
-typedef struct { JitterBuffer *ptr; int64_t len; } fl_arr_JitterBuffer;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_JitterBuffer) == FL_ALIGNOF(int64_t));
-#endif
-#ifndef FL_TYPE_fl_arr_JitterSlot
-#define FL_TYPE_fl_arr_JitterSlot
-typedef struct { JitterSlot *ptr; int64_t len; } fl_arr_JitterSlot;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_JitterSlot) == FL_ALIGNOF(int64_t));
-#endif
-#ifndef FL_TYPE_fl_arr_JitterCounts
-#define FL_TYPE_fl_arr_JitterCounts
-typedef struct { JitterCounts *ptr; int64_t len; } fl_arr_JitterCounts;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_JitterCounts) == FL_ALIGNOF(int64_t));
-#endif
-#ifndef FL_TYPE_fl_arr_RelayRules
-#define FL_TYPE_fl_arr_RelayRules
-typedef struct { RelayRules *ptr; int64_t len; } fl_arr_RelayRules;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_RelayRules) == FL_ALIGNOF(int64_t));
-#endif
-#ifndef FL_TYPE_fl_arr_RelayMember
-#define FL_TYPE_fl_arr_RelayMember
-typedef struct { RelayMember *ptr; int64_t len; } fl_arr_RelayMember;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_RelayMember) == FL_ALIGNOF(int64_t));
-#endif
-#ifndef FL_TYPE_fl_arr_RelayTraffic
-#define FL_TYPE_fl_arr_RelayTraffic
-typedef struct { RelayTraffic *ptr; int64_t len; } fl_arr_RelayTraffic;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_RelayTraffic) == FL_ALIGNOF(int64_t));
-#endif
 #ifndef FL_TYPE_fl_arr_CodedPicture
 #define FL_TYPE_fl_arr_CodedPicture
 typedef struct { CodedPicture *ptr; int64_t len; } fl_arr_CodedPicture;
@@ -14483,6 +14482,96 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ShardSquare) == FL_ALIGNOF(int64_t));
 #define FL_TYPE_fl_arr_Three__4a8d00ed
 typedef struct { Three__4a8d00ed *ptr; int64_t len; } fl_arr_Three__4a8d00ed;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Three__4a8d00ed) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_fn_TalkOp_long_ptr__long
+#define FL_TYPE_fl_fn_TalkOp_long_ptr__long
+typedef struct { int64_t (*fn)(void *ctx, TalkOp, int64_t, void *); void *ctx; } fl_fn_TalkOp_long_ptr__long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_TalkOp_long_ptr__long) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_VoiceCodecAsk_long_ptr_int_ptr_int__long
+#define FL_TYPE_fl_fn_VoiceCodecAsk_long_ptr_int_ptr_int__long
+typedef struct { int64_t (*fn)(void *ctx, VoiceCodecAsk, int64_t, void *, int32_t, void *, int32_t); void *ctx; } fl_fn_VoiceCodecAsk_long_ptr_int_ptr_int__long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_VoiceCodecAsk_long_ptr_int_ptr_int__long) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_EarOp_long_long_ptr__long
+#define FL_TYPE_fl_fn_EarOp_long_long_ptr__long
+typedef struct { int64_t (*fn)(void *ctx, EarOp, int64_t, int64_t, void *); void *ctx; } fl_fn_EarOp_long_long_ptr__long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_EarOp_long_long_ptr__long) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_arr_JitterCounts
+#define FL_TYPE_fl_arr_JitterCounts
+typedef struct { JitterCounts *ptr; int64_t len; } fl_arr_JitterCounts;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_JitterCounts) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_fn_ChatOp_long_f64_bool_ptr__long
+#define FL_TYPE_fl_fn_ChatOp_long_f64_bool_ptr__long
+typedef struct { int64_t (*fn)(void *ctx, ChatOp, int64_t, double, bool, void *); void *ctx; } fl_fn_ChatOp_long_f64_bool_ptr__long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_ChatOp_long_f64_bool_ptr__long) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_ChatAsk_long_ptr__long
+#define FL_TYPE_fl_fn_ChatAsk_long_ptr__long
+typedef struct { int64_t (*fn)(void *ctx, ChatAsk, int64_t, void *); void *ctx; } fl_fn_ChatAsk_long_ptr__long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_ChatAsk_long_ptr__long) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_arr_ChatSetup
+#define FL_TYPE_fl_arr_ChatSetup
+typedef struct { ChatSetup *ptr; int64_t len; } fl_arr_ChatSetup;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ChatSetup) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_ChatGain
+#define FL_TYPE_fl_arr_ChatGain
+typedef struct { ChatGain *ptr; int64_t len; } fl_arr_ChatGain;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ChatGain) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_ChatSpeaker
+#define FL_TYPE_fl_arr_ChatSpeaker
+typedef struct { ChatSpeaker *ptr; int64_t len; } fl_arr_ChatSpeaker;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ChatSpeaker) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_fn_arr_ChatSetup_arr_ChatGain_arr_long_arr_ChatSpeaker__void
+#define FL_TYPE_fl_fn_arr_ChatSetup_arr_ChatGain_arr_long_arr_ChatSpeaker__void
+typedef struct { void (*fn)(void *ctx, fl_arr_ChatSetup, fl_arr_ChatGain, fl_arr_long, fl_arr_ChatSpeaker); void *ctx; } fl_fn_arr_ChatSetup_arr_ChatGain_arr_long_arr_ChatSpeaker__void;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_arr_ChatSetup_arr_ChatGain_arr_long_arr_ChatSpeaker__void) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_arr_ChatNow
+#define FL_TYPE_fl_arr_ChatNow
+typedef struct { ChatNow *ptr; int64_t len; } fl_arr_ChatNow;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ChatNow) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_fn_RelayOp_long_long_ptr__long
+#define FL_TYPE_fl_fn_RelayOp_long_long_ptr__long
+typedef struct { int64_t (*fn)(void *ctx, RelayOp, int64_t, int64_t, void *); void *ctx; } fl_fn_RelayOp_long_long_ptr__long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_RelayOp_long_long_ptr__long) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_long_ptr_int__void
+#define FL_TYPE_fl_fn_long_ptr_int__void
+typedef struct { void (*fn)(void *ctx, int64_t, void *, int32_t); void *ctx; } fl_fn_long_ptr_int__void;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_long_ptr_int__void) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_arr_RelayTraffic
+#define FL_TYPE_fl_arr_RelayTraffic
+typedef struct { RelayTraffic *ptr; int64_t len; } fl_arr_RelayTraffic;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_RelayTraffic) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_fn_RoomOp_long_long_ptr__long
+#define FL_TYPE_fl_fn_RoomOp_long_long_ptr__long
+typedef struct { int64_t (*fn)(void *ctx, RoomOp, int64_t, int64_t, void *); void *ctx; } fl_fn_RoomOp_long_long_ptr__long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_RoomOp_long_long_ptr__long) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_RoomAsk_long_ptr_long__long
+#define FL_TYPE_fl_fn_RoomAsk_long_ptr_long__long
+typedef struct { int64_t (*fn)(void *ctx, RoomAsk, int64_t, void *, int64_t); void *ctx; } fl_fn_RoomAsk_long_ptr_long__long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_RoomAsk_long_ptr_long__long) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_long_long_int_ptr_int__void
+#define FL_TYPE_fl_fn_long_long_int_ptr_int__void
+typedef struct { void (*fn)(void *ctx, int64_t, int64_t, int32_t, void *, int32_t); void *ctx; } fl_fn_long_long_int_ptr_int__void;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_long_long_int_ptr_int__void) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_arr_VoiceRoomCounts
+#define FL_TYPE_fl_arr_VoiceRoomCounts
+typedef struct { VoiceRoomCounts *ptr; int64_t len; } fl_arr_VoiceRoomCounts;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_VoiceRoomCounts) == FL_ALIGNOF(int64_t));
 #endif
 #ifndef FL_TYPE_fl_arr_DraftVertex
 #define FL_TYPE_fl_arr_DraftVertex
@@ -18397,14 +18486,6 @@ void nemi_fdg_voice_quiet(fl_arr_f32 samples, fl_arr_Quiet q, fl_arr_Bin bins, f
 bool nemi_fdg_voice_frame(fl_arr_f32 samples, fl_arr_Chain c, fl_arr_Quiet q, fl_arr_Bin bins, fl_arr_f32 memory);
 void nemi_fdg_voice_write(fl_arr_PacketHead head, fl_arr_u8 payload, fl_arr_u8 a2);
 bool nemi_fdg_voice_read(fl_arr_u8 packet, fl_arr_PacketHead a1);
-void nemi_fdg_voice_buffer_start(fl_arr_JitterBuffer b, fl_arr_JitterSlot slots, fl_arr_JitterCounts counts);
-int32_t nemi_fdg_voice_buffer_arrive(fl_arr_JitterBuffer b, fl_arr_JitterSlot slots, fl_arr_JitterCounts counts, int32_t seq, int32_t flags, int32_t size, int64_t now);
-JitterStep nemi_fdg_voice_buffer_pull(fl_arr_JitterBuffer b, fl_arr_JitterSlot slots, fl_arr_JitterCounts counts);
-void nemi_fdg_voice_buffer_broken(fl_arr_JitterCounts counts);
-/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_u32 nemi_fdg_voice_listeners(fl_arr_RelayRules rules, fl_arr_RelayMember members, fl_arr_long muted, fl_arr_long blocked, fl_arr_long channels, int64_t speaker, int32_t channel);
-/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_u32 nemi_fdg_voice_route(fl_arr_RelayRules rules, fl_arr_RelayMember members, fl_arr_long muted, fl_arr_long blocked, fl_arr_long channels, fl_arr_RelayTraffic traffic, int64_t sender, fl_arr_u8 packet, int64_t now);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_u8 nemi_fdg_codec_plain(fl_arr_u8 unit);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
@@ -19018,6 +19099,16 @@ int32_t nemi_fdg_shard_near_float(fl_arr_Three__4a8d00ed places, fl_arr_ShardSqu
 void nemi_fdg_shard_seal(ShardWord w, fl_arr_u8 a1);
 ShardWord nemi_fdg_shard_open(fl_arr_u8 d);
 int32_t nemi_fdg_shard_heard(ShardWord w, uint64_t contract, uint64_t now, int32_t servers, int32_t me);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_fn_TalkOp_long_ptr__long nemi_fdg_voice_talk(fl_fn_VoiceCodecAsk_long_ptr_int_ptr_int__long codec, int64_t speaker, fl_arr_f32 setup);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_fn_EarOp_long_long_ptr__long nemi_fdg_voice_ear(fl_fn_VoiceCodecAsk_long_ptr_int_ptr_int__long codec, int32_t least, int32_t most, fl_arr_JitterCounts counts);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_fn_ChatOp_long_f64_bool_ptr__long nemi_fdg_voice_chat(fl_fn_VoiceCodecAsk_long_ptr_int_ptr_int__long codec, fl_fn_ChatAsk_long_ptr__long ask, fl_fn_arr_ChatSetup_arr_ChatGain_arr_long_arr_ChatSpeaker__void tell, fl_arr_ChatNow now, fl_arr_f32 setup, int64_t own, bool mixes);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_fn_RelayOp_long_long_ptr__long nemi_fdg_voice_relay(fl_fn_long_ptr_int__void give, fl_arr_RelayTraffic traffic);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_fn_RoomOp_long_long_ptr__long nemi_fdg_voice_rooms(fl_fn_RoomAsk_long_ptr_long__long ask, fl_fn_long_long_int_ptr_int__void tell, RelayRules rules, int32_t most, int32_t most_in_room, fl_arr_VoiceRoomCounts counts, fl_arr_RelayTraffic traffic);
 bool nemi_fdg_texture_block(Format format, fl_arr_u8 data, fl_arr_u8 a2);
 bool nemi_fdg_texture_picture(Format format, fl_arr_u8 data, int32_t width, int32_t height, bool solid, fl_arr_u8 a5);
 int32_t nemi_fdg_ktx2_open(fl_arr_u8 file, Texture *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */

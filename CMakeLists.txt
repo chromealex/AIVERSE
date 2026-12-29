@@ -1450,10 +1450,7 @@ target_compile_options(nemi_opus PRIVATE $<IF:$<BOOL:${MSVC}>,/w,-w>)
 if(NOT MSVC AND NOT APPLE)
     target_link_libraries(nemi_opus PUBLIC m)
 endif()
-add_library(nemi_voice STATIC
-    engine/voice/JitterBuffer.cpp
-    engine/voice/VoiceCodec.cpp
-    engine/voice/VoiceTransmitter.cpp)
+add_library(nemi_voice STATIC engine/voice/VoiceCodec.cpp)   # the codec; the rest is Fledge (engine/voice/fledge)
 target_include_directories(nemi_voice PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
 target_link_libraries(nemi_voice PUBLIC nemi_fledge PRIVATE nemi_opus)
 add_library(NEMI::voice ALIAS nemi_voice)

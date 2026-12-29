@@ -64,7 +64,11 @@ use video_colour
 use video_planes
 use video_play
 use voice_command
+use voice_chat
+use voice_ends
 use voice_net
+use voice_relay
+use voice_rooms
 use voice_settings
 use voice_sound
 use webxr
@@ -176,7 +180,7 @@ use xr_tools
 	return voice_sound.frame(samples, c, q, bins, memory)
 }
 
-// The way of voice through the network (engine/voice/VoiceFormat.h, JitterBuffer.h, VoiceRelay.h). The state is that of the host.
+// The way of voice through the network (engine/voice/VoiceFormat.h, VoiceRelay.h). The state is that of the host.
 @export(nemi_fdg_voice_write) fn voice_write(head: [voice_net.PacketHead], payload, out: [u8]) {
 	voice_net.write(head[0], payload, out)
 }
@@ -187,30 +191,6 @@ use xr_tools
 		return true
 	}
 	return false
-}
-
-@export(nemi_fdg_voice_buffer_start) fn voice_buffer_start(b: [voice_net.JitterBuffer], slots: [voice_net.JitterSlot], counts: [voice_net.JitterCounts]) {
-	voice_net.start(b, slots, counts)
-}
-
-@export(nemi_fdg_voice_buffer_arrive) fn voice_buffer_arrive(b: [voice_net.JitterBuffer], slots: [voice_net.JitterSlot], counts: [voice_net.JitterCounts], seq, flags, size: int, now: long) -> int {
-	return voice_net.arrive(b, slots, counts, seq, flags, size, now)
-}
-
-@export(nemi_fdg_voice_buffer_pull) fn voice_buffer_pull(b: [voice_net.JitterBuffer], slots: [voice_net.JitterSlot], counts: [voice_net.JitterCounts]) -> voice_net.JitterStep {
-	return voice_net.pull(b, slots, counts)
-}
-
-@export(nemi_fdg_voice_buffer_broken) fn voice_buffer_broken(counts: [voice_net.JitterCounts]) {
-	voice_net.broken(counts)
-}
-
-@export(nemi_fdg_voice_listeners) fn voice_listeners(rules: [voice_net.RelayRules], members: [voice_net.RelayMember], muted, blocked, channels: [long], speaker: long, channel: int) -> [u32] {
-	return voice_net.listeners(rules[0], members, muted, blocked, channels, speaker, channel)
-}
-
-@export(nemi_fdg_voice_route) fn voice_route(rules: [voice_net.RelayRules], members: [voice_net.RelayMember], muted, blocked, channels: [long], traffic: [voice_net.RelayTraffic], sender: long, packet: [u8], now: long) -> [u32] {
-	return voice_net.route(rules[0], members, muted, blocked, channels, traffic, sender, packet, now)
 }
 
 // Records of video and sound (engine/video/CodecConfig.h).
@@ -2225,4 +2205,27 @@ struct HapticsEffect {
 
 @export(nemi_fdg_shard_heard) fn shard_heard(w: world_regions.ShardWord, contract, now: u64, servers, me: int) -> int {
 	return world_regions.heard(w, contract, now, servers, me)
+}
+
+// A microphone, and the voice of one speaker (engine/voice/VoiceTransmitter.h, JitterBuffer.h): voice_ends.fdg.
+@export(nemi_fdg_voice_talk) fn voice_talk(codec: fn(voice_ends.VoiceCodecAsk, long, ptr, int, ptr, int) -> long, speaker: long, setup: [f32]) -> fn(voice_ends.TalkOp, long, ptr) -> long {
+	return voice_ends.open_talk(codec, speaker, setup)
+}
+
+@export(nemi_fdg_voice_ear) fn voice_ear(codec: fn(voice_ends.VoiceCodecAsk, long, ptr, int, ptr, int) -> long, least, most: int, counts: [voice_net.JitterCounts]) -> fn(voice_ends.EarOp, long, long, ptr) -> long {
+	return voice_ends.open_ear(codec, least, most, counts)
+}
+
+// Voice chat of one player (engine/voice/VoiceChat.h): voice_chat.fdg.
+@export(nemi_fdg_voice_chat) fn voice_chat_of(codec: fn(voice_ends.VoiceCodecAsk, long, ptr, int, ptr, int) -> long, ask: fn(voice_chat.ChatAsk, long, ptr) -> long, tell: fn([voice_chat.ChatSetup], [voice_chat.ChatGain], [long], [voice_chat.ChatSpeaker]), now: [voice_chat.ChatNow], setup: [f32], own: long, mixes: bool) -> fn(voice_chat.ChatOp, long, f64, bool, ptr) -> long {
+	return voice_chat.open(codec, ask, tell, now, setup, own, mixes)
+}
+
+// Who hears whom (engine/voice/VoiceRelay.h), and the relay outside a match (VoiceRelayServer.h): voice_relay.fdg, voice_rooms.fdg.
+@export(nemi_fdg_voice_relay) fn voice_relay_of(give: fn(long, ptr, int), traffic: [voice_relay.RelayTraffic]) -> fn(voice_relay.RelayOp, long, long, ptr) -> long {
+	return voice_relay.open(give, traffic)
+}
+
+@export(nemi_fdg_voice_rooms) fn voice_rooms_of(ask: fn(voice_rooms.RoomAsk, long, ptr, long) -> long, tell: fn(long, long, int, ptr, int), rules: voice_relay.RelayRules, most, most_in_room: int, counts: [voice_rooms.VoiceRoomCounts], traffic: [voice_relay.RelayTraffic]) -> fn(voice_rooms.RoomOp, long, long, ptr) -> long {
+	return voice_rooms.open(ask, tell, rules, most, most_in_room, counts, traffic)
 }

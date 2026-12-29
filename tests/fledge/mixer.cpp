@@ -21,8 +21,8 @@ static SoundPoint point(float x, float low, float high) {
     return p;
 }
 
-struct Row { double a, b, c; };
-constexpr Row kWays[] = {
+struct MixRow { double a, b, c; };
+constexpr MixRow kWays[] = {
     {200, 4258.24249, -5724.22329},
     {200, 2906.16353, -2072.48651},
     {200, 2295.94978, 943.650206},
@@ -48,7 +48,7 @@ constexpr Row kWays[] = {
     {200, 2487.53235, -1797.75932},
     {200, 3031.90666, 3447.59938},
 };
-constexpr Row kScenes[] = {
+constexpr MixRow kScenes[] = {
     {10982.5364, 2308.83013, 65274.4941},
     {15268.6903, 3568.37441, 55173.056},
     {11402.8949, 2325.14445, 9156.44077},
@@ -93,12 +93,12 @@ static std::shared_ptr<const SoundField> field(const SoundSpace& s, SoundPoint e
     return v.field();
 }
 
-static Row ways(uint32_t seed) {
+static MixRow ways(uint32_t seed) {
     state = seed * 7919 + 1;
     const SoundSpace s = level(4 + int(below(14)));
     const SoundPoint ear = point(9, .3f, 2.7f);
     const auto f = field(s, ear, below(2) ? 1 << 30 : 200);
-    Row r{0, 0, f->room().seconds + f->room().enclosed + f->room().size};
+    MixRow r{0, 0, f->room().seconds + f->room().enclosed + f->room().size};
     for (int i = 0; i < 200; ++i) {
         const SoundPoint from = point(12, 0, 3);
         const SoundPath p = f->path(from);
@@ -253,7 +253,7 @@ struct Scene {
     }
 };
 
-static Row scene(uint32_t seed) {
+static MixRow scene(uint32_t seed) {
     state = seed * 104729 + 3;
     Scene s;
     const int voices = int(2 + below(10));
@@ -268,7 +268,7 @@ static Row scene(uint32_t seed) {
     for (auto& f : s.fields) f = field(space, point(8, 1, 2), 1 << 30);
     std::vector<float> out(2 * 2048);
     std::vector<MixSeen> status;
-    Row r{0, 0, 0};
+    MixRow r{0, 0, 0};
     for (int step = 0; step < 60; ++step) {
         for (auto& f : s.feeds) for (uint32_t i = below(600); i > 0; --i) { const float x = in(-1, 1); f->write(&x, 1); }
         for (uint32_t i = below(3); i > 0; --i) s.sound();
@@ -293,19 +293,19 @@ static void check(const char* what, size_t row, double got, double want) {
 
 int main(int argc, char**) {
     if (argc > 1) {
-        for (uint32_t i = 0; i < 24; ++i) { const Row r = ways(i); std::printf("    {%.9g, %.9g, %.9g},\n", r.a, r.b, r.c); }
+        for (uint32_t i = 0; i < 24; ++i) { const MixRow r = ways(i); std::printf("    {%.9g, %.9g, %.9g},\n", r.a, r.b, r.c); }
         std::puts("--");
-        for (uint32_t i = 0; i < 24; ++i) { const Row r = scene(i); std::printf("    {%.9g, %.9g, %.9g},\n", r.a, r.b, r.c); }
+        for (uint32_t i = 0; i < 24; ++i) { const MixRow r = scene(i); std::printf("    {%.9g, %.9g, %.9g},\n", r.a, r.b, r.c); }
         return 0;
     }
     for (size_t i = 0; i < std::size(kWays); ++i) {
-        const Row r = ways(uint32_t(i));
+        const MixRow r = ways(uint32_t(i));
         check("gains of way", i, r.a, kWays[i].a);
         check("lengths of way", i, r.b, kWays[i].b);
         check("room and corners of way", i, r.c, kWays[i].c);
     }
     for (size_t i = 0; i < std::size(kScenes); ++i) {
-        const Row r = scene(uint32_t(i));
+        const MixRow r = scene(uint32_t(i));
         check("loudness of scene", i, r.a, kScenes[i].a);
         check("energy of scene", i, r.b, kScenes[i].b);
         check("voices of scene", i, r.c, kScenes[i].c);
