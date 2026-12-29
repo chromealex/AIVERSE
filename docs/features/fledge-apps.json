@@ -8,6 +8,8 @@
     "engine/fledge/live_files.fdg",
     "engine/fledge/live_effects.fdg",
     "engine/fledge/live_ground.fdg",
+    "engine/fledge/texture_library.fdg",
+    "docs/agent-handoffs/fledge-core-atlas-mods.md",
     "docs/agent-handoffs/fledge-core-livepatch.md",
     "engine/fledge/flight.fdg",
     "docs/fledge/core.md",
