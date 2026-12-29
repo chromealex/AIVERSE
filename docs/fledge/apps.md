@@ -36,6 +36,7 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Files of a build: rules of `packaging.files`, pictures counted in pixels, names of licenses | `apps/editor/fledge/build_files.fdg` | `tools/nemibuild` `FileRules.cpp` (rest of it: pictures and ASTC), `UiSpriteSheets.h`, `Notices.h` |
 | Map layers in a shared document: changed squares as base64 | `apps/editor/fledge/map_tiles.fdg` | the tiles of `apps/editor/core/MapCollab.cpp` |
 | Map layers as texts of its document, with the discs and rectangles of old maps | `apps/editor/fledge/cell_rows.fdg` | the layers of `MapDoc::parseJson`, `toJson` and of the bodies in `MapDocPlanet.cpp` |
+| The report of a playtest: classes of runs, balance, the pages (docs/playtest.md) | `engine/fledge/playtest_report.fdg` | `engine/playtest/PlaytestReport.cpp` (rest of it: the calls) |
 | Whether the player of a map can get stuck (docs/softlock-check.md) | `engine/fledge/softlock.fdg` | the search of `engine/playtest/SoftlockCheck.cpp` (rest of it: the calls) |
 | Report of a build about its pack, atlas and parts | `apps/editor/fledge/build_report.fdg` | `packReportJson` and the texts of `tools/nemibuild/main.cpp`, `AtlasStats::toJson`, `report` |
 | The task of the agent that finishes the wizard's game, and what its program writes | `apps/editor/fledge/agent_work.fdg` | `apps/editor/core/WizardAgent.cpp` (rest of it: finding and running the program) |

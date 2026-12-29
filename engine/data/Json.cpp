@@ -20,9 +20,7 @@ namespace { const Json kNullJson{}; }
 namespace {
 constexpr int32_t kName = 6;
 constexpr size_t kSmall = 32768;
-struct TextSpot {
-    int32_t kind, from, to, count;
-};
+using TextSpot = JsonRows::Spot; // TextSpot of game_data.fdg
 struct Row {
     int32_t kind, size;
 };
@@ -146,6 +144,34 @@ struct JsonText {
         }
     };
 };
+
+void JsonRows::list(size_t count) { rows.push_back({int32_t(Json::Type::Array), 0, 0, JsonText::size(count)}); }
+
+void JsonRows::add(const Json& j) {
+    const auto put = [&](int32_t kind, std::string_view text) {
+        const int32_t from = int32_t(texts.size());
+        rows.push_back({kind, from, JsonText::size(texts.size() + text.size()), 0});
+        texts += text;
+    };
+    const auto kind = int32_t(j.type_);
+    switch (j.type_) {
+    case Json::Type::Null: rows.push_back({kind, 0, 0, 0}); return;
+    case Json::Type::Bool: put(kind, j.bool_ ? "true" : "false"); return;
+    case Json::Type::Number:
+    case Json::Type::String: put(kind, j.text_); return;
+    case Json::Type::Array:
+        list(j.array_.size());
+        for (const auto& item : j.array_) add(item);
+        return;
+    case Json::Type::Object:
+        rows.push_back({kind, 0, 0, JsonText::size(j.object_.size())});
+        for (const auto& [name, item] : j.object_) {
+            put(kName, name);
+            add(item);
+        }
+        return;
+    }
+}
 
 Json Json::parse(const std::string& text) {
     if (text.size() > kMost) throw JsonError("JSON text is too large");

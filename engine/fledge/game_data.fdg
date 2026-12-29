@@ -396,11 +396,12 @@ fn _quote(out: _Out, s: [u8], from, end: int) {
 	_say_byte(out, '"')
 }
 
-// The text that `put` writes; the first try counts.
+// The text that `put` writes. The first try has room for most texts, a longer one is written again.
 fn _written(put: fn(_Out)) -> str {
-	let count = _Out { to: [], size: 0 }
-	put(count)
-	let out = _Out { to: array(count.size, 0), size: 0 }
+	let first = _Out { to: array(4096, 0), size: 0 }
+	put(first)
+	if first.size<=len(first.to) { return str(first.to[0..first.size]) }
+	let out = _Out { to: array(first.size, 0), size: 0 }
 	put(out)
 	return str(out.to)
 }

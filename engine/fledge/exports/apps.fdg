@@ -1,8 +1,11 @@
 // C functions of the parts that belong to Studio, the programs and scripts.
 use amounts
 use foresight
+use game_data
+use game_rows
 use match_rules as rules
 use planet_map
+use playtest_report
 use real
 use softlock
 use telemetry
@@ -175,4 +178,27 @@ use telemetry
 	let wrong = softlock.wrong(m)
 	if wrong!="" { fail(wrong) }
 	return softlock.written(softlock.check(m, budget, most, reduce))
+}
+
+// The report of a playtest (playtest_report.fdg): the summary takes a list of runs and gives JSON, the pages take a list of the
+// summary and the runs.
+@export(nemi_fdg_playtest_class) fn playtest_class(kinds: [str], result: long) -> str {
+	return playtest_report.class_of(kinds, result)
+}
+
+// A document that C++ holds as a tree, see JsonRows.
+fn _listed(texts: [u8], spots: [game_data.TextSpot]) -> game_rows.Doc {
+	return game_rows.Doc { text: texts, plain: texts, rows: spots }
+}
+
+@export(nemi_fdg_playtest_summary) fn playtest_summary(texts: [u8], spots: [game_data.TextSpot]) -> str! {
+	return playtest_report.summary(_listed(texts, spots))
+}
+
+@export(nemi_fdg_playtest_markdown) fn playtest_markdown(texts: [u8], spots: [game_data.TextSpot]) -> str! {
+	return playtest_report.markdown(_listed(texts, spots))
+}
+
+@export(nemi_fdg_playtest_html) fn playtest_html(texts: [u8], spots: [game_data.TextSpot]) -> str! {
+	return playtest_report.html(_listed(texts, spots))
 }
