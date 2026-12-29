@@ -2,6 +2,8 @@
 
 Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Waypoint planners](../agent-handoffs/fledge-world-waypoints.md) observe actual arrivals and dispatch movement through the match command owner. Learned and collective routes need further integration.
+
 [Resource victory and income](../agent-handoffs/fledge-world-resource-goal.md) check the configured stock threshold at the sample’s period and credit living players at the start of each second.
 
 [Headless progression and raid checks](../agent-handoffs/fledge-world-headless-rewards.md) compare both runners on native test fixtures and script-free copies of the installed templates. [Standard rule checks](../agent-handoffs/fledge-world-standard-rewards.md) use the original packages with their scripts.

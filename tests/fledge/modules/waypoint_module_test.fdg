@@ -1,0 +1,116 @@
+use archive as ar
+use ecs_world as world
+use fs
+use game/match_run as run
+use game/match_setup as setup
+use game/native
+use game/num
+use game/pools
+use game/waypoint_module as routes
+use game_data as data
+use mind_turns as turns
+use process
+
+test "WaypointPolicy.h command acceptance, arrival, retry and exhaustion" {
+	let p = routes.initial()
+	assert routes.valid(p)&&routes.facts(p)==0&&routes.desired(p)==1
+	assert !routes.observe(p,false,true,true,0,false)&&p.visited==0
+	assert routes.observe(p,true,true,false,0,false)&&p.revision==1
+	routes.attempted(p,0)
+	assert !routes.observe(p,true,true,false,19,true)&&p.revision==1
+	assert routes.observe(p,true,true,false,20,true)&&p.revision==2
+	routes.attempted(p,20)
+	assert !routes.observe(p,true,false,true,21,true)&&routes.facts(p)==0
+	assert routes.observe(p,true,true,true,22,true)&&routes.facts(p)==1&&p.revision==3
+	assert routes.desired(p)==2&&p.retry_at==22
+	let a = ar.writer()
+	routes.progress_part(a,p)
+	assert a.ok&&len(a.data)==17
+	routes.attempted(p,22)
+	assert !routes.observe(p,true,true,false,23,true)
+	assert routes.observe(p,true,true,true,24,true)&&routes.facts(p)==3&&p.revision==4
+	assert routes.desired(p)==0
+	assert routes.observe(p,true,true,true,30,true)&&p.revision==4
+	let replay = routes.progress_part(ar.reader(a.data),routes.initial())
+	routes.attempted(replay,22)
+	assert routes.observe(replay,true,true,true,24,true)
+	assert replay.visited==p.visited&&replay.revision==p.revision
+	let exhausted = routes.initial()
+	exhausted.revision = turns.LAST
+	assert !routes.observe(exhausted,true,true,true,1,false)&&exhausted.visited==0
+	assert !routes.observe(exhausted,true,true,false,1,true)
+	routes.attempted(exhausted,turns.NEVER-1)
+	assert exhausted.retry_at==turns.NEVER
+	a.data[0] = 3
+	let bad = ar.reader(a.data)
+	routes.progress_part(bad,routes.initial())
+	assert !bad.ok
+}
+
+fn _read(name: str) -> str! {
+	let file = (process.env("CPATH")??"../..")+"/examples/native/universal_ai/"+name
+	return fs.read(file,0,fs.info(file)?.size)?
+}
+
+// A test host supplies the original placement order (five distinct units)
+// and installs the demo after the core systems, as in the native executable.
+fn _attach(m: run.Run, cfg: data.Node, found: [routes.Routes]) -> ! {
+	let start = len(m.systems)
+	push(found,routes.install(m,m.g.unit.owner[..],cfg)?)
+	let staged = m.systems[start..]
+	m.systems = m.systems[..start]
+	push(m.on_ready,()=>_last(m,staged))
+	push(m.g.core.native.entries,native.Entry {
+		id:"ai_waypoints",version:1,command:0,config:data.write(cfg),fields:{},valid:(a,b)=>len(b)==0
+	})
+}
+fn _last(m: run.Run, staged: [run.System]) { for system in staged { push(m.systems,system) } }
+fn _match(found: [routes.Routes]) -> setup.Played! {
+	let rules = data.parse(_read("rules.json")?)?
+	let entry = data.member(rules,"nativeModules").items[0]
+	var cfg = data.member(entry,"config")
+	for key in ["learnedModel","livingWorld","onlineLearning","decisionAnalysis"] { cfg = data.without(cfg,key) }
+	pop(data.member(cfg,"actors").items)
+	data.put(entry,"config",cfg)
+	let host = setup.Host { characters:false,begin:(s,m)=>_attach(m,cfg,found) }
+	return setup.begin(setup.Wish {
+		rules:data.write(rules),map_:_read("maps/waypoints.json")?,seed:29,rate:20,ways:-1,host,script:none,delay:0,record:true,role:run.Role.Offline
+	})?
+}
+
+test "three authored waypoint planners drive real game orders and resume after 60 ticks" {
+	let all: [routes.Routes] = []
+	let m = _match(all)?
+	let r = all[0]
+	let fixed: [u64] = [9384316912560638244,13607534968280073445,6003517400731469745,5099424129453482717]
+	let floating: [u64] = [8588449835005412644,4307074810314220626,4185035712423983619,6054355680160764607]
+	let checks = num.FLOAT ? floating : fixed
+	var at = 0
+	for i in 1..601 {
+		assert run.step(m.run)
+		if i!=1&&i!=60&&i!=200&&i!=600 { continue }
+		assert unchecked(u64(run.checksum(m.run)))==checks[at]
+		at++
+		for k in 0..3 {
+			let b = r.bindings[k]
+			let e = pools.in_world(b.actor)
+			let p = r.progress.data[world.row(r.progress,e)]
+			let pos = pools.get(m.g.transform,b.actor).pos
+			if i>=200 {
+				assert num.steps(pos.x)==(num.FLOAT ? 1961806 : 1961874)
+				assert num.steps(pos.z)==(num.FLOAT ? 360120 : 360119)+k*393216
+				assert p.revision==3&&p.retry_at==137
+			}
+			assert p.visited==(i<200 ? 0 : 2)
+			assert p.accepted==(i<200 ? 1 : 2)
+			assert r.memory.data[world.row(r.memory,e)].head[2]==u64(p.accepted)
+			assert r.people.data[world.row(r.people,e)].big[2]==u64(p.accepted)
+		}
+		if i==60 {
+			let expected = run.checksum(m.run)
+			let bytes = run.write(m.run)
+			assert run.step(m.run)
+			assert run.read(m.run,bytes)==""&&run.checksum(m.run)==expected
+		}
+	}
+}
