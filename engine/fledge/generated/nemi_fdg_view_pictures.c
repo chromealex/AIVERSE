@@ -8212,23 +8212,6 @@ static int64_t fl_tramp_1499f454(void *self, int32_t b0, int64_t b1, int64_t b2)
 	return (int64_t)(r);
 }
 __attribute__((visibility("default"))) bool nemi_fdg_volume_lamp_fits(fl_arr_f32 fl_a0) {
-	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len))) {
-		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
-		tn_lib_brief_frame b;
-		b.before = tn_guard;
-		if (!sigsetjmp(b.j, 0)) {
-			tn_guard = &b.j;
-			uint8_t x = f_volume_lamp_fits(&s0);
-			tn_guard = b.before;
-			tn_lib_ok(); // a short call
-			return ((x) != 0);
-		}
-		tn_guard = b.before;
-		tn_lib_stopped();
-		bool none;
-		memset(&none, 0, sizeof none);
-		return none;
-	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -8508,24 +8491,6 @@ __attribute__((visibility("default"))) void nemi_fdg_volume_release_times(void *
 	} else tn_lib_failed(&fr);
 }
 __attribute__((visibility("default"))) bool nemi_fdg_volume_undoes(fl_arr_f32 fl_a0, fl_arr_f32 fl_a1, float fl_a2) {
-	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len) && tn_lib_whole(fl_a1.ptr, fl_a1.len))) {
-		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
-		tn_arr s1 = { (tn_len)fl_a1.len, (tn_len)fl_a1.len, (void *)fl_a1.ptr };
-		tn_lib_brief_frame b;
-		b.before = tn_guard;
-		if (!sigsetjmp(b.j, 0)) {
-			tn_guard = &b.j;
-			uint8_t x = f_volume_undoes(&s0, &s1, (float)(fl_a2));
-			tn_guard = b.before;
-			tn_lib_ok(); // a short call
-			return ((x) != 0);
-		}
-		tn_guard = b.before;
-		tn_lib_stopped();
-		bool none;
-		memset(&none, 0, sizeof none);
-		return none;
-	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {

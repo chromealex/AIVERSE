@@ -12708,11 +12708,9 @@ __attribute__((visibility("default"))) int32_t nemi_fdg_fx_backend(void *fl_a0, 
 	return r;
 }
 __attribute__((visibility("default"))) bool nemi_fdg_fx_backend_is_gpu(int32_t fl_a0) {
-	{
-		tn_lib_ok(); // a short call
-		uint8_t x = f_fx_backend_is_gpu((int32_t)(fl_a0));
-		return ((x) != 0);
-	}
+	tn_lib_ok();
+	uint8_t x = f_fx_backend_is_gpu((int32_t)(fl_a0));
+	return ((x) != 0);
 }
 __attribute__((visibility("default"))) fl_str nemi_fdg_fx_backend_text(int32_t fl_a0) {
 	tn_lib_frame fr;
@@ -12794,11 +12792,9 @@ __attribute__((visibility("default"))) fl_str nemi_fdg_fx_emitter_status(int32_t
 	return r;
 }
 __attribute__((visibility("default"))) int64_t nemi_fdg_fx_emitter_needs(int64_t fl_a0, bool fl_a1, bool fl_a2, bool fl_a3) {
-	{
-		tn_lib_ok(); // a short call
-		int64_t x = f_fx_emitter_needs((int64_t)(fl_a0), (uint8_t)((fl_a1) != 0), (uint8_t)((fl_a2) != 0), (uint8_t)((fl_a3) != 0));
-		return (int64_t)(x);
-	}
+	tn_lib_ok();
+	int64_t x = f_fx_emitter_needs((int64_t)(fl_a0), (uint8_t)((fl_a1) != 0), (uint8_t)((fl_a2) != 0), (uint8_t)((fl_a3) != 0));
+	return (int64_t)(x);
 }
 __attribute__((visibility("default"))) fl_fn_EmitterDo_ptr_long_long_ptr__long nemi_fdg_fx_emitter(void *fl_a0, void *fl_a1, void *fl_a2, void *fl_a3, void *fl_a4, int32_t fl_a5, int32_t fl_a6, int32_t fl_a7, fl_arr_long fl_a8, fl_arr_f32 fl_a9, fl_arr_f32 fl_a10, fl_arr_long fl_a11) {
 	tn_lib_frame fr;

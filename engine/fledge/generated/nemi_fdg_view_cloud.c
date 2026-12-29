@@ -12088,11 +12088,9 @@ __attribute__((visibility("default"))) fl_str nemi_fdg_cloud_text(int32_t fl_a0)
 	return r;
 }
 __attribute__((visibility("default"))) int64_t nemi_fdg_cloud_room(int64_t fl_a0, int64_t fl_a1, int64_t fl_a2) {
-	{
-		tn_lib_ok(); // a short call
-		int64_t x = f_cloud_room((int64_t)(fl_a0), (int64_t)(fl_a1), (int64_t)(fl_a2));
-		return (int64_t)(x);
-	}
+	tn_lib_ok();
+	int64_t x = f_cloud_room((int64_t)(fl_a0), (int64_t)(fl_a1), (int64_t)(fl_a2));
+	return (int64_t)(x);
 }
 __attribute__((visibility("default"))) fl_fn_CloudDo_ptr_long_long_ptr__long nemi_fdg_graph_cloud(void *fl_a0, fl_arr_long fl_a1, fl_arr_f32 fl_a2, fl_str fl_a3, fl_str fl_a4, fl_str fl_a5, void *fl_a6) {
 	tn_lib_frame fr;
@@ -12119,24 +12117,6 @@ __attribute__((visibility("default"))) fl_fn_CloudDo_ptr_long_long_ptr__long nem
 	return r;
 }
 __attribute__((visibility("default"))) void nemi_fdg_cloud_weave(fl_arr_f32 fl_a0, fl_arr_f32 fl_a1, fl_arr_f32 fl_a2, fl_arr_f32 fl_a3) {
-	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len) && tn_lib_whole(fl_a1.ptr, fl_a1.len) && tn_lib_whole(fl_a2.ptr, fl_a2.len) && tn_lib_whole(fl_a3.ptr, fl_a3.len))) {
-		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
-		tn_arr s1 = { (tn_len)fl_a1.len, (tn_len)fl_a1.len, (void *)fl_a1.ptr };
-		tn_arr s2 = { (tn_len)fl_a2.len, (tn_len)fl_a2.len, (void *)fl_a2.ptr };
-		tn_arr s3 = { (tn_len)fl_a3.len, (tn_len)fl_a3.len, (void *)fl_a3.ptr };
-		tn_lib_brief_frame b;
-		b.before = tn_guard;
-		if (!sigsetjmp(b.j, 0)) {
-			tn_guard = &b.j;
-			f_cloud_weave(&s0, &s1, &s2, &s3);
-			tn_guard = b.before;
-			tn_lib_ok(); // a short call
-			return;
-		}
-		tn_guard = b.before;
-		tn_lib_stopped();
-		return;
-	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
