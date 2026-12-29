@@ -68,6 +68,7 @@ const EFFECT = 10
 const CONDITION = 11
 const MODULE = 12 // a command of a native module
 const FILTER = 13
+const SIGHT = 14 // of a character that the systems of the host move
 
 fn new_engine(hooks, standard: int, user: bool, host: fn(int, ptr, long) -> long) -> ScriptEngine = ScriptEngine { hooks: hooks, standard: standard, user: user, host: host }
 
