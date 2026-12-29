@@ -1,0 +1,9 @@
+struct Flow { log: [f32] }
+struct Ctl { code: int }
+fn control(d, code, index: int) -> Ctl = Ctl { code: d*100+code }
+fn move(f: Flow, c: Ctl, by: f32) {
+	push(f.log, 11.0)
+	push(f.log, f32(c.code))
+	push(f.log, by)
+}
+fn input() -> Flow = Flow { log: [] }

@@ -1,0 +1,1 @@
+cd @WORK@/fo; S=@REPO@; cp try_uifont.fdg $S/engine/fledge/try_uifont.fdg; @FLEDGE@ build --release --lib static $S/engine/fledge/try_uifont.fdg -o try.a 2>&1 | grep -o '"code":"FDG0.*' | cut -c1-900; rm $S/engine/fledge/try_uifont.fdg; ld -r --whole-archive try.a -o try.o
