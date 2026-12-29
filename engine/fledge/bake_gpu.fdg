@@ -1,0 +1,190 @@
+// The texels of a bake on the GPU (bake.fdg does all else): the same paths and random numbers as in light_bake.fdg, by the kernel
+// engine/compute/shaders/light_baker. It makes frames of its own and waits for them, so the device has to belong to the thread that bakes.
+//
+// GPU-TWIN: exempt. What comes out is a picture, not a state of a game, and is checked against the threads with a tolerance.
+use bake
+use box_gpu
+use encoding
+use float_tree
+use gpu
+use light_bake as light
+use mesh_field
+use vectors
+
+const BUFFERS = 7
+const _PATHS = 2097152 // for one frame, so that each is short
+const _MOST = 4194239 // threads in one go: kMaxGpuQueryEntries
+
+fn supported(g: gpu.Gpu) -> bool = box_gpu.supported(g, BUFFERS, false)
+
+fn _word(to: [u32], x: f32) { push(to, long(encoding.f32_bits(f64(x)))) }
+
+fn _four(to: [u32], v: vectors.Vec, w: f32) {
+	_word(to, v.x)
+	_word(to, v.y)
+	_word(to, v.z)
+	_word(to, w)
+}
+
+fn _wholes(to: [u32], a, b, c, d: long) {
+	for x in [a, b, c, d] { push(to, x) }
+}
+
+// Nodes, triangles, materials, lamps, pictures.
+struct Rows {
+	nodes, tris, matters, lamps, texels: [u32]
+	count: int
+}
+
+fn _least(a, b: vectors.Vec) -> vectors.Vec = vectors.vec(min(a.x, b.x), min(a.y, b.y), min(a.z, b.z))
+
+fn _most(a, b: vectors.Vec) -> vectors.Vec = vectors.vec(max(a.x, b.x), max(a.y, b.y), max(a.z, b.z))
+
+fn rows(l: bake.Lit) -> Rows {
+	let low = map(l.tris, t => _least(_least(t.v0, t.v0+t.e1), t.v0+t.e2))
+	let high = map(l.tris, t => _most(_most(t.v0, t.v0+t.e1), t.v0+t.e2))
+	let t = float_tree.tree(low, high, 4)??float_tree.Tree { nodes: [], order: [] }
+	let o = Rows { nodes: [], tris: [], matters: [], lamps: [], texels: l.texels, count: len(t.nodes) }
+	for n in mesh_field.nodes(t) {
+		_four(o.nodes, n.low, n.low_w)
+		_four(o.nodes, n.high, n.high_w)
+		_wholes(o.nodes, n.first, n.count, long(n.left)&0xffffffff, long(n.right)&0xffffffff)
+	}
+	for i in t.order {
+		let x = l.tris[i]
+		for v in [x.v0, x.e1, x.e2, x.n0, x.n1, x.n2, x.face] { _four(o.tris, v, 0.0) }
+		_four(o.tris, vectors.vec(x.t0.u, x.t0.v, x.t1.u), x.t1.v)
+		_four(o.tris, vectors.vec(x.t2.u, x.t2.v, 0.0), 0.0)
+		_wholes(o.tris, x.c0, x.c1, x.c2, x.matter)
+	}
+	for m in l.matters {
+		_four(o.matters, m.albedo, m.cutoff)
+		_four(o.matters, m.emissive, 0.0)
+		_wholes(o.matters, m.texels, m.width, m.height, m.flags)
+	}
+	for x in l.lamps {
+		_four(o.lamps, x.pos, x.radius)
+		_four(o.lamps, x.color, x.baked_only!=0 ? 1.0 : 0.0)
+		_four(o.lamps, x.dir, x.outer)
+		_four(o.lamps, vectors.vec(x.inner, 0.0, 0.0), 0.0)
+	}
+	return o
+}
+
+fn _numbers(w: light.BakeWork, lamps, nodes: int) -> [u32] {
+	let o: [u32] = []
+	_wholes(o, 0, 0, lamps, w.flags)
+	_wholes(o, w.samples, w.bounces, w.sun_rays, nodes)
+	_four(o, w.sun, w.sun_cos)
+	_four(o, w.sun_color, w.small)
+	_four(o, w.sky, w.sky_strength)
+	_four(o, w.ground, w.texel)
+	_four(o, vectors.vec(w.strength, w.ao_distance, w.ao_strength), 0.0)
+	return o
+}
+
+struct _Kept {
+	buffers: [int]
+	nodes: int
+}
+
+fn _drop(g: gpu.Gpu, k: _Kept) {
+	for b in k.buffers {
+		if b!=0 { gpu.destroy_buffer(g, b) }
+	}
+	k.buffers = []
+}
+
+// At least 64 bytes: a kernel cannot have an empty buffer.
+fn _buffer(g: gpu.Gpu, data: [u32]) -> int {
+	let all = data[..]
+	while len(all)<16 { push(all, 0) }
+	return gpu.create_words(g, gpu.STORAGE, all, 0, "light bake")
+}
+
+fn _send(g: gpu.Gpu, l: bake.Lit, k: _Kept) -> ! {
+	_drop(g, k)
+	let r = rows(l)
+	k.nodes = r.count
+	k.buffers = [_buffer(g, r.nodes), _buffer(g, r.tris), _buffer(g, r.matters), _buffer(g, r.lamps), _buffer(g, r.texels)]
+	for b in k.buffers {
+		if b==0 {
+			let why = gpu.last_error(g)
+			_drop(g, k)
+			fail("GPU bake: scene upload failed: "+why)
+		}
+	}
+}
+
+fn _parts(g: gpu.Gpu, kernel: int, w: light.BakeWork, k: _Kept, buffers: [int], lamps, count: int) -> [f32]! {
+	let numbers = _numbers(w, lamps, k.nodes)
+	let paths = max(long(w.samples)*long(w.bounces+1)+long(w.sun_rays), 1)
+	let step = int(min(max(long(_PATHS)/paths, 64), long(_MOST)))
+	let out: [f32] = []
+	var first = 0
+	while first<count {
+		let n = min(step, count-first)
+		numbers[0] = n
+		numbers[1] = first
+		gpu.begin_frame(g, 8, 8)
+		let went = gpu.run(g, kernel, buffers, numbers, n, 1)
+		let why = went ? "" : gpu.last_error(g)
+		gpu.end_frame(g)
+		if !went { fail("GPU bake: encode: "+why) }
+		if !gpu.wait_submitted(g)||!gpu.healthy(g) { fail("GPU bake: GPU failure: "+gpu.last_error(g)) }
+		let part: [f32] = array(12*n, 0.0) // each run writes from the start of the buffer on
+		if !gpu.now_floats(g, buffers[6], part) { fail("GPU bake: read back") }
+		for x in part { push(out, x) }
+		first += n
+	}
+	return out
+}
+
+// One page.
+fn _page(g: gpu.Gpu, kernel: int, k: _Kept, l: bake.Lit, page: int, texels: [light.BakeTexel]) -> [light.BakeLit]! {
+	let lit = array(len(texels), light.BakeLit { indirect: vectors.up(0.0), direct: vectors.up(0.0), way: vectors.up(0.0), sun: 1.0, valid: 0 })
+	if page==0 { _send(g, l, k)? }
+	let rows: [u32] = []
+	let where: [int] = []
+	for i in 0..len(texels) {
+		let t = texels[i]
+		if t.region<0 { continue }
+		let key = light.texel_key(l.work, page, i)
+		_four(rows, t.pos, 0.0)
+		_four(rows, t.normal, 0.0)
+		_four(rows, t.face, 0.0)
+		_wholes(rows, long(key&0xffffffff), long(key>>32), 1, 0)
+		push(where, i)
+	}
+	if len(where)==0 { return lit }
+	let given = _buffer(g, rows)
+	let made = gpu.create_buffer(g, gpu.STORAGE, 48*max(long(len(where)), 2), 0, "light bake")
+	var out: [f32] = []
+	var wrong = given==0||made==0 ? "GPU bake: texel buffers: "+gpu.last_error(g) : ""
+	if wrong=="" {
+		if let x = _parts(g, kernel, l.work, k, [k.buffers[0], k.buffers[1], k.buffers[2], k.buffers[3], k.buffers[4], given, made], len(l.lamps), len(where)) {
+			out = x
+		} else e { wrong = e }
+	}
+	for b in [given, made] {
+		if b!=0 { gpu.destroy_buffer(g, b) }
+	}
+	if wrong!="" { fail(wrong) }
+	for i in 0..len(where) {
+		let at = 12*i
+		if out[at+3]==0.0 { continue } // inside of something
+		lit[where[i]] = light.BakeLit {
+			indirect: vectors.vec(out[at], out[at+1], out[at+2]), direct: vectors.vec(out[at+4], out[at+5], out[at+6]),
+			way: vectors.vec(out[at+8], out[at+9], out[at+10]), sun: out[at+7], valid: 1
+		}
+	}
+	return lit
+}
+
+// bake.bake with the texels on the GPU. `kernel`: gpu.create_kernel of light_baker.
+fn bake_on(g: gpu.Gpu, kernel: int, s: bake.BakeScene, settings: [f64], progress: fn(str, f32) -> bool) -> bake.Baked! {
+	let k = _Kept { buffers: [], nodes: 0 }
+	let done = bake.bake(s, settings, progress, (l, page, width, texels) => _page(g, kernel, k, l, page, texels))
+	_drop(g, k)
+	return done
+}

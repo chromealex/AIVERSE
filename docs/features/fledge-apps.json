@@ -124,6 +124,8 @@
     "apps/editor/fledge/proxy_ops.fdg",
     "apps/editor/fledge/terraweave_ops.fdg",
     "apps/editor/fledge/animation_ops.fdg",
+    "apps/editor/fledge/map_doc.fdg",
+    "apps/editor/fledge/map_edits.fdg",
     "apps/editor/fledge/play_commands.fdg",
     "apps/editor/fledge/plugin_files.fdg",
     "apps/editor/fledge/texture_graph_ops.fdg",

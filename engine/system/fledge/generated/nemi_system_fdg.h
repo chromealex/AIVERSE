@@ -364,7 +364,11 @@ int64_t nemi_system_fdg_arcore_add(fl_arr_long row, fl_arr_long planes, int64_t 
 void nemi_system_fdg_arcore_drop(fl_arr_long row, int64_t anchor);
 void nemi_system_fdg_arcore_picture(fl_arr_long row, fl_arr_f32 six, fl_fn_ptr_ptr_ptr_int_int_int_int_int__void take);
 void nemi_system_fdg_arcore_depth(fl_arr_long row, fl_arr_f32 six, fl_fn_ptr_int_int_int__void take);
-int32_t nemi_system_fdg_java_http(int64_t vm, fl_str address, fl_str method, fl_arr_str headers, void *body, int32_t size, int32_t connect, int32_t read, bool follow, bool alone, fl_fn_int__bool began, fl_fn_str_str__void header, fl_fn_ptr_int__bool took);
+int32_t nemi_system_fdg_java_http(int64_t vm, fl_str address, fl_str method, fl_arr_str headers, void *body, int32_t size, int32_t connect, int32_t read, bool follow, bool alone, fl_fn_int__bool began, fl_fn_str_str__void header, fl_fn_ptr_int__bool took, fl_fn_str__void why);
+int32_t nemi_system_fdg_windows_http(fl_str address, fl_str method, fl_arr_str headers, void *body, int32_t size, int32_t connect, int32_t read, bool follow, bool alone, fl_fn_int__bool began, fl_fn_str_str__void header, fl_fn_ptr_int__bool took, fl_fn_str__void why);
+int64_t nemi_system_fdg_curl_open(void);
+int32_t nemi_system_fdg_curl_http(int64_t curl, fl_str address, fl_str method, fl_arr_str headers, void *body, int32_t size, int32_t connect, int32_t read, bool follow, bool alone, void *line, void *part, void *of, fl_fn_str__void why);
+void nemi_system_fdg_http_headers(fl_str block, fl_fn_str_str__void take);
 
 #ifdef __cplusplus
 }

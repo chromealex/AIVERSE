@@ -1,0 +1,202 @@
+// The second places of a model that is in Fledge as a whole (model_draft.fdg): those of its file .lmuv (lightmap_uv.fdg), and new ones, cut and laid flat
+// by the package unwrap, where it has none. The game and the baker read the same file, so both see the same corners.
+use encoding
+use lightmap_uv as places
+use math
+use model_draft
+use unwrap
+
+// Of a path; "" for a shape with a name that no file can have.
+fn file_of(path: str) -> str {
+	if !starts_with(path, "shape:") { return path+".lmuv" }
+	let name = path[6..]
+	for c in name {
+		if !(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='-') { return "" }
+	}
+	return name=="" ? "" : "content/lightmap-uv/"+name+".lmuv"
+}
+
+fn _bends(m: model_draft.Mesh, part: int) -> bool = part<len(m.joints)&&len(m.joints[part])>0
+
+fn bends(m: model_draft.Mesh) -> bool {
+	for p in 0..len(m.parts) {
+		if _bends(m, p) { return true }
+	}
+	return false
+}
+
+// The parts as lightmap_uv.fdg has them, with the vertices that each one uses.
+fn parts(d: model_draft.Draft) -> [int] {
+	let out: [int] = []
+	for m in 0..len(d.meshes) {
+		for p in 0..len(d.meshes[m].parts) {
+			let x = d.meshes[m].parts[p]
+			for n in [m, x.first_vertex, x.vertices, x.first_index, x.indices, _bends(d.meshes[m], p) ? 1 : 0] { push(out, n) }
+		}
+	}
+	places.find_vertices(out, d.indices, len(d.vertices))
+	return out
+}
+
+fn _bits(x: f32) -> long = long(encoding.f32_bits(f64(x)))
+
+fn _number(x: long) -> f32 = f32(encoding.f32_from_bits(u64(x)))
+
+fn words(d: model_draft.Draft) -> [u32] {
+	let out: [u32] = array(len(d.vertices)*places.VERTEX, 0)
+	var at = 0
+	for v in d.vertices {
+		for x in [v.x, v.y, v.z, v.nx, v.ny, v.nz, v.u, v.v, v.tx, v.ty, v.tz, v.tw] {
+			out[at] = _bits(x)
+			at++
+		}
+		for x in [v.colour, v.joints, v.weights] {
+			out[at] = long(x)&0xffffffff
+			at++
+		}
+	}
+	return out
+}
+
+fn _vertices(w: [u32]) -> [model_draft.DraftVertex] {
+	let out = array(len(w)/places.VERTEX, model_draft.vertex(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, 0.0)))
+	for i in 0..len(out) {
+		let at = i*places.VERTEX
+		out[i] = model_draft.DraftVertex {
+			x: _number(w[at]), y: _number(w[at+1]), z: _number(w[at+2]), nx: _number(w[at+3]), ny: _number(w[at+4]), nz: _number(w[at+5]),
+			u: _number(w[at+6]), v: _number(w[at+7]), tx: _number(w[at+8]), ty: _number(w[at+9]), tz: _number(w[at+10]), tw: _number(w[at+11]),
+			colour: unchecked(int(w[at+12])), joints: unchecked(int(w[at+13])), weights: unchecked(int(w[at+14]))
+		}
+	}
+	return out
+}
+
+// Whether every part of the mesh has them.
+fn has_places(d: model_draft.Draft, mesh: int) -> bool {
+	if mesh<0||mesh>=len(d.meshes)||len(d.meshes[mesh].parts)==0 { return false }
+	return all(d.meshes[mesh].parts, p => p.baked||p.indices==0)
+}
+
+fn place(v: model_draft.DraftVertex) -> vec2 = vec2(f32(v.joints&65535)/f32(65535.0), f32(v.joints>>16&65535)/f32(65535.0))
+
+fn _apply(d: model_draft.Draft, rows: [int], file: [u32]) {
+	let s = places.sizes(file, rows, len(d.meshes))
+	let vertices: [u32] = array(s.vertices*places.VERTEX, 0)
+	let order = array(s.indices, 0)
+	places.rebuild(file, rows, len(d.meshes), words(d), d.indices, vertices, order)
+	var at = 0
+	for m in d.meshes {
+		for p in 0..len(m.parts) {
+			var x = m.parts[p]
+			x.first_vertex = rows[at+1]
+			x.vertices = rows[at+2]
+			x.first_index = rows[at+3]
+			x.indices = rows[at+4]
+			if rows[at+5]==2 {
+				x.baked = true
+				if p<len(m.bends) { m.bends[p] = model_draft.Bends { count: 0, moves: [] } }
+			}
+			m.parts[p] = x
+			at += places.PART
+		}
+	}
+	d.vertices = _vertices(vertices)
+	d.indices = order
+}
+
+// Takes a file. "" or why it does not fit; then nothing has changed.
+fn apply(d: model_draft.Draft, bytes: [u8]) -> str {
+	let file: [u32] = array(len(bytes)/4, 0)
+	for i in 0..len(file) { file[i] = long(bytes[4*i])|long(bytes[4*i+1])<<8|long(bytes[4*i+2])<<16|long(bytes[4*i+3])<<24 }
+	if len(file)<places.HEAD { return "not a lightmap UV file" }
+	let rows = parts(d)
+	let wrong = places.trouble(file, rows, len(d.meshes), places.shape_hash(rows, words(d), d.indices))
+	if wrong=="" { _apply(d, rows, file) }
+	return wrong
+}
+
+struct Unwrapped {
+	count: int // meshes that got places
+	file: [u8]
+}
+
+fn _area(d: model_draft.Draft, from, count: int) -> f64 {
+	var sum = 0.0
+	for t in 0..count/3 {
+		let a = model_draft.place(d.vertices[d.indices[from+3*t]])
+		let b = model_draft.place(d.vertices[d.indices[from+3*t+1]])
+		let c = model_draft.place(d.vertices[d.indices[from+3*t+2]])
+		let up = cross(b-a, c-a)
+		sum += 0.5*f64(math.sqrt(up.x*up.x+up.y*up.y+up.z*up.z))
+	}
+	return sum
+}
+
+fn _short(x: f32) -> long = long(min(max(x, f32(0.0)), f32(1.0))*f32(65535.0)+f32(0.5))
+
+// Gives places to all meshes that have none and do not bend (those are lit by probes): one sheet for each mesh, as large as `density` texels for one unit
+// make it, so that `gap` means texels of the bake. `path` is for messages.
+fn unwrap_all(d: model_draft.Draft, path: str, density: f32, gap: int) -> Unwrapped! {
+	if len(d.vertices)==0 { return Unwrapped { count: 0, file: [] } }
+	let rows = parts(d)
+	let hash = places.shape_hash(rows, words(d), d.indices)
+	let file: [u32] = [places.MAGIC, 1, hash&0xffffffff, hash>>32&0xffffffff, 0]
+	var row = 0
+	for m in 0..len(d.meshes) {
+		let mesh = d.meshes[m]
+		let first_row = row
+		row += len(mesh.parts)*places.PART
+		if len(mesh.parts)==0||has_places(d, m)||bends(mesh) { continue }
+		let given: [unwrap.Mesh] = []
+		var area = 0.0
+		for p in 0..len(mesh.parts) {
+			let at = first_row+p*places.PART
+			let first = rows[at+1]
+			let count = rows[at+2]
+			let from = rows[at+3]
+			if count==0||rows[at+4]==0 { fail(path+": mesh '"+mesh.name+"': empty primitive") }
+			area += _area(d, from, rows[at+4])
+			let one = unwrap.Mesh { points: [], normals: [], corners: map(d.indices[from..from+rows[at+4]], i => i-first) }
+			for v in d.vertices[first..first+count] {
+				push(one.points, unwrap.Vec { x: v.x, y: v.y, z: v.z })
+				push(one.normals, unwrap.Vec { x: v.nx, y: v.ny, z: v.nz })
+			}
+			push(given, one)
+		}
+		if area<=0.0 { continue }
+		let o = unwrap.plain()
+		o.scale = max(f32(0.05), density)
+		o.gap = min(max(gap, 1), 8)
+		o.rounds = 2
+		if let flat = unwrap.unfold(given, o) {
+			let side = f32(max(flat.width, flat.height))
+			if side<=0.0 { continue }
+			file[4] = file[4]+1
+			push(file, m)
+			push(file, len(mesh.parts))
+			for part in flat.parts {
+				push(file, len(part.points))
+				push(file, len(part.corners))
+				for v in part.points {
+					push(file, v.from)
+					push(file, _short(v.x/side)|_short(v.y/side)<<16)
+				}
+				for i in part.corners { push(file, i) }
+			}
+		} else e { fail(path+": mesh '"+mesh.name+"': "+e) }
+	}
+	if file[4]==0 { return Unwrapped { count: 0, file: [] } }
+	_apply(d, rows, file)
+	let bytes: [u8] = array(4*len(file), 0)
+	for i in 0..len(file) {
+		for k in 0..4 { bytes[4*i+k] = int(long(file[i])>>8*k&255) }
+	}
+	return Unwrapped { count: int(file[4]), file: bytes }
+}
+
+// Where a face of a cube lies in the 3 by 2 faces of a planet: its size, then its shift. The faces keep apart also where their pieces share a border.
+fn planet_face(face: int) -> vec4 {
+	let gap: f32 = 0.04
+	let size = f32(1.0)-f32(2.0)*gap
+	return vec4(size, size, f32(2*(face%3)+1)*gap/f32(3.0), f32(2*(face/3)+1)*gap/f32(2.0))
+}
