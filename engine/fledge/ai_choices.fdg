@@ -1,0 +1,84 @@
+// What someone that a machine plays chooses (engine/mechanics/AiSocialPolicy.h): what to do with someone else after what it knows and how far it
+// trusts, and which offer several parties can take.
+
+// Something that it can do: id and the topics that it must know, 64 bits each; as numbers of 32 bits how far the other is trusted, how far it must be,
+// how much it wants this and 1 (a byte) for something that is allowed now.
+const O_TRUST = 4
+const O_LEAST = 5
+const O_WANTS = 6
+const O_ALLOWED = 7
+const OPTION = 8
+
+fn _millions(v: long) -> bool = v>=-1000000&&v<=1000000
+
+// The places of the rows in the order of their ids, which are each `step` numbers apart, or nothing if one is there twice or is 0.
+fn _order(ids: [u64], step: int) -> [int] {
+	let many = len(ids)/step
+	let out = array(many, 0)
+	var rising = true
+	for i in 0..many {
+		out[i] = i
+		if ids[step*i]<=(i>0 ? ids[step*i-step] : 0) { rising = false }
+	}
+	if rising { return out }
+	sort_by(out, i => ids[step*i])
+	for i in 0..many { if ids[step*out[i]]<=(i>0 ? ids[step*out[i-1]] : 0) { return [] } }
+	return out
+}
+
+// The place of the one that it wants most, the lowest id of several; -1 for none, -2 if something is not sound.
+fn act(knows: u64, words: [u64], numbers: [int], budget: long) -> int {
+	let many = len(words)/4
+	if budget<=0||budget>4096||long(many)>budget { return -2 }
+	let order = _order(words, 4)
+	if len(order)!=many { return -2 }
+	var best = -1
+	for i in order {
+		let a = OPTION*i
+		let trust = numbers[a+O_TRUST]
+		let least = numbers[a+O_LEAST]
+		if trust<0||trust>1000||least<0||least>1000||!_millions(long(numbers[a+O_WANTS])) { return -2 }
+		if numbers[a+O_ALLOWED]&255==0||trust<least||knows&words[4*i+1]!=words[4*i+1] { continue }
+		if best<0||numbers[a+O_WANTS]>numbers[OPTION*best+O_WANTS] { best = i }
+	}
+	return best
+}
+
+// The offer that leaves most to the party that gains least, then most to all, then the lowest id: its place, the least gain and all of it; -1 for none,
+// -2 if something is not sound. `ids` and `least`: parties with what each must get at least, `worth`: those of the offers, one offer behind the other,
+// both 64 bits for the id and then 32 bits for the number.
+fn agree(ids: [u64], least: [int], offers, who: [u64], worth: [int], budget: long, out: [long]) {
+	let many = len(ids)/2
+	out[0] = -2
+	out[1] = 0
+	out[2] = 0
+	if many<2||many>32||budget<=0||budget>65536||len(offers)>1024||long(len(offers))>budget/many||len(who)!=2*many*len(offers) { return }
+	let parties = _order(ids, 2)
+	let order = _order(offers, 1)
+	if len(parties)!=many||len(order)!=len(offers) { return }
+	for p in parties { if !_millions(long(least[4*p+2])) { return } }
+	var best = -1
+	for i in order {
+		let first = many*i
+		var gain: long = 2000001
+		var sum: long = 0
+		for p in parties {
+			var k = first
+			while k<first+many&&who[2*k]!=ids[2*p] { k += 1 }
+			if k==first+many||!_millions(long(worth[4*k+2])) { return }
+			let more = long(worth[4*k+2])-long(least[4*p+2])
+			gain = min(gain, more)
+			sum += more
+		}
+		if gain>=0&&(best<0||gain>out[1]||gain==out[1]&&sum>out[2]) {
+			best = i
+			out[1] = gain
+			out[2] = sum
+		}
+	}
+	if best<0 {
+		out[1] = 0
+		out[2] = 0
+	}
+	out[0] = best
+}

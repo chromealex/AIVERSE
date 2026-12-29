@@ -5,6 +5,9 @@
 // Damage comes from the owner (collision impulses, weapons) as id-ordered VehicleDamageInput; critical zones
 // disable the vehicle at zero. vehiclePerformance(def, state) feeds stepVehicle.
 #include "engine/mechanics/VehicleControllers.h"
+#include "engine/fledge/Perks.h"
+#include "engine/fledge/VehicleCare.h"
+#include <cstddef>
 #include <map>
 namespace nemi::lib::mechanics {
 inline constexpr std::size_t kVehicleMaxZones=32,kVehicleMaxPenalties=8,kVehicleMaxDamageInputs=1024;
@@ -18,15 +21,25 @@ struct VehicleDamageState{std::map<int64_t,VehicleZoneState> zones;int64_t lastI
 // amount > 0 damages (scaled by the zone armor), amount < 0 repairs. zone 0: locate by localPoint (vehicleZoneAt).
 struct VehicleDamageInput{int64_t id=0,zone=0;Vec3 localPoint{};int64_t amount=0;};
 
+// Fledge reads these in place.
+static_assert(sizeof(VehicleZoneDef)%8==0&&offsetof(VehicleZoneDef,center)==8&&offsetof(VehicleZoneDef,health)==56&&offsetof(VehicleZoneDef,armor)==64&&offsetof(VehicleZoneDef,critical)==72);
+static_assert(sizeof(VehicleDamageInput)==48&&offsetof(VehicleDamageInput,amount)==40);
+namespace vehicleDetail {
+struct Zones {
+    const VehicleDamageDef& d;std::vector<int64_t>& loses;fledge::Room<Real,kVehicleMaxZones*(kVehicleMaxPenalties+1)> left;bool fits=true;
+    Zones(fledge::PerkRoom& room,const VehicleDamageDef& def):d(def),loses(room.row()){
+        for(std::size_t i=0;i<d.zones.size();++i)for(const auto& p:d.zones[i].penalties){
+            if(loses.size()/2==kVehicleMaxZones*(kVehicleMaxPenalties+1)){fits=false;return;}
+            left[loses.size()/2]=p.atZero;fledge::put(loses,i,p.stat);
+        }
+    }
+    operator fledge::HarmZones<Real>()const{return {fledge::listOf(d.zones),loses,left.first(loses.size()/2)};}
+};
+inline std::array<Real,4> placeOf(const VehicleState& s){return {s.position.x,s.position.y,s.position.z,s.yaw};}
+}
 inline bool valid(const VehicleDamageDef& d){
     if(d.zones.size()>kVehicleMaxZones)return false;
-    for(std::size_t i=0;i<d.zones.size();++i){
-        const auto& z=d.zones[i];if(z.id<=0||(i&&z.id<=d.zones[i-1].id)||z.health<=0||z.health>kVehicleMaxHealth||!vehicleDetail::vehicleBounded(z.center,kVehicleMaxExtent)
-            ||!vehicleDetail::vehiclePositive(z.half.x,kVehicleMaxExtent)||!vehicleDetail::vehiclePositive(z.half.y,kVehicleMaxExtent)||!vehicleDetail::vehiclePositive(z.half.z,kVehicleMaxExtent)
-            ||!vehicleDetail::vehicleNonneg(z.armor,Real::fromInt(100))||z.penalties.size()>kVehicleMaxPenalties)return false;
-        for(const auto& p:z.penalties)if(uint8_t(p.stat)>uint8_t(VehicleStat::Lift)||!vehicleDetail::vehicleNonneg(p.atZero,1_fx))return false;
-    }
-    return true;
+    fledge::PerkRoom room;const vehicleDetail::Zones zones(room,d);return zones.fits&&fledge::soundHarm<Real>(zones);
 }
 inline bool valid(const VehicleDamageState& s){
     if(s.zones.size()>kVehicleMaxZones||s.lastInput<0)return false;
@@ -38,57 +51,33 @@ inline bool vehicleDamageMatches(const VehicleDamageDef& d,const VehicleDamageSt
 }
 // World point -> vehicle-local point (yaw only; pitch/roll are presentation for ground vehicles).
 inline Vec3 vehicleLocalPoint(const VehicleState& s,Vec3 world){
-    auto d=world-s.position;auto f=vehicleDetail::forward(s.yaw);auto r=vehicleDetail::rightOf(f);Vec2 h{d.x,d.z};return {h.dot(r),d.y,h.dot(f)};
+    Vec3 out;fledge::toVehicle<Real>(vehicleDetail::placeOf(s),fledge::inPlace<const Real,3>(world.x),fledge::inPlace<Real,3>(out.x));return out;
 }
 inline Vec3 vehicleWorldPoint(const VehicleState& s,Vec3 local){
-    auto f=vehicleDetail::forward(s.yaw);auto r=vehicleDetail::rightOf(f);auto h=r*local.x+f*local.z;return {s.position.x+h.x,s.position.y+local.y,s.position.z+h.y};
+    Vec3 out;fledge::fromVehicle<Real>(vehicleDetail::placeOf(s),fledge::inPlace<const Real,3>(local.x),fledge::inPlace<Real,3>(out.x));return out;
 }
 // Zone containing the point (smallest id), else the zone whose box is nearest (distance, id); 0 without zones.
 inline int64_t vehicleZoneAt(const VehicleDamageDef& d,Vec3 local){
-    int64_t best=0;Real bestDistance{};
-    for(const auto& z:d.zones){
-        auto axis=[](Real p,Real c,Real h){auto o=fxAbs(p-c)-h;return o>Real{}?o:Real{};};
-        Vec3 o{axis(local.x,z.center.x,z.half.x),axis(local.y,z.center.y,z.half.y),axis(local.z,z.center.z,z.half.z)};
-        auto dist=o.lengthSq();if(!best||dist<bestDistance){best=z.id;bestDistance=dist;}
-    }
-    return best;
+    const auto i=fledge::harmZone<Real>(fledge::listOf(d.zones),fledge::inPlace<const Real,3>(local.x));return i<0?0:d.zones[std::size_t(i)].id;
 }
 inline VehiclePerformance vehiclePerformance(const VehicleDamageDef& d,const VehicleDamageState& s){
-    VehiclePerformance p;if(s.disabled){p.engine={};}
-    for(const auto& z:d.zones){
-        auto it=s.zones.find(z.id);if(it==s.zones.end())continue;auto fraction=Real::fromRatio(it->second.health,z.health);
-        for(const auto& pen:z.penalties){
-            auto scale=pen.atZero+(1_fx-pen.atZero)*fraction;
-            switch(pen.stat){case VehicleStat::Engine:p.engine=p.engine*scale;break;case VehicleStat::Grip:p.grip=p.grip*scale;break;case VehicleStat::Steering:p.steering=p.steering*scale;break;
-                case VehicleStat::Brakes:p.brakes=p.brakes*scale;break;case VehicleStat::Lift:p.lift=p.lift*scale;break;}
-        }
-    }
-    return p;
+    fledge::PerkRoom room;const vehicleDetail::Zones zones(room,d);auto& health=room.row();
+    for(const auto& z:d.zones){auto it=s.zones.find(z.id);health.push_back(it==s.zones.end()?-1:it->second.health);}
+    VehiclePerformance p;fledge::harmLeft<Real>(zones,health,s.disabled,fledge::inPlace<Real,5>(p.engine));return p;
 }
 // Applies inputs in ascending id order (ids must exceed every earlier accepted id: DamageIgnored otherwise).
 // Events: ZoneDamaged/ZoneRepaired (value = new health), ZoneDestroyed, Disabled (critical zone at 0), Repaired.
 inline std::optional<std::vector<VehicleEvent>> stepVehicleDamage(const VehicleDamageDef& d,VehicleDamageState& s,uint32_t tick,std::span<const VehicleDamageInput> inputs){
-    if(!valid(d)||!valid(s)||!vehicleDamageMatches(d,s)||inputs.size()>kVehicleMaxDamageInputs||!vehicleDetail::tickOk(s.initialized,s.lastTick,tick))return {};
-    std::vector<const VehicleDamageInput*> order;
-    for(const auto& in:inputs){if(in.id<=0||in.zone<0||!vehicleDetail::vehicleBounded(in.localPoint,kVehicleCoordLimit)||in.amount< -kVehicleMaxHealth||in.amount>kVehicleMaxHealth)return {};order.push_back(&in);}
-    std::sort(order.begin(),order.end(),[](auto a,auto b){return a->id<b->id;});
-    for(std::size_t i=1;i<order.size();++i)if(order[i]->id==order[i-1]->id)return {};
-    auto next=s;std::vector<VehicleEvent> events;using K=VehicleEventKind;
-    for(auto in:order){
-        auto zone=in->zone?in->zone:vehicleZoneAt(d,in->localPoint);auto it=next.zones.find(zone);
-        if(in->id<=next.lastInput||it==next.zones.end()){events.push_back({K::DamageIgnored,zone,0,in->id});continue;}
-        next.lastInput=in->id;const auto& def=*std::find_if(d.zones.begin(),d.zones.end(),[&](const auto& z){return z.id==zone;});
-        auto& z=it->second;
-        if(in->amount>=0){
-            auto amount=(Real::fromInt(in->amount)*def.armor).toInt();if(amount<=0||z.destroyed){events.push_back({K::DamageIgnored,zone,0,in->id});continue;}
-            z.health=std::max<int64_t>(0,z.health-amount);events.push_back({K::ZoneDamaged,zone,0,z.health});
-            if(z.health==0){z.destroyed=true;events.push_back({K::ZoneDestroyed,zone,0,0});if(def.critical&&!next.disabled){next.disabled=true;events.push_back({K::Disabled,zone,0,0});}}
-        }else{
-            z.health=std::min(def.health,z.health-in->amount);z.destroyed=false;events.push_back({K::ZoneRepaired,zone,0,z.health});
-            bool broken=false;for(const auto& c:d.zones)if(c.critical&&next.zones.at(c.id).destroyed)broken=true;
-            if(next.disabled&&!broken){next.disabled=false;events.push_back({K::Repaired,zone,0,0});}
-        }
-    }
-    next.lastTick=tick;next.initialized=true;s=std::move(next);return events;
+    std::optional<std::vector<VehicleEvent>> events;
+    if(!valid(s)||s.zones.size()!=d.zones.size()||!vehicleDetail::tickOk(s.initialized,s.lastTick,tick))return events;
+    fledge::PerkRoom room;const vehicleDetail::Zones zones(room,d);auto &health=room.row(),&told=room.row();
+    auto z=s.zones.begin();for(const auto& def:d.zones){if(z->first!=def.id)return events;health.push_back(z->second.health);++z;} // both rise by id
+    std::array<int64_t,2> words{s.lastInput,s.disabled};
+    if(zones.fits)fledge::stepHarm<Real>(zones,health,words,fledge::memoryOf(inputs),told);
+    if(told.empty())return events;
+    std::size_t i=0;for(auto& [id,x]:s.zones){(void)id;x={health[i],health[i]==0};++i;}
+    s.lastInput=words[0];s.disabled=words[1]!=0;s.lastTick=tick;s.initialized=true;
+    auto& out=events.emplace();out.reserve(told.size()/3);for(i=1;i<told.size();i+=3)out.push_back({VehicleEventKind(told[i]),told[i+1],0,told[i+2]});
+    return events;
 }
 }
