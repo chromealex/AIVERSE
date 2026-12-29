@@ -78,9 +78,8 @@ void IgnoreRules::add(const std::string& pattern) {
 }
 
 void IgnoreRules::loadFile(const std::string& path) {
-    std::ifstream f(path);
-    std::string line;
-    while (std::getline(f, line)) add(line);
+    const ThreadMemory memory;
+    for (auto& p : texts(nemi_fdg_pack_patterns(given(path)))) patterns_.push_back(std::move(p));
 }
 
 bool IgnoreRules::ignored(const std::string& rel, bool isDir) const {
@@ -137,21 +136,14 @@ int PackWriter::addDirectory(const std::string& dir, const std::string& prefix, 
     if (!fs::is_directory(dir, ec)) { fail(error, "not a directory: " + dir); return -1; }
     IgnoreRules rules = base;
     rules.loadFile((fs::path(dir) / ".rpakignore").string());
-    // Collect and sort first: directory iteration order differs between file systems.
-    std::vector<std::pair<std::string, std::string>> files;
-    for (auto it = fs::recursive_directory_iterator(dir, fs::directory_options::skip_permission_denied, ec);
-         !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-        std::string rel = fs::relative(it->path(), dir, ec).generic_string();
-        if (!followSymlinks && it->is_symlink(ec)) { it.disable_recursion_pending(); continue; }
-        bool isDir = it->is_directory(ec);
-        if (rules.ignored(rel, isDir)) { if (isDir) it.disable_recursion_pending(); continue; }
-        if (!it->is_regular_file(ec)) continue;
-        files.emplace_back(rel, it->path().string());
+    std::vector<std::string> files;
+    {
+        GivenTexts patterns(rules.patterns());
+        const ThreadMemory memory;
+        files = texts(nemi_fdg_pack_files(given(dir), patterns, followSymlinks));
     }
-    if (ec) { fail(error, "cannot scan " + dir + ": " + ec.message()); return -1; }
-    std::sort(files.begin(), files.end());
-    for (auto& [rel, disk] : files)
-        if (!addFile(prefix.empty() ? rel : prefix + "/" + rel, disk, error)) return -1;
+    for (const auto& rel : files)
+        if (!addFile(prefix.empty() ? rel : prefix + "/" + rel, (fs::path(dir) / rel).string(), error)) return -1;
     return int(files.size());
 }
 

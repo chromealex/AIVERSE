@@ -53,8 +53,7 @@
     "engine/i18n/README.md",
     "engine/i18n/TextDirection.cpp",
     "engine/i18n/TextDirection.h",
-    "engine/i18n/Translation.cpp",
-    "engine/i18n/Translation.h",
+    "engine/fledge/string_table.fdg",
     "engine/ui/UiFont.cpp",
     "engine/ui/UiInternal.h",
     "engine/ui/UiLanguage.h",
@@ -117,9 +116,9 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "i18n::pendingBatch/applyTranslations/languageStatus, projectAnswer/runTool, i18n::toVisual/shapeArabic/languageDirection, UiLayer::addFallbackFont/addLazyFallbackFont/setTextDirection/textOverflows; exercised by nemi_i18n_text_tests.",
+      "note": "string_table.pending/apply/status (Fledge), projectAnswer/runTool, i18n::toVisual/shapeArabic/languageDirection, UiLayer::addFallbackFont/addLazyFallbackFont/setTextDirection/textOverflows; exercised by nemi_i18n_text_tests.",
       "evidence": [
-        "engine/i18n/Translation.h",
+        "engine/fledge/string_table.fdg",
         "engine/i18n/ProjectLocalization.h",
         "engine/i18n/TextDirection.h",
         "tests/i18n/i18n_text_tests.cpp"
