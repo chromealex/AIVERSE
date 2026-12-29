@@ -57,3 +57,23 @@ test "twin baseline reports missing income and limits sorted scalar differences"
 	assert len(diff.items)==32&&!data.has_name(out,"note")
 	assert data.text_in(diff.items[0],"key","")=="100"&&data.text_in(diff.items[0],"cpp","")=="missing"
 }
+
+fn _voxel(name:str) -> str! {
+	if name=="p/game.json" { return "{\"module\":\"voxel\",\"maps\":[{\"file\":\"a.json\"}]}" }
+	if name=="p/rules.json" {
+		return @"{""blocks"":[{""name"":""stone""},{""name"":""water"",""fluid"":1}],""voxelGen"":{""stone"":""stone"",""water"":""water"",""biomes"":[{""surface"":""stone"",""filler"":""stone""}]},""voxelGame"":{""simRadius"":2,""maxMobs"":0,""world"":{""minChunkY"":0,""maxChunkY"":0}},""nativeModules"":[{""id"":""income""}]}"
+	}
+	if name=="p/a.json" { return "{\"players\":[{}],\"spawn\":[-1,4]}" }
+	fail("unknown input "+name)
+}
+
+test "twin baseline drives voxel GameCore and lists only loaded modules" {
+	let a = cli.parse(["--lua-twin-parity","--seed","3","--twin-ticks","1","--require-twins"],"p")?
+	let reply = twins.run(a,_voxel)?
+	assert reply.code==1&&reply.error==""
+	assert reply.out=="LUA TWIN PARITY {\"ok\":false,\"ticks\":1,\"twinned\":[],\"missing\":[],\"refused\":[],\"firstDivergence\":-1,\"differences\":[],\"errors\":{},\"seed\":3}"
+	// The same manifest selects a grid if the rules do not install a voxel host.
+	let grid = twins.run(a,path=>path=="p/game.json" ? _voxel(path)? : _income(path)?)?
+	assert grid.code==1&&grid.error==""
+	assert contains(grid.out,"\"missing\":[\"income\"]")&&contains(grid.out,"\"ticks\":1")&&contains(grid.out,"\"refused\":[]")
+}

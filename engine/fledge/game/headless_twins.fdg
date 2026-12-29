@@ -44,7 +44,7 @@ fn _baseline(a:cli.Args,manifest:data.Node,read:fn(str)->str!) -> sim.Run! {
 	let root = a.project+"/"
 	let rules_path = root+data.text_in(manifest,"rules","rules.json")
 	let map_path = projects._source(a,manifest)?
-	let w = projects._wish("game",rules_path,map_path,root,read,a.seed,20,2,sim.Role.Offline,-1,-1)?
+	let w = projects._wish(data.text_in(manifest,"module","game"),rules_path,map_path,root,read,a.seed,20,2,sim.Role.Offline,-1,-1)?
 	return projects.start(w)?
 }
 
@@ -116,11 +116,16 @@ fn run(a: cli.Args, read: fn(str) -> str!) -> Reply! {
 	data.put(report, "missing", missing)
 	data.put(report, "refused", refused)
 	if len(refused.items)==0 {
-		if data.text_in(manifest,"module","game")!="game" {
+		let module = data.text_in(manifest,"module","game")
+		if module!="game"&&module!="voxel" {
 			push(refused.items,data.text_of("simulation: not a GameCore game"))
 		} else {
 			let left = _baseline(a,manifest,read)?
 			let right = _baseline(a,manifest,read)?
+			// LuaTwinParity enumerates loaded modules. Gridless GameCore
+			// returns from host setup before loading nativeModules.
+			pairs.clear(missing.items)
+			for entry in left.g.core.native.entries { push(missing.items,data.text_of(entry.id)) }
 			_compare(left,right,a.twin_ticks,report)?
 		}
 	}

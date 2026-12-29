@@ -927,3 +927,10 @@ as described in [the agent buffer handoff](../agent-handoffs/fledge-clients-avoi
 Allocate six values per neighbour in one local array. Compare velocities
 against the previous packing order as neighbour counts change in
 `avoidance_scratch_test.fdg`. See [the solve handoff](../agent-handoffs/fledge-clients-avoidance-solve.md).
+
+### Voxel projects without Lua twins
+
+Follow GameCore setup for both `game` and `voxel` manifests during
+`--lua-twin-parity`. Exercise a voxel world and a grid with the voxel
+alias in [the baseline checks](../agent-handoffs/fledge-clients-voxel-twins.md).
+A run without a compared twin must still fail.
