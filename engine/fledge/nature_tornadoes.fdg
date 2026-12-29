@@ -1,0 +1,551 @@
+// Tornadoes on the entities of a world (engine/physis/PhysisTornado.h): each has a storm, a track and mostly a vortex. The rules are in
+// tornado.fdg; here they get their numbers, the winds and the ground, and the game hears what is harmed.
+use climate_drift as drift
+use climate_grid as cells
+use ecs
+use ecs_world
+use nature_air as skies
+use nature_parts as parts
+use real
+use space
+use tornado
+use winds
+
+// What the game knows. `things`: the entities with a place. Entities may come and go in `hurt`, which is told in the order of entities.
+struct Host[T] {
+	seconds: T // of a tick; 0: a twentieth
+	things: fn() -> [ecs.Entity]
+	place: fn(ecs.Entity) -> space.Three[T]
+	move: fn(ecs.Entity, space.Three[T])
+	harms: bool // whether `hurt` is asked at all
+	hurt: fn(ecs.Entity, T, ecs.Entity) // whom, how much, by which tornado
+	depth: fn(T, T) -> T // of open water at x, z
+}
+
+struct Stats {
+	active, debris, carried, damaged, embers, lit, scoured: int
+}
+
+const STORM = 14
+const TRACK = 24
+const VORTEX = 25
+
+// One tornado as the lists of the rules.
+struct Open[T] {
+	e: ecs.Entity
+	s, t, n: [T] // `n` is empty without a vortex
+	dice, own_dice: [u64]
+	next, ticks: [u32]
+	marks: [u8]
+	track: parts.Track
+	way: [T]
+	on: bool
+}
+
+fn _list[T: real.Real](zero: T, bits: [long]) -> [T] = map(bits, b => real.held(zero, b))
+
+fn _open[T: real.Real](n: parts.Nature[T], e: ecs.Entity) -> Open[T]? {
+	let a = ecs_world.row(n.storm, e)
+	let b = ecs_world.row(n.track, e)
+	if a<0||b<0 { return none }
+	let s = n.storm.data[a]
+	let t = n.track.data[b]
+	let c = ecs_world.row(n.vortex, e)
+	let w = ecs_world.row(n.ways, e)
+	let none_there: [T] = []
+	let out = Open {
+		e, s: _list(n.zero, [s.x, s.y, s.z, s.drift_x, s.drift_y, s.drift_z, s.eye, s.rim, s.height, s.around, s.inwards, s.upwards, s.rain, s.pressure]),
+		t: _list(n.zero, [
+			t.speed, t.heading, t.turn, t.low_x, t.low_y, t.low_z, t.high_x, t.high_y, t.high_z, t.around, t.inwards, t.upwards, t.strong, t.moved_x,
+			t.moved_y, t.moved_z, t.harm, t.harm_far, t.puts_out, t.fans, t.tears, t.torn, t.mass, t.area
+		]),
+		n: none_there, dice: [t.dice], own_dice: [], next: [t.next], ticks: [], marks: [], track: t, way: w<0 ? none_there : n.ways.data[w], on: s.on
+	}
+	if c>=0 { _open_vortex(n, out, n.vortex.data[c]) }
+	return out
+}
+
+fn _open_vortex[T: real.Real](n: parts.Nature[T], o: Open[T], v: parts.Vortex) {
+	o.n = _list(n.zero, [
+		v.vigor, v.deep, v.tires, v.recovers, v.spout, v.spout_tires, v.spray, v.heat, v.fiery, v.drawn, v.draws, v.cools, v.quenched, v.half_heat,
+		v.ignites, v.flame, v.throws, v.thrown, v.ember_ignites, v.burns, v.scours, v.deepest, v.drops, v.most_soil, v.soil
+	])
+	o.own_dice = [v.dice]
+	o.ticks = [v.surface]
+	o.marks = [int(v.kind), v.known ? 1 : 0, v.is_spout ? 1 : 0, v.on_water ? 1 : 0, v.gone ? 1 : 0, v.burning ? 1 : 0]
+}
+
+// Back to the entity what the rules change.
+fn _close[T: real.Real](n: parts.Nature[T], o: Open[T]) {
+	let a = ecs_world.row(n.storm, o.e)
+	let b = ecs_world.row(n.track, o.e)
+	let c = ecs_world.row(n.vortex, o.e)
+	ecs_world.changes(n.storm, a)
+	ecs_world.changes(n.track, b)
+	var s = n.storm.data[a]
+	s.x = real.bits(o.s[0])
+	s.y = real.bits(o.s[1])
+	s.z = real.bits(o.s[2])
+	s.around = real.bits(o.s[tornado.AROUND])
+	s.inwards = real.bits(o.s[tornado.AROUND+1])
+	s.upwards = real.bits(o.s[tornado.AROUND+2])
+	s.on = o.on
+	n.storm.data[a] = s
+	var t = n.track.data[b]
+	t.heading = real.bits(o.t[tornado.HEADING])
+	t.strong = real.bits(o.t[tornado.STRONG])
+	t.moved_x = real.bits(o.t[tornado.MOVED])
+	t.moved_y = real.bits(o.t[tornado.MOVED+1])
+	t.moved_z = real.bits(o.t[tornado.MOVED+2])
+	t.torn = real.bits(o.t[tornado.TORN])
+	t.dice = o.dice[0]
+	t.next = o.next[0]
+	n.track.data[b] = t
+	if c<0 { return }
+	ecs_world.changes(n.vortex, c)
+	var v = n.vortex.data[c]
+	v.vigor = real.bits(o.n[tornado.VIGOR])
+	v.spray = real.bits(o.n[tornado.SPRAY])
+	v.heat = real.bits(o.n[tornado.HEAT])
+	v.fiery = real.bits(o.n[tornado.FIERY])
+	v.drawn = real.bits(o.n[tornado.DRAWN])
+	v.thrown = real.bits(o.n[tornado.THROWN])
+	v.soil = real.bits(o.n[tornado.SOIL])
+	v.dice = o.own_dice[0]
+	v.surface = o.ticks[0]
+	v.known = o.marks[tornado.KNOWN]!=0
+	v.is_spout = o.marks[tornado.IS_SPOUT]!=0
+	v.on_water = o.marks[tornado.ON_WATER]!=0
+	v.gone = o.marks[tornado.GONE]!=0
+	n.vortex.data[c] = v
+}
+
+// ---- making one ----
+
+// The track remembers the winds of its storm; only a tornado that drifts keeps the drift.
+fn prepare(storm: drift.ClimateStorm, track: parts.Track) -> parts.Track {
+	var t = track
+	t.around = storm.around
+	t.upwards = storm.upwards
+	t.inwards = storm.inwards
+	if t.dice==u64(0) { t.dice = 1 }
+	return t
+}
+
+fn spawn[T: real.Real](n: parts.Nature[T], storm: drift.ClimateStorm, track: parts.Track, way: [T], vortex: parts.Vortex?) -> ecs.Entity {
+	let e = ecs_world.create(n.w.entities)
+	var s = storm
+	s.kind = winds.TORNADO
+	if int(track.mode)!=0 {
+		s.drift_x = 0
+		s.drift_y = 0
+		s.drift_z = 0
+	}
+	ecs_world.put(n.storm, e, s)
+	ecs_world.put(n.track, e, prepare(storm, track))
+	ecs_world.put(n.ways, e, way)
+	if let given = vortex {
+		var v = given
+		if v.dice==u64(0) { v.dice = 1 }
+		ecs_world.put(n.vortex, e, v)
+	}
+	return e
+}
+
+// ---- a tick ----
+
+// After the climate and the disasters, before the forces, so that all later systems see one storm.
+fn tick[T: real.Real](n: parts.Nature[T], h: Host[T]) -> Stats {
+	let zero = n.zero
+	let stats = Stats { active: 0, debris: 0, carried: 0, damaged: 0, embers: 0, lit: 0, scoured: 0 }
+	if !n.begun { return stats }
+	let dt = zero<h.seconds ? h.seconds : real.ratio(zero, 1, 20)
+	let all: [ecs.Entity] = []
+	for e in n.track.owner {
+		let r = ecs_world.row(n.storm, e)
+		if r>=0&&int(n.storm.data[r].kind)==winds.TORNADO { push(all, e) }
+	}
+	sort_by(all, (a, b) => parts.before(a, b))
+
+	// what is in the air already, in the wind of the last tick
+	if len(n.pieces.list)>0||len(n.embers.list)>0 {
+		let f = skies.fields(n)
+		let p = skies.pulls(n)
+		_fly_pieces(n, f, p, dt)
+		stats.lit += _fly_embers(n, h, f, p, dt)
+	}
+	for e in all { _one(n, h, e, stats) }
+	stats.carried = _carry(n, h, dt)
+	stats.debris = len(n.pieces.list)/tornado.PIECE
+	stats.embers = len(n.embers.list)/tornado.EMBER
+	return stats
+}
+
+fn _envelope[T: real.Real](n: parts.Nature[T], e: ecs.Entity, track: parts.Track) -> T {
+	let s = n.storm.data[ecs_world.row(n.storm, e)]
+	if !s.on||!drift.active(n.tick, s.start, s.lasts) { return n.zero }
+	return tornado.envelope(unchecked(long(n.tick-s.start)), s.lasts, track.ramp, n.zero)
+}
+
+fn _one[T: real.Real](n: parts.Nature[T], h: Host[T], e: ecs.Entity, stats: Stats) {
+	let zero = n.zero
+	let found = _open(n, e)
+	if found==none { return }
+	if let o = found {
+		let envelope = _envelope(n, e, o.track)
+		let natural = len(o.n)>0
+		let gone = natural&&o.marks[tornado.GONE]!=0
+		let deep = array(5, zero)
+		if natural&&!gone&&zero<envelope {
+			let places = array(15, zero)
+			tornado.probes(o.s, places)
+			for i in 0..5 { deep[i] = _depth(n, h, places[3*i], places[3*i+2]) }
+		}
+		tornado.blow(o.s, o.t, o.n, o.ticks, o.marks, deep, envelope)
+		if natural&&o.marks[tornado.GONE]!=0&&!gone { o.on = false }
+		if real.at_most(o.t[tornado.STRONG], zero) {
+			if natural { _burn(n, o) } // its heat goes
+			_close(n, o)
+			return
+		}
+		stats.active += 1
+		stats.lit += _burn(n, o)
+		if natural {
+			stats.scoured += _scour(n, o)
+			_close(n, o) // new things start in the wind of now
+			_throw_embers(n, o)
+		}
+		_close(n, o)
+		if o.track.most>0&&zero<o.t[tornado.TEARS] { _tear_up(n, o) }
+		_close(n, o)
+		_harm_and_move(n, h, o, stats)
+	}
+}
+
+fn _harm_and_move[T: real.Real](n: parts.Nature[T], h: Host[T], first: Open[T], stats: Stats) {
+	let zero = n.zero
+	var o = first
+	if h.harms&&zero<o.t[tornado.HARM] {
+		stats.damaged += _harm(n, h, o, false)
+		if let again = _open(n, first.e) { o = again } else { return }
+	}
+	if h.harms&&len(o.n)>0&&zero<o.n[tornado.BURNS]&&real.ratio(zero, 1, 50)<o.n[tornado.FIERY] {
+		stats.damaged += _harm(n, h, o, true)
+		if let again = _open(n, first.e) { o = again } else { return }
+	}
+	tornado.move(o.s, o.t, o.dice, int(o.track.mode), o.track.loops, o.next, o.way, _grid(n))
+	_close(n, o)
+}
+
+fn _grid[T](n: parts.Nature[T]) -> [int] = [n.grid.x0, n.grid.z0, n.grid.wide, n.grid.deep, n.grid.side]
+
+// Open water: that of the game or the flood of the cell, whichever is deeper.
+fn _depth[T: real.Real](n: parts.Nature[T], h: Host[T], x, z: T) -> T {
+	let d = real.most(n.zero, h.depth(x, z))
+	let r = ecs_world.row(n.hazard, skies.cell_under(n, x, z))
+	return r<0 ? d : real.most(d, real.held(n.zero, n.hazard.data[r].water))
+}
+
+// The hazards of the cells near a storm, row by row.
+struct Near[T] {
+	box: [int]
+	rows: [int] // of the pool, -1 for none
+	cells: [T]
+	live: [u8]
+}
+
+fn _nowhere[T: real.Real](zero: T) -> Near[T] {
+	let none_there: [T] = []
+	return Near { box: [0, 0, -1, -1], rows: [], cells: none_there, live: [] }
+}
+
+fn _near[T: real.Real](n: parts.Nature[T], s: [T], radius: T) -> Near[T] {
+	let out = _nowhere(n.zero)
+	tornado.window(s, radius, _grid(n), out.box)
+	let c = skies.grid(n)
+	for z in out.box[1]..out.box[3]+1 {
+		for x in out.box[0]..out.box[2]+1 {
+			let r = ecs_world.row(n.hazard, cells.at(c, x, z))
+			let v = r<0 ? skies.no_hazard(n.zero) : n.hazard.data[r]
+			push(out.rows, r)
+			push(out.live, r<0 ? 0 : 1)
+			for b in [v.fuel, v.fire, v.water, v.quake] { push(out.cells, real.held(n.zero, b)) }
+		}
+	}
+	return out
+}
+
+// Blows fires out and fans them; with a vortex it draws, spreads and carries them. How many cells it set on fire.
+fn _burn[T: real.Real](n: parts.Nature[T], o: Open[T]) -> int {
+	let zero = n.zero
+	let natural = len(o.n)>0
+	let acts = zero<o.t[tornado.STRONG]&&n.wild&&(natural ? o.marks[tornado.BURNING]!=0 : zero<o.t[tornado.PUTS_OUT]||zero<o.t[tornado.FANS])
+	if !acts {
+		let w = _nowhere(zero)
+		return natural ? tornado.fire(o.s, o.t, o.n, o.marks, o.own_dice, 1, w.box, w.cells, w.live) : 0
+	}
+	let w = _near(n, o.s, o.s[tornado.OUTER])
+	let lit = tornado.fire(o.s, o.t, o.n, o.marks, o.own_dice, n.grid.side, w.box, w.cells, w.live)
+	for i in 0..len(w.rows) {
+		if w.rows[i]<0 { continue }
+		let fire = real.bits(w.cells[tornado.HAZARD*i+1])
+		if fire==n.hazard.data[w.rows[i]].fire { continue }
+		ecs_world.changes(n.hazard, w.rows[i])
+		n.hazard.data[w.rows[i]].fire = fire
+	}
+	return lit
+}
+
+// Takes ground away below the core and drops it around.
+fn _scour[T: real.Real](n: parts.Nature[T], o: Open[T]) -> int {
+	let zero = n.zero
+	let old = len(n.scars.deep)/2
+	var w = _nowhere(zero)
+	let water: [T] = []
+	if o.marks[tornado.ON_WATER]==0 {
+		if zero<o.n[tornado.SCOURS] { w = _near(n, o.s, real.times(o.s[tornado.CORE], 2)) }
+		for i in 0..len(w.rows) { push(water, w.cells[tornado.HAZARD*i+2]) }
+		for _ in 0..tornado.room(o.s, n.scars.side) {
+			for _ in 0..4 { push(n.scars.at, 0) }
+			push(n.scars.deep, zero)
+			push(n.scars.deep, zero)
+		}
+	}
+	let g = tornado.Ground { at: n.scars.at, deep: n.scars.deep, many: [old, 0] }
+	let touched = tornado.scour(o.s, o.t, o.n, o.marks, n.scars.side, g, _grid(n), w.box, water, w.live)
+	while len(n.scars.at)>4*g.many[0] { pop(n.scars.at) }
+	while len(n.scars.deep)>2*g.many[0] { pop(n.scars.deep) }
+	n.scars.changes += g.many[1]
+	return touched
+}
+
+// How much higher or lower tornadoes left the ground at a place.
+fn scar_at[T: real.Real](n: parts.Nature[T], x, z: T) -> T {
+	if n.scars.side<=0 { return n.zero }
+	let side = long(n.scars.side)
+	let i = tornado.find(n.scars.at, unchecked(int(cells.floored(real.floored(x), side))), unchecked(int(cells.floored(real.floored(z), side))))
+	return i<0 ? n.zero : n.scars.deep[2*i+1]
+}
+
+const MOST_NEW = 64
+
+fn _count(words: [u32], wide, owner: int, e: ecs.Entity) -> int {
+	var many = 0
+	for i in 0..len(words)/wide {
+		if long(words[wide*i+owner])==long(e.index)&&long(words[wide*i+owner+1])==long(e.gen) { many += 1 }
+	}
+	return many
+}
+
+// Heights and first speeds of what was added after the first `from`.
+fn _launch[T: real.Real](n: parts.Nature[T], list: [T], wide, from: int, height, up, rush: T) {
+	let many = len(list)/wide
+	if from==many { return }
+	let places: [T] = []
+	for i in from..many {
+		for k in 0..3 { push(places, list[wide*i+k]) }
+	}
+	tornado.raise(list, wide, from, skies.heights(n, places, height), up)
+	for i in from..many { places[3*(i-from)+1] = list[wide*i+1] }
+	tornado.launch(list, wide, from, skies.winds_at(n, skies.fields(n), places), rush)
+}
+
+fn _throw_embers[T: real.Real](n: parts.Nature[T], o: Open[T]) {
+	let zero = n.zero
+	let r = ecs_world.row(n.vortex, o.e)
+	let v = n.vortex.data[r]
+	if real.at_most(o.n[tornado.THROWS], zero)||v.most==0||o.marks[tornado.ON_WATER]!=0||o.n[tornado.FIERY]<real.ratio(zero, 1, 20)||!n.wild { return }
+	let t = n.embers
+	let old = len(t.list)/tornado.EMBER
+	let mine = _count(t.words, tornado.EMBER_WORDS, tornado.EMBER_OWNER, o.e)
+	parts.room(t, old+MOST_NEW, tornado.EMBER, zero)
+	let many = tornado.embers(o.s, o.t, o.n, o.own_dice, v.most, v.lasts, o.e.index, o.e.gen, t.next, t.list, t.words, old, mine)
+	parts.room(t, many, tornado.EMBER, zero)
+	_launch(n, t.list, tornado.EMBER, old, o.s[1], real.times(o.s[tornado.CORE], 2), zero)
+}
+
+fn _tear_up[T: real.Real](n: parts.Nature[T], o: Open[T]) {
+	let zero = n.zero
+	let t = n.pieces
+	let old = len(t.list)/tornado.PIECE
+	let mine = _count(t.words, tornado.PIECE_WORDS, tornado.OWNER, o.e)
+	parts.room(t, old+MOST_NEW, tornado.PIECE, zero)
+	let many = tornado.debris(o.s, o.t, o.dice, o.track.most, o.track.lasts, o.e.index, o.e.gen, t.next, t.list, t.words, old, mine)
+	parts.room(t, many, tornado.PIECE, zero)
+	_launch(n, t.list, tornado.PIECE, old, o.s[1], real.ratio(zero, 1, 2), real.whole(zero, 3))
+}
+
+// Tells the game of all entities with a place that the storm harms.
+fn _harm[T: real.Real](n: parts.Nature[T], h: Host[T], o: Open[T], heat: bool) -> int {
+	let zero = n.zero
+	let by: [T] = heat ? o.n : []
+	let reach = tornado.harm_far(o.s, o.t, by)
+	let near: [ecs.Entity] = []
+	for e in h.things() {
+		let p = h.place(e)
+		if reach<real.size(p.x-o.s[0])||reach<real.size(p.z-o.s[2])||ecs_world.has(n.storm, e) { continue }
+		push(near, e)
+	}
+	sort_by(near, (a, b) => parts.before(a, b))
+	let places: [T] = []
+	for e in near {
+		let p = h.place(e)
+		push(places, p.x)
+		push(places, p.y)
+		push(places, p.z)
+	}
+	let out = array(len(near), zero)
+	tornado.harm(o.s, o.t, by, places, out)
+	var many = 0
+	for i in 0..len(near) {
+		if !(zero<out[i]) { continue }
+		h.hurt(near[i], out[i], o.e)
+		many += 1
+	}
+	return many
+}
+
+fn _fly_pieces[T: real.Real](n: parts.Nature[T], f: winds.Fields[T], p: skies.Pulls[T], dt: T) {
+	let t = n.pieces
+	if len(t.list)==0 { return }
+	let one = real.whole(n.zero, 1)
+	let places: [T] = []
+	for i in 0..len(t.list)/tornado.PIECE {
+		let at = tornado.PIECE*i
+		push(places, t.list[at])
+		push(places, t.words[tornado.PIECE_WORDS*i+tornado.FLIES]!=0 ? t.list[at+1] : t.list[at+1]+one)
+		push(places, t.list[at+2])
+	}
+	let wind = skies.winds_at(n, f, places)
+	tornado.fly(t.list, t.words, wind, skies.pulls_at(n, p, places), dt)
+	let left = tornado.settle(t.list, t.words, wind, skies.heights(n, _places(t.list, tornado.PIECE), n.zero))
+	parts.room(t, left, tornado.PIECE, n.zero)
+}
+
+fn _places[T: real.Real](list: [T], wide: int) -> [T] {
+	let out: [T] = []
+	for i in 0..len(list)/wide {
+		for k in 0..3 { push(out, list[wide*i+k]) }
+	}
+	return out
+}
+
+// Embers burn out in the air or set on fire what they fall on. How many cells.
+fn _fly_embers[T: real.Real](n: parts.Nature[T], h: Host[T], f: winds.Fields[T], p: skies.Pulls[T], dt: T) -> int {
+	let t = n.embers
+	if len(t.list)==0 { return 0 }
+	let before = _places(t.list, tornado.EMBER)
+	tornado.fly_embers(t.list, skies.winds_at(n, f, before), skies.pulls_at(n, p, before), dt)
+	let places = _places(t.list, tornado.EMBER)
+	let ground = skies.heights(n, places, n.zero)
+	var lit = 0
+	for i in 0..len(ground) {
+		if ground[i]<places[3*i+1] { continue }
+		let w = tornado.EMBER_WORDS*i+tornado.EMBER_OWNER
+		if _falls(n, h, ecs.Entity { index: int(t.words[w]), gen: int(t.words[w+1]) }, places[3*i], places[3*i+2]) { lit += 1 }
+	}
+	n.embers_lit += lit
+	parts.room(t, tornado.glow(t.list, t.words, ground), tornado.EMBER, n.zero)
+	return lit
+}
+
+fn _falls[T: real.Real](n: parts.Nature[T], h: Host[T], owner: ecs.Entity, x, z: T) -> bool {
+	let v = ecs_world.row(n.vortex, owner)
+	let r = ecs_world.row(n.hazard, skies.cell_under(n, x, z))
+	if v<0||r<0||!n.wild { return false }
+	let had = n.hazard.data[r]
+	let cell = _list(n.zero, [had.fuel, had.fire, had.water, had.quake])
+	let numbers = array(VORTEX, n.zero)
+	numbers[tornado.DEEP] = real.held(n.zero, n.vortex.data[v].deep)
+	numbers[tornado.EMBER_IGNITES] = real.held(n.zero, n.vortex.data[v].ember_ignites)
+	let dice = [n.vortex.data[v].dice]
+	let lit = tornado.catches(numbers, dice, cell, _depth(n, h, x, z))
+	ecs_world.changes(n.vortex, v)
+	n.vortex.data[v].dice = dice[0]
+	if !lit { return false }
+	ecs_world.changes(n.hazard, r)
+	n.hazard.data[r].fire = real.bits(cell[1])
+	return true
+}
+
+// Things of the game in the wind. How many fly.
+fn _carry[T: real.Real](n: parts.Nature[T], h: Host[T], dt: T) -> int {
+	let zero = n.zero
+	let one = real.whole(zero, 1)
+	if len(n.light.data)==0 { return 0 }
+	let all: [ecs.Entity] = []
+	for e in h.things() {
+		let r = ecs_world.row(n.light, e)
+		if r>=0&&n.light.data[r].on { push(all, e) }
+	}
+	if len(all)==0 { return 0 }
+	sort_by(all, (a, b) => parts.before(a, b))
+	let things: [T] = []
+	let words: [u32] = []
+	let places: [T] = []
+	let above: [T] = []
+	for e in all {
+		let v = n.light.data[ecs_world.row(n.light, e)]
+		for b in [v.mass, v.area, v.drag, v.lifts, v.speed_x, v.speed_y, v.speed_z, v.ground] { push(things, real.held(zero, b)) }
+		push(words, v.ticks)
+		push(words, v.flies ? 1 : 0)
+		let p = h.place(e)
+		for x in [p.x, p.y, p.z] { push(places, x) }
+		for x in [p.x, p.y+one, p.z] { push(above, x) }
+	}
+	let f = skies.fields(n)
+	tornado.lift(things, words, places, skies.winds_at(n, f, above))
+	// what rests drops out of the lists
+	var many = 0
+	for i in 0..len(all) {
+		if words[2*i+1]==0 { continue }
+		all[many] = all[i]
+		for k in 0..3 { places[3*many+k] = places[3*i+k] }
+		for k in 0..tornado.THING { things[tornado.THING*many+k] = things[tornado.THING*i+k] }
+		words[2*many] = words[2*i]
+		words[2*many+1] = words[2*i+1]
+		many += 1
+	}
+	if many==0 { return 0 }
+	let at = places[0..3*many]
+	let own = things[0..tornado.THING*many]
+	let marks = words[0..2*many]
+	tornado.carry(own, at, skies.winds_at(n, f, at), skies.pulls_at(n, skies.pulls(n), at), dt)
+	let ground: [T] = []
+	for i in 0..many { push(ground, skies.heights(n, at[3*i..3*i+3], own[tornado.THING*i+7])[0]) }
+	let flying = tornado.drop(own, marks, at, ground)
+	for i in 0..many {
+		let r = ecs_world.row(n.light, all[i])
+		let k = tornado.THING*i
+		ecs_world.changes(n.light, r)
+		var v = n.light.data[r]
+		v.speed_x = real.bits(own[k+4])
+		v.speed_y = real.bits(own[k+5])
+		v.speed_z = real.bits(own[k+6])
+		v.ground = real.bits(own[k+7])
+		v.ticks = marks[2*i]
+		v.flies = marks[2*i+1]!=0
+		n.light.data[r] = v
+		h.move(all[i], winds.point(at, 3*i))
+	}
+	return flying
+}
+
+// Fire that the map lights at a tick: all cells within `radius` of a place. How many burn.
+fn light_fire[T: real.Real](n: parts.Nature[T], at: space.Three[T], radius, strong: T) -> int {
+	if !n.begun||!n.wild { return 0 }
+	let s = [at.x, at.y, at.z]
+	let box = [0, 0, -1, -1]
+	tornado.window(s, radius, _grid(n), box)
+	let live: [u8] = array(max(0, box[2]-box[0]+1)*max(0, box[3]-box[1]+1), 0)
+	tornado.circle(s, radius, n.grid.side, box, live)
+	var many = 0
+	var i = 0
+	for z in box[1]..box[3]+1 {
+		for x in box[0]..box[2]+1 {
+			if live[i]!=0&&skies.ignite(n, x, z, strong) { many += 1 }
+			i += 1
+		}
+	}
+	return many
+}

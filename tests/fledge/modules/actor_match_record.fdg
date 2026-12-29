@@ -8,7 +8,11 @@ use game/fnv_sum
 use game/game
 use game/host_systems
 use game/num
+use game/pairs
 use game/pools
+use game/race_files
+use game/vehicle_race
+use game/vehicles
 use game/vec
 use game_rows as doc
 use match_people as m
@@ -23,6 +27,30 @@ fn _hex(name: str, a: archive.Archive) {
 }
 
 fn _v(w: [str], k: int) -> vec.V3 = host.v3(num.from_steps(long(w[k])), num.from_steps(long(w[k+1])), num.from_steps(long(w[k+2])))
+
+fn _bit(on: bool) -> str = on ? "1" : "0"
+
+fn _rides(h: host.Host) {
+	for e in vehicles.vehicle_entities(h.g) { if let c = vehicles.drive_of(h.g, e) {
+		let q = c.controller
+		let n = [
+			q.position.x, q.position.y, q.position.z, q.velocity.x, q.velocity.y, q.velocity.z, q.yaw, q.yaw_rate, q.pitch, q.roll, q.steer, q.rpm, q.airspeed, q.sink, q.long_accel,
+			q.track_left, q.track_right
+		]
+		let who = join(map(pairs.in_order_of_keys(c.seats.occupants), i => $" {i}:{c.seats.occupants[i]}"), "")
+		let s = c.seats
+		print($"# D {e.index} {e.gen} {c.driver.index} {c.player} "+join(map(n, x => str(num.steps(x))), " ")+$" g{q.gear} s{q.shift_until} m{q.slip_mask} t{q.last_tick} b"+_bit(q.grounded)+_bit(q.drifting)+_bit(q.stalled)+_bit(q.initialized)+" l"+_bit(c.locked)+" |"+who+$" {s.team} {s.last_request} {s.last_tick} "+_bit(s.locked)+" "+_bit(s.initialized))
+		} }
+	if let r = vehicle_race.state(h.g) {
+		print("# Q "+_bit(r.started)+$" {r.winner_team}"+join(map(r.racers, e => $" {e.index}"), ""))
+		let grid = archive.writer()
+		race_files.grid_bytes(grid, r.grid)
+		_hex("QG", grid)
+		let s = archive.writer()
+		race_files.session_bytes(s, r.session)
+		_hex("QS", s)
+	}
+}
 
 // Plays every match of a record: rules, map and keys of matches that the C++ before played, with its checksums ("S") after each tick.
 // Gives the number of matches that go another way; `show` is one whose bytes are printed after each tick, or -1.
@@ -112,6 +140,7 @@ fn play(path: str, show: int) -> int! {
 					actor.car_bytes(p, h.cars, r)
 					_hex("V", p)
 				}
+				_rides(h)
 				let p = archive.writer()
 				archive.signed(p, h.state[0], 4)
 				archive.signed(p, h.state[1], 4)

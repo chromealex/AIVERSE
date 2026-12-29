@@ -114,6 +114,20 @@ fn twin(it: Item) -> Item {
 		chosen_shadow: it.chosen_shadow, n: it.n }
 }
 
+// A part of a model alone, with nothing said about it: to ask what programs it needs.
+fn plain_item(m: drawn_model.Model, look: drawn_model.Look) -> Item {
+	let o = vec3(0.0)
+	let nothing = drawn_model.Part { first: 0, count: 0, first_vertex: 0, vertices: 0, material: 0, joints: [], looks: [], low: o, high: o, shapes: 0,
+		has_page: false, in_shadow_batch: false, groups: drawn_model.no_groups() }
+	return Item { model: m, part: nothing, look: look, looks: [], stream: none, chosen: none, chosen_shadow: none, n: ItemNumbers {
+		world: mat4(1.0), tint: vec4(1.0), motion: vec4(0.0), outline: vec4(0.0), grains: vec4(0.0), level_low: o, level_high: o, team: o, id: 0,
+		clip_id: 0, call: 0, part_index: 0, material: 0, node: 0, mesh: 0, part: 0, first: 0, count: 0, flags: 0, flash_colour: 0, flash: 0.0, burnt: 0.0,
+		team_glow: 0.0, joints: -1, shapes: -1, fade: 1.0, level: -1.0, depth: 0.0, light: 0, page: -1, colour_role: WHOLE, shadow_role: WHOLE, side: 0,
+		card_first: 0, card_count: 0, card_mesh: 0, card_part: 0, card_pixels: 0.0, card_error: 0.0, card_fade: 0.0, card_shadow: 0.0, fades_out: false,
+		traced_grains: false, bends: false, rigid: false, casts: true, baked: false, in_view: true, in_shadow: true, sure_stream: false, sure_pose: false,
+		sure_wind: false } }
+}
+
 value struct ItemNumbers {
 	world: mat4
 	tint: vec4

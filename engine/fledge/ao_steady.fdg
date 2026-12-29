@@ -51,6 +51,16 @@ struct Steady {
 	views: [f32]
 }
 
+const _CAMERAS = 4
+
+fn steady(g: gpu.Gpu, kernel: fn(int) -> int) -> Steady {
+	return Steady {
+		g, kernel, s: [AoSteadyState { entry: -1, target: -1, busy: false, broken: false, encoded: false, used: false }], kernels: array(look.KERNELS, 0)
+		e: array(_CAMERAS, AoPast { world: 0, camera: 0, last: 0, bytes: 0, width: 0, height: 0, active: 0, valid: false, kept: false, broken: false, groups: false })
+		b: array(_CAMERAS*_BUFFERS, AoPastBuffer { buffer: build.no_buffer(), fence: 0 }), keys: array(_CAMERAS*KEY, 0), views: array(_CAMERAS*16, 0.0)
+	}
+}
+
 fn bytes(o: Steady) -> long {
 	var n: long = 0
 	for e in o.e { n += e.bytes }
@@ -182,7 +192,10 @@ fn open(o: Steady, a: AoSteadyAsk, key: [u32], p: [f32], w: [u32], leaves: [u32]
 	if target<0 { return }
 	let last = first+(target!=active ? active : (target+1)%3)
 	if used {
-		for k in 0..16 { p[k] = o.views[i*16+k] }
+		for k in 0..16 {
+			p[k] = o.views[i*16+k]
+			w[k] = gpu.bits(p[k]) // the same memory in C++
+		}
 	}
 	w[18] = used ? 1 : 0
 	// Even a part of the work can touch the buffers: both stay until it is done.

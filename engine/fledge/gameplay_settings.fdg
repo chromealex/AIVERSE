@@ -115,3 +115,16 @@ fn read(text: str, row: [long]) -> [str] {
 	}
 	return wrong
 }
+
+// How many settings there are, and where one of them stands in the row.
+fn how_many() -> int {
+	let start: [long] = []
+	let _ = _table(start)??[]
+	return len(start)
+}
+
+fn place(section, name: str) -> int {
+	let start: [long] = []
+	for s in _table(start)??[] { if s.name==section { return s.settings[max(0, _find(s, name))].at } }
+	return -1
+}

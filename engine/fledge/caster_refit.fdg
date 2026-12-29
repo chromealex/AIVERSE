@@ -39,10 +39,11 @@ fn good_span(s: CasterSpan) -> bool {
 }
 
 fn span_fits(g: gpu.Gpu, s: CasterSpan) -> bool {
-	return _holds(g, s.vertices, 60*long(s.stream))&&_holds(g, s.indices, 4*(long(s.first)+long(s.count)))
+	return holds(g, s.vertices, 60*long(s.stream))&&holds(g, s.indices, 4*(long(s.first)+long(s.count)))
 }
 
-fn _holds(g: gpu.Gpu, buffer: int, bytes: long) -> bool {
+// Whether the buffer has so many bytes.
+fn holds(g: gpu.Gpu, buffer: int, bytes: long) -> bool {
 	if buffer==0||bytes<=0 { return false }
 	if let i = gpu.buffer_info(g, buffer) { return bytes<=i.bytes }
 	return false
@@ -68,7 +69,7 @@ fn groups_fit(g: gpu.Gpu, c: CasterGroups, numbers: [int]) -> bool {
 	let indices = _long(n[24])+_long(n[25])
 	let vertices = _long(n[26])+_long(n[27])+_long(n[28])
 	if n[19]==0||n[23]==0||n[25]==0||n[28]==0||indices>4294967295||vertices>4294967295/15 { return false }
-	return _holds(g, c.pool, 4*indices)&&_holds(g, c.pool, 60*vertices)&&_holds(g, c.ranges, 32*most)&&_holds(g, c.counters, 16)&&_holds(g, c.offsets, 4*(most+1))
+	return holds(g, c.pool, 4*indices)&&holds(g, c.pool, 60*vertices)&&holds(g, c.ranges, 32*most)&&holds(g, c.counters, 16)&&holds(g, c.offsets, 4*(most+1))
 }
 
 fn _long(x: int) -> long = long(x)&0xFFFFFFFF
@@ -78,7 +79,7 @@ fn groups(g: gpu.Gpu, k: CasterKernels, c: CasterGroups, b: CasterBuffers, numbe
 	if !gpu.can_update_shared(g)||k.scan==0||k.groups==0||k.scan==k.groups||b.triangles==b.state { return false }
 	for x in _buffers(c) { if x==b.triangles||x==b.state { return false } }
 	if total<=0||total>_MOST||first<0||first>total||_long(numbers[_ROOM])>long(total-first) { return false }
-	if !_holds(g, b.triangles, 64*long(total))||!_holds(g, b.state, 4) { return false }
+	if !holds(g, b.triangles, 64*long(total))||!holds(g, b.state, 4) { return false }
 	let words = _words(numbers, 0, 32)
 	words[_TO] = u32(first)
 	if !gpu.run(g, k.scan, [c.ranges, c.counters, c.offsets, b.state], words, 1, 1)||!gpu.healthy(g) { return false }

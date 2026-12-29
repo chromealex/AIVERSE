@@ -1,5 +1,5 @@
 // The network of roads of a map, "roadNetwork" (docs/roads.md): read from its document into the row of road_rows.fdg, and written again.
-// Behind the row stand the bridges of the edges: `_add_bridge`.
+// Behind the row stand the bridges of the edges: `read`.
 
 use data_fields as fields
 use game_data as data
@@ -12,11 +12,18 @@ use road_rows
 const PLACE = "map roadNetwork"
 
 struct Bridge[T] {
+	there: bool // the road has one
 	scheme, material: str
 	spans: int
 	open, water: T
 }
 
+// A network as its document says it. `bridges`: one for each edge.
+struct Found[T] {
+	nodes: [road_net.Node[T]]
+	edges: [road_net.Edge[T]]
+	bridges: [Bridge[T]]
+}
 
 // What is known of each kind of object; the numbers are places in the list before them.
 fn _node_names() -> [str] = ["id", "x", "z", "y"]
@@ -131,23 +138,17 @@ fn _add_bays[T: real.Real](out: [road_net.Bay[T]], f: rows.Fields, list: rows.At
 	}
 }
 
-// Whether there is a bridge, and then its spans, how far it is open and the height of the water.
-fn _add_bridge[T: real.Real](out: [T], f: rows.Fields, x: rows.At, zero: T, edge: int, tell: fn(str)) -> ! {
+fn _bridge[T: real.Real](f: rows.Fields, x: rows.At, zero: T, edge: int) -> Bridge[T]! {
 	let kind = rows.kind_of(f.doc, x)
-	if kind==data.NOTHING {
-		push(out, zero)
-		return
-	}
+	if kind==data.NOTHING { return Bridge { there: false, scheme: "", material: "", spans: 0, open: zero, water: zero } }
 	if kind!=data.OBJECT { fail($"{PLACE}.edges[{edge}].bridge: expected object") }
 	rows.fill(f, x)
 	let spans = _whole(f, 2, 0)?
 	if spans<0||spans>12 { fail($"{PLACE}.edges[{edge}].bridge.spans: expected 0..12") }
-	for x in [rows.word(f.doc, rows.field(f, 0), ""), rows.word(f.doc, rows.field(f, 1), "steel")] { tell(x) }
-	let one = real.whole(zero, 1)
-	push(out, one)
-	push(out, real.whole(zero, spans))
-	push(out, real.within(_number(f, 3, zero)?, zero, one))
-	push(out, real.most(zero, _number(f, 4, real.ratio(zero, 11, 5))?))
+	return Bridge {
+		there: true, scheme: rows.word(f.doc, rows.field(f, 0), ""), material: rows.word(f.doc, rows.field(f, 1), "steel"), spans: int(spans),
+		open: real.within(_number(f, 3, zero)?, zero, real.whole(zero, 1)), water: real.most(zero, _number(f, 4, real.ratio(zero, 11, 5))?)
+	}
 }
 
 fn _is_kind(d: rows.Doc, at: rows.At, names: [str], kind: int) -> bool {
@@ -177,14 +178,13 @@ fn _nodes[T: real.Real](d: rows.Doc, list: [rows.At], node_of: {int: int}, zero:
 	return nodes
 }
 
-// `names`: of the kinds of roads, `lanes`: how many each has forward and how many backward. `tell` hears scheme and material of each bridge.
-fn read[T: real.Real](d: rows.Doc, names: [str], lanes: [int], zero: T, tell: fn(str)) -> [T]! {
-	let root = rows.At { row: 0 }
+// `names`: of the kinds of roads, `lanes`: how many each has forward and how many backward.
+fn network[T: real.Real](d: rows.Doc, root: rows.At, names: [str], lanes: [int], zero: T) -> Found[T]! {
 	if rows.kind_of(d, root)!=data.OBJECT { fail(PLACE+": {\"nodes\": [...], \"edges\": [...]}") }
 	let node_of: {int: int} = {}
 	let nodes = _nodes(d, _items(d, rows.value_of(d, root, "nodes")), node_of, zero)?
 	let edges: [road_net.Edge[T]] = []
-	let bridges: [T] = []
+	let bridges: [Bridge[T]] = []
 	var kind = 0 // of the edge before: neighbours mostly have the same
 	let edge_of: {int: int} = {}
 	let f = rows.fields(d, _edge_names())
@@ -225,14 +225,28 @@ fn read[T: real.Real](d: rows.Doc, names: [str], lanes: [int], zero: T, tell: fn
 		let bays: [road_net.Bay[T]] = []
 		_add_bays(bays, bay, rows.field(f, _STOPS), false, zero, i)?
 		_add_bays(bays, bay, rows.field(f, _PARKING), true, zero, i)?
-		_add_bridge(bridges, bridge, rows.field(f, _BRIDGE), zero, i, tell)?
+		push(bridges, _bridge(bridge, rows.field(f, _BRIDGE), zero, i)?)
 		edge_of[id] = i
 		let reversed = rows.flag(d, rows.field(f, _REVERSED), false)
 		push(edges, road_net.Edge { id, a, b, kind, curved, reversed, c1, c2, y1, y2, leaves, bays, entrances })
 	}
 	_check_leaves(edges, edge_of, lanes)?
-	let row = road_rows.write_roads(nodes, edges, zero)
-	for x in bridges { push(row, x) }
+	return Found { nodes, edges, bridges }
+}
+
+// The same as a row of road_rows.fdg, and behind it for each edge whether there is a bridge, and then its spans, how far it is open and the height
+// of the water. `tell` hears scheme and material of each bridge.
+fn read[T: real.Real](d: rows.Doc, names: [str], lanes: [int], zero: T, tell: fn(str)) -> [T]! {
+	let n = network(d, rows.At { row: 0 }, names, lanes, zero)?
+	let row = road_rows.write_roads(n.nodes, n.edges, zero)
+	for b in n.bridges {
+		push(row, real.whole(zero, b.there ? 1 : 0))
+		if !b.there { continue }
+		for x in [b.scheme, b.material] { tell(x) }
+		push(row, real.whole(zero, b.spans))
+		push(row, b.open)
+		push(row, b.water)
+	}
 	return row
 }
 
@@ -308,6 +322,36 @@ fn _set_bridge[T: real.Real](to: _Object, b: Bridge[T], zero: T) {
 	_set(to, "bridge", _done(one))
 }
 
+// For new ones of an editor.
+fn next_node[T: real.Real](n: Found[T]) -> int {
+	var most = 0
+	for x in n.nodes { most = max(most, x.id) }
+	return most+1
+}
+
+fn next_edge[T: real.Real](n: Found[T]) -> int {
+	var most = 0
+	for x in n.edges { most = max(most, x.id) }
+	return most+1
+}
+
+// The document of a network. `names`: of the kinds, `others`: the other values of the document as an object, or empty.
+fn said[T: real.Real](n: Found[T], names: [str], others: str, zero: T) -> str! {
+	let row = road_rows.write_roads(n.nodes, n.edges, zero)
+	let texts = [others]
+	for i in 0..len(n.edges) {
+		let b = n.bridges[i]
+		push(texts, names[n.edges[i].kind])
+		push(row, real.whole(zero, b.scheme=="" ? 0 : 1))
+		if b.scheme=="" { continue }
+		for x in [b.scheme, b.material] { push(texts, x) }
+		push(row, real.whole(zero, b.spans))
+		push(row, b.open)
+		push(row, b.water)
+	}
+	return write(row, texts)
+}
+
 struct _Words { list: [str], at: int }
 
 fn _next(w: _Words) -> str {
@@ -363,7 +407,7 @@ fn write[T: real.Real](row: [T], texts: [str]) -> str! {
 			let spans = road_rows.count(r)
 			let open = road_rows.next(r)
 			let water = road_rows.next(r)
-			_set_bridge(to, Bridge { scheme: _next(words), material: _next(words), spans, open, water }, zero)
+			_set_bridge(to, Bridge { there: true, scheme: _next(words), material: _next(words), spans, open, water }, zero)
 		}
 		push(edges, _done(to))
 	}
@@ -377,9 +421,13 @@ fn _read(text: str, names: [str], tell: fn(str)) -> [real.Fix]! {
 
 test "a network stays as it is" {
 	let text = "{\"nodes\":[{\"id\":1,\"x\":0.5,\"z\":2},{\"id\":7,\"x\":9,\"z\":2,\"y\":3}],\"edges\":[{\"id\":4,\"a\":1,\"b\":7,\"type\":\"way\",\"y1\":2,\"stops\":[{\"at\":0.25,\"side\":-1,\"length\":18,\"taper\":12,\"shelter\":false}],\"bridge\":{\"scheme\":\"beam\",\"spans\":3}}]}"
-	let said: [str] = []
-	let row = _read(text, ["way"], s => push(said, s))?
-	assert write(row, ["", "way", said[0], said[1]])?==text
+	let words: [str] = []
+	let row = _read(text, ["way"], s => push(words, s))?
+	assert write(row, ["", "way", words[0], words[1]])?==text
+	if let d = rows.open(data.bytes_of(text)) {
+		let n = network(d, rows.At { row: 0 }, ["way"], [1, 1], real.Fix { raw: 0 })?
+		assert said(n, ["way"], "", real.Fix { raw: 0 })?==text&&next_node(n)==8&&next_edge(n)==5
+	}
 }
 
 fn _nobody(text: str) {}
