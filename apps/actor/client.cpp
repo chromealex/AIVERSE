@@ -42,6 +42,7 @@
 #include "engine/view/AppearanceAuthoringService.h"
 #include "engine/view/AppearanceAssetRegistry.h"
 #include "engine/render/RenderDeviceLifetime.h"
+#include "engine/render/FlatDraw.h"
 #include "engine/render/ImGuiLayer.h"
 #include "engine/i18n/Localization.h"
 #include "imgui.h"
@@ -80,7 +81,7 @@ struct App {
     platform::ContentReader contentReader;
     render::GeometryScene staticGeometry;
     roads::RoadView roads;bool hasRoads=false;   // map "roadNetwork": the shared spline road view (engine/roads, docs/roads.md)
-    render::Renderer3D renderer;render::ImGuiLayer gui;render::Mesh cube;
+    render::Renderer3D renderer;render::FlatDraw over;render::ImGuiLayer gui;render::Mesh cube;
     fx::SpectraFxSceneHost fxScene;
     // Shared data-driven entity effects: rule per selector set, and the last
     // shot/hit counters per character life to turn them into cues.
@@ -449,7 +450,7 @@ struct App {
             roads.init(device,rules["roadTypes"],[this](const std::string& path,std::string& text){return platform::readContentFile(projectRoot+"/"+path,text);});
             roads.setMap(map);hasRoads=true;
         }
-        gui.init(device,"engine/fonts/ui.ttf",17);
+        over.init(device,"engine/fonts/ui.ttf",17);gui.init(device,"engine/fonts/ui.ttf",17);
         render::MeshBuilder builder;builder.color(render::rgba(255,255,255)).box({0,0.5f,0},{1,1,1});cube=builder.upload(device);
         loadAnimatedCharacter(device);
         lang.load([](const auto& path,auto& out){return platform::readContentFile(path,out);},"en",{"engine/lang"});
@@ -1036,7 +1037,8 @@ struct App {
         // GPU query belongs to this FPS frame's command buffer. Unsupported
         // backends transparently use measured CPU callback time only.
         horizonFrameTiming.begin(device,streamedScene.get());
-        gui.newFrame(dt);
+        over.newFrame();
+        if(settingsOpen)gui.newFrame(dt);
         auto actor=client->predicted();viewTime+=dt;
         presentHaptics(std::clamp(dt,0.0,0.25),actor);
         updateCharacterAnimations(dt,actor);
@@ -1309,8 +1311,7 @@ struct App {
         if(fxOriginReady) fxScene.render(renderer.lighting,renderer.viewProj(),cam,&renderer);
         const auto safe=platform::safeAreaInsets();
         const bool emptyStatus=touch.active()&&client->ready()&&client->connected()&&client->snapshot().race.enabled&&!client->snapshot().winner;   // buttons instead of the key list
-        ImGui::SetNextWindowPos({16+safe.left,16+safe.top});ImGui::SetNextWindowBgAlpha(0.65f);
-        ImGui::Begin("##fps",nullptr,(emptyStatus?ImGuiWindowFlags_NoBackground:0)|ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoInputs);
+        over.openPanel(16+safe.left,16+safe.top,emptyStatus?0.f:0.65f);
         {
             const auto& snap=client->snapshot();
             nemi::fledge::screen::Panel p;
@@ -1324,29 +1325,28 @@ struct App {
             p.reloading=actor.reloadUntil!=0;p.systems=config.systems.enabled;p.downed=actor.downed;{const auto* bag=actions.state("ShowInventory");p.bag=bag&&bag->active;}p.bombs=config.mode=="bomb";
             std::vector<int32_t> bag;
             if(p.bag)for(const auto& item:actor.bag){bag.push_back(int(item.type));bag.push_back(int(item.count));}
-            actor::view::drawPanel(lang,nemi::fledge::screen::panel(p,bag),[&](int i){return lang.tr(config.weapons[size_t(i)].nameKey);},[&](const std::string& text){
+            actor::view::drawPanel(over,lang,nemi::fledge::screen::panel(p,bag),[&](int i){return lang.tr(config.weapons[size_t(i)].nameKey);},[&](const std::string& text){
                 // room for the weapon buttons: the widest line ends before the first one
-                ImGui::SetWindowFontScale(1);   // it persists between frames; measure unscaled
-                const float room=touch.topRowLeft()-8-(16+safe.left)-2*ImGui::GetStyle().WindowPadding.x;
-                ImGui::SetWindowFontScale(std::clamp(room/std::max(1.f,ImGui::CalcTextSize(text.c_str()).x),0.45f,0.7f));
+                const float room=touch.topRowLeft()-8-(16+safe.left)-24;
+                return std::clamp(room/std::max(1.f,over.textSize(over.fontSize(),text).x),0.45f,0.7f);
             });
         }
         if(characterModel && characterAnimationStatsEnabled) {
-            ImGui::Text("MotionWeave: %s (%zu visible)",
+            char line[200];const auto show=[&](const char* format,auto... with){std::snprintf(line,sizeof line,format,with...);over.row(line);};
+            show("MotionWeave: %s (%zu visible)",
                 characterBakedCrowd?"GPU baked":"CPU graph",
                 backendOptions.visibleActors);
             if(!characterBakedCrowd) {
-                ImGui::Text("Workers %zu | Safe %zu | Callback %zu | Jobs %zu",
+                show("Workers %zu | Safe %zu | Callback %zu | Jobs %zu",
                     lastAnimationStats.workerThreads,lastAnimationStats.parallelEntities,
                     lastAnimationStats.serialEntities,lastAnimationStats.batches);
-                ImGui::Text("Pose %.3fms | Callback %.3fms | Est. work %zu",
+                show("Pose %.3fms | Callback %.3fms | Est. work %zu",
                     lastAnimationStats.workerPhaseMs,lastAnimationStats.serialPhaseMs,
                     lastAnimationStats.estimatedSafeCost);
             }
         }
-        ImGui::End();
-        drawInputSettings();
-        if(grid.active())grid.drawOverlays(cam,float(platform::windowWidth()),float(platform::windowHeight()));
+        over.closePanel();
+        if(grid.active())grid.drawOverlays(over,cam,float(platform::windowWidth()),float(platform::windowHeight()));
         {   // no crosshair and no weapon while racing at the wheel
             nemi::fledge::screen::Hand hand;const auto tick=client->snapshot().tick;
             hand.time=viewTime;hand.flash=float(feeling.flash);hand.hit=feeling.hit>0;hand.riding=actor.vehicle&&client->snapshot().race.enabled;hand.aim=(hands.held&aimBit)!=0;
@@ -1355,11 +1355,12 @@ struct App {
             for(const auto& cloud:client->snapshot().projectiles)
                 hand.smoke|=cloud.kind==4&&(actor.pos-cloud.pos).lengthSq()<config.systems.smokeRadius*config.systems.smokeRadius;
             if(actor.blindUntil>tick)hand.blind=std::min(1.f,float(actor.blindUntil-tick)/float(std::max(1u,config.systems.flashTicks)));
-            actor::view::drawScreen(lang,hand,client->snapshot().lastStanding,actor,config);
+            actor::view::drawScreen(over,lang,hand,client->snapshot().lastStanding,actor,config);
         }
-        ui::drawRaceHud(lang,client->snapshot().race,client->snapshot().tick,config.tickRate,safe,touch.active()?touch.stickTop()-6:0.f);
-        if(!settingsOpen)touch.draw();
-        gui.render();device.endPass();device.endFrame();
+        ui::drawRaceHud(over,lang,client->snapshot().race,client->snapshot().tick,config.tickRate,safe,touch.active()?touch.stickTop()-6:0.f);
+        const bool settings=settingsOpen;
+        if(settings)drawInputSettings();else touch.draw(over);
+        over.render();if(settings)gui.render();device.endPass();device.endFrame();
         horizonFrameTiming.finish(streamedScene.get(),frameStarted);
     }
     void shutdown(gfx::Device& device) {
@@ -1388,7 +1389,7 @@ struct App {
         staticGeometry.shutdown(device);
         if(hasRoads)roads.shutdown(device);
         platform::setPointerLock(false);
-        audio.shutdown();gui.shutdown();renderer.shutdown();
+        audio.shutdown();gui.shutdown();over.shutdown();renderer.shutdown();
         device.destroyBuffer(cube.vb);
         device.destroyBuffer(cube.ib);
         // gfx::Device is still alive: all known FPS device allocations have

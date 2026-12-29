@@ -50,7 +50,7 @@ public:
         corners.reserve(size_t(cs_.cellCount()) * 4);
         for (int id = 0; id < cs_.cellCount(); ++id) {
             const SphereCell c = cs_.cell(id);
-            for (const auto [i, j] : {std::pair{0, 0}, {1, 0}, {1, 1}, {0, 1}}) {
+            for (const auto& [i, j] : {std::pair{0, 0}, {1, 0}, {1, 1}, {0, 1}}) {
                 const Vec3 d = cs_.cornerDir(c.face, c.x + i, c.y + j);
                 corners.push_back({int32_t(q16(d.x)), int32_t(q16(d.y)), int32_t(q16(d.z))});
             }

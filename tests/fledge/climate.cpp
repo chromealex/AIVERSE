@@ -160,7 +160,7 @@ int main(int argc, char**) {
         for (int i = 0; i < 20; ++i) { const auto s = uint16_t(rng()); const auto p = DebugPalette(in(0, 2)); const auto col = debugColor(s, p); tiles.u(col.r * 65536u + col.g * 256u + col.b); }
         show("chunks", chunks); show("touch", touch); show("load", load); show("broke", broke); show("drift", drift); show("pictures", pics); show("tiles", tiles);
     }
-    const auto check = [&](const char* name, uint64_t fixed, uint64_t floats) {
+    const auto check = [&](const char* name, uint64_t fixed, [[maybe_unused]] uint64_t floats) {
 #if NEMI_NUMERIC_FLOAT
         const uint64_t was = floats;
 #else

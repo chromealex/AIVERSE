@@ -78,7 +78,7 @@ RayDrawn drawn(const RtDrawObject& o, const RtGeometryAddress& at) {
 RtInstanceGpu packInstance(const RtDrawObject& o, uint32_t materialIndex, const RtMaterialGpu& material, const RtGeometryAddress& address) {
     const RayThing row = nemi_fdg_ray_row(drawn(o, address), materialIndex, material.flags);
     RtInstanceGpu r;
-    std::memcpy(&r, &row, sizeof r);
+    std::memcpy(static_cast<void*>(&r), &row, sizeof r);
     return r;
 }
 

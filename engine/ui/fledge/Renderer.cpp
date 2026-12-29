@@ -39,7 +39,7 @@ UiRenderer::~UiRenderer() = default;
 int64_t UiRenderer::call(int what, int64_t a, int64_t b, std::span<float> numbers, std::span<const unsigned char> data) const {
     if (!state_) return 0;
     const InMemory inside(state_->memory);
-    return state_->painter.fn(state_->painter.ctx, PaintDo(what), a, b, items(numbers), {const_cast<unsigned char*>(data.data()), int64_t(data.size())});
+    return state_->painter.fn(state_->painter.ctx, PaintDo(what), a, b, numbers.data(), int32_t(numbers.size()), const_cast<unsigned char*>(data.data()), int32_t(data.size()));
 }
 
 bool UiRenderer::init(gfx::Device& dev) {

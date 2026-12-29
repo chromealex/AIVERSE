@@ -78,12 +78,12 @@ bool dispatchFused(gfx::Device& d, gfx::ComputeHandle pipeline, gfx::TextureHand
     const auto some = [](uint32_t v) { return int32_t(std::min<uint32_t>(v, INT32_MAX)); };
     for (size_t i = 0; i < 15; ++i) {
         const auto& l = layout.levels[i];
-        places[i] = {.x = some(l.x), .y = some(l.y), .width = some(l.width), .height = some(l.height)};
+        places[i] = {.x = some(l.x), .y = some(l.y), .width = some(l.width), .height = some(l.height), .groups_x = 0, .groups_y = 0};
     }
     gfx::DeviceDoor door(d);
     const ThreadMemory memory;
     return nemi_fdg_mixed_trace(door.door(), id(pipeline), id(atlas), id(depth), id(surface), id(output),
-                                {.bytes = most(layout.bytes), .count = some(layout.count), .width = some(layout.width), .height = some(layout.height)}, items(std::span(places)), numbers(u),
+                                {.bytes = most(layout.bytes), .count = some(layout.count), .width = some(layout.width), .height = some(layout.height), .unused = 0}, items(std::span(places)), numbers(u),
                                 words(u), w, h, budget, id(rays), most(rayCapacity));
 }
 
@@ -104,7 +104,7 @@ struct HybridViews {
     HybridViewRuntime* camera(const ViewResourceKey& key, uint64_t w, uint64_t h, uint32_t limit, uint64_t completed, uint32_t modes) {
         if (!door) return nullptr;
         const MixedView a{.world = key.world, .camera = key.camera, .device = key.deviceGeneration, .width = key.width, .height = key.height, .reversed = key.reversedZ,
-                          .w = uint32_t(w), .h = uint32_t(h), .modes = modes, .limit = limit};
+                          .w = uint32_t(w), .h = uint32_t(h), .modes = modes, .streaming = false, .levels = 0, .bytes = 0, .serial = 0, .limit = limit, .shown = 0};
         const ThreadMemory memory;
         const int32_t at = nemi_fdg_mixed_camera(door->door(), {&state, 1}, items(std::span(&kernels, 1)), items(std::span(views)), items(std::span(textures)), a, most(completed));
         return at < 0 ? nullptr : &runtimes[size_t(at)];

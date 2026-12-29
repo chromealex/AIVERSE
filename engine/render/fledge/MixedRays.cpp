@@ -184,7 +184,7 @@ bool encodeHybridNativeAoFrame(gfx::Device& d, HybridNativeRuntime& runtime, con
                                uint32_t samples, uint32_t frame, uint64_t completed, HybridNativePackParams params, uint64_t budget, const HybridNativeAoConvert& convert,
                                const HybridOrder& order) {
     const MixedCorners c{.receivers = value(receivers), .ranges = value(ranges), .evidence = value(aoEvidence), .out = value(output), .count = count, .each = samples, .turn = frame,
-                         .generate = id(generate), .resolve = id(resolve)};
+                         .generate = id(generate), .resolve = id(resolve), .one = 0, .width = 0};
     const Go go = [&](int32_t step) { return step == CONVERT ? convert(runtime.result(), aoEvidence, count * samples) : order(); };
     return corners(d, runtime, s, c, params, completed, budget, go);
 }
