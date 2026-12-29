@@ -138,7 +138,19 @@ git fetch origin claude/project-thread-85kgdi && git merge FETCH_HEAD
 python3 tools/fledge/generate.py && git add engine/fledge/generated && git commit --no-edit
 ```
 
-Then build `nemi_fledge`, run `ctest -R fledge_` and push. If somebody pushed in between, do it again. Never force a push there.
+### Bringing a part to the shared branch
+
+A part goes there as soon as it is ready; nobody builds the whole engine for it.
+
+1. The part gives the same as the old code: compare the two in a small program of the module, its C++ side and the old header.
+2. Its own tests pass: `fledge test` of the module and `tests/fledge/NAME.cpp`.
+3. `tools/fledge/land.sh` merges the shared branch, makes the generated files, checks the syntax of all generated C and of the C++ sides that
+   the branch changed, and pushes. If somebody pushed in between, it does that again. Never force a push there.
+4. The report and the handoff say that the whole was not built.
+
+Only the core thread builds everything and runs all tests, again and again on the newest commit. A fault that it finds goes to the thread whose
+part it is; that thread repairs it before its next part. The core thread repairs small ones itself.
+
 Changes to a file of another area, to `Call.h`, `real.fdg`, the lock of the packages or the version of the compiler: tell the other
 sessions first, as every one of them has to make the generated files again.
 

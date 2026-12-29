@@ -21,7 +21,7 @@ const _JAW_RIGHT = 25
 
 fn _finite(m: mat4) -> bool {
 	let s = m[0]-m[0]+(m[1]-m[1])+(m[2]-m[2])+(m[3]-m[3])
-	return s.x==0.0&&s.y==0.0&&s.z==0.0&&s.w==0.0
+	return s.x+s.y+s.z+s.w==0.0
 }
 
 // How much space the three sides of a matrix enclose.
@@ -186,7 +186,7 @@ value struct BoneRest {
 fn rebind(rows: [BoneRest], places: [vec3], counts, joints: [int], back, world: [mat4]) -> ! {
 	let n = len(rows)
 	let before: [mat4] = array(n, model_draft.same())
-	let state = array(n, 0)
+	let state = array(n, 0) // 1: on the way to its root, 2: stands where it stood, 3: was moved
 	let chain: [int] = []
 	for i in 0..n {
 		var at = i
@@ -205,27 +205,41 @@ fn rebind(rows: [BoneRest], places: [vec3], counts, joints: [int], back, world: 
 			let own = pose.local(places[node], r.turn, r.size)
 			let to = places[node]
 			let still = to.x==r.place.x&&to.y==r.place.y&&to.z==r.place.z
-			var old = own
-			if !still { old = pose.local(r.place, r.turn, r.size) }
-			if !_solid(own)||!still&&!_solid(old) { fail("VIVID bind rebind: singular local matrix") }
 			let up = r.parent
+			var now = own
 			if up>=0 {
-				world[node] = world[up]*own
-				before[node] = before[up]*old
-			} else {
-				world[node] = own
-				before[node] = old
+				if !_solid(own) { fail("VIVID bind rebind: singular local matrix") }
+				now = world[up]*own
 			}
-			if !_solid(world[node])||!_solid(before[node]) { fail("VIVID bind rebind: singular world matrix") }
-			state[node] = 2
+			if !_solid(now) { fail(up<0 ? "VIVID bind rebind: singular local matrix" : "VIVID bind rebind: singular world matrix") }
+			world[node] = now
+			if still&&(up<0||state[up]==2) {
+				before[node] = now
+				state[node] = 2
+				continue
+			}
+			var old = own
+			if !still {
+				old = pose.local(r.place, r.turn, r.size)
+				if !_solid(old) { fail("VIVID bind rebind: singular local matrix") }
+			}
+			if up>=0 {
+				old = before[up]*old
+				if !_solid(old) { fail("VIVID bind rebind: singular world matrix") }
+			}
+			before[node] = old
+			state[node] = 3
 		}
 	}
 	if len(counts)==0 { fail("VIVID bind rebind: no skinned skeleton to rebind") }
 	for i in 0..len(joints) {
 		let node = joints[i]
-		if node<0||node>=n||!_solid(back[i]) { fail("VIVID bind rebind: invalid skin joint") }
-		back[i] = model_draft.inverse(world[node])*before[node]*back[i]
-		if !_finite(back[i]) { fail("VIVID bind rebind: invalid inverse bind") }
+		if node<0||node>=n { fail("VIVID bind rebind: invalid skin joint") }
+		let bind = back[i]
+		if !_solid(bind) { fail("VIVID bind rebind: invalid skin joint") }
+		let next = model_draft.inverse(world[node])*before[node]*bind
+		if !_finite(next) { fail("VIVID bind rebind: invalid inverse bind") }
+		back[i] = next
 	}
 }
 

@@ -26,7 +26,6 @@
 namespace nemi::game {
 
 struct Rules;
-struct EffectParser;
 
 // Bearer ids of real units (library ModEffect::bearer / PerkDef::bearer): perks may target only the hero or allies.
 constexpr int64_t kProgBearerHero = 1, kProgBearerAlly = 2;
@@ -89,6 +88,6 @@ struct ProgressionRules {
 };
 
 // rules "progression" (called by loadRules after the effect engine is set up: on-hit payloads use it).
-void loadProgressionRules(Rules& r, const Json& j, EffectParser& ep);
+void loadProgressionRules(Rules& r, const Json& j);
 
 } // namespace nemi::game

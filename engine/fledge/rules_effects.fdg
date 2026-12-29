@@ -1,0 +1,1088 @@
+// Abilities, effects, statuses, delivery and flights of projectiles in rules.
+use game_rows as doc
+use real
+use rules_data
+use rules_doc as rules
+use rules_names
+
+fn named_statuses[T: real.Real](b: rules.Book[T], r: rules_data.Rules[T], j: doc.At) -> ! {
+	for member in rules.members(b, j) {
+		let id = member.name
+		if rules_names.find_status(r, id)>=0 {
+			fail("status '"+id+"': defined twice")
+		}
+		let s = rules_data.new_status_def(b.one)
+		s.id = id
+		push(r.statuses, s)
+	}
+	for member in rules.members(b, j) {
+		let id2 = member.name
+		let sj = member.value
+		status_body(b, r, "status '"+id2+"'", sj, rules_names.find_status(r, id2))?
+	}
+}
+
+fn read_flight[T: real.Real](b: rules.Book[T], j: doc.At, w: str) -> rules_data.ProjectileFlight[T]! {
+	let f = rules_data.new_projectile_flight(b.one)
+	only_keys(b, j, w, ["radius", "maxDistance", "lifetime", "homing", "blockTerrain", "splitBudget", "modifiers", "gravity", "verticalSpeed", "arc", "arcHeight", "arcHeightPerDistance"])?
+	f.enabled = true
+	f.gravity = number_in(b, j, "gravity", real.whole(b.one, 0), real.whole(b.one, 0), real.whole(b.one, 1000), w)?
+	f.vertical_speed = number_in(b, j, "verticalSpeed", real.whole(b.one, 0), real.opposite(real.whole(b.one, 1024)), real.whole(b.one, 1024), w)?
+	f.radius = number_in(b, j, "radius", f.radius, real.whole(b.one, 0), real.whole(b.one, 4), w)?
+	f.max_distance = number_in(b, j, "maxDistance", f.max_distance, real.ratio(b.one, 1, 100), real.whole(b.one, 4096), w)?
+	f.lifetime = number_in(b, j, "lifetime", f.lifetime, real.ratio(b.one, 1, 100), real.whole(b.one, 120), w)?
+	f.arc = boolean_in(b, j, "arc", false, w)?
+	if f.arc {
+		if real.steps(f.gravity)!=0||real.steps(f.vertical_speed)!=0 {
+			fail(w+": arc and explicit gravity/verticalSpeed are alternative trajectory definitions")
+		}
+		f.arc_height = number_in(b, j, "arcHeight", real.whole(b.one, 0), real.whole(b.one, 0), real.whole(b.one, 128), w)?
+		f.arc_height_per_distance = number_in(b, j, "arcHeightPerDistance", rules.has(b, j, "arcHeight") ? real.whole(b.one, 0) : real.ratio(b.one, 1, 4), real.whole(b.one, 0), real.whole(b.one, 4), w)?
+	} else if rules.has(b, j, "arcHeight")||rules.has(b, j, "arcHeightPerDistance") {
+		fail(w+": arc height requires arc:true")
+	}
+	f.homing = boolean_in(b, j, "homing", f.arc, w)?
+	f.block_terrain = boolean_in(b, j, "blockTerrain", true, w)?
+	f.split_budget = count_in(b, j, "splitBudget", 64, 0, 256, w)?
+	if rules.has(b, j, "modifiers")&&(!(rules.is_list(b, rules.at(b, j, "modifiers")))||rules.size(b, rules.at(b, j, "modifiers"))>16) {
+		fail(w+": modifiers must be an array of at most 16 entries")
+	}
+	for m in rules.items(b, rules.at(b, j, "modifiers")) {
+		let at = w+" modifiers["+str(len(f.modifiers))+"]"
+		let d = rules_data.new_projectile_modifier(b.one)
+		let kind = rules.text(b, m, "kind", "")
+		if kind=="damage"||kind=="speed"||kind=="radius" {
+			only_keys(b, m, at, ["kind", "factor"])?
+			d.kind = kind=="damage" ? rules_data.ProjectileModKind.Damage : (kind=="speed" ? rules_data.ProjectileModKind.Speed : rules_data.ProjectileModKind.Radius)
+			d.factor = number_in(b, m, "factor", real.whole(b.one, 1), kind=="speed" ? real.ratio(b.one, 1, 100) : real.whole(b.one, 0), real.whole(b.one, 4), at)?
+		} else if kind=="split" {
+			only_keys(b, m, at, ["kind", "count", "angle", "trigger", "after"])?
+			d.kind = rules_data.ProjectileModKind.Split
+			d.count = count_in(b, m, "count", 2, 2, 8, at)?
+			d.angle = number_in(b, m, "angle", real.whole(b.one, 30), real.whole(b.one, 0), real.whole(b.one, 360), at)?
+			if rules.has(b, m, "trigger")&&!(rules.is_text(b, rules.at(b, m, "trigger"))) {
+				fail(at+": trigger must be a string")
+			}
+			let tr = rules.text(b, m, "trigger", "hit")
+			if tr!="hit"&&tr!="time" {
+				fail(at+": trigger must be hit or time")
+			}
+			d.timed = tr=="time"
+			d.after = number_in(b, m, "after", real.whole(b.one, 0), real.whole(b.one, 0), real.whole(b.one, 120), at)?
+			if !d.timed&&rules.has(b, m, "after") {
+				fail(at+": after requires trigger time")
+			}
+		} else if kind=="ricochet"||kind=="flyThrough" {
+			let ricochet = kind=="ricochet"
+			if ricochet {
+				only_keys(b, m, at, ["kind", "count", "radius"])?
+			} else {
+				only_keys(b, m, at, ["kind", "count", "falloff"])?
+			}
+			d.kind = ricochet ? rules_data.ProjectileModKind.Ricochet : rules_data.ProjectileModKind.FlyThrough
+			d.count = count_in(b, m, "count", 1, 1, 32, at)?
+			if ricochet {
+				d.radius = number_in(b, m, "radius", real.whole(b.one, 5), real.ratio(b.one, 1, 100), real.whole(b.one, 128), at)?
+			} else {
+				d.factor = number_in(b, m, "falloff", real.whole(b.one, 1), real.whole(b.one, 0), real.whole(b.one, 1), at)?
+			}
+		} else {
+			fail(at+": unknown modifier kind '"+kind+"'")
+		}
+		push(f.modifiers, d)
+	}
+	return f
+}
+
+fn payload[T: real.Real](b: rules.Book[T], r: rules_data.Rules[T], where: str, arr: doc.At) -> int! {
+	if rules.is_null(b, arr) {
+		return -1
+	}
+	let list: [rules_data.EffectDef[T]] = []
+	if rules.is_object(b, arr) {
+		push(list, effect(b, r, where, arr)?)
+	} else {
+		for e in rules.items(b, arr) {
+			push(list, effect(b, r, where, e)?)
+		}
+	}
+	push(r.payloads, list)
+	if len(r.payloads)>30000 {
+		fail(where+": too many effect lists")
+	}
+	return (len(r.payloads)-1)
+}
+
+fn ability[T: real.Real](b: rules.Book[T], r: rules_data.Rules[T], where: str, aj: doc.At, a: rules_data.AbilityDef[T], with_levels: bool) -> ! {
+	a.id = rules.text(b, aj, "id", "ability")
+	let w = where+" ability '"+a.id+"'"
+	a.name = rules.text(b, aj, "name", a.id)
+	a.card_slot = rules.at(b, aj, "cardSlot")
+	a.target = target_kind(w, rules.text(b, aj, "target", "none"))?
+	a.range = rules.number(b, aj, "range", a.range)?
+	a.cooldown = rules.number(b, aj, "cooldown", a.cooldown)?
+	a.initial_cooldown = rules.number(b, aj, "initialCooldown", real.whole(b.one, 0))?
+	a.energy_cost = rules.number(b, aj, "energy", real.whole(b.one, 0))?
+	for member in rules.members(b, rules.at(b, aj, "cost")) {
+		let res = member.name
+		let v = member.value
+		push(a.cost, rules_data.Amount { res: rules_names.res_ref(r, w+" cost", res)?, value: rules.as_real(b, v, real.whole(b.one, 0))? })
+	}
+	a.required_level = rules.int_of(rules.whole(b, aj, "level", 1)?)
+	for rq in rules.items(b, rules.at(b, aj, "requires")) {
+		push(a.requires, rules_names.requirement_code(r, w+" requires", rules.as_text(b, rq, ""))?)
+	}
+	a.autocast = rules.flag(b, aj, "autocast", true)
+	a.aura = rules.flag(b, aj, "aura", false)
+	a.aura_radius = rules.number(b, aj, "radius", real.whole(b.one, 6))?
+	a.cast_time = rules.number(b, aj, "castTime", real.whole(b.one, 0))?
+	a.backswing = rules.number(b, aj, "backswing", real.whole(b.one, 0))?
+	a.charges_max = rules.int_of(rules.whole(b, aj, "charges", 0)?)
+	if rules.has(b, aj, "smart") {
+		a.smart = smart_rule(b, w, rules.text(b, aj, "smart", ""))?
+	}
+	for ej in rules.items(b, rules.at(b, aj, "effects")) {
+		push(a.effects, effect(b, r, w, ej)?)
+	}
+	// kept for auras / inspection
+	a.payload = delivered_payload(b, r, w, aj)?
+	a.channel = rules.text(b, rules.at(b, aj, "delivery"), "type", "instant")=="channel"
+	let d = rules.at(b, aj, "delivery")
+	if rules.is_object(b, d)&&a.channel {
+		a.channel_time = rules.number(b, d, "duration", real.whole(b.one, 3))?
+		a.channel_interval = rules.number(b, d, "interval", a.channel_interval)?
+		if !rules.above_zero(a.channel_interval) {
+			fail(w+" delivery: interval must be positive")
+		}
+	}
+	if with_levels {
+		for lv in rules.items(b, rules.at(b, aj, "levels")) {
+			let l = rules_data.new_ability_def(b.one)
+			ability(b, r, where, rules.merged(b, aj, lv), l, false)?
+			push(a.levels, l)
+		}
+	}
+}
+
+fn status[T: real.Real](b: rules.Book[T], r: rules_data.Rules[T], where: str, j: doc.At) -> int! {
+	if rules.is_text(b, j) {
+		let k = rules_names.find_status(r, rules.as_text(b, j, ""))
+		if k<0 {
+			fail(where+": unknown status '"+rules.as_text(b, j, "")+"'")
+		}
+		return k
+	}
+	if !(rules.is_object(b, j)) {
+		fail(where+": status must be an id or an object")
+	}
+	let s = rules_data.new_status_def(b.one)
+	s.id = rules.text(b, j, "id", "status"+str(len(r.statuses)))
+	push(r.statuses, s)
+	let idx = (len(r.statuses)-1)
+	status_body(b, r, where+" status '"+s.id+"'", j, idx)?
+	return idx
+}
+
+fn player_ability[T: real.Real](b: rules.Book[T], r: rules_data.Rules[T], where: str, pj: doc.At, a: rules_data.PlayerAbilityDef[T], with_levels: bool) -> ! {
+	a.id = rules.text(b, pj, "id", len(a.id)==0 ? "ability" : a.id)
+	let w = where+" '"+a.id+"'"
+	a.name = rules.text(b, pj, "name", a.id)
+	for member in rules.members(b, rules.at(b, pj, "cost")) {
+		let res = member.name
+		let v = member.value
+		push(a.cost, rules_data.Amount { res: rules_names.res_ref(r, w+" cost", res)?, value: rules.as_real(b, v, real.whole(b.one, 0))? })
+	}
+	a.cooldown = rules.number(b, pj, "cooldown", real.whole(b.one, 0))?
+	a.initial_cooldown = rules.number(b, pj, "initialCooldown", real.whole(b.one, 0))?
+	let c = rules.at(b, pj, "charges")
+	if rules.is_object(b, c) {
+		a.charges_max = rules.int_of(rules.whole(b, c, "max", 1)?)
+		for member in rules.members(b, rules.at(b, c, "rearmCost")) {
+			let res2 = member.name
+			let v2 = member.value
+			push(a.rearm_cost, rules_data.Amount { res: rules_names.res_ref(r, w+" charges.rearmCost", res2)?, value: rules.as_real(b, v2, real.whole(b.one, 0))? })
+		}
+		a.rearm_time = rules.number(b, c, "rearmTime", a.rearm_time)?
+	}
+	a.target = target_kind(w, rules.text(b, pj, "target", "point"))?
+	if a.target==rules_data.TargetKind.Unit||a.target==rules_data.TargetKind.Self {
+		fail(w+": player abilities target none, point, structure, group or player")
+	}
+	for ej in rules.items(b, rules.at(b, pj, "effects")) {
+		push(a.effects, effect(b, r, w, ej)?)
+		if a.effects[len(a.effects)-1].kind==rules_data.EffectKind.Blink {
+			fail(w+": blink needs a caster")
+		}
+	}
+	a.payload = delivered_payload(b, r, w, pj)?
+	a.cast_time = rules.number(b, pj, "castTime", real.whole(b.one, 0))?
+	for rq in rules.items(b, rules.at(b, pj, "requires")) {
+		push(a.requires, rules_names.requirement_code(r, w+" requires", rules.as_text(b, rq, ""))?)
+	}
+	a.passive = rules.flag(b, pj, "passive", false)
+	if rules.has(b, pj, "status") {
+		a.status = status(b, r, w, rules.at(b, pj, "status"))?
+	}
+	if a.passive&&a.status<0 {
+		fail(w+": a passive ability needs 'status'")
+	}
+	a.auto_every = rules.number(b, pj, "autoEvery", real.whole(b.one, 0))?
+	if rules.has(b, pj, "smart") {
+		a.smart = smart_rule(b, w, rules.text(b, pj, "smart", ""))?
+	}
+	if with_levels {
+		for lv in rules.items(b, rules.at(b, pj, "levels")) {
+			let l = rules_data.new_player_ability_def(b.one)
+			l.id = a.id
+			player_ability(b, r, where, rules.merged(b, pj, lv), l, false)?
+			push(a.levels, l)
+		}
+	}
+}
+
+fn status_body[T: real.Real](b: rules.Book[T], r: rules_data.Rules[T], where: str, j: doc.At, idx: int) -> ! {
+	let s = r.statuses[idx]
+	s.name = rules.text(b, j, "name", s.id)
+	s.tags = status_tags(b, r, rules.at(b, j, "tags"))?
+	let flags = [rules_data.PairStrLong { a: "stun", b: rules_data.ST_STUN }, rules_data.PairStrLong { a: "silence", b: rules_data.ST_SILENCE }, rules_data.PairStrLong { a: "disarm", b: rules_data.ST_DISARM }, rules_data.PairStrLong { a: "root", b: rules_data.ST_ROOT }, rules_data.PairStrLong { a: "invulnerable", b: rules_data.ST_INVULNERABLE }, rules_data.PairStrLong { a: "invisible", b: rules_data.ST_INVISIBLE }, rules_data.PairStrLong { a: "lock", b: rules_data.ST_LOCK }, rules_data.PairStrLong { a: "blind", b: rules_data.ST_BLIND }, rules_data.PairStrLong { a: "hidden", b: rules_data.ST_HIDDEN }, rules_data.PairStrLong { a: "flying", b: rules_data.ST_FLYING }, rules_data.PairStrLong { a: "fake", b: rules_data.ST_FAKE }, rules_data.PairStrLong { a: "ignoreDefense", b: rules_data.ST_IGNORE_DEFENSE }, rules_data.PairStrLong { a: "spreads", b: rules_data.ST_SPREADS }, rules_data.PairStrLong { a: "freezeRegen", b: rules_data.ST_FREEZE_REGEN }, rules_data.PairStrLong { a: "alert", b: rules_data.ST_ALERT }, rules_data.PairStrLong { a: "revealed", b: rules_data.ST_REVEALED }, rules_data.PairStrLong { a: "untargetable", b: rules_data.ST_UNTARGETABLE }, rules_data.PairStrLong { a: "skillImmune", b: rules_data.ST_SKILL_IMMUNE }, rules_data.PairStrLong { a: "hypnotised", b: rules_data.ST_HYPNOTISED }]
+	for f in rules.items(b, rules.at(b, j, "flags")) {
+		var ok_ = false
+		for row in flags {
+			let n = row.a
+			let b_ = row.b
+			if rules.as_text(b, f, "")==n {
+				s.flags |= b_
+				ok_ = true
+			}
+		}
+		if !ok_ {
+			fail(where+": unknown status flag '"+rules.as_text(b, f, "")+"'")
+		}
+	}
+	for m in rules.items(b, rules.at(b, j, "mods")) {
+		push(s.mods, timed_stat_mod(b, r, where+" mods", m)?)
+	}
+	let t = rules.at(b, j, "tick")
+	if rules.is_object(b, t) {
+		s.tick_amount = (rules.number(b, t, "damage", real.whole(b.one, 0))?)-(rules.number(b, t, "heal", real.whole(b.one, 0))?)
+		s.tick_damage_type = rules_names.damage_idx(r, rules.text(b, t, "damageType", "normal"))
+		s.tick_interval = rules.number(b, t, "interval", s.tick_interval)?
+		if !rules.above_zero(s.tick_interval) {
+			fail(where+" tick: interval must be positive")
+		}
+		if rules.has(b, t, "effects") {
+			s.tick_payload = payload(b, r, where+" tick", rules.at(b, t, "effects"))?
+		}
+	}
+	s.shield = rules.number(b, j, "shield", real.whole(b.one, 0))?
+	let st = rules.text(b, j, "stacking", "refresh")
+	s.stacking = st=="stack" ? rules_data.Stacking.Stack : (st=="independent" ? rules_data.Stacking.Independent : (st=="keep" ? rules_data.Stacking.Keep : rules_data.Stacking.Refresh))
+	if st!="refresh"&&st!="stack"&&st!="independent"&&st!="keep" {
+		fail(where+": stacking must be refresh, stack, independent or keep")
+	}
+	s.max_stacks = max(rules.int_of(rules.whole(b, j, "maxStacks", s.stacking==rules_data.Stacking.Refresh ? 1 : 5)?), 1)
+	if rules.has(b, j, "onExpire") {
+		s.on_expire = payload(b, r, where+" onExpire", rules.at(b, j, "onExpire"))?
+	}
+	if rules.has(b, j, "onCaptured") {
+		s.on_captured = payload(b, r, where+" onCaptured", rules.at(b, j, "onCaptured"))?
+	}
+	if rules.has(b, j, "onHit") {
+		s.on_hit = payload(b, r, where+" onHit", rules.at(b, j, "onHit"))?
+	}
+	for member in rules.members(b, rules.at(b, j, "incomeMult")) {
+		let res = member.name
+		let v = member.value
+		push(s.income_mult, rules_data.Amount { res: rules_names.res_ref(r, where+" incomeMult", res)?, value: rules.as_real(b, v, real.whole(b.one, 0))? })
+	}
+	s.garrison_per_second = rules.number(b, j, "garrisonPerSecond", real.whole(b.one, 0))?
+	s.send_share = rules.number(b, j, "sendShare", s.send_share)?
+	// hypnotised
+	if s.send_share<real.whole(b.one, 0)||real.whole(b.one, 1)<s.send_share {
+		fail(where+": sendShare must be 0..1")
+	}
+	s.capture_sent = rules.flag(b, j, "captureSent", s.capture_sent)
+	s.view = rules.at(b, j, "view")
+	// skill objects (SkillObjects.cpp)
+	s.spread_chance = rules.number(b, j, "spreadChance", s.spread_chance)?
+	for sl in rules.items(b, rules.at(b, j, "slots")) {
+		let k = rules.as_whole(b, sl, -1)?
+		if k<0||k>31 {
+			fail(where+": slots are loadout slot numbers 0..31")
+		}
+		s.slots |= 1<<k
+	}
+	if rules.has(b, j, "onSpawn") {
+		s.on_spawn = payload(b, r, where+" onSpawn", rules.at(b, j, "onSpawn"))?
+	}
+	s.end_on_capture = rules.flag(b, j, "endOnCapture", false)
+	s.hit_cap = rules.number(b, j, "hitCap", real.whole(b.one, 0))?
+	s.end_when_empty = rules.flag(b, j, "endWhenEmpty", false)
+	for member in rules.members(b, rules.at(b, j, "deathGain")) {
+		let res2 = member.name
+		let v2 = member.value
+		push(s.death_gain, rules_data.Amount { res: rules_names.res_ref(r, where+" deathGain", res2)?, value: rules.as_real(b, v2, real.whole(b.one, 0))? })
+	}
+	if !(len(s.death_gain)==0) {
+		r.any_death_gain = true
+	}
+	let c = rules.at(b, j, "collect")
+	if rules.is_object(b, c) {
+		s.collect = true
+		s.collect_add = rules.number(b, c, "addPerSecond", real.whole(b.one, 0))?
+	} else if !(rules.is_null(b, c)) {
+		fail(where+": collect must be an object")
+	}
+	let c2 = rules.at(b, j, "command")
+	if rules.is_object(b, c2) {
+		s.commandable = true
+		s.command_capture = rules.flag(b, c2, "capture", false)
+		s.command_percent = rules.number(b, c2, "percent", real.whole(b.one, 0))?
+	} else if !(rules.is_null(b, c2)) {
+		fail(where+": command must be an object")
+	}
+	let t2 = rules.at(b, j, "transfer")
+	if rules.is_object(b, t2) {
+		s.transfer = true
+		s.transfer_grab = rules.number(b, t2, "grab", real.whole(b.one, 0))?
+		s.transfer_fill = rules.number(b, t2, "fill", real.whole(b.one, 0))?
+		s.transfer_speed = rules.number(b, t2, "speed", s.transfer_speed)?
+		s.transfer_percent = rules.number(b, t2, "percent", s.transfer_percent)?
+		if !rules.above_zero(s.transfer_speed) {
+			fail(where+" transfer: speed must be positive")
+		}
+	} else if !(rules.is_null(b, t2)) {
+		fail(where+": transfer must be an object")
+	}
+	if s.collect {
+		r.any_collect = true
+	}
+	if rules.above_zero(s.hit_cap) {
+		r.any_hit_cap = true
+	}
+	r.statuses[idx] = s
+}
+
+fn only_keys[T: real.Real](b: rules.Book[T], j: doc.At, w: str, allowed: [str]) -> ! {
+	if !(rules.is_object(b, j)) {
+		fail(w+": expected object")
+	}
+	for member in rules.members(b, j) {
+		let k = member.name
+		if rules_names.place_of(allowed, k)<0 {
+			fail(w+": unknown field '"+k+"'")
+		}
+	}
+}
+
+fn number_in[T: real.Real](b: rules.Book[T], j: doc.At, k: str, d, lo, hi: T, w: str) -> T! {
+	if !(rules.has(b, j, k)) {
+		return d
+	}
+	if !(rules.is_number(b, rules.at(b, j, k))) {
+		fail(w+": "+k+" must be a number")
+	}
+	let v = rules.as_real(b, rules.at(b, j, k), real.whole(b.one, 0))?
+	if v<lo||hi<v {
+		fail(w+": "+k+" out of range")
+	}
+	return v
+}
+
+fn boolean_in[T: real.Real](b: rules.Book[T], j: doc.At, k: str, d: bool, w: str) -> bool! {
+	if rules.has(b, j, k)&&!rules.is_truth(b, rules.at(b, j, k)) {
+		fail(w+": "+k+" must be boolean")
+	}
+	return rules.flag(b, j, k, d)
+}
+
+fn count_in[T: real.Real](b: rules.Book[T], j: doc.At, k: str, d, lo, hi: int, w: str) -> int! {
+	let v = number_in(b, j, k, real.whole(b.one, long(d)), real.whole(b.one, long(lo)), real.whole(b.one, long(hi)), w)?
+	if real.steps(v)%65536!=0 {
+		fail(w+": "+k+" must be an integer")
+	}
+	return rules.int_of(real.cut(v))
+}
+
+fn _end[T: real.Real](b: rules.Book[T], ej: doc.At, w, key, def_: str) -> int! {
+	let s = rules.text(b, ej, key, def_)
+	if s=="point" {
+		return 0
+	}
+	if s=="caster" {
+		return 1
+	}
+	if s=="point2" {
+		return 2
+	}
+	fail(w+": "+key+" must be point, caster or point2")
+}
+
+fn effect[T: real.Real](b: rules.Book[T], r: rules_data.Rules[T], where: str, ej: doc.At) -> rules_data.EffectDef[T]! {
+	let e = rules_data.new_effect_def(b.one)
+	let kinds = [rules_data.PairStrEffectKind { a: "damage", b: rules_data.EffectKind.Damage }, rules_data.PairStrEffectKind { a: "heal", b: rules_data.EffectKind.Heal }, rules_data.PairStrEffectKind { a: "stun", b: rules_data.EffectKind.Stun }, rules_data.PairStrEffectKind { a: "buff", b: rules_data.EffectKind.Buff }, rules_data.PairStrEffectKind { a: "spawn", b: rules_data.EffectKind.Spawn }, rules_data.PairStrEffectKind { a: "blink", b: rules_data.EffectKind.Blink }, rules_data.PairStrEffectKind { a: "status", b: rules_data.EffectKind.Status }, rules_data.PairStrEffectKind { a: "dispel", b: rules_data.EffectKind.Dispel }, rules_data.PairStrEffectKind { a: "knockback", b: rules_data.EffectKind.Knockback }, rules_data.PairStrEffectKind { a: "teleport", b: rules_data.EffectKind.Teleport }, rules_data.PairStrEffectKind { a: "resource", b: rules_data.EffectKind.Resource }, rules_data.PairStrEffectKind { a: "energyBurn", b: rules_data.EffectKind.EnergyBurn }, rules_data.PairStrEffectKind { a: "reveal", b: rules_data.EffectKind.Reveal }, rules_data.PairStrEffectKind { a: "kill", b: rules_data.EffectKind.Kill }, rules_data.PairStrEffectKind { a: "area", b: rules_data.EffectKind.Area }, rules_data.PairStrEffectKind { a: "projectile", b: rules_data.EffectKind.Projectile }, rules_data.PairStrEffectKind { a: "chain", b: rules_data.EffectKind.Chain }, rules_data.PairStrEffectKind { a: "cast", b: rules_data.EffectKind.Cast }, rules_data.PairStrEffectKind { a: "garrisonKill", b: rules_data.EffectKind.GarrisonKill }, rules_data.PairStrEffectKind { a: "garrisonAdd", b: rules_data.EffectKind.GarrisonAdd }, rules_data.PairStrEffectKind { a: "garrisonConvert", b: rules_data.EffectKind.GarrisonConvert }, rules_data.PairStrEffectKind { a: "garrisonPanic", b: rules_data.EffectKind.GarrisonPanic }, rules_data.PairStrEffectKind { a: "capture", b: rules_data.EffectKind.Capture }, rules_data.PairStrEffectKind { a: "swap", b: rules_data.EffectKind.Swap }, rules_data.PairStrEffectKind { a: "transform", b: rules_data.EffectKind.Transform }, rules_data.PairStrEffectKind { a: "level", b: rules_data.EffectKind.Level }, rules_data.PairStrEffectKind { a: "equalize", b: rules_data.EffectKind.Equalize }, rules_data.PairStrEffectKind { a: "link", b: rules_data.EffectKind.Link }, rules_data.PairStrEffectKind { a: "redirect", b: rules_data.EffectKind.Redirect }, rules_data.PairStrEffectKind { a: "sendBack", b: rules_data.EffectKind.SendBack }, rules_data.PairStrEffectKind { a: "clone", b: rules_data.EffectKind.Clone }, rules_data.PairStrEffectKind { a: "formation", b: rules_data.EffectKind.Formation }, rules_data.PairStrEffectKind { a: "convert", b: rules_data.EffectKind.Convert }, rules_data.PairStrEffectKind { a: "playerStatus", b: rules_data.EffectKind.PlayerStatus }, rules_data.PairStrEffectKind { a: "equalizeResource", b: rules_data.EffectKind.EqualizeResource }, rules_data.PairStrEffectKind { a: "sacrifice", b: rules_data.EffectKind.Sacrifice }, rules_data.PairStrEffectKind { a: "stealSkill", b: rules_data.EffectKind.StealSkill }, rules_data.PairStrEffectKind { a: "cooldown", b: rules_data.EffectKind.Cooldown }, rules_data.PairStrEffectKind { a: "addCharges", b: rules_data.EffectKind.AddCharges }, rules_data.PairStrEffectKind { a: "teleportGroup", b: rules_data.EffectKind.TeleportGroup }, rules_data.PairStrEffectKind { a: "script", b: rules_data.EffectKind.Script }, rules_data.PairStrEffectKind { a: "field", b: rules_data.EffectKind.Field }, rules_data.PairStrEffectKind { a: "pull", b: rules_data.EffectKind.Pull }, rules_data.PairStrEffectKind { a: "defeat", b: rules_data.EffectKind.Defeat }, rules_data.PairStrEffectKind { a: "garrisonSend", b: rules_data.EffectKind.GarrisonSend }, rules_data.PairStrEffectKind { a: "closeGroups", b: rules_data.EffectKind.CloseGroups }]
+	let k = rules.text(b, ej, "type", "damage")
+	var known = false
+	for row in kinds {
+		let n = row.a
+		let kk = row.b
+		if k==n {
+			e.kind = kk
+			known = true
+		}
+	}
+	if !known {
+		fail(where+": unknown effect type '"+k+"'")
+	}
+	let w = where+" effect '"+k+"'"
+	let a = rules.at(b, ej, "amount")
+	if rules.is_list(b, a) {
+		e.amount = rules.as_real(b, rules.item(b, a, 0), real.whole(b.one, 0))?
+		e.amount_max = rules.as_real(b, rules.item(b, a, 1), real.whole(b.one, 0))?
+		e.random_amount = true
+		if e.amount_max<e.amount {
+			fail(w+": amount range must be [min, max]")
+		}
+	} else {
+		e.amount = rules.number(b, ej, "amount", real.whole(b.one, 0))?
+	}
+	if rules.has(b, ej, "weaponDamage") {
+		if e.kind!=rules_data.EffectKind.Damage&&e.kind!=rules_data.EffectKind.Heal {
+			fail(w+": weaponDamage is only supported for damage or heal")
+		}
+		if rules.has(b, ej, "amount")||rules.has(b, ej, "percent") {
+			fail(w+": weaponDamage cannot be combined with amount or percent")
+		}
+		if !(rules.is_number(b, rules.at(b, ej, "weaponDamage")))||(rules.as_real(b, rules.at(b, ej, "weaponDamage"), real.whole(b.one, 0))?)<real.whole(b.one, 0)||real.whole(b.one, 1000)<(rules.as_real(b, rules.at(b, ej, "weaponDamage"), real.whole(b.one, 0))?) {
+			fail(w+": weaponDamage must be a factor in [0, 1000]")
+		}
+		e.use_weapon_damage = true
+		e.weapon_damage = rules.as_real(b, rules.at(b, ej, "weaponDamage"), real.whole(b.one, 0))?
+		if rules.has(b, ej, "weaponIndex") {
+			let index = rules.whole(b, ej, "weaponIndex", -1)?
+			if !(rules.is_number(b, rules.at(b, ej, "weaponIndex")))||index<0||index>126||!((rules.as_real(b, rules.at(b, ej, "weaponIndex"), real.whole(b.one, 0))?)==real.whole(b.one, index)) {
+				fail(w+": weaponIndex must be an integer in [0, 126]")
+			}
+			e.weapon_index = rules.int_of(index)
+		}
+	} else if rules.has(b, ej, "weaponIndex")&&(e.kind==rules_data.EffectKind.Damage||e.kind==rules_data.EffectKind.Heal) {
+		fail(w+": weaponIndex requires weaponDamage")
+	}
+	if e.kind==rules_data.EffectKind.Script {
+		e.script_fn = rules.text(b, ej, "fn", "")
+		if len(e.script_fn)==0 {
+			fail(w+": needs 'fn' (a function of the game's scripts)")
+		}
+		e.script_args = ej
+	}
+	if e.kind==rules_data.EffectKind.Field {
+		// resolved against rules "fields" by loadGridFieldRules
+		e.field_name = rules.text(b, ej, "field", "")
+		if len(e.field_name)==0 {
+			fail(w+": needs 'field' (a rules \"fields\" id)")
+		}
+		let ops: int = (rules.has(b, ej, "add") ? 1 : 0)+(rules.has(b, ej, "set") ? 1 : 0)+(rules.has(b, ej, "max") ? 1 : 0)
+		if ops!=1 {
+			fail(w+": needs exactly one of 'add', 'set', 'max'")
+		}
+		e.field_op = rules.has(b, ej, "add") ? 0 : (rules.has(b, ej, "set") ? 1 : 2)
+		e.field_amount = rules.number(b, ej, rules.has(b, ej, "add") ? "add" : (rules.has(b, ej, "set") ? "set" : "max"), real.whole(b.one, 0))?
+	}
+	e.percent = rules.number(b, ej, "percent", real.whole(b.one, 0))?
+	if rules.is_text(b, rules.at(b, ej, "radius")) {
+		if rules.text(b, ej, "radius", "")!="area" {
+			fail(w+": radius must be a number or \"area\"")
+		}
+		e.area_radius = true
+	} else {
+		e.radius = rules.number(b, ej, "radius", real.whole(b.one, 0))?
+	}
+	e.budget = rules.int_of(rules.whole(b, ej, "budget", 0)?)
+	if e.kind==rules_data.EffectKind.Cooldown {
+		for sl in rules.items(b, rules.at(b, ej, "slots")) {
+			let k2 = rules.as_whole(b, sl, -1)?
+			if k2<0||k2>31 {
+				fail(w+": slots are loadout slot numbers 0..31")
+			}
+			e.slot_mask |= 1<<k2
+		}
+	}
+	if rules.is_text(b, rules.at(b, ej, "levels")) {
+		if rules.text(b, ej, "levels", "")!="max" {
+			fail(w+": levels must be a number or \"max\"")
+		}
+		e.levels_max = true
+	} else {
+		e.levels = rules.number(b, ej, "levels", real.whole(b.one, 0))?
+	}
+	let du = rules.at(b, ej, "duration")
+	if rules.is_list(b, du) {
+		e.duration = rules.as_real(b, rules.item(b, du, 0), real.whole(b.one, 0))?
+		e.duration_max = rules.as_real(b, rules.item(b, du, 1), real.whole(b.one, 0))?
+		if e.duration_max<e.duration {
+			fail(w+": duration range must be [min, max]")
+		}
+	} else {
+		e.duration = rules.number(b, ej, "duration", real.whole(b.one, 0))?
+	}
+	e.every = rules.number(b, ej, "every", real.whole(b.one, 0))?
+	if e.kind==rules_data.EffectKind.GarrisonSend||(e.kind==rules_data.EffectKind.Swap&&rules.has(b, ej, "with")) {
+		let rt: doc.At = rules.at(b, ej, e.kind==rules_data.EffectKind.Swap ? "with" : "runTo")
+		let o = rules_data.new_effect_def(b.one)
+		o.kind = rules_data.EffectKind.Cast
+		let aff = rules.text(b, rt, "affects", "own")
+		o.enemies = aff=="enemies"||aff=="all"||aff=="any"
+		o.allies = aff=="allies"||aff=="all"||aff=="any"||aff=="own"
+		filter_(b, r, w+" runTo", rules.is_object(b, rt) ? rt : rules.nowhere(), o)?
+		o.filter.units = false
+		push(r.payloads, [o])
+		e.run_to = (len(r.payloads)-1)
+		e.max_points = max(rules.int_of(rules.whole(b, ej, "maxPoints", 1)?), 1)
+		e.swap_type = rules.flag(b, ej, "swapType", false)
+	}
+	e.chance = rules.number(b, ej, "chance", e.chance)?
+	e.target_chance = rules.number(b, ej, "targetChance", e.target_chance)?
+	e.damage_type = rules_names.damage_idx(r, rules.text(b, ej, "damageType", "normal"))
+	if e.kind==rules_data.EffectKind.Buff {
+		e.mod = timed_stat_mod(b, r, w, ej)?
+	}
+	if rules.has(b, ej, "unit") {
+		e.spawn_type = rules_names.type_ref(r, w, rules.text(b, ej, "unit", ""))?
+	}
+	if e.kind==rules_data.EffectKind.Spawn&&e.spawn_type==rules_data.NO_TYPE {
+		fail(w+": needs 'unit'")
+	}
+	e.count = rules.int_of(rules.whole(b, ej, "count", 1)?)
+	e.limit = rules.int_of(rules.whole(b, ej, "limit", 0)?)
+	let friendly = e.kind==rules_data.EffectKind.Heal||e.kind==rules_data.EffectKind.GarrisonAdd||e.kind==rules_data.EffectKind.Equalize||(e.kind==rules_data.EffectKind.Buff&&!(e.mod.mul<real.whole(b.one, 1))&&!(e.mod.add<real.whole(b.one, 0)))
+	let aff2: str = rules.text(b, ej, "affects", friendly ? "allies" : "enemies")
+	e.enemies = aff2=="enemies"||aff2=="all"||aff2=="any"
+	e.allies = aff2=="allies"||aff2=="all"||aff2=="any"||aff2=="own"
+	filter_(b, r, w, ej, e)?
+	if rules.has(b, ej, "status") {
+		e.status = status(b, r, w, rules.at(b, ej, "status"))?
+	}
+	if (e.kind==rules_data.EffectKind.Status||e.kind==rules_data.EffectKind.PlayerStatus)&&e.status<0 {
+		fail(w+": needs 'status'")
+	}
+	if e.kind==rules_data.EffectKind.Chain {
+		e.chain_fx = rules.text(b, ej, "chainFx", "")
+	}
+	delivery(b, r, w, ej, e.delivery)?
+	if e.delivery.flight.enabled&&e.kind!=rules_data.EffectKind.Projectile {
+		fail(w+": flight is only valid on projectile effects")
+	}
+	if rules.has(b, ej, "effects") {
+		e.payload = payload(b, r, w, rules.at(b, ej, "effects"))?
+	}
+	if (e.kind==rules_data.EffectKind.Projectile||e.kind==rules_data.EffectKind.Chain||e.kind==rules_data.EffectKind.Cast)&&e.payload<0 {
+		fail(w+": needs 'effects'")
+	}
+	if rules.has(b, ej, "resource") {
+		e.resource = rules_names.res_ref(r, w, rules.text(b, ej, "resource", ""))?
+	}
+	if (e.kind==rules_data.EffectKind.Resource||e.kind==rules_data.EffectKind.EqualizeResource)&&e.resource<0 {
+		fail(w+": needs 'resource'")
+	}
+	e.transfer = rules.flag(b, ej, "transfer", false)
+	for member in rules.members(b, rules.at(b, ej, "gain")) {
+		let res = member.name
+		let v = member.value
+		push(e.gain, rules_data.Amount { res: rules_names.res_ref(r, w+" gain", res)?, value: rules.as_real(b, v, real.whole(b.one, 0))? })
+	}
+	if rules.has(b, ej, "to") {
+		e.to_type = rules_names.type_ref(r, w, rules.text(b, ej, "to", ""))?
+	}
+	if e.kind==rules_data.EffectKind.Transform&&e.to_type==rules_data.NO_TYPE {
+		fail(w+": needs 'to'")
+	}
+	e.keep_chance = rules.number(b, ej, "keepChance", real.whole(b.one, 0))?
+	e.level_delta = rules.int_of(rules.whole(b, ej, "delta", 1)?)
+	e.dispel_tags = status_tags(b, r, rules.at(b, ej, "dispel"))?
+	let from = rules.text(b, ej, "from", "any")
+	e.dispel_from = from=="enemies" ? 1 : (from=="allies" ? 2 : 0)
+	let mode = rules.text(b, ej, "mode", "")
+	if e.kind==rules_data.EffectKind.SendBack {
+		e.mode = mode=="reverse" ? 1 : (mode=="throwBack" ? 2 : 0)
+	}
+	if e.kind==rules_data.EffectKind.Teleport {
+		e.mode = mode=="caster" ? 1 : 0
+	}
+	if e.kind==rules_data.EffectKind.Spawn {
+		let ow = rules.text(b, ej, "owner", "caster")
+		if ow!="caster"&&ow!="hostile"&&ow!="neutral" {
+			fail(w+": owner must be caster, hostile or neutral")
+		}
+		e.mode = ow=="hostile" ? 1 : (ow=="neutral" ? 2 : 0)
+	}
+	e.fake = rules.flag(b, ej, "fake", false)
+	e.of_lost = rules.flag(b, ej, "ofLost", false)
+	e.from_caster = rules.flag(b, ej, "fromCaster", false)
+	if e.kind==rules_data.EffectKind.TeleportGroup {
+		e.tp_from = _end(b, ej, w, "origin", "point")?
+		e.tp_to = _end(b, ej, w, "destination", "point2")?
+		if e.tp_from==2 {
+			fail(w+": origin can't be point2")
+		}
+		if e.tp_from==e.tp_to {
+			fail(w+": origin and destination are the same end")
+		}
+		e.kill_tags = rules_names.tags_of(b, r, rules.at(b, ej, "killTags"))
+		if !rules.above_zero(e.radius) {
+			e.radius = real.whole(b.one, 2)
+		}
+		if !(rules.has(b, ej, "affects")) {
+			e.filter.enemies = false
+			e.filter.allies = true
+		}
+		if !(rules.has(b, ej, "kind")) {
+			e.filter.structures = false
+		}
+	}
+	if e.kind==rules_data.EffectKind.AddCharges&&!rules.above_zero(e.amount) {
+		e.amount = real.whole(b.one, 1)
+	}
+	return e
+}
+
+fn target_kind(where, tg: str) -> rules_data.TargetKind! {
+	if tg=="none" {
+		return rules_data.TargetKind.None
+	}
+	if tg=="self" {
+		return rules_data.TargetKind.Self
+	}
+	if tg=="unit" {
+		return rules_data.TargetKind.Unit
+	}
+	if tg=="point" {
+		return rules_data.TargetKind.Point
+	}
+	if tg=="structure" {
+		return rules_data.TargetKind.Structure
+	}
+	if tg=="group" {
+		return rules_data.TargetKind.Group
+	}
+	if tg=="player" {
+		return rules_data.TargetKind.Player
+	}
+	if tg=="pointPair" {
+		return rules_data.TargetKind.PointPair
+	}
+	fail(where+": unknown target '"+tg+"' (none, self, unit, point, structure, group, player, pointPair)")
+}
+
+fn smart_rule[T: real.Real](b: rules.Book[T], where, s: str) -> rules_data.SmartRule! {
+	let rules_ = [rules_data.PairStrSmartRule { a: "auto", b: rules_data.SmartRule.Auto }, rules_data.PairStrSmartRule { a: "lowestHpAlly", b: rules_data.SmartRule.LowestHpAlly }, rules_data.PairStrSmartRule { a: "densestEnemy", b: rules_data.SmartRule.DensestEnemy }, rules_data.PairStrSmartRule { a: "strongestEnemyStructure", b: rules_data.SmartRule.StrongestEnemyStructure }, rules_data.PairStrSmartRule { a: "weakestOwnStructure", b: rules_data.SmartRule.WeakestOwnStructure }, rules_data.PairStrSmartRule { a: "largestEnemyGroup", b: rules_data.SmartRule.LargestEnemyGroup }, rules_data.PairStrSmartRule { a: "ownStructureUnderAttack", b: rules_data.SmartRule.OwnStructureUnderAttack }, rules_data.PairStrSmartRule { a: "self", b: rules_data.SmartRule.Self }, rules_data.PairStrSmartRule { a: "enemyPlayer", b: rules_data.SmartRule.EnemyPlayer }, rules_data.PairStrSmartRule { a: "debuffedOwn", b: rules_data.SmartRule.DebuffedOwn }, rules_data.PairStrSmartRule { a: "ownProducer", b: rules_data.SmartRule.OwnProducer }]
+	for row in rules_ {
+		let n = row.a
+		let x = row.b
+		if s==n {
+			return x
+		}
+	}
+	fail(where+": unknown smart rule '"+s+"'")
+}
+
+// "delivery": {"type": "projectile" | "area" | "chain" | "channel" | "line" | "cone" | "instant", ...}
+fn delivered_payload[T: real.Real](b: rules.Book[T], r: rules_data.Rules[T], where: str, aj: doc.At) -> int! {
+	let d = rules.at(b, aj, "delivery")
+	var inner = payload(b, r, where, rules.at(b, aj, "effects"))?
+	if inner<0 {
+		push(r.payloads, [])
+		inner = (len(r.payloads)-1)
+	}
+	if !(rules.is_object(b, d)) {
+		return inner
+	}
+	let type_ = rules.text(b, d, "type", "instant")
+	if rules.has(b, d, "flight")&&type_!="projectile" {
+		fail(where+": flight is only valid on projectile delivery")
+	}
+	if type_=="instant" {
+		return inner
+	}
+	if type_=="channel" {
+		return inner
+	}
+	if type_=="line"||type_=="cone" {
+		for e in r.payloads[inner] {
+			if !e.filter.explicit_shape {
+				e.filter.shape = type_=="line" ? rules_data.Shape.Line : rules_data.Shape.Cone
+				e.filter.width = rules.number(b, d, "width", e.filter.width)?
+				if rules.has(b, d, "angle") {
+					e.filter.angle = cos_deg(b, real.part(rules.number(b, d, "angle", real.whole(b.one, 0))?, 2))
+				}
+				if !rules.above_zero(e.radius) {
+					e.radius = rules.number(b, d, "length", rules.number(b, aj, "range", real.whole(b.one, 6))?)?
+				}
+				e.filter.explicit_shape = true
+			}
+		}
+		return inner
+	}
+	let w = rules_data.new_effect_def(b.one)
+	if type_=="projectile" {
+		w.kind = rules_data.EffectKind.Projectile
+	} else if type_=="area" {
+		w.kind = rules_data.EffectKind.Area
+	} else if type_=="chain" {
+		w.kind = rules_data.EffectKind.Chain
+	} else {
+		fail(where+" delivery: unknown type '"+type_+"' (instant, projectile, area, chain, channel, line, cone)")
+	}
+	if w.kind==rules_data.EffectKind.Chain {
+		w.chain_fx = rules.text(b, d, "chainFx", rules.text(b, aj, "id", ""))
+	}
+	w.payload = inner
+	w.filter.shape = rules_data.Shape.Target
+	w.filter.enemies = true
+	w.enemies = w.filter.enemies
+	w.filter.neutral = rules.flag(b, d, "neutral", false)
+	w.radius = rules.number(b, d, "radius", real.whole(b.one, 0))?
+	delivery(b, r, where+" delivery", d, w.delivery)?
+	if w.delivery.flight.enabled&&w.kind!=rules_data.EffectKind.Projectile {
+		fail(where+": flight is only valid on projectile delivery")
+	}
+	if w.kind==rules_data.EffectKind.Chain&&w.delivery.jumps<=0 {
+		w.delivery.jumps = 3
+	}
+	push(r.payloads, [w])
+	return (len(r.payloads)-1)
+}
+
+fn filter_[T: real.Real](b: rules.Book[T], r: rules_data.Rules[T], where: str, j: doc.At, e: rules_data.EffectDef[T]) -> ! {
+	let f = e.filter
+	f.enemies = e.enemies
+	f.allies = e.allies
+	let aff = rules.text(b, j, "affects", "")
+	if aff=="self" {
+		f.self = true
+		f.allies = false
+		f.enemies = f.allies
+	}
+	if aff=="own" {
+		f.allies = true
+		f.enemies = false
+	}
+	if aff=="neutral" {
+		f.enemies = false
+		f.allies = f.enemies
+	}
+	// neutral objects only
+	f.neutral = rules.flag(b, j, "neutral", aff=="all"||aff=="any"||aff=="neutral")
+	if aff=="any" {
+		f.self = true
+	}
+	let sh = rules.text(b, j, "shape", "")
+	if !(len(sh)==0) {
+		let shapes = [rules_data.PairStrShape { a: "target", b: rules_data.Shape.Target }, rules_data.PairStrShape { a: "circle", b: rules_data.Shape.Circle }, rules_data.PairStrShape { a: "line", b: rules_data.Shape.Line }, rules_data.PairStrShape { a: "cone", b: rules_data.Shape.Cone }, rules_data.PairStrShape { a: "ring", b: rules_data.Shape.Ring }, rules_data.PairStrShape { a: "map", b: rules_data.Shape.Map }, rules_data.PairStrShape { a: "group", b: rules_data.Shape.Group }]
+		var ok_ = false
+		for row in shapes {
+			let n = row.a
+			let s = row.b
+			if sh==n {
+				f.shape = s
+				ok_ = true
+			}
+		}
+		if !ok_ {
+			fail(where+": unknown shape '"+sh+"' (target, circle, line, cone, ring, map, group)")
+		}
+		f.explicit_shape = true
+	} else if rules.above_zero(e.radius)||e.area_radius {
+		f.shape = rules_data.Shape.Circle
+	}
+	f.width = rules.number(b, j, "width", f.width)?
+	if rules.has(b, j, "angle") {
+		f.angle = cos_deg(b, real.part(rules.number(b, j, "angle", real.whole(b.one, 0))?, 2))
+	}
+	f.ring = rules.number(b, j, "ring", real.whole(b.one, 0))?
+	if rules.has(b, j, "layers") {
+		f.layers = 0
+		for l in rules.items(b, rules.at(b, j, "layers")) {
+			let s2 = rules.as_text(b, l, "")
+			f.layers |= s2=="air" ? 2 : (s2=="naval" ? 4 : (s2=="ground" ? (1|8) : 0))
+		}
+	}
+	let kind = rules.text(b, j, "kind", "")
+	if kind=="structure" {
+		f.units = false
+	} else if kind=="unit" {
+		f.structures = false
+	} else if !(len(kind)==0)&&kind!="any" {
+		fail(where+": kind must be unit, structure or any")
+	}
+	f.garrisons = rules.flag(b, j, "garrisons", false)
+	f.in_transit = rules.flag(b, j, "inTransit", false)
+	f.tags = rules_names.tags_of(b, r, rules.at(b, j, "tags"))
+	if rules.has(b, j, "ignoreTags") {
+		if !(rules.is_list(b, rules.at(b, j, "ignoreTags"))) {
+			fail(where+": ignoreTags must be an array")
+		}
+		for tag in rules.items(b, rules.at(b, j, "ignoreTags")) {
+			let bit: u64 = rules.is_text(b, tag) ? rules_names.tag_mask(r, rules.as_text(b, tag, "")) : 0
+			if bit==0 {
+				fail(where+": ignoreTags: unknown unit tag '"+rules.as_text(b, tag, "")+"'")
+			}
+			f.ignore_tags |= bit
+		}
+	}
+	if rules.has(b, j, "ofType") {
+		f.type = rules_names.type_ref(r, where, rules.text(b, j, "ofType", ""))?
+	}
+	let lv = rules.at(b, j, "level")
+	if rules.is_list(b, lv) {
+		f.min_level = rules.int_of(rules.as_whole(b, rules.item(b, lv, 0), 0)?)
+		f.max_level = rules.int_of(rules.as_whole(b, rules.item(b, lv, 1), 1<<20)?)
+	}
+	f.max_targets = rules.int_of(rules.whole(b, j, "maxTargets", 0)?)
+	let sort_ = rules.text(b, j, "sort", "")
+	if !(len(sort_)==0) {
+		let sorts = [rules_data.PairStrSortBy { a: "nearest", b: rules_data.SortBy.Nearest }, rules_data.PairStrSortBy { a: "farthest", b: rules_data.SortBy.Farthest }, rules_data.PairStrSortBy { a: "lowestHp", b: rules_data.SortBy.LowestHp }, rules_data.PairStrSortBy { a: "highestHp", b: rules_data.SortBy.HighestHp }, rules_data.PairStrSortBy { a: "levelLow", b: rules_data.SortBy.LevelLow }, rules_data.PairStrSortBy { a: "levelHigh", b: rules_data.SortBy.LevelHigh }, rules_data.PairStrSortBy { a: "garrisonLow", b: rules_data.SortBy.GarrisonLow }, rules_data.PairStrSortBy { a: "garrisonHigh", b: rules_data.SortBy.GarrisonHigh }, rules_data.PairStrSortBy { a: "random", b: rules_data.SortBy.Random }]
+		var ok_2 = false
+		for row in sorts {
+			let n2 = row.a
+			let s3 = row.b
+			if sort_==n2 {
+				f.sort_ = s3
+				ok_2 = true
+			}
+		}
+		if !ok_2 {
+			fail(where+": unknown sort '"+sort_+"'")
+		}
+	}
+	f.own_first = rules.flag(b, j, "ownFirst", false)
+	f.area = rules.text(b, j, "area", "")
+	f.aspect = rules.number(b, j, "aspect", f.aspect)?
+	if !rules.above_zero(f.aspect) {
+		fail(where+": aspect must be positive")
+	}
+	let hd = rules.text(b, j, "heading", "")
+	if hd=="to" {
+		f.route = 1
+	} else if hd=="from" {
+		f.route = 2
+	} else if !(len(hd)==0) {
+		fail(where+": heading must be to or from (units walking to / that left the effect target)")
+	}
+}
+
+fn status_tags[T: real.Real](b: rules.Book[T], r: rules_data.Rules[T], arr: doc.At) -> u64! {
+	var m: u64 = 0
+	for t in rules.items(b, arr) {
+		let names = r.status_tag_names
+		var it = rules_names.place_of(names, rules.as_text(b, t, ""))
+		if it<0 {
+			if len(names)>=64 {
+				fail("status tags: at most 64 distinct status tags")
+			}
+			push(names, rules.as_text(b, t, ""))
+			it = len(names)-1
+		}
+		m |= u64(1)<<it
+	}
+	return m
+}
+
+fn timed_stat_mod[T: real.Real](b: rules.Book[T], r: rules_data.Rules[T], where: str, j: doc.At) -> rules_data.StatMod[T]! {
+	let m = rules_names.stat_mod(b, where, j)?
+	if !(rules.has(b, j, "stackingGroup")) {
+		return m
+	}
+	if !(rules.is_text(b, rules.at(b, j, "stackingGroup"))) {
+		fail(where+": stackingGroup must be a nonempty string")
+	}
+	let name = rules.text(b, j, "stackingGroup", "")
+	if len(name)==0||len(name)>128 {
+		fail(where+": stackingGroup name must have 1..128 bytes")
+	}
+	if real.steps(m.lerp)!=0||real.steps(m.floor_)!=0 {
+		fail(where+": stackingGroup supports add/mul, not lerp/floor")
+	}
+	let groups = r.modifier_groups
+	var it = rules_names.place_of(groups, name)
+	if it<0 {
+		if len(groups)>=64 {
+			fail(where+": at most 64 stacking groups")
+		}
+		push(groups, name)
+		it = len(groups)-1
+	}
+	m.stacking_group = (1+it)
+	return m
+}
+
+fn delivery[T: real.Real](b: rules.Book[T], r: rules_data.Rules[T], where: str, j: doc.At, d: rules_data.DeliveryDef[T]) -> ! {
+	d.speed = rules.number(b, j, "speed", d.speed)?
+	d.homing = rules.flag(b, j, "homing", false)
+	d.arc = rules.flag(b, j, "arc", false)
+	d.arc_height = rules.number(b, j, "arcHeight", d.arc_height)?
+	d.collide = rules.flag(b, j, "collide", false)
+	if rules.has(b, j, "flight") {
+		d.flight = read_flight(b, rules.at(b, j, "flight"), where+" flight")?
+		if d.arc&&(d.arc_height<real.whole(b.one, 0)||real.whole(b.one, 128)<d.arc_height) {
+			fail(where+": flight arcHeight must be in [0,128]")
+		}
+		if d.arc&&d.flight.arc {
+			fail(where+": delivery.arc and flight.arc are alternative trajectory definitions")
+		}
+		if d.arc&&(real.steps(d.flight.gravity)!=0||real.steps(d.flight.vertical_speed)!=0) {
+			fail(where+": arc and flight gravity/verticalSpeed are alternative trajectory definitions")
+		}
+		if !rules.above_zero(d.speed)||real.whole(b.one, 1024)<d.speed {
+			fail(where+": flight speed must be in (0,1024]")
+		}
+	}
+	d.scatter = rules.number(b, j, "scatter", real.whole(b.one, 0))?
+	d.falloff = rules.number(b, j, "falloff", real.whole(b.one, 0))?
+	d.delay = rules.number(b, j, "delay", real.whole(b.one, 0))?
+	let lt = rules.at(b, j, "lifetime")
+	if rules.is_list(b, lt) {
+		d.lifetime = rules.as_real(b, rules.item(b, lt, 0), real.whole(b.one, 0))?
+		d.lifetime_max = rules.as_real(b, rules.item(b, lt, 1), real.whole(b.one, 0))?
+		if d.lifetime_max<d.lifetime {
+			fail(where+": lifetime range must be [min, max]")
+		}
+	} else {
+		d.lifetime = rules.number(b, j, "lifetime", real.whole(b.one, 0))?
+	}
+	d.interval = rules.number(b, j, "interval", d.interval)?
+	if !rules.above_zero(d.interval) {
+		fail(where+": interval must be positive")
+	}
+	let tr = rules.text(b, j, "trigger", "")
+	if tr=="periodic" {
+		d.trigger = rules_data.AreaTrigger.Periodic
+	} else if tr=="contact" {
+		d.trigger = rules_data.AreaTrigger.Contact
+	} else if !(len(tr)==0)&&tr!="once" {
+		fail(where+": trigger must be once, periodic or contact")
+	}
+	let mo = rules.text(b, j, "motion", "")
+	if mo=="toward" {
+		d.motion = rules_data.AreaMotion.Toward
+	} else if mo=="lane" {
+		d.motion = rules_data.AreaMotion.Lane
+	} else if mo=="wander" {
+		d.motion = rules_data.AreaMotion.Wander
+	} else if mo=="follow" {
+		d.motion = rules_data.AreaMotion.Follow
+	} else if mo=="orbit" {
+		d.motion = rules_data.AreaMotion.Orbit
+	} else if !(len(mo)==0)&&mo!="static" {
+		fail(where+": motion must be static, toward, lane, wander, follow or orbit")
+	}
+	d.max_triggers = rules.int_of(rules.whole(b, j, "maxTriggers", 0)?)
+	d.sight = rules.number(b, j, "sight", real.whole(b.one, 0))?
+	d.blocks_vision = rules.number(b, j, "blocksVision", real.whole(b.one, 0))?
+	let tp = rules.at(b, j, "teleportTo")
+	if rules.is_list(b, tp) {
+		d.teleport = true
+		d.teleport_offset = rules_data.Place { x: rules.as_real(b, rules.item(b, tp, 0), real.whole(b.one, 0))?, y: real.whole(b.one, 0), z: rules.as_real(b, rules.item(b, tp, 1), real.whole(b.one, 0))? }
+	}
+	if rules.has(b, j, "deathSpawn") {
+		d.death_spawn = rules_names.type_ref(r, where+" deathSpawn", rules.text(b, j, "deathSpawn", ""))?
+	}
+	d.jumps = rules.int_of(rules.whole(b, j, "jumps", 0)?)
+	d.jump_radius = rules.number(b, j, "jumpRadius", d.jump_radius)?
+	d.jump_falloff = rules.number(b, j, "jumpFalloff", d.jump_falloff)?
+	skill_objects(b, r, where, j, d)?
+}
+
+// cos(deg) by a Taylor series in fixed point (deterministic; plenty for cone angles).
+fn cos_deg[T: real.Real](b: rules.Book[T], deg: T) -> T {
+	let x = deg*real.from_steps(b.one, 1144)
+	// pi / 180 in 16.16
+	let x2 = x*x
+	var term = real.whole(b.one, 1)
+	var sum_ = term
+	for k in 1..6+1 {
+		term = real.part(real.opposite(term)*x2, (long((2*k-1)*(2*k))))
+		sum_ = sum_+term
+	}
+	return real.within(sum_, real.whole(b.one, -1), real.whole(b.one, 1))
+}
+
+// Skill objects (SkillObjects.cpp): objects spawned from units, goals, arrival / expiry / death payloads, pull profile.
+fn skill_objects[T: real.Real](b: rules.Book[T], r: rules_data.Rules[T], where: str, j: doc.At, d: rules_data.DeliveryDef[T]) -> ! {
+	let oj = rules.at(b, j, "origins")
+	if rules.is_object(b, oj) {
+		let o = rules_data.new_effect_def(b.one)
+		o.kind = rules_data.EffectKind.Cast
+		o.radius = rules.number(b, oj, "radius", real.whole(b.one, 0))?
+		let aff = rules.text(b, oj, "affects", "enemies")
+		o.enemies = aff=="enemies"||aff=="all"||aff=="any"
+		o.allies = aff=="allies"||aff=="all"||aff=="any"||aff=="own"
+		filter_(b, r, where+" origins", oj, o)?
+		if !(rules.has(b, oj, "kind")) {
+			o.filter.structures = false
+		}
+		if !o.filter.explicit_shape&&!rules.above_zero(o.radius) {
+			o.filter.shape = rules_data.Shape.Target
+		}
+		push(r.payloads, [o])
+		d.origins = (len(r.payloads)-1)
+		d.consume = rules.flag(b, oj, "consume", false)
+	} else if !(rules.is_null(b, oj)) {
+		fail(where+": origins must be an object (a target filter)")
+	}
+	let g = rules.text(b, j, "goal", "")
+	if !(len(g)==0) {
+		if d.motion==rules_data.AreaMotion.Static {
+			d.motion = rules_data.AreaMotion.Toward
+		}
+		// a goal means moving there
+		let goals = [rules_data.PairStrInt { a: "point", b: rules_data.GOAL_POINT }, rules_data.PairStrInt { a: "target", b: rules_data.GOAL_TARGET }, rules_data.PairStrInt { a: "groupTarget", b: rules_data.GOAL_GROUP_TARGET }, rules_data.PairStrInt { a: "groupSource", b: rules_data.GOAL_GROUP_SOURCE }, rules_data.PairStrInt { a: "ownStructure", b: rules_data.GOAL_OWN_STRUCTURE }, rules_data.PairStrInt { a: "enemyStructure", b: rules_data.GOAL_ENEMY_STRUCTURE }, rules_data.PairStrInt { a: "caster", b: rules_data.GOAL_CASTER }]
+		var ok_ = false
+		for row in goals {
+			let n = row.a
+			let v = row.b
+			if g==n {
+				d.goal = v
+				ok_ = true
+			}
+		}
+		if !ok_ {
+			fail(where+": unknown goal '"+g+"' (point, target, groupTarget, groupSource, ownStructure, enemyStructure, caster)")
+		}
+	}
+	if rules.has(b, j, "onArrive") {
+		d.on_arrive = payload(b, r, where+" onArrive", rules.at(b, j, "onArrive"))?
+	}
+	if rules.has(b, j, "onExpire") {
+		d.on_expire = payload(b, r, where+" onExpire", rules.at(b, j, "onExpire"))?
+	}
+	if rules.has(b, j, "onDeath") {
+		d.on_death = payload(b, r, where+" onDeath", rules.at(b, j, "onDeath"))?
+	}
+	d.accel = rules.number(b, j, "accel", real.whole(b.one, 0))?
+	d.min_speed = rules.number(b, j, "minSpeed", real.whole(b.one, 0))?
+	d.max_speed = rules.number(b, j, "maxSpeed", real.whole(b.one, 0))?
+	let st = rules.text(b, j, "start", "")
+	if st=="point" {
+		d.from_point = true
+	} else if !(len(st)==0)&&st!="caster" {
+		fail(where+": start must be caster or point")
+	}
+	d.grow = rules.number(b, j, "grow", real.whole(b.one, 0))?
+	let o2 = rules.at(b, j, "orbit")
+	if rules.is_object(b, o2) {
+		// an ellipse around the point, growing to full size
+		d.orbit_a = rules.number(b, o2, "a", real.whole(b.one, 0))?
+		d.orbit_b = rules.number(b, o2, "b", d.orbit_a)?
+		d.orbit_speed = rules.number(b, o2, "speed", real.whole(b.one, 0))?
+		d.orbit_expand = rules.number(b, o2, "expand", real.whole(b.one, 0))?
+	}
+	d.stagger = rules.number(b, j, "stagger", real.whole(b.one, 0))?
+	let of = rules.at(b, j, "offsets")
+	if rules.is_list(b, of) {
+		for p_ in rules.items(b, of) {
+			push(d.offsets, real.Flat { x: rules.as_real(b, rules.item(b, p_, 0), real.whole(b.one, 0))?, y: rules.as_real(b, rules.item(b, p_, 1), real.whole(b.one, 0))? })
+		}
+	}
+	d.shuffle = rules.flag(b, j, "shuffle", false)
+	d.shots = max(rules.int_of(rules.whole(b, j, "shots", 0)?), 0)
+}

@@ -17,7 +17,7 @@ RuleRows::RuleRows(const Json& file, RuleFile what, std::string_view path, std::
     all.add(file);
     const ThreadMemory memory;
     fl_arr_long got{};
-    if (nemi_fdg_rules_read({reinterpret_cast<uint8_t*>(all.texts.data()), int64_t(all.texts.size())}, items(std::span<const JsonRows::Spot>(all.rows)),
+    if (nemi_fdg_rule_rows_read({reinterpret_cast<uint8_t*>(all.texts.data()), int64_t(all.texts.size())}, items(std::span<const JsonRows::Spot>(all.rows)),
                             std::is_same_v<Real, Fixed>, int32_t(what), detail::given(path), items(known), &got) != 0)
         throw JsonError(nemi_fdg_error());
     row.assign(got.ptr, got.ptr + got.len);

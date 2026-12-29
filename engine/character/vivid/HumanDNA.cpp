@@ -48,7 +48,7 @@ void need(int failed) {
 
 void HumanDNA::validate() const {
     Lists l = lists(*this);
-    const ThreadMemory memory;
+    const SmallMemory memory;
     need(nemi_fdg_dna_check(view(l.numbers), items(std::span(l.whole)), GivenTexts(l.texts)));
 }
 Json HumanDNA::toJson() const {

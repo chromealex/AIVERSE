@@ -2816,7 +2816,7 @@ fn _bodies(texts: [u8], spots: [game_data.TextSpot], strict, fixed: bool) -> bod
 	out[1] = impulse.y
 	out[2] = impulse.z
 }
-@export(nemi_fdg_rules_read) fn rules_read(texts: [u8], spots: [game_data.TextSpot], exact: bool, what: int, path: str, known: [long]) -> [long]! = rule_reader.read(_sheet(texts, spots), exact, what, path, known)
+@export(nemi_fdg_rule_rows_read) fn rule_rows_read(texts: [u8], spots: [game_data.TextSpot], exact: bool, what: int, path: str, known: [long]) -> [long]! = rule_reader.read(_sheet(texts, spots), exact, what, path, known)
 @export(nemi_fdg_rules_write) fn rules_write(what: int, exact: bool, row: [long]) -> str = rule_reader.write(what, exact, row)
 
 // Worlds of blocks: voxel_*.fdg for engine/toolkit.

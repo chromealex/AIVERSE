@@ -118,6 +118,20 @@ fn names() -> [str] {
 	return out
 }
 
+fn name(channel: int) -> str = _names[channel]
+
+// The number of the channel with this name, or -1.
+fn channel(s: [u8], from, to: int) -> int {
+	for i in 0..CHANNELS {
+		let n = _names[i]
+		if len(n)!=to-from||n[0]!=s[from] { continue }
+		var k = 1
+		while k<len(n)&&n[k]==s[from+k] { k += 1 }
+		if k==len(n) { return i }
+	}
+	return -1
+}
+
 fn finite(x: f32) -> bool = x-x==f32(0.0)
 
 fn unit(x: f32) -> f32 = min(max(x, f32(0.0)), f32(1.0))

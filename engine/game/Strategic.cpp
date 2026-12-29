@@ -258,61 +258,46 @@ Entry provinceEntry(const World& w, int player, int province) {
     if (friendlyGuest) return host == player && !hostileGuest ? Entry::Transit : Entry::Denied;
     return Entry::Conquer;
 }
-CampaignDiplomacy::Facts diplomacyFacts(const World& w) {
+CampaignDiplomacy::Lands landsOf(const World& w) {
     const CampaignState& S = St(w);
-    CampaignDiplomacy::Facts facts;
+    CampaignDiplomacy::Lands lands;
     const auto table = treasuryTable(w);
+    constexpr int64_t most = 1000000;
     for (int p = 1; p <= S.players; ++p) {
         int64_t units = 0, land = 0, economy = 0;
         for (Entity e : armyList(w)) {
             const CampaignArmy& a = armyOf(w, e);
-            if (a.owner == p) for (const auto& stack : a.units) units = std::min<int64_t>(1000000, units + std::max(0, stack.count));
+            if (a.owner == p) for (const auto& stack : a.units) units = std::min(most, units + std::max(0, stack.count));
         }
         for (Entity e : provinceList(w)) if (provinceOf(w, e).owner == p) ++land;
-        for (const auto& stock : table[size_t(p)]) economy = std::min<int64_t>(1000000, economy + std::clamp<int64_t>(stock.floorInt(), 0, 1000000));
-        facts.emplace(int64_t(p), dip::FactionFacts{int64_t(p), units, economy, land,
-            (land > 0 || units > 0) && S.diplomacy && S.diplomacy->autonomous.contains(int64_t(p))});
+        for (const auto& stock : table[size_t(p)]) economy = std::min(most, economy + std::clamp<int64_t>(stock.floorInt(), 0, most));
+        lands.facts.insert(lands.facts.end(), {p, units, economy, land, (land > 0 || units > 0) && S.diplomacy && S.diplomacy->autonomous(p)});
     }
-    return facts;
-}
-std::set<CampaignDiplomacy::Pair> tradeRoutes(const World& w) {
-    std::set<CampaignDiplomacy::Pair> routes;
+    std::set<std::pair<int, int>> routes;
     for (Entity e : provinceList(w)) {
         const CampaignProvince& p = provinceOf(w, e);
         if (p.owner > 0)
-            for (Entity nb : p.adj) {
-                const auto b = provinceOf(w, nb).owner;
-                if (b > 0 && b != p.owner) routes.insert(dip::pairKey(p.owner, b));
-            }
+            for (Entity nb : p.adj)
+                if (const int b = provinceOf(w, nb).owner; b > 0 && b != p.owner) routes.insert(std::minmax(p.owner, b));
     }
-    return routes;
+    for (const auto& [a, b] : routes) lands.routes.insert(lands.routes.end(), {a, b});
+    return lands;
+}
+std::vector<Real> moneyOf(const World& w) {   // row by row, as campaign_treaties.fdg takes it
+    std::vector<Real> out;
+    for (const auto& row : treasuryTable(w)) out.insert(out.end(), row.begin(), row.end());
+    return out;
 }
 bool advanceDiplomacy(World& w, int round) {
     CampaignState& S = St(w);
     if (!S.diplomacy) return true;
-    const auto facts = diplomacyFacts(w); const auto routes = tradeRoutes(w);
-    auto next = *S.diplomacy;
-    auto money = treasuryTable(w);
-    if (!next.advance(uint32_t(round), facts, routes, S.resources, money)) return false;
-    // Symmetric, authored commerce income once per connected pact per round;
-    // not a payment taken from the other faction's wallet. No route, no income.
-    for (const auto& pair : routes) {
-        if (!next.has(pair.first, pair.second, dip::Treaty::TradePact) || next.has(pair.first, pair.second, dip::Treaty::War)) continue;
-        for (const auto& [res, amount] : next.tradeIncome) {
-            const auto found = std::find(S.resources.begin(), S.resources.end(), res);
-            if (found == S.resources.end()) return false;
-            const size_t index = size_t(found - S.resources.begin());
-            const auto credit = Real::fromInt(amount);
-            for (auto p : {pair.first, pair.second}) {
-                auto& stock = money[size_t(p)][index];
-                if (q16(stock) > INT64_MAX - q16(credit)) return false;
-                stock += credit;
-            }
-        }
-    }
-    // Commit the policy and income together, before the next player's ordinary
-    // income stage; a failed policy or overflow cannot pay one party alone.
-    *S.diplomacy = std::move(next); storeTreasury(w, money); return true;
+    auto money = moneyOf(w);
+    if (!S.diplomacy->advance(round, landsOf(w), S.resources, money)) return false;
+    auto table = treasuryTable(w);
+    const Real* from = money.data();
+    for (auto& row : table) for (Real& stock : row) stock = *from++;
+    storeTreasury(w, table);
+    return true;
 }
 void checkWinner(World& w) {
     CampaignState& S = St(w);
@@ -474,10 +459,8 @@ StrategicGame campaignCreate(const Json& def, const Json& rules, uint64_t seed) 
     S.nextArmy = std::max(S.nextArmy, int(def.getInt("nextArmy", 1)));
     if (def.has("diplomacy")) {
         S.diplomacy = CampaignDiplomacy::read(def["diplomacy"], int(np) - 1, S.turn);
-        if (!S.diplomacy->validResources(S.resources)) fail("diplomacy", "unknown payment resource");
-        for (const auto& [res, amount] : S.diplomacy->tradeIncome) {
-            (void)amount; (void)resIndex("diplomacy.tradeIncome", res);
-        }
+        if (!S.diplomacy->payable(S.resources)) fail("diplomacy", "unknown payment resource");
+        if (const auto strange = S.diplomacy->strangeTrade(S.resources); !strange.empty()) (void)resIndex("diplomacy.tradeIncome", strange);
     }
     for (auto& bj : def["battles"].items()) {
         BattleReport r;
@@ -607,51 +590,15 @@ bool campaignMayConquerProvince(const StrategicGame& g, int player, int province
 }
 bool campaignCanBotPlay(const StrategicGame& g, int player) {
     const CampaignState& S = St(g.world);
-    return !S.diplomacy || S.diplomacy->autonomous.contains(player);
+    return !S.diplomacy || S.diplomacy->autonomous(player);
 }
 Json campaignDiplomacyView(const StrategicGame& g) {
     const World& w = g.world;
     const CampaignState& S = St(w);
-    const auto& diplomacy_ = S.diplomacy;
-    const int turn_ = S.turn;
-    const auto& resources_ = S.resources;
-    const std::vector<std::string> playerNames_ = names(w);
-    auto out=Json::object();out.set("enabled",Json::fromBool(bool(diplomacy_)));
-    if(!diplomacy_)return out;
-    const auto facts=diplomacyFacts(w);const auto routes=tradeRoutes(w);
-    const dip::DiplomacyConfig config;
-    auto pairs=Json::array(),factions=Json::array(),resources=Json::array();
-    for(const auto& name:resources_)resources.push(Json::string(name));
-    for(const auto& [id,f]:facts){
-        auto row=Json::object();
-        row.set("id",Json::number(id));row.set("name",Json::string(playerNames_[size_t(id)]));
-        row.set("active",Json::fromBool(CampaignDiplomacy::active(facts,id)));
-        row.set("ai",Json::fromBool(f.ai));row.set("military",Json::number(f.military));
-        row.set("territory",Json::number(f.territory));row.set("economy",Json::number(f.economy));
-        factions.push(std::move(row));
-    }
-    for(const auto& [a,fa]:facts)for(const auto& [b,fb]:facts){
-        (void)fa;(void)fb;if(a>=b)continue;
-        auto row=Json::object(),treaties=Json::array();
-        row.set("a",Json::number(a));row.set("b",Json::number(b));
-        row.set("relation",Json::number(dip::relation(diplomacy_->state,config,a,b)));
-        row.set("route",Json::fromBool(routes.contains(dip::pairKey(a,b))));
-        row.set("protected",Json::fromBool(diplomacy_->protects(int(a),int(b),turn_)));
-        row.set("passage",Json::fromBool(diplomacy_->passage(int(a),int(b))));
-        row.set("canWar",Json::fromBool(diplomacy_->canWar(a,b,uint32_t(turn_))));
-        if(const auto it=diplomacy_->state.pairs.find(dip::pairKey(a,b));it!=diplomacy_->state.pairs.end()){
-            row.set("truceUntil",Json::number(int64_t(it->second.truceUntil)));
-            for(const auto& [t,round]:it->second.treaties){
-                auto term=Json::object();term.set("kind",Json::string(CampaignDiplomacy::treatyName(t)));
-                term.set("since",Json::number(int64_t(round)));
-                term.set("canBreak",Json::fromBool(diplomacy_->canBreak(a,b,t,uint32_t(turn_))));
-                treaties.push(std::move(term));
-            }
-        }
-        row.set("treaties",std::move(treaties));pairs.push(std::move(row));
-    }
-    out.set("factions",std::move(factions));out.set("resources",std::move(resources));
-    out.set("pairs",std::move(pairs));out.set("terms",diplomacy_->json());return out;
+    if (S.diplomacy) return S.diplomacy->view(landsOf(w), names(w), S.resources, S.turn);
+    auto out = Json::object();
+    out.set("enabled", Json::fromBool(false));
+    return out;
 }
 
 bool campaignDiplomaticOrder(StrategicGame& g, int player, const Json& order, std::string* err) {
@@ -660,11 +607,10 @@ bool campaignDiplomaticOrder(StrategicGame& g, int player, const Json& order, st
     if (S.winner || player != S.current || !S.diplomacy) {
         setErr(err, "diplomacy requires the current seat of an active diplomatic campaign"); return false;
     }
-    auto money = treasuryTable(w);
-    if (!S.diplomacy->request(player, order, uint32_t(S.turn), diplomacyFacts(w), tradeRoutes(w), S.resources, money)) {
+    auto money = moneyOf(w);
+    if (!S.diplomacy->request(player, order, S.turn, landsOf(w), S.resources, money)) {
         setErr(err, "diplomatic request not permitted, expired, or conflicts with current terms"); return false;
     }
-    storeTreasury(w, money);
     return true;
 }
 
