@@ -50,7 +50,7 @@ fn _sprite_doc(texts: [u8], spots: [game_data.TextSpot]) -> game_rows.Doc = game
 
 @export(nemi_fdg_sprite_lay) fn lay(
 	w, h: int, flags: [u8], level: [i8], height: [i16], corner: [i16], e: sprite_lay.SpriteEye, f: sprite_file.SpriteForm, s: sprite_file.SpriteShade,
-	show: sprite_lay.SpriteShow, frame, net: [f32], shape: [vec2], sheet: [f32], spots: [sprite_lay.SpriteSpot], pieces: [sprite_lay.SpritePiece]
+	show: sprite_lay.SpriteShow, frame, net: [f32], shape: [vec2], sheet: [f32], spots: [sprite_lay.SpriteSpot], pieces: [sprite_lay.LaidPiece]
 ) -> long {
 	let g = view_ground.Ground { w: w, h: h, flags: flags, level: level, height: height, dig: [], corner: corner, raised: e.raised }
 	return sprite_lay.lay(g, e, f, s, show, frame, net, shape, sheet, spots, pieces)

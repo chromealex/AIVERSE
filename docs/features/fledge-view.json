@@ -408,7 +408,13 @@
     "engine/view/fledge/PlanetPlants.cpp",
     "engine/view/fledge/RegionSwipe.cpp",
     "engine/view/fledge/SpriteFile.cpp",
-    "engine/view/fledge/SpriteLay.cpp"
+    "engine/view/fledge/SpriteLay.cpp",
+    "engine/fledge/graph_cloud.fdg",
+    "engine/fledge/exports/view_cloud.fdg",
+    "engine/fx/fledge/GraphParticles.cpp",
+    "engine/fledge/graph_pool.fdg",
+    "engine/fledge/exports/view_graph_pool.fdg",
+    "engine/fx/fledge/GraphPool.cpp"
   ],
   "traits": {
     "editable": false,
