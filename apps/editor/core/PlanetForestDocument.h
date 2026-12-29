@@ -106,12 +106,8 @@ inline void validateStudioPlanetForest(const editor::MapDoc& doc,const Json& rul
         (void)integer(item,"coverageMetres",32,1,4096);
     }
 }
-inline bool editStudioPlanetForest(editor::MapDoc& doc,const Json& rules,const Json& params){
-    if(!params["mapPath"].isString()||params.getStr("mapPath")!=doc.path||
-       !params["expectedRevision"].isString()||params.getStr("expectedRevision")!=std::to_string(doc.revision))
-        throw std::invalid_argument("Stale planet forest document; reload before editing");
-    if(!params.has("forest")||!params.has("catalog"))throw std::invalid_argument("Complete forest and catalog required");
-    const auto& forest=params["forest"];const auto& catalog=params["catalog"];
+// Puts a forest and its catalogue into the map as one step to undo; null takes one away. False if nothing changes.
+inline bool putPlanetForest(editor::MapDoc& doc,const Json& rules,const Json& forest,const Json& catalog){
     validateStudioPlanetForest(doc,rules,forest,catalog);
     auto next=doc.data.worldExtra;
     if(forest.isNull())next.erase("planetForest");else next.set("planetForest",forest);
@@ -119,74 +115,6 @@ inline bool editStudioPlanetForest(editor::MapDoc& doc,const Json& rules,const J
     if(next==doc.data.worldExtra)return false;
     doc.beginEdit();doc.data.worldExtra=std::move(next);doc.touched();return true;
 }
-// One click = one complete validated MapDoc transaction. No synthetic entity.
-inline void placeStudioPlanetForest(editor::MapDoc& doc,const Json& rules,const Json& params){
-    if(!params["mapPath"].isString()||!params["expectedRevision"].isString()||params.getStr("mapPath")!=doc.path||params.getStr("expectedRevision")!=std::to_string(doc.revision))
-        throw std::invalid_argument("Stale forest planting request");
-    const auto state=studioPlanetForestDocument(doc,rules);
-    auto forest=state["forest"];
-    if(!forest.isObject())throw std::invalid_argument("Configure forest species first");
-    const auto species=lib::worldprocess::planetBankInteger(params,"species",0,1,1000000);
-    if(!species)throw std::invalid_argument("Choose species");
-    const auto habit=params.getStr("habit","tree");
-    if(habit!="tree"&&habit!="shrub"&&habit!="grass")throw std::invalid_argument("Invalid habit");
-    std::set<uint64_t> used;
-    for(const auto& row:forest["plants"].items())used.insert(uint64_t(row.getInt("key")));
-    uint64_t key=1;while(used.contains(key))++key;
-    Json plant=Json::object();plant.set("species",Json::number(species));plant.set("key",Json::number(int64_t(key)));
-    plant.set("habit",Json::string(habit));
-    if(params.has("at")==params.has("entity"))throw std::invalid_argument("Give exactly one of at or entity");
-    if(params.has("at"))plant.set("at",params["at"]);else plant.set("entity",params["entity"]);
-    if(params.has("ageTicks"))plant.set("ageTicks",params["ageTicks"]);
-    auto plants=forest["plants"];if(!plants.isArray())throw std::invalid_argument("Invalid plants array");
-    plants.push(std::move(plant));forest.set("plants",std::move(plants));
-    Json patch=params;patch.set("forest",forest);patch.set("catalog",state["catalog"]);
-    editStudioPlanetForest(doc,rules,patch);
-}
-// Stable identity, not row index. Moving a shared marker is deliberately forbidden.
-inline bool moveStudioPlanetForest(editor::MapDoc& doc,const Json& rules,const Json& params){
-    if(!params["mapPath"].isString()||!params["expectedRevision"].isString()||
-       params.getStr("mapPath")!=doc.path||params.getStr("expectedRevision")!=std::to_string(doc.revision))
-        throw std::invalid_argument("Stale forest relocation request");
-    const auto state=studioPlanetForestDocument(doc,rules);
-    auto forest=state["forest"];
-    const auto species=lib::worldprocess::planetBankInteger(params,"species",0,1,1000000);
-    const auto key=lib::worldprocess::planetBankInteger(params,"key",0,1,1000000000);
-    if(!species||!key||!forest.isObject()||!forest["plants"].isArray())
-        throw std::invalid_argument("Invalid forest relocation identity");
-    auto plants=forest["plants"];
-    Json* target=nullptr;
-    for(auto& row:plants.itemsMut()){
-        if(row.getInt("species")!=species||row.getInt("key")!=key)continue;
-        if(target)throw std::invalid_argument("Ambiguous forest identity");
-        target=&row;
-    }
-    if(!target)throw std::invalid_argument("Plant no longer exists");
-    if(target->has("entity")||!target->has("at"))
-        throw std::invalid_argument("Convert marker-bound plant to direct coordinates first");
-    if(!params["at"].isObject())throw std::invalid_argument("Missing destination surface");
-    if((*target)["at"]==params["at"])return false;
-    target->set("at",params["at"]);forest.set("plants",std::move(plants));
-    Json patch=params;patch.set("forest",forest);patch.set("catalog",state["catalog"]);
-    return editStudioPlanetForest(doc,rules,patch);
-}
-inline bool removeStudioPlanetForest(MapDoc& doc,const Json& rules,const Json& params){
-    if(!params["mapPath"].isString()||!params["expectedRevision"].isString()||
-       params.getStr("mapPath")!=doc.path||params.getStr("expectedRevision")!=std::to_string(doc.revision))
-        throw std::invalid_argument("Stale forest removal request");
-    const auto state=studioPlanetForestDocument(doc,rules);auto forest=state["forest"];
-    const auto species=lib::worldprocess::planetBankInteger(params,"species",0,1,1000000);
-    const auto key=lib::worldprocess::planetBankInteger(params,"key",0,1,1000000000);
-    if(!species||!key||!forest.isObject()||!forest["plants"].isArray())
-        throw std::invalid_argument("Invalid forest removal identity");
-    Json plants=Json::array();size_t matches=0;
-    for(const auto& row:forest["plants"].items()){
-        if(row.getInt("species")==species&&row.getInt("key")==key){++matches;continue;}
-        plants.push(row);
-    }
-    if(matches!=1)throw std::invalid_argument("Missing or ambiguous forest plant");
-    forest.set("plants",std::move(plants));
-    Json patch=params;patch.set("forest",forest);patch.set("catalog",state["catalog"]);
-    return editStudioPlanetForest(doc,rules,patch);
-}
+// planet_forest_set, _plant, _move or _remove of apps/editor/fledge/planet_ops.fdg on a document without a workspace.
+bool changePlanetForest(MapDoc& doc,const Json& rules,const std::string& action,const Json& params);
 } // namespace nemi::editor

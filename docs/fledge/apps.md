@@ -99,6 +99,7 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Layers over the scene of Studio, how many rows of a running planet fit into one message | `apps/editor/fledge/studio_layers.fdg` | `apps/studio-native/{StudioNatureLayers,StudioWorldProcessLiveOptions,StudioPlanetLiveBudget}.h` |
 | Files that the texts of a project name, and where | `apps/editor/fledge/asset_names.fdg` | C++ of `apps/studio-native/StudioAssetUsage.h` (rest of it: reading the files) |
 | Rules, settings, history and builds of a project for agents; the operations that only an open Studio does | `apps/editor/fledge/{game_documents,game_projects,studio_links}.fdg` | C++ of `apps/editor/core/Workspace.cpp` (host: `GameDocuments.cpp`) |
+| Planets, forests planted on them and the generator of maps, for agents | `apps/editor/fledge/{planet_ops,gen_ops}.fdg` | C++ of `apps/editor/core/{PlanetOps,PlanetDetailOps,GenOps}.cpp`, `PlanetForestDocument.h` |
 | Who is out, who won, waves, automatic buildings, selling | `engine/fledge/match_rules.fdg` | `engine/game/lua/{victory,waves,commands}.lua` |
 
 ## The library of the editor

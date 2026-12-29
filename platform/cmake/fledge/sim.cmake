@@ -101,13 +101,16 @@ foreach(NEMI_RULES rules rule_minds devices voxels last_standing hidden_zones ra
 endforeach()
 nemi_fledge_test(volume engine/cloth/Volume.cpp)
 nemi_fledge_test(neural)
-foreach(NEMI_RULES liquid_files wreck_files portals shatter)   # these need the solver and the ECS
+foreach(NEMI_RULES liquid_files wreck_files portals shatter processes supports)   # these need the solver and the ECS
     nemi_fledge_test(${NEMI_RULES})
     if(TARGET nemi_fledge_${NEMI_RULES}_tests)
         target_include_directories(nemi_fledge_${NEMI_RULES}_tests PRIVATE libraries/include)
         target_link_libraries(nemi_fledge_${NEMI_RULES}_tests PRIVATE nemi_engine)
     endif()
 endforeach()
+if(TARGET nemi_fledge_processes_tests)
+    target_link_libraries(nemi_fledge_processes_tests PRIVATE nemi_game)   # surfaces of planets
+endif()
 nemi_fledge_test(motion_files engine/data/Json.cpp engine/core/Fixed.cpp)
 nemi_fledge_test(neural_files)
 target_link_libraries(nemi_fledge_neural_files_tests PRIVATE nemi_neural)
