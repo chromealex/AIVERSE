@@ -13,6 +13,7 @@ use atlas
 use atlas_rules
 use audio_bank as sounds
 use geometry/outline as outlines
+use balance_ops
 use build_files as game_parts
 use build_modules as optional
 use build_plugins as native
@@ -1484,6 +1485,7 @@ fn _kit(frame, button: [u8], accent, base, trim: pictures.Color, painted, flat: 
 // Every group by itself: a call builds the texts of the one that it needs.
 fn _ops(group: str) -> [ops.Op] {
 	return match group {
+		"balance" => balance_ops.table()
 		"cloud" => cloud_ops.table()
 		"fog" => fog_ops.table()
 		"haptics" => haptics_ops.table()

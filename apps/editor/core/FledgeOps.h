@@ -3,6 +3,6 @@
 #include "Workspace.h"
 
 namespace nemi::editor {
-// "cloud", "fog", "haptics", "packages" or "port".
+// "balance", "cloud", "fog", "haptics", "packages" or "port".
 void registerFledgeOps(Workspace& ws, const char* group);
 }

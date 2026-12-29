@@ -1,4 +1,6 @@
 #include "FledgeOps.h"
+#include "BalanceOps.h"
+#include "NativeBuildOps.h"
 #include "PackageTool.h"
 #include "PortOps.h"
 #include "StudioPlugin.h"
@@ -97,7 +99,9 @@ Json around(const Workspace& ws, const std::string& needs, std::string& file) {
     std::istringstream words(needs);
     for (std::string need; words >> need;) {
         if (need.starts_with("file:")) file = engineFile(ws, need.substr(5));
-        else if (!open) continue;
+        else if (!open || need == "simulation") continue;
+        else if (need == "game.types") out.set(need, balanceTypes(ws));
+        else if (need == "game.armorTypes") out.set(need, balanceArmorTypes(ws));
         else if (need.starts_with("rules.")) out.set(need, ws.project.rulesJson[need.substr(6)]);
         else out.set(need, ws.project.manifest[need.substr(9)]); // "manifest."
     }
@@ -125,13 +129,22 @@ void registerFledgeOps(Workspace& ws, const char* group) {
     for (auto& op : fledge::editorOps(group)) {
         const auto run = [&ws, group = std::string(group), name = op.name, needs = op.needs](const Json& p) {
             std::string file;
-            const Json project = around(ws, needs, file);
-            const Json step = Json::parse(fledge::editorOpStep(group, name, p.dump(-1), project.dump(-1), file));
+            const std::string params = p.dump(-1);
+            Json project = around(ws, needs, file);
+            const auto next = [&] { return Json::parse(fledge::editorOpStep(group, name, params, project.dump(-1), file)); };
+            Json step = next();
+            if (step.has("ask")) {
+                const auto& ask = step["ask"].items();
+                project.set("got", ask[0].str() == "fights" ? balanceFights(ws, ask[1]) : balanceMatches(ws, ask[1]));
+                step = next();
+            }
             Json out = make(ws, step);
             if (step.has("note")) ws.note({step.has("save") ? Change::Project : Change::Rules, 0, 0, -1, -1, -1, step.getStr("note")});
             return out;
         };
-        ws.registerOp({std::move(op.name), std::move(op.about), Json::parse(op.schema), run, false});
+        Workspace::Op made{std::move(op.name), std::move(op.about), Json::parse(op.schema), run, false};
+        if (op.needs.starts_with("simulation")) registerNativeSimulationCheck(ws, std::move(made));
+        else ws.registerOp(std::move(made));
     }
 }
 

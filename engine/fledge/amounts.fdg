@@ -28,7 +28,7 @@ fn decimal(v: f64, places: int) -> str {
 fn short(v: f64, places: int) -> str {
 	let s = decimal(v, places)
 	var end = len(s)
-	while s[end-1]=='0' { end-- }
+	while places>0&&s[end-1]=='0' { end-- }
 	if s[end-1]=='.' { end-- }
 	let out = s[0..end]
 	return out=="-0" ? "0" : out
@@ -57,7 +57,7 @@ fn bytes_text(n: long) -> str {
 
 test "numbers are rounded as printf does it" {
 	assert decimal(0.125, 2)=="0.12"&&decimal(0.375, 2)=="0.38"&&decimal(1.005, 2)=="1.00"&&decimal(0.995, 2)=="0.99"
-	assert decimal(0.25, 1)=="0.2"&&decimal(9.96, 1)=="10.0"&&decimal(2.5, 0)=="2"&&decimal(3.5, 0)=="4"&&decimal(20.00625, 4)=="20.0063"&&decimal(0.00125, 4)=="0.0013"&&decimal(-1.5, 1)=="-1.5"
+	assert decimal(0.25, 1)=="0.2"&&decimal(9.96, 1)=="10.0"&&decimal(2.5, 0)=="2"&&decimal(3.5, 0)=="4"&&decimal(20.00625, 4)=="20.0063"&&decimal(0.00125, 4)=="0.0013"&&short(100.0, 0)=="100"&&decimal(-1.5, 1)=="-1.5"
 	assert decimal(0.0625, 3)=="0.062"&&decimal(0.1875, 3)=="0.188"&&decimal(1.0045, 3)=="1.004"&&decimal(0.9996, 3)=="1.000"
 }
 

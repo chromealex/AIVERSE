@@ -24,11 +24,11 @@ void check(const std::string& got, const std::string& want) {
 
 int main() {
     std::set<std::string> names;
-    for (const char* group : {"cloud", "fog", "haptics", "packages", "port"})
+    for (const char* group : {"balance", "cloud", "fog", "haptics", "packages", "port"})
         for (const auto& op : fledge::editorOps(group)) {
             NEMI_TEST_CHECK(names.insert(op.name).second && !op.about.empty() && op.schema.starts_with("{\"properties\":"));
         }
-    NEMI_TEST_CHECK(names.size() == 43);
+    NEMI_TEST_CHECK(names.size() == 47);
     NEMI_TEST_CHECK(fledge::editorOps("none").empty());
 
     check(step("packages", "package_add", R"({"id":"stone@^1.0","force":true})"),
@@ -56,5 +56,30 @@ int main() {
     NEMI_TEST_CHECK(saved.starts_with(R"({"save":"haptics","value":{"rules":[]},"history":)") && saved.find("\"changed\":true") != std::string::npos);
     check(step("haptics", "haptics_set", R"({"haptics":null,"expectedVersion":"{}"})"), "! Haptic settings changed. Read haptics_get again before saving.");
     check(step("haptics", "haptics_preview", R"({"effect":"none"})"), "! unknown effect 'none': pass effect (an id), definition or event");
+    // Two kinds of units, a fight of three rounds and two matches. The first call says what is to be fought, the second what came of it.
+    const std::string game = R"("dir":"/game","game.armorTypes":["light","heavy"],"game.types":[
+        {"id":"orc","name":"Orc","structure":false,"cost":[["gold",60]],"hp":80,"armor":2,"armorType":0,"speed":2.5,"time":12,"supply":1,"radius":0.5,
+         "weapons":[{"damage":9,"cooldown":1.5,"range":1.25,"against":[1,0.5]}]},
+        {"id":"tank","name":"Tank","structure":false,"cost":[["gold",100],["oil",50]],"hp":300,"armor":12,"armorType":1,"speed":1,"time":30.25,"supply":0,"radius":1,
+         "weapons":[{"damage":40,"cooldown":2,"range":6,"against":[1.5,1]}]},
+        {"id":"wall","name":"Wall","structure":true,"cost":[["gold",5]],"hp":500,"armor":0,"armorType":1,"speed":0,"time":1,"supply":0,"radius":1,"weapons":[]}])";
+    const char* duel = R"({"a":{"type":"orc","count":5},"b":"tank","equalCost":true,"weights":{"oil":2},"runs":3})";
+    const std::string asked = step("balance", "balance_duel", duel, ("{" + game + "}").c_str());
+    NEMI_TEST_CHECK(asked.starts_with(R"({"ask":["fights",[{"map":{"name":"arena","size":[36,32],"terrain":{"rows":["....)"));
+    NEMI_TEST_CHECK(asked.find(R"({"type":"orc","owner":1,"pos":[10.9,14.9]})") != std::string::npos && asked.ends_with(R"("runs":3,"seconds":120.0}]]})"));
+    check(step("balance", "balance_duel", duel, ("{" + game + R"(,"got":[[[10.5,2,0,1.5,0],[12,0,1,0,0.25],[120,1,1,1,1]]]})").c_str()),
+          R"({"result":{"a":{"type":"orc","count":5,"cost":300,"winRate":0.33,"survivors":1,"hpLeft":0.17,"costEfficiency":1.11,"flawless":false},)"
+          R"("b":{"type":"tank","count":2,"cost":400,"winRate":0.33,"survivors":0.7,"hpLeft":0.21,"costEfficiency":0.9,"flawless":false},)"
+          R"("draws":1,"seconds":47.5,"runs":3,"summary":"Дуэль 5× orc против 2× tank: сильнее ничья, победы 33% / 33%"}})");
+    check(step("balance", "balance_stats", R"({"type":"tank"})", ("{" + game + "}").c_str()).substr(0, 249),
+          R"({"result":{"types":[{"type":"tank","name":"Tank","cost":{"gold":100,"oil":50},"costValue":150,"hp":300,"armor":12,"armorType":"heavy","speed":1,"buildTime":30.2,)"
+          R"("dps":{"light":30,"heavy":20},"range":6,"dpsPerCost":20,"ehpVs10":1500,"ehpPerCost":10}])");
+    const std::string batch = step("balance", "balance_batch", "{}", ("{" + game + R"(,"got":[
+        {"result":1,"seconds":61.5,"players":[{"slot":1,"name":"A","team":1,"faction":"x"},{"slot":2,"name":"B","team":2,"faction":"y"}],"built":[[0,4]],"lost":[[0,1]]},
+        {"result":0,"seconds":90,"players":[{"slot":1,"name":"A","team":1,"faction":"y"},{"slot":2,"name":"B","team":2,"faction":"x"}],"built":[],"lost":[]}]})").c_str());
+    NEMI_TEST_CHECK(batch.find(R"("factions":{"x":{"wins":1,"games":2,"winRate":0.5},"y":{"wins":0,"games":2,"winRate":0}},"seconds":{"avg":76,"min":62,"median":90,"max":90})") != std::string::npos);
+    NEMI_TEST_CHECK(batch.find(R"~("perGame":{"orc":{"built":2,"lost":0.5}},"neverBuilt":["tank","wall"],"games":[{"seed":1,"winner":"A (x)","seconds":61})~") != std::string::npos);
+    if (batch.find("\"games\":[{\"seed\":1") == std::string::npos) std::fprintf(stderr, "%s\n", batch.c_str());
+    check(step("balance", "balance_matrix", R"({"types":["orc"]})", ("{" + game + "}").c_str()), "! need at least two combat unit types");
     std::puts("editor ops: ok");
 }

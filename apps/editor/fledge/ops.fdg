@@ -8,6 +8,8 @@
 //   call         run another operation: [name, parameters]
 //   save         a part of game.json, then `result`
 //   file         `result` with the text of a file of the engine as "text"
+//   ask          something that takes long, such as matches: [what, with]. Then the operation is called once more, with the answer as "got"
+//                in `around`
 // `note` tells the windows after a step that rules changed.
 use game_data as data
 
@@ -21,7 +23,7 @@ struct Op {
 	name: str
 	about: str
 	schema: str // of the parameters: JSON, or words for `schema`
-	needs: str // of the project, with spaces between: "rules.NAME", "manifest.NAME", or one "file:PATH" for a file of the engine
+	needs: str // of the project, with spaces between: "rules.NAME", "manifest.NAME", or "game.types" and the like, one "file:PATH" for a file of the engine
 	run: fn(Ask) -> data.Node!
 }
 
@@ -120,6 +122,11 @@ fn save(key: str, value: data.Node, what, note: str, answer: data.Node) -> data.
 	data.put(out, "note", data.text_of(note))
 	data.put(out, "result", answer)
 	return out
+}
+
+// What the host found out for `ask`; none in the first call.
+fn answer(a: Ask) -> data.Node? {
+	return data.has_name(a.around, "got") ? data.member(a.around, "got") : none
 }
 
 fn file(path: str, value: data.Node) -> data.Node {
