@@ -197,6 +197,24 @@ Effects out of sight are put in order only if there is room left for them. With 
 
 The last two are the price of one call each, for each field and picture; [Fledge PR 89](https://github.com/chromealex/fledge/pull/89) lowers it.
 
+### Volumes of distances and little clouds
+
+`distance_lattice.fdg` has the lattice (`fx_step.fdg` and the gas use it too), `volume_files.fdg` the files SDFB and SPVT and the bricks for
+the GPU. 3000 random and damaged volumes and files gave the same bytes, numbers and messages. Milliseconds, 64 samples a side:
+
+| Work | Before | Now, GCC | Ratio | Ratio with Clang |
+| --- | --- | --- | --- | --- |
+| check the values | 0.23 | 0.06 | 0.26 | 0.19 |
+| cells of gas in a wall | 3.13 | 1.75 | 0.56 | 0.65 |
+| write SDFB | 4.47 | 3.08 | 0.69 | 0.44 |
+| read SDFB | 3.03 | 2.05 | 0.68 | 0.47 |
+| as JSON, 16 a side | 0.55 | 0.37 | 0.68 | 0.66 |
+| write SPVT | 2.46 | 1.06 | 0.43 | 0.28 |
+| read SPVT | 2.16 | 0.72 | 0.33 | 0.27 |
+| bricks | 1.53 | 0.69 | 0.45 | 0.74 |
+
+`digests.crc32` takes eight bytes at a time now, for all who use it.
+
 ### 2D skeletons
 
 12200 random skeletons with every kind of constraint, attachment, curve and animation were read, played, mixed and drawn by the old C++ and

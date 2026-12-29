@@ -61,17 +61,9 @@ bool GasGrid::setGravity(float3 gravity) {
 
 bool GasGrid::setObstacle(const fx::StaticSdfVolume& sdf) {
     if (!ready() || !sdf.valid()) return false;
-    const uint32_t n = cfg_.dimension;
-    size_t i = 0;
-    for (uint32_t z = 0; z < n; ++z)
-        for (uint32_t y = 0; y < n; ++y)
-            for (uint32_t x = 0; x < n; ++x, ++i) {
-                const float3 center = cfg_.origin + float3{float(x) + .5f, float(y) + .5f, float(z) + .5f} * cfg_.cellSize;
-                float distance = 0;
-                float3 slope{};
-                solid_[i] = sdf.dimension && sdf.sample(center, distance, slope) && distance <= 0;
-                if (solid_[i]) cells_[i] = {};
-            }
+    sdf.walls(cfg_.origin, cfg_.cellSize, cfg_.dimension, solid_);
+    for (size_t i = 0; i < solid_.size(); ++i)
+        if (solid_[i]) cells_[i] = {};
     return true;
 }
 

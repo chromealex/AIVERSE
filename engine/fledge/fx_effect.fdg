@@ -1,5 +1,8 @@
 // An effect of particles as data (engine/fx/FxEffect.h has the description of the format and the meaning of every field). The fields
 // stand in the order in which FxEffect.cpp takes them over from the binary form.
+use distance_lattice as lattices
+use vectors
+
 // Three numbers: a place, a direction or a size.
 value struct Triple { x, y, z: f32 }
 
@@ -366,14 +369,10 @@ fn noisy(n: Noise) -> bool = n.strength.high>0.0||curved(n.strength)
 
 fn _whole(x: f32) -> bool = x-x==0.0
 
-// Whether a volume of distances can be used: 3 to 128 samples a side, all of them inside a world of sound size.
+// Whether a volume of distances can be used.
 fn sound(d: Distances) -> bool {
 	if d.dimension==0 { return len(d.samples)==0 }
-	let n = d.dimension
-	if n<3||n>128||!_whole(d.spacing)||d.spacing<0.01||d.spacing>1000.0||len(d.samples)!=n*n*n { return false }
-	let size = d.spacing*f32(n-1)
-	for v in [d.origin.x, d.origin.y, d.origin.z] {
-		if !_whole(v)||abs(v)>1000000.0||abs(v+size)>1000000.0 { return false }
-	}
+	let l = lattices.Lattice { side: d.dimension, spacing: d.spacing, origin: vectors.vec(d.origin.x, d.origin.y, d.origin.z) }
+	if !lattices.is_placed(l, len(d.samples)) { return false }
 	return all(d.samples, v => _whole(v)&&abs(v)<=100000.0)
 }

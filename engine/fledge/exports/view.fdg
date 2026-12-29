@@ -1,4 +1,5 @@
 // C functions of the parts that belong to views, effects and the interface.
+use distance_lattice as lattices
 use effect_branches
 use effect_graph
 use field_presets
@@ -36,6 +37,7 @@ use ui_patch
 use ui_reader
 use ui_touch
 use vectors
+use volume_files
 use volume_records
 
 // The picture of a flat map (engine/fledge/MapPicture.h). `at` has the borders of the part that is shown, `sizes` the pixels of the picture and
@@ -538,3 +540,48 @@ fn _pose(rig: spine_rig.Rows, places: [spine_pose.SpineBone], shown: [spine_pose
 	out[8] = p.steps
 	out[9] = p.shadows
 }
+
+// Volumes of distances and little clouds (distance_lattice.fdg, volume_files.fdg). `head`: the origin and the spacing; `bits` are the
+// samples as whole numbers, the same memory.
+fn _lattice(side: int, head: [f32]) -> lattices.Lattice = lattices.Lattice { side, spacing: head[3], origin: vectors.vec(head[0], head[1], head[2]) }
+
+@export(nemi_fdg_distances_sound) fn distances_sound(side: int, head: [f32], bits: [int]) -> bool = lattices.is_sound(_lattice(side, head), bits)
+
+@export(nemi_fdg_distances_near) fn distances_near(side: int, head, samples: [f32], x, y, z: f32, to: [f32]) -> bool {
+	let l = _lattice(side, head)
+	let there = lattices.near(samples, 0, side, 1.0/l.spacing, l.origin, vectors.vec(x, y, z))
+	if !there.inside { return false }
+	to[0] = there.far
+	to[1] = there.out.x
+	to[2] = there.out.y
+	to[3] = there.out.z
+	return true
+}
+
+// `cells`: the origin of a box of cells and the size of one.
+@export(nemi_fdg_distances_walls) fn distances_walls(side: int, head, samples, cells: [f32], count: int, to: [u8]) {
+	lattices.walls(_lattice(side, head), samples, vectors.vec(cells[0], cells[1], cells[2]), cells[3], count, to)
+}
+
+@export(nemi_fdg_distances_write) fn distances_write(side: int, head: [f32], head_bits, bits: [int]) -> [u8] = volume_files.write_distances(_lattice(side, head), head_bits, bits)
+
+@export(nemi_fdg_distances_text) fn distances_text(side: int, head, samples: [f32], bits: [int]) -> str = volume_files.distances_text(_lattice(side, head), samples, bits)
+
+@export(nemi_fdg_distances_count) fn distances_count(from: [u8]) -> int = volume_files.distances_in(from)
+
+@export(nemi_fdg_distances_fault) fn distances_fault(code: int) -> str = volume_files.fault(code)
+
+// The side, or a negative number if the values are no volume.
+@export(nemi_fdg_distances_read) fn distances_read(from: [u8], head: [f32], head_bits, bits: [int]) -> int {
+	volume_files.read_distances(from, head_bits, bits)
+	let side = volume_files.side_of(from)
+	return lattices.is_sound(_lattice(side, head), bits) ? side : -volume_files.VALUES
+}
+
+@export(nemi_fdg_cloud_sound) fn cloud_sound(side, frames, count: int) -> bool = volume_files.is_cloud(side, frames, count)
+
+@export(nemi_fdg_cloud_write) fn cloud_write(density: [u8], side, frames: int) -> [u8] = volume_files.write_cloud(density, side, frames)
+
+@export(nemi_fdg_cloud_check) fn cloud_check(from: [u8], size: [int]) -> str = volume_files.check_cloud(from, size)
+
+@export(nemi_fdg_cloud_bricks) fn cloud_bricks(density: [u8], side, frames: int, size: [int]) -> [u8] = volume_files.bricks(density, side, frames, size)
