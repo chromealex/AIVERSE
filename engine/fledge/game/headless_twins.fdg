@@ -2,6 +2,10 @@
 // A compiled rules port cannot attest that a native module and its Lua
 // source agree. Never claim a compared tick without both runtimes.
 use actor_project
+use game/computer_player_host as bots
+use game/headless_project as projects
+use game/match_run as sim
+use game/pairs
 use fs
 use game_data as data
 use headless_options as cli
@@ -34,6 +38,66 @@ fn find(project: str) -> {str: str} {
 	return out
 }
 
+// LuaTwinParity.h still runs both unmodified matches when every twin
+// is missing. In that case the CLI reports ticks but cannot succeed.
+fn _baseline(a:cli.Args,manifest:data.Node,read:fn(str)->str!) -> sim.Run! {
+	let root = a.project+"/"
+	let rules_path = root+data.text_in(manifest,"rules","rules.json")
+	let map_path = projects._source(a,manifest)?
+	let w = projects._wish("game",rules_path,map_path,root,read,a.seed,20,2,sim.Role.Offline,-1,-1)?
+	return projects.start(w)?
+}
+
+fn _drive(r:sim.Run,slots:[int]) -> ! {
+	for slot in slots { bots.computer_player_update(r.g,slot,unchecked(long(r.seed))) }
+	if !sim.step(r) { fail("cannot step twin match") }
+}
+
+fn _differences(left,right:sim.Run) -> data.Node {
+	let out = data.new_list()
+	let a = left.g.core.native.entries
+	let b = right.g.core.native.entries
+	for i in 0..min(len(a),len(b)) {
+		let x = a[i].fields
+		let y = b[i].fields
+		let all:{str:bool} = {}
+		for key in keys(x) { all[key] = true }
+		for key in keys(y) { all[key] = true }
+		for key in pairs.in_order_of_keys(all) {
+			if has(x,key)&&has(y,key)&&x[key]==y[key] { continue }
+			let d = data.new_object()
+			data.put(d,"module",data.text_of(a[i].id))
+			data.put(d,"key",data.text_of(key))
+			data.put(d,"cpp",data.text_of(has(x,key) ? str(x[key]) : "missing"))
+			data.put(d,"lua",data.text_of(has(y,key) ? str(y[key]) : "missing"))
+			push(out.items,d)
+			if len(out.items)==32 { return out }
+		}
+	}
+	return out
+}
+
+fn _compare(left,right:sim.Run,limit:u64,report:data.Node) -> ! {
+	let a = map(sim.seats(left),p=>p.slot)
+	let b = map(sim.seats(right),p=>p.slot)
+	var ticks:u64 = 0
+	var equal = sim.state_checksum(left)==sim.state_checksum(right)
+	while equal {
+		if ticks==limit { break }
+		_drive(left,a)?
+		_drive(right,b)?
+		ticks += 1
+		equal = sim.state_checksum(left)==sim.state_checksum(right)
+	}
+	data.put(report,"ticks",data.parse(str(unchecked(long(ticks))))?)
+	if !equal {
+		data.put(report,"firstDivergence",data.parse(str(right.g.tick))?)
+		let diff = _differences(left,right)
+		data.put(report,"differences",diff)
+		if len(diff.items)==0 { data.put(report,"note",data.text_of("module state is equal: the twin changed the world or players differently")) }
+	}
+}
+
 fn run(a: cli.Args, read: fn(str) -> str!) -> Reply! {
 	let root = a.project+"/"
 	let manifest = data.parse(read(root+"game.json")?)?
@@ -51,6 +115,15 @@ fn run(a: cli.Args, read: fn(str) -> str!) -> Reply! {
 	let report = data.parse("{\"ok\":false,\"ticks\":0,\"twinned\":[],\"missing\":[],\"refused\":[],\"firstDivergence\":-1,\"differences\":[],\"errors\":{}}")?
 	data.put(report, "missing", missing)
 	data.put(report, "refused", refused)
+	if len(refused.items)==0 {
+		if data.text_in(manifest,"module","game")!="game" {
+			push(refused.items,data.text_of("simulation: not a GameCore game"))
+		} else {
+			let left = _baseline(a,manifest,read)?
+			let right = _baseline(a,manifest,read)?
+			_compare(left,right,a.twin_ticks,report)?
+		}
+	}
 	data.put(report, "seed", data.parse(str(unchecked(long(a.seed))))?)
-	return Reply { code: 1, out: "LUA TWIN PARITY "+data.write(report), error: why }
+	return Reply { code: 1, out: "LUA TWIN PARITY "+data.write(report), error: len(refused.items)>0&&data.text_in(manifest,"module","game")=="game" ? why : "" }
 }

@@ -3,6 +3,9 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/headless_twins.fdg",
+    "tests/fledge/modules/headless_twins_test.fdg",
+    "docs/agent-handoffs/fledge-apps-twin-baseline.md",
     "engine/fledge/game/persistent_ecs.fdg",
     "tests/fledge/modules/world_moment_test.fdg",
     "docs/agent-handoffs/fledge-apps-world-moment.md",

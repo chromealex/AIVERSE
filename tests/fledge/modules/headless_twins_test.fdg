@@ -1,0 +1,59 @@
+use game/headless_twins as twins
+use game_data as data
+use headless_options as cli
+
+fn _read(name:str) -> str! {
+	if name=="p/game.json" { return "{\"maps\":[{\"file\":\"a.json\"}]}" }
+	if name=="p/rules.json" { return "{\"types\":{\"scout\":{\"health\":{\"max\":40}}}}" }
+	if name=="p/a.json" {
+		return "{\"size\":[12,12],\"terrain\":["+join(array(12,"\"............\""),",")+"],\"players\":[{\"name\":\"Ann\"}],\"entities\":[{\"type\":\"scout\",\"pos\":[3,3],\"owner\":1}]}"
+	}
+	fail("unknown input "+name)
+}
+
+test "twin baseline drives both matches and never claims a missing twin" {
+	for n in [0,3] {
+		let a = cli.parse(["--lua-twin-parity","--seed","37","--twin-ticks",str(n)],"p")?
+		let result = twins.run(a,_read)?
+		assert result.code==1&&result.error==""
+		let report = data.parse(result.out[len("LUA TWIN PARITY ")..])?
+		assert data.member(report,"ticks").text==str(n)&&data.member(report,"firstDivergence").text=="-1"
+		assert data.member(report,"ok").text=="false"&&len(data.member(report,"twinned").items)==0
+	}
+}
+
+test "twin baseline detects disagreement before the first step" {
+	let a = cli.parse(["--lua-twin-parity"],"p")?
+	let m = data.parse(_read("p/game.json")?)?
+	let first = twins._baseline(a,m,_read)?
+	let second = twins._baseline(a,m,_read)?
+	second.g.tick = 2
+	let report = data.new_object()
+	twins._compare(first,second,3,report)?
+	assert data.member(report,"ticks").text=="0"&&data.member(report,"firstDivergence").text=="2"
+}
+
+fn _income(name:str) -> str! {
+	if name=="p/rules.json" {
+		let rules = data.parse(_read(name)?)?
+		data.put(rules,"resources",data.parse(@"{""gold"":{""kind"":""stock"",""start"":17}}")?)
+		data.put(rules,"nativeModules",data.parse("[{\"id\":\"income\"}]")?)
+		return data.write(rules)
+	}
+	return _read(name)?
+}
+
+test "twin baseline reports missing income and limits sorted scalar differences" {
+	let a = cli.parse(["--lua-twin-parity","--require-twins","--twin-ticks","2"],"p")?
+	let reply = twins.run(a,_income)?
+	assert reply.code==1&&contains(reply.out,"\"missing\":[\"income\"]")&&contains(reply.out,"\"ticks\":2")
+	let m = data.parse(_income("p/game.json")?)?
+	let first = twins._baseline(a,m,_income)?
+	let second = twins._baseline(a,m,_income)?
+	for i in 0..40 { second.g.core.native.entries[0].fields[str(100-i)] = i }
+	let out = data.new_object()
+	twins._compare(first,second,3,out)?
+	let diff = data.member(out,"differences")
+	assert len(diff.items)==32&&!data.has_name(out,"note")
+	assert data.text_in(diff.items[0],"key","")=="100"&&data.text_in(diff.items[0],"cpp","")=="missing"
+}
