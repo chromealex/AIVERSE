@@ -1,0 +1,53 @@
+// One lamp of a scene for all who need it: the light on what is seen, LUMA, and the light that bounces (engine/render/LumaWeaveLegacyBridge.h).
+// Nobody may add its direct light twice, and what is in a baked light already must not give indirect light again. SIMD: exempt, a few lamps.
+use gi_bounce
+use lamp_cells
+use lamp_frame
+
+const MOST_INDIRECT = 64
+
+// `key`: the same in each frame, never the place in a list.
+fn from_point(l: lamp_frame.PointLamp, key: u64, indirect: bool) -> lamp_cells.SceneLamp! {
+	let out = lamp_cells.SceneLamp {
+		key, shadow_life: 0, place: l.place, way: l.way, color: l.color, range: l.radius, strength: l.power, inner: l.inner, outer: l.outer
+		radius: 0.0, half: 0.0, weight: _weight(l.priority), kind: l.outer>f32(-1.5) ? lamp_cells.CONE : lamp_cells.POINT, shadows: true, gives_indirect: indirect, shadow_kind: 0
+	}
+	if !lamp_cells.good(out) { fail("invalid legacy light for LumaWeave") }
+	return out
+}
+
+fn _weight(priority: f32) -> f32 {
+	let x = f32(1.0)+priority
+	return x<f32(0.01) ? f32(0.01) : x>64.0 ? f32(64.0) : x
+}
+
+// The lamps that give indirect light, in their order. Cones stay cones. Too many of them are an error: nobody chooses silently.
+fn indirect(lamps: [lamp_cells.SceneLamp], most: int) -> [gi_bounce.GiLamp]! {
+	if most<0||most>MOST_INDIRECT { fail("GI CPU reference source limit is 64") }
+	let out: [gi_bounce.GiLamp] = []
+	for l in lamps {
+		if !l.gives_indirect||l.strength==0.0 { continue }
+		if len(out)>=most { fail("GI source budget reached; explicit subset policy required") }
+		let cone = l.kind==lamp_cells.CONE
+		push(out, gi_bounce.GiLamp {
+			key: unchecked(long(l.key)), place: l.place, color: l.color, way: cone ? l.way : vec3(0.0, -1.0, 0.0), radius: l.range, power: l.strength
+			inner: cone ? l.inner : f32(-2.0), outer: cone ? l.outer : f32(-2.0)
+		})
+	}
+	return out
+}
+
+test "a cone stays a cone, and nobody is left out silently" {
+	let l = lamp_frame.PointLamp { place: vec3(1.0, 2.0, 3.0), radius: 5.0, color: vec3(1.0), power: 2.0, priority: 100.0, halo: 0.0, halo_light: 1.0, way: vec3(0.0, f32(-1.0), 0.0), outer: 0.5, inner: 0.75, ground: 0.0, beam: 0.0, key: 0, rank: -1.0
+		source: 0.0, half: 0.0, life: 0, life_high: 0, shadow: 0, p1: 0, p2: 0, p3: 0, p4: 0, p5: 0, p6: 0, p7: 0 }
+	let a = from_point(l, 7, true)?
+	assert a.kind==lamp_cells.CONE&&a.weight==64.0&&a.range==5.0
+	let b = indirect([a, a], 2)?
+	assert len(b)==2&&b[1].key==7&&b[0].inner==0.75
+	assert !_is_there(l, 0)&&_is_there(l, 1)
+	if let _x = indirect([a, a], 1) { assert false } else e { assert len(e)>0 }
+}
+
+fn _is_there(l: lamp_frame.PointLamp, key: u64) -> bool {
+	if let _x = from_point(l, key, true) { return true } else _e { return false }
+}
