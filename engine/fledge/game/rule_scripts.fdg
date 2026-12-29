@@ -277,7 +277,7 @@ struct _Name {
 	name: str
 }
 const _TRIGGER_FIRED = 54
-let _NAMES: [_Name] = [
+fn _names() -> [_Name] = [
 	_Name { type_: components.EV_SPAWNED, name: "spawned" }, _Name { type_: components.EV_DIED, name: "unit_died" },
 	_Name { type_: components.EV_ATTACK, name: "attack" }, _Name { type_: components.EV_HIT, name: "damage" },
 	_Name { type_: components.EV_TRAIN_STARTED, name: "train_started" }, _Name { type_: components.EV_TRAIN_DONE, name: "trained" },
@@ -335,7 +335,7 @@ let _NAMES: [_Name] = [
 ]
 
 // Events that say more than `Any` does: these come first, whatever the order in which handlers were registered.
-let _NAMED: [_Name] = [
+fn _first_names() -> [_Name] = [
 	_Name { type_: components.EV_DIED, name: "unit_died" }, _Name { type_: components.EV_SPAWNED, name: "spawned" },
 	_Name { type_: components.EV_BUILD_DONE, name: "built" }, _Name { type_: components.EV_TRAIN_DONE, name: "trained" },
 	_Name { type_: components.EV_RESEARCHED, name: "researched" }, _Name { type_: components.EV_CAPTURED, name: "captured" },
@@ -348,10 +348,10 @@ fn _type_in(all: [_Name], name: str) -> int {
 	for n in all { if n.name==name { return n.type_ } }
 	return -1
 }
-fn _named(name: str) -> int = _type_in(_NAMED, name)
-fn event_type(name: str) -> int = _type_in(_NAMES, name)
+fn _named(name: str) -> int = _type_in(_first_names(), name)
+fn event_type(name: str) -> int = _type_in(_names(), name)
 fn event_name(type_: int) -> str {
-	for n in _NAMES { if n.type_==type_ { return n.name } }
+	for n in _names() { if n.type_==type_ { return n.name } }
 	return "event"
 }
 
@@ -506,7 +506,7 @@ fn _hear(g: game.Game, s: Scripts, when: When) {
 	}
 }
 fn _named_name(type_: int) -> str {
-	for n in _NAMED { if n.type_==type_ { return n.name } }
+	for n in _first_names() { if n.type_==type_ { return n.name } }
 	return ""
 }
 
