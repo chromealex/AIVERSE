@@ -1,5 +1,5 @@
-#include "DecisionLod.h"
-#include "RawMemory.h"
+#include "engine/mechanics/fledge/DecisionLod.h"
+#include "engine/fledge/RawMemory.h"
 
 namespace nemi::lib {
 using fledge::detail::raw;
