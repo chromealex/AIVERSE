@@ -46,6 +46,14 @@ fn noise(p: vec3) -> float {
 	return mix(a, c, f.z)
 }
 
+// Gas has no shape of its own finer than its cells: flames flicker and smoke billows by noise.
+fn flicker(p: vec3) -> float { return clamp((noise(p*2.3)*0.7+noise(p*6.1)*0.3-0.26)*2.15, 0.0, 1.0) }
+
+fn billows(p: vec3, strength: float) -> float {
+	if strength<=0.0 { return 1.0 }
+	return max(0.025, 1.0+strength*((noise(p*0.95)-0.5)*4.4+(noise(p*3.1)-0.5)*1.3))
+}
+
 // What all shapes know: the time, the seed of the part and its numbers.
 value struct Shape {
 	time: float
@@ -83,11 +91,11 @@ fn ribbon(shape: Shape, n: vec3) -> float {
 	if detail>1.0 { bend += fade(detail, 1.0)*s.z*0.22*h*(2.0*sheet_noise(vec3(q*8.1+seed, along*5.2, 0.57*t))-1.0) }
 	if detail>2.0 { bend += fade(detail, 2.0)*s.z*0.09*h*(2.0*sheet_noise(vec3(q*17.0+seed, along*11.0, 0.7*t))-1.0) }
 	let tear = fade(detail, 0.0)*s.w*ease((h-0.16)*1.5)
-	var coverage = 1.0
-	var thin = 1.0
+	var coverage = float(1.0)
+	var thin = float(1.0)
 	if tear>0.0 {
 		let pattern = sheet_noise(vec3(q*3.4+seed, along*3.2, 1.3+t*0.3))
-		var fine = 0.5
+		var fine = float(0.5)
 		if detail>1.0 { fine = mix(0.5, sheet_noise(vec3(q*8.2+seed, along*6.4, 2.1+t*0.5)), fade(detail, 1.0)) }
 		let cut = ease((0.75*pattern+0.25*fine-0.43)*5.0)
 		coverage = max(0.0, 1.0-tear*1.65*cut)
@@ -176,7 +184,7 @@ fn plume(shape: Shape, p: vec3) -> float {
 	var nx = dx/width
 	var nz = dz/width
 	var flow = along
-	var lobes = 1.0
+	var lobes = float(1.0)
 	if roll!=0.0 {
 		let angle = roll*(0.25+0.75*h)*(1.0-0.65*rr)*(2.0*sheet_noise(vec3(seed+37.0, along*0.72, 7.0))-1.0)
 		let cs = cos(angle)
@@ -260,7 +268,7 @@ fn heat_color(kelvin: float) -> vec3 {
 }
 
 fn mask_weight(masks: [vec4], p: vec3, wanted, count, first: u32) -> float {
-	var weight = 1.0
+	var weight = float(1.0)
 	for i in 0..int(count) {
 		let bits = wanted>>u32(i)
 		if bits==0 { break }
@@ -272,7 +280,7 @@ fn mask_weight(masks: [vec4], p: vec3, wanted, count, first: u32) -> float {
 		let n = (p-place.xyz)/size.xyz
 		var far = length(n)
 		if place.w>0.5 { far = max(max(abs(n.x), abs(n.y)), abs(n.z)) }
-		var coverage = 0.0
+		var coverage = float(0.0)
 		if size.w>0.0 { coverage = ease((1.0-far)/size.w) } else if far<1.0 { coverage = 1.0 }
 		if how.y>0.5 { coverage = 1.0-coverage }
 		weight *= 1.0-how.x*(1.0-coverage)
@@ -298,7 +306,7 @@ fn carried(p: vec3, time: float, flow: vec4, detail: float) -> vec3 {
 // How much still burns: reaction is {height, softness, soot, how much light the soot takes}.
 fn burning(p: vec3, time: float, flow, reaction: vec4, detail: float) -> float {
 	if flow.w<=0.0 { return 1.0 }
-	var shift = 0.0
+	var shift = float(0.0)
 	if detail>0.0 { shift = (far_noise(vec3(p.x*flow.y+9.0, p.y*flow.y-time*flow.z, p.z*flow.y+27.0))-0.5)*reaction.y*fade(detail, 0.0) }
 	return 1.0-ease((p.y-reaction.x+shift)/reaction.y+0.5)
 }
@@ -343,7 +351,7 @@ fn at_detail(parts, masks: [vec4], place, unmoved: vec3, detail: float, first, f
 	let flow = parts[first+flow_row(mixed)+1]
 	let reaction = parts[first+flow_row(mixed)+2]
 	var p = place
-	var burns = 1.0
+	var burns = float(1.0)
 	if flow.x>0.0||flow.w>0.0 {
 		let local = carried((p-frame.xyz)/frame.w, time, flow, detail)
 		if flow.x>0.0&&detail>0.0 { p = frame.xyz+local*frame.w }
@@ -354,7 +362,7 @@ fn at_detail(parts, masks: [vec4], place, unmoved: vec3, detail: float, first, f
 	var wanted = uvec2(0)
 	if indexed { wanted = near(parts, p, count, first, mixed) }
 	var optical = vec4(0.0)
-	var scatter = 0.0
+	var scatter = float(0.0)
 	var next = u32(0)
 	while next<count {
 		var i = next
@@ -377,7 +385,7 @@ fn at_detail(parts, masks: [vec4], place, unmoved: vec3, detail: float, first, f
 		let flags = parts[at+7] // bits, how far it goes in x and z, how much hotter its middle is
 		let part_bits = u32(flags.x)
 		let least = part_bits>>16 // the detail from which on it is there
-		var active = 1.0
+		var active = float(1.0)
 		if least!=0 { active = fade(detail, float(least)-1.0) }
 		if active<=0.0 { continue }
 		var n = (p-center.xyz)/size.xyz
@@ -411,7 +419,7 @@ fn at_detail(parts, masks: [vec4], place, unmoved: vec3, detail: float, first, f
 		let dark = !hot&&light.x==0.0&&light.y==0.0&&light.z==0.0
 		var density = matter.x
 		if dark { density = matter.x*(1.0-flow.w*burns) }
-		var soot = 0.0
+		var soot = float(0.0)
 		if hot { soot = reaction.z*flow.w*cooling }
 		let all = density+soot
 		if dark { soot += density }

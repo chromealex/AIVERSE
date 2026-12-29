@@ -1,4 +1,5 @@
 #include "SpectraGraphRuntime.h"
+#include "SpectraVolumeGraph.h"
 #include "SpectraGpuProgram.h"
 #include "SpectraGpuMaterial.h"
 #include <utility>
@@ -175,7 +176,6 @@ bool GraphRuntime::initGraph(gfx::Device* dev,const Json& graph,
         reason_=errors_.empty()?"invalid graph runtime bindings":errors_.front();
         return false;
     }
-    fx::EffectDef compiled;
     std::map<std::string,std::string> sdfDependencies;
     fx::SdfResourceReader reader;
     if(options.sdfReader)reader=[&](const std::string& path,std::string& bytes){
@@ -185,17 +185,17 @@ bool GraphRuntime::initGraph(gfx::Device* dev,const Json& graph,
         sdfDependencies.emplace(path,bytes);return true;
     };
     GraphRuntimeOptions actual=options;
-    Json lowered;
-    if(!lowerVolumetricParticleGraph(graph,lowered,actual.volumeMaterial,errors_,reader)){
-        reason_=errors_.front();return false;
+    volume::PresentationGraph parts;
+    if(!volume::compilePresentationGraph(graph,overrides,parts,errors_,reader)){
+        reason_="SpectraFX graph compilation failed";
+        return false;
     }
+    if(parts.volume||parts.functionalVolume){reason_="A graph with volumes is not only particles";return false;}
+    const fx::EffectDef& compiled=parts.particleEffect;
+    actual.volumeMaterial=parts.particleMaterial;
     if(actual.volumeMaterial.enabled){
         if(options.preference==ComputePreference::CpuOnly){reason_="Volumetric particles require GPU";return false;}
         actual.preference=ComputePreference::RequireGpu;
-    }
-    if(!fx::compileSpectraGraph(lowered,overrides,compiled,errors_,reader)) {
-        reason_="SpectraFX graph compilation failed";
-        return false;
     }
     const bool canServeNamedOnGpu=compiled.emitters.size()==1 &&
         ((options.gpuProgram && !compiled.emitters[0].particleProgram.isNull()) ||

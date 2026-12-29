@@ -1,0 +1,431 @@
+// Smoke and fire in a box of n*n*n cells on the processor: the same steps as engine/compute/shaders/gas.fdg takes on the GPU, for the editor
+// and for the tests that compare both. A tick carries the gas along, burns the fuel, adds the sources and takes the pressure away.
+//
+// A cell is six numbers: velocity, smoke, heat, fuel. Cells of walls are always empty. The rows of the box and of a source are the tables
+// `gas_box` and `source` of volume_records.fdg.
+use flames
+use math
+
+const CELL = 6
+const TICK: f32 = 1.0/60.0
+const _MOST: f32 = 16.0
+
+// Places in the row of the box.
+const _ORIGIN = 2
+const _SIZE = 5
+const _GRAVITY = 6
+const _WIND = 9
+const _LIFT = 12
+const _WEIGHT = 13
+const _DECAYS = 14 // of velocity, smoke, heat, fuel
+const _IGNITION = 18
+const _BURN = 19
+const _HEAT = 20
+const _SMOKE = 21
+const _SPEED = 22
+
+// Places in the row of a source.
+const _RADIUS = 3
+const _RATES = 4
+const _AWAY = 7
+const _PUSH = 8
+const _FLICKER = 11
+const SOURCE = 12
+
+// Places in the row of the look.
+const _THICK = 6
+const _GLOW = 7
+const _WARM_FROM = 8
+const _BILLOWS = 9
+const _SPARKS = 10
+const _DRIFT = 11
+
+// The numbers that `press` needs beside the cells.
+fn room(n: int) -> int = 2*(n+2)*(n+2)*(n+2)+2*n*n*n
+
+fn _in(x, low, high: f32) -> f32 = min(max(x, low), high)
+
+fn _mix(a, b, t: f32) -> f32 = a+(b-a)*t
+
+// One number of the gas between eight cells; `at` is the lowest of them.
+fn _between(cells: [f32], at, y, z: int, u, v, w: f32) -> f32 {
+	let low = _mix(_mix(cells[at], cells[at+CELL], u), _mix(cells[at+y], cells[at+y+CELL], u), v)
+	let high = _mix(_mix(cells[at+z], cells[at+z+CELL], u), _mix(cells[at+z+y], cells[at+z+y+CELL], u), v)
+	return _mix(low, high, w)
+}
+
+// The gas at a place that is told in cells from the low corner.
+fn _sample(cells: [f32], n: int, px, py, pz: f32, out: [f32], to: int) {
+	let top = f32(n-1)
+	let x = _in(px-0.5, 0.0, top)
+	let y = _in(py-0.5, 0.0, top)
+	let z = _in(pz-0.5, 0.0, top)
+	let i = min(int(x), n-2)
+	let j = min(int(y), n-2)
+	let k = min(int(z), n-2)
+	let at = ((k*n+j)*n+i)*CELL
+	let u = x-f32(i)
+	let v = y-f32(j)
+	let w = z-f32(k)
+	let row = n*CELL
+	let layer = row*n
+	for c in 0..CELL { out[to+c] = _between(cells, at+c, row, layer, u, v, w) }
+}
+
+fn _slow(cells: [f32], at: int, x, y, z, most: f32) {
+	let speed = sqrt(x*x+y*y+z*z)
+	let k = speed>most ? most/speed : f32(1.0)
+	cells[at] = speed>most ? x*k : x
+	cells[at+1] = speed>most ? y*k : y
+	cells[at+2] = speed>most ? z*k : z
+}
+
+fn _decay(rate: f32) -> f32 = f32(math.exp(-rate*TICK))
+
+// Carries the gas from `cells` to `moved`, and burns and cools it there.
+fn _carry(box: [f32], n: int, cells, moved: [f32], solid: [u8]) {
+	let g = sqrt(box[_GRAVITY]*box[_GRAVITY]+box[_GRAVITY+1]*box[_GRAVITY+1]+box[_GRAVITY+2]*box[_GRAVITY+2])
+	let is_up = g>0.000001
+	let up_x = is_up ? -box[_GRAVITY]/g : f32(0.0)
+	let up_y = is_up ? -box[_GRAVITY+1]/g : f32(0.0)
+	let up_z = is_up ? -box[_GRAVITY+2]/g : f32(0.0)
+	let keeps = _decay(box[_DECAYS])
+	let keeps_smoke = _decay(box[_DECAYS+1])
+	let keeps_heat = _decay(box[_DECAYS+2])
+	let keeps_fuel = _decay(box[_DECAYS+3])
+	let per_size = f32(1.0)/box[_SIZE]
+	let size = box[_SIZE]
+	let ox = box[_ORIGIN]
+	let oy = box[_ORIGIN+1]
+	let oz = box[_ORIGIN+2]
+	let ignition = box[_IGNITION]
+	var i = 0
+	for z in 0..n {
+		let pz = oz+(f32(z)+0.5)*size
+		for y in 0..n {
+			let py = oy+(f32(y)+0.5)*size
+			for x in 0..n {
+				let at = i*CELL
+				let is_wall = solid[i]!=0
+				i += 1
+				if is_wall {
+					for c in 0..CELL { moved[at+c] = 0.0 }
+					continue
+				}
+				let px = ox+(f32(x)+0.5)*size
+				_sample(cells, n, (px-cells[at]*TICK-ox)*per_size, (py-cells[at+1]*TICK-oy)*per_size, (pz-cells[at+2]*TICK-oz)*per_size, moved, at)
+				var smoke = moved[at+3]
+				var heat = moved[at+4]
+				var fuel = moved[at+5]
+				let burnt = heat>=ignition ? min(fuel, fuel*box[_BURN]*TICK) : f32(0.0)
+				fuel = _in((fuel-burnt)*keeps_fuel, 0.0, _MOST)
+				heat = _in((heat+burnt*box[_HEAT])*keeps_heat, 0.0, _MOST)
+				smoke = _in((smoke+burnt*box[_SMOKE])*keeps_smoke, 0.0, _MOST)
+				let rise = box[_LIFT]*heat-box[_WEIGHT]*smoke
+				_slow(moved, at, (moved[at]+(box[_WIND]+up_x*rise)*TICK)*keeps, (moved[at+1]+(box[_WIND+1]+up_y*rise)*TICK)*keeps, (moved[at+2]+(box[_WIND+2]+up_z*rise)*TICK)*keeps, box[_SPEED])
+				moved[at+3] = smoke
+				moved[at+4] = heat
+				moved[at+5] = fuel
+			}
+		}
+	}
+}
+
+fn _first(low, origin, size: f32, n: int) -> int = int(_in(floor((low-origin)/size-0.5)-1.0, 0.0, f32(n)))
+fn _behind(high, origin, size: f32, n: int) -> int = int(_in(floor((high-origin)/size-0.5)+2.0, 0.0, f32(n)))
+
+// Adds a source for some seconds. `at` is where its row begins.
+fn add(box: [f32], n: int, cells: [f32], solid: [u8], sources: [f32], at: int, radius, heat_rate, fuel_rate, seconds: f32) {
+	let size = box[_SIZE]
+	let sx = sources[at]
+	let sy = sources[at+1]
+	let sz = sources[at+2]
+	let away = sources[at+_AWAY]
+	for z in _first(sz-radius, box[_ORIGIN+2], size, n).._behind(sz+radius, box[_ORIGIN+2], size, n) {
+		let dz = box[_ORIGIN+2]+(f32(z)+0.5)*size-sz
+		for y in _first(sy-radius, box[_ORIGIN+1], size, n).._behind(sy+radius, box[_ORIGIN+1], size, n) {
+			let dy = box[_ORIGIN+1]+(f32(y)+0.5)*size-sy
+			for x in _first(sx-radius, box[_ORIGIN], size, n).._behind(sx+radius, box[_ORIGIN], size, n) {
+				let i = (z*n+y)*n+x
+				if solid[i]!=0 { continue }
+				let dx = box[_ORIGIN]+(f32(x)+0.5)*size-sx
+				let d = dx*dx+dy*dy+dz*dz
+				let q = d/(radius*radius)
+				if q>=1.0 { continue }
+				let w = (1.0-q)*seconds
+				let c = i*CELL
+				cells[c+3] = min(_MOST, cells[c+3]+sources[at+_RATES]*w)
+				cells[c+4] = min(_MOST, cells[c+4]+heat_rate*w)
+				cells[c+5] = min(_MOST, cells[c+5]+fuel_rate*w)
+				let far = sqrt(d)
+				let is_off = far>0.000001
+				let rx = is_off ? dx/far*away : f32(0.0)
+				let ry = is_off ? dy/far*away : f32(0.0)
+				let rz = is_off ? dz/far*away : f32(0.0)
+				_slow(cells, c, cells[c]+(sources[at+_PUSH]+rx)*w, cells[c+1]+(sources[at+_PUSH+1]+ry)*w, cells[c+2]+(sources[at+_PUSH+2]+rz)*w, box[_SPEED])
+			}
+		}
+	}
+}
+
+fn _pulse(hz: f32, tick: int) -> f32 {
+	let phase = 6.28318530718*f64(tick)*f64(TICK)*f64(hz)
+	return f32(0.5+0.32*math.sin(phase)+0.18*math.sin(1.71*phase))
+}
+
+// A source that flickers as it is at a tick: another size, heat and fuel.
+fn flicker(source: [f32], tick: int) {
+	if source[_FLICKER]==0.0 { return }
+	let pulse = _pulse(source[_FLICKER], tick)
+	source[_RADIUS] *= 0.65+0.55*pulse
+	source[_RATES+1] *= 0.25+1.25*pulse
+	source[_RATES+2] *= 0.25+1.25*pulse
+}
+
+fn _add_at(box: [f32], n: int, cells: [f32], solid: [u8], sources: [f32], at, tick: int) {
+	let hz = sources[at+_FLICKER]
+	let pulse = hz==0.0 ? f32(0.0) : _pulse(hz, tick)
+	let wide = hz==0.0 ? f32(1.0) : 0.65+0.55*pulse
+	let strong = hz==0.0 ? f32(1.0) : 0.25+1.25*pulse
+	add(box, n, cells, solid, sources, at, sources[at+_RADIUS]*wide, sources[at+_RATES+1]*strong, sources[at+_RATES+2]*strong, TICK)
+}
+
+fn _free(solid: [u8], n, x, y, z: int) -> bool {
+	return x>=0&&y>=0&&z>=0&&x<n&&y<n&&z<n&&solid[(z*n+y)*n+x]==0
+}
+
+// Nothing flows into a wall or out of the box.
+fn _along_walls(cells: [f32], solid: [u8], n, x, y, z: int) {
+	let at = ((z*n+y)*n+x)*CELL
+	let vx = cells[at]
+	let vy = cells[at+1]
+	let vz = cells[at+2]
+	if vx!=0.0&&!_free(solid, n, vx<0.0 ? x-1 : x+1, y, z) { cells[at] = 0.0 }
+	if vy!=0.0&&!_free(solid, n, x, vy<0.0 ? y-1 : y+1, z) { cells[at+1] = 0.0 }
+	if vz!=0.0&&!_free(solid, n, x, y, vz<0.0 ? z-1 : z+1) { cells[at+2] = 0.0 }
+}
+
+fn _all_along_walls(cells: [f32], solid: [u8], n: int) {
+	for z in 0..n {
+		for y in 0..n {
+			for x in 0..n { _along_walls(cells, solid, n, x, y, z) }
+		}
+	}
+}
+
+// One round for a row of cells: each takes the mean of its free neighbours less what flows out of it.
+fn _relax(room: [f32], now, next, m, flows, counts, n: int) {
+	let mm = m*m
+	for x in 0..n {
+		let at = now+x
+		room[next+x] = (room[at+1]+room[at-1]+room[at+m]+room[at-m]+room[at+mm]+room[at-mm]-room[flows+x])/room[counts+x]
+	}
+}
+
+// Takes the pressure away, so that as much flows into a cell as out of it. `room` keeps two fields of pressure with a border around them,
+// which stays 0 as walls do, then what flows out of each cell and how many free neighbours it has.
+fn _press(box: [f32], n, rounds: int, cells: [f32], solid: [u8], room: [f32]) {
+	let m = n+2
+	let field = m*m*m
+	let flows = 2*field
+	let counts = flows+n*n*n
+	let row = n*CELL
+	let layer = n*row
+	let size = box[_SIZE]
+	let far = n-1
+	for i in 0..flows { room[i] = 0.0 }
+	var i = 0
+	for z in 0..n {
+		for y in 0..n {
+			for x in 0..n {
+				var count = 0
+				var out: f32 = 0.0
+				if solid[i]==0 {
+					let at = i*CELL
+					let right = x<far ? cells[at+CELL] : f32(0.0)
+					let left = x>0 ? cells[at-CELL] : f32(0.0)
+					let above = y<far ? cells[at+row+1] : f32(0.0)
+					let below = y>0 ? cells[at-row+1] : f32(0.0)
+					let back = z<far ? cells[at+layer+2] : f32(0.0)
+					let front = z>0 ? cells[at-layer+2] : f32(0.0)
+					out = (right-left+above-below+back-front)/(2.0*size)
+					if x<far&&solid[i+1]==0 { count += 1 }
+					if x>0&&solid[i-1]==0 { count += 1 }
+					if y<far&&solid[i+n]==0 { count += 1 }
+					if y>0&&solid[i-n]==0 { count += 1 }
+					if z<far&&solid[i+n*n]==0 { count += 1 }
+					if z>0&&solid[i-n*n]==0 { count += 1 }
+				}
+				room[flows+i] = out*size*size
+				// Without a free neighbour, and in a wall, the pressure stays 0.
+				room[counts+i] = count>0 ? f32(count) : f32(1e30)
+				i += 1
+			}
+		}
+	}
+	var now = 0
+	var next = field
+	for _r in 0..rounds {
+		for z in 0..n {
+			for y in 0..n {
+				let inner = ((z+1)*m+y+1)*m+1
+				let k = (z*n+y)*n
+				_relax(room, now+inner, next+inner, m, flows+k, counts+k, n)
+			}
+		}
+		let old = now
+		now = next
+		next = old
+	}
+	let slope = f32(0.5)/size
+	i = 0
+	for z in 0..n {
+		for y in 0..n {
+			for x in 0..n {
+				if solid[i]==0 {
+					let p = now+((z+1)*m+y+1)*m+x+1
+					let own = room[p]
+					let right = _free(solid, n, x+1, y, z) ? room[p+1] : own
+					let left = _free(solid, n, x-1, y, z) ? room[p-1] : own
+					let above = _free(solid, n, x, y+1, z) ? room[p+m] : own
+					let below = _free(solid, n, x, y-1, z) ? room[p-m] : own
+					let back = _free(solid, n, x, y, z+1) ? room[p+m*m] : own
+					let front = _free(solid, n, x, y, z-1) ? room[p-m*m] : own
+					let at = i*CELL
+					_slow(cells, at, cells[at]-(right-left)*slope, cells[at+1]-(above-below)*slope, cells[at+2]-(back-front)*slope, box[_SPEED])
+				}
+				i += 1
+			}
+		}
+	}
+}
+
+// One tick. The gas is in `moved` afterwards.
+fn step(box: [f32], n, rounds: int, cells, moved: [f32], solid: [u8], room, sources: [f32], tick: int) {
+	_carry(box, n, cells, moved, solid)
+	for at in 0..len(sources)/SOURCE { _add_at(box, n, moved, solid, sources, at*SOURCE, tick) }
+	_all_along_walls(moved, solid, n)
+	if rounds==0 { return }
+	_press(box, n, rounds, moved, solid, room)
+	_all_along_walls(moved, solid, n)
+}
+
+fn inject(box: [f32], n: int, cells: [f32], solid: [u8], source: [f32], seconds: f32) {
+	add(box, n, cells, solid, source, 0, source[_RADIUS], source[_RATES+1], source[_RATES+2], seconds)
+}
+
+// The gas at a place of the world, or false outside of the box.
+fn at(box: [f32], n: int, cells: [f32], x, y, z: f32, out: [f32]) -> bool {
+	let k = f32(1.0)/box[_SIZE]
+	let px = (x-box[_ORIGIN])*k
+	let py = (y-box[_ORIGIN+1])*k
+	let pz = (z-box[_ORIGIN+2])*k
+	let top = f32(n)
+	if !(px>=0.0&&py>=0.0&&pz>=0.0&&px<top&&py<top&&pz<top) { return false }
+	_sample(cells, n, px, py, pz, out, 0)
+	return true
+}
+
+value struct Sum {
+	smoke, heat, fuel, fastest: f64
+	walls: int
+}
+
+fn sum(cells: [f32], solid: [u8]) -> Sum {
+	var smoke = 0.0
+	var heat = 0.0
+	var fuel = 0.0
+	var fastest: f32 = 0.0
+	var walls = 0
+	for i in 0..len(solid) {
+		let c = i*CELL
+		smoke += f64(cells[c+3])
+		heat += f64(cells[c+4])
+		fuel += f64(cells[c+5])
+		fastest = max(fastest, sqrt(cells[c]*cells[c]+cells[c+1]*cells[c+1]+cells[c+2]*cells[c+2]))
+		if solid[i]!=0 { walls += 1 }
+	}
+	return Sum { smoke, heat, fuel, fastest: f64(fastest), walls }
+}
+
+// What a ray sees of the gas: the light from it and how much it hides.
+value struct Seen {
+	r, g, b, alpha: f32
+	steps: int
+}
+
+// Follows a ray through the box, not farther than `reach`. `way` has the length 1 and `look` is a row of the table `gas_look`.
+fn march(box: [f32], n: int, cells: [f32], look: [f32], eye, way: vec3, reach: f32, tick, most: int) -> Seen {
+	let size = box[_SIZE]
+	let low = vec3(box[_ORIGIN], box[_ORIGIN+1], box[_ORIGIN+2])
+	var from: f32 = 0.0
+	var to = reach
+	for axis in 0..3 {
+		let e = eye[axis]
+		let d = way[axis]
+		let far = low[axis]+size*f32(n)
+		if abs(d)<0.00000001 {
+			if e<low[axis]||e>=far { to = 0.0 }
+			continue
+		}
+		from = max(from, min((low[axis]-e)/d, (far-e)/d))
+		to = min(to, max((low[axis]-e)/d, (far-e)/d))
+	}
+	if to<=from { return Seen { r: 0.0, g: 0.0, b: 0.0, alpha: 0.0, steps: 0 } }
+	let steps = int(_in(ceil((to-from)/(size*0.5)), 1.0, f32(most)))
+	let ds = (to-from)/f32(steps)
+	let drift = vec3(look[_DRIFT], look[_DRIFT+1], look[_DRIFT+2])*(f32(tick)*TICK)
+	let smoke = vec3(look[0], look[1], look[2])
+	let fire = vec3(look[3], look[4], look[5])
+	let here = array(CELL, f32(0.0))
+	var light = vec3(0.0)
+	var left: f32 = 1.0
+	var taken = 0
+	for i in 0..steps {
+		if left<=0.0001 { break }
+		let p = eye+way*(from+(f32(i)+0.5)*ds)
+		if !at(box, n, cells, p.x, p.y, p.z, here) { continue }
+		let sigma = here[3]*look[_THICK]*flames.billows(p-drift, look[_BILLOWS])
+		let hidden = f32(1.0-math.exp(-f64(sigma*ds)))
+		let through = sigma>0.000001 ? hidden/sigma : ds
+		let warm = max(0.0, here[4]-look[_WARM_FROM])
+		let glow = warm>0.0 ? warm*look[_GLOW]*flames.flicker(p) : f32(0.0)
+		var spark: f32 = 0.0
+		if look[_SPARKS]>0.0 { spark = max(0.0, flames.hash(floor(p*8.0))-0.999)*1000.0*look[_SPARKS]*min(1.0, here[3])*ds }
+		let shine: f32 = glow*through
+		let seen = smoke*hidden+fire*shine
+		light = light+(seen+vec3(8.0, 1.4, 0.15)*spark)*left
+		left = left*(1.0-hidden)
+		taken += 1
+	}
+	return Seen { r: light.x, g: light.y, b: light.z, alpha: 1.0-left, steps: taken }
+}
+
+test "a warm source rises, burns and stays in the box" {
+	let n = 8
+	let box: [f32] = [0.0, 0.0, -1.0, -1.0, -1.0, 0.25, 0.0, -9.81, 0.0, 0.0, 0.0, 0.0, 1.0, 0.1, 0.1, 0.0, 0.0, 0.0, 0.1, 6.0, 2.0, 0.5, 20.0]
+	let source: [f32] = [0.0, 0.0, 0.0, 0.7, 2.0, 4.0, 3.0, 0.0, 0.0, 0.0, 0.0, 2.0]
+	var cells = array(n*n*n*CELL, f32(0.0))
+	var moved = array(n*n*n*CELL, f32(0.0))
+	let solid: [u8] = array(n*n*n, 0)
+	for i in 0..n*n { solid[i*n] = 1 }
+	let pressure = array(room(n), f32(0.0))
+	inject(box, n, cells, solid, source, 0.5)
+	let first = sum(cells, solid)
+	assert first.walls==64&&first.smoke>0.0&&first.fastest==0.0
+	for tick in 0..6 {
+		step(box, n, 8, cells, moved, solid, pressure, source, tick)
+		let old = cells
+		cells = moved
+		moved = old
+	}
+	let last = sum(cells, solid)
+	assert last.smoke>first.smoke&&last.fastest>0.0&&last.fastest<=20.0
+	for i in 0..n*n { assert cells[i*n*CELL]==0.0&&cells[i*n*CELL+3]==0.0 }
+	let here = array(CELL, f32(0.0))
+	assert at(box, n, cells, 0.0, 0.0, 0.0, here)&&here[1]>0.0&&here[3]>0.0&&!at(box, n, cells, 3.0, 0.0, 0.0, here)
+	let look: [f32] = [0.45, 0.48, 0.52, 4.0, 1.2, 0.2, 2.0, 1.0, 0.5, 0.8, 1.5, 0.0, 0.0, 0.0]
+	let seen = march(box, n, cells, look, vec3(0.0, 0.0, -3.0), vec3(0.0, 0.0, 1.0), 8.0, 6, 128)
+	assert seen.alpha>0.0&&seen.alpha<=1.0&&seen.r>0.0&&seen.steps>0
+	assert march(box, n, cells, look, vec3(0.0, 0.0, -3.0), vec3(0.0, 0.0, 1.0), 1.0, 6, 128).alpha==0.0
+}

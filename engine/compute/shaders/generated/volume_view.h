@@ -135,7 +135,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float burning(float3 p,
     if (flow.w <= 0.0f) {
         return 1.0f;
     }
-    float shift = 0.0f;
+    float shift = float(0.0f);
     if (detail > 0.0f) {
         shift = (far_noise(float3(p.x * flow.y + 9.0f, p.y * flow.y - time * flow.z, p.z * flow.y + 27.0f)) - 0.5f) * reaction.y * fade(detail, 0.0f);
     }
@@ -257,11 +257,11 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float ribbon(S1_Shape s
         bend += fade(detail, 2.0f) * s.z * 0.09f * h * (2.0f * sheet_noise(float3(q * 17.0f + seed, along * 11.0f, 0.7f * t)) - 1.0f);
     }
     float tear = fade(detail, 0.0f) * s.w * ease((h - 0.16f) * 1.5f);
-    float coverage = 1.0f;
-    float thin = 1.0f;
+    float coverage = float(1.0f);
+    float thin = float(1.0f);
     if (tear > 0.0f) {
         float pattern = sheet_noise(float3(q * 3.4f + seed, along * 3.2f, 1.3f + t * 0.3f));
-        float fine = 0.5f;
+        float fine = float(0.5f);
         if (detail > 1.0f) {
             fine = mix(0.5f, sheet_noise(float3(q * 8.2f + seed, along * 6.4f, 2.1f + t * 0.5f)), fade(detail, 1.0f));
         }
@@ -356,7 +356,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float plume(S1_Shape sh
     float nx = dx / width;
     float nz = dz / width;
     float flow = along;
-    float lobes = 1.0f;
+    float lobes = float(1.0f);
     if (roll != 0.0f) {
         float angle = roll * (0.25f + 0.75f * h) * (1.0f - 0.65f * rr) * (2.0f * sheet_noise(float3(seed + 37.0f, along * 0.72f, 7.0f)) - 1.0f);
         float cs = cos(angle);
@@ -523,7 +523,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float3 row_between_buf0
 
 )"),
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float mask_weight_buf1(const device float4* masks, float3 p, uint wanted, uint count, uint first) {
-    float weight = 1.0f;
+    float weight = float(1.0f);
     for (int i = 0, i_end3 = int(count); i < i_end3; i++) {
         uint bits = wanted >> uint(i);
         if (bits == 0u) {
@@ -541,7 +541,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float mask_weight_buf1(
         if (place.w > 0.5f) {
             far = max(max(abs(n.x), abs(n.y)), abs(n.z));
         }
-        float coverage = 0.0f;
+        float coverage = float(0.0f);
         if (size_.w > 0.0f) {
             coverage = ease((1.0f - far) / size_.w);
         } else if (far < 1.0f) {
@@ -585,7 +585,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Medium at_detail_buf
     float4 flow = parts[(first + flow_row(mixed)) + 1u];
     float4 reaction = parts[(first + flow_row(mixed)) + 2u];
     float3 p = place;
-    float burns = 1.0f;
+    float burns = float(1.0f);
     if ((flow.x > 0.0f) || (flow.w > 0.0f)) {
         float3 local = carried((p - frame.xyz) / frame.w, time, flow, detail);
         if ((flow.x > 0.0f) && (detail > 0.0f)) {
@@ -600,7 +600,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Medium at_detail_buf
         wanted = near_buf2(parts, p, count, first, mixed);
     }
     float4 optical = float4(0.0f);
-    float scatter = 0.0f;
+    float scatter = float(0.0f);
     uint next = uint(0);
     while (next < count) {
         uint i = next;
@@ -625,7 +625,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Medium at_detail_buf
         float4 flags = parts[at + 7u];
         uint part_bits = uint(flags.x);
         uint least = part_bits >> 16;
-        float active = 1.0f;
+        float active = float(1.0f);
         if (least != 0u) {
             active = fade(detail, float(least) - 1.0f);
         }
@@ -675,7 +675,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Medium at_detail_buf
         if (dark) {
             density = matter.x * (1.0f - flow.w * burns);
         }
-        float soot = 0.0f;
+        float soot = float(0.0f);
         if (hot) {
             soot = reaction.z * flow.w * cooling;
         }

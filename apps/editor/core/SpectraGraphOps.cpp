@@ -6,7 +6,6 @@
 #include "FxOps.h"
 #include "PackageTool.h"
 #include "engine/fx/SpectraFX.h"
-#include "engine/fx/SpectraFunctionalPresets.h"
 #include "engine/fx/SpectraAuthoring.h"
 #include "engine/fx/SpectraSdfBaker.h"
 #include "engine/fx/SpectraSdfFileIO.h"
@@ -120,7 +119,7 @@ Json sourceGraph(const Json& p, const Workspace& ws) {
 Json graphEvaluation(const Workspace& ws,const Json& graph, const Json& overrides, fx::EffectDef* compiled = nullptr) {
     fx::EffectDef def;
     std::vector<std::string> errors;
-    if(spectra::functional::hasFunctionalGraph(graph)||spectra::volume::hasVolume(graph)||spectra::hasVolumetricParticles(graph)){
+    if(spectra::volume::hasBranches(graph)){
         spectra::volume::PresentationGraph result;
         bool ok=spectra::volume::compilePresentationGraph(graph,overrides,result,errors,fx::projectSdfReader(ws.project.dir));
         if(ok&&compiled){ok=false;errors.push_back("Legacy particle bake cannot preserve volume output");}
@@ -716,14 +715,13 @@ void registerSpectraGraphOps(Workspace& ws) {
         out.set("density",Json::number(stats.density,6));out.set("temperature",Json::number(stats.temperature,6));
         out.set("fuel",Json::number(stats.fuel,6));out.set("peakSpeed",Json::number(double(stats.peakSpeed),6));
         if(p.has("ray")){
-            const auto& ray=p["ray"];render::float3 eye{},dir{0,0,1};float distance=10;
-            using namespace spectra::volume::asset_detail;
-            if(!keys(ray,{"eye","direction","distance"})||!vector(ray,"eye",eye)||!vector(ray,"direction",dir)||
-               !number(ray,"distance",distance)||!ray.has("eye")||!ray.has("direction")||!ray.has("distance"))
-                throw std::runtime_error("Invalid volume probe ray");
+            std::array<float,7> ray{};
+            if(!spectra::volume::readRay(p["ray"],ray))throw std::runtime_error("Invalid volume probe ray");
             spectra::volume::RayResult result;
-            if(!grid.march(eye,dir,distance,asset.material,result))throw std::runtime_error("Invalid volume ray");
-            Json j=Json::object();j.set("radiance",vec(result.radiance));j.set("alpha",scalar(result.alpha));
+            if(!grid.march({ray[0],ray[1],ray[2]},{ray[3],ray[4],ray[5]},ray[6],asset.material,result))throw std::runtime_error("Invalid volume ray");
+            Json j=Json::object(),radiance=Json::array();
+            for(float x:{result.radiance.x,result.radiance.y,result.radiance.z})radiance.push(Json::number(double(x),9));
+            j.set("radiance",std::move(radiance));j.set("alpha",Json::number(double(result.alpha),9));
             j.set("steps",Json::number(int64_t(result.steps)));out.set("ray",std::move(j));
         }
         return out;
@@ -1041,28 +1039,13 @@ void registerSpectraGraphOps(Workspace& ws) {
             return ok=fledge::editGraph(graph,step,args,error);
         };
         if(action=="new") {}
-        else if(action=="newFunctional"||action=="addFunctional"){
-            spectra::functional::SceneFunctionalAsset asset;
-            if(!spectra::functional::presets::make(p.getStr("preset","fire"),asset)){ok=false;error="Unknown functional preset";}
-            else ok=action=="newFunctional"?spectra::functional::writeFunctionalGraph(asset,graph,error):spectra::functional::appendFunctionalGraph(graph,asset,error);
-        }
-        else if(action=="addParticleBranch"){
-            spectra::volume::PresentationGraph compiled;std::vector<std::string> errors;
-            if(!spectra::volume::compilePresentationGraph(graph,Json::object(),compiled,errors,fx::projectSdfReader(ws.project.dir))||compiled.particles){
-                ok=false;error=errors.empty()?"Graph already has particles or cannot admit them":errors.front();
-            }else{
-                Json candidate=graph;const auto starter=spectra::authoring::newGraphV2();
-                std::map<std::string,std::string> names;
-                std::set<std::string> used;for(const auto& n:graph["nodes"].items())used.insert(n.getStr("id"));
-                for(auto n:starter["nodes"].items()){
-                    const auto old=n.getStr("id");std::string id="particles_"+old;
-                    for(unsigned i=2;used.count(id);++i)id="particles_"+old+"_"+std::to_string(i);
-                    used.insert(id);names[old]=id;n.set("id",Json::string(id));candidate.find("nodes")->push(std::move(n));
-                }
-                for(auto l:starter["links"].items()){l.set("from",Json::string(names.at(l.getStr("from"))));l.set("to",Json::string(names.at(l.getStr("to"))));candidate.find("links")->push(std::move(l));}
-                for(const auto& o:starter["outputs"].items())candidate.find("outputs")->push(Json::string(names.at(o.str())));
-                ok=spectra::volume::compilePresentationGraph(candidate,Json::object(),compiled,errors,fx::projectSdfReader(ws.project.dir));
-                if(ok)graph=std::move(candidate);else error=errors.empty()?"Particle branch rejected":errors.front();
+        else if(action=="newFunctional"||action=="addFunctional"||action=="addParticleBranch"||action=="replaceFunctionalProperties"){
+            const Json before=graph;
+            if(edit(action)&&(action=="addParticleBranch"||action=="replaceFunctionalProperties")){
+                // The files that the graph names must load too.
+                spectra::volume::PresentationGraph compiled;std::vector<std::string> errors;
+                ok=spectra::volume::compilePresentationGraph(graph,Json::object(),compiled,errors,fx::projectSdfReader(ws.project.dir));
+                if(!ok){graph=before;error=errors.empty()?"Invalid presentation graph":errors.front();}
             }
         }
         else if(action=="newVolume"||action=="addVolume")edit("addVolume");
@@ -1144,13 +1127,6 @@ void registerSpectraGraphOps(Workspace& ws) {
             props.set("staticSdf",fx::staticSdfToJson(sdf));
             // Other modules, terrain policy, and sphere stay as authored.
             n->set("properties",std::move(props));
-        } else if(action=="replaceFunctionalProperties") {
-            Json candidate=graph;
-            ok=spectra::functional::replaceFunctionalProperties(candidate,p.getStr("node"),p["value"],error);
-            if(ok){spectra::volume::PresentationGraph compiled;std::vector<std::string> errors;
-                ok=spectra::volume::compilePresentationGraph(candidate,Json::object(),compiled,errors,fx::projectSdfReader(ws.project.dir));
-                if(ok)graph=std::move(candidate);else error=errors.empty()?"Invalid presentation graph":errors.front();
-            }
         } else {ok=false;error="unknown graph edit action";}
         Json response=Json::object();
         response.set("ok",Json::fromBool(ok));

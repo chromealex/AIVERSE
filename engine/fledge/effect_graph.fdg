@@ -13,7 +13,7 @@ fn _is_output(kind: str) -> bool = kind=="SpriteOutput"||kind=="MeshOutput"||kin
 fn _on_way(kind: str) -> bool = kind=="Spawn"||kind=="Initialize"||kind=="Update"||_is_output(kind)
 
 // A place on the screen of the editor.
-fn _is_position(t: jt.Tree) -> bool = t.kind==jt.LIST&&len(t.items)==2&&all(t.items, x => x.kind==jt.NUMBER&&is_f64(x.text)&&abs(f64(x.text))<=100000.0)
+fn is_position(t: jt.Tree) -> bool = t.kind==jt.LIST&&len(t.items)==2&&all(t.items, x => x.kind==jt.NUMBER&&is_f64(x.text)&&abs(f64(x.text))<=100000.0)
 
 fn _with_parameters(t, defaults, overrides: jt.Tree, depth: int) -> jt.Tree! {
 	if depth>24 { fail("vfx graph: property nesting exceeds 24") }
@@ -48,7 +48,7 @@ fn _nodes(nodes: jt.Tree) -> _Way! {
 		if has(way.places, id) { fail($"vfx graph: duplicate node id '{id}'") }
 		let properties = jt.part(n, "properties")
 		if properties.kind!=jt.NOTHING&&properties.kind!=jt.OBJECT { fail($"vfx graph: properties of '{id}' must be an object") }
-		if jt.has_name(n, "position")&&!_is_position(jt.part(n, "position")) { fail($"vfx graph: position of '{id}' must be two bounded numeric coordinates") }
+		if jt.has_name(n, "position")&&!is_position(jt.part(n, "position")) { fail($"vfx graph: position of '{id}' must be two bounded numeric coordinates") }
 		for name in n.names {
 			if !contains(["id", "type", "properties", "position"], name) { fail($"vfx graph: unknown node key '{name}'") }
 		}
@@ -301,7 +301,7 @@ fn _checked(node, inputs: jt.Tree, rows: [graph_inputs.Input], sources: jt.Tree)
 	if !_is_stage(kind)&&!values.is_value(kind) { fail($"vfx graph v2: unknown node type '{kind}' at '{id}'") }
 	let p = jt.part(node, "properties")
 	if jt.has_name(node, "properties")&&p.kind!=jt.OBJECT { fail($"vfx graph v2: properties at '{id}' must be an object") }
-	if jt.has_name(node, "position")&&!_is_position(jt.part(node, "position")) { fail($"vfx graph v2: invalid node position at '{id}'") }
+	if jt.has_name(node, "position")&&!is_position(jt.part(node, "position")) { fail($"vfx graph v2: invalid node position at '{id}'") }
 	if kind!="InstanceParameter"&&kind!="DataInterface" { return node }
 	let name = jt.text_of(p, "name", jt.text_of(node, "name", ""))
 	let at = jt.place(inputs, name)
@@ -406,19 +406,19 @@ fn _second(t, overrides: jt.Tree, errors: [str]) -> jt.Tree! {
 	fail("")
 }
 
-// The text of the effect that a graph describes. The error has a line for each reason.
-fn compiled(text, overrides: str) -> str! {
-	let t = jt.read(text)?
-	let own = jt.read(overrides)?
-	if jt.whole_of(t, "version", 0)!=2 { return jt.write(_first(t, own)?) }
+// The effect that a graph describes. The error has a line for each reason.
+fn effect(t, overrides: jt.Tree) -> jt.Tree! {
+	if jt.whole_of(t, "version", 0)!=2 { return _first(t, overrides) }
 	let errors: [str] = []
-	if let first = _second(t, own, errors) {
-		return jt.write(_first(first, jt.object([], []))?)
+	if let first = _second(t, overrides, errors) {
+		return _first(first, jt.object([], []))
 	} else e {
 		if e!="" { push(errors, e) }
 		fail(join(errors, "\n"))
 	}
 }
+
+fn compiled(text, overrides: str) -> str! = jt.write(effect(jt.read(text)?, jt.read(overrides)?)?)
 
 test "a graph with a value and a module" {
 	let t = compiled("{\"version\":2,\"parameters\":{\"speed\":4},\"nodes\":[{\"id\":\"speed\",\"type\":\"Parameter\",\"name\":\"speed\"},{\"id\":\"double\",\"type\":\"Multiply\",\"properties\":{\"a\":{\"$node\":\"speed\"},\"b\":2}},{\"id\":\"sp\",\"type\":\"Spawn\",\"properties\":{\"burst\":12}},{\"id\":\"init\",\"type\":\"Initialize\",\"properties\":{}},{\"id\":\"noise\",\"type\":\"NoiseModule\",\"properties\":{\"strength\":0.2}},{\"id\":\"out\",\"type\":\"SpriteOutput\",\"properties\":{\"texture\":\"builtin:soft\"}}],\"links\":[{\"from\":\"sp\",\"to\":\"init\"},{\"from\":\"init\",\"to\":\"noise\"},{\"from\":\"noise\",\"to\":\"out\"},{\"from\":\"double\",\"to\":\"init\",\"toPort\":\"speed\"}],\"outputs\":[\"out\"]}", "{}")?
