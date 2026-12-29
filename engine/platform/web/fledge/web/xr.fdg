@@ -1,0 +1,511 @@
+// Headsets and AR of the browser (WebXR): starts a session on the WebGL2 context of the game, runs its frames and packs each of them into two
+// rows of numbers for the engine: what the player does (engine/xr/WebXrProtocol.h has the layout) and the views to draw. Only a game with
+// NEMI_WEB_XR asks for it. No bindings and no actions live here: InputFlow has them.
+//
+// `home` is one object of JavaScript for the page: xr, gl, session, space, probe, selecting, squeezing, planes, nextPlane, began, and the
+// handlers that are bound to it.
+use c
+use js
+use web/tools
+
+struct XrHost {
+	supported: fn(bool, bool),           // headset, AR: the browser answers after a while
+	started: fn(bool),                   // AR or not
+	ended: fn(),
+	room: fn(int, bool) -> ptr,          // a place for n numbers (f32): of the frame, or (true) of its views
+	frame: fn(int, int, int),            // numbers of the frame and of the views, the framebuffer to draw to
+}
+
+let _BUTTONS = 8
+let _AXES = 4
+let _JOINTS = 25
+let _SOURCE = 247          // 3 + 2 poses of 7 + 1 + 8 buttons of 3 + 1 + 4 axes + 25 joints of 8
+let _HEAD = 13
+let _AR_HEAD = 10
+let _CORNERS = 64          // of a plane
+let _VIEW = 27
+
+// In the order of XRHand; the engine moves it by one, because OpenXR begins with the palm.
+fn _joint_names() -> [str] {
+	var names: [str] = ["wrist"]
+	for part in ["metacarpal", "phalanx-proximal", "phalanx-distal", "tip"] { push(names, "thumb-"+part) }
+	for finger in ["index", "middle", "ring", "pinky"] {
+		for part in ["metacarpal", "phalanx-proximal", "phalanx-intermediate", "phalanx-distal", "tip"] { push(names, finger+"-finger-"+part) }
+	}
+	return names
+}
+
+// Null when the browser has no WebXR or the game no WebGL.
+fn open(host: XrHost) -> ptr {
+	let bag: [ptr] = []
+	let browser = tools.global(bag, "navigator")
+	let xr = c.is_null(browser) ? browser : tools.field(bag, browser, "xr")
+	let library = tools.mine(bag, tools.inside("GL"))
+	let context = c.is_null(library) ? library : tools.field(bag, library, "currentContext")
+	let gl = c.is_null(context) ? context : tools.field(bag, context, "GLctx")
+	if c.is_null(xr)||c.is_null(gl) {
+		tools.let_go(bag)
+		return c.null()
+	}
+	let home = js.new_object()
+	js.set(home, "xr", xr)
+	js.set(home, "gl", gl)
+	tools.give(home, "names", js.new_array())
+	let names = tools.field(bag, home, "names")
+	for name in _joint_names() { tools.call_and_forget(names, "push", [tools.text(bag, name)]) }
+	_handler(home, "vr", args => _answer(host, args, "vr", true))
+	_handler(home, "noVr", args => _answer(host, args, "vr", false))
+	_handler(home, "ar", args => _answer(host, args, "ar", true))
+	_handler(home, "noAr", args => _answer(host, args, "ar", false))
+	_handler(home, "session", args => _session(args))
+	_handler(home, "refused", args => _refused(args))
+	_handler(home, "over", args => _over(host, args))
+	_handler(home, "compatible", args => _compatible(args))
+	_handler(home, "floor", args => _space(host, args))
+	_handler(home, "noFloor", args => _any_space(args))
+	_handler(home, "light", args => _light(host, args))
+	_handler(home, "failed", args => _failed(args))
+	_handler(home, "frame", args => _frame(host, args))
+	tools.give(home, "add", js.callback(args => _hold(args, "add")))
+	tools.give(home, "remove", js.callback(args => _hold(args, "delete")))
+	js.set_num(home, "answers", 0.0)
+	if tools.is_function(xr, "isSessionSupported") {
+		_ask(bag, home, xr, "immersive-vr", "vr", "noVr")
+		_ask(bag, home, xr, "immersive-ar", "ar", "noAr")
+	} else {
+		host.supported(false, false)
+	}
+	tools.let_go(bag)
+	return home
+}
+fn _handler(home: ptr, name: str, work: fn(ptr)) {
+	let handler = js.callback(work)
+	tools.give(home, "on "+name, tools.bind(handler, home))
+	js.release(handler)
+}
+fn _on(bag: [ptr], home: ptr, name: str) -> ptr { return tools.field(bag, home, "on "+name) }
+fn _ask(bag: [ptr], home, xr: ptr, mode, ok, failed: str) {
+	let promise = tools.mine(bag, js.call(xr, "isSessionSupported", [tools.text(bag, mode)]))
+	tools.call_and_forget(promise, "then", [_on(bag, home, ok), _on(bag, home, failed)])
+}
+fn _answer(host: XrHost, args: ptr, mode: str, heard: bool) {
+	let home = js.at(args, 0)
+	let answer = js.at(args, 1)
+	js.set_bool(home, mode+"Works", heard&&js.to_bool(answer))
+	js.release(answer)
+	js.set_num(home, "answers", js.get_num(home, "answers")+1.0)
+	if js.get_num(home, "answers")==2.0 { host.supported(js.get_bool(home, "vrWorks"), js.get_bool(home, "arWorks")) }
+	js.release(home)
+}
+
+// ---- a session
+
+fn start(home: ptr, ar: bool) {
+	let bag: [ptr] = []
+	if !c.is_null(tools.field(bag, home, "session")) {
+		_say("Error: XR session already running")
+		tools.let_go(bag)
+		return
+	}
+	js.set_bool(home, "isAr", ar)
+	let wish = tools.mine(bag, js.new_object())
+	tools.give(wish, "requiredFeatures", _texts(["local-floor"]))
+	tools.give(wish, "optionalFeatures", _texts(ar ? ["hand-tracking", "hit-test", "plane-detection", "anchors", "light-estimation", "dom-overlay"] : ["hand-tracking", "bounded-floor", "layers"]))
+	let mode = tools.text(bag, ar ? "immersive-ar" : "immersive-vr")
+	_then(bag, home, js.call(tools.field(bag, home, "xr"), "requestSession", [mode, wish]), "session", "refused")
+	tools.let_go(bag)
+}
+fn _texts(words: [str]) -> ptr {
+	let bag: [ptr] = []
+	for word in words { tools.text(bag, word) }
+	let list = js.list(bag)
+	tools.let_go(bag)
+	return list
+}
+// `promise` is released.
+fn _then(bag: [ptr], home, promise: ptr, ok, failed: str) {
+	tools.call_and_forget(tools.mine(bag, promise), "then", [_on(bag, home, ok), _on(bag, home, failed)])
+}
+fn _say(what: str) {
+	let words = js.from_str(what)
+	tools.warn("Nemi WebXR: ", words)
+	js.release(words)
+}
+fn _refused(args: ptr) {
+	let error = js.at(args, 1)
+	tools.warn("Nemi WebXR: ", error)
+	js.release(error)
+}
+
+fn stop(home: ptr) {
+	let session = js.get(home, "session")
+	if !c.is_null(session) { tools.call_and_forget(session, "end", []) }
+	js.release(session)
+}
+
+fn _session(args: ptr) {
+	let bag: [ptr] = []
+	let home = tools.mine(bag, js.at(args, 0))
+	let session = tools.mine(bag, js.at(args, 1))
+	js.set(home, "session", session)
+	js.set_num(home, "began", -1.0)
+	js.set_num(home, "nextPlane", 1.0)
+	tools.give(home, "planes", js.construct(tools.global(bag, "WeakMap"), []))
+	_held(bag, home, session, "selecting", "select")
+	_held(bag, home, session, "squeezing", "squeeze")
+	tools.call_and_forget(session, "addEventListener", [tools.text(bag, "end"), _on(bag, home, "over")])
+	let gl = tools.field(bag, home, "gl")
+	if tools.is_function(gl, "makeXRCompatible") {
+		_then(bag, home, js.call0(gl, "makeXRCompatible"), "compatible", "failed")
+	} else {
+		_begin(bag, home, session)
+	}
+	tools.let_go(bag)
+}
+// home[name]: the input sources that hold this at the moment
+fn _held(bag: [ptr], home, session: ptr, name, event: str) {
+	let held = tools.mine(bag, js.construct(tools.global(bag, "Set"), []))
+	js.set(home, name, held)
+	let add = tools.mine(bag, tools.bind(tools.field(bag, home, "add"), held))
+	let remove = tools.mine(bag, tools.bind(tools.field(bag, home, "remove"), held))
+	tools.call_and_forget(session, "addEventListener", [tools.text(bag, event+"start"), add])
+	tools.call_and_forget(session, "addEventListener", [tools.text(bag, event+"end"), remove])
+}
+fn _hold(args: ptr, method: str) {
+	let bag: [ptr] = []
+	let held = tools.mine(bag, js.at(args, 0))
+	let event = tools.mine(bag, js.at(args, 1))
+	tools.call_and_forget(held, method, [tools.field(bag, event, "inputSource")])
+	tools.let_go(bag)
+}
+
+fn _over(host: XrHost, args: ptr) {
+	let home = js.at(args, 0)
+	for name in ["session", "space", "probe"] { js.set(home, name, c.null()) }
+	js.release(home)
+	host.ended()
+}
+
+fn _compatible(args: ptr) {
+	let bag: [ptr] = []
+	let home = tools.mine(bag, js.at(args, 0))
+	let session = tools.field(bag, home, "session")
+	if !c.is_null(session) { _begin(bag, home, session) }
+	tools.let_go(bag)
+}
+fn _begin(bag: [ptr], home, session: ptr) {
+	let how = tools.mine(bag, js.new_object())
+	js.set_bool(how, "antialias", false)
+	js.set_bool(how, "depth", false)
+	let made = tools.mine(bag, tools.attempt_new(tools.global(bag, "XRWebGLLayer"), [session, tools.field(bag, home, "gl"), how]))
+	if js.length(made)!=1 {
+		tools.call_and_forget(session, "end", [])
+		tools.warn("Nemi WebXR: ", tools.mine(bag, js.at(made, 1)))
+		return
+	}
+	let layer = tools.mine(bag, js.at(made, 0))
+	let state = tools.mine(bag, js.new_object())
+	js.set(state, "baseLayer", layer)
+	tools.call_and_forget(session, "updateRenderState", [state])
+	_then(bag, home, js.call(session, "requestReferenceSpace", [tools.text(bag, "local-floor")]), "floor", "noFloor")
+}
+fn _any_space(args: ptr) {
+	let bag: [ptr] = []
+	let home = tools.mine(bag, js.at(args, 0))
+	let session = tools.field(bag, home, "session")
+	if !c.is_null(session) { _then(bag, home, js.call(session, "requestReferenceSpace", [tools.text(bag, "local")]), "floor", "failed") }
+	tools.let_go(bag)
+}
+fn _space(host: XrHost, args: ptr) {
+	let bag: [ptr] = []
+	let home = tools.mine(bag, js.at(args, 0))
+	let session = tools.field(bag, home, "session")
+	if !c.is_null(session) {
+		tools.give(home, "space", js.at(args, 1))
+		if js.get_bool(home, "isAr")&&tools.is_function(session, "requestLightProbe") {
+			_then(bag, home, js.call0(session, "requestLightProbe"), "light", "light")
+		} else {
+			_go(bag, host, home, session)
+		}
+	}
+	tools.let_go(bag)
+}
+// A probe, or an error: then there is no light.
+fn _light(host: XrHost, args: ptr) {
+	let bag: [ptr] = []
+	let home = tools.mine(bag, js.at(args, 0))
+	let session = tools.field(bag, home, "session")
+	let probe = tools.mine(bag, js.at(args, 1))
+	if !c.is_null(session) {
+		js.set(home, "probe", js.instance_of(probe, "Error")||js.instance_of(probe, "DOMException") ? c.null() : probe)
+		_go(bag, host, home, session)
+	}
+	tools.let_go(bag)
+}
+fn _go(bag: [ptr], host: XrHost, home, session: ptr) {
+	host.started(js.get_bool(home, "isAr"))
+	tools.call_and_forget(session, "requestAnimationFrame", [_on(bag, home, "frame")])
+}
+fn _failed(args: ptr) {
+	let home = js.at(args, 0)
+	stop(home)
+	js.release(home)
+	_refused(args)
+}
+
+// ---- a frame
+
+fn _num(o: ptr, key: str) -> f64 {
+	let x = js.get_num(o, key)
+	return x==x ? x : 0.0
+}
+
+// Numbers one after the other in the memory of the host.
+struct Row {
+	to: ptr,
+	at: [int],     // one item: where the next number goes
+}
+fn _put(row: Row, x: f64) {
+	c.set_f32_at(row.to, long(row.at[0]), f32(x))
+	row.at[0] += 1
+}
+fn _put_xyz(row: Row, o: ptr) { for key in ["x", "y", "z"] { _put(row, js.get_num(o, key)) } }
+// position and orientation of an XRPose or an XRView; zeros and no turn for null
+fn _put_pose(row: Row, pose: ptr) {
+	if c.is_null(pose) {
+		for i in 0..7 { _put(row, i==6 ? 1.0 : 0.0) }
+		return
+	}
+	let where_it_is = js.get(pose, "transform")
+	let place = js.get(where_it_is, "position")
+	let turn = js.get(where_it_is, "orientation")
+	_put_xyz(row, place)
+	_put_xyz(row, turn)
+	_put(row, js.get_num(turn, "w"))
+	for o in [turn, place, where_it_is] { js.release(o) }
+}
+
+fn _frame(host: XrHost, args: ptr) {
+	let bag: [ptr] = []
+	let home = tools.mine(bag, js.at(args, 0))
+	let frame = tools.mine(bag, js.at(args, 2))
+	let session = tools.field(bag, home, "session")
+	if c.is_null(session) {    // it ended before its last frame
+		tools.let_go(bag)
+		return
+	}
+	tools.call_and_forget(session, "requestAnimationFrame", [_on(bag, home, "frame")])
+	let space = tools.field(bag, home, "space")
+	let viewer = tools.mine(bag, js.call1(frame, "getViewerPose", space))
+	let blend = tools.field(bag, session, "environmentBlendMode")
+	let ar = !c.is_null(blend)&&js.to_str(blend)!="opaque"
+	let sources = tools.field(bag, session, "inputSources")
+	let count = c.is_null(sources) ? 0 : min(8, js.length(sources))
+	let planes = tools.mine(bag, _planes(bag, frame))
+	let size = _HEAD+count*_SOURCE+_AR_HEAD+_planes_size(planes)
+	let row = Row { to: host.room(size, false), at: [0] }
+	let now = _num(frame, "predictedDisplayTime")
+	if js.get_num(home, "began")<0.0 { js.set_num(home, "began", now) }
+	_put(row, 22610.0)    // the sign and the version of the layout
+	_put(row, 1.0)
+	_put(row, (now-js.get_num(home, "began"))/1000.0)
+	_put(row, ar ? 2.0 : 1.0)
+	_put(row, c.is_null(viewer) ? 0.0 : 1.0)
+	_put_pose(row, viewer)
+	_put(row, f64(count))
+	for i in 0..count { _put_source(row, home, frame, space, sources, i) }
+	if ar { _put_room(row, bag, home, frame, space, viewer, planes) }
+	let layer = tools.field(bag, tools.field(bag, session, "renderState"), "baseLayer")
+	let views = _put_views(host, bag, viewer, layer)
+	let framebuffer = _framebuffer(bag, tools.field(bag, layer, "framebuffer"))
+	tools.let_go(bag)
+	host.frame(row.at[0], views, framebuffer)
+}
+
+fn _pose_of(frame, space, base: ptr) -> ptr { return c.is_null(space) ? c.null() : js.call(frame, "getPose", [space, base]) }
+
+fn _holds(bag: [ptr], home: ptr, name: str, source: ptr) -> bool {
+	return js.to_bool(tools.mine(bag, js.call1(tools.field(bag, home, name), "has", source)))
+}
+
+fn _put_source(row: Row, home, frame, space, sources: ptr, index: int) {
+	let bag: [ptr] = []
+	let source = tools.mine(bag, js.at(sources, index))
+	let grip = tools.mine(bag, _pose_of(frame, tools.field(bag, source, "gripSpace"), space))
+	let aim = tools.mine(bag, _pose_of(frame, tools.field(bag, source, "targetRaySpace"), space))
+	let any_pad = tools.field(bag, source, "gamepad")
+	let pad = !c.is_null(any_pad)&&js.get_str(any_pad, "mapping")=="xr-standard" ? any_pad : c.null()
+	let hand = tools.is_function(frame, "getJointPose") ? tools.field(bag, source, "hand") : c.null()
+	let side = js.get_str(source, "handedness")
+	let ray = js.get_str(source, "targetRayMode")
+	_put(row, side=="left" ? 1.0 : side=="right" ? 2.0 : 0.0)
+	_put(row, ray=="tracked-pointer" ? 1.0 : ray=="screen" ? 2.0 : ray=="transient-pointer" ? 3.0 : 0.0)
+	let flags_at = row.at[0]
+	_put(row, 0.0)
+	_put_pose(row, grip)
+	_put_pose(row, aim)
+	_put_pad(row, bag, pad)
+	let whole_hand = _put_hand(row, home, frame, space, hand)
+	var flags = 0
+	if !c.is_null(grip) { flags += 1 }
+	if !c.is_null(aim) { flags += 2 }
+	if !c.is_null(pad) { flags += 4 }
+	if whole_hand { flags += 8 }
+	if _holds(bag, home, "selecting", source) { flags += 16 }
+	if _holds(bag, home, "squeezing", source) { flags += 32 }
+	c.set_f32_at(row.to, long(flags_at), f32(flags))
+	tools.let_go(bag)
+}
+
+fn _put_pad(row: Row, bag: [ptr], pad: ptr) {
+	let buttons = c.is_null(pad) ? pad : tools.field(bag, pad, "buttons")
+	let axes = c.is_null(pad) ? pad : tools.field(bag, pad, "axes")
+	let pressed = c.is_null(buttons) ? 0 : min(_BUTTONS, js.length(buttons))
+	_put(row, f64(pressed))
+	for i in 0.._BUTTONS {
+		let button = i<pressed ? tools.mine(bag, js.at(buttons, i)) : c.null()
+		let there = !c.is_null(button)
+		_put(row, there ? js.get_num(button, "value") : 0.0)
+		_put(row, there&&js.get_bool(button, "pressed") ? 1.0 : 0.0)
+		_put(row, there&&js.get_bool(button, "touched") ? 1.0 : 0.0)
+	}
+	let moved = c.is_null(axes) ? 0 : min(_AXES, js.length(axes))
+	_put(row, f64(moved))
+	for i in 0.._AXES { _put(row, i<moved ? tools.num_at(axes, i) : 0.0) }
+}
+
+// True when the browser sees every joint.
+fn _put_hand(row: Row, home, frame, space, hand: ptr) -> bool {
+	var whole = !c.is_null(hand)
+	let names = js.get(home, "names")
+	for i in 0.._JOINTS {
+		var pose = c.null()
+		if !c.is_null(hand) {
+			let name = js.at(names, i)
+			let joint = js.call1(hand, "get", name)
+			if !c.is_null(joint) { pose = js.call(frame, "getJointPose", [joint, space]) }
+			js.release(joint)
+			js.release(name)
+		}
+		_put_pose(row, pose)
+		if c.is_null(pose) { whole = false }
+		_put(row, c.is_null(pose) ? 0.0 : js.get_num(pose, "radius"))
+		js.release(pose)
+	}
+	js.release(names)
+	return whole
+}
+
+// ---- what AR sees of the room
+
+fn _planes(bag: [ptr], frame: ptr) -> ptr {
+	let found = tools.field(bag, frame, "detectedPlanes")
+	return c.is_null(found) ? js.new_array() : js.call1(tools.global(bag, "Array"), "from", found)
+}
+fn _corners(polygon: ptr) -> int { return c.is_null(polygon) ? 0 : min(_CORNERS, js.length(polygon)) }
+fn _planes_size(planes: ptr) -> int {
+	var size = 0
+	for i in 0..js.length(planes) {
+		let plane = js.at(planes, i)
+		let polygon = js.get(plane, "polygon")
+		size += 10+2*_corners(polygon)
+		js.release(polygon)
+		js.release(plane)
+	}
+	return size
+}
+
+fn _put_room(row: Row, bag: [ptr], home, frame, space, viewer, planes: ptr) {
+	_put(row, c.is_null(viewer) ? 0.0 : js.get_bool(viewer, "emulatedPosition") ? 1.0 : 2.0)
+	let probe = tools.field(bag, home, "probe")
+	let asked = !c.is_null(probe)&&tools.is_function(frame, "getLightEstimate")
+	_put_light(row, bag, asked ? tools.mine(bag, js.call1(frame, "getLightEstimate", probe)) : c.null())
+	let count_at = row.at[0]
+	_put(row, 0.0)
+	var count = 0
+	for i in 0..js.length(planes) {
+		if _put_plane(row, home, frame, space, planes, i) { count += 1 }
+	}
+	c.set_f32_at(row.to, long(count_at), f32(count))
+}
+
+fn _put_light(row: Row, bag: [ptr], light: ptr) {
+	if c.is_null(light) {
+		for x in [0.0, 1.0, 1.0, 1.0, 1.0, 0.0, -1.0, 0.0] { _put(row, x) }
+		return
+	}
+	let colour = tools.field(bag, light, "primaryLightIntensity")
+	let towards = tools.field(bag, light, "primaryLightDirection")
+	let r = c.is_null(colour) ? 1.0 : js.get_num(colour, "x")
+	let g = c.is_null(colour) ? 1.0 : js.get_num(colour, "y")
+	let b = c.is_null(colour) ? 1.0 : js.get_num(colour, "z")
+	let most = max(r, max(g, b))
+	let strength = most==0.0||most!=most ? 1.0 : most
+	for x in [1.0, strength, r/strength, g/strength, b/strength] { _put(row, x) }
+	// the browser points to the light, the engine keeps the way that the light goes
+	for key in ["x", "y", "z"] { _put(row, -(c.is_null(towards) ? (key=="y" ? 1.0 : 0.0) : js.get_num(towards, key))) }
+}
+
+// False when nobody knows where the plane is now.
+fn _put_plane(row: Row, home, frame, space, planes: ptr, index: int) -> bool {
+	let bag: [ptr] = []
+	let plane = tools.mine(bag, js.at(planes, index))
+	let pose = tools.mine(bag, _pose_of(frame, tools.field(bag, plane, "planeSpace"), space))
+	if c.is_null(pose) {
+		tools.let_go(bag)
+		return false
+	}
+	let known = tools.field(bag, home, "planes")
+	let number = tools.mine(bag, js.call1(known, "get", plane))
+	var id = c.is_null(number) ? 0.0 : js.to_num(number)
+	if id==0.0 {
+		id = js.get_num(home, "nextPlane")
+		js.set_num(home, "nextPlane", id+1.0)
+		tools.call_and_forget(known, "set", [plane, tools.number(bag, id)])
+	}
+	_put(row, id)
+	_put(row, js.get_str(plane, "orientation")=="vertical" ? 1.0 : 0.0)
+	_put_pose(row, pose)
+	let polygon = tools.field(bag, plane, "polygon")
+	let corners = _corners(polygon)
+	_put(row, f64(corners))
+	for i in 0..corners {
+		let corner = js.at(polygon, i)
+		_put(row, js.get_num(corner, "x"))
+		_put(row, js.get_num(corner, "z"))
+		js.release(corner)
+	}
+	tools.let_go(bag)
+	return true
+}
+
+// ---- what to draw
+
+// For each view: its part of the layer in pixels from the lower left corner, the projection, the eye.
+fn _put_views(host: XrHost, bag: [ptr], viewer, layer: ptr) -> int {
+	let views = c.is_null(viewer) ? viewer : tools.field(bag, viewer, "views")
+	let count = c.is_null(views) ? 0 : min(4, js.length(views))
+	let row = Row { to: host.room(count*_VIEW, true), at: [0] }
+	for i in 0..count {
+		let view = tools.mine(bag, js.at(views, i))
+		let part = tools.mine(bag, js.call1(layer, "getViewport", view))
+		for key in ["x", "y", "width", "height"] { _put(row, js.get_num(part, key)) }
+		let projection = tools.field(bag, view, "projectionMatrix")
+		for k in 0..16 { _put(row, tools.num_at(projection, k)) }
+		_put_pose(row, view)
+	}
+	return row.at[0]
+}
+
+// The number of the layer's framebuffer for OpenGL of Emscripten; 0 is that of the page.
+fn _framebuffer(bag: [ptr], buffer: ptr) -> int {
+	if c.is_null(buffer) { return 0 }
+	let known = js.get_num(buffer, "name")
+	if known>0.0 { return int(known) }
+	let library = tools.mine(bag, tools.inside("GL"))
+	let all = tools.field(bag, library, "framebuffers")
+	let number = tools.mine(bag, js.call1(library, "getNewId", all))
+	js.set(buffer, "name", number)
+	js.set(all, js.to_str(number), buffer)
+	return int(js.to_num(number))
+}

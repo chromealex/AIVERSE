@@ -7,7 +7,9 @@ use flights
 use follow_rig
 use game_data
 use match_config
+use match_map
 use match_people
+use match_saved
 use model_draft
 use morph_bounds
 use people_edits
@@ -21,7 +23,9 @@ use region_book
 use region_owners
 use region_rest
 use rules_doc
+use gpu
 use sculpt_draw
+use sculpt_ids
 use sculpt_sent
 use vectors
 
@@ -162,6 +166,42 @@ use vectors
 	return sculpt_sent.sources(vertices, authored, from, to, out)
 }
 
+// The pass that finds the triangle under the pointer (engine/character/vivid/SculptIds.cpp). `row` is what it keeps.
+@export(nemi_fdg_sculpt_ids_open) fn sculpt_ids_open(
+	door: ptr, row: [long], vertex, fragment, metal, hole_vertex, hole_fragment, hole_metal: str, kernel, hole_kernel: ptr
+) -> bool {
+	return sculpt_ids.open(gpu.Gpu { door }, row, vertex, fragment, metal, hole_vertex, hole_fragment, hole_metal, kernel, hole_kernel)
+}
+@export(nemi_fdg_sculpt_ids_is_open) fn sculpt_ids_is_open(row: [long]) -> bool = sculpt_ids.is_open(row)
+@export(nemi_fdg_sculpt_ids_waits) fn sculpt_ids_waits(row: [long]) -> bool = sculpt_ids.is_waiting(row)
+@export(nemi_fdg_sculpt_ids_targets) fn sculpt_ids_targets(row: [long]) -> bool = sculpt_ids.has_targets(row)
+@export(nemi_fdg_sculpt_ids_kernel) fn sculpt_ids_kernel(row: [long], holes: bool) -> bool = sculpt_ids.has_kernel(row, holes)
+@export(nemi_fdg_sculpt_ids_hide) fn sculpt_ids_hide(corners: [sculpt_draw.SculptCorner]) -> bool = sculpt_ids.hide(corners)
+@export(nemi_fdg_sculpt_ids_holes_hide) fn sculpt_ids_holes_hide(corners: [sculpt_draw.SculptHoleCorner], look: [f32]) -> bool {
+	return sculpt_ids.holes_hide(corners, look)
+}
+@export(nemi_fdg_sculpt_ids_follows) fn sculpt_ids_follows(
+	indices: [sculpt_draw.SculptIndex], all: [int], parts: [sculpt_draw.SculptPart], solid: [sculpt_draw.SculptCorner], skins: [sculpt_draw.SculptSkin],
+	joints: [mat4], places: [sculpt_draw.SculptHole], points: int
+) -> bool {
+	return sculpt_ids.follows(indices, all, parts, solid, skins, joints, places, points)
+}
+@export(nemi_fdg_sculpt_ids_holes_follow) fn sculpt_ids_holes_follow(
+	indices: [sculpt_draw.SculptIndex], from: int, corners: [sculpt_draw.SculptHoleCorner], places: [sculpt_draw.SculptHole], look, other: [f32]
+) -> bool {
+	return sculpt_ids.holes_follow(indices, from, corners, places, look, other)
+}
+@export(nemi_fdg_sculpt_ids_look) fn sculpt_ids_look(
+	door: ptr, row: [long], frame: long, view: [f32], w, h, x, y: int, corners: [sculpt_draw.SculptCorner], from: ptr, holes: [sculpt_ids.SculptHoleDraw],
+	streams: [sculpt_ids.SculptStream], depth: bool
+) -> bool {
+	return sculpt_ids.look(gpu.Gpu { door }, row, frame, view, w, h, x, y, corners, from, holes, streams, depth)
+}
+@export(nemi_fdg_sculpt_ids_take) fn sculpt_ids_take(door: ptr, row: [long], color: [u8], depth: [f32]) -> int {
+	return sculpt_ids.take(gpu.Gpu { door }, row, color, depth)
+}
+@export(nemi_fdg_sculpt_ids_close) fn sculpt_ids_close(door: ptr, row: [long]) -> bool = sculpt_ids.close(gpu.Gpu { door }, row)
+
 // Faces that the graphics card moves (engine/character/vivid/Gpu*.h, CpuActorStream.h).
 @export(nemi_fdg_morph_pack) fn morph_pack(points: [face_shapes.ShapePoint], out: [morph_bounds.MorphRow]) -> bool = morph_bounds.pack(points, out)
 @export(nemi_fdg_morph_unpack) fn morph_unpack(rows: [morph_bounds.MorphRow], out: [face_shapes.ShapePoint]) { morph_bounds.unpack(rows, out) }
@@ -272,6 +312,22 @@ use vectors
 // Rules of a match (engine/actor/ActorConfig.cpp).
 @export(nemi_fdg_match_config) fn match_config_read(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), other: fn(int, int) -> bool) -> [long]! = match_config.read(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), other)
 @export(nemi_fdg_match_config_float) fn match_config_read_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), other: fn(int, int) -> bool) -> [long]! = match_config.read(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), other)
+
+// The map of a match, and matches that were saved (engine/actor/ActorModule.cpp).
+@export(nemi_fdg_match_walls) fn match_walls_run(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [real.Fix], w: [long], ask: fn(int, long, long) -> int, shared: bool) -> ! { match_map.walls(match_map.Map { b: rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), n: n, w: w, ask: ask }, shared)? }
+@export(nemi_fdg_match_walls_float) fn match_walls_run_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [real.Float], w: [long], ask: fn(int, long, long) -> int, shared: bool) -> ! { match_map.walls(match_map.Map { b: rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), n: n, w: w, ask: ask }, shared)? }
+@export(nemi_fdg_match_starts) fn match_starts_run(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [real.Fix], w: [long], ask: fn(int, long, long) -> int, teams: [int], wide, tall, limit: real.Fix, out: [real.Fix], bots: [u8]) -> ! { match_map.people(match_map.Map { b: rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), n: n, w: w, ask: ask }, teams, wide, tall, limit, out, bots)? }
+@export(nemi_fdg_match_starts_float) fn match_starts_run_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [real.Float], w: [long], ask: fn(int, long, long) -> int, teams: [int], wide, tall, limit: real.Float, out: [real.Float], bots: [u8]) -> ! { match_map.people(match_map.Map { b: rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), n: n, w: w, ask: ask }, teams, wide, tall, limit, out, bots)? }
+@export(nemi_fdg_match_things) fn match_things_run(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [real.Fix], w: [long], ask: fn(int, long, long) -> int, there: int, teams: [int], bomb: bool, weapons, most_loot, most_cars: int) -> ! { match_map.things(match_map.Map { b: rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), n: n, w: w, ask: ask }, there, teams, bomb, weapons, most_loot, most_cars)? }
+@export(nemi_fdg_match_things_float) fn match_things_run_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [real.Float], w: [long], ask: fn(int, long, long) -> int, there: int, teams: [int], bomb: bool, weapons, most_loot, most_cars: int) -> ! { match_map.things(match_map.Map { b: rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), n: n, w: w, ask: ask }, there, teams, bomb, weapons, most_loot, most_cars)? }
+@export(nemi_fdg_match_houses) fn match_houses_run(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [real.Fix], w: [long], ask: fn(int, long, long) -> int, weapons: int) -> ! { match_map.houses(match_map.Map { b: rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), n: n, w: w, ask: ask }, weapons)? }
+@export(nemi_fdg_match_houses_float) fn match_houses_run_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [real.Float], w: [long], ask: fn(int, long, long) -> int, weapons: int) -> ! { match_map.houses(match_map.Map { b: rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), n: n, w: w, ask: ask }, weapons)? }
+@export(nemi_fdg_match_surfaces) fn match_surfaces_run(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), typed: bool, named: fn(str) -> long, mark: fn(long, int, long)) -> ! { match_map.surfaces(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), typed, named, mark)? }
+@export(nemi_fdg_match_surfaces_float) fn match_surfaces_run_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), typed: bool, named: fn(str) -> long, mark: fn(long, int, long)) -> ! { match_map.surfaces(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), typed, named, mark)? }
+@export(nemi_fdg_match_rides) fn match_rides_run(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), count: int, typed: bool, n: [real.Fix], known: fn(long) -> bool, seat: fn(int, long)) -> ! { match_map.rides(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), count, typed, n, known, seat)? }
+@export(nemi_fdg_match_rides_float) fn match_rides_run_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), count: int, typed: bool, n: [real.Float], known: fn(long) -> bool, seat: fn(int, long)) -> ! { match_map.rides(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), count, typed, n, known, seat)? }
+@export(nemi_fdg_match_saved) fn match_saved_run(numbers: [long]) -> bool = match_saved.well(numbers, real.Fix { raw: 0 })
+@export(nemi_fdg_match_saved_float) fn match_saved_run_float(numbers: [long]) -> bool = match_saved.well(numbers, real.Float { v: 0.0 })
 
 // What somebody changes on a digital person by hand (engine/character/vivid/HumanEdits.cpp).
 fn _unheard(what, row: int, key, value: str) {}

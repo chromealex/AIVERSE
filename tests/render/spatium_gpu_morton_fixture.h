@@ -72,7 +72,7 @@ inline void runMortonVariant(gfx::Device& d,bool radix) {
     std::vector<uint8_t> seen(count);
     for(uint32_t i=0;i<count;++i){
         mortonRequire(keys[i].index<count&&!seen[keys[i].index]++,"unique permutation",d);
-        if(i)mortonRequire(mortonLess(keys[i-1],keys[i]),"sorted permutation",d);
+        if(i)mortonRequire(keys[i-1].key<keys[i].key||(keys[i-1].key==keys[i].key&&keys[i-1].index<keys[i].index),"sorted permutation",d);
     }
     auto verify=[&](const std::vector<GpuBounds>& source){
         const auto expectedTree=buildMortonBvhCpu(source,keys);

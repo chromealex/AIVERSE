@@ -30,11 +30,11 @@ int main() {
         const int64_t q = 1 + whole(3000), found = whole(q + 1), points = whole(100000), mesh = whole(q), fell = whole(q);
         const double all = number(5000), good = number(all), worst = number(90), length = number(1e6), build = number(20000);
         NEMI_TEST_CHECK(report::ways("astar", {q, found, points}, {all, worst, length}) ==
-            printed("%-6s %d queries: found=%d avg=%.2f ms max=%.2f ms waypoints=%zu length=%.0f", "astar", int(q), int(found), all / double(q), worst, size_t(points), length));
+            printed("%-6s %d queries: found=%d avg=%.2f ms max=%.2f ms waypoints=%lld length=%.0f", "astar", int(q), int(found), all / double(q), worst, static_cast<long long>(points), length));
         NEMI_TEST_CHECK(report::solver("navmesh", {q, found, points, mesh, fell}, {build, all, good, worst, length}) ==
-            printed("%-8s build %7.1f ms  found=%d avg=%.3f ms (found %.3f, unreachable %.3f) max=%.2f ms waypoints=%zu length=%.0f  (mesh answered %d, fell back %d)",
+            printed("%-8s build %7.1f ms  found=%d avg=%.3f ms (found %.3f, unreachable %.3f) max=%.2f ms waypoints=%lld length=%.0f  (mesh answered %d, fell back %d)",
                 "navmesh", build, int(found), all / double(q), good / double(std::max<int64_t>(1, found)), (all - good) / std::max(1., double(q) - double(found)), worst,
-                size_t(points), length, int(mesh), int(fell)));
+                static_cast<long long>(points), length, int(mesh), int(fell)));
 
         report::Rows rows;
         std::string text = "Per 16x16 tile, paths inside the tile (blocked straight line): rectangles/cell -> avg us grid vs navmesh\n";
@@ -68,9 +68,9 @@ int main() {
         const int64_t path = whole(9000000000), peak = whole(90000000), done = whole(2) * whole(5000), bytes = whole(1 << 28);
         const double ms = 1 + number(90000);
         NEMI_TEST_CHECK(report::group("tank", round % 2, {q, 128, 96, ticks, 20, path, peak, found, done, points, bytes}, ms) ==
-            printed("Group %d x %s on %dx%d%s: %u ticks %.0f ms = %.0f ticks/s | path total %.0f ms, %.3f ms/tick, worst tick %.1f ms | arrived %d/%d (90%% at %.0f s) | fields peak %zu, %.2f MB",
+            printed("Group %d x %s on %dx%d%s: %u ticks %.0f ms = %.0f ticks/s | path total %.0f ms, %.3f ms/tick, worst tick %.1f ms | arrived %d/%d (90%% at %.0f s) | fields peak %lld, %.2f MB",
                 int(q), "tank", 128, 96, round % 2 ? " planet" : "", ticks, ms, ticks / (ms / 1000.0), double(path) / 1e6, double(path) / 1e6 / ticks, double(peak) / 1e6, int(found),
-                int(q), done ? double(done) / 20 : -1.0, size_t(points), double(bytes) / 1048576.0));
+                int(q), done ? double(done) / 20 : -1.0, static_cast<long long>(points), double(bytes) / 1048576.0));
 
         const std::string name(size_t(whole(9)), 'x');
         const int64_t inside = whole(2) * whole(2000), alive = whole(2), gold = whole(1 << 20) - 1000, wood = whole(50);

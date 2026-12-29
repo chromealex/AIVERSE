@@ -771,7 +771,7 @@
   },
   "NEMI_METAL_LATE_DRAWABLE": {
    "area": "engine/gfx",
-   "summary": ""
+   "summary": "1 takes the screen drawable at the first screen pass, 0 at the start of the frame. Default: 1 on iOS, 0 on the Mac."
   },
   "NEMI_METAL_LIBRARIES": {
    "area": "engine/gfx",

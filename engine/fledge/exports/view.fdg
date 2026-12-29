@@ -16,13 +16,8 @@ use flame_scene
 use flames
 use fog_field
 use fog_look
-use fx_draw
 use fx_effect
 use fx_read
-use fx_shapes
-use fx_step
-use fx_table
-use fx_world
 use fx_write
 use game_data
 use game_rows
@@ -237,11 +232,7 @@ fn _four(out: [f32], i: int, a, b, c, d: f32) {
 	return ""
 }
 
-// Particles without files (engine/fx/FxShapes.h).
-@export(nemi_fdg_fx_shape) fn fx_shape(name: str) -> [f32] = fx_shapes.shape(name).row
-@export(nemi_fdg_fx_pictures) fn fx_pictures() -> [u8] = fx_shapes.pictures()
-
-// The steps of particles (engine/fx/fledge/Particles.h). The program of an emitter is a text of JSON.
+// Programs of particles (engine/fx/fledge/Particles.h). The program of an emitter is a text of JSON.
 @export(nemi_fdg_fx_program_fault) fn fx_program_fault(text: str) -> str {
 	let errors: [str] = []
 	let _program = particle_program.from_text(text, errors)
@@ -259,79 +250,6 @@ fn _four(out: [f32], i: int, a, b, c, d: f32) {
 
 @export(nemi_fdg_fx_program_run) fn fx_program_run(program: [f32], stage: int, row, stack: [f32]) -> bool {
 	return particle_program.run(program, 0, stage, row, 0, stack)
-}
-
-@export(nemi_fdg_fx_mesh) fn fx_mesh(places: [f32], corners: [int], normals, areas: [f32], given: bool) -> f32 {
-	return fx_table.prepare(places, corners, normals, areas, given)
-}
-
-// The numbers of an effect. `frames`: size of a frame and half a pixel, 4 numbers for each emitter; `pictures`: those of the list of an
-// emitter, one emitter after another, `counts` has how many each has and how many meshes; `inputs`: 4 for each. `sizes` has the points and corners of the form of each emitter; places, normals, areas and corners stand one after
-// another. Empty for bytes that are no effect.
-@export(nemi_fdg_fx_table) fn fx_effect_table(rows: [fx_table.Emitter], start: int, effect: [u8], programs: [str], batches: [int], radii: [f32], pictures, frames: [f32], inputs, meshes, counts, sizes: [int], places, normals, areas: [f32], corners: [int]) -> [f32] {
-	let forms: [fx_table.Form] = []
-	let looks: [fx_table.Look] = []
-	var picture = 0
-	var mesh = 0
-	var point = 0
-	var corner = 0
-	for i in 0..len(sizes)/2 {
-		let p = point+3*sizes[2*i]
-		let c = corner+sizes[2*i+1]
-		push(forms, fx_table.Form { places: places[point..p], normals: normals[point..p], corners: corners[corner..c], areas: areas[corner/3..c/3] })
-		point = p
-		corner = c
-		let after = picture+fx_table.PICTURE*counts[2*i]
-		let meshes_end = mesh+counts[2*i+1]
-		push(looks, fx_table.Look { pictures: pictures[picture..after], frame: frames[4*i..4*i+4], inputs: inputs[4*i..4*i+4], meshes: meshes[mesh..meshes_end] })
-		picture = after
-		mesh = meshes_end
-	}
-	if let e = reflect.decode(fx_effect.Effect, effect) { return fx_table.table(rows, start, e, programs, forms, looks, batches, radii) }
-	return []
-}
-
-// Everything that happens to particles. `task`: 0 a step of `a` seconds with the share `b` of the particles, 1 lets the play `id` run for `a`
-// seconds in steps of `b` with the share `c`, 2 ends the play `id`, 3 the effect `id`, 4 the newest particles until `id` are left, 5 starts
-// what waits for a call at the play `id`.
-@export(nemi_fdg_fx_particles) fn fx_particles(table: [f32], keys: [fx_table.Key], effects: [int], emitters: [fx_table.Emitter], p: [fx_world.Particle], numbers: [f32], q: [fx_world.Words], plays: [fx_world.Play], counts: [f32], states: [fx_world.PlayState], free: [int], trails: [f32], free_trails: [int], orphans: [f32], orphan_words: [int], starts: [f32], start_words, s: [int], r, asked, stack: [f32], ask: fn(int) -> bool, task, id: int, a, b, c: f32) {
-	let w = fx_world.World { table, keys, effects, emitters, p, numbers, q, plays, counts, states, free, trails, free_trails, orphans, orphan_words, starts, start_words, s, r, asked, stack, ask }
-	match task {
-		0 => fx_step.update(w, a, b)
-		1 => fx_step.warm(w, id, a, b, c)
-		2 => fx_step.drop_play(w, id)
-		3 => fx_step.drop_effect(w, id)
-		4 => fx_step.drop_to(w, id)
-		_ => fx_step.call(w, id)
-	}
-}
-
-// What it takes to look at particles without changing them; `counts` and the like stay empty.
-fn _seen(table: [f32], effects: [int], emitters: [fx_table.Emitter], keys: [fx_table.Key], p: [fx_world.Particle], numbers: [f32], q: [fx_world.Words], plays: [fx_world.Play], states: [fx_world.PlayState], trails, orphans: [f32], orphan_words, s: [int], r, asked: [f32], ask: fn(int) -> bool) -> fx_world.World {
-	return fx_world.World { table, keys, effects, emitters, p, numbers, q, plays, counts: [], states, free: [], trails, free_trails: [], orphans, orphan_words, starts: [], start_words: [], s, r, asked, stack: [], ask }
-}
-
-// The corners of all particles for a camera (fx_draw.fdg, `draw`).
-@export(nemi_fdg_fx_draw) fn fx_drawn(table: [f32], keys: [fx_table.Key], effects: [int], emitters: [fx_table.Emitter], p: [fx_world.Particle], numbers: [f32], q: [fx_world.Words], plays: [fx_world.Play], states: [fx_world.PlayState], trails, orphans: [f32], orphan_words, s: [int], r, asked: [f32], ask: fn(int) -> bool, view: [f32], far_first: bool, live: [f32], points: [fx_draw.Shaped], corners, parts: [int], radii: [f32], to: [fx_draw.Drawn], stats: [f32]) -> [fx_draw.Run] {
-	let w = _seen(table, effects, emitters, keys, p, numbers, q, plays, states, trails, orphans, orphan_words, s, r, asked, ask)
-	return fx_draw.draw(w, fx_draw.view(view, w, far_first), live, fx_draw.Meshes { points, corners, parts, radii }, to, stats)
-}
-
-@export(nemi_fdg_fx_upright) fn fx_upright(up, v: vectors.Vec) -> vectors.Vec = fx_step.upright(up, v)
-
-// The lights of particles, `most` at most.
-@export(nemi_fdg_fx_lights) fn fx_lights(table: [f32], keys: [fx_table.Key], effects: [int], emitters: [fx_table.Emitter], p: [fx_world.Particle], q: [fx_world.Words], s: [int], most: int) -> [fx_draw.Light] {
-	return fx_draw.lights(_seen(table, effects, emitters, keys, p, [], q, [], [], [], [], [], s, [], [], _ => false), most)
-}
-
-// Size and colour of each particle now, 5 numbers.
-@export(nemi_fdg_fx_looks) fn fx_looks(table: [f32], keys: [fx_table.Key], effects: [int], emitters: [fx_table.Emitter], p: [fx_world.Particle], q: [fx_world.Words], s: [int], out: [f32]) {
-	let w = _seen(table, effects, emitters, keys, p, [], q, [], [], [], [], [], s, [], [], _ => false)
-	for i in 0..s[fx_world.S_PARTICLES] {
-		let e = fx_world.emitter_of(w, q[i].effect, q[i].emitter)
-		out[5*i] = fx_world.size(w, i, e, fx_world.life_share(w, i))
-		fx_world.put_colour(out, 5*i+1, fx_world.colour(w, i, e))
-	}
 }
 
 // Colours of the interface (engine/ui/UiColor.h).

@@ -1,4 +1,5 @@
 #include "FledgeOps.h"
+#include "AnimationOps.h"
 #include "BalanceOps.h"
 #include "BattleNetOps.h"
 #include "BrandingOps.h"
@@ -41,6 +42,7 @@
 #include "StrategicOps.h"
 #include "StudioPlugin.h"
 #include "SurfaceProxyOps.h"
+#include "TerraWeaveOps.h"
 #include "TerrainOps.h"
 #include "TileOps.h"
 #include "UiOps.h"
@@ -155,10 +157,12 @@ Json find(Workspace& ws, const std::string& what, Json with, const Json& params)
     if (auto answer = gameAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = generatorAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = planetAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = animationAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = checkAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = timeAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = mapAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = groundAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = terraWeaveAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = roadAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = routeAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = tileAnswer(ws, what, with)) return *std::move(answer);
@@ -252,7 +256,7 @@ void changeMap(Workspace& ws, const Json& step) {
         if (made.has("error")) throw std::runtime_error(made.getStr("error"));
         return;
     }
-    ws.map.beginEdit();
+    if (!step.getBool("stroke")) ws.map.beginEdit();
     for (const auto& named : step["ids"].items()) ws.map.data.entities.at(size_t(named[size_t(0)].integer())).id = named[size_t(1)].str(); // those that had none
     if (names.isString()) changeMapPart(ws.map, names.str(), values);
     for (size_t i = 0; i < names.size(); ++i) changeMapPart(ws.map, names[i].str(), values[i]);

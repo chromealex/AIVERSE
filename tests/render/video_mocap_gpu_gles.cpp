@@ -39,6 +39,6 @@ int main() {
     if(major<3||(major==3&&minor<1))return 77;
     auto d=nemi::gfx::createGLDevice(nemi::gfx::Backend::GLES3);
     if(!d)return 1;
-    if(!nemi::spatial::GpuFlatQuery::supported(*d))return 77;
+    if(!nemi::spatial::gpuKernelSupported(*d,3))return 77;
     return nemi::computegpu::test::runVideoMocapGpu(*d);
 }

@@ -1,5 +1,5 @@
-// Nemi XR stage X9a: decodes the frames packed by engine/platform/web/webxr.js (fixture written by
-// tests/xr/webxr_pack.mjs) — controller mapping, hand joints in OpenXR order with a synthesized palm, gaze and
+// Nemi XR stage X9a: decodes the frames packed by engine/platform/web/fledge/web/xr.fdg (fixture written by
+// tests/web/xr/run.mjs --write) — controller mapping, hand joints in OpenXR order with a synthesized palm, gaze and
 // screen pointers, AR planes and light — then drives XrInput/InputFlow and ArSession through ArBackend,
 // and rejects malformed buffers.
 #include "engine/xr/WebXrProtocol.h"

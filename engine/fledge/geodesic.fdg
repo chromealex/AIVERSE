@@ -204,3 +204,93 @@ test "the cells cover the sphere" {
 	let whole = f64(sum(s.areas))/4294967296.0
 	assert whole>12.49&&whole<12.57
 }
+
+// ---- questions to a sphere
+
+fn _dot(p: Point, x, y, z: long) -> long = p.x*x+p.y*y+p.z*z
+
+// How far a walk goes at most: the GPU has loops with a fixed end.
+fn walk_limit(cells: long) -> int {
+	var r = long(math.sqrt(f64(cells)))
+	while r*r>cells { r-- }
+	while (r+1)*(r+1)<=cells { r++ }
+	return int(r/2)+16
+}
+
+// The cell under a direction of any length: from the middle of the nearest side to the neighbour that is nearer, until none is; the first of equal
+// ones. The kernel geodesic_sphere of engine/compute/shaders walks the same way.
+fn cell_under(s: Sphere, x0, y0, z0: long) -> int {
+	var x = x0
+	var y = y0
+	var z = z0
+	while max(max(x, y), z)>=16777216||min(min(x, y), z)<=-16777216 {
+		x >>= 1
+		y >>= 1
+		z >>= 1
+	}
+	var face = 0
+	for f in 1..20 {
+		if _dot(s.face_centres[f], x, y, z)>_dot(s.face_centres[face], x, y, z) { face = f }
+	}
+	var cell = s.face_starts[face]
+	var best = _dot(s.centres[cell], x, y, z)
+	for _ in 0..walk_limit(len(s.centres)) {
+		var to = cell
+		for k in s.first[cell]..s.first[cell+1] {
+			let n = s.next[k]
+			let d = _dot(s.centres[n], x, y, z)
+			if d>best||d==best&&n<to {
+				to = n
+				best = d
+			}
+		}
+		if to==cell { break }
+		cell = to
+	}
+	return cell
+}
+
+// The area of each cell with 4 corners, as `Sphere.areas`.
+fn quad_areas(corners: [Point]) -> [long] {
+	return map(range(0, len(corners)/4), i => (_twice_area(corners[4*i], corners[4*i+1], corners[4*i+2])+_twice_area(corners[4*i], corners[4*i+2], corners[4*i+3]))/2)
+}
+
+// The straight way between two points, rounded down.
+fn chord(a, b: Point) -> long = _length(long(a.x)-b.x, long(a.y)-b.y, long(a.z)-b.z)
+
+test "a walk ends at the nearest cell" {
+	let s = sphere(5)
+	for i in 0..200 {
+		let x: long = i*7919%400-200
+		let y: long = i*104729%400-200
+		let z: long = (i*1299709%400-200)*1000000
+		var best = 0
+		let small = walk_limit(100)
+		assert small==21
+		var sx = x*1000000
+		var sy = y*1000000
+		var sz = z
+		let got = cell_under(s, sx, sy, sz)
+		while max(max(sx, sy), sz)>=16777216||min(min(sx, sy), sz)<=-16777216 {
+			sx >>= 1
+			sy >>= 1
+			sz >>= 1
+		}
+		for c in 1..len(s.centres) {
+			if _dot(s.centres[c], sx, sy, sz)>_dot(s.centres[best], sx, sy, sz) { best = c }
+		}
+		assert got==best
+	}
+}
+
+test "roots are whole and never too large" {
+	for i in 0..64 {
+		for d in -1..2 {
+			let v = (i128(1)<<i128(i))+d
+			let r = i128(_root(v))
+			assert r*r<=v&&(r+1)*(r+1)>v
+		}
+	}
+	let s = Point { x: 3, y: 4, z: 0 }
+	assert chord(s, Point { x: 0, y: 0, z: 0 })==5
+}

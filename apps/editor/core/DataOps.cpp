@@ -171,6 +171,7 @@ Json mission(const Workspace& ws, const Json& asked) {
 
 Json filesUnder(const Workspace& ws, const std::string& folder) {
     Json files = Json::array();
+    if (!folder.empty() && !ws.project.dir.empty()) pathInside(ws, folder);
     const fs::path root = fs::path(ws.project.dir) / folder;
     if (ws.project.dir.empty() || !fs::is_directory(root)) return files;
     for (const auto& e : fs::recursive_directory_iterator(root))

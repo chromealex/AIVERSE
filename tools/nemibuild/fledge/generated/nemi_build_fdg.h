@@ -134,6 +134,7 @@ int32_t nemi_build_fdg_command(fl_str host, fl_str home, fl_arr_str names, fl_ar
 int32_t nemi_build_fdg_plugins_prepare(fl_str mark, fl_str engine, fl_str project, fl_str game, fl_str platform, fl_str only, fl_str dir, fl_fn_str__void say, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_build_fdg_error(); 101: a runtime error */
 /* *out lives until the call after next on this thread: copy it, or call nemi_build_fdg_keep() to keep it until nemi_build_fdg_thread_end() */
 int32_t nemi_build_fdg_brand_files(fl_str project, fl_str game, fl_str name, fl_str program, fl_str id, fl_str orientation, fl_str platform, fl_str dir, fl_fn_str_str_str__str ask, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_build_fdg_error(); 101: a runtime error */
+int32_t nemi_build_fdg_assets(fl_str engine, fl_arr_str args, bool windows, fl_fn_str__void say, fl_fn_str__void note, fl_fn_str_str_str__str ask);
 
 #ifdef __cplusplus
 }

@@ -113,7 +113,7 @@ if(EXISTS ${NEMI_FLEDGE_ROOT}/tools/nemibuild/fledge)
     # The part of it that runs programs (tools/nemibuild/fledge), only for computers: nemi_build_fledge.
     set(_build_parts ${NEMI_FLEDGE_ROOT}/tools/nemibuild/fledge)
     add_library(nemi_build_fledge STATIC EXCLUDE_FROM_ALL ${_build_parts}/BuildTools.cpp ${_build_parts}/BuildModules.cpp
-        ${_build_parts}/Platforms.cpp ${_build_parts}/PluginFiles.cpp ${_build_parts}/BrandFiles.cpp)
+        ${_build_parts}/Platforms.cpp ${_build_parts}/PluginFiles.cpp ${_build_parts}/BrandFiles.cpp ${_build_parts}/AssetCommand.cpp)
     target_include_directories(nemi_build_fledge PUBLIC ${NEMI_FLEDGE_ROOT})
     target_compile_features(nemi_build_fledge PUBLIC cxx_std_20)
     target_link_libraries(nemi_build_fledge PUBLIC Threads::Threads)

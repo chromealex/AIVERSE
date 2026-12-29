@@ -1,6 +1,7 @@
 // Production GPU command generator, vertex transform and fragment dither.
 // The fragment probe encodes the two halves as additive red and green to
 // distinguish both overlap and holes. Only the test reads command buffers.
+#include "engine/compute/shaders/generated/scene_draws.h"
 #include "engine/gfx/vulkan/Vulkan.h"
 #include "engine/gfx/vulkan/VkShaderCompiler.h"
 #include "engine/render/GpuSceneDrawCommands.h"

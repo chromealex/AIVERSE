@@ -1,0 +1,1513 @@
+// Effects of particles that play (engine/fx/ParticleSystem.h): which there are, with their pictures and meshes, the plays, the camera, and how
+// all of it comes to a graphics card. The steps of particles are in fx_step.fdg and fx_spawn.fdg, their corners in fx_draw.fdg. Files, names of
+// effects and what lies in the world belong to C, which is asked.
+//
+// GPU-TWIN: exempt: particles of a graphics card are graph_cloud.fdg. SIMD: exempt: see fx_draw.fdg.
+use fx_draw
+use fx_effect
+use fx_shapes
+use fx_spawn
+use fx_step
+use fx_table as tb
+use fx_world as fw
+use gpu
+use gpu_draw
+use math
+use model_draft
+use particle_program
+use reflect
+use vectors
+
+enum FxAsk {
+	FAULT, ERROR, WARN, PICTURE, NO_LOADER, MESH, TAKE, SHADER, GRAPH, GRAPH_FAULT, GRAPH_PICTURE, GRAPH_SHADER, RETIRE, EFFECT
+}
+
+enum FxDo {
+	FACTS, INIT, SHUT, QUALITY, DEFINE, UNDEFINE, CLEAR_PICTURES, CLEAR_MESHES, FORGET, CLEAR, SEED, WIND, LIGHT, CURVED, SPACE, VIEW, PLAY, PARAMETER, MODELS,
+	MOVE, FINISH, STOP, KILL, ALIVE, PLAYING, MANUAL, TELL, IMPORT, SNAPSHOT, UPDATE, LOOK, LOOKS, SET_LOOK, DRAW, IS_REACTIVE, REACTIVE, DISPLAY, HAS_DISPLAY, LIGHTS,
+	MEMORY, RECOUNT
+}
+
+// Places in `now`. The first ones go on when everything else starts again.
+const SERIAL = 0 // of plays
+const UPDATES = 1
+const LOOK_SERIAL = 2
+const DROPPED = 3
+const CULLED = 4
+const PARTICLES = 5
+const PLAYS = 6
+const DRAWN = 7
+const RUNS = 8
+const CALLS = 9
+const TRAIL_PARTS = 10
+const MESH_CORNERS = 11
+const FILLED = 12 // bits of a float
+const KEPT = 13
+const OUT_AT = 13 // addresses for C
+const LIST_AT = 14
+const NOW = 15
+
+const ENDLESS: long = 0x7fffffffffffffff // a count that is over
+
+// FxQuality
+const OFF = 0
+const LOW = 1
+const MEDIUM = 2
+
+// FxBlend
+const _ALPHA = 0
+const _ADDITIVE = 1
+const _PREMULTIPLIED = 2
+const _MULTIPLY = 3
+const _SUBTRACT = 4
+const _OPAQUE = 5
+
+const MOST_PLAYS = 2048
+const QUADS = 16384 // in a draw: numbers of 16 bits reach 65536 corners
+const CELL = 64 // pixels of a picture without a file
+
+// What a quality allows.
+struct Limits {
+	particles: int
+	share: f32 // of what emitters make
+	most_size: f32 // of the picture
+	far: f32
+	sorts: bool
+}
+
+fn limits(quality: int) -> Limits {
+	return match quality {
+		OFF => Limits { particles: 0, share: 0.0, most_size: 0.0, far: 0.0, sorts: false }
+		LOW => Limits { particles: 600, share: 0.4, most_size: 0.12, far: 60.0, sorts: false }
+		MEDIUM => Limits { particles: 2500, share: 0.7, most_size: 0.25, far: 120.0, sorts: true }
+		_ => Limits { particles: 12000, share: 1.0, most_size: 0.45, far: 250.0, sorts: true }
+	}
+}
+
+// The quality for a graphics card with this name.
+fn usual_quality(name: str, mobile, weak: bool) -> int {
+	if contains(name, "llvmpipe")||contains(name, "SwiftShader") { return LOW }
+	return mobile ? (weak ? LOW : MEDIUM) : 3
+}
+
+// An effect as C gives it. Texts of JSON are empty if there is none; `lanes`: what the shader of a graph gets, 4 for each emitter.
+struct FxGiven {
+	name: str
+	programs, graphs, lanes: [str]
+	effect: fx_effect.Effect
+}
+
+value struct Piece { // of a texture
+	texture: int
+	u0, v0, u1, v1: f32
+}
+
+struct NamedPiece {
+	name: str
+	piece: Piece
+}
+
+struct Body {
+	name: str
+	places, normals, areas: [f32]
+	corners: [int]
+	radius: f32
+}
+
+struct Batch {
+	piece: int // texture
+	blend, space: int
+	key: str // text of the graph of its shader
+	fault: str
+	shader, shown_shader: int
+	pipes, shown_pipes: [int] // quads, triangles
+	pieces: [int] // textures of the graph
+}
+
+struct ShowEffect {
+	valid: bool
+	publication, version: long
+	look: [f32] // while an editor changes it: size, colour
+	can_change: bool
+	importable: bool
+	batch: int // of its first emitter
+	emitters: int
+	subs: [int] // effects that others start, MOST_SUBS for each emitter: -2 not looked for yet, -1 none
+	modelled, model_loops: bool
+	model_seconds: f32
+}
+
+const MOST_SUBS = 16
+
+struct Shown {
+	now: [long]
+	out: [f32]
+	list: [long]
+	asked: [f32] // what C and the steps of particles tell each other
+	g: gpu.Gpu
+	has_device: bool
+	ask: fn(FxAsk, long, long, ptr) -> long
+	named: fn(FxAsk, str) -> long
+	text: fn(FxAsk, long) -> str
+	w: fw.World
+	effects: [ShowEffect]
+	pieces: [NamedPiece]
+	bodies: [Body]
+	meshes: fx_draw.Meshes
+	batches: [Batch]
+	serials: [long]
+	quality: int
+	limits: Limits
+	most_ever: int
+	// On the device.
+	shader, multiply: int
+	pipes, mesh_pipes: [int]
+	vertices, indices, atlas: int
+	shown_shader, shown_quads, shown_meshes: int
+	mask_shader, mask_quads, mask_meshes: int
+	// What the last drawing left for the passes after it.
+	corners, stats, live: [f32]
+	runs, masked, shown: [fx_draw.Run]
+	// Room for a frame, kept because nothing else would free it.
+	draw_numbers, mask_numbers, shown_numbers: [f32]
+	started: [f32]
+	started_words: [int]
+	given: [f32]
+	density: f32
+	// The camera.
+	has_view, has_last, has_space: bool
+	view: [f32] // as `fx_draw.view` takes it
+	space: [f32]
+	last_eye: vectors.Vec
+	width, height: int
+}
+
+const V_EYE = 16
+const V_RIGHT = 19
+const V_UP = 22
+const V_MOVED = 25
+const V_LIGHT = 28
+const V_SCALE = 31
+const V_ASPECT = 32
+const V_MOST = 33
+const VIEW_NUMBERS = 34
+
+extern fn _bring(to, from: ptr, bytes: long) = "memcpy"
+extern fn _float_at(a: [f32], from: long) -> ptr = "fdg_c_offset" // `from` in bytes
+extern fn _long_at(a: [long], from: long) -> ptr = "fdg_c_offset"
+extern fn _int_at(a: [int], from: long) -> ptr = "fdg_c_offset"
+extern fn _byte_at(a: [u8], from: long) -> ptr = "fdg_c_offset"
+
+fn _same() -> [f32] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+fn _no_world(asked: [f32], door: ptr) -> fw.World {
+	let s: [int] = array(fw.STATE, 0)
+	s[fw.S_RANDOM] = unchecked(int(0x9E3779B9))
+	s[fw.S_QUALITY] = MEDIUM
+	return fw.World {
+		table: [], keys: [], effects: [], emitters: [], p: [], row: array(fw.PROGRAM_NUMBERS, 0.0), q: [], plays: [], counts: [], states: [], free: [], trails: [], free_trails: [], orphans: []
+		orphan_words: [], starts: array(fw.MOST_STARTS*fw.START, 0.0), start_words: array(fw.MOST_STARTS*fw.START_WORDS, 0), s, r: array(fw.STATE_NUMBERS, 0.0), asked, stack: array(128, 0.0), door
+	}
+}
+
+// `kept`: the first numbers of the one that was before, for counts that go on.
+fn show(g: gpu.Gpu, has_device: bool, kept: [long], ask: fn(FxAsk, long, long, ptr) -> long, named: fn(FxAsk, str) -> long, text: fn(FxAsk, long) -> str, lies: ptr) -> Shown {
+	let asked: [f32] = array(fw.ANSWERS, 0.0)
+	let s = Shown {
+		now: array(NOW, 0), out: array(64, 0.0), list: array(16, 0), asked, g, has_device, ask, named, text
+		w: _no_world(asked, lies)
+		effects: [], pieces: [], bodies: [], meshes: fx_draw.Meshes { points: [], corners: [], parts: [], radii: [] }, batches: [], serials: [], quality: MEDIUM, limits: limits(MEDIUM), most_ever: 0
+		shader: 0, multiply: 0, pipes: array(6, 0), mesh_pipes: array(6, 0), vertices: 0, indices: 0, atlas: 0, shown_shader: 0, shown_quads: 0, shown_meshes: 0, mask_shader: 0, mask_quads: 0, mask_meshes: 0
+		corners: [], stats: array(fx_draw.STATS, 0.0), live: [], runs: [], masked: [], shown: [], draw_numbers: array(28, 0.0), mask_numbers: array(20, 0.0), shown_numbers: array(24, 0.0), started: [], started_words: [], given: array(19, 0.0), density: 0.0
+		has_view: false, has_last: false, has_space: false, view: array(VIEW_NUMBERS, 0.0), space: _same(), last_eye: vectors.vec(0.0, 0.0, 0.0), width: 1, height: 1
+	}
+	for i in 0..min(KEPT, len(kept)) { s.now[i] = kept[i] }
+	let same = _same()
+	for i in 0..16 { s.view[i] = same[i] }
+	fw.put(s.view, V_RIGHT, vectors.vec(1.0, 0.0, 0.0))
+	fw.put(s.view, V_UP, vectors.vec(0.0, 1.0, 0.0))
+	fw.put(s.view, V_LIGHT, vectors.unit(vectors.vec(0.55, 1.0, 0.35)))
+	s.view[V_SCALE] = 1.0
+	s.view[V_ASPECT] = 1.0
+	_tell_places(s)
+	set_quality(s, MEDIUM, -1)
+	return s
+}
+
+fn _tell_places(s: Shown) {
+	s.now[OUT_AT] = gpu.address(_float_at(s.out, 0))
+	s.now[LIST_AT] = gpu.address(_long_at(s.list, 0))
+}
+
+fn _need(s: Shown, floats, longs: int) {
+	while len(s.out)<floats { push(s.out, 0.0) }
+	while len(s.list)<longs { push(s.list, 0) }
+	_tell_places(s)
+}
+
+fn _next(s: Shown, count: int) -> bool {
+	if s.now[count]==ENDLESS { return false }
+	s.now[count] += 1
+	return true
+}
+
+fn _publication(s: Shown) -> long = _next(s, LOOK_SERIAL) ? s.now[LOOK_SERIAL] : 0
+
+// ---- pictures and meshes
+
+fn _pictures() -> [str] = ["soft", "spark", "ring", "smoke"]
+fn _meshes() -> [str] = ["cube", "sphere", "capsule", "cylinder", "plane", "quad"]
+
+fn picture_names() -> str = join(_pictures(), "\n")
+fn mesh_names() -> str = join(_meshes(), "\n")
+
+fn _own_piece(s: Shown, i: int) -> Piece {
+	let wide = f32(CELL*4)
+	return Piece { texture: s.atlas, u0: (f32(i)*f32(CELL)+0.5)/wide, v0: 0.5/f32(CELL), u1: (f32(i+1)*f32(CELL)-0.5)/wide, v1: 1.0-0.5/f32(CELL) }
+}
+
+fn _builtin(name: str) -> str = starts_with(name, "builtin:") ? name[8..len(name)] : ""
+
+fn _piece(s: Shown, name: str, faults: [str], place: str) -> Piece {
+	if starts_with(name, "builtin:") {
+		let own = _builtin(name)
+		for i in 0..len(_pictures()) {
+			if own==_pictures()[i] { return _own_piece(s, i) }
+		}
+		push(faults, $"{place}: unknown builtin texture '{own}' (soft, spark, ring, smoke)")
+		return _own_piece(s, 0)
+	}
+	for n in s.pieces {
+		if n.name==name { return n.piece }
+	}
+	var piece = _own_piece(s, 0)
+	if s.has_device { // without one, names only say what is drawn together
+		let texture = int(s.named(FxAsk.PICTURE, name))
+		if texture>0 {
+			s.ask(FxAsk.TAKE, 4, 16, _float_at(s.asked, 0))
+			piece = Piece { texture, u0: s.asked[0], v0: s.asked[1], u1: s.asked[2], v1: s.asked[3] }
+		} else {
+			let why = texture<0 ? " (no sprite loader connected)" : ""
+			push(faults, $"{place}: texture '{name}' could not be loaded{why}")
+		}
+	}
+	push(s.pieces, NamedPiece { name, piece })
+	return piece
+}
+
+fn _own_body(name: str) -> Body {
+	let row = fx_shapes.shape(name).row
+	let b = Body { name, places: [], normals: [], areas: [], corners: [], radius: 0.0 }
+	let numbers = int(row[0])
+	for i in 0..numbers/8 {
+		let at = 1+8*i
+		for k in 0..3 { push(b.places, row[at+k]) }
+		for k in 3..6 { push(b.normals, row[at+k]) }
+		push(b.areas, row[at+6]) // the places in a picture wait here
+		push(b.areas, row[at+7])
+	}
+	for i in 1+numbers..len(row) { push(b.corners, int(row[i])) }
+	return b
+}
+
+fn _floats_of(s: Shown, kind, n: int) -> [f32] {
+	let v: [f32] = array(n, 0.0)
+	if n>0 { s.ask(FxAsk.TAKE, kind, 4*long(n), _float_at(v, 0)) }
+	return v
+}
+
+// The number of a mesh; for one that cannot be had, of a sphere, so that something is seen.
+fn _mesh(s: Shown, name: str, faults: [str], place: str) -> int {
+	for i in 0..len(s.bodies) {
+		if s.bodies[i].name==name { return i }
+	}
+	var b = Body { name, places: [], normals: [], areas: [], corners: [], radius: 0.0 }
+	var ok = false
+	if starts_with(name, "builtin:") {
+		let own = _builtin(name)
+		ok = contains(_meshes(), own)
+		if ok { b = _own_body(own) } else { push(faults, $"{place}: unknown builtin mesh '{own}' (cube, sphere, capsule, cylinder, plane, quad)") }
+	} else {
+		let got = s.named(FxAsk.MESH, name)
+		ok = got>0
+		if ok {
+			// C holds the mesh until the next one: how many corners, normals and places in the picture, then how many numbers of triangles.
+			let sizes: [int] = array(4, 0)
+			for k in 0..4 { sizes[k] = int(s.ask(FxAsk.TAKE, k, 0, gpu.nothing())) }
+			b.places = _floats_of(s, 0, 3*sizes[0])
+			b.normals = _floats_of(s, 1, 3*sizes[1])
+			b.areas = _floats_of(s, 2, 2*sizes[2])
+			let corners: [int] = array(sizes[3], 0)
+			if sizes[3]>0 { s.ask(FxAsk.TAKE, 3, 4*long(sizes[3]), _int_at(corners, 0)) }
+			b.corners = corners
+		} else {
+			let why = got<0 ? " (no mesh loader connected)" : ""
+			push(faults, $"{place}: mesh '{name}' could not be loaded{why}")
+		}
+	}
+	if !ok { b = _own_body("sphere") }
+	let points = len(b.places)/3
+	while len(b.corners)%3!=0 { pop(b.corners) }
+	if any(b.corners, c => c<0||c>=points) { b.corners = [] }
+	let given = len(b.normals)==len(b.places)
+	if !given { b.normals = array(len(b.places), 0.0) }
+	let pictures = b.areas
+	let has_pictures = len(pictures)==2*points
+	b.areas = array(len(b.corners)/3, 0.0)
+	b.radius = tb.prepare(b.places, b.corners, b.normals, b.areas, given)
+	b.name = name
+	let m = s.meshes
+	let first = len(m.points)
+	for i in 0..points {
+		push(m.points, fx_draw.Shaped { place: tb.vec(b.places, 3*i), normal: tb.vec(b.normals, 3*i), u: has_pictures ? pictures[2*i] : 0.5, v: has_pictures ? pictures[2*i+1] : 0.5 })
+	}
+	push(m.parts, len(m.corners))
+	push(m.parts, len(b.corners))
+	for c in b.corners { push(m.corners, first+c) }
+	push(m.radii, b.radius)
+	push(s.bodies, b)
+	return len(s.bodies)-1
+}
+
+// ---- what is drawn together
+
+fn _attributes(graph: bool) -> [gpu_draw.Attribute] {
+	let all = [
+		gpu_draw.Attribute { location: 0, format: gpu_draw.FLOAT3, at: 0 },
+		gpu_draw.Attribute { location: 1, format: gpu_draw.FLOAT2, at: 12 },
+		gpu_draw.Attribute { location: 2, format: gpu_draw.UBYTE4N, at: 20 }
+	]
+	if graph { push(all, gpu_draw.Attribute { location: 3, format: gpu_draw.FLOAT4, at: 24 }) }
+	return all
+}
+
+const STRIDE = 40
+
+fn _pipe(s: Shown, shader: int, graph, triangles: bool, blend: int, over: bool, label: str) -> int {
+	let d = gpu_draw.pipeline_desc(shader, _attributes(graph), STRIDE, label)
+	d.indices = triangles ? gpu_draw.NO_INDICES : gpu_draw.UINT16
+	d.cull = gpu_draw.CULL_NONE
+	d.blend = blend
+	d.depth_test = !over
+	d.depth_write = !over&&blend==gpu_draw.OPAQUE
+	return gpu_draw.create_pipeline(s.g, d)
+}
+
+fn _device_blend(blend: int) -> int = blend==_OPAQUE ? gpu_draw.OPAQUE : blend+1
+
+const _DISPLAY = 1 // FxBlendSpace
+
+// The shaders of a graph, or why there are none.
+fn _graph(s: Shown, b: Batch) -> str {
+	let pictures = int(s.named(FxAsk.GRAPH, b.key))
+	if pictures<0 { return s.text(FxAsk.GRAPH_FAULT, 0) }
+	let regions: [f32] = array(4*pictures+4, 0.0)
+	for i in 0..pictures {
+		let faults: [str] = []
+		let p = _piece(s, s.text(FxAsk.GRAPH_PICTURE, i), faults, "shader graph")
+		if len(faults)>0 { return faults[0] }
+		push(b.pieces, p.texture)
+		regions[4*i] = p.u0
+		regions[4*i+1] = p.v0
+		regions[4*i+2] = p.u1
+		regions[4*i+3] = p.v1
+	}
+	for pass in 0..(b.space==_DISPLAY ? 2 : 1) {
+		let over = pass==1
+		let shader = int(s.ask(FxAsk.GRAPH_SHADER, pass, pictures, _float_at(regions, 0)))
+		if over { b.shown_shader = shader } else { b.shader = shader }
+		if shader==0 { return gpu.last_error(s.g) }
+		for k in 0..2 {
+			let pipe = _pipe(s, shader, true, k==1, _device_blend(b.blend), over, "")
+			if over { b.shown_pipes[k] = pipe } else { b.pipes[k] = pipe }
+			if pipe==0 { return gpu.last_error(s.g) }
+		}
+	}
+	return ""
+}
+
+fn _batch(s: Shown, texture, blend, space: int, key: str) -> int {
+	for i in 0..len(s.batches) {
+		let b = s.batches[i]
+		if b.piece==texture&&b.blend==blend&&b.space==space&&b.key==key { return i }
+	}
+	let b = Batch { piece: texture, blend, space, key, fault: "", shader: 0, shown_shader: 0, pipes: array(2, 0), shown_pipes: array(2, 0), pieces: [] }
+	if s.has_device&&key!="" {
+		b.fault = _graph(s, b)
+		if b.fault!="" { s.named(FxAsk.WARN, $"particle shader graph: {b.fault}") }
+	}
+	push(s.batches, b)
+	return len(s.batches)-1
+}
+
+// ---- effects
+
+const _EMITTER_BYTES = 1632 // of a row in the form of `reflect`
+
+fn blank_emitter() -> tb.Emitter {
+	var n = _EMITTER_BYTES
+	while true {
+		let zeros: [u8] = array(n, 0)
+		if let e = reflect.decode(tb.Emitter, zeros) { return e }
+		n = n>4*_EMITTER_BYTES ? 1 : n+1
+	}
+}
+
+// Which number of a particle a graph asks for (`_input` of fx_draw.fdg).
+fn _lane(name: str) -> int {
+	if name=="age" { return 0 }
+	if name=="lifetime" { return 1 }
+	if name=="random" { return 2 }
+	for k in 0..8 {
+		if name==$"attribute{k}" { return 4+k }
+		if name==$"param{k}" { return 12+k }
+	}
+	return 3
+}
+
+fn _half_pixel(step: f32, pixels: int) -> f32 {
+	let half = 0.5*min(abs(step), 1.0/f32(pixels))
+	return step<0.0 ? -half : half
+}
+
+fn _put_picture(look: tb.Look, p: Piece, batch: int) {
+	for x in [p.u0, p.v0, p.u1, p.v1, f32(batch)] { push(look.pictures, x) }
+}
+
+fn _form(s: Shown, body: int) -> tb.Form {
+	if body<0||len(s.bodies[body].places)==0 { return tb.form() }
+	let b = s.bodies[body]
+	return tb.Form { places: b.places, normals: b.normals, corners: b.corners, areas: b.areas }
+}
+
+fn _build(s: Shown, id: int, given: FxGiven) {
+	let e = given.effect
+	let n = len(e.emitters)
+	let faults: [str] = []
+	let programs: [str] = []
+	let looks: [tb.Look] = []
+	let batches: [int] = []
+	let radii: [f32] = []
+	let starts: [int] = []
+	for i in 0..n {
+		let d = e.emitters[i]
+		let place = $"fx/{given.name}.json: emitters[{i}]"
+		var program = ""
+		if given.programs[i]!="" {
+			let wrong: [str] = []
+			particle_program.from_text(given.programs[i], wrong)
+			if len(wrong)>0 { push(faults, wrong[0]) } else { program = given.programs[i] }
+		}
+		push(programs, program)
+		let look = tb.Look { pictures: [], frame: array(4, 0.0), inputs: [0, 1, 2, 3], meshes: [] }
+		for k in 0..4 { look.inputs[k] = _lane(given.lanes[4*i+k]) }
+		let p = _piece(s, d.texture, faults, place)
+		let batch = _batch(s, p.texture, d.blend, d.blend_space, given.graphs[i])
+		_put_picture(look, p, batch)
+		push(batches, batch)
+		if s.batches[batch].fault!="" { push(faults, $"{place}: {s.batches[batch].fault}") }
+		let across = (p.u1-p.u0)/f32(d.columns)
+		let down = (p.v1-p.v0)/f32(d.rows)
+		look.frame[0] = across
+		look.frame[1] = down
+		// The size is that of the whole texture, also when the picture is a part of it.
+		if d.columns*d.rows>1&&len(d.sprites)==0&&s.has_device&&p.texture!=0 {
+			if let t = gpu_draw.texture_info(s.g, p.texture) {
+				if t.width>0&&t.height>0 {
+					if d.columns>1 { look.frame[2] = _half_pixel(across, t.width) }
+					if d.rows>1 { look.frame[3] = _half_pixel(down, t.height) }
+				}
+			}
+		}
+		if d.trail.on {
+			let t = _piece(s, d.trail.texture, faults, $"{place}.trail")
+			_put_picture(look, t, _batch(s, t.texture, d.trail.blend, d.trail.blend_space, ""))
+		} else { _put_picture(look, Piece { texture: 0, u0: 0.0, v0: 0.0, u1: 1.0, v1: 1.0 }, 0) }
+		push(starts, d.shape==fx_effect.SHAPE_MESH&&d.mesh!="" ? _mesh(s, d.mesh, faults, $"{place}.mesh") : -1)
+		var radius: f32 = 0.0
+		for m in d.meshes {
+			let body = _mesh(s, m, faults, $"{place}.meshes")
+			push(look.meshes, body)
+			radius = max(radius, s.bodies[body].radius)
+		}
+		push(radii, radius)
+		for name in d.sprites {
+			let t = _piece(s, name, faults, $"{place}.sprites")
+			_put_picture(look, t, _batch(s, t.texture, d.blend, d.blend_space, given.graphs[i]))
+		}
+		push(looks, look)
+	}
+	for text in faults { s.named(FxAsk.FAULT, text) }
+	let forms = map(starts, i => _form(s, i))
+	let w = s.w
+	_drop_rows(w, id)
+	let rows = array(n, blank_emitter())
+	let start = len(w.table)
+	let first = len(w.emitters)
+	let table = tb.table(rows, start, e, programs, forms, looks, batches, radii)
+	for x in table { push(w.table, x) }
+	for i in 0..len(table)/2 { push(w.keys, tb.Key { time: table[2*i], value: table[2*i+1] }) }
+	for r in rows { push(w.emitters, r) }
+	while len(w.effects)<3*(id+1) {
+		push(w.effects, -1)
+		push(w.effects, 0)
+		push(w.effects, 0)
+	}
+	w.effects[3*id] = start
+	w.effects[3*id+1] = first
+	w.effects[3*id+2] = n
+	let x = s.effects[id]
+	x.batch = n>0 ? batches[0] : 0
+	x.emitters = n
+	x.subs = array(n*MOST_SUBS, -2)
+}
+
+// Takes the numbers of an effect out; what stands behind them moves.
+fn _drop_rows(w: fw.World, id: int) {
+	if 3*id>=len(w.effects)||w.effects[3*id]<0 { return }
+	let at = w.effects[3*id]
+	var end = len(w.table)
+	for i in 0..len(w.effects)/3 {
+		let from = w.effects[3*i]
+		if from>at { end = min(end, from) }
+	}
+	let gone = end-at
+	for i in at..len(w.table)-gone { w.table[i] = w.table[i+gone] }
+	for i in at/2..len(w.keys)-gone/2 { w.keys[i] = w.keys[i+gone/2] }
+	for _ in 0..gone { pop(w.table) }
+	for _ in 0..gone/2 { pop(w.keys) }
+	let first = w.effects[3*id+1]
+	let count = w.effects[3*id+2]
+	for i in first..len(w.emitters)-count {
+		w.emitters[i] = w.emitters[i+count]
+		w.emitters[i].base -= gone
+	}
+	for _ in 0..count { pop(w.emitters) }
+	w.effects[3*id] = -1
+	w.effects[3*id+1] = 0
+	w.effects[3*id+2] = 0
+	for i in 0..len(w.effects)/3 {
+		if w.effects[3*i]<=at { continue }
+		w.effects[3*i] -= gone
+		w.effects[3*i+1] -= count
+	}
+}
+
+fn _new_effect() -> ShowEffect {
+	return ShowEffect { valid: false, publication: 0, version: 1, look: [1.0, 1.0, 1.0, 1.0, 1.0], can_change: false, importable: false, batch: 0, emitters: 0, subs: [], modelled: false, model_loops: false, model_seconds: 0.0 }
+}
+
+fn _plain(x: ShowEffect) {
+	for k in 0..5 { x.look[k] = 1.0 }
+	x.version = 1
+}
+
+// Puts an effect in place `id`, which may be new. `fresh`: not only because its pictures or meshes are loaded again.
+fn define(s: Shown, id: int, given: FxGiven, fresh: bool) -> bool {
+	while len(s.effects)<=id { push(s.effects, _new_effect()) }
+	let x = s.effects[id]
+	let e = given.effect
+	if fresh {
+		if x.valid { fx_step.drop_effect(s.w, id) }
+		_plain(x)
+		x.publication = _publication(s)
+		x.modelled = e.model.source!=""
+		x.model_loops = e.model.loop
+		x.model_seconds = e.model.duration
+		x.valid = len(e.emitters)>0||x.modelled
+		x.can_change = len(e.emitters)>0&&!x.modelled
+		for i in 0..len(e.emitters) {
+			let d = e.emitters[i]
+			if d.trail.on||d.light.on||len(d.meshes)>0||given.graphs[i]!=""||d.hidden||d.blend>_PREMULTIPLIED { x.can_change = false }
+		}
+		x.importable = false
+		if len(e.emitters)==1 {
+			let d = e.emitters[0]
+			x.importable = !(d.trail.on||d.collision.on||d.trigger.on||len(d.sub_emitters)>0||len(d.meshes)>0||len(d.sprites)>0||d.local||d.ring_buffer)
+		}
+	}
+	_build(s, id, given)
+	return x.valid
+}
+
+fn _is_effect(s: Shown, id: int) -> bool = id>=0&&id<len(s.effects)&&s.effects[id].valid
+
+fn undefine(s: Shown, id: int) -> bool {
+	if !_is_effect(s, id) { return false }
+	fx_step.drop_effect(s.w, id)
+	let x = s.effects[id]
+	_plain(x)
+	x.publication = 0
+	x.valid = false
+	x.can_change = false
+	x.importable = false
+	x.modelled = false
+	x.emitters = 0
+	x.subs = []
+	return true
+}
+
+// ---- the device
+
+fn _shut_pipe(s: Shown, retires: bool, pipe: int) {
+	if pipe==0 { return }
+	if retires { s.ask(FxAsk.RETIRE, 0, pipe, gpu.nothing()) } else { gpu_draw.destroy_pipeline(s.g, pipe) }
+}
+
+fn _shut_shader(s: Shown, retires: bool, shader: int) {
+	if shader==0 { return }
+	if retires { s.ask(FxAsk.RETIRE, 1, shader, gpu.nothing()) } else { gpu_draw.destroy_shader(s.g, shader) }
+}
+
+fn _shut_buffer(s: Shown, retires: bool, buffer: int) {
+	if buffer==0 { return }
+	if retires { s.ask(FxAsk.RETIRE, 2, buffer, gpu.nothing()) } else { gpu.destroy_buffer(s.g, buffer) }
+}
+
+fn _shut_batches(s: Shown, retires: bool) {
+	for b in s.batches {
+		for p in b.pipes { _shut_pipe(s, retires, p) }
+		_shut_shader(s, retires, b.shader)
+		for p in b.shown_pipes { _shut_pipe(s, retires, p) }
+		_shut_shader(s, retires, b.shown_shader)
+	}
+	s.batches = []
+}
+
+// Gives back what the device has. After it the object is only good to be freed.
+fn shut(s: Shown, retires: bool) {
+	_shut_batches(s, retires)
+	for p in s.pipes { _shut_pipe(s, retires, p) }
+	for p in s.mesh_pipes { _shut_pipe(s, retires, p) }
+	for p in [s.mask_quads, s.mask_meshes, s.shown_quads, s.shown_meshes] { _shut_pipe(s, retires, p) }
+	for p in [s.shader, s.multiply, s.mask_shader, s.shown_shader] { _shut_shader(s, retires, p) }
+	_shut_buffer(s, retires, s.vertices)
+	_shut_buffer(s, retires, s.indices)
+	if s.atlas!=0 {
+		if retires { s.ask(FxAsk.RETIRE, 3, s.atlas, gpu.nothing()) } else { gpu_draw.destroy_texture(s.g, s.atlas) }
+	}
+}
+
+const PLAIN_SHADER = 0
+const MULTIPLY_SHADER = 1
+const MASK_SHADER = 2
+const DISPLAY_SHADER = 3
+
+fn _shader(s: Shown, which: int) -> int = int(s.ask(FxAsk.SHADER, which, 0, gpu.nothing()))
+
+fn _labels() -> [str] = ["particles-alpha", "particles-add", "particles-premul", "particles-mul", "particles-sub", "particles-opaque"]
+
+fn _fail(s: Shown, what: str) -> bool {
+	s.named(FxAsk.ERROR, $"particles: {what}: {gpu.last_error(s.g)}")
+	return false
+}
+
+// Shaders, pipelines and buffers; false: C has been told why.
+fn init(s: Shown) -> bool {
+	s.shader = _shader(s, PLAIN_SHADER)
+	if s.shader==0 { return _fail(s, "shader") }
+	s.multiply = _shader(s, MULTIPLY_SHADER)
+	if s.multiply==0 { return _fail(s, "shader") }
+	for k in 0..2 {
+		for i in 0..6 {
+			let pipe = _pipe(s, i==_MULTIPLY ? s.multiply : s.shader, false, k==1, _device_blend(i), false, _labels()[i])
+			if pipe==0 { return _fail(s, "pipeline") }
+			if k==1 { s.mesh_pipes[i] = pipe } else { s.pipes[i] = pipe }
+		}
+	}
+	let order: [u8] = array(QUADS*12, 0)
+	for q in 0..QUADS {
+		let corners = [0, 1, 2, 0, 2, 3]
+		for k in 0..6 {
+			let c = 4*q+corners[k]
+			order[12*q+2*k] = c&255
+			order[12*q+2*k+1] = c>>8
+		}
+	}
+	s.indices = gpu.create_bytes(s.g, gpu.INDEX, order, 0, "particles-ib")
+	s.vertices = gpu.create_buffer(s.g, gpu.VERTEX, long(min(s.limits.particles, 4096)+64)*4*STRIDE, gpu.DYNAMIC, "particles-vb")
+	s.atlas = gpu_draw.create_texture(s.g, gpu_draw.texture_desc(CELL*4, CELL, gpu_draw.RGBA8, gpu_draw.LINEAR, "particles-builtin"), fx_shapes.pictures())
+	return s.indices!=0&&s.vertices!=0&&s.atlas!=0
+}
+
+// ---- plays
+
+// `budget`: particles that the owner allows, -1 as usual.
+fn set_quality(s: Shown, quality, budget: int) {
+	s.quality = quality
+	s.limits = limits(quality)
+	if quality!=OFF&&budget>=0 { s.limits.particles = budget }
+	let most = s.limits.particles
+	let state = s.w.s
+	state[fw.S_MOST] = most
+	state[fw.S_QUALITY] = quality
+	if most>s.most_ever {
+		// A trail can outlive its particle, so there are more of them. One that finds no room is left out.
+		s.most_ever = most
+		state[fw.S_TRAIL_ROOM] = 2*most+256
+		state[fw.S_ORPHAN_ROOM] = 2*most+256
+	}
+	fx_step.drop_to(s.w, most)
+	if quality==OFF { clear(s) }
+}
+
+fn clear(s: Shown) {
+	// Who still knows a look from before has to ask again.
+	for x in s.effects {
+		_plain(x)
+		x.publication = x.valid ? _publication(s) : 0
+	}
+	let w = s.w
+	for k in [fw.S_PARTICLES, fw.S_TRAILS, fw.S_FREE_TRAILS, fw.S_ORPHANS, fw.S_WAITING] { w.s[k] = 0 }
+	for i in 0..w.s[fw.S_SLOTS] {
+		w.states[i].used = false
+		w.free[i] = i
+	}
+	w.s[fw.S_FREE_SLOTS] = w.s[fw.S_SLOTS]
+}
+
+fn seed(s: Shown, number: int) {
+	clear(s)
+	s.w.s[fw.S_RANDOM] = number!=0 ? number : unchecked(int(0x9E3779B9)) // zero would stay zero
+	s.w.s[fw.S_LAST_UID] = 0
+}
+
+fn _nowhere() -> vectors.Vec = vectors.vec(0.0, 0.0, 0.0)
+
+fn _aimed(p: fw.Play, way: vectors.Vec) -> fw.Play {
+	var play = p
+	play.direction = way
+	let across = fw.sides(way)
+	play.side = across.side
+	play.front = across.front
+	return play
+}
+
+// The number of a play, or -1 without room.
+fn _new_play(w: fw.World, effect: int, play: fw.Play) -> int {
+	var slot = w.s[fw.S_SLOTS]
+	if w.s[fw.S_FREE_SLOTS]>0 {
+		w.s[fw.S_FREE_SLOTS] -= 1
+		slot = w.free[w.s[fw.S_FREE_SLOTS]]
+	} else if slot<MOST_PLAYS { w.s[fw.S_SLOTS] += 1 } else { return -1 }
+	let state = fw.PlayState { generation: 2, effect, live: 0, level: 0, bursts_done: 0, used: true, stopped: false, finishing: false, emitting: true }
+	if slot<len(w.plays) {
+		let before = w.states[slot].generation
+		w.states[slot] = state
+		w.states[slot].generation = before==0xffff ? 1 : before+1
+		w.plays[slot] = play
+		for k in 0..fw.COUNTS { w.counts[slot*fw.COUNTS+k] = 0.0 }
+		return slot
+	}
+	push(w.states, state)
+	push(w.plays, play)
+	push(w.free, 0)
+	for _ in 0..fw.COUNTS { push(w.counts, 0.0) }
+	return slot
+}
+
+fn _out_of_sight(s: Shown, place: vectors.Vec, r: f32) -> bool {
+	let m = s.view
+	let x = m[0]*place.x+m[4]*place.y+m[8]*place.z+m[12]
+	let y = m[1]*place.x+m[5]*place.y+m[9]*place.z+m[13]
+	let w = m[3]*place.x+m[7]*place.y+m[11]*place.z+m[15]
+	let wide = r*m[V_SCALE]*1.2
+	if w<(-r)||x-wide>w||x+wide<(-w)||y-wide>w||y+wide<(-w) { return true }
+	return fw.long_of(place-fw.vec(m, V_EYE))>s.limits.far+r
+}
+
+// The handle of a new play, or 0. `v`: place, direction, scale, colour, eight numbers for programs.
+fn play(s: Shown, effect: int, v: [f32]) -> int {
+	for k in 11..19 {
+		if !particle_program.sound(v[k]) { return 0 }
+	}
+	if s.quality==OFF||!_is_effect(s, effect) { return 0 }
+	let w = s.w
+	let table = w.effects[3*effect]
+	let place = fw.vec(v, 0)
+	let scale = v[6]
+	// What ends by itself and is out of sight is not worth a single particle.
+	if w.table[table+tb.ENDLESS]==0.0&&s.has_view&&_out_of_sight(s, place, w.table[table+tb.REACH]*scale) {
+		s.now[CULLED] += 1
+		return 0
+	}
+	let way = fw.vec(v, 3)
+	let fresh = fw.Play {
+		place, before: place, direction: _nowhere(), side: _nowhere(), front: _nowhere(), scale: max(0.01, scale), tint: fw.colour_at(v, 7), params: fw.eight(v, 11), time: 0.0, moved: _nowhere()
+		speed: _nowhere(), size_times: 1.0, rotation_more: 0.0, life_times: 1.0, time_times: 1.0
+	}
+	let slot = _new_play(w, effect, _aimed(fresh, fw.long_of(way)>0.00001 ? vectors.unit(way) : vectors.up(1.0)))
+	if slot<0 {
+		s.now[DROPPED] += 1
+		return 0
+	}
+	_next(s, SERIAL)
+	while len(s.serials)<=slot { push(s.serials, 0) }
+	s.serials[slot] = s.now[SERIAL]
+	var before: f32 = 0.0
+	var prewarm = false
+	for k in 0..w.effects[3*effect+2] {
+		let e = w.effects[3*effect+1]+k
+		let delay = w.emitters[e].delay
+		w.counts[slot*fw.COUNTS+fw.DELAY+k] = tb.constant(delay) ? delay.low : fw.at(w, e, delay, 0.0, fw.unit(w))
+		if w.emitters[e].prewarm&&w.emitters[e].looped&&w.emitters[e].duration>0.0 {
+			prewarm = true
+			before = max(before, w.emitters[e].duration)
+		}
+	}
+	// One round before it is seen, in coarser steps where the device is weak.
+	if prewarm { fx_step.warm(w, slot, before, s.quality<=LOW ? 0.125 : 1.0/15.0, s.limits.share) }
+	return fw.handle_of(w, slot)
+}
+
+fn _set_parameter(s: Shown, handle, which: int, value: f32, alive: bool) -> bool {
+	if which<0||which>=8||!particle_program.sound(value) { return false }
+	let w = s.w
+	let slot = fw.play_of(w, handle)
+	// It may have ended while its particles live; they change, but nothing is born for it any more.
+	if slot>=0 { w.plays[slot].params = _changed(w.plays[slot].params, which, value) } else if !alive { return false }
+	var changed = slot>=0
+	if alive {
+		for i in 0..w.s[fw.S_PARTICLES] {
+			if w.q[i].owner!=handle { continue }
+			w.p[i].params = _changed(w.p[i].params, which, value)
+			changed = true
+		}
+	}
+	return changed
+}
+
+fn _changed(e: fw.Eight, which: int, value: f32) -> fw.Eight {
+	let v: [f32] = array(8, 0.0)
+	fw.put_eight(v, 0, e)
+	v[which] = value
+	return fw.eight(v, 0)
+}
+
+fn _move(s: Shown, handle: int, v: [f32]) {
+	let w = s.w
+	let slot = fw.play_of(w, handle)
+	if slot<0||w.states[slot].finishing { return }
+	w.plays[slot].place = fw.vec(v, 0)
+	if len(v)<6 { return }
+	let way = fw.vec(v, 3)
+	if fw.long_of(way)>0.00001 { w.plays[slot] = _aimed(w.plays[slot], vectors.unit(way)) }
+}
+
+fn _finish(s: Shown, handle: int, v: [f32]) {
+	let w = s.w
+	let slot = fw.play_of(w, handle)
+	if slot<0||!w.states[slot].emitting||w.states[slot].stopped||w.states[slot].finishing { return }
+	w.plays[slot].place = fw.vec(v, 0)
+	w.states[slot].finishing = true
+}
+
+const MODEL = 21
+
+fn _times(a, b: [f32]) -> [f32] {
+	let to: [f32] = array(16, 0.0)
+	for c in 0..4 {
+		for r in 0..4 { to[4*c+r] = a[r]*b[4*c]+a[4+r]*b[4*c+1]+a[8+r]*b[4*c+2]+a[12+r]*b[4*c+3] }
+	}
+	return to
+}
+
+// The plays with a model: matrix, time and colour in `out`, handle and effect in `list`.
+fn _models(s: Shown) -> int {
+	let w = s.w
+	var n = 0
+	for slot in 0..w.s[fw.S_SLOTS] {
+		let state = w.states[slot]
+		if !state.used||state.stopped||!state.emitting { continue }
+		let x = s.effects[state.effect]
+		let p = w.plays[slot]
+		if !x.modelled||!x.model_loops&&p.time>=x.model_seconds { continue }
+		var world = _same()
+		fw.put(world, 12, p.place)
+		let axes = [vectors.vec(1.0, 0.0, 0.0), vectors.vec(0.0, 1.0, 0.0), vectors.vec(0.0, 0.0, 1.0)]
+		for k in 0..3 { fw.put(world, 4*k, fx_step.upright(p.direction, axes[k])*p.scale) }
+		if s.has_space { world = _times(s.space, world) }
+		_need(s, MODEL*(n+1), 2*(n+1))
+		for k in 0..16 { s.out[MODEL*n+k] = world[k] }
+		s.out[MODEL*n+16] = p.time
+		fw.put_colour(s.out, MODEL*n+17, p.tint)
+		s.list[2*n] = long(fw.handle_of(w, slot))&0xffffffff
+		s.list[2*n+1] = state.effect
+		n += 1
+	}
+	return n
+}
+
+fn _telemetry(s: Shown, handle: int) -> bool {
+	let w = s.w
+	let slot = fw.play_of(w, handle)
+	if slot<0||s.serials[slot]==0||s.serials[slot]==ENDLESS { return false }
+	s.list[0] = s.serials[slot]
+	s.list[1] = w.states[slot].effect
+	s.list[2] = w.states[slot].live
+	s.list[3] = gpu.yes(w.states[slot].emitting&&!w.states[slot].stopped)
+	s.out[0] = w.plays[slot].time
+	return true
+}
+
+const IMPORTED = 29
+
+fn _small(v: [f32], from, end: int) -> bool {
+	for i in from..end {
+		if !particle_program.sound(v[i]) { return false }
+	}
+	return true
+}
+
+// All of them or none. `v`: place, speed, age, length of life, size, colour, numbers of the play, its own numbers.
+fn _import(s: Shown, effect, count: int, v: [f32]) -> bool {
+	if !_is_effect(s, effect)||!s.effects[effect].importable { return false }
+	let w = s.w
+	if count>s.limits.particles||w.s[fw.S_PARTICLES]>s.limits.particles-count { return false }
+	for i in 0..count {
+		let at = IMPORTED*i
+		if !_small(v, at, at+IMPORTED)||v[at+6]<0.0||v[at+7]<=0.0||v[at+6]>=v[at+7]||v[at+8]<0.0 { return false }
+	}
+	for i in 0..count {
+		let at = IMPORTED*i
+		let speed = fw.vec(v, at+3)
+		let p = fw.Particle {
+			age: v[at+6], life_share: 0.0, step: 0.0, uid_number: 0.0, place: fw.vec(v, at), speed, size: v[at+8], rotation: 0.0, tint: fw.colour_at(v, at+9), attributes: fw.eight(v, at+21)
+			params: fw.eight(v, at+13), birth_number: 0.0, per_life: 1.0/v[at+7], spin: 0.0, scale: 1.0, own_speed: _nowhere(), aspect: 1.0, shown_speed: speed, start_direction: vectors.up(1.0), depth: 1.0
+			rotation_x: 0.0, rotation_y: 0.0, gravity: 1.0, noise_size: 1.0
+		}
+		w.s[fw.S_LAST_UID] = unchecked(w.s[fw.S_LAST_UID]+1)
+		// No owner: no play comes back or makes more.
+		let q = fw.Words { uid: w.s[fw.S_LAST_UID], owner: 0, effect, emitter: 0, batch: s.effects[effect].batch, trail: -1, frame: 0, level: 0, mesh: 0, row: 0, flags: 0 }
+		let n = w.s[fw.S_PARTICLES]
+		if n<len(w.p) {
+			w.p[n] = p
+			w.q[n] = q
+		} else {
+			push(w.p, p)
+			push(w.q, q)
+		}
+		w.s[fw.S_PARTICLES] = n+1
+	}
+	return true
+}
+
+const SEEN = 14
+
+fn _snapshot(s: Shown) -> int {
+	let w = s.w
+	let n = w.s[fw.S_PARTICLES]
+	_need(s, SEEN*n, 2*n)
+	for i in 0..n {
+		let e = fw.emitter_of(w, w.q[i].effect, w.q[i].emitter)
+		let at = SEEN*i
+		fw.put(s.out, at, w.p[i].place)
+		fw.put(s.out, at+3, w.p[i].shown_speed)
+		s.out[at+6] = fw.size(w, i, e, fw.life_share(w, i))
+		s.out[at+7] = w.p[i].age
+		s.out[at+8] = 1.0/w.p[i].per_life
+		s.out[at+9] = w.p[i].rotation
+		fw.put_colour(s.out, at+10, fw.colour(w, i, e))
+		s.list[2*i] = w.q[i].effect
+		s.list[2*i+1] = w.q[i].emitter
+	}
+	return n
+}
+
+// ---- looks that an editor changes while particles live
+
+fn _has_look(s: Shown, id: int) -> bool = id<=65535&&_is_effect(s, id)&&s.effects[id].publication!=0&&s.effects[id].can_change
+
+fn _tell_look(s: Shown, id: int) -> bool {
+	if !_has_look(s, id) { return false }
+	let x = s.effects[id]
+	s.list[0] = x.publication
+	s.list[1] = x.version
+	s.list[2] = 0
+	for i in 0..s.w.s[fw.S_PARTICLES] {
+		if s.w.q[i].effect==id { s.list[2] += 1 }
+	}
+	for k in 0..5 { s.out[k] = x.look[k] }
+	return true
+}
+
+const MOST_LOOKS = 24
+
+// Effects that have particles, in the order in which these stand.
+fn _looks(s: Shown, limit: int) -> int {
+	let most = min(limit, MOST_LOOKS)
+	_need(s, 0, MOST_LOOKS)
+	var n = 0
+	for i in 0..s.w.s[fw.S_PARTICLES] {
+		if n>=most { break }
+		let id = s.w.q[i].effect
+		if !_has_look(s, id) { continue }
+		var k = 0
+		while k<n&&s.list[k]!=long(id) { k += 1 }
+		if k<n { continue }
+		s.list[n] = id
+		n += 1
+	}
+	return n
+}
+
+fn _set_look(s: Shown, id: int, publication, version: long, v: [f32]) -> bool {
+	if !_has_look(s, id) { return false }
+	let x = s.effects[id]
+	if publication!=x.publication||version!=x.version||version==ENDLESS { return false }
+	for k in 0..5 { x.look[k] = v[k] }
+	x.version += 1
+	return true
+}
+
+// ---- a frame
+
+fn _turned(m: [f32], v: vectors.Vec, moves: f32) -> vectors.Vec {
+	return vectors.vec(m[0]*v.x+m[4]*v.y+m[8]*v.z+m[12]*moves, m[1]*v.x+m[5]*v.y+m[9]*v.z+m[13]*moves, m[2]*v.x+m[6]*v.y+m[10]*v.z+m[14]*moves)
+}
+
+fn _column(a: [f32], k: int) -> vec4 = vec4(a[k], a[k+1], a[k+2], a[k+3])
+
+// The other way of a matrix, the same if there is none.
+fn _back(a: [f32]) -> [f32] {
+	let m = model_draft.inverse(mat4(_column(a, 0), _column(a, 4), _column(a, 8), _column(a, 12)))
+	let to: [f32] = []
+	for k in 0..4 {
+		for x in [m[k].x, m[k].y, m[k].z, m[k].w] { push(to, x) }
+	}
+	return to
+}
+
+const CAMERA = 26
+
+// `v`: matrix into the picture, eye, forward, up, how much a unit is in the picture.
+fn _set_view(s: Shown, v: [f32], width, height: int) {
+	s.has_view = true
+	var eye = fw.vec(v, 16)
+	var ahead = vectors.unit(fw.vec(v, 19))
+	// Up is that of the camera, so that it may roll and look straight down.
+	var above = fw.vec(v, 22)
+	var all = v[0..16]
+	if s.has_space { // particles have a space of their own: the camera goes into it, the projection starts from it
+		let back = _back(s.space)
+		all = _times(all, s.space)
+		eye = _turned(back, eye, 1.0)
+		ahead = vectors.unit(_turned(back, ahead, 0.0))
+		above = vectors.unit(_turned(back, above, 0.0))
+	}
+	for i in 0..16 { s.view[i] = all[i] }
+	fw.put(s.view, V_EYE, eye)
+	let right = vectors.unit(vectors.cross(ahead, above))
+	fw.put(s.view, V_RIGHT, right)
+	fw.put(s.view, V_UP, vectors.cross(right, ahead))
+	s.view[V_SCALE] = v[25]
+	s.width = max(1, width)
+	s.height = max(1, height)
+	s.view[V_ASPECT] = f32(s.width)/f32(s.height)
+}
+
+fn _start_one(s: Shown, i, id: int) {
+	let w = s.w
+	let starts = s.started
+	let words = s.started_words
+	let b = i*fw.START
+	// Its own direction, not that of the particle.
+	let v = s.given
+	for k in 0..19 { v[k] = 0.0 }
+	fw.put(v, 0, fw.vec(starts, b))
+	v[4] = 1.0
+	for k in 0..5 { v[6+k] = starts[b+3+k] }
+	let slot = fw.play_of(w, play(s, id, v))
+	if slot<0 { return }
+	w.states[slot].level = words[4*i+3]
+	w.plays[slot].size_times = starts[b+8]
+	w.plays[slot].rotation_more = starts[b+9]
+	w.plays[slot].life_times = starts[b+10]
+	let seconds = starts[b+11]
+	let end = w.table[w.effects[3*id]+tb.ENDS]
+	if seconds>0.0&&end>0.0&&abs(end)<=3.4028235e38 { w.plays[slot].time_times = min(max(end/seconds, 0.1), 20.0) }
+}
+
+// Starts the effects that something in this step called for, as plays of their own. What they call for in turn waits for the next step.
+fn _start(s: Shown) {
+	let w = s.w
+	let count = w.s[fw.S_WAITING]
+	w.s[fw.S_WAITING] = 0
+	if count==0 { return }
+	// Copies, because what starts here may call for more.
+	let starts = s.started
+	let words = s.started_words
+	while len(starts)<count*fw.START { push(starts, 0.0) }
+	while len(words)<count*fw.START_WORDS { push(words, 0) }
+	for i in 0..count*fw.START { starts[i] = w.starts[i] }
+	for i in 0..count*fw.START_WORDS { words[i] = w.start_words[i] }
+	for i in 0..count {
+		let from = words[4*i]
+		let at = words[4*i+1]*MOST_SUBS+words[4*i+2]
+		if at>=len(s.effects[from].subs) { continue }
+		// C may load the effect now, and then there are more of them.
+		if s.effects[from].subs[at]==-2 {
+			let found = int(s.ask(FxAsk.EFFECT, from, long(words[4*i+1])<<32|words[4*i+2], gpu.nothing()))
+			s.effects[from].subs[at] = found
+		}
+		let id = s.effects[from].subs[at]
+		if id<0 { continue }
+		for _ in 0..1 { _start_one(s, i, id) }
+	}
+}
+
+// What was hit in the scene.
+fn update(s: Shown, seconds: f32) -> int {
+	let dt = min(max(seconds, 0.0), 0.1)
+	let w = s.w
+	if s.has_view {
+		let eye = fw.vec(s.view, V_EYE)
+		if s.has_last&&dt>0.0 { fw.put(s.view, V_MOVED, (eye-s.last_eye)*(1.0/dt)) }
+		s.last_eye = eye
+		s.has_last = true
+	}
+	for _ in 0..1 { fx_step.update(w, dt, s.limits.share) }
+	let hits = w.s[fw.S_HITS]
+	w.s[fw.S_HITS] = 0
+	_start(s)
+	s.now[DROPPED] += w.s[fw.S_DROPPED]
+	w.s[fw.S_DROPPED] = 0
+	s.now[PARTICLES] = w.s[fw.S_PARTICLES]
+	s.now[PLAYS] = 0
+	for i in 0..w.s[fw.S_SLOTS] { s.now[PLAYS] += gpu.yes(w.states[i].used) }
+	_next(s, UPDATES)
+	return hits
+}
+
+fn _toned(x: f32) -> f32 = min(max(x*(2.51*x+0.03)/(x*(2.43*x+0.59)+0.14), 0.0), 1.0)
+
+fn _quads(s: Shown, first, count: int) -> int {
+	var calls = 0
+	let all = count/4
+	var q = 0
+	while q<all {
+		gpu_draw.draw_indexed(s.g, 6*long(min(QUADS, all-q)), 0, long(first+4*q), 1)
+		calls += 1
+		q += QUADS
+	}
+	return calls
+}
+
+fn _run(s: Shown, r: fx_draw.Run) -> int {
+	if r.mesh==0 { return _quads(s, r.first, r.count) }
+	gpu_draw.draw(s.g, r.count, r.first)
+	return 1
+}
+
+// The textures of a graph follow the picture of the particle; its shader has four places for them.
+fn _graph_pictures(s: Shown, b: Batch) {
+	for k in 0..4 { gpu_draw.set_texture(s.g, k+1, k<len(b.pieces) ? b.pieces[k] : s.atlas) }
+}
+
+fn _texture(s: Shown, b: Batch) -> int = b.piece!=0 ? b.piece : s.atlas
+
+fn _empty(runs: [fx_draw.Run]) {
+	while len(runs)>0 { pop(runs) }
+}
+
+// Fills `runs` and gives how many there are, which may be more than there is room for. It only stores numbers, so what it makes is freed.
+fn _prepare(s: Shown) -> int {
+	let made = fx_draw.draw(s.w, fx_draw.view(s.view, s.w, s.limits.sorts), s.live, s.meshes, s.corners, s.stats)
+	for i in 0..min(len(made), len(s.runs)) { s.runs[i] = made[i] }
+	return len(made)
+}
+
+// `fog`: colour and density. `later`: what belongs on the finished picture waits for `display`. `lost`: the device is not there any more.
+fn draw(s: Shown, fog: [f32], later, lost: bool) {
+	_empty(s.shown)
+	_empty(s.masked)
+	s.density = fog[3]
+	if lost { return }
+	for k in [DRAWN, RUNS, CALLS, TRAIL_PARTS, MESH_CORNERS, FILLED] { s.now[k] = 0 }
+	let w = s.w
+	if !s.has_device||!s.has_view||w.s[fw.S_PARTICLES]==0&&w.s[fw.S_ORPHANS]==0||s.quality==OFF { return }
+	s.view[V_MOST] = s.limits.most_size*2.0/s.view[V_SCALE]
+	while len(s.live)<5*len(s.effects) { push(s.live, 1.0) }
+	for i in 0..len(s.effects) {
+		for k in 0..5 { s.live[5*i+k] = s.effects[i].look[k] }
+	}
+	var count = 0
+	for _ in 0..1 { count = _prepare(s) }
+	let room = int(s.stats[fx_draw.ROOM])
+	if room*fx_draw.CORNER>len(s.corners) {
+		let all = (room+room/2)*fx_draw.CORNER
+		while len(s.corners)<all { push(s.corners, 0.0) }
+		for _ in 0..1 { count = _prepare(s) }
+	}
+	if count>len(s.runs) {
+		while len(s.runs)<2*count { push(s.runs, fx_draw.Run { batch: 0, first: 0, count: 0, mesh: 0 }) }
+		for _ in 0..1 { count = _prepare(s) }
+	}
+	let runs = s.runs
+	s.now[TRAIL_PARTS] = long(s.stats[fx_draw.TRAIL_PARTS])
+	s.now[MESH_CORNERS] = long(s.stats[fx_draw.MESH_CORNERS])
+	s.now[FILLED] = gpu.bits(s.stats[fx_draw.FILLED])
+	if count==0 { return }
+	let used = runs[count-1].first+runs[count-1].count
+	if used==0 { return }
+	let g = s.g
+	gpu.update_floats(g, s.vertices, s.corners, long(used)*fx_draw.CORNER, 0)
+	let u = s.draw_numbers
+	for i in 0..16 { u[i] = s.view[i] }
+	for k in 0..3 {
+		u[16+k] = _toned(fog[k]*fog[k])
+		u[20+k] = s.view[V_EYE+k]
+	}
+	u[19] = fog[3]
+	u[23] = 1.0
+	u[27] = w.r[fw.R_CLOCK]
+	gpu_draw.set_vertices(g, s.vertices, 0)
+	gpu_draw.set_indices(g, s.indices, 0)
+	var last = 0
+	for i in 0..count {
+		let r = runs[i]
+		if r.count==0 { continue }
+		let b = s.batches[r.batch]
+		if later&&b.space==_DISPLAY {
+			push(s.shown, r)
+			continue
+		}
+		let own = b.pipes[r.mesh]
+		let pipe = own!=0 ? own : r.mesh!=0 ? s.mesh_pipes[b.blend] : s.pipes[b.blend]
+		if pipe!=last {
+			gpu_draw.set_pipeline(g, pipe)
+			last = pipe
+		}
+		u[24] = b.blend==_ADDITIVE||b.blend==_SUBTRACT ? 1.0 : 0.0
+		u[25] = b.blend==_PREMULTIPLIED ? 1.0 : 0.0
+		u[26] = b.blend==_MULTIPLY ? 1.0 : 0.0
+		gpu_draw.set_floats(g, 0, u)
+		gpu_draw.set_texture(g, 0, _texture(s, b))
+		if b.key!="" { _graph_pictures(s, b) }
+		if b.blend!=_OPAQUE { push(s.masked, r) }
+		s.now[CALLS] += _run(s, r)
+		s.now[RUNS] += 1
+	}
+	s.now[DRAWN] = long(s.stats[fx_draw.DRAWN])
+}
+
+fn _over_pipe(s: Shown, shader: int, triangles: bool, blend: int, label: str) -> int = _pipe(s, shader, false, triangles, blend, true, label)
+
+fn _begin(s: Shown, width, height: int, u: [f32]) {
+	gpu_draw.viewport(s.g, 0, 0, width, height)
+	gpu_draw.set_floats(s.g, 0, u)
+	gpu_draw.set_vertices(s.g, s.vertices, 0)
+	gpu_draw.set_indices(s.g, s.indices, 0)
+}
+
+fn is_reactive(s: Shown) -> bool = s.has_device&&s.quality!=OFF&&len(s.masked)>0
+
+// Where the picture must not lean on the one before: what `draw` has drawn, into a mask that is open. Gives how many draws.
+fn reactive(s: Shown, depth, width, height: int) -> int {
+	if !is_reactive(s)||depth==0||width!=s.width||height!=s.height||s.vertices==0||s.indices==0 { return 0 }
+	if s.mask_shader==0 { s.mask_shader = _shader(s, MASK_SHADER) }
+	if s.mask_shader==0 { return 0 }
+	let u = s.mask_numbers
+	for i in 0..16 { u[i] = s.view[i] }
+	u[16] = f32(width)
+	u[17] = f32(height)
+	_begin(s, width, height, u)
+	var calls = 0
+	for r in s.masked {
+		let texture = _texture(s, s.batches[r.batch])
+		if texture==0 { continue }
+		if r.mesh!=0 {
+			if s.mask_meshes==0 { s.mask_meshes = _over_pipe(s, s.mask_shader, true, gpu_draw.SCREEN, "prisma particle reactive mesh") }
+		} else if s.mask_quads==0 { s.mask_quads = _over_pipe(s, s.mask_shader, false, gpu_draw.SCREEN, "prisma particle reactive quad") }
+		let pipe = r.mesh!=0 ? s.mask_meshes : s.mask_quads
+		if pipe==0 { continue }
+		gpu_draw.set_pipeline(s.g, pipe)
+		gpu_draw.set_floats(s.g, 0, u)
+		gpu_draw.set_texture(s.g, 0, texture)
+		gpu_draw.set_texture(s.g, 1, depth)
+		calls += _run(s, r)
+	}
+	return calls
+}
+
+// What `draw` left for the finished picture, once.
+fn display(s: Shown, depth, width, height: int) -> int {
+	if depth==0||width<=0||height<=0||len(s.shown)==0||s.vertices==0||s.indices==0 { return 0 }
+	if s.shown_shader==0 { s.shown_shader = _shader(s, DISPLAY_SHADER) }
+	if s.shown_shader==0 { return 0 }
+	let u = s.shown_numbers
+	for i in 0..16 { u[i] = s.view[i] }
+	for k in 0..3 { u[16+k] = s.view[V_EYE+k] }
+	u[19] = s.density
+	u[20] = f32(width)
+	u[21] = f32(height)
+	u[22] = s.w.r[fw.R_CLOCK]
+	let g = s.g
+	gpu_draw.viewport(g, 0, 0, width, height)
+	gpu_draw.set_vertices(g, s.vertices, 0)
+	gpu_draw.set_indices(g, s.indices, 0)
+	var calls = 0
+	for r in s.shown {
+		let b = s.batches[r.batch]
+		if b.key=="" {
+			if r.mesh!=0 {
+				if s.shown_meshes==0 { s.shown_meshes = _over_pipe(s, s.shown_shader, true, gpu_draw.ADDITIVE, "display additive particle geometry") }
+			} else if s.shown_quads==0 { s.shown_quads = _over_pipe(s, s.shown_shader, false, gpu_draw.ADDITIVE, "display additive particle geometry") }
+		}
+		let pipe = b.key!="" ? b.shown_pipes[r.mesh] : r.mesh!=0 ? s.shown_meshes : s.shown_quads
+		if pipe==0 { continue }
+		gpu_draw.set_pipeline(g, pipe)
+		gpu_draw.set_floats(g, 0, u)
+		gpu_draw.set_texture(g, 0, _texture(s, b))
+		if b.key!="" { _graph_pictures(s, b) }
+		gpu_draw.set_texture(g, b.key=="" ? 1 : 5, depth)
+		calls += _run(s, r)
+	}
+	_empty(s.shown)
+	return calls
+}
+
+const LIGHT_NUMBERS = 8
+
+fn _lights(s: Shown, limit: int) -> int {
+	if s.quality==OFF { return 0 }
+	let all = fx_draw.lights(s.w, s.quality==LOW ? min(limit, 8) : limit)
+	_need(s, LIGHT_NUMBERS*len(all), len(all))
+	for i in 0..len(all) {
+		let at = LIGHT_NUMBERS*i
+		fw.put(s.out, at, all[i].place)
+		fw.put(s.out, at+3, all[i].colour)
+		s.out[at+6] = all[i].radius
+		s.out[at+7] = all[i].strength
+		s.list[i] = long(all[i].uid)&0xffffffff
+	}
+	return len(all)
+}
+
+// ---- what C calls
+
+fn operate(s: Shown, what: FxDo, door: ptr, a, b: long, at: ptr) -> long {
+	// C may ask again while it answers.
+	let before = s.g.door
+	s.g.door = door
+	var r: long = 0
+	match what {
+		UPDATE => {
+			_bring(_float_at(s.given, 0), at, 4)
+			r = update(s, s.given[0])
+		}
+		DRAW => {
+			_bring(_float_at(s.given, 0), at, 16)
+			draw(s, s.given, a!=0, b!=0)
+		}
+		INIT|SHUT|QUALITY|DEFINE|UNDEFINE|CLEAR_PICTURES|CLEAR_MESHES|FORGET|REACTIVE|DISPLAY|LOOKS|SET_LOOK => { r = _change(s, what, a, b, at) }
+		_ => { for _ in 0..1 { r = _work(s, what, a, b, at) } }
+	}
+	s.g.door = before
+	return r
+}
+
+fn _floats(at: ptr, n: int) -> [f32] {
+	let v: [f32] = array(n, 0.0)
+	if n>0 { _bring(_float_at(v, 0), at, 4*long(n)) }
+	return v
+}
+
+// What makes things that stay, or lets C load something: nothing of it is freed before the object is.
+fn _change(s: Shown, what: FxDo, a, b: long, at: ptr) -> long {
+	let w = s.w
+	match what {
+		INIT => { return gpu.yes(init(s)) }
+		SHUT => { shut(s, a!=0) }
+		QUALITY => { set_quality(s, int(a), int(b)) }
+		DEFINE => {
+			let bytes: [u8] = array(int(b), 0)
+			_bring(_byte_at(bytes, 0), at, b)
+			if let given = reflect.decode(FxGiven, bytes) { return gpu.yes(define(s, int(a>>1), given, a&1!=0)) }
+		}
+		UNDEFINE => { return gpu.yes(undefine(s, int(a))) }
+		CLEAR_PICTURES => { s.pieces = [] }
+		CLEAR_MESHES => { _forget_meshes(s) }
+		FORGET => {
+			clear(s)
+			w.table = []
+			w.keys = []
+			w.emitters = []
+			w.effects = []
+			s.effects = []
+			s.pieces = []
+			_shut_batches(s, a!=0)
+			_forget_meshes(s)
+		}
+		LOOKS => { return _looks(s, int(min(a, MOST_LOOKS))) }
+		SET_LOOK => {
+			let version: [long] = array(1, 0)
+			_bring(_long_at(version, 0), at, 8)
+			return gpu.yes(_set_look(s, int(a), b, version[0], _floats(gpu.pointer(gpu.address(at)+8), 5)))
+		}
+		REACTIVE => { return reactive(s, int(a), int(b>>32), int(b&0x7fffffff)) }
+		DISPLAY => { return display(s, int(a), int(b>>32), int(b&0x7fffffff)) }
+		_ => {}
+	}
+	return 0
+}
+
+fn _work(s: Shown, what: FxDo, a, b: long, at: ptr) -> long {
+	let w = s.w
+	let handle = unchecked(int(a))
+	match what {
+		FACTS => { return gpu.address(_long_at(s.now, 0)) }
+		CLEAR => { clear(s) }
+		SEED => { seed(s, handle) }
+		WIND => { fw.put(w.r, fw.R_WIND, fw.vec(_floats(at, 3), 0)) }
+		LIGHT => {
+			let light = fw.vec(_floats(at, 3), 0)
+			if fw.long_of(light)>0.00001 { fw.put(s.view, V_LIGHT, vectors.unit(light)) }
+		}
+		CURVED => { w.s[fw.S_CURVED] = int(a) }
+		SPACE => {
+			s.has_space = a!=0
+			if s.has_space { _bring(_float_at(s.space, 0), at, 64) }
+		}
+		VIEW => { _set_view(s, _floats(at, CAMERA), int(a), int(b)) }
+		PLAY => { return long(play(s, int(a), _floats(at, 19)))&0xffffffff }
+		PARAMETER => { return gpu.yes(_set_parameter(s, handle, int(b>>1), _floats(at, 1)[0], b&1!=0)) }
+		MODELS => { return _models(s) }
+		MOVE => { _move(s, handle, _floats(at, b!=0 ? 6 : 3)) }
+		FINISH => { _finish(s, handle, _floats(at, 3)) }
+		STOP => {
+			let slot = fw.play_of(w, handle)
+			if slot>=0 { w.states[slot].stopped = true }
+		}
+		KILL => { fx_step.drop_play(w, handle) }
+		ALIVE => { return gpu.yes(fw.play_of(w, handle)>=0) }
+		PLAYING => {
+			let slot = fw.play_of(w, handle)
+			return gpu.yes(slot>=0&&w.states[slot].emitting&&!w.states[slot].stopped)
+		}
+		MANUAL => { fx_step.call(w, handle) }
+		TELL => { return gpu.yes(_telemetry(s, handle)) }
+		IMPORT => { return gpu.yes(_import(s, int(a), int(b), _floats(at, IMPORTED*int(b)))) }
+		SNAPSHOT => { return _snapshot(s) }
+		LOOK => { return gpu.yes(_tell_look(s, int(a))) }
+		IS_REACTIVE => { return gpu.yes(is_reactive(s)) }
+		HAS_DISPLAY => { return gpu.yes(any(s.batches, x => x.space==_DISPLAY)) }
+		LIGHTS => { return _lights(s, int(a)) }
+		MEMORY => {
+			s.list[0] = s.vertices
+			s.list[1] = s.indices
+			s.list[2] = s.atlas
+		}
+		RECOUNT => {
+			s.now[DROPPED] = 0
+			s.now[CULLED] = 0
+		}
+		_ => {}
+	}
+	return 0
+}
+
+fn _forget_meshes(s: Shown) {
+	s.bodies = []
+	s.meshes = fx_draw.Meshes { points: [], corners: [], parts: [], radii: [] }
+}

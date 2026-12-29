@@ -138,6 +138,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("video.builtin_codec", "video", "engine/video/VideoCodec.h", "", Exempt) \
     X("video.media_clock", "video", "engine/video/VideoClock.h", "", Exempt) \
     X("video.codec_config", "video", "engine/video/CodecConfig.h", "", Exempt) \
+    X("video.plane_copies", "video", "engine/video/VideoPlanes.cpp", "", Exempt) \
     X("video.platform_codecs", "video", "engine/video/VideoCodecPlatform.h", "", Exempt) \
     X("video.camera_capture", "video", "engine/video/CameraCapture.h", "", Exempt) \
     X("video.clip_recorder", "video", "engine/video/ClipRecorder.h", "", Exempt) \
@@ -188,12 +189,12 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("modeling.image_contour", "modeling", "libraries/modeling/ImageMatch.cpp", "", Exempt) \
     X("modeling.outline_extrude", "modeling", "libraries/include/nemilib/modeling/Outline.h", "libraries/include/nemilib/modeling/GpuOutline.h", Tolerance) \
     X("modeling.outline_triangulate", "modeling", "libraries/modeling/Outline.cpp", "", Exempt) \
-    X("modeling.curves", "modeling", "engine/fledge/curve_asked.fdg", "", Exempt) \
+    X("modeling.curves", "modeling", "engine/fledge/curves.fdg", "", Exempt) \
     X("modeling.edges", "modeling", "libraries/modeling/Edges.cpp", "", Exempt) \
-    X("modeling.rounding", "modeling", "engine/fledge/mesh_change.fdg", "", Exempt) \
+    X("modeling.rounding", "modeling", "engine/fledge/rounding.fdg", "", Exempt) \
     X("modeling.shapes", "modeling", "libraries/modeling/Geometry.cpp", "", Exempt) \
     X("modeling.fur", "modeling", "libraries/include/nemilib/modeling/Fur.h", "libraries/include/nemilib/modeling/GpuFur.h", Tolerance) \
-    X("modeling.generator_layout", "modeling", "engine/fledge/document_parts.fdg", "", Exempt) \
+    X("modeling.generator_layout", "modeling", "engine/fledge/generators.fdg", "", Exempt) \
     X("modeling.generator_mesh", "modeling", "libraries/include/nemilib/modeling/Generators.h", "libraries/include/nemilib/modeling/GpuGenerators.h", Tolerance) \
     X("world.terrain_sculpt", "world", "engine/world/TerrainBrush.h", "engine/world/GpuTerrainBrush.h", Tolerance) \
     X("world.terrain_splat", "world", "engine/world/TerrainBrush.h", "engine/world/GpuTerrainBrush.h", Tolerance) \
@@ -222,6 +223,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("physis.lightning", "physis", "engine/physis/PhysisLightning.h", "", Exempt) \
     X("physis.weather", "physis", "engine/physis/PhysisWeather.h", "", Exempt) \
     X("audio.contact_scene", "audio", "engine/audio/contact/PhysicsSound.cpp", "", Exempt) \
+    X("audio.voice_mix", "audio", "engine/audio/Mixer.h", "", Exempt) \
     X("audio.spatial_mix", "audio", "engine/audio/AudioMixer.h", "", Exempt) \
     X("neural.gemm", "neural", "engine/fledge/neural.fdg", "engine/neural/GpuNeural.h", Tolerance) \
     X("neural.conv", "neural", "engine/fledge/neural.fdg", "engine/neural/GpuNeural.h", Tolerance) \

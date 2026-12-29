@@ -222,7 +222,7 @@ private:
             if (physis::sampleNatureField(world, at, sample)) {
                 // A tornado near the view roughens the water even when the
                 // camera focus is outside its ring (one uniform water wind).
-                tornadoWaterWind(f, v, sample.windVelocity);
+                nature_runtime_detail::tornadoWaterWind(f, v.focusX, v.focusZ, sample.windVelocity);
                 const float speed = float(std::hypot(sample.windVelocity.x.toDouble(),
                                                      sample.windVelocity.z.toDouble()));
                 const Real gust = Real::fromRatio(
@@ -230,23 +230,6 @@ private:
                 applyNereidPhysisWindSample(*t.scene, sample.windVelocity, gust);
                 haveWater_ = true;
             }
-        }
-    }
-
-    static void tornadoWaterWind(const NaturePresentationFrame& f, const View& v, Vec3& wind) {
-        double best = std::hypot(wind.x.toDouble(), wind.z.toDouble());
-        for (const auto& t : f.tornadoes) {
-            const double dx = double(v.focusX - t.x), dz = double(v.focusZ - t.z);
-            const double d = std::hypot(dx, dz), reach = double(t.outerRadius) * 3.0;
-            if (!(reach > 0) || d >= reach) continue;
-            const double speed = double(t.tangentialWind) * (1.0 - d / reach);
-            if (speed <= best) continue;
-            // Tangent of the swirl at the focus (counter-clockwise around +Y).
-            double tx = d > 1e-3 ? -dz / d : 1.0, tz = d > 1e-3 ? dx / d : 0.0;
-            if (t.clockwise) { tx = -tx; tz = -tz; }
-            const auto fx = [](double m) { return fromQ16(std::int64_t(std::llround(m * double(kQ16One)))); };
-            wind = {fx(tx * speed), wind.y, fx(tz * speed)};
-            best = speed;
         }
     }
 
