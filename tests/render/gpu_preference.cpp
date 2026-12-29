@@ -7,6 +7,7 @@
 #endif
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
 
 using namespace nemi;
 using gfx::GpuKind;

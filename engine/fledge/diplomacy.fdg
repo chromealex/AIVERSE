@@ -1,0 +1,442 @@
+// Relations between factions, treaties, deals and advice for those that a machine plays (engine/mechanics/Diplomacy.h). Whole numbers only.
+//
+// Treaties are WAR, PEACE and so on; a pair of factions is the lower id and the higher one.
+
+const WAR = 0
+const PEACE = 1
+const TRADE = 4
+const ALLIANCE = 5
+const VASSAL = 6
+
+// A rule for a treaty: which one, the least relation, what it costs to break it.
+const RULE = 3
+
+struct Rules {
+	rules: [long]
+	truce, shared, war: long // turns after a war, what an enemy of both adds, what a war adds
+}
+
+// What the owner tells about a faction: id, soldiers, wealth, land, 1 for one that a machine plays. They rise by id.
+const F_SOLDIERS = 1
+const F_WEALTH = 2
+const F_LAND = 3
+const F_MACHINE = 4
+const FACT = 5
+
+// What changes a relation: a key or 0, how much, the turn at which it ends or 0, how much it fades in a turn.
+const M_VALUE = 1
+const M_ENDS = 2
+const M_FADES = 3
+const MOOD = 4
+
+struct Pair {
+	a, b, truce: long
+	sum: long // of moods that are not in the list
+	moods: [long]
+	treaties: [long] // which one and since when, rising
+}
+
+// In a row: a, b, the end of the truce, how many moods and treaties, then those.
+const HEAD = 5
+
+struct World {
+	pairs: [Pair] // rising
+	factions: [long] // rising
+}
+
+const LATEST = 4294967295
+
+const SIGNED = 0
+const BROKEN = 1
+const DECLARED = 2
+const PEACE_MADE = 3
+const REJECTED = 4
+const ACCEPTED = 5
+
+fn read(row, factions: [long]) -> World {
+	let pairs: [Pair] = []
+	var at = 0
+	while at<len(row) {
+		let treaties = at+HEAD+MOOD*int(row[at+3])
+		let end = treaties+2*int(row[at+4])
+		push(pairs, Pair { a: row[at], b: row[at+1], truce: row[at+2], sum: 0, moods: row[at+HEAD..treaties], treaties: row[treaties..end] })
+		at = end
+	}
+	return World { pairs, factions: factions[0..len(factions)] }
+}
+
+// The same for questions, which need the moods only as a sum.
+fn look(row, factions: [long]) -> World {
+	let pairs: [Pair] = []
+	let none: [long] = []
+	var at = 0
+	while at<len(row) {
+		var sum: long = 0
+		let treaties = at+HEAD+MOOD*int(row[at+3])
+		var m = at+HEAD+M_VALUE
+		while m<treaties {
+			sum += row[m]
+			m += MOOD
+		}
+		let end = treaties+2*int(row[at+4])
+		push(pairs, Pair { a: row[at], b: row[at+1], truce: row[at+2], sum, moods: none, treaties: end==treaties ? none : row[treaties..end] })
+		at = end
+	}
+	return World { pairs, factions }
+}
+
+// Where a pair is, or -1-the place where it would go.
+fn _place(w: World, a, b: long) -> int {
+	let x = min(a, b)
+	let y = max(a, b)
+	var low = 0
+	var high = len(w.pairs)
+	while low<high {
+		let middle = (low+high)/2
+		let p = w.pairs[middle]
+		if p.a<x||p.a==x&&p.b<y { low = middle+1 } else { high = middle }
+	}
+	return low<len(w.pairs)&&w.pairs[low].a==x&&w.pairs[low].b==y ? low : -1-low
+}
+
+fn _pair(w: World, a, b: long) -> Pair {
+	let at = _place(w, a, b)
+	if at>=0 { return w.pairs[at] }
+	let p = Pair { a: min(a, b), b: max(a, b), truce: 0, sum: 0, moods: [], treaties: [] }
+	push(w.pairs, p)
+	var i = len(w.pairs)-1
+	while i>-1-at {
+		w.pairs[i] = w.pairs[i-1]
+		i -= 1
+	}
+	w.pairs[-1-at] = p
+	return p
+}
+
+fn _treaty(p: Pair, what: long) -> int {
+	for i in 0..len(p.treaties)/2 { if p.treaties[2*i]==what { return 2*i } }
+	return -1
+}
+
+fn _has(w: World, a, b, what: long) -> bool {
+	let at = _place(w, a, b)
+	return at>=0&&_treaty(w.pairs[at], what)>=0
+}
+
+fn _known(w: World, id: long) -> bool {
+	for f in w.factions { if f==id { return true } }
+	return false
+}
+
+// WAR is the lowest treaty, so it is the first one.
+fn _war(p: Pair) -> bool = len(p.treaties)>0&&p.treaties[0]==WAR
+
+fn relation(w: World, c: Rules, a, b: long) -> long = _relation(w, c, a, b, _place(w, a, b))
+
+fn _relation(w: World, c: Rules, a, b: long, at: int) -> long {
+	if at<0 { return 0 }
+	let p = w.pairs[at]
+	var sum = p.sum
+	for i in 0..len(p.moods)/MOOD { sum += p.moods[MOOD*i+M_VALUE] }
+	if _war(p) { sum += c.war }
+	if c.shared!=0 {
+		for q in w.pairs {
+			if q.a!=a&&q.b!=a||!_war(q) { continue }
+			let f = q.a==a ? q.b : q.a
+			if f!=b&&_known(w, f)&&_has(w, b, f, WAR) { sum += c.shared }
+		}
+	}
+	return min(max(sum, -1000), 1000)
+}
+
+fn _rule(c: Rules, what: long) -> int {
+	for i in 0..len(c.rules)/RULE { if c.rules[RULE*i]==what { return RULE*i } }
+	return -1
+}
+
+fn _soldiers(facts: [long], id: long) -> long {
+	for i in 0..len(facts)/FACT { if facts[FACT*i]==id { return facts[FACT*i+F_SOLDIERS] } }
+	return 0
+}
+
+// What moves in a deal: who gives it, how much at once, how much in a turn, what one is worth to the one who is asked.
+const ITEM = 4
+
+// What a deal is worth to `to`; it takes one from 0 on.
+fn worth(w: World, c: Rules, facts: [long], from, to: long, items, treaties: [long], turns: long) -> long {
+	let close = relation(w, c, from, to)
+	var sum = close/4
+	for i in 0..len(items)/ITEM {
+		let all = (items[ITEM*i+1]+items[ITEM*i+2]*turns)*items[ITEM*i+3]
+		sum += items[ITEM*i]==to ? -all : all
+	}
+	let theirs = _soldiers(facts, from)
+	let own = _soldiers(facts, to)
+	for t in treaties {
+		let r = _rule(c, t)
+		if close<(r<0 ? -1000 : c.rules[r+1]) { return -4611686018427387904 }
+		if t==PEACE { sum += (theirs-own)/2+50 } // worth more from a stronger one
+		if t==ALLIANCE {
+			var threat: long = 0
+			for f in w.factions { if f!=from&&f!=to&&_has(w, to, f, WAR) { threat += _soldiers(facts, f) } }
+			sum += threat/20-50
+		}
+		if t==VASSAL { sum += theirs>own*2 ? 200 : -1000 }
+	}
+	return sum
+}
+
+fn _tell(events: [long], kind: int, a, b, treaty, what: long) {
+	let event: [long] = [long(kind), a, b, treaty, what]
+	for v in event { push(events, v) }
+}
+
+fn _mood(w: World, a, b, key, value, ends, fades: long) -> bool {
+	if a==b||!_known(w, a)||!_known(w, b) { return false }
+	let m = _pair(w, a, b).moods
+	let mood: [long] = [key, value, ends, fades]
+	for i in 0..len(m)/MOOD {
+		if key!=0&&m[MOOD*i]==key {
+			for k in 0..MOOD { m[MOOD*i+k] = mood[k] }
+			return true
+		}
+	}
+	for v in mood { push(m, v) }
+	return true
+}
+
+fn _drop(p: Pair, at: int) {
+	for i in at..len(p.treaties)-2 { p.treaties[i] = p.treaties[i+2] }
+	pop(p.treaties)
+	pop(p.treaties)
+}
+
+fn _since(p: Pair, what, turn: long) {
+	var at = _treaty(p, what)
+	if at<0 {
+		push(p.treaties, 0)
+		push(p.treaties, 0)
+		at = len(p.treaties)-2
+		while at>0&&p.treaties[at-2]>what {
+			p.treaties[at] = p.treaties[at-2]
+			p.treaties[at+1] = p.treaties[at-1]
+			at -= 2
+		}
+		p.treaties[at] = what
+	}
+	p.treaties[at+1] = turn
+}
+
+fn _sign(w: World, c: Rules, a, b, what, turn: long, events: [long]) {
+	let p = _pair(w, a, b)
+	let war = _treaty(p, WAR)
+	if what==PEACE&&war>=0 {
+		_drop(p, war)
+		p.truce = turn+c.truce&LATEST
+		_tell(events, PEACE_MADE, a, b, what, 0)
+	}
+	_since(p, what, turn)
+	_tell(events, SIGNED, a, b, what, 0)
+}
+
+// Breaks a treaty, for which everyone thinks less of `a`, and `b` most of all.
+fn _break(w: World, c: Rules, a, b, what, turn: long, events: [long]) {
+	let p = _pair(w, a, b)
+	let at = _treaty(p, what)
+	if at<0 { return }
+	let r = _rule(c, what)
+	let cost = r<0 ? 0 : c.rules[r+2]
+	_drop(p, at)
+	if what==PEACE { p.truce = 0 }
+	_tell(events, BROKEN, a, b, what, cost)
+	if cost==0 { return }
+	for f in w.factions { if f!=a { _mood(w, a, f, 1000+what, f==b ? -cost*2 : -cost, turn+50&LATEST, cost/25+1) } }
+}
+
+// `a` ends all that it has with `b` and goes to war.
+fn _fight(w: World, c: Rules, a, b, turn: long, events: [long]) {
+	let p = _pair(w, a, b)
+	let old = p.treaties[0..len(p.treaties)]
+	for i in 0..len(old)/2 { _break(w, c, a, b, old[2*i], turn, events) }
+	p.truce = 0
+	_since(p, WAR, turn)
+}
+
+// A command: kind, a, b, treaty, a mood of four numbers, 1 for a deal that must be taken, from, to, how many things and treaties are in the deal, those.
+const K_ADD = 0
+const K_PROPOSE = 1
+const K_BREAK = 2
+const K_WAR = 3
+const K_MOOD = 4
+const COMMAND = 13
+
+// One turn. Gives 1, how many events, factions and pairs there are, the events (kind, a, b, treaty, number), the factions and the pairs; nothing if a command is
+// not sound.
+fn step(w: World, c: Rules, facts, commands: [long], turn: long) -> [long] {
+	let events: [long] = []
+	var at = 0
+	while at<len(commands) {
+		let kind = commands[at]
+		let a = commands[at+1]
+		let b = commands[at+2]
+		let what = commands[at+3]
+		let things = at+COMMAND
+		let treaties = things+ITEM*int(commands[at+11])
+		let end = treaties+int(commands[at+12])
+		let sound = a!=b&&_known(w, a)&&_known(w, b)
+		if kind==K_ADD {
+			if a<=0 { return [] }
+			if !_known(w, a) {
+				push(w.factions, a)
+				var i = len(w.factions)-1
+				while i>0&&w.factions[i-1]>a {
+					w.factions[i] = w.factions[i-1]
+					i -= 1
+				}
+				w.factions[i] = a
+			}
+		} else if kind==K_MOOD {
+			if !_mood(w, a, b, commands[at+4], commands[at+5], commands[at+6], commands[at+7]) { return [] }
+		} else if kind==K_BREAK {
+			if !sound { return [] }
+			let place = _place(w, a, b)
+			if what==PEACE&&place>=0&&turn<w.pairs[place].truce { _tell(events, REJECTED, a, b, what, 0) } else { _break(w, c, a, b, what, turn, events) }
+		} else if kind==K_WAR {
+			if !sound { return [] }
+			let p = _pair(w, a, b)
+			if _treaty(p, WAR)>=0||turn<p.truce { _tell(events, REJECTED, a, b, WAR, 0) } else {
+				_fight(w, c, a, b, turn, events)
+				_tell(events, DECLARED, a, b, WAR, 0)
+				_allies(w, c, a, b, turn, events)
+			}
+		} else if kind==K_PROPOSE {
+			let from = commands[at+9]
+			let to = commands[at+10]
+			if from==to||!_known(w, from)||!_known(w, to) { return [] }
+			var machine = true
+			for i in 0..len(facts)/FACT { if facts[FACT*i]==to { machine = facts[FACT*i+F_MACHINE]!=0 } }
+			let value = worth(w, c, facts, from, to, commands[things..treaties], commands[treaties..end], 10)
+			if commands[at+8]==0&&(!machine||value<0) { _tell(events, REJECTED, from, to, WAR, value) } else {
+				for i in treaties..end { _sign(w, c, from, to, commands[i], turn, events) }
+				_tell(events, ACCEPTED, from, to, WAR, value)
+			}
+		} else { return [] }
+		at = end
+	}
+	var size = 4+len(events)+len(w.factions)
+	for p in w.pairs {
+		_fade(p.moods, turn)
+		size += HEAD+len(p.moods)+len(p.treaties)
+	}
+	let out = array(size, long(0))
+	out[0] = 1
+	out[1] = len(events)/5
+	out[2] = len(w.factions)
+	out[3] = len(w.pairs)
+	at = _copy(out, _copy(out, 4, events), w.factions)
+	for p in w.pairs {
+		out[at] = p.a
+		out[at+1] = p.b
+		out[at+2] = p.truce
+		out[at+3] = len(p.moods)/MOOD
+		out[at+4] = len(p.treaties)/2
+		at = _copy(out, _copy(out, at+HEAD, p.moods), p.treaties)
+	}
+	return out
+}
+
+fn _copy(out: [long], at: int, from: [long]) -> int {
+	for i in 0..len(from) { out[at+i] = from[i] }
+	return at+len(from)
+}
+
+// Those who are allied with `b` go to war with `a`, unless a truce holds them.
+fn _allies(w: World, c: Rules, a, b, turn: long, events: [long]) {
+	for f in w.factions {
+		if f==a||f==b||!_has(w, b, f, ALLIANCE)||_has(w, a, f, WAR) { continue }
+		let at = _place(w, a, f)
+		if at>=0&&turn<w.pairs[at].truce {
+			_tell(events, REJECTED, f, a, WAR, 1)
+			continue
+		}
+		_fight(w, c, f, a, turn, events)
+		_tell(events, DECLARED, f, a, WAR, 1)
+	}
+}
+
+fn _fade(m: [long], turn: long) {
+	var stay = 0
+	for i in 0..len(m)/MOOD {
+		let a = MOOD*i
+		let fades = m[a+M_FADES]
+		if fades!=0 { m[a+M_VALUE] = m[a+M_VALUE]>0 ? max(0, m[a+M_VALUE]-fades) : min(0, m[a+M_VALUE]+fades) }
+		if m[a+M_ENDS]!=0&&m[a+M_ENDS]<=turn||fades!=0&&m[a+M_VALUE]==0 { continue }
+		if stay<a { for k in 0..MOOD { m[stay+k] = m[a+k] } }
+		stay += MOOD
+	}
+	while len(m)>stay { pop(m) }
+}
+
+const EXPAND = 0
+const DEVELOP = 1
+const ARM = 2
+const ATTACK = 3
+const DEAL = 4
+
+// What a faction should do: how it stands, whom it should attack or 0, and treaties to propose (to whom, which one).
+fn advise(w: World, c: Rules, facts: [long], own: long) -> [long] {
+	let out: [long] = [DEVELOP, 0]
+	var me = -1
+	for i in 0..len(facts)/FACT { if facts[FACT*i]==own { me = FACT*i } }
+	if me<0 { return out }
+	let soldiers = facts[me+F_SOLDIERS]
+	var enemies: long = 0
+	var strong: long = 0
+	var strongest: long = -1
+	var weak: long = 0
+	var weakest: long = 9223372036854775807
+	for i in 0..len(facts)/FACT {
+		let id = facts[FACT*i]
+		let theirs = facts[FACT*i+F_SOLDIERS]
+		if id==own { continue }
+		let at = _place(w, own, id)
+		if at>=0&&_war(w.pairs[at]) {
+			enemies += theirs
+			if theirs>strongest {
+				strongest = theirs
+				strong = id
+			}
+		} else if theirs<weakest&&_relation(w, c, own, id, at)<0 {
+			weakest = theirs
+			weak = id
+		}
+	}
+	if enemies>soldiers*3/2 {
+		out[0] = ARM
+		if strong!=0 {
+			push(out, strong)
+			push(out, PEACE)
+		}
+	} else if enemies>0 { out[0] = ATTACK } else if weak!=0&&soldiers>weakest*2 {
+		out[0] = ATTACK
+		out[1] = weak
+	} else if facts[me+F_LAND]<facts[me+F_WEALTH]/10 { out[0] = EXPAND }
+	let alliance = _rule(c, ALLIANCE)
+	let trade = _rule(c, TRADE)
+	for i in 0..len(facts)/FACT {
+		let id = facts[FACT*i]
+		if id==own { continue }
+		let at = _place(w, own, id)
+		if at>=0&&_war(w.pairs[at]) { continue }
+		let close = _relation(w, c, own, id, at)
+		if enemies>0&&alliance>=0&&close>=c.rules[alliance+1]&&(at<0||_treaty(w.pairs[at], ALLIANCE)<0) {
+			push(out, id)
+			push(out, ALLIANCE)
+		} else if trade>=0&&close>=c.rules[trade+1]&&(at<0||_treaty(w.pairs[at], TRADE)<0) {
+			push(out, id)
+			push(out, TRADE)
+			if out[0]==DEVELOP { out[0] = DEAL }
+		}
+	}
+	return out
+}

@@ -1,6 +1,7 @@
 // macOS: Cocoa window + CAMetalLayer + Metal backend. Objective-C++ with ARC.
 #include "../PlatformCommon.h"
 #include "../GraphicsSettings.h"
+#include "../KeyNames.h"
 #include "../../pulse/PlatformTiming.h"
 #include "../WindowPresence.h"
 #include "../../gfx/Gfx.h"
@@ -69,30 +70,6 @@ static uint8_t modsFrom(NSEventModifierFlags f) {
     if (f & NSEventModifierFlagOption) m |= kModAlt;
     if (f & NSEventModifierFlagCommand) m |= kModSuper;
     return m;
-}
-
-static Key mapKeyCode(unsigned short k) {
-    // Carbon virtual key codes (kVK_*)
-    static const struct { unsigned short code; Key key; } table[] = {
-        {0x00, Key::A}, {0x0B, Key::B}, {0x08, Key::C}, {0x02, Key::D}, {0x0E, Key::E}, {0x03, Key::F}, {0x05, Key::G},
-        {0x04, Key::H}, {0x22, Key::I}, {0x26, Key::J}, {0x28, Key::K}, {0x25, Key::L}, {0x2E, Key::M}, {0x2D, Key::N},
-        {0x1F, Key::O}, {0x23, Key::P}, {0x0C, Key::Q}, {0x0F, Key::R}, {0x01, Key::S}, {0x11, Key::T}, {0x20, Key::U},
-        {0x09, Key::V}, {0x0D, Key::W}, {0x07, Key::X}, {0x10, Key::Y}, {0x06, Key::Z},
-        {0x1D, Key::Num0}, {0x12, Key::Num1}, {0x13, Key::Num2}, {0x14, Key::Num3}, {0x15, Key::Num4},
-        {0x17, Key::Num5}, {0x16, Key::Num6}, {0x1A, Key::Num7}, {0x1C, Key::Num8}, {0x19, Key::Num9},
-        {0x35, Key::Escape}, {0x24, Key::Enter}, {0x30, Key::Tab}, {0x33, Key::Backspace}, {0x75, Key::Delete},
-        {0x31, Key::Space}, {0x7B, Key::Left}, {0x7C, Key::Right}, {0x7E, Key::Up}, {0x7D, Key::Down},
-        {0x73, Key::Home}, {0x77, Key::End}, {0x74, Key::PageUp}, {0x79, Key::PageDown},
-        {0x38, Key::LeftShift}, {0x3C, Key::RightShift}, {0x3B, Key::LeftCtrl}, {0x3E, Key::RightCtrl},
-        {0x3A, Key::LeftAlt}, {0x3D, Key::RightAlt}, {0x37, Key::LeftSuper}, {0x36, Key::RightSuper},
-        {0x7A, Key::F1}, {0x78, Key::F2}, {0x63, Key::F3}, {0x76, Key::F4}, {0x60, Key::F5}, {0x61, Key::F6},
-        {0x62, Key::F7}, {0x64, Key::F8}, {0x65, Key::F9}, {0x6D, Key::F10}, {0x67, Key::F11}, {0x6F, Key::F12},
-        {0x1B, Key::Minus}, {0x18, Key::Equal}, {0x21, Key::LeftBracket}, {0x1E, Key::RightBracket},
-        {0x29, Key::Semicolon}, {0x27, Key::Apostrophe}, {0x2B, Key::Comma}, {0x2F, Key::Period},
-        {0x2C, Key::Slash}, {0x2A, Key::Backslash}, {0x32, Key::GraveAccent},
-    };
-    for (auto& e : table) if (e.code == k) return e.key;
-    return Key::Unknown;
 }
 
 static void updateSizes(NSView* view) {
@@ -164,7 +141,7 @@ static void updateSizes(NSView* view) {
     platform::detail::dispatch(e);
 }
 - (void)keyDown:(NSEvent*)ev {
-    Event e; e.type = EventType::KeyDown; e.key = mapKeyCode(ev.keyCode); e.mods = modsFrom(ev.modifierFlags); e.repeat = ev.isARepeat;
+    Event e; e.type = EventType::KeyDown; e.key = keyFromCode(KeyCodes::MacOS, ev.keyCode); e.mods = modsFrom(ev.modifierFlags); e.repeat = ev.isARepeat;
     platform::detail::dispatch(e);
     if (ev.modifierFlags & NSEventModifierFlagCommand) return;
     NSString* chars = ev.characters;
@@ -175,11 +152,11 @@ static void updateSizes(NSView* view) {
     }
 }
 - (void)keyUp:(NSEvent*)ev {
-    Event e; e.type = EventType::KeyUp; e.key = mapKeyCode(ev.keyCode); e.mods = modsFrom(ev.modifierFlags);
+    Event e; e.type = EventType::KeyUp; e.key = keyFromCode(KeyCodes::MacOS, ev.keyCode); e.mods = modsFrom(ev.modifierFlags);
     platform::detail::dispatch(e);
 }
 - (void)flagsChanged:(NSEvent*)ev {
-    Key k = mapKeyCode(ev.keyCode);
+    Key k = keyFromCode(KeyCodes::MacOS, ev.keyCode);
     if (k == Key::Unknown) return;
     NSEventModifierFlags f = ev.modifierFlags;
     bool down = false;
@@ -294,12 +271,7 @@ static void updateSizes(NSView* view) {
             armed = true;
             std::string path = capture.path;
             g_device->captureNextFrame([path](int w, int h, std::vector<uint8_t> px) {
-                if (!path.empty() && w > 0 && !px.empty()) {
-                    std::vector<uint8_t> flipped(px.size()); // capture is top-down, writePPM wants bottom-up
-                    size_t row = size_t(w) * 4;
-                    for (int y = 0; y < h; ++y) std::memcpy(&flipped[size_t(h - 1 - y) * row], &px[size_t(y) * row], row);
-                    platform::detail::writePPM(path, w, h, flipped.data());
-                }
+                if (!px.empty()) platform::detail::writePPM(path, w, h, px.data(), false);
                 state().quit = true;
             });
         }

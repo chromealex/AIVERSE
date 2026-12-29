@@ -1,0 +1,260 @@
+// What a boss does next (engine/mechanics/BossEncounter.h): phases by health or time, a choice of attacks for each, rests between them,
+// rage and waves of helpers. It only decides: who owns the game starts the attack, moves the boss, places the helpers and gives the harm.
+use chances
+use combat
+use real
+
+// A phase.
+const P_ID = 0
+const P_BELOW = 1 // it starts at this health, thousandths
+const P_HARM = 2 // thousandths, like the next two
+const P_SPEED = 3
+const P_REST = 4
+const P_AFTER = 5 // or after so many ticks; 0: only by health
+const P_BETWEEN = 6 // ticks between any two attacks
+const P_PAUSE = 7 // ticks at its start
+const P_MODE = 8
+const P_FIRST = 9 // of its attacks
+const P_MANY = 10
+const P_FIRST_WAVE = 11
+const P_WAVES = 12
+const PHASE = 13
+
+const BY_RANGE = 0
+const SEQUENCE = 1
+const WEIGHTED = 2
+
+// An attack of a phase; two numbers more: from where to where, 0 for any distance.
+const A_ATTACK = 0
+const A_OTHER = 1 // every second time, 0 for none
+const A_WEIGHT = 2
+const A_KNOWN = 3 // 1 if both are among the attacks of the game
+const A_READY = 4 // the tick on which it can start again
+const A_USED = 5 // how many times
+const ATTACK = 6
+
+// A wave of helpers; two numbers more: the ring around the boss.
+const H_UNIT = 0
+const H_COUNT = 1
+const H_MOST = 2 // alive at once, 0 for any
+const H_EVERY = 3 // ticks, 0 for once
+const H_ALIVE = 4
+const WAVE = 5
+
+// Rage: after how many ticks, at what health, and what it does to harm, speed and rests.
+const R_AFTER = 0
+const R_BELOW = 1
+const R_HARM = 2
+const R_SPEED = 3
+const R_REST = 4
+
+// State. The ticks of the next waves follow.
+const S_PHASE = 0
+const S_STARTED = 1
+const S_SINCE = 2
+const S_READY = 3
+const S_LAST = 4
+const S_CURSOR = 5
+const S_ATTACK = 6
+const S_KEY = 7
+const S_BUSY = 8
+const S_RAGE = 9
+const S_LOST = 10
+const S_BEGUN = 11
+const S_NEXT = 12
+
+const LATEST = 4294967295
+
+struct Boss[T] {
+	id: long
+	phases, attacks: [long]
+	ranges: [T]
+	waves: [long]
+	rings: [T]
+	rage: [long]
+}
+
+fn _thousandths(v, most: long) -> bool = v>=0&&v<=most
+
+fn sound_phase[T: real.Real](b: Boss[T], at: int, first: bool) -> bool {
+	let p = b.phases
+	let shares = _thousandths(p[at+P_BELOW], 1000)&&_thousandths(p[at+P_HARM], 100000)&&_thousandths(p[at+P_SPEED], 100000)&&_thousandths(p[at+P_REST], 100000)
+	if p[at+P_ID]<=0||!shares||p[at+P_AFTER]>3600000||p[at+P_BETWEEN]>36000||p[at+P_PAUSE]>36000||p[at+P_MODE]>WEIGHTED { return false }
+	if p[at+P_MANY]>32||p[at+P_WAVES]>8||!first&&p[at+P_BELOW]>=1000&&p[at+P_AFTER]==0 { return false }
+	for i in int(p[at+P_FIRST])..int(p[at+P_FIRST]+p[at+P_MANY]) {
+		let a = ATTACK*i
+		let low = b.ranges[2*i]
+		let high = b.ranges[2*i+1]
+		let zero = real.whole(low, 0)
+		if b.attacks[a+A_KNOWN]==0||b.attacks[a+A_WEIGHT]>1000000||p[at+P_MODE]==WEIGHTED&&b.attacks[a+A_WEIGHT]==0 { return false }
+		if low<zero||high<zero||real.whole(low, combat.FAR)<high||zero<high&&high<low { return false }
+	}
+	for i in int(p[at+P_FIRST_WAVE])..int(p[at+P_FIRST_WAVE]+p[at+P_WAVES]) {
+		let h = WAVE*i
+		let low = b.rings[2*i]
+		let high = b.rings[2*i+1]
+		if b.waves[h+H_UNIT]<=0||b.waves[h+H_COUNT]==0||b.waves[h+H_COUNT]>256||b.waves[h+H_MOST]>4096||b.waves[h+H_EVERY]>3600000 { return false }
+		if low<real.whole(low, 0)||high<low||real.whole(low, combat.LARGEST)<high { return false }
+	}
+	return true
+}
+
+fn sound[T: real.Real](b: Boss[T]) -> bool {
+	let many = len(b.phases)/PHASE
+	if b.id<=0||many==0||many>16 { return false }
+	for i in 0..many {
+		if !sound_phase(b, PHASE*i, i==0) { return false }
+		for j in 0..i { if b.phases[PHASE*j+P_ID]==b.phases[PHASE*i+P_ID] { return false } }
+	}
+	let r = b.rage
+	return r[R_AFTER]<=3600000&&_thousandths(r[R_BELOW], 1000)&&_thousandths(r[R_HARM], 100000)&&_thousandths(r[R_SPEED], 100000)&&_thousandths(r[R_REST], 100000)
+}
+
+fn _after(tick, ticks: long) -> long = min(tick+ticks, LATEST)
+fn _scaled(ticks, share: long) -> long = min(ticks*share/1000, 36000)
+
+fn share(harm, thousandths: long) -> long = harm*thousandths/1000
+
+const ENGAGED = 0
+const PHASE_ENTERED = 1
+const ENRAGED = 2
+const ATTACKS = 3
+const HELPERS = 4
+const LOST = 5
+
+fn _tell(out: [long], kind: int, value, unit, count: long) {
+	push(out, kind)
+	push(out, value)
+	push(out, unit)
+	push(out, count)
+}
+
+fn _enter(phases, s, out: [long], phase: int, tick: long) {
+	let p = PHASE*phase
+	s[S_PHASE] = phase
+	s[S_SINCE] = tick
+	s[S_CURSOR] = 0
+	for i in 0..int(phases[p+P_WAVES]) { s[S_NEXT+i] = tick }
+	if phase>0 { s[S_READY] = max(s[S_READY], _after(tick, phases[p+P_PAUSE])) }
+	_tell(out, PHASE_ENTERED, phases[p+P_ID], 0, 0)
+}
+
+// One tick of a sound boss. `rest`: the ticks between two of the attack that runs; `far`: how far its target is, below 0 for none; `busy`:
+// an attack or a stumble still runs. Gives the attack or 0, harm, speed and rests in thousandths, 1 if the phase has just begun, the key
+// and the tick from which on that attack is ready again (key 0 for none), then the events: kind, value, unit, count. Nothing if something
+// is not sound, and then nothing changes. The caller counts the uses of the attack.
+fn step[T: real.Real](b: Boss[T], s: [long], tick, health, most: long, far: T, there, busy: bool, rest: long, chance: [long]) -> [long] {
+	let phases = b.phases
+	if !sound(b)||most<=0||health>most||most>1000000000000||s[S_BEGUN]!=0&&tick<=s[S_LAST]||s[S_PHASE]>=len(phases)/PHASE { return [] }
+	if there&&(far<real.whole(far, 0)||real.whole(far, combat.FAR)<far) { return [] }
+	let out: [long] = [0, 1000, 1000, 1000, 0, 0, 0]
+	let now = max(health, 0)
+	if s[S_LOST]!=0 {
+		s[S_LAST] = tick
+		return out
+	}
+	if s[S_BEGUN]==0 {
+		s[S_BEGUN] = 1
+		s[S_STARTED] = tick
+		s[S_READY] = tick
+		_tell(out, ENGAGED, b.id, 0, 0)
+		_enter(phases, s, out, 0, tick)
+	}
+	s[S_LAST] = tick
+	if now==0 {
+		s[S_LOST] = 1
+		s[S_ATTACK] = 0
+		s[S_KEY] = 0
+		_tell(out, LOST, b.id, 0, 0)
+		return out
+	}
+	let age = tick-s[S_STARTED]&LATEST
+	while s[S_PHASE]+1<len(phases)/PHASE {
+		let next = int(s[S_PHASE])+1
+		let p = PHASE*next
+		let below = phases[p+P_BELOW]<1000&&now*1000<=phases[p+P_BELOW]*most
+		if !below&&!(phases[p+P_AFTER]>0&&age>=phases[p+P_AFTER]) { break }
+		_enter(phases, s, out, next, tick)
+	}
+	let r = b.rage
+	if s[S_RAGE]==0&&(r[R_AFTER]>0&&age>=r[R_AFTER]||r[R_BELOW]>0&&now*1000<=r[R_BELOW]*most) {
+		s[S_RAGE] = 1
+		_tell(out, ENRAGED, b.id, 0, 0)
+	}
+	let p = PHASE*int(s[S_PHASE])
+	for k in 0..3 { out[1+k] = s[S_RAGE]!=0 ? phases[p+P_HARM+k]*r[R_HARM+k]/1000 : phases[p+P_HARM+k] }
+	let key = s[S_KEY]
+	if s[S_BUSY]!=0&&!busy { // the rests begin when the attack is over
+		if s[S_ATTACK]!=0 {
+			out[5] = key
+			out[6] = _after(tick, _scaled(rest, out[3]))
+		}
+		s[S_READY] = max(s[S_READY], _after(tick, _scaled(phases[p+P_BETWEEN], out[3])))
+		s[S_ATTACK] = 0
+		s[S_KEY] = 0
+	}
+	s[S_BUSY] = busy ? 1 : 0
+	for i in 0..int(phases[p+P_WAVES]) {
+		let h = WAVE*(int(phases[p+P_FIRST_WAVE])+i)
+		if tick<s[S_NEXT+i] { continue }
+		let limit = b.waves[h+H_MOST]
+		let alive = b.waves[h+H_ALIVE]
+		let count = limit==0 ? b.waves[h+H_COUNT] : alive>=limit ? 0 : min(b.waves[h+H_COUNT], limit-alive)
+		if count>0 { _tell(out, HELPERS, i, b.waves[h+H_UNIT], count) }
+		s[S_NEXT+i] = b.waves[h+H_EVERY]!=0 ? _after(tick, b.waves[h+H_EVERY]) : LATEST
+	}
+	if s[S_PHASE]>0&&tick<s[S_SINCE]+phases[p+P_PAUSE] { out[4] = 1 }
+	if busy||s[S_ATTACK]!=0||tick<s[S_READY]||!there||phases[p+P_MANY]==0 { return out }
+	let first = int(phases[p+P_FIRST])
+	let chosen = _choose(b, first, int(phases[p+P_MANY]), int(phases[p+P_MODE]), s, tick, far, out[5], out[6], chance)
+	if chosen<0 { return out }
+	let a = ATTACK*chosen
+	var attack = b.attacks[a+A_ATTACK]
+	s[S_KEY] = attack // an attack and its other one share their rest
+	if b.attacks[a+A_OTHER]!=0&&b.attacks[a+A_USED]%2==1 { attack = b.attacks[a+A_OTHER] }
+	s[S_ATTACK] = attack
+	s[S_BUSY] = 1
+	out[0] = attack
+	_tell(out, ATTACKS, attack, 0, 0)
+	return out
+}
+
+// Whether an attack of the pattern can start: `key` is only just ready from `later` on.
+fn _ready[T: real.Real](b: Boss[T], i: int, tick: long, far: T, key, later: long) -> bool {
+	let low = b.ranges[2*i]
+	let high = b.ranges[2*i+1]
+	if far<low||!(high==real.whole(high, 0))&&high<far { return false }
+	let a = ATTACK*i
+	return tick>=(key!=0&&key==b.attacks[a+A_ATTACK] ? later : b.attacks[a+A_READY])
+}
+
+fn _choose[T: real.Real](b: Boss[T], first, many, mode: int, s: [long], tick: long, far: T, key, later: long, chance: [long]) -> int {
+	if mode==BY_RANGE {
+		for i in first..first+many { if _ready(b, i, tick, far, key, later) { return i } }
+		return -1
+	}
+	if mode==SEQUENCE {
+		let i = first+int(s[S_CURSOR]%many)
+		if !_ready(b, i, tick, far, key, later) { return -1 }
+		s[S_CURSOR] = (s[S_CURSOR]+1&LATEST)%many
+		return i
+	}
+	var all: long = 0
+	var able = 0
+	var last = -1
+	for i in first..first+many {
+		if !_ready(b, i, tick, far, key, later) { continue }
+		all += b.attacks[ATTACK*i+A_WEIGHT]
+		able += 1
+		last = i
+	}
+	if able<2 { return last }
+	var roll = chances.below(chance, all)
+	for i in first..first+many {
+		if !_ready(b, i, tick, far, key, later) { continue }
+		let weight = b.attacks[ATTACK*i+A_WEIGHT]
+		if roll<weight { return i }
+		roll -= weight
+	}
+	return -1
+}

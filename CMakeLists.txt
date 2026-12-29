@@ -495,6 +495,9 @@ add_library(nemi_engine STATIC
     engine/data/Json.cpp
     engine/data/JsonCompose.cpp
     engine/platform/HapticsData.cpp
+    engine/platform/HostRules.cpp
+    engine/platform/KeyNames.cpp
+    engine/platform/XrSimulator.cpp
     engine/platform/input/InputFlow.cpp
     engine/platform/input/InputFile.cpp
     engine/platform/input/InputDevices.cpp
@@ -1580,10 +1583,10 @@ endif()
 # REEL video (docs/video.md): MP4/MOV container, codec registry with the built-in Motion-JPEG/PCM backend, CPU
 # frame reader. No engine dependencies but the Fledge part; platform codec backends join in later stages.
 add_library(nemi_video STATIC engine/video/Mp4.cpp engine/video/VideoCodec.cpp engine/video/VideoFrameReader.cpp
-    engine/video/VideoPlayer.cpp engine/video/CameraCapture.cpp engine/video/ClipRecorder.cpp)
+    engine/video/VideoPlayer.cpp engine/video/VideoClock.cpp engine/video/VideoColor.cpp engine/video/CameraCapture.cpp engine/video/ClipRecorder.cpp)
 target_include_directories(nemi_video PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(nemi_video PUBLIC cxx_std_20)
-target_link_libraries(nemi_video PUBLIC nemi_fledge)   # movies and codec records (engine/fledge)
+target_link_libraries(nemi_video PUBLIC nemi_fledge)   # movies, codec records, colours, clock, clips (engine/fledge)
 if(NOT EMSCRIPTEN)   # web: the player decodes on the caller's thread (Options::threaded = false), no -pthread
     find_package(Threads REQUIRED)
     target_link_libraries(nemi_video PUBLIC Threads::Threads)
@@ -1620,7 +1623,7 @@ elseif(EMSCRIPTEN)
     target_sources(nemi_video PRIVATE engine/video/web/CameraWeb.cpp)
 endif()
 # REEL presentation system over ECS: player + texture + sound voice per entity (stage V2).
-add_library(nemi_video_runtime STATIC engine/video/VideoSystem.cpp)
+add_library(nemi_video_runtime STATIC engine/video/VideoAudio.cpp engine/video/VideoSystem.cpp)
 target_link_libraries(nemi_video_runtime PUBLIC nemi_video nemi_audio)
 
 # Particles: CPU simulation + RHI rendering (presentation only), and the RTS event bridge.
@@ -2552,6 +2555,9 @@ set(NEMI_RENDERER3D_PASSES
     engine/render/Renderer3DTransparent.cpp
     engine/render/Renderer3DOverlays.cpp
 )
+if(NEMI_PLATFORM STREQUAL "linux")
+    target_sources(nemi_engine PRIVATE engine/platform/linux/GpuOffload.cpp)   # laptops with two GPUs
+endif()
 
 set(NEMI_RENDERER3D_MODEL_PASSES
     engine/render/Renderer3DModels.cpp
@@ -2926,7 +2932,7 @@ add_library(nemi_plugins STATIC
     engine/services/Telemetry.cpp engine/platform/DeviceVitals.cpp engine/platform/CrashCapture.cpp)
 set_property(SOURCE engine/services/Telemetry.cpp APPEND PROPERTY COMPILE_DEFINITIONS "NEMI_ENGINE_VERSION=\"${PROJECT_VERSION}\"")
 target_include_directories(nemi_plugins PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(nemi_plugins PUBLIC nemi_lua ${CMAKE_DL_LIBS})   # ServicesLua (analytics.* / privacy.* for the UI Lua); dladdr (CrashCapture)
+target_link_libraries(nemi_plugins PUBLIC nemi_lua nemi_engine nemi_fledge ${CMAKE_DL_LIBS})   # ServicesLua (analytics.* / privacy.* for the UI Lua); dladdr (CrashCapture)
 if(APPLE)
     target_link_libraries(nemi_plugins PUBLIC objc)   # DeviceVitals: NSProcessInfo.thermalState through the ObjC runtime
 endif()
@@ -3579,11 +3585,12 @@ if(NEMI_BUILD_TESTS AND NEMI_DESKTOP)
     target_link_libraries(nemi_pulse_source_test PRIVATE nemi_lua nemi_engine)
     set_tests_properties(pulse_source PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     target_sources(nemi_pulse_route_test PRIVATE engine/platform/PluginJson.cpp)
+    target_link_libraries(nemi_pulse_route_test PRIVATE nemi_fledge)
     option(NEMI_PULSE_GPU_TESTS "Run opt-in PULSE offscreen device timing tests" OFF)
     if(NEMI_PULSE_GPU_TESTS AND NEMI_PLATFORM MATCHES "^(linux|macos)$")
         add_executable(nemi_pulse_gl_device tests/pulse/gl_device.cpp
             engine/gfx/gl/GfxGL.cpp engine/platform/PluginJson.cpp)
-        target_link_libraries(nemi_pulse_gl_device PRIVATE NEMI::Pulse)
+        target_link_libraries(nemi_pulse_gl_device PRIVATE NEMI::Pulse nemi_fledge)
         add_test(NAME pulse_gl_device COMMAND nemi_pulse_gl_device)
         set_tests_properties(pulse_gl_device PROPERTIES LABELS GPU TIMEOUT 60)
         if(APPLE)
@@ -3593,7 +3600,7 @@ if(NEMI_BUILD_TESTS AND NEMI_DESKTOP)
             set_tests_properties(pulse_gl_device PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless;NEMI_GLES_GPU_TIMING=1")
             if(TARGET nemi_gfx_vulkan)
                 add_executable(nemi_pulse_vulkan_device tests/pulse/vulkan_device.cpp engine/platform/PluginJson.cpp)
-                target_link_libraries(nemi_pulse_vulkan_device PRIVATE NEMI::Pulse nemi_gfx_vulkan)
+                target_link_libraries(nemi_pulse_vulkan_device PRIVATE NEMI::Pulse nemi_gfx_vulkan nemi_fledge)
                 add_test(NAME pulse_vulkan_device COMMAND nemi_pulse_vulkan_device)
                 set_tests_properties(pulse_vulkan_device PROPERTIES LABELS GPU TIMEOUT 60)
             endif()
@@ -7367,13 +7374,15 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_include_directories(nemi_glsl_text_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_glsl_text_test PRIVATE cxx_std_20)
     add_test(NAME webgpu_glsl_text COMMAND nemi_glsl_text_test)
-    add_executable(nemi_web_graphics_settings_test tests/webgpu/web_graphics_settings.cpp engine/data/Json.cpp engine/core/Fixed.cpp)
+    add_executable(nemi_web_graphics_settings_test tests/webgpu/web_graphics_settings.cpp)
+    target_link_libraries(nemi_web_graphics_settings_test PRIVATE nemi_engine)
     target_include_directories(nemi_web_graphics_settings_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_web_graphics_settings_test PRIVATE cxx_std_20)
     add_test(NAME webgpu_web_graphics_settings COMMAND nemi_web_graphics_settings_test)
 endif()
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)   # which GPU a two-GPU machine uses (docs/gpu-choice.md)
-    add_executable(nemi_gpu_preference_test tests/render/gpu_preference.cpp engine/data/Json.cpp engine/core/Fixed.cpp)
+    add_executable(nemi_gpu_preference_test tests/render/gpu_preference.cpp)
+    target_link_libraries(nemi_gpu_preference_test PRIVATE nemi_engine)
     target_include_directories(nemi_gpu_preference_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_gpu_preference_test PRIVATE cxx_std_20)
     add_test(NAME gpu_preference COMMAND nemi_gpu_preference_test)
@@ -8183,6 +8192,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME android_gpu_exit COMMAND nemi_android_gpu_exit)
     add_executable(nemi_android_input_watchdog tests/android_input_watchdog.cpp)
     target_include_directories(nemi_android_input_watchdog PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_android_input_watchdog PRIVATE nemi_engine)
     add_test(NAME android_input_watchdog COMMAND nemi_android_input_watchdog)
     add_executable(nemi_gl_program_build_pool tests/gl_program_build_pool.cpp)
     target_include_directories(nemi_gl_program_build_pool PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

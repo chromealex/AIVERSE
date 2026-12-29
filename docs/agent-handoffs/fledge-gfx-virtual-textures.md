@@ -24,3 +24,8 @@ empty pass on another target (https://github.com/chromealex/fledge/pull/81), the
 
 Next: OpenGL ES and WebGL (written, wait for Fledge 81 and 84 in the pin), WebGPU (waits for 88), Metal, Direct3D, the CPU backend,
 `engine/compute`.
+
+## After it
+
+- `engine/gfx/fledge/Commands.h`: the list of sets and draws, shared by the devices. `setTexture` alone 11 -> 3 ns as in C++, `setUniforms`
+  alone 18 -> 8 ns (C++ 25). `fledge_gfx_vulkan` passes.

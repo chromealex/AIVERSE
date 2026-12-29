@@ -7,6 +7,7 @@
 #include "InputWatchdog.h"
 #include "../Plugins.h"
 #include "../GraphicsSettings.h"
+#include "../KeyNames.h"
 #include "../SystemSpeech.h"
 #include "../../gfx/Gfx.h"
 #include "../../gfx/GpuTier.h"
@@ -318,48 +319,7 @@ void onCmd(android_app* app, int32_t cmd) {
     }
 }
 
-Key mapKeycode(int32_t k) {
-    if (k >= AKEYCODE_A && k <= AKEYCODE_Z) return Key(int(Key::A) + (k - AKEYCODE_A));
-    if (k >= AKEYCODE_0 && k <= AKEYCODE_9) return Key(int(Key::Num0) + (k - AKEYCODE_0));
-    if (k >= AKEYCODE_F1 && k <= AKEYCODE_F12) return Key(int(Key::F1) + (k - AKEYCODE_F1));
-    switch (k) {
-    case AKEYCODE_BACK: case AKEYCODE_ESCAPE: return Key::Escape; // Back = Escape: pause / close a menu
-    case AKEYCODE_ENTER: case AKEYCODE_NUMPAD_ENTER: return Key::Enter;
-    case AKEYCODE_DEL: return Key::Backspace;
-    case AKEYCODE_FORWARD_DEL: return Key::Delete;
-    case AKEYCODE_TAB: return Key::Tab;
-    case AKEYCODE_SPACE: return Key::Space;
-    case AKEYCODE_INSERT: return Key::Insert;
-    case AKEYCODE_DPAD_LEFT: return Key::Left;
-    case AKEYCODE_DPAD_RIGHT: return Key::Right;
-    case AKEYCODE_DPAD_UP: return Key::Up;
-    case AKEYCODE_DPAD_DOWN: return Key::Down;
-    case AKEYCODE_MOVE_HOME: return Key::Home;
-    case AKEYCODE_MOVE_END: return Key::End;
-    case AKEYCODE_PAGE_UP: return Key::PageUp;
-    case AKEYCODE_PAGE_DOWN: return Key::PageDown;
-    case AKEYCODE_SHIFT_LEFT: return Key::LeftShift;
-    case AKEYCODE_SHIFT_RIGHT: return Key::RightShift;
-    case AKEYCODE_CTRL_LEFT: return Key::LeftCtrl;
-    case AKEYCODE_CTRL_RIGHT: return Key::RightCtrl;
-    case AKEYCODE_ALT_LEFT: return Key::LeftAlt;
-    case AKEYCODE_ALT_RIGHT: return Key::RightAlt;
-    case AKEYCODE_META_LEFT: return Key::LeftSuper;
-    case AKEYCODE_META_RIGHT: return Key::RightSuper;
-    case AKEYCODE_MINUS: return Key::Minus;
-    case AKEYCODE_EQUALS: return Key::Equal;
-    case AKEYCODE_LEFT_BRACKET: return Key::LeftBracket;
-    case AKEYCODE_RIGHT_BRACKET: return Key::RightBracket;
-    case AKEYCODE_SEMICOLON: return Key::Semicolon;
-    case AKEYCODE_APOSTROPHE: return Key::Apostrophe;
-    case AKEYCODE_COMMA: return Key::Comma;
-    case AKEYCODE_PERIOD: return Key::Period;
-    case AKEYCODE_SLASH: return Key::Slash;
-    case AKEYCODE_BACKSLASH: return Key::Backslash;
-    case AKEYCODE_GRAVE: return Key::GraveAccent;
-    default: return Key::Unknown;
-    }
-}
+Key mapKeycode(int32_t k) { return keyFromCode(KeyCodes::Android, static_cast<unsigned long>(k)); }   // Back is Escape: pause / close a menu
 
 uint8_t modsOf(int32_t meta) {
     return uint8_t(((meta & AMETA_SHIFT_ON) ? kModShift : 0) | ((meta & AMETA_CTRL_ON) ? kModCtrl : 0) |
