@@ -425,3 +425,8 @@ delegation expiry and the second election after a leader leaves.
 Register SocietyEcs.h v1 components in the match and route verified depot
 topics through society.advance. Check one-hop disclosure, failed updates,
 duplicate steps, stale entity references and persistence.
+
+### Experience of route followers and gatherers
+
+Share the existing episodic memory and personality schemas between the two
+projects. Check that the same receipt cannot affect memory or mood twice.

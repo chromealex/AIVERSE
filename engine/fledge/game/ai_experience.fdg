@@ -1,0 +1,80 @@
+// BehaviorLivingWorldEcs.h. Both resources are updated together after
+// the game confirms the event. GPU-TWIN and SIMD exempt for ordered IO.
+use archive as ar
+use ecs
+use ecs_world as world
+use game/persistent_ecs as registry
+use memories
+use temper
+use world_saves
+
+struct Memory { head: [u64], limits: [u32], episodes: [memories.MindEpisode] }
+struct Person { big: [u64], small: [u16] }
+struct Profile { limits: [u32], traits: [u16] }
+
+fn profile() -> Profile = Profile { limits: [32,1000,1], traits: [500,500,500,500,500,500,1] }
+fn person(p: Profile) -> Person {
+	let small: [u16] = array(24,0)
+	for i in 0..7 { small[i] = p.traits[i] }
+	return Person { big: array(5,0),small }
+}
+fn memory(p: Profile) -> Memory = Memory { head: array(5,0),limits:p.limits,episodes:[] }
+fn route(id, action, now: u64) -> memories.MindEpisode = memories.MindEpisode {
+	id, subject:action, source:0, happened:now, learned:now, topic:1, importance:100, confidence:1000, origin:0
+}
+
+fn _episode_part(a: ar.Archive, e: memories.MindEpisode) -> memories.MindEpisode {
+	let id = ar.unsigned(a,e.id)
+	let subject = ar.unsigned(a,e.subject)
+	let source = ar.unsigned(a,e.source)
+	let happened = ar.unsigned(a,e.happened)
+	let learned = ar.unsigned(a,e.learned)
+	let topic = ar.wide(a,e.topic,4)
+	let importance = ar.wide(a,e.importance,2)
+	let confidence = ar.wide(a,e.confidence,2)
+	return memories.MindEpisode { id,subject,source,happened,learned,topic,importance,confidence,origin:ar.wide(a,e.origin,1) }
+}
+fn _memory_part(a: ar.Archive, old: Memory) -> Memory {
+	let m = a.writing ? old : memory(profile())
+	for i in 0..3 { m.limits[i] = ar.wide(a,m.limits[i],i==2 ? 2 : 4) }
+	for i in 2..5 { m.head[i] = ar.unsigned(a,m.head[i]) }
+	let count = ar.wide(a,len(m.episodes),4)
+	if count>64||count>m.limits[0] {
+		a.ok = false
+		return m
+	}
+	for i in 0..int(count) {
+		if a.writing { _episode_part(a,m.episodes[i]) } else { push(m.episodes,_episode_part(a,route(0,0,0))) }
+	}
+	if !memories.sound(m.head,m.limits,m.episodes,len(m.episodes)) { a.ok = false }
+	return m
+}
+fn _person_part(a: ar.Archive, old: Person) -> Person {
+	let p = a.writing ? old : person(profile())
+	for i in 0..7 { p.small[i] = ar.wide(a,p.small[i],2) }
+	for i in 2..5 { p.big[i] = ar.unsigned(a,p.big[i]) }
+	for i in 20..24 { p.small[i] = ar.wide(a,p.small[i],2) }
+	if !temper.sound(p.small,p.big) { a.ok = false }
+	return p
+}
+fn record(memory: world.Pool[Memory], people: world.Pool[Person], e: ecs.Entity, event: memories.MindEpisode, impulse: [i16]) {
+	let now = event.learned
+	let i = world.row(memory,e)
+	let j = world.row(people,e)
+	if i<0||j<0 { return }
+	let old = memory.data[i]
+	let m = Memory { head:old.head[..],limits:old.limits,episodes:old.episodes[..] }
+	let prev = people.data[j]
+	let p = Person { big:prev.big[..],small:prev.small[..] }
+	push(m.episodes,event)
+	let kept = memories.remember(m.head,m.limits,m.episodes,len(m.episodes)-1,m.head[2],event,now)
+	if kept<0||!temper.feel(p.small,p.big,p.big[2],event.id,impulse,1000,now) { return }
+	while len(m.episodes)>kept%128 { pop(m.episodes) }
+	world.put(memory,e,m)
+	world.put(people,e,p)
+}
+
+fn register(parts: registry.Registry, w: world.World, memory: world.Pool[Memory], people: world.Pool[Person]) {
+	registry.part(parts,world_saves.Part { name:"ai.episodic_memory",version:1,go:a=>world_saves.pool(a,w,memory,memory(profile()),(e,x)=>_memory_part(a,x)) },registry.COMPONENT)
+	registry.part(parts,world_saves.Part { name:"ai.personality",version:1,go:a=>world_saves.pool(a,w,people,person(profile()),(e,x)=>_person_part(a,x)) },registry.COMPONENT)
+}
