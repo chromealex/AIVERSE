@@ -3,8 +3,9 @@
 // CHRONOS records admitted semantic commands. Replaying a proposal still requires
 // the host's normal ownership, action, resource and world checks on that tick.
 #include "engine/mechanics/PolicyCommon.h"
+#include "engine/mechanics/fledge/Doubles.h"
 #include "engine/sim/Command.h"
-#include <algorithm>
+#include <cstddef>
 #include <optional>
 
 namespace nemi::lib::mechanics {
@@ -35,37 +36,30 @@ struct ChronosClip {
 inline constexpr uint32_t kChronosMaxRate = 120;
 inline constexpr uint32_t kChronosSeconds = 30;
 
-inline bool valid(const ChronosFrame& f) {
-    if (!f.type) return f == ChronosFrame{};
-    return f.type != kSetSeatController && f.type != kLiveEditCommand &&
-           !(f.flags & ~(kCmdQueue | kCmdAtPoint)) && (f.target.valid() || f.target == kNullEntity) &&
-           policyBounded(f.point);
+// The rules are in engine/fledge/chronos.fdg, which reads the frames where they lie.
+static_assert(sizeof(ChronosFrame) == 48 && offsetof(ChronosFrame, flags) == 2 && offsetof(ChronosFrame, target) == 4 &&
+              offsetof(ChronosFrame, point) == 16 && offsetof(ChronosFrame, param) == 40);
+namespace chronos {
+inline fledge::ClipWords words(const ChronosClip& c) {
+    return {int64_t(c.source.packed()), c.player, c.tickRate, c.firstTick, c.oldest, int64_t(c.frames.size()),
+            int64_t(c.actor.packed()), c.startTick, c.cursor};
 }
+} // namespace chronos
 
-inline bool chronosShape(const ChronosClip& c) {
-    if (!c.source.valid() || !c.player || !c.tickRate || c.tickRate > kChronosMaxRate) return false;
-    const auto size = c.frames.size();
-    const auto capacity = c.tickRate * kChronosSeconds;
-    if (size > capacity || c.oldest >= capacity || (size < capacity && c.oldest != 0) ||
-        uint64_t(c.firstTick) + size > uint64_t(UINT32_MAX) + 1) return false;
-    if (!c.actor.valid()) return c.actor == kNullEntity && !c.cursor && !c.startTick;
-    return size && c.actor != c.source && c.cursor <= size &&
-           c.startTick >= uint64_t(c.firstTick) + size &&
-           uint64_t(c.startTick) + size <= uint64_t(UINT32_MAX) + 1;
-}
+inline bool valid(const ChronosFrame& f) { return fledge::soundFrames<Real>({&f, 1}); }
+inline bool chronosShape(const ChronosClip& c) { return fledge::clipShaped(chronos::words(c)); }
 
 // GPU-TWIN: exempt — single command dispatch and bounded archive validation.
 // SIMD: exempt — scalar control and save I/O, no bulk simulation kernel.
 inline bool valid(const ChronosClip& c) {
-    return chronosShape(c) && std::all_of(c.frames.begin(), c.frames.end(),
-        [](const ChronosFrame& f) { return valid(f); });
+    return chronosShape(c) && fledge::soundFrames<Real>({c.frames.data(), c.frames.size()});
 }
 
 // Pass nullptr for idle. Only already authorized single-actor commands without
 // opaque scripts are supported. Refusal leaves the clip untouched.
 [[nodiscard]] inline bool recordChronos(ChronosClip& c, const World& world, uint32_t tick, const Command* cmd) {
-    if (!chronosShape(c) || c.actor.valid() || !world.alive(c.source) ||
-        uint64_t(c.firstTick) + c.frames.size() != tick) return false;
+    auto w = chronos::words(c);
+    if (!world.alive(c.source) || !fledge::clipRecords(w, tick)) return false;
     ChronosFrame frame;
     if (cmd) {
         if (cmd->tick != tick || cmd->player != c.player || cmd->units.size() != 1 ||
@@ -74,23 +68,19 @@ inline bool valid(const ChronosClip& c) {
         frame = {cmd->type, cmd->flags, cmd->target, cmd->point, cmd->param};
         if (!valid(frame)) return false;
     }
-    const auto capacity = c.tickRate * kChronosSeconds;
-    if (c.frames.empty()) c.frames.reserve(capacity);
-    if (c.frames.size() < capacity) {
-        c.frames.push_back(frame);
-    } else {
-        c.frames[c.oldest] = frame;
-        c.oldest = (c.oldest + 1) % capacity;
-        ++c.firstTick;
-    }
+    const auto place = size_t(fledge::clipPlace(w));
+    if (c.frames.empty()) c.frames.reserve(c.tickRate * kChronosSeconds);
+    if (place < c.frames.size()) c.frames[place] = frame;
+    else c.frames.push_back(frame);
+    c.firstTick = uint32_t(w[3]);
+    c.oldest = uint32_t(w[4]);
     return true;
 }
 
 [[nodiscard]] inline bool startChronos(ChronosClip& c, const World& world, Entity actor, uint32_t tick) {
-    if (!valid(c) || c.frames.empty() || c.actor.valid() || actor == c.source ||
-        !world.alive(actor) || !world.alive(c.source) ||
-        tick < uint64_t(c.firstTick) + c.frames.size() ||
-        uint64_t(tick) + c.frames.size() > uint64_t(UINT32_MAX) + 1) return false;
+    auto w = chronos::words(c);
+    if (!world.alive(actor) || !world.alive(c.source) || !valid(c) ||
+        !fledge::clipStarts(w, actor.packed(), tick)) return false;
     c.actor = actor;
     c.startTick = tick;
     return true;
@@ -103,14 +93,14 @@ struct ChronosResult {
 };
 
 [[nodiscard]] inline ChronosResult stepChronos(ChronosClip& c, const World& world, uint32_t tick) {
-    if (!chronosShape(c) || !world.alive(c.actor) || c.cursor >= c.frames.size() ||
-        uint64_t(c.startTick) + c.cursor != tick) return {};
-    const auto& f = c.frames[(c.oldest + c.cursor) % c.frames.size()];
-    if (!valid(f)) return {};
+    const auto w = chronos::words(c);
+    const auto next = world.alive(c.actor) ? fledge::clipNext(w, tick) : -1;
+    if (next < 0 || !valid(c.frames[size_t(next)])) return {};
+    const auto& f = c.frames[size_t(next)];
     ++c.cursor;
     if (!f.type) return {ChronosStep::Idle, {}};
     // A vanished target consumes its slot without delaying later actions.
-    const auto target = f.target == c.source ? c.actor : f.target;
+    const auto target = Entity::fromPacked(fledge::clipAims(w, f.target.packed()));
     if (target.valid() && !world.alive(target)) return {ChronosStep::StaleTarget, {}};
     Command command;
     command.tick = tick;
