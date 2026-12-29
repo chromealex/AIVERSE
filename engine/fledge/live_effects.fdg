@@ -226,7 +226,7 @@ fn _stack(found: [str]) -> [StackStep]? {
 	let out: [StackStep] = []
 	for i in 0..len(found)/2 {
 		let kind = post.named(found[2*i])
-		if kind<0||any(out, s => s.kind==kind) { return none }
+		if kind<0 { return none }
 		let v = found[2*i+1]
 		let does = v=="null" ? REMOVE : v=="true" ? ENABLE : v=="false" ? DISABLE : SET
 		var effect = post_settings.usual(kind)
@@ -235,7 +235,9 @@ fn _stack(found: [str]) -> [StackStep]? {
 			if let s = post_settings.read(tree.read(v)??tree.nothing(), "") { effect = s } else { return none }
 			if effect.kind!=kind||any(effect.issues, x => starts_with(x, post_settings.WRONG)) { return none }
 		}
-		push(out, StackStep { kind, does, effect })
+		let step = StackStep { kind, does, effect }
+		let old = find(map(out, s => s.kind), kind)
+		if old<0 { push(out, step) } else { out[old] = step } // the last word about an effect counts
 	}
 	sort_by(out, s => s.kind)
 	return out
