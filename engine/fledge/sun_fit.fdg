@@ -1,0 +1,149 @@
+// The maps of the sun's shadow: the near one around the ground that the camera shows and the far one ahead of the eye
+// (engine/render/Renderer3DShadows.cpp). Both move by whole texels, so that the edges of the shadows stand still.
+
+value struct SunMap {
+	matrix: mat4 // from the world to the map
+	texel, size, depth: f32 // metres
+}
+
+// What the camera shows of the ground at one corner of the picture.
+value struct SunCorner {
+	ground: vec3
+	ray: vec3
+	good: bool // the ray meets the ground
+}
+
+value struct SunNear {
+	target, sun: vec3
+	low, high: vec3 // the box to show instead of the ground
+	distance, aside, towards, away: f32
+	size: int // of the map, pixels
+	boxed, zero_to_one: bool
+}
+
+value struct SunFar {
+	eye, target, sun: vec3
+	radius: f32
+	size: int
+	zero_to_one: bool
+}
+
+// The highest thing on the ground, metres.
+let TALL = 5.0
+
+fn _dot(a, b: vec3) -> f32 = a.x*b.x+a.y*b.y+a.z*b.z
+
+fn _length(v: vec3) -> f32 = sqrt(_dot(v, v))
+
+fn _unit(v: vec3) -> vec3 {
+	let l = _length(v)
+	return l>f32(1e-8) ? v*(f32(1.0)/l) : vec3(0.0, 1.0, 0.0)
+}
+
+fn _cross(a, b: vec3) -> vec3 = vec3(a.y*b.z-a.z*b.y, a.z*b.x-a.x*b.z, a.x*b.y-a.y*b.x)
+
+fn _look(eye, target, up: vec3) -> mat4 {
+	let f = _unit(target-eye)
+	let s = _unit(_cross(f, up))
+	let u = _cross(s, f)
+	return mat4(vec4(s.x, u.x, -f.x, 0.0), vec4(s.y, u.y, -f.y, 0.0), vec4(s.z, u.z, -f.z, 0.0), vec4(-_dot(s, eye), -_dot(u, eye), _dot(f, eye), 1.0))
+}
+
+fn _flat(left, right, bottom, top, n, f: f32, zero_to_one: bool) -> mat4 {
+	let one: f32 = zero_to_one ? -1.0 : -2.0
+	let shift: f32 = zero_to_one ? -n/(f-n) : -(f+n)/(f-n)
+	return mat4(vec4(f32(2.0)/(right-left), 0.0, 0.0, 0.0), vec4(0.0, f32(2.0)/(top-bottom), 0.0, 0.0), vec4(0.0, 0.0, one/(f-n), 0.0), vec4(-(right+left)/(right-left), -(top+bottom)/(top-bottom), shift, 1.0))
+}
+
+fn _corner(low, high: vec3, i: int) -> vec3 {
+	let x: f32 = i&1!=0 ? high.x : low.x
+	let y: f32 = i&2!=0 ? high.y : low.y
+	let z: f32 = i&4!=0 ? high.z : low.z
+	return vec3(x, y, z)
+}
+
+// Around eight points, seen from the sun over `center`.
+fn _around(points: [vec3], center, sun: vec3, pixels: int, aside, towards, away: f32, zero_to_one: bool) -> SunMap {
+	let up = abs(sun.y)>f32(0.99) ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0)
+	let view = _look(center+sun*f32(60.0), center, up)
+	var low = vec3(1e30, 1e30, 1e30)
+	var high = vec3(-1e30, -1e30, -1e30)
+	for i in 0..8 {
+		let p = (view*vec4(points[i], 1.0)).xyz
+		low = min(low, p)
+		high = max(high, p)
+	}
+	let size = max(high.x-low.x, high.y-low.y)+aside
+	let texel = size/f32(pixels)
+	let half: f32 = size*0.5
+	let x = floor((low.x+high.x)*0.5/texel)*texel
+	let y = floor((low.y+high.y)*0.5/texel)*texel
+	let near = -high.z-towards
+	let far = -low.z+away
+	return SunMap { matrix: _flat(x-half, x+half, y-half, y+half, near, far, zero_to_one)*view, texel, size, depth: max(far-near, f32(1.0)) }
+}
+
+// The near map. A corner of the picture that shows no ground nearby is put a little ahead of the target instead.
+fn near_map(a: SunNear, corners: [SunCorner]) -> SunMap {
+	var points = array(8, vec3(0.0))
+	for i in 0..8 {
+		if a.boxed {
+			points[i] = _corner(a.low, a.high, i)
+			continue
+		}
+		let c = corners[i/2]
+		var at = c.ground
+		if !c.good||_length(at-a.target)>a.distance*3.0 {
+			at = a.target+_unit(vec3(c.ray.x, 0.0, c.ray.z))*(a.distance*1.6)
+		}
+		points[i] = i&1==0 ? at : at+vec3(0.0, f32(TALL), 0.0)
+	}
+	let center = a.boxed ? (a.low+a.high)*f32(0.5) : a.target
+	return _around(points, center, _unit(a.sun), max(a.size, 16), a.aside, a.towards, a.away, a.zero_to_one)
+}
+
+// The far map covers a square of twice the radius around a point half a radius ahead of the eye, and what stands up to
+// 600 m towards the sun.
+fn far_map(a: SunFar) -> SunMap {
+	let ahead = vec3(a.target.x-a.eye.x, 0.0, a.target.z-a.eye.z)
+	let l = _length(ahead)
+	let way: vec3 = l>f32(1e-4) ? ahead*(f32(1.0)/l) : vec3(0.0, 0.0, 1.0)
+	let center = a.eye+way*(a.radius*f32(0.5))
+	let reach = vec3(a.radius, max(a.radius*0.35, f32(150.0)), a.radius)
+	var points = array(8, vec3(0.0))
+	for i in 0..8 { points[i] = _corner(center-reach, center+reach, i) }
+	return _around(points, center, _unit(a.sun), a.size, 2.0, 600.0, 10.0, a.zero_to_one)
+}
+
+// Whether the sun has moved so far that the kept far map is wrong.
+fn turned(sun, before: vec3) -> bool = _dot(_unit(sun), before)<f32(0.99999)
+
+test "the target of the camera is inside of the near map" {
+	let c = SunCorner { ground: vec3(0.0), ray: vec3(1.0, -0.1, 0.0), good: false }
+	let m = near_map(SunNear { target: vec3(5.0, 0.0, 3.0), sun: vec3(0.3, 1.0, 0.2), low: vec3(0.0), high: vec3(0.0), distance: 20.0, aside: 2.0, towards: 40.0, away: 10.0, size: 2048, boxed: false, zero_to_one: true }, [c, c, SunCorner { ground: vec3(0.0), ray: vec3(-1.0, 0.0, 0.0), good: true }, c])
+	let p = m.matrix*vec4(5.0, 0.0, 3.0, 1.0)
+	assert abs(p.x)<=1.0&&abs(p.y)<=1.0&&p.z>0.0&&p.z<1.0
+	assert abs(m.texel*2048.0-m.size)<0.001
+}
+
+test "a box is shown whole" {
+	let low = vec3(-10.0, -2.0, 5.0)
+	let high = vec3(30.0, 8.0, 25.0)
+	let m = near_map(SunNear { target: vec3(0.0), sun: vec3(0.0, 1.0, 0.0), low, high, distance: 20.0, aside: 2.0, towards: 40.0, away: 10.0, size: 512, boxed: true, zero_to_one: false }, [])
+	for i in 0..8 {
+		let p = m.matrix*vec4(_corner(low, high, i), 1.0)
+		assert abs(p.x)<=1.0&&abs(p.y)<=1.0&&abs(p.z)<=1.0
+	}
+}
+
+test "the far map lies ahead of the eye" {
+	let m = far_map(SunFar { eye: vec3(0.0, 2.0, 0.0), target: vec3(0.0, 2.0, 0.0), sun: vec3(1.0, 1.0, 0.0), radius: 1000.0, size: 4096, zero_to_one: true })
+	let p = m.matrix*vec4(0.0, 2.0, 500.0, 1.0)
+	assert abs(p.x)<0.01&&abs(p.y)<0.01
+	assert m.depth>1000.0&&m.size>2000.0
+}
+
+test "a small move of the sun keeps the far map" {
+	assert !turned(vec3(0.0, 2.0, 0.0), vec3(0.0, 1.0, 0.0))
+	assert turned(vec3(0.1, 1.0, 0.0), vec3(0.0, 1.0, 0.0))
+}

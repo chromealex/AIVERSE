@@ -1,19 +1,11 @@
 // The fields of rules in the order of rules_packets.fdg (Packet.h): a new field goes into both, and into rules_data.fdg.
 #pragma once
 #include "engine/fledge/Packet.h"
+#include "engine/sim/fledge/FlightFields.h"
 #include "../Environment.h"
 #include "../GameData.h"
 #include "../Triggers.h"
 
-namespace nemi::projectile {
-template <class F> void fields(ProjectileFlight& v, F&& f) {
-    f(v.enabled, v.homing, v.blockTerrain, v.radius, v.maxDistance, v.lifetime, v.gravity, v.verticalSpeed, v.splitBudget, v.modifiers,
-      v.arc, v.arcHeight, v.arcHeightPerDistance);
-}
-template <class F> void fields(ProjectileModifier& v, F&& f) {
-    f(v.kind, v.factor, v.radius, v.angle, v.after, v.count, v.timed);
-}
-} // namespace nemi::projectile
 namespace nemi::game {
 template <class F> void fields(Rules& v, F&& f) {
     f(v.acquisitionOrder, v.modifierGroups, v.hasMinUnitSpeed, v.hasMaxUnitSpeed, v.minUnitSpeed, v.maxUnitSpeed, v.scriptedAI,

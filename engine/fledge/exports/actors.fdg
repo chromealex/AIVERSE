@@ -3,6 +3,8 @@ use face_routes
 use face_shapes
 use flights
 use follow_rig
+use game_data
+use match_config
 use match_people
 use model_draft
 use morph_bounds
@@ -14,6 +16,7 @@ use real
 use region_book
 use region_owners
 use region_rest
+use rules_doc
 use sculpt_draw
 use sculpt_sent
 use vectors
@@ -261,3 +264,7 @@ use vectors
 @export(nemi_fdg_region_places) fn region_places(rows: [region_book.Owned], live: [u64], ids: [region_owners.OwnedPair], sleeping: [u64], eyes: [int], things: [u64], places: [region_rest.OwnedPlace]) -> int = region_rest.places(rows, live, ids, sleeping, eyes, things, places)
 @export(nemi_fdg_region_close) fn region_close(rows: [region_book.Owned], sleeping: [u64], eyes: [int], ring: int, out: [region_rest.OwnedPlace]) -> int = region_rest.close(rows, sleeping, eyes, ring, out)
 @export(nemi_fdg_region_crew) fn region_crew(car, driver, rides: u64, seats: [region_rest.OwnedSeat], riders: [region_owners.OwnedPair], out: [u64]) -> int = region_rest.crew(car, driver, rides, seats, riders, out)
+
+// Rules of a match (engine/actor/ActorConfig.cpp).
+@export(nemi_fdg_match_config) fn match_config_read(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), other: fn(int, int) -> bool) -> [long]! = match_config.read(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), other)
+@export(nemi_fdg_match_config_float) fn match_config_read_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), other: fn(int, int) -> bool) -> [long]! = match_config.read(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), other)
