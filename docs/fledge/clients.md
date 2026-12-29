@@ -63,6 +63,14 @@ for Studio. For the end of the port: reading takes 1.5 times as long as the C++ 
 
 ## Ready, waits for its callers
 
+- `examples/genres/rts/action-rpg/native/GameRules.cpp` uses `game/wave_rules.fdg` in standalone matches. Native project builds still link the factory.
+- `examples/genres/rts/city-builder/native/GameRules.cpp` uses `game/resource_goal.fdg` in standalone matches. Native project builds still link the factory.
+- `examples/genres/rts/colony/native/GameRules.cpp` uses `game/resource_goal.fdg` in standalone matches. Native project builds still link the factory.
+- `examples/genres/rts/idle/native/GameRules.cpp` uses `game/resource_goal.fdg` in standalone matches. Native project builds still link the factory.
+- `examples/genres/rts/moba/native/GameRules.cpp` uses `game/wave_rules.fdg` in standalone matches. Native project builds still link the factory.
+- `examples/genres/rts/survival/native/GameRules.cpp` uses `game/resource_goal.fdg` in standalone matches. Native project builds still link the factory.
+- `examples/genres/rts/survivors/native/GameRules.cpp` uses `game/wave_rules.fdg` in standalone matches. Native project builds still link the factory.
+- `examples/genres/rts/tower-defense/native/GameRules.cpp` uses `game/wave_rules.fdg` in standalone matches. Native project builds still link the factory.
 - `apps/battle/BattleLoad.cpp` runs in `game/battle_load.fdg` and `game/battle_duel_host.fdg` for both game hosts. Native callers still use the old code. The Fledge runner rejects invalid dimensions, clocks and float lockstep.
 - `apps/battle/UnitBattle.cpp`: `game/battle_project.fdg`, `game/battle_map.fdg`, `game/battle_bot.fdg` serve the load host in `game/battle_load.fdg` and await the native callers
 - `engine/data/AssetLicenses.h`: `asset_licenses.fdg` of nemibuild; the editor calls it still

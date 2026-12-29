@@ -912,6 +912,9 @@ fn before_write(r: Run) {
 
 fn _keep_world(r: Run, words: [long]) {
 	crossing.save(r.g, words, [])
+	for e in r.g.core.native.entries {
+		for key in pairs.in_order_of_keys(e.fields) { push(words, e.fields[key]) }
+	}
 	if let part = r.module { part.keep(words) }
 }
 
@@ -934,6 +937,12 @@ fn _put_back(r: Run, m: Moment) {
 	before_write(r)
 	let row = crossing.Row { w: m.words, at: 0 }
 	crossing.refresh(r.g, row) // in place, in the same memory
+	for e in r.g.core.native.entries {
+		for key in pairs.in_order_of_keys(e.fields) {
+			e.fields[key] = row.w[row.at]
+			row.at += 1
+		}
+	}
 	if let part = r.module { part.restore(row) }
 	_drop_pending(r.pending)
 	_copy_pending(m.pending, r.pending)

@@ -1171,6 +1171,7 @@ fn system_registration_serialize_state(g: game.Game, me: system_registration.Sys
 }
 
 fn native_serialize(g: game.Game, me: native.NativeModules, a: archive.Archive) -> bool {
+	if len(me.entries)>0 { return native.transfer(me, a) }
 	archive_part(g, a, NATIVE)
 	return a.ok
 }
@@ -1180,7 +1181,9 @@ fn _hash_part(g: game.Game, h: digest.Hasher, which: int) {
 	if let me = g.core.script { if me.rules==none { h.at = script.ask(me, script.HASH, [which, h.at]) } }
 }
 
-fn native_native_modules_hash(g: game.Game, me: native.NativeModules, h: digest.Hasher) { _hash_part(g, h, NATIVE) }
+fn native_native_modules_hash(g: game.Game, me: native.NativeModules, h: digest.Hasher) {
+	if len(me.entries)>0 { native.hash_state(me, h) } else { _hash_part(g, h, NATIVE) }
+}
 
 fn system_registration_hash_state(g: game.Game, me: system_registration.SystemRegistration, h: digest.Hasher) { _hash_part(g, h, HOST) }
 

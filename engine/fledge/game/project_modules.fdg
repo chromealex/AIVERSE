@@ -1,0 +1,61 @@
+// The standalone game's compiled rules, in nativeModules declaration order.
+use game/match_run
+use game/native
+use game/resource_goal
+use game/rule_scripts
+use game/wave_rules
+use game_data as data
+
+fn _unchanged(fields, saved: {str: long}) -> bool {
+	for k in keys(fields) { if !has(saved, k)||saved[k]!=fields[k] { return false } }
+	return len(fields)==len(saved)
+}
+
+fn _install(r: match_run.Run, s: rule_scripts.Scripts, id: str, config: data.Node, command: int) -> ! {
+	let waves = wave_rules.handles(id)
+	var fields: {str: long} = {}
+	if waves {
+		fields = wave_rules.setup(r.g, id, config)?
+		rule_scripts.on_order(s, id, (g, o) => wave_rules.order(g, fields, o))
+		match_run.add(r, "native."+id, false, g => wave_rules.tick(g, id, fields))
+	} else {
+		fields = resource_goal.setup(r.g, id, config)?
+		match_run.add(r, "native."+id, false, g => resource_goal.tick(g, id, fields))
+	}
+	push(r.g.core.native.entries, native.Entry {
+		id, config: data.write(config), version: 1, command, fields,
+		valid: waves ? wave_rules.valid : _unchanged
+	})
+}
+
+fn attach(r: match_run.Run, s: rule_scripts.Scripts, rules: data.Node) -> ! {
+	let list = data.member(rules, "nativeModules")
+	if data.has_name(rules, "nativeModules")&&list.kind!=data.LIST { fail("nativeModules: expected an array") }
+	let ids: {str: bool} = {}
+	let commands: {int: bool} = {}
+	for item in list.items {
+		let id = data.text_in(item, "id", "")
+		if item.kind!=data.OBJECT||id=="" { fail("nativeModules: expected object with id") }
+		let prefix = "native module '"+id+"': "
+		if has(ids, id) { fail(prefix+"duplicate id") }
+		ids[id] = true
+		if !wave_rules.handles(id)&&!resource_goal.handles(id) { fail(prefix+"not compiled into this build") }
+		if data.text_in(item, "modTwin", "")!="" { fail(prefix+"Lua mod twins are unavailable in standalone matches") }
+		let config = data.has_name(item, "config") ? data.member(item, "config") : data.new_object()
+		if config.kind!=data.OBJECT { fail(prefix+"config must be an object") }
+		var command = 0
+		if data.has_name(item, "command") {
+			let n = data.member(item, "command")
+			let v = n.kind==data.NUMBER&&is_f64(n.text) ? f64(n.text) : 0.0
+			if v<32768.0||v>65535.0||f64(int(v))!=v { fail(prefix+"command must be an integer in [32768, 65535]") }
+			command = int(v)
+			if command==61696||command==61697 { fail(prefix+"commands 61696 and 61697 (0xF100, 0xF101) are the top-down hero commands") }
+			if has(commands, command) { fail(prefix+"duplicate command") }
+			commands[command] = true
+		}
+		_install(r, s, id, config, command)?
+	}
+	for c in s.commands {
+		if c.native!=""&&!has(ids, c.native) { fail("commands."+c.id+".native: module '"+c.native+"' is not listed in rules nativeModules") }
+	}
+}

@@ -489,3 +489,9 @@ template and compare world state, commands and restored ticks.
 Use the four verified template modules in headless and rule_lab from the
 same source. Check ordered entry points and imported Lua source bytes
 before selecting the implementation. Keep explicit project bindings.
+
+## Project modules in standalone headless
+
+Port the resource and arena rules of the eight RTS examples. Keep declaration order,
+command bindings, state digests, rollback and old saves. Compare every tick against
+a native build containing the same factories and load saves in both directions.

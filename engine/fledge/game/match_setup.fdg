@@ -25,6 +25,7 @@ use game/map_made
 use game/map_setup
 use game/match_new
 use game/match_run
+use game/project_modules
 use game/match_start as start
 use game/liquid_setup
 use game/matter_setup
@@ -295,6 +296,7 @@ fn _begin(g: game.Game, w: Wish, rules_, map_: data.Node) -> Played! {
 	_ways(g, w.ways)
 	_kept(run, s)
 	if start.has_part(s, "physis") { nature_setup.setup(s, run, _book(data.write(whole))?)? }
+	if w.host==none { project_modules.attach(run, own, rules_)? }
 	match_run.finish_setup(run)
 	rule_scripts.begin(g, own)
 	return Played { run, g, s, placed }

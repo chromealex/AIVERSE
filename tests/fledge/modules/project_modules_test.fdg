@@ -1,0 +1,50 @@
+use game/archive
+use game/match_run as run
+use game/match_setup as setup
+use game/native
+
+fn _play(list: str) -> run.Run! {
+	let m = setup.begin(setup.Wish {
+		rules: "{\"types\":{\"hero\":{\"hp\":80}},\"resources\":{\"gold\":{\"kind\":\"stock\",\"start\":17}},\"nativeModules\":"+list+"}"
+		map_: "{\"size\":[8,8],\"players\":[{\"team\":1},{\"team\":2}],\"entities\":[{\"type\":\"hero\",\"owner\":1,\"pos\":[1,1]}]}"
+		seed: 1, rate: 20, ways: -1, host: none, script: none, delay: 2, record: true, role: run.Role.Offline
+	})?
+	return m.run
+}
+
+test "project systems preserve their table references through rollback and save load" {
+	let r = _play("[{\"id\":\"moba_rules\",\"command\":32768},{\"id\":\"idle_rules\"}]")?
+	let n = r.g.core.native
+	let f = n.entries[0].fields
+	let before = run.checksum(r)
+	let point = run.moment(r)
+	f["choices"] = 4
+	assert run.checksum(r)!=before
+	let save = run.write(r)
+	run.go_back(r, point)
+	assert f["choices"]==0&&run.checksum(r)==before
+	assert run.read(r, save)==""&&f["choices"]==4
+	let a = archive.writer()
+	assert native.transfer(n, a)
+	f["choices"] = 2
+	let short = archive.reader(a.data[..len(a.data)-1])
+	assert !native.transfer(n, short)&&!short.ok&&f["choices"]==2
+	n.entries[1].fields["period"] += 1
+	assert !native.transfer(n, archive.reader(a.data))&&f["choices"]==2
+}
+
+fn _bad(list, reason: str) {
+	if let _ = _play(list) { assert false } else why { assert why==reason }
+}
+
+test "module lists and command numbers follow NativeModules load" {
+	_bad("{}", "nativeModules: expected an array")
+	_bad("[null]", "nativeModules: expected object with id")
+	_bad("[{\"id\":\"missing\"}]", "native module 'missing': not compiled into this build")
+	_bad("[{\"id\":\"income\",\"config\":1}]", "native module 'income': config must be an object")
+	_bad("[{\"id\":\"income\"},{\"id\":\"income\"}]", "native module 'income': duplicate id")
+	for value in ["1", "32768.5", "65536", "\"32768\""] {
+		_bad("[{\"id\":\"income\",\"command\":"+value+"}]", "native module 'income': command must be an integer in [32768, 65535]")
+	}
+	_bad("[{\"id\":\"income\",\"command\":65535},{\"id\":\"idle_rules\",\"command\":65535}]", "native module 'idle_rules': duplicate command")
+}

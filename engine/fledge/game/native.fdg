@@ -1,9 +1,69 @@
+use game/archive as ar
+use game/digest
+use game/pairs
+
 const NATIVE_HOOK_COMMAND = 1
 
-struct NativeModules { hooks: long }
+// State projected by the configured and ported systems in NativeSystem.h.
+// The callbacks retain the fields table across restores.
+struct Entry {
+	id: str
+	config: str
+	version: long
+	command: int
+	fields: {str: long}
+	valid: fn({str: long}, {str: long}) -> bool
+}
 
-fn new_native_modules() -> NativeModules {
-	return NativeModules {
-		hooks: 0
+struct NativeModules { hooks: long, entries: [Entry] }
+
+fn new_native_modules() -> NativeModules = NativeModules { hooks: 0, entries: [] }
+
+fn hash_state(me: NativeModules, h: digest.Hasher) {
+	if len(me.entries)==0 { return }
+	digest.text(h, "nativeModules")
+	digest.narrow(h, len(me.entries))
+	for e in me.entries {
+		digest.text(h, e.id)
+		digest.narrow(h, e.version)
+		digest.text(h, e.config)
+		digest.narrow(h, e.command)
+		digest.narrow(h, len(e.fields))
+		for key in pairs.in_order_of_keys(e.fields) {
+			digest.text(h, key)
+			digest.signed_wide(h, e.fields[key])
+		}
+		digest.narrow(h, 0) // no arrays
 	}
+}
+
+fn _transfer(me: NativeModules, a: ar.Archive) -> bool {
+	if len(me.entries)==0 { return a.ok }
+	if ar.half(a, len(me.entries))!=len(me.entries) { return false }
+	let loaded: [{str: long}] = []
+	for e in me.entries {
+		if ar.text(a, e.id)!=e.id||ar.half(a, e.version)!=e.version||
+			ar.text(a, e.config)!=e.config||ar.small(a, e.command, 2)!=e.command { return false }
+		if ar.half(a, len(e.fields))!=len(e.fields) { return false }
+		let saved: {str: long} = {}
+		for key in pairs.in_order_of_keys(e.fields) {
+			let name = ar.text(a, key)
+			if !has(e.fields, name)||has(saved, name) { return false }
+			saved[name] = ar.wide(a, e.fields[key], 8)
+		}
+		if ar.half(a, 0)!=0||!a.ok { return false }
+		if !a.writing {
+			if !e.valid(e.fields, saved) { return false }
+			push(loaded, saved)
+		}
+	}
+	for i in 0..len(loaded) {
+		for key in keys(loaded[i]) { me.entries[i].fields[key] = loaded[i][key] }
+	}
+	return a.ok
+}
+
+fn transfer(me: NativeModules, a: ar.Archive) -> bool {
+	if !_transfer(me, a) { a.ok = false }
+	return a.ok
 }
