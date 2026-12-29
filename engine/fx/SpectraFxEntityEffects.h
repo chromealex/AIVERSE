@@ -28,7 +28,7 @@
 // The calculations are Fledge: engine/fledge/fx_entities.fdg.
 #pragma once
 #include "ParticleSystem.h"
-#include "SpectraFxCueBridge.h"
+#include "SpectraFxCue.h"
 #include "engine/data/Json.h"
 #include <cstdint>
 #include <functional>

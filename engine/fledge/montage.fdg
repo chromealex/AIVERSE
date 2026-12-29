@@ -30,6 +30,14 @@ const TOO_MANY = 3
 const MOST_MARKS = 4096
 const _MOST_CHANGES = 64
 
+const _LONGEST_SLOT = 128
+const _MOST_SECTIONS = 128
+
+// Whether the place where a montage plays, its number of sections and its seconds of blending are of use.
+fn possible(slot: str, sections: int, blend_in, blend_out: f32) -> bool {
+	return slot!=""&&len(slot)<=_LONGEST_SLOT&&sections>0&&sections<=_MOST_SECTIONS&&blend_in>=0.0&&blend_out>=0.0&&_finite(blend_in)&&_finite(blend_out)
+}
+
 // What is wrong with a montage, "" for nothing. `clips` has the length of the clip of each section, below 0 if there is none. `named` tells which marks have a name.
 fn fault(names: [str], parts: [MontagePart], clips, times: [f32], named: [bool]) -> str {
 	let seen: {str: bool} = {}

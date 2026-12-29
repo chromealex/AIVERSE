@@ -21,12 +21,6 @@ struct CaveGraphCell {
     int32_t x=0,y=0,z=0;
     constexpr bool operator==(const CaveGraphCell&)const=default;
 };
-struct CaveGraphGrid {
-    PointCm origin{};
-    uint32_t width=1,height=1,depth=1;
-    int32_t cellCm=100;
-    uint32_t maxCells=65536;
-};
 struct CaveGraphEdge {
     uint32_t to=0;
     uint32_t cost=0;  // integer cost, 0 forbidden
@@ -91,26 +85,11 @@ public:
     // Existing grid solvers can use this as their stepOk/edge callback.
     // Flow fields reverse legal directed links when integrating costs.
     void neighbors(uint32_t node,std::vector<CaveGraphEdge>& output)const{
+        std::array<int32_t,12> next{};
+        if(node>=size())throw std::out_of_range("Caverns graph node");
+        const int32_t count=source_->steps(grid_,node,agent_,next);
         output.clear();
-        const auto from=coordinates(node);
-        const auto start=source_->sample(centre(from),agent_);
-        if(!start.traversable)return;
-        constexpr std::array<CaveGraphCell,6> directions{{
-            {-1,0,0},{1,0,0},{0,-1,0},{0,1,0},{0,0,-1},{0,0,1}
-        }};
-        for(const auto d:directions){
-            const CaveGraphCell target{from.x+d.x,from.y+d.y,from.z+d.z};
-            if(!inGrid(target))continue;
-            const auto end=source_->sample(centre(target),agent_);
-            if(!end.traversable ||
-               !source_->canTraverse(centre(from),centre(target),agent_))
-                continue;
-            // Integer edge costs are safe for Dijkstra, A* and flows.
-            // Multiplying by a destination cost preserves directed semantics.
-            const uint64_t cost=uint64_t(10)*end.cost;
-            output.push_back({index(target),
-                uint32_t(std::min<uint64_t>(cost,UINT32_MAX))});
-        }
+        for(int32_t i=0;i<count;++i)output.push_back({uint32_t(next[size_t(i)*2]),uint32_t(next[size_t(i)*2+1])});
     }
     // Shared engine/nav solver edge adapter. This keeps existing cave
     // callers using CaveGraphEdge while all generic graph solvers operate
@@ -127,21 +106,12 @@ public:
     std::vector<CaveGraphPortal> portals(uint32_t clusterWidth=16)const {
         if(!clusterWidth||clusterWidth>64)
             throw std::invalid_argument("Caverns cluster dimension");
+        const auto gates=source_->gates(grid_,clusterWidth,agent_);
         std::vector<CaveGraphPortal> result;
-        std::vector<CaveGraphEdge> edges;
-        for(uint32_t node=0;node<size();++node){
-            const auto from=coordinates(node);
-            const auto cluster=[clusterWidth](CaveGraphCell c){
-                return CaveGraphCell{c.x/int32_t(clusterWidth),
-                                     c.y/int32_t(clusterWidth),
-                                     c.z/int32_t(clusterWidth)};
-            };
-            neighbors(node,edges);
-            for(const auto edge:edges){
-                const auto to=coordinates(edge.to);
-                if(cluster(from)==cluster(to))continue;
-                result.push_back({from,to,node,edge.to,edge.cost});
-            }
+        result.reserve(gates.size()/3);
+        for(size_t i=0;i<gates.size();i+=3){
+            const auto from=uint32_t(gates[i]),to=uint32_t(gates[i+1]);
+            result.push_back({coordinates(from),coordinates(to),from,to,uint32_t(gates[i+2])});
         }
         return result;
     }

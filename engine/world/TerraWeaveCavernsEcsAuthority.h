@@ -9,7 +9,6 @@
 #include <algorithm>
 #include <cstdint>
 #include <memory>
-#include <set>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -44,25 +43,7 @@ inline void validateCaveAuthorityState(const CaveAuthorityResource& state) {
        state.volume.entrances.size()>4096)
         throw std::invalid_argument("Caverns ECS authority state");
     validate(state.volume.settings);
-    uint64_t previous=0;
-    for(const auto& stamp:state.volume.stamps) {
-        validatePoint(stamp.center);
-        if(!stamp.id||stamp.id<=previous||stamp.id>=state.nextStampId||
-           stamp.radiusCm<1||stamp.radiusCm>1000000||
-           (stamp.mode!=CaveStampMode::Carve&&stamp.mode!=CaveStampMode::Fill))
-            throw std::invalid_argument("Caverns noncanonical stamp state");
-        previous=stamp.id;
-    }
-    bool first=true;
-    previous=0;
-    for(const auto& entrance:state.volume.entrances) {
-        validatePoint({entrance.xCm,entrance.caveYcm,entrance.zCm});
-        validatePoint({entrance.xCm,entrance.surfaceYcm,entrance.zCm});
-        if((!first&&entrance.id<=previous)||entrance.radiusCm<1||
-           entrance.radiusCm>1000000||entrance.surfaceYcm<entrance.caveYcm)
-            throw std::invalid_argument("Caverns noncanonical entrance state");
-        previous=entrance.id;first=false;
-    }
+    checkCaveShapes(state.volume.entrances,state.volume.stamps,true,state.nextStampId);
 }
 namespace authority_detail {
 template<class T,class Transfer>
@@ -95,15 +76,6 @@ inline void entrance(Archive& a,Entrance& e){
 inline void settings(Archive& a,Settings& s){
     a(s.seed,s.cellCm,s.tunnelRadiusCm,s.chamberRadiusCm,
       s.tunnelChance,s.chamberChance,s.minYcm,s.maxYcm);
-}
-inline bool sameStamp(const CaveSphereStamp& a,const CaveSphereStamp& b){
-    return a.id==b.id&&a.center.x==b.center.x&&a.center.y==b.center.y&&
-           a.center.z==b.center.z&&a.radiusCm==b.radiusCm&&a.mode==b.mode;
-}
-inline void mergeBounds(CaveDirtyBounds& a,const CaveDirtyBounds& b){
-    a.minX=std::min(a.minX,b.minX);a.minY=std::min(a.minY,b.minY);
-    a.minZ=std::min(a.minZ,b.minZ);a.maxX=std::max(a.maxX,b.maxX);
-    a.maxY=std::max(a.maxY,b.maxY);a.maxZ=std::max(a.maxZ,b.maxZ);
 }
 }
 inline void io(Archive& a,CaveAuthorityResource& s) {
@@ -171,6 +143,8 @@ inline void io(Archive& a,CaveStampCommand& c){
            edit.kind!=CaveStampEditKind::Remove)ar.fail();
     });
 }
+// Applies the edits in their order; new stamps get names from `nextId` on. Whether anything changed, and in which box. Throws before `stamps` changes.
+bool applyCaveStampEdits(std::vector<CaveSphereStamp>& stamps,const std::vector<CaveStampEdit>& edits,int32_t haloCm,uint64_t& nextId,CaveDirtyBounds& bounds);
 struct CaveAuthorityChange {
     uint64_t oldRevision=0,newRevision=0;
     uint32_t tick=0;
@@ -203,46 +177,8 @@ inline CaveAuthorityChange planAuthorizedCaveStampCommand(
     next=*old;
     CaveAuthorityChange change;
     change.tick=tick;change.oldRevision=change.newRevision=old->volume.sourceRevision;
-    const auto dirty=[&](const CaveSphereStamp& stamp){
-        const auto b=dirtyBoundsForStamp(stamp,cfg.spacingCm);
-        if(!change.changed)change.bounds=b;
-        else authority_detail::mergeBounds(change.bounds,b);
-        change.changed=true;
-    };
-    std::set<uint64_t> touched;
-    auto& stamps=next.volume.stamps;
-    for(const auto& edit:command.edits){
-        auto stamp=edit.stamp;
-        if(edit.kind==CaveStampEditKind::Add){
-            if(stamp.id||stamps.size()>=16384||next.nextStampId==UINT64_MAX)
-                throw std::invalid_argument("Caverns stamp allocation");
-            stamp.id=next.nextStampId++;
-            validatePoint(stamp.center);
-            if(stamp.radiusCm<1||stamp.radiusCm>1000000||
-               (stamp.mode!=CaveStampMode::Carve&&stamp.mode!=CaveStampMode::Fill))
-                throw std::invalid_argument("Caverns invalid brush");
-            touched.insert(stamp.id);
-            dirty(stamp);stamps.push_back(stamp);change.createdIds.push_back(stamp.id);
-            continue;
-        }
-        if(edit.kind!=CaveStampEditKind::Replace&&edit.kind!=CaveStampEditKind::Remove)
-            throw std::invalid_argument("Caverns invalid edit kind");
-        if(!stamp.id||!touched.insert(stamp.id).second)
-            throw std::invalid_argument("Caverns duplicate edit ID");
-        auto it=std::lower_bound(stamps.begin(),stamps.end(),stamp.id,
-            [](const CaveSphereStamp& s,uint64_t id){return s.id<id;});
-        if(it==stamps.end()||it->id!=stamp.id)
-            throw std::invalid_argument("Caverns unknown stamp ID");
-        if(edit.kind==CaveStampEditKind::Remove){
-            dirty(*it);stamps.erase(it);continue;
-        }
-        validatePoint(stamp.center);
-        if(stamp.radiusCm<1||stamp.radiusCm>1000000||
-           (stamp.mode!=CaveStampMode::Carve&&stamp.mode!=CaveStampMode::Fill))
-            throw std::invalid_argument("Caverns invalid replacement brush");
-        if(authority_detail::sameStamp(*it,stamp))continue;
-        dirty(*it);dirty(stamp);*it=stamp;
-    }
+    change.changed=applyCaveStampEdits(next.volume.stamps,command.edits,cfg.spacingCm,next.nextStampId,change.bounds);
+    for(uint64_t id=old->nextStampId;id<next.nextStampId;++id)change.createdIds.push_back(id);
     if(!change.changed)return change;
     if(next.volume.sourceRevision==UINT64_MAX)
         throw std::overflow_error("Caverns authority revision exhausted");

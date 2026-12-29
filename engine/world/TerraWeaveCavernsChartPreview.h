@@ -27,19 +27,7 @@ inline int64_t caveChartPreviewField(int64_t field,PointCm p,int32_t cap){
     return std::min({field,int64_t(cap)-std::abs(p.x),
         int64_t(cap)-std::abs(p.y),int64_t(cap)-std::abs(p.z)});
 }
-inline std::map<ChunkKey3,uint32_t,KeyLess> caveChartPreviewLods(
+std::map<ChunkKey3,uint32_t,KeyLess> caveChartPreviewLods(
         const std::set<ChunkKey3,KeyLess>& keys,const std::set<ChunkKey3,KeyLess>& exact,
-        ChunkKey3 camera,const std::map<ChunkKey3,uint32_t,KeyLess>& previous){
-    CaveDistanceLodSettings settings;settings.maxLod=2;
-    settings.transitionChunks={2,4,8,16};settings.hysteresisChunks=1;
-    std::map<ChunkKey3,uint32_t,KeyLess> result;
-    for(const auto& key:keys){
-        const auto prior=previous.find(key);
-        const auto distance=uint64_t(std::max({std::abs(key.x-camera.x),
-            std::abs(key.y-camera.y),std::abs(key.z-camera.z)}));
-        result.emplace(key,exact.contains(key)?0u:caveDistanceLod(distance,
-            prior==previous.end()?3u:prior->second,settings));
-    }
-    return result;
-}
+        ChunkKey3 camera,const std::map<ChunkKey3,uint32_t,KeyLess>& previous);
 } // namespace nemi::terraweave::caverns

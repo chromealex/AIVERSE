@@ -1,0 +1,45 @@
+// The C functions of what plays a graph of effects: whether the graphics card can have it (graph_on_card.fdg), its numbers (graph_inputs.fdg) and who
+// plays it (graph_play.fdg). `host` is the C++ object (AskDoor.h).
+use fx_effect
+use game_rows
+use graph_inputs
+use graph_on_card as card
+use graph_play
+use reflect
+
+@export(nemi_fdg_graph_play) fn graph_play_of(host: ptr) -> fn(graph_play.PlayDo, long, long, ptr, ptr) -> long {
+	let s = graph_play.play(host)
+	return (what, a, b, at, text) => graph_play.operate(s, what, a, b, at, text)
+}
+
+// Why the card cannot have an effect, or "". `customs` gets which of its curves are not the usual ones.
+@export(nemi_fdg_graph_card_fault) fn graph_card_fault(effect: [u8], has: int, look, program: str, customs: [int]) -> str {
+	if let e = reflect.decode(fx_effect.Effect, effect) {
+		if len(e.emitters)==1 { customs[0] = card.customs(e.emitters[0]) }
+		return card.fault(e, has, look, program)
+	}
+	return "no effect"
+}
+
+@export(nemi_fdg_graph_settings_fault) fn graph_settings_fault(room, burst: long, has: int, numbers, sizes, colours, drags: [f32]) -> str {
+	return card.settings_fault(room, burst, has, numbers, sizes, colours, drags)
+}
+
+@export(nemi_fdg_graph_curves) fn graph_curves(sizes, colours, drags: [f32]) -> [f32] = card.curves(sizes, colours, drags)
+
+@export(nemi_fdg_graph_look_fault) fn graph_look_fault(text: [u8], birth_random: bool, sources: [int]) -> str {
+	if let d = game_rows.open(text) { return card.look_fault(d, birth_random, sources) }
+	return "GPU material needs a particle-domain shaderGraph version 1"
+}
+
+@export(nemi_fdg_graph_choice) fn graph_choice(wants: int, is_cloud, has_names, serves: bool) -> int = card.choice(wants, is_cloud, has_names, serves)
+
+@export(nemi_fdg_graph_choice_fault) fn graph_choice_fault(n: int) -> str = card.choice_fault(n)
+
+@export(nemi_fdg_graph_fingerprint) fn graph_fingerprint(graph, changes: str, flags: [long], owned: bool, cloud: [f32], whole: int, volume: long, files: [u8]) -> str {
+	return card.fingerprint(card.card_name(graph, changes, flags, owned, cloud, whole, volume), files)
+}
+
+@export(nemi_fdg_graph_take) fn graph_take(rows, given, next: [f32], counts: [int]) -> int = graph_inputs.take(rows, given, next, counts)
+
+@export(nemi_fdg_graph_inputs_go_on) fn graph_inputs_go_on(old, new, values: [f32]) -> bool = graph_inputs.go_on(old, new, values)

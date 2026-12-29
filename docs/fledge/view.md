@@ -674,6 +674,28 @@ but still go on. Particles of a graph that are made again no longer start with t
   the rules of a kind of thing, starts, moves and ends effects with it and answers its cues. C++ keeps the queue for the graphics card and calls the
   particle system. 15,000 random scenarios (files with mistakes too): no difference, the same size of the process after 3,000 frames,
   1.3 times the time (0.56 us instead of 0.43 us for a thing in a frame, to do).
+- What plays a graph (`SpectraGraphRuntime.h`): `engine/fledge/graph_play.fdg` picks the graphics card, the shared world or the processor, keeps the
+  numbers of programs and their data sources and plays bursts; `graph_on_card.fdg` says why an effect may not run on the graphics card and writes
+  the curves and the fingerprint. 36,000 random scenarios with graphs, effects and refusals (5.6 million lines of a log). One difference: after a
+  burst that the backend refused, the statistics of data sources are those of this burst, not of the one before. The text about a wrong slot of a
+  parameter no longer names it. The same size after 1.8 million bursts, 1.22 times the time (1.34 us instead of 1.09 us for a burst, a number, a step
+  and a drawing, to do).
+- What a game tells effects and what effects tell each other is Fledge for games to call, `engine/fledge/fx_signals.fdg` and
+  `fx_signal_graphs.fdg`; only tests used the C++ classes, so there is nothing in C++ in front of it:
+
+  | Before | Now |
+  | --- | --- |
+  | `SpectraFxCommandQueue` | `effect_queue`, `order`, `flush`, `reset` |
+  | `SpectraFxCueBridge`, `SpectraFxEventMap`, `SpectraFxSimulationBridge` | `signal_map`, `send`, `from_event` |
+  | `SpectraFxEmitterEventRouter` | `echoes`, `link`, `tell`, `answer` |
+  | `SpectraFxEmitterRuntime`, `SpectraFxEmitterController`, `SpectraFxEmitterAsset` | `emitters`, `start`, `move`, `stop`, `finish`, `end_all` |
+  | `SpectraGpuCueBridge`, `SpectraGpuCueEcsAdapter` | `shots`, `accept`, `fire`, `rewind` |
+  | `SpectraFxGraph` with its files, changes and registry | `SignalGraph` (`graph`, `edit`, `read`, `write`, `run`), `SignalGraphs` (`define`, `route`, `dispatch`) |
+  | `VfxGraphAssets`, `SpectraFxGraphPlayback`, `SpectraFxGraphCollector` | `EffectGraphs` (`load`, `forget_effect`), `GraphPlayback` (`play`, `prune`, `end_all`) |
+
+  120,000 random scenarios (6.4 million lines of a log), no difference; `Shots`, `EffectGraphs` and `GraphPlayback` have only the tests of the C++,
+  written again in Fledge. One change: while an inbox is emptied, signals that come in meanwhile no longer count those already taken against its room.
+  `SpectraFxHybridPlayback::publishGpuImpacts` takes a function instead of the router.
 
 Memory: the objects above answer in rounds that free what an operation makes (docs/fledge-in-engine.md, "Objects"). Until stage 40 they did not: a
 question to C++ went through a function value, and an object of the graph particles or of the pool grew with each frame. Now questions go through
