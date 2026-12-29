@@ -1,4 +1,4 @@
-# fledge-apps, stages 96-98: sequences of Motion Director, models, languages
+# fledge-apps, stages 96-99: sequences of Motion Director, models, languages, layers of a map
 
 Owner: apps. Branch `claude/project-thread-cysi54`, after docs/agent-handoffs/fledge-apps-buildings.md, target `6.0.0`.
 
@@ -36,5 +36,20 @@ Not run: Studio, Windows, macOS, the web.
 `apps/editor/fledge/language_ops.fdg` holds i18n_* (seven operations); `LocalizationOps.cpp` reads tables and fonts and starts the game.
 Checked: 180 random calls of the old and the new server, answers and files are the same. The start of the game for i18n_fit_check was only
 compared where it cannot start (no display). In Fledge a text with `{x}` after `?` needs parentheses: `a ? ($"{x}") : b`.
+
+## Stage 99: tiles, fields, routes and water of a map
+
+`apps/editor/fledge/{tile,field,route,water}_ops.fdg` hold tileset_list, tiles_*, tile_*, field_*, route_*, screen_set, water_* and nereid_*
+(22 operations). `water_bake.fdg` writes water into cells and tiles, takes it back and looks for pieces of land without a bridge
+(`fledge/WaterCells.h`). What the Studio also calls stays in C++ for now: painting of tiles and fields, lines of routes, `GameWater.h`.
+
+- A step `map` can name objects (`"ids"`), and every step can say with `"cells"` which part of the map to draw again.
+- An operation that fails on a map now changes nothing. Before, field_set_rules left the wrong definition on the map, and route_set gave names
+  to objects of a route that it refused.
+- water_network of a map without water gives `{"bodies": []}`, as its description says; it gave `[]`.
+
+Checked: about 2,000 random calls of the old and the new server on maps of three sizes with roads, garrisons, tiles and fields; answers and saved
+maps are the same but for those points. `tests/fledge/editor_ops.cpp` passes. Not compared: nereid_flow_set where the map has such water, and
+the picture in the Studio. Not run: `water_editor_bake_and_restore` and `routes_editor_ops` of nemi_tests.
 
 Next step: scenarios, materials after `fs.is_link` of Fledge.

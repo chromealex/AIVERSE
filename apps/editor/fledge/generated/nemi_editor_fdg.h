@@ -1033,6 +1033,13 @@ fl_arr_str nemi_editor_fdg_map_objects(fl_arr_f32 x, fl_arr_f32 z, fl_arr_int ow
 fl_arr_str nemi_editor_fdg_map_players(fl_arr_str names, fl_arr_str factions, fl_arr_int flags, fl_arr_int owner, bool scripted);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_str nemi_editor_fdg_map_overlaps(fl_arr_f32 x, fl_arr_f32 z, fl_arr_int kind, fl_arr_str types, fl_arr_int wide, fl_arr_int tall);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_water_roads(fl_arr_f32 roads, int32_t wide, int32_t tall, int32_t around);
+void nemi_editor_fdg_water_restore(fl_arr_u8 cells, fl_arr_u8 tiles, fl_arr_int changed);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_int nemi_editor_fdg_water_write(fl_arr_u8 cells, fl_arr_u8 tiles, fl_arr_u8 wet, fl_arr_u8 stone, int32_t water, int32_t cliff);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_int nemi_editor_fdg_water_land(fl_arr_u8 cells, fl_arr_u8 roads, int32_t wide);
 int64_t nemi_editor_fdg_area_middle(fl_arr_long of);
 Span nemi_editor_fdg_area_scaled(int64_t center, int64_t half, int64_t pivot, int64_t n, int64_t d, bool alone);
 bool nemi_editor_fdg_area_inside(int64_t center, int64_t half);

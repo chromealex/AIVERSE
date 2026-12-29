@@ -466,7 +466,22 @@
     "apps/editor/fledge/modeling_ops.fdg",
     "apps/editor/core/LocalizationOps.cpp",
     "apps/editor/core/LocalizationOps.h",
-    "apps/editor/fledge/language_ops.fdg"
+    "apps/editor/fledge/language_ops.fdg",
+    "apps/editor/core/TileOps.cpp",
+    "apps/editor/core/TileOps.h",
+    "apps/editor/core/FieldOps.cpp",
+    "apps/editor/core/FieldOps.h",
+    "apps/editor/core/RouteOps.cpp",
+    "apps/editor/core/RouteOps.h",
+    "apps/editor/core/WaterOps.cpp",
+    "apps/editor/core/WaterOps.h",
+    "apps/editor/fledge/tile_ops.fdg",
+    "apps/editor/fledge/field_ops.fdg",
+    "apps/editor/fledge/route_ops.fdg",
+    "apps/editor/fledge/water_ops.fdg",
+    "apps/editor/fledge/water_bake.fdg",
+    "apps/editor/fledge/WaterCells.cpp",
+    "apps/editor/fledge/WaterCells.h"
   ],
   "traits": {
     "editable": false,

@@ -49,7 +49,12 @@ use launch_screens as launch
 use language_ops
 use lens_ops
 use light_ops
+use field_ops
 use map_check
+use route_ops
+use tile_ops
+use water_bake
+use water_ops
 use map_tiles
 use markup_words
 use material_rules
@@ -1407,6 +1412,24 @@ fn _agent_part(what: str) -> agent_journal.Part = what=="link" ? agent_journal.P
 	return map_check.overlaps(map_check.Objects { x, z, owner: [], kind, ids: [], types }, wide, tall)
 }
 
+// ---- water_bake.fdg
+
+@export(nemi_editor_fdg_water_roads) fn water_roads(roads: [f32], wide, tall, around: int) -> [u8] {
+	return water_bake.road_cells(roads, wide, tall, around)
+}
+
+@export(nemi_editor_fdg_water_restore) fn water_restore(cells, tiles: [u8], changed: [int]) {
+	water_bake.restore(cells, tiles, changed)
+}
+
+@export(nemi_editor_fdg_water_write) fn water_write(cells, tiles, wet, stone: [u8], water, cliff: int) -> [int] {
+	return water_bake.write(cells, tiles, wet, stone, water, cliff)
+}
+
+@export(nemi_editor_fdg_water_land) fn water_land(cells, roads: [u8], wide: int) -> [int] {
+	return water_bake.land(cells, roads, wide)
+}
+
 // ---- area_edit.fdg
 
 @export(nemi_editor_fdg_area_middle) fn area_middle(of: [i64]) -> i64 {
@@ -1478,6 +1501,10 @@ fn _ops(group: str) -> [ops.Op] {
 		"curves" => curve_ops.table()
 		"fog" => fog_ops.table()
 		"fx" => fx_ops.table()
+		"fields" => field_ops.table()
+		"routes" => route_ops.table()
+		"tiles" => tile_ops.table()
+		"water" => water_ops.table()
 		"graph_drafts" => graph_drafts.table()
 		"graph_links" => graph_links.table()
 		"haptics" => haptics_ops.table()

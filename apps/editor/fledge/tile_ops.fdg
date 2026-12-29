@@ -1,0 +1,112 @@
+// The layer of tiles of a map for agents: sets of tiles, painting by terrain, what lies at a cell. Sets and layers are read and drawn by the
+// host, see apps/editor/core/TileOps.cpp.
+use game_data as data
+use ops
+
+const _CLOSED = "no game is open: call open_game first"
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", "tiles."+what, with)
+
+fn _sets(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	if let sets = ops.answer(a) {
+		let out = data.new_object()
+		data.put(out, "tilesets", sets)
+		let layer = data.member(a.around, "map.tiles")
+		if layer.kind==data.OBJECT { data.put(out, "mapTileset", data.text_of(data.text_in(layer, "tileset", ""))) }
+		return ops.result(out)
+	}
+	return _ask("sets", data.nothing())
+}
+
+fn _drawn(x0, y0, x1, y1: int, note, summary: str) -> data.Node {
+	let step = ops.noted(ops.result(ops.done(summary)), note)
+	data.put(step, "kind", data.text_of("cells"))
+	let cells = data.new_list()
+	for x in [min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)] { push(cells.items, data.number_of(x)) }
+	data.put(step, "cells", cells)
+	return step
+}
+
+fn _start_tiles(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	let set = ops.text_param(a, "tileset", "")
+	if let _ = ops.answer(a) {
+		let size = data.member(a.around, "map.size").items
+		let last = [int(ops.whole_of(size[0], 1))-1, int(ops.whole_of(size[1], 1))-1]
+		return _drawn(0, 0, last[0], last[1], "Тайлы: "+set, "Слой тайлов "+set)
+	}
+	return _ask("start", a.params)
+}
+
+fn _paint_tile(a: ops.Ask) -> data.Node! {
+	let whole = ops.has_param(a, "rect")
+	let terrain = ops.text_param(a, "terrain", "")
+	let at: [int] = []
+	if whole {
+		let given = data.member(a.params, "rect").items
+		for i in 0..4 { push(at, i<len(given) ? int(ops.whole_of(given[i], 0)) : 0) }
+	} else {
+		let radius = int(ops.whole_param(a, "radius", 0))
+		for by in [-radius, radius] { for key in ["x", "y"] { push(at, int(ops.whole_param(a, key, 0))+by) } }
+	}
+	if let _ = ops.answer(a) { return _drawn(at[0], at[1], at[2], at[3], "Тайлы: "+terrain, "Тайлы «"+terrain+"»") }
+	return _ask("paint", a.params)
+}
+
+fn _tile_info(a: ops.Ask) -> data.Node! {
+	if let found = ops.answer(a) { return ops.result(found) }
+	return _ask("info", a.params)
+}
+
+fn _remove_tiles(_: ops.Ask) -> data.Node! {
+	return ops.map_part("tiles", data.nothing(), [], "Слой тайлов удалён", ops.done("Слой тайлов удалён"))
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "tileset_list",
+			about: "Tilesets of the open game (templates/<id>/tilesets/*.json) with their terrains: id, map char, gameplay cell "+
+				"kind, level, resource field, autotile type. The map's tile layer uses one of them.",
+			schema: @"{""properties"":{}}",
+			needs: "map.tiles",
+			run: _sets,
+		},
+		ops.Op {
+			name: "tiles_init",
+			about: "Give the open map a tile layer (2D tile games): every cell gets terrain 'fill' (default: the tileset's first), "+
+				"or with fromTerrain=true the first terrain matching each cell's current kind/level. Replaces an existing tile "+
+				"layer.",
+			schema: @"{""properties"":{""tileset"":{""type"":""string"",""description"":""e.g. tilesets/desert.json""},"+
+				@"""fill"":{""type"":""string""},""fromTerrain"":{""type"":""boolean""}},""required"":[""tileset""]}",
+			needs: "map.size",
+			run: _start_tiles,
+		},
+		ops.Op {
+			name: "tile_paint",
+			about: "Paint a tileset terrain on the map's tile layer at a circle (x, y, radius) or rect [x0,y0,x1,y1]. Edges/corners "+
+				"are chosen automatically (autotile) from neighbours; the terrain's gameplay (cell kind, cliff level, resource "+
+				"field) is written into the map. 'tile' places one exact atlas tile instead (autotile off). Undoable.",
+			schema: @"{""properties"":{""terrain"":{""type"":""string""},""x"":{""type"":""integer""},""y"":{""type"":""integer""},"+
+				@"""radius"":{""type"":""integer""},""rect"":{""type"":""array"",""items"":{""type"":""number""}},"+
+				@"""tile"":{""type"":""integer""}},""required"":[""terrain""]}",
+			needs: "",
+			run: _paint_tile,
+		},
+		ops.Op {
+			name: "tile_info",
+			about: "What the tile layer has at cell (x, y): terrain and the atlas tiles autotiling picked (under/top).",
+			schema: @"{""properties"":{""x"":{""type"":""integer""},""y"":{""type"":""integer""}},""required"":[""x"",""y""]}",
+			needs: "",
+			run: _tile_info,
+		},
+		ops.Op {
+			name: "tiles_remove",
+			about: "Remove the tile layer of the open map (gameplay terrain stays as baked).",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: _remove_tiles,
+		},
+	]
+}
