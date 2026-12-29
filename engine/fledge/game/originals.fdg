@@ -1,6 +1,7 @@
 use game/chance
 use game/clones
 use game/components
+use game/digest
 use game/dungeon
 use game/effects
 use game/events
@@ -726,7 +727,7 @@ fn sys_originals(g: game.Game) {
 		}
 		for c in crushers {
 			let victims: [pools.Entity] = []
-			map_grid.query25(g, gs.hash_, c.pos, c.r+num.one(), p1 => _step(g, c, rules, victims, p1))
+			map_grid.query(g, gs.hash_, c.pos, c.r+num.one(), p1 => _step(g, c, rules, victims, p1))
 			// touching: avoidance never lets them overlap
 			for v in victims {
 				let vu = pools.row(g.unit, v)
@@ -979,4 +980,45 @@ fn train_cost(g: game.Game, player: int, type_: int, time_mult: [num.Num]) -> [g
 		pairs.clear(cost)
 	}
 	return cost
+}
+
+fn hash_originals(g: game.Game, h: digest.Hasher) {
+	for at_p in sides.all(g, g.player_economy) {
+		let p = sides.of(g, g.player_economy, at_p)
+		digest.signed_narrow(h, p.heroes_made)
+		digest.narrow(h, len(p.dead_heroes))
+		for d in p.dead_heroes {
+			digest.narrow(h, d.type_)
+			digest.signed_narrow(h, d.level)
+			digest.number(h, d.xp)
+		}
+	}
+	for r in game_state.resurface_queue2(g).resurface {
+		digest.narrow(h, r.type_)
+		digest.narrow(h, r.owner)
+		digest.narrow(h, r.at)
+	}
+	for i in 0..len(g.shield.owner) {
+		if i>=len(g.shield.owner) { break }
+		let e = g.shield.owner[i]
+		digest.entity(h, e)
+		digest.number(h, g.shield.data[i].value_)
+		digest.narrow(h, g.shield.data[i].last_hit)
+	}
+	for i in 0..len(g.eater.owner) {
+		if i>=len(g.eater.owner) { break }
+		let e = g.eater.owner[i]
+		digest.entity(h, e)
+		digest.signed_narrow(h, g.eater.data[i].kills)
+	}
+	for i in 0..len(g.hero.owner) {
+		if i>=len(g.hero.owner) { break }
+		let e = g.hero.owner[i]
+		let hr = pools.at(g.hero, i)
+		digest.entity(h, e)
+		digest.narrow(h, hr.points)
+		for s in hr.skill {
+			digest.narrow(h, s)
+		}
+	}
 }

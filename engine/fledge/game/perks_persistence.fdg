@@ -1,0 +1,142 @@
+use game/archive
+use game/battle_deck
+use game/digest
+use game/perks
+use game/summons
+use game/through
+use game/xp_pickups
+
+fn io3(a: archive.Archive, s: summons.SummonState) {
+	through.through_map_long_summon_point_state(a, s.points)
+	through.through_map_long_ally_record(a, s.allies)
+	through.through_map_long_player_summons(a, s.players)
+	s.last_tick = archive.half(a, s.last_tick)
+	s.initialized = archive.flag(a, s.initialized)
+}
+
+fn io6(a: archive.Archive, p: summons.PlayerSummons) {
+	p.charges = archive.half(a, p.charges)
+	p.next_charge_at = archive.half(a, p.next_charge_at)
+}
+
+fn io5(a: archive.Archive, r: summons.AllyRecord) {
+	r.entity = archive.wide(a, r.entity, 8)
+	r.owner = archive.wide(a, r.owner, 8)
+	r.unit = archive.wide(a, r.unit, 8)
+	r.slot = archive.signed(a, r.slot, 4)
+	r.spawned_at = archive.half(a, r.spawned_at)
+	r.expires_at = archive.half(a, r.expires_at)
+	r.alive = archive.flag(a, r.alive)
+	r.acquired = archive.flag(a, r.acquired)
+}
+
+fn io4(a: archive.Archive, p: summons.SummonPointState) {
+	p.occupant = archive.wide(a, p.occupant, 8)
+	p.progress = archive.half(a, p.progress)
+	p.ready_at = archive.half(a, p.ready_at)
+	p.used = archive.flag(a, p.used)
+	p.pending = archive.flag(a, p.pending)
+}
+
+fn io2(a: archive.Archive, s: xp_pickups.PickupState) {
+	through.through_list_xp_orb(a, s.orbs)
+	s.next_id = archive.wide(a, s.next_id, 8)
+	s.last_tick = archive.half(a, s.last_tick)
+	s.initialized = archive.flag(a, s.initialized)
+}
+
+fn io7(a: archive.Archive, o: xp_pickups.XpOrb) {
+	o.id = archive.wide(a, o.id, 8)
+	o.owner = archive.wide(a, o.owner, 8)
+	o.value_ = archive.wide(a, o.value_, 8)
+	o.position = archive.point(a, o.position)
+	o.spawned_at = archive.half(a, o.spawned_at)
+	o.ready_at = archive.half(a, o.ready_at)
+	o.target_ = archive.wide(a, o.target_, 8)
+	o.speed = archive.number(a, o.speed)
+}
+
+fn io(a: archive.Archive, s: perks.PerkState) {
+	through.through_map_long_player_progress(a, s.players)
+	s.rng_state = archive.unsigned(a, s.rng_state)
+	s.rng_inc = archive.unsigned(a, s.rng_inc)
+	s.seeded = archive.flag(a, s.seeded)
+}
+
+fn io8(a: archive.Archive, p: perks.PlayerProgress) {
+	through.through_battle_deck(a, p.deck)
+	p.xp = archive.wide(a, p.xp, 8)
+	p.xp_remainder_milli = archive.wide(a, p.xp_remainder_milli, 8)
+	p.level = archive.half(a, p.level)
+	through.through_offer(a, p.offer)
+	through.through_list_mod_occurrence(a, p.mods)
+	p.next_occurrence = archive.unsigned(a, p.next_occurrence)
+	through.through_map_int_unsigned_int(a, p.recruits)
+}
+
+fn io11(a: archive.Archive, o: perks.ModOccurrence) {
+	o.id = archive.unsigned(a, o.id)
+	o.perk = archive.wide(a, o.perk, 8)
+	o.scope = perks.perk_scope_of(archive.small(a, perks.ordinal_perk_scope(o.scope), 1))
+	o.slot = archive.signed(a, o.slot, 4)
+	o.tick = archive.half(a, o.tick)
+	o.initial = archive.flag(a, o.initial)
+}
+
+fn io10(a: archive.Archive, o: perks.Offer) {
+	o.open = archive.flag(a, o.open)
+	o.revision = archive.half(a, o.revision)
+	o.level = archive.half(a, o.level)
+	o.rerolls_left = archive.half(a, o.rerolls_left)
+	through.through_list_offer_item(a, o.items)
+}
+
+fn io12(a: archive.Archive, i: perks.OfferItem) {
+	i.type_ = perks.offer_variant_of(archive.small(a, perks.ordinal_offer_variant(i.type_), 1))
+	i.perk = archive.wide(a, i.perk, 8)
+	i.slot = archive.signed(a, i.slot, 4)
+}
+
+fn io9(a: archive.Archive, d: battle_deck.BattleDeck) {
+	d.player = archive.wide(a, d.player, 8)
+	d.tech_level = archive.wide(a, d.tech_level, 8)
+	d.choice_count = archive.half(a, d.choice_count)
+	d.enforce_unlocks = archive.flag(a, d.enforce_unlocks)
+	through.through_list_deck_slot(a, d.slots)
+}
+
+fn io13(a: archive.Archive, s: battle_deck.DeckSlot) {
+	s.slot = archive.signed(a, s.slot, 4)
+	s.unit = archive.wide(a, s.unit, 8)
+	s.level = archive.half(a, s.level)
+	s.opened = archive.flag(a, s.opened)
+	s.in_team = archive.flag(a, s.in_team)
+	through.through_list_long(a, s.perks)
+}
+
+fn progression_hash3(value_: summons.SummonState) -> u64 {
+	var copy_ = summons.clone_summon_state(value_)
+	let a = archive.writer()
+	through.through_summon_state(a, copy_)
+	let h = digest.new_hasher()
+	digest.written(h, a.data)
+	return unchecked(u64(h.at))
+}
+
+fn progression_hash2(value_: xp_pickups.PickupState) -> u64 {
+	var copy_ = xp_pickups.clone_pickup_state(value_)
+	let a = archive.writer()
+	through.through_pickup_state(a, copy_)
+	let h = digest.new_hasher()
+	digest.written(h, a.data)
+	return unchecked(u64(h.at))
+}
+
+fn progression_hash(value_: perks.PerkState) -> u64 {
+	var copy_ = perks.clone_perk_state(value_)
+	let a = archive.writer()
+	through.through_perk_state(a, copy_)
+	let h = digest.new_hasher()
+	digest.written(h, a.data)
+	return unchecked(u64(h.at))
+}
