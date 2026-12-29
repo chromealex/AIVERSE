@@ -126,6 +126,8 @@ typedef uint8_t ReliefEnd;
 enum { ReliefEnd_Invalid = 0, ReliefEnd_Miss = 1, ReliefEnd_Hit = 2, ReliefEnd_Limited = 3 };
 typedef uint8_t FieldEnd;
 enum { FieldEnd_Unsupported = 0, FieldEnd_Incomplete = 1, FieldEnd_Miss = 2, FieldEnd_Hit = 3 };
+typedef uint8_t FloorDo;
+enum { FloorDo_SURVEY = 0, FloorDo_FORGET = 1, FloorDo_IS_DRY = 2, FloorDo_ROWS = 3, FloorDo_HEIGHT = 4, FloorDo_OPEN = 5, FloorDo_UNSURE = 6 };
 typedef uint8_t ReliefOp;
 enum { ReliefOp_Pattern = 0, ReliefOp_Constant = 1, ReliefOp_Height = 2, ReliefOp_Layer = 3, ReliefOp_Add = 4, ReliefOp_Subtract = 5, ReliefOp_Multiply = 6, ReliefOp_Min = 7, ReliefOp_Max = 8, ReliefOp_Invert = 9, ReliefOp_Remap = 10, ReliefOp_Blend = 11 };
 typedef uint8_t FollowFault;
@@ -5807,6 +5809,30 @@ FL_STATIC_ASSERT(offsetof(SeaFour, height0) == 160);
 FL_STATIC_ASSERT(offsetof(SeaFour, height1) == 164);
 FL_STATIC_ASSERT(offsetof(SeaFour, height2) == 168);
 FL_STATIC_ASSERT(offsetof(SeaFour, height3) == 172);
+typedef struct SeaView { double near; double far; double metre; double reach; double high; double wave; double aside; double bed; double sea; double clarity; double thin; double sight; double unsure; int32_t width; int32_t tall; bool is_phone; bool is_flat; bool is_down; bool has_heights; bool is_under; bool is_windy; } SeaView; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(SeaView) == 120);
+FL_STATIC_ASSERT(FL_ALIGNOF(SeaView) == 8);
+FL_STATIC_ASSERT(offsetof(SeaView, near) == 0);
+FL_STATIC_ASSERT(offsetof(SeaView, far) == 8);
+FL_STATIC_ASSERT(offsetof(SeaView, metre) == 16);
+FL_STATIC_ASSERT(offsetof(SeaView, reach) == 24);
+FL_STATIC_ASSERT(offsetof(SeaView, high) == 32);
+FL_STATIC_ASSERT(offsetof(SeaView, wave) == 40);
+FL_STATIC_ASSERT(offsetof(SeaView, aside) == 48);
+FL_STATIC_ASSERT(offsetof(SeaView, bed) == 56);
+FL_STATIC_ASSERT(offsetof(SeaView, sea) == 64);
+FL_STATIC_ASSERT(offsetof(SeaView, clarity) == 72);
+FL_STATIC_ASSERT(offsetof(SeaView, thin) == 80);
+FL_STATIC_ASSERT(offsetof(SeaView, sight) == 88);
+FL_STATIC_ASSERT(offsetof(SeaView, unsure) == 96);
+FL_STATIC_ASSERT(offsetof(SeaView, width) == 104);
+FL_STATIC_ASSERT(offsetof(SeaView, tall) == 108);
+FL_STATIC_ASSERT(offsetof(SeaView, is_phone) == 112);
+FL_STATIC_ASSERT(offsetof(SeaView, is_flat) == 113);
+FL_STATIC_ASSERT(offsetof(SeaView, is_down) == 114);
+FL_STATIC_ASSERT(offsetof(SeaView, has_heights) == 115);
+FL_STATIC_ASSERT(offsetof(SeaView, is_under) == 116);
+FL_STATIC_ASSERT(offsetof(SeaView, is_windy) == 117);
 typedef struct QualityState { double window_time; double window_ms; double since_change; double short_time; double no_gain_time; double no_gain_sum; float longest; float added; float best; float mean; float before_step; float gain; float baseline; float held; float before_up; float slow0; float slow1; float slow2; int32_t shadows; int32_t lights; int32_t materials; int32_t pages; int32_t first_shadows; int32_t first_lights; int32_t first_materials; int32_t first_pages; int32_t downs; int32_t ups; int32_t level; int32_t levels; int32_t frames; int32_t window_frames; int32_t window_slow; int32_t slow_windows; int32_t long_run; int32_t miss_windows; int32_t gain_windows; bool locked; bool disabled; bool gain_wanted; bool gain_known; bool last_down; bool restoring; } QualityState; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(QualityState) == 184);
 FL_STATIC_ASSERT(FL_ALIGNOF(QualityState) == 8);
@@ -15396,6 +15422,26 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_SeaCrest) == FL_ALIGNOF(int64_t));
 typedef struct { SeaFour *ptr; int64_t len; } fl_arr_SeaFour;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_SeaFour) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_fn_FloorDo_arr_f64_arr_f32_int__f64
+#define FL_TYPE_fl_fn_FloorDo_arr_f64_arr_f32_int__f64
+typedef struct { double (*fn)(void *ctx, FloorDo, fl_arr_f64, fl_arr_f32, int32_t); void *ctx; } fl_fn_FloorDo_arr_f64_arr_f32_int__f64;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_FloorDo_arr_f64_arr_f32_int__f64) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_f64_f64_f64_f64__f64
+#define FL_TYPE_fl_fn_f64_f64_f64_f64__f64
+typedef struct { double (*fn)(void *ctx, double, double, double, double); void *ctx; } fl_fn_f64_f64_f64_f64__f64;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_f64_f64_f64_f64__f64) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_f64_f64_f64__f64
+#define FL_TYPE_fl_fn_f64_f64_f64__f64
+typedef struct { double (*fn)(void *ctx, double, double, double); void *ctx; } fl_fn_f64_f64_f64__f64;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_f64_f64_f64__f64) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_void__f64
+#define FL_TYPE_fl_fn_void__f64
+typedef struct { double (*fn)(void *ctx); void *ctx; } fl_fn_void__f64;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_void__f64) == FL_ALIGNOF(void *));
+#endif
 #ifndef FL_TYPE_fl_arr_QualityState
 #define FL_TYPE_fl_arr_QualityState
 typedef struct { QualityState *ptr; int64_t len; } fl_arr_QualityState;
@@ -19659,6 +19705,13 @@ fl_arr_SeaHigh nemi_fdg_sea_step(SeaWind wind, int32_t side, bool all, fl_arr_in
 fl_arr_SeaCrest nemi_fdg_sea_largest(SeaWind wind, int32_t side, fl_arr_SeaHigh waves);
 double nemi_fdg_sea_rest(SeaWind wind, int32_t side);
 SeaSum nemi_fdg_sea_sum(fl_arr_SeaFour waves, int32_t count, double east, double north, double seconds);
+SeaSum nemi_fdg_sea_stand(fl_arr_SeaFour a, fl_arr_SeaFour b, fl_arr_SeaFour c, fl_arr_int near, double east, double north, double seconds, double depth, double open);
+double nemi_fdg_sea_belt(double y, bool is_slow);
+bool nemi_fdg_sea_differs(SeaWind a, SeaWind b);
+void nemi_fdg_sea_sheets(double east, double north, int32_t side, fl_arr_f32 a3);
+void nemi_fdg_sea_look(SeaView v, fl_arr_f64 ways, fl_arr_f32 wide, fl_arr_f32 colour, fl_arr_f32 a4, fl_arr_f32 beds, fl_arr_f64 more);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_fn_FloorDo_arr_f64_arr_f32_int__f64 nemi_fdg_sea_floor(fl_fn_f64_f64_f64_f64__f64 heights, fl_fn_f64_f64_f64__f64 ice, fl_fn_void__f64 clock, bool has_heights, bool has_ice);
 float nemi_fdg_quality_longest(float fps);
 QualityState nemi_fdg_quality_start(int32_t shadows, int32_t lights, int32_t materials, int32_t pages, int32_t levels, float longest, float added, bool disabled);
 bool nemi_fdg_quality_frame(fl_arr_QualityState state, fl_arr_f32 failed, double seconds);

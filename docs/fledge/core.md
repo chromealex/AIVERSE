@@ -100,6 +100,11 @@ snapshot 23 / 20, 1 % changed and a snapshot 17 / 18. Going back to a snapshot c
 textures give the ground). C++ / Fledge, gcc, a map of 40,000 painted cells: the picture of 256x256 cells 4.05 / 3.37 ms, 16 far levels 101 / 32 ms, the
 table of places 175 / 103 us, one word 135 / 145 ns, one place 29 / 27 ns.
 
+### Open sea
+
+`sea_floor.fdg` (the bed around the eye) and `sea_look.fdg` (what the shaders are told): `prepare` of 2,120 frames, C++ / Fledge, gcc, 7.8 / 7.4 s with a
+ground that costs most of it.
+
 ## Slower than the C++ was
 
 To speed up when all has moved. Times are C++ / Fledge.

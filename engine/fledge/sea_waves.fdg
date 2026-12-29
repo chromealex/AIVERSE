@@ -6,6 +6,7 @@ use math
 use simd
 
 extern fn tanh(x: f64) -> f64
+extern fn remainder(x, y: f64) -> f64
 
 const BANDS = 5
 const TAU: f64 = 6.283185307179586476925286766559
@@ -310,4 +311,80 @@ fn sum(waves: [SeaFour], count: int, east, north, seconds: f64) -> SeaSum {
 		u = u+c*(low+high*simd.f32x4_abs(c))*h
 	}
 	return SeaSum { east: f64(simd.f32x4_sum(e)), north: f64(simd.f32x4_sum(n)), up: f64(simd.f32x4_sum(u)) }
+}
+
+// Metres of depth in which the waves of a band lose most of their height.
+fn shoal(b: int) -> f64 = match b { 0 => 3.2, 1 => 1.3, 2 => 0.35, 3 => 0.10, _ => 0.03 }
+
+// The height of the surface over a place, and in `east` how far the waves have carried the water that stands here from its place on the still
+// sea. near: the groups of each band that move the water sideways enough to matter; open: the share of the waves of an open sea.
+fn stand(a, b, c: [SeaFour], near: [int], east, north, seconds, depth, open: f64) -> SeaSum {
+	var qe = east
+	var qn = north
+	var up = 0.0
+	var aside = 0.0
+	for pass in 0..3 { // the point of the still sea that has come to stand here
+		var de = 0.0
+		var dn = 0.0
+		up = 0.0
+		for band in 0..3 {
+			let waves = band==0 ? a : band==1 ? b : c
+			let part = (1.0-math.exp(-depth/shoal(band)))*open
+			let s = sum(waves, pass<2 ? min(near[band], len(waves)) : len(waves), qe, qn, seconds)
+			de += s.east*part
+			dn += s.north*part
+			up += s.up*part
+		}
+		if pass<2 {
+			qe = east-de
+			qn = north-dn
+		} else {
+			aside = math.hypot(de, dn)
+		}
+	}
+	return SeaSum { east: aside, north: 0.0, up: up }
+}
+
+// Where the wind blows to at a height `y` of a unit sphere, radians from the east to the north: trade winds, westerlies, polar winds. A body that is locked or turns slowly
+// has one cell of wind to the pole.
+fn belt(y: f64, is_slow: bool) -> f64 {
+	let lat = math.asin(math.clamp(y, -1.0, 1.0))
+	let a = abs(lat)*180.0/PI
+	let side = lat<0.0 ? -1.0 : 1.0
+	let west = is_slow||a<30.0||a>62.0
+	return (west ? PI : 0.0)+side*(west ? 0.45 : 0.4)
+}
+
+fn differs(a, b: SeaWind) -> bool {
+	let turn = a.heading-b.heading
+	let same = a.gravity==b.gravity&&a.speed==b.speed&&a.swell==b.swell&&b.heading==b.heading&&a.seed==b.seed
+	return !same||abs(math.atan2(math.sin(turn), math.cos(turn)))>0.3
+}
+
+fn _share(x: f64) -> f32 = f32(x-floor(x))
+// Whole numbers that a float holds; past 8 million cells the noise begins anew.
+fn _cell(x: f64) -> f32 = f32(remainder(floor(x), 16777216.0))
+
+// Of the block of sea_waves.fdg of the shaders: for each band its axes over its length and where the place stands in it, then the places in eight
+// sheets of noise and their cells. side: points of a band.
+fn sheets(e, n: f64, side: int, out: [f32]) {
+	for b in 0..BANDS {
+		let c = math.cos(_band_turn(b))
+		let s = math.sin(_band_turn(b))
+		let l = band_long(b)
+		out[b*4] = f32(c/l)
+		out[b*4+1] = f32(s/l)
+		out[b*4+2] = f32(f64(side)/l)
+		out[b*4+3] = f32(shoal(b))
+		out[20+b*4] = _share((c*e+s*n)/l)
+		out[20+b*4+1] = _share((c*n-s*e)/l)
+	}
+	for i in 0..8 {
+		let wide = match i { 0 => 1900.0, 1 => 430.0, 2 => 137.0, 3 => 41.0, 4 => 71.0, 5 => 19.0, 6 => 12.0, _ => 6.0 }
+		let tall = match i { 0 => 900.0, 1 => 270.0, _ => wide }
+		out[40+i*4] = _share(e/wide)
+		out[40+i*4+1] = _share(n/tall)
+		out[72+i*4] = _cell(e/wide)
+		out[72+i*4+1] = _cell(n/tall)
+	}
 }

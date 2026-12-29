@@ -24,3 +24,4 @@ nemi_fledge_test(road_data engine/roads/RoadTypes.cpp engine/roads/RoadNetworkDa
                  engine/data/Json.cpp)
 nemi_fledge_test(scene_tree engine/core/Fixed.cpp engine/core/FixedMath.cpp)
 nemi_fledge_test(ground_relief)
+nemi_fledge_test(sea_floor)
