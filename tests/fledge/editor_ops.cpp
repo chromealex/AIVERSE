@@ -10,7 +10,7 @@ using namespace nemi;
 namespace {
 std::string step(const char* group, const char* name, const char* params, const char* around = "{\"dir\":\"/game\"}", const char* file = "") {
     try {
-        return fledge::editorOpStep(group, name, params, around, file);
+        return fledge::editorStep(group, name, Json::parse(params), Json::parse(around), file).dump(-1);
     } catch (const std::runtime_error& e) {
         return std::string("! ") + e.what();
     }

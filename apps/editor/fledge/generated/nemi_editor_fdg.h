@@ -1108,7 +1108,7 @@ int32_t nemi_editor_fdg_ui_component(fl_arr_u8 texts, fl_arr_int spots, fl_arr_u
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_str nemi_editor_fdg_op_table(fl_str group);
 /* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
-int32_t nemi_editor_fdg_op_step(fl_str group, fl_str name, fl_str params, fl_str around, fl_arr_u8 file, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+int32_t nemi_editor_fdg_op_step(fl_str group, fl_str name, fl_arr_u8 texts, fl_arr_int spots, int32_t second, fl_arr_u8 file, fl_arr_int rows, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
 
 #ifdef __cplusplus
 }

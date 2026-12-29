@@ -13,11 +13,40 @@ std::vector<EditorOp> editorOps(std::string_view group) {
     return out;
 }
 
-std::string editorOpStep(std::string_view group, std::string_view name, std::string_view params, std::string_view around, std::string_view file) {
-    const EditorMemory memory;
-    fl_str step{};
-    need(nemi_editor_fdg_op_step(given(group), given(name), given(params), given(around), items(std::span(reinterpret_cast<const uint8_t*>(file.data()), file.size())), &step));
-    return text(step);
+Json editorStep(std::string_view group, std::string_view name, const Json& params, const Json& around, std::string_view file) {
+    constexpr size_t most = size_t(1) << 20; // a thread keeps no more than that of any part for its next step
+    static thread_local JsonRows asked;
+    static thread_local std::vector<int32_t> rows;
+    asked.rows.clear();
+    asked.texts.clear();
+    asked.add(params);
+    const auto second = int32_t(asked.rows.size());
+    asked.add(around);
+    if (rows.empty()) rows.resize(1024);
+    const fl_arr_u8 words = items(std::span(reinterpret_cast<const uint8_t*>(asked.texts.data()), asked.texts.size()));
+    const fl_arr_int spots{&asked.rows.data()->kind, int64_t(asked.rows.size() * 4)};
+    const BriefEditorMemory memory;
+    fl_arr_str texts{};
+    // The first number is how many there are; with too little room the step is made again.
+    for (;;) {
+        need(nemi_editor_fdg_op_step(given(group), given(name), words, spots, second, items(std::span(reinterpret_cast<const uint8_t*>(file.data()), file.size())),
+                                     items(std::span(rows)), &texts));
+        if (size_t(rows[0]) <= rows.size()) break;
+        rows.resize(size_t(rows[0]));
+    }
+    Json made;
+    const int32_t* at = rows.data() + 1;
+    const fl_str* text = texts.ptr;
+    JsonRows::read(made, at, [&] {
+        const fl_str& x = *text++;
+        return std::string_view(x.ptr, size_t(x.len));
+    });
+    if (asked.texts.size() + asked.rows.size() * sizeof(JsonRows::Spot) + file.size() + rows.size() * sizeof(int32_t) > most) {
+        nemi_editor_fdg_thread_end();
+        asked = {};
+        rows = {};
+    }
+    return made;
 }
 
 } // namespace nemi::fledge

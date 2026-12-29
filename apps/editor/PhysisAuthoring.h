@@ -21,7 +21,7 @@ inline const Json& read(const MapDoc& doc) {
 }
 
 inline Json step(const char* name, const Json& params) {
-    return Json::parse(fledge::editorOpStep("zone_edits", name, params.dump(-1), "{}", {}));
+    return fledge::editorStep("zone_edits", name, params);
 }
 
 inline Json defaultConfig() { return step("usual", Json::object()); }

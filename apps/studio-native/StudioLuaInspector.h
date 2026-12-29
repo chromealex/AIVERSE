@@ -204,7 +204,7 @@ class StudioLuaInspector {
     static Json step(const char* name, std::initializer_list<std::pair<const char*, const Json*>> with) {
         Json params = Json::object();
         for (const auto& [key, value] : with) params.set(key, *value);
-        return Json::parse(fledge::editorOpStep("inspector_edits", name, params.dump(-1), "{}", {}));
+        return fledge::editorStep("inspector_edits", name, params);
     }
     void needFile(const std::string& asset) const {
         namespace fs = std::filesystem;

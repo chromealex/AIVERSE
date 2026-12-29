@@ -1527,12 +1527,35 @@ fn _ops(group: str) -> [ops.Op] {
 	return out
 }
 
-// The step that a host makes for an operation, as JSON; `params` and `around` are JSON objects.
-@export(nemi_editor_fdg_op_step) fn op_step(group, name, params, around: str, file: [u8]) -> str! {
+// The step that a host makes for an operation. Its parameters and, from the row `second`, what it needs of the project come as rows, see
+// _spots. The step is in `rows` after the number of all, as JsonRows::read wants it; what does not fit there is only counted. Its texts are
+// the result.
+@export(nemi_editor_fdg_op_step) fn op_step(group, name: str, texts: [u8], spots: [int], second: int, file: [u8], rows: [int]) -> [str]! {
 	for op in _ops(group) {
 		if op.name==name {
-			return data.write(op.run(ops.Ask { params: data.parse(params)?, file: file, around: data.parse(around)? })?)
+			let all = _spots(spots)
+			let step = op.run(ops.Ask { params: data.tree(texts, texts, all, 0), file: file, around: data.tree(texts, texts, all, second) })?
+			let said: [str] = []
+			rows[0] = _tell(step, rows, said, 1)
+			return said
 		}
 	}
 	fail("unknown operation '"+name+"'")
+}
+
+fn _tell(x: data.Node, rows: [int], said: [str], from: int) -> int {
+	if from+2<=len(rows) {
+		rows[from] = x.kind
+		rows[from+1] = len(x.items)
+	}
+	if x.kind<data.LIST {
+		if x.kind!=data.NOTHING { push(said, x.text) }
+		return from+2
+	}
+	var at = from+2
+	for i in 0..len(x.items) {
+		if x.kind==data.OBJECT { push(said, x.names[i]) }
+		at = _tell(x.items[i], rows, said, at)
+	}
+	return at
 }

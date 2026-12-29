@@ -8,7 +8,6 @@
 Compared outside of the tree with the C++ from before: 200,000 changes of 27,000 random maps, right and wrong ones, give the same maps, answers,
 errors and steps of the history. `moveField` with an unknown zone says "group contains an unknown field ID" now; only a test calls it.
 
-One change takes 24 to 35 us, before 7 to 23 us: the block goes there and back as JSON text. It happens once for an action of a person or an
-agent. The bridge itself is the next thing to make faster.
+One change takes 14 to 23 us, before 6 to 19 us (with stage 76). It happens once for an action of a person or an agent.
 
 Not run: the full build with this stage, Windows, macOS.
