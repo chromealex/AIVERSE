@@ -13,8 +13,8 @@ namespace {
 enum { Wide, High, Columns, Nearest, Sorts, Head };   // tile_maps.fdg
 enum { Letter, Cell, Level, Field, Density, Colour, Join = 8, Under, Depleted, Plain, Plains, Joined, Same, Sames, Near, Sort = 24 };
 
-template <class T> Items all(const std::vector<T>& list) { return items(std::span(list)); }
-Items letters(const std::string& s) { return items(std::span(reinterpret_cast<const uint8_t*>(s.data()), s.size())); }
+template <class List> Items all(const List& list) { return items(std::span(list.data(), list.size())); }
+template <class List> Items letters(const List& s) { return items(std::span(reinterpret_cast<const uint8_t*>(s.data()), s.size())); }
 [[noreturn]] void refuse() { throw std::runtime_error(nemi_fdg_error()); }
 int cellsOf(int w, int h) { return w > 0 && h > 0 ? w * h : 0; }
 
