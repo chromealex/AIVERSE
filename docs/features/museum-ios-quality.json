@@ -14,7 +14,7 @@
     "demos/museum/README.md",
     "demos/museum/prepare_ios.py",
     "demos/museum/time-of-day.json",
-    "engine/platform/ios/PlatformIOS.mm",
+    "engine/platform/ios/PlatformIOS.cpp",
     "tools/renderbench/museum_showcase.py"
   ],
   "traits": {

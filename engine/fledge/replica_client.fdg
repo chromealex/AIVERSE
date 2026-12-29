@@ -1,5 +1,5 @@
 // The client of replication (engine/net/replica/Replica.h): reads snapshots, keeps the last values of each object, and shows them
-// a little late, so that there is a value after each moment to go to. Nothing is kept here: the rows belong to the host.
+// a little late, so that there is a value after each moment to go to. What a client keeps is in replica_viewer.fdg.
 // GPU-TWIN: exempt — bits of some hundred objects in a packet, one after the other.
 // SIMD: exempt — the same.
 use math
@@ -63,7 +63,7 @@ fn _next(b: wire.BitsIn, d: [u8], last: int, first: bool) -> int {
 	return id<=0||id>=MOST_IDS||!b.good ? 0 : int(id)
 }
 
-fn _place(known: [ReplicaKnown], from, thing: int) -> int {
+fn place(known: [ReplicaKnown], from, thing: int) -> int {
 	var low = from
 	var high = len(known)
 	while low<high {
@@ -79,9 +79,9 @@ fn _place(known: [ReplicaKnown], from, thing: int) -> int {
 
 // Reads a whole snapshot. `known` are the objects of the client by number, `numbers` what they have now. Nothing of it counts if
 // anything is wrong.
-fn read(d: [u8], newest: long, known: [ReplicaKnown], held: [ReplicaHeld], numbers: [u64], classes: [wire.ReplicaClass], fields: [wire.ReplicaField], class_bits: int, removed: [int], entries: [ReplicaEntry], came: [u64]) -> ReplicaHead {
-	let b = wire.BitsIn { at: 8, word: 0, left: 0, good: true }
-	let all = long(len(d))*8
+fn read(d: [u8], size: int, newest: long, known: [ReplicaKnown], held: [ReplicaHeld], numbers: [u64], classes: [wire.ReplicaClass], fields: [wire.ReplicaField], class_bits: int, removed: [int], entries: [ReplicaEntry], came: [u64]) -> ReplicaHead {
+	let b = wire.BitsIn { size, at: 8, word: 0, left: 0, good: true }
+	let all = long(size)*8
 	let seq = long(wire.take(b, d, 32))
 	let tick = long(wire.take(b, d, 32))
 	let input = long(wire.take(b, d, 32))
@@ -116,7 +116,7 @@ fn read(d: [u8], newest: long, known: [ReplicaKnown], held: [ReplicaHeld], numbe
 			age = int(wire.take(b, d, OF_AGE))
 			if !b.good||class>=len(classes) { return _head(1) }
 		} else {
-			place = _place(known, place, last)
+			place = place(known, place, last)
 			while leaving<int(gone)&&removed[leaving]<last { leaving++ }
 			if place>=len(known)||known[place].thing!=last||leaving<int(gone)&&removed[leaving]==last { return _head(1) }
 			row = known[place].row
@@ -154,8 +154,9 @@ fn read(d: [u8], newest: long, known: [ReplicaKnown], held: [ReplicaHeld], numbe
 }
 
 // Gives the objects their new numbers, and their past one moment more. The host has made room for two.
-fn apply(classes: [wire.ReplicaClass], fields: [wire.ReplicaField], entries: [ReplicaEntry], came: [u64], held: [ReplicaHeld], numbers: [u64], times: [f64], past: [wire.ReplicaValue], time, interval, shown: f64) {
-	for e in entries {
+fn apply(classes: [wire.ReplicaClass], fields: [wire.ReplicaField], entries: [ReplicaEntry], count: int, came: [u64], held: [ReplicaHeld], numbers: [u64], times: [f64], past: [wire.ReplicaValue], time, interval, shown: f64) {
+	for i in 0..count {
+		let e = entries[i]
 		let h = held[e.row]
 		let c = classes[h.kind]
 		let snaps = c.snaps
@@ -220,8 +221,11 @@ fn _mixed(a, b: wire.ReplicaValue, x: f32) -> wire.ReplicaValue {
 
 // The values of all snapshot fields of some objects at a time; they go behind the moments of the object. `newest` is the time of the newest snapshot; an object in it goes on as
 // it moved for at most `further` milliseconds.
-fn values_at(classes: [wire.ReplicaClass], fields: [wire.ReplicaField], known: [ReplicaKnown], held: [ReplicaHeld], times: [f64], past: [wire.ReplicaValue], time, newest, further: f64) {
-	for k in known { _values_at(classes[held[k.row].kind], fields, held[k.row], times, past, time, newest, further) }
+fn values_at(classes: [wire.ReplicaClass], fields: [wire.ReplicaField], known: [ReplicaKnown], from, count: int, held: [ReplicaHeld], times: [f64], past: [wire.ReplicaValue], time, newest, further: f64) {
+	for i in from..from+count {
+		let h = held[known[i].row]
+		_values_at(classes[h.kind], fields, h, times, past, time, newest, further)
+	}
 }
 
 fn _values_at(c: wire.ReplicaClass, fields: [wire.ReplicaField], h: ReplicaHeld, times: [f64], past: [wire.ReplicaValue], time, newest, further: f64) {

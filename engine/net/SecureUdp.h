@@ -12,7 +12,7 @@
 //   session id travels in the clear so an authenticated packet from a new address (NAT rebinding,
 //   Wi-Fi -> LTE handover) moves the session there instead of dropping the player.
 // - No amplification: the request is padded to 1000 bytes; challenge, pong and rejects are smaller.
-// - Reliability: the same ReliableChannel / LatestChannel as plain UDP, with redundancy for small
+// - Reliability: the same Channel as plain UDP, with redundancy for small
 //   messages so 10-20% loss costs about one tick, not an RTO (SecureLinkConfig::redundancyMs).
 // - Unconnected ping/pong for server selection before matchmaking (sendBattlePing / readBattlePong).
 // Native builds only (browsers have no UDP: web clients use wss through a proxy; see docs/battle-net.md).

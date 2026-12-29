@@ -1,0 +1,129 @@
+// The clipboard, links, folders, permissions, speech and gamepads of macOS and iOS. GPU-TWIN: exempt - calls of the operating system.
+use apple/api as a
+use objc
+
+const PLAIN_TEXT = "NSPasteboardTypeString"
+const AT_ONCE = 0 // AVSpeechBoundaryImmediate
+const SLOTS = 4
+
+fn _board() -> objc.id { return objc.send(objc.cls(a.is_desktop() ? "NSPasteboard" : "UIPasteboard"), "generalPasteboard") }
+
+fn clipboard() -> str { return objc.text(a.is_desktop() ? a.text_of_kind(_board(), a.constant(PLAIN_TEXT)) : objc.send(_board(), "string")) }
+
+fn copy_text(text: str) {
+	let board = _board()
+	if !a.is_desktop() {
+		a.paste(board, objc.nsstr(text))
+		return
+	}
+	a.clear(board)
+	a.set_text(board, objc.nsstr(text), a.constant(PLAIN_TEXT))
+}
+
+fn copy_png(bytes: ptr, size: long) -> bool {
+	let board = _board()
+	let data = a.data(bytes, size)
+	if !a.is_desktop() {
+		a.paste_data(board, data, objc.nsstr("public.png")) // which does not say whether it worked
+		return true
+	}
+	a.clear(board)
+	return a.set_data(board, data, a.constant("NSPasteboardTypePNG"))
+}
+
+fn open_link(address: str) -> bool {
+	let url = a.url(objc.nsstr(address))
+	if objc.is_nil(url) { return false }
+	if a.is_desktop() { return a.open_url(objc.send(objc.cls("NSWorkspace"), "sharedWorkspace"), url) }
+	a.open_outside(objc.send(objc.cls("UIApplication"), "sharedApplication"), url, objc.send(objc.cls("NSDictionary"), "dictionary"), objc.nil())
+	return true
+}
+
+// The folder of the program's files: in the bundle; on a Mac "" when it has none
+fn content() -> str {
+	let inside = a.joined(objc.send(objc.send(objc.cls("NSBundle"), "mainBundle"), "resourcePath"), objc.nsstr("content"))
+	return !a.is_desktop()||a.path_exists(objc.send(objc.cls("NSFileManager"), "defaultManager"), inside) ? objc.text(inside) : ""
+}
+
+// 9: the documents, 14: Application Support
+fn folder(kind: long) -> str {
+	let all = a.folders(kind)
+	return a.count(all)>0 ? objc.text(a.at(all, 0)) : ""
+}
+
+// ---- the microphone and the camera
+
+fn _media(sound: bool) -> objc.id { return a.constant(sound ? "AVMediaTypeAudio" : "AVMediaTypeVideo") }
+
+// AVAuthorizationStatus: 0 not asked, 1 restricted, 2 denied, 3 granted
+fn allowed(sound: bool) -> int { return int(a.allowed(_media(sound))) }
+
+extern fn _answer(f: fn(bool)) -> ptr = "fdg_objc_block"
+
+fn _answered(yes: bool) {}
+
+// The answer comes on another thread, any time later: `allowed` has it then.
+fn ask(sound: bool) { a.ask_for(_media(sound), objc.take(_answer(_answered))) }
+
+// ---- speech
+
+fn new_speaker() -> ptr { return objc.lend(objc.new("AVSpeechSynthesizer")) } // for the whole run
+
+fn say(speaker: ptr, text, language: str, interrupt: bool) -> bool {
+	let t = objc.nsstr(text)
+	if objc.is_nil(t) { return false }
+	let s = objc.borrow(speaker)
+	if interrupt&&a.is_speaking(s) { a.stop_speaking(s, AT_ONCE) }
+	let u = a.utterance(t)
+	if len(language)>0 {
+		let v = a.voice(objc.nsstr(language))
+		if !objc.is_nil(v) { a.set_voice(u, v) }
+	}
+	a.speak(s, u)
+	return true
+}
+
+fn hush(speaker: ptr) { a.stop_speaking(objc.borrow(speaker), AT_ONCE) }
+
+fn reads_screen() -> bool {
+	return a.is_desktop() ? a.voice_over(objc.send(objc.cls("NSWorkspace"), "sharedWorkspace")) : a.ask("UIAccessibilityIsVoiceOverRunning", 0)&0xff==1
+}
+
+// ---- gamepads: in the order they came
+
+fn pads() -> objc.id { return objc.send(objc.cls("GCController"), "controllers") }
+
+fn pad(all: objc.id, slot: int) -> objc.id { return slot<int(a.count(all)) ? a.at(all, slot) : objc.nil() }
+
+fn vendor(slot: int) -> str {
+	let name = a.name_of(pad(pads(), slot))
+	return objc.is_nil(name) ? "Gamepad" : objc.text(name)
+}
+
+fn _stick(g: objc.id, name: str, axes: [f32], at: int) {
+	let s = objc.send(g, name)
+	axes[at] = a.value(objc.send(s, "xAxis"))
+	axes[at+1] = -a.value(objc.send(s, "yAxis")) // up is more there
+}
+
+// The buttons of a pad as bits in the order of PadButton and its axes in the order of PadAxis, four rows of six; -1 without a pad
+fn read_pads(buttons: [int], axes: [f32]) {
+	let all = pads()
+	for slot in 0..SLOTS {
+		buttons[slot] = -1
+		let g = objc.send(pad(all, slot), "extendedGamepad")
+		if objc.is_nil(g) { continue }
+		let cross = objc.send(g, "dpad")
+		let first = ["buttonA", "buttonB", "buttonX", "buttonY", "leftShoulder", "rightShoulder", "buttonOptions", "buttonMenu", "leftThumbstickButton", "rightThumbstickButton"]
+		var bits = 0
+		for i in 0..len(first) { if a.is_pressed(objc.send(g, first[i])) { bits |= 1<<i } }
+		let ways = ["up", "down", "left", "right"]
+		for i in 0..4 { if a.is_pressed(objc.send(cross, ways[i])) { bits |= 1<<(10+i) } }
+		if a.is_pressed(objc.send(g, "buttonHome")) { bits |= 1<<14 }
+		buttons[slot] = bits
+		_stick(g, "leftThumbstick", axes, slot*6)
+		_stick(g, "rightThumbstick", axes, slot*6+2)
+		axes[slot*6+4] = a.value(objc.send(g, "leftTrigger"))
+		axes[slot*6+5] = a.value(objc.send(g, "rightTrigger"))
+	}
+}

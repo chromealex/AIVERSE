@@ -37,6 +37,7 @@ LIBRARIES = {
     "nemi_gl_fdg": ROOT / "engine/gfx/gl/fledge",
     "nemi_webgpu_fdg": ROOT / "engine/gfx/webgpu/fledge",
     "nemi_d3d_fdg": ROOT / "engine/gfx/d3d/fledge",
+    "nemi_apple_fdg": ROOT / "engine/platform/apple/fledge",
     "nemi_system_fdg": ROOT / "engine/system/fledge",
     "nemi_codecs_fdg": ROOT / "engine/video/windows/fledge",
     "nemi_menus_fdg": ROOT / "engine/ui/fledge",
@@ -47,7 +48,9 @@ LIBRARIES = {
 }
 # Vulkan of Fledge's std has handles that are pointers, which are too small on 32 bits; WebAssembly and phones cannot run programs.
 # Direct3D and the codecs of Windows are only in programs for 64-bit Windows.
-ONLY_64_BITS = {"nemi_gfx_fdg", "nemi_d3d_fdg", "nemi_codecs_fdg", "nemi_build_fdg"}
+ONLY_64_BITS = {"nemi_gfx_fdg", "nemi_d3d_fdg", "nemi_codecs_fdg", "nemi_build_fdg", "nemi_apple_fdg"}
+# The compiler takes the frameworks of Apple only for a target of Apple; the C is the same for a Mac and a phone.
+FOR_APPLE = {"nemi_apple_fdg"}
 # A page in a browser alone has it, with functions in JavaScript.
 FOR_WEB = {"nemi_webgpu_fdg"}
 # Libraries that are compiled in units (units.py): one file of the engine's code took one core five minutes.
@@ -132,8 +135,12 @@ def stub_tools(folder):
     clang.write_text('#!/bin/sh\n[ "$1" = --version ] && echo "clang version 0"\n'
                      'while [ $# -gt 0 ]; do [ "$1" = -o ] && : >"$2"; shift; done\n')
     clang.chmod(0o755)
-    for tool in ("clang++", "llvm-ar", "llvm-ranlib", "wasm-ld", "ar", "ranlib", "ld", "objcopy", "strip"):
+    for tool in ("clang++", "llvm-ar", "llvm-ranlib", "wasm-ld", "ar", "ranlib", "ld", "libtool", "lipo", "nm", "objcopy", "strip"):
         shutil.copy(clang, clang.parent / tool)
+    # on a Mac it finds the others and the SDK
+    xcrun = clang.parent / "xcrun"
+    xcrun.write_text('#!/bin/sh\nfor last; do :; done\n[ "$last" = --show-sdk-path ] && echo "${0%/*}/.." && exit\necho "${0%/*}/$last"\n')
+    xcrun.chmod(0o755)
     return clang.parent.parent
 
 
@@ -200,6 +207,17 @@ def portable(wide, narrow, made_by):
     return "\n".join(out) + "\n"
 
 
+def with_calls_in_callbacks(code):
+    """The library lets go what the call before the last one gave when the host calls it again, but only outside of calls. In a callback of
+    Objective-C, such as a method of a plugin that sends an event, the arena is that of the callback, and what the compiler's runtime then ends is not
+    what it thinks: the next call ends a pool of objects that is gone. So a call in a callback is one within a call."""
+    for old in ("if (top && tn_lib_depth == 0 && !tn_guard", "if (TN_LIKELY(tn_lib_ready && !tn_lib_check && tn_lib_depth == 0 && !tn_guard"):
+        if code.count(old) != 1:
+            sys.exit("no start of a call found in the generated C: has the compiler changed?")
+        code = code.replace(old, old.replace("tn_lib_depth == 0", "!tn_cb_top && tn_lib_depth == 0"))
+    return code
+
+
 def wide_only(code, made_by):
     return f"// Made by {made_by}. Do not edit.\n#if __SIZEOF_POINTER__ == 8\n{code}#endif\n"
 
@@ -214,7 +232,8 @@ def make(name, compiler, folder, made_by=""):
     tools = stub_tools(folder)
     small = folder / "32"
     small.mkdir()
-    builds = [lambda: fledge(source, compiler, "build", "--release", "--lib", "static", f"{name}.fdg", "-o", folder / f"lib{name}.a",
+    target = ["--target", "aarch64-apple-ios"] if name in FOR_APPLE else []
+    builds = [lambda: fledge(source, compiler, "build", "--release", *target, "--lib", "static", f"{name}.fdg", "-o", folder / f"lib{name}.a",
                              "--emit-c", folder / f"{name}.c", PATH=f"{tools / 'bin'}{os.pathsep}{os.environ['PATH']}")]
     if name not in ONLY_64_BITS:
         builds.append(lambda: fledge(source, compiler, "build", "--target", "wasm32-browser", "--lib", "static", f"{name}.fdg",
@@ -223,7 +242,8 @@ def make(name, compiler, folder, made_by=""):
         list(both.map(lambda build: build(), builds))
     version = subprocess.run([compiler, "--version"], capture_output=True, text=True, check=True).stdout
     if name in ONLY_64_BITS:
-        code = wide_only(with_inlined_values(with_sizes(without_local_paths((folder / f"{name}.c").read_text(encoding="utf-8")))), made_by)
+        code = with_inlined_values(with_sizes(without_local_paths((folder / f"{name}.c").read_text(encoding="utf-8"))))
+        code = wide_only(with_calls_in_callbacks(code) if name in FOR_APPLE else code, made_by)
     else:
         wide, narrow = (with_inlined_values(with_likely_loops(with_sizes(without_local_paths((folder / file).read_text(encoding="utf-8")))))
                         for file in (f"{name}.c", f"32/{name}.c"))

@@ -87,7 +87,17 @@ if(NOT EMSCRIPTEN)
     add_library(nemi_system STATIC EXCLUDE_FROM_ALL ${_dir}/System.cpp)
     target_include_directories(nemi_system PUBLIC ${NEMI_FLEDGE_ROOT})
     target_compile_features(nemi_system PUBLIC cxx_std_20)
-    nemi_fledge_add_c(nemi_system nemi_system_fdg "${_dir}/generated/nemi_system_fdg.c;${_dir}/SocketHost.c;${_dir}/NativeCall.c" -lws2_32)
+    nemi_fledge_add_c(nemi_system nemi_system_fdg "${_dir}/generated/nemi_system_fdg.c;${_dir}/SocketHost.c;${_dir}/NativeCall.c;${_dir}/AppleCalls.c" -lws2_32)
+endif()
+
+# The window, input, small services and web requests of macOS and iOS (engine/platform/apple/fledge). It finds the classes of the frameworks at run
+# time; the program links them.
+if(APPLE)
+    set(_dir ${NEMI_FLEDGE_ROOT}/engine/platform/apple/fledge)
+    add_library(nemi_apple STATIC EXCLUDE_FROM_ALL ${_dir}/apple/api.c)
+    target_include_directories(nemi_apple PUBLIC ${NEMI_FLEDGE_ROOT})
+    nemi_fledge_add_c(nemi_apple nemi_apple_fdg "${_dir}/generated/nemi_apple_fdg.c")
+    target_link_libraries(nemi_apple PUBLIC "-framework Foundation")
 endif()
 
 # An engine that is exported with a game has no tools (tools/nemibuild/fledge/game_sources.fdg).
@@ -182,7 +192,11 @@ set(NEMI_SCRIPTS_DIR ${NEMI_FLEDGE_ROOT}/engine/fledge/scripts/generated CACHE P
     "What tools/fledge/scripts.py made: the view scripts that this build has")
 file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/fledge/scripts.cpp CONTENT "// a library needs a file of its own where the C is a DLL\n")
 add_library(nemi_scripts STATIC EXCLUDE_FROM_ALL ${CMAKE_BINARY_DIR}/fledge/scripts.cpp)
-target_include_directories(nemi_scripts PUBLIC ${NEMI_SCRIPTS_DIR} ${NEMI_FLEDGE_ROOT})
+# Not the folder itself: where names of files have no case, its VERSION would be taken for the header <version> of C++.
+foreach(_file nemi_scripts.h scripts.inc)
+    file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/fledge/scripts/${_file} CONTENT "#include \"${NEMI_SCRIPTS_DIR}/${_file}\"\n")
+endforeach()
+target_include_directories(nemi_scripts PUBLIC ${CMAKE_BINARY_DIR}/fledge/scripts ${NEMI_FLEDGE_ROOT})
 target_link_libraries(nemi_scripts PUBLIC Threads::Threads)
 nemi_fledge_add_c(nemi_scripts nemi_scripts "${NEMI_SCRIPTS_DIR}/nemi_scripts.c;${NEMI_FLEDGE_ROOT}/engine/fledge/scripts/Host.c")
 
@@ -268,6 +282,10 @@ if(NEMI_BUILD_TESTS)
     function(nemi_fledge_test name)
         add_executable(nemi_fledge_${name}_tests tests/fledge/${name}.cpp ${ARGN})
         target_link_libraries(nemi_fledge_${name}_tests PRIVATE nemi_fledge)
+        # The sums are of x86-64. Clang makes one operation of a*b+c on ARM, which rounds otherwise.
+        if(NOT MSVC)
+            target_compile_options(nemi_fledge_${name}_tests PRIVATE -ffp-contract=off)
+        endif()
         add_test(NAME fledge_${name} COMMAND nemi_fledge_${name}_tests)
     endfunction()
     # Each area has its own file of tests, so that work on one does not meet work on another.

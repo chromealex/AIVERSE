@@ -39,7 +39,7 @@
     "engine/platform/Platform.h",
     "engine/platform/linux/GpuOffload.h",
     "engine/platform/linux/PlatformLinux.cpp",
-    "engine/platform/macos/PlatformMac.mm",
+    "engine/platform/macos/PlatformMac.cpp",
     "engine/platform/web/PlatformWeb.cpp",
     "engine/platform/windows/PlatformWin32.cpp",
     "platform/macos/Info.plist.in",
