@@ -5,22 +5,17 @@
 // branch is inactive, and packs their active ripples first, so the image is identical to the mobile program
 // (tests/render/nereid_gles_parity.cpp --mobile-lite: exact RGBA). Fewer live registers and no 16-step loop
 // on still water are the only differences. Presentation only; no ECS, no simulation state.
+// The rules are engine/fledge/water_looks.fdg (fledge/WaterRules.cpp).
 // NEMI_NEREID_MOBILE_LITE=1 builds and uses it (diagnostic); auto (default) and 0 keep the mobile program.
 #pragma once
-#include <array>
-#include <cmath>
 #include <cstddef>
+#include <span>
 #include <string_view>
 
 namespace nemi::render {
 
 enum class NereidMobileLiteMode { Auto, ForceOn, ForceOff, Invalid };
-inline NereidMobileLiteMode parseNereidMobileLiteMode(std::string_view value) {
-    if (value.empty() || value == "auto") return NereidMobileLiteMode::Auto;
-    if (value == "1" || value == "on") return NereidMobileLiteMode::ForceOn;
-    if (value == "0" || value == "off") return NereidMobileLiteMode::ForceOff;
-    return NereidMobileLiteMode::Invalid;
-}
+NereidMobileLiteMode parseNereidMobileLiteMode(std::string_view value);
 // Opt-in only (=1). Exact by construction, but on the Adreno 610 the driver compiles it into a SLOWER program:
 // nereid_gles_parity --variant-profile, full-coverage throughput, 2026-12-05: mobile 30.2 / 35.8 / 41.9 ms,
 // lite 50.8 / 66.8 / 54.8 ms (still water / optics / ripples). Auto therefore keeps the mobile program; an invalid
@@ -41,30 +36,11 @@ struct NereidMobileLitePacket {
     float currentX = 0, currentZ = 0; // waterHydraulics.xy: contact-wake probes when speed > 0.01
     float foamDepth = 0;           // color.y: contact foam (and its wake) when > 0.001
 };
-inline bool nereidMobileLiteEligible(const NereidMobileLitePacket& p) {
-    if (!p.markedWater || p.cascade || p.localFlowTexture || p.debugView || p.interiorVolumes) return false;
-    if (!(p.rapidIntensity <= 0.001f)) return false;   // NaN fails closed
-    const float speed = std::hypot(p.currentX, p.currentZ);
-    const bool wake = p.foamDepth > 0.001f && !(speed <= 0.009f);
-    return !wake;
-}
+bool nereidMobileLiteEligible(const NereidMobileLitePacket& p);
 
 // Moves the events with weight > 0 (ring .w) to the front, keeping their order; the rest are zeroed. The lite
 // shader stops at the first event with weight <= 0, so the same events are summed in the same order.
 // rings / shapes: N events of 4 floats each (DrawUniforms::waterRipples / waterWakeShapes). Returns the count.
-template <std::size_t Floats>
-inline std::size_t nereidPackActiveRipples(float (&rings)[Floats], float (&shapes)[Floats]) {
-    static_assert(Floats % 4 == 0, "ripple arrays hold vec4 events");
-    std::size_t out = 0;
-    for (std::size_t i = 0; i < Floats / 4; ++i) {
-        if (!(rings[i * 4 + 3] > 0.0f)) continue;
-        if (out != i)
-            for (int c = 0; c < 4; ++c) { rings[out * 4 + c] = rings[i * 4 + c]; shapes[out * 4 + c] = shapes[i * 4 + c]; }
-        ++out;
-    }
-    for (std::size_t i = out; i < Floats / 4; ++i)
-        for (int c = 0; c < 4; ++c) { rings[i * 4 + c] = 0.0f; shapes[i * 4 + c] = 0.0f; }
-    return out;
-}
+std::size_t nereidPackActiveRipples(std::span<float> rings, std::span<float> shapes);
 
 } // namespace nemi::render

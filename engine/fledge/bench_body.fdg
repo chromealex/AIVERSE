@@ -1,0 +1,160 @@
+// A camera worn on the chest in a walk of renderbench ("walk": {"bodyCam": {...}}): the view follows the mouse a little late, every step gives a
+// dip, a sway and a roll, landings press it down, breath and a small tremor keep it alive.
+use json_tree as tree
+use math
+use model_draft
+
+extern fn fmodf(x: f32, y: f32) -> f32
+extern fn powf(x, y: f32) -> f32
+
+const _TAU: f32 = 6.2831855
+
+struct BodyWay {
+	stride: f32 // metres for each step
+	bob: f32 // the dip of a step at the speed of a walk, metres
+	run_bob: f32 // times that when running
+	sway: f32 // to the sides, metres
+	roll: f32 // degrees, as all below but `lag` and `dip`
+	jolt: f32
+	breath: f32
+	tremor: f32
+	lag: f32 // seconds
+	dip: f32 // the most a landing presses, metres
+	lean: f32
+	speed: f32 // of a walk, metres a second
+}
+
+struct BodyState {
+	time: f64
+	yaw, pitch: f32 // turns
+	phase, speed, strafe, turning: f32
+	land, land_speed, falling: f32
+	seeded, grounded: bool
+}
+
+struct WornMove {
+	dt: f64
+	eye, velocity: vec3
+	yaw, pitch: f32 // where the mouse looks, turns
+	side: f32
+	grounded, flying: bool
+}
+
+struct BodyStep {
+	state: BodyState
+	place: vec3
+	turn: vec4
+}
+
+fn _held(x, low, high: f32) -> f32 = x<low ? low : high<x ? high : x
+
+fn _number(t: tree.Tree, name: str, other: f32) -> f32 {
+	let j = tree.part(t, name)
+	return j.kind==tree.NUMBER ? f32(tree.number_of(j)) : other
+}
+
+// Whether there is such a camera at all.
+fn wanted(text: str) -> bool! {
+	let t = tree.read(text)?
+	let on = tree.part(t, "enabled")
+	return t.kind==tree.OBJECT&&(on.kind!=tree.FLAG||on.text!="")
+}
+
+fn load(text: str, was: BodyWay, walk: f32) -> BodyWay! {
+	let t = tree.read(text)?
+	let stride = _number(t, "strideLength", was.stride)
+	let lag = _number(t, "lagSeconds", was.lag)
+	return BodyWay {
+		stride: f32(0.2)<stride ? stride : f32(0.2), bob: _number(t, "bob", was.bob), run_bob: _number(t, "runBob", was.run_bob), sway: _number(t, "sway", was.sway),
+		roll: _number(t, "rollDegrees", was.roll), jolt: _number(t, "joltDegrees", was.jolt), breath: _number(t, "breathDegrees", was.breath),
+		tremor: _number(t, "tremorDegrees", was.tremor), lag: f32(0.0)<lag ? lag : f32(0.0), dip: _number(t, "landDip", was.dip), lean: _number(t, "leanDegrees", was.lean),
+		speed: f32(0.1)<walk ? walk : f32(0.1)
+	}
+}
+
+// A soft noise from -1 to 1: waves that do not meet.
+fn _wobble(t: f64, seed: f32) -> f32 = f32(0.5*math.sin(t*1.37+f64(seed))+0.3*math.sin(t*2.71+f64(seed)*1.9)+0.2*math.sin(t*5.13+f64(seed)*3.7))
+
+fn _near(dt, seconds: f64) -> f32 = f32(1.0-math.exp(-dt/seconds))
+
+fn step(was: BodyState, w: BodyWay, m: WornMove) -> BodyStep {
+	let dt = m.dt<0.0 ? 0.0 : 0.1<m.dt ? 0.1 : m.dt
+	let time = was.time+dt
+	let yaw0 = was.seeded ? was.yaw : m.yaw
+	let pitch0 = was.seeded ? was.pitch : m.pitch
+	let k: f32 = w.lag>0.0 ? _near(dt, f64(w.lag)) : f32(1.0)
+	let turn: f32 = fmodf(m.yaw-yaw0+1.5, 1.0)-0.5
+	let yaw: f32 = fmodf(yaw0+turn*k+1.0, 1.0)
+	let pitch: f32 = pitch0+(m.pitch-pitch0)*k
+	let rate: f32 = dt>0.0 ? f32(f64(turn*k)/dt) : f32(0.0)
+	let turning: f32 = was.turning+(rate-was.turning)*_near(dt, 0.18)
+	let across: f32 = m.flying ? f32(0.0) : sqrt(m.velocity.x*m.velocity.x+m.velocity.z*m.velocity.z)
+	let speed: f32 = was.speed+(across-was.speed)*_near(dt, 0.12)
+	let strafe: f32 = was.strafe+(m.side-was.strafe)*_near(dt, 0.25)
+	let phase: f32 = m.grounded ? was.phase+f32(f64(speed)*dt/f64(w.stride))*(_TAU*0.5) : was.phase
+	let gait = _held(speed/w.speed, 0.0, 2.2)
+	let walks: f32 = gait<1.0 ? gait : f32(1.0)
+	let run: f32 = 1.0+(w.run_bob-1.0)*_held(gait-1.0, 0.0, 1.0)
+
+	// A landing presses a spring.
+	var falling = was.falling
+	var land_speed = was.land_speed
+	if !m.grounded&&falling< -m.velocity.y { falling = -m.velocity.y }
+	if m.grounded&&!was.grounded&&falling>1.5 { land_speed -= min(falling*0.35, f32(3.0)) }
+	if m.grounded { falling = 0.0 }
+	let w0: f32 = 14.0
+	let soft: f32 = 0.55
+	land_speed += (-w0*w0*was.land-2.0*soft*w0*land_speed)*f32(dt)
+	let land = _held(was.land+land_speed*f32(dt), -w.dip, w.dip)
+
+	let foot: f32 = 0.5+0.5*cos(2.0*phase) // 1 at each step
+	let swing: f32 = sin(phase)
+	let dip: f32 = -w.bob*run*walks*powf(foot, 1.6)
+	let side: f32 = swing*w.sway*run*walks
+	let breath: f32 = sin(f32(time)*_TAU*0.23)
+	let tremor: f32 = w.tremor*(0.45+0.9*walks)
+	let deg: f32 = _TAU/360.0
+	let yaw_off: f32 = (_wobble(time*0.9, 1.3)*tremor*0.6+swing*0.35*walks)*deg
+	let pitch_off: f32 = (breath*w.breath+_wobble(time*1.1, 4.1)*tremor-w.jolt*walks*powf(foot, 6.0)+land*12.0)*deg
+	let roll: f32 = (swing*w.roll*run*walks+_wobble(time*0.8, 7.7)*tremor-strafe*w.lean-_held(turning*6.0, -1.0, 1.0)*w.lean*0.6)*deg
+
+	let y: f32 = yaw*_TAU
+	let p: f32 = pitch*_TAU
+	let right = vec3(-cos(y), 0.0, sin(y))
+	let q = model_draft.turned_by(model_draft.turned_by(model_draft.turn(vec3(0.0, 1.0, 0.0), y+yaw_off+_TAU*0.5), model_draft.turn(vec3(1.0, 0.0, 0.0), p+pitch_off)),
+		model_draft.turn(vec3(0.0, 0.0, 1.0), roll))
+	return BodyStep {
+		state: BodyState { time, yaw, pitch, phase, speed, strafe, turning, land, land_speed, falling, seeded: true, grounded: m.grounded },
+		place: m.eye+right*side+vec3(0.0, dip+land+breath*0.004, 0.0), turn: q
+	}
+}
+
+fn _usual() -> BodyWay = BodyWay {
+	stride: 0.74, bob: 0.032, run_bob: 1.7, sway: 0.022, roll: 1.6, jolt: 0.9, breath: 0.35, tremor: 0.22, lag: 0.075, dip: 0.09, lean: 2.2, speed: 3.2
+}
+
+fn _start() -> BodyState = BodyState {
+	time: 0.0, yaw: 0.0, pitch: 0.0, phase: 0.0, speed: 0.0, strafe: 0.0, turning: 0.0, land: 0.0, land_speed: 0.0, falling: 0.0, seeded: false, grounded: true
+}
+
+test "a walk moves the camera, standing hardly does" {
+	for speed in [f32(0.0), f32(3.2)] {
+		var s = _start()
+		var low: f32 = 10.0
+		var high: f32 = -10.0
+		for i in 0..240 {
+			let r = step(s, _usual(), WornMove { dt: 1.0/60.0, eye: vec3(1.0, 1.65, 2.0), velocity: vec3(speed, 0.0, 0.0), yaw: 0.1, pitch: 0.0, side: 0.0, grounded: true, flying: false })
+			s = r.state
+			low = min(low, r.place.y)
+			high = max(high, r.place.y)
+		}
+		if speed>0.0 { assert high-low>0.01&&high-low<0.05 } else { assert high-low<0.01 }
+	}
+}
+
+test "what the scene says of the camera" {
+	match load("{\"bob\":0.04,\"strideLength\":0.01}", _usual(), 0.0) {
+		ok(w) => { assert abs(w.bob-0.04)<0.000001&&abs(w.stride-0.2)<0.000001&&abs(w.speed-0.1)<0.000001&&abs(w.lag-0.075)<0.000001 }
+		err(e) => { assert e=="" }
+	}
+}

@@ -56,6 +56,7 @@ use curve_ops
 use file_rules
 use file_types
 use fog_ops
+use fx_library_ops
 use fx_ops
 use game_data as data
 use game_files
@@ -103,6 +104,7 @@ use launch_look
 use launch_screens as launch
 use language_ops
 use lens_ops
+use light_bake_ops
 use light_ops
 use field_ops
 use map_check
@@ -117,6 +119,7 @@ use markup_words
 use material_rules
 use mechanic_ops
 use map_strew
+use model_part_ops
 use modeling_ops
 use mods_ops
 use motion_ops
@@ -142,6 +145,7 @@ use relief
 use replay_presets
 use replays
 use resource_repair as repair
+use shader_graph_ops
 use sound_ops
 use net_ops
 use scenario_ops
@@ -1694,7 +1698,10 @@ fn _ops(group: str) -> [ops.Op] {
 		"cloud" => cloud_ops.table()
 		"curves" => curve_ops.table()
 		"fog" => fog_ops.table()
+		"bake" => light_bake_ops.table()
 		"fx" => fx_ops.table()
+		"fxfiles" => fx_library_ops.table()
+		"shadergraphs" => shader_graph_ops.table()
 		"fields" => field_ops.table()
 		"roads" => road_ops.table()
 		"routes" => route_ops.table()
@@ -1727,6 +1734,7 @@ fn _ops(group: str) -> [ops.Op] {
 		"light" => light_ops.table()
 		"light_rules" => light_ops.rules()
 		"modeling" => modeling_ops.table()
+		"modelparts" => model_part_ops.table()
 		"motion" => motion_ops.table()
 		"overlay" => overlay_ops.table()
 		"raid" => raid_ops.table()
@@ -1856,6 +1864,11 @@ fn _ops(group: str) -> [ops.Op] {
 @export(nemi_editor_fdg_panel_op_label) fn panel_op_label(op: str) -> str = studio_tools.label(op)
 
 @export(nemi_editor_fdg_quoted_files) fn quoted_files(text: str) -> [str] = studio_tools.quoted_files(text)
+
+// A small picture of a page of baked light: [width, height] and its pixels.
+@export(nemi_editor_fdg_bake_picture_size) fn bake_picture_size(w, h: int) -> [int] = light_bake_ops.small(w, h)
+
+@export(nemi_editor_fdg_bake_picture) fn bake_picture(rgba: [u8], w, h: int, range: f32, mask: bool) -> [u8] = light_bake_ops.shrunk(rgba, w, h, range, mask)
 
 fn _step(table: [ops.Op], name: str, texts: [u8], spots: [int], second: int, file: [u8], rows: [int]) -> [str]! {
 	for op in table {

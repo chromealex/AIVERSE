@@ -1,0 +1,191 @@
+// The way of a camera for films of renderbench (--tour): shots from one place to another. A time gives the picture, so the rate of pictures
+// does not change the way.
+use json_tree as tree
+use math
+
+extern fn asinf(x: f32) -> f32
+extern fn atan2f(y: f32, x: f32) -> f32
+extern fn remainderf(x: f32, y: f32) -> f32
+
+// A camera is seven numbers: target, distance, yaw, pitch, height of the view; a shot is where it starts, then where it ends.
+const CAMERA = 7
+
+struct TourPlace {
+	target: vec3
+	distance, yaw, pitch, view: f32
+	shot: int
+}
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn _number(t: tree.Tree, other: f64) -> f64 = t.kind==tree.NUMBER ? tree.number_of(t) : other
+
+fn _three(from: tree.Tree, name: str) -> vec3! {
+	let j = tree.part(from, name)
+	if j.kind!=tree.LIST||len(j.items)!=3 { fail("tour: expected xyz") }
+	let v: [f32] = []
+	for i in j.items {
+		push(v, f32(_number(i, 0.0)))
+	}
+	if !_finite(v[0])||!_finite(v[1])||!_finite(v[2]) { fail("tour: nonfinite position") }
+	return vec3(v[0], v[1], v[2])
+}
+
+fn _between(a, b: vec3) -> vec3 = a-b
+
+fn _size(v: vec3) -> f32 = sqrt(dot(v, v))
+
+fn _camera(shot: tree.Tree, name: str, nearest: f32, out: [f64]) -> bool! {
+	let j = tree.part(shot, name)
+	let target = _three(j, "target")?
+	let eye = _three(j, "eye")?
+	let d = _between(eye, target)
+	let distance = _size(d)
+	let view = f32(_number(tree.part(j, "fovYDegrees"), 58.5))
+	if distance<nearest||!_finite(distance)||!_finite(view)||view<5.0||view>150.0 { fail("tour: invalid camera") }
+	let pitch: f32 = asinf(d.y/distance)
+	let yaw: f32 = atan2f(d.x, d.z)
+	let high: f32 = view*3.1415927/180.0
+	if abs(pitch)>1.55 { fail("tour: vertical camera is unsupported") }
+	for x in [target.x, target.y, target.z, distance, yaw, pitch, high] { push(out, f64(x)) }
+	return true
+}
+
+// First 1.0 when the shots go on into each other, then for each shot its seconds and its two cameras.
+fn load(text: str) -> [f64]! {
+	let t = tree.read(text)?
+	let on = tree.part(t, "continuousMotion")
+	let shots = tree.part(t, "shots")
+	if shots.kind!=tree.LIST||len(shots.items)==0 { fail("tour: shots required") }
+	// Films of very small things may come as near as 1 mm; all others keep 1 cm.
+	let near = tree.part(t, "minDistanceMetres")
+	let least = _number(near, 0.01)
+	if tree.has_name(t, "minDistanceMetres")&&near.kind!=tree.NUMBER||least-least!=0.0||least<0.001||least>0.01 { fail("tour: minDistanceMetres must be in [0.001,0.01]") }
+	let nearest = f32(least)
+	let out = [on.kind==tree.FLAG&&on.text!="" ? 1.0 : 0.0]
+	var all = 0.0
+	for s in shots.items {
+		let d = _number(tree.part(s, "duration"), 0.0)
+		if d-d!=0.0||d<0.1||d>3600.0 { fail("tour: invalid duration") }
+		push(out, d)
+		_camera(s, "from", nearest, out)?
+		_camera(s, "to", nearest, out)?
+		all += d
+	}
+	if all>3600.0 { fail("tour: duration exceeds one hour") }
+	return out
+}
+
+fn _target(c: [f32], at: int) -> vec3 = vec3(c[at], c[at+1], c[at+2])
+
+fn _arm(yaw, pitch, distance: f32) -> vec3 {
+	let c: f32 = cos(pitch)
+	return vec3(sin(yaw)*c, sin(pitch), cos(yaw)*c)*distance
+}
+
+fn _eye(c: [f32], at: int) -> vec3 = _target(c, at)+_arm(c[at+4], c[at+5], c[at+3])
+
+fn _far(a, b: vec3) -> f32 = _size(a-b)
+
+// Whether shot i begins where the one before it ends. `cameras` has two for each shot.
+fn joins(cameras: [f32], on: bool, i: int) -> bool {
+	if !on||i<1||i>=len(cameras)/(2*CAMERA) { return false }
+	let a = (2*i-1)*CAMERA
+	let b = 2*i*CAMERA
+	return _far(_eye(cameras, a), _eye(cameras, b))<0.00001&&_far(_target(cameras, a), _target(cameras, b))<0.00001&&abs(cameras[a+6]-cameras[b+6])<0.000001
+}
+
+// What moves: the eye (0, 1, 2), then distance, yaw, pitch and the height of the view.
+fn _part(cameras: [f32], camera, what: int) -> f32 {
+	let at = camera*CAMERA
+	if what>2 { return cameras[at+what] }
+	let e = _eye(cameras, at)
+	return what==0 ? e.x : what==1 ? e.y : e.z
+}
+
+fn _change(cameras: [f32], shot, what: int) -> f32 {
+	let d: f32 = _part(cameras, 2*shot+1, what)-_part(cameras, 2*shot, what)
+	return what==4 ? remainderf(d, 6.2831855) : d
+}
+
+fn _shared(cameras: [f32], seconds: [f64], other, what: int, speed: f32) -> f32 {
+	let long = f32(seconds[other])
+	let v: f32 = _change(cameras, other, what)/long
+	return speed*v>0.0 ? 2.0*speed*v/(speed+v) : 0.0
+}
+
+// A curve through both ends. Shots that join share the speed between them, others start and end with their own.
+fn _curved(cameras: [f32], seconds: [f64], i: int, t: f32, what: int, before, after: bool) -> f32 {
+	let long = f32(seconds[i])
+	let span: f32 = _change(cameras, i, what)
+	let speed: f32 = span/long
+	let m0: f32 = before ? _shared(cameras, seconds, i-1, what, speed) : speed
+	let m1: f32 = after ? _shared(cameras, seconds, i+1, what, speed) : speed
+	return _part(cameras, 2*i, what)+span*t*t*(3.0-2.0*t)+long*t*(1.0-t)*((1.0-t)*m0-t*m1)
+}
+
+fn sample(cameras: [f32], seconds: [f64], all: f64, on: bool, time: f64) -> TourPlace {
+	var left = time<0.0 ? 0.0 : all<time ? all : time
+	var i = 0
+	while i+1<len(seconds)&&left>=seconds[i] {
+		left -= seconds[i]
+		i += 1
+	}
+	var t = f32(left/seconds[i])
+	let from = 2*i*CAMERA
+	let to = from+CAMERA
+	if on {
+		let a = joins(cameras, on, i)
+		let b = joins(cameras, on, i+1)
+		let v: [f32] = []
+		for what in 0..CAMERA { push(v, _curved(cameras, seconds, i, t, what, a, b)) }
+		return TourPlace { target: vec3(v[0], v[1], v[2])-_arm(v[4], v[5], v[3]), distance: v[3], yaw: v[4], pitch: v[5], view: v[6], shot: i }
+	}
+	// No speed and no push at the ends of a shot.
+	t = t*t*t*(t*(t*6.0-15.0)+10.0)
+	let eye = _eye(cameras, from)*(1.0-t)+_eye(cameras, to)*t
+	let yaw: f32 = cameras[from+4]+remainderf(cameras[to+4]-cameras[from+4], 6.2831855)*t
+	let pitch: f32 = cameras[from+5]+(cameras[to+5]-cameras[from+5])*t
+	let view: f32 = cameras[from+6]+(cameras[to+6]-cameras[from+6])*t
+	let distance: f32 = cameras[from+3]+(cameras[to+3]-cameras[from+3])*t
+	return TourPlace { target: eye-_arm(yaw, pitch, distance), distance, yaw, pitch, view, shot: i }
+}
+
+fn _said(text: str) -> str {
+	match load(text) {
+		ok(list) => { return str(len(list)) }
+		err(e) => { return e }
+	}
+}
+
+fn _look(x: f32) -> str = "{\"eye\":["+str(x)+",1,2],\"target\":["+str(x)+",1,0]}"
+
+fn _shot(a, b: f32, seconds: f64) -> str {
+	return "{\"from\":"+_look(a)+",\"to\":"+_look(b)+",\"duration\":"+str(seconds)+"}"
+}
+
+test "tours that are wrong" {
+	assert _said("{\"shots\":[]}")=="tour: shots required"&&_said("{\"shots\":[{}]}")=="tour: invalid duration"
+	assert _said("{\"shots\":[{\"duration\":1}]}")=="tour: expected xyz"&&_said("{\"minDistanceMetres\":0.1,\"shots\":[1]}")=="tour: minDistanceMetres must be in [0.001,0.01]"
+	assert _said("{\"shots\":["+_shot(0.0, 1.0, 2.0)+"]}")=="16"
+}
+
+test "shots that join keep their speed" {
+	match load("{\"continuousMotion\":true,\"shots\":["+_shot(0.0, 1.0, 2.0)+","+_shot(1.0, 4.0, 1.0)+","+_shot(9.0, 10.0, 1.0)+"]}") {
+		ok(v) => {
+			let cameras: [f32] = []
+			let seconds: [f64] = []
+			for i in 0..3 {
+				push(seconds, v[1+15*i])
+				for k in 0..14 { push(cameras, f32(v[2+15*i+k])) }
+			}
+			assert joins(cameras, true, 1)&&!joins(cameras, true, 2)&&!joins(cameras, false, 1)
+			let at: fn(f64) -> f32 = time => sample(cameras, seconds, 4.0, true, time).target.x
+			let gone = (at(2.0)-at(1.999))*1000.0
+			let comes = (at(2.001)-at(2.0))*1000.0
+			assert gone>0.5&&abs(gone-comes)<0.012&&at(3.0)==9.0&&sample(cameras, seconds, 4.0, true, 9.0).shot==2
+			assert abs(sample(cameras, seconds, 4.0, false, 1.0).target.x-0.5)<0.0001
+		}
+		err(e) => { assert e=="" }
+	}
+}

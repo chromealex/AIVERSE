@@ -145,16 +145,7 @@ float4 tw_offset=float4(
 
 // The exact field carries local X/Z and gust in the uploaded RGB8 colours;
 // U0 needs only a bounded PHYSIS-neutral strength policy + simulation phase.
-inline render::float4 horizonExactFieldVertexParameters(
-        const ForestWindState& policy,uint64_t tick) {
-    const float amplitude=0.35f*0.30f*
-        (float(policy.maxLeanMilliDegrees)/3000.0f)*
-        (float(policy.branchFlexPermille)/1000.0f);
-    constexpr float tau=6.2831853071795864769f;
-    const float phase=tau*float(tick%policy.cycleTicks)/
-                       float(policy.cycleTicks);
-    return {amplitude,0.0f,phase,0.0f};
-}
+render::float4 horizonExactFieldVertexParameters(const ForestWindState& policy,uint64_t tick); // engine/fledge/wind_sway.fdg
 
 // Stable, SMOOTH spatial metadata. All four card corners of one cluster
 // receive the same RGB, with only A varying from 0 (base) to 255 (crown).
@@ -168,23 +159,9 @@ uint32_t horizonSpatialWindVertexColor(
 // secondary gust}. Caller supplies PHYSIS-neutral integer wind and tick.
 // Convert world wind into the object's local yaw once, before GPU instancing.
 // 0.35m maximum local displacement at maximum validated input.
-inline render::float4 canopyWindVertexParameters(
+render::float4 canopyWindVertexParameters(
         const ForestWindState& wind,uint64_t tick,
-        float yawRadians=0.0f,float strength=1.0f) {
-    if(!wind.xCmPerSec && !wind.zCmPerSec)return {};
-    const float amplitude=0.35f*
-        (float(wind.maxLeanMilliDegrees)/3000.0f)*
-        (float(wind.branchFlexPermille)/1000.0f)*
-        std::clamp(strength,0.0f,1.0f);
-    const float x=amplitude*float(wind.xCmPerSec)/5000.0f;
-    const float z=amplitude*float(wind.zCmPerSec)/5000.0f;
-    const float c=std::cos(yawRadians),s=std::sin(yawRadians);
-    constexpr float tau=6.2831853071795864769f;
-    const float phase=tau*float(tick%wind.cycleTicks)/
-                            float(wind.cycleTicks);
-    return {c*x-s*z,s*x+c*z,phase,
-            float(wind.gustPermille)/1000.0f};
-}
+        float yawRadians=0.0f,float strength=1.0f);
 
 // Conservative 0.5m local-space bound covers the maximum 0.35m xz
 // component multiplied by (0.62+0.38+0.25) and diagonal displacement.
