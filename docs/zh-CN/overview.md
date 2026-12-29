@@ -389,7 +389,7 @@ audio.json 一节；简要示例：
 - **高级动画**：走/跑混合空间、叠加片段（呼吸、后坐）、地形上的脚部 IK、头部转向目标、载具随坡度倾斜、GPU 上的变形目标（blend shapes）。
 - **挂点**：手中的武器、背上的货物（按携带的资源）、弹体发射点、特效点（烟、火、尾气）；片段事件和 `GameView::events()/effects()` 用于音效和粒子。
 - **阶段**：脚手架和建造阶段、按生命值显示的损坏版本、出现和死亡时的溶解效果、选中描边、放置建筑时的半透明虚影、头像。
-- **格式**：还支持 **FBX**（ufbx）和压缩纹理 **KTX2**（ETC2/BC/ASTC，在 GPU 上保持压缩）；**Collada**、**3DS**、**PLY**、**STL**；
+- **格式**：还支持 **FBX**和压缩纹理 **KTX2**（ETC2/BC/ASTC，在 GPU 上保持压缩）；**Collada**、**3DS**、**PLY**、**STL**；
   体素 **MagicaVoxel .vox** 和 **.vxl/.hva**（Tiberian Sun、Red Alert 2）；来自用户游戏副本的经典 RTS 模型：**Warcraft III .mdx/.mdl**
   （+ BLP）、**Total Annihilation .3do**、**C&C Generals .w3d**（+ DDS）。assimp 能读取的其他格式（.blend、.lwo、.x、.ms3d、
   .md2/.md3、.smd、.b3d……）由 **modelconv** 工具转换为 glTF：编辑器在打开和保存时自动完成，打包工具只把结果放进包里。

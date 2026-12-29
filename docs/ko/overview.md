@@ -408,7 +408,7 @@ audio.json 절에 있습니다. 개요:
 - **소켓**: 손에 든 무기, 등에 진 짐(운반 중인 자원에 따라), 투사체 발사 지점, 이펙트 위치(연기, 불, 배기). 클립 이벤트와
   `GameView::events()/effects()`를 소리와 파티클에 사용합니다.
 - **단계**: 비계와 건설 단계, 체력에 따른 손상 버전, 등장과 사망 시 디졸브, 선택 시 외곽선, 건물을 놓을 때의 반투명 고스트, 초상화.
-- **형식**: 추가로 **FBX**(ufbx)와 압축 텍스처 **KTX2**(ETC2/BC/ASTC, GPU에서도 압축된 상태). **Collada**, **3DS**, **PLY**, **STL**.
+- **형식**: 추가로 **FBX**와 압축 텍스처 **KTX2**(ETC2/BC/ASTC, GPU에서도 압축된 상태). **Collada**, **3DS**, **PLY**, **STL**.
   복셀 **MagicaVoxel .vox**와 **.vxl/.hva**(Tiberian Sun, Red Alert 2). 사용자가 가진 게임 사본의 고전 RTS 모델: **Warcraft III .mdx/.mdl**
   (+ BLP), **Total Annihilation .3do**, **C&C Generals .w3d**(+ DDS). assimp가 읽을 수 있는 그 밖의 형식(.blend, .lwo, .x, .ms3d,
   .md2/.md3, .smd, .b3d…)은 유틸리티 **modelconv**가 glTF로 변환합니다. 에디터는 열 때와 저장할 때 자동으로 하고, 패키저는 변환 결과만

@@ -721,7 +721,7 @@ TEST(ktx2_rejects_bad_files) {
 }
 
 // ---------------- models (models agent): FBX loader ----------------
-// FBX decoding requires the optional ufbx runtime. With NEMI_FBX=OFF,
+// FBX files are read unless the engine is built with NEMI_FBX=OFF; then
 // verify its explicit diagnostic instead of invoking a disabled importer.
 #if !defined(NEMI_NO_FBX)
 TEST(models_fbx_skinned_cube) {

@@ -88,8 +88,11 @@ use pose_play as plays
 use pose_rig as rigs
 use pose_rules as rules
 use pose_search as motion
+use post_chain
 use post_cost
 use post_effects
+use post_frame
+use post_passes
 use post_settings
 use post_volumes
 use probe_grids
@@ -294,8 +297,8 @@ value struct DraftCorners {
 	a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p: int
 }
 
-// What comes as bytes: lists of i32 and f32, or a name. Those of a mesh, a part, a node or a material come after it.
-enum More { Planes, Branches, Leaves, Clusters, Rows, RowBytes, Baked, Variant, LightName, Light, NodeBends, MeshBends, BendName, Simpler, Looks, Moves, Scatter }
+// What comes as bytes: lists of i32 and f32, or a name. Those of a mesh, a part, a node, a material or a clip come after it.
+enum More { Planes, Branches, Leaves, Clusters, Rows, RowBytes, Baked, Variant, LightName, Light, NodeBends, MeshBends, BendName, Simpler, Looks, Moves, Scatter, Times }
 
 // The engine keeps what it gets.
 struct _Taker {
@@ -399,6 +402,7 @@ fn _give(d: model_draft.Draft, to: _Taker) -> [model_draft.DraftVertex] {
 	}
 	for c in d.clips {
 		to.clip(c.length, c.name)
+		if c.rate>0.0||c.begin!=0.0 { to.more(More.Times, _floats([c.begin, c.rate])) }
 		for h in c.channels {
 			let path = h.path==model_draft.Path.Place ? 0 : h.path==model_draft.Path.Turn ? 1 : h.path==model_draft.Path.Size ? 2 : 3
 			to.channel(DraftChannel { node: h.node, path: path, times: len(h.times), values: len(h.values), join: h.join==model_draft.Join.Steps ? 0 : h.join==model_draft.Join.Lines ? 1 : 2 })
@@ -2736,6 +2740,60 @@ fn _post_settings(kind: int, on: bool, least: int, values: [f32], text: str) -> 
 
 @export(nemi_fdg_post_ms) fn post_ms(work: post_cost.PostWork, width, height: int, read_ms, pass_ms: f32) -> f32 {
 	return post_cost.ms(work, width, height, read_ms, pass_ms)
+}
+
+@export(nemi_fdg_post_scale_step) fn post_scale_step(scale: f32) -> f32 { return post_frame.step_of(scale) }
+
+@export(nemi_fdg_post_scale_from) fn post_scale_from(scale: f32) -> post_frame.PostScale { return post_frame.scale_from(scale) }
+
+@export(nemi_fdg_post_scale_next) fn post_scale_next(before: post_frame.PostScale, m: post_frame.PostSample) -> post_frame.PostScale { return post_frame.scale_next(before, m) }
+
+@export(nemi_fdg_post_lens_next) fn post_lens_next(before: post_frame.LensWet, under: bool, seconds, dry_seconds: f32) -> post_frame.LensWet {
+	return post_frame.lens_next(before, under, seconds, dry_seconds)
+}
+
+@export(nemi_fdg_post_under_next) fn post_under_next(before, want: post_frame.Underwater, seconds: f32) -> post_frame.Underwater { return post_frame.under_next(before, want, seconds) }
+
+@export(nemi_fdg_post_under_part) fn post_under_part(a, b: f32) -> f32 { return post_frame.under_part(a, b) }
+
+@export(nemi_fdg_post_under_budget) fn post_under_budget(level: int) -> post_frame.UnderBudget { return post_frame.under_budget(level) }
+
+@export(nemi_fdg_post_sun_place) fn post_sun_place(view: [f32], sun: vec3, light: f32) -> post_frame.SunPlace { return post_frame.sun_place(view, sun, light) }
+
+@export(nemi_fdg_post_compose) fn post_compose(to: [f32], kinds: [int], values, view, waves: [f32], water: post_frame.Underwater, wet: post_frame.LensWet, f: post_frame.PostView) -> post_frame.Composed {
+	return post_frame.compose(to, kinds, values, view, waves, water, wet, f)
+}
+
+@export(nemi_fdg_post_picture_steps) fn post_picture_steps(steps, groups: [int], numbers: [f32], kinds: [int], values: [f32], s: post_chain.PostSource, sun: post_frame.SunPlace) -> post_chain.PostGlow {
+	return post_chain.picture_steps(steps, groups, numbers, kinds, values, s, sun)
+}
+
+@export(nemi_fdg_post_meter_steps) fn post_meter_steps(steps: [int], numbers, v: [f32], s: post_chain.PostSource, r: post_chain.MeterRegion, histogram: bool) -> post_chain.Metered {
+	return post_chain.meter_steps(steps, numbers, v, s, r, histogram)
+}
+
+@export(nemi_fdg_post_corners) fn post_corners(to, v, view: [f32], s: post_passes.PassView) { post_passes.corners(to, v, view, s) }
+
+@export(nemi_fdg_post_mirrors) fn post_mirrors(to, v, view: [f32], s: post_passes.PassView, turn: int, plain, models: bool) { post_passes.mirrors(to, v, view, s, turn, plain, models) }
+
+@export(nemi_fdg_post_traced_together) fn post_traced_together(to, view, before: [f32], s: post_passes.PassView, width, height: int, history: bool) {
+	post_passes.traced_together(to, view, before, s, width, height, history)
+}
+
+@export(nemi_fdg_post_traced_use) fn post_traced_use(to, view: [f32], s: post_passes.PassView, t: post_passes.Traced) { post_passes.traced_use(to, view, s, t) }
+
+@export(nemi_fdg_post_movement) fn post_movement(to, view, before: [f32], s: post_passes.PassView, known: bool) { post_passes.movement(to, view, before, s, known) }
+
+@export(nemi_fdg_post_shutter) fn post_shutter(to, v: [f32], s: post_passes.PassView, covered: bool) { post_passes.shutter(to, v, s, covered) }
+
+@export(nemi_fdg_post_focus) fn post_focus(to, v: [f32], s: post_passes.PassView, l: post_passes.ViewLens) -> post_passes.Focused { return post_passes.focus(to, v, s, l) }
+
+@export(nemi_fdg_post_together) fn post_together(to, v, view, before: [f32], s: post_passes.PassView, t: post_passes.Together) { post_passes.together(to, v, view, before, s, t) }
+
+@export(nemi_fdg_post_adapt) fn post_adapt(to, v: [f32], flipped: bool, seconds: f32, before: bool) { post_passes.adapt(to, v, flipped, seconds, before) }
+
+@export(nemi_fdg_post_screen) fn post_screen(to: [f32], kind: int, v: [f32], width, height, from_width, from_height, level, each: int, flipped: bool) {
+	post_passes.screen(to, kind, v, width, height, from_width, from_height, level, each, flipped)
 }
 
 // The name and the label of each class of devices, then its three sizes and its two times.
