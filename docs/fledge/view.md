@@ -674,6 +674,12 @@ but still go on. Particles of a graph that are made again no longer start with t
   the rules of a kind of thing, starts, moves and ends effects with it and answers its cues. C++ keeps the queue for the graphics card and calls the
   particle system. 15,000 random scenarios (files with mistakes too): no difference, the same size of the process after 3,000 frames,
   1.3 times the time (0.56 us instead of 0.43 us for a thing in a frame, to do).
+- What plays a graph (`SpectraGraphRuntime.h`): `engine/fledge/graph_play.fdg` picks the graphics card, the shared world or the processor, keeps the
+  numbers of programs and their data sources and plays bursts; `graph_on_card.fdg` says why an effect may not run on the graphics card and writes
+  the curves and the fingerprint. 36,000 random scenarios with graphs, effects and refusals (5.6 million lines of a log). One difference: after a
+  burst that the backend refused, the statistics of data sources are those of this burst, not of the one before. The text about a wrong slot of a
+  parameter no longer names it. The same size after 1.8 million bursts, 1.22 times the time (1.34 us instead of 1.09 us for a burst, a number, a step
+  and a drawing, to do).
 
 Memory: the objects above answer in rounds that free what an operation makes (docs/fledge-in-engine.md, "Objects"). Until stage 40 they did not: a
 question to C++ went through a function value, and an object of the graph particles or of the pool grew with each frame. Now questions go through

@@ -1632,7 +1632,7 @@ target_link_libraries(nemi_video_runtime PUBLIC nemi_video nemi_audio)
 add_library(nemi_fx STATIC engine/fx/FxEffect.cpp engine/fx/fledge/ParticleSystem.cpp)
 # Metal compute subset + portable CPU fallback (opt-in SpectraFX v1).
 target_sources(nemi_fx PRIVATE engine/fx/fledge/GraphParticles.cpp)
-target_sources(nemi_fx PRIVATE engine/fx/SpectraGraphRuntime.cpp engine/fx/EffectVolumes.cpp engine/fx/EffectFlames.cpp
+target_sources(nemi_fx PRIVATE engine/fx/fledge/GraphRuntime.cpp engine/fx/fledge/GraphOnCard.cpp engine/fx/EffectVolumes.cpp engine/fx/EffectFlames.cpp
                                  engine/fx/GasGrid.cpp)
 # Shared presentation world unifies compatible effects across graph instances.
 target_sources(nemi_fx PRIVATE engine/fx/SpectraBatchWorld.cpp)

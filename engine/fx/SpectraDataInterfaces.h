@@ -6,7 +6,6 @@
 #pragma once
 #include "SpectraInstanceParameters.h"
 #include "engine/render/Math3D.h"
-#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -80,51 +79,11 @@ struct DataInterfaceSampleStats {
 // Transactional snapshot: never alter 'out' on validation failure. Existing
 // uniforms are preserved unless the complete batch is accepted. If required
 // data is absent, caller must not emit a new particle burst.
-inline bool sampleDataInterfaces(const DataInterfaceBindings& bindings,
-                                 const InstanceParameterTable& parameters,
-                                 const DataInterfaceRegistry* registry,
-                                 render::float3 at,
-                                 const std::array<float,8>& previous,
-                                 std::array<float,8>& out,
-                                 std::string& error,
-                                 DataInterfaceSampleStats* stats=nullptr) {
-    std::array<float,8> next=previous;
-    DataInterfaceSampleStats count{};
-    for(const auto& [name,b]:bindings) {
-        const auto found=parameters.find(name);
-        if(found==parameters.end() || found->second.slot>=8) {
-            error="SpectraFX dataInterfaces: invalid parameter slot for '"+name+"'";
-            if(stats)*stats=count;
-            return false;
-        }
-        float raw=0.0f;
-        bool foundValue=registry && registry->sample(b.provider,b.channel,at,raw);
-        float value=b.fallback;
-        if(foundValue) {
-            const double transformed=double(raw)*double(b.scale)+double(b.offset);
-            if(std::isfinite(transformed) && transformed>=found->second.minimum &&
-               transformed<=found->second.maximum &&
-               std::abs(transformed)<=1.0e7) {
-                value=float(transformed);
-            } else {
-                foundValue=false;
-            }
-        }
-        if(!foundValue) {
-            if(b.required) {
-                error="SpectraFX dataInterfaces: required provider/channel or value unavailable for '"+name+"'";
-                ++count.failedRequired;
-                if(stats)*stats=count;
-                return false;
-            }
-            ++count.fallbacks;
-        } else ++count.resolved;
-        next[found->second.slot]=value;
-    }
-    out=next;
-    if(stats)*stats=count;
-    error.clear();
-    return true;
-}
+// In engine/fx/fledge/EffectGraph.cpp.
+bool sampleDataInterfaces(const DataInterfaceBindings& bindings,const InstanceParameterTable& parameters,const DataInterfaceRegistry* registry,
+                          render::float3 at,const std::array<float,8>& previous,std::array<float,8>& out,std::string& error,
+                          DataInterfaceSampleStats* stats=nullptr);
+// The rows of graph_inputs.fdg, seven numbers for each binding.
+std::vector<float> dataInterfaceRows(const DataInterfaceBindings& bindings,const InstanceParameterTable& parameters);
 
 } // namespace nemi::spectra
