@@ -1,8 +1,11 @@
 // The numbers and texts of styles, recipes and results of the building generators in the order in which house_rows.fdg reads and writes them.
-// Only for Houses.cpp.
+// Only for Houses.cpp and HouseFiles.cpp.
 #pragma once
 #include "engine/toolkit/BridgeGenerator.h"
 #include "engine/toolkit/BuildingFeatureGenerator.h"
+#include "engine/fledge/Call.h"
+
+#include <map>
 
 namespace nemi::lib::systems {
 
@@ -306,5 +309,127 @@ template <class R> void each(R& r, BuildingStyle& x) {
         x.hazard, x.ribs, x.sign, x.interiorGrammar, x.foundation, x.engineering, x.portal, x.facade, x.roofStyle,
         x.proportions);
 }
+
+// Numbers and texts for Fledge.
+inline constexpr bool kExact = std::is_same_v<Real, Fixed>;
+
+struct Row {
+    std::vector<double> n;
+    std::string names;
+    Row() { n.reserve(2048); }
+    template <class... T> void operator()(const T&... x) { (put(x), ...); }
+    void exact() { n.push_back(kExact); }
+    fl_arr_f64 numbers() { return {n.data(), int64_t(n.size())}; }
+    fl_str text() const { return fledge::detail::given(names); }
+
+private:
+    template <class T> void put(const T& x) {
+        if constexpr (std::is_same_v<T, uint64_t>) { // as two halves: a double has no 64 bits
+            n.push_back(double(x >> 32));
+            n.push_back(double(uint32_t(x)));
+        } else if constexpr (std::is_arithmetic_v<T>) n.push_back(double(x));
+        else if constexpr (std::is_enum_v<T>) n.push_back(double(int(x)));
+        else each(*this, const_cast<T&>(x));
+    }
+    void put(Real x) { n.push_back(x.toDouble()); }
+    void put(const Vec3& x) { (*this)(x.x, x.y, x.z); }
+    void put(const BuildingBox& x) { (*this)(x.min, x.max); }
+    void put(const std::string& x) {
+        n.push_back(double(x.size()));
+        names += x;
+    }
+    template <class T, size_t N> void put(const std::array<T, N>& x) { for (const T& i : x) put(i); }
+    template <class T> void put(const std::vector<T>& x) {
+        n.push_back(double(x.size()));
+        for (const T& i : x) put(i);
+    }
+    template <class K, class T> void put(const std::map<K, T>& x) {
+        n.push_back(double(x.size()));
+        for (const auto& [k, i] : x) (*this)(k, i);
+    }
+};
+
+// What Fledge tells while it works (house_mesh.fdg): the triangles of each material, that a mesh is complete, the row at the end.
+struct Told {
+    struct Mesh {
+        size_t vertices;
+        std::vector<StyledPart> parts;
+    };
+    std::vector<Mesh> meshes;
+    std::vector<StyledPart> open;
+    std::vector<double> row;
+
+    static void hear(void* self, void* data, int32_t what, int32_t count) {
+        auto& told = *static_cast<Told*>(self);
+        if (what >= 0) {
+            const auto* first = static_cast<const uint32_t*>(data);
+            told.open.push_back({what, std::vector<uint32_t>(first, first + count)});
+        } else if (what == -1) {
+            told.meshes.push_back({size_t(count), std::move(told.open)});
+            told.open.clear();
+        } else {
+            const auto* first = static_cast<const double*>(data);
+            told.row.assign(first, first + count);
+        }
+    }
+};
+
+template <class T> T number(double x) {
+    if constexpr (kExact) return T::fromRaw(int64_t(x * 65536.0));
+    else return T::fromDouble(x);
+}
+
+// Reads a row back. Meshes come in the order in which they were told.
+struct Back {
+    const double* n;
+    Told* told = nullptr;
+    const StyledVertex* v = nullptr;
+    size_t mesh = 0;
+
+    template <class... T> void operator()(T&... x) { (get(x), ...); }
+    void exact() {}
+
+private:
+    template <class T> void get(T& x) {
+        if constexpr (std::is_same_v<T, uint64_t>) {
+            x = uint64_t(n[0]) << 32 | uint64_t(n[1]);
+            n += 2;
+        } else if constexpr (std::is_same_v<T, bool>) x = *n++ != 0;
+        else if constexpr (std::is_unsigned_v<T>) x = T(int64_t(*n++));
+        else if constexpr (std::is_arithmetic_v<T>) x = T(*n++);
+        else if constexpr (std::is_enum_v<T>) x = T(int(*n++));
+        else each(*this, x);
+    }
+    void get(Real& x) {
+        x = number<Real>(*n++);
+    }
+    void get(Vec3& x) { (*this)(x.x, x.y, x.z); }
+    void get(BuildingBox& x) { (*this)(x.min, x.max); }
+    void get(std::string& x) {
+        x.resize(size_t(*n++));
+        for (char& c : x) c = char(*n++);
+    }
+    template <class T, size_t N> void get(std::array<T, N>& x) { for (T& i : x) get(i); }
+    template <class T> void get(std::vector<T>& x) {
+        x.resize(size_t(*n++));
+        for (T& i : x) get(i);
+    }
+    template <class K, class T> void get(std::map<K, T>& x) {
+        for (size_t count = size_t(*n++); count > 0; --count) {
+            const K key = K(*n++);
+            get(x[key]);
+        }
+    }
+    void get(StyledMesh& x) {
+        Told::Mesh& from = told->meshes[mesh++];
+        x.vertices.assign(v, v + from.vertices);
+        v += from.vertices;
+        x.parts = std::move(from.parts);
+        n += 2; // how many vertices and corners
+        (*this)(x.materials);
+        for (float& c : x.boundsMin) get(c);
+        for (float& c : x.boundsMax) get(c);
+    }
+};
 
 } // namespace nemi::lib::systems

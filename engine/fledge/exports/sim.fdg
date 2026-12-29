@@ -28,10 +28,13 @@ use disasters
 use factory
 use figure_map
 use forecast
+use game_data
+use game_rows
 use growth as absence
 use habits
 use heat
 use house_kit
+use house_rows
 use house_sign
 use house_surface
 use house_told
@@ -78,6 +81,7 @@ use race
 use race_driver
 use rails
 use real
+use recipe_file
 use rhythm
 use road_grip
 use room_run
@@ -100,6 +104,7 @@ use splinters
 use status_rules
 use strategies
 use structures
+use style_file
 use summons
 use tactics_board
 use tactics_bot
@@ -2138,6 +2143,29 @@ fn _town(folk: [settlement.SettleFolk], piles: [settlement.SettlePile], tickets:
 // With 1 digit if there is nothing.
 @export(nemi_fdg_prestige_gain) fn prestige_gain(source, threshold, scale: huge.Huge, root: int) -> huge.Huge = prestige.gain(source, threshold, scale, root)??huge.Huge { negative: false, digits: 1, exponent: 0 }
 @export(nemi_fdg_prestige_kept) fn prestige_kept(target: str, values, keeps: [str], from: [u64], count: u64, stays: [int]) -> int = prestige.kept(target, values, keeps, from, count, stays)
+
+// Files of buildings: a style, a building with rooms, a bridge (rows of house_rows), a house from boxes (numbers as box_house.rules has them), and
+// what a style changes about a house. The document comes as the C++ rows of a Json.
+fn _sheet(texts: [u8], spots: [game_data.TextSpot]) -> game_rows.Doc = game_rows.Doc { text: texts, plain: texts, rows: spots }
+@export(nemi_fdg_house_read_style) fn house_read_style(texts: [u8], spots: [game_data.TextSpot], exact: bool, path: str) -> [f64]! {
+	let out: [f64] = []
+	house_rows.write_building_style(out, style_file.read(_sheet(texts, spots), exact, path)?)
+	return out
+}
+@export(nemi_fdg_house_read_rooms) fn house_read_rooms(texts: [u8], spots: [game_data.TextSpot], path: str) -> [f64]! {
+	let out: [f64] = []
+	house_rows.write_functional_building_recipe(out, recipe_file.rooms(_sheet(texts, spots), path)?)
+	return out
+}
+@export(nemi_fdg_house_read_bridge) fn house_read_bridge(texts: [u8], spots: [game_data.TextSpot], path: str) -> [f64]! {
+	let out: [f64] = []
+	house_rows.write_bridge_spec(out, recipe_file.bridge(_sheet(texts, spots), path)?)
+	return out
+}
+@export(nemi_fdg_house_read_boxes) fn house_read_boxes(texts: [u8], spots: [game_data.TextSpot], exact: bool, path: str, n: [f64], counts: [int]) -> ! = recipe_file.house(_sheet(texts, spots), exact, path, n, counts)
+@export(nemi_fdg_house_bridge_word) fn house_bridge_word(kind: int, name: str) -> int = kind==0 ? recipe_file.scheme_of(name) : name=="" ? -1 : recipe_file.material_of(name)%5
+@export(nemi_fdg_house_furnish) fn house_furnish(n: [real.Fix], counts: [int], style: [real.Fix], wants: [int]) -> bool = box_house.furnish(n, counts, style, wants, real.Fix { raw: 65536 })
+@export(nemi_fdg_house_furnish_float) fn house_furnish_float(n: [real.Float], counts: [int], style: [real.Float], wants: [int]) -> bool = box_house.furnish(n, counts, style, wants, real.Float { v: 1.0 })
 
 // Houses, structures of games and bridges as boxes and meshes (box_house, house_told). `v` is memory of the caller that the vertices may use, `to` hears
 // about triangles and the numbers of the result (house_mesh).
