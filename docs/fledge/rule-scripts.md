@@ -17,7 +17,7 @@ fn register(s: rules.Scripts) {
 ```
 
 `match_setup.begin` takes them: `Wish { ..., script: s }`. It reads the commands of the rules (`"commands"`) and runs `start` on the first step.
-A whole example is `tests/fledge/rules/lab_rules.fdg`, six scripts of Lua and their twins in Fledge.
+A whole example is `engine/fledge/game/lab_rules.fdg`, shared through `tests/fledge/rules/lab_rules.fdg`, six scripts of Lua and their twins in Fledge.
 
 Handlers run in the order in which they were registered. A checksum depends on this order, so keep that of the Lua files (by name of the file).
 

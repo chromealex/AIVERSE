@@ -24,7 +24,7 @@ NATIVE_LOG = """# tickRate 20
 """
 
 
-def check(fledge, native, root):
+def check(fledge, native, root, builtin=False):
     game = root / "lab project"
     shutil.copytree(LAB, game)
 
@@ -64,7 +64,8 @@ def check(fledge, native, root):
     text = rules.read_bytes()
     assert first in text and second in text
     rules.write_bytes(text.replace(first, b"@first@").replace(second, first).replace(b"@first@", second))
-    assert "rule script list changed" in invoke(fledge, status=2)
+    expected = "the project needs compiled rule scripts" if builtin else "rule script list changed"
+    assert expected in invoke(fledge, status=2)
     print("lua_lab binding OK, 200 ticks, d26e09df573458e6")
 
 
@@ -72,6 +73,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("fledge", type=Path)
     parser.add_argument("native", type=Path, nargs="?")
+    parser.add_argument("--builtin", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        check(args.fledge.resolve(), args.native.resolve() if args.native else None, Path(tmp))
+        check(args.fledge.resolve(), args.native.resolve() if args.native else None, Path(tmp), args.builtin)

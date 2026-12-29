@@ -2,6 +2,7 @@
 // ordered entry points and the source bytes of the required Lua libraries.
 use digests
 use game/battle_project
+use game/lab_rules
 use game/rule_scripts
 use game/template_rules as standard
 use game_data as data
@@ -36,7 +37,7 @@ fn _verify(b: Binding, scripts: [str], sources: data.Node) -> ! {
 		if !has(b.hashes, name)||!data.has_name(sources, name) { fail("headless: missing rule script: "+name) }
 		let text = data.text_in(sources, name, "")
 		let hash = str(digests.hex(digests.sha256(data.bytes_of(text)), false))
-		if hash!=b.hashes[name] { fail("headless: changed rule script: "+name) }
+		if !contains(split(b.hashes[name],"|"),hash) { fail("headless: changed rule script: "+name) }
 		battle_project._required(text, scripts)
 	}
 }
@@ -57,6 +58,22 @@ fn select_binding(names:[str], binding: Binding?) -> Binding? {
 			"scripts/abilities.lua":"ef9f170127cd93499719046b7b3af28834decf5e0ee7f53468b304918b7e4cdb",
 			"scripts/lib/util.lua":"ca38ad8f7b979447063746694a5380b961ecf21f94ec1f456312000a77a5cb0a"
 		}, register:standard.scripted }
+	}
+	// The catalog and the lab share abilities.lua. Match the entire
+	// sequence. Pin both LF and CRLF bytes without rewriting replay input.
+	if len(names)==6&&first=="scripts/abilities.lua" {
+		let ordered = ["scripts/abilities.lua", "scripts/fire.lua", "scripts/attrition.lua", "scripts/programs.lua", "scripts/rewind.lua", "scripts/bounty.lua"]
+		for i in 0..len(names) { if names[i]!=ordered[i] { return none } }
+		return Binding {names:ordered,hashes:{
+			"scripts/abilities.lua":"ef9f170127cd93499719046b7b3af28834decf5e0ee7f53468b304918b7e4cdb|bfb4b2ab79132f5ec318e07466ed3dee1683798a373f9b85c10439f81ab7dc1b",
+			"scripts/fire.lua":"b3b4e08feaaffc0aecd6e756d0823f6c5c6051ae346e5d4e6bbbb04e8af471c7|07978791b1aadb74de508b284483ae9ca571502fd90f0424227a2057e2da7f35",
+			"scripts/attrition.lua":"50d25dd991f9ef3683f94adbf8a61feebf12eb9a36fbd993b8d801629b29a68a|f780bfd91bef3ede99d96f1c6d342fd28fd54e31f29eb2311cd34319d8e74050",
+			"scripts/programs.lua":"ff01cc199d29e5dd3e352d07a736050434f015495abacb60d7585877630b44fc|a1930613c5670114578fd3e3f17872b94eebbabeaa059da96d2d076bb0706979",
+			"scripts/rewind.lua":"81c02a2ace5ebe24790a9e9262fcbeb8d82c61851b03d6d30d35854804342687|26f7a48f44c3d7853705b55cde9ca31dcc83949756533382f57d81f6b7524203",
+			"scripts/bounty.lua":"795a6147ad8f0947f14aaf80e5ab68577f0cc24e8ee0b7713131447d2bd2ccc1|efdefa6b34c1b05b25ae1a9133e4b7ed13560a84241d3a4ac5a5fb37429a5534",
+			"scripts/lib/grid.lua":"64232fba437cf6dd3ab470f552fec01ec0d1d477eb7a612afca26300c5b355a1|c55ae18e5642127b922d800714be631524f51077f1a3ab7ced002114c34e159b",
+			"scripts/lib/util.lua":"ca38ad8f7b979447063746694a5380b961ecf21f94ec1f456312000a77a5cb0a|c3f53df6d36b8c8bea680e65178e67d382f0968afd3189174df8aca9fc586cb6"
+		},register:lab_rules.register}
 	}
 	return none
 }

@@ -1,0 +1,45 @@
+use game/headless_sums as sums
+use game/replay
+use game/num
+use fs
+use game/headless_project as projects
+use game/headless_replay as files
+use game/headless_rules as attached
+use game/match_run as run
+use game/rule_scripts
+use game/computer_player_host as bots
+use headless_options as cli
+use process
+
+fn _read(path:str) -> str! = fs.read(path,0,fs.info(path)?.size)?
+fn _root() -> str = (process.env("CPATH")??"../..")+"/tests/checksums/games/lua_lab"
+
+test "headless lab supports the checksum fixture and an independent replay" {
+	let a = cli.parse(["--seed","1"],_root())?
+	let prepared = projects.prepare(a,_read)?
+	if let s = prepared.wish.script { assert rule_scripts.has_function(s,"chain_heal") } else { assert false }
+	let p = projects.open(a,_read)?
+	let rep = files.recording(p.run,"lab",p.module,p.rules_path,p.map_path,_read)
+	let seats = run.seats(p.run)
+	for _ in 0..20 {
+		for seat in seats { bots.computer_player_update(p.run.g,seat.slot,1) }
+		assert run.step(p.run)
+		sums.observe(rep,p.run)
+	}
+	sums.finish(rep,p.run)
+	let result = files.play(replay.encode(rep),"lab",_read,r=>projects.restore(r,_read))
+	assert result.code==0&&starts_with(result.out,"Replay OK: 20 ticks")
+	if !num.FLOAT { assert unchecked(u64(run.checksum(p.run)))==0x9e9aa38ac4fd5023 }
+}
+
+test "headless lab checks both checkout formats and rejects changes" {
+	let a = cli.parse([],_root())?
+	for eol in ["\n","\r\n"] {
+		let read:fn(str)->str! = name=>join(split(join(split(_read(name)?,"\r\n"),"\n"),"\n"),eol)
+		assert projects.prepare(a,read)?.wish.script!=none
+	}
+	let changed:fn(str)->str! = name=>ends_with(name,"lib/grid.lua") ? "return false" : _read(name)?
+	if let _ = projects.prepare(a,changed) { assert false } else e { assert e=="headless: changed rule script: scripts/lib/grid.lua" }
+	let names = ["scripts/abilities.lua","scripts/fire.lua","scripts/attrition.lua","scripts/programs.lua","scripts/bounty.lua","scripts/rewind.lua"]
+	assert attached.select_binding(names,none)==none
+}

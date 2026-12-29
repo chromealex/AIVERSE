@@ -3,6 +3,11 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/lab_rules.fdg",
+    "tests/fledge/rules/lab_rules.fdg",
+    "tests/fledge/modules/headless_lab_test.fdg",
+    "docs/fledge/rule-scripts.md",
+    "docs/agent-handoffs/fledge-apps-builtin-lab.md",
     "engine/fledge/game/headless_twins.fdg",
     "tests/fledge/modules/headless_twins_test.fdg",
     "docs/agent-handoffs/fledge-apps-twin-baseline.md",

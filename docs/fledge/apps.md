@@ -558,3 +558,9 @@ then compare the continued save with the uninterrupted run.
 Run both deterministic baselines for the requested tick count when no
 Lua twin matches. Preserve the unsuccessful exit for an empty comparison.
 Report native twin sources separately until both runtimes can execute.
+
+### Shared rules for the checksum lab
+
+Use one Fledge implementation for the standalone lab and the default
+headless program. Accept the ordered six scripts and two imported libraries
+in either checkout line ending. Verify replay and reject modified sources.
