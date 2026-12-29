@@ -11602,6 +11602,189 @@ FL_STATIC_ASSERT(offsetof(AoRingAsk, y) == 40);
 FL_STATIC_ASSERT(offsetof(AoRingAsk, z) == 48);
 FL_STATIC_ASSERT(offsetof(AoRingAsk, error) == 56);
 FL_STATIC_ASSERT(offsetof(AoRingAsk, good) == 64);
+typedef struct AoSteps { int64_t a; int64_t b; int64_t work; } AoSteps; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(AoSteps) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(AoSteps) == 8);
+FL_STATIC_ASSERT(offsetof(AoSteps, a) == 0);
+FL_STATIC_ASSERT(offsetof(AoSteps, b) == 8);
+FL_STATIC_ASSERT(offsetof(AoSteps, work) == 16);
+typedef struct AoHardPlan { uint64_t source; uint64_t view; uint64_t still; uint64_t revision; int64_t fence; int64_t bytes; int64_t work; uint32_t triangles; uint32_t models; uint32_t copies; } AoHardPlan; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(AoHardPlan) == 72);
+FL_STATIC_ASSERT(FL_ALIGNOF(AoHardPlan) == 8);
+FL_STATIC_ASSERT(offsetof(AoHardPlan, source) == 0);
+FL_STATIC_ASSERT(offsetof(AoHardPlan, view) == 8);
+FL_STATIC_ASSERT(offsetof(AoHardPlan, still) == 16);
+FL_STATIC_ASSERT(offsetof(AoHardPlan, revision) == 24);
+FL_STATIC_ASSERT(offsetof(AoHardPlan, fence) == 32);
+FL_STATIC_ASSERT(offsetof(AoHardPlan, bytes) == 40);
+FL_STATIC_ASSERT(offsetof(AoHardPlan, work) == 48);
+FL_STATIC_ASSERT(offsetof(AoHardPlan, triangles) == 56);
+FL_STATIC_ASSERT(offsetof(AoHardPlan, models) == 60);
+FL_STATIC_ASSERT(offsetof(AoHardPlan, copies) == 64);
+typedef struct AoHardAsk { uint64_t source; uint64_t view; uint64_t still; uint64_t revision; int64_t memory; int64_t work; uint32_t most_triangles; bool good; } AoHardAsk; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(AoHardAsk) == 56);
+FL_STATIC_ASSERT(FL_ALIGNOF(AoHardAsk) == 8);
+FL_STATIC_ASSERT(offsetof(AoHardAsk, source) == 0);
+FL_STATIC_ASSERT(offsetof(AoHardAsk, view) == 8);
+FL_STATIC_ASSERT(offsetof(AoHardAsk, still) == 16);
+FL_STATIC_ASSERT(offsetof(AoHardAsk, revision) == 24);
+FL_STATIC_ASSERT(offsetof(AoHardAsk, memory) == 32);
+FL_STATIC_ASSERT(offsetof(AoHardAsk, work) == 40);
+FL_STATIC_ASSERT(offsetof(AoHardAsk, most_triangles) == 48);
+FL_STATIC_ASSERT(offsetof(AoHardAsk, good) == 52);
+typedef struct AoHardModel { uint64_t id; uint64_t revision; uint32_t first; uint32_t count; AoSource source; } AoHardModel; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(AoHardModel) == 224);
+FL_STATIC_ASSERT(FL_ALIGNOF(AoHardModel) == 8);
+FL_STATIC_ASSERT(offsetof(AoHardModel, id) == 0);
+FL_STATIC_ASSERT(offsetof(AoHardModel, revision) == 8);
+FL_STATIC_ASSERT(offsetof(AoHardModel, first) == 16);
+FL_STATIC_ASSERT(offsetof(AoHardModel, count) == 20);
+FL_STATIC_ASSERT(offsetof(AoHardModel, source) == 24);
+typedef struct AoHardCopy { uint32_t model; vec4 x; vec4 y; vec4 z; uint32_t user; uint8_t mask; uint8_t flags; uint32_t bottom; } AoHardCopy; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(AoHardCopy) == 64);
+FL_STATIC_ASSERT(FL_ALIGNOF(AoHardCopy) == 4);
+FL_STATIC_ASSERT(offsetof(AoHardCopy, model) == 0);
+FL_STATIC_ASSERT(offsetof(AoHardCopy, x) == 4);
+FL_STATIC_ASSERT(offsetof(AoHardCopy, y) == 20);
+FL_STATIC_ASSERT(offsetof(AoHardCopy, z) == 36);
+FL_STATIC_ASSERT(offsetof(AoHardCopy, user) == 52);
+FL_STATIC_ASSERT(offsetof(AoHardCopy, mask) == 56);
+FL_STATIC_ASSERT(offsetof(AoHardCopy, flags) == 57);
+FL_STATIC_ASSERT(offsetof(AoHardCopy, bottom) == 60);
+typedef struct AoHardState { int32_t status; bool busy; bool broken; bool known; bool reused; int64_t staging; int64_t building; int64_t work; uint32_t bottoms; uint32_t copies; } AoHardState; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(AoHardState) == 40);
+FL_STATIC_ASSERT(FL_ALIGNOF(AoHardState) == 8);
+FL_STATIC_ASSERT(offsetof(AoHardState, status) == 0);
+FL_STATIC_ASSERT(offsetof(AoHardState, busy) == 4);
+FL_STATIC_ASSERT(offsetof(AoHardState, broken) == 5);
+FL_STATIC_ASSERT(offsetof(AoHardState, known) == 6);
+FL_STATIC_ASSERT(offsetof(AoHardState, reused) == 7);
+FL_STATIC_ASSERT(offsetof(AoHardState, staging) == 8);
+FL_STATIC_ASSERT(offsetof(AoHardState, building) == 16);
+FL_STATIC_ASSERT(offsetof(AoHardState, work) == 24);
+FL_STATIC_ASSERT(offsetof(AoHardState, bottoms) == 32);
+FL_STATIC_ASSERT(offsetof(AoHardState, copies) == 36);
+typedef struct AoHardRoom { AoBuffer places; AoBuffer sides; AoBuffer right; AoBuffer a; AoBuffer b; AoBuffer all; int64_t fence; int64_t bytes; int64_t build; uint32_t top; uint32_t bottoms; bool ready; bool leaving; } AoHardRoom; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(AoHardRoom) == 136);
+FL_STATIC_ASSERT(FL_ALIGNOF(AoHardRoom) == 8);
+FL_STATIC_ASSERT(offsetof(AoHardRoom, places) == 0);
+FL_STATIC_ASSERT(offsetof(AoHardRoom, sides) == 16);
+FL_STATIC_ASSERT(offsetof(AoHardRoom, right) == 32);
+FL_STATIC_ASSERT(offsetof(AoHardRoom, a) == 48);
+FL_STATIC_ASSERT(offsetof(AoHardRoom, b) == 64);
+FL_STATIC_ASSERT(offsetof(AoHardRoom, all) == 80);
+FL_STATIC_ASSERT(offsetof(AoHardRoom, fence) == 96);
+FL_STATIC_ASSERT(offsetof(AoHardRoom, bytes) == 104);
+FL_STATIC_ASSERT(offsetof(AoHardRoom, build) == 112);
+FL_STATIC_ASSERT(offsetof(AoHardRoom, top) == 120);
+FL_STATIC_ASSERT(offsetof(AoHardRoom, bottoms) == 124);
+FL_STATIC_ASSERT(offsetof(AoHardRoom, ready) == 128);
+FL_STATIC_ASSERT(offsetof(AoHardRoom, leaving) == 129);
+typedef struct AoHardScene { uint32_t top; uint32_t none; AoBuffer right; AoBuffer all; uint64_t source; uint64_t view; uint64_t fence; uint64_t revision; uint32_t triangles; uint32_t copies; } AoHardScene; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(AoHardScene) == 80);
+FL_STATIC_ASSERT(FL_ALIGNOF(AoHardScene) == 8);
+FL_STATIC_ASSERT(offsetof(AoHardScene, top) == 0);
+FL_STATIC_ASSERT(offsetof(AoHardScene, none) == 4);
+FL_STATIC_ASSERT(offsetof(AoHardScene, right) == 8);
+FL_STATIC_ASSERT(offsetof(AoHardScene, all) == 24);
+FL_STATIC_ASSERT(offsetof(AoHardScene, source) == 40);
+FL_STATIC_ASSERT(offsetof(AoHardScene, view) == 48);
+FL_STATIC_ASSERT(offsetof(AoHardScene, fence) == 56);
+FL_STATIC_ASSERT(offsetof(AoHardScene, revision) == 64);
+FL_STATIC_ASSERT(offsetof(AoHardScene, triangles) == 72);
+FL_STATIC_ASSERT(offsetof(AoHardScene, copies) == 76);
+typedef struct AoAheadNeed { int64_t a; int64_t b; int64_t bytes; int64_t work; int32_t visits; int32_t none; } AoAheadNeed; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(AoAheadNeed) == 40);
+FL_STATIC_ASSERT(FL_ALIGNOF(AoAheadNeed) == 8);
+FL_STATIC_ASSERT(offsetof(AoAheadNeed, a) == 0);
+FL_STATIC_ASSERT(offsetof(AoAheadNeed, b) == 8);
+FL_STATIC_ASSERT(offsetof(AoAheadNeed, bytes) == 16);
+FL_STATIC_ASSERT(offsetof(AoAheadNeed, work) == 24);
+FL_STATIC_ASSERT(offsetof(AoAheadNeed, visits) == 32);
+FL_STATIC_ASSERT(offsetof(AoAheadNeed, none) == 36);
+typedef struct AoAheadNews { uint64_t source; uint64_t revision; uint64_t view; int64_t fence; uint32_t rays; uint32_t a; uint32_t b; uint32_t c; uint32_t d; bool valid; bool whole; } AoAheadNews; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(AoAheadNews) == 56);
+FL_STATIC_ASSERT(FL_ALIGNOF(AoAheadNews) == 8);
+FL_STATIC_ASSERT(offsetof(AoAheadNews, source) == 0);
+FL_STATIC_ASSERT(offsetof(AoAheadNews, revision) == 8);
+FL_STATIC_ASSERT(offsetof(AoAheadNews, view) == 16);
+FL_STATIC_ASSERT(offsetof(AoAheadNews, fence) == 24);
+FL_STATIC_ASSERT(offsetof(AoAheadNews, rays) == 32);
+FL_STATIC_ASSERT(offsetof(AoAheadNews, a) == 36);
+FL_STATIC_ASSERT(offsetof(AoAheadNews, b) == 40);
+FL_STATIC_ASSERT(offsetof(AoAheadNews, c) == 44);
+FL_STATIC_ASSERT(offsetof(AoAheadNews, d) == 48);
+FL_STATIC_ASSERT(offsetof(AoAheadNews, valid) == 52);
+FL_STATIC_ASSERT(offsetof(AoAheadNews, whole) == 53);
+typedef struct AoAheadState { int32_t kind; bool busy; bool broken; bool known; bool counting; bool counts; AoAheadNews latest; } AoAheadState; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(AoAheadState) == 72);
+FL_STATIC_ASSERT(FL_ALIGNOF(AoAheadState) == 8);
+FL_STATIC_ASSERT(offsetof(AoAheadState, kind) == 0);
+FL_STATIC_ASSERT(offsetof(AoAheadState, busy) == 4);
+FL_STATIC_ASSERT(offsetof(AoAheadState, broken) == 5);
+FL_STATIC_ASSERT(offsetof(AoAheadState, known) == 6);
+FL_STATIC_ASSERT(offsetof(AoAheadState, counting) == 7);
+FL_STATIC_ASSERT(offsetof(AoAheadState, counts) == 8);
+FL_STATIC_ASSERT(offsetof(AoAheadState, latest) == 16);
+typedef struct AoAheadAsk { AoBuffer rays; AoBuffer found; uint64_t source; uint64_t view; int64_t count; int64_t memory; int64_t work; float error; float tolerance; bool good; } AoAheadAsk; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(AoAheadAsk) == 88);
+FL_STATIC_ASSERT(FL_ALIGNOF(AoAheadAsk) == 8);
+FL_STATIC_ASSERT(offsetof(AoAheadAsk, rays) == 0);
+FL_STATIC_ASSERT(offsetof(AoAheadAsk, found) == 16);
+FL_STATIC_ASSERT(offsetof(AoAheadAsk, source) == 32);
+FL_STATIC_ASSERT(offsetof(AoAheadAsk, view) == 40);
+FL_STATIC_ASSERT(offsetof(AoAheadAsk, count) == 48);
+FL_STATIC_ASSERT(offsetof(AoAheadAsk, memory) == 56);
+FL_STATIC_ASSERT(offsetof(AoAheadAsk, work) == 64);
+FL_STATIC_ASSERT(offsetof(AoAheadAsk, error) == 72);
+FL_STATIC_ASSERT(offsetof(AoAheadAsk, tolerance) == 76);
+FL_STATIC_ASSERT(offsetof(AoAheadAsk, good) == 80);
+typedef struct AoAheadRoom { AoBuffer hits; AoBuffer second; AoBuffer third; AoBuffer fourth; AoBuffer last; int64_t bytes; int64_t fence; int64_t asked; AoAheadNews ticket; uint32_t count; bool ready; bool leaving; } AoAheadRoom; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(AoAheadRoom) == 168);
+FL_STATIC_ASSERT(FL_ALIGNOF(AoAheadRoom) == 8);
+FL_STATIC_ASSERT(offsetof(AoAheadRoom, hits) == 0);
+FL_STATIC_ASSERT(offsetof(AoAheadRoom, second) == 16);
+FL_STATIC_ASSERT(offsetof(AoAheadRoom, third) == 32);
+FL_STATIC_ASSERT(offsetof(AoAheadRoom, fourth) == 48);
+FL_STATIC_ASSERT(offsetof(AoAheadRoom, last) == 64);
+FL_STATIC_ASSERT(offsetof(AoAheadRoom, bytes) == 80);
+FL_STATIC_ASSERT(offsetof(AoAheadRoom, fence) == 88);
+FL_STATIC_ASSERT(offsetof(AoAheadRoom, asked) == 96);
+FL_STATIC_ASSERT(offsetof(AoAheadRoom, ticket) == 104);
+FL_STATIC_ASSERT(offsetof(AoAheadRoom, count) == 160);
+FL_STATIC_ASSERT(offsetof(AoAheadRoom, ready) == 164);
+FL_STATIC_ASSERT(offsetof(AoAheadRoom, leaving) == 165);
+typedef struct AoPace { double mean; int64_t view; int32_t samples; int32_t none; } AoPace; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(AoPace) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(AoPace) == 8);
+FL_STATIC_ASSERT(offsetof(AoPace, mean) == 0);
+FL_STATIC_ASSERT(offsetof(AoPace, view) == 8);
+FL_STATIC_ASSERT(offsetof(AoPace, samples) == 16);
+FL_STATIC_ASSERT(offsetof(AoPace, none) == 20);
+typedef struct AoTrials { AoPace soft; AoPace hard; int64_t last; int64_t last_hard; int64_t last_soft; bool known; bool better; } AoTrials; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(AoTrials) == 80);
+FL_STATIC_ASSERT(FL_ALIGNOF(AoTrials) == 8);
+FL_STATIC_ASSERT(offsetof(AoTrials, soft) == 0);
+FL_STATIC_ASSERT(offsetof(AoTrials, hard) == 24);
+FL_STATIC_ASSERT(offsetof(AoTrials, last) == 48);
+FL_STATIC_ASSERT(offsetof(AoTrials, last_hard) == 56);
+FL_STATIC_ASSERT(offsetof(AoTrials, last_soft) == 64);
+FL_STATIC_ASSERT(offsetof(AoTrials, known) == 72);
+FL_STATIC_ASSERT(offsetof(AoTrials, better) == 73);
+typedef struct AoTrial { int64_t tag; int64_t fence; int64_t view; bool ahead; } AoTrial; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(AoTrial) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(AoTrial) == 8);
+FL_STATIC_ASSERT(offsetof(AoTrial, tag) == 0);
+FL_STATIC_ASSERT(offsetof(AoTrial, fence) == 8);
+FL_STATIC_ASSERT(offsetof(AoTrial, view) == 16);
+FL_STATIC_ASSERT(offsetof(AoTrial, ahead) == 24);
+typedef struct AoPaces { double soft_ms; double hard_ms; int32_t soft_samples; int32_t hard_samples; } AoPaces; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(AoPaces) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(AoPaces) == 8);
+FL_STATIC_ASSERT(offsetof(AoPaces, soft_ms) == 0);
+FL_STATIC_ASSERT(offsetof(AoPaces, hard_ms) == 8);
+FL_STATIC_ASSERT(offsetof(AoPaces, soft_samples) == 16);
+FL_STATIC_ASSERT(offsetof(AoPaces, hard_samples) == 20);
 typedef struct heat_Traits { float capacity; float liquid_capacity; float melts; float latent; float boils; float vapour; float conducts; float liquid_conducts; int32_t stiff; int32_t colour; int32_t liquid_colour; } heat_Traits; /* fields: in the order of the Fledge struct (@c) */
 FL_STATIC_ASSERT(sizeof(heat_Traits) == 44);
 FL_STATIC_ASSERT(FL_ALIGNOF(heat_Traits) == 4);
@@ -21982,6 +22165,61 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_AoRingState) == FL_ALIGNOF(int64_t));
 typedef struct { AoRingSlot *ptr; int64_t len; } fl_arr_AoRingSlot;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_AoRingSlot) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_arr_AoHardModel
+#define FL_TYPE_fl_arr_AoHardModel
+typedef struct { AoHardModel *ptr; int64_t len; } fl_arr_AoHardModel;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_AoHardModel) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_AoHardCopy
+#define FL_TYPE_fl_arr_AoHardCopy
+typedef struct { AoHardCopy *ptr; int64_t len; } fl_arr_AoHardCopy;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_AoHardCopy) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_fn_int_long__long
+#define FL_TYPE_fl_fn_int_long__long
+typedef struct { int64_t (*fn)(void *ctx, int32_t, int64_t); void *ctx; } fl_fn_int_long__long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_long__long) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_arr_AoHardState
+#define FL_TYPE_fl_arr_AoHardState
+typedef struct { AoHardState *ptr; int64_t len; } fl_arr_AoHardState;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_AoHardState) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_AoHardRoom
+#define FL_TYPE_fl_arr_AoHardRoom
+typedef struct { AoHardRoom *ptr; int64_t len; } fl_arr_AoHardRoom;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_AoHardRoom) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_AoAheadState
+#define FL_TYPE_fl_arr_AoAheadState
+typedef struct { AoAheadState *ptr; int64_t len; } fl_arr_AoAheadState;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_AoAheadState) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_AoAheadRoom
+#define FL_TYPE_fl_arr_AoAheadRoom
+typedef struct { AoAheadRoom *ptr; int64_t len; } fl_arr_AoAheadRoom;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_AoAheadRoom) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_AoTrials
+#define FL_TYPE_fl_arr_AoTrials
+typedef struct { AoTrials *ptr; int64_t len; } fl_arr_AoTrials;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_AoTrials) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_AoTrial
+#define FL_TYPE_fl_arr_AoTrial
+typedef struct { AoTrial *ptr; int64_t len; } fl_arr_AoTrial;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_AoTrial) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_fn_long__f64
+#define FL_TYPE_fl_fn_long__f64
+typedef struct { double (*fn)(void *ctx, int64_t); void *ctx; } fl_fn_long__f64;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_long__f64) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_long__void
+#define FL_TYPE_fl_fn_long__void
+typedef struct { void (*fn)(void *ctx, int64_t); void *ctx; } fl_fn_long__void;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_long__void) == FL_ALIGNOF(void *));
+#endif
 #ifndef FL_TYPE_fl_arr_heat_Traits
 #define FL_TYPE_fl_arr_heat_Traits
 typedef struct { heat_Traits *ptr; int64_t len; } fl_arr_heat_Traits;
@@ -28035,6 +28273,27 @@ bool nemi_fdg_ao_ring_filled(void *door, fl_arr_AoRingState s, fl_arr_AoRingSlot
 bool nemi_fdg_ao_ring_use(void *door, fl_arr_AoRingState s, fl_arr_AoRingSlot slots, fl_arr_TreeUpload uploads, int32_t i, int64_t most);
 void nemi_fdg_ao_ring_trim(void *door, fl_arr_AoRingState s, fl_arr_AoRingSlot slots, fl_arr_TreeUpload uploads, int64_t most, int64_t done);
 void nemi_fdg_ao_ring_drop(void *door, fl_arr_AoRingState s, fl_arr_AoRingSlot slots, fl_arr_TreeUpload uploads);
+AoSteps nemi_fdg_ao_hard_steps(int64_t count);
+AoHardPlan nemi_fdg_ao_hard_plan(void *door, AoHardAsk a, fl_arr_AoWish wishes, fl_arr_AoSource sources, fl_arr_AoCopy given, fl_arr_AoHardModel models, fl_arr_AoHardCopy copies);
+bool nemi_fdg_ao_hard_same(AoHardPlan a, fl_arr_AoHardModel models, fl_arr_AoHardCopy copies, AoHardPlan b, fl_arr_AoHardModel new_models, fl_arr_AoHardCopy new_copies);
+bool nemi_fdg_ao_hard_stage(void *door, int32_t gather, int32_t pack, AoHardPlan p, fl_arr_AoHardModel models, AoBuffer places, AoBuffer sides, AoBuffer right);
+bool nemi_fdg_ao_hard_all_right(void *door, int32_t kernel, AoBuffer from, AoBuffer a, AoBuffer b, AoBuffer a5, int64_t triangles, int64_t work);
+int32_t nemi_fdg_ao_hard_publish(void *door, fl_fn_int__int kernel, fl_fn_int_long__long ledger, fl_arr_AoHardState s, fl_arr_u32 kernels, fl_arr_AoHardRoom rooms, fl_arr_u32 bottoms, AoHardPlan p, fl_arr_AoHardModel models, fl_arr_AoHardCopy copies, int32_t same, int64_t memory, int64_t work);
+void nemi_fdg_ao_hard_trim(void *door, fl_fn_int__int kernel, fl_fn_int_long__long ledger, fl_arr_AoHardState s, fl_arr_u32 kernels, fl_arr_AoHardRoom rooms, fl_arr_u32 bottoms, int64_t keep);
+void nemi_fdg_ao_hard_drop(void *door, fl_fn_int__int kernel, fl_fn_int_long__long ledger, fl_arr_AoHardState s, fl_arr_u32 kernels, fl_arr_AoHardRoom rooms, fl_arr_u32 bottoms);
+bool nemi_fdg_ao_hard_query(void *door, int32_t kernel, AoHardScene s, uint64_t source, uint64_t view, AoBuffer rays, AoBuffer hits, int64_t count, int64_t work);
+bool nemi_fdg_ao_hard_check(void *door, int32_t query, int32_t trace, int32_t compare, AoHardScene s, AoTraceScene t, bool good, uint64_t source, uint64_t view, AoBuffer rays, AoBuffer hits, AoBuffer found, AoBuffer accepted, int64_t count, float error, float tolerance, int64_t work);
+AoAheadNeed nemi_fdg_ao_ahead_need(int32_t kind, int64_t rays, int64_t visits);
+bool nemi_fdg_ao_ahead_wanted(void *door, AoAheadState s, AoAheadAsk a, AoHardScene scene, AoTraceScene soft);
+bool nemi_fdg_ao_ahead_run(void *door, fl_fn_int__int kernel, fl_fn_int_long__long ledger, fl_arr_AoAheadState s, fl_arr_u32 kernels, fl_arr_AoAheadRoom rooms, AoAheadAsk a, AoHardScene scene, AoTraceScene soft);
+bool nemi_fdg_ao_ahead_finish(void *door, fl_fn_int__int kernel, fl_fn_int_long__long ledger, fl_arr_AoAheadState s, fl_arr_u32 kernels, fl_arr_AoAheadRoom rooms, bool ok, int64_t fence);
+void nemi_fdg_ao_ahead_collect(void *door, fl_fn_int__int kernel, fl_fn_int_long__long ledger, fl_arr_AoAheadState s, fl_arr_u32 kernels, fl_arr_AoAheadRoom rooms, int64_t until);
+void nemi_fdg_ao_ahead_trim(void *door, fl_fn_int__int kernel, fl_fn_int_long__long ledger, fl_arr_AoAheadState s, fl_arr_u32 kernels, fl_arr_AoAheadRoom rooms);
+bool nemi_fdg_ao_ahead_can_go(void *door, AoAheadState s, fl_arr_AoAheadRoom rooms, int64_t until);
+void nemi_fdg_ao_ahead_drop(void *door, fl_fn_int__int kernel, fl_fn_int_long__long ledger, fl_arr_AoAheadState s, fl_arr_u32 kernels, fl_arr_AoAheadRoom rooms);
+void nemi_fdg_ao_trials_times(fl_arr_AoTrials s, fl_arr_AoTrial trials, int64_t view, int64_t done, fl_fn_long__f64 take, fl_fn_long__void cancel);
+bool nemi_fdg_ao_trials_choose(fl_arr_AoTrials s, fl_arr_AoTrial trials, int64_t view);
+AoPaces nemi_fdg_ao_trials_paces(AoTrials s);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_str nemi_fdg_heat_names(void);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
