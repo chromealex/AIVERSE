@@ -1,0 +1,93 @@
+// demos/order-upgrade/native/CourtyardRules.cpp. The match command handler
+// owns payment, cancellation, refunds and the production queue.
+// GPU-TWIN and SIMD exempt for scheduled commands and a single player order.
+use game/command
+use game/components as unit
+use game/game
+use game/game_core as core
+use game/game_data as defs
+use game/gameplay_actions as actions
+use game/num
+use game/pools
+use game/rule_scripts
+use game/vec
+use game_data as data
+use game_rows as doc
+use rules_doc as book
+
+const INTRO = "Select the scout and right-click the ground to issue orders. The guard house upgrades in two seconds."
+
+fn _ignore(a, b: int, k, v: str) {}
+
+fn _type(g: game.Game, config: data.Node, key, fallback: str) -> long! {
+	let id = defs.find_type(core.rules(g),data.text_in(config,key,fallback))
+	if id<0 { fail("native module 'courtyard': unknown type in '"+key+"'") }
+	return long(id)
+}
+
+fn setup(g: game.Game, config: data.Node) -> {str: long}! {
+	let d = doc.read(data.bytes_of(data.write(config)))?
+	let b = book.Book {doc:d,one:num.one(),hears:false,tell:_ignore,given:len(d.rows)}
+	let root = doc.At {row:0}
+	let player = book.whole(b,root,"player",1)?
+	let house = _type(g,config,"house","outpost")?
+	let tower = _type(g,config,"tower","watchtower")?
+	let delay = num.steps(book.number(b,root,"delaySeconds",num.of(2))?)
+	return {"delay":delay,"house":house,"player":player,"started":0,"tower":tower,"upgradeAt":-1}
+}
+
+fn valid(current,saved: {str: long}) -> bool {
+	if len(current)!=6||len(saved)!=6 { return false }
+	for k in ["delay","house","player","started","tower","upgradeAt"] {
+		if !has(saved,k)||!has(current,k) { return false }
+		if k=="started" {
+			if saved[k]<0||saved[k]>1 { return false }
+		} else if k=="upgradeAt" {
+			if saved[k]<-1 { return false }
+		} else if saved[k]!=current[k] { return false }
+	}
+	return true
+}
+
+fn _issue(g: game.Game, player, kind: int, e: pools.Entity, param: long) {
+	let c = command.new_command()
+	c.tick = g.tick
+	c.player = player
+	c.type_ = kind
+	c.units = [e]
+	c.param = param
+	core.apply_command(g,c)
+}
+
+fn _start(g: game.Game, fields: {str:long}) {
+	let player = int(fields["player"]&255)
+	let houses = actions.units_of(g,player,int(fields["house"]))
+	if len(houses)>0 { _issue(g,player,unit.CMD_UPGRADE,houses[0],fields["tower"]) }
+}
+
+fn tick(g: game.Game, fields: {str:long}) {
+	if fields["started"]==0 {
+		fields["started"] = 1
+		actions.post_message(g,int(fields["player"]&255),INTRO,vec.new_v3(),-1.0,"")
+		let period = num.cut(num.from_steps(fields["delay"])*num.of(g.tick_rate))
+		fields["upgradeAt"] = g.tick+max(long(1),period)
+	}
+	if fields["upgradeAt"]>=0&&g.tick>=fields["upgradeAt"] {
+		fields["upgradeAt"] = -1
+		_start(g,fields)
+	}
+}
+
+fn order(g: game.Game, fields: {str:long}, o: rule_scripts.Order) -> bool {
+	if o.player!=fields["player"]||o.id!="restart_upgrade" { return false }
+	let house = int(fields["house"])
+	let houses = actions.units_of(g,o.player,house)
+	if len(houses)>0 {
+		_issue(g,o.player,unit.CMD_CANCEL_TRAIN,houses[0],0)
+	} else {
+		let towers = actions.units_of(g,o.player,int(fields["tower"]))
+		if len(towers)>0 { actions.transform_unit(g,towers[0],house) }
+	}
+	_start(g,fields)
+	return true
+}

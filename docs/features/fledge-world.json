@@ -3,6 +3,9 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/courtyard_rules.fdg",
+    "tests/fledge/modules/courtyard_rules_test.fdg",
+    "docs/agent-handoffs/fledge-world-courtyard-rules.md",
     "engine/fledge/game/workshop_rules.fdg",
     "tests/fledge/modules/workshop_rules_test.fdg",
     "docs/agent-handoffs/fledge-world-workshop-rules.md",

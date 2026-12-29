@@ -1,0 +1,109 @@
+use fs
+use game/courtyard_rules as court
+use game/command
+use game/components as unit
+use game/game_state as state
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pools
+use game/rule_scripts
+use game/tables
+use game_data as data
+use process
+use sample_digest
+
+fn _read(name: str) -> str! {
+	let file = (process.env("CPATH")??"../..")+"/demos/order-upgrade/"+name
+	return fs.read(file,0,fs.info(file)?.size)?
+}
+
+fn _match() -> setup.Played! {
+	return setup.begin(setup.Wish {
+		rules:_read("rules.json")?,map_:_read("maps/courtyard.json")?
+		seed:1,rate:20,ways:-1,host:none,script:none,delay:2,record:true,role:run.Role.Offline
+	})?
+}
+
+fn _restart(player: int) -> rule_scripts.Order = rule_scripts.Order {
+	player,id:"restart_upgrade",units:[],args:tables.table()
+}
+
+test "Courtyard schedules the first upgrade once, cancels training and converts an existing tower" {
+	let p = _match()?
+	let g = p.g
+	let e = p.placed[0]
+	let f = g.core.native.entries[0].fields
+	assert len(f)==6&&f["started"]==0&&f["delay"]==131072&&f["upgradeAt"]==-1
+	assert !court.order(g,f,_restart(2))
+	let wrong = _restart(1)
+	wrong.id = "upgrade"
+	assert !court.order(g,f,wrong)
+	var intro = 0
+	for i in 0..900 {
+		if i==120||i==600 {
+			let before = pools.get(g.unit,e).type_
+			assert before==(i==120 ? f["house"] : f["tower"])
+			let c = command.new_command()
+			c.type_ = unit.CMD_SCRIPT
+			c.player = 1
+			c.param = 0
+			assert run.submit(p.run,c)==i+2
+		}
+		assert run.step(p.run)
+		for event in g.events { if event.type_==unit.EV_MESSAGE { intro++ } }
+		assert f["started"]==1&&f["upgradeAt"]==(i<40 ? 40 : -1)
+		if i==40||i==122||i==602 {
+			let q = pools.get(g.production,e).queue
+			assert len(q)==1&&q[0].progress<num.ratio(1,100)&&q[0].upgrade&&q[0].item==f["tower"]
+		}
+	}
+	assert intro==1&&run.result(p.run)==0
+	let messages = state.trigger_state(g).messages
+	assert len(messages)==1&&messages[0]==court.INTRO
+	assert pools.get(g.unit,e).type_==f["house"]&&len(pools.get(g.production,e).queue)==1
+	if !num.FLOAT { assert unchecked(u64(sample_digest.gameplay(p.run)))==0xb70dcc17ea47e697 }
+}
+
+test "Courtyard permits only the two mutable native fields and keeps a queued upgrade across restore" {
+	let p = _match()?
+	let f = p.g.core.native.entries[0].fields
+	assert run.step(p.run)&&f["upgradeAt"]==40
+	assert court.order(p.g,f,_restart(1))&&f["upgradeAt"]==40
+	let save = run.write(p.run)
+	f["upgradeAt"] = -1
+	assert run.read(p.run,save)==""&&f["upgradeAt"]==40
+	assert len(pools.get(p.g.production,p.placed[0]).queue)==1
+	let restored = court.setup(p.g,data.new_object())?
+	assert court.valid(f,restored)
+	for key in ["delay","house","tower","player"] {
+		restored[key] += 1
+		assert !court.valid(f,restored)
+		restored[key] -= 1
+	}
+	restored["started"] = 2
+	assert !court.valid(f,restored)
+	restored["started"] = 1
+	restored["upgradeAt"] = -2
+	assert !court.valid(f,restored)
+	restored["upgradeAt"] = 9223372036854775807
+	assert court.valid(f,restored)
+}
+
+test "Courtyard checks type names and applies at least one tick of delay" {
+	let g = _match()?.g
+	for key in ["house","tower"] {
+		let cfg = data.new_object()
+		data.put(cfg,key,data.text_of("missing"))
+		if let _ = court.setup(g,cfg) { assert false } else why {
+			assert why=="native module 'courtyard': unknown type in '"+key+"'"
+		}
+	}
+	g.tick = 7
+	let f = court.setup(g,data.parse("{\"delaySeconds\":-1,\"player\":3}")?)?
+	court.tick(g,f)
+	assert f["upgradeAt"]==8&&court.order(g,f,_restart(3))
+	let x = court.setup(g,data.parse("{\"delaySeconds\":1.125}")?)?
+	court.tick(g,x)
+	assert x["delay"]==73728&&x["upgradeAt"]==29
+}
