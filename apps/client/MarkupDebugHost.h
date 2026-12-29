@@ -28,6 +28,7 @@
 #include "apps/client/MarkupDrawingInput.h"
 #include "apps/client/MarkupView.h"
 #include "apps/client/MarkupCausesView.h"
+#include "apps/client/MarkupPaint.h"
 #include "engine/platform/EnhancedInputProfileIO.h"
 #include "imgui.h"
 #include <array>
@@ -466,11 +467,8 @@ private:
             !std::getenv("NEMI_EXIT_AFTER_FRAMES");
     }
     static markup::ViewRect touchButtonRect() {
-        // Right edge, a little above the middle: clear of the game's top HUD (menu buttons).
-        const auto insets=platform::safeAreaInsets();
-        const float d=48.f,top=insets.top,bottom=platform::windowHeight()-insets.bottom;
-        return {std::max(0.f,platform::windowWidth()-insets.right-d-10.f),
-                std::max(top+8.f,top+(bottom-top)*.42f-d*.5f),d,d};
+        const auto in=platform::safeAreaInsets();
+        return markup::openerPlace(platform::windowWidth(),platform::windowHeight(),in.top,in.right,in.bottom);
     }
     static bool containsTouchButton(float x,float y) {
         return markup::imagePoint(touchButtonRect(),x,y).has_value();
@@ -479,22 +477,8 @@ private:
         ContextScope scope;
         if (!ensureLayer(dev)) return;
         layer_.newFrame(1./60.);
-        const auto r=touchButtonRect();
-        const ImVec2 a(float(r.x),float(r.y)),b(float(r.x+r.width),float(r.y+r.height));
-        auto* dl=ImGui::GetForegroundDrawList();
         // Translucent round glass button with a pencil (Debug only); the game stays visible beneath it.
-        const ImVec2 m((a.x+b.x)*.5f,(a.y+b.y)*.5f);
-        const float R=float(r.width)*.5f,k=R*.56f;
-        dl->AddCircleFilled(m,R,IM_COL32(18,20,27,92),48);
-        dl->AddCircle(m,R-.5f,IM_COL32(255,255,255,46),48,1.f);
-        // Pencil, tip down-left: body, accent band, tip.
-        const ImVec2 u(.7071f,-.7071f),n(.7071f,.7071f);   // along the pencil / across it
-        const float w=k*.36f;
-        const auto at=[&](float along,float across){return ImVec2(m.x+u.x*along+n.x*across,m.y+u.y*along+n.y*across);};
-        const ImU32 body=IM_COL32(255,255,255,200),accent=IM_COL32(254,111,3,215);
-        dl->AddQuadFilled(at(-k*.45f,-w),at(k*.85f,-w),at(k*.85f,w),at(-k*.45f,w),body);
-        dl->AddQuadFilled(at(k*.85f,-w),at(k*1.15f,-w),at(k*1.15f,w),at(k*.85f,w),accent);
-        dl->AddTriangleFilled(at(-k*.45f,-w),at(-k*.45f,w),at(-k*1.15f,0),body);
+        paint(ImGui::GetForegroundDrawList(),markup::paintOpener(touchButtonRect()));
         gfx::PassDesc pass;pass.clearColorEnabled=false;pass.clearDepthEnabled=false;
         dev.beginPass(pass);layer_.render();dev.endPass();
     }
@@ -921,27 +905,9 @@ private:
 #if defined(NEMI_BRIDGE_ORIGIN)
         if(text&&clipIndex_<0&&authority_.materialContext) {
             *text+=authority_.materialContext(a,sceneContext_?&*sceneContext_:nullptr);
-            *text+="\nSupported live correction: Material; target material:TYPE:CHOICE:INDEX; payload UTF-8 JSON with exact publication/version strings, baseColor (linear RGB), roughness and metallic in [0,1]. Shared appearance, not a per-entity edit.\n";
-            *text+="Supported texture correction: Texture; same material target; payload {publication,version,graph}. Texture Graph v1, size <=512, <=32 procedural nodes, outputs color, normal, metallicRoughness, ao, emissive. No external files or custom kernels. CPU/GPU Auto; supported procedural graphs can use CPU generation when resident GPU compute is unavailable.\n";
-            *text+="Ready-made textures: Kind Texture, same target and exact publication/version; LPIMG1 binary packet via tools/agent_bridge/pack_texture.py, outer payload_base64. Opaque PBR only; PNG (JPEG for color/emissive), equal square 8..1024, 8 MiB encoded and 4 Mi texels aggregate. See docs/livepatch.md.\n";
-            *text+="ShaderGraph correction: Kind ShaderGraph; same material target and exact publication/version; payload {publication,version,graph}; material-domain Shader Graph v1, <=48 nodes, <=4 base texture samples, fragment outputs color, roughness, metallic, occlusion, emission, normal. Existing opaque PBR or compatible graph only; no external texture dependencies or vertex outputs. Custom code: node {\"op\":\"expression\",\"inputs\":[up to 4 node ids],\"expr\":\"...\"} with inputs a b c d, pi, time, + - * /, swizzles .x/.rgba, functions sin cos tan abs sign floor ceil fract sqrt exp exp2 log log2 normalize saturate length dot min max step pow mod atan2 mix clamp smoothstep vec4(); compiled for every backend. See docs/livepatch.md.\n";
-            *text+="PRISMA correction: Kind PresentationSettings; target prisma:PUBLICATION from current primary-camera encoded effects. Exact JSON {publication,version,effect,values}; values is a nonempty partial map of absolute catalog numeric/RGB fields from that effect. Enable/disable/add/remove go through prisma-stack, not here; no HDR mode, resource paths, history, shader graph or camera edits. Zero AO/SSR intensity not accepted in this stage. Exposure is colorGrade exposure in stops, not automatic metering. Preview requires that the edited pass encodes.\n";
-            *text+="PRISMA stack: Kind PresentationSettings, prisma-stack:PUBLICATION, exact JSON {publication,version,effects}. effects maps a catalog effect id to true (enable; add with defaults when absent), false (disable, stays in the stack), null (remove) or an object of values (add or replace, strict catalog parse). Only ids from 'PRISMA effects that can be added' may be added; the post graph, external upscaler and ray-traced reflections can only be disabled/removed. Order is the fixed physical pipeline order; for a custom order replace the frame compositor through prisma-graph. Preview verifies a rendered frame of this view with the new stack; per-effect encoded tells whether each pass actually ran.\n";
-            *text+="PRISMA HDR output: Kind PresentationSettings, prisma-output:PUBLICATION, exact JSON {publication,version,values}. Partial values: toneMapping boolean (existing ACES-like operator), manualExposure boolean and manualEV [-12,12] stops only when manualAvailable=true. manualEV requires effective manual mode. Requires encoded HDR composite and exposure pass if edited.\n";
-            *text+="PRISMA post graph: Kind PresentationSettings, prisma-graph:PUBLICATION, exact JSON {publication,version,shaderGraph} or {publication,version,compositor}, at most 64 KiB. shaderGraph replaces the listed encoded postfx Shader Graph effect (domain postfx, <=64 nodes, <=4 already resident textures, color output); compositor replaces the listed fully encoded frame compositor (existing compositor schema, <=12 passes, only cameraInputs already listed). No adding/removing the compositor (effects: prisma-stack), new texture paths or camera dependencies. Candidate pipelines are built before publish; preview verifies the exact new graph or full compositor pass count encodes.\n";
-            *text+="PRISMA HDR format: Kind PresentationSettings, prisma-hdr:PUBLICATION, exact JSON {publication,version,mode}; mode on/off/auto. Only listed compatible fixed-resolution views, alternate color preflight and verified actual format/composite required. HDR-only exposure is omitted in SDR. Resize/quality changes or fallback do not verify; external HDR environment override, temporal/upscale/compositor and unsupported effects excluded.\n";
-            *text+="SPECTRAFX correction: Kind Effect; target effect:ID from active CPU billboard list or gpu-effect:PUBLICATION from dedicated GPU/twin or shared GPU source list; JSON {publication,version,tint,size}, exact decimal-string identity, absolute RGBA multipliers [0,1] and size [0.25,4]. Whole eligible effect, render-only, not emission or simulation; shared plain GPU billboard sources supported; graph GPU/CPU-owned procedural, expanded and compatible custom-material sources are listed with sizeFixed=true (size must equal 1, exact particle count unknown). No crystals, trails, lights or meshes. Gas volumes and eligible coupled gas/particle pairs: target volume-effect:PUBLICATION from volume list; same payload, size must equal 1, one optical tint/opacity applied to both contributions of a coupled pair; no grid, particle or coupling changes. Independent volumetric particle graphs: volume-particle-effect:PUBLICATION, same payload, size=1, optical tint/opacity only. See docs/livepatch.md.\n";
-            *text+="Emission: Kind Effect, emission-effect:PUBLICATION, exact JSON {publication,version,burstsPerSecond,particleLifetime,particleSpeed}. Absolute rate [0,120], lifetime [.01,60] seconds, speed [0,500]. Future births only; unchanged paused image, no graph/VM replacement or existing particle change.\n";
-            *text+="Scheduler spawn: Kind Effect, spawn-effect:PUBLICATION, exact JSON {publication,version,particlesPerSecond,particlesPerMeter,particleLifetime,particleSpeed,spread}. Both rates [0,100000] particles (not bursts), lifetime (0,3600] seconds, speed [0,10000], spread [0,1]. Future births only, same paused-frame rule. Startup burst, seed, caps and current pose unchanged.\n";
-            *text+="Program migration: Kind Effect, program-effect:PUBLICATION, exact JSON {publication,version,program}. Program is bounded validated particleProgram v1 Spawn/Update only; cannot introduce parameter lanes. Up to four retained private generations per eligible CPU/GPU-owned source, no raw shader or graph resource paths. ParticleProgram expressions support bounded {curve:[[t,value],...],t:expression} with 2..8 ordered normalized keys; default input ageNormalized. Curves can drive size, velocity components and tint, within GPU VM budgets. New births only; old particles retain old VM. One source appearance applies to all retained generations; each must draw or have a published empty stream before optical preview verification. Paused program-edit image unchanged; rollback before the next normal presentation frame.\n";
-            *text+="Graph migration: Kind Effect, graph-effect:PUBLICATION, exact JSON {publication,version,graph,overrides}. Full v1/v2 graph, max 16 KiB plus 4 KiB overrides; GPU-compatible single emitter only; deterministic legacy sizeOverLife/color/drag curves supported without collision or random ranges. Existing names/slots retained, bounds may widen, new declared lanes get defaults; Data Interfaces unchanged. No external resources, collision, volume or unsupported GPU modules. If graphIsBase=true the listed graph is authoring reference; currentProgram is authoritative. New births only; rollback before normal frame.\n";
-            *text+="New types from scratch: Kind Logic, target types, exact JSON {\"add\":{\"<new id>\":{<rules type block with its view block: shape or model, scale, materials...>}},\"spawn\":[{\"type\",\"owner\",\"x\",\"z\"}]} (spawn optional, <=16 types, <=64 spawns, <=256 KiB). New ids only, appended after the listed ones; existing types are edited with look:/model:/rules. The match reopens at the same paused tick with the extended rules (state hash checked), then the spawns are recorded as object edits; rollback reopens the previous rules. A new type's model can be uploaded first with Kind Model or reference a project file. See docs/livepatch.md Stage 46.\n";
-            *text+="Entity effects: Kind Effect, target fx-entities, exact JSON {version,spectraFx}: version = the listed layer version (decimal string), spectraFx = a docs/spectrafx-entity-effects.md block {entities:{SELECTOR:{attach:[...],on:{...}}}} or null to clear. The layer is read after rules and map: a selector's attach list replaces the inherited one (attach:[] removes), on cues replace or switch off (null). Selectors: *, unit, structure, projectile, type:ID, player:N, weapon:ID, ability:ID. Effect names must resolve to fx/gpu/NAME.gpu.json or fx/NAME.json (upload new files first with Kind Asset). Presentation only; attachments restart quietly (no spawned cues); particles move after Resume.\n";
-            *text+="Game logic correction: Kind Logic. Targets: rules (rules tuning JSON), native:ID (module config JSON), lua:ID (the module's Lua twin: payload = the whole native/[MODULE/]ID.twin.lua source, deterministic simulation Lua, or static for the C++ hooks again), code:ID (desktop Debug hot reload only). A lua:ID edit is the preview form and owes a C++ port once accepted: make the same change in the module's C++, record one project patch with that C++ and native/[MODULE/]ID.twin.lua holding exactly the accepted bytes, build, and mark it carried_over with the passing nemi_headless --lua-twin-parity report of that build (carry_over.py --parity-cmd; Stage 45). On builds that cannot load code offer options preview,relaunch. Effects of logic show after Resume. See docs/livepatch.md Stage 39.\n";
+            *text+=markup::guideToLooks();
             if(authority_.logicContext)*text+=authority_.logicContext();
-            *text+="Look correction: Kind Material, target look:TYPE_ID; payload {\"set\":{KEY:VALUE},\"remove\":[KEY]} over the type view authoring keys shape (built-in procedural shape), scale, color, materials ({\"*\":NAME} or {SLOT:NAME|{...}} with NAME from materials.json), assign (node glob -> material), variant, team, offset, yaw, height, forward, fit, center. Whole type, reloaded through the appearance hot-reload; a failed stage keeps the old look. One object only: target entity-look:INDEX:GEN, payload {type,variant,scale,materials:{SLOT|\"*\":NAME|null}} (NAME from materials.json; null clears).\n";
-            *text+="Object correction: Kind Object, target entity:INDEX:GEN (or world for spawn); payload {\"ops\":[...]}, at most 16 ops, all or nothing: set {component,field,value} for listed fields (Unit.type, Owner.player, Transform.pos, Unit.hp, ...), remove (entity), spawn {type,owner,point} on world; any registered persistent ECS component: add-component {component[,value|hex]}, set-component {component, slots {INDEX:INT} | value [INT...] | hex}, remove-component {component}. Slots are the component's io(Archive) primitives in order (Fixed = raw integer, 8-byte slots signed); keep the slot shape, use hex to change container lengths. Values must re-encode identically and pass the persistent ECS validators.\n";
-            *text+="UI correction: Kind Ui, target ui:NAME (':' separates folders: ui:hud.rml, ui:screens:shop.rml, ui:hud:score.rml); payload = the whole new UTF-8 text of that RML, RCSS or document-loaded Lua file, at most 256 KiB (not ui/main.lua). Documents reload in place; rollback restores the previous text. Running instance only: record the file change with livepatch_record_project_patch.\n";
+            *text+=markup::guideToThings();
         }
 #endif
         // Scrub developer-listed terms, absolute local paths and e-mail
@@ -1108,49 +1074,7 @@ private:
     // Overlay presentation only; exported images keep the shared rasterizer.
     static constexpr ImU32 Accent=IM_COL32(254,111,3,255);
     static void stroke(ImDrawList* dl,const markup::Stroke& s,ImVec2 origin,ImVec2 size,int number=0) {
-        if (s.points.empty()) return;
-        const auto map=[&](markup::Point p){return ImVec2(origin.x+p.x*size.x,origin.y+p.y*size.y);};
-        const auto a=map(s.points.front()),b=map(s.points.back());
-        const float w=ImGui::GetFontSize()*.17f;
-        // Two passes: soft glow, then the crisp accent line.
-        for (int pass=0;pass<2;++pass) {
-            const ImU32 color=pass?Accent:IM_COL32(254,111,3,70);
-            const float t=pass?w:w*3.2f;
-            if (s.tool==markup::Tool::Pen) {
-                for (std::size_t i=1;i<s.points.size();++i)
-                    dl->AddLine(map(s.points[i-1]),map(s.points[i]),color,t);
-            } else if (s.tool==markup::Tool::Rectangle) {
-                const ImVec2 lo(std::min(a.x,b.x),std::min(a.y,b.y)),hi(std::max(a.x,b.x),std::max(a.y,b.y));
-                if(!pass)dl->AddRectFilled(lo,hi,IM_COL32(254,111,3,26),w*2.5f);
-                dl->AddRect(lo,hi,color,w*2.5f,0,t);
-            } else if (s.tool==markup::Tool::Ellipse) {
-                const ImVec2 center((a.x+b.x)*.5f,(a.y+b.y)*.5f);
-                const ImVec2 r(std::abs(a.x-b.x)*.5f,std::abs(a.y-b.y)*.5f);
-                if(!pass)dl->AddEllipseFilled(center,r,IM_COL32(254,111,3,26),0,64);
-                dl->AddEllipse(center,r,color,0,64,t);
-            } else {
-                const float dx=b.x-a.x,dy=b.y-a.y,len=std::hypot(dx,dy);
-                if (len>1.f) {
-                    const float ux=dx/len,uy=dy/len,head=w*5.f;
-                    const ImVec2 base(b.x-head*ux,b.y-head*uy);
-                    dl->AddLine(a,base,color,t);
-                    dl->AddTriangleFilled(b,ImVec2(base.x+head*.45f*uy,base.y-head*.45f*ux),
-                        ImVec2(base.x-head*.45f*uy,base.y+head*.45f*ux),color);
-                }
-            }
-        }
-        if (number>0) {
-            // Numbered badge at the mark's top-left corner (the agent text numbers regions the same way).
-            const ImVec2 at=s.tool==markup::Tool::Rectangle||s.tool==markup::Tool::Ellipse?
-                ImVec2(std::min(a.x,b.x),std::min(a.y,b.y)):a;
-            const float r=ImGui::GetFontSize()*.62f;
-            dl->AddCircleFilled(ImVec2(at.x+1,at.y+2),r+1,IM_COL32(0,0,0,110));
-            dl->AddCircleFilled(at,r+1.5f,IM_COL32_WHITE);
-            dl->AddCircleFilled(at,r,Accent);
-            char label[16];std::snprintf(label,sizeof label,"%d",number);
-            const auto ts=ImGui::CalcTextSize(label);
-            dl->AddText(ImVec2(at.x-ts.x*.5f,at.y-ts.y*.5f),IM_COL32_WHITE,label);
-        }
+        paint(dl,markup::paintMark(s,{origin.x,origin.y,size.x,size.y},ImGui::GetFontSize(),number));
     }
 #if defined(NEMI_BRIDGE_ORIGIN)
     // On-device developer inspector: writable fields of the marked ECS
@@ -1232,63 +1156,8 @@ private:
     }
     // Display the authenticated bridge's report separately from the local
     // transaction. Unknown/missing values never become successful outcomes.
-    static std::string historyLabel(const std::string& value,std::initializer_list<std::string_view> allowed) {
-        for(auto x:allowed)if(value==x)return value;
-        return "unknown";
-    }
     static void drawBridgeHistoryState(const Json& state) {
-        const auto status=historyLabel(state.getStr("status"),{"queued","accepted","rejected","rolled_back","failed","relaunch"});
-        const auto carry=historyLabel(state["carry_over"].getStr("state"),{"none","proposed","applied","carried_over","refused"});
-        ImGui::TextWrapped("Bridge snapshot: %s; project carry-over: %s",status.c_str(),carry.c_str());
-        // Build ids and commits are identifiers, never file paths or markup.
-        const auto safeId=[](const std::string& id){
-            if(id.empty()||id.size()>64)return false;
-            for(char c:id)if(!((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||
-                               c=='-'||c=='_'||c=='.'||c=='+'))return false;
-            return true;
-        };
-        const auto build=state["carry_over"].getStr("build");
-        const auto commit=state["carry_over"].getStr("commit");
-        if(safeId(build))ImGui::TextWrapped("Build: %s",build.c_str());
-        if(safeId(commit))ImGui::TextWrapped("Commit: %s",commit.c_str());
-        const auto& options=state["options"];
-        if(options.isArray()&&options.size()<=2&&!options.items().empty()) {
-            std::string text;
-            for(const auto& o:options.items()) {
-                if(!text.empty())text+=", ";
-                text+=historyLabel(o.str(),{"preview","relaunch"});
-            }
-            ImGui::TextWrapped("Offered: %s",text.c_str());
-        }
-        const auto option=state.getStr("option");
-        if(!option.empty())ImGui::TextWrapped("Selected: %s",historyLabel(option,{"preview","relaunch"}).c_str());
-        const auto& logic=state["logic"];
-        if(logic.isObject()) {
-            const auto label=historyLabel(logic.getStr("state"),{"pending","live_data","live_module","live_module_static",
-                "live_twin","live_twin_static","preview_only","hot_relaunch_required","relaunched","rejected","rolled_back","failed"});
-            ImGui::TextWrapped("Logic: %s",label.c_str());
-            if(label=="live_twin") {
-                // The Lua twin runs now; the C++ stays the source and is owed the same edit.
-                const auto port=historyLabel(logic.getStr("cpp_port"),{"required","recorded","committed","in_build","refused"});
-                ImGui::TextWrapped("C++ port: %s",port.c_str());
-                const auto& tp=logic["twin_parity"];
-                if(tp.isObject()&&tp.getBool("ok")&&tp["ticks"].isNumber())
-                    ImGui::Text("Lua twin = C++ for %lld ticks",static_cast<long long>(tp.getInt("ticks")));
-            }
-            if(label=="live_module"&&logic.getInt("version",0)>0)
-                ImGui::Text("Module version: %lld",static_cast<long long>(logic.getInt("version")));
-            if(logic.getBool("previous_kept"))ImGui::TextUnformatted("Previous module retained.");
-            if(logic.getBool("next_build_only"))ImGui::TextUnformatted("C++ change in a later build only.");
-            const auto& parity=logic["parity"];
-            if(parity.isObject()) {
-                if(!parity.getBool("restored")||!parity.getBool("comparable")||parity["equal"].type()!=Json::Type::Bool)
-                    ImGui::TextUnformatted("Lua/C++ parity: not comparable or not reported.");
-                else {
-                    ImGui::Text("Lua/C++ parity: %s",parity.getBool("equal")?"match":"differs");
-                    if(parity["differences"].isArray())ImGui::Text("Reported differences: %zu",parity["differences"].size());
-                }
-            }
-        }
+        for(const auto& line:markup::bridgeEditLines(state.dump()))ImGui::TextWrapped("%s",line.c_str());
     }
     void drawHistory() {
         if(history_.entries().empty()||!ImGui::CollapsingHeader("Edit history"))return;
@@ -1705,76 +1574,33 @@ private:
         ImGui::PopStyleColor(4);
         return hit;
     }
-    enum class Icon { Pen, Box, Oval, Arrow, Redact, Undo, Clip, Refresh, Camera };
+    using Icon=markup::Icon;
     // Tool button with a vector icon (no icon font dependency).
     static bool iconButton(const char* id,Icon icon,bool on,const char* tip,float side=0) {
         if(side<=0)side=ImGui::GetFrameHeight()*1.35f;
         const bool hit=ImGui::InvisibleButton(id,ImVec2(side,side));
         const auto lo=ImGui::GetItemRectMin(),hi=ImGui::GetItemRectMax();
-        auto* dl=ImGui::GetWindowDrawList();
-        const float rr=side*.26f;
-        if(on)dl->AddRectFilled(lo,hi,Accent,rr);
-        else if(ImGui::IsItemHovered())dl->AddRectFilled(lo,hi,IM_COL32(255,255,255,24),rr);
-        const ImU32 c=on?IM_COL32_WHITE:IM_COL32(214,220,230,255);
-        const float t=std::max(1.5f,side*.055f);
-        const ImVec2 m((lo.x+hi.x)*.5f,(lo.y+hi.y)*.5f);
-        const float k=side*.22f;
-        switch(icon) {
-        case Icon::Pen:
-            dl->AddLine(ImVec2(m.x-k,m.y+k),ImVec2(m.x+k*.75f,m.y-k*.75f),c,t*1.6f);
-            dl->AddTriangleFilled(ImVec2(m.x-k*1.15f,m.y+k*1.15f),ImVec2(m.x-k*.55f,m.y+k*.95f),ImVec2(m.x-k*.95f,m.y+k*.55f),c);break;
-        case Icon::Box: dl->AddRect(ImVec2(m.x-k,m.y-k*.8f),ImVec2(m.x+k,m.y+k*.8f),c,k*.25f,0,t);break;
-        case Icon::Oval: dl->AddEllipse(m,ImVec2(k*1.05f,k*.8f),c,0,32,t);break;
-        case Icon::Arrow:
-            dl->AddLine(ImVec2(m.x-k,m.y+k),ImVec2(m.x+k*.55f,m.y-k*.55f),c,t);
-            dl->AddTriangleFilled(ImVec2(m.x+k,m.y-k),ImVec2(m.x+k*.15f,m.y-k*.85f),ImVec2(m.x+k*.85f,m.y-k*.15f),c);break;
-        case Icon::Redact:
-            dl->AddRectFilled(ImVec2(m.x-k,m.y-k*.55f),ImVec2(m.x+k,m.y+k*.55f),c,k*.15f);
-            dl->AddRectFilled(ImVec2(m.x-k*.7f,m.y-k*.2f),ImVec2(m.x+k*.7f,m.y+k*.2f),on?Accent:IM_COL32(18,21,27,255));break;
-        case Icon::Undo:
-            dl->PathArcTo(m,k*.85f,3.1416f*1.05f,3.1416f*2.35f,16);dl->PathStroke(c,0,t);
-            dl->AddTriangleFilled(ImVec2(m.x-k*1.25f,m.y-k*.05f),ImVec2(m.x-k*.45f,m.y-k*.05f),ImVec2(m.x-k*.85f,m.y+k*.55f),c);break;
-        case Icon::Clip:
-            dl->AddRect(ImVec2(m.x-k,m.y-k*.7f),ImVec2(m.x+k,m.y+k*.7f),c,k*.15f,0,t);
-            dl->AddCircleFilled(m,k*.32f,on?IM_COL32_WHITE:IM_COL32(255,80,80,255));break;
-        case Icon::Refresh:
-            dl->PathArcTo(m,k*.85f,-0.4f,4.6f,18);dl->PathStroke(c,0,t);
-            dl->AddTriangleFilled(ImVec2(m.x+k*.85f,m.y-k*.05f),ImVec2(m.x+k*.4f,m.y-k*.55f),ImVec2(m.x+k*1.3f,m.y-k*.55f),c);break;
-        case Icon::Camera:
-            // Four-way move glyph: the map camera.
-            dl->AddLine(ImVec2(m.x-k,m.y),ImVec2(m.x+k,m.y),c,t);dl->AddLine(ImVec2(m.x,m.y-k),ImVec2(m.x,m.y+k),c,t);
-            for(int d=0;d<4;++d){const float sx=d==0?1.f:d==1?-1.f:0.f,sy=d==2?1.f:d==3?-1.f:0.f;
-                const ImVec2 tip(m.x+sx*k*1.1f,m.y+sy*k*1.1f);
-                dl->AddTriangleFilled(tip,ImVec2(tip.x-sx*k*.45f+sy*k*.35f,tip.y-sy*k*.45f+sx*k*.35f),
-                    ImVec2(tip.x-sx*k*.45f-sy*k*.35f,tip.y-sy*k*.45f-sx*k*.35f),c);}
-            break;
-        }
+        paint(ImGui::GetWindowDrawList(),markup::paintIcon(icon,on,ImGui::IsItemHovered(),{lo.x,lo.y},{hi.x,hi.y},side));
         if(tip&&ImGui::IsItemHovered()&&!platform::isTouchDevice())ImGui::SetTooltip("%s",tip);
         return hit;
     }
     // Evidence attached to this frame: honest per-source availability, collapsed into one chip.
     std::vector<std::pair<std::string,bool>> evidence() const {
-        std::vector<std::pair<std::string,bool>> e;
-        e.push_back({sceneContext_?"Scene objects: projected candidates":"Scene objects: unavailable",bool(sceneContext_)});
-        e.push_back({opaqueReadback_?"GPU opaque ownership: pending":
-            pixelOwnership_?"GPU opaque ownership: available (not final colour)":
-            "GPU opaque ownership: unavailable; projected candidates only",bool(pixelOwnership_)});
-        const bool reactive=reactiveCoverage_&&reactiveCoverage_->available(key_);
-        e.push_back({reactive?"PRISMA reactive mask: available (weights, not IDs)":
-            reactiveCoverage_&&reactiveCoverage_->frame==key_&&!reactiveCoverage_->done?
-            "PRISMA reactive mask: pending":"PRISMA reactive mask: unavailable",reactive});
-        const bool post=postExecution_&&postExecution_->matches(key_);
-        e.push_back({post?"PRISMA effects: frame execution report available":"PRISMA effects: frame execution report unavailable",post});
+        using markup::Known;
+        const auto known=[](bool yes,bool waits){return yes?Known::Yes:waits?Known::Waits:Known::No;};
+        std::array<Known,7> k{};
+        k[0]=known(bool(sceneContext_),false);
+        k[1]=known(pixelOwnership_&&!opaqueReadback_,bool(opaqueReadback_));
+        k[2]=known(reactiveCoverage_&&reactiveCoverage_->available(key_),
+            reactiveCoverage_&&reactiveCoverage_->frame==key_&&!reactiveCoverage_->done);
+        k[3]=known(postExecution_&&postExecution_->matches(key_),false);
         if(uiCoverage_&&uiCoverage_->matches(key_)) {
-            e.push_back({uiCoverage_->fullFrame?"RmlUi bounds: full-frame conservative fallback":"RmlUi bounds: available (possible overlap, not IDs)",true});
+            k[4]=known(!uiCoverage_->fullFrame,true);
             const auto& alpha=uiCoverage_->alphaEvidence;
-            const bool ok=alpha&&alpha->available(key_);
-            e.push_back({ok?"RmlUi linear layer alpha: available (diagnostic)":
-                alpha&&alpha->frame==key_&&!alpha->done?"RmlUi linear layer alpha: pending":
-                "RmlUi linear layer alpha: unavailable (bounds only)",ok});
-        } else e.push_back({"RmlUi bounds: unavailable",false});
-        e.push_back({perf_?"Frame performance: captured":"Frame performance: unavailable",bool(perf_)});
-        return e;
+            k[5]=known(alpha&&alpha->available(key_),alpha&&alpha->frame==key_&&!alpha->done);
+        }
+        k[6]=known(bool(perf_),false);
+        return markup::evidenceLines(k);
     }
     static void dot(ImU32 color) {
         const float r=ImGui::GetFontSize()*.24f;
@@ -1797,35 +1623,24 @@ private:
         const bool touch=platform::isTouchDevice();
         const auto in=platform::safeAreaInsets();
         const float kb=platform::softKeyboardHeight();
-        const bool portrait=display.y>display.x*1.1f;
-        const float em=ImGui::GetFontSize(),pad=em*(touch&&!portrait?.45f:.8f);
+        const auto& style=ImGui::GetStyle();
+        const auto room=markup::windowLayout({display.x,display.y,in.left,in.top,in.right,in.bottom,kb,ImGui::GetFontSize(),
+            ImGui::GetFrameHeight(),style.ItemSpacing.x,style.ItemSpacing.y,int32_t(key_.width),int32_t(key_.height),touch});
+        const bool portrait=room.portrait;
+        const float em=ImGui::GetFontSize(),pad=room.gap;
         std::vector<markup::ViewRect> occluders;
         bool active=false;ImVec2 textMin{},textMax{};
         const auto trackText=[&]{if(ImGui::IsItemActive()){active=true;textMin=ImGui::GetItemRectMin();textMax=ImGui::GetItemRectMax();}};
-        // Narrow screens (phone portrait) stack the composer and shorten labels.
-        const bool narrow=display.x<em*34;
-        const bool sideTools=touch&&!portrait;
-        // Tool buttons shrink to fit one row on a narrow screen (8 buttons with spacing).
-        const float topH=ImGui::GetFrameHeight()*(sideTools?1.1f:1.35f)+em*(sideTools?.9f:1.2f)+pad;
-        // Phone landscape: tools become a right rail spanning below the top bar to the bottom.
-        const float toolSide=sideTools?
-            std::min(ImGui::GetFrameHeight()*1.1f,(display.y-in.top-in.bottom-topH-pad-kb-em*1.2f)/8.f-ImGui::GetStyle().ItemSpacing.y):
-            std::min(ImGui::GetFrameHeight()*1.35f,(display.x-in.left-in.right-2*pad-em*1.2f)/8.f-ImGui::GetStyle().ItemSpacing.x);
-        const float bar=toolSide+em*1.2f;
-        const bool shortScreen=display.y<em*22;
-        const float composerH=narrow?ImGui::GetFrameHeight()*3.4f+em*1.4f:
-            sideTools?ImGui::GetFrameHeight()*1.25f+em*.9f:
-            shortScreen?ImGui::GetFrameHeight()*1.6f+em:ImGui::GetFrameHeight()*(touch?2.2f:2.f)+em;
-        // Portrait lists mark notes under the frame. A fixed reservation keeps the frame from
-        // moving while the user draws (the list scrolls past three marks).
+        // Narrow screens (phone portrait) stack the composer and shorten labels; a phone on its side has the tools in a right rail.
+        // Portrait lists mark notes under the frame: a fixed reservation keeps the frame from moving while the user draws.
+        const bool narrow=room.narrow,sideTools=room.rail;
+        const float topH=room.over,toolSide=room.side,bar=room.bar,composerH=room.composer,notesH=room.notes;
         // Phone landscape (touch, tools on the right rail): short labels in the top bar so the status pill
         // and the frame actions never meet, and the Agent panel starts closed (it opens over the frame).
-        const bool compact=narrow||sideTools;
+        const bool compact=room.compact;
 #if defined(NEMI_BRIDGE_ORIGIN)
         if(!agentPanelChosen_)agentPanel_=!touch;
 #endif
-        const std::size_t noteRows=portrait?3:0;
-        const float notesH=noteRows?float(noteRows)*(ImGui::GetFrameHeight()+ImGui::GetStyle().ItemSpacing.y)+em+pad:0;
         // 1) Canvas: frozen frame, accent border, redactions and marks.
         ImGui::SetNextWindowPos(ImVec2(0,0));ImGui::SetNextWindowSize(display);
         ImGui::PushStyleColor(ImGuiCol_WindowBg,ImVec4(.05f,.06f,.07f,1));
@@ -1833,21 +1648,7 @@ private:
         ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding,0);
         ImGui::Begin("MARKUP##debug",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoMove|
             ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoBringToFrontOnFocus|ImGuiWindowFlags_NoScrollWithMouse);
-        ImVec2 areaMin(in.left,in.top),areaMax(display.x-in.right,display.y-in.bottom);
-        if(portrait) {
-            areaMin.y+=ImGui::GetFrameHeight()+pad*2.5f;
-            areaMax.y-=bar+composerH+pad*3+kb+notesH;
-        } else if(sideTools) {
-            // Phone landscape: the frame sits between the top bar, the composer and the tool rail,
-            // so no panel covers the picture of the game.
-            areaMin.y+=topH;
-            areaMax.y-=composerH+pad*2+kb;
-            areaMax.x-=bar+pad;
-        }
-        const ImVec2 area(std::max(1.f,areaMax.x-areaMin.x),std::max(1.f,areaMax.y-areaMin.y));
-        const float scale=std::max(0.001f,std::min(area.x/float(key_.width),area.y/float(key_.height)));
-        const ImVec2 size(float(key_.width)*scale,float(key_.height)*scale);
-        const ImVec2 fitOrigin(areaMin.x+(area.x-size.x)*.5f,portrait?areaMin.y:areaMin.y+(area.y-size.y)*.5f);
+        const ImVec2 size(room.fitWide,room.fitHigh),fitOrigin(room.fitX,room.fitY);
         // Frame zoom (wheel, pinch, middle/right or two-finger drag) magnifies the
         // frozen image inside the same frame box; the game camera never moves.
         const markup::ViewRect fit{fitOrigin.x,fitOrigin.y,size.x,size.y};
@@ -2007,10 +1808,9 @@ private:
             if(ImGui::Button("Agent    ##agent",ImVec2(0,h))){agentPanel_=!agentPanel_;agentPanelChosen_=true;}
             {
                 const auto mn=ImGui::GetItemRectMin(),mx=ImGui::GetItemRectMax();
-                const float t=em*.28f,cx=mx.x-ImGui::GetStyle().FramePadding.x-t,cy=(mn.y+mx.y)*.5f;
-                const ImU32 c=ImGui::GetColorU32(ImGuiCol_Text);
-                if(agentPanel_)ImGui::GetWindowDrawList()->AddTriangleFilled(ImVec2(cx-t,cy+t*.5f),ImVec2(cx+t,cy+t*.5f),ImVec2(cx,cy-t*.6f),c);
-                else ImGui::GetWindowDrawList()->AddTriangleFilled(ImVec2(cx-t,cy-t*.5f),ImVec2(cx+t,cy-t*.5f),ImVec2(cx,cy+t*.6f),c);
+                const float t=em*.28f;
+                paint(ImGui::GetWindowDrawList(),markup::paintFold({mx.x-ImGui::GetStyle().FramePadding.x-t,(mn.y+mx.y)*.5f},t,agentPanel_,
+                    ImGui::GetColorU32(ImGuiCol_Text)));
             }
             ImGui::SameLine();
 #endif
@@ -2022,8 +1822,7 @@ private:
             close=ImGui::Button(compact?"Resume":"Close & resume",ImVec2(0,h));
         }
         // 4) Clip scrubber (only when frames were recorded).
-        const float composerBottom=display.y-in.bottom-pad-kb;
-        const float toolbarBottom=composerBottom-composerH-pad;
+        const float composerBottom=room.composerEnd,toolbarBottom=room.toolsEnd;
         if(clip_.size()) {
             Glass g("##markup-clip",ImVec2(display.x*.5f,(sideTools?toolbarBottom+composerH*0:toolbarBottom-bar-pad)),ImVec2(.5f,1),occluders,
                     ImVec2(std::min(display.x-2*pad,em*30),0));
@@ -2061,12 +1860,10 @@ private:
         }
         // 6) Composer: the comment and the primary action.
         {
-            const float railW=sideTools?bar+pad:0;
-            const float w=sideTools?display.x-in.left-in.right-2*pad-railW:
-                std::min(display.x-in.left-in.right-2*pad,portrait?1e9f:std::max(em*28,display.x*.55f));
+            const float w=room.composerWide;
             Glass g("##markup-composer",sideTools?ImVec2(in.left+pad,composerBottom):ImVec2(display.x*.5f,composerBottom),
                     sideTools?ImVec2(0,1):ImVec2(.5f,1),occluders,ImVec2(w,composerH));
-            const float bh=ImGui::GetFrameHeight()*(sideTools?1.1f:shortScreen?1.15f:touch?1.6f:1.45f);
+            const float bh=room.button;
             const char* primary=
 #if defined(NEMI_BRIDGE_ORIGIN)
                 bridge_.paired()&&clipIndex_<0?nullptr:
@@ -2141,9 +1938,8 @@ private:
 #if defined(NEMI_BRIDGE_ORIGIN)
         // 7) Agent panel: pairing, Send to Agent, proposals, developer edits and history.
         if(agentPanel_) {
-            const float top=sideTools?in.top+topH:in.top+pad*2+ImGui::GetFrameHeight()*1.35f+em;
-            const ImVec2 sz=portrait?ImVec2(display.x-in.left-in.right-2*pad,std::max(em*8,toolbarBottom-bar-pad-top)):
-                ImVec2(std::min(em*24,display.x*.4f),std::max(em*8,(sideTools?composerBottom-composerH:toolbarBottom-bar)-pad-top));
+            const float top=room.panelTop;
+            const ImVec2 sz(room.panelWide,room.panelHigh);
             // Phone landscape: left of the tool rail, never over it.
             Glass g("##markup-agent",ImVec2(display.x-in.right-pad-(sideTools?bar+pad:0.f),top),ImVec2(1,0),occluders,sz,.92f);
             if(clipIndex_<0)drawBridge(active,textMin,textMax);

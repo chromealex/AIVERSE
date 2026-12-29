@@ -1,6 +1,6 @@
 #pragma once
 // Worlds of blocks (engine/toolkit/voxel*): making pieces, their light, picture and bytes, fluids and growth, lines and boxes. In Fledge: voxel_maker.fdg,
-// voxel_light.fdg, voxel_faces.fdg, voxel_files.fdg, voxel_ticks.fdg, voxel_ways.fdg.
+// voxel_light.fdg, voxel_faces.fdg, voxel_files.fdg, voxel_saves.fdg, voxel_ticks.fdg, voxel_ways.fdg.
 #include "engine/core/FixedMath.h"
 #include <array>
 #include <cstdint>
@@ -58,6 +58,17 @@ std::optional<uint32_t> unpackVoxels(std::span<const uint8_t> bytes, size_t know
 uint16_t countVoxels(std::span<const uint16_t, 4096> blocks);
 std::vector<uint8_t> packVoxelRegion(std::span<const int32_t> places, std::span<const int32_t> ends, std::span<const uint8_t> bytes);
 std::optional<std::vector<int32_t>> unpackVoxelRegion(std::span<const uint8_t> bytes, size_t known, size_t most); // x, y, z, first byte, size
+
+// ---- Rows of numbers in a save of a game (voxel_saves.fdg). `shape`: lowest and highest piece, pieces across, number of the last edit.
+std::vector<int64_t> packVoxelWorld(std::array<int64_t, 4> shape, std::span<const int32_t> here, std::span<const int32_t> places, std::span<const int32_t> ends,
+                                    std::span<const uint8_t> bytes);
+// How many pieces were loaded and their places, then of each changed piece its place, the first number of its bytes in `row` and how many bytes.
+std::optional<std::vector<int32_t>> unpackVoxelWorld(std::span<const int64_t> row, size_t known, size_t most);
+inline void voxelBytes(std::span<const int64_t> row, int32_t first, int32_t size, std::vector<uint8_t>& out) {
+    out.resize(size_t(size));
+    for (size_t i = 0; i < out.size(); ++i) out[i] = uint8_t(uint64_t(row[size_t(first) + i / 8]) >> (8 * (i % 8)));
+}
+bool voxelTurnsGood(std::span<const int64_t> row, size_t most);
 
 // ---- What blocks do by themselves.
 struct VoxelWork {
