@@ -1,0 +1,153 @@
+// Can a match of people that somebody saved, or that comes from elsewhere, go on: every value in its range, everybody at their place, and what is
+// named is there. The host (engine/actor/ActorModule.cpp) packs the match; the order is that of the fields here.
+use packet
+use real
+
+const _GRID: long = 4294967296 // names of hit things of the grid begin here
+
+struct _Match[T] {
+	p: packet.Packet
+	players: long
+	weapons: long
+	carried: bool // from elsewhere: also where everything is, and the order of the things does not count
+	tick: long
+	next: long // name of the next thing
+	limit: T
+}
+
+// All is read, also behind what is wrong, so that the next one starts where it should.
+fn _inside[T: real.Real+packet.Sent](m: _Match[T]) -> bool {
+	var good = true
+	for _ in 0..3 { if m.limit<real.size(packet.real_in(m.p, m.limit)) { good = false } }
+	return good||!m.carried
+}
+
+fn _in(v, low, high: long) -> bool = v>=low&&v<=high
+
+fn _person[T: real.Real+packet.Sent](m: _Match[T], slot: long) -> bool {
+	let p = m.p
+	let n = m.players
+	let own = packet.take(p)
+	var good = own>=1&&own<=n&&(slot==0||own==slot)
+	let life = packet.take(p)
+	let team = packet.take(p)
+	if m.carried&&(life==0||team==0) { good = false }
+	if !_inside(m) { good = false }
+	let weapon = packet.take(p)
+	let target = packet.take(p)
+	let action = packet.take(p)
+	let owned = packet.take(p)
+	let armor = packet.take(p)
+	let health = packet.take(p)
+	let money = packet.take(p)
+	if weapon>=m.weapons||target>n||action>10||owned>15||!_in(armor, 0, 100)||!_in(health, 0, 100)||!_in(money, 0, 16000) { good = false }
+	let bag = packet.take(p)
+	if bag>24 { good = false }
+	for _ in 0..bag {
+		let kind = packet.take(p)
+		let count = packet.take(p)
+		if !_in(kind, 1, 9)||!_in(count, 1, 20) { good = false }
+	}
+	let lock = packet.take(p)
+	let attack = packet.take(p)
+	let queued = packet.take(p)
+	let started = packet.take(p)
+	let queued_at = packet.take(p)
+	let last = packet.take(p)
+	if lock>n||!_in(attack, 0, 1)||!_in(queued, 0, 1)||started>last||queued_at>last { good = false }
+	let hit = packet.take(p)
+	if hit>4096 { good = false }
+	var before: long = -1
+	for i in 0..hit {
+		let key = packet.take(p)
+		if !(key>=1&&key<=n)&&!(key>=_GRID&&key<2*_GRID)||i>0&&before>=key { good = false }
+		before = key
+	}
+	return good
+}
+
+// The names of things: from 1 up to the next one, and one after another if the order counts.
+fn _named[T: real.Real](m: _Match[T], id, before: long) -> bool = id>=1&&id<m.next&&(m.carried||id>before)
+
+fn _standing[T: real.Real](m: _Match[T]) -> bool {
+	let p = m.p
+	let n = m.players
+	if !packet.truth(p) { return true }
+	let good = packet.truth(p) // what the parts say of themselves
+	let ranked = packet.take(p)
+	let divers = packet.take(p)
+	let flies = packet.truth(p)
+	let with = packet.take(p)
+	let by = packet.take(p)
+	var known = true
+	for _ in 0..by { if packet.take(p)>n { known = false } }
+	return good&&known&&ranked==n&&with==n&&by==n&&(divers==n||divers==0&&!flies)
+}
+
+fn _shots[T: real.Real+packet.Sent](m: _Match[T]) -> bool {
+	let p = m.p
+	var before: long = 0
+	for _ in 0..packet.take(p) {
+		let id = packet.take(p)
+		let owner = packet.take(p)
+		let kind = packet.take(p)
+		let weapon = packet.take(p)
+		let pierced = packet.take(p)
+		let flies = packet.truth(p)
+		if !_inside(m)||!_named(m, id, before)||!_in(owner, 1, m.players)||kind>4||weapon>=m.weapons||pierced>8||!flies { return false }
+		before = id
+	}
+	return true
+}
+
+fn _loot[T: real.Real+packet.Sent](m: _Match[T]) -> bool {
+	var before: long = 0
+	for _ in 0..packet.take(m.p) {
+		let id = packet.take(m.p)
+		if !_inside(m)||!_named(m, id, before) { return false }
+		before = id
+	}
+	return true
+}
+
+fn _cars[T: real.Real+packet.Sent](m: _Match[T]) -> bool {
+	let p = m.p
+	var before: long = 0
+	for _ in 0..packet.take(p) {
+		let id = packet.take(p)
+		let driver = packet.take(p)
+		let health = packet.take(p)
+		if !_inside(m)||!_named(m, id, before)||driver>m.players||!_in(health, 0, 500) { return false }
+		before = id
+		if !packet.truth(p) { continue }
+		let good = packet.truth(p) // its type is known, and the controller is well
+		let seated = packet.take(p)
+		let driven = packet.truth(p) // has a driver
+		let same = packet.truth(p) // who is the person `seated`
+		var known = true
+		for _ in 0..packet.take(p) { if !_in(packet.take(p), 1, m.players) { known = false } }
+		if !good||!m.carried&&(seated>m.players||driven&&(seated==0||!same)||!known) { return false }
+	}
+	return true
+}
+
+fn well[T: real.Real+packet.Sent](numbers: [long], one: T) -> bool {
+	let p = packet.opened(numbers)
+	let m = _Match { p: p, players: packet.take(p), weapons: packet.take(p), carried: packet.truth(p), tick: packet.take(p), next: packet.take(p), limit: packet.real_in(p, one) }
+	if packet.take(p)==0&&m.carried||m.next==0&&m.carried { return false } // the round
+	if !_standing(m) { return false }
+	if packet.take(p)!=m.players { return false }
+	for i in 0..m.players {
+		if packet.take(p)>m.tick&&m.carried { return false } // the last input
+		if !_person(m, i+1) { return false }
+	}
+	let frames = packet.take(p)
+	if frames>121 { return false }
+	for _ in 0..frames {
+		let tick = packet.take(p)
+		let count = packet.take(p)
+		if m.carried&&(tick>m.tick||count!=m.players) { return false }
+		for i in 0..count { if !_person(m, m.carried ? i+1 : 0) { return false } }
+	}
+	return _shots(m)&&_loot(m)&&_cars(m)
+}

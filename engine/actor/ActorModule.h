@@ -274,6 +274,7 @@ private:
     void clearProjectiles(Simulation&);
     void resetLootAndVehicles(Simulation&);         // round reset: initial loot, initial vehicle values
     void equipInitial(CharacterSnapshot&) const;
+    Loot lootOf(int64_t type,int32_t count,Vec3 at) const;   // without an id
     void setupSystems(Simulation&,const Json&);
     void tickOrdinaryProjectiles(Simulation&);
     void tickProjectilePrograms(Simulation&);
@@ -289,7 +290,6 @@ private:
     void separateFromUnits(const Simulation&,CharacterRef);
     void hitGrid(Simulation&,uint8_t source,Entity target,int32_t amount,int weapon=-1);
     static bool isGridCollider(uint32_t id){return id>=kGridColliderBase&&id<kGridColliderEnd;}
-    static bool validMeleeTargets(const std::vector<int64_t>&,size_t characters);
     void setupLastStanding(Simulation&,const Json&);
     bool skydive(Simulation&,CharacterRef);
     void tickLastStanding(Simulation&);
