@@ -8,6 +8,7 @@ use face_routes
 use face_shapes
 use flights
 use follow_rig
+use forest_draw
 use forest_view
 use forest_wind
 use game_data
@@ -41,6 +42,7 @@ use sculpt_sent
 use snow_cover
 use sparse_ground
 use vectors
+use wind_sway
 
 // Walks (engine/character/vivid/HumanWalkPreview.h).
 @export(nemi_fdg_people_walk_roots) fn people_walk_roots(names: [str]) -> [int] = people_walk.roots(names)
@@ -505,3 +507,24 @@ fn _forest(cut, fallen, dead, growing, care, roots: [u64], tick: u64) -> forest_
 @export(nemi_fdg_forest_plants_good) fn forest_plants_good(p, species: [u64]) -> bool = forest_view.good_plants(p, species)
 @export(nemi_fdg_forest_placed) fn forest_placed(p: [u64], side: int) -> [long] = forest_view.placed(p, side)
 @export(nemi_fdg_forest_on_squares) fn forest_on_squares(p: [u64], places: [long], x0, z0, x1, z1: long) -> [u64] = forest_view.on_squares(p, places, x0, z0, x1, z1)
+
+// How trees are drawn (engine/render/TerraWeaveForestAdapter.h, TerraWeaveVertexWind.h, WindRigShader.h).
+@export(nemi_fdg_sway_crown) fn sway_crown(w: forest_wind.ForestWind, tick: u64, yaw, share: f32) -> vec4 = wind_sway.crown(w, tick, yaw, share)
+@export(nemi_fdg_sway_far_forest) fn sway_far_forest(w: forest_wind.ForestWind, tick: u64) -> vec4 = wind_sway.far_forest(w, tick)
+@export(nemi_fdg_sway_parts) fn sway_parts(a: wind_sway.SceneAir, first, third: vec3) -> vec4 = wind_sway.parts(a, first, third)
+@export(nemi_fdg_sway_farthest) fn sway_farthest(x, z: f32) -> f32 = wind_sway.farthest(x, z)
+@export(nemi_fdg_forest_draws) fn forest_draws(p: [u64], species: u64, s: forest_draw.ForestShot, near, far: forest_wind.ForestWind, g: forest_wind.WindGrid, points: [int], numbers: [f32], whole: [int], ids: [u64], fault: [int]) -> int {
+	return forest_draw.trees_seen(p, species, s, near, far, g, points, numbers, whole, ids, fault)
+}
+@export(nemi_fdg_forest_upright) fn forest_upright(p: [u64], i: int, s: forest_draw.ForestShot, out: [f32]) { forest_draw.upright(p, i, s, out) }
+@export(nemi_fdg_forest_branches) fn forest_branches(order: [int], starts: [f32], key, species, tick: u64, wind: forest_wind.ForestWind, level: int, out: [f32]) {
+	forest_draw.branches(order, starts, key, species, tick, wind, level, out)
+}
+@export(nemi_fdg_forest_roots_shown) fn forest_roots_shown(shows: bool, bare, depth: long) -> int = forest_draw.roots_shown(shows, bare, depth)
+@export(nemi_fdg_forest_coloured) fn forest_coloured(colour: [f32], tint: [int], cover: int) -> bool = forest_draw.coloured(colour, tint, cover)
+@export(nemi_fdg_forest_eye) fn forest_eye(x, z: f32, from, out: [long]) -> bool = forest_draw.eye(x, z, from, out)
+@export(nemi_fdg_forest_strongest) fn forest_strongest(a: wind_sway.SceneAir, w: forest_wind.ForestWind, points: [int], field: bool, bends: f32) -> f64 {
+	return forest_draw.strongest(a, w, points, field, bends)
+}
+@export(nemi_fdg_forest_radius) fn forest_radius(boxes: [f32], most: f64) -> f32 = forest_draw.radius(boxes, most)
+@export(nemi_fdg_forest_left_out) fn forest_left_out(squares, here, keys, groups, drawn: [u64]) -> [int] = forest_draw.left_out(squares, here, keys, groups, drawn)

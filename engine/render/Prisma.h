@@ -171,6 +171,15 @@ struct PrismaUnderwaterBudget {
 // Explicit mobile-friendly quality policy: no extra scene passes or textures.
 PrismaUnderwaterBudget prismaUnderwaterBudget(PrismaQuality quality);
 
+// How the focus of close views follows the distance, see post_lens.LensEye.
+struct PrismaLensEye {
+    gfx::TextureHandle history[2]; // one point of RGBA32F: metres and the most that is blurred
+    int current = 0;
+    bool valid = false, orthographic = false;
+    float depthNear = 0, depthFar = 0, spotPixels = 0;
+    double time = 0;
+};
+
 class PrismaVolumeStack;
 struct PrismaStep; // PrismaFrame.h
 // How the eye of a view got used to the light: engine/fledge/post_eye.fdg.
@@ -695,13 +704,6 @@ private:
     gfx::TextureHandle runSteps(Size, const Target& source, std::span<const PrismaStep> steps, const float (*numbers)[20], int result, bool graph,
                                 bool pooled = false);
     Target runCompositor(Size, Target scene, const PrismaCompositor&, const CameraInputs&, float flip, int& encoded);
-    struct MacroFocusView {
-        gfx::TextureHandle history[2]; // 1x1 RGBA32F, metric focus + cap
-        int current=0;
-        bool valid=false,orthographic=false;
-        float depthNear=0,depthFar=0,spotPixels=0;
-        double time=0;
-    };
     struct TemporalView : PrismaShift {
         gfx::TextureHandle history[2]; // RGBA16F: HDR RGB + previous hardware depth in A
         int width = 0, height = 0;
@@ -884,7 +886,7 @@ private:
     std::map<uint64_t, ManualExposureOverride> viewManualExposure_;
     std::map<uint64_t, DepthOfFieldOverride> viewDepthOfField_;
     std::map<uint64_t, MacroFocusSettings> viewMacroFocus_;
-    std::map<uint64_t, MacroFocusView> macroFocusViews_;
+    std::map<uint64_t, PrismaLensEye> macroFocusViews_;
     struct MacroBokehView {
         macro::MacroBokehGovernor governor;
         bool valid=false;

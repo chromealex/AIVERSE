@@ -28,6 +28,14 @@ public:
         return Json::parse(fledge::detail::text(out));
     }
 
+    // Without bones (model_pack.fdg).
+    std::vector<uint8_t> thumbnail(int width, int height, const mat4& view, float3 eye) const {
+        const fledge::detail::ThreadMemory memory;
+        fl_arr_u8 out{};
+        need(nemi_fdg_modeling_thumbnail(all(at_), all(pieces_), all(model_.indices), all(model_.vertices), all(colours_), width, height, one(view), vec3{eye.x, eye.y, eye.z}, &out));
+        return {out.ptr, out.ptr + out.len};
+    }
+
 private:
     void rows(const std::vector<mat4>& world, bool bent) {
         std::vector<mat4> palette;
