@@ -226,23 +226,34 @@ int main() {
         body.meta.set("radius",Json::number(int64_t(100)));
         const terraweave::caverns::CavePlanetAnchor anchor{
             body.id,0,Real::fromInt(32),Real::fromInt(32),1000};
-        auto region=pc::create(map,anchor);
-        map.extra.set(pc::key,pc::encode(map,region));
+        const auto chart=[](const terraweave::caverns::CavePlanetAnchor& at,const char* id){
+            terraweave::caverns::CaveVolumeSnapshot volume;
+            volume.settings.cellCm=std::max(100,at.halfExtentCm/2);
+            volume.settings.tunnelRadiusCm=volume.settings.cellCm/10;volume.settings.chamberRadiusCm=volume.settings.cellCm/4;
+            volume.settings.minYcm=-at.halfExtentCm*2/3;volume.settings.maxYcm=-at.halfExtentCm/10;
+            Json j=Json::object();j.set("version",Json::number(int64_t(1)));
+            j.set("anchor",terraweave::caverns::cavePlanetAnchorToJson(at));
+            j.set("volume",terraweave::caverns::caveSnapshotToJson(volume));j.set("id",Json::string(id));return j;
+        };
+        const auto charts=[&](const char* active,std::vector<Json> all){
+            Json j=Json::object(),list=Json::array();for(auto& one:all)list.push(std::move(one));
+            j.set("version",Json::number(int64_t(2)));j.set("activeRegionId",Json::string(active));
+            j.set("nextRegionId",Json::string("3"));j.set("regions",std::move(list));return j;
+        };
+        map.extra.set(pc::key,chart(anchor,"1"));
         auto regions=pc::readRegions(map);
         NEMI_TEST_CHECK(regions.active==1&&regions.next==2&&regions.regions.size()==1);
+        const auto region=regions.regions.at(1);
         auto second=anchor;second.a=Real::fromInt(4);second.b=Real::fromInt(4);second.halfExtentCm=100;
-        NEMI_TEST_CHECK(pc::addRegion(map,regions,pc::create(map,second))==2);
-        NEMI_TEST_CHECK(regions.active==2&&regions.regions.size()==2);
         bool overlap=false;
-        try{(void)pc::addRegion(map,regions,pc::create(map,anchor));}
+        try{(void)pc::readRegions(map,charts("2",{chart(anchor,"1"),chart(anchor,"2")}));}
         catch(const std::invalid_argument&){overlap=true;}
-        NEMI_TEST_CHECK(overlap&&regions.next==3);
-        map.extra.set(pc::key,pc::encodeRegions(map,regions));
-        const auto restoredRegions=pc::readRegions(map);
-        NEMI_TEST_CHECK(restoredRegions.active==2&&restoredRegions.next==3);
+        NEMI_TEST_CHECK(overlap);
+        map.extra.set(pc::key,charts("2",{chart(anchor,"1"),chart(second,"2")}));
+        regions=pc::readRegions(map);
+        NEMI_TEST_CHECK(regions.active==2&&regions.next==3&&regions.regions.size()==2);
         NEMI_TEST_CHECK(pc::read(map).anchor.a==second.a);
-        regions.active=1;
-        map.extra.set(pc::key,pc::encodeRegions(map,regions));
+        map.extra.set(pc::key,charts("1",{chart(anchor,"1"),chart(second,"2")}));
         NEMI_TEST_CHECK(pc::read(map).anchor.a==anchor.a);
         const auto globe=StudioPlanetGlobe::capture(map,anchor.bodyId);
         NEMI_TEST_CHECK(globe.divisions==64&&globe.triangles.size()==12u*64u*64u);
