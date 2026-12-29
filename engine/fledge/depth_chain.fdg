@@ -1,0 +1,146 @@
+// Pictures that become smaller from one to the next, for the farthest or the nearest depth of a block of the picture before
+// (engine/compute/shaders/depth_levels.fdg). Pictures that the card may still read wait in a list until it is done.
+use gpu
+use gpu_draw as draw
+
+// The row
+const WIDTH = 0 // of the picture whose depth it is
+const HEIGHT = 1
+const COUNT = 2
+const FIRST = 3
+const MOST = 15
+const CHAIN = 18
+
+struct ChainKind {
+	quarter: bool // a pixel stands for 4 x 4 of the one before, and the first level is small already; else 2 x 2 and the first has the full size
+	far_only: bool // one number for a pixel, and no more levels than are of use
+}
+
+fn smaller(k: ChainKind, n: int) -> int = k.quarter ? (n+3)/4 : (n+1)/2
+
+fn matches(c: [long], width, height: int) -> bool = c[COUNT]!=0&&c[WIDTH]==width&&c[HEIGHT]==height
+
+fn level(c: [long], i: int) -> int = i<c[COUNT] ? int(c[FIRST+i]) : 0
+
+fn _levels(k: ChainKind, width, height: int) -> int {
+	var w = width
+	var h = height
+	var n = 1
+	while !(w==1&&h==1||k.far_only&&n==(k.quarter ? 4 : 8)) {
+		w = smaller(k, w)
+		h = smaller(k, h)
+		n += 1
+	}
+	return n
+}
+
+// All levels or none, into an empty row.
+fn make(g: gpu.Gpu, c: [long], k: ChainKind, width, height: int, most_bytes: long) -> bool {
+	if width<=0||height<=0||width>16384||height>16384||!gpu.healthy(g)||!gpu.can(g, gpu.RESIDENT_COMPUTE) { return false }
+	var w = k.quarter ? smaller(k, width) : width
+	var h = k.quarter ? smaller(k, height) : height
+	let n = _levels(k, w, h)
+	let first_w = w
+	let first_h = h
+	var bytes: long = 0
+	for _ in 0..n {
+		bytes += long(w)*h*(k.far_only ? 4 : 8)
+		w = smaller(k, w)
+		h = smaller(k, h)
+	}
+	if n>MOST||bytes>most_bytes { return false }
+	w = first_w
+	h = first_h
+	for i in 0..n {
+		c[FIRST+i] = draw.create_texture(g, draw.texture_desc(w, h, k.far_only ? draw.R32F : draw.RG32F, draw.IMAGE, "LumaWeave hybrid depth level"), [])
+		if c[FIRST+i]==0 {
+			release(g, c) // the card has not seen them
+			return false
+		}
+		c[COUNT] = i+1
+		w = smaller(k, w)
+		h = smaller(k, h)
+	}
+	c[WIDTH] = width
+	c[HEIGHT] = height
+	return true
+}
+
+fn release(g: gpu.Gpu, c: [long]) {
+	for i in 0..int(c[COUNT]) { draw.destroy_texture(g, int(c[FIRST+i])) }
+	for i in 0..CHAIN { c[i] = 0 }
+}
+
+// ---- the list of those that wait: how many, then a picture and the work after which it may go
+
+const MOST_WAITING = 48 // a card that never says when it is done must not lose more and more memory
+const WAITING = 97
+
+fn wait(c, waiting: [long], fence: long) -> bool {
+	let n = int(waiting[0])
+	if c[COUNT]>MOST_WAITING-n { return false }
+	for i in 0..int(c[COUNT]) {
+		waiting[1+2*(n+i)] = c[FIRST+i]
+		waiting[2+2*(n+i)] = fence
+	}
+	waiting[0] += c[COUNT]
+	for i in 0..CHAIN { c[i] = 0 }
+	return true
+}
+
+// Those without a number of work stay until all is idle.
+fn collect(g: gpu.Gpu, waiting: [long], done: long, idle: bool) {
+	if done==0&&!idle { return }
+	var kept = 0
+	for i in 0..int(waiting[0]) {
+		let fence = waiting[2+2*i]
+		if idle||fence!=0&&fence<=done {
+			draw.destroy_texture(g, int(waiting[1+2*i]))
+			continue
+		}
+		waiting[1+2*kept] = waiting[1+2*i]
+		waiting[2+2*kept] = fence
+		kept += 1
+	}
+	waiting[0] = kept
+}
+
+// ---- filling a level from the one before or from a depth picture
+
+fn fill(g: gpu.Gpu, kernel, from, to, width, height: int, reversed, reduce: bool, shift: int) -> bool {
+	if kernel==0||from==0||to==0||from==to||width<=0||height<=0||!gpu.can(g, gpu.RESIDENT_COMPUTE)||!gpu.healthy(g)||!gpu.begin_compute(g, kernel) { return false }
+	var ok = gpu.compute_image(g, 0, to)
+	if ok {
+		// Metal counts all pictures together.
+		gpu.compute_texture(g, gpu.fact(g, gpu.BACKEND)==gpu.METAL ? 1 : 0, from)
+		gpu.compute_words(g, [reversed ? 1 : 0, reduce ? 1 : 0, shift, 0])
+		ok = gpu.dispatch(g, width, height)
+	}
+	gpu.end_compute(g)
+	return ok
+}
+
+test "sizes" {
+	let half = ChainKind { quarter: false, far_only: true }
+	assert smaller(half, 5)==3
+	assert _levels(half, 1920, 1080)==8
+	assert _levels(half, 4, 3)==3
+	assert _levels(ChainKind { quarter: true, far_only: true }, 480, 270)==4
+	assert _levels(ChainKind { quarter: false, far_only: false }, 1024, 1)==11
+}
+
+test "waiting" {
+	let c: [long] = array(CHAIN, 0)
+	let w: [long] = array(WAITING, 0)
+	c[COUNT] = 2
+	c[FIRST] = 8
+	c[FIRST+1] = 9
+	assert wait(c, w, 5)
+	assert w[0]==2&&w[3]==9&&w[4]==5&&c[COUNT]==0
+	for _ in 0..3 {
+		c[COUNT] = 15
+		assert wait(c, w, 6)
+	}
+	c[COUNT] = 15
+	assert !wait(c, w, 6)
+}

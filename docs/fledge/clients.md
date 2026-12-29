@@ -340,3 +340,12 @@ of the cells, and where a position on a body is. `engine/game/Planets.cpp` puts 
 - 50,000 random maps, a third of them sound and the rest wrong in 20 ways: grid, bodies, places of units and texts of errors are the same, bit for bit.
 - Slower than before, for the end of the port: a match set up from such a map takes 0.61 against 0.48 ms.
 - Still C++ here: the sea, the bounds of a planet and the systems of a match.
+
+## The command assetpipe
+
+`tools/nemibuild/fledge/asset_command.fdg` (library `nemi_build_fdg`): the line, the order of steps, unpackers and all texts, for people and as JSON.
+`tools/assetpipe/main.cpp` answers what it asks of packs and atlases.
+
+- 9,300 random commands of all kinds against the program before, among them wrong lines, broken packs and split ones without a part: the same
+  output, codes to end with and files, byte for byte. As fast as before, 8.5 ms a command.
+- Not compared on Windows.
