@@ -1,19 +1,26 @@
 #pragma once
-#include "engine/core/Graphs.h"
+#include "engine/bots/fledge/BotMind.h"
 #include "engine/mechanics/world/SpatialWorld.h"
 #include <algorithm>
 #include <optional>
+#include <vector>
 namespace nemi::lib::bots {
 struct Waypoint {Vec3 point{};bool cover=false;std::vector<size_t> links;};
 using Waypoints=std::vector<Waypoint>;
+namespace botDetail {
+// The points in rows for bot_ways.fdg.
+struct Points {
+    std::vector<Vec3> at;std::vector<int32_t> from{0};std::vector<int64_t> links;
+    explicit Points(const Waypoints& nodes){
+        at.reserve(nodes.size());from.reserve(nodes.size()+1);
+        for(const auto& n:nodes){at.push_back(n.point);links.insert(links.end(),n.links.begin(),n.links.end());from.push_back(int32_t(links.size()));}
+    }
+};
+}
 inline bool valid(const Waypoints& nodes) {
+    if(nodes.empty())return true;
     if(nodes.size()>512)return false;
-    size_t edgeCount=0;
-    for(const auto& n:nodes){
-        edgeCount+=n.links.size();if(edgeCount>4096)return false;
-        if(n.point.x< -100000_fx||n.point.x>100000_fx||n.point.y< -100000_fx||n.point.y>100000_fx||n.point.z< -100000_fx||n.point.z>100000_fx)return false;
-        for(auto link:n.links)if(link>=nodes.size())return false;
-    }return true;
+    const botDetail::Points p(nodes);return fledge::soundBotPoints(p.at,p.from,p.links);
 }
 // Conservative standing-body sweep, with a skin above floors. Flat authored routes only.
 inline bool clearPath(const world::SpatialWorld& world,Vec3 from,Vec3 to,Real radius,Real height) {
@@ -21,20 +28,18 @@ inline bool clearPath(const world::SpatialWorld& world,Vec3 from,Vec3 to,Real ra
     return !world.cast(from+Vec3{{},height/2,{}},to-from,half).hit;
 }
 inline std::optional<Vec3> waypointStep(const world::SpatialWorld& world,const Waypoints& nodes,Vec3 from,Vec3 goal,Real radius,Real height,size_t budget=2048) {
-    auto clear=[&](Vec3 a,Vec3 b){if(!budget)return false;--budget;return clearPath(world,a,b,radius,height);};
-    if(clear(from,goal))return goal;
-    if(nodes.empty()||!valid(nodes))return {};
-    // Virtual start/end nodes reuse deterministic BFS; links are checked against current collision.
-    Graph graph(nodes.size()+2);const auto start=nodes.size(),end=start+1;
-    for(size_t i=0;i<nodes.size();++i){
-        if(!budget)return {};
-        if(clear(from,nodes[i].point))graph[start].push_back(i);
-        if(clear(nodes[i].point,goal))graph[i].push_back(end);
-        auto links=nodes[i].links;std::sort(links.begin(),links.end());
-        for(auto link:links)if(clear(nodes[i].point,nodes[link].point))graph[i].push_back(link);
+    const botDetail::Points p(nodes);
+    struct Asked {
+        const world::SpatialWorld& world;const botDetail::Points& p;Vec3 from,goal;Real radius,height;
+        Vec3 at(int32_t i) const {return size_t(i)<p.at.size()?p.at[size_t(i)]:size_t(i)==p.at.size()?from:goal;}
+    } asked{world,p,from,goal,radius,height};
+    if(!nodes.empty()&&(nodes.size()>512||!fledge::soundBotPoints(p.at,p.from,p.links))){   // only the straight way then
+        if(budget&&clearPath(world,from,goal,radius,height))return goal;
+        return {};
     }
-    auto result=bfs(graph,start);if(!result||result->distance[end]==kUnreachable)return {};
-    auto next=end;while(result->parent[next]!=start)next=result->parent[next];
-    return next==end?std::optional<Vec3>(goal):std::optional<Vec3>(nodes[next].point);
+    const auto next=fledge::nextBotPoint(p.from,p.links,int64_t(std::min<size_t>(budget,size_t(INT32_MAX))),
+        [](void* own,int32_t a,int32_t b){const auto& w=*static_cast<const Asked*>(own);return clearPath(w.world,w.at(a),w.at(b),w.radius,w.height);},&asked);
+    if(next<0)return {};
+    return asked.at(next);
 }
 }

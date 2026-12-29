@@ -1,0 +1,147 @@
+// Lanes between two buildings (engine/game/Lanes.cpp): a way over the map as a smooth line, and others beside it. Places are three numbers;
+// on a flat map the second is 0. The game answers in the first three numbers of `n`:
+//   DOOR a cell: its middle; true when one can walk there
+//   FREE one can walk at the place
+//   SNAP the place goes to the ground of the planet; with 1 it is from the middle of the planet, else in the world
+//   UP what is up at the place comes instead of it
+use real
+
+const DOOR = 0
+const FREE = 1
+const SNAP = 2
+const UP = 3
+const SPACING = 3 // the place in `n` of how far lanes are apart
+const TARGET = 4 // of a door: three numbers
+const BEST = 7 // three numbers, at first the middle of the building
+
+fn _far[T: real.Real](x, y, z: T) -> T = real.root(x*x+y*y+z*z)
+
+// The cell around a building that is nearest to TARGET, the first one of several, goes to BEST.
+fn door[T: real.Real](n: [T], left, top, wide, high: int, planet: bool, ask: fn(int, int, int) -> bool) {
+	var least = real.whole(n[0], 0)
+	var found = false
+	for y in top-1..top+high+1 {
+		for x in left-1..left+wide+1 {
+			if x>=left&&y>=top&&x<left+wide&&y<top+high||!ask(DOOR, x, y) { continue }
+			let up = planet ? n[1]-n[TARGET+1] : real.whole(least, 0)
+			let d = _far(n[0]-n[TARGET], up, n[2]-n[TARGET+2])
+			if found&&!(d<least) { continue }
+			least = d
+			found = true
+			for k in 0..3 { n[BEST+k] = n[k] }
+		}
+	}
+}
+
+fn _curve[T: real.Real](a, b, c, d, t, t2, t3: T) -> T {
+	let one = real.times(b, 2)+(c-a)*t
+	let two = real.times(a, 2)-real.times(b, 5)+real.times(c, 4)-d
+	let three = real.times(b, 3)-a-real.times(c, 3)+d
+	return real.part(one+two*t2+three*t3, 2)
+}
+
+// The line through a building, its door, the way, the other door and the other building, with about two points for each cell. What is
+// nearer than a quarter of a cell to the point before is left out.
+fn _line[T: real.Real](n, way: [T], planet: bool, ask: fn(int, int, int) -> bool) -> [T] {
+	let quarter = real.ratio(n[0], 1, 4)
+	let count = len(way)/3
+	let c = way[0..6]
+	for i in 2..count-1 {
+		let at = len(c)-3
+		if quarter<_far(way[3*i]-c[at], way[3*i+1]-c[at+1], way[3*i+2]-c[at+2]) {
+			for k in 0..3 { push(c, way[3*i+k]) }
+		}
+	}
+	for k in 0..3 { push(c, way[3*count-3+k]) }
+	let out: [T] = []
+	let last = len(c)/3-1
+	for i in 0..last {
+		let p = 3*max(i-1, 0)
+		let a = 3*i
+		let b = 3*i+3
+		let q = 3*min(i+2, last)
+		let steps = max(1, int(real.cut(real.times(_far(c[b]-c[a], c[b+1]-c[a+1], c[b+2]-c[a+2]), 2))))
+		for s in 0..steps {
+			let t = real.part(real.whole(quarter, long(s)), long(steps))
+			let t2 = t*t
+			let t3 = t2*t
+			if planet {
+				for k in 0..3 { n[k] = _curve(c[p+k], c[a+k], c[b+k], c[q+k], t, t2, t3) }
+				ask(SNAP, 1, 0)
+				for k in 0..3 { push(out, n[k]) }
+			} else {
+				push(out, _curve(c[p], c[a], c[b], c[q], t, t2, t3))
+				push(out, real.whole(t, 0))
+				push(out, _curve(c[p+2], c[a+2], c[b+2], c[q+2], t, t2, t3))
+			}
+		}
+	}
+	return out
+}
+
+// All lanes one after another, each with the same number of points, from `left` lanes on one side to `right` on the other. `way` has the
+// places of the first building, its door, the way, the other door and the other building; on a planet they are from its middle, `end` is
+// where the other building is in the world.
+fn lanes[T: real.Real](n, way, end: [T], left, right: int, planet: bool, ask: fn(int, int, int) -> bool) -> [T] {
+	let line = _line(n, way, planet, ask)
+	for k in 0..3 { push(line, end[k]) }
+	let last = len(line)/3-1
+	let zero = real.whole(n[0], 0)
+	let one = real.whole(n[0], 1)
+	let out: [T] = []
+	let sides = array(len(line), zero) // to the right of the line; 0 where it stands still
+	for i in 1..last {
+		let a = 3*i-3
+		let b = 3*i+3
+		let x = line[b]-line[a]
+		let y = line[b+1]-line[a+1]
+		let z = line[b+2]-line[a+2]
+		var u = zero-z
+		var v = zero
+		var w = x
+		if planet {
+			for k in 0..3 { n[k] = line[3*i+k] }
+			ask(UP, 0, 0)
+			u = y*n[2]-z*n[1]
+			v = z*n[0]-x*n[2]
+			w = x*n[1]-y*n[0]
+		}
+		let size = _far(u, v, w)
+		if !(zero<size) { continue }
+		sides[3*i] = u/size
+		sides[3*i+1] = v/size
+		sides[3*i+2] = w/size
+	}
+	for lane in -left..right+1 {
+		for i in 0..last+1 {
+			let at = 3*i
+			if lane==0||i==0||i==last||sides[at]==zero&&sides[at+1]==zero&&sides[at+2]==zero {
+				for k in 0..3 { push(out, line[at+k]) }
+				continue
+			}
+			// lanes fan out from the door
+			let ease = real.least(one, real.part(real.least(real.whole(one, long(i)), real.whole(one, long(last-i))), 4))
+			var d = real.times(n[SPACING], long(lane))*ease
+			for more in 0..5 {
+				for k in 0..3 { n[k] = line[at+k]+sides[at+k]*d }
+				if planet { ask(SNAP, 0, 0) }
+				if more==4||ask(FREE, 0, 0) { break }
+				d = real.part(d, 2) // what is in the way pushes it back to the line
+			}
+			for k in 0..3 { push(out, n[k]) }
+		}
+	}
+	return out
+}
+
+test "three lanes" {
+	let f = array(11, real.Fix { raw: 0 })
+	for i in 0..11 { f[i] = real.Fix { raw: long(i)*65536 } }
+	let n = array(10, f[0])
+	n[SPACING] = f[1]
+	let way = [f[0], f[0], f[0], f[1], f[0], f[0], f[9], f[0], f[0], f[10], f[0], f[0]]
+	let all = lanes(n, way, [f[10], f[0], f[0]], 1, 1, false, (what, a, b) => true)
+	let each = len(all)/9
+	assert each>=20&&all[0].raw==0&&all[3*each-3].raw==f[10].raw
+	assert all[3*(each/2)+2].raw==-65536&&all[3*(2*each+each/2)+2].raw==65536
+}

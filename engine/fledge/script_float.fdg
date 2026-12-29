@@ -1,0 +1,219 @@
+// What scripts calculate in 32-bit floats beyond one operation (engine/game/ScriptIeee.cpp): the sum of two products and angles
+// rounded once, and the way of a straight line over a grid. Angles are whole numbers in steps of 2^-96, cut after every step.
+
+use encoding
+use math
+
+let _SIGN = 2147483648
+let _INFINITE = 2139095040 // the bits of what is above every number
+let _LOW = (u128(1)<<64)-u128(1)
+let _PI = u128(3)<<96|u128(2375530)<<72|u128(8947107)<<48|u128(578323)<<24|u128(1673774)
+
+fn _float(bits: long) -> f32 = f32(encoding.f32_from_bits(u64(bits)))
+fn _bits(x: f32) -> long = long(encoding.f32_bits(f64(x)))
+
+// The next number after a towards up or down.
+fn _beside(a: f32, up: bool) -> f32 {
+	if a==f32(0.0) { return _float(up ? 1 : _SIGN+1) }
+	return _float(_bits(a)+(up==(a>f32(0.0)) ? 1 : -1))
+}
+
+// a*b+c*d. The products are exact in 64 bits; what their sum lost decides when it lies in the middle of two floats.
+fn products(a, b, c, d: f32) -> f32 {
+	let p = f64(a)*f64(b)
+	let q = f64(c)*f64(d)
+	let sum = p+q
+	let r = f32(sum)
+	if sum-sum!=0.0||f64(r)==sum { return r }
+	let back = sum-p
+	let lost = (p-(sum-back))+(q-back)
+	if lost==0.0 { return r }
+	let other = _beside(r, sum>f64(r))
+	if sum!=(f64(r)+f64(other))*0.5 { return r }
+	return (lost>0.0)==(other>r) ? other : r
+}
+
+// a*b
+fn _times(a, b: u128) -> u128 {
+	let x = a>>64
+	let y = b>>64
+	let u = a&_LOW
+	let v = b&_LOW
+	return (x*y<<32)+(x*v+u*y+(u*v>>64)>>32)
+}
+
+// a/d, both not above 2^112 and 2^14
+fn _part(a: u128, d: u64) -> u128 {
+	let high = u64(a>>48)
+	let q = high/d
+	return u128(q)<<48|u128(((high-q*d)<<48|u64(a&u128(281474976710655)))/d)
+}
+
+// The nearest float to a, as bits.
+fn _nearest(a: u128) -> long {
+	if a==u128(0) { return 0 }
+	var x = a
+	var places = 0
+	while x>>62!=u128(0) {
+		x = x>>20|(x&u128(1048575)!=u128(0) ? u128(1) : u128(0))
+		places += 20
+	}
+	return _bits(f32(long(x)))+long(places-96)*8388608
+}
+
+fn _sine(x: u128) -> u128 {
+	let square = _times(x, x)
+	var term = x
+	var sum = x
+	for i in 1..41 {
+		term = _part(_times(term, square), u64(2*i*(2*i+1)))
+		if term==u128(0) { break }
+		sum = i%2==1 ? sum-term : sum+term
+	}
+	return sum
+}
+
+// The angle whose tangent is a/b, for 0 <= a <= b.
+fn _angle(a, b: long) -> u128 {
+	if a==b { return _tangent(u128(1)<<96) }
+	let high = (u128(a)<<48)/u128(b)
+	let rest = (u128(a)<<48)-high*u128(b)
+	return _tangent(high<<48|(rest<<48)/u128(b))
+}
+
+fn _tangent(x: u128) -> u128 {
+	let square = _times(x, x)
+	var power = x
+	var sum = x
+	for i in 1..71 {
+		power = _times(power, square)
+		let term = _part(power, u64(2*i+1))
+		if term==u128(0) { break }
+		sum = i%2==1 ? sum-term : sum+term
+	}
+	return sum
+}
+
+// A number without its sign is its digits times 2 to its power.
+fn _digits(bits: long) -> long = bits>>23==0 ? bits : bits&8388607|8388608
+fn _power(bits: long) -> int = max(1, int(bits>>23))-150
+
+// The bits of the angle of (x, y); -1 when one of them is not finite.
+fn bearing(y, x: long) -> long {
+	let across = x&(_SIGN-1)
+	let up = y&(_SIGN-1)
+	if across>=_INFINITE||up>=_INFINITE { return -1 }
+	let left = x>=_SIGN
+	let sign = y&_SIGN
+	if up==0 { return left ? _nearest(_PI)|sign : y }
+	if across==0 { return _nearest(_PI/u128(2))|sign }
+	let steep = up>across
+	let ml = _digits(steep ? across : up)
+	let el = _power(steep ? across : up)
+	let mh = _digits(steep ? up : across)
+	let eh = _power(steep ? up : across)
+	if eh-el>30 {
+		if steep { return _nearest(_PI/u128(2))|sign }
+		return left ? _nearest(_PI)|sign : _bits(_float(y)/_float(x))
+	}
+	let a = ml<<max(0, el-eh)
+	let b = mh<<max(0, eh-el)
+	var angle = a*2>b ? _PI/u128(4)-_angle(b-a, b+a) : _angle(a, b)
+	if steep { angle = _PI/u128(2)-angle }
+	if left { angle = _PI-angle }
+	return _nearest(angle)|sign
+}
+
+// The bits of the sine and, 32 places higher, of the cosine of an angle up to 2^33.
+fn waves(angle: long) -> u64 {
+	let size = angle&(_SIGN-1)
+	if size<729808896 { return u64(angle)|u64(1065353216)<<32 } // below 2^-40 there is no difference
+	let digits = _digits(size)
+	let power = _power(size)
+	var x = u128(digits)
+	var left = power+96
+	while left>0 {
+		let step = min(left, 28)
+		x = (x<<step)%(_PI*u128(2))
+		left -= step
+	}
+	var down = angle>=_SIGN
+	var back = false
+	if x>_PI {
+		x = _PI*u128(2)-x
+		down = !down
+	}
+	if x>_PI/u128(2) {
+		x = _PI-x
+		back = true
+	}
+	let s = _nearest(_sine(x))
+	let c = _nearest(_sine(_PI/u128(2)-x))
+	return u64(down ? s^_SIGN : s)|u64(back ? c^_SIGN : c)<<32
+}
+
+// Whether all cells of a grid are free that a straight line touches on its way, with both cells beside a corner it goes through.
+fn passes(wide, high, from, to: long, x, y, u, v: f32, free: fn(long) -> bool) -> bool {
+	if !free(from)||!free(to) { return false }
+	let one = f32(1.0)
+	let none_ = f32(0.0)
+	let far = _float(_INFINITE)
+	let a = u-x
+	let b = v-y
+	let left = a<none_
+	let up = b<none_
+	let dx = a==none_ ? far : one/abs(a)
+	let dy = b==none_ ? far : one/abs(b)
+	var tx = a==none_ ? far : (f32(long(math.floor(f64(x)))+(left ? 0 : 1))-x)/a
+	var ty = b==none_ ? far : (f32(long(math.floor(f64(y)))+(up ? 0 : 1))-y)/b
+	var cell = from
+	var steps = long(0)
+	while cell!=to {
+		if steps>wide+high { return false }
+		let sideways = tx<=ty
+		let along = ty<=tx
+		if sideways&&along&&!(free(_beyond(cell, left, wide))&&free(_across(cell, up, wide, high))) { return false }
+		if sideways {
+			cell = _beyond(cell, left, wide)
+			tx += dx
+		}
+		if along&&cell>=0 {
+			cell = _across(cell, up, wide, high)
+			ty += dy
+		}
+		if !free(cell) { return false }
+		steps += 1
+	}
+	return true
+}
+
+fn _beyond(cell: long, left: bool, wide: long) -> long {
+	let x = cell%wide
+	return left ? (x>0 ? cell-1 : -1) : (x<wide-1 ? cell+1 : -1)
+}
+
+fn _across(cell: long, up: bool, wide, high: long) -> long {
+	let y = cell/wide
+	return up ? (y>0 ? cell-wide : -1) : (y<high-1 ? cell+wide : -1)
+}
+
+test "angles" {
+	let one = 1065353216
+	assert(bearing(one, one)==1061752795)
+	assert(bearing(0, one|_SIGN)==1078530011)
+	assert(bearing(one|_SIGN, 0)==1070141403+_SIGN)
+	assert(bearing(_SIGN, one)==_SIGN)
+	assert(bearing(_INFINITE, one)==-1)
+	assert(waves(one)==u64(1062693540)|u64(1057640768)<<32)
+}
+
+test "products round once" {
+	let one = _float(1065353216)
+	assert(_bits(products(_float(1065353217), one, _float(864026625), _float(1065353214)))==1065353217)
+	assert(_bits(products(_float(1065353217), one, _float(864026625), _float(1065353217)))==1065353218)
+}
+
+test "a line over cells" {
+	assert(passes(4, 4, 0, 3, f32(0.5), f32(0.5), f32(3.5), f32(0.5), c => c>=0&&c!=5))
+	assert(!passes(4, 4, 0, 15, f32(0.5), f32(0.5), f32(3.5), f32(3.5), c => c>=0&&c!=5))
+}
