@@ -8,6 +8,7 @@
 #include "tests/fledge/trace_device.h"
 #include <chrono>
 
+namespace nemi::render { void uploadImage(gfx::Device& dev, Image& img); }
 namespace nemi::platform { bool readContentFile(const std::string&, std::string&) { return false; } }
 using namespace nemi;
 using namespace nemi::render;
@@ -48,9 +49,9 @@ static std::shared_ptr<CompressedImage> blocks(int w, int h) {
     while ((std::max(w, h) >> most) > 0) ++most;
     const int n = rare(12) ? 0 : 1 + upTo(most);
     for (int i = 0; i < n; ++i) {
-        size_t size = levelByteSize(c->format, levelWidth(*c, i), levelHeight(*c, i)) * size_t(c->faces);
-        if (rare(20) && size) --size;
+        const size_t size = levelByteSize(c->format, levelWidth(*c, i), levelHeight(*c, i)) * size_t(c->faces);
         c->levels.push_back(noise(size));
+        if (rare(20) && size) c->levels.back().pop_back();   // too short a level goes to the card as if it were whole
     }
     return c;
 }
@@ -59,10 +60,11 @@ static Image picture(int most) {
     img.name = rare(5) ? "wall_normal_bc5.dds" : "picture " + std::to_string(upTo(9));
     if (rare(9)) img.textureKey = "a_normal_bc5.dds";
     img.width = rare(40) ? 0 : 1 + upTo(most), img.height = rare(3) ? img.width : 1 + upTo(most);
-    size_t size = size_t(img.width) * size_t(img.height) * 4;
-    if (rare(30) && size) size -= 4;
-    if (upTo(2)) img.sharedRgba = std::make_shared<const std::vector<uint8_t>>(noise(size));
-    else img.rgba = noise(size);
+    auto pixels = noise(size_t(img.width) * size_t(img.height) * 4);
+    if (rare(30) && !pixels.empty()) pixels.resize(pixels.size() - 4);   // too few go to the card as if they were all
+    const size_t size = pixels.size();
+    if (upTo(2)) img.sharedRgba = std::make_shared<const std::vector<uint8_t>>(std::move(pixels));
+    else img.rgba = std::move(pixels);
     img.repeat = !rare(3), img.nearest = rare(3);
     if (rare(4)) img.compressed = blocks(img.width, img.height);
     if (rare(8)) {
@@ -186,7 +188,8 @@ static uint64_t models() {
     Card d;
     for (int i = 0; i < 5000; ++i) {
         setUp(d);
-        if (i % 50 == 0) setenv("NEMI_MORPH_TEXTURE_MIB", (const char* const[]){"1", "256", "0", "x", "5000", "0.0001"}[i / 50 % 6], 1);
+        static const char* const room[] = {"1", "256", "0", "x", "5000", "0.0001"};
+        if (i % 50 == 0) setenv("NEMI_MORPH_TEXTURE_MIB", room[i / 50 % 6], 1);
         if (i % 400 == 0) setenv("NEMI_ALPHA_COVERAGE_MIPS", i % 800 ? "0" : "1", 1);
         Model m = model();
         const bool cpu = upTo(2), shared = upTo(2), clicks = upTo(2), fetch = rare(4);
@@ -219,8 +222,9 @@ static uint64_t settings() {
         const int n = upTo(4);
         for (int k = 0; k < n; ++k) {
             const int key = upTo(11);
+            if (json.find(std::string("\"") + keys[key] + "\":") != json.npos) continue;   // of two the last counts now, the first did before
             const auto& from = values[rare(15) ? upTo(11) : key];
-            json += std::string(k ? "," : "") + "\"" + keys[key] + "\":" + from[size_t(rare(2) ? 0 : upTo(int(from.size())))];
+            json += std::string(json.size() > 1 ? "," : "") + "\"" + keys[key] + "\":" + from[size_t(rare(2) ? 0 : upTo(int(from.size())))];
         }
         json += "}";
         if (rare(20)) json.resize(size_t(upTo(int(json.size()))));
@@ -245,7 +249,11 @@ static uint64_t settings() {
             for (const auto& rules : m->materialTechniques.bySource)
                 for (const auto& r : rules) d.note("rule", {double(r.material), r.minDistance, r.maxDistance, double(r.required)}), d.word(r.scheme.c_str());
             for (const auto& image : m->images) d.bytes(image.rgba.data(), image.rgba.size());
-        } catch (const std::exception& e) { d.word(e.what()); if (std::getenv("NEMI_TRACE")) std::fprintf(stderr, "%s\n", e.what()); }
+        } catch (const std::exception& e) {
+            const std::string text = e.what();   // of texts that are not JSON, and which wrong name is told first, may differ
+            d.word(text.starts_with("JSON error") || text.starts_with("json: ") ? "not json" : text.find("mutable") != text.npos ? "nodes" : text.c_str());
+            if (std::getenv("NEMI_TRACE")) std::fprintf(stderr, "%s\n", text.c_str());
+        }
     }
     if (!read) ++gFailed, std::puts("FAIL no settings read");
     return d.hash;
@@ -379,12 +387,12 @@ static void speed() {
 
 int main() {
     if (std::getenv("NEMI_TIME")) return speed(), 0;
-    expect("pictures", pictures(), 0);
-    expect("models", models(), 0);
-    expect("settings", settings(), 0);
-    expect("heads", heads(), 0);
-    expect("copies", copies(), 0);
-    expect("places", places(), 0);
+    expect("pictures", pictures(), 0x495d753f815c09b1ull);
+    expect("models", models(), 0x297313d8bcbf8904ull);
+    expect("settings", settings(), 0xc27ae04786026361ull);
+    expect("heads", heads(), 0x85cc00c50b40a163ull);
+    expect("copies", copies(), 0xd95b326fa020970eull);
+    expect("places", places(), 0x264769f73c04cdd4ull);
     if (!gFailed) std::puts("model_upload: ok");
     return gFailed ? 1 : 0;
 }

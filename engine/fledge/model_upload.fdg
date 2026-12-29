@@ -7,7 +7,7 @@ const FACE_ROW = 2048 // pixels in a row of the texture
 const FACE_PIXELS = 16777216 // its place is a float in the shaders, which counts so far exactly
 
 // A part of a mesh: how its vertices move for a face.
-value struct FacePart {
+value struct ModelFaces {
 	numbers: long // of its moves, 6 for each vertex and face
 	first_vertex, vertices: long
 	mesh: int
@@ -17,14 +17,14 @@ value struct FacePart {
 }
 
 // `starts`: where the parts of each mesh begin, and the end.
-fn _like(starts: [int], p: FacePart) -> int {
+fn _like(starts: [int], p: ModelFaces) -> int {
 	if p.like_part<0||p.like_mesh<0||p.like_mesh>=len(starts)-1 { return -1 }
 	let i = long(starts[p.like_mesh])+p.like_part
 	return i<starts[p.like_mesh+1] ? int(i) : -1
 }
 
 // Whether all moves are there and as many as the parts say. `sent`: the texture is on the card, so that they need not be here.
-fn good_faces(parts: [FacePart], starts: [int], sent: bool) -> bool {
+fn good_faces(parts: [ModelFaces], starts: [int], sent: bool) -> bool {
 	for p in parts {
 		if p.like_mesh>=0 {
 			let i = _like(starts, p)
@@ -44,7 +44,7 @@ fn good_faces(parts: [FacePart], starts: [int], sent: bool) -> bool {
 }
 
 // Where the moves of each part begin in the texture, -1 where they stay. How many pixels there are, -1 if that is above `room`.
-fn place_faces(parts: [FacePart], room: long, places: [long]) -> long {
+fn place_faces(parts: [ModelFaces], room: long, places: [long]) -> long {
 	var used: long = 0
 	for i in 0..len(parts) {
 		places[i] = -1
@@ -177,8 +177,8 @@ fn pictures_after(count: int, taken: [int]) -> int {
 }
 
 test "faces share what they are like" {
-	let a = FacePart { numbers: 36, first_vertex: 0, vertices: 3, mesh: 0, faces: 2, like_mesh: -1, like_part: -1, same_names: true }
-	let b = FacePart { numbers: 0, first_vertex: 0, vertices: 3, mesh: 1, faces: 2, like_mesh: 0, like_part: 0, same_names: true }
+	let a = ModelFaces { numbers: 36, first_vertex: 0, vertices: 3, mesh: 0, faces: 2, like_mesh: -1, like_part: -1, same_names: true }
+	let b = ModelFaces { numbers: 0, first_vertex: 0, vertices: 3, mesh: 1, faces: 2, like_mesh: 0, like_part: 0, same_names: true }
 	assert good_faces([a, b], [0, 1, 2], false)
 	assert !good_faces([b, a], [0, 1, 2], false)
 	let places: [long] = [0, 0]

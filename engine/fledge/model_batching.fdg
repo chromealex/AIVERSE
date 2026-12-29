@@ -2,9 +2,9 @@
 // stand for it far away, other materials far away. The first thing that is wrong ends the reading.
 use json
 use json_values as js
+use model_cards
 
 enum GeometryPlace { Unsaid, Inherit, Dedicated, RigidLods } // after the first as Model::Batching::GeometryPoolPolicy
-enum CardFit { Auto, Full, Trim } // as ImpostorFit
 
 const COMPUTE = 1 // what the card must be able to do, as TechniqueCapability
 const HDR = 2
@@ -19,7 +19,7 @@ value struct TechniqueRule {
 value struct CardWish {
 	pixels: f32
 	tile: int
-	fit: CardFit
+	fit: model_cards.CardFit
 }
 
 // -1 for a number that the file does not name.
@@ -81,11 +81,11 @@ fn _need(what: str) -> int! {
 	}
 }
 
-fn _fit(what: str) -> CardFit! {
+fn _fit(what: str) -> model_cards.CardFit! {
 	match what {
-		"auto" => { return CardFit.Auto }
-		"full" => { return CardFit.Full }
-		"trim" => { return CardFit.Trim }
+		"auto" => { return model_cards.CardFit.Auto }
+		"full" => { return model_cards.CardFit.Full }
+		"trim" => { return model_cards.CardFit.Trim }
 		_ => fail("impostor fit must be auto, full or trim")
 	}
 }
@@ -131,7 +131,7 @@ fn _techniques(rules: json.Value, names: [str], far: f64, host: BatchingHost) ->
 
 fn _cards(j: json.Value, path: str, host: BatchingHost) -> ! {
 	if !js.is_object(j) { fail(path+"impostor must be an object") }
-	var fit = CardFit.Auto
+	var fit = model_cards.CardFit.Auto
 	if js.has_key(j, "fit") {
 		if !_is_text(j["fit"]) { fail("impostor.fit must be a string") }
 		fit = _fit(js.text(j["fit"], ""))?

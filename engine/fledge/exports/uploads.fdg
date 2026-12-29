@@ -36,9 +36,9 @@ use texture_blocks
 	return image_upload.send_reduced(gpu.Gpu { door }, f, rgba, label)
 }
 
-@export(nemi_fdg_faces_good) fn faces_good(parts: [model_upload.FacePart], starts: [int], sent: bool) -> bool = model_upload.good_faces(parts, starts, sent)
+@export(nemi_fdg_faces_good) fn faces_good(parts: [model_upload.ModelFaces], starts: [int], sent: bool) -> bool = model_upload.good_faces(parts, starts, sent)
 
-@export(nemi_fdg_faces_place) fn faces_place(parts: [model_upload.FacePart], room: long, places: [long]) -> long {
+@export(nemi_fdg_faces_place) fn faces_place(parts: [model_upload.ModelFaces], room: long, places: [long]) -> long {
 	return model_upload.place_faces(parts, room, places)
 }
 

@@ -93,6 +93,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | What throws the shadow of the sun: the box of all, ground with levels, the list of figures; how a thing gets into the rays | `sun_sources.fdg` | the code in `SunShadow{Projection,RigidPose,TerrainSource,ActorSource}.h`, `LumaCasterDrawRoute.h` |
 | Draws that MACRO and its rays repeat: numbers of surfaces, whether a draw is good, its price | `selected_draws.fdg` | the code in `MacroSelectedCommands.h`, `MacroTileReplay.h` |
 | A triangle of the ground on the screen, vertices of a seam | `ground_triangle.fdg` | the code in `GeometryClipmapSurfaceSource.h` |
+| Pictures of models on the way to the card: as blocks, unpacked, smaller, with copies that keep holes of leaves; which pictures are kept for clicks and rays; faces in one texture; settings beside a model; heads of KTX2 files | `image_upload.fdg`, `model_upload.fdg`, `model_batching.fdg`, `ktx2_check.fdg` | the code in `Model.cpp`, `AlphaCoverageMips.h`, `Ktx2Transcode.h`, `ModelImageUploadTransaction.h`; `MaterialTechniqueData.h` |
 | What a model needs before it is drawn: the order of its nodes, boxes, names of clips, tables for the graphics card | `model_rows.fdg` | the code in `Model.cpp`, `ModelMerge.cpp` |
 | How far the nearest triangle of a scene is, for software shadows of corners: a tree that moves with its triangles, packed for the card | `distance_tree.fdg` | the code in `engine/render/LumaWeaveHybridSdfBvh.h`, `LumaWeaveHybridSdfBvhController.h`, `LumaWeaveHybridSdfBvhCompose.h` |
 | Points of lit surfaces in a table of cells for the card; what an answer of the ray tracing of the card proves | `surface_table.fdg`, `card_hits.fdg` | `LumaWeaveDdgiSpatial{Index,Materials}.h`, `LumaWeaveHybridNativeEvidence.h` |
@@ -911,6 +912,22 @@ A VOX with a ball of 200 cubes across: 392 / 314. A DAE of 400 x 400 places, 9 M
 A GLB of 700 x 700 places, 29 MB: 90 to 97 / 90, with a skin 1590 / 436.
 
 `GPU-TWIN: exempt`: work at load time on files. `SIMD: exempt`: text and small pieces of bytes.
+
+## Models and their pictures on the way to the graphics card
+
+`way` of `image_upload.fdg` says how a picture goes to the card; if that fails, it is asked again and gives the next way. `engine/render/fledge/Uploads.cpp`
+does it and keeps what belongs to C++ objects: handles, the alpha that rays read, receipts of what was sent. `ModelResourceCache.h`, `TextureCache.cpp` and
+`ModelTextureCache` only own such objects and go with their callers.
+
+PNG and JPEG are still read by `stb_image`. Module `image` of Fledge has the same readers, but its C code lies in the runtime library of the compiler and
+the C that Fledge writes for the engine does not have it: a pull request to Fledge has to come first. The same holds for the atlas, the interface, video and bake.
+
+The same as before on 6000 random pictures and 5000 models with a device that refuses at times, 4000 texts of settings, 40000 heads of KTX2
+(tests/fledge/model_upload.cpp). Different: of two equal keys in a file of settings the last counts, the first did before; messages about text that is not JSON.
+Microseconds before and now: a picture of 1024 x 1024 2000 / 1450, with holes 32900 / 34800, made smaller 1770 / 1120, with its alpha 13800 / 12200;
+300 small models 3200 / 3500. The call itself costs 0.4 more per picture.
+
+`GPU-TWIN: exempt` for reading settings and heads; copies of pictures are made once at load. The loops over pixels have no checks inside.
 
 ## FBX files
 

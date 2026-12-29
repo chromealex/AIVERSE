@@ -190,7 +190,7 @@ struct Sender {
             extendModelAlphaEnvelope(made[i], low, high);
             exact.push_back({uint32_t(levelWidth(c, int(i))), uint32_t(levelHeight(c, int(i))), made[i]});
         }
-        keepAlpha(img, img.tex, made[0], true, low, high, exact);
+        keepAlpha(img, img.tex, made[0], !exact.empty(), low, high, exact);
         return true;
     }
 
@@ -265,7 +265,7 @@ void uploadImage(gfx::Device& dev, Image& img) {
 
 namespace {
 struct Faces {
-    std::vector<FacePart> parts;
+    std::vector<ModelFaces> parts;
     std::vector<int> starts;
 };
 Faces facesOf(const Model& m) {
