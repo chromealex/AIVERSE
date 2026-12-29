@@ -15,6 +15,9 @@
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 #pragma GCC diagnostic ignored "-Wsign-compare"
+#if !defined(__clang__)
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized" // GCC 13 looks into the reading from memory of stb
+#endif
 #endif
 #include "third_party/stb/stb_image.h"
 #include "third_party/stb_image_write/stb_image_write.h"
