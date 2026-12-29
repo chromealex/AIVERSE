@@ -1,0 +1,208 @@
+// Steps of live liquids on the GPU while the owner waits, by liquid_gpu.step. In a deterministic build the same bits as liquid.step, so the owner may take
+// either way for any step. All steps of a tick go into one frame: the particles are sent once, those of emitters behind them as they come, and all are
+// read back once. The device is one for compute alone: each batch begins a frame of its own.
+use box_gpu
+use box_tests
+use gpu
+use gpu_kernels
+use gpu_words
+use liquid
+use liquid_gpu
+use liquid_hold
+use real
+
+struct Volume[T] {
+	setup: liquid.Setup[T]
+	numbers: [T] // liquid.numbers
+	cells: [int] // of its neighbour grid, for a liquid in a box
+	ground: liquid.Solid[T]
+	bodies: liquid.Bodies[T]
+	rows: liquid_hold.Rows[T]
+}
+
+// The buffers of one volume.
+struct Tank {
+	key: long
+	parts: [long]
+	spare: long // room for particles that come during a batch
+}
+
+struct Steps {
+	g: gpu.Gpu
+	exact: bool
+	kernels: [u32]
+	tanks: [Tank]
+	first_spare: long
+	again: bool // the last refusal was too little room: ask once more
+	batches, steps: long
+}
+
+const NEAR = 5 // kernels of near_points.fdg
+const SORT = 4 // of gpu_sort.fdg
+
+// `source(i)` gives the kernels in the order of liquid_gpu.step.
+fn open(g: gpu.Gpu, exact: bool, source: fn(int) -> ptr) -> Steps? {
+	if !box_gpu.supported(g, 4, false) { return none }
+	let own = gpu_kernels.make(g, liquid_gpu.OWN, "LIQUA GPU solver", source)
+	if len(own)==0 { return none }
+	let sort_ = gpu_kernels.make(g, SORT, "SPATIUM GPU radix sort", i => source(liquid_gpu.OWN+NEAR+i))
+	let near = len(sort_)==0 ? sort_ : gpu_kernels.make(g, NEAR, "SPATIUM GPU neighbour grid", i => source(liquid_gpu.OWN+i))
+	if len(near)==0 {
+		gpu_kernels.destroy(g, own)
+		gpu_kernels.destroy(g, sort_)
+		return none
+	}
+	for k in near { push(own, k) }
+	for k in sort_ { push(own, k) }
+	return Steps { g, exact, kernels: own, tanks: [], first_spare: 64, again: false, batches: 0, steps: 0 }
+}
+
+fn close(s: Steps) {
+	retain(s, key => false)
+	gpu_kernels.destroy(s.g, s.kernels)
+}
+
+// Lets go of the buffers of volumes that are gone.
+fn retain(s: Steps, alive: fn(long) -> bool) {
+	var kept = 0
+	for i in 0..len(s.tanks) {
+		let t = s.tanks[i]
+		if alive(t.key) {
+			s.tanks[kept] = t
+			kept++
+		} else {
+			liquid_gpu.release(s.g, t.parts)
+		}
+	}
+	while len(s.tanks)>kept { pop(s.tanks) }
+}
+
+// The numbers of near_points.search for so many particles. An open liquid has a hashed grid; the neighbours do not depend on its size.
+fn search[T: real.Real](v: Volume[T], count: long) -> [u32] {
+	let reach = liquid.GRID_RADIUS
+	if v.setup.open {
+		let cells = liquid_hold.table(count, box_tests.MOST_BOXES)
+		return [0, 0, 0, 1, cells, 1, 1, cells, count, reach, reach, v.setup.most]
+	}
+	let c = v.cells
+	return [0, 0, 0, 0, c[0], c[1], c[2], long(c[0])*c[1]*c[2], count, reach, reach, v.setup.most]
+}
+
+// `count` steps of the volume `key`. `before(k)` runs right before step k and may add particles at the end of the rows, nothing else. More than one
+// step only without bodies, whose pushes are wanted after each: `pushes` gets push and moment of each body. `scope(true, up, back)` and
+// `scope(false, 0, 0)` stand around the calls of a step, with the bytes that it sends and brings back. False: the particles are as they were, but new
+// ones may be there, which the owner takes away; `again` says whether to ask once more.
+fn run[T: real.Real](s: Steps, key: long, v: Volume[T], pushes: [T], count: int, before: fn(int), scope: fn(bool, long, long)) -> bool {
+	s.again = false
+	let bodies = len(v.bodies.shapes)
+	if count==0||count>1&&bodies>0 { return false }
+	before(0)
+	let rows = v.rows
+	let first = len(rows.material)
+	if first==0||first>box_tests.MOST_BOXES { return false }
+	let t = _tank(s, key)
+	let want = long(first)+t.spare
+	let room = search(v, want)
+	let samples = len(v.ground.values)
+	if !liquid_gpu.reserve(s.g, t.parts, want, samples, room[7], room[11], s.exact) {
+		retain(s, k => k!=key)
+		return false
+	}
+	let b = map(t.parts[..liquid_gpu.BUFFERS], x => int(x))
+	let wide = gpu_words.width(s.exact)
+	let solid: [u32] = array(max((samples+bodies*liquid_gpu.BODY)*wide, 4), 0)
+	liquid_gpu.solids(v.setup.h, v.ground.values, v.bodies.shapes, v.bodies.numbers, s.exact, solid)
+	let from = v.ground.from
+	let origin = [from.x, from.y, from.z, v.ground.per_cell]
+	let size = [v.ground.nx, v.ground.ny, v.ground.nz]
+	gpu.begin_frame(s.g, 8, 8)
+	let state = _state(v, 0, s.exact)
+	let pressure = _pressure(v, 0, s.exact)
+	gpu.update_words(s.g, b[liquid_gpu.AT_STATE], state, len(state), 0)
+	gpu.update_words(s.g, b[liquid_gpu.AT_PRESSURE], pressure, len(pressure), 0)
+	gpu.update_words(s.g, b[liquid_gpu.AT_SOLID], solid, len(solid), 0)
+	var up = 4*long(len(state)+len(pressure)+len(solid))
+	var had = first
+	var ok = true
+	let p: [u32] = array(liquid_gpu.PARAMS, 0)
+	for k in 0..count {
+		if k>0 {
+			before(k)
+			let now = len(rows.material)
+			if now>t.parts[liquid_gpu.ROOM]||now>box_tests.MOST_BOXES||search(v, now)[7]>t.parts[liquid_gpu.CELLS] {
+				s.again = true
+				ok = false
+				break
+			}
+			if now>had {
+				let more = _state(v, had, s.exact)
+				let pull = _pressure(v, had, s.exact)
+				let at = 4*long(had)*wide
+				ok = gpu.update_storage(s.g, b[liquid_gpu.AT_STATE], more, len(more), at*liquid_gpu.STATE)&&
+					gpu.update_storage(s.g, b[liquid_gpu.AT_PRESSURE], pull, len(pull), at*liquid_gpu.PRESSURE)
+				if !ok { break }
+				up += 4*long(len(more)+len(pull))
+				had = now
+			}
+		}
+		let last = k+1==count
+		scope(true, k==0 ? up : 0, last ? 4*long(wide)*(had*liquid_gpu.STATE+bodies*liquid_gpu.PUSH) : 0)
+		liquid_gpu.params(v.setup, v.numbers, origin, size, had, bodies, samples, s.exact, p)
+		ok = liquid_gpu.step(s.g, s.kernels, b, p, search(v, had), v.setup.iterations, s.exact)
+		scope(false, 0, 0)
+		if !ok { break }
+	}
+	gpu.end_frame(s.g)
+	if ok { ok = gpu.wait_submitted(s.g)&&gpu.healthy(s.g) }
+	if s.again {
+		t.spare = max(t.spare*2, len(rows.material)-first+64)
+		return false
+	}
+	if !ok { return false }
+	let words: [u32] = array(had*liquid_gpu.STATE*wide, 0)
+	if !gpu.now(s.g, b[liquid_gpu.AT_STATE], words) { return false }
+	if bodies>0 {
+		let got: [u32] = array(bodies*liquid_gpu.PUSH*wide, 0)
+		if !gpu.now(s.g, b[liquid_gpu.AT_BODIES], got) { return false }
+		gpu_words.get_all(got, pushes, s.exact)
+	}
+	liquid_gpu.read_state(words, rows.place, rows.speed, rows.heat, s.exact)
+	s.batches++
+	s.steps += count
+	return true
+}
+
+fn _tank(s: Steps, key: long) -> Tank {
+	for t in s.tanks {
+		if t.key==key { return t }
+	}
+	let t = Tank { key, parts: array(liquid_gpu.TANK, 0), spare: s.first_spare }
+	push(s.tanks, t)
+	return t
+}
+
+fn _state[T: real.Real](v: Volume[T], from: int, exact: bool) -> [u32] {
+	let r = v.rows
+	let out: [u32] = array((len(r.material)-from)*liquid_gpu.STATE*gpu_words.width(exact), 0)
+	liquid_gpu.state(r.place, r.speed, r.material, r.heat, from, exact, out)
+	return out
+}
+
+fn _pressure[T: real.Real](v: Volume[T], from: int, exact: bool) -> [u32] {
+	let out: [u32] = array((len(v.rows.material)-from)*liquid_gpu.PRESSURE*gpu_words.width(exact), 0)
+	liquid_gpu.cohesion(v.setup, v.rows.material, from, exact, out)
+	return out
+}
+
+test "an open liquid is searched by a hashed grid, one in a box by its cells" {
+	let s = liquid.setup(map(range(0, 101), i => real._of(1.0)), [2, 40, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+	let none_: [real.Float] = []
+	let ground = liquid.Solid { nx: 0, ny: 0, nz: 0, from: s.low, per_cell: s.h, values: none_ }
+	let rows = liquid_hold.Rows { place: none_, speed: none_, material: [], heat: none_, twist: none_ }
+	let v = Volume { setup: s, numbers: none_, cells: [3, 4, 5], ground, bodies: liquid.Bodies { shapes: [], numbers: none_ }, rows }
+	let open_ = search(v, 3000)
+	assert open_[3]==1&&open_[4]==8192&&open_[7]==8192&&open_[8]==3000&&open_[11]==40
+	s.open = false
+	let boxed = search(v, 7)
+	assert boxed[3]==0&&boxed[5]==4&&boxed[7]==60&&boxed[8]==7
+}

@@ -191,7 +191,7 @@ The code is in Fledge and gives what the C++ gives (the digests in the tests of 
 - `engine/spatial/DenseBuckets.h`: `game/dense_buckets.fdg`
 - `engine/spatial/DenseCellLists.h`: `game/dense_cell_lists.fdg`
 - `engine/spatial/Surface.h`: `game/surface.fdg`
-- `engine/spatial/GpuComputeKernel.h`: `box_gpu.fdg`, `gpu.fdg`
+- `engine/spatial/GpuComputeKernel.h`: `box_gpu.fdg`
 - `engine/spatial/FloatVector.h`: `vec3` and `vec4` of the language
 - `engine/spatial/AffineWorldBounds.h`: `box_tests.fdg`
 - `engine/spatial/LegacyClipEnvelope.h`: `box_tests.fdg`
