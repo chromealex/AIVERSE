@@ -3,10 +3,14 @@
 use air_sky
 use ao_covers
 use ao_build
+use ao_frames
 use ao_meshes
+use ao_passes
 use ao_ranges
 use ao_regions
+use ao_ring
 use ao_scratch
+use ao_steady
 use batch_choice
 use body_shapes
 use box_tests
@@ -4934,3 +4938,73 @@ fn _ao_regions(door: ptr, kernel: fn(int) -> int, s: [ao_regions.AoState], n: [a
 }
 
 @export(nemi_fdg_ao_regions_boxes) fn ao_regions_boxes(s: [ao_regions.AoState], tops: [ao_regions.AoTop], copies: [ao_regions.AoCopy], ids: [u64], out: [u32]) -> bool = ao_regions.boxes(s[0], tops, copies, ids, out)
+
+// Steps of a picture with shadows in corners: ao_passes.fdg
+
+@export(nemi_fdg_ao_places) fn ao_places(door: ptr, kernel, depth, surface: int, out: ao_build.AoBuffer, p: [f32], w: [u32], work: long) -> bool = ao_passes.places(gpu.Gpu { door }, kernel, depth, surface, out, p, w, work)
+
+@export(nemi_fdg_ao_rays) fn ao_rays(door: ptr, kernel: int, from, to, ranges: ao_build.AoBuffer, count, each, frame, work: long) -> bool = ao_passes.rays(gpu.Gpu { door }, kernel, from, to, ranges, count, each, frame, work)
+
+@export(nemi_fdg_ao_sums) fn ao_sums(door: ptr, kernel: int, found, given, ranges, out: ao_build.AoBuffer, counts: [u32], work: long) -> bool = ao_passes.sums(gpu.Gpu { door }, kernel, found, given, ranges, out, counts, work)
+
+@export(nemi_fdg_ao_trace) fn ao_trace(door: ptr, kernel: int, s: ao_passes.AoTraceScene, given, out: ao_build.AoBuffer, count: long, error, tolerance: f32, work: long, first, known, choices: ao_build.AoBuffer) -> bool = ao_passes.trace(gpu.Gpu { door }, kernel, s, given, out, count, error, tolerance, work, first, known, choices)
+
+@export(nemi_fdg_ao_mix) fn ao_mix(door: ptr, kernel: int, raw, places, last, out, moved: ao_build.AoBuffer, p: [f32], w: [u32], work: long) -> bool = ao_passes.mix(gpu.Gpu { door }, kernel, raw, places, last, out, moved, p, w, work)
+
+@export(nemi_fdg_ao_posed) fn ao_posed(door: ptr, kernel: int, nodes: ao_build.AoBuffer, node_count: long, leaves: [u32], count: int, at: vec3, halo: f32, good: bool, to: ao_build.AoBuffer, places: long) -> bool = ao_passes.posed(gpu.Gpu { door }, kernel, nodes, node_count, leaves, count, at, halo, good, to, places)
+
+@export(nemi_fdg_ao_put) fn ao_put(door: ptr, kernel: int, pictures, slots: [int], found: ao_build.AoBuffer, p: [f32], w: [u32], good, gles: bool) -> bool = ao_passes.put(gpu.Gpu { door }, kernel, pictures, slots, found, p, w, good, gles)
+
+// Room for the rays: ao_frames.fdg
+
+fn _ao_looks(door: ptr, kernel: fn(int) -> int, s: [ao_frames.AoLookState], kernels: [u32], rooms: [ao_frames.AoLook]) -> ao_frames.Looks = ao_frames.Looks { g: gpu.Gpu { door }, kernel, s, kernels, rooms }
+
+@export(nemi_fdg_ao_look_open) fn ao_look_open(door: ptr, kernel: fn(int) -> int, s: [ao_frames.AoLookState], kernels: [u32], rooms: [ao_frames.AoLook], a: ao_frames.AoLookAsk, p: [f32], w: [u32]) { ao_frames.open(_ao_looks(door, kernel, s, kernels, rooms), a, p, w) }
+
+@export(nemi_fdg_ao_look_trace) fn ao_look_trace(door: ptr, kernel: fn(int) -> int, s: [ao_frames.AoLookState], kernels: [u32], rooms: [ao_frames.AoLook], a: ao_frames.AoLookAsk, scene: ao_passes.AoTraceScene) -> bool = ao_frames.trace(_ao_looks(door, kernel, s, kernels, rooms), a, scene)
+
+@export(nemi_fdg_ao_look_sum) fn ao_look_sum(door: ptr, kernel: fn(int) -> int, s: [ao_frames.AoLookState], kernels: [u32], rooms: [ao_frames.AoLook], a: ao_frames.AoLookAsk) -> bool = ao_frames.sum(_ao_looks(door, kernel, s, kernels, rooms), a)
+
+@export(nemi_fdg_ao_look_close) fn ao_look_close(door: ptr, kernel: fn(int) -> int, s: [ao_frames.AoLookState], kernels: [u32], rooms: [ao_frames.AoLook], fence: long) -> bool = ao_frames.close(_ao_looks(door, kernel, s, kernels, rooms), fence)
+
+@export(nemi_fdg_ao_look_drop) fn ao_look_drop(door: ptr, kernel: fn(int) -> int, s: [ao_frames.AoLookState], kernels: [u32], rooms: [ao_frames.AoLook]) { ao_frames.drop(_ao_looks(door, kernel, s, kernels, rooms)) }
+
+@export(nemi_fdg_ao_moved) fn ao_moved(door: ptr, kernel: fn(int) -> int, kernels: [u32], m: [ao_frames.AoMoved], a: ao_frames.AoMovedAsk, rows: [u32]) -> int = ao_frames.moved(gpu.Gpu { door }, kernel, kernels, m, a, rows)
+
+@export(nemi_fdg_ao_moved_drop) fn ao_moved_drop(door: ptr, kernels: [u32], m: [ao_frames.AoMoved]) { ao_frames.drop_moved(gpu.Gpu { door }, kernels, m) }
+
+// The pictures before: ao_steady.fdg
+
+fn _ao_past(door: ptr, kernel: fn(int) -> int, s: [ao_steady.AoSteadyState], kernels: [u32], e: [ao_steady.AoPast], b: [ao_steady.AoPastBuffer], keys: [u32], views: [f32]) -> ao_steady.Steady = ao_steady.Steady { g: gpu.Gpu { door }, kernel, s, kernels, e, b, keys, views }
+
+@export(nemi_fdg_ao_steady_open) fn ao_steady_open(door: ptr, kernel: fn(int) -> int, s: [ao_steady.AoSteadyState], kernels: [u32], e: [ao_steady.AoPast], b: [ao_steady.AoPastBuffer], keys: [u32], views: [f32], a: ao_steady.AoSteadyAsk, key: [u32], p: [f32], w: [u32], leaves: [u32]) { ao_steady.open(_ao_past(door, kernel, s, kernels, e, b, keys, views), a, key, p, w, leaves) }
+
+@export(nemi_fdg_ao_steady_close) fn ao_steady_close(door: ptr, kernel: fn(int) -> int, s: [ao_steady.AoSteadyState], kernels: [u32], e: [ao_steady.AoPast], b: [ao_steady.AoPastBuffer], keys: [u32], views: [f32], a: ao_steady.AoSteadyAsk, key: [u32], view: [f32], fence: long, taken: bool) { ao_steady.close(_ao_past(door, kernel, s, kernels, e, b, keys, views), a, key, view, fence, taken) }
+
+@export(nemi_fdg_ao_steady_can_go) fn ao_steady_can_go(door: ptr, kernel: fn(int) -> int, s: [ao_steady.AoSteadyState], kernels: [u32], e: [ao_steady.AoPast], b: [ao_steady.AoPastBuffer], keys: [u32], views: [f32], done: long) -> bool = ao_steady.can_go(_ao_past(door, kernel, s, kernels, e, b, keys, views), done)
+
+@export(nemi_fdg_ao_steady_drop) fn ao_steady_drop(door: ptr, kernel: fn(int) -> int, s: [ao_steady.AoSteadyState], kernels: [u32], e: [ao_steady.AoPast], b: [ao_steady.AoPastBuffer], keys: [u32], views: [f32]) { ao_steady.drop(_ao_past(door, kernel, s, kernels, e, b, keys, views)) }
+
+// Trees of the processor on the card: ao_ring.fdg
+
+@export(nemi_fdg_tree_upload) fn tree_upload(door: ptr, u: [ao_ring.TreeUpload], other: bool, old_nodes, old_triangles, nodes, triangles: [u32], most, done: long) -> bool = ao_ring.upload(gpu.Gpu { door }, u, other, old_nodes, old_triangles, nodes, triangles, most, done)
+
+@export(nemi_fdg_tree_lend) fn tree_lend(door: ptr, u: [ao_ring.TreeUpload], wanted: long) -> bool = ao_ring.lend(gpu.Gpu { door }, u, wanted)
+
+@export(nemi_fdg_tree_submitted) fn tree_submitted(u: [ao_ring.TreeUpload], fence: long) { ao_ring.submitted_at(u, 0, fence) }
+
+@export(nemi_fdg_tree_can_go) fn tree_can_go(door: ptr, u: ao_ring.TreeUpload, done: long) -> bool = ao_ring.can_go(gpu.Gpu { door }, u, done)
+
+@export(nemi_fdg_tree_drop) fn tree_drop(door: ptr, u: [ao_ring.TreeUpload]) { ao_ring.drop(gpu.Gpu { door }, u) }
+
+fn _ao_ring(door: ptr, s: [ao_ring.AoRingState], slots: [ao_ring.AoRingSlot], uploads: [ao_ring.TreeUpload]) -> ao_ring.Ring = ao_ring.Ring { g: gpu.Gpu { door }, s, slots, uploads }
+
+@export(nemi_fdg_ao_ring_choose) fn ao_ring_choose(door: ptr, s: [ao_ring.AoRingState], slots: [ao_ring.AoRingSlot], uploads: [ao_ring.TreeUpload], a: ao_ring.AoRingAsk) -> int = ao_ring.ring_choose(_ao_ring(door, s, slots, uploads), a)
+
+@export(nemi_fdg_ao_ring_filled) fn ao_ring_filled(door: ptr, s: [ao_ring.AoRingState], slots: [ao_ring.AoRingSlot], uploads: [ao_ring.TreeUpload], i: int, a: ao_ring.AoRingAsk, ok, failed: bool) -> bool = ao_ring.ring_filled(_ao_ring(door, s, slots, uploads), i, a, ok, failed)
+
+@export(nemi_fdg_ao_ring_use) fn ao_ring_use(door: ptr, s: [ao_ring.AoRingState], slots: [ao_ring.AoRingSlot], uploads: [ao_ring.TreeUpload], i: int, most: long) -> bool = ao_ring.ring_use(_ao_ring(door, s, slots, uploads), i, most)
+
+@export(nemi_fdg_ao_ring_trim) fn ao_ring_trim(door: ptr, s: [ao_ring.AoRingState], slots: [ao_ring.AoRingSlot], uploads: [ao_ring.TreeUpload], most, done: long) { ao_ring.ring_trim(_ao_ring(door, s, slots, uploads), most, done) }
+
+@export(nemi_fdg_ao_ring_drop) fn ao_ring_drop(door: ptr, s: [ao_ring.AoRingState], slots: [ao_ring.AoRingSlot], uploads: [ao_ring.TreeUpload]) { ao_ring.ring_drop(_ao_ring(door, s, slots, uploads)) }

@@ -1,0 +1,554 @@
+// A whole fight without pictures (nemilib/mechanics/EncounterScenario.h): one hero with a script against one boss, as an owner of the
+// rules would run them. The boss chooses attacks and helpers (boss_brain.fdg), the areas strike on their ticks (telegraph.fdg), statuses
+// slow, stun and burn the hero (status_rules.fdg), the helpers hunt (mobs.fdg). The hero keeps its distance, leaves the areas that it has
+// seen for some ticks and shoots.
+//
+// The same rules, settings and seed give the same report and the same check, so every operation keeps its order.
+use boss_brain
+use chances
+use keyed
+use mobs
+use random
+use real
+use status_rules
+use telegraph
+
+// Settings, whole numbers and then numbers of the simulation.
+const C_TICKS = 0 // at most
+const C_REACTION = 1 // ticks until the hero leaves an area
+const C_EVERY = 2 // ticks between two shots
+const C_HERO = 3 // health
+const C_HARM = 4 // of a shot
+const C_BOSS = 5 // health
+const C_HELPER = 6 // health
+const C_BITE = 7 // the attack of a helper, 0 for none
+const C_LOG = 8
+const N_HERO_SPEED = 0 // per tick
+const N_HERO_RADIUS = 1
+const N_HERO_RANGE = 2
+const N_HERO_IDEAL = 3
+const N_BOSS_SPEED = 4
+const N_BOSS_REACH = 5
+const N_HELPER_SPEED = 6
+const N_HELPER_RADIUS = 7
+
+// What came of it.
+const R_WON = 0
+const R_LOST = 1
+const R_LATE = 2
+const R_RAGE = 3
+const R_TICKS = 4
+const R_PHASES = 5
+const R_ATTACKS = 6
+const R_STRIKES = 7
+const R_HITS = 8
+const R_DODGED = 9
+const R_HELPERS = 10
+const R_KILLED = 11
+const R_STATUSES = 12
+const R_BURNS = 13
+const R_HERO = 14
+const R_BOSS = 15
+const R_CHECK = 16
+
+const HERO = 1
+const BOSS = 2
+
+// All attacks of the game, in rising order of their keys. `heads`: key, kind of the area, first and number of its statuses; then
+// NUMBERS and WORDS of each for telegraph.fdg.
+const HEAD = 4
+const NUMBERS = 10
+const WORDS = 15
+
+struct Attacks[T] {
+	keys: [long]
+	all: [telegraph.Attack[T]]
+}
+
+fn attacks_of[T: real.Real](heads: [long], numbers: [T], words, statuses: [long]) -> Attacks[T] {
+	let keys: [long] = []
+	let all: [telegraph.Attack[T]] = []
+	for i in 0..len(heads)/HEAD {
+		let from = int(heads[HEAD*i+2])
+		push(keys, heads[HEAD*i])
+		push(all, telegraph.Attack {
+			kind: int(heads[HEAD*i+1]), numbers: numbers[NUMBERS*i..NUMBERS*(i+1)], words: words[WORDS*i..WORDS*(i+1)],
+			statuses: statuses[from..from+int(heads[HEAD*i+3])]
+		})
+	}
+	return Attacks { keys, all }
+}
+
+fn _sound[T: real.Real](a: Attacks[T]) -> bool {
+	if len(a.all)==0||len(a.all)>4096 { return false }
+	for i in 0..len(a.all) { if a.all[i].words[telegraph.ID]!=a.keys[i]||!telegraph.sound_attack(a.all[i]) { return false } }
+	return true
+}
+
+fn _place(keys: [long], key: long) -> int {
+	for i in 0..len(keys) { if keys[i]==key { return i } }
+	return -1
+}
+
+struct _Helper[T] {
+	id: long
+	health: long
+	wave: int
+	at: [T]
+	mind: [long] // of mobs.fdg, like `goal`
+	goal: [T]
+	alive: bool
+}
+
+struct _Cast[T] {
+	id: long
+	attack: int // its place among all
+	run: telegraph.Run[T]
+	harm: long // thousandths
+	hit: [long]
+	boss, threatened, landed: bool
+}
+
+// The statuses on the hero.
+struct _Hero {
+	words: [long]
+	ticks: [u32]
+	serial, last: long
+	begun: bool
+}
+
+fn _begin[T: real.Real](d: telegraph.Attack[T], place, id, tick, source: long, x, z: T, hero: [T], boss, threatened: bool, harm: long) -> _Cast[T]? {
+	let dx = hero[0]-x
+	let dz = hero[1]-z
+	let zero = real.whole(x, 0)
+	let who = [x, z, dx==zero&&dz==zero ? zero : real.bearing(dx, dz)]
+	let area = [zero, zero, zero, x, z]
+	if !telegraph.begin(d, tick, who, hero, area) { return none }
+	let state: [long] = [tick, tick, 0, 1, 0, 0, 0]
+	return _Cast { id, attack: int(place), run: telegraph.Run { place: area, state, source, team: 2 }, harm, hit: [], boss, threatened, landed: false }
+}
+
+// Whether who strikes has to stand still: a line that grows moves with them.
+fn _stands[T: real.Real](d: telegraph.Attack[T], c: _Cast[T], tick: long) -> bool {
+	let w = d.words
+	let age = tick-c.run.state[telegraph.STARTED]
+	if c.run.state[telegraph.LIVES]==0||age<0 { return false }
+	let strikes = w[telegraph.WINDUP]+w[telegraph.ACTIVE]
+	return age<strikes+w[telegraph.RECOVERY]&&!(w[telegraph.SWEEPS]!=0&&age>=w[telegraph.WINDUP]&&age<strikes)
+}
+
+fn _burdens(defs: [long], h: _Hero, tick, id: long) -> bool {
+	let at = status_rules.found(defs, id)
+	if at<0 { return false }
+	let held = len(h.words)/status_rules.WORDS
+	for _ in 0..status_rules.WORDS { push(h.words, 0) }
+	for _ in 0..status_rules.TICKS { push(h.ticks, 0) }
+	let told = int(status_rules.apply(defs[at..at+status_rules.DEF], h.words, h.ticks, held, false, BOSS, h.serial, h.begun ? h.last : 0, tick)%8)
+	if told==status_rules.APPLIED { h.serial += 1 } else { _keep(h, held) }
+	return told==status_rules.APPLIED||told==status_rules.REFRESHED
+}
+
+fn _keep(h: _Hero, many: int) {
+	while len(h.words)>many*status_rules.WORDS { pop(h.words) }
+	while len(h.ticks)>many*status_rules.TICKS { pop(h.ticks) }
+}
+
+// ---- The check: FNV-1a of 64 bits over the bytes of all that decides, the lowest byte first. Records are those of
+// engine/mechanics/EncounterPersistence.h: their size, their kind, their fields.
+struct _Check { h: u64 }
+
+fn _add(c: _Check, v: long, bytes: int) {
+	var rest = u64(v)
+	var h = c.h
+	for _ in 0..bytes {
+		h = (h^(rest&255))*1099511628211
+		rest = rest>>8
+	}
+	c.h = h
+}
+
+fn _add_all[T: real.Real](c: _Check, numbers: [T]) { for v in numbers { _add(c, real.bits(v), 8) } }
+
+fn _add_table(c: _Check, t: keyed.Table) {
+	_add(c, len(t.a), 4)
+	for i in 0..len(t.a) {
+		_add(c, t.a[i], 8)
+		_add(c, t.v[i], 4)
+	}
+}
+
+fn _add_brain(c: _Check, id: long, s: [long], ready, uses: keyed.Table, waves: int) {
+	_add(c, 66+12*(len(ready.a)+len(uses.a))+4*waves, 4)
+	_add(c, 114, 2)
+	_add(c, id, 8)
+	for k in 0..boss_brain.S_CURSOR+1 { _add(c, s[k], 4) }
+	_add_table(c, ready)
+	_add_table(c, uses)
+	_add(c, waves, 4)
+	for i in 0..waves { _add(c, s[boss_brain.S_NEXT+i], 4) }
+	_add(c, s[boss_brain.S_ATTACK], 8)
+	_add(c, s[boss_brain.S_KEY], 8)
+	for k in boss_brain.S_BUSY..boss_brain.S_BEGUN+1 { _add(c, s[k], 1) }
+}
+
+fn _add_hero(c: _Check, h: _Hero) {
+	let held = len(h.words)/status_rules.WORDS
+	_add(c, 27+36*held, 4)
+	_add(c, 113, 2)
+	_add(c, held, 4)
+	for i in 0..held {
+		for k in 0..3 { _add(c, h.words[status_rules.WORDS*i+k], 8) }
+		for k in 0..3 { _add(c, long(h.ticks[status_rules.TICKS*i+status_rules.T_FROM+k]), 4) }
+	}
+	_add(c, 0, 4) // immune to nothing
+	_add(c, 0, 4)
+	_add(c, h.serial, 8)
+	_add(c, h.last, 4)
+	_add(c, h.begun ? 1 : 0, 1)
+}
+
+fn _add_cast[T: real.Real](c: _Check, key: long, x: _Cast[T]) {
+	let s = x.run.state
+	_add(c, 102+8*len(x.hit), 4)
+	_add(c, 112, 2)
+	for v in [x.id, key, x.run.source, x.run.team, HERO] { _add(c, v, 8) }
+	for k in 0..3 { _add(c, s[k], 4) }
+	_add_all(c, x.run.place)
+	for k in telegraph.LIVES..telegraph.STRUCK+1 { _add(c, s[k], 1) }
+	_add(c, len(x.hit), 4)
+	for id in x.hit { _add(c, id, 8) }
+}
+
+fn _add_helper[T: real.Real](c: _Check, a: _Helper[T]) {
+	_add(c, a.id, 8)
+	_add(c, a.health, 8)
+	_add_all(c, a.at)
+	_add(c, 52, 4)
+	_add(c, 116, 2)
+	_add(c, a.mind[mobs.S_MODE], 1)
+	_add(c, a.mind[mobs.S_TARGET], 8)
+	_add_all(c, a.goal)
+	_add(c, a.mind[mobs.S_UNTIL], 4)
+	_add(c, a.mind[mobs.S_LAST], 4)
+	_add(c, a.mind[mobs.S_BEGUN], 1)
+}
+
+// ---- The fight. `b`: the boss, its waves without who lives and its attacks without their rests; `there`: whether there is such a boss.
+// `ways` and `numbers`: the rules of the helpers. Fills `out` and gives what happened, a line each.
+fn run[T: real.Real](b: boss_brain.Boss[T], there: bool, attacks: Attacks[T], statuses, ways: [long], numbers: [T], c: [long], n: [T], seed: long, out: [long]) -> [str] {
+	let log: [str] = []
+	let bite = _place(attacks.keys, c[C_BITE])
+	if !there||c[C_HERO]<=0||c[C_BOSS]<=0||c[C_BITE]!=0&&bite<0 { return ["invalid scenario"] }
+	let zero = real.whole(n[0], 0)
+	let one = real.whole(zero, 1)
+	let g = random.pcg(unchecked(u64(seed)), 0x5bd1e995)
+	let chance: [long] = [unchecked(long(g.state)), unchecked(long(g.step))]
+	let hero = [zero, zero]
+	let boss = [zero, real.whole(zero, 14)]
+	var health = c[C_HERO]
+	var left = c[C_BOSS]
+	let on_hero = _Hero { words: [], ticks: [], serial: 1, last: 0, begun: false }
+	let mind: [long] = array(boss_brain.S_NEXT+8, 0)
+	let ready = keyed.empty()
+	let uses = keyed.empty()
+	let helpers: [_Helper[T]] = []
+	var casts: [_Cast[T]] = []
+	var next_id: long = 100
+	var next_cast: long = 1
+	var rest: long = 0
+	var tick: long = 0
+	var check: long = 0
+	let loud = c[C_LOG]!=0
+	let sound = _sound(attacks)
+	let found: [long] = array(4, 0)
+	let view: [long] = array(4, 0)
+	let point = [zero, zero]
+	let ways_out = [zero, zero, zero, zero]
+	while tick<c[C_TICKS] {
+		let hurts = status_rules.step(statuses, on_hero.words, on_hero.ticks, tick)
+		if len(hurts)==0||len(statuses)/status_rules.DEF>4096 { break }
+		on_hero.begun = true
+		on_hero.last = tick
+		_keep(on_hero, int(hurts[0]))
+		for i in 0..int(hurts[3]) {
+			health -= statuses[int(hurts[4+3*i])+status_rules.D_HARM]
+			out[R_BURNS] += 1
+		}
+		let stunned = (hurts[2]&1)!=0
+		// The boss.
+		if !sound { break }
+		var busy = false
+		for x in casts { if x.boss&&x.run.state[telegraph.LIVES]!=0 { busy = true } }
+		_count_alive(b, helpers, int(mind[boss_brain.S_PHASE]))
+		let running = mind[boss_brain.S_BUSY]!=0&&!busy ? _place(attacks.keys, mind[boss_brain.S_ATTACK]) : -1
+		let bx = hero[0]-boss[0]
+		let bz = hero[1]-boss[1]
+		let cools = running<0 ? 0 : attacks.all[running].words[telegraph.COOLDOWN]
+		let told = boss_brain.step(b, mind, tick, max(left, 0), c[C_BOSS], real.root(bx*bx+bz*bz), true, busy, cools, chance)
+		if len(told)==0 { break }
+		if told[5]!=0 { keyed.put(ready, told[5], 0, told[6]) }
+		if told[0]!=0 { keyed.put(uses, mind[boss_brain.S_KEY], 0, keyed.value_or(uses, mind[boss_brain.S_KEY], 0, 0)+1) }
+		if told[5]!=0||told[0]!=0 { _tell_uses(b.attacks, ready, uses) }
+		let phase = boss_brain.PHASE*int(mind[boss_brain.S_PHASE])
+		var e = 7
+		while e<len(told) {
+			let value = told[e+1]
+			let kind = int(told[e])
+			if kind==boss_brain.PHASE_ENTERED {
+				out[R_PHASES] += 1
+				if loud { push(log, $"t={tick} phase {value}") }
+			} else if kind==boss_brain.ENRAGED {
+				out[R_RAGE] = 1
+				if loud { push(log, $"t={tick} enraged") }
+			} else if kind==boss_brain.LOST {
+				out[R_WON] = 1
+				if loud { push(log, $"t={tick} boss defeated") }
+			} else if kind==boss_brain.HELPERS {
+				let ring = 2*(int(b.phases[phase+boss_brain.P_FIRST_WAVE])+int(value))
+				for _ in 0..int(told[e+3]) {
+					let turn = chances.unit(chance, zero)
+					let far = b.rings[ring]+(b.rings[ring+1]-b.rings[ring])*chances.unit(chance, zero)
+					push(helpers, _Helper {
+						id: next_id, health: c[C_HELPER], wave: int(value), at: [boss[0]+real.sine(turn)*far, boss[1]+real.cosine(turn)*far],
+						mind: array(5, long(0)), goal: [zero, zero, zero, zero], alive: true
+					})
+					next_id += 1
+					out[R_HELPERS] += 1
+				}
+				if loud { push(log, $"t={tick} adds +{told[e+3]}") }
+			} else if kind==boss_brain.ATTACKS {
+				let place = _place(attacks.keys, value)
+				let d = attacks.all[place]
+				next_cast += 1
+				if let x = _begin(d, place, next_cast-1, tick, BOSS, boss[0], boss[1], hero, true, false, told[1]) {
+					x.threatened = telegraph.touches(d.kind, d.numbers, x.run.place, hero[0], hero[1], n[N_HERO_RADIUS], one)
+					push(casts, x)
+					out[R_ATTACKS] += 1
+					if loud { push(log, $"t={tick} attack {value}") }
+				}
+			}
+			e += 4
+		}
+		if out[R_WON]!=0 { break }
+		// The helpers hunt the hero and bite when they are close.
+		let near_ids: [long] = []
+		let near: [T] = []
+		for a in helpers {
+			if !a.alive { continue }
+			for v in [a.id, 0, 0, 0] { push(near_ids, v) }
+			for v in [zero, a.at[0], a.at[1], n[N_HELPER_RADIUS]] { push(near, v) }
+		}
+		let ids: [long] = [HERO, 0, 0, 0]
+		let places = [zero, hero[0], hero[1], zero]
+		let marks: [u8] = array(mobs.BYTES, 0)
+		marks[mobs.B_ENEMY] = 1
+		marks[mobs.B_TARGET] = 1
+		for a in helpers {
+			if !a.alive { continue }
+			var locked = false
+			for x in casts { if !x.boss&&x.run.source==a.id&&_stands(attacks.all[x.attack], x, tick) { locked = true } }
+			let own: [long] = [a.id, a.health*1000/max(c[C_HELPER], 1), 0, 0, locked ? 1 : 0]
+			let at = [a.at[0], a.at[1], a.at[0], a.at[1], boss[0], boss[1], n[N_HELPER_RADIUS]]
+			let goes = mobs.step(ways, numbers, a.mind, a.goal, tick, own, at, ids, places, marks, near_ids, near, chance, point, () => true, ways_out)
+			if goes==0 { continue }
+			if !locked {
+				a.at[0] = a.at[0]+ways_out[0]*n[N_HELPER_SPEED]
+				a.at[1] = a.at[1]+ways_out[1]*n[N_HELPER_SPEED]
+			}
+			var casting = false
+			for x in casts { if !x.boss&&x.run.source==a.id&&x.run.state[telegraph.LIVES]!=0 { casting = true } }
+			if bite>=0&&c[C_BITE]!=0&&a.mind[mobs.S_MODE]==mobs.HUNT&&(goes&2)==0&&!casting {
+				next_cast += 1
+				if let x = _begin(attacks.all[bite], bite, next_cast-1, tick, a.id, a.at[0], a.at[1], hero, false, true, 1000) { push(casts, x) }
+			}
+		}
+		// The areas strike the hero.
+		let target_ids: [long] = [HERO, 1, 0, 0, 0, 0]
+		let target = [zero, zero, hero[0], hero[1], n[N_HERO_RADIUS], zero]
+		let target_marks: [u8] = array(48, 0)
+		target_marks[40] = 1
+		let targets = telegraph.Targets { ids: target_ids, numbers: target, marks: target_marks, many: 1 }
+		for x in casts {
+			if x.run.state[telegraph.LIVES]==0 { continue }
+			let d = attacks.all[x.attack]
+			var from = boss
+			var alive = left>0
+			if !x.boss {
+				alive = false
+				for a in helpers {
+					if a.id==x.run.source&&a.alive {
+						from = a.at
+						alive = true
+					}
+				}
+			}
+			// the attack keeps its state if something is not sound
+			let now = telegraph.Run { place: copy(x.run.place), state: copy(x.run.state), source: x.run.source, team: x.run.team }
+			let what = telegraph.step(d, now, tick, [from[0], from[1], now.place[2], hero[0], hero[1]], alive, true, targets, x.hit, found, view)
+			if what==telegraph.UNSOUND { continue }
+			x.run = now
+			if view[0]>0 {
+				if found[3]!=0 { push(x.hit, HERO) }
+				health -= found[1]*x.harm/1000
+				out[R_HITS] += 1
+				for id in d.statuses { if _burdens(statuses, on_hero, tick, id) { out[R_STATUSES] += 1 } }
+				x.landed = true
+			}
+			if (what&telegraph.STRUCK_NOW)!=0 { out[R_STRIKES] += 1 }
+			if (what&telegraph.ENDED)!=0&&x.boss&&x.threatened&&!x.landed { out[R_DODGED] += 1 }
+			let s = now.state
+			if x.boss&&d.words[telegraph.SWEEPS]!=0&&s[telegraph.RELEASED]!=0&&s[telegraph.LIVES]!=0 {
+				let age = tick-s[telegraph.STARTED]-d.words[telegraph.WINDUP]
+				let acts = d.words[telegraph.ACTIVE]
+				let gone = age<0 ? zero : real.part(real.times(d.numbers[telegraph.LENGTH], min(age+1, acts)), acts)
+				boss[0] = now.place[3]+real.sine(now.place[2])*gone
+				boss[1] = now.place[4]+real.cosine(now.place[2])*gone
+			}
+		}
+		casts = filter(casts, x => x.run.state[telegraph.LIVES]!=0)
+		if health<=0 {
+			out[R_LOST] = 1
+			if loud { push(log, $"t={tick} hero defeated") }
+			break
+		}
+		// The hero leaves the areas that it sees, or keeps its distance.
+		let speed = n[N_HERO_SPEED]*real.ratio(zero, hurts[1], 1000)
+		let move = [zero, zero]
+		if !_dodge(attacks, casts, tick, c[C_REACTION], hero, n[N_HERO_RADIUS], move) {
+			let dx = boss[0]-hero[0]
+			let dz = boss[1]-hero[1]
+			let far = real.root(dx*dx+dz*dz)
+			if real.steps(far)!=0&&n[N_HERO_IDEAL]+one<far {
+				move[0] = dx/far
+				move[1] = dz/far
+			} else if real.steps(far)!=0&&far<n[N_HERO_IDEAL]-one {
+				let back = real.whole(zero, -1)
+				move[0] = dx/far*back
+				move[1] = dz/far*back
+			}
+		}
+		let size = real.root(move[0]*move[0]+move[1]*move[1])
+		if zero<size&&!stunned {
+			hero[0] = hero[0]+move[0]/size*speed
+			hero[1] = hero[1]+move[1]/size*speed
+		}
+		// It shoots the nearest helper close by, else the boss.
+		if rest>0 { rest -= 1 }
+		if !stunned&&rest==0 {
+			var pick = -1
+			var least = real.whole(zero, 16)
+			for i in 0..len(helpers) {
+				if !helpers[i].alive { continue }
+				let dx = helpers[i].at[0]-hero[0]
+				let dz = helpers[i].at[1]-hero[1]
+				let square = dx*dx+dz*dz
+				if pick<0 ? !(least<square) : square<least {
+					pick = i
+					least = square
+				}
+			}
+			let dx = boss[0]-hero[0]
+			let dz = boss[1]-hero[1]
+			if pick>=0 {
+				let a = helpers[pick]
+				a.health -= c[C_HARM]
+				rest = c[C_EVERY]
+				if a.health<=0 {
+					a.alive = false
+					out[R_KILLED] += 1
+				}
+			} else if !(n[N_HERO_RANGE]<real.root(dx*dx+dz*dz)) {
+				left -= c[C_HARM]
+				rest = c[C_EVERY]
+			}
+		}
+		// The boss walks to the hero, unless an attack holds it.
+		var held = false
+		for x in casts { if x.boss&&_stands(attacks.all[x.attack], x, tick) { held = true } }
+		if !held {
+			let dx = hero[0]-boss[0]
+			let dz = hero[1]-boss[1]
+			let far = real.root(dx*dx+dz*dz)
+			if n[N_BOSS_REACH]<far {
+				let pace = n[N_BOSS_SPEED]*real.ratio(zero, told[2], 1000)
+				boss[0] = boss[0]+dx/far*pace
+				boss[1] = boss[1]+dz/far*pace
+			}
+		}
+		let h = _Check { h: 14695981039346656037 }
+		_add(h, check, 8)
+		_add(h, tick, 4)
+		_add_all(h, hero)
+		_add_all(h, boss)
+		_add(h, health, 8)
+		_add(h, left, 8)
+		_add_brain(h, b.id, mind, ready, uses, int(b.phases[phase+boss_brain.P_WAVES]))
+		_add_hero(h, on_hero)
+		for x in casts { _add_cast(h, attacks.keys[x.attack], x) }
+		for a in helpers { _add_helper(h, a) }
+		_add(h, chance[0], 8)
+		check = unchecked(long(h.h))
+		tick += 1
+	}
+	out[R_TICKS] = tick
+	out[R_LATE] = out[R_WON]==0&&out[R_LOST]==0 ? 1 : 0
+	out[R_HERO] = health
+	out[R_BOSS] = left
+	out[R_CHECK] = check
+	return log
+}
+
+// How many helpers of each wave live, for the waves of every phase that have the same number as one of this phase.
+fn _count_alive[T: real.Real](b: boss_brain.Boss[T], helpers: [_Helper[T]], phase: int) {
+	let alive: [long] = array(int(b.phases[boss_brain.PHASE*phase+boss_brain.P_WAVES]), 0)
+	for a in helpers { if a.alive&&a.wave<len(alive) { alive[a.wave] += 1 } }
+	for p in 0..len(b.phases)/boss_brain.PHASE {
+		let at = boss_brain.PHASE*p
+		for i in 0..int(b.phases[at+boss_brain.P_WAVES]) {
+			b.waves[boss_brain.WAVE*(int(b.phases[at+boss_brain.P_FIRST_WAVE])+i)+boss_brain.H_ALIVE] = i<len(alive) ? alive[i] : 0
+		}
+	}
+}
+
+fn _tell_uses(attacks: [long], ready, uses: keyed.Table) {
+	for i in 0..len(attacks)/boss_brain.ATTACK {
+		let a = boss_brain.ATTACK*i
+		attacks[a+boss_brain.A_READY] = keyed.value_or(ready, attacks[a], 0, 0)
+		attacks[a+boss_brain.A_USED] = keyed.value_or(uses, attacks[a], 0, 0)
+	}
+}
+
+// The way out of all areas in their warning that the hero has seen long enough; false if it stands in none.
+fn _dodge[T: real.Real](attacks: Attacks[T], casts: [_Cast[T]], tick, reaction: long, hero: [T], radius: T, move: [T]) -> bool {
+	let zero = real.whole(radius, 0)
+	let one = real.whole(radius, 1)
+	let back = real.whole(radius, -1)
+	var dodges = false
+	for x in casts {
+		let d = attacks.all[x.attack]
+		let age = tick-x.run.state[telegraph.STARTED]
+		let place = x.run.place
+		if age>=d.words[telegraph.WINDUP]||age<reaction||!telegraph.touches(d.kind, d.numbers, place, hero[0], hero[1], radius, one) { continue }
+		dodges = true
+		let dx = hero[0]-place[0]
+		let dz = hero[1]-place[1]
+		let far = real.root(dx*dx+dz*dz)
+		let right = real.cosine(place[2])
+		let ahead = real.minus(real.sine(place[2]))
+		if d.kind==telegraph.LINE {
+			let side = dx*right+dz*ahead<zero ? back : one
+			move[0] = move[0]+right*side
+			move[1] = move[1]+ahead*side
+		} else if real.steps(far)==0 {
+			move[0] = move[0]+(d.kind==telegraph.RING ? one : right)
+			move[1] = move[1]+(d.kind==telegraph.RING ? zero : ahead)
+		} else if d.kind==telegraph.RING&&far<real.part(d.numbers[telegraph.RADIUS]+d.numbers[telegraph.INNER], 2) {
+			move[0] = move[0]+dx/far*back
+			move[1] = move[1]+dz/far*back
+		} else {
+			move[0] = move[0]+dx/far
+			move[1] = move[1]+dz/far
+		}
+	}
+	return dodges
+}

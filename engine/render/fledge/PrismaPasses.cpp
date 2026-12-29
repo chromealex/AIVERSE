@@ -1,6 +1,7 @@
 #include "engine/render/PrismaPasses.h"
 #include "PrismaGiven.h"
 #include "engine/compute/fledge/DeviceDoor.h"
+#include <bit>
 
 namespace nemi::render {
 
@@ -28,6 +29,19 @@ struct Seeing : View {
 };
 int32_t id(gfx::TextureHandle t) { return int32_t(t.id); }
 } // namespace
+
+Prisma::EffectExecution prismaTold(const PrismaRan& r, std::span<const gfx::PipelineHandle> pipelines, const PrismaEffect& e, const std::string& traced,
+                                   const std::string& foreign) {
+    static_assert(offsetof(PostRan, alive) == offsetof(PrismaRan, alive) && offsetof(PostRan, has_foreign) == offsetof(PrismaRan, hasForeign) &&
+                  offsetof(PostRan, frozen) == offsetof(PrismaRan, frozen) && sizeof(PostRan) == sizeof(PrismaRan));   // the fields go in the same order
+    bool is[4] = {};
+    const ThreadMemory memory;
+    Prisma::EffectExecution out{};
+    out.reason = text(nemi_fdg_effect_told(std::bit_cast<PostRan>(r), {reinterpret_cast<int32_t*>(const_cast<gfx::PipelineHandle*>(pipelines.data())), int64_t(pipelines.size())},
+                                           int32_t(e.type), Numbers(&e), e.enabled, int32_t(e.minQuality), !e.text.empty(), fledge::detail::given(traced), fledge::detail::given(foreign), {is, 4}));
+    out.type = e.type, out.authored = true, out.requested = is[0], out.pipelinePrepared = is[1], out.encoded = is[2], out.degraded = is[3];
+    return out;
+}
 
 gfx::TextureHandle PrismaDrawing::corners(const PrismaEffect& e, const PrismaPassView& s, gfx::TextureHandle scene, gfx::TextureHandle depth) const {
     Call c(*this);
@@ -76,6 +90,25 @@ PrismaDrawing::Seen PrismaDrawing::look(PrismaEye& eye, const PrismaEffect& e, c
     c.picture();
     eye = {{{uint32_t(s.eye.first)}, {uint32_t(s.eye.second)}}, s.eye.now, s.eye.valid, s.eye.time, s.eye.skipped};
     return {{uint32_t(s.factor)}, s.kept, s.frozen, s.measured, s.histogram, s.lost};
+}
+
+PrismaDrawing::Lens PrismaDrawing::lens(const macro::MacroFocusFrame& frame, const macro::MacroFocusSettings& settings, const PrismaPassView& s, const LensAsk& a,
+                                        PrismaLensEye& eye, macro::MacroBokehGovernor& governor, void* self, bool (*program)(void*, int32_t)) const {
+    Call c(*this);
+    LensFrame f{};
+    if (a.measured) f.number = a.measured->sampleSequence, f.read = a.measured->gpuFenceAtRead, f.ms = a.measured->lastGpuMs, f.timed = true;
+    f.done = device->gpuCompletedFence(), f.time = a.time, f.turn_x = a.turn.x, f.turn_y = a.turn.y, f.picture = id(a.picture), f.black = id(a.black);
+    f.before = a.before, f.governed = a.governed;
+    LensEye was{};
+    was.time = eye.time, was.first = id(eye.history[0]), was.second = id(eye.history[1]), was.now = eye.current, was.near = eye.depthNear, was.far = eye.depthFar;
+    was.spot = eye.spotPixels, was.flat = eye.orthographic, was.valid = eye.valid;
+    const LensDrawn n = nemi_fdg_lens_blur(c.door.door(), c.rows(), c.pipelines(), c.with(), std::bit_cast<LensView>(frame), std::bit_cast<LensSettings>(settings), given(s), f,
+                                           was, std::bit_cast<LensGovernor>(governor), c.out(), {program, self});
+    c.picture();
+    const LensEye& e = n.eye;
+    eye = {{{uint32_t(e.first)}, {uint32_t(e.second)}}, e.now, n.metered, e.flat, e.near, e.far, e.spot, e.time};
+    governor = std::bit_cast<macro::MacroBokehGovernor>(n.governor);
+    return {std::bit_cast<macro::MacroFocusPlan>(n.plan), {uint32_t(n.picture)}, n.ms, n.spot, n.taps, n.ceiling, n.compact, n.adapts, n.timed, n.kept, n.metered, n.followed};
 }
 
 PrismaDrawing::Ended PrismaDrawing::finish(const gfx::PassDesc& out, const Ending& e, gfx::PipelineHandle pipe, std::span<const float> numbers,
