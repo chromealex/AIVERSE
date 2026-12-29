@@ -12,7 +12,7 @@ use ops
 const _FARTHEST = 1000000.0
 const _MOST = 2048
 const _LONGEST_NAME = 64
-let _GROUPS = ["windZones", "storms", "gravityFields"]
+let GROUPS = ["windZones", "storms", "gravityFields"]
 
 value struct _Spot { x, y, z: f64 }
 
@@ -63,7 +63,7 @@ fn _is_within(at: data.Node, key: str, low, high: f64) -> bool {
 }
 
 // Names that nobody knows stay: a game may read them.
-fn _check(v: data.Node) -> ! {
+fn check(v: data.Node) -> ! {
 	if v.kind!=data.OBJECT { fail("PHYSIS block must be a JSON object") }
 	let grid = data.member(v, "grid")
 	let climate = data.member(v, "climate")
@@ -91,13 +91,13 @@ fn _check(v: data.Node) -> ! {
 }
 
 fn _checked(q: data.Node) -> data.Node! {
-	_check(data.member(q, "config"))?
+	check(data.member(q, "config"))?
 	return data.new_object()
 }
 
 // The block as it is may be changed.
 fn _mind(q: data.Node) -> ! {
-	_check(data.member(q, "config"))?
+	check(data.member(q, "config"))?
 	let wrong = data.text_in(q, "wrong", "")
 	if wrong!="" { fail(wrong) }
 }
@@ -109,7 +109,7 @@ fn _changed(config: data.Node) -> data.Node {
 }
 
 fn _changed_and_checked(config: data.Node) -> data.Node! {
-	_check(config)?
+	check(config)?
 	return _changed(config)
 }
 
@@ -120,27 +120,27 @@ fn _zones(config: data.Node, group: str) -> [data.Node] {
 	return list.kind==data.LIST ? list.items : []
 }
 
-value struct _Place { group, at: int } // group -1: there is none
+value struct ZoneAt { group, at: int } // group -1: there is none
 
-fn _find(config: data.Node, id: str) -> _Place {
-	for g in 0..len(_GROUPS) {
-		let zones = _zones(config, _GROUPS[g])
+fn find(config: data.Node, id: str) -> ZoneAt {
+	for g in 0..len(GROUPS) {
+		let zones = _zones(config, GROUPS[g])
 		for i in 0..len(zones) {
-			if _id(zones[i])==id { return _Place { group: g, at: i } }
+			if _id(zones[i])==id { return ZoneAt { group: g, at: i } }
 		}
 	}
-	return _Place { group: -1, at: 0 }
+	return ZoneAt { group: -1, at: 0 }
 }
 
 // {"id"}: "group", "at" and the "zone", nothing if there is none.
 fn _found(q: data.Node) -> data.Node! {
 	let config = data.member(q, "config")
-	let place = _find(config, data.text_in(q, "id", ""))
+	let place = find(config, data.text_in(q, "id", ""))
 	let out = data.new_object()
 	if place.group<0 { return out }
-	data.put(out, "group", data.text_of(_GROUPS[place.group]))
+	data.put(out, "group", data.text_of(GROUPS[place.group]))
 	data.put(out, "at", data.number_of(place.at))
-	data.put(out, "zone", _zones(config, _GROUPS[place.group])[place.at])
+	data.put(out, "zone", _zones(config, GROUPS[place.group])[place.at])
 	return out
 }
 
@@ -175,7 +175,7 @@ fn _add(q: data.Node) -> data.Node! {
 	var id = ""
 	for n in 1.._MOST+2 {
 		let wanted = $"{kind}-{n}"
-		if _find(config, wanted).group<0 {
+		if find(config, wanted).group<0 {
 			id = wanted
 			break
 		}
@@ -195,9 +195,9 @@ fn _add(q: data.Node) -> data.Node! {
 
 fn _remove_one(q: data.Node) -> data.Node! {
 	let config = data.member(q, "config")
-	let place = _find(config, data.text_in(q, "id", ""))
+	let place = find(config, data.text_in(q, "id", ""))
 	if place.group<0 { fail("PHYSIS field ID not found") }
-	remove(data.member(config, _GROUPS[place.group]).items, place.at)
+	remove(data.member(config, GROUPS[place.group]).items, place.at)
 	return _changed_and_checked(config)
 }
 
@@ -206,10 +206,10 @@ fn _replace(q: data.Node) -> data.Node! {
 	let config = data.member(q, "config")
 	let id = data.text_in(q, "id", "")
 	let entry = data.member(q, "entry")
-	let place = _find(config, id)
+	let place = find(config, id)
 	if place.group<0 { fail("PHYSIS field ID not found") }
 	if entry.kind!=data.OBJECT||_id(entry)!=id { fail("PHYSIS field ID must remain stable") }
-	data.member(config, _GROUPS[place.group]).items[place.at] = entry
+	data.member(config, GROUPS[place.group]).items[place.at] = entry
 	return _changed_and_checked(config)
 }
 
@@ -218,10 +218,10 @@ fn _resize(q: data.Node) -> data.Node! {
 	let config = data.member(q, "config")
 	let radius = data.member(q, "radius")
 	if !_is_number(radius) { fail("PHYSIS radius is not finite") }
-	let place = _find(config, data.text_in(q, "id", ""))
+	let place = find(config, data.text_in(q, "id", ""))
 	if place.group<0 { fail("PHYSIS field ID not found") }
-	let zone = data.member(config, _GROUPS[place.group]).items[place.at]
-	let key = _GROUPS[place.group]=="storms" ? "outerRadiusMeters" : "radiusMeters"
+	let zone = data.member(config, GROUPS[place.group]).items[place.at]
+	let key = GROUPS[place.group]=="storms" ? "outerRadiusMeters" : "radiusMeters"
 	let next = _number(f64(radius.text))
 	if abs(_f(data.member(zone, key))-f64(next.text))<0.0005 { return data.new_object() }
 	data.put(zone, key, next)
@@ -245,11 +245,11 @@ fn _zone(q: data.Node) -> data.Node! {
 	}
 	if action=="remove" { return _with_id(_remove_one(q)?, "") }
 	if action!="edit" { fail("Unknown PHYSIS zone action") }
-	let place = _find(data.member(q, "config"), id)
+	let place = find(data.member(q, "config"), id)
 	if place.group<0 { fail("PHYSIS zone no longer exists") }
 	let patch = data.member(q, "patch")
 	if patch.kind!=data.OBJECT||data.has_name(patch, "id") { fail("Supply zone properties with an unchanged ID") }
-	var entry = data.member(data.member(q, "config"), _GROUPS[place.group]).items[place.at]
+	var entry = data.member(data.member(q, "config"), GROUPS[place.group]).items[place.at]
 	for i in 0..len(patch.names) {
 		if patch.items[i].kind==data.NOTHING { entry = data.without(entry, patch.names[i]) } else { data.put(entry, patch.names[i], patch.items[i]) }
 	}
@@ -267,7 +267,7 @@ fn _with_id(out: data.Node, id: str) -> data.Node {
 fn _moved(config: data.Node, to: {str: _Spot}) -> data.Node! {
 	var found = 0
 	var changed = false
-	for group in _GROUPS {
+	for group in GROUPS {
 		for zone in _zones(config, group) {
 			let id = _id(zone)
 			if !has(to, id) { continue }
@@ -307,7 +307,7 @@ fn _duplicate(q: data.Node) -> data.Node! {
 	_mind(q)?
 	let used: {str: bool} = {}
 	var count = 0
-	for group in _GROUPS {
+	for group in GROUPS {
 		for zone in _zones(config, group) {
 			used[_id(zone)] = true
 			count++
@@ -326,9 +326,9 @@ fn _duplicate(q: data.Node) -> data.Node! {
 }
 
 fn _copy(config: data.Node, used: {str: bool}, id: str, by: _Spot) -> str! {
-	let place = _find(config, id)
+	let place = find(config, id)
 	if place.group<0 { fail("PHYSIS duplicate source ID not found") }
-	let zones = data.member(config, _GROUPS[place.group]).items
+	let zones = data.member(config, GROUPS[place.group]).items
 	let name = _free_name(used, id)
 	if name=="" { fail("PHYSIS no unique duplicate ID available") }
 	used[name] = true
@@ -361,7 +361,7 @@ fn _remove(q: data.Node) -> data.Node! {
 	let gone = _set_of(ids)
 	if len(gone)!=len(ids) { fail("PHYSIS duplicate group selection ID") }
 	var removed = 0
-	for group in _GROUPS {
+	for group in GROUPS {
 		let list = data.member(config, group)
 		if list.kind!=data.LIST { continue }
 		let left = filter(list.items, x => !has(gone, _id(x)))
@@ -382,7 +382,7 @@ fn _pivot(config: data.Node, ids: [str], active, mode: str, given: _Spot) -> _Sp
 	if config.kind!=data.OBJECT { fail("PHYSIS pivot map config is not an object") }
 	let at: [_Spot] = []
 	var chosen = -1
-	for group in _GROUPS {
+	for group in GROUPS {
 		for zone in _zones(config, group) {
 			if !has(wanted, _id(zone)) { continue }
 			let center = data.member(zone, "center")
@@ -455,7 +455,7 @@ fn _turned(q: data.Node, ids: [str], pivot: _Spot, yaw, scale: f64) -> data.Node
 	let c = math.cos(yaw*math.PI/180.0)
 	let s = math.sin(yaw*math.PI/180.0)
 	var found = 0
-	for group in _GROUPS {
+	for group in GROUPS {
 		let lengths = _lengths(group)
 		for zone in _zones(config, group) {
 			if !has(wanted, _id(zone)) { continue }
@@ -527,7 +527,7 @@ fn _move_by(q: data.Node) -> data.Node! {
 	let wanted = _set_of(ids)
 	let names: [str] = []
 	let to: [_Spot] = []
-	for group in _GROUPS {
+	for group in GROUPS {
 		for zone in _zones(config, group) {
 			if !has(wanted, _id(zone)) { continue }
 			let was = _need_point(data.member(zone, "center"))?

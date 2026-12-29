@@ -306,6 +306,10 @@ The order of writes with `fs.sync` is still C++ only, and so is the match that `
 - `apps/studio-native/StudioShaderGraphDraft.h`: `graph_drafts.fdg`
 - `apps/studio-native/StudioShaderGraphValidation.h`: `graph_drafts.fdg`
 - `apps/studio-native/StudioGameInput.h`: `key_codes.fdg`
+- `apps/studio-native/StudioPlanetPreview.h`: `planet_view.fdg`
+- `apps/studio-native/StudioPlanetProcessOverlays.h`: `planet_marks.fdg`
+- `apps/studio-native/StudioPlanetGravityEditing.h`: `planet_marks.fdg`
+- `apps/studio-native/StudioPlanetRegionEditing.h`: `planet_marks.fdg`
 
 `apps/editor/core/MapDoc.cpp` is `map_doc.fdg`, `map_edits.fdg` and `map_issues.fdg` but for that match.
 
