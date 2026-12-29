@@ -1,0 +1,80 @@
+// When a weapon may fire (engine/mechanics/EcsWeaponLaunchSystems.h, EcsTimedMechanics.h): magazines that take time to change, shots on whole ticks or
+// with a period of their own, several in one tick when it is short, and health that grows back.
+//
+// GPU-TWIN: exempt. A handful of numbers for each weapon a tick.
+use real
+
+const LAST_TICK: long = 4294967295
+const MOST_SHOTS = 32 // of one weapon in a tick
+
+value struct Magazine {
+	loaded, spare: int
+	done: long // the tick at which it is changed, 0: nobody changes it
+}
+
+fn reloaded(m: Magazine, holds: int, takes, tick: long, asked: bool) -> Magazine {
+	var out = m
+	if out.done!=0&&tick>=out.done {
+		let moved = min(long(holds)-out.loaded, long(out.spare))
+		out.loaded = int(out.loaded+moved)
+		out.spare = int(out.spare-moved)
+		out.done = 0
+	}
+	if asked&&out.done==0&&out.spare>0&&holds>0&&takes!=0&&out.loaded<holds&&tick<LAST_TICK-takes { out.done = tick+takes }
+	return out
+}
+
+value struct Salvo {
+	shots: int
+	next: long // the tick from which it may fire again
+}
+
+// cooling: seconds until the next shot and seconds between shots; without such a period `gap` ticks count. `ids`: how many shots may still get a number.
+fn fired[T: real.Real](cooling: [T], loaded: int, next, gap, now, ids: long, dt: T, asked: bool) -> Salvo {
+	let zero = real.whole(dt, 0)
+	if !(zero<cooling[1]) {
+		let fires = asked&&loaded>0&&ids>0&&now>=next&&now<=LAST_TICK-gap
+		return Salvo { shots: fires ? 1 : 0, next: fires ? now+gap : next }
+	}
+	// Only a weapon that was still cooling earns what is left of this tick.
+	var rest = zero<cooling[0] ? cooling[0]-real.most(zero, dt) : zero
+	var shots = 0
+	if asked {
+		while shots<MOST_SHOTS&&shots<loaded&&shots<ids&&!(zero<rest) {
+			rest = rest+cooling[1]
+			shots++
+		}
+	}
+	cooling[0] = real.most(zero, rest)
+	return Salvo { shots: shots, next: next }
+}
+
+// Points after a tick; `state` holds what is left of a point and the points of a second.
+fn healed[T: real.Real](state: [T], points, most: int, dt: T) -> int {
+	let zero = real.whole(dt, 0)
+	if points>=most {
+		state[0] = zero
+		return points
+	}
+	let grown = state[0]+state[1]*dt
+	let whole_ = max(long(0), real.cut(grown))
+	let now = int(points+min(whole_, long(most)-points))
+	state[0] = now==most ? zero : grown-real.whole(dt, whole_)
+	return now
+}
+
+test "a magazine takes its time" {
+	let m = reloaded(Magazine { loaded: 3, spare: 40, done: 0 }, 30, 60, 10, true)
+	assert m.done==70
+	let n = reloaded(m, 30, 60, 70, false)
+	assert n.loaded==30
+	assert n.spare==13
+}
+
+test "a short period fires several times in a tick" {
+	let c = [real.Fix { raw: 0 }, real.Fix { raw: 1000 }]
+	c[0] = real.Fix { raw: 1 }
+	let s = fired(c, 100, 0, 1, 5, 100, real.Fix { raw: 3277 }, true)
+	assert s.shots==4
+	assert c[0].raw==724
+}

@@ -93,16 +93,22 @@ fn _submit(d: s.Device, f: s.Slot) -> int {
 	let m = s.scratch(d)
 	let lists = vk.alloc(m, 16)
 	var count = 0
+	var ended = vk.SUCCESS
 	if f.pre_open {
-		vk.EndCommandBuffer(f.pre)
+		ended = vk.EndCommandBuffer(f.pre)
 		vk.set_ptr_at(lists, 0, f.pre)
 		count = 1
 		f.pre_open = false
 	}
 	timing.end_frame(f)
-	vk.EndCommandBuffer(f.main)
+	let last = vk.EndCommandBuffer(f.main)
+	if ended==vk.SUCCESS { ended = last }
 	vk.set_ptr_at(lists, count, f.main)
 	s.set_recording(d, false)
+	if ended!=vk.SUCCESS { // submitted anyway, it crashes some drivers
+		d.host.say($"[vulkan] the driver could not record the frame (VkResult {ended})")
+		return ended
+	}
 	let i = vk.new_SubmitInfo(m)
 	if d.acquired {
 		vk.SubmitInfo_waitSemaphoreCount(i, 1)
