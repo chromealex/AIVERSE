@@ -3,6 +3,9 @@
   "id": "fledge-render",
   "owner": "render",
   "changed_paths": [
+    "engine/fledge/voxel_light.fdg",
+    "tests/fledge/modules/voxel_light_test.fdg",
+    "docs/agent-handoffs/fledge-render-voxel-light.md",
     "docs/agent-handoffs/fledge-render-hybrid-layouts.md",
     "engine/render/LumaWeaveHybridLightingResolver.h",
     "tests/fledge/kernels/hybrid_layouts.fdg",

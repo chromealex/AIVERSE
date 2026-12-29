@@ -15,9 +15,10 @@ const _UP = 3
 // 16 blocks each way. A place in the world is the number of its piece<<12|y<<8|z<<4|x.
 struct Piece {
 	x, y, z: int
-	home: ptr
+	blocks: [u16]
 	light: [u8] // sky<<4|block
-	blocks: [u8] // two bytes each
+	packed: [u8] // only for native chunks, two bytes per block
+	store: (fn([u8]))?
 	near: [int] // the pieces at its sides, in the order of _next; -2 not asked yet, -1 there is none
 	marks: int // a bit for each piece around it whose picture changes, 13 for itself
 }
@@ -25,12 +26,27 @@ struct Piece {
 struct World {
 	opacity, emission: [u8] // of each kind of block
 	highest: int // piece
-	find: fn(int, int, int) -> ptr
+	find: fn(int, int, int) -> Piece?
 	pieces: [Piece]
 	seen: long // places looked at
 }
 
-fn world(opacity, emission: [u8], highest: int, find: fn(int, int, int) -> ptr) -> World = World { opacity, emission, highest, find, pieces: [], seen: 0 }
+// Use a fresh view for each arrival or edit. Only the six links and marks live here.
+fn piece(x, y, z: int, blocks: [u16], light: [u8]) -> Piece = Piece { x, y, z, blocks, light, packed: [], store: none, near: [-2, -2, -2, -2, -2, -2], marks: 0 }
+
+fn resident(opacity, emission: [u8], highest: int, find: fn(int, int, int) -> Piece?) -> World = World { opacity, emission, highest, find, pieces: [], seen: 0 }
+
+// The native host gives us a borrowed chunk for the duration of one call.
+fn _native(home: ptr, x, y, z: int) -> Piece? {
+	if c.is_null(home) { return none }
+	let p = piece(x, y, z, [], c.bytes(c.offset(home, _LIGHT), SIZE))
+	p.packed = c.bytes(home, 2*SIZE)
+	let store: fn([u8]) = light => c.write(c.offset(home, _LIGHT), light)
+	p.store = store
+	return p
+}
+
+fn world(opacity, emission: [u8], highest: int, find: fn(int, int, int) -> ptr) -> World = resident(opacity, emission, highest, (x, y, z) => _native(find(x, y, z), x, y, z))
 
 // The number of a piece, -1 if there is none.
 fn _piece(w: World, x, y, z: int) -> int {
@@ -38,10 +54,12 @@ fn _piece(w: World, x, y, z: int) -> int {
 		let p = w.pieces[i]
 		if p.x==x&&p.y==y&&p.z==z { return i }
 	}
-	let home = w.find(x, y, z)
-	if c.is_null(home) { return -1 }
-	push(w.pieces, Piece { x, y, z, home, light: c.bytes(c.offset(home, _LIGHT), SIZE), blocks: c.bytes(home, 2*SIZE), near: [-2, -2, -2, -2, -2, -2], marks: 0 })
-	return len(w.pieces)-1
+	if let p = w.find(x, y, z) {
+		if len(p.light)!=SIZE||(len(p.blocks)!=SIZE&&len(p.packed)!=2*SIZE) { return -1 }
+		push(w.pieces, p)
+		return len(w.pieces)-1
+	}
+	return -1
 }
 
 fn _beside(w: World, i, side: int) -> int {
@@ -73,9 +91,9 @@ fn _next(w: World, at, side: int) -> int {
 fn _get(w: World, at, kind: int) -> int = int(w.pieces[at>>12].light[at&4095])>>kind&15
 
 fn _of(w: World, at: int, table: [u8]) -> int {
-	let b = w.pieces[at>>12].blocks
-	let i = 2*(at&4095)
-	let block = int(b[i])|int(b[i+1])<<8
+	let p = w.pieces[at>>12]
+	let i = at&4095
+	let block = len(p.blocks)==SIZE ? int(p.blocks[i]) : (int(p.packed[2*i])|int(p.packed[2*i+1])<<8)
 	return int(table[block<len(table) ? block : 0])
 }
 
@@ -162,7 +180,7 @@ fn _from_above(w: World, at: int) -> int {
 fn done(w: World, tell: fn(int, int, int) -> bool) -> long {
 	for p in w.pieces {
 		if p.marks==0 { continue }
-		c.write(c.offset(p.home, _LIGHT), p.light)
+		if let store = p.store { store(p.light) }
 		for k in 0..27 { if p.marks>>k&1==1 { tell(p.x+k%3-1, p.y+k/9-1, p.z+k/3%3-1) } }
 	}
 	return w.seen

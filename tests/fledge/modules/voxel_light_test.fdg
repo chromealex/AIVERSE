@@ -1,0 +1,68 @@
+// Recorded with lightChunk and relightBlock from a45b1ab2a8, in insertion order.
+use voxel_light as v
+
+fn _empty(x, y: int) -> v.Piece = v.piece(x, y, 0, array(4096, 0), array(4096, 0))
+
+fn _find(chunks: [v.Piece], x, y, z: int) -> v.Piece? {
+	for c in chunks {
+		if c.x==x&&c.y==y&&c.z==z { return v.piece(x, y, z, c.blocks, c.light) }
+	}
+	return none
+}
+
+fn _mark(chunks: [v.Piece], mask: [int], x, y, z: int) -> bool {
+	for i in 0..len(chunks) {
+		let p = chunks[i]
+		if p.x==x&&p.y==y&&p.z==z {
+			mask[0] = mask[0]|1<<i
+			return true
+		}
+	}
+	return false
+}
+
+fn _step(chunks: [v.Piece], arrival: bool, x, y, z: int, visits: long, dirty: int, expected: u64) {
+	let opacity: [u8] = array(258, 15)
+	let emission: [u8] = array(258, 0)
+	opacity[0] = 0
+	opacity[257] = 0
+	emission[257] = 15
+	let w = v.resident(opacity, emission, 19, (a, b, c) => _find(chunks, a, b, c))
+	if arrival { v.arrive(w, x, y, z) } else { v.change(w, x, y, z) }
+	var h: u64 = 14695981039346656037
+	for c in chunks {
+		for value in c.light { h = unchecked((h^u64(value))*1099511628211) }
+	}
+	assert h==expected
+	let mask = [0]
+	let count = v.done(w, (a, b, c) => _mark(chunks, mask, a, b, c))
+	assert count==visits
+	assert mask[0]==dirty
+}
+
+test "resident sky and lamp cross chunk borders and follow roof edits" {
+	let a = _empty(-1, 0)
+	let b = _empty(0, 0)
+	let roof = _empty(-1, 1)
+	a.blocks[2191] = 257
+	for i in 0..256 { roof.blocks[i] = 1 }
+	_step([a], true, -1, 0, 0, 2949, 1, 2495479125375635157)
+	_step([a, b], true, 0, 0, 0, 3197, 3, 162777100545074744)
+	assert int(b.light[2176])&15==14
+	let all = [a, b, roof]
+	_step(all, true, -1, 1, 0, 287806, 7, 2160779827669343800)
+	a.blocks[2191] = 0
+	_step(all, false, -1, 8, 8, 3438, 7, 14116840849486504741)
+	roof.blocks[143] = 0
+	_step(all, false, -1, 16, 8, 243, 7, 8271076164190730229)
+	a.blocks[2191] = 257
+	_step(all, false, -1, 8, 8, 5250, 7, 6136749168426516533)
+}
+
+test "absent chunks need no light or mesh work" {
+	let w = v.resident([0], [0], 19, (x, y, z) => _find([], x, y, z))
+	v.arrive(w, 0, 0, 0)
+	v.change(w, -1, 8, 8)
+	assert v.done(w, (x, y, z) => false)==0
+	assert len(w.pieces)==0
+}
