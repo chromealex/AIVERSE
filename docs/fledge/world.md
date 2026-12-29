@@ -2,7 +2,7 @@
 
 Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
-[Headless progression and raid checks](../agent-handoffs/fledge-world-headless-rewards.md) compare both runners on native test fixtures and script-free copies of the installed templates.
+[Headless progression and raid checks](../agent-handoffs/fledge-world-headless-rewards.md) compare both runners on native test fixtures and script-free copies of the installed templates. [Standard rule checks](../agent-handoffs/fledge-world-standard-rewards.md) use the original packages with their scripts.
 
 [Voxel player actions](../agent-handoffs/fledge-world-voxel-actions.md) handle command sequence numbers, movement, targeting, attacks and edits to loaded blocks.
 
