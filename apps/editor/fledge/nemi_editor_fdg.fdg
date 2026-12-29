@@ -18,6 +18,7 @@ use planet_ops
 use planet_status
 use object_ops
 use studio_links
+use texture_files
 use agent_runs as agent_journal
 use agent_settings as agents
 use agent_session
@@ -51,6 +52,7 @@ use cell_rows
 use cells as layers
 use cloud_ops
 use curve_ops
+use file_rules
 use file_types
 use fog_ops
 use fx_ops
@@ -901,6 +903,45 @@ fn _layer(w, h: int, at: [u8]) -> layers.Layer {
 
 @export(nemi_editor_fdg_file_halved) fn file_halved(px: [u8], w, h: int) -> [u8] {
 	return game_files.halved(px, w, h)
+}
+
+// Textures made by other programs (texture_files.fdg). `run` one, whose arguments have a 0 between them.
+@export(nemi_editor_fdg_astc_encoder) fn astc_encoder(said, home, path: str, windows: bool) -> str = texture_files.astc_encoder(said, home, path, windows)
+
+// `yes`: 1 or 0 for srgb, mipmaps, alpha, careful and normal, see texture_files.Wish.
+@export(nemi_editor_fdg_astc_file) fn astc_file(encoder: str, run: fn(str) -> int, rgba: [u8], w, h, block: int, yes: [int], quality, dir: str) -> str! {
+	let wish = texture_files.Wish {
+		block: block, srgb: yes[0]==1, mipmaps: yes[1]==1, alpha: yes[2]==1, careful: yes[3]==1, normal: yes[4]==1, quality: quality
+	}
+	return texture_files.astc_file(texture_files.Tool { path: encoder, run: run }, rgba, w, h, wish, dir)?
+}
+
+@export(nemi_editor_fdg_bc_file) fn bc_file(encoder: str, run: fn(str) -> int, source, extension: str, w, h: int, format: str, mipmaps: bool, dir: str) -> str! {
+	return texture_files.bc_file(texture_files.Tool { path: encoder, run: run }, source, extension, w, h, format, mipmaps, dir)?
+}
+
+// The settings of single files (file_rules.fdg). `about` the encoder: its path, the folder of what it made before, one for its files, the quality;
+// empty: the build makes no ASTC. Tells the path of each change and what it is, and gives their count, sizes before and after, the
+// count and places of what is left out, then places and levels.
+@export(nemi_editor_fdg_build_files) fn build_files(game, target: str, paths, fixed, about: [str], run: fn(str) -> int, size: fn(int) -> long, bytes: fn() -> str, open: fn(str) -> long, pixels: fn() -> ptr, room: fn(int, int) -> ptr, png: fn() -> str, put: fn(int, str) -> str, note, tell: fn(str)) -> [long]! {
+	let pack = file_rules.Pack { size: size, bytes: bytes, open: open, pixels: pixels, room: room, png: png, put: put, note: note }
+	let orders = game_parts.orders(data.parse(game)?, target, paths, fixed)?
+	var encoder: file_rules.Encoder? = none
+	if len(about)==4 {
+		encoder = file_rules.Encoder { tool: texture_files.Tool { path: about[0], run: run }, cache: about[1], dir: about[2], quality: about[3] }
+	}
+	let made = file_rules.apply(pack, paths, orders, encoder)?
+	let out = [long(len(made.items))]
+	for x in made.items {
+		tell(x.path)
+		tell(x.what)
+		push(out, x.before)
+		push(out, x.after)
+	}
+	push(out, len(made.left_out))
+	for i in made.left_out { push(out, i) }
+	for x in made.levels { push(out, x) }
+	return out
 }
 
 @export(nemi_editor_fdg_file_astc) fn file_astc(bytes: [u8]) -> [int] {

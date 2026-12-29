@@ -25,6 +25,8 @@ struct AstcOptions {
 // Path of the astcenc executable, or "" when none is found.
 std::string findAstcenc();
 std::string findCompressonator();
+// Runs an encoder for at most two minutes and gives the code it ends with; its arguments have a 0 between them.
+int runEncoder(const std::string& encoder, const std::string& line);
 bool encodeCompressonatorDds(const std::string& input,const std::string& extension,int width,int height,
     const std::string& format,bool mipmaps,const std::string& encoder,const std::string& tmpDir,std::string& dds,std::string& err);
 
