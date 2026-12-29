@@ -1,15 +1,10 @@
 // The code of Studio and of the editor tools that is written in Fledge. Every @export is a C function; the headers next to
 // this file call them (docs/fledge-in-engine.md). A game does not contain this library.
-use area_edit
+use agent_runs as agent_journal
 use agent_settings as agents
 use agent_work
-use agent_runs as agent_journal
 use app_icons
-use icon_set
-use heat_ops
-use launch_look
-use light_ops
-use launch_screens as launch
+use area_edit
 use asset_links as links
 use asset_moves as moves
 use asset_repairs
@@ -17,15 +12,16 @@ use asset_settings as imports
 use atlas
 use atlas_rules
 use audio_bank as sounds
-use geometry/outline as outlines
 use balance_ops
+use branding_ops
 use build_files as game_parts
 use build_report as reports
 use build_settings as asks
 use build_window
+use building_ops
+use building_requests
 use cell_rows
 use cells as layers
-use building_requests
 use cloud_ops
 use curve_ops
 use file_types
@@ -34,37 +30,47 @@ use fx_ops
 use game_data as data
 use game_files
 use game_rows
-use globs
+use geometry/outline as outlines
 use globe_mesh
-use ground
+use globs
 use graph_drafts
 use graph_links
+use ground
 use ground_mesh
 use handles
 use haptics_ops
 use heard_keys
+use heat_ops
 use icon_art
-use online_ops
-use ops
-use package_ops
-use picking
-use pictures
-use port_ops
-use project_ops
-use preview_view
-use place_samples
-use plant
+use icon_set
+use inspector_edits
+use launch_look
+use launch_screens as launch
+use lens_ops
+use light_ops
 use map_check
 use map_tiles
 use markup_words
-use names as naming
-use old_names
-use project_steps as project
-use relief
-use replays
-use inspector_edits
 use material_rules
+use names as naming
+use neural_ops
+use old_names
+use online_ops
+use ops
+use overlay_ops
+use package_ops
+use picking
+use pictures
+use place_samples
+use plant
+use port_ops
+use preview_view
+use project_ops
+use project_steps as project
+use raid_ops
+use relief
 use replay_presets
+use replays
 use resource_repair as repair
 use sound_ops
 use studio_plugins
@@ -76,17 +82,14 @@ use ui_icons
 use ui_ops
 use ui_sheet
 use ui_tiles
-use zone_edits
+use voice_ops
 use wizard_content
 use wizard_kit
 use wizard_meta
 use wizard_plan
 use wizard_tutorial
-use voice_ops
-use branding_ops
-use building_ops
-use neural_ops
 use world_tree
+use zone_edits
 
 // Links in files of models (ResourceRepair.h).
 @export(nemi_editor_fdg_glb_json) fn glb_json(bytes: str) -> int! {
@@ -1476,8 +1479,11 @@ fn _ops(group: str) -> [ops.Op] {
 		"graph_links" => graph_links.table()
 		"haptics" => haptics_ops.table()
 		"heat" => heat_ops.table()
+		"lens" => lens_ops.table()
 		"light" => light_ops.table()
 		"light_rules" => light_ops.rules()
+		"overlay" => overlay_ops.table()
+		"raid" => raid_ops.table()
 		"online" => online_ops.table()
 		"packages" => package_ops.table()
 		"port" => port_ops.table()

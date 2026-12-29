@@ -6,11 +6,14 @@
 #include "DocumentLightIdentity.h"
 #include "FxOps.h"
 #include "HeatOps.h"
+#include "LensOps.h"
 #include "NativeBuildOps.h"
 #include "NeuralModelOps.h"
 #include "OnlineOps.h"
+#include "OverlayOps.h"
 #include "PackageTool.h"
 #include "PortOps.h"
+#include "RaidOps.h"
 #include "SoundGenOps.h"
 #include "StudioPlugin.h"
 #include "UiOps.h"
@@ -106,6 +109,9 @@ Json find(Workspace& ws, const std::string& what, Json with, const Json& params)
     if (auto answer = voiceAnswer(what, with)) return *std::move(answer);
     if (auto answer = brandingAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = neuralAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = lensAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = overlayAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = raidAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = heatAnswer(what, with)) return *std::move(answer);
     if (auto answer = buildingAnswer(ws, what, with)) return *std::move(answer);
     return askScript(ws, what, with);
@@ -136,8 +142,12 @@ Json namesIn(const Workspace& ws, const std::string& folder) {
     return out;
 }
 
+// Into game.json, or with "doc" as "rules" into rules.json; "checked" there: the game has to load with the new rules, and does so.
 void save(Workspace& ws, const Json& step) {
-    Json next = ws.project.manifest;
+    Project& project = ws.project;
+    const bool rules = step.getStr("doc") == "rules", checked = step.getBool("checked");
+    Json& document = rules ? project.rulesJson : project.manifest;
+    Json next = document;
     const auto put = [&next](const std::string& key, const Json& value) {
         if (value.isNull()) next.erase(key);
         else next.set(key, value);
@@ -145,11 +155,14 @@ void save(Workspace& ws, const Json& step) {
     const Json &keys = step["save"], &values = step["value"];
     if (keys.isString()) put(keys.str(), values);
     for (size_t i = 0; i < keys.items().size(); ++i) put(keys[i].str(), values[i]);
-    std::swap(next, ws.project.manifest);
+    if (rules && checked) game::loadRules(next);
+    std::swap(next, document);
     std::string error;
-    if (ws.project.saveManifest(&error, step.getStr("history"))) return;
-    ws.project.manifest = std::move(next);
-    throw std::runtime_error(error);
+    if (rules ? !project.saveRules(&error, step.getStr("history")) : !project.saveManifest(&error, step.getStr("history"))) {
+        document = std::move(next);
+        throw std::runtime_error(error);
+    }
+    if (rules && checked) project.reloadRules();
 }
 
 void changeMap(Workspace& ws, const Json& step) {
@@ -175,9 +188,12 @@ void tell(Workspace& ws, const Json& step) {
     const std::string note = step.getStr("note");
     if (note.empty()) return;
     Change change{step.has("save") || step.has("write") ? Change::Project : Change::Rules, 0, 0, -1, -1, -1, note};
-    if (step.getStr("kind") == "fx") change.kind = Change::Fx;
-    if (step.getStr("kind") == "project") change.kind = Change::Project;
-    if (step.has("map")) {
+    const std::string kind = step.getStr("kind");
+    if (kind == "fx") change.kind = Change::Fx;
+    if (kind == "project") change.kind = Change::Project;
+    if (kind == "rules") change.kind = Change::Rules;
+    if (kind == "map") change.kind = Change::Map;
+    else if (step.has("map")) {
         const auto at = [&step](size_t i) { return int(step["cells"][i].integer()); };
         change = {Change::Cells, at(0), at(1), at(2), at(3), -1, note};
     }

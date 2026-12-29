@@ -6,7 +6,8 @@
 //   port         ask the importer of foreign projects: [operation, parameters]
 //   plugins      ask the manager of Studio plugins: [action, name]
 //   call         run another operation: [name, parameters]
-//   save         a part of game.json, or a list of parts with a list of values, then `result`
+//   save         a part of game.json, or a list of parts with a list of values, then `result`; with "doc" as "rules" of rules.json, where
+//                "checked" says that the game has to load with it
 //   write        a text file of the project, then `result`
 //   publish      [path, text] of texts of the project, then the file "remove" if there is one is deleted, then `result`; see `publish`
 //   read         `result` with the text of a file of the project as "text"
@@ -15,8 +16,8 @@
 //   ask          something that takes long, such as matches: [what, with]. Then the operation is called again, with all answers up to now
 //                as "got" in `around`; a script gets {"file": VALUE} in its arguments as the path of a file with that JSON
 // An answer may have texts under "kept", which stay with the host: with `with_kept` the members of that object get into the result, and with
-// "kept" of a step as [list, name] the items of that list get into the items of a list of the result. "log" of a step is a line for the log of the editor. `note` tells the windows after a step what changed; "kind" is "fx" for effects
-// and "project" for files of the project.
+// "kept" of a step as [list, name] the items of that list get into the items of a list of the result. "log" of a step is a line for the log of the editor. `note` tells the windows after a step what changed; "kind" is "fx" for effects,
+// "project" for files of the project, "rules" and "map" for these.
 use game_data as data
 
 struct Ask {
