@@ -626,7 +626,31 @@
     "tests/web/page/page.cpp",
     "tests/web/page/run.mjs",
     "tests/web/page/shell.html",
-    "tests/web/page/wanted.txt"
+    "tests/web/page/wanted.txt",
+    "docs/features/xr-room.json",
+    "docs/features/xr-webxr-host.json",
+    "docs/features/xr-webxr-protocol.json",
+    "engine/video/web/CameraWeb.cpp",
+    "engine/video/web/VideoCodecWeb.cpp",
+    "engine/video/web/VideoEncoderWeb.cpp",
+    "engine/xr/WebXrHost.cpp",
+    "skills/ui/nemi-xr/SKILL.md",
+    "tests/xr/fixtures/webxr_frames.json",
+    "tests/xr/webxr_protocol_tests.cpp",
+    "engine/platform/web/fledge/web/camera.fdg",
+    "engine/platform/web/fledge/web/codecs.fdg",
+    "engine/platform/web/fledge/web/xr.fdg",
+    "engine/video/web/Codecs.h",
+    "tests/web/video/build.sh",
+    "tests/web/video/run.mjs",
+    "tests/web/video/shell.html",
+    "tests/web/video/video.cpp",
+    "tests/web/video/wanted.txt",
+    "tests/web/xr/build.sh",
+    "tests/web/xr/run.mjs",
+    "tests/web/xr/shell.html",
+    "tests/web/xr/wanted.txt",
+    "tests/web/xr/xr.cpp"
   ],
   "traits": {
     "editable": false,
@@ -707,7 +731,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "tests/fledge/sound.cpp, voice_net.cpp, video_file.cpp, net.cpp, net_message.cpp, contact.cpp, speech.cpp and net_secure.cpp hold the results of the C++; voice_core, contact_sound, speech, speech_audio, audio_sound_gen_core, livepatch_sound_gen. tests/web/network and tests/web/page run in Chromium.",
+      "note": "tests/fledge/sound.cpp, voice_net.cpp, video_file.cpp, net.cpp, net_message.cpp, contact.cpp, speech.cpp and net_secure.cpp hold the results of the C++; voice_core, contact_sound, speech, speech_audio, audio_sound_gen_core, livepatch_sound_gen. tests/web/network and tests/web/page run in Chromium. So do tests/web/video and tests/web/xr.",
       "evidence": []
     },
     "handoff": {

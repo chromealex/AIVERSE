@@ -11,6 +11,7 @@
 // Frame: "range space" is any host frame in which targets face -Z (towards the firers) and
 // +Y is up. The host converts its rays into this frame; obstruction (walls, backstop) is the
 // host's job and enters as RangeStationInputComponent::maximumFraction.
+// In Fledge: engine/fledge/plates.fdg.
 #pragma once
 #include "engine/mechanics/Namespace.h"
 #include "engine/mechanics/EcsHitscanResolutionSystems.h"
@@ -81,26 +82,10 @@ struct StationItemComponent {
 };
 enum class StationItemAction : uint8_t { None, PickedUp, PutBack, AutoReturned };
 
-inline bool insideStationZone(const StationItemComponent& item, Vec3 holder) {
-    return holder.x >= item.zoneMin.x && holder.x <= item.zoneMax.x &&
-           holder.z >= item.zoneMin.y && holder.z <= item.zoneMax.y;
-}
-inline StationItemAction stepStationItem(StationItemComponent& item, Vec3 holder, bool usePressed) {
-    if (item.held && !insideStationZone(item, holder)) { item.held = false; return StationItemAction::AutoReturned; }
-    if (!usePressed) return StationItemAction::None;
-    if (item.held) { item.held = false; return StationItemAction::PutBack; }
-    const Vec3 d = holder - item.stand;
-    const Vec2 flat{d.x, d.z};
-    if (insideStationZone(item, holder) && flat.lengthSq() <= item.pickupRadius * item.pickupRadius) {
-        item.held = true;
-        return StationItemAction::PickedUp;
-    }
-    return StationItemAction::None;
-}
+bool insideStationZone(const StationItemComponent& item, Vec3 holder);
+StationItemAction stepStationItem(StationItemComponent& item, Vec3 holder, bool usePressed);
 // Shots only while the tool is held inside its zone: the rest of the world stays a walk.
-inline bool stationFireAllowed(const StationItemComponent& item, Vec3 holder) {
-    return item.held && insideStationZone(item, holder);
-}
+bool stationFireAllowed(const StationItemComponent& item, Vec3 holder);
 
 // Host input for one firer, written before each Simulation::step and consumed by it.
 struct RangeStationInputComponent {
@@ -111,17 +96,8 @@ struct RangeStationInputComponent {
     StationItemAction lastAction = StationItemAction::None;   // written by the system
 };
 
-inline int32_t reactiveTargetScore(const ReactiveTargetComponent& t, Real localX, Real localY) {
-    if (t.ringWidth <= Real{}) return 1;
-    const Real dy = localY - t.bullHeight;
-    const Real d = fxSqrt(localX * localX + dy * dy);
-    const int64_t ring = (d / t.ringWidth).toInt();
-    return int32_t(std::max<int64_t>(1, 10 - ring));
-}
-inline bool reactiveTargetHittable(const ReactiveTargetComponent& t) {
-    return t.phase == ReactiveTargetPhase::Ready || t.phase == ReactiveTargetPhase::Wobble ||
-           (t.phase == ReactiveTargetPhase::Spin && fxAbs(t.yaw) < Real::fromRatio(35, 100));
-}
+int32_t reactiveTargetScore(const ReactiveTargetComponent& t, Real localX, Real localY);
+bool reactiveTargetHittable(const ReactiveTargetComponent& t);
 // Upright plate box (a spinning plate is only hittable while nearly square to the line).
 inline world::Bounds reactiveTargetBounds(const ReactiveTargetComponent& t) {
     const Real hw = t.width / 2, ht = t.thickness / 2;
@@ -129,72 +105,10 @@ inline world::Bounds reactiveTargetBounds(const ReactiveTargetComponent& t) {
 }
 
 // Applies one hit at plate-local (x across, y up). Returns the reaction.
-inline ReactiveTargetReaction applyReactiveHit(ReactiveTargetComponent& t, Real localX, Real localY, uint32_t tick) {
-    ++t.hits;
-    const Real halfWidth = t.width / 2;
-    if (fxAbs(localX) >= halfWidth * t.spinEdge) {
-        t.yawRate += localX > Real{} ? -t.spinImpulse : t.spinImpulse;   // struck on the right edge: turns away to the left
-        if (t.phase == ReactiveTargetPhase::Ready || t.phase == ReactiveTargetPhase::Wobble) t.phase = ReactiveTargetPhase::Spin;
-        t.phaseTick = tick;
-        return ReactiveTargetReaction::Spin;
-    }
-    if (localY >= t.height * t.knockHeight) {
-        t.phase = ReactiveTargetPhase::Falling;
-        t.pitchRate = fxMax(t.pitchRate, Real{}) + t.fallImpulse;
-        t.yaw = Real{}; t.yawRate = Real{};
-        t.phaseTick = tick;
-        return ReactiveTargetReaction::KnockDown;
-    }
-    t.pitchRate += t.wobbleImpulse;
-    if (t.phase == ReactiveTargetPhase::Ready) t.phase = ReactiveTargetPhase::Wobble;
-    t.phaseTick = tick;
-    return ReactiveTargetReaction::Wobble;
-}
+ReactiveTargetReaction applyReactiveHit(ReactiveTargetComponent& t, Real localX, Real localY, uint32_t tick);
 
 // One fixed tick of target motion.
-inline void stepReactiveTarget(ReactiveTargetComponent& t, uint32_t tick, Real dt) {
-    const Real settle = Real::fromRatio(1, 100);
-    auto spring = [&](Real& angle, Real& rate) {
-        rate += (-(angle * t.springStiffness) - rate * t.springDamping) * dt;
-        angle += rate * dt;
-        return fxAbs(angle) < settle && fxAbs(rate) < settle * 4;
-    };
-    switch (t.phase) {
-    case ReactiveTargetPhase::Ready: break;
-    case ReactiveTargetPhase::Wobble: {
-        const bool pitchRest = spring(t.pitch, t.pitchRate);
-        if (pitchRest) { t.pitch = t.pitchRate = Real{}; t.phase = ReactiveTargetPhase::Ready; }
-        break;
-    }
-    case ReactiveTargetPhase::Spin: {
-        const bool yawRest = spring(t.yaw, t.yawRate);
-        const bool pitchRest = spring(t.pitch, t.pitchRate);
-        if (yawRest && pitchRest) {
-            t.yaw = t.yawRate = t.pitch = t.pitchRate = Real{};
-            t.phase = ReactiveTargetPhase::Ready;
-        }
-        break;
-    }
-    case ReactiveTargetPhase::Falling:
-        t.pitchRate += t.fallGravity * dt;
-        t.pitch += t.pitchRate * dt;
-        if (t.pitch >= t.fallAngle) {
-            t.pitch = t.fallAngle; t.pitchRate = Real{};
-            t.phase = ReactiveTargetPhase::Down; t.phaseTick = tick;
-        }
-        break;
-    case ReactiveTargetPhase::Down:
-        if (tick - t.phaseTick >= t.resetTicks) { t.phase = ReactiveTargetPhase::Rising; t.phaseTick = tick; }
-        break;
-    case ReactiveTargetPhase::Rising:
-        t.pitch -= t.riseSpeed * dt;
-        if (t.pitch <= Real{}) {
-            t.pitch = t.pitchRate = Real{};
-            t.phase = ReactiveTargetPhase::Ready; t.phaseTick = tick;
-        }
-        break;
-    }
-}
+void stepReactiveTarget(ReactiveTargetComponent& t, uint32_t tick, Real dt);
 
 // Snapshot of hittable targets used as the hitscan candidate range (rebuilt each tick).
 struct ReactiveTargetCandidate { Entity entity = kNullEntity; world::Bounds box{}; };
@@ -204,104 +118,9 @@ struct ReactiveTargetCandidates { std::vector<ReactiveTargetCandidate> items; };
 // shared weapon reload, candidate snapshot, shared hitscan resolution, target motion.
 // Firers: RangeStationInputComponent + StationItemComponent + WeaponStateComponent +
 // WeaponReloadComponent (+ WeaponParametersComponent::fireInterval for cadence, optional).
-inline void addReactiveRangeSystems(Simulation& sim, const std::string& prefix) {
-    sim.world().setResource<ReactiveRangeSession>();
-    sim.world().setResource<ReactiveTargetCandidates>();
-    sim.addSystem(SystemAccess::named(prefix + ".gate")
-        .write<RangeStationInputComponent, StationItemComponent, WeaponStateComponent,
-               WeaponReloadComponent, HitscanIntentComponent>()
-        .read<WeaponParametersComponent>().writeResource<ReactiveRangeSession>()
-        .changesStructure().hasOrderedEffects(), [](Simulation& current) {
-        World& world = current.world();
-        auto* session = world.resource<ReactiveRangeSession>();
-        if (!session) return;
-        session->events.clear();
-        auto* inputs = world.prepareExistingWrite<RangeStationInputComponent>();
-        if (!inputs) return;
-        const uint32_t tick = current.tick();
-        for (size_t i = 0; i < inputs->size(); ++i) {
-            const Entity firer = inputs->entityAt(i);
-            if (!world.alive(firer)) continue;
-            auto& in = inputs->dataAt(i);
-            const bool use = in.use, trigger = in.trigger, reload = in.reload;
-            in.use = in.trigger = in.reload = false;
-            auto* item = world.tryGet<StationItemComponent>(firer);
-            auto* weapon = world.tryGet<WeaponStateComponent>(firer);
-            auto* magazine = world.tryGet<WeaponReloadComponent>(firer);
-            in.lastAction = item ? stepStationItem(*item, in.holder, use) : StationItemAction::None;
-            if (!item || !weapon) continue;
-            const bool allowed = stationFireAllowed(*item, in.holder);
-            if (magazine) stepWeaponReload(*weapon, *magazine, tick, allowed && reload);
-            if (!trigger || !allowed) continue;
-            const bool reloading = magazine && magazine->finishesAt != 0;
-            if (reloading || tick < weapon->nextFireTick) continue;
-            ReactiveShotEvent event;
-            event.firer = firer;
-            if (weapon->ammo <= 0) { event.dry = true; session->events.push_back(event); continue; }
-            const auto* params = world.tryGetConst<WeaponParametersComponent>(firer);
-            commitAcceptedShot(weapon->ammo, weapon->nextFireTick, tick, params ? params->fireInterval : 1u, &session->shots);
-            event.fired = true;
-            event.shotId = session->nextShotId++;
-            session->events.push_back(event);
-            HitscanIntentComponent intent;
-            intent.origin = in.origin; intent.delta = in.delta;
-            intent.maximumFraction = fxClamp(in.maximumFraction, Real{}, 1_fx);
-            intent.shotId = event.shotId; intent.requested = true;
-            if (auto* existing = world.tryGet<HitscanIntentComponent>(firer)) *existing = intent;
-            else world.add<HitscanIntentComponent>(firer, intent);
-        }
-    });
-    sim.addSystem(SystemAccess::named(prefix + ".candidates")
-        .read<ReactiveTargetComponent>().writeResource<ReactiveTargetCandidates>(), [](Simulation& current) {
-        World& world = current.world();
-        auto* cache = world.resource<ReactiveTargetCandidates>();
-        if (!cache) return;
-        cache->items.clear();
-        world.eachExistingConst<ReactiveTargetComponent>([&](Entity e, const ReactiveTargetComponent& t) {
-            if (world.alive(e) && reactiveTargetHittable(t)) cache->items.push_back({e, reactiveTargetBounds(t)});
-        });
-    });
-    addHitscanResolutionSystem(sim, prefix + ".hitscan",
-        [](Simulation& current, Entity, const HitscanIntentComponent&) -> const std::vector<ReactiveTargetCandidate>& {
-            return current.world().resourceConst<ReactiveTargetCandidates>()->items;
-        },
-        [](Simulation&, Entity, const ReactiveTargetCandidate&) { return true; },
-        [](Simulation&, const ReactiveTargetCandidate& c) { return c.box; },
-        [](Simulation&, const ReactiveTargetCandidate& c) { return c.entity; },
-        [](Simulation& current, const HitscanResolvedEvent& hit) {
-            World& world = current.world();
-            auto* target = world.tryGet<ReactiveTargetComponent>(hit.target);
-            auto* session = world.resource<ReactiveRangeSession>();
-            if (!target || !session) return;
-            const Real localX = hit.point.x - target->base.x, localY = hit.point.y - target->base.y;
-            const int32_t score = reactiveTargetScore(*target, localX, localY);
-            const auto reaction = applyReactiveHit(*target, localX, localY, current.tick());
-            ++session->hits;
-            session->score += score; session->lastScore = score;
-            if (reaction == ReactiveTargetReaction::KnockDown) ++session->knockdowns;
-            for (auto& e : session->events)
-                if (e.shotId == hit.shotId) {
-                    e.hit = true; e.target = hit.target; e.point = hit.point;
-                    e.localX = localX; e.localY = localY; e.score = score; e.reaction = reaction;
-                }
-        }, SystemAccess{}.readResource<ReactiveTargetCandidates>()
-            .write<ReactiveTargetComponent>().writeResource<ReactiveRangeSession>());
-    sim.addSystem(SystemAccess::named(prefix + ".targets").write<ReactiveTargetComponent>(), [](Simulation& current) {
-        World& world = current.world();
-        auto* targets = world.prepareExistingWrite<ReactiveTargetComponent>();
-        if (!targets) return;
-        const Real dt = Real::fromRatio(1, int64_t(std::max<uint32_t>(1, current.config().tickRate)));
-        for (size_t i = 0; i < targets->size(); ++i)
-            if (world.alive(targets->entityAt(i))) stepReactiveTarget(targets->dataAt(i), current.tick(), dt);
-    });
-}
+void addReactiveRangeSystems(Simulation& sim, const std::string& prefix);
 
 // Deterministic spread in [-1, 1] x [-1, 1] for a shot id (no RNG stream is consumed).
-inline Vec2 reactiveShotSpread(uint32_t shotId, uint64_t seed) {
-    uint64_t x = seed ^ (uint64_t(shotId) * 0x9E3779B97F4A7C15ull);
-    x ^= x >> 31; x *= 0xBF58476D1CE4E5B9ull; x ^= x >> 29; x *= 0x94D049BB133111EBull; x ^= x >> 32;
-    const auto unit = [](uint32_t v) { return fromQ16(int64_t(v % 131073u) - 65536); };
-    return {unit(uint32_t(x)), unit(uint32_t(x >> 32))};
-}
+Vec2 reactiveShotSpread(uint32_t shotId, uint64_t seed);
 
 } // namespace nemi::lib::mechanics

@@ -315,6 +315,12 @@ fn _start_trail(w: fw.World, i, e: int, life, scale: f32) {
 		trail = w.free_trails[w.s[fw.S_FREE_TRAILS]]
 	} else if trail<w.s[fw.S_TRAIL_ROOM] {
 		w.s[fw.S_TRAILS] += 1
+		if len(w.trails)<(trail+1)*fw.TRAIL {
+			for _ in 0..fw.TRAIL { push(w.trails, 0.0) }
+			push(w.free_trails, 0)
+			for _ in 0..fw.ORPHAN { push(w.orphans, 0.0) }
+			for _ in 0..fw.ORPHAN_WORDS { push(w.orphan_words, 0) }
+		}
 	} else {
 		return
 	}
@@ -407,12 +413,19 @@ fn _bear(w: fw.World, b: _Birth, place: vectors.Vec) {
 	var uid = unchecked(s[fw.S_LAST_UID]+1)
 	if uid==0 { uid = 1 }
 	s[fw.S_LAST_UID] = uid
-	w.p[i] = fw.Particle {
+	let p = fw.Particle {
 		age: 0.0, life_share: 0.0, step: 0.0, uid_number: 0.0, place: place+off*scale, speed, size, rotation, tint
 		attributes: fw.Eight { a: 0.0, b: 0.0, c: 0.0, d: 0.0, e: 0.0, f: 0.0, g: 0.0, h: 0.0 }, params: plays[slot].params, birth_number: 0.0
 		per_life: 1.0/max(0.01, life), spin, scale, own_speed, aspect, shown_speed, start_direction: d, depth, rotation_x, rotation_y, gravity, noise_size: 1.0
 	}
-	w.q[i] = fw.Words { uid, owner: fw.handle_of(w, slot), effect: b.effect, emitter: b.emitter, batch: emitters[e].batch, trail: -1, frame, level: w.states[slot].level, mesh, row, flags }
+	let q = fw.Words { uid, owner: fw.handle_of(w, slot), effect: b.effect, emitter: b.emitter, batch: emitters[e].batch, trail: -1, frame, level: w.states[slot].level, mesh, row, flags }
+	if i<len(w.p) {
+		w.p[i] = p
+		w.q[i] = q
+	} else {
+		push(w.p, p)
+		push(w.q, q)
+	}
 	fw.run(w, i, e, fw.AT_BIRTH, 0.0)
 	_start_trail(w, i, e, life, scale)
 	w.counts[slot*fw.COUNTS+fw.ALIVE+b.emitter] += 1.0

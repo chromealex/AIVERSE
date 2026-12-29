@@ -26,3 +26,7 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
   the same worlds and texts of errors for 20,000 changed maps, and the look over a match before it is saved or taken in (`match_saved.fdg`) says the same
   of 30,000 matches with wrong values (`tests/fledge/match_map.cpp`). A small match starts in 230 instead of 262. Slower: a save of a match with four
   people and 12 ticks of history takes 79 instead of 66, as the match is written into a list of numbers first.
+- The pass that finds the triangle under the pointer (`sculpt_ids.fdg` behind `SculptGpuIdPass`) sends the card the same buffers, kernels and draws and
+  refuses the same on 18,000 random looks with wrong values and a card that fails at any call (`tests/fledge/sculpt_ids.cpp`). When one buffer cannot
+  be made, the others are not asked for any more. A look at 80,000 triangles takes 2.0 to 2.2 ms with the corners from the processor and 3.7 with those
+  from the card, on a card that does nothing.

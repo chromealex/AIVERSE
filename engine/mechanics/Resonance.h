@@ -1,5 +1,7 @@
 #pragma once
 #include "engine/core/Fixed.h"
+#include <cstdint>
+// Bodies that swing with a tone. In Fledge: engine/fledge/resonance.fdg, for Fixed and for FloatReal.
 
 namespace nemi::lib::mechanics::resonance {
 
@@ -23,33 +25,11 @@ using Drive = BasicDrive<Real>;
 using Resonator = BasicResonator<Real>;
 using Response = BasicResponse<Real>;
 
-template<class S> constexpr bool valid(BasicDrive<S> drive, BasicResonator<S> body, S prior) {
-    const S one = S::fromInt(1);
-    const S maxHz = S::fromInt(20000);
-    return drive.frequencyHz >= S{} && drive.frequencyHz <= maxHz
-        && (drive.frequencyHz > S{} || drive.intensity == S{})
-        && drive.intensity >= S{} && drive.intensity <= one
-        && body.naturalHz > S{} && body.naturalHz <= maxHz
-        && body.halfWidthHz >= one && body.halfWidthHz <= maxHz
-        && body.damping > S{} && body.damping <= one
-        && body.threshold > S{} && body.threshold <= one
-        && prior >= S{} && prior <= one;
-}
+template<class S> bool valid(BasicDrive<S> drive, BasicResonator<S> body, S prior);
 
 // One source, one receiver and one fixed tick. Never writes structural links,
 // device outputs or sound. Invalid input leaves the supplied level untouched.
-// SIMD: exempt — one scalar state transition with no bulk CPU loop.
-template<class S> BasicResponse<S> advance(BasicDrive<S> drive, BasicResonator<S> body, S prior) {
-    if (!valid(drive, body, prior)) return {prior, false};
-    const S offset = drive.frequencyHz - body.naturalHz;
-    const S band = body.halfWidthHz * body.halfWidthHz;
-    const S target = drive.intensity * (band / (band + offset * offset));
-    const S gap = fxAbs(target - prior);
-    // Guarantee the last quantized step reaches rest, even at low damping.
-    const S step = fxMin(gap, fxMax(gap * body.damping, S::fromRatio(1,65536)));
-    const S next = step == gap ? target : (target < prior ? prior - step : prior + step);
-    return {next, prior < body.threshold && next >= body.threshold};
-}
+template<class S> BasicResponse<S> advance(BasicDrive<S> drive, BasicResonator<S> body, S prior);
 
 // Incoming normalized energy is shared by this vertex and its children.
 // Transmission is bounded by the local share, even with no attenuation.
@@ -57,15 +37,7 @@ template<class S> struct BasicLink {
     S incoming{}, retention{}, integrity{};
     uint32_t children{};
 };
-template<class S> bool valid(const BasicLink<S>& link) {
-    const auto unit = [](S v){return v >= S{} && v <= S::fromInt(1);};
-    return unit(link.incoming) && unit(link.retention) && unit(link.integrity)
-        && link.children > 0 && link.children <= 65535;
-}
-template<class S> S transmit(const BasicLink<S>& link) {
-    if (!valid(link)) return {};
-    const S share = link.incoming / S::fromInt(1 + link.children);
-    return share * link.retention * link.integrity;
-}
+template<class S> bool valid(const BasicLink<S>& link);
+template<class S> S transmit(const BasicLink<S>& link);
 
 } // namespace nemi::lib::mechanics::resonance

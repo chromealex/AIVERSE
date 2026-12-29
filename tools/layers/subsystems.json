@@ -110,6 +110,7 @@
     "MorphLodTransfer.h",
     "RigAuthoring.h",
     "SculptDraw.cpp",
+    "SculptIds.cpp",
     "SculptGpuAlphaMask.h",
     "SculptGpuColorPixelOracle.h",
     "SculptGpuIdPass.h",

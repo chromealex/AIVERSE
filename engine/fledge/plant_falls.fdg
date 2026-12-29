@@ -1,0 +1,188 @@
+// The ledger of plants that nature has broken (engine/world/PhysisNatureFallHost.h): which break is told once, which plant already lies, what a repair
+// takes back and what an old ledger may forget. The records lie in the memory of the world, 26 words each; only the words named below are read.
+//
+// GPU-TWIN: exempt. A few records a tick, found by halving, and the order decides which one counts.
+
+const _ENTITY = 0
+const _TICK = 2
+const _EVENT = 4
+const _SPECIES = 6
+const _PLANT = 8
+const _HABIT = 10 // the low byte
+const _X = 12
+const _Z = 14
+const _HIGH = 16
+const _WAY_X = 17
+const _WAY_Z = 18
+const _HELD = 19 // permille
+const _BARE = 20
+const _SOIL = 22
+const _LIES = 24 // the low byte
+const _WORDS = 26
+
+const RETRY = -1
+const TOLD = -2
+
+fn _wide(w: [u32], at: int) -> u64 = u64(w[at])|u64(w[at+1])<<u64(32)
+fn _low(w: [u32], at: int) -> long = w[at]&255
+fn _lies(w: [u32], at: int) -> bool = _low(w, at+_LIES)!=0
+
+// -1000 to 1000 as 32 bits.
+fn _way(v: long) -> bool = v<=1000||v>=4294966296
+
+fn _sound(w: [u32], at: int) -> bool = _wide(w, at+_EVENT)!=u64(0)&&w[at+_SPECIES]!=0&&_wide(w, at+_PLANT)!=u64(0)&&_low(w, at+_HABIT)<=1&&_way(w[at+_WAY_X])&&_way(w[at+_WAY_Z])&&w[at+_HELD]<=1000
+
+// A record that may stand in the ledger. `nobody` is the entity that is none.
+fn sound(w: [u32], nobody: u64) -> bool = _wide(w, _ENTITY)!=nobody&&_sound(w, 0)
+
+// By entity, tick and event: below 0 when a comes first.
+fn _order(a: [u32], i: int, b: [u32], j: int) -> int {
+	for k in 0..3 {
+		let l = _wide(a, i+k*2)
+		let r = _wide(b, j+k*2)
+		if l!=r { return l<r ? -1 : 1 }
+	}
+	return 0
+}
+
+value struct RootId {
+	key: u64
+	species: u32
+}
+
+fn _root(w: [u32], at: int) -> RootId = RootId { key: _wide(w, at+_PLANT), species: w[at+_SPECIES] }
+
+fn _before(a, b: RootId) -> bool = a.species!=b.species ? a.species<b.species : a.key<b.key
+
+// Every plant has a name and none is there twice.
+fn plants_differ(plants: [RootId]) -> bool {
+	for p in plants { if p.species==0||p.key==u64(0) { return false } }
+	return _differ(plants)
+}
+
+// Sorts them.
+fn _differ(plants: [RootId]) -> bool {
+	sort_by(plants, (a, b) => _before(a, b))
+	for i in 1..max(len(plants), 1) { if !_before(plants[i-1], plants[i]) { return false } }
+	return true
+}
+
+// A ledger as it may be loaded: sound records in their order, and no plant lies twice.
+fn ledger_sound(w: [u32], nobody: u64) -> bool {
+	let lying: [RootId] = []
+	for r in 0..len(w)/_WORDS {
+		let at = r*_WORDS
+		if _wide(w, at+_ENTITY)==nobody||!_sound(w, at) { return false }
+		if r>0&&_order(w, at-_WORDS, w, at)>=0 { return false }
+		if _lies(w, at) { push(lying, _root(w, at)) }
+	}
+	return _differ(lying)
+}
+
+// Where a record stands or would stand.
+fn _place(w: [u32], record: [u32]) -> int {
+	var low = 0
+	var high = len(w)/_WORDS
+	while low<high {
+		let mid = low+(high-low)/2
+		if _order(w, mid*_WORDS, record, 0)<0 { low = mid+1 } else { high = mid }
+	}
+	return low
+}
+
+fn _same(a: [u32], i: int, b: [u32]) -> bool {
+	for k in [_SPECIES, _HIGH, _WAY_X, _WAY_Z, _HELD, _BARE] { if a[i+k]!=b[k] { return false } }
+	for k in [_PLANT, _X, _Z, _SOIL] { if _wide(a, i+k)!=_wide(b, k) { return false } }
+	return _low(a, i+_HABIT)==_low(b, _HABIT)
+}
+
+// Where a new record goes; TOLD when the very same one is there already; RETRY when it cannot be taken: another record of the same event, a plant
+// that lies already or a full ledger.
+fn placed(w: [u32], record: [u32], most: int) -> int {
+	let at = _place(w, record)
+	let count = len(w)/_WORDS
+	if at<count&&_order(w, at*_WORDS, record, 0)==0 { return _same(w, at*_WORDS, record)&&_lies(w, at*_WORDS) ? TOLD : RETRY }
+	if count>=most { return RETRY }
+	let root = _root(record, 0)
+	for r in 0..count {
+		let i = r*_WORDS
+		if w[i+_SPECIES]==root.species&&_lies(w, i)&&_wide(w, i+_PLANT)==root.key { return RETRY }
+	}
+	return at
+}
+
+// The record of an event that still lies, or -1.
+fn lying(w: [u32], record: [u32]) -> int {
+	let at = _place(w, record)
+	return at<len(w)/_WORDS&&_order(w, at*_WORDS, record, 0)==0&&_lies(w, at*_WORDS) ? at : -1
+}
+
+fn lies_of(w: [u32], entity: u64) -> bool {
+	for r in 0..len(w)/_WORDS { if _wide(w, r*_WORDS+_ENTITY)==entity&&_lies(w, r*_WORDS) { return true } }
+	return false
+}
+
+// The records to forget: taken back before the tick, the first `most` of them.
+fn old(w: [u32], before: u64, most: int) -> [int] {
+	let out: [int] = []
+	for r in 0..len(w)/_WORDS {
+		if len(out)>=most { break }
+		if !_lies(w, r*_WORDS)&&_wide(w, r*_WORDS+_TICK)<before { push(out, r) }
+	}
+	return out
+}
+
+value struct FallWay {
+	x, z: int // permille
+}
+
+// The way a stem falls under a wind of so many 65536th of a newton: the stronger axis counts 1000. With no wind it goes where its roots let go.
+fn fall_way(force_x, force_z: long, root_x, root_z: int) -> FallWay {
+	let cap: long = 13107200000 // 200,000 N
+	let x = min(max(force_x, 0-cap), cap)
+	let z = min(max(force_z, 0-cap), cap)
+	let most = max(x<0 ? 0-x : x, z<0 ? 0-z : z)
+	if most==0 { return FallWay { x: root_x, z: root_z } }
+	return FallWay { x: _permille(x, most), z: _permille(z, most) }
+}
+
+fn _permille(v, most: long) -> int = int(v/most*1000+v%most*1000/most)
+
+test "a plant falls once" {
+	let w: [u32] = []
+	for i in 0.._WORDS { push(w, 0) }
+	w[_ENTITY] = 5
+	w[_TICK] = 9
+	w[_EVENT] = 1
+	w[_SPECIES] = 3
+	w[_PLANT] = 7
+	w[_LIES] = 1
+	let none: [u32] = []
+	assert placed(none, w, 8)==0
+	assert placed(w, w, 8)==TOLD
+	let later = w[0.._WORDS]
+	later[_TICK] = 10
+	assert placed(w, later, 8)==RETRY
+	later[_PLANT] = 8
+	assert placed(w, later, 8)==1
+	assert placed(w, later, 1)==RETRY
+	assert lying(w, w)==0
+	assert lies_of(w, u64(5))
+	assert sound(w, u64(0))
+	w[_WAY_X] = 4294966296
+	assert sound(w, u64(0))
+	w[_WAY_X] = 4294966295
+	assert !sound(w, u64(0))
+	w[_WAY_X] = 0
+	assert ledger_sound(w, u64(0))
+	assert len(old(w, u64(100), 4))==0
+	w[_LIES] = 0
+	assert len(old(w, u64(10), 4))==1
+}
+
+test "the stronger wind counts a thousand" {
+	let way = fall_way(131072, 0-65536, 1, 2)
+	assert way.x==1000
+	assert way.z==-500
+	assert fall_way(0, 0, 1, 2).z==2
+}
