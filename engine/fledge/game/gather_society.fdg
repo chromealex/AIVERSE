@@ -54,13 +54,21 @@ fn _register[T](parts: registry.Registry, w: world.World, pool: world.Pool[T], n
 	registry.part(parts,part,registry.COMPONENT)
 }
 
-fn install(w: world.World, parts: registry.Registry, actors: [ecs.Entity], slots: int) -> Runtime! {
-	if len(actors)!=3||slots<1||slots>16 { fail("Community demo requires three workers and 1-16 slots") }
-	let r = Runtime { people:world.member(w), contacts:world.member(w), messages:world.member(w), scopes:world.member(w) }
+// The basic suite has only three schemas. Disclosure is opt-in and
+// the worker placements below belong to the Gather demo alone.
+fn empty(w: world.World) -> Runtime = Runtime { people:world.member(w), contacts:world.member(w), messages:world.member(w), scopes:world.member(w) }
+
+fn register(w: world.World, parts: registry.Registry, r: Runtime) {
 	let nobody = ecs.nobody()
 	_register(parts,w,r.people,"society.person",_person(),_read_person)
 	_register(parts,w,r.contacts,"society.contact",society.SocietyContact { source:nobody,target:nobody,trust:1000,on:true },_contact)
 	_register(parts,w,r.messages,"society.message",society.SocietyMessage { source:nobody,topics:0,on:true },_message)
+}
+
+fn install(w: world.World, parts: registry.Registry, actors: [ecs.Entity], slots: int) -> Runtime! {
+	if len(actors)!=3||slots<1||slots>16 { fail("Community demo requires three workers and 1-16 slots") }
+	let r = empty(w)
+	register(w,parts,r)
 	_register(parts,w,r.scopes,"society.disclosure.scope",society.SocietyScope { shares:0,takes:society.ALL },_scope)
 	let topics = (u64(1)<<slots)-1
 	for e in actors {
