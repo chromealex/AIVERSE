@@ -491,19 +491,6 @@ void MapGrid::finishPath(const PathSearch& s, MapPathJob& j, const std::vector<i
     j.found = found && !j.aside;
 }
 
-fledge::MapTable MapGrid::pathStepTable(const MapPathJob& j) {
-    PathSearch s;
-    useRules(s, j);
-    return fledge::mapCellTable(land(j.layer), walker(s));
-}
-
-void MapGrid::finishPathCells(MapPathJob& j, const std::vector<int>& cells, bool found) {
-    PathSearch s;
-    useRules(s, j);
-    j.out.clear();
-    finishPath(s, j, cells, found);
-}
-
 int RoadGraph::nodeOf(Entity e) const {
     for (size_t i = 0; i < nodes.size(); ++i) if (nodes[i] == e) return int(i);
     return -1;

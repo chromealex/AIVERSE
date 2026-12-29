@@ -9,7 +9,6 @@
 #include "engine/view/GridGeometry.h"
 #include "engine/render/TriangleFacing.h"
 #include "engine/core/FixedMath.h"
-#include "engine/spatial/QuadtreeLod.h"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -1187,13 +1186,12 @@ void PlanetRenderer::draw(Renderer3D& r, const render::SphereViewFrame& fr, doub
         const float occR = pb.radius + std::min(b.surf->minHeight(), 0.0f) - 1.0f;
         const auto horizon=::nemi::view::SphericalHorizon::fromLocalCamera(
             eyeL,occR);
-        // CDLOD selection: leaf range lodRange, doubling per level. SPATIUM
-        // owns the depth-first walk (face roots 0..5, last pushed first;
-        // children pushed 0..3); the planet keeps its chunk tree and tests.
-        static constexpr std::array<int,6> faceRoots{0,1,2,3,4,5};
-        ::nemi::spatial::refineQuadtreeDepthFirst<int>(faceRoots,
-            [&](const int& ci,std::size_t,std::array<int,4>& children) {
-            using ::nemi::spatial::QuadRefine;
+        // CDLOD selection: leaf range lodRange, doubling per level. The six
+        // faces are the first chunks; what was added last is looked at first.
+        std::vector<int> pending{0,1,2,3,4,5};
+        while (!pending.empty()) {
+            const int ci = pending.back();
+            pending.pop_back();
             Chunk& c = b.chunks[size_t(ci)];
             // Generic View geometry bounds now own spherical horizon math;
             // the planet module still owns its own local frame and LOD tree.
@@ -1202,10 +1200,10 @@ void PlanetRenderer::draw(Renderer3D& r, const render::SphereViewFrame& fr, doub
             const float outer=mayHaveSea?std::max(c.maxR,seaRadius):c.maxR;
             const float bounds=c.boundR+(mayHaveSea?std::max(0.f,seaRadius-c.minR):0.f);
             if(horizon.hidden(c.dir,c.cosAngle,outer)) {
-                ++stats_.culledHorizon;return QuadRefine::Cull;
+                ++stats_.culledHorizon;continue;
             }
             const float3 cv = C + rot.transformDir(c.center);
-            if (!frustum.visibleSphere(cv, bounds)) { ++stats_.culledFrustum; return QuadRefine::Cull; }
+            if (!frustum.visibleSphere(cv, bounds)) { ++stats_.culledFrustum; continue; }
             const float d = std::max(length(cv - eye) - c.boundR, 0.0f);
             // detail grids: leaves are 16 samples (16 / k cells); 1.5 / k keeps triangles ~1.5x smaller on screen
             const float range = options.lodRange * float(1 << c.level) * (b.surf->detailScale() ? 1.5f / float(b.surf->detailScale()) : 1.0f);
@@ -1217,7 +1215,7 @@ void PlanetRenderer::draw(Renderer3D& r, const render::SphereViewFrame& fr, doub
                     for (int k = 0; k < 4; ++k) { Chunk& ch = b.chunks[size_t(c.child + k)]; if (!ch.built) { buildChunk(dev, pb, b, ch); --buildBudget; } }
                     ready = true;
                 }
-                if (ready||c.caveDescendant) { for (int k = 0; k < 4; ++k) children[size_t(k)] = c.child + k; return QuadRefine::Split; }
+                if (ready||c.caveDescendant) { for (int k = 0; k < 4; ++k) pending.push_back(c.child + k); continue; }
             }
             if (!c.built) buildChunk(dev, pb, b, c);
             // morph towards the parent level over the last quarter of this level's range
@@ -1225,8 +1223,7 @@ void PlanetRenderer::draw(Renderer3D& r, const render::SphereViewFrame& fr, doub
             items->push_back({&c, !c.caveCut&&c.level + 1 < b.levels ? start : 1e9f, !c.caveCut&&c.level + 1 < b.levels ? end : 2e9f, int(bi)});
             ++stats_.drawn;
             stats_.triangles += (c.caveCut?c.caveIndices:c.indexCount) / 3;
-            return QuadRefine::Select;
-        });
+        }
     }
     const int tier = tierFor(r);
     gfx::PipelineHandle pipe = terrainPipe(dev, tier, false), ocean = terrainPipe(dev, tier, true);

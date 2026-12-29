@@ -1,5 +1,7 @@
 #pragma once
 #include "engine/physics/StaticBoxBatch.h"
+#include <algorithm>
+#include <cmath>
 #include "engine/physics/StaticBoxReference.h"
 #include <map>
 #include <memory>

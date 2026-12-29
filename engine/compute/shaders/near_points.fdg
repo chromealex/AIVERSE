@@ -1,4 +1,4 @@
-// The nearest points through a tree of boxes that halves them (engine/fledge/SpaceIndex.h, GpuKdTreeKnn.h). All coordinates are whole
+// The nearest points through a tree of boxes that halves them (spatial/kd of the Fledge package). All coordinates are whole
 // numbers, so distances are exact.
 use boxes
 

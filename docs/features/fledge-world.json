@@ -432,7 +432,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "tests/fledge/trees.cpp, tree_foliage.cpp, tree_mesh.cpp, plants.cpp, water.cpp, forest.cpp, land.cpp, horizon.cpp, map_make.cpp, map_fill.cpp, map_fields.cpp, caves.cpp, cave_seams.cpp, cave_holes.cpp, fog_sight.cpp, planet_sight.cpp, traffic_net.cpp, face_shapes.cpp, skin_pick.cpp, skin_weights.cpp, hair.cpp, people_looks.cpp, people_faces.cpp, people_metahuman.cpp, people_motion.cpp, meadow.cpp, ground_brush.cpp, nature_cues.cpp and building_pages.cpp hold results of the C++; the terraweave_*, nereid_* and gen_* tests stay.",
+      "note": "tests/fledge/trees.cpp, tree_foliage.cpp, tree_mesh.cpp, plants.cpp, water.cpp, forest.cpp, land.cpp, horizon.cpp, map_make.cpp, map_fill.cpp, map_fields.cpp, caves.cpp, cave_seams.cpp, cave_holes.cpp, fog_sight.cpp, planet_sight.cpp, traffic_net.cpp, face_shapes.cpp, skin_pick.cpp, skin_weights.cpp, hair.cpp, people_looks.cpp, people_faces.cpp, people_metahuman.cpp, people_motion.cpp, meadow.cpp, ground_brush.cpp, nature_cues.cpp and building_pages.cpp, building_ways.cpp hold results of the C++; the terraweave_*, nereid_* and gen_* tests stay.",
       "evidence": []
     },
     "handoff": {

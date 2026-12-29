@@ -411,7 +411,6 @@
     "tests/render/camera_model_snapshot.cpp",
     "tests/render/gles_capture_lens_prisma.cpp",
     "tests/render/lens_metal_frame.cpp",
-    "tests/render/nav_gpu_cells_fixture.h",
     "tests/render/rt_terrain_vulkan.cpp",
     "tests/render/runtime_building_model_compile.cpp",
     "tests/render/texture_graph_gpu_acceptance.h",

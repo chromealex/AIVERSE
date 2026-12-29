@@ -1,4 +1,4 @@
-// Points on a sphere near a place (engine/spatial/SphereIndex.h, GpuSphereIndex.h), by the exact square of the chord. The points
+// Points on a sphere near a place (cells: engine/fledge/space_rows.fdg), by the exact square of the chord. The points
 // lie in cells, each with a ball around it: xyz and radius.
 use wide
 use rows

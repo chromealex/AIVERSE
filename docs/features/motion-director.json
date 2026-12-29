@@ -38,7 +38,6 @@
     "engine/animation/director/StubMotionProvider.h",
     "engine/compute/ComputeTwinCatalog.h",
     "engine/core/CurveKernels.h",
-    "engine/core/FixedCurves.h",
     "examples/animation/motion-provider/sway.provider.json",
     "examples/animation/motion-provider/sway_provider.py",
     "skills/gameplay/nemi-motionweave/SKILL.md",

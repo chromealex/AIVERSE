@@ -16,7 +16,6 @@
     "engine/animation/MotionWeaveSourceBridge.h",
     "engine/assets/building-recipes/multiuse-open.json",
     "engine/assets/building-recipes/vertical-circulation.json",
-    "engine/bake/MeshDistanceGrid.h",
     "engine/bots/NavMesh.h",
     "engine/buildings/BridgeWorldIntegration.h",
     "engine/buildings/BuildingActorLifecycleTick.h",

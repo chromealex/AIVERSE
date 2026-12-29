@@ -1,4 +1,4 @@
-// Which rooms does an eye see through the openings between them (engine/spatial/PortalVisibility.h, GpuPortalVisibility.h)? It
+// Which rooms does an eye see through the openings between them (geometry/rooms of Fledge, engine/fledge/room_rows.fdg)? It
 // goes from room to room, and each opening cuts what can be seen behind it.
 
 const DEEP = 16 // rooms behind each other

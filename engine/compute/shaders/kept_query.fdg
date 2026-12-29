@@ -1,5 +1,5 @@
 // Which of many boxes are seen, where a box that has not changed keeps its answer while the view stays
-// (engine/spatial/GpuTemporalVisibility.h).
+// (engine/fledge/kept_seen.fdg).
 use bounds
 
 struct Params {

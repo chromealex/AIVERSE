@@ -1,11 +1,16 @@
 #pragma once
 #include "engine/core/ECS.h"
-#include "engine/core/PhysicalUnits.h"
+#include "engine/core/Fixed.h"
 #include "engine/mechanics/Namespace.h"
 #include <cmath>
 #include <cstdint>
 #include <limits>
 #include <utility>
+
+namespace nemi::units {
+// The units of properties that can be exchanged. Conversions: engine/fledge/units.fdg.
+enum class Unit : uint8_t { Kilogram, Ratio, Count };
+} // namespace nemi::units
 
 namespace nemi::lib::mechanics::transmute {
 

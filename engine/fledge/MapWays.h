@@ -124,22 +124,4 @@ struct MapField {
 // The direction of the step down from a cell with some cost, -1 for none; `around`: the costs of its neighbours.
 int mapDown(const MapLand& land, int cell, uint32_t cost, const std::array<uint32_t, 8>& around, int size = 0, std::span<const uint8_t> room = {});
 
-// The steps of these searches for GpuCellSearch: the steps of node n are [first[n], first[n + 1]), each where it goes and
-// its cost.
-struct MapTable {
-    std::vector<uint32_t> first;
-    std::vector<std::array<uint32_t, 2>> steps;
-    uint32_t nodes() const { return first.empty() ? 0u : uint32_t(first.size() - 1); }
-};
-MapTable mapCellTable(const MapLand& land, const MapBody& body);                                  // mapWay
-MapTable mapTileTable(const MapLand& land, const MapTiles& tiles, int tile);                      // costs between doors
-MapTable mapBackTable(const MapLand& land, const MapTiles& tiles, int tile, int size = 0, std::span<const uint8_t> room = {});   // mapCosts
-MapTable mapDoorTable(const MapLand& land, const MapTiles& tiles, const MapDoors& doors);         // MapField
-struct MapRouteTable {
-    MapTable table;                        // the start is the node before the last, the goal the last one
-    std::vector<int32_t> cells;
-    std::vector<uint32_t> guess;
-};
-MapRouteTable mapRouteTable(const MapLand& land, const MapTiles& tiles, const MapDoors& doors, const MapAim& aim, int body, int start, int goal);
-
 } // namespace nemi::fledge

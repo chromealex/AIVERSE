@@ -159,7 +159,7 @@ inline bool validLiquaParams(const BasicLiquaParams<S>& p) { return fledge::liqu
 inline constexpr int kLiquaBoundarySamples = 16;
 
 // Static solid geometry as a signed distance grid in world units (negative inside the solid). Values are sampled
-// at origin + cell * (x, y, z), x fastest. Build it from a baked SDF volume (engine/spatial/MeshSdf.h SdfVolume) or
+// at origin + cell * (x, y, z), x fastest. Build it from a baked SDF volume (engine/bake/fledge/MeshField.h) or
 // from analytic shapes; in the deterministic mode keep the baked values as data so every machine loads the same.
 template <class S>
 struct BasicLiquaSdf {

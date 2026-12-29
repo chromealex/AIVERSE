@@ -28,7 +28,6 @@
     "tests/libraries/nav_composite.cpp",
     "tests/libraries/nav_links.cpp",
     "tests/libraries/nav_path_migration.cpp",
-    "tests/render/nav_gpu_composite_fixture.h",
     "tests/terraweave_caverns_shadow_owners_test.cpp",
     "tests/tests_navmesh.inc",
     "tests/world/async.cpp",

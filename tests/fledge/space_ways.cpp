@@ -1,5 +1,5 @@
 // Ways through spaces (engine/fledge/SpaceWays.h): digests of the old C++ searches (engine/nav, 5.x) for the same spaces, a very large
-// space and what is refused. tests/libraries/nav_volume.cpp and nav_sparse.cpp check the ways themselves.
+// space and what is refused. tests/libraries/nav_volume.cpp and the tests of the package `navigation` check the ways themselves.
 #include "engine/fledge/SpaceWays.h"
 #include <cstdio>
 #include <functional>

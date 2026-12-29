@@ -7,12 +7,12 @@ use breaking
 use collections
 use crowd_rules
 use geometry/space as corner_space
-use grid_ways
+use float_tree
 use light_bake
 use map_flow
 use map_steps
-use map_tables
 use map_ways
+use mesh_field
 use meta_host
 use game_data
 use game_rows
@@ -22,6 +22,7 @@ use msgpack
 use nav_ground
 use navigation/ground as floor_finder
 use pack_file
+use patch_payloads
 use ray_tree
 use real
 use road_edit
@@ -31,14 +32,13 @@ use road_net
 use road_paint
 use road_rows
 use road_shapes
+use relaunch
 use road_types
 use sealing
 use signing
-use space_rows
 use space_ways
 use spatial
-use spatial/kd
-use sphere_ways
+use static_boxes
 use vectors
 
 // RGBA of the tile of a material of the roads.
@@ -162,6 +162,7 @@ fn _silent(issue: str) {}
 	return road_rows.cover(n, road_net.build(n), wide, high)
 }
 
+// Searches in three dimensions: space_ways.fdg.
 // A network after a change in the editor: road_edit.changed says how the rows look.
 @export(nemi_fdg_road_changed) fn road_changed(net, order: [real.Fix], kinds: [str], wet: [u8], wide: int) -> [real.Fix]! {
 	return road_edit.changed(net, order, kinds, wet, wide)
@@ -171,32 +172,6 @@ fn _silent(issue: str) {}
 	return road_edit.changed(net, order, kinds, wet, wide)
 }
 
-// Searches on grids of cells: grid_ways.fdg says how the rows look.
-@export(nemi_fdg_grid_ways) fn grid_ways_of(kind, wide, high: int, cost: [u8], links: [long], ends: [int]) -> [long] {
-	return grid_ways.ways(kind, wide, high, cost, links, ends)
-}
-
-@export(nemi_fdg_grid_field) fn grid_field(wide, high: int, cost: [u8], links: [long], goals: [int]) -> [long] {
-	return grid_ways.field(wide, high, cost, links, goals)
-}
-
-@export(nemi_fdg_grid_pull) fn grid_pull(wide, high: int, cost: [u8], cells: [int], most: int) -> [int] {
-	return grid_ways.pull(wide, high, cost, cells, most)
-}
-
-@export(nemi_fdg_grid_replan) fn grid_replan(wide, high: int, cost: [u8], links: [long], start, goal: int, from_start: bool, steps: [int]) -> [long] {
-	return grid_ways.replan(wide, high, cost, links, start, goal, from_start, steps)
-}
-
-@export(nemi_fdg_grid_together) fn grid_together(wide, high: int, cost: [u8], links: [long], ends: [int], best: bool, wait: long, ticks, looked, tries: int) -> [long] {
-	return grid_ways.together(wide, high, cost, links, ends, best, wait, ticks, looked, tries)
-}
-
-@export(nemi_fdg_grid_meeting) fn grid_meeting(counts, cells: [int]) -> [int] {
-	return grid_ways.meeting(counts, cells)
-}
-
-// The same in three dimensions: space_ways.fdg.
 @export(nemi_fdg_space_ways) fn space_ways_of(kind: int, size, bricks: [int], blocked: [u32], links: [long], ends: [int], most: int) -> [long] {
 	return space_ways.ways(kind, size, bricks, blocked, links, ends, most)
 }
@@ -215,39 +190,6 @@ fn _silent(issue: str) {}
 
 @export(nemi_fdg_space_rooms) fn space_rooms(size, bricks: [int], blocked: [u32], links: [long]) -> [long] {
 	return space_ways.rooms(size, bricks, blocked, links)
-}
-
-// Ways over a sphere: sphere_ways.fdg says how the rows look.
-@export(nemi_fdg_sphere_ways) fn sphere_ways_of(far: bool, frequency: int, cost: [u8], links: [long], ends: [int], most: int) -> [long] {
-	return sphere_ways.ways(far, frequency, cost, links, ends, most)
-}
-
-@export(nemi_fdg_sphere_field) fn sphere_field(frequency: int, cost: [u8], links: [long], goals: [int]) -> [long] {
-	return sphere_ways.field(frequency, cost, links, goals)
-}
-
-@export(nemi_fdg_sphere_walks) fn sphere_walks(frequency: int, cost: [u8], ends: [int]) -> [long] {
-	return sphere_ways.walks(frequency, cost, ends)
-}
-
-@export(nemi_fdg_sphere_pull) fn sphere_pull(frequency: int, cost: [u8], links: [long], way: [int], most: int) -> [long] {
-	return sphere_ways.pull(frequency, cost, links, way, most)
-}
-
-@export(nemi_fdg_sphere_route) fn sphere_route(frequency: int, cost: [u8], links: [long], way: [int], radius: f64, distances: [f64]) -> [f64] {
-	return sphere_ways.route(frequency, cost, links, way, radius, distances)
-}
-
-@export(nemi_fdg_sphere_steps) fn sphere_steps(kind, level, frequency: int, cost: [u8], links: [long]) -> [u32] {
-	return sphere_ways.steps(kind, level, frequency, cost, links)
-}
-
-@export(nemi_fdg_sphere_bounds) fn sphere_bounds(level, frequency: int, cost: [u8], links: [long], goals: [int]) -> [u32] {
-	return sphere_ways.bounds(level, frequency, cost, links, goals)
-}
-
-@export(nemi_fdg_sphere_levels) fn sphere_levels(frequency: int, cost: [u8], links: [long]) -> [int] {
-	return sphere_ways.levels(frequency, cost, links)
 }
 
 // Units that keep clear of each other, fly as a flock or stand in formation: crowd_rules.fdg says how the rows look.
@@ -289,29 +231,6 @@ fn _silent(issue: str) {}
 
 @export(nemi_fdg_crowd_beside_float) fn crowd_beside_float(leader, offset: [real.Float], yaw, pitch: real.Float) {
 	crowd_rules.beside(leader, offset, yaw, pitch)
-}
-
-// An R-tree of boxes as space_rows.boxes gives it.
-@export(nemi_fdg_box_tree) fn box_tree(items: [spatial.Item]) -> [int] {
-	return space_rows.boxes(items)
-}
-
-// A kd-tree of points as space_rows.points gives it.
-@export(nemi_fdg_point_tree) fn point_tree(points: [kd.Vec]) -> [f64] {
-	return space_rows.points(points)
-}
-
-@export(nemi_fdg_near_points) fn near_points(points, questions: [kd.Vec], count: int) -> [kd.Neighbor] {
-	return space_rows.nearest(points, questions, count)
-}
-
-// When boxes that move touch. `valid` gets 1 if they are right.
-@export(nemi_fdg_box_contacts) fn box_contacts(movers: [space_rows.Mover], still: [spatial.Item], valid: [int]) -> [space_rows.Contact] {
-	if let found = space_rows.contacts(movers, still) {
-		valid[0] = 1
-		return found
-	}
-	return []
 }
 
 // Content packs, .rpak (engine/pack/Pack.h): pack_file.fdg.
@@ -585,34 +504,6 @@ fn _field(t: map_ways.Tiles, at, data, base, goals: [int], cost: [u32], done: [u
 @export(nemi_fdg_map_down) fn map_down(n: [int], steps: [u8], beside: [int], cell: int, cost: long, around: [u32], room: [u8]) -> int =
 	map_flow.down(_land(n, steps, beside), cell, cost, around, n[2], room)
 
-// Tables for the kernels: 0 all cells for a body, 1 the cells of a tile, 2 the way back over a tile, 3 the way back over the doors
-@export(nemi_fdg_map_table) fn map_table(kind: int, n: [int], steps, room, taken: [u8], beside, of, parts, at, data: [int], tile: int) -> [int] {
-	let t = _tiles(n, steps, beside, of, parts)
-	if kind==0 { return map_tables.cells(t.land, _walker(n, room, taken)) }
-	if kind==1 { return map_tables.tile(t, tile) }
-	if kind==2 { return map_tables.back(t, tile, n[2], room) }
-	return map_tables.doors(t, map_ways.Doors { at: at, data: data })
-}
-
-fn _route_table[T: real.Real](kind: int, t: map_ways.Tiles, d: map_ways.Doors, n: [int], middles, aim: [T], ask: [int]) -> [int] {
-	let r = map_ways.route(t, d, ask[0], ask[1], ask[2], ask[3])
-	if kind==4 { return map_tables.route(t, d, r) }
-	let out: [int] = []
-	for id in 0..r.base[len(r.base)-1]+2 {
-		let cell = map_ways.cell_of(d, r, id, ask[2], ask[3])
-		push(out, cell)
-		push(out, int(len(middles)==0 ? map_ways.from(_straight(n), cell) : map_ways.through(_through(middles, aim), cell)))
-	}
-	return out
-}
-
-// 4 the way over tiles, 5 its cells with the guesses for each
-@export(nemi_fdg_map_route_table) fn map_route_table(kind: int, n: [int], steps: [u8], beside, of, parts, at, data: [int], middles, aim: [real.Fix], ask: [int]) -> [int] =
-	_route_table(kind, _tiles(n, steps, beside, of, parts), map_ways.Doors { at: at, data: data }, n, middles, aim, ask)
-
-@export(nemi_fdg_map_route_table_float) fn map_route_table_float(kind: int, n: [int], steps: [u8], beside, of, parts, at, data: [int], middles, aim: [real.Float], ask: [int]) -> [int] =
-	_route_table(kind, _tiles(n, steps, beside, of, parts), map_ways.Doors { at: at, data: data }, n, middles, aim, ask)
-
 // BLAKE2b into `out`, with a key if there is one.
 @export(nemi_fdg_blake_hash) fn blake_hash(out, key, data: [u8]) { blake.hash(out, key, data) }
 
@@ -658,6 +549,44 @@ fn _given(b: breaking.Broken, piece: fn(breaking.BreakPiece), triangle: fn(int, 
 	_given(breaking.cut(corners, triangles, corner_space.vec(f64(point.x), f64(point.y), f64(point.z)), corner_space.vec(f64(normal.x), f64(normal.y), f64(normal.z)), uv), piece, triangle, beside)
 
 @export(nemi_fdg_whole_piece) fn whole_piece(corners: [breaking.BreakCorner], triangles: [int]) -> breaking.BreakPiece = breaking.whole(corners, triangles)
+
+// Volumes of distances to a mesh: mesh_field.fdg. `place` has one and `work` one number, both are written; `problem` is called if there
+// is no volume.
+@export(nemi_fdg_mesh_field) fn mesh_field_of(points: [vectors.Vec], corners: [int], size: int, turn: [f32], most: long, place: [mesh_field.Place], work: [long], problem: fn(str)) -> [f32] {
+	let m = mesh_field.mesh(points, corners, size, turn)
+	place[0] = m.place
+	if m.problem!="" {
+		problem(m.problem)
+		return []
+	}
+	let f = mesh_field.bake(m, most)
+	work[0] = f.work
+	if f.problem!="" { problem(f.problem) }
+	return f.values
+}
+
+@export(nemi_fdg_mesh_field_near) fn mesh_field_near(step: f32) -> f64 { return mesh_field.near(step) }
+
+// The rows of the kernel; `order` has room for each triangle and `triangles` for 40 numbers each.
+@export(nemi_fdg_mesh_field_rows) fn mesh_field_rows(points: [vectors.Vec], corners: [int], size: int, turn: [f32], place: [mesh_field.Place], order: [int], triangles: [f32], problem: fn(str)) -> [mesh_field.FieldNode] {
+	let m = mesh_field.mesh(points, corners, size, turn)
+	place[0] = m.place
+	if m.problem!="" {
+		problem(m.problem)
+		return []
+	}
+	let r = mesh_field.rows(m)
+	for i in 0..len(r.order) { order[i] = r.order[i] }
+	for i in 0..len(r.triangles) { triangles[i] = r.triangles[i] }
+	return r.nodes
+}
+
+// A tree over boxes for kernels: float_tree.fdg, four boxes to a leaf. `order` has room for each box.
+@export(nemi_fdg_box_nodes) fn box_nodes(low, high: [vectors.Vec], order: [int]) -> [mesh_field.FieldNode] {
+	let t = float_tree.tree(low, high, 4)??float_tree.Tree { nodes: [], order: [] }
+	for i in 0..len(t.order) { order[i] = t.order[i] }
+	return mesh_field.nodes(t)
+}
 
 // The game services (engine/meta/Service.h): meta_host.fdg.
 @export(nemi_fdg_meta_wrong) fn meta_wrong(kind, source: str) -> str = meta_host.wrong(kind, source)
@@ -705,3 +634,98 @@ fn _given(b: breaking.Broken, piece: fn(breaking.BreakPiece), triangle: fn(int, 
 
 @export(nemi_fdg_atlas_extract) fn atlas_extract(page: [u32], page_w, page_h: int, texture: [int], mesh: [f32], out: [u32], out_w, out_h, dx, dy: int) -> bool =
 	atlas_pages.extract(page, page_w, page_h, texture, mesh, out, out_w, out_h, dx, dy)
+
+// A game that goes on in a build made anew (engine/livepatch/Relaunch.h): relaunch.fdg says how the rows look.
+@export(nemi_fdg_relaunch_wrong) fn relaunch_wrong(ticks: long, probes: [str]) -> str = relaunch.wrong(ticks, probes)
+
+@export(nemi_fdg_relaunch_head) fn relaunch_head(patch, build, project: str, tick, checksum, state: long, numbers: [long], texts: [str], save: [u8]) -> [u8]! {
+	return relaunch.head(relaunch.Bundle { patch, build, project, tick, checksum, state, preview: len(texts)==0 ? none : relaunch.of_rows(numbers, texts) }, save)
+}
+
+@export(nemi_fdg_relaunch_open) fn relaunch_open(data: [u8], texts: fn(str)) -> [long]! {
+	let numbers: [long] = []
+	relaunch.opened_rows(relaunch.open(data)?, numbers, texts)
+	return numbers
+}
+
+@export(nemi_fdg_relaunch_report) fn relaunch_report(patch, build: str, tick: long, restored: bool, trouble: str, old: [long], old_texts: [str], new: [long], new_texts: [str]) -> str {
+	let nothing = relaunch.Trace { tick, target: "", digest: "", state: [], probes: [], values: [], there: [] }
+	return relaunch.report(patch, build, tick, restored, trouble, trouble=="" ? relaunch.of_rows(old, old_texts) : nothing, trouble=="" ? relaunch.of_rows(new, new_texts) : nothing)
+}
+
+// What changes of a running game ask for (engine/fledge/PatchPayloads.h): patch_payloads.fdg.
+fn _tell(found: [str], texts: fn(str)) {
+	for s in found { texts(s) }
+}
+
+@export(nemi_fdg_patch_numbers) fn patch_numbers(target, prefix: str, many: int, most: long) -> [long] = patch_payloads.numbers(target, prefix, many, most)
+
+@export(nemi_fdg_patch_after) fn patch_after(target, prefix: str, most: int) -> str = patch_payloads.after(target, prefix, most)
+
+@export(nemi_fdg_patch_look_type) fn patch_look_type(target: str) -> str = patch_payloads.look_type(target)
+
+@export(nemi_fdg_patch_ui_path) fn patch_ui_path(target: str) -> str = patch_payloads.ui_path(target)
+
+@export(nemi_fdg_patch_model_place) fn patch_model_place(target: str, index: [int]) -> str {
+	let p = patch_payloads.model_place(target)
+	index[0] = p.index
+	return p.kind
+}
+
+@export(nemi_fdg_patch_is_ui_text) fn patch_is_ui_text(b: [u8]) -> bool = patch_payloads.is_ui_text(b)
+
+@export(nemi_fdg_patch_values) fn patch_values(kind: int, payload: str, ids: [long], out: [f32]) -> bool = patch_payloads.values(kind, payload, ids, out)
+
+@export(nemi_fdg_patch_documents) fn patch_documents(kind: int, payload: str, ids: [long], texts: fn(str)) -> bool {
+	let found: [str] = []
+	let good = patch_payloads.documents(kind, payload, ids, found)
+	if good { _tell(found, texts) }
+	return good
+}
+
+@export(nemi_fdg_patch_entity_effects) fn patch_entity_effects(payload: str, version: [long]) -> str! = patch_payloads.entity_effects(payload, version)
+
+@export(nemi_fdg_patch_look) fn patch_look(old, payload: str) -> str = patch_payloads.look(old, payload)
+
+@export(nemi_fdg_patch_entity_look) fn patch_entity_look(payload: str, out: [f64], texts: fn(str)) -> bool {
+	let found: [str] = []
+	let good = patch_payloads.entity_look(payload, out, found)
+	if good { _tell(found, texts) }
+	return good
+}
+
+@export(nemi_fdg_patch_new_types) fn patch_new_types(payload: str, texts: fn(str)) -> [f64]! {
+	let found: [str] = []
+	let out = patch_payloads.new_types(payload, found)?
+	_tell(found, texts)
+	return out
+}
+
+@export(nemi_fdg_patch_with_types) fn patch_with_types(rules: str, ids, types, wanted: [str]) -> str! = patch_payloads.with_types(rules, ids, types, wanted)
+
+@export(nemi_fdg_patch_strokes) fn patch_strokes(payload: str) -> [f64]! = patch_payloads.strokes(payload)
+
+@export(nemi_fdg_patch_model) fn patch_model(b: [u8], texts: fn(str)) -> [long] {
+	let found: [str] = []
+	let out = patch_payloads.model(b, found)
+	_tell(found, texts)
+	return out
+}
+
+@export(nemi_fdg_patch_sounds) fn patch_sounds(b: [u8]) -> [long] = patch_payloads.sounds(b)
+
+@export(nemi_fdg_patch_made_sound) fn patch_made_sound(b: [u8]) -> str = patch_payloads.made_sound(b)
+
+@export(nemi_fdg_patch_is_pictures) fn patch_is_pictures(b: [u8]) -> bool = patch_payloads.is_pictures(b)
+
+@export(nemi_fdg_patch_pictures) fn patch_pictures(b: [u8], ids: [long], texts: fn(str)) -> [long] {
+	let found: [str] = []
+	let out = patch_payloads.pictures(b, ids, found)
+	_tell(found, texts)
+	return out
+}
+
+// Boxes of a level for the physics scene (engine/physics/StaticBoxBatch.h).
+@export(nemi_fdg_static_boxes) fn static_boxes_of(boxes: [static_boxes.GivenBox], x, y, z: f64) -> [static_boxes.StaticBody] {
+	return static_boxes.prepare(boxes, corner_space.vec(x, y, z))
+}

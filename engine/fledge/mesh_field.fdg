@@ -1,0 +1,243 @@
+// Volumes of distances to a closed mesh, negative inside: baked here, or by the kernel `mesh_distance` from the rows made here; and
+// what is between the points of such a volume.
+use float_tree
+use geometry/distance
+use math
+use vectors
+
+const MOST_SIZE = 128
+const MOST_TRIANGLES = 32768
+const _WORK = 1<<28 // nodes and triangles looked at; a quarter of that for a volume that an editor makes while it is used
+const _QUICK = 32
+
+// A volume of size * size * size points, x before y before z.
+value struct Place {
+	low: vectors.Vec
+	step: f32
+	size: int
+}
+
+struct Mesh {
+	points: [f64]   // each place once
+	corners: [int]
+	place: Place
+	problem: str    // empty if the mesh and the volume are good; the rest is then empty
+}
+
+fn _bad(problem: str) -> Mesh { return Mesh { points: [], corners: [], place: Place { low: vectors.vec(0.0, 0.0, 0.0), step: 1.0, size: 0 }, problem: problem } }
+
+fn _good(v: vectors.Vec) -> bool { return abs(v.x)<=1e6&&abs(v.y)<=1e6&&abs(v.z)<=1e6 }
+
+// `turn` is a matrix, row after row. Corners at the same place become one; only a closed mesh whose triangles all face the same way
+// is taken. It does not find triangles that go through each other.
+fn mesh(points: [vectors.Vec], corners: [int], size: int, turn: [f32]) -> Mesh {
+	if size<4||size>MOST_SIZE { return _bad($"SDF bake dimension must be 4..{MOST_SIZE}") }
+	let n = len(corners)/3
+	if n==0||len(corners)%3!=0||n>MOST_TRIANGLES||len(points)>3*MOST_TRIANGLES { return _bad("SDF mesh triangle/vertex budget exceeded or invalid triangles") }
+	if len(turn)!=16 { return _bad("invalid transform") }
+	for x in turn { if !(abs(x)<=3.4e38) { return _bad("invalid transform") } }
+	if turn[12]!=0.0||turn[13]!=0.0||turn[14]!=0.0||turn[15]!=1.0 { return _bad("SDF bake requires affine transform") }
+
+	var room = 16
+	while room<2*len(points) { room *= 2 }
+	let table = array(room, -1)
+	let places: [vectors.Vec] = []
+	let id = array(len(points), 0)
+	for i in 0..len(points) {
+		let p = points[i]
+		if !_good(p) { return _bad("invalid mesh position") }
+		let q = vectors.vec(turn[0]*p.x+turn[1]*p.y+turn[2]*p.z+turn[3], turn[4]*p.x+turn[5]*p.y+turn[6]*p.z+turn[7], turn[8]*p.x+turn[9]*p.y+turn[10]*p.z+turn[11])
+		if !_good(q) { return _bad("invalid transformed mesh position") }
+		var at = _hash(q)&(room-1)
+		while table[at]>=0 {
+			let o = places[table[at]]
+			if o.x==q.x&&o.y==q.y&&o.z==q.z { break }
+			at = (at+1)&(room-1)
+		}
+		if table[at]<0 {
+			table[at] = len(places)
+			push(places, q)
+		}
+		id[i] = table[at]
+	}
+
+	let out = Mesh { points: [], corners: [], place: Place { low: vectors.vec(0.0, 0.0, 0.0), step: 1.0, size: size }, problem: "" }
+	let edges: [long] = []
+	var low = vectors.vec(1e30, 1e30, 1e30)
+	var high = vectors.vec(-1e30, -1e30, -1e30)
+	for t in 0..n {
+		for k in 0..3 {
+			let c = corners[3*t+k]
+			if c<0||c>=len(points) { return _bad("triangle index out of range") }
+			push(out.corners, id[c])
+			let p = places[id[c]]
+			low = vectors.vec(min(low.x, p.x), min(low.y, p.y), min(low.z, p.z))
+			high = vectors.vec(max(high.x, p.x), max(high.y, p.y), max(high.z, p.z))
+		}
+		if _flat(places[out.corners[3*t]], places[out.corners[3*t+1]], places[out.corners[3*t+2]]) { return _bad("degenerate triangle") }
+		for k in 0..3 {
+			let a = long(out.corners[3*t+k])
+			let b = long(out.corners[3*t+(k+1)%3])
+			push(edges, (min(a, b)<<32|max(a, b))<<1|(a<b ? 1 : 0))
+		}
+	}
+	sort(edges)
+	for i in 0..len(edges) {
+		if i>1&&edges[i]>>1==edges[i-2]>>1 { return _bad("nonmanifold edge") }
+	}
+	if len(edges)%2!=0 { return _bad("open mesh or inconsistent triangle winding") }
+	for i in 0..len(edges)/2 {
+		if edges[2*i+1]!=edges[2*i]+1||edges[2*i]&1!=0 { return _bad("open mesh or inconsistent triangle winding") }
+	}
+
+	let step = max(f32(0.01), max(max(high.x-low.x, high.y-low.y), high.z-low.z)/f32(size-3))
+	if !(step<=1000.0) { return _bad("SDF mesh bounds exceed lattice scale") }
+	let half = step*f32(size-1)*0.5
+	let from = (low+high)*0.5-vectors.vec(half, half, half)
+	if !_good(from)||!_good(from+vectors.vec(2.0*half, 2.0*half, 2.0*half)) { return _bad("SDF padded bounds exceed coordinate range") }
+	out.place = Place { low: from, step: step, size: size }
+	for p in places {
+		push(out.points, f64(p.x))
+		push(out.points, f64(p.y))
+		push(out.points, f64(p.z))
+	}
+	return out
+}
+
+fn _hash(p: vectors.Vec) -> int {
+	let x = long(f64(p.x)*1000000.0)*73856093^long(f64(p.y)*1000000.0)*19349663^long(f64(p.z)*1000000.0)*83492791
+	return int((x^x>>31)&0x3fffffff)
+}
+
+fn _flat(a, b, c: vectors.Vec) -> bool {
+	let ux = f64(b.x)-f64(a.x)
+	let uy = f64(b.y)-f64(a.y)
+	let uz = f64(b.z)-f64(a.z)
+	let vx = f64(c.x)-f64(a.x)
+	let vy = f64(c.y)-f64(a.y)
+	let vz = f64(c.z)-f64(a.z)
+	let x = uy*vz-uz*vy
+	let y = uz*vx-ux*vz
+	let z = ux*vy-uy*vx
+	let area = x*x+y*y+z*z
+	return area<=1e-24||area<=1e-16*(ux*ux+uy*uy+uz*uz)*(vx*vx+vy*vy+vz*vz)
+}
+
+struct Field {
+	values: [f32]
+	problem: str
+	work: long
+}
+
+// Distances up to this are 0.
+fn near(step: f32) -> f64 { return max(1e-9, f64(step)*1e-7) }
+
+// The volume of a good mesh. `most` is how much work it may take.
+fn bake(m: Mesh, most: long) -> Field {
+	let p = m.place
+	let allowed = min(most, long(p.size<=_QUICK ? _WORK/4 : _WORK))
+	if let s = distance.surface(m.points, m.corners) {
+		let g = distance.Grid { x: f64(p.low.x), y: f64(p.low.y), z: f64(p.low.z), step: f64(p.step), nx: p.size, ny: p.size, nz: p.size, near: near(p.step), most: allowed }
+		if let values = distance.grid(s, g) { return Field { values: values, problem: "", work: s.work } }
+		return Field { values: [], problem: s.work>allowed ? "SDF traversal work budget exceeded" : "ambiguous winding in mesh", work: s.work }
+	}
+	return Field { values: [], problem: "invalid baked distance", work: 0 }
+}
+
+// ---- What the kernel reads ----
+
+value struct FieldNode {
+	low: vectors.Vec
+	low_w: f32
+	high: vectors.Vec
+	high_w: f32
+	first, count: int
+	left, right: int // -1 for a leaf
+}
+
+fn nodes(t: float_tree.Tree) -> [FieldNode] {
+	return map(t.nodes, n => FieldNode { low: n.low, low_w: 0.0, high: n.high, high_w: 0.0, first: n.first, count: n.count, left: n.left<0 ? -1 : n.left, right: n.right<0 ? -1 : n.right })
+}
+
+struct Rows {
+	nodes: [FieldNode]
+	order: [int]
+	triangles: [f32] // ten times four numbers each: the corners, then the normals of the face, of the edges ab, bc, ca and of a, b, c
+}
+
+fn rows(m: Mesh) -> Rows {
+	let n = len(m.corners)/3
+	let low: [vectors.Vec] = []
+	let high: [vectors.Vec] = []
+	for t in 0..n {
+		let a = _point(m, 3*t)
+		let b = _point(m, 3*t+1)
+		let c = _point(m, 3*t+2)
+		push(low, vectors.vec(min(min(a.x, b.x), c.x), min(min(a.y, b.y), c.y), min(min(a.z, b.z), c.z)))
+		push(high, vectors.vec(max(max(a.x, b.x), c.x), max(max(a.y, b.y), c.y), max(max(a.z, b.z), c.z)))
+	}
+	let t = float_tree.tree(low, high, 4)??float_tree.Tree { nodes: [], order: [] }
+	let normals = distance.normals(m.points, m.corners)
+	let triangles = array(40*n, f32(0))
+	for i in 0..3*n {
+		let p = _point(m, i)
+		let at = i/3*40+i%3*4
+		triangles[at] = p.x
+		triangles[at+1] = p.y
+		triangles[at+2] = p.z
+	}
+	for i in 0..7*n {
+		for a in 0..3 { triangles[i/7*40+12+i%7*4+a] = f32(normals[3*i+a]) }
+	}
+	return Rows { nodes: nodes(t), order: t.order, triangles: triangles }
+}
+
+fn _point(m: Mesh, corner: int) -> vectors.Vec {
+	let i = 3*m.corners[corner]
+	return vectors.vec(f32(m.points[i]), f32(m.points[i+1]), f32(m.points[i+2]))
+}
+
+// ---- Between the points of a volume ----
+
+// Outside the volume it is as at its side.
+fn sample(values: [f32], p: Place, at: vectors.Vec) -> f32 {
+	let most = f32(p.size-1)
+	let x = min(max((at.x-p.low.x)/p.step, f32(0.0)), most)
+	let y = min(max((at.y-p.low.y)/p.step, f32(0.0)), most)
+	let z = min(max((at.z-p.low.z)/p.step, f32(0.0)), most)
+	let i = min(int(x), p.size-2)
+	let j = min(int(y), p.size-2)
+	let k = min(int(z), p.size-2)
+	let fx = x-f32(i)
+	let fy = y-f32(j)
+	let c = (k*p.size+j)*p.size+i
+	let a = _face(values, c, p.size, fx, fy)
+	return a+(_face(values, c+p.size*p.size, p.size, fx, fy)-a)*(z-f32(k))
+}
+
+fn _face(values: [f32], c, row: int, fx, fy: f32) -> f32 {
+	let a = values[c]+(values[c+1]-values[c])*fx
+	let b = values[c+row]+(values[c+row+1]-values[c+row])*fx
+	return a+(b-a)*fy
+}
+
+// The way in which the distance grows, about as long as 1.
+fn slope(values: [f32], p: Place, at: vectors.Vec) -> vectors.Vec {
+	let h = p.step*0.5
+	let x = sample(values, p, vectors.vec(at.x+h, at.y, at.z))-sample(values, p, vectors.vec(at.x-h, at.y, at.z))
+	let y = sample(values, p, vectors.vec(at.x, at.y+h, at.z))-sample(values, p, vectors.vec(at.x, at.y-h, at.z))
+	let z = sample(values, p, vectors.vec(at.x, at.y, at.z+h))-sample(values, p, vectors.vec(at.x, at.y, at.z-h))
+	return vectors.vec(x/p.step, y/p.step, z/p.step)
+}
+
+// How far a ray goes until it is as near as `close` to the surface, or -1; `way` has the length 1.
+fn trace(values: [f32], p: Place, from, way: vectors.Vec, far, close: f32, steps: int) -> f32 {
+	var t = f32(0.0)
+	for i in 0..steps {
+		if t>far { break }
+		let d = sample(values, p, from+way*t)
+		if d<=close { return t }
+		t += max(d, close)
+	}
+	return -1.0
+}

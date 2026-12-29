@@ -1,0 +1,69 @@
+// Physical units and their conversion. A saved value is its symbol with its steps of 1/65536.
+
+const _ONE: long = 65536
+
+struct Unit {
+	symbol, dimension: str
+	scale: long // in the smallest unit of the dimension
+	zero: long // where its 0 is, in 1/100: 273.15 K for degC
+}
+
+// The unit with this symbol.
+fn unit(symbol: str) -> Unit? {
+	let u: fn(str, long) -> Unit = (dimension, scale) => Unit { symbol, dimension, scale, zero: 0 }
+	return match symbol {
+		"mm" => u("length", 1)
+		"cm" => u("length", 10)
+		"m" => u("length", 1000)
+		"g" => u("mass", 1)
+		"kg" => u("mass", 1000)
+		"ms" => u("time", 1)
+		"s" => u("time", 1000)
+		"min" => u("time", 60000)
+		"deg" => u("angle", 1)
+		"turn" => u("angle", 360)
+		"Pa" => u("pressure", 1)
+		"kPa" => u("pressure", 1000)
+		"degC" => Unit { symbol, dimension: "temperature", scale: 1, zero: 27315 }
+		"K" => u("temperature", 1)
+		"mN" => u("force", 1)
+		"N" => u("force", 1000)
+		"mm/s" => u("speed", 1)
+		"m/s" => u("speed", 1000)
+		"mm/s2" => u("acceleration", 1)
+		"m/s2" => u("acceleration", 1000)
+		"bpm" => u("frequency", 1)
+		"Hz" => u("frequency", 60)
+		"kHz" => u("frequency", 60000)
+		"mm2" => u("area", 1)
+		"cm2" => u("area", 100)
+		"m2" => u("area", 1000000)
+		"mm3" => u("volume", 1)
+		"cm3" => u("volume", 1000)
+		"mL" => u("volume", 1000)
+		"L" => u("volume", 1000000)
+		"m3" => u("volume", 1000000000)
+		"uV" => u("voltage", 1)
+		"mV" => u("voltage", 1000)
+		"1" => u("ratio", 1)
+		_ => none
+	}
+}
+
+// Steps of 1/65536 in another unit, rounded once to the nearest step, halves away from zero. None for units of two dimensions and for
+// a value that a long cannot hold.
+fn convert(steps: long, from, to: Unit) -> long? {
+	if from.dimension!=to.dimension { return none }
+	let n = i128(steps)
+	let out = from.scale==to.scale ? n+i128(_nearest(i128(from.zero)*_ONE, 100)-_nearest(i128(to.zero)*_ONE, 100)) : (from.scale>to.scale ? n*i128(from.scale/to.scale) : _nearest(n, to.scale/from.scale))
+	return out<i128(-9223372036854775807)-1||out>i128(9223372036854775807) ? none : long(out)
+}
+
+// The same for a number that is not in steps.
+fn converted(x: f64, from, to: Unit) -> f64? {
+	if from.dimension!=to.dimension { return none }
+	if from.scale==to.scale { return x+f64(from.zero-to.zero)/100.0 }
+	return from.scale>to.scale ? x*f64(from.scale/to.scale) : x/f64(to.scale/from.scale)
+}
+
+fn _nearest(n: i128, d: long) -> i128 = (n<0 ? n-i128(d/2) : n+i128(d/2))/i128(d)

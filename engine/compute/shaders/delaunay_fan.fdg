@@ -1,4 +1,4 @@
-// Delaunay's triangles in the plane (engine/spatial/Delaunay2.h, GpuDelaunay2.h): each point goes around itself from neighbour to
+// Delaunay's triangles in the plane (geometry/delaunay of the Fledge package on the CPU): each point goes around itself from neighbour to
 // neighbour, and keeps the triangles where it has the smallest number. All signs are exact.
 use wide
 

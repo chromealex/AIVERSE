@@ -1,12 +1,8 @@
-// NAV (engine/nav): grid fields and searches over regions against A*; ORCA and
-// the grid line test / string pulling moved from the RTS code must be
-// bit-identical to verbatim copies of the old code; JPS, Theta* and searches
-// that stay while the grid changes are checked against gridAStar.
+// NAV (engine/nav): ORCA and the grid line test / string pulling moved from the RTS code must be bit-identical to verbatim
+// copies of the old code.
 #include "engine/nav/BestFirstSearch.h"
 #include "engine/nav/GridLineOfSight.h"
-#include "engine/nav/GridPathfinding.h"
 #include "engine/fledge/Crowd.h"
-#include "tests/libraries/nav_grid_checks.h"
 #include "tests/libraries/nav_search_legacy.h"
 #include <cstdio>
 #include <cstdlib>
@@ -22,6 +18,12 @@ static int failures=0;
 #define CHECK(cond) do{if(!(cond)){++failures;std::fprintf(stderr,"FAIL %s:%d %s\n",__FILE__,__LINE__,#cond);if(failures>30)std::exit(1);}}while(0)
 
 namespace {
+struct Grid {
+    uint32_t width,height;
+    std::vector<uint8_t> cost;
+    Grid(uint32_t w,uint32_t h):width(w),height(h),cost(size_t(w)*h,1){}
+    bool passable(int x,int y)const{return x>=0&&y>=0&&uint32_t(x)<width&&uint32_t(y)<height&&cost[size_t(y)*width+uint32_t(x)]!=0;}
+};
 struct Rng {
     uint64_t s;explicit Rng(uint64_t seed):s(seed*0x9e3779b97f4a7c15ull+7){}
     uint32_t next(){s^=s<<13;s^=s>>7;s^=s<<17;return uint32_t(s>>11);}
@@ -29,8 +31,8 @@ struct Rng {
     Real fx(int lo,int hi){return fromQ16(int64_t(lo)*kQ16One+int64_t(next()%uint32_t(int64_t(hi-lo)*kQ16One)));}
 };
 bool same(Vec2 a,Vec2 b){return q16(a.x)==q16(b.x)&&q16(a.y)==q16(b.y);}
-NavGrid randomGrid(Rng& r,uint32_t w,uint32_t h,uint32_t wallPct,bool weighted){
-    NavGrid g(w,h,1);
+Grid randomGrid(Rng& r,uint32_t w,uint32_t h,uint32_t wallPct,bool weighted){
+    Grid g(w,h);
     for(auto& c:g.cost)c=r.below(100)<wallPct?0:uint8_t(weighted?1+r.below(4):1);
     // a few wall segments so searches meet real obstacles
     for(int k=0;k<int(w*h/200);++k){
@@ -39,56 +41,7 @@ NavGrid randomGrid(Rng& r,uint32_t w,uint32_t h,uint32_t wallPct,bool weighted){
     }
     return g;
 }
-uint32_t openCell(Rng& r,const NavGrid& g){for(;;){const uint32_t c=r.below(g.cells());if(g.cost[c])return c;}}
 } // namespace
-
-static NavGrid navGrid(std::mt19937& rng,uint32_t w,uint32_t h,int walls){
-    NavGrid g(w,h);
-    for(auto& c:g.cost){const int x=int(rng()%100);c=x<walls?0:uint8_t(1+(x%9==0?rng()%4:0));}
-    for(uint32_t x=6;x<w;x+=11)for(uint32_t y=0;y<h;++y)if(rng()%8)g.cost[size_t(y)*w+x]=0;
-    return g;
-}
-static void gridFields(){
-    std::mt19937 rng(11);   // the former SPATIUM stage 45 navigation check
-    size_t regionPaths=0;double ratioSum=0;
-    for(int sc=0;sc<4;++sc){
-        const uint32_t W=20+sc*37,H=15+sc*23;
-        const auto g=navGrid(rng,W,H,18);
-        const uint32_t goal=rng()%g.cells();
-        const auto [field,dir]=gridFlow(g,{goal});
-        for(int k=0;k<60;++k){
-            const uint32_t x=rng()%g.cells();
-            const auto p=gridAStar(g,x,goal);
-            CHECK(p.found()==(field[x]!=kGridInfinity&&g.cost[x]!=0));
-            if(!p.found())continue;
-            CHECK(p.cost==field[x]);
-            CHECK(gridPathCost(g,p.cells)==p.cost);
-            // Following the flow reaches the goal with exactly the field cost.
-            uint32_t at=x,sum=0,steps=0;
-            while(at!=goal&&steps<g.cells()){uint32_t c=0;const int32_t n=dir[at]<8?g.step(at,int(dir[at]),c):-1;CHECK(n>=0);if(n<0)break;sum+=c;at=uint32_t(n);++steps;}
-            CHECK(at==goal&&sum==field[x]);
-        }
-        std::vector<fledge::GridEnds> ends;
-        for(int k=0;k<120;++k)ends.push_back({int32_t(rng()%g.cells()),int32_t(rng()%g.cells())});
-        const auto exact=fledge::gridWays(gridCosts(g),fledge::GridSearch::Cheapest,ends),regions=fledge::gridWays(gridCosts(g),fledge::GridSearch::Regions,ends);
-        for(size_t k=0;k<ends.size();++k){
-            const auto e=gridPathOf(exact[k],false),h=gridPathOf(regions[k],false);
-            CHECK(h.found()==e.found());
-            if(!h.found()||!e.found())continue;
-            CHECK(h.cells.front()==uint32_t(ends[k].start)&&h.cells.back()==uint32_t(ends[k].goal));
-            CHECK(gridPathCost(g,h.cells)==h.cost);
-            CHECK(h.cost>=e.cost);
-            ++regionPaths;ratioSum+=e.cost?double(h.cost)/e.cost:1.0;
-        }
-    }
-    CHECK(regionPaths>100&&ratioSum/regionPaths<1.25);
-    // integerDijkstra on an explicit graph.
-    std::vector<uint32_t> v(4,kGridInfinity);
-    const std::vector<std::pair<uint32_t,uint32_t>> seeds{{0,0}};
-    integerDijkstra<uint32_t>(v,seeds,[](uint32_t u,auto&& visit){if(u<3){visit(u+1,5);}if(u==0)visit(3,12);});
-    CHECK((v==std::vector<uint32_t>{0,5,10,12}));
-    std::printf("  navigation: fields == A*, flow descends exactly, %zu paths over regions, mean cost ratio %.3f\n",regionPaths,ratioSum/regionPaths);
-}
 
 static void orcaParity(){
     namespace L=legacy46::orca;
@@ -122,8 +75,8 @@ static void lineAndPullParity(){
     Rng r(462);
     int lines=0,visible=0,pulls=0;
     for(int it=0;it<40;++it){
-        NavGrid g=randomGrid(r,40+r.below(40),30+r.below(40),15,true);
-        std::vector<uint8_t> soft(g.cells());for(auto& s:soft)s=r.below(9)==0;
+        Grid g=randomGrid(r,40+r.below(40),30+r.below(40),15,true);
+        std::vector<uint8_t> soft(g.cost.size());for(auto& s:soft)s=r.below(9)==0;
         const auto pass=[&](int x,int y){return g.passable(x,y);};
         const auto ok=[&](int x,int y){return !soft[size_t(y)*g.width+uint32_t(x)];};
         // a canStep with a height rule, like MapGrid's cliffs
@@ -139,112 +92,30 @@ static void lineAndPullParity(){
             CHECK(a==b);++lines;visible+=a;
         }
         for(int q=0;q<20;++q){
-            const auto p=gridAStar(g,openCell(r,g),openCell(r,g));
-            if(!p.found())continue;
-            for(size_t window:{size_t(3),size_t(48),p.cells.size()}){
-                auto vis=[&](size_t i,size_t j){return gridLineOfSight(g,p.cells[i],p.cells[j]);};
-                CHECK(stringPullIndices(p.cells.size(),window,vis)==legacy46::stringPull(p.cells.size(),window,vis));
+            // a walk over open cells
+            std::vector<std::pair<int,int>> way;
+            int x=int(r.below(g.width)),y=int(r.below(g.height));
+            const int dx=r.below(2)?1:-1,dy=r.below(2)?1:-1;
+            for(int k=0;k<120&&pass(x,y);++k){
+                way.push_back({x,y});
+                const int nx=x+(r.below(3)?dx:0),ny=y+(r.below(3)?dy:0);
+                if(pass(nx,ny))x=nx,y=ny;
+            }
+            if(way.size()<2)continue;
+            const auto always=[](int,int){return true;};
+            auto vis=[&](size_t i,size_t j){return gridLineWalk(way[i].first,way[i].second,way[j].first,way[j].second,pass,always,step);};
+            for(size_t window:{size_t(3),size_t(48),way.size()}){
+                CHECK(stringPullIndices(way.size(),window,vis)==legacy46::stringPull(way.size(),window,vis));
                 ++pulls;
             }
-            const std::vector<int32_t> cells(p.cells.begin(),p.cells.end());
-            const auto pulled=fledge::gridPull(gridCosts(g),cells);
-            CHECK(pulled.front()==cells.front()&&pulled.back()==cells.back());
-            for(size_t i=1;i<pulled.size();++i)CHECK(gridLineOfSight(g,uint32_t(pulled[i-1]),uint32_t(pulled[i])));
         }
     }
     std::printf("grid line test: %d lines identical (%d walkable); string pulling: %d pulls identical\n",lines,visible,pulls);
 }
 
-static void jumpPoint(){
-    Rng r(463);
-    int queries=0,found=0;
-    for(int it=0;it<60;++it){
-        NavGrid g=randomGrid(r,20+r.below(90),20+r.below(70),it%3==0?5:25,false);
-        if(it%4==1)for(auto& c:g.cost)if(c)c=3;   // uniform but not 1
-        for(int q=0;q<25;++q){
-            const uint32_t s=openCell(r,g),t=q%7==0?s:openCell(r,g);
-            const auto a=gridAStar(g,s,t),j=gridFind(g,fledge::GridSearch::Jump,s,t);
-            CHECK(a.cost==j.cost);
-            if(j.found()){
-                CHECK(gridPathCost(g,j.cells)==j.cost);
-                CHECK(j.cells.front()==s&&j.cells.back()==t);
-                ++found;
-            }
-            ++queries;
-        }
-    }
-    std::printf("JPS: %d queries, %d paths, costs equal A*\n",queries,found);
-}
-
-static void thetaStar(){
-    Rng r(464);
-    int queries=0,found=0,shorter=0;
-    for(int it=0;it<40;++it){
-        NavGrid g=randomGrid(r,20+r.below(70),20+r.below(60),it%2?10:25,false);
-        for(int q=0;q<20;++q){
-            const uint32_t s=openCell(r,g),t=openCell(r,g);
-            const auto a=gridAStar(g,s,t),th=gridFind(g,fledge::GridSearch::Free,s,t);
-            CHECK(a.found()==th.found());
-            if(th.found()){
-                CHECK(th.cells.front()==s&&th.cells.back()==t);
-                for(size_t i=1;i<th.cells.size();++i)CHECK(gridLineOfSight(g,th.cells[i-1],th.cells[i]));
-                CHECK(gridStraightCost(g,th.cells)==th.cost);
-                CHECK(th.cost<=a.cost+uint32_t(th.cells.size()));   // floor rounding per segment
-                shorter+=th.cost<a.cost;++found;
-            }
-            ++queries;
-        }
-    }
-    CHECK(shorter>found/2);
-    std::printf("Theta*: %d queries, %d paths in line of sight, %d shorter than the grid path\n",queries,found,shorter);
-}
-
-// Searches that stay while cells change (from the start and from the goal, whose start moves) give what a new search gives.
-static void incremental(){
-    using Change=fledge::GridChange;
-    Rng r(466);
-    int asked=0,changed=0;
-    for(int it=0;it<48;++it){
-        const bool fromStart=it%2==0,weighted=it%4<2;
-        const NavGrid first=randomGrid(r,20+r.below(40),20+r.below(40),15,weighted);
-        const uint32_t s=openCell(r,first),t=openCell(r,first);
-        std::vector<Change> changes;
-        std::vector<GridPath> want;std::vector<NavGrid> grids;
-        NavGrid g=first;uint32_t robot=s;
-        for(int round=0;round<12;++round){
-            changes.push_back({Change::Ask});
-            want.push_back(gridAStar(g,robot,t));grids.push_back(g);
-            const auto& cells=want.back().cells;
-            if(!fromStart&&cells.size()>2){
-                robot=cells[std::min<size_t>(cells.size()-1,1+r.below(4))];
-                changes.push_back({Change::Move,int32_t(robot)});
-            }
-            for(int c=0;c<6;++c){
-                const uint32_t cell=r.below(g.cells());
-                if(cell==s||cell==t||cell==robot)continue;
-                g.cost[cell]=uint8_t(r.below(3)==0?0:1+r.below(weighted?4:1));
-                changes.push_back({Change::Cost,int32_t(cell),g.cost[cell]});++changed;
-            }
-        }
-        const auto got=fledge::gridReplan(gridCosts(first),{int32_t(s),int32_t(t)},fromStart,changes);
-        CHECK(got.size()==want.size());
-        for(size_t k=0;k<got.size();++k){
-            const auto p=gridPathOf(got[k],false);
-            CHECK(p.cost==want[k].cost);
-            if(p.found())CHECK(p.cells.front()==want[k].cells.front()&&p.cells.back()==t&&gridPathCost(grids[k],p.cells)==p.cost);
-            ++asked;
-        }
-    }
-    std::printf("LPA* / D* Lite: %d paths over %d cell changes, costs equal A*\n",asked,changed);
-}
-
 int main(){
-    gridFields();
     orcaParity();
     lineAndPullParity();
-    jumpPoint();
-    thetaStar();
-    incremental();
     if(failures){std::printf("nav_search: %d failure(s)\n",failures);return 1;}
     std::printf("nav_search: all checks passed\n");
     return 0;

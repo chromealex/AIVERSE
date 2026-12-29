@@ -1,8 +1,8 @@
 #pragma once
 #include "LivePatchSession.h"
 #include "engine/data/Json.h"
+#include "engine/fledge/PatchPayloads.h"
 #include "engine/view/LiveAppearanceMaterialTarget.h"
-#include <charconv>
 #include <cmath>
 #include <functional>
 
@@ -18,20 +18,9 @@ inline bool validPbr(const PbrValues& v) noexcept {
 struct MaterialAddress {
     std::size_t type{},choice{},material{};
 };
-inline std::optional<MaterialAddress> parseMaterialAddress(std::string_view s) noexcept {
-    if(!s.starts_with("material:"))return {};
-    s.remove_prefix(9);
-    std::array<std::size_t,3> values{};
-    for(std::size_t i=0;i<3;++i) {
-        const auto colon=s.find(':');
-        if((i==2)!=(colon==std::string_view::npos))return {};
-        const auto part=s.substr(0,colon);
-        if(part.empty()||part.size()>5||(part.size()>1&&part.front()=='0'))return {};
-        const auto r=std::from_chars(part.data(),part.data()+part.size(),values[i]);
-        if(r.ec!=std::errc{}||r.ptr!=part.data()+part.size()||values[i]>65535)return {};
-        if(i<2)s.remove_prefix(colon+1);
-    }
-    return MaterialAddress{values[0],values[1],values[2]};
+inline std::optional<MaterialAddress> parseMaterialAddress(std::string_view s) {
+    const auto n=fledge::patchNumbers(s,"material:",3,65535);
+    return n.empty()?std::nullopt:std::optional(MaterialAddress{std::size_t(n[0]),std::size_t(n[1]),std::size_t(n[2])});
 }
 struct MaterialState {
     view::LiveAppearanceMaterialTarget identity;
@@ -43,31 +32,9 @@ struct MaterialCandidate {
 };
 inline std::optional<MaterialCandidate> parseMaterialCandidate(
         std::span<const std::uint8_t> bytes,std::size_t material) {
-    if(bytes.empty()||bytes.size()>4096)return {};
-    try {
-        const auto j=Json::parse(std::string(reinterpret_cast<const char*>(bytes.data()),bytes.size()));
-        if(!j.isObject()||j.size()!=5)return {};
-        for(const auto& [key,value]:j.members()) {
-            (void)value;
-            if(key!="publication"&&key!="version"&&key!="baseColor"&&key!="roughness"&&key!="metallic")return {};
-        }
-        const auto publication=view::parseAppearanceIdentity(j.getStr("publication"));
-        const auto version=view::parseAppearanceIdentity(j.getStr("version"));
-        const auto& color=j["baseColor"];
-        if(!publication||!version||!color.isArray()||color.size()!=3||
-           !j["roughness"].isNumber()||!j["metallic"].isNumber())return {};
-        PbrValues v;
-        for(std::size_t i=0;i<3;++i) {
-            if(!color[i].isNumber())return {};
-            const double n=color[i].toDouble(-1);
-            if(!std::isfinite(n)||n<0||n>1)return {};
-            v.color[i]=float(n);
-        }
-        const double rough=j["roughness"].toDouble(-1),metal=j["metallic"].toDouble(-1);
-        if(!std::isfinite(rough)||!std::isfinite(metal)||rough<0||rough>1||metal<0||metal>1)return {};
-        v.roughness=float(rough);v.metallic=float(metal);
-        return MaterialCandidate{{publication,version,material},v};
-    }catch(...){return {};}
+    const auto v=fledge::patchValues(fledge::PatchValuesKind::Material,bytes);
+    if(!v)return {};
+    return MaterialCandidate{{v->publication,v->version,material},{{v->at[0],v->at[1],v->at[2]},v->at[3],v->at[4]}};
 }
 // Existing appearance owner is responsible for strong publication and
 // monotonic version. No stored Model pointer or graphics handle.
