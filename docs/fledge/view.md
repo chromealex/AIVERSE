@@ -7,7 +7,9 @@ Code: `view`, `fx`, `ui`, `splash`, `spine`. Rules: [Fledge in the engine](../fl
 | Interface: stretched pictures of frames and buttons | `ui_patch.fdg` | the axes in `UiPatch.h`, `UiPatch.cpp` |
 | Interface: scrolling with a finger | `ui_touch.fdg` | the rules in `UiTouchScroll.h` |
 | Interface: linear colours with alpha | `ui_colour.fdg` | `UiColor.h` |
-| Interface: words of the screen reader | `ui_reader.fdg` | `UiScreenReader.cpp` |
+| Interface: the documents of RmlUi, for all that works on them | `ui_tree.fdg`, `engine/ui/fledge/Tree.cpp` | |
+| Interface: the screen reader | `ui_reader.fdg` | `UiScreenReader.cpp` |
+| Interface: texts that do not fit | `ui_fit.fdg` | `UiTextFit.cpp` |
 | Picture of a flat map: ground, fog, dots, marks, frame | `minimap.fdg` | the drawing in `PlanarMinimap.h` |
 | Particles: descriptions of effects, reading and writing | `fx_effect.fdg`, `fx_read.fdg`, `fx_write.fdg` | the reading, checks and writing in `FxEffect.cpp` |
 | Graphs of effects: values and functions | `graph_values.fdg`, `json_tree.fdg` | `SpectraValueGraph.h` |
@@ -775,6 +777,13 @@ with 40 items take 59 microseconds instead of 14; the process keeps one size ove
 MARKUP was drawn by its old and its new code with the same marks, notes, clicks and typing on a screen, a phone and a phone on its side: every part is
 in the same place within three points. "..." opens a panel above its button and the evidence of a frame is a panel under its chip; both were popups.
 Dear ImGui is no longer in the repository: a new tool takes `FlatWindow`, a screen of a game takes RmlUi.
+
+## The documents of the interface
+
+RmlUi stays (owner, 2026-12-29). `ui_tree.fdg` asks it for elements, attributes and places through one door; what works on documents is written over it.
+The screen reader and the look for texts that do not fit: 3,000 random screens with 60 steps each, 47,000 texts said and 229,000 found, are the same as
+before but for one thing: a long text in a report ends between two letters, not within one. A frame of the reader takes 1.1 of the time; its memory
+does not grow over 60,000 frames.
 
 ## Ready, waits for its callers
 
