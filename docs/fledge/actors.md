@@ -90,7 +90,8 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
   `actor_shots`, `actor_houses`, `fnv_sum`): how it begins out of rules and a map, keys, shots with and without a program, things, cars without a type,
   blades, rounds, the bomb, houses, units and buildings of a grid, and the checksum, all in Fledge without C++. 216 matches of nine kinds (51763 ticks
   with random keys) give the checksum and the events of the C++ before after every tick, with fixed point. A record of nine short ones stays as a test:
-  `tests/fledge/modules/actor_match_test.fdg`. Not in it yet: last standing, vehicles with a type and races, computer players, ways of moving
+  `tests/fledge/modules/actor_match_test.fdg`. The last one standing (`actor_standing.fdg`: circle, places under fire, crates, the flight in,
+  places of the teams) was compared by 72 more matches, 16634 ticks. Not in it yet: vehicles with a type and races, computer players, ways of moving
   (`locomotion`), regions, streaming and saves; their files in `engine/actor` stay until then.
 
 ## Ready, waits for its callers
@@ -98,4 +99,5 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
 - `engine/actor/ActorBuildings.cpp`: `game/actor_houses.fdg`
 - `engine/actor/ActorGridBodies.cpp`: `game/actor.fdg`
 - `engine/actor/ActorProjectiles.cpp`: `game/actor_shots.fdg`
+- `engine/actor/ActorLastStanding.cpp`: `game/actor_standing.fdg`
 - `engine/actor/ActorMap.h`: `game/actor.fdg`

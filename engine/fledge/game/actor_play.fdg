@@ -6,6 +6,7 @@ use combat
 use game/actor_gear
 use game/actor_host as host
 use game/actor_people
+use game/actor_standing
 use game/chance
 use game/host_systems
 use game/num
@@ -89,7 +90,7 @@ fn shots(h: host.Host) {
 
 fn rounds(h: host.Host) { if h.rules.mode=="bomb" { _run(h, m.DO_ROUNDS, 0, 0, 0, 0, host.empty_shot()) } }
 fn people(h: host.Host) { _run(h, m.DO_PEOPLE, 0, 0, 0, 0, host.empty_shot()) }
-fn ending(h: host.Host) { _run(h, m.DO_ENDING, h.rules.standing==""&&h.rules.mode!="deathmatch" ? 1 : 0, 0, 0, 0, host.empty_shot()) }
+fn ending(h: host.Host) { _run(h, m.DO_ENDING, h.last==none&&h.rules.mode!="deathmatch" ? 1 : 0, 0, 0, 0, host.empty_shot()) }
 
 // ---- bags ----
 
@@ -466,6 +467,8 @@ fn _answer(t: _Turn, kind, a, b: int) -> bool {
 		}
 		m.ASK_WEAR => return _wear(t, a, b)
 		m.ASK_LOOT_GONE => host.end_thing(h, t.things[a])
+		m.ASK_SKYDIVE => return actor_standing.skydive(h, a)
+		m.ASK_STEER => actor_standing.steer(h, a)
 		m.ASK_TYPED => return false
 		m.ASK_FRESH => _born_again(h, a, b!=0)
 		m.ASK_NEW_ROUND => _new_round(h)
