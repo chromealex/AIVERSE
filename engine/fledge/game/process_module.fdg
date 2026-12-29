@@ -1,5 +1,7 @@
 // The regular world_processes native installer. No schemas on an empty map.
 use fracture
+use game/process_forest
+use game/process_forest_config as policy
 use game/process_banks
 use game/process_bank_config as settings
 use game/match_run as run
@@ -32,10 +34,9 @@ fn install(r: run.Run,cfg,map_: data.Node,placed: [pools.Entity]) -> ! {
 	if data.has_name(cfg,"planetForestPhysics")&&data.member(cfg,"planetForestPhysics").kind!=data.TRUTH {
 		fail("planetForestPhysics requires Boolean")
 	}
-	let world = data.member(map_,"world")
-	let forest = data.has_name(world,"planetForest") ? data.member(world,"planetForest") : data.member(cfg,"planetForest")
-	if forest.kind!=data.NOTHING||doc.flag(cfg,"planetForestPhysics") {
-		fail("World Processes: planetary pipelines require a linked planetary host")
+	let forest = policy.effective(cfg,map_)
+	if doc.flag(cfg,"planetForestPhysics") {
+		fail("planetForestPhysics requires a linked single-authority native host")
 	}
 	// The three opt-in schema groups are owned exclusively by this installer.
 	let plan = doc.prepare(r.g.living,map_,suite,placed,(e,k)=>false)?
@@ -59,10 +60,14 @@ fn install(r: run.Run,cfg,map_: data.Node,placed: [pools.Entity]) -> ! {
 	}
 	if plan.flags["circuit"] { process_circuit.install(r,plan.items)? }
 	if plan.flags["granular"] { process_granular.install(r,plan.items)? }
-	if plan.flags["evolve"] { process_evolve.install(r,plan.items,map_,placed)? }
+	var areas: process_evolve.Runtime? = none
+	if plan.flags["evolve"] { areas = process_evolve.attach(r,plan.items,map_,placed)? }
 	if plan.flags["society"] { process_society.install(r,plan.items)? }
+	var edges: process_banks.Runtime? = none
 	if data.has_name(cfg,"planetBanks") {
 		let banks = settings.parse(r.g,map_,data.member(cfg,"planetBanks"),placed,graph)?
-		process_banks.install(r,banks,graph)?
+		if forest.kind!=data.NOTHING&&!banks.root_falls { fail("planetBanks.rootFalls required with planetForest") }
+		edges = process_banks.install(r,banks,graph)?
 	}
+	if forest.kind!=data.NOTHING { process_forest.install(r,forest,map_,placed,areas,edges)? }
 }

@@ -3,6 +3,9 @@
   "id": "fledge-engine",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/process_forest.fdg",
+    "tests/fledge/modules/process_forest_test.fdg",
+    "docs/agent-handoffs/fledge-core-forest-schedule.md",
     "engine/fledge/game/process_climate.fdg",
     "tests/fledge/modules/process_climate_test.fdg",
     "docs/agent-handoffs/fledge-core-forest-climate.md",

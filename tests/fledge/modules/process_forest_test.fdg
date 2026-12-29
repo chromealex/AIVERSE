@@ -1,0 +1,99 @@
+use game/pairs
+use game/pools
+use game/archive as ar
+use game/process_forest as trees
+use game/process_ecology as growth
+use fs
+use game/match_run as run
+use game/match_setup as setup
+use game/persistent_ecs as kept
+use game/process_forest_authority as auth
+use game_data as data
+use plant_soil as soil
+use process
+
+fn _file(name:str) -> data.Node! {
+	let path = (process.env("CPATH")??"../..")+"/examples/native/world_processes/planet-demo/"+name
+	return data.parse(fs.read(path,0,fs.info(path)?.size)?)?
+}
+
+fn _demo() -> setup.Wish! {
+	let rules = _file("rules.json")?
+	data.put(rules,"terrain",data.parse("{\"model\":\"heightfield\"}")?)
+	let m = _file("maps/planet.json")?
+	return setup.Wish {
+		rules:data.write(rules),map_:data.write(m),seed:1,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
+	}
+}
+
+// checkScheduledPlanetForest in tests/world_processes_gamecore_native_test.cpp.
+fn _doc() -> data.Node! = data.parse("{\"growthInterval\":2,\"decayInterval\":3,\"nutrientInterval\":4,"+
+	"\"species\":[{\"id\":1,\"matureTicks\":2,\"lifespanTicks\":20,\"seedIntervalTicks\":2,\"inheritancePermille\":800,\"variationPermille\":100}],"+
+	"\"plants\":[{\"entity\":\"local_slot\",\"species\":1,\"key\":1}],\"weather\":[{\"entity\":\"local_slot\",\"x\":0,\"z\":0,\"coverageMetres\":64}]}")
+
+fn _match(grass:bool) -> run.Run! {
+	let w = _demo()?
+	let rules = data.parse(w.rules)?
+	let doc = _doc()?
+	if grass { data.put(data.member(doc,"plants").items[0],"habit",data.text_of("grass")) }
+	let cfg = data.member(data.member(rules,"nativeModules").items[0],"config")
+	data.put(cfg,"planetForest",doc)
+	w.rules = data.write(rules)
+	return setup.begin(w)?.run
+}
+
+fn _resource(r:run.Run,id:str) -> ar.Archive {
+	let i = kept._find(r.parts,id)
+	assert i>=0
+	let a = ar.reader(kept._chunk(r.parts.all[i]).bytes)
+	assert ar.flag(a,false)
+	return a
+}
+
+fn _status(r:run.Run) -> trees.Status = trees.io(_resource(r,trees.ID),trees.fresh())
+
+fn _schedule(grass:bool) -> ! {
+	let r = _match(grass)?
+	assert run.step(r)
+	assert _status(r).success==0&&_status(r).completed==1
+	let saved = run.moment(r)
+	let bytes = run.write(r)
+	assert run.step(r)&&_status(r).completed==1
+	assert run.step(r)&&_status(r).success==2
+	let eco = growth.io(_resource(r,growth.ID),growth.fresh())
+	assert eco.version==2&&len(eco.plants)>0&&eco.plants[0].settled
+	let state = auth.io(_resource(r,auth.ID),auth._initial(""))
+	assert state.land.plants[0].roots.kind==(grass ? soil.GRASS : soil.TREE)
+	let h = run.checksum(r)
+	run.go_back(r,saved)
+	assert str(run.write(r))==str(bytes)
+	assert run.step(r)&&run.step(r)&&run.checksum(r)==h
+	assert run.step(r)&&_status(r).success==3
+	assert run.step(r)&&_status(r).success==4&&_status(r).rejected==0
+	let peer = _match(grass)?
+	assert run.read(peer,bytes)==""
+	for _ in 0..4 { assert run.step(peer) }
+	assert str(run.write(r))==str(run.write(peer))
+}
+
+test "scheduled forest on planet demo with a tree" { _schedule(false)? }
+test "scheduled forest on planet demo with grass" { _schedule(true)? }
+
+fn _capture(r:run.Run,m:data.Node,placed:[pools.Entity],out:[trees.Runtime]) -> ! {
+	push(out,trees.install(r,_doc()?,m,placed,none,none)?)
+}
+
+test "scheduled forest rejects counter overflow without publishing staged owners" {
+	let all:[trees.Runtime] = []
+	let m = setup.begin_with(_demo()?,(r,s,defs,map_,placed)=>_capture(r,map_,placed,all))?
+	let p = all[0]
+	let s = pairs.the(pairs.the(m.g.state).grid.surf)
+	let before = run.write(m.run)
+	pairs.the(p.status).completed = trees.MAXIMUM
+	assert !trees.advance(m.g,s,p)
+	assert pairs.the(p.status).rejected==1
+	assert !trees.advance(m.g,s,p)&&pairs.the(p.status).rejected==1
+	p.status = trees.fresh()
+	assert str(run.write(m.run))==str(before)
+	assert trees.advance(m.g,s,p)&&pairs.the(p.status).completed==1
+}

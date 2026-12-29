@@ -157,6 +157,11 @@ triangles. `tests/fledge/strata_draw.cpp` has the result of the old C++; 12,000 
 
 ## Ready, waits for its callers
 
+- `engine/world/EvolvePlanetDeadwood.h` uses `game/process_deadwood.fdg` and `game/process_forest_placement.fdg`.
+- `libraries/include/nemilib/world/EvolvePlanetNutrients.h` uses `game/process_deadwood.fdg` and `dead_wood.fdg`.
+- `libraries/include/nemilib/world/EvolvePlanetForestEcology.h` uses `game/process_ecology.fdg` and `forest.fdg`.
+- `libraries/include/nemilib/world/EvolveClimateProjection.h` uses `game/process_climate.fdg` to cap light and fertility.
+
 - `engine/world/EvolvePlanetRootSupport.h` uses `game/process_roots.fdg` for root support and fall delivery.
 - `libraries/include/nemilib/world/FracturePlanetFoundation.h` uses `game/process_foundation.fdg` for anchor reconciliation.
 - `libraries/include/nemilib/world/NereidPlanetSedimentTransport.h` uses `game/process_sediment.fdg` and `shore.fdg`.
@@ -566,3 +571,9 @@ when a later edit or transport rejects the batch.
 Map explicit PHYSIS cells to the current planetary surface, then apply
 local wetness, EVOLVE region limits and conserved sea inundation in order.
 Check live terrain, stale weather and body isolation on the planetary demo.
+
+### Planet forest schedule
+
+Install shared roots, mapped weather, growth, decay and nutrients in order.
+Publish each due batch atomically. Check woody and grass plants through
+the ordinary project installer with replay and save continuation.
