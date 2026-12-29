@@ -3,7 +3,7 @@
 // GPU-TWIN: exempt. The pictures change only where the map does; the smoothing goes on for a fraction of a second.
 use math
 
-extern fn lroundf(x: f32) -> long
+extern fn llroundf(x: f32) -> long
 
 const _START: u64 = 0xcbf29ce484222325 // FNV-1a, a word at a time
 const _SLANT: f32 = 1.414214
@@ -65,7 +65,7 @@ fn shore(picture: [u8], sea, w, h: int, out: [u8]) {
 			v += far[below+a]*1.0/16.0
 			v += far[below+x]*2.0/16.0
 			v += far[below+b]*1.0/16.0
-			let grey = int(lroundf(min(max(0.5+v/64.0, 0.0), 1.0)*255.0))
+			let grey = int(llroundf(min(max(0.5+v/64.0, 0.0), 1.0)*255.0))
 			let to = (row+x)*4
 			out[to] = grey
 			out[to+1] = grey

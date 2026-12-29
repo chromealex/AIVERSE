@@ -28,7 +28,7 @@ validated commands.
 | Checking AR on a phone | `ArProbe` (log of tracking/planes/anchors); `nemibuild --ar-probe` | `engine/xr/ArProbe.h` |
 | Camera picture behind the scene (phone AR) | `ArSession::cameraImage()`, `ArCameraBackground` (`upload`, `draw` after `beginScene`) | `engine/xr/ArCameraBackground.h` |
 | Real objects hide virtual ones (depth occlusion, LiDAR iPhone / ARCore Depth API) | `ArSessionConfig::depth`, `ArSession::depthImage()`, `ArCameraBackground::uploadDepth` + `setOcclusion(true, zNear, zFar, clipDepthZeroToOne)`; scene camera from `arCameraView(session, cam)` (pose + `ArSession::fov()`) | `engine/xr/ArCameraBackground.h`, `engine/xr/ArNativeMapping.h` |
-| Browser XR | `webxr.js` packer, `decodeWebXrFrame()`, `ArBackend` | `engine/platform/web/webxr.js`, `engine/xr/WebXrProtocol.h` |
+| Browser XR | WebXR packer, `decodeWebXrFrame()`, `ArBackend` | `engine/platform/web/fledge/web/xr.fdg`, `engine/xr/WebXrProtocol.h` |
 | Saves | `registerXrRigPersistence(sim)` (rig, grabbable, held, teleporter, panel) | `engine/xr/XrRigPersistence.h` |
 
 ## VR game recipe
@@ -70,5 +70,5 @@ validated commands.
 
 ## Tests
 
-`ctest -R "^xr_"` in a root build with tests (rig, grab, teleport, world UI, AR session, WebXR protocol and packer,
-OpenXR input against Monado when installed). Node is needed for `xr_webxr_pack`.
+`ctest -R "^xr_"` in a root build with tests (rig, grab, teleport, world UI, AR session, WebXR protocol,
+OpenXR input against Monado when installed). The packer runs in Chromium: `tests/web/xr/build.sh`, `run.mjs`.

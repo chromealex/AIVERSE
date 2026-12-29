@@ -17,7 +17,7 @@ const _HAS_SCENE = 8
 
 fn up(w: fw.World, place: vectors.Vec) -> vectors.Vec {
 	fw.put(w.asked, 0, place)
-	let _answered = w.ask(fw.ASK_UP)
+	let _answered = fw.ask(w, fw.ASK_UP)
 	return fw.vec(w.asked, 0)
 }
 
@@ -343,7 +343,7 @@ fn _scene(w: fw.World, i, e, slot: int, share, scale, dt: f32, from: vectors.Vec
 	fw.put(w.asked, 0, from)
 	fw.put(w.asked, 3, to)
 	w.asked[6] = body
-	if !w.ask(fw.ASK_SCENE) { return false }
+	if !fw.ask(w, fw.ASK_SCENE) { return false }
 	let normal = fw.vec(w.asked, 0)
 	let deep = w.asked[4]
 	let way = to-from
@@ -359,7 +359,7 @@ fn _ground(w: fw.World, i, e, slot: int, share, scale, dt: f32, body: f32) -> bo
 	if w.s[fw.S_CURVED]&3==3 {
 		let above = up(w, place)
 		fw.put(w.asked, 0, place)
-		let _answered = w.ask(fw.ASK_ALTITUDE)
+		let _answered = fw.ask(w, fw.ASK_ALTITUDE)
 		let below = height+body-w.asked[0]
 		if !(below>0.0&&vectors.dot(speed, above)<0.0) { return false }
 		w.p[i].place = place+above*below
@@ -368,7 +368,7 @@ fn _ground(w: fw.World, i, e, slot: int, share, scale, dt: f32, body: f32) -> bo
 	}
 	w.asked[0] = place.x
 	w.asked[1] = place.z
-	let level = (w.s[fw.S_CURVED]&_HAS_GROUND!=0&&w.ask(fw.ASK_GROUND) ? w.asked[0] : 0.0)+height
+	let level = (w.s[fw.S_CURVED]&_HAS_GROUND!=0&&fw.ask(w, fw.ASK_GROUND) ? w.asked[0] : 0.0)+height
 	if !(place.y-body<level&&speed.y<0.0) { return false }
 	w.p[i].place.y = level+body
 	let left = 1.0-w.emitters[e].dampen
@@ -679,11 +679,14 @@ fn call(w: fw.World, handle: int) {
 	}
 }
 
-fn _drop(w: fw.World, goes: fn(int) -> bool) {
+const _NOBODY = -2147483648
+
+// `owner` or `effect`: whose particles go, the other is _NOBODY. No function decides it, because calls of one free nothing.
+fn _drop(w: fw.World, owner, effect: int) {
 	var i = w.s[fw.S_PARTICLES]
 	while i>0 {
 		i -= 1
-		if goes(i) { fw.die(w, i, false) }
+		if w.q[i].owner==owner||w.q[i].effect==effect { fw.die(w, i, false) }
 	}
 }
 
@@ -692,13 +695,13 @@ fn drop_play(w: fw.World, handle: int) {
 	let slot = fw.play_of(w, handle)
 	if slot<0 { return }
 	w.states[slot].emitting = false
-	_drop(w, i => w.q[i].owner==handle)
+	_drop(w, handle, _NOBODY)
 	if fw.play_of(w, handle)>=0 { fw.free_play(w, slot) }
 }
 
 // Ends everything of an effect.
 fn drop_effect(w: fw.World, effect: int) {
-	_drop(w, i => w.q[i].effect==effect)
+	_drop(w, _NOBODY, effect)
 	var k = 0
 	while k<w.s[fw.S_ORPHANS] {
 		if w.orphan_words[k*fw.ORPHAN_WORDS+1]==effect { fw.free_trail(w, k) } else { k += 1 }
