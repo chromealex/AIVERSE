@@ -188,6 +188,16 @@ fn _region_cells(r: Region) -> [long] {
 	return [1, r.x, r.y, r.w, r.h, r.pitch, r.level, r.layer, r.z, r.depth, r.slice, gpu.yes(r.quick)]
 }
 
+// The first `h` rows of level 0 in full width, from an address inside an array.
+fn update_rows(g: gpu.Gpu, texture, w, h: int, data: ptr, pitch: int) {
+	gpu.make(g.door, UPDATE_TEXTURE, texture, [0, 0, 0, w, h, pitch], data, long(h)*pitch, "")
+}
+
+// The same with an answer.
+fn update_rows_checked(g: gpu.Gpu, texture, w, h: int, data: ptr, pitch: int) -> bool {
+	return gpu.make(g.door, UPDATE_TEXTURE, texture, [1, 0, 0, w, h, pitch, 0, 0, 0, 1, 0, 0], data, long(h)*pitch, "")!=0
+}
+
 struct TextureInfo {
 	width: int
 	height: int

@@ -26,7 +26,7 @@ const _READS = " mechanic_list mechanic_get transmute_get world_entity world_ent
 	"region_ownership_diagnostics device_list shader_graph_preview_status graph_live_owner_snapshot graph_live_owner_watch "+
 	"graph_live_owner_profile graph_gpu_owner_profile "
 
-const _MAP = " mechanic_set transmute_set map_set map_area map_heightfield map_resize map_mirror terrain_paint terrain_level field_paint "+
+const _MAP = " mechanic_set transmute_set map_set map_area map_heightfield map_resize map_mirror terrain_paint terrain_level field_paint resource_paint "+
 	"region_name region_paint entity_place entity_update entity_delete road_toggle player_set player_remove planet_forest_set "+
 	"planet_forest_plant planet_forest_move planet_forest_remove studio_play_review_apply "
 

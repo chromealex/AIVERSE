@@ -219,6 +219,45 @@ void MapDoc::replaceData(MapData&& d) {
     touched();
 }
 
+Json playersJson(const std::vector<DocPlayer>& list) {
+    Json players = Json::array();
+    for (auto& p : list) {
+        Json pj = Json::object();
+        pj.set("name", Json::string(p.name));
+        pj.set("team", Json::number(int64_t(p.team)));
+        if (!p.faction.empty()) pj.set("faction", Json::string(p.faction));
+        if (p.hasStart && p.startAt.isObject()) pj.set("start", p.startAt);
+        else if (p.hasStart) { Json s = Json::array(); s.push(Json::number(double(p.startX), 2)); s.push(Json::number(double(p.startZ), 2)); pj.set("start", s); }
+        if (p.waves) pj.set("waves", Json::fromBool(true));
+        if (!p.resources.empty()) {
+            Json r = Json::object();
+            for (auto& [k, v] : p.resources) r.set(k, Json::number(double(v), 2));
+            pj.set("resources", r);
+        }
+        for (auto& [k, v] : p.extra.members()) pj.set(k, v);
+        players.push(pj);
+    }
+    return players;
+}
+
+std::vector<DocPlayer> playersFrom(const Json& list) {
+    std::vector<DocPlayer> players;
+    for (auto& p : list.items()) {
+        DocPlayer dp;
+        dp.name = p.getStr("name", "Player");
+        dp.team = int(p.getInt("team", int64_t(players.size() + 1)));
+        dp.faction = p.getStr("faction");
+        if (p["start"].isObject()) { dp.hasStart = true; dp.startAt = p["start"]; dp.startX = jf(p["start"]["x"]); dp.startZ = jf(p["start"]["y"]); }
+        else if (p.has("start")) { dp.hasStart = true; dp.startX = jf(p["start"][0]); dp.startZ = jf(p["start"][p["start"].size() >= 3 ? 2 : 1]); }
+        dp.waves = p.getBool("waves", false);
+        for (auto& [r, v] : p["resources"].members()) dp.resources.push_back({r, jf(v)});
+        for (auto& [k, v] : p.members())
+            if (k != "name" && k != "team" && k != "faction" && k != "start" && k != "waves" && k != "resources") dp.extra.set(k, v);
+        players.push_back(dp);
+    }
+    return players;
+}
+
 bool MapDoc::parseJson(const Json& j, MapData& out, std::string* err) {
     try {
         MapData d;
@@ -261,20 +300,7 @@ bool MapDoc::parseJson(const Json& j, MapData& out, std::string* err) {
             fledge::readRows(rowsOf(rg["rows"]), {d.w, d.h, d.regions}, fledge::CellKind::Regions);
             for (auto& [k, v] : rg["names"].members()) if (!k.empty()) d.regionNames[k[0]] = v.str();
         }
-        d.players.clear();
-        for (auto& p : j["players"].items()) {
-            DocPlayer dp;
-            dp.name = p.getStr("name", "Player");
-            dp.team = int(p.getInt("team", int64_t(d.players.size() + 1)));
-            dp.faction = p.getStr("faction");
-            if (p["start"].isObject()) { dp.hasStart = true; dp.startAt = p["start"]; dp.startX = jf(p["start"]["x"]); dp.startZ = jf(p["start"]["y"]); }
-            else if (p.has("start")) { dp.hasStart = true; dp.startX = jf(p["start"][0]); dp.startZ = jf(p["start"][p["start"].size() >= 3 ? 2 : 1]); }
-            dp.waves = p.getBool("waves", false);
-            for (auto& [r, v] : p["resources"].members()) dp.resources.push_back({r, jf(v)});
-            for (auto& [k, v] : p.members())
-                if (k != "name" && k != "team" && k != "faction" && k != "start" && k != "waves" && k != "resources") dp.extra.set(k, v);
-            d.players.push_back(dp);
-        }
+        d.players = playersFrom(j["players"]);
         for (auto& e : j["entities"].items()) {
             DocEntity de;
             de.id = e.getStr("id");
@@ -320,24 +346,7 @@ Json MapDoc::toJson(bool withGrids) const {
     size.push(Json::number(int64_t(d.w))); size.push(Json::number(int64_t(d.h)));
     if (!d.planet()) j.set("size", size);
     if (d.roadsOnly) j.set("roadsOnly", Json::fromBool(true));
-    Json players = Json::array();
-    for (auto& p : d.players) {
-        Json pj = Json::object();
-        pj.set("name", Json::string(p.name));
-        pj.set("team", Json::number(int64_t(p.team)));
-        if (!p.faction.empty()) pj.set("faction", Json::string(p.faction));
-        if (p.hasStart && p.startAt.isObject()) pj.set("start", p.startAt);
-        else if (p.hasStart) { Json s = Json::array(); s.push(Json::number(double(p.startX), 2)); s.push(Json::number(double(p.startZ), 2)); pj.set("start", s); }
-        if (p.waves) pj.set("waves", Json::fromBool(true));
-        if (!p.resources.empty()) {
-            Json r = Json::object();
-            for (auto& [k, v] : p.resources) r.set(k, Json::number(double(v), 2));
-            pj.set("resources", r);
-        }
-        for (auto& [k, v] : p.extra.members()) pj.set(k, v);
-        players.push(pj);
-    }
-    j.set("players", players);
+    j.set("players", playersJson(d.players));
     Json terrain = Json::object();
     if (withGrids) terrain.set("rows", fledge::layerMatters(d.cells, '.') ? rowsJson({d.cells.data(), d.cells.size()}, d.w) : Json::array());
     if (withGrids && std::any_of(d.levels.begin(), d.levels.end(), [](int8_t v) { return v != 0; }))
@@ -734,13 +743,23 @@ void MapDoc::setLevelRect(int x0, int y0, int x1, int y1, int lv) { rect(data, d
 void MapDoc::paintRegion(int cx, int cy, int r, char c) { disc(data, data.regions, cx, cy, r, c); touched(); }
 void MapDoc::paintRegionRect(int x0, int y0, int x1, int y1, char c) { rect(data, data.regions, x0, y0, x1, y1, c); touched(); }
 
+namespace {
+int fieldPlace(MapData& d, const std::string& res) {
+    const auto it = std::find(d.fieldResources.begin(), d.fieldResources.end(), res);
+    const int at = int(it - d.fieldResources.begin());
+    if (it == d.fieldResources.end()) d.fieldResources.push_back(res);
+    return at;
+}
+} // namespace
+
+void MapDoc::paintFieldRect(int x0, int y0, int x1, int y1, const std::string& res, int amount) {
+    rect(data, data.fieldRes, x0, y0, x1, y1, amount > 0 ? fieldPlace(data, res) : -1);
+    rect(data, data.fieldAmt, x0, y0, x1, y1, amount > 0 ? std::min(amount, 9) : 0);
+    touched();
+}
+
 void MapDoc::paintField(int cx, int cy, int r, const std::string& res, int amount) {
-    int ri = -1;
-    if (amount > 0) {
-        auto it = std::find(data.fieldResources.begin(), data.fieldResources.end(), res);
-        ri = int(it - data.fieldResources.begin());
-        if (it == data.fieldResources.end()) data.fieldResources.push_back(res);
-    }
+    const int ri = amount > 0 ? fieldPlace(data, res) : -1;
     disc(data, data.fieldRes, cx, cy, r, ri);
     disc(data, data.fieldAmt, cx, cy, r, amount > 0 ? std::min(amount, 9) : 0);
     touched();

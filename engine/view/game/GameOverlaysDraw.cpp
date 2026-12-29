@@ -46,7 +46,7 @@ std::shared_ptr<GameOverlays::PreparedFrame> GameOverlays::beginFramePreparation
     if(preparingFrame_)throw std::logic_error("nested overlay frame preparation");
     auto frame=std::make_shared<PreparedFrame>();
     frame->restore=[this,
-        state=state_,
+        fades=fades_,
         quality=quality_,
         scene=scene_,
         grid=grid_,
@@ -59,21 +59,20 @@ std::shared_ptr<GameOverlays::PreparedFrame> GameOverlays::beginFramePreparation
         camTarget=camTarget_,
         camRight=camRight_,
         camUp=camUp_,
-        selected=selected_,
-        hovered=hovered_,
+        eyes=eyes_,
         bases=bases_,
         lastTick=lastTick_,
         popups=popups_,
+        bounties=bounties_,
         carry=carry_,
-        insts=insts_,
+        spots=spots_,
         pathPts=pathPts_,
-        text=text_,
         canvasWarned=canvasWarned_,
         marks=marks_,
         buckets=buckets_,
         upload=upload_]() mutable noexcept {
         using std::swap;
-        swap(state_,state);
+        swap(fades_,fades);
         swap(quality_,quality);
         swap(scene_,scene);
         swap(grid_,grid);
@@ -86,15 +85,14 @@ std::shared_ptr<GameOverlays::PreparedFrame> GameOverlays::beginFramePreparation
         swap(camTarget_,camTarget);
         swap(camRight_,camRight);
         swap(camUp_,camUp);
-        swap(selected_,selected);
-        swap(hovered_,hovered);
+        swap(eyes_,eyes);
         swap(bases_,bases);
         swap(lastTick_,lastTick);
         swap(popups_,popups);
+        swap(bounties_,bounties);
         swap(carry_,carry);
-        swap(insts_,insts);
+        swap(spots_,spots);
         swap(pathPts_,pathPts);
-        swap(text_,text);
         swap(canvasWarned_,canvasWarned);
         swap(marks_,marks);
         swap(buckets_,buckets);
@@ -111,9 +109,9 @@ void GameOverlays::commitFramePreparation(const std::shared_ptr<PreparedFrame>& 
     frame->committed=true;preparingFrame_=false;
 }
 
-float GameOverlays::radiusFor(const OverlayDef& d, const Inst& in) const {
-    const UnitType* t = in.type < rules_->types.size() ? &rules_->types[in.type] : nullptr;
-    Entity e = in.obj >= 0 && scene_ ? scene_->objects[size_t(in.obj)].entity : kNullEntity;
+float GameOverlays::radiusFor(const OverlayDef& d, const fledge::OverlaySpot& in) const {
+    const UnitType* t = size_t(in.kind) < rules_->types.size() ? &rules_->types[size_t(in.kind)] : nullptr;
+    Entity e = in.thing >= 0 && scene_ ? scene_->objects[size_t(in.thing)].entity : kNullEntity;
     GameCore* m = moduleOf(ctx_.sim);
     const bool live = m && e.valid() && ctx_.sim->world().has<Unit>(e) && ctx_.sim->world().has<Owner>(e);
     float r = d.radius;
@@ -135,7 +133,7 @@ float GameOverlays::radiusFor(const OverlayDef& d, const Inst& in) const {
     }
     case OvRadius::BuildRadius: r = float(rules_->buildRadius) + float(t->radius.toDouble()); break;
     case OvRadius::Selection:
-        r = view_ ? view_->selectionRadius(in.type) : t->structure ? std::max(t->footprintW, t->footprintH) * 0.62f : float(t->radius.toDouble()) + 0.15f;
+        r = view_ ? view_->selectionRadius(uint16_t(in.kind)) : t->structure ? std::max(t->footprintW, t->footprintH) * 0.62f : float(t->radius.toDouble()) + 0.15f;
         break;
     case OvRadius::Capture: r = float(t->captureRadius.toDouble()); break;
     case OvRadius::Claim: r = float(t->claimRadius.toDouble()); break;
@@ -275,47 +273,38 @@ void GameOverlays::shutdown(gfx::Device& dev) {
     buckets_.clear();
     upload_.clear();
     popups_.clear();
+    bounties_.clear();
     dev_=nullptr;
 }
 
 template<class Visit> void GameOverlays::visitScreen(const GameScene& s, Visit&& visit) {
-    // entity elements object by object (bars of one object stay together, like they always did)
-    if (!screenEntityDefs_.empty())
-        for (size_t i = 0; i < s.objects.size(); ++i) {
+    if (!screenEntityDefs_.empty()) {
+        refresh();
+        fledge::overlayOnUnits(tests_, eyes_, rows_, parts_, screenEntityDefs_, shown_, [&](size_t i, size_t di) {
             const SceneObject& o = s.objects[i];
-            if (!o.visible || o.isProjectile || o.type >= rules_->types.size()) continue;
-            for (uint16_t di : screenEntityDefs_) {
-                const OverlayDef& d = set_.defs[di];
-                if (!d.enabled) continue;
-                const bool pv = previewed(d);
-                if (d.anchor == OvAnchor::Selected && !o.selected && !(pv && selected_.empty())) continue;
-                if (d.anchor == OvAnchor::Hovered && int(i) != hovered_) continue;
-                if (!matches(d.anchorFilter, o) || (!pv && !test(d.when, &o))) continue;
-                Inst in;
-                in.pos = o.pos; in.obj = int(i); in.type = o.type; in.owner = o.owner;
-                visit(d, di, in);
-            }
-        }
+            visit(set_.defs[di], di, fledge::OverlaySpot{.pos = o.pos, .thing = int32_t(i), .kind = o.type, .owner = o.owner});
+        });
+    }
     for (uint16_t di : screenOtherDefs_) {
         const OverlayDef& d = set_.defs[di];
-        if (!d.enabled || !gather(d, di, true)) continue;
-        for (const Inst& in : insts_) visit(d, di, in);
+        if (!d.enabled || !gather(d, di)) continue;
+        for (const fledge::OverlaySpot& in : spots_) visit(d, di, in);
     }
 }
 
 bool GameOverlays::hasImage(size_t di) const { return di < images_.size() && images_[di].valid(); }
 
-fledge::OverlayMark GameOverlays::markOf(const OverlayDef& d, size_t di, const Inst& in) const {
+fledge::OverlayMark GameOverlays::markOf(const OverlayDef& d, size_t di, const fledge::OverlaySpot& in) const {
     fledge::OverlayMark m;
     m.pos = in.pos;
-    std::memcpy(m.area, in.rect, sizeof m.area);
+    std::memcpy(m.area, in.area, sizeof m.area);
     m.radius = radiusFor(d, in);
     m.alpha = in.alpha; m.age = in.age;
     m.item = int32_t(di);
     m.kin = relation(in.owner); m.owner = in.owner;
-    m.ok = in.ok; m.popup = in.popup >= 0; m.typed = in.type != kNoType;
-    if (in.type < rules_->types.size()) {
-        const UnitType& t = rules_->types[in.type];
+    m.ok = in.ok; m.popup = in.popup >= 0; m.typed = in.kind >= 0;
+    if (size_t(in.kind) < rules_->types.size()) {
+        const UnitType& t = rules_->types[size_t(in.kind)];
         m.structure = t.structure; m.footW = std::max(1, t.footprintW); m.footH = std::max(1, t.footprintH);
     }
     return m;
@@ -326,15 +315,15 @@ void GameOverlays::gatherWorld(bool plan) {
     drawn_.clear(); ways_.clear();
     for (uint16_t di : worldDefs_) {
         const OverlayDef& d = set_.defs[di];
-        if (!d.enabled || !gather(d, di, false)) continue;
+        if (!d.enabled || !gather(d, di)) continue;
         if (d.shape == OvShape::Icon && d.style.space != OvSpace::Minimap && !plan && !hasImage(di)) continue;
         const bool line = d.shape == OvShape::Line || d.shape == OvShape::Arrow || d.shape == OvShape::Path;
         const size_t first = ways_.size();
         if (line) ways_.insert(ways_.end(), pathPts_.begin(), pathPts_.end());
-        for (const Inst& in : insts_) {
+        for (const fledge::OverlaySpot& in : spots_) {
             fledge::OverlayMark m = markOf(d, di, in);
             if (line) {
-                m.from = int32_t(first + in.pathBegin); m.count = int32_t(in.pathCount);
+                m.from = int32_t(first) + in.wayFrom; m.count = in.way;
                 if (float3 to; m.count < 2 && resolveTo(d, in, to)) m.reaches = true, m.toX = to.x, m.toZ = to.z;
             }
             drawn_.push_back(m);
@@ -398,7 +387,7 @@ std::vector<GameOverlays::PlanPrimitive> GameOverlays::groundPlan(const GameScen
     if (fade > 0) {
         prepare(scene, time - fade, nullptr, grid, float(std::max(grid.w, grid.h)));
         for (size_t index = 0; index < set_.defs.size(); ++index)
-            if (set_.defs[index].enabled) gather(set_.defs[index], index, set_.defs[index].style.space == OvSpace::Screen);
+            if (set_.defs[index].enabled) gather(set_.defs[index], index);
     }
     prepare(scene, time, nullptr, grid, float(std::max(grid.w, grid.h)));
     // The north-up plan looks down the Y axis; billboards face its viewer.
@@ -433,7 +422,7 @@ std::vector<GameOverlays::PlanPrimitive> GameOverlays::groundPlan(const GameScen
     });
     if (screen) {
         drawn_.clear(); texts_.clear();
-        visitScreen(scene, [&](const OverlayDef& d, size_t di, const Inst& in) { markScreen(d, di, in, in.sx, in.sy); });
+        visitScreen(scene, [&](const OverlayDef& d, size_t di, const fledge::OverlaySpot& in) { markScreen(d, di, in, in.x, in.y); });
         std::vector<std::string> images;
         for (const OverlayDef& d : set_.defs) images.push_back(d.image);
         const Json items = fledge::overlayPlan(rows_, float(time_), drawn_, texts_, images);
@@ -443,8 +432,8 @@ std::vector<GameOverlays::PlanPrimitive> GameOverlays::groundPlan(const GameScen
     return primitives;
 }
 
-bool GameOverlays::resolveTo(const OverlayDef& d, const Inst& in, float3& out) const {
-    const SceneObject* o = in.obj >= 0 && scene_ ? &scene_->objects[size_t(in.obj)] : nullptr;
+bool GameOverlays::resolveTo(const OverlayDef& d, const fledge::OverlaySpot& in, float3& out) const {
+    const SceneObject* o = in.thing >= 0 && scene_ ? &scene_->objects[size_t(in.thing)] : nullptr;
     World* w = ctx_.sim ? &ctx_.sim->world() : nullptr;
     switch (d.to) {
     case OvTo::None: return false;
@@ -591,15 +580,15 @@ void GameOverlays::drawScreen(const Camera& cam, const GameScene& s, float w, fl
     float2 sp;
     bool visible = false;
     drawn_.clear(); texts_.clear();
-    visitScreen(s, [&](const OverlayDef& d, size_t di, const Inst& in) {
+    visitScreen(s, [&](const OverlayDef& d, size_t di, const fledge::OverlaySpot& in) {
         if (d.anchor == OvAnchor::Entities || d.anchor == OvAnchor::Hovered || d.anchor == OvAnchor::Selected) {
-            if (cached != in.obj) {
-                cached = in.obj;
+            if (cached != in.thing) {
+                cached = in.thing;
                 visible = view.overlayTop(cam, s.objects[size_t(cached)], size_t(cached), w, h, sp);
             }
             if (!visible) return;
         } else if (d.anchor == OvAnchor::Screen) {
-            sp = {in.sx < 0 ? w + in.sx : in.sx, in.sy < 0 ? h + in.sy : in.sy};
+            sp = {in.x < 0 ? w + in.x : in.x, in.y < 0 ? h + in.y : in.y};
         } else {
             const float rise = in.popup >= 0 ? d.event.rise * in.age : 0.0f;
             const float3 p{in.pos.x, view.heightAt(*grid_, in.pos.x, in.pos.z) + d.style.lift + rise, in.pos.z};
@@ -635,13 +624,13 @@ void GameOverlays::drawScreen(const Camera& cam, const GameScene& s, float w, fl
 }
 
 // One more element of the screen, unless there is nothing to say or to measure.
-void GameOverlays::markScreen(const OverlayDef& d, size_t di, const Inst& in, float x, float y) {
-    if (d.shape == OvShape::Bar && (in.obj < 0 || !scene_)) return;
+void GameOverlays::markScreen(const OverlayDef& d, size_t di, const fledge::OverlaySpot& in, float x, float y) {
+    if (d.shape == OvShape::Bar && (in.thing < 0 || !scene_)) return;
     std::string said;
     if (d.shape == OvShape::Text && (said = format(d, in)).empty()) return;
     fledge::OverlayMark m = markOf(d, di, in);
     m.screenX = x; m.screenY = y;
-    if (d.shape == OvShape::Bar) m.share = valueOf(d, scene_->objects[size_t(in.obj)]);
+    if (d.shape == OvShape::Bar) m.share = valueOf(d, scene_->objects[size_t(in.thing)]);
     drawn_.push_back(m);
     texts_.push_back(std::move(said));
 }

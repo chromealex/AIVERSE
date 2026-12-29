@@ -62,6 +62,7 @@ NEMI_GPU(void, set)(int64_t *list, int32_t i, int64_t v) { list[i] = v; }
 NEMI_GPU(void, fill)(int64_t to, const void *data, int64_t bytes) { memcpy((void *)(intptr_t)to, data, (size_t)bytes); }
 NEMI_GPU(int64_t, address)(void *p) { return (int64_t)(intptr_t)p; }
 NEMI_GPU(void *, none)(void) { return 0; }
+NEMI_GPU(void *, pointer)(int64_t address) { return (void *)(intptr_t)address; }
 NEMI_GPU(int64_t, two)(NemiGpuDoor *d, int32_t op, const int64_t *row, const uint32_t *words, const void *data, int64_t bytes) {
     const NemiGpuMore more = {.row = row, .data = data, .bytes = bytes, .text = {(const char *)words}};
     return d->call(d, op, 0, 0, &more);

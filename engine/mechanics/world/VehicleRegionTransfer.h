@@ -3,6 +3,7 @@
 #pragma once
 #include "engine/vehicles/Vehicles.h"
 #include "RegionEcsBridge.h"
+#include "RegionRest.h"
 #include <algorithm>
 #include <cstdint>
 #include <functional>
@@ -43,47 +44,30 @@ public:
             return fail(error,"seat mapping is required for occupied vehicle");
         if(drive->driver.valid() && !world.alive(drive->driver))
             return fail(error,"vehicle driver is stale");
-        std::set<uint64_t> packed;
-        std::vector<Entity> members;
-        auto append=[&](Entity e)->bool {
-            if(!e.valid() || !world.alive(e))return false;
-            if(packed.insert(e.packed()).second)members.push_back(e);
-            return true;
+        // Handle and one more; 0 if it does not say it sits in a car.
+        const auto rides=[&](Entity e)->uint64_t {
+            const auto* seat=world.tryGetConst<vehicles::VehicleOccupant>(e);
+            return seat?vehicle.packed()+(seat->vehicle==vehicle?1:2):0;
         };
-        if(!append(vehicle))return fail(error,"vehicle is invalid");
-        if(drive->driver.valid()) {
-            const auto* occupant=world.tryGetConst<vehicles::VehicleOccupant>(drive->driver);
-            if(occupant && occupant->vehicle!=vehicle)
-                return fail(error,"driver occupant points to another vehicle");
-            if(!append(drive->driver))return fail(error,"vehicle driver is missing");
-        }
-        std::set<int64_t> seatActors;
+        const bool driven=drive->driver.valid();
+        std::vector<RegionSeat> seats;
         for(const auto& [seat,actor]:drive->seats.occupants){
-            if(seat<=0 || actor<=0 || !seatActors.insert(actor).second)
-                return fail(error,"duplicate or invalid seat occupants");
-            Entity e=resolveSeat(actor);
-            if(!e.valid() || !world.alive(e) || e==vehicle)
-                return fail(error,"seat actor has no live ECS entity");
-            const auto* reverse=world.tryGetConst<vehicles::VehicleOccupant>(e);
-            if(reverse && reverse->vehicle!=vehicle)
-                return fail(error,"seat actor belongs to another vehicle");
-            if(!append(e))return fail(error,"cannot resolve seat occupant");
+            const Entity e=seat>0&&actor>0?resolveSeat(actor):kNullEntity;
+            const bool there=e.valid()&&world.alive(e);
+            seats.push_back({seat,actor,there?e.packed()+1:0,there?rides(e):0});
         }
-        // Scan backwards references so a driver/occupant cannot be omitted
-        // from a transfer by a stale seat manifest or host lookup.
-        bool conflict=false;
-        world.eachExistingConst<vehicles::VehicleOccupant>(
-            [&](Entity e,const vehicles::VehicleOccupant& o){
-                if(o.vehicle==vehicle) {
-                    if(!append(e))conflict=true;
-                }else if(packed.contains(e.packed())) {
-                    conflict=true;
-                }
-            });
-        if(conflict)return fail(error,"inconsistent reverse occupant link");
-        std::sort(members.begin(),members.end(),[](Entity a,Entity b){
-            return a.packed()<b.packed();
+        // Those who say they sit in a car, so that nobody is left out by a
+        // stale seat manifest or host lookup.
+        std::vector<RegionTie> riders;
+        world.eachExistingConst<vehicles::VehicleOccupant>([&](Entity e,const vehicles::VehicleOccupant& o){
+            riders.push_back({e.packed(),o.vehicle.packed()});
         });
+        std::vector<uint64_t> crew;
+        if(const char* why=regionCrew(vehicle.packed(),driven?drive->driver.packed()+1:0,driven?rides(drive->driver):0,seats,riders,crew))
+            return fail(error,why);
+        std::vector<Entity> members;
+        members.reserve(crew.size());
+        for(const uint64_t who:crew)members.push_back(Entity::fromPacked(who));
         VehicleRegionGroup result;
         result.vehicle=vehicle;
         result.members=std::move(members);

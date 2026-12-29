@@ -1333,12 +1333,6 @@ public:
     const ModelRenderStats& modelStats() const { return modelStats_; }
     const AutoCpuBatchPolicy& autoCpuBatchStats() const { return cpuBatches_.autoCpuBatch_; }
     static constexpr auto kCpuMdiRollingWindow = CpuModelBatches::kCpuMdiRollingWindow;
-    static constexpr auto kCpuMdiSpikeMinSamples = CpuModelBatches::kCpuMdiSpikeMinSamples;
-    static constexpr auto kCpuMdiSpikeMinP95Ms = CpuModelBatches::kCpuMdiSpikeMinP95Ms;
-    static constexpr auto kCpuMdiSpikeMinExcessMs = CpuModelBatches::kCpuMdiSpikeMinExcessMs;
-    static constexpr auto kCpuMdiSpikeP95ToMeanRatio = CpuModelBatches::kCpuMdiSpikeP95ToMeanRatio;
-    static constexpr auto kCpuMdiSustainedMinMedianMs = CpuModelBatches::kCpuMdiSustainedMinMedianMs;
-    static constexpr auto kCpuMdiSustainedMinMeanShare = CpuModelBatches::kCpuMdiSustainedMinMeanShare;
     using CpuMdiRollingSummary = CpuModelBatches::CpuMdiRollingSummary;
     CpuMdiRollingSummary cpuMdiRollingSummary(size_t phase) const { return cpuBatches_.rollingSummary(phase); }
     // Read-only history reset for a new world/scene. Does not touch any
