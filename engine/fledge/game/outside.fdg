@@ -50,8 +50,10 @@ use game/race_driver
 use game/road_net
 use game/road_rows
 use game/routes_data
+use game/rule_scripts
 use game/script
 use game/senses
+use game/sides
 use game/simulation
 use game/std_rules
 use game/surface
@@ -689,10 +691,21 @@ fn _of_text(name: str) -> [long] {
 	script.text(o, name)
 	return o
 }
-fn script_engine_has_function(me: script.ScriptEngine, name: str) -> bool = script.ask(me, script.HAS, _of_text(name))!=0
+fn script_engine_has_function(me: script.ScriptEngine, name: str) -> bool {
+	if let s = me.rules { return rule_scripts.has_function(s, name) }
+	return script.ask(me, script.HAS, _of_text(name))!=0
+}
 fn native_hooks(me: native.NativeModules) -> long = me.hooks
 fn script_engine_call_std(g: game.Game, me: script.ScriptEngine, fn_: script.StdFn, args_: [long]) {
 	let i = script.ordinal_std_fn(fn_)
+	if let s = me.rules {
+		if has(s.own, i) {
+			let r = s.own[i]
+			let f = r.does
+			if r.period>0&&g.tick%r.period==0 { f(g, args_) }
+			return
+		}
+	}
 	if me.standard&1<<i==0 {
 		let o: [long] = [i]
 		for a in args_ { push(o, a) }
@@ -704,6 +717,7 @@ fn script_engine_call_std(g: game.Game, me: script.ScriptEngine, fn_: script.Std
 	else { triggers.sys_triggers(g) }
 }
 fn script_engine_before_damage(g: game.Game, me: script.ScriptEngine, target_, source: pools.Entity, source_owner: int, amount: num.Num, dmg_type: int) -> num.Num {
+	if let s = me.rules { return rule_scripts.damage(g, s, rule_scripts.Blow { unit: target_, source, player: source_owner, amount, type_: dmg_type }) }
 	let o: [long] = []
 	script.entity(o, target_)
 	script.entity(o, source)
@@ -711,21 +725,29 @@ fn script_engine_before_damage(g: game.Game, me: script.ScriptEngine, target_, s
 	return num.of_bits(unchecked(u64(script.ask(me, script.DAMAGE, o))))
 }
 fn script_engine_allow_cast(g: game.Game, me: script.ScriptEngine, caster: pools.Entity, index: int, target_: pools.Entity, at: vec.V3) -> bool {
+	if let s = me.rules { return rule_scripts.may_cast(g, s, caster, index, target_, at) }
 	let o: [long] = [index]
 	script.entity(o, caster)
 	script.entity(o, target_)
 	script.point(o, at)
 	return script.ask(me, script.CAST, o)!=0
 }
-fn script_engine_allow_command(g: game.Game, me: script.ScriptEngine, c: command.Command) -> bool = script.ask(me, script.ORDER, script.order(c))!=0
-fn script_engine_run_command(g: game.Game, me: script.ScriptEngine, in_: command.Command) { script.ask(me, script.RUN, script.order(in_)) }
+fn script_engine_allow_command(g: game.Game, me: script.ScriptEngine, c: command.Command) -> bool {
+	if let s = me.rules { return rule_scripts.may_command(g, s, c) }
+	return script.ask(me, script.ORDER, script.order(c))!=0
+}
+fn script_engine_run_command(g: game.Game, me: script.ScriptEngine, in_: command.Command) {
+	if let s = me.rules { rule_scripts.give(g, s, in_) } else { script.ask(me, script.RUN, script.order(in_)) }
+}
 fn script_engine_allow_build(g: game.Game, me: script.ScriptEngine, player: int, type_: int, at: vec.V3, builder: pools.Entity) -> bool {
+	if let s = me.rules { return rule_scripts.may_build(g, s, player, type_, at, builder) }
 	let o: [long] = [player, type_]
 	script.point(o, at)
 	script.entity(o, builder)
 	return script.ask(me, script.BUILD, o)!=0
 }
 fn script_engine_allow_train(g: game.Game, me: script.ScriptEngine, player: int, type_: int, producer: pools.Entity) -> bool {
+	if let s = me.rules { return rule_scripts.may_train(g, s, player, type_, producer) }
 	let o: [long] = [player, type_]
 	script.entity(o, producer)
 	return script.ask(me, script.TRAIN, o)!=0
@@ -740,17 +762,29 @@ fn _of_call(fn_: str, args_: json_values.Json, player: int, unit: pools.Entity, 
 	return o
 }
 fn script_engine_call_action(g: game.Game, me: script.ScriptEngine, fn_: str, args_: json_values.Json, player: int, unit: pools.Entity, at: vec.V3, trigger: str) {
+	if let s = me.rules {
+		rule_scripts.run(g, s, fn_, rule_scripts.call_with(g, args_.tree, player, unit, at, trigger))
+		return
+	}
 	script.ask(me, script.ACTION, _of_call(fn_, args_, player, unit, at, trigger))
 }
-fn script_engine_call_condition(g: game.Game, me: script.ScriptEngine, fn_: str, args_: json_values.Json, player: int, unit: pools.Entity, at: vec.V3) -> bool = script.ask(me, script.CONDITION, _of_call(fn_, args_, player, unit, at, ""))!=0
+fn script_engine_call_condition(g: game.Game, me: script.ScriptEngine, fn_: str, args_: json_values.Json, player: int, unit: pools.Entity, at: vec.V3) -> bool {
+	if let s = me.rules { return rule_scripts.holds(g, s, fn_, rule_scripts.call_with(g, args_.tree, player, unit, at, "")) }
+	return script.ask(me, script.CONDITION, _of_call(fn_, args_, player, unit, at, ""))!=0
+}
 fn script_engine_allow_named(g: game.Game, me: script.ScriptEngine, fn_: str, player: int, arg: str) -> bool {
+	if let s = me.rules { return rule_scripts.may(g, s, fn_, player, arg) }
 	if !script_engine_has_function(me, fn_) { return true }
 	let o: [long] = [player]
 	script.text(o, fn_)
 	script.text(o, arg)
 	return script.ask(me, script.NAMED, o)!=0
 }
-fn script_engine_queue_effect(me: script.ScriptEngine, e: ability_data.EffectDef, ctx: game_state.EffectCtx, targets: [pools.Entity]) {
+fn script_engine_queue_effect(g: game.Game, me: script.ScriptEngine, e: ability_data.EffectDef, ctx: game_state.EffectCtx, targets: [pools.Entity]) {
+	if let s = me.rules {
+		rule_scripts.queue_effect(g, s, e.script_fn, e.script_args.tree, ctx, targets)
+		return
+	}
 	let o: [long] = [e.script_args.at]
 	script.text(o, e.script_fn)
 	for n in [ctx.caster, ctx.target_, ctx.budget_ent] { script.entity(o, n) }
@@ -1099,6 +1133,11 @@ const SCRIPT_DATA = 3
 
 fn archive_part(g: game.Game, a: archive.Archive, which: int) {
 	let me = pairs.the(g.core.script)
+	if let s = me.rules {
+		if which==SCRIPTS { rule_scripts.io(a, s, sides.slots(g)-1, me.user) }
+		if which==SCRIPT_DATA { rule_scripts.io_data(g, a, s) }
+		if which!=NATIVE { return }
+	}
 	let o: [long] = [which, a.writing ? 1 : 0, a.format_version, a.native_timers, archive.left(a)]
 	if a.writing {
 		let n = script.ask(me, script.PART, o)
@@ -1142,14 +1181,22 @@ fn native_serialize(g: game.Game, me: native.NativeModules, a: archive.Archive) 
 	return a.ok
 }
 
-// A match without scripts and modules has nothing to say here.
-fn _hash_part(g: game.Game, h: digest.Hasher, which: int) { if g.core.script!=none { h.at = script.ask(pairs.the(g.core.script), script.HASH, [which, h.at]) } }
+// A match without scripts and modules has nothing to say here, and rules in Fledge have no host whose parts count.
+fn _hash_part(g: game.Game, h: digest.Hasher, which: int) {
+	if let me = g.core.script { if me.rules==none { h.at = script.ask(me, script.HASH, [which, h.at]) } }
+}
 
 fn native_native_modules_hash(g: game.Game, me: native.NativeModules, h: digest.Hasher) { _hash_part(g, h, NATIVE) }
 
 fn system_registration_hash_state(g: game.Game, me: system_registration.SystemRegistration, h: digest.Hasher) { _hash_part(g, h, HOST) }
 
-fn script_engine_script_store_hash(g: game.Game, h: digest.Hasher) { _hash_part(g, h, SCRIPTS) }
+fn script_engine_script_store_hash(g: game.Game, h: digest.Hasher) {
+	if g.core.script==none { return }
+	if let s = pairs.the(g.core.script).rules {
+		rule_scripts.hash(h, s, pairs.the(g.core.script).user)
+		rule_scripts.hash_data(h, s)
+	} else { _hash_part(g, h, SCRIPTS) }
+}
 
 fn perks_sound_perk_player(h: perks.PerkHand) -> bool = engine_perks.sound_player(_perk_hand(h))
 
@@ -1217,5 +1264,7 @@ fn archive_of_text(s: str) -> archive.Archive {
 	return archive.reader(data)
 }
 
-fn script_engine_tick(g: game.Game, me: script.ScriptEngine) { script.ask(me, script.TICK, []) }
-fn script_engine_flush(g: game.Game, me: script.ScriptEngine) { script.ask(me, script.FLUSH, []) }
+fn script_engine_tick(g: game.Game, me: script.ScriptEngine) {
+	if let s = me.rules { rule_scripts.tick(g, s) } else { script.ask(me, script.TICK, []) }
+}
+fn script_engine_flush(g: game.Game, me: script.ScriptEngine) { if me.rules==none { script.ask(me, script.FLUSH, []) } }

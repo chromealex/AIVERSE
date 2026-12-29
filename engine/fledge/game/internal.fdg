@@ -1,8 +1,10 @@
 use game/game
 use game/pairs
 
-// Only native command games without a Lua stream need the extra v19 field.
-fn has_native_cooldowns(g: game.Game) -> bool {
-	let st = g.script_store
-	return st!=none&&true&&len(g.script_cooldowns.owner)!=0
+// Only games with commands of native modules and no scripts of their own need the extra field of v19.
+fn has_native_cooldowns(g: game.Game) -> bool = g.core.script!=none&&!pairs.the(g.core.script).user&&(len(g.script_cooldowns.owner)!=0||_given(g))
+
+fn _given(g: game.Game) -> bool {
+	if let s = pairs.the(g.core.script).rules { return len(s.ready)>0 }
+	return false
 }

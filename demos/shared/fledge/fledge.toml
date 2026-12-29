@@ -4,4 +4,4 @@ version = "6.0.0"
 capabilities = ""
 
 [dependencies]
-noise = { git = "https://github.com/chromealex/fledge", path = "packages/noise", rev = "90dc4d3cc0c5ffbec9f126ebfa59792da35cf0ec" }
+noise = { git = "https://github.com/chromealex/fledge", path = "packages/noise", rev = "daf7494932fd4fcf507c0c8a6584fdedb72497b1" }
