@@ -47,14 +47,21 @@ one. The recorded sums are those of the C++ before. Its third group of scenes ha
 | --- | --- | --- |
 | `drawn_model` | models and draws as the renderer uses them, which materials can go into a batch, rules of materials, rows of baked clips | the parts of `Model.h`, `ModelDraw.h`, `ModelMerge.h` that a frame reads |
 | `model_queue` | the parts of a draw: seen or not, the level of detail, material, pose, light, grains, whether the card can choose the level | most of `Renderer3DModelQueue.cpp`, `ModelLodTransition.h`, `ModelHostRigidLod.h` |
+| `model_kept` | what is kept from picture to picture of draws that never move: places of nodes, and their parts | `Renderer3DStaticModels.*`, `StaticModelCachePolicy.h`, `ModelStaticEligibility.h` |
 | `model_trial` | random models, draws and pictures for the tests of these modules | |
 
-Still only in C++, of `Renderer3DModelQueue.cpp`: kept rows of what never moves (`staticRenderPackets`), the wind that is worked out for a draw and its debug
+Still only in C++, of `Renderer3DModelQueue.cpp`: the wind that is worked out for a draw and its debug
 view, what tells the pages of the sun's shadow that a movement is sure (`Renderer3DModelShadowChecks.h`; here `Sure` of a draw), and the calls that hand a
 draw to rays, ambient occlusion, the light baker and the list of the last frame.
 
 A scene of `model_trial` was given to both: the C++ read it as numbers. 5998 scenes with 150,000 parts are the same in every bit, with GCC and Clang and
 with the card's fading on and off. The sums in the module are those of the C++. Speed: not measured yet.
+
+`model_kept` keeps parts for each node, not for the whole draw: a node whose level of detail changes is worked out alone. An owner that counts the changes of
+its materials spares the comparison; there is no table of owners apart. 5996 scenes drawn twice are the same as in C++, with places, with parts and with both,
+but for two things that are meant to differ: a kept part gets the number of the call of today (the C++ left the old one), and a model whose given box says
+that its vertices move is tested as without keeping (the C++ then tested it with another box). A test in `model_trial` draws 798 scenes from eight
+places each, changes something in between, and needs the same queue with and without keeping.
 
 ## Speeds
 

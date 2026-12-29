@@ -1,0 +1,86 @@
+// The volume of mesh_field.fdg on the GPU: the kernel engine/compute/shaders/mesh_distance. The device belongs to the thread that calls: it makes frames
+// of its own and waits for them.
+//
+// GPU-TWIN: exempt. The CPU measures in f64 and finds the side by counting crossings, the kernel in f32 and by the normal of the nearest face, edge or
+// corner; each value is within 2e-6 of the side of the volume.
+use box_gpu
+use encoding
+use gpu
+use math
+use mesh_field
+
+const BUFFERS = 4
+// One long run over a large volume is stopped by phones of Adreno, which then lose the device.
+const PART = 32768
+
+fn supported(g: gpu.Gpu) -> bool = box_gpu.supported(g, BUFFERS, false)
+
+fn _bits(x: f32) -> long = long(encoding.f32_bits(f64(x)))
+
+// Four numbers for each of: sizes, the place with its step, the part to do.
+fn _numbers(p: mesh_field.Place, count, first, end: int) -> [u32] = [p.size, p.size, p.size, count, _bits(p.low.x), _bits(p.low.y), _bits(p.low.z), _bits(p.step), first, end, 0, 0]
+
+fn _nodes(all: [mesh_field.FieldNode]) -> [u32] {
+	let o: [u32] = []
+	for n in all {
+		for x in [n.low.x, n.low.y, n.low.z, n.low_w, n.high.x, n.high.y, n.high.z, n.high_w] { push(o, _bits(x)) }
+		for x in [n.first, n.count, n.left, n.right] { push(o, long(x)&0xffffffff) }
+	}
+	return o
+}
+
+// Of a good mesh; `kernel`: gpu.create_kernel of mesh_distance::bake.
+fn bake(g: gpu.Gpu, kernel: int, m: mesh_field.Mesh) -> [f32]! {
+	let r = mesh_field.rows(m)
+	let total = m.place.size*m.place.size*m.place.size
+	let order: [u32] = map(r.order, i => long(i))
+	while len(order)<4 { push(order, 0) }
+	let buffers = [
+		gpu.create_words(g, gpu.STORAGE, _nodes(r.nodes), 0, "mesh distances"), gpu.create_words(g, gpu.STORAGE, order, 0, "mesh distances"),
+		gpu.create_floats(g, gpu.STORAGE, r.triangles, 0, "mesh distances"), gpu.create_buffer(g, gpu.STORAGE, 4*long(total), 0, "mesh distances")
+	]
+	let values: [f32] = array(total, 0.0)
+	let wrong = any(buffers, b => b==0) ? "GPU SDF bake buffers: "+gpu.last_error(g) : _run(g, kernel, m.place, len(r.nodes), buffers, values)
+	for b in buffers {
+		if b!=0 { gpu.destroy_buffer(g, b) }
+	}
+	if wrong!="" { fail(wrong) }
+	return finished(m.place, values)?
+}
+
+fn _run(g: gpu.Gpu, kernel: int, p: mesh_field.Place, nodes: int, buffers: [int], values: [f32]) -> str {
+	var first = 0
+	while first<len(values) {
+		let end = min(first+PART, len(values))
+		gpu.begin_frame(g, 8, 8)
+		let went = gpu.run(g, kernel, buffers, _numbers(p, nodes, first, end), end-first, 1)
+		gpu.end_frame(g)
+		if !went||!gpu.wait_submitted(g)||!gpu.healthy(g) { return "GPU SDF bake: "+gpu.last_error(g) }
+		first = end
+	}
+	return gpu.now_floats(g, buffers[3], values) ? "" : "GPU SDF bake read-back"
+}
+
+// What came back, with 0 for what is as good as 0.
+fn finished(p: mesh_field.Place, values: [f32]) -> [f32]! {
+	let near = mesh_field.near(p.step)
+	for i in 0..len(values) {
+		let v = values[i]
+		if !(abs(v)<=100000.0) { fail("invalid baked distance") }
+		if abs(f64(v))<=near { values[i] = 0.0 }
+	}
+	return values
+}
+
+// What a volume says at some places, four numbers each of which the last is not used. For a frame that has begun; `kernel`: mesh_distance::sampleAt.
+fn sample(g: gpu.Gpu, kernel: int, p: mesh_field.Place, volume, places, out, count: int) -> bool {
+	if gpu.frame(g)==0||count<=0||p.size==0||!box_gpu.fit(g, [volume, places, out], [4*long(p.size)*long(p.size)*long(p.size), 16*long(count), 4*long(count)]) { return false }
+	return gpu.run(g, kernel, [volume, places, out], _numbers(p, count, 0, 0), count, 1)
+}
+
+test "numbers near 0 are 0" {
+	let p = mesh_field.Place { low: mesh_field.mesh([], [], 4, []).place.low, step: 0.5, size: 4 }
+	let v = finished(p, [0.0000000001, -1.0, 0.25])?
+	assert(v[0]==0.0&&v[1]==-1.0&&v[2]==0.25)
+	if let _ = finished(p, [f32(math.INF)]) { assert(false) } else e { assert(e=="invalid baked distance") }
+}
