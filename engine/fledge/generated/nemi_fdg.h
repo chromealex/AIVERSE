@@ -270,6 +270,8 @@ typedef uint8_t MaterialAlpha;
 enum { MaterialAlpha_Opaque = 0, MaterialAlpha_Mask = 1, MaterialAlpha_Blend = 2, MaterialAlpha_Added = 3, MaterialAlpha_AddedWhole = 4 };
 typedef uint8_t GeometryPlace;
 enum { GeometryPlace_Unsaid = 0, GeometryPlace_Inherit = 1, GeometryPlace_Dedicated = 2, GeometryPlace_RigidLods = 3 };
+typedef uint8_t FlatDo;
+enum { FlatDo_BEGIN = 0, FlatDo_CLIP = 1, FlatDo_UNCLIP = 2, FlatDo_RECT = 3, FlatDo_FRAME = 4, FlatDo_DISC = 5, FlatDo_CIRCLE = 6, FlatDo_LINE = 7, FlatDo_POLYGON = 8, FlatDo_IMAGE = 9, FlatDo_TRIANGLES = 10, FlatDo_LETTERS = 11, FlatDo_SIZE = 12, FlatDo_OPEN_PANEL = 13, FlatDo_ROW = 14, FlatDo_CLOSE_PANEL = 15, FlatDo_PAINT = 16, FlatDo_IS_READY = 17, FlatDo_CLOSE = 18 };
 typedef uint8_t PaintDo;
 enum { PaintDo_CLOSE = 0, PaintDo_LIGHT = 1, PaintDo_BEGIN = 2, PaintDo_ADD = 3, PaintDo_DROP = 4, PaintDo_SHOW = 5, PaintDo_TURN = 6, PaintDo_SHARE = 7, PaintDo_SHOWS = 8, PaintDo_LOAD_SHARED = 9, PaintDo_LOAD_POINTS = 10, PaintDo_LOAD_PICTURE = 11, PaintDo_DROP_TEXTURE = 12, PaintDo_CLIP = 13, PaintDo_SET_CLIP = 14, PaintDo_MASK = 15, PaintDo_ADD_MASK = 16, PaintDo_IS_READY = 17, PaintDo_DRAWS = 18, PaintDo_IS_LIGHT = 19 };
 typedef uint8_t LettersDo;
@@ -25749,15 +25751,20 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_str_int_long__void) == FL_ALIGNOF(void *));
 typedef struct { void (*fn)(void *ctx, int32_t, fl_str, fl_str, fl_str); void *ctx; } fl_fn_int_str_str_str__void;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_str_str_str__void) == FL_ALIGNOF(void *));
 #endif
-#ifndef FL_TYPE_fl_fn_PaintDo_long_long_arr_f32_arr_u8__long
-#define FL_TYPE_fl_fn_PaintDo_long_long_arr_f32_arr_u8__long
-typedef struct { int64_t (*fn)(void *ctx, PaintDo, int64_t, int64_t, fl_arr_f32, fl_arr_u8); void *ctx; } fl_fn_PaintDo_long_long_arr_f32_arr_u8__long;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_PaintDo_long_long_arr_f32_arr_u8__long) == FL_ALIGNOF(void *));
+#ifndef FL_TYPE_fl_fn_FlatDo_long_int_ptr_int_ptr_int__long
+#define FL_TYPE_fl_fn_FlatDo_long_int_ptr_int_ptr_int__long
+typedef struct { int64_t (*fn)(void *ctx, FlatDo, int64_t, int32_t, void *, int32_t, void *, int32_t); void *ctx; } fl_fn_FlatDo_long_int_ptr_int_ptr_int__long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_FlatDo_long_int_ptr_int_ptr_int__long) == FL_ALIGNOF(void *));
 #endif
-#ifndef FL_TYPE_fl_fn_LettersDo_long_long_arr_f32_arr_u8_arr_long__long
-#define FL_TYPE_fl_fn_LettersDo_long_long_arr_f32_arr_u8_arr_long__long
-typedef struct { int64_t (*fn)(void *ctx, LettersDo, int64_t, int64_t, fl_arr_f32, fl_arr_u8, fl_arr_long); void *ctx; } fl_fn_LettersDo_long_long_arr_f32_arr_u8_arr_long__long;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_LettersDo_long_long_arr_f32_arr_u8_arr_long__long) == FL_ALIGNOF(void *));
+#ifndef FL_TYPE_fl_fn_PaintDo_long_long_ptr_int_ptr_int__long
+#define FL_TYPE_fl_fn_PaintDo_long_long_ptr_int_ptr_int__long
+typedef struct { int64_t (*fn)(void *ctx, PaintDo, int64_t, int64_t, void *, int32_t, void *, int32_t); void *ctx; } fl_fn_PaintDo_long_long_ptr_int_ptr_int__long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_PaintDo_long_long_ptr_int_ptr_int__long) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_LettersDo_long_long_ptr_int_ptr_int_ptr_int__long
+#define FL_TYPE_fl_fn_LettersDo_long_long_ptr_int_ptr_int_ptr_int__long
+typedef struct { int64_t (*fn)(void *ctx, LettersDo, int64_t, int64_t, void *, int32_t, void *, int32_t, void *, int32_t); void *ctx; } fl_fn_LettersDo_long_long_ptr_int_ptr_int_ptr_int__long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_LettersDo_long_long_ptr_int_ptr_int_ptr_int__long) == FL_ALIGNOF(void *));
 #endif
 #ifndef FL_TYPE_fl_arr_MarkPoint
 #define FL_TYPE_fl_arr_MarkPoint
@@ -33684,9 +33691,11 @@ int32_t nemi_fdg_keyboard_language(fl_arr_u8 texts, fl_arr_TextSpot spots, fl_st
 KeyboardState nemi_fdg_keyboard_press(fl_arr_u8 texts, fl_arr_TextSpot spots, KeyboardState was, fl_str gives, double now);
 void nemi_fdg_keyboard_keys(fl_arr_u8 texts, fl_arr_TextSpot spots, KeyboardState state, fl_fn_int_str_str_str__void tell);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_fn_PaintDo_long_long_arr_f32_arr_u8__long nemi_fdg_ui_painter(void *door, fl_arr_str texts);
+fl_fn_FlatDo_long_int_ptr_int_ptr_int__long nemi_fdg_flat_draw(void *door, fl_arr_str texts, fl_arr_u8 font, float size);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_fn_LettersDo_long_long_arr_f32_arr_u8_arr_long__long nemi_fdg_ui_letters(void *host);
+fl_fn_PaintDo_long_long_ptr_int_ptr_int__long nemi_fdg_ui_painter(void *door, fl_arr_str texts);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_fn_LettersDo_long_long_ptr_int_ptr_int_ptr_int__long nemi_fdg_ui_letters(void *host);
 bool nemi_fdg_ui_linear_open(void *door, fl_arr_str texts, fl_arr_int s);
 void nemi_fdg_ui_linear_close(void *door, fl_arr_int s);
 bool nemi_fdg_ui_linear_begin(void *door, fl_arr_int s, int32_t wide, int32_t high);

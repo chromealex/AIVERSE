@@ -209,36 +209,6 @@ The checks of a map (`MapDoc::validate`) and the order of writes with `fs.sync` 
 - `apps/editor/core/MapHistoryPersistence.cpp`: `map_history.fdg`
 - `apps/editor/core/ProjectHistory.h`: `project_history.fdg`
 - `apps/editor/core/ProjectHistoryPersistence.cpp`: `project_history.fdg`
-
-`apps/editor/core/MapDoc.cpp` and `MapDocPlanet.cpp` are `map_doc.fdg` and `map_edits.fdg` but for the checks.
-
-## Slower than the code before
-
-To be made faster before 6.0.0, measured on one core of an x86-64 server.
-
-| What | Before | Now | Why |
-| --- | --- | --- | --- |
-| One World Process of a map, checked and read (`process_forms.fdg`) | 1.8 us | 8 us | The table of components is read for each call |
-| One camera of a private preview, checked (`studio_preview.fdg`) | 0.32 us | 2.0 us | JSON goes to Fledge as text and back |
-| One sample of the hand over a preview, checked | 0.48 us | 3.3 us | The same |
-| Layers over the scene, one change (`studio_layers.fdg`) | 0.25 us | 0.93 us | The same |
-| 200 lamps of a map, read when it changes (`studio_lamps.fdg`) | 0.17 ms | 1.15 ms | JSON goes to Fledge as text and back |
-| The sun of a map, each frame | 0.14 us | 2.0 us | The same |
-| One dab of the brush of caves with 4,000 dabs before it (`cave_ops.fdg`) | 2.6 ms | 23 ms | The whole document of the caves goes to Fledge and back twice |
-| Deleting an object of a map with 5,000 linked objects (`studio_objects.fdg`) | 5.1 ms | 6.4 ms | The components of all objects go to Fledge as text |
-| "Keep play changes" for 20,000 objects (`studio_play.fdg`) | 6.2 ms | 131 ms | Objects and states go to Fledge as text; once for a press of a button |
-| One setting of the scene brush and its answer (`studio_brush.fdg`) | 6 us | 49 us | The whole brush goes there and back as text |
-| Names of files in 20 MB of texts (`asset_names.fdg`) | 55 ms | 78 ms | Byte by byte instead of `memchr` |
-| One name looked for in 20 MB of texts | 5.8 ms | 16 ms | The same |
-| A change of a model, 170 KB and 1 MB of its document | 3 ms, 13 ms | 4.5 ms, 35 ms | The document goes to Fledge as text and back |
-| 1,500 runs of the wizard of a new game | 95 s | 101 s | The same |
-| One small picture of the last seconds of MARKUP, 1920 x 1080 to 480 (`markup_picture.fdg`) | 3.8 ms | 6.7 ms | Bounds of every pixel are checked |
-| One box of the interface told to MARKUP (`markup_shapes.fdg`) | 8 ns | 20 ns | The call itself |
-
-## Ready, waits for its callers
-
-The code is in Fledge and gives what the C++ gives; the C++ stays until nobody includes it.
-
 - `engine/scene/SceneAsset.h`: `scene_manifest.fdg`, `scene_loading.fdg`
 - `engine/scene/SceneRuntime.h`: `scene_owners.fdg`
 - `engine/scene/SceneLoadCoordinator.h`: `scene_loading.fdg`
@@ -265,3 +235,34 @@ The code is in Fledge and gives what the C++ gives; the C++ stays until nobody i
 - `engine/toolkit/BuildingStreamPolicy.h`: `building_shop.fdg`
 - `engine/toolkit/BuildingRouteExecutor.h`: `building_walk.fdg`
 - `engine/toolkit/fledge/BuildingWays.cpp`: `building_walk.fdg`
+- `apps/studio-native/StudioNavigationProfile.h`: `camera_devices.fdg`
+- `apps/studio-native/StudioNavigationDeviceInput.h`: `camera_devices.fdg`
+- `apps/studio-native/StudioPreviewInput.h`: `preview_hands.fdg`
+- `apps/studio-native/StudioSceneNavigationInput.h`: `scene_hands.fdg`
+- `apps/studio-native/StudioPanelInput.h`: `panel_hands.fdg`
+- `apps/studio-native/StudioPanelInputHost.h`: `panel_seats.fdg`
+
+`apps/editor/core/MapDoc.cpp` and `MapDocPlanet.cpp` are `map_doc.fdg` and `map_edits.fdg` but for the checks.
+
+## Slower than the code before
+
+To be made faster before 6.0.0, measured on one core of an x86-64 server.
+
+| What | Before | Now | Why |
+| --- | --- | --- | --- |
+| One World Process of a map, checked and read (`process_forms.fdg`) | 1.8 us | 8 us | The table of components is read for each call |
+| One camera of a private preview, checked (`studio_preview.fdg`) | 0.32 us | 2.0 us | JSON goes to Fledge as text and back |
+| One sample of the hand over a preview, checked | 0.48 us | 3.3 us | The same |
+| Layers over the scene, one change (`studio_layers.fdg`) | 0.25 us | 0.93 us | The same |
+| 200 lamps of a map, read when it changes (`studio_lamps.fdg`) | 0.17 ms | 1.15 ms | JSON goes to Fledge as text and back |
+| The sun of a map, each frame | 0.14 us | 2.0 us | The same |
+| One dab of the brush of caves with 4,000 dabs before it (`cave_ops.fdg`) | 2.6 ms | 23 ms | The whole document of the caves goes to Fledge and back twice |
+| Deleting an object of a map with 5,000 linked objects (`studio_objects.fdg`) | 5.1 ms | 6.4 ms | The components of all objects go to Fledge as text |
+| "Keep play changes" for 20,000 objects (`studio_play.fdg`) | 6.2 ms | 131 ms | Objects and states go to Fledge as text; once for a press of a button |
+| One setting of the scene brush and its answer (`studio_brush.fdg`) | 6 us | 49 us | The whole brush goes there and back as text |
+| Names of files in 20 MB of texts (`asset_names.fdg`) | 55 ms | 78 ms | Byte by byte instead of `memchr` |
+| One name looked for in 20 MB of texts | 5.8 ms | 16 ms | The same |
+| A change of a model, 170 KB and 1 MB of its document | 3 ms, 13 ms | 4.5 ms, 35 ms | The document goes to Fledge as text and back |
+| 1,500 runs of the wizard of a new game | 95 s | 101 s | The same |
+| One small picture of the last seconds of MARKUP, 1920 x 1080 to 480 (`markup_picture.fdg`) | 3.8 ms | 6.7 ms | Bounds of every pixel are checked |
+| One box of the interface told to MARKUP (`markup_shapes.fdg`) | 8 ns | 20 ns | The call itself |

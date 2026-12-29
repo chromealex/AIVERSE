@@ -1,0 +1,370 @@
+// Hands on a window of Studio that shows one thing (a model, an effect): what mouse, keys, fingers and a gamepad do to its camera. Each window has its
+// own actions; nothing here is heard by a game or by the scene. What a press means and where the camera goes is preview_view.fdg.
+use camera_devices as devices
+use input_file as file
+use input_flow as flow
+use input_hands as hands
+use input_names as names
+use preview_view as view
+use studio_binds as binds
+
+const _ORTHO = "PreviewOrtho"
+const _DEEP = "PreviewPerspective"
+const _ORBIT_ONLY = "PreviewOrbitOnly" // the small camera of effects
+
+// Keys that a person may choose: forward, backward, left, right, up, down and focus; their bindings are 101 to 107.
+const ACTIONS = 7
+
+fn usual() -> [int] = [binds.KEY_W, binds.KEY_S, binds.KEY_A, binds.KEY_D, binds.KEY_E, binds.KEY_Q, binds.KEY_F]
+
+struct Camera {
+	x, y, z, distance, yaw, pitch: f64
+	ortho: bool
+}
+
+struct Sample {
+	buttons: int // first 1, second 2, middle 4
+	keys: [bool]
+	dx, dy, wheel, height, seconds: f64
+	cancel: bool
+	finger: devices.Finger?
+	pad: devices.Pad?
+	reset_pad: bool // another pad or window than before
+}
+
+fn still() -> Sample = Sample { buttons: 0, keys: array(binds.KEYS, false), dx: 0.0, dy: 0.0, wheel: 0.0, height: 2.0, seconds: 0.0, cancel: false, finger: none, pad: none, reset_pad: false }
+
+struct Moved {
+	camera: Camera
+	focus: bool
+	pick: int // the sample that was a click, -1: none
+}
+
+struct Preview {
+	f: names.Flow
+	h: hands.Hands
+	keys: [int]
+	devices: devices.Devices
+	fingers: [long]
+	pad: bool // the pad has been at rest
+	hand: view.PreviewHand
+}
+
+fn _idle() -> view.PreviewHand = view.PreviewHand { travel: 0.0, touch_travel: 0.0, held: 0, armed: 0, touched: 0, several: 0, touch_armed: 0 }
+
+fn preview() -> Preview = Preview { f: _flow(), h: hands.hands(), keys: usual(), devices: devices.devices(), fingers: [], pad: false, hand: _idle() }
+
+fn _flow() -> names.Flow {
+	let f = names.input()
+	binds.def(f, ["Left", "Right", "Middle", "Shift", "Focus", "Select", "Finger0", "Finger1", "TouchSelect0", "TouchSelect1"], flow._BOOLEAN)
+	binds.def(f, ["Pan", "Orbit", "Look", "PointerMotion", "TouchPan", "TouchOrbit", "TouchMotion", "OrbitStep"], flow._AXIS_2D)
+	binds.def(f, ["Zoom", "TouchZoom"], flow._AXIS_1D)
+	names.define(f, file.Action { name: "Move", type: devices._AXIS_3D, modifiers: [binds.normalize()], triggers: [] })
+	devices.pad_actions(f)
+	names.register(f, binds.context(devices.PREVIEW, _common()))
+	names.register(f, binds.context(_DEEP, _camera(false)))
+	names.register(f, binds.context(_ORTHO, _camera(true)))
+	names.register(f, binds.context(_ORBIT_ONLY, _orbit_only()))
+	names.activate(f, devices.PREVIEW, 0)
+	return f
+}
+
+fn _common() -> [file.Binding] {
+	let negate = binds.negate()
+	let swap = binds.swap()
+	let ahead = binds.ahead()
+	let out = [
+		binds.bind(1, "Left", binds.button(binds.MAIN), [], [], false), binds.bind(2, "Select", binds.button(binds.MAIN), [], [binds.released()], false)
+	]
+	binds.both(out, 3, "PointerMotion", [])
+	for b in [
+		binds.bind(5, "Right", binds.button(binds.SECOND), [], [], false), binds.bind(6, "Middle", binds.button(binds.MIDDLE), [], [], false),
+		binds.bind(7, "Shift", binds.key(binds.LEFT_SHIFT), [], [], false), binds.bind(8, "Shift", binds.key(binds.RIGHT_SHIFT), [], [], false),
+		binds.bind(107, "Focus", binds.key(binds.KEY_F), [], [binds.pressed()], true), binds.bind(9, "Zoom", binds.wheel(), [], [], true),
+		binds.bind(104, "Move", binds.key(binds.KEY_D), [], [], true), binds.bind(103, "Move", binds.key(binds.KEY_A), [negate], [], true),
+		binds.bind(105, "Move", binds.key(binds.KEY_E), [swap], [], true), binds.bind(106, "Move", binds.key(binds.KEY_Q), [negate, swap], [], true),
+		binds.bind(101, "Move", binds.key(binds.KEY_W), [ahead], [], true), binds.bind(102, "Move", binds.key(binds.KEY_S), [negate, ahead], [], true)
+	] { push(out, b) }
+	for i in 0..2 {
+		let id = long(301+4*i)
+		push(out, binds.bind(id, $"Finger{i}", binds.touch(0, i), [], [], false))
+		push(out, binds.bind(id+1, $"TouchSelect{i}", binds.touch(0, i), [], [binds.released()], false))
+		push(out, binds.bind(id+2, "TouchMotion", binds.touch(1, i), [], [], false))
+		push(out, binds.bind(id+3, "TouchMotion", binds.touch(2, i), [swap], [], false))
+	}
+	push(out, binds.bind(309, "TouchPan", binds.touch(4, 0), [], [], true))
+	push(out, binds.bind(310, "TouchPan", binds.touch(5, 0), [swap], [], true))
+	push(out, binds.bind(311, "TouchZoom", binds.touch(3, 0), [negate], [], true))
+	for b in devices.pad_bindings() { push(out, b) }
+	return out
+}
+
+fn _camera(ortho: bool) -> [file.Binding] {
+	let with = binds.with
+	let without = binds.without
+	let out: [file.Binding] = []
+	binds.both(out, 201, "Pan", [with("Middle")])
+	if ortho { binds.both(out, 203, "Pan", [with("Left"), without("Middle")]) } else {
+		binds.both(out, 203, "Pan", [with("Left"), without("Middle"), with("Shift")])
+		binds.both(out, 205, "Orbit", [with("Left"), without("Middle"), without("Shift")])
+	}
+	binds.both(out, 207, "Look", [with("Right"), without("Left"), without("Middle")])
+	for i in 0..2 {
+		let gates = [with($"Finger{i}"), without($"Finger{1-i}")]
+		let action = ortho ? "TouchPan" : "TouchOrbit"
+		push(out, binds.bind(long(321+2*i), action, binds.touch(1, i), [], gates, false))
+		push(out, binds.bind(long(322+2*i), action, binds.touch(2, i), [binds.swap()], gates, false))
+	}
+	return out
+}
+
+fn _orbit_only() -> [file.Binding] {
+	let negate = binds.negate()
+	let swap = binds.swap()
+	let out: [file.Binding] = []
+	binds.both(out, 0, "Orbit", [binds.with("Left")])
+	binds.both(out, 0, "Orbit", [binds.with("Right"), binds.without("Left")])
+	binds.both(out, 0, "Orbit", [binds.with("Middle"), binds.without("Left"), binds.without("Right")])
+	for b in [
+		binds.bind(0, "OrbitStep", binds.key(binds.LEFT), [negate], [], true), binds.bind(0, "OrbitStep", binds.key(binds.RIGHT), [], [], true),
+		binds.bind(0, "OrbitStep", binds.key(binds.UP), [swap], [], true), binds.bind(0, "OrbitStep", binds.key(binds.DOWN), [negate, swap], [], true),
+		binds.bind(0, "Zoom", binds.key(binds.EQUAL), [], [], true), binds.bind(0, "Zoom", binds.key(binds.MINUS), [negate], [], true)
+	] { push(out, b) }
+	return out
+}
+
+// ---- what a person chose
+
+// The rows of the saved profile; the scene reads the same ones.
+fn profile(keys: [int], d: devices.Devices) -> [file.Rebound] {
+	let out: [file.Rebound] = []
+	let was = usual()
+	for i in 0..ACTIONS { if keys[i]!=was[i] { push(out, file.Rebound { context: devices.PREVIEW, id: long(101+i), control: binds.key(keys[i]) }) } }
+	devices.write(d, out)
+	return out
+}
+
+fn _of_key(r: file.Rebound) -> bool = r.id>=101&&r.id<=107
+
+// `only_keys`: devices may not stand in it. What the profile does not name is as usual again. False: it is wrong and nothing has changed.
+fn configure(p: Preview, all: [file.Rebound], only_keys: bool) -> bool {
+	let keys = usual()
+	let rest: [file.Rebound] = []
+	let seen: {long: bool} = {}
+	for r in all {
+		if r.context!=devices.PREVIEW||has(seen, r.id) { return false }
+		seen[r.id] = true
+		if !_of_key(r) {
+			if only_keys { return false }
+			push(rest, r)
+			continue
+		}
+		if r.control.device!=hands.KEYBOARD||r.control.index!=0||!binds.is_letter(r.control.code) { return false }
+		keys[int(r.id)-101] = r.control.code
+	}
+	if !binds.differ(keys) { return false }
+	if let d = devices.read(rest) {
+		let f = _flow()
+		if !binds.apply(f, all) { return false }
+		p.f = f
+		p.keys = keys
+		p.devices = d
+		cancel(p)
+		return true
+	}
+	return false
+}
+
+// ---- what is done
+
+fn cancel_pad(p: Preview) { p.pad = devices.feed(devices.no_pad(), p.f, p.pad) }
+
+// The press that is held now will not be a click.
+fn no_click(p: Preview) {
+	p.hand.armed = 0
+	p.hand.touch_armed = 0
+}
+
+fn cancel(p: Preview) {
+	hands.away(p.h, p.f)
+	p.fingers = []
+	p.pad = false
+	p.hand = _idle()
+}
+
+fn _wrong(s: Sample) -> str {
+	if s.buttons<0||s.buttons>7||!binds.bounded(s.dx, 4096.0)||!binds.bounded(s.dy, 4096.0)||!binds.bounded(s.wheel, 8192.0)||!(s.height>=2.0&&s.height<=16384.0)||!(s.seconds>=0.0&&s.seconds<=0.1) { return "Invalid preview input sample" }
+	return ""
+}
+
+fn _wrong_devices(s: Sample) -> str {
+	if let t = s.finger { if !devices.finger_good(t) { return "Invalid preview touch" } }
+	if let d = s.pad {
+		if any(d.axes, v => !binds.bounded(v, 1.0)) { return "Invalid preview pad axis" }
+		if !devices.pad_good(d) { return "Invalid preview pad button" }
+	}
+	return ""
+}
+
+// What is wrong with the samples, or "".
+fn wrong(samples: [Sample]) -> str {
+	if len(samples)>64 { return "Preview input batch limit" }
+	for s in samples { if _wrong(s)!="" { return _wrong(s) } }
+	for s in samples { if _wrong_devices(s)!="" { return _wrong_devices(s) } }
+	return ""
+}
+
+fn _hear(p: Preview, s: Sample) {
+	binds.hold(p.f, s.keys, s.buttons)
+	names.move(p.f, binds.axis(0), f32(s.dx))
+	names.move(p.f, binds.axis(1), f32(s.dy))
+	names.move(p.f, binds.wheel(), f32(s.wheel))
+}
+
+struct Orbit { x, y, zoom: f64 }
+
+// One sample of the small camera, whole in itself: no key stays held.
+fn orbit(p: Preview, s: Sample) -> Orbit! {
+	let why = wrong([s])
+	if why!="" { fail(why) }
+	if s.cancel {
+		cancel(p)
+		return Orbit { x: 0.0, y: 0.0, zoom: 0.0 }
+	}
+	names.activate(p.f, _ORBIT_ONLY, 0)
+	_hear(p, s)
+	names.frame(p.f, 0.0)
+	let drag = names.value(p.f, "Orbit")
+	let step = names.value(p.f, "OrbitStep")
+	let move = names.value(p.f, "Move")
+	let out = Orbit { x: f64(drag.x)+12.0*f64(step.x+move.x), y: f64(drag.y)+12.0*f64(step.y+move.y), zoom: f64(names.value(p.f, "Zoom").x+move.z) }
+	cancel(p)
+	names.deactivate(p.f, _ORBIT_ONLY)
+	return out
+}
+
+fn _touch(p: Preview, t: devices.Finger) {
+	if t.phase==devices.CANCEL {
+		hands.cancel_touch(p.h, p.f)
+		p.fingers = []
+		p.hand.touched = 0
+		p.hand.several = 0
+		p.hand.touch_armed = 0
+		p.hand.touch_travel = 0.0
+		return
+	}
+	if t.phase==devices.BEGIN {
+		if len(p.fingers)>=2||contains(p.fingers, t.id) {
+			p.hand.touch_armed = 0
+			return
+		}
+		push(p.fingers, t.id)
+	} else if !contains(p.fingers, t.id) { return }
+	hands.hear(p.h, p.f, devices.told(t))
+	if t.phase==devices.END { p.fingers = filter(p.fingers, id => id!=t.id) }
+}
+
+fn _down(p: Preview, action: str) -> int = binds.moves(names.value(p.f, action)) ? 1 : 0
+
+fn _flat(p: Preview, action: str) -> vec2 {
+	let v = names.value(p.f, action)
+	return vec2(v.x, v.y)
+}
+
+fn _if(p: Preview, on: bool, action: str) -> flow.InputAmount = on ? names.value(p.f, action) : flow._none()
+
+struct _Heard { focus, starts, ends, touch_starts, touch_ends: bool }
+
+fn _frame(p: Preview, seconds: f32) -> _Heard {
+	let h = _Heard { focus: false, starts: false, ends: false, touch_starts: false, touch_ends: false }
+	for e in names.frame(p.f, seconds) {
+		let starts = e.phase==flow._STARTED
+		let fires = e.phase==flow._TRIGGERED
+		if e.action=="Focus"||e.action=="PadFocus" { h.focus = h.focus||fires }
+		if e.action=="Select" {
+			h.starts = h.starts||starts
+			h.ends = h.ends||fires
+		}
+		if e.action=="TouchSelect0"||e.action=="TouchSelect1" {
+			h.touch_starts = h.touch_starts||starts
+			h.touch_ends = h.touch_ends||fires
+		}
+	}
+	return h
+}
+
+fn same(a, b: Camera) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z&&a.distance==b.distance&&a.yaw==b.yaw&&a.pitch==b.pitch&&a.ortho==b.ortho
+
+fn apply(p: Preview, from: Camera, samples: [Sample]) -> Moved! {
+	let why = wrong(samples)
+	if why!="" { fail(why) }
+	names.deactivate(p.f, from.ortho ? _DEEP : _ORTHO)
+	names.activate(p.f, from.ortho ? _ORTHO : _DEEP, 0)
+	let out = Moved { camera: from, focus: false, pick: -1 }
+	for i in 0..len(samples) {
+		let s = samples[i]
+		if s.cancel {
+			cancel(p)
+			out.focus = false
+			out.pick = -1
+			continue
+		}
+		_hear(p, s)
+		if let t = s.finger { _touch(p, t) }
+		if s.reset_pad { cancel_pad(p) }
+		if let d = s.pad { p.pad = devices.feed(d, p.f, p.pad) }
+		let heard = _frame(p, f32(s.seconds))
+		out.focus = out.focus||heard.focus
+		if _step(p, s, heard, out) { out.pick = i }
+	}
+	// a click counts only for the picture that was seen: no other camera, no jump to the thing in between
+	if !same(out.camera, from)||out.focus { out.pick = -1 }
+	return out
+}
+
+// Moves the camera; was it a click?
+fn _step(p: Preview, s: Sample, heard: _Heard, out: Moved) -> bool {
+	let shift = _down(p, "Shift")
+	let act = view.press(p.hand, view.PreviewPress {
+		motion: _flat(p, "PointerMotion"), touch_motion: _flat(p, "TouchMotion"), left: _down(p, "Left"), middle: _down(p, "Middle"),
+		right: _down(p, "Right"), shift: shift, starts: heard.starts ? 1 : 0, ends: heard.ends ? 1 : 0, finger0: _down(p, "Finger0"),
+		finger1: _down(p, "Finger1"), touch_starts: heard.touch_starts ? 1 : 0, touch_ends: heard.touch_ends ? 1 : 0
+	})
+	p.hand = act.hand
+	let drags = act.drags!=0
+	let fingers = act.touch_drags!=0
+	let padded = s.pad!=none
+	let seconds = f32(s.seconds)
+	let pan = binds.add(_if(p, drags, "Pan"), _if(p, fingers, "TouchPan"))
+	let orbit = binds.add(_if(p, drags, "Orbit"), _if(p, fingers, "TouchOrbit"))
+	let look = _if(p, drags, "Look")
+	let pad_look = _if(p, padded, "PadLook")
+	let move = flow.modify(binds.add(names.value(p.f, "Move"), _if(p, padded, "PadMove")), [_unit()], 0, 1)
+	let zoom = names.value(p.f, "Zoom").x+names.value(p.f, "TouchZoom").x*3.0+_if(p, padded, "PadZoom").x*seconds*1000.0
+	let c = out.camera
+	let v = view.go(view.PreviewView { x: c.x, y: c.y, z: c.z, distance: c.distance, yaw: c.yaw, pitch: c.pitch }, view.PreviewWay {
+		seconds: s.seconds, height: s.height, look: vec2(look.x+pad_look.x*seconds*300.0, look.y+pad_look.y*seconds*300.0),
+		orbit: vec2(orbit.x, orbit.y), pan: vec2(pan.x, pan.y), move: vec3(move.x, move.y, move.z), zoom: zoom, quick: shift
+	})
+	out.camera = Camera { x: v.x, y: v.y, z: v.z, distance: v.distance, yaw: v.yaw, pitch: v.pitch, ortho: c.ortho }
+	return act.picks!=0
+}
+
+fn _unit() -> flow.InputModifier = flow.InputModifier { x: 1.0, y: 1.0, z: 1.0, threshold: 0.0, kind: flow._NORMALIZE, from_x: 0, from_y: 1, from_z: 2 }
+
+test "forward, other keys, and a click" {
+	let p = preview()
+	let from = Camera { x: 0.0, y: 0.0, z: 0.0, distance: 10.0, yaw: 0.0, pitch: 0.0, ortho: false }
+	let ahead = still()
+	ahead.keys[binds.KEY_W] = true
+	ahead.seconds = 0.1
+	assert apply(p, from, [ahead])?.camera.z<0.0
+	let keys = usual()
+	keys[0] = 9
+	assert configure(p, profile(keys, p.devices), true)&&same(apply(p, from, [ahead])?.camera, from)
+	keys[1] = 9
+	assert !configure(p, profile(keys, p.devices), true)
+	let down = still()
+	down.buttons = 1
+	assert apply(p, from, [down, still()])?.pick==1
+}
