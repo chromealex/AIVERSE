@@ -32,7 +32,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("spatial.bvh_rotations", "spatial", "engine/spatial/BvhRotations.h", "engine/spatial/GpuBvhRotations.h", BitExact) \
     X("spatial.candidate_mask", "spatial", "engine/spatial/GpuCandidateMaskTypes.h", "engine/spatial/GpuCandidateMask.h", BitExact) \
     X("spatial.cascaded_shadow_cull", "spatial", "engine/spatial/CascadedShadowCulling.h", "engine/spatial/GpuCascadedShadowCull.h", Conservative) \
-    X("spatial.clustered_lights", "spatial", "engine/spatial/ClusteredLightGrid.h", "engine/spatial/GpuClusteredLights.h", Conservative) \
+    X("spatial.clustered_lights", "spatial", "engine/fledge/light_cells.fdg", "engine/compute/shaders/light_clusters.fdg", Conservative) \
     X("spatial.convex_hull", "spatial", "tests/fledge/kernels/bodies.fdg", "engine/compute/shaders/convex_hull.fdg", BitExact) \
     X("spatial.convex_query", "spatial", "tests/fledge/kernels/convex.fdg", "engine/compute/shaders/convex_pairs.fdg", Tolerance) \
     X("spatial.cube_sphere", "spatial", "engine/spatial/CubeSphere.h", "engine/spatial/GpuCubeSphere.h", BitExact) \

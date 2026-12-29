@@ -1,0 +1,94 @@
+// The kernels of engine/compute/shaders/jump_flood.fdg against grid/nearest, all on the CPU.
+use grid/nearest
+use grid/volume
+use jump_flood
+use record
+use words
+
+const NOTHING: long = 4294967295
+
+// The jumps: halves of the side; `more` adds shorter ones at the end, which leave fewer mistakes.
+fn _jumps(b: volume.Box, more: [int]) -> [int] {
+	var side = 1
+	while side<max(b.width, max(b.height, b.depth)) { side *= 2 }
+	let out: [int] = []
+	while side>1 {
+		side = side/2
+		push(out, side)
+	}
+	for k in more { push(out, k) }
+	return out
+}
+
+// Gives how many cells have a seed that is not the nearest.
+fn _flood(name: str, d: words.Dice, b: volume.Box, count: int, more: [int]) -> int {
+	let cells = b.width*b.height*b.depth
+	let places = map(range(0, count), _ => words.roll(d, cells))
+	if count>4 { places[count-1] = places[1] }
+	let seeds = array(count, uvec4(0, 0, 0, 0))
+	for i in 0..count {
+		let p: int = places[i]
+		seeds[i] = uvec4(u32(p%b.width), u32(p/b.width%b.height), u32(p/(b.width*b.height)), 0)
+	}
+	// one that is outside of the grid does not count
+	if count>4 { seeds[2] = uvec4(u32(b.width), 0, 0, 0) }
+	let size = uvec4(u32(b.width), u32(b.height), u32(b.depth), u32(cells))
+	record.buffer($"seeds{name}", seeds)
+	let words_a: [u32] = array(cells, u32(5))
+	let words_b: [u32] = array(cells, u32(5))
+	let squares: [u32] = array(cells, u32(5))
+	record.numbers($"a{name}", words_a)
+	record.numbers($"b{name}", words_b)
+	record.numbers($"squares{name}", squares)
+	let start = jump_flood.Params { size: size, info: uvec4(u32(count), 0, 0, 0) }
+	for i in 0..cells { jump_flood.clear(uvec3(u32(i), 0, 0), words_a, start) }
+	record.run("jump_flood clear", cells, [start.size, start.info], $"a{name}")
+	for i in 0..count { jump_flood.plant(uvec3(u32(i), 0, 0), seeds, words_a, start) }
+	record.run("jump_flood plant", count, [start.size, start.info], $"seeds{name} a{name}")
+	var from = words_a
+	var to = words_b
+	var from_name = $"a{name}"
+	var to_name = $"b{name}"
+	for k in _jumps(b, more) {
+		let p = jump_flood.Params { size: size, info: uvec4(u32(count), u32(k), 0, 0) }
+		for i in 0..cells { jump_flood.jump(uvec3(u32(i), 0, 0), seeds, from, to, p) }
+		record.run("jump_flood jump", cells, [p.size, p.info], $"seeds{name} {from_name} {to_name}")
+		let last = from
+		from = to
+		to = last
+		let last_name = from_name
+		from_name = to_name
+		to_name = last_name
+	}
+	for i in 0..cells { jump_flood.distances(uvec3(u32(i), 0, 0), seeds, from, squares, start) }
+	record.run("jump_flood distances", cells, [start.size, start.info], $"seeds{name} {from_name} squares{name}")
+	record.check_numbers(from_name, from)
+	record.check_numbers($"squares{name}", squares)
+
+	let kept = filter(range(0, count), i => count<=4||i!=2)
+	var wrong = 0
+	if let right = nearest.nearest(b, map(kept, i => places[i])) {
+		for i in 0..cells {
+			assert(long(from[i])<NOTHING&&long(squares[i])>=right.square[i])
+			if long(squares[i])!=right.square[i] { wrong++ } else if kept[right.seed[i]]!=int(from[i]) { wrong++ }
+			let s = seeds[int(from[i])]
+			let x = i%b.width-int(s.x)
+			let y = i/b.width%b.height-int(s.y)
+			let z = i/(b.width*b.height)-int(s.z)
+			assert(x*x+y*y+z*z==int(squares[i]))
+		}
+	}
+	return wrong
+}
+
+test "nearest seeds" {
+	let d = words.Dice { x: 44 }
+	let flat = volume.Box { width: 61, height: 37, depth: 1 }
+	let deep = volume.Box { width: 17, height: 12, depth: 15 }
+	assert(_flood("flat", d, flat, 60, [])<flat.width*flat.height/50)
+	assert(_flood("flat_more", d, flat, 60, [2, 1])<flat.width*flat.height/50)
+	assert(_flood("deep", d, deep, 40, [])<17*12*15/20)
+	assert(_flood("deep_more", d, deep, 40, [1])<17*12*15/20)
+	assert(_flood("one", d, flat, 1, [])==0)
+	assert(_flood("dot", d, volume.Box { width: 1, height: 1, depth: 1 }, 1, [])==0)
+}

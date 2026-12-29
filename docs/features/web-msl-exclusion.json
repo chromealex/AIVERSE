@@ -133,7 +133,6 @@
     "engine/render/shaders/ground_light.fdg",
     "engine/spatial/CompressedWideBvh.h",
     "engine/spatial/GpuCandidateMaskTypes.h",
-    "engine/spatial/GpuClusteredLights.h",
     "engine/spatial/GpuComputeKernel.h",
     "engine/spatial/GpuGridQuery.h",
     "engine/spatial/GpuHzbOcclusion.h",

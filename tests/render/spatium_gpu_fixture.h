@@ -10,7 +10,6 @@
 #include "spatium_gpu_hzb_fixture.h"
 #include "resonance_gpu_fixture.h"
 #include "spatium_gpu_ray_fixture.h"
-#include "spatium_gpu_lights_fixture.h"
 #include "spatium_gpu_jfa_fixture.h"
 #include "spatium_gpu_ploc_fixture.h"
 #include "spatium_gpu_cwbvh_fixture.h"
@@ -137,7 +136,6 @@ inline int run(gfx::Device& d) {
         runNeighbor(d);
         runHzb(d);
         runRays(d);
-        runClusteredLights(d);
         runJumpFlood(d);
         ploc(d);
         cwbvh(d);
