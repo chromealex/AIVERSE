@@ -2909,6 +2909,10 @@ if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "linux")
     target_compile_features(nemi_gl_state_cache_gpu_tests PRIVATE cxx_std_20)
     add_test(NAME gl_state_cache_gpu COMMAND nemi_gl_state_cache_gpu_tests)
     set_tests_properties(gl_state_cache_gpu PROPERTIES SKIP_RETURN_CODE 77 LABELS "GLES;GPU")
+    add_executable(nemi_gl_build_threads_gpu tests/render/gl_build_threads_gpu.cpp)
+    target_link_libraries(nemi_gl_build_threads_gpu PRIVATE nemi_gfx_gl EGL GLESv2)
+    add_test(NAME gl_build_threads_gpu COMMAND nemi_gl_build_threads_gpu)
+    set_tests_properties(gl_build_threads_gpu PROPERTIES SKIP_RETURN_CODE 77 LABELS "GLES;GPU")
 endif()
 
 # The platform files define main(); they are compiled into each executable through an OBJECT
@@ -8213,11 +8217,6 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_include_directories(nemi_android_input_watchdog PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(nemi_android_input_watchdog PRIVATE nemi_engine)
     add_test(NAME android_input_watchdog COMMAND nemi_android_input_watchdog)
-    add_executable(nemi_gl_program_build_pool tests/gl_program_build_pool.cpp)
-    target_include_directories(nemi_gl_program_build_pool PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    find_package(Threads REQUIRED)
-    target_link_libraries(nemi_gl_program_build_pool PRIVATE Threads::Threads)
-    add_test(NAME gl_program_build_pool COMMAND nemi_gl_program_build_pool)
 endif()
 
 # Files that graphs of effects name.

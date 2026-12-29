@@ -107,9 +107,9 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_GFX` | engine/platform | `engine/platform/GraphicsSettings.h` |  |
 | `NEMI_GL` | engine/platform | `engine/platform/linux/PlatformLinux.cpp` |  |
 | `NEMI_GLES_GPU_TIMING` | engine/gfx | `engine/gfx/gl/fledge/OpenGLDevice.cpp` |  |
-| `NEMI_GL_BUILD_THREADS` | engine/gfx | `engine/gfx/gl/fledge/ProgramThreads.h` | Android GLES background compiler threads. Defaults to one, zero disables the pool. |
+| `NEMI_GL_BUILD_THREADS` | engine/gfx | `engine/gfx/gl/fledge/opengl/build_threads.fdg` | Android GLES background compiler threads. Defaults to one, zero disables the pool. |
 | `NEMI_GL_NATIVE_BASE_VERTEX` | engine/gfx | `engine/gfx/gl/fledge/OpenGLDevice.cpp` |  |
-| `NEMI_GL_PROGRAM_CACHE` | engine/gfx | `engine/gfx/gl/fledge/ProgramThreads.h`, `engine/platform/android/PlatformAndroid.cpp` | Android GLES program binary cache directory. Set to 0 to disable. |
+| `NEMI_GL_PROGRAM_CACHE` | engine/gfx | `engine/gfx/gl/fledge/opengl/build_threads.fdg`, `engine/platform/android/PlatformAndroid.cpp` | Android GLES program binary cache directory. Set to 0 to disable. |
 | `NEMI_GL_PROGRAM_LOG` | engine/gfx | `engine/gfx/gl/fledge/OpenGLDevice.cpp` | Set to 1 to log per-program Android GLES build and cache results. |
 | `NEMI_GL_UBO` | engine/gfx | `engine/gfx/gl/fledge/OpenGLDevice.cpp` |  |
 | `NEMI_GL_UNIFORM_MAP` | engine/gfx | `engine/gfx/gl/fledge/OpenGLDevice.cpp` |  |
