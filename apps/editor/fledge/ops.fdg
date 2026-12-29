@@ -6,7 +6,7 @@
 //   port         ask the importer of foreign projects: [operation, parameters]
 //   plugins      ask the manager of Studio plugins: [action, name]
 //   call         run another operation: [name, parameters]
-//   save         a part of game.json, then `result`
+//   save         a part of game.json, or a list of parts with a list of values, then `result`
 //   write        a text file of the project, then `result`
 //   publish      [path, text] of texts of the project, then the file "remove" if there is one is deleted, then `result`; see `publish`
 //   read         `result` with the text of a file of the project as "text"
@@ -14,7 +14,9 @@
 //   file         `result` with the text of a file of the engine as "text"
 //   ask          something that takes long, such as matches: [what, with]. Then the operation is called again, with all answers up to now
 //                as "got" in `around`; a script gets {"file": VALUE} in its arguments as the path of a file with that JSON
-// "log" of a step is a line for the log of the editor. `note` tells the windows after a step what changed; "kind" is "fx" for effects.
+// An answer may have texts under "kept", which stay with the host: with `with_kept` the members of that object get into the result, and with
+// "kept" of a step as [list, name] the items of that list get into the items of a list of the result. "log" of a step is a line for the log of the editor. `note` tells the windows after a step what changed; "kind" is "fx" for effects
+// and "project" for files of the project.
 use game_data as data
 
 struct Ask {
@@ -139,6 +141,15 @@ fn save(key: str, value: data.Node, what, note: str, answer: data.Node) -> data.
 	return out
 }
 
+// The same for several parts of game.json at once.
+fn save_all(keys: [str], values: [data.Node], what, note: str, answer: data.Node) -> data.Node {
+	let list = data.new_list()
+	for x in values { push(list.items, x) }
+	let out = save("", list, what, note, answer)
+	data.put(out, "save", words(keys))
+	return out
+}
+
 // What the host found out for each `ask` up to now; none in the first call.
 fn answers(a: Ask) -> [data.Node] = data.member(a.around, "got").items
 
@@ -195,6 +206,17 @@ fn file(path: str, value: data.Node) -> data.Node {
 // A line in the log of the editor.
 fn logged(step: data.Node, line: str) -> data.Node {
 	data.put(step, "log", data.text_of(line))
+	return step
+}
+
+fn with_kept(step: data.Node) -> data.Node {
+	data.put(step, "kept", data.new_list())
+	return step
+}
+
+// The texts that stay with the host go into `name` of each item of `list`.
+fn with_kept_in(step: data.Node, list, name: str) -> data.Node {
+	data.put(step, "kept", words([list, name]))
 	return step
 }
 

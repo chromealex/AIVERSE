@@ -64,6 +64,7 @@ use inspector_edits
 use material_rules
 use replay_presets
 use resource_repair as repair
+use sound_ops
 use studio_plugins
 use surface_proxy as proxy
 use time_series
@@ -79,6 +80,9 @@ use wizard_kit
 use wizard_meta
 use wizard_plan
 use wizard_tutorial
+use voice_ops
+use branding_ops
+use building_ops
 use world_tree
 
 // Links in files of models (ResourceRepair.h).
@@ -1477,8 +1481,14 @@ fn _ops(group: str) -> [ops.Op] {
 		"material_rules" => material_rules.table()
 		"asset_repairs" => asset_repairs.table()
 		"replay_presets" => replay_presets.table()
+		"sound" => sound_ops.table()
+		"sound_rules" => sound_ops.rules()
 		"studio_plugins" => studio_plugins.table()
 		"ui" => ui_ops.table()
+		"branding" => branding_ops.table()
+		"building" => building_ops.table()
+		"voice" => voice_ops.table()
+		"voice_rules" => voice_ops.rules()
 		"world_tree" => world_tree.table()
 		"zone_edits" => zone_edits.table()
 		_ => []

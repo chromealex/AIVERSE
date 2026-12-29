@@ -1,11 +1,14 @@
 #include "FledgeOps.h"
 #include "BalanceOps.h"
+#include "BrandingOps.h"
+#include "BuildingBridgeOps.h"
 #include "DataOps.h"
 #include "FxOps.h"
 #include "NativeBuildOps.h"
 #include "OnlineOps.h"
 #include "PackageTool.h"
 #include "PortOps.h"
+#include "SoundGenOps.h"
 #include "StudioPlugin.h"
 #include "UiOps.h"
 #include "apps/editor/fledge/EditorOps.h"
@@ -95,6 +98,11 @@ Json find(Workspace& ws, const std::string& what, Json with, const Json& params)
     if (auto answer = projectAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = fxAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = uiAnswer(what, with)) return *std::move(answer);
+    if (auto answer = soundAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = speechAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = voiceAnswer(what, with)) return *std::move(answer);
+    if (auto answer = brandingAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = buildingAnswer(ws, what, with)) return *std::move(answer);
     return askScript(ws, what, with);
 }
 
@@ -125,9 +133,13 @@ Json namesIn(const Workspace& ws, const std::string& folder) {
 
 void save(Workspace& ws, const Json& step) {
     Json next = ws.project.manifest;
-    const std::string key = step.getStr("save");
-    if (step["value"].isNull()) next.erase(key);
-    else next.set(key, step["value"]);
+    const auto put = [&next](const std::string& key, const Json& value) {
+        if (value.isNull()) next.erase(key);
+        else next.set(key, value);
+    };
+    const Json &keys = step["save"], &values = step["value"];
+    if (keys.isString()) put(keys.str(), values);
+    for (size_t i = 0; i < keys.items().size(); ++i) put(keys[i].str(), values[i]);
     std::swap(next, ws.project.manifest);
     std::string error;
     if (ws.project.saveManifest(&error, step.getStr("history"))) return;
@@ -147,11 +159,21 @@ void tell(Workspace& ws, const Json& step) {
     if (note.empty()) return;
     Change change{step.has("save") || step.has("write") ? Change::Project : Change::Rules, 0, 0, -1, -1, -1, note};
     if (step.getStr("kind") == "fx") change.kind = Change::Fx;
+    if (step.getStr("kind") == "project") change.kind = Change::Project;
     if (step.has("map")) {
         const auto at = [&step](size_t i) { return int(step["cells"][i].integer()); };
         change = {Change::Cells, at(0), at(1), at(2), at(3), -1, note};
     }
     ws.note(std::move(change));
+}
+
+// Long texts of an answer, such as sound, do not go through an operation: they get into its result here.
+void giveKept(Json& out, const Json& where, const Json& kept) {
+    if (kept.isObject()) for (const auto& [name, text] : kept.members()) out.set(name, text);
+    if (!kept.isArray()) return;
+    Json& list = out.member(where[size_t(0)].str());
+    for (size_t i = 0; i < std::min(list.size(), kept.size()); ++i)
+        if (kept[i].isString()) list.at(i).set(where[size_t(1)].str(), kept[i]);
 }
 
 // `params` lose the texts that stay here.
@@ -211,13 +233,19 @@ void registerFledgeOps(Workspace& ws, const char* group) {
             Json asked = p;
             Json project = around(ws, needs, asked, file);
             const auto next = [&] { return fledge::editorStep(group, name, asked, project, file); };
-            Json step = next(), got = Json::array();
+            Json step = next(), got = Json::array(), kept;
             for (; step.has("ask"); step = next()) {
                 const auto& ask = step["ask"].items();
-                got.push(find(ws, ask[0].str(), ask[1], p));
+                Json answer = find(ws, ask[0].str(), ask[1], p);
+                if (answer.has("kept")) {
+                    kept = answer["kept"];
+                    answer.erase("kept");
+                }
+                got.push(std::move(answer));
                 project.set("got", got);
             }
             Json out = make(ws, step, p);
+            if (step.has("kept")) giveKept(out, step["kept"], kept);
             tell(ws, step);
             return out;
         };
