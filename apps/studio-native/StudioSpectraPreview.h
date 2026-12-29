@@ -157,10 +157,7 @@ public:
             if(input.getBool("preserveTime")&&ready_&&functionalVolume_&&checked.functionalVolume&&
                input.getBool("gpuBirthRandom",false)==authoredGpuBirthRandom_&&input.getBool("gpuOwnedAllocation",false)==authoredGpuOwnedAllocation_&&
                (!input.has("gpuOwnedAllocation")||input["gpuOwnedAllocation"].type()==Json::Type::Bool)){
-                spectra::functional::SceneFunctionalAsset prior;Json oldRest,newRest;std::string splitError;
-                if(spectra::functional::splitFunctionalGraph(authoredGraph_,prior,oldRest,splitError)&&
-                   spectra::functional::splitFunctionalGraph(graph,checked.functionalAsset,newRest,splitError)&&
-                   oldRest==newRest){
+                if(withoutFunctional(authoredGraph_)==withoutFunctional(graph)){
                     if(!spectra::volume::supportsVolumeRender(device))return transferStatus("Native GPU functional volume HDR unavailable");
                     functionalVolume_=std::make_unique<spectra::functional::SceneFunctionalAsset>(checked.functionalAsset);
                     authoredGraph_=graph;volumeRendered_=false;generation_=nextSpectraIdentity();error_.clear();
@@ -748,6 +745,17 @@ public:
         generation_=nextSpectraIdentity();
     }
 private:
+    // A checked graph without its functional field, which has no links: all that the runtime behind the preview was made from.
+    static Json withoutFunctional(const Json& graph){
+        std::string field;
+        Json rest=graph,nodes=Json::array(),outputs=Json::array();
+        for(const auto& n:graph["nodes"].items())
+            if(n.getStr("type")=="FunctionalVolumeOutput")field=n.getStr("id");
+            else nodes.push(n);
+        for(const auto& o:graph["outputs"].items())if(o.str()!=field)outputs.push(o);
+        rest.set("nodes",std::move(nodes));rest.set("outputs",std::move(outputs));
+        return rest;
+    }
     void cancelReplay() {
         replayPrepared_=false;playing_=false;phase_=0;
         hasPendingGpuAllocationSeed_=false;pendingShaderSeedMode_=false;
