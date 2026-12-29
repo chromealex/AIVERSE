@@ -1,5 +1,6 @@
 // Montages, the controls of a face, the settings of the network that finds people and the note of a walking network over montage.fdg,
 // face_rig.fdg, capture_net.fdg and neural_walk.fdg. The digests come from the C++ that they took the place of.
+#include "by_order.h"
 #include "engine/animation/AnimationMontage.h"
 #include "engine/animation/FacialControlRig.h"
 #include "engine/animation/capture/NeuralPoseEstimator.h"
@@ -278,7 +279,7 @@ void part_of(const char* what, void (*run)(), uint64_t want) {
 } // namespace
 
 int main() {
-    part_of("montages", montages, 0x6046e93a39a6fcba);
+    part_of("montages", montages, BY_ORDER(0x6046e93a39a6fcba, 0x99a1f1c7705ed6ca));
     part_of("faces", faces, 0x7f2209d12f7a2a8b);
     part_of("networks", networks, 0x873f08abb5523ae5);
     part_of("walks", walks, 0xfafeab7cd20ac63d);

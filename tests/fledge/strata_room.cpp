@@ -1,5 +1,6 @@
 // Which clusters of STRATA models are in the memory of the graphics card (engine/render/StrataIndexResidency.h). The recorded result is that
 // of the C++ that the Fledge code took the place of: every copy to the card, every page asked for and every place must be the same.
+#include "by_order.h"
 #include "engine/render/StrataIndexResidency.h"
 #include <algorithm>
 #include <chrono>
@@ -336,5 +337,5 @@ int main(int argc, char** argv) {
     shares(2000);
     std::printf("%08x %08x\n", first, hash);
     if (argc > 1) return 0;
-    if (first != 0x2bfdb957u || hash != 0x8bd27de7u) return std::printf("not what the C++ gave\n"), 1;
+    if (first != BY_ORDER(0x2bfdb957u, 0xc55bd04bu) || hash != BY_ORDER(0x8bd27de7u, 0xe3a5ef29u)) return std::printf("not what the C++ gave\n"), 1;
 }

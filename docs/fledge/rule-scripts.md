@@ -41,8 +41,20 @@ Handlers run in the order in which they were registered. A checksum depends on t
 
 Values that live from step to step belong into `rules.state` or `rules.data`. A `let` outside of them is lost by a save.
 
-Not in `rule_api` yet: raids, progression, bosses, premises and accounts, traffic, ways over a grid (`grid_path`, `grid_sample_segment`). Rules may call the
-modules of `engine/fledge/game/` for these themselves.
+More of Lua's tables:
+
+| Lua | Fledge |
+|---|---|
+| `raid.*` | `rule_heroes`: `raider`, `carried`, `raid_give`, `raid_progress`, `raid_complete`, `raid_time_left`; `raid.raid_extract`, `raid_resolve`, `raid_spawn_loot` with `raid_point`, `raid_loot` for the names |
+| `progression.*` | `rule_heroes`: `perk`, `has_perk`, `kills`, `clear_perks`, `magnet`, `spawn_orb`, `circle`; `progression.progression_grant_xp`, `_grant_perk`, `_choose`, `_reroll`, `_open`, `_close`, `_progress`, `_stat_of`. Cards count from 0, not from 1 |
+| `encounters.*` | `rule_heroes`: `bosses`, `attack`; `encounters.enc_cast`, `enc_waves_allowed`; the state of a boss is `pools.look(g.enc_boss_state, e)` |
+| `career.*`, `prompt.*` | `rule_town.career_of`; `career.career_join`, `career_leave`, `career_add`, `career_rank`, `career_has_perk`; `prompts.show_prompt`, `close_prompt`, `prompt_of` |
+| `commerce.*` | `rule_town`: `clock`, `seat_of`, `deal`; `commerce.commerce_act`, `_visit`, `_fine`, `_bind`, `_unbind`, `_sell_out`, `_refusal` (empty: allowed). Premises count from 0, not from 1 |
+| `game.traffic_*` | `rule_town`: `light`, `light_along`, `report`; the rest is in `traffic.traffic_store(g)` |
+| `services.*` | `rule_town`: `claim`, `board`, `walk`, `signals`, `door`, `hold`, `set_citizen`, `control`; what is asked is a component of `service_state.fdg` |
+| `game.grid_path`, `grid_sample_segment` | `rule_grid`: `path`, `line_open`, with a function that says which cell is open |
+
+`tests/fledge/rules/template_rules.fdg` has the rules of four templates.
 
 ## Compare a match with an older engine
 

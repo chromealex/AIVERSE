@@ -5,7 +5,7 @@
     <link type="text/rcss" href="keyboard.rcss"/>
     <link type="text/rcss" href="skin.rcss"/>
 </head>
-<!-- On-screen keyboard (engine/ui/UiKeyboard.cpp). Model "keyboard": visible, top (docked at the top
+<!-- On-screen keyboard (engine/fledge/ui_layer.fdg). Model "keyboard": visible, top (docked at the top
      because the caret is low on the screen), keys[] {label, cls, id}; event press(id) on mousedown.
      The document never takes focus (focus: none), so the text field keeps the caret. -->
 <body class="kb-body">

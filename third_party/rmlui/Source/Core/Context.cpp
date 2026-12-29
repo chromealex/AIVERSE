@@ -1128,10 +1128,11 @@ void Context::OnElementDetach(Element* element)
 			hover = nullptr;
 	}
 
-	auto it_active = std::find(active_chain.begin(), active_chain.end(), element);
+	// Nemi: two presses without a release between them (a finger and a mouse) put an element here twice: take out every one.
+	auto it_active = std::remove(active_chain.begin(), active_chain.end(), element);
 	if (it_active != active_chain.end())
 	{
-		active_chain.erase(it_active);
+		active_chain.erase(it_active, active_chain.end());
 
 		if (active == element)
 			active = nullptr;

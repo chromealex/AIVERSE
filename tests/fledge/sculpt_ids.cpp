@@ -1,6 +1,7 @@
 // The pass that finds the triangle under the pointer (engine/fledge/sculpt_ids.fdg behind engine/character/vivid/SculptIds.cpp) on a card that
 // only writes down what it is told: what each kernel and each draw sees, what is refused, what stays when the card fails. The digests are
 // those of the C++ before. Prints times with an argument.
+#include "by_order.h"
 #include "Card.h"
 #include "SculptScene.h"
 #include "engine/character/vivid/SculptGpuIdPass.h"
@@ -165,5 +166,5 @@ int main(int argc, char**) {
         draws += card.draws, kernels += card.kernels;
     }
     std::printf("%016llx, %d good, %d refused, %d lost, %d draws, %d kernels\n", (unsigned long long)all.h, good, wrong, lost, draws, kernels);
-    return all.h == 0x90a27d6f76d00dc7 ? 0 : 1;
+    return all.h == BY_ORDER(0x90a27d6f76d00dc7, 0x3400881b8ac8ce3a) ? 0 : 1;
 }

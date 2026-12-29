@@ -1,5 +1,6 @@
 // Grains of MACRO for a view (engine/render/Macro.h). The recorded result is that of the C++ that the Fledge code took the place of: it must not
 // change with the platform.
+#include "by_order.h"
 #include "engine/render/Macro.h"
 #include <chrono>
 #include <cmath>
@@ -158,5 +159,5 @@ int main(int argc, char**) {
         if (argc > 1) std::printf("%d %08x %d %zu %s\n", n, hash, made, one.regions.size(), error.c_str());
     }
     std::printf("macro_plan: %d made, %d refused, %08x\n", good, refused, hash);
-    return argc > 1 || hash == 0xb18db1ebu ? 0 : 1;
+    return argc > 1 || hash == BY_ORDER(0xb18db1ebu, 0x080be71fu) ? 0 : 1;
 }

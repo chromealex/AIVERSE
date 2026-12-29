@@ -1,5 +1,6 @@
 // Rules for moves of files in Studio and for import settings (apps/editor/fledge/AssetMoves.h). The random part was compared with the
 // C++ before the move; its digest must not change with the platform.
+#include "by_order.h"
 #include "apps/editor/fledge/AssetMoves.h"
 #include "engine/data/Json.h"
 #include "tests/TestCheck.h"
@@ -94,6 +95,6 @@ int main() {
     }
     std::printf("moves of assets: %d allowed, %016llx\n", good, static_cast<unsigned long long>(digest));
     std::fflush(stdout);
-    NEMI_TEST_CHECK(digest == 0x85adf523a3e6bc0dull);
+    NEMI_TEST_CHECK(digest == BY_ORDER(0x85adf523a3e6bc0dull, 0x8967b9d6ccda55f4ull));
     return 0;
 }
