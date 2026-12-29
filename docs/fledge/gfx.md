@@ -9,6 +9,7 @@ Code: `engine/gfx` and the C++ of `engine/compute`; the shaders are with [render
 | GLSL to SPIR-V with glslang: programs, compute shaders, files of compiled ones, recordings | `engine/gfx/fledge/vulkan/shaders.fdg` over the C interface of glslang | C++ of `engine/gfx/vulkan/VkShaderCompiler.cpp` |
 | Virtual textures: slots of the atlas and the page table, mip levels of a page, which pages to load, reading what the GPU asks for, the file of pages; levels of a streamed texture | `engine/fledge/{virtual_pages,page_mips,virtual_prefetch,page_archive,texture_residency}.fdg` | C++ in 8 headers `engine/gfx/VirtualTexture*.h`, `TextureMipResidency.h` |
 | Direct3D 11 and 9: device, window, target, resources, draws, reads | `engine/gfx/d3d/fledge/direct3d/*.fdg` over `com` of Fledge | C++ of `engine/gfx/d3d/` |
+| OpenGL: GLES 3, WebGL 2 and desktop OpenGL 3.3: resources, programs and their builds, draws, compute, reads, times | `engine/gfx/gl/fledge/opengl/*.fdg` over `gl` of Fledge | C++ of `engine/gfx/gl/{GfxGL.cpp,GlesComputeRuntime.h}` |
 | Backend without a GPU: triangles, texture filters, blending, depth | `engine/gfx/cpu/fledge/*.fdg` | C++ of `engine/gfx/cpu/` |
 | Where algorithms run, on the CPU or the GPU: budgets, switches, averages of the profiler | `engine/fledge/compute_policy.fdg` | C++ in `engine/compute/{ComputePolicy,ComputeProfile,ComputeRuntime}.h` |
 | What the users of one device share: memory that is waited for, work in the background and for a picture, GPU times for each client | `engine/fledge/{gpu_budget,gpu_times}.fdg` | C++ of `engine/gfx/{GpuAllocationBudget,GpuBackgroundWorkBudget,GpuPresentationWorkBudget,GpuTimingRouter}.h` |
@@ -17,7 +18,8 @@ Code: `engine/gfx` and the C++ of `engine/compute`; the shaders are with [render
 `engine/gfx/fledge` is a Fledge library of its own, `nemi_gfx_fdg`: its state lives as long as the device, not as long as a call. One call
 opens the device and gives back a function; every operation goes through it with a number of `GfxOp`. `VulkanDevice.cpp` is the
 `gfx::Device` for callers in C++ and goes when they do. Direct3D (`nemi_d3d_fdg`, `Direct3DDevice.cpp`) and the CPU backend
-(`nemi_cpu_fdg`, `CpuDevice.cpp`) are made the same way. The names of the Windows SDK for Direct3D come from `bind.sh` in its directory. It writes pipelines, textures, uniforms, buffers and draws into a list and sends
+(`nemi_cpu_fdg`, `CpuDevice.cpp`) are made the same way, and so is OpenGL (`nemi_gl_fdg`, `OpenGLDevice.cpp`, CMake target `nemi_gfx_gl`),
+which also exists for 32 bits and WebAssembly. The names of the Windows SDK for Direct3D come from `bind.sh` in its directory. It writes pipelines, textures, uniforms, buffers and draws into a list and sends
 that with one call, before any other operation or when the list is full: a call into Fledge costs more than most of them.
 `shaders.fdg` is a function for the whole program, as programs are compiled by threads: what these share is memory of C behind a mutex.
 
@@ -99,6 +101,13 @@ Backend without a GPU, one core of an x64 Linux machine:
 | The same with a texture, ms | 190 | 167 |
 | `setViewport`, ns | 6.7 | 2.0 |
 
+OpenGL ES 3.2, microseconds of the CPU per draw on llvmpipe (`NEMI_GL_BENCH=20000`, best of 5, three runs):
+
+| Draw | C++ | Fledge |
+| --- | --- | --- |
+| The same uniforms every time | 0.46 | 0.46 |
+| Other uniforms every time | 8.8 to 9.1 | 9.5 to 10.1 |
+
 Virtual textures, microseconds, with the calls of Fledge 89 (before it a call costs 12 ns more):
 
 | Operation | C++ | Fledge |
@@ -145,6 +154,8 @@ A call through the door costs 4 ns more than a virtual call in C++. A backend ne
   and `tests/fledge/gfx_cpu.cpp` have the hashes of the C++). A texture, pipeline or render state that is set already is not set again.
 - Direct3D is in Fledge for 64-bit Windows only, as `com` is; there is no build of the engine for 32-bit Windows.
 
+- OpenGL: the 29 checks of GLES in the build give the same answers and pictures as with the C++. WebGL maps no buffers, so
+  `OpenGLDevice.cpp` has empty `glMapBufferRange` and `glUnmapBuffer` for Emscripten, which has its own only with `-sFULL_ES3`.
 - What the users of a device share gives the same as the C++ on 1500 random runs (`tests/fledge/gpu_shares.cpp` has its hashes). Counts of 2^63
   bytes and more are held at 2^63-1.
 - The policy of `engine/compute` chooses the same on 60 random runs of 1500 frames as the C++ did, 3840 switches among them.
