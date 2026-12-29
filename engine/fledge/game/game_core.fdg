@@ -267,6 +267,7 @@ fn sphere_footprint(s: surface.Surface, t: game_data.UnitType, p: vec.V3, body: 
 // Fractional weapon cadence (rules weapon "preciseCooldown").
 fn sys_weapon_cadence(g: game.Game) {
 	let rules2 = pairs.the(g.core.rules)
+	let remaining = [num.zero()]
 	for i in 0..len(g.combat.owner) {
 		if i>=len(g.combat.owner) { break }
 		let e = g.combat.owner[i]
@@ -274,19 +275,27 @@ fn sys_weapon_cadence(g: game.Game) {
 		let unit = pools.row_at(g.unit, e.index)
 		if unit<0 { continue }
 		let weapons_ = rules2.types[g.unit.data[unit].type_].weapons
-		let elapsed = g.dt*num.most(stat(g, e, game_data.Stat.AttackSpeed), num.ratio(1, 10))
+		var elapsed = num.zero()
+		var sampled = false
 		var i2 = 0
 		while i2<len(weapons_)&&i2<4 {
 			if !weapons_[i2].precise_cooldown {
 				i2 += 1
 				continue
 			}
-			if game_data.has_attack_timing(weapons_[i2])&&weapons_[i2].charge_time<=num.zero() {
+			let timed = game_data.has_attack_timing(weapons_[i2])&&weapons_[i2].charge_time<=num.zero()
+			// A ready ordinary weapon earns no credit. Phased weapons always
+			// receive elapsed time, including the first tick of their windup.
+			if !sampled&&(timed||combat_.cooldown[i2]>num.zero()) {
+				elapsed = g.dt*num.most(stat(g, e, game_data.Stat.AttackSpeed), num.ratio(1, 10))
+				sampled = true
+			}
+			if timed {
 				let phase = combat_.attack_timing[i2]
 				let previous = phase.target_
-				let at_cooldown_i2 = [combat_.cooldown[i2]]
-				let rest = attack_timing.consume_attack_rest(phase, at_cooldown_i2, elapsed)
-				combat_.cooldown[i2] = at_cooldown_i2[0]
+				remaining[0] = combat_.cooldown[i2]
+				let rest = attack_timing.consume_attack_rest(phase, remaining, elapsed)
+				combat_.cooldown[i2] = remaining[0]
 				// Negative cooldown carries this tick's unspent time through
 				// movement/free-fire into targeted combat. No target-dependent clock.
 				if rest.available>num.zero() {

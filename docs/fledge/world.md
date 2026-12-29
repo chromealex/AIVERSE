@@ -2,6 +2,8 @@
 
 Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Weapon cadence](../agent-handoffs/fledge-world-weapon-cadence.md) reuses the four weapon slots across attackers within a pass and evaluates attack speed only where the phase needs elapsed time.
+
 [HeroDuel bot](../agent-handoffs/fledge-world-battle-duel-check.md) uses the match numeric type explicitly so the standalone battle host can type-check the dash and steering flags together.
 
 [Server match data](../agent-handoffs/fledge-world-server-data.md) connects the project reader, tile preparation and compiled rules to the existing match judge. The server and bot can use the same prepared game. The C++ applications still own their entry points.

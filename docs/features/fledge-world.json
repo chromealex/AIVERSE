@@ -3,6 +3,11 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/numeric_mode.fdg",
+    "engine/fledge/game/combat.fdg",
+    "engine/fledge/game/game_core.fdg",
+    "tests/fledge/modules/weapon_cadence_test.fdg",
+    "docs/agent-handoffs/fledge-world-weapon-cadence.md",
     "engine/fledge/game/battle_duel.fdg",
     "tests/fledge/modules/battle_duel_host_test.fdg",
     "docs/agent-handoffs/fledge-world-battle-duel-check.md",
