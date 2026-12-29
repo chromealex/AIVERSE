@@ -4,6 +4,7 @@
 use fs
 use game_data as data
 use platforms
+use plugin_files as native
 use tool_install as setup
 use toolchains as chains
 
@@ -384,7 +385,8 @@ fn _estimate(w: platforms.Work, target: str) {
 }
 
 fn _notices(w: platforms.Work, target: str) -> ! {
-	let of_plugins = w.ask("plugin notices", target, chains.inside(w.m, w.facts["temp"], "notices/"+target))
+	platforms.load_plugins(w, target)?
+	let of_plugins = native.write_notices(w.plugins, chains.inside(w.m, w.facts["temp"], "notices/"+target))?
 	let of_tools: [str] = []
 	let sdk = target=="android" ? chains.android_sdk(w.m) : ""
 	let ndk = sdk=="" ? "" : chains.newest_in(w.m, sdk, "ndk")

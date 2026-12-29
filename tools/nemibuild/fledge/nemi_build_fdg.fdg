@@ -5,6 +5,7 @@ use command
 use game_data as data
 use json
 use platforms
+use plugin_files as native
 use project_use as uses
 use tool_install as setup
 use toolchains as chains
@@ -161,7 +162,8 @@ fn _facts(list: [str]) -> {str: str} {
 	host, home: str, names, values: [str], flags: int, system: [str], mark: str, facts: [str], target: str, say: fn(str), run: fn(str) -> int,
 	ask: fn(str, str, str) -> str
 ) -> ! {
-	platforms.build(platforms.Work { m: _machine(host, home, names, values, flags, system, mark, ""), facts: _facts(facts), say: say, run: run, ask: ask }, target)?
+	let m = _machine(host, home, names, values, flags, system, mark, "")
+	platforms.build(platforms.Work { m: m, facts: _facts(facts), say: say, run: run, ask: ask, plugins: native.nobody(m, say) }, target)?
 }
 
 // The whole command `nemibuild`; gives the code it ends with. `facts` are those that C++ knows.
@@ -170,5 +172,19 @@ fn _facts(list: [str]) -> {str: str} {
 	ask: fn(str, str, str) -> str
 ) -> int! {
 	let m = _machine(host, home, names, values, flags, system, mark, "")
-	return command.run(platforms.Work { m: m, facts: _facts(facts), say: say, run: run, ask: ask }, args)?
+	return command.run(platforms.Work { m: m, facts: _facts(facts), say: say, run: run, ask: ask, plugins: native.nobody(m, say) }, args)?
+}
+
+// Writes plugins.cmake and plugin-notices.txt for a platform into `dir`; for tests, see Plugins.h. Voice and camera ("1" or ""), the
+// texts of Gradle, the Podfile, the number of plugins, their names, notes.
+@export(nemi_build_fdg_plugins_prepare) fn plugins_prepare(mark, engine, project, game, platform, only, dir: str, say: fn(str)) -> [str]! {
+	let s = native.load(_machine("", "", [], [], 0, [], mark, ""), say, engine, project, game, platform, only)?
+	let _ = native.write_cmake(s, dir)?
+	let out = [s.wishes.voice ? "1" : "", s.wishes.camera ? "1" : ""]
+	for x in native.android_texts(s) { push(out, x) }
+	push(out, native.podfile(s, "15.0"))
+	push(out, str(len(s.build.plugins)))
+	for p in s.build.plugins { push(out, p.name) }
+	for x in s.notes { push(out, x) }
+	return out
 }

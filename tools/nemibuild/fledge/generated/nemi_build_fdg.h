@@ -126,6 +126,8 @@ int32_t nemi_build_fdg_project_roads(fl_str root, fl_str game, bool *out); /* 0 
 int32_t nemi_build_fdg_project_options(fl_str root, fl_str game, fl_str target, int32_t files, int32_t parts, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_build_fdg_error(); 101: a runtime error */
 int32_t nemi_build_fdg_platform_build(fl_str host, fl_str home, fl_arr_str names, fl_arr_str values, int32_t flags, fl_arr_str system, fl_str mark, fl_arr_str facts, fl_str target, fl_fn_str__void say, fl_fn_str__int run, fl_fn_str_str_str__str ask); /* 0: done; 1: an error of `fail`, see nemi_build_fdg_error(); 101: a runtime error */
 int32_t nemi_build_fdg_command(fl_str host, fl_str home, fl_arr_str names, fl_arr_str values, int32_t flags, fl_arr_str system, fl_str mark, fl_arr_str facts, fl_arr_str args, fl_fn_str__void say, fl_fn_str__int run, fl_fn_str_str_str__str ask, int32_t *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_build_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_build_fdg_keep() to keep it until nemi_build_fdg_thread_end() */
+int32_t nemi_build_fdg_plugins_prepare(fl_str mark, fl_str engine, fl_str project, fl_str game, fl_str platform, fl_str only, fl_str dir, fl_fn_str__void say, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_build_fdg_error(); 101: a runtime error */
 
 #ifdef __cplusplus
 }

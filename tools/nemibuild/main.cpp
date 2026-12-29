@@ -80,7 +80,6 @@
 #include "ShellPath.h"
 #include "tools/nemibuild/FileRules.h"
 #include "tools/nemibuild/TextureCompress.h"
-#include "tools/nemibuild/Plugins.h"
 #include "tools/nemibuild/fledge/BuildModules.h"
 #include "tools/nemibuild/fledge/Platforms.h"
 #include "tools/nemibuild/Toolchains.h"
@@ -699,19 +698,7 @@ void exportSources(const Options& o, const fs::path& dst) {
         copyDir(o.path("project") / "native", dst / "native");
 }
 
-// Native plugins for a target: report what goes in and write plugins.cmake into `dir`.
-nemi::build::PluginSet pluginsFor(const Options& o, const std::string& platform) {
-    nemi::build::PluginSet set = nemi::build::loadPlugins(o.path("engine"), o.path("project"), readText(o.path("project") / "game.json"), platform, o.at("plugins"));
-    for (auto& n : set.notes) info("плагин: " + n);
-    return set;
-}
-// Shared libraries of desktop SDK plugins (steam_api64.dll, libsteam_api.so) next to the executable.
-void copyPluginRuntime(const Options& o, const std::string& platform, const fs::path& dir) {
-    nemi::build::PluginSet set = nemi::build::loadPlugins(o.path("engine"), o.path("project"), readText(o.path("project") / "game.json"), platform, o.at("plugins"));
-    for (const fs::path& f : nemi::build::runtimeFiles(set))
-        fs::copy_file(f, dir / f.filename(), fs::copy_options::overwrite_existing);
-}
-
+// Native plugins are in tools/nemibuild/fledge/plugin_files.fdg.
 // ------------------------------------------------------------------ targets
 // Web + online key: platform/web/protect-activate.js with this build's config, linked with --pre-js. The page
 // activates with the key server before main() (the URL and build id are public anyway: the request shows them).
@@ -790,7 +777,6 @@ int main(int argc, char** argv) {
     Options o;
     const auto yes = [](bool on) { return std::string(on ? "1" : ""); };
     const auto game = [&] { return o.gameJson.dump(-1); };
-    nb::PluginSet plugins;
     std::map<std::string, nemi::fledge::WebGraphicsPlan> graphics; // of a target
     const auto web = [&]() -> nemi::fledge::WebGraphicsPlan& {
         auto& made = graphics[o.at("profile")];
@@ -825,7 +811,6 @@ int main(int argc, char** argv) {
         {"key grant", [&](auto&, auto&) { writeKeyServerGrant(o); return ""; }},
         {"small", [&](auto&, auto&) { return yes(releaseSizeOn(o)); }},
         {"project notices", [&](auto& file, auto&) { nb::collectProjectNotices(o.path("project"), o.path("out"), pathOf(file)); return ""; }},
-        {"plugin notices", [&](auto& target, auto& dir) { return utf8(nb::writePluginNotices(pluginsFor(o, target), pathOf(dir))); }},
         {"content pack", [&](auto&, auto&) { return utf8(contentPack(o)); }},
         {"pack folder", [&](auto&, auto&) { return utf8(packDir(o)); }},
         {"audio profile", [&](auto&, auto&) { return audioProfile(o); }},
@@ -837,17 +822,6 @@ int main(int argc, char** argv) {
         {"protect options", [&](auto&, auto&) { return protectVar(o); }},
         {"look options", [&](auto&, auto&) { return lookVars(o); }},
         {"pack options", [&](auto&, auto&) { return packVar(o); }},
-        {"plugins", [&](auto& what, auto&) { plugins = pluginsFor(o, what); return ""; }},
-        {"plugins cmake", [&](auto& dir, auto&) { return utf8(nb::writePluginsCMake(plugins, pathOf(dir))); }},
-        {"plugins java", [&](auto& dir, auto&) { nb::copyAndroidJava(plugins, pathOf(dir)); return ""; }},
-        {"plugin runtime", [&](auto& what, auto& dir) { copyPluginRuntime(o, what, pathOf(dir)); return ""; }},
-        {"plugin camera", [&](auto&, auto&) { return yes(plugins.camera); }},
-        {"plugin texts", [&](auto&, auto&) {
-            std::string all;
-            for (const auto& [name, text] : nb::androidPlaceholders(plugins)) all += name + '\0' + text + '\0';
-            return all;
-        }},
-        {"podfile", [&](auto& ios, auto&) { return nb::podfile(plugins, ios); }},
         {"abis", [&](auto&, auto&) { return androidAbiFilters(o); }},
         {"bridge network", [&](auto& release, auto&) { return nemi::fledge::bridgeNetworkSecurityXml(release == "1"); }},
         {"web exceptions", [&](auto&, auto&) { return nemi::fledge::webExceptions(game()); }},
@@ -855,7 +829,6 @@ int main(int argc, char** argv) {
         {"web graphics", [&](auto&, auto&) { return web().note; }},
         {"web graphics options", [&](auto&, auto&) { return web().cmakeVars(); }},
         {"web key options", [&](auto& dir, auto&) { return webProtectVar(o, pathOf(dir)); }},
-        {"web plugins", [&](auto& dir, auto&) { nb::installWebPlugins(plugins, pathOf(dir)); return ""; }},
         {"splash colour", [&](auto&, auto&) { return nb::splashBackgroundHex(o.gameJson); }},
     };
     nemi::fledge::PlatformWork work;
