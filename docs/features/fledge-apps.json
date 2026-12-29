@@ -3,6 +3,8 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-headless-interop.md",
+    "tests/tools/fledge_headless_interop.py",
     "apps/headless/fledge/main.fdg",
     "docs/agent-handoffs/fledge-apps-headless-main.md",
     "tests/tools/fledge_headless_test.py",

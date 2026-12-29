@@ -423,3 +423,8 @@ The match loop supports script-free grid projects, map selection, bot ticks,
 saves and restores, recording and playback, tick times and checksum logs. The
 parser also recognizes modes that this host cannot run. Keep using the native
 entry point for special modes including benchmarks and playtest reports.
+
+Use `python3 tests/tools/fledge_headless_interop.py NATIVE FLEDGE_CLI SKIRMISH`
+with two fixed-point executables and the installed skirmish project to check
+both directions of replay and save compatibility. The test writes beside the
+Fledge executable and needs permission to link a directory.
