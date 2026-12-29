@@ -40,6 +40,7 @@ use package_ops
 use picking
 use pictures
 use port_ops
+use project_ops
 use preview_view
 use place_samples
 use plant
@@ -1493,6 +1494,7 @@ fn _ops(group: str) -> [ops.Op] {
 		"haptics" => haptics_ops.table()
 		"packages" => package_ops.table()
 		"port" => port_ops.table()
+		"project" => project_ops.table()
 		_ => []
 	}
 }

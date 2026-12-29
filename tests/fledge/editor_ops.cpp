@@ -24,11 +24,11 @@ void check(const std::string& got, const std::string& want) {
 
 int main() {
     std::set<std::string> names;
-    for (const char* group : {"balance", "cloud", "curves", "fog", "haptics", "packages", "port"})
+    for (const char* group : {"balance", "cloud", "curves", "fog", "haptics", "packages", "port", "project"})
         for (const auto& op : fledge::editorOps(group)) {
             NEMI_TEST_CHECK(names.insert(op.name).second && !op.about.empty() && (op.schema == "{}" || op.schema.starts_with("{\"properties\":")));
         }
-    NEMI_TEST_CHECK(names.size() == 55);
+    NEMI_TEST_CHECK(names.size() == 65);
     NEMI_TEST_CHECK(fledge::editorOps("none").empty());
 
     check(step("packages", "package_add", R"({"id":"stone@^1.0","force":true})"),
@@ -100,5 +100,26 @@ int main() {
     check(step("curves", "balance_curve_get", "{}", curve), R"({"result":{"version":"{\n  \"spec\": 1,\n  \"previous\": {\"spec\": 2}\n}","spec":1,"presets":null,"canRollback":true}})");
     check(step("curves", "balance_curve_experiment", R"({"action":"rollback","expectedVersion":"{\n  \"spec\": 1,\n  \"previous\": {\"spec\": 2}\n}"})", curve),
           R"({"save":"difficultyCurve","value":{"spec":2},"history":"Edit difficulty curve","note":"difficulty curve","result":{"version":"{\"spec\": 2}","spec":2,"presets":null}})");
+    // Files, ground and the campaign: what is asked of the host, and what is made of its answers.
+    check(step("project", "game_file_read", R"({"path":"lang/ru.json"})"), R"({"ask":["look",{"path":"lang/ru.json"}]})");
+    check(step("project", "game_file_read", R"({"path":"lang/ru.json"})", R"({"dir":"/game","got":[{"path":"lang/ru.json","owner":"","exists":true,"size":9}]})"),
+          R"({"read":"lang/ru.json","result":{"path":"lang/ru.json"}})");
+    check(step("project", "game_file_write", R"({"path":"a.json","json":{"b":[1,2]}})", R"({"dir":"/game","got":[{"path":"a.json","owner":"","exists":false}]})"),
+          R"({"write":"a.json","text":"{\"b\": [1,2]}\n","note":"Создан файл a.json","result":{"ok":true,"summary":"Создан a.json","bytes":13}})");
+    check(step("project", "game_file_write", R"({"path":"a.json","text":""})", R"({"dir":"/game","got":[{"path":"a.json","owner":"","exists":true}]})", "{"),
+          "! invalid JSON, not saved: JSON error at 1:2: expected key");
+    check(step("project", "game_file_write", R"({"path":"a.json","text":""})", R"({"dir":"/game","got":[{"path":"a.json","owner":"","exists":true}]})", "[1]"),
+          R"({"write":"a.json","from":"text","note":"Изменён файл a.json","result":{"ok":true,"summary":"Изменён a.json","bytes":3}})");
+    check(step("project", "territory_paint", R"({"player":2,"circle":[1,1,1]})", R"({"dir":"","map.size":[4,3],"map.territory":{"rows":["1111"],"kept":true}})"),
+          R"({"map":"territory","value":{"rows":["2221","222.","222."],"kept":true},"cells":[0,0,2,2],"note":"Территория игрока 2",)"
+          R"("result":{"ok":true,"summary":"Территория: 9 клеток → игрок 2"}})");
+    const std::string campaign = R"({"dir":"/game","got":[{"missions":[{"id":"a","map":"a.map","next":"b"},{"id":"b","map":"b.map"}]},[true,true])";
+    check(step("project", "campaign_run", R"({"seed":7})", (campaign + "]}").c_str()),
+          R"({"ask":["mission",{"mission":{"id":"a","map":"a.map","next":"b"},"carry":{},"seed":7,"seconds":900.0}]})");
+    check(step("project", "campaign_run", R"({"seed":7})", (campaign + R"(,{"won":true,"carry":{"gold":5},"next":"b"}]})").c_str()),
+          R"({"ask":["mission",{"mission":{"id":"b","map":"b.map"},"carry":{"gold":5},"seed":8,"seconds":900.0}]})");
+    check(step("project", "campaign_run", R"({"from":"b"})", (campaign + R"(,{"won":false,"next":""}]})").c_str()),
+          R"({"result":{"missions":[{"mission":"b","won":false,"next":""}],"summary":"Кампания: сыграно миссий 1"}})");
+    check(step("project", "toolchain_install", R"({"id":"a;b"})"), "! bad id: a;b");
     std::puts("editor ops: ok");
 }

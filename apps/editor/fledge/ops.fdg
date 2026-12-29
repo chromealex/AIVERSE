@@ -7,6 +7,9 @@
 //   plugins      ask the manager of Studio plugins: [action, name]
 //   call         run another operation: [name, parameters]
 //   save         a part of game.json, then `result`
+//   write        a text file of the project, then `result`
+//   read         `result` with the text of a file of the project as "text"
+//   map          a part of the open map, then `result`
 //   file         `result` with the text of a file of the engine as "text"
 //   ask          something that takes long, such as matches: [what, with]. Then the operation is called again, with all answers up to now
 //                as "got" in `around`; a script gets {"file": VALUE} in its arguments as the path of a file with that JSON
@@ -15,7 +18,7 @@ use game_data as data
 
 struct Ask {
 	params: data.Node
-	file: [u8] // the text of the file that the operation needs
+	file: [u8] // the text of the file, or of the large parameter, that the operation needs
 	around: data.Node // "dir" of the open project or "", "engine", and what the operation needs, each under its name
 }
 
@@ -23,7 +26,8 @@ struct Op {
 	name: str
 	about: str
 	schema: str // of the parameters: JSON, or words for `schema`
-	needs: str // of the project, with spaces between: "rules.NAME", "manifest.NAME", or "game.types" and the like, one "file:PATH" for a file of the engine
+	needs: str // of the project, with spaces between: "rules.NAME", "manifest.NAME", or "game.types" and the like, one "file:PATH" for a file of the engine;
+	// "bytes:NAME" gives a text parameter as `file`, "held:NAME" leaves it with the host, and it is "" in the parameters for both
 	run: fn(Ask) -> data.Node!
 }
 
@@ -130,6 +134,35 @@ fn answers(a: Ask) -> [data.Node] = data.member(a.around, "got").items
 fn answer(a: Ask) -> data.Node? {
 	let all = answers(a)
 	return len(all)>0 ? all[0] : none
+}
+
+// Writes a text file of the project: `source` is "text" with the text itself or "from" with the name of a parameter that the host kept.
+// A note for the windows if it is not "".
+fn write(path, source: str, text: data.Node, note: str, answer: data.Node) -> data.Node {
+	let out = _step("write", data.text_of(path))
+	data.put(out, source, text)
+	data.put(out, "note", data.text_of(note))
+	data.put(out, "result", answer)
+	return out
+}
+
+// The answer with the text of a file of the project under "text": the text does not go through here.
+fn with_text(path: str, answer: data.Node) -> data.Node {
+	let out = _step("read", data.text_of(path))
+	data.put(out, "result", answer)
+	return out
+}
+
+// Puts `value` under `key` of the open map as one step to undo; `cells` are [x0, y0, x1, y1] of what changed.
+fn map_part(key: str, value: data.Node, cells: [int], note: str, answer: data.Node) -> data.Node {
+	let out = _step("map", data.text_of(key))
+	data.put(out, "value", value)
+	let rect = data.new_list()
+	for x in cells { push(rect.items, data.number_of(x)) }
+	data.put(out, "cells", rect)
+	data.put(out, "note", data.text_of(note))
+	data.put(out, "result", answer)
+	return out
 }
 
 fn file(path: str, value: data.Node) -> data.Node {

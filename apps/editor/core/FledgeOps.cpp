@@ -1,5 +1,6 @@
 #include "FledgeOps.h"
 #include "BalanceOps.h"
+#include "DataOps.h"
 #include "NativeBuildOps.h"
 #include "PackageTool.h"
 #include "PortOps.h"
@@ -79,11 +80,13 @@ Json askScript(const Workspace& ws, const std::string& script, const Json& list)
     return runPythonJsonTool(ws.engineDir, script, args);
 }
 
-Json find(Workspace& ws, const std::string& what, const Json& with) {
+Json find(Workspace& ws, const std::string& what, Json with, const Json& params) {
+    if (with.has("from")) with.set("text", params[with.getStr("from")]);
     if (what == "fights") return balanceFights(ws, with);
     if (what == "matches") return balanceMatches(ws, with);
     if (what == "trial") return balanceTrial(ws, with);
     if (what == "advice") return balanceAdvice(with);
+    if (auto answer = projectAnswer(ws, what, with)) return *std::move(answer);
     return askScript(ws, what, with);
 }
 
@@ -114,13 +117,39 @@ void save(Workspace& ws, const Json& step) {
     throw std::runtime_error(error);
 }
 
-Json around(const Workspace& ws, const std::string& needs, std::string& file) {
+void changeMap(Workspace& ws, const Json& step) {
+    ws.map.beginEdit();
+    ws.map.data.extra.set(step.getStr("map"), step["value"]);
+    ws.map.touched();
+}
+
+// Tells the windows what a step changed.
+void tell(Workspace& ws, const Json& step) {
+    const std::string note = step.getStr("note");
+    if (note.empty()) return;
+    Change change{step.has("save") || step.has("write") ? Change::Project : Change::Rules, 0, 0, -1, -1, -1, note};
+    if (step.has("map")) {
+        const auto at = [&step](size_t i) { return int(step["cells"][i].integer()); };
+        change = {Change::Cells, at(0), at(1), at(2), at(3), -1, note};
+    }
+    ws.note(std::move(change));
+}
+
+// `params` lose the texts that stay here.
+Json around(const Workspace& ws, const std::string& needs, Json& params, std::string& file) {
     Json out = Json::object();
     out.set("dir", Json::string(ws.project.dir));
     const bool open = !ws.project.dir.empty(); // without a project the operations see none of the last one
     std::istringstream words(needs);
     for (std::string need; words >> need;) {
-        if (need.starts_with("file:")) file = engineFile(ws, need.substr(5));
+        if (const bool bytes = need.starts_with("bytes:"); bytes || need.starts_with("held:")) {
+            const std::string name = need.substr(need.find(':') + 1);
+            if (!params[name].isString()) continue;
+            if (bytes) file = params.getStr(name);
+            params.set(name, Json::string(""));
+        } else if (need.starts_with("file:")) file = engineFile(ws, need.substr(5));
+        else if (need == "map.size") out.set(need, Json::parse("[" + std::to_string(ws.map.data.w) + "," + std::to_string(ws.map.data.h) + "]"));
+        else if (need.starts_with("map.")) out.set(need, ws.map.data.extra[need.substr(4)]);
         else if (!open || need == "simulation") continue;
         else if (need == "unsaved") out.set(need, Json::fromBool(ws.project.manifestDirty));
         else if (need == "game.types") out.set(need, balanceTypes(ws));
@@ -131,7 +160,7 @@ Json around(const Workspace& ws, const std::string& needs, std::string& file) {
     return out;
 }
 
-Json make(Workspace& ws, const Json& step) {
+Json make(Workspace& ws, const Json& step, const Json& params) {
     const auto first = [&step](const char* kind) { return step[kind].items()[0].str(); };
     const auto with = [&step](const char* kind) -> const Json& { return step[kind].items()[1]; };
     if (step.has("tool")) return runPythonJsonTool(ws.engineDir, step.getStr("tool"), arguments(step["args"]));
@@ -141,8 +170,11 @@ Json make(Workspace& ws, const Json& step) {
         return first("plugins") == "runtime" ? studioPluginRuntime() : manageStudioPlugins(ws.engineDir, first("plugins"), with("plugins").str());
     if (step.has("background")) inBackground(ws, step.getStr("background"), step);
     if (step.has("save")) save(ws, step);
+    if (step.has("write")) writeProjectText(ws, step.getStr("write"), step.has("from") ? params.getStr(step.getStr("from")) : step.getStr("text"));
+    if (step.has("map")) changeMap(ws, step);
     Json out = step["result"];
     if (step.has("file")) out.set("text", Json::string(engineFile(ws, step.getStr("file"))));
+    if (step.has("read")) out.set("text", Json::string(readProjectText(ws, step.getStr("read"))));
     return out;
 }
 
@@ -152,17 +184,18 @@ void registerFledgeOps(Workspace& ws, const char* group) {
     for (auto& op : fledge::editorOps(group)) {
         const auto run = [&ws, group = std::string(group), name = op.name, needs = op.needs](const Json& p) {
             std::string file;
-            const std::string params = p.dump(-1);
-            Json project = around(ws, needs, file);
+            Json asked = p;
+            Json project = around(ws, needs, asked, file);
+            const std::string params = asked.dump(-1);
             const auto next = [&] { return Json::parse(fledge::editorOpStep(group, name, params, project.dump(-1), file)); };
             Json step = next(), got = Json::array();
             for (; step.has("ask"); step = next()) {
                 const auto& ask = step["ask"].items();
-                got.push(find(ws, ask[0].str(), ask[1]));
+                got.push(find(ws, ask[0].str(), ask[1], p));
                 project.set("got", got);
             }
-            Json out = make(ws, step);
-            if (step.has("note")) ws.note({step.has("save") ? Change::Project : Change::Rules, 0, 0, -1, -1, -1, step.getStr("note")});
+            Json out = make(ws, step, p);
+            tell(ws, step);
             return out;
         };
         Workspace::Op made{std::move(op.name), std::move(op.about), Json::parse(op.schema), run, false};

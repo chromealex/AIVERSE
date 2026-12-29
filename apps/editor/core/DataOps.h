@@ -1,7 +1,12 @@
-// Agent ops for game data files and the map territory layer (see DataOps.cpp).
+// Files of the open game for the operations in Fledge (see DataOps.cpp).
 #pragma once
 #include "Workspace.h"
+#include <optional>
 
 namespace nemi::editor {
-void registerDataOps(Workspace& ws);
+// The answer to what an operation of project_ops.fdg asks; nothing for other questions.
+std::optional<Json> projectAnswer(Workspace& ws, const std::string& what, const Json& with);
+// Both throw for a path that leaves the folder of the game or goes through a link.
+std::string readProjectText(const Workspace& ws, const std::string& rel);
+void writeProjectText(const Workspace& ws, const std::string& rel, const std::string& text);
 }
