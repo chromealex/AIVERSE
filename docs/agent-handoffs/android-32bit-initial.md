@@ -27,5 +27,5 @@ NOT RUN: a phone whose Android is 32-bit only, an install from the AAB, frame ra
 5.2.1 also takes from main the iOS 27 launch fix (df5fb5d815) and the sea's question budget (44a109f84d); the owner agreed on 2026-12-28.
 
 Release checks on 0332c2fa52: package dry run 52378636482 passed on every platform. CI 52378641413 passed except Plugins (Android SDKs),
-FAILED twice: RuStore's Maven host does not serve the files of its SDK (red on main and every other branch since 2026-12-28 19:55 UTC).
-So the APK with all Android plugins and the plugin isolation check were NOT confirmed on 5.2.1; repeat them when the host answers.
+FAILED twice on missing RuStore SDK files. Gradle remembers a missing file for 24 hours and CI restores that memory; main 5f577fb218 asks
+the server again and is taken into 5.2.1. The job has to pass on 5.2.1 with that fix before the tag.
