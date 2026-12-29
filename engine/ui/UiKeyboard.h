@@ -6,6 +6,7 @@
 // RmlUi tells the system interface when a text field gains / loses focus (Activate/DeactivateKeyboard);
 // the keyboard document never takes focus itself, so keys type into the field that has the caret.
 #pragma once
+#include "fledge/KeyboardFile.h"
 #include <RmlUi/Core/DataModelHandle.h>
 
 #include <string>
@@ -29,14 +30,9 @@ public:
     void update();                              // applies requests, once per frame before Context::Update
     bool visible() const { return visible_; }
 
-    struct Key {
-        std::string label, cls;
-        int id = -1;
-        bool operator==(const Key&) const = default;
-    };
+    using Key = KeyboardKey;
 
 private:
-    struct Layout { std::string id, name; std::vector<std::vector<std::string>> rows, shiftRows; };
     void loadLayouts();
     void rebuild();
     void press(int id);
@@ -46,14 +42,8 @@ private:
     Rml::Context* ctx_ = nullptr;
     Rml::ElementDocument* doc_ = nullptr;
     Rml::DataModelHandle model_;
-    std::vector<Layout> layouts_;
-    std::vector<std::string> order_;
-    std::string symbols_;
-    std::vector<std::pair<std::string, std::string>> labels_;
-    int layout_ = 0, returnLayout_ = 0;
-    bool shift_ = false, caps_ = false;
-    double lastShift_ = -1;
-    std::vector<std::string> outputs_;   // per key id: text, or "{special}"
+    KeyboardFile file_;
+    KeyboardState state_;
     // bound
     bool visible_ = false, top_ = false;
     std::vector<Key> keys_;

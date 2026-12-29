@@ -32,7 +32,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Shadow maps in pages, for the sun and for lamps: which pages a picture reads, which are drawn again, the filter | `shadow_pages.fdg`, `shadow_wishes.fdg`, `sun_shadow.fdg`, `lamp_shadow.fdg` | the code in `SunShadow*.h`, `SunVirtualShadows.h`, `VirtualShadow*.h` |
 | What throws shadows: the casters of a frame and what changed among them, the leaves of STRATA models that a page draws | `shadow_casters.fdg`, `shadow_leaves.fdg` | the code in `SunShadowCasterPages.h`, `SunShadowStrataLeaves.h`, `VirtualShadowLocalCasterPages.h`, `VirtualShadowLocalRaster.h` |
 | PRISMA, the effects over a finished picture: the list of effects and ready looks, settings of a game and a map, what effects cost, zones around the camera, the order of passes and shared pictures | `post_effects.fdg`, `post_styles.fdg`, `post_settings.fdg`, `post_cost.fdg`, `post_volumes.fdg`, `frame_plan.fdg` | the code of `PrismaData.cpp`, `PrismaVolumeData.cpp`, `PrismaVolumes.h`, `PrismaRenderGraph.h`, `PrismaStylePresets.h` |
-| PRISMA, the numbers of a frame: scale of the scene by the time of the GPU, water on the lens and over the camera, shafts of the sun, everything the last pass gives its shader, the chain of passes from the glow to the shafts, measuring the light, and the numbers of shaded corners, reflections, movement, shutter, focus, frames brought together, SMAA and FSR | `post_frame.fdg`, `post_chain.fdg`, `post_passes.fdg` | the same code of `Prisma.cpp`, `PrismaAdaptiveResolution.h`, `PrismaLensWater.h` |
+| PRISMA, the numbers of a frame: scale of the scene by the time of the GPU, water on the lens and over the camera, shafts of the sun, everything the last pass gives its shader, the chain of passes from the glow to the shafts, measuring the light, and the numbers of shaded corners, reflections, movement, shutter, focus, frames brought together, SMAA and FSR; the size of the scene, the memory a view may have, the shifts of its frames | `post_frame.fdg`, `post_chain.fdg`, `post_passes.fdg`, `post_view.fdg` | the same code of `Prisma.cpp`, `PrismaAdaptiveResolution.h`, `PrismaLensWater.h` |
 | Light inside of materials: presets, reading, rows for the shader | `subsurface.fdg` | the code in `engine/render/Subsurface.h` |
 | Clusters and levels of detail of STRATA and the check of their edges | `strata.fdg` | the code in `engine/render/StrataBuilder.cpp`, `StrataSeamTopology.cpp` |
 | Poses, clips, layers of an animator, motions by rule, legs that reach a place, the baked table | `pose.fdg`, `pose_play.fdg`, `pose_rules.fdg` | the code in `engine/render/Animation.cpp` |
@@ -74,6 +74,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Scenes of many still models: groups of them, one simple model for each group, what is far enough for it, how many triangles a frame may have | `scene_groups.fdg` | the code in `GeometryScene.cpp` |
 | Sprites of 2D games: corners, order, groups for one call of the card, sides that cast shadows | `sprite_rows.fdg` | the code in `SpriteBatch.cpp` |
 | Tables that a ray reads where it hits: pictures, materials and things, and what of them the card gets again | `ray_tables.fdg`, a state with a memory of its own | the code in `RtMaterials.h`, `RtMaterials.cpp` |
+| The scene that rays run through: which things are in it, a structure for each shape, what is built, moved or packed in a frame | `ray_scene.fdg`, a state with a memory of its own; it asks the card through a door (`gpu.c`) | the code in `RtScene.cpp` |
 | What a model needs before it is drawn: the order of its nodes, boxes, names of clips, tables for the graphics card | `model_rows.fdg` | the code in `Model.cpp`, `ModelMerge.cpp` |
 | How far the nearest triangle of a scene is, for software shadows of corners: a tree that moves with its triangles, packed for the card | `distance_tree.fdg` | the code in `engine/render/LumaWeaveHybridSdfBvh.h`, `LumaWeaveHybridSdfBvhController.h`, `LumaWeaveHybridSdfBvhCompose.h` |
 | Points of lit surfaces in a table of cells for the card; what an answer of the ray tracing of the card proves | `surface_table.fdg`, `card_hits.fdg` | `LumaWeaveDdgiSpatial{Index,Materials}.h`, `LumaWeaveHybridNativeEvidence.h` |
@@ -626,6 +627,18 @@ Slower, to be made faster before 6.0.0, µs, GCC / Clang:
 | tables of 5000 things that stand still | 804 / 440 | 924 / 724 |
 | tables of 5000 things that all move | 839 / 448 | 898 / 754 |
 | tables of things that come and go, Clang | 1114 | 1226 |
+
+## The scene of rays
+
+Compared with the C++ before (Clang and GCC): the same calls of the card, lists and numbers in 7500 random frames (tests/fledge/ray_scene.cpp).
+Different from before: when more structures wait to be packed than a frame may pack, others come first (the order was that of a hash table);
+if the card refuses more than 64 new structures in a frame, the rest waits for the next.
+
+A frame, µs, GCC / Clang, before and now: 5000 things that stand still 3133 / 3064, now 1565 / 1529; all move 3216 / 3132, now 1630 / 1555;
+all bend 1121 / 1066, now 1151 / 1091 (a little slower, to be made faster before 6.0.0).
+
+A state that calls C through a function value never frees what an operation makes, since the compiler does not know what that function keeps.
+Through a door (`gpu.ask`) it does.
 
 ## Groups of triangles and boxes
 

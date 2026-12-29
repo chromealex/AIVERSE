@@ -151,33 +151,20 @@ void GameView::configureClips(const UnitType& t, const Json& animations, ModelCh
     const DocumentRows doc(animations);
     GivenTexts all;
     if (!animations.isObject()) for (const auto& clip : c.model->clips) all.list.push_back(given(clip.name));
-    std::array<UnitClips, kAnimCount> rows;
+    static_assert(sizeof(ClipSpec) == sizeof(UnitClips) && offsetof(ClipSpec, layer) == offsetof(UnitClips, layer) &&
+                  offsetof(ClipSpec, loop) == offsetof(UnitClips, loops) && offsetof(ClipSpec, first) == offsetof(UnitClips, first));
     Talk talk{warn, c.model};
-    const fl_arr_f32 numbers = nemi_fdg_unit_clips(doc.texts(), doc.spots(), all, float(t.speed.toDouble()), items(std::span(rows)), given(c.model->path),
+    const fl_arr_f32 numbers = nemi_fdg_unit_clips(doc.texts(), doc.spots(), all, float(t.speed.toDouble()), items(std::span(c.clips)), given(c.model->path),
                                                   talk.ask(), talk.tell());
-    const float* at = numbers.ptr;
-    size_t name = 0;
-    for (size_t k = 0; k < rows.size(); ++k) {
-        const UnitClips& row = rows[k];
-        ClipSpec& to = c.clips[k];
-        to.speed = row.speed; to.speedRef = row.speed_ref; to.fade = row.fade;
-        to.layer = row.layer; to.mask = row.mask;
-        to.loop = row.loops != 0;
-        to.clips.assign(at, at + row.clips);
-        at += row.clips;
-        to.events.clear();
-        for (int i = 0; i < row.events; ++i) to.events.emplace_back(*at++, std::move(talk.names[name++]));
-        to.blend.clear();
-        for (int i = 0; i < row.blends; ++i, at += 2) to.blend.push_back({int(at[0]), at[1]});
-        c.hasClip[k] = row.clips > 0;
-    }
+    c.clipNumbers.assign(numbers.ptr, numbers.ptr + numbers.len);
+    c.clipEvents = std::move(talk.names);
 }
 
 void GameView::configureMotions(const UnitType& t, const Json& view, const TypeLook& L, ModelChoice& c, const LookWarning& warn) {
     const ThreadMemory memory;
     const DocumentRows doc(view["procedural"]);
     UnitFacts facts{float(t.speed.toDouble()), L.corpse, t.structure, L.air, 0};
-    for (int k = 0; k < kAnimCount; ++k) facts.clips |= int(c.hasClip[k]) << k;
+    for (int k = 0; k < kAnimCount; ++k) facts.clips |= int(c.hasClip(k)) << k;
     Talk talk{warn};
     const int usual = !view.has("procedural") ? 2 : view.getBool("proceduralDefaults") ? 1 : 0;
     const fl_arr_UnitMove rows = nemi_fdg_unit_moves(doc.texts(), doc.spots(), facts, usual, talk.ask(), talk.tell());

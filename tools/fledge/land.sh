@@ -46,6 +46,7 @@ if [ -n "$GENERATED" ]; then
 	git diff --cached --quiet || git commit -qm "Generated files of the merged parts"
 else
 	git checkout -q -- "${made[@]}"
+	git clean -fq -- "${made[@]}"   # a file of a new area would stop the next merge
 fi
 
 # What others push in the meantime does not start the checks again: the build of the whole sees it.

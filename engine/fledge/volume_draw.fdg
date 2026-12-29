@@ -1,0 +1,189 @@
+// Draws a volume of gas or shapes between the camera and a scene with the kernels of engine/compute/shaders/volume_view.fdg: the numbers that they
+// take, the rows of shapes, and the pass. Which buffers and pictures there are is up to the caller.
+use gpu
+
+const WORDS = 88
+const HEAD = 10 // rows before the shapes, at most
+
+// Places in the row of a view.
+const VIEW_PLACE = 0 // low corner of the box and the size of a cell
+const VIEW_FAR = 4
+const VIEW_FILL = 5 // how much light gets through shadows anyway
+const VIEW_GLOW = 6 // heat from which on gas glows, or steps for a hot part of a ray
+const VIEW_AMBIENT = 7
+const VIEW_SHADOW = 8 // how far shadows reach
+const VIEW_LEAN = 9 // anisotropy
+const VIEW_SHADOW_STEPS = 10
+const VIEW_SECONDS = 11
+const VIEW_FEATURE = 12 // size of the smallest feature
+const VIEW_SUN = 13 // where to, how strong, color
+const VIEW_EMBERS = 20 // color
+const VIEW = 23
+
+const LIGHT = 8 // place, color, radius, strength
+
+// Places in the row of a material, `gas_look` of volume_records.fdg.
+const _FIRE = 3
+const _THICK = 6
+const _GLOW = 7
+const _DETAIL = 9
+const _SPARKS = 10
+const _DRIFT = 11
+
+fn _bits(x: f32) -> u32 = bitcast_u32(x)
+
+// Whether two 4*4 matrices are the inverse of each other, but for `slack`.
+fn undoes(a, b: [f32], slack: f32) -> bool {
+	for column in 0..4 {
+		for row in 0..4 {
+			var sum: f32 = 0.0
+			for k in 0..4 { sum += a[k*4+row]*b[column*4+k] }
+			if !(abs(sum-(row==column ? f32(1.0) : f32(0.0)))<=slack) { return false }
+		}
+	}
+	return true
+}
+
+fn _byte(x: f32) -> long = long(floor(min(max(f64(x), 0.0), 1.0)*255.0+0.5))
+
+// `size`: of the picture, cells of a side, steps of a ray. `flips`, `from_zero`: how the device draws.
+fn numbers(inverse: [f32], size: [u32], view, look, lights: [f32], flips, from_zero: bool) -> [u32] {
+	let to: [u32] = array(WORDS, 0)
+	for i in 0..16 { to[i] = _bits(inverse[i]) }
+	for i in 0..4 {
+		to[16+i] = size[i]
+		to[20+i] = _bits(view[VIEW_PLACE+i])
+	}
+	to[24] = _bits(flips ? f32(1.0) : f32(0.0))
+	to[25] = _bits(from_zero ? f32(1.0) : f32(2.0))
+	to[26] = _bits(view[VIEW_FAR])
+	to[27] = _bits(view[VIEW_FILL])
+	for i in 0..3 {
+		to[28+i] = _bits(look[i])
+		to[32+i] = _bits(look[_FIRE+i])
+		to[52+i] = _bits(look[_DRIFT+i]*view[VIEW_SECONDS])
+	}
+	to[31] = _bits(look[_THICK])
+	to[35] = _bits(look[_GLOW])
+	to[36] = _bits(view[VIEW_GLOW])
+	to[37] = _bits(view[VIEW_AMBIENT])
+	to[38] = _bits(view[VIEW_SHADOW])
+	to[39] = _bits(view[VIEW_LEAN])
+	let sun = vec3(view[VIEW_SUN], view[VIEW_SUN+1], view[VIEW_SUN+2])
+	let shines = length(sun)>0.000001
+	let way = shines ? normalize(sun) : vec3(0.0, 0.0, 0.0)
+	to[40] = _bits(way.x)
+	to[41] = _bits(way.y)
+	to[42] = _bits(way.z)
+	to[43] = _bits(shines ? view[VIEW_SUN+3] : f32(0.0))
+	for i in 0..3 { to[44+i] = _bits(max(view[VIEW_SUN+4+i], 0.0)) }
+	// Three bytes fit into the only place that is left.
+	to[47] = _bits(f32(_byte(view[VIEW_EMBERS])+_byte(view[VIEW_EMBERS+1])*256+_byte(view[VIEW_EMBERS+2])*65536))
+	let count = len(lights)/LIGHT
+	to[48] = _bits(view[VIEW_SHADOW_STEPS])
+	to[49] = _bits(f32(count))
+	to[50] = _bits(look[_DETAIL])
+	to[51] = _bits(look[_SPARKS])
+	to[55] = _bits(view[VIEW_FEATURE])
+	for l in 0..min(count, 4) {
+		let at = l*LIGHT
+		for i in 0..3 {
+			to[56+l*4+i] = _bits(lights[at+i])
+			to[72+l*4+i] = _bits(lights[at+3+i])
+		}
+		to[59+l*4] = _bits(lights[at+6])
+		to[75+l*4] = _bits(lights[at+7])
+	}
+	return to
+}
+
+// The rows before the shapes; the answer is how many. `head` begins with the number of shapes, of masks, the bits of masks that count for all shapes
+// and the time, then has the detail and the size of the box; `ways` are three rows that move the shapes. `gas`: its low corner and cell, n, how much smoke
+// and fire of it and of the shapes to take, how much heat they need, how softly, seconds and reach of what its flow moves; empty without one.
+fn head(to, head, ways, gas, look: [f32], near, filtered: bool) -> int {
+	for i in 0..8 { to[i] = head[i] }
+	to[2] = f32(long(head[2])|(near ? 131072 : 0)|(filtered ? 65536 : 0))
+	var at = 8
+	if len(gas)>0 {
+		for i in 0..4 { to[8+i] = gas[i] }
+		to[12] = gas[4]
+		to[13] = gas[5]
+		to[14] = gas[6]
+		to[15] = gas[7]
+		to[16] = gas[8]
+		to[17] = gas[9]
+		to[18] = look[8]
+		to[19] = gas[10]
+		for i in 0..3 { to[20+i] = look[_FIRE+i] }
+		to[23] = look[_GLOW]
+		to[24] = gas[11]
+		to[25] = gas[12]
+		to[26] = 0.0
+		to[27] = 0.0
+		at = 28
+	}
+	for i in 0..12 { to[at+i] = ways[i] }
+	return at/4+3
+}
+
+const NOTHING = 0 // the pass did not begin
+const REFUSED = 1
+const DRAWN = 2
+
+fn draw(g: gpu.Gpu, kernel, scene, depth, target: int, buffers: [int], words: [u32], width, height: int) -> int {
+	if !gpu.begin_compute(g, kernel) { return NOTHING }
+	for i in 0..len(buffers) { gpu.compute_buffer(g, i, buffers[i]) }
+	let bound = gpu.compute_image(g, 0, target)
+	let first = gpu.fact(g, gpu.BACKEND)==gpu.METAL ? 1 : 0 // pictures that are read come after the one that is written
+	gpu.compute_texture(g, first, scene)
+	gpu.compute_texture(g, first+1, depth)
+	gpu.compute_words(g, words)
+	let ok = bound&&gpu.dispatch(g, width, height)
+	gpu.end_compute(g)
+	return ok ? DRAWN : REFUSED
+}
+
+test "a matrix and its inverse" {
+	let a: [f32] = array(16, 0.0)
+	let b: [f32] = array(16, 0.0)
+	for i in 0..4 {
+		a[i*5] = 2.0
+		b[i*5] = 0.5
+	}
+	assert undoes(a, b, 0.0001)
+	b[1] = 0.1
+	assert !undoes(a, b, 0.02)
+	b[1] = 0.0/0.0
+	assert !undoes(a, b, 0.02)
+}
+
+test "words of a view" {
+	let view: [f32] = array(VIEW, 0.0)
+	let look: [f32] = array(14, 0.0)
+	let lights: [f32] = array(LIGHT, 3.0)
+	let unit: [f32] = array(16, 0.0)
+	view[VIEW_SUN+1] = 4.0
+	view[VIEW_SUN+3] = 2.0
+	view[VIEW_EMBERS] = 1.0
+	view[VIEW_EMBERS+1] = 0.5
+	view[VIEW_EMBERS+2] = 7.0
+	look[_DRIFT] = 2.0
+	view[VIEW_SECONDS] = 1.5
+	let to = numbers(unit, [64, 32, 8, 20], view, look, lights, true, true)
+	assert to[16]==64&&to[19]==20&&to[24]==_bits(1.0)&&to[25]==_bits(1.0)
+	assert to[41]==_bits(1.0)&&to[43]==_bits(2.0)&&to[47]==_bits(255.0+128.0*256.0+255.0*65536.0)
+	assert to[49]==_bits(1.0)&&to[52]==_bits(3.0)&&to[56]==_bits(3.0)&&to[75]==_bits(3.0)&&to[60]==0
+}
+
+test "rows before the shapes" {
+	let to: [f32] = array(HEAD*4, 9.0)
+	let first: [f32] = [2.0, 1.0, 3.0, 0.5, 1.0, 1.0, 1.0, 1.0]
+	let ways: [f32] = array(12, 4.0)
+	let look: [f32] = array(14, 5.0)
+	let nobody: [f32] = []
+	assert head(to, first, ways, nobody, look, true, false)==5
+	assert to[2]==131075.0&&to[8]==4.0&&to[20]==9.0
+	let gas: [f32] = array(13, 6.0)
+	assert head(to, first, ways, gas, look, false, true)==10
+	assert to[2]==65539.0&&to[8]==6.0&&to[20]==5.0&&to[27]==0.0&&to[28]==4.0
+}

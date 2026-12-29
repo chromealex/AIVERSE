@@ -94,6 +94,26 @@ fn exact(d: doc.Doc, v: doc.At, fixed: bool, other: f32) -> f32 {
 	return f32(doc.number(d, v))
 }
 
+// A whole number is read exactly; something else loses its fraction.
+fn whole(d: doc.Doc, v: doc.At, other: long) -> long {
+	if doc.kind_of(d, v)!=data.NUMBER { return other }
+	let x = d.rows[v.row]
+	var n: long = 0
+	for i in x.from..x.to {
+		let c = int(d.text[i])
+		if c=='-'&&i==x.from { continue }
+		if c<'0'||c>'9'||i-x.from>18 { return long(doc.number(d, v)) }
+		n = n*10+(c-'0')
+	}
+	return d.text[x.from]=='-' ? -n : n
+}
+
+// An item of a list, if there is one.
+fn item(d: doc.Doc, v: doc.At, number: int) -> doc.At {
+	if doc.kind_of(d, v)!=data.LIST||number>=doc.size_of(d, v) { return doc.At { row: -1 } }
+	return doc.list_of(d, v)[number]
+}
+
 // A list of at least `count` items.
 fn list(d: doc.Doc, v: doc.At, count: int) -> [doc.At]? = doc.kind_of(d, v)==data.LIST&&doc.size_of(d, v)>=count ? doc.list_of(d, v) : none
 

@@ -4813,56 +4813,27 @@ Json StudioHost::viewportInput(const Json& input) {
     if (!preview_ || (!htmlComposite_ && !toolbarCommand) ||
         (kind != "tool" && (!placement_.visible || !platform_.surfaceDrawable(StudioSurface::Scene))))
         throw std::runtime_error("Viewport input unavailable");
-    auto delta = [&](const char* a, const char* b, double limit, const char* what) {
-        const double x = input[a].toDouble(), y = input[b].toDouble();
-        if (!input[a].isNumber() || !input[b].isNumber() || !finite({x, y}) || std::abs(x) > limit || std::abs(y) > limit)
-            throw std::runtime_error(what);
-        return std::pair<double, double>{x, y};
-    };
+    // Values are checked in apps/editor/fledge/studio_viewport.fdg; what is read below is right.
+    auto checked = [&] { return fledge::editorStep("studio_viewport", "check", input)["result"]; };
+    auto at = [&](const char* key) { return input[key].toDouble(); };
+    auto scenePlace = [](const Json& place) { return int(place.toDouble()); };
     auto ok = [&] { result.set("ok", Json::fromBool(true)); return result; };
     auto realBool = [&](const char* k) { return input[k].boolean(false) == input[k].boolean(true); };
     if(kind=="sceneKey"){
         if(projectLoading_)throw std::runtime_error("Scene input unavailable during project load");
-        for(auto k:{"shift","ctrl","alt","command","down","repeat"})if(!realBool(k))
-            throw std::invalid_argument("Invalid Scene key modifiers");
-        const auto key=input.getStr("key");
         using K=StudioSceneKey;
-        K code=K::Other;
-        if(key.size()==1&&key[0]>='a'&&key[0]<='z'){
-            constexpr std::array<K,26> letters{K::A,K::B,K::C,K::D,K::E,K::F,K::G,K::H,K::I,K::J,K::K,K::L,K::M,
-                K::N,K::O,K::P,K::Q,K::R,K::S,K::T,K::U,K::V,K::W,K::X,K::Y,K::Z};
-            code=letters[size_t(key[0]-'a')];
-        }else if(key=="escape")code=K::Escape;
-        else if(key=="delete"||key=="backspace")code=K::Delete;
-        else if(key=="["||key=="bracketleft")code=K::BracketLeft;
-        else if(key=="]"||key=="bracketright")code=K::BracketRight;
-        else if(key=="home")code=K::Home;
-        else if(key=="arrowleft")code=K::Left;
-        else if(key=="arrowright")code=K::Right;
-        else if(key=="arrowup")code=K::Up;
-        else if(key=="arrowdown")code=K::Down;
-        if(code==K::Other)throw std::invalid_argument("Unknown Scene physical key");
-        const double buttons=input["buttons"].toDouble();
-        if(!input["buttons"].isNumber()||!std::isfinite(buttons)||std::floor(buttons)!=buttons||buttons<0||buttons>7)
-            throw std::invalid_argument("Invalid Scene key buttons");
+        constexpr std::array<K,35> codes{K::A,K::B,K::C,K::D,K::E,K::F,K::G,K::H,K::I,K::J,K::K,K::L,K::M,K::N,K::O,K::P,K::Q,K::R,K::S,K::T,K::U,
+            K::V,K::W,K::X,K::Y,K::Z,K::Home,K::Left,K::Right,K::Up,K::Down,K::Escape,K::Delete,K::BracketLeft,K::BracketRight};
+        const K code=codes[size_t(scenePlace(checked()))];
         StudioSceneMods mods{input.getBool("shift"),input.getBool("ctrl"),input.getBool("alt"),input.getBool("command")};
-        result.set("handled",Json::fromBool(sceneKey(code,input.getBool("down"),mods,unsigned(buttons),input.getBool("repeat"),true)));
+        result.set("handled",Json::fromBool(sceneKey(code,input.getBool("down"),mods,unsigned(at("buttons")),input.getBool("repeat"),true)));
         return ok();
     }
     if(kind=="scenePointer"){
         if(projectLoading_)throw std::runtime_error("Scene input unavailable during project load");
-        const auto phase=input.getStr("phase");
-        const int p=phase=="down"?0:phase=="move"?1:phase=="up"?2:-1;
-        const double button=input["button"].toDouble();
-        if(p<0||!input["button"].isNumber()||!std::isfinite(button)||std::floor(button)!=button||button<0||button>2)
-            throw std::invalid_argument("Invalid Scene pointer phase/button");
-        auto [x,y]=delta("x","y",40000,"Invalid Scene pointer location");
-        auto [dx,dy]=delta("dx","dy",1000,"Invalid Scene pointer delta");
-        auto [w,h]=delta("width","height",20000,"Invalid Scene pointer extent");
-        if(w<2||h<2||(p==0&&(x<0||y<0||x>w||y>h)))throw std::invalid_argument("Invalid Scene pointer bounds");
-        for(auto k:{"shift","ctrl","alt","command"})if(!realBool(k))throw std::invalid_argument("Invalid Scene pointer modifiers");
+        const int phase=scenePlace(checked());
         StudioSceneMods mods{input.getBool("shift"),input.getBool("ctrl"),input.getBool("alt"),input.getBool("command")};
-        sceneMouse(p,int(button),x,y,dx,dy,w,h,mods);
+        sceneMouse(phase,int(at("button")),at("x"),at("y"),at("dx"),at("dy"),at("width"),at("height"),mods);
         return ok();
     }
     if(kind=="cameraDevice"){
@@ -4896,44 +4867,26 @@ Json StudioHost::viewportInput(const Json& input) {
     }
     if(kind=="cameraPhysical"){
         if(projectLoading_)throw std::runtime_error("Scene input unavailable during project load");
+        const Json keys=checked();
         StudioSceneNavigationInput::Sample sample;
-        const auto& buttons=input["buttons"];
-        const double mask=buttons.toDouble();
-        if(!buttons.isNumber()||!std::isfinite(mask)||std::floor(mask)!=mask||mask<0||mask>7)
-            throw std::invalid_argument("Invalid Scene physical buttons");
-        sample.buttons=unsigned(mask);
-        for(const auto* name:{"alt","command","ctrl","shift"})if(!realBool(name))
-            throw std::invalid_argument("Invalid Scene physical modifiers");
+        sample.buttons=unsigned(at("buttons"));
         sample.alt=input.getBool("alt");sample.command=input.getBool("command");sample.ctrl=input.getBool("ctrl");sample.shift=input.getBool("shift");
         const auto device=input.getStr("device");
         sample.globe=onScene([&]{return preview_->caveGlobeRequested();});
         if(device=="pointer"){
-            auto [dx,dy]=delta("dx","dy",1000,"Invalid Scene physical motion");
-            sample.dx=float(dx);sample.dy=float(dy);
+            sample.dx=float(at("dx"));sample.dy=float(at("dy"));
             sample.hand=tool()==0;
         }else if(device=="wheel"){
-            const double wheel=input["wheel"].toDouble();
-            if(!input["wheel"].isNumber()||!std::isfinite(wheel)||std::abs(wheel)>8192)
-                throw std::invalid_argument("Invalid Scene wheel");
-            sample.webWheel=true;sample.wheel=float(wheel);
-        }else if(device=="keyboard"){
-            const auto& keys=input["keys"];
-            const double ms=input["elapsedMs"].toDouble();
-            if(!keys.isArray()||keys.size()>16||!input["elapsedMs"].isNumber()||!std::isfinite(ms)||ms<0||ms>100)
-                throw std::invalid_argument("Invalid Scene keyboard sample");
+            sample.webWheel=true;sample.wheel=float(at("wheel"));
+        }else{
             using K=platform::Key;
+            constexpr std::array<K,5> others{K::Home,K::Left,K::Right,K::Up,K::Down};
             for(const auto& item:keys.items()){
-                if(!item.isString())throw std::invalid_argument("Invalid Scene key");
-                const auto k=item.str();K key=K::Unknown;
-                if(k.size()==1&&k[0]>='a'&&k[0]<='z')key=K(int(K::A)+k[0]-'a');
-                else if(k=="arrowup")key=K::Up;else if(k=="arrowdown")key=K::Down;
-                else if(k=="arrowleft")key=K::Left;else if(k=="arrowright")key=K::Right;
-                else if(k=="home")key=K::Home;
-                if(key==K::Unknown)throw std::invalid_argument("Unknown Scene key");
-                sample.keys[size_t(key)]=true;
+                const int place=scenePlace(item);
+                sample.keys[size_t(place<26?K(int(K::A)+place):others[size_t(place-26)])]=true;
             }
-            sample.webTick=true;sample.elapsedMs=float(ms);
-        }else throw std::invalid_argument("Unknown Scene physical device");
+            sample.webTick=true;sample.elapsedMs=float(at("elapsedMs"));
+        }
         if(sceneEditInput_.held()||sceneNavigation_.touchActive())return ok();
         if(!transformDragScope_.empty())return ok();
         const float oldSpeed=sceneNavigation_.flySpeed();
@@ -4943,29 +4896,21 @@ Json StudioHost::viewportInput(const Json& input) {
         return ok();
     }
     // Explicit programmatic camera commands remain for existing tools/agents.
-    if (kind == "orbit") { auto [dx, dy] = delta("dx", "dy", 1000, "Invalid orbit delta"); orbit(dx, dy); return ok(); }
-    if (kind == "look") { auto [dx, dy] = delta("dx", "dy", 1000, "Invalid look delta"); look(dx, dy); return ok(); }
-    if (kind == "pan") { auto [dx, dy] = delta("dx", "dy", 1000, "Invalid pan delta"); pan(dx, dy); return ok(); }
-    if (kind == "move") {
-        const double r = input["right"].toDouble(), u = input["up"].toDouble(), f = input["forward"].toDouble();
-        if (!input["right"].isNumber() || !input["up"].isNumber() || !input["forward"].isNumber() || !finite({r, u, f}) ||
-            std::abs(r) > 50 || std::abs(u) > 50 || std::abs(f) > 50) throw std::runtime_error("Invalid camera movement");
-        moveCamera(r, u, f);
-        return ok();
-    }
+    if (kind == "orbit") { checked(); orbit(at("dx"), at("dy")); return ok(); }
+    if (kind == "look") { checked(); look(at("dx"), at("dy")); return ok(); }
+    if (kind == "pan") { checked(); pan(at("dx"), at("dy")); return ok(); }
+    if (kind == "move") { checked(); moveCamera(at("right"), at("up"), at("forward")); return ok(); }
     if (kind == "focus") { focusSelection(); return ok(); }
     if (kind == "reset") { resetView(); return ok(); }
     if (kind == "view") {
-        auto [yaw, pitch] = delta("yaw", "pitch", 100, "Invalid camera orientation");
-        if (std::abs(pitch) > 1.5708) throw std::runtime_error("Invalid camera orientation");
-        onScene([&] { preview_->setOrientation(float(yaw), float(pitch)); });
+        checked();
+        onScene([&] { preview_->setOrientation(float(at("yaw")), float(at("pitch"))); });
         return ok();
     }
     if (kind == "areaGesture" || kind == "handle") {
-        const double x = input["x"].toDouble(), y = input["y"].toDouble(), w = input["width"].toDouble(), h = input["height"].toDouble();
+        checked();
+        const double x = at("x"), y = at("y"), w = at("width"), h = at("height");
         const std::string phase = input.getStr("phase");
-        if (!input["x"].isNumber() || !input["y"].isNumber() || !input["width"].isNumber() || !input["height"].isNumber() ||
-            !finite({x, y, w, h}) || w < 2 || h < 2 || w > 20000 || h > 20000) throw std::runtime_error("Invalid move coordinates");
         if(kind=="areaGesture"){
             if(!pickingArea_ || input.getStr("token")!=scenePickerToken_)return ok();
             if(phase=="down")updateAreaPick(0,x,y,w,h);
@@ -4981,22 +4926,19 @@ Json StudioHost::viewportInput(const Json& input) {
     }
     if (kind == "hover") {
         // Hierarchy row hover highlights the object in the Scene.
-        const std::string id = input["id"].isString() ? input["id"].str() : "";
-        if (id.size() > 256) throw std::runtime_error("Invalid hover id");
-        hoverId_ = id;
+        checked();
+        hoverId_ = input["id"].isString() ? input["id"].str() : "";
         return ok();
     }
     if (kind == "frameAll") { frameAll(); return ok(); }
     if (kind == "camera") {
         // Camera bookmarks: read the Scene camera, or tween to a stored one.
         const auto& set = input["set"];
+        checked();
         if (set.isObject()) {
             const double x = set["x"].toDouble(), y = set["y"].toDouble(), z = set["z"].toDouble(), dist = set["distance"].toDouble(),
                          yaw = set["yaw"].toDouble(), pitch = set["pitch"].toDouble();
-            for (double v : {x, y, z, dist, yaw, pitch}) if (!std::isfinite(v) || std::abs(v) > 1e6) throw std::runtime_error("Invalid camera");
             const double fov = set["fov"].toDouble();
-            if (set.has("fov") && (!set["fov"].isNumber() || !std::isfinite(fov) || fov <= 0 || fov >= 3.141592653589793))
-                throw std::runtime_error("Invalid camera field of view");
             onScene([&] {
                 if (set.has("fov")) preview_->setFieldOfView(float(fov));
                 preview_->setOrthographic(set.getBool("ortho"));
@@ -5036,16 +4978,13 @@ Json StudioHost::viewportInput(const Json& input) {
     }
     if (kind == "projection" && realBool("ortho")) { onScene([&] { preview_->setOrthographic(input["ortho"].boolean()); }); return ok(); }
     if (kind == "zoom" && input["amount"].isNumber()) {
-        const double wheel = input["amount"].toDouble();
-        if (!std::isfinite(wheel) || std::abs(wheel) > 1000) throw std::runtime_error("Invalid zoom delta");
-        zoom(wheel);
+        checked();
+        zoom(at("amount"));
         return ok();
     }
     if (kind == "pick" || kind == "placeAsset") {
-        const double x = input["x"].toDouble(), y = input["y"].toDouble(), w = input["width"].toDouble(), h = input["height"].toDouble();
-        if (!input["x"].isNumber() || !input["y"].isNumber() || !input["width"].isNumber() || !input["height"].isNumber() ||
-            !finite({x, y, w, h}) || w < 2 || h < 2 || w > 20000 || h > 20000 || x < 0 || y < 0 || x > w || y > h)
-            throw std::runtime_error("Invalid pick coordinates");
+        checked();
+        const double x = at("x"), y = at("y"), w = at("width"), h = at("height");
         if (kind=="placeAsset") {
             // A resolved in-window Assets drag uses the same scene placement
             // and document validation as a native file drop on the GPU view.

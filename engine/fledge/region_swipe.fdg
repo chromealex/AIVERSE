@@ -1,0 +1,433 @@
+// Orders by a line from region to region of a map: which cells belong together, whether the way is open, which units go, and the arrows that show it.
+// engine/view/game/RegionSwipe.h has the gesture and the game around it.
+use math
+use real
+
+extern fn hypotf(x: f32, y: f32) -> f32
+extern fn expf(x: f32) -> f32
+
+struct Land {
+	w, h: int
+	cells: [int] // the region of each cell, -1: none
+}
+
+fn _next(land: Land, cell, side: int) -> int {
+	let x = cell%land.w
+	let z = cell/land.w
+	if side==0 { return x>0 ? cell-1 : -1 }
+	if side==1 { return x+1<land.w ? cell+1 : -1 }
+	if side==2 { return z>0 ? cell-land.w : -1 }
+	return z+1<land.h ? cell+land.w : -1
+}
+
+// Cells of one owner that touch are one region, named by its first cell; what nobody owns stays as it is, with names behind all cells.
+fn joined(land: Land, owners: [u8]) -> [int] {
+	let cells = land.cells
+	let count = len(cells)
+	let out = slice(cells, 0, count)
+	let seen = array(count, false)
+	for start in 0..count {
+		if seen[start]||cells[start]<0 { continue }
+		seen[start] = true
+		let owner = owners[start]
+		if owner==0 {
+			out[start] = count+cells[start]
+			continue
+		}
+		let queue = [start]
+		var i = 0
+		while i<len(queue) {
+			let c = queue[i]
+			out[c] = start
+			for side in 0..4 {
+				let n = _next(land, c, side)
+				if n>=0&&!seen[n]&&cells[n]>=0&&owners[n]==owner {
+					seen[n] = true
+					push(queue, n)
+				}
+			}
+			i++
+		}
+	}
+	return out
+}
+
+// Regions that a script joins: a region is named by its first cell, and `target` says with which cell the region of a cell goes, or -1. Three
+// lists, one after another: the region of each cell, the one that it was before, and the names of all regions in the order of their numbers.
+fn grouped(land: Land, owners: [u8], target: fn(int) -> int) -> [int] {
+	let cells = land.cells
+	let count = len(cells)
+	let first: {int: int} = {}
+	let numbers: [int] = []
+	for c in 0..count {
+		if cells[c]>=0&&!has(first, cells[c]) {
+			first[cells[c]] = c
+			push(numbers, cells[c])
+		}
+	}
+	sort(numbers)
+	let goes: {int: int} = {}
+	for number in numbers {
+		let to = target(first[number])
+		goes[number] = to>=0&&to<count&&cells[to]>=0 ? to : -1
+	}
+	let out = array(count*2, -1)
+	for c in 0..count {
+		if cells[c]<0 {
+			out[c] = cells[c]
+			out[count+c] = cells[c]
+			continue
+		}
+		let own = first[cells[c]]
+		let to = goes[cells[c]]
+		out[count+c] = own
+		out[c] = to<0||len(owners)==count&&owners[c]!=owners[to] ? own : to // old numbers of a script must not join two owners
+	}
+	for number in numbers { push(out, first[number]) }
+	return out
+}
+
+// Whether each of the regions `from` is joined to `target` by regions of the player, those in `own`.
+fn reaches(land: Land, own, from: [int], target: int) -> bool {
+	let sides: {int: [int]} = {}
+	for c in 0..len(land.cells) {
+		let a = land.cells[c]
+		if a<0 { continue }
+		for side in [1, 3] {
+			let n = _next(land, c, side)
+			if n<0 { continue }
+			let b = land.cells[n]
+			if b<0||a==b { continue }
+			_side(sides, a, b)
+			_side(sides, b, a)
+		}
+	}
+	let mine: {int: bool} = {}
+	for r in own { mine[r] = true }
+	let seen = {target: true}
+	let queue = [target]
+	var i = 0
+	while i<len(queue) {
+		if has(sides, queue[i]) {
+			for b in sides[queue[i]] {
+				if !has(seen, b)&&has(mine, b) {
+					seen[b] = true
+					push(queue, b)
+				}
+			}
+		}
+		i++
+	}
+	for r in from { if !has(seen, r) { return false } }
+	return len(from)>0
+}
+
+fn _side(sides: {int: [int]}, a, b: int) {
+	if !has(sides, a) { sides[a] = [b] } else {
+		let near = sides[a]
+		if near[len(near)-1]!=b { push(near, b) }
+	}
+}
+
+// ---- Which units go
+
+value struct SwipeUnit {
+	id: long // the number of its entity, for the order of equals
+	region, cell, order: int // `order`: the region that it goes to already
+	grouped: int // it goes with the whole group of regions
+}
+
+// A region that sends units.
+value struct SwipeSource {
+	region: int
+	start: int // the region where the line began there
+	reserve: int // units that are not on the map, -1: this region has no such ones
+	origin: int // the cell where they come out
+}
+
+value struct SwipeAim {
+	target: int
+	here: int // the region under the pointer, it does not send to itself
+	percent: int
+	grouped: int // a script joins regions
+}
+
+struct _Rank[T] { near: T, id: long, steps, unit, count: int }
+
+struct _Shore[T] { x, z: [T] }
+
+fn _nearest[T: real.Real](shore: _Shore[T], x, z: T) -> T {
+	var near = real.whole(x, 1000000)
+	for i in 0..len(shore.x) {
+		let dx = shore.x[i]-x
+		let dz = shore.z[i]-z
+		let far = dx*dx+dz*dz
+		if far<near { near = far }
+	}
+	return near
+}
+
+fn _before[T: real.Real](a, b: _Rank[T]) -> bool {
+	if a.steps!=b.steps { return a.steps<b.steps }
+	if a.near<b.near { return true }
+	if b.near<a.near { return false }
+	if a.unit<0||b.unit<0 { return b.unit>=0 }
+	return unchecked(u64(a.id))<unchecked(u64(b.id))
+}
+
+// The units that go: a share of each region, those nearest to the target first. `places` has x and z of each; `before` are the regions without what a
+// script joins. The last number is how many go, with those that are not on the map.
+fn chosen[T: real.Real](
+	land: Land, before: [int], owners: [u8], player: int, units: [SwipeUnit], places: [T], sources: [SwipeSource], aim: SwipeAim, one: T
+) -> [int] {
+	let count = len(land.cells)
+	let targets = aim.grouped!=0 ? before : land.cells
+	let steps = array(count, -1)
+	let queue: [int] = []
+	let shore = _Shore[T] { x: [], z: [] }
+	for c in 0..count {
+		if targets[c]!=aim.target { continue }
+		for side in 0..4 {
+			let n = _next(land, c, side)
+			if n<0||targets[n]<0||targets[n]==aim.target { continue }
+			if aim.grouped==0 {
+				push(shore.x, real.ratio(one, long(c%land.w+n%land.w+1), 2))
+				push(shore.z, real.ratio(one, long(c/land.w+n/land.w+1), 2))
+			}
+			if n<len(owners)&&owners[n]==player&&steps[n]<0 {
+				steps[n] = 0
+				push(queue, n)
+			}
+		}
+	}
+	if aim.grouped!=0 { _outline(land, targets, aim.target, shore, one) }
+	var i = 0
+	while i<len(queue) {
+		for side in 0..4 {
+			let n = _next(land, queue[i], side)
+			if n>=0&&land.cells[n]>=0&&n<len(owners)&&owners[n]==player&&steps[n]<0 {
+				steps[n] = steps[queue[i]]+1
+				push(queue, n)
+			}
+		}
+		i++
+	}
+	let out: [int] = []
+	var all = 0
+	for s in sources {
+		if s.region==aim.here||s.reserve>=0&&(s.origin<0||s.origin>=count) { continue }
+		let ranked: [_Rank[T]] = []
+		var there = 0
+		for u in 0..len(units) {
+			let unit = units[u]
+			if unit.region!=s.region||unit.order==aim.target||unit.cell<0||unit.cell>=count||steps[unit.cell]<0 { continue }
+			if aim.grouped!=0&&unit.grouped==0&&before[unit.cell]!=s.start { continue }
+			push(ranked, _Rank[T] { near: _nearest(shore, places[u*2], places[u*2+1]), id: unit.id, steps: steps[unit.cell], unit: u, count: 1 })
+			there++
+		}
+		if s.reserve>0&&s.origin<len(owners)&&owners[s.origin]==player&&steps[s.origin]>=0 {
+			let x = real.ratio(one, long(2*(s.origin%land.w)+1), 2)
+			let z = real.ratio(one, long(2*(s.origin/land.w)+1), 2)
+			push(ranked, _Rank[T] { near: _nearest(shore, x, z), id: 0, steps: steps[s.origin], unit: -1, count: s.reserve })
+			there += s.reserve
+		}
+		sort_by(ranked, (a, b) => _before(a, b))
+		var take = there>1 ? min(there-1, max(1, there*aim.percent/100)) : there
+		all += take
+		for r in ranked {
+			if take==0 { break }
+			if r.unit>=0 { push(out, r.unit) }
+			take -= min(take, r.count)
+		}
+	}
+	push(out, all)
+	return out
+}
+
+// The whole border of a region, also along the coast and the edge of the map.
+fn _outline[T: real.Real](land: Land, targets: [int], target: int, to: _Shore[T], one: T) {
+	for c in 0..len(land.cells) {
+		if targets[c]!=target { continue }
+		for side in 0..4 {
+			let n = _next(land, c, side)
+			if n>=0&&targets[n]==target { continue }
+			let dx = side==0 ? -1 : side==1 ? 1 : 0
+			let dz = side==2 ? -1 : side==3 ? 1 : 0
+			push(to.x, real.ratio(one, long(2*(c%land.w)+1+dx), 2))
+			push(to.z, real.ratio(one, long(2*(c/land.w)+1+dz), 2))
+		}
+	}
+}
+
+// Where the flag of a region stands that its owner has only a part of: on the own cell nearest to the middle of these cells. -1: there is none.
+fn flag_cell(land: Land, owners: [u8], region, owner: int) -> int {
+	var x: f32 = 0.0
+	var z: f32 = 0.0
+	var count = 0
+	let end = min(len(land.cells), len(owners))
+	for c in 0..end {
+		if land.cells[c]==region&&owners[c]==owner {
+			x += f32(c%land.w)+f32(0.5)
+			z += f32(c/land.w)+f32(0.5)
+			count++
+		}
+	}
+	if count==0 { return -1 }
+	x /= f32(count)
+	z /= f32(count)
+	var best = -1
+	var near: f32 = 1e30
+	for c in 0..end {
+		if land.cells[c]!=region||owners[c]!=owner { continue }
+		let dx = f32(c%land.w)+f32(0.5)-x
+		let dz = f32(c/land.w)+f32(0.5)-z
+		let far = dx*dx+dz*dz
+		if far<near {
+			near = far
+			best = c
+		}
+	}
+	return best
+}
+
+// ---- Arrows
+
+value struct SwipeArrow { age, left: f64, from, to: vec3 } // seconds that it shows already and that it still will
+
+value struct SwipeStroke { ax, ay, bx, by, width, alpha, light: f32, shadow: int }
+
+const SAMPLES = 48
+const SHOWN = 1.4 // seconds, as in RegionSwipe.h
+
+struct _Path { x, y, way: [f32] } // `way`: from its start
+
+fn _new_path() -> _Path = _Path { x: array(SAMPLES+1, f32(0.0)), y: array(SAMPLES+1, f32(0.0)), way: array(SAMPLES+1, f32(0.0)) }
+
+value struct _Spot { x, y: f32 }
+
+fn _between(x, low, high: f32) -> f32 = x<low ? low : high<x ? high : x
+
+fn _on_screen(view: mat4, p: vec3, w, h: f32, path: _Path, i: int) -> bool {
+	let c = view*vec4(p.x, p.y, p.z, 1.0)
+	if c.w<=0.0001 { return false }
+	path.x[i] = (c.x/c.w*0.5+0.5)*w
+	path.y[i] = (1.0-(c.y/c.w*0.5+0.5))*h
+	return true
+}
+
+fn _at(p: _Path, wish: f32) -> _Spot {
+	let d = _between(wish, 0.0, p.way[SAMPLES])
+	var i = 1
+	while i<SAMPLES&&p.way[i]<d { i++ }
+	let part = (d-p.way[i-1])/max(0.001, p.way[i]-p.way[i-1])
+	return _Spot { x: p.x[i-1]+(p.x[i]-p.x[i-1])*part, y: p.y[i-1]+(p.y[i]-p.y[i-1])*part }
+}
+
+// `running`: arrows from this number on are only wishes. `sweep`: where the light runs, 0 to 1. `ground`: the height of the ground.
+fn strokes(arrows: [SwipeArrow], running: int, view: mat4, w, h, sweep: f32, ground: fn(f32, f32) -> f32) -> [SwipeStroke] {
+	let out: [SwipeStroke] = []
+	let low = _new_path()
+	let high = _new_path()
+	for index in 0..len(arrows) {
+		let a = arrows[index]
+		let dx = a.to.x-a.from.x
+		let dz = a.to.z-a.from.z
+		let far = hypotf(dx, dz)
+		if far<0.01 { continue }
+		let fade = f32(min(max(a.left/0.4, 0.0), 1.0))
+		let alpha = fade*fade*(3.0-2.0*fade)
+		let arch = _between(far*0.22, 0.4, 7.0)
+		var seen = true
+		for i in 0..SAMPLES+1 {
+			let t = f32(i)/f32(SAMPLES)
+			let bend = 4.0*t*(1.0-t)
+			let x = a.from.x+dx*t-dz*0.045*bend
+			let z = a.from.z+dz*t+dx*0.045*bend
+			let y: f32 = ground(x, z)
+			if !_on_screen(view, vec3(x, y+0.025, z), w, h, low, i) { seen = false }
+			if !_on_screen(view, vec3(x, y+0.3+arch*bend, z), w, h, high, i) { seen = false }
+		}
+		if !seen { continue }
+		_arrow(out, low, alpha*0.13, sweep, 1)
+		_arrow(out, high, alpha, sweep, 0)
+		let age = f32(min(max(a.age, 0.0), SHOWN))
+		if index<running&&age<0.6 { _ring(out, low, age/0.6, alpha) }
+	}
+	return out
+}
+
+fn _arrow(out: [SwipeStroke], p: _Path, alpha, sweep: f32, shadow: int) {
+	for i in 1..SAMPLES+1 { p.way[i] = p.way[i-1]+hypotf(p.x[i]-p.x[i-1], p.y[i]-p.y[i-1]) }
+	let length = p.way[SAMPLES]
+	if length<16.0 { return }
+	let head = min(25.0, length*0.3)
+	let shaft = length-head
+	let width = min(9.0, length*0.12)
+	var last = _Spot { x: p.x[0], y: p.y[0] }
+	for i in 1..SAMPLES+1 {
+		let way = min(p.way[i], shaft)
+		let next = _at(p, way)
+		let along = way/max(1.0, shaft)
+		let off = along-sweep
+		let light = f32(0.12)+0.22*along+0.25*expf(-off*off/0.012)
+		let thin = f32(0.55)+0.45*min(1.0, along*5.0)
+		push(out, SwipeStroke { ax: last.x, ay: last.y, bx: next.x, by: next.y, width: width*thin, alpha, light, shadow })
+		last = next
+		if p.way[i]>=shaft { break }
+	}
+	let end = _at(p, shaft)
+	let dx = p.x[SAMPLES]-end.x
+	let dy = p.y[SAMPLES]-end.y
+	let size = hypotf(dx, dy)
+	if size<0.001 { return }
+	let tx = dx/size
+	let ty = dy/size
+	for i in 0..17 {
+		let t = f32(i)/16.0
+		let r = head*0.42*(1.0-t)
+		let x = end.x+dx*t
+		let y = end.y+dy*t
+		push(out, SwipeStroke { ax: x-ty*r, ay: y+tx*r, bx: x+ty*r, by: y-tx*r, width: size/16.0+(shadow!=0 ? f32(0.0) : f32(1.0)), alpha, light: 0.34, shadow })
+	}
+}
+
+// Where the arrow has just come to.
+fn _ring(out: [SwipeStroke], p: _Path, part, alpha: f32) {
+	let radius = 7.0+18.0*part
+	let x = p.x[SAMPLES]
+	let y = p.y[SAMPLES]
+	for i in 0..24 {
+		let a: f32 = f32(i)*6.2831855/24.0
+		let b: f32 = f32(i+1)*6.2831855/24.0
+		push(out, SwipeStroke {
+			ax: x+f32(math.cos(a))*radius, ay: y+f32(math.sin(a))*radius, bx: x+f32(math.cos(b))*radius, by: y+f32(math.sin(b))*radius, width: 2.0
+			alpha: alpha*(1.0-part)*0.65, light: 0.55, shadow: 0
+		})
+	}
+}
+
+test "regions of a map" {
+	let land = Land { w: 4, h: 2, cells: [5, 5, 7, 7, 5, 5, 7, -1] }
+	let owners: [u8] = [1, 1, 1, 0, 1, 2, 2, 0]
+	let all = joined(land, owners)
+	assert all[0]==0&&all[2]==0&&all[4]==0&&all[5]==5&&all[6]==5&&all[3]==15&&all[7]==-1
+	let groups = grouped(land, owners, c => c==2 ? 0 : -1)
+	assert groups[2]==0&&groups[3]==2&&groups[8+2]==2&&groups[16]==0&&groups[17]==2&&len(groups)==18
+	assert reaches(land, [5], [5], 7)&&!reaches(land, [5], [9], 7)&&!reaches(land, [], [], 7)
+	assert flag_cell(land, owners, 5, 1)==0&&flag_cell(land, owners, 7, 3)==-1
+}
+
+test "a share goes, the nearest first" {
+	let land = Land { w: 4, h: 1, cells: [1, 1, 1, 2] }
+	let owners: [u8] = [1, 1, 1, 2]
+	let units: [SwipeUnit] = []
+	let places: [real.Fix] = []
+	for c in 0..3 {
+		push(units, SwipeUnit { id: long(c), region: 1, cell: c, order: -1, grouped: 1 })
+		push(places, real.Fix { raw: long(c)*65536+32768 })
+		push(places, real.Fix { raw: 32768 })
+	}
+	let from = [SwipeSource { region: 1, start: 1, reserve: -1, origin: -1 }]
+	let got = chosen(land, land.cells, owners, 1, units, places, from, SwipeAim { target: 2, here: 2, percent: 50, grouped: 0 }, real.Fix { raw: 0 })
+	assert len(got)==2&&got[0]==2&&got[1]==1
+}

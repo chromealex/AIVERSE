@@ -17,4 +17,7 @@
 | `StudioMapPropertiesTests` with the old and the new `StudioSession.cpp` | 5,228 answers, the same |
 | CTest, whole build, other compilers, macOS, web | not run |
 
-Next: checks of `StudioHost::viewportInput`, then `StudioScene.cpp`.
+- `studio_viewport` checks what a page sends for the scene window; `StudioHost::viewportInput` reads it after that. Old against new with the
+  same stand-in host: 400,000 requests, 0 differ.
+
+Next: `StudioScene.cpp`, the rest of `StudioSession.cpp`.
