@@ -1,0 +1,131 @@
+// The sum is that of the C++ that did this before (engine/nav/GraphSearch.h, GraphHierarchy.h, GraphRegionCache.h).
+use graph_ways
+
+struct Sum {
+	h: u64
+	draws: u64
+}
+
+fn add(s: Sum, v: long) {
+	s.h = unchecked((s.h^u64(v))*1099511628211)
+	s.h = s.h^s.h>>29
+}
+
+fn below(s: Sum, n: int) -> int {
+	var x = s.draws
+	x = unchecked(x^x<<13)
+	x = x^x>>7
+	x = unchecked(x^x<<17)
+	s.draws = x
+	return int(long((x>>11&0xffffffff)%u64(n)))
+}
+
+struct Plan {
+	wide, high: int
+	cost, jump: [int]
+}
+
+fn draw(s: Sum, p: Plan, i, dear: int) {
+	p.cost[i] = 0
+	if below(s, 4)!=0 { p.cost[i] = 1+below(s, dear) }
+	p.jump[i] = 0
+	if below(s, 40)==0 { p.jump[i] = below(s, len(p.cost)) }
+	if p.jump[i]==i { p.jump[i] = 0 }
+}
+
+fn steps(p: Plan, cell: int) -> [graph_ways.Step] {
+	let out: [graph_ways.Step] = []
+	let dx = [1, -1, 0, 0, 1, 1, -1, -1]
+	let dy = [0, 0, 1, -1, 1, -1, 1, -1]
+	for k in 0..8 {
+		let x = cell%p.wide+dx[k]
+		let y = cell/p.wide+dy[k]
+		if x<0||y<0||x>=p.wide||y>=p.high { continue }
+		let to = y*p.wide+x
+		if p.cost[to]>0 { push(out, graph_ways.Step { to: to, cost: p.cost[to]*(k>=4 ? 14 : 10) }) }
+	}
+	if p.jump[cell]>0&&p.cost[p.jump[cell]]>0 { push(out, graph_ways.Step { to: p.jump[cell], cost: 25 }) }
+	return out
+}
+
+fn route(s: Sum, r: graph_ways.Route?) {
+	if let way = r {
+		add(s, 1)
+		add(s, way.cost)
+		for c in way.cells { add(s, c) }
+	} else {
+		add(s, 0)
+	}
+}
+
+fn far_off(a, b, w: int) -> long {
+	let x = abs(a%w-b%w)
+	let y = abs(a/w-b/w)
+	return 10*(x+y)-6*min(x, y)
+}
+
+fn ways(s: Sum, p: Plan, g: graph_ways.Graph) {
+	let w = p.wide
+	for q in 0..60 {
+		let a = below(s, g.size)
+		let b = below(s, g.size)
+		route(s, graph_ways.cheapest(g, a, b, q%5!=0 ? 100000 : 200, c => 0))
+		route(s, graph_ways.cheapest(g, a, b, q%7!=0 ? 100000 : 150, c => far_off(c, b, w)))
+		let f = graph_ways.far(g, a, b, q%9!=0 ? 100000 : 120, c => long(c%w/8*1000+c/w/8), q%11!=0 ? 65536 : 7)
+		route(s, f.route)
+		add(s, f.groups)
+		add(s, f.doors)
+		add(s, f.by_groups ? 1 : 0)
+	}
+}
+
+fn kept(s: Sum, p: Plan, g: graph_ways.Graph, k: graph_ways.Kept, dear: int) {
+	let w = p.wide
+	let goals = map(range(0, 6), i => below(s, g.size))
+	for round in 0..4 {
+		for q in 0..30 {
+			let a = below(s, g.size)
+			let b = goals[below(s, 6)]
+			let most = q%6!=0 ? 100000 : 25
+			route(s, graph_ways.kept_way(k, a, b, most))
+			route(s, graph_ways.kept_far(k, a, b, most))
+			route(s, graph_ways.kept_field(k, a, b, most))
+		}
+		let changed: [int] = []
+		for q in 0..20 {
+			let i = below(s, g.size)
+			draw(s, p, i, dear)
+			for y in max(i/w-1, 0)..min(i/w+2, p.high) { for x in max(i%w-1, 0)..min(i%w+2, w) { push(changed, y*w+x) } }
+			for j in 0..g.size { if p.jump[j]==i { push(changed, j) } }
+		}
+		assert graph_ways.refresh(k, g, changed)
+		add(s, k.changed)
+		add(s, k.regrouped)
+		add(s, k.made)
+		add(s, k.found)
+		add(s, len(k.cells))
+	}
+	assert !graph_ways.refresh(k, g, [g.size])
+}
+
+test "the same ways, fields and kept graphs as in C++" {
+	let s = Sum { h: 1469598103934665603, draws: 0 }
+	for seed in 1..9 {
+		s.draws = unchecked(u64(seed)*0x9e3779b97f4a7c15+1)
+		let n = (30+seed*7)*30
+		let dear = seed%2==1 ? 1 : 4
+		let p = Plan { wide: 30+seed*7, high: 30, cost: array(n, 0), jump: array(n, 0) }
+		for i in 0..n { draw(s, p, i, dear) }
+		let g = graph_ways.Graph { size: n, is_open: c => p.cost[c]>0, steps: c => steps(p, c) }
+		ways(s, p, g)
+		let first = below(s, n)
+		let f = graph_ways.field(g, [first, below(s, n)], seed%3!=0 ? 65536 : 500)
+		for i in 0..n {
+			add(s, long(f.cost[i]))
+			add(s, f.next[i])
+		}
+		let w = p.wide
+		if let k = graph_ways.keep(g, c => long(c%w/6*1000+c/w/6), 4) { kept(s, p, g, k, dear) }
+	}
+	assert s.h==0xfaff604486123ce5
+}

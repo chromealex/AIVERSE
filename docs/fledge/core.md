@@ -17,17 +17,25 @@ Code: navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18
 | Ways between circles; following a way on a mesh, steering | packages `navigation/circles`, `mesh`, `crowd` of Fledge; on the GPU `engine/compute/shaders/circles.fdg` and `corridor.fdg`, tested in Fledge (`tests/fledge/kernels`) | `CircleNavigation.h`, `PathCorridor.h`, `Steering.h` and their GPU versions |
 | The services of a game: shops and money, quests, passes, daily rewards, friends, clans, chats, boards, items, tournaments, chests, research, wars, ratings, matchmaking and the rest of docs/meta-service.md; the check of their definitions; experiments with difficulty | `engine/fledge/meta_*.fdg`; `engine/meta/Service.{h,cpp}` holds the state for hosts in C++ | 40 files of `engine/meta`. Client.h, Backend.cpp and MsgPack.cpp are still C++ |
 | Texture atlases at runtime: the list of textures, `.rtex` pages, texels of a mesh, pictures taken out of a page | `engine/fledge/atlas_pages.fdg`; the packer is package `atlas` | the same in `engine/atlas/AtlasFormat.cpp` |
+| PULSE, the flight recorder: frames before and after a slow one, their names, parts and loading, whose work it was, history, lines of JSON. No C functions; it waits for its callers, see below | `engine/fledge/flight.fdg` | will replace `engine/pulse/{Recorder,Observations,SourceScopes,Identity,PlatformTiming}.h` and the name check of `LuaScopes.h` |
+| A change of a running game that stands still: it is offered, looked at, kept or taken back; proposals of a person on the device; who may change things. No C functions; it waits for its callers, see below | `engine/fledge/live_session.fdg` | will replace `engine/livepatch/{LivePatchSession,LocalProposal,StudioObjectAuthority,PausedFrame}.h` |
+| What changes and both ways of it: materials, looks of types and things, shaders, textures with their work on a thread; models, sounds, texts of the interface; effects, effects of things, what the picture goes through; ground, new types, settings. The same | `engine/fledge/live_looks.fdg`, `live_files.fdg`, `live_effects.fdg`, `live_ground.fdg` | will replace the files of `engine/livepatch` that are named below |
 | Player mods: manifests, versions, trust, load order, conflicts, merge patches | `engine/fledge/mods.fdg`; `engine/mods/Mods.{h,cpp}` holds the result for the client | `engine/mods/Ed25519.{h,cpp}` and the rules of `Mods.cpp` |
 | MessagePack | `engine/fledge/msgpack.fdg` | `engine/meta/MsgPack.cpp` |
 | Ways in three dimensions: cheapest, with free turns, over regions, fields of costs, lines, straightening | package `navigation` of Fledge, `engine/fledge/space_ways.fdg`, `SpaceWays.h` | `SparseVolumeHierarchy.h`, `SparseVolumeFlowField.h`, `SparseVolumeAnyAngle.h` and the search of `VolumeNavigation.h` in `engine/nav` |
+| Ways through any graph: the cheapest, costs from everywhere to goals, long ways over groups, a graph that stays and is read again where the world has changed. **Moved, waits for its callers** (caves, a match) | `engine/fledge/graph_ways.fdg`, in a match `engine/fledge/game/graph_search.fdg` | `GraphSearch.h`, `GraphHierarchy.h`, `GraphRegionCache.h` in `engine/nav`, which go with the last C++ that includes them |
+| Ways through air and water: a box of cells from boxes, lines, the cheapest way with few turns, with joins. **Moved, waits for its callers** (`nemilib/bots/VolumeNav.h`) | `engine/fledge/air_ways.fdg` | `engine/nav/VolumeNavigation.h` |
+| The navigation of a match: grid of the map, links, ways over regions, questions for ways. **Moved, waits for the switch of the game layer** | `engine/fledge/game/map_grid.fdg`, `grid_links.fdg`, `composite_planner.fdg`, `path_request_queue.fdg`; what they leave out (cancel, hurry) is in `navigation/queue` | `MapGrid.h`, `GridLinks.h`, `CompositePlanner.h`, `PathRequestQueue.h` in `engine/nav` |
 | Ways over a sphere: cheapest, with a coarse search first, fields of costs, straight walks, straightening, round routes, coarser spheres | package `navigation` of Fledge, `engine/fledge/sphere_tables.fdg` for the kernels (`tests/fledge/kernels/cells.fdg`, `sphere_walks.fdg`) | `SphereNavigation.h`, `SphereNavigationLod.h`, `SphereRoute.h`, `GpuSphereNavigation.h` in `engine/nav` |
 | Ways over the cells of the map grid, flat or on bodies in space: possible steps, room, straight lines, cheapest ways in parts, long ways over tiles, fields of costs, tables for the GPU | `engine/fledge/map_steps.fdg`, `map_ways.fdg`, `map_flow.fdg`, `map_tables.fdg`, `MapWays.h` | `CellGridSearch.h`, `CellHpa.h`, `CellClusterHpa.h`, `CellFlowField.h`, `CellRouteGraph.h`, `GridStepMasks.h`, `GpuCellSearch.h` in `engine/nav`, `engine/game/MapHpaSphere.cpp` |
 | Hashes (BLAKE2b, SHA-512), hidden bytes (XChaCha20-Poly1305), signatures (Ed25519) | `engine/fledge/blake.fdg`, `sealing.fdg`, `signing.fdg`, `Secrets.h` | `third_party/monocypher`, SHA-512 and base64 of `engine/mods/Ed25519.cpp` |
 | Trees of boxes and points for kernels, the nearest points, when boxes that move touch | package `spatial` of Fledge (`kd`, `rtree`, `contacts`, `rays`, `motion`, `changes`, `neighbors`, `bvh`), `engine/fledge/space_rows.fdg`; on the GPU `near_points.fdg`, `loose_tree.fdg`, `swept_boxes.fdg` | `KdTree.h`, `RTree.h`, `SpatialTree.h`, `SweptBroadphase.h`, `GpuRTree.h`, `GpuLooseOctree.h`, `GpuKdTreeKnn.h`, `GpuBoxTree.h`, `GpuSweptContacts.h`, `RayPacket.h`, `MotionBvh.h`, `PairEvents.h`, `InterestManagement.h`, `IncrementalVisibility.h`, `NeighborList.h`, `ParallelQueryBatch.h`, `engine/fledge/SpaceIndex.h` |
+| Search for boxes of whole numbers: a list, a grid, levels of grids or a tree, chosen by the number and the size of the boxes; trees whose worst parts are built again | `engine/fledge/box_search.fdg` over the package `spatial` (`bvh`, `cells`, `curve`) | `Bvh.h`, `Spatial.h`, `AdaptiveSpatial.h`, `HierarchicalSpatial.h`, `SortedCellGrid.h`, `SpaceFillingCurve.h`, `BudgetedPointBvh.h` in `engine/spatial`; `BoxIndex.h` serves the C++ of water, land, EVOLVE and anatomy until they move |
+| Cells: which ones a box or a segment touches, for whole numbers and floats; what is in which cell; boxes, balls and rays against planes, sides of a view and boxes, points in polygons | `engine/fledge/grid_walks.fdg`, `cell_stores.fdg`, `plane_tests.fdg`, `screen_box.fdg`; rays through cells: `voxel_ways.fdg`; what eyes see from room to room: `geometry/rooms` | `GridSegment.h`, `ExactIntegerMetric.h`, `FixedGridRay.h`, `FloatCellRange.h`, `CenterCellClusters.h`, `SparseCellBuckets.h`, `SortedCellEntries.h`, `MedianSplitHierarchy.h`, `HomogeneousClip.h`, `HzbOcclusion.h`, `PortalVisibility.h` in `engine/spatial` |
 | Triangulations, the smallest ball around points, convex hulls, a mesh as cubes and as convex parts, boxes turned to fit | package `geometry` of Fledge (`delaunay`, `exact`, `ball`, `hull`, `parts`, `fit`, `rooms`); on the GPU `delaunay_fan.fdg`, `convex_hull.fdg`, `mesh_voxels.fdg` | `Delaunay2.h`, `GpuDelaunay2.h`, `ConvexHull3.h`, `GpuConvexHull.h`, `ConvexDecomposition.h`, `GpuMeshVoxelizer.h`, `BoundingSphere.h`, `Tetrahedralization.h`, `PotentiallyVisibleSet.h` in `engine/spatial`, `engine/fledge/Delaunay.h` |
 | Trees of boxes that the GPU builds itself; trees packed into few bytes | `engine/fledge/ploc_rows.fdg`, `packed_rows.fdg`; on the GPU `ploc_tree.fdg`, `packed_bvh.fdg`, tested in Fledge (`tests/fledge/kernels`) | `GpuPlocTypes.h`, `GpuPlocBuild.h`, `CompressedWideBvh.h` in `engine/spatial` |
 | Points on a sphere; the distance to many bodies; trees that get better after their boxes have moved | packages `spatial/kd`, `spatial/bvh`, `engine/fledge/space_rows.fdg`, `float_tree.fdg`; on the GPU `sphere_index.fdg`, `sdf_bvh.fdg`, `box_rotations.fdg`, tested in Fledge | `SphereIndex.h`, `SdfPrimitiveBvh.h`, `BvhRotations.h` and their GPU parts in `engine/spatial` |
-| The shadow of the sun in parts and who throws a shadow into them; what large things hide; what eyes see from room to room | `engine/fledge/sun_parts.fdg`, `occlusion.fdg`, `geometry/rooms` with `room_rows.fdg`; on the GPU `shadow_casters.fdg`, `occluders.fdg`, `depth_pyramid.fdg`, `portals.fdg`, tested in Fledge | `CascadedShadowCulling.h`, `ShadowCasterCulling.h`, `CpuOcclusionRaster.h`, the pyramid of `HzbOcclusion.h` and their GPU parts in `engine/spatial`; `PortalVisibility.h` stays until `engine/buildings` has moved |
+| The shadow of the sun in parts and who throws a shadow into them; what large things hide; what eyes see from room to room | `engine/fledge/sun_parts.fdg`, `occlusion.fdg`, `geometry/rooms` with `room_rows.fdg`; on the GPU `shadow_casters.fdg`, `occluders.fdg`, `depth_pyramid.fdg`, `portals.fdg`, tested in Fledge | `CascadedShadowCulling.h`, `ShadowCasterCulling.h`, `CpuOcclusionRaster.h`, the pyramid of `HzbOcclusion.h` and their GPU parts in `engine/spatial` |
 | Trees of voxels, values in bricks, and ways through such spaces on the GPU | packages `spatial/voxels`, `spatial/bricks`, `navigation`; `engine/fledge/brick_rows.fdg`, tested in Fledge | `SparseVoxelOctree.h`, `SparseBrickVolume.h`, `SparseNavVolume.h` and their GPU parts |
 | Which boxes a view sees, and what it keeps of that until the next frame | `engine/fledge/kept_seen.fdg`; on the GPU `kept_query.fdg`, tested in Fledge | `TemporalVisibilityTypes.h`, `GpuTemporalVisibility.h` in `engine/spatial` |
 | Which lights reach which part of the view | `engine/fledge/light_cells.fdg`; on the GPU `light_clusters.fdg` | `ClusteredLightGrid.h`, `GpuClusteredLights.h` in `engine/spatial` |
@@ -146,6 +154,105 @@ and receipt as with the C++. One difference: the kernels of a mask are made once
 processor keeps; `StrataPortableRender.cpp` has the buffers, the models and the receipts. `strata_debug.fdg` draws clusters as boxes, edges and
 triangles. `tests/fledge/strata_draw.cpp` has the result of the old C++; 12,000 more models with 116,000 prepared draws gave the same bits.
 
+## Ready, waits for its callers
+
+The code is in Fledge and gives what the C++ gives (the digests in the tests of the modules are those of the C++); the C++ stays until nobody includes it.
+`python3 tools/fledge/module_tests.py` runs these tests.
+
+- `engine/core/Fixed.h`: `real.fdg`, `game/num.fdg`, `game/vec.fdg`
+- `engine/core/Fixed.cpp`: `real.fdg`
+- `engine/core/FixedMath.h`: `real.fdg`
+- `engine/core/FixedMath.cpp`: `real.fdg`
+- `engine/core/FixedInterpolation.h`: `eases.fdg`
+- `engine/core/CurveKernels.h`: `eases.fdg`
+- `engine/core/FixedQuaternion.h`: `quaternions.fdg`
+- `engine/core/SweptShapes.h`: `game/swept_shapes.fdg`
+- `engine/core/SnapshotDelta.h`: `snapshot_delta.fdg`
+- `engine/core/SceneRows.h`: `scene_rows.fdg`
+- `engine/core/progression/Progression.h`: `drawing_lots.fdg`
+- `engine/core/progression/Loot.h`: `drawing_lots.fdg`
+- `engine/core/HashPrimitives.h`: `hashes.fdg`
+- `engine/core/HotReload.h`: `staged_value.fdg`
+- `engine/core/UserData.h`: `user_folder.fdg`
+- `engine/core/ApiVersion.h`: `api_version.fdg`
+- `engine/core/Random.h`: `game/chance.fdg`
+- `engine/core/NumericMode.h`: `game/num.fdg` (`feature("float")`)
+- `engine/core/GraphSupportCache.h`: `support_graph.fdg`
+- `engine/core/GraphPowerAllocation.h`: `support_graph.fdg`
+- `engine/core/Graphs.h`: package `graphs`
+- `engine/core/ExactNumber.h`: `$"{v}"` has the same digits; it ends whole numbers with `.0` and writes large ones without an exponent
+- `engine/core/Indirect.h`: nothing, it only keeps headers small
+- `engine/core/SearchFrontier.h`: `best_first.fdg`
+- `engine/core/NativeBytes.h`: `stored_bytes.fdg`
+- `engine/core/WorkerPool.h`: `parallel for` of the language, one part of the work for each index; it has threads of its own that wait between calls
+- `engine/bake/BakeRows.h`: nothing, it is only for calls
+- `engine/bake/BakeScene.h`: `bake.fdg`, `bake_files.fdg`
+- `engine/bake/BakeScene.cpp`: `bake.fdg`, `bake_scene.fdg`, `bake_store.fdg`
+- `engine/bake/BakerInternal.h`: `bake.fdg`, `light_bake.fdg`
+- `engine/bake/Baker.cpp`: `bake.fdg`
+- `engine/bake/GpuBaker.h`: `bake_gpu.fdg`
+- `engine/bake/GpuMeshDistanceGrid.h`: `mesh_field_gpu.fdg`
+- `engine/bake/Half.h`: `radiance.fdg`
+- `engine/bake/LightmapData.h`: `bake_files.fdg`, `bake_store.fdg`, `light_bake.fdg`
+- `engine/bake/LightmapData.cpp`: `bake_store.fdg`, `light_bake.fdg`
+- `engine/bake/LightmapWrite.cpp`: `bake_store.fdg`; PNG files come from std `image`, so their bytes differ, not their pixels
+- `engine/bake/LightmapUnwrap.h`: `light_places.fdg`
+- `engine/bake/LightmapUnwrap.cpp`: `light_places.fdg`
+- `engine/bake/SceneBuilder.h`: `bake_scene.fdg`
+- `engine/bake/CapturedBake.h`: `bake_scene.fdg`
+- `engine/bake/CapturedBake.cpp`: `bake_scene.fdg`
+- `engine/bake/StaticSurface.h`: `bake_scene.fdg`
+- `engine/render/LightmapUv.h`: `light_places.fdg`
+- `engine/render/LightmapUv.cpp`: `light_places.fdg`
+- `engine/nav/NavMesh.h`: `game/nav_mesh.fdg` (sums of `game/nav_trials.fdg`)
+- `engine/nav/OffMeshLinks.h`: `game/off_mesh_links.fdg` (as before; saving a `LinkTraversal` goes with the archive of `engine/mechanics`)
+- `engine/nav/GpuOrca.h`: `game/orca_gpu_batch.fdg`
+- `engine/nav/OrcaGpuBatch.h`: `game/orca_gpu_batch.fdg` (`run`, `submit`; the host asks `arrive` once a frame instead of a callback)
+- `engine/compute/ComputeTwinCatalog.h`: `compute_twins.fdg` (`tools/compute/check_twin_catalog.py` compares the rows)
+- `engine/compute/ComputeProfile.h`: `compute_profile.fdg`
+- `engine/compute/ComputePolicy.h`: `compute_choice.fdg`, `compute_policy.fdg`
+- `engine/compute/ComputeRuntime.h`: `compute_choice.fdg`
+- `engine/spatial/BoxIndex.h`: `box_search.fdg`
+- `engine/spatial/IntegerCellRange.h`: `grid_walks.fdg`
+- `engine/spatial/OrderedCellMap.h`: `grid_walks.fdg`
+- `engine/spatial/BudgetedPointBuckets.h`: `cell_stores.fdg`
+- `engine/spatial/SpatialPredicates.h`: `plane_tests.fdg`
+- `engine/spatial/BoundedRanking.h`: `game/bounded_ranking.fdg`
+- `engine/spatial/DenseBuckets.h`: `game/dense_buckets.fdg`
+- `engine/spatial/DenseCellLists.h`: `game/dense_cell_lists.fdg`
+- `engine/spatial/Surface.h`: `game/surface.fdg`
+- `engine/spatial/GpuComputeKernel.h`: `box_gpu.fdg`
+- `engine/spatial/FloatVector.h`: `vec3` and `vec4` of the language
+- `engine/spatial/AffineWorldBounds.h`: `box_tests.fdg`
+- `engine/spatial/LegacyClipEnvelope.h`: `box_tests.fdg`
+- `engine/spatial/SpatialSimd.h`: `box_tests.fdg`
+- `engine/spatial/GpuQueryTypes.h`: `box_tests.fdg`
+- `engine/spatial/GpuQuery.h`: `box_gpu.fdg`
+- `engine/spatial/GpuGridQuery.h`: `box_gpu.fdg`
+- `engine/spatial/GpuGridTypes.h`: `box_trees.fdg`
+- `engine/spatial/GpuWideBvhTypes.h`: `box_trees.fdg`
+- `engine/spatial/GpuQuantizedBvhTypes.h`: `box_trees.fdg`
+- `engine/spatial/GpuMortonBvhTypes.h`: `box_trees.fdg`
+- `engine/spatial/GpuMortonMaintenanceTypes.h`: `box_trees.fdg`
+- `engine/spatial/GpuCandidateMaskTypes.h`: `box_trees.fdg`
+- `engine/spatial/GpuWideBvhQuery.h`: `box_gpu.fdg`
+- `engine/spatial/GpuCandidateMask.h`: `box_gpu.fdg`
+- `engine/spatial/GpuMortonBvhBuild.h`: `box_gpu.fdg`
+- `engine/spatial/GpuMortonMaintenance.h`: `box_gpu.fdg`
+- `engine/spatial/GpuRayQuery.h`: `box_gpu.fdg`
+- `engine/spatial/GpuCubeSphere.h`: `box_gpu.fdg`
+- `engine/spatial/GpuGeodesicSphere.h`: `box_gpu.fdg`, `geodesic.fdg`
+- `engine/spatial/GpuNeighborGrid.h`: `near_points.fdg`
+- `engine/spatial/GpuRadixSort.h`: `gpu_sort.fdg`
+- `engine/spatial/JumpFlood.h`: `jump_flood.fdg`
+- `engine/spatial/GpuJumpFlood.h`: `jump_flood.fdg`
+- `engine/spatial/SpatialPerformanceRouter.h`: `route_costs.fdg`
+- `engine/spatial/MortonMeasuredRoute.h`: `route_costs.fdg`
+- `engine/spatial/MortonBatchWorkload.h`: `route_costs.fdg`
+- `engine/spatial/MortonBatchTrialBudget.h`: `morton_routes.fdg`
+- `engine/spatial/MortonSnapshotDelta.h`: `morton_routes.fdg`
+- `engine/spatial/MortonSnapshotPolicy.h`: `morton_routes.fdg`
+
 ## Slower than the C++ was
 
 To speed up when all has moved. Times are C++ / Fledge.
@@ -158,5 +265,35 @@ To speed up when all has moved. Times are C++ / Fledge.
 - Painting 64 cells of a map with 40,000 painted cells 26 / 67 us: the sorted lists of cells and words are written again at each edit, the C++ had a tree.
 - Boxes, 65,536 at once: which are seen 0.16 / 1.8 ms (the C++ had AVX2 by hand), asked one by one 0.8 / 3.8 ms, a tree in the order of the curve 1.1 / 11.4 ms, 94 boxes of it
   mended 0.02 / 0.17 ms, small nodes made 1.9 / 4.4 ms and asked 0.75 / 1.6 ms.
+- Boxes of whole numbers asked from C++ (`BoxIndex`), 20 / 256 / 4000 boxes: a point 26 / 74 / 304 ns before, 256 / 309 / 678 ns now; 20 boxes built 4.4 / 43 us; a box moved
+  111 / 237 / 105 ns before, 286 / 712 / 3435 ns now. Most of it is the way across, which goes with the callers. A segment 405 / 2086 / 15476 before, 493 / 1476 / 8905 ns now.
 - Editing together: a document crosses as text and is read again after each change of it.
+- Navigation mesh in a match: each question for a path writes the lists of rectangles and ways of the whole mesh anew (`_search` of `game/nav_mesh.fdg`); not measured.
 - STRATA: one choice of clusters with all calls of a test device 13 / 16 us (gcc -O1 on both sides, with the cost of the test itself).
+
+## Ready, waits for its callers
+
+- `engine/pulse/Recorder.h`: `flight.fdg`
+- `engine/pulse/Observations.h`: `flight.fdg`
+- `engine/pulse/SourceScopes.h`: `flight.fdg`
+- `engine/pulse/Identity.h`: `flight.fdg`
+- `engine/pulse/PlatformTiming.h`: `flight.fdg`
+- `engine/livepatch/LivePatchSession.h`: `live_session.fdg`
+- `engine/livepatch/LocalProposal.h`: `live_session.fdg`
+- `engine/livepatch/StudioObjectAuthority.h`: `live_session.fdg`
+- `engine/livepatch/PausedFrame.h`: `live_session.fdg`
+- `engine/livepatch/MaterialPatch.h`: `live_looks.fdg`
+- `engine/livepatch/LookPatch.h`: `live_looks.fdg`
+- `engine/livepatch/ShaderGraphPatch.h`: `live_looks.fdg`
+- `engine/livepatch/TextureGraphPatch.h`: `live_looks.fdg`
+- `engine/livepatch/ImportedTexturePatch.h`: `live_looks.fdg`
+- `engine/livepatch/TextureAuto.h`: `live_looks.fdg`
+- `engine/livepatch/AssetPatch.h`: `live_files.fdg`
+- `engine/livepatch/SoundGenPatch.h`: `live_files.fdg`
+- `engine/livepatch/UiPatch.h`: `live_files.fdg`
+- `engine/livepatch/EffectPatch.h`: `live_effects.fdg`
+- `engine/livepatch/EntityEffectsPatch.h`: `live_effects.fdg`
+- `engine/livepatch/PrismaPatch.h`: `live_effects.fdg`
+- `engine/livepatch/TerrainPatch.h`: `live_ground.fdg`
+- `engine/livepatch/TypesPatch.h`: `live_ground.fdg`
+- `engine/livepatch/LivePatchSettingsAdapter.h`: `live_ground.fdg`

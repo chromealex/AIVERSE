@@ -165,6 +165,12 @@ part it is; that thread repairs it before its next part. The core thread repairs
 Changes to a file of another area, to `Call.h`, `real.fdg`, the lock of the packages or the version of the compiler: tell the other
 sessions first, as every one of them has to make the generated files again.
 
+### Libraries of others
+
+Decision of the owner (2026-12-29): libraries of others in C and C++ may stay in 6.0.0 behind a thin side, RmlUi too (menus and
+interface of games). Box3D is the exception: it is written anew in Fledge, in a work of its own. What Fledge has as a package or in std
+still replaces its library, as the table above says.
+
 ## Files
 
 - `engine/fledge/nemi_fdg.fdg` is the root of the library. Every `@export` in it and in `exports` is a C function. Other modules sit

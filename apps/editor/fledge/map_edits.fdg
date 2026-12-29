@@ -1,0 +1,419 @@
+// Edits of the document of a map, with undo and redo: whole documents, for maps are small. Several edits can be one step, or none if they fail.
+//
+// GPU-TWIN: exempt — a few cells for a stroke of a brush of a person.
+use cells
+use game_data as data
+use map_doc
+
+const _MEMORY: long = 268435456 // for the steps of undo
+const _LABEL = 256
+
+struct MapStep {
+	map: map_doc.MapData
+	id: long // stays with the step through undo and redo
+	label: str
+}
+
+struct MapDoc {
+	map: map_doc.MapData
+	path: str // of its file, "" for a new one
+	dirty: bool
+	revision: long // one more with every change
+	undo, redo: [MapStep]
+	last: long // id of the last step
+	before: [map_doc.MapData] // what a compound edit began with, one or none
+	was_dirty, has_changed: bool // of the compound edit
+}
+
+fn opened(d: map_doc.MapData, path: str) -> MapDoc {
+	return MapDoc { map: d, path, dirty: false, revision: 1, undo: [], redo: [], last: 0, before: [], was_dirty: false, has_changed: false }
+}
+
+fn new_map(w, h: int) -> MapDoc {
+	let d = map_doc.empty(w, h)
+	data.put(d.extra, "terrainPresentation", data.text_of("entities"))
+	return opened(d, "")
+}
+
+// Another map in place of the old one, without its history.
+fn replace(m: MapDoc, d: map_doc.MapData, path: str) {
+	m.map = d
+	m.path = path
+	m.dirty = false
+	m.revision += 1
+	m.undo = []
+	m.redo = []
+}
+
+fn touched(m: MapDoc) {
+	m.dirty = true
+	m.revision += 1
+}
+
+// ---- steps
+
+fn _push_undo(m: MapDoc, before: map_doc.MapData) {
+	m.last += 1
+	push(m.undo, MapStep { map: before, id: m.last, label: "" })
+	let d = m.map
+	let size = long(d.w)*d.h*8+long(len(d.corners))*2+long(len(d.detail))*2+len(d.splat)+1024
+	let keep = int(min(max(_MEMORY/size, 4), 200))
+	while len(m.undo)>keep { remove(m.undo, 0) }
+	m.redo = []
+}
+
+// Before every edit; a stroke of a brush is one.
+fn begin(m: MapDoc) {
+	if len(m.before)>0 { m.has_changed = true } else { _push_undo(m, map_doc.copied(m.map)) }
+	touched(m)
+}
+
+fn begin_compound(m: MapDoc) -> ! {
+	if len(m.before)>0 { fail("Nested map compound edit") }
+	push(m.before, map_doc.copied(m.map))
+	m.was_dirty = m.dirty
+	m.has_changed = false
+}
+
+fn commit(m: MapDoc) -> ! {
+	if len(m.before)==0 { fail("No map compound edit") }
+	if m.has_changed { _push_undo(m, m.before[0]) }
+	m.before = []
+	m.has_changed = false
+}
+
+fn cancel(m: MapDoc) {
+	if len(m.before)==0 { return }
+	if m.has_changed {
+		m.map = m.before[0]
+		m.dirty = m.was_dirty
+		m.revision += 1
+	}
+	m.before = []
+	m.has_changed = false
+}
+
+// The last step of `from` becomes the document, which goes to `to`.
+fn _step(m: MapDoc, from, to: [MapStep]) {
+	let s = pop(from)
+	push(to, MapStep { map: m.map, id: s.id, label: s.label })
+	m.map = s.map
+	touched(m)
+}
+
+fn undo(m: MapDoc) -> ! {
+	if len(m.before)>0 { fail("Undo during compound edit") }
+	if len(m.undo)>0 { _step(m, m.undo, m.redo) }
+}
+
+fn redo(m: MapDoc) -> ! {
+	if len(m.before)>0 { fail("Redo during compound edit") }
+	if len(m.redo)>0 { _step(m, m.redo, m.undo) }
+}
+
+// All steps from `depth` on as one.
+fn merge_since(m: MapDoc, depth: int) { while len(m.undo)>depth+1 { let _ = pop(m.undo) } }
+
+// Back to how it was at `depth`, without redo.
+fn abandon_since(m: MapDoc, depth: int) {
+	if depth>=len(m.undo) { return }
+	m.map = m.undo[depth].map
+	while len(m.undo)>depth { let _ = pop(m.undo) }
+	touched(m)
+}
+
+fn _with_id(m: MapDoc, id: long) -> [MapStep] {
+	let out = filter(m.undo, s => s.id==id)
+	for s in m.redo { if s.id==id { push(out, s) } }
+	return out
+}
+
+fn set_label(m: MapDoc, id: long, label: str) { for s in _with_id(m, id) { s.label = label[0..min(len(label), _LABEL)] } }
+
+fn label_of(m: MapDoc, id: long) -> str {
+	for s in _with_id(m, id) { return s.label }
+	return ""
+}
+
+// ---- things and roads
+
+fn unique_id(d: map_doc.MapData, base: str) -> str {
+	var i = 1
+	while map_doc.thing_at(d, $"{base}_{i}")>=0 { i++ }
+	return $"{base}_{i}"
+}
+
+fn add_thing(m: MapDoc, e: map_doc.MapThing) -> int {
+	begin(m)
+	push(m.map.things, e)
+	return len(m.map.things)-1
+}
+
+fn remove_thing(m: MapDoc, i: int) {
+	if i<0||i>=len(m.map.things) { return }
+	begin(m)
+	remove(m.map.things, i)
+	let roads: [int] = []
+	for r in 0..len(m.map.roads)/2 {
+		let a = m.map.roads[2*r]
+		let b = m.map.roads[2*r+1]
+		if a==i||b==i { continue }
+		push(roads, a>i ? a-1 : a)
+		push(roads, b>i ? b-1 : b)
+	}
+	m.map.roads = roads
+}
+
+fn _without_road(roads: [int], a, b: int) -> [int] {
+	let out: [int] = []
+	for r in 0..len(roads)/2 {
+		let x = roads[2*r]
+		let y = roads[2*r+1]
+		if x==a&&y==b||x==b&&y==a { continue }
+		push(out, x)
+		push(out, y)
+	}
+	return out
+}
+
+// Makes a road between two things or takes it away; whether there is one now.
+fn toggle_road(m: MapDoc, a, b: int) -> bool {
+	let n = len(m.map.things)
+	if a==b||a<0||b<0||a>=n||b>=n { return false }
+	begin(m)
+	let rest = _without_road(m.map.roads, a, b)
+	if len(rest)<len(m.map.roads) {
+		m.map.roads = rest
+		return false
+	}
+	push(m.map.roads, min(a, b))
+	push(m.map.roads, max(a, b))
+	name_road(m.map, a, b)
+	return true
+}
+
+// The ends of a road have names, by which its file knows them.
+fn name_road(d: map_doc.MapData, a, b: int) { for i in [a, b] { if d.things[i].id=="" { d.things[i].id = unique_id(d, d.things[i].kind) } } }
+
+fn remove_road(m: MapDoc, i: int) {
+	if i<0||2*i>=len(m.map.roads) { return }
+	begin(m)
+	remove(m.map.roads, 2*i)
+	remove(m.map.roads, 2*i)
+}
+
+// ---- size
+
+// `out` has the usual item everywhere.
+fn _resized[T](at, out: [T], d: map_doc.MapData, w, h: int) -> [T] {
+	cells.resized(at, d.w, d.h, out, w, h, false)
+	return out
+}
+
+fn resize(m: MapDoc, wide, high: int) {
+	let w = min(max(wide, 8), map_doc.MOST)
+	let h = min(max(high, 8), map_doc.MOST)
+	begin(m)
+	let d = m.map
+	let fresh = map_doc.empty(w, h)
+	d.cells = _resized(d.cells, fresh.cells, d, w, h)
+	d.levels = _resized(d.levels, fresh.levels, d, w, h)
+	d.heights = _resized(d.heights, fresh.heights, d, w, h)
+	d.field_kinds = _resized(d.field_kinds, fresh.field_kinds, d, w, h)
+	d.field_amounts = _resized(d.field_amounts, fresh.field_amounts, d, w, h)
+	d.regions = _resized(d.regions, fresh.regions, d, w, h)
+	if len(d.corners)>0 { // new rows and columns go on at the height of the old edge, without a cliff
+		let corners: [i16] = array((w+1)*(h+1), 0)
+		cells.resized(d.corners, d.w+1, d.h+1, corners, w+1, h+1, true)
+		d.corners = corners
+	}
+	d.detail = []
+	d.splat = []
+	d.detail_scale = 0
+	d.w = w
+	d.h = h
+}
+
+fn set_corners(m: MapDoc, on: bool) {
+	if on==(len(m.map.corners)>0) { return }
+	begin(m)
+	m.map.corners = on ? array((m.map.w+1)*(m.map.h+1), 0) : []
+	if !on { m.map.corners_file = "" }
+}
+
+// ---- brushes. `begin` comes first, once for a stroke
+
+// Cells that a brush covers: a disc or a rectangle, 1 for each of them.
+struct Spot { cells: [u8] }
+
+fn disc(d: map_doc.MapData, x, y, radius: int) -> Spot {
+	let out: [u8] = array(d.w*d.h, 0)
+	cells.disc(out, d.w, d.h, x, y, radius, 1)
+	return Spot { cells: out }
+}
+
+fn rect(d: map_doc.MapData, x0, y0, x1, y1: int) -> Spot {
+	let out: [u8] = array(d.w*d.h, 0)
+	cells.rect(out, d.w, d.h, x0, y0, x1, y1, 1)
+	return Spot { cells: out }
+}
+
+fn _put(layer: [u8], s: Spot, item: int) { for i in 0..len(layer) { if s.cells[i]!=0 { layer[i] = item } } }
+
+fn _put_signed(layer: [i8], s: Spot, item: int) { for i in 0..len(layer) { if s.cells[i]!=0 { layer[i] = item } } }
+
+fn paint(m: MapDoc, s: Spot, letter: int) {
+	_put(m.map.cells, s, letter)
+	touched(m)
+}
+
+fn set_level(m: MapDoc, s: Spot, level: int) {
+	_put_signed(m.map.levels, s, min(max(level, 0), 9))
+	touched(m)
+}
+
+fn paint_region(m: MapDoc, s: Spot, letter: int) {
+	_put(m.map.regions, s, letter)
+	touched(m)
+}
+
+// `amount` 0 takes the field away.
+fn paint_field(m: MapDoc, s: Spot, resource: str, amount: int) {
+	_put_signed(m.map.field_kinds, s, amount>0 ? map_doc.resource_at(m.map, resource) : -1)
+	_put(m.map.field_amounts, s, min(max(amount, 0), 9))
+	touched(m)
+}
+
+fn raise(m: MapDoc, x, y, radius, by: int) {
+	cells.raise(m.map.heights, m.map.w, m.map.h, x, y, radius, by)
+	touched(m)
+}
+
+fn longer_ramps(m: MapDoc) {
+	let out = m.map.cells[..]
+	cells.ramps(m.map.cells, m.map.w, m.map.h, m.map.levels, out)
+	m.map.cells = out
+	touched(m)
+}
+
+// ---- the left half on the right one
+
+fn mirror(m: MapDoc, turned: bool) {
+	begin(m)
+	let d = m.map
+	let half = d.w/2
+	cells.mirror(d.cells, d.w, d.h, half, turned)
+	cells.mirror(d.levels, d.w, d.h, half, turned)
+	cells.mirror(d.heights, d.w, d.h, half, turned)
+	cells.mirror(d.field_kinds, d.w, d.h, half, turned)
+	cells.mirror(d.field_amounts, d.w, d.h, half, turned)
+	if len(d.detail)>0&&d.detail_scale>0 {
+		let w = d.w*d.detail_scale+1
+		let h = d.h*d.detail_scale+1
+		cells.mirror(d.detail, w, h, (w+1)/2, turned)
+		if len(d.splat)==4*w*h { _mirror_weights(d.splat, w, h, (w+1)/2, turned) }
+	}
+	_mirror_things(d, turned)
+	if len(d.players)>=2&&d.players[0].has_start {
+		let first = d.players[0]
+		let other = d.players[1]
+		other.has_start = true
+		other.x = f32(d.w)-first.x
+		other.z = turned ? f32(d.h)-first.z : first.z
+	}
+}
+
+fn _mirror_weights(at: [u8], w, h, first: int, turned: bool) {
+	for y in 0..h {
+		let from = (turned ? h-1-y : y)*w+w-1
+		for x in first..w { for k in 0..4 { at[4*(y*w+x)+k] = at[4*(from-x)+k] } }
+	}
+}
+
+// The things of the left half and their twins of the other player; roads between them alike.
+fn _mirror_things(d: map_doc.MapData, turned: bool) {
+	let left: [map_doc.MapThing] = []
+	let place: [int] = array(len(d.things), -1)
+	for i in 0..len(d.things) {
+		if d.things[i].x>=f32(d.w)*0.5 { continue }
+		place[i] = len(left)
+		push(left, d.things[i])
+	}
+	let n = len(left)
+	for i in 0..n {
+		let twin = map_doc.copy_thing(left[i])
+		twin.x = f32(d.w)-twin.x
+		if turned { twin.z = f32(d.h)-twin.z }
+		if twin.owner==1||twin.owner==2 { twin.owner = 3-twin.owner }
+		if twin.id!="" { twin.id += "_m" }
+		push(left, twin)
+	}
+	let roads: [int] = []
+	for r in 0..len(d.roads)/2 {
+		if place[d.roads[2*r]]<0||place[d.roads[2*r+1]]<0 { continue }
+		push(roads, place[d.roads[2*r]])
+		push(roads, place[d.roads[2*r+1]])
+	}
+	for i in 0..len(roads) { push(roads, roads[i]+n) }
+	d.things = left
+	d.roads = roads
+}
+
+// ---- for people and agents
+
+fn _is_hostile(owner: int) -> bool = owner==-1||owner==255
+
+fn _letter(owner: int) -> int = _is_hostile(owner)||owner<0 ? 'x' : owner>0&&owner<=26 ? 'A'+owner-1 : 'n'
+
+// The map as letters, at most `wide` to a row.
+fn letters(d: map_doc.MapData, wide: int) -> str {
+	let step = max(1, (d.w+wide-1)/wide)
+	let places: [int] = []
+	let names: [u8] = []
+	for e in d.things {
+		push(places, int(e.x)/step)
+		push(places, int(e.z)/step)
+		push(names, _letter(e.owner))
+	}
+	let legend = "legend: . ground ~ water # blocked , no-build = shallow / ramp R rock 1-9 cliff level $ resource field; "+
+		"A/B/C.. objects of player 1/2/3.., n neutral, x hostile creeps; scale 1:"
+	return legend+str(step)+"\n"+str(cells.letters(d.cells, d.w, d.h, d.levels, d.field_kinds, d.field_amounts, step, places, names))
+}
+
+fn _has_items(x: data.Node) -> bool = (x.kind==data.LIST||x.kind==data.OBJECT)&&len(x.items)>0
+
+// A map with one player is fine when something else plays against it: a raid, creeps, waves, monsters, encounters or scripts.
+fn has_opponent(d: map_doc.MapData, rules: data.Node) -> bool {
+	if data.has_name(rules, "raid")||data.has_name(d.extra, "raid") { return true }
+	for p in d.players {
+		let monsters = data.member(p.extra, "monsters")
+		if p.waves||monsters.kind==data.TRUTH&&monsters.text=="true" { return true }
+	}
+	for e in d.things { if _is_hostile(e.owner) { return true } }
+	if _has_items(data.member(rules, "scripts"))||_has_items(data.member(rules, "encounters")) { return true }
+	for key in ["waves", "triggers", "encounters", "scripts"] { if _has_items(data.member(d.extra, key)) { return true } }
+	return false
+}
+
+fn _thing(id: str, x: f32, owner: int) -> map_doc.MapThing {
+	return map_doc.MapThing { id, kind: "t", x, z: 1.0, owner, garrison: -1, amount: -1.0, at: data.nothing(), extra: data.new_object() }
+}
+
+test "a compound edit is one step or none" {
+	let m = new_map(8, 8)
+	begin_compound(m)?
+	assert(add_thing(m, _thing("a", 1.0, 1))==0&&add_thing(m, _thing("", 2.0, 0))==1)
+	assert(toggle_road(m, 1, 0)&&m.map.things[1].id=="t_1")
+	commit(m)?
+	mirror(m, false)
+	assert(len(m.undo)==2&&len(m.map.things)==4&&m.map.things[2].id=="a_m"&&m.map.things[2].owner==2&&m.map.roads[2]==2)
+	undo(m)?
+	undo(m)?
+	assert(len(m.map.things)==0&&len(m.redo)==2)
+	redo(m)?
+	assert(len(m.map.things)==2)
+	begin_compound(m)?
+	remove_thing(m, 0)
+	cancel(m)
+	assert(len(m.map.things)==2&&len(m.map.roads)==2)
+}

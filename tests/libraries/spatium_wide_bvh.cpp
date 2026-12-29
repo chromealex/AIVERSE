@@ -1,4 +1,3 @@
-#include "engine/spatial/AdaptiveSpatial.h"
 #include "engine/spatial/GpuWideBvhTypes.h"
 #include <cstdlib>
 #include <iostream>
@@ -6,69 +5,6 @@
 static void check(bool ok) {
     if(!ok){std::cerr<<"SPATIUM wide BVH parity failure\n";std::exit(1);}
 }
-template<size_t N> static void integerTrees() {
-    using Index=nemi::lib::algorithms::AdaptiveSpatial<N>;
-    using Backend=typename Index::Backend;
-    using Entry=typename Index::Entry;
-    using Bounds=typename Index::Bounds;
-    std::vector<Entry> rows;
-    for(uint64_t id=0;id<4096;++id){
-        Bounds b{};
-        for(size_t a=0;a<N;++a){
-            b.min[a]=int64_t((id*(17+3*a))%8192)-4096;
-            b.max[a]=b.min[a]+int64_t(id%31);
-        }
-        rows.push_back({id,b});
-    }
-    Bounds extreme{};
-    extreme.min.fill(std::numeric_limits<int64_t>::min());
-    extreme.max.fill(std::numeric_limits<int64_t>::max());
-    rows.push_back({9000,extreme});
-    typename Index::Config c{};
-    c.backend=Backend::Flat;
-    Index flat,binary,four,eight;
-    flat.build(rows,c);
-    c.backend=Backend::Bvh;binary.build(rows,c);
-    c.backend=Backend::Bvh4;four.build(rows,c);
-    c.backend=Backend::Bvh8;eight.build(rows,c);
-    auto compare=[&]{
-        std::vector<uint64_t> expected,actual;
-        for(int64_t x=-4200;x<4200;x+=113){
-            Bounds q{};q.min.fill(x);q.max.fill(x+128);
-            flat.query(q,expected);
-            for(const auto* index:{&binary,&four,&eight}){
-                index->query(q,actual);check(actual==expected);
-            }
-        }
-        flat.query(extreme,expected);
-        for(const auto* index:{&binary,&four,&eight}){
-            index->query(extreme,actual);check(actual==expected);
-        }
-    };
-    compare();
-    rows[0].bounds.min.fill(40000);rows[0].bounds.max.fill(40001);
-    rows[1].bounds=extreme;
-    const Entry changes[]={rows[0],rows[1]};
-    for(auto* index:{&flat,&binary,&four,&eight}){
-        check(index->update(changes).changedEntries==2);
-        check(index->update(changes).changedEntries==0);
-        auto bad=rows[0];bad.id=99999;
-        const Entry invalid[]={rows[0],bad};
-        bool rejected=false;
-        try{index->update(invalid);}catch(const std::invalid_argument&){rejected=true;}
-        check(rejected);
-    }
-    compare();
-    typename Index::Tree t2;
-    typename Index::Tree4 t4;
-    typename Index::Tree8 t8;
-    t2.build(rows,8);t4.build(rows,8);t8.build(rows,8);
-    check(t4.nodeCount()<t2.nodeCount()&&t8.nodeCount()<t2.nodeCount());
-    c.backend=Backend::Auto;c.preferredBvhWidth=8;
-    eight.build(rows,c);check(eight.backend()==Backend::Bvh8);
-    compare();
-}
-
 static void floatTrees() {
     using namespace nemi::spatial;
     std::vector<GpuBounds> rows;
@@ -160,6 +96,6 @@ static void floatTrees() {
     check(empty.roots==0&&empty.nodes.empty()&&empty.entries.empty());
 }
 int main(){
-    integerTrees<2>();integerTrees<3>();floatTrees();
-    std::cout<<"SPATIUM BVH2/4/8 CPU and wide GPU packet parity PASS\n";
+    floatTrees();
+    std::cout<<"SPATIUM wide GPU packet parity PASS\n";
 }

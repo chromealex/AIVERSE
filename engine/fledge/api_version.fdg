@@ -1,0 +1,15 @@
+// One version for all that a game, a plugin or an agent is written against (docs/api-versioning.md): native modules, scripts, operations of MCP, plugins of
+// Studio and the format of a project. The major is that of the engine; the minor grows when something is added.
+const MAJOR = 5
+const MINOR = 0
+const VERSION = 500 // major*100+minor
+const TEXT = "5.0"
+const OLDEST = 4 // the oldest major whose projects open after `nemibuild migrate`
+
+// Whether what is written for this version runs here without a change.
+fn fits(major, minor: int) -> bool = major==MAJOR&&minor>=0&&minor<=MINOR
+
+test "a minor only adds" {
+	assert VERSION==MAJOR*100+MINOR&&TEXT==$"{MAJOR}.{MINOR}"
+	assert fits(MAJOR, MINOR)&&!fits(MAJOR, MINOR+1)&&!fits(MAJOR-1, 0)&&!fits(MAJOR, -1)
+}
