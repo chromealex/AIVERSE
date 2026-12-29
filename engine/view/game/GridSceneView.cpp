@@ -82,8 +82,8 @@ void GridSceneView::present(const std::vector<GridObject>& before, const std::ve
 void GridSceneView::draw(render::Renderer3D& r, double time) {
     if (view_) view_->draw(r, scene_, time, nullptr, core(*source_).state(*source_).grid);
 }
-void GridSceneView::drawOverlays(const render::Camera& cam, float width, float height) {
-    if (view_) view_->drawOverlays(cam, scene_, width, height);
+void GridSceneView::drawOverlays(render::FlatDraw& over, const render::Camera& cam, float width, float height) {
+    if (view_) view_->drawOverlays(over, cam, scene_, width, height);
 }
 float GridSceneView::heightAt(float x, float z) const {
     return view_ ? view_->heightAt(core(*source_).state(*source_).grid, x, z) : 0;

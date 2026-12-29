@@ -12,7 +12,7 @@ namespace nemi::game {
 namespace {
 } // namespace
 
-void ComputerPlayerSystem::updateBuiltin(Simulation& sim, GameCore& module) {
+void ComputerPlayerSystem::updateBuiltin(Simulation& sim, GameCore&) {
     const auto* pi = sim.player(player_);
     if (!pi || !pi->alive || sim.result() != 0 || sim.tick() < memory.next) return;
     thinkInMatch(sim, player_);

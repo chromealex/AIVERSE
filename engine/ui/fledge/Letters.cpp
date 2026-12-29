@@ -38,7 +38,7 @@ struct UiFontEngine::State {
 
     int64_t call(int what, int64_t a = 0, int64_t b = 0, std::span<float> x = {}, std::string_view bytes = {}, std::span<int64_t> row = {}) {
         const InMemory inside(memory);
-        return letters.fn(letters.ctx, LettersDo(what), a, b, items(x), {reinterpret_cast<uint8_t*>(const_cast<char*>(bytes.data())), int64_t(bytes.size())}, items(row));
+        return letters.fn(letters.ctx, LettersDo(what), a, b, x.data(), int32_t(x.size()), const_cast<char*>(bytes.data()), int32_t(bytes.size()), row.data(), int32_t(row.size()));
     }
     int64_t add(int what, std::string data, const std::string& name, int64_t style = 0) {
         const int64_t n = int64_t(data.size());

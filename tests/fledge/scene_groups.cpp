@@ -150,7 +150,8 @@ static void times() {
     timed("20000 triangles of one", 5, [&](int) {
         std::vector<ModelVertex> to;
         std::vector<uint32_t> sides;
-        joinSceneTriangles(m, from, list, to, sides), gKeep = to.size();
+        joinSceneTriangles(m, from, list, to, sides);
+        gKeep = to.size();
     });
     SceneView v;
     v.clip = mat4::perspective(1, 1.5f, .1f, 500, false) * mat4::lookAt({30, 30, 30}, {}, {0, 1, 0}), v.width = 1920, v.height = 1080;

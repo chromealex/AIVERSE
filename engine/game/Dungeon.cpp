@@ -9,11 +9,8 @@ namespace nemi::game {
 using namespace detail;
 
 namespace {
-constexpr int kDx4[4] = {1, -1, 0, 0};
-constexpr int kDy4[4] = {0, 0, 1, -1};
 
 
-constexpr uint16_t kSlapSource = kNoType - 1;
 } // namespace
 
 // ================================================================= territory helpers

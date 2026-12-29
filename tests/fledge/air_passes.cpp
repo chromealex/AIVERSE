@@ -458,7 +458,7 @@ static void times() {
     WeatherVolumes three;
     WeatherView w;
     w.enabled = true, w.fall.amount = 1, w.fall.snow = .3f, w.fall.wind = {5, 0, 2}, w.front.enabled = true, w.front.center = {0, 0, -12000}, w.funnels[0].id = 3;
-    timed("a frame of rain", 60, [&](int i) { w.seconds = i * .1, w.fall.fallen = i * .7, gKeep = three.draw(d, f, w, 3, {1}, {2}, {3}, {4}, {5}); });
+    timed("a frame of rain", 60, [&](int i) { w.seconds = i * .1, w.fall.fallen = i * .7; gKeep = three.draw(d, f, w, 3, {1}, {2}, {3}, {4}, {5}); });
 }
 
 int main() {

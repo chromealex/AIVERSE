@@ -36,6 +36,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | Supports of a structure (FRACTURE), power in a net | `supports.fdg`, `support_graph.fdg` | `world/FractureEcs.h`, `core/GraphSupportCache.h`, `core/GraphPowerAllocation.h` |
 | Processes of the world: ECHO, AETHER, CIRCUIT, CROWD, EVOLVE, GRANULAR, IMPRINT, MORPH, SOCIETY | `processes.fdg` and a file with the name of each | `world/WorldProcesses.h`, `world/*Ecs.h` (their old place in `nemilib/world` leads there) |
 | PHYSIS on the ECS: sleeping chunks, response of the ground, storms and fronts that drift, pictures of the fields, contacts and strain of nature, things that break | `climate_grid.fdg`, `climate_chunks.fdg`, `climate_drift.fdg`, `climate_picture.fdg`, `nature_touch.fdg` | `physis/PhysisEnvironment.h`, `PhysisStreaming.h`, `PhysisStorm.h`, `PhysisDiagnostics.h`, `PhysisNature*.h`, `PhysisFractureOutbox.h` |
+| FRACTURE and SHATTER as systems on a world of Fledge | `fracture.fdg`, `shatter_world.fdg`, `world_saves.fdg` | waits for its callers, see below |
 | PHYSIS as systems on a world of Fledge: parts and saves, weather, snow, fires, storms, tornadoes, reading a map, questions in tiles, pictures | `nature_parts.fdg`, `nature_air.fdg`, `nature_world.fdg`, `nature_tornadoes.fdg`, `nature_map.fdg`, `nature_index.fdg` | waits for its callers, see below |
 | What a map says about PHYSIS, edits of its fields | `climate_files.fdg`, `climate_edits.fdg` | `physis/PhysisProjectConfig.h`, `Physis*Assets.h`, `PhysisFieldChangePlan.h`, `PhysisFieldRuntime.h` |
 | What the eye gets of the weather: fronts, funnels, hurricanes, lightning, clouds, rain | `seen_weather.fdg` | `world/PhysisWeatherPresentation.h`, `PhysisSkyBridge.h` |
@@ -424,10 +425,16 @@ a refusal `GPU` asks the device again instead of going to the processor in silen
 - `engine/physis/PhysisDebugPalette.h`: `nature_index.fdg`
 - `engine/physis/PhysisSceneGeometry.h`: `nature_index.fdg`
 - `engine/physis/PhysisAutoInstall.cpp`: `nature_map.fdg`
+- `engine/world/FractureEcs.h`: `fracture.fdg`
+- `engine/destruction/Destruction.h`: `shatter_world.fdg`
 
 PHYSIS above: one program held the old C++ simulation and the new world, gave both the same random options or maps, pieces, places and questions, and compared all
 saved bytes, moves, damage and answers after every tick: about 700 worlds in fixed point and in float, no difference. `nature_map.fdg` gives the fields of a map with
 `trackedFields` to whoever keeps the list of runtime fields (`PhysisRuntimeFields.h`), which has not moved. Times were not taken.
+
+FRACTURE and SHATTER the same way: 230 random worlds (walls with children, bonds, hits, blasts, splits, bodies, poses from outside, answers to news, entities that
+vanish, parts of saves with broken bytes) in both number modes, some 9,000 ticks: the same saves and answers. `world_saves.fdg` has the parts of a save for all
+worlds of Fledge.
 
 ## Slow places left for the end of the move
 

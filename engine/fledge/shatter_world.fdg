@@ -1,0 +1,1034 @@
+// Things that break into pieces on a world of Fledge (engine/destruction/Destruction.h, SHATTER): one way for all of them. Hits wait in an inbox; a tick
+// takes the health of chunks, breaks them, wakes their children or splits them, looks which bonds carry too much, lets go what lost its support
+// (fracture.fdg), makes bodies of that and moves them. The box of all that changed is told once a tick to those who keep collision, ways, pictures and saves.
+//
+// The rules are in shatter.fdg, shatter_loads.fdg and shatter_fall.fdg. All is whole numbers but for boxes; no chance: what looks random comes from the
+// key of the event.
+use archive
+use ecs
+use ecs_world
+use fracture
+use real
+use rubble
+use shatter
+use shatter_fall as falls
+use shatter_loads
+use space
+use world_saves as saves
+
+// What chunks belong to. `show`: its pieces are only for the eye and get no bodies.
+value struct Thing {
+	asset: u64
+	material: u32 // for pictures and sounds
+	show: bool
+}
+
+// Waits until both of its chunks are awake.
+value struct Waiting {
+	nothing: u8
+}
+
+value struct Rules {
+	most: u32 // chunks
+	loads, pending: bool // whether weight breaks bonds; something changed, so look at the weights in the next tick
+	shared, bends: bool // weight goes to all supports, and pushes that are off the middle bend them
+}
+
+value struct Falling {
+	gravity, ground, still, scatter, impact: long // numbers of the simulation
+	bounce, friction, tumble, topple: int
+	lifetime, most, rate, dropped: u32 // ticks, bodies, ticks of a second; bodies for which there was no room
+	external, brittle, splits: bool // somebody else moves the bodies; each chunk falls alone; what comes loose breaks first
+}
+
+value struct Changed {
+	tick: u32
+	any: bool
+	low_x, low_y, low_z, high_x, high_y, high_z: long
+}
+
+struct Inbox {
+	hits: [shatter.ShatterHit]
+	words: [long] // of blasts, shatter.BLAST each: key, middle, radius, amount
+	last: u64 // keys only grow, so nothing counts twice
+}
+
+// How chunks of a thing split that have no children.
+value struct Splitting {
+	pieces, grid: u32
+	deepest: u16
+	least: long
+	per_face: long
+}
+
+value struct Shard {
+	parent: ecs.Entity
+	cell: u32
+}
+
+// In whole numbers, see shatter_fall.fdg.
+value struct Body {
+	owner: ecs.Entity
+	key: u64
+	born, mass: u32
+	origin: ivec3
+	place, rest, speed, half, turn, spin: ivec4
+	external, hard: bool
+}
+
+struct Breaks[T] {
+	zero: T
+	w: ecs_world.World
+	frame: fracture.Structure
+	things: ecs_world.Pool[Thing]
+	chunks: ecs_world.Pool[shatter.ShatterChunk]
+	waiting: ecs_world.Pool[Waiting]
+	broken: ecs_world.Pool[shatter.ShatterNote]
+	// on one entity, the root
+	inbox: ecs_world.Pool[Inbox]
+	changed: ecs_world.Pool[Changed]
+	rules: ecs_world.Pool[Rules]
+	roots: ecs_world.Pool[Waiting]
+	falling: ecs_world.Pool[Falling]
+	bodies: ecs_world.Pool[Body]
+	fallen: ecs_world.Pool[falls.DebrisPiece]
+	splitting: ecs_world.Pool[Splitting]
+	shards: ecs_world.Pool[Shard]
+	records: ecs_world.Pool[shatter.ShatterSplit]
+}
+
+fn breaks[T: real.Real](w: ecs_world.World, zero: T) -> Breaks[T] {
+	return Breaks {
+		zero, w, frame: fracture.structure(w), things: ecs_world.member(w), chunks: ecs_world.member(w), waiting: ecs_world.member(w), broken: ecs_world.member(w),
+		inbox: ecs_world.member(w), changed: ecs_world.member(w), rules: ecs_world.member(w), roots: ecs_world.member(w), falling: ecs_world.member(w),
+		bodies: ecs_world.member(w), fallen: ecs_world.member(w), splitting: ecs_world.member(w), shards: ecs_world.member(w), records: ecs_world.member(w)
+	}
+}
+
+fn usual_rules() -> Rules = Rules { most: fracture.MOST_MEMBERS, loads: true, pending: true, shared: false, bends: false }
+fn usual_falling[T: real.Real](zero: T) -> Falling {
+	return Falling {
+		gravity: real.bits(real.ratio(zero, 98, 10)), ground: real.bits(zero), still: real.bits(real.ratio(zero, 1, 2)), scatter: real.bits(zero), impact: real.bits(zero),
+		bounce: 51, friction: 204, tumble: 256, topple: 0, lifetime: 1800, most: 512, rate: 60, dropped: 0, external: false, brittle: false, splits: false
+	}
+}
+fn usual_splitting[T: real.Real](zero: T) -> Splitting = Splitting { pieces: 8, grid: 12, deepest: 2, least: real.bits(real.ratio(zero, 1, 4)), per_face: 4 }
+
+// ---- the root ----
+
+// Its index, or nobody.
+fn root[T](b: Breaks[T]) -> ecs.Entity {
+	var found = ecs.nobody()
+	for e in b.roots.owner {
+		if found.index<0||shatter.packed(e)<shatter.packed(found) { found = e }
+	}
+	return found
+}
+
+fn need_root[T: real.Real](b: Breaks[T]) -> ecs.Entity {
+	let old = root(b)
+	if old.index>=0 { return old }
+	let e = ecs_world.create(b.w.entities)
+	let zero = real.bits(b.zero)
+	ecs_world.put(b.roots, e, Waiting { nothing: 0 })
+	ecs_world.put(b.inbox, e, Inbox { hits: [], words: [], last: 0 })
+	ecs_world.put(b.changed, e, Changed { tick: 0, any: false, low_x: zero, low_y: zero, low_z: zero, high_x: zero, high_y: zero, high_z: zero })
+	ecs_world.put(b.rules, e, usual_rules())
+	ecs_world.put(b.falling, e, usual_falling(b.zero))
+	return e
+}
+
+fn _look_again[T](b: Breaks[T], root: ecs.Entity) {
+	let r = b.rules.slot[root.index]
+	ecs_world.changes(b.rules, r)
+	b.rules.data[r].pending = true
+}
+
+// ---- chunks as the rules see them ----
+
+fn _put_box[T: real.Real](boxes: [T], at: int, zero: T, c: shatter.ShatterChunk) {
+	boxes[at] = real.held(zero, c.low_x)
+	boxes[at+1] = real.held(zero, c.low_y)
+	boxes[at+2] = real.held(zero, c.low_z)
+	boxes[at+3] = real.held(zero, c.high_x)
+	boxes[at+4] = real.held(zero, c.high_y)
+	boxes[at+5] = real.held(zero, c.high_z)
+}
+fn _with_box[T: real.Real](v: shatter.ShatterChunk, boxes: [T], at: int) -> shatter.ShatterChunk {
+	var c = v
+	c.low_x = real.bits(boxes[at])
+	c.low_y = real.bits(boxes[at+1])
+	c.low_z = real.bits(boxes[at+2])
+	c.high_x = real.bits(boxes[at+3])
+	c.high_y = real.bits(boxes[at+4])
+	c.high_z = real.bits(boxes[at+5])
+	return c
+}
+
+// For one stage of a tick: boxes never change, and new chunks come last, so `_more` keeps it right.
+fn _seen[T: real.Real](b: Breaks[T]) -> shatter.Chunks[T] {
+	let none_there: [T] = []
+	let c = shatter.Chunks { rows: saves.column(b.chunks), boxes: none_there, members: saves.column(b.frame.members) }
+	_more(b, c)
+	return c
+}
+fn _more[T: real.Real](b: Breaks[T], c: shatter.Chunks[T]) {
+	for r in len(c.boxes)/shatter.WIDE..len(b.chunks.data) {
+		for _ in 0..shatter.WIDE { push(c.boxes, b.zero) }
+		_put_box(c.boxes, shatter.WIDE*r+shatter.BOX, b.zero, b.chunks.data[r])
+	}
+}
+
+// What changed in this tick, out of the world and back.
+struct _Region[T] {
+	any: [int]
+	box: [T]
+}
+
+fn _region[T: real.Real](b: Breaks[T], root: ecs.Entity) -> _Region[T] {
+	let c = b.changed.data[b.changed.slot[root.index]]
+	let z = b.zero
+	return _Region { any: [c.any ? 1 : 0], box: [real.held(z, c.low_x), real.held(z, c.low_y), real.held(z, c.low_z), real.held(z, c.high_x), real.held(z, c.high_y), real.held(z, c.high_z)] }
+}
+fn _keep[T: real.Real](b: Breaks[T], root: ecs.Entity, g: _Region[T]) {
+	let r = b.changed.slot[root.index]
+	ecs_world.changes(b.changed, r)
+	b.changed.data[r] = Changed {
+		tick: b.changed.data[r].tick, any: g.any[0]!=0, low_x: real.bits(g.box[0]), low_y: real.bits(g.box[1]), low_z: real.bits(g.box[2]), high_x: real.bits(g.box[3]),
+		high_y: real.bits(g.box[4]), high_z: real.bits(g.box[5])
+	}
+}
+
+fn _touched[C](p: ecs_world.Pool[C], e: ecs.Entity) {
+	let r = ecs.row_at(p.slot, e.index)
+	if r>=0 { ecs_world.changes(p, r) }
+}
+
+// ---- making things ----
+
+fn thing[T](b: Breaks[T], t: Thing) -> ecs.Entity {
+	let e = ecs_world.create(b.w.entities)
+	ecs_world.put(b.things, e, t)
+	return e
+}
+
+// `parent`: nobody for one that is there at once; children sleep until their parent breaks.
+struct Chunk[T] {
+	parent: ecs.Entity
+	health, armor: long
+	anchored: bool
+	low, high: space.Three[T]
+	mass: long
+}
+
+// Nobody if it cannot be, or if there are too many.
+fn add_chunk[T: real.Real](b: Breaks[T], owner: ecs.Entity, c: Chunk[T]) -> ecs.Entity {
+	let r = need_root(b)
+	if c.mass<1||c.mass>shatter.MOST_MASS { return ecs.nobody() }
+	let box = array(shatter.WIDE, b.zero)
+	let sides = [c.low.x, c.low.y, c.low.z, c.high.x, c.high.y, c.high.z]
+	for i in 0..6 { box[shatter.BOX+i] = sides[i] }
+	var asked = _no_chunk()
+	asked.owner = owner
+	asked.parent = c.parent
+	asked.anchored = c.anchored
+	asked.health = c.health
+	asked.armor = c.armor
+	asked.mass = c.mass
+	let made = [_with_box(asked, box, shatter.BOX)]
+	let living = ecs.Living { gens: b.w.entities.gens, alive: b.w.entities.alive }
+	if !shatter.make(living, saves.column(b.chunks), b.things.slot, made, box, b.rules.data[b.rules.slot[r.index]].most) { return ecs.nobody() }
+	let e = ecs_world.create(b.w.entities)
+	ecs_world.put(b.chunks, e, made[0])
+	_look_again(b, r)
+	if !made[0].dormant { ecs_world.put(b.frame.members, e, shatter.ShatterMember { anchored: c.anchored, broken: false, detached: false }) }
+	ecs_world.put(b.frame.falls, e, fracture.no_note())
+	ecs_world.put(b.broken, e, fracture.no_note())
+	return e
+}
+
+fn _no_chunk() -> shatter.ShatterChunk {
+	return shatter.ShatterChunk {
+		owner: ecs.nobody(), parent: ecs.nobody(), level: 0, dormant: false, anchored: false, health: 100, most: 100, armor: 0, low_x: 0, low_y: 0, low_z: 0, high_x: 0,
+		high_y: 0, high_z: 0, mass: 1
+	}
+}
+
+// Ties two chunks of one thing; nobody if it cannot be.
+fn add_bond[T: real.Real](b: Breaks[T], one, other: ecs.Entity, strength: long) -> ecs.Entity {
+	let tie = shatter.tie(saves.column(b.chunks), one, other, strength, len(b.frame.bonds.owner))
+	if tie==shatter.ShatterTie.REFUSED { return ecs.nobody() }
+	let e = ecs_world.create(b.w.entities)
+	_look_again(b, need_root(b))
+	ecs_world.put(b.frame.bonds, e, shatter.ShatterBond { first: one, second: other, strength, damage: 0, enabled: tie==shatter.ShatterTie.HOLDS })
+	if tie==shatter.ShatterTie.WAITS { ecs_world.put(b.waiting, e, Waiting { nothing: 0 }) }
+	return e
+}
+
+// ---- hits ----
+
+// Each counts in the next tick. False, and nothing changed, for a key that is not above all before, a chunk that is not there, no amount, no room.
+fn hit[T: real.Real](b: Breaks[T], h: shatter.ShatterHit) -> bool {
+	let i = b.inbox.data[b.inbox.slot[need_root(b).index]]
+	if !shatter.takes_hit(saves.column(b.chunks), h, i.last, i.hits, i.words) { return false }
+	push(i.hits, h)
+	return true
+}
+
+// All of `amount` in the middle, nothing at the radius.
+fn blast[T: real.Real](b: Breaks[T], key: u64, at: space.Three[T], radius: T, amount: long) -> bool {
+	let i = b.inbox.data[b.inbox.slot[need_root(b).index]]
+	let words = [long(key), real.bits(at.x), real.bits(at.y), real.bits(at.z), real.bits(radius), amount]
+	if !shatter.takes_blast(words, _numbers(b.zero, words), i.last, i.hits, i.words) { return false }
+	for v in words { push(i.words, v) }
+	return true
+}
+fn _numbers[T: real.Real](zero: T, words: [long]) -> [T] = map(words, v => real.held(zero, v))
+
+// ---- a tick ----
+
+fn tick[T: real.Real](b: Breaks[T], now: long) {
+	strike(b, now)
+	settle(b)
+	fracture.advance(b.frame, now)
+	publish(b, now)
+	fall(b, now)
+}
+
+fn _untie[T](b: Breaks[T], list: [ecs.Entity]) {
+	for e in shatter.ties_of(saves.column(b.frame.bonds), list) { ecs_world.destroy(b.w, e) }
+}
+
+// Splits a chunk into pieces that are awake, if its thing has a plan and it is large enough. `at`: middle and radius of the blast that broke it, in
+// 1/256 m; a radius of 0 splits it evenly. The pieces in the order in which they were made, none if it stays as it is.
+fn _split[T: real.Real](b: Breaks[T], c: shatter.Chunks[T], e: ecs.Entity, key: u64, at: [long]) -> [ecs.Entity] {
+	let out: [ecs.Entity] = []
+	let plan = ecs_world.row(b.splitting, b.chunks.data[b.chunks.slot[e.index]].owner)
+	let r = root(b)
+	if plan<0||r.index<0 { return out }
+	let p = b.splitting.data[plan]
+	let pieces = array(32, _no_chunk())
+	let boxes = array(32*shatter.WIDE, b.zero)
+	let cells = array(33, 0)
+	let record = [no_record()]
+	let how = shatter.ShatterPlan { pieces: p.pieces, grid: p.grid, deepest: p.deepest, least: p.least, per_face: p.per_face }
+	let links = shatter.split(c, saves.column(b.frame.bonds), e, how, real.held(b.zero, p.least), key, at, b.rules.data[b.rules.slot[r.index]].most, pieces, boxes, cells, record)
+	for i in 0..cells[32] {
+		let n = ecs_world.create(b.w.entities)
+		ecs_world.put(b.chunks, n, _with_box(pieces[i], boxes, shatter.WIDE*i+shatter.BOX))
+		ecs_world.put(b.frame.members, n, shatter.ShatterMember { anchored: pieces[i].anchored, broken: false, detached: false })
+		ecs_world.put(b.frame.falls, n, fracture.no_note())
+		ecs_world.put(b.broken, n, fracture.no_note())
+		ecs_world.put(b.shards, n, Shard { parent: e, cell: cells[i] })
+		push(out, n)
+	}
+	if len(out)==0 { return out }
+	_more(b, c)
+	for given in links {
+		var l = given
+		if l.first.gen==-1 { l.first = out[l.first.index] }
+		if l.second.gen==-1 { l.second = out[l.second.index] }
+		ecs_world.put(b.frame.bonds, ecs_world.create(b.w.entities), l)
+	}
+	// its own bonds went to the pieces
+	_untie(b, [e])
+	ecs_world.put(b.records, e, record[0])
+	_look_again(b, r)
+	return out
+}
+
+// Takes the inbox: health goes, chunks break, their children wake or pieces are made, and bonds that waited for them hold.
+fn strike[T: real.Real](b: Breaks[T], now: long) {
+	let r = root(b)
+	if r.index<0 { return }
+	let seen = b.changed.slot[r.index]
+	if b.changed.data[seen].any||long(b.changed.data[seen].tick)!=now {
+		let zero = real.bits(b.zero)
+		ecs_world.changes(b.changed, seen)
+		b.changed.data[seen] = Changed { tick: now, any: false, low_x: zero, low_y: zero, low_z: zero, high_x: zero, high_y: zero, high_z: zero }
+	}
+	let at = b.inbox.slot[r.index]
+	let i = b.inbox.data[at]
+	if len(i.hits)==0&&len(i.words)==0 { return }
+	ecs_world.changes(b.inbox, at)
+	b.inbox.data[at] = Inbox { hits: [], words: [], last: shatter.last_key(i.last, i.hits, i.words) }
+	let c = _seen(b)
+	let blows = shatter.strike(c, saves.column(b.broken), i.hits, i.words, _numbers(b.zero, i.words), now)
+	for x in blows {
+		if x.fate==shatter.ShatterFate.WAKES { continue }
+		_touched(b.chunks, x.who)
+		_touched(b.frame.members, x.who)
+		_touched(b.broken, x.who)
+	}
+	var woke = false
+	var k = 0
+	while k<len(blows) {
+		let x = blows[k]
+		k += 1
+		if x.fate==shatter.ShatterFate.HURT { continue }
+		var out: [ecs.Entity] = []
+		if x.fate==shatter.ShatterFate.SPLITS {
+			out = _split(b, c, x.who, x.key, [x.x, x.y, x.z, x.radius])
+			if len(out)==0 { _untie(b, [x.who]) } // too small to split again, and it holds nothing any more
+		} else {
+			while k<len(blows)&&blows[k].fate==shatter.ShatterFate.WAKES {
+				let child = blows[k].who
+				ecs_world.put(b.frame.members, child, shatter.ShatterMember { anchored: b.chunks.data[b.chunks.slot[child.index]].anchored, broken: false, detached: false })
+				push(out, child)
+				k += 1
+			}
+		}
+		if len(out)>0 { woke = true }
+		let rows = [x.row]
+		for e in out {
+			push(rows, b.chunks.slot[e.index])
+			_touched(b.chunks, e)
+		}
+		let g = _region(b, r)
+		shatter.open(b.chunks.data, c.boxes, rows, g.any, g.box)
+		_keep(b, r, g)
+	}
+	if !woke { return }
+	for row in shatter.ready(saves.column(b.chunks), saves.column(b.frame.bonds), b.waiting.owner) {
+		ecs_world.changes(b.frame.bonds, row)
+		ecs_world.drop(b.waiting, b.frame.bonds.owner[row])
+	}
+}
+
+// Weights, if something changed: bonds that carry more than they can break.
+fn settle[T: real.Real](b: Breaks[T]) {
+	let r = root(b)
+	if r.index<0 { return }
+	let at = b.rules.slot[r.index]
+	let rules = b.rules.data[at]
+	if !rules.loads||!rules.pending&&!b.changed.data[b.changed.slot[r.index]].any { return }
+	ecs_world.changes(b.rules, at)
+	b.rules.data[at].pending = false
+	for row in shatter_loads.settle(_seen(b), saves.column(b.frame.bonds), rules.shared, rules.bends) { ecs_world.changes(b.frame.bonds, row) }
+}
+
+// After supports were looked at: what came loose changed too, and weights may go another way in the next tick.
+fn publish[T: real.Real](b: Breaks[T], now: long) {
+	let r = root(b)
+	if r.index<0 { return }
+	var any = false
+	for n in b.frame.falls.data {
+		if n.delivery==fracture.WAITS&&long(n.tick)==now { any = true }
+	}
+	if !any { return }
+	let g = _region(b, r)
+	if !shatter.loosened(_seen(b), saves.column(b.frame.falls), now, g.any, g.box) { return }
+	_look_again(b, r)
+	_keep(b, r, g)
+}
+
+// ---- what falls ----
+
+// Only where the simulation counts in floats: bodies are part of the game, and in fixed point they move in whole numbers.
+fn may_be_moved[T: real.Real](zero: T) -> bool = real.bits(real.whole(zero, 1))!=65536
+
+fn _settings[T: real.Real](zero: T, f: Falling) -> falls.FallSettings {
+	return falls.FallSettings {
+		lifetime: f.lifetime, most: f.most, rate: f.rate, bounce: f.bounce, friction: f.friction, tumble: f.tumble, topple: f.topple, brittle: f.brittle,
+		external: f.external&&may_be_moved(zero)
+	}
+}
+fn _falling_numbers[T: real.Real](zero: T, f: Falling) -> [T] = _numbers(zero, [f.gravity, f.ground, f.still, f.scatter, f.impact])
+
+fn _put4(out: [int], v: ivec4) {
+	push(out, v.x)
+	push(out, v.y)
+	push(out, v.z)
+	push(out, v.w)
+}
+fn _four(l: [int], at: int) -> ivec4 = ivec4 { x: l[at], y: l[at+1], z: l[at+2], w: l[at+3] }
+fn _low(key: u64) -> int = _word(long(key&0xffffffff))
+fn _word(v: long) -> int = int(v>0x7fffffff ? v-(1<<32) : v)
+fn _long(v: int) -> long = long(v)&0xffffffff
+
+fn _put_body(out: [int], b: Body) {
+	for v in [b.owner.index, b.owner.gen, _low(b.key), _low(b.key>>32), _word(b.born), _word(b.mass), b.origin.x, b.origin.y, b.origin.z, 0, 0, 0] { push(out, v) }
+	_put4(out, b.place)
+	_put4(out, b.rest)
+	_put4(out, b.speed)
+	_put4(out, b.half)
+	_put4(out, b.turn)
+	push(out, b.external ? 1 : 0)
+	_put4(out, b.spin)
+	push(out, b.hard ? 1 : 0)
+	push(out, 0)
+	push(out, 0)
+}
+fn _body(l: [int], at: int) -> Body {
+	return Body {
+		owner: ecs.Entity { index: l[at], gen: l[at+1] }, key: u64(_long(l[at+falls.KEY]))|u64(_long(l[at+falls.KEY+1]))<<32, born: _long(l[at+falls.BORN]),
+		mass: _long(l[at+falls.MASS]), origin: ivec3 { x: l[at+falls.ORIGIN], y: l[at+falls.ORIGIN+1], z: l[at+falls.ORIGIN+2] }, place: _four(l, at+falls.PLACE),
+		rest: _four(l, at+falls.PLACE+rubble.REST), speed: _four(l, at+falls.SPEED), half: _four(l, at+falls.HALF), turn: _four(l, at+falls.TURN), spin: _four(l, at+falls.SPIN),
+		external: (l[at+falls.OUTSIDE]&255)!=0, hard: (l[at+falls.HARD]&255)!=0
+	}
+}
+fn _row_of(b: Body) -> [int] {
+	let out: [int] = []
+	_put_body(out, b)
+	return out
+}
+
+fn _bodies[T](b: Breaks[T]) -> ecs.Column[int] {
+	let out: [int] = []
+	for v in b.bodies.data { _put_body(out, v) }
+	return ecs.Column { slot: b.bodies.slot, owner: b.bodies.owner, data: out }
+}
+fn _back[T](b: Breaks[T], c: ecs.Column[int], rows: [int]) {
+	for r in rows {
+		ecs_world.changes(b.bodies, r)
+		b.bodies.data[r] = _body(c.data, falls.ROW*r)
+	}
+}
+
+fn _sorted(list: [ecs.Entity]) -> [ecs.Entity] {
+	let p = map(list, e => shatter.packed(e))
+	sort(p)
+	return map(p, v => shatter.unpacked(v))
+}
+
+// Chunks that lost their hold become bodies, those that landed hard break, then all move for one tick, and the old ones go.
+fn fall[T: real.Real](b: Breaks[T], now: long) {
+	let r = root(b)
+	if r.index<0||!ecs_world.has(b.falling, r) { return }
+	let f = b.falling.data[b.falling.slot[r.index]]
+	let settings = _settings(b.zero, f)
+	let numbers = _falling_numbers(b.zero, f)
+	var loose = _fresh(b, now)
+	if f.splits&&len(loose)>0 {
+		let c = _seen(b)
+		let more: [ecs.Entity] = []
+		for e in loose {
+			let key = shatter.event_key(shatter.BREAKS, e, now)
+			let pieces = _split(b, c, e, key, [0, 0, 0, 0])
+			if len(pieces)==0 {
+				push(more, e)
+				continue
+			}
+			_let_go(b, e, pieces, key, now)
+			for p in pieces { push(more, p) }
+		}
+		loose = _sorted(more)
+	}
+	if len(loose)>0 { _drop(b, r, settings, numbers, loose, now) }
+	if b.zero<real.held(b.zero, f.impact) { _land(b, r, settings, numbers, now) }
+	if len(b.bodies.owner)==0 { return }
+	let g = _region(b, r)
+	let bodies = _bodies(b)
+	let moved = falls.roll(bodies, _seen(b), b.fallen.slot, settings, numbers, now, g.any, g.box)
+	_back(b, bodies, moved)
+	let spent = falls.spent(bodies, g.any, g.box)
+	_keep(b, r, g)
+	if len(spent)==0 { return }
+	for row in falls.gone(bodies, saves.column(b.fallen)) { ecs_world.changes(b.fallen, row) }
+	for e in spent { ecs_world.destroy(b.w, e) }
+}
+
+fn _fresh[T: real.Real](b: Breaks[T], now: long) -> [ecs.Entity] {
+	let shows: [u8] = array(16*len(b.things.data), 0)
+	for i in 0..len(b.things.data) {
+		if b.things.data[i].show { shows[16*i+12] = 1 }
+	}
+	let living = ecs.Living { gens: b.w.entities.gens, alive: b.w.entities.alive }
+	return falls.fresh(living, saves.column(b.chunks), saves.column(b.frame.members), saves.column(b.frame.falls), b.fallen.slot, b.things.slot, shows, now)
+}
+
+// A chunk that lost its support broke into pieces, which are loose at once.
+fn _let_go[T](b: Breaks[T], e: ecs.Entity, pieces: [ecs.Entity], key: u64, now: long) {
+	shatter.let_go(saves.column(b.frame.members), saves.column(b.broken), saves.column(b.frame.falls), e, pieces, key, now)
+	_touched(b.frame.members, e)
+	_touched(b.broken, e)
+	for p in pieces {
+		_touched(b.frame.members, p)
+		_touched(b.frame.falls, p)
+	}
+}
+
+fn _drop[T: real.Real](b: Breaks[T], root: ecs.Entity, s: falls.FallSettings, n: [T], loose: [ecs.Entity], now: long) {
+	let which = array(len(loose), 0)
+	let lost = [0]
+	let made = falls.islands(_seen(b), saves.column(b.frame.bonds), loose, s, n, len(b.bodies.owner), now, which, lost)
+	if lost[0]!=0 { _lose(b, root, lost[0]) }
+	let many = len(made)/falls.ROW
+	// the chunks of each body, in the order of `loose`
+	let ends = array(many+1, 0)
+	for k in which {
+		if k>=0 { ends[k+1] += 1 }
+	}
+	for k in 0..many { ends[k+1] += ends[k] }
+	let next = copy(ends)
+	let list = array(ends[many], ecs.nobody())
+	let placed: [ecs.Entity] = []
+	for i in 0..len(loose) {
+		if which[i]<0 { continue }
+		list[next[which[i]]] = loose[i]
+		next[which[i]] += 1
+		push(placed, loose[i])
+	}
+	for k in 0..many {
+		let e = ecs_world.create(b.w.entities)
+		ecs_world.put(b.bodies, e, _body(made, falls.ROW*k))
+		for i in ends[k]..ends[k+1] { ecs_world.put(b.fallen, list[i], falls.DebrisPiece { body: e, gone: false }) }
+	}
+	// each body is one loose chunk: its bonds hold nothing any more and would only take the room of others
+	if s.brittle { _untie(b, placed) }
+}
+
+fn _lose[T](b: Breaks[T], root: ecs.Entity, many: int) {
+	let at = b.falling.slot[root.index]
+	ecs_world.changes(b.falling, at)
+	b.falling.data[at].dropped = long(b.falling.data[at].dropped)+many&0xffffffff
+}
+
+// Bodies of one chunk that landed hard in the last tick break: each piece is a body where it is now, and the old one goes.
+fn _land[T: real.Real](b: Breaks[T], root: ecs.Entity, s: falls.FallSettings, n: [T], now: long) {
+	let bodies = _bodies(b)
+	let landed = falls.landed(bodies, saves.column(b.fallen))
+	if len(landed)==0 { return }
+	_back(b, bodies, map(filter(landed, x => ecs_world.has(b.bodies, x.body)), x => b.bodies.slot[x.body.index]))
+	let c = _seen(b)
+	let gone: [int] = [] // what lay on them falls again
+	var many = len(b.bodies.owner)
+	for i in 0..len(landed)/2 {
+		if landed[2*i].gone { continue }
+		let chunk = landed[2*i].body
+		let old = landed[2*i+1].body
+		if long(many+8)>=min(s.most, long(falls.MOST_BODIES)) { continue }
+		let key = shatter.event_key(shatter.BREAKS, chunk, now)
+		let pieces = _split(b, c, chunk, key, [0, 0, 0, 0])
+		if len(pieces)==0 { continue }
+		_let_go(b, chunk, pieces, key, now)
+		let at = b.bodies.slot[old.index]
+		let parent = _row_of(b.bodies.data[at])
+		ecs_world.changes(b.bodies, at)
+		b.bodies.data[at].place.w = b.bodies.data[at].place.w|rubble.EXPIRED
+		for v in parent { push(gone, v) }
+		let made = falls.shards(parent, c, pieces, s, n, many, now)
+		for k in 0..len(pieces) {
+			let body = _body(made, falls.ROW*k)
+			if body.mass==0 { // no room for it: it goes with its parent
+				_lose(b, root, 1)
+				ecs_world.put(b.fallen, pieces[k], falls.DebrisPiece { body: ecs.nobody(), gone: true })
+				continue
+			}
+			let e = ecs_world.create(b.w.entities)
+			ecs_world.put(b.bodies, e, body)
+			ecs_world.put(b.fallen, pieces[k], falls.DebrisPiece { body: e, gone: false })
+			many += 1
+		}
+		push(pieces, chunk)
+		_untie(b, pieces)
+	}
+	if len(gone)==0 { return }
+	let all = _bodies(b)
+	_back(b, all, falls.wake(all, gone))
+}
+
+// ---- bodies that somebody else moves ----
+
+fn outside[T](b: Breaks[T]) -> [ecs.Entity] {
+	let out: [ecs.Entity] = []
+	for r in 0..len(b.bodies.owner) {
+		if b.bodies.data[r].external&&(b.bodies.data[r].place.w&rubble.EXPIRED)==0 { push(out, b.bodies.owner[r]) }
+	}
+	return _sorted(out)
+}
+
+// Its middle in metres and its turn as a quaternion. False if it is not such a body, or too far away.
+fn pose[T: real.Real](b: Breaks[T], e: ecs.Entity, middle: space.Three[T], turn: [T], resting: bool) -> bool {
+	let at = ecs_world.row(b.bodies, e)
+	if at<0 { return false }
+	let r = root(b)
+	let next = _row_of(b.bodies.data[at])
+	let rested = (b.bodies.data[at].place.w&rubble.RESTING)!=0
+	let known = r.index>=0&&ecs_world.has(b.changed, r)
+	let blank = _Region { any: [0], box: array(6, b.zero) }
+	let g = known ? _region(b, r) : blank
+	let lifetime = r.index>=0&&ecs_world.has(b.falling, r) ? long(b.falling.data[b.falling.slot[r.index]].lifetime) : 1800
+	if !falls.pose(next, [middle.x, middle.y, middle.z, turn[0], turn[1], turn[2], turn[3]], resting, lifetime, g.any, g.box) { return false }
+	if known&&resting&&!rested {
+		g.any[0] = 1
+		_keep(b, r, g)
+	}
+	ecs_world.changes(b.bodies, at)
+	b.bodies.data[at] = _body(next, 0)
+	return true
+}
+
+// ---- questions ----
+
+// The way of a body since it began, in metres.
+fn offset[T: real.Real](zero: T, b: Body) -> space.Three[T] {
+	return space.Three {
+		x: real.ratio(zero, long(b.place.x-b.origin.x), 256), y: real.ratio(zero, long(b.place.y-b.origin.y), 256), z: real.ratio(zero, long(b.place.z-b.origin.z), 256)
+	}
+}
+fn box_of[T: real.Real](zero: T, b: Body) -> [T] = falls.body_box(_row_of(b), 0, zero)
+// Where a point of it is now that was at `p` when it began.
+fn moved[T: real.Real](b: Body, p: space.Three[T]) -> space.Three[T] {
+	let n = [p.x, p.y, p.z]
+	falls.place_now(_row_of(b), n)
+	return space.Three { x: n[0], y: n[1], z: n[2] }
+}
+// Low and high corner of a chunk now, with the body that it belongs to; zeros if it is none.
+fn chunk_box[T: real.Real](b: Breaks[T], e: ecs.Entity) -> [T] {
+	let out = array(6, b.zero)
+	let r = ecs_world.row(b.chunks, e)
+	if r<0 { return out }
+	_put_box(out, 0, b.zero, b.chunks.data[r])
+	let p = ecs_world.row(b.fallen, e)
+	if p<0 { return out }
+	let body = ecs_world.row(b.bodies, b.fallen.data[p].body)
+	if body>=0 { falls.box_now(_row_of(b.bodies.data[body]), out) }
+	return out
+}
+
+// What changed in the last tick: low and high corner, or nothing.
+fn changed_box[T: real.Real](b: Breaks[T]) -> [T]? {
+	let r = root(b)
+	if r.index<0||!ecs_world.has(b.changed, r) { return none }
+	let g = _region(b, r)
+	return g.any[0]!=0 ? g.box : none
+}
+
+struct News {
+	loose: bool // it lost its support; else it broke
+	event: fracture.Event
+}
+
+// What nobody dealt with yet: first what broke, then what came loose, each by entity.
+fn pending[T](b: Breaks[T]) -> [News] {
+	let list: [long] = []
+	for r in 0..len(b.broken.owner) {
+		if b.broken.data[r].delivery==fracture.WAITS { push(list, shatter.packed(b.broken.owner[r])) }
+	}
+	sort(list)
+	let out: [News] = []
+	for p in list { push(out, News { loose: false, event: fracture.event_of(b.broken, shatter.unpacked(p)) }) }
+	for e in fracture.pending(b.frame) {
+		if ecs_world.has(b.chunks, e.who) { push(out, News { loose: true, event: e }) }
+	}
+	return out
+}
+
+// Only after what follows from it is written down for good.
+fn told[T](b: Breaks[T], n: News) -> bool {
+	if n.loose { return fracture.told(b.frame, n.event) }
+	let r = fracture.note_of(b.broken, n.event, fracture.WAITS)
+	if r<0 { return false }
+	ecs_world.changes(b.broken, r)
+	b.broken.data[r].delivery = fracture.TOLD
+	return true
+}
+
+struct Stats {
+	things, chunks, awake, asleep, broken, loose: int
+	waiting, hits, pending: int
+	bodies, resting, external, gone: int
+	dropped: long
+}
+
+fn stats[T](b: Breaks[T]) -> Stats {
+	let s = Stats {
+		things: len(b.things.owner), chunks: len(b.chunks.owner), awake: 0, asleep: 0, broken: 0, loose: 0, waiting: len(b.waiting.owner), hits: 0,
+		pending: len(pending(b)), bodies: len(b.bodies.owner), resting: 0, external: 0, gone: 0, dropped: 0
+	}
+	for r in 0..len(b.chunks.owner) {
+		let m = ecs_world.row(b.frame.members, b.chunks.owner[r])
+		if b.chunks.data[r].dormant { s.asleep += 1 } else if m>=0&&b.frame.members.data[m].broken { s.broken += 1 } else if m>=0&&b.frame.members.data[m].detached { s.loose += 1 } else { s.awake += 1 }
+	}
+	for v in b.bodies.data {
+		if (v.place.w&rubble.RESTING)!=0 { s.resting += 1 }
+		if v.external { s.external += 1 }
+	}
+	for p in b.fallen.data {
+		if p.gone { s.gone += 1 }
+	}
+	let r = root(b)
+	if r.index>=0 {
+		s.hits = len(b.inbox.data[b.inbox.slot[r.index]].hits)
+		if ecs_world.has(b.falling, r) { s.dropped = b.falling.data[b.falling.slot[r.index]].dropped }
+	}
+	return s
+}
+
+// ---- saves ----
+
+fn _u32(a: archive.Archive, v: long) -> long = archive.wide(a, v, 4)
+
+fn _thing(a: archive.Archive, v: Thing) -> Thing {
+	var t = v
+	t.asset = archive.unsigned(a, t.asset)
+	t.material = _u32(a, t.material)
+	let show = archive.wide(a, t.show ? 1 : 0, 1)
+	if !a.writing&&show>1 { a.ok = false }
+	t.show = show!=0
+	return t
+}
+
+fn _chunk[T: real.Real](a: archive.Archive, z: T, v: shatter.ShatterChunk) -> shatter.ShatterChunk {
+	var c = v
+	c.owner = archive.entity(a, c.owner)
+	c.parent = archive.entity(a, c.parent)
+	let level = int(archive.wide(a, c.level, 2))
+	c.level = level
+	c.dormant = archive.flag(a, c.dormant)
+	c.anchored = archive.flag(a, c.anchored)
+	c.health = archive.wide(a, c.health, 8)
+	c.most = archive.wide(a, c.most, 8)
+	c.armor = archive.wide(a, c.armor, 8)
+	c.low_x = saves.held(a, z, c.low_x)
+	c.low_y = saves.held(a, z, c.low_y)
+	c.low_z = saves.held(a, z, c.low_z)
+	c.high_x = saves.held(a, z, c.high_x)
+	c.high_y = saves.held(a, z, c.high_y)
+	c.high_z = saves.held(a, z, c.high_z)
+	let mass = _u32(a, c.mass)
+	c.mass = mass
+	if !a.writing&&(level>=shatter.MOST_LEVELS||c.most<=0||c.most>shatter.MOST_HEALTH||c.health<0||c.health>c.most||c.armor<0||c.armor>shatter.MOST_HEALTH||mass<1||mass>shatter.MOST_MASS) { a.ok = false }
+	return c
+}
+
+fn _inbox[T: real.Real](a: archive.Archive, z: T, v: Inbox) -> Inbox {
+	let given = v.words
+	let hits = archive.many(a, v.hits, 24, _no_hit, h => _hit(a, h))
+	let blasts = archive.count(a, len(given)/shatter.BLAST, 48)
+	let words: [long] = []
+	for i in 0..blasts {
+		if !a.ok { break }
+		for k in 0..shatter.BLAST {
+			let old = a.writing ? given[shatter.BLAST*i+k] : long(0)
+			push(words, k==0||k==shatter.BLAST-1 ? archive.wide(a, old, 8) : saves.held(a, z, old))
+		}
+	}
+	let last = archive.unsigned(a, v.last)
+	if !a.writing&&(len(hits)>shatter.MOST_REQUESTS||blasts>shatter.MOST_AREAS) { a.ok = false }
+	return Inbox { hits, words, last }
+}
+fn _no_hit() -> shatter.ShatterHit = shatter.ShatterHit { key: 0, target: ecs.nobody(), amount: 0 }
+fn _hit(a: archive.Archive, v: shatter.ShatterHit) -> shatter.ShatterHit {
+	var h = v
+	h.key = archive.unsigned(a, h.key)
+	h.target = archive.entity(a, h.target)
+	h.amount = archive.wide(a, h.amount, 8)
+	return h
+}
+
+fn _changed[T: real.Real](a: archive.Archive, z: T, v: Changed) -> Changed {
+	var c = v
+	c.tick = _u32(a, c.tick)
+	c.any = archive.flag(a, c.any)
+	c.low_x = saves.held(a, z, c.low_x)
+	c.low_y = saves.held(a, z, c.low_y)
+	c.low_z = saves.held(a, z, c.low_z)
+	c.high_x = saves.held(a, z, c.high_x)
+	c.high_y = saves.held(a, z, c.high_y)
+	c.high_z = saves.held(a, z, c.high_z)
+	return c
+}
+
+fn _rules(a: archive.Archive, v: Rules) -> Rules {
+	var r = v
+	let most = _u32(a, r.most)
+	r.most = most
+	r.loads = archive.flag(a, r.loads)
+	r.pending = archive.flag(a, r.pending)
+	r.shared = archive.flag(a, r.shared)
+	r.bends = archive.flag(a, r.bends)
+	if !a.writing&&(most==0||most>fracture.MOST_MEMBERS) { a.ok = false }
+	return r
+}
+
+fn _falling[T: real.Real](a: archive.Archive, z: T, v: Falling) -> Falling {
+	var f = v
+	f.gravity = saves.held(a, z, f.gravity)
+	f.ground = saves.held(a, z, f.ground)
+	f.bounce = archive.signed(a, f.bounce, 4)
+	f.friction = archive.signed(a, f.friction, 4)
+	f.still = saves.held(a, z, f.still)
+	f.lifetime = _u32(a, f.lifetime)
+	f.most = _u32(a, f.most)
+	f.rate = _u32(a, f.rate)
+	f.external = archive.flag(a, f.external)
+	f.dropped = _u32(a, f.dropped)
+	f.brittle = archive.flag(a, f.brittle)
+	f.scatter = saves.held(a, z, f.scatter)
+	f.tumble = archive.signed(a, f.tumble, 4)
+	f.topple = archive.signed(a, f.topple, 4)
+	f.splits = archive.flag(a, f.splits)
+	f.impact = saves.held(a, z, f.impact)
+	if !a.writing&&!_sound_falling(z, f) { a.ok = false }
+	return f
+}
+fn _sound_falling[T: real.Real](z: T, f: Falling) -> bool {
+	let scatter = real.held(z, f.scatter)
+	let sound = f.bounce>=0&&f.bounce<=255&&f.friction>=0&&f.friction<=256&&long(f.most)!=0&&long(f.most)<=falls.MOST_BODIES&&long(f.rate)>=10&&long(f.rate)<=240
+	return sound&&!(scatter<z)&&!(real.whole(z, 64)<scatter)&&f.tumble>=0&&f.tumble<=2048&&f.topple>=0&&f.topple<=rubble.MOST_SPIN
+}
+
+fn _fourth(a: archive.Archive, v: ivec4) -> ivec4 {
+	let x = archive.signed(a, v.x, 4)
+	let y = archive.signed(a, v.y, 4)
+	let z = archive.signed(a, v.z, 4)
+	return ivec4 { x, y, z, w: archive.signed(a, v.w, 4) }
+}
+fn _body_saved(a: archive.Archive, v: Body) -> Body {
+	var b = v
+	b.owner = archive.entity(a, b.owner)
+	b.key = archive.unsigned(a, b.key)
+	b.born = _u32(a, b.born)
+	b.mass = _u32(a, b.mass)
+	b.external = archive.flag(a, b.external)
+	b.hard = archive.flag(a, b.hard)
+	let x = archive.signed(a, b.origin.x, 4)
+	let y = archive.signed(a, b.origin.y, 4)
+	b.origin = ivec3 { x, y, z: archive.signed(a, b.origin.z, 4) }
+	b.place = _fourth(a, b.place)
+	b.rest = _fourth(a, b.rest)
+	b.speed = _fourth(a, b.speed)
+	b.half = _fourth(a, b.half)
+	b.turn = _fourth(a, b.turn)
+	b.spin = _fourth(a, b.spin)
+	if !a.writing {
+		let state: [int] = []
+		for q in [b.place, b.rest, b.speed, b.half] { _put4(state, q) }
+		let turn: [int] = []
+		_put4(turn, b.turn)
+		_put4(turn, b.spin)
+		for _ in 0..4 { push(turn, 0) }
+		if !rubble.sound_body(state)||!rubble.sound_turn(turn) { a.ok = false }
+	}
+	return b
+}
+fn _no_body() -> Body {
+	let o = ivec4 { x: 0, y: 0, z: 0, w: 0 }
+	return Body {
+		owner: ecs.nobody(), key: 0, born: 0, mass: 1, origin: ivec3 { x: 0, y: 0, z: 0 }, place: o, rest: o, speed: o, half: o, turn: ivec4 { x: 0, y: 0, z: 0, w: rubble.ONE },
+		spin: o, external: false, hard: false
+	}
+}
+
+fn _splitting[T: real.Real](a: archive.Archive, z: T, v: Splitting) -> Splitting {
+	var s = v
+	s.pieces = _u32(a, s.pieces)
+	s.grid = _u32(a, s.grid)
+	s.deepest = int(archive.wide(a, s.deepest, 2))
+	s.least = saves.held(a, z, s.least)
+	s.per_face = archive.wide(a, s.per_face, 8)
+	if !a.writing&&(long(s.pieces)<2||long(s.pieces)>32||long(s.grid)<2||long(s.grid)>32||s.per_face<1||s.per_face>shatter.MOST_STRENGTH) { a.ok = false }
+	return s
+}
+
+fn _piece(a: archive.Archive, v: falls.DebrisPiece) -> falls.DebrisPiece {
+	let body = archive.entity(a, v.body)
+	return falls.DebrisPiece { body, gone: archive.flag(a, v.gone) }
+}
+fn _shard(a: archive.Archive, v: Shard) -> Shard {
+	let parent = archive.entity(a, v.parent)
+	return Shard { parent, cell: _u32(a, v.cell) }
+}
+fn no_record() -> shatter.ShatterSplit = shatter.ShatterSplit { key: 0, grid: 0, pieces: 0, focus: ivec3 { x: 0, y: 0, z: 0 }, radius: 0 }
+fn _record(a: archive.Archive, v: shatter.ShatterSplit) -> shatter.ShatterSplit {
+	var s = v
+	s.key = archive.unsigned(a, s.key)
+	s.grid = _u32(a, s.grid)
+	s.pieces = _u32(a, s.pieces)
+	let x = archive.signed(a, s.focus.x, 4)
+	let y = archive.signed(a, s.focus.y, 4)
+	s.focus = ivec3 { x, y, z: archive.signed(a, s.focus.z, 4) }
+	s.radius = archive.signed(a, s.radius, 4)
+	return s
+}
+
+fn parts[T: real.Real](b: Breaks[T]) -> [saves.Part] {
+	let z = b.zero
+	let w = b.w
+	let zero = real.bits(z)
+	let still = Changed { tick: 0, any: false, low_x: zero, low_y: zero, low_z: zero, high_x: zero, high_y: zero, high_z: zero }
+	let out = [
+		saves.Part { name: "destruction.destructible", version: 1, go: a => saves.pool(a, w, b.things, Thing { asset: 0, material: 0, show: false }, (e, c) => _thing(a, c)) },
+		saves.Part { name: "destruction.chunk", version: 1, go: a => saves.pool(a, w, b.chunks, _no_chunk(), (e, c) => _chunk(a, z, c)) },
+		saves.Part { name: "destruction.pending_bond", version: 1, go: a => saves.pool(a, w, b.waiting, Waiting { nothing: 0 }, (e, c) => c) },
+		saves.Part { name: "destruction.breakage", version: 1, go: a => saves.pool(a, w, b.broken, fracture.no_note(), (e, c) => fracture.note(a, c)) },
+		saves.Part { name: "destruction.damage_inbox", version: 1, go: a => saves.pool(a, w, b.inbox, Inbox { hits: [], words: [], last: 0 }, (e, c) => _inbox(a, z, c)) },
+		saves.Part { name: "destruction.dirty_region", version: 1, go: a => saves.pool(a, w, b.changed, still, (e, c) => _changed(a, z, c)) },
+		saves.Part { name: "destruction.settings", version: 1, go: a => saves.pool(a, w, b.rules, usual_rules(), (e, c) => _rules(a, c)) },
+		saves.Part { name: "destruction.root", version: 1, go: a => saves.pool(a, w, b.roots, Waiting { nothing: 0 }, (e, c) => c) },
+		saves.Part { name: "destruction.debris_settings", version: 1, go: a => saves.pool(a, w, b.falling, usual_falling(z), (e, c) => _falling(a, z, c)) },
+		saves.Part { name: "destruction.debris_body", version: 1, go: a => saves.pool(a, w, b.bodies, _no_body(), (e, c) => _body_saved(a, c)) },
+		saves.Part { name: "destruction.debris_piece", version: 1, go: a => saves.pool(a, w, b.fallen, falls.DebrisPiece { body: ecs.nobody(), gone: false }, (e, c) => _piece(a, c)) },
+		saves.Part { name: "destruction.runtime_fracture", version: 1, go: a => saves.pool(a, w, b.splitting, usual_splitting(z), (e, c) => _splitting(a, z, c)) },
+		saves.Part { name: "destruction.split_piece", version: 1, go: a => saves.pool(a, w, b.shards, Shard { parent: ecs.nobody(), cell: 0 }, (e, c) => _shard(a, c)) },
+		saves.Part { name: "destruction.split_record", version: 1, go: a => saves.pool(a, w, b.records, no_record(), (e, c) => _record(a, c)) },
+	]
+	for p in fracture.parts(b.frame) { push(out, p) }
+	return out
+}
+
+// ---- Tests: the sums were taken when two hundred random worlds gave the same bytes and answers as the C++ of engine/destruction, tick by tick ----
+
+fn _wall[T: real.Real](zero: T) -> Breaks[T]! {
+	let b = breaks(ecs_world.world(), zero)
+	let r = need_root(b)
+	b.falling.data[b.falling.slot[r.index]].impact = real.bits(real.whole(zero, 2))
+	b.falling.data[b.falling.slot[r.index]].brittle = true
+	let t = thing(b, Thing { asset: 7, material: 1, show: false })
+	let list: [ecs.Entity] = []
+	for y in 0..4 {
+		for x in 0..5 {
+			let low = space.Three { x: real.whole(zero, x), y: real.whole(zero, y), z: zero }
+			let high = space.Three { x: real.whole(zero, x+1), y: real.whole(zero, y+1), z: real.whole(zero, 1) }
+			let e = add_chunk(b, t, Chunk { parent: ecs.nobody(), health: 50, armor: 2, anchored: y==0, low, high, mass: 10 })
+			if x>0 { assert add_bond(b, list[len(list)-1], e, 60).index>=0 }
+			if y>0 { assert add_bond(b, list[5*y-5+x], e, 200).index>=0 }
+			push(list, e)
+		}
+	}
+	return b
+}
+
+fn _sum_of[T: real.Real](zero: T) -> u64! {
+	let b = _wall(zero)?
+	assert blast(b, 1, space.Three { x: real.whole(zero, 2), y: real.whole(zero, 1), z: zero }, real.whole(zero, 2), 40)
+	assert !blast(b, 1, space.Three { x: zero, y: zero, z: zero }, real.whole(zero, 1), 5)
+	for x in 0..5 { assert hit(b, shatter.ShatterHit { key: u64(2+x), target: b.chunks.owner[x], amount: 90 }) }
+	tick(b, 0)
+	ecs_world.put(b.splitting, b.things.owner[0], usual_splitting(zero))
+	for now in 1..90 { tick(b, now) }
+	let s = stats(b)
+	assert s.broken>40&&s.bodies>99&&s.gone>9&&s.resting>9
+	var sum: u64 = 14695981039346656037
+	for p in parts(b) {
+		let a = archive.writer()
+		p.go(a)
+		for v in a.data { sum = (sum^u64(v))*1099511628211 }
+		let r = archive.reader(a.data)
+		p.go(r)
+		let again = archive.writer()
+		p.go(again)
+		assert r.ok&&archive.left(r)==0&&str(again.data)==str(a.data)
+	}
+	return sum
+}
+
+test "a wall under a blast for ninety ticks" {
+	assert _sum_of(real.Fix { raw: 0 })?==1798183974547642229
+	assert _sum_of(real.Float { v: 0.0 })?==17037206218555795828
+}
+test "news are told once" {
+	let b = _wall(real.Fix { raw: 0 })?
+	ecs_world.put(b.splitting, b.things.owner[0], usual_splitting(b.zero))
+	let e = b.chunks.owner[19]
+	assert hit(b, shatter.ShatterHit { key: 9, target: e, amount: 1000 })&&!hit(b, shatter.ShatterHit { key: 9, target: e, amount: 1000 })
+	tick(b, 3)
+	let l = pending(b)
+	assert len(l)>0&&!l[0].loose&&l[0].event.who.index==e.index
+	assert changed_box(b)!=none
+	assert told(b, l[0])&&!told(b, l[0])
+	tick(b, 4)
+	assert len(b.shards.owner)>0
+}

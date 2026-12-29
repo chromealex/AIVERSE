@@ -1,0 +1,359 @@
+// Hands on the window of MARKUP: the keys that open and close it, and what mouse and fingers do on the stopped picture (marks, near and far).
+// Only for development; the game does not hear of it.
+use input_file as file
+use input_flow as flow
+use input_hands as hands
+use input_names as names
+use markup_shapes as shapes
+use math
+
+const NOTHING = 0
+const TOGGLE = 1
+const CLIP = 2
+const CLOSE = 3
+
+const _SHORTCUTS = "Markup.Shortcuts"
+const _CLIP = "Markup.Clip"
+const _MODAL = "Markup.Modal"
+const _ENTRY = "Markup.Entry"
+
+fn _bind(id: long, action: str, device, code, trigger: int, consume: bool) -> file.Binding {
+	let when: [file.Trigger] = trigger>=0 ? [names.trigger(trigger, 0.0)] : []
+	return file.Binding { id, action, control: names.control(device, code, 0), modifiers: [], triggers: when, consume }
+}
+
+fn _context(name: str, bindings: [file.Binding]) -> file.Context = file.Context { name, priority: 0, active: false, bindings }
+
+struct Shortcuts {
+	f: names.Flow
+	h: hands.Hands
+	held: {int: bool} // keys that MARKUP took: the game does not hear of them until they are up
+	finger: long
+	touching, focused: bool
+}
+
+struct Answer {
+	command: int
+	taken: bool // the game does not hear of it
+}
+
+// `keys`: for the window, a clip and to close (F9, F10, Escape as a rule).
+fn shortcuts(keys: [int]) -> Shortcuts {
+	let f = names.input()
+	for a in ["Markup.Toggle", "Markup.ClipToggle", "Markup.Close", "Markup.TouchOpen"] { names.define(f, names.boolean(a)) }
+	names.register(f, _context(_SHORTCUTS, [_bind(1, "Markup.Toggle", hands.KEYBOARD, keys[0], file.PRESSED, true)]))
+	names.register(f, _context(_CLIP, [_bind(2, "Markup.ClipToggle", hands.KEYBOARD, keys[1], file.PRESSED, true)]))
+	names.register(f, _context(_MODAL, [_bind(3, "Markup.Close", hands.KEYBOARD, keys[2], file.PRESSED, true)]))
+	names.register(f, _context(_ENTRY, [_bind(4, "Markup.TouchOpen", hands.TOUCH, 0, file.PRESSED, true)]))
+	names.activate(f, _SHORTCUTS, 0)
+	return Shortcuts { f, h: hands.hands(), held: {}, finger: 0, touching: false, focused: true }
+}
+
+// Other keys; false if one is unknown (of `count`) or two are the same.
+fn configure(s: Shortcuts, keys: [int], count: int) -> bool {
+	if any(keys, k => k<=0||k>=count)||keys[0]==keys[1]||keys[0]==keys[2]||keys[1]==keys[2] { return false }
+	let where = [_SHORTCUTS, _CLIP, _MODAL]
+	for i in 0..3 { names.rebind(s.f, where[i], long(i+1), names.control(hands.KEYBOARD, keys[i], 0), flow.ALLOW) }
+	return true
+}
+
+fn reset(s: Shortcuts) {
+	hands.away(s.h, s.f)
+	names.frame(s.f, 0.0)
+	s.held = {}
+	s.touching = false
+	s.focused = false
+}
+
+fn _turn(f: names.Flow, context: str, on: bool) {
+	if on&&!names.is_active(f, context) { names.activate(f, context, 0) }
+	if !on&&names.is_active(f, context) { names.deactivate(f, context) }
+}
+
+// `modal`: the window is open. `hit`: the finger is on the button that opens it; its end is taken even if the window has been closed.
+fn route(s: Shortcuts, e: hands.Told, modal, clips, hit: bool) -> Answer {
+	let no = Answer { command: NOTHING, taken: false }
+	if e.kind==hands.FOCUS_LOST {
+		reset(s)
+		return no
+	}
+	if e.kind==hands.FOCUS_GAINED { s.focused = true }
+	if e.kind==hands.FOCUS_GAINED||!s.focused { return no }
+	_turn(s.f, _CLIP, !modal&&clips)
+	_turn(s.f, _MODAL, modal)
+	_turn(s.f, _ENTRY, !modal)
+	if e.kind==hands.KEY_DOWN||e.kind==hands.KEY_UP {
+		let was = has(s.held, e.key)
+		if e.kind==hands.KEY_DOWN&&e.repeat { return Answer { command: NOTHING, taken: was } }
+		hands.hear(s.h, s.f, e)
+		let command = _command(s.f)
+		if e.kind==hands.KEY_UP {
+			remove(s.held, e.key)
+			return Answer { command: NOTHING, taken: was }
+		}
+		if command!=NOTHING { s.held[e.key] = true }
+		return Answer { command, taken: was||command!=NOTHING }
+	}
+	if e.kind<hands.TOUCH_BEGIN||e.kind>hands.TOUCH_CANCEL { return no }
+	if e.kind==hands.TOUCH_BEGIN&&!s.touching&&!modal&&hit {
+		s.touching = true
+		s.finger = e.finger
+	}
+	if !s.touching||s.finger!=e.finger { return no }
+	hands.hear(s.h, s.f, e)
+	let command = _command(s.f)
+	if e.kind>=hands.TOUCH_END { s.touching = false }
+	return Answer { command, taken: true }
+}
+
+fn _command(f: names.Flow) -> int {
+	var out = NOTHING
+	for e in names.frame(f, 0.0) {
+		if e.phase!=flow._TRIGGERED { continue }
+		if e.action=="Markup.Toggle"||e.action=="Markup.TouchOpen" { out = TOGGLE } else if out==NOTHING { out = e.action=="Markup.Close" ? CLOSE : CLIP }
+	}
+	return out
+}
+
+// ---- On the stopped picture ----
+
+const BEGIN = 0
+const MOVE = 1
+const END = 2
+const CANCEL = 3
+
+struct Gesture {
+	phase: int
+	frame: [u64]
+	x, y: f32 // on the picture, 0 to 1
+}
+
+// How the picture is to be shown other than before: nearer by `zoom` around a point of the window, and moved.
+value struct View { zoom, x, y, pan_x, pan_y: f32 }
+
+fn _still() -> View = View { zoom: 1.0, x: 0.0, y: 0.0, pan_x: 0.0, pan_y: 0.0 }
+
+const _NOBODY = 0
+const _MOUSE = 1
+const _FINGER = 2
+
+struct Drawing {
+	f: names.Flow
+	h: hands.Hands
+	owner: int // who draws a mark
+	first: long // the finger that may draw, if `drawing`
+	drawing: bool
+	frame: [u64]
+	rect, clip: [f64] // the whole picture in the window, and what is seen of it
+	fingers: {long: vec2}
+	view: View
+	panning, focused: bool
+	drag_x, drag_y: f32
+	x, y: f32 // the last point of the mark
+	over: [f64] // buttons over the picture, four numbers each
+}
+
+const _DRAWING = "Markup.Drawing"
+
+fn drawing() -> Drawing {
+	let f = names.input()
+	for a in ["Markup.DrawMouse", "Markup.DrawTouch", "Markup.ViewDrag"] { names.define(f, names.boolean(a)) }
+	for a in ["Markup.ViewWheel", "Markup.ViewPinch"] { names.define(f, file.Action { name: a, type: flow._AXIS_1D, modifiers: [], triggers: [] }) }
+	names.define(f, file.Action { name: "Markup.ViewTouchPan", type: flow._AXIS_2D, modifiers: [], triggers: [] })
+	let down = _bind(8, "Markup.ViewTouchPan", hands.TOUCH, 5, -1, false)
+	down.modifiers = [file.modifier(file.SWIZZLE, 0.1)]
+	names.register(f, _context(_DRAWING, [
+		_bind(1, "Markup.DrawMouse", hands.MOUSE_BUTTON, 0, file.PRESSED, true), _bind(2, "Markup.DrawTouch", hands.TOUCH, 0, file.PRESSED, true),
+		_bind(3, "Markup.ViewWheel", hands.WHEEL, 1, -1, false), _bind(4, "Markup.ViewDrag", hands.MOUSE_BUTTON, 2, -1, false),
+		_bind(5, "Markup.ViewDrag", hands.MOUSE_BUTTON, 1, -1, false), _bind(6, "Markup.ViewPinch", hands.TOUCH, 3, -1, false),
+		_bind(7, "Markup.ViewTouchPan", hands.TOUCH, 4, -1, false), down
+	]))
+	return Drawing { f, h: hands.hands(), owner: _NOBODY, first: 0, drawing: false, frame: array(4, u64(0)), rect: array(4, 0.0), clip: array(4, 0.0), fingers: {}, view: _still(), panning: false, focused: true, drag_x: 0.0, drag_y: 0.0, x: 0.0, y: 0.0, over: [] }
+}
+
+fn _cancel(d: Drawing) -> Gesture? {
+	if d.owner==_NOBODY { return none }
+	d.owner = _NOBODY
+	return Gesture { phase: CANCEL, frame: d.frame, x: d.x, y: d.y }
+}
+
+// Which picture is where. Another one ends the mark that is being drawn, and who holds a button since then draws nothing on it.
+fn surface(d: Drawing, frame: [u64], rect, clip: [f64], enabled: bool) -> Gesture? {
+	let spot: [f32] = [0.0, 0.0]
+	let good = enabled&&shapes.frame_good(frame, 0)&&shapes.on_picture(rect, rect[0], rect[1], spot)&&shapes.on_picture(clip, clip[0], clip[1], spot)
+	let stays = good&&shapes.frames_same(frame, d.frame, 0)&&names.is_active(d.f, _DRAWING)
+	if stays&&_same(rect, d.rect)&&_same(clip, d.clip) { return none }
+	let old = _cancel(d)
+	d.frame = array(4, u64(0))
+	if !stays {
+		d.view = _still()
+		names.deactivate(d.f, _DRAWING)
+		names.frame(d.f, 0.0)
+	}
+	if good {
+		d.frame = copy(frame)
+		d.rect = copy(rect)
+		d.clip = copy(clip)
+		if !stays { names.activate(d.f, _DRAWING, 0) }
+	}
+	return old
+}
+
+fn _same(a, b: [f64]) -> bool = a[0]==b[0]&&a[1]==b[1]&&a[2]==b[2]&&a[3]==b[3]
+
+fn clear(d: Drawing) -> Gesture? {
+	let zero = array(4, 0.0)
+	return surface(d, array(4, u64(0)), zero, zero, false)
+}
+
+// What has been asked of the view since the last call.
+fn take_view(d: Drawing) -> View? {
+	let v = d.view
+	if v.zoom==1.0&&v.pan_x==0.0&&v.pan_y==0.0 { return none }
+	d.view = _still()
+	return v
+}
+
+// A press on one of these buttons is theirs. A mark that is being drawn may pass under them.
+fn cover(d: Drawing, over: [f64]) { d.over = copy(over) }
+
+fn _seen(d: Drawing, x, y: f32) -> bool {
+	let c = d.clip
+	return f64(x)>=c[0]&&f64(y)>=c[1]&&f64(x)<=c[0]+c[2]&&f64(y)<=c[1]+c[3]
+}
+
+fn _free(d: Drawing, x, y: f32) -> bool {
+	if !_seen(d, x, y) { return false }
+	for i in 0..len(d.over)/4 {
+		let r = 4*i
+		if f64(x)>=d.over[r]&&f64(y)>=d.over[r+1]&&f64(x)<d.over[r]+d.over[r+2]&&f64(y)<d.over[r+1]+d.over[r+3] { return false }
+	}
+	return true
+}
+
+fn _two(d: Drawing) -> [vec2] {
+	let out: [vec2] = []
+	if len(d.fingers)==2 { for k in keys(d.fingers) { push(out, d.fingers[k]) } }
+	return out
+}
+
+fn draw(d: Drawing, e: hands.Told) -> Gesture? {
+	if e.kind==hands.FOCUS_LOST {
+		let old = _cancel(d)
+		hands.away(d.h, d.f)
+		names.frame(d.f, 0.0)
+		d.drawing = false
+		d.fingers = {}
+		d.panning = false
+		d.view = _still()
+		d.focused = false
+		return old
+	}
+	if e.kind==hands.FOCUS_GAINED { d.focused = true }
+	if e.kind==hands.FOCUS_GAINED||!d.focused { return none }
+	if e.kind==hands.RESIZED||e.kind==hands.KEYBOARD_CHANGED { return clear(d) }
+	let touch = e.kind>=hands.TOUCH_BEGIN&&e.kind<=hands.TOUCH_CANCEL
+	let mouse = e.kind==hands.MOUSE_DOWN||e.kind==hands.MOUSE_UP||e.kind==hands.MOUSE_MOVE
+	if !touch&&!mouse&&e.kind!=hands.MOUSE_WHEEL { return none }
+	// every finger is heard (a pinch needs two), but only the first one draws
+	if e.kind==hands.TOUCH_BEGIN&&!d.drawing&&len(d.fingers)==0 {
+		d.drawing = true
+		d.first = e.finger
+	}
+	let draws = touch&&d.drawing&&d.first==e.finger
+	let two = _two(d)
+	let many = len(d.fingers)>1
+	let before: f32 = len(two)==2 ? math.hypot(two[0].x-two[1].x, two[0].y-two[1].y) : 0.0
+	if e.kind==hands.TOUCH_BEGIN||e.kind==hands.TOUCH_MOVE { d.fingers[e.finger] = vec2(e.x, e.y) }
+	let mine = d.owner==_MOUSE&&mouse||d.owner==_FINGER&&draws
+	hands.hear(d.h, d.f, e)
+	let events = names.frame(d.f, 0.0)
+	if touch&&e.kind>=hands.TOUCH_END {
+		remove(d.fingers, e.finger)
+		if draws||len(d.fingers)==0 { d.drawing = false }
+	}
+	_look(d, e, many, before)
+	// a second finger, or a drag with another button, moves the picture: no mark
+	if d.owner==_FINGER&&len(d.fingers)>1||d.owner==_MOUSE&&d.panning { return _cancel(d) }
+	if touch&&!draws { return none }
+	if mine&&e.kind==hands.TOUCH_CANCEL { return _cancel(d) }
+	let spot: [f32] = [0.0, 0.0]
+	if mine {
+		for a in events {
+			if a.action!=(d.owner==_MOUSE ? "Markup.DrawMouse" : "Markup.DrawTouch") { continue }
+			if a.phase==flow._CANCELED { return _cancel(d) }
+			if a.phase==flow._COMPLETED {
+				if shapes.on_picture(d.rect, f64(e.x), f64(e.y), spot)&&_seen(d, e.x, e.y) { _at(d, spot) }
+				d.owner = _NOBODY
+				return _tell(d, END)
+			}
+		}
+		if e.kind!=hands.MOUSE_MOVE&&e.kind!=hands.TOUCH_MOVE||!_seen(d, e.x, e.y)||!shapes.on_picture(d.rect, f64(e.x), f64(e.y), spot)||spot[0]==d.x&&spot[1]==d.y { return none }
+		_at(d, spot)
+		return _tell(d, MOVE)
+	}
+	if d.owner!=_NOBODY||!shapes.frame_good(d.frame, 0)||d.panning||len(d.fingers)>1 { return none }
+	for a in events {
+		if a.phase!=flow._TRIGGERED||!(mouse&&a.action=="Markup.DrawMouse"||touch&&a.action=="Markup.DrawTouch") { continue }
+		if !_free(d, e.x, e.y) { return none }
+		if shapes.on_picture(d.rect, f64(e.x), f64(e.y), spot) {
+			d.owner = mouse ? _MOUSE : _FINGER
+			_at(d, spot)
+			return _tell(d, BEGIN)
+		}
+	}
+	return none
+}
+
+fn _at(d: Drawing, spot: [f32]) {
+	d.x = spot[0]
+	d.y = spot[1]
+}
+
+fn _tell(d: Drawing, phase: int) -> Gesture = Gesture { phase, frame: d.frame, x: d.x, y: d.y }
+
+// The wheel and two fingers bring the picture nearer, two fingers and the other buttons of the mouse move it.
+fn _look(d: Drawing, e: hands.Told, many: bool, before: f32) {
+	if !shapes.frame_good(d.frame, 0) {
+		d.panning = false
+		return
+	}
+	let wheel = names.value(d.f, "Markup.ViewWheel").x
+	if wheel!=0.0&&_free(d, e.x, e.y) { _nearer(d, math.pow(f32(1.15), min(max(wheel, -10.0), 10.0)), e.x, e.y) }
+	let drag = flow._moved(names.value(d.f, "Markup.ViewDrag"))
+	if drag&&!d.panning&&e.kind==hands.MOUSE_DOWN&&d.owner==_NOBODY&&_free(d, e.x, e.y) {
+		d.panning = true
+		d.drag_x = e.x
+		d.drag_y = e.y
+	} else if d.panning&&!drag { d.panning = false } else if d.panning&&e.kind==hands.MOUSE_MOVE {
+		_shift(d, e.x-d.drag_x, e.y-d.drag_y)
+		d.drag_x = e.x
+		d.drag_y = e.y
+	}
+	let two = _two(d)
+	if len(two)!=2||!many { return }
+	let pinch = names.value(d.f, "Markup.ViewPinch").x
+	if pinch!=0.0&&before>1.0 { _nearer(d, min(max((before+pinch)/before, 0.25), 4.0), (two[0].x+two[1].x)*0.5, (two[0].y+two[1].y)*0.5) }
+	let pan = names.value(d.f, "Markup.ViewTouchPan")
+	_shift(d, pan.x, pan.y)
+}
+
+fn _nearer(d: Drawing, times, x, y: f32) { d.view = View { zoom: d.view.zoom*times, x, y, pan_x: d.view.pan_x, pan_y: d.view.pan_y } }
+
+fn _shift(d: Drawing, x, y: f32) { d.view = View { zoom: d.view.zoom, x: d.view.x, y: d.view.y, pan_x: d.view.pan_x+x, pan_y: d.view.pan_y+y } }
+
+test "open and close" {
+	let s = shortcuts([70, 71, 50])
+	let key = hands.Told { kind: hands.KEY_DOWN, x: 0.0, y: 0.0, wheel_x: 0.0, wheel_y: 0.0, dx: 0.0, dy: 0.0, button: 0, key: 70, finger: 0, repeat: false }
+	let a = route(s, key, false, false, false)
+	assert a.command==TOGGLE&&a.taken
+	assert !configure(s, [1, 1, 2], 80)&&configure(s, [1, 2, 3], 80)
+}
+
+test "a mark with the mouse" {
+	let d = drawing()
+	let r = [0.0, 0.0, 100.0, 50.0]
+	surface(d, [1, 2, 40, 20], r, r, true)
+	if let g = draw(d, hands.told(hands.MOUSE_DOWN, 50.0, 25.0)) { assert g.phase==BEGIN&&g.x==0.5 } else { assert false }
+	if let g = draw(d, hands.told(hands.MOUSE_UP, 60.0, 25.0)) { assert g.phase==END&&d.owner==_NOBODY } else { assert false }
+}

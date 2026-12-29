@@ -417,7 +417,7 @@ uint64_t reaches(int runs) {
 }
 } // namespace
 
-int main(int argc, char** argv) {
+int main(int argc, char**) {
     same("slabs", slabs(150), kFloat ? 0x6f4ac756883ec8eb : 0x98a232d1499c7e38);
     uint64_t ground = 0;
     const uint64_t two = leaves(150, ground);

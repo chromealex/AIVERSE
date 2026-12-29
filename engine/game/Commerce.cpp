@@ -555,7 +555,7 @@ const char* commerceRefusal(Simulation& sim, GameCore&, uint8_t slot, CommerceOp
     }
 }
 
-bool commerceAct(Simulation& sim, GameCore& m, uint8_t slot, CommerceOp op, int premise, int64_t value) { return callMatch(sim, MatchCall::CommerceAct, MatchArgs().add(int64_t(slot)).add(int64_t(op)).add(int64_t(premise)).add(value)) != 0; }
+bool commerceAct(Simulation& sim, GameCore&, uint8_t slot, CommerceOp op, int premise, int64_t value) { return callMatch(sim, MatchCall::CommerceAct, MatchArgs().add(int64_t(slot)).add(int64_t(op)).add(int64_t(premise)).add(value)) != 0; }
 
 // ================================================================= the clock
 

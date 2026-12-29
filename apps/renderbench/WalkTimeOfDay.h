@@ -15,7 +15,7 @@
 // The rules are in engine/fledge/bench_day.fdg.
 #pragma once
 #include "engine/data/Json.h"
-#include "engine/fledge/BenchWalk.h"
+#include "engine/render/fledge/BenchWalk.h"
 #include "engine/render/Math3D.h"
 #include "engine/render/GiEnvironmentLight.h"
 #include "engine/render/PhysicalSky.h"

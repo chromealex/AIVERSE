@@ -10,7 +10,10 @@ using namespace nemi;
 namespace report = fledge::match_report;
 
 namespace {
-__attribute__((format(printf, 1, 2))) std::string printed(const char* format, ...) {
+#ifdef __GNUC__
+__attribute__((format(printf, 1, 2)))
+#endif
+std::string printed(const char* format, ...) {
     char out[2048];
     va_list list;
     va_start(list, format);

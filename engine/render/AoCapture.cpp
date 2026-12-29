@@ -32,7 +32,7 @@ std::optional<HybridAoGpuIndexedSource> encodeHybridAoDeformSource(gfx::Device& 
     const uint64_t fence = d.gpuSubmissionFence();
     const RtDeformJob* j = deform.job(jobIndex);
     AoBend b{.indices = indices.id, .index_at = most(indexOffset), .corners = indexCount, .bindable = indicesStorageBindable,
-             .same_frame = expectedFrame && deform.frame() == expectedFrame, .job = j != nullptr};
+             .same_frame = expectedFrame && deform.frame() == expectedFrame, .job = j != nullptr, .who = 0, .source = 0, .first = 0, .moved = 0, .points = 0};
     if (j) b.who = j->poseKey, b.source = j->source.id, b.first = j->firstVertex, b.moved = j->vertexCount, b.points = j->bufferVertices;
     {
         gfx::DeviceDoor door(d);
@@ -172,7 +172,7 @@ bool HybridAoRendererCapture::append(gfx::Device& d, const RtSourceItem& s, uint
               .vertices = g.vertexBuffer.id, .indices = g.indexBuffer.id, .vertex_at = most(g.vertexOffset), .index_at = most(g.indexOffset),
               .stride = g.vertexStride, .points = g.vertexCount, .corners = g.indexCount, .mask = s.mask, .node = s.node,
               .floats = g.positionFormat == gfx::VertexFormat::Float3, .words = g.indexType == gfx::IndexType::UInt32, .solid = g.opaque, .lost = s.deformable,
-              .bends = s.deforming, .boxed = s.hasBounds, .model = modelPrimitive, .rigid = rigidBoundsCertified, .posed_box = poseBoundsCertified, .job = job != nullptr};
+              .bends = s.deforming, .boxed = s.hasBounds, .model = modelPrimitive, .rigid = rigidBoundsCertified, .posed_box = poseBoundsCertified, .job = job != nullptr, .job_source = 0, .job_at = 0, .job_points = 0, .job_moved = 0, .box = {}, .world = {}, .look = {}};
     if (job) a.job_source = job->source.id, a.job_at = most(job->sourceOffset), a.job_points = job->bufferVertices, a.job_moved = job->vertexCount;
     a.box = {{s.boundsMin[0], s.boundsMin[1], s.boundsMin[2]}, {s.boundsMax[0], s.boundsMax[1], s.boundsMax[2]}};
     a.world = matrix(s.world), a.look = value(staticMaterial);

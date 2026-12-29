@@ -397,7 +397,7 @@ void GameClient::directControlDraw() {
             break;
         }
     }
-    view_->drawCanvas(batches);
+    view_->drawCanvas(overlay_, batches);
 }
 
 } // namespace nemi::client
