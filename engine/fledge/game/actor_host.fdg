@@ -1,5 +1,6 @@
 // The host of a match of people: the people of the players, what flies, lies about and drives, the solid world, and the rules. It plays in the
 // world of a match (game.Game), beside the systems of a grid or without them. actor.fdg builds it and runs its tick.
+use game/actor_bots
 use game/actor_gear
 use game/actor_people
 use game/actor_rules
@@ -112,6 +113,8 @@ struct Host {
 	harms: [int] // the kind of damage of each weapon there
 	last: actor_standing.Standing? // the rules and the match of the last one standing
 	rides: actor_vehicles.Rides // cars with a type, and the race
+	minds: actor_bots.Bots? // players of the computer that think
+	pace: [long] // of the last tick: its number, bots near, farther and far from players, thoughts, thoughts put off
 }
 
 // ---- space ----

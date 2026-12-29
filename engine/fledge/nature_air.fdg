@@ -11,12 +11,13 @@ use real
 use space
 use weather
 use winds
+use world_saves as saves
 
 // The components of the grid as climate_grid.fdg reads them.
 fn grid[T: real.Real](n: parts.Nature[T]) -> cells.Cells {
 	return cells.Cells {
-		grid: n.grid, list: n.list, alive: ecs.Living { gens: n.w.entities.gens, alive: n.w.entities.alive }, cell: parts.column(n.cell),
-		air: parts.column(n.air), ground: parts.column(n.ground), matter: parts.column(n.matter), hazard: parts.column(n.hazard)
+		grid: n.grid, list: n.list, alive: ecs.Living { gens: n.w.entities.gens, alive: n.w.entities.alive }, cell: saves.column(n.cell),
+		air: saves.column(n.air), ground: saves.column(n.ground), matter: saves.column(n.matter), hazard: saves.column(n.hazard)
 	}
 }
 

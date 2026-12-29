@@ -3,6 +3,7 @@ use bag_rules
 use body_walk
 use chances
 use combat
+use game/actor_bots
 use game/actor_gear
 use game/actor_host as host
 use game/actor_people
@@ -469,6 +470,7 @@ fn _answer(t: _Turn, kind, a, b: int) -> bool {
 		m.ASK_WEAR => return _wear(t, a, b)
 		m.ASK_LOOT_GONE => host.end_thing(h, t.things[a])
 		m.ASK_SKYDIVE => return actor_standing.skydive(h, a)
+		m.ASK_THINK => return actor_bots.think(h, a)
 		m.ASK_STEER => actor_standing.steer(h, a)
 		m.ASK_SEAT => return actor_vehicles.interact(h, a)
 		m.ASK_MAY_FIRE => return actor_vehicles.may_fire(h, a)

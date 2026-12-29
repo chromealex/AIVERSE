@@ -1,4 +1,5 @@
-// The server and the browser of network.cpp. Usage: node run.mjs <build-dir> [--print]
+// The server and the browser of network.cpp. Usage: node run.mjs <build-dir> [--print] [--calls: calls.fdg, only the
+// calls of gRPC, built by build_calls.sh]
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -95,7 +96,8 @@ await browser.close();
 server.close();
 server.closeAllConnections();
 if (loud) { process.stdout.write(result); process.exit(0); }
-const wanted = readFileSync(new URL('./wanted.txt', import.meta.url), 'utf8');
+let wanted = readFileSync(new URL('./wanted.txt', import.meta.url), 'utf8');
+if (process.argv.includes('--calls')) wanted = ['dropped: ', ...wanted.split('\n').filter((l) => /^(rpc|stream|one over)/.test(l))].sort().join('\n') + '\n';
 const [a, b] = [wanted, result].map((t) => t.split('\n'));
 let wrong = 0;
 for (let i = 0; i < Math.max(a.length, b.length); i++) if (a[i] !== b[i]) { wrong++; console.error(`wanted ${a[i]}\n   got ${b[i]}`); }

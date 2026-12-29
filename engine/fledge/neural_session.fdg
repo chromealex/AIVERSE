@@ -1,0 +1,621 @@
+// A neural network that is ready to run (SYNAPSE): planned once for the sizes of its inputs, then run as often as wanted.
+//
+//     let s = neural_session.open(neural_onnx.load(path)?, neural_session.options())?
+//     neural_session.give(s, "x", numbers)
+//     neural_session.run(s)?
+//     let y = neural_session.taken(s, "y")
+//
+// Where shapes depend on numbers of the run (NonZero, Range or Reshape with limits of the run, such as the length of a line of speech), the plan is made
+// in the first run. It says which numbers it was made with; a run in which they differ makes another plan, and the last few are kept.
+//
+// `run` works on the processor or on the GPU, in a frame of its own. With `encode` and `fetch` the steps go into a frame of the caller.
+use compute_profile
+use compute_twins
+use encoding
+use gpu
+use neural
+use neural_gpu
+use neural_model as net
+use neural_onnx
+use neural_plan as plans
+use time
+
+const AUTO = 0 // the GPU if it can
+const CPU = 1
+const GPU = 2
+
+// A device for computing, its kernels by neural_gpu, and who times the parts of its frames.
+struct Device {
+	g: gpu.Gpu
+	source: fn(int) -> ptr
+	timer: compute_profile.Timer
+}
+
+struct Options {
+	backend: int
+	shapes: [plans.Given] // sizes of inputs that the model leaves open
+	other: long // any other open size
+	fuse: bool // an activation joins the step before it
+	exact: bool // refuses a model with operators that do not give the same bits on every machine
+	seed: long // of the random operators
+	most: int // plans that are kept when shapes depend on numbers
+	device: Device?
+	profiler: compute_profile.Profiler? // each run of steps of one kind counts as a call of its entry in compute_twins.fdg
+}
+
+fn options() -> Options {
+	return Options { backend: CPU, shapes: [], other: 1, fuse: true, exact: false, seed: 0, most: 4, device: none, profiler: none }
+}
+
+struct Act {
+	step: neural.Step[f32]
+	kernel, count: int
+}
+
+// Steps first..last have one entry in the catalog of twins, -1: none.
+struct Group {
+	first, last, twin: int
+}
+
+// A plan with its memories.
+struct Ready {
+	plan: plans.Plan
+	weights, memory: [f32]
+	acts: [Act]
+	groups: [Group]
+	runner: neural_gpu.Runner?
+	refused: bool // by the device: AUTO asks it once for a plan
+}
+
+struct Session {
+	o: Options
+	numbered: net.Numbered
+	now: Ready? // none until the first run of a model whose shapes depend on numbers
+	kept: [Ready] // the one that was used last comes first
+	depends: bool
+	given: [plans.Port] // then the inputs, whose numbers wait in `stage`
+	stage: [[f32]]
+	made: int // plans that runs have made
+}
+
+// Numbers of an input or an output: `many` from `from` on. A run keeps them where they are, but another plan has others.
+struct Part {
+	data: [f32]
+	from, many: int
+}
+
+extern fn _bits_of(to: [int], from: [f32], bytes: long) = "memcpy"
+extern fn _floats_of(to: [f32], from: [int], bytes: long) = "memcpy"
+
+// ---- making a plan ready
+
+// Plans the model. With `inputs` the steps so far run whenever the plan asks for numbers; without, asking is a failure that begins with DEPENDS.
+fn _ready(m: net.Numbered, o: Options, inputs: [[f32]]?) -> Ready! {
+	let answers: [f32] = []
+	let weights: [f32] = []
+	let memory: [f32] = []
+	var known = 0
+	var done = 0
+	var round = 0
+	while true {
+		let settings = plans.Settings { shapes: o.shapes, other: o.other, fuse: o.fuse, exact: o.exact, seed: o.seed, answers: round, numbers: answers }
+		let plan = _planned(m, settings)?
+		let asks = plan.asks!=""||plan.many>0
+		known = _weigh(m, plan, known, weights)
+		if !asks {
+			let fresh: [f32] = array(plan.memory, 0.0)
+			let acts = _acts(plan, weights, fresh)
+			return Ready { plan, weights, memory: fresh, acts, groups: _groups(acts), runner: none, refused: false }
+		}
+		let first = len(memory)==0
+		while len(memory)<plan.memory { push(memory, 0.0) }
+		if let given = inputs {
+			if first {
+				for i in 0..min(len(plan.inputs), len(given)) { _fill(memory, plan.buffers[plan.inputs[i].buffer].offset, given[i], int(net.elements(plan.inputs[i].shape))) }
+			}
+		} else {
+			fail($"{DEPENDS} ('{plan.asks}' decides a shape at run time)")
+		}
+		// Each buffer of an unfinished plan has a place of its own, so the steps of the rounds before need not run again.
+		let acts = _acts(plan, weights, memory)
+		for k in done..len(acts) { _act(acts[k]) }
+		done = len(acts)
+		let from = plan.buffers[plan.asked].offset
+		for i in 0..plan.many { push(answers, memory[from+i]) }
+		round++
+	}
+}
+
+const DEPENDS = "SYNAPSE: shapes depend on input values"
+
+fn _planned(m: net.Numbered, s: plans.Settings) -> plans.Plan! {
+	if let plan = plans.plan(m.model, s, (t, i) => net.number(m.tensors[t], i)) { return plan } else e { fail("SYNAPSE: "+e) }
+}
+
+fn _fill(to: [f32], at: int, from: [f32], most: int) {
+	for i in 0..min(len(from), most) { to[at+i] = from[i] }
+}
+
+// The constants from number `known` on; those before are in `weights` already. How many there are now.
+fn _weigh(m: net.Numbered, plan: plans.Plan, known: int, weights: [f32]) -> int {
+	while len(weights)<plan.weight_count { push(weights, 0.0) }
+	let loose: [f32] = array(len(plan.constants), 0.0)
+	if len(loose)>0 { _floats_of(loose, plan.constants, 4*long(len(loose))) }
+	for k in known..len(plan.weights) {
+		let w = plan.weights[k]
+		if w.tensor<0 {
+			for i in 0..w.many { weights[w.at+i] = loose[w.from+i] }
+			continue
+		}
+		let t = m.tensors[w.tensor]
+		if net.whole(t.kind) {
+			for i in 0..w.many { weights[w.at+i] = f32(t.ints[i]) }
+		} else {
+			for i in 0..w.many { weights[w.at+i] = t.floats[i] }
+		}
+	}
+	return len(plan.weights)
+}
+
+fn _acts(plan: plans.Plan, w, a: [f32]) -> [Act] {
+	let bits: [int] = []
+	if any(plan.steps, s => s.kernel==neural.Q_MAT_MUL||s.kernel==neural.Q_CONV) {
+		for _ in 0..len(w) { push(bits, 0) }
+		if len(w)>0 { _bits_of(bits, w, 4*long(len(w))) }
+	}
+	let acts: [Act] = []
+	for s in plan.steps {
+		let slot = map(s.slots, q => plans.slot(plan, q))
+		push(acts, Act { step: neural.Step { w, a, bits, slot, i: s.i, f: s.f }, kernel: s.kernel, count: s.count })
+	}
+	return acts
+}
+
+fn _groups(acts: [Act]) -> [Group] {
+	let groups: [Group] = []
+	for k in 0..len(acts) {
+		let id = neural.twin(acts[k].kernel)
+		let twin = id=="" ? -1 : compute_twins.index(id)
+		if len(groups)>0&&groups[len(groups)-1].twin==twin { groups[len(groups)-1].last = k+1 } else { push(groups, Group { first: k, last: k+1, twin }) }
+	}
+	return groups
+}
+
+// ---- running a plan
+
+fn _act(a: Act) { neural.run(a.step, a.kernel, 0, neural.parts(a.kernel, a.count, a.step.i)) }
+
+fn _same(a: [f32], at: int, values: [f32]) -> bool {
+	if at+len(values)>len(a) { return false }
+	for i in 0..len(values) {
+		if gpu.bits(a[at+i])!=gpu.bits(values[i]) { return false }
+	}
+	return true
+}
+
+fn _guard_place(r: Ready, g: plans.Guard) -> int = r.plan.buffers[g.buffer].offset
+
+// False: a number differs from the one that the plan was made with.
+fn _run_here(r: Ready, p: compute_profile.Profiler?) -> bool {
+	var next = 0
+	for group in r.groups {
+		let began = group.twin>=0 ? compute_profile.begin(p) : long(-1)
+		for k in group.first..group.last {
+			let checked = _checked(r, next, k)
+			if checked<0 {
+				compute_profile.end(p, group.twin, compute_profile.CPU, began)
+				return false
+			}
+			next = checked
+			_act(r.acts[k])
+		}
+		compute_profile.end(p, group.twin, compute_profile.CPU, began)
+	}
+	return _checked(r, next, len(r.acts))>=0
+}
+
+// Guard `next` and those behind it that belong before `step`. The one that is next then, -1: one does not hold.
+fn _checked(r: Ready, next, step: int) -> int {
+	var n = next
+	while n<len(r.plan.guards)&&r.plan.guards[n].step<=step {
+		let g = r.plan.guards[n]
+		if !_same(r.memory, _guard_place(r, g), g.values) { return -1 }
+		n++
+	}
+	return n
+}
+
+// ---- the GPU
+
+fn _runner(r: Ready, d: Device) -> neural_gpu.Runner? {
+	var given: long = 0
+	for port in r.plan.outputs {
+		if port.buffer>=0 { given = max(given, r.plan.buffers[port.buffer].offset+net.elements(port.shape)) }
+	}
+	for g in r.plan.guards { given = max(given, long(_guard_place(r, g))+len(g.values)) }
+	return neural_gpu.open(d.g, d.source, map(r.acts, a => neural_gpu.words(a.step, a.kernel, a.count)), r.weights, len(r.memory), given)
+}
+
+// Gives a new plan its buffers. A failure only when the GPU was asked for.
+fn _adopt(r: Ready, o: Options) -> ! {
+	if o.backend==CPU||o.backend==AUTO&&r.refused { return }
+	if let d = o.device {
+		r.runner = _runner(r, d)
+		r.refused = r.runner==none
+		if r.refused&&o.backend==GPU { fail("SYNAPSE: the GPU kernels could not be created on this device: "+gpu.last_error(d.g)) }
+	} else if o.backend==GPU {
+		fail("SYNAPSE: Backend::Gpu needs SessionOptions::device")
+	}
+}
+
+fn _send(r: Ready, n: neural_gpu.Runner) {
+	for port in r.plan.inputs {
+		let at = r.plan.buffers[port.buffer].offset
+		neural_gpu.give(n, at, r.memory[at..at+int(net.elements(port.shape))])
+	}
+}
+
+fn _bytes(r: Ready, ports: [plans.Port]) -> long {
+	var n: long = 0
+	for port in ports {
+		if port.buffer>=0 { n += 4*net.elements(port.shape) }
+	}
+	return n
+}
+
+fn _write_down(s: Session, r: Ready, n: neural_gpu.Runner) -> bool {
+	if let p = s.o.profiler { if compute_profile.active(p) {
+		if let d = s.o.device { return _write_timed(r, n, p, d.timer) }
+		} }
+	return neural_gpu.encode(n, 0, len(r.acts))
+}
+
+// A scope for each group; the inputs count with the first one.
+fn _write_timed(r: Ready, n: neural_gpu.Runner, p: compute_profile.Profiler, timer: compute_profile.Timer) -> bool {
+	var first = true
+	for g in r.groups {
+		if g.twin<0 {
+			if !neural_gpu.encode(n, g.first, g.last) { return false }
+			continue
+		}
+		let scope = compute_profile.begin_gpu(p, timer, n.g)
+		if first { compute_profile.add_transfer(p, g.twin, _bytes(r, r.plan.inputs), 0) }
+		first = false
+		let ok = neural_gpu.encode(n, g.first, g.last)
+		compute_profile.end_gpu(p, n.g, g.twin, scope)
+		if !ok { return false }
+	}
+	return true
+}
+
+fn _take(r: Ready, back: [f32]) {
+	for port in r.plan.outputs {
+		if port.buffer<0 { continue }
+		let at = r.plan.buffers[port.buffer].offset
+		for i in at..at+int(net.elements(port.shape)) { r.memory[i] = back[i] }
+	}
+}
+
+// A plan with guards on the GPU: a frame for each stretch between them, so that they can be looked at. False: one does not hold.
+fn _run_there(r: Ready, n: neural_gpu.Runner) -> bool! {
+	let cuts = unique(map(r.plan.guards, g => g.step))
+	push(cuts, len(r.acts))
+	var from = 0
+	var next = 0
+	var back: [f32] = []
+	for cut in cuts {
+		gpu.begin_frame(n.g, 8, 8)
+		if from==0 { _send(r, n) }
+		let ok = neural_gpu.encode(n, from, cut)
+		gpu.end_frame(n.g)
+		if !ok||!gpu.wait_submitted(n.g)||!gpu.healthy(n.g) { fail("SYNAPSE: GPU work failed: "+gpu.last_error(n.g)) }
+		back = neural_gpu.results(n)
+		if len(back)==0 { fail("SYNAPSE: GPU read-back failed: "+gpu.last_error(n.g)) }
+		while next<len(r.plan.guards)&&r.plan.guards[next].step<=cut {
+			let g = r.plan.guards[next]
+			if !_same(back, _guard_place(r, g), g.values) { return false }
+			next++
+		}
+		from = cut
+	}
+	_take(r, back)
+	return true
+}
+
+// ---- sessions
+
+// Of a model that holds its numbers (neural_model.settle).
+fn open(m: net.Model, o: Options) -> Session! {
+	let s = Session { o, numbered: net.numbered(m), now: none, kept: [], depends: false, given: [], stage: [], made: 0 }
+	if let r = _ready(s.numbered, o, none) {
+		_adopt(r, o)?
+		s.now = r
+		return s
+	} else e {
+		if !starts_with(e, DEPENDS) { fail(e) }
+	}
+	s.depends = true
+	for i in m.inputs {
+		var shape = copy(i.shape)
+		for g in o.shapes { if g.name==i.name { shape = copy(g.shape) } }
+		for d in 0..len(shape) { if shape[d]<0 { shape[d] = o.other } }
+		push(s.given, plans.Port { buffer: -1, weight: 0, whole: net.whole(i.kind), shape })
+		push(s.stage, array(int(net.elements(shape)), 0.0))
+	}
+	if o.backend==GPU {
+		if let d = o.device {
+			if !neural_gpu.supported(d.g) { fail("SYNAPSE: the GPU kernels are not supported on this device") }
+		} else {
+			fail("SYNAPSE: Backend::Gpu needs SessionOptions::device")
+		}
+	}
+	return s
+}
+
+// Gives the buffers of the GPU back.
+fn close(s: Session) {
+	if on_gpu(s) { if let d = s.o.device { gpu.wait_submitted(d.g) } }
+	if let r = s.now { _close(r) }
+	for r in s.kept { _close(r) }
+	s.now = none
+	s.kept = []
+}
+
+fn _close(r: Ready) {
+	if let n = r.runner { neural_gpu.close(n) }
+	r.runner = none
+}
+
+fn on_gpu(s: Session) -> bool {
+	if s.o.backend==CPU { return false }
+	if s.depends { if let d = s.o.device { return neural_gpu.supported(d.g) } }
+	if let r = s.now { return r.runner!=none }
+	return false
+}
+
+fn run(s: Session) -> ! {
+	if s.depends { return _run_depending(s, s.o.backend==CPU) }
+	if let r = s.now {
+		if let n = r.runner { return _run_on(s, r, n) }
+	}
+	return run_here(s)
+}
+
+// On the processor, also where the session has a GPU.
+fn run_here(s: Session) -> ! {
+	if s.depends { return _run_depending(s, true) }
+	if let r = s.now {
+		if !_run_here(r, s.o.profiler) { fail(MOVED) }
+	} else {
+		fail(CLOSED)
+	}
+}
+
+const MOVED = "SYNAPSE: a data-dependent value changed between planning and running"
+const CLOSED = "SYNAPSE: the session is closed"
+
+fn _run_on(s: Session, r: Ready, n: neural_gpu.Runner) -> ! {
+	gpu.begin_frame(n.g, 8, 8)
+	_send(r, n)
+	let ok = _write_down(s, r, n)
+	let why = ok ? "" : "SYNAPSE: GPU encode failed: "+gpu.last_error(n.g)
+	gpu.end_frame(n.g)
+	// Who waits here is held up: that time counts for the last kernel.
+	let began = time.monotonic()
+	if !gpu.wait_submitted(n.g)||!gpu.healthy(n.g) { fail("SYNAPSE: GPU work failed: "+gpu.last_error(n.g)) }
+	if !ok { fail(why) }
+	fetch(s)?
+	if let p = s.o.profiler {
+		if compute_profile.active(p)&&len(r.groups)>0 { compute_profile.add_host_time(p, r.groups[len(r.groups)-1].twin, compute_profile.GPU, time.monotonic()-began) }
+	}
+}
+
+// Sends the inputs and writes the steps into the frame that is open.
+fn encode(s: Session) -> ! {
+	if s.depends { fail("SYNAPSE: shapes of this model depend on data; use run()") }
+	if let r = s.now {
+		if let n = r.runner {
+			_send(r, n)
+			if !_write_down(s, r, n) { fail("SYNAPSE: GPU encode failed: "+gpu.last_error(n.g)) }
+			return
+		}
+	}
+	fail("SYNAPSE: the session has no GPU")
+}
+
+// Reads the outputs back when that frame is done.
+fn fetch(s: Session) -> ! {
+	if let r = s.now {
+		if let n = r.runner {
+			let back = neural_gpu.results(n)
+			if len(back)==0 { fail("SYNAPSE: GPU read-back failed: "+gpu.last_error(n.g)) }
+			if let p = s.o.profiler {
+				if compute_profile.active(p)&&len(r.groups)>0 { compute_profile.add_transfer(p, r.groups[len(r.groups)-1].twin, 0, 4*long(len(back))) }
+			}
+			_take(r, back)
+			return
+		}
+	}
+	fail("SYNAPSE: the session has no GPU")
+}
+
+fn _load(s: Session, r: Ready) {
+	for i in 0..min(len(r.plan.inputs), len(s.stage)) {
+		let port = r.plan.inputs[i]
+		_fill(r.memory, r.plan.buffers[port.buffer].offset, s.stage[i], int(net.elements(port.shape)))
+	}
+}
+
+fn _attempt(s: Session, r: Ready, here: bool) -> bool! {
+	_load(s, r)
+	if !here {
+		if r.runner==none { _adopt(r, s.o)? } // made by run_here
+		if let n = r.runner { return _run_there(r, n) }
+	}
+	return _run_here(r, s.o.profiler)
+}
+
+fn _run_depending(s: Session, here: bool) -> ! {
+	if let r = s.now {
+		if _attempt(s, r, here)? { return }
+		for i in 0..len(s.kept) {
+			let other = s.kept[i]
+			if let old = s.now { s.kept[i] = old }
+			s.now = other
+			if _attempt(s, other, here)? { return }
+		}
+	}
+	let fresh = _ready(s.numbered, s.o, s.stage)?
+	if let old = s.now {
+		insert(s.kept, 0, old)
+		while len(s.kept)>max(s.o.most, 1)-1 { _close(pop(s.kept)) }
+	}
+	s.now = fresh
+	s.made += 1
+	if _attempt(s, fresh, here)? { return }
+	// The GPU rounds in its own way: a number that the plan was made with came out a little different.
+	if !here&&_run_here(fresh, s.o.profiler) { return }
+	fail(MOVED)
+}
+
+// ---- what goes in and comes out
+
+fn _at(ports: [net.Port], name: str) -> int {
+	for i in 0..len(ports) { if ports[i].name==name { return i } }
+	return -1
+}
+
+fn input(s: Session, name: str) -> Part? {
+	let i = _at(s.numbered.model.inputs, name)
+	if i<0 { return none }
+	if s.depends { return Part { data: s.stage[i], from: 0, many: len(s.stage[i]) } }
+	if let r = s.now { return _part(r, r.plan.inputs[i]) }
+	return none
+}
+
+fn output(s: Session, name: str) -> Part? {
+	let i = _at(s.numbered.model.outputs, name)
+	if i<0 { return none }
+	if let r = s.now { return _part(r, r.plan.outputs[i]) }
+	return none
+}
+
+fn _part(r: Ready, port: plans.Port) -> Part {
+	let many = int(net.elements(port.shape))
+	return port.buffer<0 ? Part { data: r.weights, from: port.weight, many } : Part { data: r.memory, from: r.plan.buffers[port.buffer].offset, many }
+}
+
+// False: no such input, or another count of numbers.
+fn give(s: Session, name: str, numbers: [f32]) -> bool {
+	if let p = input(s, name) {
+		if p.many!=len(numbers) { return false }
+		for i in 0..p.many { p.data[p.from+i] = numbers[i] }
+		return true
+	}
+	return false
+}
+
+// A copy; empty if there is no such output.
+fn taken(s: Session, name: str) -> [f32] {
+	if let p = output(s, name) { return p.data[p.from..p.from+p.many] }
+	return []
+}
+
+fn input_shape(s: Session, name: str) -> [long]? {
+	let i = _at(s.numbered.model.inputs, name)
+	if i<0 { return none }
+	if s.depends { return s.given[i].shape }
+	if let r = s.now { return r.plan.inputs[i].shape }
+	return none
+}
+
+// Of a model whose shapes depend on numbers: that of the last run.
+fn output_shape(s: Session, name: str) -> [long]? {
+	let i = _at(s.numbered.model.outputs, name)
+	if i<0 { return none }
+	if let r = s.now { return r.plan.outputs[i].shape }
+	return none
+}
+
+// ---- tests
+
+struct _Draws {
+	state, sum: u64
+}
+
+fn _add(d: _Draws, v: long) { d.sum = unchecked((d.sum^u64(v&0xffffffff))*1099511628211) }
+
+fn _pick(d: _Draws, many: int) -> int {
+	var x = d.state
+	x ^= unchecked(x<<13)
+	x ^= x>>7
+	x ^= unchecked(x<<17)
+	d.state = x
+	return int((x>>20)%u64(many))
+}
+
+fn _add_outputs(d: _Draws, s: Session) {
+	for port in s.numbered.model.outputs {
+		for n in output_shape(s, port.name)??[] { _add(d, n) }
+		for x in taken(s, port.name) { _add(d, x==x ? gpu.bits(x) : 1) }
+	}
+}
+
+// Some runs with numbers of all sizes; those of a second run are what is left of the first.
+fn _try(d: _Draws, m: net.Model, o: Options) {
+	if let s = open(m, o) {
+		for _ in 0..5 {
+			let most = 1+_pick(d, 6)
+			for port in m.inputs {
+				if let p = input(s, port.name) {
+					for i in 0..p.many {
+						let v = _pick(d, 4096)
+						p.data[p.from+i] = net.whole(port.kind) ? f32(v%most) : f32(v-2048)/512.0
+					}
+				}
+			}
+			if let _ = run(s) { _add_outputs(d, s) } else e { for c in e { _add(d, c) } }
+			_add(d, s.made)
+			_add(d, len(s.kept))
+		}
+		close(s)
+	} else e {
+		for c in e { _add(d, c) }
+	}
+}
+
+const _FILES = "attention_block cnn_pose conv1d_vocoder dyn_len_a dyn_len_b humanoid_locomotion image_ops legacy_fp16 mlp_policy quant_policy recurrent reduce_pointwise scatter_scan seek_policy seek_policy_q stft_atan upscale_x2"
+
+test "the networks of tests/neural give the same bits as in C++" {
+	let d = _Draws { state: 88172645463325252, sum: 1469598103934665603 }
+	for name in split(_FILES, " ") {
+		let m = neural_onnx.load("../../tests/neural/fixtures/"+name+".onnx")?
+		for k in 0..4 {
+			let o = options()
+			o.other = [1, 3, 8, 2][k]
+			o.fuse = k!=1
+			o.exact = k==3
+			o.seed = k
+			o.most = 1+k
+			_try(d, m, o)
+		}
+	}
+	assert d.sum==11632427520900447396
+}
+
+test "each run of steps of one kind is a call for the profiler" {
+	let m = neural_onnx.load("../../tests/neural/fixtures/attention_block.onnx")?
+	let o = options()
+	let p = compute_profile.new_profiler()
+	o.profiler = p
+	let s = open(m, o)?
+	run(s)? // it is not asked to count yet
+	compute_profile.start(p, 1)
+	run(s)?
+	compute_profile.end_frame(p, 1, 0.0, 0.0)
+	if let r = s.now {
+		let kinds = unique(map(r.groups, g => g.twin))
+		assert len(kinds)>=2
+		for t in kinds { assert compute_profile.totals(p)[t].cpu_calls==len(filter(r.groups, g => g.twin==t)) }
+	}
+}

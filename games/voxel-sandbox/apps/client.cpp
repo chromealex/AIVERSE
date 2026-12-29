@@ -16,9 +16,8 @@
 #include "apps/client/HostQuality.h"
 #include "apps/client/HostShaderDefines.h"
 #include "engine/render/Renderer3D.h"
-#include "engine/render/ImGuiLayer.h"
+#include "engine/render/FlatDraw.h"
 #include "engine/i18n/Localization.h"
-#include "imgui.h"
 #include <cstdio>
 #include <filesystem>
 #include <memory>
@@ -36,7 +35,7 @@ struct App{
 #ifndef __EMSCRIPTEN__
     net::UdpListener udp;net::WsListener ws;
 #endif
-    render::Renderer3D renderer;render::ImGuiLayer gui;render::Mesh cube;voxelgame::view::ChunkRenderer chunks;
+    render::Renderer3D renderer;render::FlatDraw over;render::Mesh cube;voxelgame::view::ChunkRenderer chunks;
     i18n::Localization lang;voxelgame::view::Look look;std::string projectRoot;
     lib::gameplay::inputflow::InputFlow actions;platform::InputFlowAdapter inputAdapter{actions};ui::TouchControls touch;
     client::HostQuality quality;   // picture quality by frame time on phones and tablets
@@ -44,7 +43,7 @@ struct App{
     void init(gfx::Device& device){
         client::applyHostShaderDefines(renderer,device);
         renderer.init(device);renderer.setShadowQuality(render::ShadowQuality::Low);quality.start(renderer,device);renderer.lighting.tonemap=false;
-        gui.init(device,"engine/fonts/ui.ttf",17);
+        over.init(device,"engine/fonts/ui.ttf",17);
         render::MeshBuilder b;b.color(render::rgba(255,255,255)).box({0,0.5f,0},{1,1,1});cube=b.upload(device);
         voxelgame::view::installInput(actions,[this](const auto& path,auto& out){return platform::readContentFile(projectRoot+"/"+path,out);});
         lang.load([](const auto& path,auto& out){return platform::readContentFile(path,out);},"en",{"engine/lang"});
@@ -120,7 +119,7 @@ struct App{
         float day=voxelgame::daylight(snap.time,content.config.dayTicks);
         auto eye=me.pos+Vec3{{},content.config.motor.eye,{}};auto eyeCell=cellOf(eye);auto origin=chunkOrigin(chunkOf(eyeCell));
         chunks.sync(device,client->world(),content.blocks,eyeCell,day,6);
-        device.beginFrame(platform::framebufferWidth(),platform::framebufferHeight());gui.newFrame(dt);
+        device.beginFrame(platform::framebufferWidth(),platform::framebufferHeight());over.newFrame();
         render::float3 sky{0.47f*day+0.02f,0.66f*day+0.03f,0.98f*day+0.06f};
         renderer.lighting.fogColor=sky;renderer.lighting.fogDensity=1.6f/float(content.config.viewRadius*16);
         auto cam=look.camera(local(eye,origin));
@@ -139,37 +138,36 @@ struct App{
             for(auto& e:edges)renderer.line(c[e[0]],c[e[1]],render::rgba(20,20,20,230));}
         gfx::PassDesc pass;pass.clearColor[0]=sky.x;pass.clearColor[1]=sky.y;pass.clearColor[2]=sky.z;renderer.render(pass);
         hud(snap,me,day);
-        gui.render();device.endPass();device.endFrame();
+        over.render();device.endPass();device.endFrame();
     }
     void hud(const voxelgame::Snapshot& snap,const voxelgame::Player& me,float day){
-        auto* draw=ImGui::GetForegroundDrawList();float w=float(platform::windowWidth()),h=float(platform::windowHeight()),cx=w/2,cy=h/2;
-        draw->AddLine({cx-8,cy},{cx+8,cy},IM_COL32_WHITE,2);draw->AddLine({cx,cy-8},{cx,cy+8},IM_COL32_WHITE,2);
+        using render::rgba;constexpr uint32_t white=~0u;const float w=over.width(),h=over.height(),cx=w/2,cy=h/2;
+        over.line(cx-8,cy,cx+8,cy,white,2);over.line(cx,cy-8,cx,cy+8,white,2);
         const auto [x0,y0,cell,gap]=hotbar();
         for(int i=0;i<voxelgame::kHotbar;++i){float x=x0+float(i)*(cell+gap);
-            draw->AddRectFilled({x,y0},{x+cell,y0+cell},IM_COL32(20,20,24,170),4);
+            over.rect(x,y0,x+cell,y0+cell,rgba(20,20,24,170),4);
             const auto& st=me.hotbar[static_cast<size_t>(i)];
-            if(st.count&&st.block){auto c=content.blocks[st.block].colors[3];draw->AddRectFilled({x+8,y0+8},{x+cell-8,y0+cell-8},IM_COL32((c>>16)&255,(c>>8)&255,c&255,255),3);
-                if(!content.config.creative){char n[8];std::snprintf(n,sizeof n,"%u",st.count);draw->AddText({x+cell-6-ImGui::CalcTextSize(n).x,y0+cell-20},IM_COL32_WHITE,n);}}
-            if(i==selected)draw->AddRect(ImVec2(x-2,y0-2),ImVec2(x+cell+2,y0+cell+2),IM_COL32_WHITE,5.0f,0,3.0f);}
+            if(st.count&&st.block){auto c=content.blocks[st.block].colors[3];over.rect(x+8,y0+8,x+cell-8,y0+cell-8,rgba((c>>16)&255,(c>>8)&255,c&255,255),3);
+                if(!content.config.creative){char n[8];std::snprintf(n,sizeof n,"%u",st.count);over.text(over.fontSize(),x+cell-6-over.textSize(over.fontSize(),n).x,y0+cell-20,white,n);}}
+            if(i==selected)over.frame(x-2,y0-2,x+cell+2,y0+cell+2,white,5,3);}
         if(!content.config.creative)for(int i=0;i<int(content.config.playerHealth)/2;++i){float x=x0+float(i)*18,y=touch.active()?y0+cell+8:y0-22;bool full=me.health>=2*(i+1),half=me.health==2*i+1;
-            draw->AddRectFilled({x,y},{x+14,y+12},full?IM_COL32(220,40,40,255):half?IM_COL32(150,40,40,255):IM_COL32(60,20,20,200),3);}
+            over.rect(x,y,x+14,y+12,full?rgba(220,40,40,255):half?rgba(150,40,40,255):rgba(60,20,20,200),3);}
         if(me.hasBreaking&&me.breakProgress){auto need=std::max<uint32_t>(1,content.blocks[client->world().blockOr(me.breaking,kAir)].breakTicks);float f=std::min(1.0f,float(me.breakProgress)/float(need));
-            draw->AddRectFilled({cx-30,cy+18},{cx+30,cy+24},IM_COL32(0,0,0,150),2);draw->AddRectFilled({cx-30,cy+18},{cx-30+60*f,cy+24},IM_COL32(255,255,255,220),2);}
-        ImGui::SetNextWindowPos({12+platform::safeAreaInsets().left,12+platform::safeAreaInsets().top+(touch.active()?86.f:0.f)});ImGui::SetNextWindowBgAlpha(0.5f);
+            over.rect(cx-30,cy+18,cx+30,cy+24,rgba(0,0,0,150),2);over.rect(cx-30,cy+18,cx-30+60*f,cy+24,rgba(255,255,255,220),2);}
         const bool emptyStatus=client->ready()&&playing()&&client->connected()&&!debug;
-        ImGui::Begin("##voxel",nullptr,(emptyStatus?ImGuiWindowFlags_NoBackground:0)|ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoInputs);
-        if(!client->ready())ImGui::TextUnformatted(lang.tr("voxel.connecting").c_str());
-        else if(!playing()){ImGui::PushTextWrapPos(560);ImGui::TextUnformatted(lang.tr("voxel.controls").c_str());ImGui::PopTextWrapPos();}
-        if(!client->connected())ImGui::TextUnformatted(lang.tr("voxel.disconnected").c_str());
-        if(debug){auto st=chunks.stats();
-            ImGui::Text("%d fps  pos %.1f %.1f %.1f  chunk %d %d %d",fps,me.pos.x.toDouble(),me.pos.y.toDouble(),me.pos.z.toDouble(),int(me.pos.x.floorInt()>>4),int(me.pos.y.floorInt()>>4),int(me.pos.z.floorInt()>>4));
-            ImGui::Text("chunks %zu  meshes %zu  queued %zu  triangles %zu",client->world().chunks().size(),st.meshes,st.pending,st.triangles);
-            ImGui::Text("tick %u  day %.2f  mobs %zu  players %zu",snap.tick,double(day),snap.mobs.size(),snap.players.size()+1);}
-        ImGui::End();
-        if(me.health<=0&&client->ready()){draw->AddRectFilled({0,0},{w,h},IM_COL32(120,0,0,110));auto t=lang.tr("voxel.dead");auto sz=ImGui::CalcTextSize(t.c_str());draw->AddText({cx-sz.x/2,cy-40},IM_COL32_WHITE,t.c_str());}
-        touch.draw();
+        over.openPanel(12+platform::safeAreaInsets().left,12+platform::safeAreaInsets().top+(touch.active()?86.f:0.f),emptyStatus?0.f:0.5f);
+        if(!client->ready())over.row(lang.tr("voxel.connecting"));
+        else if(!playing())over.row(lang.tr("voxel.controls"),white,560);
+        if(!client->connected())over.row(lang.tr("voxel.disconnected"));
+        if(debug){auto st=chunks.stats();char line[200];const auto show=[&](const char* format,auto... with){std::snprintf(line,sizeof line,format,with...);over.row(line);};
+            show("%d fps  pos %.1f %.1f %.1f  chunk %d %d %d",fps,me.pos.x.toDouble(),me.pos.y.toDouble(),me.pos.z.toDouble(),int(me.pos.x.floorInt()>>4),int(me.pos.y.floorInt()>>4),int(me.pos.z.floorInt()>>4));
+            show("chunks %zu  meshes %zu  queued %zu  triangles %zu",client->world().chunks().size(),st.meshes,st.pending,st.triangles);
+            show("tick %u  day %.2f  mobs %zu  players %zu",snap.tick,double(day),snap.mobs.size(),snap.players.size()+1);}
+        over.closePanel();
+        if(me.health<=0&&client->ready()){over.rect(0,0,w,h,rgba(120,0,0,110));auto t=lang.tr("voxel.dead");over.text(over.fontSize(),cx-over.textSize(over.fontSize(),t).x/2,cy-40,white,t);}
+        touch.draw(over);
     }
-    void shutdown(gfx::Device& device){chunks.shutdown(device);platform::setPointerLock(false);gui.shutdown();device.destroyBuffer(cube.vb);device.destroyBuffer(cube.ib);renderer.shutdown();}
+    void shutdown(gfx::Device& device){chunks.shutdown(device);platform::setPointerLock(false);over.shutdown();device.destroyBuffer(cube.vb);device.destroyBuffer(cube.ib);renderer.shutdown();}
 };
 }
 // Voxel projects (game.json "module": "voxel") in the one game client (apps/client/main.cpp dispatches here).
