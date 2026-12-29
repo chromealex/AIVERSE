@@ -1,0 +1,161 @@
+use archive as ar
+use ecs_world as world
+use fs
+use game/archive as save
+use game/persistent_ecs as kept
+use workshop_chunks as chunks
+use game/command
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pools
+use game/rule_scripts
+use game/workshop_fields as fields
+use game/workshop_rules as rules
+use game_data as data
+use process
+
+fn _read(name:str)->str! {
+	let file=(process.env("CPATH")??"../..")+"/examples/native/mechanics520/"+name
+	return fs.read(file,0,fs.info(file)?.size)?
+}
+
+fn _attach(m:run.Run,s:rule_scripts.Scripts,doc:data.Node,placed:[pools.Entity],found:[rules.Runtime],mode:int)->! {
+	let bindings=fields.read(doc,placed,e=>pools.alive(m.g.living,e))?
+	push(bindings,fields.Binding {e:placed[0],id:"Nexus",values:[4,0]})
+	if mode==1 {push(bindings,fields.Binding {e:placed[2],id:"Nexus",values:[7,10000]})}
+	if mode==2 {s.commands=[]}
+	let x=rules.install(m,bindings,s)?
+	rules.actions(x,bindings)?
+	push(found,x)
+}
+fn _match(found:[rules.Runtime],mode:int)->setup.Played! {
+	return setup.begin_with(setup.Wish {
+		rules:_read("rules.json")?,map_:_read("maps/workshop.json")?,seed:41,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
+		},(m,s,d,doc,p)=>_attach(m,s,doc,p,found,mode))?
+}
+
+test "Workshop rules on the original map reproduce the first five actions of mechanics520_actions_tests.cpp" {
+	let found:[rules.Runtime]=[]
+	let p=_match(found,0)?
+	let g=p.g
+	let r=found[0]
+	let runner=p.placed[0]
+	let witness=p.placed[1]
+	let gate=p.placed[5]
+	let who=pools.in_world(runner)
+	assert run.step(p.run)
+	let c=command.new_command()
+	c.tick=g.tick
+	c.units=[runner]
+	c.player=2
+	assert !rules.action(r,"nexus_pulse",c)&&r.cursor==0
+	c.player=1
+	c.args_=[2]
+	assert !rules.action(r,"nexus_pulse",c)
+	c.args_=[]
+	c.target_=witness
+	assert !rules.action(r,"nexus_pulse",c)
+	c.target_=pools.nobody()
+	assert rules.action(r,"nexus_pulse",c)&&r.cursor==1
+	assert pools.get(g.unit,runner).hp==num.of(85)&&pools.get(g.unit,witness).hp==num.of(95)
+	assert !rules.deliver(r,runner,num.of(20),1,(e,n)=>_unexpected_hit(e,n))
+	assert rules.action(r,"oath_equip",c)&&!rules.action(r,"oath_equip",c)
+	assert r.promises.data[0].count==0&&pools.get(g.unit,runner).hp==num.of(75)
+	assert r.gear.data[0].items[0]==0x4f410000
+	c.target_=witness
+	assert rules.action(r,"forensics_interview",c)&&!rules.action(r,"forensics_interview",c)
+	let at=world.row(r.social.people,who)
+	assert r.social.people.data[at].knowledge==2
+	let before=run.write(p.run)
+	assert run.step(p.run)
+	assert r.social.people.data[at].knowledge==6&&!r.social.contacts.data[world.row(r.social.contacts,who)].on
+	assert !rules.action(r,"glyph_learn",c)
+	c.tick=g.tick
+	assert !rules.action(r,"forensics_interview",c)
+	c.target_=gate
+	assert !rules.action(r,"glyph_toggle",c)
+	assert rules.action(r,"glyph_learn",c)&&!rules.action(r,"glyph_learn",c)
+	assert rules.action(r,"glyph_toggle",c)&&!pools.get(g.bridge_laid,gate).laid
+	let sum=run.checksum(p.run)
+	assert run.read(p.run,before)==""
+	assert r.social.people.data[at].knowledge==2&&r.cursor==1&&r.gates.data[0]==0
+	assert run.step(p.run)
+	assert rules.action(r,"glyph_learn",c)&&rules.action(r,"glyph_toggle",c)
+	assert run.checksum(p.run)==sum
+}
+
+fn _unexpected_hit(e:pools.Entity,n:num.Num) {assert false}
+
+test "Workshop rules disable an ambiguous channel, expire the oath and stay passive without cards" {
+	for mode in 1..3 {
+		let found:[rules.Runtime]=[]
+		let p=_match(found,mode)?
+		let r=found[0]
+		if mode==1 {assert len(r.links.owner)==0&&r.present}
+		if mode==2 {assert len(r.links.owner)==2&&len(r.gates.owner)==0&&len(r.gear.owner)==0&&len(r.slots.owner)==0}
+		let c=command.new_command()
+		c.units=[p.placed[0]]
+		c.player=1
+		assert !rules.action(r,"nexus_pulse",c)
+		p.g.tick=90
+		c.tick=90
+		assert !rules.action(r,"oath_equip",c)
+		rules._expiry(r)
+		assert r.promises.data[0].count==0&&r.promises.data[0].last==90
+	}
+}
+
+test "Workshop rules reject malformed saved gear, custody and link" {
+	let gear=ar.writer()
+	rules._gear(gear,rules.Gear {slots:[3,3],items:[1,2]})
+	assert !gear.ok
+	let file=ar.reader([1,17,0])
+	rules._file(file,rules.File {transfers:[],claims:[]})
+	assert !file.ok
+	let link=ar.writer()
+	rules._link(link,rules.Link {peer:pools.in_world(pools.nobody()),share:1})
+	assert !link.ok
+}
+
+test "Workshop rules preserve private evidence and reject an inconsistent glyph vocabulary" {
+	let f=rules.File {transfers:[1,6,2,3,4,5,0,6,7,8],claims:[4,1,3,2,0,8,2]}
+	let w=ar.writer()
+	rules._file(w,f)
+	assert w.ok&&len(w.data)==3+69+41
+	let a=ar.reader(w.data)
+	let read=rules._file(a,rules.File {transfers:[],claims:[]})
+	assert a.ok&&ar.left(a)==0&&read.claims[4]==0&&read.transfers[9]==8
+	let pages=array(64,0)
+	pages[0]=4
+	let broken=ar.writer()
+	rules._book(broken,rules.Book {revision:1,player:1,last:1,pages})
+	assert !broken.ok
+}
+
+test "Workshop rules reproduce the native persistent chunks and read later saves" {
+	let found: [rules.Runtime]=[]
+	let p=_match(found,0)?
+	let parts=p.run.project_parts
+	let c=command.new_command()
+	c.player=1
+	c.units=[p.placed[0]]
+	assert run.step(p.run)
+	for id in ["nexus_pulse","oath_equip","forensics_interview","glyph_learn","glyph_toggle"] {
+		c.tick=p.g.tick
+		if id=="forensics_interview" {c.target_=p.placed[1]}
+		if id=="glyph_learn" {c.target_=p.placed[5]}
+		assert rules.action(found[0],id,c)
+		assert run.step(p.run)
+	}
+	assert len(parts.all)==12
+	for tick in [8,13,31] {
+		while p.g.tick<tick {assert run.step(p.run)}
+		let expected=chunks.select(chunks.read(tick)?,map(parts.all,s=>s.id))?
+		let actual=save.writer()
+		assert kept.through(parts,actual,none)==""
+		assert len(actual.data)==len(expected)
+		for i in 0..len(expected) {assert actual.data[i]==expected[i]}
+	}
+	for tick in [8,13,31] {chunks.roundtrip(parts,tick)?}
+}

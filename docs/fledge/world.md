@@ -2,6 +2,8 @@
 
 Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Workshop rules](../agent-handoffs/fledge-world-workshop-rules.md) bind Nexus, Oath, Forensics and Glyph to existing match entities and dispatch five authorized actions.
+
 [Authored plans](../agent-handoffs/fledge-world-authored-plans.md) share definition decoding and order eligibility across project modules.
 
 [Waypoint planners](../agent-handoffs/fledge-world-waypoints.md) observe actual arrivals and dispatch movement through the match command owner. [Learned routes](../agent-handoffs/fledge-world-waypoint-learning.md) use a pinned policy and can learn from observed movement outcomes. [Collective routing](../agent-handoffs/fledge-world-waypoint-collective.md) assigns lanes through mind_groups and synchronizes the second leg. [Decision analysis](../agent-handoffs/fledge-world-waypoint-analysis.md) forecasts the next action and checks its observed outcome. [Authorized training capture](../agent-handoffs/fledge-world-waypoint-capture.md) records accepted planner actions.

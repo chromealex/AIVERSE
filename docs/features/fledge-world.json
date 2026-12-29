@@ -3,6 +3,9 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/workshop_rules.fdg",
+    "tests/fledge/modules/workshop_rules_test.fdg",
+    "docs/agent-handoffs/fledge-world-workshop-rules.md",
     "engine/fledge/game/ai_orders.fdg",
     "engine/fledge/game/authored_plans.fdg",
     "tests/fledge/modules/authored_plans_test.fdg",
