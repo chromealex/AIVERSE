@@ -1,0 +1,331 @@
+// What the window of Studio is asked for by agents and by the mouse: the arguments of its panels, the weather of the nature view, a finished
+// drag of the transform tool, a camera over a planet. Everything is checked here before the host touches a renderer.
+// The host is apps/studio-native/StudioHost.cpp.
+// GPU-TWIN: exempt — one request of a person or an agent.
+// SIMD: exempt — as above.
+use game_data as data
+use json_tree
+use ops
+
+extern fn remainder(x, y: f64) -> f64
+
+fn _is_finite(x: f64) -> bool = x-x==0.0
+
+fn _value(at: data.Node) -> f64 = at.kind==data.NUMBER&&is_f64(at.text) ? f64(at.text) : 1.0e308*10.0
+
+fn _node(text: str) -> data.Node = data.Node { kind: data.NUMBER, text: text, names: [], items: [] }
+
+fn _on(at: data.Node, name: str) -> bool = data.member(at, name).kind==data.TRUTH&&data.member(at, name).text=="true"
+
+fn _params(a: ops.Ask) -> data.Node = data.member(a.params, "params")
+
+fn _in_words(word, list: str) -> bool = word!=""&&!contains(word, " ")&&contains(" "+list+" ", " "+word+" ")
+
+// ---- panels. Names of the panels of older editors still work
+
+const _MOVED = " animation_assets>anim_assets animation_graph>anim_graph animation_rig>anim_rig animation_attachments>attachments "+
+	"animation_authoring>animation studio_asset_audit>asset_audit lens_cameras>actor studio_camera_bookmarks>scene tools>scene FpsWindow>actor "+
+	"ModelingWindow>modeling AnimationWindow>model_anim spectrafx_gpu_assets>fx_functions spectrafx_graph>fx_graph spectrafx_vfx_graph>fx_graph "+
+	"static-geometry>static_geometry studio_extensions>extensions studio_frame_capture>frame_capture studio_snapshot_diff>snapshot_diff "
+
+fn _panel(id: str) -> str {
+	for word in split(_MOVED, " ") { if starts_with(word, id+">")&&!contains(id, ">") { return word[len(id)+1..] } }
+	return id
+}
+
+fn _flag(p, out: data.Node, name, wrong: str) -> ! {
+	if !data.has_name(p, name) { return }
+	if data.member(p, name).kind!=data.TRUTH { fail(name+wrong) }
+	data.put(out, name, data.member(p, name))
+}
+
+// {"params", "known": is there a device with that name}: what changes of the device.
+fn _device(a: ops.Ask) -> data.Node! {
+	let p = _params(a)
+	let out = data.new_object()
+	if data.has_name(p, "device") {
+		if data.member(p, "device").kind!=data.TEXT { fail("device must be a preset id (device_list) or 'none'") }
+		if !ops.flag_param(a, "known") { fail("unknown device (see device_list)") }
+		data.put(out, "device", data.member(p, "device"))
+	}
+	if data.has_name(p, "orientation") {
+		let way = data.text_in(p, "orientation", "")
+		if way!="portrait"&&way!="landscape" { fail("orientation: portrait or landscape") }
+		data.put(out, "landscape", ops.truth(way=="landscape"))
+	}
+	_flag(p, out, "safeArea", " must be boolean")?
+	return out
+}
+
+fn _weather(a: ops.Ask) -> data.Node! {
+	let p = _params(a)
+	let out = data.new_object()
+	if _on(p, "off") {
+		data.put(out, "off", ops.truth(true))
+		return out
+	}
+	for name in ["time", "clouds", "storm"] {
+		if !data.has_name(p, name) { continue }
+		let x = _value(data.member(p, name))
+		if !(x>=0.0&&x<=1.0) { fail(name+" must be between 0 and 1") }
+		data.put(out, name, _node(json_tree.places(x, 3)))
+	}
+	return out
+}
+
+// {"params", "file": what fx_get said about the effect}
+fn _effect(a: ops.Ask) -> data.Node! {
+	let p = _params(a)
+	let out = data.new_object()
+	if _on(p, "stop") {
+		data.put(out, "stop", ops.truth(true))
+		return out
+	}
+	let effect = data.text_in(p, "effect", "")
+	if effect==""||effect=="fx" { fail("'effect' must be an effect name (fx_list)") }
+	let file = data.member(a.params, "file")
+	if data.has_name(file, "error") { fail(data.text_in(file, "error", "")) }
+	if data.has_name(file, "parseError") { fail("fx/"+effect+".json: "+data.text_in(file, "parseError", "")) }
+	data.put(out, "effect", data.text_of(effect))
+	_flag(p, out, "loop", " must be boolean")?
+	_flag(p, out, "moving", " must be boolean")?
+	if data.has_name(p, "speed") {
+		let speed = _value(data.member(p, "speed"))
+		if !(speed>=0.1&&speed<=2.0) { fail("speed must be between 0.1 and 2") }
+		data.put(out, "speed", _node(json_tree.places(speed, 3)))
+	}
+	if data.has_name(p, "quality") {
+		let quality = data.text_in(p, "quality", "")
+		if !_in_words(quality, "off low medium high") { fail("quality: off, low, medium or high") }
+		data.put(out, "quality", data.text_of(quality))
+	}
+	for old in split("x y z scale color advance freeze pitch distance", " ") {
+		if data.has_name(p, old) { fail("'"+old+"' was an ImGui editor option; the Studio Effects preview plays at its own origin (loop, moving, speed, quality)") }
+	}
+	return out
+}
+
+// {"params", "known": is the material in the library}
+fn _material(a: ops.Ask) -> data.Node! {
+	let p = _params(a)
+	let out = data.new_object()
+	if data.has_name(p, "material") {
+		let name = data.member(p, "material")
+		if name.kind!=data.TEXT { fail("material must be a library material name; save inline materials with material_set first") }
+		if !ops.flag_param(a, "known") { fail("unknown material (material_list)") }
+		data.put(out, "material", name)
+	}
+	if data.has_name(p, "shape") { fail("'shape' was an ImGui editor option; the Studio Materials preview uses its own mesh") }
+	return out
+}
+
+// {"params", "answer": of shader_graph_validate for a graph, of shader_graph_get for a name}
+fn _graph(a: ops.Ask) -> data.Node! {
+	let p = _params(a)
+	let answer = data.member(a.params, "answer")
+	let out = data.new_object()
+	if data.has_name(p, "graph") {
+		if data.member(p, "graph").kind!=data.OBJECT { fail("graph must be an object") }
+		if data.has_name(answer, "error") { fail(data.text_in(answer, "error", "")) }
+		if data.has_name(answer, "ok")&&!_on(answer, "ok") { fail("invalid shader graph: "+data.write(answer)) }
+		data.put(out, "graph", data.member(p, "graph"))
+	} else {
+		if data.text_in(p, "name", "")=="" { fail("give name (shader_graph_list) or graph") }
+		if data.has_name(answer, "error") { fail(data.text_in(answer, "error", "")) }
+	}
+	if data.has_name(p, "name") { data.put(out, "name", data.text_of(data.text_in(p, "name", ""))) }
+	return out
+}
+
+// ---- the nature view: {"params", "showcase", "live": it shows the running game, "enabled", "nature", "forest": as they are now}
+
+struct _Nature {
+	params, settings: data.Node
+	strict: bool // out of range is wrong; if not, the nearest that is right
+}
+
+fn _amount(n: _Nature, name: str, low, high: f64, whole: bool) -> ! {
+	if !data.has_name(n.params, name) { return }
+	let x = data.member(n.params, name)
+	let v = _value(x)
+	if !_is_finite(v)||whole&&floor(v)!=v { fail("Invalid nature setting: "+name) }
+	if n.strict&&(v<low||v>high) { fail("Out of range: "+name) }
+	data.put(n.settings, name, v<low ? _node(json_tree.places(low, 1)) : v>high ? _node(json_tree.places(high, 1)) : x)
+}
+
+// Gives {"settings": those that were given, "enabled", "nature", "display": how it is shown, "steps"}.
+fn _nature(a: ops.Ask) -> data.Node! {
+	let p = _params(a)
+	let showcase = ops.flag_param(a, "showcase")
+	let n = _Nature { params: p, settings: data.new_object(), strict: showcase }
+	for name in split(showcase ? "enabled playing grass flames sound reset forest hierarchical horizon nature" : "enabled playing grass flames sound reset", " ") {
+		if data.has_name(p, name)&&data.member(p, name).kind!=data.TRUTH { fail("Expected boolean: "+name) }
+	}
+	let display = data.new_object()
+	var nature = ops.flag_param(a, "nature")
+	var enabled = data.has_name(p, "enabled") ? _on(p, "enabled") : ops.flag_param(a, "enabled")
+	if showcase {
+		for name in ["forest", "hierarchical", "horizon", "treeGeometry", "lodScale"] { if data.has_name(p, name) { data.put(display, name, data.member(p, name)) } }
+		if data.has_name(p, "debug") { data.put(display, "forestMask", data.member(p, "debug")) }
+		if data.has_name(p, "grassQuality") { data.put(display, "quality", data.member(p, "grassQuality")) }
+		let meadow = data.member(p, "grassMeadow")
+		if data.has_name(p, "grassMeadow")&&meadow.kind!=data.TEXT&&meadow.kind!=data.OBJECT { fail("Expected grass meadow preset or object") }
+		if data.has_name(p, "nature") { nature = _on(p, "nature") }
+		enabled = nature||(data.has_name(p, "forest") ? _on(p, "forest") : ops.flag_param(a, "forest"))
+	}
+	for name in ["playing", "grass", "flames", "sound"] { if data.has_name(p, name) { data.put(n.settings, name, data.member(p, name)) } }
+	_amount(n, "speed", 0.0, 8.0, false)?
+	_amount(n, "volume", 0.0, 1.0, false)?
+	_amount(n, "windSpeed", 0.0, 60.0, false)?
+	_amount(n, "windDirection", -360.0, 360.0, false)?
+	_amount(n, "cellMeters", 0.0, 64.0, true)?
+	_amount(n, "humidity", 0.0, 1.0, false)?
+	_amount(n, "shoreSand", 0.0, 40.0, false)?
+	_amount(n, "advanceTicks", 0.0, 600.0, true)?
+	let steps = data.member(n.settings, "advanceTicks")
+	let fire = data.member(p, "ignite")
+	if data.has_name(p, "ignite")&&!(abs(_value(data.member(fire, "x")))<=1.0e9&&abs(_value(data.member(fire, "z")))<=1.0e9) {
+		fail("Ignition requires world coordinates x and z.")
+	}
+	if data.has_name(p, "ignite")||steps.kind==data.NUMBER&&_value(steps)!=0.0 {
+		if ops.flag_param(a, "live") { fail("The running game's PHYSIS is read-only.") }
+		if !enabled { fail("Enable the nature preview first.") }
+	}
+	let out = data.new_object()
+	data.put(out, "settings", n.settings)
+	data.put(out, "enabled", ops.truth(enabled))
+	data.put(out, "nature", ops.truth(nature))
+	data.put(out, "display", display)
+	return out
+}
+
+// ---- the transform tool: {"tool": "move", "rotate" or "scale", "move": [x, y, z], "degrees", "factor", "axis"}
+// axis: 0..2 for one, 3 for all, 4..6 for the two others
+
+fn _moved(a: ops.Ask) -> data.Node! {
+	let tool = ops.text_param(a, "tool", "")
+	let degrees = f32(ops.number_param(a, "degrees", 0.0))
+	let factor = f32(ops.number_param(a, "factor", 1.0))
+	var size = f32(0.0)
+	for d in data.member(a.params, "move").items { size += abs(f32(_value(d))) }
+	return ops.truth(tool=="move" ? size>=f32(0.0001) : tool=="rotate" ? abs(degrees)>=f32(0.001) : abs(factor-f32(1.0))>=f32(0.0001))
+}
+
+// The first of these fields that the object has gets its new value.
+fn _put(out, current: data.Node, names: [str], digits: int, change: fn(f64) -> f64) {
+	for name in names {
+		if !data.has_name(current, name) { continue }
+		data.put(out, name, _node(json_tree.places(change(_value(data.member(current, name))), digits)))
+		return
+	}
+}
+
+// Also "current": the numbers of the object that may change, "ground": the height below it if it has to lie on the ground.
+fn _transform(a: ops.Ask) -> data.Node! {
+	let tool = ops.text_param(a, "tool", "")
+	let current = data.member(a.params, "current")
+	let axis = int(ops.whole_param(a, "axis", -1))
+	let out = data.new_object()
+	if tool=="move" {
+		let by = map(data.member(a.params, "move").items, d => _value(d))
+		let names = [["x"], ["y", "height"], ["z"]]
+		for i in 0..3 { if abs(by[i])>f64(f32(0.00001)) { _put(out, current, names[i], 4, v => v+by[i]) } }
+		if data.has_name(a.params, "ground") { data.put(out, "y", _node(json_tree.places(ops.number_param(a, "ground", 0.0), 4))) }
+		return out
+	}
+	for i in 0..3 {
+		let end = ["X", "Y", "Z"][i]
+		if tool=="rotate"&&axis==i { _put(out, current, ["rotation"+end], 3, v => remainder(v+ops.number_param(a, "degrees", 0.0), 360.0)) }
+		if tool=="scale"&&(axis==3||axis==i||axis>=4&&axis-4!=i) {
+			_put(out, current, ["scale"+end], 4, v => min(max(v*ops.number_param(a, "factor", 1.0), 0.001), 10000.0))
+		}
+	}
+	return out
+}
+
+// ---- cameras and pictures
+
+fn _within(at: data.Node, low, high: f64) -> data.Node! {
+	if at.kind!=data.NUMBER { fail("Numeric camera field required") }
+	let v = _value(at)
+	if !(v>=low&&v<=high) { fail("Camera field out of range") }
+	return at
+}
+
+// {"params"}: a camera over a planet, [x, y, z, distance, yaw, pitch].
+fn _orbit(a: ops.Ask) -> data.Node! {
+	let p = _params(a)
+	let target = data.member(p, "target")
+	if target.kind!=data.LIST||len(target.items)!=3||data.member(p, "ortho").kind!=data.TRUTH { fail("Camera target and orthographic flag required") }
+	let out = data.new_list()
+	for x in target.items { push(out.items, _within(x, -8192.0, 8192.0)?) }
+	push(out.items, _within(data.member(p, "distance"), 2.0, 8192.0)?)
+	push(out.items, _node(json_tree.places(remainder(f64(f32(_value(_within(data.member(p, "yaw"), -1000.0, 1000.0)?))), f64(f32(6.2831855))), 9)))
+	push(out.items, _within(data.member(p, "pitch"), -1.5707963, 1.5707963)?)
+	return out
+}
+
+// {"params"}: how far the camera of the effects view turns or comes nearer.
+fn _effect_camera(a: ops.Ask) -> data.Node! {
+	let p = _params(a)
+	if data.text_in(p, "action", "")=="cameraOrbit" {
+		if !(abs(_value(data.member(p, "dx")))<=250.0&&abs(_value(data.member(p, "dy")))<=250.0) { fail("FX cameraOrbit requires finite dx/dy within +/-250") }
+	} else if !(abs(_value(data.member(p, "amount")))<=250.0) { fail("FX cameraZoom amount must be finite within +/-250") }
+	return data.nothing()
+}
+
+// {"params"}: the longest side of a picture of an effect.
+fn _capture(a: ops.Ask) -> data.Node! {
+	let p = _params(a)
+	let side = data.member(p, "maxSide")
+	let n = ops.whole_of(side, 512)
+	if side.kind!=data.NOTHING&&(side.kind!=data.NUMBER||contains(side.text, ".")||contains(side.text, "e")||contains(side.text, "E")||n<128||n>768) {
+		fail("FX snapshot maxSide must be an integer in 128..768")
+	}
+	let ready = data.member(p, "requireReplayReady").kind
+	if ready!=data.NOTHING&&ready!=data.TRUTH { fail("requireReplayReady must be boolean") }
+	return ops.whole_node(n)
+}
+
+fn table() -> [ops.Op] = [
+	ops.Op { name: "panel", about: "", schema: "", needs: "", run: a => ops.result(data.text_of(_panel(ops.text_param(a, "id", "")))) },
+	ops.Op { name: "device", about: "", schema: "", needs: "", run: a => ops.result(_device(a)?) },
+	ops.Op { name: "weather", about: "", schema: "", needs: "", run: a => ops.result(_weather(a)?) },
+	ops.Op { name: "effect", about: "", schema: "", needs: "", run: a => ops.result(_effect(a)?) },
+	ops.Op { name: "material", about: "", schema: "", needs: "", run: a => ops.result(_material(a)?) },
+	ops.Op { name: "graph", about: "", schema: "", needs: "", run: a => ops.result(_graph(a)?) },
+	ops.Op { name: "nature", about: "", schema: "", needs: "", run: a => ops.result(_nature(a)?) },
+	ops.Op { name: "moved", about: "", schema: "", needs: "", run: a => ops.result(_moved(a)?) },
+	ops.Op { name: "transform", about: "", schema: "", needs: "", run: a => ops.result(_transform(a)?) },
+	ops.Op { name: "orbit", about: "", schema: "", needs: "", run: a => ops.result(_orbit(a)?) },
+	ops.Op { name: "effect_camera", about: "", schema: "", needs: "", run: a => ops.result(_effect_camera(a)?) },
+	ops.Op { name: "capture", about: "", schema: "", needs: "", run: a => ops.result(_capture(a)?) },
+]
+
+fn _said(run: fn(ops.Ask) -> data.Node!, text: str) -> str {
+	let params = data.parse(replace(text, "'", "\""))??data.nothing()
+	if let out = run(ops.Ask { params: params, around: data.nothing(), file: [] }) { return replace(data.write(out), "\"", "'") } else e { return e }
+}
+
+test "panels" {
+	assert _panel("tools")=="scene"&&_panel("scene")=="scene"&&_panel("FpsWindow")=="actor"&&_panel("")==""&&_panel("tool")=="tool"
+	assert _said(_weather, "{'params':{'time':0.5,'storm':1}}")=="{'time':0.5,'storm':1}"&&_said(_weather, "{'params':{'clouds':1.1}}")=="clouds must be between 0 and 1"
+	assert _said(_effect, "{'params':{'effect':'boom','loop':true,'speed':2}}")=="{'effect':'boom','loop':true,'speed':2}"
+	assert _said(_effect, "{'params':{'effect':'boom','color':1}}")=="'color' was an ImGui editor option; the Studio Effects preview plays at its own origin (loop, moving, speed, quality)"
+	assert _said(_device, "{'params':{'device':'phone','orientation':'portrait'},'known':true}")=="{'device':'phone','landscape':false}"
+}
+
+test "nature" {
+	assert _said(_nature, "{'params':{'windSpeed':99,'enabled':true}}")=="{'settings':{'windSpeed':60},'enabled':true,'nature':false,'display':{}}"
+	assert _said(_nature, "{'params':{'windSpeed':99,'forest':true},'showcase':true}")=="Out of range: windSpeed"
+	assert _said(_nature, "{'params':{'forest':true,'debug':'depth'},'showcase':true}")=="{'settings':{},'enabled':true,'nature':false,'display':{'forest':true,'forestMask':'depth'}}"
+	assert _said(_nature, "{'params':{'advanceTicks':3}}")=="Enable the nature preview first."
+}
+
+test "a finished drag" {
+	assert _said(_moved, "{'tool':'move','move':[0.00004,0,0.00004]}")=="false"&&_said(_moved, "{'tool':'scale','factor':1.1}")=="true"
+	let now = "'current':{'x':1,'height':2,'z':3,'rotationY':170,'scaleX':1,'scaleZ':9000}}"
+	assert _said(_transform, "{'tool':'move','move':[1,0.5,0],"+now)=="{'x':2,'height':2.5}"
+	assert _said(_transform, "{'tool':'rotate','degrees':30,'axis':1,"+now)=="{'rotationY':-160}"
+	assert _said(_transform, "{'tool':'scale','factor':2,'axis':5,"+now)=="{'scaleX':2,'scaleZ':10000}"
+}

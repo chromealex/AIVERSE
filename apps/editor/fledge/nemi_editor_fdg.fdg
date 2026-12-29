@@ -56,6 +56,7 @@ use graph_links
 use ground
 use ground_mesh
 use handles
+use host_requests
 use haptics_ops
 use heard_keys
 use heat_ops
@@ -1623,6 +1624,7 @@ fn _ops(group: str) -> [ops.Op] {
 		"studio_lamps" => studio_lamps.table()
 		"studio_layers" => studio_layers.table()
 		"studio_map" => studio_map.table()
+		"host_requests" => host_requests.table()
 		"studio_brush" => studio_brush.table()
 		"studio_nature" => studio_nature.table()
 		"studio_play" => studio_play.table()
