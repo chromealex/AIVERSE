@@ -229,6 +229,9 @@ fn leaves_lamps(l: LumaLayer) -> bool = !l.on||l.quality==luma_lights.OFF
 // Whether the material passes may use the maps of the sun; the caller asks the shadows in corners and the effects behind it.
 fn takes_sun_maps(l: LumaLayer, a: LumaAround) -> bool = _works(l)&&!_others(l, a)&&!l.bound&&!l.asked&&a.takes_lamps
 
+// Whether rays that mirrors send may ask these lamps too.
+fn lights_rays(l: LumaLayer, a: LumaAround) -> bool = l.on&&l.quality!=luma_lights.OFF&&!_others(l, a)&&l.has_lamps&&len(l.o.given.lamps)>0
+
 // ---- what it lights with
 
 fn set_lamps(l: LumaLayer, p: luma_owner.LumaGiven) -> bool {
