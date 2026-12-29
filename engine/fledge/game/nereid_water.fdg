@@ -1,3 +1,9 @@
+// Flat water in a match (engine/world/nereid/NereidWater.h): its bodies, places that ask for water and what they found. Heights go along y.
+use game/archive
+use game/num
+use game/pools
+use game/vec
+
 enum WaterKind { Ocean, Lake, River, Pool, Puddle }
 
 fn ordinal_water_kind(x: WaterKind) -> int {
@@ -16,4 +22,109 @@ fn water_kind_of(n: int) -> WaterKind {
 	if n==3 { return WaterKind.Pool }
 	if n==4 { return WaterKind.Puddle }
 	return WaterKind.Ocean
+}
+
+const FOOT_INFINITE = 0
+const FOOT_BOX = 1
+const FOOT_DISC = 2
+
+struct WaterBodyComponent {
+	kind: int // ordinal_water_kind
+	footprint: int
+	center: vec.V3
+	surface_y: num.Num
+	bottom_y: num.Num
+	half_extents: vec.V2 // along x and z, of a box
+	radius: num.Num // of a disc
+	flow: vec.V3 // metres a second
+	priority: int // where bodies overlap, the larger one counts
+	enabled: bool
+}
+
+struct WaterProbeComponent { position: vec.V3 }
+
+// The surface is told above the water, too; `submerged` is between the bottom and the surface.
+struct WaterSample {
+	body: pools.Entity
+	kind: int
+	surface_y: num.Num
+	bottom_y: num.Num
+	depth: num.Num
+	flow: vec.V3
+	priority: int
+	found: bool
+	submerged: bool
+}
+
+struct WaterContactComponent {
+	sample: WaterSample
+	sampled_tick: long
+}
+
+fn new_water_body() -> WaterBodyComponent = WaterBodyComponent {
+	kind: 1, footprint: FOOT_BOX, center: vec.new_v3(), surface_y: num.one(), bottom_y: num.zero(), half_extents: vec.V2 { x: num.one(), y: num.one() },
+	radius: num.one(), flow: vec.new_v3(), priority: 0, enabled: true
+}
+fn new_water_probe() -> WaterProbeComponent = WaterProbeComponent { position: vec.new_v3() }
+fn new_water_sample() -> WaterSample = WaterSample {
+	body: pools.nobody(), kind: 1, surface_y: num.zero(), bottom_y: num.zero(), depth: num.zero(), flow: vec.new_v3(), priority: 0, found: false, submerged: false
+}
+fn new_water_contact() -> WaterContactComponent = WaterContactComponent { sample: new_water_sample(), sampled_tick: 0 }
+
+fn is_sound(b: WaterBodyComponent) -> bool {
+	if !b.enabled||b.surface_y<=b.bottom_y { return false }
+	if b.footprint==FOOT_INFINITE { return true }
+	if b.footprint==FOOT_BOX { return b.half_extents.x>num.zero()&&b.half_extents.y>num.zero() }
+	return b.footprint==FOOT_DISC&&b.radius>num.zero()
+}
+
+fn covers(b: WaterBodyComponent, p: vec.V3) -> bool {
+	if !is_sound(b) { return false }
+	if b.footprint==FOOT_INFINITE { return true }
+	let x = p.x-b.center.x
+	let z = p.z-b.center.z
+	if b.footprint==FOOT_BOX { return num.size(x)<=b.half_extents.x&&num.size(z)<=b.half_extents.y }
+	return x*x+z*z<=b.radius*b.radius
+}
+
+fn save_body(a: archive.Archive, b: WaterBodyComponent) -> WaterBodyComponent {
+	b.kind = archive.small(a, b.kind, 1)
+	b.footprint = archive.small(a, b.footprint, 1)
+	b.center = archive.point(a, b.center)
+	b.surface_y = archive.number(a, b.surface_y)
+	b.bottom_y = archive.number(a, b.bottom_y)
+	b.half_extents = archive.flat(a, b.half_extents)
+	b.radius = archive.number(a, b.radius)
+	b.flow = archive.point(a, b.flow)
+	b.priority = archive.signed(a, b.priority, 4)
+	b.enabled = archive.flag(a, b.enabled)
+	return b
+}
+
+fn save_probe(a: archive.Archive, p: WaterProbeComponent) -> WaterProbeComponent = WaterProbeComponent { position: archive.point(a, p.position) }
+
+fn save_contact(a: archive.Archive, c: WaterContactComponent) -> WaterContactComponent {
+	let s = c.sample
+	s.body = archive.entity(a, s.body)
+	s.kind = archive.small(a, s.kind, 1)
+	s.surface_y = archive.number(a, s.surface_y)
+	s.bottom_y = archive.number(a, s.bottom_y)
+	s.depth = archive.number(a, s.depth)
+	s.flow = archive.point(a, s.flow)
+	s.priority = archive.signed(a, s.priority, 4)
+	s.found = archive.flag(a, s.found)
+	s.submerged = archive.flag(a, s.submerged)
+	c.sampled_tick = archive.half(a, c.sampled_tick)
+	return c
+}
+
+test "what a body covers" {
+	let b = new_water_body()
+	let p = vec.V3 { x: num.one(), y: num.of(9), z: num.ratio(-1, 2) }
+	assert covers(b, p)&&!covers(b, vec.V3 { x: num.ratio(9, 8), y: num.zero(), z: num.zero() })
+	b.footprint = FOOT_DISC
+	assert !covers(b, p)
+	b.footprint = FOOT_INFINITE
+	b.bottom_y = num.one()
+	assert !covers(b, p)
 }

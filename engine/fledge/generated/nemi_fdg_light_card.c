@@ -214,15 +214,15 @@ static inline uint8_t f_send_gi_pages(S_gi_pages_WordRows * v0, S_gpu_Gpu * v1, 
 static inline S_gi_pages_GiPatch f_patch_rows_gi_pages_WordRows_(S_gi_pages_WordRows * v0, uint8_t v1, tn_arr * v2);
 static inline S_gi_card_GiSent f_send_rows_gi_pages_WordRows__gi_pages_WordRows_(S_gpu_Gpu * v0, S_gi_card_GiHeld v1, uint8_t v2, S_gi_pages_WordRows * v3, S_gi_pages_WordRows * v4);
 static inline S_gi_card__Part f__send_gi_pages_WordRows_(S_gpu_Gpu * v0, int32_t v1, S_gi_pages_WordRows * v2, uint8_t v3);
-typedef struct { int64_t none; } c_mesh_reduce_862;
-static inline uint8_t l_mesh_reduce_92(c_mesh_reduce_862 *c, S_gi_bounce_GiLamp v3, S_gi_bounce_GiLamp v4) {
+typedef struct { int64_t none; } c_mesh_reduce_861;
+static inline uint8_t l_mesh_reduce_92(c_mesh_reduce_861 *c, S_gi_bounce_GiLamp v3, S_gi_bounce_GiLamp v4) {
 int64_t t_1 = v3.f0;
 int64_t t_2 = v4.f0;
 uint8_t t_3 = f_key_before_gi_bounce(t_1, t_2);
 uint8_t r = t_3;
 return r;
 }
-TN_SORT_BY(s_mesh_reduce_92, S_gi_bounce_GiLamp, c_mesh_reduce_862, l_mesh_reduce_92)
+TN_SORT_BY(s_mesh_reduce_92, S_gi_bounce_GiLamp, c_mesh_reduce_861, l_mesh_reduce_92)
 static inline S_gi_card_GiSent f_gi_send(void * v0, S_gi_card_GiHeld v1, uint8_t v2, tn_arr * v3, tn_arr * v4, tn_arr * v5, tn_arr * v6) {
 S_gpu_Gpu * t_1 = tn_alloc(sizeof(S_gpu_Gpu));
 t_1->f0 = v0;
@@ -663,7 +663,7 @@ return 0;
 }
 
 
-c_mesh_reduce_862 q_7 = { 0 };
+c_mesh_reduce_861 q_7 = { 0 };
 s_mesh_reduce_92(&q_7, v1, 1);
 int32_t t_8 = v1->len;
 int32_t t_9 = t_8;

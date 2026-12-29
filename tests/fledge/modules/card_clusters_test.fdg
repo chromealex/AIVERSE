@@ -1,0 +1,197 @@
+// Clusters that the card has chosen in place of things of a model (card_clusters.fdg). The cases are those of engine/fledge/cluster_trial.fdg, on which the answers
+// and every call were equal to the ones of engine/render/Renderer3DModelGpu.cpp. Then one check of the draws that Metal writes for itself, from its beginning.
+use card_clusters
+use choice_trial
+use cluster_trial
+use drawn_model
+use geometry_pool
+use gpu
+use item_rows
+use model_batches
+use model_choice
+use model_draft
+use model_programs
+use model_queue
+use model_trial
+use pool_page
+use pretended_gpu
+use strata
+use strata_chooser
+use strata_cull
+use strata_icb
+use strata_model
+use strata_samples
+use strata_scene_tree
+use strata_source
+
+fn _door(backend: int, frame: long, zero: bool) -> ptr {
+	let door = pretended_gpu.device()
+	pretended_gpu.set(door, pretended_gpu.CAN, 1)
+	pretended_gpu.set(door, pretended_gpu.BACKEND, backend)
+	pretended_gpu.set(door, pretended_gpu.EXECUTION, strata_cull.PHYSICAL)
+	for what in [pretended_gpu.FRAME, pretended_gpu.FENCE] { pretended_gpu.set(door, what, frame) }
+	pretended_gpu.set(door, pretended_gpu.FROM_ZERO, zero ? 1 : 0)
+	return door
+}
+
+test "clusters are drawn only for the picture and the thing that they were chosen for" {
+	var sum: u64 = 1469598103934665603
+	var yes = 0
+	for seed in 0..1500 {
+		let c = cluster_trial.some_case(seed)
+		let t = c.t
+		let door = _door([gpu.METAL, gpu.VULKAN, gpu.GL, gpu.GLES, 4][t.backend], t.frame, t.zero)
+		if t.luck { pretended_gpu.set(door, pretended_gpu.FAILS, 30) }
+		let g = gpu.Gpu { door }
+		let row = seed%2==0 ? cluster_trial.run_choices(c, g, i => pretended_gpu.kernel(i)) : cluster_trial.run_checks(c, g)
+		for x in row { if x==1 { yes += 1 } }
+		sum = model_trial.fold(model_trial.fold(sum, row), [long(pretended_gpu.sum(door)>>1)])
+	}
+	assert yes>1000
+	assert sum==18344615059735788009
+}
+
+struct _Scene {
+	door: ptr
+	d: model_batches.Drawing
+	rows: strata_source.SourceRows
+	model: drawn_model.Model
+}
+
+fn _part(p: model_draft.DraftPart) -> drawn_model.Part {
+	return drawn_model.Part { first: u32(p.first_index), count: u32(p.indices), first_vertex: u32(p.first_vertex), vertices: u32(p.vertices), material: p.material, joints: [], looks: [],
+		low: vec3(-1.0), high: vec3(1.0), shapes: 0, first_shape: 0, has_page: false, in_shadow_batch: false, groups: drawn_model.no_groups() }
+}
+
+// A model of one part in clusters that fit without seams, on the card, and two things of it.
+fn _scene(seed: int) -> _Scene? {
+	let dice = strata_samples.Dice { s: u64(seed), sum: 7 }
+	let draft = strata_samples.model(dice)
+	while len(draft.meshes)>1 { pop(draft.meshes) }
+	draft.meshes[0].simpler = []
+	while len(draft.meshes[0].parts)>1 { pop(draft.meshes[0].parts) }
+	draft.meshes[0].parts[0].material = 1
+	draft.nodes = [model_draft.node("", -1, 0)]
+	let f = strata_model.from_draft(draft, [mat4(1.0)], [false, false, false])
+	let st = strata_model.staging(strata_model.usual_settings())
+	st.settings.way = strata_model.StrataWay { prepared: true, tolerant: true }
+	st.settings.options = strata.StrataOptions { points: 24, triangles: 16, children: 4, levels: 16, ratio: 0.5, error: 0.02 }
+	if !strata_model.stage(st, "m", f) { return none }
+	let c = st.models["m"]
+	if !c.certified||len(c.parts)!=1||!c.parts[0].certified { return none }
+	let door = _door(gpu.METAL, 9, true)
+	pretended_gpu.set(door, pretended_gpu.ANSWERS, 1)
+	let g = gpu.Gpu { door }
+	let pool = geometry_pool.pool()
+	let asked = geometry_pool.PoolModel { alone: false, coarser: 1, clusters: false, skins: false, clips: false, variants: false, shapes: false, vertices: long(len(draft.vertices)),
+		indices: long(len(f.indices)), meshes: [0, 0, 1], simpler: [], parts: [0] }
+	if geometry_pool.answer(g, pool, asked)!=geometry_pool.PoolAnswer.Fits { return none }
+	let at = geometry_pool.place(g, pool, f.words, map(f.indices, i => long(i)))
+	if let p = at {
+		let m = choice_trial.some_model(5)
+		m.id = 5
+		m.meshes = [model_trial.empty_mesh()]
+		m.meshes[0].parts = [_part(draft.meshes[0].parts[0])]
+		m.nodes = [drawn_model.Node { mesh: 0, skin: -1, loose: false, bent: [] }]
+		m.order = [0]
+		m.rest = [mat4(1.0)]
+		m.skins = []
+		m.shapes = 0
+		m.has_baked = false
+		m.in_clusters = false
+		m.pictures = []
+		m.looks = map(draft.materials, _ => drawn_model.plain_look())
+		m.page = 1
+		m.vertices = p.page.buffer
+		m.indices = p.page.buffer
+		m.base_vertex = p.vertex
+		m.first_index = p.first
+		m.index_bytes = p.index_bytes
+		let s = strata_source.sources(strata_source.usual_limits())
+		if !strata_source.stage(g, s, "m", m, c, pool, at) { return none }
+		if let rows = strata_source.find(s, "m", m) { return _Scene { door, d: _drawing(g, m), rows, model: m } }
+	}
+	return none
+}
+
+fn _drawing(g: gpu.Gpu, m: drawn_model.Model) -> model_batches.Drawing {
+	let items: [model_queue.Item] = []
+	for i in 0..2 {
+		let it = model_queue.plain_item(m, m.looks[1])
+		let p = m.meshes[0].parts[0]
+		it.part = p
+		it.n.material = 1
+		it.n.first = p.first
+		it.n.count = p.count
+		it.n.rigid = true
+		it.n.flags = drawn_model.STATIC
+		it.n.world = mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(f32(i)*4.0, 0.0, 0.0, 1.0))
+		push(items, it)
+	}
+	let c = cluster_trial.some_case(1)
+	c.main = true
+	c.aside = false
+	c.items = items
+	c.clip = mat4(vec4(1.5, 0.0, 0.0, 0.0), vec4(0.0, 1.5, 0.0, 0.0), vec4(0.0, 0.0, -1.125, -1.0), vec4(0.0, 0.0, 19.75, 20.0))
+	c.width = 640
+	c.height = 512
+	c.t.backend = 0
+	for on in [false] {
+		c.calls = on
+		c.levels = on
+		c.sky = on
+		c.rooms = on
+		c.around = on
+		c.paged = on
+		c.rays = on
+		c.again = on
+	}
+	return cluster_trial.drawing_of(c, g)
+}
+
+fn _watch(s: _Scene) -> strata_chooser.Watch {
+	let w = strata_chooser.watch(strata_cull.CullView { revision: 0, width: 640, height: 512, threshold: 1.0, hysteresis: 0.0, most: 200, base_vertex: 0, fallback_first: 0,
+		fallback_count: 0, fallback_base: 0, pass: 0, nodes: 0, most_indices: 0, from_zero: true, frustum: true, fallback: false }, s.d.eye.clip)
+	for i in 0..2 { strata_chooser.add(w, s.d.items[i].n.world, 0, 50+i, true) }
+	return w
+}
+
+fn _check(s: _Scene) {
+	let g = s.d.g
+	let v = card_clusters.Views { sun: false, light: mat4(1.0), sun_size: 0, lamp_size: 0, choosers: [] }
+	let group = strata_chooser.group(g, i => pretended_gpu.kernel(i), strata_scene_tree.SceneLimits { bytes: 8388608, work: 50000000, capacity: 64, verify: true })
+	let w = _watch(s)
+	assert strata_chooser.begin_group(group, s.rows, w, 1, 1, true, _ => true)
+	let one = strata_chooser.one(w, 1, w.view)
+	let icb = strata_icb.icbs(() => pretended_gpu.kernel(22))
+	let k = card_clusters.checks()
+	if let c = strata_chooser.choose_of_group(group, s.rows, s.model, 1, one) {
+		assert !card_clusters.check(s.d, v, k, icb, group, s.rows, one, c, true) // nobody said that the frame is quiet
+		k.frame = 9
+		k.quiet = true
+		assert !card_clusters.check(s.d, v, k, icb, group, s.rows, one, c, false)
+		assert card_clusters.check(s.d, v, k, icb, group, s.rows, one, c, true)
+		assert !card_clusters.check(s.d, v, k, icb, group, s.rows, one, c, true) // the same thing again
+		assert len(card_clusters.reserved(k))==1&&card_clusters.reserved(k)[0]==1
+		assert card_clusters.prepare(s.d, v, k)&&k.prepared==1
+		assert !card_clusters.submit(s.d, v, k, 0, item_rows.Phase.Solid)&&k.failed==0 // nobody asked for it
+		assert !card_clusters.submit(s.d, v, k, 1, item_rows.Phase.Clear)
+		assert card_clusters.submit(s.d, v, k, 1, item_rows.Phase.Solid)
+		assert k.drawn==1&&s.d.counts.calls==1&&s.d.counts.draws[1]==1&&s.d.counts.triangles==0&&s.d.pipeline==0
+		assert !card_clusters.submit(s.d, v, k, 1, item_rows.Phase.Solid)&&k.failed==1 // its commands are drawn once
+		s.d.items[1].n.world[3].x += 1.0
+		assert !card_clusters.prepare(s.d, v, k)
+	} else { assert false }
+}
+
+test "one thing drawn with commands that Metal wrote for itself" {
+	var done = 0
+	for seed in 1..200 {
+		if done==3 { break }
+		if let s = _scene(seed) {
+			_check(s)
+			done += 1
+		}
+	}
+	assert done==3
+}

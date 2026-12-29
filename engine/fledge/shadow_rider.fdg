@@ -1,0 +1,153 @@
+// A body that stands on a shadow and is carried by it (engine/mechanics/UmbraSupport.h): which shadow holds it, whether it is pinned to it, and its motion
+// for this tick instead of the usual one (motion_world.fdg). Whoever knows the walls moves it, and may refuse. The shadows are umbra.fdg.
+//
+// GPU-TWIN: exempt. One body and the few shadows under it, in their order.
+use ecs
+use ecs_world
+use locomotion
+use locomotion_states
+use motion_world as motions
+use real
+use space
+use umbra
+
+value struct Pin {
+	owner, light: ecs.Entity // nobody: not pinned
+}
+
+struct Layer[T] {
+	owner, light: ecs.Entity
+	shape: [T] // the shadow before and after, the foot: 15 numbers of umbra.support
+	top: T
+	lit: bool
+}
+
+struct Contact[T] {
+	owner: ecs.Entity
+	top: T
+	way: space.Three[T]
+}
+
+struct Frame[T] {
+	tick: long
+	feet_before, feet: T
+	dropping, pins, lets_go: bool
+	layers: [Layer[T]]
+}
+
+fn _key(e: ecs.Entity) -> u64 = (u64(e.gen)<<32)|u64(long(e.index)&4294967295)
+
+// The better one of `chosen` and this shadow: the higher top, then the older owner.
+fn consider[T: real.Real](w: ecs_world.World, owner: ecs.Entity, shape: [T], top, feet_before, feet, rise: T, dropping: bool, chosen: Contact[T]?) -> Contact[T]? {
+	let far = real.whole(top, 128)
+	if !ecs_world.alive(w.entities, owner)||!real.in_range(top, real.minus(far), far)||!locomotion_states.holds(top, feet_before, feet, rise, dropping, real.ratio(top, 1, 100)) { return chosen }
+	if let c = chosen { if ecs_world.alive(w.entities, c.owner)&&(top<c.top||c.top==top&&_key(c.owner)<=_key(owner)) { return chosen } }
+	let zero = real.whole(top, 0)
+	let out = [zero, zero]
+	if !umbra.carried(shape, out) { return chosen }
+	return Contact { owner, top, way: space.Three { x: out[0], y: zero, z: out[1] } }
+}
+
+// Does it hold a body that stands on nothing? `sweep` moves the body along, or refuses.
+fn holds[T](w: ecs_world.World, hit: Contact[T], grounded: bool, sweep: fn(space.Three[T]) -> bool) -> bool =
+	ecs_world.alive(w.entities, hit.owner)&&!grounded&&sweep(hit.way)
+
+struct Riders {
+	m: motions.Movers
+	pins: ecs_world.Pool[Pin]
+}
+
+fn riders(m: motions.Movers) -> Riders = Riders { m, pins: ecs_world.member(m.w) }
+
+// One tick of one body. False: something is missing or makes no sense, and nothing changed.
+fn step[T: real.Real](g: Riders, rider: ecs.Entity, confirmed: long, dt: T, f: Frame[T], sweep: fn(space.Three[T]) -> bool) -> bool {
+	let m = g.m
+	let w = m.w
+	let p = ecs_world.row(g.pins, rider)
+	let c = ecs_world.row(m.rules, rider)
+	let b = ecs_world.row(m.bodies, rider)
+	let i = ecs_world.row(m.wishes, rider)
+	let o = ecs_world.row(m.moved, rider)
+	if p<0||c<0||b<0||i<0||o<0||confirmed==4294967295||f.tick!=confirmed||!(real.whole(dt, 0)<dt)||real.whole(dt, 1)<dt { return false }
+	let rules = m.rules.data[c]
+	let before = m.bodies.data[b]
+	let follows = ecs_world.row(m.follows, rider)
+	var wish = follows<0 ? m.wishes.data[i] : motions.wish_of(m, dt, m.wishes.data[i], m.follows.data[follows].leader)
+	var done = motions.step(rules, before, wish, confirmed, dt)
+	if done.how==locomotion.UNSOUND { return false }
+	var hit: Contact[T]? = none
+	var light = ecs.nobody()
+	if !wish.grounded&&!f.dropping {
+		for x in f.layers {
+			if !x.lit||!ecs_world.alive(w.entities, x.light) { continue }
+			let one = consider(w, x.owner, x.shape, x.top, f.feet_before, f.feet, real.held(dt, before.y), false, none)
+			if let now = one {
+				var better = true
+				if let had = hit {
+					let same = _key(had.owner)==_key(x.owner)
+					if now.top<had.top||had.top==now.top&&(_key(had.owner)<_key(x.owner)||same&&_key(light)<=_key(x.light)) { better = false }
+				}
+				if better {
+					hit = one
+					light = x.light
+				}
+			}
+		}
+	}
+	var held = Pin { owner: ecs.nobody(), light: ecs.nobody() }
+	if let on = hit {
+		let pin = g.pins.data[p]
+		let pinned = !f.lets_go&&(f.pins||_key(pin.owner)==_key(on.owner)&&_key(pin.light)==_key(light))
+		var from = before
+		wish.grounded = true
+		if pinned {
+			wish.x = 0
+			wish.z = 0
+			wish.jump = false
+			from.buffered = false
+			from.x = 0
+			from.z = 0
+		}
+		let on_it = motions.step(rules, from, wish, confirmed, dt)
+		if on_it.how==locomotion.UNSOUND { return false }
+		if holds(w, on, false, sweep) {
+			done = on_it
+			if pinned { held = Pin { owner: on.owner, light } }
+		}
+	}
+	ecs_world.changes(g.pins, p)
+	g.pins.data[p] = held
+	ecs_world.changes(m.wishes, i)
+	m.wishes.data[i].jump = false
+	ecs_world.changes(m.bodies, b)
+	m.bodies.data[b] = done.body
+	ecs_world.changes(m.moved, o)
+	m.moved.data[o] = motions.Moved { x: done.body.x, y: done.body.y, z: done.body.z, tick: confirmed, jumped: done.how==locomotion.LEAPS, taken: true }
+	return true
+}
+
+test "a pinned body goes with its shadow" {
+	let zero = real.Fix { raw: 0 }
+	let one = real.whole(zero, 1)
+	let g = riders(motions.movers(ecs_world.world()))
+	let w = g.m.w
+	let who = ecs_world.create(w.entities)
+	let lamp = ecs_world.create(w.entities)
+	ecs_world.put(g.m.rules, who, motions.usual_rules(zero))
+	ecs_world.put(g.m.bodies, who, motions.standing())
+	ecs_world.put(g.m.wishes, who, motions.MotionWish { x: 0, z: 0, grounded: false, jump: true, ceiling: false })
+	ecs_world.put(g.m.moved, who, motions.Moved { x: 0, y: 0, z: 0, tick: 0, jumped: false, taken: false })
+	ecs_world.put(g.pins, who, Pin { owner: ecs.nobody(), light: ecs.nobody() })
+	let shape = map([-4, -4, 4, -4, 0, 4, -3, -4, 5, -4, 1, 4, 0, 0, 0], v => real.whole(zero, v))
+	shape[14] = real.ratio(zero, 1, 4)
+	let f = Frame { tick: 1, feet_before: one, feet: one, dropping: false, pins: true, lets_go: false, layers: [Layer { owner: lamp, light: lamp, shape, top: one, lit: true }] }
+	let went = [zero]
+	assert step(g, who, 1, real.ratio(zero, 1, 60), f, way => _keep(went, way.x))
+	assert went[0]==one&&ecs.same(g.pins.data[0].owner, lamp)&&!g.m.wishes.data[0].jump&&!g.m.moved.data[0].jumped
+	assert !step(g, who, 2, one, f, _ => true)
+}
+
+fn _keep[T](list: [T], v: T) -> bool {
+	list[0] = v
+	return true
+}

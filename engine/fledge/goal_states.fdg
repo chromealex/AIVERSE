@@ -1,0 +1,318 @@
+// The states of a match and of what it is about (engine/mechanics/Match.h, MatchObjectives.h): zones, a cart, lives, ways out, a bomb, gates, the clock,
+// who watches. The rows and the rules are those of match_rounds.fdg and objectives.fdg; here are their beginnings, saves and sums. A state that is a plain
+// row is stepped by objectives.fdg itself.
+//
+// GPU-TWIN: exempt. A few numbers of one match.
+use archive
+use match_rounds as rounds
+use objectives as goals
+use real
+use state_saves
+
+// Told by a step: goals.EVENT numbers for each event.
+fn unsound(told: [long]) -> bool = len(told)==1
+
+fn _put(list: [long], v: long) {
+	var at = len(list)
+	while at>0&&list[at-1]>v { at -= 1 }
+	insert(list, at, v)
+}
+
+fn _nothing(n: int) -> [long] = array(n, long(0))
+
+// ---- the match ----
+
+struct Match {
+	s: [long] // rounds.PHASE...
+	teams: [long] // rounds.TEAM numbers for each, rising by their ids
+}
+
+fn usual_match() -> [long] = [60, 3600, 600, 120, 1, 5, 10]
+
+// 2 to 200 teams, each once, above 0.
+fn new_match(teams: [long]) -> Match? {
+	if len(teams)<2||len(teams)>200 { return none }
+	let ids = copy(teams)
+	sort(ids)
+	let rows: [long] = []
+	for i in 0..len(ids) {
+		if ids[i]<=0||i>0&&ids[i]==ids[i-1] { return none }
+		for v in [ids[i], 0, 0, 0] { push(rows, v) }
+	}
+	return Match { s: [rounds.WARMUP, 0, 0, 1, 0, 0], teams: rows }
+}
+
+// Points for events, `scoring` a kind and its points for each kind. All or nothing: how many were given, or -1. `next`: the number of the last event.
+fn award(m: Match, scoring, events: [long], next: [u64]) -> int {
+	let teams = copy(m.teams)
+	let many = rounds.award_all(m.s[rounds.PHASE], teams, scoring, events, next[0])
+	if many<0 { return -1 }
+	for i in 0..len(teams) { m.teams[i] = teams[i] }
+	next[0] = next[0]+u64(many)
+	return many
+}
+
+// Makes a team the only first with enough to win.
+fn award_win(c: [long], m: Match, team: long, next: [u64]) -> bool {
+	if next[0]==18446744073709551615 { return false }
+	let points = rounds.points_to_win(c, m.teams, team)
+	if points<0||!rounds.award(m.s[rounds.PHASE], m.teams, team, next[0]+1, points) { return false }
+	next[0] += 1
+	return true
+}
+
+// ---- states of more than one row ----
+
+struct Cart[T] {
+	at: T
+	s: [long] // goals.C_TEAM...
+}
+struct Lives {
+	s: [long] // goals.L_START...
+	players: [long] // goals.PLAYER numbers for each, rising
+	gone: [long] // teams, rising
+}
+struct Exit {
+	s: [long] // goals.E_START...
+	progress: [long] // a player and its ticks, rising
+	gone: [long] // players, rising
+}
+struct Route {
+	s: [long] // goals.R_FINISHED...
+	racers: [long] // goals.RACER numbers for each, rising
+}
+
+fn usual_zone() -> [long] = [300, 1, 1, 0, 0, 0, 1]
+fn new_zone() -> [long] = _nothing(7)
+fn king_of_the_hill(ticks, each: long) -> [long] {
+	let c = usual_zone()
+	c[goals.Z_TICKS] = ticks
+	c[goals.Z_INTERVAL] = each
+	return c
+}
+fn usual_cart[T: real.Real](like: T) -> [T] = [real.ratio(like, 1, 20), real.ratio(like, 1, 4), real.ratio(like, 1, 40)]
+fn usual_cart_rules() -> [long] = [3, 300, 1800, 1, 1]
+fn new_cart[T: real.Real](team: long, like: T) -> Cart[T] = Cart { at: real.whole(like, 0), s: [team, 0, 0, 0, 0, 0, 0] }
+fn usual_lives() -> [long] = [0, 300, 0, 0]
+fn usual_exit() -> [long] = [300, 0, 0, 1, 1]
+fn new_exit() -> Exit = Exit { s: _nothing(3), progress: [], gone: [] }
+fn usual_bomb() -> [long] = [180, 600, 300, 2400, 1, 1]
+fn usual_clock() -> [long] = [3600, 120, 1800, 100000000, 1]
+fn new_clock() -> [long] = _nothing(8)
+fn usual_watcher() -> [long] = [180, 1, 0]
+fn new_capture() -> [long] = _nothing(5)
+
+// The track of a cart from points and checkpoints; none if it is not sound.
+fn cart_track[T: real.Real](points, marks: [T], like: T) -> goals.Track[T]? {
+	let ways = goals.track(points, marks, like)
+	if len(ways)==0 { return none }
+	let long_way = pop(ways)
+	return goals.Track { points: copy(points), ways, marks: copy(marks), long_way }
+}
+
+// `list`: who and its team, for each, in rising order of who.
+fn _table(list: [long], size: int, more: fn(int) -> long) -> [long]? {
+	let order = map(range(0, len(list)/2), i => 2*i)
+	sort_by(order, i => list[i])
+	let out: [long] = []
+	for i in 0..len(order) {
+		if list[order[i]]<=0||list[order[i]+1]<=0||i>0&&list[order[i]]==list[order[i-1]] { return none }
+		push(out, list[order[i]])
+		push(out, list[order[i]+1])
+		for k in 2..size { push(out, more(k)) }
+	}
+	return out
+}
+
+fn new_lives(c, list: [long]) -> Lives? {
+	if !goals.sound_lives_rules(c)||len(list)>2*goals.MOST_PLAYERS { return none }
+	let players = _table(list, goals.PLAYER, k => k==goals.P_LIVES ? c[goals.L_LIVES] : k==goals.P_ALIVE ? 1 : 0)?
+	let x = Lives { s: _nothing(4), players, gone: [] }
+	return sound_lives(x) ? x : none
+}
+
+fn new_route(list: [long]) -> Route? {
+	if len(list)>2*goals.MOST_PLAYERS { return none }
+	let racers = _table(list, goals.RACER, _ => 0)?
+	let x = Route { s: _nothing(3), racers }
+	return sound_route(x) ? x : none
+}
+
+fn new_bomb(attackers, defenders, carrier: long) -> [long]? {
+	let s = _nothing(11)
+	s[goals.B_ATTACKERS] = attackers
+	s[goals.B_DEFENDERS] = defenders
+	s[goals.B_CARRIER] = carrier
+	s[goals.B_PHASE] = carrier>0 ? goals.CARRIED : goals.DROPPED
+	return carrier>=0&&goals.sound_bomb(s) ? s : none
+}
+
+fn new_watcher(who, team: long) -> [long]? {
+	let s = _nothing(8)
+	s[goals.V_WHO] = who
+	s[goals.V_TEAM] = team
+	return goals.sound_watcher(s) ? s : none
+}
+
+fn step_lives(c: [long], x: Lives, tick: long, deaths: [long]) -> [long] {
+	let told = goals.step_lives(c, x.s, x.players, x.gone, deaths, tick)
+	for i in 0..len(told)/goals.EVENT { if told[goals.EVENT*i]==goals.TEAM_OUT { _put(x.gone, told[goals.EVENT*i+1]) } }
+	return told
+}
+
+// `inside`: player, team, how many things it carries.
+fn step_exit(c: [long], x: Exit, tick: long, inside: [long]) -> [long] {
+	let told = goals.step_exit(c, x.s, x.progress, x.gone, inside, tick)
+	if told[0]<0 { return told }
+	let many = int(told[0])
+	let order = map(range(0, many), i => 1+2*i)
+	sort_by(order, i => told[i])
+	state_saves.empty(x.progress)
+	for i in order {
+		push(x.progress, told[i])
+		push(x.progress, told[i+1])
+	}
+	let out: [long] = []
+	for i in 1+2*many..len(told) { push(out, told[i]) }
+	for i in 0..len(out)/goals.EVENT { _put(x.gone, out[goals.EVENT*i+2]) }
+	return out
+}
+
+fn bomb_waits(s: [long]) -> bool = s[goals.B_PHASE]==goals.PLANTED
+
+fn clock_left(s: [long], tick: long) -> long = s[goals.T_EXPIRED]!=0||tick>=s[goals.T_END] ? 0 : s[goals.T_END]-tick
+
+fn watcher_lives(s: [long]) -> bool {
+	if !goals.sound_watcher(s)||s[goals.V_MODE]==goals.ALIVE { return false }
+	s[goals.V_MODE] = goals.ALIVE
+	s[goals.V_TARGET] = 0
+	s[goals.V_KILLER] = 0
+	return true
+}
+
+// ---- saves ----
+
+const MATCH = 5 // kinds
+const CAPTURE = 6
+const ZONE = 40
+const CART = 41
+const LIVES = 42
+const EXIT = 43
+const BOMB = 44
+const ROUTE = 45
+const CLOCK = 46
+const WATCHER = 47
+
+fn _sizes(kind: int) -> [int] = match kind {
+	CAPTURE => [8, 8, 4, 4, 0]
+	ZONE => [8, 8, 4, 4, 4, 0, 0]
+	BOMB => [8, 8, 8, 8, 8, 1, 4, 4, 4, 4, 0]
+	CLOCK => [4, 4, 4, 4, 4, 0, 0, 0]
+	_ => [8, 8, 8, 8, 1, 4, 4, 0]
+}
+
+fn _sound_row(kind: int, s: [long]) -> bool = match kind {
+	CAPTURE => s[0]>=0&&s[1]>=0&&s[2]<=10000000
+	ZONE => goals.sound_zone(s)
+	BOMB => goals.sound_bomb(s)
+	CLOCK => goals.sound_clock(s)
+	_ => goals.sound_watcher(s)
+}
+
+// A state of one row: CAPTURE, ZONE, BOMB, CLOCK, WATCHER.
+fn save_row(kind: int, s: [long]) -> [u8] = state_saves.save(kind, s, x => _sound_row(kind, x), (a, x) => state_saves.row(a, x, 0, _sizes(kind)))
+fn load_row(kind: int, data: [u8]) -> [long]? =
+	state_saves.load(kind, data, _nothing(len(_sizes(kind))), x => _sound_row(kind, x), (a, x) => state_saves.row(a, x, 0, _sizes(kind)))
+fn sum_of_row(kind: int, s: [long]) -> u64 = state_saves.sum_of(kind, s, (a, x) => state_saves.row(a, x, 0, _sizes(kind)))
+
+fn sound_match(m: Match) -> bool {
+	let s = m.s
+	let many = len(m.teams)/rounds.TEAM
+	if many<2||many>200||s[rounds.PHASE]>rounds.FINISHED||s[rounds.PHASE_START]>s[rounds.LAST_TICK]||s[rounds.ROUND]==0||s[rounds.ROUND]>1000||s[rounds.WINNER]<-1 { return false }
+	var known = s[rounds.WINNER]<=0
+	for i in 0..many {
+		let t = rounds.TEAM*i
+		if m.teams[t]<=0||m.teams[t+rounds.SCORE]<0||m.teams[t+rounds.WINS]>1000 { return false }
+		if m.teams[t]==s[rounds.WINNER] { known = true }
+	}
+	return known
+}
+fn go_match(a: archive.Archive, m: Match) {
+	state_saves.rows(a, m.teams, [8, 8, 4, 8], true)
+	state_saves.row(a, m.s, 0, [1, 4, 4, 4, 8, 0])
+}
+fn _new_match() -> Match = Match { s: _nothing(6), teams: [] }
+fn save_match(m: Match) -> [u8] = state_saves.save(MATCH, m, sound_match, go_match)
+fn load_match(data: [u8]) -> Match? = state_saves.load(MATCH, data, _new_match(), sound_match, go_match)
+
+fn sound_cart[T: real.Real](x: Cart[T]) -> bool = goals.sound_cart(x.at, x.s)
+fn go_cart[T: real.Real](a: archive.Archive, x: Cart[T]) {
+	x.s[goals.C_TEAM] = archive.wide(a, x.s[goals.C_TEAM], 8)
+	x.at = archive.number(a, x.at)
+	state_saves.row(a, x.s, 1, [4, 4, 4, 0, 0, 0])
+}
+fn save_cart[T: real.Real](x: Cart[T]) -> [u8] = state_saves.save(CART, x, c => sound_cart(c), (a, c) => go_cart(a, c))
+fn load_cart[T: real.Real](data: [u8], like: T) -> Cart[T]? = state_saves.load(CART, data, new_cart(0, like), c => sound_cart(c), (a, c) => go_cart(a, c))
+fn sum_of_cart[T: real.Real](x: Cart[T]) -> u64 = state_saves.sum_of(CART, x, (a, c) => go_cart(a, c))
+
+fn sound_lives(x: Lives) -> bool = goals.sound_lives(x.s, x.players, x.gone)
+fn go_lives(a: archive.Archive, x: Lives) {
+	state_saves.rows(a, x.players, [8, 8, 4, 4, 4, 0, 0], true)
+	state_saves.rows(a, x.gone, [8], false)
+	state_saves.row(a, x.s, 0, [4, 4, 8, 0])
+}
+fn save_lives(x: Lives) -> [u8] = state_saves.save(LIVES, x, sound_lives, go_lives)
+fn load_lives(data: [u8]) -> Lives? = state_saves.load(LIVES, data, Lives { s: _nothing(4), players: [], gone: [] }, sound_lives, go_lives)
+fn sum_of_lives(x: Lives) -> u64 = state_saves.sum_of(LIVES, x, go_lives)
+
+fn sound_exit(x: Exit) -> bool = goals.sound_exit(x.s, x.progress, x.gone)
+fn go_exit(a: archive.Archive, x: Exit) {
+	state_saves.rows(a, x.progress, [8, 4], true)
+	state_saves.rows(a, x.gone, [8], false)
+	state_saves.row(a, x.s, 0, [4, 4, 0])
+}
+fn save_exit(x: Exit) -> [u8] = state_saves.save(EXIT, x, sound_exit, go_exit)
+fn load_exit(data: [u8]) -> Exit? = state_saves.load(EXIT, data, new_exit(), sound_exit, go_exit)
+fn sum_of_exit(x: Exit) -> u64 = state_saves.sum_of(EXIT, x, go_exit)
+
+fn sound_route(x: Route) -> bool = goals.sound_route(x.s, x.racers)
+fn go_route(a: archive.Archive, x: Route) {
+	state_saves.rows(a, x.racers, [8, 8, 4, 4, 4, 4, 0], true)
+	state_saves.row(a, x.s, 0, [4, 4, 0])
+}
+fn save_route(x: Route) -> [u8] = state_saves.save(ROUTE, x, sound_route, go_route)
+fn load_route(data: [u8]) -> Route? = state_saves.load(ROUTE, data, Route { s: _nothing(3), racers: [] }, sound_route, go_route)
+fn sum_of_route(x: Route) -> u64 = state_saves.sum_of(ROUTE, x, go_route)
+
+// The sum of a list of events.
+fn sum_of_events(told: [long]) -> u64 {
+	let a = archive.writer()
+	state_saves.rows(a, told, [1, 8, 8, 8], false)
+	return state_saves.sealed(a.data)
+}
+
+test "a match of two teams" {
+	let m = new_match([7, 3])??_new_match()
+	assert m.teams[0]==3&&sound_match(m)&&new_match([3, 3])==none&&new_match([3])==none
+	let c = usual_match()
+	c[rounds.WARMUP_TICKS] = 0
+	assert rounds.step(c, m.s, m.teams, 1)&&m.s[rounds.PHASE]==rounds.LIVE
+	let next: [u64] = [0]
+	assert award(m, [goals.ZONE_HELD, 2], [goals.ZONE_HELD, 7, 1, 0], next)==1&&next[0]==1&&m.teams[5]==2
+	let again = load_match(save_match(m))??_new_match()
+	assert again.teams[5]==2&&again.s[rounds.PHASE]==rounds.LIVE
+	assert award_win(c, m, 3, next)&&rounds.step(c, m.s, m.teams, 2)&&m.s[rounds.WINNER]==3
+}
+
+test "lives, ways out and gates keep their rows in order" {
+	let c = [long(1), 0, 0, 0]
+	let x = new_lives(c, [4, 2, 1, 1])??Lives { s: [], players: [], gone: [] }
+	assert x.players[0]==1&&new_lives(c, [1, 1, 1, 2])==none
+	let told = step_lives(c, x, 3, [4])
+	assert !unsound(told)&&x.gone[0]==2&&load_lives(save_lives(x))!=none
+	let e = new_exit()
+	assert len(step_exit([1, 0, 0, 0, 1], e, 1, [9, 1, 0]))==goals.EVENT&&e.gone[0]==9
+	let r = new_route([5, 1])??Route { s: [], racers: [] }
+	assert len(goals.step_route(1, 1, r.s, r.racers, [5, 0], 1))==3*goals.EVENT&&load_route(save_route(r))!=none
+	assert new_bomb(1, 1, 0)==none&&new_watcher(0, 1)==none
+}

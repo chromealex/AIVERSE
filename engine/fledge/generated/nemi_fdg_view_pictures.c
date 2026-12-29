@@ -504,9 +504,9 @@ static inline double f_volume_draw_over_lambda_view_pictures(void * v0, int64_t 
 static void * f_volume_draw_over_lambda_view_pictures_n(void * v0, int32_t v1);
 static inline double f_volume_drop_over_lambda_view_pictures(void * v0, int64_t v1);
 static void * f_volume_drop_over_lambda_view_pictures_n(void * v0, int32_t v1);
-struct c_mesh_reduce_938 { int64_t a_296; tn_u8 *o_296; tn_arr * v1; };
-static void w_mesh_reduce_844(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_938 *c = c_;
+struct c_mesh_reduce_937 { int64_t a_296; tn_u8 *o_296; tn_arr * v1; };
+static void w_mesh_reduce_843(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_937 *c = c_;
 int64_t a_296 = c->a_296; tn_u8 *o_296 = c->o_296;
 tn_arr * v1 = c->v1;
 int32_t v2;
@@ -7193,8 +7193,8 @@ tn_release(mark); tn_del_out(dr_1); return t_46;
 int32_t t_47 = v1->len;
 int64_t a_48 = 0, n_48 = tn_range_len(a_48, (t_47 / 8), 16609444376);
 uint8_t t_48 = 1;
-struct c_mesh_reduce_938 c_mesh_reduce_938 = { a_48, 0, v1 };
-if (tn_par(w_mesh_reduce_844, &c_mesh_reduce_938, sizeof c_mesh_reduce_938, n_48, 166, 1)) {
+struct c_mesh_reduce_937 c_mesh_reduce_937 = { a_48, 0, v1 };
+if (tn_par(w_mesh_reduce_843, &c_mesh_reduce_937, sizeof c_mesh_reduce_937, n_48, 166, 1)) {
 t_48 = !tn_par_any();
 } else {
 for (int64_t i_48 = 0; i_48 < n_48; i_48++) {
