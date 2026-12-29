@@ -23,7 +23,7 @@ or `engine/render/OpenXrStereo.*`. InputFlow rules (`docs/agents/inputflow.md`) 
 | Code | Reason |
 | --- | --- |
 | `engine/platform/input/XrInput.h` gestures | per frame 2 hands × 26 joints, control code |
-| `engine/platform/XrSimulator.h` | ≤ 52 synthetic joints per frame for tests |
+| `engine/platform/XrSimulator.h`, `engine/fledge/sim_headset.fdg` | ≤ 52 synthetic joints per frame for tests |
 | `engine/xr/OpenXrBindings.h` | static data read once per session |
 | `engine/xr/OpenXrInput.*` | runtime queries only, no bulk computation |
 | `engine/xr/XrRig.h` | one rig per local player, a few commands per tick |

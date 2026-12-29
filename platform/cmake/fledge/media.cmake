@@ -35,3 +35,6 @@ target_include_directories(nemi_fledge_xr_player_tests PRIVATE ${CMAKE_CURRENT_S
 nemi_fledge_test(xr_ar)
 target_link_libraries(nemi_fledge_xr_ar_tests PRIVATE nemi_engine)
 target_include_directories(nemi_fledge_xr_ar_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
+nemi_fledge_test(host)
+target_link_libraries(nemi_fledge_host_tests PRIVATE nemi_plugins nemi_engine)
+target_include_directories(nemi_fledge_host_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)

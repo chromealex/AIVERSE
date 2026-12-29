@@ -1,8 +1,11 @@
 #include "DeviceVitals.h"
+#include "HostRules.h"
 
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <string>
 #include <thread>
 
 #if defined(__EMSCRIPTEN__)
@@ -35,16 +38,8 @@ namespace nemi::platform {
 namespace {
 // "MemAvailable:  123456 kB" -> MiB, < 0 when absent
 double meminfoMiB(const char* key) {
-    FILE* f = std::fopen("/proc/meminfo", "r");
-    if (!f) return -1;
-    char line[256];
-    double out = -1;
-    const size_t n = std::strlen(key);
-    while (std::fgets(line, sizeof line, f)) {
-        if (std::strncmp(line, key, n) == 0 && line[n] == ':') { out = std::atof(line + n + 1) / 1024.0; break; }
-    }
-    std::fclose(f);
-    return out;
+    std::ifstream f("/proc/meminfo");
+    return detail::memoryLine(std::string(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()), key);
 }
 }  // namespace
 #endif
@@ -132,13 +127,7 @@ ThermalState thermalState() {
 #if defined(__ANDROID__)
     static AThermalApi api;
     if (!api.manager) return ThermalState::Unknown;
-    switch (api.status(api.manager)) {   // ATHERMAL_STATUS_NONE 0, LIGHT 1, MODERATE 2, SEVERE 3, CRITICAL 4, EMERGENCY 5, SHUTDOWN 6
-        case 0: case 1: return ThermalState::Nominal;
-        case 2: return ThermalState::Fair;
-        case 3: return ThermalState::Serious;
-        case 4: case 5: case 6: return ThermalState::Critical;
-        default: return ThermalState::Unknown;
-    }
+    return ThermalState(detail::heatLevel(api.status(api.manager), true));   // ATHERMAL_STATUS_NONE 0 ... SHUTDOWN 6
 #elif defined(__APPLE__)
     // [[NSProcessInfo processInfo] thermalState]: nominal 0, fair 1, serious 2, critical 3 (macOS 10.10.3+, iOS 11+)
     Class cls = objc_getClass("NSProcessInfo");
@@ -146,14 +135,7 @@ ThermalState thermalState() {
     id info = reinterpret_cast<id (*)(Class, SEL)>(objc_msgSend)(cls, sel_registerName("processInfo"));
     SEL sel = sel_registerName("thermalState");
     if (!info || !class_respondsToSelector(object_getClass(info), sel)) return ThermalState::Unknown;
-    const long state = reinterpret_cast<long (*)(id, SEL)>(objc_msgSend)(info, sel);
-    switch (state) {
-        case 0: return ThermalState::Nominal;
-        case 1: return ThermalState::Fair;
-        case 2: return ThermalState::Serious;
-        case 3: return ThermalState::Critical;
-        default: return ThermalState::Unknown;
-    }
+    return ThermalState(detail::heatLevel(int(reinterpret_cast<long (*)(id, SEL)>(objc_msgSend)(info, sel)), false));
 #else
     return ThermalState::Unknown;
 #endif

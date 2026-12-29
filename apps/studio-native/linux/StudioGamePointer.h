@@ -1,5 +1,5 @@
 #pragma once
-#include "engine/platform/linux/LinuxKey.h"
+#include "engine/platform/KeyNames.h"
 #include <set>
 #include <gtk/gtk.h>
 #include <functional>
@@ -37,7 +37,7 @@ private:
             const guint code = input->key.hardware_keycode;
             GdkKeymapKey base{code, 0, 0};
             const auto symbol = gdk_keymap_lookup_key(gdk_keymap_get_for_display(gtk_widget_get_display(area_)), &base);
-            event.key = linuxKeyFromKeysym(symbol ? symbol : input->key.keyval);
+            event.key = keyFromCode(KeyCodes::X11, symbol ? symbol : input->key.keyval);
             event.type = down ? EventType::KeyDown : EventType::KeyUp;
             if (down) event.repeat = !pressed_.insert(code).second;
             else pressed_.erase(code);

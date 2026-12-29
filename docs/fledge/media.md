@@ -28,6 +28,7 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 | Sounds of a game from audio.json: which one plays, how loud, limits, settings; the lines that characters speak | `engine/fledge/sound_bank.fdg`, `sound_choice.fdg`, `speech_line.fdg` | C++ of `engine/audio/AudioEngine.cpp`, `SpeechPlayer.cpp`, but for files, handles and devices |
 | A player in a headset: steps, turns, jumps along an arc, things held and thrown, panels of the interface under a ray or a finger | `engine/fledge/xr_pose.fdg`, `xr_rig.fdg`, `xr_panel.fdg`, `xr_sim.fdg` | C++ of `engine/xr/XrRig.h`, `XrGrab.h`, `XrTeleport.h`, `XrWorldUi.h`, `XrPanelView.h`, but for entities and drawing |
 | The room that a phone sees: planes, what a ray meets, things kept in place; the camera, its picture, the light and the distances; films of all that; frames of WebXR; what OpenXR is asked for; the player in Studio | `engine/fledge/ar.fdg`, `ar_camera.fdg`, `ar_record.fdg`, `webxr.fdg`, `xr_runtime.fdg`, `xr_tools.fdg`, `places.fdg` | C++ of `engine/xr/ArSession.h`, `ArNativeMapping.h`, `ArProbe.h`, `WebXrProtocol.h`, `XrTools.h`, `XrHaptics.h`, `OpenXrBindings.h`, but for entities and the calls of ARKit, ARCore, WebXR and OpenXR |
+| The platforms: JSON of plugins, names and codes of keys on every system, settings of the window and the graphics, typed text, places of content, laptops with two GPUs, held keys and fingers, the headset that keyboard and mouse drive | `engine/fledge/plugin_text.fdg`, `key_codes.fdg`, `game_settings.fdg`, `host_rules.fdg`, `sim_headset.fdg` | C++ of `engine/platform/PluginJson.cpp`, `KeyNames.h`, `LinuxKey.h`, `WindowSettings.h`, `GraphicsSettings.h`, `GpuSettings.h`, `WindowPresence.h`, `InputWatchdog.h`, `GpuOffload.h`, `XrSimulator.h` and the same rules inside `Platform*.cpp`, `.mm` |
 
 ## Measurements and differences
 
@@ -122,3 +123,13 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 - The player in a headset: 4 000 random ticks and 12 000 random frames give the same as the C++, with gcc and clang. A frame with everything at
   once (input, rig, both hands, an arc, five panels) takes 1.1 to 1.2 times as long: 0.3 to 0.6 µs more, the price of 15 calls.
 - `GPU-TWIN: exempt` and `SIMD: exempt` for the player in a headset: a few numbers in a frame.
+- The platforms: the same texts, keys and numbers as in the C++, 6 million values with gcc and clang. The code of a key of the system takes
+  3 ns (C++ 10 to 20), a long typed text 0.7 times as long, large JSON the same.
+- Slower, all of them once for an event or a frame, by the price of a call: a frame's time 13 ns (C++ 2), a moving finger 26 ns (1 to 2), a key
+  of the browser 70 ns (37), a small message to a plugin 0.7 µs (0.2), the settings of the window 1.3 µs (0.3, once at the start). Pull requests
+  83, 86, 87 and 89 of chromealex/fledge make these calls cheaper. Saving a picture of 1920x1080 takes 4.7 ms (C++ 2.4 to 3.3) and 2.4 ms with
+  the version of Fledge that has pull request 79.
+- A code of the browser must be exact: before, "F1 " and "DigitA" were read as F1 and A. No browser sends them.
+- These parts of `engine/platform` stay a thin layer of C++ over the system: windows, their loops and pads, plugins as libraries (locks and
+  callbacks), crash reports (a signal handler must not ask for memory), heat and battery, files and folders.
+- `GPU-TWIN: exempt` and `SIMD: exempt` for the platforms: a few numbers and texts in a frame.
