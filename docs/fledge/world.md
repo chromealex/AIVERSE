@@ -225,3 +225,9 @@ and `plants.cpp` keep sums of its meshes and pictures.
   (too short to measure to 1.2 ms), the four lamps of a hall (0.05 to 0.11 us) and the wall of a studio (1.8 to 2.7 us), both once for a change of
   the light. A picture of a card of a megapixel takes 82 us, once when it is read; the compiler had left the C++ version out of the test program, so there
   is no time to compare it with.
+- Faces of people on the graphics card and without it (`morph_bounds.fdg`, `face_routes.fdg`), the idle of a bust and the checks of what a view has
+  sent to the card while sculpting (`sculpt_sent.fdg`) are the same to the bit; `tests/fledge/face_stream.cpp` and `sculpt_sent.cpp` keep digests of
+  the C++. A face that is on the card already takes 11 ms instead of 34 for its second person, the box of a moved face 0.8 us instead of 1.1.
+- Slower, to be tuned at the end: the check of a view of 8 parts (0.2 to 1.9 us; of 400 parts 166 to 183), a mesh with holes in front (1.1 to 2.1,
+  180 to 212 us), numbers of the author's vertices (27 to 38 us for 100000, once for a mesh), weights of a face (0.08 to 0.11 us) and its shapes in a
+  pose (0.02 to 0.05 us).

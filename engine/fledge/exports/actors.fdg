@@ -1,9 +1,13 @@
 // People that are put together from several skeletons and what actors do (engine/character/vivid, engine/actor).
 use people_studio
 use people_walk
+use face_routes
+use face_shapes
 use model_draft
+use morph_bounds
 use pose
 use sculpt_draw
+use sculpt_sent
 use vectors
 
 // Walks (engine/character/vivid/HumanWalkPreview.h).
@@ -114,3 +118,72 @@ use vectors
 ) -> sculpt_draw.SeenAs {
 	return sculpt_draw.seen(list, node_meshes, parts, mesh, owners, found)
 }
+@export(nemi_fdg_sculpt_sent) fn sculpt_was_sent(
+	staged: [sculpt_sent.SculptOrder], staged_at: [mat4], orders: [sculpt_sent.SculptOrder], orders_at: [mat4], mesh: int, checked: [int]
+) -> sculpt_sent.SentAs {
+	return sculpt_sent.sent(staged, staged_at, orders, orders_at, mesh, checked)
+}
+@export(nemi_fdg_sculpt_sent_text) fn sculpt_sent_text(as: sculpt_sent.SentAs) -> str = sculpt_sent.sent_text(as)
+@export(nemi_fdg_sculpt_stream) fn sculpt_stream(staged: [sculpt_sent.SculptOrder], mesh: int) -> int = sculpt_sent.stream(staged, mesh)
+@export(nemi_fdg_sculpt_blocker) fn sculpt_blocker(staged: [sculpt_sent.SculptOrder], at: [mat4], mesh, vertices, chosen: int) -> int {
+	return sculpt_sent.blocker(staged, at, mesh, vertices, chosen)
+}
+@export(nemi_fdg_sculpt_same_holes) fn sculpt_same_holes(made, seen: sculpt_sent.SculptOrder) -> bool = sculpt_sent.same_holes(made, seen)
+@export(nemi_fdg_sculpt_pickable) fn sculpt_pickable(node_meshes: [int], coarse: [bool], mesh: int) -> sculpt_sent.PickedAs {
+	return sculpt_sent.pickable(node_meshes, coarse, mesh)
+}
+@export(nemi_fdg_sculpt_pickable_text) fn sculpt_pickable_text(as: sculpt_sent.PickedAs) -> str = sculpt_sent.pickable_text(as)
+@export(nemi_fdg_sculpt_colour) fn sculpt_colour(triangle: int) -> int = sculpt_sent.colour(triangle)
+@export(nemi_fdg_sculpt_triangle) fn sculpt_triangle(colour: int) -> int = sculpt_sent.triangle(colour)
+@export(nemi_fdg_sculpt_covers) fn sculpt_covers(screen, id, empty, most: int, out: [int]) -> int = sculpt_sent.covers(screen, id, empty, most, out)
+@export(nemi_fdg_sculpt_depths) fn sculpt_depths(scene, id, tolerance: f32) -> f32 = sculpt_sent.depths(scene, id, tolerance)
+@export(nemi_fdg_sculpt_ask_valid) fn sculpt_ask_valid(a: sculpt_sent.SculptAsk) -> bool = sculpt_sent.valid(a)
+@export(nemi_fdg_sculpt_answer) fn sculpt_answer(
+	waiting, asked: sculpt_sent.SculptAsk, revision: long, frame: u64, width, height: long, colour: int, depth: f32, has_depth: bool
+) -> int {
+	return sculpt_sent.answer(waiting, asked, revision, frame, width, height, colour, depth, has_depth)
+}
+@export(nemi_fdg_sculpt_sources) fn sculpt_sources(vertices, authored: int, from, to, out: [int]) -> bool {
+	return sculpt_sent.sources(vertices, authored, from, to, out)
+}
+
+// Faces that the graphics card moves (engine/character/vivid/Gpu*.h, CpuActorStream.h).
+@export(nemi_fdg_morph_pack) fn morph_pack(points: [face_shapes.ShapePoint], out: [morph_bounds.MorphRow]) -> bool = morph_bounds.pack(points, out)
+@export(nemi_fdg_morph_unpack) fn morph_unpack(rows: [morph_bounds.MorphRow], out: [face_shapes.ShapePoint]) { morph_bounds.unpack(rows, out) }
+@export(nemi_fdg_morph_pack_model) fn morph_pack_model(vertices: [model_draft.DraftVertex], out: [morph_bounds.MorphRow]) -> bool {
+	return morph_bounds.pack_model(vertices, out)
+}
+@export(nemi_fdg_morph_points) fn morph_points(vertices: [model_draft.DraftVertex], out: [face_shapes.ShapePoint]) { morph_bounds.points_of(vertices, out) }
+@export(nemi_fdg_morph_moved) fn morph_moved(base: [model_draft.DraftVertex], points: [face_shapes.ShapePoint], out: [model_draft.DraftVertex]) {
+	morph_bounds.moved(base, points, out)
+}
+@export(nemi_fdg_morph_slots) fn morph_slots(vertices: [model_draft.DraftVertex]) -> int = morph_bounds.slots(vertices)
+@export(nemi_fdg_morph_envelope) fn morph_envelope(
+	vertices: [model_draft.DraftVertex], offsets: [int], links: [face_shapes.ShapeLink], rows: [face_shapes.ShapeRow], shapes: int, out: [f32]
+) -> bool {
+	return morph_bounds.envelope(vertices, offsets, links, rows, shapes, out)
+}
+@export(nemi_fdg_morph_reach) fn morph_reach(parts: [morph_bounds.BoundPart], box: [f32], vertices, needed, most: int) -> f32 {
+	return morph_bounds.reach(parts, box, vertices, needed, most)
+}
+@export(nemi_fdg_morph_skinned) fn morph_skinned(world: [mat4], nodes: [int], back: [mat4], box, out: [f32]) -> bool {
+	return morph_bounds.skinned(world, nodes, back, box, out)
+}
+@export(nemi_fdg_morph_bytes) fn morph_bytes(counts, sizes: [long], most: long) -> long = morph_bounds.bytes(counts, sizes, most)
+@export(nemi_fdg_morph_mark) fn morph_mark(state: [u64], words: [int]) { morph_bounds.mark(state, words) }
+
+// Which shapes a face moves (engine/character/vivid/MorphBinding.h, FaceShapeBinding.h), and the idle of a bust.
+@export(nemi_fdg_morph_weights) fn morph_weights(list: [f32]) -> bool = face_routes.weights(list)
+@export(nemi_fdg_face_routes_fault) fn face_routes_fault(routes: [face_routes.FaceRoute], meshes, shapes: [int]) -> face_routes.RouteFault {
+	return face_routes.fault(routes, meshes, shapes)
+}
+@export(nemi_fdg_face_route_usable) fn face_route_usable(channel: int, gain: f32) -> face_routes.RouteFault = face_routes.usable(channel, gain)
+@export(nemi_fdg_face_bend) fn face_bend(routes: [face_routes.FaceRoute], face, numbers: [f32], influence: f32, adds: bool) -> bool {
+	return face_routes.bend(routes, face, numbers, influence, adds)
+}
+@export(nemi_fdg_face_weigh) fn face_weigh(routes: [face_routes.FaceRoute], face: [f32], influence: f32, out: [f32]) -> bool {
+	return face_routes.weigh(routes, face, influence, out)
+}
+@export(nemi_fdg_bust_time) fn bust_time(key: int) -> f32 = face_routes.key_time(key)
+@export(nemi_fdg_bust_look_around) fn bust_look_around(rest: vec4, seed: u64, out: [f32]) { face_routes.look_around(rest, seed, out) }
+@export(nemi_fdg_bust_breathe) fn bust_breathe(rest: vec3, grows: bool, amount: f32, out: [f32]) { face_routes.breathe(rest, grows, amount, out) }

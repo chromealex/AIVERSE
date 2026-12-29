@@ -152,4 +152,5 @@ int main(int argc, char**) {
         tried(loops, [&] { add(loops, humanMocapWalk(m, walk, options)), ++walks; });
     }
     std::printf("walks %d\nmade %016llx\ncaptured %016llx\nloops %016llx\n", walks, (unsigned long long)made.h, (unsigned long long)captured.h, (unsigned long long)loops.h);
+    return made.h == 0x9b8b65ca5a320bb4 && captured.h == 0xdcb9744a8e32935c && loops.h == 0x28b34e63d5647aed ? 0 : 1;   // of the C++ before
 }

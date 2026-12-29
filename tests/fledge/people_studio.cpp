@@ -74,5 +74,5 @@ int main(int argc, char**) {
     unknown.preset = "moon";
     try { humanStudioPointLights(unknown, {}, 1, 0); } catch (const std::invalid_argument&) { thrown = true; }
     std::printf("studio %016llx\n%s\n", (unsigned long long)d.h, thrown ? "ok" : "FAILED");
-    return !thrown;
+    return thrown && d.h == 0xb34c98bb63d919ea ? 0 : 1;   // of the C++ before
 }
