@@ -757,6 +757,21 @@ fl_arr_int nemi_editor_fdg_names_targets(fl_str s, fl_arr_str old);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_u8 nemi_editor_fdg_names_edited(fl_str s, fl_arr_int edits, fl_arr_str names);
 bool nemi_editor_fdg_lua_defines(fl_str s, fl_str name);
+int32_t nemi_editor_fdg_project_kind(fl_str name);
+bool nemi_editor_fdg_project_skipped(fl_str folder);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_str nemi_editor_fdg_project_step(fl_str path, fl_arr_u8 text, bool is_map, int32_t of_rules);
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_project_manifest(fl_str text, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+int32_t nemi_editor_fdg_project_format(fl_str text, int32_t oldest);
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_project_file(fl_str path, fl_str text, int32_t format, fl_str engine, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_str nemi_editor_fdg_project_new(fl_str title, int32_t format, fl_str engine);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_str nemi_editor_fdg_project_notices(int32_t from_format, fl_arr_str hooked);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_str nemi_editor_fdg_project_report(int32_t from_format, int32_t format, fl_str api, int32_t state, fl_arr_str changes, fl_arr_str notes, fl_arr_str errors);
 float nemi_editor_fdg_ray_triangles(Ray ray, fl_arr_f32 corners, int32_t size, fl_arr_u32 order, float edge, float flat);
 float nemi_editor_fdg_ray_box(Ray ray, PickBox box);
 PickHit nemi_editor_fdg_ray_boxes(Ray ray, fl_arr_PickBox all);
