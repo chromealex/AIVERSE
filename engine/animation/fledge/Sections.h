@@ -1,5 +1,7 @@
 #pragma once
-// Montages and the shapes of a face: montage.fdg and face_rig.fdg.
+// Montages and the shapes of a face: montage.fdg, montage_file.fdg and face_rig.fdg.
+#include "engine/data/Json.h"
+#include "engine/render/Model.h"
 #include <cstdint>
 #include <span>
 #include <string>
@@ -22,6 +24,25 @@ struct MontageMark {
     int section, key;
 };
 enum class MontageFault { None, NoTime, TooFar, TooMany };
+
+bool montagePossible(const std::string& slot, size_t sections, float blendIn, float blendOut);
+struct MontageFile {
+    struct Mark {
+        std::string name;
+        float time;
+    };
+    struct Section {
+        std::string name;
+        int clip, next;
+        float begin, end;
+        std::vector<Mark> marks;
+    };
+    std::string slot;
+    int mask = -1; // the bone from which on it plays
+    float blendIn = 0, blendOut = 0;
+    std::vector<Section> sections;
+};
+MontageFile readMontage(const render::Model& model, const Json& document); // std::invalid_argument
 
 // "" for a montage that can play. `clips`: how long the clip of each part is, below 0 for no clip. `named`: which marks have a name.
 std::string montageFault(const std::vector<std::string>& names, std::span<const MontagePart> parts, std::span<const float> clips, std::span<const float> times,
