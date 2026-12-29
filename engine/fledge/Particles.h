@@ -26,7 +26,6 @@ constexpr size_t kProgramFields = 33;                                  // the nu
 std::string particleProgramFault(const std::string& json);             // empty: it is good
 std::vector<float> particleProgram(const std::string& json);           // as steps to run
 std::string particleProgramCardFault(const std::string& json, bool birthRandom);   // empty: a graphics card can run it
-bool isProgramField(std::string_view name);
 // False if a number left its limits; the field keeps what it had then.
 bool runParticleProgram(const std::vector<float>& program, ParticleStage stage, std::array<float, kProgramFields>& fields);
 
@@ -77,16 +76,14 @@ struct ParticleTrail {
     std::array<render::float3, kTrailPoints> p;
     std::array<float, kTrailPoints> t;
     float head, count, time;
-    int points() const { return int(count); }
-    size_t slot(int j) const { return size_t((int(head) - j + kTrailPoints) % kTrailPoints); }
-    const render::float3& at(int j) const { return p[slot(j)]; }   // 0 = newest
-    float timeAt(int j) const { return t[slot(j)]; }
 };
 struct TrailWithoutParticle { float scale, headSize; render::float4 base; };
 struct TrailWithoutParticleWords { int32_t trail, effect, emitter; };
 // An effect that a sub-emitter starts.
 struct ParticleStart { render::float3 pos; float scale; render::float4 tint; float sizeMul, rotAdd, lifeMul, seconds; };
 struct ParticleStartWords { int32_t effect, emitter, sub, depth; };
+
+render::float3 upright(render::float3 up, render::float3 v);   // v with y as up, turned so that y becomes `up`: the ground of a planet
 
 struct ParticleMesh {
     std::vector<render::float3> normals;   // given, or filled in
@@ -95,13 +92,53 @@ struct ParticleMesh {
 };
 ParticleMesh particleMesh(const std::vector<render::float3>& places, const std::vector<render::float3>& normals, const std::vector<uint32_t>& corners);
 
+// How the particles of an emitter look, for drawing.
+struct ParticlePicture { float u0 = 0, v0 = 0, u1 = 1, v1 = 1; int batch = 0; };
+struct ParticleLook {
+    ParticlePicture picture, trail;
+    std::vector<ParticlePicture> sprites;                  // of a flipbook that is a list
+    std::array<float, 4> frame{};                          // size of a frame of the sheet, half a pixel
+    std::array<int32_t, 4> inputs{0, 1, 2, 3};             // what the graph of its shader gets
+    std::vector<int32_t> meshes;                           // numbers among ParticleMeshes
+};
+
+// The shapes of particles, one after another: corners of place, normal and picture, triangles, and for each mesh its first triangle corner and
+// how many it has.
+struct ParticleMeshes {
+    struct Corner { render::float3 pos, nrm; render::float2 uv; };
+    std::vector<Corner> points;
+    std::vector<int32_t> corners, parts;
+    std::vector<float> radii;
+    void add(const std::vector<render::float3>& places, const std::vector<render::float3>& normals, const std::vector<render::float2>& picture,
+             const std::vector<uint32_t>& corners, float radius);
+};
+
+// Corners as the shaders of particles get them, and those that are drawn at once.
+struct ParticleCorner { render::float3 pos; float uv[2]; uint32_t rgba; render::float4 graphData; };
+struct ParticleRun { int32_t batch, first, count, mesh; };
+struct ParticleView {                                      // the places of fx_draw.fdg, `view`
+    render::mat4 viewProj;
+    render::float3 eye, right, up, cameraSpeed, light;
+    float scale, aspect, mostSize;                         // of a unit in the picture; the largest part of the picture
+};
+struct ParticleLive { float size = 1; std::array<float, 4> tint{1, 1, 1, 1}; };   // of each effect, while an editor changes it
+struct ParticleDrawing {
+    std::vector<ParticleRun> runs;
+    std::vector<ParticleCorner> corners;                   // only the first `used` have something
+    size_t used = 0;
+    int records = 0, trailParts = 0, meshCorners = 0;
+    float filled = 0;                                      // of the picture, 1: once all over
+};
+struct ParticleLight { render::float3 pos, color; float radius, intensity; uint32_t uid; };
+struct ParticleNow { float size; render::float4 color; };
+
 struct ParticleForm {
     const std::vector<render::float3>* places = nullptr;   // the mesh from which particles start
     const std::vector<render::float3>* normals = nullptr;
     const std::vector<uint32_t>* corners = nullptr;
     const std::vector<float>* areas = nullptr;
     std::string program;                                   // JSON
-    int32_t batch = 0;
+    ParticleLook look;
     float meshRadius = 0;                                  // of the largest mesh that its particles have
 };
 
@@ -129,9 +166,6 @@ public:
     const Particle& particle(int i) const { return p_[size_t(i)]; }
     const ParticleWords& words(int i) const { return q_[size_t(i)]; }
     int trails() const { return s_.orphans; }   // without their particles
-    const TrailWithoutParticle& trail(int i) const { return orphans_[size_t(i)]; }
-    const TrailWithoutParticleWords& trailWords(int i) const { return orphanWords_[size_t(i)]; }
-    const ParticleTrail& points(int trail) const { return trails_[size_t(trail)]; }
     int plays() const { return s_.slots; }
     const ParticlePlay& play(int slot) const { return plays_[size_t(slot)]; }
     const ParticlePlayWords& playWords(int slot) const { return playWords_[size_t(slot)]; }
@@ -152,6 +186,9 @@ public:
     void clear();
     void seed(uint32_t seed);
     std::vector<std::pair<ParticleStart, ParticleStartWords>> takeStarts();
+    void draw(const ParticleView& view, bool farFirst, const std::vector<ParticleLive>& live, const ParticleMeshes& meshes, ParticleDrawing& out);
+    std::vector<ParticleLight> lights(int most) const;
+    std::vector<ParticleNow> looks() const;   // size and colour of each particle
     int takeDropped() { return std::exchange(s_.dropped, 0); }
     int takeHits() { return std::exchange(s_.hits, 0); }
     float chance();                         // the next random number, 0..1
@@ -165,6 +202,7 @@ private:
         int32_t particles = 0, trails = 0, freeTrails = 0, slots = 0, freeSlots = 0, orphans = 0, waiting = 0, dropped = 0, most = 0, quality = 2, curved = 0,
                 trailRoom = 0, orphanRoom = 0, hits = 0;
     };
+    template <class F> void asking(F&& call);
     void run(int task, int id, float a = 0, float b = 0, float c = 0);
     bool answer(int question);
     void drop(int effect);

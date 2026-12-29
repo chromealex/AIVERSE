@@ -151,8 +151,8 @@ fn arc(d: Drawing, m: Affine, from: curves.Flat, width, height, turn: f32, large
 	if sweep&&way<0.0 { way = way+2.0*_PI }
 	let radius = max(rx, ry)*math.sqrt(abs(m.a*m.d-m.b*m.c))
 	let step = 2.0*math.acos(min(max(1.0-d.tolerance/max(radius, 0.000000001), -1.0), 1.0))
-	// At least 8 for a full turn.
-	let n = min(max(int(math.ceil(abs(way)/max(min(step, _PI*0.25), 0.001))), 1), 512)
+	// At least 8 for a full turn. Half a turn is just 4 of these steps: the last bit of an angle, which differs between systems, must not make it 5.
+	let n = min(max(int(math.ceil(abs(way)/max(min(step, _PI*0.25), 0.001)-0.001)), 1), 512)
 	for i in 1..n {
 		let t = start+way*f32(i)/f32(n)
 		let ex = rx*math.cos(t)

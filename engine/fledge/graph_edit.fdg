@@ -1,0 +1,273 @@
+// What the editor does to a graph of an effect (SpectraAuthoring.h): nodes, links, properties, sources of inputs and branches of gas. Each
+// step gives a new graph; an error leaves the old one. An error without a text says that there is nothing to do it with.
+use effect_branches as branches
+use effect_graph
+use field_presets
+use graph_inputs
+use graph_nodes
+use graph_values as values
+use graph_volume
+use json_tree as jt
+use records as rec
+use volume_records as shapes
+
+fn _list(t: jt.Tree, name: str) -> [jt.Tree] {
+	let v = jt.part(t, name)
+	return v.kind==jt.LIST ? v.items : []
+}
+
+fn _text(t: jt.Tree, name: str) -> str = jt.text_of(t, name, "")
+
+fn _version(g: jt.Tree) -> int = jt.whole_of(g, "version", 0)
+
+fn _place(g: jt.Tree, id: str) -> int {
+	let nodes = _list(g, "nodes")
+	for i in 0..len(nodes) {
+		if _text(nodes[i], "id")==id { return i }
+	}
+	return -1
+}
+
+fn _kind(g: jt.Tree, id: str) -> str = _text(_list(g, "nodes")[_place(g, id)], "type")
+
+// The graph with another node at a place.
+fn _changed(g: jt.Tree, i: int, node: jt.Tree) -> jt.Tree {
+	let nodes = copy(_list(g, "nodes"))
+	nodes[i] = node
+	return jt.with(g, "nodes", jt.list(nodes))
+}
+
+fn _properties(node: jt.Tree) -> jt.Tree {
+	let p = jt.part(node, "properties")
+	return p.kind==jt.OBJECT ? p : jt.object([], [])
+}
+
+// Whether links lead from one node to another, those of values or those of the way of particles.
+fn _reaches(g: jt.Tree, start, target: str, of_values: bool) -> bool {
+	let links = _list(g, "links")
+	let seen = [start]
+	var k = 0
+	while k<len(seen) {
+		if seen[k]==target { return true }
+		for l in links {
+			if jt.has_name(l, "toPort")==of_values&&_text(l, "from")==seen[k]&&!contains(seen, _text(l, "to")) { push(seen, _text(l, "to")) }
+		}
+		k += 1
+	}
+	return false
+}
+
+fn _linked(g: jt.Tree, kept: [jt.Tree], names, texts: [str]) -> jt.Tree {
+	push(kept, jt.object(names, map(texts, x => jt.text(x))))
+	return jt.with(g, "links", jt.list(kept))
+}
+
+fn _connect(g: jt.Tree, from, to: str) -> jt.Tree! {
+	if _version(g)!=1&&_version(g)!=2 { fail("unsupported graph version") }
+	if _place(g, from)<0||_place(g, to)<0||from==to { fail("invalid execution link (type or cycle)") }
+	let a = _kind(g, from)
+	let b = _kind(g, to)
+	if values.is_value(a)||values.is_value(b)||graph_nodes.is_output(a)||b=="Spawn"||b=="FunctionalVolumeOutput"||_reaches(g, to, from, false) { fail("invalid execution link (type or cycle)") }
+	if graph_volume.stage(a)>=0||graph_volume.stage(b)>=0 {
+		if !graph_volume.follows(graph_volume.stage(a), graph_volume.stage(b)) { fail("volume execution stages must connect in order") }
+	}
+	return _linked(g, filter(_list(g, "links"), l => jt.has_name(l, "toPort")||_text(l, "to")!=to), ["from", "to"], [from, to])
+}
+
+fn _connect_value(g: jt.Tree, from, to, port: str) -> jt.Tree! {
+	if _version(g)!=2 { fail("data connections need graph v2") }
+	if _place(g, from)<0||_place(g, to)<0||from==to||!values.is_value(_kind(g, from))||_reaches(g, to, from, true) { fail("invalid data connection (source/type or cycle)") }
+	let b = _kind(g, to)
+	if graph_volume.stage(b)>=0||b=="VolumetricParticleOutput"||b=="FunctionalVolumeOutput" { fail("volume data ports are not implemented") }
+	if let _ok = effect_graph.placed(jt.object([], []), port, jt.nothing()) {
+		return _linked(g, filter(_list(g, "links"), l => !jt.has_name(l, "toPort")||_text(l, "to")!=to||_text(l, "toPort")!=port), ["from", "to", "toPort"], [from, to, port])
+	}
+	fail("invalid data property name")
+}
+
+fn _disconnect(g: jt.Tree, from, to, port: str) -> jt.Tree! {
+	let links = _list(g, "links")
+	let kept = filter(links, l => _text(l, "from")!=from||_text(l, "to")!=to||(port=="" ? jt.has_name(l, "toPort") : _text(l, "toPort")!=port))
+	if len(kept)==len(links) { fail("") }
+	return jt.with(g, "links", jt.list(kept))
+}
+
+// The new node is the last one.
+fn _add(g: jt.Tree, kind: str) -> jt.Tree! {
+	if _version(g)!=1&&_version(g)!=2 { fail("unsupported graph version") }
+	if !graph_nodes.is_known(kind)||!graph_nodes.is_first(kind)&&_version(g)!=2 { fail("node type requires graph v2") }
+	if jt.part(g, "nodes").kind!=jt.LIST||jt.part(g, "links").kind!=jt.LIST||jt.part(g, "outputs").kind!=jt.LIST { fail("graph requires nodes, links and outputs arrays") }
+	let nodes = copy(_list(g, "nodes"))
+	if kind=="FunctionalVolumeOutput"&&any(nodes, x => _text(x, "type")==kind) { fail("Only one FunctionalVolumeOutput per graph") }
+	if len(nodes)>=256 { fail("graph node budget 256 exceeded") }
+	var i = 1
+	while _place(g, "node"+str(i))>=0 { i += 1 }
+	let id = "node"+str(i)
+	let at = [jt.literal(str(40+(i+1)%8*65)), jt.literal(str(150+(i+1)%5*48))]
+	push(nodes, jt.object(["id", "type", "properties", "position"], [jt.text(id), jt.text(kind), jt.read(graph_nodes.first_properties(kind))?, jt.list(at)]))
+	let out = jt.with(g, "nodes", jt.list(nodes))
+	return graph_nodes.is_output(kind) ? jt.with(out, "outputs", jt.added(jt.part(g, "outputs"), jt.text(id))) : out
+}
+
+fn _delete(g: jt.Tree, id: str) -> jt.Tree! {
+	if _place(g, id)<0 { fail("") }
+	let nodes = filter(_list(g, "nodes"), x => _text(x, "id")!=id)
+	let links = filter(_list(g, "links"), x => _text(x, "from")!=id&&_text(x, "to")!=id)
+	let outputs = filter(_list(g, "outputs"), x => x.text!=id)
+	return jt.with(jt.with(jt.with(g, "nodes", jt.list(nodes)), "links", jt.list(links)), "outputs", jt.list(outputs))
+}
+
+// A property by its path.
+fn _set(g: jt.Tree, id, path: str, args: jt.Tree) -> jt.Tree! {
+	let i = _place(g, id)
+	if i<0||!jt.has_name(args, "value") { fail("") }
+	let node = _list(g, "nodes")[i]
+	let x = jt.part(args, "value")
+	let kind = _text(node, "type")
+	let p = _properties(node)
+	if kind=="VolumeDomain"&&path=="obstacle"&&x.kind==jt.TEXT&&x.text=="" { return _changed(g, i, jt.with(node, "properties", jt.without(p, path))) }
+	if let now = effect_graph.placed(p, path, x) {
+		let endless = kind=="VolumeSource"&&path=="mode"&&x.kind==jt.TEXT&&x.text=="continuous"
+		return _changed(g, i, jt.with(node, "properties", endless ? jt.without(now, "duration") : now))
+	}
+	fail("")
+}
+
+// One of the fields of the inspector.
+fn _field(node: jt.Tree, name: str, known: str) -> [str]! {
+	if node.kind!=jt.OBJECT { fail("node is not an object") }
+	for f in graph_nodes.fields(_text(node, "type")) {
+		if f[0]==name { return f }
+	}
+	fail(known)
+}
+
+fn with_field(node: jt.Tree, name: str, value: jt.Tree) -> jt.Tree! {
+	let fault = graph_nodes.fault(_field(node, name, "field not exposed in the typed inspector")?, value)
+	if fault!="" { fail(fault) }
+	return jt.with(node, "properties", jt.with(_properties(node), name, value))
+}
+
+fn without_field(node: jt.Tree, name: str) -> jt.Tree! {
+	_field(node, name, "unknown typed field")?
+	if !jt.has_name(_properties(node), name) { fail("field is absent") }
+	return jt.with(node, "properties", jt.without(_properties(node), name))
+}
+
+fn _with_source(g: jt.Tree, name: str, source: jt.Tree) -> jt.Tree! {
+	if _version(g)!=2 { fail("dataInterfaces require a version-2 graph") }
+	let inputs = jt.part(g, "instanceParameters")
+	let known = graph_inputs.inputs(inputs)?
+	var all_of = jt.part(g, "dataInterfaces")
+	if all_of.kind==jt.NOTHING { all_of = jt.object([], []) }
+	if all_of.kind!=jt.OBJECT { fail("dataInterfaces must be an object") }
+	all_of = jt.with(all_of, name, source)
+	graph_inputs.sources(all_of, inputs.names, known)?
+	return jt.with(g, "dataInterfaces", all_of)
+}
+
+fn _without_source(g: jt.Tree, name: str) -> jt.Tree! {
+	let now = jt.part(g, "dataInterfaces")
+	if _version(g)!=2||now.kind!=jt.OBJECT||!jt.has_name(now, name) { fail("no matching Data Interface binding in graph v2") }
+	return jt.with(g, "dataInterfaces", jt.without(now, name))
+}
+
+fn _of_field(g, args: jt.Tree, set: bool) -> jt.Tree! {
+	let i = _place(g, _text(args, "node"))
+	if i<0 { fail("") }
+	let node = _list(g, "nodes")[i]
+	let name = _text(args, "property")
+	return _changed(g, i, (set ? with_field(node, name, jt.part(args, "value")) : without_field(node, name))?)
+}
+
+// A field of fire or smoke: `asset`, or a preset. All that it leaves to its reader is written out.
+fn _field_document(args: jt.Tree) -> jt.Tree! {
+	let row = rec.row(shapes.field_table())
+	if jt.has_name(args, "asset") { shapes.read_field(jt.part(args, "asset"), row)? } else {
+		if let field = field_presets.preset(jt.text_of(args, "preset", "fire")) { rec.read(shapes.field_table(), field, row, 0, "preset")? } else { fail("Unknown functional preset") }
+	}
+	return shapes.write_field(row)
+}
+
+fn _with_particles(g: jt.Tree) -> jt.Tree! {
+	if branches.compiled(g, jt.object([], []), branches.rows())?.particles.kind!=jt.NOTHING { fail("Graph already has particles or cannot admit them") }
+	let start = jt.read(graph_nodes.START)?
+	let nodes = copy(_list(g, "nodes"))
+	let links = copy(_list(g, "links"))
+	let outputs = copy(_list(g, "outputs"))
+	let used = map(nodes, n => _text(n, "id"))
+	var ids: {str: str} = {}
+	for n in _list(start, "nodes") {
+		let old = _text(n, "id")
+		var id = "particles_"+old
+		var i = 2
+		while contains(used, id) {
+			id = $"particles_{old}_{i}"
+			i += 1
+		}
+		push(used, id)
+		ids[old] = id
+		push(nodes, jt.with(n, "id", jt.text(id)))
+	}
+	for l in _list(start, "links") { push(links, jt.with(jt.with(l, "from", jt.text(ids[_text(l, "from")])), "to", jt.text(ids[_text(l, "to")]))) }
+	for o in _list(start, "outputs") { push(outputs, jt.text(ids[o.text])) }
+	let out = jt.with(jt.with(jt.with(g, "nodes", jt.list(nodes)), "links", jt.list(links)), "outputs", jt.list(outputs))
+	branches.compiled(out, jt.object([], []), branches.rows())?
+	return out
+}
+
+// `args` has what the action needs: node, type, from, to, toPort, property, value, preset, asset.
+fn edited(g: jt.Tree, action: str, args: jt.Tree) -> jt.Tree! {
+	let from = _text(args, "from")
+	let to = _text(args, "to")
+	return match action {
+		"add" => _add(g, _text(args, "type"))
+		"connect" => jt.has_name(args, "toPort") ? _connect_value(g, from, to, _text(args, "toPort")) : _connect(g, from, to)
+		"disconnect" => _disconnect(g, from, to, _text(args, "toPort"))
+		"deleteNode" => _delete(g, _text(args, "node"))
+		"setProperty" => _set(g, _text(args, "node"), _text(args, "property"), args)
+		"setTypedField" => _of_field(g, args, true)
+		"removeTypedField" => _of_field(g, args, false)
+		"addVolume" => graph_volume.with_preset(g, jt.text_of(args, "preset", "fire"))
+		"setDataInterface" => _with_source(g, _text(args, "node"), jt.part(args, "value"))
+		"removeDataInterface" => _without_source(g, _text(args, "node"))
+		"newFunctional" => branches.graph_of_field(_field_document(args)?)
+		"addFunctional" => branches.with_field(g, _field_document(args)?)
+		"replaceFunctionalProperties" => branches.with_field_properties(g, _text(args, "node"), jt.part(args, "value"))
+		"addParticleBranch" => _with_particles(g)
+		_ => _unknown()
+	}
+}
+
+fn _unknown() -> jt.Tree! { fail("unknown graph edit action") }
+
+test "a graph of the editor" {
+	var g = jt.read(graph_nodes.START)?
+	g = edited(g, "add", jt.read("{\"type\":\"NoiseModule\"}")?)?
+	g = edited(g, "connect", jt.read("{\"from\":\"init\",\"to\":\"node1\"}")?)?
+	g = edited(g, "connect", jt.read("{\"from\":\"node1\",\"to\":\"out\"}")?)?
+	g = edited(g, "setTypedField", jt.read("{\"node\":\"node1\",\"property\":\"strength\",\"value\":0.5}")?)?
+	assert len(_list(g, "links"))==3&&contains(effect_graph.compiled(jt.write(g), "{}")?, "\"strength\":0.5")
+	if let _g = edited(g, "connect", jt.read("{\"from\":\"node1\",\"to\":\"init\"}")?) { assert false }
+	assert len(graph_nodes.catalog()?)>1000
+}
+
+test "branches" {
+	let none_: jt.Tree = jt.object([], [])
+	for name in ["fire", "smoke", "explosion", "fog", "cloud", "magic", "fire_fronts", "fire_tongues"] {
+		let g = edited(none_, "newFunctional", jt.object(["preset"], [jt.text(name)]))?
+		let rows = branches.rows()
+		let c = branches.compiled(g, none_, rows)?
+		assert c.field&&!c.gas&&c.particles.kind==jt.NOTHING&&rec.valid(shapes.field_table(), rows.field, 0)
+		assert jt.write(shapes.write_field(rows.field))==jt.write(jt.part(_list(g, "nodes")[0], "properties"))
+	}
+	var g = jt.read("{\"version\":2,\"nodes\":[],\"links\":[],\"outputs\":[]}")?
+	for name in ["addVolume", "addFunctional", "addParticleBranch"] { g = edited(g, name, none_)? }
+	let rows = branches.rows()
+	let c = branches.compiled(g, none_, rows)?
+	assert c.field&&c.gas&&c.effect.kind==jt.OBJECT&&len(_list(c.particles, "nodes"))==3&&len(_list(g, "outputs"))==3
+	assert rows.gas.w[0]==32&&rec.valid(shapes.gas_table(), rows.gas, 0)
+	for name in ["addVolume", "addFunctional", "addParticleBranch"] {
+		if let _g = edited(g, name, none_) { assert false }
+	}
+}

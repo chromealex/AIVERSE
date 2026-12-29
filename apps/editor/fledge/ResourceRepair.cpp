@@ -31,7 +31,7 @@ bool glbPrefixFits(std::string_view prefix, uint64_t tail) {
 std::string toHex(std::string_view bytes) {
     if (bytes.size() > kMost) throw std::runtime_error("Resource snapshot exceeds budget");
     const EditorMemory memory;
-    fl_arr_u8 out{};
+    fl_str out{};
     need(nemi_editor_fdg_hex(given(bytes), &out));
     return text(out);
 }
@@ -39,8 +39,20 @@ std::string toHex(std::string_view bytes) {
 std::string fromHex(std::string_view from) {
     if (from.size() > kMost) throw std::runtime_error("Invalid resource snapshot length");
     const EditorMemory memory;
-    fl_arr_u8 out{};
+    fl_str out{};
     need(nemi_editor_fdg_unhex(given(from), &out));
+    return text(out);
+}
+
+std::string bytesToHex(std::string_view bytes) {
+    const EditorMemory memory;
+    return text(nemi_editor_fdg_layer_hex(given(bytes)));
+}
+
+std::string hexToBytes(std::string_view from) {
+    const EditorMemory memory;
+    fl_str out{};
+    need(nemi_editor_fdg_layer_bytes(given(from), &out));
     return text(out);
 }
 
@@ -86,7 +98,7 @@ int utf16Order(std::string_view from) {
 std::string toUtf16(std::string_view from, int order) {
     if (order == 0) return std::string(from);
     const EditorMemory memory;
-    fl_arr_u8 out{};
+    fl_str out{};
     need(nemi_editor_fdg_utf16(given(from), order, &out));
     return text(out);
 }

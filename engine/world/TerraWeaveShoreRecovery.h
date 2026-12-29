@@ -1,19 +1,16 @@
 // TerraWeave Stage 64 — deterministic post-flood shoreline ecology.
 // A single record represents one GrassPatch, NOT one blade or ECS entity.
-// Recovers eroded/drowned coverage using a seed bank, light and moisture,
+// (Fledge: engine/fledge/grass_cover.fdg.) Recovers eroded/drowned coverage using a seed bank, light and moisture,
 // without changing NEREID water, Earthworks ground mass or fallen tree state.
 #pragma once
 #include "engine/world/TerraWeaveGrassCover.h"
 #include "engine/core/Archive.h"
-#include "engine/spatial/SortedCellGrid.h"
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <functional>
-#include <limits>
-#include <map>
-#include <set>
+#include <span>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -136,8 +133,8 @@ inline ShoreRecoveryResult advanceShoreRecovery(
     std::vector<GrassPatch> nextGrass=grass;
     std::sort(nextGrass.begin(),nextGrass.end(),
         [](const GrassPatch& a,const GrassPatch& b){return a.key<b.key;});
+    checkGrassPatches(nextGrass);
     for(size_t i=0;i<nextGrass.size();++i){
-        (void)prepareGrassPatch(nextGrass[i]);
         if(!nextGrass[i].key || (i && nextGrass[i-1].key==nextGrass[i].key))
             throw std::invalid_argument("TerraWeave duplicated ecology grass patch");
     }
@@ -164,95 +161,55 @@ inline ShoreRecoveryResult advanceShoreRecovery(
     next.lastTick+=elapsed;
     const uint64_t ageLimit=1000000000000ull;
 
-    std::map<uint64_t,ShoreRecoveryPatchState> old;
-    for(const auto& patch:next.patches)old.emplace(patch.key,patch);
+    // Both lists are sorted by key, so one walk finds what each patch was.
+    const std::vector<ShoreRecoveryPatchState> old=std::move(next.patches);
+    auto was=old.begin();
     next.patches.clear();
     next.patches.reserve(nextGrass.size());
 
     ShoreRecoveryResult result;
     result.evaluatedPatches=uint32_t(nextGrass.size());
+    std::vector<ShorePatchClimate> climates;
+    std::vector<int32_t> covers;
+    std::vector<uint8_t> aged; // or another climate: it counts as changed
+    climates.reserve(nextGrass.size());
+    covers.reserve(nextGrass.size());
+    aged.reserve(nextGrass.size());
     for(auto& patch:nextGrass) {
         ShoreRecoveryPatchState state;
-        if(const auto it=old.find(patch.key);it!=old.end())
-            state=it->second;
+        while(was!=old.end() && was->key<patch.key)++was;
+        if(was!=old.end() && was->key==patch.key)
+            state=*was;
         else state.key=patch.key;
         const ShorePatchClimate sampled=climate(patch);
-        if(sampled.floodedPermille>1000 ||
-           sampled.waterPermille>1000 ||
-           sampled.lightPermille>1000 ||
-           sampled.nutrientsPermille>1000)
-            throw std::invalid_argument("TerraWeave invalid sampled shore climate");
-        const bool waterlogged=
-            sampled.floodedPermille>=settings.wetThresholdPermille &&
-            sampled.floodedPermille>0;
         const uint64_t maxTick=UINT64_MAX-elapsed;
         if(state.wetTicks>maxTick || state.dryTicks>maxTick)
             throw std::overflow_error("TerraWeave shore exposure clock overflow");
-        if(waterlogged)state.wetTicks+=elapsed;
-        else state.dryTicks+=elapsed;
 
         auto& env=patch.environment;
-        const PlantEnvironment oldEnvironment=env;
-        (void)plantAppearance(env);
+        const PlantEnvironment before=env;
         env.ageTicks=std::min<uint64_t>(
             ageLimit,env.ageTicks+std::min<uint64_t>(
                 elapsed,ageLimit-env.ageTicks));
         env.waterPermille=sampled.waterPermille;
         env.lightPermille=sampled.lightPermille;
         env.nutrientsPermille=sampled.nutrientsPermille;
+        aged.push_back(!(env==before));
 
-        const uint32_t before=patch.coveragePermille;
-        if(waterlogged){
-            // Drowning damages grass gradually. Wetland tolerance may be
-            // supplied by native ecology material policy in later stages.
-            const uint32_t strength=std::min<uint32_t>(
-                1000,sampled.floodedPermille);
-            const uint64_t loss=std::min<uint64_t>(
-                1000,uint64_t(settings.floodDamagePermillePerPeriod)*
-                periods*strength/1000);
-            patch.coveragePermille=uint32_t(
-                uint64_t(before)*(1000-loss)/1000);
-            state.seedBankPermille=uint32_t(
-                uint64_t(state.seedBankPermille)*
-                (1000-std::min<uint64_t>(500,loss/2))/1000);
-            state.soilCoverPermille=uint32_t(
-                uint64_t(state.soilCoverPermille)*
-                (1000-std::min<uint64_t>(
-                    1000,uint64_t(settings.soilCoverLossPermillePerPeriod)*
-                    periods))/1000);
-        }else{
-            // No growth on permanently barren, starved/dark/over-dry soil.
-            const uint32_t condition=std::min({
-                sampled.waterPermille,sampled.lightPermille,
-                sampled.nutrientsPermille});
-            if(condition>=settings.minLightPermille &&
-               state.seedBankPermille>0){
-                const uint32_t regrow=uint32_t(std::min<uint64_t>(
-                    1000,uint64_t(settings.regrowthPermillePerPeriod)*
-                    periods*condition/1000));
-                const uint64_t gain=
-                    uint64_t(1000-before)*regrow*
-                    state.seedBankPermille/1000000ull;
-                // Deterministic 1‰ sprout for slow recovery on viable
-                // patches, but never spontaneously revive zero seed bank.
-                const uint32_t applied=uint32_t(std::min<uint64_t>(
-                    1000-before,std::max<uint64_t>(gain,1)));
-                patch.coveragePermille=before+applied;
-                state.seedBankPermille=uint32_t(std::min<uint64_t>(
-                    1000,uint64_t(state.seedBankPermille)+
-                    uint64_t(settings.seedGainPermillePerPeriod)*
-                    periods*condition/1000));
-                state.soilCoverPermille=uint32_t(std::min<uint64_t>(
-                    1000,uint64_t(state.soilCoverPermille)+
-                    uint64_t(settings.soilCoverGainPermillePerPeriod)*
-                    periods*patch.coveragePermille/1000));
-            }
-        }
-        if(patch.coveragePermille!=before || !(env==oldEnvironment))
-            result.changed.push_back({
-                patch.key,before,patch.coveragePermille,
-                state.soilCoverPermille,env});
         next.patches.push_back(state);
+        climates.push_back(sampled);
+        covers.push_back(int32_t(patch.coveragePermille));
+    }
+    if(!fledge::recoverGrass(next.patches,covers,climates,settings,uint32_t(periods),elapsed))
+        throw std::invalid_argument("TerraWeave invalid sampled shore climate");
+    for(size_t i=0;i<nextGrass.size();++i) {
+        auto& patch=nextGrass[i];
+        const uint32_t old=patch.coveragePermille;
+        patch.coveragePermille=uint32_t(covers[i]);
+        if(patch.coveragePermille!=old || aged[i])
+            result.changed.push_back({
+                patch.key,old,patch.coveragePermille,
+                next.patches[i].soilCoverPermille,patch.environment});
     }
     if(next.revision==UINT64_MAX)
         throw std::overflow_error("TerraWeave ecology revision overflow");
@@ -264,51 +221,26 @@ inline ShoreRecoveryResult advanceShoreRecovery(
 }
 
 
-// A 64m bucket lookup makes it possible to apply recovery-derived topsoil
-// shielding to <=16k auto shoreline ECS bank vertices without a 4096x16384
-// grass-patch cross product. This is NOT root-binding and never creates
-// per-blade ECS data. All input arrays are immutable snapshot values.
-class ShoreRecoveryCoverIndex {
-public:
-    explicit ShoreRecoveryCoverIndex(
-            const std::vector<GrassPatch>& grass,
-            const ShoreRecoveryResource& recovery){
-        validateShoreRecoveryResource(recovery);
-        if(grass.size()>GrassCoverRegistry::kMaxPatches)
-            throw std::length_error("TerraWeave cover index patch budget");
-        std::vector<lib::algorithms::BvhEntry<2,uint32_t>> rows;
-        std::map<uint64_t,ShoreRecoveryPatchState> recover;
-        for(const auto& state:recovery.patches)
-            recover.emplace(state.key,state);
-        for(const auto& patch:grass){
-            (void)prepareGrassPatch(patch);
-            const auto it=recover.find(patch.key);
-            if(it==recover.end())continue;
-            const uint32_t shield=uint32_t(
-                uint64_t(it->second.soilCoverPermille)*
-                patch.coveragePermille/1000);
-            if(!shield)continue;
-            const size_t index=patches_.size();
-            patches_.push_back({patch.bounds,shield});
-            // Half-open patch bounds stored inclusive [min, max-1].
-            rows.push_back({uint32_t(index),
-                {{patch.bounds.minX,patch.bounds.minZ},
-                 {patch.bounds.maxX-1,patch.bounds.maxZ-1}}});
-        }
-        grid_.build(rows,GrassCoverRegistry::kBucketCm,64);
+// How much of the soil the grass holds at each of <=16k auto shoreline ECS bank
+// vertices, 0..1000. This is NOT root-binding and never creates per-blade ECS data.
+inline std::vector<uint32_t> shoreSoilShields(
+        const std::vector<GrassPatch>& grass,
+        const ShoreRecoveryResource& recovery,
+        std::span<const fledge::GroundPlace> places) {
+    validateShoreRecoveryResource(recovery);
+    if(grass.size()>GrassCoverRegistry::kMaxPatches)
+        throw std::length_error("TerraWeave cover index patch budget");
+    std::vector<const GrassPatch*> patches;
+    std::vector<int32_t> shields;
+    checkGrassPatches(grass);
+    for(const auto& patch:grass){
+        const auto it=std::lower_bound(recovery.patches.begin(),recovery.patches.end(),patch.key,
+            [](const ShoreRecoveryPatchState& s,uint64_t key){return s.key<key;});
+        if(it==recovery.patches.end() || it->key!=patch.key)continue;
+        patches.push_back(&patch);
+        shields.push_back(int32_t(it->soilCoverPermille*patch.coveragePermille/1000));
     }
-    uint32_t shieldAt(int64_t x,int64_t z)const {
-        // Maximum shield of the patches containing (x,z); order-independent.
-        uint32_t coverage=0;
-        grid_.visitPoint({x,z},[&](uint32_t index){
-            coverage=std::max(coverage,patches_[index].shieldPermille);
-        });
-        return coverage;
-    }
-private:
-    struct Entry {RectCm bounds{};uint32_t shieldPermille=0;};
-    std::vector<Entry> patches_;
-    lib::algorithms::SortedCellGrid<2,uint32_t> grid_;
-};
+    return fledge::soilShields(patches,shields,places);
+}
 
 } // namespace nemi::terraweave

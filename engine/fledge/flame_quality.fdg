@@ -1,0 +1,162 @@
+// How fine a volume is drawn: by its size on the screen, and by the time that the GPU took for it so far.
+use flame_rows as rows_of
+use math
+
+// Places in the row ScreenQualityPolicy of engine/fx: on, smooth, half width of a smooth change, pixels from which on there is more
+// detail (three), how much must change before it goes back, least steps, most steps, most steps of a shadow, finest detail.
+const _SOFT = 2
+const _EDGES = 3
+const _KEEP = 6
+
+fn _in(v, low, high: f32) -> bool = v>=low&&v<=high
+
+fn fits(f: [f32], w: [u32]) -> bool {
+	return _in(f[_EDGES], 1.0, 4096.0)&&_in(f[_EDGES+1], f[_EDGES]+1.0, 8192.0)&&_in(f[_EDGES+2], f[_EDGES+1]+1.0, 16384.0)&&_in(f[_KEEP], 0.0, 0.4)&&_in(f[_SOFT], 0.01, 0.4)&&w[7]>=1&&w[7]<=w[8]&&w[8]<=128&&w[9]<=8&&w[10]<=3
+}
+
+// Where a box is on the screen, in -1..1. Not sure if it goes through the plane of the eye.
+value struct Shown {
+	sure: bool
+	x0: f32
+	y0: f32
+	x1: f32
+	y1: f32
+}
+
+// `view`: 16 numbers, one column after the other.
+fn shown(low, high: vec3, view: [f32]) -> Shown {
+	var x0: f32 = 1e30
+	var y0: f32 = 1e30
+	var x1: f32 = -1e30
+	var y1: f32 = -1e30
+	for k in 0..2 {
+		let pz = k!=0 ? high.z : low.z
+		let xz = view[8]*pz
+		let yz = view[9]*pz
+		let wz = view[11]*pz
+		for j in 0..2 {
+			let py = j!=0 ? high.y : low.y
+			let xy = view[4]*py
+			let yy = view[5]*py
+			let wy = view[7]*py
+			for i in 0..2 {
+				let px = i!=0 ? high.x : low.x
+				let w = view[3]*px+wy+wz+view[15]
+				let x = (view[0]*px+xy+xz+view[12])/w
+				let y = (view[1]*px+yy+yz+view[13])/w
+				if !(w>1e-5&&abs(x)<=1e30&&abs(y)<=1e30) { return Shown { sure: false, x0: x0, y0: y0, x1: x1, y1: y1 } }
+				x0 = x<x0 ? x : x0
+				x1 = x>x1 ? x : x1
+				y0 = y<y0 ? y : y0
+				y1 = y>y1 ? y : y1
+			}
+		}
+	}
+	return Shown { sure: true, x0: x0, y0: y0, x1: x1, y1: y1 }
+}
+
+fn _far(v: vec3) -> bool = !(max(max(abs(v.x), abs(v.y)), abs(v.z))<=rows_of.FAR)
+
+// How many pixels a box is wide or tall; more than the screen has if that cannot be told.
+fn pixels(low, high: vec3, view: [f32], width, height: int) -> f32 {
+	let most = 4.0*f32(max(width, height))
+	let unsure = max(most, 32768.0)
+	if width<=0||height<=0||_far(low)||_far(high)||high.x<low.x||high.y<low.y||high.z<low.z { return unsure }
+	let s = shown(low, high, view)
+	return s.sure ? min(most, max((s.x1-s.x0)*0.5*f32(width), (s.y1-s.y0)*0.5*f32(height))) : unsure
+}
+
+value struct Choice {
+	tier: int
+	steps: int
+	shadows: int
+	detail: f32
+}
+
+fn _round(v: f32) -> int = int(math.floor(v+0.5))
+
+// `before`: the detail of the last picture, or -1.
+fn choose(f: [f32], w: [u32], size: f32, tier, steps, shadows, before: int) -> Choice {
+	if w[0]==0 { return Choice { tier: tier, steps: steps, shadows: shadows, detail: f32(tier) } }
+	let most = min(tier, int(w[10]))
+	var now = min(max(before, 0), most)
+	let enter = before>=0 ? 1.0+f[_KEEP] : f32(1.0)
+	while now<most {
+		if size<f[_EDGES+now]*enter { break }
+		now += 1
+	}
+	while now>0 {
+		if size>=f[_EDGES+now-1]*(1.0-f[_KEEP]) { break }
+		now -= 1
+	}
+	let top = min(steps, int(w[8]))
+	let least = min(top, int(w[7]))
+	let share = rows_of.ease(size/f[_EDGES+2])
+	var dark = min(shadows, int(w[9]))
+	if dark>1 { dark = 1+_round(f32(dark-1)*share) }
+	var detail = f32(now)
+	if w[1]!=0 {
+		// Smooth: what the last picture had does not matter.
+		detail = 0.0
+		for i in 0..most {
+			let edge = f[_EDGES+i]
+			let band = edge*f[_SOFT]
+			detail += rows_of.ease((size-edge+band)/(2.0*band))
+		}
+		detail = min(f32(most), detail)
+		now = int(math.ceil(detail))
+	}
+	return Choice { tier: now, steps: min(top, least+_round(f32(top-least)*share)), shadows: dark, detail: detail }
+}
+
+// The time that the GPU takes. Of `state`: step (0 the least, 4 all), times taken, times not taken, changes, mean of the milliseconds,
+// the last ones, number of the last picture, how many in a row were too slow, how many had time left.
+const _MEAN = 4
+const _FENCE = 6
+const _SLOW = 7
+const _FAST = 8
+
+fn forget(state: [f64]) {
+	state[_SLOW] = 0.0
+	state[_FAST] = 0.0
+	state[_MEAN] = 0.0
+}
+
+fn policy_fits(target: f64, oldest, slow, fast: int) -> bool = target>=0.05&&target<=100.0&&oldest>=2&&oldest<=120&&slow>=1&&slow<=32&&fast>=1&&fast<=64
+
+// A time of a picture. False if it says nothing: it is too old, or was there already.
+fn observe(state: [f64], target: f64, oldest, slow, fast: int, sent, done, now: long, ms: f64) -> bool {
+	let last = long(state[_FENCE])
+	if !(ms>0.0&&ms<=10000.0)||sent<=0||sent<=last||sent>done||sent>now||now-sent>oldest {
+		state[2] += 1.0
+		return false
+	}
+	if last!=0&&sent-last>oldest { forget(state) }
+	state[_FENCE] = f64(sent)
+	state[5] = ms
+	state[1] += 1.0
+	let mean = state[_MEAN]>0.0 ? 0.75*state[_MEAN]+0.25*ms : ms
+	state[_MEAN] = mean
+	state[_SLOW] = mean>target*1.12 ? state[_SLOW]+1.0 : 0.0
+	state[_FAST] = mean<target*0.78 ? state[_FAST]+1.0 : 0.0
+	let step = state[0]
+	let too_slow = state[_SLOW]>=f64(slow)
+	let has_time = state[_FAST]>=f64(fast)
+	if too_slow&&step>0.0 { state[0] = step-1.0 } else if has_time&&step<4.0 { state[0] = step+1.0 }
+	if state[0]!=step {
+		state[3] += 1.0
+		forget(state)
+	} else if too_slow||has_time {
+		state[_SLOW] = 0.0
+		state[_FAST] = 0.0
+	}
+	return true
+}
+
+// What a step of the time leaves of steps, steps of shadows and detail.
+fn within_time(step, steps, shadows: int, detail: f32) -> Choice {
+	let eighths = match step { 0 => 2, 1 => 3, 2 => 4, 3 => 6, _ => 8 }
+	let dark = match step { 0 => 0, 1 => 1, 2 => 2, 3 => 4, _ => 8 }
+	let left = steps>0 ? max(1, steps*eighths/8) : 0
+	return Choice { tier: 0, steps: left, shadows: min(shadows, dark), detail: min(detail, f32(min(step, 3))) }
+}

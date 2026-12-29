@@ -47,9 +47,9 @@ struct Showcase {
     void setupGame(){
         fs::create_directories(output);
         language.load([](const std::string& path,std::string& text){return platform::readContentFile(path,text);},"en",{"engine/lang","lang"});
-        meta::Config config;config.assets["gold"]={1000000,Json::object()};meta::Profile profile;profile.player="local";
-        if(fs::exists(output/"profile.json"))profile=meta::Profile::load(Json::parseFile((output/"profile.json").string()),config);
-        economy=std::make_unique<meta::Economy>(config,profile,[this](std::int64_t expected,const Json& next){
+        const Json definitions=Json::parse(R"({"assets":{"gold":{"cap":1000000}}})");
+        const Json profile=fs::exists(output/"profile.json")?Json::parseFile((output/"profile.json").string()):meta::Economy(definitions,"local").save();
+        economy=std::make_unique<meta::Economy>(definitions,profile,[this](std::int64_t expected,const Json& next){
             // Single-process demo store. Real multi-process/backend storage must provide atomic CAS.
             auto path=output/"profile.json";
             if(fs::exists(path)&&Json::parseFile(path.string()).getInt("revision")!=expected)return false;

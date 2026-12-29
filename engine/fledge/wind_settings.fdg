@@ -1,0 +1,142 @@
+// The files that tell how models sway (engine/render/WindRigModel.h): curves, profiles, and the parts of one model.
+use json
+use json_values as js
+use wind_rig
+
+struct SwayHost {
+	level: fn(str, f32, f32) // a level of the profile: its curve, its stiffness, its flex
+	profile: fn(str) -> bool // whether there is such a one, which then counts
+	mask: fn(str) -> bool // whether there is such a curve
+	rule: fn(str, str, SwayRule)
+	flutters, dresses: fn(str) // names of materials
+	part: fn(str, str, wind_rig.SwayWish) // its name and its curve
+}
+
+// What a node gets that has this name. The numbers count only where `own` says so.
+value struct SwayRule {
+	stiffness, flex, flutter: f32
+	own_stiffness, own_flex, own_flutter: bool
+}
+
+fn _between(v: json.Value, other, most: f64) -> f32 {
+	return f32(min(max(js.number(v, other), 0.0), most))
+}
+
+// Bakes each curve into `samples`, which the host then gets with its name. It stops at the first that is wrong, or that the host does not take.
+fn masks(text: str, samples: [u8], take: fn(str) -> bool) -> ! {
+	let all = json.parse(text)?
+	let list = js.has_key(all, "masks") ? all["masks"] : all
+	match list {
+		Obj(m) => {
+			for name in keys(m) {
+				let curve = m[name]
+				if !js.is_array(curve)||js.count(curve)==0 { fail($"wind mask '{name}' must be [[t,v],...]") }
+				let points: [vec2] = []
+				for i in 0..js.count(curve) {
+					let p = json.at(curve, i)
+					if !js.is_array(p)||js.count(p)!=2 { fail($"wind mask '{name}' point must be [t,v]") }
+					push(points, vec2(js.small(json.at(p, 0), -1.0), js.small(json.at(p, 1), -1.0)))
+				}
+				if !wind_rig.bake(points, samples) { fail("wind mask points must be in [0,1]") }
+				if !take(name) { return }
+			}
+		}
+		_ => fail("wind masks must be an object of curves")
+	}
+}
+
+// Gives the flutter; the levels go to `level`.
+fn _profile(j: json.Value, level: fn(str, f32, f32)) -> f32! {
+	if !js.is_object(j) { fail("wind profile must be an object") }
+	if js.has_key(j, "levels") {
+		let list = j["levels"]
+		if !js.is_array(list)||js.count(list)==0||js.count(list)>wind_rig.DEPTH { fail("wind profile levels: 1..4 entries") }
+		for i in 0..js.count(list) {
+			let l = json.at(list, i)
+			level(js.text(l["mask"], "linear"), _between(l["stiffness"], 0.5, 1.0), _between(l["flex"], 1.0, 2.0))
+		}
+	}
+	return _between(j["leafFlutter"], 1.0, 4.0)
+}
+
+fn profile(text: str, level: fn(str, f32, f32)) -> f32! {
+	return _profile(json.parse(text)?, level)?
+}
+
+// All profiles of a project: `level` gets those of each, and then `each` its name and its flutter.
+fn profiles(text: str, level: fn(str, f32, f32), each: fn(str, f32)) -> ! {
+	let all = json.parse(text)?
+	let list = js.has_key(all, "profiles") ? all["profiles"] : all
+	match list {
+		Obj(m) => {
+			for name in keys(m) { each(name, _profile(m[name], level)?) }
+		}
+		_ => {}
+	}
+}
+
+fn _given(j: json.Value, key: str) -> f32! {
+	if !js.has_key(j, key) { return 0.0 }
+	let v = js.number(j[key], -1.0)
+	if !(v>=0.0&&v<=4.0) { fail($"wind {key} out of range") }
+	return f32(v)
+}
+
+fn _point(j: json.Value) -> vec3! {
+	if !js.is_array(j)||js.count(j)!=3 { fail("wind skeleton point must be [x,y,z]") }
+	return js.vec3_of(j, 0.0)
+}
+
+fn _known(name: str, host: SwayHost) -> ! {
+	if name!=""&&!host.mask(name) { fail($"unknown wind mask '{name}'") }
+}
+
+fn _items(j: json.Value) -> int {
+	return js.is_array(j) ? js.count(j) : 0
+}
+
+value struct SwaySpec {
+	seed: long
+	flutter: f32 // of the profile, if the model has its own
+}
+
+// The settings of one model.
+fn model(text: str, host: SwayHost) -> SwaySpec! {
+	let j = json.parse(text)?
+	if !js.is_object(j) { fail("wind spec must be an object") }
+	var flutter: f32 = 1.0
+	match j["profile"] {
+		Str(s) => {
+			if !host.profile(s) { fail($"unknown wind profile '{s}'") }
+		}
+		Obj(m) => flutter = _profile(j["profile"], host.level)?
+		_ => {}
+	}
+	for i in 0.._items(j["rules"]) {
+		let r = json.at(j["rules"], i)
+		let node = js.text(r["node"], "")
+		if node=="" { fail("wind rule needs 'node'") }
+		let mask = js.text(r["mask"], "")
+		_known(mask, host)?
+		host.rule(node, mask, SwayRule { stiffness: _given(r, "stiffness")?, flex: _given(r, "flex")?, flutter: _given(r, "flutter")?,
+			own_stiffness: js.has_key(r, "stiffness"), own_flex: js.has_key(r, "flex"), own_flutter: js.has_key(r, "flutter") })
+	}
+	for i in 0.._items(j["flutterMaterials"]) { host.flutters(js.text(json.at(j["flutterMaterials"], i), "")) }
+	for i in 0.._items(j["materials"]) { host.dresses(js.text(json.at(j["materials"], i), "")) }
+	let names: {str: int} = {}
+	for i in 0.._items(j["skeleton"]) {
+		let n = json.at(j["skeleton"], i)
+		let pivot = _point(n["pivot"])?
+		let tip = _point(n["tip"])?
+		let above = js.text(n["parent"], "")
+		if above!=""&&!has(names, above) { fail($"wind skeleton parent '{above}' must come first") }
+		let mask = js.text(n["mask"], "")
+		_known(mask, host)?
+		let name = js.text(n["name"], $"node{i}")
+		let parent = get(names, above, -1)
+		host.part(name, mask, wind_rig.SwayWish { pivot: pivot, tip: tip, parent: parent, mask: -1, stiffness: _given(n, "stiffness")?,
+			flex: _given(n, "flex")?, own_stiffness: js.has_key(n, "stiffness"), own_flex: js.has_key(n, "flex") })
+		names[name] = i
+	}
+	return SwaySpec { seed: long(min(max(js.number(j["seed"], 1.0), -9.0e18), 9.0e18)), flutter: flutter }
+}

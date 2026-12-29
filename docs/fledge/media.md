@@ -10,17 +10,35 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 | Voice through the network: packets, the buffer against uneven arrival, who hears whom | `engine/fledge/voice_net.fdg` | C++ of `engine/voice/VoiceFormat.cpp`, `JitterBuffer.cpp`, `VoiceRelay.cpp` |
 | Movies in MP4 and MOV files: tables of samples, reading and writing | `engine/fledge/movie_file.fdg` | C++ of `engine/video/Mp4.cpp`, but for files and memory |
 | Records of the codecs: H.264, HEVC and AAC settings, start codes and lengths | `engine/fledge/video_codec.fdg` | C++ of `engine/video/CodecConfig.cpp` |
+| Pictures and clock of a video: colours between YUV and RGBA, half size, which picture is due, the sound as the clock, plain sound, choice of a camera's mode; recording: size, which pictures are taken, what an instant replay keeps and how it becomes a file | `engine/fledge/video_colour.fdg`, `video_play.fdg`, `clip.fdg` | C++ of `engine/video/VideoColor.h`, `VideoClock.h`, `VideoAudio.h`, `VideoSystem.cpp`, `CameraCapture.cpp`, `ClipRecorder.cpp`, but for encoders, files and threads |
+| Pictures of decoders and cameras put into frames: NV12, NV21, P010, I420, YUYV | `engine/fledge/video_planes.fdg` | loops of `engine/video/VideoCodecPlatform.h` |
+| Calls to servers (gRPC): packed headers, HTTP/2, HTTP/1.1 as it comes in, pieces of messages, addresses, results, when a call is tried again | `engine/fledge/hpack.fdg`, `grpc_link.fdg`, `grpc_text.fdg`, `net_web.fdg` | C++ of `engine/grpc/Hpack.cpp`, `Http2.cpp`, `Http1.cpp`, `GrpcUtil.cpp`, `Transport.h` |
 | Messages over UDP: numbers, answers, what goes again and when, the newest snapshot | `engine/fledge/net_link.fdg` | C++ of `engine/net/Reliable.cpp`, `LatestChannel.h` |
 | WebSocket and HTTP/1.1: handshake, frames, heads, bodies in chunks, addresses | `engine/fledge/net_web.fdg` | C++ of `engine/net/WebSocket.cpp`, `PlainHttp.cpp`, but for sockets and time limits |
 | Messages of a match: layouts, limits, what is refused | `engine/fledge/net_message.fdg` | `engine/net/Protocol.cpp`, `BattleProtocol.cpp` |
 | The encrypted way to a battle server: open parts of packets, numbers seen before, tickets | `engine/fledge/net_secure.fdg` | C++ of `engine/net/SecureUdp.cpp`, `MatchTicket.cpp`, but for sessions, sockets and locks |
 | A bad network for tests and hosts in the local network | `engine/fledge/net_air.fdg`, `net_lan.fdg` | C++ of `engine/net/SimNet.cpp`, `Loopback.cpp`, `LanDiscovery.cpp`, but for queues and sockets |
-| Sounds of blows, scraping and rolling: vibrations of a shape, materials, the force, the resonators | `engine/fledge/contact_modes.fdg`, `contact_sound.fdg` | `engine/audio/contact/ModalShape.cpp` and C++ of `ContactSound.cpp`, but for JSON |
+| Sounds of blows, scraping and rolling: vibrations of a shape, materials, the force, the resonators | `engine/fledge/contact_modes.fdg`, `contact_sound.fdg` | `engine/audio/contact/ModalShape.cpp` and C++ of `ContactSound.cpp` |
 | Speech from text: numbers, stress and sounds in Russian and English, melody, letters of the IPA, shapes of the mouth, the voice | `engine/fledge/speech_words.fdg`, `speech_plan.fdg`, `speech_ipa.fdg`, `speech_voice.fdg` | `engine/audio/speech/SpeechText.cpp`, `SpeechIpa.cpp`, `SpeechRender.cpp` |
 | Objects that a server shows to its clients: layout of the fields, who sees what, snapshots, what is shown between them, the clock | `engine/fledge/replica_layout.fdg`, `replica_server.fdg`, `replica_client.fdg` | C++ of `engine/net/replica/ReplicaServer.cpp`, `ReplicaClient.cpp`, `ReplicaSchema.cpp`, but for messages, input frames and callbacks |
 | Reports of desyncs, traces of checksums and their comparison; the pace of a match with rollback and the offsets after a correction | `engine/fledge/desync.fdg`, `net_pace.fdg` | C++ of `engine/net/lockstep/Desync.cpp`, `TimeTravel.cpp`, `engine/net/Rollback.cpp`, `Smoothing.h`, but for what runs a simulation |
 | Ways of sound through a level: around corners, through openings and walls, the room of the ear | `engine/fledge/sound_space.fdg` | `engine/audio/propagation/SoundSpace.cpp` |
 | The mixer: places in space, limits of voices, resampling and filters, music with layers, reverb, ducking, limiter | `engine/fledge/mixer.fdg` | `engine/audio/AudioMixer.cpp`, `AudioReverb.cpp`, but for clips, feeds, decoders and the queue |
+| What a player feels: effects, rules for events, the mix, what goes to pads and phones, events of vehicles, contacts and earthquakes; the files about it | `engine/fledge/haptics.fdg`, `haptics_file.fdg` | C++ of `engine/platform/HapticsData.h`, `HapticSources.h`, `haptics/HapticsCommon.cpp`, but for the devices |
+| Actions of a player from keys, sticks and fingers: modifiers, triggers, chords, contexts, who uses up a control, conflicts | `engine/fledge/input_flow.fdg` | C++ of `engine/platform/input/EnhancedInputCore.h` |
+| The files about it: `input/actions.json`, the profile of a player, the layouts that every game can start from | `engine/fledge/input_file.fdg`, `input_presets.fdg` | C++ of `engine/platform/EnhancedInputConfig.h`, `EnhancedInputPresets.h` |
+| Fingers, spoken commands and the hands of a headset as controls | `engine/fledge/touch_motion.fdg`, `voice_command.fdg`, `xr_hands.fdg` | C++ of `EnhancedInputAdapter.h`, `input/VoiceInput.h`, `input/XrInput.h`, but for events of the system |
+| Sounds of a game from audio.json: which one plays, how loud, limits, settings; the lines that characters speak | `engine/fledge/sound_bank.fdg`, `sound_choice.fdg`, `speech_line.fdg` | C++ of `engine/audio/AudioEngine.cpp`, `SpeechPlayer.cpp`, but for files, handles and devices |
+| Voice chat: what the player set, as text and back, and how loud he is | `engine/fledge/voice_settings.fdg` | C++ of `engine/voice/VoiceChat.cpp`, but for sound, links and speakers |
+| A city on a server: what moves and what stands, what is near each player, all packets, tickets, the hero drawn ahead of the server | `engine/fledge/city.fdg` | C++ of `engine/net/city/CityNet.cpp`, `CityMirror.cpp`, but for the world, accounts and connections |
+| Descriptions of synthetic sounds and contacts in audio.json, the sound of a physics scene, neural voices: their settings, letters, pieces of a line, times | `engine/fledge/synth_file.fdg`, `contact_file.fdg`, `physics_sound.fdg`, `neural_lines.fdg` | C++ of `engine/audio/Synth.cpp`, `contact/ContactSound.cpp`, `contact/PhysicsSound.cpp`, `speech/NeuralVoice.cpp`, but for bodies, streams and the model |
+| The server of matches: its clock, who plays with whom, the seats, ratings after a match | `engine/fledge/match_queue.fdg` | C++ of `engine/net/server/Matchmaker.cpp`, `ServerMatch.cpp`, but for rooms and connections |
+| A running match on the server: which ticks are final, who is sent what, the common speed, a pause, checksums that differ, who left | `engine/fledge/match_relay.fdg` | C++ of `engine/net/server/ServerMatch.cpp`, but for rooms, connections and the commands themselves |
+| Edits of the fields of a world from an editor to a server: packets, both sides, the journal | `engine/fledge/field_edits.fdg` | C++ of `engine/net/physis/PhysisRemote*.h`, but for the world, permissions and the file |
+| A world on several servers: owners of regions, which region moves, who must hear of an entity, what is near a point, packets | `engine/fledge/world_regions.fdg` | C++ of `engine/net/shard/WorldShard.cpp`, but for entities, the journal and the order of ticks |
+| A player in a headset: steps, turns, jumps along an arc, things held and thrown, panels of the interface under a ray or a finger | `engine/fledge/xr_pose.fdg`, `xr_rig.fdg`, `xr_panel.fdg`, `xr_sim.fdg` | C++ of `engine/xr/XrRig.h`, `XrGrab.h`, `XrTeleport.h`, `XrWorldUi.h`, `XrPanelView.h`, but for entities and drawing |
+| The room that a phone sees: planes, what a ray meets, things kept in place; the camera, its picture, the light and the distances; films of all that; frames of WebXR; what OpenXR is asked for; the player in Studio | `engine/fledge/ar.fdg`, `ar_camera.fdg`, `ar_record.fdg`, `webxr.fdg`, `xr_runtime.fdg`, `xr_tools.fdg`, `places.fdg` | C++ of `engine/xr/ArSession.h`, `ArNativeMapping.h`, `ArProbe.h`, `WebXrProtocol.h`, `XrTools.h`, `XrHaptics.h`, `OpenXrBindings.h`, but for entities and the calls of ARKit, ARCore, WebXR and OpenXR |
+| The platforms: JSON of plugins, names and codes of keys on every system, settings of the window and the graphics, typed text, places of content, laptops with two GPUs, held keys and fingers, the headset that keyboard and mouse drive | `engine/fledge/plugin_text.fdg`, `key_codes.fdg`, `game_settings.fdg`, `host_rules.fdg`, `sim_headset.fdg` | C++ of `engine/platform/PluginJson.cpp`, `KeyNames.h`, `LinuxKey.h`, `WindowSettings.h`, `GraphicsSettings.h`, `GpuSettings.h`, `WindowPresence.h`, `InputWatchdog.h`, `GpuOffload.h`, `XrSimulator.h` and the same rules inside `Platform*.cpp`, `.mm` |
 
 ## Measurements and differences
 
@@ -51,6 +69,14 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 - Messages of a match: ticks without commands are written in 0.07 µs (C++ 0.10) and read in 0.05 µs (0.01), 500 commands (60 KB) in 28 µs
   (56) and 46 µs (33). Writing and reading together take less time than in the C++. A refused message leaves the struct as it was; the C++
   left half of it there.
+- Rooms of a phone: a film of 2.5 MB is read in 13 ms (C++ 43), a frame is recorded in 0.05 ms (0.19 to 0.3), a camera picture of 1280x720 is
+  packed in 0.09 ms (0.15), a frame of WebXR with 10 planes read in 1.5 µs (1.9 to 2.8), one without planes in 0.23 µs (0.18 to 0.25). Single
+  poses take 20 to 30 ns (0 to 9): that is the price of a call from C++.
+- Films of a room are written without spaces and line ends. A number that is none is 0 in them; the C++ wrote "nan", which nobody could read.
+  Ids above 2^53 lose their last digits; phones count from 1. A plane whose kind changes is reported as changed; the C++ was silent.
+- A page whose frame is broken leaves the last frame as it was; the C++ had half of the new one by then.
+- ARKit, ARCore, WebXR and OpenXR stay calls to the platform: `ArKitBackend.mm`, `ArCoreBackend.cpp`, `WebXrHost.cpp`, `OpenXrInput.cpp`.
+- `GPU-TWIN: exempt` for headsets and rooms: some planes and poses for each frame. The picture of the camera is turned to colours by a shader.
 - Sockets, the clock and random numbers of the system stay C++ (`Socket.cpp`, `Udp.cpp`, `Crypto.cpp`): they call the platform.
 - Packets and tickets are locked by `sealing.fdg` and `blake.fdg` of the area core. Keys pass through Fledge only in memory of the host, which
   wipes it.
@@ -67,7 +93,16 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
   mix comes from the rounding, in the C++ too. It is another one now, and the peak or the friction of these bodies can be louder or
   quieter (0 to 3 % for a blow on a ball, up to 80 % for the very quiet friction of a small capsule).
 - `GPU-TWIN: exempt` for contact: every sample of a resonator needs the one before; an analysis runs once for each shape when it is loaded.
-- Reading "contact" of audio.json stays C++ (`ContactSound.cpp`) until JSON is Fledge, and so does `PhysicsSound.cpp`, which asks the physics.
+- A description of a sound is read in 0.7 µs (C++ 0.08 to 0.24), because `Json` of C++ goes to Fledge as text; its sound takes 90 µs to make. A
+  bank of 40 such sounds loads in the same time (1.00 to 1.02).
+- Numbers of synthetic sounds keep all their digits; the C++ rounded them to 1/65536. Of two equal keys in a description the last one counts,
+  so `{"box": …, "box": …}` is no fault any more.
+- The sound of a physics scene chooses the same blows and streams. 60 rolling bodies take 7.0 µs for each tick (C++ 8.0) without the sound
+  itself, which takes 240 µs for five streams in both.
+- Neural voices: the same numbers for the model and the same times. For a line of 80 letters the numbers take 2.0 µs (C++ 1.6), the times
+  1.0 µs (1.0); the settings of a voice 7.5 µs (7.3). The model then needs some 100 ms. A symbol of a voice has 8 bytes at most; a sound of
+  speech has 4. The change of the graph of Kokoro (`kokoroAngleFix`) stays C++ until the models of `engine/neural` move.
+- A line that a character says again is found in 0.08 µs (C++ 0.14), a long one in 0.19 µs (0.25).
 - Speech: the same sounds, times and samples to the bit with the same C library. A line takes 0.8 times as long to plan as in the C++, the
   table of the voice 0.96 times, the samples 1.01 times.
 - Speech: a value in brackets such as `[rate 1.2]` is a decimal number; `inf`, `nan` and hexadecimal numbers are passed over now.
@@ -87,3 +122,61 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 - `GPU-TWIN: exempt` for the mixer: some dozens of voices for each block of 5 ms; for ways of sound: a queue with one small front, and the
   sound thread needs the answer at once.
 - Decoders of music files (miniaudio), devices and the queue between the threads stay C and C++.
+- Haptics: the same numbers and texts as in the C++ for 2 000 random cases. A frame costs 63 ns with nothing to play (C++ 26) and 190 ns with
+  effects (C++ 117 to 164), a vehicle 60 ns (C++ 22 to 29): it is the price of the call from C++, which goes away with the C++ around it. Reading the
+  block of a game takes 20 µs (C++ 15), once at the start. If a file has a field twice, the last one counts; before it was the first.
+  `GPU-TWIN: exempt` and `SIMD: exempt`: at most 16 effects.
+- Input: the same actions, texts and messages as in the C++ for 20 000 random schemes, 150 000 random files and random fingers, words and hands.
+  A frame with 12 actions takes 2.2 to 3.4 µs (C++ 7.8 to 12), with 80 actions 9 to 16 µs (C++ 125 to 241). Reading a file of actions takes
+  0.6 times as long, the profile of a player 0.7 times.
+- Slower than the C++, because each is a call of its own: one key 28 to 50 ns (C++ 10 to 14), a moving finger 80 to 100 ns (11 to 21), both hands
+  of a headset 650 ns (380 to 440), a spoken sentence among 20 up to 1 µs (0.5 to 0.7), writing a file into the tree of Json that Studio shows 56 µs (28).
+- Writing a file as text takes 18 µs (C++ 40). A ready layout is made once and then only copied.
+- Numbers with an exponent, such as `1e2`, are now accepted in the files about input. A number that no f64 can hold makes the file unreadable.
+- `GPU-TWIN: exempt` and `SIMD: exempt` for input: some dozens of actions, one after the other.
+- Control of sounds: audio.json, the limits, variants and distant sounds, settings and lines of speech give the same as in the C++ for 1280 random
+  banks and 2176 random speech parts. Starting a sound takes 0.9 times as long, one that is too far away 0.6 times, the loudness of a clip 0.5 times.
+- Slower: reading a bank of 60 sounds takes 0.10 ms (C++ 0.06; the next version of Fledge: 0.06) and the settings 1.4 µs (1.0), once at the start; the key of a
+  spoken line 0.22 µs (0.10).
+- Values such as 0.4 in audio.json keep all their digits; the C++ rounded them to 1/65536.
+- The player in a headset: 4 000 random ticks and 12 000 random frames give the same as the C++, with gcc and clang. A frame with everything at
+  once (input, rig, both hands, an arc, five panels) takes 1.1 to 1.2 times as long: 0.3 to 0.6 µs more, the price of 15 calls.
+- `GPU-TWIN: exempt` and `SIMD: exempt` for the player in a headset: a few numbers in a frame.
+- The platforms: the same texts, keys and numbers as in the C++, 6 million values with gcc and clang. The code of a key of the system takes
+  3 ns (C++ 10 to 20), a long typed text 0.7 times as long, large JSON the same.
+- Slower, all of them once for an event or a frame, by the price of a call: a frame's time 13 ns (C++ 2), a moving finger 26 ns (1 to 2), a key
+  of the browser 70 ns (37), a small message to a plugin 0.7 µs (0.2), the settings of the window 1.3 µs (0.3, once at the start). Pull requests
+  83, 86, 87 and 89 of chromealex/fledge make these calls cheaper. Saving a picture of 1920x1080 takes 4.7 ms (C++ 2.4 to 3.3) and 2.4 ms with
+  the version of Fledge that has pull request 79.
+- A code of the browser must be exact: before, "F1 " and "DigitA" were read as F1 and A. No browser sends them.
+- These parts of `engine/platform` stay a thin layer of C++ over the system: windows, their loops and pads, plugins as libraries (locks and
+  callbacks), crash reports (a signal handler must not ask for memory), heat and battery, files and folders.
+- `GPU-TWIN: exempt` and `SIMD: exempt` for the platforms: a few numbers and texts in a frame.
+- Pictures of a video and recording: the same bits, and the same files of 60 recordings, as with the C++, with gcc and clang. A picture of
+  1920x1080 to NV12 takes 5.7 ms (C++ 12 to 29), to RGBA 5.8 ms (6.7 to 9.6), to half its size 1.3 ms (1.9 to 3.9), a picture of an instant replay of
+  30 s 9.8 µs (12). Writing plain sound takes 0.8 times as long, reading it 1.15 times.
+- Slower by the price of a call, once for each picture: the clock 30 ns (C++ 2), the choice of the picture 22 ns (2), the voice as the clock 29 to 75 ns (2 to 4).
+- `GPU-TWIN` of the colours: `engine/compute/shaders/video_colors.fdg`, as before. JPEG stays the C library stb. The module `image` of Fledge writes JPEG
+  2.6 times as fast, but the C that the compiler gives out does not hold it; a package for JPEG in Fledge is the next step there.
+- gRPC: the same bytes, events and texts as the C++ with gcc and clang (first number: C++ of the two). A call with its answer over HTTP/2
+  4.8 µs (4.3 to 7.1); with 100 kB each way 9.5 µs (41 to 49), with 4 MB 1.7 ms (25 to 26). Headers written 1.1 µs (1.4 to 2.2), read 2.0 µs
+  (1.9 to 3.2), all from the table 0.24 µs (0.15 to 0.2). An answer of HTTP/1.1 0.42 µs (0.32 to 0.48), one in 50 chunks 2.2 µs (4.3 to 6.4). A frame of
+  WebSocket with 4 kB 0.36 µs (3.4 to 6.6).
+- Slower by the price of a call: one message taken out of the stream 34 ns (9), the text of a time 34 ns (8 to 16), the address of a channel
+  240 ns (31 to 49), which is now read once and not for each call. 100 messages in one piece take 0.9 to 1.0 µs (0.5 to 0.6).
+- Voice chat: the same texts for 3000 random settings, also from broken ones. Writing takes 0.54 µs (C++ 1.65), reading 2.0 µs (2.4). A number such as `1e3`
+  in the text stopped the C++; now the usual value is taken.
+- City on a server: the same packets, picture at the player, news and drawn hero as the C++ with gcc and clang, also from 20 000 rows of broken packets. One
+  player's turn on the server takes 3.9 µs with 19 units in view (C++ 14.5) and 51 µs with 220 (203); reading it at the player 0.88 µs (0.88) and 16 µs (22).
+  A tick past 2^31 is now a broken packet; the C++ believed it.
+- Server of matches: the same groups, seats, ratings and times for random players as the C++. The rating of each guest is looked up once and not for every pair.
+- `GPU-TWIN: exempt` and `SIMD: exempt` for the three: some dozens or hundreds of things for each player.
+- Edits from afar: the same packets, answers and journals as the C++ in 900 random sessions over links that lose and damage packets, with gcc and
+  clang. Writing a question takes 31 ns (C++ 96), an answer 53 ns (162), reading an answer 48 ns (22, by the price of a call), an edit 61 ns (102).
+- A world on several servers: the same regions, packets and worlds as the C++ for random worlds of 1 to 9 servers and spoiled packets. What is near a
+  point takes 290 ns (289), a tick of 4000 people on one server 7.1 ms (7.5), of 40 on four 85 µs (97), the choice of a region 59 µs (164).
+- `GPU-TWIN: exempt` and `SIMD: exempt` for both: packets and bookkeeping.
+
+A server of matches takes the same time as before (2 to 8 players: 0.2 to 0.6 us for an update without news). Pictures of 1920 x 1080 put into
+frames, old and new in ms: NV12 0.31 and 0.31, NV21 0.40 and 0.40, P010 2.06 and 1.88, I420 0.56 and 0.47, YUYV 1.47 and 1.33. The sum of two
+parts of music with two million values takes 4.7 ms instead of 5.3.

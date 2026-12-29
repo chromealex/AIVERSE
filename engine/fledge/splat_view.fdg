@@ -29,30 +29,51 @@ fn records(c: splat_cloud.Cloud, order: [int], chunks: [splat_cloud.SplatChunk],
 	let turns = c.turns
 	let covers = c.covers
 	let colours = c.colours
-	let ordered = len(order)>0
-	for i in 0..c.count {
-		let from = ordered ? order[i] : i
-		let to = i*RECORD
-		let place = from*3
-		let size = splat_cloud.size_at(c, from)
-		let turn = splat_cloud.turn_at(c, from)
-		let colour = splat_cloud.colour_at(c, from)
-		out[to] = places[place]
-		out[to+1] = places[place+1]
-		out[to+2] = places[place+2]
-		out[to+3] = covers[splat_cloud.cover_at(c, from)]
-		out[to+4] = sizes[size]
-		out[to+5] = sizes[size+1]
-		out[to+6] = sizes[size+2]
-		out[to+7] = 0.0
-		out[to+8] = turns[turn]
-		out[to+9] = turns[turn+1]
-		out[to+10] = turns[turn+2]
-		out[to+11] = turns[turn+3]
-		out[to+12] = colours[colour]
-		out[to+13] = colours[colour+1]
-		out[to+14] = colours[colour+2]
-		out[to+15] = 0.0
+	let size = splat_cloud.size_at(c, 0)
+	let turn = splat_cloud.turn_at(c, 0)
+	let cover = splat_cloud.cover_at(c, 0)
+	let colour = splat_cloud.colour_at(c, 0)
+	if len(order)==0 {
+		for i in 0..c.count {
+			out[i*RECORD] = places[i*3]
+			out[i*RECORD+1] = places[i*3+1]
+			out[i*RECORD+2] = places[i*3+2]
+			out[i*RECORD+3] = covers[cover+i]
+			out[i*RECORD+4] = sizes[size+i*3]
+			out[i*RECORD+5] = sizes[size+i*3+1]
+			out[i*RECORD+6] = sizes[size+i*3+2]
+			out[i*RECORD+7] = 0.0
+			out[i*RECORD+8] = turns[turn+i*4]
+			out[i*RECORD+9] = turns[turn+i*4+1]
+			out[i*RECORD+10] = turns[turn+i*4+2]
+			out[i*RECORD+11] = turns[turn+i*4+3]
+			out[i*RECORD+12] = colours[colour+i*3]
+			out[i*RECORD+13] = colours[colour+i*3+1]
+			out[i*RECORD+14] = colours[colour+i*3+2]
+			out[i*RECORD+15] = 0.0
+		}
+	} else {
+		for i in 0..c.count {
+			let from = order[i]
+			let at = from*3
+			let first = turn+from*4
+			out[i*RECORD] = places[at]
+			out[i*RECORD+1] = places[at+1]
+			out[i*RECORD+2] = places[at+2]
+			out[i*RECORD+3] = covers[cover+from]
+			out[i*RECORD+4] = sizes[size+at]
+			out[i*RECORD+5] = sizes[size+at+1]
+			out[i*RECORD+6] = sizes[size+at+2]
+			out[i*RECORD+7] = 0.0
+			out[i*RECORD+8] = turns[first]
+			out[i*RECORD+9] = turns[first+1]
+			out[i*RECORD+10] = turns[first+2]
+			out[i*RECORD+11] = turns[first+3]
+			out[i*RECORD+12] = colours[colour+at]
+			out[i*RECORD+13] = colours[colour+at+1]
+			out[i*RECORD+14] = colours[colour+at+2]
+			out[i*RECORD+15] = 0.0
+		}
 	}
 	for i in 0..len(chunks) {
 		let to = (c.count+i)*RECORD

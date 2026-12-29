@@ -29,6 +29,43 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Scans made of soft points: PLY, .splat, .spz, .aspl, glTF; writing .aspl; the order and the chunks for the shader; cutting and turning a scan | `ply.fdg`, `splat_files.fdg`, `splat_aspl.fdg`, `splat_gltf.fdg`, `splat_cloud.fdg`, `splat_scan.fdg` | `SplatSpz.cpp`, `SplatAspl.cpp`, `SplatGltf.cpp` and the code in `SplatImport.cpp`, `SplatChunks.h`, `SplatConvert.h` of `engine/render/splat` |
 | Scans as a camera sees them, the picture of a scan for Studio, its solid ground and its light | `splat_view.fdg`, `splat_picture.fdg`, `splat_ground.fdg` | the code in `SplatProject.h`, `SplatRender.h`, `SplatPreview.h`, `SplatProxy.h`, `SplatLight.h` |
 | Borders between the parts of a model, for STRATA | `strata_seams.fdg` | the code in `engine/render/StrataSourceSeams.cpp` |
+| Which clusters of STRATA are fine enough, and whether a tree is right | `strata_tree.fdg` | the code in `engine/render/StrataGeometry.h`, `StrataDiskPages.cpp`, `StrataIndexResidency.cpp` |
+| Which pages of STRATA indices are in memory, and which go when others come | `strata_room.fdg` | the code in `engine/render/StrataIndexResidency.cpp`, `StrataIndexPages.cpp` |
+| Boxes in a picture: outside of it, how many pixels an error is, behind other things | `screen_box.fdg` | the code in `engine/render/Geometry.cpp` |
+| Groups of triangles of a model, each with a coarser form, and which of them to draw | `mesh_clusters.fdg` | the code in `engine/render/Geometry.cpp` and `Renderer3D::drawGeometryBatch` |
+| Stones that a picture of ground shows, and where they stand | `picture_stones.fdg` | the code in `engine/render/PictureStones.cpp` |
+| Places in the picture of baked light, two triangles to a square, and its file | `lightmap_uv.fdg` | the code in `engine/render/LightmapUv.cpp` |
+| Parts of a model put together, coarser forms made while a game runs, and clips cut into pieces | `mesh_merge.fdg`, `pose_cut.fdg` | the code in `engine/render/ModelMerge.cpp`, `AutoLodRuntime.cpp`, `ModelClips.cpp` |
+| Walks: files of captured motion (BVH), a walk that repeats out of one, a walk by rule, what a walk is worth, feet that stay where they stand | `motion_capture.fdg`, `walk_loop.fdg`, `walk_maker.fdg`, `walk_measure.fdg` | the code in `engine/render/BvhWalkCycle.h`, `BvhWalkRetarget.h`, `WalkCycleGenerator.h`, `WalkLoopQuality.h` |
+| Parts of models that sway in the wind: curves, tables for the graphics card, which vertex hangs on what, their files | `wind_rig.fdg`, `wind_settings.fdg` | the code in `engine/render/WindRig.h`, `WindRigModel.h` |
+| Pictures and cards that stand for models and trees far away | `model_cards.fdg` | the code in `engine/render/StaticImpostorLod.h`, `ImpostorMaskBounds.h`, `TerraWeaveImpostorAtlas.h`, `TerraWeaveArborBillboard.h` |
+| The ground and the forests near the horizon: cut where the ground is loaded, sewn to it, and what of them changed | `far_ground.fdg`, `far_updates.fdg` | the code in `engine/render/TerraWeaveHorizonModel.h`, `TerraWeaveHorizonClip.h`, `TerraWeaveHorizonGpuPatch.h`, `TerraWeaveHorizonVertexPatch.h`, `TerraWeaveHorizonWindPatch.h`, `TerraWeaveHorizonWindCompression.h` |
+| The ground clipmap: squares around the eye, pages of heights, which tiles the squares may draw, their triangles for the light | `ground_rings.fdg`, `ground_heights.fdg`, `ground_cover.fdg` | the code in `engine/render/GeometryClipmap.h`, `GeometryClipmapBlocks.h`, `GeometryClipmapDrawData.h`, `GeometryClipmapHeightCache.h`, `GeometryClipmapBakedMorph.h`, `GeometryClipmapCoverage.h`, `GeometryClipmapSeamTransition.h`, `GeometryClipmapMaskedCoverage.h`, `GeometryClipmapOccluderTriangles.h`, `ConservativeClipAabb.h` |
+| Files of STRATA models that are ready to use (`.stratack`) | `strata_cook.fdg` | the code in `engine/render/StrataCooked.cpp` |
+| Archives of STRATA pages (`.strataidx`) | `strata_pages.fdg` | the format in `engine/render/StrataDiskPages.cpp` |
+| Distances to surfaces for LumaWeave without the graphics card: edits cut into solids, terrain and planets, bricks and which of them are in memory, bricks made from a model | `distance_volume.fdg`, `distance_ground.fdg`, `distance_bricks.fdg`, `distance_surface.fdg` | 88 headers `LumaWeave{Sdf*,HybridSdf*,SparseSdf}.h` |
+| Light probes of LumaWeave: the grids, which probe is next, how many rays, lamps near a point, points on surfaces | `probes.fdg`, `lamp_light.fdg` | headers `LumaWeaveDdgi*.h`, `LumaWeaveHybrid{Probe*,Radiance*,RayBudget,TracePolicy,SurfaceAttribution}.h` |
+| Rays through the depth of a picture; two copies of a thing on the graphics card, one read and one written; which pages of a texture rays need | `screen_trace.fdg`, `double_buffer.fdg`, `page_wishes.fdg` | `LumaWeave{DepthPyramid,ScreenTrace}.h`, `LumaWeaveHybrid{HistoryRegistry,Vt*}.h` and others |
+
+## Distances, probes and lamps of LumaWeave
+
+No part of the engine called the C++ of these nine modules: its shaders and their hosts were made in stages and never connected. The shaders
+moved earlier (`field_*`, `mixed_*`, `probe_*` in `engine/compute/shaders`). The modules have no C++ header either: the renderer in Fledge
+calls them when it is there. They are not in the C library; `fledge test not_called.fdg` runs their tests.
+
+The C++ also had about 80 small headers that only bound buffers to these shaders. They are gone without a new text: slots 0 to 7 are the
+buffers of a program in their order and slot 8 is its block of numbers.
+
+Different from the C++:
+
+- A brick, an edit or a page that cannot be used gives no value; the C++ had a flag for each case.
+- The file of a proof has 112 bytes and version 2: the number of samples is not in it.
+- Lamps are sorted into cells up to 524 288 cells from the origin, the C++ went twice as far. A lamp beyond counts everywhere.
+- `distance_surface.nearest` walks through the tree of the package `spatial/bvh` itself. A search by a distance of the caller belongs into the package.
+
+Milliseconds of C++ and of Fledge (Linux container, x64, other work on the machine), with sums that are equal to 9 digits: 64 bricks of 11^3
+points from 9800 triangles 384 / 304, their tree 3.1 / 11; 2000 questions to 2000 edits 2.98 / 2.06;
+20 000 rays through a picture of 640 x 360 depths 57 / 49, its levels 2.4 / 2.8.
 
 ## Textures
 
@@ -54,13 +91,13 @@ normals 11 / 16.
 Packing and smaller levels have their twin in `engine/compute/shaders/block_textures.fdg`. `SIMD: exempt`: the C compiler makes vectors of
 the loops where it can; blocks go through tables and bits.
 
-A generated picture takes a seed of 53 bits (the C++ took 64). 1024 x 1024 pixels, milliseconds before and now: noise 145 / 172, brick 123 / 144,
-wood 181 / 206, hexagons 88 / 89. `engine/render/shaders/texture_patterns.fdg` is the twin on the graphics card.
+A generated picture takes a seed of 53 bits (the C++ took 64). 1024 x 1024 pixels, milliseconds before and now: noise 145 / 92, brick 123 / 82,
+wood 181 / 117, hexagons 88 / 72. `engine/render/shaders/texture_patterns.fdg` is the twin on the graphics card.
 
 ## Relief
 
-`engine/render/MacroNormal.h` declares the functions. 512 x 512 normals, 767 rounds: 1.4 / 2.8 seconds; it runs at import only. One sample of a
-relief: 65 / 120 ns. `GPU-TWIN: exempt`: each round needs sums over the whole tile in a fixed order, and the result is a part of the asset.
+`engine/render/MacroNormal.h` declares the functions. 512 x 512 normals, 767 rounds: 1.4 / 2.5 seconds; it runs at import only. One sample of a
+relief: 65 / 76 ns. `GPU-TWIN: exempt`: each round needs sums over the whole tile in a fixed order, and the result is a part of the asset.
 
 ## Numbers of materials
 
@@ -71,8 +108,8 @@ presets of light inside are in `engine/assets/materials/subsurface-presets.json`
 glTF reads light inside with the same code. A number of JSON above 1.8e308 is a fault of the text. In a glTF a seed of a grain above 2^53 needs
 quotes, else it loses digits; elsewhere it does not.
 
-Nanoseconds before and now: rows for the shader 31 / 188, a check of a MACRO profile below 1 / 57, a grain 43 / 109. Microseconds: to read a
-profile 1.5 / 2.5, a preset of light inside 2 / 14. A plan of 256 patches, 1365 nodes: 0.07 / 0.10 ms.
+Nanoseconds before and now: rows for the shader 31 / 77, a check of a MACRO profile below 1 / 57, a grain 43 / 109. Microseconds: to read a
+profile 1.5 / 2.0, a preset of light inside 2 / below 1. A plan of 256 patches, 1365 nodes: 0.07 / 0.10 ms.
 `GPU-TWIN: exempt`: reading and checks at load time. The shaders of MACRO find grains per pixel (`macro_analytic`); the plan is their
 reference on the CPU.
 
@@ -87,8 +124,8 @@ For the next parts: `image` in place of stb, `inflate`, `simd`, `glyphs`, `vk`, 
 
 ## MACRO in detail
 
-Before and now: 64 x 64 grains 0.98 / 0.65 ms, 64 x 64 cells 2.09 / 1.50 ms, a colour 743 / 772 ns, the colour of a grain 1556 / 1538 ns, the
-points of a grain 27.1 / 19.8 ms, a point of a picture 228 / 464 ns (three calls into the library, which are most of it).
+Before and now: 64 x 64 grains 0.98 / 0.51 ms, 64 x 64 cells 2.09 / 1.00 ms, a colour 743 / 633 ns, the colour of a grain 1556 / 1244 ns, the
+points of a grain 27.1 / 18.2 ms, a point of a picture 228 / 349 ns (calls into the library are most of it).
 
 ## STRATA
 
@@ -99,7 +136,40 @@ What works on a group gives back a number, so that its memory is free at once: w
 `strata_seams.fdg` checks the borders between parts. Its tree has the segments in the order of a curve through space, where the C++ sorted at
 every level. A model of 1.26 million triangles in four parts, milliseconds before and now: 595 / 325.
 
-`GPU-TWIN: exempt`: work at import, whose steps depend on each other. `SIMD: exempt`: tables of points and edges.
+`strata_cook.fdg` and `strata_pages.fdg` have the formats of the files; `StrataCooked.cpp` and `StrataDiskPages.cpp` read and write the bytes, and the second
+one keeps the threads. Files are the same byte for byte as before. An archive is written in one pass, its list of pages again at the end. The places of
+packed pages need one rounding for a product and a sum, which Fledge has only on graphics cards: `_on_grid` does it.
+
+Different from the C++ before: a cluster of 2^31 indices or more is refused (its triangles were counted before that), and a cooked file over 2 GB too.
+
+2.8 million triangles in 21845 clusters, milliseconds before and now: key 31.8 / 17.1, writing a cooked file 141 / 135, reading it 33 / 34.5, choosing clusters
+0.12 / 0.12, an archive 1264 / 390 (packed 3740 / 3640), opening it 59 / 50, a page 0.032 / 0.013 (packed 0.047 / 0.047).
+
+`strata_room.fdg` decides which pages of a model stay in memory: `StrataIndexResidency.cpp` keeps the lists and reads the pages that it asks for.
+Shares of a budget are exact now; for sizes of exabytes the C++ was one byte off. The vertices of each part of a model are gathered by `strata.part_of`.
+
+`strata_tree.plan` gives the clusters to draw in a picture in one call: it calculates the error of a cluster when it comes to it, so no list for the
+whole tree is filled. `engine/render/StrataView.cpp` calls it.
+
+Microseconds before and now, 4506 clusters: pages for the same view 96 / 34, for another one 327 / 218, whole models 45 / 31, the shares of 40 models
+2.3 / 1.8. A picture of 60 clusters 6.0 / 5.2, of 20000 clusters 1130 / 870.
+
+`GPU-TWIN: exempt`: work at import, whose steps depend on each other, and files; choosing clusters is `engine/compute/shaders/strata_select.fdg` there.
+`SIMD: exempt`: tables of points and edges, hashes of one word after another; the columns of packed pages have no checks inside, so the compiler makes
+vectors of them.
+
+## Groups of triangles and boxes
+
+`mesh_clusters.fdg` divides a model with many triangles into groups and makes a coarser form of each; `Renderer3D` asks once per draw which of them to
+draw. A primitive that would need more than four runs of indices is drawn as a whole, and the question ends there. `screen_box.fdg` has the questions
+about one box. Before and now: 51200 triangles 340 / 120 ms, choosing 256 groups 40.7 / 36.1 us, 1024 triangles that hide others 78 / 57 us; one box
+in the picture 65 / 74 ns, its error 52 / 72 ns, one box behind others 72 / 93 ns: what a single call into the library costs, until the callers are in
+Fledge. `GPU-TWIN`: `engine/compute/shaders/clip_box.fdg` for boxes; making the groups is exempt, it happens once when a model is loaded.
+
+## Stones of a picture
+
+`picture_stones.fdg`, before and now: finding the stones of 1024 x 1024 heights 1290 / 720 ms, placing them on a patch of 8 x 8 metres 0.33 / 0.33 ms, a plain
+repeat 0.006 / 0.008 ms. `GPU-TWIN: exempt`: it runs when a patch is made.
 
 ## Animation
 
@@ -109,11 +179,11 @@ layers of an animator and their times; `pose_rules.fdg` the motions by rule. `en
 
 A clip plays from one piece of memory, `AnimClip::packed`: `packClip()` makes it, and `Model::finalize()` and the clip sidecar do so for all clips of a
 model. Channels with the same times share them, and the place between the keys is looked for once. A copy of a clip starts without this memory, so
-that changed keys are never played from old ones; such a clip plays the same, about four times slower. Code that makes a clip and plays it each frame
+that changed keys are never played from old ones; such a clip plays the same, about twice as slow. Code that makes a clip and plays it each frame
 calls `packClip()`; so does code that changes keys in place.
 
 60 joints with 180 channels, nanoseconds before and now: a clip 3700 / 2900, added on top 6500 / 5500, a whole animator with two layers and one clip on
-top 10300 / 7700, the joints 670 / 770, a leg 540 / 700, the times of an animator 42 / 82, eight rules 400 / 780. A frame of one model is 11.0 / 8.6
+top 10300 / 7700, the joints 670 / 770, a leg 540 / 700, the times of an animator 42 / 70, eight rules 400 / 750. A frame of one model is 11.0 / 8.6
 microseconds. The last four are slower because of what a call into the library costs; that goes away when the callers are in Fledge too.
 A bake of three clips: 710 / 510 microseconds.
 
@@ -127,7 +197,7 @@ and keeps capsules out of solids, `surface_walk.fdg` walks on floors, walls and 
 and what lasts between two frames; `RigParts.h` has both for the `.cpp` files, and hands the questions of `AnimationEnvironment` to the library. Moves of
 bones that follow each other go in one call. Microseconds before and now: eight legs walking 9.7 / 8.3, with capsules 15.8 / 11.0, a body of 60 joints
 that reaches two places 182 / 78, one that also touches 127 / 56, twelve moves of bones 9.9 / 7.4. Reading the settings of one walking body, which
-happens once, 6.1 / 10.2: they go through text until the callers are in Fledge too. `GPU-TWIN: exempt`: a few characters near the camera, each answer
+happens once, 6.1 / 9.1: they go through text until the callers are in Fledge too. `GPU-TWIN: exempt`: a few characters near the camera, each answer
 needed in the same frame.
 
 Controllers: `controller_settings.fdg` makes lists out of the settings, `controller.fdg` goes on from state to state and gives the steps that a pose is
@@ -140,7 +210,7 @@ Graphs: `graph_settings.fdg` goes through the settings and gives the host each p
 an operation or a trait of the host, is made by the host when its place comes; if that throws, the reading stops and the host throws it again.
 `graph.fdg` lets all clips of a state go on in one call and says what they tell on the way. `AnimationGraph.cpp` goes through the nodes, because operations
 and traits are functions of the host and parameters have names there. Nanoseconds before and now, 60 joints, two clips in step, a layer and a mask: an
-update 175 / 223, a pose 8890 / 8360, so a frame 9065 / 8583. The settings once: 6.3 / 10.1 microseconds, through text.
+update 175 / 223, a pose 8890 / 8360, so a frame 9065 / 8583. The settings once: 6.3 / 9.2 microseconds, through text.
 `GPU-TWIN: exempt`, as for rigs.
 
 GCC inlines functions of the generated C only if they are marked, so `tools/fledge/generate.py` marks those that give back a vector, a matrix or another
@@ -148,6 +218,63 @@ struct: this made the pose code 1.3 to 2 times as fast.
 
 `GPU-TWIN`: the baked table and the skinning in the shaders are what the graphics card does of this; the pose itself is presentation of single models.
 `SIMD`: a turn, a place and a matrix are vectors of 4 that the compiler puts into one register.
+
+## Parts put together, walks, wind
+
+Milliseconds before and now: parts of a model put together 1.85 / 0.92, materials in one draw 8.9 / 1.6, coarser forms 2.49 / 2.43, a piece of a clip
+0.048 / 0.013; places for baked light: the key 15.3 / 15.2, writing 19.3 / 18.6, copying and reading 40.5 / 28.6. A file of baked light whose counts are
+spoiled is refused; the C++ read outside of its memory.
+
+`engine/render/Walks.cpp` calls the four modules of walks. Microseconds before and now: a file of 600 frames 6230 / 1430, the walk out of it 20400 / 4440,
+the whole motion on another body 3020 / 1380, a walk by rule 255 / 164, what a walk is worth 872 / 497, feet held 6.1 / 3.0. The weight of one foot is
+0.03 instead of 0.01, a call into the library. A BVH that ends inside of a joint names this joint; the C++ named another word.
+
+`engine/render/WindRig.cpp` calls the modules of the wind. Microseconds before and now, 400 parts: making them 11.8 / 11.4, their table 15.0 / 8.2, reading it back
+4.4 / 4.9, one point 0.37 / 0.27, lines for Studio 1208 / 748; 29000 vertices: the nearest part 42200 / 39500, binding 1400 / 1330, parts out of the nodes 360 / 405;
+the file of a model 5.4 / 3.2. With Clang: parts out of the nodes 373 / 312, binding 1046 / 1182. A curve or a colour asked for alone costs
+a call, 0.02 to 0.03. Different from the C++ before: the JSON of the standard, so no comma before a bracket and no 05.
+
+`GPU-TWIN`: `engine/render/WindRigShader.h` moves the vertices as `wind_rig.offset` does; the rest is work at load time or of a few characters near the camera.
+
+## What is far away
+
+`engine/render/ModelCards.cpp` calls `model_cards.fdg`. Milliseconds before and now: a model as two crossed cards 33.5 / 32.4, a tree out of its skeleton from
+8 sides 0.52 / 0.52, a model from 8 sides 580 / 481, with relief 590 / 493, cards cut to the picture 1.33 / 0.73.
+
+`TerraWeaveHorizonModel.cpp` and `TerraWeaveHorizonUpdates.cpp` call the horizon. The host still answers how high its near ground is, corner by corner. Microseconds
+before and now, 48 x 48 squares, 64 pieces of near ground, 800 forests: cutting 229 / 129, with the seam 297 / 178, the whole model 1400 / 360; what changed in a
+picture of 2048 x 2048 1210 / 1140, in the ground 39 / 30; the winds of all forests by place 632 / 62, out of a field 146 / 44; packing the vertices of forests
+that nobody sees 537 / 487, unpacking 699 / 254. With Clang the same way, but packing 463 / 553 and unpacking 197 / 222.
+The seam is found again in a list that is in order; a file with another order is put in order first, as the C++ did with its map.
+
+`GPU-TWIN: exempt`: both are made once, when a model is loaded or the eye comes to another region.
+
+## The ground around the eye
+
+`engine/render/GeometryClipmap.cpp` calls `ground_rings.fdg` and `ground_heights.fdg`, `GeometryClipmapCoverage.cpp` calls `ground_cover.fdg`. The pages of heights
+lie in one row of numbers that the C++ object owns; Fledge asks the engine only for heights that are not in it. Microseconds before and now, GCC / Clang:
+
+| | GCC | Clang |
+| --- | --- | --- |
+| plan of 8 squares | 0.161 / 0.123 | 0.091 / 0.102 |
+| numbers of 8 squares for the shaders, all at once | 0.80 / 0.52 | 0.72 / 0.53 |
+| the same, one call each | 0.89 / 1.28 | 0.72 / 1.31 |
+| 1000 blocks, whether they are seen, one call each | 180 / 90 | 71 / 82 |
+| heights of 8 squares, all new | 943 / 388 | 762 / 484 |
+| heights after 2 m | 27 / 6.6 | 25 / 5.5 |
+| 1000 single heights, each on another page | 19 / 37 | 15 / 43 |
+| heights with the change to the coarser square | 2004 / 775 | 1818 / 819 |
+| cover of 1156 tiles, whole | 131 / 51 | 119 / 55 |
+| cover of 1156 tiles, tile by tile | 2782 / 1567 | 2271 / 1558 |
+| triangles for the light | 3543 / 2625 | 3181 / 2242 |
+
+The renderer takes the numbers of all squares and the seen part of a row of blocks in one call each (`makeGeometryClipmapLevelUniforms`,
+`geometryClipmapVisibleBlocks`). A single height is slower because of the call itself; the frame takes heights in batches.
+
+Differences: a batch of heights that is over its budget is refused before any height is asked for, the C++ had asked for those of the finer squares by then;
+the counts of a refused tile-by-tile plan are zero or incomplete, as before, but not the same.
+
+`GPU-TWIN: exempt`: the shaders draw the squares; what is decided here is work of a few microseconds a frame, or asks the world for heights.
 
 ## Scans made of soft points
 
@@ -157,13 +284,14 @@ curve `spatial/curve`; the reader of the head of a PLY is the same as for models
 Different from the C++ before: a wrong checksum in the gzip of a `.spz` is an error; a file larger than 2 GB is refused, and a cloud has at most
 2 147 483 000 numbers, which is 36 million points with all harmonics.
 
-Milliseconds before and now, 100 000 points (glTF 20 000): PLY 66 / 40, PLY as text 112 / 14, `.aspl` 10.9 / 10.6, writing it 113 / 82, the order
-42.8 / 10.4, `.spz` 4 25.8 / 26.8. Slower: `.splat` 3.1 / 4.4, glTF with uneven nodes 18.9 / 23.6, `.spz` 3 of random numbers 14.2 / 20.5 (one with numbers
-like those of a real scan 58 / 54). The std reads a number byte by byte; with the faster `encoding` of the next Fledge these are 3.9, 22 and 19.6.
+Milliseconds before and now, 100 000 points (glTF 20 000): PLY 66 / 39, PLY as text 112 / 13, `.aspl` 10.9 / 10.9, writing it 113 / 84, the order
+42.8 / 10.1, `.spz` 4 25.8 / 25.1, glTF with uneven nodes 18.9 / 19.9. Slower: `.splat` 3.1 / 4.3, `.spz` 3 of random numbers 14.2 / 21.7 (one with
+numbers like those of a real scan 58 / 54). With the pull requests of Fledge that are open (79, 83, 86, 87, 92) these two are 3.0 and 15.7.
 
 What a camera sees, the ground and the light are the reference for the shaders `splat_view.fdg` and `splats.fdg` of `engine/compute/shaders`; the equal
 keys are sorted in two steps of 8 bits. Milliseconds before and now, 100 000 points: seeing and sorting 16.1 / 13.6, a picture 9.0 / 8.7, how far 5.3 / 5.3.
-Slower, all of it done once for a scan: records for the shaders 0.9 / 1.5 (in chunks 1.8 / 2.8), ground 2.1 / 2.8, its mesh 1.4 / 1.9, light 2.3 / 3.1.
+Slower, all of it done once for a scan: records for the shaders 0.9 / 1.4 (in chunks 1.8 / 2.8), ground 2.1 / 2.4, its mesh 1.4 / 1.5, light 2.3 / 3.5;
+with the open pull requests and larger loops without checks 0.7 (1.8), 1.7, 1.4 and 1.8.
 
 `GPU-TWIN: exempt` for the files: they are read once. `SIMD`: the loops over the lists have no checks inside, so the compiler makes vectors of them.
 

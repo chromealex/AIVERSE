@@ -7,13 +7,16 @@ option(NEMI_FLEDGE_DLL "Windows: the Fledge code is nemi_fdg.dll made by a MinGW
 get_filename_component(NEMI_FLEDGE_ROOT ${CMAKE_CURRENT_LIST_DIR}/../.. ABSOLUTE)   # tests/libraries includes this file too
 set(NEMI_FLEDGE_C ${NEMI_FLEDGE_ROOT}/engine/fledge/generated/nemi_fdg.c)
 # What `fledge build --release` gives to the C compiler: numbers must not depend on it.
-set(NEMI_FLEDGE_FLAGS -std=gnu11 -O3 -fwrapv -fno-math-errno -ffp-contract=off -fno-strict-aliasing -w)
+set(NEMI_FLEDGE_FLAGS -std=gnu11 -O3 -fwrapv -fno-math-errno -fno-trapping-math -ffp-contract=off -fno-strict-aliasing -w)
 
 enable_language(C)   # engine/meta and other parts also build in projects of C++ alone
 find_package(Threads REQUIRED)
 file(GLOB _parts CONFIGURE_DEPENDS ${NEMI_FLEDGE_ROOT}/engine/fledge/*.cpp)
 add_library(nemi_fledge STATIC EXCLUDE_FROM_ALL ${_parts})   # built for what links it
 target_include_directories(nemi_fledge PUBLIC ${NEMI_FLEDGE_ROOT})
+# Walls of caves are bodies of the physics; its headers are enough.
+set_source_files_properties(${NEMI_FLEDGE_ROOT}/engine/fledge/CaveBodies.cpp PROPERTIES
+    INCLUDE_DIRECTORIES ${NEMI_FLEDGE_ROOT}/third_party/box3d/include)
 target_compile_features(nemi_fledge PUBLIC cxx_std_20)
 target_link_libraries(nemi_fledge PUBLIC Threads::Threads)
 
@@ -43,7 +46,11 @@ function(nemi_fledge_add_c target name file)
             DEPENDS ${file}
             COMMENT "Building ${name}.dll from Fledge code"
             VERBATIM)
-        add_custom_target(${target}_dll DEPENDS ${_dll} ${_import})
+        # nemi_fledge_deploy() writes the script with the copies.
+        file(CONFIGURE OUTPUT ${_dir}/deploy.cmake CONTENT "if(EXISTS \"\${COPIES}\")\n    include(\"\${COPIES}\")\nendif()\n" @ONLY)
+        add_custom_target(${target}_dll
+            COMMAND ${CMAKE_COMMAND} -DCOPIES=${_dir}/deploy-${name}-$<CONFIG>.cmake -P ${_dir}/deploy.cmake
+            DEPENDS ${_dll} ${_import} VERBATIM)
         add_dependencies(${target} ${target}_dll)
         set_property(GLOBAL APPEND PROPERTY NEMI_FLEDGE_DLLS ${target}_dll:${name})
         target_link_libraries(${target} PUBLIC ${_import})
@@ -64,13 +71,23 @@ function(nemi_fledge_add_c target name file)
 endfunction()
 nemi_fledge_add_c(nemi_fledge nemi_fdg ${NEMI_FLEDGE_C})
 
-# The Fledge code of Studio and the editor tools (apps/editor/fledge): nemi_editor_fledge. A game never links it.
-file(GLOB _editor_parts CONFIGURE_DEPENDS ${NEMI_FLEDGE_ROOT}/apps/editor/fledge/*.cpp)
-add_library(nemi_editor_fledge STATIC EXCLUDE_FROM_ALL ${_editor_parts})
-target_include_directories(nemi_editor_fledge PUBLIC ${NEMI_FLEDGE_ROOT})
-target_compile_features(nemi_editor_fledge PUBLIC cxx_std_20)
-target_link_libraries(nemi_editor_fledge PUBLIC Threads::Threads)
-nemi_fledge_add_c(nemi_editor_fledge nemi_editor_fdg ${NEMI_FLEDGE_ROOT}/apps/editor/fledge/generated/nemi_editor_fdg.c)
+# An engine that is exported with a game has no tools (exportSources in tools/nemibuild/main.cpp).
+if(EXISTS ${NEMI_FLEDGE_ROOT}/tools/nemibuild/fledge)
+    # The Fledge code of Studio and the editor tools (apps/editor/fledge): nemi_editor_fledge. A game never links it.
+    file(GLOB _editor_parts CONFIGURE_DEPENDS ${NEMI_FLEDGE_ROOT}/apps/editor/fledge/*.cpp)
+    add_library(nemi_editor_fledge STATIC EXCLUDE_FROM_ALL ${_editor_parts})
+    target_include_directories(nemi_editor_fledge PUBLIC ${NEMI_FLEDGE_ROOT})
+    target_compile_features(nemi_editor_fledge PUBLIC cxx_std_20)
+    target_link_libraries(nemi_editor_fledge PUBLIC Threads::Threads)
+    nemi_fledge_add_c(nemi_editor_fledge nemi_editor_fdg ${NEMI_FLEDGE_ROOT}/apps/editor/fledge/generated/nemi_editor_fdg.c)
+
+    # The part of it that runs programs (tools/nemibuild/fledge), only for computers: nemi_build_fledge.
+    add_library(nemi_build_fledge STATIC EXCLUDE_FROM_ALL ${NEMI_FLEDGE_ROOT}/tools/nemibuild/fledge/BuildTools.cpp)
+    target_include_directories(nemi_build_fledge PUBLIC ${NEMI_FLEDGE_ROOT})
+    target_compile_features(nemi_build_fledge PUBLIC cxx_std_20)
+    target_link_libraries(nemi_build_fledge PUBLIC Threads::Threads)
+    nemi_fledge_add_c(nemi_build_fledge nemi_build_fdg ${NEMI_FLEDGE_ROOT}/tools/nemibuild/fledge/generated/nemi_build_fdg.c)
+endif()
 
 # Graphics backends (engine/gfx/fledge): only for programs with that backend, which add its C++ side themselves. The Vulkan of
 # Fledge has no 32-bit form.
@@ -82,6 +99,19 @@ function(nemi_fledge_add_gfx target)
     endif()
 endfunction()
 
+# The device without a GPU (engine/gfx/cpu/fledge) and Direct3D (engine/gfx/d3d/fledge), whose C++ side the target has too.
+function(nemi_fledge_add_cpu target)
+    target_include_directories(${target} PUBLIC ${NEMI_FLEDGE_ROOT})
+    target_link_libraries(${target} PUBLIC Threads::Threads)
+    nemi_fledge_add_c(${target} nemi_cpu_fdg ${NEMI_FLEDGE_ROOT}/engine/gfx/cpu/fledge/generated/nemi_cpu_fdg.c)
+endfunction()
+function(nemi_fledge_add_direct3d target)
+    target_include_directories(${target} PUBLIC ${NEMI_FLEDGE_ROOT})
+    target_link_libraries(${target} PUBLIC Threads::Threads)
+    set(_dir ${NEMI_FLEDGE_ROOT}/engine/gfx/d3d/fledge)
+    nemi_fledge_add_c(${target} nemi_d3d_fdg "${_dir}/generated/nemi_d3d_fdg.c;${_dir}/direct3d/windows.c")
+endfunction()
+
 # The view scripts of games in Fledge (docs/fledge/clients.md): nemi_scripts, for engine/view/game/GameViewScript.cpp.
 set(NEMI_SCRIPTS_DIR ${NEMI_FLEDGE_ROOT}/engine/fledge/scripts/generated CACHE PATH
     "What tools/fledge/scripts.py made: the view scripts that this build has")
@@ -90,6 +120,13 @@ add_library(nemi_scripts STATIC EXCLUDE_FROM_ALL ${CMAKE_BINARY_DIR}/fledge/scri
 target_include_directories(nemi_scripts PUBLIC ${NEMI_SCRIPTS_DIR} ${NEMI_FLEDGE_ROOT})
 target_link_libraries(nemi_scripts PUBLIC Threads::Threads)
 nemi_fledge_add_c(nemi_scripts nemi_scripts "${NEMI_SCRIPTS_DIR}/nemi_scripts.c;${NEMI_FLEDGE_ROOT}/engine/fledge/scripts/Host.c")
+
+# The menus of a game around its matches (engine/ui/fledge): nemi_menus, for engine/ui/GameMenus.cpp.
+file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/fledge/menus.cpp CONTENT "// a library needs a file of its own where the C is a DLL\n")
+add_library(nemi_menus STATIC EXCLUDE_FROM_ALL ${CMAKE_BINARY_DIR}/fledge/menus.cpp)
+target_include_directories(nemi_menus PUBLIC ${NEMI_FLEDGE_ROOT})
+target_link_libraries(nemi_menus PUBLIC Threads::Threads)
+nemi_fledge_add_c(nemi_menus nemi_menus_fdg "${NEMI_FLEDGE_ROOT}/engine/ui/fledge/generated/nemi_menus_fdg.c;${NEMI_FLEDGE_ROOT}/engine/ui/fledge/MenuHost.c")
 
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_mesh_reduce_tests tests/fledge/mesh_reduce.cpp)
@@ -200,7 +237,6 @@ function(nemi_fledge_deploy)
     endif()
     foreach(_dll IN LISTS _dlls)
         string(REPLACE ":" ";" _dll ${_dll})
-        list(GET _dll 0 _made)
         list(GET _dll 1 _name)
         file(GENERATE OUTPUT ${CMAKE_BINARY_DIR}/fledge/deploy-${_name}-$<CONFIG>.cmake CONTENT
 "foreach(folder IN ITEMS $<JOIN:$<REMOVE_DUPLICATES:${_folders}>, >)
@@ -208,7 +244,5 @@ function(nemi_fledge_deploy)
     file(COPY_FILE \"${CMAKE_BINARY_DIR}/fledge/${_name}.dll\" \"\${folder}/${_name}.dll\" ONLY_IF_DIFFERENT)
 endforeach()
 ")
-        add_custom_command(TARGET ${_made} POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -P ${CMAKE_BINARY_DIR}/fledge/deploy-${_name}-$<CONFIG>.cmake VERBATIM)
     endforeach()
 endfunction()

@@ -79,6 +79,10 @@ def assemble(files, folder):
         starts.append(f"@export({NAME}_start{at}) fn start{at}() -> fn(str) -> bool {{\n"
                       f"\tlet state = {module}.start()\n\treturn event => {module}.on_event(state, event)\n}}\n")
         table.append(f"NEMI_SCRIPT(0x{key:016x}, {NAME}_start{at}) // {file.name}")
+    # the documents of a match, for every game
+    uses.append("use documents")
+    starts.append(f"@export({NAME}_documents) fn match_documents() -> fn(str, str) -> bool {{\n"
+                  "\tlet state = documents.start()\n\treturn (ask, name) => documents.on_ask(state, ask, name)\n}\n")
     (folder / f"{NAME}.fdg").write_text("\n".join(uses) + "\n\n" + "\n".join(starts), encoding="utf-8")
     return "".join(line + "\n" for line in table)
 
@@ -93,8 +97,6 @@ def main():
         parser.error("--project and --out go together")
     out = options.out or API / "generated"
     files = [file for project in ([options.project] if options.project else projects()) for file in scripts_of(project)]
-    if not files:
-        sys.exit("no view script in Fledge found")
     if options.project and ready(files):
         # a demo of this repository needs no compiler
         shutil.copytree(API / "generated", out, dirs_exist_ok=True)

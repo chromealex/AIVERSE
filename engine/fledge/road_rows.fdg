@@ -4,97 +4,97 @@
 use real
 use road_net
 
-struct _Row[T] {
+struct Row[T] {
 	items: [T]
 	at: int
 }
 
-fn _next[T: real.Real](r: _Row[T]) -> T {
+fn next[T: real.Real](r: Row[T]) -> T {
 	r.at += 1
 	return r.items[r.at-1]
 }
 
-fn _count[T: real.Real](r: _Row[T]) -> int {
-	return int(real.cut(_next(r)))
+fn count[T: real.Real](r: Row[T]) -> int {
+	return int(real.cut(next(r)))
 }
 
-fn _yes[T: real.Real](r: _Row[T]) -> bool {
-	return _count(r)!=0
+fn yes[T: real.Real](r: Row[T]) -> bool {
+	return count(r)!=0
 }
 
-fn _place[T: real.Real](r: _Row[T]) -> real.Flat[T] {
-	let x = _next(r)
-	let y = _next(r)
+fn place[T: real.Real](r: Row[T]) -> real.Flat[T] {
+	let x = next(r)
+	let y = next(r)
 	return real.Flat { x: x, y: y }
 }
 
-fn _places[T: real.Real](r: _Row[T]) -> [real.Flat[T]] {
+fn _places[T: real.Real](r: Row[T]) -> [real.Flat[T]] {
 	let out: [real.Flat[T]] = []
-	for _ in 0.._count(r) { push(out, _place(r)) }
+	for _ in 0..count(r) { push(out, place(r)) }
 	return out
 }
 
-fn _lanes[T: real.Real](r: _Row[T]) -> [road_net.Lane[T]] {
+fn _lanes[T: real.Real](r: Row[T]) -> [road_net.Lane[T]] {
 	let out: [road_net.Lane[T]] = []
-	for _ in 0.._count(r) {
-		let use_of = _count(r)
-		push(out, road_net.Lane { use_of: use_of, width: _next(r) })
+	for _ in 0..count(r) {
+		let use_of = count(r)
+		push(out, road_net.Lane { use_of: use_of, width: next(r) })
 	}
 	return out
 }
 
-fn _kind[T: real.Real](r: _Row[T], name: str) -> road_net.Kind[T] {
-	let highway = _yes(r)
-	let unpaved = _yes(r)
-	let median = _next(r)
+fn _kind[T: real.Real](r: Row[T], name: str) -> road_net.Kind[T] {
+	let highway = yes(r)
+	let unpaved = yes(r)
+	let median = next(r)
 	let sides: [T] = []
-	for _ in 0..4 { push(sides, _next(r)) }
+	for _ in 0..4 { push(sides, next(r)) }
 	let forward = _lanes(r)
 	let backward = _lanes(r)
 	return road_net.Kind { name: name, highway: highway, unpaved: unpaved, median: median, forward: forward, backward: backward, sides: sides }
 }
 
-fn _leave[T: real.Real](r: _Row[T]) -> road_net.Leave {
-	let edge = _count(r)
-	let dir = _count(r)
-	let first = _count(r)
-	let last = _count(r)
+fn leave[T: real.Real](r: Row[T]) -> road_net.Leave {
+	let edge = count(r)
+	let dir = count(r)
+	let first = count(r)
+	let last = count(r)
 	return road_net.Leave { edge, dir, first, last }
 }
 
-fn _bay[T: real.Real](r: _Row[T]) -> road_net.Bay[T] {
-	let at = _next(r)
-	let long = _next(r)
-	let taper = _next(r)
-	let width = _next(r)
-	let stall = _next(r)
-	let side = _count(r)
-	let shelter = _yes(r)
-	let parking = _yes(r)
-	return road_net.Bay { at: at, long: long, taper: taper, width: width, stall: stall, side: side, shelter: shelter, parking: parking, inside: _yes(r) }
+fn _bay[T: real.Real](r: Row[T]) -> road_net.Bay[T] {
+	let at = next(r)
+	let long = next(r)
+	let taper = next(r)
+	let width = next(r)
+	let stall = next(r)
+	let side = count(r)
+	let shelter = yes(r)
+	let parking = yes(r)
+	return road_net.Bay { at: at, long: long, taper: taper, width: width, stall: stall, side: side, shelter: shelter, parking: parking, inside: yes(r) }
 }
 
-fn _edge[T: real.Real](r: _Row[T]) -> road_net.Edge[T] {
-	let id = _count(r)
-	let a = _count(r)
-	let b = _count(r)
-	let kind = _count(r)
-	let curved = _yes(r)
-	let reversed = _yes(r)
-	let c1 = _place(r)
-	let c2 = _place(r)
-	let y1 = _next(r)
-	let y2 = _next(r)
-	let at_a = _leave(r)
-	let leaves = [at_a, _leave(r)]
+fn _edge[T: real.Real](r: Row[T]) -> road_net.Edge[T] {
+	let id = count(r)
+	let a = count(r)
+	let b = count(r)
+	let kind = count(r)
+	let curved = yes(r)
+	let reversed = yes(r)
+	let c1 = place(r)
+	let c2 = place(r)
+	let y1 = next(r)
+	let y2 = next(r)
+	let at_a = leave(r)
+	let leaves = [at_a, leave(r)]
 	let bays: [road_net.Bay[T]] = []
-	for _ in 0.._count(r) { push(bays, _bay(r)) }
+	for _ in 0..count(r) { push(bays, _bay(r)) }
 	let entrances: [road_net.Entrance[T]] = []
-	for _ in 0.._count(r) {
-		let at = _next(r)
-		let width = _next(r)
-		let depth = _next(r)
-		push(entrances, road_net.Entrance { at: at, width: width, depth: depth, side: _count(r) })
+	for _ in 0..count(r) {
+		let at = next(r)
+		let width = next(r)
+		let depth = next(r)
+		push(entrances, road_net.Entrance { at: at, width: width, depth: depth, side: count(r) })
 	}
 	return road_net.Edge {
 		id: id, a: a, b: b, kind: kind, curved: curved, reversed: reversed, c1: c1, c2: c2, y1: y1, y2: y2, leaves: leaves, bays: bays,
@@ -102,48 +102,99 @@ fn _edge[T: real.Real](r: _Row[T]) -> road_net.Edge[T] {
 	}
 }
 
-fn read_net[T: real.Real](items: [T], names: [str], ground: fn(T, T) -> T, has_ground: bool, issue: fn(str)) -> road_net.Net[T] {
-	let r = _Row { items: items, at: 0 }
-	let step = _next(r)
-	let metres = _next(r)
-	let kinds: [road_net.Kind[T]] = []
-	for name in names { push(kinds, _kind(r, name)) }
+struct Roads[T] {
+	nodes: [road_net.Node[T]]
+	edges: [road_net.Edge[T]]
+}
+
+fn read_roads[T: real.Real](r: Row[T]) -> Roads[T] {
 	let nodes: [road_net.Node[T]] = []
-	for _ in 0.._count(r) {
-		let id = _count(r)
-		let p = _place(r)
-		push(nodes, road_net.Node { id: id, p: p, y: _next(r) })
+	for _ in 0..count(r) {
+		let id = count(r)
+		let p = place(r)
+		push(nodes, road_net.Node { id: id, p: p, y: next(r) })
 	}
 	let edges: [road_net.Edge[T]] = []
-	for _ in 0.._count(r) { push(edges, _edge(r)) }
-	return road_net.Net { nodes: nodes, edges: edges, kinds: kinds, step: step, metres: metres, ground: ground, has_ground: has_ground, issue: issue }
+	for _ in 0..count(r) { push(edges, _edge(r)) }
+	return Roads { nodes, edges }
+}
+
+fn read_net[T: real.Real](items: [T], names: [str], ground: fn(T, T) -> T, has_ground: bool, issue: fn(str)) -> road_net.Net[T] {
+	let r = Row { items: items, at: 0 }
+	let step = next(r)
+	let metres = next(r)
+	let kinds: [road_net.Kind[T]] = []
+	for name in names { push(kinds, _kind(r, name)) }
+	let roads = read_roads(r)
+	return road_net.Net { nodes: roads.nodes, edges: roads.edges, kinds: kinds, step: step, metres: metres, ground: ground, has_ground: has_ground, issue: issue }
 }
 
 // Writing.
 
-fn _put[T: real.Real](r: _Row[T], x: T) {
+fn _put[T: real.Real](r: Row[T], x: T) {
 	push(r.items, x)
 }
 
-fn _put_count[T: real.Real](r: _Row[T], n: int) {
+fn _put_count[T: real.Real](r: Row[T], n: int) {
 	push(r.items, real.whole(r.items[0], n))
 }
 
-fn _put_yes[T: real.Real](r: _Row[T], yes: bool) {
+fn _put_yes[T: real.Real](r: Row[T], yes: bool) {
 	_put_count(r, yes ? 1 : 0)
 }
 
-fn _put_place[T: real.Real](r: _Row[T], p: real.Flat[T]) {
+fn _put_place[T: real.Real](r: Row[T], p: real.Flat[T]) {
 	push(r.items, p.x)
 	push(r.items, p.y)
 }
 
-fn _put_places[T: real.Real](r: _Row[T], list: [real.Flat[T]]) {
+fn _put_places[T: real.Real](r: Row[T], list: [real.Flat[T]]) {
 	_put_count(r, len(list))
 	for p in list { _put_place(r, p) }
 }
 
-fn _put_gaps[T: real.Real](r: _Row[T], list: [road_net.Gap[T]]) {
+fn write_roads[T: real.Real](nodes: [road_net.Node[T]], edges: [road_net.Edge[T]], zero: T) -> [T] {
+	let r = Row { items: [zero], at: 0 } // the first number gives the others their type
+	_put_count(r, len(nodes))
+	for d in nodes {
+		_put_count(r, d.id)
+		_put_place(r, d.p)
+		_put(r, d.y)
+	}
+	_put_count(r, len(edges))
+	for e in edges {
+		_put_count(r, e.id)
+		_put_count(r, e.a)
+		_put_count(r, e.b)
+		_put_count(r, e.kind)
+		_put_yes(r, e.curved)
+		_put_yes(r, e.reversed)
+		_put_place(r, e.c1)
+		_put_place(r, e.c2)
+		_put(r, e.y1)
+		_put(r, e.y2)
+		for l in e.leaves {
+			_put_count(r, l.edge)
+			_put_count(r, l.dir)
+			_put_count(r, l.first)
+			_put_count(r, l.last)
+		}
+		_put_count(r, len(e.bays))
+		for b in e.bays {
+			for x in [b.at, b.long, b.taper, b.width, b.stall] { _put(r, x) }
+			_put_count(r, b.side)
+			for yes in [b.shelter, b.parking, b.inside] { _put_yes(r, yes) }
+		}
+		_put_count(r, len(e.entrances))
+		for d in e.entrances {
+			for x in [d.at, d.width, d.depth] { _put(r, x) }
+			_put_count(r, d.side)
+		}
+	}
+	return r.items
+}
+
+fn _put_gaps[T: real.Real](r: Row[T], list: [road_net.Gap[T]]) {
 	_put_count(r, len(list))
 	for g in list {
 		_put(r, g.from)
@@ -151,7 +202,7 @@ fn _put_gaps[T: real.Real](r: _Row[T], list: [road_net.Gap[T]]) {
 	}
 }
 
-fn _put_line[T: real.Real](r: _Row[T], l: road_net.Line[T]) {
+fn _put_line[T: real.Real](r: Row[T], l: road_net.Line[T]) {
 	_put_count(r, len(l.points))
 	for p in l.points {
 		_put_place(r, p.p)
@@ -186,7 +237,7 @@ fn _put_line[T: real.Real](r: _Row[T], l: road_net.Line[T]) {
 	}
 }
 
-fn _put_junction[T: real.Real](r: _Row[T], j: road_net.Junction[T]) {
+fn _put_junction[T: real.Real](r: Row[T], j: road_net.Junction[T]) {
 	_put_count(r, j.node)
 	_put_place(r, j.centre)
 	_put(r, j.y)
@@ -208,7 +259,7 @@ fn _put_junction[T: real.Real](r: _Row[T], j: road_net.Junction[T]) {
 
 // The first number of the row means nothing.
 fn write_shape[T: real.Real](s: road_net.Shape[T], some: T) -> [T] {
-	let r = _Row { items: [some], at: 0 }
+	let r = Row { items: [some], at: 0 }
 	_put_count(r, len(s.lines))
 	for l in s.lines { _put_line(r, l) }
 	_put_count(r, len(s.junctions))

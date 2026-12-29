@@ -1,6 +1,9 @@
 // New links in files of models that others made. Only the bytes of a link or of the JSON chunk change; all the rest of a
 // file stays as it is. ResourceRepair.h says more.
 
+use encoding
+use unicode
+
 const MOST = 8388608 // bytes of a file whose text is kept in the history
 const HEAD = 20 // bytes before the JSON of a GLB file: its header and that of the first chunk
 const JSON_CHUNK = 0x4e4f534a
@@ -57,35 +60,23 @@ fn prefix(json: str, tail: long) -> [u8]? {
 	return out
 }
 
-fn _digit(x: int) -> int {
-	return x<10 ? '0'+x : 'a'+x-10
-}
-
-fn hex(s: str) -> [u8]! {
+fn hex(s: str) -> str! {
 	if len(s)>MOST { fail("Resource snapshot exceeds budget") }
-	let out: [u8] = array(len(s)*2, 0)
-	for i in 0..len(s) {
-		out[i*2] = _digit(int(s[i])>>4)
-		out[i*2+1] = _digit(int(s[i])&15)
-	}
-	return out
+	return encoding.hex(s)
 }
 
-fn _nibble(c: int) -> int {
-	if c>='0'&&c<='9' { return c-'0' }
-	return c>='a'&&c<='f' ? c-'a'+10 : -1
-}
-
-fn unhex(s: str) -> [u8]! {
+fn unhex(s: str) -> str! {
 	if len(s)%2!=0||len(s)>MOST*2 { fail("Invalid resource snapshot length") }
-	let out: [u8] = array(len(s)/2, 0)
-	for i in 0..len(out) {
-		let high = _nibble(int(s[i*2]))
-		let low = _nibble(int(s[i*2+1]))
-		if high<0||low<0 { fail("Invalid resource snapshot hex") }
-		out[i] = high<<4|low
+	if let out = layer(s) { return out }
+	fail("Invalid resource snapshot hex")
+}
+
+// The bytes of a layer of the map in its history: digits in small letters, of any length.
+fn layer(s: str) -> str? {
+	if let out = encoding.from_hex(s) {
+		if encoding.hex(out)==s { return out }
 	}
-	return out
+	return none
 }
 
 // A link in a text: its line, where its key and where its path are, from and to in bytes.
@@ -173,41 +164,22 @@ fn utf16_order(s: str) -> int {
 	return s[0]==0xff&&s[1]==0xfe ? 1 : s[0]==0xfe&&s[1]==0xff ? 2 : 0
 }
 
-fn _unit(out: [u8], code, order: int) {
-	push(out, order==1 ? code&255 : code>>8)
-	push(out, order==1 ? code>>8 : code&255)
-}
-
 // UTF-8 as UTF-16 with a mark at the start.
-fn utf16(s: str, order: int) -> [u8]! {
-	let out: [u8] = []
-	_unit(out, 0xfeff, order)
-	var i = 0
-	while i<len(s) {
-		let c = int(s[i])
-		i++
-		if c>=0x80&&c<0xc2||c>0xf4 { fail("Invalid UTF-8 in DAE resource repair") }
-		let more = c<0x80 ? 0 : c<0xe0 ? 1 : c<0xf0 ? 2 : 3
-		var code = more==0 ? c : c&(63>>more)
-		for _ in 0..more {
-			if i>=len(s) { fail("Truncated UTF-8 in DAE resource repair") }
-			let next = int(s[i])
-			i++
-			if next&0xc0!=0x80 { fail("Invalid UTF-8 continuation") }
-			code = code<<6|next&63
-		}
-		if more==2&&code<0x800||more==3&&code<0x10000||code>0x10ffff||code>=0xd800&&code<=0xdfff {
-			fail("Invalid DAE Unicode scalar")
-		}
+fn utf16(s: str, order: int) -> str! {
+	if !encoding.is_utf8(s) { fail("Invalid UTF-8 in DAE resource repair") }
+	let out = [_unit(0xfeff, order)]
+	for code in unicode.codes(s) {
 		if code<0x10000 {
-			_unit(out, code, order)
+			push(out, _unit(code, order))
 		} else {
-			_unit(out, 0xd800+(code-0x10000>>10), order)
-			_unit(out, 0xdc00+(code-0x10000&1023), order)
+			push(out, _unit(0xd800+(code-0x10000>>10), order))
+			push(out, _unit(0xdc00+(code-0x10000&1023), order))
 		}
 	}
-	return out
+	return join(out, "")
 }
+
+fn _unit(code, order: int) -> str = order==1 ? encoding.u16_le(code) : encoding.u16_be(code)
 
 fn escaped(s: str) -> str {
 	return replace(replace(replace(s, "&", "&amp;"), "<", "&lt;"), ">", "&gt;")
@@ -230,10 +202,10 @@ test "GLB" {
 }
 
 test "hex" {
-	assert str(hex("\0a\n")??[])=="00610a"
-	assert str(unhex("00610a")??[])=="\0a\n"
-	assert len(unhex("0")??[1])==1
-	assert len(unhex("0A")??[1])==1
+	assert (hex("\0a\n")??"")=="00610a"
+	assert (unhex("00610a")??"")=="\0a\n"
+	assert (unhex("0")??"no")=="no"
+	assert (unhex("0A")??"no")=="no"
 }
 
 fn _links(s: str, obj: bool) -> str {
@@ -252,8 +224,8 @@ test "patched" {
 }
 
 test "UTF-16" {
-	assert utf16_order(str(utf16("a", 1)??[]))==1
-	assert join(map(utf16("a😀", 2)??[], x => str(x)), " ")=="254 255 0 97 216 61 222 0"
-	assert len(utf16(chr(0xc3), 1)??[])==0
-	assert len(utf16(chr(0xed)+chr(0xa0)+chr(0x80), 1)??[])==0
+	assert utf16_order(utf16("a", 1)??"")==1
+	assert encoding.hex(utf16("a😀", 2)??"")=="feff0061d83dde00"
+	assert (utf16(chr(0xc3), 1)??"no")=="no"
+	assert (utf16(chr(0xed)+chr(0xa0)+chr(0x80), 1)??"no")=="no"
 }

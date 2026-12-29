@@ -142,16 +142,17 @@ fn _bands(look: profile.MacroMaterial, p: ColourPlace, from: long) -> FineColour
 		}
 		if let c = lattice.cell(u/scale, v/scale) {
 			let own = lattice.mix(from^lattice.mix(long(i)))
-			let field = lattice.value(c, own, 0)
+			let near = lattice.corners(c)
+			let field = lattice.joined(near, own, 0)
 			let grey = sand ? _fleck(c, own, i, ratio, field, pocket, look.pattern==6) : field
 			if look.chroma==0.0 {
 				red += weight*grey
 				green += weight*grey
 				blue += weight*grey
 			} else {
-				red += weight*_blend(grey, lattice.value(c, own, 1), chroma)
-				green += weight*_blend(grey, lattice.value(c, own, 2), chroma)
-				blue += weight*_blend(grey, lattice.value(c, own, 3), chroma)
+				red += weight*_blend(grey, lattice.joined(near, own, 1), chroma)
+				green += weight*_blend(grey, lattice.joined(near, own, 2), chroma)
+				blue += weight*_blend(grey, lattice.joined(near, own, 3), chroma)
 			}
 		} else {
 			coarse = true

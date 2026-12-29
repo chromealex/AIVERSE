@@ -20,6 +20,7 @@
 #include <string>
 #include <vector>
 
+#include "apps/editor/fledge/BuildReport.h"
 #include "engine/atlas/AtlasFormat.h"
 #include "engine/data/Json.h"
 #include "tools/atlas/AtlasPacker.h"
@@ -86,6 +87,7 @@ struct AtlasStats {
     std::map<std::string, int> resizeFixes; // path -> safe build-time maxSize for oversized inputs
     std::vector<std::string> warnings;
     double occupancy() const { return pageArea ? double(usedArea) / double(pageArea) : 0.0; }
+    fledge::AtlasReport summary() const;
     Json toJson() const;
     std::string report() const;      // user-facing (Russian), appended to the size report
 };

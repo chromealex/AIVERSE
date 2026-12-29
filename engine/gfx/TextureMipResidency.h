@@ -51,19 +51,8 @@ public:
         else ++generation_;
     }
 
-    TextureMipRequest claimNext() {
-        // Always enqueue full coarse mips before finer ones. For arrays and
-        // cubemaps, every face must be uploaded before that mip is sampleable.
-        for (int mip = mipLevels_ - 1; mip >= 0; --mip) {
-            for (int layer = 0; layer < layers_; ++layer) {
-                uint8_t& state = states_[index(mip, layer)];
-                if (state != 0) continue;
-                state = 1; // in flight
-                return {mip, layer, generation_};
-            }
-        }
-        return {};
-    }
+    // Coarse mips before finer ones, each with all of its layers or faces.
+    TextureMipRequest claimNext();
 
     bool complete(TextureMipRequest request, bool success) {
         if (!request.valid() || request.generation != generation_ ||
@@ -80,23 +69,11 @@ public:
         return true;
     }
 
-    bool completeMip(int mip) const {
-        if (mip < 0 || mip >= mipLevels_) return false;
-        for (int layer = 0; layer < layers_; ++layer)
-            if (states_[index(mip, layer)] != 2) return false;
-        return true;
-    }
+    bool completeMip(int mip) const;
 
     // Finest mip in the contiguous *resident* coarse-to-fine range.
     // Returns mipLevels() when nothing may be safely sampled yet.
-    int finestResidentMip() const {
-        int finest = mipLevels_;
-        for (int mip = mipLevels_ - 1; mip >= 0; --mip) {
-            if (!completeMip(mip)) break;
-            finest = mip;
-        }
-        return finest;
-    }
+    int finestResidentMip() const;
     bool sampleable() const { return mipLevels_ > 0 && finestResidentMip() < mipLevels_; }
     bool fullyResident() const { return mipLevels_ > 0 && finestResidentMip() == 0; }
     int mipLevels() const { return mipLevels_; }

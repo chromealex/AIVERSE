@@ -527,7 +527,7 @@ fn create_pipeline(d: s.Device, row: ptr, label: str) -> long {
 	let writes = depth_only&&s.flag_at(row, P_DEPTH_TEST)&&s.flag_at(row, P_DEPTH_WRITE)&&!s.flag_at(row, P_EQUAL)
 	let colors = s.int_at(row, P_COLORS)
 	let limit = depth_only ? vk.get_PhysicalDeviceLimits_framebufferDepthSampleCounts(d.limits) :
-		vk.get_PhysicalDeviceLimits_framebufferColorSampleCounts(d.limits)
+	vk.get_PhysicalDeviceLimits_framebufferColorSampleCounts(d.limits)
 	var wrong = ""
 	if s.flag_at(row, P_ALWAYS)&&!writes { wrong = "Vulkan pipeline: invalid or unavailable depth-only overwrite state" }
 	if colors<1||colors>s.COLORS { wrong = "Vulkan: color output count must be 1..4" }
@@ -862,12 +862,14 @@ fn _shadows(d: s.Device, p: s.Pipeline) -> long {
 
 fn set_texture(d: s.Device, slot, id: int) {
 	if slot<0||slot>=d.texture_slots { return }
+	let same = d.bound_views[slot]==0&&d.bound_samplers[slot]==0
+	if same&&id==d.bound_textures[slot] { return } // the most frequent case first
 	var t = id
 	if s.texture(d, id).samples>1 {
 		s.fault(d, "Vulkan: MSAA attachments cannot be sampled directly; use a resolve target")
 		t = 0
 	}
-	if d.bound_textures[slot]==t&&d.bound_views[slot]==0&&d.bound_samplers[slot]==0 { return }
+	if same&&d.bound_textures[slot]==t { return }
 	d.bound_textures[slot] = t
 	d.bound_views[slot] = 0
 	d.bound_samplers[slot] = 0
@@ -976,52 +978,51 @@ fn _ready(d: s.Device) -> bool {
 	return true
 }
 
-// ---- draws. Row: vertex buffer, its offset, index buffer, its offset.
+// ---- draws
 
 // `base`: added to the offset in vertices, so that gl_VertexIndex stays the plain index, as in GL.
-fn _vertices(d: s.Device, p: s.Pipeline, row: ptr, base: int, checked: bool) -> bool {
+fn _vertices(d: s.Device, p: s.Pipeline, base: int, checked: bool) -> bool {
 	if p.attributes==0 { return true }
-	let id = s.int_at(row, 0)
-	let buffer = buffers.resolve(d, id)
-	let at = s.at(row, 1)+long(base)*p.stride
-	if vk.is_null(buffer)||checked&&(at<0||at>=d.buffers[id-1].size) { return false }
+	let buffer = buffers.resolve(d, d.vertices)
+	let at = d.vertex_at+long(base)*p.stride
+	if vk.is_null(buffer)||checked&&(at<0||at>=d.buffers[d.vertices-1].size) { return false }
 	vk.set_ptr_at(d.w.vertex, 0, buffer)
 	s.put(d.w.vertex_offset, 0, at)
 	vk.CmdBindVertexBuffers(s.main_commands(d), 0, 1, d.w.vertex, d.w.vertex_offset)
 	return true
 }
 
-fn _indices(d: s.Device, p: s.Pipeline, row: ptr) -> bool {
-	let buffer = buffers.resolve(d, s.int_at(row, 2))
+fn _indices(d: s.Device, p: s.Pipeline) -> bool {
+	let buffer = buffers.resolve(d, d.indices)
 	if vk.is_null(buffer) { return false }
-	vk.CmdBindIndexBuffer(s.main_commands(d), buffer, s.at(row, 3), p.index==2 ? vk.INDEX_TYPE_UINT32 : vk.INDEX_TYPE_UINT16)
+	vk.CmdBindIndexBuffer(s.main_commands(d), buffer, d.index_at, p.index==2 ? vk.INDEX_TYPE_UINT32 : vk.INDEX_TYPE_UINT16)
 	return true
 }
 
-fn draw(d: s.Device, count, first: long, row: ptr) {
-	if count==0||!_ready(d)||!_vertices(d, d.pipelines[d.pipeline-1], row, 0, false) { return }
+fn draw(d: s.Device, count, first: long) {
+	if count==0||!_ready(d)||!_vertices(d, d.pipelines[d.pipeline-1], 0, false) { return }
 	vk.CmdDraw(s.main_commands(d), count, 1, first, 0)
 }
 
 // `canonical`: the GPU adds the base to each index, which the shader sees, as an indirect draw does.
-fn draw_indexed(d: s.Device, count, first: long, base: int, instances: long, canonical, checked: bool, row: ptr) -> bool {
+fn draw_indexed(d: s.Device, count, first: long, base: int, instances: long, canonical, checked: bool) -> bool {
 	if count==0||instances==0||checked&&!d.healthy||!_ready(d) { return false }
 	let p = d.pipelines[d.pipeline-1]
 	if checked {
-		if !s.has_buffer(d, s.int_at(row, 2))||p.index==0 { return false }
-		let size = d.buffers[s.int_at(row, 2)-1].size
-		let at = s.at(row, 3)
+		if !s.has_buffer(d, d.indices)||p.index==0 { return false }
+		let size = d.buffers[d.indices-1].size
+		let at = d.index_at
 		if at>size||(first+count)*(p.index==2 ? 4 : 2)>size-at { return false }
 	}
-	if !_vertices(d, p, row, canonical ? 0 : base, checked)||!_indices(d, p, row) { return false }
+	if !_vertices(d, p, canonical ? 0 : base, checked)||!_indices(d, p) { return false }
 	vk.CmdDrawIndexed(s.main_commands(d), count, instances, first, canonical ? base : 0, 0)
 	return true
 }
 
-fn _indirect(d: s.Device, commands: int, at, count, stride: long, row: ptr) -> bool {
+fn _indirect(d: s.Device, commands: int, at, count, stride: long) -> bool {
 	if !_ready(d) { return false }
 	let p = d.pipelines[d.pipeline-1]
-	if !_vertices(d, p, row, 0, false)||!_indices(d, p, row) { return false }
+	if !_vertices(d, p, 0, false)||!_indices(d, p) { return false }
 	let buffer = buffers.resolve(d, commands)
 	let most = max(1, vk.get_PhysicalDeviceLimits_maxDrawIndirectCount(d.limits))
 	var first: long = 0
@@ -1033,20 +1034,72 @@ fn _indirect(d: s.Device, commands: int, at, count, stride: long, row: ptr) -> b
 	return true
 }
 
-fn draw_indirect(d: s.Device, commands: int, at, count, stride: long, row: ptr) -> bool {
+fn draw_indirect(d: s.Device, commands: int, at, count, stride: long) -> bool {
 	if !d.multi_draw||count<=0||stride<INDIRECT_BYTES||(stride|at)&3!=0||!s.has_buffer(d, commands) { return false }
 	let b = d.buffers[commands-1]
 	if b.type_!=s.INDIRECT||at<0||at>b.size||(count-1)*stride+INDIRECT_BYTES>b.size-at { return false }
-	return _indirect(d, commands, at, count, stride, row)
+	return _indirect(d, commands, at, count, stride)
 }
 
 // One command that compute has written. Its dispatch has put a barrier behind it.
-fn draw_gpu_indirect(d: s.Device, commands: int, at: long, row: ptr) -> bool {
+fn draw_gpu_indirect(d: s.Device, commands: int, at: long) -> bool {
 	if !s.supports_compute(d)||!d.draw_first_instance||!d.recording||!d.in_pass||d.computing!=0||at&3!=0 { return false }
 	if !s.has_buffer(d, commands) { return false }
 	let b = d.buffers[commands-1]
 	if b.type_!=s.INDIRECT&&b.type_!=s.STORAGE||at<0||at>b.size||INDIRECT_BYTES>b.size-at { return false }
-	return _indirect(d, commands, at, 1, INDIRECT_BYTES, row)
+	return _indirect(d, commands, at, 1, INDIRECT_BYTES)
+}
+
+// ---- lists of what C++ wants to set and draw
+
+// The first value of a command is its kind | x<<32, two more follow. A call from C++ costs about as much as a small operation, so many
+// commands come with one: before any other operation, and when the list is full.
+const PIPELINE = 0 // x: pipeline
+const TEXTURE = 1 // slot, texture
+const UNIFORMS = 2 // slot, data, bytes
+const VERTICES = 3 // buffer, start
+const INDICES = 4
+const DRAW = 5 // count, first
+const DRAW_INDEXED = 6 // count, first | instances<<32, base vertex
+const DRAW_CANONICAL = 7
+const VIEWPORT = 8 // 0, x | y<<32, w | h<<32
+const SCISSOR = 9
+const UPDATE = 10 // buffer, where, bytes | writes joined to it<<20 | start<<32
+
+fn _low(v: long) -> int { return int(v<<32>>32) }
+
+fn _high(v: long) -> int { return int(v>>32) }
+
+fn play(d: s.Device, list: ptr, count: int) {
+	for i in 0..count {
+		let head = s.at(list, 3*i)
+		let x = _high(head)
+		let a = s.at(list, 3*i+1)
+		let b = s.at(list, 3*i+2)
+		match int(head&15) {
+			PIPELINE => set_pipeline(d, x)
+			TEXTURE => set_texture(d, x, int(a))
+			UNIFORMS => set_uniforms(d, x, vk.ptr_at(list, 3*i+1), b)
+			VERTICES => _use_vertices(d, x, a)
+			INDICES => _use_indices(d, x, a)
+			DRAW => draw(d, head>>32&0xFFFFFFFF, a)
+			DRAW_INDEXED => draw_indexed(d, head>>32&0xFFFFFFFF, a&0xFFFFFFFF, int(b), a>>32&0xFFFFFFFF, false, false)
+			DRAW_CANONICAL => draw_indexed(d, head>>32&0xFFFFFFFF, a&0xFFFFFFFF, int(b), a>>32&0xFFFFFFFF, true, false)
+			VIEWPORT => viewport(d, _low(a), _high(a), _low(b), _high(b))
+			SCISSOR => scissor(d, _low(a), _high(a), _low(b), _high(b))
+			_ => buffers.update_joined(d, x, vk.ptr_at(list, 3*i+1), b&0xFFFFF, b>>32, b>>20&0xFFF)
+		}
+	}
+}
+
+fn _use_vertices(d: s.Device, id: int, at: long) {
+	d.vertices = id
+	d.vertex_at = at
+}
+
+fn _use_indices(d: s.Device, id: int, at: long) {
+	d.indices = id
+	d.index_at = at
 }
 
 // ---- a copy of colours; `from` 0: the screen so far

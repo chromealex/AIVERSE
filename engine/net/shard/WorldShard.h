@@ -10,6 +10,7 @@
 //
 // A game gives WorldShardRules: its components, where an entity is, and one step. The step writes only entities of this
 // server and reads others through `seen`, the state at the start of the tick.
+// Owners of regions, what is near a point and the packets are Fledge: engine/fledge/world_regions.fdg.
 // GPU-TWIN: exempt — message exchange, durable records and ownership bookkeeping; the step belongs to the game.
 #pragma once
 #include "engine/core/Archive.h"
@@ -17,6 +18,7 @@
 #include "engine/core/Fixed.h"
 #include "engine/mechanics/world/RegionEntityLedger.h"
 #include "engine/net/shard/ShardJournal.h"
+#include <array>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -24,7 +26,6 @@
 #include <memory>
 #include <optional>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 namespace nemi::net::shard {
@@ -118,7 +119,10 @@ private:
     const World* seen_ = nullptr;
     std::map<EntityId, Entity>* owned_ = nullptr;
     const std::vector<Neighbour>* list_ = nullptr;
-    const std::unordered_map<uint64_t, std::vector<uint32_t>>* grid_ = nullptr;
+    std::vector<Vec3> places_;                    // of list_, with the squares they stand in (world_regions.fdg)
+    std::vector<std::array<int32_t, 3>> squares_;
+    std::vector<int32_t> next_;
+    mutable std::vector<int32_t> found_;
     Real halo_{};
     std::vector<Effect> effects_;
     std::map<EntityId, uint32_t> emitted_, born_;
@@ -197,7 +201,6 @@ private:
     void fail(std::string why);
     EntityState capture(EntityId id, Entity e, bool visibleOnly) const;
     Entity install(World& to, const EntityState& s, bool visibleOnly) const;
-    Cell cellAt(Vec3 p) const;
     void compose();
     bool step();
     void accept(uint16_t from, uint64_t tick, std::string bytes);

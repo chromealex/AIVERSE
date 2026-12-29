@@ -800,6 +800,19 @@ fn _corners(flat: [f64]) -> [space.Vec] {
 	redact.cover(rgba, width, height, rects)
 }
 
+// For Json.cpp, see game_data.fdg.
+@export(nemi_fdg_data_most_rows) fn data_most_rows(size: int) -> int {
+	return game_data.most_rows(size)
+}
+
+@export(nemi_fdg_data_scan) fn data_scan(text: [u8], rows: [game_data.TextSpot], plain: [u8]) -> str {
+	return game_data.scan(text, rows, plain)
+}
+
+@export(nemi_fdg_data_dump) fn data_dump(rows: [game_data.ShortRow], texts: [u8], step: int, to: [u8]) -> int {
+	return game_data.dump(rows, texts, step, to)
+}
+
 // The files that `text`, the file `path`, asks for. `first` is the file that everything starts with; without a path the
 // answer is that one.
 @export(nemi_fdg_data_wanted) fn data_wanted(path, text, first: str) -> [str] {

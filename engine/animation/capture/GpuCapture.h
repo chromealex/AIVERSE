@@ -23,10 +23,10 @@
 // solve on the CPU (gpuPackRig, gpuPackFingerRig).
 // Large clips are dispatched in chunks of at most kMaxGpuQueryEntries threads (`first`).
 #pragma once
-#include "FingerSolver.h"
-#include "FootContacts.h"
-#include "FaceCapture.h"
-#include "Lifting.h"
+#include "engine/animation/capture/FingerSolver.h"
+#include "engine/animation/capture/FootContacts.h"
+#include "engine/animation/capture/FaceCapture.h"
+#include "engine/animation/capture/Lifting.h"
 #include "engine/compute/shaders/generated/motion_capture.h"
 #include "engine/spatial/GpuComputeKernel.h"
 #include <array>
@@ -95,8 +95,8 @@ inline GpuCaptureRig gpuPackRig(const RigBinding& b) {
         const float3 p = n >= 0 ? solve_detail::positionOf(b.bindWorld[size_t(n)]) : float3{};
         g.rig[r] = {p.x, p.y, p.z, float(n)};
     }
-    g.rig[22] = {b.pelvisFrame.x, b.pelvisFrame.y, b.pelvisFrame.z, b.pelvisFrame.w};
-    g.rig[23] = {b.chestFrame.x, b.chestFrame.y, b.chestFrame.z, b.chestFrame.w};
+    g.rig[22] = {b.body[0].x, b.body[0].y, b.body[0].z, b.body[0].w};
+    g.rig[23] = {b.body[1].x, b.body[1].y, b.body[1].z, b.body[1].w};
     const int hips = b.at(R::Hips);
     const int hp = m.nodes[size_t(hips)].parent;
     if (hp >= 0) {
@@ -136,55 +136,18 @@ inline GpuCaptureRig gpuPackRig(const RigBinding& b) {
 
 // poseSolve output: per frame nodeCount local rotations and one hips translation (w = 1 when set).
 inline std::vector<render::Pose> gpuUnpackPoses(const RigBinding& b, const std::vector<GpuVec4>& out, size_t frames) {
-    const size_t n = b.model->nodes.size(), stride = n + 1;
-    const int hips = b.at(SolveRole::Hips);
-    std::vector<render::Pose> poses(frames, b.bind);
-    for (size_t f = 0; f < frames; ++f) {
-        for (size_t k = 0; k < n; ++k) {
-            const auto& q = out[f * stride + k];
-            poses[f][k].r = {q[0], q[1], q[2], q[3]};
-        }
-        const auto& t = out[f * stride + n];
-        if (t[3] > 0.5f) poses[f][size_t(hips)].t = {t[0], t[1], t[2]};
-    }
-    return poses;
+    static_assert(sizeof(GpuVec4) == sizeof(quat));
+    return posesOf(b, reinterpret_cast<const quat*>(out.data()), frames);
 }
 
 // Finger bind data, 64 entries per hand (layout in motion_capture.fdg, fingers).
 inline std::vector<GpuVec4> gpuPackFingerRig(const render::Model& m, const FingerChains& chains, int leftHand, int rightHand) {
-    using namespace solve_detail;
     std::vector<GpuVec4> v(128, GpuVec4{});
     render::Pose bind; render::bindPose(m, bind);
     std::vector<render::mat4> bindWorld; render::worldMatrices(m, bind, bindWorld);
-    auto P0 = [&](int n) { return positionOf(bindWorld[size_t(n)]); };
-    auto q4 = [](quat q) { return GpuVec4{q.x, q.y, q.z, q.w}; };
-    for (int s = 0; s < 2; ++s) {
-        const int hand = s ? rightHand : leftHand;
-        const size_t rb = size_t(s) * 64;
-        if (hand < 0 || size_t(hand) >= m.nodes.size() || !chains.any(s)) continue;
-        const auto& F = chains.node[size_t(s)];
-        if (F[1][0] < 0 || F[2][0] < 0 || F[4][0] < 0) continue;
-        auto bindFrame = frameOf(P0(F[2][0]) - P0(hand), P0(F[1][0]) - P0(F[4][0]));
-        if (!bindFrame) continue;
-        v[rb] = q4(*bindFrame);
-        v[rb + 1] = q4(render::rotationOf(bindWorld[size_t(hand)]));
-        v[rb + 2] = {float(hand), 1.f, 0.f, 0.f};
-        for (int f = 0; f < 5; ++f) {
-            const auto& chain = F[size_t(f)];
-            for (int k = 0; k < 3; ++k) {
-                const int node = chain[size_t(k)];
-                if (node < 0) break;
-                const int parent = m.nodes[size_t(node)].parent;
-                const int next = k < 2 ? chain[size_t(k + 1)] : -1;
-                const float3 bindDir = next >= 0 ? P0(next) - P0(node) : (k > 0 ? P0(node) - P0(chain[size_t(k - 1)]) : P0(node) - P0(hand));
-                const size_t e = rb + 3 + size_t(f * 3 + k) * 4;
-                v[e] = {float(node), float(parent), 1.f, 0.f};
-                v[e + 1] = {bindDir.x, bindDir.y, bindDir.z, 0.f};
-                v[e + 2] = q4(render::rotationOf(bindWorld[size_t(node)]));
-                v[e + 3] = parent >= 0 ? q4(render::rotationOf(bindWorld[size_t(parent)])) : GpuVec4{0, 0, 0, 1};
-            }
-        }
-    }
+    std::vector<int> parents;
+    for (const auto& n : m.nodes) parents.push_back(n.parent);
+    fledge::captureFingerRows(parents, bindWorld, std::array{leftHand, rightHand}, std::span<const int, 30>(&chains.node[0][0][0], 30), std::span<GpuVec4, 128>(v));
     return v;
 }
 
@@ -228,12 +191,7 @@ inline void gpuUnpackFaceTrack(FaceTrack& t, const std::vector<GpuVec4>& v) {
 // Foot lock targets: per frame two (x, y, z, weight), from footLockTargets.
 inline std::vector<GpuVec4> gpuPackFootTargets(const CaptureTrack& t, const FootContacts& c, const ContactSettings& cs) {
     std::vector<GpuVec4> v(std::max<size_t>(1, t.frames.size() * 2), GpuVec4{});
-    std::vector<float3> target;
-    std::vector<float> w;
-    for (int s = 0; s < 2; ++s) {
-        footLockTargets(t, c, s, cs, target, w);
-        for (size_t k = 0; k < t.frames.size(); ++k) v[k * 2 + size_t(s)] = {target[k].x, target[k].y, target[k].z, w[k]};
-    }
+    if (!t.frames.empty()) fledge::captureHolds(framesOf(t), c.left, c.right, cs.blendSeconds, {v[0].data(), v.size() * 4});
     return v;
 }
 

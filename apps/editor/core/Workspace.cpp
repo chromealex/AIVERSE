@@ -1,8 +1,8 @@
-#include "TimeSeriesPreview.h"
 #include "ModelingOps.h"
 #include "ModelingImageOps.h"
 #include "ShellCommand.h"
 #include "Workspace.h"
+#include "apps/editor/fledge/TimeSeries.h"
 #include "PhysisNatureCommandSchema.h"
 #include "StudioPlayTools.h"
 #include <nemilib/runtime/WorkBudget.h>
@@ -105,7 +105,7 @@ namespace nemi::editor { void registerPhysisOps(Workspace&); }
 #include "engine/sim/Simulation.h"
 #include "engine/game/ComputerPlayer.h"
 #include "engine/game/GameCore.h"
-#include "tools/nemibuild/WebGraphics.h"
+#include "apps/editor/fledge/BuildSettings.h"
 #include "engine/platform/GpuSettings.h"
 
 namespace fs = std::filesystem;
@@ -917,7 +917,10 @@ void Workspace::registerCoreOps() {
     };
     add("time_series_preview", "Validate AITS1 text and replay synchronized physical channels without modifying the project.",
         R"({"type":"object","properties":{"recording":{"type":"string","maxLength":65536}},"required":["recording"],"additionalProperties":false})",
-        timeSeriesPreview);
+        [](const Json& params) {
+            if (params.members().size() != 1 || !params["recording"].isString()) throw std::runtime_error("Expected one AITS1 recording");
+            return Json::parse(fledge::timeSeriesPreview(params.getStr("recording")));
+        });
     // MCP registry introspection: agents can distinguish registered operations from live/GUI-only support.
     // This is a source-of-truth snapshot of the Workspace, NOT proof that GPU features are operational.
     add("mcp_registry", "Inspect registered MCP operations and GUI-only restrictions; filter by prefix. Registration does not prove runtime support.",
@@ -1179,20 +1182,20 @@ void Workspace::registerCoreOps() {
                 if (mode != "auto" && mode != "webgpu" && mode != "webgl2") throw std::runtime_error("mode must be auto, webgpu or webgl2");
                 if (p.has("expectedManifest") && (!p["expectedManifest"].isString() || p.getStr("expectedManifest") != project.manifest.dump()))
                     throw std::runtime_error("Project settings changed; reload before saving");
-                if (nemi::build::webGraphicsMode(project.manifest) != mode) {
+                if (nemi::fledge::webGraphicsMode(project.manifest.dump(-1)) != mode) {
                     Json backup = project.manifest;
-                    const Json g = nemi::build::withWebGraphicsMode(project.manifest, mode);
+                    const Json g = Json::parse(nemi::fledge::withWebGraphicsMode(project.manifest.dump(-1), mode));
                     if (g.size()) project.manifest.set("graphics", g); else project.manifest.erase("graphics");
                     std::string err;
                     if (!project.saveManifest(&err, "Manifest: graphics.web")) { project.manifest = std::move(backup); throw std::runtime_error(err); }
                 }
             }
-            const auto plan = nemi::build::webGraphicsPlan(project.manifest, project.dir);
+            const auto plan = nemi::fledge::webGraphicsPlan(project.manifest.dump(-1), project.dir);
             Json r = ok();
             r.set("mode", str(plan.mode));
             r.set("webgpu", Json::fromBool(plan.webgpu));
             r.set("pack", Json::fromBool(plan.packBytes > 0));   // present in the project (shipped unless webgl2)
-            r.set("packPath", str(nemi::build::kWebGpuPackPath));
+            r.set("packPath", str(nemi::fledge::kWebGpuPackPath));
             r.set("packBytes", Json::number(int64_t(plan.packBytes)));
             r.set("summary", str(plan.note));
             r.set("originalManifest", str(project.manifest.dump()));

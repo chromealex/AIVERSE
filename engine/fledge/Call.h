@@ -20,20 +20,46 @@ namespace nemi::fledge::detail {
 inline constexpr size_t kMost = size_t(std::numeric_limits<int32_t>::max());
 
 // Frees what the calls of this thread gave, however the scope is left. Every call needs one: a thread_local that frees at
-// the end of the thread would run after nemi_fdg.dll has given up its memory for the thread.
+// the end of the thread would run after nemi_fdg.dll has given up its memory for the thread. Inside of another
+// one (documents of Json, functions that Fledge calls) it keeps what the outer one got and leaves the memory to it.
 struct ThreadMemory {
-    ~ThreadMemory() { nemi_fdg_thread_end(); }
+    ThreadMemory() {
+        if (open++ > 0) nemi_fdg_keep();
+    }
+    ~ThreadMemory() {
+        if (--open == 0) nemi_fdg_thread_end();
+    }
+    ThreadMemory(const ThreadMemory&) = delete;
+    ThreadMemory& operator=(const ThreadMemory&) = delete;
+
+private:
+    friend struct SmallMemory;
+    static inline thread_local int open = 0;
 };
 
-// The same for small calls that come many times in a frame: what they gave stays until the next call of the thread, and all of it
-// goes when the thread ends. That costs nothing for each call, ThreadMemory about 50 ns. Windows has no safe moment for it.
-#ifdef _WIN32
+// The same for calls that are made very often and leave next to nothing: that stays until the next call or the end of the thread,
+// because giving it back would take longer than the call (about 50 ns). It counts as open while it is there, so that functions which such
+// a call calls back leave its memory alone, and not a moment longer: else no ThreadMemory after it would ever give anything back.
+#ifdef _WIN32 // see ThreadMemory: the end of a thread is too late there
 using SmallMemory = ThreadMemory;
 #else
 struct SmallMemory {
-    SmallMemory() { static thread_local ThreadMemory end; static_cast<void>(end); }
+    SmallMemory() {
+        if (ThreadMemory::open++ > 0) nemi_fdg_keep();
+        else {
+            struct End {
+                ~End() { nemi_fdg_thread_end(); }
+            };
+            static thread_local const End end;
+            (void)&end;
+        }
+    }
+    ~SmallMemory() { --ThreadMemory::open; }
+    SmallMemory(const SmallMemory&) = delete;
+    SmallMemory& operator=(const SmallMemory&) = delete;
 };
 #endif
+using BriefMemory = SmallMemory;
 
 // Fledge reads this memory in place; const goes only for functions that do not write to it.
 inline fl_arr_int view(std::span<const uint32_t> list) {
@@ -51,9 +77,9 @@ inline std::vector<uint32_t> copied(const fl_arr_int& list) {
 }
 
 template<class Out, class List> std::vector<Out> copiedAs(const List& list) {
-    std::vector<Out> out(static_cast<size_t>(list.len));
-    if (!out.empty()) std::memcpy(static_cast<void*>(out.data()), list.ptr, out.size() * sizeof(Out));
-    return out;
+    static_assert(std::is_trivially_copyable_v<Out> && sizeof(Out) == sizeof(*list.ptr));
+    const auto* first = reinterpret_cast<const Out*>(list.ptr);
+    return std::vector<Out>(first, first + list.len); // without filling the memory with zeros before
 }
 
 // Text for a call. A view without memory is the empty text, and what Fledge cannot take (2 GB) too.

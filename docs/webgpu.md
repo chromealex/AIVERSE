@@ -391,7 +391,7 @@ GPU fences). Roadmap item `webgpu-render-tier`, target 4.2.0.
   2DArray views on D2Array bindings), `drawIndexedChecked` (WebGPU's base vertex is the canonical ABI),
   `supportsPersistentDepthAtlas`. Without `drawIndexedChecked` the receiver-feedback pass and the caster pages
   silently refused every draw.
-- **Shaders.** Web builds carry no MSL; the VSM source injectors (`SunShadowSamplingShaders.h`) now skip their
+- **Shaders.** Web builds carry no MSL; the injectors of page shadows (since replaced by `sun_pages.fdg`) now skip their
   Metal edits on an empty MSL source instead of refusing the variant (`onceMsl`). Native builds are unchanged.
   Pack: 30 graphics programs (+5: receiver feedback, page clear, caster depth, VSM model receiver).
 - **Checked** (headless Chromium, SwiftShader, `webgpu-gi.html?gi=off&prisma=1&vsm=1&webgpuslots=32`, play mode):
@@ -443,7 +443,7 @@ GPU fences). Roadmap item `webgpu-render-tier`, target 4.2.0.
 ## W7 result (2026-12-13): Studio, MCP, skill, devlog
 
 - **Project setting.** game.json `"graphics": {"web": "webgpu" | "webgl2"}` (no web key = auto) and the pack at
-  `<project>/webgpu/shaders.wgslpack`. `tools/nemibuild/WebGraphics.h` turns both into the web build's CMake
+  `<project>/webgpu/shaders.wgslpack`. `apps/editor/fledge/BuildSettings.h` turns both into the web build's CMake
   variables: auto + pack -> `NEMI_WEBGPU=ON` + `NEMI_WEBGPU_PACK` (WebGPU by default), no pack -> WebGL2
   only, webgl2 -> no WebGPU code. nemibuild prints the choice ("Web graphics: ..."). The pack is not game
   content: nemibuild leaves the root `webgpu/shaders.wgslpack` out of content.rpak and out of the loose

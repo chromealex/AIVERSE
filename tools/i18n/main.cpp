@@ -23,8 +23,8 @@
 #include "engine/i18n/ProjectLocalization.h"
 #include "engine/i18n/TextDirection.h"
 #include "engine/i18n/SourceStrings.h"
+#include "apps/editor/fledge/FileTypes.h"
 
-#include <cctype>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -123,38 +123,9 @@ int checkMarkup(const fs::path& dir, const i18n::Catalog& table, const std::stri
         readFile(f, text);
         for (auto& k : i18n::markupKeys(text))
             if (!table.find(k)) { std::printf("%s: error: key '%s' is not in %s\n", f.string().c_str(), k.c_str(), tableName.c_str()); ++errors; }
-        // text nodes: between '>' and '<', minus {{ }} expressions and comments
-        // (<title> is the document's internal name, not shown)
-        std::string plain;
-        bool inTag = false, inComment = false, inTitle = false;
-        char quote = 0;
-        for (size_t i = 0; i < text.size(); ++i) {
-            if (inComment) { if (text.compare(i, 3, "-->") == 0) { inComment = false; i += 2; } continue; }
-            if (inTag) {   // attribute values may contain '>' (data-if="a >= 0")
-                if (quote) { if (text[i] == quote) quote = 0; }
-                else if (text[i] == '"' || text[i] == '\'') quote = text[i];
-                else if (text[i] == '>') inTag = false;
-                continue;
-            }
-            if (text.compare(i, 4, "<!--") == 0) { inComment = true; continue; }
-            if (text.compare(i, 7, "<title>") == 0) inTitle = true;
-            if (text.compare(i, 8, "</title>") == 0) inTitle = false;
-            if (text[i] == '<') { inTag = true; plain += ' '; continue; }
-            if (inTitle) continue;
-            if (text.compare(i, 2, "{{") == 0) { size_t e = text.find("}}", i); i = e == std::string::npos ? text.size() : e + 1; continue; }
-            plain += text[i];
-        }
-        std::istringstream words(plain);
-        for (std::string w; words >> w;) {
-            bool letters = false;
-            // UTF-8 lead bytes of alphabets (Latin-1/Ext, Greek, Cyrillic, ..., CJK), not of symbols
-            // such as ✓ or arrows (E2 xx xx), which need no translation
-            for (unsigned char c : w)
-                if (std::isalpha(c) || (c >= 0xC3 && c <= 0xD5) || (c >= 0xE3 && c <= 0xED)) letters = true;
-            if (letters && w.find("&amp;") == std::string::npos) {
-                std::printf("%s: warning: hard-coded text '%s' (use {{ 'key' | tr(lang) }})\n", f.string().c_str(), w.c_str());
-                ++warnings;
-            }
+        for (const std::string& w : fledge::fixedWords(text)) {
+            std::printf("%s: warning: hard-coded text '%s' (use {{ 'key' | tr(lang) }})\n", f.string().c_str(), w.c_str());
+            ++warnings;
         }
     }
     return errors;

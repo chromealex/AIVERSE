@@ -1,6 +1,6 @@
+// Calls engine/fledge/strata_tree.fdg.
 #include "StrataView.h"
-#include "Geometry.h"
-#include "engine/spatial/HomogeneousClip.h"
+#include "engine/fledge/Call.h"
 
 #include <cmath>
 #include <limits>
@@ -8,6 +8,7 @@
 #include <vector>
 
 namespace nemi::render::strata {
+using namespace fledge::detail;
 namespace {
 bool fail(std::string* error, const char* reason) {
     if (error) *error = reason;
@@ -19,19 +20,6 @@ bool validBounds(const ClusterBounds& b) {
             b.min[axis] > b.max[axis])
             return false;
     return true;
-}
-float3 low(const ClusterBounds& b) {
-    return {b.min[0], b.min[1], b.min[2]};
-}
-float3 high(const ClusterBounds& b) {
-    return {b.max[0], b.max[1], b.max[2]};
-}
-
-// True when all 8 corners lie outside the same clip plane.
-bool outsideFrustum(const mat4& clip, float3 mn, float3 mx, bool zeroToOne) {
-    return spatial::homogeneousBoxOutside([&](unsigned c){
-        return clip*float4{c&1?mx.x:mn.x,c&2?mx.y:mn.y,c&4?mx.z:mn.z,1};
-    },zeroToOne?spatial::ClipDepth::ZeroToOne:spatial::ClipDepth::MinusOneToOne);
 }
 } // namespace
 
@@ -75,83 +63,46 @@ bool planView(const Asset& source, const ViewConfig& config,
         }
     }
 
-    // Projected error only for the nodes the selection can actually reach:
-    // walk down from the roots and descend into a node's children only when
-    // that node may be refined (its error exceeds the lowest threshold the
-    // selection can use, i.e. with hysteresis). Unreached nodes keep error 0
-    // and are never visited by select(), because their parent is not
-    // refined. A far object touches a handful of nodes instead of all of
-    // them (a 1M-triangle source has ~17k), which was the CPU cost per frame.
-    std::vector<float> errors(source.nodes.size(), 0.f);
-    {
-        const float lowest = config.errorThresholdPixels * (1.f - config.hysteresisFraction);
-        std::vector<uint32_t> walk(source.roots.begin(), source.roots.end());
-        while (!walk.empty()) {
-            const uint32_t i = walk.back();
-            walk.pop_back();
-            const auto& node = source.nodes[i];
-            const auto& b = source.bounds[i];
-            if (config.coarsenOutsideFrustum && outsideFrustum(config.objectToClip, low(b), high(b), config.clipDepthZeroToOne)) {
-                errors[i] = 0.f;
-                continue;
-            }
-            errors[i] = geometryErrorPixels(config.objectToClip,
-                low(b), high(b), node.geometricError, config.width, config.height,
-                config.clipDepthZeroToOne);
-            if (!std::isfinite(errors[i]) || errors[i] < 0)
-                return fail(error, "nonfinite projected Strata error");
-            if (node.childCount && errors[i] > lowest)
-                for (uint32_t k = 0; k < node.childCount; ++k)
-                    walk.push_back(node.firstChild + k);
-        }
-    }
-
-    // Physical residency does not modify source/import assets. This keeps
-    // the immutable CPU hierarchy available for future streaming requests.
-    std::vector<ClusterNode> maskedNodes;
-    if (residentMask) {
-        if (residentMask->size() != source.nodes.size())
-            return fail(error, "incorrect Strata physical residency mask size");
-        maskedNodes = source.nodes;
-        for (size_t i = 0; i < maskedNodes.size(); ++i)
-            maskedNodes[i].resident =
-                maskedNodes[i].resident && (*residentMask)[i] != 0;
-    }
-    const auto& selectionNodes = residentMask ? maskedNodes : source.nodes;
-    SelectionInput input;
-    input.errorPixels = errors.data();
-    input.errorCount = uint32_t(errors.size());
-    input.thresholdPixels = config.errorThresholdPixels;
-    input.topologyValidated = true; // validated above, or by staging (trustedSource)
-    input.maxVisibleNodes = config.maxSelectedNodes;
-    input.hysteresisFraction=config.hysteresisFraction;
-    if(config.previousRefined){
-        input.previousRefined=config.previousRefined->data();
-        input.previousRefinedCount=uint32_t(config.previousRefined->size());
-    }
-    SelectionOutput selection;
-    if (!select(selectionNodes, source.roots, input, selection))
-        return fail(error, "Strata nodes not resident or selection budget exhausted");
-
+    const size_t count = source.nodes.size();
+    if (residentMask && residentMask->size() != count) return fail(error, "incorrect Strata physical residency mask size");
+    if (count > kMost / 7) return fail(error, "too many Strata clusters");
+    StrataSight sight{};
+    std::memcpy(&sight.clip, config.objectToClip.m, sizeof sight.clip);
+    sight.width = float(config.width);
+    sight.height = float(config.height);
+    sight.zero = config.clipDepthZeroToOne;
+    sight.cull = config.frustumCull;
+    sight.calm = config.coarsenOutsideFrustum;
+    StrataAsk ask{};
+    ask.pixels = config.errorThresholdPixels;
+    ask.calm = config.hysteresisFraction;
+    ask.most = config.maxSelectedNodes;
+    ask.known = true; // checked above, or when it was staged
     ViewPlan planned;
-    planned.testedNodes = uint32_t(selection.nodes.size());
-    planned.missingRefinements = selection.missingRefinements;
-    planned.budgetExceeded = selection.budgetExceeded;
-    planned.refinedNodes=std::move(selection.refinedNodes);
-    planned.ranges.reserve(selection.nodes.size());
-
-    for (uint32_t index : selection.nodes) {
+    if (config.hysteresisFraction > 0.f) planned.refinedNodes.resize(count);
+    static thread_local std::vector<uint32_t> shown; // as long as the largest model
+    if (shown.size() < count) shown.resize(count);
+    static_assert(sizeof(ClusterNode) == 28 && sizeof(ClusterBounds) == 24);
+    void* nodes = const_cast<ClusterNode*>(source.nodes.data());
+    const auto words = int64_t(count * 7);
+    const auto bytes = [](const std::vector<uint8_t>* list) {
+        return list ? fl_arr_u8{const_cast<uint8_t*>(list->data()), int64_t(list->size())} : fl_arr_u8{};
+    };
+    const SmallMemory memory;
+    const StrataPlan plan = nemi_fdg_strata_plan({static_cast<int32_t*>(nodes), words}, {static_cast<float*>(nodes), words}, view(source.roots),
+                                                 {reinterpret_cast<float*>(const_cast<ClusterBounds*>(source.bounds.data())), int64_t(source.bounds.size() * 6)}, sight,
+                                                 bytes(residentMask), ask, bytes(config.previousRefined), view(shown), {planned.refinedNodes.data(), int64_t(planned.refinedNodes.size())});
+    if (!plan.cut.good) return fail(error, "Strata nodes not resident or selection budget exhausted");
+    planned.testedNodes = uint32_t(plan.cut.count + plan.culled);
+    planned.culledNodes = uint32_t(plan.culled);
+    planned.missingRefinements = uint32_t(plan.cut.missing);
+    planned.budgetExceeded = plan.cut.past;
+    planned.triangles = uint64_t(plan.triangles);
+    planned.ranges.reserve(size_t(plan.cut.count));
+    for (int32_t i = 0; i < plan.cut.count; ++i) {
+        const uint32_t index = shown[size_t(i)];
         const auto& node = source.nodes[index];
-        const auto& b = source.bounds[index];
-        if (config.frustumCull &&
-            !geometryBoxVisible(config.objectToClip, low(b), high(b))) {
-            ++planned.culledNodes;
-            continue;
-        }
-        planned.ranges.push_back({
-            index, node.firstIndex, node.indexCount, node.materialGroup
-        });
-        planned.triangles += node.indexCount / 3;
+        planned.ranges.push_back({index, node.firstIndex, node.indexCount, node.materialGroup});
     }
     out = std::move(planned);
     return true;

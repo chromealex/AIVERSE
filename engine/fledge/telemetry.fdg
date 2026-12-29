@@ -1,0 +1,352 @@
+// Reports about the devices of players (docs/device-telemetry.md): frame times, memory, heat, crashes as JSON of schema 1, and
+// the rule that no path of a device leaves it. engine/services/Telemetry.h says when a report is made and sent.
+
+use amounts
+use game_data
+
+// Frame times are counted in steps of 0.25 ms up to 50 ms, of 2 ms up to 250 ms, and in one last step for longer ones.
+const FINE = 200
+const COARSE = 100
+const STEPS = 301
+const SCHEMA = 1
+const MOST_FRAMES = 64 // of the stack of a crash
+
+// The places of the numbers of an interval in the row that `interval` takes.
+const LASTED = 0
+const COUNT = 1
+const SUM = 2
+const LONGEST = 3
+const OVER_33 = 4 // frames longer than 1/30 s
+const OVER_50 = 5
+const MEMORY_KNOWN = 6
+const MEMORY = 7
+const PEAK = 8
+const LEFT = 9 // below zero: unknown
+const HEAT_KNOWN = 10
+const HEAT = 11 // seconds in each of the states of `heat_names`
+const THROTTLED = 16
+
+fn heat_names() -> [str] = ["unknown", "nominal", "fair", "serious", "critical"]
+
+fn step_of(ms: f64) -> int {
+	if !(ms>0.0) { return 0 }
+	if ms<50.0 { return int(ms*4.0) }
+	return ms<250.0 ? FINE+(int((ms-50.0)*0.5)&127) : STEPS-1
+}
+
+fn _step_end(i: int) -> f64 = i<FINE ? 0.25*f64(i+1) : 50.0+2.0*f64(i-FINE+1)
+
+// The time that the share q of the frames did not exceed: the end of its step, so up to one step too long.
+fn percentile(steps: [int], count, longest, q: f64) -> f64 {
+	if count<=0.0 { return 0.0 }
+	var left = max(1.0, -floor(-(q*count)))
+	var i = 0
+	while i+4<STEPS { // four at a time, up to those with the frame
+		let four = f64(steps[i])+f64(steps[i+1])+f64(steps[i+2])+f64(steps[i+3])
+		if left<=four { break }
+		left -= four
+		i += 4
+	}
+	while i<STEPS-1 {
+		left -= f64(steps[i])
+		if left<=0.0 { return min(_step_end(i), longest) }
+		i++
+	}
+	return longest
+}
+
+// Tab, line feed, carriage return and " ' ( ) , ; < > as bits, then [ ] { }: what ends a path. A space does too.
+const ENDS = 0x5800138500002600
+
+fn _in_path(c: int) -> bool {
+	if c<64 { return ((ENDS>>c)&1)==0 }
+	return c!='['&&c!=']'&&c!='{'&&c!='}'
+}
+
+fn _letter(c: int) -> bool = c>='a'&&c<='z'||c>='A'&&c<='Z'
+
+// Is s[from..to] this word?
+fn _is(s: [u8], from, to: int, word: str) -> bool {
+	if to-from!=len(word) { return false }
+	for i in 0..len(word) { if s[from+i]!=word[i] { return false } }
+	return true
+}
+
+// How many bytes the start of a path takes at i: /x, ~/, \\, C:\, file://. 0: no path starts here.
+fn _path_start(s: [u8], i, to: int) -> int {
+	if i+1>=to { return 0 }
+	let c = int(s[i])
+	let next = int(s[i+1])
+	if c=='/' { return next!='/'&&_in_path(next) ? 1 : 0 }
+	if c=='~' { return next=='/'||next=='\\' ? 2 : 0 }
+	if c=='\\' { return next=='\\' ? 2 : 0 }
+	if c=='f'&&next=='i'&&_is(s, i, min(i+7, to), "file://") { return 7 }
+	return next==':'&&_letter(c)&&i+2<to&&(s[i+2]=='\\'||s[i+2]=='/') ? 3 : 0
+}
+
+// Writes s[from..to] with only the last name of every path to `out`, from `at` on, and gives where it ends: "open /data/user/0/save.bin"
+// gives "open save.bin". It can take up to three times as much.
+fn clean(s: [u8], from, to: int, out: [u8], at: int) -> int {
+	var marks = 0
+	for i in from..to { marks |= int(s[i]=='/')|int(s[i]=='\\') }
+	if marks==0 {
+		for i in 0..to-from { out[at+i] = s[from+i] }
+		return at+to-from
+	}
+	var n = at
+	var i = from
+	var fresh = true // a path may start here
+	while i<to {
+		let c = int(s[i])
+		let start = fresh&&(c=='/'||c=='~'||c=='\\'||_letter(c)) ? _path_start(s, i, to) : 0
+		if start==0 {
+			fresh = c=='='||c==':'||!_in_path(c)
+			out[n] = c
+			n++
+			i++
+			continue
+		}
+		var end = i+start
+		var name = end
+		while end<to&&_in_path(int(s[end])) {
+			if s[end]=='/'||s[end]=='\\' { name = end+1 }
+			end++
+		}
+		for k in name..end {
+			out[n] = s[k]
+			n++
+		}
+		if name==end {
+			for k in 0..6 { out[n+k] = "<path>"[k] }
+			n += 6
+		}
+		fresh = s[end-1]=='='||s[end-1]==':'
+		i = end
+	}
+	return n
+}
+
+// Where a text of at most `most` bytes ends in s[..end], with no character cut in two.
+fn _cut(s: [u8], end, most: int) -> int {
+	if end<=most { return end }
+	var n = most
+	while n>0&&(int(s[n])&0xC0)==0x80 { n-- }
+	return n
+}
+
+// A text of a report: without paths, at most `most` bytes, in quotes.
+fn _said(s: str, most: int) -> str {
+	let room: [u8] = array(3*len(s)+1, 0)
+	let end = _cut(room, clean(game_data.bytes_of(s), 0, len(s), room, 0), most)
+	return game_data.quoted(str(room[..end]))
+}
+
+fn _yes(v: f64) -> str = v>0.0 ? "true" : "false"
+
+// What every report starts with. about: the game, its version, the engine, the build, then of the device the platform, the
+// system, the model, the graphics and what draws; size: its cores and memory in MiB.
+fn _head(kind, session: str, about: [str], size: [long]) -> str {
+	let game = $"\"game\":{_said(about[0], 128)},\"version\":{_said(about[1], 32)},\"engine\":{_said(about[2], 32)}"
+	let device = $"\"platform\":{_said(about[4], 16)},\"os\":{_said(about[5], 32)},\"model\":{_said(about[6], 64)}"
+	let drawn = $"\"gpu\":{_said(about[7], 96)},\"backend\":{_said(about[8], 16)},\"cores\":{size[0]},\"ramMiB\":{size[1]}"
+	let start = $"\"schema\":{SCHEMA},\"kind\":\"{kind}\",\"session\":{_said(session, 32)}"
+	return $"{start},{game},\"build\":{_said(about[3], 64)},\"device\":{{{device},{drawn}}}"
+}
+
+fn _worst(row: [f64]) -> str {
+	let names = heat_names()
+	var i = len(names)-1
+	while i>0&&!(row[HEAT+i]>0.0) { i-- }
+	return names[i]
+}
+
+// The report of one interval of a session. steps: how many frames each step has; row: the numbers named above.
+fn interval(session: str, number: long, about: [str], size: [long], steps: [int], row: [f64]) -> str {
+	let count = row[COUNT]
+	let at: fn(f64) -> str = q => amounts.decimal(percentile(steps, count, row[LONGEST], q), 2)
+	let mean = amounts.decimal(count>0.0 ? row[SUM]/count : 0.0, 2)
+	let times = $"\"p50Ms\":{at(0.5)},\"p95Ms\":{at(0.95)},\"p99Ms\":{at(0.99)},\"maxMs\":{amounts.decimal(row[LONGEST], 2)}"
+	let slow = $"\"over33\":{long(row[OVER_33])},\"over50\":{long(row[OVER_50])}"
+	let left = row[LEFT]>=0.0 ? ",\"availMiB\":"+amounts.decimal(row[LEFT], 1) : ""
+	let used = $"\"rssMiB\":{amounts.decimal(row[MEMORY], 1)},\"peakMiB\":{amounts.decimal(row[PEAK], 1)}{left}"
+	let heat = [$"\"known\":{_yes(row[HEAT_KNOWN])}"]
+	let names = heat_names()
+	for i in 1..len(names) { push(heat, $"\"{names[i]}Sec\":{amounts.decimal(row[HEAT+i], 1)}") }
+	push(heat, $"\"worst\":\"{_worst(row)}\"")
+	return join([
+		$"{{{_head("interval", session, about, size)}",
+		$"\"seq\":{number},\"durationSec\":{amounts.decimal(row[LASTED], 1)}",
+		$"\"frames\":{{\"count\":{long(count)},\"meanMs\":{mean},{times},{slow}}}",
+		$"\"memory\":{{\"known\":{_yes(row[MEMORY_KNOWN])},{used}}}",
+		$"\"thermal\":{{{join(heat, ",")}}}",
+		$"\"throttled\":{_yes(row[THROTTLED])},\"throttleSec\":{amounts.decimal(row[THROTTLED], 1)}}}"
+		], ",")
+}
+
+fn _put(out: [u8], s: str) {
+	for i in 0..len(s) { push(out, s[i]) }
+}
+
+// s[from..to] as _said gives it, behind `out`.
+fn _put_said(out: [u8], s: [u8], from, to, most: int, room: [u8]) {
+	push(out, '"')
+	for i in 0.._cut(room, clean(s, from, to, room, 0), most) {
+		let c = int(room[i])
+		if c>=32&&c!='"'&&c!='\\' {
+			push(out, c)
+			continue
+		}
+		push(out, '\\')
+		if c>=32 {
+			push(out, c)
+		} else if c=='\n'||c=='\r'||c=='\t' {
+			push(out, c=='\n' ? 'n' : c=='\r' ? 'r' : 't')
+		} else {
+			_put(out, c<16 ? "u000" : "u001")
+			push(out, "0123456789abcdef"[c%16])
+		}
+	}
+	push(out, '"')
+}
+
+// The texts of a crash are one behind the other in s, ends[i] is where text i ends: the session, the kind, the name, the message, then
+// the stack, each place as "module+0xoffset [symbol]". uptime: below zero if it is unknown.
+const FRAMES = 4
+
+fn crash_report(s: [u8], ends: [int], uptime: f64, about: [str], size: [long]) -> str {
+	let room: [u8] = array(3*len(s)+1, 0)
+	let out: [u8] = []
+	_put(out, $"{{{_head("crash", str(s[..ends[0]]), about, size)},\"crash\":{{\"type\":")
+	_put_said(out, s, ends[0], ends[1], 16, room)
+	_put(out, ",\"name\":")
+	_put_said(out, s, ends[1], ends[2], 64, room)
+	_put(out, ",\"message\":")
+	_put_said(out, s, ends[2], ends[3], 512, room)
+	_put(out, ",\"frames\":[")
+	for i in FRAMES..min(len(ends), FRAMES+MOST_FRAMES) {
+		if i>FRAMES { push(out, ',') }
+		_put_said(out, s, ends[i-1], ends[i], 200, room)
+	}
+	push(out, ']')
+	if uptime>=0.0 { _put(out, ",\"uptimeSec\":"+amounts.decimal(uptime, 1)) }
+	_put(out, "}}")
+	return str(out)
+}
+
+fn _mixed(h: u64, s: [u8], end: int) -> u64 {
+	var out = h
+	for i in 0..end { out = (out^u64(s[i]))*1099511628211 }
+	return (out^255)*1099511628211
+}
+
+// Crashes with the same key are the same one: the kind, the name and the first six places of the stack. FNV-1a from the start number
+// that the server uses too. room: three times as much as s.
+fn signature(s: [u8], ends: [int], room: [u8]) -> u64 {
+	var h = u64(1469598103934665603)
+	for i in 1..min(len(ends), FRAMES+6) {
+		if i==3 { continue }
+		var to = ends[i-1]
+		while to<ends[i]&&(i<FRAMES||s[to]!=' ') { to++ }
+		var n = 0
+		if i<FRAMES {
+			for k in ends[i-1]..to {
+				room[n] = s[k]
+				n++
+			}
+		} else {
+			n = clean(s, ends[i-1], to, room, 0)
+		}
+		h = _mixed(h, room, n)
+	}
+	return h
+}
+
+// Reads what CrashCapture wrote: a word and its value on each line. The texts go to `out` (three times as much as s), where they are to
+// `spans`, two numbers for each; gives how many there are. 0: it is no such file or says no kind.
+fn read_crash(s: [u8], out: [u8], spans: [int], uptime: [f64]) -> int {
+	for i in 0..2*FRAMES { spans[i] = 0 }
+	uptime[0] = -1.0
+	var ours = false
+	var count = FRAMES
+	var n = 0
+	var from = 0
+	while from<len(s) {
+		var gap = from
+		while gap<len(s)&&s[gap]!='\n'&&s[gap]!=' ' { gap++ }
+		var next = gap
+		while next<len(s)&&s[next]!='\n' { next++ }
+		let end = next>from&&s[next-1]=='\r' ? next-1 : next
+		let word = min(gap, end)
+		let value = min(gap+1, end)
+		var to = -1 // number of the text
+		if _is(s, from, word, "frame") {
+			if count<FRAMES+MOST_FRAMES {
+				to = count
+				count++
+			}
+		} else if _is(s, from, word, "session") {
+			to = 0
+		} else if _is(s, from, word, "type") {
+			to = 1
+		} else if _is(s, from, word, "name") {
+			to = 2
+		} else if _is(s, from, word, "message") {
+			to = 3
+		} else if _is(s, from, word, "aiverse-crash") {
+			ours = true
+		} else if _is(s, from, word, "uptime") {
+			let told = str(s[value..end])
+			uptime[0] = is_f64(told) ? f64(told) : 0.0
+		}
+		if to>=0 {
+			spans[2*to] = n
+			if to>=3 {
+				n = clean(s, value, end, out, n)
+			} else {
+				for k in value..end {
+					out[n] = s[k]
+					n++
+				}
+			}
+			spans[2*to+1] = n
+		}
+		from = next+1
+	}
+	return ours&&spans[3]>spans[2] ? count : 0
+}
+
+// May reports go to this address? Only https, and http for a server on the same machine.
+fn may_send_to(url: str) -> bool {
+	if starts_with(url, "https://") { return len(url)>8 }
+	if !starts_with(url, "http://") { return false }
+	var end = 7
+	while end<len(url)&&url[end]!='/'&&url[end]!='?'&&url[end]!='#' { end++ }
+	let host = url[7..end]
+	let stop = find(host, starts_with(host, "[") ? "]" : ":")
+	let name = starts_with(host, "[") ? host[..stop+1] : stop<0 ? host : host[..stop]
+	return name=="localhost"||name=="127.0.0.1"||name=="[::1]"
+}
+
+fn _cleaned(s: str) -> str {
+	let room: [u8] = array(3*len(s), 0)
+	return str(room[..clean(game_data.bytes_of(s), 0, len(s), room, 0)])
+}
+
+test "paths leave only their last name" {
+	assert _cleaned("open /data/user/0/save.bin")=="open save.bin"
+	assert _cleaned("C:\\a\\b.dll crashed, path=/home/u/x")=="b.dll crashed, path=x"
+	assert _cleaned("40 km/h, 1/2 done, a / b")=="40 km/h, 1/2 done, a / b"
+	assert _cleaned("in /home/")=="in <path>"&&_cleaned("file:///a/b file:/")=="b file:/"
+}
+
+test "a crash is read and named" {
+	let text = "aiverse-crash 1\r\ntype signal\nname SIGSEGV\nuptime 12.5\nframe libgame.so+0x1234 _ZN4game4tickEv\nframe libc.so.6+0x29d90\n"
+	let out: [u8] = array(3*len(text), 0)
+	let spans = array(2*(FRAMES+MOST_FRAMES), 0)
+	let uptime = [0.0]
+	assert read_crash(game_data.bytes_of(text), out, spans, uptime)==6&&uptime[0]==12.5
+	assert str(out[spans[8]..spans[9]])=="libgame.so+0x1234 _ZN4game4tickEv"
+	let room: [u8] = array(300, 0)
+	assert signature(game_data.bytes_of("signalSIGSEGVlibgame.so+0x1234 _ZN4game4tickEvlibc.so.6+0x29d90"), [0, 6, 13, 13, 46, 63], room)==0x380c46fe185a03ca
+	assert read_crash(game_data.bytes_of("type signal\n"), out, spans, uptime)==0
+}

@@ -1,6 +1,7 @@
 // The light and the smoke of a volume between the camera and the scene (engine/fx/SpectraGpuVolumeRenderer.h): a gas in a grid
 // (gas.fdg), one effect of shapes (flames.fdg), several in one box, or an effect in a gas.
 use flames
+use flame_rays as rays_of
 
 struct Params {
 	inverse: mat4 // of the projection and the view
@@ -53,13 +54,6 @@ fn row_between(cells: [vec4], p: vec3, box: vec4, n, row: int) -> vec3 {
 	return mix(low, high, f.z)
 }
 
-fn flicker(p: vec3) -> float { return clamp((flames.noise(p*2.3)*0.7+flames.noise(p*6.1)*0.3-0.26)*2.15, 0.0, 1.0) }
-
-fn billows(p: vec3, strength: float) -> float {
-	if strength<=0.0 { return 1.0 }
-	return max(0.025, 1.0+strength*((flames.noise(p*0.95)-0.5)*4.4+(flames.noise(p*3.1)-0.5)*1.3))
-}
-
 // An effect in a gas: rows 2 to 6 of its parts are the box of the gas; n, how much smoke, fire and shapes there is; how much the shapes
 // glow, whether they need heat, from which heat on and how softly; the color of the fire; how far the gas moves the shapes.
 fn both(cells, parts, masks: [vec4], p: vec3) -> flames.Medium {
@@ -80,7 +74,7 @@ fn both(cells, parts, masks: [vec4], p: vec3) -> flames.Medium {
 		shapes = flames.effect(parts, masks, p-away, p, 0, 0, true)
 	}
 	var heat = max(0.0, gas.y-heat_of.z)*fire.w
-	if heat>0.0&&weights.z>0.0 { heat = heat*flicker(p) } else { heat = 0.0 }
+	if heat>0.0&&weights.z>0.0 { heat = heat*flames.flicker(p) } else { heat = 0.0 }
 	let smoke = gas.x*weights.y
 	return flames.Medium {
 		optical: vec4(smoke+shapes.optical.x*weights.w*gate, fire.xyz*(heat*weights.z)+shapes.optical.yzw*(heat_of.x*gate)),
@@ -102,82 +96,6 @@ fn top_of(kind: int, parts: [vec4], params: Params) -> vec3 {
 	return params.box.xyz+parts[1].yzw
 }
 
-// Where a ray is in a box, up to `reach`; y is below x if it is not.
-fn through(eye, way, low, high: vec3, reach: float) -> vec2 {
-	var a = 0.0
-	var b = reach
-	for k in 0..3 {
-		if way[k]==0.0 {
-			if eye[k]<low[k]||eye[k]>high[k] { return vec2(1.0, -1.0) }
-		} else {
-			let x = (low[k]-eye[k])/way[k]
-			let y = (high[k]-eye[k])/way[k]
-			a = max(a, min(x, y))
-			b = min(b, max(x, y))
-		}
-	}
-	return vec2(a, b)
-}
-
-// The sixteenths of the ray that a part of it touches, a bit for each.
-fn sixteenths(part, ray: vec2) -> u32 {
-	let from = max(part.x, ray.x)
-	if part.y<=from||ray.y<=ray.x { return 0 }
-	let scale = 16.0/(ray.y-ray.x)
-	let first = u32(clamp(floor((from-ray.x)*scale), 0.0, 15.0))
-	let last = u32(clamp(floor((part.y-ray.x)*scale), 0.0, 15.0))
-	return (u32(1)<<(last+1))-(u32(1)<<first)
-}
-
-// Where on the ray something is, and where it glows.
-fn occupied(kind: int, parts: [vec4], eye, way: vec3, ray: vec2) -> uvec2 {
-	var there = u32(0)
-	var hot = u32(0)
-	if kind==EFFECTS {
-		for i in 0..int(parts[0].x) {
-			let at = 2+3*i
-			let bits = sixteenths(through(eye, way, parts[at].xyz, parts[at+1].xyz, ray.y), ray)
-			there |= bits
-			if parts[at+2].x>0.0 { hot |= bits }
-		}
-		return uvec2(there, hot)
-	}
-	let mixed = kind==BOTH
-	var pad = 0.0
-	if parts[1].x>0.0 { pad = parts[flames.flow_row(mixed)+1].x*parts[flames.flow_row(mixed)].w }
-	var room = vec3(pad, 0.0, pad)
-	if mixed {
-		let gas = parts[2]
-		let weights = parts[3]
-		if parts[6].x>0.0 { room += vec3(parts[6].y) }
-		if weights.y>0.0||weights.z>0.0 {
-			let bits = sixteenths(through(eye, way, gas.xyz, gas.xyz+vec3(gas.w*weights.x), ray.y), ray)
-			there |= bits
-			if weights.z>0.0 { hot |= bits }
-		}
-	}
-	for i in 0..int(parts[0].x) {
-		let at = flames.part_row(mixed)+u32(i)*8
-		let matter = parts[at+2]
-		let light = parts[at+3]
-		let glows = (matter.z>0.0&&matter.w>0.0)||max(max(light.x, light.y), light.z)>0.0
-		if !glows&&matter.x<=0.0 { continue }
-		let extent = parts[at+1].xyz*vec3(parts[at+7].y, 1.0, parts[at+7].z)+room
-		let bits = sixteenths(through(eye, way, parts[at].xyz-extent, parts[at].xyz+extent, ray.y), ray)
-		there |= bits
-		if glows { hot |= bits }
-	}
-	return uvec2(there, hot)
-}
-
-// How many of the steps a sixteenth gets.
-fn share(rays: uvec2, k, hot: u32) -> u32 {
-	let bit = u32(1)<<k
-	if (rays.x&bit)==0 { return 0 }
-	if (rays.y&bit)!=0 { return hot }
-	return 1
-}
-
 fn phase(cosine, g: float) -> float {
 	let v = max(0.001, 1.0+g*g-2.0*g*cosine)
 	return (1.0-g*g)/(12.5663706*v*sqrt(v))
@@ -186,14 +104,14 @@ fn phase(cosine, g: float) -> float {
 fn shadow(kind: int, cells, parts, masks: [vec4], params: Params, p, way: vec3, reach: float) -> float {
 	let steps = int(params.limits.x)
 	if steps==0||reach<=0.0 { return 1.0 }
-	let ray = through(p, way, params.box.xyz, top_of(kind, parts, params), reach)
+	let ray = rays_of.through(p, way, params.box.xyz, top_of(kind, parts, params), reach)
 	if ray.y<=ray.x { return 1.0 }
 	let ds = (ray.y-ray.x)/float(steps)
 	var thick = 0.0
 	for i in 0..steps {
 		let q = p+way*(ray.x+(float(i)+0.5)*ds)
 		let density = medium_at(kind, cells, parts, masks, params, q, 255).optical.x
-		if density>0.0 { thick += density*billows(q-params.detail.xyz, params.limits.z)*params.smoke.w*ds }
+		if density>0.0 { thick += density*flames.billows(q-params.detail.xyz, params.limits.z)*params.smoke.w*ds }
 		if thick>12.0 { break }
 	}
 	return exp(-thick)
@@ -203,7 +121,7 @@ fn shadow(kind: int, cells, parts, masks: [vec4], params: Params, p, way: vec3, 
 // the ground. Four places around the ray stand for a light that has a size.
 fn shadow_on(kind: int, cells, parts, masks: [vec4], params: Params, p: vec3) -> float {
 	let way = params.sun.xyz
-	let ray = through(p, way, params.box.xyz, top_of(kind, parts, params), params.controls.z)
+	let ray = rays_of.through(p, way, params.box.xyz, top_of(kind, parts, params), params.controls.z)
 	if ray.y<=ray.x { return 1.0 }
 	let long = ray.y-ray.x
 	let count = int(clamp(ceil(long/params.box.w), 1.0, params.limits.x*16.0))
@@ -224,7 +142,7 @@ fn shadow_on(kind: int, cells, parts, masks: [vec4], params: Params, p: vec3) ->
 			sum += medium_at(kind, cells, parts, masks, params, q+off*(radius*float(1-2*(k%2))), 255).optical.x
 		}
 		let density = 0.25*sum
-		if density>0.0 { thick += density*params.smoke.w*ds*billows(q-params.detail.xyz, params.limits.z*0.25) }
+		if density>0.0 { thick += density*params.smoke.w*ds*flames.billows(q-params.detail.xyz, params.limits.z*0.25) }
 		if thick>10.0 { break }
 	}
 	return exp(-thick)
@@ -262,7 +180,7 @@ fn seen(kind: int, cells, parts, masks: [vec4], params: Params, id: uvec2, behin
 		}
 		if wanted==0 { return back }
 	}
-	let ray = through(eye, way, params.box.xyz, top_of(kind, parts, params), reach)
+	let ray = rays_of.through(eye, way, params.box.xyz, top_of(kind, parts, params), reach)
 	if ray.y<=ray.x { return back }
 	var step_ = params.box.w*0.5
 	if kind!=GAS { step_ = max(0.000001, params.detail.w*0.5) }
@@ -279,11 +197,11 @@ fn seen(kind: int, cells, parts, masks: [vec4], params: Params, id: uvec2, behin
 	var runs = u32(0)
 	var total = u32(0)
 	if adaptive {
-		rays = occupied(kind, parts, eye, way, ray)
+		rays = rays_of.occupied(kind==EFFECTS, kind==BOTH, parts, eye, way, ray)
 		if rays.x==0 { return back }
 		var last = u32(0)
 		for k in 0..16 {
-			let w = share(rays, u32(k), hot)
+			let w = rays_of.share(rays, u32(k), hot)
 			total += w
 			if w>0&&w!=last { runs += 1 }
 			last = w
@@ -304,15 +222,15 @@ fn seen(kind: int, cells, parts, masks: [vec4], params: Params, id: uvec2, behin
 		if adaptive {
 			if left==0 {
 				while bin<16 {
-					if share(rays, bin, hot)!=0 { break }
+					if rays_of.share(rays, bin, hot)!=0 { break }
 					bin += 1
 				}
 				if bin>=16 { break }
 				let from = bin
-				let w = share(rays, bin, hot)
+				let w = rays_of.share(rays, bin, hot)
 				bin += 1
 				while bin<16 {
-					if share(rays, bin, hot)!=w { break }
+					if rays_of.share(rays, bin, hot)!=w { break }
 					bin += 1
 				}
 				before += (bin-from)*w
@@ -333,10 +251,10 @@ fn seen(kind: int, cells, parts, masks: [vec4], params: Params, id: uvec2, behin
 		let p = eye+way*t
 		let medium = medium_at(kind, cells, parts, masks, params, p, wanted)
 		let density = medium.optical.x
-		let sigma = max(0.0, density)*params.smoke.w*billows(p-params.detail.xyz, params.limits.z)
+		let sigma = max(0.0, density)*params.smoke.w*flames.billows(p-params.detail.xyz, params.limits.z)
 		var glow = medium.optical.yzw
 		if kind==GAS {
-			let heat = max(0.0, medium.optical.y-params.controls.x)*params.fire.w*flicker(p)
+			let heat = max(0.0, medium.optical.y-params.controls.x)*params.fire.w*flames.flicker(p)
 			if sigma<=0.0&&heat<=0.0 { continue }
 			glow = params.fire.xyz*heat
 		} else if sigma<=0.0&&max(max(glow.x, glow.y), glow.z)<=0.0 {

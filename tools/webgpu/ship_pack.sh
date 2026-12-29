@@ -8,7 +8,7 @@
 #         no pack yet), records its programs on desktop and phone profiles including the quality-governor ladder
 #         (record_pack.sh, MOBILE=1), and writes the pack to $PROJECT/webgpu/shaders.wgslpack. The project's own
 #         game.json is not changed: in auto mode nemibuild then builds WebGPU by default and ships the pack
-#         next to index.html (tools/nemibuild/WebGraphics.h). The extra arguments go to both nemibuild runs
+#         next to index.html (apps/editor/fledge/BuildSettings.h). The extra arguments go to both nemibuild runs
 #         of the caller, e.g. --portable-paths, so the recorded build matches the shipped one.
 # verify  Checks a shipped web build: the pack is there, the page opened as a player (no ?gfx=) settles on WebGPU
 #         on desktop and phone profiles, in the menu, in a match and down the quality ladder (any program missing

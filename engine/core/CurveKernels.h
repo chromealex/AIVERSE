@@ -1,8 +1,7 @@
 #pragma once
-// Scalar-generic cubic curve kernels shared by the deterministic curves (FixedCurves.h, Q47.16 Fixed / Real) and
+// Scalar-generic cubic curve kernels for curves in Real and
 // presentation curves (float: animation paths, editor splines). One formula body per curve, so the fixed-point and
-// float variants cannot drift apart. The kernels do no range checks: FixedCurves.h keeps the overflow guards that only
-// the fixed representation needs.
+// float variants cannot drift apart. The kernels do no range checks. Checked curves: package linear of Fledge.
 //
 // Requirements on S: copyable, + - * between S values, S * int, comparison, and CurveScalar<S> below.
 // Requirements on V: V + V, V - V, V * S, V / S.

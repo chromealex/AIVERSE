@@ -1,0 +1,222 @@
+// The files of volumes. SDFB: a lattice of distances (distance_lattice.fdg). SPVT: little moving clouds, a byte of density for each point.
+// Both are little-endian and end with a check sum of everything before it.
+use byte_words as words
+use distance_lattice as lattices
+use json_tree
+use vectors
+
+const HEAD = 32 // bytes of an SDFB file before its samples
+
+const LENGTH = 1
+const VERSION = 2
+const COUNT = 3
+const SUM = 4
+const VALUES = 5
+
+// What is wrong with a file of distances, "" for nothing.
+fn fault(code: int) -> str = match code {
+	LENGTH => "invalid SDF binary length"
+	VERSION => "invalid SDF magic or version"
+	COUNT => "invalid SDF dimensions or sample count"
+	SUM => "SDF checksum mismatch"
+	VALUES => "invalid SDF lattice values"
+	_ => ""
+}
+
+// `head`: the origin and the spacing, `samples`: all as the bits of f32. Nothing if they are no volume.
+fn write_distances(l: lattices.Lattice, head, samples: [int]) -> [u8] {
+	if !lattices.is_sound(l, samples) { return [] }
+	let to: [u8] = array(HEAD+4*len(samples)+4, 0)
+	words.put_name(to, "SDFB")
+	words.put(to, 4, l.side<=lattices.MOST_IN_TEXT ? 1 : 2)
+	words.put(to, 8, l.side)
+	words.put_all(to, 12, head)
+	words.put(to, 28, len(samples))
+	words.put_all(to, HEAD, samples)
+	words.seal(to)
+	return to
+}
+
+// How many samples a file of distances has, or what is wrong with it as a negative number. The values are not looked at.
+fn distances_in(from: [u8]) -> int {
+	let most = lattices.MOST*lattices.MOST*lattices.MOST
+	if len(from)<HEAD+4||len(from)>HEAD+4*most+4 { return -LENGTH }
+	let version = words.get(from, 4)
+	if !words.has_name(from, "SDFB")||version!=1&&version!=2 { return -VERSION }
+	let n = words.get(from, 8)
+	if n<3||n>lattices.MOST||(version==1)!=(n<=lattices.MOST_IN_TEXT) { return -COUNT }
+	let count = n*n*n
+	if words.get(from, 28)!=count||len(from)!=HEAD+4*count+4 { return -COUNT }
+	return words.is_sealed(from) ? count : -SUM
+}
+
+fn side_of(from: [u8]) -> int = words.get(from, 8)
+
+// The four words of `head` and the samples of a file that distances_in has looked at.
+fn read_distances(from: [u8], head, samples: [int]) {
+	words.get_all(from, 12, head)
+	words.get_all(from, HEAD, samples)
+}
+
+fn _nine(x: f32) -> str = json_tree.decimals(f64(x), 9).text
+
+// The same as JSON, for small ones only; "" if it is none of them.
+fn distances_text(l: lattices.Lattice, samples: [f32], bits: [int]) -> str {
+	if l.side>lattices.MOST_IN_TEXT||!lattices.is_sound(l, bits) { return "" }
+	let numbers = join(map(samples, x => _nine(x)), ",")
+	return $"{{\"origin\":[{_nine(l.origin.x)},{_nine(l.origin.y)},{_nine(l.origin.z)}],\"spacing\":{_nine(l.spacing)},\"dimension\":{l.side},\"samples\":[{numbers}]}}"
+}
+
+const CLOUD_HEAD = 20
+
+// Whether clouds have a size that can be used: `side` points along each side, `frames` pictures one after the other.
+fn is_cloud(side, frames, count: int) -> bool = side>=4&&side<=64&&frames>=1&&frames<=32&&side*frames<=256&&count==side*side*side*frames
+
+fn write_cloud(density: [u8], side, frames: int) -> [u8] {
+	if !is_cloud(side, frames, len(density)) { return [] }
+	let to: [u8] = array(CLOUD_HEAD+len(density)+4, 0)
+	words.put_name(to, "SPVT")
+	words.put(to, 4, 1)
+	words.put(to, 8, side)
+	words.put(to, 12, frames)
+	words.put(to, 16, len(density))
+	for i in 0..len(density) { to[CLOUD_HEAD+i] = density[i] }
+	words.seal(to)
+	return to
+}
+
+// `size` gets the side and the frames; the density is what lies between CLOUD_HEAD and the last four bytes. "" or what is wrong.
+fn check_cloud(from: [u8], size: [int]) -> str {
+	if len(from)<CLOUD_HEAD+4||len(from)>64*64*256+CLOUD_HEAD+4||!words.has_name(from, "SPVT")||words.get(from, 4)!=1 { return "Invalid SPVT header" }
+	size[0] = words.get(from, 8)
+	size[1] = words.get(from, 12)
+	let count = len(from)-CLOUD_HEAD-4
+	// The sides first: what a file claims may be far too large to multiply.
+	if size[0]<4||size[0]>64||size[1]<1||size[1]>32||!is_cloud(size[0], size[1], count)||words.get(from, 16)!=count||!words.is_sealed(from) {
+		return "Invalid SPVT extent, size or checksum"
+	}
+	return ""
+}
+
+const BRICK = 4 // points of a brick along a side
+const PADDED = 6 // with one more on each side, so that reading between points needs no other brick
+const _MOST_ALONG = 42 // bricks of the atlas
+
+// Whether a brick with its border has anything.
+fn _has_points(density, lines: [u8], side, frame, x, y, z: int) -> bool {
+	let low = max(x-1, 0)
+	let high = min(x+BRICK+1, side)
+	for k in max(z-1, 0)..min(z+BRICK+1, side) {
+		for j in max(y-1, 0)..min(y+BRICK+1, side) {
+			let line = (frame+k)*side+j
+			if lines[line]==0 { continue }
+			for i in low..high {
+				if density[line*side+i]!=0 { return true }
+			}
+		}
+	}
+	return false
+}
+
+// Clouds without their empty bricks: first a map of the bricks, four bytes for each with its number in the atlas from 1 on, then the
+// atlas. `size` gets the bricks along a side of a frame, those along the three sides of the atlas, and how many there are.
+// Nothing if that would not be smaller.
+fn bricks(density: [u8], side, frames: int, size: [int]) -> [u8] {
+	if !is_cloud(side, frames, len(density)) { return [] }
+	let m = (side+BRICK-1)/BRICK
+	let lines: [u8] = array(side*side*frames, 0) // which lines along x have anything
+	for line in 0..len(lines) {
+		var any = 0
+		for i in line*side..line*side+side { any = any|density[i] }
+		lines[line] = any
+	}
+	let places: [int] = []
+	for place in 0..m*m*m*frames {
+		let y = place/m%m*BRICK
+		let z = place/(m*m)%m*BRICK
+		let frame = place/(m*m*m)*side
+		if _has_points(density, lines, side, frame, place%m*BRICK, y, z) { push(places, place) }
+	}
+	let count = max(1, len(places))
+	let wide = min(_MOST_ALONG, count)
+	let high = min(_MOST_ALONG, (count+wide-1)/wide)
+	let deep = (count+wide*high-1)/(wide*high)
+	if deep>_MOST_ALONG { return [] }
+	let map_bytes = m*m*m*frames*4
+	let total = map_bytes+wide*high*deep*PADDED*PADDED*PADDED
+	if total>=len(density) { return [] }
+	let to: [u8] = array(total, 0)
+	let line = wide*PADDED
+	for id in 0..len(places) {
+		let place = places[id]
+		to[4*place] = id+1&255
+		to[4*place+1] = id+1>>8&255
+		to[4*place+2] = id+1>>16&255
+		let x = place%m*BRICK
+		let y = place/m%m*BRICK
+		let z = place/(m*m)%m*BRICK
+		let frame = place/(m*m*m)*side
+		let corner = map_bytes+((id/(wide*high)*PADDED)*high*PADDED+id/wide%high*PADDED)*line+id%wide*PADDED
+		for k in 0..PADDED {
+			for j in 0..PADDED {
+				let row = ((frame+min(max(z+k-1, 0), side-1))*side+min(max(y+j-1, 0), side-1))*side
+				let at = corner+(k*high*PADDED+j)*line
+				for i in 0..PADDED { to[at+i] = density[row+min(max(x+i-1, 0), side-1)] }
+			}
+		}
+	}
+	size[0] = m
+	size[1] = wide
+	size[2] = high
+	size[3] = deep
+	size[4] = len(places)
+	return to
+}
+
+fn _some() -> lattices.Lattice {
+	return lattices.Lattice { side: 3, spacing: 0.5, origin: vectors.vec(1.0, -2.0, 0.25) }
+}
+
+test "a file of distances comes back" {
+	let bits = map(range(0, 27), i => 0x3f000000+i*0x10001)
+	let head = [0x3f800000, -0x40000000, 0x3e800000, 0x3f000000]
+	let file = write_distances(_some(), head, bits)
+	assert len(file)==144&&distances_in(file)==27
+	let again = array(4, 0)
+	let samples = array(27, 0)
+	read_distances(file, again, samples)
+	assert all(range(0, 4), i => again[i]==head[i])&&all(range(0, 27), i => samples[i]==bits[i])
+	file[40] = file[40]^1
+	assert fault(-distances_in(file))=="SDF checksum mismatch"
+	file[8] = 33
+	assert distances_in(file)==-COUNT
+	file[4] = 3
+	assert distances_in(file)==-VERSION
+	assert distances_in(file[0..30])==-LENGTH
+	bits[3] = -1
+	assert len(write_distances(_some(), head, bits))==0
+}
+
+test "distances as text" {
+	let bits = array(27, 0x3e99999a) // 0.3
+	let samples: [f32] = array(27, 0.3)
+	let t = distances_text(_some(), samples, bits)
+	assert starts_with(t, "{\"origin\":[1,-2,0.25],\"spacing\":0.5,\"dimension\":3,\"samples\":[0.300000012,0.300000012,")
+}
+
+test "clouds and their bricks" {
+	let density: [u8] = array(16*16*16*2, 0)
+	density[16*16*16+(5*16+5)*16+5] = 9
+	let file = write_cloud(density, 16, 2)
+	let size = array(5, 0)
+	assert check_cloud(file, size)==""&&size[0]==16&&size[1]==2
+	file[30] = 1
+	assert check_cloud(file, size)=="Invalid SPVT extent, size or checksum"
+	file[0] = 'X'
+	assert check_cloud(file, size)=="Invalid SPVT header"
+	let b = bricks(density, 16, 2, size)
+	assert join(map(size, x => str(x)), " ")=="4 1 1 1 1"&&len(b)==4*4*4*2*4+216
+	assert b[4*(64+16+4+1)]==1
+	assert b[512+(2*6+2)*6+2]==9
+	assert len(bricks(array(4*4*4, 1), 4, 1, size))==0
+}

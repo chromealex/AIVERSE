@@ -24,6 +24,29 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | PHYSIS: tornadoes, fire whirls, waterspouts, debris, embers, scoured ground | `tornado.fdg` | the rules in `PhysisTornado.h`, `PhysisTornadoNature.h` |
 | PHYSIS: tracks in the snow, loads of bodies on it, on planets and on flat ground | `snow_tracks.fdg` | the rules in `PhysisSnowContacts.h`, `PhysisSnowContactKernel.h`, `PhysisSnowContactFootprint.h`, `PhysisSnowNativeLoad.h`, `PhysisPlanarSnowContacts.h` |
 | Characters: ground, air, ledges, ladders, walls, water, dashes, ropes, gliding | `locomotion.fdg` | the steps in `mechanics/Locomotion.h`, `LocomotionModes.h` |
+| Close combat: blows, shapes that hit and are hit, dodging, guard, poise, the lock on a target | `combat.fdg` | the steps in `mechanics/Melee.h`, `CombatActions.h` |
+| Attacks on an area that are shown before they strike | `telegraph.fdg` | the steps in `mechanics/Telegraphs.h` |
+| What characters notice: sight, hearing, traces, news to allies, searching, disguises, places to hide | `senses.fdg` | the step in `mechanics/Senses.h` |
+| Rounds of a match, points, wins, a zone that one team takes | `match_rounds.fdg` | the steps in `mechanics/Match.h` |
+| Goals of a match: zones, a cart, lives, ways out, a bomb, gates, the clock, whom one watches | `objectives.fdg` | the steps in `mechanics/MatchObjectives.h` |
+| Races over checkpoints: laps, order, the wrong way, starting again | `race.fdg` | the step in `mechanics/RaceCourse.h` |
+| Perks: stats, choices, experience, checks of a definition, decks of a battle | `perks.fdg` | the rules in `mechanics/Perks.h`, `BattleDeck.h` |
+| Statuses of an actor: slow, held, stunned, burning | `status_rules.fdg` | the rules in `mechanics/StatusEffects.h` |
+| When bosses come, what a boss does | `boss_schedule.fdg`, `boss_brain.fdg` | the steps in `mechanics/BossSchedule.h`, `BossEncounter.h` |
+| How mobs behave: wandering, hunting, fleeing, keeping apart | `mobs.fdg` | the step in `mechanics/MobBehaviour.h` |
+| Buildings that break: blows, blasts, what holds up what, pieces that fall | `structures.fdg` | the step in `mechanics/StructureDestruction.h` |
+| Wounds, bleeding, illnesses and their cure | `wounds.fdg` | the step in `mechanics/WoundsDisease.h` |
+| Trains: timetable, blocks of a line, stops | `rails.fdg` | the step in `mechanics/Railways.h` |
+| Damage of vehicles by zones, seats, grip of roads | `vehicle_harm.fdg`, `vehicle_seats.fdg`, `road_grip.fdg` | the steps in `mechanics/VehicleDamage.h`, `VehicleSeats.h`, `VehicleSurfaces.h` |
+| A driver of a race that a machine plays, the line of a course | `race_driver.fdg` | the step in `bots/RaceBot.h` |
+| Relations, treaties and deals between factions, advice for a machine | `diplomacy.fdg` | the rules in `mechanics/Diplomacy.h` |
+| Which act or offer a machine chooses | `ai_choices.fdg` | the choices in `mechanics/AiSocialPolicy.h` |
+| MIMIC: motion from video, cleaning of a track, its lifting into space, feet that stand, poses of a body and fingers, faces, pictures for the network | `capture_track.fdg`, `capture_lift.fdg`, `capture_feet.fdg`, `capture_pose.fdg`, `capture_face.fdg`, `capture_picture.fdg` | the steps in `animation/capture/` |
+| Guided motion: the way of the root, targets for hands and feet, poses on the way to others, how far a clip misses | `motion_path.fdg`, `motion_director.fdg` | the plan and the frames of `animation/director/` |
+| Changes of whole poses: a pose that takes over smoothly, bones moved by physics, a pose on another skeleton, where a root goes, marks of a clip, shares of work | `pose_change.fdg`, `pose_other.fdg`, `root_motion.fdg`, `work_shares.fdg` | the numbers of `animation/*.h` of that name |
+| Figures that move as others, feet on uneven ground, lips that talk, runs along walls | `figure_map.fdg`, `lipsync.fdg` (was a package in `libraries/fledge`), `traversal.fdg` | the numbers of `nemilib/animation/*Retarget.h`, `LipSync.h`, `animation/LocomotionPresentation.h`, `TraversalPresentation.h` |
+| Orbs of experience that fly to who collects them | `pickups.fdg` | the step in `mechanics/XpPickups.h` |
+| Summons with points, pity and rates | `summons.fdg` | the rules in `mechanics/Summons.h` |
 | Vehicles: wheels with gears, tyres and springs, tracks, hovercraft, aircraft | `vehicle.fdg` | the steps in `VehicleControllers.h` |
 | SYNAPSE: the kernels of neural networks | `neural.fdg` | `NeuralOps.h`, `NeuralQuant.h` |
 | SYNAPSE: ONNX files and plans | `neural_model.fdg`, `neural_onnx.fdg`, `neural_plan.fdg` | `OnnxReader.cpp`, the planner of `NeuralSession.cpp` |
@@ -42,9 +65,9 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | Heat, conduct, 96x32x96 cells | 0.95 ms, 1.16 ms with SSE2 | 0.83 ms |
 | Heat, settle, 96x32x96 cells | 1.23 ms | 0.6 ms |
 | Soft ground, one step, 512x512 cells | 0.28 ms, 0.59 ms with SSE2 | 0.55 ms (0.30 ms with `--wide`, not in the build yet) |
-| Soft ground, one press of a foot | 9.6 us | 10.4 us |
+| Soft ground, one press of a foot | 9.4 us | 8.4 us |
 | Soft body of 10x10x10 cells, one tick | 6.2 ms | 6.8 ms (6.5 ms with https://github.com/chromealex/fledge/pull/80) |
-| 4000 liquid particles, one step | Fixed 12.9 ms, Float 6.3 ms | 13.1 ms, 7.1 ms |
+| 4000 liquid particles, one step | Fixed 11.8 ms, Float 5.7 ms | 10.1 ms, 6.0 ms |
 | Liquid on a lattice of 48x48x48, one step | Fixed 81 ms, Float 40 ms | 28 ms, 22.5 ms |
 | Smoke on the lattice, one step | Fixed 45 ms, Float 19 ms | 11 ms, 10 ms |
 | FLIP, 4096 particles, one step | Fixed 0.39 ms, Float 0.24 ms | 0.29 ms, 0.24 ms |
@@ -56,16 +79,54 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | Split of 32x32x32 cells between 32 sites | 2.6 ms | 1.6 ms |
 | PHYSIS, worlds of a random test with all parts | 197 to 236 ms | 213 to 246 ms |
 | PHYSIS, 2500 ticks of tornadoes in random worlds | Fixed 84 to 521 ms, Float 194 to 369 ms | 81 to 332 ms, 107 to 237 ms |
-| PHYSIS, 80 random worlds with tracks in the snow | 164 to 203 ms | 70 to 92 ms |
-| One step of a character, all ways of moving mixed, called from C++ | 0.23 us | 0.26 us (0.24 us with https://github.com/chromealex/fledge/pull/83) |
-| One step of a vehicle, all kinds mixed, called from C++ | 0.3 us | 0.5 us: the step itself takes as long as before, the rest is the way from C++ to Fledge and ends with the C++ |
-| One decision of a driver in traffic | 0.2 us | 0.28 us |
+| PHYSIS, 30 random worlds with tracks in the snow | 168 to 310 ms | 156 to 218 ms |
+| One step of a character, all ways of moving mixed, called from C++ | 0.230 us | 0.224 us |
+| Senses, one tick of 16, 64, 256 watchers and as many targets | Fixed 0.09 ms, 0.38 ms, 3.7 ms | 0.06 ms, 0.32 ms, 3.0 ms |
+| Two shapes that hit or miss | Fixed 0.37 us, Float 0.45 us | 0.32 us, 0.27 us |
+| Whom a blow hits among 1 to 60 bodies, called from C++ | 0.54 us | 0.92 us: the shapes of the bodies are copied on the way to Fledge |
+| One tick of the lock on a target, of an attack on an area | 0.236 us, 0.168 us | 0.259 us, 0.191 us |
+| One tick of a blow, of a dodge, guard or poise, called from C++ | 0.067 us, 0.033 us | 0.117 us, 0.048 us: the way from C++, which ends with the C++ |
+| One tick of a goal of a match, called from C++: zone, clock, bomb, cart | 0.02 us, 0.001 us, 0.01 us, 0.01 us | 0.10 us, 0.04 us, 0.06 us, 0.07 us: the call itself, which ends with the C++ |
+| One tick of the lives of 64 players, of who watches whom among 12 | 1 | 1 to 1.1 times as long |
+| One tick of a race of up to 8 racers, with the checks of a random test | 1 | 1.15 to 1.2 times as long |
+| One step of a vehicle, all kinds mixed, called from C++ | 1 | 1.26 times as long: the way from C++, which ends with the C++ |
+| One decision of a driver in traffic | 1 | 0.67 times as long |
+| Perks: stat of 12 perks, open an offer, select | 0.14 us, 3.1 us, 0.14 us | 0.13 us, 4.0 us, 0.36 us |
+| A summon, the view of a banner, one tick of 200 orbs | 0.42 us, 0.07 us, 2.1 us | 0.80 us, 0.14 us, 2.9 us: the way from C++ |
+| 60 ticks of statuses, of a boss schedule, 120 ticks of a boss, 60 ticks of a mob, with the checks of a random test | 22 us, 23 us, 48 us, 50 us | 32 us, 46 us, 70 us, 51 us: the way from C++ |
+| 40 ticks of a building that breaks, with the checks of a random test | 657 us | 261 us |
+| 60 ticks of wounds, 120 of trains, with the checks of a random test | 133 us, 56 us | 176 us, 66 us: the way from C++ |
+| Damage, seats, grip of a vehicle, a random test of each | 30 us, 26 us, 12 us | 50 us, 36 us, 15 us: the way from C++ |
+| 60 decisions of a race driver on its own course | 102 us | 79 us |
+| 50 rounds of diplomacy with advice, 60 choices of acts and offers | 160 us, 46 us | 227 us, 57 us: the way from C++ |
 | Longest ways on foot in a city | 4.8 ms | 3.4 ms |
-| Soft blocks of a random test | 13.0 ms | 14.5 ms |
+| Soft blocks, 300 random tests | 150 ms | 116 ms |
 | Network, product of matrices 256x256, plain and turned | 2.4 ms, 16.1 ms | 1.5 ms, 2.9 ms |
 | Network, convolution 3x3, 1x1, with steps of 2, by channel, transposed | 29.3 ms, 12.0 ms, 13.7 ms, 1.9 ms, 9.3 ms | 20.0 ms, 11.9 ms, 7.2 ms, 1.1 ms, 4.5 ms |
 | Network, softmax, resize, transpose of 262 thousand numbers | 0.88 ms, 2.3 ms, 0.88 ms | 0.84 ms, 0.16 ms, 0.25 ms |
 | Network, whole numbers: product of matrices 128x128, convolution 3x3 | 2.2 ms, 17.4 ms | 0.48 ms, 5.5 ms |
+| Puzzles, solvers: flood, pipes, tiles, blocks | 11.6, 153, 31.3, 881 us | 6.4, 90, 22.2, 164 us |
+| Puzzles, solvers: packing, numbers, sokoban (A*), (breadth first) | 29.4, 11.4, 35.9, 312 us | 7.0, 8.1, 7.9, 62 us |
+| Puzzles, match-3: a move, a hint | 3.2, 7.2 us | 2.8, 6.0 us |
+| Puzzles, one move: pipes, blocks, tiles, numbers, packing | 0.24, 0.21, 0.13, 0.49, 1.63 us | 0.32, 0.31, 0.14, 0.59, 1.89 us |
+| Turns, begin (12 to 200), end, queue | 7.2, 0.60, 0.37 us | 1.9, 0.36, 0.34 us |
+| Card stack: deal, play, pass, shuffle, turn, view | 3.8, 1.86, 2.7, 4.3, 1.8, 1.8 us | 3.6, 0.72, 0.84, 0.95, 0.38, 0.73 us |
+| Factories, a step | 5.1 us | 1.6 us |
+| Rhythm: advance, press, begin, check | 0.83, 1.24, 0.49, 0.19 us | 0.54, 0.91, 0.57, 0.29 us |
+| Runs: generate, claim, finish, travel | 7.1, 4.4, 3.3, 3.6 us | 2.9, 0.53, 0.46, 0.51 us |
+| Card game: setup, step, actions, view | 10.9, 6.7, 3.2, 3.2 us | 8.3, 2.7, 2.0, 2.5 us |
+| Card game, a choice of the bot | 43 us | 6.9 us |
+| Card game: game of a view, value, faults, library file | 2.7, 0.09, 1.6, 6.7 us | 3.2, 0.25, 1.9, 15 us |
+| Tactics: cells in reach of a unit, over storeys too | 14.2, 17.7 us | 8.3, 8.8 us |
+| Tactics: a turn, actions, view, a round of orders | 7.1, 4.7, 3.3, 11.8 us | 1.6, 3.1, 1.7, 7.5 us |
+| Tactics, a choice of the bot | 77 us | 9.6 us |
+| Tactics: line, shot, cover, sight, distance | 0.16, 0.26, 0.15, 0.08, 0.03 us | 0.19, 0.29, 0.09, 0.09, 0.06 us |
+| Tactics: check of a state, scenario file | 0.23, 8.8 us | 0.38, 19 us |
+| Settlement: a tick with 12 people, with 30 to 80 | 3.6, 20.2 us | 3.7, 13.4 us |
+| Settlement, a tick of the planner, small and large | 0.37, 0.46 us | 0.79, 1.27 us |
+| Settlement: check of a state, files of laws, planner, grid | 0.41, 13.0, 9.6, 6.7 us | 0.81, 22.9, 15.7, 11.0 us |
+| Power grid: a tick with 14 parts, with 50 to 600, what is connected | 1.2, 91, 10.0 us | 0.80, 32, 8.0 us |
+| Jobs: a worker takes one, with a condition | 0.040, 0.041 us | 0.061, 0.068 us |
 
 The temperature of one cell costs a call (0.06 us), so code that reads many takes `HeatField::temperatures()` once.
 
@@ -73,7 +134,14 @@ The liquids work with both numbers of the simulation, `Fixed` and `FloatReal` (`
 search for neighbours of the particles, zones, the way to water bodies and floods (`LiquaZone.h`, `LiquaNereid.h`, `LiquaFlood.h`),
 scene data and components, as they stand on the ECS and on NEREID.
 
+The small ticks (character, blows, vehicles, drivers, perks, summons) are measured with the compiler of
+https://github.com/chromealex/fledge/pull/86; the one in `generated/VERSION` is a little slower until it is raised.
+
 ## Differences
+
+- A boss whose attack in progress is unknown (a broken save) gets no rest after it; the C++ threw an exception.
+- An unknown kind of a wound or an illness in a broken save is refused; the C++ threw an exception.
+- `confirmSummon` that refuses leaves the points as they are; before it wrote an empty record of points.
 
 - `HeatField` and `GroundField` have no choice of a SIMD backend any more: there is one code.
 - A soft body that is thrown stops 1 km from the corner of the field. The C++ ran over the end of its numbers there and could
@@ -88,6 +156,11 @@ scene data and components, as they stand on the ECS and on NEREID.
   work on them in place. Saves keep their order.
 - A burning spot of a map (`applyIgnition`) with a radius of more than 512 cells lights the grid; before it lit nothing.
 
+- `stepColony` gives `nullopt` and leaves the state as it was when laws or a state name something that is not there; before it threw
+  `std::out_of_range` halfway. Settlement files with a number such as `00` are refused.
+
+- MIMIC: `smoothTrack(track, settings)` smooths all joints; `smoothJoint` is gone.
+
 ## Loops that become SIMD
 
 The C compiler makes SIMD of a Fledge loop when the bounds checks can leave it: the innermost `for x in a..b`, an index that is the
@@ -96,6 +169,9 @@ arithmetic inside. `_pair` in `heat.fdg` and `_move` in `soft_ground.fdg` are ex
 
 Only few arrays may be in such a loop (up to four or five), as GCC gives up on more places that could overlap. So `heat.fdg` takes the
 neighbours two at a time.
+
+A choice in such a loop must not have the arithmetic behind it: write `1.0-min(1.0, a)` rather than a way out at 1 (`rest` and `spike` in
+`real.fdg`). Fetch what lies scattered in one loop and do the roots and divisions in the next one (`_press` in `liquid.fdg`).
 
 Do not take big arrays from the system at each call: 0.4 ms for the two of `conduct`. Work with a few rows (`soft_ground.fdg`), or let the
 caller keep them.

@@ -4,9 +4,8 @@
 #include <array>
 
 namespace nemi::studio {
-struct StudioRegionEdge { render::float3 a,b; char letter; };
 struct StudioRegionBorders {
-    std::vector<StudioRegionEdge> edges;
+    std::vector<fledge::BorderSegment> edges;
     using Rect=std::array<int,4>;
     Rect bounds{};
     float low=0,high=0;
@@ -36,11 +35,10 @@ struct StudioRegionBorders {
     void build(const editor::MapData& map,Rect area,float level,bool terrain,char selected) {
         bounds=area;edges.clear();stride=1;
         if(map.worldSpace || map.planet() || map.regions.size()!=size_t(map.w)*map.h)return;
-        const auto made=fledge::regionBorders(terrainPreviewGround(map,level,true),map.regions,
+        auto made=fledge::regionBorders(terrainPreviewGround(map,level,true),map.regions,
                                               {area[0],area[1],area[2],area[3]},terrain,selected);
         stride=made.stride;
-        edges.reserve(made.segments.size());
-        for(const auto& s:made.segments)edges.push_back({{s.ax,s.ay,s.az},{s.bx,s.by,s.bz},char(uint8_t(s.region))});
+        edges=std::move(made.segments);
     }
 };
 }

@@ -393,7 +393,7 @@ The MCP commands work in editor and headless `nemimcp` via `Workspace::call`; th
 The visual **SpectraFX** window now offers a **Типизированные модули**
 section per selected node. Use it for common Spawn/Initialize/Update/Output
 fields (number, integer, bool, string, choice and Vector3); the editor
-validates values against `engine/fx/SpectraModuleSchema.h` and preserves
+validates values against `engine/fledge/graph_nodes.fdg` and preserves
 unrelated node properties. Choose `+` to add a field and `x` to remove
 an explicit override. Use **Расширенные свойства (JSON)** for curves,
 gradients, nested modules and unsupported fields; a complex value must
@@ -743,7 +743,7 @@ Retrieve drafts with `fx_graph_draft_list`/`fx_graph_draft_get`,
 and publish via `fx_graph_draft_publish {name, expectedDraft, expected?}` (exact saved draft and original published graph for updates) only after the compiler
 accepts the complete graph. Existing `fx_graph_set` remains the
 strict direct-publication path. Native tooling reuses
-`engine/fx/SpectraAuthoring.h` via the canonical
+`engine/fledge/graph_edit.fdg` via the canonical
 `SpectraFX.h` include.
 
 The user explicitly deferred tests. This Stage-17 work is
@@ -1814,7 +1814,7 @@ The production Assets Browser (`apps/studio-web/src/components/AssetsPanel.tsx`)
 
 The production HTML5 graph panel now has a **Graph resource assets** selector for `SpriteOutput`, `TrailModule`, `MaterialModule`, and `MeshOutput`. The first three bind `properties.texture` as a `content/`-prefixed string using indexed texture assets. `MeshOutput` binds `properties.meshes` as a string array, replacing the first entry while retaining later mesh slots; it accepts indexed `model` importer assets. The asset sub-inspector reads the first mesh slot back for picker display.
 
-Native `SpectraAuthoring.h` declares `MeshOutput` default `{"meshes":["builtin:cube"]}` and `VfxGraph.h` requires a meshes property. This stage does **not** prove every model file is supported by the runtime mesh loader. Always validate through native `fx_graph_validate` before publishing. Tests are deferred.
+`graph_nodes.fdg` declares `MeshOutput` default `{"meshes":["builtin:cube"]}` and `VfxGraph.h` requires a meshes property. This stage does **not** prove every model file is supported by the runtime mesh loader. Always validate through native `fx_graph_validate` before publishing. Tests are deferred.
 
 ## Stage 47 — MeshOutput multi-slot editing
 
@@ -2133,8 +2133,8 @@ is used below level 1 even when filtered mode is enabled. Experimental
 `filteredFirstTransition=true` together with filteredContinuousLod enables
 the approximation at all levels; do not enable by default. Fractional
 amplitudes activate noise octaves, transport, morphological deformation
-and higher-tier parts smoothly. CPU `Field::sampleFiltered` and
-`marchContinuous(...,light,true)` expose the approximation. Integer tiers
+and higher-tier parts smoothly. CPU `Field::sample` and
+`Field::march` expose the approximation with `Field::Detail::Filtered`. Integer tiers
 share a single path. Conservative upper-tier bounds remain in force;
 existing 128-byte part stride, header mask bits 0..15 plus opt-in bit16.
 No new GPU buffers or duplicate renderer. Continuous morphology is not
@@ -2183,7 +2183,7 @@ No scene tile grid, per-source spatial table, mixed gas/functional batch,
 automatic per-effect quality or scene/Studio integration yet. Existing
 single Functional/Hybrid/Grid paths retained. Separate lazily allocated
 fence-gated batch slots, no additional shader resource binding.
-CPU reference BatchField sums independent field coefficients before ray
+CPU reference `sampleBatch`/`marchBatch` sum independent field coefficients before ray
 integration; it uses common full-detail shadow samples, not the existing
 single-field CPU shadow-tier cap. Standalone 44608 assertions PASS, actual
 CPU previews compare 3-effect shared and independent composition. Native
@@ -2279,8 +2279,8 @@ identity/pose/quality rules remain. Native Studio preview uses shared
 HDR batch renderer, existing timeline with authored time, play/pause/
 step/seek/restart/clear; no simulation checkpoints or parameter overrides.
 Preview uses shared material/settings, no separate GPU engine.
-Six native starting definitions in SpectraFunctionalPresets.h, existing
-fire example aliases them. Export/CPU preview examples available.
+Six native starting definitions in engine/fledge/field_presets.fdg
+(makeFunctionalPreset in C++). Export/CPU preview examples available.
 Standalone exact JSON parser + minimal dependency subset: 1262504 new
 assertions PASS; six serialized-graph CPU previews. 301234 scene/batch/
 tile regression assertions PASS. Native client/Studio build, web inspector,

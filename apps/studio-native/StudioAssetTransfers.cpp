@@ -19,15 +19,7 @@
 namespace fs=std::filesystem;
 namespace nemi::studio {
 namespace {
-void validateSegment(const std::string& s) {
-    if(s.empty()||s=="."||s==".."||s.size()>150||s.front()=='.'||
-       s.find_first_of("\\:")!=std::string::npos||
-       s.find('/')!=std::string::npos || s.back()=='.' || s.back()==' ' ||
-       fs::path(s).extension()==".meta")
-        throw std::runtime_error("Invalid content filename or directory: "+s);
-    for(unsigned char c:s)if(c<32||c==127)
-        throw std::runtime_error("Control characters are forbidden in content paths");
-}
+void validateSegment(const std::string& s) {fledge::checkFileName(s);}
 fs::path checkedFolder(const fs::path& project,const std::string& relative) {
     const fs::path root=studioContentRoot(project);
     if(relative.empty())return root;
@@ -1529,17 +1521,7 @@ std::string historyHash(const std::string& bytes){
 bool validHistoryDigest(const std::string& value){
     return value.size()==64&&value.find_first_not_of("0123456789abcdef")==std::string::npos;
 }
-void validateHistoryContentPath(const std::string& value,bool meta=false){
-    if(value.empty()||value.size()>1024||value.find('\\')!=std::string::npos||
-       fs::path(value).is_absolute()||fs::path(value).has_root_name())
-        throw std::runtime_error("Unsafe asset history path");
-    const auto path=fs::path(value);
-    for(const auto& part:path.parent_path())validateSegment(part.string());
-    if(meta){
-        if(path.extension()!=".meta")throw std::runtime_error("Invalid asset history sidecar path");
-        validateSegment(path.stem().string());
-    }else validateSegment(path.filename().string());
-}
+void validateHistoryContentPath(const std::string& value,bool meta=false){fledge::checkContentPath(value,meta);}
 void validateHistorySlot(const fs::path& project,const std::string& value,bool meta=false){
     if(meta&&!value.ends_with(".meta"))throw std::runtime_error("Invalid recovery sidecar path");
     const std::string payload=meta?value.substr(0,value.size()-5):value;
@@ -2054,9 +2036,6 @@ void studioApplyAssetHistoryReset(const fs::path& project,const std::string& tok
 }
 namespace {
 using BatchState=std::map<std::string,std::string>; // absent = empty, f/d prefix + digest
-bool batchOverlap(const std::string& a,const std::string& b){
-    return a==b||a.starts_with(b+"/")||b.starts_with(a+"/");
-}
 fs::path batchPath(const fs::path& root,const std::string& rel){
     if(rel.starts_with("content/")){
         const auto value=rel.substr(8);
@@ -2079,76 +2058,27 @@ std::string batchIdentity(const fs::path& path){
     if(!directory&&!fs::is_regular_file(status))throw std::runtime_error("Invalid coordinated history payload");
     return std::string(directory?"d":"f")+moveDigest(path,directory);
 }
-struct BatchTimeline {
-    BatchState initial;
-    std::vector<BatchState> phases;
-};
+using BatchTimeline=fledge::MoveTimeline;
 BatchTimeline batchTimeline(const fs::path& root,const std::vector<StudioBatchRelocation>& moves){
-    if(moves.size()>256)throw std::runtime_error("Invalid coordinated relocation count");
-    BatchTimeline timeline;
-    BatchState simulated;
-    std::set<std::string> folders;
-    for(const auto& m:moves)if(m.directory){folders.insert(m.from);folders.insert(m.to);}
     // The parent tree, not a separately addressable child path, is the
     // durable identity. Its live name may not exist until a previous move.
-    const auto advance=[&](const StudioBatchRelocation& m){
-        const auto change=[&](const std::string& key,const std::string& before,const std::string& after){
-            timeline.initial.try_emplace(key,before);
-            if(simulated.try_emplace(key,before).first->second!=before)
-                throw std::runtime_error("Inconsistent coordinated relocation chain");
-            simulated[key]=after;
-        };
-        const auto identity=std::string(m.directory?"d":"f")+m.digest;
-        if(m.parent.empty()){
-            change(m.from,identity,"");change(m.to,"",identity);
-        }else{
-            change(m.parent,"d"+m.parentBefore,"d"+m.parentAfter);
-            if(m.from.starts_with("content/"))change(m.to,"",identity);
-            else change(m.from,identity,"");
+    auto timeline=fledge::moveTimeline(moves);
+    for(const auto& m:moves)
+        if(m.parent.empty()){(void)batchPath(root,m.from);(void)batchPath(root,m.to);}
+        else{
+            const auto& slot=m.from.starts_with("content/")?m.to:m.from;
+            validateHistorySlot(root,slot);(void)batchPath(root,slot);
         }
-    };
-    for(size_t i=0;i<moves.size();++i){
-        const auto& m=moves[i];
-        if(m.from==m.to||!validHistoryDigest(m.digest)||
-           (!m.from.starts_with("content/")&&!m.to.starts_with("content/")))
-            throw std::runtime_error("Invalid coordinated relocation");
-        if(m.parent.empty()){
-            (void)batchPath(root,m.from);(void)batchPath(root,m.to);
-        }else{
-            const bool out=m.from.starts_with("content/");
-            const auto& live=out?m.from:m.to;
-            const auto& slot=out?m.to:m.from;
-            if(m.directory||!folders.count(m.parent)||!m.parent.starts_with("content/")||
-               !live.starts_with(m.parent+"/")||!studioRepairGltfExtension(live)||
-               !validHistoryDigest(m.parentBefore)||!validHistoryDigest(m.parentAfter)||
-               (out?(i+1>=moves.size()||moves[i+1].parent!=m.parent||moves[i+1].to!=live):
-                    (!i||moves[i-1].parent!=m.parent||moves[i-1].from!=live)))
-                throw std::runtime_error("Invalid nested version exchange");
-            validateHistoryContentPath(live.substr(8));
-            validateHistorySlot(root,slot);
-            (void)batchPath(root,slot);
-        }
-        advance(m);
-    }
-    for(auto it=timeline.initial.begin();it!=timeline.initial.end();++it)
-        for(auto next=std::next(it);next!=timeline.initial.end();++next)
-            if(batchOverlap(it->first,next->first))throw std::runtime_error("Nested relocation endpoints require separate history navigation");
-    simulated=timeline.initial;timeline.phases.push_back(simulated);
-    for(const auto& m:moves){
-        advance(m);
-        if(std::find(timeline.phases.begin(),timeline.phases.end(),simulated)!=timeline.phases.end())
-            throw std::runtime_error("Ambiguous coordinated relocation cycle");
-        timeline.phases.push_back(simulated);
-    }
     return timeline;
 }
 size_t batchPhase(const fs::path& root,const BatchTimeline& timeline){
-    BatchState actual;
-    for(const auto& [path,identity]:timeline.initial){
-        (void)identity;actual[path]=batchIdentity(batchPath(root,path));
-    }
+    std::vector<std::string> actual;
+    for(const auto& path:timeline.paths)actual.push_back(batchIdentity(batchPath(root,path)));
     size_t phase=0;bool found=false;
-    for(size_t i=0;i<timeline.phases.size();++i)if(timeline.phases[i]==actual){
+    for(size_t i=0;i<timeline.times();++i){
+        size_t same=0;
+        while(same<actual.size()&&timeline.at(i,same)==actual[same])++same;
+        if(same<actual.size())continue;
         if(found)throw std::runtime_error("Ambiguous coordinated recovery phase");
         found=true;phase=i;
     }
@@ -2196,7 +2126,7 @@ void validateBatchDocuments(const fs::path& root,const BatchTimeline& timeline,
         (void)editor::project_file_detail::safeTarget(root,rel,edit.reversiblePresence);
         if(edit.createOnly)throw std::runtime_error("Creation-only edit cannot enter asset batch");
         if(edit.reversiblePresence){
-            if(docs.size()!=1||!timeline.initial.empty()||!aiHistoryRelative(rel))
+            if(docs.size()!=1||!timeline.paths.empty()||!aiHistoryRelative(rel))
                 throw std::runtime_error("AI creation requires individual Asset History navigation");
             validateAiHistoryBytes(edit);
         }
@@ -2205,24 +2135,17 @@ void validateBatchDocuments(const fs::path& root,const BatchTimeline& timeline,
             if(!rel.starts_with("content/")||!studioStreamingResource(edit))throw std::runtime_error("Invalid coordinated streaming resource");
         }
         if(rel.starts_with("content/")&&studioRepairModelExtension(edit.path))studioValidateModelRepairBytes(edit);
-        for(const auto& [endpoint,identity]:timeline.initial){
-            (void)identity;if(batchOverlap(rel,endpoint))throw std::runtime_error("Document overlaps relocation; navigate separately");
-        }
         for(const size_t count:{edit.before.size(),edit.after.size()}){
             if(count>128u*1024u*1024u-bytes)throw std::runtime_error("Coordinated document budget exceeded");
             bytes+=count;
         }
     }
+    if(fledge::pathsCross(std::vector<std::string>(unique.begin(),unique.end()),timeline.paths))
+        throw std::runtime_error("Document overlaps relocation; navigate separately");
 }
 // Resource paths may be inside a moved directory whose destination parent
 // does not exist until the move. Validate lexical paths separately from live
 // filesystem targets, and prove the destination by following the entire chain.
-std::string batchResourceDestination(std::string path,const std::vector<StudioBatchRelocation>& moves){
-    for(const auto& m:moves)
-        if(path==m.from||(m.directory&&path.starts_with(m.from+"/")))
-            path=m.to+path.substr(m.from.size());
-    return path;
-}
 bool batchMetadataPath(const std::string& path){
     return path.ends_with(".meta")&&(path.starts_with("content/")||inRecoveryTrash(path));
 }
@@ -2234,12 +2157,16 @@ void validateMovingBatchResources(const fs::path& root,const std::vector<StudioB
     const std::vector<StudioBatchResourceEdit>& resources){
     if(resources.size()>32)throw std::runtime_error("Too many moving batch resource edits");
     size_t bytes=0;std::set<std::string> sources,targets;
-    for(const auto& resource:resources){
+    std::vector<std::string> paths;
+    for(const auto& resource:resources)paths.push_back(resource.edit.path.generic_string());
+    const auto destinations=fledge::followedFiles(paths,moves);
+    for(size_t i=0;i<resources.size();++i){
+        const auto& resource=resources[i];
         const auto& edit=resource.edit;
-        const auto source=edit.path.generic_string();
+        const auto& source=paths[i];
         const auto& target=resource.destination;
         if(source==target||!sources.insert(source).second||!targets.insert(target).second||
-           batchResourceDestination(source,moves)!=target)
+           destinations[i]!=target)
             throw std::runtime_error("Invalid moving resource chain");
         if(batchMetadataPath(source)&&batchMetadataPath(target)){
             validateBatchMetadataPath(root,source);validateBatchMetadataPath(root,target);
@@ -2281,7 +2208,8 @@ void checkFinalBatchPayloads(const fs::path& root,const BatchTimeline& timeline,
         std::swap(edit.before,edit.after);
         const auto path=edit.path;reverse.emplace(path,std::move(edit));
     }
-    for(const auto& [rel,expected]:timeline.phases.back()){
+    for(size_t i=0;i<timeline.paths.size();++i){
+        const auto& rel=timeline.paths[i];const auto& expected=timeline.at(timeline.times()-1,i);
         const auto path=batchPath(root,rel);
         std::string actual;
         if(existsOrSymlink(path)){
@@ -2298,7 +2226,7 @@ size_t batchPhaseWithResources(const fs::path& root,const BatchTimeline& timelin
     try{return batchPhase(root,timeline);}
     catch(const std::runtime_error&){
         checkFinalBatchPayloads(root,timeline,resources);
-        return timeline.phases.size()-1;
+        return timeline.times()-1;
     }
 }
 fs::path batchFolder(const fs::path& project){return fs::canonical(project)/".aiverse-cache"/"studio-history-batch";}
@@ -2388,9 +2316,8 @@ StudioBatchAssetPlan studioPlanAssetMoveChain(const fs::path& project,
             if(i%2==0){assetEndpoints.insert(from);assetEndpoints.insert(to);}
         }
     }
-    for(auto it=endpoints.begin();it!=endpoints.end();++it)
-        for(auto next=std::next(it);next!=endpoints.end();++next)
-            if(batchOverlap(*it,*next))throw std::runtime_error("Nested relocation endpoints require separate history navigation");
+    if(fledge::pathsNested(std::vector<std::string>(endpoints.begin(),endpoints.end())))
+        throw std::runtime_error("Nested relocation endpoints require separate history navigation");
     BatchState initial;
     std::map<std::string,std::string> origins;
     for(const auto& path:endpoints){
@@ -2477,19 +2404,23 @@ StudioBatchAssetPlan studioPlanAssetMoveChain(const fs::path& project,
     }
     for(const auto& ref:studioCollectGltfReferences(root,{})){
         for(const auto& endpoint:assetEndpoints){
-            if(!timeline.initial.at(endpoint).empty()||
-               !timeline.phases.back().at(endpoint).empty())continue;
+            const auto place=size_t(std::lower_bound(timeline.paths.begin(),timeline.paths.end(),endpoint)-timeline.paths.begin());
+            if(place==timeline.paths.size()||timeline.paths[place]!=endpoint)throw std::out_of_range("Unknown relocation endpoint");
+            if(!timeline.at(0,place).empty()||!timeline.at(timeline.times()-1,place).empty())continue;
             if(studioReferenceMatchesPath(ref.path,endpoint,true))
                 throw std::runtime_error("Move chain crosses an unresolved intermediate reference");
         }
     }
     std::vector<editor::ProjectFileEdit> retained;
+    std::vector<std::string> paths;
+    for(const auto& [path,edit]:overlay)if(edit.before!=edit.after)paths.push_back(path.lexically_relative(root).generic_string());
+    auto destinations=fledge::followedFiles(paths,out.relocations);
     for(auto& [path,edit]:overlay){
         if(edit.before==edit.after)continue;
-        edit.path=path.lexically_relative(root);
+        const auto& source=paths[retained.size()];
+        const auto& destination=destinations[retained.size()];
+        edit.path=fs::path(source);
         retained.push_back(edit);
-        const auto source=edit.path.generic_string();
-        const auto destination=batchResourceDestination(source,out.relocations);
         if(destination!=source)out.movingResources.push_back({edit,destination});
         else{
             auto absolute=edit;absolute.path=path;out.documents.push_back(std::move(absolute));
@@ -2500,9 +2431,12 @@ StudioBatchAssetPlan studioPlanAssetMoveChain(const fs::path& project,
     validateMovingBatchResources(root,out.relocations,out.movingResources);
     const auto generated=studioPlanGltfRepairs(root,net,&retained);
     if(generated.size()!=retained.size())throw std::runtime_error("Coordinated resource repair set changed");
+    paths.clear();
+    for(const auto& saved:retained)paths.push_back(saved.path.generic_string());
+    destinations=fledge::followedFiles(paths,out.relocations);
     for(size_t i=0;i<retained.size();++i){
         const auto& saved=retained[i];const auto& expected=generated[i];
-        const auto path=batchResourceDestination(saved.path.generic_string(),out.relocations);
+        const auto& path=destinations[i];
         if(saved.path!=expected.path||saved.before!=expected.before||
            saved.tailDigest!=expected.tailDigest||saved.tailBytes!=expected.tailBytes||
            studioCanonicalGltfRepair(path,saved.after,saved.tailDigest,saved.tailBytes)!=
@@ -2644,9 +2578,8 @@ StudioBatchAssetPlan studioPlanMixedAssetChain(const fs::path& project,
             endpoints.erase(path);
         }
     }
-    for(auto it=endpoints.begin();it!=endpoints.end();++it)
-        for(auto next=std::next(it);next!=endpoints.end();++next)
-            if(batchOverlap(*it,*next))throw std::runtime_error("Nested mixed history endpoints");
+    if(fledge::pathsNested(std::vector<std::string>(endpoints.begin(),endpoints.end())))
+        throw std::runtime_error("Nested mixed history endpoints");
     BatchState initial;
     std::map<std::string,std::string> origins;
     for(const auto& path:endpoints){
@@ -2697,7 +2630,8 @@ StudioBatchAssetPlan studioPlanMixedAssetChain(const fs::path& project,
         const auto cached=verifiedPayloads.find(key);
         if(cached!=verifiedPayloads.end())return cached->second;
         std::vector<std::string> uris;
-        auto doc=studioReadModelJson(file,modelBytes,ext==".glb");
+        std::optional<Json> doc;
+        if(const auto read=studioReadModelText(file,modelBytes,ext==".glb"))doc=studioParseModelText(*read);
         const auto edited=overlay.find(file);
         if(edited!=overlay.end()){
             const auto& edit=edited->second;
@@ -2993,10 +2927,13 @@ StudioBatchAssetPlan studioPlanMixedAssetChain(const fs::path& project,
     }
     const auto timeline=batchTimeline(root,out.relocations);
     if(batchPhase(root,timeline)!=0)throw std::runtime_error("Mixed history baseline changed");
+    std::vector<std::string> paths;
+    for(const auto& [path,edit]:overlay)if(edit.before!=edit.after)paths.push_back(path.lexically_relative(root).generic_string());
+    const auto destinations=fledge::followedFiles(paths,out.relocations);
+    size_t at=0;
     for(auto& [path,edit]:overlay){
         if(edit.before==edit.after)continue;
-        const auto source=path.lexically_relative(root).generic_string();
-        const auto destination=batchResourceDestination(source,out.relocations);
+        const auto& source=paths[at];const auto& destination=destinations[at++];
         if(destination!=source){
             if(inRecoveryTrash(destination)&&!destination.ends_with("/asset.meta"))
                 throw std::runtime_error("Nested Trash metadata requires separate navigation");
@@ -3056,7 +2993,7 @@ void studioRecoverHistoryBatch(const fs::path& project){
         moves.push_back({row.getStr("from"),row.getStr("to"),row.getStr("digest"),row.getBool("directory")});
         if(nested){
             auto& m=moves.back();m.parent=row.getStr("parent");
-            m.parentBefore=row.getStr("parentBefore");m.parentAfter=row.getStr("parentAfter");
+            m.before=row.getStr("parentBefore");m.after=row.getStr("parentAfter");
         }
     }
     for(const auto& row:body["documents"].items()){
@@ -3186,7 +3123,7 @@ void studioApplyHistoryBatch(const fs::path& project,const std::vector<StudioBat
             row.set("digest",Json::string(m.digest));row.set("directory",Json::fromBool(m.directory));
             if(!m.parent.empty()){
                 row.set("parent",Json::string(m.parent));
-                row.set("parentBefore",Json::string(m.parentBefore));row.set("parentAfter",Json::string(m.parentAfter));
+                row.set("parentBefore",Json::string(m.before));row.set("parentAfter",Json::string(m.after));
             }
             rows.push(std::move(row));
         }

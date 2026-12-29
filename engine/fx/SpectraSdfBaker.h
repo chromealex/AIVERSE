@@ -23,13 +23,6 @@ inline bool bakeStaticSdfModel(const std::string& path,const render::FileReader&
     if(!meshFromModelFile(path,reader,mesh)){error="model mesh unavailable";return false;}
     return bakeStaticSdf(mesh,dimension,transform,out,error);
 }
-inline Json staticSdfToJson(const StaticSdfVolume& sdf){
-    if(!sdf.dimension||sdf.dimension>kStaticSdfInlineMaxDimension||!sdf.valid())return {};
-    auto j=Json::object(),origin=Json::array(),samples=Json::array();
-    for(float x:{sdf.origin.x,sdf.origin.y,sdf.origin.z})origin.push(Json::number(double(x),9));
-    for(float x:sdf.samples)samples.push(Json::number(double(x),9));
-    j.set("origin",origin);j.set("spacing",Json::number(double(sdf.spacing),9));
-    j.set("dimension",Json::number(int64_t(sdf.dimension)));j.set("samples",samples);
-    return j;
-}
+// Null for one that is disabled, not valid or too large for JSON.
+Json staticSdfToJson(const StaticSdfVolume& sdf);
 }

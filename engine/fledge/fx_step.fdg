@@ -2,6 +2,7 @@
 //
 // GPU-TWIN: engine/compute/shaders/particles.fdg for the emitters that a graphics card can run whole. SIMD: exempt: particles that follow each
 // other belong to different emitters, with different parts to calculate.
+use distance_lattice as lattices
 use fx_spawn
 use fx_table as tb
 use fx_world as fw
@@ -14,7 +15,7 @@ const _HAS_ALTITUDE = 2
 const _HAS_GROUND = 4
 const _HAS_SCENE = 8
 
-fn _up(w: fw.World, place: vectors.Vec) -> vectors.Vec {
+fn up(w: fw.World, place: vectors.Vec) -> vectors.Vec {
 	fw.put(w.asked, 0, place)
 	let _answered = w.ask(fw.ASK_UP)
 	return fw.vec(w.asked, 0)
@@ -287,40 +288,7 @@ fn _sphere(w: fw.World, i, e, slot: int, share, scale, dt: f32, from: vectors.Ve
 	return _hit_at(w, i, e, slot, share, scale, dt, middle+normal*(radius+0.001), normal)
 }
 
-// A place in a volume of distances: how far the surface is and where away from it is.
-value struct _Near {
-	inside: bool
-	far: f32
-	out: vectors.Vec
-}
-
-fn _mix(a, b, f: f32) -> f32 = a+(b-a)*f
-
-fn _near(t: [f32], v: int, p: vectors.Vec) -> _Near {
-	let side = int(t[v])
-	let spacing = t[v+1]
-	let r = (p-tb.vec(t, v+2))*(1.0/spacing)
-	let most = f32(side-1)
-	if !(r.x>=0.0&&r.y>=0.0&&r.z>=0.0&&r.x<=most&&r.y<=most&&r.z<=most) { return _Near { inside: false, far: 0.0, out: vectors.vec(0.0, 0.0, 0.0) } }
-	let i = min(int(r.x), side-2)
-	let j = min(int(r.y), side-2)
-	let k = min(int(r.z), side-2)
-	let x = r.x-f32(i)
-	let y = r.y-f32(j)
-	let z = r.z-f32(k)
-	let s = v+5+(k*side+j)*side+i
-	let up = s+side*side
-	let a = t[s]
-	let b = t[s+1]
-	let c = t[s+side]
-	let d = t[s+side+1]
-	let e = t[up]
-	let f = t[up+1]
-	let g = t[up+side]
-	let h = t[up+side+1]
-	let out = vectors.vec(_mix(_mix(b-a, d-c, y), _mix(f-e, h-g, y), z), _mix(_mix(c-a, d-b, x), _mix(g-e, h-f, x), z), _mix(_mix(e-a, f-b, x), _mix(g-c, h-d, x), y))
-	return _Near { inside: true, far: _mix(_mix(_mix(a, b, x), _mix(c, d, x), y), _mix(_mix(e, f, x), _mix(g, h, x), y), z), out: out*(1.0/spacing) }
-}
+fn _near(t: [f32], v: int, p: vectors.Vec) -> lattices.Near = lattices.near(t, v+5, int(t[v]), 1.0/t[v+1], tb.vec(t, v+2), p)
 
 // A volume of distances. The way is looked at in pieces of half a sample, 64 at most, so a thin wall can be missed on a long way.
 fn _distances(w: fw.World, i, e, slot: int, share, scale, dt: f32, from: vectors.Vec, radius: f32) -> bool {
@@ -389,13 +357,13 @@ fn _ground(w: fw.World, i, e, slot: int, share, scale, dt: f32, body: f32) -> bo
 	let speed = w.p[i].speed
 	let height = w.emitters[e].height*scale
 	if w.s[fw.S_CURVED]&3==3 {
-		let up = _up(w, place)
+		let above = up(w, place)
 		fw.put(w.asked, 0, place)
 		let _answered = w.ask(fw.ASK_ALTITUDE)
 		let below = height+body-w.asked[0]
-		if !(below>0.0&&vectors.dot(speed, up)<0.0) { return false }
-		w.p[i].place = place+up*below
-		w.p[i].speed = _thrown(w, i, e, slot, share, scale, dt, speed, up)
+		if !(below>0.0&&vectors.dot(speed, above)<0.0) { return false }
+		w.p[i].place = place+above*below
+		w.p[i].speed = _thrown(w, i, e, slot, share, scale, dt, speed, above)
 		return true
 	}
 	w.asked[0] = place.x
@@ -509,7 +477,7 @@ fn _modules(w: fw.World, i, e, slot: int, share, scale, dt: f32, from: vectors.V
 	if w.emitters[e].force { speed = _force(w, i, e, slot, share, scale, dt, speed) }
 	if w.emitters[e].external>0.0 {
 		let wind = fw.vec(w.r, fw.R_WIND)
-		let here = w.s[fw.S_CURVED]&_HAS_UP!=0 ? upright(_up(w, w.p[i].place), wind) : wind
+		let here = w.s[fw.S_CURVED]&_HAS_UP!=0 ? upright(up(w, w.p[i].place), wind) : wind
 		speed = speed+here*(w.emitters[e].external*dt)
 		if slot>=0 { speed = _fields(w, i, e, slot, share, scale, dt, speed) }
 	}
@@ -540,7 +508,7 @@ fn _spin(w: fw.World, i, e, slot: int, share, scale, dt: f32, shown: vectors.Vec
 }
 
 // What pulls at a place.
-fn _pull(w: fw.World, place, gravity: vectors.Vec) -> vectors.Vec = w.s[fw.S_CURVED]&_HAS_UP!=0 ? upright(_up(w, place), gravity) : gravity
+fn _pull(w: fw.World, place, gravity: vectors.Vec) -> vectors.Vec = w.s[fw.S_CURVED]&_HAS_UP!=0 ? upright(up(w, place), gravity) : gravity
 
 // By which part the drag of an emitter slows a particle down.
 fn _dragged(w: fw.World, i, e: int, r: tb.Range, speed: vectors.Vec, share, dt: f32) -> f32 {
@@ -560,6 +528,7 @@ fn _plain(w: fw.World, first, owner: int, dt: f32) -> int {
 	let p = w.p
 	let q = w.q
 	let emitters = w.emitters
+	let keys = w.keys
 	var count = w.s[fw.S_PARTICLES]
 	var i = first
 	while i<count {
@@ -568,11 +537,13 @@ fn _plain(w: fw.World, first, owner: int, dt: f32) -> int {
 		let e = fw.emitter_of(w, effect, emitter)
 		if emitters[e].modules { return i }
 		let gravity = emitters[e].gravity
-		let drag = emitters[e].drag
 		let slowed = emitters[e].slowed
 		let evenly = emitters[e].slowed_evenly
-		let left = evenly ? 1.0/(1.0+drag.low*dt) : 1.0
-		let spin = emitters[e].spin
+		if evenly&&emitters[e].left_of!=dt {
+			emitters[e].left = 1.0/(1.0+emitters[e].drag.low*dt)
+			emitters[e].left_of = dt
+		}
+		let left = emitters[e].left
 		let spins = emitters[e].spins
 		while i<count&&q[i].effect==effect&&q[i].emitter==emitter {
 			if owner!=0&&q[i].owner!=owner { return i }
@@ -589,8 +560,29 @@ fn _plain(w: fw.World, first, owner: int, dt: f32) -> int {
 			}
 			let place = p[i].place
 			var speed = p[i].speed+gravity*(dt*p[i].scale*p[i].gravity)
-			if slowed { speed = speed*(evenly ? left : _dragged(w, i, e, drag, speed, min(age*per_life, 1.0), dt)) }
-			let turn = spins ? _turn(w, i, spin, e, min(age*per_life, 1.0), dt) : p[i].spin*dt
+			if evenly {
+				speed = speed*left
+			} else if slowed {
+				let drag = emitters[e].drag
+				var k = drag.low
+				if drag.keys!=0 {
+					k = fw.own_curve(keys, emitters[e].base/2, drag.curve, drag.keys, drag.lower, drag.lower_keys, min(age*per_life, 1.0), q[i].uid, 3)
+				} else if drag.low!=drag.high {
+					k += (drag.high-drag.low)*fw.own(q[i].uid, 3)
+				}
+				if emitters[e].drag_by_size {
+					let part = p[i].size/p[i].scale
+					k *= part*part
+				}
+				if emitters[e].drag_by_speed { k *= fw.long_of(speed)/p[i].scale }
+				speed = speed*(1.0/(1.0+k*dt))
+			}
+			var turn = p[i].spin*dt
+			if spins {
+				let side: f32 = q[i].flags&fw.TURNS_BACK!=0 ? -1.0 : 1.0
+				let spin = emitters[e].spin
+				turn = fw.own_curve(keys, emitters[e].base/2, spin.curve, spin.keys, spin.lower, spin.lower_keys, min(age*per_life, 1.0), q[i].uid, 31)*fw.DEGREE*dt*side
+			}
 			p[i].age = age
 			p[i].speed = speed
 			p[i].place = place+speed*dt

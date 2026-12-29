@@ -92,7 +92,6 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("video.rgb_to_nv12", "video", "engine/video/VideoColor.h", "engine/video/GpuVideoColor.h", BitExact) \
     X("video.rgba_halve", "video", "engine/video/VideoColor.h", "engine/video/GpuVideoColor.h", BitExact) \
     X("video.container", "video", "engine/video/Mp4.h", "", Exempt) \
-    X("mods.signature", "mods", "engine/mods/Ed25519.h", "", Exempt) \
     X("mods.resolve", "mods", "engine/mods/Mods.h", "", Exempt) \
     X("game.vehicle_dispatch", "game", "engine/vehicles/VehicleSystems.h", "", Exempt) \
     X("audio.emitter_lifetime", "audio", "engine/audio/AudioEmitter.h", "", Exempt) \

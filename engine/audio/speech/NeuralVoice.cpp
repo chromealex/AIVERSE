@@ -1,192 +1,132 @@
 #include "NeuralVoice.h"
 
-#include "engine/data/Json.h"
+#include "engine/fledge/Call.h"
+#include "engine/fledge/ReflectBytes.h"
 #include "engine/neural/NeuralSession.h"
 #include "engine/neural/OnnxReader.h"
 
 #include <algorithm>
 #include <chrono>
-#include <cmath>
+#include <cstddef>
+#include <cstring>
 #include <unordered_map>
 
 namespace nemi::audio::speech {
 
+namespace fc = fledge::detail;
+namespace {
+static_assert(sizeof(VoiceSymbols::Row) == sizeof(VoiceSymbol) && offsetof(VoiceSymbols::Row, from) == offsetof(VoiceSymbol, from) && offsetof(VoiceSymbols::Row, count) == offsetof(VoiceSymbol, count));
+static_assert(sizeof(Phone) == sizeof(SpeechPhone) && offsetof(Phone, word) == offsetof(SpeechPhone, word) && offsetof(Phone, ph) == offsetof(SpeechPhone, sound));
+
+template <class List> fc::Items all(const List& list) { return fc::items(std::span(list)); }
+
+int64_t packed(std::string_view symbol) {
+    uint64_t v = 0;
+    for (size_t i = 0; i < symbol.size() && i < 8; ++i) v |= uint64_t(uint8_t(symbol[i])) << (8 * i);
+    return int64_t(v);
+}
+
+// The letters of a line; with a plan also which of them are English.
+std::vector<VoiceLetter> lettersOf(std::span<const IpaToken> tokens, const Utterance* u = nullptr) {
+    std::vector<VoiceLetter> out;
+    out.reserve(tokens.size());
+    for (const IpaToken& t : tokens) {
+        bool english = false;
+        if (u && t.phone >= 0 && size_t(t.phone) < u->phones.size()) {
+            const int w = u->phones[size_t(t.phone)].word;
+            english = w >= 0 && size_t(w) < u->words.size() && u->words[size_t(w)].lang == Lang::En;
+        }
+        out.push_back({packed(t.symbol), t.phone, english});
+    }
+    return out;
+}
+
+std::vector<NeuralId> numbered(std::span<const VoiceLetter> line, std::span<const IpaToken> tokens, const PiperConfig& cfg, std::vector<std::string>* missing) {
+    std::vector<uint8_t> unknown(line.size());
+    std::vector<NeuralId> out;
+    {
+        const fc::ThreadMemory memory;
+        out = fc::copiedAs<NeuralId>((cfg.kokoro ? nemi_fdg_neural_kokoro : nemi_fdg_neural_piper)(fc::items(line), all(cfg.ids.rows), all(cfg.ids.numbers), all(unknown)));
+    }
+    if (missing && std::memchr(unknown.data(), 1, unknown.size())) for (size_t i = 0; i < unknown.size(); ++i)
+        if (unknown[i] && std::find(missing->begin(), missing->end(), tokens[i].symbol) == missing->end()) missing->push_back(tokens[i].symbol);
+    return out;
+}
+
+std::vector<int64_t> parted(const std::vector<NeuralId>& ids, std::vector<int>* owner, std::vector<int>* partner) {
+    std::vector<int64_t> out;
+    out.reserve(ids.size());
+    if (owner) { owner->clear(); owner->reserve(ids.size()); }
+    if (partner) { partner->clear(); partner->reserve(ids.size()); }
+    for (const NeuralId& n : ids) {
+        out.push_back(n.id);
+        if (owner) owner->push_back(n.owner);
+        if (partner) partner->push_back(n.partner);
+    }
+    return out;
+}
+
+void retimed(Utterance& u, std::span<const VoiceLetter> line, const std::vector<VoiceTime>& said, double total, int rate) {
+    std::vector<float> words(u.words.size() * 2);
+    {
+        const fc::ThreadMemory memory;
+        nemi_fdg_neural_retime(all(u.phones), fc::items(line), all(said), all(words), total, rate);
+    }
+    for (size_t w = 0; w < u.words.size(); ++w) if (words[2 * w] >= 0) { u.words[w].start = words[2 * w]; u.words[w].end = words[2 * w + 1]; }
+    u.seconds = float(total / double(std::max(1, rate)));
+}
+} // namespace
+
+std::span<const int64_t> VoiceSymbols::at(std::string_view symbol) const {
+    const int64_t key = packed(symbol);
+    const auto it = std::lower_bound(rows.begin(), rows.end(), key, [](const Row& r, int64_t k) { return r.letters < k; });
+    if (it == rows.end() || it->letters != key) return {};
+    return std::span(numbers).subspan(size_t(it->from), size_t(it->count));
+}
+void VoiceSymbols::erase(std::string_view symbol) {
+    std::erase_if(rows, [key = packed(symbol)](const Row& r) { return r.letters == key; });
+}
+
 bool parsePiperConfig(const std::string& json, PiperConfig& out, std::string& error) {
-    Json j;
-    try {
-        j = Json::parse(json);
-    } catch (const std::exception& e) {
-        error = std::string("voice config: ") + e.what();
-        return false;
+    std::vector<uint8_t> bytes;
+    {
+        const fc::ThreadMemory memory;
+        bytes = fc::copiedAs<uint8_t>(nemi_fdg_neural_file(fc::given(json)));
     }
-    if (!j.isObject()) { error = "voice config: must be an object"; return false; }
-    if (j["vocab"].isObject() && !j["phoneme_id_map"].isObject()) {   // Kokoro config.json
-        out = PiperConfig{};
-        out.kokoro = true;
-        for (auto& [sym, id] : j["vocab"].members())
-            if (id.isNumber()) out.ids[sym] = {id.integer(0)};
-        if (out.ids.empty()) { error = "voice config: empty vocab"; return false; }
-        out.sampleRate = int(j.getInt("sample_rate", 24000));
-        out.hop = int(j.getInt("hop_length", 600));
-        out.lengthScale = 1.f;
-        return true;
-    }
-    const Json& map = j["phoneme_id_map"];
-    if (!map.isObject() || map.size() == 0) { error = "voice config: no phoneme_id_map / vocab (not a Piper or Kokoro voice?)"; return false; }
+    if (bytes.empty()) { error = "voice config: not a JSON text"; return false; }
+    fledge::ReflectReader r{bytes.data(), bytes.size()};
+    if (std::string fault = r.word(); !fault.empty()) { error = std::move(fault); return false; }
     out = PiperConfig{};
-    for (auto& [sym, ids] : map.members()) {
-        std::vector<int64_t> v;
-        if (ids.isArray()) for (const Json& x : ids.items()) v.push_back(x.integer(0));
-        else if (ids.isNumber()) v.push_back(ids.integer(0));
-        if (!v.empty()) out.ids[sym] = std::move(v);
-    }
-    for (const char* need : {"_", "^", "$"})
-        if (!out.ids.count(need)) { error = std::string("voice config: phoneme_id_map lacks '") + need + "'"; return false; }
-    out.sampleRate = int(j["audio"].getInt("sample_rate", 22050));
-    out.hop = int(j.getInt("hop_length", 256));
-    out.speakers = int(std::max<int64_t>(1, j.getInt("num_speakers", 1)));
-    const Json& inf = j["inference"];
-    out.noiseScale = float(inf["noise_scale"].toDouble(out.noiseScale));
-    out.lengthScale = float(inf["length_scale"].toDouble(out.lengthScale));
-    out.noiseW = float(inf["noise_w"].toDouble(out.noiseW));
-    out.espeakVoice = j["espeak"].getStr("voice");
-    if (out.sampleRate <= 0 || out.hop <= 0) { error = "voice config: bad sample_rate / hop_length"; return false; }
+    out.kokoro = r.number<uint8_t>() != 0;
+    for (int* i : {&out.sampleRate, &out.hop, &out.speakers}) r.number(*i);
+    for (float* f : {&out.noiseScale, &out.lengthScale, &out.noiseW}) r.number(*f);
+    out.espeakVoice = r.word();
+    out.ids.rows.resize(r.count());
+    for (auto& row : out.ids.rows) r.number(row.letters);
+    r.count();
+    for (auto& row : out.ids.rows) r.number(row.from);
+    r.count();
+    for (auto& row : out.ids.rows) r.number(row.count);
+    out.ids.numbers.resize(r.count());
+    for (auto& n : out.ids.numbers) r.number(n);
     return true;
 }
 
 std::vector<int64_t> piperIds(std::span<const IpaToken> tokens, const PiperConfig& cfg, std::vector<int>* owner,
                               std::vector<std::string>* missing) {
-    std::vector<int64_t> ids;
-    if (owner) owner->clear();
-    auto add = [&](const std::string& sym, int who) {
-        auto it = cfg.ids.find(sym);
-        if (it == cfg.ids.end()) return false;
-        for (int64_t id : it->second) { ids.push_back(id); if (owner) owner->push_back(who); }
-        return true;
-    };
-    add("^", -1);
-    add("_", -1);
-    for (size_t i = 0; i < tokens.size(); ++i) {
-        if (!add(tokens[i].symbol, int(i))) {
-            if (missing && std::find(missing->begin(), missing->end(), tokens[i].symbol) == missing->end()) missing->push_back(tokens[i].symbol);
-            continue;
-        }
-        add("_", int(i));
-    }
-    add("$", -1);
-    return ids;
+    return parted(numbered(lettersOf(tokens), tokens, cfg, missing), owner, nullptr);
 }
 
 std::vector<int64_t> kokoroIds(std::span<const IpaToken> tokens, const Utterance& u, const PiperConfig& cfg,
                                std::vector<int>* owner, std::vector<int>* partner, std::vector<std::string>* missing) {
-    std::vector<int64_t> ids;
-    if (owner) owner->clear();
-    if (partner) partner->clear();
-    auto push = [&](int64_t id, int who, int second) {
-        ids.push_back(id);
-        if (owner) owner->push_back(who);
-        if (partner) partner->push_back(second);
-    };
-    auto find = [&](const std::string& sym) -> int64_t {
-        auto it = cfg.ids.find(sym);
-        return it == cfg.ids.end() || it->second.empty() ? -1 : it->second[0];
-    };
-    auto english = [&](size_t i) {
-        const int p = tokens[i].phone;
-        if (p < 0 || size_t(p) >= u.phones.size()) return false;
-        const int w = u.phones[size_t(p)].word;
-        return w >= 0 && size_t(w) < u.words.size() && u.words[size_t(w)].lang == Lang::En;
-    };
-    // English pairs Kokoro writes as one symbol (misaki), and single-symbol substitutions for symbols a vocab lacks.
-    static const struct { const char* a; const char* b; const char* to; } kPairs[] = {
-        {"o", "ʊ", "O"}, {"e", "ɪ", "A"}, {"a", "ɪ", "I"}, {"a", "ʊ", "W"}, {"ɔ", "ɪ", "Y"}, {"t", "ʃ", "ʧ"}, {"d", "ʒ", "ʤ"}};
-    static const struct { const char* from; const char* to; } kSubst[] = {{"ɵ", "o"}, {"ɭ", "l"}, {"ɚ", "ə"}, {"r", "ɹ"}};
-    push(0, -1, -1);
-    for (size_t i = 0; i < tokens.size(); ++i) {
-        const std::string& sym = tokens[i].symbol;
-        const bool en = english(i);
-        if (en && sym == "ː") continue;   // Kokoro English has no length marks
-        if (en && i + 1 < tokens.size()) {
-            bool merged = false;
-            for (const auto& pr : kPairs)
-                if (sym == pr.a && tokens[i + 1].symbol == pr.b) {
-                    const int64_t id = find(pr.to);
-                    if (id >= 0) { push(id, int(i), int(i + 1)); ++i; merged = true; }
-                    break;
-                }
-            if (merged) continue;
-        }
-        int64_t id = find(sym);
-        if (id < 0 || (en && sym == "r")) {
-            for (const auto& sb : kSubst)
-                if (sym == sb.from) { id = find(sb.to); break; }
-        }
-        if (id < 0) {
-            if (missing && std::find(missing->begin(), missing->end(), sym) == missing->end()) missing->push_back(sym);
-            continue;
-        }
-        push(id, int(i), -1);
-        if (en && sym == "ɚ") {   // ɚ -> əɹ: the r colouring is its own symbol in Kokoro
-            const int64_t r = find("ɹ");
-            if (r >= 0) push(r, int(i), -1);
-        }
-    }
-    push(0, -1, -1);
-    return ids;
+    return parted(numbered(lettersOf(tokens, &u), tokens, cfg, missing), owner, partner);
 }
 
 void retimePlan(Utterance& u, std::span<const IpaToken> tokens, std::span<const double> begin, std::span<const double> end,
                 double totalSamples, int sampleRate) {
-    const double rate = double(std::max(1, sampleRate));
-    const size_t n = u.phones.size();
-    std::vector<double> b(n, -1), e(n, -1);
-    for (size_t t = 0; t < tokens.size() && t < begin.size() && t < end.size(); ++t) {
-        const int p = tokens[t].phone;
-        if (p < 0 || size_t(p) >= n || begin[t] < 0) continue;
-        b[size_t(p)] = b[size_t(p)] < 0 ? begin[t] : std::min(b[size_t(p)], begin[t]);
-        e[size_t(p)] = std::max(e[size_t(p)], end[t]);
-    }
-    // Voiced phones without symbols (none in the map) sit at the end of the phone before them.
-    double cursor = 0;
-    for (size_t i = 0; i < n; ++i) {
-        if (u.phones[i].ph == Ph::Sil) continue;
-        if (b[i] < 0) { b[i] = e[i] = cursor; continue; }
-        b[i] = std::max(b[i], cursor);
-        e[i] = std::max(e[i], b[i]);
-        cursor = e[i];
-    }
-    // Pauses fill the gaps; a gap between two words without a pause stays with the earlier phone.
-    for (size_t i = 0; i < n; ++i) {
-        double prevEnd = 0, nextBegin = totalSamples;
-        for (size_t k = i; k-- > 0;) if (u.phones[k].ph != Ph::Sil) { prevEnd = e[k]; break; }
-        for (size_t k = i + 1; k < n; ++k) if (u.phones[k].ph != Ph::Sil) { nextBegin = b[k]; break; }
-        if (u.phones[i].ph == Ph::Sil) {
-            b[i] = prevEnd;
-            e[i] = std::max(prevEnd, nextBegin);
-        } else if (i + 1 < n && u.phones[i + 1].ph != Ph::Sil && nextBegin > e[i]) {
-            e[i] = nextBegin;
-        }
-    }
-    // Several pauses in a row share their gap.
-    for (size_t i = 0; i < n;) {
-        if (u.phones[i].ph != Ph::Sil) { ++i; continue; }
-        size_t j = i;
-        while (j < n && u.phones[j].ph == Ph::Sil) ++j;
-        const double s = b[i], len = e[i] - b[i];
-        for (size_t k = i; k < j; ++k) { b[k] = s + len * double(k - i) / double(j - i); e[k] = s + len * double(k - i + 1) / double(j - i); }
-        i = j;
-    }
-    for (size_t i = 0; i < n; ++i) {
-        u.phones[i].start = float(b[i] / rate);
-        u.phones[i].duration = float(std::max(0.0, e[i] - b[i]) / rate);
-    }
-    for (size_t w = 0; w < u.words.size(); ++w) {
-        double ws = -1, we = -1;
-        for (size_t i = 0; i < n; ++i)
-            if (u.phones[i].word == int(w)) { if (ws < 0) ws = b[i]; we = std::max(we, e[i]); }
-        if (ws >= 0) { u.words[w].start = float(ws / rate); u.words[w].end = float(we / rate); }
-    }
-    u.seconds = float(totalSamples / rate);
+    std::vector<VoiceTime> said;
+    for (size_t t = 0; t < tokens.size() && t < begin.size() && t < end.size(); ++t) said.push_back({begin[t], end[t]});
+    retimed(u, lettersOf(tokens), said, totalSamples, sampleRate);
 }
 
 NeuralVoice::NeuralVoice() = default;
@@ -362,70 +302,25 @@ bool NeuralVoice::speak(std::string_view text, const Voice& v, const SpeakOption
     Utterance u = plan(text, v, o);
     const std::vector<IpaToken> tokens = ipaTokens(u, text);
     out.sampleRate = cfg_.sampleRate;
-    std::vector<double> tb(tokens.size(), -1), te(tokens.size(), -1);
+    const std::vector<VoiceLetter> line = lettersOf(tokens, &u);
+    std::vector<VoiceTime> said(tokens.size(), VoiceTime{-1, -1});
     const float lengthScale = cfg_.lengthScale / std::clamp(v.rate, 0.25f, 4.f);
-    // Pieces that fit the id capacity: cut after a sentence end, else after a comma, else at a space.
-    const size_t cap = size_t(opt_.maxIds);
-    size_t first = 0;
-    while (first < tokens.size()) {
-        while (first < tokens.size() && tokens[first].symbol == " ") ++first;
-        if (first >= tokens.size()) break;
-        size_t last = first, used = 3, cutSentence = 0, cutComma = 0, cutSpace = 0;
-        while (last < tokens.size()) {
-            const bool known = cfg_.ids.count(tokens[last].symbol) != 0;
-            const size_t cost = cfg_.kokoro ? 1 : 2;
-            if (known && used + cost > cap) break;
-            used += known ? cost : 0;
-            const std::string& sym = tokens[last].symbol;
-            ++last;
-            if (sym == "." || sym == "!" || sym == "?") cutSentence = last;
-            else if (sym == "," || sym == ";" || sym == ":") cutComma = last;
-            else if (sym == " ") cutSpace = last;
-        }
-        if (last < tokens.size()) last = cutSentence > first ? cutSentence : cutComma > first ? cutComma : cutSpace > first ? cutSpace : last;
-        const std::span<const IpaToken> piece(tokens.data() + first, last - first);
-        std::vector<int> owner, partner;
-        const auto ids = cfg_.kokoro ? kokoroIds(piece, u, cfg_, &owner, &partner, &missing_) : piperIds(piece, cfg_, &owner, &missing_);
+    // Pieces that fit the id capacity.
+    for (size_t first = 0; first < tokens.size();) {
+        if (tokens[first].symbol == " ") { ++first; continue; }
+        const size_t last = size_t(nemi_fdg_neural_piece(all(line), all(cfg_.ids.rows), int(first), opt_.maxIds, cfg_.kokoro));
+        const auto numbers = numbered(std::span(line).subspan(first, last - first), std::span(tokens).subspan(first, last - first), cfg_, &missing_);
+        const auto ids = parted(numbers, nullptr, nullptr);
         std::vector<float> pcm, widths;
         if (cfg_.kokoro ? !runKokoro(ids, style, std::clamp(v.rate, 0.25f, 4.f), pcm, widths, error)
                         : !runIds(ids, lengthScale, speaker, pcm, widths, error))
             return false;
-        const double base = double(out.pcm.size());
-        double frames = 0;
-        for (float w : widths) frames += std::max(0.f, w);
-        const double perFrame = frames > 0 ? double(pcm.size()) / frames : 0.0;
-        double at = base;
-        for (size_t i = 0; i < widths.size() && i < owner.size(); ++i) {
-            const double len = double(std::max(0.f, widths[i])) * perFrame;
-            if (owner[size_t(i)] >= 0) {
-                const size_t t = first + size_t(owner[i]);
-                const bool pair = i < partner.size() && partner[i] >= 0;
-                if (tb[t] < 0) tb[t] = at;
-                te[t] = at + (pair ? len * 0.5 : len);
-                if (pair) {   // merged symbol (Kokoro English): the second phone takes the second half
-                    const size_t t2 = first + size_t(partner[i]);
-                    tb[t2] = at + len * 0.5;
-                    te[t2] = at + len;
-                }
-            }
-            at += len;
-        }
-        if (widths.empty()) {   // no durations: spread the piece's tokens evenly (lips approximate)
-            for (size_t t = first; t < last; ++t) {
-                tb[t] = base + double(pcm.size()) * double(t - first) / double(last - first);
-                te[t] = base + double(pcm.size()) * double(t - first + 1) / double(last - first);
-            }
-        }
+        nemi_fdg_neural_times(all(numbers), all(widths), int64_t(out.pcm.size()), int64_t(pcm.size()), int(first), int(last), all(said));
         out.pcm.insert(out.pcm.end(), pcm.begin(), pcm.end());
         first = last;
     }
-    float peak = 0;
-    for (float x : out.pcm) peak = std::max(peak, std::fabs(x));
-    if (peak > 1e-8f) {
-        const float g = std::clamp(v.volume, 0.f, 1.f) / peak;
-        for (float& x : out.pcm) x *= g;
-    }
-    retimePlan(u, tokens, tb, te, double(out.pcm.size()), out.sampleRate);
+    nemi_fdg_neural_level(all(out.pcm), v.volume);
+    retimed(u, line, said, double(out.pcm.size()), out.sampleRate);
     out.utterance = std::move(u);
     out.visemes = visemeKeys(out.utterance);
     lastSeconds_ = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();

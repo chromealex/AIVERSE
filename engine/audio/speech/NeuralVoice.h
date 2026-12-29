@@ -25,6 +25,8 @@
 // misaki set (oʊ -> O, eɪ -> A, aɪ -> I, aʊ -> W, ɔɪ -> Y, ɹ, ʧ, ʤ, no length marks); a merged pair's duration is
 // split between its two phones. Per-id durations come from the Round -> Clip of the duration predictor.
 //
+// The rules are Fledge (engine/fledge/neural_lines.fdg); here are the model and its session.
+//
 // Presentation only: noise comes from SessionOptions::seed (same seed, same audio), nothing feeds the simulation.
 // GPU-TWIN: exempt — the operators are SYNAPSE's (each has its GPU twin there); this file only maps symbols and times
 // (catalog audio.speech_neural, reason in docs/compute-gpu.md).
@@ -36,13 +38,21 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <vector>
 
 namespace nemi { class WorkerPool; }
 namespace nemi::neural { class NeuralSession; struct NeuralModel; }
 
 namespace nemi::audio::speech {
+
+// The numbers of every symbol of a voice (VoiceSymbol in neural_lines.fdg). A symbol has 8 bytes at most.
+struct VoiceSymbols {
+    struct Row { int64_t letters = 0; int32_t from = 0, count = 0; };
+    std::vector<Row> rows;                   // in order of `letters`: the bytes of the symbol, the first is the lowest
+    std::vector<int64_t> numbers;
+    std::span<const int64_t> at(std::string_view symbol) const;   // empty: the voice lacks it
+    void erase(std::string_view symbol);
+};
 
 struct PiperConfig {
     bool kokoro = false;           // Kokoro config ("vocab"), else Piper ("phoneme_id_map")
@@ -51,7 +61,7 @@ struct PiperConfig {
     int speakers = 1;
     float noiseScale = 0.667f, lengthScale = 1.f, noiseW = 0.8f;
     std::string espeakVoice;       // "ru", "en-us", ... (informational: VOCE does its own front end)
-    std::unordered_map<std::string, std::vector<int64_t>> ids;   // phoneme_id_map
+    VoiceSymbols ids;              // phoneme_id_map
 };
 // Reads a Piper voice config (<voice>.onnx.json) or a Kokoro config.json. False with a message when neither
 // phoneme_id_map nor vocab is there.

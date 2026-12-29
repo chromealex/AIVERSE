@@ -1,0 +1,426 @@
+// Kinds of roads: the ones that every game has and those of its rules "roadTypes" (docs/roads.md, Road types). Widths in the data are
+// metres and become cells of the map; heights stay metres. The order of the names is that of the enums of engine/roads/RoadNet.h.
+
+use data_fields as fields
+use game_data as data
+use json_tree
+use real
+
+// Widths in metres, speeds in km/h, spacing and offset of props in metres.
+const _LIBRARY = @"{
+  ""_city"": {""abstract"": true, ""category"": ""city"", ""surface"": ""asphalt"", ""speed"": 50,
+            ""lanes"": {""width"": 3.5}, ""sides"": {""curb"": ""low"", ""sidewalk"": 2.5, ""sidewalkSurface"": ""paving""}},
+  ""_rural"": {""abstract"": true, ""category"": ""rural"", ""surface"": ""asphalt"", ""speed"": 80, ""crossings"": false,
+             ""lanes"": {""width"": 3.25}, ""sides"": {""curb"": ""shoulder"", ""shoulder"": 1.5, ""shoulderSurface"": ""gravel""}},
+  ""_highway"": {""abstract"": true, ""category"": ""highway"", ""surface"": ""asphalt"", ""speed"": 110, ""crossings"": false, ""centre"": ""none"",
+               ""lanes"": {""width"": 3.75}, ""median"": {""width"": 3, ""surface"": ""concrete"", ""barrier"": ""concrete""},
+               ""sides"": {""curb"": ""none"", ""shoulder"": 2.5, ""shoulderSurface"": ""asphalt"", ""barrier"": ""guardrail""}},
+  ""_path"": {""abstract"": true, ""category"": ""path"", ""speed"": 5, ""centre"": ""none"", ""laneLines"": false, ""crossings"": false,
+            ""lanes"": {""forward"": 0, ""backward"": 0}, ""sides"": {""curb"": ""none""}},
+
+  ""street_2"": {""extends"": ""_city"", ""name"": ""Улица, 2 полосы"", ""lanes"": {""forward"": 1, ""backward"": 1},
+               ""props"": [{""shape"": ""lamp"", ""side"": 0, ""spacing"": 24, ""offset"": 0.4}]},
+  ""street_2_parking"": {""extends"": ""_city"", ""name"": ""Улица с парковкой"", ""lanes"": {""forward"": [""car"", ""parking""], ""backward"": [""car"", ""parking""]},
+               ""props"": [{""shape"": ""lamp"", ""side"": 0, ""spacing"": 24, ""offset"": 0.4}, {""shape"": ""tree"", ""side"": 0, ""spacing"": 12, ""phase"": 6, ""offset"": 1.2}]},
+  ""street_2_trees"": {""extends"": ""_city"", ""name"": ""Улица с деревьями"", ""lanes"": {""forward"": 1, ""backward"": 1}, ""sides"": {""sidewalk"": 4},
+               ""props"": [{""shape"": ""lamp"", ""side"": 0, ""spacing"": 24, ""offset"": 0.4}, {""shape"": ""tree"", ""side"": 0, ""spacing"": 10, ""phase"": 5, ""offset"": 1.6},
+                         {""shape"": ""flowerbed"", ""side"": 0, ""spacing"": 20, ""phase"": 10, ""offset"": 1.6}]},
+  ""avenue_4"": {""extends"": ""_city"", ""name"": ""Проспект, 4 полосы"", ""centre"": ""double"", ""lanes"": {""forward"": 2, ""backward"": 2}, ""sides"": {""sidewalk"": 3.5},
+               ""props"": [{""shape"": ""lamp"", ""side"": 0, ""spacing"": 28, ""offset"": 0.4}, {""shape"": ""tree"", ""side"": 0, ""spacing"": 12, ""phase"": 6, ""offset"": 2.2}]},
+  ""avenue_6"": {""extends"": ""_city"", ""name"": ""Проспект, 6 полос"", ""centre"": ""none"", ""lanes"": {""forward"": 3, ""backward"": 3},
+               ""median"": {""width"": 2, ""surface"": ""grass"", ""curb"": true}, ""sides"": {""sidewalk"": 4},
+               ""props"": [{""shape"": ""lamp"", ""side"": 2, ""spacing"": 30}, {""shape"": ""tree"", ""side"": 0, ""spacing"": 12, ""phase"": 6, ""offset"": 2.5}]},
+  ""avenue_bus"": {""extends"": ""_city"", ""name"": ""Проспект с автобусной полосой"", ""centre"": ""none"", ""lanes"": {""forward"": [""car"", ""bus""], ""backward"": [""car"", ""bus""]},
+               ""median"": {""width"": 1, ""surface"": ""concrete"", ""curb"": true}, ""sides"": {""sidewalk"": 3.5},
+               ""props"": [{""shape"": ""lamp"", ""side"": 2, ""spacing"": 30}, {""shape"": ""bollard"", ""side"": 0, ""spacing"": 4, ""offset"": 0.2}]},
+  ""boulevard"": {""extends"": ""_city"", ""name"": ""Бульвар"", ""centre"": ""none"", ""lanes"": {""forward"": 2, ""backward"": 2},
+               ""median"": {""width"": 8, ""surface"": ""grass"", ""curb"": true}, ""sides"": {""sidewalk"": 3},
+               ""props"": [{""shape"": ""tree"", ""side"": 2, ""spacing"": 9, ""offset"": -2}, {""shape"": ""tree"", ""side"": 2, ""spacing"": 9, ""offset"": 2},
+                         {""shape"": ""lamp"", ""side"": 2, ""spacing"": 27, ""phase"": 4.5}, {""shape"": ""flowerbed"", ""side"": 2, ""spacing"": 27, ""phase"": 13.5},
+                         {""shape"": ""lamp"", ""side"": 0, ""spacing"": 27, ""offset"": 0.4}]},
+  ""one_way_1"": {""extends"": ""_city"", ""name"": ""Односторонняя, 1 полоса"", ""centre"": ""none"", ""lanes"": {""forward"": 1, ""backward"": 0}, ""sides"": {""sidewalk"": 2},
+               ""props"": [{""shape"": ""lamp"", ""side"": 1, ""spacing"": 24, ""offset"": 0.4}]},
+  ""one_way_2"": {""extends"": ""_city"", ""name"": ""Односторонняя, 2 полосы"", ""centre"": ""none"", ""lanes"": {""forward"": 2, ""backward"": 0},
+               ""props"": [{""shape"": ""lamp"", ""side"": 0, ""spacing"": 24, ""offset"": 0.4}]},
+  ""one_way_3"": {""extends"": ""_city"", ""name"": ""Односторонняя, 3 полосы"", ""centre"": ""none"", ""lanes"": {""forward"": 3, ""backward"": 0}, ""sides"": {""sidewalk"": 3},
+               ""props"": [{""shape"": ""lamp"", ""side"": 0, ""spacing"": 26, ""offset"": 0.4}]},
+  ""alley"": {""extends"": ""_city"", ""name"": ""Переулок"", ""centre"": ""none"", ""laneLines"": false, ""speed"": 20, ""lanes"": {""forward"": 1, ""backward"": 1, ""width"": 2.75},
+               ""sides"": {""sidewalk"": 1.2}, ""props"": [{""shape"": ""pole"", ""side"": 1, ""spacing"": 30, ""offset"": 0.2}]},
+  ""cobble_street"": {""extends"": ""_city"", ""name"": ""Брусчатка"", ""surface"": ""cobble"", ""centre"": ""none"", ""laneLines"": false, ""speed"": 30,
+               ""lanes"": {""forward"": 1, ""backward"": 1, ""width"": 3}, ""sides"": {""sidewalk"": 2, ""curb"": ""high""},
+               ""props"": [{""shape"": ""lamp"", ""side"": 0, ""spacing"": 18, ""offset"": 0.4}]},
+  ""pedestrian"": {""extends"": ""_path"", ""name"": ""Пешеходная улица"", ""category"": ""city"", ""sides"": {""sidewalk"": 4, ""sidewalkSurface"": ""paving""},
+               ""props"": [{""shape"": ""lamp"", ""side"": 0, ""spacing"": 20, ""offset"": 0.3}, {""shape"": ""tree"", ""side"": 0, ""spacing"": 14, ""phase"": 7, ""offset"": 1.5},
+                         {""shape"": ""flowerbed"", ""side"": 0, ""spacing"": 14, ""offset"": 1.5}]},
+
+  ""highway_4"": {""extends"": ""_highway"", ""name"": ""Шоссе 2×2"", ""lanes"": {""forward"": 2, ""backward"": 2},
+               ""props"": [{""shape"": ""lamp"", ""side"": 2, ""spacing"": 40}]},
+  ""highway_6"": {""extends"": ""_highway"", ""name"": ""Шоссе 3×3"", ""lanes"": {""forward"": 3, ""backward"": 3},
+               ""props"": [{""shape"": ""lamp"", ""side"": 2, ""spacing"": 40}]},
+  ""highway_ramp"": {""extends"": ""_highway"", ""name"": ""Съезд"", ""speed"": 60, ""lanes"": {""forward"": 1, ""backward"": 0, ""width"": 4},
+               ""median"": {""width"": 0, ""barrier"": ""none""}, ""sides"": {""shoulder"": 1.5}},
+  ""highway_ramp_2"": {""extends"": ""_highway"", ""name"": ""Съезд, 2 полосы"", ""speed"": 60, ""lanes"": {""forward"": 2, ""backward"": 0},
+               ""median"": {""width"": 0, ""barrier"": ""none""}, ""sides"": {""shoulder"": 1.5}},
+
+  ""rural_2"": {""extends"": ""_rural"", ""name"": ""Загородная, 2 полосы"", ""lanes"": {""forward"": 1, ""backward"": 1},
+               ""props"": [{""shape"": ""pole"", ""side"": 1, ""spacing"": 40, ""offset"": 2.5}]},
+  ""rural_2_guard"": {""extends"": ""_rural"", ""name"": ""Загородная с отбойником"", ""lanes"": {""forward"": 1, ""backward"": 1},
+               ""sides"": {""barrier"": ""guardrail""}},
+  ""rural_4"": {""extends"": ""_rural"", ""name"": ""Загородная, 4 полосы"", ""centre"": ""double"", ""speed"": 90, ""lanes"": {""forward"": 2, ""backward"": 2, ""width"": 3.5},
+               ""sides"": {""shoulder"": 2, ""shoulderSurface"": ""asphalt""}, ""props"": [{""shape"": ""pole"", ""side"": 1, ""spacing"": 45, ""offset"": 3}]},
+  ""country_lane"": {""extends"": ""_rural"", ""name"": ""Просёлок"", ""speed"": 50, ""centre"": ""none"", ""laneLines"": false, ""lanes"": {""forward"": 1, ""backward"": 1, ""width"": 2.75},
+               ""sides"": {""shoulder"": 1, ""shoulderSurface"": ""grass""}},
+  ""gravel_road"": {""extends"": ""_rural"", ""name"": ""Гравийная дорога"", ""surface"": ""gravel"", ""speed"": 40, ""centre"": ""none"", ""laneLines"": false,
+               ""lanes"": {""forward"": 1, ""backward"": 1, ""width"": 3}, ""sides"": {""shoulder"": 0.8, ""shoulderSurface"": ""grass""}},
+  ""dirt_road"": {""extends"": ""_rural"", ""name"": ""Грунтовка"", ""surface"": ""dirt"", ""speed"": 30, ""centre"": ""none"", ""laneLines"": false,
+               ""lanes"": {""forward"": 1, ""backward"": 1, ""width"": 2.8}, ""sides"": {""shoulder"": 0.6, ""shoulderSurface"": ""grass""}},
+  ""rural_bridge"": {""extends"": ""_rural"", ""name"": ""Мост загородный"", ""speed"": 50, ""centre"": ""none"", ""laneLines"": false,
+               ""lanes"": {""forward"": 1, ""backward"": 1, ""width"": 3}, ""sides"": {""shoulder"": 0.5, ""shoulderSurface"": ""asphalt"", ""barrier"": ""guardrail""}},
+  ""farm_track"": {""extends"": ""_rural"", ""name"": ""Полевая дорога"", ""surface"": ""dirt"", ""speed"": 20, ""centre"": ""none"", ""laneLines"": false,
+               ""lanes"": {""forward"": 1, ""backward"": 0, ""width"": 3}, ""sides"": {""shoulder"": 0.5, ""shoulderSurface"": ""grass""}},
+
+  ""footpath"": {""extends"": ""_path"", ""name"": ""Тротуар-дорожка"", ""sides"": {""sidewalk"": 1, ""sidewalkSurface"": ""paving""}},
+  ""park_path"": {""extends"": ""_path"", ""name"": ""Парковая дорожка"", ""sides"": {""sidewalk"": 1.25, ""sidewalkSurface"": ""gravel""},
+               ""props"": [{""shape"": ""lamp"", ""side"": 1, ""spacing"": 22, ""offset"": 0.3}]},
+  ""trail"": {""extends"": ""_path"", ""name"": ""Тропа"", ""sides"": {""sidewalk"": 0.6, ""sidewalkSurface"": ""dirt""}}
+}"
+
+const _USES = "car bus parking bike tram"
+const _CURBS = "none low high sloped shoulder"
+const _BARRIERS = "none guardrail concrete fence wall hedge"
+const _SURFACES = "asphalt concrete cobble paving gravel dirt grass"
+const _LINES = "none dashed solid double yellow"
+const _SHAPES = "lamp tree bush flowerbed bollard pole bench sign"
+const _PARKING = 2
+const _DEEPEST = 16 // kinds that extend each other
+
+struct Lane[T] {
+	use_of: int
+	width: T
+}
+
+struct Side[T] {
+	curb: int
+	curb_height, shoulder: T
+	shoulder_surface: int
+	sidewalk: T
+	sidewalk_surface, barrier: int
+	barrier_height: T
+}
+
+struct Prop[T] {
+	shape, model, unit: str
+	side: int
+	spacing, phase, offset, scale: T
+	on_bridges: bool
+}
+
+struct Kind[T] {
+	id, name, category: str
+	forward, backward: [Lane[T]]
+	median: T
+	median_surface, median_barrier: int
+	left, right: Side[T]
+	surface, centre: int
+	lane_lines, crossings: bool
+	speed: T // metres in a second
+	props: [Prop[T]]
+	look: data.Node
+	builtin: bool
+}
+
+// The place of a text among `names`, `other` if there is none.
+fn _choice(x: data.Node, names: str, other: int, place: str) -> int! {
+	if x.kind==data.NOTHING { return other }
+	let said = x.kind==data.TEXT ? x.text : ""
+	let list = split(names, " ")
+	for i in 0..len(list) { if list[i]==said { return i } }
+	fail($"{place}: unknown value '{said}' ({join(list, ", ")})")
+}
+
+// b over a: objects become one, everything else and the props are replaced.
+fn _merged(a, b: data.Node) -> data.Node {
+	if a.kind!=data.OBJECT||b.kind!=data.OBJECT { return b }
+	let out = data.Node { kind: data.OBJECT, text: "", names: copy(a.names), items: copy(a.items) }
+	for i in 0..len(b.names) {
+		let name = b.names[i]
+		data.put(out, name, name=="props" ? b.items[i] : _merged(data.member(out, name), b.items[i]))
+	}
+	return out
+}
+
+// Metres of the data as cells; `cell` is what one metre is.
+fn _cells[T: real.Real](at: data.Node, name: str, other: T, cell: T, place: str) -> T! {
+	let x = data.member(at, name)
+	if x.kind==data.NOTHING { return other*cell }
+	if x.kind!=data.NUMBER { fail($"{place}.{name}: a number (metres)") }
+	let metres = fields.number(x, other)?
+	if metres<real.whole(cell, 0) { fail($"{place}.{name}: must not be negative") }
+	return metres*cell
+}
+
+fn _lanes[T: real.Real](lanes: data.Node, name: str, width: T, cell: T, kind: str) -> [Lane[T]]! {
+	let x = data.member(lanes, name)
+	let place = $"{kind}.lanes.{name}"
+	let out: [Lane[T]] = []
+	if x.kind==data.NOTHING { return out }
+	if x.kind==data.NUMBER {
+		let n = fields.whole(x, 0)?
+		if n<0||n>8 { fail(place+": 0..8 lanes") }
+		for _ in 0..int(n) { push(out, Lane { use_of: 0, width: width }) }
+		return out
+	}
+	if x.kind!=data.LIST { fail(place+": a number of lanes or a list of lanes (centre outwards)") }
+	if len(x.items)>8 { fail(place+": at most 8 lanes") }
+	let zero = real.whole(cell, 0)
+	for i in 0..len(x.items) {
+		let l = x.items[i]
+		let at = $"{place}[{i}]"
+		if l.kind!=data.TEXT&&l.kind!=data.OBJECT { fail(at+": \"car\" / \"bus\" / \"parking\" / \"bike\" / \"tram\" or {\"use\", \"width\"}") }
+		let one = l.kind==data.TEXT ? (_choice(l, _USES, 0, at)?) : (_choice(data.member(l, "use"), _USES, 0, at+".use")?)
+		let wide = data.has_name(l, "width") ? (_cells(l, "width", zero, cell, at)?) : width
+		if !(zero<wide) { fail(at+".width: must be positive") }
+		push(out, Lane { use_of: one, width: wide })
+	}
+	// Traffic drives on the inner lanes and parks at the kerb.
+	for i in 0..len(out)-1 {
+		if out[i].use_of==_PARKING { fail(place+": a parking lane must be the outermost one") }
+	}
+	return out
+}
+
+fn _side[T: real.Real](x: data.Node, cell: T, place: str) -> Side[T]! {
+	let zero = real.whole(cell, 0)
+	let curb = _choice(data.member(x, "curb"), _CURBS, 0, place+".curb")?
+	let curb_height = data.has_name(x, "curbHeight") ? (fields.number_in(x, "curbHeight", zero)?) : real.ratio(cell, 3, 20)
+	let shoulder = _cells(x, "shoulder", zero, cell, place)?
+	let shoulder_surface = _choice(data.member(x, "shoulderSurface"), _SURFACES, 4, place+".shoulderSurface")?
+	let sidewalk = _cells(x, "sidewalk", zero, cell, place)?
+	let sidewalk_surface = _choice(data.member(x, "sidewalkSurface"), _SURFACES, 3, place+".sidewalkSurface")?
+	let barrier = _choice(data.member(x, "barrier"), _BARRIERS, 0, place+".barrier")?
+	let barrier_height = fields.number_in(x, "barrierHeight", zero)?
+	return Side { curb, curb_height, shoulder, shoulder_surface, sidewalk, sidewalk_surface, barrier, barrier_height }
+}
+
+fn _object(x: data.Node) -> data.Node = x.kind==data.OBJECT ? x : data.new_object()
+
+fn _prop[T: real.Real](x: data.Node, cell: T, place: str) -> Prop[T]! {
+	let shape = data.text_in(x, "shape", "")
+	let model = data.text_in(x, "model", "")
+	let unit = data.text_in(x, "type", "")
+	if shape==""&&model==""&&unit=="" { fail(place+": \"shape\", \"model\" or \"type\"") }
+	if shape!="" { let _ = _choice(data.member(x, "shape"), _SHAPES, 0, place+".shape")? }
+	let side = fields.whole_in(x, "side", 0)?
+	if side<-1||side>2 { fail(place+".side: -1 left, 1 right, 0 both, 2 median") }
+	let zero = real.whole(cell, 0)
+	let spacing = _cells(x, "spacing", real.whole(cell, 24), cell, place)?
+	if spacing<real.ratio(cell, 1, 4) { fail(place+".spacing: too small") }
+	let phase = _cells(x, "phase", zero, cell, place)?
+	let offset = data.has_name(x, "offset") ? (fields.number_in(x, "offset", zero)?)*cell : zero // below 0 on the median: left of its centre
+	let scale = data.has_name(x, "scale") ? (fields.number_in(x, "scale", zero)?) : real.whole(cell, 1)
+	// Plants do not grow on a bridge unless they are asked to.
+	let on_bridges = fields.flag_in(x, "onBridges", shape!="tree"&&shape!="bush"&&shape!="flowerbed")
+	return Prop { shape, model, unit, side: int(side), spacing, phase, offset, scale, on_bridges }
+}
+
+fn _kind[T: real.Real](id: str, x: data.Node, cell: T, builtin: bool) -> Kind[T]! {
+	let place = $"roadTypes '{id}'"
+	let zero = real.whole(cell, 0)
+	let _ = _choice(data.member(x, "category"), "city rural highway path", 0, place+".category")?
+	let lanes = data.member(x, "lanes")
+	let width = _cells(lanes, "width", real.ratio(cell, 7, 2), cell, place+".lanes")?
+	if !(zero<width) { fail(place+".lanes.width: must be positive") }
+	let forward = _lanes(lanes, "forward", width, cell, place)?
+	let backward = _lanes(lanes, "backward", width, cell, place)?
+	let middle = data.member(x, "median")
+	var median = zero
+	var median_surface = 1
+	var median_barrier = 0
+	var look = data.new_object()
+	if middle.kind==data.NUMBER { median = fields.number(middle, zero)?*cell }
+	if middle.kind==data.OBJECT {
+		median = _cells(middle, "width", zero, cell, place+".median")?
+		median_surface = _choice(data.member(middle, "surface"), _SURFACES, 1, place+".median.surface")?
+		median_barrier = _choice(data.member(middle, "barrier"), _BARRIERS, 0, place+".median.barrier")?
+		if fields.flag_in(middle, "curb", false) {
+			let raised = data.new_object()
+			data.put(raised, "curb", data.member(middle, "curb"))
+			data.put(look, "median", raised)
+		}
+	}
+	let both = _object(data.member(x, "sides"))
+	let left = _side(_merged(both, _object(data.member(x, "left"))), cell, place+".left")?
+	let right = _side(_merged(both, _object(data.member(x, "right"))), cell, place+".right")?
+	let surface = _choice(data.member(x, "surface"), _SURFACES, 0, place+".surface")?
+	let centre = _choice(data.member(x, "centre"), _LINES, 1, place+".centre")?
+	var speed = real.whole(cell, 13)
+	if data.has_name(x, "speed") {
+		let fast = fields.number_in(x, "speed", zero)?
+		if !(zero<fast) { fail(place+".speed: km/h, positive") }
+		speed = fast/real.ratio(cell, 36, 10)
+	}
+	let list = data.member(x, "props")
+	if list.kind!=data.NOTHING&&list.kind!=data.LIST { fail(place+".props: a list") }
+	let props: [Prop[T]] = []
+	for i in 0..len(list.items) { push(props, _prop(list.items[i], cell, $"{place}.props[{i}]")?) }
+	if data.has_name(x, "look") { look = _merged(look, data.member(x, "look")) }
+	if len(forward)==0&&len(backward)==0&&!(zero<left.sidewalk)&&!(zero<right.sidewalk) {
+		fail(place+": no lanes and no sidewalk: nothing to draw")
+	}
+	return Kind {
+		id, name: data.text_in(x, "name", id), category: data.text_in(x, "category", "city"), forward, backward, median, median_surface,
+		median_barrier, left, right, surface, centre, lane_lines: fields.flag_in(x, "laneLines", true),
+		crossings: fields.flag_in(x, "crossings", true), speed, props, look, builtin
+	}
+}
+
+// A kind with all that it extends.
+fn _whole(id: str, raw, done: {str: data.Node}, depth: int) -> data.Node! {
+	if has(done, id) { return done[id] }
+	if !has(raw, id) { fail($"roadTypes: unknown type '{id}'") }
+	if depth>_DEEPEST { fail($"roadTypes '{id}': \"extends\" loops") }
+	var x = raw[id]
+	let base = data.text_in(x, "extends", "")
+	if base!="" { x = _merged(data.without(data.without(_whole(base, raw, done, depth+1)?, "abstract"), "name"), x) }
+	x = data.without(x, "extends")
+	done[id] = x
+	return x
+}
+
+// Metres in a cell, for those who only ask: 4 if the rules say nothing good.
+fn metres[T: real.Real](rules: data.Node, some: T) -> T! {
+	let zero = real.whole(some, 0)
+	let said = data.has_name(rules, "cellMeters") ? (fields.number_in(rules, "cellMeters", zero)?) : zero
+	return zero<said ? said : real.whole(some, 4)
+}
+
+// `rules` is an object of kinds by their names, or nothing.
+fn read[T: real.Real](rules: data.Node, some: T) -> [Kind[T]]! {
+	if rules.kind!=data.NOTHING&&rules.kind!=data.OBJECT { fail("roadTypes: an object of road type id -> definition") }
+	let zero = real.whole(some, 0)
+	if data.has_name(rules, "cellMeters")&&!(zero<fields.number_in(rules, "cellMeters", zero)?) {
+		fail("roadTypes.cellMeters: metres per map cell, positive")
+	}
+	let cell = real.whole(some, 1)/metres(rules, some)?
+	let raw: {str: data.Node} = {}
+	let order: [str] = []
+	let library = fields.flag_in(rules, "builtin", true) ? (data.parse(_LIBRARY)?) : data.new_object()
+	for i in 0..len(library.names) {
+		raw[library.names[i]] = library.items[i]
+		push(order, library.names[i])
+	}
+	for i in 0..len(rules.names) {
+		let id = rules.names[i]
+		if id=="cellMeters"||id=="builtin" { continue }
+		if rules.items[i].kind!=data.OBJECT { fail($"roadTypes '{id}': an object") }
+		if has(raw, id) { // a game may change one of the library
+			raw[id] = _merged(raw[id], rules.items[i])
+		} else {
+			raw[id] = rules.items[i]
+			push(order, id)
+		}
+	}
+	let done: {str: data.Node} = {}
+	let out: [Kind[T]] = []
+	for i in 0..len(order) {
+		let x = _whole(order[i], raw, done, 0)?
+		if fields.flag_in(x, "abstract", false) { continue }
+		push(out, _kind(order[i], x, cell, i<len(library.names)&&!data.has_name(rules, order[i]))?)
+	}
+	return out
+}
+
+fn load[T: real.Real](rules: str, some: T) -> [Kind[T]]! = read(data.parse(rules)?, some)
+
+// ---- for engine/roads/RoadTypes.cpp
+
+fn _put_lanes[T: real.Real](out: [T], list: [Lane[T]], some: T) {
+	push(out, real.whole(some, len(list)))
+	for l in list {
+		push(out, real.whole(some, l.use_of))
+		push(out, l.width)
+	}
+}
+
+fn _put_side[T: real.Real](out: [T], s: Side[T], some: T) {
+	push(out, real.whole(some, s.curb))
+	push(out, s.curb_height)
+	push(out, s.shoulder)
+	push(out, real.whole(some, s.shoulder_surface))
+	push(out, s.sidewalk)
+	push(out, real.whole(some, s.sidewalk_surface))
+	push(out, real.whole(some, s.barrier))
+	push(out, s.barrier_height)
+}
+
+// The kinds as a row of numbers; `tell` hears their texts: id, name, category, look, and shape, model and type of each prop.
+fn row[T: real.Real](kinds: [Kind[T]], some: T, tell: fn(str)) -> [T] {
+	let out = [real.whole(some, len(kinds))]
+	for k in kinds {
+		for s in [k.id, k.name, k.category, len(k.look.items)>0||k.look.kind!=data.OBJECT ? data.write(k.look) : ""] { tell(s) }
+		_put_lanes(out, k.forward, some)
+		_put_lanes(out, k.backward, some)
+		push(out, k.median)
+		_put_side(out, k.left, some)
+		_put_side(out, k.right, some)
+		for n in [k.median_surface, k.median_barrier, k.surface, k.centre, k.lane_lines ? 1 : 0, k.crossings ? 1 : 0, k.builtin ? 1 : 0] {
+			push(out, real.whole(some, n))
+		}
+		push(out, k.speed)
+		push(out, real.whole(some, len(k.props)))
+		for p in k.props {
+			for s in [p.shape, p.model, p.unit] { tell(s) }
+			for n in [p.side, p.on_bridges ? 1 : 0] { push(out, real.whole(some, n)) }
+			for x in [p.spacing, p.phase, p.offset, p.scale] { push(out, x) }
+		}
+	}
+	return out
+}
+
+fn _number[T: real.Real](x: T) -> json_tree.Tree = json_tree.literal(json_tree.places(real.float(x), 5))
+
+fn _word(names: str, i: int) -> json_tree.Tree = json_tree.text(split(names, " ")[i])
+
+fn _wide[T: real.Real](median: T, lanes: [Lane[T]], s: Side[T]) -> T {
+	var out = real.part(median, 2)
+	for l in lanes { out = out+l.width }
+	return out+s.shoulder+s.sidewalk
+}
+
+fn _lanes_said[T: real.Real](list: [Lane[T]]) -> json_tree.Tree {
+	return json_tree.list(map(list, l => json_tree.object(["use", "width"], [_word(_USES, l.use_of), _number(l.width)])))
+}
+
+fn _side_said[T: real.Real](s: Side[T]) -> json_tree.Tree {
+	return json_tree.object(["curb", "shoulder", "sidewalk", "barrier"], [_word(_CURBS, s.curb), _number(s.shoulder), _number(s.sidewalk), _word(_BARRIERS, s.barrier)])
+}
+
+// A list for the editor, widths in cells.
+fn describe[T: real.Real](kinds: [Kind[T]]) -> str {
+	let out: [json_tree.Tree] = []
+	for k in kinds {
+		let wide = _wide(k.median, k.backward, k.left)+_wide(k.median, k.forward, k.right)
+		push(out, json_tree.object(split("id name category forward backward median left right surface width speedKmh props builtin", " "), [
+			json_tree.text(k.id), json_tree.text(k.name), json_tree.text(k.category), _lanes_said(k.forward), _lanes_said(k.backward),
+			_number(k.median), _side_said(k.left), _side_said(k.right), _word(_SURFACES, k.surface), _number(wide),
+			_number(k.speed*real.ratio(k.speed, 36, 10)), json_tree.literal(str(len(k.props))), json_tree.flag(k.builtin)
+		]))
+	}
+	return json_tree.write(json_tree.list(out))
+}
+
+test "the library" {
+	let kinds = read(data.nothing(), real.Fix { raw: 0 })?
+	assert len(kinds)==28&&kinds[0].id=="street_2"&&kinds[0].builtin&&kinds[0].speed.raw==910220
+	assert kinds[0].forward[0].width.raw==57344&&kinds[0].left.sidewalk.raw==40960
+}
+
+test "what a game may say wrong" {
+	let cases = [
+		"[]", "{\"cellMeters\": 0}", "{\"a\": 1}", "{\"a\": {\"extends\": \"b\"}}", "{\"a\": {\"extends\": \"a\"}}", "{\"a\": {}}",
+		"{\"street_2\": {\"surface\": \"mud\"}}", "{\"street_2\": {\"lanes\": {\"forward\": [\"parking\", \"car\"]}}}"
+	]
+	for x in cases {
+		if let _ = read(data.parse(x)?, real.Fix { raw: 0 }) { assert false }
+	}
+}

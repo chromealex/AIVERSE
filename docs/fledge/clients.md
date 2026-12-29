@@ -4,23 +4,65 @@ Code: `apps/client`, `apps/actor`, `games`, `examples` and their Lua. Rules: [Fl
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
-| View scripts of games | `engine/fledge/scripts/{view,ui,game,sound}.fdg` (what a script can ask), host `engine/view/game/GameViewScriptFledge.inl` | Lua of view scripts, script by script |
-| Scripts of `order-upgrade`, `client-command-controls`, `material-techniques`, `model-triplanar`, `voce-speech` and the test game `lua_lab` | `scripts/view/*.fdg` of each | `scripts/view/*.lua` |
-| The computer players of Bunker Wars: AI6, Bishop, Ashley, the state of the map, losses at towers, where and when skills are cast | `games/bunker-wars/fledge/{battle,ranks,bishop,ashley,skills}.fdg`, called through `native/bw-ai/BwAIFledge.h` | Their decisions in `BwAI.cpp`, `BwAIBots.cpp`, `BwAISkills.cpp` and `BwAIWorld.cpp` |
+| View scripts of games | `engine/fledge/scripts/{view,ui,game,native,sound}.fdg` (what a script can ask), host `engine/view/game/GameViewScriptFledge.inl` | Lua of view scripts, script by script |
+| Scripts of `order-upgrade`, `client-command-controls`, `material-techniques`, `model-triplanar`, `voce-speech`, `universal_ai_gather` and the test game `lua_lab` | `scripts/view/*.fdg` of each | `scripts/view/*.lua` |
+| Documents of a match that view scripts open | `engine/fledge/scripts/documents.fdg`, host `engine/ui/MatchDocuments.cpp` | `engine/assets/ui/lib/scriptui.lua`, its bridge in `ClientScriptUi.cpp` |
+| Menus around the matches: profile, shop, screens and popups | `engine/ui/fledge/{menus,ready,profiles}.fdg`, host `engine/ui/GameMenus.cpp` | What `engine/assets/ui/lib/meta.lua` did. It is now only the Lua names of these functions |
+| Screen templates: shop, levels, profile, settings, dialog, result of a match | `engine/ui/fledge/ready.fdg` and the actions in `menus.fdg` | The scripts in `engine/ui/templates/*.rml`. New screens have none; copies in games keep theirs |
+| Place servers: messages of the gate, names of guests, how often an address may come, when a player's link is lost and dials again, players without a person | `engine/fledge/{place_door,place_link,place_bot}.fdg`, called through `engine/fledge/PlaceRules.h` | Their code in `PlaceAdmission.cpp`, `PlaceLink.cpp` and `PlaceSim.cpp` of `apps/place` |
+| The screen of a character game: crosshair, weapon in the hands, scope, small map, lines of the panel, what happened in the match, the wall of the zone, buttons on a touch screen, when a step or a shot is felt | `engine/fledge/{actor_screen,actor_touch}.fdg`, drawn by `apps/actor/ScreenView.h` | `apps/actor/LastStandingHud.h` and the same parts of `apps/actor/client.cpp` |
+| The duel that tests the network of battles: walking, shots, dash, who has won, what players without a person do, the line of a load run | `engine/fledge/{hero_duel,hero_input,battle_report}.fdg`, called through `engine/fledge/HeroDuel.h` | The rules in `apps/battle/HeroDuel.h`, decisions and text in `BattleLoad.cpp` |
+| Controls of a character game: names of actions to buttons and one action of a tick, what waits for the next tick | `engine/fledge/actor_hands.fdg`, called through `engine/fledge/ActorHands.h` | Code in `apps/actor/client.cpp` |
+| The computer players of Bunker Wars: AI6, Bishop, Ashley, the state of the map, losses at towers, where and when skills are cast, openings, triggers, giving up | `games/bunker-wars/fledge/{battle,ranks,bishop,ashley,skills,script}.fdg`, called through `native/bw-ai/BwAIFledge.h` | Their decisions in `BwAI.cpp`, `BwAIBots.cpp`, `BwAIScript.cpp`, `BwAISkills.cpp` and `BwAIWorld.cpp` |
 
 ## View scripts
 
 How to write one: [scripting](../scripting.md#view-scripts-in-fledge).
 
-- `tools/fledge/scripts.py` puts all scripts and the four modules into one program and compiles it to C: `engine/fledge/scripts/generated`,
+- `tools/fledge/scripts.py` puts all scripts and the five modules into one program and compiles it to C: `engine/fledge/scripts/generated`,
   target `nemi_scripts`. It needs the compiler of `generated/VERSION`. Run it after a change of a script; `--check` tells whether it is due.
 - `nemibuild` runs it for the scripts of a project and gives CMake the folder in `NEMI_SCRIPTS_DIR`. A demo of this repository needs no compiler.
 - The game finds a script by a hash of its text. A text that was not compiled in is named in the log and does not run.
 - `Host.h` lists the functions of the host once; `Host.c` calls them through a table, because on MSVC the scripts are a DLL.
 - Several scripts and Lua scripts can run side by side. Without Lua scripts the match opens no Lua VM.
 
-Not there yet: orders and commands (`view.send`), `state` and most `game.*` queries, drawing, `entity_fx`, animation, paint layers,
-controls, progression, UI Lua (`ui/*.lua`), modules of a project's own, a changed script without a new build. Those scripts stay Lua.
+- `native.snapshot("module")` gives what a native module shows to this player (`NativeModule::viewSnapshot`). The tree stays in the host; a
+  script holds numbers for places in it, which end with its call. Nothing is parsed or copied for parts that it does not read.
+- `view.send("id", values, units)` takes the values in the order of the rules, not by name; a point is two of them.
+
+Documents of a match: the values of `ui.set` are JSON in `engine/ui/MatchDocuments.cpp`, which RmlUi reads as the data model `script` without
+Lua. `documents.fdg` is in the same program as the scripts, for every game, and decides which document shows. The Lua table `scriptui` and
+`scripthost` of the UI Lua are gone; nothing in this repository used them.
+
+Menus: `nemi_menus_fdg` is a library of its own (target `nemi_menus`). The profile, the history of screens and the shop live there, once for
+scripts and the host. A game's Lua asks through `ui`, `profile` and `shop`, and its documents, `ui/main.lua` and hooks work as before.
+
+- What asks leave in the memory of the library goes every 512 asks: the host takes the state as text, frees the whole memory and opens the menus
+  again with it. 75 000 changes of a profile, saves and screens add nothing.
+- The tables `profile.data` and what `profile.get` gives stay the same ones for Lua. When a game has one, the host compares it before each
+  ask and passes on what the game changed in it.
+- Values of the model `meta` that the menus own (`profile`, `params`, `menu`, `screen`, `shop`, `game`, `safe`, `safeStyle`) are JSON in the host.
+  Keys of the game and `state` stay with RmlUi's Lua plugin, which adds them to the same model. `call`, `open`
+  and `back` of documents come to the host: a function of the game's Lua goes first, then an action of the menus. They work without a Lua state.
+- Numbers of a profile are 64-bit floats: whole ones are exact up to 2^53.
+
+`fledge_game_menus` plays a game of the screen templates and one of the wizard kit, then the templates without a Lua state. Its arguments are the
+old `meta.lua` and the folder of the old templates with scripts: then it compares each step and 400 clicks and events by chance with them.
+Copies of the old templates in games do the same as before in the same order. The new templates look the same and leave the same profile; they
+save it at most twice for a won match where the scripts did it four times or more. Microseconds, Linux x64, GCC, Release:
+
+| | Templates | Old templates, Lua | Wizard kit | Lua |
+| --- | --- | --- | --- | --- |
+| A change of the profile | 12 | 27 | 50 | 65 |
+| A screen and back | 27 | 32 | 66 | 72 |
+| `ui.current()` and `profile.get` | 0.35 | 0.55 | 0.32 | 0.51 |
+| A click on a tab of the shop with the next update | 99-128 | 101-123 | | |
+
+The click by itself takes 1.6-2.0 us, 0.3 more than the script did; the update after it takes the rest.
+
+Not there yet: `state` of simulation scripts, most `game.*` queries, pictures and transforms in `view.draw`, `view.draw_ground`,
+`entity_fx`, animation, paint layers, controls, progression, UI Lua (`ui/*.lua`), modules of a project's own, a changed script without a new
+build. Those scripts stay Lua.
 
 ## Measurements and differences
 
@@ -33,10 +75,11 @@ two and their time. Requests are the same. One frame, Linux x64, GCC, Release:
 | distance | 37-47 ns | 416-511 ns |
 | gallery | 32-40 ns | 48-59 ns |
 | speech, while it speaks | 1.3 us | 7.8 us |
+| community (three workers, links, journal) | 11-14 us | 26-34 us |
 
 - Numbers that `speech` shows with two decimals round a tie up; Lua rounded it to even.
 - A script has no budget of instructions: a loop without an end stops the game. Lua stopped the script.
-- The memory of a script grows by about 13 bytes a frame, 3 MB in an hour at 60 frames, and is freed at the end of the match.
+- The memory of a script grows by about 14 bytes a frame, 3 MB in an hour at 60 frames, and is freed at the end of the match.
 
 ## Bunker Wars
 
@@ -46,7 +89,8 @@ answers with orders, and `BwAI.cpp` and `BwAIBots.cpp` turn them into commands a
 
 - 48 matches (four sets of rules, six pairs of players, two seeds) gave the same commands, the same saved states of the players every 20
   ticks and the same final checksum as the C++ before. So did 160 matches of Bishop and Ashley with random points, profiles and triggers,
-  and 301 matches with random skills, effects and points, in which every skill that can fire did.
+  and 301 matches with random skills, effects and points, in which every skill that can fire did,
+  and 300 matches with random triggers, openings, conditions for giving up and the test attack of map 11001.
 - Kept as they were: Panic and IgnoreDefence never fire (they wait for an ally among the attackers, of whom only enemies are noted),
   IncreaseUnitsSpeed neither. BreakAllMagic looks for `buff` and `debuff` among the tags of types and not of statuses, so it fires
   only when a type has them too.
@@ -60,5 +104,52 @@ answers with orders, and `BwAI.cpp` and `BwAIBots.cpp` turn them into commands a
 | Orders of AI6 | 179 | 10.8 | 6.1 |
 | Matches of Bishop and Ashley, both players, one tick | 404 | 48 | 39 |
 | Skills of one player, one tick (two sets of matches) | 1.5, 2.1 | | 1.6, 1.9 |
+| Triggers of one player, one tick, on a map that has them | 0.50 | | 0.66 |
 
-Still C++: what a skill does as read from the rules (`BwAISkills.cpp`), openings, triggers and the data of the module.
+Still C++: the state of the players and how it is saved, what a skill does as read from the rules (`BwAISkills.cpp`) and the reader of the
+settings (`BwAIData.cpp`).
+
+## Place servers
+
+Keys, tickets, connections and the replica are still C++. In 400 000 messages, a million visits and 1.5 million looks at a link by chance the answers
+are those of the C++ before. The players without a person decide the same from the same random numbers, but draw them from
+`random.Pcg` instead of `std::mt19937`: a run with the same seed goes other ways than before, now the same with every standard library.
+
+| Nanoseconds, x64, GCC, Release | C++ before | Fledge | How often |
+| --- | --- | --- | --- |
+| Address of a connection | 68 | 42 | a connection |
+| The first message, written and read | 66, 22 | 160, 37 | a connection |
+| An answer of the gate; may it come | 1, 12 | 22, 30 | a connection |
+| A look at the link | 2 | 28 | a frame of a client |
+| What a player without a person does | 14 | 70 | a tick of each, only in load runs |
+
+What is slower is the way from C++ into Fledge, 20-30 ns a call. It goes when the callers are in Fledge.
+
+## The screen of a character game
+
+Fledge gives marks (a rectangle, a ring, a text with its key) in one call for all that stands over the picture and one for the panel. In 20 000 states
+by chance ImGui gets the same vertices, colours and order as from the C++ before; the wall of the zone is the same to 0.3 micrometres. One thing
+differs: two clouds of smoke at one place cover the view once, not twice.
+
+| Microseconds, x64, clang on both sides, Release | C++ before | Fledge |
+| --- | --- | --- |
+| Everything over the picture, two matches | 7.1, 7.2 | 7.4, 7.2 |
+| Crosshair and weapon alone | 0.37 | 0.42 |
+| The panel, two matches | 6.4, 5.1 | 6.7, 4.9 |
+| Buttons on a touch screen | 1.4-1.5 | 1.0 |
+
+## The duel of the battle network
+
+`apps/battle/HeroDuel.h` keeps heroes and bullets as entities and gives them to Fledge as rows. 160 duels of 1 to 8 players, 192 000 ticks with bots and with
+commands of any bits, have the checksums, events, places and reports of the C++ before; `fledge_hero_duel` keeps their sums. `engine/net/HeroInput.h`
+stays C++ until the directly controlled heroes of the unit games are in Fledge; `hero_input.fdg` has all of it that the duel needs.
+
+| Nanoseconds, x64, clang on both sides, Release | C++ before | Fledge |
+| --- | --- | --- |
+| A tick of the simulation with 2, 10 players | 375, 3600 | 495, 3570 |
+| What a player without a person does, of 2, 10 | 121, 196 | 168, 222 |
+| Who has won, 2, 10 players | 56, 96 | 46, 110 |
+| A command | 14 | 39 |
+| The line of a load run | 1250 | 700 |
+
+What is slower is again the way into Fledge. [PR 87 of Fledge](https://github.com/chromealex/fledge/pull/87) makes it 4 to 8 ns for functions that only compute.

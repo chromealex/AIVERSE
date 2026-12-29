@@ -774,12 +774,12 @@ Continue `docs/agent-handoffs/universal-niagara-vfx-2026-11-18.md`
 with a separate handoff commit for every code stage.
 
 **Stage 16 — SpectraFX typed graph v2 (source committed, tests deferred):**
-`engine/fx/SpectraValueGraph.h` and
-`engine/fx/SpectraGraphV2.h` add a strictly bounded
+`engine/fledge/graph_values.fdg` and
+`engine/fledge/effect_graph.fdg` add a strictly bounded
 data-node DAG with numeric/vector math, typed exposed parameters,
 data-port edges, age-sampled CPU curves and advanced FxEffect
 module stages (noise, collision, force, trail, light,
-sub-emitters, etc.). `engine/fx/VfxGraph.h` dispatches on
+sub-emitters, etc.). `fx::compileSpectraGraph` dispatches on
 `version:1|2`; `spectra::compileGraph`, native graph assets,
 MCP and existing runtime clients keep their API.
 V2 lowers to the already-established v1 effect compiler and
@@ -795,7 +795,7 @@ NOT RUN until actually executed.
 
 **Stage 17 — SpectraFX graph-v2 editor and safe drafts
 (source committed; tests deferred):**
-`engine/fx/SpectraAuthoring.h` is the pure common node catalog
+`engine/fledge/graph_nodes.fdg` is the pure common node catalog
 and model for execution/data links; `apps/editor/windows/SpectraGraphWindow.cpp`
 now creates v2 graphs, supports the grouped node catalog,
 math/data wires, field/curve/gradient editors, legacy v1 upgrades
@@ -814,8 +814,8 @@ Follow the separate per-stage handoff protocol.
 (source committed, tests deferred):** V2 graph assets may define
 pure functions under root `functions`, called using data node
 `FunctionCall` with typed arguments and a declared output.
-`engine/fx/SpectraValueGraph.h` evaluates nested functions with
-bounded depth and recursion guards; `engine/fx/SpectraGraphV2.h`
+`engine/fledge/graph_values.fdg` evaluates nested functions with
+bounded depth and recursion guards; `engine/fledge/effect_graph.fdg`
 validates function definitions, types and call DAGs even if
 dormant. `engine/fx/SpectraFunctionAssets.h` provides
 I/O-injected last-good hot reload and safe import of version-1

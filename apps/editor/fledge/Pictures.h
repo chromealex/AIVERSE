@@ -43,6 +43,8 @@ void drawLetters(Canvas to, int x, int y, std::string_view text, Paint paint, in
 
 // Another size: the mean of the pixels under each new one, or with `mean` false only the first of them.
 std::vector<uint8_t> averagedPicture(Pixels from, int w, int h, bool mean);
+// A smaller one, the mean of the pixels weighted by alpha.
+std::vector<uint8_t> shrunkPicture(Pixels from, int w, int h);
 void turnGreenDown(Canvas normals); // a normal map with green up the rows becomes one with green down
 
 // Square pictures of size x size (icon_art.fdg).

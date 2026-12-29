@@ -28,12 +28,7 @@
       "cmakeTarget": null,
       "dependencies": [
         "engine/core/FixedInterpolation.h",
-        "engine/core/FixedQuaternion.h",
-        "engine/core/FixedMatrix.h",
-        "engine/core/FixedCurves.h",
-        "engine/core/FixedNumerical.h",
-        "engine/core/FixedLinear.h",
-        "engine/core/FixedQR.h"
+        "engine/core/FixedQuaternion.h"
       ]
     },
     {
@@ -367,6 +362,12 @@
         "engine/gameplay/Configuration.h",
         "engine/platform/input/EnhancedInputCore.h",
         "engine/platform/input/InputFlowCore.h",
+        "engine/platform/input/InputFlow.cpp",
+        "engine/platform/input/InputFile.cpp",
+        "engine/platform/input/InputDevices.cpp",
+        "engine/platform/input/TouchMotion.h",
+        "engine/platform/input/VoiceInput.h",
+        "engine/platform/input/XrInput.h",
         "engine/platform/InputFlow.h",
         "engine/platform/EnhancedInputPresets.h",
         "engine/platform/EnhancedInputProfileIO.h",

@@ -1,6 +1,7 @@
 // The game wizard's agent step (WizardAgent.h).
 #include "WizardAgent.h"
 #include "ShellCommand.h"
+#include "apps/editor/fledge/AgentWork.h"
 
 #include <algorithm>
 #include <chrono>
@@ -9,7 +10,6 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include "GameWizardImpl.h"
 
 #if !defined(_WIN32)
 #include <cerrno>
@@ -100,12 +100,6 @@ std::string findCli(const std::string& name) {
 #endif
 }
 
-[[maybe_unused]] std::string clip(const std::string& s, size_t n) {
-    std::string o = wiz::utf8Prefix(s, n); // whole UTF-8 characters: agent text is often Cyrillic
-    for (char& c : o) if (c == '\n' || c == '\r') c = ' ';
-    return s.size() > n ? o + "…" : o;
-}
-
 } // namespace
 
 std::string agentCliPath(const std::string& id) {
@@ -117,54 +111,7 @@ std::string agentCliPath(const std::string& id) {
 bool agentClientCanRun(const std::string& id) { return !agentCliPath(id).empty(); }
 
 std::string wizardAgentTask(const WizardSpec& s, const std::string& dir, const std::string& templ, const std::string& idea) {
-    std::string t;
-    t += "# Задание: игра «" + s.title + "» точно по описанию\n\n";
-    t += "Ты делаешь игру в Nemi через MCP-инструменты nemi (сервер nemimcp). В редакторе уже открыт проект " + dir +
-         " — все правки идут через инструменты и сразу видны в редакторе.\n\n";
-    t += "Мастер «Сделать игру» собрал стартовый проект из шаблона `" + templ + "` (что сделано — WIZARD.md, прочитай через "
-         "game_file_read). Шаблон — только точка старта. Цель: игра должна быть ровно такой, как в описании ниже — 1 в 1: каждый "
-         "юнит, здание, ресурс, фракция, механика, правило, числа, карты, условия победы, сеттинг и названия. Всё лишнее из шаблона "
-         "удали или переделай, всего недостающего добейся.\n\n";
-    t += "## Как работать\n\n"
-         "1. Прочитай справочники: rules_schema (формат правил), script_api (Lua), ui_api (экраны), gen_presets. Посмотри rules_list, "
-         "game_file_read rules.json, WIZARD.md.\n"
-         "2. Составь список всего, что есть в описании, и сверь с проектом.\n"
-         "3. Типы, ресурсы, фракции, техи, победа, экономика — rules_merge / rules_set / rules_delete. Прежде чем писать свой Lua "
-         "для механики, вызови rules_schema без пути и проверь, есть ли готовый блок данных; если есть — настрой его вместо Lua. "
-         "Не знаешь, есть ли в движке готовая возможность, — вызови skill_intent словами из описания; если он пуст, вызови skill_list, "
-         "сам выбери по списку подходящие скиллы (или реши, что их нет) и прочитай их через skill_read. "
-         "Проверь, кем управляет блок: encounters (боссы с фазами и яростью) ведёт только юнитов игроков-монстров (\"monsters\": true) "
-         "и нейтральных крипов (владелец 255) — для босса-противника добавь такого игрока или крипа; фазы юнита, которого нанимает "
-         "сам игрок, делай в Lua. "
-         "Механики, которых нет в блоках данных — Lua: script_write {register: true} + script_check (в симуляции только целые и "
-         "fx(), без float).\n"
-         "4. Карты — map_new / map_generate / entity_place / player_set / map_save {addToGame: true}; уровни мастера — "
-         "maps/wiz_level_*.json (генерируются по `generate`; поменяй пресет, если нужно), обучение — maps/wiz_tutorial.json.\n"
-         "5. Проверяй всё: rules_lint, map_validate, match_run на каждой карте (матч должен заканчиваться), balance_* для баланса.\n"
-         "6. Не ломай то, что сделал мастер, а приведи под новую игру:\n"
-         "   - обучение: scripts/wizard/tutorial_steps.lua — шаги ссылаются на id типов и команды; формат описан в начале "
-         "scripts/wizard/tutorial.lua; тексты шагов — lang/*.json `wiz.tut.<id>`;\n"
-         "   - подсказки: scripts/wizard/hints_config.lua (`wiz.hint.*`);\n"
-         "   - мета: ui/wizard.json (валюты, уровни, награды, улучшения: stat maxHp / damage / speed, resource), "
-         "scripts/wizard/meta_config.lua, ui/shop.json, ui/profile.json;\n"
-         "   - тексты: lang/<язык>.json — имена всех типов (`type.<id>`), ресурсов (`resource.<id>`), карт, `game.name` на всех языках игры (";
-    for (size_t i = 0; i < s.languages.size(); ++i) t += (i ? ", " : "") + s.languages[i];
-    t += ").\n"
-         "7. Меняй только данные игры, никогда код движка.\n"
-         "   Для дальних статических стен и декора рассмотри geometry_proxy_bake (plane/box с запечёнными текстурами), проверь проёмы и косые ракурсы, затем geometry_proxy_lod или instance.proxy. "
-         "   Для тяжёлой геометрии вызови geometry_catalog и geometry_analyze. Сам выбери view.geometry через geometry_policy_set: "
-         "кластеры для крупных статических мешей, occlusion для закрытого окружения; сохраняй instancing для толп. "
-         "HLOD задавай через geometry_scene_set только для статического декора, не юнитов и разрушаемых зданий. "
-         "Проверь близкую/дальнюю камеры, отверстия, тени и целевую платформу; не включай всё без измерений.\n"
-         "8. В конце допиши в WIZARD.md раздел «## Агент: что сделано» (game_file_write): что из описания реализовано, что "
-         "реализовано приближённо и почему, чего нет. Ответь тем же кратким итогом по-русски.\n\n";
-    if (!s.metaIdea.empty())
-        t += "## Пожелания к мете (как дал пользователь)\n\nСделай мету такой: меню, прогрессия, награды, магазин, события — всё из этого "
-             "списка, на основе ui/wizard.json, ui/wizard_meta.lua, ui/screens/*.rml, ui/shop.json, ui/profile.json (экраны — RmlUi + Lua, "
-             "справка ui_api; проверка ui_validate и ui_preview). Чего нет в наборе мастера — добавь своими экранами и Lua.\n\n" + s.metaIdea + "\n\n";
-    t += "## Описание игры (как дал пользователь)\n\n";
-    t += idea.empty() ? std::string("(описания нет — сделай цельную игру на основе шаблона и названия «" + s.title + "»)\n") : idea + "\n";
-    return t;
+    return fledge::agentTask({s.title, dir, templ, idea, s.metaIdea, s.languages});
 }
 
 AgentRun::~AgentRun() {
@@ -266,47 +213,14 @@ void AgentRun::reader(int output, std::string logFile) {
         if (line.back() != '\n' && !std::feof(p) && line.size() < (1u << 20)) continue;
         lf << line; lf.flush();
         while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) line.pop_back();
-        // Claude Code stream-json: assistant messages (text, tool_use), the final result
-        if (client_ == "claude-code" && !line.empty() && line[0] == '{') {
-            try {
-                Json j = Json::parse(line);
-                const std::string type = j.getStr("type");
-                if (!j.getStr("session_id").empty()) { std::lock_guard<std::mutex> lk(m_); session_ = j.getStr("session_id"); }
-                if (type == "assistant") {
-                    for (auto& c : j["message"]["content"].items()) {
-                        if (c.getStr("type") == "text" && !c.getStr("text").empty()) add(clip(c.getStr("text"), 300));
-                        else if (c.getStr("type") == "tool_use") {
-                            ++tools_;
-                            std::string name = c.getStr("name");
-                            if (name.rfind("mcp__nemi__", 0) == 0) name = name.substr(16);
-                            add("→ " + name + " " + clip(c["input"].dump(0), 120));
-                        }
-                    }
-                } else if (type == "result") {
-                    std::lock_guard<std::mutex> lk(m_);
-                    result_ = j.getStr("result");
-                    if (j.getBool("is_error")) lines_.push_back("ошибка агента: " + clip(result_, 400));
-                }
-            } catch (...) { add(clip(line, 300)); }
-        } else if (client_ == "codex" && !line.empty() && line[0] == '{') {
-            try {
-                const auto event = Json::parse(line);
-                const auto type = event.getStr("type");
-                const auto& item = event["item"];
-                if (type == "item.completed" && item.getStr("type") == "agent_message") {
-                    const auto text = item.getStr("text");
-                    add(clip(text, 300));
-                    std::lock_guard<std::mutex> lock(m_);
-                    result_ = text;
-                } else if (type == "item.started" && item.getStr("type") == "mcp_tool_call") {
-                    ++tools_;
-                    add("→ " + item.getStr("tool"));
-                } else if (type == "error" || type == "turn.failed") {
-                    add("ошибка агента: " + clip(type == "error" ? event.getStr("message") : event["error"].getStr("message"), 400));
-                }
-            } catch (...) { add(clip(line, 300)); }
-        } else if (!line.empty()) {
-            add(clip(line, 300));
+        for (auto& news : fledge::agentSaid(client_, line)) {
+            if (news.kind == fledge::AgentNews::Say || news.kind == fledge::AgentNews::Tool) {
+                tools_ += news.kind == fledge::AgentNews::Tool;
+                add(news.text);
+                continue;
+            }
+            std::lock_guard<std::mutex> lk(m_);
+            (news.kind == fledge::AgentNews::Result ? result_ : session_) = std::move(news.text);
         }
         line.clear();
     }

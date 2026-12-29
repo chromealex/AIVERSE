@@ -1,19 +1,62 @@
 // Running matches: the input relay. A tick is confirmed when every connected player sent input
 // for it, or when its deadline (its nominal time + lagToleranceMs) passes; input that arrives
 // after its tick was confirmed is moved to the next unconfirmed tick, so nobody waits on a
-// lagging player for longer than the tolerance.
+// lagging player for longer than the tolerance. Who gets what and when is decided in engine/fledge/match_relay.fdg.
 #include "ServerInternal.h"
 #include <utility>
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <ctime>
 #include <filesystem>
-#include <set>
+#include <span>
 #include "../../data/Json.h"
+#include "../../fledge/Call.h"
 #include "../../sim/Replay.h"
 
 namespace nemi::net {
+
+namespace {
+using namespace nemi::fledge::detail;
+HostClock hostClock(const Match& m, uint32_t tickRate) {
+    HostClock c{};
+    c.ms = int64_t(m.clockMs); c.tick = m.clockTick; c.rate = m.clockRate; c.ticks = tickRate; c.frozen = m.frozen;
+    return c;
+}
+
+// Room for n values, on the stack if they are few.
+template <class T> struct Row {
+    std::array<T, 32> few;
+    std::vector<T> more;
+    std::span<T> all;
+    explicit Row(size_t n) : more(n > few.size() ? n : 0), all(more.empty() ? std::span(few).first(n) : std::span(more)) {}
+    Row(const Row&) = delete;
+    Row& operator=(const Row&) = delete;
+    T& operator[](size_t i) { return all[i]; }
+};
+
+// Who takes part, as engine/fledge/match_relay.fdg sees it.
+struct Seats {
+    Row<RelaySeat> rows;
+    template <class Here> Seats(const Match& M, const Here& here) : rows(M.members.size()) {
+        for (size_t i = 0; i < rows.all.size(); ++i) {
+            const Member& m = M.members[i];
+            rows[i] = {m.resultHash, m.clientId, m.nextFrame, m.sent, m.resultTick, m.clockRate, m.result, m.slot, int32_t(m.slots.size()),
+                       m.connected, m.left, m.synced, m.reported, here(m)};
+        }
+    }
+    explicit Seats(const Match& M) : Seats(M, [](const Member&) { return false; }) {}
+    fl_arr_RelaySeat view() const { return items(rows.all); }
+};
+
+template <class T> auto list(Row<T>& r) { return items(r.all); }
+template <class T> auto list(const std::vector<T>& v) { return items(std::span(const_cast<std::vector<T>&>(v))); }
+
+RelayPause pauseOf(const Match& M) { return {M.pauseAt, M.confirmedNext, M.pausedBy, M.paused, M.pauserGone}; }
+} // namespace
+
+uint32_t Match::nominal(uint64_t now, uint32_t tickRate) const { return uint32_t(nemi_fdg_match_tick(hostClock(*this, tickRate), int64_t(now))); }
 
 Member* Server::Impl::member(Room& r, uint32_t clientId) {
     if (!r.match) return nullptr;
@@ -26,7 +69,6 @@ void Server::Impl::startMatch(Room& r) {
     m->seed = r.hosted && r.hosted->alloc.seed ? r.hosted->alloc.seed : rng() >> 1;
     m->startMs = now;
     m->clockMs = now;
-    Member* host = nullptr;
     for (size_t i = 0; i < r.slots.size(); ++i) {
         const SlotEntry& s = r.slots[i];
         const auto controller = s.kind == SlotKind::Human ? SeatController::Human :
@@ -77,9 +119,8 @@ void Server::Impl::startMatch(Room& r) {
     }
     r.match = std::move(m);
     r.phase = RoomPhase::InMatch;
-    for (auto& mb : r.match->members) if (mb.clientId == r.hostId && mb.slot && mb.connected) host = &mb;
-    if (!host) for (auto& mb : r.match->members) if (mb.slot && mb.connected) { host = &mb; break; }
-    for (auto& p : r.match->players) if (p.kind == SlotKind::Bot && host) host->slots.push_back(p.slot);
+    if (const int host = nemi_fdg_relay_keeper(Seats(*r.match).view(), r.hostId); host >= 0)
+        for (auto& p : r.match->players) if (p.kind == SlotKind::Bot) r.match->members[size_t(host)].slots.push_back(p.slot);
     ++counters.matchesStarted;
     log("match in room #%u: %zu players, seed %llu", r.id, r.match->players.size(), (unsigned long long)r.match->seed);
     broadcastRoom(r);
@@ -139,12 +180,27 @@ void Server::Impl::confirmNextTick(Match& M) {
         M.livePatch.clear(); M.livePatchArgs = 0;
     }
     // Canonical order: by player, keeping each player's own order; seq becomes 1..n per player.
-    std::stable_sort(cmds.begin(), cmds.end(), [](const Command& a, const Command& b) { return a.player < b.player; });
-    std::map<uint8_t, uint32_t> seq;
-    for (auto& c : cmds) { c.tick = T; c.seq = ++seq[c.player]; M.history.push_back(c); }
+    const size_t before = M.history.size();
+    if (cmds.size() == 1) {
+        cmds[0].tick = T; cmds[0].seq = 1;
+        M.history.push_back(std::move(cmds[0]));
+    } else if (!cmds.empty()) {
+        Row<uint8_t> players(cmds.size());
+        Row<int32_t> places(cmds.size()), numbers(cmds.size());
+        for (size_t i = 0; i < cmds.size(); ++i) players[i] = cmds[i].player;
+        {
+            const SmallMemory memory;
+            nemi_fdg_relay_order(list(players), list(places), list(numbers));
+        }
+        for (size_t i = 0; i < cmds.size(); ++i) {
+            Command& c = cmds[size_t(places[i])];
+            c.tick = T; c.seq = uint32_t(numbers[i]);
+            M.history.push_back(std::move(c));
+        }
+    }
     ++M.confirmedNext;
     if(M.systemInput){
-        try{if(!M.systemInput->observe(T,cmds))M.systemInput.reset();}
+        try{if(!M.systemInput->observe(T,std::vector<Command>(M.history.begin()+std::ptrdiff_t(before),M.history.end())))M.systemInput.reset();}
         catch(...){M.systemInput.reset();}
     }
 }
@@ -153,42 +209,34 @@ void Server::Impl::matchUpdate(Room& r) {
     Match& M = *r.match;
     if (M.concluding) return;
     const RoomSettings& s = r.settings;
-    // game speed: once every playing member asks for the same new rate, re-base the clock (continuous in ticks)
-    {
-        uint32_t want = 0; bool agree = true, any = false;
-        for (auto& m : M.members) {
-            if (!m.slot || !m.connected || m.left || !m.synced || m.slots.empty()) continue;
-            if (!any) { want = m.clockRate; any = true; } else if (m.clockRate != want) agree = false;
-        }
-        if (any && agree && want != M.clockRate) {
-            M.clockTick = M.nominal(now, s.tickRate); M.clockMs = now; M.clockRate = want;
-            ClockRateMsg cr; cr.tick = M.clockTick; cr.rate = want;
-            const Bytes out = encode(cr, true);
-            for (auto& m : M.members)
-                if (Client* c = client(m.clientId); c && c->conn && !m.left && c->roomId == r.id) send(*c, out);
-        }
+    const bool beat = now - M.lastBroadcast >= 250;
+    const Seats seats(M, [&](const Member& m) {
+        const Client* c = client(m.clientId);
+        return c && c->conn && !m.left && c->roomId == r.id;
+    });
+    Row<int64_t> until(seats.rows.all.size());
+    const RelayStep step = nemi_fdg_relay_step(hostClock(M, s.tickRate),
+        {int64_t(s.inputDelay) + s.rollbackWindow + 2, s.lagToleranceMs, s.spectatorDelayTicks, INT32_MAX}, seats.view(),
+        int64_t(now), M.confirmedNext, M.paused ? int64_t(M.pauseAt) : -1, beat, list(until));
+    M.clockMs = uint64_t(step.ms); M.clockTick = uint32_t(step.tick); M.clockRate = uint32_t(step.rate);
+    M.frozen = step.frozen;   // MARKUP pause: the clock ran on to the stop tick and stays there until the match goes on
+    if (step.faster) {   // every player asked for the same new game speed
+        ClockRateMsg cr; cr.tick = uint32_t(step.since); cr.rate = M.clockRate;
+        const Bytes out = encode(cr, true);
+        for (size_t i = 0; i < M.members.size(); ++i) if (seats.rows.all[i].here) send(*client(M.members[i].clientId), out);
     }
-    // MARKUP pause: the clock runs on to the stop tick, then stays there until the pausing client resumes.
-    if (M.paused && !M.frozen && M.nominal(now, s.tickRate) >= M.pauseAt) {
-        M.clockTick = M.pauseAt; M.clockMs = now; M.frozen = true;
-    }
-    const uint32_t nominal = M.nominal(now, s.tickRate);
-    const uint32_t horizon = nominal + s.inputDelay + s.rollbackWindow + 2; // nobody can legitimately be further ahead
+    const uint32_t nominal = uint32_t(step.nominal);
 
     // ---- confirm ticks
     // A reference simulation is real CPU work. Bound its catch-up burst per
     // relay update without changing confirmed tick order or deadlines.
     std::uint32_t systemSteps=0;
-    while (M.confirmedNext <= horizon && (!M.paused || M.confirmedNext < M.pauseAt)) {
+    while (M.confirmedNext < uint32_t(step.done)) {
         if(M.systemInput&&systemSteps++>=8)break;
-        const uint32_t T = M.confirmedNext;
-        bool all = true;
-        for (auto& m : M.members)
-            if (m.slot && m.connected && !m.left && m.synced && !m.slots.empty() && m.nextFrame <= T) all = false;
-        const uint64_t deadline = M.deadlineMs(T, s.tickRate) + s.lagToleranceMs;
-        if (!all && now < deadline) break;
         confirmNextTick(M);
     }
+    if (M.confirmedNext != uint32_t(step.done))
+        nemi_fdg_relay_share(seats.view(), M.confirmedNext, int64_t(nominal) - s.spectatorDelayTicks, beat, list(until));
 
     // ---- send confirmed input
     auto batch = [&](uint32_t from, uint32_t to, uint32_t serverTick) {
@@ -198,56 +246,37 @@ void Server::Impl::matchUpdate(Room& r) {
         for (auto it = lo; it != M.history.end() && it->tick < to; ++it) b.commands.push_back(*it);
         return encode(b);
     };
-    const bool clockTick = now - M.lastBroadcast >= 250;
-    for (auto& m : M.members) {
+    const uint32_t delayed = nominal > s.spectatorDelayTicks ? nominal - s.spectatorDelayTicks : 0;
+    for (size_t i = 0; i < M.members.size(); ++i) {
+        if (until[i] < 0) continue;
+        Member& m = M.members[i];
         Client* c = client(m.clientId);
-        if (!c || !c->conn || m.left || c->roomId != r.id) continue;
-        if (m.slot) {
-            if (m.sent < M.confirmedNext || clockTick) { send(*c, batch(m.sent, M.confirmedNext, nominal)); m.sent = M.confirmedNext; }
-        } else {
-            const uint32_t delayed = nominal > s.spectatorDelayTicks ? nominal - s.spectatorDelayTicks : 0;
-            const uint32_t limit = std::min(delayed, M.confirmedNext);
-            if (m.sent < limit || clockTick) { send(*c, batch(m.sent, std::max(m.sent, limit), delayed)); m.sent = std::max(m.sent, limit); }
-        }
+        if (!c || !c->conn) continue;
+        send(*c, batch(m.sent, uint32_t(until[i]), m.slot ? nominal : delayed));
+        m.sent = uint32_t(until[i]);
     }
-    if (clockTick) M.lastBroadcast = now;
+    if (beat) M.lastBroadcast = now;
 
     // ---- desync detection
     for (auto it = M.checks.begin(); it != M.checks.end();) {
         // Never promote a partial vote to a recoverable checkpoint when a
         // peer is late or disconnected. Other rooms keep their timeout policy.
         const bool hosted = r.hosted && r.hosted->alloc.seed;
-        bool missing = false;
-        for (const auto& m : M.members)
-            if (m.slot && !m.left && (hosted || (m.connected && m.synced)))
-                missing |= !it->second.count(m.slot);
-        const bool timedOut = it->first + 10 * s.tickRate < M.confirmedNext;
-        if (missing && !timedOut) { ++it; continue; }
-        std::set<uint64_t> distinct;
-        for (auto& [slot, h] : it->second) distinct.insert(h);
-        if (distinct.size() == 1 && !(hosted && missing)) M.agreed[it->first] = *distinct.begin();
-        else if (distinct.size() > 1) reportDesync(r, it->first, it->second);
+        std::vector<uint8_t> slots;
+        std::vector<uint64_t> hashes;
+        for (const auto& [slot, hash] : it->second) { slots.push_back(slot); hashes.push_back(hash); }
+        const int says = nemi_fdg_relay_votes(seats.view(), list(slots), list(hashes), hosted, it->first + 10 * s.tickRate < M.confirmedNext);
+        if (says == 0) { ++it; continue; }
+        if (says == 1) M.agreed[it->first] = hashes[0];
+        else if (says == 2) reportDesync(r, it->first, it->second);
         it = M.checks.erase(it);
     }
 
     // ---- result: every player still in the game must report the same outcome
-    bool anyReport = false, everyone = true, agree = true;
-    int32_t result = 0;
-    for (auto& m : M.members) {
-        if (!m.slot || m.left || !m.connected) continue;
-        if (!m.reported) { everyone = false; continue; }
-        if (anyReport && m.result != result) agree = false;
-        result = m.result; anyReport = true;
-    }
-    if (anyReport && everyone) {
-        if (agree) {
-            uint32_t tick = M.confirmedNext; uint64_t hash = 0;
-            for (auto& m : M.members) if (m.reported && m.slot && !m.left) { tick = m.resultTick; hash = m.resultHash; break; }
-            endMatch(r, result, NetText(), tick, hash, false);
-        } else {
-            M.desync = true;
-            requestVerdict(r, NetText("net.end.result_mismatch"));   // players disagree: the server's simulation decides
-        }
+    if (step.verdict == 1) endMatch(r, step.result, NetText(), uint32_t(step.at), step.hash, false);
+    else if (step.verdict == 2) {
+        M.desync = true;
+        requestVerdict(r, NetText("net.end.result_mismatch"));   // players disagree: the server's simulation decides
     }
 }
 
@@ -259,15 +288,27 @@ void Server::Impl::onInputFrame(Client& c, Room& r, ByteReader& rd) {
     if (f.tick > M.confirmedNext + 2000) return;
     if (f.tick < m->nextFrame) return;   // already have it (resent after a reconnect) or stale
     std::vector<Command> ok;
-    for (auto& cmd : f.commands) {
-        if (ok.size() >= 64) break;   // flood guard: nobody issues more per tick
-        if (!cmd.player || cmd.type==kSetSeatController || cmd.type==kLiveEditCommand || (cfg.systemInputType && cmd.type==cfg.systemInputType)) continue; // server-owned only
-        if(std::binary_search(M.systemOwnedSlots.begin(),M.systemOwnedSlots.end(),cmd.player))continue;
-        if (std::find(m->slots.begin(), m->slots.end(), cmd.player) == m->slots.end()) continue; // not theirs
-        if (r.hosted && !filterHostedCommand(r, *m, cmd, ok.size())) continue;
-        if (cmd.units.size() > 2000) cmd.units.resize(2000);
-        cmd.tick = f.tick;
-        ok.push_back(std::move(cmd));
+    if (const size_t n = f.commands.size()) {
+        Row<uint8_t> players(n);
+        Row<uint16_t> kinds(n);
+        Row<int32_t> places(n);
+        for (size_t i = 0; i < n; ++i) { players[i] = f.commands[i].player; kinds[i] = f.commands[i].type; }
+        std::array<uint16_t, 2> closed{kSetSeatController, kLiveEditCommand};   // server-owned only
+        std::array<int32_t, 1> lost{};
+        static const std::vector<uint16_t> kAny;
+        const MatchAllocation* a = r.hosted ? &r.hosted->alloc : nullptr;
+        // at most 64: nobody issues more per tick
+        const int count = nemi_fdg_relay_admit(list(players), list(kinds), list(m->slots), list(M.systemOwnedSlots), items(std::span(closed)),
+            list(a ? a->allowedCommands : kAny), {cfg.systemInputType, 64, a ? int32_t(std::min<uint32_t>(a->maxCommandsPerTick, INT32_MAX)) : 0, a != nullptr},
+            list(places), items(std::span(lost)));
+        m->droppedCommands += uint32_t(lost[0]);
+        ok.reserve(size_t(count));
+        for (int i = 0; i < count; ++i) {
+            Command& cmd = f.commands[size_t(places[size_t(i)])];
+            if (cmd.units.size() > 2000) cmd.units.resize(2000);
+            cmd.tick = f.tick;
+            ok.push_back(std::move(cmd));
+        }
     }
     if (f.tick < M.confirmedNext) { for (auto& cmd : ok) M.carry.push_back(std::move(cmd)); }
     else {
@@ -368,13 +409,13 @@ void Server::Impl::onLivePatchCommit(Client& c, Room& r, const LivePatchMsg& lp)
     Match& M = *r.match;
     Member* m = member(r, c.id);
     // Only the client holding the pause, at the stop tick it reached: nothing of that tick is confirmed yet.
-    if (!m || !m->slot || m->left || M.concluding || M.desync || !M.paused || M.pauserGone || M.pausedBy != c.id ||
-        lp.tick != M.pauseAt || M.confirmedNext != M.pauseAt) {
+    const int fits = nemi_fdg_relay_patch(pauseOf(M), c.id, lp.tick, lp.first, int64_t(M.livePatch.size()));
+    if (!m || !m->slot || m->left || M.concluding || M.desync || fits == 1) {
         log("room #%u: live patch from client #%u refused (not the paused stop tick)", r.id, c.id);
         return;
     }
     // Idempotent: the client resends everything after a reconnect (first = its index); the overlap must match.
-    if (lp.first > M.livePatch.size()) {
+    if (fits == 2) {
         log("room #%u: live patch from client #%u refused (gap)", r.id, c.id);
         return;
     }
@@ -411,31 +452,22 @@ void Server::Impl::onMarkupPause(Client& c, Room& r, bool on) {
     Member* m = member(r, c.id);
     if (!m || !m->slot || m->left || M.concluding) return;   // players only; spectators never pause
     const RoomSettings& s = r.settings;
-    if (on) {
-        if (M.paused && !M.pauserGone) return;   // one pause at a time: the first MARKUP owns it
-        if (M.paused) {   // orphaned: this player's MARKUP takes the pause over, the match stays where it is
-            M.pauserGone = false; M.pausedBy = c.id; M.pausedSlot = m->slot; M.pausedName.clear();
-            for (auto& p : M.players) if (p.slot == m->slot) M.pausedName = p.name.substr(0, 64);
-            log("room #%u: slot %u took over the MARKUP pause at tick %u", r.id, m->slot, M.pauseAt);
-            broadcastPause(r);
-            return;
-        }
+    // One pause at a time: the first MARKUP owns it. Once its client is gone another one may take it over, or any player ends it.
+    const int what = nemi_fdg_relay_pause(pauseOf(M), c.id, on);
+    if (what == 0) return;
+    M.pausedBy = c.id; M.pausedSlot = m->slot; M.pausedName.clear();   // the message that ends a pause names who ended it
+    for (auto& p : M.players) if (p.slot == m->slot) M.pausedName = p.name.substr(0, 64);
+    const uint32_t at = M.nominal(now, s.tickRate);
+    if (what == 2) {   // the match stays where it is
+        M.pauserGone = false;
+        log("room #%u: slot %u took over the MARKUP pause at tick %u", r.id, m->slot, M.pauseAt);
+    } else if (what == 1) {
         // Past every client's reach: nobody has simulated (or predicted) beyond this tick yet.
-        const uint32_t horizon = M.nominal(now, s.tickRate) + s.inputDelay + s.rollbackWindow + 2;
         M.paused = true; M.frozen = false; M.pauserGone = false;
-        M.pauseAt = std::max(horizon, M.confirmedNext);
-        M.pausedBy = c.id; M.pausedSlot = m->slot;
-        M.pausedName.clear();
-        for (auto& p : M.players) if (p.slot == m->slot) M.pausedName = p.name.substr(0, 64);
+        M.pauseAt = std::max(at + s.inputDelay + s.rollbackWindow + 2, M.confirmedNext);
         log("room #%u: slot %u paused the match for MARKUP at tick %u", r.id, m->slot, M.pauseAt);
     } else {
-        if (!M.paused) return;
-        // Only the client that paused; any player once it is gone.
-        if (c.id != M.pausedBy && !M.pauserGone) return;
-        const uint32_t at = M.frozen ? M.clockTick : M.nominal(now, s.tickRate);
         M.clockTick = at; M.clockMs = now; M.frozen = false; M.paused = false;
-        M.pausedBy = c.id; M.pausedSlot = m->slot; M.pausedName.clear();   // the resume message names who resumed
-        for (auto& p : M.players) if (p.slot == m->slot) M.pausedName = p.name.substr(0, 64);
         log("room #%u: slot %u resumed the match at tick %u", r.id, m->slot, at);
     }
     broadcastPause(r);
@@ -464,23 +496,16 @@ void Server::Impl::memberDropped(Room& r, uint32_t clientId, bool left) {
         c.player = m->slot;
         c.type = cfg.surrenderCommand;
         r.match->carry.push_back(c);
-        bool anyHuman = false;
-        for (auto& o : r.match->members) anyHuman |= o.slot && !o.left;
-        if (!anyHuman) requestVerdict(r, NetText("net.end.everyone_left"));
+        if (nemi_fdg_relay_alone(Seats(*r.match).view(), {}, {}, {}) == -2) requestVerdict(r, NetText("net.end.everyone_left"));
         return;
     }
     // Leaving counts as giving up: end the match when only one team has anyone left in it.
-    std::set<uint8_t> activeTeams, startTeams;
-    bool anyHuman = false;
-    for (auto& p : r.match->players) startTeams.insert(p.team);
-    for (auto& o : r.match->members)
-        if (o.slot && !o.left) { anyHuman = true; for (auto& p : r.match->players) if (p.slot == o.slot) activeTeams.insert(p.team); }
-    if (anyHuman) for (auto& p : r.match->players) if (p.kind == SlotKind::Bot) activeTeams.insert(p.team);
-    if (!anyHuman || (activeTeams.size() == 1 && startTeams.size() > 1)) {
-        if (!r.match->carry.empty()) confirmNextTick(*r.match);
-        endMatch(r, anyHuman ? *activeTeams.begin() : 0,
-                 NetText(anyHuman ? "net.end.opponents_left" : "net.end.everyone_left"), r.match->confirmedNext, 0, false);
-    }
+    std::vector<uint8_t> slots, teams, bots;
+    for (auto& p : r.match->players) { slots.push_back(p.slot); teams.push_back(p.team); bots.push_back(p.kind == SlotKind::Bot); }
+    const int team = nemi_fdg_relay_alone(Seats(*r.match).view(), list(slots), list(teams), list(bots));
+    if (team == -1) return;
+    if (!r.match->carry.empty()) confirmNextTick(*r.match);
+    endMatch(r, std::max(team, 0), NetText(team < 0 ? "net.end.everyone_left" : "net.end.opponents_left"), r.match->confirmedNext, 0, false);
 }
 
 void Server::Impl::reassignBots(Room& r) {
@@ -488,9 +513,8 @@ void Server::Impl::reassignBots(Room& r) {
     std::vector<uint8_t> bots;
     for (auto& p : M.players) if (p.kind == SlotKind::Bot) bots.push_back(p.slot);
     if (bots.empty()) return;
-    Member* target = nullptr;
-    for (auto& m : M.members) if (m.slot && m.connected && !m.left && m.clientId == r.hostId) target = &m;
-    if (!target) for (auto& m : M.members) if (m.slot && m.connected && !m.left) { target = &m; break; }
+    const int keeper = nemi_fdg_relay_keeper(Seats(M).view(), r.hostId);
+    const Member* target = keeper < 0 ? nullptr : &M.members[size_t(keeper)];
     for (auto& m : M.members) {
         if (!m.slot) continue;
         std::vector<uint8_t> want = {m.slot};
@@ -539,26 +563,26 @@ std::vector<std::pair<uint8_t, int32_t>> Server::Impl::applyOutcome(const MatchR
     }
     std::vector<std::pair<uint8_t, int32_t>> deltas;
     if (rec.matchmade && rec.queueId != kHostedQueue && rec.externalId.empty() && result > 0 && (verified || !rec.desync)) {   // hosted / external: meta rates
-        // Elo against the average rating of the other teams' humans (bots count as 1000).
-        std::map<uint8_t, std::vector<int>> teamRatings;
+        std::vector<Rating*> known;
+        std::vector<EloRow> rows;
+        std::vector<EloSeat> seats;
         for (auto& p : rec.players) {
-            auto k = rec.keyBySlot.find(p.slot);
-            teamRatings[p.team].push_back(k != rec.keyBySlot.end() ? rating(rec.queueId, k->second).value : 1000);
+            EloSeat seat{-1, p.team, 0};
+            if (auto k = rec.keyBySlot.find(p.slot); k != rec.keyBySlot.end()) {
+                Rating* mine = &rating(rec.queueId, k->second);
+                const auto at = std::find(known.begin(), known.end(), mine);
+                seat.who = int32_t(at - known.begin());
+                if (at == known.end()) { known.push_back(mine); rows.push_back({mine->value, mine->games}); }
+            }
+            seats.push_back(seat);
         }
-        for (auto& p : rec.players) {
-            auto k = rec.keyBySlot.find(p.slot);
-            if (k == rec.keyBySlot.end()) continue;
-            Rating& mine = rating(rec.queueId, k->second);
-            double opp = 0; int n = 0;
-            for (auto& [team, list] : teamRatings) if (team != p.team) for (int v : list) { opp += v; ++n; }
-            if (!n) continue;
-            const double expected = 1.0 / (1.0 + std::pow(10.0, (opp / n - mine.value) / 400.0));
-            const double k2 = mine.games < 20 ? 40 : 24;
-            const int delta = int(std::lround(k2 * ((p.team == result ? 1.0 : 0.0) - expected)));
-            mine.value += delta;
-            ++mine.games;
-            deltas.emplace_back(p.slot, delta);
+        const bool teams = std::any_of(seats.begin(), seats.end(), [&](const EloSeat& x) { return x.team != seats[0].team; });
+        {
+            const ThreadMemory memory;
+            nemi_fdg_match_rate(items(std::span(rows)), items(std::span(seats)), result);
         }
+        for (size_t i = 0; i < rows.size(); ++i) *known[i] = {rows[i].value, rows[i].games};
+        if (teams) for (size_t i = 0; i < seats.size(); ++i) if (seats[i].who >= 0) deltas.emplace_back(rec.players[i].slot, seats[i].change);
         saveRatings();
     }
     ++counters.matchesFinished;

@@ -120,7 +120,7 @@ fn _sign[T: real.Real](v: T) -> T {
 	return zero<v ? real.whole(v, 1) : v<zero ? real.whole(v, -1) : zero
 }
 
-fn _toward[T: real.Real](v, target, step: T) -> T = v<target ? real.least(target, v+step) : real.most(target, v-step)
+fn toward[T: real.Real](v, target, step: T) -> T = v<target ? real.least(target, v+step) : real.most(target, v-step)
 
 // Points of a curve in list: x in rising order and y.
 fn _sound_curve[T: real.Real](list: [T], at, many: int) -> bool {
@@ -477,7 +477,7 @@ fn _drive[T: real.Real](c: Car[T], r: Ride[T], tick: long, dt: T, p: Pedals[T], 
 	let speed_along = real.size(ahead)
 	var most = n[MOST_STEER]*h.steering
 	if zero<n[STEER_FALLOFF] { most = most*n[STEER_FALLOFF]/(n[STEER_FALLOFF]+speed_along) }
-	r.steer = _toward(r.steer, p.steer*most, n[STEER_RATE]*dt)
+	r.steer = toward(r.steer, p.steer*most, n[STEER_RATE]*dt)
 
 	// The gears: by themselves they go into reverse when the brake is held at a standstill, by hand one at a time.
 	let top = long(c.w[0])
@@ -712,7 +712,7 @@ fn _go[T: real.Real](r: Ride[T], vx, vz, dt: T) {
 fn _track[T: real.Real](now, target: T, n: [T], h: Health[T], grip, dt: T) -> T {
 	let zero = real.whole(dt, 0)
 	let braking = target==zero||!(_sign(target)==_sign(now))&&!(now==zero)
-	return _toward(now, target, (braking ? n[5]*h.brakes : n[4])*grip*dt)
+	return toward(now, target, (braking ? n[5]*h.brakes : n[4])*grip*dt)
 }
 
 fn _crawl[T: real.Real](n: [T], r: Ride[T], dt: T, p: Pedals[T], k: Under[T], h: Health[T]) {
@@ -753,7 +753,7 @@ fn _float[T: real.Real](n: [T], r: Ride[T], dt: T, p: Pedals[T], k: Under[T], h:
 	let fz = real.cosine(r.yaw)
 	let rx = fz
 	let rz = real.minus(fx)
-	r.turning = _toward(r.turning, p.steer*n[9]*h.steering, n[10]*dt)
+	r.turning = toward(r.turning, p.steer*n[9]*h.steering, n[10]*dt)
 	let push = (p.throttle*n[5]-p.brake*n[6])*h.engine
 	var along = r.vx*fx+r.vz*fz
 	var side = r.vx*rx+r.vz*rz
@@ -781,7 +781,7 @@ fn _fly[T: real.Real](n: [T], r: Ride[T], dt: T, p: Pedals[T], k: Under[T], h: H
 	r.air = real.most(r.air, zero) // a car may have left something below 0 here
 	let control = r.stalled ? n[13] : one
 	r.pitch = real.within(r.pitch+(p.pitch*n[6]*control-(r.stalled ? n[14] : zero))*dt, real.minus(n[9]), n[9])
-	r.roll = p.roll==zero ? _toward(r.roll, zero, n[12]*dt) : real.within(r.roll+p.roll*n[7]*control*dt, real.minus(n[10]), n[10])
+	r.roll = p.roll==zero ? toward(r.roll, zero, n[12]*dt) : real.within(r.roll+p.roll*n[7]*control*dt, real.minus(n[10]), n[10])
 	let lift = zero<n[4] ? real.least(one, r.air*r.air/(n[4]*n[4]))*h.lift : zero
 	r.turning = (p.yaw*n[8]+r.roll/n[10]*n[11]*lift)*h.steering
 	var pull = (p.throttle*n[2]*h.engine-r.air*r.air*n[3])/n[0]-n[1]*real.sine(r.pitch)

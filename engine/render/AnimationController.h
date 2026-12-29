@@ -24,6 +24,7 @@ public:
     static std::shared_ptr<const AnimationController> compile(const Model& model, const Json& definition, const AnimationParameters& parameters);
     const Model* model() const { return model_; }
     const Parts& parts() const { return *parts_; }
+    const std::vector<std::string>& layerNames() const;
 
 private:
     const Model* model_;

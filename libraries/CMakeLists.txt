@@ -111,7 +111,21 @@ foreach(i RANGE ${_nemi_last})
     endforeach()
 endforeach()
 
-# Official InputFlow links share the existing header-only input library.
+# InputFlow has sources: the engine holds them; without it (standalone hosts) they are a small library of their own.
+if(TARGET nemi_engine)
+    target_link_libraries(nemi_lib_input INTERFACE nemi_engine)
+else()
+    set(_nemi_root "${CMAKE_CURRENT_LIST_DIR}/..")
+    add_library(nemi_input_flow STATIC EXCLUDE_FROM_ALL
+        "${_nemi_root}/engine/platform/input/InputFlow.cpp" "${_nemi_root}/engine/platform/input/InputFile.cpp" "${_nemi_root}/engine/platform/input/InputDevices.cpp"
+        "${_nemi_root}/engine/platform/HapticsData.cpp" "${_nemi_root}/engine/platform/KeyNames.cpp" "${_nemi_root}/engine/platform/XrSimulator.cpp"
+        "${_nemi_root}/engine/data/Json.cpp" "${_nemi_root}/engine/core/Fixed.cpp")
+    target_compile_features(nemi_input_flow PUBLIC cxx_std_20)
+    target_include_directories(nemi_input_flow PUBLIC "${_nemi_root}")
+    target_link_libraries(nemi_input_flow PUBLIC nemi_fledge)
+    target_link_libraries(nemi_lib_input INTERFACE nemi_input_flow)
+endif()
+# Official InputFlow links share the existing input library.
 # Old NEMI::lib_input remains valid for earlier native projects.
 add_library(NEMI::InputFlow ALIAS nemi_lib_input)
 add_library(NEMI::lib_inputflow ALIAS nemi_lib_input)

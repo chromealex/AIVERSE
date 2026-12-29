@@ -6,10 +6,15 @@ Code: `engine/gfx` and the C++ of `engine/compute`; the shaders are with [render
 | --- | --- | --- |
 | Shaders of the engine as text for Vulkan and WebGPU: bindings, `main()` with the depth of Vulkan, inputs of four bytes, the hash | `engine/fledge/glsl_text.fdg` | C++ of `engine/gfx/vulkan/VkGlslText.cpp` |
 | Vulkan device: instance, device, window, memory, buffers, textures, pipelines, draws, compute, ray tracing, reads, times | `engine/gfx/fledge/vulkan/*.fdg` over `vk` of Fledge | C++ of `engine/gfx/vulkan/` (12 files) |
+| Virtual textures: slots of the atlas and the page table, mip levels of a page, which pages to load, reading what the GPU asks for, the file of pages; levels of a streamed texture | `engine/fledge/{virtual_pages,page_mips,virtual_prefetch,page_archive,texture_residency}.fdg` | C++ in 8 headers `engine/gfx/VirtualTexture*.h`, `TextureMipResidency.h` |
+| Direct3D 11 and 9: device, window, target, resources, draws, reads | `engine/gfx/d3d/fledge/direct3d/*.fdg` over `com` of Fledge | C++ of `engine/gfx/d3d/` |
+| Backend without a GPU: triangles, texture filters, blending, depth | `engine/gfx/cpu/fledge/*.fdg` | C++ of `engine/gfx/cpu/` |
 
 `engine/gfx/fledge` is a Fledge library of its own, `nemi_gfx_fdg`: its state lives as long as the device, not as long as a call. One call
 opens the device and gives back a function; every operation goes through it with a number of `GfxOp`. `VulkanDevice.cpp` is the
-`gfx::Device` for callers in C++ and goes when they do. GLSL is compiled by glslang there (`VkShaderCompiler.cpp`).
+`gfx::Device` for callers in C++ and goes when they do. Direct3D (`nemi_d3d_fdg`, `Direct3DDevice.cpp`) and the CPU backend
+(`nemi_cpu_fdg`, `CpuDevice.cpp`) are made the same way. The names of the Windows SDK for Direct3D come from `bind.sh` in its directory. It writes pipelines, textures, uniforms, buffers and draws into a list and sends
+that with one call, before any other operation or when the list is full: a call into Fledge costs more than most of them. GLSL is compiled by glslang there (`VkShaderCompiler.cpp`).
 
 ## Measurements and differences
 
@@ -28,14 +33,76 @@ Vulkan, instructions per operation with those of the driver (lavapipe, callgrind
 | Change of the render target with an empty pass | 59542 | 59938 |
 
 These need `vk.reset` of [Fledge 81](https://github.com/chromealex/fledge/pull/81); before it a call that fills structs clears 64 KB more.
-Nanoseconds per draw, two runs each: 254 and 242 in C++, 266 and 288 in Fledge; with new uniforms 308 and 325, 354 and 352. `setTexture`
-alone 3 and 14, `updateBuffer` 12 to 18 and 24: the call into Fledge costs about 10 ns, small next to the work of a driver for a draw.
+Nanoseconds per operation, two runs each on a machine with other work:
+
+| Operation | C++ | Fledge |
+| --- | --- | --- |
+| Draw | 280, 298 | 229, 236 |
+| Draw with new uniforms of 64 bytes | 429, 506 | 249, 274 |
+| Draw with new uniforms and another texture | 4857, 6306 | 5740, 5785 |
+| Draw with everything new | 6054, 7070 | 5881, 6141 |
+| Scissor and viewport | 1593, 1619 | 391, 459 |
+| `setUniforms` alone | 25, 28 | 8 |
+| `setTexture` alone | 3 | 3 |
+| `updateBuffer` of 64 bytes, one after another in a buffer | 12 | 9 |
+| `updateBuffer` of 64 bytes, anywhere | 12 | 17 |
+
+Sets and draws go into a list (`engine/gfx/fledge/Commands.h`); a texture or uniforms set again before a draw take the place of the ones
+before. Up to 4 KB of `updateBuffer` go into the list too, and a write that goes on where the one before ended becomes part of it.
+
+Direct3D, MinGW build under Wine, nanoseconds unless it says something else. There a call into Fledge costs 0.2 microseconds, since GCC
+for Windows looks up every variable of a thread with a function, so sets, draws and small writes go through the list too:
+
+| Operation | 11, C++ | 11, Fledge | 9, C++ | 9, Fledge |
+| --- | --- | --- | --- | --- |
+| Draw | 166 | 154 | 352 | 296 |
+| `setTexture` alone | 245 | 3 | 130 | 2 |
+| `setUniforms` alone | 850 | 19 | 75 | 18 |
+| `setPipeline` | 255 | 255 | 320 | 147 |
+| Draw with everything new | 1580 | 1400 | 1600 | 1300 |
+| `updateBuffer`, small | 10 | 17 | 10 | 18 |
+| The same and a draw | | | 41000 | 18800 |
+| Empty frame | 600 | 700 | 700 | 800 |
+| Read of 1024x1024, ms | 3.7 | 2.3 | | |
+
+Backend without a GPU, one core of an x64 Linux machine:
+
+| Operation | C++ | Fledge |
+| --- | --- | --- |
+| Clear 1280x720, ms | 0.535 | 0.352 |
+| Clear 1280x720 and read the picture, ms | 0.92 | 0.93 |
+| 20000 small triangles, ms | 17.2 | 14.0 |
+| 300 large triangles, ms | 82.5 | 46.4 |
+| The same with blending, ms | 158 | 95 |
+| The same with a texture, ms | 190 | 167 |
+| `setViewport`, ns | 6.7 | 2.0 |
+
+Virtual textures, microseconds, with the calls of Fledge 89 (before it a call costs 12 ns more):
+
+| Operation | C++ | Fledge |
+| --- | --- | --- |
+| The slot of a tile that is there | 0.037 | 0.016 |
+| The slot of a tile or of a coarser one | 0.103 | 0.056 |
+| Reserve and complete a page | 0.868 | 0.881 |
+| Table after one new page | 7.0 | 3.0 |
+| Whole table | 1706 | 232 |
+| Mip levels of a page, sRGB | 915 | 213 |
+| Mip levels of a page, linear | 228 | 85 |
+| File of pages of a picture 1024x1024 | 22640 | 18047 |
+| Pages for 64 regions | 2587 | 279 |
+| Reading what the GPU asks for, 320x180 | 2430 | 113 |
 
 - Shader text: a declaration inside the brackets of a `layout(...)` that stands before `uniform`, which no compiler takes, made the C++
   repeat a piece of the text; now it is left alone. Inputs of bytes at both locations 1 and 1x are filled: the C++ took the name of the
   first for a part of the other. Everything else is the same byte for byte, so the packs of WebGPU stay valid.
 - Vulkan on 32-bit processors: `vk` and `process` of Fledge are for 64 bits, so 32-bit Android opens no Vulkan device and takes OpenGL ES.
 - Vulkan asks for version 1.2 of the API where the loader has it. Ray tracing needs a device of 1.2, which `VK_KHR_ray_query` devices are.
+- Virtual textures: the results are the same, bit for bit, on random work (`tests/fledge/virtual_pages.cpp` has the hashes of the C++).
+- Direct3D and the CPU backend: pictures and texts of errors are the same, bit for bit, on random frames (`tests/render/direct3d_random.cpp`
+  and `tests/fledge/gfx_cpu.cpp` have the hashes of the C++). A texture, pipeline or render state that is set already is not set again.
+- Direct3D is in Fledge for 64-bit Windows only, as `com` is; there is no build of the engine for 32-bit Windows.
 
-GPU-TWIN: none; work on text and calls of the driver, which run once per shader or draw and not over data that a shader could take.
-SIMD: the search for words and the copies of text use the vector code of Fledge itself (`split`, slices).
+GPU-TWIN: the CPU backend is itself the twin of what the GPU backends draw. For the rest none; text and calls of the driver run once per shader or draw and not over data that a shader could take. The table of pages is
+what shaders read; who gets a slot depends on the order of the requests, and the levels of a page are made where the page is loaded.
+SIMD: the search for words and the copies of text use the vector code of Fledge itself (`split`, slices). The CPU
+backend has no vector code of its own, as before: its rows are plain loops over flat arrays, faster than those of the C++.

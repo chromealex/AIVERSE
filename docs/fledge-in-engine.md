@@ -71,11 +71,17 @@ limit, write down what exactly it lacks.
 | The spectral sea of NEREID: waves, foam, surface, shore, light under water | `engine/render/shaders/sea_*.fdg` | the GLSL of `NereidSea.h` and `NereidSeaWaves.h`, `PortableShader.h` |
 | Screen effects of PRISMA | 32 programs in `prisma_bloom`, `prisma_edges`, `prisma_exposure`, `prisma_focus`, `prisma_motion`, `prisma_rays`, and `prisma_composite` with 25 switches and a hole for a shader graph | `PrismaShaders.h`, `PrismaShadersExtra.h`, `PrismaMacroFocusShaders.h`, `RtReflectionComposite.h` |
 | Screen lighting of PRISMA, lamps and the small programs of the renderer | `prisma_light` (5 programs), `lamp_draw` (ground map with its page shadows, glow, contact, beam), `probe_filter`, `scene_copy`, `scene_flat`, `imgui_draw`; library `local_pages` | `PrismaScreenLightingShaders.h`, `ScreenLightingShaders.h` and the texts in `Shaders.h`, `LightShaders.h`, `ReflectionProbeShaders.h`, `VirtualShadowLightMapShader.h` |
+| Which pages of shadows a picture needs, the relief of a map in a page, page shadows for scenes with shaders of their own | `page_views` (4 programs), library `sun_own`; `page_probe` is for tests | `SunShadow{Feedback,Sampling,Selection,Terrain}Shaders.h`, `VirtualShadowLocal{Feedback,Sampling}Shaders.h`, the texts in `SunVirtualShadows.h` and those it gave to its hosts, `VirtualShadowDepthAtlas.h` |
 | Velocity and reactive coverage of moving models | `object_motion` (5 programs), `object_cover` (4); libraries `model_pose` (skin, morph targets, clips) and `model_cover` (LOD pattern, dissolve, aperture, cutoff) | `Renderer3DMotionShaders.h`, `Renderer3DReactiveShaders.h` |
 | Lit surfaces and NEREID water | `lit` (one program, its variants by defines); libraries `screen_rays`, `nereid_lod`, `page_lamps` | `kLit*` in `Shaders.h`, `NereidWaveShaders.h`, `NereidFoamLodShaders.h`, `NereidRippleLodShaders.h`, `NereidWakeBudgetShaders.h`, `MacroTileMeshShaders.h`, the mesh part of the sun page and page lamp injectors |
-| Shadows and page feedback of models | `model_shadow`, `model_feedback`; libraries `model_shape`, `model_graph`, `page_feedback` | `kModelShadow*` in `ModelShaders.h`, the text in `VirtualTextureDeformedFeedback.h` |
+| Shadows and page feedback of models | `model_shadow`, `model_feedback`, `page_requests`; libraries `model_shape`, `model_graph`, `page_feedback` | `kModelShadow*` in `ModelShaders.h`, the texts in `VirtualTextureDeformedFeedback.h`, `VirtualTextureFeedbackProgram.h`, `VirtualTextureFeedback.h` |
 | The colour of models: PBR and unlit, skin, eyes, hair, cloth, snow, light that goes in, environment, probes, light maps, virtual textures, shader graphs, G-buffer, page shadows, debug views | `model_draw`; libraries `model_people`, `model_inner`, `room_probes`, `probe_grid`, `sky_picture`, `virtual_pages`. `ModelProgram.h` makes the texts of a variant | `ModelShaders.h`, `BakedShaders.h` and what put more text into them: `SubsurfaceShaders.h`, `SurfaceGBuffer.h`, `ReflectionProbeShaders.h`, `ModelVirtualTextureSampling.h`, `VirtualShadowSurfaceShaders.h`, `SunShadowSamplingShaders.h` |
 | MACRO on models: grains, heights, both, sediment, edges of particles, slabs, surfaces for rays, tiles | the program `macro` of `model_draw`; libraries `model_macro`, `macro_look`, `macro_hit`, `macro_height`, `macro_grains`, `macro_graph`, `macro_mix`, `macro_sediment`, `macro_slab` | `MacroModelReceiverShaders.h`, `MacroParticleMixShaders.h`, `MacroSedimentSampling.h`, `MacroSlabTransmissionShaders.h`, `MacroTileModelShaders.h`, `MacroSurfaceRayModelShaders.h` |
+| MACRO between pictures: the history of each owner, a ray through the relief of a graph now and in the frame before | `macro_history` (2 programs, their variants by defines), library `macro_trace`; `macro_trace_check` is for tests. `MacroHistoryProgram.h` makes the texts of a variant, `MacroSurfaceRayText.h` those of a graph | `PrismaMacro{Receiver,PlanarResolve,TriangleResolve,TriangleLargeResolve,TriangleVirtualResolve}Shaders.h`, `MacroSurfaceRayGpu.h` |
+| MACRO on the screen: grains in the samples of a pixel, their sum, tiles: capture, putting together, soft edges | `engine/compute/shaders/macro_screen.fdg` (5 kernels) | `MacroScreenResolveShaders.h`, `MacroTile{Capture,Composition,Feather}Shaders.h`, the texts in `MacroGpuScreen.cpp` |
+| Reflections of rays without noise (over frames, over neighbours, to the full size), and models that bend for the structure that rays search | `engine/compute/shaders/rt_denoise.fdg` (3 kernels), `rt_deform.fdg` (2) | `RtDenoiseShaders.h`, the texts in `RtDeform.cpp` |
+| Wind in crowns and in the parts of plants, plants that lie down under feet: functions that a shader graph of the engine calls (`Program::glslFunctions`) | `crown_wind`, `wind_rig`, `ground_tread` | the texts in `TerraWeaveVertexWind.h`, `WindRigShader.h`, `GroundTread.h` |
+| Depth of a scene for particles, colours of pages for rays of LumaWeave | `engine/compute/shaders/depth_copy.fdg`, `hybrid_pages` (a kernel) | the text in `SpectraDepthCollision.h`, `engine/gfx/VirtualTextureSampling.h`, `LumaWeaveHybridTextureFootprint.h` |
 | The ground of large worlds: near and far maps, materials from arrays or virtual textures, LumaWeave receivers, page requests, lamps, tiles, MACRO colours, grains and heights | `land` (4 programs, their variants by defines); libraries `land_cells`, `land_layers`, `land_relief`, `ground_light`. `LandProgram.h` makes the texts of a variant; `ground_probe` and `macro_chart` are for tests and the material microscope | 15 headers `GeometryClipmap*Shaders.h`, `TerrainControlSamplingShaders.h`, `TerrainControlAppearanceChartShaders.h`, `TerrainPbrShaders.h`, `MacroBoundedReliefSearchShaders.h`, `MacroAppearanceShaders.h`, `MacroAnalyticShaders.h`, `MacroReliefShaders.h`, `MacroCompositeShaders.h`, `MacroCrystalShaders.h`, the texts of `StochasticTileSampling.h` |
 | The interface, the canvas, the splash, Spine, overlays of the game, the video overlay | `engine/render/shaders/ui_draw.fdg`, `canvas_draw.fdg`, `engine/compute/shaders/flat_quads.fdg`, `overlay_draw.fdg` | `SplashShaders.h`, `SpineShaders.h`, `GameOverlayShaders.h`, the texts in `UiRender.cpp`, `UiLinear.cpp`, `RenderTexture.cpp`, `VideoOverlay.h` |
 | Cameras: panorama, photo, layers, the picture of a phone behind AR | `engine/render/shaders/camera_draw.fdg` | the texts in `Camera*.h`, `ArCameraBackground.h` |
@@ -148,10 +154,47 @@ After a change in a `.fdg` file:
 
 ```sh
 cd engine/fledge && fledge fmt *.fdg exports/*.fdg && fledge test nemi_fdg.fdg
+fledge test not_called.fdg                        # modules that no C++ code calls yet
 cd ../.. && python3 tools/fledge/generate.py      # --check only compares
 ```
 
 `engine/fledge/generated/VERSION` names the compiler that made the files. `--check` needs the same one.
+
+## Objects with state
+
+Exports keep no globals. An object that lives between calls (a device, a connection, a player) is a struct that a function value has
+captured. An export makes the struct and gives that one function; C holds the function and calls it with an operation.
+
+```
+enum NetOp { QUEUE TAKE FLUSH }
+
+fn open(out: fn(ptr, int), facts: ptr) -> fn(NetOp, long, long, ptr) -> long {
+	let s = Channel { ... }
+	return (op, x, y, p) => _call(s, op, x, y, p)
+}
+```
+
+- **Memory.** What a call allocates goes when the next calls end, so the object needs memory of its own. Either its library is only for such
+  objects and never resets its memory (`engine/gfx/fledge`, `engine/gfx/cpu/fledge`), or, in the common library, C gives each object
+  one: `nemi_fdg_memory_new(bytes)`, `nemi_fdg_memory_use(m)` before each call, which gives what was in use before and is to be put back
+  after it, and `nemi_fdg_memory_free(m)` at the end. All that the object made goes at once with the last one. Any thread may use a memory, one at a time. In C++ write a small guard class for `use`.
+  This needs [Fledge 103](https://github.com/chromealex/fledge/pull/103). Until `engine/fledge/generated/VERSION` has it, keep such code out of this library.
+- **Nothing in an operation may be left over.** In such a memory temporary data stays until the end of the object. Keep buffers in the
+  struct and use them again: `[T]` for numbers, `[u8]` for texts that change, a `[Struct]` of one item for what a function changes.
+  Where an operation has to make temporary data, call it in a loop of one round, which frees what it made (about 15 ns):
+  `var r: long = 0`, `for _ in 0..1 { r = _work(s, op) }`, `return r`.
+- **`delete`** an array, a map or a struct before another takes its place in the object, and buffers that grew large when they are empty again.
+- **Sizes instead of slices.** A slice of an array is a copy. Give functions the array with the first and the last index.
+- **What C asks often** needs no call: the object writes it into a few numbers of C (`facts`), after the operations that change them.
+- **Bytes** go in and out by `memcpy` as `extern fn _copy(to, from: ptr, n: long) = "memcpy"`; the address inside an array is
+  `extern fn _at(a: [u8], from: long) -> ptr = "fdg_c_offset"`.
+- **Calls of the system** are `extern fn` too. What exists on one platform only gets a library of its own for that platform.
+- **Speed.** Entering a memory and going back costs a few nanoseconds, a call with it about 30 to 50. Put more into one operation rather than calling a tiny one often.
+- **Check** that memory stays the same after some million operations, and that a new object gives the bytes of the old one.
+
+The first one in the common library is a connection (messages in order, and snapshots of which the newest counts). On Linux with gcc, two sides and one
+tick each: with nothing to say 0.065 microseconds instead of 0.160 with the old C++, a message of 60 bytes 0.33 instead of 0.35, 20,000 bytes 5.0 instead of 17.3. It lands with the
+compiler that has Fledge 103.
 
 ## Numbers of the simulation
 

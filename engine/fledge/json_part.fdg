@@ -1,0 +1,71 @@
+// Reads a JSON file part by part and says at which place something is wrong. The first fault counts.
+use json
+use json_values as js
+
+struct Part {
+	v: json.Value
+	place: str // "" where the places are not kept
+	fault: [str] // none or one text, for all parts of a file
+	exact: bool  // Are the places kept? They take time, so a file is read without them first, and once more after a fault.
+}
+
+fn wrong(p: Part) -> bool = len(p.fault)>0
+
+// Notes what is wrong with the field `key` (with its dot or bracket), or with the part itself for "". Always false.
+fn fault(p: Part, key, what: str) -> bool {
+	if len(p.fault)==0 { push(p.fault, p.place+key+": "+what) }
+	return false
+}
+
+// Is it an object with no other fields than those of `known`? That has a space before and after each.
+fn only(p: Part, known, other: str) -> bool {
+	match p.v {
+		Obj(m) => {
+			for k in keys(m) {
+				if contains(k, " ")||!contains(known, " "+k+" ") { return fault(p, "."+k, "unknown field") }
+			}
+			return true
+		}
+		_ => return fault(p, "", other)
+	}
+}
+
+fn field(p: Part, key: str) -> Part = Part { v: p.v[key], place: p.exact ? p.place+"."+key : "", fault: p.fault, exact: p.exact }
+
+fn item(p: Part, i: int) -> Part = Part { v: json.at(p.v, i), place: p.exact ? p.place+"["+str(i)+"]" : "", fault: p.fault, exact: p.exact }
+
+fn finite(x: f64) -> bool = x-x==0.0
+
+fn is_text(v: json.Value) -> bool {
+	return match v {
+		Str(s) => true
+		_ => false
+	}
+}
+
+// true or false; `other` without the field.
+fn flag(p: Part, key: str, other: bool, what: str) -> bool {
+	if !js.has_key(p.v, key) { return other }
+	match p.v[key] {
+		Bool(b) => return b
+		_ => fault(p, "."+key, what)
+	}
+	return other
+}
+
+// A number for a file with at most `places` digits after the point; ties go to the even side.
+fn short(v: f32, places: int) -> str {
+	var one: u64 = 1
+	for i in 0..places { one *= 10 }
+	let x = abs(f64(v))*f64(one)
+	if !(x<1.8e19) { return v-v==0.0 ? str(v) : "0" }
+	var n = u64(x)
+	let rest = x-f64(n)
+	if rest>0.5||rest==0.5&&n%2==1 { n += 1 }
+	if n==0 { return "0" }
+	var part = str(n%one)
+	while len(part)<places { part = "0"+part }
+	var end = len(part)
+	while end>0&&part[end-1]==48 { end -= 1 }
+	return (v<0.0 ? "-" : "")+str(n/one)+(end>0 ? "."+part[0..end] : "")
+}

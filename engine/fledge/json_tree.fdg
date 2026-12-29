@@ -1,0 +1,280 @@
+// A JSON document whose numbers stay texts and whose keys keep their order. For compilers that hand most of a document on as it is,
+// and for the few places where 1 and 1.0 are not the same. For everything else there is `json.Value`.
+use json
+
+const NOTHING = 0
+const FLAG = 1
+const NUMBER = 2
+const TEXT = 3
+const LIST = 4
+const OBJECT = 5
+
+// `text` is a number as it was written, a text, or "true" for a flag. `items` are the items of a list or the values of an object, whose
+// names are `names`. A tree may stand in several others: nobody changes one that they did not make.
+struct Tree {
+	kind: int
+	text: str
+	names: [str]
+	items: [Tree]
+}
+
+fn nothing() -> Tree = Tree { kind: NOTHING, text: "", names: [], items: [] }
+
+fn flag(on: bool) -> Tree = Tree { kind: FLAG, text: on ? "true" : "", names: [], items: [] }
+
+fn text(s: str) -> Tree = Tree { kind: TEXT, text: s, names: [], items: [] }
+
+fn literal(s: str) -> Tree = Tree { kind: NUMBER, text: s, names: [], items: [] }
+
+fn list(items: [Tree]) -> Tree = Tree { kind: LIST, text: "", names: [], items }
+
+fn object(names: [str], items: [Tree]) -> Tree = Tree { kind: OBJECT, text: "", names, items }
+
+fn _value(r: json.Reader) -> Tree {
+	json.space(r)
+	if r.i>=r.n { return literal(json.number_text(r)) } // the reader says what is missing
+	let c = r.s[r.i]
+	if c=='"' { return text(json.string(r)) }
+	if c=='{' {
+		let t = object([], [])
+		json.open(r, '{')
+		while json.next_key(r) {
+			push(t.names, r.key)
+			push(t.items, _value(r))
+		}
+		return t
+	}
+	if c=='[' {
+		let t = list([])
+		json.open(r, '[')
+		while json.next_item(r) { push(t.items, _value(r)) }
+		return t
+	}
+	if c=='t'||c=='f' { return flag(json.bool_of(r)) }
+	if c=='n'&&json.null(r) { return nothing() }
+	return literal(json.number_text(r))
+}
+
+fn read(s: str) -> Tree! {
+	let r = json.reader(s)
+	let t = _value(r)
+	json.done(r)
+	if r.err!="" { fail(r.err) }
+	return t
+}
+
+fn _put(out: [str], t: Tree) {
+	match t.kind {
+		FLAG => push(out, t.text=="" ? "false" : "true")
+		NUMBER => push(out, t.text)
+		TEXT => push(out, json.quote(t.text))
+		LIST => {
+			push(out, "[")
+			for i in 0..len(t.items) {
+				if i>0 { push(out, ",") }
+				_put(out, t.items[i])
+			}
+			push(out, "]")
+		}
+		OBJECT => {
+			push(out, "{")
+			for i in 0..len(t.items) {
+				if i>0 { push(out, ",") }
+				push(out, json.quote(t.names[i]))
+				push(out, ":")
+				_put(out, t.items[i])
+			}
+			push(out, "}")
+		}
+		_ => push(out, "null")
+	}
+}
+
+// One line without spaces.
+fn write(t: Tree) -> str {
+	let out: [str] = []
+	_put(out, t)
+	return join(out, "")
+}
+
+// Place of a name in an object, or -1.
+fn place(t: Tree, name: str) -> int {
+	for i in 0..len(t.names) {
+		if t.names[i]==name { return i }
+	}
+	return -1
+}
+
+fn has_name(t: Tree, name: str) -> bool = place(t, name)>=0
+
+// What has the name, or a value of the kind NOTHING.
+fn part(t: Tree, name: str) -> Tree {
+	let i = place(t, name)
+	return i<0 ? nothing() : t.items[i]
+}
+
+fn text_of(t: Tree, name, other: str) -> str {
+	let v = part(t, name)
+	return v.kind==TEXT ? v.text : other
+}
+
+fn is_text(t: Tree, name: str) -> bool = part(t, name).kind==TEXT
+
+fn number_of(t: Tree) -> f64 = is_f64(t.text) ? f64(t.text) : 0.0
+
+// The whole number under a name, without its fraction, or `other` if there is no number.
+fn whole_of(t: Tree, name: str, other: int) -> int {
+	let v = part(t, name)
+	if v.kind!=NUMBER { return other }
+	return int(min(max(number_of(v), -2147483648.0), 2147483647.0))
+}
+
+// A number that is written without a point and without an exponent.
+fn is_plain(t: Tree) -> bool = t.kind==NUMBER&&!contains(t.text, ".")&&!contains(t.text, "e")&&!contains(t.text, "E")
+
+// The object with another value under a name; the old one stays as it is.
+fn with(t: Tree, name: str, value: Tree) -> Tree {
+	let i = place(t, name)
+	let names = copy(t.names)
+	let items = copy(t.items)
+	if i<0 {
+		push(names, name)
+		push(items, value)
+	} else {
+		items[i] = value
+	}
+	return object(names, items)
+}
+
+fn without(t: Tree, name: str) -> Tree {
+	let out = object([], [])
+	for i in 0..len(t.names) {
+		if t.names[i]!=name {
+			push(out.names, t.names[i])
+			push(out.items, t.items[i])
+		}
+	}
+	return out
+}
+
+// The list with one more item.
+fn added(t, item: Tree) -> Tree {
+	let items = copy(t.items)
+	push(items, item)
+	return list(items)
+}
+
+// The object with those of `over` on top: objects under the same name become one in the same way.
+fn merged(t, over: Tree) -> Tree {
+	let out = object(copy(t.names), copy(t.items))
+	for k in 0..len(over.names) {
+		let i = place(out, over.names[k])
+		if i<0 {
+			push(out.names, over.names[k])
+			push(out.items, over.items[k])
+		} else {
+			let both = out.items[i].kind==OBJECT&&over.items[k].kind==OBJECT
+			out.items[i] = both ? merged(out.items[i], over.items[k]) : over.items[k]
+		}
+	}
+	return out
+}
+
+const _HALVES = 134217729.0 // 2^27+1: splits an f64 into two halves of 26 bits
+const _NINE: long = 1000000000
+// From here on a f64 has a long that stands for it, but no long for its half.
+const _WHOLE = 9007199254740992.0
+
+// The number with at most six places after the point, as `%.6f` gives it, but without zeros at the end.
+fn decimal(x: f64) -> Tree = decimals(x, 6)
+
+fn decimals(x: f64, most: int) -> Tree = literal(places(x, most))
+
+// The same with at most `most` places, from 1 to 9.
+fn places(x: f64, most: int) -> str {
+	var scale = 1
+	for _ in 0..most { scale = scale*10 }
+	let times = f64(scale)
+	let size = abs(x)
+	let product = size*times
+	if !(product<_WHOLE) { return (x<0.0 ? "-" : "")+_large(size, most) }
+	// What the product lost: `part-0.5` alone would take the wrong side next to a tie.
+	let c = _HALVES*size
+	let high = c-(c-size)
+	let low = size-high
+	let lost = high*times-product+low*times
+	var whole = long(floor(product))
+	let over = product-floor(product)-0.5
+	if over+lost>0.0||over+lost==0.0&&whole%2==1 { whole += 1 }
+	let sign = x<0.0&&whole!=0 ? "-" : ""
+	var rest = int(whole%scale)
+	let head = sign+str(whole/scale)
+	if rest==0 { return head }
+	var digits = most
+	while rest%10==0 {
+		rest = rest/10
+		digits -= 1
+	}
+	let tail = str(rest)
+	return head+"."+slice("000000000", 0, digits-len(tail))+tail
+}
+
+// `places` of a number that is too large for a `long` with these places: with parts of nine digits, the lowest first.
+fn _large(size: f64, most: int) -> str {
+	if size-size!=0.0 { return size==size ? "inf" : "nan" }
+	if size<_WHOLE {
+		let whole = floor(size)
+		let rest = places(size-whole, most)
+		if rest=="1" { return str(long(whole)+1) }
+		return str(long(whole))+slice(rest, 1, len(rest))
+	}
+	var high = size
+	var doublings = 0
+	while high>=_WHOLE {
+		high = high*0.5
+		doublings += 1
+	}
+	let parts = [long(high)%_NINE, long(high)/_NINE]
+	while doublings>0 {
+		let by = min(doublings, 29)
+		doublings -= by
+		var over: long = 0
+		for i in 0..len(parts) {
+			let part = parts[i]*(1<<by)+over
+			parts[i] = part%_NINE
+			over = part/_NINE
+		}
+		if over>0 { push(parts, over) }
+	}
+	while parts[len(parts)-1]==0 { pop(parts) }
+	var out = str(parts[len(parts)-1])
+	for i in 1..len(parts) {
+		let part = str(parts[len(parts)-1-i])
+		out += slice("000000000", 0, 9-len(part))+part
+	}
+	return out
+}
+
+test "a document stays as it was written" {
+	let t = "{\"a\":[1,1.50,-2e3,true,null],\"b\":{\"a\":\"x\\n\"},\"a\":2}"
+	assert write(read(t)?)==t
+	for wrong in ["[1,]", "{\"a\" 1}", "", "1.", "[1"] {
+		if let _t = read(wrong) { assert false }
+	}
+}
+
+test "objects on top of others" {
+	let a = read("{\"x\":1,\"m\":{\"p\":1,\"q\":2}}")?
+	let b = merged(a, read("{\"m\":{\"q\":3},\"y\":4}")?)
+	assert write(b)=="{\"x\":1,\"m\":{\"p\":1,\"q\":3},\"y\":4}"
+	assert write(a)=="{\"x\":1,\"m\":{\"p\":1,\"q\":2}}"
+}
+
+test "six places" {
+	assert decimal(1.0/3.0).text=="0.333333"&&decimal(-0.0000001).text=="0"&&decimal(-2.05).text=="-2.05"&&decimal(7.0).text=="7"
+	assert places(f64("99999999999999999999"), 5)=="100000000000000000000"&&places(-9007199254740994.0, 1)=="-9007199254740994"
+	assert places(5000000000000.25, 6)=="5000000000000.25"&&places(1099511627776.0, 6)=="1099511627776"
+	assert places(4503599627370495.5, 1)=="4503599627370495.5"&&places(4503599627370497.0, 6)=="4503599627370497"
+	assert places(0.123456789, 9)=="0.123456789"&&places(-1.000000001, 9)=="-1.000000001"
+	assert places(0.3, 5)=="0.3"&&places(1.0000152587890625, 5)=="1.00002"&&places(-0.000001, 5)=="0"&&places(1.0/3.0, 5)=="0.33333"
+}

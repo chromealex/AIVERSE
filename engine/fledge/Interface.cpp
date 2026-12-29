@@ -77,26 +77,22 @@ std::string collapse(std::string_view text) {
     return fledge::detail::text(nemi_fdg_ui_collapse(given(text)));
 }
 
-static_assert(sizeof(TouchScrollConfig) == 8 * sizeof(float));
-#define TOUCH {&cfg_.slop, 8}, items(std::span(words_)), items(std::span(now_)), items(std::span(times_)), items(std::span(spots_))
 bool TouchScroll::begin(double t) {
     const SmallMemory memory;
-    return nemi_fdg_ui_touch_begin(TOUCH, t);
+    return nemi_fdg_ui_touch_begin(items(std::span(m_)), t);
 }
 TouchScroll::Vec TouchScroll::move(float dx, float dy, double t) {
     const SmallMemory memory;
-    Vec way;
-    nemi_fdg_ui_touch_move(TOUCH, dx, dy, t, {&way.x, 2});
-    return way;
+    nemi_fdg_ui_touch_move(items(std::span(m_)), dx, dy, t);
+    return pair(8);
 }
 bool TouchScroll::end(double t) {
     const SmallMemory memory;
-    return nemi_fdg_ui_touch_end(TOUCH, t);
+    return nemi_fdg_ui_touch_end(items(std::span(m_)), t);
 }
 TouchScroll::Vec TouchScroll::step(float dt) {
     const SmallMemory memory;
-    Vec way;
-    nemi_fdg_ui_touch_step(TOUCH, dt, {&way.x, 2});
-    return way;
+    nemi_fdg_ui_touch_step(items(std::span(m_)), dt);
+    return pair(8);
 }
 } // namespace nemi::ui

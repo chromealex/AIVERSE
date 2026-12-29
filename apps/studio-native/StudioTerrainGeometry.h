@@ -120,10 +120,11 @@ inline TerrainPreviewStats buildTerrainPreview(const editor::MapData& d,
     stats.step=step;stats.handled=true;
     const int nx=(width+step-1)/step,nz=(height+step-1)/step;
     std::vector<float> heights; // of the corners of all squares, each asked once
-    heights.reserve(size_t(nx+1)*size_t(nz+1));
-    for(int iz=0;iz<=nz;++iz)for(int ix=0;ix<=nx;++ix){
-        const int sx=std::min(width,ix*step),sz=std::min(height,iz*step);
-        heights.push_back(detail ? d.detail[size_t(sz)*(width+1)+sx]/16.f : terrainPreviewCorner(d,sx,sz,levelHeight));
+    if(!detail)heights=fledge::groundCorners(terrainPreviewGround(d,levelHeight,true),step);
+    else {
+        heights.reserve(size_t(nx+1)*size_t(nz+1));
+        for(int iz=0;iz<=nz;++iz)for(int ix=0;ix<=nx;++ix)
+            heights.push_back(d.detail[size_t(std::min(height,iz*step))*(width+1)+std::min(width,ix*step)]/16.f);
     }
     const auto vertex=[&](int sx,int sz){
         const size_t at=size_t((sz+step-1)/step)*size_t(nx+1)+size_t((sx+step-1)/step);

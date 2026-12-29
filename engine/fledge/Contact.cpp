@@ -36,22 +36,22 @@ const char* told(ContactProblem problem) {
 } // namespace
 
 Vec Shape::extents() const {
-    const ThreadMemory memory;
+    const SmallMemory memory;
     return three(nemi_fdg_contact_extents(shapeOf(*this), points(*this)));
 }
 
 Vec Shape::centre() const {
-    const ThreadMemory memory;
+    const SmallMemory memory;
     return three(nemi_fdg_contact_centre(shapeOf(*this), points(*this)));
 }
 
 float Shape::area() const {
-    const ThreadMemory memory;
+    const SmallMemory memory;
     return nemi_fdg_contact_area(shapeOf(*this), points(*this), all(indices));
 }
 
 float Shape::volume() const {
-    const ThreadMemory memory;
+    const SmallMemory memory;
     return nemi_fdg_contact_volume(shapeOf(*this), points(*this), all(indices));
 }
 
@@ -59,7 +59,7 @@ std::shared_ptr<const ModalModel> analyse(const Shape& shape, float poisson) {
     auto out = std::make_shared<ModalModel>();
     ContactModel model{};
     out->node.resize(kCorners);
-    const ThreadMemory memory;
+    const SmallMemory memory;
     out->phi = copiedAs<float>(nemi_fdg_contact_analyse(shapeOf(shape), points(shape), all(shape.indices), poisson, Items{&model, 1, sizeof model},
                                                        all(out->omega), all(out->radiate), all(out->node)));
     if (model.problem != ContactProblem_None) throw std::runtime_error(told(model.problem));
@@ -72,7 +72,7 @@ std::shared_ptr<const ModalModel> analyse(const Shape& shape, float poisson) {
 
 float ModalModel::at(int k, Vec p, Vec direction) const {
     ContactModel model = modelIn(*this);
-    const ThreadMemory memory;
+    const SmallMemory memory;
     return nemi_fdg_contact_motion(Items{&model, 1, sizeof model}, all(node), all(phi), k, p[0], p[1], p[2], direction[0], direction[1], direction[2]);
 }
 
@@ -120,7 +120,7 @@ struct BodyRows {
 
 std::span<const Material> materials() {
     static const std::vector<Material> list = [] {
-        const ThreadMemory memory;
+        const SmallMemory memory;
         const auto names = texts(nemi_fdg_contact_names());
         const auto stuff = copiedAs<ContactStuff>(nemi_fdg_contact_materials());
         std::vector<Material> made;
@@ -150,7 +150,7 @@ Body Body::make(const Material& m, const Shape& s) {
     b.material_ = m;
     b.shape_ = s;
     b.model_ = modelOf(s, m.poisson);
-    const ThreadMemory memory;
+    const SmallMemory memory;
     const ContactBody made = nemi_fdg_contact_body(stuffOf(m), shapeOf(s), points(s), all(s.indices), b.model_->modes, all(b.model_->omega),
                                                    all(b.model_->radiate), all(b.index_), all(b.omega_), all(b.decay_), all(b.pressure_));
     b.mass_ = made.mass; b.extent_ = made.extent; b.scale_ = made.scale; b.diffuse_ = made.diffuse; b.outer_ = made.outer; b.modes_ = made.modes;
@@ -164,30 +164,30 @@ void Body::drive(Vec point, Vec direction, float out[kPadded]) const {
     std::fill(out, out + kPadded, 0.f);
     if (!model_) return;
     ContactModel model = modelIn(*model_);
-    const ThreadMemory memory;
+    const SmallMemory memory;
     nemi_fdg_contact_drive(BodyRows::of(*this), stuffOf(material_), shapeOf(shape_), points(shape_), one(model), all(model_->omega), all(model_->node),
                            all(model_->phi), all(index_), vec(point), vec(direction), items(std::span(out, size_t(kPadded))));
 }
 
 float Body::inertia(Vec point, Vec direction) const {
-    const ThreadMemory memory;
+    const SmallMemory memory;
     return nemi_fdg_contact_inertia(BodyRows::of(*this), shapeOf(shape_), points(shape_), vec(point), vec(direction));
 }
 
 float Body::curvature(Vec point) const {
-    const ThreadMemory memory;
+    const SmallMemory memory;
     return nemi_fdg_contact_curvature(BodyRows::of(*this), shapeOf(shape_), points(shape_), vec(point));
 }
 
 Pulse contactPulse(const Body& a, const Body& b, const Touch& t) {
     const float ia = a.inertia(t.point, t.normal), ib = b.inertia(t.otherPoint, t.otherNormal), ra = a.curvature(t.point), rb = b.curvature(t.otherPoint);
-    const ThreadMemory memory;
+    const SmallMemory memory;
     const ContactPulse p = nemi_fdg_contact_pulse(stuffOf(a.material()), stuffOf(b.material()), ia, ib, ra, rb, t.speed);
     return {p.seconds, p.impulse};
 }
 
 float Sound::decibels() const {
-    const ThreadMemory memory;
+    const SmallMemory memory;
     return nemi_fdg_contact_decibels(peak);
 }
 
@@ -199,7 +199,7 @@ Sound impact(const Body& a, const Body& b, const Touch& t, int rate, float maxSe
     b.drive(t.otherPoint, t.otherNormal, gain.data() + kPadded);
     Sound s;
     s.sampleRate = rate;
-    const ThreadMemory memory;
+    const SmallMemory memory;
     s.pressure = copiedAs<float>(nemi_fdg_contact_impact(rows.list(), {pulse.seconds, pulse.impulse}, t.held, all(gain), all(rows.omega), all(rows.decay),
                                                          all(rows.pressure), rate, maxSeconds));
     s.peak = nemi_fdg_contact_peak(all(s.pressure));
@@ -211,7 +211,7 @@ std::shared_ptr<const Clip> toClip(const Sound& s, float* volume) {
     clip->channels = 1;
     clip->sampleRate = s.sampleRate;
     std::array<float, 2> level{};
-    const ThreadMemory memory;
+    const SmallMemory memory;
     clip->pcm = copiedAs<int16_t>(nemi_fdg_contact_clip(all(s.pressure), s.peak, all(level)));
     clip->rms = level[0];
     if (volume) *volume = level[1];
@@ -224,7 +224,7 @@ Friction::Friction(const Body& a, const Body& b, const Touch& t, int rate) {
     BodyRows::Rows gain;
     a.drive(t.point, t.normal, gain.data());
     b.drive(t.otherPoint, t.otherNormal, gain.data() + kPadded);
-    const ThreadMemory memory;
+    const SmallMemory memory;
     const ContactRub made = nemi_fdg_contact_rub(rows.list(), stuffOf(a.material()), stuffOf(b.material()), t.held, int64_t(t.seed), rate, all(gain),
                                                  all(rows.omega), all(rows.decay), all(rows.pressure), all(banks_[0]), all(banks_[1]));
     std::memcpy(static_cast<void*>(&state_), &made, sizeof made);
@@ -237,7 +237,7 @@ void Friction::set(float speed, float force, bool rolling) {
 }
 
 void Friction::render(float* out, int count) {
-    const ThreadMemory memory;
+    const SmallMemory memory;
     nemi_fdg_contact_rub_on(one(state_), all(banks_[0]), all(banks_[1]), items(std::span(out, size_t(std::max(count, 0)))));
 }
 
@@ -250,7 +250,7 @@ Sound rubbing(const Body& a, const Body& b, const Touch& t, float force, bool ro
     f.render(run.data() + lead, count + cross);
     Sound s;
     s.sampleRate = rate;
-    const ThreadMemory memory;
+    const SmallMemory memory;
     s.pressure = copiedAs<float>(nemi_fdg_contact_seamless(all(run), lead, count));
     s.peak = nemi_fdg_contact_peak(all(s.pressure));
     return s;

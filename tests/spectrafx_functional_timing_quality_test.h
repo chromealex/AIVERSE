@@ -1,5 +1,5 @@
 #pragma once
-#include "engine/fx/SpectraFunctionalScopeQuality.h"
+#include "engine/fx/SpectraFunctionalQuality.h"
 #include "engine/gfx/GpuTimingRouter.h"
 #include <limits>
 namespace nemi::spectra::functional::tests {
@@ -77,8 +77,8 @@ template<class Check> void timingQualityContracts(Check check){
     check(client.prepare(d,10,p,200,100)==a&&!a->tag&&a->governor.stats().accepted==2&&a->governor.stats().rung==3);
     for(uint64_t key=30;key<36;++key)check(client.prepare(d,key,p,100,100)!=nullptr);
     check(client.prepare(d,99,p,100,100)==nullptr);
-    client.release(d,20);check(client.prepare(d,99,p,100,100)!=nullptr&&client.stats(20)==nullptr);
+    client.release(d,20);check(client.prepare(d,99,p,100,100)!=nullptr&&client.governor(20)==nullptr);
     check(client.begin(d,a));client.end(d,a,true);check(d.router.pending()==1);
-    client.reset(d);check(!client.stats(10)&&d.router.pending()==0&&d.begins==d.ends);
+    client.reset(d);check(!client.governor(10)&&d.router.pending()==0&&d.begins==d.ends);
 }
 }

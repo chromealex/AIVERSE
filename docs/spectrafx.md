@@ -492,7 +492,7 @@ connector-backed development environment. Manual QA is required.
 
 ## Typed module properties (stage 9 — source committed, not yet build-verified)
 
-`engine/fx/SpectraModuleSchema.h` provides a **headless, genre-neutral**
+`engine/fledge/graph_nodes.fdg` provides a **headless, genre-neutral**
 catalog for common graph-v1 fields. The canonical public header
 `engine/fx/SpectraFX.h` includes it so native projects and the editor use
 the same types and value bounds.
@@ -500,13 +500,11 @@ the same types and value bounds.
 ```cpp
 #include "engine/fx/SpectraFX.h"
 
-nemi::Json node = nemi::Json::parse(
-    R"({"id":"emitter","type":"Spawn","properties":{"burst":8}})");
+nemi::Json graph = nemi::spectra::authoring::newGraphV2();
 std::string error;
-bool changed = nemi::spectra::applyTypedField(
-    node, "burst", nemi::Json::number(int64_t(24)), error);
-// Also available: fieldsForNode("Spawn"), fieldForNode(...),
-// validateTypedField(...), removeTypedField(...).
+bool changed = nemi::fledge::editGraph(graph, "setTypedField", nemi::Json::parse(
+    R"({"node":"spawn","property":"burst","value":24})"), error);
+// The fields of each node: nemi::fledge::graphNodes()["nodes"].
 ```
 
 The **SpectraFX** visual window now has **Типизированные модули** above
@@ -1133,7 +1131,7 @@ are `{"$node":"math"}` and `{"$param":"wind"}`.
 Data links can connect math nodes to other math nodes, with cycle
 validation even for disconnected data branches.
 
-The new `engine/fx/SpectraValueGraph.h` implements a bounded
+`engine/fledge/graph_values.fdg` implements a bounded
 constant-expression DAG of literal values, typed exposed parameters,
 scalar/vector math, comparisons and `Select` operations.
 Representative nodes: `Float`, `Integer`, `Bool`,
@@ -1155,7 +1153,7 @@ kernel. Math expressions without an age dependency are resolved
 at graph compile time; sampled curves are evaluated during
 the already-existing particle lifetime LUT update.
 
-The new `engine/fx/SpectraGraphV2.h` compiler lowers module-stage
+The compiler `engine/fledge/effect_graph.fdg` lowers module-stage
 nodes to existing strict `Update` module properties:
 `NoiseModule`, `CollisionModule`, `TrailModule`,
 `LightModule`, `ForceModule`, `VelocityModule`,
@@ -1197,11 +1195,9 @@ by default. Graph version 1 assets can still be opened and edited,
 and the **v1 → v2** button upgrades a draft in memory without
 immediately overwriting its source file.
 
-The shared pure C++ model `engine/fx/SpectraAuthoring.h`
-provides `spectra::authoring::nodeCatalog`, `newGraphV2`,
-`addNode`, `connectExec`, `connectData`, `disconnect`,
-`inputPorts`, `node`, `isData`, `isOutput` and
-`reaches`. It lives outside the editor and can be reused
+The shared model `engine/fledge/graph_edit.fdg` (`fledge::editGraph`)
+knows the nodes of the editor (`fledge::graphNodes`), adds, removes and
+connects them, sets properties and checks fields. It lives outside the editor and can be reused
 by native C++ tooling or agents through
 `engine/fx/SpectraFX.h`. Node definitions contain
 categories, default properties and typed input port names.

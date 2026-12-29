@@ -2,6 +2,7 @@
 // (planGame), the download of an art link, and the step list of GameMaker. The steps live in GameWizard*.cpp.
 #include "engine/platform/TemplatesDir.h"
 #include "GameWizardImpl.h"
+#include "apps/editor/fledge/Wizard.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -23,125 +24,10 @@ namespace nemi::editor {
 
 namespace wiz {
 
-// Mechanics of every template, and the words of an idea that point to it. Stems: "гриб" matches "грибы", "грибной".
-const std::vector<TemplateTraits>& templateTraits() {
-    static const std::vector<TemplateTraits> t = {
-        {"skirmish", "economy base army towers 3d", "warcraft варкрафт фэнтез fantasy рыцар knight орк orc крестьян peasant замок castle "
-                                                    "золот gold лес wood база base классик classic средневек medieval", "classic"},
-        {"mushrooms", "garrison casual mobile 3d", "гриб mushroom захват capture деревн village mushroom wars казуал casual простая simple "
-                                                   "отправ send процент percent", "field"},
-        {"shroomwars", "garrison heroes casual mobile 3d", "гриб mushroom герой hero кузниц forge мораль morale mushroom wars 2", "field"},
-        {"sporelanes", "garrison lanes casual mobile 3d", "спор spore лини lane колонн column дорожк", "lanes"},
-        {"spellbunkers", "garrison lanes spells casual mobile 3d", "заклинан spell магия magic маг mage бункер bunker книг book", "lanes"},
-        {"borderrush", "garrison territory casual mobile portrait 3d", "state.io state страна country клетк cell граница border "
-                                                                       "территор territory гипер hyper вертикал portrait", ""},
-        {"laneclash", "lanes waves casual mobile portrait 3d", "лайн lane волн wave спавн spawn башн tower clash royale ядро core "
-                                                               "вертикал portrait", ""},
-        {"lastcolony", "economy base waves survival 3d", "зомби zombie орд horde выжив surviv колони colony billions волн wave "
-                                                         "оборон defen стен wall", "classic"},
-        {"ironfront", "economy base army modern 3d", "red alert танк tank мсв mcv руда ore совет soviet союзн allied современ modern "
-                                                     "войн war армия army", "classic"},
-        {"metaltide", "economy base army scifi flow 3d", "total annihilation робот robot металл metal энерги energy поток flow "
-                                                         "мех mech", "metal"},
-        {"starfall", "economy base army scifi races 3d", "starcraft старкрафт космос space раса race пришел alien зерг zerg протос "
-                                                         "sci-fi scifi фантаст", "classic"},
-        {"fourages", "economy base army ages history 3d", "age of empires эпох age истори history цивилиз civiliz древн ancient", "classic"},
-        {"clanlands", "economy territory vikings 3d", "northgard викинг viking клан clan регион region зима winter", "continents"},
-        {"flagsectors", "territory army flags 3d", "флаг flag сектор sector фабрик factory z ", "classic"},
-        {"holdtheline", "army squads points ww2 3d", "company of heroes отряд squad точк point втор ww2 солдат soldier окоп", "classic"},
-        {"hearthhaul", "economy roads settlers 3d", "knights and merchants settlers поселен settler дорог road товар goods торгов trade "
-                                                    "экономик economy", "classic"},
-        {"underlord", "dungeon economy 3d", "dungeon keeper подзем dungeon копа dig комнат room монстр monster зло evil", ""},
-        {"planets", "planets space 3d", "планет planet орбит orbit луна moon космос space", ""},
-        {"ambersands", "economy base army desert 3d", "dune дюна пустын desert спайс spice песок sand червь worm", "classic"},
-        {"frostcrown", "economy base army winter 3d", "зим winter снег snow лёд лед ice север north", "classic"},
-        {"tiles2d", "economy base army 2d", "2d пиксел pixel тайл tile ретро retro dune спрайт sprite", ""},
-        {"km2d", "economy base army 2d", "2d спрайт sprite рисован drawn холм hill", ""},
-        {"wildfire", "fields sample 3d", "огонь fire пожар wildfire лес forest", ""},
-        {"scripted", "economy base army scripted 3d", "скрипт script lua", "classic"},
-    };
-    return t;
-}
-
-std::string lower(const std::string& s) {
-    std::string o;
-    o.reserve(s.size());
-    for (size_t i = 0; i < s.size(); ++i) {
-        const unsigned char c = (unsigned char)s[i];
-        if (c < 128) { o += char(std::tolower(c)); continue; }
-        if ((c == 0xD0) && i + 1 < s.size()) {             // А-П (D0 90..9F) -> а-п (D0 B0..BF), Р-Я (D0 A0..AF) -> р-я (D1 80..8F), Ё
-            const unsigned char d = (unsigned char)s[i + 1];
-            if (d >= 0x90 && d <= 0x9F) { o += char(0xD0); o += char(d + 0x20); ++i; continue; }
-            if (d >= 0xA0 && d <= 0xAF) { o += char(0xD1); o += char(d - 0x20); ++i; continue; }
-            if (d == 0x81) { o += char(0xD1); o += char(0x91); ++i; continue; }
-        }
-        o += char(c);
-    }
-    return o;
-}
-
-std::vector<std::string> words(const std::string& s) {
-    std::vector<std::string> out;
-    std::string cur;
-    const std::string l = lower(s);
-    for (size_t i = 0; i < l.size(); ++i) {
-        const unsigned char c = (unsigned char)l[i];
-        if (c >= 128 || std::isalnum(c)) cur += char(c);
-        else if (!cur.empty()) { out.push_back(cur); cur.clear(); }
-    }
-    if (!cur.empty()) out.push_back(cur);
-    return out;
-}
-
-uint32_t hashText(const std::string& s) {
-    uint32_t h = 2166136261u;
-    for (unsigned char c : s) h = (h ^ c) * 16777619u;
-    return h;
-}
-
-std::string luaLiteral(const Json& j, int indent) {
-    const std::string pad(size_t(indent + 2), ' '), endPad(size_t(indent), ' ');
-    switch (j.type()) {
-    case Json::Type::Null: return "nil";
-    case Json::Type::Bool: return j.boolean() ? "true" : "false";
-    case Json::Type::Number: return std::to_string(j.integer());   // the kit's configs are integers (simulation scripts)
-    case Json::Type::String: {
-        std::string o = "\"";
-        for (char ch : j.str()) {
-            if (ch == '"' || ch == '\\') { o += '\\'; o += ch; }
-            else if (ch == '\n') o += "\\n";
-            else o += ch;
-        }
-        return o + "\"";
-    }
-    case Json::Type::Array: {
-        if (j.size() == 0) return "{}";
-        bool simple = true;
-        for (auto& v : j.items()) if (v.isObject() || v.isArray()) simple = false;
-        std::string o = "{";
-        for (size_t i = 0; i < j.size(); ++i) {
-            o += simple ? (i ? ", " : "") : "\n" + pad;
-            o += luaLiteral(j[i], indent + 2);
-            if (!simple) o += ",";
-        }
-        return o + (simple ? "}" : "\n" + endPad + "}");
-    }
-    case Json::Type::Object: {
-        if (j.size() == 0) return "{}";
-        std::string o = "{";
-        bool first = true;
-        for (auto& [k, v] : j.members()) {
-            bool ident = !k.empty() && !std::isdigit((unsigned char)k[0]);
-            for (char ch : k) if (!(std::isalnum((unsigned char)ch) || ch == '_')) ident = false;
-            o += (first ? " " : ", ");
-            o += ident ? k : "[" + luaLiteral(Json::string(k)) + "]";
-            o += " = " + luaLiteral(v, indent + 2);
-            first = false;
-        }
-        return o + " }";
-    }
-    }
-    return "nil";
+bool isText(const std::filesystem::path& file) {
+    std::string ext = file.extension().string();
+    for (char& c : ext) c = char(std::tolower((unsigned char)c));
+    return ext == ".md" || ext == ".txt";
 }
 
 Json readJsonFile(const std::string& path) {
@@ -175,49 +61,10 @@ std::string slugOf(const std::string& title) {
     return o;
 }
 
-const TypeInfo* RulesInfo::find(const std::string& id) const {
-    for (auto& t : types) if (t.id == id) return &t;
-    return nullptr;
-}
-
-RulesInfo RulesInfo::read(const Json& rules) {
-    RulesInfo r;
-    for (auto& [id, v] : rules["resources"].members()) { (void)v; r.resources.push_back(id); }
-    for (auto& [id, t] : rules["types"].members()) {
-        if (!t.isObject()) continue;
-        TypeInfo ti;
-        ti.id = id;
-        ti.name = t.getStr("name", id);
-        ti.structure = t.has("structure");
-        ti.mobile = t.has("move");
-        ti.combat = t.has("weapons") || t.has("weapon");
-        ti.worker = t.has("gather");
-        ti.node = t.has("resourceNode");
-        ti.garrison = t.has("garrison");
-        ti.entersGarrison = t.has("entersGarrison");
-        ti.key = t.getBool("key");
-        ti.waveSpawn = t.has("waveSpawn");
-        ti.air = t["move"].getStr("layer") == "air";
-        ti.supply = int(t["supply"].integer(0));
-        if (t.has("sprite")) r.sprites2d = true;
-        for (auto& p : t["produces"].items()) ti.produces.push_back(p.str());
-        for (auto& p : t["builds"].items()) ti.builds.push_back(p.str());
-        for (auto& [res, g] : t["gather"].members()) { (void)g; ti.gathers.push_back(res); }
-        ti.nodeResource = t["resourceNode"].getStr("resource");
-        for (auto& p : t["requires"].items()) if (p.isString()) ti.needs.push_back(p.str());
-        for (auto& p : t["factions"].items()) if (p.isString()) ti.factions.push_back(p.str());
-        ti.deploysTo = t.getStr("deploysTo");
-        ti.buildMode = t.getStr("buildMode");
-        ti.powerField = t.has("powerField");
-        for (auto& [res, v] : t["cost"].members()) {
-            if (res == "time") continue;
-            if (res == "supply") { ti.supplyCost = int(v.integer(0)); continue; }
-            if (!rules["resources"].has(res)) continue;   // other cost keys (growth, ...) aren't resources
-            ti.cost.push_back({res, v.integer(0)});
-        }
-        r.types.push_back(std::move(ti));
-    }
-    return r;
+Json askWizard(const char* part, const Json& game) {
+    JsonRows rows;
+    rows.add(game);
+    return Json::parse(fledge::wizardPart(part, rows));
 }
 
 } // namespace wiz
@@ -289,40 +136,22 @@ WizardSpec WizardSpec::fromJson(const Json& j) {
 
 // ---------------------------------------------------------------------------------------------------- catalog
 
+namespace {
+std::map<std::string, fs::path> installedTemplates(const std::string& engineDir) {
+    std::map<std::string, fs::path> out;
+    std::error_code ec;
+    for (auto it = fs::directory_iterator(nemi::platform::templatesDir(engineDir), ec); !ec && it != fs::directory_iterator(); it.increment(ec))
+        if (fs::exists(it->path() / "game.json")) out[it->path().filename().string()] = it->path();
+    return out;
+}
+} // namespace
+
 Json wizardCatalog(const std::string& engineDir) {
-    Json r = Json::object();
-    Json temps = Json::array();
-    for (auto& t : templateTraits()) {
-        const fs::path dir = fs::path(nemi::platform::templatesDir(engineDir)) / t.id;
-        if (!fs::exists(dir / "game.json")) continue;
-        Json m = readJsonFile((dir / "game.json").string());
-        Json e = Json::object();
-        e.set("id", Json::string(t.id));
-        e.set("name", Json::string(m.getStr("name", t.id)));
-        e.set("description", Json::string(m.getStr("description", "")));
-        e.set("orientation", Json::string(m.getStr("orientation", "landscape")));
-        Json tags = Json::array();
-        for (auto& w : words(t.tags)) tags.push(Json::string(w));
-        e.set("features", tags);
-        e.set("preset", Json::string(t.preset));
-        temps.push(e);
-    }
-    r.set("templates", temps);
-    Json feats = Json::array();
-    const std::pair<const char*, const char*> fl[] = {
-        {"economy", "добыча ресурсов рабочими"}, {"base", "строительство базы"}, {"army", "производство армии"},
-        {"garrison", "здания-гарнизоны, отправка войск (Mushroom Wars)"}, {"lanes", "линии и колонны"}, {"waves", "волны врагов"},
-        {"territory", "захват территорий"}, {"heroes", "герои"}, {"spells", "заклинания"}, {"survival", "выживание"},
-        {"planets", "планеты и орбиты"}, {"2d", "2D-спрайты"}, {"casual", "простое управление, короткие матчи"},
-        {"portrait", "вертикальный экран"}, {"scifi", "фантастика"}, {"modern", "современная война"}};
-    for (auto& [id, d] : fl) { Json f = Json::object(); f.set("id", Json::string(id)); f.set("description", Json::string(d)); feats.push(f); }
-    r.set("features", feats);
-    r.set("tutorialModes", strings({"both", "hard", "soft", "none"}));
-    r.set("mapPresets", strings({"auto", "none", "classic", "continents", "islands", "highlands", "canyons", "metal", "caves", "lanes", "field"}));
-    r.set("mapSizes", strings({"auto", "small", "medium", "large"}));
-    r.set("stores", strings({"googleplay", "rustore", "appstore", "yandex-games", "steam"}));
-    r.set("platforms", strings({"android", "ios", "web", "desktop"}));
-    r.set("languages", strings({"ru", "en", "de", "fr", "es", "pt", "it", "tr", "uk", "kk", "zh", "ja", "ko"}));
+    Json manifests = Json::object();
+    for (auto& [id, dir] : installedTemplates(engineDir)) manifests.set(id, readJsonFile((dir / "game.json").string()));
+    Json game = Json::object();
+    game.set("manifests", manifests);
+    Json r = askWizard("catalog", game)["catalog"];
     r.set("defaults", WizardSpec().toJson());
     return r;
 }
@@ -331,63 +160,6 @@ Json wizardCatalog(const std::string& engineDir) {
 
 namespace {
 
-struct Pick { std::string id, reason; int score = 0; };
-
-Pick chooseTemplate(const std::string& engineDir, const WizardSpec& s, const std::string& idea, Json* scoresOut) {
-    if (s.genre != "auto" && !s.genre.empty()) {
-        if (!fs::exists(fs::path(nemi::platform::templatesDir(engineDir)) / s.genre / "game.json")) throw std::runtime_error("шаблон '" + s.genre + "' не найден");
-        return {s.genre, "выбран в мастере", 0};
-    }
-    const auto ws = words(idea);
-    std::set<std::string> want(s.features.begin(), s.features.end());
-    if (s.orientation == "portrait") want.insert("portrait");
-    std::vector<Pick> picks;
-    const uint32_t seed = s.seed ? uint32_t(s.seed) : hashText(s.title + "|" + idea);
-    for (auto& t : templateTraits()) {
-        if (!fs::exists(fs::path(nemi::platform::templatesDir(engineDir)) / t.id / "game.json")) continue;
-        Pick p{t.id, "", 0};
-        std::vector<std::string> hits;
-        for (auto& kw : words(t.keywords)) {
-            if (kw.size() < 2) continue;
-            for (auto& w : ws) if (w.rfind(kw, 0) == 0) { p.score += 3; hits.push_back(w); break; }
-        }
-        const auto tags = words(t.tags);
-        std::set<std::string> tagSet(tags.begin(), tags.end());
-        std::vector<std::string> feats;
-        for (auto& f : want) {
-            if (tagSet.count(f)) { p.score += 4; feats.push_back(f); }
-            else p.score -= 2;
-        }
-        if (tagSet.count("sample") || std::string(t.id) == "scripted") p.score -= 3;
-        if (!hits.empty()) p.reason = "в идее: " + hits[0] + (hits.size() > 1 ? ", " + hits[1] : "");
-        if (!feats.empty()) p.reason += std::string(p.reason.empty() ? "" : "; ") + "механики: " + feats[0] + (feats.size() > 1 ? ", " + feats[1] : "");
-        picks.push_back(p);
-    }
-    if (picks.empty()) throw std::runtime_error("не установлены шаблоны игр (python3 tools/pkg/fetch_templates.py)");
-    std::stable_sort(picks.begin(), picks.end(), [&](const Pick& a, const Pick& b) {
-        if (a.score != b.score) return a.score > b.score;
-        return (hashText(a.id) ^ seed) < (hashText(b.id) ^ seed);   // ties: the seed decides, the same answers give the same game
-    });
-    if (scoresOut) {
-        *scoresOut = Json::array();
-        for (size_t i = 0; i < picks.size() && i < 6; ++i) {
-            Json e = Json::object();
-            e.set("id", Json::string(picks[i].id)); e.set("score", Json::number(int64_t(picks[i].score)));
-            scoresOut->push(e);
-        }
-    }
-    if (picks[0].score <= 0) {   // nothing in the idea: a well-rounded game, picked by the seed among the safest
-        const std::vector<std::string> safe = s.orientation == "portrait" ? std::vector<std::string>{"borderrush", "laneclash"}
-                                                                           : std::vector<std::string>{"skirmish", "mushrooms", "ironfront", "starfall"};
-        std::vector<std::string> have;
-        for (auto& id : safe) if (fs::exists(fs::path(nemi::platform::templatesDir(engineDir)) / id / "game.json")) have.push_back(id);
-        const bool noIdea = idea.find_first_not_of(" \t\r\n") == std::string::npos;
-        if (!have.empty()) return {have[seed % have.size()], noIdea ? "идея не задана: мастер выбрал сам" : "в идее нет слов ни одного шаблона: мастер выбрал сам", 0};
-    }
-    if (picks[0].reason.empty()) picks[0].reason = "лучше всего подходит к ответам";
-    return picks[0];
-}
-
 std::string ideaFromFolder(const std::string& dir) {
     std::string out;
     if (dir.empty()) return out;
@@ -395,8 +167,7 @@ std::string ideaFromFolder(const std::string& dir) {
     for (auto it = fs::recursive_directory_iterator(dir, fs::directory_options::skip_permission_denied, ec);
          !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
         if (!it->is_regular_file(ec)) continue;
-        const std::string ext = lower(it->path().extension().string());
-        if ((ext == ".md" || ext == ".txt") && it->file_size(ec) < 512 * 1024) {
+        if (isText(it->path()) && it->file_size(ec) < 512 * 1024) {
             out += readText(it->path().string()) + "\n";
             if (out.size() > 200000) break;
         }
@@ -407,52 +178,19 @@ std::string ideaFromFolder(const std::string& dir) {
 } // namespace
 
 Json planGame(const std::string& engineDir, const WizardSpec& s) {
-    const std::string idea = s.idea + "\n" + ideaFromFolder(s.artDir);
-    Json scores;
-    Pick p = chooseTemplate(engineDir, s, idea, &scores);
-    Json r = Json::object();
-    r.set("template", Json::string(p.id));
-    r.set("reason", Json::string(p.reason));
-    r.set("candidates", scores);
-    // How well the template fits the idea (#443): 13 of 16 measured ideas had no fitting template. Say so, so the
-    // Operator and the agent treat the template as a skeleton and build the described mechanics from data blocks.
-    {
-        const bool noIdea = s.idea.find_first_not_of(" \t\r\n") == std::string::npos;
-        const int best = scores.size() ? int(scores[0]["score"].toDouble(0)) : 0;
-        const bool chosen = s.genre != "auto" && !s.genre.empty();
-        const std::string fit = chosen ? "chosen" : noIdea ? "no-idea" : best <= 0 ? "none" : best <= 3 ? "weak" : "good";
-        r.set("fit", Json::string(fit));
-        if (fit == "none" || fit == "weak")
-            r.set("warning", Json::string(std::string(fit == "none" ? "Ни один шаблон не совпал с описанием" : "Шаблон совпал с описанием слабо") +
-                                          ": он только каркас. Типы, механики и правила агент делает по описанию — сначала готовые блоки "
-                                          "(rules_schema, skill_intent / skill_search), Lua — где их нет."));
-    }
-    const fs::path tdir = fs::path(nemi::platform::templatesDir(engineDir)) / p.id;
-    Json m = readJsonFile((tdir / "game.json").string());
-    r.set("templateName", Json::string(m.getStr("name", p.id)));
-    r.set("orientation", Json::string(s.orientation == "auto" ? m.getStr("orientation", "landscape") : s.orientation));
-    Json rules = readComposedJson((tdir / m.getStr("rules", "rules.json")).string(), fileReader());
-    RulesInfo info = RulesInfo::read(rules);
-    bool garrison = false, economy = false;
-    for (auto& t : info.types) { garrison |= t.entersGarrison; economy |= t.worker; }
-    r.set("tutorialArchetype", Json::string(s.tutorial == "none" || s.tutorial == "soft" ? "none" : economy ? "economy" : garrison ? "garrison"
-                                            : rules["autoBuild"].isObject() ? "autobuild" : "generic"));
-    std::string preset = s.mapPreset;
-    if (preset == "auto") {
-        for (auto& t : templateTraits()) if (p.id == t.id) preset = t.preset;
-        if (preset == "auto") preset = "";
-    }
-    if (preset == "none") preset = "";
-    r.set("levelPreset", Json::string(preset.empty() ? "copies of the base map" : preset));
-    r.set("levels", Json::number(int64_t(s.levels)));
-    Json meta = Json::array();
-    for (auto [on, name] : {std::pair{s.upgrades, "upgrades"}, {s.shop, "shop"}, {s.daily, "daily"}, {s.hints, "hints"},
-                            {s.ads, "ads"}, {s.purchases, "purchases"}})
-        if (on) meta.push(Json::string(name));
-    r.set("meta", meta);
-    r.set("ideaWords", Json::number(int64_t(words(idea).size())));
-    r.set("summary", Json::string("Шаблон: " + m.getStr("name", p.id) + " (" + p.id + ") — " + p.reason));
-    return r;
+    const auto templates = installedTemplates(engineDir);
+    Json installed = Json::array();
+    for (auto& [id, dir] : templates) installed.push(Json::string(id));
+    Json game = Json::object();
+    game.set("spec", s.toJson());
+    game.set("idea", Json::string(s.idea + "\n" + ideaFromFolder(s.artDir)));
+    game.set("installed", installed);
+    game.set("plan", askWizard("pick", game)["plan"]);
+    const fs::path dir = templates.at(game["plan"].getStr("template"));
+    const Json manifest = readJsonFile((dir / "game.json").string());
+    game.set("manifest", manifest);
+    game.set("rules", readComposedJson((dir / manifest.getStr("rules", "rules.json")).string(), fileReader()));
+    return askWizard("plan", game)["plan"];
 }
 
 // ---------------------------------------------------------------------------------------------------- download
@@ -486,18 +224,6 @@ std::string fetchWizardArt(const std::string& engineDir, const std::string& url,
 
 // ---------------------------------------------------------------------------------------------------- the maker
 
-std::string GameMaker::Ctx::typeName(const std::string& id, const std::string& lang) const {
-    if (auto it = texts.find("type." + id); it != texts.end()) {   // the AI's name for this game
-        if (auto l = it->second.find(lang); l != it->second.end()) return l->second;
-        if (auto l = it->second.find("en"); l != it->second.end()) return l->second;
-    }
-    Json l = readJsonFile(dir + "/lang/" + lang + ".json");
-    const std::string k = "type." + id;
-    if (l[k].isString() && !l[k].str().empty()) return l[k].str();
-    const auto* t = info.find(id);
-    return t ? t->name : id;
-}
-
 void GameMaker::Ctx::saveManifest() {
     std::string err;
     if (!writeText(dir + "/game.json", manifest.dump() + "\n", &err)) throw std::runtime_error(err);
@@ -508,6 +234,95 @@ void GameMaker::Ctx::saveRules() {
     if (rulesOrigin.files.empty()) rulesOrigin.files.push_back(dir + "/" + manifest.getStr("rules", "rules.json"));
     for (auto& [file, part] : splitComposed(rules, rulesOrigin))
         if (!writeText(file, part.dump() + "\n", &err)) throw std::runtime_error(err);
+}
+
+Json GameMaker::Ctx::ask(const char* part) const {
+    JsonRows g;   // as they are: a copy of the rules for each part would take most of the time
+    const size_t game = g.object();
+    const auto put = [&](const char* name, const auto& value) {
+        g.member(game, name);
+        g.add(value);
+    };
+    put("spec", spec.toJson());
+    put("plan", plan);
+    put("template", templ); put("idea", idea); put("lang", mainLang); put("mapFile", baseMapFile);
+    put("rules", rules);
+    put("manifest", manifest);
+    g.member(game, "map");   // maps are large: only what the wizard reads
+    const size_t map = g.object();
+    for (const char* name : {"size", "players", "entities", "scripts", "viewScripts"})
+        if (baseMap.has(name)) {
+            g.member(map, name);
+            g.add(baseMap[name]);
+        }
+    put("hasMap", Json::fromBool(baseMap.size() > 0));
+    put("tutorialMap", Json::number(int64_t(tutorialMap)));
+    put("levels", levels);
+    std::set<std::string> langs(spec.languages.begin(), spec.languages.end());
+    langs.insert({"ru", "en"});
+    const auto putLangs = [&](const char* name, const std::string& folder) {
+        g.member(game, name);
+        const size_t all = g.object();
+        for (const auto& lang : langs) {
+            g.member(all, lang);
+            g.add(readJsonFile(folder + "/lang/" + lang + ".json"));
+        }
+    };
+    putLangs("langs", dir);
+    if (std::string_view(part) == "languages") putLangs("kitLangs", kitDir);
+    g.member(game, "texts");
+    const size_t all = g.object();
+    for (const auto& [key, by] : texts) {
+        g.member(all, key);
+        const size_t one = g.object();
+        for (const auto& [lang, text] : by) {
+            g.member(one, lang);
+            g.add(text);
+        }
+    }
+    put("profile", readJsonFile(path("ui/profile.json")));
+    put("did", done);
+    put("warned", warnings);
+    put("assigned", assigned);
+    put("audio", readJsonFile(path("audio.json")));
+    put("files", files);
+    put("art", art);
+    put("icon", icon);
+    put("edge", edge);
+    return Json::parse(fledge::wizardPart(part, g));
+}
+
+void GameMaker::Ctx::apply(const Json& r) {
+    auto write = [&](const std::string& file, const std::string& text) {
+        std::string err;
+        if (!writeText(path(file), text, &err)) throw std::runtime_error(err);
+    };
+    for (auto& [file, doc] : r["files"].members()) write(file, doc.isString() ? doc.str() : doc.dump() + "\n");
+    for (auto& [file, changes] : r["maps"].members()) {
+        Json m = baseMap;
+        for (auto& [name, value] : changes.members())
+            if (value.isNull()) m.erase(name);
+            else m.set(name, value);
+        write(file, m.dump() + "\n");
+    }
+    for (auto& [name, value] : r["rules"].members()) rules.set(name, value);
+    if (r["rules"].size()) saveRules();
+    for (auto& [name, value] : r["manifest"].members()) manifest.set(name, value);
+    if (r["manifest"].size()) saveManifest();
+    texts.clear();
+    for (auto& [key, by] : r["texts"].members())
+        for (auto& [lang, text] : by.members()) texts[key][lang] = text.str();
+    for (auto& d : r["done"].items()) done.push(d);
+    for (auto& w : r["warnings"].items()) warnings.push(w);
+    if (r.has("steps")) tutorialSteps = r["steps"];
+    if (r.has("levels")) levels = r["levels"];
+    tutorialMap = int(r.getInt("tutorialMap", tutorialMap));
+}
+
+Json GameMaker::Ctx::run(const char* part) {
+    Json r = ask(part);
+    apply(r);
+    return r;
 }
 
 GameMaker::GameMaker(Workspace& ws, WizardSpec spec) : ws_(ws), spec_(std::move(spec)), ctx_(std::make_shared<Ctx>()) {
@@ -539,7 +354,6 @@ GameMaker::GameMaker(Workspace& ws, WizardSpec spec) : ws_(ws), spec_(std::move(
         file_ = (fs::path(c.dir) / projectFileName(c.spec.title)).string();
         c.manifest = readJsonFile(c.dir + "/game.json");
         c.rules = composeJson(c.dir + "/" + c.manifest.getStr("rules", "rules.json"), fileReader(), &c.rulesOrigin);
-        c.info = RulesInfo::read(c.rules);
         if (c.manifest["maps"].size() > 0) {
             c.baseMapFile = c.manifest["maps"][0].getStr("file");
             c.baseMap = readJsonFile(c.path(c.baseMapFile));
@@ -561,7 +375,7 @@ GameMaker::GameMaker(Workspace& ws, WizardSpec spec) : ws_(ws), spec_(std::move(
         c.did("проект: " + c.dir);
     }});
     steps_.push_back({"Читаю арт, музыку и контент", [this] { scanSources(*ctx_); }});
-    steps_.push_back({"Переношу арт, модели, звуки и шрифты", [this] { importContent(*ctx_); applyAudio(*ctx_); }});
+    steps_.push_back({"Переношу арт, модели, звуки и шрифты", [this] { importContent(*ctx_); }});
     steps_.push_back({"Правила и экономика", [this] {
         Ctx& c = *ctx_;
         if (c.spec.startResourcesPercent != 100) {
@@ -573,15 +387,15 @@ GameMaker::GameMaker(Workspace& ws, WizardSpec spec) : ws_(ws), spec_(std::move(
         }
         c.saveRules();
     }});
-    steps_.push_back({"Имена из идеи (ИИ)", [this] { applyAiNames(*ctx_); }});
+    steps_.push_back({"Имена из идеи (ИИ)", [this] { ctx_->run("names"); }});
     steps_.push_back({"Копирую набор мастера (обучение, мета, подсказки)", [this] { copyKit(*ctx_); }});
-    steps_.push_back({"Обучение: карта и шаги", [this] { makeTutorial(*ctx_); }});
-    steps_.push_back({"Подсказки в бою", [this] { makeHints(*ctx_); }});
-    steps_.push_back({"Уровни и сложность", [this] { makeLevels(*ctx_); }});
-    steps_.push_back({"Мета: меню, профиль, улучшения, магазин", [this] { makeMeta(*ctx_); }});
-    steps_.push_back({"Тексты игры из идеи (ИИ)", [this] { applyAiTexts(*ctx_); }});
-    steps_.push_back({"Монетизация", [this] { makeMonetization(*ctx_); }});
-    steps_.push_back({"Тексты и языки", [this] { writeLanguages(*ctx_); }});
+    steps_.push_back({"Обучение: карта и шаги", [this] { ctx_->run("tutorial"); }});
+    steps_.push_back({"Подсказки в бою", [this] { ctx_->run("hints"); }});
+    steps_.push_back({"Уровни и сложность", [this] { ctx_->run("levels"); }});
+    steps_.push_back({"Мета: меню, профиль, улучшения, магазин", [this] { ctx_->run("meta"); }});
+    steps_.push_back({"Тексты игры из идеи (ИИ)", [this] { ctx_->run("texts"); }});
+    steps_.push_back({"Монетизация", [this] { ctx_->run("money"); }});
+    steps_.push_back({"Тексты и языки", [this] { ctx_->run("languages"); }});
     steps_.push_back({"Открываю проект в редакторе", [this] {
         Ctx& c = *ctx_;
         std::string err;
@@ -591,7 +405,7 @@ GameMaker::GameMaker(Workspace& ws, WizardSpec spec) : ws_(ws), spec_(std::move(
     steps_.push_back({"Проверка: обучение и уровни ботами", [this] { verifyGame(ws_, *ctx_); }});
     steps_.push_back({"Отчёт и файл проекта", [this] {
         Ctx& c = *ctx_;
-        writeReport(c);
+        c.run("report");
         // the task for the agent step: the description verbatim + how to keep the wizard's parts consistent
         writeText(c.path("WIZARD_TASK.md"), wizardAgentTask(c.spec, c.dir, c.templ, c.idea));
         report_.set("task", Json::string(c.path("WIZARD_TASK.md")));

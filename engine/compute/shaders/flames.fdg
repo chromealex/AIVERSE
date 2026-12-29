@@ -1,5 +1,5 @@
-// Fire and smoke made of shapes: ribbons, tongues, billows, plumes and thin fronts (engine/fx/SpectraFunctionalVolume.h packs them,
-// and has the same shapes for the CPU). `parts` starts at a row with {parts, masks, bits, time}: of the bits 0..15 are the masks of
+// Fire and smoke made of shapes: ribbons, tongues, billows, plumes and thin fronts (engine/fledge/flame_rows.fdg packs
+// them, and engine/fledge/flame_field.fdg looks at them on the CPU). `parts` starts at a row with {parts, masks, bits, time}: of the bits 0..15 are the masks of
 // all, 16 says that the detail is one whole number, 17 that a grid of 4*4*4 cells tells which parts are near. The next row has the
 // detail and the size of the box. In masks there are 3 rows for one: {place, 1 for a box}, {size, softness}, {strength, 1 for the
 // outside}.
@@ -46,6 +46,14 @@ fn noise(p: vec3) -> float {
 	return mix(a, c, f.z)
 }
 
+// Gas has no shape of its own finer than its cells: flames flicker and smoke billows by noise.
+fn flicker(p: vec3) -> float { return clamp((noise(p*2.3)*0.7+noise(p*6.1)*0.3-0.26)*2.15, 0.0, 1.0) }
+
+fn billows(p: vec3, strength: float) -> float {
+	if strength<=0.0 { return 1.0 }
+	return max(0.025, 1.0+strength*((noise(p*0.95)-0.5)*4.4+(noise(p*3.1)-0.5)*1.3))
+}
+
 // What all shapes know: the time, the seed of the part and its numbers.
 value struct Shape {
 	time: float
@@ -83,11 +91,11 @@ fn ribbon(shape: Shape, n: vec3) -> float {
 	if detail>1.0 { bend += fade(detail, 1.0)*s.z*0.22*h*(2.0*sheet_noise(vec3(q*8.1+seed, along*5.2, 0.57*t))-1.0) }
 	if detail>2.0 { bend += fade(detail, 2.0)*s.z*0.09*h*(2.0*sheet_noise(vec3(q*17.0+seed, along*11.0, 0.7*t))-1.0) }
 	let tear = fade(detail, 0.0)*s.w*ease((h-0.16)*1.5)
-	var coverage = 1.0
-	var thin = 1.0
+	var coverage = float(1.0)
+	var thin = float(1.0)
 	if tear>0.0 {
 		let pattern = sheet_noise(vec3(q*3.4+seed, along*3.2, 1.3+t*0.3))
-		var fine = 0.5
+		var fine = float(0.5)
 		if detail>1.0 { fine = mix(0.5, sheet_noise(vec3(q*8.2+seed, along*6.4, 2.1+t*0.5)), fade(detail, 1.0)) }
 		let cut = ease((0.75*pattern+0.25*fine-0.43)*5.0)
 		coverage = max(0.0, 1.0-tear*1.65*cut)
@@ -176,7 +184,7 @@ fn plume(shape: Shape, p: vec3) -> float {
 	var nx = dx/width
 	var nz = dz/width
 	var flow = along
-	var lobes = 1.0
+	var lobes = float(1.0)
 	if roll!=0.0 {
 		let angle = roll*(0.25+0.75*h)*(1.0-0.65*rr)*(2.0*sheet_noise(vec3(seed+37.0, along*0.72, 7.0))-1.0)
 		let cs = cos(angle)
@@ -260,7 +268,7 @@ fn heat_color(kelvin: float) -> vec3 {
 }
 
 fn mask_weight(masks: [vec4], p: vec3, wanted, count, first: u32) -> float {
-	var weight = 1.0
+	var weight = float(1.0)
 	for i in 0..int(count) {
 		let bits = wanted>>u32(i)
 		if bits==0 { break }
@@ -272,7 +280,7 @@ fn mask_weight(masks: [vec4], p: vec3, wanted, count, first: u32) -> float {
 		let n = (p-place.xyz)/size.xyz
 		var far = length(n)
 		if place.w>0.5 { far = max(max(abs(n.x), abs(n.y)), abs(n.z)) }
-		var coverage = 0.0
+		var coverage = float(0.0)
 		if size.w>0.0 { coverage = ease((1.0-far)/size.w) } else if far<1.0 { coverage = 1.0 }
 		if how.y>0.5 { coverage = 1.0-coverage }
 		weight *= 1.0-how.x*(1.0-coverage)
@@ -298,7 +306,7 @@ fn carried(p: vec3, time: float, flow: vec4, detail: float) -> vec3 {
 // How much still burns: reaction is {height, softness, soot, how much light the soot takes}.
 fn burning(p: vec3, time: float, flow, reaction: vec4, detail: float) -> float {
 	if flow.w<=0.0 { return 1.0 }
-	var shift = 0.0
+	var shift = float(0.0)
 	if detail>0.0 { shift = (far_noise(vec3(p.x*flow.y+9.0, p.y*flow.y-time*flow.z, p.z*flow.y+27.0))-0.5)*reaction.y*fade(detail, 0.0) }
 	return 1.0-ease((p.y-reaction.x+shift)/reaction.y+0.5)
 }
@@ -331,30 +339,104 @@ fn support(kind: float, shape: Shape, n: vec3) -> float {
 	return billow(shape, n)
 }
 
-fn at_detail(parts, masks: [vec4], place, unmoved: vec3, detail: float, first, first_mask: u32, mixed: bool) -> Medium {
-	let head = parts[first]
-	let count = u32(head.x)
-	let mask_count = u32(head.y)
-	let bits = u32(head.z)
-	let time = head.w
-	let whole = mask_weight(masks, unmoved, bits&65535, mask_count, first_mask)
-	if whole<=0.0||count==0 { return nothing() }
-	let frame = parts[first+flow_row(mixed)]
-	let flow = parts[first+flow_row(mixed)+1]
-	let reaction = parts[first+flow_row(mixed)+2]
+// What the wind and the fire do at a place: where the matter there comes from, and how much of it still burns.
+value struct Air {
+	p: vec3
+	burns: float
+}
+
+// `row`: the first of the three rows of the flow.
+fn air(parts: [vec4], row: u32, place: vec3, time, detail: float) -> Air {
+	let frame = parts[row]
+	let flow = parts[row+1]
+	let reaction = parts[row+2]
 	var p = place
-	var burns = 1.0
+	var burns = float(1.0)
 	if flow.x>0.0||flow.w>0.0 {
 		let local = carried((p-frame.xyz)/frame.w, time, flow, detail)
 		if flow.x>0.0&&detail>0.0 { p = frame.xyz+local*frame.w }
 		burns = burning(local, time, flow, reaction, detail)
 	}
+	return Air { p: p, burns: burns }
+}
+
+// How much of a part is at p, and how hot it is there.
+value struct Piece {
+	weight: float
+	heat: float
+	h: float // 0 at the root, 1 at the top
+}
+
+// `at`: the first row of the part, `whole`: the weight of the effect, `head`: its first row.
+fn piece(parts, masks: [vec4], at: u32, p, unmoved: vec3, detail, whole: float, head: vec4, first_mask: u32) -> Piece {
+	let none = Piece { weight: 0.0, heat: 0.0, h: 0.0 }
+	let center = parts[at] // w: kind
+	let size = parts[at+1] // w: weight
+	let flags = parts[at+7] // bits, how far it goes in x and z, how much hotter its middle is
+	let part_bits = u32(flags.x)
+	let least = part_bits>>16 // the detail from which on it is there
+	var active = float(1.0)
+	if least!=0 { active = fade(detail, float(least)-1.0) }
+	if active<=0.0 { return none }
+	var n = (p-center.xyz)/size.xyz
+	if abs(n.y)>=1.0||abs(n.x)>=flags.y||abs(n.z)>=flags.z { return none }
+	let light = parts[at+3] // w: how much less at the top
+	let form = parts[at+4]
+	let more = parts[at+6] // rise, noise and its scale, seed
+	let time = head.w
+	let seed = more.w
+	let h = 0.5*(n.y+1.0)
+	let shape = Shape { time: time, seed: seed, taper: form.x, bend: form.y, warp: form.z, rise: more.x, detail: detail, sheet: parts[at+5] }
+	if center.w>0.5&&center.w<=1.5 { n = swayed(shape, n) }
+	let there = support(center.w, shape, n)
+	if there<=0.0 { return none }
+	var weight = pow(there, form.w)*size.w*whole*active
+	if more.y>0.0&&detail>0.0 {
+		let np = n*more.z+vec3(seed, seed*0.73-time*2.7, seed*0.31)
+		var grain = noise(np)
+		if detail>1.0 { grain = mix(grain, noise(np*2.1), 0.3*fade(detail, 1.0)) }
+		if detail>2.0 { grain = mix(grain, noise(np*4.3), 0.15*fade(detail, 2.0)) }
+		weight *= max(0.0, 1.0-fade(detail, 0.0)*more.y*(1.0-there)*clamp((0.55-grain)*2.0, 0.0, 1.0))
+	}
+	weight *= mask_weight(masks, unmoved, part_bits&65535, u32(head.y), first_mask)
+	return Piece { weight: weight, heat: max(0.0, 1.0-light.w*h)*(1.0-flags.w*(1.0-ease(there))), h: h }
+}
+
+// What light a piece gives and how much of it is in the way. `spent`: how much the fuel is spent.
+fn matter_of(parts: [vec4], at: u32, one: Piece, burns, spent: float, reaction: vec4) -> Medium {
+	let matter = parts[at+2] // density, darkness of the root, heat, light
+	let light = parts[at+3]
 	let cooling = 1.0-burns
+	var glow = light.xyz
+	if matter.z>0.0 {
+		let root = 1.0-matter.y*(1.0-ease(one.h*3.5))
+		glow += heat_color(650.0+(matter.z-650.0)*one.heat)*(matter.w*one.heat*one.heat*root*(1.0-spent*cooling))
+	}
+	let hot = matter.z>0.0&&matter.w>0.0
+	let dark = !hot&&light.x==0.0&&light.y==0.0&&light.z==0.0
+	var density = matter.x
+	if dark { density = matter.x*(1.0-spent*burns) }
+	var soot = float(0.0)
+	if hot { soot = reaction.z*spent*cooling }
+	let all = density+soot
+	if dark { soot += density }
+	return Medium { optical: vec4(all, glow)*one.weight, scatter: (all-reaction.w*soot)*one.weight }
+}
+
+fn at_detail(parts, masks: [vec4], place, unmoved: vec3, detail: float, first, first_mask: u32, mixed: bool) -> Medium {
+	let head = parts[first]
+	let count = u32(head.x)
+	let bits = u32(head.z)
+	let whole = mask_weight(masks, unmoved, bits&65535, u32(head.y), first_mask)
+	if whole<=0.0||count==0 { return nothing() }
+	let here = air(parts, first+flow_row(mixed), place, head.w, detail)
+	let spent = parts[first+flow_row(mixed)+1].w
+	let reaction = parts[first+flow_row(mixed)+2]
 	let indexed = (bits&131072)!=0
 	var wanted = uvec2(0)
-	if indexed { wanted = near(parts, p, count, first, mixed) }
+	if indexed { wanted = near(parts, here.p, count, first, mixed) }
 	var optical = vec4(0.0)
-	var scatter = 0.0
+	var scatter = float(0.0)
 	var next = u32(0)
 	while next<count {
 		var i = next
@@ -372,62 +454,23 @@ fn at_detail(parts, masks: [vec4], place, unmoved: vec3, detail: float, first, f
 		}
 		next = i+1
 		let at = first+part_row(mixed)+i*8
-		let center = parts[at] // w: kind
-		let size = parts[at+1] // w: weight
-		let flags = parts[at+7] // bits, how far it goes in x and z, how much hotter its middle is
-		let part_bits = u32(flags.x)
-		let least = part_bits>>16 // the detail from which on it is there
-		var active = 1.0
-		if least!=0 { active = fade(detail, float(least)-1.0) }
-		if active<=0.0 { continue }
-		var n = (p-center.xyz)/size.xyz
-		if abs(n.y)>=1.0||abs(n.x)>=flags.y||abs(n.z)>=flags.z { continue }
-		let matter = parts[at+2] // density, darkness of the root, heat, light
-		let light = parts[at+3] // w: how much less at the top
-		let form = parts[at+4]
-		let more = parts[at+6] // rise, noise and its scale, seed
-		let seed = more.w
-		let h = 0.5*(n.y+1.0)
-		let shape = Shape { time: time, seed: seed, taper: form.x, bend: form.y, warp: form.z, rise: more.x, detail: detail, sheet: parts[at+5] }
-		if center.w>0.5&&center.w<=1.5 { n = swayed(shape, n) }
-		let there = support(center.w, shape, n)
-		if there<=0.0 { continue }
-		var weight = pow(there, form.w)*size.w*whole*active
-		if more.y>0.0&&detail>0.0 {
-			let np = n*more.z+vec3(seed, seed*0.73-time*2.7, seed*0.31)
-			var grain = noise(np)
-			if detail>1.0 { grain = mix(grain, noise(np*2.1), 0.3*fade(detail, 1.0)) }
-			if detail>2.0 { grain = mix(grain, noise(np*4.3), 0.15*fade(detail, 2.0)) }
-			weight *= max(0.0, 1.0-fade(detail, 0.0)*more.y*(1.0-there)*clamp((0.55-grain)*2.0, 0.0, 1.0))
-		}
-		weight *= mask_weight(masks, unmoved, part_bits&65535, mask_count, first_mask)
-		let heat = max(0.0, 1.0-light.w*h)*(1.0-flags.w*(1.0-ease(there)))
-		var glow = light.xyz
-		if matter.z>0.0 {
-			let root = 1.0-matter.y*(1.0-ease(h*3.5))
-			glow += heat_color(650.0+(matter.z-650.0)*heat)*(matter.w*heat*heat*root*(1.0-flow.w*cooling))
-		}
-		let hot = matter.z>0.0&&matter.w>0.0
-		let dark = !hot&&light.x==0.0&&light.y==0.0&&light.z==0.0
-		var density = matter.x
-		if dark { density = matter.x*(1.0-flow.w*burns) }
-		var soot = 0.0
-		if hot { soot = reaction.z*flow.w*cooling }
-		let all = density+soot
-		if dark { soot += density }
-		optical += vec4(all, glow)*weight
-		scatter += (all-reaction.w*soot)*weight
+		let one = piece(parts, masks, at, here.p, unmoved, detail, whole, head, first_mask)
+		if one.weight<=0.0 { continue }
+		let of_it = matter_of(parts, at, one, here.burns, spent, reaction)
+		optical += of_it.optical
+		scatter += of_it.scatter
 	}
 	return Medium { optical: optical, scatter: scatter }
 }
 
-// The medium of one effect at p; the masks do not move with the flow of a gas, so they take the place before it.
-fn effect(parts, masks: [vec4], p, unmoved: vec3, first, first_mask: u32, mixed: bool) -> Medium {
-	let level = clamp(parts[first+1].x, 0.0, 3.0)
+// The medium of one effect at p; the masks do not move with the flow of a gas, so they take the place before it. A detail between two
+// whole numbers mixes the pictures of both, or, if it is `single`, has the finest noise in part.
+fn effect_at(parts, masks: [vec4], p, unmoved: vec3, detail: float, single: bool, first, first_mask: u32, mixed: bool) -> Medium {
+	let level = clamp(detail, 0.0, 3.0)
 	let lower = floor(level)
 	var rest = level-lower
 	var from = lower
-	if (u32(parts[first].z)&65536)!=0 {
+	if single {
 		from = level
 		rest = 0.0
 	}
@@ -438,6 +481,10 @@ fn effect(parts, masks: [vec4], p, unmoved: vec3, first, first_mask: u32, mixed:
 		if k==0 { medium = next } else { medium = Medium { optical: mix(medium.optical, next.optical, rest), scatter: mix(medium.scatter, next.scatter, rest) } }
 	}
 	return medium
+}
+
+fn effect(parts, masks: [vec4], p, unmoved: vec3, first, first_mask: u32, mixed: bool) -> Medium {
+	return effect_at(parts, masks, p, unmoved, parts[first+1].x, (u32(parts[first].z)&65536)!=0, first, first_mask, mixed)
 }
 
 // Up to 8 effects in one box, `wanted` has a bit for each: their media are added before the light goes through them.

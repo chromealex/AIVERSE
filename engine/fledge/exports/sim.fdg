@@ -1,21 +1,74 @@
 // C functions of the parts that belong to the simulation, the world and physics.
+use ai_choices
 use bearing
+use boss_brain
+use boss_schedule
+use capture_face
+use capture_feet
+use capture_lift
+use capture_picture
+use capture_pose
+use capture_track
+use card_bot
+use card_game
+use card_library
+use card_stack
 use climate
 use cloth
+use combat
+use diplomacy
 use disasters
+use factory
+use figure_map
 use heat
+use json
 use lightning
+use lipsync
 use liquid
 use liquid_flip
 use liquid_lattice
 use liquid_mesh
 use locomotion
+use match_rounds
+use mobs
+use motion_director
+use motion_path as motion_way
 use neural
 use neural_model
 use neural_onnx
 use neural_plan
+use objectives
+use perks
+use pickups
+use pose
+use pose_change
+use pose_other
+use power_grid
+use puzzle_blocks
+use puzzle_bot
+use puzzle_boxes
+use puzzle_flood
+use puzzle_levels
+use puzzle_machine
+use puzzle_match3
+use puzzle_packing
+use puzzle_pipes
+use puzzle_rules
+use puzzle_tiles
+use puzzles
+use race
+use race_driver
+use rails
 use real
+use rhythm
+use road_grip
+use room_run
+use root_motion
 use rubble
+use senses
+use settlement
+use settlement_bot
+use settlement_files
 use snow
 use snow_tracks
 use snow_volume
@@ -23,12 +76,29 @@ use soft_body
 use soft_ground
 use space
 use splinters
+use status_rules
+use structures
+use summons
+use tactics_board
+use tactics_bot
+use tactics_files
+use tactics_levels
+use tactics_turns
+use telegraph
 use tornado
 use traffic
+use traversal
+use turn_order
 use vehicle
+use vehicle_harm
+use vehicle_seats
 use volume
 use weather
+use whole_curve
 use winds
+use work_items
+use work_shares
+use wounds
 
 // Heat in matter: heat.fdg for engine/world/heat/HeatField.cpp. The names of the materials, and their numbers.
 @export(nemi_fdg_heat_names) fn heat_names() -> [str] = map(heat.materials(), m => m.name)
@@ -769,3 +839,1139 @@ fn _liquid[T: real.Real](setup: [T], counts: [int], numbers, place, speed: [T], 
 
 @export(nemi_fdg_locomotion_step) fn locomotion_step(mn, n: [real.Fix], rmt, rt: [u32], rf: [u8], rl: [long], v, s: [real.Fix], mt, t: [u32], mf, f: [u8], l: [long], p, g: [real.Fix], flags: int, wall, tick: long, dt: real.Fix, owner: int) -> long = locomotion.step(mn, n, locomotion.Rules { mt: rmt, t: rt, f: rf, l: rl }, v, s, locomotion.Body { mt, t, mf, f, l }, p, g, flags, wall, tick, dt, owner)
 @export(nemi_fdg_locomotion_step_float) fn locomotion_step_float(mn, n: [real.Float], rmt, rt: [u32], rf: [u8], rl: [long], v, s: [real.Float], mt, t: [u32], mf, f: [u8], l: [long], p, g: [real.Float], flags: int, wall, tick: long, dt: real.Float, owner: int) -> long = locomotion.step(mn, n, locomotion.Rules { mt: rmt, t: rt, f: rf, l: rl }, v, s, locomotion.Body { mt, t, mf, f, l }, p, g, flags, wall, tick, dt, owner)
+
+// Close combat: combat.fdg for engine/mechanics/Melee.h and CombatActions.h.
+@export(nemi_fdg_combat_sound_blows) fn combat_sound_blows(b: [long]) -> bool = combat.sound_blows(b)
+@export(nemi_fdg_combat_strike) fn combat_strike(b: [long], known: bool, state: [long], now: [u32], begun: [u8], tick, wanted: long, asked: int, who: [long]) -> int = combat.strike(b, known, state, now, begun, tick, wanted, asked, who)
+@export(nemi_fdg_combat_slot) fn combat_slot(list: [long], id: long) -> int = combat.slot(list, id)
+@export(nemi_fdg_combat_dodge) fn combat_dodge(c, t: [u32], marks: [u8], tick: long, wanted: bool, asked: int) -> int = combat.dodge(c, t, marks, tick, wanted, asked)
+@export(nemi_fdg_combat_steady) fn combat_steady(c: [long], w: [u32], poise: [long], t: [u32], marks: [u8], tick: long) -> bool = combat.steady(c, w, poise, t, marks, tick)
+@export(nemi_fdg_combat_shake) fn combat_shake(c: [long], w: [u32], poise: [long], t: [u32], marks: [u8], tick, harm: long, contact: int) -> long = combat.shake(c, w, poise, t, marks, tick, harm, contact)
+@export(nemi_fdg_combat_parried) fn combat_parried(c: [long], w, t: [u32], marks: [u8], tick: long) -> bool = combat.parried(c, w, t, marks, tick)
+
+@export(nemi_fdg_combat_sound_shape) fn combat_sound_shape(shape: [real.Fix], kind: int) -> bool = combat.sound_shape(shape, 0, kind)
+@export(nemi_fdg_combat_sound_shape_float) fn combat_sound_shape_float(shape: [real.Float], kind: int) -> bool = combat.sound_shape(shape, 0, kind)
+
+@export(nemi_fdg_combat_place) fn combat_place(shape, placed, out: [real.Fix]) = combat.place(shape, placed, out)
+@export(nemi_fdg_combat_place_float) fn combat_place_float(shape, placed, out: [real.Float]) = combat.place(shape, placed, out)
+
+@export(nemi_fdg_combat_overlap) fn combat_overlap(a: [real.Fix], a_kind: int, b: [real.Fix], b_kind: int) -> bool = combat.overlap(a, a_kind, b, b_kind)
+@export(nemi_fdg_combat_overlap_float) fn combat_overlap_float(a: [real.Float], a_kind: int, b: [real.Float], b_kind: int) -> bool = combat.overlap(a, a_kind, b, b_kind)
+
+@export(nemi_fdg_combat_sound_strikes) fn combat_sound_strikes(b, blows: [long], starts: [int], ids: [long], numbers: [real.Fix], bytes: [u8], spans: [u32]) -> bool = combat.sound_strikes(b, blows, combat.Shapes { starts, ids, numbers, bytes, step: combat.STRIKING_SHAPE, head: 2 }, spans)
+@export(nemi_fdg_combat_sound_strikes_float) fn combat_sound_strikes_float(b, blows: [long], starts: [int], ids: [long], numbers: [real.Float], bytes: [u8], spans: [u32]) -> bool = combat.sound_strikes(b, blows, combat.Shapes { starts, ids, numbers, bytes, step: combat.STRIKING_SHAPE, head: 2 }, spans)
+
+@export(nemi_fdg_combat_hits) fn combat_hits(b, blows: [long], starts: [int], ids: [long], numbers: [real.Fix], bytes: [u8], spans: [u32], blow, age: long, me: [long], my_numbers: [real.Fix], own: [long], own_numbers: [real.Fix], own_bytes: [u8], own_many: int, them: [long], their_numbers: [real.Fix], step, many: int, hurt_starts: [int], hurt: [long], hurt_numbers: [real.Fix], hurt_bytes: [u8], hit: [long], friends: bool) -> [int] = combat.hits(b, blows, combat.Shapes { starts, ids, numbers, bytes, step: combat.STRIKING_SHAPE, head: 2 }, spans, blow, age, combat.Bodies { ids: me, numbers: my_numbers, step, many: 1 }, combat.Shapes { starts: hurt_starts, ids: own, numbers: own_numbers, bytes: own_bytes, step: combat.STRUCK_SHAPE, head: 1 }, own_many, combat.Bodies { ids: them, numbers: their_numbers, step, many }, combat.Shapes { starts: hurt_starts, ids: hurt, numbers: hurt_numbers, bytes: hurt_bytes, step: combat.STRUCK_SHAPE, head: 1 }, hit, friends)
+@export(nemi_fdg_combat_hits_float) fn combat_hits_float(b, blows: [long], starts: [int], ids: [long], numbers: [real.Float], bytes: [u8], spans: [u32], blow, age: long, me: [long], my_numbers: [real.Float], own: [long], own_numbers: [real.Float], own_bytes: [u8], own_many: int, them: [long], their_numbers: [real.Float], step, many: int, hurt_starts: [int], hurt: [long], hurt_numbers: [real.Float], hurt_bytes: [u8], hit: [long], friends: bool) -> [int] = combat.hits(b, blows, combat.Shapes { starts, ids, numbers, bytes, step: combat.STRIKING_SHAPE, head: 2 }, spans, blow, age, combat.Bodies { ids: me, numbers: my_numbers, step, many: 1 }, combat.Shapes { starts: hurt_starts, ids: own, numbers: own_numbers, bytes: own_bytes, step: combat.STRUCK_SHAPE, head: 1 }, own_many, combat.Bodies { ids: them, numbers: their_numbers, step, many }, combat.Shapes { starts: hurt_starts, ids: hurt, numbers: hurt_numbers, bytes: hurt_bytes, step: combat.STRUCK_SHAPE, head: 1 }, hit, friends)
+
+@export(nemi_fdg_combat_guard) fn combat_guard(arc: real.Fix, c, t: [u32], marks: [u8], tick: long, held: bool) -> bool = combat.guard(arc, c, t, marks, tick, held)
+@export(nemi_fdg_combat_guard_float) fn combat_guard_float(arc: real.Float, c, t: [u32], marks: [u8], tick: long, held: bool) -> bool = combat.guard(arc, c, t, marks, tick, held)
+
+@export(nemi_fdg_combat_covers) fn combat_covers(arc, dx, dz, yaw: real.Fix) -> bool = combat.covers(arc, dx, dz, yaw)
+@export(nemi_fdg_combat_covers_float) fn combat_covers_float(arc, dx, dz, yaw: real.Float) -> bool = combat.covers(arc, dx, dz, yaw)
+
+@export(nemi_fdg_combat_best) fn combat_best(c: [real.Fix], weights: [long], eye: [real.Fix], ids: [long], places: [real.Fix], marks: [u8], many: int) -> long = combat.best(c, weights, eye, combat.Crowd { ids, places, marks, many })
+@export(nemi_fdg_combat_best_float) fn combat_best_float(c: [real.Float], weights: [long], eye: [real.Float], ids: [long], places: [real.Float], marks: [u8], many: int) -> long = combat.best(c, weights, eye, combat.Crowd { ids, places, marks, many })
+
+@export(nemi_fdg_combat_score) fn combat_score(c: [real.Fix], weights: [long], eye: [real.Fix], ids: [long], places: [real.Fix], marks: [u8], many: int) -> real.Fix = combat.score(c, weights, eye, combat.Crowd { ids, places, marks, many }, 0)
+@export(nemi_fdg_combat_score_float) fn combat_score_float(c: [real.Float], weights: [long], eye: [real.Float], ids: [long], places: [real.Float], marks: [u8], many: int) -> real.Float = combat.score(c, weights, eye, combat.Crowd { ids, places, marks, many }, 0)
+
+@export(nemi_fdg_combat_hold) fn combat_hold(c: [real.Fix], weights, target: [long], last: [u32], begun: [u8], tick: long, eye: [real.Fix], ids: [long], places: [real.Fix], marks: [u8], many: int, toggle: bool, way: int) -> int = combat.hold(c, weights, target, last, begun, tick, eye, combat.Crowd { ids, places, marks, many }, toggle, way)
+@export(nemi_fdg_combat_hold_float) fn combat_hold_float(c: [real.Float], weights, target: [long], last: [u32], begun: [u8], tick: long, eye: [real.Float], ids: [long], places: [real.Float], marks: [u8], many: int, toggle: bool, way: int) -> int = combat.hold(c, weights, target, last, begun, tick, eye, combat.Crowd { ids, places, marks, many }, toggle, way)
+
+// Blows on an area: telegraph.fdg for engine/mechanics/Telegraphs.h.
+@export(nemi_fdg_telegraph_shown) fn telegraph_shown(wind, acts, recovers, age: long, out: [long]) -> int = telegraph.shown(wind, acts, recovers, age, out, 0)
+@export(nemi_fdg_telegraph_sound_area) fn telegraph_sound_area(kind: int, a: [real.Fix]) -> bool = telegraph.sound_area(kind, a)
+@export(nemi_fdg_telegraph_sound_area_float) fn telegraph_sound_area_float(kind: int, a: [real.Float]) -> bool = telegraph.sound_area(kind, a)
+
+@export(nemi_fdg_telegraph_touches) fn telegraph_touches(kind: int, a, place: [real.Fix], x, z, r, reach: real.Fix) -> bool = telegraph.touches(kind, a, place, x, z, r, reach)
+@export(nemi_fdg_telegraph_touches_float) fn telegraph_touches_float(kind: int, a, place: [real.Float], x, z, r, reach: real.Float) -> bool = telegraph.touches(kind, a, place, x, z, r, reach)
+
+@export(nemi_fdg_telegraph_edge) fn telegraph_edge(kind: int, a, place: [real.Fix], x, z: real.Fix) -> long = telegraph.edge(kind, a, place, x, z)
+@export(nemi_fdg_telegraph_edge_float) fn telegraph_edge_float(kind: int, a, place: [real.Float], x, z: real.Float) -> long = telegraph.edge(kind, a, place, x, z)
+
+@export(nemi_fdg_telegraph_sound) fn telegraph_sound(kind: int, numbers: [real.Fix], words, statuses: [long]) -> bool = telegraph.sound_attack(telegraph.Attack { kind, numbers, words, statuses })
+@export(nemi_fdg_telegraph_sound_float) fn telegraph_sound_float(kind: int, numbers: [real.Float], words, statuses: [long]) -> bool = telegraph.sound_attack(telegraph.Attack { kind, numbers, words, statuses })
+
+@export(nemi_fdg_telegraph_begin) fn telegraph_begin(kind: int, numbers: [real.Fix], words, statuses: [long], tick: long, who, aim, place: [real.Fix]) -> bool = telegraph.begin(telegraph.Attack { kind, numbers, words, statuses }, tick, who, aim, place)
+@export(nemi_fdg_telegraph_begin_float) fn telegraph_begin_float(kind: int, numbers: [real.Float], words, statuses: [long], tick: long, who, aim, place: [real.Float]) -> bool = telegraph.begin(telegraph.Attack { kind, numbers, words, statuses }, tick, who, aim, place)
+
+@export(nemi_fdg_telegraph_step) fn telegraph_step(kind: int, numbers: [real.Fix], words, statuses: [long], place: [real.Fix], state: [long], source, team, tick: long, who: [real.Fix], alive, aims: bool, ids: [long], targets: [real.Fix], target_marks: [u8], many: int, hit, out, view: [long]) -> int = telegraph.step(telegraph.Attack { kind, numbers, words, statuses }, telegraph.Run { place, state, source, team }, tick, who, alive, aims, telegraph.Targets { ids, numbers: targets, marks: target_marks, many }, hit, out, view)
+@export(nemi_fdg_telegraph_step_float) fn telegraph_step_float(kind: int, numbers: [real.Float], words, statuses: [long], place: [real.Float], state: [long], source, team, tick: long, who: [real.Float], alive, aims: bool, ids: [long], targets: [real.Float], target_marks: [u8], many: int, hit, out, view: [long]) -> int = telegraph.step(telegraph.Attack { kind, numbers, words, statuses }, telegraph.Run { place, state, source, team }, tick, who, alive, aims, telegraph.Targets { ids, numbers: targets, marks: target_marks, many }, hit, out, view)
+
+// What characters notice of others: senses.fdg for engine/mechanics/Senses.h. The words are given twice, as whole and as real numbers.
+@export(nemi_fdg_senses_scaled) fn senses_scaled(v, milli: long) -> long = senses.scaled(v, milli)
+@export(nemi_fdg_senses_faded) fn senses_faded(lifetime, laid, strength, tick: long) -> long = senses.faded(lifetime, laid, strength, tick)
+@export(nemi_fdg_senses_level) fn senses_level(meter, suspicious, searching, alert: long) -> int = senses.level(meter, suspicious, searching, alert)
+@export(nemi_fdg_senses_disguised) fn senses_disguised(w: [long], disguise, team, zone: long) -> long = senses.disguised(w, disguise, team, zone)
+
+@export(nemi_fdg_senses_wrong) fn senses_wrong(w: [long], n: [real.Fix]) -> str = senses.wrong(senses.Row { w, n })
+@export(nemi_fdg_senses_sound_rules) fn senses_sound_rules(w: [long], n: [real.Fix]) -> bool = senses.sound_rules(senses.Row { w, n })
+@export(nemi_fdg_senses_sound_state) fn senses_sound_state(w: [long], n: [real.Fix]) -> bool = senses.sound_state(senses.Row { w, n })
+// The zone; `out` gets the strength in the zone and the one that counts, `far` the distance.
+@export(nemi_fdg_senses_seen) fn senses_seen(w: [long], n: [real.Fix], watcher, target: int, out: [long], far: [real.Fix]) -> int {
+	let s = senses.seen(senses.Row { w, n }, watcher, target)
+	out[0] = s.base
+	out[1] = s.strength
+	far[0] = s.far
+	return s.zone
+}
+@export(nemi_fdg_senses_loud) fn senses_loud(noise: [real.Fix], loudness: long, x, y, z: real.Fix) -> long = senses.loud(noise, 0, 3, loudness, x, y, z)
+// Three numbers for each point: goal, spot, where its place stands.
+@export(nemi_fdg_senses_plan) fn senses_plan(w: [long], n: [real.Fix], place: int, goals: [int], most: long) -> [long] {
+	let out: [long] = []
+	for p in senses.plan(senses.Row { w, n }, place, goals, most) {
+		push(out, p.goal)
+		push(out, p.spot)
+		push(out, p.place)
+	}
+	return out
+}
+@export(nemi_fdg_senses_step) fn senses_step(w: [long], n: [real.Fix], free: fn(int, int) -> bool, heard: fn(int, int) -> long) -> [long] = senses.step(senses.Row { w, n }, free, heard)
+
+@export(nemi_fdg_senses_wrong_float) fn senses_wrong_float(w: [long], n: [real.Float]) -> str = senses.wrong(senses.Row { w, n })
+@export(nemi_fdg_senses_sound_rules_float) fn senses_sound_rules_float(w: [long], n: [real.Float]) -> bool = senses.sound_rules(senses.Row { w, n })
+@export(nemi_fdg_senses_sound_state_float) fn senses_sound_state_float(w: [long], n: [real.Float]) -> bool = senses.sound_state(senses.Row { w, n })
+// The zone; `out` gets the strength in the zone and the one that counts, `far` the distance.
+@export(nemi_fdg_senses_seen_float) fn senses_seen_float(w: [long], n: [real.Float], watcher, target: int, out: [long], far: [real.Float]) -> int {
+	let s = senses.seen(senses.Row { w, n }, watcher, target)
+	out[0] = s.base
+	out[1] = s.strength
+	far[0] = s.far
+	return s.zone
+}
+@export(nemi_fdg_senses_loud_float) fn senses_loud_float(noise: [real.Float], loudness: long, x, y, z: real.Float) -> long = senses.loud(noise, 0, 3, loudness, x, y, z)
+// Three numbers for each point: goal, spot, where its place stands.
+@export(nemi_fdg_senses_plan_float) fn senses_plan_float(w: [long], n: [real.Float], place: int, goals: [int], most: long) -> [long] {
+	let out: [long] = []
+	for p in senses.plan(senses.Row { w, n }, place, goals, most) {
+		push(out, p.goal)
+		push(out, p.spot)
+		push(out, p.place)
+	}
+	return out
+}
+@export(nemi_fdg_senses_step_float) fn senses_step_float(w: [long], n: [real.Float], free: fn(int, int) -> bool, heard: fn(int, int) -> long) -> [long] = senses.step(senses.Row { w, n }, free, heard)
+
+// Rounds, points and goals of a match: match_rounds.fdg for engine/mechanics/Match.h, objectives.fdg for MatchObjectives.h.
+@export(nemi_fdg_match_sound) fn match_sound(c: [long]) -> bool = match_rounds.sound_rules(c)
+@export(nemi_fdg_match_award) fn match_award(phase: long, teams: [long], id, event, points: long) -> bool = match_rounds.award(phase, teams, id, unchecked(u64(event)), points)
+@export(nemi_fdg_match_award_all) fn match_award_all(phase: long, teams, scoring, events: [long], last: long) -> int = match_rounds.award_all(phase, teams, scoring, events, unchecked(u64(last)))
+@export(nemi_fdg_match_points_to_win) fn match_points_to_win(c, teams: [long], id: long) -> long = match_rounds.points_to_win(c, teams, id)
+// `by` 1: points, 2: rounds won.
+@export(nemi_fdg_match_lead) fn match_lead(teams: [long], by: int, most: [long]) -> long = match_rounds.lead(teams, by, most)
+@export(nemi_fdg_match_step) fn match_step(c, s, teams: [long], tick: long) -> bool = match_rounds.step(c, s, teams, tick)
+@export(nemi_fdg_match_capture) fn match_capture(s, there: [long], needs, tick: long) -> int = match_rounds.capture(s, there, needs, tick)
+
+// Are these rules or this state sound? `what`: 0 rules of a zone, 1 a zone, 2 rules of lives, 3 of a way out, 4 of a bomb, 5 a bomb,
+// 6 rules of the clock, 7 a clock, 8 who watches.
+@export(nemi_fdg_objectives_sound) fn objectives_sound(what: int, w: [long]) -> bool = match what {
+	0 => objectives.sound_zone_rules(w)
+	1 => objectives.sound_zone(w)
+	2 => objectives.sound_lives_rules(w)
+	3 => objectives.sound_exit_rules(w)
+	4 => objectives.sound_bomb_rules(w)
+	5 => objectives.sound_bomb(w)
+	6 => objectives.sound_clock_rules(w)
+	7 => objectives.sound_clock(w)
+	8 => objectives.sound_watcher(w)
+	_ => false
+}
+@export(nemi_fdg_objectives_sound_lives) fn objectives_sound_lives(s, players, gone: [long]) -> bool = objectives.sound_lives(s, players, gone)
+@export(nemi_fdg_objectives_sound_exit) fn objectives_sound_exit(s, progress, gone: [long]) -> bool = objectives.sound_exit(s, progress, gone)
+@export(nemi_fdg_objectives_sound_route) fn objectives_sound_route(s, racers: [long]) -> bool = objectives.sound_route(s, racers)
+@export(nemi_fdg_objectives_zone) fn objectives_zone(c, s: [long], zone: long, there: [long], tick: long) -> [long] = objectives.step_zone(c, s, zone, there, tick)
+@export(nemi_fdg_objectives_hill) fn objectives_hill(turn, many, start, tick: long) -> int = objectives.hill(turn, many, start, tick)
+@export(nemi_fdg_objectives_lives) fn objectives_lives(c, s, players, gone, deaths: [long], tick: long) -> [long] = objectives.step_lives(c, s, players, gone, deaths, tick)
+@export(nemi_fdg_objectives_exit) fn objectives_exit(c, s, progress, gone, inside: [long], tick: long) -> [long] = objectives.step_exit(c, s, progress, gone, inside, tick)
+@export(nemi_fdg_objectives_bomb) fn objectives_bomb(c, s: [long], tick, site: long, down: bool, defusers, finders: [long]) -> [long] = objectives.step_bomb(c, s, tick, site, down, defusers, finders)
+@export(nemi_fdg_objectives_route) fn objectives_route(gates, laps: long, s, racers, passed: [long], tick: long) -> [long] = objectives.step_route(gates, laps, s, racers, passed, tick)
+@export(nemi_fdg_objectives_standings) fn objectives_standings(racers: [long]) -> [long] = objectives.standings(racers)
+@export(nemi_fdg_objectives_start_clock) fn objectives_start_clock(c, s: [long], tick: long) -> bool = objectives.start_clock(c, s, tick)
+@export(nemi_fdg_objectives_extend) fn objectives_extend(c, s: [long], ticks: long) -> bool = objectives.extend(c, s, ticks)
+@export(nemi_fdg_objectives_clock) fn objectives_clock(c, s: [long], tick: long, fought: bool) -> [long] = objectives.step_clock(c, s, tick, fought)
+@export(nemi_fdg_objectives_died) fn objectives_died(c, s: [long], killer, tick: long) -> bool = objectives.watcher_died(c, s, killer, tick)
+@export(nemi_fdg_objectives_watch) fn objectives_watch(c, s: [long], tick: long, others: [long], turn: int) -> [long] = objectives.step_watcher(c, s, tick, others, turn)
+
+@export(nemi_fdg_objectives_track) fn objectives_track(points, marks: [real.Fix]) -> [real.Fix] = objectives.track(points, marks, real.Fix { raw: 0 })
+@export(nemi_fdg_objectives_sound_track) fn objectives_sound_track(points, ways, marks: [real.Fix], long_way: real.Fix) -> bool = objectives.sound_track(objectives.Track { points, ways, marks, long_way })
+@export(nemi_fdg_objectives_on_track) fn objectives_on_track(points, ways, marks: [real.Fix], long_way: real.Fix, distance: real.Fix, out: [real.Fix]) -> bool = objectives.on_track(objectives.Track { points, ways, marks, long_way }, distance, out)
+@export(nemi_fdg_objectives_sound_cart_rules) fn objectives_sound_cart_rules(n: [real.Fix], c: [long]) -> bool = objectives.sound_cart_rules(n, c)
+@export(nemi_fdg_objectives_sound_cart) fn objectives_sound_cart(at: real.Fix, s: [long]) -> bool = objectives.sound_cart(at, s)
+@export(nemi_fdg_objectives_cart) fn objectives_cart(n: [real.Fix], c: [long], points, ways, marks: [real.Fix], long_way: real.Fix, at: [real.Fix], s: [long], pushers, defenders, tick: long) -> [long] = objectives.step_cart(n, c, objectives.Track { points, ways, marks, long_way }, at, s, pushers, defenders, tick)
+@export(nemi_fdg_objectives_passes) fn objectives_passes(gate, from, to: [real.Fix]) -> bool = objectives.passes(gate, 0, from, 0, to, 0)
+
+@export(nemi_fdg_objectives_track_float) fn objectives_track_float(points, marks: [real.Float]) -> [real.Float] = objectives.track(points, marks, real.Float { v: 0.0 })
+@export(nemi_fdg_objectives_sound_track_float) fn objectives_sound_track_float(points, ways, marks: [real.Float], long_way: real.Float) -> bool = objectives.sound_track(objectives.Track { points, ways, marks, long_way })
+@export(nemi_fdg_objectives_on_track_float) fn objectives_on_track_float(points, ways, marks: [real.Float], long_way: real.Float, distance: real.Float, out: [real.Float]) -> bool = objectives.on_track(objectives.Track { points, ways, marks, long_way }, distance, out)
+@export(nemi_fdg_objectives_sound_cart_rules_float) fn objectives_sound_cart_rules_float(n: [real.Float], c: [long]) -> bool = objectives.sound_cart_rules(n, c)
+@export(nemi_fdg_objectives_sound_cart_float) fn objectives_sound_cart_float(at: real.Float, s: [long]) -> bool = objectives.sound_cart(at, s)
+@export(nemi_fdg_objectives_cart_float) fn objectives_cart_float(n: [real.Float], c: [long], points, ways, marks: [real.Float], long_way: real.Float, at: [real.Float], s: [long], pushers, defenders, tick: long) -> [long] = objectives.step_cart(n, c, objectives.Track { points, ways, marks, long_way }, at, s, pushers, defenders, tick)
+@export(nemi_fdg_objectives_passes_float) fn objectives_passes_float(gate, from, to: [real.Float]) -> bool = objectives.passes(gate, 0, from, 0, to, 0)
+
+// Races over checkpoints: race.fdg for engine/mechanics/RaceCourse.h.
+@export(nemi_fdg_race_again) fn race_again(racers: [long], racer: long, many, slots: int) -> [long] = race.again(racers, racer, many, slots)
+
+@export(nemi_fdg_race_sound_course) fn race_sound_course(checks, slots: [real.Fix], laps: long) -> bool = race.sound_course(checks, slots, laps)
+@export(nemi_fdg_race_sound_rules) fn race_sound_rules(c: [long], speeds: [real.Fix]) -> bool = race.sound_rules(c, speeds)
+@export(nemi_fdg_race_sound_state) fn race_sound_state(route, racers, states: [long], last: [real.Fix], tick: long) -> bool = race.sound_state(route, racers, states, last, tick)
+@export(nemi_fdg_race_step) fn race_step(c: [long], speeds, checks, slots: [real.Fix], route, racers, states: [long], last: [real.Fix], samples: [long], seen: [real.Fix], asks: [long], tick: long) -> [long] = race.step(c, speeds, checks, slots, route, racers, states, last, samples, seen, asks, tick)
+@export(nemi_fdg_race_standings) fn race_standings(checks: [real.Fix], racers: [long], last, far: [real.Fix]) -> [int] = race.standings(checks, racers, last, far)
+
+@export(nemi_fdg_race_sound_course_float) fn race_sound_course_float(checks, slots: [real.Float], laps: long) -> bool = race.sound_course(checks, slots, laps)
+@export(nemi_fdg_race_sound_rules_float) fn race_sound_rules_float(c: [long], speeds: [real.Float]) -> bool = race.sound_rules(c, speeds)
+@export(nemi_fdg_race_sound_state_float) fn race_sound_state_float(route, racers, states: [long], last: [real.Float], tick: long) -> bool = race.sound_state(route, racers, states, last, tick)
+@export(nemi_fdg_race_step_float) fn race_step_float(c: [long], speeds, checks, slots: [real.Float], route, racers, states: [long], last: [real.Float], samples: [long], seen: [real.Float], asks: [long], tick: long) -> [long] = race.step(c, speeds, checks, slots, route, racers, states, last, samples, seen, asks, tick)
+@export(nemi_fdg_race_standings_float) fn race_standings_float(checks: [real.Float], racers: [long], last, far: [real.Float]) -> [int] = race.standings(checks, racers, last, far)
+
+// A line through points of whole numbers: whole_curve.fdg for engine/toolkit/Curves.h.
+@export(nemi_fdg_whole_curve) fn whole_curve_at(points: [long], x: long, straight: bool) -> long = whole_curve.at(points, x, straight)
+
+// Perks of a match and decks: perks.fdg for engine/mechanics/Perks.h and BattleDeck.h.
+@export(nemi_fdg_perks_config_wrong) fn perks_config_wrong(choices, rerolls, most_level, most_units, most_squad, growth: long) -> str = perks.config_wrong(choices, rerolls, most_level, most_units, most_squad, growth)
+@export(nemi_fdg_perks_deck_rules_wrong) fn perks_deck_rules_wrong(most_slots, most_same, budget: long, choices: [long]) -> str = perks.deck_rules_wrong(most_slots, most_same, budget, choices)
+@export(nemi_fdg_perks_unit_wrong) fn perks_unit_wrong(id, cost: long, ids: [long]) -> str = perks.unit_wrong(id, cost, ids)
+@export(nemi_fdg_perks_wrong) fn perks_wrong(b, to_next, curve: [long]) -> str = perks.definitions_wrong(b, to_next, curve)
+@export(nemi_fdg_perks_deck_wrong) fn perks_deck_wrong(b, p, slots: [long], many: int, known: fn(long) -> bool) -> str = perks.deck_wrong(b, p, slots, many, known)
+@export(nemi_fdg_perks_choice_count) fn perks_choice_count(own, tech: long, choices: [long], otherwise: long) -> long = perks.choice_count(own, tech, choices, otherwise)
+@export(nemi_fdg_perks_sound) fn perks_sound(p, slots: [long], many: int, gains, units, offer: [long]) -> bool = perks.sound_player(perks.Hand { p, slots, many, gains, units, offer })
+@export(nemi_fdg_perks_to_next) fn perks_to_next(to_next, curve: [long], most, growth: long, level: long) -> long = perks.to_next(perks.Steps { to_next, curve, most, growth }, level)
+@export(nemi_fdg_perks_levels_ready) fn perks_levels_ready(to_next, curve: [long], most, growth: long, points, level: long) -> long = perks.levels_ready(perks.Steps { to_next, curve, most, growth }, points, level)
+@export(nemi_fdg_perks_progress) fn perks_progress(to_next, curve: [long], most, growth: long, points, level: long) -> long = perks.progress(perks.Steps { to_next, curve, most, growth }, points, level)
+@export(nemi_fdg_perks_get_points) fn perks_get_points(to_next, curve: [long], most, growth: long, p: [long], amount, factor: long) -> [long] = perks.get_points(perks.Steps { to_next, curve, most, growth }, p, amount, factor)
+@export(nemi_fdg_perks_value) fn perks_value(effects: [long], base, slot, bearer, low, high: long, order: [int]) -> long = perks.value(effects, base, slot, bearer, low, high, order)
+@export(nemi_fdg_perks_scaled) fn perks_scaled(amount, factor: long) -> long = perks.scaled_amount(amount, factor)
+@export(nemi_fdg_perks_health) fn perks_health(now, before, after: long) -> long = perks.health(now, before, after)
+@export(nemi_fdg_perks_can_recruit) fn perks_can_recruit(b, p, slots: [long], many: int, gains, units, offer: [long], slot: long) -> bool = perks.can_recruit(b, perks.Hand { p, slots, many, gains, units, offer }, slot)
+@export(nemi_fdg_perks_can_select) fn perks_can_select(b, p, slots: [long], many: int, gains, units, offer: [long], perk, slot: long) -> bool = perks.can_select(b, perks.Hand { p, slots, many, gains, units, offer }, perk, slot)
+@export(nemi_fdg_perks_item_sound) fn perks_item_sound(b, p, slots: [long], many: int, gains, units, offer: [long], kind, perk, slot: long) -> bool = perks.item_sound(b, perks.Hand { p, slots, many, gains, units, offer }, kind, perk, slot)
+@export(nemi_fdg_perks_bot_choice) fn perks_bot_choice(b, p, slots: [long], many: int, gains, units, offer: [long], hurt: bool) -> int = perks.bot_choice(b, perks.Hand { p, slots, many, gains, units, offer }, hurt)
+@export(nemi_fdg_perks_open) fn perks_open(b, to_next, curve: [long], most, growth: long, p, slots: [long], many: int, gains, units, offer: [long], chance: [long], weigh: fn(long, long, long, long) -> long) -> [long] = perks.open(b, perks.Steps { to_next, curve, most, growth }, perks.Hand { p, slots, many, gains, units, offer }, perks.Chance { state: chance, weigh })
+@export(nemi_fdg_perks_reroll) fn perks_reroll(b, p, slots: [long], many: int, gains, units, offer: [long], chance: [long], weigh: fn(long, long, long, long) -> long, revision: long) -> [long] = perks.reroll(b, perks.Hand { p, slots, many, gains, units, offer }, perks.Chance { state: chance, weigh }, revision)
+@export(nemi_fdg_perks_select) fn perks_select(b, to_next, curve: [long], most, growth: long, p, slots: [long], many: int, gains, units, offer: [long], chance: [long], weigh: fn(long, long, long, long) -> long, revision, index, tick: long) -> [long] = perks.select(b, perks.Steps { to_next, curve, most, growth }, perks.Hand { p, slots, many, gains, units, offer }, perks.Chance { state: chance, weigh }, revision, index, tick)
+@export(nemi_fdg_perks_grant) fn perks_grant(b, p, slots: [long], many: int, gains, units, offer: [long], perk, slot: long) -> [long] = perks.grant(b, perks.Hand { p, slots, many, gains, units, offer }, perk, slot)
+@export(nemi_fdg_perks_first) fn perks_first(b, slots: [long], many: int) -> [long] = perks.first_perks(b, slots, many)
+@export(nemi_fdg_perks_cleared) fn perks_cleared(from_start: bool, gain_slot, slot: long, keep_first: bool) -> bool = perks.cleared(from_start, gain_slot, slot, keep_first)
+
+// Allies that a player calls: summons.fdg for engine/mechanics/Summons.h.
+@export(nemi_fdg_summons_wrong) fn summons_wrong(c: [long]) -> str = summons.rules_wrong(c)
+@export(nemi_fdg_summons_sound) fn summons_sound(s: [long]) -> bool = summons.sound(s)
+@export(nemi_fdg_summons_ask) fn summons_ask(c: [long], point, action, player: long, s: [long]) -> [long] = summons.ask(c, point, action, player, s)
+@export(nemi_fdg_summons_view) fn summons_view(c, def, s: [long], player, tick: long) -> long = summons.view(c, def, s, player, tick)
+@export(nemi_fdg_summons_confirm) fn summons_confirm(c, defs, s, call, ally: [long]) -> [long] = summons.confirm(c, defs, s, call, ally)
+@export(nemi_fdg_summons_cancel) fn summons_cancel(c, s: [long], point, player: long) -> [long] = summons.cancel(c, s, point, player)
+@export(nemi_fdg_summons_register) fn summons_register(s, ally: [long]) -> [long] = summons.register(s, ally)
+@export(nemi_fdg_summons_forget) fn summons_forget(s: [long], player: long) -> [long] = summons.forget(s, player)
+
+// Points that lie on the ground: pickups.fdg for engine/mechanics/XpPickups.h.
+@export(nemi_fdg_summons_point_wrong) fn summons_point_wrong(def: [long], place: [real.Fix]) -> str = summons.point_wrong(def, 0, place, 0)
+@export(nemi_fdg_summons_step) fn summons_step(c, defs: [long], places: [real.Fix], s, players: [long], spots: [real.Fix], died, removed: [long], tick: long) -> [long] = summons.step(c, defs, places, s, players, spots, died, removed, tick)
+@export(nemi_fdg_pickups_wrong) fn pickups_wrong(n: [real.Fix], c: [long]) -> str = pickups.rules_wrong(n, c)
+@export(nemi_fdg_pickups_sound) fn pickups_sound(w: [long], n: [real.Fix], h: [u32], many: int, next: long) -> bool = pickups.sound(w, n, h, many, next)
+@export(nemi_fdg_pickups_step) fn pickups_step(n: [real.Fix], c, w: [long], o: [real.Fix], h: [u32], many: int, next: long, drops: [long], places: [real.Fix], takers: [long], spots: [real.Fix], marks: [u8], tick: long) -> [long] = pickups.step(n, c, w, o, h, many, next, drops, places, takers, spots, marks, tick)
+@export(nemi_fdg_summons_point_wrong_float) fn summons_point_wrong_float(def: [long], place: [real.Float]) -> str = summons.point_wrong(def, 0, place, 0)
+@export(nemi_fdg_summons_step_float) fn summons_step_float(c, defs: [long], places: [real.Float], s, players: [long], spots: [real.Float], died, removed: [long], tick: long) -> [long] = summons.step(c, defs, places, s, players, spots, died, removed, tick)
+@export(nemi_fdg_pickups_wrong_float) fn pickups_wrong_float(n: [real.Float], c: [long]) -> str = pickups.rules_wrong(n, c)
+@export(nemi_fdg_pickups_sound_float) fn pickups_sound_float(w: [long], n: [real.Float], h: [u32], many: int, next: long) -> bool = pickups.sound(w, n, h, many, next)
+@export(nemi_fdg_pickups_step_float) fn pickups_step_float(n: [real.Float], c, w: [long], o: [real.Float], h: [u32], many: int, next: long, drops: [long], places: [real.Float], takers: [long], spots: [real.Float], marks: [u8], tick: long) -> [long] = pickups.step(n, c, w, o, h, many, next, drops, places, takers, spots, marks, tick)
+
+// Statuses of an actor: status_rules.fdg for engine/mechanics/StatusEffects.h.
+@export(nemi_fdg_statuses_sound) fn statuses_sound(d: [long]) -> bool = status_rules.sound(d, 0)
+@export(nemi_fdg_statuses_apply) fn statuses_apply(d, words: [long], ticks: [u32], held: int, immune: bool, source, serial, last, tick: long) -> long = status_rules.apply(d, words, ticks, held, immune, source, serial, last, tick)
+@export(nemi_fdg_statuses_step) fn statuses_step(defs, words: [long], ticks: [u32], tick: long) -> [long] = status_rules.step(defs, words, ticks, tick)
+@export(nemi_fdg_statuses_game) fn statuses_game(d: [long], slow, every: str) -> str = status_rules.game_rules(d, slow, every)
+
+// When bosses come: boss_schedule.fdg for engine/mechanics/BossSchedule.h.
+@export(nemi_fdg_schedule_sound) fn schedule_sound(c, windows, variants: [long]) -> bool = boss_schedule.sound(boss_schedule.Plan { c, windows, variants })
+@export(nemi_fdg_schedule_allows) fn schedule_allows(c: [long], seen, latest, archetype: long) -> bool = boss_schedule.allows(c, seen, latest, archetype)
+@export(nemi_fdg_schedule_recorded) fn schedule_recorded(c: [long], seen, archetype: long) -> long = boss_schedule.recorded(c, seen, archetype)
+@export(nemi_fdg_schedule_choose) fn schedule_choose(c, windows, variants, s: [long], before: long, chance: [long]) -> long = boss_schedule.choose(boss_schedule.Plan { c, windows, variants }, 0, s, before, chance)
+@export(nemi_fdg_schedule_step) fn schedule_step(c, windows, variants, s, chosen, words: [long], ticks: [u32], marks: [u8], tick: long, players, chance: [long]) -> [long] = boss_schedule.step(boss_schedule.Plan { c, windows, variants }, s, chosen, boss_schedule.Requests { words, ticks, marks }, tick, players, chance)
+@export(nemi_fdg_schedule_find) fn schedule_find(words: [long], window, player: long) -> int = boss_schedule.find(words, window, player)
+@export(nemi_fdg_schedule_came) fn schedule_came(words: [long], ticks: [u32], marks: [u8], window, player, entity, tick: long) -> bool = boss_schedule.came(boss_schedule.Requests { words, ticks, marks }, window, player, entity, tick)
+@export(nemi_fdg_schedule_won) fn schedule_won(w: [long], spans: [u32], bytes: [u8], step, mark: int, words: [long], ticks: [u32], marks: [u8], entity, tick: long) -> bool = boss_schedule.won(boss_schedule.Windows { words: w, ticks: spans, marks: bytes, step, mark }, boss_schedule.Requests { words, ticks, marks }, entity, tick)
+@export(nemi_fdg_schedule_cancel) fn schedule_cancel(words: [long], ticks: [u32], marks: [u8], player: long) -> int = boss_schedule.cancel(boss_schedule.Requests { words, ticks, marks }, player)
+@export(nemi_fdg_schedule_waves) fn schedule_waves(w: [long], spans: [u32], bytes: [u8], step, mark: int, words: [long], ticks: [u32], marks: [u8], tick, player: long) -> bool = boss_schedule.waves(boss_schedule.Windows { words: w, ticks: spans, marks: bytes, step, mark }, boss_schedule.Requests { words, ticks, marks }, tick, player)
+@export(nemi_fdg_schedule_wins) fn schedule_wins(words: [long], ticks: [u32], marks: [u8], player: long) -> int = boss_schedule.wins(boss_schedule.Requests { words, ticks, marks }, player)
+
+// What a boss does: boss_brain.fdg for engine/mechanics/BossEncounter.h. How mobs behave: mobs.fdg for engine/mechanics/MobBehaviour.h.
+@export(nemi_fdg_boss_share) fn boss_share(harm, thousandths: long) -> long = boss_brain.share(harm, thousandths)
+@export(nemi_fdg_boss_sound) fn boss_sound(id: long, phases, attacks: [long], ranges: [real.Fix], waves: [long], rings: [real.Fix], rage: [long]) -> bool = boss_brain.sound(boss_brain.Boss { id, phases, attacks, ranges, waves, rings, rage })
+@export(nemi_fdg_boss_sound_phase) fn boss_sound_phase(id: long, phases, attacks: [long], ranges: [real.Fix], waves: [long], rings: [real.Fix], rage: [long], first: bool) -> bool = boss_brain.sound_phase(boss_brain.Boss { id, phases, attacks, ranges, waves, rings, rage }, 0, first)
+@export(nemi_fdg_boss_step) fn boss_step(id: long, phases, attacks: [long], ranges: [real.Fix], waves: [long], rings: [real.Fix], rage: [long], s: [long], tick, health, most: long, far: real.Fix, there, busy: bool, rest: long, chance: [long]) -> [long] = boss_brain.step(boss_brain.Boss { id, phases, attacks, ranges, waves, rings, rage }, s, tick, health, most, far, there, busy, rest, chance)
+@export(nemi_fdg_mobs_sound) fn mobs_sound(c: [long], n: [real.Fix]) -> bool = mobs.sound(c, n)
+@export(nemi_fdg_mobs_apart) fn mobs_apart(c: [long], n: [real.Fix], id: long, at: [real.Fix], x, y: real.Fix, ids: [long], near, out: [real.Fix]) {
+	mobs.apart(c, n, id, at, x, y, ids, near, out)
+}
+@export(nemi_fdg_mobs_step) fn mobs_step(c: [long], n: [real.Fix], s: [long], y: [real.Fix], tick: long, m: [long], x: [real.Fix], ids: [long], places: [real.Fix], marks: [u8], near_ids: [long], near: [real.Fix], chance: [long], point: [real.Fix], walks: fn() -> bool, out: [real.Fix]) -> int = mobs.step(c, n, s, y, tick, m, x, ids, places, marks, near_ids, near, chance, point, walks, out)
+@export(nemi_fdg_boss_sound_float) fn boss_sound_float(id: long, phases, attacks: [long], ranges: [real.Float], waves: [long], rings: [real.Float], rage: [long]) -> bool = boss_brain.sound(boss_brain.Boss { id, phases, attacks, ranges, waves, rings, rage })
+@export(nemi_fdg_boss_sound_phase_float) fn boss_sound_phase_float(id: long, phases, attacks: [long], ranges: [real.Float], waves: [long], rings: [real.Float], rage: [long], first: bool) -> bool = boss_brain.sound_phase(boss_brain.Boss { id, phases, attacks, ranges, waves, rings, rage }, 0, first)
+@export(nemi_fdg_boss_step_float) fn boss_step_float(id: long, phases, attacks: [long], ranges: [real.Float], waves: [long], rings: [real.Float], rage: [long], s: [long], tick, health, most: long, far: real.Float, there, busy: bool, rest: long, chance: [long]) -> [long] = boss_brain.step(boss_brain.Boss { id, phases, attacks, ranges, waves, rings, rage }, s, tick, health, most, far, there, busy, rest, chance)
+@export(nemi_fdg_mobs_sound_float) fn mobs_sound_float(c: [long], n: [real.Float]) -> bool = mobs.sound(c, n)
+@export(nemi_fdg_mobs_apart_float) fn mobs_apart_float(c: [long], n: [real.Float], id: long, at: [real.Float], x, y: real.Float, ids: [long], near, out: [real.Float]) {
+	mobs.apart(c, n, id, at, x, y, ids, near, out)
+}
+@export(nemi_fdg_mobs_step_float) fn mobs_step_float(c: [long], n: [real.Float], s: [long], y: [real.Float], tick: long, m: [long], x: [real.Float], ids: [long], places: [real.Float], marks: [u8], near_ids: [long], near: [real.Float], chance: [long], point: [real.Float], walks: fn() -> bool, out: [real.Float]) -> int = mobs.step(c, n, s, y, tick, m, x, ids, places, marks, near_ids, near, chance, point, walks, out)
+
+// Wounds and illnesses: wounds.fdg for engine/mechanics/WoundsDisease.h.
+@export(nemi_fdg_wounds_sound) fn wounds_sound(kinds, illnesses: [long]) -> bool = wounds.sound(wounds.Rules { kinds, illnesses, seed: 0 })
+@export(nemi_fdg_wounds_happens) fn wounds_happens(seed, tick, body, what, chance: long) -> bool = wounds.happens(seed, tick, body, what, chance)
+@export(nemi_fdg_wounds_step) fn wounds_step(kinds, illnesses: [long], seed: long, state: [long], tick: long, fresh, helps, touches: [long]) -> [long] = wounds.step(wounds.Rules { kinds, illnesses, seed }, state, tick, fresh, helps, touches)
+
+// Buildings of boxes that break: structures.fdg for engine/mechanics/StructureDestruction.h.
+@export(nemi_fdg_structures_held_by) fn structures_held_by(sources: [u8], touches: fn(int, int) -> bool, marks: [u8]) {
+	structures.held_by(sources, touches, marks)
+}
+@export(nemi_fdg_structures_sound_box) fn structures_sound_box(n: [real.Fix]) -> bool = structures.sound_box(n, 0)
+@export(nemi_fdg_structures_sound_piece) fn structures_sound_piece(words: [long], n: [real.Fix], halves: [int]) -> bool = structures.sound_piece(words, n, halves, 0)
+@export(nemi_fdg_structures_sound) fn structures_sound(words: [long], n: [real.Fix], halves: [int], fallen: [long], m: [real.Fix], next, next_fallen: long) -> bool = structures.sound(words, n, halves, fallen, m, next, next_fallen)
+@export(nemi_fdg_structures_sound_rules) fn structures_sound_rules(c: [real.Fix], pieces, fallen: long) -> bool = structures.sound_rules(c, pieces, fallen)
+@export(nemi_fdg_structures_touch) fn structures_touch(a, b: [real.Fix], near: real.Fix) -> bool = structures.touch(a, 0, b, 0, near)
+@export(nemi_fdg_structures_gap) fn structures_gap(box, at: [real.Fix]) -> real.Fix = structures.gap(box, 0, at[0], at[1], at[2])
+@export(nemi_fdg_structures_held) fn structures_held(n: [real.Fix], halves: [int], near: real.Fix, marks: [u8]) {
+	structures.held(n, halves, near, marks)
+}
+@export(nemi_fdg_structures_part) fn structures_part(box: [real.Fix], x, y, z, across, up, along: int, out: [real.Fix]) {
+	structures.part(box, 0, x, y, z, across, up, along, out)
+}
+@export(nemi_fdg_structures_strike) fn structures_strike(words: [long], n: [real.Fix], halves: [int], hits: [long], h: [real.Fix], next, next_rubble, fallen, most, most_rubble: long) -> [long] = structures.strike(words, n, halves, hits, h, next, next_rubble, fallen, most, most_rubble)
+@export(nemi_fdg_structures_fall) fn structures_fall(c: [real.Fix], dt: real.Fix, tick, lasts: long, n: [real.Fix], halves: [u32], marks: [u8]) -> [long] = structures.fall(c, dt, tick, lasts, n, halves, marks)
+@export(nemi_fdg_structures_sound_box_float) fn structures_sound_box_float(n: [real.Float]) -> bool = structures.sound_box(n, 0)
+@export(nemi_fdg_structures_sound_piece_float) fn structures_sound_piece_float(words: [long], n: [real.Float], halves: [int]) -> bool = structures.sound_piece(words, n, halves, 0)
+@export(nemi_fdg_structures_sound_float) fn structures_sound_float(words: [long], n: [real.Float], halves: [int], fallen: [long], m: [real.Float], next, next_fallen: long) -> bool = structures.sound(words, n, halves, fallen, m, next, next_fallen)
+@export(nemi_fdg_structures_sound_rules_float) fn structures_sound_rules_float(c: [real.Float], pieces, fallen: long) -> bool = structures.sound_rules(c, pieces, fallen)
+@export(nemi_fdg_structures_touch_float) fn structures_touch_float(a, b: [real.Float], near: real.Float) -> bool = structures.touch(a, 0, b, 0, near)
+@export(nemi_fdg_structures_gap_float) fn structures_gap_float(box, at: [real.Float]) -> real.Float = structures.gap(box, 0, at[0], at[1], at[2])
+@export(nemi_fdg_structures_held_float) fn structures_held_float(n: [real.Float], halves: [int], near: real.Float, marks: [u8]) {
+	structures.held(n, halves, near, marks)
+}
+@export(nemi_fdg_structures_part_float) fn structures_part_float(box: [real.Float], x, y, z, across, up, along: int, out: [real.Float]) {
+	structures.part(box, 0, x, y, z, across, up, along, out)
+}
+@export(nemi_fdg_structures_strike_float) fn structures_strike_float(words: [long], n: [real.Float], halves: [int], hits: [long], h: [real.Float], next, next_rubble, fallen, most, most_rubble: long) -> [long] = structures.strike(words, n, halves, hits, h, next, next_rubble, fallen, most, most_rubble)
+@export(nemi_fdg_structures_fall_float) fn structures_fall_float(c: [real.Float], dt: real.Float, tick, lasts: long, n: [real.Float], halves: [u32], marks: [u8]) -> [long] = structures.fall(c, dt, tick, lasts, n, halves, marks)
+
+// Trains: rails.fdg for engine/mechanics/Railways.h.
+@export(nemi_fdg_rails_sound_tracks) fn rails_sound_tracks(words: [long], n: [real.Fix]) -> bool = rails.sound_tracks(words, n)
+@export(nemi_fdg_rails_sound) fn rails_sound(words: [long], n: [real.Fix], trains: [long], t: [real.Fix], route: [long]) -> bool = rails.sound(rails.Net { words, n, trains, t, route })
+@export(nemi_fdg_rails_placed) fn rails_placed(words: [long], n: [real.Fix], trains: [long], t: [real.Fix], route: [long]) -> [long] = rails.poses(rails.Net { words, n, trains, t, route })
+@export(nemi_fdg_rails_step) fn rails_step(words: [long], n: [real.Fix], trains: [long], t: [real.Fix], route, s: [long], y: [real.Fix], blocks: [long], tick: long, dt: real.Fix) -> [long] = rails.step(rails.Net { words, n, trains, t, route }, s, y, blocks, tick, dt)
+@export(nemi_fdg_rails_sound_tracks_float) fn rails_sound_tracks_float(words: [long], n: [real.Float]) -> bool = rails.sound_tracks(words, n)
+@export(nemi_fdg_rails_sound_float) fn rails_sound_float(words: [long], n: [real.Float], trains: [long], t: [real.Float], route: [long]) -> bool = rails.sound(rails.Net { words, n, trains, t, route })
+@export(nemi_fdg_rails_placed_float) fn rails_placed_float(words: [long], n: [real.Float], trains: [long], t: [real.Float], route: [long]) -> [long] = rails.poses(rails.Net { words, n, trains, t, route })
+@export(nemi_fdg_rails_step_float) fn rails_step_float(words: [long], n: [real.Float], trains: [long], t: [real.Float], route, s: [long], y: [real.Float], blocks: [long], tick: long, dt: real.Float) -> [long] = rails.step(rails.Net { words, n, trains, t, route }, s, y, blocks, tick, dt)
+
+// Seats, damage and roads of vehicles: vehicle_seats.fdg, vehicle_harm.fdg and road_grip.fdg for engine/mechanics/VehicleSeats.h, VehicleDamage.h and
+// VehicleSurfaces.h.
+@export(nemi_fdg_roads_names) fn roads_names() -> str = road_grip.NAMES
+@export(nemi_fdg_roads_found) fn roads_found(words: [long], step: int, id: long) -> int = road_grip.found(words, step, id)
+@export(nemi_fdg_harm_sound) fn harm_sound(words: [long], n: [real.Fix], marks: [u8], step: int, loses: [long], left: [real.Fix]) -> bool = vehicle_harm.sound(vehicle_harm.Zones { words, n, marks, step, loses, left })
+@export(nemi_fdg_harm_at) fn harm_at(words: [long], n: [real.Fix], step: int, x, y, z: real.Fix) -> int = vehicle_harm.at(vehicle_harm.Zones { words, n, marks: [], step, loses: [], left: [] }, x, y, z)
+@export(nemi_fdg_harm_left) fn harm_left(words: [long], n: [real.Fix], marks: [u8], step: int, loses: [long], left: [real.Fix], health: [long], disabled: bool, out: [real.Fix]) {
+	vehicle_harm.left(vehicle_harm.Zones { words, n, marks, step, loses, left }, health, disabled, out)
+}
+@export(nemi_fdg_harm_step) fn harm_step(words: [long], n: [real.Fix], marks: [u8], step: int, loses: [long], left: [real.Fix], health, s, harm: [long], h: [real.Fix]) -> [long] = vehicle_harm.step(vehicle_harm.Zones { words, n, marks, step, loses, left }, health, s, harm, h)
+@export(nemi_fdg_harm_local) fn harm_local(px, py, pz, yaw: real.Fix, place, out: [real.Fix]) {
+	vehicle_harm.local(px, py, pz, yaw, place, out)
+}
+@export(nemi_fdg_harm_world) fn harm_world(px, py, pz, yaw: real.Fix, place, out: [real.Fix]) {
+	vehicle_harm.world(px, py, pz, yaw, place, 0, out, 0)
+}
+@export(nemi_fdg_seats_sound) fn seats_sound(words: [long], n: [real.Fix], marks: [u8], step: int, many: [int], outs: [real.Fix], quick_in, quick_out: real.Fix) -> bool = vehicle_seats.sound(vehicle_seats.Seats { words, n, marks, step, many, outs }, quick_in, quick_out)
+@export(nemi_fdg_seats_step) fn seats_step(words: [long], n: [real.Fix], marks: [u8], step: int, many: [int], outs, v: [real.Fix], who, s, asks: [long], h: [real.Fix], bytes: [u8], point: [real.Fix], free: fn(long) -> bool, places: [real.Fix]) -> [long] = vehicle_seats.step(vehicle_seats.Seats { words, n, marks, step, many, outs }, v, who, s, asks, h, bytes, point, free, places)
+@export(nemi_fdg_roads_usual) fn roads_usual(out: [real.Fix]) {
+	road_grip.usual(out)
+}
+@export(nemi_fdg_roads_sound) fn roads_sound(words: [long], n: [real.Fix], step, grip: int, names: [str]) -> bool = road_grip.sound(words, n, step, grip, names)
+@export(nemi_fdg_roads_at) fn roads_at(zones: [real.Fix], what: [long], x, z: real.Fix, other: long) -> long = road_grip.at(zones, what, x, z, other)
+@export(nemi_fdg_roads_under) fn roads_under(words: [long], row: int, zones: [real.Fix], what: [long], x, z, yaw: real.Fix, wheels: [real.Fix], step: int, other: long, metres: real.Fix, out: [int]) {
+	road_grip.under(words, row, zones, what, x, z, yaw, wheels, step, other, metres, out)
+}
+@export(nemi_fdg_harm_sound_float) fn harm_sound_float(words: [long], n: [real.Float], marks: [u8], step: int, loses: [long], left: [real.Float]) -> bool = vehicle_harm.sound(vehicle_harm.Zones { words, n, marks, step, loses, left })
+@export(nemi_fdg_harm_at_float) fn harm_at_float(words: [long], n: [real.Float], step: int, x, y, z: real.Float) -> int = vehicle_harm.at(vehicle_harm.Zones { words, n, marks: [], step, loses: [], left: [] }, x, y, z)
+@export(nemi_fdg_harm_left_float) fn harm_left_float(words: [long], n: [real.Float], marks: [u8], step: int, loses: [long], left: [real.Float], health: [long], disabled: bool, out: [real.Float]) {
+	vehicle_harm.left(vehicle_harm.Zones { words, n, marks, step, loses, left }, health, disabled, out)
+}
+@export(nemi_fdg_harm_step_float) fn harm_step_float(words: [long], n: [real.Float], marks: [u8], step: int, loses: [long], left: [real.Float], health, s, harm: [long], h: [real.Float]) -> [long] = vehicle_harm.step(vehicle_harm.Zones { words, n, marks, step, loses, left }, health, s, harm, h)
+@export(nemi_fdg_harm_local_float) fn harm_local_float(px, py, pz, yaw: real.Float, place, out: [real.Float]) {
+	vehicle_harm.local(px, py, pz, yaw, place, out)
+}
+@export(nemi_fdg_harm_world_float) fn harm_world_float(px, py, pz, yaw: real.Float, place, out: [real.Float]) {
+	vehicle_harm.world(px, py, pz, yaw, place, 0, out, 0)
+}
+@export(nemi_fdg_seats_sound_float) fn seats_sound_float(words: [long], n: [real.Float], marks: [u8], step: int, many: [int], outs: [real.Float], quick_in, quick_out: real.Float) -> bool = vehicle_seats.sound(vehicle_seats.Seats { words, n, marks, step, many, outs }, quick_in, quick_out)
+@export(nemi_fdg_seats_step_float) fn seats_step_float(words: [long], n: [real.Float], marks: [u8], step: int, many: [int], outs, v: [real.Float], who, s, asks: [long], h: [real.Float], bytes: [u8], point: [real.Float], free: fn(long) -> bool, places: [real.Float]) -> [long] = vehicle_seats.step(vehicle_seats.Seats { words, n, marks, step, many, outs }, v, who, s, asks, h, bytes, point, free, places)
+@export(nemi_fdg_roads_usual_float) fn roads_usual_float(out: [real.Float]) {
+	road_grip.usual(out)
+}
+@export(nemi_fdg_roads_sound_float) fn roads_sound_float(words: [long], n: [real.Float], step, grip: int, names: [str]) -> bool = road_grip.sound(words, n, step, grip, names)
+@export(nemi_fdg_roads_at_float) fn roads_at_float(zones: [real.Float], what: [long], x, z: real.Float, other: long) -> long = road_grip.at(zones, what, x, z, other)
+@export(nemi_fdg_roads_under_float) fn roads_under_float(words: [long], row: int, zones: [real.Float], what: [long], x, z, yaw: real.Float, wheels: [real.Float], step: int, other: long, metres: real.Float, out: [int]) {
+	road_grip.under(words, row, zones, what, x, z, yaw, wheels, step, other, metres, out)
+}
+
+// A driver of a race that a machine plays: race_driver.fdg for engine/bots/RaceBot.h.
+@export(nemi_fdg_race_driver_sound) fn race_driver_sound(c: [real.Fix], skill, band: long) -> bool = race_driver.sound(c, skill, band)
+@export(nemi_fdg_race_driver_measure) fn race_driver_measure(points, far, bends, long_: [real.Fix]) -> bool = race_driver.measure(points, far, bends, long_)
+@export(nemi_fdg_race_driver_along) fn race_driver_along(points, far, bends: [real.Fix], long_: real.Fix, x, z: real.Fix, hint: [int], window: int) -> real.Fix = race_driver.along(race_driver.Line { points, far, bends, long: long_ }, x, z, hint, window)
+@export(nemi_fdg_race_driver_place) fn race_driver_place(points, far, bends: [real.Fix], long_: real.Fix, at: real.Fix, out: [real.Fix]) {
+	race_driver.place(race_driver.Line { points, far, bends, long: long_ }, at, out)
+}
+@export(nemi_fdg_race_driver_drive) fn race_driver_drive(c: [real.Fix], skill, band: long, points, far, bends: [real.Fix], long_: real.Fix, s: [long], y, car: [real.Fix], place, racers: long, ids: [long], others, out: [real.Fix]) -> int = race_driver.drive(c, skill, band, race_driver.Line { points, far, bends, long: long_ }, s, y, car, place, racers, ids, others, out)
+@export(nemi_fdg_race_driver_sound_float) fn race_driver_sound_float(c: [real.Float], skill, band: long) -> bool = race_driver.sound(c, skill, band)
+@export(nemi_fdg_race_driver_measure_float) fn race_driver_measure_float(points, far, bends, long_: [real.Float]) -> bool = race_driver.measure(points, far, bends, long_)
+@export(nemi_fdg_race_driver_along_float) fn race_driver_along_float(points, far, bends: [real.Float], long_: real.Float, x, z: real.Float, hint: [int], window: int) -> real.Float = race_driver.along(race_driver.Line { points, far, bends, long: long_ }, x, z, hint, window)
+@export(nemi_fdg_race_driver_place_float) fn race_driver_place_float(points, far, bends: [real.Float], long_: real.Float, at: real.Float, out: [real.Float]) {
+	race_driver.place(race_driver.Line { points, far, bends, long: long_ }, at, out)
+}
+@export(nemi_fdg_race_driver_drive_float) fn race_driver_drive_float(c: [real.Float], skill, band: long, points, far, bends: [real.Float], long_: real.Float, s: [long], y, car: [real.Float], place, racers: long, ids: [long], others, out: [real.Float]) -> int = race_driver.drive(c, skill, band, race_driver.Line { points, far, bends, long: long_ }, s, y, car, place, racers, ids, others, out)
+
+// Factions, and what a machine chooses of offers: diplomacy.fdg for engine/mechanics/Diplomacy.h, ai_choices.fdg for engine/mechanics/AiSocialPolicy.h.
+@export(nemi_fdg_diplomacy_relation) fn diplomacy_relation(pairs, factions, rules: [long], truce, shared, war: long, a, b: long) -> long = diplomacy.relation(diplomacy.look(pairs, factions), diplomacy.Rules { rules, truce, shared, war }, a, b)
+@export(nemi_fdg_diplomacy_worth) fn diplomacy_worth(pairs, factions, rules: [long], truce, shared, war: long, facts: [long], from, to: long, things, treaties: [long], turns: long) -> long = diplomacy.worth(diplomacy.look(pairs, factions), diplomacy.Rules { rules, truce, shared, war }, facts, from, to, things, treaties, turns)
+@export(nemi_fdg_diplomacy_step) fn diplomacy_step(pairs, factions, rules: [long], truce, shared, war: long, facts, commands: [long], turn: long) -> [long] = diplomacy.step(diplomacy.read(pairs, factions), diplomacy.Rules { rules, truce, shared, war }, facts, commands, turn)
+@export(nemi_fdg_diplomacy_advise) fn diplomacy_advise(pairs, factions, rules: [long], truce, shared, war: long, facts: [long], own: long) -> [long] = diplomacy.advise(diplomacy.look(pairs, factions), diplomacy.Rules { rules, truce, shared, war }, facts, own)
+@export(nemi_fdg_choices_act) fn choices_act(knows: u64, words: [u64], numbers: [int], budget: long) -> int = ai_choices.act(knows, words, numbers, budget)
+@export(nemi_fdg_choices_agree) fn choices_agree(ids: [u64], least: [int], offers, who: [u64], worth: [int], budget: long, out: [long]) {
+	ai_choices.agree(ids, least, offers, who, worth, budget, out)
+}
+
+// Capture of motion from video: capture_*.fdg for engine/animation/capture.
+@export(nemi_fdg_capture_clean) fn capture_clean(n: [f32], marks: [u8], rules: capture_track.CleanRules, shaking, bones: [f32], counts: [int]) {
+	capture_track.clean(capture_track.track(n, marks), rules, shaking, bones, counts)
+}
+
+@export(nemi_fdg_capture_smooth) fn capture_smooth(n: [f32], marks: [u8], rules: capture_track.CleanRules) {
+	capture_track.smooth(capture_track.track(n, marks), rules)
+}
+
+@export(nemi_fdg_capture_follow) fn capture_follow(state: [f32], started: [u8], n: [f32], marks: [u8], seconds: f32, rules: capture_track.CleanRules) {
+	capture_track.follow_frame(state, started, capture_track.track(n, marks), seconds, rules)
+}
+
+@export(nemi_fdg_capture_bones) fn capture_bones(n: [f32], marks: [u8], least: f32, to: [f32]) {
+	capture_track.bones(capture_track.track(n, marks), least, to)
+}
+
+@export(nemi_fdg_capture_even) fn capture_even(n: [f32], marks: [u8], bones: [f32], least: f32) {
+	capture_track.even(capture_track.track(n, marks), bones, least)
+}
+
+@export(nemi_fdg_capture_usual_bones) fn capture_usual_bones(height: f32, to: [f32]) {
+	capture_lift.usual_bones(height, to)
+}
+
+@export(nemi_fdg_capture_scale) fn capture_scale(n: [f32], marks: [u8], bones: [f32], least, slack: f32) -> f32 = capture_lift.scale(capture_track.track(n, marks), 0, bones, least, slack)
+@export(nemi_fdg_capture_lift) fn capture_lift_all(n: [f32], marks: [u8], rules: capture_lift.LiftRules, known, told: [f32]) -> str = capture_lift.lift(capture_track.track(n, marks), rules, known, told)
+
+@export(nemi_fdg_capture_ground) fn capture_ground(n: [f32], marks: [u8], rules: capture_feet.FeetRules, to: [f32]) -> int = capture_feet.ground(capture_track.track(n, marks), rules, to)
+@export(nemi_fdg_capture_stands) fn capture_stands(n: [f32], marks: [u8], rules: capture_feet.FeetRules, by_hips: bool, left, right: [u8]) {
+	let t = capture_track.track(n, marks)
+	if by_hips { capture_feet.stands_by_hips(t, rules, left, right) } else {
+		capture_feet.stands(t, 0, rules, left)
+		capture_feet.stands(t, 1, rules, right)
+	}
+}
+
+@export(nemi_fdg_capture_slide) fn capture_slide(n: [f32], marks: [u8], left, right: [u8]) -> f32 = capture_feet.slide(capture_track.track(n, marks), left, right)
+@export(nemi_fdg_capture_reach) fn capture_reach(leg: [vec3], target: vec3) {
+	let to = capture_feet.reach(leg[0], leg[1], leg[2], target)
+	leg[1] = to.knee
+	leg[2] = to.ankle
+}
+
+@export(nemi_fdg_capture_holds) fn capture_holds(n: [f32], marks: [u8], left, right: [u8], ease: f32, to: [f32]) {
+	let t = capture_track.track(n, marks)
+	capture_feet.holds(t, 0, left, ease, 0, 8, to)
+	capture_feet.holds(t, 1, right, ease, 4, 8, to)
+}
+
+@export(nemi_fdg_capture_hold) fn capture_hold(n: [f32], marks: [u8], left, right: [u8], rules: capture_feet.FeetRules) {
+	capture_feet.hold(capture_track.track(n, marks), left, right, rules)
+}
+
+@export(nemi_fdg_capture_feet) fn capture_feet_all(n: [f32], marks: [u8], rules: capture_feet.FeetRules, wish: int, left, right: [u8], plane: [f32], counts: [int]) {
+	capture_feet.all(capture_track.track(n, marks), rules, wish, left, right, plane, counts)
+}
+
+@export(nemi_fdg_capture_roles) fn capture_roles(names: [str], parents: [int], wanted: [str], nodes: [int]) -> str = capture_pose.find_roles(names, parents, wanted, nodes)
+@export(nemi_fdg_capture_rest) fn capture_rest(rest: [pose.Row], parents, order, nodes: [int], world: [mat4], turns, body: [vec4], leg: [f32]) -> bool = capture_pose.rest(capture_pose.Skeleton { rest, parents, order, nodes, world, turns, body }, leg)
+@export(nemi_fdg_capture_solve) fn capture_solve(rest: [pose.Row], parents, order, nodes: [int], world: [mat4], turns, body: [vec4], n: [f32], marks: [u8], scale, least: f32, origin: vec3, way: int, to: [vec4]) {
+	capture_pose.solve(capture_pose.Skeleton { rest, parents, order, nodes, world, turns, body }, capture_track.track(n, marks), scale, least, origin, way, to)
+}
+
+@export(nemi_fdg_capture_leg) fn capture_leg(n: [f32], marks: [u8], least: f32) -> f32 = capture_pose.leg(capture_track.track(n, marks), least)
+@export(nemi_fdg_capture_find_fingers) fn capture_find_fingers(names: [str], firsts, children: [int], hand: int, to: [int]) {
+	capture_pose.find_fingers(names, firsts, children, hand, to)
+}
+
+@export(nemi_fdg_capture_fingers) fn capture_fingers(rows: [pose.Row], parents, order: [int], rest: [mat4], hands, chains, seen: [int], points: [f32]) {
+	capture_pose.fingers(rows, parents, order, rest, hands, chains, seen, points)
+}
+
+@export(nemi_fdg_capture_finger_rows) fn capture_finger_rows(parents: [int], rest: [mat4], hands, chains: [int], to: [vec4]) {
+	capture_pose.finger_rows(parents, rest, hands, chains, to)
+}
+
+@export(nemi_fdg_capture_usable) fn capture_usable(points: [f32], side: int, least: f32) -> bool = capture_pose.usable(points, side, least)
+
+@export(nemi_fdg_capture_face) fn capture_face_all(points: [f32], seen: [u8], to: [f32]) {
+	capture_face.from_points(points, seen, to)
+}
+
+@export(nemi_fdg_capture_face_measure) fn capture_face_measure(points, to: [f32]) {
+	capture_face.measure(points, 0, to, 0)
+}
+
+@export(nemi_fdg_capture_face_still) fn capture_face_still(measures, to: [f32]) {
+	capture_face.calibrate(measures, to)
+}
+
+@export(nemi_fdg_capture_face_channels) fn capture_face_channels(measures, still, to: [f32]) {
+	capture_face.channels(measures, 0, still, to, 0)
+}
+
+@export(nemi_fdg_capture_face_smooth) fn capture_face_smooth(frames: [f32], half: f32) {
+	capture_face.smooth(frames, half)
+}
+
+@export(nemi_fdg_capture_face_sample) fn capture_face_sample(frames: [f32], now: f32, to: [f32]) {
+	capture_face.sample(frames, now, to)
+}
+
+@export(nemi_fdg_capture_crop) fn capture_crop(pixels: [u32], wide, high, turn: int, part: [f32], net_wide, net_high: int, mean, spread: [f32], blue_first: bool, to: [f32]) {
+	let n = capture_picture.Net { wide: net_wide, high: net_high, mean, spread, blue_first }
+	capture_picture.crop(capture_picture.Picture { pixels, wide, high, turn }, capture_picture.Part { x: part[0], y: part[1], wide: part[2], high: part[3] }, n, to)
+}
+
+@export(nemi_fdg_capture_colour) fn capture_colour(pixels: [u32], wide, high, turn: int, x, y: f32, which: int) -> f32 = capture_picture.colour(capture_picture.Picture { pixels, wide, high, turn }, x, y, which)
+@export(nemi_fdg_capture_maps) fn capture_maps(maps: [f32], many, high, wide, net_wide, net_high: int, to: [f32]) {
+	capture_picture.from_maps(maps, many, high, wide, net_wide, net_high, to)
+}
+
+@export(nemi_fdg_capture_lines) fn capture_lines(columns, rows: [f32], many, wide, high: int, ratio: f32, to: [f32]) {
+	capture_picture.from_lines(columns, rows, many, wide, high, ratio, to)
+}
+
+@export(nemi_fdg_capture_fit) fn capture_fit(part: [f32], shape, more: f32) {
+	capture_picture.fit(part, shape, more)
+}
+
+@export(nemi_fdg_capture_around) fn capture_around(points, sure: [f32], least: f32, fewest: int, shape, more: f32, to: [f32]) {
+	capture_picture.around(points, sure, least, fewest, shape, more, to)
+}
+
+// Guided motion: motion_path.fdg and motion_director.fdg for engine/animation/director.
+@export(nemi_fdg_motion_way_measure) fn motion_way_measure(points: [vec3], smooth, closed: bool, to: [f32]) -> bool {
+	return motion_way.measure(points, smooth, closed, to)
+}
+
+@export(nemi_fdg_motion_way_place) fn motion_way_place(points: [vec3], smooth, closed: bool, u: f32) -> vec3 {
+	return motion_way.place(points, smooth, closed, u)
+}
+
+@export(nemi_fdg_motion_way_direction) fn motion_way_direction(points: [vec3], smooth, closed: bool, u: f32) -> vec3 {
+	return motion_way.direction(points, smooth, closed, u)
+}
+
+@export(nemi_fdg_motion_way_after) fn motion_way_after(points: int, closed: bool, far: [f32], distance: f32) -> f32 = motion_way.after(far, motion_way.pieces(points, closed), distance)
+
+@export(nemi_fdg_motion_way_place_after) fn motion_way_place_after(points: [vec3], smooth, closed: bool, far: [f32], distance: f32) -> vec3 {
+	return motion_way.place(points, smooth, closed, motion_way.after(far, motion_way.pieces(len(points), closed), distance))
+}
+
+@export(nemi_fdg_motion_way_direction_after) fn motion_way_direction_after(points: [vec3], smooth, closed: bool, far: [f32], distance: f32) -> vec3 {
+	return motion_way.direction(points, smooth, closed, motion_way.after(far, motion_way.pieces(len(points), closed), distance))
+}
+
+fn motion_root(points: [vec3], far: [f32], smooth, closed: bool, timing: [f32], r: motion_director.RootRules) -> motion_director.Root {
+	return motion_director.Root { r, way: motion_way.Way { points, far, smooth, closed }, timing }
+}
+
+@export(nemi_fdg_motion_far) fn motion_far(points: [vec3], far: [f32], smooth, closed: bool, timing: [f32], r: motion_director.RootRules, t: f32) -> f32 {
+	return motion_director.far_at(motion_root(points, far, smooth, closed, timing, r), t)
+}
+
+@export(nemi_fdg_motion_root) fn motion_root_at(points: [vec3], far: [f32], smooth, closed: bool, timing: [f32], r: motion_director.RootRules, t: f32) -> motion_director.RootSpot {
+	return motion_director.root_at(motion_root(points, far, smooth, closed, timing, r), t)
+}
+
+@export(nemi_fdg_motion_goal) fn motion_goal(track: motion_director.GoalTrack, keys: [motion_director.GoalKey], t: f32) -> motion_director.GoalKey {
+	return motion_director.goal_at(track, keys, t)
+}
+
+@export(nemi_fdg_motion_poses) fn motion_poses(times: [f32], t: f32) -> motion_director.PoseMix = motion_director.poses_at(times, t)
+
+@export(nemi_fdg_motion_plan) fn motion_plan(points: [vec3], far: [f32], smooth, closed: bool, timing: [f32], r: motion_director.RootRules, fps: f32, clips: [motion_director.UnderClip], times: [f32], tracks: [motion_director.GoalTrack], keys: [motion_director.GoalKey], frames: [motion_director.FrameNow], plays: [f32], goals: [motion_director.GoalNow]) {
+	motion_director.plan(motion_root(points, far, smooth, closed, timing, r), fps, clips, times, tracks, keys, frames, plays, goals)
+}
+
+@export(nemi_fdg_motion_frame) fn motion_frame(rows: [pose.Row], world: [mat4], parents, order: [int], now: motion_director.FrameNow, first, second: [motion_director.PoseNode], root: int, still: vec3, bones: [motion_director.GoalBone], goals: [motion_director.GoalNow]) {
+	motion_director.frame(pose.Limb { rows, world, parents, order }, now, first, second, root, still, bones, goals)
+}
+
+@export(nemi_fdg_motion_misses) fn motion_misses(tracks: [motion_director.GoalTrack], keys: [motion_director.GoalKey], bones: [motion_director.GoalBone], wishes: [motion_director.PoseWish], turns: [motion_director.BoneTurn], root: int, still: vec3, root_free: bool, rows: [pose.Row], world: [mat4], spot: motion_director.RootSpot, f: int, t, fps: f32, to: [motion_director.Miss]) -> int {
+	return motion_director.misses(motion_director.Asked { tracks, keys, bones, poses: wishes, turns, root, still, root_free }, rows, world, spot, f, t, fps, to)
+}
+
+@export(nemi_fdg_motion_bake) fn motion_bake(still: [pose.Row], numbers: [f32], frames: int, which: [u8]) -> [f32] {
+	return motion_director.bake(still, numbers, frames, which)
+}
+
+// Changes of whole poses: pose_change.fdg, pose_other.fdg, root_motion.fdg and work_shares.fdg for engine/animation.
+@export(nemi_fdg_change_leave) fn change_leave(old: [pose.Row], old_numbers: [f32], now: [pose.Row], now_numbers, old_speeds, speeds, to: [f32]) {
+	pose_change.leave(pose.Pose { rows: old, numbers: old_numbers }, pose.Pose { rows: now, numbers: now_numbers }, old_speeds, speeds, to)
+}
+
+@export(nemi_fdg_change_settle) fn change_settle(left: [f32], time, all: f32, rows: [pose.Row], numbers: [f32]) {
+	pose_change.settle(left, time, all, pose.Pose { rows, numbers })
+}
+
+@export(nemi_fdg_change_physical) fn change_physical(rows: [pose.Row], numbers: [f32], other: [pose.Row], other_numbers, parts: [f32], part: f32) -> bool {
+	return pose_change.physical(pose.Pose { rows, numbers }, pose.Pose { rows: other, numbers: other_numbers }, parts, part)
+}
+
+@export(nemi_fdg_other_check) fn other_check(source: [pose.Row], source_parents, source_bends: [int], visual: [pose.Row], visual_parents, visual_bends: [int], nodes, bends: [int], scale: f32) -> pose_other.FollowReport {
+	return pose_other.check(pose_other.Rig { rows: source, parents: source_parents, bends: source_bends }, pose_other.Rig { rows: visual, parents: visual_parents, bends: visual_bends }, pose_other.Follows { nodes, bends, scale })
+}
+
+@export(nemi_fdg_other_steps) fn other_steps(source, visual: [pose.Row], nodes, bends: [int], to: [pose_other.FollowStep]) -> [int] {
+	return pose_other.steps(source, visual, nodes, bends, to)
+}
+
+@export(nemi_fdg_other_follow) fn other_follow(all: [pose_other.FollowStep], bends: [int], scale: f32, from: [pose.Row], from_numbers: [f32], to: [pose.Row], to_numbers: [f32]) -> bool {
+	return pose_other.follow(all, bends, scale, pose.Pose { rows: from, numbers: from_numbers }, pose.Pose { rows: to, numbers: to_numbers })
+}
+
+@export(nemi_fdg_other_by_name) fn other_by_name(source, visual: [str], to: [int]) -> bool = pose_other.by_name(source, visual, to)
+
+@export(nemi_fdg_root_then) fn root_then(a, b: root_motion.RootPlace) -> root_motion.RootPlace = root_motion.then(a, b)
+
+@export(nemi_fdg_root_undone) fn root_undone(a: root_motion.RootPlace) -> root_motion.RootPlace = root_motion.undone(a)
+
+@export(nemi_fdg_root_times) fn root_times(a: root_motion.RootPlace, count: long) -> root_motion.RootPlace = root_motion.times(a, count)
+
+@export(nemi_fdg_root_moved) fn root_moved(first, last: root_motion.RootPlace, before: long, from: root_motion.RootPlace, rounds: long, to: root_motion.RootPlace) -> root_motion.RootPlace {
+	return root_motion.moved(first, last, before, from, rounds, to)
+}
+
+@export(nemi_fdg_root_led) fn root_led(now, last, target: root_motion.RootPlace, progress, begin, end: f32) -> root_motion.RootPlace {
+	return root_motion.led(now, last, target, progress, begin, end)
+}
+
+@export(nemi_fdg_marks_passed) fn marks_passed(times: [f32], whole: f32, from, to: f64, loop: bool, most: int, out: [root_motion.PassedMark]) -> int {
+	return root_motion.passed(times, whole, from, to, loop, most, out)
+}
+
+@export(nemi_fdg_work_shares) fn work_shares_of(costs: [u32], wanted, least: long, to: [work_shares.WorkShare]) -> int = work_shares.shares(costs, wanted, least, to)
+
+@export(nemi_fdg_work_paces) fn work_paces(list: [work_shares.WorkFigure], full, medium: long) {
+	work_shares.paces(list, full, medium)
+}
+
+// Figures that move as others: figure_map.fdg, lipsync.fdg and traversal.fdg for engine/animation and libraries/include/nemilib/animation.
+@export(nemi_fdg_figure_map) fn figure_map_all(pairs: [figure_map.FigurePair], choice: figure_map.FigureChoice, source, target, from: [pose.Row], to: [pose.Row]) -> int {
+	return figure_map.map(pairs, choice, source, target, pose.Pose { rows: from, numbers: [] }, pose.Pose { rows: to, numbers: [] })
+}
+
+@export(nemi_fdg_figure_ratio) fn figure_ratio(source, target: vec3) -> f32 = figure_map.ratio(source, target)
+
+@export(nemi_fdg_figure_turns) fn figure_turns(rows: [pose.Row], parents, order: [int], to: [vec4]) {
+	figure_map.turns(rows, parents, order, to)
+}
+
+@export(nemi_fdg_figure_act) fn figure_act(source_turns: [vec4], source_parents, source_order: [int], target_turns: [vec4], target_parents, target_order, source_of: [int], from, to: [pose.Row]) {
+	figure_map.act(figure_map.Rest { turns: source_turns, parents: source_parents, order: source_order }, figure_map.Rest { turns: target_turns, parents: target_parents, order: target_order }, source_of, from, to)
+}
+
+@export(nemi_fdg_figure_stand) fn figure_stand(rows: [pose.Row], world: [mat4], parents, order: [int], hips: int, legs: [figure_map.FigureLeg], heights: [f32], s: figure_map.FigureStand) -> f32 {
+	return figure_map.stand(pose.Limb { rows, world, parents, order }, hips, legs, heights, s)
+}
+
+@export(nemi_fdg_lipsync_hear) fn lipsync_hear(sound: [f32], rate: int, s: lipsync.MouthSettings) -> [lipsync.MouthKey] = lipsync.hear(sound, rate, s)
+
+@export(nemi_fdg_lipsync_read) fn lipsync_read(line: str, seconds: f64) -> [lipsync.MouthKey] = lipsync.read(line, seconds)
+
+@export(nemi_fdg_lipsync_at) fn lipsync_at(keys: [lipsync.MouthKey], time: f64) -> [f64] = lipsync.at(keys, time)
+
+@export(nemi_fdg_traversal_next) fn traversal_next(s: traversal.TraversalShow, move: int, velocity: vec3, seconds: f32) -> traversal.TraversalShow {
+	return traversal.next(s, move, velocity, seconds)
+}
+
+@export(nemi_fdg_traversal_body) fn traversal_body(s: traversal.TraversalShow) -> vec3 = traversal.body(s)
+
+// Puzzles: puzzles.fdg, puzzle_*.fdg for engine/fledge/Puzzles.h. A stream of random numbers is its state and its step.
+@export(nemi_fdg_puzzle_step) fn puzzle_step(width, height, cell, direction: int) -> int = direction>=0&&direction<4&&cell>=0&&cell<width*height ? puzzles.step(width, height, cell, direction) : -1
+@export(nemi_fdg_puzzle_flood_fill) fn puzzle_flood_fill(width, height, start: int, labels, found: [int]) -> int = puzzles.flood(width, height, start, labels, found)
+@export(nemi_fdg_puzzle_regions) fn puzzle_regions(width, height: int, labels, region, sizes: [int]) -> int = puzzles.regions(width, height, labels, region, sizes)
+
+fn _match3(n: puzzle_match3.Match3Numbers, holes: [u8], specials: [puzzle_match3.PuzzleSpecialRule], collect: [long]) -> puzzle_match3.Rules = puzzle_match3.Rules { n, holes, specials, collect }
+fn _board3(tiles: [puzzle_match3.PuzzleTile], collected: [u32], count: puzzle_match3.Match3Count) -> puzzle_match3.Board = puzzle_match3.Board { tiles, collected, count }
+
+@export(nemi_fdg_match3_valid) fn match3_valid(n: puzzle_match3.Match3Numbers, holes: [u8], specials: [puzzle_match3.PuzzleSpecialRule], collect: [long]) -> bool = puzzle_match3.valid(_match3(n, holes, specials, collect))
+@export(nemi_fdg_match3_valid_goals) fn match3_valid_goals(n: puzzle_match3.Match3Numbers, collect: [long]) -> bool = puzzle_match3.valid_goals(_match3(n, [], [], collect))
+@export(nemi_fdg_match3_valid_board) fn match3_valid_board(tiles: [puzzle_match3.PuzzleTile], collected: [u32], count: puzzle_match3.Match3Count) -> bool = puzzle_match3.valid_board(_board3(tiles, collected, count))
+@export(nemi_fdg_match3_fits) fn match3_fits(n: puzzle_match3.Match3Numbers, holes: [u8], specials: [puzzle_match3.PuzzleSpecialRule], tiles: [puzzle_match3.PuzzleTile], collected: [u32], count: puzzle_match3.Match3Count) -> bool = puzzle_match3.fits(_match3(n, holes, specials, []), _board3(tiles, collected, count))
+// For each group its color, shape, crossing, 1 for a row, how many cells, and those.
+@export(nemi_fdg_match3_groups) fn match3_groups(n: puzzle_match3.Match3Numbers, tiles: [puzzle_match3.PuzzleTile]) -> [int] {
+	let out: [int] = []
+	for g in puzzle_match3.groups(_match3(n, [], [], []), tiles) {
+		for v in [g.color, g.shape, g.crossing, int(g.in_row), len(g.cells)] { push(out, v) }
+		for v in g.cells { push(out, v) }
+	}
+	return out
+}
+@export(nemi_fdg_match3_legal) fn match3_legal(n: puzzle_match3.Match3Numbers, tiles: [puzzle_match3.PuzzleTile], from, to: int) -> bool = puzzle_match3.legal(_match3(n, [], [], []), tiles, from, to)
+@export(nemi_fdg_match3_moves) fn match3_moves(n: puzzle_match3.Match3Numbers, tiles: [puzzle_match3.PuzzleTile], most: int) -> [puzzle_match3.PuzzleSwap] = puzzle_match3.moves(_match3(n, [], [], []), tiles, most)
+@export(nemi_fdg_match3_shuffle) fn match3_shuffle(n: puzzle_match3.Match3Numbers, holes: [u8], specials: [puzzle_match3.PuzzleSpecialRule], tiles: [puzzle_match3.PuzzleTile], stream: [long]) -> bool = puzzle_match3.shuffle(_match3(n, holes, specials, []), tiles, stream)
+@export(nemi_fdg_match3_generate) fn match3_generate(n: puzzle_match3.Match3Numbers, holes: [u8], specials: [puzzle_match3.PuzzleSpecialRule], stream: [long]) -> [puzzle_match3.PuzzleTile] {
+	let r = _match3(n, holes, specials, [])
+	return puzzle_match3.valid(r) ? puzzle_match3.generate(r, stream) : []
+}
+// The tiles of a new game, or none.
+@export(nemi_fdg_match3_begin) fn match3_begin(n: puzzle_match3.Match3Numbers, holes: [u8], specials: [puzzle_match3.PuzzleSpecialRule], collect: [long], start: [puzzle_match3.PuzzleTile], stream: [long], counts: [puzzle_match3.Match3Count]) -> [puzzle_match3.PuzzleTile] {
+	if let b = puzzle_match3.begin(_match3(n, holes, specials, collect), start, stream) {
+		counts[0] = b.count
+		return b.tiles
+	}
+	return []
+}
+@export(nemi_fdg_match3_done) fn match3_done(n: puzzle_match3.Match3Numbers, collect: [long], tiles: [puzzle_match3.PuzzleTile], collected: [u32], count: puzzle_match3.Match3Count) -> bool = puzzle_match3.done(_match3(n, [], [], collect), _board3(tiles, collected, count))
+@export(nemi_fdg_match3_play) fn match3_play(n: puzzle_match3.Match3Numbers, holes: [u8], specials: [puzzle_match3.PuzzleSpecialRule], collect: [long], tiles: [puzzle_match3.PuzzleTile], collected: [u32], counts: [puzzle_match3.Match3Count], number: long, from, to: int, stream: [long], made: fn(int, int)) -> puzzle_match3.Match3Report {
+	let b = _board3(tiles, collected, counts[0])
+	let report = puzzle_match3.play(_match3(n, holes, specials, collect), b, number, from, to, stream, made)
+	counts[0] = b.count
+	return report
+}
+@export(nemi_fdg_match3_hint) fn match3_hint(n: puzzle_match3.Match3Numbers, holes: [u8], specials: [puzzle_match3.PuzzleSpecialRule], collect: [long], tiles: [puzzle_match3.PuzzleTile], collected: [u32], count: puzzle_match3.Match3Count, simple: bool) -> puzzle_match3.PuzzleSwap = puzzle_match3.hint(_match3(n, holes, specials, collect), _board3(tiles, collected, count), simple)
+@export(nemi_fdg_match3_bot) fn match3_bot(n: puzzle_match3.Match3Numbers, holes: [u8], specials: [puzzle_match3.PuzzleSpecialRule], collect: [long], tiles: [puzzle_match3.PuzzleTile], collected: [u32], count: puzzle_match3.Match3Count, skill: puzzle_bot.PuzzleSkill, stream: [long]) -> puzzle_match3.PuzzleSwap = puzzle_bot.match3(_match3(n, holes, specials, collect), _board3(tiles, collected, count), skill, stream)
+
+fn _flood(n: puzzle_flood.FloodNumbers, cells: [u8]) -> puzzle_flood.Level = puzzle_flood.Level { n, cells }
+@export(nemi_fdg_flood_valid) fn flood_valid(n: puzzle_flood.FloodNumbers, cells: [u8]) -> bool = puzzle_flood.valid(_flood(n, cells))
+@export(nemi_fdg_flood_valid_board) fn flood_valid_board(cells: [u8], count: puzzle_flood.FloodCount) -> bool = puzzle_flood.valid_board(cells, count)
+@export(nemi_fdg_flood_fits) fn flood_fits(n: puzzle_flood.FloodNumbers, cells, now: [u8], count: puzzle_flood.FloodCount) -> bool = puzzle_flood.fits(_flood(n, cells), now, count)
+@export(nemi_fdg_flood_region) fn flood_region(n: puzzle_flood.FloodNumbers, now: [u8], found: [int]) -> int = puzzle_flood.region(_flood(n, []), now, found)
+@export(nemi_fdg_flood_play) fn flood_play(n: puzzle_flood.FloodNumbers, cells, now: [u8], counts: [puzzle_flood.FloodCount], number: long, color: int) -> int = puzzle_flood.play(_flood(n, cells), now, counts, number, color)
+@export(nemi_fdg_flood_solve) fn flood_solve(n: puzzle_flood.FloodNumbers, cells, now: [u8], count: puzzle_flood.FloodCount, most, used: long, path: [int]) -> puzzles.PuzzleEnd = puzzle_flood.solve(_flood(n, cells), now, count, most, used, path)
+@export(nemi_fdg_flood_hint) fn flood_hint(n: puzzle_flood.FloodNumbers, cells, now: [u8], count: puzzle_flood.FloodCount, most, used: long) -> int = puzzle_flood.hint(_flood(n, cells), now, count, most, used)
+@export(nemi_fdg_flood_bot) fn flood_bot(n: puzzle_flood.FloodNumbers, cells, now: [u8], count: puzzle_flood.FloodCount, skill: puzzle_bot.PuzzleSkill, stream: [long]) -> int = puzzle_bot.flood(_flood(n, cells), now, count, skill, stream)
+
+fn _pipes(width, height: int, closed: bool, openings, flags: [u8]) -> puzzle_pipes.Level = puzzle_pipes.Level { width, height, closed, openings, flags }
+@export(nemi_fdg_pipes_turn) fn pipes_turn(openings, turns: int) -> int = puzzle_pipes.turn(openings, turns)
+@export(nemi_fdg_pipes_valid) fn pipes_valid(width, height: int, openings, flags: [u8]) -> bool = puzzle_pipes.valid(_pipes(width, height, false, openings, flags))
+@export(nemi_fdg_pipes_valid_board) fn pipes_valid_board(turned: [u8], count: puzzle_pipes.PipeCount) -> bool = puzzle_pipes.valid_board(turned, count)
+@export(nemi_fdg_pipes_fits) fn pipes_fits(width, height: int, openings, flags, turned: [u8], count: puzzle_pipes.PipeCount) -> bool = puzzle_pipes.fits(_pipes(width, height, false, openings, flags), turned, count)
+@export(nemi_fdg_pipes_reached) fn pipes_reached(width, height: int, openings, flags, turned, wet: [u8]) { puzzle_pipes.reached(_pipes(width, height, false, openings, flags), turned, wet) }
+@export(nemi_fdg_pipes_solved) fn pipes_solved(width, height: int, closed: bool, openings, flags, turned: [u8]) -> bool = puzzle_pipes.solved(_pipes(width, height, closed, openings, flags), turned)
+@export(nemi_fdg_pipes_play) fn pipes_play(width, height: int, closed: bool, openings, flags, turned: [u8], counts: [puzzle_pipes.PipeCount], number: long, cell, turns: int) -> bool = puzzle_pipes.play(_pipes(width, height, closed, openings, flags), turned, counts, number, cell, turns)
+@export(nemi_fdg_pipes_solve) fn pipes_solve(width, height: int, closed: bool, openings, flags: [u8], most, used: long, turned: [u8]) -> puzzles.PuzzleEnd = puzzle_pipes.solve(_pipes(width, height, closed, openings, flags), most, used, turned)
+@export(nemi_fdg_pipes_hint) fn pipes_hint(width, height: int, closed: bool, openings, flags, turned: [u8], count: puzzle_pipes.PipeCount, most, used: long) -> puzzle_pipes.PipeTurn = puzzle_pipes.hint(_pipes(width, height, closed, openings, flags), turned, count, most, used)
+@export(nemi_fdg_pipes_bot) fn pipes_bot(width, height: int, closed: bool, openings, flags, turned: [u8], count: puzzle_pipes.PipeCount, skill: puzzle_bot.PuzzleSkill, stream: [long]) -> puzzle_pipes.PipeTurn = puzzle_bot.pipes(_pipes(width, height, closed, openings, flags), turned, count, skill, stream)
+
+@export(nemi_fdg_tiles_valid) fn tiles_valid(width, height: int, tiles: [u16]) -> bool = puzzle_tiles.valid(width, height, tiles)
+@export(nemi_fdg_tiles_solvable) fn tiles_solvable(width, height: int, tiles: [u16]) -> bool = puzzle_tiles.solvable(width, height, tiles)
+@export(nemi_fdg_tiles_solved) fn tiles_solved(tiles: [u16]) -> bool = puzzle_tiles.solved(tiles)
+@export(nemi_fdg_tiles_shuffle) fn tiles_shuffle(width, height: int, tiles: [u16], stream: [long]) { puzzle_tiles.shuffle(width, height, tiles, stream) }
+@export(nemi_fdg_tiles_play) fn tiles_play(width, height: int, tiles: [u16], counts: [puzzle_tiles.TilesCount], number: long, cell: int) -> bool = puzzle_tiles.play(width, height, tiles, counts, number, cell)
+@export(nemi_fdg_tiles_solve) fn tiles_solve(width, height: int, tiles: [u16], count: puzzle_tiles.TilesCount, most, used: long, end: [puzzles.PuzzleEnd]) -> [int] {
+	let found: [int] = []
+	end[0] = puzzle_tiles.solve(width, height, tiles, count, most, used, found)
+	return found
+}
+@export(nemi_fdg_tiles_hint) fn tiles_hint(width, height: int, tiles: [u16], count: puzzle_tiles.TilesCount, most, used: long) -> int = puzzle_tiles.hint(width, height, tiles, count, most, used)
+@export(nemi_fdg_tiles_bot) fn tiles_bot(width, height: int, tiles: [u16], count: puzzle_tiles.TilesCount, skill: puzzle_bot.PuzzleSkill, stream: [long]) -> int = puzzle_bot.tiles(width, height, tiles, count, skill, stream)
+
+fn _blocks(width, height, target, goal: int, walls: [u8], blocks: [puzzle_blocks.PuzzleBlock]) -> puzzle_blocks.Level = puzzle_blocks.Level { width, height, target, goal, walls, blocks }
+@export(nemi_fdg_blocks_valid) fn blocks_valid(width, height, target, goal: int, walls: [u8], blocks: [puzzle_blocks.PuzzleBlock], start: [int]) -> bool = puzzle_blocks.valid(_blocks(width, height, target, goal, walls, blocks), start)
+@export(nemi_fdg_blocks_shift) fn blocks_shift(width, height: int, walls: [u8], blocks: [puzzle_blocks.PuzzleBlock], at: [int], block, direction: int) -> bool = puzzle_blocks.shift(_blocks(width, height, 0, 0, walls, blocks), at, block, direction)
+@export(nemi_fdg_blocks_play) fn blocks_play(width, height, target, goal: int, walls: [u8], blocks: [puzzle_blocks.PuzzleBlock], start, at: [int], counts: [puzzle_blocks.BlocksCount], number: long, block, direction: int) -> bool = puzzle_blocks.play(_blocks(width, height, target, goal, walls, blocks), start, at, counts, number, block, direction)
+// Pairs of a block and a direction.
+@export(nemi_fdg_blocks_solve) fn blocks_solve(width, height, target, goal: int, walls: [u8], blocks: [puzzle_blocks.PuzzleBlock], start, at: [int], most, used: long, end: [puzzles.PuzzleEnd]) -> [int] {
+	let found: [int] = []
+	end[0] = puzzle_blocks.solve(_blocks(width, height, target, goal, walls, blocks), start, at, most, used, found)
+	return found
+}
+// The block times 4 and the direction, or -1.
+@export(nemi_fdg_blocks_bot) fn blocks_bot(width, height, target, goal: int, walls: [u8], blocks: [puzzle_blocks.PuzzleBlock], start, at: [int], count: puzzle_blocks.BlocksCount, skill: puzzle_bot.PuzzleSkill, stream: [long]) -> int = puzzle_bot.blocks(_blocks(width, height, target, goal, walls, blocks), start, copy(at), count, skill, stream)
+
+fn _pack(width, height: int, all_pieces: bool, shape: [u8], pieces: [puzzle_packing.PuzzlePiece], cells: [puzzle_packing.PuzzleCell]) -> puzzle_packing.Level = puzzle_packing.Level { width, height, all_pieces, shape, pieces, cells }
+@export(nemi_fdg_pack_forms) fn pack_forms(cells: [puzzle_packing.PuzzleCell], piece: puzzle_packing.PuzzlePiece) -> [puzzle_packing.PuzzleCell] {
+	let list: [puzzle_packing.PuzzleCell] = []
+	puzzle_packing.forms(cells, piece, list)
+	return list
+}
+@export(nemi_fdg_pack_valid) fn pack_valid(width, height: int, all_pieces: bool, shape: [u8], pieces: [puzzle_packing.PuzzlePiece], cells: [puzzle_packing.PuzzleCell]) -> bool = puzzle_packing.valid(_pack(width, height, all_pieces, shape, pieces, cells))
+@export(nemi_fdg_pack_valid_board) fn pack_valid_board(placed: [puzzle_packing.PiecePlace], count: puzzle_packing.PackCount) -> bool = puzzle_packing.valid_board(placed, count)
+@export(nemi_fdg_pack_solve) fn pack_solve(width, height: int, all_pieces: bool, shape: [u8], pieces: [puzzle_packing.PuzzlePiece], cells: [puzzle_packing.PuzzleCell], placed: [puzzle_packing.PiecePlace], ways, most, used: long, end: [puzzles.PuzzleEnd]) -> [puzzle_packing.PiecePlace] {
+	let found: [puzzle_packing.PiecePlace] = []
+	end[0] = puzzle_packing.solve(_pack(width, height, all_pieces, shape, pieces, cells), placed, ways, most, used, found)
+	return found
+}
+// All pieces that are placed after the move; `counts` stays as it is if the move is not allowed.
+@export(nemi_fdg_pack_play) fn pack_play(width, height: int, all_pieces: bool, shape: [u8], pieces: [puzzle_packing.PuzzlePiece], cells: [puzzle_packing.PuzzleCell], placed: [puzzle_packing.PiecePlace], counts: [puzzle_packing.PackCount], number: long, action: int, p: puzzle_packing.PiecePlace) -> [puzzle_packing.PiecePlace] {
+	let now = copy(placed)
+	puzzle_packing.play(_pack(width, height, all_pieces, shape, pieces, cells), now, counts, number, action, p)
+	return now
+}
+@export(nemi_fdg_pack_hint) fn pack_hint(width, height: int, all_pieces: bool, shape: [u8], pieces: [puzzle_packing.PuzzlePiece], cells: [puzzle_packing.PuzzleCell], placed: [puzzle_packing.PiecePlace], count: puzzle_packing.PackCount, most, used: long) -> puzzle_packing.PackAdvice = puzzle_packing.hint(_pack(width, height, all_pieces, shape, pieces, cells), placed, count, most, used)
+@export(nemi_fdg_pack_bot) fn pack_bot(width, height: int, all_pieces: bool, shape: [u8], pieces: [puzzle_packing.PuzzlePiece], cells: [puzzle_packing.PuzzleCell], placed: [puzzle_packing.PiecePlace], count: puzzle_packing.PackCount, skill: puzzle_bot.PuzzleSkill, stream: [long]) -> puzzle_packing.PackAdvice = puzzle_bot.packing(_pack(width, height, all_pieces, shape, pieces, cells), placed, count, skill, stream)
+
+fn _rules(width, height: int, allowed: [u32], rules: [puzzle_rules.PuzzleRule], cells, runs: [int]) -> puzzle_rules.Level = puzzle_rules.Level { width, height, allowed, rules, cells, runs }
+@export(nemi_fdg_rules_valid) fn rules_valid(width, height: int, allowed: [u32], rules: [puzzle_rules.PuzzleRule], cells, runs: [int]) -> bool = puzzle_rules.valid(_rules(width, height, allowed, rules, cells, runs))
+@export(nemi_fdg_rules_valid_board) fn rules_valid_board(values: [i8], moves, last: long) -> bool = puzzle_rules.valid_board(values, moves, last)
+@export(nemi_fdg_rules_narrow) fn rules_narrow(width, height: int, allowed: [u32], rules: [puzzle_rules.PuzzleRule], cells, runs: [int], most, used: long) -> puzzles.PuzzleEnd = puzzle_rules.narrow(_rules(width, height, allowed, rules, cells, runs), most, used)
+@export(nemi_fdg_rules_solve) fn rules_solve(width, height: int, allowed: [u32], rules: [puzzle_rules.PuzzleRule], cells, runs: [int], values: [i8], ways, most, used: long, found: [i8]) -> puzzles.PuzzleEnd = puzzle_rules.solve(_rules(width, height, allowed, rules, cells, runs), values, ways, most, used, found)
+@export(nemi_fdg_rules_broken) fn rules_broken(width, height: int, allowed: [u32], rules: [puzzle_rules.PuzzleRule], cells, runs: [int], values: [i8]) -> [int] = puzzle_rules.broken(_rules(width, height, allowed, rules, cells, runs), values)
+@export(nemi_fdg_rules_solved) fn rules_solved(width, height: int, allowed: [u32], rules: [puzzle_rules.PuzzleRule], cells, runs: [int], values: [i8]) -> bool = puzzle_rules.solved(_rules(width, height, allowed, rules, cells, runs), values)
+@export(nemi_fdg_rules_begin) fn rules_begin(width, height: int, allowed: [u32], rules: [puzzle_rules.PuzzleRule], cells, runs: [int], values: [i8]) -> bool = puzzle_rules.begin(_rules(width, height, allowed, rules, cells, runs), values)
+@export(nemi_fdg_rules_play) fn rules_play(width, height: int, allowed: [u32], rules: [puzzle_rules.PuzzleRule], cells, runs: [int], values: [i8], counts: [puzzle_rules.RulesCount], number: long, cell, value: int) -> bool = puzzle_rules.play(_rules(width, height, allowed, rules, cells, runs), values, counts, number, cell, value)
+@export(nemi_fdg_rules_hint) fn rules_hint(width, height: int, allowed: [u32], rules: [puzzle_rules.PuzzleRule], cells, runs: [int], values: [i8], count: puzzle_rules.RulesCount, most, used: long) -> puzzle_rules.PuzzleEntry = puzzle_rules.hint(_rules(width, height, allowed, rules, cells, runs), values, count, most, used)
+@export(nemi_fdg_rules_bot) fn rules_bot(width, height: int, allowed: [u32], rules: [puzzle_rules.PuzzleRule], cells, runs: [int], values: [i8], count: puzzle_rules.RulesCount, skill: puzzle_bot.PuzzleSkill, stream: [long]) -> puzzle_rules.PuzzleEntry = puzzle_bot.rules(_rules(width, height, allowed, rules, cells, runs), values, count, skill, stream)
+// A level as puzzle_levels.row has it, or nothing if these numbers make none.
+@export(nemi_fdg_rules_sudoku) fn rules_sudoku(box_width, box_height: int, cells: [i8]) -> [long] {
+	let out: [long] = []
+	if let l = puzzle_rules.sudoku(box_width, box_height, cells) { puzzle_levels.put_rules(out, l) }
+	return out
+}
+@export(nemi_fdg_rules_nonogram) fn rules_nonogram(width, height: int, lines, runs: [int]) -> [long] {
+	let out: [long] = []
+	if let l = puzzle_rules.nonogram(width, height, lines, runs) { puzzle_levels.put_rules(out, l) }
+	return out
+}
+
+fn _boxes(width, height: int, walls: [u8], goals: [int]) -> puzzle_boxes.Level = puzzle_boxes.Level { width, height, walls, goals }
+@export(nemi_fdg_boxes_valid) fn boxes_valid(width, height: int, walls: [u8], goals: [int], player: int, boxes: [int]) -> bool = puzzle_boxes.valid(_boxes(width, height, walls, goals), player, boxes)
+@export(nemi_fdg_boxes_valid_all) fn boxes_valid_all(width, height: int, walls: [u8], goals, positions: [int]) -> bool = puzzle_boxes.valid_all(_boxes(width, height, walls, goals), positions)
+@export(nemi_fdg_boxes_solved) fn boxes_solved(width, height: int, walls: [u8], goals: [int], player: int, boxes: [int]) -> bool {
+	let l = _boxes(width, height, walls, goals)
+	return puzzle_boxes.valid(l, player, boxes)&&puzzle_boxes.solved(l, boxes)
+}
+// player is -1, and nothing changes, if there is no such step.
+@export(nemi_fdg_boxes_step) fn boxes_step(width, height: int, walls: [u8], goals: [int], player: int, boxes: [int], direction: int) -> puzzle_boxes.BoxStep {
+	let l = _boxes(width, height, walls, goals)
+	return puzzle_boxes.valid(l, player, boxes) ? puzzle_boxes.step(l, player, boxes, direction) : puzzle_boxes.BoxStep { player: -1, box: -1 }
+}
+@export(nemi_fdg_boxes_dead_cells) fn boxes_dead_cells(width, height: int, walls: [u8], goals: [int]) -> [bool] = puzzle_boxes.dead_cells(_boxes(width, height, walls, goals))
+// `dead` may be empty.
+@export(nemi_fdg_boxes_stuck) fn boxes_stuck(width, height: int, walls: [u8], goals: [int], player: int, boxes: [int], dead: [bool]) -> bool {
+	let l = _boxes(width, height, walls, goals)
+	return puzzle_boxes.stuck(l, player, boxes, len(dead)==0 ? puzzle_boxes.dead_cells(l) : dead)
+}
+@export(nemi_fdg_boxes_solve) fn boxes_solve(width, height: int, walls: [u8], goals: [int], player: int, boxes: [int], wide: bool, most: long, end: [puzzles.PuzzleEnd]) -> [int] {
+	let l = _boxes(width, height, walls, goals)
+	let found: [int] = []
+	end[0] = wide ? puzzle_boxes.solve_wide(l, player, boxes, most, found) : puzzle_boxes.solve(l, player, boxes, most, found)
+	return found
+}
+@export(nemi_fdg_boxes_hint) fn boxes_hint(width, height: int, walls: [u8], goals: [int], player: int, boxes: [int], past: bool, most: long) -> puzzle_boxes.BoxAdvice = puzzle_boxes.hint(_boxes(width, height, walls, goals), player, boxes, past, most)
+@export(nemi_fdg_boxes_bot) fn boxes_bot(width, height: int, walls: [u8], goals: [int], player: int, boxes: [int], past: bool, skill: puzzle_bot.PuzzleSkill, stream: [long]) -> puzzle_boxes.BoxAdvice = puzzle_bot.boxes(_boxes(width, height, walls, goals), player, boxes, past, skill, stream)
+
+@export(nemi_fdg_machine_valid) fn machine_valid(program: [puzzle_machine.PuzzleOrder], words: int) -> bool = puzzle_machine.valid(program, words)
+@export(nemi_fdg_machine_valid_state) fn machine_valid_state(now: puzzle_machine.MachineNow, words, input: int) -> bool = puzzle_machine.valid_state(now, words, input)
+@export(nemi_fdg_machine_run) fn machine_run(program: [puzzle_machine.PuzzleOrder], words: int, before: puzzle_machine.MachineNow, registers, memory, input, output: [int], budget: int) -> puzzle_machine.MachineNow = puzzle_machine.run(program, words, before, registers, memory, input, output, budget)
+
+@export(nemi_fdg_puzzle_level) fn puzzle_level(kind: int, text, path: str) -> [long]! = puzzle_levels.row(kind, text, path)
+@export(nemi_fdg_puzzle_verdict) fn puzzle_verdict(text: str, nodes: long) -> int! {
+	return puzzle_levels.verdict(json.parse(text)?, nodes)
+}
+@export(nemi_fdg_puzzle_skill) fn puzzle_skill(skill: puzzle_bot.PuzzleSkill) -> bool = puzzle_bot.valid(skill)
+
+// Kits of rules: turn_order.fdg, card_stack.fdg, factory.fdg, rhythm.fdg and room_run.fdg for engine/fledge/RuleKits.h.
+@export(nemi_fdg_turns_valid) fn turns_valid(actors: [turn_order.TurnRow], order: [long], pending: [turn_order.TurnDeed], place: turn_order.TurnPlace) -> bool = turn_order.valid(actors, order, pending, place)
+@export(nemi_fdg_turns_begin) fn turns_begin(actors: [turn_order.TurnRow]) -> [long] = turn_order.begin(actors)
+@export(nemi_fdg_turns_active) fn turns_active(actors: [turn_order.TurnRow], order: [long], pending: [turn_order.TurnDeed], place: turn_order.TurnPlace) -> long = turn_order.valid(actors, order, pending, place) ? turn_order.active(actors, order, place) : 0
+@export(nemi_fdg_turns_may) fn turns_may(actors: [turn_order.TurnRow], order: [long], pending: [turn_order.TurnDeed], place: turn_order.TurnPlace, player: int, a: turn_order.TurnDeed) -> int = turn_order.may(actors, order, pending, place, player, a)
+@export(nemi_fdg_turns_end) fn turns_end(actors: [turn_order.TurnRow], order: [long], pending: [turn_order.TurnDeed], place: turn_order.TurnPlace, player: int) -> turn_order.TurnPlace = turn_order.end_turn(actors, order, pending, place, player)
+
+fn _stack_game(cards: [card_stack.StackCard], seats: [card_stack.StackSeat], held: [u64], ends: [int], stack: [card_stack.StackFrame], t: [card_stack.StackTurn]) -> card_stack.Game = card_stack.Game { cards, seats, held, ends, stack, t: t[0] }
+@export(nemi_fdg_stack_valid_rules) fn stack_valid_rules(rules: [card_stack.StackRule], effects: [card_stack.StackEffect]) -> bool = card_stack.valid_rules(rules, effects)
+@export(nemi_fdg_stack_valid) fn stack_valid(cards: [card_stack.StackCard], seats: [card_stack.StackSeat], held: [u64], ends: [int], stack: [card_stack.StackFrame], t: [card_stack.StackTurn]) -> bool = card_stack.valid(_stack_game(cards, seats, held, ends, stack, t))
+@export(nemi_fdg_stack_fits) fn stack_fits(rules: [card_stack.StackRule], effects: [card_stack.StackEffect], cards: [card_stack.StackCard], seats: [card_stack.StackSeat], held: [u64], ends: [int], stack: [card_stack.StackFrame], t: [card_stack.StackTurn]) -> bool = card_stack.fits(rules, effects, _stack_game(cards, seats, held, ends, stack, t))
+@export(nemi_fdg_stack_deal) fn stack_deal(rules: [card_stack.StackRule], effects: [card_stack.StackEffect], decks, sizes: [int], hand: int, held: [u64], ends: [int]) -> int = card_stack.deal(rules, effects, decks, sizes, hand, held, ends)
+@export(nemi_fdg_stack_shuffle) fn stack_shuffle(deck: [u64], draw: fn(long) -> long) -> bool = card_stack.shuffle(deck, draw)
+@export(nemi_fdg_stack_play) fn stack_play(rules: [card_stack.StackRule], effects: [card_stack.StackEffect], cards: [card_stack.StackCard], seats: [card_stack.StackSeat], held: [u64], ends: [int], stack: [card_stack.StackFrame], t: [card_stack.StackTurn], player: int, card: u64, target: int, command: u64) -> bool {
+	let g = _stack_game(cards, seats, held, ends, stack, t)
+	let done = card_stack.play(rules, effects, g, player, card, target, command)
+	t[0] = g.t
+	return done
+}
+@export(nemi_fdg_stack_pass) fn stack_pass(rules: [card_stack.StackRule], effects: [card_stack.StackEffect], cards: [card_stack.StackCard], seats: [card_stack.StackSeat], held: [u64], ends: [int], stack: [card_stack.StackFrame], t: [card_stack.StackTurn], player: int, command: u64) -> bool {
+	let g = _stack_game(cards, seats, held, ends, stack, t)
+	let done = card_stack.pass(rules, effects, g, player, command)
+	t[0] = g.t
+	return done
+}
+@export(nemi_fdg_stack_end_turn) fn stack_end_turn(cards: [card_stack.StackCard], seats: [card_stack.StackSeat], held: [u64], ends: [int], stack: [card_stack.StackFrame], t: [card_stack.StackTurn], player, energy: int, command: u64) -> bool {
+	let g = _stack_game(cards, seats, held, ends, stack, t)
+	let done = card_stack.end_turn(g, player, energy, command)
+	t[0] = g.t
+	return done
+}
+@export(nemi_fdg_stack_seen) fn stack_seen(viewer, seat, place: int) -> bool = card_stack.seen(viewer, seat, place)
+
+@export(nemi_fdg_factory_pay) fn factory_pay(stock: [long], goods: [factory.FactoryGood]) -> bool = factory.pay(stock, 0, len(stock), goods, 0, len(goods))
+@export(nemi_fdg_factory_valid) fn factory_valid(nodes, stock, capacity: [long]) -> bool = factory.valid(nodes, stock, capacity)
+@export(nemi_fdg_factory_fits) fn factory_fits(nodes, stock, capacity: [long], makings: [factory.FactoryMaking], goods: [factory.FactoryGood], belts: [factory.FactoryBelt]) -> bool = factory.fits(nodes, stock, capacity, makings, goods, belts)
+@export(nemi_fdg_factory_step) fn factory_step(nodes, stock, capacity: [long], makings: [factory.FactoryMaking], goods: [factory.FactoryGood], belts: [factory.FactoryBelt]) -> bool = factory.step(nodes, stock, capacity, makings, goods, belts)
+
+@export(nemi_fdg_rhythm_pulse_time) fn rhythm_pulse_time(tempos: [rhythm.RhythmTempo], quarter, pulse: long) -> long = rhythm.pulse_time(tempos, quarter, pulse)
+@export(nemi_fdg_rhythm_valid_chart) fn rhythm_valid_chart(c: rhythm.RhythmChartRow, notes: [rhythm.RhythmMark]) -> bool = rhythm.valid_chart(c, notes)
+@export(nemi_fdg_rhythm_valid) fn rhythm_valid(p: rhythm.RhythmCount, held, results, heads: [u8]) -> bool = rhythm.valid(p, held, results, heads)
+@export(nemi_fdg_rhythm_fits) fn rhythm_fits(c: rhythm.RhythmChartRow, notes: [rhythm.RhythmMark], p: rhythm.RhythmCount, held, results, heads: [u8]) -> bool = rhythm.fits(c, notes, p, held, results, heads)
+@export(nemi_fdg_rhythm_advance) fn rhythm_advance(c: rhythm.RhythmChartRow, notes: [rhythm.RhythmMark], p: rhythm.RhythmCount, held, results, heads: [u8], now: long, moved: [rhythm.RhythmCount]) -> bool = rhythm.advance(c, notes, p, held, results, heads, now, moved)
+@export(nemi_fdg_rhythm_press) fn rhythm_press(c: rhythm.RhythmChartRow, notes: [rhythm.RhythmMark], p: rhythm.RhythmCount, held, results, heads: [u8], lane: long, down: bool, at: long, sequence: u64, moved: [rhythm.RhythmCount]) -> bool = rhythm.press(c, notes, p, held, results, heads, lane, down, at, sequence, moved)
+
+fn _run(rooms: [room_run.RunSpot], offers: [long], doors, path: [int], claims: [room_run.RunClaim], phase: int) -> room_run.Run = room_run.Run { rooms, offers, doors, path, claims, phase }
+@export(nemi_fdg_run_valid_config) fn run_valid_config(widths, budgets: [int], foes: [room_run.RunFoe], prizes: [room_run.RunPrize], offers: int) -> bool = room_run.valid_config(widths, budgets, foes, prizes, offers)
+@export(nemi_fdg_run_generate) fn run_generate(widths, budgets: [int], foes: [room_run.RunFoe], prizes: [room_run.RunPrize], offers: int, draw: fn(long) -> long) -> [long] = room_run.generate(widths, budgets, foes, prizes, offers, draw)
+@export(nemi_fdg_run_valid) fn run_valid(rooms: [room_run.RunSpot], offers: [long], doors, path: [int], claims: [room_run.RunClaim], phase: int) -> bool = room_run.valid(_run(rooms, offers, doors, path, claims, phase))
+@export(nemi_fdg_run_finish) fn run_finish(rooms: [room_run.RunSpot], offers: [long], doors, path: [int], claims: [room_run.RunClaim], phase: int, won: bool) -> int = room_run.finish(_run(rooms, offers, doors, path, claims, phase), won)
+@export(nemi_fdg_run_claim) fn run_claim(rooms: [room_run.RunSpot], offers: [long], doors, path: [int], claims: [room_run.RunClaim], phase: int, reward: long) -> int = room_run.claim(_run(rooms, offers, doors, path, claims, phase), reward)
+@export(nemi_fdg_run_may_travel) fn run_may_travel(rooms: [room_run.RunSpot], offers: [long], doors, path: [int], claims: [room_run.RunClaim], phase: int, to: int) -> bool = room_run.may_travel(_run(rooms, offers, doors, path, claims, phase), to)
+
+// The card game: card_game.fdg, card_library.fdg and card_bot.fdg for engine/fledge/CardGame.h. Games and views are rows of numbers; an
+// empty row is no answer.
+fn _cards(r: card_library.CardVariant, cards: [card_library.CardLaw], works: [card_library.CardWork]) -> card_library.Library = card_library.Library { r, cards, works }
+fn _card_game(l: card_library.Library, row: [long]) -> card_game.Game? {
+	if !card_library.valid(l) { return none }
+	return card_game.read(l, row)
+}
+@export(nemi_fdg_card_faults) fn card_faults(r: card_library.CardVariant, cards: [card_library.CardLaw], works: [card_library.CardWork]) -> [str] = card_library.faults(_cards(r, cards, works))
+@export(nemi_fdg_card_valid_library) fn card_valid_library(r: card_library.CardVariant, cards: [card_library.CardLaw], works: [card_library.CardWork]) -> bool = card_library.valid(_cards(r, cards, works))
+@export(nemi_fdg_card_valid) fn card_valid(row: [long]) -> bool {
+	if let _ = card_game.read(none, row) { return true }
+	return false
+}
+@export(nemi_fdg_card_fits) fn card_fits(r: card_library.CardVariant, cards: [card_library.CardLaw], works: [card_library.CardWork], row: [long]) -> bool {
+	if let _ = _card_game(_cards(r, cards, works), row) { return true }
+	return false
+}
+@export(nemi_fdg_card_view) fn card_view(r: card_library.CardVariant, cards: [card_library.CardLaw], works: [card_library.CardWork], row: [long], viewer: int) -> [long] {
+	let l = _cards(r, cards, works)
+	let out: [long] = []
+	if let g = _card_game(l, row) { if viewer>=-1&&viewer<len(g.seats) { card_game.put_view(out, card_game.view(l, g, viewer)) } }
+	return out
+}
+@export(nemi_fdg_card_sees) fn card_sees(bits, viewer: int) -> bool = card_game.sees(bits, viewer)
+@export(nemi_fdg_card_view_actions) fn card_view_actions(r: card_library.CardVariant, cards: [card_library.CardLaw], works: [card_library.CardWork], view: [long]) -> [card_game.CardDeed] {
+	let l = _cards(r, cards, works)
+	return card_game.actions(l, card_game.read_view(l, view))
+}
+@export(nemi_fdg_card_actions) fn card_actions(r: card_library.CardVariant, cards: [card_library.CardLaw], works: [card_library.CardWork], row: [long], seat: int) -> [card_game.CardDeed] {
+	let l = _cards(r, cards, works)
+	if let g = _card_game(l, row) { if seat>=0&&seat<len(g.seats) { return card_game.actions(l, card_game.view(l, g, seat)) } }
+	return []
+}
+@export(nemi_fdg_card_begin) fn card_begin(r: card_library.CardVariant, cards: [card_library.CardLaw], works: [card_library.CardWork], decks: [long], sizes: [int], first: int, chance: [long]) -> [long] {
+	let l = _cards(r, cards, works)
+	let list = card_game.decks_of(l, decks, sizes)
+	return len(list)==0||!card_library.valid(l)||first<0||first>=len(list) ? [] : card_game.row_of(card_game.begin(l, list, first, chance))
+}
+@export(nemi_fdg_card_step) fn card_step(r: card_library.CardVariant, cards: [card_library.CardLaw], works: [card_library.CardWork], row: [long], command: long, seat: int, a: card_game.CardDeed, chance: [long]) -> [long] {
+	let l = _cards(r, cards, works)
+	if let g = _card_game(l, row) {
+		if !card_game.may(l, g, seat, a) { return [] }
+		card_game.act(l, g, seat, a, chance)
+		g.last = command
+		return g.next>=4294967295 ? [] : card_game.row_of(g)
+	}
+	return []
+}
+@export(nemi_fdg_card_game_of_view) fn card_game_of_view(r: card_library.CardVariant, cards: [card_library.CardLaw], works: [card_library.CardWork], view: [long]) -> [long] {
+	let l = _cards(r, cards, works)
+	if card_library.valid(l) { if let g = card_bot.game_of_view(l, card_game.read_view(l, view)) { return card_game.row_of(g) } }
+	return []
+}
+@export(nemi_fdg_card_value) fn card_value(r: card_library.CardVariant, cards: [card_library.CardLaw], works: [card_library.CardWork], winner: int, row: [long], seat: int, w: card_bot.CardWeights) -> long = card_bot.value_of_row(_cards(r, cards, works), winner, row, seat, w)
+@export(nemi_fdg_card_good_weights) fn card_good_weights(w: card_bot.CardWeights) -> bool = card_bot.good(w)
+@export(nemi_fdg_card_choose) fn card_choose(r: card_library.CardVariant, cards: [card_library.CardLaw], works: [card_library.CardWork], view: [long], w: card_bot.CardWeights) -> [card_bot.CardChoice] {
+	let l = _cards(r, cards, works)
+	if let c = card_bot.choose(l, card_game.read_view(l, view), w) { return [c] }
+	return []
+}
+// The variants, how many cards, the cards, and the effects of all.
+@export(nemi_fdg_card_read_library) fn card_read_library(text: str, r: card_library.CardVariant) -> [long]! {
+	let l = card_library.read(json.parse(text)?, r)?
+	let v = l.r
+	let out: [long] = [v.seats, v.starting_hand, v.max_hand, v.starting_health, v.energy_start, v.energy_gain, v.energy_max, v.draw_per_turn, v.board_limit, v.turn_limit, v.mulligan_penalty,
+		v.deck_min, v.deck_max, v.mulligan, int(v.first_skips_draw), int(v.fatigue), int(v.separate_combat), int(v.attack_at_once), len(l.cards)]
+	for c in l.cards { for x in [c.id, long(c.kind), long(c.cost), long(c.power), long(c.health), long(c.target), long(c.side), long(int(c.guard)), long(int(c.rush)), long(c.effects)] { push(out, x) } }
+	for e in l.works { for x in [e.op, e.amount, e.to] { push(out, x) } }
+	return out
+}
+@export(nemi_fdg_card_read_decks) fn card_read_decks(text: str, r: card_library.CardVariant, cards: [card_library.CardLaw]) -> [long]! = card_library.decks(json.parse(text)?, _cards(r, cards, []))
+
+// Turn tactics: tactics_board.fdg, tactics_levels.fdg, tactics_turns.fdg, tactics_bot.fdg, tactics_files.fdg for engine/fledge/Tactics.h.
+fn _tactics_board(hex: bool, width, height: int, cells: [tactics_board.TacticsGround]) -> tactics_board.Board = tactics_board.Board { hex, width, height, cells }
+@export(nemi_fdg_tactics_grid) fn tactics_grid(hex: bool, width, height: int, cells: [tactics_board.TacticsGround]) -> bool = tactics_board.valid(_tactics_board(hex, width, height, cells))
+@export(nemi_fdg_tactics_fire) fn tactics_fire(f: tactics_board.TacticsFire) -> bool = tactics_board.fair(f)
+@export(nemi_fdg_tactics_distance) fn tactics_distance(hex: bool, width, height: int, from, to: int) -> int = tactics_board.distance(tactics_board.Board { hex, width, height, cells: [] }, from, to)
+@export(nemi_fdg_tactics_neighbours) fn tactics_neighbours(hex: bool, width, height: int, at: int, sides: bool) -> [int] = tactics_board.neighbours(tactics_board.Board { hex, width, height, cells: [] }, at, sides)
+@export(nemi_fdg_tactics_step) fn tactics_step(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], from, to: int) -> int = tactics_board.step(_tactics_board(hex, width, height, cells), from, to)
+@export(nemi_fdg_tactics_reach) fn tactics_reach(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], start, budget: int, held: [u8], costs, parents: [int]) -> bool {
+	let b = _tactics_board(hex, width, height, cells)
+	if budget<0||len(held)!=len(cells)||!tactics_board.valid(b)||!tactics_board.inside(b, start) { return false }
+	tactics_board.reach(b, [], start, budget, held, _ => 0, costs, parents)
+	return true
+}
+@export(nemi_fdg_tactics_path) fn tactics_path(costs, parents: [int], start, to: int) -> [int] = tactics_board.path(costs, parents, start, to)
+@export(nemi_fdg_tactics_line) fn tactics_line(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], from, to: int, row: [int]) -> tactics_board.TacticsTrace = tactics_board.trace(_tactics_board(hex, width, height, cells), from, to, row)
+@export(nemi_fdg_tactics_shelter) fn tactics_shelter(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], at, attacker, cone: int) -> tactics_board.TacticsShelter = tactics_board.shelter(_tactics_board(hex, width, height, cells), at, attacker, cone)
+@export(nemi_fdg_tactics_shot) fn tactics_shot(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], f: tactics_board.TacticsFire, from, to: int, w: tactics_board.TacticsAim, overwatch: bool) -> tactics_board.TacticsHit = tactics_board.shot(_tactics_board(hex, width, height, cells), f, from, to, w, overwatch)
+@export(nemi_fdg_tactics_sees) fn tactics_sees(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], from, to, sight: int) -> bool = tactics_board.sees(_tactics_board(hex, width, height, cells), from, to, sight)
+
+fn _tower(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], levels: int, floors: [u8], bonus: int) -> tactics_levels.Tower = tactics_levels.Tower { b: _tactics_board(hex, width, height, cells), levels, floors, bonus }
+@export(nemi_fdg_tower_valid) fn tower_valid(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], levels: int, floors: [u8], bonus: int, stairs: [tactics_levels.TacticsStairs]) -> bool = tactics_levels.valid(_tower(hex, width, height, cells, levels, floors, bonus), stairs)
+@export(nemi_fdg_tower_reach) fn tower_reach(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], levels: int, floors: [u8], bonus: int, stairs: [tactics_levels.TacticsStairs], start, budget: int, taken: fn(long) -> long, costs, parents: [int]) {
+	tactics_levels.reach(_tower(hex, width, height, cells, levels, floors, bonus), stairs, start, budget, taken, costs, parents)
+}
+@export(nemi_fdg_tower_sees) fn tower_sees(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], levels: int, floors: [u8], bonus: int, from_level, from, to_level, to, sight: int) -> bool = tactics_levels.sees(_tower(hex, width, height, cells, levels, floors, bonus), from_level, from, to_level, to, sight)
+@export(nemi_fdg_tower_shot) fn tower_shot(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], levels: int, floors: [u8], bonus: int, f: tactics_board.TacticsFire, from_level, from, to_level, to: int, w: tactics_board.TacticsAim, overwatch: bool) -> tactics_board.TacticsHit = tactics_levels.shot(_tower(hex, width, height, cells, levels, floors, bonus), f, from_level, from, to_level, to, w, overwatch)
+
+fn _scene(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], laws: tactics_turns.TacticsLaws, kinds: [tactics_turns.TacticsKind]) -> tactics_turns.Scene = tactics_turns.Scene { b: _tactics_board(hex, width, height, cells), laws, kinds }
+// The fight of rows if it fits to the scene
+fn _fight(s: tactics_turns.Scene, units: [tactics_turns.TacticsFighter], speeds: [tactics_turns.TacticsSpeed], order: [long], guards: [tactics_turns.TacticsGuard], p: tactics_turns.TacticsPlace, stream: [long]) -> tactics_turns.Fight? {
+	if let f = tactics_turns.open(units, speeds, order, guards, p, stream) { return tactics_turns.fits(s, f) ? f : none }
+	return none
+}
+@export(nemi_fdg_tactics_faults) fn tactics_faults(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], laws: tactics_turns.TacticsLaws, kinds: [tactics_turns.TacticsKind], ids: [long]) -> [str] = tactics_turns.faults(_scene(hex, width, height, cells, laws, kinds), ids)
+@export(nemi_fdg_tactics_scene) fn tactics_scene(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], laws: tactics_turns.TacticsLaws, kinds: [tactics_turns.TacticsKind]) -> bool = tactics_turns.valid(_scene(hex, width, height, cells, laws, kinds))
+@export(nemi_fdg_tactics_valid) fn tactics_valid(units: [tactics_turns.TacticsFighter], speeds: [tactics_turns.TacticsSpeed], order: [long], guards: [tactics_turns.TacticsGuard], p: tactics_turns.TacticsPlace) -> bool = tactics_turns.open(units, speeds, order, guards, p, [])!=none
+@export(nemi_fdg_tactics_fits) fn tactics_fits(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], laws: tactics_turns.TacticsLaws, kinds: [tactics_turns.TacticsKind], units: [tactics_turns.TacticsFighter], speeds: [tactics_turns.TacticsSpeed], order: [long], guards: [tactics_turns.TacticsGuard], p: tactics_turns.TacticsPlace) -> bool = _fight(_scene(hex, width, height, cells, laws, kinds), units, speeds, order, guards, p, [])!=none
+@export(nemi_fdg_tactics_visible) fn tactics_visible(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], laws: tactics_turns.TacticsLaws, kinds: [tactics_turns.TacticsKind], units: [tactics_turns.TacticsFighter], team, cell: int) -> bool {
+	let s = _scene(hex, width, height, cells, laws, kinds)
+	for o in units {
+		if !o.alive||o.team!=team||!tactics_board.inside(s.b, o.cell)||!tactics_board.inside(s.b, cell) { continue }
+		let k = tactics_turns.kind_of(s, o.def)
+		if k>=0&&tactics_board.sees(s.b, o.cell, cell, kinds[k].sight) { return true }
+	}
+	return false
+}
+@export(nemi_fdg_tactics_actions) fn tactics_actions(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], laws: tactics_turns.TacticsLaws, kinds: [tactics_turns.TacticsKind], units: [tactics_turns.TacticsFighter], speeds: [tactics_turns.TacticsSpeed], order: [long], guards: [tactics_turns.TacticsGuard], p: tactics_turns.TacticsPlace, unit: long) -> [tactics_turns.TacticsDeed] {
+	let s = _scene(hex, width, height, cells, laws, kinds)
+	if let f = _fight(s, units, speeds, order, guards, p, []) { return tactics_turns.actions(s, f, unit) }
+	return []
+}
+@export(nemi_fdg_tactics_move_cost) fn tactics_move_cost(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], laws: tactics_turns.TacticsLaws, kinds: [tactics_turns.TacticsKind], units: [tactics_turns.TacticsFighter], speeds: [tactics_turns.TacticsSpeed], order: [long], guards: [tactics_turns.TacticsGuard], p: tactics_turns.TacticsPlace, unit: long, cell: int) -> int {
+	let s = _scene(hex, width, height, cells, laws, kinds)
+	if let f = _fight(s, units, speeds, order, guards, p, []) {
+		let i = tactics_turns.place(units, unit)
+		return i<0 ? 0 : tactics_turns.move_cost(s, f, i, cell)
+	}
+	return 0
+}
+// `order` and `guards` have room for all units, `p` is one place, and its orders are -1 if the units do not fit.
+@export(nemi_fdg_tactics_begin) fn tactics_begin(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], laws: tactics_turns.TacticsLaws, kinds: [tactics_turns.TacticsKind], units: [tactics_turns.TacticsFighter], speeds: [tactics_turns.TacticsSpeed], order: [long], guards: [tactics_turns.TacticsGuard], p: [tactics_turns.TacticsPlace]) {
+	let f = tactics_turns.Fight { units, speeds, order: [], guards: [], spent: array(len(units), false), p: tactics_turns.TacticsPlace { last: 0, round: 1, cursor: 0, orders: 0, guards: 0, winner: tactics_turns.NOBODY }, news: [], chances: [] }
+	p[0].orders = -1
+	if tactics_turns.begin(_scene(hex, width, height, cells, laws, kinds), f) { p[0] = tactics_turns.close(f, order, guards) }
+}
+@export(nemi_fdg_tactics_act) fn tactics_act(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], laws: tactics_turns.TacticsLaws, kinds: [tactics_turns.TacticsKind], units: [tactics_turns.TacticsFighter], speeds: [tactics_turns.TacticsSpeed], order: [long], guards: [tactics_turns.TacticsGuard], p: [tactics_turns.TacticsPlace], stream: [long], team: int, unit: long, a: tactics_turns.TacticsDeed, last: long) -> [tactics_turns.TacticsNews] {
+	let s = _scene(hex, width, height, cells, laws, kinds)
+	let was = p[0]
+	p[0].orders = -1
+	if let f = _fight(s, units, speeds, order, guards, was, stream) {
+		if !tactics_turns.act(s, f, team, unit, a, last) { return [] }
+		p[0] = tactics_turns.close(f, order, guards)
+		return f.news
+	}
+	return []
+}
+@export(nemi_fdg_tactics_quicken) fn tactics_quicken(row: [tactics_turns.TacticsSpeed], n: int, m: tactics_turns.TacticsSpeed) -> int = tactics_turns.quicken(row, n, m)
+// `sights` and `ids` have room for all units; units are -1 if the fight does not fit.
+@export(nemi_fdg_tactics_view) fn tactics_view(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], laws: tactics_turns.TacticsLaws, kinds: [tactics_turns.TacticsKind], units: [tactics_turns.TacticsFighter], speeds: [tactics_turns.TacticsSpeed], order: [long], guards: [tactics_turns.TacticsGuard], p: tactics_turns.TacticsPlace, team: int, sights: [tactics_turns.TacticsSight], ids: [long]) -> tactics_turns.TacticsSeen {
+	let s = _scene(hex, width, height, cells, laws, kinds)
+	if team>0 { if let f = _fight(s, units, speeds, order, guards, p, []) { return tactics_turns.view(s, f, team, sights, ids) } }
+	return tactics_turns.TacticsSeen { active: 0, units: -1, orders: 0 }
+}
+@export(nemi_fdg_tactics_heard) fn tactics_heard(units: [tactics_turns.TacticsSight], news: [tactics_turns.TacticsNews]) -> int = tactics_turns.heard(units, news)
+@export(nemi_fdg_tactics_may_order) fn tactics_may_order(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], laws: tactics_turns.TacticsLaws, kinds: [tactics_turns.TacticsKind], units: [tactics_turns.TacticsFighter], speeds: [tactics_turns.TacticsSpeed], order: [long], guards: [tactics_turns.TacticsGuard], p: tactics_turns.TacticsPlace, team: int, wishes: [tactics_turns.TacticsWish]) -> bool {
+	let s = _scene(hex, width, height, cells, laws, kinds)
+	if let f = _fight(s, units, speeds, order, guards, p, []) { return tactics_turns.may_order(s, f, team, wishes) }
+	return false
+}
+@export(nemi_fdg_tactics_resolve) fn tactics_resolve(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], laws: tactics_turns.TacticsLaws, kinds: [tactics_turns.TacticsKind], units: [tactics_turns.TacticsFighter], speeds: [tactics_turns.TacticsSpeed], order: [long], guards: [tactics_turns.TacticsGuard], p: [tactics_turns.TacticsPlace], stream: [long], wishes: [tactics_turns.TacticsWish], last: long) -> [tactics_turns.TacticsNews] {
+	let s = _scene(hex, width, height, cells, laws, kinds)
+	let was = p[0]
+	p[0].orders = -1
+	if let f = _fight(s, units, speeds, order, guards, was, stream) {
+		if !tactics_turns.resolve(s, f, wishes, last) { return [] }
+		p[0] = tactics_turns.close(f, order, guards)
+		return f.news
+	}
+	return []
+}
+@export(nemi_fdg_tactics_weights) fn tactics_weights(w: tactics_bot.TacticsWeights) -> bool = tactics_bot.valid(w)
+@export(nemi_fdg_tactics_choose) fn tactics_choose(hex: bool, width, height: int, cells: [tactics_board.TacticsGround], laws: tactics_turns.TacticsLaws, kinds: [tactics_turns.TacticsKind], units: [tactics_turns.TacticsSight], team: int, active: long, winner, goal: int, w: tactics_bot.TacticsWeights) -> tactics_bot.TacticsChoice = tactics_bot.choose(_scene(hex, width, height, cells, laws, kinds), units, team, active, winner, goal, w)
+
+@export(nemi_fdg_tactics_read_laws) fn tactics_read_laws(text: str, r: tactics_turns.TacticsLaws) -> tactics_turns.TacticsLaws! {
+	return tactics_files.laws(json.parse(text)?, r)
+}
+// 11 numbers of the board and the rules (hexagons, width, height, 8 of the fire), the rounds, whether an attack ends the turn, how many kinds;
+// 3 for each cell, 11 for each kind, 4 for each unit (number, kind, team, cell).
+@export(nemi_fdg_tactics_read) fn tactics_read(text: str, r: tactics_turns.TacticsLaws) -> [long]! {
+	let start = tactics_files.read(json.parse(text)?, r)?
+	let b = start.s.b
+	let l = start.s.laws
+	let out: [long] = [long(b.hex), b.width, b.height, l.fire.half, l.fire.full, l.fire.flank, l.fire.range, l.fire.overwatch, l.fire.least, l.fire.most, l.fire.cone, l.rounds, long(l.attack_ends), len(start.s.kinds)]
+	for c in b.cells {
+		push(out, c.cost)
+		push(out, c.cover)
+		push(out, long(c.blocks))
+	}
+	for d in start.s.kinds { for x in [d.id, d.health, d.points, d.reach, d.aim, d.damage, d.flank_damage, d.best_range, d.most_range, d.sight, d.initiative] { push(out, x) } }
+	for u in start.units { for x in [u.id, u.def, u.team, u.cell] { push(out, x) } }
+	return out
+}
+
+// Jobs for workers: work_items.fdg for engine/fledge/Tasks.h.
+@export(nemi_fdg_job_claim) fn job_claim(list: [work_items.WorkItem], worker: long) -> int = work_items.claim(list, worker)
+@export(nemi_fdg_job_claim_if) fn job_claim_if(list: [work_items.WorkItem], worker: long, able: fn(long) -> long) -> int = work_items.claim_if(list, worker, able)
+@export(nemi_fdg_job_finish) fn job_finish(list: [work_items.WorkItem], worker: long) -> bool = work_items.finish(list, worker)
+@export(nemi_fdg_job_release) fn job_release(list: [work_items.WorkItem], worker: long) { work_items.release(list, worker) }
+
+// Settlements: settlement.fdg, settlement_bot.fdg, settlement_files.fdg and power_grid.fdg for engine/fledge/Colony.h.
+fn _laws(config: settlement.SettleConfig, rest: long, needs: [settlement.SettleNeed], restores, meals: [long], trades: [settlement.SettleTrade], recipes: [settlement.SettleRecipe], plans: [settlement.SettlePlan], gathers: [settlement.SettleGather], hauls: [settlement.SettleHaul], dangers: [settlement.SettleDanger], pairs: [long]) -> settlement.Laws {
+	return settlement.Laws { c: config, rest, needs, restores, meals, trades, recipes, plans, gathers, hauls, dangers, pairs }
+}
+fn _town(folk: [settlement.SettleFolk], piles: [settlement.SettlePile], tickets: [settlement.SettleTicket], stations: [settlement.SettleStation], chores: [settlement.SettleJob], alarms: [settlement.SettleAlarm], facts: [long], clock: settlement.SettleClock) -> settlement.State {
+	return settlement.State { folk, piles, tickets, stations, jobs: chores, alarms, facts, t: clock }
+}
+@export(nemi_fdg_settle_quantities) fn settle_quantities(pairs: [long], may_be_empty: bool) -> bool = settlement.quantities(pairs, 0, len(pairs)/2, may_be_empty)
+@export(nemi_fdg_settle_fault) fn settle_fault(config: settlement.SettleConfig, rest: long, needs: [settlement.SettleNeed], restores, meals: [long], trades: [settlement.SettleTrade], recipes: [settlement.SettleRecipe], plans: [settlement.SettlePlan], gathers: [settlement.SettleGather], hauls: [settlement.SettleHaul], dangers: [settlement.SettleDanger], pairs: [long]) -> str {
+	let l = _laws(config, rest, needs, restores, meals, trades, recipes, plans, gathers, hauls, dangers, pairs)
+	return settlement.fault(l, settlement.places(l))
+}
+@export(nemi_fdg_settle_good_laws) fn settle_good_laws(config: settlement.SettleConfig, rest: long, needs: [settlement.SettleNeed], restores, meals: [long], trades: [settlement.SettleTrade], recipes: [settlement.SettleRecipe], plans: [settlement.SettlePlan], gathers: [settlement.SettleGather], hauls: [settlement.SettleHaul], dangers: [settlement.SettleDanger], pairs: [long]) -> bool {
+	let l = _laws(config, rest, needs, restores, meals, trades, recipes, plans, gathers, hauls, dangers, pairs)
+	return settlement.fault(l, settlement.places(l))==""
+}
+@export(nemi_fdg_settle_good_folk) fn settle_good_folk(folk: [settlement.SettleFolk], facts: [long]) -> bool = settlement.valid_folk(folk[0], facts)
+@export(nemi_fdg_settle_good) fn settle_good(folk: [settlement.SettleFolk], piles: [settlement.SettlePile], tickets: [settlement.SettleTicket], stations: [settlement.SettleStation], chores: [settlement.SettleJob], alarms: [settlement.SettleAlarm], facts: [long], clock: settlement.SettleClock) -> bool = settlement.valid(_town(folk, piles, tickets, stations, chores, alarms, facts, clock))
+@export(nemi_fdg_settle_good_command) fn settle_good_command(kind: int, folk, target, ref, value, at: long) -> bool = settlement.good_command(kind, folk, target, ref, value, at)
+@export(nemi_fdg_settle_hours) fn settle_hours(sleep_from, sleep_to, leisure_from, leisure_to: int) -> [int] = settlement.hours(sleep_from, sleep_to, leisure_from, leisure_to)
+@export(nemi_fdg_settle_first_band) fn settle_first_band(config: settlement.SettleConfig) -> int = settlement.first_band(config)
+@export(nemi_fdg_settle_step) fn settle_step(config: settlement.SettleConfig, rest: long, needs: [settlement.SettleNeed], restores, meals: [long], trades: [settlement.SettleTrade], recipes: [settlement.SettleRecipe], plans: [settlement.SettlePlan], gathers: [settlement.SettleGather], hauls: [settlement.SettleHaul], dangers: [settlement.SettleDanger], pairs: [long], folk: [settlement.SettleFolk], piles: [settlement.SettlePile], tickets: [settlement.SettleTicket], stations: [settlement.SettleStation], chores: [settlement.SettleJob], alarms: [settlement.SettleAlarm], facts: [long], clock: settlement.SettleClock, now: long, commands, raised, clear, moods, hurt, unpowered, gather: [long]) -> [long] {
+	return settlement.step(_laws(config, rest, needs, restores, meals, trades, recipes, plans, gathers, hauls, dangers, pairs), _town(folk, piles, tickets, stations, chores, alarms, facts, clock), now, settlement.Input { commands, raised, clear, moods, hurt, unpowered, gather })
+}
+@export(nemi_fdg_settle_read) fn settle_read(text: str, config: settlement.SettleConfig) -> [long]! = settlement_files.row_of_laws(settlement_files.laws(json.parse(text)?, config)?)
+@export(nemi_fdg_settle_plan_fault) fn settle_plan_fault(interval, most: long, rules: [settlement_bot.SettleRule], when: [long], ids: [long], ends: [int]) -> str = settlement_bot.fault(settlement_bot.Plan { interval, most, rules, when }, ids, ends)
+@export(nemi_fdg_settle_good_mind) fn settle_good_mind(mind: settlement_bot.SettleMind, ready: [long]) -> bool = settlement_bot.valid(mind, ready)
+@export(nemi_fdg_settle_metric) fn settle_metric(config: settlement.SettleConfig, rest: long, needs: [settlement.SettleNeed], restores, meals: [long], trades: [settlement.SettleTrade], recipes: [settlement.SettleRecipe], plans: [settlement.SettlePlan], gathers: [settlement.SettleGather], hauls: [settlement.SettleHaul], dangers: [settlement.SettleDanger], pairs: [long], folk: [settlement.SettleFolk], piles: [settlement.SettlePile], tickets: [settlement.SettleTicket], stations: [settlement.SettleStation], chores: [settlement.SettleJob], alarms: [settlement.SettleAlarm], facts: [long], clock: settlement.SettleClock, no_power, cold: long, custom: [long], what: int, ref: long) -> long {
+	return settlement_bot.metric(_laws(config, rest, needs, restores, meals, trades, recipes, plans, gathers, hauls, dangers, pairs), _town(folk, piles, tickets, stations, chores, alarms, facts, clock), settlement_bot.Seen { no_power, cold, nodes: [], custom }, what, ref)
+}
+// Empty if something is wrong; one number if it is not time yet, and then the settlement may be left out.
+@export(nemi_fdg_settle_plan) fn settle_plan(interval, most: long, rules: [settlement_bot.SettleRule], when: [long], config: settlement.SettleConfig, rest: long, needs: [settlement.SettleNeed], restores, meals: [long], trades: [settlement.SettleTrade], recipes: [settlement.SettleRecipe], plans: [settlement.SettlePlan], gathers: [settlement.SettleGather], hauls: [settlement.SettleHaul], dangers: [settlement.SettleDanger], pairs: [long], folk: [settlement.SettleFolk], piles: [settlement.SettlePile], tickets: [settlement.SettleTicket], stations: [settlement.SettleStation], chores: [settlement.SettleJob], alarms: [settlement.SettleAlarm], facts: [long], clock: settlement.SettleClock, no_power, cold: long, nodes, custom: [long], mind: settlement_bot.SettleMind, ready: [long], now: long, ids: [long], ends: [int]) -> [long] {
+	let p = settlement_bot.Plan { interval, most, rules, when }
+	if now<0||mind.started&&now<=mind.last_tick||!settlement_bot.valid(mind, ready)||settlement_bot.fault(p, ids, ends)!="" { return [] }
+	if !settlement_bot.due(p, mind, now) { return [mind.next_seq] }
+	return settlement_bot.plan(p, _laws(config, rest, needs, restores, meals, trades, recipes, plans, gathers, hauls, dangers, pairs), _town(folk, piles, tickets, stations, chores, alarms, facts, clock), settlement_bot.Seen { no_power, cold, nodes, custom }, mind, ready, now)
+}
+@export(nemi_fdg_settle_read_plan) fn settle_read_plan(text: str, ids: [long], ends: [int]) -> [long]! = settlement_files.planner(json.parse(text)?, ids, ends)
+@export(nemi_fdg_power_good_spot) fn power_good_spot(a: power_grid.PowerSpot) -> bool = power_grid.good(a)
+@export(nemi_fdg_power_good) fn power_good(spots: [power_grid.PowerSpot], links: [long], delay, last: long) -> bool = power_grid.ends(spots, links, delay, last)!=none
+@export(nemi_fdg_power_parts) fn power_parts(spots: [power_grid.PowerSpot], links: [long], delay, last: long) -> [long] = power_grid.parts(spots, power_grid.ends(spots, links, delay, last)??[])
+@export(nemi_fdg_power_step) fn power_step(spots: [power_grid.PowerSpot], links: [long], delay, last: long, started: bool, now: long, factors, switches: [long]) -> [long] {
+	return power_grid.step(spots, links, delay, last, started, now, factors, switches)
+}
+@export(nemi_fdg_power_read) fn power_read(text: str) -> [long]! = settlement_files.power(json.parse(text)?)

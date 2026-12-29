@@ -110,7 +110,7 @@
     "client-splats-unused-field": {"requires": [], "roadmap": {"system": "render", "id": "accept-client-splats-unused-field"}, "api_paths": []},
     "splat-lod-clamp-small-chunk": {"requires": [], "roadmap": {"system": "render", "id": "accept-splat-lod-clamp-small-chunk"}, "api_paths": []},
     "system-access-stage-default": {"requires": [], "roadmap": {"system": "ecs", "id": "accept-system-access-stage-default"}, "api_paths": []},
-    "player-mods": {"requires": [], "roadmap": {"system": "gameplay", "id": "accept-player-mods"}, "api_paths": ["engine/mods/Mods.h", "engine/mods/Ed25519.h"]},
+    "player-mods": {"requires": [], "roadmap": {"system": "gameplay", "id": "accept-player-mods"}, "api_paths": ["engine/mods/Mods.h"]},
     "voice-chat": {"requires": [], "roadmap": {"system": "network", "id": "accept-voice-chat"}, "api_paths": []},
     "neural-inference": {"requires": [], "roadmap": {"system": "ecs", "id": "accept-neural-inference"}, "api_paths": []},
     "liqua-fluids": {"requires": ["compute-gpu-twins"], "roadmap": {"system": "physics", "id": "accept-liqua-fluids"}, "api_paths": ["engine/fluid/Liqua.h", "engine/fluid/LiquaEcs.h", "engine/fluid/GpuLiqua.h"]},
@@ -170,8 +170,7 @@
         "engine/render/SunShadowProjection.h",
         "engine/render/SunShadowReceiverFeedback.h",
         "engine/render/SunShadowCasterPages.h",
-        "engine/render/SunShadowSampling.h",
-        "engine/render/SunShadowSamplingShaders.h"
+        "engine/render/SunShadowSampling.h"
       ]
     },
     "msvc-interest-iterator": {
@@ -628,7 +627,7 @@
         "id": "volume"
       },
       "api_paths": [
-        "engine/pack/Volume.h"
+        "engine/fledge/volumes.fdg"
       ]
     },
     "checkpoint": {
@@ -728,7 +727,7 @@
         "id": "time-series"
       },
       "api_paths": [
-        "engine/core/TimeSeries.h"
+        "engine/fledge/recordings.fdg"
       ]
     },
     "content-pack-skip-wgslpack": {
@@ -748,7 +747,7 @@
         "id": "coordinate-frames"
       },
       "api_paths": [
-        "engine/core/CoordinateFrames.h"
+        "engine/fledge/frames.fdg"
       ]
     },
     "physical-units": {
@@ -758,7 +757,7 @@
         "id": "physical-units"
       },
       "api_paths": [
-        "engine/core/PhysicalUnits.h"
+        "engine/fledge/units.fdg"
       ]
     },
     "strata-metal-mesh": {
@@ -3367,6 +3366,7 @@
     "shared-work-copies": {"requires": [], "roadmap": {"system": "agents", "id": "shared-work-copies"}, "api_paths": []},
     "msvc-ninja-ccache": {"requires": [], "roadmap": {"system": "build", "id": "msvc-ninja-ccache"}, "api_paths": []},
     "gpu-choice": {"requires": [], "roadmap": {"system": "build", "id": "gpu-choice"}, "api_paths": ["engine/gfx/GpuPreference.h"]},
+    "fledge-world": {"requires": [], "roadmap": {"system": "build", "id": "fledge-engine"}, "api_paths": ["engine/fledge/Trees.h", "engine/world/TerraWeaveArborGrowth.h"]},
     "fledge-view": {"requires": [], "roadmap": {"system": "build", "id": "fledge-engine"}, "api_paths": ["engine/ui/UiPatch.h", "engine/fledge/MapPicture.h", "engine/fledge/ParticleShapes.h"]},
     "fledge-sim": {"requires": [], "roadmap": {"system": "build", "id": "fledge-engine"}, "api_paths": ["engine/world/heat/HeatField.h", "engine/world/ground/SoftGround.h", "engine/world/ground/SoftBody.h"]},
     "fledge-engine": {"requires": [], "roadmap": {"system": "build", "id": "fledge-engine"}, "api_paths": ["engine/fledge/MeshReduce.h", "engine/fledge/MeshUnwrap.h", "engine/fledge/Font.h", "engine/fledge/Solids.h", "engine/fledge/NavGround.h", "engine/fledge/Bevel.h", "engine/fledge/MeshEdit.h", "engine/fledge/Curves.h", "engine/fledge/Outlines.h", "engine/fledge/Contours.h", "engine/fledge/Generators.h", "engine/fledge/Silhouettes.h", "engine/fledge/NavPath.h", "engine/fledge/NavRooms.h", "engine/fledge/Shapes.h", "engine/fledge/Geodesic.h"]},

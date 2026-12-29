@@ -91,6 +91,7 @@ value struct Emitter {
 	quiet_from: f32 // it makes nothing after this time
 	limited: bool // by its speed or the speeds along the axes
 	slowed, slowed_evenly: bool // by its drag, the same for all its particles
+	left, left_of: f32 // of the speed after a step of `left_of` seconds with an even drag
 	spins: bool // by a curve
 	noise: bool
 	noise_strength: Range
@@ -120,7 +121,32 @@ value struct Emitter {
 	size_speed: Range
 	colour_low: bool
 	mesh_points, mesh_corners, mesh_list: int
+	// For drawing (fx_draw.fdg).
+	blend, facing, sorting, order: int
+	hidden: bool
+	columns, sheet_rows: int
+	fps, cycles: f32
+	frame_speeds, frame_times: Range
+	pictures: int // of a list of sprites; 0: one picture, with frames
+	picture_list: int // its own, that of its trail, those of the list; PICTURE numbers each
+	frame_width, frame_height, inset_x, inset_y: f32 // of its own picture
+	input_a, input_b, input_c, input_d: int // what the graph of its shader gets
+	stretch, camera_stretch, least_size, most_size: f32
+	pivot: vectors.Vec
+	moved_pivot, coloured_by_speed, sized_y, sized_z: bool
+	colour_speeds: Range
+	meshes_at: int // the numbers of its meshes
+	trail_blend, trail_mode, ribbons: int
+	trail_width_by_size, trail_life_colour: bool
+	light: bool
+	light_colour: vectors.Vec
+	light_size, light_strength, light_ratio: f32
+	most_lights: int
+	light_by_colour, light_by_size, light_by_alpha, light_sizes, light_strengths: bool
 }
+
+// A picture in the list of an emitter: borders and batch.
+const PICTURE = 5
 
 // What stands at `base`; then the curves, time and value of each key, and the lists.
 const SIZES = 0
@@ -132,14 +158,22 @@ const COLOURS = 160
 const LOW_COLOURS = 288
 const START = 416
 const START_LOW = 544
-const TABLES = 672
+const SPEED_COLOURS = 672
+const TRAIL_COLOURS = 800
+const TRAIL_LIFE = 928
+const TRAIL_WIDTHS = 1056
+const SIZES_Y = 1088
+const SIZES_Z = 1120
+const LIGHT_SIZES = 1152
+const LIGHT_STRENGTHS = 1184
+const TABLES = 1216
 
 const SAMPLES = 32 // of the colours and sizes over a life
 const BURST_SIZE = 10 // time, a range, cycles, interval, chance
 const SUB_SIZE = 8
 
 const _PI: f32 = 3.1415927
-const _DEGREE: f32 = _PI/180.0
+const DEGREE: f32 = _PI/180.0
 
 fn _flag(b: bool) -> f32 = b ? 1.0 : 0.0
 
@@ -212,8 +246,8 @@ fn _colours(t: [f32], at: int, keys: [fx_effect.ColourKey]) {
 }
 
 // Turned by z, then x, then y.
-fn _turned(v, degrees: vectors.Vec) -> vectors.Vec {
-	let a = degrees*_DEGREE
+fn turned(v, degrees: vectors.Vec) -> vectors.Vec {
+	let a = degrees*DEGREE
 	let r = vectors.vec(v.x*math.cos(a.z)-v.y*math.sin(a.z), v.x*math.sin(a.z)+v.y*math.cos(a.z), v.z)
 	let s = vectors.vec(r.x, r.y*math.cos(a.x)-r.z*math.sin(a.x), r.y*math.sin(a.x)+r.z*math.cos(a.x))
 	return vectors.vec(s.x*math.cos(a.y)+s.z*math.sin(a.y), s.y, -s.x*math.sin(a.y)+s.z*math.cos(a.y))
@@ -274,8 +308,78 @@ struct Form {
 
 fn form() -> Form = Form { places: [], normals: [], corners: [], areas: [] }
 
+// How an emitter looks: its pictures (its own, that of its trail, its sprites), a frame of its own one and the half pixel around it, what
+// its shader gets, the numbers of its meshes.
+struct Look {
+	pictures, frame: [f32]
+	inputs, meshes: [int]
+}
+
+fn look() -> Look = Look { pictures: array(2*PICTURE, f32(0.0)), frame: array(4, f32(0.0)), inputs: [0, 1, 2, 3], meshes: [] }
+
+fn _drawn(rows: [Emitter], row: int, t: [f32], d: fx_effect.Emitter, look: Look) {
+	rows[row].blend = d.blend
+	rows[row].facing = d.align
+	rows[row].sorting = d.sort
+	rows[row].order = d.sort_order
+	rows[row].hidden = d.hidden
+	rows[row].columns = d.columns
+	rows[row].sheet_rows = d.rows
+	rows[row].fps = d.fps
+	rows[row].cycles = d.cycles
+	rows[row].frame_speeds = _range(t, d.frames_by_speed)
+	rows[row].frame_times = _range(t, d.frame_over_time)
+	rows[row].pictures = len(d.sprites)
+	rows[row].picture_list = len(t)
+	for x in look.pictures { push(t, x) }
+	rows[row].frame_width = look.frame[0]
+	rows[row].frame_height = look.frame[1]
+	rows[row].inset_x = look.frame[2]
+	rows[row].inset_y = look.frame[3]
+	rows[row].input_a = look.inputs[0]
+	rows[row].input_b = look.inputs[1]
+	rows[row].input_c = look.inputs[2]
+	rows[row].input_d = look.inputs[3]
+	rows[row].stretch = d.stretch
+	rows[row].camera_stretch = d.camera_stretch
+	rows[row].least_size = d.min_screen_size
+	rows[row].most_size = d.max_screen_size
+	rows[row].pivot = _vec(d.pivot)
+	rows[row].moved_pivot = !_nowhere(d.pivot)
+	rows[row].coloured_by_speed = len(d.colour_by_speed)>0
+	rows[row].sized_y = len(d.size_over_life_y)>0
+	rows[row].sized_z = len(d.size_over_life_z)>0
+	rows[row].colour_speeds = _range(t, d.colour_speed)
+	rows[row].meshes_at = len(t)
+	for m in look.meshes { push(t, f32(m)) }
+	rows[row].trail_blend = d.trail.blend
+	rows[row].trail_mode = d.trail.texture_mode
+	rows[row].ribbons = max(1, d.trail.ribbons)
+	rows[row].trail_width_by_size = d.trail.size_affects_width
+	rows[row].trail_life_colour = len(d.trail.life_colour)>0
+	rows[row].light = d.light.on
+	rows[row].light_colour = vectors.vec(d.light.colour.r, d.light.colour.g, d.light.colour.b)
+	rows[row].light_size = d.light.radius
+	rows[row].light_strength = d.light.intensity
+	rows[row].light_ratio = d.light.ratio
+	rows[row].most_lights = d.light.most
+	rows[row].light_by_colour = d.light.particle_colour
+	rows[row].light_by_size = d.light.size_affects_radius
+	rows[row].light_by_alpha = d.light.alpha_affects_intensity
+	rows[row].light_sizes = len(d.light.radius_over_life)>0
+	rows[row].light_strengths = len(d.light.intensity_over_life)>0
+	_colours(t, SPEED_COLOURS, d.colour_by_speed)
+	_colours(t, TRAIL_COLOURS, d.trail.colour)
+	_colours(t, TRAIL_LIFE, d.trail.life_colour)
+	_sizes(t, TRAIL_WIDTHS, d.trail.width, 1.0)
+	_sizes(t, SIZES_Y, d.size_over_life_y, 1.0)
+	_sizes(t, SIZES_Z, d.size_over_life_z, 1.0)
+	_sizes(t, LIGHT_SIZES, d.light.radius_over_life, 1.0)
+	_sizes(t, LIGHT_STRENGTHS, d.light.intensity_over_life, 1.0)
+}
+
 // Fills the row of an emitter, which has only zeros, and gives its curves and lists.
-fn _emitter(rows: [Emitter], row: int, d: fx_effect.Emitter, program: str, form: Form, batch: int) -> [f32] {
+fn _emitter(rows: [Emitter], row: int, d: fx_effect.Emitter, program: str, form: Form, look: Look, batch: int) -> [f32] {
 	let t = array(TABLES, f32(0.0))
 	let errors: [str] = []
 	let p = program=="" ? particle_program.empty() : particle_program.from_text(program, errors)
@@ -430,10 +534,11 @@ fn _emitter(rows: [Emitter], row: int, d: fx_effect.Emitter, program: str, form:
 	rows[row].limited = _limited(d.speed_limit)||d.limits.on
 	rows[row].slowed = some(rows[row].drag)
 	rows[row].slowed_evenly = constant(rows[row].drag)&&!d.drag_by_size&&!d.drag_by_speed
+	rows[row].left = 1.0
 	rows[row].spins = curved(rows[row].spin)
 	let turn = _vec(d.shape_rotation)
 	rows[row].turned = !_nowhere(d.shape_rotation)
-	rows[row].turn = Turn { x: _turned(vectors.vec(1.0, 0.0, 0.0), turn), y: _turned(vectors.vec(0.0, 1.0, 0.0), turn), z: _turned(vectors.vec(0.0, 0.0, 1.0), turn) }
+	rows[row].turn = Turn { x: turned(vectors.vec(1.0, 0.0, 0.0), turn), y: turned(vectors.vec(0.0, 1.0, 0.0), turn), z: turned(vectors.vec(0.0, 0.0, 1.0), turn) }
 	_sizes(t, SIZES, d.size_over_life, 1.0)
 	_sizes(t, LOW_SIZES, d.size_over_life_min, 1.0)
 	_sizes(t, SPEED_SIZES, d.size_by_speed, 1.0)
@@ -496,13 +601,14 @@ fn _emitter(rows: [Emitter], row: int, d: fx_effect.Emitter, program: str, form:
 		for x in list { push(t, x) }
 	}
 	for c in form.corners { push(t, f32(c)) }
+	_drawn(rows, row, t, d, look)
 	return t
 }
 
-// `programs`, `forms`, `batches` and `radii` (of the largest mesh among its particles) have one entry for each emitter,
+// `programs`, `forms`, `looks`, `batches` and `radii` (of the largest mesh among its particles) have one entry for each emitter,
 // as `rows`, which are zeros and get the emitters. `start`: where the table will stand among those of all effects, an
 // even place; it has an even length.
-fn table(rows: [Emitter], start: int, e: fx_effect.Effect, programs: [str], forms: [Form], batches: [int], radii: [f32]) -> [f32] {
+fn table(rows: [Emitter], start: int, e: fx_effect.Effect, programs: [str], forms: [Form], looks: [Look], batches: [int], radii: [f32]) -> [f32] {
 	let t = array(HEAD, f32(0.0))
 	t[EMITTERS] = f32(len(e.emitters))
 	t[FIELDS] = f32(len(e.fields))
@@ -518,7 +624,7 @@ fn table(rows: [Emitter], start: int, e: fx_effect.Effect, programs: [str], form
 		let d = e.emitters[i]
 		_even(t)
 		rows[i].base = start+len(t)
-		for x in _emitter(rows, i, d, programs[i], forms[i], batches[i]) { push(t, x) }
+		for x in _emitter(rows, i, d, programs[i], forms[i], looks[i], batches[i]) { push(t, x) }
 		if !d.loop { t[ENDS] = max(t[ENDS], d.delay.high+_end(d)) }
 		t[REACH] = max(t[REACH], _reach(d, radii[i]))
 	}
@@ -568,12 +674,16 @@ fn vec(t: [f32], at: int) -> vectors.Vec = vectors.vec(t[at], t[at+1], t[at+2])
 // The value of a curve of `count` keys at `first`, straight lines between them. Counts the keys before the time instead of looking for the
 // first one after it: where that is differs from particle to particle, so a processor cannot foresee the end of such a loop.
 fn curve(keys: [Key], first, count: int, time: f32) -> f32 {
-	let last = keys[first+count-1]
-	if count==1||time>=last.time { return last.value }
+	if count==1 { return keys[first].value }
 	var k = first
-	for j in first+1..first+count-1 { k += int(time>keys[j].time) }
+	if count>2 { k += int(time>keys[first+1].time) } // most curves have few keys, and a loop made of vectors costs more to start
+	if count>3 { k += int(time>keys[first+2].time) }
+	if count>4 {
+		for j in first+3..first+count-1 { k += int(time>keys[j].time) }
+	}
 	let a = keys[k]
 	let b = keys[k+1]
+	if time>=b.time&&k==first+count-2 { return b.value }
 	return a.value+(b.value-a.value)*(max(0.0, time-a.time)/max(0.000001, b.time-a.time))
 }
 

@@ -1,4 +1,4 @@
-// The light of lamps on the points of surfaces that the probes ask (engine/render/LumaWeaveDdgi{Light*,Shadow*,Spatial*,IndexedCandidates}.h).
+// The light of lamps on the points of surfaces that the probes ask (the same without the graphics card: engine/fledge/lamp_light.fdg).
 // shaders.py: from_lamps = from_lamps
 // shaders.py: from_near_lamps = from_lamps: grid
 // shaders.py: shadow_rays = shadow_rays

@@ -135,7 +135,7 @@ sync. Handoff: `docs/handoffs/museum-mirror-2026-11-29.md`.
 
 ## Sun shadow receiver-plane slope bound (2026-11-29, branch museum/darkroom)
 
-`shadowAtSurface` (Shaders.h, GLSL and MSL twins) bounds the receiver-plane depth gradient to 2 m of
+`sun_shadow.fdg` bounds the receiver-plane depth gradient to 2 m of
 light depth per metre across before the PCSS blocker search and filter use it. Unbounded, a wall almost
 parallel to a near-vertical sun extrapolated its plane above real casters and leaked the sun under closed
 roofs (museum dark room). Keep both twins in step; `tests/render/sun_shadow_slope_glsl_test.cpp` checks the
@@ -221,7 +221,7 @@ docs/handoffs/prisma-stage-night-sky-2026-11-30.md.
   luma(amb + dd + sun * ndl * sh + dynamic GI) / luma(probe band 3 around n), clamped to [0, 1] (as UE's
   reflection captures): a room whose lights are off, a dark corner or a wall lit only by emissive panels no
   longer mirrors the bright room the probe captured. RT hit shading (`RtReflectionShaders.h`) is unchanged.
-- **SSR footprint fade** (`Shaders.h` ssrTrace GLSL + MSL, PRISMA `kSsr`): a glossy lobe wider than the 8-tap
+- **SSR footprint fade** (`screen_rays.fdg`, PRISMA `kSsr`): a glossy lobe wider than the 8-tap
   footprint (3 % of the screen) fades by (0.03 / radius)^2 to the probe / environment.
 - **One SSR per pixel**: PRISMA SSR reads the surface G-buffer by default and skips model pixels the forward
   model SSR already traced (`PostFrame::forwardModelReflections`).
@@ -333,7 +333,7 @@ Native regression fixture `tests/render/sun_vsm_depth_atlas_gpu.cpp` exercises t
 
 ### Virtual sun shadow maps — stage 05 (2026-12-06)
 
-`SunShadowProjection.h` owns the camera-independent sun basis and normalized depth encoding. `SunShadowReceiverFeedback.h` / `SunShadowFeedbackShaders.h` reuse the VT decoder/pass for visible receiver page IDs from the actual resolved scene depth, with immutable capture windows and stale revision rejection. Explicit per-view `Renderer3D::requestSunVsmReceiverFeedback` is diagnostic-only; High, finite shadow bounds and active PRISMA required. The conventional shadow projection is not a caster completeness certificate. No runtime VSM sampling or page raster producer yet. Compilation and native feedback checks NOT RUN. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-05.md`.
+`SunShadowProjection.h` owns the camera-independent sun basis and normalized depth encoding. `SunShadowReceiverFeedback.h` with `shaders/page_views.fdg` reuse the VT decoder/pass for visible receiver page IDs from the actual resolved scene depth, with immutable capture windows and stale revision rejection. Explicit per-view `Renderer3D::requestSunVsmReceiverFeedback` is diagnostic-only; High, finite shadow bounds and active PRISMA required. The conventional shadow projection is not a caster completeness certificate. No runtime VSM sampling or page raster producer yet. Compilation and native feedback checks NOT RUN. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-05.md`.
 
 ### Virtual sun shadow maps — stage 06 (2026-12-06)
 
@@ -341,7 +341,7 @@ Native regression fixture `tests/render/sun_vsm_depth_atlas_gpu.cpp` exercises t
 
 ### Virtual sun shadow maps — stage 07 (2026-12-06)
 
-`SunShadowSampling.h` / `SunShadowSamplingShaders.h` define frame-qualified receiver ABI and common GLSL/MSL per-texel 4x4 tent PCF, same shared level selection as feedback, bounded physical slope, complete-filter coarse retry and explicit conventional cascade miss. `injectReceiverVariant` prepares optional direct native model sources (`lit.fdg` has `NEMI_SUN_PAGES`); default shader constants and runtime bindings are unchanged. Existing cascade evaluated first in the reference variant; not production performance. Native sampling probe and compile/CPU fixtures registered, NOT RUN. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-07.md`.
+`SunShadowSampling.h` / `shaders/sun_pages.fdg` define frame-qualified receiver ABI and common per-texel 4x4 tent PCF, same shared level selection as feedback, bounded physical slope, complete-filter coarse retry and explicit conventional cascade miss. `injectReceiverVariant` prepares optional direct native model sources (`lit.fdg` has `NEMI_SUN_PAGES`); default shader constants and runtime bindings are unchanged. Existing cascade evaluated first in the reference variant; not production performance. Native sampling probe and compile/CPU fixtures registered, NOT RUN. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-07.md`.
 
 ### Virtual sun shadow maps — stage 08 (2026-12-06)
 
@@ -408,7 +408,7 @@ Owner requested genre- and light-independent VSM. `VirtualShadowPageCache<Policy
 
 ### Local VSM sampling (Stage 37)
 
-`VirtualShadowLocalSampling.h` packs the current non-split binding and same certified projection set used for raster into a 416-byte per-light ABI. `VirtualShadowLocalSamplingShaders.h` shares GLSL/MSL weighted 4x4 PCF over exact page-table entries. Point filtering requires six consistent faces and remaps taps across cube seams with perspective depth at the receiver radial distance; no area-light soft-shadow claim. Negative visibility means fallback for the complete filter, never unoccluded light. Spot map-edge taps also decline. Native spot probe and CPU cube seam fixtures added, not run. Actual Renderer3D light/receiver activation and local feedback remain pending.
+`VirtualShadowLocalSampling.h` packs the current non-split binding and same certified projection set used for raster into a 416-byte per-light ABI. `shaders/local_pages.fdg` has the weighted 4x4 PCF over exact page-table entries. Point filtering requires six consistent faces and remaps taps across cube seams with perspective depth at the receiver radial distance; no area-light soft-shadow claim. Negative visibility means fallback for the complete filter, never unoccluded light. Spot map-edge taps also decline. Native spot probe and CPU cube seam fixtures added, not run. Actual Renderer3D light/receiver activation and local feedback remain pending.
 
 
 ### Local VSM feedback (Stage 38)
@@ -464,11 +464,11 @@ Explicit `requestLocalVsmCasterPages` before draws with a complete finite-world 
 
 `SunVirtualShadows.h` is a second host of the existing sun VSM, not a second solver: `SunShadowClipmap`,
 `SunShadowDepthAtlas` layout, `VirtualShadowPageCache`, the page table, `SunShadowReceiverFeedback` and the filter of
-`SunShadowSamplingShaders.h` are reused; changes of the filter or the lattice belong there. It adds an anchor in
+`shaders/sun_pages.fdg` are reused; changes of the filter or the lattice belong there. It adds an anchor in
 doubles, two views (sun step, anchor step), regions drawn by a callback and copied into the atlas, and a merged atlas
 for moving casters. Contract for hosts: [docs/virtual-sun-shadows.md](../virtual-sun-shadows.md).
 Renderer3D's own `requestSunVsm*` stay refused on GL (`vsmBackend`), although the GL device now reports a persistent
-depth atlas. `SunShadowReceiverFeedback` takes an own size, a depth-to-point snippet and an age limit; Renderer3D keeps
+depth atlas. `SunShadowReceiverFeedback` takes an own size, the program that asks for pages and an age limit; Renderer3D keeps
 the defaults. `GPU-TWIN: exempt — presentation only, the page choice already runs on the GPU`.
 CTest `sun_virtual_shadows_{gles,vulkan,metal}`.
 

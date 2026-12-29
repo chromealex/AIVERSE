@@ -104,7 +104,7 @@ int main() {
             for (size_t i = 0; i < pulled.cells.size(); ++i) { pulls.add(pulled.cells[i]); pulls.add(pulled.joins[i]); }
         }
         SpaceArea area;
-        if (k % 4 == 1) area.near = 1;
+        if (k % 4 == 1) area.within = 1;
         if (k % 4 == 3) { area.along = {ends[0].start, ends[1].start, ends[0].goal}; area.wide = k % 8 == 3; }
         const std::vector<SpaceCell> goals{ends[0].goal, ends[1].goal};
         std::vector<SpaceCell> cells;

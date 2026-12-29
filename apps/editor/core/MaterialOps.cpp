@@ -1,6 +1,8 @@
+#include "apps/editor/fledge/Names.h"
 #include "engine/view/MaterialLibraryFiles.h"
 #include <random>
 #include "MaterialOps.h"
+#include "apps/editor/fledge/ResourceRepair.h"
 #include "GraphAssetTransaction.h"
 #include "TexturePublicationJournal.h"
 
@@ -276,15 +278,6 @@ Json readMaterialIndex(const fs::path& root){
     }
     return Json::parse(bytes);
 }
-std::string materialFileName(const std::string& name){
-    static constexpr char hex[]="0123456789abcdef";
-    std::string stem;
-    for(unsigned char c:name){
-        if((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='-'||c=='_')stem+=char(c);
-        else {stem+='%';stem+=hex[c>>4];stem+=hex[c&15];}
-    }
-    return "content/materials/"+stem+".material.json";
-}
 }
 
 Json materialFilePaths(const Workspace& ws){
@@ -338,7 +331,7 @@ static Json saveMaterialLibraryLocked(Workspace& ws,const graph_asset::Transacti
     try {
         for(const auto& [name,material]:lib.members()){
             const bool indexed=old[name].isString();
-            std::string path=indexed?old[name].str():materialFileName(name);
+            std::string path=indexed?old[name].str():fledge::materialFileName(name);
             if(auto move=relocated.find(path);move!=relocated.end())path=move->second;
             if(old[name].isObject()){
                 const std::string suffix=".material.json";
@@ -1067,8 +1060,8 @@ void registerMaterialOps(Workspace& ws) {
         if(p.has("node")){for(size_t i=0;i<program.nodes.size();++i)if(program.nodes[i].id==p.getStr("node"))target=i;}
         else {auto it=program.outputs.find(p.getStr("output"));if(it!=program.outputs.end())target=it->second;}
         textureCache->selectProject(w->project.dir);bool cacheHit=false;
-        auto img=textureCache->evaluate(program,{target},std::min(program.size,32),cacheHit).front();std::string hex;hex.reserve(img.rgba.size()*2);
-        for(auto v:img.rgba){hex+="0123456789abcdef"[v>>4];hex+="0123456789abcdef"[v&15];}
+        auto img=textureCache->evaluate(program,{target},std::min(program.size,32),cacheHit).front();
+        const auto hex=fledge::bytesToHex({reinterpret_cast<const char*>(img.rgba.data()),img.rgba.size()});
         Json r=okJson();r.set("width",Json::number(int64_t(img.width)));r.set("height",Json::number(int64_t(img.height)));r.set("rgbaHex",Json::string(hex));r.set("cacheHit",Json::fromBool(cacheHit));return r;
     });
     add("texture_graph_bake","Evaluate one declared output at full resolution and publish new PNG or linear HALF EXR under content/textures; never overwrite.",graphSchema,[w,textureCache](const Json& p){

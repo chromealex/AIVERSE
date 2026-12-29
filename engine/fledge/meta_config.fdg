@@ -1,0 +1,198 @@
+// The rules of a game's economy as its designers write them (JSON): assets, offers, tracks, daily rewards, energy.
+// `check` accepts a definition or says what is wrong; the rest of the game services reads only checked ones.
+
+use json
+use meta_data as base
+
+fn _bad(place, why: str) -> !base.Refusal {
+	fail(base.Refused(base.Invalid, $"meta {place}: {why}"))
+}
+
+fn _need(ok: bool, place, why: str) -> !base.Refusal {
+	if !ok { fail(base.Refused(base.Invalid, $"meta {place}: {why}")) }
+}
+
+fn only(v: json.Value, place: str, known: [str]) -> !base.Refusal {
+	_need(base.is_object(v), place, "expected object")?
+	for k in keys(base.fields(v)) { _need(contains(known, k), place, $"unknown key '{k}' (custom data belongs in metadata)")? }
+}
+
+fn number_in(v: json.Value, place: str, low, high: long) -> !base.Refusal {
+	match v {
+		Num(n) => _need(n>=f64(low)&&n<=f64(high)&&f64(long(n))==n, place, "integer out of range")?
+		_ => _bad(place, "expected integer")?
+	}
+}
+
+// A field that may be missing.
+fn maybe_number(v: json.Value, key, place: str, low, high: long) -> !base.Refusal {
+	if base.has_field(v, key) { number_in(v[key], place+"."+key, low, high)? }
+}
+
+fn maybe_text(v: json.Value, key, place: str, may_be_empty: bool) -> !base.Refusal {
+	if base.has_field(v, key) { _need(base.is_text(v[key])&&(may_be_empty||base.text(v, key)!=""), place+"."+key, "expected nonempty string")? }
+}
+
+fn maybe_flag(v: json.Value, key, place: str) -> !base.Refusal {
+	if base.has_field(v, key) { _need(base.is_flag(v[key]), place+"."+key, "expected boolean")? }
+}
+
+fn metadata(v: json.Value, place: str) -> !base.Refusal {
+	if base.has_field(v, "metadata") { _need(base.is_object(v["metadata"]), place+".metadata", "expected object")? }
+}
+
+// Amounts under names.
+fn amounts(v: json.Value, place: str, optional: bool) -> !base.Refusal {
+	if optional&&base.is_null(v) { return }
+	_need(base.is_object(v), place, "expected object")?
+	for k in keys(base.fields(v)) {
+		_need(k!="", place, "empty or duplicate id")?
+		number_in(v[k], place+"."+k, 0, base.MOST)?
+	}
+}
+
+// The most that a player can have of an asset; -1 for one that the game does not have.
+fn cap(economy: json.Value, asset: str) -> long {
+	let a = economy["assets"][asset]
+	return base.is_null(a) ? -1 : base.whole_or(a, "cap", base.MOST)
+}
+
+// Amounts of assets of the game, none above what a player can have.
+fn assets(economy, v: json.Value, place: str, optional: bool) -> !base.Refusal {
+	amounts(v, place, optional)?
+	for k in keys(base.fields(v)) {
+		let most = cap(economy, k)
+		_need(most>=0, place, $"unknown asset '{k}'")?
+		_need(base.whole(v, k)<=most, place, $"amount exceeds asset cap '{k}'")?
+	}
+}
+
+fn texts(v: json.Value, place: str) -> !base.Refusal {
+	if base.is_null(v) { return }
+	_need(base.is_list(v), place, "expected array")?
+	let seen: {str: bool} = {}
+	for x in json.items(v) {
+		_need(base.is_text(x)&&json.str_of(x)!="", place, "expected nonempty string")?
+		_need(!has(seen, json.str_of(x)), place, "duplicate string")?
+		seen[json.str_of(x)] = true
+	}
+}
+
+fn condition(v: json.Value, place: str, depth: int) -> !base.Refusal {
+	if base.is_null(v) { return }
+	_need(depth<=16, place, "condition nesting exceeds 16")?
+	only(v, place, ["minimum", "maximum", "requiredTags", "excludedTags", "all", "any", "none"])?
+	amounts(v["minimum"], place+".minimum", true)?
+	amounts(v["maximum"], place+".maximum", true)?
+	texts(v["requiredTags"], place)?
+	texts(v["excludedTags"], place)?
+	for group in ["all", "any", "none"] {
+		if !base.has_field(v, group) { continue }
+		_need(base.is_list(v[group]), place, "condition group must be array")?
+		for x in json.items(v[group]) {
+			_need(!base.is_null(x), place+"."+group, "expected object")?
+			condition(x, place+"."+group, depth+1)?
+		}
+	}
+}
+
+fn schedule(v: json.Value, place: str) -> !base.Refusal {
+	if base.is_null(v) { return }
+	only(v, place, ["start", "end", "period", "duration"])?
+	for k in ["start", "end", "period", "duration"] { maybe_number(v, k, place, 0, base.MOST)? }
+	let end = base.whole(v, "end")
+	let lasts = base.whole(v, "duration")
+	let period = base.whole(v, "period")
+	_need((end==0||end>base.whole(v, "start"))&&(lasts==0||(period!=0&&lasts<=period)), place, "invalid schedule interval")?
+}
+
+fn _rewards(economy, v: json.Value, place: str) -> !base.Refusal {
+	for x in json.items(v) { assets(economy, x, place, false)? }
+}
+
+fn _offer(economy, v: json.Value, place: str) -> !base.Refusal {
+	only(v, place, ["cost", "reward", "condition", "schedule", "limit", "cooldown", "priority", "group", "product", "metadata"])?
+	metadata(v, place)?
+	assets(economy, v["cost"], place, true)?
+	assets(economy, v["reward"], place, true)?
+	condition(v["condition"], place+".condition", 0)?
+	schedule(v["schedule"], place+".schedule")?
+	maybe_number(v, "limit", place, 0, base.MOST)?
+	maybe_number(v, "cooldown", place, 0, base.MOST)?
+	maybe_number(v, "priority", place, -1000000, 1000000)?
+	maybe_text(v, "group", place, true)?
+	maybe_text(v, "product", place, false)?
+	_need(base.text(v, "product")==""||base.size(v["cost"])==0, place, "real-money offers cannot also charge virtual assets")?
+}
+
+fn _track(economy, v: json.Value, place: str) -> !base.Refusal {
+	only(v, place, ["metric", "premiumTag", "thresholds", "rewards", "schedule", "condition", "metadata"])?
+	metadata(v, place)?
+	_need(base.text(v, "metric")!="", place+".metric", "expected nonempty string")?
+	_need(!starts_with(base.text(v, "metric"), "@meta/"), place, "reserved metric prefix")?
+	maybe_text(v, "premiumTag", place, false)?
+	condition(v["condition"], place+".condition", 0)?
+	schedule(v["schedule"], place+".schedule")?
+	let steps = json.items(v["thresholds"])
+	_need(base.is_list(v["rewards"])&&len(steps)>0&&len(steps)==base.size(v["rewards"]), place, "thresholds/rewards must be nonempty arrays of equal size")?
+	var last = -1.0
+	for x in steps {
+		number_in(x, place, 0, base.MOST)?
+		_need(json.number_of(x)>last, place, "thresholds must increase")?
+		last = json.number_of(x)
+	}
+	_rewards(economy, v["rewards"], place)?
+}
+
+fn _daily(economy, v: json.Value, place: str) -> !base.Refusal {
+	only(v, place, ["rewards", "start", "period", "resetOnMiss", "loop", "metadata"])?
+	metadata(v, place)?
+	maybe_number(v, "start", place, 0, base.MOST)?
+	maybe_number(v, "period", place, 1, base.MOST)?
+	maybe_flag(v, "resetOnMiss", place)?
+	maybe_flag(v, "loop", place)?
+	_need(len(json.items(v["rewards"]))>0, place, "rewards must be nonempty array")?
+	_rewards(economy, v["rewards"], place)?
+}
+
+fn _energy(economy, v: json.Value, place: str) -> !base.Refusal {
+	only(v, place, ["asset", "cap", "amount", "interval", "metadata"])?
+	metadata(v, place)?
+	_need(base.text(v, "asset")!="", place+".asset", "expected nonempty string")?
+	maybe_number(v, "cap", place, 0, base.MOST)?
+	maybe_number(v, "amount", place, 1, base.MOST)?
+	maybe_number(v, "interval", place, 1, base.MOST)?
+	let most = cap(economy, base.text(v, "asset"))
+	_need(most>=0, place, $"unknown asset '{base.text(v, "asset")}'")?
+	_need(base.whole_or(v, "cap", 100)<=most, place, $"amount exceeds asset cap '{base.text(v, "asset")}'")?
+}
+
+fn check(economy: json.Value) -> !base.Refusal {
+	only(economy, "config", ["version", "assets", "offers", "tracks", "daily", "energy", "metadata"])?
+	maybe_number(economy, "version", "config", 1, 1)?
+	metadata(economy, "config")?
+	for part in ["assets", "offers", "tracks", "daily", "energy"] {
+		if base.has_field(economy, part) { _need(base.is_object(economy[part]), part, "expected object")? }
+	}
+	for part in ["assets", "offers", "tracks", "daily", "energy"] {
+		let all = economy[part]
+		for id in base.names(all) {
+			let place = part+"."+id
+			let v = all[id]
+			_need(id!="", place, "duplicate or empty id")?
+			if part=="assets" {
+				only(v, place, ["cap", "metadata"])?
+				metadata(v, place)?
+				maybe_number(v, "cap", place, 0, base.MOST)?
+			} else if part=="offers" {
+				_offer(economy, v, place)?
+			} else if part=="tracks" {
+				_track(economy, v, place)?
+			} else if part=="daily" {
+				_daily(economy, v, place)?
+			} else {
+				_energy(economy, v, place)?
+			}
+		}
+	}
+}

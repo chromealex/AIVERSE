@@ -45,9 +45,8 @@ inline GeometryClipmapSurfaceVertex geometryClipmapSurfaceVertex(
         if(invariant)*invariant=true; // read the actual uploaded value, no shader interpolation
         return {x,z,geometryClipmapBakedMorphHeight(*view.bakedMorph,level,x,z)};
     }
-    auto sample=[&](int64_t spacing,int64_t wx,int64_t wz){return pages.sampleCm(spacing,wx,wz);};
     const auto morphed=clipmap_transition_detail::vertexMorphHeight(p,level,v,maskedTileSpanCm,
-        view.displacement?0.f:effectiveMorphCells,sample);
+        view.displacement?0.f:effectiveMorphCells,pages);
     if(invariant)*invariant=morphed.invariant;
     float height=morphed.metres;
     if(view.displacement) {

@@ -1,9 +1,9 @@
-#include "nemilib/world/EvolveAreaScaleMath.h"
 // Interactive World Processes Scene handles. Geometry and hit testing
 // are read-only; the actual edit is submitted to StudioSession on mouse-up.
 // No runtime ECS mutation or independent editor Undo stack.
 #pragma once
 #include "apps/editor/core/MapDoc.h"
+#include "apps/editor/fledge/AreaEdit.h"
 #include "apps/studio-native/StudioScene.h"
 #include "libraries/include/nemilib/world/WorldProcessesExtendedLinks.h"
 #include "libraries/include/nemilib/world/WorldProcessesLinkedAuthoring.h"
@@ -26,6 +26,10 @@ struct Handle {
     render::float3 position{};
     float baseline=0; // editor-unit radius or grid size in metres
 };
+inline bool alongX(Handle::Mode mode){return mode==Handle::Mode::AreaWidth||mode==Handle::Mode::AreaWidthNegative;}
+inline bool alongZ(Handle::Mode mode){return mode==Handle::Mode::AreaDepth||mode==Handle::Mode::AreaDepthNegative;}
+// The number of an object on the map, from its name or from "entity:@" and its name.
+inline int mapIndex(const editor::MapDoc& map,const std::string& id){return map.findEntity(id.rfind("entity:@",0)==0?id.substr(8):id);}
 inline render::float3 point(const editor::DocEntity& entity,float y=.35f){
     return {entity.x,y,entity.z};
 }
@@ -129,55 +133,30 @@ inline EdgeSnap snapNeighborEdge(const editor::MapDoc& map,
                                 const editor::DocEntity& owner,
                                 Handle::Mode mode,float proposedCm,
                                 float thresholdCm=100.f){
-    const bool x=mode==Handle::Mode::AreaWidth||
-        mode==Handle::Mode::AreaWidthNegative;
-    const bool z=mode==Handle::Mode::AreaDepth||
-        mode==Handle::Mode::AreaDepthNegative;
-    if((!x&&!z)||!std::isfinite(proposedCm)||thresholdCm<0)return {};
-    EdgeSnap best;
-    double bestDistance=double(thresholdCm)+1.;
+    const bool x=alongX(mode);
+    if((!x&&!alongZ(mode))||!std::isfinite(proposedCm)||thresholdCm<0)return {};
+    const auto& ownArea=owner.extra["components"]["EvolveArea"];
+    if(!ownArea.isObject())return {};
+    const auto ownHalf=ownArea.getInt(x?"halfDepthCm":"halfWidthCm",0);
+    if(ownHalf<50||ownHalf>evolve::kAreaMaxHalfExtentCm)return {};
+    const double origin=(x?double(owner.x):double(owner.z))*100.;
+    std::vector<double> rows;
+    std::vector<std::string_view> names;
     for(const auto& other:map.data.entities){
         if(other.id==owner.id||other.id.empty())continue;
         const auto& components=other.extra["components"];
         if(!components["EvolveRegion"].isObject())continue;
         const auto& area=components["EvolveArea"];
         if(!area.isObject()||!area["enabled"].boolean())continue;
-        // Only physically neighboring edge segments can attract a drag.
-        // Their perpendicular spans must overlap with positive length.
-        const auto& ownArea=owner.extra["components"]["EvolveArea"];
-        if(!ownArea.isObject())continue;
-        const auto ownHalf=ownArea.getInt(x?"halfDepthCm":"halfWidthCm",0);
-        const auto otherHalf=area.getInt(x?"halfDepthCm":"halfWidthCm",0);
-        if(ownHalf<50||otherHalf<50||
-           ownHalf>evolve::kAreaMaxHalfExtentCm||
-           otherHalf>evolve::kAreaMaxHalfExtentCm)continue;
-        const double ownCross=(x?double(owner.z):double(owner.x))*100.+
-            double(ownArea.getInt(x?"offsetZcm":"offsetXcm",0));
-        const double otherCross=(x?double(other.z):double(other.x))*100.+
-            double(area.getInt(x?"offsetZcm":"offsetXcm",0));
-        const double overlapStart=std::max(ownCross-double(ownHalf),
-                                           otherCross-double(otherHalf));
-        const double overlapEnd=std::min(ownCross+double(ownHalf),
-                                         otherCross+double(otherHalf));
-        if(overlapEnd<=overlapStart)continue;
-        const auto half=area.getInt(x?"halfWidthCm":"halfDepthCm",0);
-        if(half<50||half>evolve::kAreaMaxHalfExtentCm)continue;
-        const double origin=x?double(owner.x):double(owner.z);
-        const double center=(x?double(other.x):double(other.z))*100.+
-            double(area.getInt(x?"offsetXcm":"offsetZcm",0));
-        for(const int sign:{-1,1}){
-            const double edge=center+double(sign)*double(half)-origin*100.;
-            const double distance=std::abs(edge-double(proposedCm));
-            if(distance>double(thresholdCm))continue;
-            if(distance<bestDistance||
-               (distance==bestDistance&&(!best.found||other.id<best.targetId))){
-                bestDistance=distance;
-                best={true,float(edge),other.id,
-                      float(overlapStart/100.),float(overlapEnd/100.)};
-            }
-        }
+        const double cx=double(other.x)*100.+double(area.getInt("offsetXcm",0)),cz=double(other.z)*100.+double(area.getInt("offsetZcm",0));
+        const double hx=double(area.getInt("halfWidthCm",0)),hz=double(area.getInt("halfDepthCm",0));
+        rows.insert(rows.end(),{x?cx:cz,x?hx:hz,x?cz:cx,x?hz:hx});
+        names.push_back(other.id);
     }
-    return best;
+    const auto best=fledge::snappedEdge((x?double(owner.z):double(owner.x))*100.+double(ownArea.getInt(x?"offsetZcm":"offsetXcm",0)),
+                                        double(ownHalf),origin,rows,names,double(proposedCm),double(thresholdCm));
+    if(best.row<0)return {};
+    return {true,float(best.edge),std::string(names[std::size_t(best.row)]),float(best.start/100.),float(best.end/100.)};
 }
 // Group pivot is editor-only, derived from stable authored areas.
 inline bool groupCentroid(const editor::MapDoc& map,
@@ -187,9 +166,8 @@ inline bool groupCentroid(const editor::MapDoc& map,
     long double x=0,z=0;
     std::set<std::string> seen;
     for(const auto& stable:selected){
-        const auto id=stable.rfind("entity:@",0)==0?stable.substr(8):stable;
-        if(!seen.insert(id).second)return false;
-        const int index=map.findEntity(id);
+        if(!seen.insert(stable.rfind("entity:@",0)==0?stable.substr(8):stable).second)return false;
+        const int index=mapIndex(map,stable);
         if(index<0)return false;
         const auto& e=map.data.entities[std::size_t(index)];
         const auto& area=e.extra["components"]["EvolveArea"];
@@ -211,17 +189,19 @@ inline const editor::DocEntity* nearestTarget(
         const editor::MapDoc& map,const Handle& handle,
         const StudioScene& scene,double x,double y,double width,double height,
         float maxDistancePx=14.f) {
-    const editor::DocEntity* selected=nullptr;
-    double best=double(maxDistancePx*maxDistancePx);
+    std::vector<const editor::DocEntity*> seen;
+    std::vector<float> points;
+    seen.reserve(16);
+    points.reserve(32);
     for(const auto& entity:map.data.entities){
         if(!compatible(entity,handle.targetType))continue;
         render::float2 screen{};
         if(!scene.projectPoint(point(entity),float(width),float(height),screen))continue;
-        const double dx=double(screen.x)-x,dz=double(screen.y)-y;
-        const double d=dx*dx+dz*dz;
-        if(d<best){best=d;selected=&entity;}
+        seen.push_back(&entity);
+        points.insert(points.end(),{screen.x,screen.y});
     }
-    return selected;
+    const auto near=fledge::nearPoints(points,x,y,double(maxDistancePx));
+    return near.empty()?nullptr:seen[std::size_t(near.front())];
 }
 // All nearby handles are returned in stable distance/identity order. The
 // native host can cycle overlapping sockets by repeated clicks without
@@ -230,27 +210,15 @@ inline std::vector<int> hitCandidates(const std::vector<Handle>& choices,
                const StudioScene& scene,
                double x,double y,double width,double height,
                float maxDistancePx=11.f){
-    std::vector<std::pair<double,int>> near;
-    const double threshold=double(maxDistancePx)*maxDistancePx;
-    for(std::size_t i=0;i<choices.size();++i){
+    std::vector<float> points;
+    points.reserve(choices.size()*2);
+    for(const auto& choice:choices){
         render::float2 screen{};
-        if(!scene.projectPoint(choices[i].position,float(width),float(height),screen))
-            continue;
-        const double dx=screen.x-x,dy=screen.y-y;
-        const double distance=dx*dx+dy*dy;
-        if(distance<=threshold)near.push_back({distance,int(i)});
+        if(!scene.projectPoint(choice.position,float(width),float(height),screen))
+            screen.x=screen.y=std::numeric_limits<float>::quiet_NaN();   // behind the camera: near nothing
+        points.insert(points.end(),{screen.x,screen.y});
     }
-    std::sort(near.begin(),near.end(),[](const auto& lhs,const auto& rhs){
-        if(lhs.first!=rhs.first)return lhs.first<rhs.first;
-        return lhs.second<rhs.second;
-    });
-    std::vector<int> out;
-    out.reserve(near.size());
-    for(const auto& [distance,index]:near){
-        (void)distance;
-        out.push_back(index);
-    }
-    return out;
+    return fledge::nearPoints(points,x,y,double(maxDistancePx));
 }
 inline int hit(const std::vector<Handle>& choices,
                const StudioScene& scene,
@@ -269,47 +237,31 @@ inline bool previewArea(const editor::DocEntity& owner,Handle::Mode mode,
     const auto& area=owner.extra["components"]["EvolveArea"];
     if(!lib::worldprocess::extended::validate("EvolveArea",area)||
        !std::isfinite(valueCm)||std::abs(valueCm)>2.*evolve::kAreaCoordinateCm)return false;
-    valueCm=std::round(valueCm);
-    const double ox=double(area.getInt("offsetXcm",0));
-    const double oz=double(area.getInt("offsetZcm",0));
-    const double hx=double(area.getInt("halfWidthCm",1000));
-    const double hz=double(area.getInt("halfDepthCm",1000));
-    double cx=ox,cz=oz,wx=hx,wz=hz;
-    if(mode==Handle::Mode::AreaCenterX)cx=valueCm;
-    else if(mode==Handle::Mode::AreaCenterZ)cz=valueCm;
-    else{
-        const bool x=mode==Handle::Mode::AreaWidth||
-            mode==Handle::Mode::AreaWidthNegative;
-        const bool z=mode==Handle::Mode::AreaDepth||
-            mode==Handle::Mode::AreaDepthNegative;
-        if(!x&&!z)return false;
-        const bool positive=mode==Handle::Mode::AreaWidth||
-            mode==Handle::Mode::AreaDepth;
-        const double center=x?cx:cz,half=x?wx:wz;
-        if(symmetric){
-            const double extent=std::clamp(std::abs(valueCm-center),50.,double(evolve::kAreaMaxHalfExtentCm));
-            if(x)wx=extent;else wz=extent;
-        }else{
-            const double opposite=center+(positive?-half:half);
-            double edge=positive?
-                std::clamp(valueCm,opposite+100.,opposite+2.*evolve::kAreaMaxHalfExtentCm):
-                std::clamp(valueCm,opposite-2.*evolve::kAreaMaxHalfExtentCm,opposite-100.);
-            // Match the integer-centimetre even-span rounding of StudioSession.
-            edge=std::round(edge);
-            if(std::fmod(std::abs(edge-opposite),2.)!=0.)
-                edge+=positive?-1.:1.;
-            if(x){cx=(edge+opposite)/2.;wx=std::abs(edge-opposite)/2.;}
-            else {cz=(edge+opposite)/2.;wz=std::abs(edge-opposite)/2.;}
-        }
-    }
-    const auto worldX=std::llround(double(owner.x)*100.)+std::llround(cx);
-    const auto worldZ=std::llround(double(owner.z)*100.)+std::llround(cz);
-    if(!evolve::scale_math::withinBounds(worldX,std::llround(wx),
-           evolve::kAreaCoordinateCm,50,evolve::kAreaMaxHalfExtentCm)||
-       !evolve::scale_math::withinBounds(worldZ,std::llround(wz),
-           evolve::kAreaCoordinateCm,50,evolve::kAreaMaxHalfExtentCm))return false;
-    result={worldX/100.,worldZ/100.,wx/100.,wz/100.};
+    fledge::AreaSpan spanX{area.getInt("offsetXcm",0),area.getInt("halfWidthCm",1000)};
+    fledge::AreaSpan spanZ{area.getInt("offsetZcm",0),area.getInt("halfDepthCm",1000)};
+    const bool center=mode==Handle::Mode::AreaCenterX||mode==Handle::Mode::AreaCenterZ;
+    if(!center&&!alongX(mode)&&!alongZ(mode))return false;
+    const int side=center?0:mode==Handle::Mode::AreaWidth||mode==Handle::Mode::AreaDepth?1:-1;
+    fledge::AreaSpan& moved=mode==Handle::Mode::AreaCenterX||alongX(mode)?spanX:spanZ;
+    moved=fledge::draggedArea(moved,side,std::llround(valueCm),symmetric);
+    const auto worldX=std::llround(double(owner.x)*100.)+spanX.center;
+    const auto worldZ=std::llround(double(owner.z)*100.)+spanZ.center;
+    if(!fledge::areaIsInside(worldX,spanX.half)||!fledge::areaIsInside(worldZ,spanZ.half))return false;
+    result={double(worldX)/100.,double(worldZ)/100.,double(spanX.half)/100.,double(spanZ.half)/100.};
     return true;
+}
+// Centre and half along x, then along z, of an object with an area; false: it has none.
+inline bool pushArea(const editor::DocEntity& e,std::vector<std::int64_t>& rows){
+    const auto& area=e.extra["components"]["EvolveArea"];
+    if(!area.isObject()||!e.extra["components"]["EvolveRegion"].isObject())return false;
+    rows.insert(rows.end(),{std::llround(double(e.x)*100.)+area.getInt("offsetXcm",0),area.getInt("halfWidthCm",0),
+                            std::llround(double(e.z)*100.)+area.getInt("offsetZcm",0),area.getInt("halfDepthCm",0)});
+    return true;
+}
+inline void previewsOf(const std::vector<std::int64_t>& rows,std::vector<AreaPreview>& output){
+    output.reserve(rows.size()/4);
+    for(std::size_t i=0;i<rows.size();i+=4)
+        output.push_back({double(rows[i])/100.,double(rows[i+2])/100.,double(rows[i+1])/100.,double(rows[i+3])/100.});
 }
 // Mirrors the Stage40 group resize ratio and pivot, without mutating MapDoc.
 // Invalid members reject the entire preview rather than drawing partial data.
@@ -320,11 +272,8 @@ inline bool previewGroupResize(const editor::MapDoc& map,
                                std::vector<AreaPreview>& output,
                                render::float3& pivotPoint){
     output.clear();
-    const bool x=mode==Handle::Mode::AreaWidth||
-                 mode==Handle::Mode::AreaWidthNegative;
-    const bool z=mode==Handle::Mode::AreaDepth||
-                 mode==Handle::Mode::AreaDepthNegative;
-    if((!x&&!z)||selected.size()<2||selected.size()>256)return false;
+    const bool x=alongX(mode);
+    if((!x&&!alongZ(mode))||selected.size()<2||selected.size()>256)return false;
     const int activeIndex=map.findEntity(ownerId);
     if(activeIndex<0)return false;
     const auto& active=map.data.entities[std::size_t(activeIndex)];
@@ -338,47 +287,21 @@ inline bool previewGroupResize(const editor::MapDoc& map,
     if(oldHalf<50||newHalf<50)return false;
     const auto n=std::llround(newHalf),d=std::llround(oldHalf);
     if(n<1||n>1000000||d<1||d>1000000)return false;
-    std::vector<const editor::DocEntity*> entities;
-    std::vector<std::int64_t> centers;
-    std::int64_t sum=0;
+    std::vector<std::int64_t> rows,centers;
+    rows.reserve(selected.size()*4);
+    centers.reserve(selected.size());
     for(const auto& id:selected){
-        const int index=map.findEntity(id.rfind("entity:@",0)==0?id.substr(8):id);
-        if(index<0)return false;
-        const auto& e=map.data.entities[std::size_t(index)];
-        const auto& area=e.extra["components"]["EvolveArea"];
-        if(!area.isObject()||!e.extra["components"]["EvolveRegion"].isObject())
-            return false;
-        const auto center=std::llround(double(x?e.x:e.z)*100.)+
-            area.getInt(x?"offsetXcm":"offsetZcm",0);
-        entities.push_back(&e);centers.push_back(center);sum+=center;
+        const int index=mapIndex(map,id);
+        if(index<0||!pushArea(map.data.entities[std::size_t(index)],rows))return false;
+        centers.push_back(rows[rows.size()-(x?4:2)]);
     }
-    const auto shared=std::llround(double(sum)/double(centers.size()));
+    const auto shared=fledge::middleOf(centers);
     pivotPoint=x?render::float3{float(shared)/100.f,.65f,active.z}:
                  render::float3{active.x,.65f,float(shared)/100.f};
-    for(std::size_t i=0;i<entities.size();++i){
-        const auto& e=*entities[i];
-        const auto& area=e.extra["components"]["EvolveArea"];
-        const auto half=area.getInt(x?"halfWidthCm":"halfDepthCm",0);
-        evolve::scale_math::AxisResult transformed;
-        if(!evolve::scale_math::transform(centers[i],half,shared,n,d,
-                                          individual,transformed))return false;
-        const auto scaled=transformed.half;
-        const auto center=transformed.center;
-        AreaPreview preview;
-        preview.centerX=double(e.x)+double(area.getInt("offsetXcm",0))/100.;
-        preview.centerZ=double(e.z)+double(area.getInt("offsetZcm",0))/100.;
-        preview.halfWidth=double(area.getInt("halfWidthCm",0))/100.;
-        preview.halfDepth=double(area.getInt("halfDepthCm",0))/100.;
-        if(x){preview.centerX=double(center)/100.;preview.halfWidth=double(scaled)/100.;}
-        else {preview.centerZ=double(center)/100.;preview.halfDepth=double(scaled)/100.;}
-        if(!evolve::scale_math::withinBounds(std::llround(preview.centerX*100.),
-               std::llround(preview.halfWidth*100.),evolve::kAreaCoordinateCm,
-               50,evolve::kAreaMaxHalfExtentCm)||
-           !evolve::scale_math::withinBounds(std::llround(preview.centerZ*100.),
-               std::llround(preview.halfDepth*100.),evolve::kAreaCoordinateCm,
-               50,evolve::kAreaMaxHalfExtentCm))return false;
-        output.push_back(preview);
-    }
+    const fledge::AreaScale by{shared,n,d},still;
+    const auto scaled=fledge::scaledAreas(rows,x?by:still,x?still:by,individual);
+    if(scaled.empty())return false;
+    previewsOf(scaled,output);
     return true;
 }
 // Stage43 numeric two-axis preview. The same rational inputs and custom
@@ -390,90 +313,29 @@ inline bool previewGroupScale2D(
     std::int64_t pivotXcm,std::int64_t pivotZcm,
     std::vector<AreaPreview>& output,bool individual=false){
     output.clear();
-    if(selected.size()<2||selected.size()>256||
-       numeratorX<1||denominatorX<1||numeratorZ<1||denominatorZ<1||
-       numeratorX>1000000||denominatorX>1000000||
-       numeratorZ>1000000||denominatorZ>1000000)return false;
+    if(selected.size()<2||selected.size()>256)return false;
+    std::vector<std::int64_t> rows;
+    rows.reserve(selected.size()*4);
     std::set<std::string> unique;
     for(const auto& stable:selected){
         if(!unique.insert(stable).second)return false;
-        const std::string id=stable.rfind("entity:@",0)==0?
-            stable.substr(8):stable;
-        const int index=map.findEntity(id);
+        const int index=mapIndex(map,stable);
         if(index<0)return false;
         const auto& entity=map.data.entities[std::size_t(index)];
-        const auto& components=entity.extra["components"];
-        const auto& area=components["EvolveArea"];
-        if(!components["EvolveRegion"].isObject()||
-           !area.isObject()||
-           !lib::worldprocess::extended::validate("EvolveArea",area))return false;
-        const auto cx=std::llround(double(entity.x)*100.)+
-            area.getInt("offsetXcm",0);
-        const auto cz=std::llround(double(entity.z)*100.)+
-            area.getInt("offsetZcm",0);
-        evolve::scale_math::AxisResult tx,tz;
-        if(!evolve::scale_math::transform(cx,area.getInt("halfWidthCm",0),
-                pivotXcm,numeratorX,denominatorX,individual,tx)||
-           !evolve::scale_math::transform(cz,area.getInt("halfDepthCm",0),
-                pivotZcm,numeratorZ,denominatorZ,individual,tz))return false;
-        const auto hx=tx.half,hz=tz.half,nx=tx.center,nz=tz.center;
-        if(!evolve::scale_math::withinBounds(nx,hx,
-               evolve::kAreaCoordinateCm,50,evolve::kAreaMaxHalfExtentCm)||
-           !evolve::scale_math::withinBounds(nz,hz,
-               evolve::kAreaCoordinateCm,50,evolve::kAreaMaxHalfExtentCm))
-            return false;
-        output.push_back({double(nx)/100.,double(nz)/100.,
-                          double(hx)/100.,double(hz)/100.});
+        if(!lib::worldprocess::extended::validate("EvolveArea",entity.extra["components"]["EvolveArea"])||!pushArea(entity,rows))return false;
     }
+    const auto scaled=fledge::scaledAreas(rows,{pivotXcm,numeratorX,denominatorX},{pivotZcm,numeratorZ,denominatorZ},individual);
+    if(scaled.empty())return false;
+    previewsOf(scaled,output);
     return true;
 }
 inline bool extent(const editor::DocEntity& owner,const Handle& handle,
                    render::float3 mouse,float& value) {
-    if(!std::isfinite(mouse.x)||!std::isfinite(mouse.z))return false;
-    if(handle.mode==Handle::Mode::Radius) {
-        const auto dx=double(mouse.x-owner.x),dz=double(mouse.z-owner.z);
-        const double radius=std::hypot(dx,dz);
-        if(!std::isfinite(radius))return false;
-        value=std::clamp(float(radius),.5f,500.f);return true;
-    }
-    if(handle.mode==Handle::Mode::AreaCenterX||
-       handle.mode==Handle::Mode::AreaCenterZ){
-        const double relative=handle.mode==Handle::Mode::AreaCenterX?
-            double(mouse.x-owner.x):double(mouse.z-owner.z);
-        value=float(std::clamp(std::round(relative*100.),
-            -double(evolve::kAreaCoordinateCm),double(evolve::kAreaCoordinateCm)));
-        return true;
-    }
-    // The pointer gives the dragged edge in centimetres relative to map pos.
-    // StudioSession atomically derives both half-extent and center offset,
-    // holding the opposite edge fixed (Stage33 asymmetric resize).
-    if(handle.mode==Handle::Mode::GroupCornerXZ){
-        value=float(std::clamp(std::round((double(mouse.x)-owner.x)*100.),
-            -double(evolve::kAreaCoordinateCm),double(evolve::kAreaCoordinateCm)));
-        return true;
-    }
-    if(handle.mode==Handle::Mode::AreaWidth||
-       handle.mode==Handle::Mode::AreaWidthNegative){
-        value=float(std::clamp(std::round((double(mouse.x)-owner.x)*100.),
-            -double(evolve::kAreaCoordinateCm),double(evolve::kAreaCoordinateCm)));
-        return true;
-    }
-    if(handle.mode==Handle::Mode::AreaDepth||
-       handle.mode==Handle::Mode::AreaDepthNegative){
-        value=float(std::clamp(std::round((double(mouse.z)-owner.z)*100.),
-            -double(evolve::kAreaCoordinateCm),double(evolve::kAreaCoordinateCm)));
-        return true;
-    }
-    if(handle.mode==Handle::Mode::GridWidth){
-        value=std::clamp(float(std::lround(
-            std::abs(double(mouse.x-owner.x))*2/handle.baseline)),1.f,128.f);
-        return true;
-    }
-    if(handle.mode==Handle::Mode::GridHeight){
-        value=std::clamp(float(std::lround(
-            std::abs(double(mouse.z-owner.z))*2/handle.baseline)),1.f,128.f);
-        return true;
-    }
-    return false;
+    // For an edge the pointer gives its place in centimetres from the object. StudioSession derives both the half and the offset of the
+    // centre from it and holds the opposite edge.
+    const float length=fledge::pulledHandle(int(handle.mode),handle.baseline,mouse.x,mouse.z,owner.x,owner.z);
+    if(std::isnan(length))return false;
+    value=length;
+    return true;
 }
 } // namespace nemi::studio::worldprocess_edit

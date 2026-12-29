@@ -6,7 +6,7 @@
 #include "engine/fx/SpectraGpuParticles.h"
 #include "engine/fx/SpectraSceneVolumeWorld.h"
 #include "engine/fx/SpectraSceneVolumetricParticles.h"
-#include "engine/fx/SpectraFunctionalPresets.h"
+#include "engine/fx/SpectraFunctionalAssetTypes.h"
 #include <cstring>
 #include <algorithm>
 #include <chrono>
@@ -500,7 +500,7 @@ void volumetricParticleScene(gfx::Device& d){
     trailWorld.clear();
     auto hybridGraph=graph;std::string error;std::vector<std::string> errors;
     spectra::volume::PresentationGraph hybrid;
-    require(spectra::volume::appendPreset(hybridGraph,"smoke",error)&&
+    require(fledge::editGraph(hybridGraph,"addVolume",Json::parse(R"({"preset":"smoke"})"),error)&&
             spectra::volume::compilePresentationGraph(hybridGraph,Json::object(),hybrid,errors),
             "volumetric hybrid graph compile");
     spectra::volume::SceneHybridDefinition definition{hybrid.particleGraph,hybrid.coupling,true};
@@ -551,10 +551,10 @@ void functionalGasHybrid(gfx::Device& d){
     namespace vol=nemi::spectra::volume;namespace fn=nemi::spectra::functional;
     if(!vol::supportsVolumeRender(d)){std::puts("SKIP functional hybrid HDR capability");return;}
     // Exactly the fx_graph_edit sequence: newFunctional fire, then addVolume smoke.
-    fn::SceneFunctionalAsset fire;std::string error;std::vector<std::string> errors;
+    std::string error;std::vector<std::string> errors;
     Json graph=Json::object();
-    require(fn::presets::make("fire",fire)&&fn::writeFunctionalGraph(fire,graph,error),"functional fire graph");
-    require(vol::appendPreset(graph,"smoke",error),"functional fire + gas smoke graph");
+    require(fledge::editGraph(graph,"newFunctional",Json::parse(R"({"preset":"fire"})"),error),"functional fire graph");
+    require(fledge::editGraph(graph,"addVolume",Json::parse(R"({"preset":"smoke"})"),error),"functional fire + gas smoke graph");
     vol::PresentationGraph compiled;
     require(vol::compilePresentationGraph(graph,Json::object(),compiled,errors)&&
             compiled.functionalVolume&&compiled.volume&&!compiled.particles,"hybrid graph compiles to functional + gas");
@@ -637,7 +637,7 @@ void sceneEffectErrors(gfx::Device& d){
     if(!vol::supportsVolumeRender(d)){std::puts("SKIP scene effect errors HDR capability");return;}
     Json graph=Json::parse(R"({"version":2,"nodes":[],"links":[],"outputs":[]})");
     std::string error;std::vector<std::string> errors;vol::PresentationGraph compiled;
-    require(vol::appendPreset(graph,"smoke",error)&&vol::compilePresentationGraph(graph,Json::object(),compiled,errors)&&
+    require(fledge::editGraph(graph,"addVolume",Json::parse(R"({"preset":"smoke"})"),error)&&vol::compilePresentationGraph(graph,Json::object(),compiled,errors)&&
             compiled.volume,"smoke graph");
     gfx::TextureDesc desc;desc.width=desc.height=side;desc.format=gfx::PixelFormat::RGBA16F;desc.renderTarget=true;
     auto color=d.createTexture(desc);desc.format=gfx::PixelFormat::Depth;

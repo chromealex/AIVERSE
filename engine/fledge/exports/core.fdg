@@ -1,5 +1,7 @@
 // C functions of the parts that belong to core: navigation, spatial search, data, packs, roads.
 
+use amounts
+use atlas_pages
 use blake
 use breaking
 use collections
@@ -11,17 +13,25 @@ use map_flow
 use map_steps
 use map_ways
 use mesh_field
+use meta_host
+use game_data
+use game_rows
+use globs
+use mods
 use msgpack
 use nav_ground
 use navigation/ground as floor_finder
 use pack_file
 use ray_tree
 use real
+use road_edit
 use road_model
+use road_data
 use road_net
 use road_paint
 use road_rows
 use road_shapes
+use road_types
 use sealing
 use signing
 use space_ways
@@ -101,6 +111,43 @@ fn _silent(issue: str) {}
 	return road_model.make(net, kinds, looks, names, cell, ground, has_ground, bridge, number, signals, single, group, issue, tell)
 }
 
+// Kinds of roads from rules "roadTypes": road_types.row says how the row and the texts look.
+@export(nemi_fdg_road_types) fn road_types_of(rules: str, tell: fn(str)) -> [real.Fix]! {
+	let zero = real.Fix { raw: 0 }
+	return road_types.row(road_types.load(rules, zero)?, zero, tell)
+}
+
+// The kinds for the list of the editor, widths in cells.
+@export(nemi_fdg_road_types_said) fn road_types_said(rules: str) -> str! {
+	return road_types.describe(road_types.load(rules, real.Fix { raw: 0 })?)
+}
+
+// The network of roads of a map: road_data.read and road_data.write.
+@export(nemi_fdg_road_read) fn road_read(texts: [u8], spots: [game_data.TextSpot], names: [str], lanes: [int], tell: fn(str)) -> [real.Fix]! {
+	return road_data.read(game_rows.Doc { text: texts, plain: texts, rows: spots }, names, lanes, real.Fix { raw: 0 }, tell)
+}
+
+@export(nemi_fdg_road_write) fn road_write(row: [real.Fix], texts: [str]) -> str! {
+	return road_data.write(row, texts)
+}
+
+@export(nemi_fdg_road_types_float) fn road_types_of_float(rules: str, tell: fn(str)) -> [real.Float]! {
+	let zero = real.Float { v: 0.0 }
+	return road_types.row(road_types.load(rules, zero)?, zero, tell)
+}
+
+@export(nemi_fdg_road_types_said_float) fn road_types_said_float(rules: str) -> str! {
+	return road_types.describe(road_types.load(rules, real.Float { v: 0.0 })?)
+}
+
+@export(nemi_fdg_road_read_float) fn road_read_float(texts: [u8], spots: [game_data.TextSpot], names: [str], lanes: [int], tell: fn(str)) -> [real.Float]! {
+	return road_data.read(game_rows.Doc { text: texts, plain: texts, rows: spots }, names, lanes, real.Float { v: 0.0 }, tell)
+}
+
+@export(nemi_fdg_road_write_float) fn road_write_float(row: [real.Float], texts: [str]) -> str! {
+	return road_data.write(row, texts)
+}
+
 // The cells of a map that a network covers on flat ground: road_rows.cover.
 @export(nemi_fdg_road_cells) fn road_cells(net: [real.Fix], kinds: [str], wide, high: int) -> [u8] {
 	let n = road_rows.read_net(net, kinds, (x, y) => x, false, _silent)
@@ -113,6 +160,15 @@ fn _silent(issue: str) {}
 }
 
 // Searches in three dimensions: space_ways.fdg.
+// A network after a change in the editor: road_edit.changed says how the rows look.
+@export(nemi_fdg_road_changed) fn road_changed(net, order: [real.Fix], kinds: [str], wet: [u8], wide: int) -> [real.Fix]! {
+	return road_edit.changed(net, order, kinds, wet, wide)
+}
+
+@export(nemi_fdg_road_changed_float) fn road_changed_float(net, order: [real.Float], kinds: [str], wet: [u8], wide: int) -> [real.Float]! {
+	return road_edit.changed(net, order, kinds, wet, wide)
+}
+
 @export(nemi_fdg_space_ways) fn space_ways_of(kind: int, size, bricks: [int], blocked: [u32], links: [long], ends: [int], most: int) -> [long] {
 	return space_ways.ways(kind, size, bricks, blocked, links, ends, most)
 }
@@ -180,7 +236,7 @@ fn _silent(issue: str) {}
 }
 
 @export(nemi_fdg_pack_matches) fn pack_matches(pattern, text: str) -> bool {
-	return pack_file.matches(pattern, text)
+	return globs.matches(pattern, text)
 }
 
 @export(nemi_fdg_pack_is_tight) fn pack_is_tight(path: str) -> bool {
@@ -262,7 +318,7 @@ fn _silent(issue: str) {}
 }
 
 @export(nemi_fdg_pack_bytes_text) fn pack_bytes_text(n: long) -> str {
-	return pack_file.bytes_text(n)
+	return amounts.bytes_text(n)
 }
 
 @export(nemi_fdg_pack_report) fn pack_report(paths: [str], entries: [pack_file.PackEntry], copies: [u8], packed: long, top: int) -> str {
@@ -528,3 +584,50 @@ fn _given(b: breaking.Broken, piece: fn(breaking.BreakPiece), triangle: fn(int, 
 	for i in 0..len(t.order) { order[i] = t.order[i] }
 	return mesh_field.nodes(t)
 }
+
+// The game services (engine/meta/Service.h): meta_host.fdg.
+@export(nemi_fdg_meta_wrong) fn meta_wrong(kind, source: str) -> str = meta_host.wrong(kind, source)
+
+@export(nemi_fdg_meta_open) fn meta_open(all, state: str, picked: [str]) -> str! = meta_host.opened(all, state, picked)
+
+@export(nemi_fdg_meta_answer) fn meta_answer(all: str, picked, words: [str], trusted: bool, now, revision, last: long, fetch: fn(str, str) -> str, list: fn(str) -> str, draw: fn(long) -> long, tell: fn(str, str, str)) -> int =
+	meta_host.answer(all, picked, meta_host.Asked { words, trusted, now, revision, last }, fetch, list, draw, tell)
+
+@export(nemi_fdg_meta_view) fn meta_view(all: str, picked: [str], player: str, now, revision: long, fetch: fn(str, str) -> str, list: fn(str) -> str) -> str! = meta_host.view(all, picked, player, now, revision, fetch, list)
+
+@export(nemi_fdg_meta_new_profile) fn meta_new_profile(player: str) -> str = meta_host.new_profile(player)
+
+@export(nemi_fdg_meta_wrong_profile) fn meta_wrong_profile(all, profile: str) -> str = meta_host.wrong_profile(all, profile)
+
+@export(nemi_fdg_meta_purse) fn meta_purse(all, profile, act, args: str, now: long, operation: str, tell: fn(str, str)) -> int = meta_host.use_purse(all, profile, act, args, now, operation, tell)
+
+// Player mods (engine/mods/Mods.h): mods.fdg.
+@export(nemi_fdg_mods_resolve) fn mods_resolve(game, trust: str, always: bool, folders: [str], order: str) -> str! = mods.resolve(game, trust, always, folders, order)
+
+@export(nemi_fdg_mods_content) fn mods_content(path: str, layers, logic: [str], own: str) -> str! = mods.content(path, layers, logic, own)
+
+@export(nemi_fdg_mods_policy) fn mods_policy(game, trust: str) -> str! = mods.policy_text(game, trust)
+
+@export(nemi_fdg_mods_wrong_policy) fn mods_wrong_policy(block: str) -> str = mods.wrong_block(block)
+
+@export(nemi_fdg_mods_order) fn mods_order(source: str) -> str = mods.order_text(source)
+
+@export(nemi_fdg_mods_started) fn mods_started(id, title, author, game, version: str) -> str! = mods.started(id, title, author, game, version)
+
+@export(nemi_fdg_mods_list_files) fn mods_list_files(dir: str) -> str! = mods.list_files(dir)
+
+// Texture atlases (engine/atlas/AtlasFormat.h): atlas_pages.fdg.
+@export(nemi_fdg_atlas_rows) fn atlas_rows(mesh: [f32], w, h: int) -> [int] = atlas_pages.rows_of(mesh, w, h)
+
+@export(nemi_fdg_atlas_read) fn atlas_read(source: str, tell: fn(str)) -> [int]! = atlas_pages.read(source, tell)
+
+@export(nemi_fdg_atlas_written) fn atlas_written(names: [str], numbers: [int]) -> str = atlas_pages.written(names, numbers)
+
+@export(nemi_fdg_atlas_encode) fn atlas_encode(texels: [u32], w, h, flags: int, out: [u32]) { atlas_pages.encode(texels, w, h, flags, out) }
+
+@export(nemi_fdg_atlas_is_page) fn atlas_is_page(head: [u32], bytes: long) -> bool = atlas_pages.is_page(head, bytes)
+
+@export(nemi_fdg_atlas_decode) fn atlas_decode(w, h: int, out: [u8]) { atlas_pages.decode(w, h, out) }
+
+@export(nemi_fdg_atlas_extract) fn atlas_extract(page: [u32], page_w, page_h: int, texture: [int], mesh: [f32], out: [u32], out_w, out_h, dx, dy: int) -> bool =
+	atlas_pages.extract(page, page_w, page_h, texture, mesh, out, out_w, out_h, dx, dy)

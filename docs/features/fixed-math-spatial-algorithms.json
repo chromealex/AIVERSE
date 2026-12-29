@@ -5,12 +5,7 @@
   "changed_paths": [
     "docs/handoffs/algorithms-stage50-noise-benchmark.md",
     "docs/handoffs/fxbisect-optional-2026-12-22.md",
-    "engine/core/FixedCurves.h",
     "engine/core/FixedInterpolation.h",
-    "engine/core/FixedLinear.h",
-    "engine/core/FixedMatrix.h",
-    "engine/core/FixedNumerical.h",
-    "engine/core/FixedQR.h",
     "engine/core/FixedQuaternion.h",
     "engine/core/GraphAnalysis.h",
     "engine/core/GraphFlow.h",

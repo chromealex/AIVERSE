@@ -1,22 +1,19 @@
 #include "VoiceChat.h"
 
-#include "engine/data/Json.h"
+#include "engine/fledge/Call.h"
 
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
 
 namespace nemi::voice {
+using namespace nemi::fledge::detail;
+
 namespace {
 constexpr double kSpeakingHoldSec = 0.3;
 constexpr double kVoiceIdleStopSec = 2.0;     // mixer voice released after this much silence
 constexpr size_t kFeedTarget = size_t(kVoiceFrameSamples) * 3;   // keep ~60 ms queued for the mixer
 
-float rmsDb(std::span<const float> x) {
-    double e = 0;
-    for (float v : x) e += double(v) * v;
-    return float(10.0 * std::log10(std::max(e / double(std::max<size_t>(1, x.size())), 1e-12)));
-}
+int32_t percent(float x) { return int32_t(std::lround(x * 100)); }
 } // namespace
 
 VoiceChat::VoiceChat(audio::AudioEngine* engine, VoiceLink link, VoiceChatSettings s, uint32_t localId)
@@ -185,7 +182,7 @@ void VoiceChat::update(double dt, uint64_t nowMs) {
             if (engine_ && s.voice != audio::kNoVoice && s.feed->available() >= kFeedTarget) break;
             const FrameKind kind = s.jitter.pull(frame_);
             if (kind == FrameKind::Silence && !s.jitter.playing()) break;
-            s.levelDb = rmsDb(frame_);
+            s.levelDb = nemi_fdg_voice_level(view(frame_));
             s.lastAudio = time_;
             if (engine_) {
                 // Proximity needs a known position; switch between 2D and 3D only between talk spurts.
@@ -216,54 +213,48 @@ std::vector<SpeakerInfo> VoiceChat::speakers() const {
     return out;
 }
 
-// Settings blob: integers only (percent, dB), so the text is stable across platforms.
+// The text is written and read by engine/fledge/voice_settings.fdg. It holds whole numbers (percent, dB), the same on every system.
 std::string VoiceChat::saveSettings() const {
-    Json j = Json::object();
-    const char* mode = settings_.mode == TalkMode::OpenMic ? "open" : settings_.mode == TalkMode::Muted ? "muted" : "ptt";
-    j.set("mode", Json::string(mode));
-    j.set("channel", Json::number(int64_t(settings_.channel)));
-    j.set("device", Json::string(settings_.inputDevice));
-    j.set("volume", Json::number(int64_t(std::lround(settings_.outputVolume * 100))));
-    j.set("denoise", Json::fromBool(settings_.capture.denoise));
-    j.set("denoiseDb", Json::number(int64_t(std::lround(settings_.capture.denoiseDb))));
-    j.set("agc", Json::fromBool(settings_.capture.agc));
-    j.set("sensitivityDb", Json::number(int64_t(std::lround(settings_.capture.vadThresholdDb))));
-    j.set("bitrate", Json::number(int64_t(settings_.encoder.bitrate)));
-    j.set("duck", Json::number(int64_t(std::lround(settings_.duckGame * 100))));
-    Json vols = Json::object();
-    for (auto& [id, v] : settings_.speakerVolume) vols.set(std::to_string(id), Json::number(int64_t(std::lround(v * 100))));
-    j.set("speakerVolume", vols);
-    Json muted = Json::array();
-    for (uint32_t id : settings_.muted) muted.push(Json::number(int64_t(id)));
-    j.set("muted", muted);
-    return j.dump(0);
+    const ChatSettings s{.mode = int32_t(settings_.mode),
+                         .channel = settings_.channel,
+                         .volume = percent(settings_.outputVolume),
+                         .denoise_db = int32_t(std::lround(settings_.capture.denoiseDb)),
+                         .sensitivity = int32_t(std::lround(settings_.capture.vadThresholdDb)),
+                         .bitrate = settings_.encoder.bitrate,
+                         .duck = percent(settings_.duckGame),
+                         .denoise = settings_.capture.denoise,
+                         .loudness = settings_.capture.agc};
+    std::vector<ChatVolume> volumes;
+    for (const auto& [id, v] : settings_.speakerVolume) volumes.push_back({id, percent(v)});
+    const std::vector<int64_t> muted(settings_.muted.begin(), settings_.muted.end());
+    const ThreadMemory memory;
+    return text(nemi_fdg_voice_settings_write(s, given(settings_.inputDevice), items(std::span(volumes)), items(std::span(muted))));
 }
 
-bool VoiceChat::loadSettings(const std::string& text) {
-    Json j;
-    try { j = Json::parse(text); } catch (...) { return false; }
-    if (!j.isObject()) return false;
+bool VoiceChat::loadSettings(const std::string& from) {
+    ChatSettings read{};
+    read.channel = settings_.channel;
+    std::vector<ChatVolume> volumes(from.size() / 2 + 1);
+    std::vector<int64_t> muted(volumes.size());
+    int32_t count[2]{};
+    const ThreadMemory memory;
+    const fl_str device = nemi_fdg_voice_settings_read(given(from), {&read, 1}, {volumes.data(), int64_t(volumes.size())}, {muted.data(), int64_t(muted.size())}, {count, 2});
+    if (count[0] < 0) return false;
     VoiceChatSettings s = settings_;
-    const std::string mode = j.getStr("mode", "ptt");
-    s.mode = mode == "open" ? TalkMode::OpenMic : mode == "muted" ? TalkMode::Muted : TalkMode::PushToTalk;
-    s.channel = uint8_t(std::clamp<int64_t>(j.getInt("channel", s.channel), 0, 255));
-    s.inputDevice = j.getStr("device", "");
-    s.outputVolume = float(std::clamp<int64_t>(j.getInt("volume", 100), 0, 200)) / 100.f;
-    s.capture.denoise = j.getBool("denoise", true);
-    s.capture.denoiseDb = float(std::clamp<int64_t>(j.getInt("denoiseDb", 24), 0, 40));
-    s.capture.agc = j.getBool("agc", true);
-    s.capture.vadThresholdDb = float(std::clamp<int64_t>(j.getInt("sensitivityDb", 9), 3, 30));
-    s.encoder.bitrate = int(std::clamp<int64_t>(j.getInt("bitrate", 24000), 6000, 64000));
-    s.duckGame = float(std::clamp<int64_t>(j.getInt("duck", 30), 0, 100)) / 100.f;
+    s.mode = TalkMode(read.mode);
+    s.channel = uint8_t(read.channel);
+    s.outputVolume = float(read.volume) / 100.f;
+    s.capture.denoise = read.denoise;
+    s.capture.denoiseDb = float(read.denoise_db);
+    s.capture.agc = read.loudness;
+    s.capture.vadThresholdDb = float(read.sensitivity);
+    s.encoder.bitrate = read.bitrate;
+    s.duckGame = float(read.duck) / 100.f;
+    s.inputDevice = text(device);
     s.speakerVolume.clear();
-    for (auto& [k, v] : j["speakerVolume"].members()) {
-        char* end = nullptr;
-        const unsigned long id = std::strtoul(k.c_str(), &end, 10);
-        if (end && *end == 0 && !k.empty()) s.speakerVolume[uint32_t(id)] = float(std::clamp<int64_t>(v.integer(100), 0, 200)) / 100.f;
-    }
+    for (int i = 0; i < count[0]; ++i) s.speakerVolume[uint32_t(volumes[size_t(i)].id)] = float(volumes[size_t(i)].percent) / 100.f;
     s.muted.clear();
-    const Json& m = j["muted"];
-    for (size_t i = 0; i < m.size(); ++i) s.muted.insert(uint32_t(m[i].integer(0)));
+    for (int i = 0; i < count[1]; ++i) s.muted.insert(uint32_t(muted[size_t(i)]));
     apply(s);
     return true;
 }

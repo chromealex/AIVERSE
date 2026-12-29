@@ -160,22 +160,9 @@ inline render::float4 horizonExactFieldVertexParameters(
 // receive the same RGB, with only A varying from 0 (base) to 255 (crown).
 // Using world-centimetre noise rather than snapped camera region indices
 // prevents direction or gust snapping on camera-region rebases.
-inline uint32_t horizonSpatialWindVertexColor(
+uint32_t horizonSpatialWindVertexColor(
         int64_t worldXcm,int64_t worldZcm,uint64_t terrainSeed,
-        bool canopyTop) {
-    constexpr int32_t kVariationPeriodCm=240000; // 2.4km
-    const auto channel=[&](uint64_t salt)->uint32_t {
-        const int64_t noise=detail::noise(
-            worldXcm,worldZcm,kVariationPeriodCm,terrainSeed^salt);
-        const int64_t encoded=(noise+65535)*255/131070;
-        return static_cast<uint32_t>(std::clamp<int64_t>(encoded,0,255));
-    };
-    const uint32_t direction=channel(0x444952454354494fULL);
-    const uint32_t amplitude=channel(0x414d504c49545544ULL);
-    const uint32_t phase=channel(0x5048415345484c4fULL);
-    return (canopyTop?0xff000000u:0u)|
-           (phase<<16)|(amplitude<<8)|direction;
-}
+        bool canopyTop);
 
 // Existing rigid-instance sg_anim = {local wind X, local wind Z, phase,
 // secondary gust}. Caller supplies PHYSIS-neutral integer wind and tick.

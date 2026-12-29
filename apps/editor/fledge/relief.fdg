@@ -77,12 +77,16 @@ fn sculpt(c: Corners, op: Brush, d: Dab) -> Touched {
 		}
 		target = sum>0.0 ? target/sum : 0.0
 	}
+	let out = radius*radius*1.001 // surely beside the brush, without a root
 	let wide = r.x1-r.x0+3
 	let before: [i16] = []
 	if op==Smooth { for y in r.y0-1..r.y1+2 { for x in r.x0-1..r.x1+2 { push(before, c.at[_index(c, x, y)]) } } }
 	for y in r.y0..r.y1+1 {
 		for x in r.x0..r.x1+1 {
-			let away = math.hypotf(f32(x)-d.x, f32(y)-d.z)
+			let dx = f32(x)-d.x
+			let dz = f32(y)-d.z
+			if dx*dx+dz*dz>out { continue }
+			let away = math.hypotf(dx, dz)
 			if away>radius { continue }
 			let k = _soft(1.0-away/radius)
 			let i = _index(c, x, y)
@@ -292,9 +296,12 @@ fn coarse_sculpt(at: [i16], cells: int, points: Points, op: Brush, s: Daub) -> i
 	let hits = _Hits { at: [], part: [] }
 	var target: f32 = 0.0
 	var sum: f32 = 0.0
+	let way = points.way
+	let sure = _surely_out(wide)
 	for i in 0..len(points.first) {
-		if points.first[i]!=i { continue }
-		let far = _angle(points, i, s.x, s.y, s.z)
+		let c = way[3*i]*s.x+way[3*i+1]*s.y+way[3*i+2]*s.z
+		if c<sure||points.first[i]!=i { continue }
+		let far = math.acosf(min(max(c, -1.0), 1.0))
 		if far>wide { continue }
 		let t = 1.0-far/wide
 		push(hits.at, i)
@@ -340,18 +347,22 @@ fn coarse_sculpt(at: [i16], cells: int, points: Points, op: Brush, s: Daub) -> i
 	return changed
 }
 
-fn _angle(points: Points, i: int, x, y, z: f32) -> f32 {
-	let c = points.way[3*i]*x+points.way[3*i+1]*y+points.way[3*i+2]*z
-	return math.acosf(min(max(c, -1.0), 1.0))
-}
+// A cosine below that is an angle of more than `wide`, so most points need no acosf.
+fn _surely_out(wide: f32) -> f32 = wide<3.0 ? math.cosf(wide)-0.001 : -2.0
 
 // The mean of the heights no farther than an angle, over the edges of the faces too.
 fn _near(at: [i16], points: Points, of: int, wide: f32) -> f32 {
 	var sum: f32 = 0.0
 	var count: f32 = 0.0
-	for i in 0..len(points.first) {
-		if points.first[i]!=i { continue }
-		if _angle(points, i, points.way[3*of], points.way[3*of+1], points.way[3*of+2])>wide { continue }
+	let way = points.way
+	let first = points.first
+	let x = way[3*of]
+	let y = way[3*of+1]
+	let z = way[3*of+2]
+	let sure = _surely_out(wide)
+	for i in 0..len(first) {
+		let c = way[3*i]*x+way[3*i+1]*y+way[3*i+2]*z
+		if c<sure||first[i]!=i||math.acosf(min(max(c, -1.0), 1.0))>wide { continue }
 		sum += f32(at[i])
 		count += 1.0
 	}

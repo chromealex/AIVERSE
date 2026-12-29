@@ -1,0 +1,434 @@
+// Probes that keep light in space: grids around the eye that get coarser, which probe is asked for new light next, and with how many rays.
+// The twins on the graphics card are engine/compute/shaders/{mixed_probes,probe_lamps,probe_light}.fdg.
+use geometry/space
+use math
+
+const LEVELS = 16
+const _FAR: long = 1<<40 // cells from the origin
+
+value struct Level {
+	x, y, z: long // its first probe, in steps
+	step: f64
+	first: int // the index of its first probe
+}
+
+struct Grid {
+	world, region: long
+	side: int // probes each way
+	levels: [Level]
+}
+
+fn count(g: Grid) -> int = len(g.levels)*g.side*g.side*g.side
+
+// `most`: the most probes of all levels. The steps double from level to level.
+fn grid(world, region: long, eye: space.Vec, step: f64, side, levels, most: int) -> Grid? {
+	if !(step>0.0&&step<=space.LIMIT)||side<2||side>128||levels<1||levels>LEVELS||!space.valid(eye)||long(side*side*side)*levels>most { return none }
+	let g = Grid { world: world, region: region, side: side, levels: [] }
+	var own = step
+	for l in 0..levels {
+		let p = eye*(1.0/own)
+		if max(abs(p.x), max(abs(p.y), abs(p.z)))>=f64(_FAR) { return none }
+		let half = side/2
+		push(g.levels, Level { x: long(floor(p.x))-half, y: long(floor(p.y))-half, z: long(floor(p.z))-half, step: own, first: side*side*side*l })
+		own *= 2.0
+	}
+	return g
+}
+
+// The index of the probe of a level at a place in steps, -1 if the level does not reach it.
+fn index(g: Grid, level: int, x, y, z: long) -> int {
+	if level<0||level>=len(g.levels) { return -1 }
+	let v = g.levels[level]
+	let a = x-v.x
+	let b = y-v.y
+	let c = z-v.z
+	if a<0||b<0||c<0||a>=g.side||b>=g.side||c>=g.side { return -1 }
+	return v.first+int((c*g.side+b)*g.side+a)
+}
+
+value struct Move { from, to: int }
+
+// The probes that `new` shares with `old`: their light stays right.
+fn moves(new, old: Grid) -> [Move] {
+	let out: [Move] = []
+	if new.world!=old.world||new.region!=old.region { return out }
+	for l in 0..min(len(new.levels), len(old.levels)) {
+		let v = new.levels[l]
+		if v.step!=old.levels[l].step { continue }
+		for i in 0..new.side*new.side*new.side {
+			let from = index(old, l, v.x+i%new.side, v.y+i/new.side%new.side, v.z+i/(new.side*new.side))
+			if from>=0 { push(out, Move { from: from, to: v.first+i }) }
+		}
+	}
+	return out
+}
+
+value struct Task {
+	probe, level: int
+	place: space.Vec
+	revision: long
+	age: int // frames; -1 if it has no light yet
+	distance: f64
+}
+
+fn _sooner(a, b: Task) -> bool {
+	if (a.age<0)!=(b.age<0) { return a.age<0 }
+	if a.age!=b.age { return a.age>b.age }
+	if a.level!=b.level { return a.level<b.level }
+	if a.distance!=b.distance { return a.distance<b.distance }
+	return a.probe<b.probe
+}
+
+struct Turn {
+	tasks: [Task] // the most urgent first
+	next: int // for `from` of the next frame
+}
+
+// Looks at `scan` probes after `from` and takes the `most` that need light the most: those without light, then the oldest, the finest and the
+// nearest. `revision_of(level, x, y, z)` is 0 where no probe may be, `last_of(probe, revision)` is the frame of its light, 0 if it has none.
+fn turn(g: Grid, eye: space.Vec, frame, refresh, most, scan, from: int, revision_of: fn(int, long, long, long) -> long, last_of: fn(int, long) -> int) -> Turn {
+	let out = Turn { tasks: [], next: from }
+	let n = count(g)
+	if frame<1||most<1||scan<1||n==0||from<0||!space.valid(eye) { return out }
+	let volume = g.side*g.side*g.side
+	out.next = (from%n+min(scan, n))%n
+	for k in 0..min(scan, n) {
+		let probe = (from%n+k)%n
+		let level = probe/volume
+		let v = g.levels[level]
+		let i = probe-v.first
+		let x = v.x+i%g.side
+		let y = v.y+i/g.side%g.side
+		let z = v.z+i/(g.side*g.side)
+		let revision = revision_of(level, x, y, z)
+		if revision==0 { continue }
+		let last = last_of(probe, revision)
+		let age = last<1||last>frame ? -1 : frame-last
+		if age>=0&&age<refresh { continue }
+		let place = space.vec(f64(x), f64(y), f64(z))*v.step
+		let t = Task { probe: probe, level: level, place: place, revision: revision, age: age, distance: math.sqrt(space.squared_distance(place, eye)) }
+		if len(out.tasks)<most {
+			push(out.tasks, t)
+			_up(out.tasks)
+		} else if _sooner(t, out.tasks[0]) {
+			out.tasks[0] = t
+			_down(out.tasks, len(out.tasks))
+		}
+	}
+	for end in range(1, len(out.tasks)) { // the least urgent is at 0: it goes to the end
+		let last = len(out.tasks)-end
+		let t = out.tasks[0]
+		out.tasks[0] = out.tasks[last]
+		out.tasks[last] = t
+		_down(out.tasks, last)
+	}
+	return out
+}
+
+fn _up(heap: [Task]) {
+	var i = len(heap)-1
+	while i>0&&_sooner(heap[(i-1)/2], heap[i]) {
+		let t = heap[i]
+		heap[i] = heap[(i-1)/2]
+		heap[(i-1)/2] = t
+		i = (i-1)/2
+	}
+}
+
+fn _down(heap: [Task], count: int) {
+	var i = 0
+	while true {
+		var last = i
+		for k in i*2+1..min(i*2+3, count) {
+			if _sooner(heap[last], heap[k]) { last = k }
+		}
+		if last==i { return }
+		let t = heap[i]
+		heap[i] = heap[last]
+		heap[last] = t
+		i = last
+	}
+}
+
+fn _mix(from: long) -> long {
+	var x = from&0xFFFFFFFF
+	x = (x^x>>16)*0x7feb352d&0xFFFFFFFF
+	x = (x^x>>15)*0x846ca68b&0xFFFFFFFF
+	return x^x>>16
+}
+
+// Way `i` of `count` ways all around. The ways of a probe turn from frame to frame.
+fn way(probe, frame, i, count: int) -> space.Vec {
+	let y = 1.0-2.0*(f64(i)+0.5)/f64(count)
+	let angle = 2.0*math.PI*(f64(_mix(probe^_mix(frame)))/4294967296.0+f64(i)*0.6180339887498948482)
+	let r = math.sqrt(max(0.0, 1.0-y*y))
+	return space.vec(r*math.cos(angle), y, r*math.sin(angle))
+}
+
+value struct Source { // light from one place, for a point
+	r, g, b: f64
+	share: f64 // 0..1: how sure it is; 0 if there is none
+}
+
+fn source_right(s: Source) -> bool = s.share>0.0&&s.share<=1.0&&s.r>=0.0&&s.g>=0.0&&s.b>=0.0&&max(s.r, max(s.g, s.b))<math.INF
+
+// The first of the sources that knows an answer, times how sure it is.
+fn first_known(sources: [Source]) -> Source {
+	for s in sources {
+		if source_right(s) { return Source { r: s.r*s.share, g: s.g*s.share, b: s.b*s.share, share: s.share } }
+	}
+	return Source { r: 0.0, g: 0.0, b: 0.0, share: 0.0 }
+}
+
+value struct Kept { // light that a probe keeps
+	r, g, b: f64
+	weight: f64
+	revision: long
+	frame: int
+}
+
+// `old` with new light. Light of an older revision or frame changes nothing, that of a newer revision starts again.
+fn keep(old: Kept, r, g, b, weight, most: f64, revision: long, frame: int) -> Kept {
+	if !(weight>0.0&&weight<math.INF&&most>0.0&&most<math.INF)||!source_right(Source { r: r, g: g, b: b, share: 1.0 })||revision<1||frame<1 { return old }
+	if old.revision>revision||old.revision==revision&&old.frame>frame { return old }
+	let w = min(weight, most)
+	let before = old.revision==revision ? min(old.weight, most-w) : 0.0
+	let sum = before+w
+	return Kept { r: (old.r*before+r*w)/sum, g: (old.g*before+g*w)/sum, b: (old.b*before+b*w)/sum, weight: sum, revision: revision, frame: frame }
+}
+
+enum State { Unknown, Active, Off }
+
+value struct Seen {
+	state: State
+	share: f64 // of the rays that found an answer
+}
+
+// Rays without an answer never prove that a probe is inside something: only a probe that was left out is off.
+fn state(hits, clear, unknown: long, left_out: bool, least: f64) -> Seen {
+	let all = hits+clear+unknown
+	if left_out { return Seen { state: State.Off, share: 0.0 } }
+	if all<=0||!(least>0.0&&least<=1.0) { return Seen { state: State.Unknown, share: 0.0 } }
+	let share = f64(hits+clear)/f64(all)
+	return Seen { state: share<least ? State.Unknown : State.Active, share: share }
+}
+
+// A probe that is off is asked again after `retry` frames, never if that is 0.
+fn wants_light(s: State, frames_ago, retry: int) -> bool = s!=State.Off||retry>0&&frames_ago>=retry
+
+value struct Place {
+	offset: space.Vec // from the place in the grid
+	known, moved: bool
+}
+
+// Moves a probe away from surfaces in up to three steps, less than half a step of the grid. `free(place)` is how far the nearest surface is,
+// below 0 if that is not known.
+fn relocate(base, before: space.Vec, step, wanted: f64, free: fn(space.Vec) -> f64) -> Place {
+	var out = Place { offset: before, known: false, moved: false }
+	let limit = step*0.45
+	if !(step>0.0&&step<=space.LIMIT&&wanted>0.0&&wanted<math.INF)||!space.valid(base)||!space.valid(before)||space.squared_distance(before, space.vec(0.0, 0.0, 0.0))>limit*limit { return out }
+	var best = free(base+before)
+	if !(best>=0.0&&best<math.INF) { return out }
+	out.known = true
+	let d = step*0.15
+	for _ in 0..3 {
+		if best>=wanted { break }
+		var next = out.offset
+		var most = best
+		for turn in [space.vec(-d, 0.0, 0.0), space.vec(d, 0.0, 0.0), space.vec(0.0, -d, 0.0), space.vec(0.0, d, 0.0), space.vec(0.0, 0.0, -d), space.vec(0.0, 0.0, d)] {
+			let there = out.offset+turn
+			if space.squared_distance(there, space.vec(0.0, 0.0, 0.0))>limit*limit { continue }
+			let room = free(base+there)
+			if room<math.INF&&room>most+step*0.0001 {
+				most = room
+				next = there
+			}
+		}
+		if most<=best { break }
+		best = most
+		out = Place { offset: next, known: true, moved: true }
+	}
+	return out
+}
+
+// How many rays a pixel gets, from the time that they took. One for each effect of a camera.
+struct Budget {
+	least, most: int
+	goal: f64 // milliseconds
+	rays: int // now
+	mean: f64 // milliseconds, 0 if not known
+	over, under: int // frames in a row
+	frame: long // of the last time
+}
+
+fn budget(least, start, most: int, goal: f64) -> Budget? {
+	if least<1||least>start||start>most||most>1024||!(goal>0.0&&goal<math.INF) { return none }
+	return Budget { least: least, most: most, goal: goal, rays: start, mean: 0.0, over: 0, under: 0, frame: -1 }
+}
+
+// The time of a frame, below 0 if it was not measured. `pressure`: the device is too hot or out of memory, half of the rays go at once.
+fn measured(b: Budget, frame: long, time: f64, pressure: bool) {
+	if frame<=b.frame||!(time<math.INF) { return }
+	b.frame = frame
+	if pressure||time<0.0 {
+		b.over = 0
+		b.under = 0
+		if pressure {
+			b.rays = max(b.least, b.rays/2)
+			b.mean = 0.0
+		}
+		return
+	}
+	b.mean = b.mean>0.0 ? b.mean*0.85+time*0.15 : time
+	b.over = b.mean>b.goal*1.1 ? b.over+1 : 0
+	b.under = b.mean<b.goal*0.65 ? b.under+1 : 0
+	if b.over>=8 {
+		b.rays = max(b.least, b.rays-1)
+		b.over = 0
+	}
+	if b.under>=60 {
+		b.rays = min(b.most, b.rays+1)
+		b.under = 0
+	}
+}
+
+// Rays for each of `pixels` if `left` rays are left; 0 means to skip the effect, not that nothing is seen.
+fn choose(b: Budget, pixels, left: long) -> int {
+	if pixels<1||left<1 { return 0 }
+	let most = left/pixels
+	return most<b.least ? 0 : int(min(long(b.rays), most))
+}
+
+enum Quality { Low, Medium, High, Ultra }
+enum Way { Nothing, Screen, Field, Rays, Probes }
+
+value struct Plan {
+	divisor: int // of the size of the picture
+	screen_steps, field_steps, rays, probes: int
+	history: bool
+	first, second, last: Way
+}
+
+// What to trace with. `depth`, `field`, `rays`, `probes`: what is ready now, not only supported.
+fn plan(quality: Quality, depth, field, rays, probes, hot: bool) -> Plan {
+	let cold = match quality { Quality.Low => 0, Quality.Medium => 1, Quality.High => 2, Quality.Ultra => 3 }
+	let level = hot ? max(cold-1, 0) : cold
+	let last = probes ? Way.Probes : Way.Nothing
+	let around = level==3&&rays ? Way.Rays : level>=2&&field ? Way.Field : Way.Nothing
+	let screen = level>0&&depth
+	let any = screen||around!=Way.Nothing
+	return Plan {
+		divisor: level>=2 ? 2 : 4,
+		screen_steps: screen ? (level==1 ? 12 : 24) : 0,
+		field_steps: around==Way.Field ? 16 : 0,
+		rays: any ? 1 : 0,
+		probes: probes&&level>=2 ? 16 : 0,
+		history: any,
+		first: screen ? Way.Screen : around,
+		second: screen ? around : Way.Nothing,
+		last: last,
+	}
+}
+
+fn _grid(eye: space.Vec) -> Grid = grid(1, 2, eye, 0.5, 8, 3, 5000)??Grid { world: 0, region: 0, side: 0, levels: [] }
+
+test "grids around the eye" {
+	let g = _grid(space.vec(0.3, -0.2, 10.0))
+	assert count(g)==1536&&g.levels[0].x==-4&&g.levels[0].y==-5&&g.levels[0].z==16&&g.levels[2].step==2.0
+	assert index(g, 0, -4, -5, 16)==0&&index(g, 1, g.levels[1].x+1, g.levels[1].y+2, g.levels[1].z+3)==512+1+16+192
+	assert index(g, 0, 4, -5, 16)==-1&&index(g, 3, 0, 0, 0)==-1
+	let next = _grid(space.vec(0.8, -0.2, 10.0))
+	let same = moves(next, g)
+	assert len(same)==7*64+512*2
+	assert same[0].from==1&&same[0].to==0
+	if let _ = grid(1, 2, space.vec(0.0, 0.0, 0.0), 0.5, 8, 3, 1535) { assert false }
+	if let _ = grid(1, 2, space.vec(math.INF, 0.0, 0.0), 0.5, 8, 3, 5000) { assert false }
+}
+
+test "which probe is next" {
+	let eye = space.vec(0.3, 0.2, 0.1)
+	let g = _grid(eye)
+	let last_of: fn(int, long) -> int = (p, r) => p%7==0 ? 0 : 100-p%50
+	let all: [Task] = []
+	for l in 0..3 {
+		for i in 0..512 {
+			let probe = l*512+i
+			let v = g.levels[l]
+			let place = space.vec(f64(v.x+i%8), f64(v.y+i/8%8), f64(v.z+i/64))*v.step
+			let age = probe%7==0 ? -1 : probe%50
+			if i%5!=0&&(age<0||age>=10) { push(all, Task { probe: probe, level: l, place: place, revision: 3, age: age, distance: math.sqrt(space.squared_distance(place, eye)) }) }
+		}
+	}
+	let revision_of: fn(int, long, long, long) -> long = (l, x, y, z) => index(g, l, x, y, z)%512%5!=0 ? 3 : 0
+	let t = turn(g, eye, 100, 10, 40, 5000, 77, revision_of, last_of)
+	assert len(t.tasks)==40&&t.next==77
+	for k in 0..40 { // each is the most urgent of those that are left
+		var best = 0
+		for i in 1..len(all) {
+			if _sooner(all[i], all[best]) { best = i }
+		}
+		assert all[best].probe==t.tasks[k].probe&&space.squared_distance(t.tasks[k].place, all[best].place)==0.0
+		remove(all, best)
+	}
+	assert turn(g, eye, 100, 10, 40, 100, 1500, revision_of, last_of).next==64
+}
+
+test "ways all around" {
+	var sum = space.vec(0.0, 0.0, 0.0)
+	for i in 0..64 {
+		let w = way(12, 5, i, 64)
+		assert abs(space.squared_distance(w, space.vec(0.0, 0.0, 0.0))-1.0)<0.000000001
+		sum = sum+w
+	}
+	assert max(abs(sum.x), max(abs(sum.y), abs(sum.z)))<1.0
+	assert abs(way(12, 5, 0, 64).x-way(12, 6, 0, 64).x)>0.0
+	assert _mix(12)==2631693420&&_mix(4000000000)==3372330522
+}
+
+fn _same(a, b: Kept) -> bool = a.r==b.r&&a.g==b.g&&a.b==b.b&&a.weight==b.weight&&a.revision==b.revision&&a.frame==b.frame
+
+test "light that is kept" {
+	var k = keep(Kept { r: 0.0, g: 0.0, b: 0.0, weight: 0.0, revision: 0, frame: 0 }, 1.0, 2.0, 3.0, 1.0, 4.0, 5, 1)
+	k = keep(k, 3.0, 2.0, 1.0, 1.0, 4.0, 5, 2)
+	assert k.r==2.0&&k.g==2.0&&k.b==2.0&&k.weight==2.0
+	assert _same(keep(k, 9.0, 9.0, 9.0, 1.0, 4.0, 4, 3), k)&&_same(keep(k, 9.0, 9.0, 9.0, 1.0, 4.0, 5, 1), k)&&_same(keep(k, -1.0, 9.0, 9.0, 1.0, 4.0, 6, 3), k)
+	k = keep(k, 9.0, 8.0, 7.0, 9.0, 4.0, 6, 3)
+	assert k.r==9.0&&k.weight==4.0
+	let s = first_known([Source { r: 1.0, g: 1.0, b: 1.0, share: 0.0 }, Source { r: -1.0, g: 1.0, b: 1.0, share: 1.0 }, Source { r: 4.0, g: 2.0, b: 0.0, share: 0.5 }])
+	assert s.r==2.0&&s.g==1.0&&s.share==0.5&&first_known([]).share==0.0
+}
+
+test "a probe near a wall" {
+	assert state(0, 0, 9, false, 0.5).state==State.Unknown&&state(4, 2, 2, false, 0.5).share==0.75&&state(4, 2, 2, false, 0.5).state==State.Active&&state(9, 0, 0, true, 0.5).state==State.Off
+	assert !wants_light(State.Off, 100, 0)&&wants_light(State.Off, 100, 60)&&wants_light(State.Unknown, 0, 0)
+	let zero = space.vec(0.0, 0.0, 0.0)
+	let wall: fn(space.Vec) -> f64 = p => abs(p.x-0.95)
+	let r = relocate(space.vec(1.0, 0.0, 0.0), zero, 1.0, 0.4, wall)
+	assert r.known&&r.moved&&abs(r.offset.x-0.45)<0.000001||abs(r.offset.x-0.3)<0.000001
+	assert !relocate(space.vec(3.0, 0.0, 0.0), zero, 1.0, 0.4, wall).moved
+	assert !relocate(zero, zero, 1.0, 0.4, p => -1.0).known
+}
+
+test "rays that fit into the time" {
+	if let b = budget(1, 4, 6, 1.0) {
+		for i in 0..8 { measured(b, i, 2.0, false) }
+		assert b.rays==3&&choose(b, 1000, 1000000)==3&&choose(b, 1000, 2500)==2&&choose(b, 1000, 999)==0
+		measured(b, 7, 9.0, true) // an old frame
+		assert b.rays==3
+		measured(b, 8, 0.0, true)
+		assert b.rays==1
+		for i in 9..69 { measured(b, i, 0.2, false) }
+		assert b.rays==2
+	} else { assert false }
+	if let _ = budget(2, 1, 6, 1.0) { assert false }
+}
+
+test "what to trace with" {
+	let low = plan(Quality.Low, true, true, true, true, false)
+	assert low.first==Way.Nothing&&low.last==Way.Probes&&low.rays==0&&!low.history&&low.divisor==4
+	let ultra = plan(Quality.Ultra, true, true, true, true, false)
+	assert ultra.first==Way.Screen&&ultra.second==Way.Rays&&ultra.screen_steps==24&&ultra.field_steps==0&&ultra.probes==16
+	let hot = plan(Quality.Ultra, false, true, true, false, true)
+	assert hot.first==Way.Field&&hot.field_steps==16&&hot.last==Way.Nothing&&hot.divisor==2
+	assert plan(Quality.Medium, true, true, true, true, false).screen_steps==12
+}

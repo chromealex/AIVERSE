@@ -82,7 +82,7 @@ void fields(auto& a, FxCollision& c) {
         StaticSdfVolume none;
         std::string nowhere;
         const bool filed = !a.whole && c.staticSdf.dimension > kStaticSdfInlineMaxDimension;
-        if (a.distances && filed && !validSdfResourcePath(c.staticSdfAsset)) throw std::runtime_error("High-resolution SDF requires external asset export");
+        if (a.distances && filed && !nemi_fdg_volume_path(detail::given(c.staticSdfAsset), detail::given(".sdfbin"))) throw std::runtime_error("High-resolution SDF requires external asset export");
         pass(a, a.distances && !filed ? c.staticSdf : none, a.distances && filed ? c.staticSdfAsset : nowhere);
     } else pass(a, c.staticSdf, c.staticSdfAsset);
 }

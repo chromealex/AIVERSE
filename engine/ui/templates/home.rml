@@ -24,10 +24,10 @@
         <div class="screen-body home-body">
             <h1 class="home-name">{{game.name}}</h1>
             <div class="home-menu">
-                <button class="big primary" onclick="ui.open('levels')">@meta.play</button>
-                <button class="big" onclick="ui.open('shop')">@meta.shop</button>
-                <button class="big" onclick="ui.open('profile')">@meta.profile</button>
-                <button class="big" onclick="ui.open('settings')">@meta.settings</button>
+                <button class="big primary" data-event-click="open('levels')">@meta.play</button>
+                <button class="big" data-event-click="open('shop')">@meta.shop</button>
+                <button class="big" data-event-click="open('profile')">@meta.profile</button>
+                <button class="big" data-event-click="open('settings')">@meta.settings</button>
             </div>
         </div>
     </div>

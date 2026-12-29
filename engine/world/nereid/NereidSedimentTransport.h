@@ -7,9 +7,6 @@
 #include "NereidErosion.h"
 #include <algorithm>
 #include <cstdint>
-#include <limits>
-#include <map>
-#include <set>
 #include <span>
 #include <stdexcept>
 #include <utility>
@@ -44,33 +41,6 @@ struct SedimentTransportStep {
     uint64_t totalBeforeCm=0,totalAfterCm=0,totalMovedCm=0;
 };
 
-namespace sediment_detail {
-inline uint64_t absoluteRaw(int64_t value){
-    return value<0 ? uint64_t(0)-uint64_t(value) : uint64_t(value);
-}
-inline uint32_t absoluteFlowCmPerSec(Real flow){
-    const uint64_t raw=absoluteRaw(q16(flow));
-    const uint64_t speed=raw>50000ull*kQ16One/100 ?
-        50000ull:(raw*100ull+kQ16One/2)/kQ16One;
-    return uint32_t(speed);
-}
-// Shared fractional advection kernel. distance is in centimetres, velocity
-// is Fixed m/s. Split the volume product to avoid overflow for cm^3 banks.
-inline uint64_t transferFractionMicro(Real velocity,uint32_t distanceCm,uint32_t dtMs){
-    if(!distanceCm)return 0;
-    constexpr uint64_t micro=1000000;
-    const auto bounded=std::min<uint64_t>(absoluteRaw(q16(velocity)),50000ull*kQ16One/100);
-    return std::min<uint64_t>(micro,bounded*100ull*dtMs*1000ull/
-        (uint64_t(kQ16One)*distanceCm));
-}
-inline uint64_t fractionalTransfer(uint64_t amount,uint64_t fraction,uint32_t& carry){
-    constexpr uint64_t micro=1000000;
-    const uint64_t remainder=(amount%micro)*fraction+carry;
-    carry=uint32_t(remainder%micro);
-    return (amount/micro)*fraction+remainder/micro;
-}
-} // namespace sediment_detail
-
 inline SedimentTransportStep advectSuspendedSediment(
         std::vector<SedimentTransportCell> input,
         int32_t gridSpacingCm,uint32_t dtMs,
@@ -83,88 +53,43 @@ inline SedimentTransportStep advectSuspendedSediment(
         throw std::invalid_argument("NEREID sediment transport limits");
     if(linkedBodies.size()>1024u)
         throw std::length_error("NEREID sediment water confluence link budget");
-    std::set<std::pair<uint64_t,uint64_t>> allowedLinks;
+    std::vector<uint64_t> links;
+    links.reserve(2*linkedBodies.size());
     for(const auto& link:linkedBodies){
         if(!link.inlet.valid() || !link.outlet.valid() ||
            link.inlet==link.outlet)
             throw std::invalid_argument("NEREID invalid sediment water linkage");
-        allowedLinks.insert({
-            link.inlet.packed(),link.outlet.packed()});
+        links.push_back(link.inlet.packed());
+        links.push_back(link.outlet.packed());
     }
     // Canonical order is independent of ECS allocation / current job order.
-    std::sort(input.begin(),input.end(),
-        [](const auto& a,const auto& b){
-            return a.gridX==b.gridX ?
-                a.gridZ<b.gridZ : a.gridX<b.gridX;
-        });
-    std::map<std::pair<int64_t,int64_t>,size_t> lookup;
+    const size_t n=input.size();
+    std::vector<int64_t> cells(7*n);
+    std::vector<uint64_t> names(n);
+    std::vector<int32_t> from(n);
+    for(size_t i=0;i<n;++i){
+        const auto& c=input[i];
+        const int64_t numbers[]={c.gridX,c.gridZ,c.suspendedCm,c.carryMicroCm,c.wetContactPermille,q16(c.flow.x),q16(c.flow.z)};
+        std::copy_n(numbers,7,&cells[7*i]);
+        names[i]=c.waterBody.packed();
+    }
+    if(!fledge::orderSediment(cells,names,from))
+        throw std::invalid_argument("NEREID duplicate/invalid sediment cell");
     SedimentTransportStep result;
-    result.cells=std::move(input);
-    for(size_t i=0;i<result.cells.size();++i){
-        const auto& cell=result.cells[i];
-        if(cell.suspendedCm>1000000u ||
-           cell.carryMicroCm>=1000000u ||
-           cell.wetContactPermille>1000u ||
-           cell.gridX<-100000000 || cell.gridX>100000000 ||
-           cell.gridZ<-100000000 || cell.gridZ>100000000 ||
-           !lookup.emplace(
-               std::make_pair(cell.gridX,cell.gridZ),i).second)
-            throw std::invalid_argument("NEREID duplicate/invalid sediment cell");
-        result.totalBeforeCm+=cell.suspendedCm;
-    }
-    std::vector<uint32_t> outgoing(result.cells.size(),0u);
-    std::vector<uint32_t> incoming(result.cells.size(),0u);
-    for(size_t i=0;i<result.cells.size();++i){
-        auto& source=result.cells[i];
-        if(!source.waterBody.valid() ||
-           !source.wetContactPermille || !source.suspendedCm)
-            continue;
-        const auto xRaw=q16(source.flow.x),zRaw=q16(source.flow.z);
-        const bool alongX=sediment_detail::absoluteRaw(xRaw)>=
-                          sediment_detail::absoluteRaw(zRaw);
-        const int64_t direction=alongX ?
-            (xRaw>0?1:(xRaw<0?-1:0)) :
-            (zRaw>0?1:(zRaw<0?-1:0));
-        if(!direction)continue;
-        const int64_t targetX=source.gridX+(alongX?direction:0);
-        const int64_t targetZ=source.gridZ+(alongX?0:direction);
-        const auto found=lookup.find({targetX,targetZ});
-        if(found==lookup.end())continue;
-        const size_t j=found->second;
-        const auto& target=result.cells[j];
-        if(!target.waterBody.valid() || !target.wetContactPermille ||
-           (target.waterBody!=source.waterBody &&
-            !allowedLinks.contains({
-                source.waterBody.packed(),target.waterBody.packed()})))
-            continue;
-
-        // Avoid integer "dead zones" at low flow (e.g. 1 cm/s at a
-        // 100cm cell and 16ms tick). Keep sub-centimetre mass in MICRO-cm
-        // units, using Fixed raw velocity before rounding to cm/s.
-        // 1m/s on a 1m grid over 16ms -> fraction 16000/1e6.
-        const auto fraction=sediment_detail::transferFractionMicro(
-            alongX?source.flow.x:source.flow.z,uint32_t(gridSpacingCm),dtMs);
-        const uint32_t desired=uint32_t(std::min<uint64_t>(
-            settings.maxTransferCmPerTick,
-            sediment_detail::fractionalTransfer(source.suspendedCm,fraction,source.carryMicroCm)));
-        // Conservative target capacity, intentionally not counting its
-        // simultaneous outgoing transfer as free space. This costs some
-        // throughput at a full estuary but guarantees no overflow.
-        const uint32_t available=1000000u-target.suspendedCm-
-            incoming[j];
-        const uint32_t moved=std::min({
-            desired,source.suspendedCm,available});
-        if(!moved)continue;
-        outgoing[i]+=moved;
-        incoming[j]+=moved;
-        result.totalMovedCm+=moved;
-        result.transfers.push_back({
-            source.gridX,source.gridZ,targetX,targetZ,moved});
-    }
-    for(size_t i=0;i<result.cells.size();++i){
-        auto& cell=result.cells[i];
-        cell.suspendedCm=cell.suspendedCm-outgoing[i]+incoming[i];
+    for(size_t i=0;i<n;++i)result.totalBeforeCm+=uint64_t(cells[7*i+2]);
+    const auto moves=fledge::carrySediment(cells,names,links,gridSpacingCm,dtMs,settings.maxTransferCmPerTick);
+    result.cells.reserve(n);
+    for(size_t i=0;i<n;++i){
+        auto& cell=result.cells.emplace_back(input[size_t(from[i])]);
+        cell.suspendedCm=uint32_t(cells[7*i+2]);
+        cell.carryMicroCm=uint32_t(cells[7*i+3]);
         result.totalAfterCm+=cell.suspendedCm;
+    }
+    for(size_t i=0;i<moves.size();i+=3){
+        const auto& a=result.cells[size_t(moves[i])];
+        const auto& b=result.cells[size_t(moves[i+1])];
+        result.transfers.push_back({a.gridX,a.gridZ,b.gridX,b.gridZ,uint32_t(moves[i+2])});
+        result.totalMovedCm+=uint32_t(moves[i+2]);
     }
     if(result.totalAfterCm!=result.totalBeforeCm)
         throw std::logic_error("NEREID sediment mass is not conserved");

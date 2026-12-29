@@ -1,0 +1,311 @@
+// The actions and contexts that every game can start from: a character on foot, units seen from above, a headset, and a headset that
+// keyboard and mouse drive.
+use input_file as file
+
+// One line each: names of actions after their type; `context` with its priority; or an action with a control, then what is done with the
+// value (`up`: x counts as y, `back`: x counts as z, `minus`, `rest`: nothing below it) and when it fires (`pressed`, `with` another one). A `shared` control stays
+// free for others. Bindings have the numbers 1, 2, 3 ... in their context, and saved profiles use them: add new ones at the end.
+
+let _character = [
+	"axis2D Move Look LookStick",
+	"bool Fire Aim Jump Sprint Crouch Reload Melee Block LockOn Prone ShowInventory Frag Smoke Flash Heal Interact Drop",
+	"bool Plant Vault Buy Weapon1 Weapon2 Weapon3 Weapon4 Attach1 Attach2 Attach3 Dash Grapple Glide",
+	"context Character 0 on",
+	"Move W up",
+	"Move S up minus",
+	"Move A minus",
+	"Move D",
+	"Move gamepadAxis.LX rest 0.13",
+	"Move gamepadAxis.LY rest 0.13 up minus",
+	"Look mouseAxis.x",
+	"Look mouseAxis.y up",
+	"LookStick gamepadAxis.RX rest 0.13",
+	"LookStick gamepadAxis.RY rest 0.13 up",
+	"Fire mouseButton.left",
+	"Fire gamepadAxis.RT rest 0.1",
+	"Aim mouseButton.right",
+	"Aim gamepadAxis.LT rest 0.1",
+	"Jump Space pressed",
+	"Jump gamepadButton.A pressed",
+	"Sprint LeftShift",
+	"Sprint gamepadButton.LStick",
+	"Crouch LeftCtrl",
+	"Crouch gamepadButton.B",
+	"Reload R",
+	"Reload gamepadButton.X",
+	"Melee Z",
+	"Block LeftAlt",
+	"LockOn T",
+	"ShowInventory Tab",
+	"Prone V pressed",
+	"Frag G pressed",
+	"Smoke X pressed",
+	"Flash C pressed",
+	"Heal H pressed",
+	"Interact E pressed",
+	"Drop Q pressed",
+	"Plant P pressed",
+	"Vault F pressed",
+	"Buy B pressed",
+	"Weapon1 Num1 pressed",
+	"Weapon2 Num2 pressed",
+	"Weapon3 Num3 pressed",
+	"Weapon4 Num4 pressed",
+	"Attach1 F1 pressed",
+	"Attach2 F2 pressed",
+	"Attach3 F3 pressed",
+	"Interact gamepadButton.Y pressed",
+	"Dash K",
+	"Dash gamepadButton.RB",
+	"Grapple gamepadButton.LB",
+	"Glide Space",
+	"Glide gamepadButton.A",
+	"Grapple mouseButton.middle",
+	"Grapple J",
+]
+
+let _units = [
+	"bool AttackMove Patrol Repair Reclaim Stop Hold FocusCamera Move",
+	"axis2D CameraPan IdleCameraPan",
+	"bool Select Command",
+	"axis1D CameraZoom",
+	"bool CameraDragHold",
+	"axis2D CameraDrag TopDownMove",
+	"bool TopDownFire TopDownAim TopDownEnter TopDownWeaponNext TopDownWeaponPrev TopDownWeapon1 TopDownWeapon2",
+	"bool TopDownWeapon3 TopDownWeapon4 TopDownWeapon5 TopDownWeapon6 TopDownWeapon7 TopDownWeapon8 TopDownWeapon9",
+	"bool CameraOrbitHold",
+	"axis1D CameraOrbit CameraTilt",
+	"bool DirectControlInteract DirectControlChoice1 DirectControlChoice2 DirectControlChoice3 DirectControlChoice4",
+	"bool DirectControlChoice5 DirectControlChoice6 DirectControlChoice7 DirectControlChoice8 DirectControlChoice9",
+	"axis2D CameraTouchDrag CameraTouchPan",
+	"axis1D CameraPinch CameraTwist PlanetRotate PlanetPitch",
+	"bool PlanetNextBody",
+	"axis2D PossessedMove",
+	"bool PossessedFire PossessedWalk PossessedCrouch",
+	"axis2D PossessedLook",
+	"context Units.Gameplay 0 on",
+	"AttackMove A pressed",
+	"Patrol P pressed",
+	"Repair R pressed",
+	"Reclaim E pressed",
+	"Stop S pressed",
+	"Hold H pressed",
+	"FocusCamera Space pressed",
+	"Move M pressed",
+	"context Units.Camera 0 on",
+	"CameraPan Up up shared",
+	"CameraPan Down up minus shared",
+	"CameraPan Left minus shared",
+	"CameraPan Right shared",
+	"IdleCameraPan W up shared",
+	"IdleCameraPan S up minus shared",
+	"IdleCameraPan A minus shared",
+	"IdleCameraPan D shared",
+	"context Units.Pointer 0 on",
+	"Select mouseButton.left pressed shared",
+	"Command mouseButton.right pressed shared",
+	"CameraZoom mouseWheel.y shared",
+	"CameraDragHold mouseButton.middle shared",
+	"CameraDrag mouseAxis.x with CameraDragHold shared",
+	"CameraDrag mouseAxis.y up with CameraDragHold shared",
+	"context Units.DirectControl 100 off",
+	"TopDownMove W up shared",
+	"TopDownMove Up up shared",
+	"TopDownMove S up minus shared",
+	"TopDownMove Down up minus shared",
+	"TopDownMove A minus shared",
+	"TopDownMove Left minus shared",
+	"TopDownMove D shared",
+	"TopDownMove Right shared",
+	"TopDownFire Space shared",
+	"TopDownFire mouseButton.right shared",
+	"TopDownAim mouseButton.left shared",
+	"TopDownEnter F pressed shared",
+	"TopDownEnter Enter pressed shared",
+	"TopDownWeaponNext X pressed shared",
+	"TopDownWeaponNext Tab pressed shared",
+	"TopDownWeaponPrev Z pressed shared",
+	"TopDownWeapon1 Num1 pressed shared",
+	"TopDownWeapon2 Num2 pressed shared",
+	"TopDownWeapon3 Num3 pressed shared",
+	"TopDownWeapon4 Num4 pressed shared",
+	"TopDownWeapon5 Num5 pressed shared",
+	"TopDownWeapon6 Num6 pressed shared",
+	"TopDownWeapon7 Num7 pressed shared",
+	"TopDownWeapon8 Num8 pressed shared",
+	"TopDownWeapon9 Num9 pressed shared",
+	"CameraOrbitHold mouseButton.middle shared",
+	"CameraOrbit mouseAxis.x with CameraOrbitHold shared",
+	"CameraTilt mouseAxis.y with CameraOrbitHold shared",
+	"DirectControlInteract E pressed shared",
+	"DirectControlChoice1 Num1 pressed shared",
+	"DirectControlChoice2 Num2 pressed shared",
+	"DirectControlChoice3 Num3 pressed shared",
+	"DirectControlChoice4 Num4 pressed shared",
+	"DirectControlChoice5 Num5 pressed shared",
+	"DirectControlChoice6 Num6 pressed shared",
+	"DirectControlChoice7 Num7 pressed shared",
+	"DirectControlChoice8 Num8 pressed shared",
+	"DirectControlChoice9 Num9 pressed shared",
+	"context Units.Gestures 0 on",
+	"CameraTouchDrag touch.1 shared",
+	"CameraTouchDrag touch.2 up shared",
+	"CameraTouchPan touch.4 shared",
+	"CameraTouchPan touch.5 up shared",
+	"CameraPinch touch.3 shared",
+	"CameraTwist touch.6 shared",
+	"context Units.Planet 80 off",
+	"PlanetRotate Q shared",
+	"PlanetRotate E minus shared",
+	"PlanetPitch PageUp shared",
+	"PlanetPitch PageDown minus shared",
+	"PlanetNextBody Tab pressed shared",
+	"context Units.Possession 100 off",
+	"PossessedMove W up shared",
+	"PossessedMove Up up shared",
+	"PossessedMove S up minus shared",
+	"PossessedMove Down up minus shared",
+	"PossessedMove A minus shared",
+	"PossessedMove Left minus shared",
+	"PossessedMove D shared",
+	"PossessedMove Right shared",
+	"PossessedFire mouseButton.left shared",
+	"PossessedWalk mouseButton.right shared",
+	"PossessedCrouch LeftCtrl shared",
+	"PossessedCrouch RightCtrl shared",
+	"PossessedLook mouseAxis.x shared",
+	"PossessedLook mouseAxis.y up shared",
+]
+
+let _xr = [
+	"axis2D Move",
+	"axis1D Turn",
+	"bool TeleportAim GrabLeft GrabRight UseLeft UseRight Menu PrimaryRight SecondaryRight PrimaryLeft SecondaryLeft",
+	"axis1D UseLeftAmount UseRightAmount",
+	"bool UiSelectLeft UiSelectRight",
+	"context XR.Locomotion 0 on",
+	"Move xrAxis.thumbstickX rest 0.15",
+	"Move xrAxis.thumbstickY rest 0.15 up",
+	"Turn xrAxis.thumbstickX.1 rest 0.5",
+	"TeleportAim xrAxis.thumbstickY.1 rest 0.6",
+	"TeleportAim xrButton.point.1",
+	"context XR.Interaction 0 on",
+	"GrabLeft xrButton.grab",
+	"GrabRight xrButton.grab.1",
+	"UseLeft xrButton.trigger pressed",
+	"UseRight xrButton.trigger.1 pressed",
+	"UseLeftAmount xrAxis.trigger shared",
+	"UseRightAmount xrAxis.trigger.1 shared",
+	"Menu xrButton.menu pressed",
+	"PrimaryRight xrButton.primary.1 pressed",
+	"SecondaryRight xrButton.secondary.1 pressed",
+	"PrimaryLeft xrButton.primary pressed",
+	"SecondaryLeft xrButton.secondary pressed",
+	"context XR.UI 10 off",
+	"UiSelectLeft xrButton.pinch shared",
+	"UiSelectRight xrButton.pinch.1 shared",
+]
+
+// A headset without one: WASD and QE move the head, the right button of the mouse looks around, IJKL and UO move the active hand.
+let _simulator = [
+	"axis3D SimMove",
+	"axis2D SimLook",
+	"bool SimLookHold",
+	"axis3D SimHandMove",
+	"bool SimNextHand SimToggleHands SimTrigger SimGrip SimPrimary SimSecondary SimMenu SimPoint",
+	"axis2D SimStick",
+	"context XR.Simulator 0 on",
+	"SimMove D",
+	"SimMove A minus",
+	"SimMove E up",
+	"SimMove Q up minus",
+	"SimMove S back",
+	"SimMove W back minus",
+	"SimHandMove L",
+	"SimHandMove J minus",
+	"SimHandMove O up",
+	"SimHandMove U up minus",
+	"SimHandMove K back",
+	"SimHandMove I back minus",
+	"SimLook mouseAxis.x shared",
+	"SimLook mouseAxis.y up shared",
+	"SimLookHold mouseButton.right",
+	"SimNextHand Tab pressed",
+	"SimToggleHands H pressed",
+	"SimTrigger mouseButton.left",
+	"SimGrip mouseButton.middle",
+	"SimGrip G",
+	"SimPoint P",
+	"SimPrimary Z",
+	"SimSecondary X",
+	"SimMenu M",
+	"SimStick Right",
+	"SimStick Left minus",
+	"SimStick Up up",
+	"SimStick Down up minus",
+]
+
+fn _control(word: str) -> file.Control {
+	let parts = split(word, ".")
+	if len(parts)==1 { return file.Control { device: 0, code: file.code_of(0, word), index: 0 } }
+	let device = file.device_of(parts[0])
+	let code = file.code_of(device, parts[1])
+	return file.Control { device, code: code<0 ? int(parts[1]) : code, index: len(parts)>2 ? int(parts[2]) : 0 }
+}
+
+fn _binding(id: int, words: [str]) -> file.Binding {
+	let modifiers: [file.Modifier] = []
+	let triggers: [file.Trigger] = []
+	var consume = true
+	var i = 2
+	while i<len(words) {
+		let w = words[i]
+		i += 1
+		if w=="up" {
+			push(modifiers, file.modifier(file.SWIZZLE, 0.1))
+		} else if w=="back" {
+			let m = file.modifier(file.SWIZZLE, 0.1)
+			m.from_x = 1
+			m.from_y = 2
+			m.from_z = 0
+			push(modifiers, m)
+		} else if w=="minus" {
+			push(modifiers, file.modifier(file.NEGATE, 0.1))
+		} else if w=="rest" {
+			push(modifiers, file.modifier(file.DEAD_ZONE, float(words[i])))
+			i += 1
+		} else if w=="pressed" {
+			push(triggers, file.Trigger { kind: file.PRESSED, seconds: 0.0, action: "" })
+		} else if w=="with" {
+			push(triggers, file.Trigger { kind: file.CHORD, seconds: 0.0, action: words[i] })
+			i += 1
+		} else { consume = false }
+	}
+	return file.Binding { id: long(id), action: words[0], control: _control(words[1]), modifiers, triggers, consume }
+}
+
+fn _read(lines: [str]) -> file.Asset {
+	let actions: [file.Action] = []
+	let contexts: [file.Context] = []
+	for line in lines {
+		let words = split(line, " ")
+		let type = file.type_of(words[0])
+		if type>=0 {
+			for i in 1..len(words) { push(actions, file.Action { name: words[i], type, modifiers: [], triggers: [] }) }
+		} else if words[0]=="context" {
+			push(contexts, file.Context { name: words[1], priority: int(words[2]), active: words[3]=="on", bindings: [] })
+		} else {
+			let c = contexts[len(contexts)-1]
+			push(c.bindings, _binding(len(c.bindings)+1, words))
+		}
+	}
+	return file.Asset { fault: "", actions, contexts }
+}
+
+fn character() -> file.Asset = _read(_character[0..len(_character)])
+
+fn units() -> file.Asset = _read(_units[0..len(_units)])
+
+fn headset() -> file.Asset = _read(_xr[0..len(_xr)])
+
+fn simulator() -> file.Asset = _read(_simulator[0..len(_simulator)])

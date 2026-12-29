@@ -5,7 +5,6 @@
 //  * The prefilter of the probes is shaders/probe_filter.fdg.
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
-#include "Shaders.h"
 #include <string>
 
 namespace nemi::render::reflection_probe {

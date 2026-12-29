@@ -1,0 +1,373 @@
+// Records of a JSON document as rows of words that C++ reads in place as its own structs: `f` and `w` of a row are the same memory there,
+// and a field is only ever in one of them.
+//
+// A table has one field in a line, with one space between its words: its name, what it is, the lowest and the highest value, and behind `=` what it is if the document does
+// not say it, else 0, the first word or an empty list.
+//	n  a number                  v  three numbers              w  a whole number
+//	?  yes or no                 c  one of the words behind it
+//	r  another record            m  another record or none; the word before it says which
+//	l  a list; first how many it may have, and the word before the first says how many there are
+//	t  a text or anything else that `rest` of the table looks at; it has no words
+// `!` behind the name: the document must have it. `*`: it is written only if it is not 0.
+use json_tree as jt
+use encoding
+
+struct Row {
+	f: [f32]
+	w: [u32]
+}
+
+struct Field {
+	name, kind: str
+	low, high: f64
+	words: [str]
+	usual: [f64] // three for v, else one
+	of: [Table] // one for r, m and l
+	needed, rare: bool
+	at, size: int // place in the record; words of one item
+}
+
+// `rest` gives what is wrong with a record whose fields are all right by themselves, or "".
+struct Table {
+	fields: [Field]
+	size: int
+	rest: fn(jt.Tree, Row, int) -> str
+}
+
+fn fine(_t: jt.Tree, _r: Row, _at: int) -> str = ""
+
+fn row(t: Table) -> Row {
+	let out = Row { f: array(t.size, f32(0.0)), w: array(t.size, 0) }
+	usual(t, out, 0)
+	return out
+}
+
+fn _usual(f: Field, to: Row, at: int) {
+	match f.kind {
+		"n" => to.f[at] = f32(f.usual[0])
+		"v" => {
+			for i in 0..3 { to.f[at+i] = f32(f.usual[i]) }
+		}
+		"r" => usual(f.of[0], to, at)
+		"t" => {}
+		_ => to.w[at] = long(f.usual[0])
+	}
+}
+
+fn usual(t: Table, to: Row, at: int) {
+	for f in t.fields { _usual(f, to, at+f.at) }
+}
+
+// A row keeps an f32, so its limits are what an f32 makes of them.
+fn _bound(kind, s: str) -> f64 = kind=="w" ? f64(s) : f64(f32(f64(s)))
+
+fn _shown(x: f64) -> str = x==floor(x) ? str(long(x)) : str(f32(x))
+
+fn table(lines: str, parts: [Table], rest: fn(jt.Tree, Row, int) -> str) -> Table {
+	let out: [Field] = []
+	var at = 0
+	var next = 0
+	for line in split(lines, "\n") {
+		let words = split(line, " ")
+		if len(words)<2 { continue }
+		let first = words[0]
+		let kind = words[1]
+		let mark = first[len(first)-1]
+		let is_marked = mark=='!'||mark=='*'
+		let from = first[0]=='\t' ? 1 : 0
+		let last = words[len(words)-1]
+		let said = last[0]=='='
+		let plain = kind=="n"||kind=="v"||kind=="w"
+		let inner = kind=="r"||kind=="m"||kind=="l"
+		let size = kind=="v" ? 3 : kind=="t" ? 0 : inner ? parts[next].size : 1
+		let most = kind=="l" ? int(words[2]) : 1
+		var usual_: [f64] = kind=="v" ? [0.0, 0.0, 0.0] : [0.0]
+		if said {
+			let rest_ = slice(last, 1, len(last))
+			if kind=="v" {
+				let three = split(rest_, ",")
+				for i in 0..3 { usual_[i] = f64(three[i]) }
+			} else { usual_[0] = f64(rest_) }
+		}
+		push(out, Field {
+			name: is_marked||from>0 ? slice(first, from, is_marked ? len(first)-1 : len(first)) : first
+			kind
+			low: plain ? _bound(kind, words[2]) : 0.0
+			high: plain ? _bound(kind, words[3]) : f64(most)
+			words: kind=="c" ? slice(words, 2, said ? len(words)-1 : len(words)) : []
+			usual: usual_
+			of: inner ? [parts[next]] : []
+			needed: mark=='!'
+			rare: mark=='*'
+			at
+			size
+		})
+		if inner { next += 1 }
+		at += kind=="m"||kind=="l" ? 1+most*size : size
+	}
+	return Table { fields: out, size: at, rest }
+}
+
+fn field(t: Table, name: str) -> Field {
+	for f in t.fields { if f.name==name { return f } }
+	assert false
+	return t.fields[0]
+}
+
+fn _number(v: jt.Tree, f: Field, path: str) -> f64! {
+	if v.kind!=jt.NUMBER { fail(path+": invalid value type or number") }
+	let x = jt.number_of(v)
+	// What the row keeps is what has to be in the range.
+	let kept = f.kind=="w" ? x : f64(f32(max(min(x, 1e38), -1e38)))
+	if !(kept>=f.low&&kept<=f.high)||f.kind=="w"&&floor(x)!=x { fail($"{path}: must be from {_shown(f.low)} to {_shown(f.high)}") }
+	return x
+}
+
+fn _one(v: jt.Tree, f: Field, to: Row, at: int, path: str) -> bool! {
+	match f.kind {
+		"n" => to.f[at] = f32(_number(v, f, path)?)
+		"w" => to.w[at] = long(_number(v, f, path)?)
+		"v" => {
+			if v.kind!=jt.LIST||len(v.items)!=3 { fail(path+": must be three numbers") }
+			for i in 0..3 { to.f[at+i] = f32(_number(v.items[i], f, $"{path}[{i}]")?) }
+		}
+		"?" => {
+			if v.kind!=jt.FLAG { fail(path+": must be true or false") }
+			to.w[at] = v.text!="" ? 1 : 0
+		}
+		"c" => {
+			let i = v.kind==jt.TEXT ? find(f.words, v.text) : -1
+			if i<0 { fail(path+": must be one of "+join(f.words, ", ")) }
+			to.w[at] = i
+		}
+		"r" => { read(f.of[0], v, to, at, path)? }
+		"m" => {
+			read(f.of[0], v, to, at+1, path)?
+			to.w[at] = 1
+		}
+		"l" => {
+			if v.kind!=jt.LIST||len(v.items)>int(f.high) { fail($"{path}: must be a list of at most {int(f.high)}") }
+			for i in 0..len(v.items) { read(f.of[0], v.items[i], to, at+1+i*f.size, $"{path}[{i}]")? }
+			to.w[at] = len(v.items)
+		}
+		_ => {}
+	}
+	return true
+}
+
+// Writes what `v` says into the row. Fails with the place in the document and what is wrong there.
+fn read(t: Table, v: jt.Tree, to: Row, at: int, path: str) -> bool! {
+	if v.kind!=jt.OBJECT { fail(path+": must be an object") }
+	var known = 0
+	for f in t.fields {
+		let i = jt.place(v, f.name)
+		if i<0 {
+			if f.needed { fail(path+"."+f.name+": required") }
+			_usual(f, to, at+f.at)
+			continue
+		}
+		known += 1
+		_one(v.items[i], f, to, at+f.at, path+"."+f.name)?
+	}
+	if known!=len(v.names) { fail(path+": unknown property or one given twice") }
+	let wrong = t.rest(v, to, at)
+	if wrong!="" { fail(path+": "+wrong) }
+	return true
+}
+
+// Whether a row that no document filled is what a document could have said.
+fn valid(t: Table, r: Row, at: int) -> bool {
+	for f in t.fields {
+		let i = at+f.at
+		match f.kind {
+			"n" => { if !(r.f[i]>=f32(f.low)&&r.f[i]<=f32(f.high)) { return false } }
+			"v" => {
+				for k in i..i+3 { if !(r.f[k]>=f32(f.low)&&r.f[k]<=f32(f.high)) { return false } }
+			}
+			"w" => { if f64(r.w[i])<f.low||f64(r.w[i])>f.high { return false } }
+			"?" => { if r.w[i]>1 { return false } }
+			"c" => { if r.w[i]>=len(f.words) { return false } }
+			"r" => { if !valid(f.of[0], r, i) { return false } }
+			"m" => { if r.w[i]>1||r.w[i]==1&&!valid(f.of[0], r, i+1) { return false } }
+			"l" => {
+				if f64(r.w[i])>f.high { return false }
+				for k in 0..int(r.w[i]) { if !valid(f.of[0], r, i+1+k*f.size) { return false } }
+			}
+			_ => {}
+		}
+	}
+	return t.rest(jt.nothing(), r, at)==""
+}
+
+// The limits of a table for a host that asks often, one for each word. A word is taken as a whole number that grows as its value does,
+// whatever the value is, so all words are compared in the same way and the compiler takes several at once.
+struct Limits {
+	low, high: [int]
+	lists: [int] // for each list its place, how many items it may have, and words of one
+}
+
+fn limits(t: Table) -> Limits {
+	let out = Limits { low: [], high: [], lists: [] }
+	_limits(t, out)
+	return out
+}
+
+fn _bits(x: f64) -> int = int(long(encoding.f32_bits(x))<<32>>32)
+
+fn _ordered(word: int) -> int = word^((word>>31)&2147483647)
+
+fn _limit(out: Limits, low, high: int) {
+	push(out.low, low)
+	push(out.high, high)
+}
+
+fn _numbers(out: Limits, low, high: f64) = _limit(out, low==0.0 ? -1 : _ordered(_bits(low)), _ordered(_bits(high))) // -0 is 0
+
+fn _list(out: Limits, f: Field, most: int) {
+	for x in [len(out.low), most, f.size] { push(out.lists, x) }
+	_limit(out, 0, most)
+	for _i in 0..most { _limits(f.of[0], out) }
+}
+
+fn _limits(t: Table, out: Limits) {
+	for f in t.fields {
+		match f.kind {
+			"n" => _numbers(out, f.low, f.high)
+			"v" => {
+				for _i in 0..3 { _numbers(out, f.low, f.high) }
+			}
+			"w" => {
+				if f.high>2147483647.0 { _limit(out, -2147483647-1, 2147483647) } else { _limit(out, int(f.low), int(f.high)) }
+			}
+			"?" => _limit(out, 0, 1)
+			"c" => _limit(out, 0, len(f.words)-1)
+			"r" => _limits(f.of[0], out)
+			"m" => _list(out, f, 1)
+			"l" => _list(out, f, int(f.high))
+			_ => {}
+		}
+	}
+}
+
+fn _fit(low, high, words: [int], from, end: int) -> bool {
+	var out = 0
+	for i in from..end {
+		let x = words[i]^((words[i]>>31)&2147483647)
+		out |= x<low[i] ? 1 : 0
+		out |= x>high[i] ? 1 : 0
+	}
+	return out==0
+}
+
+// Whether all words of a row are in the limits, of a list only the items that it has. The `rest` of its tables is not asked.
+fn within(limits: Limits, words: [int]) -> bool {
+	let n = len(limits.low)
+	if len(words)<n { return false }
+	var from = 0
+	for i in 0..len(limits.lists)/3 {
+		let at = limits.lists[3*i]
+		// A list in an item that is not there has no say.
+		if at<from { continue }
+		let size = limits.lists[3*i+2]
+		if words[at]<0||words[at]>limits.lists[3*i+1]||!_fit(limits.low, limits.high, words, from, at+1+words[at]*size) { return false }
+		from = at+1+limits.lists[3*i+1]*size
+	}
+	return _fit(limits.low, limits.high, words, from, n)
+}
+
+// The words of a row as C++ sees them, where numbers and whole numbers are the same memory.
+fn words(t: Table, r: Row) -> [int] {
+	let out: [int] = []
+	_words(t, r, 0, out)
+	return out
+}
+
+fn _words(t: Table, r: Row, at: int, out: [int]) {
+	for f in t.fields {
+		let first = at+f.at
+		match f.kind {
+			"n" => push(out, _bits(f64(r.f[first])))
+			"v" => {
+				for i in 0..3 { push(out, _bits(f64(r.f[first+i]))) }
+			}
+			"r" => _words(f.of[0], r, first, out)
+			"t" => {}
+			_ => {
+				push(out, int(long(r.w[first])<<32>>32))
+				if f.kind=="m"||f.kind=="l" { for i in 0..(f.kind=="m" ? 1 : int(f.high)) { _words(f.of[0], r, first+1+i*f.size, out) } }
+			}
+		}
+	}
+}
+
+fn _literal(x: f32) -> jt.Tree {
+	let s = str(x)
+	return jt.literal(ends_with(s, ".0") ? slice(s, 0, len(s)-2) : s)
+}
+
+fn _written(f: Field, r: Row, at: int) -> jt.Tree {
+	return match f.kind {
+		"n" => _literal(r.f[at])
+		"v" => jt.list(map(range(0, 3), i => _literal(r.f[at+i])))
+		"w" => jt.literal(str(r.w[at]))
+		"?" => jt.flag(r.w[at]!=0)
+		"c" => jt.text(f.words[int(r.w[at])])
+		"r" => write(f.of[0], r, at)
+		"m" => write(f.of[0], r, at+1)
+		_ => jt.list(map(range(0, int(r.w[at])), i => write(f.of[0], r, at+1+i*f.size)))
+	}
+}
+
+fn _empty(f: Field, r: Row, at: int) -> bool {
+	if f.kind=="n" { return r.f[at]==0.0 }
+	if f.kind=="v" { return r.f[at]==0.0&&r.f[at+1]==0.0&&r.f[at+2]==0.0 }
+	return r.w[at]==0
+}
+
+fn write(t: Table, r: Row, at: int) -> jt.Tree {
+	let out = jt.object([], [])
+	for f in t.fields {
+		if f.kind=="t"||(f.rare||f.kind=="m")&&_empty(f, r, at+f.at) { continue }
+		push(out.names, f.name)
+		push(out.items, _written(f, r, at+f.at))
+	}
+	return out
+}
+
+test "limits say what valid says" {
+	let pair = table("a n 0 2\nb n 0 2 =2", [], fine)
+	let all = table("sort c one two\npairs l 2\nlast m\non ?\nmany w 1 9 =1", [pair, pair], fine)
+	let plan = limits(all)
+	assert len(plan.low)==all.size
+	for i in 0..all.size {
+		for x in [0, 1, 2, 3, 10, 1077936128] {
+			for listed in 0..3 {
+				let r = row(all)
+				r.w[1] = listed
+				r.w[6] = listed>0 ? 1 : 0
+				r.w[i] = x
+				r.f[i] = f32(x)
+				let same = Row { f: map(range(0, all.size), k => contains([2, 3, 4, 5, 7, 8], k) ? r.f[k] : f32(0.0)), w: r.w }
+				assert within(plan, words(all, same))==valid(all, same, 0)
+			}
+		}
+	}
+}
+
+fn _in_order(_t: jt.Tree, r: Row, at: int) -> str = r.f[at]<=r.f[at+1] ? "" : "the wrong way round"
+
+test "there and back" {
+	let pair = table("a n 0 2\nb n 0 2 =2", [], _in_order)
+	let all = table("sort c one two\nplace! v -5 5\nmany* w 0 9\npairs l 2\nlast m\non ?\nnote t", [pair, pair], fine)
+	assert all.size==1+3+1+5+3+1
+	let r = row(all)
+	let text = "{\"sort\":\"two\",\"place\":[1,-2.5,0.1],\"many\":4,\"pairs\":[{\"a\":1,\"b\":2}],\"on\":true}"
+	assert read(all, jt.read(text)?, r, 0, "x")?&&valid(all, r, 0)
+	assert jt.write(write(all, r, 0))==text
+	read(all, jt.read("{\"place\":[0,0,0],\"pairs\":[{}]}")?, r, 0, "x")?
+	assert jt.write(write(all, r, 0))=="{\"sort\":\"one\",\"place\":[0,0,0],\"pairs\":[{\"a\":0,\"b\":2}],\"on\":false}"
+	for wrong in ["{}|x.place: required", "{\"place\":[1,2,9]}|x.place[2]: must be from -5 to 5", "{\"place\":[1,2,3],\"pairs\":[{},{\"a\":2,\"b\":1}]}|x.pairs[1]: the wrong way round", "{\"place\":[1,2,3],\"no\":1}|x: unknown property or one given twice"] {
+		let parts = split(wrong, "|")
+		if let _ok = read(all, jt.read(parts[0])?, row(all), 0, "x") { assert false } else e { assert e==parts[1] }
+	}
+}
