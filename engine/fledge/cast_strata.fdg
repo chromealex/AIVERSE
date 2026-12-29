@@ -1,0 +1,19 @@
+// The clusters that a view draws of a model, as triangles that throw shadows for rays: just those that were given back with the picture, never a finer
+// or a coarser choice (engine/render/LumaStrataCasterSource.h). SIMD: exempt, only passes on. GPU-TWIN: caster_refit.fdg, for groups that the card chose.
+use cast_draw
+use cast_holes as holes
+use gpu
+use strata_drawn
+
+// `k`: what the processor has of the model itself. False: `out` is as it was, rays would not see what the card draws.
+fn add(g: gpu.Gpu, s: strata_drawn.StrataShown, k: holes.Kept, limit: int, out: holes.Thrown) -> bool {
+	let from = s.source.model
+	if !s.captured||!strata_drawn.right(g, s)||s.model.shape_change!=from.shape_change||s.model.look_change!=from.look_change||len(s.corners)!=len(s.model.meshes)||len(k.vertices)==0 { return false }
+	return cast_draw.add_model(cast_draw.new_ask(g, limit), s.model, k, s.world, holes.NO_TILE, (mesh, part) => _corners(s, mesh, part), out)
+}
+
+fn _corners(s: strata_drawn.StrataShown, mesh, part: int) -> [int]? {
+	if mesh>=len(s.corners)||part>=len(s.corners[mesh]) { return none }
+	let list = s.corners[mesh][part]
+	return len(list)==int(s.model.meshes[mesh].parts[part].count) ? list : none
+}
