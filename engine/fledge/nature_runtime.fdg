@@ -1,0 +1,529 @@
+// What a client does with nature once for every picture (engine/world/PhysisNatureRuntime.h, PhysisNatureFxHost.h, PhysisNatureAudioHost.h): effects of fire,
+// smoke and tornadoes, sounds of fire and wind, wind for plants and water, clouds of the sky and the weather for the eye. The world is only read. A client
+// gives what it has as `Targets`; a part that is not there is left out.
+//
+// GPU-TWIN: exempt. It hands on what other files work out.
+use air_sky
+use ecs
+use ecs_world
+use forest_wind
+use game_data
+use game_rows
+use math
+use nature_air as skies
+use nature_cues as cues
+use nature_eye as eyes
+use nature_frame as frame
+use nature_looks as looks
+use nature_map
+use nature_parts as parts
+use nature_places as places
+use nature_tornadoes as tornadoes
+use nature_view as view
+use real
+use rules_doc
+use seen_frame
+use space
+use water_scene as water
+
+// ---- effects ----
+
+// Effects of a client. A handle is 0 where nothing started.
+struct Effects {
+	named: fn(str, str, [str]) -> int // an effect of the project with this name, else the one that the second text describes; -1 and why if there is none
+	play: fn(int, cues.Cue) -> long
+	move: fn(long, vec3)
+	stop: fn(long) // what flies goes on until it fades
+	kill: fn(long)
+	wind: fn(vec3)
+}
+
+const _FIRE = 0 // the places in `running` and `ids`: flames and smoke, then the layers of tornadoes
+const _WHIRL = 2
+const _LAYERS = 8
+fn _names() -> [str] = ["flame", "smoke", "tornado", "tornado_debris", "tornado_fire", "tornado_spray", "tornado_ember", "tornado_scar"]
+
+struct Show {
+	fires, whirls: [cues.Cue] // what the planners have running
+	running: [{u64: long}]
+	ids: [int]
+}
+
+fn show() -> Show = Show { fires: [], whirls: [], running: map(range(0, _LAYERS), i => _none()), ids: array(_LAYERS, -1) }
+fn _none() -> {u64: long} {
+	let m: {u64: long} = {}
+	return m
+}
+
+fn fire_rules() -> cues.FireRules = cues.FireRules { flames: 160, smokes: 64, levels: 4, flame_least: 0.45, flame_most: 1.6, smoke_least: 0.7, smoke_most: 2.2, every: 2.0 }
+fn whirl_rules() -> cues.WhirlRules = cues.WhirlRules {
+	funnels: 4, debris: 96, embers: 96, scars: 160, levels: 4, fire_levels: 6, spray_levels: 4, least_fire: 0.05, least_spray: 0.05, least_scar: 0.03, scale: 1.0
+	smallest: 0.5, largest: 60.0
+}
+
+// Finds the effects. Without those of tornadoes the others still run; false when flames or smoke are missing.
+fn begin_show(s: Show, e: Effects, wrong: [str]) -> bool {
+	let names = _names()
+	for i in 0.._LAYERS { s.ids[i] = e.named("physis_"+names[i], looks.effect(names[i]), wrong) }
+	return s.ids[0]>=0&&s.ids[1]>=0
+}
+
+// The commands of a planner, and in `kept` what runs from now on.
+fn _split(all, kept: [cues.Cue]) -> [cues.Cue] {
+	let out: [cues.Cue] = []
+	while len(kept)>0 { pop(kept) }
+	for c in all { push(c.what==cues.KEPT ? kept : out, c) }
+	return out
+}
+
+fn _plan_fires(s: Show, f: frame.Frame) -> [cues.Cue] {
+	return _split(f.there ? cues.fires(f.flames, f.spacing, fire_rules(), s.fires[..]) : cues.stop_all(s.fires[..]), s.fires)
+}
+fn _plan_whirls(s: Show, f: frame.Frame, late: f32, step: f64) -> [cues.Cue] {
+	return _split(f.there ? cues.whirls(f.whirls, f.debris, f.embers, f.scours, f.grid, f.cells, late, step, whirl_rules(), s.whirls[..]) : cues.stop_all(s.whirls[..]), s.whirls)
+}
+
+fn _apply(s: Show, e: Effects, first: int, all: [cues.Cue]) {
+	for c in all {
+		let run = s.running[first+c.layer]
+		let was = get(run, c.key, 0)
+		if c.what==cues.START {
+			if was!=0 { e.stop(was) }
+			if s.ids[first+c.layer]<0 { continue }
+			let h = e.play(s.ids[first+c.layer], c)
+			if h!=0 { run[c.key] = h } else if was!=0 { remove(run, c.key) }
+		} else if was!=0 {
+			if c.what==cues.CHANGE { e.move(was, vec3(c.x, c.y, c.z)) } else {
+				e.stop(was)
+				remove(run, c.key)
+			}
+		}
+	}
+}
+
+// `drift`: how much of the wind takes particles along.
+fn show_fires(s: Show, e: Effects, f: frame.Frame, drift: f32) {
+	if s.ids[0]<0||s.ids[1]<0 { return }
+	if f.there { e.wind(vec3(f.mean.x*drift, 0.0, f.mean.z*drift)) }
+	_apply(s, e, _FIRE, _plan_fires(s, f))
+}
+
+// `late`: seconds since the tick, so that everything glides. Without `funnels` something else draws them, and debris, embers and scars stay.
+fn show_whirls(s: Show, e: Effects, f: frame.Frame, late: f32, step: f64, funnels: bool) {
+	if all(s.ids[_WHIRL..], id => id<0) { return }
+	let out = _plan_whirls(s, f, late, step)
+	_apply(s, e, _WHIRL, funnels ? out : filter(out, c => c.layer!=cues.FUNNEL&&c.layer!=cues.FIRE_FUNNEL&&c.layer!=cues.SPRAY))
+}
+
+fn end_show(s: Show, e: Effects, at_once: bool) {
+	for part in 0..2 {
+		let first = part==0 ? _FIRE : _WHIRL
+		for c in cues.stop_all(part==0 ? s.fires : s.whirls) {
+			let was = get(s.running[first+c.layer], c.key, 0)
+			if was!=0 { if at_once { e.kill(was) } else { e.stop(was) } }
+		}
+	}
+	s.fires = []
+	s.whirls = []
+	for i in 0.._LAYERS { s.running[i] = _none() }
+	e.wind(vec3(0.0))
+}
+
+fn shown(s: Show, layer: int) -> int = len(s.running[layer])
+
+// ---- sounds ----
+
+// Voices of a client; all are loops. 0 is no voice.
+struct Voices {
+	play: fn(str, cues.Cue, bool) -> long // the sound, its volume (scale), pitch (r) and place; true: it has a place
+	change: fn(long, cues.Cue, bool)
+	stop: fn(long, f32) // seconds until it is gone
+}
+
+struct Choir {
+	fires, roars: [cues.Cue]
+	running: [{u64: long}] // fire, wind, roar, roar of flames
+}
+
+fn _sound_names() -> [str] = ["physis_fire_loop", "physis_wind_loop", "physis_tornado_loop", "physis_firestorm_loop"]
+
+fn choir() -> Choir = Choir { fires: [], roars: [], running: map(range(0, 4), i => _none()) }
+
+fn sound_rules() -> cues.FireSoundRules = cues.FireSoundRules { voices: 4, far: 140.0, keep: 1.25, calm: 2.0, storm: 18.0, slew: 1.5 }
+
+fn _sing(c: Choir, v: Voices, first: int, fade: f32, all: [cues.Cue]) {
+	let names = _sound_names()
+	for q in all {
+		let run = c.running[first+q.layer]
+		let was = get(run, q.key, 0)
+		let placed = first>0||q.g!=f32(0.0)
+		if q.what==cues.START {
+			let voice = v.play(names[first+q.layer], q, placed)
+			if voice!=0 { run[q.key] = voice }
+		} else if was!=0 {
+			if q.what==cues.CHANGE { v.change(was, q, placed) } else {
+				v.stop(was, fade)
+				remove(run, q.key)
+			}
+		}
+	}
+}
+
+fn sing(c: Choir, v: Voices, f: frame.Frame, x, y, z, dt: f32) {
+	if !f.there {
+		_sing(c, v, 0, 0.6, _split(cues.silence(c.fires[..]), c.fires))
+		_sing(c, v, 2, 1.2, _split(cues.silence(c.roars[..]), c.roars))
+		return
+	}
+	let here = frame.at(f, x, z)
+	let wx = here.there!=0 ? here.wind_x : f.mean.x
+	let wz = here.there!=0 ? here.wind_z : f.mean.z
+	_sing(c, v, 0, 0.6, _split(cues.fire_sounds(f.groups, x, y, z, dt, sqrt(wx*wx+wz*wz), sound_rules(), c.fires[..]), c.fires))
+	_sing(c, v, 2, 1.2, _split(cues.whirl_sounds(f.whirls, x, y, z, dt, 2, 260.0, 1.2, c.roars[..]), c.roars))
+}
+
+fn hush(c: Choir, v: Voices) {
+	_sing(c, v, 0, 0.6, _split(cues.silence(c.fires[..]), c.fires))
+	_sing(c, v, 2, 1.2, _split(cues.silence(c.roars[..]), c.roars))
+	for i in 0..4 { c.running[i] = _none() }
+}
+
+fn voices(c: Choir) -> int = len(c.running[0])+len(c.running[1])+len(c.running[2])+len(c.running[3])
+
+// ---- everything for a client ----
+
+struct Scenery {
+	plants: fn() -> forest_wind.ForestWind
+	blow: fn(forest_wind.ForestWind) // the same wind for all plants
+	field: fn(frame.WindField) // the wind of places; 0 columns: none
+	water: fn(water.WaterWind)
+}
+
+struct Heaven {
+	settings: fn() -> air_sky.AirSettings
+	set: fn(air_sky.AirSettings)
+	drift: fn(f32, f32) // metres that the clouds have gone
+	still: fn()
+	weather: fn(eyes.View)
+	clear: fn() // no weather
+	volumes: fn() -> bool // it draws funnels itself
+}
+
+struct Targets {
+	effects: Effects?
+	voices: Voices?
+	scenery: Scenery?
+	heaven: Heaven?
+}
+
+struct Picture {
+	x, y, z: f32 // what the camera looks at, metres
+	dt: f32 // seconds since the last picture, 0 in a pause
+	step: f64 // seconds of a tick
+	source: u64 // another number after a load
+	has_eye: bool // the camera itself; else rain and fog are those of what it looks at
+	eye: vec3
+}
+
+struct Stats {
+	active, rebuilt: bool
+	tick: u64
+	layers: [int] // effects: flames, smoke, funnels, debris, funnels of fire, spray, embers, scars
+	voices: int
+	most_fire, most_spray: f32 // of the tornadoes
+	mean_x, mean_z: f32
+	bolts: int
+	rain: f32
+}
+
+const _USUAL_RADIUS: f32 = 160.0
+
+fn usual_rules() -> places.NatureRules = places.NatureRules {
+	radius: _USUAL_RADIUS, drift: 0.35, cells: 96, nodes: 16, on: true, fx: true, audio: true, plants: true, water: true, sky: true, tornado: true, weather: false
+}
+
+struct Runtime {
+	rules: places.NatureRules
+	on: bool
+	error: str
+	last_tick: u64
+	late: f32 // seconds since that tick
+	frame: frame.Frame?
+	x, z: f32 // where it was made
+	show: Show
+	looked, ready: bool // for the effects
+	choir: Choir
+	clouds: eyes.Clouds
+	eye: eyes.Eye
+	sky: air_sky.AirSettings // of the map
+	wind, plants: forest_wind.ForestWind // the last one, and that of the map
+	has_wind, has_water: bool
+	field: frame.WindField
+}
+
+fn runtime() -> Runtime {
+	let calm = forest_wind.ForestWind { x: 0, z: 0, gust: 350, cycle: 120, most: 1500, flex: 600 }
+	return Runtime {
+		rules: usual_rules(), on: false, error: "", last_tick: ~u64(0), late: 0.0, frame: none, x: 0.0, z: 0.0, show: show(), looked: false, ready: false, choir: choir()
+		clouds: eyes.clouds(), eye: eyes.eye(), sky: air_sky.usual(), wind: calm, plants: calm, has_wind: false, has_water: false, field: frame.no_field()
+	}
+}
+
+// Reads "physis" of a map. True when there is something to show; wrong values switch it off and are told in `error`.
+fn start[T: real.Real](r: Runtime, book: rules_doc.Book[T], t: Targets) -> bool {
+	stop(r, t)
+	r.error = ""
+	match places.rules(book, usual_rules()) {
+		ok(v) => {
+			if !v.on||!(v.fx||v.audio||v.plants||v.water||v.sky||v.tornado||v.weather) { return false }
+			r.rules = v
+		}
+		err(e) => {
+			r.error = str(e)
+			return false
+		}
+	}
+	r.on = true
+	if let h = t.heaven { r.sky = h.settings() }
+	return true
+}
+
+fn _known(v: f32) -> f32 = seen_frame.finite(v) ? v : 0.0
+
+// Once for each picture, after the simulation went on and before effects are drawn. It makes a new frame only after a tick or when the camera has gone a cell.
+fn update[T: real.Real](r: Runtime, n: parts.Nature[T], p: Picture, t: Targets) -> Stats! {
+	let s = Stats { active: false, rebuilt: false, tick: 0, layers: array(_LAYERS, 0), voices: 0, most_fire: 0.0, most_spray: 0.0, mean_x: 0.0, mean_z: 0.0, bolts: 0, rain: 0.0 }
+	if !r.on||!n.begun { return s }
+	s.active = true
+	s.tick = n.tick
+	if n.tick!=r.last_tick {
+		r.last_tick = n.tick
+		r.late = 0.0
+	} else if seen_frame.finite(p.dt)&&p.dt>f32(0.0) { r.late += p.dt }
+	let far = max(f32(4.0), f32(max(1, n.grid.side)))
+	var old = true
+	if let f = r.frame { old = f.tick!=n.tick||abs(p.x-r.x)>far||abs(p.z-r.z)>far }
+	if old {
+		let l = frame.look(_known(p.x), _known(p.z))
+		l.radius = r.rules.radius
+		l.most = r.rules.cells
+		match frame.build(n, l) {
+			ok(f) => { r.frame = f }
+			err(e) => {
+				r.error = str(e)
+				r.frame = none
+				return s
+			}
+		}
+		r.x = l.x
+		r.z = l.z
+		s.rebuilt = true
+		if let f = r.frame { if f.there { _winds(r, n, f, p, t)? } }
+	}
+	if let f = r.frame {
+		if !f.there { return s }
+		s.mean_x = f.mean.x
+		s.mean_z = f.mean.z
+		_show(r, f, p, t)
+		if r.rules.audio { if let v = t.voices { sing(r.choir, v, f, p.x, p.y, p.z, max(f32(0.0), p.dt)) } }
+		if let h = t.heaven { _heaven(r, n, p, h, s) }
+		for i in 0.._LAYERS { s.layers[i] = shown(r.show, i) }
+		s.voices = voices(r.choir)
+		for w in f.whirls {
+			s.most_fire = max(s.most_fire, w.fire)
+			s.most_spray = max(s.most_spray, w.spray)
+		}
+	}
+	return s
+}
+
+fn _show(r: Runtime, f: frame.Frame, p: Picture, t: Targets) {
+	if !r.rules.fx { return }
+	if let e = t.effects {
+		if !r.looked {
+			r.looked = true
+			let wrong: [str] = []
+			r.ready = begin_show(r.show, e, wrong)
+			if !r.ready&&len(wrong)>0 { r.error = "fx: "+wrong[0] }
+		}
+		if !r.ready { return }
+		show_fires(r.show, e, f, r.rules.drift)
+		if !r.rules.tornado { return }
+		var drawn = false
+		if let h = t.heaven { drawn = r.rules.weather&&h.volumes() }
+		show_whirls(r.show, e, f, r.late, p.step, !drawn)
+	}
+}
+
+fn _heaven[T: real.Real](r: Runtime, n: parts.Nature[T], p: Picture, h: Heaven, s: Stats) {
+	if r.rules.sky&&r.sky.on {
+		let k = eyes.sky(n, r.clouds, _whole_place(n.zero, r.x, r.z), p.source, p.step, r.sky, eyes.cloud_rules())
+		h.set(k.settings)
+		if k.has_air { h.drift(k.x, k.z) } else { h.still() }
+	}
+	if r.rules.weather {
+		let at = p.has_eye ? p.eye : _spot(p)
+		let v = eyes.update(n, r.eye, at, f64(r.late), p.step, f64(p.dt), p.source)
+		s.bolts = len(v.bolts)
+		s.rain = v.now.fall.amount
+		h.weather(v)
+	}
+}
+
+fn _spot(p: Picture) -> vec3 = vec3(p.x, p.y, p.z)
+
+fn _whole_place[T: real.Real](zero: T, x, z: f32) -> space.Three[T] = space.Three { x: real.whole(zero, long(math.round(f64(x)))), y: zero, z: real.whole(zero, long(math.round(f64(z)))) }
+
+// The wind of a new frame for plants and water.
+fn _winds[T: real.Real](r: Runtime, n: parts.Nature[T], f: frame.Frame, p: Picture, t: Targets) -> int! {
+	if let c = t.scenery {
+		if r.rules.plants {
+			if !r.has_wind { r.plants = c.plants() }
+			let w = frame.plant_wind(f, r.plants)?
+			if !r.has_wind||!_same_wind(w, r.wind) {
+				c.blow(w)
+				r.wind = w
+				r.has_wind = true
+			}
+			let field = frame.wind_field(f, r.rules.nodes)?
+			if !frame.same_field(field, r.field) {
+				c.field(field)
+				r.field = field
+			}
+		}
+		if r.rules.water {
+			if let k = skies.felt(n, _whole_place(n.zero, p.x, p.z)) {
+				c.water(_water(f, p, real.float(k.wind.x), real.float(k.wind.z), n.zero))
+				r.has_water = true
+			}
+		}
+	}
+	return 0
+}
+
+fn _same_wind(a, b: forest_wind.ForestWind) -> bool = a.x==b.x&&a.z==b.z&&a.gust==b.gust&&a.cycle==b.cycle&&a.most==b.most&&a.flex==b.flex
+
+// A tornado nearby roughens the water also where its wind does not reach.
+fn _water[T: real.Real](f: frame.Frame, p: Picture, x, z: f64, zero: T) -> water.WaterWind {
+	let rows: [f32] = []
+	for w in f.whirls { for v in [w.x, w.z, w.outer, w.wind, w.backward!=0 ? f32(1.0) : f32(0.0)] { push(rows, v) } }
+	let s = places.swirl(rows, p.x, p.z, x, z)
+	let wx = s.told ? f64(s.x)/65536.0 : x
+	let wz = s.told ? f64(s.z)/65536.0 : z
+	let gust = real.ratio(zero, long(view.gust(f32(math.hypot(wx, wz)))), 1000)
+	return water.sane(water.WaterWind { east: f32(wx), north: f32(wz), gust: frame.small(gust), takes: 1.0 })
+}
+
+// The end of a map: effects and sounds stop, and plants, water and sky get back what they had.
+fn stop(r: Runtime, t: Targets) {
+	if r.ready { if let e = t.effects { end_show(r.show, e, false) } }
+	if let v = t.voices { hush(r.choir, v) }
+	if r.on {
+		if let c = t.scenery {
+			if r.rules.water&&r.has_water { c.water(water.WaterWind { east: 0.0, north: 0.0, gust: 0.0, takes: 1.0 }) }
+			if r.rules.plants&&r.has_wind {
+				c.blow(r.plants)
+				c.field(frame.no_field())
+			}
+		}
+		if let h = t.heaven {
+			if r.rules.sky&&r.sky.on {
+				h.set(r.sky)
+				h.still()
+			}
+			if r.rules.weather { h.clear() }
+		}
+	}
+	eyes.forget(r.eye)
+	eyes.forget_clouds(r.clouds)
+	r.frame = none
+	r.field = frame.no_field()
+	r.on = false
+	r.ready = false
+	r.looked = false
+	r.last_tick = ~u64(0)
+	r.late = 0.0
+	r.has_wind = false
+	r.has_water = false
+}
+
+// ---- Tests: the sums were taken when three hundred random worlds gave the same calls as the C++ of engine/world ----
+
+const _MAP = "{\"physis\":{\"grid\":{\"originX\":-3,\"originZ\":-2,\"width\":8,\"height\":7,\"cellSizeMeters\":10,\"seed\":77},\"climate\":{\"baseTemperature\":21,\"baseHumidity\":0.4},\"enableDisasters\":true,\"enableStorms\":true,\"tornadoes\":[{\"id\":\"t\",\"center\":[20,20],\"path\":{\"mode\":\"wander\",\"speed\":3},\"fire\":{\"embersPerSecond\":20},\"debris\":true,\"erosion\":true}],\"ignitions\":[{\"center\":[20,20],\"radiusMeters\":12,\"strength\":0.9}],\"weather\":{\"air\":\"water\",\"banks\":[{\"id\":\"b\",\"kind\":\"Thunderstorm\",\"center\":[10,10],\"radiusMeters\":80,\"strikesPerMinute\":300}]},\"presentation\":{\"weather\":true}}}"
+
+fn _deaf(a, b: int, c, d: str) { }
+fn _nowhere() -> vec3 = vec3(0.0)
+fn _let_go[X](x: X) { }
+fn _no_things() -> [ecs.Entity] = []
+
+// What a client is told, as numbers.
+struct _Told {
+	calls: [int] // of each kind
+	sum: [f64]
+}
+fn _hear(t: _Told, kind: int, v: f32) -> long {
+	t.calls[kind] += 1
+	t.sum[0] = t.sum[0]*0.99+f64(v)
+	return t.calls[kind]
+}
+fn _heard(t: _Told, kind: int, v: f32) { _hear(t, kind, v) }
+
+fn _client(t: _Told) -> Targets = Targets {
+	effects: Effects {
+		named: (name, text, wrong) => len(text)>0 ? 1 : -1, play: (id, c) => _hear(t, 0, c.x), move: (h, p) => _heard(t, 1, p.x), stop: h => _heard(t, 2, 1.0), kill: h => _heard(t, 3, 1.0)
+		wind: p => _heard(t, 4, p.x)
+	}
+	voices: Voices { play: (name, c, placed) => _hear(t, 5, c.scale), change: (h, c, placed) => _heard(t, 6, c.scale), stop: (h, fade) => _heard(t, 7, fade) }
+	scenery: Scenery {
+		plants: () => forest_wind.ForestWind { x: 0, z: 0, gust: 350, cycle: 120, most: 1500, flex: 600 }, blow: w => _heard(t, 8, f32(w.x)), field: f => _heard(t, 9, f32(len(f.points)))
+		water: w => _heard(t, 10, w.east)
+	}
+	heaven: Heaven {
+		settings: () => _day(), set: k => _heard(t, 11, k.cover), drift: (x, z) => _heard(t, 12, x), still: () => _heard(t, 13, 1.0), weather: v => _heard(t, 14, v.now.fall.amount)
+		clear: () => _heard(t, 15, 1.0), volumes: () => false
+	}
+}
+fn _day() -> air_sky.AirSettings {
+	var s = air_sky.usual()
+	s.on = true
+	return s
+}
+
+fn _watched[T: real.Real](zero: T, t: _Told) -> Stats! {
+	let n = parts.nature(ecs_world.world(), zero)
+	let d = game_rows.open(game_data.bytes_of(_MAP))??game_rows.Doc { text: [], plain: [], rows: [] }
+	let book = rules_doc.Book { doc: d, one: zero, hears: false, tell: _deaf, given: len(d.rows) }
+	let m = nature_map.install(n, book, 20, (x, z) => zero, list => _let_go(list))?
+	let host = tornadoes.Host {
+		seconds: real.ratio(zero, 1, 20), things: _no_things, place: e => space.Three { x: zero, y: zero, z: zero }, move: (e, p) => _let_go(p), harms: false,
+		hurt: (e, amount, by) => _let_go(amount), depth: (x, z) => zero
+	}
+	let r = runtime()
+	let client = _client(t)
+	assert start(r, book, client)
+	let p = Picture { x: 20.0, y: 2.0, z: 20.0, dt: 0.025, step: 0.05, source: 1, has_eye: false, eye: _nowhere() }
+	for step in 0..40 {
+		nature_map.tick(n, m, host, 20, step)?
+		update(r, n, p, client)?
+	}
+	let s = update(r, n, p, client)?
+	stop(r, client)
+	assert !update(r, n, p, client)?.active
+	return s
+}
+
+fn _checked[T: real.Real](zero: T, sum: f64) -> bool! {
+	let t = _Told { calls: array(16, 0), sum: [0.0] }
+	let s = _watched(zero, t)?
+	assert s.active&&!s.rebuilt
+	assert s.layers[0]>0&&s.layers[2]==1&&s.voices>0
+	assert t.calls[0]==t.calls[2] // all that started was stopped
+	assert t.calls[5]==t.calls[7]
+	assert t.calls[14]==41&&t.calls[15]==1
+	return abs(t.sum[0]-sum)<0.001
+}
+
+test "a client is shown two seconds of a storm of fire" {
+	assert _checked(real.Fix { raw: 0 }, 255.82390430270422)?
+	assert _checked(real.Float { v: 0.0 }, 255.22916639405804)?
+}

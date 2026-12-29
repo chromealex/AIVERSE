@@ -219,7 +219,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Number whole(int n) 
 
 )"),
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Number op_sub(S1_Number a, S1_Number b) {
-    return _number(a.low - b.low, a.high - b.high - select(uint(0), uint(1), a.low < b.low));
+    return _number(a.low - b.low, (a.high - b.high) - select(uint(0), uint(1), a.low < b.low));
 }
 
 )"),
@@ -266,7 +266,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) bool _zero(S1_Number a)
 )"),
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Number op_add(S1_Number a, S1_Number b) {
     uint low = a.low + b.low;
-    return _number(low, a.high + b.high + select(uint(0), uint(1), low < a.low));
+    return _number(low, (a.high + b.high) + select(uint(0), uint(1), low < a.low));
 }
 
 )"),
@@ -288,7 +288,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Number op_mul(S1_Num
     uint s1 = p00.high + p01.low;
     uint r1 = s1 + p10.low;
     uint c2 = _carry(s1, p01.low) + _carry(r1, p10.low);
-    uint r2 = p01.high + p10.high + p11.low + c2;
+    uint r2 = ((p01.high + p10.high) + p11.low) + c2;
     S1_Number out = _number(p00.low, r1);
     uint top = r2;
     if (_negative(a) != _negative(b)) {
@@ -296,7 +296,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Number op_mul(S1_Num
         top = (~top) + select(uint(0), uint(1), _zero(out));
     }
     S1_Number half_ = op_add(out, _number(uint(32768), uint(0)));
-    top += select(uint(0), uint(1), _below(half_, out));
+    top = top + select(uint(0), uint(1), _below(half_, out));
     return _number((half_.low >> 16) | (half_.high << 16), (half_.high >> 16) | (top << 16));
 }
 

@@ -1,0 +1,262 @@
+// "<model>.clips.json" next to a model (engine/render/ModelClips.h): takes that are split, clips of other files that are bound by the names of
+// the nodes, and clips whose way over the ground is taken out. pose_cut.fdg has the numbers.
+use game_data
+use json
+use json_values as js
+use model_draft
+use model_rows
+use pose
+use pose_cut
+use skeleton as sk
+
+fn _member(j: json.Value, key: str) -> json.Value = js.is_object(j) ? json.get(j, key) : json.Value.Null
+
+fn _word(j: json.Value, key: str) -> str = js.text(_member(j, key), "")
+
+fn _truth(j: json.Value, key: str, other: bool) -> bool {
+	return match _member(j, key) {
+		Bool(b) => b
+		_ => other
+	}
+}
+
+// "a/b/../c" is "a/c": readers of packs expect clean paths.
+fn _path(p: str) -> str {
+	let clean = replace(p, "\\", "/")
+	let out: [str] = []
+	for s in sk.pieces(clean) {
+		if s=="." { continue }
+		if s==".."&&len(out)>0&&out[len(out)-1]!=".." { let _ = pop(out) } else { push(out, s) }
+	}
+	return (starts_with(clean, "/") ? "/" : "")+join(out, "/")
+}
+
+// The clip from `start` to `end` seconds; its keys begin at 0.
+fn slice(c: model_draft.Clip, start, end: f32) -> model_draft.Clip {
+	let last = max(end, start)
+	let out = model_draft.clip(c.name, last-start)
+	out.begin = c.begin
+	out.rate = c.rate
+	let all = sk.packed(c)
+	let n = pose_cut.cut(all.tracks, all.numbers, start, last)
+	var at = 0
+	for i in 0..len(c.channels) {
+		let own = c.channels[i]
+		let keys = int(n[at])
+		at++
+		if keys==0 { continue }
+		let wide = own.path==model_draft.Path.Bend ? min(all.tracks[i].width, pose.BENDS) : all.tracks[i].width
+		let join = own.join==model_draft.Join.Steps ? own.join : model_draft.Join.Lines
+		push(out.channels, model_draft.Channel { node: own.node, path: own.path, join: join, times: n[at..at+keys], values: n[at+keys..at+keys*(1+wide)] })
+		at += keys*(1+wide)
+	}
+	return out
+}
+
+// These files may have comments, which `json` does not take.
+fn _plain(n: game_data.Node) -> json.Value {
+	if n.kind==game_data.TRUTH { return json.Value.Bool(n.text=="true") }
+	if n.kind==game_data.NUMBER { return json.Value.Num(is_f64(n.text) ? f64(n.text) : 0.0) }
+	if n.kind==game_data.TEXT { return json.Value.Str(n.text) }
+	if n.kind==game_data.LIST { return json.Value.Arr(map(n.items, i => _plain(i))) }
+	if n.kind!=game_data.OBJECT { return json.Value.Null }
+	let out: {str: json.Value} = {}
+	for i in 0..len(n.names) {
+		if !has(out, n.names[i]) { out[n.names[i]] = _plain(n.items[i]) }
+	}
+	return json.Value.Obj(out)
+}
+
+struct _Work {
+	path: str // of the model
+	names: [str]
+	parents: [int]
+	bind: [pose.Row]
+	files: {str: _File}
+	warnings: [str]
+}
+
+struct _File {
+	draft: model_draft.Draft?
+}
+
+fn _warn(w: _Work, s: str) { push(w.warnings, w.path+".clips.json: "+s) }
+
+fn _along(names: [str], parents: [int], node: int) -> str {
+	var out = names[node]
+	var n = parents[node]
+	while n>=0 {
+		out = names[n]+"/"+out
+		n = parents[n]
+	}
+	return out
+}
+
+// Takes the way over the ground out of a clip, as far as the settings do not keep it.
+fn _stay(w: _Work, c: model_draft.Clip, j: json.Value) {
+	let node = sk.node_among(w.names, w.parents, _word(j, "node"))
+	if node<0 {
+		push(w.warnings, $"{w.path}: clip '{c.name}': root motion node '{_word(j, "node")}' not found")
+		return
+	}
+	let wide = _truth(j, "bakeXZ", false)
+	let high = _truth(j, "bakeY", false)
+	var up = vec3(0.0, 1.0, 0.0) // in the space of the parent
+	let parent = w.parents[node]
+	if parent>=0 {
+		let world = array(len(w.bind), mat4(1.0))
+		pose.place(w.bind, w.parents, model_rows.node_order(w.parents), world)
+		let q = pose.turn_of(world[parent])
+		up = model_draft.unit(model_draft.turned(vec4(-q.x, -q.y, -q.z, q.w), up))
+	}
+	for k in c.channels {
+		if k.node!=node||len(k.times)==0||k.join==model_draft.Join.Curves { continue }
+		if k.path==model_draft.Path.Place&&!(wide&&high) {
+			let far = pose_cut.stay(k.values, up, wide, high)
+			if c.length>0.0 { c.speed = far/c.length }
+		}
+		if k.path==model_draft.Path.Turn&&!_truth(j, "bakeRotation", false) { pose_cut.face_ahead(k.values, up) }
+	}
+}
+
+// A clip of another model on the nodes of this one with the same way of names. None: there is no such node.
+fn _bound(w: _Work, from: model_draft.Draft, c: model_draft.Clip, name, file: str) -> model_draft.Clip? {
+	let names = map(from.nodes, n => n.name)
+	let parents = map(from.nodes, n => n.parent)
+	let to: {int: int} = {}
+	let out = model_draft.clip(name, c.length)
+	var missing = ""
+	var many = 0
+	for k in c.channels {
+		if k.node<0||k.node>=len(names) { continue }
+		if !has(to, k.node) {
+			let way = _along(names, parents, k.node)
+			to[k.node] = sk.node_among(w.names, w.parents, way)
+			if to[k.node]<0 {
+				many++
+				if many<=3 { missing += (missing=="" ? "" : ", ")+way }
+			}
+		}
+		if to[k.node]<0 { continue }
+		push(out.channels, model_draft.Channel { node: to[k.node], path: k.path, join: k.join, times: copy(k.times), values: copy(k.values) })
+	}
+	if many>3 { missing += $", +{many-3} more" }
+	if len(out.channels)==0 {
+		_warn(w, $"clip '{name}': no node of {file} exists in the model ({missing})")
+		return none
+	}
+	if missing!="" { _warn(w, $"clip '{name}': nodes not in the model: {missing}") }
+	return out
+}
+
+fn _find(clips: [model_draft.Clip], name: str) -> int = model_rows.find_clip(map(clips, c => c.name), name)
+
+fn _of_file(w: _Work, dir: str, j: json.Value, name: str, load: fn(str) -> model_draft.Draft!) -> model_draft.Clip? {
+	let file = _path(dir+_word(j, "file"))
+	if !has(w.files, file) {
+		if let d = load(file) { w.files[file] = _File { draft: d } } else e {
+			_warn(w, $"clip '{name}': {e}")
+			w.files[file] = _File { draft: none }
+		}
+	}
+	let from = w.files[file].draft?
+	let at = js.has_key(j, "clip") ? _find(from.clips, _word(j, "clip")) : len(from.clips)==0 ? -1 : 0
+	if at<0 {
+		_warn(w, $"clip '{name}': no clip '{_word(j, "clip")}' in {file}")
+		return none
+	}
+	return _bound(w, from, from.clips[at], name, file)
+}
+
+fn _pair(j: json.Value) -> bool = js.is_array(j)&&js.count(j)==2
+
+fn _of_take(w: _Work, clips: [model_draft.Clip], j: json.Value, name: str) -> model_draft.Clip? {
+	let at = _find(clips, _word(j, "take"))
+	if at<0 {
+		_warn(w, $"clip '{name}': take '{_word(j, "take")}' not found")
+		return none
+	}
+	let c = clips[at]
+	let frames = _member(j, "frames")
+	let seconds = _member(j, "seconds")
+	if _pair(frames) {
+		let rate: f32 = js.has_key(j, "fps") ? f32(js.number(j["fps"], 30.0)) : c.rate>0.0 ? c.rate : 30.0
+		return slice(c, f32(js.number(json.at(frames, 0), 0.0))/rate-c.begin, f32(js.number(json.at(frames, 1), 0.0))/rate-c.begin)
+	}
+	if _pair(seconds) { return slice(c, f32(js.number(json.at(seconds, 0), 0.0)), f32(js.number(json.at(seconds, 1), 0.0))) }
+	return model_draft.Clip { name: c.name, length: c.length, begin: c.begin, rate: c.rate, speed: c.speed,
+		channels: map(c.channels, k => model_draft.Channel { node: k.node, path: k.path, join: k.join, times: copy(k.times), values: copy(k.values) }) }
+}
+
+// Changes the clips of `d` as the text says. What could not be done stands in the answer; the model can be used all the same.
+fn apply(d: model_draft.Draft, path, text: str, load: fn(str) -> model_draft.Draft!) -> [str] {
+	let files: {str: _File} = {}
+	let w = _Work { path: path, names: map(d.nodes, n => n.name), parents: map(d.nodes, n => n.parent), bind: sk.rows(d.nodes), files: files, warnings: [] }
+	if let j = game_data.parse(text) { _apply(w, d, _plain(j), load) } else e { _warn(w, e) }
+	return w.warnings
+}
+
+fn _folder(path: str) -> str {
+	var last = -1
+	for i in 0..len(path) {
+		if path[i]=='/'||path[i]=='\\' { last = i }
+	}
+	return path[0..last+1]
+}
+
+fn _apply(w: _Work, d: model_draft.Draft, j: json.Value, load: fn(str) -> model_draft.Draft!) {
+	if !js.is_array(_member(j, "clips")) {
+		_warn(w, "expected {\"clips\": [...]}")
+		return
+	}
+	let made: [model_draft.Clip] = []
+	for i in 0..js.count(j["clips"]) {
+		let one = json.at(j["clips"], i)
+		let name = _word(one, "name")
+		if name=="" {
+			_warn(w, "clip without a name skipped")
+			continue
+		}
+		let found = js.has_key(one, "file") ? _of_file(w, _folder(w.path), one, name, load) : _of_take(w, d.clips, one, name)
+		if let c = found {
+			c.name = name
+			if js.is_object(_member(one, "rootMotion")) { _stay(w, c, one["rootMotion"]) }
+			push(made, c)
+		}
+	}
+	let all: [model_draft.Clip] = []
+	if _truth(j, "keepSource", true) { for c in d.clips { push(all, c) } }
+	for c in made {
+		var at = 0
+		while at<len(all)&&all[at].name!=c.name { at++ }
+		if at<len(all) { all[at] = c } else { push(all, c) }
+	}
+	d.clips = all
+}
+
+test "a take, a slice and a way over the ground" {
+	let d = model_draft.draft()
+	push(d.nodes, model_draft.node("hips", -1, -1))
+	let walk = model_draft.clip("Take 001", 4.0)
+	push(walk.channels, model_draft.Channel { node: 0, path: model_draft.Path.Place, join: model_draft.Join.Lines, times: [0.0, 4.0],
+		values: [0.0, 1.0, 0.0, 0.0, 1.0, 8.0] })
+	push(d.clips, walk)
+	let wrong = apply(d, "a/bot.glb", "{\"keepSource\": false, // split\n \"clips\": [{\"name\": \"Walk\", \"take\": \"Take 001\", \"frames\": [30, 90], \"rootMotion\": {\"node\": \"hips\"}},"+
+		"{\"name\": \"Bite\", \"take\": \"none\"}, {\"name\": \"Far\", \"file\": \"../b/./far.glb\"}]}", file => _far(file))
+	assert len(d.clips)==2&&d.clips[0].name=="Walk"&&d.clips[0].length==2.0&&d.clips[0].speed==2.0
+	assert len(d.clips[0].channels[0].times)==2&&d.clips[0].channels[0].values[5]==2.0
+	assert d.clips[1].name=="Far"&&d.clips[1].channels[0].node==0
+	assert len(wrong)==2&&wrong[0]=="a/bot.glb.clips.json: clip 'Bite': take 'none' not found"&&ends_with(wrong[1], "nodes not in the model: hips/tail")
+}
+
+fn _far(file: str) -> model_draft.Draft! {
+	if file!="b/far.glb" { fail("no such file") }
+	let d = model_draft.draft()
+	push(d.nodes, model_draft.node("hips", -1, -1))
+	push(d.nodes, model_draft.node("tail", -1, -1))
+	d.nodes[1].parent = 0
+	let c = model_draft.clip("one", 1.0)
+	for i in 0..2 { push(c.channels, model_draft.Channel { node: i, path: model_draft.Path.Size, join: model_draft.Join.Steps, times: [0.0], values: [1.0, 1.0, 1.0] }) }
+	push(d.clips, c)
+	return d
+}

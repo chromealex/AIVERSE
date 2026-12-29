@@ -1,0 +1,180 @@
+// A figure by chance that plays a graph with everything in it. The engine's C++ and these modules were compared on the scenes of
+// docs/agent-handoffs/fledge-sim-poses.md; the sums here only say that nothing has changed since.
+use anim_graph as ag
+use anim_play as ap
+use anim_wishes as hopes
+use capture_trial as trial
+use json_tree as jt
+use json
+use model_draft
+use pose
+use skeleton as sk
+
+
+fn turn(d: trial.Dice) -> vec4 {
+	let x = trial.part(d)-0.5
+	let y = trial.part(d)-0.5
+	let z = trial.part(d)-0.5
+	return model_draft.unit_turn(vec4(x, y, z, 1.0))
+}
+
+fn place(d: trial.Dice) -> vec3 {
+	let x = trial.part(d)-0.5
+	let y = trial.part(d)
+	let z = trial.part(d)-0.5
+	return vec3(x, y, z)
+}
+
+// A row of `count` joints with an arm at the second one, and clips that move all of them.
+fn skeleton(d: trial.Dice, id: u64, count, clips: int) -> sk.Skeleton {
+	let nodes: [model_draft.Node] = []
+	for i in 0..count {
+		let n = model_draft.node($"b{i}", i==4 ? 1 : i-1, -1)
+		n.at = place(d)
+		n.turn = turn(d)
+		n.size = vec3(1.0)
+		push(nodes, n)
+	}
+	let all: [model_draft.Clip] = []
+	for c in 0..clips {
+		let clip = model_draft.clip($"c{c}", 1.0+f32(c)*0.25)
+		for i in 0..count {
+			let times: [f32] = []
+			let turns: [f32] = []
+			let places: [f32] = []
+			for k in 0..5 {
+				push(times, clip.length*f32(k)/4.0)
+				let q = turn(d)
+				for v in [q.x, q.y, q.z, q.w] { push(turns, v) }
+				let p = place(d)
+				for v in [p.x, p.y, p.z] { push(places, v) }
+			}
+			push(clip.channels, model_draft.Channel { node: i, path: model_draft.Path.Turn, join: model_draft.Join.Lines, times: times, values: turns })
+			if i==0 { push(clip.channels, model_draft.Channel { node: i, path: model_draft.Path.Place, join: model_draft.Join.Lines, times: times, values: places }) }
+		}
+		push(all, clip)
+	}
+	return sk.of(id, nodes, all, [])
+}
+
+const GRAPH = "{\"parameters\":{\"speed\":0.4,\"lean\":0.3,\"go\":0,\"on\":1,\"way\":[0,0,1],\"hand\":[0.3,1,0.2],\"pole\":[0,0,1]},\"nodes\":["+
+	"{\"id\":\"walk\",\"kind\":\"clip\",\"clip\":\"c0\",\"notifies\":[{\"time\":0.1,\"name\":\"left\"},{\"time\":0.6,\"name\":\"right\"}]},{\"id\":\"run\",\"kind\":\"clip\",\"clip\":\"c1\"},"+
+	"{\"id\":\"move\",\"kind\":\"blend\",\"a\":\"walk\",\"b\":\"run\",\"sync\":true,\"parameter\":\"speed\"},{\"id\":\"breathe\",\"kind\":\"clip\",\"clip\":\"c2\",\"speed\":0.5},"+
+	"{\"id\":\"all\",\"kind\":\"additive\",\"a\":\"move\",\"b\":\"breathe\",\"parameter\":\"lean\"},{\"id\":\"top\",\"kind\":\"blend\",\"a\":\"all\",\"b\":\"breathe\",\"mask\":\"b4\",\"weight\":0.5},"+
+	"{\"id\":\"arm\",\"kind\":\"twoBoneIK\",\"input\":\"top\",\"hip\":\"b4\",\"knee\":\"b5\",\"foot\":\"b6\",\"target\":\"hand\",\"pole\":\"pole\",\"weight\":0.7},"+
+	"{\"id\":\"stand\",\"kind\":\"rig\",\"input\":\"arm\",\"units\":[{\"op\":\"fullBodyIK\",\"bone\":\"b0\",\"effectors\":[{\"bone\":\"b6\",\"target\":\"hand\"}],\"contacts\":{\"feet\":[{\"bone\":\"b3\"}],"+
+	"\"obstacles\":[{\"kind\":\"plane\"}]}},{\"op\":\"transform\",\"bone\":\"b2\",\"rotation\":[0.1,0.2,0.3],\"additive\":true,\"weightParameter\":\"on\"}]},"+
+	"{\"id\":\"find\",\"kind\":\"motionMatching\",\"database\":{\"root\":\"b0\",\"bones\":[\"b3\"],\"fps\":10,\"trajectory\":[{\"parameter\":\"way\"}],\"clips\":[\"c0\",\"c1\"]}},"+
+	"{\"id\":\"lead\",\"kind\":\"controller\",\"controller\":{\"layers\":[{\"name\":\"l\",\"states\":[{\"name\":\"s\",\"motion\":{\"clip\":\"c0\"},\"transitions\":[{\"to\":\"t\",\"duration\":0.3,\"conditions\":"+
+	"[{\"parameter\":\"go\"}]}]},{\"name\":\"t\",\"motion\":{\"clip\":\"c2\"}}]}]}},{\"id\":\"half\",\"kind\":\"blend\",\"a\":\"find\",\"b\":\"lead\"},"+
+	"{\"id\":\"in\",\"kind\":\"subgraph\",\"graph\":\"small\",\"bindings\":{\"much\":\"lean\"}},{\"id\":\"own\",\"kind\":\"native\",\"operation\":\"rise\",\"input\":\"in\"},"+
+	"{\"id\":\"last\",\"kind\":\"stack\",\"input\":\"own\",\"traits\":[{\"trait\":\"tire\"}]}],"+
+	"\"graphs\":{\"small\":{\"parameters\":{\"much\":0.5},\"nodes\":[{\"id\":\"a\",\"kind\":\"clip\",\"clip\":\"c0\",\"notifies\":[{\"time\":0.2,\"name\":\"in\"}]},{\"id\":\"b\",\"kind\":\"bind\"},"+
+	"{\"id\":\"c\",\"kind\":\"blend\",\"a\":\"a\",\"b\":\"b\",\"parameter\":\"much\"}],\"output\":\"c\"}},"+
+	"\"states\":[{\"id\":\"move\",\"output\":\"stand\",\"transitions\":[{\"to\":\"seek\",\"fade\":0.2,\"when\":[{\"parameter\":\"go\",\"op\":\"gt\",\"value\":0.5}]}]},"+
+	"{\"id\":\"seek\",\"output\":\"half\",\"transitions\":[{\"to\":\"last\",\"after\":0.4,\"when\":[{\"parameter\":\"go\",\"op\":\"lt\",\"value\":0.5}]}]},"+
+	"{\"id\":\"last\",\"output\":\"last\",\"transitions\":[{\"to\":\"move\",\"after\":0.5,\"when\":[]}]}]}"
+
+fn library() -> ag.Library {
+	let l = ag.no_library()
+	l.operations["rise"] = ag.Operation { numbers: 1, check: (s, j) => "", go_on: _rise, pose: _risen }
+	l.traits["tire"] = ag.Trait { numbers: 1, check: (s, j) => "", before: _tire, after: none, pose_before: none, pose_after: _tired }
+	return l
+}
+
+fn _rise(j: json.Value, w: hopes.Wishes, seconds: f32, own: [f32]) { own[0] += seconds }
+
+fn _risen(s: sk.Skeleton, j: json.Value, w: hopes.Wishes, own: [f32], p: pose.Pose) { p.rows[0].place.y += own[0] }
+
+fn _tire(j: json.Value, w: hopes.Wishes, seconds: f32, own: [f32]) -> bool {
+	own[0] += seconds
+	return hopes.set(w, "speed", own[0])
+}
+
+fn _tired(j: json.Value, w: hopes.Wishes, own: [f32], p: pose.Pose) -> bool {
+	p.rows[0].place.x -= own[0]
+	return true
+}
+
+// Rough, because the last bits of a sine are those of the platform.
+fn add_pose(d: trial.Dice, p: pose.Pose) {
+	for r in p.rows {
+		for v in [r.place.x, r.place.y, r.place.z, r.turn.x, r.turn.y, r.turn.z, r.turn.w, r.size.x] { trial.add(d, long(round(v*64.0))) }
+	}
+}
+
+test "a graph with everything" {
+	let d = trial.dice(3)
+	let s = skeleton(d, 1, 8, 3)
+	let read = ag.read(1, s, json.parse(GRAPH)?, library())?
+	var p = ag.playing(read)
+	let now = sk.at_rest(s)
+	let seen: {str: bool} = {}
+	var told = 0
+	for i in 0..90 {
+		if i%13==0 { assert hopes.set(p.wishes, "go", f32(i/13%2)) }
+		assert hopes.aim(p.wishes, "way", place(d))
+		ag.go_on(p, 0.02+f32(trial.pick(d, 4))/100.0)
+		ag.pose_now(p, now)
+		assert p.healthy&&sk.finite(now)
+		seen[ag.state(p)] = true
+		told += len(p.told)
+		add_pose(d, now)
+		if i==40 { p = ag.copied(p) }
+	}
+	assert len(seen)==3&&told>3
+	assert d.sum==18105852138524176915
+}
+
+test "clocks that go over to a graph that was read anew" {
+	let d = trial.dice(4)
+	let s = skeleton(d, 1, 8, 3)
+	let j = json.parse(GRAPH)?
+	let p = ag.playing(ag.read(1, s, j, library())?)
+	ag.go_on(p, 0.3)
+	let next = ag.rebound(p, ag.read(2, s, j, library())?)
+	assert next.restored&&ag.state(next.playing)=="move"
+	let before = ag.clip_time(p, "walk")
+	let after = ag.clip_time(next.playing, "walk")
+	assert (before??0.0)>0.2&&abs((before??0.0)-(after??0.0))<0.0001
+	assert !ag.seek_clip(p, "stand", 0.1)&&ag.seek_clip(p, "walk", 1.25)&&abs((ag.clip_time(p, "walk")??0.0)-0.25)<0.0001
+	let clock = [0.0]
+	ag.measure(p, () => _tick(clock))
+	ag.go_on(p, 0.1)
+	assert contains(json_text(p), "\"node\":\"walk\"")
+}
+
+fn _tick(clock: [f64]) -> f64 {
+	clock[0] += 1.5
+	return clock[0]
+}
+
+fn json_text(p: ag.Playing) -> str = jt.write(ag.times_report(p))
+
+test "a player, marks and a root" {
+	let d = trial.dice(5)
+	let s = skeleton(d, 1, 8, 3)
+	let p = ap.new()
+	ap.wear(p, s)
+	ap.play(p, 0, ap.wish(0))
+	var over = ap.wish(1)
+	over.loop = false
+	ap.play(p, 1, over)
+	ap.keep_to(p, 1, 4)
+	ap.put_on(p, 0, 2, 0.5, 0.2)
+	let now = sk.at_rest(s)
+	for i in 0..60 {
+		if i==20 { ap.play(p, 0, ap.wish(2)) }
+		if i==30 { ap.mix(p, 0, 1, 0.25) }
+		if i==50 { ap.stop(p, 1, 0.1) }
+		ap.go_on(p, 0.03125)
+		ap.pose_now(p, now)
+		add_pose(d, now)
+	}
+	assert ap.clip(p, 0)==2&&ap.two_clips(p).b==1
+	let marks = [ap.ClipMark { time: 0.5, name: "step" }]
+	let told = ap.told(marks, 1.0, 0.25, 2.75, true, 8)??[]
+	assert len(told)==3&&told[2].cycle==2&&ap.told(marks, 1.0, 0.25, 2.75, true, 2)==none
+	assert ap.root_moved(s, 0, 0, 0.25, 2.5, true)!=none&&ap.root_moved(s, 0, 99, 0.0, 1.0, true)==none
+	assert d.sum==12309657938219714338
+}
