@@ -387,7 +387,7 @@ def skill_path(skill):
 
 # Recipes that reuse existing engine owners, not independent CMake packages.
 SHARED_RECIPES = [
-    ('nemi-spatial','Generic integer spatial grids, hashes, BVH and trees','engine/spatial/Spatial.h','tools',[],[]),
+    ('nemi-spatial','Generic integer spatial grids, hashes, BVH and trees','engine/spatial/BoxIndex.h','tools',[],[]),
     ('nemi-neural','SYNAPSE on-device neural networks: ONNX inference CPU + GPU twins, NeuralPolicy ECS, deterministic int8 path, neural locomotion, image upscale, training scripts','engine/neural/NeuralSession.h','tools',[],["neural","network","onnx","inference","policy","machine learning","imitation","train","quantize","upscale","locomotion","нейросеть","нейросети","обучение","политика"]),
     ('nemi-fog-of-war','Fog of war per project: mode, optional memory (ghosts of last seen objects, orders on them), six look presets and every look value via rules, Studio and MCP','engine/game/FogMemory.cpp','tools',[],["fog","fog of war","vision","memory","ghost","explored","preset","туман","туман войны","память","призрак"]),
     ('nemi-nav','NAV pathfinding: best-first search, graphs, navmesh funnel, grid A*/HPA*/JPS/Theta*, LPA*/D* Lite, flow fields, ORCA, GPU twins','engine/nav/BestFirstSearch.h','tools',[],[]),

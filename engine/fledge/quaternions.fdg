@@ -1,0 +1,222 @@
+// Turns in space with the numbers of the simulation. What is no turn, or too large to be worked with, gives none.
+use real
+
+struct Quat[T] {
+	x, y, z, w: T
+}
+
+struct Arrow[T] {
+	x, y, z: T
+}
+
+// The axes of a turned thing: z is ahead, y is up.
+struct Axes[T] {
+	right, up, ahead: Arrow[T]
+}
+
+fn new_quat[T: real.Real](one: T) -> Quat[T] {
+	let zero = real.whole(one, 0)
+	return Quat { x: zero, y: zero, z: zero, w: real.whole(one, 1) }
+}
+
+fn _fits[T: real.Real](a: T, most: long) -> bool = real.steps(a)>=-most&&real.steps(a)<=most
+fn _small[T: real.Real](a: Arrow[T], most: long) -> bool = _fits(a.x, most)&&_fits(a.y, most)&&_fits(a.z, most)
+fn _dot[T: real.Real](a, b: Arrow[T]) -> T = a.x*b.x+a.y*b.y+a.z*b.z
+fn _cross[T: real.Real](a, b: Arrow[T]) -> Arrow[T] = Arrow { x: a.y*b.z-a.z*b.y, y: a.z*b.x-a.x*b.z, z: a.x*b.y-a.y*b.x }
+fn _over[T: real.Real](a: Arrow[T], n: T) -> Arrow[T] = Arrow { x: a.x/n, y: a.y/n, z: a.z/n }
+fn _long[T: real.Real](a: Arrow[T]) -> T = real.root(_dot(a, a))
+
+fn normal[T: real.Real](q: Quat[T]) -> Quat[T]? {
+	if !(_fits(q.x, 131072)&&_fits(q.y, 131072)&&_fits(q.z, 131072)&&_fits(q.w, 131072)) { return none }
+	let n = real.root(q.x*q.x+q.y*q.y+q.z*q.z+q.w*q.w)
+	if real.steps(n)<256 { return none }
+	return Quat { x: q.x/n, y: q.y/n, z: q.z/n, w: q.w/n }
+}
+
+// First b, then a.
+fn times[T: real.Real](first, second: Quat[T]) -> Quat[T]? {
+	let a = normal(first)?
+	let b = normal(second)?
+	return normal(Quat {
+		x: a.w*b.x+a.x*b.w+a.y*b.z-a.z*b.y,
+		y: a.w*b.y-a.x*b.z+a.y*b.w+a.z*b.x,
+		z: a.w*b.z+a.x*b.y-a.y*b.x+a.z*b.w,
+		w: a.w*b.w-a.x*b.x-a.y*b.y-a.z*b.z
+	})
+}
+
+fn around[T: real.Real](axis: Arrow[T], turns: T) -> Quat[T]? {
+	if !_small(axis, 67108864) { return none }
+	let n = _long(axis)
+	if real.steps(n)<256 { return none }
+	let a = _over(axis, n)
+	let half = real.from_steps(turns, real.steps(turns)%131072/2)
+	let s = real.sine(half)
+	return normal(Quat { x: a.x*s, y: a.y*s, z: a.z*s, w: real.cosine(half) })
+}
+
+fn _line[T: real.Real](a, b, t: T) -> T = a+(b-a)*t
+
+// Along a straight line, which is a little faster in the middle.
+fn blend[T: real.Real](from, to: Quat[T], at: T) -> Quat[T]? {
+	let a = normal(from)?
+	let b = normal(to)?
+	return _blend(a, b, at)
+}
+
+fn _blend[T: real.Real](a, b: Quat[T], at: T) -> Quat[T]? {
+	let t = real.within(at, real.whole(at, 0), real.whole(at, 1))
+	let c = a.x*b.x+a.y*b.y+a.z*b.z+a.w*b.w<real.whole(t, 0) ? _back(b) : b
+	return normal(Quat { x: _line(a.x, c.x, t), y: _line(a.y, c.y, t), z: _line(a.z, c.z, t), w: _line(a.w, c.w, t) })
+}
+
+fn _back[T: real.Real](q: Quat[T]) -> Quat[T] = Quat { x: real.minus(q.x), y: real.minus(q.y), z: real.minus(q.z), w: real.minus(q.w) }
+
+// With the same speed all the way.
+fn turn_between[T: real.Real](from, to: Quat[T], at: T) -> Quat[T]? {
+	let a = normal(from)?
+	var b = normal(to)?
+	let zero = real.whole(at, 0)
+	let one = real.whole(at, 1)
+	let t = real.within(at, zero, one)
+	var d = a.x*b.x+a.y*b.y+a.z*b.z+a.w*b.w
+	if d<zero {
+		b = _back(b)
+		d = real.minus(d)
+	}
+	d = real.within(d, zero, one)
+	if real.steps(d)>=65536-128 { return blend(a, b, t) }
+	let angle = real.arc_cosine(d)
+	let low = real.sine(angle)
+	if real.steps(low)<=128 { return blend(a, b, t) }
+	let u = real.sine(angle*(one-t))/low
+	let v = real.sine(angle*t)/low
+	return normal(Quat { x: a.x*u+b.x*v, y: a.y*u+b.y*v, z: a.z*u+b.z*v, w: a.w*u+b.w*v })
+}
+
+fn turned[T: real.Real](by: Quat[T], v: Arrow[T]) -> Arrow[T]? {
+	let q = normal(by)?
+	if !_small(v, 1099511627776) { return none }
+	let u = Arrow { x: q.x, y: q.y, z: q.z }
+	let c = _cross(u, v)
+	let two = real.whole(q.x, 2)
+	let t = Arrow { x: c.x*two, y: c.y*two, z: c.z*two }
+	let e = _cross(u, t)
+	return Arrow { x: v.x+t.x*q.w+e.x, y: v.y+t.y*q.w+e.y, z: v.z+t.z*q.w+e.z }
+}
+
+fn inverse[T: real.Real](by: Quat[T]) -> Quat[T]? {
+	let q = normal(by)?
+	return Quat { x: real.minus(q.x), y: real.minus(q.y), z: real.minus(q.z), w: q.w }
+}
+
+fn axes[T: real.Real](q: Quat[T]) -> Axes[T]? {
+	let one = real.whole(q.x, 1)
+	let zero = real.whole(q.x, 0)
+	return Axes {
+		right: turned(q, Arrow { x: one, y: zero, z: zero })?,
+		up: turned(q, Arrow { x: zero, y: one, z: zero })?,
+		ahead: turned(q, Arrow { x: zero, y: zero, z: one })?
+	}
+}
+
+// The axes have to be nearly 1 long and nearly square to each other.
+fn from_axes[T: real.Real](b: Axes[T]) -> Quat[T]? {
+	let x = b.right
+	let y = b.up
+	let z = b.ahead
+	if !(_small(x, 131072)&&_small(y, 131072)&&_small(z, 131072)) { return none }
+	let one = real.whole(x.x, 1)
+	let zero = real.whole(x.x, 0)
+	let bit = real.ratio(x.x, 1, 100)
+	for v in [_dot(x, x)-one, _dot(y, y)-one, _dot(z, z)-one, _dot(x, y), _dot(x, z), _dot(y, z), _dot(_cross(x, y), z)-one] {
+		if bit<real.size(v) { return none }
+	}
+	let trace = x.x+y.y+z.z
+	let way = zero<trace ? 0 : !(x.x<y.y)&&!(x.x<z.z) ? 1 : !(y.y<z.z) ? 2 : 3
+	let square = match way {
+		0 => one+trace
+		1 => real.most(zero, one+x.x-y.y-z.z)
+		2 => real.most(zero, one+y.y-x.x-z.z)
+		_ => real.most(zero, one+z.z-x.x-y.y)
+	}
+	let s = real.times(real.root(square), 2)
+	if real.steps(s)<=128 { return none }
+	let quarter = real.part(s, 4)
+	let q = match way {
+		0 => Quat { x: (y.z-z.y)/s, y: (z.x-x.z)/s, z: (x.y-y.x)/s, w: quarter }
+		1 => Quat { x: quarter, y: (y.x+x.y)/s, z: (z.x+x.z)/s, w: (y.z-z.y)/s }
+		2 => Quat { x: (y.x+x.y)/s, y: quarter, z: (z.y+y.z)/s, w: (z.x-x.z)/s }
+		_ => Quat { x: (z.x+x.z)/s, y: (z.y+y.z)/s, z: quarter, w: (x.y-y.x)/s }
+	}
+	return normal(q)
+}
+
+fn looking[T: real.Real](ahead, up: Arrow[T]) -> Quat[T]? {
+	if !(_small(ahead, 67108864)&&_small(up, 67108864)) { return none }
+	let a = _long(ahead)
+	let b = _long(up)
+	if real.steps(a)<256||real.steps(b)<256 { return none }
+	let z = _over(ahead, a)
+	let side = _cross(_over(up, b), z)
+	let n = _long(side)
+	if real.steps(n)<256 { return none }
+	let x = _over(side, n)
+	return from_axes(Axes { right: x, up: _cross(z, x), ahead: z })
+}
+
+// ---- compared with engine/core/FixedQuaternion.h
+
+struct _Dice { s: u64 }
+
+fn _roll(d: _Dice, below: long) -> long {
+	d.s = unchecked(d.s*6364136223846793005+1442695040888963407)
+	return long(d.s>>33)%below
+}
+
+fn _mix(sum: u64, x: long) -> u64 = unchecked((sum^u64(x))*1099511628211)
+
+// -0 counts as 0, as in the sums of the engine.
+fn _bits[T: real.Real](a: T) -> long = a==real.whole(a, 0) ? 0 : real.bits(a)
+
+fn _add[T: real.Real](sum: u64, q: Quat[T]?) -> u64 {
+	if let p = q { return _mix(_mix(_mix(_mix(sum, _bits(p.x)), _bits(p.y)), _bits(p.z)), _bits(p.w)) }
+	return _mix(sum, 7)
+}
+
+fn _add3[T: real.Real](sum: u64, q: Arrow[T]?) -> u64 {
+	if let p = q { return _mix(_mix(_mix(sum, _bits(p.x)), _bits(p.y)), _bits(p.z)) }
+	return _mix(sum, 7)
+}
+
+fn _all[T: real.Real](one: T) -> u64 {
+	let dice = _Dice { s: 5 }
+	var sum: u64 = 14695981039346656037
+	for _ in 0..20000 {
+		let n: [T] = []
+		let most = [long(200), 65536, 65536, 65536, 140000][int(_roll(dice, 5))]
+		for _ in 0..8 { push(n, real.from_steps(one, _roll(dice, 2*most)-most)) }
+		let t = real.from_steps(one, _roll(dice, 80000)-7000)
+		let p = Quat { x: n[0], y: n[1], z: n[2], w: n[3] }
+		let q = _roll(dice, 4)==0 ? Quat { x: n[0], y: n[1]+real.from_steps(one, 60), z: n[2], w: n[3] } : Quat { x: n[4], y: n[5], z: n[6], w: n[7] }
+		let v = Arrow { x: real.times(n[4], 90), y: real.times(n[5], 3), z: n[6] }
+		sum = _add(sum, normal(p))
+		sum = _add(sum, times(p, q))
+		sum = _add(sum, around(v, real.times(t, 5)))
+		sum = _add(sum, blend(p, q, t))
+		sum = _add(sum, turn_between(p, q, t))
+		sum = _add(sum, inverse(p))
+		sum = _add3(sum, turned(p, v))
+		if let a = axes(p) {
+			sum = _add3(sum, a.right)
+			sum = _add(sum, from_axes(a))
+		}
+		sum = _add(sum, looking(v, Arrow { x: n[0], y: n[1], z: n[2] }))
+	}
+	return sum
+}
+
+test "as in C++" {
+	assert _all(real.Fix { raw: 65536 })==11568479206638192706
+	assert _all(real.Float { v: 1.0 })==3423839265005702162
+}

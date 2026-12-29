@@ -36,6 +36,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | Supports of a structure (FRACTURE), power in a net | `supports.fdg`, `support_graph.fdg` | `world/FractureEcs.h`, `core/GraphSupportCache.h`, `core/GraphPowerAllocation.h` |
 | Processes of the world: ECHO, AETHER, CIRCUIT, CROWD, EVOLVE, GRANULAR, IMPRINT, MORPH, SOCIETY | `processes.fdg` and a file with the name of each | `world/WorldProcesses.h`, `world/*Ecs.h` (their old place in `nemilib/world` leads there) |
 | PHYSIS on the ECS: sleeping chunks, response of the ground, storms and fronts that drift, pictures of the fields, contacts and strain of nature, things that break | `climate_grid.fdg`, `climate_chunks.fdg`, `climate_drift.fdg`, `climate_picture.fdg`, `nature_touch.fdg` | `physis/PhysisEnvironment.h`, `PhysisStreaming.h`, `PhysisStorm.h`, `PhysisDiagnostics.h`, `PhysisNature*.h`, `PhysisFractureOutbox.h` |
+| PHYSIS as systems on a world of Fledge: parts and saves, weather, snow, fires, storms, tornadoes, reading a map, questions in tiles, pictures | `nature_parts.fdg`, `nature_air.fdg`, `nature_world.fdg`, `nature_tornadoes.fdg`, `nature_map.fdg`, `nature_index.fdg` | waits for its callers, see below |
 | What a map says about PHYSIS, edits of its fields | `climate_files.fdg`, `climate_edits.fdg` | `physis/PhysisProjectConfig.h`, `Physis*Assets.h`, `PhysisFieldChangePlan.h`, `PhysisFieldRuntime.h` |
 | What the eye gets of the weather: fronts, funnels, hurricanes, lightning, clouds, rain | `seen_weather.fdg` | `world/PhysisWeatherPresentation.h`, `PhysisSkyBridge.h` |
 | Plants that nature broke, where its pictures look, the wind for plants and water, rules of a map for them | `plant_falls.fdg`, `nature_places.fdg` | `world/PhysisNatureFallHost.h`, `PhysisNaturePresentation.h`, `PhysisNatureRuntimeConfig.h`, parts of `PhysisNatureRuntime.h` |
@@ -338,6 +339,57 @@ and 510.
 A frame of the weather for the eye 1.78 and 2.45, of the sky 1.62 and 1.54, of nature with 64 x 64 cells 567 and 536, the wind for plants 7.91 and 7.93.
 
 A tone through a building of 1,000 members 251 and 149 microseconds; projecting a shadow 26 and 23 nanoseconds, being carried by it 58 and 44.
+
+## Ready, waits for its callers
+
+The old C++ and the new Fledge got the same random liquids and a device that writes down every call and sometimes refuses one: the same calls, bytes and
+particles in both number modes (six seeds in fixed point, two in float, 720 runs with emitters, bodies, ground, lack of room and refusals). It has not run on a real GPU yet. `liquid_draw.fdg` the same way: five seeds, 1,300 runs with pictures, meshes, settings and refusals.
+
+- `engine/fluid/GpuLiqua.h`: `liquid_gpu.fdg`
+- `engine/fluid/GpuLiquaFlip.h`: `liquid_gpu.fdg`
+- `engine/fluid/GpuLiquaFlood.h`: `liquid_gpu.fdg`
+- `engine/fluid/GpuLiquaLattice.h`: `liquid_gpu.fdg`
+- `engine/fluid/GpuLiquaMesh.h`: `liquid_gpu.fdg`
+- `engine/fluid/GpuLiquaSurface.h`: `liquid_gpu.fdg`
+- `engine/fluid/LiquaGpuStep.h`: `liquid_steps.fdg`
+- `engine/fluid/LiquaRender.h`: `liquid_draw.fdg`
+- `engine/fluid/LiquaRender.cpp`: `liquid_draw.fdg`
+- `engine/mechanics/GpuUmbra.h`: `mechanic_gpu.fdg`
+- `engine/mechanics/GpuResonance.h`: `mechanic_gpu.fdg`
+- `engine/mechanics/GpuPolaris.h`: `mechanic_gpu.fdg`
+- `engine/physis/Physis.h`: `nature_world.fdg`
+- `engine/physis/PhysisIntegration.h`: `nature_world.fdg`
+- `engine/physis/PhysisClimate.h`: `nature_world.fdg`
+- `engine/physis/PhysisEnvironment.h`: `nature_world.fdg`
+- `engine/physis/PhysisStreaming.h`: `nature_world.fdg`
+- `engine/physis/PhysisDisasters.h`: `nature_world.fdg`
+- `engine/physis/PhysisForces.h`: `nature_world.fdg`
+- `engine/physis/PhysisNatureStress.h`: `nature_world.fdg`
+- `engine/physis/PhysisNatureSampling.h`: `nature_world.fdg`
+- `engine/physis/PhysisFractureOutbox.h`: `nature_world.fdg`
+- `engine/physis/PhysisFractureDelivery.h`: `nature_world.fdg`
+- `engine/physis/PhysisSnowpack.h`: `nature_world.fdg`
+- `engine/physis/PhysisWind.h`: `nature_air.fdg`
+- `engine/physis/PhysisStorm.h`: `nature_air.fdg`
+- `engine/physis/PhysisGravity.h`: `nature_air.fdg`
+- `engine/physis/PhysisWeather.h`: `nature_air.fdg`
+- `engine/physis/PhysisLightning.h`: `nature_air.fdg`
+- `engine/physis/PhysisPresentation.h`: `nature_air.fdg`
+- `engine/physis/PhysisTornado.h`: `nature_tornadoes.fdg`
+- `engine/physis/PhysisTornadoNature.h`: `nature_tornadoes.fdg`
+- `engine/physis/PhysisAutoInstall.h`: `nature_map.fdg`
+- `engine/physis/PhysisWeatherAssets.h`: `nature_map.fdg`
+- `engine/physis/PhysisFieldAssets.h`: `nature_map.fdg`
+- `engine/physis/PhysisTornadoAssets.h`: `nature_map.fdg`
+- `engine/physis/PhysisSpatialIndex.h`: `nature_index.fdg`
+- `engine/physis/PhysisDiagnostics.h`: `nature_index.fdg`
+- `engine/physis/PhysisDebugPalette.h`: `nature_index.fdg`
+- `engine/physis/PhysisSceneGeometry.h`: `nature_index.fdg`
+- `engine/physis/PhysisAutoInstall.cpp`: `nature_map.fdg`
+
+PHYSIS above: one program held the old C++ simulation and the new world, gave both the same random options or maps, pieces, places and questions, and compared all
+saved bytes, moves, damage and answers after every tick: about 700 worlds in fixed point and in float, no difference. `nature_map.fdg` gives the fields of a map with
+`trackedFields` to whoever keeps the list of runtime fields (`PhysisRuntimeFields.h`), which has not moved. Times were not taken.
 
 ## Slow places left for the end of the move
 

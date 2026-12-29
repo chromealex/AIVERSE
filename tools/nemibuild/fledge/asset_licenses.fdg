@@ -1,0 +1,166 @@
+// Checks the ledger of a project, asset-licenses.json: whose each file is and that its rights are settled (docs/asset-licenses.md). A project
+// without one passes. With "enforce" every trouble stops a release, and what lies in models/flito must be in the ledger.
+use digests
+use fs
+use game_data as data
+
+struct Audit {
+	blocked: bool
+	count: int // assets with a good path
+	issues: [str]
+}
+
+const _MOST_ISSUES = 50
+const _MOST_LEDGER = 4194304
+const _PART: long = 1048576
+
+fn _say(a: Audit, issue: str) {
+	if len(a.issues)<_MOST_ISSUES { push(a.issues, issue) }
+}
+
+fn _digest(path: str) -> str! {
+	let state = digests.sha_start()
+	let kept: [u8] = array(64, 0)
+	var at: long = 0
+	while true {
+		let part = fs.read(path, at, _PART)?
+		if part=="" { break }
+		digests.sha_add(state, kept, at, data.bytes_of(part))
+		at += len(part)
+	}
+	var out = ""
+	for c in digests.hex(digests.sha_end(state, kept, at), false) { out += chr(c) }
+	return out
+}
+
+fn _is_text(s: str) -> bool = len(s)<=1024&&trim(s)!=""&&!contains(s, "\r")&&!contains(s, "\n")&&!contains(s, chr(0))
+
+fn _safe(path: str) -> bool {
+	if !_is_text(path)||contains(path, "\\")||contains(path, ":")||contains(path, "//")||starts_with(path, "/") { return false }
+	let parts = split(path, "/")
+	if len(parts)==1 { return path!=".." } // "." is a folder, which is told later
+	for p in parts { if p=="."||p==".." { return false } }
+	return true
+}
+
+fn _is_file(path: str) -> bool {
+	if let x = fs.info(path) { return x.is_file } else why { return false }
+}
+
+fn _behind_link(root, path: str) -> bool {
+	var at = root
+	for part in split(path, "/") {
+		at = fs.join(at, part)
+		if fs.is_link(at) { return true }
+	}
+	return false
+}
+
+fn _asset(a: Audit, root, path: str, entry: data.Node, bytes: bool) {
+	let file = fs.join(root, path)
+	if _behind_link(root, path)||ends_with(path, "/")||!_is_file(file) {
+		_say(a, path+" missing or linked file")
+		return
+	}
+	for key in ["author", "license", "source", "evidence"] {
+		if !_is_text(data.text_in(entry, key, "")) { _say(a, path+" missing "+key) }
+	}
+	if data.text_in(entry, "commercial", "")!="approved" { _say(a, path+" requires commercial review") }
+	let sum = data.text_in(entry, "sha256", "")
+	var plain = len(sum)==64
+	for c in sum { if !contains("0123456789abcdef", chr(c)) { plain = false } }
+	if !plain||bytes&&(_digest(file)??"")!=sum { _say(a, path+" invalid or changed digest") }
+	let model = data.member(entry, "model")
+	let flito = starts_with(path, "models/flito/")||data.text_in(model, "id", "")=="apple/FLiTo"
+	if !flito&&!data.has_name(entry, "model") { return }
+	for key in ["id", "author", "source", "license", "evidence"] {
+		if !_is_text(data.text_in(model, key, "")) { _say(a, path+" missing model "+key) }
+	}
+	if data.text_in(model, "commercial", "")!="approved" { _say(a, path+" model rights pending") }
+	if flito&&(data.text_in(model, "id", "")!="apple/FLiTo"||data.text_in(model, "license", "")!="separate-grant") {
+		_say(a, path+" FLiTo needs a separate grant for product use")
+	}
+}
+
+struct _Ledger {
+	enforce, denied: bool
+	paths: {str: bool}
+}
+
+fn _read(a: Audit, l: _Ledger, root: str, bytes: bool) -> ! {
+	let file = fs.join(root, "asset-licenses.json")
+	if fs.is_link(file) {
+		_say(a, "Ledger cannot be a symbolic link")
+		l.denied = true
+		return
+	}
+	if !fs.exists(file) { return }
+	if !_is_file(file)||fs.info(file)?.size>_MOST_LEDGER { fail("invalid ledger") }
+	let doc = data.parse(fs.read(file, 0, _MOST_LEDGER)?)?
+	let enforce = data.member(doc, "enforce")
+	l.enforce = enforce.kind==data.TRUTH&&enforce.text=="true"
+	if data.has_name(doc, "enforce")&&enforce.kind!=data.TRUTH {
+		_say(a, "Invalid ledger enforcement option")
+		l.denied = true
+	}
+	let schema = data.member(doc, "schema")
+	if schema.kind==data.NUMBER&&(contains(schema.text, "e")||contains(schema.text, "E")) { fail("not a plain number") }
+	let assets = data.member(doc, "assets")
+	if schema.kind!=data.NUMBER||split(schema.text, ".")[0]!="1"||assets.kind!=data.LIST { _say(a, "Expected schema 1 and assets array") }
+	if assets.kind!=data.LIST { return }
+	for entry in assets.items {
+		if data.text_in(entry, "commercial", "")=="denied"||data.text_in(data.member(entry, "model"), "commercial", "")=="denied" { l.denied = true }
+		let path = data.text_in(entry, "path", "")
+		if !_safe(path)||has(l.paths, path) {
+			_say(a, "Unsafe or duplicate asset path")
+			continue
+		}
+		l.paths[path] = true
+		_asset(a, root, path, entry, bytes)
+	}
+}
+
+fn _covered(a: Audit, l: _Ledger, root: str) -> ! {
+	let models = fs.join(root, "models")
+	let folder = fs.join(models, "flito")
+	if fs.is_link(models)||fs.is_link(folder) {
+		if fs.is_link(folder)||fs.exists(folder) { _say(a, "Linked FLiTo folder") }
+		return
+	}
+	if !fs.exists(folder) { return }
+	for name in fs.list(folder)? {
+		let file = fs.join(folder, name)
+		if fs.is_link(file)||!_is_file(file)||!has(l.paths, "models/flito/"+name) { _say(a, "Unregistered FLiTo export or unexpected subfolder") }
+	}
+}
+
+fn _all(a: Audit, l: _Ledger, root: str, bytes: bool) -> ! {
+	_read(a, l, root, bytes)?
+	if l.enforce { _covered(a, l, root)? }
+}
+
+// `bytes`: also reads each file and compares its digest.
+fn audit(root: str, bytes: bool) -> Audit {
+	let a = Audit { blocked: false, count: 0, issues: [] }
+	let l = _Ledger { enforce: false, denied: false, paths: {} }
+	if let _ = _all(a, l, root, bytes) { } else {
+		l.denied = true
+		_say(a, "Cannot read asset licence metadata or files")
+	}
+	a.count = len(l.paths)
+	a.blocked = l.denied||l.enforce&&len(a.issues)>0
+	return a
+}
+
+fn issues_json(a: Audit) -> str = "["+join(map(a.issues, x => data.quoted(x)), ",")+"]"
+
+fn as_json(a: Audit) -> str {
+	return "{\"blocked\":"+str(a.blocked)+",\"count\":"+str(a.count)+",\"ok\":"+str(len(a.issues)==0)+",\"issues\":"+issues_json(a)+"}"
+}
+
+// The command: the folder of a project.
+fn run(args: [str], say: fn(str)) -> int {
+	if len(args)!=1 { return 2 }
+	say(as_json(audit(args[0], true))+"\n")
+	return 0
+}

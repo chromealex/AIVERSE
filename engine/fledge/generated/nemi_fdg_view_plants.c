@@ -18,11 +18,11 @@ typedef struct S_globe_GlobeShape S_globe_GlobeShape;
 typedef struct S_globe_GlobePlace S_globe_GlobePlace;
 typedef struct S_globe_GlobePlant S_globe_GlobePlant;
 typedef struct S_globe__Cell S_globe__Cell;
-typedef struct S_land_LandAir S_land_LandAir;
-typedef struct S_land_LandClimate S_land_LandClimate;
-typedef struct S_land_LandCell S_land_LandCell;
-typedef struct S_land_LandSide S_land_LandSide;
-typedef struct S_land_LandSpecies S_land_LandSpecies;
+typedef struct S_land2_LandAir S_land2_LandAir;
+typedef struct S_land2_LandClimate S_land2_LandClimate;
+typedef struct S_land2_LandCell S_land2_LandCell;
+typedef struct S_land2_LandSide S_land2_LandSide;
+typedef struct S_land2_LandSpecies S_land2_LandSpecies;
 typedef struct S_lattice2_Spot S_lattice2_Spot;
 typedef struct S_vec3 S_vec3;
 struct S_vec3 { float f0; float f1; float f2; };
@@ -87,18 +87,18 @@ _Static_assert(__builtin_offsetof(struct S_globe_GlobePlant, f4) == 16, "layout"
 _Static_assert(__builtin_offsetof(struct S_globe_GlobePlant, f5) == 20, "layout");
 _Static_assert(sizeof(struct S_globe_GlobePlant) == 24, "layout");
 #endif
-struct S_land_LandCell { uint64_t f0; uint64_t f1; uint64_t f2; uint64_t f3; int64_t f4; int64_t f5; };
+struct S_land2_LandCell { uint64_t f0; uint64_t f1; uint64_t f2; uint64_t f3; int64_t f4; int64_t f5; };
 #if __SIZEOF_POINTER__ == 8
-_Static_assert((sizeof(struct S_land_LandCell) + 7) / 8 == 6, "layout");
-_Static_assert(__builtin_offsetof(struct S_land_LandCell, f0) == 0, "layout");
-_Static_assert(__builtin_offsetof(struct S_land_LandCell, f1) == 8, "layout");
-_Static_assert(__builtin_offsetof(struct S_land_LandCell, f2) == 16, "layout");
-_Static_assert(__builtin_offsetof(struct S_land_LandCell, f3) == 24, "layout");
-_Static_assert(__builtin_offsetof(struct S_land_LandCell, f4) == 32, "layout");
-_Static_assert(__builtin_offsetof(struct S_land_LandCell, f5) == 40, "layout");
-_Static_assert(sizeof(struct S_land_LandCell) == 48, "layout");
+_Static_assert((sizeof(struct S_land2_LandCell) + 7) / 8 == 6, "layout");
+_Static_assert(__builtin_offsetof(struct S_land2_LandCell, f0) == 0, "layout");
+_Static_assert(__builtin_offsetof(struct S_land2_LandCell, f1) == 8, "layout");
+_Static_assert(__builtin_offsetof(struct S_land2_LandCell, f2) == 16, "layout");
+_Static_assert(__builtin_offsetof(struct S_land2_LandCell, f3) == 24, "layout");
+_Static_assert(__builtin_offsetof(struct S_land2_LandCell, f4) == 32, "layout");
+_Static_assert(__builtin_offsetof(struct S_land2_LandCell, f5) == 40, "layout");
+_Static_assert(sizeof(struct S_land2_LandCell) == 48, "layout");
 #endif
-struct S_globe__Cell { S_land_LandCell f0; uint64_t f1; uint64_t f2; int64_t f3; };
+struct S_globe__Cell { S_land2_LandCell f0; uint64_t f1; uint64_t f2; int64_t f3; };
 #if __SIZEOF_POINTER__ == 8
 _Static_assert((sizeof(struct S_globe__Cell) + 7) / 8 == 9, "layout");
 _Static_assert(__builtin_offsetof(struct S_globe__Cell, f0) == 0, "layout");
@@ -107,54 +107,54 @@ _Static_assert(__builtin_offsetof(struct S_globe__Cell, f2) == 56, "layout");
 _Static_assert(__builtin_offsetof(struct S_globe__Cell, f3) == 64, "layout");
 _Static_assert(sizeof(struct S_globe__Cell) == 72, "layout");
 #endif
-struct S_land_LandAir { uint64_t f0; int32_t f1; int32_t f2; int32_t f3; int32_t f4; int32_t f5; int32_t f6; };
+struct S_land2_LandAir { uint64_t f0; int32_t f1; int32_t f2; int32_t f3; int32_t f4; int32_t f5; int32_t f6; };
 #if __SIZEOF_POINTER__ == 8
-_Static_assert((sizeof(struct S_land_LandAir) + 7) / 8 == 4, "layout");
-_Static_assert(__builtin_offsetof(struct S_land_LandAir, f0) == 0, "layout");
-_Static_assert(__builtin_offsetof(struct S_land_LandAir, f1) == 8, "layout");
-_Static_assert(__builtin_offsetof(struct S_land_LandAir, f2) == 12, "layout");
-_Static_assert(__builtin_offsetof(struct S_land_LandAir, f3) == 16, "layout");
-_Static_assert(__builtin_offsetof(struct S_land_LandAir, f4) == 20, "layout");
-_Static_assert(__builtin_offsetof(struct S_land_LandAir, f5) == 24, "layout");
-_Static_assert(__builtin_offsetof(struct S_land_LandAir, f6) == 28, "layout");
-_Static_assert(sizeof(struct S_land_LandAir) == 32, "layout");
+_Static_assert((sizeof(struct S_land2_LandAir) + 7) / 8 == 4, "layout");
+_Static_assert(__builtin_offsetof(struct S_land2_LandAir, f0) == 0, "layout");
+_Static_assert(__builtin_offsetof(struct S_land2_LandAir, f1) == 8, "layout");
+_Static_assert(__builtin_offsetof(struct S_land2_LandAir, f2) == 12, "layout");
+_Static_assert(__builtin_offsetof(struct S_land2_LandAir, f3) == 16, "layout");
+_Static_assert(__builtin_offsetof(struct S_land2_LandAir, f4) == 20, "layout");
+_Static_assert(__builtin_offsetof(struct S_land2_LandAir, f5) == 24, "layout");
+_Static_assert(__builtin_offsetof(struct S_land2_LandAir, f6) == 28, "layout");
+_Static_assert(sizeof(struct S_land2_LandAir) == 32, "layout");
 #endif
-struct S_land_LandClimate { int32_t f0; int32_t f1; int32_t f2; };
+struct S_land2_LandClimate { int32_t f0; int32_t f1; int32_t f2; };
 #if __SIZEOF_POINTER__ == 8
-_Static_assert((sizeof(struct S_land_LandClimate) + 7) / 8 == 2, "layout");
-_Static_assert(__builtin_offsetof(struct S_land_LandClimate, f0) == 0, "layout");
-_Static_assert(__builtin_offsetof(struct S_land_LandClimate, f1) == 4, "layout");
-_Static_assert(__builtin_offsetof(struct S_land_LandClimate, f2) == 8, "layout");
-_Static_assert(sizeof(struct S_land_LandClimate) == 12, "layout");
+_Static_assert((sizeof(struct S_land2_LandClimate) + 7) / 8 == 2, "layout");
+_Static_assert(__builtin_offsetof(struct S_land2_LandClimate, f0) == 0, "layout");
+_Static_assert(__builtin_offsetof(struct S_land2_LandClimate, f1) == 4, "layout");
+_Static_assert(__builtin_offsetof(struct S_land2_LandClimate, f2) == 8, "layout");
+_Static_assert(sizeof(struct S_land2_LandClimate) == 12, "layout");
 #endif
-struct S_land_LandSide { uint64_t f0; uint64_t f1; int64_t f2; };
+struct S_land2_LandSide { uint64_t f0; uint64_t f1; int64_t f2; };
 #if __SIZEOF_POINTER__ == 8
-_Static_assert((sizeof(struct S_land_LandSide) + 7) / 8 == 3, "layout");
-_Static_assert(__builtin_offsetof(struct S_land_LandSide, f0) == 0, "layout");
-_Static_assert(__builtin_offsetof(struct S_land_LandSide, f1) == 8, "layout");
-_Static_assert(__builtin_offsetof(struct S_land_LandSide, f2) == 16, "layout");
-_Static_assert(sizeof(struct S_land_LandSide) == 24, "layout");
+_Static_assert((sizeof(struct S_land2_LandSide) + 7) / 8 == 3, "layout");
+_Static_assert(__builtin_offsetof(struct S_land2_LandSide, f0) == 0, "layout");
+_Static_assert(__builtin_offsetof(struct S_land2_LandSide, f1) == 8, "layout");
+_Static_assert(__builtin_offsetof(struct S_land2_LandSide, f2) == 16, "layout");
+_Static_assert(sizeof(struct S_land2_LandSide) == 24, "layout");
 #endif
-struct S_land_LandSpecies { uint64_t f0; uint64_t f1; uint64_t f2; uint64_t f3; uint32_t f4; uint32_t f5; uint32_t f6; int32_t f7; int32_t f8; int32_t f9; uint32_t f10; uint32_t f11; uint32_t f12; uint32_t f13; uint32_t f14; uint8_t f15; };
+struct S_land2_LandSpecies { uint64_t f0; uint64_t f1; uint64_t f2; uint64_t f3; uint32_t f4; uint32_t f5; uint32_t f6; int32_t f7; int32_t f8; int32_t f9; uint32_t f10; uint32_t f11; uint32_t f12; uint32_t f13; uint32_t f14; uint8_t f15; };
 #if __SIZEOF_POINTER__ == 8
-_Static_assert((sizeof(struct S_land_LandSpecies) + 7) / 8 == 10, "layout");
-_Static_assert(__builtin_offsetof(struct S_land_LandSpecies, f0) == 0, "layout");
-_Static_assert(__builtin_offsetof(struct S_land_LandSpecies, f1) == 8, "layout");
-_Static_assert(__builtin_offsetof(struct S_land_LandSpecies, f2) == 16, "layout");
-_Static_assert(__builtin_offsetof(struct S_land_LandSpecies, f3) == 24, "layout");
-_Static_assert(__builtin_offsetof(struct S_land_LandSpecies, f4) == 32, "layout");
-_Static_assert(__builtin_offsetof(struct S_land_LandSpecies, f5) == 36, "layout");
-_Static_assert(__builtin_offsetof(struct S_land_LandSpecies, f6) == 40, "layout");
-_Static_assert(__builtin_offsetof(struct S_land_LandSpecies, f7) == 44, "layout");
-_Static_assert(__builtin_offsetof(struct S_land_LandSpecies, f8) == 48, "layout");
-_Static_assert(__builtin_offsetof(struct S_land_LandSpecies, f9) == 52, "layout");
-_Static_assert(__builtin_offsetof(struct S_land_LandSpecies, f10) == 56, "layout");
-_Static_assert(__builtin_offsetof(struct S_land_LandSpecies, f11) == 60, "layout");
-_Static_assert(__builtin_offsetof(struct S_land_LandSpecies, f12) == 64, "layout");
-_Static_assert(__builtin_offsetof(struct S_land_LandSpecies, f13) == 68, "layout");
-_Static_assert(__builtin_offsetof(struct S_land_LandSpecies, f14) == 72, "layout");
-_Static_assert(__builtin_offsetof(struct S_land_LandSpecies, f15) == 76, "layout");
-_Static_assert(sizeof(struct S_land_LandSpecies) == 80, "layout");
+_Static_assert((sizeof(struct S_land2_LandSpecies) + 7) / 8 == 10, "layout");
+_Static_assert(__builtin_offsetof(struct S_land2_LandSpecies, f0) == 0, "layout");
+_Static_assert(__builtin_offsetof(struct S_land2_LandSpecies, f1) == 8, "layout");
+_Static_assert(__builtin_offsetof(struct S_land2_LandSpecies, f2) == 16, "layout");
+_Static_assert(__builtin_offsetof(struct S_land2_LandSpecies, f3) == 24, "layout");
+_Static_assert(__builtin_offsetof(struct S_land2_LandSpecies, f4) == 32, "layout");
+_Static_assert(__builtin_offsetof(struct S_land2_LandSpecies, f5) == 36, "layout");
+_Static_assert(__builtin_offsetof(struct S_land2_LandSpecies, f6) == 40, "layout");
+_Static_assert(__builtin_offsetof(struct S_land2_LandSpecies, f7) == 44, "layout");
+_Static_assert(__builtin_offsetof(struct S_land2_LandSpecies, f8) == 48, "layout");
+_Static_assert(__builtin_offsetof(struct S_land2_LandSpecies, f9) == 52, "layout");
+_Static_assert(__builtin_offsetof(struct S_land2_LandSpecies, f10) == 56, "layout");
+_Static_assert(__builtin_offsetof(struct S_land2_LandSpecies, f11) == 60, "layout");
+_Static_assert(__builtin_offsetof(struct S_land2_LandSpecies, f12) == 64, "layout");
+_Static_assert(__builtin_offsetof(struct S_land2_LandSpecies, f13) == 68, "layout");
+_Static_assert(__builtin_offsetof(struct S_land2_LandSpecies, f14) == 72, "layout");
+_Static_assert(__builtin_offsetof(struct S_land2_LandSpecies, f15) == 76, "layout");
+_Static_assert(sizeof(struct S_land2_LandSpecies) == 80, "layout");
 #endif
 struct S_lattice2_Spot { int64_t f0; int64_t f1; };
 #if __SIZEOF_POINTER__ == 8
@@ -189,27 +189,27 @@ static inline float f__along_view_planet(float v0, float v1, float v2);
 static inline S_view_planet_OrbSpot f_spot_view_planet(int32_t v0, S_vec3 v1);
 static inline float f_height_view_planet(S_view_planet_Orb * v0, S_vec3 v1);
 static inline float f_height_on(S_view_planet_Orb * v0, int32_t v1, float v2, float v3);
-static inline S_land_LandSpecies f__species(int32_t v0, int32_t v1, int32_t v2, int32_t v3, int32_t v4);
+static inline S_land2_LandSpecies f__species(int32_t v0, int32_t v1, int32_t v2, int32_t v3, int32_t v4);
 static tn_arr * f__all_planet_plants(void);
 static tn_arr * f_plants_planet_plants(S_view_planet_Orb * v0, tn_arr * v1, tn_arr * v2, S_planet_plants_OrbWoods v3);
 static inline S_globe__Cell f__cell_globe(S_globe_GlobePlace v0, int32_t v1);
 static inline int64_t f__within_globe(S_globe__Cell v0, uint64_t v1);
 static inline uint64_t f__floor_globe(int64_t v0);
-static inline S_land_LandClimate f_climate_globe(S_globe_GlobeShape v0, S_land_LandAir v1, S_globe_GlobePlace v2, int32_t v3);
-static inline S_globe_GlobePlant f_plant_globe(S_globe_GlobeShape v0, S_land_LandAir v1, S_globe_GlobePlace v2, int32_t v3, int32_t v4, uint64_t v5, int32_t v6, tn_arr * v7);
+static inline S_land2_LandClimate f_climate_globe(S_globe_GlobeShape v0, S_land2_LandAir v1, S_globe_GlobePlace v2, int32_t v3);
+static inline S_globe_GlobePlant f_plant_globe(S_globe_GlobeShape v0, S_land2_LandAir v1, S_globe_GlobePlace v2, int32_t v3, int32_t v4, uint64_t v5, int32_t v6, tn_arr * v7);
 static inline int64_t f_part_land(int64_t v0, int64_t v1);
 static inline int64_t f_smooth_land(int64_t v0);
 static inline int64_t f_between_land(int64_t v0, int64_t v1, int64_t v2);
 static inline int64_t f_corner_land(uint64_t v0, uint64_t v1, uint64_t v2);
-static inline S_land_LandSide f__across_land(int64_t v0, int32_t v1);
-static inline S_land_LandSide f__along_land(int64_t v0, int32_t v1);
-static inline S_land_LandCell f__cell_land(S_land_LandSide v0, S_land_LandSide v1);
-static inline S_land_LandCell f_cell_land(int64_t v0, int64_t v1, int32_t v2);
-static inline int64_t f_within_land(S_land_LandCell v0, uint64_t v1);
+static inline S_land2_LandSide f__across_land(int64_t v0, int32_t v1);
+static inline S_land2_LandSide f__along_land(int64_t v0, int32_t v1);
+static inline S_land2_LandCell f__cell_land(S_land2_LandSide v0, S_land2_LandSide v1);
+static inline S_land2_LandCell f_cell_land(int64_t v0, int64_t v1, int32_t v2);
+static inline int64_t f_within_land(S_land2_LandCell v0, uint64_t v1);
 static inline int32_t f_kind_land(int32_t v0, int32_t v1, int32_t v2, int32_t v3);
-static inline S_land_LandClimate f_weather_land(S_land_LandAir v0, int64_t v1, int64_t v2, int32_t v3, int64_t v4);
+static inline S_land2_LandClimate f_weather_land(S_land2_LandAir v0, int64_t v1, int64_t v2, int32_t v3, int64_t v4);
 static inline int32_t f_pick_land(tn_arr * v0, tn_arr * v1, int32_t v2, int32_t v3, int32_t v4, uint64_t v5);
-static inline uint8_t f__grows_land(S_land_LandSpecies v0, int32_t v1, int32_t v2, int32_t v3);
+static inline uint8_t f__grows_land(S_land2_LandSpecies v0, int32_t v1, int32_t v2, int32_t v3);
 static inline uint64_t f_line_lattice(int64_t v0);
 static inline uint64_t f_row_lattice(int64_t v0);
 static inline S_lattice2_Spot f_spot_lattice(int64_t v0, int32_t v1);
@@ -221,7 +221,7 @@ static tn_arr * f_orb_plants(int32_t v0, int32_t v1, float v2, tn_arr * v3, tn_a
 S_view_planet_Orb * v7;
 tn_arr * t_1 = tn_arr_new(0, sizeof(S_vec3), 49408901126);
 tn_arr * t_2 = tn_arr_new(0, sizeof(S_vec3), 49408901126);
-tn_arr * t_3 = tn_del_arr_new(0, 0, 4, 5019, 49408901126);
+tn_arr * t_3 = tn_del_arr_new(0, 0, 4, 5077, 49408901126);
 S_view_planet_Orb * t_4 = tn_alloc(sizeof(S_view_planet_Orb));
 t_4->f0 = v0;
 t_4->f1 = v1;
@@ -251,20 +251,20 @@ return ((v0 + ((v3 - v2) * v4)) + ((v2 - v0) * v5));
 static inline int32_t f_side_view_planet(S_view_planet_Orb * v0) {
 int32_t t_1 = v0->f0;
 int32_t t_2 = v0->f1;
-int32_t t_3; if (__builtin_expect(__builtin_mul_overflow(t_1, t_2, &t_3), 0)) tn_panic(217, 15569256479, 0, 0);
+int32_t t_3; if (__builtin_expect(__builtin_mul_overflow(t_1, t_2, &t_3), 0)) tn_panic(217, 15921578015, 0, 0);
 return t_3;
 }
 static inline int32_t f_at_view_planet(S_view_planet_Orb * v0, int32_t v1, int32_t v2, int32_t v3) {
 int32_t v4;
 int32_t t_1 = v0->f0;
 int32_t t_2 = v0->f1;
-int32_t t_3; if (__builtin_expect(__builtin_mul_overflow(t_1, t_2, &t_3), 0)) tn_panic(217, 15569256481, 0, 0);
-int32_t t_4; if (__builtin_expect(__builtin_add_overflow(t_3, 1, &t_4), 0)) tn_panic(217, 15569256481, 0, 0);
+int32_t t_3; if (__builtin_expect(__builtin_mul_overflow(t_1, t_2, &t_3), 0)) tn_panic(217, 15921578017, 0, 0);
+int32_t t_4; if (__builtin_expect(__builtin_add_overflow(t_3, 1, &t_4), 0)) tn_panic(217, 15921578017, 0, 0);
 v4 = t_4;
-int32_t t_5; if (__builtin_expect(__builtin_mul_overflow(v1, v4, &t_5), 0)) tn_panic(217, 15569256482, 0, 0);
-int32_t t_6; if (__builtin_expect(__builtin_add_overflow(t_5, v3, &t_6), 0)) tn_panic(217, 15569256482, 0, 0);
-int32_t t_7; if (__builtin_expect(__builtin_mul_overflow(t_6, v4, &t_7), 0)) tn_panic(217, 15569256482, 0, 0);
-int32_t t_8; if (__builtin_expect(__builtin_add_overflow(t_7, v2, &t_8), 0)) tn_panic(217, 15569256482, 0, 0);
+int32_t t_5; if (__builtin_expect(__builtin_mul_overflow(v1, v4, &t_5), 0)) tn_panic(217, 15921578018, 0, 0);
+int32_t t_6; if (__builtin_expect(__builtin_add_overflow(t_5, v3, &t_6), 0)) tn_panic(217, 15921578018, 0, 0);
+int32_t t_7; if (__builtin_expect(__builtin_mul_overflow(t_6, v4, &t_7), 0)) tn_panic(217, 15921578018, 0, 0);
+int32_t t_8; if (__builtin_expect(__builtin_add_overflow(t_7, v2, &t_8), 0)) tn_panic(217, 15921578018, 0, 0);
 return t_8;
 }
 static inline S_vec3 f_unit_view_planet(S_vec3 v0) {
@@ -494,69 +494,69 @@ int32_t t_4 = v0->f1;
 v5 = (v3 * ((float)t_4));
 int32_t t_5 = tn_f2i32(v4);
 int32_t t_6 = f_side_view_planet(v0);
-int32_t t_7; if (__builtin_expect(__builtin_sub_overflow(t_6, 1, &t_7), 0)) tn_panic(217, 15569256551, 0, 0);
+int32_t t_7; if (__builtin_expect(__builtin_sub_overflow(t_6, 1, &t_7), 0)) tn_panic(217, 15921578087, 0, 0);
 int32_t t_8 = t_7 < t_5 ? t_7 : t_5;
 v6 = t_8;
 int32_t t_9 = tn_f2i32(v5);
 int32_t t_10 = f_side_view_planet(v0);
-int32_t t_11; if (__builtin_expect(__builtin_sub_overflow(t_10, 1, &t_11), 0)) tn_panic(217, 15569256552, 0, 0);
+int32_t t_11; if (__builtin_expect(__builtin_sub_overflow(t_10, 1, &t_11), 0)) tn_panic(217, 15921578088, 0, 0);
 int32_t t_12 = t_11 < t_9 ? t_11 : t_9;
 v7 = t_12;
 int32_t t_13 = f_at_view_planet(v0, v1, v6, v7);
 v8 = t_13;
 int32_t t_14 = f_side_view_planet(v0);
-int32_t t_15; if (__builtin_expect(__builtin_add_overflow(v8, t_14, &t_15), 0)) tn_panic(217, 15569256554, 0, 0);
-int32_t t_16; if (__builtin_expect(__builtin_add_overflow(t_15, 1, &t_16), 0)) tn_panic(217, 15569256554, 0, 0);
+int32_t t_15; if (__builtin_expect(__builtin_add_overflow(v8, t_14, &t_15), 0)) tn_panic(217, 15921578090, 0, 0);
+int32_t t_16; if (__builtin_expect(__builtin_add_overflow(t_15, 1, &t_16), 0)) tn_panic(217, 15921578090, 0, 0);
 v9 = t_16;
 tn_arr * t_17 = v0->f4;
 int64_t t_18 = (int64_t)v8;
-if (__builtin_expect((uint64_t)t_18 >= (uint64_t)t_17->len, 0)) tn_panic(1, 15569256555, t_18, t_17->len);
+if (__builtin_expect((uint64_t)t_18 >= (uint64_t)t_17->len, 0)) tn_panic(1, 15921578091, t_18, t_17->len);
 float t_19 = ((float *)t_17->p)[t_18];
 tn_arr * t_20 = v0->f4;
-int32_t t_21; if (__builtin_expect(__builtin_add_overflow(v8, 1, &t_21), 0)) tn_panic(217, 15569256555, 0, 0);
+int32_t t_21; if (__builtin_expect(__builtin_add_overflow(v8, 1, &t_21), 0)) tn_panic(217, 15921578091, 0, 0);
 int64_t t_22 = (int64_t)t_21;
-if (__builtin_expect((uint64_t)t_22 >= (uint64_t)t_20->len, 0)) tn_panic(1, 15569256555, t_22, t_20->len);
+if (__builtin_expect((uint64_t)t_22 >= (uint64_t)t_20->len, 0)) tn_panic(1, 15921578091, t_22, t_20->len);
 float t_23 = ((float *)t_20->p)[t_22];
 tn_arr * t_24 = v0->f4;
 int64_t t_25 = (int64_t)v9;
-if (__builtin_expect((uint64_t)t_25 >= (uint64_t)t_24->len, 0)) tn_panic(1, 15569256555, t_25, t_24->len);
+if (__builtin_expect((uint64_t)t_25 >= (uint64_t)t_24->len, 0)) tn_panic(1, 15921578091, t_25, t_24->len);
 float t_26 = ((float *)t_24->p)[t_25];
 tn_arr * t_27 = v0->f4;
-int32_t t_28; if (__builtin_expect(__builtin_add_overflow(v9, 1, &t_28), 0)) tn_panic(217, 15569256555, 0, 0);
+int32_t t_28; if (__builtin_expect(__builtin_add_overflow(v9, 1, &t_28), 0)) tn_panic(217, 15921578091, 0, 0);
 int64_t t_29 = (int64_t)t_28;
-if (__builtin_expect((uint64_t)t_29 >= (uint64_t)t_27->len, 0)) tn_panic(1, 15569256555, t_29, t_27->len);
+if (__builtin_expect((uint64_t)t_29 >= (uint64_t)t_27->len, 0)) tn_panic(1, 15921578091, t_29, t_27->len);
 float t_30 = ((float *)t_27->p)[t_29];
 float t_31 = f_between_view_ground(t_19, t_23, t_26, t_30, (v4 - ((float)v6)), (v5 - ((float)v7)));
 return t_31;
 }
-static inline S_land_LandSpecies f__species(int32_t v0, int32_t v1, int32_t v2, int32_t v3, int32_t v4) {
+static inline S_land2_LandSpecies f__species(int32_t v0, int32_t v1, int32_t v2, int32_t v3, int32_t v4) {
 int64_t t_1 = ((int64_t)v0);
-if (__builtin_expect((uint32_t)t_1 != t_1, 0)) tn_panic(17, 15904800802, t_1, 5);
+if (__builtin_expect((uint32_t)t_1 != t_1, 0)) tn_panic(17, 16257122338, t_1, 5);
 int64_t t_2 = ((int64_t)v1);
-if (__builtin_expect((uint32_t)t_2 != t_2, 0)) tn_panic(17, 15904800802, t_2, 5);
+if (__builtin_expect((uint32_t)t_2 != t_2, 0)) tn_panic(17, 16257122338, t_2, 5);
 int64_t t_3 = ((int64_t)v3);
-if (__builtin_expect((uint32_t)t_3 != t_3, 0)) tn_panic(17, 15904800802, t_3, 5);
+if (__builtin_expect((uint32_t)t_3 != t_3, 0)) tn_panic(17, 16257122338, t_3, 5);
 int64_t t_4 = ((int64_t)v4);
-if (__builtin_expect((uint32_t)t_4 != t_4, 0)) tn_panic(17, 15904800802, t_4, 5);
-S_land_LandSpecies t_5 = (S_land_LandSpecies){ .f0 = UINT64_C(0), .f1 = UINT64_C(0), .f2 = UINT64_C(0), .f3 = UINT64_C(0), .f4 = INT64_C(1), .f5 = t_1, .f6 = t_2, .f7 = INT32_MIN, .f8 = 2147483647, .f9 = v2, .f10 = t_3, .f11 = t_4, .f12 = INT64_C(1000), .f13 = INT64_C(1000), .f14 = INT64_C(1000), .f15 = 0 };
+if (__builtin_expect((uint32_t)t_4 != t_4, 0)) tn_panic(17, 16257122338, t_4, 5);
+S_land2_LandSpecies t_5 = (S_land2_LandSpecies){ .f0 = UINT64_C(0), .f1 = UINT64_C(0), .f2 = UINT64_C(0), .f3 = UINT64_C(0), .f4 = INT64_C(1), .f5 = t_1, .f6 = t_2, .f7 = INT32_MIN, .f8 = 2147483647, .f9 = v2, .f10 = t_3, .f11 = t_4, .f12 = INT64_C(1000), .f13 = INT64_C(1000), .f14 = INT64_C(1000), .f15 = 0 };
 return t_5;
 }
 static tn_arr * f__all_planet_plants(void) {
-S_land_LandSpecies t_1 = f__species((2 | 16), 3, 700, 800, 1200);
-S_land_LandSpecies t_2 = f__species(((2 | 8) | 16), 2, 700, 800, 1200);
-S_land_LandSpecies t_3 = f__species((16 | 8), 3, 600, 800, 1250);
-S_land_LandSpecies t_4 = f__species(((16 | 32) | 8), 2, 600, 800, 1200);
-S_land_LandSpecies t_5 = f__species(32, 3, 500, 850, 1200);
-S_land_LandSpecies t_6 = f__species((((4 | 8) | 2) | 64), 1, 3000, 600, 1500);
-S_land_LandSpecies t_7 = f__species((4 | 64), 2, 3000, 600, 1400);
-tn_arr * t_8 = tn_arr_new(7, sizeof(S_land_LandSpecies), 15904800808);
-((S_land_LandSpecies *)t_8->p)[0] = t_1;
-((S_land_LandSpecies *)t_8->p)[1] = t_2;
-((S_land_LandSpecies *)t_8->p)[2] = t_3;
-((S_land_LandSpecies *)t_8->p)[3] = t_4;
-((S_land_LandSpecies *)t_8->p)[4] = t_5;
-((S_land_LandSpecies *)t_8->p)[5] = t_6;
-((S_land_LandSpecies *)t_8->p)[6] = t_7;
+S_land2_LandSpecies t_1 = f__species((2 | 16), 3, 700, 800, 1200);
+S_land2_LandSpecies t_2 = f__species(((2 | 8) | 16), 2, 700, 800, 1200);
+S_land2_LandSpecies t_3 = f__species((16 | 8), 3, 600, 800, 1250);
+S_land2_LandSpecies t_4 = f__species(((16 | 32) | 8), 2, 600, 800, 1200);
+S_land2_LandSpecies t_5 = f__species(32, 3, 500, 850, 1200);
+S_land2_LandSpecies t_6 = f__species((((4 | 8) | 2) | 64), 1, 3000, 600, 1500);
+S_land2_LandSpecies t_7 = f__species((4 | 64), 2, 3000, 600, 1400);
+tn_arr * t_8 = tn_arr_new(7, sizeof(S_land2_LandSpecies), 16257122344);
+((S_land2_LandSpecies *)t_8->p)[0] = t_1;
+((S_land2_LandSpecies *)t_8->p)[1] = t_2;
+((S_land2_LandSpecies *)t_8->p)[2] = t_3;
+((S_land2_LandSpecies *)t_8->p)[3] = t_4;
+((S_land2_LandSpecies *)t_8->p)[4] = t_5;
+((S_land2_LandSpecies *)t_8->p)[5] = t_6;
+((S_land2_LandSpecies *)t_8->p)[6] = t_7;
 return t_8;
 }
 static tn_arr * f_plants_planet_plants(S_view_planet_Orb * v0, tn_arr * v1, tn_arr * v2, S_planet_plants_OrbWoods v3) {
@@ -569,7 +569,7 @@ float v9;
 float v10;
 int64_t v11;
 S_globe_GlobeShape v12;
-S_land_LandAir v13;
+S_land2_LandAir v13;
 int32_t v14;
 float v15;
 int32_t v16;
@@ -591,16 +591,16 @@ uint64_t v31;
 S_globe_GlobePlant v32;
 S_vec3 v33;
 float v34;
-tn_arr * t_1 = tn_arr_new(0, sizeof(S_planet_plants_OrbPlant), 15904800821);
+tn_arr * t_1 = tn_arr_new(0, sizeof(S_planet_plants_OrbPlant), 16257122357);
 v4 = t_1;
 tn_arr * t_2 = f__all_planet_plants();
 v5 = t_2;
 int32_t t_3 = v0->f0;
 v6 = t_3;
-int32_t t_4; if (__builtin_expect(__builtin_add_overflow(v6, 1, &t_4), 0)) tn_panic(217, 15904800824, 0, 0);
+int32_t t_4; if (__builtin_expect(__builtin_add_overflow(v6, 1, &t_4), 0)) tn_panic(217, 16257122360, 0, 0);
 v7 = t_4;
 float t_5 = v0->f2;
-int32_t t_6; if (__builtin_expect(__builtin_mul_overflow(4, v6, &t_6), 0)) tn_panic(217, 15904800825, 0, 0);
+int32_t t_6; if (__builtin_expect(__builtin_mul_overflow(4, v6, &t_6), 0)) tn_panic(217, 16257122361, 0, 0);
 v8 = (((6.2831855f) * t_5) / ((float)t_6));
 float t_7;
 float t_8 = v3.f4;
@@ -645,7 +645,7 @@ int64_t t_20 = INT64_C(2);
 int64_t t_21 = (v11 / t_20);
 int64_t t_22 = INT64_C(100);
 int64_t t_23 = t_22 > t_21 ? t_22 : t_21;
-v13 = ((S_land_LandAir){ .f0 = t_19, .f1 = 0, .f2 = 600, .f3 = 550, .f4 = ((int32_t)t_23), .f5 = 320, .f6 = 45 });
+v13 = ((S_land2_LandAir){ .f0 = t_19, .f1 = 0, .f2 = 600, .f3 = 550, .f4 = ((int32_t)t_23), .f5 = 320, .f6 = 45 });
 float t_24 = v3.f2;
 float t_25 = tn_max_f32(t_24, (0.0f));
 float t_26 = tn_min_f32(t_25, (1.0f));
@@ -660,10 +660,10 @@ for (v17 = 0; v17 < t_28; v17++) {
 int32_t t_29 = v6;
 {
 for (v18 = 0; v18 < t_29; v18++) { 
-int32_t t_30; if (__builtin_expect(__builtin_mul_overflow(v16, v6, &t_30), 0)) tn_panic(217, 15904800836, 0, 0);
-int32_t t_31; if (__builtin_expect(__builtin_add_overflow(t_30, v17, &t_31), 0)) tn_panic(217, 15904800836, 0, 0);
-int32_t t_32; if (__builtin_expect(__builtin_mul_overflow(t_31, v6, &t_32), 0)) tn_panic(217, 15904800836, 0, 0);
-int32_t t_33; if (__builtin_expect(__builtin_add_overflow(t_32, v18, &t_33), 0)) tn_panic(217, 15904800836, 0, 0);
+int32_t t_30; if (__builtin_expect(__builtin_mul_overflow(v16, v6, &t_30), 0)) tn_panic(217, 16257122372, 0, 0);
+int32_t t_31; if (__builtin_expect(__builtin_add_overflow(t_30, v17, &t_31), 0)) tn_panic(217, 16257122372, 0, 0);
+int32_t t_32; if (__builtin_expect(__builtin_mul_overflow(t_31, v6, &t_32), 0)) tn_panic(217, 16257122372, 0, 0);
+int32_t t_33; if (__builtin_expect(__builtin_add_overflow(t_32, v18, &t_33), 0)) tn_panic(217, 16257122372, 0, 0);
 v19 = t_33;
 int32_t t_34;
 int32_t t_35 = v2->len;
@@ -672,7 +672,7 @@ switch (t_36) {
 case INT64_C(1):
 {
 int64_t t_37 = (int64_t)v19;
-if (__builtin_expect((uint64_t)t_37 >= (uint64_t)v2->len, 0)) tn_panic(1, 15904800837, t_37, v2->len);
+if (__builtin_expect((uint64_t)t_37 >= (uint64_t)v2->len, 0)) tn_panic(1, 16257122373, t_37, v2->len);
 int32_t t_38 = ((tn_u8 *)v2->p)[t_37];
 t_34 = t_38;
 break;
@@ -690,29 +690,29 @@ t_39 = ((v20 & 1) == 0);
 if (t_39) {
 continue;
 }
-int32_t t_40; if (__builtin_expect(__builtin_mul_overflow(v16, v7, &t_40), 0)) tn_panic(217, 15904800839, 0, 0);
-int32_t t_41; if (__builtin_expect(__builtin_add_overflow(t_40, v17, &t_41), 0)) tn_panic(217, 15904800839, 0, 0);
-int32_t t_42; if (__builtin_expect(__builtin_mul_overflow(t_41, v7, &t_42), 0)) tn_panic(217, 15904800839, 0, 0);
-int32_t t_43; if (__builtin_expect(__builtin_add_overflow(t_42, v18, &t_43), 0)) tn_panic(217, 15904800839, 0, 0);
+int32_t t_40; if (__builtin_expect(__builtin_mul_overflow(v16, v7, &t_40), 0)) tn_panic(217, 16257122375, 0, 0);
+int32_t t_41; if (__builtin_expect(__builtin_add_overflow(t_40, v17, &t_41), 0)) tn_panic(217, 16257122375, 0, 0);
+int32_t t_42; if (__builtin_expect(__builtin_mul_overflow(t_41, v7, &t_42), 0)) tn_panic(217, 16257122375, 0, 0);
+int32_t t_43; if (__builtin_expect(__builtin_add_overflow(t_42, v18, &t_43), 0)) tn_panic(217, 16257122375, 0, 0);
 v21 = t_43;
 int64_t t_44 = (int64_t)v21;
-if (__builtin_expect((uint64_t)t_44 >= (uint64_t)v1->len, 0)) tn_panic(1, 15904800840, t_44, v1->len);
+if (__builtin_expect((uint64_t)t_44 >= (uint64_t)v1->len, 0)) tn_panic(1, 16257122376, t_44, v1->len);
 float t_45 = ((float *)v1->p)[t_44];
 v22 = t_45;
-int32_t t_46; if (__builtin_expect(__builtin_add_overflow(v21, 1, &t_46), 0)) tn_panic(217, 15904800841, 0, 0);
+int32_t t_46; if (__builtin_expect(__builtin_add_overflow(v21, 1, &t_46), 0)) tn_panic(217, 16257122377, 0, 0);
 int64_t t_47 = (int64_t)t_46;
-if (__builtin_expect((uint64_t)t_47 >= (uint64_t)v1->len, 0)) tn_panic(1, 15904800841, t_47, v1->len);
+if (__builtin_expect((uint64_t)t_47 >= (uint64_t)v1->len, 0)) tn_panic(1, 16257122377, t_47, v1->len);
 float t_48 = ((float *)v1->p)[t_47];
 v23 = t_48;
-int32_t t_49; if (__builtin_expect(__builtin_add_overflow(v21, v7, &t_49), 0)) tn_panic(217, 15904800842, 0, 0);
+int32_t t_49; if (__builtin_expect(__builtin_add_overflow(v21, v7, &t_49), 0)) tn_panic(217, 16257122378, 0, 0);
 int64_t t_50 = (int64_t)t_49;
-if (__builtin_expect((uint64_t)t_50 >= (uint64_t)v1->len, 0)) tn_panic(1, 15904800842, t_50, v1->len);
+if (__builtin_expect((uint64_t)t_50 >= (uint64_t)v1->len, 0)) tn_panic(1, 16257122378, t_50, v1->len);
 float t_51 = ((float *)v1->p)[t_50];
 v24 = t_51;
-int32_t t_52; if (__builtin_expect(__builtin_add_overflow(v21, v7, &t_52), 0)) tn_panic(217, 15904800843, 0, 0);
-int32_t t_53; if (__builtin_expect(__builtin_add_overflow(t_52, 1, &t_53), 0)) tn_panic(217, 15904800843, 0, 0);
+int32_t t_52; if (__builtin_expect(__builtin_add_overflow(v21, v7, &t_52), 0)) tn_panic(217, 16257122379, 0, 0);
+int32_t t_53; if (__builtin_expect(__builtin_add_overflow(t_52, 1, &t_53), 0)) tn_panic(217, 16257122379, 0, 0);
 int64_t t_54 = (int64_t)t_53;
-if (__builtin_expect((uint64_t)t_54 >= (uint64_t)v1->len, 0)) tn_panic(1, 15904800843, t_54, v1->len);
+if (__builtin_expect((uint64_t)t_54 >= (uint64_t)v1->len, 0)) tn_panic(1, 16257122379, t_54, v1->len);
 float t_55 = ((float *)v1->p)[t_54];
 v25 = t_55;
 v26 = ((((v22 + v23) + v24) + v25) * (0.25f));
@@ -796,7 +796,7 @@ S_lattice2_Spot t_2 = f_spot_lattice(t_1, v1);
 v2 = t_2;
 int64_t t_3 = v0.f0;
 int64_t t_4 = v0.f2;
-S_land_LandCell t_5 = f_cell_land(t_3, t_4, v1);
+S_land2_LandCell t_5 = f_cell_land(t_3, t_4, v1);
 int64_t t_6 = v2.f0;
 uint64_t t_7 = f__floor_globe(t_6);
 int64_t t_8 = v2.f0;
@@ -806,10 +806,10 @@ int64_t t_11 = f_smooth_land(t_10);
 return ((S_globe__Cell){ .f0 = t_5, .f1 = t_7, .f2 = t_9, .f3 = t_11 });
 }
 static inline int64_t f__within_globe(S_globe__Cell v0, uint64_t v1) {
-S_land_LandCell t_1 = v0.f0;
+S_land2_LandCell t_1 = v0.f0;
 uint64_t t_2 = v0.f1;
 int64_t t_3 = f_within_land(t_1, (v1 ^ t_2));
-S_land_LandCell t_4 = v0.f0;
+S_land2_LandCell t_4 = v0.f0;
 uint64_t t_5 = v0.f2;
 int64_t t_6 = f_within_land(t_4, (v1 ^ t_5));
 int64_t t_7 = v0.f3;
@@ -820,15 +820,15 @@ static inline uint64_t f__floor_globe(int64_t v0) {
 uint64_t t_1 = f_mix_trees((((uint64_t)v0) + ((uint64_t)UINT64_C(2685821657736338717))));
 return t_1;
 }
-static inline S_land_LandClimate f_climate_globe(S_globe_GlobeShape v0, S_land_LandAir v1, S_globe_GlobePlace v2, int32_t v3) {
+static inline S_land2_LandClimate f_climate_globe(S_globe_GlobeShape v0, S_land2_LandAir v1, S_globe_GlobePlace v2, int32_t v3) {
 int64_t v4;
 S_globe__Cell v5;
 int64_t t_1 = v2.f1;
 int64_t t_2 = t_1 < 0 ? -t_1 : t_1;
 int64_t t_3 = v0.f0;
 int64_t t_4 = (t_2 * INT64_C(1000));
-if (__builtin_expect(t_3 == 0, 0)) tn_panic(2, 16944988210, 0, 0);
-if (__builtin_expect(t_3 == -1 && t_4 == INT64_MIN, 0)) tn_panic(3, 16944988210, 0, 0);
+if (__builtin_expect(t_3 == 0, 0)) tn_panic(2, 17381195826, 0, 0);
+if (__builtin_expect(t_3 == -1 && t_4 == INT64_MIN, 0)) tn_panic(3, 17381195826, 0, 0);
 v4 = (t_4 / t_3);
 int32_t t_5 = v1.f4;
 S_globe__Cell t_6 = f__cell_globe(v2, t_5);
@@ -842,10 +842,10 @@ int64_t t_12 = INT64_C(1000);
 int32_t t_13 = v0.f1;
 int64_t t_14 = ((t_11 / t_12) * ((int64_t)t_13));
 int64_t t_15 = INT64_C(1000);
-S_land_LandClimate t_16 = f_weather_land(v1, t_8, t_10, v3, (t_14 / t_15));
+S_land2_LandClimate t_16 = f_weather_land(v1, t_8, t_10, v3, (t_14 / t_15));
 return t_16;
 }
-static inline S_globe_GlobePlant f_plant_globe(S_globe_GlobeShape v0, S_land_LandAir v1, S_globe_GlobePlace v2, int32_t v3, int32_t v4, uint64_t v5, int32_t v6, tn_arr * v7) {
+static inline S_globe_GlobePlant f_plant_globe(S_globe_GlobeShape v0, S_land2_LandAir v1, S_globe_GlobePlace v2, int32_t v3, int32_t v4, uint64_t v5, int32_t v6, tn_arr * v7) {
 int32_t v8;
 uint64_t v9;
 int32_t v10;
@@ -853,14 +853,14 @@ uint64_t v11;
 int64_t v12;
 char *mark = tn_mark();
 int64_t dr_1 = tn_del_in();
-S_land_LandClimate t_2 = f_climate_globe(v0, v1, v2, v3);
+S_land2_LandClimate t_2 = f_climate_globe(v0, v1, v2, v3);
 int32_t t_3 = t_2.f2;
 v8 = t_3;
 uint64_t t_4 = f_mix_trees((v5 ^ ((uint64_t)UINT64_C(8952906670231211105))));
 v9 = t_4;
 int32_t t_5;
 uint64_t t_6 = UINT64_C(1000);
-if (__builtin_expect(t_6 == 0, 0)) tn_panic(2, 16944988219, 0, 0);
+if (__builtin_expect(t_6 == 0, 0)) tn_panic(2, 17381195835, 0, 0);
 uint8_t t_7 = ((v9 % t_6) >= ((uint64_t)((int64_t)v6)));
 switch (t_7) {
 case INT64_C(1):
@@ -869,7 +869,7 @@ t_5 = (-1);
 break;
 }
 default: {
-tn_arr * t_8 = tn_del_arr_new(0, 0, 4, 5019, 16944988219);
+tn_arr * t_8 = tn_del_arr_new(0, 0, 4, 5077, 17381195835);
 uint64_t t_9 = f_mix_trees((v9 ^ UINT64_C(6173645484463755247)));
 int32_t t_10 = f_pick_land(v7, t_8, v8, v3, v4, t_9);
 t_5 = t_10;
@@ -885,40 +885,40 @@ tn_release(mark); tn_del_out(dr_1); return t_12;
 uint64_t t_13 = f_mix_trees((v9 ^ UINT64_C(10822812065997700370)));
 v11 = t_13;
 int64_t t_14 = (int64_t)v10;
-if (__builtin_expect((uint64_t)t_14 >= (uint64_t)v7->len, 0)) tn_panic(1, 16944988222, t_14, v7->len);
-int64_t t_15 = ((S_land_LandSpecies *)v7->p)[t_14].f10;
+if (__builtin_expect((uint64_t)t_14 >= (uint64_t)v7->len, 0)) tn_panic(1, 17381195838, t_14, v7->len);
+int64_t t_15 = ((S_land2_LandSpecies *)v7->p)[t_14].f10;
 v12 = ((int64_t)t_15);
 uint64_t t_16 = UINT64_C(360000);
-if (__builtin_expect(t_16 == 0, 0)) tn_panic(2, 16944988225, 0, 0);
+if (__builtin_expect(t_16 == 0, 0)) tn_panic(2, 17381195841, 0, 0);
 uint64_t t_17 = (v11 % t_16);
-if (__builtin_expect(t_17 > INT32_MAX, 0)) tn_panic(117, 16944988225, t_17, 4);
+if (__builtin_expect(t_17 > INT32_MAX, 0)) tn_panic(117, 17381195841, t_17, 4);
 int64_t t_18 = ((int64_t)((int32_t)t_17));
-if (__builtin_expect((uint32_t)t_18 != t_18, 0)) tn_panic(17, 16944988225, t_18, 5);
+if (__builtin_expect((uint32_t)t_18 != t_18, 0)) tn_panic(17, 17381195841, t_18, 5);
 int64_t t_19 = (int64_t)v10;
-if (__builtin_expect((uint64_t)t_19 >= (uint64_t)v7->len, 0)) tn_panic(1, 16944988226, t_19, v7->len);
-int64_t t_20 = ((S_land_LandSpecies *)v7->p)[t_19].f11;
+if (__builtin_expect((uint64_t)t_19 >= (uint64_t)v7->len, 0)) tn_panic(1, 17381195842, t_19, v7->len);
+int64_t t_20 = ((S_land2_LandSpecies *)v7->p)[t_19].f11;
 int64_t t_21 = INT64_C(0);
 int64_t t_22 = (((int64_t)t_20) - v12);
 int64_t t_23 = t_22 > t_21 ? t_22 : t_21;
 uint64_t t_24 = (v11 >> (20 & 63));
 uint64_t t_25 = ((uint64_t)(t_23 + INT64_C(1)));
-if (__builtin_expect(t_25 == 0, 0)) tn_panic(2, 16944988226, 0, 0);
+if (__builtin_expect(t_25 == 0, 0)) tn_panic(2, 17381195842, 0, 0);
 int64_t t_26 = (v12 + ((int64_t)(t_24 % t_25)));
-if (__builtin_expect((uint32_t)t_26 != t_26, 0)) tn_panic(17, 16944988226, t_26, 5);
+if (__builtin_expect((uint32_t)t_26 != t_26, 0)) tn_panic(17, 17381195842, t_26, 5);
 uint64_t t_27 = (v11 >> (40 & 63));
 uint64_t t_28 = UINT64_C(600);
-if (__builtin_expect(t_28 == 0, 0)) tn_panic(2, 16944988227, 0, 0);
+if (__builtin_expect(t_28 == 0, 0)) tn_panic(2, 17381195843, 0, 0);
 uint64_t t_29 = (t_27 % t_28);
-if (__builtin_expect(t_29 > INT32_MAX, 0)) tn_panic(117, 16944988227, t_29, 4);
+if (__builtin_expect(t_29 > INT32_MAX, 0)) tn_panic(117, 17381195843, t_29, 4);
 int64_t t_30 = (INT64_C(200) + ((int64_t)((int32_t)t_29)));
-if (__builtin_expect((uint32_t)t_30 != t_30, 0)) tn_panic(17, 16944988227, t_30, 5);
+if (__builtin_expect((uint32_t)t_30 != t_30, 0)) tn_panic(17, 17381195843, t_30, 5);
 uint64_t t_31 = (v11 >> (50 & 63));
 uint64_t t_32 = UINT64_C(600);
-if (__builtin_expect(t_32 == 0, 0)) tn_panic(2, 16944988228, 0, 0);
+if (__builtin_expect(t_32 == 0, 0)) tn_panic(2, 17381195844, 0, 0);
 uint64_t t_33 = (t_31 % t_32);
-if (__builtin_expect(t_33 > INT32_MAX, 0)) tn_panic(117, 16944988228, t_33, 4);
+if (__builtin_expect(t_33 > INT32_MAX, 0)) tn_panic(117, 17381195844, t_33, 4);
 int64_t t_34 = (INT64_C(200) + ((int64_t)((int32_t)t_33)));
-if (__builtin_expect((uint32_t)t_34 != t_34, 0)) tn_panic(17, 16944988228, t_34, 5);
+if (__builtin_expect((uint32_t)t_34 != t_34, 0)) tn_panic(17, 17381195844, t_34, 5);
 S_globe_GlobePlant t_35 = ((S_globe_GlobePlant){ .f0 = v10, .f1 = t_18, .f2 = t_26, .f3 = t_30, .f4 = t_34, .f5 = v8 });
 tn_release(mark); tn_del_out(dr_1); return t_35;
 }
@@ -940,7 +940,7 @@ static inline int64_t f_corner_land(uint64_t v0, uint64_t v1, uint64_t v2) {
 uint64_t t_1 = f_mix_trees(((v2 ^ v0) ^ v1));
 return ((((int64_t)(t_1 & UINT64_C(65535))) * INT64_C(2)) - INT64_C(65535));
 }
-static inline S_land_LandSide f__across_land(int64_t v0, int32_t v1) {
+static inline S_land2_LandSide f__across_land(int64_t v0, int32_t v1) {
 S_lattice2_Spot v2;
 S_lattice2_Spot t_1 = f_spot_lattice(v0, v1);
 v2 = t_1;
@@ -950,9 +950,9 @@ int64_t t_4 = v2.f0;
 uint64_t t_5 = f_line_lattice((t_4 + INT64_C(1)));
 int64_t t_6 = v2.f1;
 int64_t t_7 = f_smooth_land(t_6);
-return ((S_land_LandSide){ .f0 = t_3, .f1 = t_5, .f2 = t_7 });
+return ((S_land2_LandSide){ .f0 = t_3, .f1 = t_5, .f2 = t_7 });
 }
-static inline S_land_LandSide f__along_land(int64_t v0, int32_t v1) {
+static inline S_land2_LandSide f__along_land(int64_t v0, int32_t v1) {
 S_lattice2_Spot v2;
 S_lattice2_Spot t_1 = f_spot_lattice(v0, v1);
 v2 = t_1;
@@ -962,24 +962,24 @@ int64_t t_4 = v2.f0;
 uint64_t t_5 = f_row_lattice((t_4 + INT64_C(1)));
 int64_t t_6 = v2.f1;
 int64_t t_7 = f_smooth_land(t_6);
-return ((S_land_LandSide){ .f0 = t_3, .f1 = t_5, .f2 = t_7 });
+return ((S_land2_LandSide){ .f0 = t_3, .f1 = t_5, .f2 = t_7 });
 }
-static inline S_land_LandCell f__cell_land(S_land_LandSide v0, S_land_LandSide v1) {
+static inline S_land2_LandCell f__cell_land(S_land2_LandSide v0, S_land2_LandSide v1) {
 uint64_t t_1 = v0.f0;
 uint64_t t_2 = v0.f1;
 uint64_t t_3 = v1.f0;
 uint64_t t_4 = v1.f1;
 int64_t t_5 = v0.f2;
 int64_t t_6 = v1.f2;
-return ((S_land_LandCell){ .f0 = t_1, .f1 = t_2, .f2 = t_3, .f3 = t_4, .f4 = t_5, .f5 = t_6 });
+return ((S_land2_LandCell){ .f0 = t_1, .f1 = t_2, .f2 = t_3, .f3 = t_4, .f4 = t_5, .f5 = t_6 });
 }
-static inline S_land_LandCell f_cell_land(int64_t v0, int64_t v1, int32_t v2) {
-S_land_LandSide t_1 = f__across_land(v0, v2);
-S_land_LandSide t_2 = f__along_land(v1, v2);
-S_land_LandCell t_3 = f__cell_land(t_1, t_2);
+static inline S_land2_LandCell f_cell_land(int64_t v0, int64_t v1, int32_t v2) {
+S_land2_LandSide t_1 = f__across_land(v0, v2);
+S_land2_LandSide t_2 = f__along_land(v1, v2);
+S_land2_LandCell t_3 = f__cell_land(t_1, t_2);
 return t_3;
 }
-static inline int64_t f_within_land(S_land_LandCell v0, uint64_t v1) {
+static inline int64_t f_within_land(S_land2_LandCell v0, uint64_t v1) {
 int64_t v2;
 uint64_t t_1 = v0.f0;
 uint64_t t_2 = v0.f2;
@@ -1037,7 +1037,7 @@ break;
 }
 return t_2;
 }
-static inline S_land_LandClimate f_weather_land(S_land_LandAir v0, int64_t v1, int64_t v2, int32_t v3, int64_t v4) {
+static inline S_land2_LandClimate f_weather_land(S_land2_LandAir v0, int64_t v1, int64_t v2, int32_t v3, int64_t v4) {
 int32_t v5;
 int32_t v6;
 int32_t t_1 = v0.f2;
@@ -1069,11 +1069,11 @@ int64_t t_25 = t_24 < t_23 ? t_24 : t_23;
 v6 = ((int32_t)t_25);
 int32_t t_26 = v0.f1;
 int32_t t_27 = f_kind_land(v5, v6, v3, t_26);
-return ((S_land_LandClimate){ .f0 = v5, .f1 = v6, .f2 = t_27 });
+return ((S_land2_LandClimate){ .f0 = v5, .f1 = v6, .f2 = t_27 });
 }
 static inline int32_t f_pick_land(tn_arr * v0, tn_arr * v1, int32_t v2, int32_t v3, int32_t v4, uint64_t v5) {
 uint64_t v6;
-S_land_LandSpecies v7;
+S_land2_LandSpecies v7;
 uint64_t v8;
 int32_t v9;
 int32_t v10;
@@ -1081,7 +1081,7 @@ v6 = UINT64_C(0);
 tn_arr * t_1 = v0;
 int32_t t_2 = t_1->len;
 for (int64_t it_1 = 0; it_1 < t_2; it_1++) { 
-v7 = ((S_land_LandSpecies *)t_1->p)[it_1];
+v7 = ((S_land2_LandSpecies *)t_1->p)[it_1];
 uint8_t t_3 = f__grows_land(v7, v2, v3, v4);
 if (t_3) {
 int64_t t_4 = v7.f6;
@@ -1093,7 +1093,7 @@ v6 = (v6 + ((uint64_t)t_4));
 if ((v6 == UINT64_C(0))) {
 return (-1);
 }
-if (__builtin_expect(v6 == 0, 0)) tn_panic(2, 17095983378, 0, 0);
+if (__builtin_expect(v6 == 0, 0)) tn_panic(2, 17532190994, 0, 0);
 v8 = (v5 % v6);
 int32_t t_5 = v0->len;
 int32_t t_6 = t_5;
@@ -1118,21 +1118,21 @@ break;
 }
 v10 = t_9;
 int64_t t_13 = (int64_t)v10;
-if (__builtin_expect((uint64_t)t_13 >= (uint64_t)l_8, 0)) tn_panic(1, 17095983381, t_13, l_8);
-S_land_LandSpecies t_14 = ((S_land_LandSpecies *)d_8)[t_13];
+if (__builtin_expect((uint64_t)t_13 >= (uint64_t)l_8, 0)) tn_panic(1, 17532190997, t_13, l_8);
+S_land2_LandSpecies t_14 = ((S_land2_LandSpecies *)d_8)[t_13];
 uint8_t t_15 = f__grows_land(t_14, v2, v3, v4);
 if ((!t_15)) {
 continue;
 }
 int64_t t_16 = (int64_t)v10;
-if (__builtin_expect((uint64_t)t_16 >= (uint64_t)l_8, 0)) tn_panic(1, 17095983382, t_16, l_8);
-int64_t t_17 = ((S_land_LandSpecies *)d_8)[t_16].f6;
+if (__builtin_expect((uint64_t)t_16 >= (uint64_t)l_8, 0)) tn_panic(1, 17532190998, t_16, l_8);
+int64_t t_17 = ((S_land2_LandSpecies *)d_8)[t_16].f6;
 if ((v8 < ((uint64_t)t_17))) {
 return v10;
 }
 int64_t t_18 = (int64_t)v10;
-if (__builtin_expect((uint64_t)t_18 >= (uint64_t)l_8, 0)) tn_panic(1, 17095983383, t_18, l_8);
-int64_t t_19 = ((S_land_LandSpecies *)d_8)[t_18].f6;
+if (__builtin_expect((uint64_t)t_18 >= (uint64_t)l_8, 0)) tn_panic(1, 17532190999, t_18, l_8);
+int64_t t_19 = ((S_land2_LandSpecies *)d_8)[t_18].f6;
 v8 = (v8 - ((uint64_t)t_19));
 }
 } else {
@@ -1144,7 +1144,7 @@ switch (t_22) {
 case INT64_C(1):
 {
 int64_t t_23 = (int64_t)v9;
-if (__builtin_expect((uint64_t)t_23 >= (uint64_t)l_7, 0)) tn_panic(1, 17095983380, t_23, l_7);
+if (__builtin_expect((uint64_t)t_23 >= (uint64_t)l_7, 0)) tn_panic(1, 17532190996, t_23, l_7);
 int32_t t_24 = ((int32_t *)d_7)[t_23];
 t_20 = t_24;
 break;
@@ -1156,21 +1156,21 @@ break;
 }
 v10 = t_20;
 int64_t t_25 = (int64_t)v10;
-if (__builtin_expect((uint64_t)t_25 >= (uint64_t)l_8, 0)) tn_panic(1, 17095983381, t_25, l_8);
-S_land_LandSpecies t_26 = ((S_land_LandSpecies *)d_8)[t_25];
+if (__builtin_expect((uint64_t)t_25 >= (uint64_t)l_8, 0)) tn_panic(1, 17532190997, t_25, l_8);
+S_land2_LandSpecies t_26 = ((S_land2_LandSpecies *)d_8)[t_25];
 uint8_t t_27 = f__grows_land(t_26, v2, v3, v4);
 if ((!t_27)) {
 continue;
 }
 int64_t t_28 = (int64_t)v10;
-if (__builtin_expect((uint64_t)t_28 >= (uint64_t)l_8, 0)) tn_panic(1, 17095983382, t_28, l_8);
-int64_t t_29 = ((S_land_LandSpecies *)d_8)[t_28].f6;
+if (__builtin_expect((uint64_t)t_28 >= (uint64_t)l_8, 0)) tn_panic(1, 17532190998, t_28, l_8);
+int64_t t_29 = ((S_land2_LandSpecies *)d_8)[t_28].f6;
 if ((v8 < ((uint64_t)t_29))) {
 return v10;
 }
 int64_t t_30 = (int64_t)v10;
-if (__builtin_expect((uint64_t)t_30 >= (uint64_t)l_8, 0)) tn_panic(1, 17095983383, t_30, l_8);
-int64_t t_31 = ((S_land_LandSpecies *)d_8)[t_30].f6;
+if (__builtin_expect((uint64_t)t_30 >= (uint64_t)l_8, 0)) tn_panic(1, 17532190999, t_30, l_8);
+int64_t t_31 = ((S_land2_LandSpecies *)d_8)[t_30].f6;
 v8 = (v8 - ((uint64_t)t_31));
 }
 
@@ -1178,7 +1178,7 @@ v8 = (v8 - ((uint64_t)t_31));
 
 return (-1);
 }
-static inline uint8_t f__grows_land(S_land_LandSpecies v0, int32_t v1, int32_t v2, int32_t v3) {
+static inline uint8_t f__grows_land(S_land2_LandSpecies v0, int32_t v1, int32_t v2, int32_t v3) {
 int64_t t_1 = v0.f5;
 uint8_t t_2 = (((((int64_t)t_1) >> (v1 & 63)) & INT64_C(1)) == INT64_C(1));
 if (t_2) {
@@ -1210,15 +1210,15 @@ int64_t v2;
 int64_t v3;
 int64_t v4;
 int64_t t_1 = ((int64_t)v1);
-if (__builtin_expect(t_1 == 0, 0)) tn_panic(2, 18572378136, 0, 0);
-if (__builtin_expect(t_1 == -1 && v0 == INT64_MIN, 0)) tn_panic(3, 18572378136, 0, 0);
+if (__builtin_expect(t_1 == 0, 0)) tn_panic(2, 19008585752, 0, 0);
+if (__builtin_expect(t_1 == -1 && v0 == INT64_MIN, 0)) tn_panic(3, 19008585752, 0, 0);
 v2 = (v0 / t_1);
 v3 = (v0 - (v2 * ((int64_t)v1)));
 v4 = (v3 >> (63 & 63));
 int64_t t_2 = ((v3 + (v4 & ((int64_t)v1))) * INT64_C(65536));
 int64_t t_3 = ((int64_t)v1);
-if (__builtin_expect(t_3 == 0, 0)) tn_panic(2, 18572378139, 0, 0);
-if (__builtin_expect(t_3 == -1 && t_2 == INT64_MIN, 0)) tn_panic(3, 18572378139, 0, 0);
+if (__builtin_expect(t_3 == 0, 0)) tn_panic(2, 19008585755, 0, 0);
+if (__builtin_expect(t_3 == -1 && t_2 == INT64_MIN, 0)) tn_panic(3, 19008585755, 0, 0);
 return ((S_lattice2_Spot){ .f0 = (v2 + v4), .f1 = (t_2 / t_3) });
 }
 static inline S_vec3 f_shader_new_vec3_float_float_float(float v0, float v1, float v2) {

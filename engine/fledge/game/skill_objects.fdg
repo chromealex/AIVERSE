@@ -556,33 +556,29 @@ fn route_filter_ok(g: game.Game, route: int, unit: pools.Entity, ctx: game_state
 	// left the target
 }
 
-fn budget_counter(g: game.Game, ctx: game_state.EffectCtx) -> [int] {
+// How many targets the area or status it runs in has used up; -1 without one. `more` are used now.
+fn budget_used(g: game.Game, ctx: game_state.EffectCtx, more: int) -> int {
 	if !pools.alive(g.living, ctx.budget_ent) {
-		return []
+		return -1
 	}
 	if ctx.budget_def<0 {
-		var one_of: [int] = []
-		if pools.has(g.area, ctx.budget_ent) {
-			let at_spent = [pools.get(g.area, ctx.budget_ent).spent]
-			one_of = at_spent
-			pools.get(g.area, ctx.budget_ent).spent = at_spent[0]
-		} else {
-			one_of = []
+		if !pools.has(g.area, ctx.budget_ent) {
+			return -1
 		}
-		return one_of
+		let ar = pools.get(g.area, ctx.budget_ent)
+		ar.spent += more
+		return ar.spent
 	}
 	let st = pools.find(g.statuses, ctx.budget_ent)
 	if st!=none {
 		for in_ in pairs.the(st).list {
 			if in_.def==ctx.budget_def {
-				let at_spent = [in_.spent]
-				let result = at_spent
-				in_.spent = at_spent[0]
-				return result
+				in_.spent += more
+				return in_.spent
 			}
 		}
 	}
-	return []
+	return -1
 }
 
 fn flush_area_deaths(g: game.Game) {

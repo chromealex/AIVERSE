@@ -1,0 +1,670 @@
+// The document of a map: its layers and objects as the editor changes them, from the JSON of the file and back. What the editor does not know
+// stays in `extra`, so nothing of a file is lost. Edits are in map_edits.fdg, their history on disk in map_history.fdg.
+//
+// GPU-TWIN: exempt — reads and writes a file once for an action of a person.
+use amounts
+use cell_rows
+use cells
+use game_data as data
+use light_ops
+use ops
+
+const MOST = 2048 // cells along a side
+const _INLINE = 66049 // more corners than of a map with 256 cells along a side go to a file of their own
+
+struct MapThing {
+	id: str // may be empty; ends of roads have one
+	kind: str // its type in the rules
+	x, z: f32
+	owner: int // 0 nobody, 1 and so on players, -1 hostile to all
+	garrison: int // -1: as usual
+	amount: f32 // of a resource, -1: as usual
+	at: data.Node // on a planet {"body", "face", "x", "y"}, x and z are the same as its x and y
+	extra: data.Node
+}
+
+struct MapPlayer {
+	name: str
+	team: int
+	faction: str // empty: as the rules say
+	has_start: bool
+	x, z: f32
+	start: data.Node // on a planet, as `at` of a thing
+	waves: bool // a side of scripts, no opponent
+	resources: [str] // what it has at the start, as names and
+	amounts: [f32]
+	extra: data.Node
+}
+
+// A body of a planet map. Its layers go face after face, six of them; corners are twice where faces meet.
+struct MapBody {
+	id: str
+	size: int // cells along a side of a face, 0: no surface
+	cells: [u8]
+	levels: [i8]
+	corners: [i16] // 1/16 metre
+	corners_file: str
+	meta, terrain: data.Node // other members of the body and of its "terrain"
+	faces: [data.Node] // and of each face
+	detail_scale: int
+	detail: [i16]
+	detail_file: str
+}
+
+struct MapData {
+	is_scene: bool // a scene in metres, all of it in `extra`
+	name: str
+	w, h: int
+	roads_only: bool
+	cells: [u8] // letters: . ground ~ water # blocked , no building = shallow / ramp R rock
+	levels: [i8] // of cliffs, 0..9
+	heights: [i16] // 1/16 metre
+	corners: [i16] // (w+1)*(h+1) heights or none
+	corners_file: str // as the document has it, empty: a name made of that of the map
+	detail_scale: int
+	detail: [i16] // (w*scale+1)*(h*scale+1) heights that are only seen, or none
+	splat: [u8] // 4 weights of materials for each of them, or none
+	detail_file: str
+	resources: [str] // of the fields
+	field_kinds: [i8] // a place in `resources`, -1 none
+	field_amounts: [u8] // 0..9
+	regions: [u8] // a letter, . none
+	region_letters: [u8] // in order, with
+	region_names: [str]
+	players: [MapPlayer]
+	things: [MapThing]
+	roads: [int] // two places in `things` for each
+	bodies: [MapBody]
+	world: data.Node // what a planet map has beside its bodies
+	extra: data.Node
+}
+
+struct MapFile { file: str, bytes: [u8] }
+
+// A document with the files beside it.
+struct Written { json: data.Node, files: [MapFile] }
+
+struct Loaded {
+	map: MapData
+	missing: str // what was left out and why, empty: nothing
+}
+
+fn is_planet(d: MapData) -> bool = len(d.bodies)>0
+
+// ---- values
+
+fn _f32(x: data.Node, otherwise: f32) -> f32 = x.kind==data.NUMBER ? f32(f64(x.text)) : otherwise
+
+fn _int(at: data.Node, name: str, otherwise: long) -> int = int(ops.whole_of(data.member(at, name), otherwise))
+
+fn _is_on(at: data.Node, name: str) -> bool {
+	let x = data.member(at, name)
+	return x.kind==data.TRUTH&&x.text=="true"
+}
+
+fn _item(at: data.Node, i: int) -> data.Node = at.kind==data.LIST&&i<len(at.items) ? at.items[i] : data.nothing()
+
+fn _list(at: data.Node) -> [data.Node] = at.kind==data.LIST ? at.items : []
+
+fn _short(x: f32, places: int) -> data.Node = data.Node { kind: data.NUMBER, text: amounts.short(f64(x), places), names: [], items: [] }
+
+// A place has x and z, or x, y and z.
+fn _z(place: data.Node) -> data.Node = _item(place, len(_list(place))>=3 ? 2 : 1)
+
+fn _others(of: data.Node, known: str) -> data.Node {
+	let out = data.new_object()
+	if of.kind!=data.OBJECT { return out }
+	for i in 0..len(of.names) { if !contains(" "+known+" ", " "+of.names[i]+" ")||contains(of.names[i], " ")||of.names[i]=="" { data.put(out, of.names[i], of.items[i]) } }
+	return out
+}
+
+// Heights as a file has them, the low byte first.
+fn heights_of(bytes: [u8]) -> [i16] {
+	let out: [i16] = array(len(bytes)/2, 0)
+	for i in 0..len(out) { out[i] = ((int(bytes[2*i])|int(bytes[2*i+1])<<8)^32768)-32768 }
+	return out
+}
+
+fn bytes_of(heights: [i16]) -> [u8] {
+	let out: [u8] = array(2*len(heights), 0)
+	for i in 0..len(heights) {
+		out[2*i] = int(heights[i])&255
+		out[2*i+1] = int(heights[i])>>8&255
+	}
+	return out
+}
+
+fn has_height(heights: [i16]) -> bool {
+	var seen = 0
+	for x in heights { seen |= int(x) }
+	return seen!=0
+}
+
+fn _low(n: long) -> int = int((n&65535)^32768)-32768
+
+fn _numbers(list: data.Node, into: [i16]) { for i in 0..min(len(_list(list)), len(into)) { into[i] = _low(ops.whole_of(list.items[i], 0)) } }
+
+fn _number_list(heights: [i16]) -> data.Node {
+	let out = data.new_list()
+	for x in heights { push(out.items, data.number_of(int(x))) }
+	return out
+}
+
+fn _rows(list: data.Node) -> cell_rows.Rows {
+	let out = cell_rows.Rows { letters: [], ends: [] }
+	for row in _list(list) {
+		if row.kind==data.TEXT { for i in 0..len(row.text) { push(out.letters, row.text[i]) } }
+		push(out.ends, len(out.letters))
+	}
+	return out
+}
+
+fn _rows_node(letters: [u8], wide: int) -> data.Node {
+	let out = data.new_list()
+	for y in 0..len(letters)/wide { push(out.items, data.text_of(str(slice(letters, y*wide, (y+1)*wide)))) }
+	return out
+}
+
+fn _bytes(n, item: int) -> [u8] = array(n, item)
+
+fn _signed(n, item: int) -> [i8] = array(n, item)
+
+// ---- a new one
+
+fn _player(name: str, team: int) -> MapPlayer {
+	return MapPlayer { name, team, faction: "", has_start: false, x: 0.0, z: 0.0, start: data.nothing(), waves: false, resources: [], amounts: [], extra: data.new_object() }
+}
+
+fn empty(w, h: int) -> MapData {
+	let n = w*h
+	return MapData {
+		is_scene: false, name: "New map", w, h, roads_only: false, cells: _bytes(n, '.'), levels: _signed(n, 0), heights: array(n, 0), corners: [],
+		corners_file: "", detail_scale: 0, detail: [], splat: [], detail_file: "", resources: [], field_kinds: _signed(n, -1), field_amounts: _bytes(n, 0),
+		regions: _bytes(n, '.'), region_letters: [], region_names: [], players: [_player("Blue", 1), _player("Red", 2)], things: [], roads: [], bodies: [],
+		world: data.new_object(), extra: data.new_object()
+	}
+}
+
+// ---- players and things
+
+fn players_of(list: data.Node) -> [MapPlayer] {
+	let out: [MapPlayer] = []
+	for x in _list(list) {
+		let p = _player(data.text_in(x, "name", "Player"), _int(x, "team", len(out)+1))
+		p.faction = data.text_in(x, "faction", "")
+		let start = data.member(x, "start")
+		p.has_start = data.has_name(x, "start")
+		if start.kind==data.OBJECT {
+			p.start = start
+			p.x = _f32(data.member(start, "x"), 0.0)
+			p.z = _f32(data.member(start, "y"), 0.0)
+		} else if p.has_start {
+			p.x = _f32(_item(start, 0), 0.0)
+			p.z = _f32(_z(start), 0.0)
+		}
+		p.waves = _is_on(x, "waves")
+		let has = data.member(x, "resources")
+		if has.kind==data.OBJECT {
+			for i in 0..len(has.names) {
+				push(p.resources, has.names[i])
+				push(p.amounts, _f32(has.items[i], 0.0))
+			}
+		}
+		p.extra = _others(x, "name team faction start waves resources")
+		push(out, p)
+	}
+	return out
+}
+
+fn _place(x, z: f32) -> data.Node {
+	let out = data.new_list()
+	push(out.items, _short(x, 2))
+	push(out.items, _short(z, 2))
+	return out
+}
+
+fn players_node(list: [MapPlayer]) -> data.Node {
+	let out = data.new_list()
+	for p in list {
+		let one = data.new_object()
+		data.put(one, "name", data.text_of(p.name))
+		data.put(one, "team", data.number_of(p.team))
+		if p.faction!="" { data.put(one, "faction", data.text_of(p.faction)) }
+		if p.has_start { data.put(one, "start", p.start.kind==data.OBJECT ? p.start : _place(p.x, p.z)) }
+		if p.waves { data.put(one, "waves", ops.truth(true)) }
+		if len(p.resources)>0 {
+			let has = data.new_object()
+			for i in 0..len(p.resources) { data.put(has, p.resources[i], _short(p.amounts[i], 2)) }
+			data.put(one, "resources", has)
+		}
+		push(out.items, ops.with_all(one, p.extra))
+	}
+	return out
+}
+
+fn thing_of(x: data.Node) -> MapThing {
+	let at = data.member(x, "at")
+	let is_on_body = at.kind==data.OBJECT
+	let pos = data.member(x, "pos")
+	return MapThing {
+		id: data.text_in(x, "id", ""),
+		kind: data.text_in(x, "type", ""),
+		x: _f32(is_on_body ? data.member(at, "x") : _item(pos, 0), 0.0),
+		z: _f32(is_on_body ? data.member(at, "y") : _z(pos), 0.0),
+		owner: _int(x, "owner", 0),
+		garrison: data.has_name(x, "garrison") ? _int(x, "garrison", 0) : -1,
+		amount: data.has_name(x, "amount") ? _f32(data.member(x, "amount"), 0.0) : -1.0,
+		at: is_on_body ? at : data.nothing(),
+		extra: _others(x, "id type pos at owner garrison amount"),
+	}
+}
+
+fn thing_node(e: MapThing) -> data.Node {
+	let out = data.new_object()
+	if e.id!="" { data.put(out, "id", data.text_of(e.id)) }
+	data.put(out, "type", data.text_of(e.kind))
+	data.put(out, "owner", data.number_of(e.owner))
+	if e.at.kind==data.OBJECT { data.put(out, "at", e.at) } else { data.put(out, "pos", _place(e.x, e.z)) }
+	if e.garrison>=0 { data.put(out, "garrison", data.number_of(e.garrison)) }
+	if e.amount>=0.0 { data.put(out, "amount", _short(e.amount, 1)) }
+	return ops.with_all(out, e.extra)
+}
+
+fn thing_at(d: MapData, id: str) -> int {
+	for i in 0..len(d.things) { if d.things[i].id==id { return i } }
+	return -1
+}
+
+// ---- from JSON
+
+// `load` gives the bytes of a file that the document names, beside it.
+fn from_json(j: data.Node, load: fn(str) -> [u8]!) -> Loaded! {
+	let size = data.member(j, "size")
+	let w = int(min(max(ops.whole_of(_item(size, 0), 64), 4), MOST))
+	let h = int(min(max(ops.whole_of(_item(size, 1), 48), 4), MOST))
+	let d = empty(w, h)
+	let out = Loaded { map: d, missing: "" }
+	d.is_scene = data.member(j, "colliders").kind==data.LIST&&data.member(j, "spawns").kind==data.LIST
+	d.name = data.text_in(j, "name", "Untitled")
+	d.roads_only = _is_on(j, "roadsOnly")
+	_ground(d, data.member(j, "terrain"), load)?
+	_fields(d, data.member(j, "fields"))
+	_regions(d, data.member(j, "regions"))
+	d.players = players_of(data.member(j, "players"))
+	for x in _list(data.member(j, "entities")) { push(d.things, thing_of(x)) }
+	for x in _list(data.member(j, "roads")) {
+		let a = thing_at(d, _item(x, 0).text)
+		let b = thing_at(d, _item(x, 1).text)
+		if a<0||b<0||a==b { continue }
+		push(d.roads, min(a, b))
+		push(d.roads, max(a, b))
+	}
+	d.extra = d.is_scene ? _others(j, "") : _others(j, "name size roadsOnly players terrain fields regions entities roads world")
+	let world = data.member(j, "world")
+	if !d.is_scene&&world.kind==data.OBJECT { out.missing = _world(d, world, load)? }
+	if data.member(d.extra, "lights").kind==data.LIST { data.put(d.extra, "lights", light_ops.with_ids(data.member(d.extra, "lights"), data.nothing())) }
+	_detail(out, j, load)
+	return out
+}
+
+fn _levels(list: data.Node, w, h: int) -> [i8] {
+	let read = _bytes(w*h, 0)
+	cell_rows.read(_rows(list), cells.Layer { w, h, at: read }, cell_rows.LEVELS)
+	let out = _signed(w*h, 0)
+	for i in 0..len(out) { out[i] = int(read[i]) }
+	return out
+}
+
+// `body`: whose corners, for the message; "" for a flat map.
+fn _corner_file(t: data.Node, body: str, n: int, load: fn(str) -> [u8]!) -> [i16]! {
+	let file = data.text_in(t, "cornersFile", "")
+	let bytes = file=="" ? _bytes(0, 0) : load(file)??_bytes(0, 0)
+	if len(bytes)==0 { fail("map "+body+(body=="" ? "" : " ")+"terrain.cornersFile: cannot read '"+file+"'") }
+	if len(bytes)!=2*n { fail(body+(body=="" ? "" : ": ")+"map terrain.cornersFile '"+file+"': expected "+str(2*n)+" bytes ((w+1)*(h+1) int16), got "+str(len(bytes))) }
+	return heights_of(bytes)
+}
+
+fn _ground(d: MapData, t: data.Node, load: fn(str) -> [u8]!) -> ! {
+	let ground = cells.Layer { w: d.w, h: d.h, at: d.cells }
+	cell_rows.read(_rows(data.member(t, "rows")), ground, cell_rows.CELLS)
+	for x in _list(data.member(t, "rects")) {
+		let at = data.member(x, "rect")
+		let n = map([0, 1, 2, 3], i => int(ops.whole_of(_item(at, i), 0)))
+		cell_rows.old_rect(ground, data.text_in(x, "type", "."), n[0], n[1], n[2], n[3])
+	}
+	d.levels = _levels(data.member(t, "levels"), d.w, d.h)
+	_numbers(data.member(t, "heights"), d.heights)
+	let corners = data.member(t, "corners")
+	if len(_list(corners))>0 {
+		d.corners = array((d.w+1)*(d.h+1), 0)
+		_numbers(corners, d.corners)
+	} else if data.has_name(t, "cornersFile") {
+		d.corners_file = data.text_in(t, "cornersFile", "")
+		d.corners = _corner_file(t, "", (d.w+1)*(d.h+1), load)?
+	}
+}
+
+fn _fields(d: MapData, list: data.Node) {
+	for x in _list(list) {
+		let at = resource_at(d, data.text_in(x, "resource", ""))
+		if data.has_name(x, "rows") {
+			cell_rows.read_field(_rows(data.member(x, "rows")), d.w, d.h, d.field_kinds, d.field_amounts, at)
+		} else {
+			let middle = data.member(x, "center")
+			cell_rows.round_field(d.w, d.h, d.field_kinds, d.field_amounts, at, int(_f32(_item(middle, 0), 0.0)), int(_f32(_z(middle), 0.0)), _int(x, "radius", 3))
+		}
+	}
+}
+
+// Its place in `resources`, where it is put if it is new.
+fn resource_at(d: MapData, name: str) -> int {
+	for i in 0..len(d.resources) { if d.resources[i]==name { return i } }
+	push(d.resources, name)
+	return len(d.resources)-1
+}
+
+fn _regions(d: MapData, x: data.Node) {
+	if x.kind!=data.OBJECT { return }
+	cell_rows.read(_rows(data.member(x, "rows")), cells.Layer { w: d.w, h: d.h, at: d.regions }, cell_rows.REGIONS)
+	let names = data.member(x, "names")
+	if names.kind!=data.OBJECT { return }
+	for i in 0..len(names.names) { if names.names[i]!="" { name_region(d, int(names.names[i][0]), names.items[i].kind==data.TEXT ? names.items[i].text : "") } }
+}
+
+fn name_region(d: MapData, letter: int, name: str) {
+	var at = 0
+	while at<len(d.region_letters)&&int(d.region_letters[at])<letter { at++ }
+	if at<len(d.region_letters)&&int(d.region_letters[at])==letter {
+		d.region_names[at] = name
+	} else {
+		insert(d.region_letters, at, letter)
+		insert(d.region_names, at, name)
+	}
+}
+
+fn _detail(out: Loaded, j: data.Node, load: fn(str) -> [u8]!) {
+	let d = out.map
+	let x = data.member(data.member(j, "terrain"), "detail")
+	if x.kind!=data.OBJECT { return }
+	if !data.has_name(x, "file") { return }
+	let size = data.member(j, "size")
+	let w = ops.whole_of(_item(size, 0), 0)
+	let h = ops.whole_of(_item(size, 1), 0)
+	let k = ops.whole_of(data.member(x, "scale"), 4)
+	let file = data.text_in(x, "file", "")
+	if let bytes = load(file) {
+		let n = (w*k+1)*(h*k+1)
+		if k<1||k>16||w<=0||h<=0 {
+			out.missing = "terrain.detail: scale must be 1..16"
+		} else if len(bytes)!=2*n {
+			out.missing = $"terrain.detail: expected {2*n} bytes ((w*scale+1) x (h*scale+1) int16), got {len(bytes)}"
+		} else {
+			d.detail_scale = int(k)
+			d.detail = heights_of(bytes)
+			d.detail_file = file
+			if data.has_name(x, "splat") {
+				let weights = load(data.text_in(x, "splat", ""))??_bytes(0, 0)
+				if len(weights)==4*n { d.splat = weights } else { out.missing = "terrain.detail.splat: missing or wrong size (ignored)" }
+			}
+		}
+	} else {
+		out.missing = "terrain.detail: cannot read '"+file+"'"
+	}
+}
+
+fn _world(d: MapData, world: data.Node, load: fn(str) -> [u8]!) -> str! {
+	var missing = ""
+	d.world = _others(world, "bodies")
+	for x in _list(data.member(world, "bodies")) {
+		let t = data.member(x, "terrain")
+		let is_star = data.text_in(x, "kind", "planet")=="star"
+		let size = is_star ? 0 : int(min(max(ops.whole_of(data.member(x, "faceSize"), 0), 0), 512))
+		let b = MapBody {
+			id: data.text_in(x, "id", $"body{len(d.bodies)}"), size, cells: [], levels: [], corners: [], corners_file: "", meta: _others(x, "id faceSize terrain"),
+			terrain: _others(t, "faces corners cornersFile cornersBlob detail"), faces: [], detail_scale: 0, detail: [], detail_file: ""
+		}
+		for _ in 0..6 { push(b.faces, data.new_object()) }
+		if size>0 {
+			_faces(b, _list(data.member(t, "faces")))
+			b.corners = array(6*(size+1)*(size+1), 0)
+			if len(_list(data.member(t, "corners")))>0 {
+				_numbers(data.member(t, "corners"), b.corners)
+			} else if data.has_name(t, "cornersFile") {
+				b.corners_file = data.text_in(t, "cornersFile", "")
+				b.corners = _corner_file(t, "world body '"+b.id+"'", len(b.corners), load)?
+			}
+			let wrong = _body_detail(b, data.member(t, "detail"), load)
+			if wrong!="" { missing = wrong }
+		}
+		push(d.bodies, b)
+	}
+	let small = empty(4, 4) // the flat layers mean nothing here
+	d.w = 4
+	d.h = 4
+	d.cells = small.cells
+	d.levels = small.levels
+	d.heights = small.heights
+	d.corners = []
+	d.field_kinds = small.field_kinds
+	d.field_amounts = small.field_amounts
+	d.regions = small.regions
+	return missing
+}
+
+fn _faces(b: MapBody, list: [data.Node]) {
+	let n = b.size*b.size
+	b.cells = _bytes(6*n, '.')
+	b.levels = _signed(6*n, 0)
+	for f in 0..min(len(list), 6) {
+		let one = _bytes(n, '.')
+		cell_rows.read(_rows(data.member(list[f], "rows")), cells.Layer { w: b.size, h: b.size, at: one }, cell_rows.CELLS)
+		let levels = _levels(data.member(list[f], "levels"), b.size, b.size)
+		for i in 0..n {
+			b.cells[f*n+i] = int(one[i])
+			b.levels[f*n+i] = int(levels[i])
+		}
+		b.faces[f] = _others(list[f], "rows levels")
+	}
+}
+
+// Without its file a body has no detail; gives what is wrong.
+fn _body_detail(b: MapBody, x: data.Node, load: fn(str) -> [u8]!) -> str {
+	if x.kind!=data.OBJECT||!data.has_name(x, "file") { return "" }
+	let file = data.text_in(x, "file", "")
+	let k = int(min(max(ops.whole_of(data.member(x, "scale"), 4), 1), 16))
+	let side = b.size*k+1
+	if let bytes = load(file) {
+		if len(bytes)==12*side*side {
+			b.detail_scale = k
+			b.detail_file = file
+			b.detail = heights_of(bytes)
+		}
+		return ""
+	}
+	return "world body detail: cannot read '"+file+"' (dropped)"
+}
+
+// ---- to JSON
+
+// `stem`: the name of the map without its ending, for the files that go with it. Without `with_grids` the layers of cells are left out: the
+// session of several people carries them by itself, see map_tiles.fdg.
+fn to_json(d: MapData, stem: str, with_grids: bool) -> Written {
+	let files: [MapFile] = []
+	if d.is_scene {
+		if d.corners_file!="" { push(files, MapFile { file: d.corners_file, bytes: bytes_of(d.corners) }) }
+		return Written { json: d.extra, files }
+	}
+	let j = data.new_object()
+	data.put(j, "name", data.text_of(d.name))
+	if !is_planet(d) {
+		let size = data.new_list()
+		push(size.items, data.number_of(d.w))
+		push(size.items, data.number_of(d.h))
+		data.put(j, "size", size)
+	}
+	if d.roads_only { data.put(j, "roadsOnly", ops.truth(true)) }
+	data.put(j, "players", players_node(d.players))
+	if is_planet(d) {
+		data.put(j, "world", _world_node(d, stem, files))
+	} else {
+		data.put(j, "terrain", with_grids ? _ground_node(d, stem, files) : data.new_object())
+		let fields = _fields_node(d)
+		if with_grids&&len(fields.items)>0 { data.put(j, "fields", fields) }
+	}
+	if len(d.region_names)>0||cell_rows.matters(d.regions, '.') {
+		let r = data.new_object()
+		if with_grids { data.put(r, "rows", _rows_node(d.regions, d.w)) }
+		let names = data.new_object()
+		for i in 0..len(d.region_names) { data.put(names, str(slice(d.region_letters, i, i+1)), data.text_of(d.region_names[i])) }
+		data.put(r, "names", names)
+		data.put(j, "regions", r)
+	}
+	let things = data.new_list()
+	for e in d.things { push(things.items, thing_node(e)) }
+	data.put(j, "entities", things)
+	if len(d.roads)>0 {
+		let roads = data.new_list()
+		for i in 0..len(d.roads)/2 { push(roads.items, ops.words([d.things[d.roads[2*i]].id, d.things[d.roads[2*i+1]].id])) }
+		data.put(j, "roads", roads)
+	}
+	return Written { json: ops.with_all(j, d.extra), files }
+}
+
+fn _named(file, usual: str) -> str = file!="" ? file : "maps/"+usual
+
+// Puts corners into `t`, or their file into `files`.
+fn _corners(t: data.Node, corners: [i16], file: str, files: [MapFile]) {
+	if len(corners)>_INLINE {
+		data.put(t, "cornersFile", data.text_of(file))
+		push(files, MapFile { file, bytes: bytes_of(corners) })
+	} else {
+		data.put(t, "corners", _number_list(corners))
+	}
+}
+
+fn _ground_node(d: MapData, stem: str, files: [MapFile]) -> data.Node {
+	let t = data.new_object()
+	data.put(t, "rows", cell_rows.matters(d.cells, '.') ? _rows_node(d.cells, d.w) : data.new_list())
+	let levels = cell_rows.digits(d.levels)
+	var has_levels = false
+	for x in d.levels { has_levels = has_levels||x!=0 }
+	if has_levels { data.put(t, "levels", _rows_node(levels, d.w)) }
+	if has_height(d.heights) { data.put(t, "heights", _number_list(d.heights)) }
+	if len(d.corners)>0 { _corners(t, d.corners, _named(d.corners_file, stem+".r16"), files) }
+	if len(d.detail)>0&&d.detail_scale>0 {
+		let x = data.new_object()
+		let file = _named(d.detail_file, stem+".detail.r16")
+		data.put(x, "scale", data.number_of(d.detail_scale))
+		data.put(x, "file", data.text_of(file))
+		push(files, MapFile { file, bytes: bytes_of(d.detail) })
+		if len(d.splat)>0 {
+			let splat = file[0..max(len(file)-4, 0)]+".splat"
+			data.put(x, "splat", data.text_of(splat))
+			push(files, MapFile { file: splat, bytes: d.splat })
+		}
+		data.put(t, "detail", x)
+	}
+	return t
+}
+
+fn _fields_node(d: MapData) -> data.Node {
+	let out = data.new_list()
+	for i in 0..len(d.resources) {
+		let rows = cell_rows.field(d.field_kinds, d.field_amounts, i)
+		if len(rows)==0 { continue }
+		let one = data.new_object()
+		data.put(one, "resource", data.text_of(d.resources[i]))
+		data.put(one, "rows", _rows_node(rows, d.w))
+		push(out.items, one)
+	}
+	return out
+}
+
+fn _world_node(d: MapData, stem: str, files: [MapFile]) -> data.Node {
+	let bodies = data.new_list()
+	for b in d.bodies {
+		let x = data.new_object()
+		data.put(x, "id", data.text_of(b.id))
+		let _ = ops.with_all(x, b.meta)
+		if b.size>0 {
+			data.put(x, "faceSize", data.number_of(b.size))
+			data.put(x, "terrain", _body_ground(b, stem+"."+b.id, files))
+		}
+		push(bodies.items, x)
+	}
+	let out = data.new_object()
+	data.put(out, "bodies", bodies)
+	return ops.with_all(out, d.world)
+}
+
+fn _body_ground(b: MapBody, stem: str, files: [MapFile]) -> data.Node {
+	let t = data.new_object()
+	let faces = data.new_list()
+	let n = b.size*b.size
+	for f in 0..6 {
+		let x = data.new_object()
+		let rows = slice(b.cells, f*n, (f+1)*n)
+		let levels = cell_rows.digits(slice(b.levels, f*n, (f+1)*n))
+		if cell_rows.matters(rows, '.') { data.put(x, "rows", _rows_node(rows, b.size)) }
+		if cell_rows.matters(levels, '0') { data.put(x, "levels", _rows_node(levels, b.size)) }
+		push(faces.items, ops.with_all(x, b.faces[f]))
+	}
+	data.put(t, "faces", faces)
+	if has_height(b.corners) { _corners(t, b.corners, _named(b.corners_file, stem+".r16"), files) }
+	let _ = ops.with_all(t, b.terrain)
+	let side = b.size*b.detail_scale+1
+	if b.detail_scale>0&&len(b.detail)==6*side*side {
+		let x = data.new_object()
+		let file = _named(b.detail_file, stem+".detail.r16")
+		data.put(x, "scale", data.number_of(b.detail_scale))
+		data.put(x, "file", data.text_of(file))
+		push(files, MapFile { file, bytes: bytes_of(b.detail) })
+		data.put(t, "detail", x)
+	}
+	return t
+}
+
+// ---- a copy
+
+fn _copy_body(b: MapBody) -> MapBody {
+	return MapBody {
+		id: b.id, size: b.size, cells: b.cells[..], levels: b.levels[..], corners: b.corners[..], corners_file: b.corners_file, meta: b.meta, terrain: b.terrain,
+		faces: b.faces[..], detail_scale: b.detail_scale, detail: b.detail[..], detail_file: b.detail_file
+	}
+}
+
+fn copy_thing(e: MapThing) -> MapThing {
+	return MapThing { id: e.id, kind: e.kind, x: e.x, z: e.z, owner: e.owner, garrison: e.garrison, amount: e.amount, at: e.at, extra: e.extra }
+}
+
+fn _copy_player(p: MapPlayer) -> MapPlayer {
+	return MapPlayer {
+		name: p.name, team: p.team, faction: p.faction, has_start: p.has_start, x: p.x, z: p.z, start: p.start, waves: p.waves, resources: p.resources[..],
+		amounts: p.amounts[..], extra: p.extra
+	}
+}
+
+// Shares only JSON, which no edit changes in its place.
+fn copied(d: MapData) -> MapData {
+	return MapData {
+		is_scene: d.is_scene, name: d.name, w: d.w, h: d.h, roads_only: d.roads_only, cells: d.cells[..], levels: d.levels[..], heights: d.heights[..],
+		corners: d.corners[..], corners_file: d.corners_file, detail_scale: d.detail_scale, detail: d.detail[..], splat: d.splat[..], detail_file: d.detail_file,
+		resources: d.resources[..], field_kinds: d.field_kinds[..], field_amounts: d.field_amounts[..], regions: d.regions[..],
+		region_letters: d.region_letters[..], region_names: d.region_names[..], players: map(d.players, p => _copy_player(p)),
+		things: map(d.things, e => copy_thing(e)), roads: d.roads[..], bodies: map(d.bodies, b => _copy_body(b)), world: d.world, extra: d.extra
+	}
+}
+
+fn _no_file(_: str) -> [u8]! { fail("none") }
+
+test "a map keeps what it does not know" {
+	let text = @"{""name"":""A"",""size"":[4,4],""players"":[{""name"":""P"",""team"":1,""start"":[1.5,2],""x"":{}}],""terrain"":{""rows"":[""~..."",""...."",""...."",""....""]},"+
+		@"""entities"":[{""id"":""a"",""type"":""t"",""owner"":-1,""pos"":[1,2.25],""k"":[1]},{""id"":""b"",""type"":""t"",""owner"":0,""pos"":[3,3]}],""roads"":[[""a"",""b""]],""waves"":[1,{}]}"
+	let got = from_json(data.parse(text)?, _no_file)?
+	assert(data.write(to_json(copied(got.map), "m", true).json)==text)
+}
+
+test "heights in a file" {
+	let made = heights_of(bytes_of(heights_of([0, 128, 255, 255, 16, 1])))
+	assert(int(made[0])==-32768&&int(made[1])==-1&&int(made[2])==272)
+}

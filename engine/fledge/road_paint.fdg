@@ -457,8 +457,8 @@ struct Road {
 // Bits of `variant`.
 const _NO_RIGHT = 1 // no line at the right edge: a branch or a bay opens that side
 const _NO_LEFT = 2
-const _NO_LINES = 4
-const _NO_TRACKS = 8
+const NO_LINES = 4
+const NO_TRACKS = 8
 const _NO_CENTRE = 16
 
 struct _Line {
@@ -498,7 +498,7 @@ fn _first_lane(r: Road) -> f32 {
 
 fn _lines(r: Road, variant: int, metre: f32) -> [_Line] {
 	let out: [_Line] = []
-	if variant&_NO_LINES!=0 { return out }
+	if variant&NO_LINES!=0 { return out }
 	let white = _rgb(0.80, 0.80, 0.78)
 	let yellow = _rgb(0.86, 0.58, 0.04) // between the directions and at the left edge of each
 	let thin = 0.06*metre
@@ -564,14 +564,14 @@ fn _paved(r: Road, variant: int) -> [u8] {
 	let total = r.left+r.right
 	let metre = _first_lane(r)/3.5 // close enough for the width of paint
 	let lines = _lines(r, variant, metre)
-	let oil: [f32] = variant&_NO_TRACKS!=0 ? [] : _middles(r, false)
+	let oil: [f32] = variant&NO_TRACKS!=0 ? [] : _middles(r, false)
 	let tracks: [f32] = []
 	for u in oil {
 		push(tracks, u-0.82*metre)
 		push(tracks, u+0.82*metre)
 	}
 	let pixel = span/f32(wide)
-	let curbs = variant&_NO_LINES==0&&r.median>0.0&&r.median_curb
+	let curbs = variant&NO_LINES==0&&r.median>0.0&&r.median_curb
 	let out: [u8] = array(wide*_HIGH*4, 0)
 	for y in 0.._HIGH {
 		let fy = f32(y)

@@ -1190,7 +1190,7 @@ fn invalidate_pathing(me: MapGrid) {
 		g_.doors.any_dirty = true
 	}
 	for n in me.nav {
-		outside.nav_mesh_mark_all_dirty(n.mesh)
+		nav_mesh.mark_all_dirty(n.mesh)
 	}
 	pairs.clear(me.hybrid)
 }
@@ -1487,7 +1487,7 @@ fn _solve(s: PathSearch, me: MapGrid, k: int, m: nav_mesh.Mesh, q: nav_mesh.Quer
 		return _grid_leg(s, me, k, a, b, leg)
 	}
 	let pts: [vec.V3] = []
-	if outside.nav_mesh_find_path(m, vec.V3 { x: a.x, y: num.zero(), z: a.y }, vec.V3 { x: b.x, y: num.zero(), z: b.y }, q, pts, none, none)&&len(pts)>0 {
+	if nav_mesh.find_path(m, vec.V3 { x: a.x, y: num.zero(), z: a.y }, vec.V3 { x: b.x, y: num.zero(), z: b.y }, q, pts, none, none)&&len(pts)>0 {
 		pairs.assign(leg.points, 1, a)
 		var j = 1
 		while j+1<len(pts) {
@@ -1559,7 +1559,7 @@ fn hybrid_path(me: MapGrid, s: PathSearch, from: vec.V3, to: vec.V3, sx: int, sy
 	// legs are cached: they must not depend on this query's own end cells
 	let regions: [u32] = array(cw*ch, 0)
 	for c in 0..cw*ch {
-		regions[c] = outside.nav_mesh_coarse_at(m, c%cw*k, c/cw*k) ? MAZE : OPEN
+		regions[c] = nav_mesh.coarse_at(m, c%cw*k, c/cw*k) ? MAZE : OPEN
 	}
 	let ts: [composite_planner.CompositeTransition] = []
 	for c in 0..cw*ch {
@@ -1612,7 +1612,7 @@ fn map_grid_nav_path(me: MapGrid, from: vec.V3, to: vec.V3, sx: int, sy: int, la
 	var b = to
 	b.y = num.zero()
 	let pts: [vec.V3] = []
-	if !outside.nav_mesh_find_path(m, a, b, q, pts, none, none) {
+	if !nav_mesh.find_path(m, a, b, q, pts, none, none) {
 		return false
 	}
 	var i = 1
@@ -1695,7 +1695,7 @@ fn nav_for(me: MapGrid, layer: int) -> nav_mesh.Mesh {
 			c.max_rect_ratio = me.hybrid_maze_ratio
 		}
 		outside.nav_mesh_build(pairs.the(n).mesh, src, c, [])
-	} else if outside.nav_mesh_dirty(pairs.the(n).mesh) {
+	} else if pairs.the(n).mesh.any_dirty {
 		outside.nav_mesh_refresh(pairs.the(n).mesh, src, [])
 	}
 	return pairs.the(n).mesh
@@ -2075,7 +2075,7 @@ fn cell_changed(me: MapGrid, x: int, y: int) {
 
 fn nav_dirty(me: MapGrid, x0: int, y0: int, x1: int, y1: int) {
 	for n in me.nav {
-		outside.nav_mesh_mark_dirty(n.mesh, x0, y0, x1, y1)
+		nav_mesh.mark_dirty(n.mesh, x0, y0, x1, y1)
 	}
 	step_masks_dirty(me, x0, y0, x1, y1)
 }
@@ -2355,7 +2355,7 @@ fn block(me: MapGrid, x0: int, y0: int, fw: int, fh: int, delta: int) {
 		for x in x0..x0+fw {
 			if inside(me, x, y) {
 				let at = index(me, x, y)
-				me.blocked[at] = me.blocked[at]+delta
+				me.blocked[at] = me.blocked[at]+delta&65535
 			}
 		}
 	}

@@ -1,0 +1,1137 @@
+// The roads of a map as a game shows them (engine/roads/RoadView.cpp, docs/roads.md): the map's "roadNetwork" as models without movement, what is
+// painted on them, the film and the puddles of a rain, models that stand beside them, and a road that an editor is about to build.
+//
+// A change is made in two steps. `prepare` makes everything new beside what is shown, `commit` puts it in its place without asking the card for
+// anything, so that a host can show the changes of several owners in one picture; `abandon` drops it. What is shown never is half new.
+use data_fields as fields
+use drawn_model
+use encoding
+use game_data as data
+use game_rows as rows
+use gpu_owned
+use math
+use model_draft
+use real
+use road_bridge
+use road_data
+use road_decks
+use road_kinds
+use road_mesh
+use road_model
+use road_net
+use road_paint
+use road_rain
+use road_stuff
+use road_types
+use sprite_rows
+use sun_solids
+use sun_sources
+
+const _SIDE = 256 // pixels of a tile of a material
+const _ENTRANCE = -2 // instead of a kind: see road_mesh.Mesh.paints
+const _WANTED = "roads/markings.png" // a game can bring marks of its own
+const _USUAL = "engine/roads/markings.png"
+
+// What a view needs of the engine. Pictures repeat, are colours, and have smaller copies.
+struct Host {
+	picture: fn(str, [u8], int) -> int // a texture from its name, its RGBA and its width; 0: the card has no room
+	atlas: fn(str, [u32], int) -> int // the same without repeating, a number for each pixel, red in the low byte
+	file: fn(str) -> int // a picture of the game that others use too, 0: there is none
+	sheet: fn([sprite_rows.SpriteCorner]) -> int // a buffer, 0: no room
+	read: fn(str) -> model_draft.Draft! // a model of the game
+	upload: fn(model_draft.Draft, [int]) -> drawn_model.Model! // the model on the card; its materials name places in this list of textures, or in its own if that is empty
+	drop_model: fn(drawn_model.Model, bool) // true: a picture that is being drawn may still use it
+	drop: fn(int, int, bool) // the same for a buffer or a texture: gpu_owned.BUFFER or TEXTURE, and its number
+	merge: str // NEMI_RTS_ROAD_CHUNK_MERGE
+	good: fn(int, long, int) -> bool // whether a buffer holds so many quads and a picture is there
+}
+
+// Four corners for each quad.
+value struct Sheet {
+	buffer: int
+	quads: long
+}
+
+struct Standing {
+	model: int // of Scene.models
+	at: mat4
+}
+
+struct Stock {
+	path: str
+	model: drawn_model.Model? // none: it could not be read
+	lent: bool // belongs to what is shown
+}
+
+value struct Use {
+	parts, triangles, pieces: long
+}
+
+struct Batches {
+	parts_before, group: int // pieces of the map that there were, and how many of them became one along each side
+	pieces: int // that are there now
+	parts, triangles: long
+	uses: [Use] // for each material of the kit
+}
+
+// All that comes from the network.
+struct Scene[T] {
+	pieces: [drawn_model.Model]
+	models: [Stock]
+	standing: [Standing]
+	marks, verges: Sheet
+	film: [sprite_rows.SpriteCorner]
+	spots: [road_rain.RoadPuddle]
+	heights: road_model.Heights
+	shape: road_net.Shape[T]?
+	batches: Batches
+	whole: bool // nothing of it is missing
+}
+
+// Materials and their textures, shared by all pieces. The first are those of road_mesh.fdg, then carriageways that were painted.
+struct Kit {
+	pictures: [int]
+	materials: [model_draft.Material]
+	painted: {long: int}
+}
+
+struct Rain {
+	film, puddles: Sheet
+	film_step, puddle_step: int // of road_rain.step; -1: not made yet
+}
+
+struct Ghost[T] {
+	on, good: bool // not good: it cannot be built there
+	roads: road_data.Found[T]
+}
+
+struct View[T] {
+	host: Host
+	zero: T
+	kinds: [road_types.Kind[T]]
+	cell: f32 // metres
+	map: rows.Doc?
+	at: rows.At // of the network in it
+	roads: road_data.Found[T]
+	has_roads, signals: bool
+	replaces: [str] // tags or types of things that the roads stand in for: they are not drawn
+	warnings: [str]
+	dirty, ghost_dirty: bool
+	shift: vec3 // for hosts that draw around a moving origin
+	change: u64 // counts all that a candidate could be too old for
+	surface: u64 // counts new roads
+	scene: Scene[T]
+	kit: Kit
+	marks_picture, verges_picture: int
+	marks_lent: bool // the picture is a file of the game
+	rain: Rain
+	ghost: Ghost[T]
+	ghost_model: drawn_model.Model?
+	wet, puddles, map_wet, map_puddles: f32
+	weather_set: bool
+	receipt: sun_solids.Receipt?
+}
+
+// What `prepare` made.
+struct Candidate[T] {
+	change: u64
+	scene: Scene[T]?
+	kit: Kit
+	old_pictures: int
+	rain: Rain
+	new_film, new_puddles, new_ghost: bool
+	ghost_model: drawn_model.Model?
+	warnings: [str]
+	done: bool
+}
+
+fn _none() -> Sheet = Sheet { buffer: 0, quads: 0 }
+
+fn _no_heights() -> road_model.Heights = road_model.Heights { tiles: [], steps: [] }
+
+fn _no_batches() -> Batches = Batches { parts_before: 0, group: 1, pieces: 0, parts: 0, triangles: 0, uses: [] }
+
+fn _empty[T: real.Real](zero: T) -> Scene[T] {
+	let shape: road_net.Shape[T]? = none
+	return Scene { pieces: [], models: [], standing: [], marks: _none(), verges: _none(), film: [], spots: [], heights: _no_heights(), shape, batches: _no_batches(), whole: true }
+}
+
+fn no_roads[T: real.Real](zero: T) -> road_data.Found[T] {
+	let nodes: [road_net.Node[T]] = []
+	let edges: [road_net.Edge[T]] = []
+	let bridges: [road_data.Bridge[T]] = []
+	return road_data.Found { nodes, edges, bridges }
+}
+
+fn _no_kit() -> Kit = Kit { pictures: [], materials: [], painted: {} }
+
+fn _no_rain() -> Rain = Rain { film: _none(), puddles: _none(), film_step: -1, puddle_step: -1 }
+
+// `rules`: "roadTypes" of the game, or nothing. Pictures and materials are made when the first road is, so that maps without roads never pay.
+fn new_view[T: real.Real](host: Host, rules: data.Node, zero: T) -> View[T] {
+	let warnings: [str] = []
+	let kinds = match road_types.read(rules, zero) {
+		ok(list) => list
+		err(e) => _usual(warnings, e, zero)
+	}
+	let cell: f32 = match road_types.metres(rules, zero) {
+		ok(x) => f32(real.float(x))
+		err(e) => 4.0
+	}
+	return View {
+		host, zero, kinds, cell, map: none, at: rows.At { row: -1 }, roads: no_roads(zero), has_roads: false, signals: true, replaces: [], warnings, dirty: true,
+		ghost_dirty: false, shift: _still(), change: 1, surface: 1, scene: _empty(zero), kit: _no_kit(), marks_picture: 0, verges_picture: 0,
+		marks_lent: false, rain: _no_rain(), ghost: Ghost { on: false, good: true, roads: no_roads(zero) }, ghost_model: none, wet: 0.0, puddles: 0.0,
+		map_wet: 0.0, map_puddles: 0.0, weather_set: false, receipt: none
+	}
+}
+
+fn _usual[T: real.Real](warnings: [str], trouble: str, zero: T) -> [road_types.Kind[T]] {
+	push(warnings, trouble)
+	return match road_types.read(data.nothing(), zero) {
+		ok(list) => list
+		err(e) => []
+	}
+}
+
+// ---- what the game says
+
+fn _read_roads[T: real.Real](v: View[T]) {
+	v.roads = no_roads(v.zero)
+	if let d = v.map {
+		match road_data.network(d, v.at, map(v.kinds, k => k.id), road_kinds.lane_counts(v.kinds), v.zero) {
+			ok(found) => { v.roads = found }
+			err(e) => { push(v.warnings, e) }
+		}
+	}
+}
+
+fn _part(d: rows.Doc, at: rows.At, name: str) -> f32 = math.clamp(f32(rows.number(d, rows.value_of(d, at, name))), 0.0, 1.0)
+
+// `at`: "roadNetwork" of a map, which may be nothing. Mistakes in it go to `warnings`.
+fn set_map[T: real.Real](v: View[T], d: rows.Doc, at: rows.At) {
+	v.change += 1
+	v.dirty = true
+	v.has_roads = rows.kind_of(d, at)==data.OBJECT
+	v.replaces = []
+	v.map = none
+	v.roads = no_roads(v.zero)
+	v.signals = true
+	if !v.has_roads { return }
+	v.map = d
+	v.at = at
+	for x in rows.list_of(d, rows.value_of(d, at, "replaces")) {
+		if rows.kind_of(d, x)==data.TEXT { push(v.replaces, rows.text_of(d, x.row)) }
+	}
+	v.signals = rows.flag(d, rows.value_of(d, at, "signals"), true)
+	let rain = rows.value_of(d, at, "weather") // how the map always is; the weather of the game goes before it
+	let known = rows.kind_of(d, rain)==data.OBJECT
+	v.map_wet = known ? _part(d, rain, "wet") : 0.0
+	v.map_puddles = known ? _part(d, rain, "puddles") : 0.0
+	if !v.weather_set {
+		v.wet = v.map_wet
+		v.puddles = v.map_puddles
+	}
+	_read_roads(v)
+}
+
+// An editor changes the network itself.
+fn set_roads[T: real.Real](v: View[T], roads: road_data.Found[T], signals: bool) {
+	v.roads = roads
+	v.signals = signals
+	v.has_roads = true
+	v.dirty = true
+	v.change += 1
+}
+
+fn ground_changed[T: real.Real](v: View[T]) {
+	v.dirty = true
+	v.change += 1
+}
+
+// 0 to 1: how dark the rain makes the roads, and how full the puddles are. The meshes change by steps of 1/32.
+fn set_weather[T: real.Real](v: View[T], wet, puddles: f32) {
+	v.change += 1
+	v.weather_set = true
+	v.wet = math.clamp(wet, 0.0, 1.0)
+	v.puddles = math.clamp(puddles, 0.0, 1.0)
+}
+
+fn set_ghost[T: real.Real](v: View[T], g: Ghost[T]) {
+	v.ghost = g
+	v.ghost_dirty = true
+	v.change += 1
+}
+
+// What a new view takes over from an old one when the rules are read again. The kinds may have other numbers now, so the map is read again too.
+fn take_over[T: real.Real](v: View[T], old: View[T]) {
+	v.has_roads = old.has_roads
+	v.map = old.map
+	v.at = old.at
+	v.roads = old.roads
+	v.signals = old.signals
+	v.replaces = old.replaces
+	v.wet = old.wet
+	v.puddles = old.puddles
+	v.map_wet = old.map_wet
+	v.map_puddles = old.map_puddles
+	v.weather_set = old.weather_set
+	v.ghost = old.ghost
+	v.dirty = true
+	v.ghost_dirty = true
+	if old.map!=none { _read_roads(v) }
+}
+
+fn is_active[T: real.Real](v: View[T]) -> bool = v.has_roads&&len(v.roads.edges)>0
+
+fn _shows_ghost[T: real.Real](v: View[T]) -> bool = v.ghost.on&&len(v.ghost.roads.edges)>0
+
+fn needs_work[T: real.Real](v: View[T]) -> bool {
+	return v.dirty||v.ghost_dirty||road_rain.step(v.wet)!=v.rain.film_step||road_rain.step(v.puddles)!=v.rain.puddle_step
+}
+
+// ---- materials
+
+fn _material(i: int) -> model_draft.Material {
+	let l = road_stuff.look(i)
+	let m = model_draft.material(road_stuff.name(i))
+	m.colour = vec4(l.red, l.green, l.blue, l.alpha)
+	m.rough = l.rough
+	m.metal = l.metal
+	m.glow = vec3(l.light_red, l.light_green, l.light_blue)
+	m.glow_strength = l.light
+	m.vertex_colours = l.tinted
+	m.shadow = l.shadow
+	if l.see_through { m.alpha = model_draft.Alpha.Blend }
+	return m
+}
+
+fn _drop_pictures(h: Host, list: [int], from: int, used: bool) {
+	for i in from..len(list) { h.drop(gpu_owned.TEXTURE, list[i], used) }
+}
+
+fn _make_kit(h: Host) -> Kit! {
+	let kit = _no_kit()
+	for i in 0..road_mesh.WORN+1 {
+		let m = _material(i)
+		if road_paint.has_tile(i) {
+			let picture = h.picture($"#road-kit-{i}", road_paint.tile(i, _SIDE), _SIDE)
+			if picture==0 {
+				_drop_pictures(h, kit.pictures, 0, false)
+				fail("roads: no room for the picture of a material")
+			}
+			m.picture = len(kit.pictures)
+			push(kit.pictures, picture)
+		}
+		push(kit.materials, m)
+	}
+	return kit
+}
+
+fn _ensure_kit[T: real.Real](v: View[T]) -> ! {
+	let h = v.host
+	if len(v.kit.materials)==0 { v.kit = _make_kit(h)? }
+	for path in [_WANTED, _USUAL] {
+		if v.marks_picture!=0 { break }
+		v.marks_picture = h.file(path)
+		v.marks_lent = v.marks_picture!=0
+	}
+	if v.marks_picture==0 { v.marks_picture = h.atlas("builtin:road-paint", road_paint.marks(_SIDE), 4*_SIDE) }
+	if v.verges_picture==0 { v.verges_picture = h.atlas("builtin:road-verges", road_paint.verges(_SIDE), int(road_mesh.SLOTS)*_SIDE) }
+	if v.marks_picture==0||v.verges_picture==0 { fail("roads: no room for the pictures of the paint") }
+}
+
+fn _twin(k: Kit) -> Kit {
+	let painted: {long: int} = {}
+	for key in keys(k.painted) { painted[key] = k.painted[key] }
+	return Kit { pictures: copy(k.pictures), materials: copy(k.materials), painted }
+}
+
+// A carriageway with its lines, painted when a road first needs it. `variant`: which lines are missing; of an entrance its width.
+fn _paint[T: real.Real](v: View[T], kit: Kit, kind, variant: int) -> int! {
+	if kind!=_ENTRANCE&&(kind<0||kind>=len(v.kinds)) { return road_mesh.ASPHALT }
+	let key = long(kind)<<32^long(variant)&0xffffffff
+	if has(kit.painted, key) { return kit.painted[key] }
+	let entrance = kind==_ENTRANCE
+	let road = entrance ? road_kinds.entrance(v.zero, variant) : road_kinds.carriageway(v.kinds[kind])
+	let lines = entrance ? road_paint.NO_LINES|road_paint.NO_TRACKS : variant
+	let name = entrance ? "driveway" : v.kinds[kind].id
+	let pixels = road_paint.strip(road, lines)
+	let picture = len(pixels)==0 ? 0 : v.host.picture($"#road-surface-{name}-{lines}", pixels, len(pixels)/(_SIDE*4))
+	if picture==0 { fail("roads: no room for the picture of a carriageway") }
+	let m = _material(road_mesh.ASPHALT)
+	m.vertex_colours = true
+	m.name = "road_paint_"+name
+	m.picture = len(kit.pictures)
+	push(kit.pictures, picture)
+	push(kit.materials, m)
+	kit.painted[key] = len(kit.materials)-1
+	return len(kit.materials)-1
+}
+
+fn _paints[T: real.Real](v: View[T], kit: Kit, list: [int]) -> [int]! {
+	let out: [int] = []
+	for i in 0..len(list)/2 { push(out, _paint(v, kit, list[i*2], list[i*2+1])?) }
+	return out
+}
+
+// ---- roads
+
+struct _Bridges { trouble: str }
+
+struct _Network[T] {
+	made: road_model.Made
+	shape: road_net.Shape[T]
+}
+
+fn _bridge[T: real.Real](b: road_data.Bridge[T], id: int, long, wide, high: f32, told: _Bridges) -> [f32] {
+	let size = road_stuff.RoadBridgeSize { length: long, wide, high, water: f32(real.float(b.water)), open: f32(real.float(b.open)) }
+	match road_bridge.spec(road_bridge.Wish { scheme: b.scheme, material: b.material, spans: b.spans, seed: id, size }) {
+		ok(s) => { return road_bridge.row(s) }
+		err(e) => {
+			if told.trouble=="" { told.trouble = e }
+			return []
+		}
+	}
+}
+
+// Asked for a map by the view and by who checks a map.
+fn model_of[T: real.Real](
+	kinds: [road_types.Kind[T]], roads: road_data.Found[T], cell: f32, ground: fn(f32, f32) -> f32, has_ground, signals, single: bool, group: int,
+	issue: fn(str), zero: T
+) -> _Network[T]! {
+	let n = road_net.Net {
+		nodes: roads.nodes, edges: roads.edges, kinds: map(kinds, k => road_kinds.net_kind(k)), step: real.ratio(zero, 1, 2), metres: real.whole(zero, 4),
+		ground: road_model.on_ground(zero, cell, ground), has_ground, issue
+	}
+	let shape = road_net.build(n)
+	let drawn: [road_mesh.Kind] = []
+	for i in 0..len(kinds) { push(drawn, road_model.drawn_kind(n.kinds[i], road_kinds.look(kinds[i])?)) }
+	let told = _Bridges { trouble: "" }
+	let make: fn(int, f32, f32, f32) -> [f32] = (i, long, wide, high) => _bridge(roads.bridges[i], roads.edges[i].id, long, wide, high, told)
+	let wanted = road_model.Wanted { cell, ground, has_ground, bridge: make, signals, single, group }
+	let made = road_model.built(n, shape, drawn, map(roads.bridges, b => b.scheme!=""), wanted)
+	if told.trouble!="" { fail(told.trouble) }
+	return _Network { made, shape }
+}
+
+// NEMI_RTS_ROAD_CHUNK_MERGE: off, 0 or 1 keep the pieces of the map as they are, 2 and 4 make as many into one along each side; without it
+// small networks have fewer, larger pieces: fewer draws are worth more there than leaving out what is not seen.
+fn _group(said: str) -> int = match said {
+	"off"|"0"|"1" => 1
+	"2" => 2
+	"4" => 4
+	_ => 0
+}
+
+// One piece of the map as a model, none if there is nothing in it.
+fn draft(name: str, parts: [road_model.Piece], paints: [int], materials: [model_draft.Material]) -> model_draft.Draft? {
+	let d = model_draft.draft()
+	d.materials = materials
+	let mesh = model_draft.mesh(name)
+	for piece in parts {
+		let p = piece.of
+		let count = len(p.numbers)/8
+		if count==0 { continue }
+		let from = len(d.vertices)
+		for k in 0..count {
+			let c = k*8
+			let n = p.numbers
+			var w = model_draft.vertex(vec3(n[c], n[c+1], n[c+2]), vec3(n[c+3], n[c+4], n[c+5]))
+			w.u = n[c+6]
+			w.v = n[c+7]
+			if len(p.tints)>0 { w.colour = int(long(p.tints[k])<<32>>32) }
+			push(d.indices, from+k)
+			push(d.vertices, w)
+		}
+		model_draft.tangents(d.vertices, d.indices, from, count)
+		push(mesh.parts, model_draft.part_from(d, from, from, p.mat<road_mesh.PAINTED ? p.mat : paints[p.mat-road_mesh.PAINTED]))
+	}
+	if len(mesh.parts)==0 { return none }
+	push(d.meshes, mesh)
+	push(d.nodes, model_draft.node("roads", -1, 0))
+	return d
+}
+
+fn corners(p: road_mesh.Paper) -> [sprite_rows.SpriteCorner] {
+	let out: [sprite_rows.SpriteCorner] = []
+	let n = p.numbers
+	for i in 0..len(p.colors) {
+		let c = i*5
+		push(out, sprite_rows.SpriteCorner { pos: vec3(n[c], n[c+1], n[c+2]), uv: vec2(n[c+3], n[c+4]), color: p.colors[i], team: 0, x: n[c], y: n[c+1], z: n[c+2], w: 0.0 })
+	}
+	return out
+}
+
+fn _sheet(h: Host, list: [sprite_rows.SpriteCorner], what: str) -> Sheet! {
+	if len(list)==0 { return _none() }
+	let buffer = h.sheet(list)
+	if buffer==0 { fail($"roads: no room for {what}") }
+	return Sheet { buffer, quads: long(len(list)/4) }
+}
+
+// Where a model of the game is in the list. What is shown already is not read again.
+fn _model[T: real.Real](v: View[T], s: Scene[T], warnings: [str], path: str) -> int! {
+	for i in 0..len(s.models) {
+		if s.models[i].path==path { return s.models[i].model==none ? -1 : i }
+	}
+	for old in v.scene.models {
+		if old.path==path&&old.model!=none {
+			push(s.models, Stock { path, model: old.model, lent: true })
+			return len(s.models)-1
+		}
+	}
+	match v.host.read(path) {
+		ok(d) => {
+			match v.host.upload(d, []) {
+				ok(m) => { push(s.models, Stock { path, model: m, lent: false }) }
+				err(e) => { fail($"road prop {path}: {e}") }
+			}
+			return len(s.models)-1
+		}
+		err(e) => {
+			push(warnings, $"road prop {path}: {e}")
+			push(s.models, Stock { path, model: none, lent: false })
+			return -1
+		}
+	}
+}
+
+fn _stands(p: road_mesh.Placed) -> mat4 {
+	return mat4(vec4(p.x.x, p.x.y, p.x.z, 0.0), vec4(0.0, p.tall, 0.0, 0.0), vec4(p.z.x, p.z.y, p.z.z, 0.0), vec4(p.at.x, p.at.y, p.at.z, 1.0))
+}
+
+fn _spots(n: [f32]) -> [road_rain.RoadPuddle] {
+	let out: [road_rain.RoadPuddle] = []
+	for i in 0..len(n)/9 {
+		let k = i*9
+		push(out, road_rain.RoadPuddle { x: n[k], y: n[k+1], z: n[k+2], along_x: n[k+3], along_z: n[k+4], length: n[k+5], wide: n[k+6], from: n[k+7], dirt: n[k+8]!=0.0 })
+	}
+	return out
+}
+
+fn _count(b: Batches, parts: [road_model.Piece], paints: [int]) {
+	let seen: {int: bool} = {}
+	for piece in parts {
+		let count = long(len(piece.of.numbers)/24)
+		if count==0 { continue }
+		b.parts += 1
+		b.triangles += count
+		let mat = piece.of.mat
+		let i = mat<road_mesh.PAINTED ? mat : paints[mat-road_mesh.PAINTED]
+		let u = b.uses[i]
+		b.uses[i] = Use { parts: u.parts+1, triangles: u.triangles+count, pieces: u.pieces+(has(seen, i) ? 0 : 1) }
+		seen[i] = true
+	}
+}
+
+// Fills `s` step by step, so that a failure leaves in it what has to go.
+fn _build[T: real.Real](v: View[T], s: Scene[T], kit: Kit, warnings: [str], ground: fn(f32, f32) -> f32, has_ground: bool) -> ! {
+	if len(v.roads.edges)==0 { return }
+	let n = model_of(v.kinds, v.roads, v.cell, ground, has_ground, v.signals, false, _group(v.host.merge), _nothing_said, v.zero)?
+	let m = n.made.mesh
+	s.shape = n.shape
+	let paints = _paints(v, kit, m.paints)?
+	for p in road_model.models(m) {
+		let i = _model(v, s, warnings, p.model)?
+		if i>=0 { push(s.standing, Standing { model: i, at: _stands(p) }) } else { s.whole = false }
+	}
+	s.marks = _sheet(v.host, corners(m.marks), "the marks")?
+	s.verges = _sheet(v.host, corners(m.verges), "the verges")?
+	s.film = corners(m.film)
+	s.spots = _spots(m.puddles)
+	s.heights = road_model.heights(m)
+	s.batches.parts_before = n.made.parts
+	s.batches.group = n.made.group
+	s.batches.uses = array(len(kit.materials), Use { parts: 0, triangles: 0, pieces: 0 })
+	let all = road_model.pieces(m)
+	var from = 0
+	while from<len(all) {
+		var to = from
+		while to<len(all)&&all[to].part==all[from].part { to += 1 }
+		let parts = all[from..to]
+		from = to
+		if let d = draft("roads", parts, paints, kit.materials) {
+			push(s.pieces, v.host.upload(d, kit.pictures)?)
+			_count(s.batches, parts, paints)
+		} else {
+			s.whole = false
+		}
+	}
+	s.batches.pieces = len(s.pieces)
+}
+
+fn _nothing_said(e: str) {}
+
+fn _make_ghost[T: real.Real](v: View[T], c: Candidate[T], ground: fn(f32, f32) -> f32, has_ground: bool) -> ! {
+	let n = model_of(v.kinds, v.ghost.roads, v.cell, ground, has_ground, true, true, 1, _nothing_said, v.zero)?
+	let paints = _paints(v, c.kit, n.made.mesh.paints)?
+	if let d = draft("road-ghost", road_model.pieces(n.made.mesh), paints, c.kit.materials) { c.ghost_model = v.host.upload(d, c.kit.pictures)? }
+}
+
+fn _make_rain[T: real.Real](v: View[T], c: Candidate[T], s: Scene[T]) -> ! {
+	let r = c.rain
+	if c.new_film {
+		r.film_step = road_rain.step(v.wet)
+		if r.film_step>0 {
+			road_rain.wet(r.film_step, s.film)
+			r.film = _sheet(v.host, s.film, "the wet film")?
+		}
+	}
+	if c.new_puddles {
+		r.puddle_step = road_rain.step(v.puddles)
+		r.puddles = _sheet(v.host, road_rain.puddles(s.spots, r.puddle_step), "the puddles")?
+	}
+}
+
+fn _drop_sheet(h: Host, s: Sheet, used: bool) {
+	if s.buffer!=0 { h.drop(gpu_owned.BUFFER, s.buffer, used) }
+}
+
+fn _drop_scene[T: real.Real](h: Host, s: Scene[T], used: bool) {
+	for m in s.pieces { h.drop_model(m, used) }
+	for p in s.models {
+		if p.lent { continue }
+		if let m = p.model { h.drop_model(m, used) }
+	}
+	_drop_sheet(h, s.marks, used)
+	_drop_sheet(h, s.verges, used)
+}
+
+// Nobody has drawn it, so the card is not asked to wait.
+fn abandon[T: real.Real](v: View[T], c: Candidate[T]) {
+	if c.done { return }
+	c.done = true
+	if let s = c.scene { _drop_scene(v.host, s, false) }
+	if let m = c.ghost_model { v.host.drop_model(m, false) }
+	_drop_sheet(v.host, c.rain.film, false)
+	_drop_sheet(v.host, c.rain.puddles, false)
+	_drop_pictures(v.host, c.kit.pictures, c.old_pictures, false)
+}
+
+fn _fill[T: real.Real](v: View[T], c: Candidate[T], ground: fn(f32, f32) -> f32, has_ground: bool) -> ! {
+	if let s = c.scene {
+		_build(v, s, c.kit, c.warnings, ground, has_ground)?
+		_make_rain(v, c, s)?
+	} else {
+		_make_rain(v, c, v.scene)?
+	}
+	if c.new_ghost&&_shows_ghost(v) { _make_ghost(v, c, ground, has_ground)? }
+}
+
+// `ground` gives the height of the land in cells of the map. `again`: the land is another one, so all is made anew. What is shown stays as it is,
+// also when this fails: then everything that was made is gone.
+fn prepare[T: real.Real](v: View[T], ground: fn(f32, f32) -> f32, has_ground, again: bool) -> Candidate[T]! {
+	if len(v.roads.edges)>0||_shows_ghost(v) { _ensure_kit(v)? }
+	let all = v.dirty||again
+	let fresh: Scene[T]? = all ? _empty(v.zero) : none
+	let rain = _no_rain()
+	let c = Candidate {
+		change: v.change, scene: fresh, kit: _twin(v.kit), old_pictures: len(v.kit.pictures), rain,
+		new_film: all||road_rain.step(v.wet)!=v.rain.film_step, new_puddles: all||road_rain.step(v.puddles)!=v.rain.puddle_step,
+		new_ghost: all||v.ghost_dirty, ghost_model: none, warnings: copy(v.warnings), done: false
+	}
+	match _fill(v, c, ground, has_ground) {
+		ok => {}
+		err(e) => {
+			abandon(v, c)
+			fail(e)
+		}
+	}
+	return c
+}
+
+// Shows a candidate. Asks the card for nothing new; what was shown goes when the card is done with it.
+fn commit[T: real.Real](v: View[T], c: Candidate[T]) {
+	if c.done { return }
+	c.done = true
+	v.change += 1
+	let h = v.host
+	if c.new_film {
+		_drop_sheet(h, v.rain.film, true)
+		v.rain.film = c.rain.film
+		v.rain.film_step = c.rain.film_step
+	}
+	if c.new_puddles {
+		_drop_sheet(h, v.rain.puddles, true)
+		v.rain.puddles = c.rain.puddles
+		v.rain.puddle_step = c.rain.puddle_step
+	}
+	if c.new_ghost {
+		if let m = v.ghost_model { h.drop_model(m, true) }
+		v.ghost_model = c.ghost_model
+		v.ghost_dirty = false
+	}
+	v.kit = c.kit
+	v.warnings = c.warnings
+	if let s = c.scene {
+		// The models that both have now belong to the new one.
+		for p in v.scene.models { p.lent = any(s.models, q => q.lent&&q.path==p.path) }
+		_drop_scene(h, v.scene, true)
+		for p in s.models { p.lent = false }
+		v.scene = s
+		v.dirty = false
+		v.surface += 1
+	}
+}
+
+// For hosts without steps of their own.
+fn refresh[T: real.Real](v: View[T], ground: fn(f32, f32) -> f32, has_ground: bool) -> ! {
+	if needs_work(v) { commit(v, prepare(v, ground, has_ground, false)?) }
+}
+
+// Gives everything back to the host. The view can be used again after it.
+fn close[T: real.Real](v: View[T]) {
+	let h = v.host
+	v.change += 1
+	v.receipt = none
+	_drop_scene(h, v.scene, true)
+	v.scene = _empty(v.zero)
+	if let m = v.ghost_model { h.drop_model(m, true) }
+	v.ghost_model = none
+	_drop_sheet(h, v.rain.film, true)
+	_drop_sheet(h, v.rain.puddles, true)
+	v.rain = _no_rain()
+	_drop_pictures(h, v.kit.pictures, 0, true)
+	v.kit = _no_kit()
+	if v.marks_picture!=0&&!v.marks_lent { h.drop(gpu_owned.TEXTURE, v.marks_picture, true) }
+	if v.verges_picture!=0 { h.drop(gpu_owned.TEXTURE, v.verges_picture, true) }
+	v.marks_picture = 0
+	v.verges_picture = 0
+	v.marks_lent = false
+	v.dirty = true
+	v.ghost_dirty = true
+}
+
+// ---- what is drawn
+
+// What lies on the roads: drawn in this order behind the models, only in colour. `water` mirrors.
+struct Overlay {
+	sheet: Sheet
+	picture: int
+	water: bool
+}
+
+struct Shown[T] {
+	scene: Scene[T]
+	film, puddles: Sheet
+	ghost: drawn_model.Model?
+}
+
+// With a candidate that is not too old, as it will be.
+fn shown[T: real.Real](v: View[T], c: Candidate[T]?) -> Shown[T] {
+	if let x = c {
+		if !x.done&&x.change==v.change {
+			return Shown {
+				scene: x.scene??v.scene, film: x.new_film ? x.rain.film : v.rain.film, puddles: x.new_puddles ? x.rain.puddles : v.rain.puddles,
+				ghost: x.new_ghost ? x.ghost_model : v.ghost_model
+			}
+		}
+	}
+	return Shown { scene: v.scene, film: v.rain.film, puddles: v.rain.puddles, ghost: v.ghost_model }
+}
+
+fn _still() -> vec3 = vec3(0.0)
+
+fn _moved(p: vec3) -> mat4 {
+	return mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(p.x, p.y, p.z, 1.0))
+}
+
+fn _ghost_tint(good: bool) -> vec4 = good ? vec4(1.0, 1.0, 1.0, 0.75) : vec4(1.0, 0.35, 0.3, 0.7)
+
+
+fn draws[T: real.Real](v: View[T], s: Shown[T]) -> [drawn_model.Draw] {
+	let shift = _moved(v.shift)
+	let out: [drawn_model.Draw] = []
+	for m in s.scene.pieces {
+		let d = drawn_model.new_draw(m, shift)
+		d.flags = drawn_model.STATIC
+		push(out, d)
+	}
+	for p in s.scene.standing {
+		if let m = s.scene.models[p.model].model {
+			let d = drawn_model.new_draw(m, drawn_model.times(shift, p.at))
+			d.flags = drawn_model.STATIC
+			push(out, d)
+		}
+	}
+	if let m = s.ghost {
+		let d = drawn_model.new_draw(m, shift)
+		d.tint = _ghost_tint(v.ghost.good)
+		d.flags = drawn_model.NO_SHADOW|drawn_model.FADES_SOLID
+		push(out, d)
+	}
+	return out
+}
+
+fn overlays[T: real.Real](v: View[T], s: Shown[T]) -> [Overlay] {
+	let all = [
+		Overlay { sheet: s.scene.verges, picture: v.verges_picture, water: false }, Overlay { sheet: s.film, picture: v.verges_picture, water: false },
+		Overlay { sheet: s.scene.marks, picture: v.marks_picture, water: false }, Overlay { sheet: s.puddles, picture: v.verges_picture, water: true }
+	]
+	return filter(all, x => x.sheet.buffer!=0&&x.picture!=0)
+}
+
+// The upper side of the roads at a place, for wheels and feet (road_rain.height); `ground` where there is none.
+fn surface_at[T: real.Real](s: Shown[T], x, z, ground: f32) -> f32 = road_rain.height(s.scene.heights.tiles, s.scene.heights.steps, x, z, ground)
+
+fn has_surface[T: real.Real](v: View[T]) -> bool = len(v.scene.heights.tiles)>0
+
+// How much memory there is: textures and buffers that are only here. The models count for themselves; a picture of the kit counts once.
+struct Owned { textures, buffers: [int], models: [drawn_model.Model] }
+
+fn owned[T: real.Real](v: View[T]) -> Owned {
+	let out = Owned { textures: copy(v.kit.pictures), buffers: [], models: copy(v.scene.pieces) }
+	for p in v.scene.models { if let m = p.model { push(out.models, m) } }
+	if let m = v.ghost_model { push(out.models, m) }
+	for s in [v.scene.marks, v.scene.verges, v.rain.film, v.rain.puddles] { if s.buffer!=0 { push(out.buffers, s.buffer) } }
+	for p in [v.marks_picture, v.verges_picture] { if p!=0 { push(out.textures, p) } }
+	return out
+}
+
+// ---- the pages of the sun's shadow
+
+// Who draws, on what, and how far the card is: numbers that change when a promise is no longer worth anything. `fence` 0: not known.
+struct Now { renderer, device, fence: u64 }
+
+fn _receipt[T: real.Real](v: View[T], s: Shown[T], now: Now, change: u64) -> sun_solids.Receipt? {
+	if now.fence==0||!s.scene.whole||v.ghost.on||s.ghost!=none||!sun_sources.finite_point(v.shift) { return none }
+	if is_active(v)&&len(s.scene.pieces)==0&&len(s.scene.standing)==0 { return none }
+	let out = sun_solids.new_receipt(now.renderer, now.device, change, now.fence)
+	var slot = 0
+	for x in [Overlay { sheet: s.scene.marks, picture: v.marks_picture, water: false }, Overlay { sheet: s.scene.verges, picture: v.verges_picture, water: false }, Overlay { sheet: s.film, picture: v.verges_picture, water: false }, Overlay { sheet: s.puddles, picture: v.verges_picture, water: true }] {
+		if x.sheet.buffer!=0 {
+			if !v.host.good(x.sheet.buffer, x.sheet.quads, x.picture) { return none }
+			out.overlays[slot] = x.sheet.buffer
+			out.overlays[slot+1] = int(x.sheet.quads)
+		}
+		slot += 2
+	}
+	out.overlays[8] = v.marks_picture
+	out.overlays[9] = v.verges_picture
+	let shift = _moved(v.shift)
+	for m in s.scene.pieces { if !sun_solids.add(out, m, shift, false) { return none } }
+	for p in s.scene.standing {
+		if let m = s.scene.models[p.model].model {
+			if !sun_solids.add(out, m, drawn_model.times(shift, p.at), false) { return none }
+		} else {
+			return none
+		}
+	}
+	return out
+}
+
+// Before a picture: the box of everything that throws a shadow grows by the roads as they will be drawn, with the candidate if there is one. Not
+// good: the roads cannot promise anything. The next `promised` compares with it.
+fn promise[T: real.Real](v: View[T], c: Candidate[T]?, now: Now, e: sun_sources.Envelope) -> sun_sources.Envelope {
+	v.receipt = none
+	let bad = sun_sources.Envelope { low: e.low, high: e.high, count: e.count, good: false }
+	var change = v.change
+	var replaced = false
+	if let x = c {
+		if x.done||x.change!=v.change { return bad }
+		replaced = x.scene!=none
+		change += 1 // `commit` will count
+	}
+	if v.dirty&&!replaced { return bad }
+	if let r = _receipt(v, shown(v, c), now, change) {
+		v.receipt = r
+		return sun_solids.around(r, e)
+	}
+	return bad
+}
+
+// When the roads are drawn: whether they are what was promised. A promise counts once.
+fn promised[T: real.Real](v: View[T], now: Now) -> bool {
+	let before = v.receipt
+	v.receipt = none
+	if v.dirty { return false }
+	if let a = before {
+		if let b = _receipt(v, shown(v, none), now, v.change) { return sun_solids.matches(a, b) }
+	}
+	return false
+}
+
+// ---- random maps; the sum is that of engine/roads/RoadView.cpp for all that it gave to the card
+
+struct _Trial { state, sum: u64 }
+
+fn _below(d: _Trial, n: int) -> int {
+	unchecked {
+		d.state = d.state^d.state<<13
+		d.state = d.state^d.state>>7
+		d.state = d.state^d.state<<17
+	}
+	return int((d.state>>20)%u64(n))
+}
+
+fn _add(d: _Trial, v: long) { d.sum = unchecked((d.sum^u64(v))*1099511628211) }
+fn _add_f(d: _Trial, x: f32) { _add(d, long(encoding.f32_bits(f64(x+f32(0.0))))) }
+fn _add_text(d: _Trial, s: str) { for c in data.bytes_of(s) { _add(d, long(c)) } }
+
+const _RULES = "{\"cellMeters\":3,\"mine\":{\"extends\":\"street_2\",\"look\":{\"wear\":2.5,\"median\":{\"curb\":true}},\"median\":{\"width\":2},\"props\":[{\"shape\":\"lamp\",\"side\":1,\"spacing\":20},{\"model\":\"a/tree.obj\",\"side\":-1,\"spacing\":18,\"scale\":1.5},{\"type\":\"post\"},{\"model\":\"a/none.obj\",\"side\":1,\"spacing\":40}]}}"
+const _SCHEMES = "beam continuous-beam cantilever frame frame-suspended arch-under arch-through truss-deck truss-through cable-stayed suspension combined movable-bascule movable-lift movable-swing pontoon"
+const _STUFFS = "steel rc-prestressed precast stone wood"
+
+fn _place(d: _Trial, x, z: int) -> str {
+	let dx = _below(d, 25)-12
+	let dz = _below(d, 25)-12
+	return $"[{x+dx},{z+dz}.25]"
+}
+
+fn _trial_map(d: _Trial, kinds: [str]) -> str {
+	let count = 2+_below(d, 5)
+	let nodes: [str] = []
+	let edges: [str] = []
+	let xs: [int] = []
+	let zs: [int] = []
+	for i in 0..count {
+		push(xs, i*30+_below(d, 13)-6)
+		push(zs, _below(d, 41)-20)
+		let y = _below(d, 2)==0 ? 0 : _below(d, 19)-9
+		push(nodes, $"{{\"id\":{i+1},\"x\":{xs[i]}.5,\"z\":{zs[i]},\"y\":{y}}}")
+	}
+	let extra = count>3 ? 1 : 0
+	for i in 0..count-1+extra {
+		let a = i==count-1 ? 0 : i
+		let b = i==count-1 ? count-2 : i+1
+		var e = $"\"id\":{i+1},\"a\":{a+1},\"b\":{b+1},\"type\":\"{kinds[_below(d, len(kinds))]}\""
+		if _below(d, 2)==1 {
+			let c1 = _place(d, xs[a]+10, zs[a])
+			let c2 = _place(d, xs[b]-10, zs[b])
+			e = $"{e},\"c1\":{c1},\"c2\":{c2}"
+		}
+		if _below(d, 4)==0 { e = e+",\"reversed\":true" }
+		if _below(d, 3)==0 {
+			let scheme = split(_SCHEMES, " ")[_below(d, 16)]
+			let stuff = split(_STUFFS, " ")[_below(d, 5)]
+			let spans = _below(d, 5)
+			let open = _below(d, 4)*25
+			e = $"{e},\"y1\":9,\"y2\":8,\"bridge\":{{\"scheme\":\"{scheme}\",\"material\":\"{stuff}\",\"spans\":{spans},\"open\":0.{open},\"waterLevel\":1.5}}"
+		}
+		if _below(d, 3)==0 { e = $"{e},\"driveways\":[{{\"at\":0.{20+_below(d, 60)},\"side\":{_below(d, 2)*2-1}}}]" }
+		if _below(d, 4)==0 { e = $"{e},\"stops\":[{{\"at\":0.{20+_below(d, 60)},\"side\":{_below(d, 2)*2-1}}}]" }
+		push(edges, "{"+e+"}")
+	}
+	let wet = _below(d, 100)
+	let puddles = _below(d, 100)
+	let signals = _below(d, 3)>0
+	return $"{{\"roadNetwork\":{{\"signals\":{signals},\"replaces\":[\"road\",7,\"lane\"],\"weather\":{{\"wet\":0.{wet+100},\"puddles\":0.{puddles+100}}},\"nodes\":[{join(nodes, ",")}],\"edges\":[{join(edges, ",")}]}}}}"
+}
+
+struct _Card {
+	next, live: int
+	refuse: int // the call that fails, 0: none
+	calls, reads: int
+	sum: _Trial
+	drafts: [model_draft.Draft]
+}
+
+fn _asked(c: _Card) -> int {
+	c.calls += 1
+	if c.calls==c.refuse { return 0 }
+	c.live += 1
+	c.next += 1
+	return c.next
+}
+
+fn _add_corners(d: _Trial, list: [sprite_rows.SpriteCorner]) {
+	for c in list {
+		for x in [c.pos.x, c.pos.y, c.pos.z, c.uv.x, c.uv.y, c.x, c.y, c.z, c.w] { _add_f(d, x) }
+		_add(d, long(c.color))
+		_add(d, long(c.team))
+	}
+}
+
+fn _card_sheet(c: _Card, list: [sprite_rows.SpriteCorner]) -> int {
+	_add_corners(c.sum, list)
+	return _asked(c)
+}
+
+fn _card_picture(c: _Card, name: str, pixels: [u8], wide: int) -> int {
+	_add_text(c.sum, name)
+	_add(c.sum, long(wide))
+	if starts_with(name, "#road-surface") { for p in pixels { _add(c.sum, long(p)) } }
+	return _asked(c)
+}
+
+fn _card_read(c: _Card, path: str) -> model_draft.Draft! {
+	c.reads += 1
+	if path=="a/none.obj" { fail("there is none") }
+	return model_draft.draft()
+}
+
+fn _card_model(c: _Card, d: model_draft.Draft, pictures: [int]) -> drawn_model.Model! {
+	let id = _asked(c)
+	if id==0 { fail("no room") }
+	push(c.drafts, d)
+	return drawn_model.Model {
+		id: u64(id), path: "", nodes: [drawn_model.Node { mesh: -1, skin: -1, loose: false, bent: [] }], order: [0], rest: [_moved(vec3(0.0))], meshes: [], looks: [],
+		skins: [], rules: [], sight: none, pictures: [], low: vec3(0.0), high: vec3(0.0), least_pixels: 0.0, own_shadow_detail: false, in_clusters: false,
+		alias: false, vertices: 1, indices: 2, shapes: 0, pool: false, base_vertex: 0, first_index: 0, index_bytes: 4, baked_skin: -1, baked_rate: 0.0,
+		baked: [], has_baked: false, shape_change: 1, look_change: 1
+	}
+}
+
+fn _host(c: _Card) -> Host {
+	return Host {
+		picture: (name, pixels, wide) => _card_picture(c, name, pixels, wide), atlas: (name, pixels, wide) => _asked(c), file: path => 0, sheet: list => _card_sheet(c, list),
+		read: path => _card_read(c, path), upload: (d, pictures) => _card_model(c, d, pictures), drop_model: (m, used) => _gone(c), drop: (kind, id, used) => _gone(c),
+		merge: "", good: (buffer, quads, picture) => true
+	}
+}
+
+fn _gone(c: _Card) { c.live -= 1 }
+
+fn _new_card() -> _Card {
+	return _Card { next: 0, live: 0, refuse: 0, calls: 0, reads: 0, sum: _Trial { state: 88172645463325252, sum: 1469598103934665603 }, drafts: [] }
+}
+
+fn _hill(x, z: f32) -> f32 = x*f32(0.013)-z*f32(0.021)
+
+fn _add_draft(t: _Trial, d: model_draft.Draft) {
+	for p in d.meshes[0].parts {
+		_add(t, long(p.indices))
+		_add(t, long(p.first_vertex))
+		_add_text(t, d.materials[p.material].name)
+	}
+	for v in d.vertices {
+		for x in [v.x, v.y, v.z, v.nx, v.ny, v.nz, v.u, v.v, v.tx, v.ty, v.tz, v.tw] { _add_f(t, x) }
+		_add(t, long(v.colour)&0xffffffff)
+	}
+}
+
+fn _add_mat(t: _Trial, m: mat4) {
+	for i in 0..4 { for x in [m[i].x, m[i].y, m[i].z, m[i].w] { _add_f(t, x) } }
+}
+
+fn _open_map(v: View[real.Fix], text: str) {
+	if let d = rows.open(data.bytes_of(text)) { set_map(v, d, rows.value_of(d, rows.At { row: 0 }, "roadNetwork")) }
+}
+
+test "roads of random maps" {
+	let c = _new_card()
+	let t = c.sum
+	let v = new_view(_host(c), data.parse(_RULES)?, real.Fix { raw: 0 })
+	let kinds = map(v.kinds, k => k.id)
+	for i in 0..24 {
+		_open_map(v, _trial_map(t, kinds))
+		_add(t, long(len(v.replaces)))
+		_add_f(t, v.wet)
+		c.drafts = []
+		refresh(v, _hill, true)?
+		for d in c.drafts { if len(d.meshes)>0 { _add_draft(t, d) } }
+		for p in v.scene.standing { _add_mat(t, p.at) }
+		if let shape = v.scene.shape {
+			for d in road_decks.decks(v.roads, v.kinds, shape) {
+				for x in [d.id, d.scheme, d.material] { _add_text(t, x) }
+				_add(t, d.wide.raw)
+				for p in d.way { for x in [p.p.x, p.p.y, p.e] { _add(t, x.raw) } }
+			}
+		}
+		let b = v.scene.batches
+		for x in [b.parts_before, b.group, b.pieces, int(b.parts), int(b.triangles), len(b.uses)] { _add(t, long(x)) }
+		for u in b.uses { for x in [u.parts, u.triangles, u.pieces] { _add(t, x) } }
+		let s = shown(v, none)
+		for _ in 0..200 {
+			let x = _below(t, 1500)
+			let z = _below(t, 600)
+			_add_f(t, surface_at(s, f32(x)*f32(0.1), f32(z)*f32(0.1)-f32(30.0), -5.0))
+		}
+		_add(t, long(len(v.warnings)))
+	}
+	assert t.sum==2048604370621841076
+}
+
+const _STREET = "{\"roadNetwork\":{\"nodes\":[{\"id\":1,\"x\":4,\"z\":5},{\"id\":2,\"x\":60,\"z\":9}],\"edges\":[{\"id\":1,\"a\":1,\"b\":2,\"type\":\"mine\"}]}}"
+
+fn _fails(v: View[real.Fix]) -> bool = match refresh(v, _hill, true) {
+	ok => false
+	err(e) => true
+}
+
+test "a card without room changes nothing that is shown" {
+	let c = _new_card()
+	let v = new_view(_host(c), data.parse(_RULES)?, real.Fix { raw: 0 })
+	_open_map(v, _STREET)
+	set_ghost(v, Ghost { on: true, good: false, roads: v.roads })
+	refresh(v, _hill, true)?
+	let live = c.live
+	let shows = v.scene.pieces[0].id
+	let first = c.calls
+	assert c.reads==2&&len(draws(v, shown(v, none)))==len(v.scene.pieces)+len(v.scene.standing)+1
+	// Every call fails once. The pictures are there already, so there are fewer than at first.
+	ground_changed(v)
+	set_weather(v, 0.5, 0.75)
+	var n = 1
+	while true {
+		c.calls = 0
+		c.refuse = n
+		if !_fails(v) { break }
+		assert c.live==live&&v.scene.pieces[0].id==shows&&v.dirty
+		n += 1
+	}
+	assert n==6&&n<first&&v.scene.pieces[0].id!=shows&&!needs_work(v)&&v.surface==3
+	assert len(overlays(v, shown(v, none)))==3 // a street alone has no crossings
+	close(v)
+	assert c.live==0
+}
+
+fn _id(m: drawn_model.Model?) -> u64 {
+	if let x = m { return x.id }
+	return 0
+}
+
+test "a model is read once" {
+	let c = _new_card()
+	let v = new_view(_host(c), data.parse(_RULES)?, real.Fix { raw: 0 })
+	_open_map(v, _STREET)
+	refresh(v, _hill, true)?
+	let tree = _id(v.scene.models[0].model)
+	let old = v.scene.pieces[0].id
+	ground_changed(v)
+	let next = prepare(v, _hill, true, false)?
+	assert shown(v, next).scene.pieces[0].id!=old
+	abandon(v, next)
+	assert shown(v, next).scene.pieces[0].id==old
+	refresh(v, _hill, true)?
+	assert _id(v.scene.models[0].model)==tree&&!v.scene.models[0].lent&&c.reads==4 // the one that is not there is asked for each time
+	close(v)
+	assert c.live==0
+}
+
+test "a promise to the shadow of the sun" {
+	let c = _new_card()
+	let v = new_view(_host(c), data.parse("{}")?, real.Fix { raw: 0 })
+	let now = Now { renderer: 1, device: 2, fence: 3 }
+	let start = sun_sources.Envelope { low: vec3(0.0), high: vec3(0.0), count: 0, good: true }
+	assert !promise(v, none, now, start).good // nothing was made yet
+	refresh(v, _hill, true)?
+	assert promise(v, none, now, start).good&&promised(v, now)&&!promised(v, now)
+	assert promise(v, none, now, start).good&&!promised(v, Now { renderer: 1, device: 2, fence: 4 })
+	set_weather(v, 1.0, 0.0)
+	let wet = prepare(v, _hill, true, false)?
+	assert promise(v, wet, now, start).good
+	commit(v, wet)
+	assert promised(v, now)
+	set_ghost(v, Ghost { on: true, good: true, roads: no_roads(v.zero) })
+	refresh(v, _hill, true)?
+	assert !promise(v, none, now, start).good
+}
+
+test "a bridge that nobody knows" {
+	let c = _new_card()
+	let v = new_view(_host(c), data.parse("{}")?, real.Fix { raw: 0 })
+	_open_map(v, replace(replace(_STREET, "mine", "street_2"), "\"b\":2", "\"b\":2,\"y1\":9,\"y2\":9,\"bridge\":{\"scheme\":\"rope\"}"))
+	assert _fails(v)&&v.dirty
+}
+
+test "a view takes over what an old one was told" {
+	let c = _new_card()
+	let old = new_view(_host(c), data.parse(_RULES)?, real.Fix { raw: 0 })
+	_open_map(old, _STREET)
+	set_weather(old, 0.25, 2.0)
+	let v = new_view(_host(c), data.parse("{}")?, real.Fix { raw: 0 })
+	take_over(v, old)
+	assert v.puddles==1.0&&len(v.warnings)==1&&!is_active(v)&&contains(v.warnings[0], "unknown road type 'mine'")
+}

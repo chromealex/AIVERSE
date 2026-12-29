@@ -1306,7 +1306,7 @@ fn sys_targeting(g: game.Game) {
 			if i>=len(g.projectile.owner) { break }
 			let p = pools.at(g.projectile, i)
 			if p.target_.index!=4294967295&&p.eff_list<0 {
-				incoming[p.target_.index] += p.damage
+				incoming[p.target_.index] = get(incoming, p.target_.index, num.zero())+p.damage
 			}
 		}
 	}
@@ -1382,7 +1382,7 @@ fn sys_targeting(g: game.Game) {
 			let keep = radar_acq ? num.most(game_core.stat(g, e, game_data.Stat.Sight), helpers.max_weapon_range(rules.types[g.unit.data[u].type_])+game_core.stat(g, e, game_data.Stat.Range)) : game_core.stat(g, e, game_data.Stat.Sight)
 			if helpers.dist2_d(g.transform.data[pools.row(g.transform, c.target_)].pos, g.transform.data[tr].pos)<=keep+num.one()&&!_doomed(g, rules, incoming, c.target_) {
 				if rules.overkill&&len(t.weapons)>0 {
-					incoming[c.target_.index] += t.weapons[0].damage
+					incoming[c.target_.index] = get(incoming, c.target_.index, num.zero())+t.weapons[0].damage
 				}
 				// its next shot is spoken for
 				continue
@@ -1404,7 +1404,7 @@ fn sys_targeting(g: game.Game) {
 		c.target_ = best
 		c.auto_target = true
 		if rules.overkill&&best.index!=4294967295&&len(t.weapons)>0 {
-			incoming[best.index] += t.weapons[0].damage
+			incoming[best.index] = get(incoming, best.index, num.zero())+t.weapons[0].damage
 		}
 		// later choosers this pass see it
 	}

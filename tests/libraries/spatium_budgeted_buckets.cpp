@@ -1,5 +1,4 @@
 #include "engine/spatial/BudgetedPointBuckets.h"
-#include "engine/spatial/Spatial.h"
 #include <cstdlib>
 #include <iostream>
 
@@ -106,15 +105,6 @@ int main(){
     std::vector<size_t> out;
     three.forEachCandidate({0,0,0},[&](size_t id){out.push_back(id);});
     check(out==std::vector<size_t>({0,1}));
-    // Both existing exact grid policies still use the shared range.
-    nemi::lib::algorithms::SpatialGrid2D<> grid(1);
-    nemi::lib::algorithms::OrderedSpatialGrid<2> ordered(1);
-    grid.upsert(1,{{low,low},{high,high}});
-    ordered.upsert(1,{{low,low},{high,high}});
-    std::vector<uint64_t> a,b;
-    grid.query({{high,high},{high,high}},a);
-    ordered.query({{high,high},{high,high}},b);
-    check(a==b&&a==std::vector<uint64_t>{1});
     std::cout<<"SPATIUM budgeted bucket parity PASS cases="<<cases
              <<" appends="<<appends<<" queries="<<queries<<"\n";
 }

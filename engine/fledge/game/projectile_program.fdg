@@ -140,15 +140,18 @@ fn magnitude(v: vec.V3) -> num.Num {
 }
 
 fn contact(g: game.Game, s: State, speed: [num.Num], f: projectile_data.ProjectileFlight, split_fn: fn(int), find_: fn(num.Num) -> Target?) -> Branch? {
-	for i in 0..s.cursor {
+	var i = 0
+	while i<s.cursor {
 		let m = f.modifiers[i]
 		if (s.consumed&(1<<i&4294967295))!=0 {
+			i += 1
 			continue
 		}
 		if m.kind==projectile_data.ProjectileModKind.Split&&!m.timed {
 			split_fn(i)
 		}
 		if m.kind!=projectile_data.ProjectileModKind.Ricochet||s.remaining[i]==0 {
+			i += 1
 			continue
 		}
 		let target_ = find_(m.radius)
@@ -158,6 +161,7 @@ fn contact(g: game.Game, s: State, speed: [num.Num], f: projectile_data.Projecti
 			if s.cursor==i+1 {
 				bake(s, speed, f)
 			}
+			i += 1
 			continue
 		}
 		s.remaining[i] -= 1
@@ -175,6 +179,7 @@ fn contact(g: game.Game, s: State, speed: [num.Num], f: projectile_data.Projecti
 			b.speed = at_speed[0]
 		}
 		return b
+		i += 1
 	}
 	return none
 }

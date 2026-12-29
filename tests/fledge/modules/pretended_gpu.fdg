@@ -1,0 +1,17 @@
+// A graphics device that draws nothing, for tests of modules that use gpu.fdg: `gpu.Gpu { door: pretended_gpu.device() }`. It answers that it is a
+// healthy Vulkan, gives numbers to what is made, and keeps a sum of everything that it was asked for.
+link "pretended_gpu.c"
+
+const FAILS = 0 // of 1000 calls
+const FRAME = 1
+const DONE_FRAME = 2
+const FENCE = 3
+const DONE_FENCE = 4
+const SICK = 5
+const CLOSED = 6 // buffers cannot be written now
+const BACKEND = 7 // see gpu.fdg
+const CAN = 8 // the answer to every gpu.can()
+
+extern fn device() -> ptr = "pretended_new"
+extern fn set(door: ptr, what: int, value: long) = "pretended_set"
+extern fn sum(door: ptr) -> u64 = "pretended_sum"
