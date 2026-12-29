@@ -753,3 +753,14 @@ header and locates the ordered 32-schema section before the final
 checksum. Its `select` and `roundtrip` helpers operate on the caller's
 schema subset. `workshop_archive_test.fdg` verified 36 physics records
 across the six saves by comparing the bytes emitted by the ECS registry.
+
+### Fog memory tour
+
+Move the four timed steps of `demos/fog-memory/native/FogTour.cpp` into
+`game/fog_tour.fdg`. Keep damage, fog memory and order admission in their
+existing gameplay owners. Check the nine native save fields and the
+two pairs of attack orders on the demo map.
+
+The focused Valley test passed in fixed and float modes. It checks the
+registered system with explicit scout position changes between vision
+passes. Full travel time and the Hills map remain to be checked.
