@@ -1,0 +1,185 @@
+// Pictures of the weather for tools (engine/physis/PhysisDiagnostics.h, PhysisDebugPalette.h, PhysisSceneGeometry.h): one number for
+// every so many cells, its colour, and squares that lie on the ground.
+use climate_grid as cells
+use ecs
+use real
+use space
+
+const WARM = 0
+const DAMP = 1
+const PRESSURE = 2
+const RAIN = 3
+const SNOW = 4
+const WET = 5
+const PACK = 6
+const ICE = 7
+const WIND = 8 // how fast
+const LIFT = 9 // the part of the wind that goes up
+const PULL = 10 // how strong
+const FIRE = 11
+const QUAKE = 12
+const FLOOD = 13
+
+const FASTEST = 200 // its square still fits
+const HIGHEST: long = 70368744177663 // metres: twice as many still fit into a number
+
+@c value struct ClimateView {
+	x, z, wide, deep, step, layer: int // in cells
+}
+
+@c value struct ClimateTile {
+	x, z: int
+	x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3: long
+	red, green, blue, alpha: u8
+}
+
+@c value struct ClimateRange {
+	low, high: long
+	count: int
+}
+
+// Whether the layer comes from a field in space, not from the cells.
+fn in_space(layer: int) -> bool = layer>=WIND&&layer<=PULL
+
+// Points across, or down for `long(v.deep)`.
+fn points(length, step: int) -> long = (long(length)+long(step)-1)/long(step)
+
+fn sound(v: ClimateView) -> bool {
+	if v.wide<=0||v.deep<=0||v.step<=0||v.step>1024 { return false }
+	return points(v.wide, v.step)*points(v.deep, v.step)<=65536&&long(v.x)+long(v.wide)-1<=2147483647&&long(v.z)+long(v.deep)-1<=2147483647
+}
+
+// The points with a value, and it, in 1/65536. Of a layer in space `places` gets the middles of the cells instead, three numbers for each,
+// `rows` the point that each belongs to; the result is how many.
+fn look[T: real.Real](v: ClimateView, c: cells.Cells, values: [long], there: [u8], rows: [int], places: [T], zero: T) -> int {
+	let wide = int(points(v.wide, v.step))
+	var many = 0
+	for i in 0..len(values) {
+		let x = v.x+i%wide*v.step
+		let z = v.z+i/wide*v.step
+		let e = cells.at(c, x, z)
+		let at = ecs.row(c.cell, e)
+		let a = ecs.row(c.air, e)
+		let g = ecs.row(c.ground, e)
+		if at<0||a<0||g<0 { continue }
+		if in_space(v.layer) {
+			let middle_x = long(x)*long(c.grid.side)+long(c.grid.side/2)
+			let middle_z = long(z)*long(c.grid.side)+long(c.grid.side/2)
+			if abs(middle_x)>HIGHEST||abs(middle_z)>HIGHEST { continue }
+			rows[many] = i
+			places[3*many] = real.whole(zero, middle_x)
+			places[3*many+1] = real.held(zero, c.cell.data[at].height)
+			places[3*many+2] = real.whole(zero, middle_z)
+			many += 1
+			continue
+		}
+		let h = ecs.row(c.hazard, e)
+		if v.layer>=FIRE&&h<0||v.layer<0||v.layer>FLOOD { continue }
+		values[i] = real.steps(real.held(zero, v.layer>=FIRE ? _hazard(c.hazard.data[h], v.layer) : _cell(c.air.data[a], c.ground.data[g], v.layer)))
+		there[i] = 1
+	}
+	return many
+}
+
+fn _cell(a: cells.ClimateAir, g: cells.ClimateGround, layer: int) -> long {
+	if layer==WARM { return a.warm }
+	if layer==DAMP { return a.damp }
+	if layer==PRESSURE { return a.pressure }
+	if layer==RAIN { return a.rain }
+	if layer==SNOW { return a.snow }
+	if layer==WET { return g.wet }
+	return layer==PACK ? g.snow : g.ice
+}
+fn _hazard(h: cells.ClimateHazard, layer: int) -> long = layer==FIRE ? h.fire : layer==QUAKE ? h.quake : h.water
+
+// The winds or the pulls at the places of `look`.
+fn look_in_space[T: real.Real](layer: int, values: [long], there: [u8], rows: [int], field: [T], zero: T) {
+	for k in 0..len(rows) {
+		let v = space.Three { x: field[3*k], y: field[3*k+1], z: field[3*k+2] }
+		values[rows[k]] = real.steps(layer==LIFT ? v.y : _strength(v, zero))
+		there[rows[k]] = 1
+	}
+}
+
+// One value of such a layer.
+fn in_space_of[T: real.Real](layer: int, field: [T], zero: T) -> long {
+	return real.bits(layer==LIFT ? field[1] : _strength(space.Three { x: field[0], y: field[1], z: field[2] }, zero))
+}
+
+fn _strength[T: real.Real](v: space.Three[T], zero: T) -> T {
+	let high = real.whole(zero, FASTEST)
+	let low = real.minus(high)
+	let p = space.Three { x: real.within(v.x, low, high), y: real.within(v.y, low, high), z: real.within(v.z, low, high) }
+	return real.root(space.dot(p, p))
+}
+
+fn range(values: [long], there: [u8]) -> ClimateRange {
+	var low: long = 0
+	var high: long = 0
+	var count = 0
+	for i in 0..len(values) {
+		if there[i]==0 { continue }
+		low = count==0 ? values[i] : min(low, values[i])
+		high = count==0 ? values[i] : max(high, values[i])
+		count += 1
+	}
+	return ClimateRange { low, high, count }
+}
+
+// 0 for the lowest value, 65535 for the highest.
+fn share(value, low, high: long) -> int {
+	if high<=low { return 0 }
+	let wide = u64(high-low)
+	let above = u64(value-low)
+	return above>=wide ? 65535 : int(above*u64(65535)/wide)
+}
+
+const THERMAL = 0 // dark blue, light blue, yellow, red
+const GREY = 1
+const OCEAN = 2
+
+// Red in the lowest byte, then green, blue, and 255.
+fn colour(share, palette: int) -> long {
+	if palette==GREY { return _between(15, 19, 29, 238, 244, 252, share) }
+	if palette==OCEAN { return _between(10, 30, 75, 103, 236, 211, share) }
+	if share<21845 { return _between(27, 33, 103, 52, 192, 231, share*3) }
+	if share<43690 { return _between(52, 192, 231, 244, 214, 86, (share-21845)*3) }
+	return _between(244, 214, 86, 228, 45, 63, (share-43690)*3)
+}
+
+fn blend(from, to, share: int) -> int = int((long(from)*(65535-share)+long(to)*share+32767)/65535)
+
+fn _between(r, g, b, r2, g2, b2, share: int) -> long {
+	return long(blend(r, r2, share))+long(blend(g, g2, share))*256+long(blend(b, b2, share))*65536+4278190080
+}
+
+// Squares `lift` above the ground, one for each point with a value. How many.
+fn tiles[T: real.Real](v: ClimateView, r: ClimateRange, wide: int, c: cells.Cells, values: [long], there: [u8], palette: int, lift: T, out: [ClimateTile]) -> int {
+	var many = 0
+	let side = long(c.grid.side)
+	for i in 0..len(values) {
+		if there[i]==0 { continue }
+		let x = long(v.x)+long(i%wide)*long(v.step)
+		let z = long(v.z)+long(i/wide)*long(v.step)
+		if x<-2147483648||x>2147483647||z<-2147483648||z>2147483647 { continue }
+		let at = ecs.row(c.cell, cells.at(c, int(x), int(z)))
+		if at<0 { continue }
+		let x0 = x*side
+		let z0 = z*side
+		let x1 = x0+side*long(v.step)
+		let z1 = z0+side*long(v.step)
+		if abs(x0)>HIGHEST||abs(x1)>HIGHEST||abs(z0)>HIGHEST||abs(z1)>HIGHEST { continue }
+		let y = real.bits(real.held(lift, c.cell.data[at].height)+lift)
+		let left = real.bits(real.whole(lift, x0))
+		let right = real.bits(real.whole(lift, x1))
+		let near = real.bits(real.whole(lift, z0))
+		let far = real.bits(real.whole(lift, z1))
+		let col = colour(share(values[i], r.low, r.high), palette)
+		out[many] = ClimateTile {
+			x: int(x), z: int(z), x0: left, y0: y, z0: near, x1: right, y1: y, z1: near, x2: right, y2: y, z2: far, x3: left, y3: y, z3: far,
+			red: int(col&255), green: int(col>>8&255), blue: int(col>>16&255), alpha: int(col>>24&255)
+		}
+		many += 1
+	}
+	return many
+}

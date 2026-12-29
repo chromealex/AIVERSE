@@ -1,0 +1,46 @@
+// Where the weather is worked out (engine/physis/PhysisStreaming.h): the grid in square chunks, and those near an anchor are awake.
+use climate_grid
+use real
+
+@c value struct ClimateAnchor {
+	x, y, z, radius: long
+}
+
+// Wakes the chunks near anchors in `awake` (`wide` in a row, `size` cells on a side); all of them if there is no anchor.
+fn wake[T: real.Real](awake: [u8], wide, size: int, grid: climate_grid.ClimateGrid, anchors: [ClimateAnchor], zero: T) {
+	let none_there = len(anchors)==0
+	for i in 0..len(awake) { awake[i] = none_there ? 1 : 0 }
+	let side = long(size)*long(grid.side)
+	let x0 = long(grid.x0)*long(grid.side)
+	let z0 = long(grid.z0)*long(grid.side)
+	let deep = len(awake)/max(wide, 1)
+	for a in anchors {
+		if !(zero<real.held(zero, a.radius)) { continue }
+		let r = real.floored(real.held(zero, a.radius))+1
+		let x = real.floored(real.held(zero, a.x))
+		let z = real.floored(real.held(zero, a.z))
+		let from_x = max(long(0), climate_grid.floored(x-r-x0, side))
+		let to_x = min(long(wide-1), climate_grid.floored(x+r-x0, side))
+		let from_z = max(long(0), climate_grid.floored(z-r-z0, side))
+		let to_z = min(long(deep-1), climate_grid.floored(z+r-z0, side))
+		for k in from_z..to_z+1 {
+			let dz = z-_nearest(z, z0+k*side, side)
+			for i in from_x..to_x+1 {
+				let dx = x-_nearest(x, x0+i*side, side)
+				if dx*dx+dz*dz<=r*r { awake[int(k)*wide+int(i)] = 1 }
+			}
+		}
+	}
+}
+
+fn _nearest(p, from, side: long) -> long = min(max(p, from), from+side)
+
+// How many of `count` cells are awake; `across` cells in a row of the grid.
+fn awake_cells(awake: [u8], wide, size, across, count: int) -> long {
+	var n: long = 0
+	for i in 0..count {
+		let c = i/across/size*wide+i%across/size
+		if c<len(awake)&&awake[c]!=0 { n += 1 }
+	}
+	return n
+}

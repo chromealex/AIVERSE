@@ -1,0 +1,85 @@
+// The cells of PHYSIS as entities (engine/physis/Physis.h) and what a place feels of them. The structs are the components of C++;
+// a `long` in them holds a number of the simulation (real.held).
+use ecs
+use real
+
+@c value struct ClimateGrid {
+	x0, z0, wide, deep, side: int // side of a cell in metres
+}
+
+@c value struct ClimateCell {
+	x, z: int
+	height: long
+}
+
+@c value struct ClimateAir {
+	warm, damp, pressure, wind_x, wind_z, rain, snow: long
+}
+
+@c value struct ClimateGround {
+	wet, snow, ice: long
+}
+
+@c value struct ClimateMatter {
+	wetting, drying, snowing, melting, freezing, thawing, freezes: long
+	lets_through, grip: long
+}
+
+@c value struct ClimateHazard {
+	fuel, fire, water, quake: long
+}
+
+struct Cells {
+	grid: ClimateGrid
+	list: [ecs.Entity] // row after row
+	alive: ecs.Living
+	cell: ecs.Column[ClimateCell]
+	air: ecs.Column[ClimateAir]
+	ground: ecs.Column[ClimateGround]
+	matter: ecs.Column[ClimateMatter]
+	hazard: ecs.Column[ClimateHazard]
+}
+
+// What the weather does to a cell.
+struct Response[T] {
+	grip, runoff, damping: T
+}
+
+fn at(c: Cells, x, z: int) -> ecs.Entity {
+	let i = long(x)-long(c.grid.x0)
+	let k = long(z)-long(c.grid.z0)
+	if i<0||k<0||i>=long(c.grid.wide)||k>=long(c.grid.deep) { return ecs.nobody() }
+	let e = c.list[int(k)*c.grid.wide+int(i)]
+	return ecs.lives(c.alive, e) ? e : ecs.nobody()
+}
+
+// The cell that has a place of the world.
+fn under[T: real.Real](c: Cells, x, z: T) -> ecs.Entity {
+	let side = long(c.grid.side)
+	let i = floored(real.floored(x), side)
+	let k = floored(real.floored(z), side)
+	if !_fits(i)||!_fits(k) { return ecs.nobody() }
+	return at(c, int(i), int(k))
+}
+
+fn floored(a, b: long) -> long = a%b<0 ? a/b-1 : a/b
+fn _fits(n: long) -> bool = n>=-2147483648&&n<=2147483647
+
+fn response[T: real.Real](air: ClimateAir, ground: ClimateGround, lets_through, grip: T) -> Response[T] {
+	let zero = real.whole(grip, 0)
+	let one = real.whole(grip, 1)
+	let rain = real.held(zero, air.rain)
+	let wet = real.held(zero, ground.wet)
+	let slick = one-real.part(wet, 4)-real.held(zero, ground.ice)*real.ratio(zero, 3, 4)-real.part(real.within(real.held(zero, ground.snow), zero, one), 4)
+	return Response {
+		grip: real.within(grip*slick, real.ratio(zero, 1, 10), real.whole(zero, 2)),
+		runoff: real.within(rain*(one-real.within(lets_through, zero, one)), zero, one),
+		damping: real.within(rain+real.part(wet, 2), zero, one)
+	}
+}
+
+// Of ground that nobody described: half of the rain goes through, and it holds like dry ground.
+fn response_of[T: real.Real](c: Cells, e: ecs.Entity, air: ClimateAir, ground: ClimateGround, zero: T) -> Response[T] {
+	let m = ecs.row(c.matter, e)
+	return m<0 ? response(air, ground, real.ratio(zero, 1, 2), real.whole(zero, 1)) : response(air, ground, real.held(zero, c.matter.data[m].lets_through), real.held(zero, c.matter.data[m].grip))
+}
