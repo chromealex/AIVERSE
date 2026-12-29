@@ -1,0 +1,484 @@
+// What people do in a tick is match_people.fdg; here are its rows and the answers of the world of the host.
+use bag_rules
+use body_walk
+use chances
+use combat
+use game/actor_gear
+use game/actor_host as host
+use game/actor_people
+use game/chance
+use game/host_systems
+use game/num
+use game/pools
+use game/projectile_program
+use game/vec
+use match_people as m
+use people_places
+use world_solids
+
+struct _Near { id: long, part: num.Num }
+
+struct _Turn {
+	h: host.Host
+	q: [num.Num]
+	w: [long]
+	near: [_Near]
+	things: [pools.Entity]
+	clouds: [pools.Entity]
+	past: [num.Num]
+	past4: [int]
+}
+
+// Runs a part of match_people.fdg; `much` is the first word of the question, `fly` the shot that flies.
+fn _run(h: host.Host, what, a, b, c: int, much: long, fly: host.Shot) -> bool {
+	let p = h.people
+	let r = h.rules
+	let every = what==m.DO_PEOPLE
+	let bodies = h.g.grid_body
+	let unit: [num.Num] = []
+	let unit1: [u8] = []
+	let units: [int] = []
+	for i in 0..len(bodies.owner) {
+		let u = pools.at(bodies, i)
+		push(unit, num.zero())
+		push(unit, u.radius)
+		for x in [u.min_, u.max_] {
+			push(unit, x.x)
+			push(unit, x.y)
+			push(unit, x.z)
+		}
+		push(unit1, u.team)
+		push(unit1, u.structure ? 1 : 0)
+		for _ in 2..m.UNIT1 { push(unit1, 0) }
+		push(units, int(bodies.owner[i].index))
+		push(units, int(bodies.owner[i].gen))
+	}
+	let t = _Turn { h, q: array(12, num.zero()), w: array(8, long(0)), near: [], things: [], clouds: [], past: array(every ? 3*p.count : 0, num.zero()), past4: array(every ? 4*p.count : 0, 0) }
+	t.w[0] = much
+	return m.run(m.Match {
+		tick: h.g.tick, c: h.whole, r: h.numbers, guns: h.guns, gun: h.gun, ladders: h.ladders, sites: h.sites, spawns: h.spawns, bots: h.bots, at: p.at,
+		id4: p.id4, id1: p.id1, body: p.body, body4: p.body4, body1: p.body1, health: p.health, health1: p.health1, arms: p.arms, arms4: p.arms4, arms1: p.arms1,
+		money: p.money, keys: p.keys, keys4: p.keys4, keys1: p.keys1, act: p.act, act4: p.act4, act1: p.act1, blade: p.blade, blade4: p.blade4, blade1: p.blade1,
+		cars: host.rows_of_cars(h), car: h.cars.n, car4: h.cars.w, car1: h.cars.b, unit, unit1, units, round: h.round, round4: h.round4, round1: h.round1, state: h.state,
+		hurt_by: h.hurt_by, hurt_with: h.hurt_with, fly: fly.n, fly4: fly.w, fly1: fly.b, past: t.past, past4: t.past4, q: t.q, w: t.w,
+		ask: (kind, x, y) => _answer(t, kind, x, y), part: h.numbers[0]
+		}, what, a, b, c)
+}
+
+fn damage(h: host.Host, source, target, amount: int, head: bool) { _run(h, m.DO_DAMAGE, source, target, head ? 1 : 0, amount, host.empty_shot()) }
+
+fn damage_car(h: host.Host, source: int, id: long, amount: int) {
+	let r = host.car_row(h, id)
+	if r>=0 { _run(h, m.DO_CAR, source, r, amount, 0, host.empty_shot()) }
+}
+
+// Hits on units and buildings of the grid wait for it: it has rules of its own for them.
+fn hit_unit(h: host.Host, source: int, target: pools.Entity, amount, gun: int) {
+	let r = pools.row(h.g.grid_body, target)
+	if r>=0 { _run(h, m.DO_UNIT, source, r, amount, gun, host.empty_shot()) }
+}
+
+// Bullets and thrown things, the oldest first.
+fn shots(h: host.Host) {
+	let over: [pools.Entity] = []
+	for e in host.shots_in_order(h) {
+		if let s = pools.find(h.shots, e) { if !s.program.enabled&&_run(h, m.DO_FLIGHT, 0, 0, 0, 0, s) { push(over, e) } }
+	}
+	for e in over { host.end_shot(h, e) }
+}
+
+fn rounds(h: host.Host) { if h.rules.mode=="bomb" { _run(h, m.DO_ROUNDS, 0, 0, 0, 0, host.empty_shot()) } }
+fn people(h: host.Host) { _run(h, m.DO_PEOPLE, 0, 0, 0, 0, host.empty_shot()) }
+fn ending(h: host.Host) { _run(h, m.DO_ENDING, h.rules.standing==""&&h.rules.mode!="deathmatch" ? 1 : 0, 0, 0, 0, host.empty_shot()) }
+
+// ---- bags ----
+
+fn has_thing(h: host.Host, k, kind: int) -> bool {
+	for t in h.people.bags[k-1] { if t.kind==kind&&t.count>0 { return true } }
+	return false
+}
+
+fn change_bag(h: host.Host, k, kind, count, slots: int) -> bool {
+	let all: [bag_rules.BagStack] = []
+	let kinds: [bag_rules.BagKind] = []
+	for t in h.people.bags[k-1] { push(all, bag_rules.BagStack { kind: t.kind, count: t.count }) }
+	for i in 1..10 { push(kinds, bag_rules.BagKind { id: i, most: 20, weight: 1, places: 0 }) }
+	let said = count>0 ? bag_rules.add(all, bag_rules.BagLimits { slots, weight: 100 }, kinds, bag_rules.BagStack { kind, count }) : bag_rules.remove_from(all, bag_rules.BagStack { kind, count: -count })
+	if said.reason!=bag_rules.OK { return false }
+	h.people.bags[k-1] = map(all, s => actor_people.Thing { kind: int(s.kind), count: int(s.count) })
+	return true
+}
+
+// ---- a new life ----
+
+// The weapons at the start. The others keep what they had.
+fn equip(h: host.Host, k: int) {
+	let p = h.people
+	let guns = h.rules.weapons
+	actor_people.set_arm1(p, k, 0, 0)
+	actor_people.set_arm1(p, k, m.OWNED, h.rules.mode=="bomb" ? 1 : (1<<len(guns))-1)
+	for i in 0..len(guns) {
+		actor_people.set_arm(p, k, m.KEPT_ROUNDS+i, guns[i].magazine)
+		actor_people.set_arm(p, k, m.KEPT_RESERVE+i, guns[i].reserve)
+	}
+	actor_people.set_arm(p, k, m.ROUNDS, guns[0].magazine)
+	actor_people.set_arm(p, k, m.RESERVE, guns[0].reserve)
+	if h.rules.mechanics.enabled { p.bags[k-1] = [_thing(1), _thing(3), _thing(4), _thing(5)] }
+}
+
+fn _thing(kind: int) -> actor_people.Thing = actor_people.Thing { kind, count: 2 }
+
+fn _born_again(h: host.Host, k: int, whole: bool) {
+	let p = h.people
+	let team = actor_people.team(p, k)
+	let life = p.id4[m.ID4*(k-1)+m.LIFE]
+	let kills = p.id4[m.ID4*(k-1)+m.KILLS]
+	let last = actor_people.key(p, k, m.I_LAST_SEQUENCE)
+	let money = p.money[k-1]
+	actor_people.fresh(p, k)
+	p.id1[m.ID1*(k-1)+m.TEAM] = team
+	p.id4[m.ID4*(k-1)+m.LIFE] = life+1
+	p.id4[m.ID4*(k-1)+m.KILLS] = kills
+	actor_people.set_key(p, k, m.I_LAST_SEQUENCE, last)
+	actor_people.set_hurt(p, k, m.ARMOR, h.rules.mechanics.armor)
+	p.money[k-1] = whole ? h.rules.mechanics.money : money
+	actor_people.set_pos(p, k, actor_people.three(h.spawns, 3*(k-1)))
+	equip(h, k)
+}
+
+fn _new_round(h: host.Host) {
+	for e in host.shots_in_order(h) { host.end_shot(h, e) }
+	for e in host.things_in_order(h) { host.end_thing(h, e) }
+	for t in h.first_things { host.lay(h, copy_thing(t)) }
+	let c = h.cars
+	let old = h.first_cars
+	for r in host.rows_of_cars(h) {
+		let from = host.car_row_of(old, host.car_id(c, r))
+		if from<0 { continue }
+		for i in 0..m.CAR { c.n[m.CAR*r+i] = old.n[m.CAR*from+i] }
+		for i in 0..m.CAR4 { c.w[m.CAR4*r+i] = old.w[m.CAR4*from+i] }
+		for i in 0..m.CAR1 { c.b[m.CAR1*r+i] = old.b[m.CAR1*from+i] }
+	}
+	h.past = []
+}
+
+fn copy_thing(t: host.Lying) -> host.Lying = host.Lying { id: t.id, pos: t.pos, kind: t.kind, count: t.count, ammo: t.ammo, reserve: t.reserve, extras: t.extras }
+
+// ---- walking ----
+
+const _N_CONFIG = 8
+const _N_DT = 16
+const _N_LIMIT = 17
+const _N_FROM = 18
+const _N_WAY = 21
+const _N_HALF = 24
+const _N_PART = 27
+const _N_NORMAL = 28
+const _W_GROUNDED = 1
+const _W_CROUCHED = 2
+const _W_PRONE = 4
+const _W_CLIMBING = 8
+const _W_DOWNED = 16
+
+fn walk_numbers(h: host.Host, k, size: int) -> [num.Num] {
+	let p = h.people
+	let c = h.rules.motor
+	let n = array(size, num.zero())
+	actor_people.put(n, 0, actor_people.pos(p, k))
+	n[6] = actor_people.yaw(p, k)
+	n[7] = actor_people.pitch(p, k)
+	let motor = [c.radius, c.height, c.crouch, c.speed, c.sprint, c.jump, c.gravity, c.step]
+	for i in 0..8 { n[_N_CONFIG+i] = motor[i] }
+	n[_N_DT] = h.g.dt
+	n[_N_LIMIT] = h.rules.limit
+	return n
+}
+
+fn walk_marks(p: actor_people.Crowd, k: int) -> int {
+	return (actor_people.mark(p, k, m.GROUNDED) ? _W_GROUNDED : 0)+(actor_people.mark(p, k, m.CROUCHED) ? _W_CROUCHED : 0)+(actor_people.mark(p, k, m.PRONE) ? _W_PRONE : 0)+
+		(actor_people.mark(p, k, m.CLIMBING) ? _W_CLIMBING : 0)+(actor_people.downed(p, k) ? _W_DOWNED : 0)
+}
+
+fn walked(p: actor_people.Crowd, k: int, n: [num.Num], marks: int) {
+	actor_people.set_pos(p, k, actor_people.three(n, 0))
+	actor_people.set_velocity(p, k, actor_people.three(n, 3))
+	actor_people.set_mark(p, k, m.GROUNDED, marks&_W_GROUNDED!=0)
+	actor_people.set_mark(p, k, m.CROUCHED, marks&_W_CROUCHED!=0)
+	actor_people.set_mark(p, k, m.PRONE, marks&_W_PRONE!=0)
+}
+
+// The questions of a walk about the solid world; the name of what is hit into `hit`.
+fn walk_asks(h: host.Host, n: [num.Num], kind: int, hit: [long]) -> bool {
+	if kind==1 { return host.blocked(h, actor_people.three(n, _N_FROM), actor_people.three(n, _N_WAY)) }
+	if let found = host.cast(h, actor_people.three(n, _N_FROM), actor_people.three(n, _N_WAY), actor_people.three(n, _N_HALF)) {
+		n[_N_PART] = found.part
+		actor_people.put(n, _N_NORMAL, host.of_three(found.normal))
+		hit[0] = found.id
+		return true
+	}
+	return false
+}
+
+fn _walk(h: host.Host, k, ahead, aside, keys: int) {
+	let p = h.people
+	if actor_people.health(p, k)>0&&actor_people.vehicle(p, k)==0&&!actor_people.mark(p, k, m.FROZEN) {
+		p.body[m.BODY*(k-1)+m.YAW] = actor_people.key_yaw(p, k)
+		p.body[m.BODY*(k-1)+m.PITCH] = actor_people.key_pitch(p, k)
+		let n = walk_numbers(h, k, 31)
+		actor_people.put(n, 3, actor_people.velocity(p, k))
+		let hit: [long] = [0]
+		walked(p, k, n, body_walk.walk(n, walk_marks(p, k), ahead, aside, keys, (kind, _) => walk_asks(h, n, kind, hit)))
+	}
+	_apart(h, k)
+}
+
+// Units do not stop for a person: who ends inside of one is moved out, never through a wall.
+fn _apart(h: host.Host, k: int) {
+	let p = h.people
+	if actor_people.health(p, k)<=0||actor_people.vehicle(p, k)!=0 { return }
+	let bodies = h.g.grid_body
+	if len(bodies.owner)==0 { return }
+	let height = host.tall(h, k)
+	for r in 0..len(bodies.owner) {
+		let u = pools.at(bodies, r)
+		let pos = [actor_people.pos(p, k)]
+		if out_of(h, pos, u, height) { actor_people.set_pos(p, k, pos[0]) }
+	}
+}
+
+fn out_of(h: host.Host, pos: [vec.V3], u: host_systems.GridBody, height: num.Num) -> bool {
+	if u.structure { return false }
+	let radius = h.rules.motor.radius
+	let at = pos[0]
+	let n = [at.x, at.y, at.z, u.min_.x, u.min_.y, u.min_.z, u.max_.x, u.max_.y, u.max_.z, u.radius, radius, height, h.rules.limit, num.zero(), num.zero(), num.zero()]
+	let half = height/num.of(2)
+	if !people_places.pushed(n, () => _free_way(h, n, at+host.up(half+num.ratio(1, 1000)), host.v3(radius, half, radius))) { return false }
+	pos[0] = host.v3(n[0], at.y, n[2])
+	return true
+}
+
+fn _free_way(h: host.Host, n: [num.Num], from, half: vec.V3) -> bool {
+	if let hit = host.cast(h, from, host.v3(n[13], num.zero(), n[14]), half) {
+		n[15] = hit.part
+		return true
+	}
+	n[15] = num.of(1)
+	return false
+}
+
+// ---- answers ----
+
+fn _three(t: _Turn, i: int) -> vec.V3 = actor_people.three(t.q, i)
+
+fn _nearest(t: _Turn) -> bool {
+	let eye = _three(t, 0)
+	let way = _three(t, 3)
+	t.near = []
+	for id in host.near(t.h, host.low_of(eye, eye+way), host.high_of(eye, eye+way)) {
+		if let hit = host.cast_one(t.h, id, eye, way, vec.new_v3()) { push(t.near, _Near { id, part: hit.part }) }
+	}
+	t.w[0] = len(t.near)
+	return len(t.near)>0
+}
+
+fn _next(t: _Turn, i: int) -> bool {
+	let h = t.h
+	let x = t.near[i]
+	let soft = has(h.soft, x.id)
+	t.q[0] = x.part
+	t.w[0] = x.id
+	t.w[1] = soft ? 1 : 0
+	if soft { t.q[1] = h.soft[x.id] }
+	t.w[2] = has(h.buildings, x.id) ? pools.row(h.g.grid_body, h.buildings[x.id]) : -1
+	return true
+}
+
+fn _absorb(t: _Turn, k, zone: int) -> bool {
+	let h = t.h
+	if let hit = actor_gear.absorb(h.rules.gear, h.gear[k-1], zone, t.w[0]) {
+		t.w[0] = hit.damage
+		for slot in hit.broken { host.tell(h, 9, k, slot, actor_people.pos(h.people, k)) }
+		return true
+	}
+	return false
+}
+
+fn _gear_falls(h: host.Host, k: int) -> bool {
+	if len(h.gear)==0 { return false }
+	for p in h.gear[k-1].pieces {
+		if len(h.things.owner)>=host.MOST_THINGS { continue }
+		host.lay(h, host.Lying { id: host.number(h), pos: actor_people.pos(h.people, k), kind: int(200+p.def), count: 1, ammo: int(p.durability), reserve: 0, extras: 0 })
+	}
+	h.gear[k-1] = actor_gear.bare()
+	return true
+}
+
+// The newest frame that is not after what the shooter saw; none: people as they are now.
+fn _seen_then(t: _Turn) -> bool {
+	let h = t.h
+	for back in 0..len(h.past) {
+		let f = h.past[len(h.past)-1-back]
+		if f.tick>t.w[0] { continue }
+		let p = f.people
+		for i in 0..p.count {
+			actor_people.put(t.past, 3*i, actor_people.pos(p, i+1))
+			t.past4[4*i] = i+1
+			t.past4[4*i+1] = p.id4[m.ID4*i+m.LIFE]
+			t.past4[4*i+2] = actor_people.health(p, i+1)
+			t.past4[4*i+3] = (actor_people.mark(p, i+1, m.CROUCHED) ? 1 : 0)+(actor_people.mark(p, i+1, m.PRONE) ? 2 : 0)+(actor_people.downed(p, i+1) ? 4 : 0)
+		}
+		return true
+	}
+	return false
+}
+
+fn _bullet(t: _Turn, k, gun: int) -> bool {
+	let h = t.h
+	if len(h.shots.owner)>=host.MOST_SHOTS { return false }
+	let r = h.rules.weapons[gun]
+	let way = host.direction(t.q[3], t.q[4])
+	let s = _shot(h, h.g.tick+h.rules.rate*20, k, 0, _three(t, 0), way*r.speed, r.damage)
+	s.n[m.F_LEFT] = r.range
+	s.b[m.F_GUN] = gun
+	s.n[m.F_THROUGH] = r.through
+	if h.flights[gun].enabled {
+		s.speed[0] = r.speed
+		projectile_program.initialize(s.program, s.speed, h.flights[gun], way)
+		s.program.distance_left = num.least(s.program.distance_left, r.range)
+		actor_people.put(s.n, m.F_VELOCITY, s.program.direction*s.speed[0]+host.up(s.program.vertical_speed))
+	}
+	host.throw(h, s)
+	return true
+}
+
+fn _shot(h: host.Host, expires: long, owner, kind: int, pos, velocity: vec.V3, damage: int) -> host.Shot {
+	let s = host.empty_shot()
+	s.w[0] = int(host.number(h))
+	s.w[m.F_EXPIRES] = actor_people.as_int(expires&4294967295)
+	s.b[m.F_OWNER] = owner
+	s.b[m.F_KIND] = kind
+	actor_people.put(s.n, m.F_AT, pos)
+	actor_people.put(s.n, m.F_VELOCITY, velocity)
+	s.w[m.F_HARM] = damage
+	return s
+}
+
+fn _wear(t: _Turn, i, k: int) -> bool {
+	let h = t.h
+	if len(h.gear)==0 { return false }
+	let l = pools.get(h.things, t.things[i])
+	if let old = actor_gear.wear(h.rules.gear, h.gear[k-1], l.kind-200, l.ammo) {
+		if old.def!=0 { // changes place with what was worn
+			l.kind = int(200+old.def)
+			l.ammo = int(old.durability)
+			l.count = 1
+			t.w[0] = 1
+		}
+		return true
+	}
+	return false
+}
+
+fn _strike(h: host.Host, k, flags: int) -> bool {
+	let s = h.people.strikes[k-1]
+	let now = h.g.tick
+	let when: [u32] = map(s.when, x => x)
+	let begun: [u8] = [s.begun ? 1 : 0]
+	let who: [long] = [0]
+	let wanted = flags&2!=0 ? 1 : 0
+	var done = combat.strike(h.blows, true, s.names, when, begun, now, wanted, 0, who)
+	if done==combat.ASKS { done = combat.strike(h.blows, true, s.names, when, begun, now, wanted, flags&1!=0 ? 1 : 2, who) }
+	for i in 0..3 { s.when[i] = when[i] }
+	s.begun = begun[0]!=0
+	if done>0 { s.hit = [] }
+	if s.names[0]!=0&&s.when[0]==now { host.tell(h, 3, k, s.names[0], actor_people.pos(h.people, k)) }
+	return _strikes(h, s)
+}
+
+// Does the blade cut now?
+fn _strikes(h: host.Host, s: actor_people.Blade) -> bool {
+	if s.names[0]!=1||h.g.tick<s.when[0] { return false }
+	let age = h.g.tick-s.when[0]
+	return age>=h.rules.melee.windup&&age<h.rules.melee.windup+h.rules.melee.active
+}
+
+fn _cuts(h: host.Host, k: int, target: long) -> bool {
+	let s = h.people.strikes[k-1]
+	if target<=0||!_strikes(h, s)||len(s.hit)>=4096 { return false }
+	let at = combat.slot(s.hit, target)
+	if at<0 { return false }
+	insert(s.hit, at, target)
+	return true
+}
+
+fn _answer(t: _Turn, kind, a, b: int) -> bool {
+	let h = t.h
+	let p = h.people
+	match kind {
+		m.ASK_SWEEP => {
+			if let hit = host.cast(h, _three(t, 0), _three(t, 3), _three(t, 6)) {
+				t.q[0] = hit.part
+				actor_people.put(t.q, 1, host.of_three(hit.normal))
+				t.w[0] = hit.id
+				return true
+			}
+			return false
+		}
+		m.ASK_BLOCKED => return host.blocked(h, _three(t, 0), _three(t, 3))
+		m.ASK_TOP => t.q[0] = h.solids.sides[6*world_solids.row(h.solids, actor_people.as_long(a))+4]
+		m.ASK_NEAR => return _nearest(t)
+		m.ASK_NEXT => return _next(t, a)
+		m.ASK_EMIT => host.tell(h, a, b, t.w[0], _three(t, 0))
+		m.ASK_ABSORB => return _absorb(t, a, b)
+		m.ASK_GEAR_FALLS => return _gear_falls(h, a)
+		m.ASK_LOOT => {
+			if len(h.things.owner)>=host.MOST_THINGS { return false }
+			host.lay(h, host.Lying { id: host.number(h), pos: _three(t, 0), kind: a, count: b, ammo: int(t.w[0]), reserve: int(t.w[1]), extras: int(t.w[2]&255) })
+		}
+		m.ASK_MOVED => return true
+		m.ASK_CAR_MOVED => return true
+		m.ASK_CAR_CHANGED => return true
+		m.ASK_HIT_BODY => push(h.hits, host_systems.GridHit { target_: h.g.grid_body.owner[a], slot: int(t.w[1]), amount: int(t.w[0]), damage_type: b>=0 ? h.harms[b] : host_systems.NO_DAMAGE_TYPE })
+		m.ASK_PAST => return _seen_then(t)
+		m.ASK_CHANCE => t.q[0] = chance.unit(h.g.chance)
+		m.ASK_BULLET => return _bullet(t, a, b)
+		m.ASK_BAG => {
+			let more = len(h.gear)>0 ? actor_gear.room(h.rules.gear, h.gear[a-1]) : 0
+			return change_bag(h, a, b, int(t.w[0]), t.w[1]!=0 ? int(min(24, 12+more)) : 12)
+		}
+		m.ASK_HAS => return has_thing(h, a, b)
+		m.ASK_SHOT_ROOM => return len(h.shots.owner)<host.MOST_SHOTS
+		m.ASK_THROW => host.throw(h, _shot(h, t.w[0], a, b, _three(t, 0), _three(t, 3), 100))
+		m.ASK_LOOT_ROOM => return len(h.things.owner)<host.MOST_THINGS
+		m.ASK_LOOTS => {
+			t.things = host.things_in_order(h)
+			t.w[0] = len(t.things)
+			return len(t.things)>0
+		}
+		m.ASK_LOOT_AT => {
+			let l = pools.get(h.things, t.things[a])
+			actor_people.put(t.q, 0, l.pos)
+			t.w[0] = l.kind
+			t.w[1] = l.count
+			t.w[2] = l.ammo
+			t.w[3] = l.reserve
+			t.w[4] = l.extras
+		}
+		m.ASK_WEAR => return _wear(t, a, b)
+		m.ASK_LOOT_GONE => host.end_thing(h, t.things[a])
+		m.ASK_TYPED => return false
+		m.ASK_FRESH => _born_again(h, a, b!=0)
+		m.ASK_NEW_ROUND => _new_round(h)
+		m.ASK_CLOUDS => {
+			t.clouds = filter(host.shots_in_order(h), e => pools.get(h.shots, e).b[m.F_KIND]==4)
+			t.w[0] = len(t.clouds)
+			return len(t.clouds)>0
+		}
+		m.ASK_CLOUD => actor_people.put(t.q, 0, actor_people.three(pools.get(h.shots, t.clouds[a]).n, m.F_AT))
+		m.ASK_WALK => _walk(h, a, int(t.w[0]), int(t.w[1]), int(t.w[2]))
+		m.ASK_STRIKE => return _strike(h, a, b)
+		m.ASK_CUTS => return _cuts(h, a, t.w[0])
+		_ => return false
+	}
+	return true
+}

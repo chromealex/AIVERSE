@@ -1,0 +1,42 @@
+// Reads the part "careers" of a game's rules: ladders of ranks with perks.
+use game/career
+use game/num
+use game/rule_book as book
+use game_rows as doc
+use rules_doc
+
+const _MOST = 250
+
+fn read(r: book.Reader, j: doc.At) -> career.CareerRules! {
+	let careers: [career.CareerType] = []
+	if !book.is_object(r, j) { return career.CareerRules { enabled: false, careers } }
+	for m in rules_doc.members(r.b, j) { book.place(careers, _career(r, m)?, (a, b) => a.id<b.id) }
+	if len(careers)==0||len(careers)>_MOST { book.no("careers", "list between 1 and 250")? }
+	return career.CareerRules { enabled: true, careers }
+}
+
+fn _career(r: book.Reader, m: rules_doc.Member) -> career.CareerType! {
+	let w = "careers."+m.name
+	if !book.is_object(r, m.value) { book.no(w, "expected an object")? }
+	let ranks: [career.CareerRank] = []
+	for j in book.items(r, m.value, "ranks") {
+		let name = book.word(r, j, "name", "")
+		if name=="" { book.no(w+".ranks", "every rank needs a name")? }
+		let points = book.number(r, j, "points", num.zero())?
+		if points<num.zero() { book.no(w+".ranks", "points must not be negative")? }
+		if len(ranks)>0&&points<=ranks[len(ranks)-1].points { book.no(w+".ranks", "points must grow from rank to rank")? }
+		push(ranks, career.CareerRank { name, points, perks: book.texts(r, j, "perks") })
+	}
+	if len(ranks)==0||ranks[0].points!=num.zero() { book.no(w+".ranks", "the first rank starts at 0 points")? }
+	return career.CareerType { id: m.name, name: book.word(r, m.value, "name", m.name), open: book.flag(r, m.value, "open", false), office: book.word(r, m.value, "office", ""), ranks }
+}
+
+fn _read(text: str) -> career.CareerRules! = read(book.over(text, ["tank", "miner", "crate"])?, doc.At { row: 0 })?
+
+test "ranks grow" {
+	let r = _read("{\"thief\": {\"ranks\": [{\"name\": \"A\"}, {\"name\": \"B\", \"points\": 5, \"perks\": [\"x\"]}]}, \"cop\": {\"open\": true, \"ranks\": [{\"name\": \"C\"}]}}")?
+	assert r.enabled&&r.careers[0].id=="cop"&&r.careers[0].open&&r.careers[1].ranks[1].points==num.of(5)&&r.careers[1].ranks[1].perks[0]=="x"
+	assert book.why_not(_read("{\"cop\": {\"ranks\": [{\"name\": \"C\"}, {\"name\": \"D\"}]}}"))=="careers.cop.ranks: points must grow from rank to rank"
+	assert book.why_not(_read("{}"))=="careers: list between 1 and 250"
+	assert !_read("null")?.enabled
+}

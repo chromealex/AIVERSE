@@ -1,0 +1,96 @@
+// Many shadows, tones and magnets at once on the graphics card, with the kernels of engine/compute/shaders/{umbra,resonance,polaris}.fdg: the numbers
+// that they read, and the run. What they give is that of umbra.fdg, resonance.fdg and magnets.fdg, in a deterministic build to the bit. Differences are
+// taken before the numbers become floats, so that small ones stay. Buffers belong to the caller and stay until the GPU is done.
+use box_gpu
+use box_tests
+use gpu
+use gpu_words
+use magnets
+use real
+use resonance
+use space
+use umbra
+
+fn _add[T: real.Real](words: [u32], values: [T], exact: bool) {
+	let at = len(words)
+	for i in 0..len(values)*gpu_words.width(exact) { push(words, 0) }
+	gpu_words.put_all(words, at, values, exact)
+}
+
+// One triangle as umbra.shadow takes it. False: it throws no shadow, and nothing is added.
+fn add_shadow[T: real.Real](words: [u32], v: [T], exact: bool) -> bool {
+	if !umbra.sound(v) { return false }
+	let out = [v[0], v[2], v[1]-v[12]]
+	for c in 1..4 {
+		push(out, v[3*c]-v[0])
+		push(out, v[3*c+2]-v[2])
+		push(out, v[1]-v[3*c+1])
+	}
+	_add(words, out, exact)
+	return true
+}
+
+// One foot on a shadow as umbra.carried takes it.
+fn add_support[T: real.Real](words: [u32], v: [T], exact: bool) -> bool {
+	if !umbra.support(v) { return false }
+	_add(words, v, exact)
+	return true
+}
+
+// One body as resonance.swung takes it.
+fn add_tone[T: real.Real](words: [u32], v: [T], exact: bool) -> bool {
+	if !resonance.sound(v) { return false }
+	_add(words, [v[0]-v[2], v[1], v[3], v[4], v[6]], exact)
+	return true
+}
+
+// One joint as resonance.handed takes it.
+fn add_joint[T: real.Real](words: [u32], incoming, kept, whole_: T, children: long, exact: bool) -> bool {
+	if !resonance.joint(incoming, kept, whole_, children) { return false }
+	_add(words, [incoming, kept, whole_, real.whole(incoming, 1+children)], exact)
+	return true
+}
+
+// Two magnets; those that do nothing to each other are there too and get no force.
+fn add_pair[T: real.Real](words: [u32], a, b: magnets.Magnet[T], gap: space.Three[T], exact: bool) {
+	let none_ = real.whole(a.reach, 0)
+	if let p = magnets.pair(a, b, gap) {
+		_add(words, [p.gap.x, p.gap.y, p.gap.z, p.reach, p.limit, p.first, p.second], exact)
+	} else {
+		_add(words, [none_, none_, none_, real.whole(none_, 1), none_, none_, none_], exact)
+	}
+}
+
+// Kernels, one for each of the three, and numbers of one item in and out.
+enum Work { Shadows, Supports, Tones, Joints, Pairs }
+
+fn _wide(what: Work) -> [int] {
+	return match what {
+		Work.Shadows => [12, 6] // the corners: see umbra.contour before they are used
+		Work.Supports => [15, 3]
+		Work.Tones => [5, 1]
+		Work.Joints => [4, 1]
+		Work.Pairs => [7, 3]
+	}
+}
+
+// Whether this device can.
+fn supported(g: gpu.Gpu) -> bool = box_gpu.supported(g, 2, false)
+
+fn run(g: gpu.Gpu, what: Work, kernel: int, count: long, given, result: int, exact: bool) -> bool {
+	let word: long = exact ? 8 : 4
+	let wide = _wide(what)
+	if count==0||count>box_tests.MOST_BOXES||!box_gpu.ready(g, [kernel])||!box_gpu.fit(g, [given, result], [count*wide[0]*word, count*wide[1]*word]) { return false }
+	return gpu.run(g, kernel, [given, result], [count, what==Work.Supports||what==Work.Joints ? 1 : 0, 0, 0], count, 1)
+}
+
+test "sound numbers are added, others are not" {
+	let o = real._of(1.0)
+	let words: [u32] = []
+	assert add_joint(words, o, o, o, 3, false)&&len(words)==4&&words[3]==0x40800000
+	assert !add_joint(words, o, o, o, 0, false)&&len(words)==4
+	assert add_joint(words, o, o, o, 3, true)&&len(words)==12
+	let iron = magnets.Magnet { answer: o, reach: o, strongest: o, pole: 0 }
+	add_pair(words, iron, iron, space.Three { x: o, y: o, z: o }, false)
+	assert len(words)==19&&words[15]==0x3f800000&&words[12]==0
+}

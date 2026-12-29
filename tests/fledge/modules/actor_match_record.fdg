@@ -1,0 +1,136 @@
+use archive
+use game/actor
+use game/actor_gear
+use game/actor_host as host
+use game/actor_people
+use game/chance
+use game/fnv_sum
+use game/game
+use game/host_systems
+use game/num
+use game/pools
+use game/vec
+use game_rows as doc
+use match_people as m
+
+fn _add(s: [u64], v: long) { s[0] = unchecked((s[0]^u64(v))*1099511628211) }
+
+fn _hex(name: str, a: archive.Archive) {
+	let d = "0123456789abcdef"
+	let out: [str] = []
+	for b in a.data { push(out, d[b/16..b/16+1]+d[b%16..b%16+1]) }
+	print("# "+name+" "+join(out, ""))
+}
+
+fn _v(w: [str], k: int) -> vec.V3 = host.v3(num.from_steps(long(w[k])), num.from_steps(long(w[k+1])), num.from_steps(long(w[k+2])))
+
+// Plays every match of a record: rules, map and keys of matches that the C++ before played, with its checksums ("S") after each tick.
+// Gives the number of matches that go another way; `show` is one whose bytes are printed after each tick, or -1.
+fn play(path: str, show: int) -> int! {
+	let lines = split(read_file(path), "\n")
+	var i = 0
+	var matches = 0
+	var wrong = 0
+	var ticks = 0
+	while i<len(lines)&&starts_with(lines[i], "M ") {
+		let head = split(lines[i], " ")
+		let g = game.new_game()
+		g.tick_rate = long(head[3])
+		g.dt = num.ratio(1, long(head[3]))
+		g.chance = chance.make_random(u64(long(head[1])), 0xda3e39cb94b95bdb)
+		let shared: host_systems.SharedMatch? = head[4]=="1" ? host_systems.SharedMatch { grid_vehicles: false, damage_types: [] } : none
+		let teams: [int] = []
+		let part = split(lines[i+2], "\"spawns\"")[0]
+		let bits = split(part, "\"team\":")
+		for t in bits[1..len(bits)] { push(teams, int(t[0..1])) }
+		for _ in teams { pools.born(g.living) } // those who play
+		let h = actor.begin(g, lines[i+1], lines[i+2], teams, shared)?
+		let units: [pools.Entity] = []
+		if head[4]=="1" { for _ in 0..30 {
+			let e = pools.born(g.living)
+			pools.put(g.grid_body, e, host_systems.new_grid_body())
+			push(units, e)
+			} }
+		matches += 1
+		i += 3
+		var bad = false
+		let queue: [[str]] = []
+		var t = 0
+		while i<len(lines)&&!starts_with(lines[i], "M ") {
+			let w = split(lines[i], " ")
+			i += 1
+			if w[0]=="H" { actor_people.set_health(h.people, int(w[1]), int(w[2])) }
+			if w[0]=="W" { actor_people.set_pos(h.people, int(w[1]), _v(w, 2)) }
+			if w[0]=="C" { push(queue, w) }
+			if w[0]=="U" {
+				pools.put(g.grid_body, units[int(w[1])], host_systems.GridBody { team: int(w[2]), structure: w[3]=="1", radius: num.from_steps(long(w[4])), min_: _v(w, 5), max_: _v(w, 8) })
+			}
+			if w[0]!="S"||bad { continue }
+			sort_by(queue, (x, y) => int(x[1])!=int(y[1]) ? int(x[1])<int(y[1]) : long(x[2])<long(y[2]))
+			while len(g.events)>0 { pop(g.events) }
+			for c in queue { actor.command(h, int(c[1]), long(c[2]), map(c[3..11], x => long(x))) }
+			while len(queue)>0 { pop(queue) }
+			actor.tick(h)
+			g.tick += 1
+			game.flush(g)
+			ticks += 1
+			t += 1
+			let s = fnv_sum.sum()
+			actor.sum_up(h, s)
+			let e = [u64(1469598103934665603)]
+			for x in g.events {
+				_add(e, long(x.type_)<<32|x.player)
+				_add(e, x.value_)
+				for v in [x.pos.x, x.pos.y, x.pos.z] { _add(e, num.steps(v)) }
+			}
+			for x in h.hits { _add(e, long(x.slot)<<32|(long(x.amount)&4294967295)) }
+			if show==matches-1 {
+				for k in 1..h.people.count+1 {
+					let p = archive.writer()
+					actor_people.person(p, h.people, k)
+					_hex("P", p)
+					let q = archive.writer()
+					actor_people.blade(q, h.people, k)
+					_hex("B", q)
+				}
+				for x in host.shots_in_order(h) {
+					let p = archive.writer()
+					let y = pools.get(h.shots, x)
+					actor.shot_bytes(p, y)
+					_hex("S", p)
+					let q = archive.writer()
+					actor.program_bytes(q, y, true)
+					if y.program.enabled { _hex("G", q) }
+				}
+				for x in host.things_in_order(h) {
+					let p = archive.writer()
+					actor.thing_bytes(p, pools.get(h.things, x))
+					_hex("L", p)
+				}
+				for r in host.rows_of_cars(h) {
+					let p = archive.writer()
+					actor.car_bytes(p, h.cars, r)
+					_hex("V", p)
+				}
+				let p = archive.writer()
+				archive.signed(p, h.state[0], 4)
+				archive.signed(p, h.state[1], 4)
+				archive.wide(p, h.next[0], 4)
+				actor.round_bytes(p, h)
+				_hex("R", p)
+				for l in h.gear { print("# E "+str(actor_gear.mark(l))) }
+				for x in g.events { print("# X "+str(x.type_)+" "+str(x.player)+" "+str(x.value_)+" "+str(num.steps(x.pos.x))+" "+str(num.steps(x.pos.y))+" "+str(num.steps(x.pos.z))) }
+				for x in h.hits { print("# H "+str(x.slot)+" "+str(x.amount)) }
+				print("#")
+			}
+			while len(h.hits)>0 { pop(h.hits) }
+			if str(s.at)!=w[1]||str(e[0])!=w[2] {
+				print("match "+str(matches-1)+" kind "+head[2]+" tick "+str(t)+": sum "+(str(s.at)==w[1] ? "same" : "DIFFERS")+", events "+(str(e[0])==w[2] ? "same" : "DIFFER"))
+				bad = true
+				wrong += 1
+			}
+		}
+	}
+	print(str(matches)+" matches, "+str(wrong)+" differ, "+str(ticks)+" ticks")
+	return wrong
+}

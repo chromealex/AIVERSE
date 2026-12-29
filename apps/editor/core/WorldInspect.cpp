@@ -9,6 +9,7 @@
 #include <set>
 #include "SimTools.h"
 #include "apps/editor/fledge/EditorOps.h"
+#include "apps/editor/fledge/PlayCommands.h"
 #include "apps/editor/fledge/WorldTree.h"
 #include "../../../engine/vehicles/Vehicles.h"
 #include "../../../libraries/include/nemilib/world/WorldProcessesInspector.h"
@@ -445,29 +446,23 @@ WorldConfig parseWorldConfig(const Json& manifest) {
 
 // ---------------------------------------------------------------- reading the world
 std::vector<uint64_t> linkMapEntities(Simulation& sim, GameCore& mod, const MapData& doc) {
-    std::vector<uint64_t> out(doc.entities.size(), 0);
     World& w = sim.world();
     const auto st = w.entityState();
-    const Rules& R = mod.rules();
-    uint32_t next = 0;   // map entities are spawned in document order: never match backwards
-    for (size_t i = 0; i < doc.entities.size(); ++i) {
-        const DocEntity& d = doc.entities[i];
-        const int t = R.findType(d.type);
-        if (t < 0) continue;
-        const uint8_t owner = d.owner == -1 ? kHostileNeutral : uint8_t(std::clamp(d.owner, 0, 254));
-        for (uint32_t k = next; k < st.alive.size(); ++k) {
-            if (!st.alive[k]) continue;
-            Entity e{k, st.gens[k]};
-            auto* u = w.tryGet<Unit>(e);
-            auto* o = w.tryGet<Owner>(e);
-            auto* tr = w.tryGet<Transform>(e);
-            if (!u || !o || !tr || int(u->type) != t || o->player != owner) continue;
-            if (!doc.planet() && std::hypot(tr->pos.x.toDouble() - d.x, tr->pos.z.toDouble() - d.z) > 3.0) continue;
-            out[i] = worldRef(e);
-            next = k + 1;
-            break;
-        }
+    fledge::PlayUnits objects, units;
+    std::vector<uint64_t> refs, out;
+    for (const DocEntity& d : doc.entities) {
+        const int type = mod.rules().findType(d.type);
+        objects.add(type < 0 ? -2 : type, d.owner == -1 ? kHostileNeutral : std::clamp(d.owner, 0, 254), d.x, d.z);
     }
+    for (uint32_t k = 0; k < st.alive.size(); ++k) {
+        const Entity e{k, st.gens[k]};
+        if (!st.alive[k] || !w.has<Unit>(e) || !w.has<Owner>(e) || !w.has<Transform>(e)) continue;
+        const Vec3 pos = w.get<Transform>(e).pos;
+        units.add(int(w.get<Unit>(e).type), w.get<Owner>(e).player, pos.x.toDouble(), pos.z.toDouble());
+        refs.push_back(worldRef(e));
+    }
+    for (const int i : fledge::unitsOfMap(doc.planet() ? fledge::UnitOrder::OfPlanet : fledge::UnitOrder::OfMap, objects, units))
+        out.push_back(i < 0 ? 0 : refs[size_t(i)]);
     return out;
 }
 

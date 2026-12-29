@@ -1,0 +1,75 @@
+// Checks the values of a section of a map or rules file and names the bad one: "heat.volumes[0]: size: expected [x, y, z] in metres". Unlike
+// rules_doc.fdg, which takes what fits and proposes the rest, a section may have only the keys that its reader knows.
+use game_rows as doc
+use rules_doc
+use real
+
+fn wrong(path, what: str) -> str = path+": "+what
+
+fn within(path, list: str, i: int) -> str = path+"."+list+"["+str(i)+"]"
+
+fn keys[T: real.Real](b: rules_doc.Book[T], path: str, j: doc.At, known: [str]) -> ! {
+	if !rules_doc.is_object(b, j) { fail(wrong(path, "expected an object")) }
+	for m in rules_doc.members(b, j) {
+		if !contains(known, m.name) { fail(wrong(path, "unknown key '"+m.name+"'")) }
+	}
+}
+
+fn number[T: real.Real](b: rules_doc.Book[T], path: str, j: doc.At, key: str, other, low, high: f64) -> f64! {
+	let v = rules_doc.at(b, j, key)
+	if rules_doc.is_null(b, v) { return other }
+	if rules_doc.is_number(b, v) {
+		let x = doc.number(b.doc, v)
+		if x>=low&&x<=high { return x }
+	}
+	fail(wrong(path, key+": expected a number from "+str(long(low))+" to "+str(long(high))))
+}
+
+fn triple[T: real.Real](b: rules_doc.Book[T], path: str, j: doc.At, key: str, positive: bool) -> [f64]! {
+	let v = rules_doc.at(b, j, key)
+	if !rules_doc.is_list(b, v)||rules_doc.size(b, v)!=3 { fail(wrong(path, key+": expected [x, y, z] in metres")) }
+	let out: [f64] = []
+	for n in rules_doc.items(b, v) {
+		let x = doc.number(b.doc, n)
+		if !rules_doc.is_number(b, n)||abs(x)>100000.0||positive&&!(x>0.0) { fail(wrong(path, key+(positive ? ": expected numbers above 0" : ": expected numbers"))) }
+		push(out, x)
+	}
+	return out
+}
+
+// The same as numbers of the simulation.
+fn point[T: real.Real](b: rules_doc.Book[T], path: str, j: doc.At, key: str, positive: bool) -> [T]! {
+	triple(b, path, j, key, positive)?
+	let out: [T] = []
+	for n in rules_doc.items(b, rules_doc.at(b, j, key)) { push(out, rules_doc.as_real(b, n, b.one)?) }
+	return out
+}
+
+fn _wrong_of(text: str) -> str {
+	let b = rules_doc._book(text, [])
+	let j = doc.At { row: 0 }
+	return match _reads(b, j) {
+		ok(v) => str(v)
+		err(e) => e
+	}
+}
+
+fn _reads[T: real.Real](b: rules_doc.Book[T], j: doc.At) -> str! {
+	let path = within("heat", "volumes", 0)
+	keys(b, path, j, ["at", "size", "cell"])?
+	let cell = number(b, path, j, "cell", 0.25, 0.02, 5.0)?
+	let size = triple(b, path, j, "size", true)?
+	let at = point(b, path, j, "at", false)?
+	return str(cell)+" "+str(size[1])+" "+str(real.cut(at[2]))
+}
+
+test "what is wrong and where" {
+	assert _wrong_of("{\"at\": [0, 0, -7], \"size\": [1, 2.5, 3]}")=="0.25 2.5 -7"
+	assert _wrong_of("[]")=="heat.volumes[0]: expected an object"
+	assert _wrong_of("{\"sise\": 1}")=="heat.volumes[0]: unknown key 'sise'"
+	assert _wrong_of("{\"cell\": 6}")=="heat.volumes[0]: cell: expected a number from 0 to 5"
+	assert _wrong_of("{\"cell\": \"1\"}")=="heat.volumes[0]: cell: expected a number from 0 to 5"
+	assert _wrong_of("{\"size\": [1, 2]}")=="heat.volumes[0]: size: expected [x, y, z] in metres"
+	assert _wrong_of("{\"size\": [1, 0, 2]}")=="heat.volumes[0]: size: expected numbers above 0"
+	assert _wrong_of("{\"size\": [1, 1, 2], \"at\": [0, 100001, 0]}")=="heat.volumes[0]: at: expected numbers"
+}

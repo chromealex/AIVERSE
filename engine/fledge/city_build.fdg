@@ -6,6 +6,7 @@ use city_plan
 use game_data as data
 use map_request as q
 use map_shape
+use project_keys
 use real
 use rules_doc
 
@@ -47,9 +48,7 @@ fn _types[T: real.Real](m: q.Making[T]) -> [city_fill.CityType]! {
 
 fn _hero[T: real.Real](m: q.Making[T]) -> int! {
 	let b = m.b
-	let old = rules_doc.has(b, m.r.rules, "topDown") // games of 4.x
-	if old&&rules_doc.has(b, m.r.rules, "directControl") { fail("topDown and directControl: keep one of them") }
-	let heroes = rules_doc.at(b, rules_doc.at(b, m.r.rules, old ? "topDown" : "directControl"), "heroes")
+	let heroes = rules_doc.at(b, project_keys.control(b, m.r.rules)?, "heroes")
 	var name = rules_doc.as_text(b, heroes, "")
 	if rules_doc.is_list(b, heroes)&&rules_doc.size(b, heroes)>0 { name = rules_doc.as_text(b, rules_doc.item(b, heroes, 0), "") } else if !rules_doc.is_text(b, heroes) {
 		name = q.word(m, "hero", "")
