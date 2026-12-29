@@ -4607,6 +4607,72 @@ FL_STATIC_ASSERT(offsetof(MatchView, picture_wide) == 8);
 FL_STATIC_ASSERT(offsetof(MatchView, picture_high) == 12);
 FL_STATIC_ASSERT(offsetof(MatchView, metres) == 16);
 FL_STATIC_ASSERT(offsetof(MatchView, bands) == 20);
+typedef struct FieldOp { int32_t kind; int32_t left; int32_t right; int32_t dimension; int32_t seed; int32_t mirror; int32_t turned; int32_t first; Vec3 centre; Vec3 size; float radius; float radius2; float frequency; float amplitude; float threshold; float soft; Vec3 x; Vec3 y; Vec3 z; Vec3 apart; int32_t times_x; int32_t times_y; int32_t times_z; float twist; float bend; Vec3 low; float step; } FieldOp; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(FieldOp) == 164);
+FL_STATIC_ASSERT(FL_ALIGNOF(FieldOp) == 4);
+FL_STATIC_ASSERT(offsetof(FieldOp, kind) == 0);
+FL_STATIC_ASSERT(offsetof(FieldOp, left) == 4);
+FL_STATIC_ASSERT(offsetof(FieldOp, right) == 8);
+FL_STATIC_ASSERT(offsetof(FieldOp, dimension) == 12);
+FL_STATIC_ASSERT(offsetof(FieldOp, seed) == 16);
+FL_STATIC_ASSERT(offsetof(FieldOp, mirror) == 20);
+FL_STATIC_ASSERT(offsetof(FieldOp, turned) == 24);
+FL_STATIC_ASSERT(offsetof(FieldOp, first) == 28);
+FL_STATIC_ASSERT(offsetof(FieldOp, centre) == 32);
+FL_STATIC_ASSERT(offsetof(FieldOp, size) == 44);
+FL_STATIC_ASSERT(offsetof(FieldOp, radius) == 56);
+FL_STATIC_ASSERT(offsetof(FieldOp, radius2) == 60);
+FL_STATIC_ASSERT(offsetof(FieldOp, frequency) == 64);
+FL_STATIC_ASSERT(offsetof(FieldOp, amplitude) == 68);
+FL_STATIC_ASSERT(offsetof(FieldOp, threshold) == 72);
+FL_STATIC_ASSERT(offsetof(FieldOp, soft) == 76);
+FL_STATIC_ASSERT(offsetof(FieldOp, x) == 80);
+FL_STATIC_ASSERT(offsetof(FieldOp, y) == 92);
+FL_STATIC_ASSERT(offsetof(FieldOp, z) == 104);
+FL_STATIC_ASSERT(offsetof(FieldOp, apart) == 116);
+FL_STATIC_ASSERT(offsetof(FieldOp, times_x) == 128);
+FL_STATIC_ASSERT(offsetof(FieldOp, times_y) == 132);
+FL_STATIC_ASSERT(offsetof(FieldOp, times_z) == 136);
+FL_STATIC_ASSERT(offsetof(FieldOp, twist) == 140);
+FL_STATIC_ASSERT(offsetof(FieldOp, bend) == 144);
+FL_STATIC_ASSERT(offsetof(FieldOp, low) == 148);
+FL_STATIC_ASSERT(offsetof(FieldOp, step) == 160);
+typedef struct CableForm { float sag; float radius; float repeat; float spacing; Vec3 down; Vec3 across; int32_t segments; int32_t sides; int32_t strands; int32_t caps; } CableForm; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(CableForm) == 56);
+FL_STATIC_ASSERT(FL_ALIGNOF(CableForm) == 4);
+FL_STATIC_ASSERT(offsetof(CableForm, sag) == 0);
+FL_STATIC_ASSERT(offsetof(CableForm, radius) == 4);
+FL_STATIC_ASSERT(offsetof(CableForm, repeat) == 8);
+FL_STATIC_ASSERT(offsetof(CableForm, spacing) == 12);
+FL_STATIC_ASSERT(offsetof(CableForm, down) == 16);
+FL_STATIC_ASSERT(offsetof(CableForm, across) == 28);
+FL_STATIC_ASSERT(offsetof(CableForm, segments) == 40);
+FL_STATIC_ASSERT(offsetof(CableForm, sides) == 44);
+FL_STATIC_ASSERT(offsetof(CableForm, strands) == 48);
+FL_STATIC_ASSERT(offsetof(CableForm, caps) == 52);
+typedef struct RingSpot { Vec3 at; Vec3 before; Vec3 after; } RingSpot; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(RingSpot) == 36);
+FL_STATIC_ASSERT(FL_ALIGNOF(RingSpot) == 4);
+FL_STATIC_ASSERT(offsetof(RingSpot, at) == 0);
+FL_STATIC_ASSERT(offsetof(RingSpot, before) == 12);
+FL_STATIC_ASSERT(offsetof(RingSpot, after) == 24);
+typedef struct ThickRing { float inset; float z; float out; float up; } ThickRing; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(ThickRing) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(ThickRing) == 4);
+FL_STATIC_ASSERT(offsetof(ThickRing, inset) == 0);
+FL_STATIC_ASSERT(offsetof(ThickRing, z) == 4);
+FL_STATIC_ASSERT(offsetof(ThickRing, out) == 8);
+FL_STATIC_ASSERT(offsetof(ThickRing, up) == 12);
+typedef struct ThickForm { float depth; float bevel; float smooth; int32_t segments; int32_t round; int32_t front; int32_t back; } ThickForm; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(ThickForm) == 28);
+FL_STATIC_ASSERT(FL_ALIGNOF(ThickForm) == 4);
+FL_STATIC_ASSERT(offsetof(ThickForm, depth) == 0);
+FL_STATIC_ASSERT(offsetof(ThickForm, bevel) == 4);
+FL_STATIC_ASSERT(offsetof(ThickForm, smooth) == 8);
+FL_STATIC_ASSERT(offsetof(ThickForm, segments) == 12);
+FL_STATIC_ASSERT(offsetof(ThickForm, round) == 16);
+FL_STATIC_ASSERT(offsetof(ThickForm, front) == 20);
+FL_STATIC_ASSERT(offsetof(ThickForm, back) == 24);
 typedef struct Texture { int64_t red; int64_t green; int64_t blue; int64_t alpha; int32_t vulkan; int32_t width; int32_t height; int32_t depth; int32_t layers; int32_t faces; int32_t levels; int32_t start; int32_t bytes; Format format; Format stored; bool srgb; bool line; bool volume; bool packed; bool masked; bool grey; } Texture; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(Texture) == 80);
 FL_STATIC_ASSERT(FL_ALIGNOF(Texture) == 8);
@@ -18014,10 +18080,35 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Telling) == FL_ALIGNOF(int64_t));
 typedef struct { Bounds *ptr; int64_t len; } fl_arr_Bounds;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Bounds) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_fn_str_int__int
+#define FL_TYPE_fl_fn_str_int__int
+typedef struct { int32_t (*fn)(void *ctx, fl_str, int32_t); void *ctx; } fl_fn_str_int__int;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_str_int__int) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_int__long
+#define FL_TYPE_fl_fn_int__long
+typedef struct { int64_t (*fn)(void *ctx, int32_t); void *ctx; } fl_fn_int__long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int__long) == FL_ALIGNOF(void *));
+#endif
 #ifndef FL_TYPE_fl_fn_int_int_int__void
 #define FL_TYPE_fl_fn_int_int_int__void
 typedef struct { void (*fn)(void *ctx, int32_t, int32_t, int32_t); void *ctx; } fl_fn_int_int_int__void;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_int_int__void) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_arr_FieldOp
+#define FL_TYPE_fl_arr_FieldOp
+typedef struct { FieldOp *ptr; int64_t len; } fl_arr_FieldOp;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_FieldOp) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_fn_ThickRing__void
+#define FL_TYPE_fl_fn_ThickRing__void
+typedef struct { void (*fn)(void *ctx, ThickRing); void *ctx; } fl_fn_ThickRing__void;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_ThickRing__void) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_Rimmed__void
+#define FL_TYPE_fl_fn_Rimmed__void
+typedef struct { void (*fn)(void *ctx, Rimmed); void *ctx; } fl_fn_Rimmed__void;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_Rimmed__void) == FL_ALIGNOF(void *));
 #endif
 #ifndef FL_TYPE_fl_arr_BrushStroke
 #define FL_TYPE_fl_arr_BrushStroke
@@ -20073,11 +20164,6 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_int_int_int_int__bool) == FL_ALIGNOF(void 
 #define FL_TYPE_fl_fn_int_int_int_int__bool
 typedef struct { bool (*fn)(void *ctx, int32_t, int32_t, int32_t, int32_t); void *ctx; } fl_fn_int_int_int_int__bool;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_int_int_int__bool) == FL_ALIGNOF(void *));
-#endif
-#ifndef FL_TYPE_fl_fn_int__long
-#define FL_TYPE_fl_fn_int__long
-typedef struct { int64_t (*fn)(void *ctx, int32_t); void *ctx; } fl_fn_int__long;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int__long) == FL_ALIGNOF(void *));
 #endif
 #ifndef FL_TYPE_fl_arr_ShatterChunk
 #define FL_TYPE_fl_arr_ShatterChunk
@@ -23320,9 +23406,26 @@ int32_t nemi_fdg_likeness_turned(fl_arr_u8 mask, int32_t wide, int32_t high, Bou
 fl_str nemi_fdg_likeness_summary(fl_arr_u8 mask, int32_t wide, int32_t high, Bounds box, fl_arr_str notes, int32_t bands);
 void nemi_fdg_likeness_paint(fl_arr_u8 mask, fl_arr_u8 rgba);
 /* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-int32_t nemi_fdg_shape_made(fl_arr_u8 texts, fl_arr_TextSpot rows, fl_fn_int_int_int__void triangle, fl_arr_int known, fl_arr_Full *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+int32_t nemi_fdg_shape_made(fl_arr_u8 texts, fl_arr_TextSpot rows, fl_fn_void__bool stopped, fl_fn_str_int__int open, fl_fn_int__long part, fl_fn_int_int_int__void triangle, fl_arr_int known, fl_arr_Full *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
 /* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-int32_t nemi_fdg_shape_changed(fl_arr_u8 texts, fl_arr_TextSpot rows, fl_arr_Full points, fl_arr_int corners, fl_fn_int_int_int__void triangle, fl_arr_int known, fl_arr_Full *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+int32_t nemi_fdg_shape_changed(fl_arr_u8 texts, fl_arr_TextSpot rows, fl_arr_Full points, fl_arr_int corners, fl_fn_void__bool stopped, fl_fn_int_int_int__void triangle, fl_arr_int known, fl_arr_Full *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_shape_even(fl_arr_Full points, fl_arr_int corners, int32_t resolution, int32_t dimension, fl_fn_void__bool stopped, fl_fn_int_int_int__void triangle, fl_arr_int known, fl_arr_Full *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+int32_t nemi_fdg_volume_lattice(fl_arr_FieldOp ops, fl_arr_u8 bytes, fl_arr_f32 samples, vec3 from, vec3 step, int32_t nx, int32_t ny, int32_t nz, int32_t first, bool closed, fl_arr_f32 a10); /* 0: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+float nemi_fdg_volume_between(fl_arr_f32 values, int32_t side, float x, float y, float z);
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_cable(CableForm f, fl_arr_Vec3 places, fl_fn_void__bool stopped, fl_fn_int_int_int__void triangle, fl_arr_f32 length, fl_arr_Full *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+RingSpot nemi_fdg_outline_ring(Rimmed p, ThickRing r);
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_outline_made(fl_arr_u8 texts, fl_arr_TextSpot rows, fl_fn_void__bool stopped, fl_fn_str_int__int open, fl_fn_int__long part, fl_fn_int_int_int__void triangle, fl_arr_int known, fl_arr_Full *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_outline_about(fl_arr_u8 texts, fl_arr_TextSpot rows, fl_fn_void__bool stopped, fl_fn_str_int__int open, fl_fn_int__long part, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_outline_letters(fl_arr_u8 file, fl_str text, Layout how, fl_fn_int__void end, fl_fn_str__void note, fl_arr_Flat *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_outline_picture(fl_str text, float width, float height, float tolerance, fl_fn_int__void end, fl_fn_str__void note, fl_arr_Flat *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_outline_thick(fl_arr_Flat points, fl_arr_int ends, ThickForm f, fl_fn_void__bool stopped, fl_fn_str__void note, fl_fn_ThickRing__void ring, fl_fn_Rimmed__void rim, fl_fn_int_int_int__void triangle, fl_arr_int known, fl_arr_int counts, fl_arr_f32 bevel, fl_arr_Full *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
 /* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 int32_t nemi_fdg_shape_combined(fl_arr_Full points, fl_arr_int corners, fl_arr_Full more, fl_arr_int more_corners, fl_str how, fl_fn_int_int_int__void triangle, fl_arr_int known, fl_arr_Full *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
 int32_t nemi_fdg_shape_chosen(fl_arr_u8 texts, fl_arr_TextSpot rows, fl_arr_Full points, fl_arr_int corners, fl_arr_int a4); /* 0: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
