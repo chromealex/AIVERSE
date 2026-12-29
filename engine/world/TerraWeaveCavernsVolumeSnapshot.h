@@ -56,31 +56,10 @@ inline void canonicalizeCaveSnapshot(CaveVolumeSnapshot& snapshot) {
             throw std::invalid_argument("Caverns entrance invalid/duplicate");
     }
 }
-// Squared-radius approximation with bounded differences. Prevents overflow
-// even when sampling very distant authored stamps; no floating-point RNG.
-inline int64_t caveSphereField(const CaveSphereStamp& s,PointCm p) {
-    const int64_t dx=p.x-s.center.x,dy=p.y-s.center.y,dz=p.z-s.center.z;
-    const int64_t r=s.radiusCm;
-    if(dx>r||dx< -r||dy>r||dy< -r||dz>r||dz< -r)return -100000;
-    return std::clamp<int64_t>(
-        (r*r-dx*dx-dy*dy-dz*dz)/(2*r),-100000,100000);
-}
 // One immutable field source, shared by all chunk generations.
 // Fill always wins over carve where fields overlap (independent of order).
-inline int64_t caveSnapshotFieldCm(const CaveVolumeSnapshot& snapshot,PointCm p){
-    int64_t cave=combinedFieldCm(snapshot.settings,snapshot.entrances,p);
-    for(const auto& stamp:snapshot.stamps)
-        if(stamp.mode==CaveStampMode::Carve)
-            cave=std::max(cave,caveSphereField(stamp,p));
-    for(const auto& stamp:snapshot.stamps)
-        if(stamp.mode==CaveStampMode::Fill)
-            cave=std::min(cave,-caveSphereField(stamp,p));
-    return cave;
-}
-inline CaveMesh generateCaveSnapshotMesh(const CaveVolumeSnapshot& snapshot,
-                                          ChunkKey3 key,uint32_t resolution,
-                                          int32_t spacingCm) {
-    return generateCaveMeshSampled(snapshot.settings,key,resolution,spacingCm,
-        [&snapshot](PointCm p){return caveSnapshotFieldCm(snapshot,p);});
-}
+int64_t caveSnapshotFieldCm(const CaveVolumeSnapshot& snapshot,PointCm p);
+// `previewCapCm` above 0 also cuts the caves with a box of that half size around 0 (TerraWeaveCavernsChartPreview.h).
+CaveMesh generateCaveSnapshotMesh(const CaveVolumeSnapshot& snapshot,ChunkKey3 key,uint32_t resolution,
+                                  int32_t spacingCm,int32_t previewCapCm=0);
 } // namespace nemi::terraweave::caverns

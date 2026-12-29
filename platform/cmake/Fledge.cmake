@@ -14,6 +14,9 @@ find_package(Threads REQUIRED)
 file(GLOB _parts CONFIGURE_DEPENDS ${NEMI_FLEDGE_ROOT}/engine/fledge/*.cpp)
 add_library(nemi_fledge STATIC EXCLUDE_FROM_ALL ${_parts})   # built for what links it
 target_include_directories(nemi_fledge PUBLIC ${NEMI_FLEDGE_ROOT})
+# Walls of caves are bodies of the physics; its headers are enough.
+set_source_files_properties(${NEMI_FLEDGE_ROOT}/engine/fledge/CaveBodies.cpp PROPERTIES
+    INCLUDE_DIRECTORIES ${NEMI_FLEDGE_ROOT}/third_party/box3d/include)
 target_compile_features(nemi_fledge PUBLIC cxx_std_20)
 target_link_libraries(nemi_fledge PUBLIC Threads::Threads)
 
@@ -43,7 +46,11 @@ function(nemi_fledge_add_c target name file)
             DEPENDS ${file}
             COMMENT "Building ${name}.dll from Fledge code"
             VERBATIM)
-        add_custom_target(${target}_dll DEPENDS ${_dll} ${_import})
+        # nemi_fledge_deploy() writes the script with the copies.
+        file(CONFIGURE OUTPUT ${_dir}/deploy.cmake CONTENT "if(EXISTS \"\${COPIES}\")\n    include(\"\${COPIES}\")\nendif()\n" @ONLY)
+        add_custom_target(${target}_dll
+            COMMAND ${CMAKE_COMMAND} -DCOPIES=${_dir}/deploy-${name}-$<CONFIG>.cmake -P ${_dir}/deploy.cmake
+            DEPENDS ${_dll} ${_import} VERBATIM)
         add_dependencies(${target} ${target}_dll)
         set_property(GLOBAL APPEND PROPERTY NEMI_FLEDGE_DLLS ${target}_dll:${name})
         target_link_libraries(${target} PUBLIC ${_import})
@@ -87,6 +94,19 @@ function(nemi_fledge_add_gfx target)
     if(CMAKE_SIZEOF_VOID_P EQUAL 8)
         nemi_fledge_add_c(${target} nemi_gfx_fdg ${NEMI_FLEDGE_ROOT}/engine/gfx/fledge/generated/nemi_gfx_fdg.c)
     endif()
+endfunction()
+
+# The device without a GPU (engine/gfx/cpu/fledge) and Direct3D (engine/gfx/d3d/fledge), whose C++ side the target has too.
+function(nemi_fledge_add_cpu target)
+    target_include_directories(${target} PUBLIC ${NEMI_FLEDGE_ROOT})
+    target_link_libraries(${target} PUBLIC Threads::Threads)
+    nemi_fledge_add_c(${target} nemi_cpu_fdg ${NEMI_FLEDGE_ROOT}/engine/gfx/cpu/fledge/generated/nemi_cpu_fdg.c)
+endfunction()
+function(nemi_fledge_add_direct3d target)
+    target_include_directories(${target} PUBLIC ${NEMI_FLEDGE_ROOT})
+    target_link_libraries(${target} PUBLIC Threads::Threads)
+    set(_dir ${NEMI_FLEDGE_ROOT}/engine/gfx/d3d/fledge)
+    nemi_fledge_add_c(${target} nemi_d3d_fdg "${_dir}/generated/nemi_d3d_fdg.c;${_dir}/direct3d/windows.c")
 endfunction()
 
 # The view scripts of games in Fledge (docs/fledge/clients.md): nemi_scripts, for engine/view/game/GameViewScript.cpp.
@@ -217,7 +237,6 @@ function(nemi_fledge_deploy)
     endif()
     foreach(_dll IN LISTS _dlls)
         string(REPLACE ":" ";" _dll ${_dll})
-        list(GET _dll 0 _made)
         list(GET _dll 1 _name)
         file(GENERATE OUTPUT ${CMAKE_BINARY_DIR}/fledge/deploy-${_name}-$<CONFIG>.cmake CONTENT
 "foreach(folder IN ITEMS $<JOIN:$<REMOVE_DUPLICATES:${_folders}>, >)
@@ -225,7 +244,5 @@ function(nemi_fledge_deploy)
     file(COPY_FILE \"${CMAKE_BINARY_DIR}/fledge/${_name}.dll\" \"\${folder}/${_name}.dll\" ONLY_IF_DIFFERENT)
 endforeach()
 ")
-        add_custom_command(TARGET ${_made} POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -P ${CMAKE_BINARY_DIR}/fledge/deploy-${_name}-$<CONFIG>.cmake VERBATIM)
     endforeach()
 endfunction()

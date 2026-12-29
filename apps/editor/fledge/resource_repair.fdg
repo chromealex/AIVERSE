@@ -67,10 +67,16 @@ fn hex(s: str) -> str! {
 
 fn unhex(s: str) -> str! {
 	if len(s)%2!=0||len(s)>MOST*2 { fail("Invalid resource snapshot length") }
-	if let out = encoding.from_hex(s) {
-		if encoding.hex(out)==s { return out } // small letters only
-	}
+	if let out = layer(s) { return out }
 	fail("Invalid resource snapshot hex")
+}
+
+// The bytes of a layer of the map in its history: digits in small letters, of any length.
+fn layer(s: str) -> str? {
+	if let out = encoding.from_hex(s) {
+		if encoding.hex(out)==s { return out }
+	}
+	return none
 }
 
 // A link in a text: its line, where its key and where its path are, from and to in bytes.

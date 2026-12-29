@@ -1,0 +1,4 @@
+use cpu_device
+
+// A graphics device in memory: call what this gives for every operation. `fault`: why one failed.
+@export(nemi_cpu_fdg_open) fn open(fault: fn(str)) -> fn(cpu_device.CpuOp, long, long, ptr) -> long { return cpu_device.open(fault) }

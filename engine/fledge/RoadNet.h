@@ -20,4 +20,10 @@ std::vector<S> roadShapeRow(std::span<const S> net, std::span<const std::string>
 template <class S>
 std::vector<uint8_t> roadCells(std::span<const S> net, std::span<const std::string> kinds, int wide, int high);
 
+// The network after a change in the editor, and what was made: road_edit.fdg says how the rows look. `wet`: the cells of the map.
+// Empty with an `error` when the change is refused.
+template <class S>
+std::vector<S> roadChanged(std::span<const S> net, std::span<const S> order, std::span<const std::string> kinds, std::span<const uint8_t> wet,
+                           int wide, std::string& error);
+
 } // namespace nemi::fledge

@@ -1,0 +1,85 @@
+// Edges between places that are whole numbers: how many triangles use each, and in which direction. For surfaces that have to fit each other exactly.
+struct Edges {
+	slots: [int] // by hash, the number of an edge or -1
+	ends: [long] // for each edge the smaller end and the larger one, by x, then y, then z
+	uses: [int]
+	back: [bool] // the first triangle goes from the larger end to the smaller one
+	fits: bool // no edge has more than two triangles, and two go in opposite directions
+}
+
+fn edges() -> Edges = Edges { slots: array(64, -1), ends: [], uses: [], back: [], fits: true }
+
+fn _slot(e: Edges, ax, ay, az, bx, by, bz: long) -> int {
+	let last = len(e.slots)-1
+	var h = unchecked(((((u64(ax)*0x9e3779b97f4a7c15+u64(ay))*0x9e3779b97f4a7c15+u64(az))*0x9e3779b97f4a7c15+u64(bx))*0x9e3779b97f4a7c15+u64(by))*0x9e3779b97f4a7c15+u64(bz))
+	h = unchecked((h^h>>32)*0xd1b54a32d192ed03)
+	var i = int((h^h>>29)&u64(last))
+	while e.slots[i]>=0 {
+		let k = e.slots[i]*6
+		if e.ends[k]==ax&&e.ends[k+1]==ay&&e.ends[k+2]==az&&e.ends[k+3]==bx&&e.ends[k+4]==by&&e.ends[k+5]==bz { break }
+		i = i+1&last
+	}
+	return i
+}
+
+fn before(ax, ay, az, bx, by, bz: long) -> bool = ax<bx||(ax==bx&&(ay<by||(ay==by&&az<bz)))
+
+// The number of an edge, or -1.
+fn find(e: Edges, ax, ay, az, bx, by, bz: long) -> int {
+	if before(bx, by, bz, ax, ay, az) { return e.slots[_slot(e, bx, by, bz, ax, ay, az)] }
+	return e.slots[_slot(e, ax, ay, az, bx, by, bz)]
+}
+
+// One more triangle goes from a to b.
+fn use_edge(e: Edges, ax, ay, az, bx, by, bz: long) -> int {
+	if before(bx, by, bz, ax, ay, az) { return _use(e, bx, by, bz, ax, ay, az, true) }
+	return _use(e, ax, ay, az, bx, by, bz, false)
+}
+fn _use(e: Edges, ax, ay, az, bx, by, bz: long, back: bool) -> int {
+	let i = _slot(e, ax, ay, az, bx, by, bz)
+	let k = e.slots[i]
+	if k>=0 {
+		if e.uses[k]!=1||e.back[k]==back { e.fits = false }
+		e.uses[k] += 1
+		return k
+	}
+	let n = len(e.uses)
+	e.slots[i] = n
+	push(e.ends, ax)
+	push(e.ends, ay)
+	push(e.ends, az)
+	push(e.ends, bx)
+	push(e.ends, by)
+	push(e.ends, bz)
+	push(e.uses, 1)
+	push(e.back, back)
+	if n*2+2>len(e.slots) {
+		e.slots = array(len(e.slots)*2, -1)
+		for j in 0..n+1 {
+			let q = j*6
+			e.slots[_slot(e, e.ends[q], e.ends[q+1], e.ends[q+2], e.ends[q+3], e.ends[q+4], e.ends[q+5])] = j
+		}
+	}
+	return n
+}
+
+fn find_same(e, other: Edges, k: int) -> int {
+	let q = k*6
+	return e.slots[_slot(e, other.ends[q], other.ends[q+1], other.ends[q+2], other.ends[q+3], other.ends[q+4], other.ends[q+5])]
+}
+
+// Whether both have the same edges, however often they are used.
+fn same(a, b: Edges) -> bool {
+	if len(a.uses)!=len(b.uses) { return false }
+	for k in 0..len(a.uses) { if find_same(b, a, k)<0 { return false } }
+	return true
+}
+
+test "edges are found from both ends" {
+	let e = edges()
+	for i in 0..200 { assert use_edge(e, i, 0, 7, i+1, 5, 0)==i }
+	assert use_edge(e, 51, 5, 0, 50, 0, 7)==50&&e.fits&&e.uses[50]==2&&e.uses[51]==1
+	assert find(e, 199, 0, 7, 200, 5, 0)==199&&find(e, 200, 5, 0, 199, 0, 7)==199&&find(e, 1, 1, 1, 2, 2, 2)==-1
+	use_edge(e, 3, 0, 7, 4, 5, 0)
+	assert !e.fits&&!same(e, edges())&&same(e, e)
+}

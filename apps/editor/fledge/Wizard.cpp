@@ -1,13 +1,14 @@
 #include "Wizard.h"
 #include "Call.h"
+#include "engine/data/Json.h"
 
 namespace nemi::fledge {
 using namespace detail;
 
-std::string wizardPart(std::string_view part, std::string_view game) {
+std::string wizardPart(std::string_view part, const JsonRows& game) {
     const EditorMemory memory;
     fl_str out{};
-    need(nemi_editor_fdg_wizard(given(part), given(game), &out));
+    need(nemi_editor_fdg_wizard(given(part), items(std::span(reinterpret_cast<const uint8_t*>(game.texts.data()), game.texts.size())), {const_cast<int32_t*>(&game.rows.data()->kind), int64_t(game.rows.size() * 4)}, &out));
     return {out.ptr, size_t(out.len)};
 }
 

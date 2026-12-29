@@ -2133,8 +2133,8 @@ is used below level 1 even when filtered mode is enabled. Experimental
 `filteredFirstTransition=true` together with filteredContinuousLod enables
 the approximation at all levels; do not enable by default. Fractional
 amplitudes activate noise octaves, transport, morphological deformation
-and higher-tier parts smoothly. CPU `Field::sampleFiltered` and
-`marchContinuous(...,light,true)` expose the approximation. Integer tiers
+and higher-tier parts smoothly. CPU `Field::sample` and
+`Field::march` expose the approximation with `Field::Detail::Filtered`. Integer tiers
 share a single path. Conservative upper-tier bounds remain in force;
 existing 128-byte part stride, header mask bits 0..15 plus opt-in bit16.
 No new GPU buffers or duplicate renderer. Continuous morphology is not
@@ -2183,7 +2183,7 @@ No scene tile grid, per-source spatial table, mixed gas/functional batch,
 automatic per-effect quality or scene/Studio integration yet. Existing
 single Functional/Hybrid/Grid paths retained. Separate lazily allocated
 fence-gated batch slots, no additional shader resource binding.
-CPU reference BatchField sums independent field coefficients before ray
+CPU reference `sampleBatch`/`marchBatch` sum independent field coefficients before ray
 integration; it uses common full-detail shadow samples, not the existing
 single-field CPU shadow-tier cap. Standalone 44608 assertions PASS, actual
 CPU previews compare 3-effect shared and independent composition. Native

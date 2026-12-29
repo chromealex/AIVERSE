@@ -10,6 +10,7 @@ Code: `apps/client`, `apps/actor`, `games`, `examples` and their Lua. Rules: [Fl
 | Menus around the matches: profile, shop, screens and popups | `engine/ui/fledge/{menus,ready,profiles}.fdg`, host `engine/ui/GameMenus.cpp` | What `engine/assets/ui/lib/meta.lua` did. It is now only the Lua names of these functions |
 | Screen templates: shop, levels, profile, settings, dialog, result of a match | `engine/ui/fledge/ready.fdg` and the actions in `menus.fdg` | The scripts in `engine/ui/templates/*.rml`. New screens have none; copies in games keep theirs |
 | Place servers: messages of the gate, names of guests, how often an address may come, when a player's link is lost and dials again, players without a person | `engine/fledge/{place_door,place_link,place_bot}.fdg`, called through `engine/fledge/PlaceRules.h` | Their code in `PlaceAdmission.cpp`, `PlaceLink.cpp` and `PlaceSim.cpp` of `apps/place` |
+| The screen of a character game: crosshair, weapon in the hands, scope, small map, lines of the panel, what happened in the match, the wall of the zone, buttons on a touch screen, when a step or a shot is felt | `engine/fledge/{actor_screen,actor_touch}.fdg`, drawn by `apps/actor/ScreenView.h` | `apps/actor/LastStandingHud.h` and the same parts of `apps/actor/client.cpp` |
 | The computer players of Bunker Wars: AI6, Bishop, Ashley, the state of the map, losses at towers, where and when skills are cast, openings, triggers, giving up | `games/bunker-wars/fledge/{battle,ranks,bishop,ashley,skills,script}.fdg`, called through `native/bw-ai/BwAIFledge.h` | Their decisions in `BwAI.cpp`, `BwAIBots.cpp`, `BwAIScript.cpp`, `BwAISkills.cpp` and `BwAIWorld.cpp` |
 
 ## View scripts
@@ -121,3 +122,16 @@ are those of the C++ before. The players without a person decide the same from t
 | What a player without a person does | 23 | 108 | a tick of each, only in load runs |
 
 What is slower is the way from C++ into Fledge, 35-45 ns a call. It goes when the callers are in Fledge.
+
+## The screen of a character game
+
+Fledge gives marks (a rectangle, a ring, a text with its key) in one call for all that stands over the picture and one for the panel. In 20 000 states
+by chance ImGui gets the same vertices, colours and order as from the C++ before; the wall of the zone is the same to 0.3 micrometres. One thing
+differs: two clouds of smoke at one place cover the view once, not twice.
+
+| Microseconds, x64, clang on both sides, Release | C++ before | Fledge |
+| --- | --- | --- |
+| Everything over the picture, two matches | 7.1, 7.2 | 7.4, 7.2 |
+| Crosshair and weapon alone | 0.37 | 0.42 |
+| The panel, two matches | 6.4, 5.1 | 6.7, 4.9 |
+| Buttons on a touch screen | 1.4-1.5 | 1.0 |

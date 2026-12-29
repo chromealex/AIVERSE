@@ -5,6 +5,7 @@
 #pragma once
 #include "apps/studio-native/StudioContentDirectory.h"
 #include "engine/data/Json.h"
+#include "apps/editor/fledge/AssetMoves.h"
 #include "apps/studio-native/StudioAssetFileDigest.h"
 #include "apps/editor/core/ProjectFileEdits.h"
 #include "apps/studio-native/StudioModelRepairBytes.h"
@@ -25,11 +26,7 @@
 namespace nemi::studio {
 namespace fs=std::filesystem;
 
-struct StudioMoveJournalOperation {
-    std::string from;
-    std::string to;
-    std::string digest={}; // required by replacement journal v3
-};
+using StudioMoveJournalOperation=fledge::AssetMove; // from, to, digest (required by replacement journal v3)
 
 class StudioMoveJournal {
 public:
@@ -62,10 +59,9 @@ public:
                 std::max<uint64_t>(edit.before.size(),edit.after.size())+edit.tailBytes+16ull*1024*1024)
                 throw std::runtime_error("Insufficient disk for reversible streamed GLB repair");
         }
-        if(replacement)validateReplacementOperations(operations);
+        if(replacement)fledge::checkReplacements(operations);
         for(const auto& operation:operations){
-            validateRelative(operation.from);validateRelative(operation.to);
-            if(quarantine)validateQuarantinePair(operation.from,operation.to);
+            fledge::checkMove(operation.from,operation.to,quarantine);
         }
         // Existing journal must never be overwritten by a new transaction.
         if (fs::exists(folder_))
@@ -221,8 +217,7 @@ public:
                 !operation["to"].isString())
                 throw std::runtime_error("Invalid Studio recovery operation");
             const auto from=operation.getStr("from"),to=operation.getStr("to");
-            validateRelative(from);validateRelative(to);
-            if(version==2)validateQuarantinePair(from,to);
+            fledge::checkMove(from,to,version==2);
             if (from==to) throw std::runtime_error("Invalid no-op Studio recovery entry");
             const fs::path source=root/fs::path(from);
             const fs::path destination=root/fs::path(to);
@@ -297,20 +292,7 @@ public:
     // Shared lexical projection for journal, checkpoint and recovery. Paths
     // are project-relative; operation endpoints are content-relative.
     static std::string resourceDestination(const std::string& path,const std::vector<StudioMoveJournalOperation>& moves){
-        std::string result=path;size_t matched=0;
-        for(const auto& op:moves){
-            const auto from="content/"+op.from,to="content/"+op.to;
-            if(path==from||path.starts_with(from+"/")){
-                if(++matched>1||op.from.ends_with(".meta"))throw std::runtime_error("Ambiguous resource relocation");
-                result=to+path.substr(from.size());
-            }
-        }
-        for(const auto& op:moves){
-            const auto from="content/"+op.from,to="content/"+op.to;
-            if(path==to||path.starts_with(to+"/")||to.starts_with(path+"/")||
-               from.starts_with(path+"/"))throw std::runtime_error("Resource repair overlaps another relocation");
-        }
-        return result;
+        return fledge::movedFile(path,moves);
     }
 private:
     void validateResources(const std::vector<editor::ProjectFileEdit>& edits,
@@ -350,47 +332,7 @@ private:
         if (!stream) throw std::runtime_error("Cannot close Studio move journal");
         syncPath(filename);
     }
-    static void validateRelative(const std::string& value) {
-        if (value.empty() || value.size()>1024 || value.front()=='/' ||
-            value.find('\\')!=std::string::npos)
-            throw std::runtime_error("Unsafe Studio recovery asset path");
-        for (const auto& part:fs::path(value)) {
-            const auto segment=part.string();
-            if (segment.empty() || segment=="." || segment==".." || segment.find(':')!=std::string::npos)
-                throw std::runtime_error("Unsafe Studio recovery asset segment");
-        }
-    }
-    static void validateQuarantinePair(const std::string& from,const std::string& to) {
-        const auto content=[](const std::string& p){return p.starts_with("content/")&&p.size()>8;};
-        const auto trash=[](const std::string& p){
-            const std::string prefix=".aiverse-cache/studio-asset-trash/";
-            if(!p.starts_with(prefix))return false;
-            const auto rest=p.substr(prefix.size());
-            const auto slash=rest.find('/');
-            if(slash!=24)return false;
-            for(size_t i=0;i<slash;++i)if(!((rest[i]>='0'&&rest[i]<='9')||(rest[i]>='a'&&rest[i]<='f')))return false;
-            return rest.substr(slash+1)=="asset"||rest.substr(slash+1)=="asset.meta";
-        };
-        if(!((content(from)&&trash(to))||(trash(from)&&content(to))))
-            throw std::runtime_error("Unsafe asset quarantine recovery pair");
-    }
-    static void validateReplacementOperations(const std::vector<StudioMoveJournalOperation>& operations){
-        if(operations.empty()||operations.size()>128||operations.size()%2)
-            throw std::runtime_error("Invalid replacement recovery operation count");
-        std::set<std::string> paths;
-        for(size_t i=0;i<operations.size();i+=2){
-            const auto& out=operations[i];const auto& in=operations[i+1];
-            for(const auto* op:{&out,&in}){
-                validateRelative(op->from);validateRelative(op->to);validateQuarantinePair(op->from,op->to);
-                if(op->digest.size()!=64||op->digest.find_first_not_of("0123456789abcdef")!=std::string::npos)
-                    throw std::runtime_error("Invalid replacement recovery digest");
-            }
-            if(!out.from.starts_with("content/")||out.from!=in.to||!out.to.ends_with("/asset")||
-               !in.from.ends_with("/asset")||out.from.ends_with(".meta")||
-               !paths.insert(out.from).second||!paths.insert(out.to).second||!paths.insert(in.from).second)
-                throw std::runtime_error("Invalid replacement recovery chain");
-        }
-    }
+    static void validateRelative(const std::string& value) {fledge::checkMove(value,value,false);}
     void restoreReplacement(const Json& rows){
         std::vector<StudioMoveJournalOperation> operations;
         for(const auto& row:rows.items()){
@@ -398,7 +340,7 @@ private:
                 throw std::runtime_error("Invalid replacement recovery record");
             operations.push_back({row.getStr("from"),row.getStr("to"),row.getStr("digest")});
         }
-        validateReplacementOperations(operations);
+        fledge::checkReplacements(operations);
         const auto root=fs::canonical(project_);
         const auto exists=[](const fs::path& p){
             std::error_code ec;const auto status=fs::symlink_status(p,ec);

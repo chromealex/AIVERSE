@@ -42,6 +42,33 @@ public:
         remember(slot, kSlots);
         used_ += room;
     }
+    // Bytes that the command takes along: a = where they are, b = pair(size, more).
+    static constexpr size_t kSmall = 4096;
+    template<class Play> void data(Play&& play, int what, int64_t x, const void* data, size_t size, int64_t more = 0) {
+        const size_t room = (size + 7) & ~size_t(7);
+        if (bytes_.size() - used_ < room || count_ == kMost) this->play(play);
+        std::memcpy(bytes_.data() + used_, data, size);   // up to kSmall
+        write(what, x, Row<1>::cell(bytes_.data() + used_), pair(int64_t(size), more));
+        used_ += room;
+        since_ = base_ + count_;
+    }
+    // The same for a write: one that goes on where the command before ended becomes part of it.
+    // a = where the bytes are, b = pair(size | joined<<20, at).
+    template<class Play> void write(Play&& play, int what, int64_t x, const void* data, size_t size, int64_t at) {
+        const size_t room = (size + 7) & ~size_t(7);
+        if (since_ == base_ + count_ && count_ && end_ == at && bytes_.size() - used_ >= room) {
+            int64_t* c = &cells_[3 * (count_ - 1)];
+            if (c[0] == pair(what, x)) {
+                std::memcpy(bytes_.data() + used_, data, size);
+                c[2] += int64_t(size) | int64_t(1) << 20;
+                used_ += room;
+                end_ = room == size ? at + int64_t(size) : -1;
+                return;
+            }
+        }
+        this->data(play, what, x, data, size, at);
+        end_ = room == size ? at + int64_t(size) : -1;
+    }
     template<class Play> void play(Play&& play) {
         const size_t n = count_;
         base_ += count_;
@@ -70,6 +97,7 @@ private:
     std::array<int64_t, 3 * kMost> cells_;
     size_t count_ = 0, used_ = 0;                  // commands, bytes of their uniforms
     uint64_t base_ = 0, since_ = 0;                // commands sent before, and before the last draw
+    int64_t end_ = -1;                             // of the last write, if one can go on there
     std::array<uint64_t, 2 * kSlots> places_{};    // of the command that set a slot last, from 1
     std::vector<char> bytes_ = std::vector<char>(1 << 16);
 };

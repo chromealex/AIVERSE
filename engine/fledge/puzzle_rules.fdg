@@ -1,0 +1,529 @@
+// Puzzles of numbers in cells, given as rules (engine/fledge/Puzzles.h); `sudoku` and `nonogram` make the rules of these. Each cell has the
+// set of its possible values, 0 to 31: bit v of `allowed` stands for v.
+use puzzles
+
+const MAX_VALUE = 31
+
+// Kinds of rules
+const DIFFERENT = 0 // no value twice
+const SUM = 1
+const COUNT = 2 // `count` cells have the value
+const RUNS = 3 // the lengths of the runs of the value along the cells, as beside a nonogram
+
+value struct PuzzleRule {
+	kind: int
+	value, count: int
+	first, cells: int // which of the cells of all rules, up to 64
+	first_run, runs: int // and of the lengths
+}
+
+struct Level {
+	width, height: int
+	allowed: [u32]
+	rules: [PuzzleRule] // up to 4096
+	cells, runs: [int]
+}
+
+value struct RulesCount {
+	moves, last: long
+	solved: bool
+}
+
+value struct PuzzleEntry {
+	cell, value: int
+}
+
+fn _bits(set: long) -> int {
+	var x = set-(set>>1&0x55555555)
+	x = (x&0x33333333)+(x>>2&0x33333333)
+	x = (x+(x>>4))&0x0f0f0f0f
+	return int((x*0x01010101&0xffffffff)>>24)
+}
+
+fn _low(set: long) -> int = _bits((set&-set)-1)
+
+fn _high(set: long) -> int {
+	var x = set|set>>1
+	x |= x>>2
+	x |= x>>4
+	x |= x>>8
+	x |= x>>16
+	return _bits(x)-1
+}
+
+fn _has(set: long, v: int) -> bool = set>>v&1==1
+
+fn valid(l: Level) -> bool {
+	if !puzzles.grid(l.width, l.height)||len(l.allowed)!=l.width*l.height||len(l.rules)>4096 { return false }
+	if any(l.allowed, a => a==0) { return false }
+	let seen = array(len(l.allowed), 0)
+	for i in 0..len(l.rules) {
+		let r = l.rules[i]
+		if r.kind<0||r.kind>RUNS||r.cells<1||r.cells>64||r.value<0||r.value>MAX_VALUE*64 { return false }
+		for k in r.first..r.first+r.cells {
+			let c = l.cells[k]
+			if c<0||c>=len(seen)||seen[c]==i+1 { return false }
+			seen[c] = i+1
+		}
+		if (r.kind==COUNT||r.kind==RUNS)&&r.value>MAX_VALUE||r.kind==COUNT&&(r.count<0||r.count>r.cells) { return false }
+		if r.kind!=RUNS { continue }
+		var need: long = -1
+		for k in r.first_run..r.first_run+r.runs {
+			if l.runs[k]<1 { return false }
+			need += l.runs[k]+1
+		}
+		if r.runs>32||need>r.cells { return false }
+	}
+	return true
+}
+
+fn valid_board(values: [i8], moves, last: long) -> bool = len(values)>=1&&len(values)<=puzzles.MAX_CELLS&&last>=moves&&all(values, v => v>=-1&&v<=MAX_VALUE)
+
+// ---- What a rule leaves possible ----
+
+struct _Sets {
+	l: Level
+	of: [u32]
+	changed: bool
+	// room for the runs of a line, for each run and each cell
+	after: [int]
+	front, back: [bool]
+}
+
+fn _room(l: Level, sets: [u32]) -> _Sets {
+	var most = 0
+	for r in l.rules { if r.kind==RUNS { most = max(most, (r.runs+1)*(r.cells+1)) } }
+	return _Sets { l, of: sets, changed: false, after: array(most, 0), front: array(most, false), back: array(most, false) }
+}
+
+fn _keep(s: _Sets, cell: int, set: long) -> bool {
+	let before = long(s.of[cell])
+	let now = before&set
+	if now!=before {
+		s.of[cell] = now
+		s.changed = true
+	}
+	return now!=0
+}
+
+// Takes values away that cannot be; false if nothing is left.
+fn _narrow(s: _Sets, r: PuzzleRule) -> bool {
+	if r.kind==DIFFERENT { return _narrow_different(s, r) }
+	if r.kind==SUM { return _narrow_sum(s, r) }
+	return r.kind==COUNT ? _narrow_count(s, r) : _narrow_runs(s, r)
+}
+
+fn _narrow_different(s: _Sets, r: PuzzleRule) -> bool {
+	let cells = s.l.cells
+	var fixed: long = 0
+	var every: long = 0
+	for k in r.first..r.first+r.cells {
+		let set = long(s.of[cells[k]])
+		every |= set
+		if set&set-1==0 {
+			if fixed&set!=0 { return false }
+			fixed |= set
+		}
+	}
+	let values = _bits(every)
+	if values<r.cells { return false }
+	if fixed!=0 {
+		for k in r.first..r.first+r.cells {
+			let set = long(s.of[cells[k]])
+			if set&fixed!=0&&set&set-1!=0&&!_keep(s, cells[k], ~fixed) { return false }
+		}
+	}
+	if values>r.cells { return true }
+	// each value is needed: one that a single cell can have stays there, from the lowest value on
+	var above: long = -1
+	var twice: long = 0
+	while true {
+		var left: long = 0
+		twice = 0
+		fixed = 0
+		for k in r.first..r.first+r.cells {
+			let set = long(s.of[cells[k]])
+			twice |= left&set
+			left |= set
+			if set&set-1==0 { fixed |= set }
+		}
+		let gone = every&~left&above
+		let single = left&~twice&~fixed&above
+		if gone==0&&single==0 { return true }
+		let next = gone|single
+		let bit = next&-next
+		if gone&bit!=0 { return false }
+		for k in r.first..r.first+r.cells { if s.of[cells[k]]&bit!=0 { _keep(s, cells[k], bit) } }
+		above = ~(bit*2-1)
+	}
+	return true
+}
+
+fn _narrow_sum(s: _Sets, r: PuzzleRule) -> bool {
+	let cells = s.l.cells
+	var low = 0
+	var high = 0
+	for k in r.first..r.first+r.cells {
+		low += _low(s.of[cells[k]])
+		high += _high(s.of[cells[k]])
+	}
+	if r.value<low||r.value>high { return false }
+	for k in r.first..r.first+r.cells {
+		let set = long(s.of[cells[k]])
+		let from = max(0, r.value-(high-_high(set)))
+		let to = min(MAX_VALUE, r.value-(low-_low(set)))
+		if from>to||!_keep(s, cells[k], (long(2)<<to)-(long(1)<<from)) { return false }
+	}
+	return true
+}
+
+fn _narrow_count(s: _Sets, r: PuzzleRule) -> bool {
+	let cells = s.l.cells
+	let bit = long(1)<<r.value
+	var sure = 0
+	var may = 0
+	for k in r.first..r.first+r.cells {
+		let set = long(s.of[cells[k]])
+		if set==bit { sure += 1 }
+		if set&bit!=0 { may += 1 }
+	}
+	if sure>r.count||may<r.count { return false }
+	for k in r.first..r.first+r.cells {
+		let set = long(s.of[cells[k]])
+		if sure==r.count&&set!=bit&&!_keep(s, cells[k], ~bit) { return false }
+		if sure<r.count&&may==r.count&&set&bit!=0&&!_keep(s, cells[k], bit) { return false }
+	}
+	return true
+}
+
+fn _narrow_runs(s: _Sets, r: PuzzleRule) -> bool {
+	let n = r.cells
+	let k = r.runs
+	let wide = n+1
+	let bit = long(1)<<r.value
+	var on: u64 = 0 // the cells that may have the value
+	var off: u64 = 0 // and another one
+	for i in 0..n {
+		let set = long(s.of[s.l.cells[r.first+i]])
+		if set&bit!=0 { on |= u64(1)<<i }
+		if set&~bit!=0 { off |= u64(1)<<i }
+	}
+	let after = s.after // where the cells go on when a run begins there, or -1 if it cannot
+	let front = s.front // the cells before can hold exactly the runs before this one
+	let back = s.back // those from here on the runs from this one on
+	for j in 0..k+1 {
+		let size = j<k ? s.l.runs[r.first_run+j] : 0
+		let mask = size>=64 ? ~u64(0) : (u64(1)<<size)-1
+		for i in 0..wide {
+			let e = i+size
+			front[j*wide+i] = false
+			back[j*wide+i] = false
+			after[j*wide+i] = j<k&&e<=n&&(i>=64 ? size==0 : on>>i&mask==mask)&&(e>=n||off>>e&1==1) ? min(n, e+1) : -1
+		}
+	}
+	front[0] = true
+	for i in 0..n {
+		for j in 0..k+1 {
+			let at = j*wide+i
+			if !front[at] { continue }
+			if off>>i&1==1 { front[at+1] = true }
+			if after[at]>=0 { front[(j+1)*wide+after[at]] = true }
+		}
+	}
+	if !front[k*wide+n] { return false }
+	back[k*wide+n] = true
+	for up in 1..wide {
+		let i = n-up
+		for j in 0..k+1 {
+			let at = j*wide+i
+			back[at] = off>>i&1==1&&back[at+1]||after[at]>=0&&back[(j+1)*wide+after[at]]
+		}
+	}
+	var can_on: u64 = 0
+	var can_off: u64 = 0
+	for i in 0..n {
+		for j in 0..k+1 {
+			let at = j*wide+i
+			if !front[at] { continue }
+			if off>>i&1==1&&back[at+1] { can_off |= u64(1)<<i }
+			if after[at]<0||!back[(j+1)*wide+after[at]] { continue }
+			let e = i+s.l.runs[r.first_run+j]
+			for t in i..e { can_on |= u64(1)<<t }
+			if e<n { can_off |= u64(1)<<e }
+		}
+	}
+	for i in 0..n {
+		let c = s.l.cells[r.first+i]
+		if can_on>>i&1==0&&!_keep(s, c, ~bit)||can_off>>i&1==0&&!_keep(s, c, bit) { return false }
+	}
+	return true
+}
+
+// 1 when no rule takes anything away any more, 0 if a cell has no value left, -1 out of nodes
+fn _settle(s: _Sets, n: puzzles.Nodes) -> int {
+	s.changed = true
+	while s.changed {
+		s.changed = false
+		for r in s.l.rules {
+			if !puzzles.take(n) { return -1 }
+			if !_narrow(s, r) { return 0 }
+		}
+	}
+	return 1
+}
+
+// ---- Solving ----
+
+// Takes the values out of the sets of a level that its rules forbid. SOLVED: what is left agrees; UNSOLVABLE: a cell has nothing left.
+fn narrow(l: Level, most, used: long) -> puzzles.PuzzleEnd {
+	let n = puzzles.Nodes { most, used }
+	let r = _settle(_room(l, l.allowed), n)
+	return puzzles.PuzzleEnd { nodes: n.used, outcome: r>0 ? puzzles.SOLVED : (r<0 ? puzzles.UNKNOWN : puzzles.UNSOLVABLE), ways: 0 }
+}
+
+struct _Search {
+	sets: _Sets
+	nodes: puzzles.Nodes
+	first: [i8]
+	ways, most: long
+	stopped: bool
+}
+
+fn _search(s: _Search, of: [u32]) {
+	s.sets.of = of
+	let r = _settle(s.sets, s.nodes)
+	if r<0 { s.stopped = true }
+	if r<1 { return }
+	var cell = -1 // the one with the fewest values
+	var fewest = 64
+	for i in 0..len(of) {
+		let set = long(of[i])
+		if set&set-1==0 { continue }
+		let n = _bits(set)
+		if n<fewest {
+			fewest = n
+			cell = i
+		}
+	}
+	if cell<0 {
+		if s.ways==0 { for i in 0..len(of) { s.first[i] = _low(of[i]) } }
+		s.ways += 1
+		return
+	}
+	var left = long(of[cell])
+	let next = copy(of)
+	while left!=0 {
+		if !puzzles.take(s.nodes) {
+			s.stopped = true
+			return
+		}
+		for i in 0..len(of) { next[i] = of[i] }
+		next[cell] = left&-left
+		left &= left-1
+		_search(s, next)
+		if s.ways>=s.most||s.stopped { return }
+	}
+}
+
+// The sets with the filled cells of `values` fixed; [] if a value is not allowed.
+fn _sets(l: Level, values: [i8]) -> [u32] {
+	let sets = copy(l.allowed)
+	if len(values)==0 { return sets }
+	if len(values)!=len(sets) { return [] }
+	for i in 0..len(sets) {
+		let v = values[i]
+		if v<0 { continue }
+		if v>MAX_VALUE||!_has(sets[i], v) { return [] }
+		sets[i] = long(1)<<v
+	}
+	return sets
+}
+
+// Counts the solutions with these values (-1: empty; [] for none), up to `ways`; `found` gets the first one. UNKNOWN may come with one that
+// was found before the nodes ran out.
+fn solve(l: Level, values: [i8], ways, most, used: long, found: [i8]) -> puzzles.PuzzleEnd {
+	if !valid(l)||!puzzles.good_nodes(most, used)||ways<1 { return puzzles.wrong() }
+	let sets = _sets(l, values)
+	if len(sets)==0 { return puzzles.wrong() }
+	let s = _Search { sets: _room(l, sets), nodes: puzzles.Nodes { most, used }, first: found, ways: 0, most: ways, stopped: false }
+	_search(s, sets)
+	return puzzles.PuzzleEnd { nodes: s.nodes.used, outcome: s.stopped ? puzzles.UNKNOWN : (s.ways>0 ? puzzles.SOLVED : puzzles.UNSOLVABLE), ways: int(s.ways) }
+}
+
+// ---- Playing ----
+
+fn _broken(l: Level, r: PuzzleRule, values: [i8]) -> bool {
+	var full = true
+	var seen: long = 0
+	var sum = 0
+	var count = 0
+	for k in r.first..r.first+r.cells {
+		let v = values[l.cells[k]]
+		if v<0 {
+			full = false
+			continue
+		}
+		if r.kind==DIFFERENT&&_has(seen, v) { return true }
+		seen |= long(1)<<v
+		sum += v
+		if v==r.value { count += 1 }
+	}
+	if r.kind==SUM { return sum>r.value||full&&sum!=r.value }
+	if r.kind==COUNT { return count>r.count||full&&count!=r.count }
+	if r.kind!=RUNS||!full { return false }
+	var run = 0
+	var size = 0
+	for k in r.first..r.first+r.cells+1 {
+		if k<r.first+r.cells&&values[l.cells[k]]==r.value {
+			size += 1
+			continue
+		}
+		if size==0 { continue }
+		if run>=r.runs||l.runs[r.first_run+run]!=size { return true }
+		run += 1
+		size = 0
+	}
+	return run!=r.runs
+}
+
+// The numbers of the rules that these values break already.
+fn broken(l: Level, values: [i8]) -> [int] {
+	let found: [int] = []
+	if len(values)!=len(l.allowed) { return found }
+	for i in 0..len(l.rules) { if _broken(l, l.rules[i], values) { push(found, i) } }
+	return found
+}
+
+fn solved(l: Level, values: [i8]) -> bool {
+	if len(values)!=len(l.allowed)||any(values, v => v<0) { return false }
+	return !any(l.rules, r => _broken(l, r, values))
+}
+
+// A cell with one allowed value is given: the player cannot change it.
+fn given(l: Level, cell: int) -> bool = _bits(l.allowed[cell])==1
+
+// The values a level begins with; false if it is not valid.
+fn begin(l: Level, values: [i8]) -> bool {
+	if !valid(l) { return false }
+	for i in 0..len(values) { values[i] = given(l, i) ? _low(l.allowed[i]) : -1 }
+	return true
+}
+
+// Writes a value into a cell as the move `number`, -1 to empty it, also a wrong one; false if it is not allowed there or changes nothing.
+fn play(l: Level, values: [i8], counts: [RulesCount], number: long, cell, value: int) -> bool {
+	let count = counts[0]
+	if count.solved||number<=count.last||!valid(l)||!valid_board(values, count.moves, count.last)||len(values)!=len(l.allowed) { return false }
+	if cell<0||cell>=len(values)||given(l, cell)||value<-1||value>MAX_VALUE { return false }
+	if value==values[cell]||value>=0&&!_has(l.allowed[cell], value) { return false }
+	values[cell] = value
+	counts[0] = RulesCount { moves: count.moves+1, last: number, solved: solved(l, values) }
+	return true
+}
+
+// The right value for the first wrong cell, else for the empty one that is easiest to find; cell is -1 if there is none.
+fn hint(l: Level, values: [i8], count: RulesCount, most, used: long) -> PuzzleEntry {
+	let nothing = PuzzleEntry { cell: -1, value: -1 }
+	if count.solved||!valid(l)||len(values)!=len(l.allowed) { return nothing }
+	let right = copy(values)
+	if solve(l, [], 1, most, used, right).outcome!=puzzles.SOLVED { return nothing }
+	for i in 0..len(values) { if values[i]>=0&&values[i]!=right[i] { return PuzzleEntry { cell: i, value: right[i] } } }
+	let sets = _sets(l, values)
+	if len(sets)==0 { return nothing }
+	_settle(_room(l, sets), puzzles.Nodes { most, used: 0 })
+	var cell = -1
+	var fewest = 64
+	for i in 0..len(sets) {
+		if values[i]>=0 { continue }
+		let n = _bits(sets[i])
+		if n<fewest {
+			fewest = n
+			cell = i
+		}
+	}
+	return cell<0 ? nothing : PuzzleEntry { cell, value: right[cell] }
+}
+
+// ---- Known puzzles ----
+
+// Adds a rule to a level.
+fn add(l: Level, kind, value, count: int, cells, runs: [int]) {
+	push(l.rules, PuzzleRule { kind, value, count, first: len(l.cells), cells: len(cells), first_run: len(l.runs), runs: len(runs) })
+	for c in cells { push(l.cells, c) }
+	for r in runs { push(l.runs, r) }
+}
+
+// A sudoku with boxes of this size, 3 x 3 for the usual one; cells row after row, 0 for an empty one.
+fn sudoku(box_width, box_height: int, cells: [i8]) -> Level? {
+	if box_width<1||box_height<1||box_width>MAX_VALUE||box_height>MAX_VALUE { return none }
+	let n = box_width*box_height
+	if n<2||n>MAX_VALUE||len(cells)!=n*n||any(cells, c => c<0||c>n) { return none }
+	let l = Level { width: n, height: n, allowed: [], rules: [], cells: [], runs: [] }
+	for c in cells { push(l.allowed, c>0 ? long(1)<<c : (long(2)<<n)-2) }
+	for i in 0..n {
+		add(l, DIFFERENT, 0, 0, map(range(0, n), k => i*n+k), [])
+		add(l, DIFFERENT, 0, 0, map(range(0, n), k => k*n+i), [])
+	}
+	for i in 0..n { // boxes, row after row; there are box_height in a row
+		let first = i/box_height*box_height*n+i%box_height*box_width
+		add(l, DIFFERENT, 0, 0, map(range(0, n), k => first+k/box_width*n+k%box_width), [])
+	}
+	return l
+}
+
+// A picture of black cells, 1, from the lengths of their runs in each row and column. `lines` tells how many there are in each, `runs` has all.
+fn nonogram(width, height: int, lines, runs: [int]) -> Level? {
+	if !puzzles.grid(width, height)||len(lines)!=width+height { return none }
+	let l = Level { width, height, allowed: array(width*height, 3), rules: [], cells: [], runs: [] }
+	var at = 0
+	for i in 0..width+height {
+		let cells = i<height ? range(i*width, i*width+width) : map(range(0, height), y => y*width+i-height)
+		add(l, RUNS, 1, 0, cells, runs[at..at+lines[i]])
+		at += lines[i]
+	}
+	if !valid(l) { return none }
+	return l
+}
+
+fn _show(values: [i8]) -> str = join(map(values, v => str(v)), "")
+
+test "sets" {
+	assert _bits(0xffffffff)==32&&_bits(5)==2&&_low(8)==3&&_low(0x80000000)==31&&_high(9)==3&&_high(0x80000000)==31
+}
+
+test "sudoku" {
+	let l = sudoku(2, 2, [1, 0, 0, 0, 0, 0, 3, 0, 0, 4, 0, 0, 0, 0, 0, 2])?
+	let v: [i8] = array(16, 0)
+	let end = solve(l, [], 2, 10000, 0, v)
+	assert end.outcome==puzzles.SOLVED&&end.ways==1&&_show(v)=="1324423124133142"
+	let b: [i8] = array(16, 0)
+	let count = [RulesCount { moves: 0, last: 0, solved: false }]
+	assert begin(l, b)&&!play(l, b, count, 1, 0, 2)&&play(l, b, count, 1, 1, 1)&&!play(l, b, count, 2, 1, 5)
+	assert join(map(broken(l, b), i => str(i)), " ")=="0 8"
+	let first = hint(l, b, count[0], 10000, 0)
+	assert first.cell==1&&first.value==3
+	while !count[0].solved {
+		let e = hint(l, b, count[0], 10000, 0)
+		assert play(l, b, count, count[0].last+1, e.cell, e.value)
+	}
+	assert sudoku(2, 2, [1])==none
+	assert solve(sudoku(2, 2, array(16, 0))?, [], 2, 10000, 0, v).ways==2
+	assert solve(sudoku(2, 2, [1, 1, 0, 0, 0, 0, 3, 0, 0, 4, 0, 0, 0, 0, 0, 2])?, [], 1, 10000, 0, v).outcome==puzzles.UNSOLVABLE
+}
+
+test "nonogram" {
+	let l = nonogram(3, 3, [2, 1, 1, 1, 1, 1], [1, 1, 3, 1, 2, 2, 2])?
+	let v: [i8] = array(9, 0)
+	assert solve(l, [], 2, 10000, 0, v).ways==1&&_show(v)=="101111010"
+	assert solved(l, v)&&nonogram(3, 1, [1, 1, 1, 1], [4, 1, 1, 1])==none
+	v[0] = 0
+	assert len(broken(l, v))==2
+}
+
+test "sums and counts" {
+	let l = Level { width: 3, height: 1, allowed: array(3, 0b11110), rules: [], cells: [], runs: [] }
+	add(l, SUM, 11, 0, [0, 1, 2], [])
+	add(l, COUNT, 4, 1, [0, 1], [])
+	let v: [i8] = array(3, 0)
+	assert solve(l, [], 9, 10000, 0, v).ways==2&&_show(v)=="344"
+	assert join(map(broken(l, [4, 4, -1]), i => str(i)), " ")=="1"
+}
