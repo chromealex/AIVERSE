@@ -76,13 +76,19 @@ template <class T> struct Numbered {
 } // namespace
 
 struct SpeechPlayer::Desk {
-    struct Rendered { LineKey key; std::string text; };
+    struct Rendered { uint64_t ticket; LineKey key; std::string text; };
     struct Caption { VoiceId voice; uint64_t speaker; std::string label; };
     SpeechPlayer& player;
     int32_t facts[4] = {};   // CACHED, HITS, MISSES and RENDERING in speech_desk.fdg
     Numbered<SpeakOrder> orders;
     Numbered<std::shared_ptr<const SpeechLine>> lines;
-    std::map<uint64_t, Rendered> tickets;
+    std::vector<Rendered> tickets; // lines in the making
+    Rendered taken(uint64_t ticket) {
+        const auto at = std::find_if(tickets.begin(), tickets.end(), [&](const Rendered& r) { return r.ticket == ticket; });
+        Rendered out = std::move(*at);
+        tickets.erase(at);
+        return out;
+    }
     std::vector<Caption> captions;
     float fade = 0, x = 0, y = 0, z = 0;
     fledge::HeldObject<fl_fn_DeskOp_long_long__long> object;
@@ -112,15 +118,15 @@ int64_t SpeechPlayer::Desk::ask(DeskAsk what, int64_t a, int64_t b) {
         LineKey k = keyOf(orders[a]);
         const uint64_t ticket = player.neural_->submit(neuralRequest(k.def, k.voice, orders[a].text));
         if (!ticket) player.warnNeural(k.def, "refused by the backend");
-        else tickets[ticket] = {std::move(k), orders[a].text};
+        else tickets.push_back({ticket, std::move(k), orders[a].text});
         return int64_t(ticket);
     }
     case DeskAsk_DONE: {
-        if (!player.neural_) { tickets.erase(uint64_t(a)); return -1; }
+        if (!player.neural_) { taken(uint64_t(a)); return -1; }
         speech::SpeechAudio audio;
         std::string err;
         if (!player.neural_->take(uint64_t(a), audio, err)) return 0;
-        const Rendered said = std::move(tickets.extract(uint64_t(a)).mapped());
+        const Rendered said = taken(uint64_t(a));
         if (err.empty() && !audio.pcm.empty()) return lines.add(lineOf(std::move(audio), said.text));
         player.warnNeural(said.key.def, err.empty() ? "empty audio" : err);
         return lines.add(formantLine(said.key.voice, said.key.def.lang, said.text));

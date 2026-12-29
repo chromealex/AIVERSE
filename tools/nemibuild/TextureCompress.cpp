@@ -1,16 +1,11 @@
 #include "TextureCompress.h"
+#include "apps/editor/fledge/Call.h"
 #include "apps/editor/fledge/GameFiles.h"
-#include "../../engine/render/TextureBcEncode.h"
+#include <array>
 #include <chrono>
 #include <thread>
-#include <algorithm>
-#include <cmath>
-#include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #include <filesystem>
-#include <fstream>
-#include <sstream>
 #if defined(_WIN32)
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -27,6 +22,7 @@ extern char **environ;
 
 namespace nemi::build {
 namespace fs = std::filesystem;
+using namespace fledge::detail;
 
 namespace {
 // No shell: project paths are arguments, not commands. Bound explicit codec
@@ -75,61 +71,42 @@ int runCodec(const std::string& encoder,const std::vector<std::string>& args){
 #endif
 }
 
-bool executable(const fs::path& p) {
-    std::error_code ec;
-    return fs::is_regular_file(p, ec);
+fl_fn_str__int tool(const std::string& encoder) {
+    return {[](void* path, fl_str line) { return int32_t(runEncoder(*static_cast<const std::string*>(path), text(line))); }, const_cast<std::string*>(&encoder)};
 }
 
-bool readFile(const fs::path& p, std::string& out) {
-    std::ifstream f(p, std::ios::binary);
-    if (!f) return false;
-    std::ostringstream s;
-    s << f.rdbuf();
-    out = s.str();
+std::string environment(const char* name) {
+    const char* value = std::getenv(name);
+    return value ? value : "";
+}
+
+template <class Make> bool made(std::string& to, std::string& err, Make make) {
+    const EditorMemory memory;
+    fl_str file{};
+    if (make(&file)) {
+        err = nemi_editor_fdg_error();
+        return false;
+    }
+    to = text(file);
     return true;
 }
 } // namespace
 
+int runEncoder(const std::string& encoder, const std::string& line) {
+    std::vector<std::string> args{{}};
+    for (const char c : line) if (c) args.back() += c; else args.emplace_back();
+    return runCodec(encoder, args);
+}
+
 std::string findAstcenc() {
-    if (const char* e = std::getenv("NEMI_ASTCENC"); e && *e && executable(e)) return e;
-    static const char* names[] = {"astcenc", "astcenc-avx2", "astcenc-sse4.1", "astcenc-sse2", "astcenc-neon"};
-    std::vector<fs::path> dirs;
-    if (const char* home = std::getenv(
 #if defined(_WIN32)
-            "USERPROFILE"
+    constexpr bool windows = true;
 #else
-            "HOME"
+    constexpr bool windows = false;
 #endif
-            ); home && *home) {
-        for (const char* data : {".nemi", ".aiverse"}) {   // the second one: installed before 6.0
-            dirs.push_back(fs::path(home) / data / "toolchains" / "astcenc" / "bin");
-            dirs.push_back(fs::path(home) / data / "toolchains" / "astcenc");
-        }
-    }
-    if (const char* path = std::getenv("PATH")) {
-        std::string p = path;
-#if defined(_WIN32)
-        const char sep = ';';
-#else
-        const char sep = ':';
-#endif
-        size_t a = 0;
-        while (a <= p.size()) {
-            size_t b = p.find(sep, a);
-            if (b == std::string::npos) b = p.size();
-            if (b > a) dirs.emplace_back(p.substr(a, b - a));
-            a = b + 1;
-        }
-    }
-    for (const auto& d : dirs)
-        for (const char* n : names) {
-            fs::path c = d / n;
-#if defined(_WIN32)
-            c += ".exe";
-#endif
-            if (executable(c)) return c.string();
-        }
-    return "";
+    const std::string said = environment("NEMI_ASTCENC"), home = environment(windows ? "USERPROFILE" : "HOME"), path = environment("PATH");
+    const EditorMemory memory;
+    return text(nemi_editor_fdg_astc_encoder(given(said), given(home), given(path), windows));
 }
 
 bool readAstcFile(const std::string& bytes, int& bx, int& by, int& w, int& h, std::string& blocks) {
@@ -146,68 +123,24 @@ std::string makeAstcKtx2(int block, bool srgb, int width, int height, const std:
 
 bool encodeAstcKtx2(const unsigned char* rgba, int width, int height, const AstcOptions& opt, const std::string& encoder,
                     const std::string& tmpDir, std::string& ktx2, std::string& err) {
-    if (encoder.empty()) { err = "astcenc not found (NEMI_ASTCENC, ~/.nemi/toolchains/astcenc or PATH)"; return false; }
-    if (opt.block != 4 && opt.block != 6) { err = "ASTC block must be 4x4 or 6x6"; return false; }
-    if (width <= 0 || height <= 0) { err = "empty image"; return false; }
-    std::error_code ec;
-    fs::create_directories(tmpDir, ec);
-    std::vector<unsigned char> level(rgba, rgba + size_t(width) * size_t(height) * 4);
-    int w = width, h = height;
-    std::vector<std::string> levels;
-    const std::string blockArg = opt.block == 6 ? "6x6" : "4x4";
-    const std::string preset = opt.quality == "fastest" || opt.quality == "fast" || opt.quality == "thorough" ? opt.quality : "medium";
-    for (int l = 0;; ++l) {
-        const fs::path in = fs::path(tmpDir) / ("level" + std::to_string(l) + ".tga"), out = fs::path(tmpDir) / ("level" + std::to_string(l) + ".astc");
-        {
-            std::ofstream f(in, std::ios::binary);
-            const std::string t = fledge::tgaFile(level, w, h, opt.alpha);
-            f.write(t.data(), std::streamsize(t.size()));
-            if (!f) { err = "cannot write " + in.string(); return false; }
-        }
-        std::vector<std::string> args={opt.srgb?"-cs":"-cl",in.string(),out.string(),blockArg,"-"+preset,"-silent"};
-        if(!opt.alpha){args.push_back("-esw");args.push_back("rgb1");}
-        const int rc=runCodec(encoder,args);
-        std::string bytes, blocks;
-        int bx = 0, by = 0, aw = 0, ah = 0;
-        if (rc != 0 || !readFile(out, bytes) || !readAstcFile(bytes, bx, by, aw, ah, blocks) || bx != opt.block || by != opt.block || aw != w || ah != h) {
-            err = "astcenc failed on mip " + std::to_string(l) + " (" + std::to_string(w) + "x" + std::to_string(h) + ", exit " + std::to_string(rc) + ")";
-            fs::remove(in, ec); fs::remove(out, ec);
-            return false;
-        }
-        fs::remove(in, ec); fs::remove(out, ec);
-        levels.push_back(std::move(blocks));
-        if (!opt.mipmaps || (w == 1 && h == 1)) break;
-        level = opt.semanticMips ? render::bc_encode::nextMip(level, w, h, opt.srgb, opt.normal) : fledge::halvedPicture(level, w, h);
-        w = std::max(1, w / 2); h = std::max(1, h / 2);
-    }
-    ktx2 = makeAstcKtx2(opt.block, opt.srgb, width, height, levels);
-    return true;
+    const std::span px(rgba, width > 0 && height > 0 ? size_t(width) * size_t(height) * 4 : 0);
+    std::array<int32_t, 5> yes{opt.srgb, opt.mipmaps, opt.alpha, opt.semanticMips, opt.normal};
+    return made(ktx2, err, [&](fl_str* out) {
+        return nemi_editor_fdg_astc_file(given(encoder), tool(encoder), items(px), width, height, opt.block, items(std::span(yes)), given(opt.quality), given(tmpDir), out);
+    });
 }
 
-std::string findCompressonator(){
-    if(const char* p=std::getenv("NEMI_COMPRESSONATOR");p&&*p&&fs::path(p).is_absolute()&&executable(p))return p;
-    return {};
-}
-bool encodeCompressonatorDds(const std::string& input,const std::string& extension,int width,int height,
-    const std::string& format,bool mipmaps,const std::string& encoder,const std::string& tmpDir,std::string& dds,std::string& err){
-    if(encoder.empty()){err="Set NEMI_COMPRESSONATOR to the absolute Compressonator CLI executable";return false;}
-    if(width<8||height<8||width>1024||height>1024||input.empty()||input.size()>32u*1024u*1024u||
-       !((extension==".exr"&&(format=="bc6h"||format=="bc6hs"))||(extension==".png"&&format=="bc7"))){err="Invalid external BC input";return false;}
-    const auto in=fs::path(tmpDir)/("codec-source"+extension),out=fs::path(tmpDir)/"codec-result.dds";
-    if(fs::exists(in)||fs::exists(out)||fs::is_symlink(in)||fs::is_symlink(out)){err="Codec staging path exists";return false;}
-    {std::ofstream f(in,std::ios::binary);f.write(input.data(),std::streamsize(input.size()));f.close();if(!f){err="Cannot write codec source";return false;}}
-    int levels=1;for(int n=std::max(width,height);mipmaps&&n>1;n/=2)++levels;
-    const char* codecFormat = format == "bc7" ? "BC7" : (format == "bc6hs" ? "BC6H_SF" : "BC6H");
-    std::vector<std::string> args={"-fd",codecFormat,"-noprogress","-silent"};
-    if(mipmaps){args.push_back("-miplevels");args.push_back(std::to_string(levels));}
-    else args.push_back("-nomipmap");
-    args.push_back(in.string());args.push_back(out.string());
-    const int rc=runCodec(encoder,args);
+std::string findCompressonator() {
+    const std::string said = environment("NEMI_COMPRESSONATOR");
     std::error_code ec;
-    if(rc||fs::is_symlink(out)||!fs::is_regular_file(out,ec)||ec||fs::file_size(out,ec)>32u*1024u*1024u||ec||!readFile(out,dds)){
-        err="Compressonator failed or returned invalid DDS (exit "+std::to_string(rc)+")";return false;
-    }
-    return true;
+    return fs::path(said).is_absolute() && fs::is_regular_file(said, ec) ? said : std::string();
+}
+
+bool encodeCompressonatorDds(const std::string& input, const std::string& extension, int width, int height, const std::string& format, bool mipmaps,
+                             const std::string& encoder, const std::string& tmpDir, std::string& dds, std::string& err) {
+    return made(dds, err, [&](fl_str* out) {
+        return nemi_editor_fdg_bc_file(given(encoder), tool(encoder), given(input), given(extension), width, height, given(format), mipmaps, given(tmpDir), out);
+    });
 }
 
 } // namespace nemi::build
