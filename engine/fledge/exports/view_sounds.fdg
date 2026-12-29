@@ -1,0 +1,62 @@
+// Calls for the sounds of a game (game_sounds.fdg, engine/view/game/fledge/GameSounds.cpp). A document comes as JsonRows of engine/data/Json.h.
+use game_data
+use game_rows
+use game_sounds as sounds
+
+fn _bank(cues: [int], voices: [sounds.SoundVoice], weapons: [sounds.SoundWeapon], abilities, lacking: [int]) -> sounds.Bank {
+	return sounds.Bank { cues, voices, weapons, abilities, lacking }
+}
+
+@export(nemi_fdg_sounds_cue) fn cue(number: int) -> str = sounds.cue_name(number)
+
+@export(nemi_fdg_sounds_read) fn read(
+	cues: [int], voices: [sounds.SoundVoice], weapons: [sounds.SoundWeapon], abilities, lacking: [int], texts: [u8], spots: [game_data.TextSpot],
+	find: fn(str) -> int, warn: fn(str)
+) -> str {
+	return sounds.read(game_rows.Doc { text: texts, plain: texts, rows: spots }, _bank(cues, voices, weapons, abilities, lacking), find, warn)
+}
+
+@export(nemi_fdg_sounds_for) fn cue_for(
+	cues: [int], voices: [sounds.SoundVoice], weapons: [sounds.SoundWeapon], abilities, lacking: [int], kind, cue: int
+) -> int {
+	return sounds.cue_for(_bank(cues, voices, weapons, abilities, lacking), kind, cue)
+}
+
+@export(nemi_fdg_sounds_missing) fn missing(
+	cues: [int], voices: [sounds.SoundVoice], weapons: [sounds.SoundWeapon], abilities, lacking: [int], resource: long
+) -> int {
+	return sounds.missing(_bank(cues, voices, weapons, abilities, lacking), resource)
+}
+
+@export(nemi_fdg_sounds_plain) fn plain(
+	cues: [int], voices: [sounds.SoundVoice], weapons: [sounds.SoundWeapon], abilities, lacking: [int], cue: int
+) -> int {
+	return sounds.plain(_bank(cues, voices, weapons, abilities, lacking), cue)
+}
+
+@export(nemi_fdg_sounds_answer) fn answer(
+	cues: [int], voices: [sounds.SoundVoice], weapons: [sounds.SoundWeapon], abilities, lacking: [int], n: sounds.SoundNews
+) -> sounds.SoundAnswer {
+	return sounds.answer(_bank(cues, voices, weapons, abilities, lacking), n)
+}
+
+@export(nemi_fdg_sounds_alarm) fn alarm(
+	cues: [int], voices: [sounds.SoundVoice], weapons: [sounds.SoundWeapon], abilities, lacking: [int], kind: int, heard: f32, quiet: f64
+) -> int {
+	return sounds.alarm(_bank(cues, voices, weapons, abilities, lacking), kind, heard, quiet)
+}
+
+@export(nemi_fdg_sounds_order) fn order(
+	cues: [int], voices: [sounds.SoundVoice], weapons: [sounds.SoundWeapon], abilities, lacking: [int], kind, command: int
+) -> int {
+	return sounds.order(_bank(cues, voices, weapons, abilities, lacking), kind, command)
+}
+
+@export(nemi_fdg_sounds_click) fn click(v: sounds.SoundVoice, state: [sounds.SoundClicks], times: [f64], time: f64, clips: int) -> int {
+	return sounds.click(v, state, times, time, clips)
+}
+
+@export(nemi_fdg_sounds_cooled) fn cooled(heat: f32, seconds: f64) -> f32 = sounds.cooled(heat, seconds)
+@export(nemi_fdg_sounds_level) fn level(heat: f32) -> f32 = sounds.level(heat)
+@export(nemi_fdg_sounds_change) fn change(heat: f32, calm: f64, fights: bool) -> int = sounds.change(heat, calm, fights)
+@export(nemi_fdg_sounds_ear) fn ear(target, eye: vec3, usual: f32) -> sounds.SoundEar = sounds.ear(target, eye, usual)

@@ -1,7 +1,14 @@
 // The code of Studio and of the editor tools that is written in Fledge. Every @export is a C function; the headers next to
 // this file call them (docs/fledge-in-engine.md). A game does not contain this library.
+use asset_names
+use game_documents
+use game_projects
+use map_ops
+use object_ops
+use studio_links
 use agent_runs as agent_journal
 use agent_settings as agents
+use agent_session
 use agent_work
 use app_icons
 use area_edit
@@ -21,6 +28,7 @@ use build_settings as asks
 use build_window
 use building_ops
 use building_requests
+use building_rooms
 use cell_rows
 use cells as layers
 use cloud_ops
@@ -45,6 +53,17 @@ use heat_ops
 use icon_art
 use icon_set
 use inspector_edits
+use process_drag
+use scene_marks
+use studio_forms
+use studio_inspector
+use studio_layers
+use studio_map
+use studio_overlays
+use studio_preview
+use studio_telemetry
+use studio_tools
+use studio_viewport
 use launch_look
 use launch_screens as launch
 use language_ops
@@ -58,8 +77,10 @@ use tile_ops
 use water_bake
 use water_ops
 use map_tiles
+use markup_records
 use markup_words
 use material_rules
+use map_strew
 use modeling_ops
 use mods_ops
 use motion_ops
@@ -92,6 +113,7 @@ use strategic_ops
 use xr_ops
 use studio_plugins
 use surface_proxy as proxy
+use terrain_ops
 use time_series
 use ui_art
 use ui_controls
@@ -472,6 +494,19 @@ fn _land(w, h: int, corners, fine: [i16], levels: [i8], level: f32) -> ground.La
 
 @export(nemi_editor_fdg_plant_bloom_triangles) fn plant_bloom_triangles(rows, sides: int) -> [int] {
 	return plant.bloom_triangles(rows, sides)
+}
+
+// The finer ground of a map and things strewn over it (Relief.h).
+@export(nemi_editor_fdg_map_strewn) fn map_strewn(w, h, fine: int, detail, corners: [i16], levels: [i8], level: f32, rules: [f32], seed: int, turned: bool, there: [f32]) -> [f32] {
+	return map_strew.strewn(map_strew.HighGround { w, h, fine, detail, corners, levels, level }, rules, seed, turned, there)
+}
+
+@export(nemi_editor_fdg_map_follow) fn map_follow(corners: [i16], w, h, fine: int, detail: [i16], x0, z0, x1, z1: int) {
+	map_strew.follow(corners, w, h, fine, detail, x0, z0, x1, z1)
+}
+
+@export(nemi_editor_fdg_map_weights) fn map_weights(cells, painted: [u8], w, h, fine: int, kinds: [int]) -> [u8] {
+	return map_strew.weights(cells, painted, w, h, fine, kinds)
 }
 
 // Brushes for heights (Relief.h).
@@ -961,6 +996,20 @@ fn _put(change: agents.Change, place: [int]) -> str {
 @export(nemi_editor_fdg_agent_toml) fn agent_toml(text: [u8], name, command: str, args: [str], remove: bool, place: [int]) -> str {
 	return _put(agents.toml_change(text, name, command, args, remove), place)
 }
+
+// ---- what a page of Studio may send, see StudioForms.h
+
+@export(nemi_editor_fdg_form_name) fn form_name(s: str) -> bool = studio_forms.is_name(s)
+
+@export(nemi_editor_fdg_form_number) fn form_number(form: int, key: str, value: f64) -> bool = studio_forms.is_number(form, key, value)
+
+@export(nemi_editor_fdg_form_text) fn form_text(form: int, key, value: str) -> bool = studio_forms.is_text(form, key, value)
+
+@export(nemi_editor_fdg_form_flag) fn form_flag(form: int, key: str) -> bool = studio_forms.is_flag(form, key)
+
+@export(nemi_editor_fdg_form_picture) fn form_picture(key: str) -> bool = studio_forms.is_picture(key)
+
+@export(nemi_editor_fdg_facing_to_yaw) fn facing_to_yaw(facing: f64) -> f64 = studio_inspector.facing_to_yaw(facing)
 
 // ---- names and versions, see Names.h
 
@@ -1513,7 +1562,13 @@ fn _ops(group: str) -> [ops.Op] {
 		"fields" => field_ops.table()
 		"roads" => road_ops.table()
 		"routes" => route_ops.table()
+		"documents" => game_documents.table()
+		"projects" => game_projects.table()
+		"links" => studio_links.table()
+		"map" => map_ops.table()
+		"objects" => object_ops.table()
 		"tiles" => tile_ops.table()
+		"terrain" => terrain_ops.table()
 		"water" => water_ops.table()
 		"graph_drafts" => graph_drafts.table()
 		"graph_links" => graph_links.table()
@@ -1533,6 +1588,17 @@ fn _ops(group: str) -> [ops.Op] {
 		"project" => project_ops.table()
 		"build_window" => build_window.table()
 		"inspector_edits" => inspector_edits.table()
+		"process_drag" => process_drag.table()
+		"scene_marks" => scene_marks.table()
+		"studio_forms" => studio_forms.table()
+		"studio_inspector" => studio_inspector.table()
+		"studio_layers" => studio_layers.table()
+		"studio_map" => studio_map.table()
+		"studio_overlays" => studio_overlays.table()
+		"studio_preview" => studio_preview.table()
+		"studio_viewport" => studio_viewport.table()
+		"agent_session" => agent_session.table()
+		"studio_telemetry" => studio_telemetry.table()
 		"material_rules" => material_rules.table()
 		"asset_repairs" => asset_repairs.table()
 		"replay_presets" => replay_presets.table()
@@ -1583,6 +1649,47 @@ fn _ops(group: str) -> [ops.Op] {
 @export(nemi_editor_fdg_building_step) fn building_step(name: str, texts: [u8], spots: [int], second: int, rows: [int]) -> [str]! {
 	return _step(building_requests.table(), name, texts, spots, second, [], rows)
 }
+
+// The same for the rooms of a building (building_rooms.fdg).
+@export(nemi_editor_fdg_rooms_step) fn rooms_step(name: str, texts: [u8], spots: [int], rows: [int]) -> [str]! {
+	return _step(building_rooms.table(), name, texts, spots, 0, [], rows)
+}
+
+// Records of the MARKUP history (markup_records.fdg).
+@export(nemi_editor_fdg_markup_record) fn markup_record(surface: str, text, picture, second: [u8]) -> [u8]! {
+	return markup_records.encode(surface, text, picture, second)
+}
+
+@export(nemi_editor_fdg_markup_parts) fn markup_parts(record: [u8]) -> markup_records.Parts! {
+	return markup_records.decode(record)
+}
+
+@export(nemi_editor_fdg_markup_is_id) fn markup_is_id(id: str) -> bool = markup_records.is_id(id)
+
+@export(nemi_editor_fdg_markup_summary) fn markup_summary(text: str) -> str = markup_records.summary(text)
+
+// The panels of Studio (studio_tools.fdg).
+@export(nemi_editor_fdg_panel_ops) fn panel_ops(panel: str) -> [str] = studio_tools.of_panel(panel)
+
+@export(nemi_editor_fdg_panel_op_allowed) fn panel_op_allowed(op: str) -> bool = studio_tools.is_allowed(op)
+
+@export(nemi_editor_fdg_panel_op_reads) fn panel_op_reads(op: str) -> bool = studio_tools.only_reads(op)
+
+@export(nemi_editor_fdg_rows_that_fit) fn rows_that_fit(sizes, counts: [int], used, most: long) -> [int] = studio_layers.rows_that_fit(sizes, counts, used, most)
+
+@export(nemi_editor_fdg_asset_names) fn names_of_assets(text: [u8]) -> [int] = asset_names.named(text)
+
+@export(nemi_editor_fdg_asset_names_beside) fn names_beside(text: [u8]) -> [int] = asset_names.named_beside(text)
+
+@export(nemi_editor_fdg_asset_mentions) fn mentions_of(text, name: [u8], most: int) -> [int] = asset_names.mentions(text, name, most)
+
+@export(nemi_editor_fdg_preview_key) fn preview_key(code: str) -> int = studio_preview.key_of(code)
+
+@export(nemi_editor_fdg_request_changes) fn request_changes(method: str) -> bool = studio_tools.changes_document(method)
+
+@export(nemi_editor_fdg_panel_op_label) fn panel_op_label(op: str) -> str = studio_tools.label(op)
+
+@export(nemi_editor_fdg_quoted_files) fn quoted_files(text: str) -> [str] = studio_tools.quoted_files(text)
 
 fn _step(table: [ops.Op], name: str, texts: [u8], spots: [int], second: int, file: [u8], rows: [int]) -> [str]! {
 	for op in table {

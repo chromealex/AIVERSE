@@ -1,0 +1,494 @@
+// Ray tracing: acceleration structures of triangles (bottom) and of instances (top), for queries from compute. The contract is
+// engine/gfx/RayTracing.h. Every build has an encoder of its own in the commands of the frame, outside passes: they run in order, and Metal
+// tracks what they read and write. An object that is replaced stays until the frames that used it are done.
+use metal/api as m
+use metal/buffers
+use metal/state as s
+use objc
+
+const FAST_TRACE = 1 // AccelBuildFlags
+const FAST_BUILD = 2
+const UPDATE = 4
+const COMPACT = 8
+const INSTANCE = 15 // 4-byte values of an AccelInstance: 12 floats, user number, mask and flags, bottom level
+const PACKED = 17 // of an MTLAccelerationStructureUserIDInstanceDescriptor
+const MOST_USER = 0xFFFFFF
+const NOT_FINITE = 0x7F800000
+const FIRST_SLOT = 10
+const G_FIRST = 3 // of the row of a bottom level: flags, limit of bytes for the first build, number of geometries, and for each
+const G_SIZE = 9 // vertex buffer, offset, stride, vertices, index buffer, offset, indices, bytes of an index, opaque
+
+fn _count(d: s.Device, what: int, by: long) { d.ray_counts[what] = max(0, d.ray_counts[what]+by) }
+
+fn _refuse(d: s.Device, why: str) -> bool {
+	_count(d, s.REFUSED, 1)
+	d.host.fault(why)
+	return false
+}
+
+fn _ready(d: s.Device, what: str) -> bool {
+	if d.rays&&s.between(d) { return true }
+	d.host.fault($"Metal: {what} needs a frame, outside encoders, on a ray tracing device")
+	return false
+}
+
+fn has(d: s.Device, id: int) -> bool { return id>0&&id<=len(d.accels)&&d.accels[id-1].live }
+
+fn _retire(d: s.Device, object: objc.id) {
+	if !objc.is_nil(object) { push(d.retired, s.Retired { object, serial: d.frame }) }
+}
+
+fn _collect(d: s.Device) {
+	let done = s.fence(d)
+	var i = 0
+	while i<len(d.retired) {
+		if d.retired[i].serial<=done { remove(d.retired, i) } else { i++ }
+	}
+}
+
+fn _new(d: s.Device) -> int {
+	if len(d.free_accels)>0 { return pop(d.free_accels) }
+	let n = objc.nil()
+	push(d.accels, s.Accel {
+		live: false, made: n, top: false, state: s.ACCEL_EMPTY, flags: 0, bytes: 0, uncompacted: 0, scratch_bytes: 0, primitives: 0, serial: 0,
+		limit: 0, first_bytes: 0, attempted: false, compact_size: n, capacity: 0, scratch: n, rings: [], last: [], last_ids: [], built: false,
+		stamp: 0, place: 0
+	})
+	return len(d.accels)
+}
+
+fn _place(d: s.Device, top: bool, flags: long) -> int {
+	let id = _new(d)
+	let a = d.accels[id-1]
+	a.live = true
+	a.top = top
+	a.flags = flags
+	a.state = s.ACCEL_EMPTY
+	a.bytes = 0
+	a.uncompacted = 0
+	a.scratch_bytes = 0
+	a.primitives = 0
+	a.serial = 0
+	a.limit = 0
+	a.first_bytes = 0
+	a.attempted = false
+	a.capacity = 0
+	a.built = false
+	return id
+}
+
+fn _usage(flags: long) -> long { return (flags&UPDATE!=0 ? m.ACCEL_REFIT : 0)|(flags&FAST_BUILD!=0 ? m.ACCEL_FAST_BUILD : 0) }
+
+struct Sizes {
+	bytes: long
+	build: long
+	refit: long
+}
+
+fn _sizes(d: s.Device, about: objc.id) -> Sizes {
+	let w = d.words
+	objc.struct_u64x3(w, d.device, objc.sel("accelerationStructureSizesWithDescriptor:"), u64(objc.key(about)), 0)
+	return Sizes { bytes: long(w[0]), build: max(long(w[1]), 16), refit: max(long(w[2]), 16) }
+}
+
+fn _fits(limit, bytes, scratch, instances: long) -> bool {
+	return bytes>0&&bytes<=limit&&scratch<=limit-bytes&&instances<=limit-bytes-scratch
+}
+
+fn _private(d: s.Device, size: long) -> objc.id { return m.new_buffer(d.device, size, m.STORAGE_PRIVATE) }
+
+// ---- bottom levels
+
+fn _source(d: s.Device, id: int, end: long) -> bool { return buffers.has(d, id)&&!d.buffers[id-1].snapshot&&end>=0&&end<=d.buffers[id-1].size }
+
+fn _geometry(d: s.Device, row: ptr, i: int) -> objc.id {
+	let at = G_FIRST+i*G_SIZE
+	let vertices = s.int_at(row, at)
+	let from = s.at(row, at+1)
+	let stride = s.at(row, at+2)
+	let index = s.int_at(row, at+4)
+	let index_from = s.at(row, at+5)
+	let indices = s.at(row, at+6)
+	let width = s.at(row, at+7)
+	let outside = from<0||index_from<0||!_source(d, vertices, from+(s.at(row, at+3)-1)*stride+12)
+	if outside||!_source(d, index, index_from+indices*width) { return objc.nil() }
+	let t = objc.new("MTLAccelerationStructureTriangleGeometryDescriptor")
+	m.set_vertices(t, buffers.current(d, d.buffers[vertices-1]))
+	m.set_vertices_at(t, from)
+	m.set_vertex_stride(t, stride)
+	m.set_indices(t, buffers.current(d, d.buffers[index-1]))
+	m.set_indices_at(t, index_from)
+	m.set_index_type(t, width==2 ? m.INDEX_SHORT : m.INDEX_INT)
+	m.set_triangles(t, indices/3)
+	m.set_opaque(t, s.flag_at(row, at+8))
+	m.set_duplicates(t, s.flag_at(row, at+8))
+	return t
+}
+
+// nil: a buffer is wrong
+fn _bottom(d: s.Device, row: ptr) -> objc.id {
+	let list = objc.new("NSMutableArray")
+	for i in 0..s.int_at(row, 2) {
+		let g = _geometry(d, row, i)
+		if objc.is_nil(g) { return g }
+		m.add_object(list, g)
+	}
+	let about = objc.new("MTLPrimitiveAccelerationStructureDescriptor")
+	m.set_geometries(about, list)
+	m.set_usage(about, _usage(s.at(row, 0)))
+	return about
+}
+
+fn _triangles(row: ptr) -> long {
+	var all: long = 0
+	for i in 0..s.int_at(row, 2) { all += s.at(row, G_FIRST+i*G_SIZE+6)/3 }
+	return all
+}
+
+const WRONG_GEOMETRY = "Metal: BLAS geometry needs in-range vertex/index buffers"
+
+fn create_bottom(d: s.Device, row: ptr, label: str) -> long {
+	if !_ready(d, "a BLAS build") { return 0 }
+	_collect(d)
+	if s.at(row, 2)<1 {
+		_refuse(d, "Metal: invalid BLAS description or no frame")
+		return 0
+	}
+	let about = _bottom(d, row)
+	if objc.is_nil(about) {
+		_refuse(d, WRONG_GEOMETRY)
+		return 0
+	}
+	let z = _sizes(d, about)
+	let limit = s.at(row, 1)
+	if limit!=0&&!_fits(limit, z.bytes, z.build, 0) {
+		_refuse(d, "Metal: BLAS initial build budget")
+		return 0
+	}
+	let made = m.new_accel(d.device, z.bytes)
+	let scratch = _private(d, z.build)
+	if objc.is_nil(made)||objc.is_nil(scratch) {
+		_refuse(d, "Metal: BLAS allocation failed")
+		return 0
+	}
+	if label!="" { m.set_label(made, objc.nsstr(label)) }
+	let e = m.accel_encoder(d.cmd)
+	m.build_accel(e, made, about, scratch, 0)
+	m.end_encoding(e)
+	let flags = s.at(row, 0)
+	let id = _place(d, false, flags)
+	let a = d.accels[id-1]
+	a.made = made
+	if flags&COMPACT!=0 {
+		a.compact_size = s.new_shared(d, 4)
+		if !objc.is_nil(a.compact_size) {
+			m.put_int(m.contents(a.compact_size), 0, 0)
+			let q = m.accel_encoder(d.cmd)
+			m.write_compact_size(q, made, a.compact_size, 0)
+			m.end_encoding(q)
+		}
+	}
+	_retire(d, scratch)
+	a.state = s.ACCEL_ENCODED
+	a.bytes = m.size(made)
+	a.uncompacted = a.bytes
+	a.scratch_bytes = z.build
+	a.primitives = _triangles(row)
+	a.serial = d.frame
+	if limit!=0 { a.first_bytes = z.bytes+z.build }
+	_count(d, s.BOTTOM_BUILDS, 1)
+	_count(d, s.LIVE_BOTTOM, 1)
+	_count(d, s.ACCEL_BYTES, a.bytes)
+	return id
+}
+
+fn refit_bottom(d: s.Device, id: int, row: ptr) -> bool {
+	if !_ready(d, "a BLAS refit") { return false }
+	_collect(d)
+	if s.at(row, 2)<1||!has(d, id)||d.accels[id-1].top||d.accels[id-1].flags&UPDATE==0 {
+		return _refuse(d, "Metal: BLAS refit needs an updatable BLAS")
+	}
+	let a = d.accels[id-1]
+	let about = _bottom(d, row)
+	if objc.is_nil(about) { return _refuse(d, WRONG_GEOMETRY) }
+	if _triangles(row)!=a.primitives { return _refuse(d, "Metal: BLAS refit triangle count differs from the build") }
+	let scratch = _private(d, _sizes(d, about).refit)
+	if objc.is_nil(scratch) { return _refuse(d, "Metal: BLAS refit scratch allocation failed") }
+	let e = m.accel_encoder(d.cmd)
+	m.refit_accel(e, a.made, about, objc.nil(), scratch, 0)
+	m.end_encoding(e)
+	_retire(d, scratch)
+	a.state = s.ACCEL_ENCODED
+	a.serial = d.frame
+	_count(d, s.BOTTOM_REFITS, 1)
+	return true
+}
+
+// A smaller copy in place of the object, when the frame of its build is done. False: not yet, or nothing to gain.
+fn compact(d: s.Device, id: int) -> bool {
+	if !d.rays||!s.between(d)||!has(d, id) { return false }
+	let a = d.accels[id-1]
+	if a.top||objc.is_nil(a.compact_size)||a.flags&UPDATE!=0||a.state==s.ACCEL_COMPACTED||a.serial>s.fence(d) { return false }
+	let bytes = long(m.get_int(m.contents(a.compact_size), 0))&0xFFFFFFFF
+	if bytes==0 { return false }
+	if bytes>=a.bytes {
+		a.state = s.ACCEL_COMPACTED
+		a.compact_size = objc.nil()
+		return false
+	}
+	let to = m.new_accel(d.device, bytes)
+	if objc.is_nil(to) { return false }
+	let e = m.accel_encoder(d.cmd)
+	m.compact_accel(e, a.made, to)
+	m.end_encoding(e)
+	_retire(d, a.made) // top levels and queries of the frames in flight may still read it
+	a.made = to
+	_count(d, s.ACCEL_BYTES, m.size(to)-a.bytes)
+	a.bytes = m.size(to)
+	a.compact_size = objc.nil()
+	a.state = s.ACCEL_COMPACTED
+	a.serial = d.frame
+	_count(d, s.COMPACTIONS, 1)
+	return true
+}
+
+// ---- top levels
+
+fn create_top(d: s.Device, most, flags, limit: long) -> long {
+	let both = FAST_TRACE|FAST_BUILD
+	if !d.rays||most<1||limit!=0&&flags&(UPDATE|COMPACT)!=0||flags&both==both {
+		d.host.fault("Metal: invalid TLAS description")
+		return 0
+	}
+	let id = _place(d, true, flags&~COMPACT) // the first build makes the object: its size depends on the bottom levels
+	d.accels[id-1].capacity = most
+	d.accels[id-1].limit = limit
+	_count(d, s.LIVE_TOP, 1)
+	return id
+}
+
+// The bottom level of an instance, 0 if the instance is wrong.
+fn _bottom_of(d: s.Device, from: ptr, at: long) -> int {
+	for i in 0..12 {
+		if m.get_int(from, at+i)&NOT_FINITE==NOT_FINITE { return 0 }
+	}
+	let id = m.get_int(from, at+14)
+	let user = m.get_int(from, at+12)
+	if user<0||user>MOST_USER||m.get_int(from, at+13)>>8&12==12||!has(d, id) { return 0 }
+	let b = d.accels[id-1]
+	return b.top||b.state==s.ACCEL_EMPTY||b.state==s.ACCEL_FAILED ? 0 : id
+}
+
+fn _all_good(d: s.Device, from: ptr, count: long) -> bool {
+	for i in 0..count {
+		if _bottom_of(d, from, i*INSTANCE)==0 { return false }
+	}
+	return true
+}
+
+// Gives every bottom level that is used its place, in the order of first use. Whether they are those of the build before.
+fn _use(d: s.Device, t: s.Accel, from: ptr, count: long) -> bool {
+	d.ray_stamp++
+	var same = t.built
+	var n = 0
+	for i in 0..count {
+		let id = m.get_int(from, i*INSTANCE+14)
+		let b = d.accels[id-1]
+		if b.stamp==d.ray_stamp { continue }
+		b.stamp = d.ray_stamp
+		b.place = n
+		if n<len(t.last_ids) {
+			same = same&&t.last_ids[n]==id&&objc.key(t.last[n])==objc.key(b.made)
+			t.last_ids[n] = id
+			t.last[n] = b.made
+		} else {
+			same = false
+			push(t.last_ids, id)
+			push(t.last, b.made)
+		}
+		n++
+	}
+	same = same&&n==len(t.last)
+	while len(t.last)>n {
+		pop(t.last)
+		pop(t.last_ids)
+	}
+	return same
+}
+
+fn _pack(d: s.Device, to, from: ptr, count: long) {
+	for i in 0..count {
+		let a = i*INSTANCE
+		let b = i*PACKED
+		for column in 0..4 {
+			for line in 0..3 { m.put_int(to, b+column*3+line, m.get_int(from, a+line*4+column)) }
+		}
+		let more = m.get_int(from, a+13)
+		// The same four flags, but the second says that the front is counter-clockwise, which is so without a flip.
+		m.put_int(to, b+12, (more>>8&15)^2)
+		m.put_int(to, b+13, more&0xFF)
+		m.put_int(to, b+14, 0)
+		m.put_int(to, b+15, d.accels[m.get_int(from, a+14)-1].place)
+		m.put_int(to, b+16, m.get_int(from, a+12))
+	}
+}
+
+// `from` doubled until `need` fits; 0 for sizes that no buffer has.
+fn _doubled(need, from: long) -> long {
+	if need<0||need>1<<48 { return 0 }
+	var n = from
+	while n<need { n *= 2 }
+	return n
+}
+
+// A buffer for the instances that no frame in flight reads.
+fn _ring(d: s.Device, t: s.Accel, bytes: long) -> objc.id {
+	let done = s.fence(d)
+	var n = 0
+	while n<len(t.rings)&&(t.rings[n].serial>done||t.rings[n].serial==d.frame) { n++ }
+	if n==len(t.rings) { push(t.rings, s.Ring { buffer: objc.nil(), size: 0, serial: 0 }) }
+	let r = t.rings[n]
+	if r.size<bytes {
+		_count(d, s.INSTANCE_BYTES, -r.size)
+		r.size = 0
+		let size = _doubled(bytes, 4096)
+		r.buffer = s.new_shared(d, size)
+		if objc.is_nil(r.buffer) { return r.buffer }
+		r.size = size
+		_count(d, s.INSTANCE_BYTES, size)
+	}
+	r.serial = d.frame
+	return r.buffer
+}
+
+fn _top(t: s.Accel, buffer: objc.id, count: long) -> objc.id {
+	let list = objc.new("NSMutableArray")
+	for b in t.last { m.add_object(list, b) }
+	let about = objc.new("MTLInstanceAccelerationStructureDescriptor")
+	m.set_bottoms(about, list)
+	m.set_instance_count(about, count)
+	m.set_instance_buffer(about, buffer)
+	m.set_instance_buffer_at(about, 0)
+	m.set_instance_stride(about, PACKED*4)
+	m.set_instance_type(about, m.INSTANCE_USER_ID)
+	m.set_usage(about, _usage(t.flags))
+	return about
+}
+
+// Room for a top level and its scratch; "" or what is wrong. A new object is not built.
+fn _room(d: s.Device, t: s.Accel, bytes, scratch: long) -> str {
+	if objc.is_nil(t.made)||m.size(t.made)<bytes {
+		_retire(d, t.made)
+		_count(d, s.ACCEL_BYTES, -t.bytes)
+		t.bytes = 0
+		t.built = false
+		t.made = m.new_accel(d.device, bytes)
+		if objc.is_nil(t.made) { return "Metal: TLAS allocation failed" }
+		t.bytes = m.size(t.made)
+		t.uncompacted = t.bytes
+		_count(d, s.ACCEL_BYTES, t.bytes)
+	}
+	if objc.is_nil(t.scratch)||t.scratch_bytes<scratch {
+		_retire(d, t.scratch)
+		_count(d, s.SCRATCH_BYTES, -t.scratch_bytes)
+		t.scratch_bytes = 0
+		t.scratch = _private(d, scratch)
+		if objc.is_nil(t.scratch) { return "Metal: TLAS scratch allocation failed" }
+		t.scratch_bytes = scratch
+		_count(d, s.SCRATCH_BYTES, scratch)
+	}
+	return ""
+}
+
+// `instances`: an array of AccelInstance. A refit is made only where it is legal: the bottom levels and the count of the build before.
+fn build_top(d: s.Device, id: int, instances: ptr, count: long, refit: bool) -> bool {
+	if !_ready(d, "a TLAS build") { return false }
+	_collect(d)
+	if !has(d, id)||!d.accels[id-1].top||count<0||count>d.accels[id-1].capacity||count>0&&m.is_null(instances) {
+		return _refuse(d, "Metal: TLAS build exceeds capacity or handle is not a TLAS")
+	}
+	let t = d.accels[id-1]
+	if t.limit!=0 {
+		if t.attempted||refit||count!=t.capacity { return _refuse(d, "Metal: capped TLAS is single-build") }
+		t.attempted = true
+	}
+	if !_all_good(d, instances, count) { return _refuse(d, "Metal: TLAS instance references an invalid or unbuilt BLAS") }
+	let bytes = max(count*PACKED*4, PACKED*4)
+	let ring = _doubled(bytes, 4096)
+	if t.limit!=0&&(ring==0||ring>=t.limit) { return _refuse(d, "Metal: TLAS instance budget") }
+	let buffer = _ring(d, t, bytes)
+	if objc.is_nil(buffer) { return _refuse(d, "Metal: TLAS instance buffer allocation failed") }
+	let same = _use(d, t, instances, count)
+	_pack(d, m.contents(buffer), instances, count)
+	let about = _top(t, buffer, count)
+	let z = _sizes(d, about)
+	let scratch = max(z.build, z.refit)
+	if t.limit!=0&&!_fits(t.limit, z.bytes, scratch, ring) { return _refuse(d, "Metal: TLAS initial build budget") }
+	let wrong = _room(d, t, z.bytes, scratch)
+	if wrong!="" { return _refuse(d, wrong) }
+	let again = refit&&t.flags&UPDATE!=0&&same&&t.built&&t.primitives==count
+	let e = m.accel_encoder(d.cmd)
+	if again { m.refit_accel(e, t.made, about, objc.nil(), t.scratch, 0) } else { m.build_accel(e, t.made, about, t.scratch, 0) }
+	m.end_encoding(e)
+	t.built = true
+	t.state = s.ACCEL_ENCODED
+	t.primitives = count
+	t.serial = d.frame
+	if t.limit!=0 { t.first_bytes = z.bytes+scratch+ring }
+	_count(d, again ? s.TOP_REFITS : s.TOP_BUILDS, 1)
+	return true
+}
+
+fn destroy(d: s.Device, id: int) {
+	if !has(d, id) { return }
+	let a = d.accels[id-1]
+	_count(d, a.top ? s.LIVE_TOP : s.LIVE_BOTTOM, -1)
+	_count(d, s.ACCEL_BYTES, -a.bytes)
+	_retire(d, a.made)
+	if a.top {
+		_retire(d, a.scratch)
+		_count(d, s.SCRATCH_BYTES, -a.scratch_bytes)
+	}
+	while len(a.rings)>0 {
+		let r = pop(a.rings)
+		_retire(d, r.buffer)
+		_count(d, s.INSTANCE_BYTES, -r.size)
+	}
+	while len(a.last)>0 {
+		pop(a.last)
+		pop(a.last_ids)
+	}
+	a.made = objc.nil()
+	a.scratch = objc.nil()
+	a.compact_size = objc.nil()
+	a.live = false
+	push(d.free_accels, id)
+}
+
+// Row: top level, state, bytes, scratch bytes, bytes before compaction, triangles or instances, frame of the build, bytes of the
+// first build.
+fn info(d: s.Device, id: int, to: ptr) -> bool {
+	if !has(d, id) { return false }
+	let a = d.accels[id-1]
+	s.put(to, 0, s.shown(a.top))
+	s.put(to, 1, a.state==s.ACCEL_ENCODED&&a.serial<=s.fence(d) ? s.ACCEL_BUILT : a.state)
+	s.put(to, 2, a.bytes)
+	s.put(to, 3, a.scratch_bytes)
+	s.put(to, 4, a.uncompacted)
+	s.put(to, 5, a.primitives)
+	s.put(to, 6, a.serial)
+	s.put(to, 7, a.first_bytes)
+	return true
+}
+
+fn stats(d: s.Device, to: ptr) {
+	for i in 0..s.RAY_COUNTS { s.put(to, i, d.ray_counts[i]) }
+}
+
+// All bottom levels must be named, else the GPU may not have them.
+fn bind(d: s.Device, slot, id: int) -> bool {
+	if !d.rays||!d.in_compute||slot<0||slot>3||!has(d, id)||!d.accels[id-1].top||!d.accels[id-1].built { return false }
+	m.set_accel(d.computing, d.accels[id-1].made, FIRST_SLOT+slot)
+	for b in d.accels[id-1].last { m.use_resource(d.computing, b, m.READS) }
+	return true
+}

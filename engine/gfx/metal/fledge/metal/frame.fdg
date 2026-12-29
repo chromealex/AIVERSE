@@ -1,0 +1,255 @@
+// Frames: the drawable, the command buffer, the wait for the GPU, and what waits for work that has been sent.
+use metal/api as m
+use metal/buffers
+use metal/compute
+use metal/reads
+use metal/state as s
+use metal/timing
+use objc
+
+// Up to FLIGHT frames may be with the GPU; what a frame slot holds is free when the frame before in it is done.
+fn _slot_free(d: s.Device) {
+	s.poll(d)
+	while len(d.sent)>=s.FLIGHT {
+		let oldest = d.sent[0]
+		if !s.wait(d, oldest.command, "frame slot")&&m.status(oldest.command)<m.STATUS_COMPLETED {
+			s.fail_device(d)
+			return
+		}
+		s.poll(d)
+	}
+}
+
+// The texture of the screen for a pass, taken when it is first needed.
+fn screen(d: s.Device) -> objc.id {
+	if objc.is_nil(d.drawable)&&d.pending {
+		d.pending = false
+		d.host.timed(true)
+		d.drawable = m.next_drawable(d.layer)
+		d.host.timed(false)
+		d.drawable_texture = objc.is_nil(d.drawable) ? objc.nil() : m.drawable_texture(d.drawable)
+	}
+	return d.drawable_texture
+}
+
+fn _depth(d: s.Device, w, h: int) {
+	if !objc.is_nil(d.depth)&&d.depth_w==w&&d.depth_h==h { return }
+	let about = objc.new("MTLTextureDescriptor")
+	m.set_type(about, m.TYPE_2D)
+	m.set_pixel_format(about, m.PF_DEPTH32_FLOAT)
+	m.set_width(about, w)
+	m.set_height(about, h)
+	m.set_usage(about, m.USE_TARGET)
+	m.set_storage_mode(about, m.STORAGE_MODE_PRIVATE)
+	d.depth = m.new_texture(d.device, about)
+	d.depth_w = w
+	d.depth_h = h
+}
+
+fn _readable(d: s.Device) { m.set_framebuffer_only(d.layer, !d.set.clip&&!d.readable&&d.capture==0) }
+
+fn set_readable(d: s.Device, on: bool) {
+	d.readable = on
+	_readable(d)
+}
+
+// The ticket of the next picture of the screen. The drawable of now may not be readable.
+fn capture_next(d: s.Device, ticket: long) {
+	let ready = d.set.clip||!objc.is_nil(d.drawable_texture)&&!m.framebuffer_only(d.drawable_texture)
+	if d.capture!=0 { d.host.room(d.capture, 0, 0, 0) }
+	d.capture = ticket
+	d.capture_wait = ready ? 0 : 1
+	_readable(d)
+}
+
+fn deliver(d: s.Device) {
+	reads.film(d)
+	if len(d.reads)>0 { reads.deliver(d) }
+}
+
+// One frame for Xcode, NEMI_METAL_TRACE_FRAME: it must begin before the command buffer exists.
+fn _trace(d: s.Device) {
+	if d.trace_frame==0||d.trace_frame!=d.frame { return }
+	d.trace_frame = 0
+	let captures = m.shared_captures(objc.cls("MTLCaptureManager"))
+	if !m.supports_destination(captures, m.TRACE_DOCUMENT) {
+		d.host.say("[metal-gputrace] UNSUPPORTED: GPUTraceDocument destination")
+		return
+	}
+	let about = objc.new("MTLCaptureDescriptor")
+	m.set_capture_object(about, d.queue)
+	m.set_destination(about, m.TRACE_DOCUMENT)
+	m.set_output(about, m.file_url(objc.cls("NSURL"), objc.nsstr(d.trace_path)))
+	let e = s.no_error(d)
+	d.tracing = m.start_capture(captures, about, e)
+	let why = d.tracing ? "" : " reason="+s.error_text(e, "unknown")
+	s.show(d, s.SEEN_TRACING, s.shown(d.tracing))
+	d.host.say((d.tracing ? "[metal-gputrace] START" : "[metal-gputrace] FAILED")+$" frame={d.frame}{why}")
+}
+
+fn _recording(d: s.Device, on: bool) {
+	d.recording = on
+	s.show(d, s.SEEN_FRAME, s.shown(on))
+}
+
+// Buffers of a scene are not held once the frame slot comes back, even if the scenes after it draw nothing in this way.
+fn _release_ordered(d: s.Device) {
+	d.ordered_next = 0
+	for b in d.ordered[s.slot(d)] {
+		b.source = objc.nil()
+		b.indices = objc.nil()
+	}
+}
+
+fn begin(d: s.Device, w, h: int, shows: bool) -> bool {
+	if d.recording { return false }
+	d.fb_w = w
+	d.fb_h = h
+	_slot_free(d)
+	d.frame++
+	s.show(d, s.SEEN_SERIAL, d.frame)
+	_trace(d)
+	d.uniform_page = 0
+	d.icb_next = 0
+	d.gpu_icb_next = 0
+	d.icb_bytes = 0
+	_release_ordered(d)
+	d.presenting = shows
+	d.drawable = objc.nil()
+	d.drawable_texture = objc.nil()
+	d.pending = shows
+	if shows {
+		m.set_drawable_size(d.layer, f64(w), f64(h))
+		if !d.set.late { screen(d) }
+		_depth(d, w, h)
+	}
+	d.cmd = m.command_buffer(d.queue)
+	if objc.is_nil(d.cmd) {
+		d.drawable = objc.nil()
+		d.drawable_texture = objc.nil()
+		d.pending = false
+		s.fail_device(d)
+		return false
+	}
+	_recording(d, true)
+	d.first_pass = true
+	if shows { timing.begin_models(d) }
+	timing.begin_line(d)
+	return true
+}
+
+fn end_icb(d: s.Device) {
+	if !d.in_icb { return }
+	m.end_encoding(d.icb_blit)
+	d.icb_blit = objc.nil()
+	d.in_icb = false
+}
+
+fn end(d: s.Device) {
+	if !d.recording { return }
+	end_icb(d)
+	compute.end(d)
+	if d.in_pass { m.end_encoding(d.enc) }
+	s.enter(d, objc.nil())
+	timing.end_scope(d) // even if nobody has ended it
+	if d.capture!=0&&!objc.is_nil(d.drawable_texture) {
+		if d.capture_wait>0||m.framebuffer_only(d.drawable_texture) { d.capture_wait-- } else {
+			reads.screen(d, d.drawable_texture, d.capture)
+			s.show(d, s.SEEN_CAPTURED, d.frame)
+			d.capture = 0
+			_readable(d)
+		}
+	}
+	timing.end_models(d)
+	if !objc.is_nil(d.drawable) { m.present(d.cmd, d.drawable) }
+	d.last = s.Sent { command: d.cmd, serial: d.frame, shown: d.presenting }
+	push(d.sent, d.last)
+	m.commit(d.cmd)
+	if d.tracing {
+		m.stop_capture(m.shared_captures(objc.cls("MTLCaptureManager")))
+		d.tracing = false
+		s.show(d, s.SEEN_TRACING, 0)
+		d.host.say($"[metal-gputrace] STOP frame={d.frame}")
+	}
+	d.times.line_open = false
+	d.cmd = objc.nil()
+	_recording(d, false)
+	d.drawable = objc.nil()
+	d.drawable_texture = objc.nil()
+	d.pending = false
+}
+
+// ---- waiting
+
+// All frames that have been sent. The one that records cannot be waited for.
+fn wait_sent(d: s.Device) -> bool {
+	if !d.healthy||s.busy(d) { return false }
+	if d.last.serial>0&&!s.wait(d, d.last.command, "waitForSubmittedGpuWork") {
+		s.fail_device(d)
+		return false
+	}
+	s.poll(d)
+	return true
+}
+
+fn _barrier(d: s.Device, why: str) -> bool {
+	if s.busy(d) { return false }
+	let cb = m.command_buffer(d.queue)
+	if objc.is_nil(cb) { return false }
+	m.commit(cb)
+	if s.wait(d, cb, why) { return true }
+	s.fail_device(d)
+	return false
+}
+
+// Everything that has been sent, also uploads outside of frames.
+fn wait_idle(d: s.Device) -> bool {
+	if !_barrier(d, "waitIdle") { return false }
+	s.poll(d)
+	deliver(d)
+	return true
+}
+
+fn wait_resources(d: s.Device) -> bool {
+	if !_barrier(d, "waitForResourceIdle") { return false }
+	s.poll(d)
+	return true
+}
+
+// ---- markers: whether the GPU is done with what was sent before one
+
+const PENDING = 0
+const COMPLETE = 1
+const FAILED = 2
+
+fn begin_retirement(d: s.Device) -> long {
+	if s.busy(d)||!d.healthy { return 0 }
+	let cb = m.command_buffer(d.queue)
+	if objc.is_nil(cb) { return 0 }
+	m.commit(cb)
+	push(d.markers, s.Marker { token: d.next_marker, command: cb })
+	d.next_marker++
+	return d.next_marker-1
+}
+
+fn _marker(d: s.Device, token: long) -> int {
+	for i in 0..len(d.markers) {
+		if d.markers[i].token==token { return i }
+	}
+	return -1
+}
+
+fn retirement(d: s.Device, token: long) -> int {
+	let i = _marker(d, token)
+	if i<0 { return FAILED }
+	let status = m.status(d.markers[i].command)
+	return status==m.STATUS_COMPLETED ? COMPLETE : status==m.STATUS_ERROR ? FAILED : PENDING
+}
+
+// `idle`: the queue is known to be empty.
+fn end_retirement(d: s.Device, token: long, idle: bool) {
+	if idle||retirement(d, token)==COMPLETE {
+		let i = _marker(d, token)
+		if i>=0 { remove(d.markers, i) }
+	}
+}

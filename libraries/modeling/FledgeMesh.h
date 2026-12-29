@@ -1,56 +1,90 @@
 #pragma once
-// Meshes of the modeling library as the Fledge parts take and give them. Only for the .cpp files of this folder.
-#include <engine/fledge/Shapes.h>
+// Documents and meshes of the modeling library as the Fledge parts take and give them. Only for the .cpp files of this folder.
+#include "engine/fledge/Call.h"
 #include <nemilib/modeling/Modeling.h>
+#include <algorithm>
 #include <cstddef>
+#include <cstring>
+#include <exception>
 
 namespace nemi::modeling {
 
-static_assert(sizeof(ModelVertex) == sizeof(fledge::FullVertex) && offsetof(ModelVertex, uv) == offsetof(fledge::FullVertex, u) &&
-              offsetof(ModelVertex, color) == offsetof(fledge::FullVertex, color) && sizeof(float3) == sizeof(fledge::EditPlace));
+static_assert(sizeof(ModelVertex) == sizeof(Full) && offsetof(ModelVertex, uv) == offsetof(Full, u) && offsetof(ModelVertex, color) == offsetof(Full, color));
 
-inline fledge::EditPlace place(float3 v) { return {v.x, v.y, v.z}; }
-
-inline std::vector<fledge::EditPlace> places(const Mesh& m) {
-    std::vector<fledge::EditPlace> out;
-    out.reserve(m.vertices.size());
-    for (const auto& v : m.vertices) out.push_back(place(v.pos));
-    return out;
+inline void need(int32_t failed) {
+    if (failed) require(false, nemi_fdg_error());
 }
 
-// The vertices themselves, to change them in place.
-inline std::span<fledge::FullVertex> full(std::vector<ModelVertex>& vertices) {
-    return {reinterpret_cast<fledge::FullVertex*>(vertices.data()), vertices.size()};
-}
+template <class T> auto all(const std::vector<T>& list) { return fledge::detail::items(std::span(list)); }
+template <class T> auto one(T& of) { return fledge::detail::items(std::span(&of, 1)); }
 
-inline Mesh meshOf(fledge::SurfaceMesh made) {
-    require(made.failure.empty(), made.failure);
-    Mesh m;
-    m.vertices.reserve(made.vertices.size());
-    for (const auto& p : made.vertices) {
-        ModelVertex v{};
-        v.pos = {p.position.x, p.position.y, p.position.z};
-        v.nrm = {p.normal.x, p.normal.y, p.normal.z};
-        v.uv = {p.u, p.v};
-        m.vertices.push_back(v);
+// A document for a call.
+class Asked {
+public:
+    explicit Asked(const Json& what) { given_.add(what); }
+    auto texts() const { return fledge::detail::items(std::span(reinterpret_cast<const uint8_t*>(given_.texts.data()), given_.texts.size())); }
+    auto rows() const { return fledge::detail::items(std::span(given_.rows.data(), given_.rows.size())); }
+
+private:
+    JsonRows given_;
+};
+
+// What a call may ask while it works: whether to stop, and the files that a document names: the font of a text (kind 0), a drawing (kind 1).
+std::string readShapeFile(const std::string& name, int kind);
+class Shelf {
+public:
+    explicit Shelf(const std::atomic<bool>* cancel) : cancel_(cancel) {}
+    fl_fn_void__bool stopped() {
+        return {[](void* self) { const auto* cancel = static_cast<Shelf*>(self)->cancel_; return cancel && cancel->load(); }, this};
     }
-    m.indices = std::move(made.indices);
-    return m;
-}
-
-// UVs, colours and the rest are those of the vertex that each one comes from.
-inline void take(Mesh& m, fledge::EditedMesh made) {
-    require(made.failure.empty(), made.failure);
-    std::vector<ModelVertex> vertices;
-    vertices.reserve(made.vertices.size());
-    for (const auto& p : made.vertices) {
-        auto v = p.source < 0 ? ModelVertex{} : m.vertices[size_t(p.source)];
-        v.pos = {p.position.x, p.position.y, p.position.z};
-        v.nrm = {p.normal.x, p.normal.y, p.normal.z};
-        vertices.push_back(v);
+    fl_fn_str_int__int open() {
+        return {[](void* self, fl_str name, int32_t kind) { return static_cast<Shelf*>(self)->take(fledge::detail::text(name), kind); }, this};
     }
-    m.vertices = std::move(vertices);
-    m.indices = std::move(made.indices);
+    fl_fn_int__long part() {
+        return {[](void* self, int32_t from) {
+                    const std::string& all = static_cast<Shelf*>(self)->file_;
+                    int64_t out = 0;
+                    std::memcpy(&out, all.data() + from, std::min<size_t>(8, all.size() - size_t(from)));
+                    return out;
+                }, this};
+    }
+    // What stopped the call.
+    void need(int32_t failed) const {
+        if (!failed) return;
+        if (error_) std::rethrow_exception(error_);
+        const std::string said = nemi_fdg_error();
+        if (said.starts_with("build cancelled")) throw std::runtime_error(said);
+        require(false, said);
+    }
+
+private:
+    int32_t take(const std::string& name, int32_t kind) {
+        try {
+            file_ = readShapeFile(name, kind);
+            return int32_t(file_.size());
+        } catch (...) { error_ = std::current_exception(); }
+        return -1;
+    }
+    const std::atomic<bool>* cancel_;
+    std::string file_;
+    std::exception_ptr error_{};
+};
+
+// `call(triangle, known, &vertices)` gives a mesh; false if it does not know what is asked.
+template <class Call> bool take(Mesh& to, Call&& call, const Shelf* shelf = nullptr) {
+    const fledge::detail::ThreadMemory memory;
+    std::vector<uint32_t> corners;
+    const auto add = [](void* list, int32_t a, int32_t b, int32_t c) {
+        static_cast<std::vector<uint32_t>*>(list)->insert(static_cast<std::vector<uint32_t>*>(list)->end(), {uint32_t(a), uint32_t(b), uint32_t(c)});
+    };
+    int32_t known = 0;
+    fl_arr_Full vertices{};
+    const int32_t failed = call(fl_fn_int_int_int__void{add, &corners}, fl_arr_int{&known, 1}, &vertices);
+    shelf ? shelf->need(failed) : need(failed);
+    if (!known) return false;
+    to.vertices = fledge::detail::copiedAs<ModelVertex>(vertices);
+    to.indices = std::move(corners);
+    return true;
 }
 
 } // namespace nemi::modeling

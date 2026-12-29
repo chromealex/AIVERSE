@@ -1,5 +1,6 @@
 #include "PoseCalls.h"
 #include "SunShadowBakedSource.h"
+#include "engine/render/fledge/PlayRows.h"
 
 #include <algorithm>
 #include <array>
@@ -9,6 +10,7 @@
 
 // The poses are made in Fledge: engine/fledge/pose.fdg, pose_play.fdg and pose_rules.fdg.
 namespace nemi::render {
+using namespace play_rows;
 namespace {
 fl_arr_u8 bytes(const std::vector<uint8_t>* mask) {
     return mask ? fl_arr_u8{const_cast<uint8_t*>(mask->data()), int64_t(mask->size())} : fl_arr_u8{nullptr, 0};
@@ -244,48 +246,6 @@ int bakedRow(const Model& m, int clip, float time, bool loop) {
 
 // ---------------------------------------------------------------- Animator
 
-namespace {
-PlayTrack given(const AnimatorPlayback::Track& t) {
-    PlayTrack out{};
-    out.clip = t.clip; out.clip2 = t.clip2;
-    out.time = t.time; out.speed = t.speed; out.part = t.w2;
-    out.loop = t.loop;
-    return out;
-}
-
-AnimatorPlayback::Track taken(const PlayTrack& t) { return {t.clip, t.time, t.speed, t.loop, t.clip2, t.part}; }
-
-PlayLayer given(const AnimatorPlayback::Layer& l) {
-    PlayLayer out{};
-    out.now = given(l.cur); out.before = given(l.prev);
-    out.fade = l.fade; out.fade_time = l.fadeDur;
-    out.weight = l.weight; out.target = l.target; out.rate = l.weightRate;
-    return out;
-}
-
-void take(AnimatorPlayback::Layer& l, const PlayLayer& from) {
-    l.cur = taken(from.now); l.prev = taken(from.before);
-    l.fade = from.fade; l.fadeDur = from.fade_time;
-    l.weight = from.weight; l.target = from.target; l.weightRate = from.rate;
-}
-
-std::array<PlayLayer, AnimatorPlayback::kLayers> layersOf(const AnimatorPlayback& p) {
-    std::array<PlayLayer, AnimatorPlayback::kLayers> out;
-    for (size_t i = 0; i < out.size(); ++i) out[i] = given(p.layers_[i]);
-    return out;
-}
-
-static_assert(sizeof(AnimatorPlayback::Additive) == sizeof(PlayExtra) && offsetof(AnimatorPlayback::Additive, rate) == offsetof(PlayExtra, rate));
-
-int count(const AnimatorPlayback& p) { return int(p.model_->clips.size()); }
-
-fl_fn_int__f32 lengths(const AnimatorPlayback& p) {
-    return {[](void* model, int32_t clip) {
-                const auto& clips = static_cast<const Model*>(model)->clips;
-                return size_t(clip) < clips.size() ? clips[size_t(clip)].duration : 0.0f;
-            }, const_cast<Model*>(p.model_)};
-}
-} // namespace
 
 void Animator::setModel(AnimatorPlayback& playback, const Model* m) {
     if (m == playback.model_) return;
@@ -359,7 +319,7 @@ void Animator::update(AnimatorPlayback& playback, float dt) {
     if (!playback.model_) return;
     auto layers = layersOf(playback);
     nemi_fdg_play_go_on({layers.data(), int64_t(layers.size())}, items(std::span(playback.additive_)), dt, count(playback), lengths(playback));
-    for (size_t i = 0; i < layers.size(); ++i) take(playback.layers_[i], layers[i]);
+    take(playback, layers);
 }
 
 void Animator::evaluate(const AnimatorPlayback& playback, Pose& pose) {

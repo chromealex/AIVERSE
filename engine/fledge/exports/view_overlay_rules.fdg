@@ -1,0 +1,68 @@
+// Calls for when and where the elements that help a player are seen (overlay_rules.fdg, engine/view/game/fledge/OverlayRules.cpp).
+use game_data
+use game_rows
+use overlay_look as look
+use overlay_rules as rules
+
+fn _known(
+	tests: [rules.OverlayTest], lists: [int], names: [f64], keys: [u8], kinds: [rules.OverlayKind], things: [rules.OverlayThing], statuses, selected: [int],
+	now: rules.OverlayNow
+) -> rules.Known {
+	return rules.Known { tests, lists, names, keys, kinds, things, statuses, selected, now }
+}
+
+@export(nemi_fdg_overlay_kin) fn kin(player, owner: int, allied: bool) -> int = rules.kin(player, owner, allied)
+
+@export(nemi_fdg_overlay_around) fn around(
+	kinds: [rules.OverlayKind], things: [rules.OverlayThing], player: int, selected: [int], bases: [vec3]
+) -> rules.OverlayScene {
+	return rules.look_around(kinds, things, player, selected, bases)
+}
+
+@export(nemi_fdg_overlay_holds) fn holds(
+	tests: [rules.OverlayTest], lists: [int], names: [f64], keys: [u8], kinds: [rules.OverlayKind], things: [rules.OverlayThing], statuses, selected: [int],
+	now: rules.OverlayNow, at, thing: int
+) -> bool {
+	return rules.holds(_known(tests, lists, names, keys, kinds, things, statuses, selected, now), at, thing)
+}
+
+@export(nemi_fdg_overlay_spots) fn spots(
+	tests: [rules.OverlayTest], lists: [int], names: [f64], keys: [u8], kinds: [rules.OverlayKind], things: [rules.OverlayThing], statuses, selected: [int],
+	now: rules.OverlayNow, row: look.OverlayRow, style: look.OverlayStyle, event: look.OverlayEvent, parts: rules.OverlayParts, at: int, shown: bool,
+	fades: [rules.OverlayFade], popups: [rules.OverlayPopup], markers: [vec3], area: [f32], to: [rules.OverlaySpot]
+) -> int {
+	let w = _known(tests, lists, names, keys, kinds, things, statuses, selected, now)
+	return rules.spots(w, row, style, event, parts, at, shown, fades, popups, markers, area, to)
+}
+
+@export(nemi_fdg_overlay_most) fn most(builtin: bool, quality: int) -> int = rules.most(builtin, quality)
+
+@export(nemi_fdg_overlay_on_units) fn on_units(
+	tests: [rules.OverlayTest], lists: [int], names: [f64], keys: [u8], kinds: [rules.OverlayKind], things: [rules.OverlayThing], statuses, selected: [int],
+	now: rules.OverlayNow, rows: [look.OverlayRow], parts: [rules.OverlayParts], items: [int], shown: [u8]
+) -> [int] {
+	return rules.on_units(_known(tests, lists, names, keys, kinds, things, statuses, selected, now), rows, parts, items, shown)
+}
+
+@export(nemi_fdg_overlay_expire) fn expire(
+	events: [look.OverlayEvent], time: f64, popups: [rules.OverlayPopup], bounties: [rules.OverlayBounty]
+) -> rules.OverlayLeft {
+	return rules.expire(events, time, popups, bounties)
+}
+
+@export(nemi_fdg_overlay_happened) fn happened(
+	tests: [rules.OverlayTest], lists: [int], names: [f64], keys: [u8], kinds: [rules.OverlayKind], things: [rules.OverlayThing], statuses, selected: [int],
+	now: rules.OverlayNow, rows: [look.OverlayRow], events: [look.OverlayEvent], parts: [rules.OverlayParts], news: [rules.OverlayNews],
+	w, h: int, cells: [u8], dark: bool, popups: [rules.OverlayPopup], shown: [u8], gave: fn(int, int, long)
+) -> [rules.OverlayPopup] {
+	let known = _known(tests, lists, names, keys, kinds, things, statuses, selected, now)
+	return rules.happened(
+		known, rows, events, parts, news, rules.Sight { w, h, cells, dark }, popups, shown, b => gave(b.popup, b.resource, b.amount)
+	)
+}
+
+@export(nemi_fdg_overlay_said) fn said(
+	text: str, f: rules.OverlayFacts, texts: [u8], spots: [game_data.TextSpot], bounties: [rules.OverlayBounty], variable: fn(str) -> f64
+) -> str {
+	return rules.said(text, f, game_rows.Doc { text: texts, plain: texts, rows: spots }, bounties, variable)
+}

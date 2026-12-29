@@ -1,0 +1,182 @@
+// Pictures of 2D games before they are drawn: which part of an atlas page a sprite shows, and the order of the sprites of a frame
+// (engine/render/SpriteBatch.cpp).
+// CPU-ONLY: a few hundred quads a frame, sorted right before they are uploaded
+const MOST = 40 // corners of a shape
+
+value struct SpriteCorner {
+	pos: vec3
+	uv: vec2
+	color, team: u32
+	x, y, z, w: f32 // where the light is taken; w above 0 = the sprite stands
+}
+
+value struct SpriteQuad {
+	tex: u32
+	layer: int
+	key: f32
+	seq, flags: u32
+	a, b, c, d: SpriteCorner
+}
+
+value struct SpriteCaster {
+	tex: u32
+	a, b, c, d: SpriteCorner
+}
+
+// A frame in its page: (x, y, w, h) is what is left of it after empty borders were cut, `left` and `top` are those borders. A turned one lies on its side.
+value struct SpritePiece {
+	x, y, w, h, left, top, page_w, page_h: int
+	turned: bool
+}
+
+value struct SpriteSheet {
+	width, height, cols, rows: int
+}
+
+// From places in a rectangle (0 to 1) to places in the page: u = a x + b y + c, v = d x + e y + f. No corners = nothing to draw.
+value struct SpriteCut {
+	count: int
+	a, b, c, d, e, f: f32
+}
+
+fn _cell(from, to: f32, many: int) -> int {
+	let at = floor((from+to)*0.5*f32(many))
+	return at>0.0 ? int(min(at, f32(many-1))) : 0
+}
+
+// The frame that lies under the middle of a rectangle.
+fn frame(s: SpriteSheet, uv: vec4) -> int = _cell(uv.y, uv.w, s.rows)*s.cols+_cell(uv.x, uv.z, s.cols)
+
+// What is left of a shape where n * p <= d. Corners above MOST are left out.
+fn _cut(from: [vec2], count: int, n: vec2, d: f32, to: [vec2]) -> int {
+	var k = 0
+	for i in 0..count {
+		let p = from[i]
+		let q = from[i+1==count ? 0 : i+1]
+		let here = d-(n.x*p.x+n.y*p.y)
+		let there = d-(n.x*q.x+n.y*q.y)
+		if here>=0.0&&k<MOST {
+			to[k] = p
+			k += 1
+		}
+		if (here>=0.0)!=(there>=0.0)&&k<MOST {
+			let t = here/(here-there)
+			to[k] = vec2(p.x+(q.x-p.x)*t, p.y+(q.y-p.y)*t)
+			k += 1
+		}
+	}
+	return k
+}
+
+fn _in_page(r: SpritePiece, x, y: f32) -> vec2 {
+	let px: f32 = r.turned ? f32(r.x+r.h)-y : f32(r.x)+x
+	let py: f32 = r.turned ? f32(r.y)+x : f32(r.y)+y
+	return vec2(px/f32(r.page_w), py/f32(r.page_h))
+}
+
+// The part of frame `at` that rectangle `uv` of the sheet shows. `mesh` is its polygon in its own pixels (empty = all of it), `out` gets the corners.
+fn shape(s: SpriteSheet, at: int, r: SpritePiece, mesh: [f32], uv: vec4, out: [vec2]) -> SpriteCut {
+	let wide = f32(s.width)
+	let high = f32(s.height)
+	let left = f32(at%s.cols)*wide/f32(s.cols)+f32(r.left)
+	let top = f32(at/s.cols)*high/f32(s.rows)+f32(r.top)
+	let spare = array(MOST, vec2(0))
+	var n = len(mesh)==0 ? 4 : min(len(mesh)/2, MOST)
+	for i in 0..n {
+		var x: f32 = i==1||i==2 ? f32(r.w) : 0.0
+		var y: f32 = i>=2 ? f32(r.h) : 0.0
+		if len(mesh)>0 {
+			x = mesh[i*2]
+			y = mesh[i*2+1]
+		}
+		out[i] = vec2(((left+x)/wide-uv.x)/(uv.z-uv.x), ((top+y)/high-uv.y)/(uv.w-uv.y))
+	}
+	n = _cut(out, n, vec2(-1, 0), 0.0, spare)
+	n = _cut(spare, n, vec2(1, 0), 1.0, out)
+	n = _cut(out, n, vec2(0, -1), 0.0, spare)
+	n = _cut(spare, n, vec2(0, 1), 1.0, out)
+	if n<3 { return SpriteCut { count: 0, a: 0.0, b: 0.0, c: 0.0, d: 0.0, e: 0.0, f: 0.0 } }
+	// pixels depend on places in the rectangle by a straight rule, so three places tell all of it
+	let x0 = (uv.x+(uv.z-uv.x)*0.0)*wide-left
+	let x1 = (uv.x+(uv.z-uv.x)*1.0)*wide-left
+	let y0 = (uv.y+(uv.w-uv.y)*0.0)*high-top
+	let y1 = (uv.y+(uv.w-uv.y)*1.0)*high-top
+	let o = _in_page(r, x0, y0)
+	let p = _in_page(r, x1, y0)
+	let q = _in_page(r, x0, y1)
+	return SpriteCut { count: n, a: p.x-o.x, b: q.x-o.x, c: o.x, d: p.y-o.y, e: q.y-o.y, f: o.y }
+}
+
+// Order
+
+value struct _Key {
+	layer: int
+	key: f32
+	at: int
+}
+
+fn _before(a, b: _Key) -> bool {
+	if a.layer!=b.layer { return a.layer<b.layer }
+	if a.key!=b.key { return a.key<b.key }
+	return a.at<b.at
+}
+
+// The quads from the back to the front: `order` gets their numbers, `corners` their corners.
+fn order(quads: [SpriteQuad], order: [int], corners: [SpriteCorner]) {
+	let keys = array(len(quads), _Key { layer: 0, key: 0.0, at: 0 })
+	var sorted = true
+	for i in 0..len(quads) {
+		keys[i] = _Key { layer: quads[i].layer, key: quads[i].key, at: i }
+		if i>0&&_before(keys[i], keys[i-1]) { sorted = false }
+	}
+	if !sorted { sort_by(keys, (a, b) => _before(a, b)) }
+	for i in 0..len(keys) {
+		let q = keys[i].at
+		order[i] = q
+		corners[i*4] = quads[q].a
+		corners[i*4+1] = quads[q].b
+		corners[i*4+2] = quads[q].c
+		corners[i*4+3] = quads[q].d
+	}
+}
+
+// Quads that can be drawn together, for each group how many, its picture and its flags. Only flags of `mask` count.
+fn runs(quads: [SpriteQuad], order: [int], mask: u32) -> [u32] {
+	let out: [u32] = []
+	for i in 0..len(order) {
+		let tex = quads[order[i]].tex
+		let flags = quads[order[i]].flags&mask
+		let last = len(out)-3
+		if last>=0&&out[last+1]==tex&&out[last+2]==flags {
+			out[last] += 1
+		} else {
+			push(out, 1)
+			push(out, tex)
+			push(out, flags)
+		}
+	}
+	return out
+}
+
+// The same for what throws shadows, where only the picture matters. `casters` stay as they are.
+fn casters(casters: [SpriteCaster], corners: [SpriteCorner]) -> [u32] {
+	let keys = array(len(casters), _Key { layer: 0, key: 0.0, at: 0 })
+	for i in 0..len(casters) { keys[i].at = i }
+	sort_by(keys, (a, b) => casters[a.at].tex!=casters[b.at].tex ? casters[a.at].tex<casters[b.at].tex : a.at<b.at)
+	let out: [u32] = []
+	for i in 0..len(keys) {
+		let q = casters[keys[i].at]
+		corners[i*4] = q.a
+		corners[i*4+1] = q.b
+		corners[i*4+2] = q.c
+		corners[i*4+3] = q.d
+		let last = len(out)-2
+		if last>=0&&out[last+1]==q.tex {
+			out[last] += 1
+		} else {
+			push(out, 1)
+			push(out, q.tex)
+		}
+	}
+	return out
+}

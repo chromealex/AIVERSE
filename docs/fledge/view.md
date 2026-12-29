@@ -24,6 +24,15 @@ Code: `view`, `fx`, `ui`, `splash`, `spine`. Rules: [Fledge in the engine](../fl
 | 2D skeletons: reading JSON and atlases | `spine_rig.fdg` | `SpineData.cpp`, `SpineData.h` |
 | 2D skeletons: pose, constraints, paths, clipping, triangles | `spine_pose.fdg` | the calculations in `SpineSkeleton.cpp` |
 | 2D skeletons: animations, mixes, queues, events | `spine_play.fdg` | `AnimationState` in `SpineSkeleton.cpp` |
+| Gestures over regions of a map | `region_swipe.fdg` | the rules in `RegionSwipe.h` |
+| Keyboard on the screen | `ui_keyboard.fdg` | the rules in `UiKeyboard.cpp` |
+| A hero led directly: settings, sticks, help with aiming, buttons | `hero_controls.fdg` | the rules in `DirectControls.cpp` |
+| Plants of planets | `planet_plants.fdg` | the growing in `GamePlanetFlora.cpp` |
+| Paint on the ground, owners, shores of painted cells | `paint_field.fdg` | the loops in `GamePaintLayers.cpp` |
+| Sprites in the world: descriptions, places, shadows, picking | `sprite_file.fdg`, `sprite_lay.fdg` | `GameSpriteShadow.cpp`, the calculations in `GameSprites.cpp` |
+| Fields over the map: looks, pictures, particles, the sheet | `field_sheet.fdg` | the loops in `GameFieldView.cpp` |
+| When and where elements of help are seen, texts of events, labels | `overlay_rules.fdg` | the rules in `GameOverlays.cpp` |
+| Which sound belongs to what happened, music of a fight | `game_sounds.fdg` | the tables and rules in `GameAudio.cpp` |
 | Particles: programs of an effect | `particle_program.fdg` | the evaluation in `SpectraParticleProgram.h` |
 
 What is left of these headers passes the data on. `EffectFile.cpp` takes an effect over in the binary form of the module `reflect`, so the order of
@@ -467,6 +476,35 @@ Microseconds, GCC on Linux; in brackets the ratio with Clang:
 The three slower ones: two run once for a map and pay for the way from `Json` to rows, the third pays 0.06 us a picture for the call. To be measured again with the
 calls of Fledge PR 89.
 
+### How units look and move
+
+`unit_look.fdg` reads the "view" of a type: sizes and colours, the clips for each kind of action, motions without clips, and what is fastened to the nodes of
+a model. `UnitLook.cpp` gives it only the members that it asks for and finds nodes, clips and resources for it; `GameLook.cpp` keeps the loading of models.
+120000 random descriptions gave the same looks and warnings as the old C++, but for two things: a weapon whose model is missing is still checked, so its other
+faults are told too, and a clip without a name is listed among those that a model has.
+
+`unit_motion.fdg` is a frame of one object: turning, speed, state, which clips play, their times (`pose_play.fdg`) and the events of clips. One call does it,
+`UnitMotion.cpp`; with a graph the way comes first and the clips do not play. The state of an object is the memory of Fledge (`GameView::MotionState`).
+8000 random objects of 200 frames each, with events, scripts and weapons, came out the same in every bit as with the old C++.
+
+| Microseconds for an object and frame | C++ before the port | Fledge | Ratio |
+| --- | --- | --- | --- |
+| without clips | 0.034 | 0.084 | 2.4, to do |
+| walks, two clips mixed | 0.087 | 0.167 | 1.9, to do |
+| walks, with events of clips | 0.108 | 0.225 | 2.1, to do |
+
+Objects that stand still and have no clips never get there. To make it faster: one call for all objects of a frame.
+
+Microseconds for a type with everything, GCC on Linux; types are read once:
+
+| | C++ | Fledge | Ratio |
+| --- | --- | --- | --- |
+| sizes and colours | 1.43 | 1.50 | 1.05 |
+| clips | 1.50 | 2.39 | 1.59, to do |
+| motions | 2.41 | 1.85 | 0.77 |
+| what is fastened | 2.45 | 2.92 | 1.19, to do |
+| clips found by their names | 5.31 | 4.15 | 0.78 |
+
 ### Elements that help a player
 
 `overlay_look.fdg` reads the descriptions of rings, grids, lines, bars and labels (block "overlays"), lays the lists of a game over those that every
@@ -511,6 +549,101 @@ Microseconds for a frame with such an element, with a made-up ground of two wave
 | the bar of one unit and nothing else | 0.12 | 0.25 | 2.1 (2.4) |
 
 A filled place asks for the height of each corner once, the old code did it up to four times. One bar alone pays 0.13 us for the call.
+
+`overlay_rules.fdg` says when an element is seen and where it stands: conditions and filters of units, fading in and out, what happened in the game as
+texts that rise, and the words of labels. `GameOverlays` looks up units, areas and orders in the world of the game and hands them over as rows
+(`view/game/fledge/OverlayRules.h`). A condition is a row that stands before its parts. What a death gave is counted in 1/65536, also in a game that
+calculates with real numbers. 3500 random games of 25 frames, with all kinds of anchors, conditions,
+events and labels, gave the same places, texts and words in every bit; units with statuses, orders and variables are covered by the tests of the engine.
+
+A frame of 200 objects with 12 elements takes 2.45 us in C++ and 5.12 us in Fledge to prepare, 2.18 and 6.76 us for the places and words, 0.08 and
+0.35 us for the bars on the screen: to do, most of it is the price of the calls and of the rows.
+
+### What a player does with fingers and sticks
+
+Written first, sped up at the end of the port: "to do" marks what is slower than the old C++.
+
+- Gestures over regions (`region_swipe.fdg`, `view/game/RegionSwipe.h`): 30000 random maps, 70.6 million numbers, all equal in every bit.
+- The keyboard on the screen (`ui_keyboard.fdg`, `ui/fledge/KeyboardFile.cpp`): 20000 random files with 30 actions each, all answers equal.
+- A hero that is led directly (`hero_controls.fdg`, `view/fledge/HeroControls.cpp`): settings, sticks, help with aiming and the pictures of the
+  buttons. 3000 random files with 60 steps of fingers, sticks and keys each: all bytes equal.
+
+Microseconds, on a map of 48 x 32 cells with 300 units:
+
+| | C++ | Fledge | Ratio |
+| --- | --- | --- | --- |
+| regions of the map | 16.5 | 12.9 | 0.78 |
+| regions that may be reached | 29.0 | 48.0 | 1.66, to do |
+| what a gesture will do | 51.0 | 57.7 | 1.13, to do |
+| its arrows | 16.4 | 15.9 | 0.97 |
+| the place of a flag | 1.82 | 1.39 | 0.77 |
+| one press of a key of the keyboard | 1.62 | 9.79 | 6.0, to do: the rows of the file are read for each press |
+| reading `directControl` | 1.92 | 1.97 | 1.03 |
+| a finger moves | 0.010 | 0.028 | 2.7, to do: the price of one call |
+| a frame of the hero with 6 targets | 0.187 | 0.333 | 1.78, to do |
+| the pictures of sticks and 4 buttons | 22.1 | 27.4 | 1.24, to do |
+
+### Paint, sprites and plants of the view
+
+- Who owns the ground, painted cells and their shore (`paint_field.fdg`, `view/game/GamePaintLayers.cpp`). 3000 random maps, all cells, corners and
+  colours equal in every bit.
+- Sprites that stand in the world (`sprite_file.fdg`, `sprite_lay.fdg`, `view/game/GameSprites.cpp`): the block `sprite`, the picture of the sheet,
+  corners, decals cut from the ground, what casts, dark spots, nets that bend a picture, and picking. 3000 random scenes, all corners, casters
+  and answers equal in every bit.
+- Plants of planets (`planet_plants.fdg`, `GamePlanetFlora.cpp`): 1500 random worlds, all plants equal in every bit. A body with 4, 16 and 64 cells
+  along a side takes 0.74, 0.78 and 0.81 of the time of the old C++.
+
+- Fields over the map, such as heat, water and gas (`field_sheet.fdg`, `view/game/GameFieldView.cpp`): their looks, the picture of each one, the places
+  of its particles and the sheet over the ground. 4000 random maps, all bytes equal.
+
+Microseconds:
+
+| | C++ | Fledge | Ratio |
+| --- | --- | --- | --- |
+| painted cells | 118 | 309 | 2.6, to do |
+| the marks of their shore | 106 | 81 | 0.77 |
+| the shore | 2589 | 2720 | 1.05 |
+| cells that are known already | 78 | 112 | 1.44, to do |
+| owners, which fade | 767 | 1222 | 1.59, to do |
+| the fading alone | 204 | 366 | 1.79, to do |
+| marks of the ground | 80 | 81 | 1.02 |
+| one sprite | 2.13 | 2.24 | 1.05 |
+| the picture of a field of 128 x 128 | 214 | 229 | 1.07 |
+| the places of its particles | 184 | 172 | 0.94 |
+| the sheet over 128 x 128 cells | 556 | 917 | 1.65, to do |
+| reading 100 looks | 60.3 | 69.4 | 1.15 |
+### Sounds of a game
+
+`game_sounds.fdg` reads which sounds `audio.json` gives to units, weapons, abilities and moments, and answers what is heard for an event, an order, a
+click, the same unit chosen again and again, a fight that comes and goes, and where the ear of a camera is. `view/game/fledge/GameSounds.h` is its C++
+side; `GameAudio` looks up the units and plays. 5000 random files with 300 events each: the same tables, warnings
+and sounds. Reading a file takes 11.5 us, before 9.3 (1.23, to do).
+
+### Gas, volumes and particles on the graphics card
+
+They speak to the card through `gpu.fdg` and `gpu_draw.fdg` and keep their state on the Fledge side; the C++ headers only pass calls on.
+
+- `gas_gpu.fdg` is the gas of effects, `volume_draw.fdg` draws volumes (C++ side `engine/fx/fledge/GpuGas.cpp`).
+- `particle_pool.fdg` holds the particles of an emitter: making, steps, births, removal, the processor's twin (`GpuPool.cpp`). It is an object with state.
+- `particle_draw.fdg` sorts them by depth, packs the living ones and draws spots and crystals (`ParticleDraw.cpp`).
+
+- `graph_cloud.fdg` holds the particles of a graph (`ComputeParticles`): births, steps, deaths, growing and shrinking room, sorting, drawing, taking
+  their state out and putting it back (`GraphParticles.cpp`). An object with state as well. Still C++ there: the checks of a description, the way back to
+  the processor, and reads that end in a function of the caller. They go with the pool of emitters and the particle system.
+
+How it was compared: the old and the new code ran the same random scenarios on a device that only writes down each call, with all bytes given
+to it, and that refuses one call at a random moment. The records and answers were equal in 9000 scenarios of gas and volumes, 91,500 of
+particles, 60,000 of sorting, packing and drawing and 4,700 (60 operations each) of the particles of a graph. The time with such a device, as a ratio
+to the old: 1.0, 1.03, 1.15 (to do) and 1.04.
+
+Differences: a step of gas that is not ready counts as refused; the numbers of the last step and the direction of view do not outlive
+`shutdown`; a birth in particles that are not ready no longer counts as refused; sorting and packing notice a failed dispatch as the step does,
+but still go on. Particles of a graph that are made again no longer start with the view of the ones before.
+
+- `graph_pool.fdg` shares clouds between many sources (`GpuPoolWorld`, `GraphPool.cpp`): effects, groups, births by time and way, less births under
+  load, looks and programs that change while a source lives, and the reset. 18,000 random scenarios through a device that writes down each call, 3,000 of
+  them with groups on the graphics card: no difference, 1.06 times the time (to do). Texts, definitions and the particles of the processor stay C++ until
+  their owners move.
 
 ### 2D skeletons
 

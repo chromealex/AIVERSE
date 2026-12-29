@@ -240,6 +240,13 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | Overlays of clips, controls of a face (1500 and 3000 random ones) | 9.1 ms, 24.0 ms | 10.6 ms, 23.6 ms |
 | 20000 settings of the network that finds people read | 22.9 ms | 43.6 ms: tune |
 | 600 notes of walking networks read, their examples made | 7.3 ms | 9.9 ms: tune |
+| Models: brushes on a mesh, ways of joints | 15 ms, 2.0 ms | 11 ms, 3.2 ms: tune the joints |
+| Models: details baked into textures, elements of a mesh | 46 ms, 23 ms | 38 ms, 53 ms: tune the elements |
+| Models: 1200 generated shapes; fur as texture and as tufts | 145 ms, 380 ms | 147 ms, 426 ms |
+| Models: 500 random descriptions with changes and cuts | 1577 ms | 1548 ms |
+| Models: a picture as a model, views and likeness | 937 ms | 932 ms |
+| Models: 600 random volumes, cables, letters, logos and outlines | 1.8 s | 2.2 s: tune the volumes |
+| Models: all documents of `examples/modeling` | 8 to 14 s | 7.0 s |
 
 The temperature of one cell costs a call (0.06 us), so code that reads many takes `HeatField::temperatures()` once.
 

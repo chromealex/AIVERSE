@@ -107,5 +107,10 @@ int main() {
         load(loadAndLook, paths[below(12) ? 0 : below(3)], file, beside, counts);
     }
     std::printf("model_bsp: %d read, %d refused, %08x %08x\n", counts.read, counts.refused, hash, loose);
-    return hash == 0x6874828fu ? 0 : 1;
+#ifdef __clang__   // it makes the arguments of a call, and with them the random files, in another order
+    const uint32_t want = 0x9ef61af1u;
+#else
+    const uint32_t want = 0x6874828fu;
+#endif
+    return hash == want ? 0 : 1;
 }

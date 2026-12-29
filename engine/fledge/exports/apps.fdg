@@ -18,6 +18,7 @@ use service_mocks
 use service_text as service
 use softlock
 use telemetry
+use process_forms
 
 // Rules of a match (StdRules of engine/game, MatchRules.h), for both numbers of the simulation.
 @export(nemi_fdg_match_lost) fn match_lost(r: rules.MatchRules, sides: [rules.MatchSide], tickets: [real.Fix]) -> [int] {
@@ -424,3 +425,23 @@ fn _listed(texts: [u8], spots: [game_data.TextSpot]) -> game_rows.Doc {
 @export(nemi_fdg_link_signed_text) fn link_signed_text(texts: [str], numbers: [u64]) -> str = agent_link.signed_text(texts, numbers)
 
 @export(nemi_fdg_link_signed) fn link_signed(texts: [str], numbers: [u64], payload: [u8]) -> bool = agent_link.is_signed(texts, numbers, payload)
+
+// ---- World Processes in maps, see engine/world/fledge/ProcessForms.h
+
+@export(nemi_fdg_process_group) fn process_group(id: str) -> int = process_forms.group_of(id)
+
+@export(nemi_fdg_process_usual) fn process_usual(id: str) -> str = process_forms.usual(id)
+
+@export(nemi_fdg_process_target) fn process_target(id, key: str) -> str = process_forms.target_of(id, key)
+
+@export(nemi_fdg_process_bounds) fn process_bounds(id, key: str) -> [long] = process_forms.bounds_of(id, key)
+
+@export(nemi_fdg_process_needed) fn process_needed(id, key: str) -> [str] = process_forms.needed_with(id, key)
+
+@export(nemi_fdg_process_value) fn process_value(id, key: str, texts: [u8], spots: [game_data.TextSpot]) -> bool {
+	return process_forms.is_value(id, key, _listed(texts, spots), game_rows.At { row: 0 })
+}
+
+@export(nemi_fdg_process_wrong) fn process_wrong(id: str, texts: [u8], spots: [game_data.TextSpot]) -> str {
+	return process_forms.wrong_with(id, _listed(texts, spots), game_rows.At { row: 0 })
+}

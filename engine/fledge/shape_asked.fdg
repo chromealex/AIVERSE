@@ -1,0 +1,208 @@
+// The mesh that a "geometry" of a document describes (docs/modeling.md, "Geometry"): plain shapes, surfaces along curves, lists of
+// boxes, tubes and leaves, and meshes that are written out.
+// GPU-TWIN: exempt: built once for an edit.
+use answer
+use curve_asked
+use element_mesh
+use game_data as data
+use mesh_change
+use mesh_edit
+use shapes
+use solids
+
+fn _count(s: data.Node, name: str, other, low, high: int) -> int! {
+	let n = answer.whole(s, name, other)
+	if n<low||n>high { fail(name+" outside limits") }
+	return n
+}
+
+// What is made elsewhere, from volumes, cables, fonts and drawings (libraries/modeling), is not known here.
+fn is_known(s: data.Node) -> bool {
+	return s.kind!=data.OBJECT||!contains(["volumeCsg", "cable", "text", "svg", "outline"], data.text_in(s, "kind", "box"))
+}
+
+value struct _Plain {
+	segments: int
+	radius, height: f32
+}
+
+fn _plain(s: data.Node, kind: str) -> _Plain! {
+	let segments = kind=="cable" ? 24 : _count(s, "segments", 24, 3, 128)?
+	let radius = answer.small(s, "radius", 0.5)?
+	let height = answer.small(s, "height", 1.0)?
+	if !(radius>0.0&&height>0.0) { fail("radius and height must be positive") }
+	return _Plain { segments, radius, height }
+}
+
+// What is asked of the shapes that are made elsewhere too.
+fn check(s: data.Node) -> ! { _plain(s, data.text_in(s, "kind", ""))? }
+
+fn made(s: data.Node) -> mesh_change.Body! {
+	if s.kind!=data.OBJECT { fail("geometry must be an object") }
+	let kind = data.text_in(s, "kind", "box")
+	let plain = _plain(s, kind)?
+	let segments = plain.segments
+	let radius = plain.radius
+	let height = plain.height
+	let b = match kind {
+		"boxes" => _elements(s, kind, "boxes", element_mesh.BOX, 13, 0)?
+		"skeleton" => _tubes(s)?
+		"foliage" => _elements(s, kind, "cards", element_mesh.LEAVES, 8, 0)?
+		"box" => _box(s, 0.0)?
+		"bevelBox" => _box(s, answer.small(s, "bevel", 0.1)?)?
+		"sphere" => mesh_change.body_of(shapes.ball(radius, _count(s, "rings", 12, 3, 128)?, segments))
+		"cylinder" => _drum(radius, answer.small(s, "topRadius", radius)?, height, segments)?
+		"cone" => _drum(radius, 0.0, height, segments)?
+		"lathe" => mesh_change.body_of(curve_asked.lathe(s)?)
+		"loft" => mesh_change.body_of(curve_asked.loft(s)?)
+		"sweep" => mesh_change.body_of(curve_asked.sweep(s, [])?)
+		"extrude" => mesh_change.body_of(curve_asked.sweep(s, [_up(-height*0.5), _up(height*0.5)])?)
+		"mesh" => data.has_name(s, "q16") ? _packed(s)? : _written(s)?
+		_ => fail("unknown geometry kind '"+kind+"'")
+	}
+	if len(b.corners)==0 { fail("geometry is empty") }
+	mesh_change.within(b)?
+	return b
+}
+
+fn _up(z: f32) -> solids.Vec3 = solids.Vec3 { x: 0.0, y: 0.0, z: z }
+
+fn _drum(radius, top, height: f32, segments: int) -> mesh_change.Body! {
+	if !(top>=0.0) { fail("negative top radius") }
+	return mesh_change.body_of(shapes.drum(radius, top, height, segments))
+}
+
+fn _box(s: data.Node, bevel: f32) -> mesh_change.Body! {
+	let size = answer.vector_as(s, "size", vec3(1.0, 1.0, 1.0), "size")?
+	if !(size.x>0.0&&size.y>0.0&&size.z>0.0) { fail("size must be positive") }
+	if !(bevel>=0.0&&bevel<min(size.x, min(size.y, size.z))*0.5) { fail("bevel exceeds half size") }
+	return mesh_change.body_of(shapes.box(curve_asked.vec(size), bevel, bevel>0.0 ? _count(s, "steps", 4, 2, 16)? : 1))
+}
+
+// ---- Lists of small parts ----
+
+let _USUAL: [f32] = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0]
+
+fn _tubes(s: data.Node) -> mesh_change.Body! {
+	let sides = answer.whole(s, "sides", 7)
+	if sides<3||sides>16 { fail("skeleton sides must be 3..16") }
+	return _elements(s, "skeleton", "segments", element_mesh.TUBE, 8, sides)
+}
+
+fn _elements(s: data.Node, kind, name: str, what, width, sides: int) -> mesh_change.Body! {
+	let given = data.member(s, name)
+	if given.kind!=data.LIST||len(given.items)<1||len(given.items)>20000 { fail(kind+" needs 1..20000 "+name) }
+	let rows: [f32] = []
+	for row in given.items {
+		let n = len(row.items)
+		if row.kind!=data.LIST||n!=width&&!(what==element_mesh.BOX&&(n==6||n==9||n==11)) { fail(kind+" "+name+" entries have "+str(width)+" numbers") }
+		for x in row.items { push(rows, answer.small_of(x, 0.0, name)?) }
+		for i in n..width { push(rows, _USUAL[i]) }
+	}
+	let count = len(given.items)
+	for i in 0..count { _check(rows, i*width, what)? }
+	let points = array(count*(what==element_mesh.TUBE ? 2*(sides+1) : 24), element_mesh.ElementPoint { at: vec3(0.0, 0.0, 0.0), normal: vec3(0.0, 0.0, 0.0), uv: vec2(0.0, 0.0) })
+	element_mesh.points(what, rows, sides, points)
+	let corners = array(count*(what==element_mesh.TUBE ? 6*sides : 36), 0)
+	element_mesh.corners(what, count, sides, 0, corners)
+	return mesh_change.Body { points: map(points, p => mesh_change.vertex(curve_asked.vec(p.at), curve_asked.vec(p.normal), p.uv.x, p.uv.y)), corners: corners }
+}
+
+fn _is_part(x: f32) -> bool = x>=0.0&&x<=1.0
+
+fn _check(rows: [f32], at, what: int) -> ! {
+	if what==element_mesh.BOX {
+		if !(rows[at+3]>0.0&&rows[at+4]>0.0&&rows[at+5]>0.0) { fail("box sizes must be positive") }
+		if !(_is_part(rows[at+9])&&_is_part(rows[at+10])) { fail("box tapers must be 0..1") }
+		if !(abs(rows[at+11])<=1.0&&abs(rows[at+12])<=1.0) { fail("box shifts must be -1..1") }
+	} else if what==element_mesh.TUBE {
+		if !(rows[at+6]>0.0&&rows[at+7]>0.0) { fail("skeleton radii must be positive") }
+	} else if !(rows[at+6]>0.0) { fail("foliage card size must be positive") }
+}
+
+// ---- Written out ----
+
+fn _digit(s: str, i: int) -> int! {
+	let c = int(s[i])
+	if c>=48&&c<=57 { return c-48 }
+	if c<97||c>102 { fail("invalid quantized mesh digit") }
+	return c-87
+}
+
+// Two bytes as four hexadecimal digits, the lower byte first.
+fn _word(s: str, i: int) -> int! {
+	let low = _digit(s, i)?*16+_digit(s, i+1)?
+	return low+(_digit(s, i+2)?*16+_digit(s, i+3)?)*256
+}
+
+// "q16": coordinates from -1 to 1 in two bytes each, then the corners of the triangles in two bytes each.
+fn _packed(s: data.Node) -> mesh_change.Body! {
+	let text = data.text_in(s, "q16", "")
+	let n = answer.whole(s, "vertexCount", 0)
+	if n<=0||n>65535||len(text)<=n*12||len(text)>12*(n+500000)||len(text)%12!=0 { fail("invalid quantized mesh size") }
+	let points: [shapes.Full] = []
+	let step: f32 = f32(2.0)/f32(65535.0)
+	for i in 0..n {
+		let x: f32 = f32(_word(text, 12*i)?)*step-1.0
+		let y: f32 = f32(_word(text, 12*i+4)?)*step-1.0
+		let z: f32 = f32(_word(text, 12*i+8)?)*step-1.0
+		push(points, mesh_change.vertex(solids.Vec3 { x, y, z }, mesh_edit.zero(), 0.0, 0.0))
+	}
+	let corners: [int] = []
+	for k in 3*n..len(text)/4 {
+		let i = _word(text, 4*k)?
+		if i>=n { fail("quantized mesh index out of bounds") }
+		push(corners, i)
+	}
+	shapes.shade(points, corners)
+	return mesh_change.Body { points: points, corners: corners }
+}
+
+fn _written(s: data.Node) -> mesh_change.Body! {
+	let places = data.member(s, "vertices")
+	if places.kind!=data.LIST||len(places.items)>500000 { fail("mesh vertices missing or oversized") }
+	let points: [shapes.Full] = []
+	for p in places.items { push(points, mesh_change.vertex(curve_asked.vec(answer.vector_of(p, vec3(0.0, 0.0, 0.0), "vertices")?), mesh_edit.zero(), 0.0, 0.0)) }
+	let given = data.member(s, "indices")
+	if given.kind!=data.LIST||len(given.items)%3!=0||len(given.items)>1500000 { fail("invalid triangle indices") }
+	let corners: [int] = []
+	for i in 0..len(given.items) {
+		let k = answer.whole_item(given, i, -1)
+		if k<0||k>=len(points) { fail("vertex index out of range") }
+		push(corners, k)
+	}
+	for name in ["normals", "uvs", "colors"] {
+		if !data.has_name(s, name) { continue }
+		let list = data.member(s, name)
+		if list.kind!=data.LIST||len(list.items)!=len(points) { fail(name+" must have one item per vertex") }
+	}
+	let normals = data.member(s, "normals")
+	let flat = data.member(s, "uvs")
+	let colors = data.member(s, "colors")
+	if !data.has_name(s, "normals") { shapes.shade(points, corners) }
+	for i in 0..len(points) {
+		if data.has_name(s, "normals") {
+			let n = curve_asked.vec(answer.vector_of(normals.items[i], vec3(0.0, 0.0, 0.0), "mesh normal")?)
+			if !(solids.length(n)>1e-6) { fail("invalid mesh normal") }
+			points[i].normal = solids.unit(n)
+		}
+		if data.has_name(s, "uvs") {
+			let uv = flat.items[i]
+			if uv.kind!=data.LIST||len(uv.items)!=2||uv.items[0].kind!=data.NUMBER||uv.items[1].kind!=data.NUMBER { fail("mesh uv must be [u,v]") }
+			points[i].u = answer.small_of(uv.items[0], 0.0, "mesh u")?
+			points[i].v = answer.small_of(uv.items[1], 0.0, "mesh v")?
+		}
+		if data.has_name(s, "colors") {
+			let rgb = colors.items[i]
+			if rgb.kind!=data.LIST||len(rgb.items)!=3 { fail("mesh color must be linear RGB") }
+			var color = -16777216
+			for c in 0..3 {
+				let v = answer.small_of(rgb.items[c], -1.0, "mesh color")?
+				if !(v>=0.0&&v<=1.0) { fail("mesh color must be in [0,1]") }
+				color = color|int(v*255.0+0.5)<<8*c
+			}
+			points[i].color = color
+		}
+	}
+	return mesh_change.Body { points: points, corners: corners }
+}

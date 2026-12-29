@@ -1,11 +1,7 @@
-// Modeling library stage M10 (docs/modeling.md, "Edges, symmetry and snapping"): bevelEdges (chamfer / round fillet
-// of sharp edges on any manifold mesh), symmetrize and reflect modifiers, snapping a point to a built model (vertex,
-// edge, face, grid) and placing a node on another node's surface.
-// GPU-TWIN: exempt — bevelEdges / symmetrize / reflect are topology construction (control code, linear in the input,
-// run once per build), snapPoint and placeOnSurface are interactive single queries (like pickModel).
+// Modeling library stage M10 (docs/modeling.md, "Edges, symmetry and snapping"): snapping a point to a built model (vertex,
+// edge, face, grid) and placing a node on another node's surface. The modifiers of that stage are in engine/fledge/mesh_change.fdg.
+// GPU-TWIN: exempt — snapPoint and placeOnSurface are interactive single queries (like pickModel).
 #include <nemilib/modeling/Modeling.h>
-#include "engine/fledge/Bevel.h"
-#include "engine/fledge/Solids.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -28,100 +24,9 @@ int axisIndex(const std::string &axis, const char *what) {
     require(axis == "x" || axis == "y" || axis == "z", std::string(what) + " axis must be x, y or z");
     return axis[0] - 'x';
 }
-float &component(float3 &v, int i) { return i == 0 ? v.x : i == 1 ? v.y : v.z; }
 float componentOf(float3 v, int i) { return i == 0 ? v.x : i == 1 ? v.y : v.z; }
 
 } // namespace
-
-// ---- bevelEdges: {amount, segments (1 = chamfer), angle (degrees, sharpness threshold), convex, concave, min, max}
-// Each sharp edge is replaced by a strip: the faces on both sides pull back from the edge by `amount` (per corner
-// "wedge" of faces between sharp edges), the strip follows a circular arc (rational Bezier) between them, and corners
-// where three or more sharp edges meet get a fan patch. Sharp edges that end inside a smooth region taper to zero.
-// The work is done by engine/fledge/Bevel.h.
-void bevelEdges(Mesh &m, const Json &op) {
-    float amount = number(op["amount"], .05f, "bevelEdges amount");
-    const int segments = int(number(op["segments"], 1, "bevelEdges segments"));
-    const float angle = number(op["angle"], 30, "bevelEdges angle");
-    require(amount > 0 && amount <= 100, "bevelEdges amount must be in (0,100] metres");
-    require(segments >= 1 && segments <= 16 && float(segments) == number(op["segments"], 1, "bevelEdges segments"),
-            "bevelEdges segments must be an integer in [1,16]");
-    require(angle >= 0 && angle < 180, "bevelEdges angle must be in [0,180) degrees");
-    const bool convex = op["convex"].isNull() || op["convex"].boolean(), concave = op["concave"].isNull() || op["concave"].boolean();
-    const float3 lo = vector3(op["min"], {-1e9f, -1e9f, -1e9f}, "bevelEdges min"), hi = vector3(op["max"], {1e9f, 1e9f, 1e9f}, "bevelEdges max");
-    std::vector<fledge::BevelPlace> places;
-    std::vector<float> uv;
-    places.reserve(m.vertices.size());
-    uv.reserve(m.vertices.size() * 2);
-    for (const auto &v : m.vertices) {
-        places.push_back({v.pos.x, v.pos.y, v.pos.z});
-        uv.insert(uv.end(), {v.uv.x, v.uv.y});
-    }
-    const auto result = fledge::bevelMesh(places, uv, m.indices,
-                                          {amount, std::cos(angle * kPi / 180.f), segments, convex, concave, {lo.x, lo.y, lo.z}, {hi.x, hi.y, hi.z}});
-    require(result.failure.empty(), result.failure);
-    if (result.indices.empty()) return;
-    Mesh out;
-    out.indices = result.indices;
-    out.vertices.reserve(result.vertices.size());
-    for (const auto &v : result.vertices) {
-        ModelVertex mv{};
-        mv.pos = {v.position.x, v.position.y, v.position.z};
-        mv.nrm = {v.normal.x, v.normal.y, v.normal.z};
-        mv.uv = {v.u, v.v};
-        out.vertices.push_back(mv);
-    }
-    m = std::move(out);
-}
-
-// ---- symmetrize {axis, keep: "positive"|"negative", at}: cut at the plane, keep one side, mirror it over.
-void symmetrize(Mesh &m, const Json &op) {
-    const int ax = axisIndex(op.getStr("axis", "x"), "symmetrize");
-    const auto keep = op.getStr("keep", "positive");
-    require(keep == "positive" || keep == "negative", "symmetrize keep must be positive or negative");
-    const float at = number(op["at"], 0, "symmetrize at"), side = keep == "positive" ? 1.f : -1.f;
-    float extent = 0;
-    for (auto &v : m.vertices) extent = std::max({extent, std::fabs(v.pos.x), std::fabs(v.pos.y), std::fabs(v.pos.z)});
-    const float eps = std::max(1e-6f, extent * 1e-6f);
-    std::vector<fledge::SolidCorner> corners;
-    corners.reserve(m.indices.size());
-    for (size_t i = 0; i < m.indices.size() / 3 * 3; ++i) {
-        const auto &v = m.vertices[m.indices[i]];
-        corners.push_back({{v.pos.x, v.pos.y, v.pos.z}, {v.nrm.x, v.nrm.y, v.nrm.z}, {v.uv.x, v.uv.y}, int32_t(m.indices[i])});
-    }
-    Mesh half;
-    for (const auto &c : fledge::cutHalf(corners, ax, at, side, eps)) {
-        auto v = m.vertices[size_t(c.source)];
-        v.pos = {c.position[0], c.position[1], c.position[2]};
-        v.nrm = {c.normal[0], c.normal[1], c.normal[2]};
-        v.uv = {c.uv[0], c.uv[1]};
-        half.indices.push_back(uint32_t(half.vertices.size()));
-        half.vertices.push_back(v);
-    }
-    require(!half.indices.empty(), "symmetrize kept nothing (is the mesh on the other side of the plane?)");
-    Mesh outMesh = half;
-    const uint32_t base = uint32_t(outMesh.vertices.size());
-    for (auto v : half.vertices) {
-        component(v.pos, ax) = 2 * at - componentOf(v.pos, ax);
-        component(v.nrm, ax) = -componentOf(v.nrm, ax);
-        v.tangent.w = -v.tangent.w;
-        outMesh.vertices.push_back(v);
-    }
-    for (size_t i = 0; i < half.indices.size(); i += 3)
-        outMesh.indices.insert(outMesh.indices.end(), {base + half.indices[i], base + half.indices[i + 2], base + half.indices[i + 1]});
-    require(outMesh.vertices.size() <= 500000, "symmetrize exceeds the vertex budget");
-    m = std::move(outMesh);
-}
-
-// ---- reflect {axis}: mirror in place (winding flipped so faces stay outward); used for mirrored node copies.
-void reflect(Mesh &m, const Json &op) {
-    const int ax = axisIndex(op.getStr("axis", "x"), "reflect");
-    for (auto &v : m.vertices) {
-        component(v.pos, ax) = -componentOf(v.pos, ax);
-        component(v.nrm, ax) = -componentOf(v.nrm, ax);
-        v.tangent.w = -v.tangent.w;
-    }
-    for (size_t i = 0; i + 2 < m.indices.size(); i += 3) std::swap(m.indices[i + 1], m.indices[i + 2]);
-}
 
 // ---- snapping
 namespace {
