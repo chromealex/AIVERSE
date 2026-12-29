@@ -627,13 +627,18 @@ They speak to the card through `gpu.fdg` and `gpu_draw.fdg` and keep their state
 - `particle_pool.fdg` holds the particles of an emitter: making, steps, births, removal, the processor's twin (`GpuPool.cpp`). It is an object with state.
 - `particle_draw.fdg` sorts them by depth, packs the living ones and draws spots and crystals (`ParticleDraw.cpp`).
 
+- `graph_cloud.fdg` holds the particles of a graph (`ComputeParticles`): births, steps, deaths, growing and shrinking room, sorting, drawing, taking
+  their state out and putting it back (`GraphParticles.cpp`). An object with state as well. Still C++ there: the checks of a description, the way back to
+  the processor, and reads that end in a function of the caller. They go with the pool of emitters and the particle system.
+
 How it was compared: the old and the new code ran the same random scenarios on a device that only writes down each call, with all bytes given
 to it, and that refuses one call at a random moment. The records and answers were equal in 9000 scenarios of gas and volumes, 91,500 of
-particles and 60,000 of sorting, packing and drawing. The time with such a device, as a ratio to the old: 1.0, 1.03 and 1.15 (to do).
+particles, 60,000 of sorting, packing and drawing and 4,700 (60 operations each) of the particles of a graph. The time with such a device, as a ratio
+to the old: 1.0, 1.03, 1.15 (to do) and 1.04.
 
 Differences: a step of gas that is not ready counts as refused; the numbers of the last step and the direction of view do not outlive
 `shutdown`; a birth in particles that are not ready no longer counts as refused; sorting and packing notice a failed dispatch as the step does,
-but still go on.
+but still go on. Particles of a graph that are made again no longer start with the view of the ones before.
 
 ### 2D skeletons
 

@@ -134,6 +134,10 @@ typedef uint8_t Mouth;
 enum { Mouth_Rest = 0, Mouth_Aa = 1, Mouth_Ee = 2, Mouth_Oh = 3, Mouth_Fv = 4, Mouth_Mbp = 5 };
 typedef uint8_t PoolDo;
 enum { PoolDo_STEP = 0, PoolDo_WRITE = 1, PoolDo_FLUSH = 2, PoolDo_VIEW = 3, PoolDo_PACK = 4, PoolDo_EMIT = 5, PoolDo_KILL = 6, PoolDo_STEP_SLOTS = 7, PoolDo_CLOSE = 8, PoolDo_FACTS = 9 };
+typedef uint8_t CloudDo;
+enum { CloudDo_FACTS = 0, CloudDo_CLOSE = 1, CloudDo_CLEAR = 2, CloudDo_SHUFFLE = 3, CloudDo_SEED_BIRTHS = 4, CloudDo_BURST = 5, CloudDo_PARAMETER = 6, CloudDo_KILL_OF = 7, CloudDo_VIEW = 8, CloudDo_DEPTH = 9, CloudDo_DRAG = 10, CloudDo_STEP = 11, CloudDo_SORT = 12, CloudDo_LIGHT = 13, CloudDo_DRAW = 14, CloudDo_MARK = 15, CloudDo_OBSERVED = 16, CloudDo_AUDIT = 17, CloudDo_RESTORE = 18, CloudDo_BREAK = 19, CloudDo_BEHIND = 20 };
+typedef uint8_t CloudAsk;
+enum { CloudAsk_LEDGER = 0, CloudAsk_RESERVE = 1, CloudAsk_RETIRE = 2, CloudAsk_SHARE = 3, CloudAsk_SHARE_OFFSET = 4, CloudAsk_SHARE_READY = 5, CloudAsk_PROVE = 6 };
 typedef uint8_t Sea;
 enum { Sea_No = 0, Sea_South = 1, Sea_North = 2, Sea_East = 3, Sea_West = 4 };
 typedef uint8_t Shore;
@@ -17603,6 +17607,16 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_OrbPlant) == FL_ALIGNOF(int64_t));
 typedef struct { int64_t (*fn)(void *ctx, PoolDo, void *, int64_t, int64_t, void *); void *ctx; } fl_fn_PoolDo_ptr_long_long_ptr__long;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_PoolDo_ptr_long_long_ptr__long) == FL_ALIGNOF(void *));
 #endif
+#ifndef FL_TYPE_fl_fn_CloudDo_ptr_long_long_ptr__long
+#define FL_TYPE_fl_fn_CloudDo_ptr_long_long_ptr__long
+typedef struct { int64_t (*fn)(void *ctx, CloudDo, void *, int64_t, int64_t, void *); void *ctx; } fl_fn_CloudDo_ptr_long_long_ptr__long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_CloudDo_ptr_long_long_ptr__long) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_CloudAsk_long_long__long
+#define FL_TYPE_fl_fn_CloudAsk_long_long__long
+typedef struct { int64_t (*fn)(void *ctx, CloudAsk, int64_t, int64_t); void *ctx; } fl_fn_CloudAsk_long_long__long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_CloudAsk_long_long__long) == FL_ALIGNOF(void *));
+#endif
 #ifndef FL_TYPE_fl_arr_ShorePoint
 #define FL_TYPE_fl_arr_ShorePoint
 typedef struct { ShorePoint *ptr; int64_t len; } fl_arr_ShorePoint;
@@ -22800,6 +22814,13 @@ bool nemi_fdg_particle_needs_names(fl_arr_f32 look);
 int32_t nemi_fdg_particle_draw_make(void *door, fl_arr_u32 with, bool crystals, fl_str vertex, fl_str fragment, fl_str metal);
 void nemi_fdg_particle_draw_drop(void *door, fl_arr_u32 with);
 bool nemi_fdg_particle_draw(void *door, fl_arr_u32 with, fl_arr_long now, fl_arr_long sorted, fl_arr_long packed, fl_arr_f32 view, fl_arr_f32 look, int32_t tints);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_cloud_text(int32_t code);
+int64_t nemi_fdg_cloud_room(int64_t room, int64_t needed, int64_t limit);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_fn_CloudDo_ptr_long_long_ptr__long nemi_fdg_graph_cloud(void *door, fl_arr_long numbers, fl_arr_f32 wish, fl_str vertex, fl_str fragment, fl_str metal, fl_fn_CloudAsk_long_long__long ask);
+void nemi_fdg_cloud_weave(fl_arr_f32 states, fl_arr_f32 params, fl_arr_f32 attributes, fl_arr_f32 to);
+bool nemi_fdg_cloud_weave_owned(fl_arr_f32 slots, fl_arr_u32 raw, fl_arr_u32 owners, fl_arr_u32 free, fl_arr_u32 alive, fl_arr_f32 left, fl_arr_long tokens);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_ShorePoint nemi_fdg_shore_banks(fl_arr_vec3 points, Sea sea, int32_t w, int32_t h, float cell, fl_arr_long told);
 void nemi_fdg_shore_wet(fl_arr_vec3 points, Sea sea, int32_t w, int32_t h, float cell, fl_arr_u8 a5);

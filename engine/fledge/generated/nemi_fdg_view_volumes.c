@@ -69,7 +69,7 @@ static inline float f__pulse(float v0, int32_t v1);
 static void f_flicker_gas_box(tn_arr * v0, int32_t v1);
 static inline int64_t f_bytes_gas_gpu(int64_t v0);
 static inline uint8_t f_make_gas_gpu(S_gpu_Gpu * v0, int64_t v1, void * v2, tn_arr * v3);
-static inline int32_t f__storage(S_gpu_Gpu * v0, int64_t v1, tn_str * v2);
+static inline int32_t f__storage_gas_gpu(S_gpu_Gpu * v0, int64_t v1, tn_str * v2);
 static void f_destroy(S_gpu_Gpu * v0, tn_arr * v1);
 static inline uint8_t f_ready_gas_gpu(S_gpu_Gpu * v0);
 static void f_mark_gas_gpu(S_gpu_Gpu * v0, tn_arr * v1);
@@ -108,17 +108,19 @@ return t_2;
 }
 static void f_gas_gpu_destroy(void * v0, tn_arr * v1) {
 char *mark = tn_mark();
-S_gpu_Gpu * t_1 = tn_alloc(sizeof(S_gpu_Gpu));
-t_1->f0 = v0;
-f_destroy(t_1, v1);
-tn_release(mark);
+int64_t dr_1 = tn_del_in();
+S_gpu_Gpu * t_2 = tn_alloc(sizeof(S_gpu_Gpu));
+t_2->f0 = v0;
+f_destroy(t_2, v1);
+tn_release(mark); tn_del_out(dr_1);
 }
 static void f_gas_gpu_mark(void * v0, tn_arr * v1) {
 char *mark = tn_mark();
-S_gpu_Gpu * t_1 = tn_alloc(sizeof(S_gpu_Gpu));
-t_1->f0 = v0;
-f_mark_gas_gpu(t_1, v1);
-tn_release(mark);
+int64_t dr_1 = tn_del_in();
+S_gpu_Gpu * t_2 = tn_alloc(sizeof(S_gpu_Gpu));
+t_2->f0 = v0;
+f_mark_gas_gpu(t_2, v1);
+tn_release(mark); tn_del_out(dr_1);
 }
 static tn_str * f_gas_gpu_step(void * v0, tn_arr * v1, tn_arr * v2, tn_arr * v3, tn_arr * v4, int32_t v5, int32_t v6, tn_arr * v7, tn_arr * v8, float v9) {
 S_gpu_Gpu * t_1 = tn_alloc(sizeof(S_gpu_Gpu));
@@ -186,16 +188,17 @@ static inline int64_t f_address(void * v0) { return x_nemi_gpu_address(v0); }
 static inline void * f_nothing_gpu(void) { return x_nemi_gpu_none(); }
 static inline int32_t f_create_buffer(S_gpu_Gpu * v0, int32_t v1, int64_t v2, int32_t v3, tn_str * v4) {
 char *mark = tn_mark();
-void * t_1 = v0->f0;
-tn_arr * t_2 = tn_arr_new(3, 8, 92073361525);
-((int64_t *)t_2->p)[0] = ((int64_t)((int64_t)v1));
-((int64_t *)t_2->p)[1] = ((int64_t)((int64_t)v3));
-((int64_t *)t_2->p)[2] = v2;
-void * t_3 = f_nothing_gpu();
-int64_t t_4 = f_make_gpu(t_1, 0, INT64_C(0), t_2, t_3, INT64_C(0), v4);
-if (__builtin_expect((int32_t)t_4 != t_4, 0)) tn_panic(17, 92073361525, t_4, 4);
-int32_t t_5 = ((int32_t)t_4);
-tn_release(mark); return t_5;
+int64_t dr_1 = tn_del_in();
+void * t_2 = v0->f0;
+tn_arr * t_3 = tn_del_arr_new(0, 3, 8, 3352, 92073361526);
+((int64_t *)t_3->p)[0] = ((int64_t)((int64_t)v1));
+((int64_t *)t_3->p)[1] = ((int64_t)((int64_t)v3));
+((int64_t *)t_3->p)[2] = v2;
+void * t_4 = f_nothing_gpu();
+int64_t t_5 = f_make_gpu(t_2, 0, INT64_C(0), t_3, t_4, INT64_C(0), v4);
+if (__builtin_expect((int32_t)t_5 != t_5, 0)) tn_panic(17, 92073361526, t_5, 4);
+int32_t t_6 = ((int32_t)t_5);
+tn_release(mark); tn_del_out(dr_1); return t_6;
 }
 static void f_destroy_buffer(S_gpu_Gpu * v0, int32_t v1) {
 void * t_1 = v0->f0;
@@ -204,22 +207,23 @@ int64_t t_2 = f_ask_gpu(t_1, 5, ((int64_t)v1), INT64_C(0));
 static inline uint8_t f_update_storage(S_gpu_Gpu * v0, int32_t v1, tn_arr * v2, int64_t v3, int64_t v4) {
 int32_t t_1 = v2->len;
 int64_t t_2 = ((int64_t)((int64_t)t_1));
-if (__builtin_expect(!(v3 <= t_2), 0)) tn_assert_cmp(92073361574, tn_str_int(v3), tn_str_int(t_2));
+if (__builtin_expect(!(v3 <= t_2), 0)) tn_assert_cmp(92073361575, tn_str_int(v3), tn_str_int(t_2));
 void * t_3 = v0->f0;
 int64_t t_4 = f__words_gpu(t_3, 3, ((int64_t)v1), v4, v2, (INT64_C(4) * v3));
 return (t_4 != INT64_C(0));
 }
 static inline int32_t f_create_kernel(S_gpu_Gpu * v0, void * v1, int32_t v2, tn_str * v3) {
 char *mark = tn_mark();
-void * t_1 = v0->f0;
-int64_t t_2 = f_address(v1);
-tn_arr * t_3 = tn_arr_new(1, 8, 92073361618);
-((int64_t *)t_3->p)[0] = ((int64_t)((int64_t)v2));
-void * t_4 = f_nothing_gpu();
-int64_t t_5 = f_make_gpu(t_1, 9, t_2, t_3, t_4, INT64_C(0), v3);
-if (__builtin_expect((int32_t)t_5 != t_5, 0)) tn_panic(17, 92073361618, t_5, 4);
-int32_t t_6 = ((int32_t)t_5);
-tn_release(mark); return t_6;
+int64_t dr_1 = tn_del_in();
+void * t_2 = v0->f0;
+int64_t t_3 = f_address(v1);
+tn_arr * t_4 = tn_del_arr_new(0, 1, 8, 3352, 92073361619);
+((int64_t *)t_4->p)[0] = ((int64_t)((int64_t)v2));
+void * t_5 = f_nothing_gpu();
+int64_t t_6 = f_make_gpu(t_2, 9, t_3, t_4, t_5, INT64_C(0), v3);
+if (__builtin_expect((int32_t)t_6 != t_6, 0)) tn_panic(17, 92073361619, t_6, 4);
+int32_t t_7 = ((int32_t)t_6);
+tn_release(mark); tn_del_out(dr_1); return t_7;
 }
 static void f_destroy_compute(S_gpu_Gpu * v0, int32_t v1) {
 void * t_1 = v0->f0;
@@ -324,7 +328,7 @@ if (__builtin_expect_with_probability(tn_fits(t_3, 0, 3, l_1), 1, 1.0)) {
 for (v5 = 0; v5 < 3; v5++) { 
 int64_t t_4 = ((int64_t)0 + (int64_t)v5);
 static const struct { int32_t len; char d[23]; } s_5 = { 22, { 83,112,101,99,116,114,97,70,88,32,118,111,108,117,109,101,32,99,101,108,108,115,0 } };
-int32_t t_6 = f__storage(v0, (v4 * INT64_C(32)), ((tn_str *)&s_5));
+int32_t t_6 = f__storage_gas_gpu(v0, (v4 * INT64_C(32)), ((tn_str *)&s_5));
 int64_t t_7 = ((int64_t)t_6);
 if (__builtin_expect((uint32_t)t_7 != t_7, 0)) tn_panic(17, 112759668783, t_7, 5);
 ((uint32_t *)d_1)[t_4] = t_7;
@@ -333,7 +337,7 @@ if (__builtin_expect((uint32_t)t_7 != t_7, 0)) tn_panic(17, 112759668783, t_7, 5
 for (v5 = 0; v5 < 3; v5++) { 
 int64_t t_8 = ((int64_t)0 + (int64_t)v5);
 static const struct { int32_t len; char d[23]; } s_9 = { 22, { 83,112,101,99,116,114,97,70,88,32,118,111,108,117,109,101,32,99,101,108,108,115,0 } };
-int32_t t_10 = f__storage(v0, (v4 * INT64_C(32)), ((tn_str *)&s_9));
+int32_t t_10 = f__storage_gas_gpu(v0, (v4 * INT64_C(32)), ((tn_str *)&s_9));
 int64_t t_11 = ((int64_t)t_10);
 if (__builtin_expect((uint32_t)t_11 != t_11, 0)) tn_panic(17, 112759668783, t_11, 5);
 if (__builtin_expect((uint64_t)t_8 >= (uint64_t)l_1, 0)) tn_panic(1, 112759668783, t_8, l_1);
@@ -344,7 +348,7 @@ if (__builtin_expect((uint64_t)t_8 >= (uint64_t)l_1, 0)) tn_panic(1, 11275966878
 
 int64_t t_12 = (int64_t)5;
 static const struct { int32_t len; char d[28]; } s_13 = { 27, { 83,112,101,99,116,114,97,70,88,32,118,111,108,117,109,101,32,115,111,108,105,100,32,109,97,115,107,0 } };
-int32_t t_14 = f__storage(v0, (v4 * INT64_C(4)), ((tn_str *)&s_13));
+int32_t t_14 = f__storage_gas_gpu(v0, (v4 * INT64_C(4)), ((tn_str *)&s_13));
 int64_t t_15 = ((int64_t)t_14);
 if (__builtin_expect((uint32_t)t_15 != t_15, 0)) tn_panic(17, 112759668784, t_15, 5);
 if (__builtin_expect((uint64_t)t_12 >= (uint64_t)v3->len, 0)) tn_panic(1, 112759668784, t_12, v3->len);
@@ -356,7 +360,7 @@ if (__builtin_expect_with_probability(tn_fits(t_18, 0, 2, l_16), 1, 1.0)) {
 for (v6 = 0; v6 < 2; v6++) { 
 int64_t t_19 = ((int64_t)3 + (int64_t)v6);
 static const struct { int32_t len; char d[26]; } s_20 = { 25, { 83,112,101,99,116,114,97,70,88,32,118,111,108,117,109,101,32,112,114,101,115,115,117,114,101,0 } };
-int32_t t_21 = f__storage(v0, (v4 * INT64_C(4)), ((tn_str *)&s_20));
+int32_t t_21 = f__storage_gas_gpu(v0, (v4 * INT64_C(4)), ((tn_str *)&s_20));
 int64_t t_22 = ((int64_t)t_21);
 if (__builtin_expect((uint32_t)t_22 != t_22, 0)) tn_panic(17, 112759668785, t_22, 5);
 ((uint32_t *)d_16)[t_19] = t_22;
@@ -365,7 +369,7 @@ if (__builtin_expect((uint32_t)t_22 != t_22, 0)) tn_panic(17, 112759668785, t_22
 for (v6 = 0; v6 < 2; v6++) { 
 int64_t t_23 = ((int64_t)3 + (int64_t)v6);
 static const struct { int32_t len; char d[26]; } s_24 = { 25, { 83,112,101,99,116,114,97,70,88,32,118,111,108,117,109,101,32,112,114,101,115,115,117,114,101,0 } };
-int32_t t_25 = f__storage(v0, (v4 * INT64_C(4)), ((tn_str *)&s_24));
+int32_t t_25 = f__storage_gas_gpu(v0, (v4 * INT64_C(4)), ((tn_str *)&s_24));
 int64_t t_26 = ((int64_t)t_25);
 if (__builtin_expect((uint32_t)t_26 != t_26, 0)) tn_panic(17, 112759668785, t_26, 5);
 if (__builtin_expect((uint64_t)t_23 >= (uint64_t)l_16, 0)) tn_panic(1, 112759668785, t_23, l_16);
@@ -376,7 +380,7 @@ if (__builtin_expect((uint64_t)t_23 >= (uint64_t)l_16, 0)) tn_panic(1, 112759668
 
 int64_t t_27 = (int64_t)6;
 static const struct { int32_t len; char d[28]; } s_28 = { 27, { 83,112,101,99,116,114,97,70,88,32,118,111,108,117,109,101,32,100,105,118,101,114,103,101,110,99,101,0 } };
-int32_t t_29 = f__storage(v0, (v4 * INT64_C(4)), ((tn_str *)&s_28));
+int32_t t_29 = f__storage_gas_gpu(v0, (v4 * INT64_C(4)), ((tn_str *)&s_28));
 int64_t t_30 = ((int64_t)t_29);
 if (__builtin_expect((uint32_t)t_30 != t_30, 0)) tn_panic(17, 112759668786, t_30, 5);
 if (__builtin_expect((uint64_t)t_27 >= (uint64_t)v3->len, 0)) tn_panic(1, 112759668786, t_27, v3->len);
@@ -413,7 +417,7 @@ if (__builtin_expect((uint64_t)t_39 >= (uint64_t)v3->len, 0)) tn_panic(1, 112759
 int64_t t_40 = ((uint32_t *)v3->p)[t_39];
 return (t_40 != INT64_C(0));
 }
-static inline int32_t f__storage(S_gpu_Gpu * v0, int64_t v1, tn_str * v2) {
+static inline int32_t f__storage_gas_gpu(S_gpu_Gpu * v0, int64_t v1, tn_str * v2) {
 int32_t t_1 = f_create_buffer(v0, 2, v1, 0, v2);
 return t_1;
 }
