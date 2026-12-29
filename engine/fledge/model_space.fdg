@@ -1,0 +1,57 @@
+// Places and turns of the parts of a model, in f32 as the engine keeps them: quaternions (x, y, z, w) and matrices.
+use answer
+use game_data as data
+use math
+use model_draft
+
+const PI: f32 = 3.14159265358979
+
+// Of that angle around an axis, which need not have length 1.
+fn around(axis: vec3, angle: f32) -> vec4 {
+	let n = model_draft.unit(axis)
+	let half: f32 = angle*0.5
+	let s: f32 = math.sinf(half)
+	let c: f32 = math.cosf(half)
+	return vec4(n.x*s, n.y*s, n.z*s, c)
+}
+
+// Degrees around X, then Y, then Z.
+fn degrees(e: vec3) -> vec4 {
+	let one: f32 = PI/180.0
+	return model_draft.turned_by(model_draft.turned_by(around(vec3(0.0, 0.0, 1.0), e.z*one), around(vec3(0.0, 1.0, 0.0), e.y*one)), around(vec3(1.0, 0.0, 0.0), e.x*one))
+}
+
+// The size first, then the turn, then the place.
+fn matrix(at: vec3, turn: vec4, size: vec3) -> mat4 {
+	let m = model_draft.placed(at, turn)
+	return mat4(m[0]*size.x, m[1]*size.y, m[2]*size.z, m[3])
+}
+
+// Turns +Y to `up` and +Z to `forward`, as far as it is not along `up`.
+fn upright(up, forward: vec3) -> vec4 {
+	let y = model_draft.unit(up)
+	var z = forward-y*dot(forward, y)
+	if sqrt(dot(z, z))<1e-5 {
+		let other: vec3 = abs(y.y)<0.9 ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0)
+		z = other-y*dot(other, y)
+	}
+	z = model_draft.unit(z)
+	return model_draft.turn_of(cross(y, z), y, z)
+}
+
+fn size_of(v: vec3) -> f32 = sqrt(dot(v, v))
+
+// A direction, with the size that the matrix gives it.
+fn along(m: mat4, v: vec3) -> vec3 = m[0].xyz*v.x+m[1].xyz*v.y+m[2].xyz*v.z
+
+fn turn_in(x: data.Node) -> vec4! {
+	if x.kind==data.NOTHING { return model_draft.no_turn() }
+	if x.kind!=data.LIST||len(x.items)!=4 { fail("rotation must be quaternion [x,y,z,w]") }
+	let a: f32 = answer.small_of(x.items[0], 0.0, "rotation")?
+	let b: f32 = answer.small_of(x.items[1], 0.0, "rotation")?
+	let c: f32 = answer.small_of(x.items[2], 0.0, "rotation")?
+	let d: f32 = answer.small_of(x.items[3], 1.0, "rotation")?
+	let q = vec4(a, b, c, d)
+	if !(q.x*q.x+q.y*q.y+q.z*q.z+q.w*q.w>1e-8) { fail("zero quaternion") }
+	return model_draft.unit_turn(q)
+}

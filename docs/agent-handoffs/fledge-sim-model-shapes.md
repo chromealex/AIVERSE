@@ -18,7 +18,17 @@ Second part, the same day:
   `Shelf` (`FledgeMesh.h`), eight bytes at a time, as arrays cannot cross in callbacks.
 - `VolumeCsg.cpp`, `Cable.cpp`, `engine/cables/Cables.cpp` are gone; `Outline.cpp` only finds fonts and files. `SdfField.h` names what `engine/render/fledge/VolumeField.h` has.
 
+Third part, the same day:
+
+- `document_tools.fdg` answers everything that takes a document and gives one (`done`): `document_edit.fdg` (values, edits, catalog, presets), `document_parts.fdg` (parts,
+  patterns, generators), `document_joints.fdg` (joints and their keys), mirror and sculpt strokes. `model_space.fdg` has turns and matrices as models use them. In C++ it is
+  one call, `done("name", {values})` of `FledgeMesh.h`.
+- `Parts.cpp` and `Generators.cpp` are gone. The build itself (`Document.cpp`) asks for a plain document with `done("ready", ...)`.
+- `places.text` takes up to 9 places.
+
 ## Checked
+
+- `edits` in `tests/fledge/model_shapes.cpp`: 31000 answers for good and spoiled documents and 900 generated ones are the same bit by bit, errors included.
 
 - `tests/fledge/model_shapes.cpp`, built against the old C++ and the new: 33615 digests are the same bit by bit, among them 3000 random and spoiled descriptions with up to three
   changes each. The test in the tree keeps the first 500. Only a prefix differs: "unknown geometry kind" and "unknown modifier" now begin with "modeling: " like all others.
@@ -35,4 +45,4 @@ WebAssembly, MSVC, macOS, iOS, Android.
 
 ## Next
 
-Of `libraries/modeling`: documents and history, joints and clips, collision, fracture, export, packs, scripts. The CPU animation of `engine/render` (`AnimationGraph`, `Animation`, ...) is Fledge already, its C++ only calls.
+Of `libraries/modeling`: the build of a model from a plain document, clips, inspector, collision, fracture, export, packs, scripts. The CPU animation of `engine/render` (`AnimationGraph`, `Animation`, ...) is Fledge already, its C++ only calls.
