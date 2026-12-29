@@ -3,6 +3,9 @@
   "id": "fledge-engine",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/gather_offices.fdg",
+    "tests/fledge/modules/gather_offices_test.fdg",
+    "docs/agent-handoffs/fledge-core-gather-offices.md",
     "engine/fledge/game/gather_culture.fdg",
     "tests/fledge/modules/gather_culture_test.fdg",
     "docs/agent-handoffs/fledge-core-gather-culture.md",

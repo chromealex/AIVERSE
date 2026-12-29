@@ -413,3 +413,9 @@ Use culture.fdg for the shared depot practices and individual slot
 preferences of Community.h. Keep BehaviorCultureEcs.h v1 fields in the
 match registry. Check successful and empty trips, rejected receipts,
 persistence and the two levels of slot utility.
+
+### Depot offices
+
+Use mind_groups for the three offices in Community.h. Observe worker loss
+before the shared budget is distributed. Check leadership, appointment,
+delegation expiry and the second election after a leader leaves.
