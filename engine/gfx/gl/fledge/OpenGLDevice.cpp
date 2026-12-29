@@ -8,7 +8,6 @@
 #include "engine/gfx/PendingProgramBind.h"
 #include "engine/gfx/VertexPlanes.h"
 #include "engine/gfx/fledge/Commands.h"
-#include "engine/gfx/gl/fledge/ProgramThreads.h"
 #include "engine/gfx/gl/GLApi.h"
 #include "engine/gfx/gl/GlExternalBlit.h"
 #include "engine/gfx/gl/fledge/generated/nemi_gl_fdg.h"
@@ -25,6 +24,7 @@
 #include <cstring>
 #include <mutex>
 #include <stdexcept>
+#include <thread>
 #include <unordered_map>
 
 #if defined(__EMSCRIPTEN__)
@@ -74,6 +74,12 @@ constexpr bool kAndroid = true;
 constexpr bool kAndroid = false;
 #endif
 
+#if defined(__linux__)
+constexpr bool kEgl = true;   // threads can have contexts of their own
+#else
+constexpr bool kEgl = false;
+#endif
+
 fl_str text(const std::string& s) { return {s.data(), int64_t(s.size())}; }
 bool env(const char* name, const char* value) {
     const char* v = std::getenv(name);
@@ -102,24 +108,18 @@ public:
         const char* uniforms = std::getenv("NEMI_GL_UBO");
         const bool pools = uniforms && *uniforms ? std::strcmp(uniforms, "pool") == 0 : !desktop;
         blocking_ = std::getenv("NEMI_BLOCKING_SHADERS") != nullptr;
-        bool keeps = false;
-#if defined(__linux__)
-        keeps = threads_.keeps();
-#endif
         Row row(int(kSystem), desktop, seen_.data(), kAskAlways, pools, env("NEMI_GL_UNIFORM_MAP", "1"), blocking_,
-                !env("NEMI_GL_NATIVE_BASE_VERTEX", "0"), env("NEMI_GLES_GPU_TIMING", "1"), keeps, env("NEMI_GL_PROGRAM_LOG", "1"), kAndroid);
+                !env("NEMI_GL_NATIVE_BASE_VERTEX", "0"), env("NEMI_GLES_GPU_TIMING", "1"), kEgl, env("NEMI_GL_PROGRAM_LOG", "1"), kAndroid,
+                int(std::thread::hardware_concurrency()));
         const std::string color = colorShaderPrefix(false, false), linear = colorShaderPrefix(false, true);
         call_ = nemi_gl_fdg_open({say, this}, {log, this}, {fault, this}, {answer, this}, {room, this}, {alive, this}, {usable, this},
-                                 {now, this}, {enable, this}, {build, this}, {job, this}, {binary, this}, {keep, this}, row.data(),
+                                 {now, this}, {enable, this}, row.data(),
                                  text(desktop ? kGlCoreShaderPrelude : kGlesShaderPrelude), text(color), text(linear));
         nemi_gl_fdg_keep();
         if (!call_.fn) throw std::runtime_error("OpenGL: the backend failed to start");
         ++liveDevices;
         info_.name = answer_;
         op(GlOp_INFO, 0, 0, facts_.data());
-#if defined(__linux__)
-        if (!facts_[2] && threads_.start()) op(GlOp_SET_THREADS);
-#endif
     }
     ~OpenGLDevice() override {
 #if defined(_WIN32)
@@ -418,9 +418,6 @@ public:
     void endFrame() override {
         op(GlOp_END_FRAME, captureTicket_);
         tellAll();
-#if defined(__linux__)
-        threads_.frame();
-#endif
 #if defined(_WIN32)
         if (window_ && !window_->present()) seen_[Healthy] = 0;
 #endif
@@ -586,23 +583,6 @@ private:
     static bool usable(void*, int32_t) { return true; }
     static bool enable(void*, fl_str) { return true; }
 #endif
-#if defined(__linux__)
-    static int64_t build(void* me, fl_str vertex, fl_str fragment, int64_t key) {
-        return self(me).threads_.build({vertex.ptr, size_t(vertex.len)}, {fragment.ptr, size_t(fragment.len)}, key);
-    }
-    static int64_t job(void* me, int32_t what, int64_t id) { return self(me).threads_.job(what, id); }
-    static bool binary(void* me, int64_t job, int64_t key, void* row) {
-        return self(me).threads_.binary(job, key, static_cast<int64_t*>(row));
-    }
-    static bool keep(void* me, int64_t key, int32_t format, void* data, int64_t bytes) {
-        return self(me).threads_.keep(key, uint32_t(format), static_cast<const char*>(data), size_t(bytes));
-    }
-#else
-    static int64_t build(void*, fl_str, fl_str, int64_t) { return 0; }
-    static int64_t job(void*, int32_t, int64_t) { return 0; }
-    static bool binary(void*, int64_t, int64_t, void*) { return false; }
-    static bool keep(void*, int64_t, int32_t, void*, int64_t) { return false; }
-#endif
 
 #if defined(_WIN32)
     HGLRC external_ = wglGetCurrentContext();
@@ -619,9 +599,6 @@ private:
     std::unordered_map<int64_t, Reader> waiting_;
     std::vector<Read> come_;
     int64_t nextTicket_ = 1, captureTicket_ = 0;
-#if defined(__linux__)
-    detail::ProgramThreads threads_{kAndroid ? 1 : 0};
-#endif
 };
 
 } // namespace
