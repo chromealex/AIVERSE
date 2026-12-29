@@ -180,10 +180,10 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("modeling.volume_mesh", "modeling", "engine/fledge/volume_field.fdg", "libraries/include/nemilib/modeling/GpuVolumeMesh.h", Tolerance) \
     X("modeling.mesh_smooth", "modeling", "libraries/include/nemilib/modeling/MeshOps.h", "libraries/include/nemilib/modeling/GpuMeshOps.h", Tolerance) \
     X("modeling.mesh_displace", "modeling", "libraries/include/nemilib/modeling/MeshOps.h", "libraries/include/nemilib/modeling/GpuMeshOps.h", Tolerance) \
-    X("modeling.mesh_decimate", "modeling", "libraries/modeling/MeshOps.cpp", "", Exempt) \
+    X("modeling.mesh_decimate", "modeling", "engine/fledge/mesh_change.fdg", "", Exempt) \
     X("modeling.texture_bake_trace", "modeling", "libraries/include/nemilib/modeling/TextureBake.h", "libraries/include/nemilib/modeling/GpuTextureBake.h", Tolerance) \
     X("modeling.texture_bake_wear", "modeling", "libraries/include/nemilib/modeling/TextureBake.h", "libraries/include/nemilib/modeling/GpuTextureBake.h", Tolerance) \
-    X("modeling.texture_bake_setup", "modeling", "libraries/modeling/TextureBake.cpp", "", Exempt) \
+    X("modeling.texture_bake_setup", "modeling", "engine/fledge/model_paint.fdg", "", Exempt) \
     X("modeling.view_raster", "modeling", "libraries/include/nemilib/modeling/ImageMatch.h", "libraries/include/nemilib/modeling/GpuImageMatch.h", Tolerance) \
     X("modeling.silhouette_match", "modeling", "libraries/include/nemilib/modeling/ImageMatch.h", "libraries/include/nemilib/modeling/GpuImageMatch.h", BitExact) \
     X("modeling.image_contour", "modeling", "libraries/modeling/ImageMatch.cpp", "", Exempt) \

@@ -1,6 +1,7 @@
 // Operations of the editor in Fledge (apps/editor/fledge/EditorOps.h): what they are called, what they ask for, and what they refuse. The
 // steps were compared with the C++ operations from before over 43000 random calls.
 #include "apps/editor/fledge/EditorOps.h"
+#include "engine/mechanics/MechanicDocument.h"
 #include "apps/editor/fledge/HeardKeys.h"
 #include "apps/editor/fledge/WorldTree.h"
 #include "tests/TestCheck.h"
@@ -26,11 +27,11 @@ void check(const std::string& got, const std::string& want) {
 
 int main() {
     std::set<std::string> names;
-    for (const char* group : {"animation", "balance", "battle", "branding", "building", "checks", "cloud", "curves", "documents", "fields", "fog", "fx", "generator", "geometry", "ground", "haptics", "heat", "language", "lens", "light", "links", "liqua", "map", "modeling", "mods", "motion", "net", "neural", "objects", "online", "overlay", "packages", "planets", "port", "project", "projects", "proxies", "raid", "roads", "routes", "scenario", "schema", "scripts", "sound", "strategic", "terrain", "terraweave", "tiles", "time", "ui", "voice", "water", "xr"})
+    for (const char* group : {"ai", "animation", "balance", "battle", "branding", "building", "checks", "cloud", "curves", "documents", "fields", "fog", "fx", "generator", "geometry", "ground", "haptics", "heat", "language", "lens", "light", "links", "liqua", "map", "mechanics", "modeling", "mods", "motion", "net", "neural", "objects", "online", "overlay", "packages", "planets", "port", "project", "projects", "proxies", "pulse", "raid", "roads", "routes", "scenario", "schema", "scripts", "sound", "strategic", "terrain", "terraweave", "tiles", "time", "ui", "voice", "water", "xr"})
         for (const auto& op : fledge::editorOps(group)) {
             NEMI_TEST_CHECK(names.insert(op.name).second && !op.about.empty() && op.schema.starts_with("{"));
         }
-    NEMI_TEST_CHECK(names.size() == 480);
+    NEMI_TEST_CHECK(names.size() == 506);
     NEMI_TEST_CHECK(fledge::editorOps("none").empty());
 
     check(step("packages", "package_add", R"({"id":"stone@^1.0","force":true})"),
@@ -136,6 +137,23 @@ int main() {
             check(unit["contacts"].dump(-1), R"({"world":true,"up":[0,1,0],"maxSlope":45,"rootAdjust":0.5,"collisionWeight":30,"maxCorrection":0.05,"feet":[{"bone":"","offset":[0,0,0],"up":[0,1,0],"radius":0.08,"probeUp":0.3,"probeDown":0.6,"releaseDistance":0.5,"weight":20,"align":0.5}],"capsules":[{"bone":"","offset":[0,0,0],"radius":0.1,"samples":4}],"obstacles":[],"balance":{"strength":0.5,"margin":0.02,"masses":[{"bone":"","mass":1,"offset":[0,0,0]}]}})");
         }
     }
+    // Plans of AI, mechanics and recordings (ai_ops.fdg, mechanic_ops.fdg, pulse_ops.fdg).
+    check(step("ai", "ai_graph_set", R"({"name":"a","graph":{},"expected":null,"expectedProjectLifetime":"3"})", R"({"dir":"/game","lifetime":"3","got":[{"ok":true,"graph":{"schema":1}}]})"),
+          R"({"ask":["ai.publish",{"name":"a","model":false,"document":{"schema":1},"expected":null}]})");
+    check(step("ai", "ai_graph_set", R"({"name":"a","graph":{},"expected":null,"expectedProjectLifetime":"2"})", R"({"dir":"/game","lifetime":"3"})"), "! AI project changed; reload graph list");
+    check(step("ai", "ai_model_list", "{}", R"({"dir":"/game","lifetime":"3","got":[["b","x y","a"]]})"), R"({"result":{"ok":true,"models":["a","b"],"projectLifetime":"3"}})");
+    check(step("mechanics", "mechanic_set", R"({"entityId":"entity:1","componentId":"Fold","map":"m.json","revision":"4","remove":true})",
+               R"({"dir":"/game","map.path":"/game/m.json","map.file":"m.json","map.revision":"4","got":[{"known":true,"at":1,"components":{"a":{},"Fold":{}},"collider":false},{"open":1},{"open":0}]})"),
+          R"({"result":{"entityId":"entity:1","componentId":"Fold","map":"m.json","revision":"4","present":false,"config":{"open":0}},"revision":"revision","things":{"set":[[1,{"components":{"a":{}}}]]}})");
+    check(step("mechanics", "mechanic_apply", R"({"undo":[{}]})", R"({"dir":"/game","rules.types":{"a":1},"rules.statuses":{"s":1},"got":[{"count":2,"types":{"a":1}}]})"),
+          R"({"ask":["operation",["rules_delete",{"path":"statuses"},"mechanic"]]})");
+    check(step("pulse", "pulse_frame", R"({"frame":7,"fps":30})"), R"({"ask":["pulse",{"needs":["NEMI_PULSE_CAPTURE"],"args":["frame","30","16","5","7"]}]})");
+    check(step("pulse", "pulse_frame", R"({"frame":18446744073709551616})"), "! Invalid PULSE integer");
+    // Every native mechanic of the engine can be named (the schema is a text of mechanic_ops.fdg).
+    for (const auto& op : fledge::editorOps("mechanics"))
+        if (op.name == "mechanic_get")
+            for (auto group : lib::mechanics::authoring::groups)
+                for (const auto& spec : group) NEMI_TEST_CHECK(op.schema.find('"' + std::string(spec.id) + '"') != std::string::npos);
     // Landscapes of TERRAWEAVE (terraweave_ops.fdg).
     check(step("terraweave", "terraweave_excavate", R"({"xCm":100,"zCm":200,"radiusCm":300,"depthCm":50,"mode":"fill"})",
                R"({"dir":"/game","map.kind":"flat","map.terraweave":{"cellSizeCm":200,"originXcm":-400}})"),

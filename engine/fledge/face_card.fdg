@@ -1,0 +1,224 @@
+// Faces that the graphics card moves: a kernel adds the shapes of a face to the vertices where they rest, a second one puts them into the
+// vertices of the model, which a draw then takes (engine/character/vivid/Gpu*.h). What many people have in common is made once; each of them
+// has weights and vertices of their own. Kernels: engine/compute/shaders/vivid.fdg.
+use gpu
+
+// What an owner keeps between calls, all 0 at first: things of the device, then numbers.
+const MORPH = 0 // kernels
+const PACK = 1
+const POINTS = 2 // buffers: where the vertices rest, 48 bytes each
+const ROWS = 3 // what the shapes add, which of it each vertex takes,
+const OFFSETS = 4
+const LINKS = 5
+const VERTICES = 6 // the vertices of the model, 60 bytes each
+const WEIGHTS = 7
+const MOVED = 8 // what the first kernel gives
+const OUT = 9 // and the second
+const COUNT = 10 // of vertices
+const SHAPES = 11
+const ROW_COUNT = 12
+const LINK_COUNT = 13
+const TRIED = 14 // the last frame in which this was asked for
+const DONE = 15 // and in which it went well
+const FENCE = 16
+const CHANGED = 17 // the frame of the last other face
+const NORMALIZED = 18
+const KEPT = 20
+
+const _POINT: long = 48 // bytes
+const _VERTEX: long = 60
+const _ROW: long = 64
+
+enum FaceFault { Fine, NoCompute, Counts, Values, Budget, Kernel, Buffer, NotReady, Twice, Weights, Busy, Upload, Begin, Dispatch, Moved }
+
+// Those that end with a colon and a space go on with the error of the device.
+fn fault_text(f: FaceFault) -> str {
+	return match f {
+		Fine => ""
+		NoCompute => "compute unavailable on this graphics backend"
+		Counts => "vertex/shape/CSR size mismatch"
+		Values => "nonfinite or out-of-range vertex"
+		Budget => "GPU buffers exceed 512 MiB budget"
+		Kernel => "compute pipeline creation failed: "
+		Buffer => "GPU buffer allocation failed: "
+		NotReady => "not initialized or graphics device unhealthy"
+		Twice => "only one submission per actor per active frame"
+		Weights => "invalid shape weights"
+		Busy => "weights cannot be uploaded during a render pass"
+		Upload => "checked weight upload refused"
+		Begin => "compute has to begin in a GPU frame and outside of render passes"
+		Dispatch => "dispatch refused"
+		Moved => "invalid deformer buffer or vertex count"
+	}
+}
+
+fn _is_vulkan(g: gpu.Gpu) -> bool = gpu.fact(g, gpu.BACKEND)==gpu.VULKAN
+
+// Vulkan binds only what is big enough and can be read by a kernel.
+fn _fits(g: gpu.Gpu, buffer: int, bytes: long) -> bool {
+	if buffer==0||bytes<1 { return false }
+	if !_is_vulkan(g) { return true }
+	if !gpu.readable(g, buffer, gpu.GEOMETRY) { return false }
+	if let i = gpu.buffer_info(g, buffer) { return bytes<=i.bytes }
+	return false
+}
+
+fn _buffer(g: gpu.Gpu, row: [long], at: int, data: ptr, bytes: long, flags: int, label: str) -> bool {
+	let size: long = bytes>0 ? bytes : 16 // nothing is a buffer too, but not one of no bytes
+	let buffer = gpu.create_buffer_at(g, gpu.STORAGE, data, size, flags, label)
+	if _fits(g, buffer, size) {
+		row[at] = buffer
+		return true
+	}
+	if buffer!=0 { gpu.destroy_buffer(g, buffer) }
+	return false
+}
+
+fn drop(g: gpu.Gpu, row: [long]) {
+	for i in POINTS..COUNT {
+		if row[i]!=0 { gpu.destroy_buffer(g, int(row[i])) }
+	}
+	for i in [PACK, MORPH] {
+		if row[i]!=0 { gpu.destroy_compute(g, int(row[i])) }
+	}
+	for i in 0..len(row) { row[i] = 0 }
+}
+
+fn _give_up(g: gpu.Gpu, row: [long], f: FaceFault) -> FaceFault {
+	drop(g, row)
+	return f
+}
+
+// What a face needs that never changes: `from` are addresses in the order of the buffers from POINTS on. `counts`: vertices,
+// shapes, rows, offsets, links. A kernel of address 0 is not made, nor are its buffers.
+fn share(g: gpu.Gpu, row: [long], from, counts: [long], morph, pack: long) -> FaceFault {
+	if morph!=0 {
+		row[MORPH] = gpu.create_kernel(g, gpu.pointer(morph), gpu.PLAIN, "VIVID sparse morph gather")
+		if row[MORPH]==0 { return Kernel }
+	}
+	if pack!=0 {
+		row[PACK] = gpu.create_kernel(g, gpu.pointer(pack), gpu.VERTICES, "VIVID ModelVertex stream packing")
+		if row[PACK]==0 { return _give_up(g, row, Kernel) }
+	}
+	let sizes = [counts[0]*_POINT, counts[2]*_ROW, counts[3]*4, counts[4]*8, counts[0]*_VERTEX]
+	let labels = ["VIVID base", "VIVID deltas", "VIVID offsets", "VIVID links", "VIVID original 60B ModelVertex stream"]
+	for i in 0..5 {
+		if (i<4 ? morph : pack)==0 { continue }
+		if !_buffer(g, row, POINTS+i, sizes[i]>0 ? gpu.pointer(from[i]) : gpu.nothing(), sizes[i], 0, labels[i]) { return _give_up(g, row, Buffer) }
+	}
+	row[COUNT] = counts[0]
+	row[SHAPES] = counts[1]
+	row[ROW_COUNT] = counts[2]
+	row[LINK_COUNT] = counts[4]
+	return Fine
+}
+
+// What each one has alone. All or nothing; what `share` put into the row stays when `alone` is false.
+fn own(g: gpu.Gpu, row: [long], vertices, shapes: long, moves, packs, alone: bool) -> FaceFault {
+	var good = true
+	if moves {
+		let zero: [f32] = array(int(max(shapes, 1)), 0.0)
+		good = _buffer(g, row, WEIGHTS, _floats_at(zero, 0), 4*long(len(zero)), _is_vulkan(g) ? 0 : gpu.DYNAMIC, "VIVID weights")&&_buffer(g, row, MOVED, gpu.nothing(), vertices*_POINT, 0, "VIVID 48B deformed mesh")
+	}
+	if good&&packs { good = _buffer(g, row, OUT, gpu.nothing(), vertices*_VERTEX, 0, "VIVID packed 60B ModelVertex output") }
+	if good {
+		row[COUNT] = vertices
+		row[SHAPES] = shapes
+		return Fine
+	}
+	if alone { return _give_up(g, row, Buffer) }
+	for i in [WEIGHTS, MOVED, OUT] {
+		if row[i]!=0 { gpu.destroy_buffer(g, int(row[i])) }
+		row[i] = 0
+	}
+	return Buffer
+}
+
+extern fn _floats_at(a: [f32], from: long) -> ptr = "fdg_c_offset"
+
+fn _upload(g: gpu.Gpu, buffer: int, weights: [f32]) -> bool {
+	let n = long(len(weights))
+	if n==0 { return true }
+	if !_is_vulkan(g) {
+		gpu.update_floats(g, buffer, weights, n, 0)
+		return gpu.healthy(g)
+	}
+	// Vulkan writes the same buffer in the order of the commands.
+	return gpu.frame(g)!=0&&gpu.fence(g)!=0&&_fits(g, buffer, 4*n)&&gpu.update_storage_at(g, buffer, _floats_at(weights, 0), 4*n, 0)
+}
+
+fn _first(count: long) -> [u32] {
+	let numbers: [u32] = array(4, 0)
+	numbers[0] = count&0xFFFFFFFF
+	return numbers
+}
+
+fn _run(g: gpu.Gpu, kernel: long, buffers: [long], numbers: [u32]) -> FaceFault {
+	if !gpu.begin_compute(g, int(kernel)) { return Begin }
+	for i in 0..len(buffers) { gpu.compute_buffer(g, i, int(buffers[i])) }
+	gpu.compute_words(g, numbers)
+	let sent = gpu.dispatch(g, long(numbers[0]), 1)
+	gpu.end_compute(g)
+	return sent&&gpu.healthy(g) ? Fine : Dispatch
+}
+
+// The first kernel. The weights have been looked at.
+fn move(g: gpu.Gpu, shared, row: [long], weights: [f32], normalized: bool) -> FaceFault {
+	if shared[MORPH]==0||long(len(weights))!=shared[SHAPES] { return NotReady }
+	if !gpu.can_update_shared(g)||!gpu.healthy(g) { return Busy }
+	if !_upload(g, int(row[WEIGHTS]), weights) { return Upload }
+	let numbers: [u32] = array(8, 0)
+	for i in 0..4 { numbers[i] = shared[COUNT+i]&0xFFFFFFFF }
+	numbers[4] = normalized ? 1 : 0
+	return _run(g, shared[MORPH], [shared[POINTS], shared[ROWS], shared[OFFSETS], shared[LINKS], row[WEIGHTS], row[MOVED]], numbers)
+}
+
+// The second one, for `count` vertices that a first kernel has put into `moved`.
+fn pack(g: gpu.Gpu, shared, row: [long], moved, count: long) -> FaceFault {
+	if shared[PACK]==0||moved==0||count!=shared[COUNT]||moved==shared[VERTICES]||moved==row[OUT]||!_fits(g, int(moved), count*_POINT) { return Moved }
+	if !gpu.healthy(g) { return NotReady }
+	return _run(g, shared[PACK], [shared[VERTICES], moved, row[OUT]], _first(count))
+}
+
+// Whether this person can ask for a face in this frame; one that is refused later has had its turn too.
+fn turn(g: gpu.Gpu, row: [long]) -> FaceFault {
+	if row[OUT]==0||!gpu.healthy(g) { return NotReady }
+	let frame = gpu.frame(g)
+	return frame==0||frame==row[TRIED] ? Twice : Fine
+}
+
+// Both kernels for one person. `last` are the weights of the last face that went well, none of them when they are not kept: then each face
+// counts as another one.
+fn face(g: gpu.Gpu, shared, row: [long], weights, last: [f32], normalized: bool) -> FaceFault {
+	if !gpu.can_update_shared(g) { return Busy }
+	row[TRIED] = gpu.frame(g)
+	let moved = move(g, shared, row, weights, normalized)
+	if moved!=Fine { return moved }
+	let packed = pack(g, shared, row, row[MOVED], row[COUNT])
+	if packed!=Fine { return packed }
+	// Sent, not done: what reads the vertices in this frame comes after it in the same queue.
+	row[FENCE] = gpu.fence(g)
+	if _is_vulkan(g)&&row[FENCE]==0 { return Dispatch }
+	var same = row[CHANGED]!=0&&len(last)==len(weights)&&(row[NORMALIZED]!=0)==normalized
+	for i in 0..len(weights) {
+		if !same { break }
+		same = weights[i]==last[i]
+	}
+	if !same {
+		row[CHANGED] = row[TRIED]
+		row[NORMALIZED] = gpu.yes(normalized)
+		if len(last)==len(weights) {
+			for i in 0..len(weights) { last[i] = weights[i] }
+		}
+	}
+	row[DONE] = row[TRIED]
+	return Fine
+}
+
+// Whether the vertices are those of this frame.
+fn is_now(g: gpu.Gpu, row: [long]) -> bool {
+	return row[OUT]!=0&&row[DONE]!=0&&gpu.frame(g)==row[DONE]&&(!_is_vulkan(g)||row[FENCE]!=0&&row[FENCE]==gpu.fence(g))
+}
+
+// And whether shadows that are kept can go by what this says of them.
+fn is_sure(g: gpu.Gpu, row: [long]) -> bool = row[CHANGED]!=0&&row[FENCE]!=0&&row[FENCE]==gpu.fence(g)&&gpu.healthy(g)
