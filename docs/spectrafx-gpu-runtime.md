@@ -123,7 +123,7 @@ When an emitter is retired or a live scene is reset,
 using epoch guards, but keeps GPU buffers alive until the completed
 Metal frame slots allow destruction. Delayed callbacks can no longer
 produce events from the old emitter. Recycled particle handles also
-carry a generation, which `SpectraFxGpuImpactFeedback::drain()`
+carry a generation, which `SpectraFxHybridEmitter::drainGpuImpacts()`
 checks before publishing presentation events. No ECS authority changes.
 
 `spectrafx_metal_rhi` now includes an actual Metal collision/readback

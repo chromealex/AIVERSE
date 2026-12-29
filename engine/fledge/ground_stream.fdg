@@ -1,0 +1,174 @@
+// Which tiles of a large ground stay loaded around those who look at it or stand on it, and where grass grows around the first of them
+// (engine/world/TerraWeaveStreaming.h). In whole centimetres; the order in which the eyes come does not matter.
+
+value struct GroundSquare {
+	x, y, z: int // y is always 0
+}
+
+value struct StreamRules {
+	tile: int // side of a tile
+	reach: int // tiles this near are kept
+	slack: int // and those that were kept before, this much farther
+	most: int // tiles
+	grass: int // half a side of the square with grass
+	still: int // the square stays while the eye is this near to its middle
+	snap: int // its middle lies on a grid as wide as this
+}
+
+value struct StreamEye {
+	x, z: long
+	reach: int // 0: as the rules say
+	rank: u32 // lower ones go first
+}
+
+const _FARTHEST: long = 1000000000
+const _MOST_CELLS = 65536 // that one eye looks at
+
+value struct _Tile {
+	x, z: int
+	rank: u32
+	wanted: bool
+	far: long // square of the distance
+}
+
+fn cell(v: long, side: int) -> long = v/side-(v%side<0 ? 1 : 0)
+
+fn good_rules(r: StreamRules) -> bool {
+	if r.tile<1600||r.tile>409600||r.reach<0||r.reach>100000000||r.slack<0||r.slack>100000000||r.most<1||r.most>512 { return false }
+	return r.grass>=100&&r.grass<=10000000&&r.still>=0&&r.still<=r.grass&&r.snap>=1&&r.snap<=r.grass
+}
+
+const STREAMED = 0
+const BAD_EYE = 1
+const TOO_WIDE = 2
+
+fn fault(r: StreamRules, eyes: [StreamEye]) -> int {
+	let edge = _FARTHEST-2*long(r.tile)
+	if any(eyes, e => e.x<-edge||e.x>edge||e.z<-edge||e.z>edge||e.reach<0||e.reach>100000000) { return BAD_EYE }
+	return any(eyes, e => _cells(r, e)>_MOST_CELLS) ? TOO_WIDE : STREAMED
+}
+
+fn _outer(r: StreamRules, e: StreamEye) -> long = long(e.reach>0 ? e.reach : r.reach)+r.slack
+fn _cells(r: StreamRules, e: StreamEye) -> long {
+	let o = _outer(r, e)
+	return (cell(e.x+o, r.tile)-cell(e.x-o, r.tile)+1)*(cell(e.z+o, r.tile)-cell(e.z-o, r.tile)+1)
+}
+
+fn _gap(v, first: long, side: int) -> long = v<first ? first-v : v>=first+side ? v-(first+side-1) : 0
+fn _less(a, b: GroundSquare) -> bool = a.x!=b.x ? a.x<b.x : a.z<b.z
+
+// Is the tile in the list, which is in order?
+fn has_tile(list: [GroundSquare], x, z: int) -> bool = place_of(list, x, z)>=0
+
+fn place_of(list: [GroundSquare], x, z: int) -> int {
+	var low = 0
+	var high = len(list)
+	while low<high {
+		let m = (low+high)/2
+		if list[m].x<x||list[m].x==x&&list[m].z<z { low = m+1 } else { high = m }
+	}
+	return low<len(list)&&list[low].x==x&&list[low].z==z ? low : -1
+}
+
+const S_LOST = 0 // tiles that were wanted beyond the most that may be
+const S_CAME = 1
+const S_LEFT = 2
+const S_X = 3 // the first eye
+const S_Z = 4
+const S_HAS_GRASS = 5 // the middle of the square with grass is known; stays from one plan to the next with the two after it
+const S_GRASS_X = 6
+const S_GRASS_Z = 7
+const S_MOVED = 8
+const S_AREA = 9 // low x, low z, high x, high z
+
+// The tiles to keep, the most important first. `before` has those of the last plan in order, and gets the new ones; `s` has the numbers S_*.
+fn plan(r: StreamRules, eyes: [StreamEye], before: [GroundSquare], s: [long]) -> [GroundSquare] {
+	var found = _found(r, eyes, before)
+	sort_by(found, _first)
+	s[S_LOST] = 0
+	if len(found)>r.most {
+		s[S_LOST] = sum(map(range(r.most, len(found)), i => found[i].wanted ? 1 : 0))
+		found = found[..r.most]
+	}
+	let kept = map(found, t => GroundSquare { x: t.x, y: 0, z: t.z })
+	let now = copy(kept)
+	sort_by(now, _less)
+	s[S_CAME] = sum(map(now, t => has_tile(before, t.x, t.z) ? 0 : 1))
+	s[S_LEFT] = sum(map(before, t => has_tile(now, t.x, t.z) ? 0 : 1))
+	if len(eyes)>0 { _grass(r, eyes, s) }
+	return kept
+}
+
+fn _first(a, b: _Tile) -> bool {
+	if a.wanted!=b.wanted { return a.wanted }
+	if a.rank!=b.rank { return a.rank<b.rank }
+	if a.far!=b.far { return a.far<b.far }
+	return a.x!=b.x ? a.x<b.x : a.z<b.z
+}
+
+// Each tile once, with the best rank and the least distance of that rank.
+fn _found(r: StreamRules, eyes: [StreamEye], before: [GroundSquare]) -> [_Tile] {
+	let all: [_Tile] = []
+	for e in eyes {
+		let inner = long(e.reach>0 ? e.reach : r.reach)
+		let o = inner+r.slack
+		for z in int(cell(e.z-o, r.tile))..int(cell(e.z+o, r.tile))+1 {
+			let dz = _gap(e.z, long(z)*r.tile, r.tile)
+			for x in int(cell(e.x-o, r.tile))..int(cell(e.x+o, r.tile))+1 {
+				let dx = _gap(e.x, long(x)*r.tile, r.tile)
+				let far = dx*dx+dz*dz
+				let wanted = far<=inner*inner
+				if wanted||far<=o*o&&has_tile(before, x, z) { push(all, _Tile { x, z, rank: e.rank, wanted, far }) }
+			}
+		}
+	}
+	if len(eyes)<2 { return all }
+	sort_by(all, (a, b) => a.x!=b.x ? a.x<b.x : a.z<b.z)
+	let out: [_Tile] = []
+	for t in all {
+		let n = len(out)
+		if n==0||out[n-1].x!=t.x||out[n-1].z!=t.z {
+			push(out, t)
+			continue
+		}
+		let o = out[n-1]
+		let better = t.rank<o.rank||t.rank==o.rank&&t.far<o.far
+		out[n-1] = _Tile { x: t.x, z: t.z, rank: better ? t.rank : o.rank, wanted: o.wanted||t.wanted, far: better ? t.far : o.far }
+	}
+	return out
+}
+
+fn _grass(r: StreamRules, eyes: [StreamEye], s: [long]) {
+	var e = eyes[0]
+	for o in eyes {
+		if o.rank<e.rank||o.rank==e.rank&&(o.x<e.x||o.x==e.x&&o.z<e.z) { e = o }
+	}
+	s[S_X] = e.x
+	s[S_Z] = e.z
+	let had = s[S_HAS_GRASS]!=0
+	let x = s[S_GRASS_X]
+	let z = s[S_GRASS_Z]
+	if !had||max(abs(e.x-x), abs(e.z-z))>r.still {
+		s[S_GRASS_X] = cell(e.x+r.snap/2, r.snap)*r.snap
+		s[S_GRASS_Z] = cell(e.z+r.snap/2, r.snap)*r.snap
+	}
+	s[S_HAS_GRASS] = 1
+	s[S_MOVED] = had&&s[S_GRASS_X]==x&&s[S_GRASS_Z]==z ? 0 : 1
+	s[S_AREA] = max(-_FARTHEST, s[S_GRASS_X]-r.grass)
+	s[S_AREA+1] = max(-_FARTHEST, s[S_GRASS_Z]-r.grass)
+	s[S_AREA+2] = min(_FARTHEST, s[S_GRASS_X]+r.grass)
+	s[S_AREA+3] = min(_FARTHEST, s[S_GRASS_Z]+r.grass)
+}
+
+test "tiles around one eye" {
+	let r = StreamRules { tile: 10000, reach: 10000, slack: 4000, most: 128, grass: 6400, still: 1600, snap: 800 }
+	let s: [long] = array(13, 0)
+	let eyes = [StreamEye { x: 5000, z: 5000, reach: 0, rank: 0 }]
+	assert good_rules(r)&&fault(r, eyes)==STREAMED
+	let first = plan(r, eyes, [], s)
+	assert first[0].x==0&&first[0].z==0
+	assert s[S_CAME]==len(first)&&s[S_MOVED]==1
+	sort_by(first, _less)
+	let again = plan(r, eyes, first, s)
+	assert len(again)==len(first)&&s[S_CAME]==0&&s[S_LEFT]==0&&s[S_MOVED]==0
+}

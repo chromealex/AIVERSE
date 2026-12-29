@@ -1,0 +1,95 @@
+// The passes of PRISMA that need the depth of the scene, one after the other: shaded corners, reflections of what is on the screen, what
+// moved, the blur of an open shutter, focus. The caller has made their programs ready. Each gives the picture that it drew; its texture is 0
+// if it drew none, and then the picture before stays.
+use post_chain as chain
+use post_cost
+use post_draw
+use post_passes as passes
+use post_store as store
+
+// Programs, as Prisma::Prog counts them.
+const FOCUS = 7
+const MOVEMENT = 11
+const SHUTTER = 12
+const CORNERS = 14
+const CORNERS_USED = 15
+const MIRROR = 16
+const MIRROR_SURFACES = 25 // with the picture of normals and roughness
+const MIRROR_PLAIN = 26 // for the traced reflections, which weigh it
+
+// Targets, as the roles of Prisma.cpp count them.
+const TO_FOCUS = 50
+const TO_CORNERS = 60
+const TO_SHADED = 61
+const TO_MIRROR = 62
+const TO_MIRROR_PLAIN = 71
+const TO_MOVEMENT = 130
+const TO_SHUTTER = 131
+
+const _ROOM = passes.SPACE*4 // numbers of a pass that knows the camera
+
+fn _none() -> post_draw.Picture = post_draw.Picture { texture: 0, width: 0, height: 0 }
+
+fn _numbers(rows: int) -> [f32] = array(4*rows, f32(0.0))
+
+fn _drawn(d: post_draw.Drawing, to: post_draw.Picture, program: int, numbers: [f32], textures: [int]) -> post_draw.Picture {
+	return post_draw.pass_over(d, to, d.pipelines[program], numbers, textures) ? to : _none()
+}
+
+fn corners(d: post_draw.Drawing, v, view: [f32], s: passes.PassView, scene, depth: int) -> post_draw.Picture {
+	let part = post_cost.plan(s.level).corner_div
+	let first = post_draw.target(d, TO_CORNERS, max(1, s.width/part), max(1, s.height/part))
+	let to = post_draw.target(d, TO_SHADED, s.width, s.height)
+	if first.texture==0||to.texture==0 { return _none() }
+	let numbers = _numbers(2*passes.SPACE)
+	passes.corners(numbers, v, view, s)
+	post_draw.pass_over(d, first, d.pipelines[CORNERS], numbers[0.._ROOM], [0, depth])
+	return _drawn(d, to, CORNERS_USED, numbers[_ROOM..2*_ROOM], [0, scene, 1, first.texture, 2, depth])
+}
+
+// `surfaces`: the picture of normals and roughness of this frame, 0 to do without. See post_passes.mirrors for the rest.
+fn mirror(d: post_draw.Drawing, v, view: [f32], s: passes.PassView, scene, depth, surfaces, turn: int, plain, models: bool) -> post_draw.Picture {
+	let to = post_draw.target(d, plain ? TO_MIRROR_PLAIN : TO_MIRROR, s.width, s.height)
+	if to.texture==0 { return to }
+	let numbers = _numbers(passes.SPACE)
+	passes.mirrors(numbers, v, view, s, turn, plain, models)
+	let textures: [int] = [0, scene, 1, depth]
+	if plain||surfaces!=0 {
+		push(textures, 2)
+		push(textures, surfaces)
+	}
+	return _drawn(d, to, plain ? MIRROR_PLAIN : surfaces!=0 ? MIRROR_SURFACES : MIRROR, numbers, textures)
+}
+
+// How far each point moved since the frame before, whose camera was `before`. `things`: what moved by itself, or a black picture if not `known`.
+fn movement(d: post_draw.Drawing, view, before: [f32], s: passes.PassView, scene, depth, things: int, known: bool) -> post_draw.Picture {
+	let at = store.target(d.s, d.owner, TO_MOVEMENT, s.width, s.height, post_draw.format_of(d), false, "postfx target")
+	let to = post_draw.Picture { texture: int(d.s.rows[at+store.TEXTURE]), width: s.width, height: s.height }
+	if to.texture==0 { return to }
+	let numbers = _numbers(11)
+	passes.movement(numbers, view, before, s, known)
+	return _drawn(d, to, MOVEMENT, numbers, [0, scene, 1, depth, 2, things])
+}
+
+// `covered`: what is seen through, black without `cover`.
+fn shutter(d: post_draw.Drawing, v: [f32], s: passes.PassView, picture, moved, depth, covered: int, cover: bool) -> post_draw.Picture {
+	let to = post_draw.target(d, TO_SHUTTER, s.width, s.height)
+	if to.texture==0 { return to }
+	let numbers = _numbers(5)
+	passes.shutter(numbers, v, s, cover)
+	return _drawn(d, to, SHUTTER, numbers, [0, picture, 1, moved, 2, depth, 3, covered])
+}
+
+struct Sharp {
+	picture: post_draw.Picture
+	metres: passes.Focused
+}
+
+fn focus(d: post_draw.Drawing, v: [f32], s: passes.PassView, l: passes.ViewLens, picture, depth: int) -> Sharp {
+	let to = post_draw.target(d, TO_FOCUS, s.width, s.height)
+	let own = store.depth(d.s, d.owner, s.width, s.height, true)
+	if to.texture==0||own==0||depth==0||picture==0 { return Sharp { picture: _none(), metres: passes.Focused { asked: false, used: false } } }
+	let numbers = _numbers(4)
+	let metres = passes.focus(numbers, v, s, l)
+	return Sharp { picture: _drawn(d, to, FOCUS, numbers, [0, picture, 1, depth]), metres }
+}
