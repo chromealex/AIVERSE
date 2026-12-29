@@ -8,7 +8,10 @@ target `nemi_gfx_webgpu` exists for Emscripten only. The reader of the shader pa
 
 Still C++: `WebGPUDevice.cpp` (the `gfx::Device` for callers in C++) and the small headers around it.
 
-Checked: WEBGPU_CHECKS
+Checked after joining with the shared branch: the page of `tests/webgpu/webgpu_smoke_app.cpp` in Chromium (WebGPU on SwiftShader, the case `webgpu`
+of `tools/webgpu/smoke.mjs`: 90 frames, pixels, read-backs, timeline and scissor right), and `python3 tools/fledge/module_tests.py wgsl_pack`.
+
+Not yet: the whole game in a browser with this backend; it follows after landing.
 
 Not run: a real GPU, a phone.
 
