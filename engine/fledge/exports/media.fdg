@@ -29,6 +29,8 @@ use music
 use net_air
 use net_lan
 use net_channel
+use net_door
+use net_end
 use net_link
 use net_message
 use net_pace
@@ -2228,4 +2230,13 @@ struct HapticsEffect {
 
 @export(nemi_fdg_voice_rooms) fn voice_rooms_of(ask: fn(voice_rooms.RoomAsk, long, ptr, long) -> long, tell: fn(long, long, int, ptr, int), rules: voice_relay.RelayRules, most, most_in_room: int, counts: [voice_rooms.VoiceRoomCounts], traffic: [voice_relay.RelayTraffic]) -> fn(voice_rooms.RoomOp, long, long, ptr) -> long {
 	return voice_rooms.open(ask, tell, rules, most, most_in_room, counts, traffic)
+}
+
+// Connections over UDP (engine/net/Udp.h, SecureUdp.h): one end, and a server that lets clients in.
+@export(nemi_fdg_net_end) fn net_end_of(ask: fn(net_end.EndAsk, ptr, ptr, long) -> long, kind: net_end.EndKind, token, now, repeat_ms: long, times: net_end.EndTimes, secrets, ticket: [u8], facts, more: ptr) -> fn(net_end.EndOp, long, long, ptr) -> long {
+	return net_end.open(ask, kind, token, now, repeat_ms, times, secrets, ticket, facts, more)
+}
+
+@export(nemi_fdg_net_door) fn net_door_of(ask: fn(net_door.DoorAsk, long, ptr, ptr, long) -> long, safe: bool, most: int, counts: [net_door.DoorCounts]) -> fn(net_door.DoorOp, long, long) -> long {
+	return net_door.open(ask, safe, most, counts)
 }

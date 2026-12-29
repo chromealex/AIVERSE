@@ -125,7 +125,7 @@ void body(Model& m, const HumanAppearance& look) {
             need(!skin->joints.empty(), "Empty character skin");
             ::mat4 back;
             done(nemi_fdg_body_space(whole(skin->joints), mats(old), mats(skin->inverseBind), &back));
-            std::memcpy(&local, &back, sizeof local);
+            std::memcpy(static_cast<void*>(&local), &back, sizeof local);
         }
         std::vector<int> levels{node.mesh};
         for (const auto& lod : m.meshes[size_t(node.mesh)].lods) levels.push_back(lod.mesh);

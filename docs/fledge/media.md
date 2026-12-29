@@ -7,7 +7,8 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 | Short effects from layers, notes of generated music, WAV files, loops without a seam | `engine/fledge/sound.fdg` | C++ of `engine/audio/Synth.cpp`, `gen/NoteRender.cpp`, `gen/NoteRenderMath.h` |
 | Words to effects and music, in English and Russian | `engine/fledge/sound_words.fdg`, `music.fdg` | C++ of `gen/SoundDescribe.cpp`, `gen/DescribeWords.cpp`, `gen/MusicCompose.cpp` |
 | Microphone: rumble, noise, is somebody speaking, even loudness | `engine/fledge/voice_sound.fdg` | C++ of `engine/voice/VoiceDsp.cpp` |
-| Voice through the network: packets, the buffer against uneven arrival, who hears whom | `engine/fledge/voice_net.fdg` | C++ of `engine/voice/VoiceFormat.cpp`, `JitterBuffer.cpp`, `VoiceRelay.cpp` |
+| Voice through the network: packets, the buffer against uneven arrival, the microphone, who hears whom, the chat of a player, the relay server | `engine/fledge/voice_net.fdg`, `voice_ends.fdg`, `voice_chat.fdg`, `voice_relay.fdg`, `voice_rooms.fdg` | C++ of `engine/voice/VoiceFormat.cpp`, `JitterBuffer.cpp`, `VoiceTransmitter.cpp`, `VoiceRelay.cpp`, `VoiceChat.cpp`, `VoiceRelayServer.cpp`, but for Opus and links |
+| Connections over UDP, open and encrypted: one end, and a server that lets clients in | `engine/fledge/net_channel.fdg`, `net_end.fdg`, `net_door.fdg` | `engine/net/Udp.cpp`, `SecureUdp.cpp`; sockets, addresses and locks are in `engine/net/NetEnd.cpp` |
 | Movies in MP4 and MOV files: tables of samples, reading and writing | `engine/fledge/movie_file.fdg` | C++ of `engine/video/Mp4.cpp`, but for files and memory |
 | Records of the codecs: H.264, HEVC and AAC settings, start codes and lengths | `engine/fledge/video_codec.fdg` | C++ of `engine/video/CodecConfig.cpp` |
 | Pictures and clock of a video: colours between YUV and RGBA, half size, which picture is due, the sound as the clock, plain sound, choice of a camera's mode; recording: size, which pictures are taken, what an instant replay keeps and how it becomes a file | `engine/fledge/video_colour.fdg`, `video_play.fdg`, `clip.fdg` | C++ of `engine/video/VideoColor.h`, `VideoClock.h`, `VideoAudio.h`, `VideoSystem.cpp`, `CameraCapture.cpp`, `ClipRecorder.cpp`, but for encoders, files and threads |
@@ -315,3 +316,15 @@ finds the classes of the frameworks while the program runs, so one C file serves
   planes and 4 anchors takes 11.1 to 11.6 µs, 9.8 to 10.1 µs before.
 - Not tried: a phone.
 - `GPU-TWIN: exempt` and `SIMD: exempt`: calls of the system.
+- UDP connections: 600 random scenes with lost, late and forged packets give what the C++ gave, in 0.7 to 0.8 of its time.
+- `GPU-TWIN: exempt` and `SIMD: exempt` for connections and the voice relay: small packets, one after the other.
+
+## To speed up before 6.0.0
+
+New time (time of the C++). The price of a call from C++ goes away with the C++ around it.
+
+- Voice relay: a packet for 15 listeners 465 ns (390); the relay server as a whole takes 4 to 8 % longer.
+- Android: two fingers 0.12 µs (0.07), a key 0.20 (0.12), a pad 0.05 (0.01), a call of the activity 0.42 (0.38).
+- Apple: a small request 0.94 to 1.29 ms (0.91 to 1.22), a large one 1.44 to 1.65 ms (1.24 to 1.35), an AR frame 11.1 to 11.6 µs (9.8 to 10.1).
+- Camera: a picture through 221 ns (155), JPEG 12.7 µs (11.4). Plain sound of a movie 7.7 µs (6.6).
+- gRPC header tables, addresses and time limits; JSON of plugins and windows; single keys and poses.

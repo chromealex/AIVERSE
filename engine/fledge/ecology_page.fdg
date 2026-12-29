@@ -1,0 +1,31 @@
+// The picture of the evolve-forest example from above: ground by fertility and pollution, trees alive and dead.
+use amounts
+
+// A piece of ground in centimetres, both states of a thousand.
+value struct EcologyGround { left, top, right, bottom, fertile, dirty: long }
+value struct EcologyTree {
+	x, z: long
+	dead: bool
+}
+
+// Places on the page have two digits after the point: nine hundredths a centimetre.
+fn _across(cm: long) -> f64 = 480.0+f64(cm)*0.09
+fn _down(cm: long) -> f64 = 230.0+f64(cm)*0.09
+fn _n(v: f64) -> str = amounts.short(v, 2)
+
+fn page(grounds: [EcologyGround], trees: [EcologyTree]) -> str {
+	var out = ["<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 960 520'><rect width='960' height='520' fill='#101820'/>"+
+		"<text x='30' y='32' fill='white' font-size='20'>EVOLVE forest ecology</text>"]
+	for g in grounds {
+		let x = _across(g.left)
+		let y = _down(g.top)
+		push(out, $"<rect x='{_n(x)}' y='{_n(y)}' width='{_n(_across(g.right)-x)}' height='{_n(_down(g.bottom)-y)}'")
+		push(out, $" fill='rgb({g.dirty*220/1000},{g.fertile*200/1000},55)' stroke='#b0c0c0'/>")
+		push(out, $"<text x='{_n(x+8.0)}' y='{_n(y+18.0)}' fill='white' font-size='12'>F {g.fertile/10}% / P {g.dirty/10}%</text>")
+	}
+	for t in trees {
+		push(out, $"<circle cx='{_n(_across(t.x))}' cy='{_n(_down(t.z))}' r='5' fill='{t.dead ? "#e0a060" : "#a4e8a0"}' stroke='#101820'/>")
+	}
+	push(out, "<text x='30' y='480' fill='white' font-size='14'>Green: fertility / live tree; red: pollution; amber: dead or fallen</text></svg>")
+	return join(out, "")
+}

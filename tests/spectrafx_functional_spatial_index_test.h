@@ -1,6 +1,6 @@
 #pragma once
 #include "engine/fx/SpectraFunctionalVolume.h"
-#include "examples/spectrafx/functional_fire.h"
+#include "tests/spectrafx_functional_fire.h"
 namespace nemi::spectra::functional::tests {
 inline uint64_t exactPackedCandidates(const GpuProgram& p,float3 q){
     uint64_t bits=0;

@@ -2,11 +2,13 @@
 #include "engine/fledge/Call.h"
 #include "engine/voice/JitterBuffer.h"
 #include "engine/voice/VoiceTransmitter.h"
-#include "engine/voice/fledge/HeldObject.h"
+#include "engine/fledge/HeldObject.h"
 #include "engine/voice/fledge/VoiceSetup.h"
 #include <algorithm>
 
 namespace nemi::voice {
+using fledge::HeldObject;
+using fledge::sameLayout;
 using namespace nemi::fledge::detail;
 
 struct VoiceTransmitter::Object : HeldObject<fl_fn_TalkOp_long_ptr__long> {

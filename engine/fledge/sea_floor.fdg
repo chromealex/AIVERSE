@@ -1,0 +1,500 @@
+// The bed of the sea around the eye, as the picture and the waves know it: six levels of cells from 2 m to 2 km, 128 to a side. The host is
+// asked for heights of the ground a few places a frame, so that no frame waits for them; how much of the waves of an open sea comes to a place
+// follows from the way the wind has run over water to get there, less what ice takes away. For engine/render/NereidSea.h.
+// Only for the picture: how much is asked in a frame depends on the clock.
+use math
+
+const LEVELS = 6
+const CELLS = 128 // a power of two
+const ALL = 16384 // cells of a level
+const FINE: f64 = 2.0 // metres of the finest cell
+const NEAR_LEVELS = 2 // of 2 and 8 m: as far as the picture of a beach goes
+const ASKS = 256 // places asked about the ground in a frame where all is known
+const PROBES = 24 // of these in each near level
+const ICY = 4 // the finest level that knows the ice
+const CALM: f64 = 300.0 // metres of whole ice that leave a third of the waves
+const LAND: f32 = 2.0 // higher land is the same to the water: a cliff must not end the surf off its foot
+const NOWHERE: f32 = -4000.0
+const UNKNOWN: long = -4611686018427387904
+
+value struct Spot {
+	x, y, z: f64
+}
+
+fn dot(a, b: Spot) -> f64 = a.x*b.x+a.y*b.y+a.z*b.z
+fn cross(a, b: Spot) -> Spot = Spot { x: a.y*b.z-a.z*b.y, y: a.z*b.x-a.x*b.z, z: a.x*b.y-a.y*b.x }
+fn scaled(a: Spot, by: f64) -> Spot = Spot { x: a.x*by, y: a.y*by, z: a.z*by }
+fn unit(a: Spot) -> Spot {
+	let l = sqrt(dot(a, a))
+	return l>0.0 ? scaled(a, 1.0/l) : Spot { x: 0.0, y: 1.0, z: 0.0 }
+}
+fn spot(list: [f64], row: int) -> Spot = Spot { x: list[row*3], y: list[row*3+1], z: list[row*3+2] }
+
+// The share of an open sea's waves at a place, and the way to it.
+value struct Open {
+	share, east, north: f32
+}
+fn whole() -> Open = Open { share: 1.0, east: 0.0, north: 0.0 }
+
+// A sheet that repeats: a step of the eye only asks for what is new. `key` says which place of the world a cell holds.
+struct Level {
+	is_known, has_ice: bool
+	key: [long]
+	height, ice: [f32]
+	open, even: [Open] // what a cell has found, and the mean around it
+	x, y: long // the lowest cell
+	next, blown, thawed: int // the cells whose turn it is
+	due: int // cells whose way of the wind is to be found anew
+}
+
+// Where the sheets lie: axes of the sea at a place of the body.
+struct Lie {
+	up, east, north: Spot
+	sea, radius, level: f64 // metres from the middle of the body to the still sea; the radius; the sea over it
+	is_flat: bool
+}
+
+struct Host {
+	heights: fn(f64, f64, f64, f64) -> f64 // a unit direction, a step in metres
+	ice: fn(f64, f64, f64) -> f64
+	clock: fn() -> f64 // seconds
+	has_heights, has_ice: bool
+}
+
+struct Floor {
+	host: Host
+	lie: Lie
+	levels: [Level]
+	sweep: [int] // cells of the near levels still to be told anew
+	order: [int] // of cells, outwards from the eye
+	ways: [f64] // of the wind
+	starts: [f64]
+	probe, turn, count, fresh: int // fresh: a bit for each level that changed
+	unsure, swept, began: f64 // unsure: 1 while the learnt ground is old in part
+	is_icy, is_late, is_ordered: bool
+}
+
+fn _level() -> Level = Level {
+	is_known: false, has_ice: false, key: array(ALL, UNKNOWN), height: array(ALL, f32(0.0)), ice: array(ALL, f32(0.0)), open: array(ALL, whole()), even: array(ALL, whole()),
+	x: 0, y: 0, next: 0, blown: 0, thawed: 0, due: 0
+}
+
+fn floor_of(host: Host) -> Floor {
+	let still = Spot { x: 0.0, y: 0.0, z: 0.0 }
+	let ways = array(96, 0.0)
+	for a in 0..48 {
+		ways[a*2] = math.cos((f64(a)+0.5)*math.PI/24.0)
+		ways[a*2+1] = math.sin((f64(a)+0.5)*math.PI/24.0)
+	}
+	let levels: [Level] = []
+	for _ in 0..LEVELS { push(levels, _level()) }
+	return Floor {
+		host: host, lie: Lie { up: still, east: still, north: still, sea: 0.0, radius: 1.0, level: 0.0, is_flat: false }, levels: levels,
+		sweep: array(NEAR_LEVELS, 0), order: array(ALL, 0), ways: ways, starts: [1.0, math.pow(1.4, 0.25), math.pow(1.4, 0.5), math.pow(1.4, 0.75)],
+		probe: 0, turn: 0, count: 0, fresh: 0, unsure: 0.0, swept: 0.0, began: 0.0, is_icy: false, is_late: false, is_ordered: false
+	}
+}
+
+fn cell(level: int) -> f64 = FINE*f64(1<<2*level)
+fn _slot(i, j: long) -> int = int((j&127)*128+(i&127))
+fn _key(i, j: long) -> long = i*4294967296+(j+2147483648)
+fn _nearest(x: f64) -> long = long(floor(x+0.5))
+fn _held(x, low, high: f64) -> f64 = x<low ? low : x>high ? high : x
+
+// ---- what is known
+
+// The height between four cells of a level, metres over the still sea.
+fn height(f: Floor, k: int, e, n: f64) -> f32 {
+	let l = f.levels[k]
+	if !l.is_known { return NOWHERE }
+	let c = cell(k)
+	let x = e/c
+	let y = n/c
+	let fx = x-floor(x)
+	let fy = y-floor(y)
+	let i = long(floor(x))
+	let j = long(floor(y))
+	let h = l.height
+	let low = f64(h[_slot(i, j)])*(1.0-fx)+f64(h[_slot(i+1, j)])*fx
+	let high = f64(h[_slot(i, j+1)])*(1.0-fx)+f64(h[_slot(i+1, j+1)])*fx
+	return f32(low*(1.0-fy)+high*fy)
+}
+
+fn open(f: Floor, k: int, e, n: f64) -> Open {
+	let l = f.levels[k]
+	if !l.is_known { return whole() }
+	let c = cell(k)
+	let x = e/c
+	let y = n/c
+	let fx = x-floor(x)
+	let fy = y-floor(y)
+	let i = long(floor(x))
+	let j = long(floor(y))
+	var share: f32 = 0.0
+	var east: f32 = 0.0
+	var north: f32 = 0.0
+	for q in 0..4 {
+		let p = l.even[_slot(i+(q&1), j+(q>>1))]
+		let w = f32((q&1==1 ? fx : 1.0-fx)*(q>>1==1 ? fy : 1.0-fy))
+		share += p.share*w
+		east += p.east*w
+		north += p.north*w
+	}
+	return Open { share: share, east: east, north: north }
+}
+
+// The nearest height known, from the level whose cells suit a look from `d` metres away.
+fn _height_near(f: Floor, from: int, e, n, d: f64) -> f32 {
+	for k in from..LEVELS {
+		let c = cell(k)
+		if c*4.0<d*0.5&&k<LEVELS-1 { continue }
+		let l = f.levels[k]
+		if !l.is_known { continue }
+		let i = _nearest(e/c)
+		let j = _nearest(n/c)
+		let at = _slot(i, j)
+		if l.key[at]==_key(i, j) { return l.height[at] }
+	}
+	return NOWHERE
+}
+
+fn _ice_near(f: Floor, e, n, d: f64) -> f32 {
+	for k in ICY..LEVELS {
+		let c = cell(k)
+		if c*4.0<d*0.5&&k<LEVELS-1 { continue }
+		let l = f.levels[k]
+		if !l.has_ice { continue }
+		let i = _nearest(e/c)
+		let j = _nearest(n/c)
+		let at = _slot(i, j)
+		if l.key[at]==_key(i, j) { return l.ice[at] }
+	}
+	return 0.0
+}
+
+// ---- asking the host
+
+fn _there(a: Lie, e, n: f64) -> Spot {
+	let r2 = e*e+n*n
+	let up = a.is_flat ? a.sea : sqrt(max(a.sea*a.sea-r2, 0.0))
+	let p = Spot { x: a.east.x*e+a.north.x*n+a.up.x*up, y: a.east.y*e+a.north.y*n+a.up.y*up, z: a.east.z*e+a.north.z*n+a.up.z*up }
+	return a.is_flat ? scaled(p, 1.0/a.radius) : unit(p)
+}
+
+fn _sound(f: Floor, e, n, step: f64) -> f32 {
+	if !f.host.has_heights { return NOWHERE }
+	let p = _there(f.lie, e, n)
+	return f32(_held(f.host.heights(p.x, p.y, p.z, step)-f.lie.level, -12000.0, 12000.0))
+}
+
+fn _frozen(f: Floor, e, n: f64) -> f32 {
+	let p = _there(f.lie, e, n)
+	let s = f32(_held(f.host.ice(p.x, p.y, p.z), 0.0, 1.0))
+	if s>0.004 { f.is_icy = true }
+	return s
+}
+
+fn _news(f: Floor, k: int) {
+	f.fresh = f.fresh|1<<k
+	for l in f.levels { l.due = ALL }
+}
+
+// One cell. is_exact: from the host, else from the next level until its turn comes.
+fn _ask(f: Floor, k: int, i, j: long, is_exact: bool) {
+	let l = f.levels[k]
+	let c = cell(k)
+	let e = f64(i)*c
+	let n = f64(j)*c
+	let at = _slot(i, j)
+	let h = is_exact||k==LEVELS-1 ? _sound(f, e, n, c) : height(f, k+1, e, n)
+	let is_step = l.key[at]!=_key(i, j)
+	l.key[at] = _key(i, j)
+	let old = l.height[at]
+	// By the water another ground has come than the one learnt here: the levels around the eye are told anew at once, see _sweep().
+	if !is_step&&k<NEAR_LEVELS&&abs(h-old)>0.25&&min(h, old)<4.0&&max(h, old)>-1.5&&f.sweep[k]==0 { f.sweep[k] = ALL }
+	if h!=old {
+		l.height[at] = h
+		if is_step { f.fresh = f.fresh|1<<k } else { _news(f, k) }
+	}
+	if !is_step { return }
+	l.due = min(l.due+4, ALL)
+	let o = k==LEVELS-1 ? whole() : open(f, k+1, e, n)
+	l.open[at] = o
+	l.even[at] = o
+	if l.has_ice { l.ice[at] = is_exact ? _frozen(f, e, n) : _ice_near(f, e, n, 1e9) }
+}
+
+// What the step of the eye has brought in.
+fn _enter(f: Floor, k: int, e, n: f64, is_instant: bool) {
+	let l = f.levels[k]
+	let c = cell(k)
+	let x = long(floor(e/c))-CELLS/2
+	let y = long(floor(n/c))-CELLS/2
+	if l.is_known&&l.x==x&&l.y==y { return }
+	if !l.is_known {
+		l.is_known = true
+		l.has_ice = f.host.has_ice&&k>=ICY
+		for i in 0..ALL {
+			l.key[i] = UNKNOWN
+			l.height[i] = 0.0
+			l.ice[i] = 0.0
+			l.open[i] = whole()
+			l.even[i] = whole()
+		}
+	}
+	l.x = x
+	l.y = y
+	for j in 0..CELLS {
+		for i in 0..CELLS {
+			if l.key[_slot(x+i, y+j)]==_key(x+i, y+j) { continue }
+			if !f.is_late&&!is_instant { f.is_late = f.host.clock()-f.began>0.004 }
+			_ask(f, k, x+i, y+j, !f.is_late)
+			if f.is_late&&k<NEAR_LEVELS { f.sweep[k] = ALL }
+		}
+	}
+}
+
+fn _far(i: int) -> int {
+	let x = 2*(i%CELLS)-CELLS+1
+	let y = 2*(i/CELLS)-CELLS+1
+	return x*x+y*y
+}
+
+fn _ask_cell(f: Floor, k, i: int) {
+	let l = f.levels[k]
+	if l.is_known { _ask(f, k, l.x+i%CELLS, l.y+i/CELLS, true) }
+}
+
+// The picture of a beach lies on the learnt ground. While part of that is old and part new it stood up between the two as a jagged wall of water,
+// taller than a man, and learnt a few rows a frame that lasted for seconds. So a few places are asked in every frame, and where one has changed
+// all of them, outwards from the eye; until that is done there is no such picture, and the water simply ends at the ground.
+fn _sweep(f: Floor) {
+	if !f.is_ordered {
+		f.is_ordered = true
+		for i in 0..ALL { f.order[i] = i }
+		sort_by(f.order, (a, b) => _far(a)!=_far(b) ? _far(a)<_far(b) : a<b)
+	}
+	for k in 0..NEAR_LEVELS {
+		for _ in 0..PROBES {
+			f.probe = (f.probe+5167)%ALL
+			_ask_cell(f, k, f.probe)
+		}
+	}
+	let from = f.host.clock()
+	var is_on = false
+	var n = 0
+	for k in 0..NEAR_LEVELS {
+		while f.sweep[k]>0 {
+			if n%32==0&&f.host.clock()-from>0.0025 {
+				n++
+				is_on = true
+				break
+			}
+			n++
+			let i = f.order[ALL-f.sweep[k]]
+			f.sweep[k] = f.sweep[k]-1
+			_ask_cell(f, k, i)
+		}
+	}
+	let dt = _held(from-f.swept, 0.0, 0.1)
+	f.swept = from
+	f.unsure = is_on ? 1.0 : max(0.0, f.unsure-dt*2.0)
+}
+
+// Waves grow as the root of the way the wind has over water, up to 40 km here; half of the horizon open is an open beach. Twelve ways, in steps
+// that grow. Under ice waves lose themselves within some hundred metres, a swell somewhat later; what has passed the ice and the water left open
+// in it make the rest. An island comes between one of the ways from one cell to the next, and the share jumps. So cells beside each other look
+// along other ways and in other steps, sixteen kinds in every four by four of them, and _even() takes their mean: 48 ways for the work of twelve.
+fn _fetch(f: Floor, k: int, i, j: long) -> Open {
+	var sum = 0.0
+	var east = 0.0
+	var north = 0.0
+	let e = f64(i)*cell(k)
+	let n = f64(j)*cell(k)
+	let first = cell(k)*1.5*f.starts[int(j&3)]
+	var a = int(i&3)
+	while a<48 {
+		let x = f.ways[a*2]
+		let y = f.ways[a*2+1]
+		var way = 0.0
+		var last = 0.0
+		var pass = 1.0
+		var d = first
+		while d<4e4 {
+			if _height_near(f, k, e+x*d, n+y*d, d)>-0.05 { break }
+			let s = f.is_icy ? f64(_ice_near(f, e+x*d, n+y*d, d)) : 0.0
+			way += (d-last)*(1.0-s)*pass
+			if s>0.0 { pass *= math.exp(-(d-last)*s/CALM) }
+			last = d
+			d *= 1.4
+		}
+		let w = sqrt(min(way/28500.0, 1.0))
+		sum += w
+		east += x*w
+		north += y*w
+		a += 4
+	}
+	let l = max(math.hypot(east, north), 0.3)
+	return Open { share: f32(min(sum/12.0*2.2, 1.0)), east: f32(east/l), north: f32(north/l) }
+}
+
+// The mean of what the cells around one have found: a whole four by four of them, its rims shared. High land was not asked.
+fn _even(l: Level, i, j: long) -> Open {
+	var share: f32 = 0.0
+	var east: f32 = 0.0
+	var north: f32 = 0.0
+	var all_: f32 = 0.0
+	let half: f32 = 0.5
+	let one: f32 = 1.0
+	for b in -2..3 {
+		for a in -2..3 {
+			let at = _slot(i+a, j+b)
+			if l.key[at]!=_key(i+a, j+b)||l.height[at]>1.0 { continue }
+			let w = (a==2||a==-2 ? half : one)*(b==2||b==-2 ? half : one)
+			let p = l.open[at]
+			share += p.share*w
+			east += p.east*w
+			north += p.north*w
+			all_ += w
+		}
+	}
+	return all_>0.0 ? Open { share: share/all_, east: east/all_, north: north/all_ } : l.open[_slot(i, j)]
+}
+
+fn _around(l: Level, a, b: long) {
+	for q in 0..25 {
+		let u = a+q%5-2
+		let v = b+q/5-2
+		if l.key[_slot(u, v)]==_key(u, v) { l.even[_slot(u, v)] = _even(l, u, v) }
+	}
+}
+
+// Tiles of the ground arrive: ask again, a little at a time.
+fn _again(f: Floor, k: int, is_instant: bool) {
+	let l = f.levels[k]
+	let c = cell(k)
+	let x = l.x
+	let y = l.y
+	for _ in 0..(is_instant ? 0 : ASKS-PROBES*NEAR_LEVELS) {
+		l.next = (l.next+1)%ALL
+		_ask(f, k, x+l.next%CELLS, y+l.next/CELLS, true)
+	}
+	for _ in 0..(!l.has_ice ? 0 : is_instant ? ALL : 64) {
+		l.thawed = (l.thawed+1)%ALL
+		let a = x+l.thawed%CELLS
+		let b = y+l.thawed/CELLS
+		let now = _frozen(f, f64(a)*c, f64(b)*c)
+		if now!=l.ice[_slot(a, b)] {
+			l.ice[_slot(a, b)] = now
+			_news(f, k)
+		}
+	}
+	let winds = !f.host.has_heights ? 0 : is_instant ? (f.fresh>>k&1==1 ? ALL : 0) : l.due>0 ? 64 : 8
+	l.due = max(l.due-winds, 0)
+	let little: f32 = 0.01
+	for _ in 0..winds {
+		l.blown = (l.blown+1)%ALL
+		let a = x+l.blown%CELLS
+		let b = y+l.blown/CELLS
+		let at = _slot(a, b)
+		if l.height[at]>1.0 { continue }
+		let o = _fetch(f, k, a, b)
+		let old = l.open[at]
+		if abs(o.share-old.share)+abs(o.east-old.east)+abs(o.north-old.north)>little {
+			l.open[at] = o
+			f.fresh = f.fresh|1<<k
+			if !is_instant { _around(l, a, b) }
+		}
+	}
+	if is_instant&&winds>0 {
+		for j in 0..CELLS {
+			for i in 0..CELLS { l.even[_slot(x+i, y+j)] = _even(l, x+i, y+j) }
+		}
+	}
+}
+
+fn _is_seen(k: int, high: f64) -> bool = high<=cell(k)*600.0||k==LEVELS-1 // or its cells are too small to be seen from here
+
+// Once a frame. e, n: the eye along the axes of the sea; high: over the still sea. is_instant: everything at once, for stills. Gives a bit for
+// each level that changed.
+fn survey(f: Floor, lie: [f64], is_flat: bool, e, n, high: f64, is_instant: bool) -> int {
+	let up = spot(lie, 0)
+	let a = f.lie
+	if dot(up, a.up)<0.999999999 {
+		a.up = up
+		for l in f.levels {
+			l.is_known = false
+			l.has_ice = false
+			l.x = 0
+			l.y = 0
+			l.next = 0
+			l.blown = 0
+			l.thawed = 0
+			l.due = 0
+		}
+	}
+	a.east = spot(lie, 1)
+	a.north = spot(lie, 2)
+	a.sea = lie[9]
+	a.radius = lie[10]
+	a.level = lie[11]
+	a.is_flat = is_flat
+	f.fresh = 0
+	if high>2e5 { return 0 }
+	f.began = f.host.clock()
+	f.is_late = false
+	var k = LEVELS-1
+	while k>=0 {
+		if _is_seen(k, high) {
+			_enter(f, k, e, n, is_instant)
+			if is_instant { _again(f, k, true) }
+		}
+		k--
+	}
+	if is_instant||!f.host.has_heights {
+		for i in 0..NEAR_LEVELS { f.sweep[i] = 0 }
+		f.unsure = 0.0
+	} else if _is_seen(0, high) {
+		_sweep(f)
+	}
+	if is_instant { return f.fresh }
+	// The levels take turns: one a frame where all is known, and as many as go into two milliseconds where something is new.
+	let turn = f.turn%LEVELS
+	f.turn = turn+1
+	for i in 0..LEVELS {
+		let at = (turn+i)%LEVELS
+		if !_is_seen(at, high)||i>0&&f.levels[at].due<=0 { continue }
+		if i>0&&f.host.clock()-f.began>0.002 {
+			f.turn = at
+			break
+		}
+		_again(f, at, false)
+	}
+	return f.fresh
+}
+
+// Another body, or another sea on it.
+fn forget(f: Floor) {
+	f.lie.up = Spot { x: 0.0, y: 0.0, z: 0.0 }
+	f.is_icy = false
+}
+
+fn is_dry(f: Floor) -> bool {
+	for l in f.levels {
+		if !l.is_known { continue }
+		for h in l.height { if h<=2.0 { return false } }
+	}
+	return true
+}
+
+// Four numbers for each cell: height, share of the waves, the way to the open sea.
+fn rows(f: Floor, k: int, out: [f32]) {
+	let l = f.levels[k]
+	for i in 0..ALL {
+		let o = l.even[i]
+		out[i*4] = min(l.height[i], LAND)
+		out[i*4+1] = o.share
+		out[i*4+2] = o.east
+		out[i*4+3] = o.north
+	}
+}

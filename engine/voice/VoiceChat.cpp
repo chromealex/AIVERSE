@@ -2,7 +2,7 @@
 #include "VoiceChat.h"
 
 #include "engine/fledge/Call.h"
-#include "engine/voice/fledge/HeldObject.h"
+#include "engine/fledge/HeldObject.h"
 #include "engine/voice/fledge/VoiceSetup.h"
 
 #include <algorithm>
@@ -11,6 +11,8 @@
 #include <cmath>
 
 namespace nemi::voice {
+using fledge::HeldObject;
+using fledge::sameLayout;
 using namespace nemi::fledge::detail;
 
 namespace {

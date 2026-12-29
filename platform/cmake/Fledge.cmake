@@ -69,6 +69,9 @@ function(nemi_fledge_add_c target name file)
         # The runtime's form for WebAssembly. Without SIMD and LTO, as Clang else gives functions vector parameters, and
         # setjmp calls such functions through JavaScript, which cannot pass them on.
         list(APPEND _flags -D__wasi__ -mno-simd128 -fno-lto)
+    elseif(ANDROID)
+        # The runtime can start programs (posix_spawn, from Android 9), which a game never asks for: weak where it is missing.
+        list(APPEND _flags -D__ANDROID_UNAVAILABLE_SYMBOLS_ARE_WEAK__)
     endif()
     set_source_files_properties(${file} PROPERTIES COMPILE_OPTIONS "${_flags}")
     target_link_libraries(${target} PUBLIC ${CMAKE_DL_LIBS})
@@ -123,7 +126,19 @@ function(nemi_fledge_add_gfx target)
     target_include_directories(${target} PUBLIC ${NEMI_FLEDGE_ROOT})
     target_link_libraries(${target} PUBLIC Threads::Threads)
     if(CMAKE_SIZEOF_VOID_P EQUAL 8)
-        nemi_fledge_add_c(${target} nemi_gfx_fdg ${NEMI_FLEDGE_ROOT}/engine/gfx/fledge/generated/nemi_gfx_fdg.c)
+        set(_files ${NEMI_FLEDGE_ROOT}/engine/gfx/fledge/generated/nemi_gfx_fdg.c)
+        if(NEMI_FLEDGE_DLL)   # a DLL cannot see glslang in the program
+            list(APPEND _files ${NEMI_FLEDGE_ROOT}/engine/gfx/fledge/GlslangHost.c)
+            target_compile_definitions(${target} PRIVATE NEMI_FLEDGE_DLL=1)
+            # Its functions named glslang_* are for the DLL alone: the program has the real ones.
+            file(READ ${NEMI_FLEDGE_ROOT}/engine/gfx/fledge/generated/nemi_gfx_fdg.c _text)
+            string(REGEX MATCHALL "\"glslang_[A-Za-z_]+\"" _hidden "${_text}")
+            list(REMOVE_DUPLICATES _hidden)
+            string(REPLACE "\"" "" _hidden "${_hidden}")
+            list(JOIN _hidden ":" _hidden)
+            set(_hidden "-Wl,--exclude-symbols,${_hidden}")
+        endif()
+        nemi_fledge_add_c(${target} nemi_gfx_fdg "${_files}" ${_hidden})
     endif()
 endfunction()
 

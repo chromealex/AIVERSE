@@ -1,10 +1,12 @@
 #include "VoiceRelayServer.h"
 #ifndef __EMSCRIPTEN__
 #include "VoiceWishes.h"
-#include "engine/voice/fledge/HeldObject.h"
+#include "engine/fledge/HeldObject.h"
 #include <algorithm>
 
 namespace nemi::voice {
+using fledge::HeldObject;
+using fledge::sameLayout;
 using namespace nemi::fledge::detail;
 
 uint64_t voiceCompatHash() {

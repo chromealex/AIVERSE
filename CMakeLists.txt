@@ -1061,7 +1061,6 @@ add_library(nemi_net STATIC
     engine/net/Socket.cpp
     engine/net/LanDiscovery.cpp
     engine/net/PlainHttp.cpp
-    engine/net/Udp.cpp
     engine/net/WebSocket.cpp
     engine/net/Rollback.cpp
     engine/net/Smoothing.cpp
@@ -1073,7 +1072,7 @@ add_library(nemi_net STATIC
     engine/net/Crypto.cpp
     engine/net/MatchTicket.cpp
     engine/net/SimNet.cpp
-    engine/net/SecureUdp.cpp
+    engine/net/NetEnd.cpp
     engine/net/BattleJoin.cpp)
 target_link_libraries(nemi_net PUBLIC nemi_engine PRIVATE nemi_fledge)
 if(TARGET nemi_system)
@@ -1584,7 +1583,7 @@ endif()
 # REEL video (docs/video.md): MP4/MOV container, codec registry with the built-in Motion-JPEG/PCM backend, CPU
 # frame reader. No engine dependencies but the Fledge part; platform codec backends join in later stages.
 add_library(nemi_video STATIC engine/video/Mp4.cpp engine/video/VideoCodec.cpp engine/video/VideoFrameReader.cpp
-    engine/video/VideoPlayer.cpp engine/video/VideoClock.cpp engine/video/VideoColor.cpp engine/video/CameraCapture.cpp engine/video/ClipRecorder.cpp)
+    engine/video/VideoPlayer.cpp engine/video/VideoClock.cpp engine/video/VideoColor.cpp engine/video/VideoPlanes.cpp engine/video/CameraCapture.cpp engine/video/ClipRecorder.cpp)
 target_include_directories(nemi_video PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(nemi_video PUBLIC cxx_std_20)
 target_link_libraries(nemi_video PUBLIC nemi_fledge)   # movies, codec records, colours, clock, clips (engine/fledge)
@@ -1663,7 +1662,7 @@ endif()
 
 # Numbers of materials: light inside (docs/subsurface.md) and MACRO, also for programs that read no models.
 add_library(nemi_materials STATIC engine/render/Subsurface.cpp engine/render/MacroProfile.cpp engine/render/MacroOptics.cpp
-    engine/render/MacroGrains.cpp engine/render/MacroReliefRays.cpp)
+    engine/render/MacroGrains.cpp engine/render/MacroReliefRays.cpp engine/render/PlanarMirror.cpp)
 target_link_libraries(nemi_materials PUBLIC nemi_engine PRIVATE nemi_fledge)
 
 # Models (models agent): glTF / OBJ / procedural models, PBR materials, skeletal and procedural
@@ -1682,7 +1681,8 @@ add_library(nemi_models STATIC
     engine/render/neural/NeuralSurface.cpp
     engine/render/TextureGen.cpp
     engine/render/graph/TextureGraph.cpp
-    engine/render/MacroSurfaceRays.cpp engine/render/MacroSurfaceRayHistory.cpp engine/render/MacroSurfaceRayPieces.cpp)
+    engine/render/MacroSurfaceRays.cpp engine/render/MacroSurfaceRayHistory.cpp engine/render/MacroSurfaceRayPieces.cpp
+    engine/render/LumaCastRows.cpp engine/render/LumaReliefPacket.cpp)
 # STRATA hashes the imported normal bits. Fused dot products on ARM used
 # to invalidate an otherwise identical glTF archive cooked on x86 or Wasm.
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
@@ -1755,7 +1755,7 @@ endif()
 
 # MACRO virtual microgeometry: isolated portable presentation reference.
 # No runtime render path until the RHI integration and parity gates land.
-add_library(nemi_macro STATIC engine/render/Macro.cpp engine/render/MacroNormal.cpp engine/render/MacroFocus.cpp engine/render/MacroScreenTiles.cpp engine/render/MacroSurface.cpp engine/render/MacroVirtualPoints.cpp engine/render/MacroScreen.cpp engine/render/MacroAppearance.cpp)
+add_library(nemi_macro STATIC engine/render/Macro.cpp engine/render/MacroNormal.cpp engine/render/MacroFocus.cpp engine/render/MacroScreenTiles.cpp engine/render/MacroScreenNeeds.cpp engine/render/MacroSurface.cpp engine/render/MacroVirtualPoints.cpp engine/render/MacroScreen.cpp engine/render/MacroAppearance.cpp)
 add_library(NEMI::macro ALIAS nemi_macro)
 target_include_directories(nemi_macro PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(nemi_macro PUBLIC cxx_std_20)
@@ -3970,6 +3970,7 @@ if(NEMI_BUILD_TESTS)
     add_test(NAME camera_rail_path COMMAND nemi_camera_rail_path_tests)
     add_executable(nemi_camera_exr_tests tests/render/camera_exr.cpp)
     target_include_directories(nemi_camera_exr_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_camera_exr_tests PRIVATE nemi_engine)
     add_test(NAME camera_exr COMMAND nemi_camera_exr_tests)
     add_executable(nemi_camera_temporal_tests tests/render/camera_temporal.cpp)
     target_include_directories(nemi_camera_temporal_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -7434,9 +7435,11 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME texture_asset COMMAND nemi_texture_asset_test)
     add_executable(nemi_hdr_texture_test tests/render/hdr_texture.cpp)
     target_include_directories(nemi_hdr_texture_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_hdr_texture_test PRIVATE nemi_engine)
     add_test(NAME hdr_texture COMMAND nemi_hdr_texture_test)
     add_executable(nemi_exr_texture_test tests/render/exr_texture.cpp)
     target_include_directories(nemi_exr_texture_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_exr_texture_test PRIVATE nemi_engine)
     if(NEMI_TEXTURE_WITH_OPENEXR)
         target_link_libraries(nemi_exr_texture_test PRIVATE OpenEXR::OpenEXR)
         target_compile_definitions(nemi_exr_texture_test PRIVATE NEMI_TEXTURE_WITH_OPENEXR=1)
@@ -8014,7 +8017,7 @@ if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "macos")
     target_include_directories(nemi_spectrafx_metal_rhi_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_options(nemi_spectrafx_metal_rhi_test PRIVATE "-fobjc-arc")
-    target_link_libraries(nemi_spectrafx_metal_rhi_test PRIVATE nemi_fledge
+    target_link_libraries(nemi_spectrafx_metal_rhi_test PRIVATE nemi_fx nemi_materials nemi_fledge
         "-framework Metal" "-framework Foundation"
         "-framework QuartzCore")
     add_test(NAME spectrafx_metal_rhi COMMAND nemi_spectrafx_metal_rhi_test)
@@ -9340,18 +9343,21 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_lumaweave_hybrid_ao_alpha_registry_test tests/render/lumaweave_hybrid_ao_alpha_registry.cpp)
     target_include_directories(nemi_lumaweave_hybrid_ao_alpha_registry_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_lumaweave_hybrid_ao_alpha_registry_test PRIVATE cxx_std_20)
+    target_link_libraries(nemi_lumaweave_hybrid_ao_alpha_registry_test PRIVATE nemi_engine)
     add_test(NAME lumaweave_hybrid_ao_alpha_registry COMMAND nemi_lumaweave_hybrid_ao_alpha_registry_test)
     set_tests_properties(lumaweave_hybrid_ao_alpha_registry PROPERTIES LABELS "Lighting;LumaWeave;HybridTracing")
 
     add_executable(nemi_lumaweave_hybrid_ao_transmission_math_test tests/render/lumaweave_hybrid_ao_transmission_math.cpp)
     target_include_directories(nemi_lumaweave_hybrid_ao_transmission_math_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_lumaweave_hybrid_ao_transmission_math_test PRIVATE cxx_std_20)
+    target_link_libraries(nemi_lumaweave_hybrid_ao_transmission_math_test PRIVATE nemi_engine)
     add_test(NAME lumaweave_hybrid_ao_transmission_math COMMAND nemi_lumaweave_hybrid_ao_transmission_math_test)
     set_tests_properties(lumaweave_hybrid_ao_transmission_math PROPERTIES LABELS "Lighting;LumaWeave;HybridTracing")
 
     add_executable(nemi_lumaweave_hybrid_ao_spatial_mips_test tests/render/lumaweave_hybrid_ao_spatial_mips.cpp)
     target_include_directories(nemi_lumaweave_hybrid_ao_spatial_mips_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_lumaweave_hybrid_ao_spatial_mips_test PRIVATE cxx_std_20)
+    target_link_libraries(nemi_lumaweave_hybrid_ao_spatial_mips_test PRIVATE nemi_engine)
     add_test(NAME lumaweave_hybrid_ao_spatial_mips COMMAND nemi_lumaweave_hybrid_ao_spatial_mips_test)
     set_tests_properties(lumaweave_hybrid_ao_spatial_mips PROPERTIES LABELS "Lighting;LumaWeave;HybridTracing")
 
@@ -9704,7 +9710,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
             target_compile_features(nemi_compute_gpu_metal PRIVATE cxx_std_20)
             set_source_files_properties(tests/render/compute_gpu_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
             target_link_libraries(nemi_compute_gpu_metal PRIVATE Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
-            target_link_libraries(nemi_compute_gpu_metal PRIVATE nemi_video nemi_speech nemi_fledge)
+            target_link_libraries(nemi_compute_gpu_metal PRIVATE nemi_video nemi_fx nemi_speech nemi_fledge)
             target_link_libraries(nemi_compute_gpu_metal PRIVATE nemi_neural)
             target_compile_definitions(nemi_compute_gpu_metal PRIVATE NEMI_RECORDED_KERNELS="${CMAKE_CURRENT_SOURCE_DIR}/tests/fledge/kernels/recorded")
             add_test(NAME compute_gpu_metal COMMAND nemi_compute_gpu_metal)

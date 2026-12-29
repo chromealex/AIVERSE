@@ -12,6 +12,7 @@
 #include "../CodecConfig.h"
 #include "../VideoCodecPlatform.h"
 #include "../SystemCodec.h"
+#include "engine/fledge/Call.h"
 
 namespace nemi::video {
 namespace {

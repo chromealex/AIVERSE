@@ -1,7 +1,7 @@
 // The mixer (engine/fledge/mixer.fdg) and the ways of sound through a level (sound_space.fdg) against sums of the C++ that they took the
 // place of. The numbers go through the mathematics of the C library of the platform, so they are compared with a tolerance.
 // `--print` writes the rows of a build.
-#include "engine/audio/AudioMixer.h"
+#include "engine/audio/Mixer.h"
 #include "engine/audio/gen/NoteRender.h"
 #include <cmath>
 #include <cstdio>

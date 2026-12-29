@@ -2,10 +2,12 @@
 #include "engine/fledge/Call.h"
 #include "engine/voice/VoiceFormat.h"
 #include "engine/voice/VoiceRelay.h"
-#include "engine/voice/fledge/HeldObject.h"
+#include "engine/fledge/HeldObject.h"
 #include <algorithm>
 
 namespace nemi::voice {
+using fledge::HeldObject;
+using fledge::sameLayout;
 using namespace nemi::fledge::detail;
 
 namespace {

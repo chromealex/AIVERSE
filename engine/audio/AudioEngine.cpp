@@ -10,7 +10,7 @@
 #include <map>
 #include "../data/Json.h"
 #include "AudioFeed.h"
-#include "AudioMixer.h"
+#include "Mixer.h"
 #include "Synth.h"
 #include "contact/ContactSound.h"
 #include "gen/ProceduralSound.h"
