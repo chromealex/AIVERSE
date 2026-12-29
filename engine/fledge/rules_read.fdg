@@ -5,16 +5,20 @@ use packet
 use real
 use rules_data
 use rules_doc as rules
-use rules_effects
+use rules_environment
 use rules_fields
 use rules_game
 use rules_modes
 use rules_names
 use rules_packets
 use rules_raid
+use rules_triggers
 use routes_data
 
 fn _root() -> doc.At = doc.At { row: 0 }
+
+// The document behind another one.
+fn _next[T: real.Real](b: rules.Book[T], j: doc.At) -> doc.At = doc.At { row: doc.after(b.doc, j.row) }
 
 fn whole[T: real.Real+packet.Sent](b: rules.Book[T], controllers: [str]) -> [long]! {
 	let r = rules_game.load_rules(b, _root(), controllers)?
@@ -92,6 +96,27 @@ fn route_rules[T: real.Real+packet.Sent](b: rules.Book[T], n: [long]) -> [long]!
 fn computer_player[T: real.Real+packet.Sent](b: rules.Book[T], where: str) -> [long]! {
 	let p = packet.new_packet()
 	rules_packets.put_ai_player_rules(b, p, rules_game.parse_ai_player_rules(b, _root(), where)?)
+	return p.n
+}
+
+// Triggers of the rules, areas of the map, and its triggers.
+fn triggers[T: real.Real+packet.Sent](b: rules.Book[T], n: [long]) -> [long]! {
+	let r = rules_packets.take_rules(packet.opened(n), b.one)
+	let out: rules_data.TriggerSet[T] = rules_data.TriggerSet { defs: [], area_names: [], areas: [] }
+	let areas = _next(b, _root())
+	rules_triggers.load_triggers(b, r, _root(), areas, _next(b, areas), out)?
+	let p = packet.new_packet()
+	rules_packets.put_trigger_set(b, p, out)
+	return p.n
+}
+
+// "environment" of the rules and of the map.
+fn environment[T: real.Real+packet.Sent](b: rules.Book[T], n: [long]) -> [long]! {
+	let r = rules_packets.take_rules(packet.opened(n), b.one)
+	let out = rules_environment.fresh_environment(b)
+	rules_environment.load_environment(b, out, r, _root(), _next(b, _root()))?
+	let p = packet.new_packet()
+	rules_packets.put_env_def(b, p, out)
 	return p.n
 }
 

@@ -64,7 +64,7 @@ fn tags_of[T: real.Real](b: rules.Book[T], r: rules_data.Rules[T], arr: doc.At) 
 	return m
 }
 
-fn parse_layers[T: real.Real](b: rules.Book[T], j: doc.At, def: int) -> int {
+fn parse_layers[T: real.Real](b: rules.Book[T], j: doc.At, def_: int) -> int {
 	if rules.is_text(b, j) {
 		let s = rules.as_text(b, j, "")
 		if s=="air" {
@@ -85,13 +85,13 @@ fn parse_layers[T: real.Real](b: rules.Book[T], j: doc.At, def: int) -> int {
 		return rules_data.LAYER_GROUND
 	}
 	if !(rules.is_list(b, j)) {
-		return def
+		return def_
 	}
 	var m = 0
 	for v in rules.items(b, j) {
 		m |= parse_layers(b, v, 0)
 	}
-	return m!=0 ? m : def
+	return m!=0 ? m : def_
 }
 
 fn type_ref[T: real.Real](r: rules_data.Rules[T], where, id: str) -> int! {

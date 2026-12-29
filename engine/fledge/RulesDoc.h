@@ -7,14 +7,18 @@
 namespace nemi::fledge {
 class RulesDoc {
 public:
-    explicit RulesDoc(const Json& root) : root_(root), log_(Json::accessLog()) { rows_.add(root); }
+    RulesDoc(const Json& root) : RulesDoc({&root}) {}
+    // Several documents, one behind the other.
+    explicit RulesDoc(std::initializer_list<const Json*> roots) : roots_(roots), log_(Json::accessLog()) {
+        for (const Json* root : roots_) rows_.add(*root);
+    }
     const Json& at(int64_t row) const {
         if (objects_.empty()) {
             JsonAccessLog* log = Json::accessLog();
             Json::setAccessLog(nullptr);   // finding the places is no reading
             objects_.resize(rows_.rows.size());
             int32_t first = 0;
-            place(root_, first);
+            for (const Json* root : roots_) place(*root, first);
             Json::setAccessLog(log);
         }
         return *objects_[size_t(row)];
@@ -42,7 +46,7 @@ public:
     }
 
 private:
-    const Json& root_;
+    std::vector<const Json*> roots_;
     JsonRows rows_;
     JsonAccessLog* log_;
     mutable std::vector<const Json*> objects_;   // by their rows, once one is asked for

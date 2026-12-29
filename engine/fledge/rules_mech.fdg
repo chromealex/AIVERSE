@@ -190,9 +190,9 @@ fn _one(where, s: str) -> int! {
 	fail(where+": unknown layer '"+s+"' (ground, air, naval, sand)")
 }
 
-fn layers_of[T: real.Real](b: rules.Book[T], where: str, j: doc.At, def: int) -> int! {
+fn layers_of[T: real.Real](b: rules.Book[T], where: str, j: doc.At, def_: int) -> int! {
 	if rules.is_null(b, j) {
-		return def
+		return def_
 	}
 	if rules.is_text(b, j) {
 		return _one(where, rules.as_text(b, j, ""))?
@@ -201,7 +201,7 @@ fn layers_of[T: real.Real](b: rules.Book[T], where: str, j: doc.At, def: int) ->
 	for v in rules.items(b, j) {
 		m |= _one(where, rules.as_text(b, v, ""))?
 	}
-	return m!=0 ? m : def
+	return m!=0 ? m : def_
 }
 
 fn load_mech_stage2[T: real.Real](b: rules.Book[T], r: rules_data.Rules[T], j: doc.At) -> ! {

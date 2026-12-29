@@ -2,7 +2,9 @@
 // a time, what is read, what is said about mistakes, and which keys the readers ask for.
 //     nemi_fledge_rules_files_tests [FILE [changes [document [change]]]]: another file of documents (a list of objects, or texts
 // with \1 between them); RULES_SHOW=1 prints what was read
+#include "engine/game/Environment.h"
 #include "engine/game/GameData.h"
+#include "engine/game/Triggers.h"
 #include "engine/game/fledge/RulesFields.h"
 #include <algorithm>
 #include <chrono>
@@ -14,6 +16,7 @@
 
 using namespace nemi;
 using namespace nemi::game;
+namespace nemi::game { void loadEnvironment(EnvDef& d, const Rules& r, const Json& rules, const Json& map); }
 
 namespace {
 uint64_t hash = 14695981039346656037ull;
@@ -149,6 +152,16 @@ void readMap(const Json& j, const Json& map) {
     attempt([&] { FlowFieldRules f = r.movement.flow; loadFlowFieldRules(map["movement"]["flowField"], f, "map"); addValue(f); });
     attempt([&] { addValue(parseAIPlayerRules(map["ai"], "players[1].ai")); });
 }
+// Triggers and weather of a map, with the rules of the last document that had types.
+void readPlace(const Rules& r, const Json& j, const Json& map, bool logged) {
+    JsonAccessLog log;
+    if (logged) Json::setAccessLog(&log);
+    const bool ok = attempt([&] { TriggerSet all; loadTriggers(r, j, map, all); Json::setAccessLog(nullptr); addValue(all); });
+    if (logged) Json::setAccessLog(&log);
+    const bool air = attempt([&] { EnvDef d; loadEnvironment(d, r, j, map); Json::setAccessLog(nullptr); addValue(d); });
+    Json::setAccessLog(nullptr);
+    if (logged && ok && air) addLog(log, map);
+}
 Json mapOf(const Json& j) {
     Json map = Json::object();
     for (const char* k : {"raid", "modes", "victory", "timedRules", "movement", "ai", "matchMode"}) if (j.has(k)) map.set(k, j[k]);
@@ -171,6 +184,7 @@ int main(int argc, char** argv) {
     for (const char* s : {"damage", "speed", "range", "hp", "what", ""}) { bool ok = false; add(uint64_t(parseStat(s, &ok))); add(ok); add(isAIPreset(s)); }
     add(isAIPreset("rush"));
     const char* keep = shown;
+    Rules last;
     const auto start = std::chrono::steady_clock::now();
     for (size_t i = 0; i < docs.size(); ++i) {
         if (only >= 0 && size_t(only) != i) continue;
@@ -185,8 +199,12 @@ int main(int argc, char** argv) {
             read(d, c % 4 < 2);
             const uint64_t whole = hash;
             bool ok = true;
-            try { loadRules(j); } catch (const std::exception&) { ok = false; }
+            try {
+                Rules r = loadRules(j);
+                if (!r.types.empty()) last = std::move(r);
+            } catch (const std::exception&) { ok = false; }
             if (ok) { const Json m = mapOf(j); if (m.size()) readMap(j, c ? changed(m) : m); }
+            if (j.has("triggers") || j.has("environment")) readPlace(last, c % 3 == 1 ? d : j, c % 3 == 1 ? j : d, c % 4 < 2);
             if (only >= 0 || argc > 5) std::printf("%zu.%d %016llx %016llx\n", i, c, (unsigned long long)whole, (unsigned long long)hash);
             if (argc > 5) hash = 1; else if (only >= 0) hash = before;
         }
@@ -194,5 +212,5 @@ int main(int argc, char** argv) {
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     std::fprintf(stderr, "%d read, %d refused, %.0f ms\n", good, bad, ms);
     std::printf("rules files %016llx\n", (unsigned long long)hash);
-    return argc > 1 || hash == 0x3fa01697cfd5d931 ? 0 : 1;
+    return argc > 1 || hash == 0xdbd722fc01b89d59 ? 0 : 1;
 }

@@ -404,8 +404,8 @@ fn count_in[T: real.Real](b: rules.Book[T], j: doc.At, k: str, d, lo, hi: int, w
 	return rules.int_of(real.cut(v))
 }
 
-fn _end[T: real.Real](b: rules.Book[T], ej: doc.At, w, key, def: str) -> int! {
-	let s = rules.text(b, ej, key, def)
+fn _end[T: real.Real](b: rules.Book[T], ej: doc.At, w, key, def_: str) -> int! {
+	let s = rules.text(b, ej, key, def_)
 	if s=="point" {
 		return 0
 	}

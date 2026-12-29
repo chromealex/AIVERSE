@@ -1,7 +1,9 @@
 // The fields of rules in the order of rules_packets.fdg (Packet.h): a new field goes into both, and into rules_data.fdg.
 #pragma once
 #include "engine/fledge/Packet.h"
+#include "../Environment.h"
 #include "../GameData.h"
+#include "../Triggers.h"
 
 namespace nemi::projectile {
 template <class F> void fields(ProjectileFlight& v, F&& f) {
@@ -34,6 +36,12 @@ template <class F> void fields(AIPlayerRules& v, F&& f) {
 }
 template <class F> void fields(TimedRule& v, F&& f) {
     f(v.status, v.slots, v.levelRes);
+}
+template <class F> void fields(TriggerSet& v, F&& f) {
+    f(v.defs, v.areaNames, v.areas);
+}
+template <class F> void fields(EnvDef& v, F&& f) {
+    f(v.active, v.scale, v.weather, v.wind, v.zones, v.splines, v.trample, v.fog);
 }
 template <class F> void fields(MechRules& v, F&& f) {
     f(v.any, v.defendRadius, v.retreat, v.retreatSpeed, v.retreatDamageTaken, v.transports, v.detection, v.maxDetect, v.toggles, v.veterancy,
@@ -173,6 +181,35 @@ template <class F> void fields(ModesRules& v, F&& f) {
 template <class F> void fields(TimeSlot& v, F&& f) {
     f(v.checkTime, v.inverse, v.from, v.to, v.iterate, v.every, v.duration, v.levelBehind, v.behind, v.everyAbilities);
 }
+template <class F> void fields(TriggerDef& v, F&& f) {
+    f(v.id, v.once, v.enabled, v.forEachPlayer, v.event, v.seconds, v.area, v.filter, v.player, v.index, v.name, v.cmp, v.value,
+      v.conditions, v.actions);
+}
+template <class F> void fields(TrigArea& v, F&& f) {
+    f(v.x, v.z, v.w, v.h);
+}
+template <class F> void fields(EnvWeatherDef& v, F&& f) {
+    f(v.rain, v.snow, v.lightning, v.blizzard, v.winter, v.puddlesFill, v.puddlesDry, v.rainWait, v.noRainWait, v.snowRestore, v.snowWait,
+      v.snowFillChance, v.snowFillMin, v.snowFillMax, v.blizzardWait, v.blizzardFill, v.blizzardKillSpeed, v.blizzardSpeed,
+      v.blizzardResistMin, v.blizzardResistMax, v.lightningKillTime, v.lightningRange, v.lightningTime, v.lightningWait,
+      v.lightningKillChance, v.lightningStructureKill, v.burnId, v.rainSpread, v.blizzardVar, v.burnField, v.burnValue, v.burnRadius);
+}
+template <class F> void fields(EnvWindDef& v, F&& f) {
+    f(v.enabled, v.idleMin, v.idleMax, v.blowMin, v.blowMax, v.forceMin, v.forceMax);
+}
+template <class F> void fields(EnvZone& v, F&& f) {
+    f(v.id, v.tag, v.kind, v.poly, v.center, v.radius, v.slowdown);
+}
+template <class F> void fields(EnvSpline& v, F&& f) {
+    f(v.id, v.points, v.nodes, v.cum, v.length, v.loop, v.skill, v.velocity, v.emitPeriod, v.firstEmission, v.enabled);
+}
+template <class F> void fields(EnvTrampleDef& v, F&& f) {
+    f(v.fieldId, v.killId, v.field, v.perSecond, v.speed, v.lerpSpeed, v.restore, v.snowRestore, v.killField, v.killAbove, v.hideStatus,
+      v.hideAbove, v.skipRoads);
+}
+template <class F> void fields(EnvFogDef& v, F&& f) {
+    f(v.memory, v.startSize, v.startTime);
+}
 template <class F> void fields(VeterancyTable& v, F&& f) {
     f(v.xp, v.perLevel, v.set);
 }
@@ -265,6 +302,19 @@ template <class F> void fields(ZoneStep& v, F&& f) {
 }
 template <class F> void fields(ResourceLevels& v, F&& f) {
     f(v.res, v.levels);
+}
+template <class F> void fields(TrigFilter& v, F&& f) {
+    f(v.type, v.tags, v.structures, v.units);
+}
+template <class F> void fields(TrigPlayer& v, F&& f) {
+    f(v.slot, v.rel);
+}
+template <class F> void fields(TrigCondition& v, F&& f) {
+    f(v.kind, v.player, v.filter, v.area, v.index, v.name, v.cmp, v.value, v.negate, v.args);
+}
+template <class F> void fields(TrigAction& v, F&& f) {
+    f(v.kind, v.player, v.filter, v.area, v.triggeringUnit, v.type, v.count, v.index, v.amount, v.duration, v.mod, v.at, v.hasAt,
+      v.attackMove, v.text, v.name, v.op, v.speaker, v.portrait, v.voice, v.flag, v.args);
 }
 template <class F> void fields(CyclePhase& v, F&& f) {
     f(v.id, v.until, v.status);

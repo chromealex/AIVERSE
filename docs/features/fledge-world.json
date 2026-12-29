@@ -11,7 +11,7 @@
     "docs/agent-handoffs/fledge-world-people.md",
     "docs/agent-handoffs/fledge-world-plants.md",
     "docs/agent-handoffs/fledge-world-sight.md",
-    "docs/agent-handoffs/fledge-world-traffic.md, fledge-world-game.md, fledge-world-rules.md",
+    "docs/agent-handoffs/fledge-world-traffic.md, fledge-world-game.md, fledge-world-rules.md, fledge-world-triggers.md",
     "docs/agent-handoffs/fledge-world-trees.md",
     "docs/agent-handoffs/fledge-world-wardrobe.md",
     "docs/agent-handoffs/fledge-world-water.md",
@@ -479,7 +479,7 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "docs/agent-handoffs/fledge-world-trees.md, fledge-world-plants.md, fledge-world-water.md, fledge-world-forest.md, fledge-world-caves.md, fledge-world-sight.md, fledge-world-people.md, fledge-world-nature.md, fledge-world-banks.md, fledge-world-wardrobe.md, fledge-world-traffic.md, fledge-world-game.md, fledge-world-rules.md",
+      "note": "docs/agent-handoffs/fledge-world-trees.md, fledge-world-plants.md, fledge-world-water.md, fledge-world-forest.md, fledge-world-caves.md, fledge-world-sight.md, fledge-world-people.md, fledge-world-nature.md, fledge-world-banks.md, fledge-world-wardrobe.md, fledge-world-traffic.md, fledge-world-game.md, fledge-world-rules.md, fledge-world-triggers.md",
       "evidence": []
     },
     "documentation": {

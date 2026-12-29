@@ -3,6 +3,23 @@ use game_rows as doc
 use real
 use rules_doc as rules
 
+const ADD_SCORE = 19
+const ADD_VARIABLE = 11
+const ALIVE = 6
+const ATTACK_MOVE = 21
+const BUFF = 8
+const CAMERA = 27
+const CAST_ABILITY = 24
+const COUNT_ = 0
+const DAMAGE = 6
+const DEFEAT = 16
+const DIALOG = 26
+const DISABLE_TRIGGER = 18
+const DISABLE_TYPE = 14
+const ENABLE_TRIGGER = 17
+const ENABLE_TYPE = 13
+const END_MISSION = 28
+const GIVE = 1
 const GOAL_CASTER = 7
 const GOAL_ENEMY_STRUCTURE = 6
 const GOAL_GROUP_SOURCE = 4
@@ -10,6 +27,8 @@ const GOAL_GROUP_TARGET = 3
 const GOAL_OWN_STRUCTURE = 5
 const GOAL_POINT = 1
 const GOAL_TARGET = 2
+const HEAL = 7
+const KILL = 4
 const LAYER_AIR = 2
 const LAYER_GROUND = 1
 const LAYER_NAVAL = 4
@@ -17,7 +36,26 @@ const LAYER_ORBIT = 16
 const LAYER_SAND_ONLY = 8
 const MEMORY_STRUCTURES = 1
 const MEMORY_UNITS = 2
+const MESSAGE = 9
+const MOVE_UNITS = 22
 const NO_TYPE = 65535
+const OBJECTIVE = 25
+const RANDOM = 4
+const REGIONS_OWNED = 7
+const REMOVE_ = 5
+const RESEARCH = 12
+const RESEARCHED = 3
+const RESET_COOLDOWNS = 31
+const RESOURCE = 1
+const SCRIPT = 29
+const SCRIPT_SAYS = 8
+const SET_OWNER = 3
+const SET_PRODUCTION = 32
+const SET_REGION_OWNER = 20
+const SET_RESOURCE = 30
+const SET_TICKETS = 23
+const SET_VARIABLE = 10
+const SPAWN_ = 0
 const ST_ALERT = 16384
 const ST_BLIND = 128
 const ST_DISARM = 4
@@ -37,6 +75,11 @@ const ST_SKILL_IMMUNE = 131072
 const ST_SPREADS = 4096
 const ST_STUN = 1
 const ST_UNTARGETABLE = 65536
+const TAKE = 2
+const TIME = 5
+const TIME_SCALE = 33
+const VARIABLE = 2
+const VICTORY = 15
 
 enum AcquisitionOrder { Nearest, RowMajor }
 
@@ -285,6 +328,16 @@ fn effect_kind_of(x: int) -> EffectKind {
 		44 => EffectKind.GarrisonSend
 		45 => EffectKind.CloseGroups
 		_ => EffectKind.Damage
+	}
+}
+
+enum EnvZoneKind { Water, Road, Other }
+
+fn ordinal_env_zone_kind(x: EnvZoneKind) -> int {
+	return match x {
+		EnvZoneKind.Water => 0
+		EnvZoneKind.Road => 1
+		EnvZoneKind.Other => 3
 	}
 }
 
@@ -766,6 +819,43 @@ fn time_win_of(x: int) -> TimeWin {
 	}
 }
 
+enum TrigCmp { Ge, Gt, Le, Lt, Eq, Ne }
+
+fn ordinal_trig_cmp(x: TrigCmp) -> int {
+	return match x {
+		TrigCmp.Ge => 0
+		TrigCmp.Gt => 1
+		TrigCmp.Le => 2
+		TrigCmp.Lt => 3
+		TrigCmp.Eq => 4
+		TrigCmp.Ne => 5
+	}
+}
+
+enum TrigEvent { Start, Time, Every, EnterArea, LeaveArea, UnitDied, Built, Trained, Researched, Captured, Resource, Variable, Wave, RegionClaimed, PlayerDefeated, Ability, LevelUp }
+
+fn ordinal_trig_event(x: TrigEvent) -> int {
+	return match x {
+		TrigEvent.Start => 0
+		TrigEvent.Time => 1
+		TrigEvent.Every => 2
+		TrigEvent.EnterArea => 3
+		TrigEvent.LeaveArea => 4
+		TrigEvent.UnitDied => 5
+		TrigEvent.Built => 6
+		TrigEvent.Trained => 7
+		TrigEvent.Researched => 8
+		TrigEvent.Captured => 9
+		TrigEvent.Resource => 10
+		TrigEvent.Variable => 11
+		TrigEvent.Wave => 12
+		TrigEvent.RegionClaimed => 13
+		TrigEvent.PlayerDefeated => 14
+		TrigEvent.Ability => 15
+		TrigEvent.LevelUp => 16
+	}
+}
+
 enum VictoryMode { NoStructures, NoUnits, NoEntities, KeyUnits, Tickets, Survive, Score, Territory }
 
 fn ordinal_victory_mode(x: VictoryMode) -> int {
@@ -833,6 +923,11 @@ struct PairIntT[T] {
 	b: T
 }
 
+struct PairStrTrigEvent {
+	a: str
+	b: TrigEvent
+}
+
 struct PairStrLong {
 	a: str
 	b: long
@@ -856,6 +951,11 @@ struct PairStrShape {
 struct PairStrSortBy {
 	a: str
 	b: SortBy
+}
+
+struct PairStrTrigCmp {
+	a: str
+	b: TrigCmp
 }
 
 struct PairStrInt {
@@ -1995,6 +2095,170 @@ struct AIRules {
 	terrain: int
 }
 
+struct TriggerSet[T] {
+	defs: [TriggerDef[T]]
+	area_names: [str]
+	areas: [TrigArea[T]]
+}
+
+struct TrigArea[T] {
+	x: T
+	z: T
+	w: T
+	h: T
+}
+
+struct Parser[T] {
+	r: Rules[T]
+	set: TriggerSet[T]
+	where: str
+}
+
+struct TriggerDef[T] {
+	id: str
+	once: bool
+	enabled: bool
+	for_each_player: bool
+	event: TrigEvent
+	seconds: T
+	area: int
+	filter: TrigFilter
+	player: TrigPlayer
+	index: int
+	name: str
+	cmp: TrigCmp
+	value: T
+	conditions: [TrigCondition[T]]
+	actions: [TrigAction[T]]
+}
+
+struct TrigAction[T] {
+	kind: int
+	player: TrigPlayer
+	filter: TrigFilter
+	area: int
+	triggering_unit: bool
+	type: int
+	count: int
+	index: int
+	amount: T
+	duration: T
+	mod: StatMod[T]
+	at: Place[T]
+	has_at: bool
+	attack_move: bool
+	text: str
+	name: str
+	op: str
+	speaker: str
+	portrait: str
+	voice: str
+	flag: bool
+	args: doc.At
+}
+
+struct EnvDef[T] {
+	active: bool
+	scale: T
+	weather: EnvWeatherDef[T]
+	wind: EnvWindDef[T]
+	zones: [EnvZone[T]]
+	splines: [EnvSpline[T]]
+	trample: [EnvTrampleDef[T]]
+	fog: EnvFogDef[T]
+}
+
+struct EnvFogDef[T] {
+	memory: bool
+	start_size: T
+	start_time: T
+}
+
+struct EnvWeatherDef[T] {
+	rain: bool
+	snow: bool
+	lightning: bool
+	blizzard: bool
+	winter: bool
+	puddles_fill: T
+	puddles_dry: T
+	rain_wait: T
+	no_rain_wait: T
+	snow_restore: T
+	snow_wait: T
+	snow_fill_chance: T
+	snow_fill_min: T
+	snow_fill_max: T
+	blizzard_wait: T
+	blizzard_fill: T
+	blizzard_kill_speed: T
+	blizzard_speed: T
+	blizzard_resist_min: T
+	blizzard_resist_max: T
+	lightning_kill_time: T
+	lightning_range: T
+	lightning_time: T
+	lightning_wait: T
+	lightning_kill_chance: int
+	lightning_structure_kill: int
+	burn_id: str
+	rain_spread: T
+	blizzard_var: str
+	burn_field: int
+	burn_value: int
+	burn_radius: T
+}
+
+struct EnvWindDef[T] {
+	enabled: bool
+	idle_min: T
+	idle_max: T
+	blow_min: T
+	blow_max: T
+	force_min: T
+	force_max: T
+}
+
+struct EnvZone[T] {
+	id: str
+	tag: str
+	kind: EnvZoneKind
+	poly: [Place[T]]
+	center: Place[T]
+	radius: T
+	slowdown: T
+}
+
+struct EnvSpline[T] {
+	id: str
+	points: [Place[T]]
+	nodes: [Place[T]]
+	cum: [T]
+	length: T
+	loop: bool
+	skill: int
+	velocity: T
+	emit_period: T
+	first_emission: T
+	enabled: bool
+}
+
+struct EnvTrampleDef[T] {
+	field_id: str
+	kill_id: str
+	field: int
+	per_second: T
+	speed: [PairTT[T]]
+	lerp_speed: T
+	restore: T
+	snow_restore: bool
+	kill_field: int
+	kill_above: int
+	hide_status: int
+	hide_above: T
+	skip_roads: bool
+}
+
 struct ProjectileModifier[T] {
 	kind: ProjectileModKind
 	factor: T
@@ -2143,6 +2407,36 @@ struct ModeRect[T] {
 	z: T
 	w: T
 	h: T
+}
+
+struct TrigFilter {
+	type: int
+	tags: u64
+	structures: bool
+	units: bool
+}
+
+struct TrigPlayer {
+	slot: int
+	rel: int
+}
+
+struct Compared[T] {
+	cmp: TrigCmp
+	v: T
+}
+
+struct TrigCondition[T] {
+	kind: int
+	player: TrigPlayer
+	filter: TrigFilter
+	area: int
+	index: int
+	name: str
+	cmp: TrigCmp
+	value: T
+	negate: bool
+	args: doc.At
 }
 
 struct DeliveryDef[T] {
@@ -2374,6 +2668,65 @@ fn new_effect_def[T: real.Real](one: T) -> EffectDef[T] {
 		max_points: 1
 		target_chance: real.whole(one, 1)
 		swap_type: false
+	}
+}
+
+fn new_env_def[T: real.Real](one: T) -> EnvDef[T] {
+	return EnvDef {
+		active: false
+		scale: real.whole(one, 1)
+		weather: new_env_weather_def(one)
+		wind: new_env_wind_def(one)
+		zones: []
+		splines: []
+		trample: []
+		fog: new_env_fog_def(one)
+	}
+}
+
+fn new_env_spline[T: real.Real](one: T) -> EnvSpline[T] {
+	return EnvSpline {
+		id: ""
+		points: []
+		nodes: []
+		cum: []
+		length: real.whole(one, 0)
+		loop: false
+		skill: -1
+		velocity: real.whole(one, 100)
+		emit_period: real.whole(one, 10)
+		first_emission: real.whole(one, -1)
+		enabled: true
+	}
+}
+
+fn new_env_trample_def[T: real.Real](one: T) -> EnvTrampleDef[T] {
+	return EnvTrampleDef {
+		field_id: ""
+		kill_id: ""
+		field: -1
+		per_second: real.whole(one, 0)
+		speed: []
+		lerp_speed: real.whole(one, -1)
+		restore: real.whole(one, 0)
+		snow_restore: false
+		kill_field: -1
+		kill_above: 1
+		hide_status: -1
+		hide_above: real.whole(one, 0)
+		skip_roads: true
+	}
+}
+
+fn new_env_zone[T: real.Real](one: T) -> EnvZone[T] {
+	return EnvZone {
+		id: ""
+		tag: ""
+		kind: EnvZoneKind.Other
+		poly: []
+		center: Place { x: real.whole(one, 0), y: real.whole(one, 0), z: real.whole(one, 0) }
+		radius: real.whole(one, 0)
+		slowdown: real.whole(one, 1)
 	}
 }
 
@@ -2908,6 +3261,84 @@ fn new_trap_def[T: real.Real](one: T) -> TrapDef[T] {
 	}
 }
 
+fn new_trig_action[T: real.Real](one: T) -> TrigAction[T] {
+	return TrigAction {
+		kind: MESSAGE
+		player: new_trig_player(one)
+		filter: new_trig_filter(one)
+		area: -1
+		triggering_unit: false
+		type: NO_TYPE
+		count: 1
+		index: -1
+		amount: real.whole(one, 0)
+		duration: real.whole(one, 0)
+		mod: new_stat_mod(one)
+		at: Place { x: real.whole(one, 0), y: real.whole(one, 0), z: real.whole(one, 0) }
+		has_at: false
+		attack_move: false
+		text: ""
+		name: ""
+		op: ""
+		speaker: ""
+		portrait: ""
+		voice: ""
+		flag: false
+		args: rules.nowhere()
+	}
+}
+
+fn new_trig_condition[T: real.Real](one: T) -> TrigCondition[T] {
+	return TrigCondition {
+		kind: COUNT_
+		player: new_trig_player(one)
+		filter: new_trig_filter(one)
+		area: -1
+		index: -1
+		name: ""
+		cmp: TrigCmp.Ge
+		value: real.whole(one, 0)
+		negate: false
+		args: rules.nowhere()
+	}
+}
+
+fn new_trig_filter[T: real.Real](one: T) -> TrigFilter {
+	return TrigFilter {
+		type: NO_TYPE
+		tags: 0
+		structures: false
+		units: false
+	}
+}
+
+fn new_trig_player[T: real.Real](one: T) -> TrigPlayer {
+	return TrigPlayer {
+		slot: -1
+		rel: 0
+	}
+}
+
+fn new_trigger_def[T: real.Real](one: T) -> TriggerDef[T] {
+	return TriggerDef {
+		id: ""
+		once: true
+		enabled: true
+		for_each_player: false
+		event: TrigEvent.Start
+		seconds: real.whole(one, 0)
+		area: -1
+		filter: new_trig_filter(one)
+		player: new_trig_player(one)
+		index: -1
+		name: ""
+		cmp: TrigCmp.Ge
+		value: real.whole(one, 0)
+		conditions: []
+		actions: []
+	}
+}
+
 fn new_unit_type[T: real.Real](one: T) -> UnitType[T] {
 	return UnitType {
 		mech: new_mech_type(one)
@@ -3201,6 +3632,63 @@ fn new_delivery_def[T: real.Real](one: T) -> DeliveryDef[T] {
 		offsets: []
 		shuffle: false
 		shots: 0
+	}
+}
+
+fn new_env_fog_def[T: real.Real](one: T) -> EnvFogDef[T] {
+	return EnvFogDef {
+		memory: true
+		start_size: real.whole(one, 0)
+		start_time: real.whole(one, 0)
+	}
+}
+
+fn new_env_weather_def[T: real.Real](one: T) -> EnvWeatherDef[T] {
+	return EnvWeatherDef {
+		rain: false
+		snow: false
+		lightning: false
+		blizzard: false
+		winter: false
+		puddles_fill: real.whole(one, 20)
+		puddles_dry: real.whole(one, 20)
+		rain_wait: real.whole(one, 60)
+		no_rain_wait: real.whole(one, 30)
+		snow_restore: real.ratio(one, 5, 1000)
+		snow_wait: real.whole(one, 30)
+		snow_fill_chance: real.ratio(one, 6, 10)
+		snow_fill_min: real.whole(one, 40)
+		snow_fill_max: real.whole(one, 60)
+		blizzard_wait: real.whole(one, 30)
+		blizzard_fill: real.whole(one, 40)
+		blizzard_kill_speed: real.whole(one, 5)
+		blizzard_speed: real.ratio(one, 1, 2)
+		blizzard_resist_min: real.whole(one, 1)
+		blizzard_resist_max: real.whole(one, 2)
+		lightning_kill_time: real.whole(one, 2)
+		lightning_range: real.whole(one, 80)
+		lightning_time: real.whole(one, 30)
+		lightning_wait: real.whole(one, 30)
+		lightning_kill_chance: 70
+		lightning_structure_kill: 10
+		burn_id: ""
+		rain_spread: real.ratio(one, 1, 2)
+		blizzard_var: "blizzard"
+		burn_field: -1
+		burn_value: 100
+		burn_radius: real.whole(one, 0)
+	}
+}
+
+fn new_env_wind_def[T: real.Real](one: T) -> EnvWindDef[T] {
+	return EnvWindDef {
+		enabled: false
+		idle_min: real.whole(one, 5)
+		idle_max: real.whole(one, 10)
+		blow_min: real.whole(one, 5)
+		blow_max: real.whole(one, 10)
+		force_min: real.whole(one, 40)
+		force_max: real.whole(one, 80)
 	}
 }
 

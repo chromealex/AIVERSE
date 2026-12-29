@@ -181,18 +181,18 @@ fn item_ref[T: real.Real](r: rules_data.Rules[T], id, where: str) -> int! {
 	return i
 }
 
-fn between[T: real.Real](b: rules.Book[T], j: doc.At, def: int, where: str) -> rules_data.PairIntInt! {
+fn between[T: real.Real](b: rules.Book[T], j: doc.At, def_: int, where: str) -> rules_data.PairIntInt! {
 	// 2 or [1, 3]
 	if rules.is_null(b, j) {
-		return rules_data.PairIntInt { a: def, b: def }
+		return rules_data.PairIntInt { a: def_, b: def_ }
 	}
 	var a = 0
 	var b_ = 0
 	if rules.is_list(b, j) {
-		a = rules.int_of(rules.as_whole(b, rules.item(b, j, 0), long(def))?)
+		a = rules.int_of(rules.as_whole(b, rules.item(b, j, 0), long(def_))?)
 		b_ = rules.int_of(rules.as_whole(b, rules.item(b, j, 1), long(a))?)
 	} else {
-		a = rules.int_of(rules.as_whole(b, j, long(def))?)
+		a = rules.int_of(rules.as_whole(b, j, long(def_))?)
 		b_ = a
 	}
 	if a<0||b_<a||b_>1000 {
@@ -207,11 +207,11 @@ fn parse_point[T: real.Real](b: rules.Book[T], j: doc.At, base: rules_data.RaidP
 	}
 	let p_ = rules_data.copy_raid_point_def(base)
 	p_.id = rules.text(b, j, "id", p_.id)
-	let pos = rules.at(b, j, "pos")
-	if rules.is_list(b, pos) {
-		p_.x = rules.as_real(b, rules.item(b, pos, 0), real.whole(b.one, 0))?
-		p_.z = rules.as_real(b, rules.item(b, pos, 1), real.whole(b.one, 0))?
-	} else if !(rules.is_null(b, pos)) {
+	let pos_ = rules.at(b, j, "pos")
+	if rules.is_list(b, pos_) {
+		p_.x = rules.as_real(b, rules.item(b, pos_, 0), real.whole(b.one, 0))?
+		p_.z = rules.as_real(b, rules.item(b, pos_, 1), real.whole(b.one, 0))?
+	} else if !(rules.is_null(b, pos_)) {
 		fail(where+".pos: [x, z] expected")
 	}
 	if rules.has(b, j, "radius") {
@@ -270,9 +270,9 @@ fn parse_point[T: real.Real](b: rules.Book[T], j: doc.At, base: rules_data.RaidP
 	return rules_data.copy_raid_point_def(p_)
 }
 
-fn seconds[T: real.Real](b: rules.Book[T], j: doc.At, key: str, def: T, where: str) -> T! {
+fn seconds[T: real.Real](b: rules.Book[T], j: doc.At, key: str, def_: T, where: str) -> T! {
 	if !(rules.has(b, j, key)) {
-		return def
+		return def_
 	}
 	if !(rules.is_number(b, rules.at(b, j, key))) {
 		fail(where+"."+key+": number of seconds expected")
@@ -293,9 +293,9 @@ fn find_loot[T: real.Real](self: rules_data.RaidRules[T], id: str) -> int {
 	return -1
 }
 
-fn leave_of[T: real.Real](b: rules.Book[T], j: doc.At, def: rules_data.RaidLeave, where: str) -> rules_data.RaidLeave! {
+fn leave_of[T: real.Real](b: rules.Book[T], j: doc.At, def_: rules_data.RaidLeave, where: str) -> rules_data.RaidLeave! {
 	if rules.is_null(b, j) {
-		return def
+		return def_
 	}
 	let s = rules.as_text(b, j, "")
 	if s=="reset" {
@@ -390,12 +390,12 @@ fn parse_objective[T: real.Real](b: rules.Book[T], r: rules_data.Rules[T], j: do
 		o.item = item_ref(r, rules.text(b, j, "item", ""), where+".item")?
 	} else if k=="reach" {
 		o.kind = rules_data.RaidObjKind.Reach
-		let pos = rules.at(b, j, "pos")
-		if !(rules.is_list(b, pos)) {
+		let pos_ = rules.at(b, j, "pos")
+		if !(rules.is_list(b, pos_)) {
 			fail(where+".pos: [x, z] expected")
 		}
-		o.x = rules.as_real(b, rules.item(b, pos, 0), real.whole(b.one, 0))?
-		o.z = rules.as_real(b, rules.item(b, pos, 1), real.whole(b.one, 0))?
+		o.x = rules.as_real(b, rules.item(b, pos_, 0), real.whole(b.one, 0))?
+		o.z = rules.as_real(b, rules.item(b, pos_, 1), real.whole(b.one, 0))?
 		o.radius = rules.number(b, j, "radius", o.radius)?
 	} else if k=="kill" {
 		o.kind = rules_data.RaidObjKind.Kill

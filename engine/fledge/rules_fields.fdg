@@ -107,8 +107,8 @@ fn load_grid_field_rules[T: real.Real](b: rules.Book[T], r: rules_data.Rules[T],
 	}
 }
 
-fn _val[T: real.Real](b: rules.Book[T], j: doc.At, d: rules_data.GridFieldDef[T], k: str, def: int) -> int! {
-	return rules.has(b, j, k) ? (raw(d, rules.as_real(b, rules.at(b, j, k), real.whole(b.one, 0))?)) : def
+fn _val[T: real.Real](b: rules.Book[T], j: doc.At, d: rules_data.GridFieldDef[T], k: str, def_: int) -> int! {
+	return rules.has(b, j, k) ? (raw(d, rules.as_real(b, rules.at(b, j, k), real.whole(b.one, 0))?)) : def_
 }
 
 fn parse_grid_field[T: real.Real](b: rules.Book[T], id: str, j: doc.At, r: rules_data.Rules[T], all_: [rules_data.GridFieldDef[T]], base: int) -> rules_data.GridFieldDef[T]! {
@@ -347,8 +347,8 @@ fn raw[T: real.Real](self: rules_data.GridFieldDef[T], v: T) -> int {
 	return self.fixed ? sat32(real.steps(v)) : sat32(real.floored(v))
 }
 
-fn period_of[T: real.Real](b: rules.Book[T], j: doc.At, def: long, where: str) -> long! {
-	let p_ = rules.whole(b, j, "period", def)?
+fn period_of[T: real.Real](b: rules.Book[T], j: doc.At, def_: long, where: str) -> long! {
+	let p_ = rules.whole(b, j, "period", def_)?
 	if p_<1||p_>100000 {
 		fail(where+": period must be 1..100000 ticks")
 	}

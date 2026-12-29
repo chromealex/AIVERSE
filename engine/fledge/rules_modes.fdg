@@ -200,8 +200,8 @@ fn load_modes[T: real.Real](b: rules.Book[T], r: rules_data.Rules[T], j: doc.At)
 	// level mods go through playerModsStat
 }
 
-fn non_neg[T: real.Real](b: rules.Book[T], where: str, o: doc.At, key: str, def: T) -> T! {
-	let v = rules.number(b, o, key, def)?
+fn non_neg[T: real.Real](b: rules.Book[T], where: str, o: doc.At, key: str, def_: T) -> T! {
+	let v = rules.number(b, o, key, def_)?
 	if v<real.whole(b.one, 0) {
 		fail(where+": "+key+" must not be negative")
 	}

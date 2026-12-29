@@ -13,8 +13,7 @@ template <class... T> fledge::Packed rulesPacked(const T&... all) {
     return out;
 }
 // `more` are the arguments of the reader behind the document and `sent`.
-template <class Out, class Fn, class... More> Out readRules(const Json& j, Fn&& reader, const fledge::Packed& sent, const More&... more) {
-    const fledge::RulesDoc doc(j);
+template <class Out, class Fn, class... More> Out readRules(const fledge::RulesDoc& doc, Fn&& reader, const fledge::Packed& sent, const More&... more) {
     const fledge::detail::ThreadMemory memory;
     fl_arr_long out{};
     doc.done(reader(doc.texts(), doc.spots(), doc.hears(), doc.tell(), fledge::detail::items(std::span(sent.n)), more..., &out));

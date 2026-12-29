@@ -1745,6 +1745,41 @@ fn put_timed_rule[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, 
 	packet.put(p, v.level_res)
 }
 
+fn put_trigger_set[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.TriggerSet[T]) {
+	packet.put(p, len(v.defs))
+	for x in v.defs {
+		put_trigger_def(b, p, x)
+	}
+	packet.put(p, len(v.area_names))
+	for x in v.area_names {
+		packet.text(p, x)
+	}
+	packet.put(p, len(v.areas))
+	for x in v.areas {
+		put_trig_area(b, p, x)
+	}
+}
+
+fn put_env_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.EnvDef[T]) {
+	packet.flag(p, v.active)
+	packet.real_out(p, v.scale)
+	put_env_weather_def(b, p, v.weather)
+	put_env_wind_def(b, p, v.wind)
+	packet.put(p, len(v.zones))
+	for x in v.zones {
+		put_env_zone(b, p, x)
+	}
+	packet.put(p, len(v.splines))
+	for x in v.splines {
+		put_env_spline(b, p, x)
+	}
+	packet.put(p, len(v.trample))
+	for x in v.trample {
+		put_env_trample_def(b, p, x)
+	}
+	put_env_fog_def(b, p, v.fog)
+}
+
 fn put_mech_rules[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.MechRules[T]) {
 	packet.flag(p, v.any)
 	packet.real_out(p, v.defend_radius)
@@ -2726,6 +2761,151 @@ fn put_time_slot[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v
 	packet.put(p, v.every_abilities)
 }
 
+fn put_trigger_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.TriggerDef[T]) {
+	packet.text(p, v.id)
+	packet.flag(p, v.once)
+	packet.flag(p, v.enabled)
+	packet.flag(p, v.for_each_player)
+	packet.put(p, rules_data.ordinal_trig_event(v.event))
+	packet.real_out(p, v.seconds)
+	packet.put(p, v.area)
+	put_trig_filter(b, p, v.filter)
+	put_trig_player(b, p, v.player)
+	packet.put(p, v.index)
+	packet.text(p, v.name)
+	packet.put(p, rules_data.ordinal_trig_cmp(v.cmp))
+	packet.real_out(p, v.value)
+	packet.put(p, len(v.conditions))
+	for x in v.conditions {
+		put_trig_condition(b, p, x)
+	}
+	packet.put(p, len(v.actions))
+	for x in v.actions {
+		put_trig_action(b, p, x)
+	}
+}
+
+fn put_trig_area[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.TrigArea[T]) {
+	packet.real_out(p, v.x)
+	packet.real_out(p, v.z)
+	packet.real_out(p, v.w)
+	packet.real_out(p, v.h)
+}
+
+fn put_env_weather_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.EnvWeatherDef[T]) {
+	packet.flag(p, v.rain)
+	packet.flag(p, v.snow)
+	packet.flag(p, v.lightning)
+	packet.flag(p, v.blizzard)
+	packet.flag(p, v.winter)
+	packet.real_out(p, v.puddles_fill)
+	packet.real_out(p, v.puddles_dry)
+	packet.real_out(p, v.rain_wait)
+	packet.real_out(p, v.no_rain_wait)
+	packet.real_out(p, v.snow_restore)
+	packet.real_out(p, v.snow_wait)
+	packet.real_out(p, v.snow_fill_chance)
+	packet.real_out(p, v.snow_fill_min)
+	packet.real_out(p, v.snow_fill_max)
+	packet.real_out(p, v.blizzard_wait)
+	packet.real_out(p, v.blizzard_fill)
+	packet.real_out(p, v.blizzard_kill_speed)
+	packet.real_out(p, v.blizzard_speed)
+	packet.real_out(p, v.blizzard_resist_min)
+	packet.real_out(p, v.blizzard_resist_max)
+	packet.real_out(p, v.lightning_kill_time)
+	packet.real_out(p, v.lightning_range)
+	packet.real_out(p, v.lightning_time)
+	packet.real_out(p, v.lightning_wait)
+	packet.put(p, v.lightning_kill_chance)
+	packet.put(p, v.lightning_structure_kill)
+	packet.text(p, v.burn_id)
+	packet.real_out(p, v.rain_spread)
+	packet.text(p, v.blizzard_var)
+	packet.put(p, v.burn_field)
+	packet.put(p, v.burn_value)
+	packet.real_out(p, v.burn_radius)
+}
+
+fn put_env_wind_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.EnvWindDef[T]) {
+	packet.flag(p, v.enabled)
+	packet.real_out(p, v.idle_min)
+	packet.real_out(p, v.idle_max)
+	packet.real_out(p, v.blow_min)
+	packet.real_out(p, v.blow_max)
+	packet.real_out(p, v.force_min)
+	packet.real_out(p, v.force_max)
+}
+
+fn put_env_zone[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.EnvZone[T]) {
+	packet.text(p, v.id)
+	packet.text(p, v.tag)
+	packet.put(p, rules_data.ordinal_env_zone_kind(v.kind))
+	packet.put(p, len(v.poly))
+	for x in v.poly {
+		packet.real_out(p, x.x)
+		packet.real_out(p, x.y)
+		packet.real_out(p, x.z)
+	}
+	packet.real_out(p, v.center.x)
+	packet.real_out(p, v.center.y)
+	packet.real_out(p, v.center.z)
+	packet.real_out(p, v.radius)
+	packet.real_out(p, v.slowdown)
+}
+
+fn put_env_spline[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.EnvSpline[T]) {
+	packet.text(p, v.id)
+	packet.put(p, len(v.points))
+	for x in v.points {
+		packet.real_out(p, x.x)
+		packet.real_out(p, x.y)
+		packet.real_out(p, x.z)
+	}
+	packet.put(p, len(v.nodes))
+	for x in v.nodes {
+		packet.real_out(p, x.x)
+		packet.real_out(p, x.y)
+		packet.real_out(p, x.z)
+	}
+	packet.put(p, len(v.cum))
+	for x in v.cum {
+		packet.real_out(p, x)
+	}
+	packet.real_out(p, v.length)
+	packet.flag(p, v.loop)
+	packet.put(p, v.skill)
+	packet.real_out(p, v.velocity)
+	packet.real_out(p, v.emit_period)
+	packet.real_out(p, v.first_emission)
+	packet.flag(p, v.enabled)
+}
+
+fn put_env_trample_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.EnvTrampleDef[T]) {
+	packet.text(p, v.field_id)
+	packet.text(p, v.kill_id)
+	packet.put(p, v.field)
+	packet.real_out(p, v.per_second)
+	packet.put(p, len(v.speed))
+	for x in v.speed {
+		put_pair_tt(b, p, x)
+	}
+	packet.real_out(p, v.lerp_speed)
+	packet.real_out(p, v.restore)
+	packet.flag(p, v.snow_restore)
+	packet.put(p, v.kill_field)
+	packet.put(p, v.kill_above)
+	packet.put(p, v.hide_status)
+	packet.real_out(p, v.hide_above)
+	packet.flag(p, v.skip_roads)
+}
+
+fn put_env_fog_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.EnvFogDef[T]) {
+	packet.flag(p, v.memory)
+	packet.real_out(p, v.start_size)
+	packet.real_out(p, v.start_time)
+}
+
 fn put_veterancy_table[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.VeterancyTable[T]) {
 	packet.put(p, len(v.xp))
 	for x in v.xp {
@@ -3257,6 +3437,58 @@ fn put_resource_levels[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Pac
 	for x in v.levels {
 		put_level_def(b, p, x)
 	}
+}
+
+fn put_trig_filter[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.TrigFilter) {
+	packet.put(p, v.type)
+	packet.put_mask(p, v.tags)
+	packet.flag(p, v.structures)
+	packet.flag(p, v.units)
+}
+
+fn put_trig_player[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.TrigPlayer) {
+	packet.put(p, v.slot)
+	packet.put(p, v.rel)
+}
+
+fn put_trig_condition[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.TrigCondition[T]) {
+	packet.put(p, v.kind)
+	put_trig_player(b, p, v.player)
+	put_trig_filter(b, p, v.filter)
+	packet.put(p, v.area)
+	packet.put(p, v.index)
+	packet.text(p, v.name)
+	packet.put(p, rules_data.ordinal_trig_cmp(v.cmp))
+	packet.real_out(p, v.value)
+	packet.flag(p, v.negate)
+	rules.send(b, p, v.args)
+}
+
+fn put_trig_action[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.TrigAction[T]) {
+	packet.put(p, v.kind)
+	put_trig_player(b, p, v.player)
+	put_trig_filter(b, p, v.filter)
+	packet.put(p, v.area)
+	packet.flag(p, v.triggering_unit)
+	packet.put(p, v.type)
+	packet.put(p, v.count)
+	packet.put(p, v.index)
+	packet.real_out(p, v.amount)
+	packet.real_out(p, v.duration)
+	put_stat_mod(b, p, v.mod)
+	packet.real_out(p, v.at.x)
+	packet.real_out(p, v.at.y)
+	packet.real_out(p, v.at.z)
+	packet.flag(p, v.has_at)
+	packet.flag(p, v.attack_move)
+	packet.text(p, v.text)
+	packet.text(p, v.name)
+	packet.text(p, v.op)
+	packet.text(p, v.speaker)
+	packet.text(p, v.portrait)
+	packet.text(p, v.voice)
+	packet.flag(p, v.flag)
+	rules.send(b, p, v.args)
 }
 
 fn put_cycle_phase[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.CyclePhase[T]) {
