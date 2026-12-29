@@ -1134,7 +1134,7 @@ uint64_t completed = dev.gpuCompletedFence();  // GPU-confirmed completion only
 устройства возвращают ноль. Все значения относятся к конкретному устройству; никогда не сравнивайте значения
 разных устройств, контекстов или очередей GPU.
 
-**Metal:** `GfxMetal.mm` использует токен кадра текущего командного буфера
+**Metal:** `MetalDevice.mm` использует токен кадра текущего командного буфера
 и обновляет атомарный счётчик завершения в своём
 `addCompletedHandler` **только** для
 `MTLCommandBufferStatusCompleted`. Он не превращает
@@ -2276,7 +2276,7 @@ GPU на GL33, smoke-тесты Metal/GLES/Vulkan/WebGL, бюджет кадра
 
 **Реализация GPU scope на Metal:** `gfx::Device::beginGpuScope`,
 `endGpuScope` и `takeGpuScopeTimings` теперь имеют настоящий опциональный
-backend `engine/gfx/metal/GfxMetal.mm` для совместимых устройств. Он
+backend `engine/gfx/metal/fledge/MetalDevice.mm` для совместимых устройств. Он
 проверяет доступные `MTLDevice.counterSets` на наличие счётчиков timestamp и
 требует поддержки сэмплирования счётчиков на границах blit или стадий.
 Он использует **две** выборки на scope viewport в

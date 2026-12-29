@@ -62,11 +62,11 @@ def build(out, physical):
              f"-ffile-prefix-map={ROOT}=.", f"-ffile-prefix-map={out}=."]
     objects = []
     fledge = ("-std=gnu11", "-O3", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-fno-strict-aliasing", "-w")
-    for src, more in (("engine/fledge/generated/nemi_fdg", fledge),):
+    for src in ("engine/fledge/generated/nemi_fdg", "engine/gfx/metal/fledge/generated/nemi_metal_fdg", "engine/gfx/metal/fledge/metal/api"):
         obj = out / (Path(src).name + ".o")
-        run(*apple, "clang", *flags, *more, "-c", f"{src}.c", "-o", str(obj))
+        run(*apple, "clang", *flags, *fledge, "-c", f"{src}.c", "-o", str(obj))
         objects.append(str(obj))
-    sources = ["tests/pulse/ios_metal.mm", "engine/gfx/metal/GfxMetal.mm",
+    sources = ["tests/pulse/ios_metal.mm", "engine/gfx/metal/fledge/MetalDevice.mm",
                "engine/pack/http/HttpApple.mm", "engine/core/Fixed.cpp", "engine/data/Json.cpp",
                "engine/fledge/Zstd.cpp", "engine/fledge/Secrets.cpp"]
     sources += [f"engine/platform/{name}.cpp" for name in ("PlatformCommon", "Plugins", "PluginJson")]

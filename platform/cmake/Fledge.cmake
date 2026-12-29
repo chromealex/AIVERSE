@@ -109,6 +109,16 @@ function(nemi_fledge_add_direct3d target)
     nemi_fledge_add_c(${target} nemi_d3d_fdg "${_dir}/generated/nemi_d3d_fdg.c;${_dir}/direct3d/windows.c")
 endfunction()
 
+# Metal (engine/gfx/metal/fledge) as objects: programs take $<TARGET_OBJECTS:nemi_metal> as a source and link the frameworks.
+if(APPLE)
+    set(_dir ${NEMI_FLEDGE_ROOT}/engine/gfx/metal/fledge)
+    add_library(nemi_metal OBJECT EXCLUDE_FROM_ALL ${_dir}/MetalDevice.mm)
+    set_source_files_properties(${_dir}/MetalDevice.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    target_include_directories(nemi_metal PRIVATE ${NEMI_FLEDGE_ROOT})
+    target_compile_features(nemi_metal PRIVATE cxx_std_20)
+    nemi_fledge_add_c(nemi_metal nemi_metal_fdg "${_dir}/generated/nemi_metal_fdg.c;${_dir}/metal/api.c")
+endif()
+
 # The view scripts of games in Fledge (docs/fledge/clients.md): nemi_scripts, for engine/view/game/GameViewScript.cpp.
 set(NEMI_SCRIPTS_DIR ${NEMI_FLEDGE_ROOT}/engine/fledge/scripts/generated CACHE PATH
     "What tools/fledge/scripts.py made: the view scripts that this build has")

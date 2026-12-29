@@ -66,9 +66,8 @@ if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "linux")
 endif()
 # Metal: the option is declared later in the top-level CMakeLists, pass it on the configure command line.
 if(NEMI_BUILD_TESTS AND APPLE AND NEMI_SPATIUM_METAL_GPU_TESTS)
-    add_executable(nemi_liqua_render_metal ${PROJECT_SOURCE_DIR}/tests/fluid/liqua_render_metal.mm ${PROJECT_SOURCE_DIR}/engine/gfx/metal/GfxMetal.mm ${PROJECT_SOURCE_DIR}/engine/core/Fixed.cpp)
-    # Directory-scoped source property: GfxMetal.mm needs ARC here too (see engine/cloth/CMakeLists.txt).
-    set_source_files_properties(${PROJECT_SOURCE_DIR}/tests/fluid/liqua_render_metal.mm ${PROJECT_SOURCE_DIR}/engine/gfx/metal/GfxMetal.mm
+    add_executable(nemi_liqua_render_metal ${PROJECT_SOURCE_DIR}/tests/fluid/liqua_render_metal.mm $<TARGET_OBJECTS:nemi_metal> ${PROJECT_SOURCE_DIR}/engine/core/Fixed.cpp)
+    set_source_files_properties(${PROJECT_SOURCE_DIR}/tests/fluid/liqua_render_metal.mm
         PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     target_link_libraries(nemi_liqua_render_metal PRIVATE NEMI::fluid_render "-framework Metal" "-framework QuartzCore" "-framework Foundation")
     add_test(NAME liqua_render_metal COMMAND nemi_liqua_render_metal ${CMAKE_CURRENT_BINARY_DIR})

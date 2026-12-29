@@ -8,12 +8,15 @@ Code: `engine/gfx` and the C++ of `engine/compute`; the shaders are with [render
 | Vulkan device: instance, device, window, memory, buffers, textures, pipelines, draws, compute, ray tracing, reads, times | `engine/gfx/fledge/vulkan/*.fdg` over `vk` of Fledge | C++ of `engine/gfx/vulkan/` (12 files) |
 | Virtual textures: slots of the atlas and the page table, mip levels of a page, which pages to load, reading what the GPU asks for, the file of pages; levels of a streamed texture | `engine/fledge/{virtual_pages,page_mips,virtual_prefetch,page_archive,texture_residency}.fdg` | C++ in 8 headers `engine/gfx/VirtualTexture*.h`, `TextureMipResidency.h` |
 | Direct3D 11 and 9: device, window, target, resources, draws, reads | `engine/gfx/d3d/fledge/direct3d/*.fdg` over `com` of Fledge | C++ of `engine/gfx/d3d/` |
+| Metal device: window, buffers, textures, pipelines, draws, indirect draws from the CPU and the GPU, mesh shaders, compute, ray tracing, reads, times | `engine/gfx/metal/fledge/metal/*.fdg` over `objc` of Fledge | `engine/gfx/metal/GfxMetal.mm`, `MetalRayTracing.h` |
 | Backend without a GPU: triangles, texture filters, blending, depth | `engine/gfx/cpu/fledge/*.fdg` | C++ of `engine/gfx/cpu/` |
 
 `engine/gfx/fledge` is a Fledge library of its own, `nemi_gfx_fdg`: its state lives as long as the device, not as long as a call. One call
 opens the device and gives back a function; every operation goes through it with a number of `GfxOp`. `VulkanDevice.cpp` is the
 `gfx::Device` for callers in C++ and goes when they do. Direct3D (`nemi_d3d_fdg`, `Direct3DDevice.cpp`) and the CPU backend
-(`nemi_cpu_fdg`, `CpuDevice.cpp`) are made the same way. The names of the Windows SDK for Direct3D come from `bind.sh` in its directory. It writes pipelines, textures, uniforms, buffers and draws into a list and sends
+(`nemi_cpu_fdg`, `CpuDevice.cpp`) are made the same way. The names of the Windows SDK for Direct3D come from `bind.sh` in its directory.
+Metal (`nemi_metal_fdg`, `MetalDevice.mm`) sends its messages with `metal/api.c`, which `bind.py` makes from `messages.txt`: a call of
+`objc_msgSend` with fixed types for each message. `MetalDevice.mm` keeps the packed shaders (`MetalShaderAssets.h`). It writes pipelines, textures, uniforms, buffers and draws into a list and sends
 that with one call, before any other operation or when the list is full: a call into Fledge costs more than most of them. GLSL is compiled by glslang there (`VkShaderCompiler.cpp`).
 
 ## Measurements and differences
@@ -65,6 +68,18 @@ for Windows looks up every variable of a thread with a function, so sets, draws 
 | Empty frame | 600 | 700 | 700 | 800 |
 | Read of 1024x1024, ms | 3.7 | 2.3 | | |
 
+Metal, nanoseconds of the CPU per operation with a pretended Metal that does nothing, on an x64 Linux machine. The old C++ does not build
+there; both are to be compared on a Mac:
+
+| Operation | Fledge |
+| --- | --- |
+| Draw | 9.8 |
+| Draw with new uniforms of 256 bytes | 27 |
+| Draw with another pipeline, two textures and two sets of uniforms | 68 |
+| `updateBuffer` of 64 bytes | 6 |
+| Empty frame | 162 |
+| Pass on another target | 160 |
+
 Backend without a GPU, one core of an x64 Linux machine:
 
 | Operation | C++ | Fledge |
@@ -100,6 +115,7 @@ Virtual textures, microseconds, with the calls of Fledge 89 (before it a call co
 - Virtual textures: the results are the same, bit for bit, on random work (`tests/fledge/virtual_pages.cpp` has the hashes of the C++).
 - Direct3D and the CPU backend: pictures and texts of errors are the same, bit for bit, on random frames (`tests/render/direct3d_random.cpp`
   and `tests/fledge/gfx_cpu.cpp` have the hashes of the C++). A texture, pipeline or render state that is set already is not set again.
+- Metal: `tests/fledge/gfx_metal.cpp` reads pictures and buffers back from the GPU. A run of it needs a Mac.
 - Direct3D is in Fledge for 64-bit Windows only, as `com` is; there is no build of the engine for 32-bit Windows.
 
 GPU-TWIN: the CPU backend is itself the twin of what the GPU backends draw. For the rest none; text and calls of the driver run once per shader or draw and not over data that a shader could take. The table of pages is

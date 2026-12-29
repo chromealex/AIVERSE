@@ -26,7 +26,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_AUTO_SHADOW_BATCHES` | engine/render | `engine/render/Model.cpp` |  |
 | `NEMI_BACKGROUND` | engine/platform | `engine/platform/WindowPresence.h` | never activate, not even on a click; macOS: window off screen, no Dock icon (WindowPresence.h) |
 | `NEMI_BAKED` | engine/render | `engine/render/Renderer3DBaked.cpp` | testing override: off\|low\|high |
-| `NEMI_BATCH_AUTO` | engine/gfx | `engine/gfx/metal/GfxMetal.mm`, `engine/render/Renderer3DModelGpu.cpp`, `engine/render/Renderer3DModelPass.cpp` (+1) |  |
+| `NEMI_BATCH_AUTO` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg`, `engine/render/Renderer3DModelGpu.cpp`, `engine/render/Renderer3DModelPass.cpp` (+1) |  |
 | `NEMI_BATCH_AUTO_COST_TRACE` | engine/render | `engine/render/Renderer3DModelPass.cpp` |  |
 | `NEMI_BATCH_AUTO_CPU_MIN_ITEMS` | engine/render | `engine/render/Renderer3DModelPass.cpp` |  |
 | `NEMI_BATCH_AUTO_TRACE` | engine/render | `engine/render/Renderer3DModelPass.cpp` |  |
@@ -55,7 +55,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_CITY_SEATS` | apps/client | `apps/client/ClientCity.cpp` |  |
 | `NEMI_CITY_TICKET` | apps/client | `apps/client/ClientCity.cpp` |  |
 | `NEMI_CLIENT_PROFILE` | apps/client | `apps/client/GameClient.cpp` |  |
-| `NEMI_CLIP` | apps/client | `apps/client/ClientClip.cpp`, `apps/editor/core/VideoOps.cpp`, `engine/gfx/metal/GfxMetal.mm` | Output path for a client video recording. |
+| `NEMI_CLIP` | apps/client | `apps/client/ClientClip.cpp`, `apps/editor/core/VideoOps.cpp`, `engine/gfx/metal/fledge/metal/open.fdg` | Output path for a client video recording. |
 | `NEMI_CLIP_FPS` | apps/client | `apps/client/ClientClip.cpp`, `apps/editor/core/VideoOps.cpp` | Target recording frame rate, at least one frame per second. |
 | `NEMI_CLIP_QUIT` | apps/client | `apps/client/ClientClip.cpp`, `apps/editor/core/VideoOps.cpp` | Exit the client after recording finishes. |
 | `NEMI_CLIP_REPLAY` | apps/client | `apps/client/ClientClip.cpp`, `apps/editor/core/VideoOps.cpp` | Keep the requested number of seconds of replay video for clip export. |
@@ -78,10 +78,10 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_EXIT_AFTER_FRAMES` | engine/platform | `apps/client/ClientClip.cpp`, `apps/client/ClientCutscene.cpp`, `apps/client/ClientVideo.cpp` (+12) |  |
 | `NEMI_EXPERIMENTAL_ICB_MIXED_PBR` | engine/render | `engine/render/Renderer3DModelGpu.cpp` |  |
 | `NEMI_EXPERIMENTAL_ICB_MIXED_VT` | engine/render | `engine/render/Renderer3DModelGpu.cpp` |  |
-| `NEMI_EXPERIMENTAL_ICB_PER_COMMAND_PBR` | engine/gfx | `engine/gfx/metal/GfxMetal.mm`, `engine/render/Renderer3DModelGpu.cpp` |  |
-| `NEMI_EXPERIMENTAL_ICB_PER_COMMAND_VT` | engine/gfx | `engine/gfx/metal/GfxMetal.mm`, `engine/render/Renderer3DModelGpu.cpp` |  |
+| `NEMI_EXPERIMENTAL_ICB_PER_COMMAND_PBR` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg`, `engine/render/Renderer3DModelGpu.cpp` |  |
+| `NEMI_EXPERIMENTAL_ICB_PER_COMMAND_VT` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg`, `engine/render/Renderer3DModelGpu.cpp` |  |
 | `NEMI_EXPERIMENTAL_ICB_SHADER_GRAPH` | engine/render | `engine/render/Renderer3DModelGpu.cpp` |  |
-| `NEMI_EXPERIMENTAL_METAL_ICB` | engine/gfx | `engine/gfx/metal/GfxMetal.mm` |  |
+| `NEMI_EXPERIMENTAL_METAL_ICB` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
 | `NEMI_FAST_FORWARD` | apps/client | `apps/client/GameClientMatch.cpp` | testing (screenshots): bots play N game seconds first |
 | `NEMI_FIELDS` | engine/view | `engine/view/game/GameFieldView.cpp` |  |
 | `NEMI_FILE_ASSOC` | apps/editor | `apps/editor/core/FileAssoc.cpp` |  |
@@ -112,7 +112,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_GPU` | engine/gfx | `engine/gfx/GpuPreference.h`, `engine/platform/GraphicsSettings.h` | high-performance \| low-power \| system: which GPU of a two-GPU machine; wins over --gpu and game.json (docs/gpu-choice.md) |
 | `NEMI_GPU_AUTHORED_DRAWS` | engine/render | `engine/render/GpuSceneDrawCommands.h` |  |
 | `NEMI_GPU_COMPACT_DRAW_RECORDS` | engine/render | `engine/render/GpuSceneDrawCommands.h` |  |
-| `NEMI_GPU_ENCODED_ICB` | engine/gfx | `engine/gfx/metal/GfxMetal.mm`, `engine/render/Renderer3DModelGpu.cpp`, `engine/render/Renderer3DModelQueue.cpp` |  |
+| `NEMI_GPU_ENCODED_ICB` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg`, `engine/render/Renderer3DModelGpu.cpp`, `engine/render/Renderer3DModelQueue.cpp` |  |
 | `NEMI_GPU_ICB_ADAPTIVE` | engine/render | `engine/render/Renderer3DModelGpu.cpp`, `engine/render/Renderer3DModelPass.cpp`, `engine/render/Renderer3DModelQueue.cpp` |  |
 | `NEMI_GPU_ICB_LOD` | engine/render | `engine/render/GpuSceneDrawCommands.h` |  |
 | `NEMI_GPU_ICB_MIN_COMMANDS` | engine/render | `engine/render/Renderer3DModelGpu.cpp` |  |
@@ -125,13 +125,13 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_HDR` | engine/render | `engine/render/Prisma.cpp` |  |
 | `NEMI_HOSTED_MAP` | apps/client | `apps/client/HostedClient.cpp` |  |
 | `NEMI_HW_SHADOW` | apps/client | `apps/client/HostShaderDefines.h` |  |
-| `NEMI_ICB_PROFILE` | engine/gfx | `engine/gfx/metal/GfxMetal.mm`, `engine/render/Renderer3DModelBatches.cpp` |  |
-| `NEMI_ICB_PROFILE_REPORT_EVERY` | engine/gfx | `engine/gfx/metal/GfxMetal.mm` |  |
-| `NEMI_ICB_SLOW_TRACE` | engine/gfx | `engine/gfx/metal/GfxMetal.mm` |  |
-| `NEMI_ICB_SLOW_TRACE_FROM_FRAME` | engine/gfx | `engine/gfx/metal/GfxMetal.mm` |  |
-| `NEMI_ICB_SLOW_TRACE_MS` | engine/gfx | `engine/gfx/metal/GfxMetal.mm` |  |
-| `NEMI_ICB_SLOW_TRACE_SLOT` | engine/gfx | `engine/gfx/metal/GfxMetal.mm` |  |
-| `NEMI_ICB_TRACE` | engine/gfx | `engine/gfx/metal/GfxMetal.mm` |  |
+| `NEMI_ICB_PROFILE` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg`, `engine/render/Renderer3DModelBatches.cpp` |  |
+| `NEMI_ICB_PROFILE_REPORT_EVERY` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
+| `NEMI_ICB_SLOW_TRACE` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
+| `NEMI_ICB_SLOW_TRACE_FROM_FRAME` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
+| `NEMI_ICB_SLOW_TRACE_MS` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
+| `NEMI_ICB_SLOW_TRACE_SLOT` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
+| `NEMI_ICB_TRACE` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
 | `NEMI_INTRO` | apps/client | `apps/client/ClientCutscene.cpp` | Override the intro video content path or use off to skip it. |
 | `NEMI_LANG` | engine/i18n | `engine/i18n/SystemLanguage.cpp` |  |
 | `NEMI_LENS_LOG` | apps/client | `apps/client/GameClient.cpp` |  |
@@ -188,25 +188,25 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_MDI_INSTANCE_PALETTE` | engine/render | `engine/render/Renderer3DModelPass.cpp` |  |
 | `NEMI_MDI_LAYOUT_CACHE` | engine/render | `engine/render/Renderer3DCpuBatches.cpp` |  |
 | `NEMI_METAL_ARCHIVE_CAPTURE` | engine/gfx | `engine/gfx/metal/MetalShaderAssets.h` |  |
-| `NEMI_METAL_CPU_MDI` | engine/gfx | `engine/gfx/metal/GfxMetal.mm` |  |
-| `NEMI_METAL_CPU_MDI_EMPTY_TAIL` | engine/gfx | `engine/gfx/metal/GfxMetal.mm` |  |
-| `NEMI_METAL_CPU_MDI_INHERIT_PIPELINE` | engine/gfx | `engine/gfx/metal/GfxMetal.mm` |  |
-| `NEMI_METAL_CPU_MDI_SKIP_DEPTH_FRAGMENT_UNIFORMS` | engine/gfx | `engine/gfx/metal/GfxMetal.mm` |  |
-| `NEMI_METAL_GPU_WAIT_SECONDS` | engine/gfx | `engine/gfx/metal/GfxMetal.mm` |  |
-| `NEMI_METAL_ICB_DIRTY_UPDATES` | engine/gfx | `engine/gfx/metal/GfxMetal.mm` |  |
-| `NEMI_METAL_LABELS` | engine/gfx | `engine/gfx/metal/GfxMetal.mm` |  |
-| `NEMI_METAL_LATE_DRAWABLE` | engine/gfx | `engine/gfx/metal/GfxMetal.mm` |  |
+| `NEMI_METAL_CPU_MDI` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
+| `NEMI_METAL_CPU_MDI_EMPTY_TAIL` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
+| `NEMI_METAL_CPU_MDI_INHERIT_PIPELINE` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
+| `NEMI_METAL_CPU_MDI_SKIP_DEPTH_FRAGMENT_UNIFORMS` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
+| `NEMI_METAL_GPU_WAIT_SECONDS` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
+| `NEMI_METAL_ICB_DIRTY_UPDATES` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
+| `NEMI_METAL_LABELS` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
+| `NEMI_METAL_LATE_DRAWABLE` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
 | `NEMI_METAL_LIBRARIES` | engine/gfx | `apps/renderbench/main.cpp`, `engine/gfx/metal/MetalShaderAssets.h` |  |
 | `NEMI_METAL_MDI_MIN_COMMANDS` | engine/render | `engine/render/Renderer3DModelDetails.h` |  |
-| `NEMI_METAL_MESH` | engine/gfx | `engine/gfx/metal/GfxMetal.mm` |  |
+| `NEMI_METAL_MESH` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
 | `NEMI_METAL_PRECOMPILED` | engine/gfx | `engine/gfx/metal/MetalShaderAssets.h` |  |
-| `NEMI_METAL_REQUIRE_PRECOMPILED` | engine/gfx | `engine/gfx/metal/MetalShaderAssets.h` |  |
-| `NEMI_METAL_SCOPE_DIAGNOSTICS` | engine/gfx | `engine/gfx/metal/GfxMetal.mm` |  |
+| `NEMI_METAL_REQUIRE_PRECOMPILED` | engine/gfx | `engine/gfx/metal/MetalShaderAssets.h`, `engine/gfx/metal/fledge/metal/open.fdg` |  |
+| `NEMI_METAL_SCOPE_DIAGNOSTICS` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
 | `NEMI_METAL_SHADER_CACHE` | engine/gfx | `engine/gfx/metal/MetalShaderAssets.h` |  |
 | `NEMI_METAL_SOURCE_CAPTURE` | engine/gfx | `apps/renderbench/Bench.h`, `engine/gfx/metal/MetalShaderAssets.h` |  |
-| `NEMI_METAL_SOURCE_SALT` | engine/gfx | `engine/gfx/metal/GfxMetal.mm` | salt ")+e+"\n":std::string();}(); |
-| `NEMI_METAL_TRACE_FRAME` | engine/gfx | `engine/gfx/metal/GfxMetal.mm` |  |
-| `NEMI_METAL_TRACE_PATH` | engine/gfx | `engine/gfx/metal/GfxMetal.mm` |  |
+| `NEMI_METAL_SOURCE_SALT` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` | salt ")+e+"\n":std::string();}(); |
+| `NEMI_METAL_TRACE_FRAME` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
+| `NEMI_METAL_TRACE_PATH` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
 | `NEMI_MINIMAP_DUMP` | apps/client | `apps/client/MinimapPlanet.cpp` |  |
 | `NEMI_MOCK_ADS` | engine/services | `engine/services/MockPlugins.cpp` |  |
 | `NEMI_MOCK_ANALYTICS_LOG` | engine/services | `engine/services/MockPlugins.cpp` |  |
@@ -281,7 +281,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_PULSE_THRESHOLD_MS` | apps/client | `apps/client/GameClient.cpp` | Frame duration threshold in milliseconds for PULSE capture. |
 | `NEMI_PULSE_WEB_FRAMES` | apps/client | `apps/client/GameClient.cpp` | Limit an HTML5 capture to this many gameplay frames outside route replay. |
 | `NEMI_PYTHON` | apps/editor | `apps/editor/core/CloudBuildOps.cpp`, `apps/editor/core/FxOps.cpp`, `apps/editor/core/PackageTool.cpp` (+4) |  |
-| `NEMI_REFLECTION_PROBES` | apps/renderbench | `apps/renderbench/Bench.h` |  |
+| `NEMI_REFLECTION_PROBES` | apps/renderbench | `apps/renderbench/Bench.h`, `engine/gfx/metal/fledge/metal/shaders.fdg` |  |
 | `NEMI_RENDER_SAFE` | engine/render | `engine/render/GlobalGeometryPool.cpp`, `engine/render/Renderer3DModelPass.cpp` |  |
 | `NEMI_RENDER_SCALE` | engine/platform | `apps/renderbench/main.cpp`, `engine/platform/android/PlatformAndroid.cpp`, `engine/platform/ios/PlatformIOS.mm` (+1) | absolute render scale (0.25..1); overrides the adaptive scale |
 | `NEMI_RENDER_SLOW_MS` | engine/render | `engine/render/Renderer3DDevice.cpp` |  |
@@ -351,7 +351,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_TERRA` | apps/renderbench | `apps/renderbench/BenchTerra.h` |  |
 | `NEMI_TERRAIN` | engine/view | `engine/view/game/GamePlanetRender.cpp`, `engine/view/game/GameTerrainRender.cpp` |  |
 | `NEMI_TERRAIN_STATS` | engine/view | `engine/view/game/GamePlanetRender.cpp`, `engine/view/game/GameTerrainDetailMesh.cpp`, `engine/view/game/GameTerrainRender.cpp` |  |
-| `NEMI_TEXTURE_GRAPH_REQUIRE_GPU_TIMINGS` | engine/gfx | `engine/gfx/metal/GfxMetal.mm` |  |
+| `NEMI_TEXTURE_GRAPH_REQUIRE_GPU_TIMINGS` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
 | `NEMI_TIME_OF_DAY` | engine/view | `engine/view/game/GameLightsData.cpp` |  |
 | `NEMI_TOUCH_CONTROLS` | apps/client | `apps/client/ClientDirectControl.cpp`, `engine/ui/TouchControls.h` | testing: desktop screenshots |
 | `NEMI_TOUCH_EMULATE` | engine/platform | `engine/platform/linux/PlatformLinux.cpp` |  |
@@ -366,18 +366,18 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_VIVID_FACE_STREAM` | apps/renderbench | `apps/renderbench/VividHumans.h` |  |
 | `NEMI_VIVID_SEQUENCE_FIXTURE` | apps/studio-native | `apps/studio-native/StudioHost.cpp` |  |
 | `NEMI_VIVID_TIMINGS` | apps/studio-native | `apps/studio-native/StudioScene.cpp` |  |
-| `NEMI_VK_CACHE_DIR` | engine/gfx | `engine/gfx/vulkan/GfxVulkan.cpp` |  |
-| `NEMI_VK_DEVICE` | engine/gfx | `engine/gfx/vulkan/GfxVulkan.cpp` | index or part of the name |
-| `NEMI_VK_GPU_TIMING` | engine/gfx | `engine/gfx/vulkan/GfxVulkan.cpp` |  |
-| `NEMI_VK_GPU_WAIT_SECONDS` | engine/gfx | `engine/gfx/vulkan/GfxVulkan.cpp` |  |
-| `NEMI_VK_NO_BINDLESS` | engine/gfx | `engine/gfx/vulkan/GfxVulkan.cpp` |  |
-| `NEMI_VK_NO_USCALED` | engine/gfx | `engine/gfx/vulkan/GfxVulkan.cpp` |  |
-| `NEMI_VK_PRE_ROTATE` | engine/gfx | `engine/gfx/vulkan/GfxVulkan.cpp` |  |
-| `NEMI_VK_RAYTRACING` | engine/gfx | `engine/gfx/vulkan/VkRayTracing.cpp` |  |
-| `NEMI_VK_ROBUST` | engine/gfx | `engine/gfx/vulkan/GfxVulkan.cpp` |  |
+| `NEMI_VK_CACHE_DIR` | engine/gfx | `engine/gfx/fledge/VulkanDevice.cpp` |  |
+| `NEMI_VK_DEVICE` | engine/gfx | `engine/gfx/fledge/vulkan/open.fdg` | index or part of the name |
+| `NEMI_VK_GPU_TIMING` | engine/gfx | `engine/gfx/fledge/vulkan/open.fdg` |  |
+| `NEMI_VK_GPU_WAIT_SECONDS` | engine/gfx | `engine/gfx/fledge/vulkan/open.fdg` |  |
+| `NEMI_VK_NO_BINDLESS` | engine/gfx | `engine/gfx/fledge/vulkan/open.fdg` |  |
+| `NEMI_VK_NO_USCALED` | engine/gfx | `engine/gfx/fledge/vulkan/open.fdg` |  |
+| `NEMI_VK_PRE_ROTATE` | engine/gfx | `engine/gfx/fledge/vulkan/swapchain.fdg` |  |
+| `NEMI_VK_RAYTRACING` | engine/gfx | `engine/gfx/fledge/vulkan/open.fdg` |  |
+| `NEMI_VK_ROBUST` | engine/gfx | `engine/gfx/fledge/vulkan/open.fdg` |  |
 | `NEMI_VK_SPV_DIR` | engine/gfx | `engine/gfx/vulkan/VkShaderCompiler.cpp` |  |
 | `NEMI_VK_SPV_OPT` | engine/gfx | `engine/gfx/vulkan/VkShaderCompiler.cpp` |  |
-| `NEMI_VK_VALIDATION` | engine/gfx | `engine/gfx/vulkan/GfxVulkan.cpp` |  |
+| `NEMI_VK_VALIDATION` | engine/gfx | `engine/gfx/fledge/vulkan/open.fdg` |  |
 | `NEMI_VSM_CHECKED_LENS` | engine/view | `apps/client/GameClient.cpp`, `engine/view/game/GameView.cpp` |  |
 | `NEMI_VSM_CHECKED_LENS_COARSE` | apps/client | `apps/client/GameClient.cpp` |  |
 | `NEMI_VSM_CHECKED_LENS_COARSE_EXPERIMENT` | apps/client | `apps/client/GameClient.cpp` |  |
