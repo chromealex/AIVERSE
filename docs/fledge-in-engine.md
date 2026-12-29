@@ -130,13 +130,9 @@ So that the work of two areas does not meet in one file, each area has its own:
 - `docs/fledge/<area>.md`: its table of parts, its measurements and its differences from the C++.
 - `docs/features/fledge-<area>.json`: its manifest. `docs/agent-handoffs/fledge-<area>-<stage>.md`: its handoffs.
 
-`engine/fledge/generated` belongs to nobody. A stage brings it along; where two meet in one unit, Git keeps one side and reports a conflict. Make
-the files again after every merge, also without a conflict, as the header and `nemi_fdg.c` have something of all areas:
-
-```sh
-git fetch origin claude/project-thread-85kgdi && git merge FETCH_HEAD
-python3 tools/fledge/generate.py && git add engine/fledge/generated && git commit --no-edit
-```
+The files in `generated` belong to the core thread: it makes and pushes them before each build of the whole. The other threads do not push
+them, so nobody waits for a merge of them. On the shared branch they can be older than the sources, so make them again after every merge:
+`python3 tools/fledge/generate.py`.
 
 ### Bringing a part to the shared branch
 
@@ -145,7 +141,7 @@ A part goes there as soon as it is ready; nobody builds the whole engine for it.
 1. The part gives the same as the old code: compare the two in a small program of the module, its C++ side and the old header.
 2. Its own tests pass: `fledge test` of the module and `tests/fledge/NAME.cpp`.
 3. `tools/fledge/land.sh` merges the shared branch, makes the generated files, checks the syntax of all generated C and of the C++ sides that
-   the branch changed, and pushes. If somebody pushed in between, it does that again. Never force a push there.
+   the branch changed, and pushes the sources. If somebody pushed in between, it merges again. Never force a push there.
 4. The report and the handoff say that the whole was not built.
 
 Only the core thread builds everything and runs all tests, again and again on the newest commit. A fault that it finds goes to the thread whose

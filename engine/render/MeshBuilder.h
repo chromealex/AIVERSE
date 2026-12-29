@@ -58,8 +58,7 @@ public:
     void addTriangle(uint32_t a, uint32_t b, uint32_t c) { idx_.push_back(a); idx_.push_back(b); idx_.push_back(c); }
 
 private:
-    uint32_t add(float3 p, float3 n);
-    void face(uint32_t a, uint32_t b, uint32_t c, float3 n);
+    template <class Draw> MeshBuilder& shape(int vertices, int indices, Draw draw);
     std::vector<MeshVertex> verts_;
     std::vector<uint32_t> idx_;
     uint32_t color_ = 0xffffffffu;

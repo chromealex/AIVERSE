@@ -1,5 +1,6 @@
 // Calls engine/fledge/mesh_merge.fdg for the lists of vertices and indices.
 #include "ModelMerge.h"
+#include "ModelRows.h"
 #include "engine/fledge/Call.h"
 #include <algorithm>
 #include <cmath>
@@ -207,20 +208,14 @@ ModelMergeResult mergeStaticPrimitives(Model& m, const ModelMergeOptions& o) {
     }
     // A protected node also protects its descendants. This is necessary for
     // articulated/detachable pieces, editor gizmos and authored transform pivots.
-    std::vector<bool> protectedNodes(m.nodes.size(), false);
-    for (size_t n = 0; n < m.nodes.size(); ++n) {
-        int current = int(n);
-        for (size_t hops = 0; current >= 0 && size_t(current) < m.nodes.size() && hops < m.nodes.size(); ++hops) {
-            const Node& ancestor = m.nodes[size_t(current)];
-            if (ancestor.runtimeMutable ||
-                std::find(o.keepNodes.begin(), o.keepNodes.end(), ancestor.name) != o.keepNodes.end()) {
-                protectedNodes[n] = true;
-                break;
-            }
-            current = ancestor.parent;
-        }
+    std::vector<int> parents;
+    std::vector<uint8_t> protectedNodes;
+    for (const Node& n : m.nodes) {
+        parents.push_back(n.parent);
+        protectedNodes.push_back(n.runtimeMutable || std::find(o.keepNodes.begin(), o.keepNodes.end(), n.name) != o.keepNodes.end());
     }
-    auto kept = [&](size_t index) { return protectedNodes[index]; };
+    markKeptNodes(parents, protectedNodes);
+    auto kept = [&](size_t index) { return protectedNodes[index] != 0; };
     auto mergeable = [&](const Primitive& p) {
         const auto& mt = m.materials.at(size_t(p.material));
         return !alphaBlended(mt.alpha) && !mt.transparent;   // blended parts keep their own depth sort
