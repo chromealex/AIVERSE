@@ -222,6 +222,21 @@ const CUM_SUM = 21
 const NON_ZERO = 22
 const RANDOM = 23
 
+// The entry of engine/compute/ComputeTwinCatalog.h with the GPU twin of a kernel.
+fn twin(kernel: int) -> str {
+	return match kernel {
+		MAT_MUL => "neural.gemm"
+		CONV|CONV_TRANSPOSE => "neural.conv"
+		POINTWISE|RANDOM => "neural.pointwise"
+		POOL|ROW_STATS|ROW_APPLY|REDUCE|CUM_SUM => "neural.reduce"
+		COPY|GATHER|PAD|RESIZE|GATHER_ELEMENTS|GATHER_ND|SCATTER_ND|NON_ZERO => "neural.layout"
+		LSTM|GRU => "neural.recurrent"
+		QUANTIZE => "neural.quantize"
+		Q_MAT_MUL|Q_CONV => "neural.int_gemm"
+		_ => ""
+	}
+}
+
 const OUT = 7 // the operand that most kernels write
 const LEAST = -3.4028234663852886e38
 

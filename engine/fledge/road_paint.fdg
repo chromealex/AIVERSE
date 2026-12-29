@@ -678,3 +678,10 @@ fn _unpaved(r: Road) -> [u8] {
 	}
 	return out
 }
+
+test "tiles, marks and strips have a size and a look" {
+	let grass = tile(CURB, 16)
+	assert len(grass)==16*16*4&&grass[3]==255&&len(tile(-1, 16))==0
+	let all = marks(8)
+	assert len(all)==32*32&&any(all, c => c>>24!=0)&&any(all, c => c==_WHITE)
+}
