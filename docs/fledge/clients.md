@@ -855,3 +855,14 @@ Keep terrain publication in the host's completed-tick transaction.
 without changing either live value. Four checks passed in fixed and
 float modes, including exact cut/fill conservation at a cube corner
 and a retry with a smaller volume budget.
+
+### Planet forest policy
+
+Port map override, ecology settings, flora scales and natural fall recipes from
+WorldProcessesPlanetForestPipeline.h. Test these separately from placement and ticks.
+
+`process_forest_config.effective` selects the whole document, including a
+map's explicit null. `parse` uses `forest.good_species`, `world_papers.tree`
+and `trees.recipe_size` to validate ecology and resolve ARBOR trunks.
+Three focused tests passed in both fixed and float modes. Placement and
+PHYSIS weather binding still belong to the installer.
