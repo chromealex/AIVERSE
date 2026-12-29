@@ -1,0 +1,453 @@
+// The surface of LIQUA liquids on the screen: balls in a picture of their depth, how thick the liquid is, a filter that takes the bumps away, and the
+// surface over the scene. Only pictures: nothing here changes the simulation. Shaders: engine/render/shaders/liqua_draw.fdg. Spray and foam belong to
+// SpectraFX, effects of the whole screen to PRISMA.
+use gpu
+use gpu_draw as draw
+use liquid
+use liquid_hold
+use math
+use real
+use vectors
+
+struct Look {
+	colour: vectors.Vec // of what shines through, or of the body
+	opacity: f32 // 0 clear, 1 a body: mud, the crust of lava
+	glow: f32 // at `hot`
+	hot, cold: f32 // C, where the glow begins and ends; not hot>cold: none
+	absorption: f32 // for each metre
+}
+
+fn preset(kind: int) -> Look {
+	return match kind {
+		1 => _look(0.85, 0.7, 0.25, 14.0, 0.15)
+		2 => _look(0.95, 0.62, 0.12, 18.0, 0.35)
+		3 => _look(0.36, 0.25, 0.16, 40.0, 1.0)
+		4 => Look { colour: vectors.vec(0.18, 0.12, 0.1), opacity: 1.0, glow: 1.8, hot: 1300.0, cold: 600.0, absorption: 40.0 }
+		_ => _look(0.55, 0.8, 0.95, 6.0, 0.0)
+	}
+}
+
+fn _look(r, g, b, absorption, opacity: f32) -> Look = Look { colour: vectors.vec(r, g, b), opacity, glow: 0.0, hot: 0.0, cold: 0.0, absorption }
+
+// Balls that overlap count the same liquid several times: the volume of a particle for that of its ball.
+fn thickness_scale(spacing, radius: f32) -> f32 {
+	if spacing<=0.0||radius<=0.0 { return 1.0 }
+	let s: f32 = spacing*spacing*spacing/(4.18879*radius*radius*radius)
+	return s<0.05 ? 0.05 : s>1.0 ? 1.0 : s
+}
+
+// Four numbers of each particle: place in the world, heat in C.
+fn places[T: real.Real](s: liquid.Setup[T], rows: liquid_hold.Rows[T]) -> [f32] {
+	let out: [f32] = array(4*len(rows.heat), 0.0)
+	let low = [s.low.x, s.low.y, s.low.z]
+	for i in 0..len(rows.heat) {
+		for a in 0..3 { out[4*i+a] = f32(real.float(low[a]+rows.place[3*i+a]*s.h)) }
+		out[4*i+3] = f32(real.float(rows.heat[i]))
+	}
+	return out
+}
+
+struct Camera {
+	view, projection: [f32] // columns
+	width, height: int
+	from_zero: bool // depth from 0 to 1, for which `projection` was made
+	light: vectors.Vec // the way to it in the world
+	ambient: f32
+}
+
+const MOST = 1048576 // particles
+const _COLUMNS = 1024
+const _RING = 3 // frames that may be on the way
+const _BOXES = 8
+const _CIRCLES = 2
+
+// Numbers of the shaders, see Fluid in liqua_draw.fdg.
+const _PROJECTION = 16
+const _CONFIG = 32
+const _CAMERA = 36
+const _LIGHT = 40
+const _STEP = 44
+const _ORIGIN = 48
+const _MATERIALS = 52
+const _CUTS = 116
+const _NUMBERS = 180
+
+// Shaders and their texts, three of each: vertex, fragment, Metal.
+const _DEPTH = 0
+const _THICKNESS = 1
+const _SMOOTH = 2
+const _COMPOSITE = 3
+const _MESH = 4
+const PROGRAMS = 5
+
+const _FRONT = 0 // pictures: the surface, the other one while it is filtered
+const _BACK = 1
+const _THICK = 2
+const _DISTANCE = 3
+
+struct Composite {
+	format: int
+	depth: bool
+	pipe: int
+}
+
+struct Surface {
+	g: gpu.Gpu?
+	texts: [str]
+	shaders, pipes: [int] // of each program; the last pass has a pipeline for each format
+	composites: [Composite]
+	square, square_order, triangle, no_scene: int
+	particles, rows: [int] // pictures with the particles
+	slot: int
+	pictures: [int]
+	width, height, count: int
+	sent: long // bytes of the last upload
+	ready: bool
+	texels, numbers: [f32]
+	error: str
+
+	// what the owner sets; stays when the device goes
+	looks: [Look]
+	radius: f32
+	bend: f32 // pixels that the scene behind is moved
+	thickness: f32 // thickness_scale
+	divisor: int // the pictures are so many times smaller: 1 to 4
+	boxes: [f32] // 6 of each: low, high. Up to 8, 7 with circles: the liquid ends flat at the walls of its vessel
+	circles: [f32] // 4 of each: x, z, radius, width. Up to 2: it fades out where NEREID goes on
+}
+
+fn surface() -> Surface {
+	return Surface {
+		g: none, texts: [], shaders: array(PROGRAMS, 0), pipes: array(PROGRAMS, 0), composites: [], square: 0, square_order: 0, triangle: 0, no_scene: 0,
+		particles: array(_RING, 0), rows: array(_RING, 0), slot: 0, pictures: array(4, 0), width: 0, height: 0, count: 0, sent: 0, ready: false,
+		texels: [], numbers: array(_NUMBERS, 0.0), error: "", looks: map(range(0, liquid.MATERIALS), i => preset(0)), radius: 0.03, bend: 18.0,
+		thickness: 1.0, divisor: 1, boxes: [], circles: []
+	}
+}
+
+fn front(s: Surface) -> int = s.pictures[_FRONT]
+fn thick(s: Surface) -> int = s.pictures[_THICK]
+
+// `texts` has those of all programs. False: `error` says why, and nothing is left on the device.
+fn open(s: Surface, g: gpu.Gpu, texts: [str]) -> bool {
+	close(s)
+	s.g = g
+	s.texts = texts
+	for i in 0.._MESH { s.shaders[i] = _shader(s, g, i, ["liqua depth splat", "liqua thickness", "liqua depth smoothing", "liqua composite"][i], i==_COMPOSITE ? 3 : 1) }
+	if any(s.shaders[.._MESH], x => x==0) { return _fail(s, g, "liqua shaders") }
+	s.square = gpu.create_floats(g, gpu.VERTEX, [-1.0, -1.0, 1.0, -1.0, -1.0, 1.0, 1.0, 1.0], 0, "liqua splat quad")
+	s.square_order = gpu.create_bytes(g, gpu.INDEX, [0, 0, 1, 0, 2, 0, 1, 0, 3, 0, 2, 0], 0, "liqua splat indices")
+	s.triangle = gpu.create_floats(g, gpu.VERTEX, [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0], 0, "liqua screen triangle")
+	if s.square==0||s.square_order==0||s.triangle==0 { return _fail(s, g, "liqua buffers") }
+	let p = _pipeline(s.shaders[_DEPTH], draw.FLOAT2, 8, "liqua depth splat")
+	p.colors = [draw.RGBA16F]
+	s.pipes[_DEPTH] = draw.create_pipeline(g, p)
+	p.shader = s.shaders[_THICKNESS]
+	p.blend = draw.ADDITIVE_UNWEIGHTED
+	p.depth_test = false
+	p.depth_write = false
+	p.label = "liqua thickness"
+	s.pipes[_THICKNESS] = draw.create_pipeline(g, p)
+	p.shader = s.shaders[_SMOOTH]
+	p.blend = draw.OPAQUE
+	p.indices = draw.NO_INDICES
+	p.label = "liqua depth smoothing"
+	s.pipes[_SMOOTH] = draw.create_pipeline(g, p)
+	if any(s.pipes[.._COMPOSITE], x => x==0) { return _fail(s, g, "liqua pipelines") }
+	s.no_scene = draw.create_texture(g, draw.texture_desc(1, 1, draw.RGBA8, 0, "liqua no scene"), [0, 0, 0, 255])
+	if s.no_scene==0 { return _fail(s, g, "liqua dummy texture") }
+	s.looks[0] = preset(0)
+	s.error = ""
+	return true
+}
+
+fn _shader(s: Surface, g: gpu.Gpu, i: int, label: str, textures: int) -> int = draw.create_shader(g, draw.shader_desc(s.texts[3*i], s.texts[3*i+1], s.texts[3*i+2], label, textures, 1))
+
+fn _pipeline(shader, format, stride: int, label: str) -> draw.PipelineDesc {
+	let p = draw.pipeline_desc(shader, [draw.Attribute { location: 0, format, at: 0 }], stride, label)
+	p.cull = draw.CULL_NONE
+	return p
+}
+
+fn _fail(s: Surface, g: gpu.Gpu, what: str) -> bool {
+	s.error = $"{what}: {gpu.last_error(g)}"
+	close(s)
+	return false
+}
+
+fn close(s: Surface) {
+	if let g = s.g {
+		for i in [_MESH, _DEPTH, _THICKNESS, _SMOOTH, _COMPOSITE] {
+			if s.shaders[i]!=0 { draw.destroy_shader(g, s.shaders[i]) }
+			s.shaders[i] = 0
+		}
+		for i in [_MESH, _DEPTH, _THICKNESS, _SMOOTH] {
+			if s.pipes[i]!=0 { draw.destroy_pipeline(g, s.pipes[i]) }
+			s.pipes[i] = 0
+		}
+		for c in s.composites { draw.destroy_pipeline(g, c.pipe) }
+		s.composites = []
+		for b in [s.square, s.square_order, s.triangle] {
+			if b!=0 { gpu.destroy_buffer(g, b) }
+		}
+		s.square = 0
+		s.square_order = 0
+		s.triangle = 0
+		for i in 0.._RING {
+			if s.particles[i]!=0 { draw.destroy_texture(g, s.particles[i]) }
+			s.particles[i] = 0
+			s.rows[i] = 0
+		}
+		_drop_pictures(s, g)
+		if s.no_scene!=0 { draw.destroy_texture(g, s.no_scene) }
+		s.no_scene = 0
+		s.g = none
+		s.slot = 0
+		s.width = 0
+		s.height = 0
+		s.count = 0
+		s.sent = 0
+		s.ready = false
+		s.texels = []
+	}
+}
+
+fn _drop_pictures(s: Surface, g: gpu.Gpu) {
+	for i in 0..len(s.pictures) {
+		if s.pictures[i]!=0 { draw.destroy_texture(g, s.pictures[i]) }
+		s.pictures[i] = 0
+	}
+}
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+extern fn _at(a: [f32], from: long) -> ptr = "fdg_c_offset"
+
+// Once in a frame, outside of passes. `at` as `places` gives them.
+fn upload(s: Surface, at: [f32], material: [u32]) -> bool {
+	s.sent = 0
+	s.count = 0
+	s.ready = false
+	let n = len(material)
+	if s.g==none||n>MOST { return false }
+	if n==0 { return true }
+	if let g = s.g {
+		let rows = (n+_COLUMNS-1)/_COLUMNS
+		s.slot = (s.slot+1)%_RING
+		if s.rows[s.slot]<rows {
+			let made = draw.create_texture(g, draw.texture_desc(_COLUMNS, rows, draw.RGBA32F, 0, "liqua particles"), [])
+			if made==0 {
+				s.error = $"liqua particle texture: {gpu.last_error(g)}"
+				return false
+			}
+			if s.particles[s.slot]!=0 { draw.destroy_texture(g, s.particles[s.slot]) }
+			s.particles[s.slot] = made
+			s.rows[s.slot] = rows
+		}
+		s.count = n
+		let room = 4*rows*_COLUMNS
+		if len(s.texels)!=room { s.texels = array(room, 0.0) }
+		let to = s.texels
+		for i in 4*n..room { to[i] = 0.0 }
+		for i in 0..n {
+			for a in 0..3 { to[4*i+a] = at[4*i+a] }
+			let heat = at[4*i+3]
+			let warm: f32 = _finite(heat) ? heat : 20.0
+			let kept: f32 = warm<-1000.0 ? -1000.0 : warm>7000.0 ? 7000.0 : warm
+			to[4*i+3] = f32(min(material[i], liquid.MATERIALS-1))*8192.0+kept+1000.0
+		}
+		draw.update_rows(g, s.particles[s.slot], _COLUMNS, rows, _at(to, 0), 16*_COLUMNS)
+		s.sent = 4*long(room)
+	}
+	return true
+}
+
+fn _pictures(s: Surface, g: gpu.Gpu, w, h: int) -> bool {
+	if w==s.width&&h==s.height&&s.pictures[_DISTANCE]!=0 { return true }
+	_drop_pictures(s, g)
+	s.width = 0
+	s.height = 0
+	for i in 0..4 {
+		let label = ["liqua surface A", "liqua surface B", "liqua thickness", "liqua depth"][i]
+		s.pictures[i] = draw.create_texture(g, draw.texture_desc(w, h, i==_DISTANCE ? draw.DEPTH : draw.RGBA16F, draw.TARGET, label), [])
+	}
+	if any(s.pictures, x => x==0) {
+		s.error = $"liqua targets: {gpu.last_error(g)}"
+		return false
+	}
+	s.width = w
+	s.height = h
+	return true
+}
+
+fn _four(to: [f32], at: int, a, b, c, d: f32) {
+	to[at] = a
+	to[at+1] = b
+	to[at+2] = c
+	to[at+3] = d
+}
+
+fn _numbers(s: Surface, c: Camera) {
+	let u = s.numbers
+	let v = c.view
+	for i in 0..16 {
+		u[i] = v[i]
+		u[_PROJECTION+i] = c.projection[i]
+	}
+	_four(u, _CONFIG, s.radius, c.from_zero ? 1.0 : 0.0, s.thickness, f32(_COLUMNS))
+	_four(u, _CAMERA, 1.0/c.projection[0], 1.0/c.projection[5], f32(c.width), f32(c.height))
+	// The depth of the nearest particle less one radius: half floats then keep small numbers, not steps of a centimetre at 10 metres.
+	var nearest: f32 = 1e30
+	let t = s.texels
+	for i in 0..s.count {
+		let z: f32 = v[2]*t[4*i]+v[6]*t[4*i+1]+v[10]*t[4*i+2]+v[14]
+		if -z<nearest { nearest = -z }
+	}
+	let from: f32 = nearest-2.0*s.radius
+	let circles = min(len(s.circles)/4, _CIRCLES)
+	let boxes = min(len(s.boxes)/6, circles>0 ? _BOXES-1 : _BOXES)
+	_four(u, _ORIGIN, from>0.0 ? from : 0.0, f32(s.divisor), f32(boxes), f32(circles))
+	for i in 0..circles { _four(u, _CUTS+4*(14+i), s.circles[4*i], s.circles[4*i+1], s.circles[4*i+2], s.circles[4*i+3]) }
+	for i in 0..boxes {
+		let b = 6*i
+		_four(u, _CUTS+8*i, s.boxes[b], s.boxes[b+1], s.boxes[b+2], 0.0)
+		_four(u, _CUTS+8*i+4, s.boxes[b+3], s.boxes[b+4], s.boxes[b+5], 0.0)
+	}
+	let l = vectors.unit(c.light)
+	let seen = vectors.unit(vectors.vec(v[0]*l.x+v[4]*l.y+v[8]*l.z, v[1]*l.x+v[5]*l.y+v[9]*l.z, v[2]*l.x+v[6]*l.y+v[10]*l.z))
+	_four(u, _LIGHT, seen.x, seen.y, seen.z, c.ambient)
+	_four(u, _STEP, 0.0, 0.0, 0.0, s.bend)
+	for i in 0..liquid.MATERIALS {
+		let m = s.looks[i]
+		_four(u, _MATERIALS+8*i, m.colour.x, m.colour.y, m.colour.z, m.opacity<0.0 ? 0.0 : m.opacity>1.0 ? 1.0 : m.opacity)
+		_four(u, _MATERIALS+8*i+4, m.glow<0.0 ? 0.0 : m.glow, m.hot, m.cold, m.absorption<0.0 ? 0.0 : m.absorption)
+	}
+}
+
+// Water as a mesh in place of the last `count` particles, which then count for the thickness alone: indices of 4 bytes, vertices of 28 that begin with
+// their place in the world.
+struct Mesh {
+	vertices, order: int
+	indices: long
+	count: int
+}
+
+fn _mesh_ready(s: Surface, g: gpu.Gpu) -> bool {
+	if s.pipes[_MESH]!=0 { return true }
+	if s.shaders[_MESH]==0 {
+		s.shaders[_MESH] = _shader(s, g, _MESH, "liqua mesh depth", 0)
+		if s.shaders[_MESH]==0 { return false }
+	}
+	let p = _pipeline(s.shaders[_MESH], draw.FLOAT3, 28, "liqua mesh depth")
+	p.indices = draw.UINT32
+	p.colors = [draw.RGBA16F]
+	s.pipes[_MESH] = draw.create_pipeline(g, p)
+	return s.pipes[_MESH]!=0
+}
+
+fn _pass(s: Surface, g: gpu.Gpu, to: int, first: bool) {
+	let p = draw.pass_desc(s.pictures[to], s.pictures[_DISTANCE])
+	p.r = 0.0
+	p.g = 0.0
+	p.b = 0.0
+	p.a = 0.0
+	p.clear_depth = first
+	draw.begin_pass(g, p)
+	draw.viewport(g, 0, 0, s.width, s.height)
+}
+
+fn _balls(s: Surface, g: gpu.Gpu, program, count: int) {
+	draw.set_pipeline(g, s.pipes[program])
+	draw.set_vertices(g, s.square, 0)
+	draw.set_indices(g, s.square_order, 0)
+	draw.set_texture(g, 0, s.particles[s.slot])
+	draw.set_floats(g, 0, s.numbers)
+	draw.draw_indexed(g, 6, 0, 0, count)
+}
+
+// The pictures of the liquid, outside of passes. False: nothing to show.
+fn prepare(s: Surface, c: Camera, mesh: Mesh?) -> bool {
+	s.ready = false
+	if s.count==0||c.width<=0||c.height<=0 { return false }
+	if let g = s.g {
+		if s.particles[s.slot]==0||!_pictures(s, g, (c.width+s.divisor-1)/s.divisor, (c.height+s.divisor-1)/s.divisor) { return false }
+		var meshed = 0
+		if let m = mesh {
+			if m.count<1||m.count>s.count||m.indices==0||m.indices%3!=0||m.vertices==0||m.order==0||!_mesh_ready(s, g) { return false }
+			meshed = m.count
+		}
+		_numbers(s, c)
+		_pass(s, g, _FRONT, true)
+		if let m = mesh {
+			draw.set_pipeline(g, s.pipes[_MESH])
+			draw.set_vertices(g, m.vertices, 0)
+			draw.set_indices(g, m.order, 0)
+			draw.set_floats(g, 0, s.numbers)
+			draw.draw_indexed(g, m.indices, 0, 0, 1)
+		}
+		if s.count>meshed { _balls(s, g, _DEPTH, s.count-meshed) }
+		draw.end_pass(g)
+		_pass(s, g, _THICK, false)
+		_balls(s, g, _THICKNESS, s.count)
+		draw.end_pass(g)
+		// Three times along each axis, and the result is in front again. With fewer the balls stay visible.
+		let u = copy(s.numbers)
+		for i in 0..6 {
+			let axis = i%2
+			_pass(s, g, axis==0 ? _BACK : _FRONT, false)
+			_four(u, _STEP, axis==0 ? 1.0 : 0.0, axis==0 ? 0.0 : 1.0, 0.0, 0.0)
+			draw.set_pipeline(g, s.pipes[_SMOOTH])
+			draw.set_vertices(g, s.triangle, 0)
+			draw.set_texture(g, 0, s.pictures[axis])
+			draw.set_floats(g, 0, u)
+			draw.draw(g, 3, 0)
+			draw.end_pass(g)
+		}
+		s.ready = true
+	}
+	return s.ready
+}
+
+fn _composite(s: Surface, g: gpu.Gpu, format: int, depth: bool) -> int {
+	for c in s.composites {
+		if c.format==format&&c.depth==depth { return c.pipe }
+	}
+	let p = _pipeline(s.shaders[_COMPOSITE], draw.FLOAT2, 8, "liqua composite")
+	p.indices = draw.NO_INDICES
+	p.blend = draw.ALPHA
+	p.depth_test = depth
+	p.depth_write = false
+	p.colors = [format]
+	let pipe = draw.create_pipeline(g, p)
+	if pipe!=0 { push(s.composites, Composite { format, depth, pipe }) }
+	return pipe
+}
+
+// In the pass of the caller, as large as the camera. `scene`: a picture that is seen bent through the liquid, or 0. `depth`: what stands in front of the
+// liquid hides it.
+fn composite(s: Surface, format, scene: int, depth: bool) {
+	if !s.ready { return }
+	if let g = s.g {
+		let pipe = _composite(s, g, format, depth)
+		if pipe==0 {
+			s.error = $"liqua composite pipeline: {gpu.last_error(g)}"
+			return
+		}
+		let u = copy(s.numbers)
+		u[_STEP+2] = scene!=0 ? 1.0 : 0.0
+		draw.set_pipeline(g, pipe)
+		draw.set_vertices(g, s.triangle, 0)
+		draw.set_texture(g, 0, s.pictures[_FRONT])
+		draw.set_texture(g, 1, s.pictures[_THICK])
+		draw.set_texture(g, 2, scene!=0 ? scene : s.no_scene)
+		draw.set_floats(g, 0, u)
+		draw.draw(g, 3, 0)
+	}
+}
+
+test "liquids have looks and thin balls count in part" {
+	assert preset(0).absorption==6.0&&preset(4).hot==1300.0&&preset(3).opacity==1.0
+	assert thickness_scale(0.0, 1.0)==1.0&&thickness_scale(1.0, 9.0)==f32(0.05)&&thickness_scale(9.0, 1.0)==1.0
+	let s = surface()
+	assert len(s.looks)==liquid.MATERIALS&&!s.ready&&!upload(s, [], [])
+}

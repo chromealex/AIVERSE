@@ -1,0 +1,643 @@
+// Random models, draws and pictures for the tests of the renderer of scenes. The sums that the tests record were made with the same scenes and the
+// C++ that was there before, so this file only grows at its end.
+use drawn_model
+use encoding
+use model_draft
+use model_queue
+use random
+use subsurface
+
+struct Dice { g: random.Pcg }
+
+fn below(d: Dice, n: int) -> int = int(random.draw(d.g)%long(n))
+fn chance(d: Dice, percent: int) -> bool = below(d, 100)<percent
+fn share(d: Dice) -> f32 = f32(below(d, 4096))/4096.0
+fn around(d: Dice, far: f32) -> f32 = (f32(below(d, 8193))/4096.0-1.0)*far
+
+fn spot(d: Dice, far: f32) -> vec3 {
+	let x = around(d, far)
+	let y = around(d, far)
+	return vec3(x, y, around(d, far))
+}
+
+fn dice(seed: int) -> Dice {
+	let d = Dice { g: random.Pcg { state: unchecked(u64(seed)*0x9E3779B97F4A7C15), step: 0xda3e39cb94b95bdb } }
+	for _ in 0..4 { random.draw(d.g) }
+	return d
+}
+
+fn plain_look() -> drawn_model.Look {
+	return drawn_model.Look { light: drawn_model.Light.Real, graph: none, pinned: false, colour: vec4(1.0), metal: 0.0, rough: 0.8, bumps: 1.0,
+		occlusion: 1.0, glow: vec3(0.0), glow_strength: 1.0, alpha: model_draft.Alpha.Opaque, cutoff: 0.5, both_sides: false, own_shade: false,
+		back_shade: false, vertex_colours: true, casts: true, takes_shadow: true, clear: false, fringe: false, team: model_draft.Team.None,
+		team_strength: 1.0, picture: -1, metal_picture: -1, normals: -1, occlusion_picture: -1, glow_picture: -1, team_picture: -1,
+		uv_at: vec2(0.0), uv_size: vec2(1.0), uv_turn: 0.0, fixed_light: vec4(0.0), fixed_shade: vec2(1.0, 0.0), shadow_spread: 0.0, through: 0.0,
+		scatter: 0.0, scatter_colour: vec3(1.0), scatter_wide: 0.5, scatter_deep: 0.0, block: subsurface.plain(),
+		human: vec2(0.0), eye: vec4(0.0), relief: false, tile: vec2(1.0), grains: none }
+}
+
+fn look(d: Dice, count, pictures: int, lively: bool) -> drawn_model.Look {
+	let l = plain_look()
+	l.colour = vec4(share(d), 0.5, 0.25, 1.0)
+	if chance(d, 25) { l.metal = share(d) }
+	let kind = below(d, 100)
+	if kind<8 { l.alpha = model_draft.Alpha.Mask }
+	if kind>=8&&kind<14 { l.alpha = model_draft.Alpha.Blend }
+	if chance(d, 4) { l.clear = true }
+	if chance(d, 10) { l.both_sides = true }
+	if chance(d, 8) { l.casts = false }
+	if chance(d, 6) { l.light = drawn_model.Light.Plain }
+	if chance(d, 5) { l.team = model_draft.Team.Tint }
+	if chance(d, 5) { l.scatter = share(d) }
+	if chance(d, 5) { l.glow = vec3(share(d), 0.0, 0.0) }
+	if pictures>0&&chance(d, 10) { l.picture = below(d, pictures) }
+	if lively&&chance(d, 12) {
+		let which = below(d, 3)
+		let kinds = [drawn_model.GraphKind.Other, drawn_model.GraphKind.Wind, drawn_model.GraphKind.Canopy]
+		l.graph = drawn_model.Graph { kind: kinds[which], quality: which==0 ? below(d, 3) : 0, moves: which!=0||chance(d, 40), pictures: 0 }
+	}
+	if lively&&chance(d, 12) {
+		l.grains = drawn_model.Grains { material: below(d, count), seed: u32(below(d, 100000)), part: 0.25+f32(below(d, 4))*0.25,
+			cell: chance(d, 90) ? 0.125 : 0.0, by_alpha: chance(d, 30) }
+		l.tile = vec2(1.0+share(d), 2.0)
+	}
+	return l
+}
+
+struct _Room {
+	indices, vertices: int
+}
+
+fn _part(d: Dice, r: _Room, at: vec3, size: f32, material: int) -> drawn_model.Part {
+	let half = vec3(0.1+share(d)*size, 0.1+share(d)*size, 0.1+share(d)*size)
+	let n = 3*(1+below(d, 12))
+	let p = drawn_model.Part { first: u32(r.indices), count: chance(d, 3) ? u32(0) : u32(n), first_vertex: u32(r.vertices), vertices: u32(n), material: material,
+		joints: [], looks: [], low: at-half, high: at+half, shapes: 0, has_page: chance(d, 40), in_shadow_batch: false }
+	r.indices += n
+	r.vertices += n
+	return p
+}
+
+fn _measure(m: drawn_model.Mesh) {
+	m.low = vec3(1e30)
+	m.high = vec3(-1e30)
+	for p in m.parts {
+		m.low = min(m.low, p.low)
+		m.high = max(m.high, p.high)
+	}
+}
+
+fn _mesh() -> drawn_model.Mesh {
+	return drawn_model.Mesh { parts: [], shadow: _none(), batches: [], simpler: [], low: vec3(0.0), high: vec3(0.0), bends: false }
+}
+
+fn _none() -> drawn_model.Part {
+	return drawn_model.Part { first: 0, count: 0, first_vertex: 0, vertices: 0, material: 0, joints: [], looks: [], low: vec3(0.0), high: vec3(0.0),
+		shapes: 0, has_page: false, in_shadow_batch: false }
+}
+
+// `lively`: with joints, shapes, graphs and grains.
+fn model(d: Dice, id: int, lively: bool) -> drawn_model.Model {
+	let m = drawn_model.Model { id: u64(id), path: chance(d, 85) ? $"model{id}" : "", nodes: [], order: [], rest: [], meshes: [], looks: [], skins: [],
+		rules: [], sight: none, pictures: [], low: vec3(0.0), high: vec3(0.0), least_pixels: 0.0, own_shadow_detail: chance(d, 25),
+		in_clusters: chance(d, 5), alias: false, vertices: chance(d, 98) ? id*10+1 : 0, indices: id*10+2, shapes: 0, pool: false, base_vertex: 0,
+		first_index: 0, index_bytes: 0, baked_skin: 0, baked_rate: 30.0, baked: [], has_baked: false }
+	for _ in 0..below(d, 4) { push(m.pictures, chance(d, 90) ? 100*id+len(m.pictures) : 0) }
+	let looks = 1+below(d, 4)
+	for _ in 0..looks { push(m.looks, look(d, looks, len(m.pictures), lively)) }
+	if looks>1&&chance(d, 40) { // some that go into one batch
+		m.looks[1] = plain_look()
+		m.looks[0] = plain_look()
+		m.looks[0].colour = vec4(share(d), 0.0, 0.0, 1.0)
+	}
+	let room = _Room { indices: 0, vertices: 0 }
+	let bones = lively&&chance(d, 35)
+	let shaped = lively&&chance(d, 35)
+	let meshes = 1+below(d, 3)
+	for _ in 0..meshes {
+		let one = _mesh()
+		let at = spot(d, 1.0)
+		let size = 0.2+2.0*share(d)
+		for _ in 0..1+(chance(d, 45) ? below(d, 4) : 0) {
+			let p = _part(d, room, at, size, chance(d, 97) ? below(d, looks) : looks+1)
+			if chance(d, 6) { p.looks = [-1, below(d, looks)] }
+			push(one.parts, p)
+		}
+		_measure(one)
+		one.bends = chance(d, 4)
+		push(m.meshes, one)
+	}
+	for i in 0..meshes {
+		if !chance(d, 65) { continue }
+		var pixels = 20.0+300.0*share(d)
+		for _ in 0..1+below(d, 3) {
+			let near = m.meshes[i]
+			let one = _mesh()
+			let wanted = chance(d, 70) ? len(near.parts) : 1
+			for k in 0..wanted {
+				let p = _part(d, room, (near.low+near.high)*0.5, 0.1, near.parts[k].material)
+				if chance(d, 85) { // inside of the detailed one
+					let c = (near.low+near.high)*0.5
+					let half = (near.high-near.low)*0.25
+					p.low = c-half
+					p.high = c+half
+				}
+				push(one.parts, p)
+			}
+			_measure(one)
+			push(near.simpler, model_draft.Simpler { mesh: len(m.meshes), pixels: pixels, bends: [] })
+			push(m.meshes, one)
+			pixels = pixels*(0.3+0.6*share(d))
+		}
+	}
+	if shaped {
+		m.shapes = chance(d, 90) ? id*10+3 : 0
+		for one in m.meshes {
+			if !chance(d, 70) { continue }
+			for p in one.parts {
+				if chance(d, 80) { p.shapes = 1+below(d, 4) }
+			}
+		}
+		for one in m.meshes {
+			for s in one.simpler {
+				if !chance(d, 85) { continue }
+				for k in 0..4 { push(s.bends, k<3||chance(d, 90) ? k : -1) }
+			}
+		}
+	}
+	for one in m.meshes { _batches(d, m, one, room) }
+	let nodes = meshes+below(d, 4)
+	for i in 0..nodes {
+		let n = drawn_model.Node { mesh: i<meshes ? i : chance(d, 50) ? below(d, meshes) : -1, skin: -1, bent: [] }
+		if shaped {
+			for _ in 0..4 {
+				let v: f32 = chance(d, 50) ? share(d) : chance(d, 5) ? 1.5 : 0.0
+				push(n.bent, v)
+			}
+		}
+		push(m.nodes, n)
+		push(m.rest, place(d, 2.0))
+		push(m.order, i)
+	}
+	if bones {
+		let s = drawn_model.Skin { nodes: [], back: [] }
+		for i in 0..nodes {
+			push(s.nodes, i)
+			push(s.back, place(d, 1.0))
+		}
+		push(m.skins, s)
+		for n in m.nodes {
+			if n.mesh<0||!chance(d, 75) { continue }
+			n.skin = 0
+			for p in m.meshes[n.mesh].parts {
+				if len(p.joints)>0 { continue }
+				for _ in 0..1+below(d, nodes) { push(p.joints, below(d, nodes)) }
+			}
+		}
+		if chance(d, 60) {
+			m.has_baked = true
+			m.baked_rate = 24.0
+			for i in 0..1+below(d, 3) { push(m.baked, drawn_model.BakedClip { first: 1+40*i, frames: 1+below(d, 40) }) }
+		}
+	}
+	for i in 0..len(m.nodes) {
+		if m.nodes[i].mesh<0 { continue }
+		let b = m.meshes[m.nodes[i].mesh]
+		let c = drawn_model.point(m.rest[i], (b.low+b.high)*0.5)
+		let far = length(b.high-b.low)
+		m.low = min(m.low, c-vec3(far))
+		m.high = max(m.high, c+vec3(far))
+	}
+	if chance(d, 15) { m.least_pixels = 30.0*share(d) }
+	if chance(d, 20) {
+		m.pool = true
+		m.base_vertex = u32(below(d, 1000))
+		m.first_index = u32(below(d, 1000))
+		m.index_bytes = chance(d, 90) ? u32((room.indices+1000)*4) : u32(40)
+	}
+	if chance(d, 10) {
+		for _ in 0..looks {
+			let rules: [drawn_model.Rule] = []
+			for _ in 0..below(d, 3) {
+				push(rules, drawn_model.Rule { material: below(d, looks), scheme: chance(d, 25) ? "far" : "", near: f64(20.0*share(d)),
+					far: chance(d, 50) ? 1.0/0.0 : f64(20.0+20.0*share(d)), needs: below(d, 8) })
+			}
+			push(m.rules, rules)
+		}
+	}
+	if chance(d, 10) { m.sight = _sight(d, m) }
+	return m
+}
+
+fn _batches(d: Dice, m: drawn_model.Model, one: drawn_model.Mesh, room: _Room) {
+	if len(one.parts)<2 { return }
+	if chance(d, 50) {
+		one.shadow = _part(d, room, vec3(0.0), 1.0, one.parts[0].material)
+		one.shadow.low = one.low
+		one.shadow.high = one.high
+		for p in one.parts { p.in_shadow_batch = chance(d, 90) }
+	}
+	if chance(d, 60) {
+		let b = drawn_model.Batch { part: _part(d, room, vec3(0.0), 1.0, one.parts[0].material), parts: [] }
+		for i in 0..len(one.parts) {
+			if chance(d, 85) { push(b.parts, i) }
+		}
+		b.part.low = one.low
+		b.part.high = one.high
+		push(one.batches, b)
+	}
+}
+
+fn _sight(d: Dice, m: drawn_model.Model) -> model_draft.Sight {
+	let s = model_draft.Sight { planes: [], branches: [], leaves: [], clusters: [], rows: "", row_bytes: 1, light: [] }
+	for i in 0..3 { // a tree of three branches and four leaves
+		for v in [f32(i==0 ? 1 : 0), 0.0, f32(i==0 ? 0 : 1), around(d, 4.0)] { push(s.planes, v) }
+	}
+	for v in [0, 1, 2, 1, -1, -2, 2, -3, -4] { push(s.branches, v) }
+	for i in 0..4 { push(s.leaves, chance(d, 95) ? i : -1) }
+	for _ in 0..len(m.meshes[0].parts) {
+		let c: [int] = []
+		for _ in 0..below(d, 3) { push(c, below(d, 4)) }
+		push(s.clusters, c)
+		push(s.light, below(d, len(m.pictures)+1)-1)
+	}
+	for _ in 0..4 { s.rows = s.rows+["\t", "\n", "!", "&"][below(d, 4)] }
+	return s
+}
+
+fn place(d: Dice, far: f32) -> mat4 {
+	let at = spot(d, far)
+	let x = around(d, 1.0)
+	let z = around(d, 1.0)
+	let k = 0.5+1.5*share(d)
+	let l = max(sqrt(x*x+z*z), 0.05)
+	let c = x/l*k
+	let s = z/l*k
+	return mat4(vec4(c, 0.0, -s, 0.0), vec4(0.0, k, 0.0, 0.0), vec4(s, 0.0, c, 0.0), vec4(at.x, at.y, at.z, 1.0))
+}
+
+fn plain_draw(m: drawn_model.Model, world: mat4) -> drawn_model.Draw {
+	return drawn_model.Draw { model: m, id: 0, world: world, places: [], looks: [], node_looks: [], shapes: [], baked: none, tint: vec4(1.0),
+		team: vec3(1.0), team_glow: 0.0, flash: 0.0, flash_colour: 0, burnt: 0.0, outline: vec4(0.0), flags: 0, variant: -1, only_material: -1,
+		materials: [], nodes: [], moves: false, motion: vec4(0.0), most_motion: 0.0, level: -1, level_shown: -1.0, own_level: false, stream: none,
+		still: none, sure: drawn_model.Sure { stream: false, moves: false, wind: false, card: false }, chosen: none, chosen_parts: [],
+		chosen_shadows: [], layers: 1, clip_id: 0, packed: false }
+}
+
+fn _chosen(d: Dice, m: drawn_model.Model, buffer: int) -> [drawn_model.Chosen] {
+	let out: [drawn_model.Chosen] = []
+	for i in 0..len(m.meshes) {
+		for k in 0..len(m.meshes[i].parts) {
+			let p = m.meshes[i].parts[k]
+			if chance(d, 60)&&p.count!=0 {
+				push(out, drawn_model.Chosen { commands: buffer+len(out), mesh: u32(i), part: chance(d, 95) ? u32(k) : u32(k+1), material: u32(p.material),
+					first: p.first, count: p.count })
+			}
+		}
+	}
+	return out
+}
+
+fn draw(d: Dice, m: drawn_model.Model, id: int, lively: bool) -> drawn_model.Draw {
+	let a = plain_draw(m, place(d, 12.0))
+	if chance(d, 60) {
+		a.id = u64(id)
+		if chance(d, 80) { a.flags = a.flags|drawn_model.STATIC }
+	} else if chance(d, 30) {
+		a.clip_id = u64(id+1000)
+	}
+	if chance(d, 20) { a.tint = vec4(share(d), 1.0, 1.0, 1.0) }
+	if chance(d, 7) { a.tint = vec4(1.0, 1.0, 1.0, share(d)) }
+	if chance(d, 20) { a.team = vec3(share(d), 0.0, 1.0) }
+	if chance(d, 5) { a.flash = share(d) }
+	if chance(d, 5) { a.burnt = share(d) }
+	if chance(d, 6) { a.outline = vec4(1.0, 0.0, 0.0, 0.05) }
+	for f in [drawn_model.NO_SHADOW, drawn_model.NOT_SHADED, drawn_model.CLEAR, drawn_model.KEEPS_SHADOW] {
+		if chance(d, 5) { a.flags = a.flags|f }
+	}
+	if chance(d, 12) { a.level = below(d, 4) }
+	if chance(d, 5) {
+		a.own_level = true
+		a.level = below(d, 3)
+	}
+	if chance(d, 6) { a.variant = below(d, 2) }
+	if chance(d, 4) { a.layers = 2 }
+	if chance(d, 5) { a.level_shown = 2.0*share(d) }
+	if chance(d, 6) { a.only_material = below(d, len(m.looks)) }
+	if chance(d, 5) {
+		for _ in m.looks { push(a.materials, below(d, 2)) }
+	}
+	if chance(d, 5) {
+		for _ in m.nodes { push(a.nodes, chance(d, 60) ? 1 : 0) }
+	}
+	if chance(d, 12) {
+		for _ in 0..len(m.looks)+below(d, 2) { push(a.looks, look(d, len(m.looks), len(m.pictures), lively)) }
+	}
+	if chance(d, 6) {
+		for _ in m.nodes { push(a.node_looks, below(d, len(m.looks)+1)-1) }
+	}
+	if lively&&chance(d, 20) {
+		a.moves = true
+		a.motion = vec4(share(d)*0.5, 0.5, 0.25, share(d))
+	}
+	if chance(d, 25) { a.most_motion = 2.0*share(d) }
+	if lively&&chance(d, 50) {
+		for i in 0..len(m.nodes) { push(a.places, chance(d, 50) ? m.rest[i] : place(d, 2.0)) }
+	}
+	if lively&&chance(d, 50) {
+		for _ in m.nodes {
+			let one: [f32] = []
+			for _ in 0..4 {
+				let v: f32 = chance(d, 50) ? share(d) : chance(d, 3) ? 0.0/0.0 : 0.0
+				push(one, v)
+			}
+			push(a.shapes, one)
+		}
+	}
+	if m.has_baked&&chance(d, 50) {
+		a.baked = drawn_model.Baked { first: below(d, 4)-1, second: below(d, 4)-1, first_time: 3.0*share(d), second_time: 3.0*share(d), mix: 1.5*share(d),
+			first_loops: chance(d, 50), second_loops: chance(d, 50) }
+	}
+	if chance(d, 5) { a.chosen_parts = _chosen(d, m, 5000) }
+	if chance(d, 5) { a.chosen_shadows = _chosen(d, m, 6000) }
+	if chance(d, 3) { a.chosen = drawn_model.Chosen { commands: 7000, mesh: 0, part: 0, material: 0, first: 0, count: 3 } }
+	if lively&&chance(d, 8) {
+		var end: long = 0
+		for one in m.meshes {
+			for p in one.parts { end = max(end, long(p.first_vertex)+long(p.vertices)) }
+		}
+		a.stream = drawn_model.Stream { buffer: 9000, count: u32(end) }
+		if a.chosen!=none||len(a.chosen_parts)>0||len(a.chosen_shadows)>0 { a.stream = none }
+		a.flags = a.flags&~drawn_model.STATIC
+		a.baked = none
+		if a.stream!=none&&len(a.nodes)>0 { a.id = 0 }
+	}
+	return a
+}
+
+// A model that never moves can be kept as it stands in the world.
+fn keep_still(d: Dice, q: model_queue.Queue, a: drawn_model.Draw) {
+	let m = a.model
+	if len(a.places)>0||len(a.shapes)>0||a.baked!=none||len(m.skins)>0||a.stream!=none||a.moves||a.only_material>=0||len(a.nodes)>0||a.own_level||
+		len(m.rules)>0||m.sight!=none||model_queue.moves(q, len(a.looks)>=len(m.looks) ? a.looks : m.looks) { return }
+	let s = drawn_model.Still { places: [], offsets: [], low: a.world[3].xyz-vec3(4.0), high: a.world[3].xyz+vec3(4.0), moves: chance(d, 5) }
+	for r in m.rest { push(s.places, drawn_model.times(a.world, r)) }
+	var n: long = 0
+	for one in m.meshes {
+		push(s.offsets, n)
+		n += len(one.parts)
+	}
+	a.still = s
+}
+
+// What the pages of the sun's shadow know for sure, where the draw allows it.
+fn make_sure(d: Dice, a: drawn_model.Draw) {
+	let m = a.model
+	if a.flags&drawn_model.STATIC!=0||a.still!=none||a.own_level||a.level>0||m.pool||m.base_vertex!=0||m.first_index!=0||m.in_clusters||
+		m.sight!=none||a.chosen!=none||len(a.chosen_parts)>0||len(a.chosen_shadows)>0 { return }
+	if a.stream!=none {
+		a.most_motion = 0.0
+		a.moves = false
+		a.sure.stream = true
+		a.sure.moves = len(a.places)>0&&chance(d, 50)
+		return
+	}
+	a.sure.moves = true
+	for l in len(a.looks)>0 ? a.looks : m.looks {
+		if l.graph==none||a.moves { continue }
+		a.moves = true
+		a.motion = vec4(0.25, 0.5, 0.25, share(d))
+		a.baked = none
+	}
+	if a.moves&&a.baked==none {
+		a.sure.wind = true
+		return
+	}
+	a.moves = false
+	a.most_motion = 0.0
+}
+
+struct Trial {
+	q: model_queue.Queue
+	draws: [drawn_model.Draw]
+	graphs_fit: [bool]
+	light_pages: bool
+}
+
+fn _clip(d: Dice, eye: vec3, wide, focal: f32) -> mat4 {
+	// Along a side of the world: x to the right, y up, -z ahead, turned around y.
+	let turn = place(d, 0.0)
+	let k = turn[1].y
+	let c = turn[0].x/k
+	let s = turn[2].x/k
+	let view = mat4(vec4(c, 0.0, s, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(-s, 0.0, c, 0.0), vec4(-(c*eye.x-s*eye.z), -eye.y, -(s*eye.x+c*eye.z), 1.0))
+	if wide>0.0 {
+		return drawn_model.times(mat4(vec4(1.0/wide, 0.0, 0.0, 0.0), vec4(0.0, 1.0/wide, 0.0, 0.0), vec4(0.0, 0.0, -0.01, 0.0), vec4(0.0, 0.0, 0.0, 1.0)), view)
+	}
+	return drawn_model.times(mat4(vec4(focal, 0.0, 0.0, 0.0), vec4(0.0, focal*1.75, 0.0, 0.0), vec4(0.0, 0.0, -1.002, -1.0), vec4(0.0, 0.0, -0.2, 0.0)), view)
+}
+
+fn scene(seed: int, lively, card_fades: bool) -> Trial {
+	let d = dice(seed)
+	let q = model_queue.new_queue()
+	q.eye = spot(d, 10.0)
+	q.target = chance(d, 98) ? spot(d, 2.0) : q.eye
+	q.flat = chance(d, 15)
+	q.clip = _clip(d, q.eye, q.flat ? 6.0 : 0.0, 1.0+share(d))
+	q.width = 640.0
+	q.height = 360.0
+	q.from_zero = chance(d, 70)
+	q.quality = below(d, 3)
+	q.culls = chance(d, 90)
+	q.mask = chance(d, 90) ? 1 : 3
+	q.scheme = chance(d, 20) ? "far" : ""
+	q.able = below(d, 8)
+	q.slots = chance(d, 70) ? 32 : 15
+	q.card_picks = chance(d, 90)&&q.able&1!=0
+	q.card_fades = card_fades
+	q.sun.on = chance(d, 80)
+	q.sun.clip = _clip(d, spot(d, 4.0), 5.0+20.0*share(d), 1.0)
+	q.sun.far = _clip(d, vec3(0.0), 60.0, 1.0)
+	q.sun.has_far = chance(d, 20)
+	q.sun.size = 1024.0
+	let t = q.detail
+	t.on = chance(d, 92)
+	if chance(d, 30) { t.scale = 0.1+2.0*share(d) }
+	if chance(d, 30) { t.shadow_scale = 0.1+share(d) }
+	if chance(d, 30) { t.fade = 0.75*share(d) }
+	if chance(d, 30) { t.most_triangles = below(d, 40) }
+	if chance(d, 60) { t.near = 10.0*share(d) }
+	t.watch = chance(d, 30)
+	t.watched = u64(1+below(d, 6))
+	t.report = chance(d, 30)
+	q.light.on = chance(d, 85)
+	q.light.active = q.light.on&&chance(d, 50)
+	q.light.probes = chance(d, 60)
+	q.light.find = page_of
+	let models: [drawn_model.Model] = []
+	for i in 0..1+below(d, 4) { push(models, model(d, i+1, lively)) }
+	let out = Trial { q: q, draws: [], graphs_fit: [], light_pages: true }
+	for i in 0..1+below(d, 12) {
+		let a = draw(d, models[below(d, len(models))], i+1, lively)
+		if chance(d, 25) { keep_still(d, q, a) }
+		if lively&&chance(d, 25) { make_sure(d, a) }
+		push(out.draws, a)
+		push(out.graphs_fit, _graphs_fit(a))
+	}
+	if lively&&chance(d, 20) {
+		push(out.draws, _card(d))
+		push(out.graphs_fit, true)
+	}
+	return out
+}
+
+// A tree far away: two pictures on a card that sways.
+fn _card(d: Dice) -> drawn_model.Draw {
+	let m = model(d, 9, false)
+	let one = _mesh()
+	let room = _Room { indices: 0, vertices: 0 }
+	for i in 0..2 { push(one.parts, _part(d, room, vec3(0.0), 1.0, i)) }
+	_measure(one)
+	m.meshes = [one]
+	m.nodes = [drawn_model.Node { mesh: 0, skin: -1, bent: [] }]
+	m.rest = [place(d, 1.0)]
+	m.order = [0]
+	m.looks = [plain_look(), plain_look()]
+	m.looks[chance(d, 80) ? 0 : 1].graph = drawn_model.Graph { kind: drawn_model.GraphKind.Canopy, quality: 0, moves: true, pictures: 0 }
+	m.rules = []
+	m.sight = none
+	m.pool = false
+	m.base_vertex = 0
+	m.first_index = 0
+	m.in_clusters = false
+	let a = plain_draw(m, place(d, 6.0))
+	a.moves = true
+	a.motion = vec4(0.25, 0.5, 0.25, share(d))
+	a.sure = drawn_model.Sure { stream: false, moves: true, wind: true, card: true }
+	return a
+}
+
+fn _graphs_fit(a: drawn_model.Draw) -> bool {
+	var any = false
+	for l in len(a.looks)>0 ? a.looks : a.model.looks {
+		if let g = l.graph {
+			if g.kind==drawn_model.GraphKind.Other { return false }
+			any = true
+		}
+	}
+	return !a.moves||any
+}
+
+fn page_of(path: str, node: int, world: mat4) -> model_queue.LightPlace? {
+	if node%2==1||path=="" { return none }
+	return model_queue.LightPlace { page: node, at: vec4(world[0].x, world[3].x, 0.5, 0.25) }
+}
+
+// Queues all draws and gives the draws that were refused.
+fn run(t: Trial) -> int {
+	var refused = 0
+	for i in 0..len(t.draws) {
+		let a = t.draws[i]
+		if !model_queue.is_wanted(t.q, a) { continue }
+		let trouble = model_queue.stream_trouble(a, true)
+		if trouble!="" {
+			t.q.trouble = trouble
+			refused += 1
+			continue
+		}
+		model_queue.queue(t.q, a, model_queue.own_level_fits(a, t.graphs_fit[i]), (low, high) => low.x+high.y>0.0)
+	}
+	return refused
+}
+
+fn bits(x: f32) -> long = x==0.0 ? 0 : long(encoding.f32_bits(f64(x)))
+
+fn _numbers(out: [long], v: vec4) {
+	push(out, bits(v.x))
+	push(out, bits(v.y))
+	push(out, bits(v.z))
+	push(out, bits(v.w))
+}
+
+fn _commands(c: drawn_model.Chosen?) -> long {
+	if let x = c { return x.commands }
+	return 0
+}
+
+// What is in the queue, each item in WORDS numbers.
+const WORDS = 90
+
+fn words(q: model_queue.Queue) -> [long] {
+	let out: [long] = []
+	for it in q.items {
+		let n = it.n
+		let start = len(out)
+		for i in 0..4 { _numbers(out, n.world[i]) }
+		for v in [n.tint, n.motion, n.outline, n.grains] { _numbers(out, v) }
+		_numbers(out, vec4(n.level_low.x, n.level_low.y, n.level_low.z, n.flash))
+		_numbers(out, vec4(n.level_high.x, n.level_high.y, n.level_high.z, n.burnt))
+		_numbers(out, vec4(n.team.x, n.team.y, n.team.z, n.team_glow))
+		_numbers(out, vec4(n.fade, n.level, n.depth, n.card_pixels))
+		_numbers(out, vec4(n.card_error, n.card_fade, n.card_shadow, 0.0))
+		var stream: long = 0
+		var count: long = 0
+		if let s = it.stream {
+			stream = s.buffer
+			count = s.count
+		}
+		for v in [long(it.model.id), long(n.id), long(n.clip_id), long(n.call), n.part_index, stream, count, _commands(it.chosen), _commands(it.chosen_shadow),
+			long(n.first), long(n.count), long(n.flash_colour), long(n.card_first), long(n.card_count)] { push(out, v) }
+		for v in [n.material, n.node, n.mesh, n.part, n.flags, n.joints, n.shapes, n.light, n.page, n.colour_role, n.shadow_role, n.side, n.card_mesh,
+			n.card_part] { push(out, v) }
+		for v in [len(it.looks)>0, n.fades_out, n.traced_grains, n.bends, n.rigid, n.casts, n.baked, n.in_view, n.in_shadow, n.sure_stream] {
+			push(out, v ? 1 : 0)
+		}
+		assert len(out)-start==WORDS
+	}
+	return out
+}
+
+// And what was counted besides.
+fn counted(q: model_queue.Queue) -> [long] {
+	let c = q.counts
+	let t = q.detail
+	let out: [long] = [c.nodes, c.culled, c.seen_chains, c.seen_plain, c.seen_blocked, c.held_by_shadow, c.near_triangles, c.near_denied, c.coarse,
+		c.fading, c.still, q.light.pages, q.light.points, t.sample.found ? 1 : 0, t.sample.nodes, t.sample.chains, t.sample.plain, t.sample.held_by_shadow]
+	for i in 0..4 {
+		push(out, c.levels[i])
+		push(out, c.seen_levels[i])
+		push(out, t.sample.levels[i])
+	}
+	for r in t.reports {
+		for v in [long(r.id), r.nodes, r.fading, r.chains, r.longest, r.triangles] { push(out, v) }
+		for v in r.levels { push(out, v) }
+	}
+	for it in q.items { push(out, (it.n.sure_pose ? 1 : 0)+(it.n.sure_wind ? 2 : 0)) }
+	for v in q.joints { push(out, bits(v)) }
+	for v in q.shapes { push(out, bits(v)) }
+	return out
+}
+
+fn fold(sum: u64, list: [long]) -> u64 {
+	var h = sum
+	for v in list { h = unchecked((h^u64(v))*0x100000001b3) }
+	return h
+}
+
+fn _sum(fades: bool) -> u64 {
+	var h: u64 = 1469598103934665603
+	for seed in 1..300 {
+		for lively in [false, true] {
+			let t = scene(seed, lively, fades)
+			run(t)
+			h = fold(fold(h, words(t.q)), counted(t.q))
+		}
+	}
+	return h
+}
+
+// Recorded with the C++ of engine/render/Renderer3DModelQueue.cpp.
+test "the parts of random models are queued as they always were" {
+	assert _sum(true)==0xfe62acfd3a9f202d
+	assert _sum(false)==0x33033ef06344a250
+}
