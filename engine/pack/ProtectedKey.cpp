@@ -1,8 +1,10 @@
+// What is compiled in, the system and the exchange with the server; how a key lies and what an answer says: engine/fledge/key_lock.fdg.
 #include "ProtectedKey.h"
 
 #include "Pack.h"
 #include "Sha256.h"   // toHex
 #include "http/HttpRequest.h"
+#include "engine/fledge/Call.h"
 #include "engine/fledge/Secrets.h"
 #include "engine/core/Obfuscate.h"   // protected builds: no telltale strings / constants (Stage 6)
 
@@ -30,11 +32,15 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
-#include <cctype>
 
 namespace nemi::pack {
 
 namespace {
+using namespace fledge::detail;
+// Memory of the caller that Fledge works in: no copy of a key is left there.
+Items in(std::span<const uint8_t> b) { return items(b); }
+template <size_t N> Items to(std::array<uint8_t, N>& a) { return items(std::span<uint8_t, N>(a)); }
+
 // Fixed in-code secret. Not a secret from a determined reverse engineer (it is in the binary); its
 // job is only to keep the scrambled key from being a usable constant that a scanner can lift whole.
 // Bytes (little-endian words): 9e3779b97f4a7c15 f39cc0605cedc834 8d2e1b6a51a400ff 6213d729448be105. In a
@@ -61,7 +67,7 @@ Key scrambleKey(const Key& k) {
     uint8_t stream[32];
     fledge::blake2b(stream, secret.bytes);
     Key out{};
-    for (size_t i = 0; i < out.size(); ++i) out[i] = uint8_t(k[i] ^ stream[i]);
+    nemi_fdg_key_mix(to(out), in(k), in(stream));
     return out;
 }
 
@@ -99,38 +105,23 @@ KeyLayout randomKeyLayout() {
     KeyLayout l;
     l.share = randomKey();
     for (size_t i = 0; i < 32; ++i) l.perm[i] = uint8_t(i);
-    // Fisher-Yates with unbiased picks (rejection sampling over random bytes).
-    Key r = randomKey();
-    size_t used = 0;
-    for (size_t i = 31; i > 0; --i) {
-        const unsigned n = unsigned(i + 1), limit = 256 - 256 % n;
-        unsigned v;
-        do {
-            if (used == r.size()) { r = randomKey(); used = 0; }
-            v = r[used++];
-        } while (v >= limit);
-        std::swap(l.perm[i], l.perm[v % n]);
-    }
+    for (int32_t left = 31; left > 0;) left = nemi_fdg_key_shuffle(to(l.perm), left, in(randomKey()));
     return l;
 }
 
-bool validKeyLayout(const KeyLayout& layout) {
-    bool seen[32] = {};
-    for (uint8_t p : layout.perm) { if (p >= 32 || seen[p]) return false; seen[p] = true; }
-    return true;
-}
+bool validKeyLayout(const KeyLayout& layout) { return nemi_fdg_key_is_order(in(layout.perm)); }
 
 Key wrapBuildKey(const Key& k, const KeyLayout& layout) {
     const Key pad = layoutPad(layout.share);
     Key stored{};
-    for (size_t i = 0; i < 32; ++i) stored[layout.perm[i]] = uint8_t(k[i] ^ layout.share[i] ^ pad[i]);
+    nemi_fdg_key_lock(to(stored), in(k), in(layout.share), in(layout.perm), in(pad));
     return stored;
 }
 
 Key unwrapBuildKey(const Key& stored, const KeyLayout& layout) {
     Key pad = layoutPad(layout.share);
     Key k{};
-    for (size_t i = 0; i < 32; ++i) k[i] = uint8_t(stored[layout.perm[i]] ^ layout.share[i] ^ pad[i]);
+    nemi_fdg_key_unlock(to(k), in(stored), in(layout.share), in(layout.perm), in(pad));
     wipeBytes(pad.data(), pad.size());
     return k;
 }
@@ -217,21 +208,6 @@ bool debuggerAttached() {
 
 // ---- online ("server") key source ----------------------------------------------------------------
 namespace {
-
-// Value of a top-level string field "name":"..." in a small JSON object (no escapes needed: hex only).
-bool jsonString(const std::string& body, const char* name, std::string& out) {
-    const std::string key = std::string("\"") + name + "\"";
-    size_t at = body.find(key);
-    if (at == std::string::npos) return false;
-    at = body.find_first_not_of(" \t\r\n", at + key.size());
-    if (at == std::string::npos || body[at] != ':') return false;
-    at = body.find_first_not_of(" \t\r\n", at + 1);
-    if (at == std::string::npos || body[at] != '"') return false;
-    const size_t end = body.find('"', at + 1);
-    if (end == std::string::npos) return false;
-    out = body.substr(at + 1, end - at - 1);
-    return true;
-}
 void fail(std::string* error, const std::string& why) { if (error) *error = why; }
 } // namespace
 
@@ -241,7 +217,7 @@ Key wrapServerKey(const Key& buildSecret, const BuildId& build, const GrantNonce
     uint8_t pad[32];
     fledge::blake2b(pad, fledge::bytesOf(msg), buildSecret);
     Key out{};
-    for (size_t i = 0; i < out.size(); ++i) out[i] = uint8_t(k[i] ^ pad[i]);
+    nemi_fdg_key_mix(to(out), in(k), in(pad));
     fledge::wipe(pad, sizeof pad);
     return out;
 }
@@ -257,49 +233,27 @@ KeyCheck keyCheck(const Key& k) {
 }
 
 bool fromHex(const std::string& hex, uint8_t* out, size_t size) {
-    if (hex.size() != size * 2) return false;
-    auto nib = [](char c) -> int {
-        if (c >= '0' && c <= '9') return c - '0';
-        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-        return -1;
-    };
-    for (size_t i = 0; i < size; ++i) {
-        const int hi = nib(hex[2 * i]), lo = nib(hex[2 * i + 1]);
-        if (hi < 0 || lo < 0) return false;
-        out[i] = uint8_t(hi << 4 | lo);
-    }
-    return true;
+    const ThreadMemory memory;
+    return nemi_fdg_key_from_hex(given(hex), items(std::span(out, size)));
 }
 
 std::string grantJson(const BuildId& build, const ServerGrant& grant) {
-    return "{\"schema\":1,\"build\":\"" + toHex(build.data(), build.size()) + "\",\"nonce\":\"" +
-           toHex(grant.nonce.data(), grant.nonce.size()) + "\",\"wrapped\":\"" +
-           toHex(grant.wrapped.data(), grant.wrapped.size()) + "\"}";
+    const ThreadMemory memory;
+    return text(nemi_fdg_key_grant_text(in(build), in(grant.nonce), in(grant.wrapped)));
 }
 
 bool parseGrant(const std::string& body, const BuildId& build, ServerGrant& out, std::string* error) {
-    std::string nonce, wrapped, forBuild;
-    if (!jsonString(body, "nonce", nonce) || !jsonString(body, "wrapped", wrapped))
-        return fail(error, "key server reply has no nonce/wrapped"), false;
-    if (jsonString(body, "build", forBuild) && forBuild != toHex(build.data(), build.size()))
-        return fail(error, "key server answered for another build"), false;
     ServerGrant g;
-    if (!fromHex(nonce, g.nonce.data(), g.nonce.size()) || !fromHex(wrapped, g.wrapped.data(), g.wrapped.size()))
-        return fail(error, "key server reply is malformed"), false;
+    const ThreadMemory memory;
+    const auto why = text(nemi_fdg_key_read_grant(given(body), in(build), to(g.nonce), to(g.wrapped)));
+    if (!why.empty()) return fail(error, why), false;
     out = g;
     return true;
 }
 
 bool validKeyServerUrl(const std::string& url) {
-    if (url.size() > 2048) return false;
-    for (unsigned char c : url) if (c <= ' ' || c >= 0x7f || c == '"' || c == '\'' || c == '\\' || c == '<' || c == '>') return false;
-    if (url.rfind("https://", 0) == 0) return url.size() > 8 && url[8] != '/';
-    for (const char* local : {"http://localhost", "http://127.0.0.1"}) {
-        const size_t n = std::strlen(local);
-        if (url.rfind(local, 0) == 0 && (url.size() == n || url[n] == ':' || url[n] == '/')) return true;
-    }
-    return false;
+    const ThreadMemory memory;
+    return nemi_fdg_key_is_server(given(url));
 }
 
 const ServerConfig* protectedServerConfig() {
@@ -345,13 +299,13 @@ void setActivatedContentKey(const Key& key) {
     std::lock_guard<std::mutex> lock(g_activatedMutex);
     if (g_activated.load(std::memory_order_acquire)) return;   // set once
     g_activatedMask = randomKey();
-    for (size_t i = 0; i < key.size(); ++i) g_activatedKey[i] = uint8_t(key[i] ^ g_activatedMask[i]);
+    nemi_fdg_key_mix(to(g_activatedKey), in(key), in(g_activatedMask));
     g_activated.store(true, std::memory_order_release);
 }
 
 bool activatedContentKey(Key& out) {
     if (!g_activated.load(std::memory_order_acquire)) return false;
-    for (size_t i = 0; i < out.size(); ++i) out[i] = uint8_t(g_activatedKey[i] ^ g_activatedMask[i]);
+    nemi_fdg_key_mix(to(out), in(g_activatedKey), in(g_activatedMask));
     return true;
 }
 
@@ -414,9 +368,10 @@ bool fetchServerGrant(const ServerConfig& config, const std::string& gameId, uin
     call.method = "POST";
     call.url = config.url;
     call.headers = {{"Content-Type", "application/json"}, {"Accept", "application/json"}};
-    std::string game;
-    for (char c : gameId) if (std::isalnum(static_cast<unsigned char>(c)) || c == '.' || c == '_' || c == '-') game += c;
-    call.body = "{\"schema\":1,\"build\":\"" + toHex(config.build.data(), config.build.size()) + "\",\"game\":\"" + game + "\"}";
+    {
+        const ThreadMemory memory;
+        call.body = text(nemi_fdg_key_request_text(in(config.build), given(gameId)));
+    }
     call.timeoutMs = timeoutMs;
     call.forbidRedirects = true;
     call.maxReplyBytes = 4096;
@@ -431,8 +386,12 @@ bool fetchServerGrant(const ServerConfig& config, const std::string& gameId, uin
     if (!wait->cv.wait_for(lock, std::chrono::milliseconds(timeoutMs + 2000), [&] { return wait->done; }))
         return fail(error, "key server did not answer in time"), false;
     const HttpReply& r = wait->reply;
-    if (r.status == 0) return fail(error, r.timeout ? "key server did not answer in time" : "no connection to the key server" + (r.error.empty() ? std::string() : ": " + r.error)), false;
-    if (r.status != 200) return fail(error, "key server refused activation (HTTP " + std::to_string(r.status) + ")"), false;
+    std::string why;
+    {
+        const ThreadMemory memory;
+        why = text(nemi_fdg_key_refusal(r.status, r.timeout, given(r.error)));
+    }
+    if (!why.empty()) return fail(error, why), false;
     return parseGrant(r.body, config.build, out, error);
 #endif
 }
