@@ -586,3 +586,9 @@ schedules available threads. Each lane uses private scratch. Batches
 smaller than four stay local and scratch size limits wider batches.
 Grid caches are prepared before each batch and results are installed
 in request order. Worker count stays outside the saved simulation.
+
+## Voxel sandbox content
+
+`game/voxel_content.read` takes composed rules and prepares the block
+registry, world generator, block tick tables and game settings. Check the
+conversion with `python3 tools/fledge/module_tests.py voxel_content`.
