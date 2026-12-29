@@ -486,6 +486,8 @@ endif()
 add_library(nemi_engine STATIC
     engine/render/GeometryClipmap.cpp
     engine/render/GeometryClipmapCoverage.cpp
+    engine/render/LumaWeaveLights.cpp
+    engine/render/ReflectionProbes.cpp
     engine/world/heat/HeatField.cpp
     engine/world/heat/HeatEcs.cpp
     engine/world/ground/SoftGround.cpp
@@ -1752,7 +1754,7 @@ endif()
 
 # MACRO virtual microgeometry: isolated portable presentation reference.
 # No runtime render path until the RHI integration and parity gates land.
-add_library(nemi_macro STATIC engine/render/Macro.cpp engine/render/MacroNormal.cpp engine/render/MacroSurface.cpp engine/render/MacroVirtualPoints.cpp engine/render/MacroScreen.cpp engine/render/MacroAppearance.cpp)
+add_library(nemi_macro STATIC engine/render/Macro.cpp engine/render/MacroNormal.cpp engine/render/MacroFocus.cpp engine/render/MacroScreenTiles.cpp engine/render/MacroSurface.cpp engine/render/MacroVirtualPoints.cpp engine/render/MacroScreen.cpp engine/render/MacroAppearance.cpp)
 add_library(NEMI::macro ALIAS nemi_macro)
 target_include_directories(nemi_macro PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(nemi_macro PUBLIC cxx_std_20)
@@ -3951,6 +3953,7 @@ if(NEMI_BUILD_TESTS)
     add_test(NAME camera_rt_pool COMMAND nemi_camera_rt_pool_tests)
     add_executable(nemi_camera_rig_tests tests/render/camera_rig.cpp)
     target_include_directories(nemi_camera_rig_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_camera_rig_tests PRIVATE nemi_engine)
     add_test(NAME camera_rig COMMAND nemi_camera_rig_tests)
     add_executable(nemi_camera_behavior_tests tests/render/camera_behavior.cpp)
     target_include_directories(nemi_camera_behavior_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -3958,6 +3961,7 @@ if(NEMI_BUILD_TESTS)
     add_test(NAME camera_behavior COMMAND nemi_camera_behavior_tests)
     add_executable(nemi_camera_rail_path_tests tests/render/camera_rail_path.cpp)
     target_include_directories(nemi_camera_rail_path_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_camera_rail_path_tests PRIVATE nemi_engine)
     add_test(NAME camera_rail_path COMMAND nemi_camera_rail_path_tests)
     add_executable(nemi_camera_exr_tests tests/render/camera_exr.cpp)
     target_include_directories(nemi_camera_exr_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -3970,6 +3974,7 @@ if(NEMI_BUILD_TESTS)
     add_test(NAME camera_layout COMMAND nemi_camera_layout_tests)
     add_executable(nemi_camera_capture_views_tests tests/render/camera_capture_views.cpp)
     target_include_directories(nemi_camera_capture_views_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_camera_capture_views_tests PRIVATE nemi_engine)
     add_test(NAME camera_capture_views COMMAND nemi_camera_capture_views_tests)
     add_executable(nemi_camera_scene_asset_tests tests/render/camera_scene_asset.cpp)
     target_include_directories(nemi_camera_scene_asset_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -7457,6 +7462,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME sun_vsm_clipmap COMMAND nemi_sun_vsm_clipmap_test)
     set_tests_properties(sun_vsm_clipmap PROPERTIES LABELS "Render;Lighting;VSM")
     add_executable(nemi_sun_vsm_receiver_feedback_test tests/render/sun_vsm_receiver_feedback.cpp)
+    target_link_libraries(nemi_sun_vsm_receiver_feedback_test PRIVATE nemi_fledge)
     target_include_directories(nemi_sun_vsm_receiver_feedback_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME sun_vsm_receiver_feedback COMMAND nemi_sun_vsm_receiver_feedback_test)
     set_tests_properties(sun_vsm_receiver_feedback PROPERTIES LABELS "Render;Lighting;VSM")
@@ -7467,6 +7473,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME sun_vsm_caster_roster COMMAND nemi_sun_vsm_caster_roster_test)
     set_tests_properties(sun_vsm_caster_roster PROPERTIES LABELS "Render;Lighting;VSM")
     add_executable(nemi_sun_vsm_sampling_test tests/render/sun_vsm_sampling.cpp)
+    target_link_libraries(nemi_sun_vsm_sampling_test PRIVATE nemi_fledge)
     target_include_directories(nemi_sun_vsm_sampling_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME sun_vsm_sampling COMMAND nemi_sun_vsm_sampling_test)
     set_tests_properties(sun_vsm_sampling PROPERTIES LABELS "Render;Lighting;VSM")

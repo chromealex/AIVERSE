@@ -20,6 +20,9 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Points on a MACRO grain | `macro_points.fdg` | the code in `engine/render/MacroVirtualPoints.cpp` |
 | MACRO on a picture of the screen | `macro_screen.fdg` | the code in `engine/render/MacroScreen.cpp` |
 | Rays to the grains, the heights and the plates of MACRO without the graphics card, and how they shine | `grain_shapes.fdg`, `grain_rays.fdg`, `relief_rays.fdg`, `macro_optics.fdg`; the crystals are those of `engine/render/shaders/crystal.fdg` | the code in `MacroAnalytic.h`, `MacroMicroShadow.h`, `MacroReliefRay.h`, `MacroComposite.h`, `MacroCrystal.h`, `MacroRay*Visibility.h`, `Macro*ReliefRay.h`, `MacroAppearanceShared.h`, `MacroMicrofacet.h`, `MacroMicroOptics.h`, `MacroCoating.h` |
+| What is chosen for a frame: the quality of a slow device, the lens of close views, squares of the screen for MACRO, lamps and their cells, rooms with mirrors | `quality_steps.fdg`, `lens_focus.fdg`, `screen_tiles.fdg`, `lamp_cells.fdg`, `mirror_rooms.fdg` | the code in `QualityGovernor.cpp`, `MacroFocus.h`, `MacroScreenTiles.h`, `MacroAdaptiveReplay.h`, `MacroReplayFairness.h`, `MacroScreenResolve.h`, `LumaWeaveLights.h`, `LumaWeaveClusters.h`, `ReflectionProbes.h` |
+| Movements of a camera: behind a character, on a boom, on rails, around a planet, shaking, by mouse, for two eyes | `camera_ground.fdg`, `camera_boom.fdg`, `camera_rail.fdg`, `camera_planet.fdg`, `camera_lens.fdg`, `camera_rig.fdg` | the code in `Camera*.h` of `engine/render` and in `Camera.h`, `ThirdPersonCamera.h` of `engine/gameplay` |
+| Shadow maps in pages, for the sun and for lamps: which pages a picture reads, which are drawn again, the filter | `shadow_pages.fdg`, `shadow_wishes.fdg`, `sun_shadow.fdg`, `lamp_shadow.fdg` | the code in `SunShadow*.h`, `SunVirtualShadows.h`, `VirtualShadow*.h` |
 | Light inside of materials: presets, reading, rows for the shader | `subsurface.fdg` | the code in `engine/render/Subsurface.h` |
 | Clusters and levels of detail of STRATA and the check of their edges | `strata.fdg` | the code in `engine/render/StrataBuilder.cpp`, `StrataSeamTopology.cpp` |
 | Poses, clips, layers of an animator, motions by rule, legs that reach a place, the baked table | `pose.fdg`, `pose_play.fdg`, `pose_rules.fdg` | the code in `engine/render/Animation.cpp` |
@@ -155,6 +158,83 @@ engine knows is a function that Fledge calls. Nanoseconds of one call before and
 
 What is still slower are calls that calculate little: 30 to 60 ns of each are the way into the library. The requests 83, 86, 87 and 89 of the Fledge repository cut that.
 The star of layout 9 has its own way through the 19 prisms in `grain_shapes.fdg`, 20 times faster than that of the shaders; a test compares the two.
+
+## Choices of a frame in detail
+
+Nanoseconds of one call before and now, GCC / Clang:
+
+| | GCC | Clang |
+| --- | --- | --- |
+| a frame of the quality | 8.3 / 48 | 7.0 / 38 |
+| a frame of the reflections by rays | 5.2 / 74 | 5.2 / 62 |
+| a plan of the lens | 64 / 50 | 54 / 87 |
+| samples of the lens | 17 / 21 | 0.7 / 34 |
+| squares of the screen, 600 ask | 19815 / 7971 | 22211 / 7676 |
+| squares of the screen, 20 ask | 414 / 492 | 528 / 476 |
+| the turn of a view | 9.6 / 71 | 9.0 / 54 |
+| a pixel of four samples | 55 / 55 | 78 / 56 |
+| 200 lamps, 20 move | 6510 / 5965 | 6254 / 5654 |
+| a grid around 200 lamps | 471 / 580 | 390 / 503 |
+| cells of 200 lamps | 395469 / 326661 | 286351 / 324251 |
+| rooms of a frame | 452 / 583 | 528 / 474 |
+
+The governors, the turn of a view and the samples of the lens are asked once a frame for a view and calculate next to nothing: what they take is the way into the
+library (requests 83, 86, 87 and 89 of the Fledge repository). Squares of the screen are looked for one by one while few are wanted, before they were all sorted.
+
+Differences: `QualityGovernor::reset` also forgets the time of the measurement that it cuts off; before, that time counted into the next one.
+The places of the 48 samples of the lens are calculated, with the same nine digits as in the shaders.
+`LumaWeaveClusters::query` is still C++: only `LumaWeaveDirectReference.h` calls it, once for a place, and goes with it.
+
+## Cameras in detail
+
+Nanoseconds of one call before and now, GCC / Clang:
+
+| | GCC | Clang |
+| --- | --- | --- |
+| a frame that follows | 201 / 174 | 104 / 170 |
+| a frame on a boom | 165 / 198 | 92 / 182 |
+| a place on a rail | 153 / 183 | 164 / 173 |
+| the same at an even speed | 5664 / 4594 | 7174 / 4720 |
+| a straight rail | 18 / 46 | 27 / 50 |
+| shaking | 146 / 100 | 62 / 96 |
+| a frame over a planet | 136 / 251 | 98 / 242 |
+| a move of the mouse | 14 / 24 | 5.4 / 24 |
+| a camera of the eyes | 5.1 / 32 | 8.6 / 39 |
+| a rig of the scene | 242 / 314 | 190 / 230 |
+
+Each of these is asked once a frame for a camera, so the way into the library (requests 83, 86, 87 and 89 of the Fledge repository) is most of what is slower.
+
+Still C++: reading the settings from Json, `CameraRigEvaluator`, `CameraDirector::choose` and small helpers of vectors.
+`GPU-TWIN: exempt`: one camera a frame, read by the CPU at once.
+
+## Shadow pages in detail
+
+Nanoseconds of one call before and now, GCC / Clang:
+
+| | GCC | Clang |
+| --- | --- | --- |
+| windows around the eye | 144 / 106 | 144 / 104 |
+| the page a pixel reads | 255 / 102 | 216 / 128 |
+| a box in the plane of the sun | 28 / 63 | 30 / 58 |
+| the matrix of a page | 63 / 73 | 56 / 56 |
+| a box joined with all | 68 / 80 | 52 / 89 |
+| one side of a lamp | 122 / 79 | 71 / 91 |
+| a box in the map of a lamp | 157 / 182 | 148 / 151 |
+| whether a set of maps is valid | 186 / 263 | 168 / 202 |
+| 1200 seen pages and those beside them | 198645 / 90776 | 108830 / 80977 |
+| a frame of the pages of the sun | 678222 / 89539 | 630833 / 96785 |
+| the slot of one page | 41 / 45 | 37 / 46 |
+| 1200 seen pages of lamps | 1035796 / 102526 | 957789 / 102086 |
+| 200 pages laid into one picture | 5751 / 2277 | 2734 / 2347 |
+| what a scene asks for | 432908 / 69194 | 363941 / 82984 |
+| the matrix of what is drawn at once | 28 / 73 | 32 / 76 |
+| the ground under a lamp | 64381 / 33869 | 40774 / 35310 |
+
+Pages are looked up in one table by their place, before they were sorted again and again: that is the frame of the pages.
+What one pixel or one box asks costs the way into the library; the shaders do this work for a picture, and whole lists of boxes go through one call.
+
+The filters are the reference for the shaders of the renderer. Still C++: which objects cast into which pages (`*CasterPages.h`, `SunShadowStrataLeaves.h`),
+and the packets for the graphics card.
 
 ## STRATA
 

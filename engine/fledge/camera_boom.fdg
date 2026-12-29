@@ -1,0 +1,196 @@
+// The camera on a boom behind a figure: it turns around the figure, stands over a shoulder, comes nearer before a wall and goes back slowly
+// (engine/gameplay/ThirdPersonCamera.h). Degrees; yaw 0 looks along +Z, +X is right, +Y is up.
+// GPU-TWIN: exempt, one camera a frame. SIMD: exempt, the same
+use math
+
+extern fn remainderf(x: f32, y: f32) -> f32
+
+const _PI: f32 = 3.14159265
+
+value struct BoomProfile {
+	distance, nearest, height, shoulder, radius: f32 // radius of the ball that must not touch anything
+	least_pitch, most_pitch, pull_in, push_out, turning, rest_after, rest, fov: f32
+	heading: f32 // above 0: the camera trails the way of the figure at this rate, and looking swings around it
+	pitch: f32 // at the start, positive looks down
+	rests_moving: bool // comes back only while the figure moves
+}
+
+value struct BoomEntry {
+	id: u32
+	profile: BoomProfile
+}
+
+value struct BoomInput {
+	to: vec3
+	yaw, look_yaw, look_pitch, dt: f32
+	swap, moving: bool
+}
+
+value struct BoomState {
+	yaw, pitch, distance, idle, side, blend, heading, orbit: f32
+	from: BoomProfile
+	started: bool
+}
+
+value struct BoomPose {
+	eye, pivot, look: vec3
+	distance, fov: f32
+	hidden: bool
+}
+
+value struct BoomStep {
+	state: BoomState
+	pose: BoomPose
+	good: bool
+}
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn _held(v, low, high: f32) -> f32 = v<low ? low : high<v ? high : v
+
+fn _short(a: f32) -> f32 = remainderf(a, 360.0)
+
+fn _size(v: vec3) -> f32 = sqrt(dot(v, v))
+
+fn fits(p: BoomProfile) -> bool {
+	if !_finite(p.distance)||!_finite(p.nearest)||!_finite(p.height)||!_finite(p.shoulder)||!_finite(p.radius)||!_finite(p.least_pitch) { return false }
+	if !_finite(p.most_pitch)||!_finite(p.pull_in)||!_finite(p.push_out)||!_finite(p.turning)||!_finite(p.rest_after)||!_finite(p.rest) { return false }
+	if !_finite(p.fov)||!_finite(p.heading)||p.heading<0.0||!_finite(p.pitch) { return false }
+	return p.distance>0.0&&p.nearest>0.0&&p.nearest<=p.distance&&p.radius>=0.0&&p.least_pitch<p.most_pitch&&p.least_pitch>=-89.0&&p.most_pitch<=89.0&&
+		p.pull_in>0.0&&p.push_out>0.0&&p.turning>0.0&&p.rest_after>=0.0&&p.rest>=0.0&&p.fov>1.0&&p.fov<179.0
+}
+
+// Which way it looks.
+fn ahead(yaw, pitch: f32) -> vec3 {
+	let y: f32 = yaw*_PI/180.0
+	let p: f32 = pitch*_PI/180.0
+	return vec3(sin(y)*cos(p), -sin(p), cos(y)*cos(p))
+}
+
+fn _mixed(a, b: BoomProfile, t: f32) -> BoomProfile {
+	var r = b
+	r.distance = a.distance+(b.distance-a.distance)*t
+	r.nearest = a.nearest+(b.nearest-a.nearest)*t
+	r.height = a.height+(b.height-a.height)*t
+	r.shoulder = a.shoulder+(b.shoulder-a.shoulder)*t
+	r.radius = a.radius+(b.radius-a.radius)*t
+	r.fov = a.fov+(b.fov-a.fov)*t
+	return r
+}
+
+fn _top(stack: [BoomEntry], base: BoomProfile) -> BoomProfile = len(stack)>0 ? stack[len(stack)-1].profile : base
+
+// The profile of this moment: the last one of the stack, or between it and the one before the change.
+fn profile(s: BoomState, stack: [BoomEntry], base: BoomProfile) -> BoomProfile {
+	let top = _top(stack, base)
+	return s.blend>=1.0 ? top : _mixed(s.from, top, s.blend)
+}
+
+// Whether the stack takes one more.
+fn takes(stack: [BoomEntry], id: u32, p: BoomProfile) -> bool {
+	if !fits(p)||id==0||len(stack)>=16 { return false }
+	for e in stack { if e.id==id { return false } }
+	return true
+}
+
+fn _nothing(s: BoomState) -> BoomStep {
+	return BoomStep { state: s, pose: BoomPose { eye: vec3(0.0), pivot: vec3(0.0), look: vec3(0.0), distance: 0.0, fov: 70.0, hidden: false }, good: false }
+}
+
+// One frame. `sweep` tells how far a ball gets from a place along a direction; without it (`open`) nothing is in the way.
+fn step(was: BoomState, base: BoomProfile, stack: [BoomEntry], blend_seconds: f32, see: BoomInput, open: bool, sweep: fn(vec3, vec3, f32, f32) -> f32) -> BoomStep {
+	if !fits(base)||!_finite(see.to.x)||!_finite(see.to.y)||!_finite(see.to.z)||!_finite(see.dt)||see.dt<0.0||see.dt>1.0 { return _nothing(was) }
+	if !_finite(see.look_yaw)||!_finite(see.look_pitch)||!_finite(see.yaw) { return _nothing(was) }
+	for e in stack { if !fits(e.profile) { return _nothing(was) } }
+	var s = was
+	if !s.started {
+		let first = _top(stack, base)
+		s.yaw = see.yaw
+		s.pitch = _held(first.pitch, first.least_pitch, first.most_pitch)
+		s.distance = base.distance
+		s.from = base
+		s.started = true
+	}
+	s.blend = blend_seconds>0.0 ? min(1.0, s.blend+see.dt/blend_seconds) : 1.0
+	let p = profile(s, stack, base)
+	if see.swap { s.side = -s.side }
+	let looks = abs(see.look_yaw)>0.0001||abs(see.look_pitch)>0.0001
+	let waits = p.rests_moving&&!see.moving
+	s.idle = looks ? 0.0 : s.idle+(waits ? 0.0 : see.dt) // the time until it comes back counts only while it may
+	let rests = !looks&&s.idle>=p.rest_after&&p.rest>0.0
+	if p.heading>0.0 {
+		if !was.started {
+			s.heading = see.yaw
+			s.orbit = 0.0
+		}
+		s.heading = _short(s.heading+_short(see.yaw-s.heading)*(1.0-exp(-p.heading*see.dt)))
+		s.orbit = _short(s.orbit+see.look_yaw)
+		if rests&&!waits { s.orbit *= exp(-p.rest*see.dt) }
+		s.yaw = _short(s.heading+s.orbit)
+	} else {
+		s.yaw = _short(s.yaw+see.look_yaw)
+		if rests { s.yaw = _short(s.yaw+_short(see.yaw-s.yaw)*(1.0-exp(-p.rest*see.dt))) }
+	}
+	s.pitch = _held(s.pitch+see.look_pitch, p.least_pitch, p.most_pitch)
+	let pivot = see.to+vec3(0.0, p.height, 0.0)
+	let forward = ahead(s.yaw, s.pitch)
+	let turn: f32 = s.yaw*_PI/180.0
+	let right = vec3(cos(turn), 0.0, -sin(turn))
+	// From the pivot to the shoulder, then back along the view.
+	let shoulder = pivot+right*(p.shoulder*s.side)-pivot
+	let side: f32 = p.shoulder>0.0 ? _size(shoulder) : 0.0
+	let along: vec3 = side>0.0 ? shoulder*(1.0/side) : vec3(0.0)
+	let free: f32 = side>0.0&&!open ? _held(sweep(pivot, along, side, p.radius), 0.0, side) : side
+	let from = pivot+along*free
+	let back = forward*-1.0
+	let hit: f32 = open ? p.distance : sweep(from, back, p.distance, p.radius)
+	if !_finite(hit) { return _nothing(was) }
+	let wanted = _held(hit, p.nearest, p.distance)
+	let rate: f32 = wanted<s.distance ? p.pull_in : p.push_out
+	s.distance += (wanted-s.distance)*(1.0-exp(-rate*see.dt))
+	let most: f32 = max(hit, p.nearest)
+	if s.distance>most { s.distance = most } // never inside of a wall
+	return BoomStep {
+		state: s,
+		pose: BoomPose {
+			eye: from+back*s.distance, pivot: pivot, look: from+forward*10.0, distance: s.distance, fov: p.fov, hidden: hit<p.distance-0.001||free<side-0.001
+		},
+		good: true
+	}
+}
+
+fn _usual() -> BoomProfile = BoomProfile {
+	distance: 4.5, nearest: 0.6, height: 1.6, shoulder: 0.6, radius: 0.25, least_pitch: -60.0, most_pitch: 70.0, pull_in: 40.0, push_out: 4.0, turning: 18.0,
+	rest_after: 2.5, rest: 2.0, fov: 70.0, heading: 0.0, pitch: 10.0, rests_moving: false
+}
+
+fn _start() -> BoomState = BoomState { yaw: 0.0, pitch: 10.0, distance: 4.5, idle: 0.0, side: 1.0, blend: 1.0, heading: 0.0, orbit: 0.0, from: _usual(), started: false }
+
+fn _look(yaw: f32) -> BoomInput = BoomInput { to: vec3(0.0), yaw: yaw, look_yaw: 0.0, look_pitch: 0.0, dt: 1.0/60.0, swap: false, moving: true }
+
+test "a wall behind brings the camera nearer at once, and it goes back slowly" {
+	let none_of: [BoomEntry] = []
+	let clear: fn(vec3, vec3, f32, f32) -> f32 = (o, d, most, r) => most
+	var now = step(_start(), _usual(), none_of, 0.25, _look(0.0), false, clear)
+	assert(now.good&&!now.pose.hidden&&now.pose.distance==4.5)
+	now = step(now.state, _usual(), none_of, 0.25, _look(0.0), false, (o, d, most, r) => d.z<-0.5 ? f32(1.5) : most)
+	assert(now.pose.hidden&&now.pose.distance<=1.5)
+	for _ in 0..30 { now = step(now.state, _usual(), none_of, 0.25, _look(0.0), false, clear) }
+	assert(now.pose.distance>1.5&&now.pose.distance<4.5)
+}
+
+test "another profile comes in little by little" {
+	var aim = _usual()
+	aim.distance = 1.8
+	aim.fov = 55.0
+	let stack = [BoomEntry { id: 1, profile: aim }]
+	let clear: fn(vec3, vec3, f32, f32) -> f32 = (o, d, most, r) => most
+	assert(!takes(stack, 1, aim)&&takes(stack, 2, aim)&&!takes(stack, 0, aim))
+	var s = _start()
+	s.from = _usual()
+	s.blend = 0.0
+	var now = step(s, _usual(), stack, 0.25, _look(0.0), true, clear)
+	assert(now.pose.fov<70.0&&now.pose.fov>55.0)
+	for _ in 0..20 { now = step(now.state, _usual(), stack, 0.25, _look(0.0), true, clear) }
+	assert(now.pose.fov==55.0)
+}

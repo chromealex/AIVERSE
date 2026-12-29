@@ -11,25 +11,16 @@ namespace nemi::render {
 struct LocalShadowProjectionSet {
     LocalShadowFrame frame{};
     std::array<LocalShadowProjection,kLocalShadowLayers> projections{};
-    bool valid()const{
-        if(!frame.valid())return false;
-        for(size_t i=0;i<frame.maps.size();++i){
-            const auto& id=frame.maps[i];
-            if(!id.valid()){
-                if(projections[i].map.valid())return false;
-            }else if(!projections[i].valid()||projections[i].map!=id)return false;
-        }
-        return true;
-    }
+    bool valid()const;
     const LocalShadowProjection* find(LocalShadowPage page)const{
         return frame.contains(page)?&projections[size_t(page.layer)]:nullptr;
     }
 };
-inline bool localShadowSameProjection(const LocalShadowProjection& a,const LocalShadowProjection& b){
-    mat4 x,y;
-    if(a.map!=b.map||!a.matrix(true,x)||!b.matrix(true,y))return false;
-    return std::equal(x.m,x.m+16,y.m);
-}
+// Where a box lies in a map of the set.
+struct LocalShadowCoveredBox { LocalShadowBounds bounds{}; size_t box=0; int layer=-1; };
+// All maps that each of the boxes may touch. False: a box or a map is not valid.
+bool localShadowProjectBoxes(const LocalShadowProjectionSet& set,std::span<const LocalShadowWorldBounds> boxes,
+    std::vector<LocalShadowCoveredBox>& out);
 struct LocalShadowRasterCaster {
     uint64_t token=0; // host-owned draw identity, current update only
     LocalShadowWorldBounds bounds{};
@@ -83,18 +74,14 @@ public:
         struct Projected {uint64_t token;LocalShadowBounds bounds;};
         std::array<std::vector<Projected>,kLocalShadowLayers> projected;
         try{
+            boxes_.clear();
             for(const auto& caster:casters){
                 if(!caster.token||!caster.bounds.valid())return {};
-                for(size_t i=0;i<set.frame.maps.size();++i){
-                    if(!set.frame.maps[i].valid())continue;
-                    LocalShadowBounds bounds;
-                    const auto coverage=set.projections[i].projectBounds(caster.bounds,bounds);
-                    if(coverage==LocalShadowCoverage::Invalid)return {};
-                    if(coverage==LocalShadowCoverage::Intersects){
-                        projected[i].push_back({caster.token,bounds});++stats_.projectedCasters;
-                    }
-                }
+                boxes_.push_back(caster.bounds);
             }
+            if(!localShadowProjectBoxes(set,boxes_,covered_))return {};
+            for(const auto& c:covered_)projected[size_t(c.layer)].push_back({casters[c.box].token,c.bounds});
+            stats_.projectedCasters=covered_.size();
         }catch(...){return {};}
         const auto binding=atlas_.update(set.frame,requests,budget,changes,reset,
             [&](gfx::Device& gpu,const LocalShadowDepthAtlas::RasterPage& page){
@@ -127,5 +114,7 @@ private:
     LocalShadowProjectionSet previous_{};
     bool historyValid_=false;
     LocalShadowRasterStats stats_{};
+    std::vector<LocalShadowWorldBounds> boxes_;
+    std::vector<LocalShadowCoveredBox> covered_;
 };
 } // namespace nemi::render
