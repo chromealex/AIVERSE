@@ -3,6 +3,7 @@
 // GPU-TWIN: exempt — settings of an editor.
 // SIMD: exempt — as above.
 use game_data as data
+use json_tree
 use ops
 
 // Names as agents write them; the page has names of its own for some.
@@ -94,6 +95,71 @@ fn _live(a: ops.Ask) -> data.Node! {
 	return out
 }
 
+// ---- the settings themselves, for a host in Fledge
+
+const _MODES = "modelDebugMode physisRadius physisStride physisLayer strataColor"
+
+// Everything has the names of agents here.
+struct Layers {
+	nature: data.Node
+	live: data.Node
+}
+
+fn _settings(flags, on: str) -> data.Node {
+	let out = data.new_object()
+	for name in split(flags, " ") { data.put(out, name, _truth(contains(split(on, " "), name))) }
+	return out
+}
+
+fn _truth(on: bool) -> data.Node = data.Node { kind: data.TRUTH, text: str(on), names: [], items: [] }
+
+fn layers() -> Layers {
+	let nature = _settings(_NATURE, "nereidFlow terraSlope terraTreeWind mapRoutes playerStarts resourceFields triggerAreas erosionZones")
+	let first = [0, 9, 1, 0, 0]
+	let modes = split(_MODES, " ")
+	for i in 0..len(modes) { data.put(nature, modes[i], data.number_of(first[i])) }
+	data.put(nature, "radius", data.number_of(48))
+	data.put(nature, "spacing", data.number_of(6))
+	let live = data.new_object()
+	data.put(live, "layer", data.text_of("combined"))
+	data.put(live, "granularCellCm", data.number_of(0))
+	data.put(live, "aetherLayer", data.text_of("off"))
+	for name in split(_LIVE, " ") { data.put(live, name, _truth(false)) }
+	return Layers { nature, live }
+}
+
+fn _asked(params: data.Node) -> ops.Ask = ops.Ask { params, around: data.nothing(), file: [] }
+
+// A wrong patch changes nothing.
+fn change_nature(l: Layers, patch: data.Node, agent: bool) -> ! {
+	let q = data.new_object()
+	data.put(q, "patch", patch)
+	data.put(q, "agent", _truth(agent))
+	let next = _nature(_asked(q))?
+	for key in ["radius", "spacing"] {
+		if !data.has_name(next, key) { continue }
+		let v = f64(f32(f64(data.member(next, key).text)))
+		data.put(next, key, data.Node { kind: data.NUMBER, text: json_tree.places(v, 6), names: [], items: [] })
+	}
+	for i in 0..len(next.names) {
+		let of = next.items[i]
+		data.put(l.nature, next.names[i], contains(split(_MODES, " "), next.names[i]) ? data.number_of(int(f64(of.text))) : of)
+	}
+}
+
+fn nature_shown(l: Layers, agent: bool) -> data.Node! = agent ? l.nature : _nature_page(_asked(l.nature))?
+
+fn change_live(l: Layers, patch: data.Node) -> ! {
+	let next = _live(_asked(patch))?
+	for i in 0..len(next.names) { data.put(l.live, next.names[i], next.names[i]=="granularCellCm" ? data.number_of(int(f64(next.items[i].text))) : next.items[i]) }
+}
+
+// Something of a planet has to be asked for.
+fn shows_planet(l: Layers) -> bool {
+	if data.member(l.live, "layer").text!="off"||data.member(l.live, "aetherLayer").text!="off" { return true }
+	return any(split(_LIVE, " "), x => x!="live"&&data.member(l.live, x).text=="true")
+}
+
 // Lists of rows share `most` bytes, of which `used` are taken: one row of each list in turn, a list ends at its first row that does not
 // fit. `counts` says how many of `sizes` each list has. Gives how many rows of each list stay.
 fn rows_that_fit(sizes, counts: [int], used, most: long) -> [int] {
@@ -145,4 +211,18 @@ test "rows of a message" {
 	let two = rows_that_fit([10, 10, 10, 30, 5], [3, 2], 0, 52)
 	assert two[0]==2&&two[1]==1
 	assert rows_that_fit([10], [1], 45, 52)[0]==0
+}
+
+fn _changed(l: Layers, text: str) -> bool! {
+	change_live(l, data.parse(text)?)?
+	return true
+}
+
+test "settings that stay" {
+	let l = layers()
+	assert shows_planet(l)&&data.member(l.nature, "nereidFlow").text=="true"&&data.member(l.nature, "rampTiles").text=="false"
+	change_nature(l, data.parse("{\"natureRadius\":9.1,\"natureWind\":true,\"strataColor\":2.0}")?, false)?
+	assert contains(data.write(nature_shown(l, true)?), "\"physisWind\":true")&&ends_with(data.write(nature_shown(l, false)?), "\"strataColor\":2,\"natureRadius\":9.1,\"natureSpacing\":6}")
+	assert (_changed(l, "{\"layer\":\"off\",\"liveEcho\":1}")??false)==false&&shows_planet(l)
+	assert _changed(l, "{\"layer\":\"off\",\"live\":true}")?&&!shows_planet(l)
 }
