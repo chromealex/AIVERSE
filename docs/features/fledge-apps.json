@@ -569,6 +569,8 @@
     "apps/editor/fledge/studio_overlays.fdg",
     "apps/editor/fledge/studio_preview.fdg",
     "apps/editor/fledge/studio_tools.fdg",
+    "apps/editor/fledge/studio_viewport.fdg",
+    "apps/editor/fledge/agent_session.fdg",
     "apps/studio-native/StudioAssetUsage.h",
     "apps/studio-native/StudioBuildingTopology.h",
     "apps/studio-native/StudioMapBlocks.h",

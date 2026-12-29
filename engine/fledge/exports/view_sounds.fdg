@@ -1,4 +1,4 @@
-// Calls for the sounds of a game (game_sounds.fdg, engine/view/fledge/GameSounds.cpp). A document comes as JsonRows of engine/data/Json.h.
+// Calls for the sounds of a game (game_sounds.fdg, engine/view/game/fledge/GameSounds.cpp). A document comes as JsonRows of engine/data/Json.h.
 use game_data
 use game_rows
 use game_sounds as sounds

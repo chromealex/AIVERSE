@@ -5,6 +5,7 @@ use map_ops
 use object_ops
 use agent_runs as agent_journal
 use agent_settings as agents
+use agent_session
 use agent_work
 use app_icons
 use area_edit
@@ -1590,6 +1591,7 @@ fn _ops(group: str) -> [ops.Op] {
 		"studio_overlays" => studio_overlays.table()
 		"studio_preview" => studio_preview.table()
 		"studio_viewport" => studio_viewport.table()
+		"agent_session" => agent_session.table()
 		"studio_telemetry" => studio_telemetry.table()
 		"material_rules" => material_rules.table()
 		"asset_repairs" => asset_repairs.table()
