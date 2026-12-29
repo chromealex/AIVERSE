@@ -65,6 +65,7 @@ void GameOverlays::initPrepared(const Rules& rules, OverlaySet prepared, const s
         else if (s == "high") setQuality(OverlayQuality::High);
     }
     images_.assign(set_.defs.size(), {});
+    rows_.set(set_.defs);
 }
 
 // ------------------------------------------------------------------ frame state
@@ -207,56 +208,6 @@ bool GameOverlays::test(const OvCondition& c, const SceneObject* o) const {
     case OvCondition::Zoom: return zoom_ >= c.lo && zoom_ <= c.hi;
     case OvCondition::Cursor: return ctx_.hasCursor == c.want;
     case OvCondition::Mode: for (auto& n : c.names) if (n == (ctx_.mode ? ctx_.mode : "normal")) return true; return false;
-    }
-    return false;
-}
-
-bool GameOverlays::cellTest(OvPred p, int x, int y) const {
-    const MapGrid& g = *grid_;
-    if (!g.inside(x, y)) return false;
-    const size_t i = size_t(g.index(x, y));
-    const uint8_t pl = ctx_.player;
-    auto vis = [&]() -> uint8_t {
-        if (!vision_ || vision_->size() <= i) return 2;
-        return (*vision_)[i];
-    };
-    switch (p) {
-    case OvPred::None: case OvPred::Ok: return true;
-    case OvPred::Buildable: case OvPred::Blocked: {
-        bool ok = g.areaBuildable(x, y, 1, 1) && vis() >= 1;
-        if (ok && ctx_.placeType >= 0 && size_t(ctx_.placeType) < rules_->types.size()) {
-            const UnitType& t = rules_->types[size_t(ctx_.placeType)];
-            if (t.terrainReq == TerrainReq::Rock && !(g.flags[i] & kCellRock)) ok = false;
-            if (t.terrainReq == TerrainReq::Creep && (g.creep.size() <= i || !g.creep[i])) ok = false;
-        }
-        if (ok && rules_->territory.enabled && rules_->territory.buildOnlyOwned && pl && g.territory.size() > i && g.territory[i] != pl) ok = false;
-        if (ok && rules_->buildRadius > 0 && !bases_.empty()) ok = cellTest(OvPred::BuildRadius, x, y);
-        return p == OvPred::Buildable ? ok : !ok;
-    }
-    case OvPred::BuildRadius: {
-        if (rules_->buildRadius <= 0) return true;
-        const float cx = x + 0.5f, cz = y + 0.5f;
-        float extra = 0;
-        if (ctx_.placeType >= 0 && size_t(ctx_.placeType) < rules_->types.size()) extra = float(rules_->types[size_t(ctx_.placeType)].radius.toDouble());
-        for (auto& b : bases_) {
-            const float dx = cx - b.x, dz = cz - b.z, r = b.r + extra;
-            if (dx * dx + dz * dz <= r * r) return true;
-        }
-        return false;
-    }
-    case OvPred::Walkable: return (g.flags[i] & kCellGround) && (g.blocked.size() <= i || !g.blocked[i]);
-    case OvPred::Water: return (g.flags[i] & kCellWater) != 0;
-    case OvPred::Resource: return g.fieldRes.size() > i && g.fieldRes[i] >= 0 && g.fieldAmt[i] > Real{} && vis() >= 1;
-    case OvPred::Creep: return g.creep.size() > i && g.creep[i] != 0;
-    case OvPred::Road: return (g.flags[i] & kCellRoad) != 0;
-    case OvPred::Region: return g.region.size() > i && g.region[i] >= 0;
-    case OvPred::Territory: return pl && g.territory.size() > i && g.territory[i] == pl && vis() >= 1;
-    case OvPred::EnemyTerritory: return g.territory.size() > i && g.territory[i] && (relation(g.territory[i]) & kRelEnemy) && vis() >= 1;
-    case OvPred::AnyTerritory: case OvPred::TerritoryEdge: return g.territory.size() > i && g.territory[i] && vis() >= 1;
-    case OvPred::Visible: return vis() == 2;
-    case OvPred::Explored: return vis() >= 1;
-    case OvPred::Fogged: return vis() == 1;
-    case OvPred::Unexplored: return vis() == 0;
     }
     return false;
 }
@@ -541,27 +492,6 @@ bool GameOverlays::gather(const OverlayDef& d, size_t di, bool screenPass) {
     (void)screenPass;
     if (defAlpha < 1) for (auto& in : insts_) in.alpha *= defAlpha;
     return !insts_.empty();
-}
-
-float GameOverlays::animAlpha(const OverlayDef& d, const Inst& in) const {
-    float a = d.style.alpha * in.alpha;
-    if (d.style.pulse > 0) {
-        const float k = 0.5f + 0.5f * std::sin(float(time_) * 6.2831853f * d.style.pulse);
-        a *= d.style.pulseMin + (1 - d.style.pulseMin) * k;
-    }
-    return a;
-}
-
-float4 GameOverlays::colorFor(const OverlayDef& d, const Inst& in, int pred) const {
-    const OvStyle& s = d.style;
-    float4 c = s.color;
-    if (s.playerColor) { float4 p = overlayPlayerColor(in.owner); c = {p.x, p.y, p.z, s.color.w}; }
-    const uint8_t rel = relation(in.owner);
-    const int rk = rel == kRelOwn ? kColOwn : rel == kRelAlly ? kColAlly : rel == kRelEnemy ? kColEnemy : kColNeutral;
-    if (s.hasColor & (1u << rk)) c = s.colors[rk];
-    if (pred >= 0 && (s.hasColor & (1u << (pred ? kColTrue : kColFalse)))) c = s.colors[pred ? kColTrue : kColFalse];
-    c.w *= animAlpha(d, in);
-    return c;
 }
 
 float GameOverlays::valueOf(const OverlayDef& d, const SceneObject& o) const {

@@ -4180,7 +4180,7 @@ endif()
 # numbers, bars). nemi_overlay_data: GPU-free schema / validation / templates, shared by the view and
 # the editor core (MCP overlay_* operations); the evaluator + renderer live in nemi_game_view.
 # ---------------------------------------------------------------------------
-add_library(nemi_overlay_data STATIC engine/view/game/GameOverlayData.cpp)
+add_library(nemi_overlay_data STATIC engine/view/fledge/OverlayFile.cpp engine/view/fledge/OverlayShapes.cpp)
 target_link_libraries(nemi_overlay_data PUBLIC nemi_game)
 target_include_directories(nemi_overlay_data PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_sources(nemi_game_view PRIVATE engine/view/game/GameOverlays.cpp engine/view/game/GameOverlaysDraw.cpp)
