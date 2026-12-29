@@ -31,7 +31,7 @@
 #include "apps/editor/core/ProjectFile.h"
 #include "engine/view/game/GameTerrainRender.h"
 #include "apps/editor/core/Projects.h"
-#include "StudioGameWizard.h"
+#include "apps/editor/core/GameWizard.h"
 #include "engine/nav/MapGrid.h"
 #include "apps/editor/EditorWorldEdit.h"
 #include "apps/studio-native/StudioContentDirectory.h"
@@ -3195,7 +3195,7 @@ Json StudioSession::dispatchImplCore(const Json& request) {
             return reply;
         }
         if (method == "studio.wizardPlan") {
-            auto spec = studioWizardSpec(ws_.engineDir, params, wizardArtDir_);
+            auto spec = editor::wizardStudioAnswers(ws_.engineDir, params, wizardArtDir_);
             reply.set("result", editor::planGame(ws_.engineDir, spec));
             return reply;
         }

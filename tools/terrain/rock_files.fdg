@@ -1,0 +1,92 @@
+// Rocks of TerraWeave (rock_model.fdg) as glTF files that share four textures. Built and run by tools/fledge/run.py:
+//   rock_files --out NEW_DIRECTORY --materials TERRAIN_TEXTURE_DIRECTORY [--seed N --count 4..64, multiple of 4]
+// See docs/terrain/rocks.md.
+use answer
+use draft_glb
+use fs
+use game_data as data
+use gltf_folder
+use model_draft
+use rock_model
+use trees
+
+const USAGE = "usage: rock_files --out NEW_DIRECTORY --materials TERRAIN_TEXTURE_DIRECTORY [--seed N --count 4..64 multiple of 4]"
+
+fn _draft(form: rock_model.StoneForm) -> model_draft.Draft {
+	let d = model_draft.draft()
+	d.vertices = rock_model.points(form)
+	d.indices = range(0, len(d.vertices))
+	let m = model_draft.material("TerraWeave Rock")
+	m.rough = 1.0
+	push(d.materials, m)
+	var first = 0
+	for level in 0..rock_model.LEVELS {
+		let n = rock_model.points_of(level)
+		let mesh = model_draft.mesh("Rock LOD"+str(level))
+		push(mesh.parts, model_draft.DraftPart { first_index: first, indices: n, first_vertex: first, vertices: n, material: 0, baked: false })
+		first += n
+		push(d.meshes, mesh)
+		if level>0 { push(d.meshes[0].simpler, model_draft.Simpler { mesh: level, pixels: rock_model.pixels(level), bends: [] }) }
+	}
+	push(d.nodes, model_draft.node("TerraWeave Rock", -1, 0))
+	model_draft.tangents(d.vertices, d.indices, 0, len(d.indices))
+	return d
+}
+
+fn _picture(kind: str) -> str = "rock_"+kind+"_repeat.png"
+
+fn _run() -> ! {
+	var out = ""
+	var materials = ""
+	var seed: u64 = 1
+	var count = 8
+	let a = args()
+	for i in 0..(len(a)+1)/2 {
+		let k = a[2*i]
+		if 2*i+1==len(a) { fail("missing value: "+k) }
+		let v = a[2*i+1]
+		if (k=="--seed"||k=="--count")&&!is_long(v) { fail(k+" needs a whole number") }
+		match k {
+			"--out" => { out = v }
+			"--materials" => { materials = v }
+			"--seed" => { seed = u64(long(v)) }
+			"--count" => {
+				if long(v)>64||long(v)<0 { fail("count <=64") }
+				count = int(v)
+			}
+			_ => { fail("unknown option "+k) }
+		}
+	}
+	if out==""||materials==""||count<4||count%4!=0 { fail(USAGE) }
+	if fs.exists(out) { fail("output directory already exists; refusing overwrite") }
+	for kind in gltf_folder.KINDS { if !fs.exists(fs.join(materials, _picture(kind))) { fail("missing rock PBR texture") } }
+	let textures = fs.join(out, "textures")
+	fs.make_dir(textures)?
+	for kind in gltf_folder.KINDS { fs.copy(fs.join(materials, _picture(kind)), fs.join(textures, _picture(kind)))? }
+	let list = data.new_list()
+	let names = ["rounded", "boulder", "slab", "shard"]
+	let shapes = [rock_model.StoneShape.Rounded, rock_model.StoneShape.Boulder, rock_model.StoneShape.Slab, rock_model.StoneShape.Shard]
+	for i in 0..count {
+		let own = trees.mix(seed^u64(i))
+		let form = rock_model.StoneForm { seed: own, shape: shapes[i%4], wide: 240, high: 190, deep: 210, worn: 100+i*173%700, repeat: 200 }
+		let s = gltf_folder.split_glb(str(draft_glb.write(_draft(form), [])?))?
+		let name = "rock-"+str(i)
+		gltf_folder.name_bin(s, name)
+		data.put(s.doc, "images", answer.list(map(gltf_folder.KINDS, k => gltf_folder.picture("textures/"+_picture(k)))))
+		data.put(s.doc, "textures", answer.list(map(range(0, 4), k => gltf_folder.texture(k))))
+		gltf_folder.bind(s.doc, 0, 0)
+		gltf_folder.write(out, name, s)?
+		push(list.items, answer.object(["file", "shape", "seed", "triangles"], [
+			data.text_of(name+".gltf"), data.text_of(names[i%4]), data.text_of(str(own)), answer.list(map([1280, 320, 80], n => data.number_of(n)))
+		]))
+	}
+	fs.write(fs.join(out, "catalog.json"), data.indented(answer.object(["version", "models"], [data.number_of(1), list]), 2))?
+	print($"Exported {count} native rock prototypes, three LODs, four shared PBR maps")
+}
+
+fn main() {
+	if let _ = _run() { return } else why {
+		print(why)
+		exit(1)
+	}
+}
