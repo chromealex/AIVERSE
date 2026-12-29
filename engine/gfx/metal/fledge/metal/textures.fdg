@@ -1,0 +1,489 @@
+// Textures, views, samplers and copies between textures.
+use metal/api as m
+use metal/buffers
+use metal/state as s
+use objc
+
+const ROW: long = 256 // bytes to which the rows of a copy between a buffer and a texture are padded
+
+fn has(d: s.Device, id: int) -> bool { return id>0&&id<=len(d.textures)&&d.textures[id-1].live }
+
+fn _fault(d: s.Device, why: str) -> bool {
+	d.host.fault(why)
+	return false
+}
+
+fn padded(bytes: long) -> long { return (bytes+ROW-1)/ROW*ROW }
+
+// ---- formats
+
+fn _compressed(d: s.Device, format: int) -> long {
+	if d.set.phone&&_block_compressed(format) { return m.PF_INVALID }
+	return match format {
+		s.ETC2_RGB8 => m.PF_ETC2_RGB8,
+		s.ETC2_RGBA8 => m.PF_EAC_RGBA8,
+		s.EAC_R11 => m.PF_EAC_R11_UNORM,
+		s.ASTC_FOUR => m.PF_ASTC_4X4_LDR,
+		s.ASTC_SIX => m.PF_ASTC_6X6_LDR,
+		s.ETC2_RGB8_SRGB => m.PF_ETC2_RGB8_SRGB,
+		s.ETC2_RGBA8_SRGB => m.PF_EAC_RGBA8_SRGB,
+		s.ASTC_FOUR_SRGB => m.PF_ASTC_4X4_SRGB,
+		s.ASTC_SIX_SRGB => m.PF_ASTC_6X6_SRGB,
+		s.BC1 => m.PF_BC1_RGBA,
+		s.BC3 => m.PF_BC3_RGBA,
+		s.BC4 => m.PF_BC4_RUNORM,
+		s.BC5 => m.PF_BC5_RGUNORM,
+		s.BC7 => m.PF_BC7_RGBAUNORM,
+		s.BC1_SRGB => m.PF_BC1_RGBA_SRGB,
+		s.BC3_SRGB => m.PF_BC3_RGBA_SRGB,
+		s.BC7_SRGB => m.PF_BC7_RGBAUNORM_SRGB,
+		s.BC6H_UFLOAT => m.PF_BC6H_RGBUFLOAT,
+		s.BC6H_SFLOAT => m.PF_BC6H_RGBFLOAT,
+		_ => m.PF_INVALID
+	}
+}
+
+fn _block_compressed(f: int) -> bool {
+	return match f {
+		s.BC1|s.BC3|s.BC4|s.BC5|s.BC7|s.BC1_SRGB|s.BC3_SRGB|s.BC7_SRGB|s.BC6H_UFLOAT|s.BC6H_SFLOAT => true,
+		_ => false
+	}
+}
+
+fn _phone_compressed(f: int) -> bool {
+	return match f {
+		s.ETC2_RGB8|s.ETC2_RGBA8|s.EAC_R11|s.ASTC_FOUR|s.ASTC_SIX => true,
+		s.ETC2_RGB8_SRGB|s.ETC2_RGBA8_SRGB|s.ASTC_FOUR_SRGB|s.ASTC_SIX_SRGB => true,
+		_ => false
+	}
+}
+
+fn supports(d: s.Device, format: int) -> bool {
+	if _phone_compressed(format) { return d.apple2 }
+	return !_block_compressed(format)||d.bc&&_compressed(d, format)!=m.PF_INVALID
+}
+
+// Formats and shapes that every GPU of Metal lets a compute program write.
+fn supports_storage(format, dimension: int) -> bool {
+	if dimension!=s.D2&&dimension!=s.D2_ARRAY&&dimension!=s.D3 { return false }
+	return match format {
+		s.RGBA8|s.RGBA16F => true,
+		s.RGBA32F|s.RG32F|s.R32F => dimension==s.D2,
+		_ => false
+	}
+}
+
+fn _native(format: int, target: bool) -> long {
+	return match format {
+		s.RG8 => m.PF_RG8_UNORM,
+		s.R16F => m.PF_R16_FLOAT,
+		s.RG16F => m.PF_RG16_FLOAT,
+		s.R32F => m.PF_R32_FLOAT,
+		s.RG32F => m.PF_RG32_FLOAT,
+		s.R8 => m.PF_R8_UNORM,
+		s.RGBA16F => m.PF_RGBA16_FLOAT,
+		s.RGBA32F => m.PF_RGBA32_FLOAT,
+		s.DEPTH => m.PF_DEPTH32_FLOAT,
+		s.RGBA8_SRGB => target ? m.PF_BGRA8_UNORM_SRGB : m.PF_RGBA8_UNORM_SRGB,
+		_ => target ? m.PF_BGRA8_UNORM : m.PF_RGBA8_UNORM
+	}
+}
+
+fn _data_format(f: int) -> bool { return f==s.RG8||f==s.R16F||f==s.RG16F||f==s.R32F||f==s.RG32F }
+
+fn _type(dimension: int) -> long {
+	return match dimension {
+		s.D1 => m.TYPE_1D,
+		s.D3 => m.TYPE_3D,
+		s.D2_ARRAY => m.TYPE_2D_ARRAY,
+		s.CUBE => m.TYPE_CUBE,
+		s.CUBE_ARRAY => m.TYPE_CUBE_ARRAY,
+		_ => m.TYPE_2D
+	}
+}
+
+// ---- textures
+
+fn _place(d: s.Device) -> int {
+	if len(d.free_textures)>0 { return pop(d.free_textures) }
+	push(d.textures, s.Texture {
+		live: false, tex: objc.nil(), sampler: objc.nil(), format: 0, dimension: 0, native: 0, w: 0, h: 0, depth: 1, layers: 1, levels: 1,
+		samples: 1, usage: 0, mips: false, storage: false, repeat: false, linear: false, compare: false
+	})
+	return len(d.textures)
+}
+
+fn _refused(d: s.Device, row: ptr, native: long) -> str {
+	let format = s.int_at(row, 2)
+	let dimension = s.int_at(row, 13)
+	let target = s.flag_at(row, 5)
+	let samples = s.at(row, 17)
+	let flat = dimension==s.D1||dimension==s.D3
+	if s.flag_at(row, 12)&&!supports_storage(format, dimension) { return "Metal: unsupported writable texture format or dimension" }
+	if target&&flat { return "Metal: 1D/3D render targets are unsupported" }
+	if samples>1&&!m.supports_samples(d.device, samples) { return "Metal: requested MSAA sample count is unsupported by the device" }
+	if target&&_data_format(format) { return "Metal: typed R/RG render targets require pipeline format support" }
+	let compressed = _block_compressed(format)||_phone_compressed(format)
+	if compressed&&(native==m.PF_INVALID||!supports(d, format)) {
+		return "Metal: requested compressed pixel format is unsupported on this platform"
+	}
+	if compressed&&(flat||s.flag_at(row, 12)||target||s.at(row, 9)<1||s.at(row, 10)==0) {
+		return "Metal: compressed texture requires 2D/array/cube mip payloads"
+	}
+	return ""
+}
+
+// Row: width, height, format, linear, repeat, renderTarget, compare, mipmaps, data, levels with data, their addresses, their bytes, storage,
+// dimension, depth, layers, mipLevels, samples, bytes of a pixel, size of a block, bytes of a block, the most levels.
+fn create(d: s.Device, row: ptr) -> int {
+	let format = s.int_at(row, 2)
+	let compressed = _block_compressed(format)||_phone_compressed(format)
+	let target = s.flag_at(row, 5)
+	let native = compressed ? _compressed(d, format) : _native(format, target)
+	let why = _refused(d, row, native)
+	if why!="" {
+		d.host.fault(why)
+		return 0
+	}
+	let dimension = s.int_at(row, 13)
+	let w = s.at(row, 0)
+	let h = s.at(row, 1)
+	let layers = s.at(row, 15)
+	let samples = s.at(row, 17)
+	let generate = s.flag_at(row, 7)&&!compressed&&format!=s.DEPTH&&format!=s.RGBA32F&&!target
+	let levels = compressed ? s.at(row, 9) : s.at(row, 16)>0 ? s.at(row, 16) : generate ? s.at(row, 21) : 1
+	let storage = s.flag_at(row, 12)
+	let usage = m.USE_READ|(storage ? m.USE_WRITE : 0)|(target||format==s.DEPTH ? m.USE_TARGET : 0)
+	let about = objc.new("MTLTextureDescriptor")
+	m.set_type(about, samples>1 ? m.TYPE_2D_MULTISAMPLE : _type(dimension))
+	m.set_pixel_format(about, native)
+	m.set_sample_count(about, samples)
+	m.set_width(about, w)
+	m.set_height(about, h)
+	m.set_depth(about, dimension==s.D3 ? s.at(row, 14) : 1)
+	m.set_array_length(about, dimension==s.D2_ARRAY ? layers : dimension==s.CUBE_ARRAY ? layers/6 : 1)
+	m.set_mip_count(about, levels)
+	m.set_usage(about, usage)
+	if format==s.DEPTH||samples>1 { m.set_storage_mode(about, m.STORAGE_MODE_PRIVATE) }
+	let tex = m.new_texture(d.device, about)
+	if objc.is_nil(tex) {
+		d.host.fault("Metal: requested texture type, dimensions or pixel format unavailable")
+		return 0
+	}
+	if compressed {
+		if !_fill_levels(tex, row, dimension) {
+			d.host.fault("Metal: compressed mip payload does not cover all faces")
+			return 0
+		}
+	} else if s.at(row, 8)!=0&&format!=s.DEPTH {
+		_fill(tex, row, dimension)
+		if generate&&levels>1 { make_mips(d, tex) }
+	}
+	let precise = format==s.RGBA32F||format==s.R32F||format==s.RG32F
+	let linear = s.flag_at(row, 3)&&!precise
+	let sampler = _own_sampler(d, linear, levels>1, s.flag_at(row, 4), s.flag_at(row, 6))
+	if objc.is_nil(sampler) {
+		d.host.fault("Metal: sampler allocation failed")
+		return 0
+	}
+	let id = _place(d)
+	let t = d.textures[id-1]
+	t.live = true
+	t.tex = tex
+	t.sampler = sampler
+	t.format = format
+	t.dimension = dimension
+	t.native = native
+	t.w = int(w)
+	t.h = int(h)
+	t.depth = dimension==s.D3 ? s.int_at(row, 14) : 1
+	t.layers = dimension==s.CUBE ? 6 : dimension==s.CUBE_ARRAY||dimension==s.D2_ARRAY ? int(layers) : 1
+	t.levels = int(levels)
+	t.samples = int(samples)
+	t.usage = usage
+	t.mips = generate&&levels>1
+	t.storage = storage
+	t.repeat = s.flag_at(row, 4)
+	t.linear = linear
+	t.compare = s.flag_at(row, 6)
+	return id
+}
+
+fn _own_sampler(d: s.Device, linear, mips, repeat, compare: bool) -> objc.id {
+	let about = objc.new("MTLSamplerDescriptor")
+	let filter = linear ? m.FILTER_LINEAR : m.FILTER_NEAREST
+	let address = repeat ? m.ADDRESS_REPEAT : m.ADDRESS_CLAMP_TO_EDGE
+	m.set_argument_buffers(about, d.tier2)
+	m.set_min_filter(about, filter)
+	m.set_mag_filter(about, filter)
+	if mips { m.set_mip_filter(about, linear ? m.MIP_LINEAR : m.MIP_NEAREST) }
+	m.set_s(about, address)
+	m.set_t(about, address)
+	m.set_r(about, address)
+	if compare { m.set_compare(about, m.COMPARE_LESS_EQUAL) }
+	return m.new_sampler(d.device, about)
+}
+
+fn _fill_levels(tex: objc.id, row: ptr, dimension: int) -> bool {
+	let block = s.at(row, 19)
+	let faces = s.at(row, 15)
+	for level in 0..s.int_at(row, 9) {
+		let w = max(1, s.at(row, 0)>>level)
+		let h = max(1, s.at(row, 1)>>level)
+		let line = (w+block-1)/block*s.at(row, 20)
+		let image = line*((h+block-1)/block)
+		let data = m.get(m.pointer(s.at(row, 10)), level)
+		if data==0||m.get(m.pointer(s.at(row, 11)), level)<image*faces { return false }
+		if dimension==s.D2 {
+			m.replace(tex, 0, 0, 0, w, h, 1, level, m.pointer(data), line)
+		} else {
+			for face in 0..int(faces) { m.replace_slice(tex, 0, 0, 0, w, h, 1, level, face, m.pointer(data+face*image), line, image) }
+		}
+	}
+	return true
+}
+
+fn _fill(tex: objc.id, row: ptr, dimension: int) {
+	let w = s.at(row, 0)
+	let h = s.at(row, 1)
+	let data = s.at(row, 8)
+	let line = w*s.at(row, 18)
+	let image = line*h
+	if dimension==s.D1 {
+		m.replace(tex, 0, 0, 0, w, 1, 1, 0, m.pointer(data), line)
+	} else if dimension==s.D2 {
+		m.replace(tex, 0, 0, 0, w, h, 1, 0, m.pointer(data), line)
+	} else if dimension==s.D3 {
+		m.replace_slice(tex, 0, 0, 0, w, h, s.at(row, 14), 0, 0, m.pointer(data), line, image)
+	} else {
+		for face in 0..s.int_at(row, 15) { m.replace_slice(tex, 0, 0, 0, w, h, 1, 0, face, m.pointer(data+face*image), line, image) }
+	}
+}
+
+// In a command buffer of its own: textures are mostly made while loading, outside of a frame.
+fn make_mips(d: s.Device, tex: objc.id) {
+	let cb = m.command_buffer(d.queue)
+	let blit = m.blit_encoder(cb)
+	m.generate_mips(blit, tex)
+	m.end_encoding(blit)
+	m.commit(cb)
+}
+
+fn destroy(d: s.Device, id: int) {
+	if !has(d, id) { return }
+	for i in 0..len(d.views) {
+		if d.views[i].live&&d.views[i].parent==id { destroy_view(d, i+1) }
+	}
+	s.clear_bindings(d)
+	let t = d.textures[id-1]
+	t.live = false
+	t.tex = objc.nil()
+	t.sampler = objc.nil()
+	push(d.free_textures, id)
+}
+
+// Row: width, height, format, samples, 0, dimension, depth, layers, levels, target, storage, mips, the native format.
+fn info(d: s.Device, id: int, to: ptr) -> bool {
+	if !has(d, id) { return false }
+	let t = d.textures[id-1]
+	s.put(to, 0, t.w)
+	s.put(to, 1, t.h)
+	s.put(to, 2, t.format)
+	s.put(to, 3, t.samples)
+	s.put(to, 4, 0)
+	s.put(to, 5, t.dimension)
+	s.put(to, 6, t.depth)
+	s.put(to, 7, t.layers)
+	s.put(to, 8, t.levels)
+	s.put(to, 9, s.shown(t.usage&m.USE_TARGET!=0))
+	s.put(to, 10, s.shown(t.usage&m.USE_WRITE!=0))
+	s.put(to, 11, s.shown(t.mips))
+	s.put(to, 12, t.native)
+	return true
+}
+
+// ---- writes
+
+// The old way of Texture2D: at once, whatever the GPU does.
+fn update(d: s.Device, id: int, row: ptr) {
+	if !has(d, id) { return }
+	let t = d.textures[id-1]
+	if t.dimension!=s.D2||t.format==s.DEPTH { return }
+	m.replace(t.tex, s.at(row, 2), s.at(row, 3), 0, s.at(row, 5), s.at(row, 6), 1, 0, m.pointer(s.at(row, 10)), s.at(row, 8))
+	if t.mips { make_mips(d, t.tex) }
+}
+
+// Row: level, layer, x, y, z, width, height, depth, bytes of a row, bytes of an image, data, bytes of a pixel.
+fn update_region(d: s.Device, id: int, row: ptr) -> bool {
+	if !has(d, id)||s.at(row, 10)==0 { return false }
+	let t = d.textures[id-1]
+	let level = s.at(row, 0)
+	let layer = s.at(row, 1)
+	let x = s.at(row, 2)
+	let y = s.at(row, 3)
+	let z = s.at(row, 4)
+	let w = s.at(row, 5)
+	let h = s.at(row, 6)
+	let depth = s.at(row, 7)
+	let pitch = s.at(row, 8)
+	if w<1||h<1||depth<1||x<0||y<0||z<0||level<0||layer<0||level>=t.levels||layer>=t.layers { return false }
+	if t.format==s.DEPTH||_block_compressed(t.format)||_phone_compressed(t.format) { return false }
+	if x>max(1, t.w>>level)-w||y>max(1, t.h>>level)-h||z>max(1, t.depth>>level)-depth { return false }
+	if t.dimension!=s.D3&&(depth!=1||z!=0)||t.dimension==s.D1&&(y!=0||h!=1) { return false }
+	let line = w*s.at(row, 11)
+	let image = s.at(row, 9)>0 ? s.at(row, 9) : pitch*h
+	if pitch<line||image<pitch*h { return false }
+	// A write by the processor could change what the GPU still reads for an older frame, so the bytes go through the queue. Textures
+	// that make their mips do that in a command buffer of their own and keep the direct write.
+	let array = t.dimension==s.D2_ARRAY
+	if !t.mips&&(array||t.dimension!=s.D1&&!s.busy(d)) {
+		if s.busy(d) { return _fault(d, "Metal array texture upload requires no active GPU encoder") }
+		return _write_in_order(d, t, row, line, image)
+	}
+	let data = m.pointer(s.at(row, 10))
+	if t.dimension==s.D1 {
+		m.replace(t.tex, x, 0, 0, w, 1, 1, level, data, pitch)
+	} else if t.dimension==s.D2 {
+		m.replace(t.tex, x, y, 0, w, h, 1, level, data, pitch)
+	} else {
+		m.replace_slice(t.tex, x, y, z, w, h, depth, level, t.dimension==s.D3 ? 0 : layer, data, pitch, image)
+	}
+	if t.mips&&level==0 { make_mips(d, t.tex) }
+	return true
+}
+
+fn _write_in_order(d: s.Device, t: s.Texture, row: ptr, line, image: long) -> bool {
+	let h = s.at(row, 6)
+	let depth = s.at(row, 7)
+	let pitch = s.at(row, 8)
+	let gpu_line = padded(line)
+	let gpu_image = gpu_line*h
+	let staging = s.new_shared(d, gpu_image*depth)
+	if objc.is_nil(staging) { return _fault(d, "Metal array texture upload staging allocation failed") }
+	let to = m.contents(staging)
+	let from = m.pointer(s.at(row, 10))
+	for z in 0..int(depth) {
+		for y in 0..int(h) { m.copy(m.offset(to, z*gpu_image+y*gpu_line), m.offset(from, z*image+y*pitch), line) }
+	}
+	let cb = s.commands(d)
+	if objc.is_nil(cb) { return _fault(d, "Metal array texture upload command allocation failed") }
+	let blit = m.blit_encoder(cb)
+	if objc.is_nil(blit) { return _fault(d, "Metal array texture upload blit encoder failed") }
+	let volume = t.dimension==s.D3
+	m.copy_buffer_to_texture(
+		blit, staging, 0, gpu_line, volume||t.dimension==s.D2_ARRAY ? gpu_image : 0, s.at(row, 5), h, depth, t.tex,
+		volume ? 0 : s.at(row, 1), s.at(row, 0), s.at(row, 2), s.at(row, 3), volume ? s.at(row, 4) : 0
+	)
+	m.end_encoding(blit) // the command buffer keeps the staged bytes
+	if !d.recording { m.commit(cb) }
+	return true
+}
+
+// ---- views and samplers
+
+// Row: dimension, level, levels, layer, layers. C++ has compared it with the texture.
+fn create_view(d: s.Device, id: int, row: ptr) -> int {
+	let t = d.textures[id-1]
+	let tex = m.new_view(t.tex, t.native, _type(s.int_at(row, 0)), s.at(row, 1), s.at(row, 2), s.at(row, 3), s.at(row, 4))
+	if objc.is_nil(tex) {
+		d.host.fault("Metal texture view: native allocation rejected")
+		return 0
+	}
+	if len(d.free_views)==0 {
+		push(d.views, s.View { live: false, tex: objc.nil(), parent: 0 })
+		push(d.free_views, len(d.views))
+	}
+	let place = pop(d.free_views)
+	let v = d.views[place-1]
+	v.live = true
+	v.tex = tex
+	v.parent = id
+	return place
+}
+
+fn destroy_view(d: s.Device, id: int) {
+	if id<1||id>len(d.views)||!d.views[id-1].live { return }
+	d.views[id-1].live = false
+	d.views[id-1].tex = objc.nil()
+	push(d.free_views, id)
+}
+
+// The order of gfx::SamplerAddressMode: ClampToEdge, Repeat, MirrorRepeat, ClampToBorder.
+fn _address(mode: int) -> long {
+	return match mode {
+		1 => m.ADDRESS_REPEAT,
+		2 => m.ADDRESS_MIRROR_REPEAT,
+		3 => m.ADDRESS_CLAMP_TO_BORDER,
+		_ => m.ADDRESS_CLAMP_TO_EDGE
+	}
+}
+
+// Row: linear when small, linear when large, mip filter, addresses U, V, W, the least and the largest level, bias, anisotropy, compares, how.
+fn create_sampler(d: s.Device, row: ptr) -> int {
+	let about = objc.new("MTLSamplerDescriptor")
+	let mip = s.int_at(row, 2)
+	m.set_argument_buffers(about, d.tier2)
+	m.set_min_filter(about, s.flag_at(row, 0) ? m.FILTER_LINEAR : m.FILTER_NEAREST)
+	m.set_mag_filter(about, s.flag_at(row, 1) ? m.FILTER_LINEAR : m.FILTER_NEAREST)
+	m.set_mip_filter(about, mip==0 ? m.MIP_NONE : mip==2 ? m.MIP_LINEAR : m.MIP_NEAREST)
+	m.set_s(about, _address(s.int_at(row, 3)))
+	m.set_t(about, _address(s.int_at(row, 4)))
+	m.set_r(about, _address(s.int_at(row, 5)))
+	m.set_lod_min(about, s.float_at(row, 6))
+	m.set_lod_max(about, s.float_at(row, 7))
+	m.set_anisotropy(about, max(1, min(16, long(s.float_at(row, 9)))))
+	// CompareFunction has another order than Metal
+	m.set_compare(about, s.flag_at(row, 10) ? [0, 1, 3, 2, 4, 6, 5, 7][s.int_at(row, 11)&7] : m.COMPARE_NEVER)
+	let state = m.new_sampler(d.device, about)
+	if objc.is_nil(state) {
+		d.host.fault("Metal sampler: native allocation failed")
+		return 0
+	}
+	if len(d.free_samplers)==0 {
+		push(d.samplers, s.Sampler { live: false, state: objc.nil() })
+		push(d.free_samplers, len(d.samplers))
+	}
+	let place = pop(d.free_samplers)
+	d.samplers[place-1].live = true
+	d.samplers[place-1].state = state
+	return place
+}
+
+fn destroy_sampler(d: s.Device, id: int) {
+	if id<1||id>len(d.samplers)||!d.samplers[id-1].live { return }
+	d.samplers[id-1].live = false
+	d.samplers[id-1].state = objc.nil()
+	push(d.free_samplers, id)
+}
+
+// ---- copies by the GPU
+
+// `from` nil: there is nothing to copy.
+fn copy_color(d: s.Device, from: objc.id, to: int) -> bool {
+	if !d.recording||d.in_pass||!has(d, to)||objc.is_nil(from) { return false }
+	let t = d.textures[to-1]
+	if m.framebuffer_only(from)||m.pixel_format(from)!=t.native||m.width(from)!=t.w||m.height(from)!=t.h { return false }
+	let blit = s.blit(d)
+	m.copy_texture(blit, from, 0, 0, 0, 0, 0, t.w, t.h, 1, t.tex, 0, 0, 0, 0, 0)
+	m.end_encoding(blit)
+	return true
+}
+
+// Row: width, height, start, bytes of a row, make the mips, the most levels, fits (what C++ has compared).
+fn copy_from_buffer(d: s.Device, from, to: int, row: ptr) -> bool {
+	let refused = "Metal: rejected storage buffer to RGBA texture copy"
+	if !buffers.has(d, from)||!has(d, to)||!s.between(d)||!d.healthy||!s.flag_at(row, 6) { return _fault(d, refused) }
+	let b = d.buffers[from-1]
+	let t = d.textures[to-1]
+	let mips = s.flag_at(row, 4)
+	let plain = t.native==m.PF_RGBA8_UNORM||t.native==m.PF_RGBA8_UNORM_SRGB
+	let fits = plain||t.native==m.PF_RGBA16_FLOAT||t.native==m.PF_RGBA32_FLOAT&&!mips
+	if !b.storage||t.storage||t.dimension!=s.D2||t.samples!=1||t.usage&m.USE_TARGET!=0||!fits { return _fault(d, refused) }
+	if mips ? !t.mips||t.levels!=s.int_at(row, 5) : t.levels!=1 { return _fault(d, refused) }
+	let blit = s.blit(d)
+	if objc.is_nil(blit) { return _fault(d, "Metal: texture copy encoder unavailable") }
+	m.copy_buffer_to_texture(blit, b.bufs[0], s.at(row, 2), s.at(row, 3), 0, s.at(row, 0), s.at(row, 1), 1, t.tex, 0, 0, 0, 0, 0)
+	if mips { m.generate_mips(blit, t.tex) }
+	m.end_encoding(blit)
+	return true
+}

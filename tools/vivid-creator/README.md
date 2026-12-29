@@ -592,7 +592,7 @@ virtual bool gfx::Device::readTexturePixelAsync(
 ```
 
 It returns `false` on unsupported implementations. For now only
-`engine/gfx/metal/GfxMetal.mm` overrides it, using a Metal
+`engine/gfx/metal/fledge/MetalDevice.mm` overrides it, using a Metal
 texture-to-shared-buffer blit with a 256-byte padded row, asynchronous
 command-buffer completion, owner-thread callback on a later frame,
 and explicit **BGRA8 → canonical RGBA8** channel conversion.

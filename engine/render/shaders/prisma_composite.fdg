@@ -107,7 +107,7 @@ fn has_bars() -> bool { return true }
 fn has_graph() -> bool { return true }
 
 @vertex
-fn screen_vertex(@location(0) at: vec2) -> post.Corner { return post.corner(at) }
+fn vs_main(@location(0) at: vec2) -> post.Corner { return post.corner(at) }
 
 fn noise(p: vec2) -> float {
 	return fract(sin(dot(p, vec2(12.9898, 78.233)))*43758.5453)
@@ -183,7 +183,7 @@ fn water_wave(p: vec2, t: float, w: vec4) -> float {
 }
 
 @fragment
-fn composite(
+fn fs_main(
 	corner: post.Corner,
 	@slot(0) u: Look,
 	@slot(0) scene: texture2d,
