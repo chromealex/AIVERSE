@@ -1,0 +1,1 @@
+cd @WORK@; python3 mini2.py && cd mini2 && gcc -O0 -std=gnu11 -fwrapv -fno-math-errno -ffp-contract=off -fno-strict-aliasing -w -c nemi_fdg.c -o ../gx/o2/fdg.new.o && mv ../gx/o2/fdg.new.o ../gx/o2/fdg.o; echo fdg
