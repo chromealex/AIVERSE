@@ -69,7 +69,6 @@
 
 #include "engine/data/Json.h"
 #include "engine/data/AssetLicenses.h"
-#include "engine/pack/FileCopy.h"
 #include "engine/pack/Pack.h"
 #include "engine/pack/PackWriter.h"
 #include "engine/pack/ProtectedKey.h"
@@ -80,7 +79,6 @@
 #include "ShellPath.h"
 #include "tools/nemibuild/FileRules.h"
 #include "tools/nemibuild/TextureCompress.h"
-#include "tools/nemibuild/fledge/BuildModules.h"
 #include "tools/nemibuild/fledge/Platforms.h"
 #include "tools/nemibuild/Toolchains.h"
 #include "tools/nemibuild/ToolchainUtil.h"
@@ -156,16 +154,6 @@ double physicalMemoryGiB() {
 // (apps/client/SceneMain.cpp, CMake NEMI_SCENE_CLIENT) and only its own files, no engine/assets.
 bool sceneClient(const Options& o) { return o.gameJson.getStr("module", "") == "scene"; }
 
-// What the project's files show that it needs of the engine: read once, for all targets.
-nemi::fledge::ProjectUse& used(const Options& o) {
-    static nemi::fledge::ProjectUse use = [&] {
-        const auto folder = o.path("project").generic_u8string();
-        return nemi::fledge::ProjectUse(std::string(folder.begin(), folder.end()), o.gameJson.dump(-1));
-    }();
-    use.target(o.at("profile"));
-    return use;
-}
-
 void step(const std::string& s) { std::cout << "\n==> " << s << std::endl; }
 void info(const std::string& s) { std::cout << "    " << s << std::endl; }
 [[noreturn]] void die(const std::string& s) { std::cout << "ОШИБКА: " << s << std::endl; std::exit(1); }
@@ -190,34 +178,6 @@ void writeText(const fs::path& p, const std::string& s) {
     std::ofstream f(p, std::ios::binary);
     f << s;
     if (!f) die("не удалось записать " + p.string());
-}
-std::string replaceAll(std::string s, const std::string& a, const std::string& b) {
-    for (size_t pos = 0; (pos = s.find(a, pos)) != std::string::npos; pos += b.size()) s.replace(pos, a.size(), b);
-    return s;
-}
-// fs::copy / copy_file(overwrite_existing) fail on MinGW when the destination exists (see FileCopy.h).
-void copyDir(const fs::path& from, const fs::path& to) {
-    std::error_code ec;
-    // a project's outputs live inside it (Builds/ holds `to` itself when staging the project): never copied
-    const bool project = fs::exists(from / "game.json", ec);
-    if (!project) {
-        if (!nemi::pack::copyTree(from, to, ec)) die("не удалось скопировать " + from.string() + " -> " + to.string() + ": " + ec.message());
-        return;
-    }
-    fs::create_directories(to, ec);
-    for (auto it = fs::directory_iterator(from, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
-        const std::string name = it->path().filename().string();
-        if (name == "Builds" || name == "dist" || name == "logs" || name == "Logs" || name == ".nemi" || name == ".aiverse" || name == "asset-licenses.json") continue;
-        if (it->path().extension() == ".nemi" || it->path().extension() == ".aiverse" || it->path().extension() == ".rtsproj") continue;   // editor project file (current / legacy)
-        std::error_code e2;
-        const bool ok = it->is_directory(e2) ? nemi::pack::copyTree(it->path(), to / name, e2) : nemi::pack::copyFileReplace(it->path(), to / name, e2);
-        if (!ok) die("не удалось скопировать " + it->path().string() + " -> " + (to / name).string() + ": " + e2.message());
-    }
-}
-void copyFile(const fs::path& from, const fs::path& to) {
-    std::error_code ec;
-    if (to.has_parent_path()) fs::create_directories(to.parent_path(), ec);   // e.g. Builds/android removed by the user
-    if (!nemi::pack::copyFileReplace(from, to, ec)) die("не удалось скопировать " + from.string() + " -> " + to.string() + ": " + ec.message());
 }
 // ------------------------------------------------------------------ content pack
 // "~/x", "${HOME}/x" and paths relative to the project.
@@ -421,12 +381,12 @@ fs::path contentPack(Options& o) {
     std::string err;
     // Engine assets only some games need: the road paint atlas (RoadView draws a generated one without it).
     nemi::pack::IgnoreRules engineRules;
-    if (!used(o).roads()) engineRules.add("roads/markings.png");
-    if (!used(o).engineMaterials()) {
+    if (!o.is("roads")) engineRules.add("roads/markings.png");
+    if (!o.is("engine materials")) {
         engineRules.add("materials/");
         info("engine/materials не нужен проекту (материалы копируются в проект): не входит в пак");
     }
-    if (!used(o).physisFx()) {
+    if (!o.is("physis fx")) {
         engineRules.add("fx/physis/");
         info("engine/fx/physis (огонь и дым PHYSIS) не нужен проекту — в данных нет блока physis: не входит в пак");
     }
@@ -506,40 +466,6 @@ fs::path contentPack(Options& o) {
     return out;
 }
 
-// Places the content next to a packaged game: content.rpak, or the loose folders with --no-pack.
-void placeContent(Options& o, const fs::path& contentDir) {
-    if (o.is("pack")) {
-        fs::create_directories(contentDir);
-        copyFile(contentPack(o), contentDir / "content.rpak");
-    } else {
-        copyDir(gameContent(o), contentDir);
-        std::error_code ec;
-        fs::remove(contentDir / nemi::fledge::kWebGpuPackPath, ec);   // as in the pack
-        if (!sceneClient(o)) {
-            copyDir(o.path("engine") / "engine" / "assets", contentDir / "engine");
-            if (!used(o).engineMaterials()) fs::remove_all(contentDir / "engine" / "materials", ec);   // as in the pack
-            if (!used(o).physisFx()) fs::remove_all(contentDir / "engine" / "fx" / "physis", ec);              // as in the pack
-        }
-    }
-}
-
-std::string byteList(const uint8_t* data, size_t size);
-// The content pack of the target, plus (protected build, Stage 5) NEMI_PROTECT_CONTENT: the pack's TOC digest,
-// so the binary accepts only its own pack. Empty clears a cached value on reconfigure.
-std::string packVar(Options& o) {
-    if (!o.is("pack")) return " -DNEMI_CONTENT_PACK= -DNEMI_PROTECT_CONTENT=";
-    const fs::path pack = contentPack(o);
-    std::string out = " -DNEMI_CONTENT_PACK=" + quote(pack), digest;
-    if (o.is("protected")) {
-        std::string err;
-        auto p = nemi::pack::Pack::openFile(pack.string(), &o.protectKey, &err);   // the TOC is sealed too
-        if (!p) die("защищённая сборка: не открыть ресурс-пак для привязки: " + err);
-        if (!p->encrypted()) die("защищённая сборка: ресурс-пак не зашифрован");
-        digest = byteList(p->tocDigest().data(), p->tocDigest().size());
-    }
-    return out + " -DNEMI_PROTECT_CONTENT=" + digest;
-}
-
 // Protected build (docs/protected-build.md): "protected", "strip", "key source" and "key server" are only set for one.
 bool serverKeyOn(const Options& o) { return o.at("key source") == "server"; }
 void makeKeys(Options& o) {
@@ -560,172 +486,44 @@ std::string byteList(const uint8_t* data, size_t size) {
     for (size_t i = 0; i < size; ++i) { char b[8]; std::snprintf(b, sizeof b, "%s0x%02x", i ? "," : "", data[i]); bytes += b; }
     return bytes;
 }
-// Native-build variables of the protected build (empty / OFF clears a cached value, so a cached CMake
-// tree returns to an ordinary build on reconfigure):
-//   NEMI_PROTECT_STRIP        hidden symbol visibility + symbol-table strip (Stage 3)
-//   NEMI_PROTECTED_KEY        scrambled resource key ("derived") or scrambled build secret ("server")
-//   NEMI_PROTECT_SERVER_URL / _BUILD_ID / _KCV / _CACHE   online key source (Stage 4)
-//   NEMI_PROTECT_SHARE / _PERM   the build's own key layout (Stage 5): KEY is wrapped with it
-//   NEMI_PROTECT_ANTIDEBUG      refuse to unlock the content under a debugger (game.json protection.antiDebug)
-//   NEMI_PROTECT_OBF_SEED       per-build obfuscation seed (game.json protection.obfuscateCode, default on)
-// NEMI_PROTECT_CONTENT (the pack's TOC digest) comes with packVar, since it is per target.
-std::string protectVar(const Options& o) {
-    std::string out = std::string(" -DNEMI_PROTECT_STRIP=") + (o.is("strip") ? "ON" : "OFF");
-    std::string key, url, build, kcv, cache, share, perm, antiDebug;
-    if (o.is("protected")) {
-        share = byteList(o.keyLayout.share.data(), o.keyLayout.share.size());
-        perm = byteList(o.keyLayout.perm.data(), o.keyLayout.perm.size());
-        antiDebug = o.gameJson["protection"].getBool("antiDebug", false) ? "1" : "0";
-        if (serverKeyOn(o)) {
-            const nemi::pack::Key s = nemi::pack::wrapBuildKey(o.buildSecret, o.keyLayout);
-            key = byteList(s.data(), s.size());
-            std::string u = o.at("key server");
-            nemi::pack::maskWithLayout(reinterpret_cast<uint8_t*>(u.data()), u.size(), o.keyLayout);   // not in `strings`
-            url = byteList(reinterpret_cast<const uint8_t*>(u.data()), u.size());
-            build = byteList(o.buildId.data(), o.buildId.size());
-            const nemi::pack::KeyCheck c = nemi::pack::keyCheck(o.protectKey);
-            kcv = byteList(c.data(), c.size());
-            cache = o.gameJson["protection"].getBool("offlineAfterActivation", true) ? "1" : "0";
-        } else {
-            const nemi::pack::Key s = nemi::pack::wrapBuildKey(o.protectKey, o.keyLayout);
-            key = byteList(s.data(), s.size());
-        }
-    }
-    out += " -DNEMI_PROTECTED_KEY=" + key + " -DNEMI_PROTECT_SERVER_URL=" + url + " -DNEMI_PROTECT_BUILD_ID=" + build +
-           " -DNEMI_PROTECT_KCV=" + kcv + " -DNEMI_PROTECT_CACHE=" + cache + " -DNEMI_PROTECT_SHARE=" + share +
-           " -DNEMI_PROTECT_PERM=" + perm + " -DNEMI_PROTECT_ANTIDEBUG=" + antiDebug;
-    std::string seed;
-    if (o.is("protected") && o.gameJson["protection"].getBool("obfuscateCode", true)) {
-        char b[24];
-        std::snprintf(b, sizeof b, "0x%016llx", static_cast<unsigned long long>(o.obfSeed));
-        seed = b;
-    }
-    out += " -DNEMI_PROTECT_OBF_SEED=" + seed;
-    return out;
-}
-// Explicit optional engine modules for packaged clients. Without a declaration
-// preserve the historical CMake defaults; an empty array selects none.
-static std::string engineModuleSelection(const Options& o);
-// Simulation numeric mode of the whole build (docs/numeric-mode.md) plus the module selection. Always explicit, so a
-// reused CMake cache follows the project: --numeric-mode, else game.json simulation.numericMode, else float.
-std::string engineModuleVars(const Options& o) {
-    const bool meshPhysics=!sceneClient(o)&&used(o).meshPhysics();
-    return " -DNEMI_NUMERIC_MODE=" + (o.at("numeric mode").empty() ? std::string("float") : o.at("numeric mode")) +
-           engineModuleSelection(o) + (meshPhysics?" -DNEMI_ENABLE_PHYSICS=ON":" -DNEMI_ENABLE_PHYSICS=OFF");
+std::string packDigest(const Options& o, const fs::path& file) {
+    std::string err;
+    auto p = nemi::pack::Pack::openFile(file.string(), &o.protectKey, &err);   // the TOC is sealed too
+    if (!p) die("защищённая сборка: не открыть ресурс-пак для привязки: " + err);
+    if (!p->encrypted()) die("защищённая сборка: ресурс-пак не зашифрован");
+    return byteList(p->tocDigest().data(), p->tocDigest().size());
 }
 
-// Since 4.1.0 (user decision 2026-12-12, docs/build-size.md) a project without packaging.engineModules is built as ["auto"]:
-// only the optional modules its data needs. ["all"] keeps the earlier default, every module.
-static std::string engineModuleSelection(const Options& o) {
-    try {
-        const auto made = sceneClient(o) ? nemi::fledge::sceneModuleOptions() : used(o).modules();
-        for (const auto& note : made.notes) info(note);
-        return made.flags;
-    } catch (const std::runtime_error& e) {
-        die(e.what());
+// Lines for `protection` of game_options.fdg: the scrambled key of the pack or, with a server, of the build secret; its address, the build
+// and the check of the key; the layout; the seed.
+std::string keyBytes(const Options& o) {
+    const auto bytes = [](const auto& list) { return byteList(list.data(), list.size()); };
+    std::string url, build, check;
+    if (serverKeyOn(o)) {
+        std::string u = o.at("key server");
+        nemi::pack::maskWithLayout(reinterpret_cast<uint8_t*>(u.data()), u.size(), o.keyLayout);   // not in `strings`
+        url = byteList(reinterpret_cast<const uint8_t*>(u.data()), u.size());
+        build = bytes(o.buildId);
+        check = bytes(nemi::pack::keyCheck(o.protectKey));
     }
+    char seed[24];
+    std::snprintf(seed, sizeof seed, "%016llx", static_cast<unsigned long long>(o.obfSeed));
+    return bytes(nemi::pack::wrapBuildKey(serverKeyOn(o) ? o.buildSecret : o.protectKey, o.keyLayout)) + "\n" + url + "\n" + build + "\n" + check + "\n" +
+           bytes(o.keyLayout.share) + "\n" + bytes(o.keyLayout.perm) + "\n" + seed;
 }
 
-// Shipped build size (docs/build-size.md, apps/editor/fledge/BuildSettings.h).
-bool releaseSizeOn(const Options& o) {
-    try { return nemi::fledge::smallBuild(o.gameJson.dump(-1), o.at("profile"), o.at("config")); }
-    catch (const std::exception& e) { die(e.what()); }
-}
-std::string androidAbiFilters(const Options& o) {
-    try { return nemi::fledge::androidAbiFilters(o.gameJson.dump(-1), o.at("config")); }
-    catch (const std::exception& e) { die(e.what()); }
-}
 // The last options of CMake, always there too.
 std::string lookVars(const Options& o) {
     for (const std::string& problem : nemi::platform::gpuSettingsProblems(o.gameJson["gpu"])) die("game.json " + problem);
     return std::string(" -DNEMI_GPU_PREFERENCE=") + nemi::gfx::gpuPreferenceName(nemi::platform::gpuPreferenceFor(o.gameJson, o.at("profile")));   // docs/gpu-choice.md
 }
 
-void writeKeyServerGrant(const Options& o) {
+// Lines: the build, the nonce and the wrapped key.
+std::string keyGrant(const Options& o) {
     namespace pk = nemi::pack;
-    const pk::ServerGrant grant{o.grantNonce, pk::wrapServerKey(o.buildSecret, o.buildId, o.grantNonce, o.protectKey)};
-    const std::string build = pk::toHex(o.buildId.data(), o.buildId.size());
-    Json j = Json::object();
-    j.set("schema", Json::number(int64_t(1)));
-    j.set("game", Json::string(o.at("id")));
-    j.set("version", Json::string(o.at("version")));
-    j.set("buildNumber", Json::number(int64_t(o.number("build"))));
-    j.set("build", Json::string(build));
-    j.set("nonce", Json::string(pk::toHex(grant.nonce.data(), grant.nonce.size())));
-    j.set("wrapped", Json::string(pk::toHex(grant.wrapped.data(), grant.wrapped.size())));
-    j.set("keyServer", Json::string(o.at("key server")));
-    j.set("note", Json::string("Upload to your key server (docs/protected-build.md). Do not ship this file with the game."));
-    const fs::path dir = o.path("out") / "protected-keys";
-    fs::create_directories(dir);
-    const fs::path file = dir / (o.at("id") + "-" + o.at("version") + "-" + o.at("build") + "-" + build.substr(0, 8) + ".json");
-    writeText(file, j.dump(2) + "\n");
-    info("онлайн-ключ: выдача для сервера ключей — " + file.string() + " (загрузите на свой сервер; не публикуйте вместе с игрой)");
-}
-
-// ------------------------------------------------------------------ source export
-// Copies everything the runtime needs into `dst` so the generated project is self-contained.
-// Keep the folder list a literal in this loop: tests/tests_services_build.inc and tests/libraries/*.py read it.
-void exportSources(const Options& o, const fs::path& dst) {
-    for (const char* d : {"engine", "third_party", "platform", "libraries"}) copyDir(o.path("engine") / d, dst / d);
-    copyDir(o.path("engine") / "apps" / "client", dst / "apps" / "client");
-    // Actor projects compile apps/actor/client.cpp into the game client (engine/actor/CMakeLists.txt), voxel projects
-    // the game code of games/voxel-sandbox (its native/CMakeLists.txt; the root CMakeLists adds it when it is there).
-    if (fs::exists(o.path("engine") / "apps" / "actor")) copyDir(o.path("engine") / "apps" / "actor", dst / "apps" / "actor");
-    if (o.gameJson.getStr("module") == "voxel") {
-        const fs::path voxel = fs::path("games") / "voxel-sandbox";
-        if (!fs::exists(o.path("engine") / voxel / "native" / "CMakeLists.txt")) die("проект модуля voxel: в папке движка нет games/voxel-sandbox");
-        copyDir(o.path("engine") / voxel, dst / voxel);
-    }
-    if(fs::exists(o.path("engine") / "tools" / "metal")) copyDir(o.path("engine") / "tools" / "metal", dst / "tools" / "metal"); // optional post-link shader compilation
-    // The root CMakeLists always adds nemi_project_migrate (project format migrations, docs/api-versioning.md).
-    if (fs::exists(o.path("engine") / "tools" / "migrate")) copyDir(o.path("engine") / "tools" / "migrate", dst / "tools" / "migrate");
-    // Desktop exports also get nemi_speech_say (root CMakeLists, editor-time voice line provider).
-    if (fs::exists(o.path("engine") / "tools" / "speech" / "say.cpp")) copyFile(o.path("engine") / "tools" / "speech" / "say.cpp", dst / "tools" / "speech" / "say.cpp");
-    // Every exported nemi_engine runs the same strict check, even with tests disabled.
-    const fs::path ecsCheck = "tools/ecs/check_ecs.py";
-    copyFile(o.path("engine") / ecsCheck, dst / ecsCheck);
-    copyFile(o.path("engine") / "CMakeLists.txt", dst / "CMakeLists.txt");
-    copyFile(o.path("engine") / "LICENSE", dst / "LICENSE");
-    copyFile(tempDir(o) / "project-notices.txt", dst / "project-notices.txt");
-    // Source exports must retain compiled modules even when runtime data is packed.
-    if (fs::exists(o.path("project") / "native" / "CMakeLists.txt"))
-        copyDir(o.path("project") / "native", dst / "native");
-}
-
-// Native plugins are in tools/nemibuild/fledge/plugin_files.fdg.
-// ------------------------------------------------------------------ targets
-// Web + online key: platform/web/protect-activate.js with this build's config, linked with --pre-js. The page
-// activates with the key server before main() (the URL and build id are public anyway: the request shows them).
-std::string webProtectVar(const Options& o, const fs::path& bdir) {
-    if (!serverKeyOn(o)) return " -DNEMI_WEB_PRE_JS=";
-    Json cfg = Json::object();
-    cfg.set("url", Json::string(o.at("key server")));
-    cfg.set("build", Json::string(nemi::pack::toHex(o.buildId.data(), o.buildId.size())));
-    cfg.set("game", Json::string(o.at("id")));
-    cfg.set("cache", Json::fromBool(o.gameJson["protection"].getBool("offlineAfterActivation", true)));
-    std::string js = readText(o.path("engine") / "platform" / "web" / "protect-activate.js");
-    const std::string marker = "/*NEMI_PROTECT_CONFIG*/null";
-    if (js.find(marker) == std::string::npos) die("platform/web/protect-activate.js: нет метки конфигурации");
-    js = replaceAll(js, marker, cfg.dump());
-    const fs::path out = bdir / "gen" / "protect-activate.js";
-    std::error_code ec;
-    fs::create_directories(out.parent_path(), ec);
-    writeText(out, js);
-    info("Web: онлайн-ключ — страница активируется на " + o.at("key server") + " до старта игры (серверу нужен CORS для домена игры)");
-    return " -DNEMI_WEB_PRE_JS=" + quote(out);
-}
-
-void printVersion(bool json) { // build/api-version-policy: one API version for native ABI, Lua, MCP, plugins and projects
-    if (!json) {
-        std::cout << "Nemi " << NEMI_ENGINE_VERSION << " (API " << nemi::kApiVersionString << ", project format "
-                  << nemi::migrate::currentProjectFormat() << ")" << std::endl;
-        return;
-    }
-    Json j = Json::object();
-    j.set("engine", Json::string(NEMI_ENGINE_VERSION));
-    j.set("apiVersion", Json::string(nemi::kApiVersionString));
-    j.set("projectFormat", Json::number(int64_t(nemi::migrate::currentProjectFormat())));
-    std::cout << j.dump(2) << std::endl;
+    const auto wrapped = pk::wrapServerKey(o.buildSecret, o.buildId, o.grantNonce, o.protectKey);
+    return pk::toHex(o.buildId.data(), o.buildId.size()) + "\n" + pk::toHex(o.grantNonce.data(), o.grantNonce.size()) + "\n" +
+           pk::toHex(wrapped.data(), wrapped.size());
 }
 
 // Same library as the MCP operation project_migrate (build/project-migrate-5). Gives an empty text if all went well.
@@ -763,18 +561,13 @@ int main(int argc, char** argv) {
     using nb::tc::pathOf, nb::tc::utf8;
     Options o;
     const auto yes = [](bool on) { return std::string(on ? "1" : ""); };
-    const auto game = [&] { return o.gameJson.dump(-1); };
-    std::map<std::string, nemi::fledge::WebGraphicsPlan> graphics; // of a target
-    const auto web = [&]() -> nemi::fledge::WebGraphicsPlan& {
-        auto& made = graphics[o.at("profile")];
-        if (made.note.empty()) made = nemi::fledge::webGraphicsPlan(game(), o.path("project"));
-        return made;
-    };
     // An empty answer where there is something to do and nothing to say.
     using Answer = std::function<std::string(const std::string&, const std::string&)>;
     const std::map<std::string, Answer> answers = {
         {"set", [&](auto& name, auto& text) { o.facts[name] = text; return ""; }},
-        {"version", [&](auto&, auto&) { printVersion(o.is("json")); return ""; }},
+        {"versions", [&](auto&, auto&) {
+            return std::string(NEMI_ENGINE_VERSION) + "\n" + nemi::kApiVersionString + "\n" + std::to_string(nemi::migrate::currentProjectFormat());
+        }},
         {"migrate", [&](auto&, auto&) { return migrate(o); }},
         {"java", [&](auto&, auto&) { return nb::tc::javaBehind(nb::ToolEnv::current()); }},
         {"install tools", [&](auto& what, auto&) { return nb::installToolchain(what, nb::ToolEnv::current(), info); }},
@@ -795,28 +588,17 @@ int main(int argc, char** argv) {
         {"numeric mode", [&](auto&, auto&) { return numericMode(o); }},
         {"is key server", [&](auto& url, auto&) { return yes(nemi::pack::validKeyServerUrl(url)); }},
         {"make keys", [&](auto&, auto&) { makeKeys(o); return ""; }},
-        {"key grant", [&](auto&, auto&) { writeKeyServerGrant(o); return ""; }},
-        {"small", [&](auto&, auto&) { return yes(releaseSizeOn(o)); }},
+        {"pack digest", [&](auto& file, auto&) { return packDigest(o, pathOf(file)); }},
+        {"key bytes", [&](auto&, auto&) { return keyBytes(o); }},
+        {"key grant", [&](auto&, auto&) { return keyGrant(o); }},
         {"project notices", [&](auto& file, auto&) { nb::collectProjectNotices(o.path("project"), o.path("out"), pathOf(file)); return ""; }},
         {"content pack", [&](auto&, auto&) { return utf8(contentPack(o)); }},
         {"pack folder", [&](auto&, auto&) { return utf8(packDir(o)); }},
         {"audio profile", [&](auto&, auto&) { return audioProfile(o); }},
-        {"export", [&](auto& dir, auto&) { exportSources(o, pathOf(dir)); return ""; }},
-        {"place", [&](auto& dir, auto&) { placeContent(o, pathOf(dir)); return ""; }},
         {"content", [&](auto&, auto&) { return utf8(gameContent(o)); }},
-        {"module options", [&](auto&, auto&) { return engineModuleVars(o); }},
-        {"protect options", [&](auto&, auto&) { return protectVar(o); }},
         {"picture", [&](auto& path, auto&) { return nemi::branding::pictureAnswer("picture", path, ""); }},
         {"png", [&](auto& width, auto& pixels) { return nemi::branding::pictureAnswer("png", width, pixels); }},
         {"look options", [&](auto&, auto&) { return lookVars(o); }},
-        {"pack options", [&](auto&, auto&) { return packVar(o); }},
-        {"abis", [&](auto&, auto&) { return androidAbiFilters(o); }},
-        {"bridge network", [&](auto& release, auto&) { return nemi::fledge::bridgeNetworkSecurityXml(release == "1"); }},
-        {"web exceptions", [&](auto&, auto&) { return nemi::fledge::webExceptions(game()); }},
-        {"web warmup", [&](auto&, auto&) { return nemi::fledge::webShaderWarmup(game(), o.at("shader warmup")); }},
-        {"web graphics", [&](auto&, auto&) { return web().note; }},
-        {"web graphics options", [&](auto&, auto&) { return web().cmakeVars(); }},
-        {"web key options", [&](auto& dir, auto&) { return webProtectVar(o, pathOf(dir)); }},
     };
     nemi::fledge::PlatformWork work;
     work.machine = nb::tc::machine(nb::ToolEnv::current());

@@ -3,8 +3,11 @@
 #include "BrandingOps.h"
 #include "BuildingBridgeOps.h"
 #include "DataOps.h"
+#include "DocumentLightIdentity.h"
 #include "FxOps.h"
+#include "HeatOps.h"
 #include "NativeBuildOps.h"
+#include "NeuralModelOps.h"
 #include "OnlineOps.h"
 #include "PackageTool.h"
 #include "PortOps.h"
@@ -102,6 +105,8 @@ Json find(Workspace& ws, const std::string& what, Json with, const Json& params)
     if (auto answer = speechAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = voiceAnswer(what, with)) return *std::move(answer);
     if (auto answer = brandingAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = neuralAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = heatAnswer(what, with)) return *std::move(answer);
     if (auto answer = buildingAnswer(ws, what, with)) return *std::move(answer);
     return askScript(ws, what, with);
 }
@@ -148,8 +153,20 @@ void save(Workspace& ws, const Json& step) {
 }
 
 void changeMap(Workspace& ws, const Json& step) {
+    const auto put = [&step](Json& document) {
+        if (step["value"].isNull()) document.erase(step.getStr("map"));
+        else document.set(step.getStr("map"), step["value"]);
+    };
+    if (ws.map.data.worldSpace && step.has("checked")) {
+        Json document = ws.map.toJson(), with = Json::object();
+        put(document);
+        with.set("map", std::move(document));
+        const Json made = ws.call("actor_set", with, step.getStr("checked"));
+        if (made.has("error")) throw std::runtime_error(made.getStr("error"));
+        return;
+    }
     ws.map.beginEdit();
-    ws.map.data.extra.set(step.getStr("map"), step["value"]);
+    put(ws.map.data.extra);
     ws.map.touched();
 }
 
@@ -191,6 +208,8 @@ Json around(Workspace& ws, const std::string& needs, Json& params, std::string& 
         } else if (need.starts_with("file:")) file = engineFile(ws, need.substr(5));
         else if (need.starts_with("names:")) out.set(need, namesIn(ws, need.substr(6)));
         else if (need == "map.size") out.set(need, Json::parse("[" + std::to_string(ws.map.data.w) + "," + std::to_string(ws.map.data.h) + "]"));
+        else if (need == "map.world") out.set(need, Json::fromBool(ws.map.data.worldSpace));
+        else if (need == "stamp") out.set(need, newLightStamp());
         else if (need.starts_with("map.")) out.set(need, ws.map.data.extra[need.substr(4)]);
         else if (!open || need == "simulation") continue;
         else if (need.starts_with("text:")) out.set(need, projectAnswer(ws, "texts", Json::parse("[" + Json::string(need.substr(5)).dump(-1) + "]"))->items()[0]);

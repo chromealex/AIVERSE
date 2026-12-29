@@ -26,11 +26,11 @@ void check(const std::string& got, const std::string& want) {
 
 int main() {
     std::set<std::string> names;
-    for (const char* group : {"balance", "cloud", "curves", "fog", "fx", "haptics", "online", "packages", "port", "project", "sound", "ui", "voice"})
+    for (const char* group : {"balance", "branding", "building", "cloud", "curves", "fog", "fx", "haptics", "heat", "light", "neural", "online", "packages", "port", "project", "sound", "ui", "voice"})
         for (const auto& op : fledge::editorOps(group)) {
             NEMI_TEST_CHECK(names.insert(op.name).second && !op.about.empty() && op.schema.starts_with("{"));
         }
-    NEMI_TEST_CHECK(names.size() == 103);
+    NEMI_TEST_CHECK(names.size() == 125);
     NEMI_TEST_CHECK(fledge::editorOps("none").empty());
 
     check(step("packages", "package_add", R"({"id":"stone@^1.0","force":true})"),
@@ -171,6 +171,25 @@ int main() {
           R"({"result":{"changed":false,"resolved":{"enabled":true,"microphoneReason":"Talk to other players with voice chat.","mode":"ptt","channel":"team"},)"
           R"("version":"true","ok":true,"summary":"game.json: voice unchanged"}})");
     check(step("voice", "voice_simulate", R"({"channel":"x"})"), "! channel: team, all or proximity");
+    // Buildings and bridges: names of files and numbers are checked before the engine builds.
+    const char* styles = R"({"dir":"/game","names:engine/assets/building-styles":["README.md","modern.json"]})";
+    check(step("building", "building_generate", R"({"name":"a","style":"old"})", styles), "! unknown building style: 'old'");
+    check(step("building", "building_generate", R"({"name":"a","style":"modern","detail":"lod2","windowLighting":"all","seed":-3})", styles),
+          R"({"ask":["building.house",{"name":"a","style":"modern","yaw":0,"detail":3,"lods":false,"seed":0,"targetTriangles":0,"windowLighting":2,"structure":"residence"}]})");
+    check(step("building", "bridge_generate", R"({"name":"a","scheme":"combined"})", styles),
+          R"({"ask":["building.bridge",{"name":"a","scheme":"combined","material":"steel","detail":0,"lods":false,"seed":42,"targetTriangles":0,"yaw":0,"style":"modern"}]})");
+    check(step("building", "building_module_list", R"({"sceneId":"9223372036854775808"})"), "! Invalid building scene ID");
+    // Neural networks: a file inside of the game, and numbers of the host rounded.
+    check(step("neural", "neural_model_info", R"({"model":"../a.onnx"})", R"({"dir":"/game"})"), "! model: use a path relative to the game folder");
+    check(step("neural", "neural_benchmark", R"({"model":"a.onnx","runs":4})", R"({"dir":"/game","got":[{"ms":0.0123456,"multiplyAdds":24,"frames":4,"parts":[{"row":"neural.gemm","calls":8,"ns":30000}]}]})"),
+          R"({"result":{"runs":4,"cpuMs":0.0123,"multiplyAdds":24,"cpuGmacs":0.002,"gpu":"unavailable in a headless host","profile":[{"row":"neural.gemm","callsPerRun":2,"cpuMs":0.0075,"share":1}],"summary":"0.012346 ms per CPU run"}})");
+    // Branding: both blocks of game.json are looked at and saved together.
+    const char* icon = R"({"icons":{"padding":null,"image":"b.png"},"merge":true})";
+    check(step("branding", "branding_set", icon, R"({"dir":"/game","manifest.icons":{"image":"a.png","padding":0.1}})"),
+          R"({"ask":["branding.look",{"icons":{"image":"b.png"},"splash":null}]})");
+    check(step("branding", "branding_set", icon, R"({"dir":"/game","manifest.icons":{"image":"a.png"},"got":[{"master":"b.png","warnings":[]}]})"),
+          R"({"save":["icons","splash"],"value":[{"image":"b.png"},null],"history":"Edit project branding","note":"иконки и заставка","result":{"resolved":)"
+          R"({"iconMaster":"b.png","splashEnabled":false,"splashMode":"none"},"warnings":[],"ok":true,"summary":"game.json: icons / splash updated"}})");
     // Effects: nothing is written before the engine's loader has seen it, and fx.json keeps its comments.
     check(step("fx", "fx_set", R"({"name":"a","text":"{"})"), "! invalid JSON, not saved: JSON error at 1:2: expected key");
     check(step("fx", "fx_set", R"({"name":"a","text":"{}"})", R"({"dir":"/game","got":[{"errors":["e"],"warnings":[],"emitters":0}]})"),

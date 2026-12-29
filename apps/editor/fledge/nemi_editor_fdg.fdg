@@ -6,7 +6,9 @@ use agent_work
 use agent_runs as agent_journal
 use app_icons
 use icon_set
+use heat_ops
 use launch_look
+use light_ops
 use launch_screens as launch
 use asset_links as links
 use asset_moves as moves
@@ -83,6 +85,7 @@ use wizard_tutorial
 use voice_ops
 use branding_ops
 use building_ops
+use neural_ops
 use world_tree
 
 // Links in files of models (ResourceRepair.h).
@@ -1472,6 +1475,9 @@ fn _ops(group: str) -> [ops.Op] {
 		"graph_drafts" => graph_drafts.table()
 		"graph_links" => graph_links.table()
 		"haptics" => haptics_ops.table()
+		"heat" => heat_ops.table()
+		"light" => light_ops.table()
+		"light_rules" => light_ops.rules()
 		"online" => online_ops.table()
 		"packages" => package_ops.table()
 		"port" => port_ops.table()
@@ -1486,6 +1492,7 @@ fn _ops(group: str) -> [ops.Op] {
 		"studio_plugins" => studio_plugins.table()
 		"ui" => ui_ops.table()
 		"branding" => branding_ops.table()
+		"neural" => neural_ops.table()
 		"building" => building_ops.table()
 		"voice" => voice_ops.table()
 		"voice_rules" => voice_ops.rules()
