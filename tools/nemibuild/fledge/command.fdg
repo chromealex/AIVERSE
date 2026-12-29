@@ -378,12 +378,13 @@ fn _targets(w: platforms.Work) -> [str] {
 }
 
 // Studio shows it in the window of builds: only the content as it would be in the build.
-fn _estimate(w: platforms.Work, target: str) {
-	let pack = w.ask("content pack", "", "")
+fn _estimate(w: platforms.Work, target: str) -> ! {
+	let pack = w.contents("content pack")?
 	let to = chains.inside(w.m, w.facts["out"], target+"/size-report.json")
 	if let _ = fs.make_dir(chains.folder(w.m, to)) {}
 	if let _ = fs.copy(chains.inside(w.m, chains.folder(w.m, pack), "size-report.json"), to) {}
 	w.say("оценка "+target+": "+to)
+	return
 }
 
 fn _notices(w: platforms.Work, target: str) -> ! {
@@ -478,7 +479,7 @@ fn run(w: platforms.Work, args: [str]) -> int! {
 			w.say(target+": "+(contains(flags, "NEMI_BUILD_STRATA") ? flags : "legacy defaults"))
 		} else {
 			_needs(w)
-			_estimate(w, target)
+			_estimate(w, target)?
 		}
 	}
 	return 0

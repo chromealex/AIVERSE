@@ -1,0 +1,88 @@
+// The way that a clip moves its figure, as whole numbers for each tick of the simulation (libraries/include/nemilib/animation/RootMotionBaker.h). A
+// step is [x, y, z, part of a turn] in 65536ths.
+// GPU-TWIN: exempt: once for a clip that is imported.
+use answer
+use game_data as data
+use math
+use vector
+
+const _ONE = 65536
+const _MOST_STEPS = 65536
+const _MOST_CLIPS = 1024
+
+fn _whole(v: f64) -> long! {
+	if !(abs(v)<=1000.0) { fail("root bake: nonfinite or excessive movement") }
+	let x = v*65536.0
+	return x<0.0 ? -long(floor(-x+0.5)) : long(floor(x+0.5))
+}
+
+value struct TrackStep {
+	turn: vec4
+	place: vec3
+}
+
+fn steps(moved: [TrackStep]) -> [long]! {
+	let out: [long] = []
+	for m in moved {
+		let ahead = vector.rotate(m.turn, vec3(0.0, 0.0, 1.0))
+		let yaw = math.atan2(f64(ahead.x), f64(ahead.z))/6.28318530717958647692
+		for v in [f64(m.place.x), f64(m.place.y), f64(m.place.z), yaw] { push(out, _whole(v)?) }
+	}
+	return out
+}
+
+value struct TrackHead {
+	id: long
+	rate, steps: int
+	loop: bool
+}
+
+fn _long(v: long) -> data.Node = data.Node { kind: data.NUMBER, text: str(v), names: [], items: [] }
+
+fn document(clips: [TrackHead], numbers: [long]) -> data.Node {
+	let out: [data.Node] = []
+	var at = 0
+	for c in clips {
+		let from = at
+		let rows = map(range(0, c.steps), i => answer.list([_long(numbers[from+4*i]), _long(numbers[from+4*i+1]), _long(numbers[from+4*i+2]), _long(numbers[from+4*i+3])]))
+		at += 4*c.steps
+		push(out, answer.object(["id", "rate", "loop", "frames"], [_long(c.id), data.number_of(c.rate), answer.flag(c.loop), answer.list(rows)]))
+	}
+	return answer.object(["format", "tracks"], [data.text_of("aiverse-root-motion-v1"), answer.list(out)])
+}
+
+fn _number(x: data.Node) -> long {
+	if x.kind!=data.NUMBER { return 0 }
+	if is_long(x.text) { return long(x.text) }
+	return is_f64(x.text) ? long(f64(x.text)) : 0
+}
+
+// For each clip [id, rate, loop, steps] and its steps.
+fn read(d: data.Node) -> [long]! {
+	let clips = data.member(d, "tracks")
+	if d.kind!=data.OBJECT||data.text_in(d, "format", "")!="aiverse-root-motion-v1"||clips.kind!=data.LIST||len(clips.items)>_MOST_CLIPS { fail("root bake: unsupported track document") }
+	let used: {long: bool} = {}
+	let out: [long] = []
+	for c in clips.items {
+		let rows = data.member(c, "frames")
+		let id = _number(data.member(c, "id"))
+		let rate = _number(data.member(c, "rate"))
+		if c.kind!=data.OBJECT||rows.kind!=data.LIST||id<=0||id>2147483647||rate<10||rate>240||has(used, id) { fail("root bake: corrupt clip header") }
+		used[id] = true
+		for v in [id, rate, answer.truth(c, "loop", false) ? long(1) : long(0), long(len(rows.items))] { push(out, v) }
+		var good = len(rows.items)>0&&len(rows.items)<=_MOST_STEPS
+		for r in rows.items {
+			if r.kind!=data.LIST||len(r.items)!=4 { fail("root bake: corrupt fixed row") }
+			for x in r.items {
+				if x.kind!=data.NUMBER { fail("root bake: row not integer") }
+			}
+			for k in 0..4 {
+				let v = _number(r.items[k])
+				if abs(v)>(k<3 ? long(1000*_ONE) : long(_ONE/2)) { good = false }
+				push(out, v)
+			}
+		}
+		if !good { fail("root bake: invalid fixed frame values") }
+	}
+	return out
+}

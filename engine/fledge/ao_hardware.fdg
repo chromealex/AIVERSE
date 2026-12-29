@@ -1,0 +1,648 @@
+// Shadows in corners with the ray tracing hardware of the graphics card (engine/render/LumaWeaveHybridAoNativeOpaque{Plan,Owner,Validity,Validation}.h):
+// the same rigid models without holes that the trees in software have, in structures that the hardware builds. Their triangles are copied first, with
+// sides that cannot point outside, and the card finds out whether all were right: one bad triangle makes the whole scene worth nothing.
+// GPU-TWIN: ao_hardware.fdg of the shaders. SIMD: exempt, a list of models for each picture
+use ao_build as build
+use ao_covers
+use ao_passes as passes
+use ao_regions as regions
+use ao_scratch as scratch
+use gpu
+use gpu_rays
+
+const FAN: long = 128 // words that one step puts together
+const _MOST = 1024 // models, and places of them
+
+// The kernels, in the order in which C makes them.
+const GATHER = 0
+const PACK = 1
+const ALL_RIGHT = 2
+const QUERY = 3
+const SHORTER = 4
+const TRACE = 5
+const HINTED = 6
+const COUNT = 7
+const COMPARE = 8
+const ANSWERS = 9
+const KERNELS = 10
+
+// HybridAoNativeOpaqueStatus
+const NOTHING = 0
+const WRONG = 1
+const TOO_MUCH = 2
+const BUSY = 3
+const NO_ROOM = 4
+const NOT_STAGED = 5
+const NOT_BUILT = 6
+const DONE = 7
+const SAME = 8
+const BROKEN = 9
+
+// Words of the steps that put `count` words together until one is left: they go to `a` and `b` in turns.
+value struct AoSteps {
+	a, b, work: long // work 0: too many
+}
+
+fn steps_of(count: long) -> AoSteps {
+	if count<=0||count>build.MOST { return AoSteps { a: 0, b: 0, work: 0 } }
+	var a: long = 0
+	var b: long = 0
+	var work: long = 0
+	var odd = false
+	var n = count
+	while true {
+		let next = (n+FAN-1)/FAN
+		work += n+next
+		if next==1 { break }
+		if odd { b = max(b, next) } else { a = max(a, next) }
+		odd = !odd
+		n = next
+	}
+	return AoSteps { a, b, work }
+}
+
+fn holds(g: gpu.Gpu, b: build.AoBuffer, bytes: long) -> bool {
+	if bytes==0||b.handle==0||bytes>b.bytes { return false }
+	if let i = gpu.buffer_info(g, int(b.handle)) { return i.bytes>=bytes }
+	return false
+}
+
+fn hardware(g: gpu.Gpu) -> bool {
+	let backend = int(gpu.fact(g, gpu.BACKEND))
+	return gpu.healthy(g)&&gpu.can(g, gpu.COMPUTE)&&gpu.can(g, gpu.RAYS)&&gpu.fact(g, gpu.RAY_HARDWARE)!=0&&(backend==gpu.METAL||backend==gpu.VULKAN)
+}
+
+fn still_same(g: gpu.Gpu, fence: long) -> bool = gpu.healthy(g)&&gpu.fence(g)==fence
+
+// What to build
+
+// HybridAoNativeOpaqueChunk
+@c value struct AoHardModel {
+	id, revision: u64
+	first, count: u32 // triangles
+	source: build.AoSource
+}
+
+// HybridAoNativeOpaqueInstance: `model` is a place in the list, the rest is AccelInstance.
+@c value struct AoHardCopy {
+	model: u32
+	x, y, z: vec4
+	user: u32
+	mask, flags: u8
+	bottom: u32
+}
+
+@c value struct AoHardPlan {
+	source, view, still, revision: u64 // `still` 0: the scene may be another one in the next picture
+	fence, bytes, work: long
+	triangles: u32 // 0: there is no plan
+	models, copies: u32
+}
+
+@c value struct AoHardAsk {
+	source, view, still, revision: u64
+	memory, work: long
+	most_triangles: u32
+	good: bool // all that is known without the lists is right
+}
+
+fn _no_plan() -> AoHardPlan = AoHardPlan { source: 0, view: 0, still: 0, revision: 0, fence: 0, bytes: 0, work: 0, triangles: 0, models: 0, copies: 0 }
+
+fn _stays(m: mat4) -> bool {
+	for c in 0..4 {
+		for r in 0..4 {
+			if m[c][r]!=(c==r ? 1.0 : 0.0) { return false }
+		}
+	}
+	return true
+}
+
+fn _whole_model(g: gpu.Gpu, s: build.AoSource, triangles, fence: long) -> bool {
+	return build.source_good(g, s, fence)&&!s.holes.enabled&&long(s.first_good)==0&&long(s.count)/3==triangles&&_stays(s.world)
+}
+
+const _SLOTS = 4096 // of a table from numbers of models to places in the list
+
+fn _slot(table: [int], models: [AoHardModel], id: u64) -> int {
+	var at = int((id^id>>12^id>>24^id>>36^id>>48)&u64(_SLOTS-1))
+	while table[at]!=0&&models[table[at]-1].id!=id { at = (at+1)&(_SLOTS-1) }
+	return at
+}
+
+// `models` and `copies` have as many places as `wishes` and `given`.
+fn plan(g: gpu.Gpu, a: AoHardAsk, wishes: [regions.AoWish], sources: [build.AoSource], given: [regions.AoCopy], models: [AoHardModel], copies: [AoHardCopy]) -> AoHardPlan {
+	let fence = gpu.fence(g)
+	if !a.good||fence==0||fence<=gpu.done_fence(g)||!hardware(g)||len(wishes)==0||len(wishes)>_MOST||len(given)==0||len(given)>_MOST { return _no_plan() }
+	let table: [int] = array(_SLOTS, 0)
+	let room = long(a.most_triangles)
+	var triangles: long = 0
+	for i in 0..len(wishes) {
+		let w = wishes[i]
+		let n = long(w.triangles)
+		if w.id==0||w.revision!=1||w.order!=1||n==0||n>room-triangles||long(w.count)!=1 { return _no_plan() }
+		let slot = _slot(table, models, w.id)
+		if table[slot]!=0 { return _no_plan() }
+		let s = sources[int(w.first)]
+		if !_whole_model(g, s, n, fence) { return _no_plan() }
+		models[i] = AoHardModel { id: w.id, revision: w.revision, first: triangles, count: n, source: s }
+		table[slot] = i+1
+		triangles += n
+	}
+	let used: [bool] = array(len(wishes), false)
+	for i in 0..len(given) {
+		let c = given[i]
+		// The hardware tells the number of a place in 24 bits.
+		if c.id!=u64(i+1)||c.part==0 { return _no_plan() }
+		let which = table[_slot(table, models, c.part)]-1
+		if which<0 { return _no_plan() }
+		let p = ao_covers.place(c.world, vec3(0.0))
+		if p.good==0 { return _no_plan() }
+		copies[i] = AoHardCopy {
+			model: which, x: vec4(p.x.x, p.y.x, p.z.x, p.move.x), y: vec4(p.x.y, p.y.y, p.z.y, p.move.y), z: vec4(p.x.z, p.y.z, p.z.z, p.move.z), user: i+1, mask: 1,
+			flags: 5, bottom: 0
+		} // seen by rays for what is not clear, from both sides, without asking a shader
+		used[which] = true
+	}
+	for u in used {
+		if !u { return _no_plan() }
+	}
+	let steps = steps_of(triangles)
+	if steps.work==0 { return _no_plan() }
+	let bytes = triangles*64+4*(steps.a+steps.b+1)
+	let work = triangles*2+len(given)+steps.work
+	if bytes>a.memory||work>a.work { return _no_plan() }
+	return AoHardPlan { source: a.source, view: a.view, still: a.still, revision: a.revision, fence, bytes, work, triangles, models: len(wishes), copies: len(given) }
+}
+
+fn _same_buffer(a, b: build.AoBuffer) -> bool = a.handle==b.handle&&a.bytes==b.bytes
+
+fn _same_source(a, b: build.AoSource) -> bool {
+	return _same_buffer(a.vertices, b.vertices)&&_same_buffer(a.indices, b.indices)&&a.vertex_at==b.vertex_at&&a.stride==b.stride&&a.vertices_count==b.vertices_count&&a.first==b.first&&
+		a.count==b.count&&a.first_good==b.first_good&&a.bindable==b.bindable&&!a.holes.enabled&&!b.holes.enabled
+}
+
+fn _same_row(a, b: vec4) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w
+
+// Whether what was built for `a` is right for `b` too.
+fn same_plan(a: AoHardPlan, models: [AoHardModel], copies: [AoHardCopy], b: AoHardPlan, new_models: [AoHardModel], new_copies: [AoHardCopy]) -> bool {
+	if a.still==0||a.still!=b.still||a.source!=b.source||a.triangles!=b.triangles||a.models!=b.models||a.copies!=b.copies { return false }
+	for i in 0..int(a.models) {
+		let x = models[i]
+		let y = new_models[i]
+		if x.id!=y.id||x.revision!=y.revision||x.first!=y.first||x.count!=y.count||!_same_source(x.source, y.source) { return false }
+	}
+	for i in 0..int(a.copies) {
+		let x = copies[i]
+		let y = new_copies[i]
+		if x.model!=y.model||x.user!=y.user||x.mask!=y.mask||x.flags!=y.flags||!_same_row(x.x, y.x)||!_same_row(x.y, y.y)||!_same_row(x.z, y.z) { return false }
+	}
+	return true
+}
+
+// Copies the triangles of all models one after another, with sides counted from the first corner of each model, and writes for each whether it was right.
+fn stage(g: gpu.Gpu, gather, pack: int, p: AoHardPlan, models: [AoHardModel], places, sides, right: build.AoBuffer) -> bool {
+	let fence = gpu.fence(g)
+	let triangles = long(p.triangles)
+	let count = int(p.models)
+	if gather==0||pack==0||!gpu.healthy(g)||gpu.fact(g, gpu.RAY_HARDWARE)==0||p.source==0||p.view==0||fence==0||p.fence!=fence||fence<=gpu.done_fence(g) { return false }
+	if triangles==0||triangles>build.MOST||count==0||count>_MOST { return false }
+	let to = [places, sides, right]
+	let each: [long] = [48, 12, 4]
+	for i in 0..3 {
+		if !holds(g, to[i], triangles*each[i]) { return false }
+		for j in 0..i {
+			if to[i].handle==to[j].handle { return false }
+		}
+	}
+	var at: long = 0
+	for i in 0..count {
+		let m = models[i]
+		let n = long(m.count)
+		if m.id==0||m.revision!=1||long(m.first)!=at||n==0||n>triangles-at||!_whole_model(g, m.source, n, fence) { return false }
+		for b in to {
+			if b.handle==m.source.vertices.handle||b.handle==m.source.indices.handle { return false }
+		}
+		at += n
+	}
+	if at!=triangles { return false }
+	let used = [int(places.handle), int(sides.handle), int(right.handle)]
+	for i in 0..count {
+		let m = models[i]
+		if !build.gather(g, gather, m.source, vec3(0.0), places, long(m.first), triangles)||!still_same(g, fence) { return false }
+		let u: [u32] = array(4, 0)
+		u[0] = m.first
+		u[1] = m.count
+		u[2] = p.triangles
+		if !gpu.run(g, pack, used, u, long(m.count), 1)||!still_same(g, fence) { return false }
+	}
+	return true
+}
+
+// Whether all triangles were right, as one word in `out`.
+fn all_right(g: gpu.Gpu, kernel: int, from, a, b, out: build.AoBuffer, triangles, work: long) -> bool {
+	let steps = steps_of(triangles)
+	let fence = gpu.fence(g)
+	if kernel==0||steps.work==0||steps.work>work||fence==0||fence<=gpu.done_fence(g)||!gpu.healthy(g)||!gpu.can(g, gpu.COMPUTE) { return false }
+	let backend = int(gpu.fact(g, gpu.BACKEND))
+	if backend!=gpu.METAL&&backend!=gpu.VULKAN&&!(backend==gpu.GLES&&gpu.can_with(g, gpu.GLES_RESOURCES, 2, 0)) { return false }
+	let all = [from, a, b, out]
+	let need = [triangles*4, steps.a*4, steps.b*4, 4]
+	for i in 0..4 {
+		if need[i]==0 {
+			if all[i].handle!=0||all[i].bytes!=0 { return false }
+			continue
+		}
+		if !holds(g, all[i], need[i]) { return false }
+		for j in 0..i {
+			if all[i].handle==all[j].handle { return false }
+		}
+	}
+	var input = from
+	var odd = false
+	var n = triangles
+	while true {
+		let next = (n+FAN-1)/FAN
+		let to = next==1 ? out : odd ? b : a
+		let u: [u32] = array(4, 0)
+		u[0] = n
+		u[1] = next
+		if !gpu.run(g, kernel, [int(input.handle), int(to.handle)], u, next, 1)||!still_same(g, fence) { return false }
+		if next==1 { return true }
+		input = to
+		n = next
+		odd = !odd
+	}
+	return false
+}
+
+// Three whole scenes that never change, used again as long as the scene stands still
+
+@c value struct AoHardRoom {
+	places, sides, right, a, b, all: build.AoBuffer
+	fence, bytes, build: long
+	top, bottoms: u32
+	ready, leaving: bool // `leaving`: the card has to be done before its bytes are free
+}
+
+@c value struct AoHardState {
+	status: int
+	busy, broken, known, reused: bool
+	staging, building, work: long
+	bottoms, copies: u32
+}
+
+// What all rooms on the card may take together, asked in C: gfx::GpuAllocationBudget.
+const RESERVE = 0
+const RETIRE = 1
+const COLLECT = 2
+const LEFT = 3 // -1: there is no limit
+
+struct Hard {
+	g: gpu.Gpu
+	kernel: fn(int) -> int
+	ledger: fn(int, long) -> long
+	s: [AoHardState]
+	kernels: [u32]
+	rooms: [AoHardRoom]
+	bottoms: [u32] // _MOST for each room
+}
+
+fn _empty() -> AoHardRoom {
+	let b = build.no_buffer()
+	return AoHardRoom { places: b, sides: b, right: b, a: b, b, all: b, fence: 0, bytes: 0, build: 0, top: 0, bottoms: 0, ready: false, leaving: false }
+}
+
+fn _drop(o: Hard, i: int) {
+	let r = o.rooms[i]
+	if r.top!=0 { gpu_rays.destroy_accel(o.g, int(r.top)) }
+	for k in 0..int(r.bottoms) { gpu_rays.destroy_accel(o.g, int(o.bottoms[i*_MOST+k])) }
+	for b in [r.places, r.sides, r.right, r.a, r.b, r.all] { scratch.drop_buffer(o.g, b) }
+	var e = _empty()
+	e.fence = r.fence
+	e.bytes = r.bytes
+	e.build = r.build
+	o.rooms[i] = e
+}
+
+// The card may give the memory back only after this frame: its bytes count until then.
+fn _leave(o: Hard, i: int, fence: long) {
+	_drop(o, i)
+	o.rooms[i].leaving = true
+	o.rooms[i].fence = fence
+}
+
+fn _collect(o: Hard, done: long) {
+	o.ledger(COLLECT, done)
+	for i in 0..len(o.rooms) {
+		if o.rooms[i].leaving&&o.rooms[i].fence<=done {
+			if o.rooms[i].bytes!=0 { o.ledger(RETIRE, o.rooms[i].bytes) }
+			o.rooms[i] = _empty()
+		}
+	}
+}
+
+fn hard_bytes(rooms: [AoHardRoom]) -> long {
+	var n: long = 0
+	for r in rooms { n += r.bytes }
+	return n
+}
+
+// A buffer that is written once by the card; `made` says whether it is what was asked for.
+fn fixed_buffer(g: gpu.Gpu, bytes: long, label: str) -> build.AoBuffer {
+	return build.AoBuffer { handle: bytes>0 ? gpu.create_buffer(g, gpu.STORAGE, bytes, 0, label) : 0, none: 0, bytes }
+}
+
+fn made(g: gpu.Gpu, b: build.AoBuffer) -> bool {
+	if b.handle==0 { return false }
+	if let i = gpu.buffer_info(g, int(b.handle)) { return i.bytes==b.bytes&&i.versions==1 }
+	return false
+}
+
+fn have_kernel(kernels: [u32], kernel: fn(int) -> int, which: int) -> bool {
+	if kernels[which]==0 { kernels[which] = kernel(which) }
+	return kernels[which]!=0
+}
+
+fn _finish(o: Hard, status: int, fence: long) -> int {
+	o.s[0].busy = false
+	o.s[0].status = status
+	if !still_same(o.g, fence) {
+		o.s[0].broken = true
+		o.s[0].status = BROKEN
+	}
+	return -1
+}
+
+// Bytes that a build has taken, 0 if it is not what was asked for.
+fn _built(g: gpu.Gpu, accel: int, top: bool, count, fence, left: long) -> long {
+	if accel==0 { return 0 }
+	if let i = gpu_rays.accel_info(g, accel) {
+		if i.top!=top||i.primitives!=count||i.fence!=fence||i.state!=gpu_rays.ENCODED&&i.state!=gpu_rays.BUILT { return 0 }
+		return i.bytes==0||i.initial<i.bytes||i.initial>left ? 0 : i.initial
+	}
+	return 0
+}
+
+fn _buffers(o: Hard, i: int, triangles: long, steps: AoSteps) -> bool {
+	let label = "Native AO immutable staged geometry"
+	o.rooms[i].places = fixed_buffer(o.g, triangles*48, label)
+	if !made(o.g, o.rooms[i].places) { return false }
+	o.rooms[i].sides = fixed_buffer(o.g, triangles*12, label)
+	if !made(o.g, o.rooms[i].sides) { return false }
+	o.rooms[i].right = fixed_buffer(o.g, triangles*4, label)
+	if !made(o.g, o.rooms[i].right) { return false }
+	if steps.a!=0 {
+		o.rooms[i].a = fixed_buffer(o.g, steps.a*4, label)
+		if !made(o.g, o.rooms[i].a) { return false }
+	}
+	if steps.b!=0 {
+		o.rooms[i].b = fixed_buffer(o.g, steps.b*4, label)
+		if !made(o.g, o.rooms[i].b) { return false }
+	}
+	o.rooms[i].all = fixed_buffer(o.g, 4, label)
+	return made(o.g, o.rooms[i].all)
+}
+
+fn _build(o: Hard, i: int, p: AoHardPlan, models: [AoHardModel], copies: [AoHardCopy], given: long) -> int {
+	let g = o.g
+	let fence = p.fence
+	let triangles = long(p.triangles)
+	let steps = steps_of(triangles)
+	let a = have_kernel(o.kernels, o.kernel, GATHER)
+	let b = have_kernel(o.kernels, o.kernel, PACK)
+	let c = have_kernel(o.kernels, o.kernel, ALL_RIGHT)
+	if steps.work==0||!a||!b||!c||!_buffers(o, i, triangles, steps) { return NO_ROOM }
+	let r = o.rooms[i]
+	if !stage(g, int(o.kernels[GATHER]), int(o.kernels[PACK]), p, models, r.places, r.sides, r.right)||!still_same(g, fence) { return NOT_STAGED }
+	if !all_right(g, int(o.kernels[ALL_RIGHT]), r.right, r.a, r.b, r.all, triangles, steps.work)||!still_same(g, fence) { return NOT_STAGED }
+	var left = given-p.bytes
+	var taken: long = 0
+	for k in 0..int(p.models) {
+		if left==0 { return TOO_MUCH }
+		let m = models[k]
+		let n = long(m.count)
+		let list = [gpu_rays.Geometry {
+			vertices: int(r.places.handle), vertices_at: long(m.first)*48, stride: 16, vertex_count: n*3, indices: int(r.sides.handle), indices_at: long(m.first)*12,
+			index_type: 2, index_count: n*3, opaque: true
+		}]
+		let h = gpu_rays.create_bottom(g, list, gpu_rays.FAST_TRACE, left, "Native AO immutable BLAS")
+		if h!=0 {
+			o.bottoms[i*_MOST+int(o.rooms[i].bottoms)] = h
+			o.rooms[i].bottoms += 1
+		}
+		if !still_same(g, fence) { return NOT_BUILT }
+		let bytes = _built(g, h, false, n, fence, left)
+		if bytes==0 { return NOT_BUILT }
+		left -= bytes
+		taken += bytes
+	}
+	let count = int(p.copies)
+	let words: [u32] = array(count*gpu_rays.INSTANCE_WORDS, 0)
+	let rows: [f32] = array(12, 0.0)
+	for k in 0..count {
+		let y = copies[k]
+		if long(y.model)>=long(o.rooms[i].bottoms) { return WRONG }
+		for c in 0..4 {
+			rows[c] = y.x[c]
+			rows[4+c] = y.y[c]
+			rows[8+c] = y.z[c]
+		}
+		gpu_rays.put_instance(words, k, rows, int(y.user), int(y.mask), int(y.flags), int(o.bottoms[i*_MOST+int(y.model)]))
+	}
+	if left==0 { return TOO_MUCH }
+	let top = gpu_rays.create_top(g, count, gpu_rays.FAST_TRACE, left, "Native AO immutable TLAS")
+	o.rooms[i].top = top
+	if top==0||!still_same(g, fence)||!gpu_rays.build_top(g, top, words, count, false)||!still_same(g, fence) { return NOT_BUILT }
+	let bytes = _built(g, top, true, count, fence, left)
+	if bytes==0 { return NOT_BUILT }
+	left -= bytes
+	taken += bytes
+	// What is left never became memory of the card. The memory of the builds counts as long as the room lives.
+	o.ledger(RETIRE, left)
+	o.rooms[i].bytes = given-left
+	o.rooms[i].build = taken
+	o.rooms[i].ready = true
+	return DONE
+}
+
+// Which room has the scene of `p`, -1 for none; `same`: a room that was built for the same scene, or -1.
+fn publish(o: Hard, p: AoHardPlan, models: [AoHardModel], copies: [AoHardCopy], same: int, memory, work: long) -> int {
+	let g = o.g
+	let fence = p.fence
+	let done = gpu.done_fence(g)
+	_collect(o, done)
+	if same>=0&&hard_bytes(o.rooms)<=memory {
+		let r = o.rooms[same]
+		var good = false
+		if let i = gpu_rays.accel_info(g, int(r.top)) {
+			good = i.top&&i.primitives==long(p.copies)&&(i.state==gpu_rays.ENCODED||i.state==gpu_rays.BUILT)&&i.fence!=0&&i.fence<=fence&&r.fence<=fence&&still_same(g, fence)
+		}
+		if !good {
+			o.s[0].broken = true
+			o.s[0].status = BROKEN
+			return -1
+		}
+		o.s[0].status = SAME
+		o.s[0].reused = true
+		o.s[0].staging = p.bytes
+		o.s[0].building = r.build
+		o.s[0].bottoms = r.bottoms
+		o.s[0].copies = p.copies
+		o.rooms[same].fence = fence
+		return same
+	}
+	for i in 0..len(o.rooms) {
+		if o.rooms[i].bytes!=0&&!o.rooms[i].leaving&&o.rooms[i].fence<=done { _leave(o, i, fence) }
+	}
+	var i = -1
+	for k in 0..len(o.rooms) {
+		if o.rooms[k].bytes==0 {
+			i = k
+			break
+		}
+	}
+	if i<0 {
+		o.s[0].status = BUSY
+		return -1
+	}
+	// Every triangle and place counts once more for the hardware. This is an amount of work, not a time.
+	let more = long(p.triangles)+long(p.copies)
+	let now = hard_bytes(o.rooms)
+	o.s[0].status = TOO_MUCH
+	if now>memory||p.work>work||more>work-p.work { return -1 }
+	var given = memory-now
+	let left = o.ledger(LEFT, 0)
+	if left>=0 { given = min(given, left) }
+	if given<=p.bytes||o.ledger(RESERVE, given)==0 { return -1 }
+	// All of it is reserved before anything is made, and stays so if something fails until the card is done.
+	o.rooms[i].bytes = given
+	o.rooms[i].fence = fence
+	o.s[0].busy = true
+	let status = _build(o, i, p, models, copies, given)
+	if status!=DONE { return _finish(o, status, fence) }
+	o.s[0].busy = false
+	o.s[0].status = DONE
+	o.s[0].staging = p.bytes
+	o.s[0].building = o.rooms[i].build
+	o.s[0].work = p.work+more
+	o.s[0].bottoms = o.rooms[i].bottoms
+	o.s[0].copies = p.copies
+	return i
+}
+
+fn trim(o: Hard, keep: long) {
+	if o.s[0].busy||o.s[0].broken||!gpu.healthy(o.g) { return }
+	let done = gpu.done_fence(o.g)
+	let fence = gpu.fence(o.g)
+	_collect(o, done)
+	if fence==0||fence<=done { return }
+	var now = hard_bytes(o.rooms)
+	for i in 0..len(o.rooms) {
+		let r = o.rooms[i]
+		if now>keep&&r.bytes!=0&&!r.leaving&&r.fence<=done {
+			now -= r.bytes
+			_leave(o, i, fence)
+		}
+	}
+}
+
+// After the card has done everything.
+fn drop(o: Hard) {
+	for i in 0..len(o.rooms) {
+		_drop(o, i)
+		if o.rooms[i].bytes!=0 { o.ledger(RETIRE, o.rooms[i].bytes) }
+		o.rooms[i] = _empty()
+	}
+	for i in GATHER..ALL_RIGHT+1 {
+		if o.kernels[i]!=0 { gpu.destroy_compute(o.g, int(o.kernels[i])) }
+		o.kernels[i] = 0
+	}
+}
+
+// Rays through the hardware
+
+// HybridAoNativeOpaquePublication
+@c value struct AoHardScene {
+	top, none: u32
+	right, all: build.AoBuffer
+	source, view, fence, revision: u64
+	triangles, copies: u32
+}
+
+fn scene_fits(s: AoHardScene, source, view: u64, fence: long) -> bool {
+	let n = long(s.triangles)
+	return source!=0&&view!=0&&fence!=0&&s.source==source&&s.view==view&&s.fence==u64(fence)&&s.revision!=0&&n!=0&&n<=build.MOST&&long(s.copies)!=0&&
+		long(s.copies)<=_MOST&&s.top!=0&&s.right.handle!=0&&n<=s.right.bytes/4&&s.all.handle!=0&&s.all.bytes>=4&&s.all.handle!=s.right.handle
+}
+
+fn distinct(b: [build.AoBuffer]) -> bool {
+	for i in 0..len(b) {
+		for j in 0..i {
+			if b[i].handle!=0&&b[i].handle==b[j].handle { return false }
+		}
+	}
+	return true
+}
+
+fn query(g: gpu.Gpu, kernel: int, s: AoHardScene, source, view: u64, rays, hits: build.AoBuffer, count, work: long) -> bool {
+	let fence = gpu.fence(g)
+	if kernel==0||!hardware(g)||count==0||count>work||fence<=gpu.done_fence(g)||!scene_fits(s, source, view, fence) { return false }
+	if let i = gpu_rays.accel_info(g, int(s.top)) {
+		if !i.top||i.fence==0||i.fence>fence||i.state!=gpu_rays.ENCODED&&i.state!=gpu_rays.BUILT||i.primitives!=long(s.copies) { return false }
+	} else { return false }
+	if !holds(g, rays, count*32)||!holds(g, hits, count*32)||!holds(g, s.all, 4)||!distinct([rays, hits, s.all, s.right])||!gpu.begin_compute(g, kernel) { return false }
+	gpu.compute_buffer(g, 0, int(rays.handle))
+	gpu.compute_buffer(g, 1, int(hits.handle))
+	gpu.compute_buffer(g, 2, int(s.all.handle))
+	let u: [u32] = array(4, 0)
+	u[0] = count
+	u[1] = 1
+	u[2] = s.copies
+	u[3] = s.triangles
+	gpu.compute_words(g, u)
+	let ok = gpu_rays.bind_accel(g, int(gpu.fact(g, gpu.BACKEND))==gpu.METAL ? 1 : 0, int(s.top))&&gpu.dispatch(g, count, 1)
+	gpu.end_compute(g)
+	return ok&&still_same(g, fence)
+}
+
+// What the hardware and the software found for the same rays; `accepted` gets what both say.
+fn compare(g: gpu.Gpu, kernel: int, s: AoHardScene, rays, hits, found, accepted: build.AoBuffer, count: long, error, tolerance, guard: f32) -> bool {
+	let u: [u32] = array(8, 0)
+	u[0] = count
+	u[1] = s.copies
+	u[2] = s.triangles
+	u[4] = gpu.bits(error)
+	u[5] = gpu.bits(tolerance)
+	u[6] = gpu.bits(guard)
+	return gpu.run(g, kernel, [int(rays.handle), int(hits.handle), int(found.handle), int(s.all.handle), int(accepted.handle)], u, count, 1)
+}
+
+// Whether all buffers of a comparison are there and are different ones.
+fn compare_fits(g: gpu.Gpu, s: AoHardScene, t: passes.AoTraceScene, rays, hits, found, accepted: build.AoBuffer, count: long) -> bool {
+	let n = count*32
+	let all = [rays, hits, found, accepted, s.all, s.right, t.triangles, t.nodes, t.copies]
+	let need = [n, n, n, n, 4, long(s.triangles)*4, long(t.triangle_count)*48, long(t.node_count)*48, long(t.copy_count)*64]
+	for i in 0..9 {
+		if !holds(g, all[i], need[i]) { return false }
+	}
+	return distinct(all)
+}
+
+// Whether both are of one scene in this submission; `good`: the software scene is one of copies without holes, of the same source and version.
+fn pair_fits(s: AoHardScene, t: passes.AoTraceScene, good: bool, source, view: u64, fence: long, error, tolerance: f32) -> bool {
+	return good&&t.good&&(t.fence==0||t.fence==fence)&&long(t.source)==5&&scene_fits(s, source, view, fence)&&t.origin.x==0.0&&t.origin.y==0.0&&t.origin.z==0.0&&
+		error>=t.error&&error<=1000000.0&&tolerance>=0.0&&tolerance<=1000000.0
+}
+
+// Goes along the rays in software, then in hardware, and compares.
+fn check(g: gpu.Gpu, query_kernel, trace_kernel, compare_kernel: int, s: AoHardScene, t: passes.AoTraceScene, good: bool, source, view: u64, rays, hits, found, accepted: build.AoBuffer, count: long, error, tolerance: f32, work: long) -> bool {
+	let fence = gpu.fence(g)
+	if query_kernel==0||trace_kernel==0||compare_kernel==0||count==0||fence==0||fence<=gpu.done_fence(g)||!gpu.healthy(g)||gpu.fact(g, gpu.RAY_HARDWARE)==0 { return false }
+	if !pair_fits(s, t, good, source, view, fence, error, tolerance) { return false }
+	let each = t.visit_work*long(t.visits)
+	if count>work/(each+2)||!compare_fits(g, s, t, rays, hits, found, accepted, count) { return false }
+	let none = build.no_buffer()
+	if !passes.trace(g, trace_kernel, t, rays, found, count, error, tolerance, count*each, none, none, none)||!still_same(g, fence) { return false }
+	return query(g, query_kernel, s, source, view, rays, hits, count, count)&&compare(g, compare_kernel, s, rays, hits, found, accepted, count, error, tolerance, t.edge_guard)&&
+		still_same(g, fence)
+}

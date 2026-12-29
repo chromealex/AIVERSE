@@ -1,0 +1,124 @@
+// Encodes the sounds of a game for a build (tools/audiopack/AudioPack.h): audio_bank.fdg says which codec each file gets, C++ reads and decodes the
+// files and has the encoder of Vorbis.
+use audio_bank as banks
+use game_files
+use sound
+
+extern fn _samples(to: [i16], from: ptr, bytes: long) = "memcpy"
+
+// `read` opens a file of the game and gives its bytes, -1 if there is none; `head`: its first four. `decode` makes samples of it with one channel
+// or as many as it has (0) and with a rate (0: its own), and says what went wrong; `clip`: channels, rate and number of its samples, which `pcm`
+// has. `vorbis` encodes them and gives how many bytes that are, -1 for a fault, which `wrong` tells; `put` takes the bytes of another codec. `keep`: the name of the
+// encoded file.
+struct Files {
+	read: fn(str) -> long
+	head: fn() -> str
+	decode: fn(int, int) -> str
+	clip: fn(int) -> int
+	pcm: fn() -> ptr
+	vorbis: fn(str, f32) -> long
+	put: fn(str)
+	wrong: fn() -> str
+	keep: fn(str)
+}
+
+struct Sound { from, to, label: str, before, after: long }
+struct Made { sounds: [Sound], replaced, warnings: [str], bank: str }
+
+const CHANNELS = 0
+const RATE = 1
+const SAMPLES = 2
+
+fn _bytes_of(s: str) -> [u8] {
+	let out: [u8] = array(len(s), 0)
+	for i in 0..len(s) { out[i] = s[i] }
+	return out
+}
+
+fn _pcm(f: Files) -> [i16] {
+	let out: [i16] = array(f.clip(SAMPLES), 0)
+	_samples(out, f.pcm(), long(len(out))*2)
+	return out
+}
+
+fn _seconds(f: Files) -> f32 {
+	let channels = f.clip(CHANNELS)
+	let rate = f.clip(RATE)
+	return channels>0&&rate>0 ? f32(f.clip(SAMPLES)/channels)/f32(rate) : f32(0.0)
+}
+
+// The bytes of the encoded file, 0 if the codec leaves it as it is.
+fn _encoded(f: Files, path: str, codec: int, quality: f32, loop: bool) -> long! {
+	if codec==banks.KEEP { return 0 }
+	if codec==banks.VORBIS {
+		let size = f.vorbis(path, quality)
+		if size<0 { fail("'"+path+"': "+f.wrong()) }
+		return size
+	}
+	let channels = f.clip(CHANNELS)
+	let rate = f.clip(RATE)
+	let pcm = _pcm(f)
+	var file: [u8] = []
+	if codec==banks.PCM {
+		file = array(44+len(pcm)*2, 0)
+		sound.wav(pcm, channels, rate, file)
+	} else {
+		file = game_files.adpcm(pcm, min(max(channels, 1), 2), rate, loop)
+	}
+	f.put(str(file))
+	return len(file)
+}
+
+fn encode(f: Files, bank: str, c: banks.AudioChoice) -> Made! {
+	let plan = banks.plan(bank, c)?
+	let made = Made { sounds: [], replaced: [], warnings: plan.warnings, bank: "" }
+	let taken: {str: bool} = {} // every path of the result
+	for x in plan.paths { taken[x] = true }
+	let to: [str] = []
+	for i in 0..len(plan.paths) {
+		let path = plan.paths[i]
+		let j = plan.files[i]
+		let before = f.read(path)
+		if before<0 {
+			push(made.warnings, "file not found '"+path+"'")
+			continue
+		}
+		var codec = j.codec
+		var quality = j.quality
+		if codec!=banks.KEEP&&(c.lossy==1||j.forced==1||!banks.is_lossy(path, _bytes_of(f.head()))) {
+			let why = f.decode(j.mono, 0)
+			if why!="" {
+				push(made.warnings, "'"+path+"': "+why+" — kept as is")
+				codec = banks.KEEP
+			} else {
+				if j.music==0&&_seconds(f)>c.long_sound {
+					codec = j.long_codec
+					quality = j.long_quality
+				}
+				if c.max_rate>0&&f.clip(RATE)>c.max_rate {
+					let bad = f.decode(j.mono, c.max_rate)
+					if bad!="" { fail("'"+path+"': resampling failed: "+bad) }
+				}
+			}
+		} else {
+			codec = banks.KEEP
+		}
+		let after = _encoded(f, path, codec, quality, j.repeats==1||j.music==1)?
+		if codec==banks.KEEP||after>=before {
+			push(made.sounds, Sound { from: path, to: path, label: codec==banks.KEEP ? "keep" : "keep (меньше не стало)", before: before, after: before })
+			continue
+		}
+		var name = banks.new_name(path, codec, false)
+		if name!=path&&has(taken, name) { name = banks.new_name(path, codec, true) }
+		taken[name] = true
+		let rate = c.max_rate>0&&f.clip(RATE)==c.max_rate ? c.max_rate : 0
+		push(made.sounds, Sound { from: path, to: name, label: banks.label(codec, quality, f.clip(CHANNELS)==1&&j.mono==1, rate), before: before, after: after })
+		f.keep(name)
+		if name!=path {
+			push(made.replaced, path)
+			push(to, name)
+		}
+	}
+	made.bank = banks.with_names(bank, made.replaced, to)?
+	return made
+}

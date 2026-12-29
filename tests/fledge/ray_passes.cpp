@@ -6,6 +6,7 @@
 #include "engine/render/RtDeformVisibilityValidation.h"
 #include "engine/render/RtDenoise.h"
 #include "engine/render/RtReflections.h"
+#include "engine/platform/Platform.h"
 #include "tests/fledge/recorder.h"
 #include <cstring>
 #include <cmath>
@@ -313,7 +314,7 @@ void check(const char* name, uint32_t got, uint32_t want) {
 
 } // namespace
 
-int main() {
+int nemiMain(int, char**) { // the platform layer of nemi_runtime has main()
     check("mirrors", mirrors(), 0xbaead6b0);
     check("smooths", smooths(), 0xbe825ab8);
     check("poses", poses(), 0x24cb130a);

@@ -4,6 +4,7 @@
 #pragma once
 #include "engine/render/TerraWeaveTerrainPatchRender.h"
 #include "engine/world/TerraWeaveSparseTerrainAuthoring.h"
+#include "engine/world/TerraWeaveTerrainTasks.h"
 #include "engine/render/TerraWeaveGrassRender.h"
 #include "engine/world/TerraWeaveNereidErosionBridge.h"
 #include "engine/world/TerraWeaveNavMeshBridge.h"
@@ -97,19 +98,14 @@ public:
            !epoch||epoch<=surfaceEpoch_||!exclusive||!exclusive())
             throw std::invalid_argument("TerraWeave height overlay requires exclusive full-height ownership");
         auto next=pending_;
-        const int64_t span=int64_t(cellSizeMetres_)*100;
-        for(const auto& [cell,resident]:residents_){
-            (void)resident;
-            const int64_t x=int64_t(cell.x)*span,z=int64_t(cell.z)*span;
-            // Initial activation also replaces any old adaptive visuals.
-            const bool topologyChanged=refinement&&(!snowRefinement_||
-                refinement->tile(cell.x,cell.z)!=snowRefinement_->tile(cell.x,cell.z));
-            const bool hit=!heightOverlay_||topologyChanged||snowAppearance!=heightOverlaySnow_||!dirty||
-                std::any_of(dirty->begin(),dirty->end(),[&](const RectCm& r){
-                    return x<=r.maxX&&x+span>=r.minX&&z<=r.maxZ&&z+span>=r.minZ;
-                });
-            if(hit)next.insert_or_assign(cell,earth_.revision());
-        }
+        const bool every=!heightOverlay_||snowAppearance!=heightOverlaySnow_||!dirty;
+        const auto cells=residentCells();
+        for(const auto& cell:every?cells:touchedTerrainTiles(cells,cellSizeMetres_,0,*dirty,true))
+            next.insert_or_assign(cell,earth_.revision());
+        // Initial activation also replaces any old adaptive visuals.
+        if(!every&&refinement)for(const auto& cell:cells)
+            if(!snowRefinement_||refinement->tile(cell.x,cell.z)!=snowRefinement_->tile(cell.x,cell.z))
+                next.insert_or_assign(cell,earth_.revision());
         if(snowAppearance||heightOverlaySnow_)
             grassRhi_.setSnowDepth(snowAppearance?offset:HeightOverlay{},
                 snowAppearance!=heightOverlaySnow_?std::optional<std::vector<RectCm>>{}:dirty);
@@ -319,55 +315,24 @@ public:
         // possible triangle count, not the current coarse count.
         std::map<world::Cell,uint32_t> reservedStarts;
         if(snowRefinement_){
-            const auto reserve=snowRefinement_->reservedIds;
             const auto& leases=colliders_.ranges();
-            std::map<uint32_t,uint64_t> intervals;
-            uint64_t requiredTriangles=0;
-            const auto check=[&](world::Cell tile,uint32_t start){
-                const uint64_t end=uint64_t(start)+reserve;
-                if(!start||end>uint64_t(UINT32_MAX)+1||
-                   !snowRefinement_->legalTile(tile.x,tile.z)||
-                   !intervals.emplace(start,end).second)
-                    throw std::invalid_argument("TerraWeave invalid snow collider reservation");
-                const auto old=leases.find(tile);
-                uint64_t freeStart=start;
-                if(old!=leases.end()){
-                    if(old->second.firstId!=start||old->second.count>reserve)
-                        throw std::logic_error("TerraWeave changed snow collider reservation");
-                    freeStart+=old->second.count;
-                }
-                if(freeStart<end){
-                    const auto foreign=spatial.colliders().lower_bound(uint32_t(freeStart));
-                    if(foreign!=spatial.colliders().end()&&foreign->first<end)
-                        throw std::invalid_argument("TerraWeave snow reservation overlaps foreign collider");
-                }
+            std::vector<SnowTileReservation> rows;
+            const auto row=[&](world::Cell tile,uint32_t start,uint64_t triangles,bool wanted){
+                SnowTileReservation r{tile,start,triangles,{},snowRefinement_->legalTile(tile.x,tile.z),wanted};
+                if(const auto old=leases.find(tile);old!=leases.end())r.current.emplace(old->second.firstId,old->second.count);
+                rows.push_back(r);
             };
             for(const auto& tile:needed){
                 const auto spec=snowTileSpec(tile);
-                const uint64_t count=spec.resolution==resolution_?trisPerTile:
-                    snowNestedTriangleCount(resolution_,spec.resolution,spec.fineEdges);
-                const auto old=leases.find(tile);
-                const uint64_t retained=old==leases.end()?0:old->second.count;
-                const auto highWater=std::max(count,retained);
-                if(!count||highWater>reserve||requiredTriangles+highWater>4000000u)
-                    throw std::invalid_argument("TerraWeave refined snow triangle budget");
-                requiredTriangles+=highWater;
                 const auto start=ids(tile);
-                check(tile,start);reservedStarts.emplace(tile,start);
+                row(tile,start,spec.resolution==resolution_?trisPerTile:
+                    snowNestedTriangleCount(resolution_,spec.resolution,spec.fineEdges),true);
+                reservedStarts.emplace(tile,start);
             }
             // Load-first/unload-last: even unneeded resident blocks are
             // unavailable until their owner retires them.
-            for(const auto& [tile,lease]:leases)if(!needed.contains(tile)){
-                check(tile,lease.firstId);
-                if(requiredTriangles+lease.count>4000000u)
-                    throw std::invalid_argument("TerraWeave retained snow triangle budget");
-                requiredTriangles+=lease.count;
-            }
-            uint64_t end=0;
-            for(const auto& [start,limit]:intervals){
-                if(start<end)throw std::invalid_argument("TerraWeave overlapping snow collider reservations");
-                end=limit;
-            }
+            for(const auto& [tile,lease]:leases)if(!needed.contains(tile))row(tile,lease.firstId,0,false);
+            checkSnowReservations(rows,snowRefinement_->reservedIds,spatial);
             for(const auto& tile:needed){
                 const auto resident=residents_.find(tile);const auto spec=snowTileSpec(tile);
                 if(resident!=residents_.end()&&
@@ -404,25 +369,7 @@ public:
         // abandoned rebuild is parked in deferred_ and re-queued as soon as
         // the tile is needed again (otherwise earthworks done while it was
         // briefly unneeded would never reach its visuals or SpatialWorld).
-        for(auto it=pending_.begin();it!=pending_.end();)
-            if(!needed.contains(it->first)){
-                if(residents_.contains(it->first)){
-                    auto& parked=deferred_[it->first];
-                    parked=std::max(parked,it->second);
-                }
-                it=pending_.erase(it);
-            }else ++it;
-        for(const auto& tile:needed){
-            if(pending_.contains(tile)){deferred_.erase(tile);continue;}
-            if(!residents_.contains(tile)){
-                pending_.insert_or_assign(tile,earth_.revision());
-                deferred_.erase(tile);
-            }else if(const auto parked=deferred_.find(tile);
-                     parked!=deferred_.end()){
-                pending_.insert_or_assign(tile,parked->second);
-                deferred_.erase(parked);
-            }
-        }
+        replanTerrainQueue(needed,residentCells(),earth_.revision(),pending_,deferred_);
 
         size_t published=0;
         for(const auto& tile:needed){
@@ -520,31 +467,7 @@ public:
            area.minX<-kWorldLimitCm || area.minZ<-kWorldLimitCm ||
            area.maxX>kWorldLimitCm || area.maxZ>kWorldLimitCm)
             throw std::invalid_argument("TerraWeave grass visibility bounds");
-        auto patches=grass_->snapshot();
-        patches.erase(std::remove_if(patches.begin(),patches.end(),
-            [area](const GrassPatch& p){
-                return p.bounds.minX>=area.maxX ||
-                       p.bounds.maxX<=area.minX ||
-                       p.bounds.minZ>=area.maxZ ||
-                       p.bounds.maxZ<=area.minZ;
-            }),patches.end());
-        const int64_t cx=area.minX+(area.maxX-area.minX)/2;
-        const int64_t cz=area.minZ+(area.maxZ-area.minZ)/2;
-        const auto distance=[&](const GrassPatch& patch)->uint64_t{
-            const int64_t x=patch.bounds.minX+
-                (patch.bounds.maxX-patch.bounds.minX)/2;
-            const int64_t z=patch.bounds.minZ+
-                (patch.bounds.maxZ-patch.bounds.minZ)/2;
-            const int64_t dx=x-cx,dz=z-cz;
-            return uint64_t(dx*dx)+uint64_t(dz*dz);
-        };
-        std::sort(patches.begin(),patches.end(),
-            [&](const GrassPatch& a,const GrassPatch& b){
-                const uint64_t da=distance(a),db=distance(b);
-                return da==db?a.key<b.key:da<db;
-            });
-        if(patches.size()>grassRhi_.quality().maxGpuPatches)
-            patches.resize(grassRhi_.quality().maxGpuPatches);
+        const auto patches=nearestGrassPatches(grass_->snapshot(),area,grassRhi_.quality().maxGpuPatches);
         return grassRhi_.update(device,patches,
             [this](int64_t x,int64_t z){
                 return earth_.sampleHeightCm(x,z);
@@ -609,23 +532,16 @@ public:
            origin.y < -safeOrigin||origin.y>safeOrigin||
            origin.z < -safeOrigin||origin.z>safeOrigin)return false;
         const auto revision=earth_.revision();
-        const int64_t span=int64_t(cellSizeMetres_)*100,step=earth_.spacingCm();
         size_t remaining=1000000;
         std::vector<SunVsmStreamCell> staged;
         // Transient owner journal detects external edits and same-revision
         // restores without copying the authoritative sparse height map.
         const auto cursor=earth_.mutationCursor();
         if(!earth_.visitMutationRegionsSince(sunVsmCachedMutation_,[&](const RectCm& dirty){
-            for(auto it=sunVsmHeightCache_.begin();it!=sunVsmHeightCache_.end();){
-                const int64_t x=int64_t(it->first.x)*span,z=int64_t(it->first.z)*span;
-                const int64_t x0=detail::floorDiv(x,step)*step;
-                const int64_t x1=(detail::floorDiv(x+span,step)+1)*step;
-                const int64_t z0=detail::floorDiv(z,step)*step;
-                const int64_t z1=(detail::floorDiv(z+span,step)+1)*step;
-                if(x0<=dirty.maxX&&x1>=dirty.minX&&z0<=dirty.maxZ&&z1>=dirty.minZ)
-                    it=sunVsmHeightCache_.erase(it);
-                else ++it;
-            }
+            std::vector<world::Cell> cached;
+            for(const auto& [cell,range]:sunVsmHeightCache_){(void)range;cached.push_back(cell);}
+            for(const auto& cell:touchedTerrainTiles(cached,cellSizeMetres_,int32_t(earth_.spacingCm()),{&dirty,1},true))
+                sunVsmHeightCache_.erase(cell);
         }))sunVsmHeightCache_.clear();
         sunVsmCachedMutation_=cursor;
         // Occupancy may change without a soil revision.
@@ -635,32 +551,16 @@ public:
         try{
             staged.reserve(authored.chunkCount());
             for(const auto cell:authored.chunks()){
-                const int64_t x=int64_t(cell.x)*span,z=int64_t(cell.z)*span;
-                const int64_t x0=detail::floorDiv(x,step),x1=detail::floorDiv(x+span,step)+1;
-                const int64_t z0=detail::floorDiv(z,step),z1=detail::floorDiv(z+span,step)+1;
-                const uint64_t count=uint64_t(x1-x0+1)*uint64_t(z1-z0+1);
-                int32_t lo,hi;
-                if(const auto cached=sunVsmHeightCache_.find(cell);cached!=sunVsmHeightCache_.end()){
-                    lo=cached->second.first;hi=cached->second.second;
-                }else{
-                    if(count>remaining)return false;
-                    remaining-=size_t(count);
-                    lo=std::numeric_limits<int32_t>::max();hi=std::numeric_limits<int32_t>::min();
-                    for(int64_t iz=z0;iz<=z1;++iz)for(int64_t ix=x0;ix<=x1;++ix){
-                        const auto h=earth_.heightAt({ix,iz});
-                        lo=std::min(lo,h);hi=std::max(hi,h);
-                    }
-                    sunVsmManifestHeightSamples_+=size_t(count);
-                    sunVsmHeightCache_.emplace(cell,std::make_pair(lo,hi));
+                auto cached=sunVsmHeightCache_.find(cell);
+                if(cached==sunVsmHeightCache_.end()){
+                    const size_t before=remaining;
+                    const auto range=terrainTileHeights(cell,cellSizeMetres_,int32_t(earth_.spacingCm()),remaining,
+                        [this](int64_t x,int64_t z){return earth_.heightAt({x,z});});
+                    if(!range)return false;
+                    sunVsmManifestHeightSamples_+=before-remaining;
+                    cached=sunVsmHeightCache_.emplace(cell,*range).first;
                 }
-                // Slack covers float mesh transforms, integer interpolation
-                // rounding and the existing envelope builder's margin.
-                constexpr float pad=.05f;
-                const render::SunVsmWorldBounds bounds{
-                    {float(x-origin.x)*.01f-pad,float(int64_t(lo)-origin.y)*.01f-pad,
-                     float(z-origin.z)*.01f-pad},
-                    {float(x+span-origin.x)*.01f+pad,float(int64_t(hi)-origin.y)*.01f+pad,
-                     float(z+span-origin.z)*.01f+pad}};
+                const auto bounds=terrainTileBounds(cell,cellSizeMetres_,cached->second,origin);
                 if(!bounds.valid())return false;
                 staged.push_back({cell,bounds});
             }
@@ -927,26 +827,7 @@ private:
 
     // Undelivered dirty records of an unloaded tile stay visible to
     // listeners until takeTerrainDirty(); coalesced per tile rectangle.
-    void retire(std::vector<TerrainPatchDirtyRegion> regions){
-        for(const auto& region:regions){
-            auto same=std::find_if(retiredDirty_.begin(),retiredDirty_.end(),
-                [&](const TerrainPatchDirtyRegion& d){
-                    return d.cell==region.cell &&
-                           d.bounds.minX==region.bounds.minX &&
-                           d.bounds.minZ==region.bounds.minZ &&
-                           d.bounds.maxX==region.bounds.maxX &&
-                           d.bounds.maxZ==region.bounds.maxZ;
-                });
-            if(same==retiredDirty_.end())retiredDirty_.push_back(region);
-            else if(region.surfaceEpoch>same->surfaceEpoch){
-                // A new derived epoch may be a rollback to older soil.
-                // Keep the actual pair instead of mixing two timelines.
-                same->sourceRevision=region.sourceRevision;
-                same->surfaceEpoch=region.surfaceEpoch;
-            }else if(region.surfaceEpoch==same->surfaceEpoch)
-                same->sourceRevision=std::max(same->sourceRevision,region.sourceRevision);
-        }
-    }
+    void retire(std::vector<TerrainPatchDirtyRegion> regions){keepTerrainChanges(retiredDirty_,regions);}
     void schedule(const EarthworkChange& change){
         if(change.vertices.empty())return;
         // Edits to nonresident cells stay authoritative in Earthworks;
@@ -955,24 +836,11 @@ private:
         // scanning thousands of unloaded world cells during a large river
         // flood or a sparse set of far-apart NEREID bank probes.
         const int64_t pad=earth_.spacingCm();
-        const int64_t x0=std::max<int64_t>(
-            -kWorldLimitCm,change.dirty.minX-pad);
-        const int64_t x1=std::min<int64_t>(
-            kWorldLimitCm,change.dirty.maxX+pad);
-        const int64_t z0=std::max<int64_t>(
-            -kWorldLimitCm,change.dirty.minZ-pad);
-        const int64_t z1=std::min<int64_t>(
-            kWorldLimitCm,change.dirty.maxZ+pad);
-        const int64_t span=int64_t(cellSizeMetres_)*100;
+        const RectCm area{std::max<int64_t>(-kWorldLimitCm,change.dirty.minX-pad),std::max<int64_t>(-kWorldLimitCm,change.dirty.minZ-pad),
+                          std::min<int64_t>(kWorldLimitCm,change.dirty.maxX+pad),std::min<int64_t>(kWorldLimitCm,change.dirty.maxZ+pad)};
         auto next=pending_;
-        for(const auto& [tile,resident]:residents_) {
-            (void)resident;
-            const int64_t tx=int64_t(tile.x)*span;
-            const int64_t tz=int64_t(tile.z)*span;
-            if(tx<x1 && tx+span>x0 &&
-               tz<z1 && tz+span>z0)
-                next.insert_or_assign(tile,change.revision);
-        }
+        for(const auto& tile:touchedTerrainTiles(residentCells(),cellSizeMetres_,0,{&area,1},false))
+            next.insert_or_assign(tile,change.revision);
         pending_.swap(next);
     }
 
