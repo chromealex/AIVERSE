@@ -1,0 +1,184 @@
+// Heavy things that are pushed and pulled (nemilib/mechanics/Push.h). The forces of all who push add up; a thing moves only when they beat its friction,
+// freely or from cell to cell.
+use handling as hands
+use real
+use space
+
+const STARTED = 8
+const STOPPED = 9
+const BLOCKED = 10
+const RESISTED = 11
+const ARRIVED = 12
+
+const NOT_PULLED = 5
+const TOO_WEAK = 6
+
+// A thing: id, collider, friction in thousandths, 1 for from cell to cell, 1 if it can be pulled, 1 if it calls itself otherwise; mass, half, cell.
+const THING = 6
+const THING_NUMBERS = 5
+
+// How it moves: id, who pushed it, since when, 1 for on its way to a cell, 1 for blocked, 1 for too heavy; where, how fast, from and to which cell.
+const BODY = 6
+const BODY_NUMBERS = 12
+
+// Who pushes: who, thing, 1 to pull; direction and force. Rising by thing, then by who.
+const PUSH = 3
+const PUSH_NUMBERS = 4
+
+struct Things[T] {
+	words: [long]
+	numbers: [T]
+}
+
+fn sound_things[T: real.Real](t: Things[T]) -> bool {
+	if len(t.words)>THING*hands.MANY { return false }
+	for i in 0..len(t.words)/THING { if !sound_thing(t, i) { return false } }
+	return true
+}
+
+fn sound_thing[T: real.Real](t: Things[T], i: int) -> bool {
+	let a = THING*i
+	let n = THING_NUMBERS*i
+	let zero = real.whole(t.numbers[n], 0)
+	if t.words[a]<=0||t.words[a+5]!=0||!(zero<t.numbers[n])||real.whole(zero, hands.HEAVIEST)<t.numbers[n]||!hands.sound_half(t.numbers, n+1)||t.words[a+2]<0||t.words[a+2]>10000 { return false }
+	return t.words[a+3]==0||zero<t.numbers[n+4]&&!(real.whole(zero, hands.WIDEST)<t.numbers[n+4])
+}
+
+fn sound[T: real.Real](b: Things[T], t: Things[T], last: long) -> bool {
+	if len(b.words)>BODY*hands.MANY { return false }
+	for i in 0..len(b.words)/BODY {
+		let a = BODY*i
+		let n = BODY_NUMBERS*i
+		if hands.find(t.words, THING, b.words[a])<0||!hands.limited(b.numbers, n, hands.FAR)||!hands.limited(b.numbers, n+3, hands.FASTEST)||!hands.limited(b.numbers, n+6, hands.FAR)||!hands.limited(b.numbers, n+9, hands.FAR) { return false }
+		if b.words[a+3]!=0&&b.words[a+2]>last { return false }
+	}
+	return true
+}
+
+fn resistance[T: real.Real](n: [T], mass: T, friction: long) -> T = mass*n[hands.GRAVITY]*real.ratio(mass, friction, 1000)
+
+// One tick, in place. Gives false, and nothing is to be kept, if something is wrong.
+fn step[T: real.Real](n: [T], c: [long], t, b: Things[T], last, tick: long, dt: T, who: Things[T], world: hands.World[T], told: hands.Told[T]) -> bool {
+	if !hands.sound(n, c)||!hands.sound_time(dt)||!sound_things(t)||!sound(b, t, last)||len(who.words)>PUSH*hands.MANY { return false }
+	let zero = real.whole(dt, 0)
+	for i in 0..len(who.words)/PUSH {
+		let force = who.numbers[PUSH_NUMBERS*i+3]
+		if who.words[PUSH*i]<=0||hands.find(b.words, BODY, who.words[PUSH*i+1])<0||force<zero||real.whole(dt, hands.STRONGEST)<force||!hands.limited(who.numbers, PUSH_NUMBERS*i, 1000) { return false }
+	}
+	var next = 0
+	for i in 0..len(b.words)/BODY {
+		let a = BODY*i
+		let p = BODY_NUMBERS*i
+		let id = b.words[a]
+		let thing = hands.find(t.words, THING, id)
+		let d = THING*thing
+		let q = THING_NUMBERS*thing
+		var fx = zero
+		var fz = zero
+		var actor: long = 0
+		var refused = false
+		var pushed = false
+		while next<len(who.words)/PUSH&&who.words[PUSH*next+1]==id {
+			let k = PUSH*next
+			let m = PUSH_NUMBERS*next
+			next += 1
+			if who.words[k+2]!=0&&t.words[d+4]==0 {
+				refused = true
+				actor = who.words[k]
+				continue
+			}
+			let way = hands.heading(space.Three { x: who.numbers[m], y: zero, z: who.numbers[m+2] })
+			if hands.still(way)||who.numbers[m+3]==zero { continue }
+			fx = fx+way.x*who.numbers[m+3]
+			fz = fz+way.z*who.numbers[m+3]
+			pushed = true
+			if actor==0 { actor = who.words[k] }
+		}
+		let force = space.Three { x: fx, y: zero, z: fz }
+		let strong = hands.length(force)
+		let needed = resistance(n, t.numbers[q], t.words[d+2])
+		let weak = pushed&&!(needed<strong)
+		let resisted = refused||weak
+		if resisted&&b.words[a+5]==0 { hands.tell(told, RESISTED, id, actor, refused&&!pushed ? NOT_PULLED : TOO_WEAK, 0, hands.at(b.numbers, p)) }
+		b.words[a+5] = resisted ? 1 : 0
+		if t.words[d+3]!=0 {
+			_cell(n, c, t, thing, b, i, tick, force, pushed&&!weak, actor, world, told)
+			continue
+		}
+		var v = hands.at(b.numbers, p+3)
+		let moved = !hands.still(v)
+		if pushed&&!weak {
+			v = space.plus(v, space.scaled(hands.heading(force), (strong-needed)/t.numbers[q]*dt))
+			b.words[a+1] = actor
+		} else if moved {
+			let fast = hands.length(v)
+			let slow = n[hands.GRAVITY]*real.ratio(dt, t.words[d+2], 1000)*dt
+			v = !(slow<fast) ? hands.nothing(dt) : space.scaled(v, (fast-slow)/fast)
+		}
+		let fast = hands.length(v)
+		if n[hands.PUSH_SPEED]<fast { v = space.scaled(v, n[hands.PUSH_SPEED]/fast) }
+		v = space.Three { x: v.x, y: zero, z: v.z }
+		if !hands.still(v) {
+			let m = hands.moved(world, hands.at(b.numbers, p), space.scaled(v, dt), t.numbers, q+1, t.words[d+1], -1, n[hands.SKIN])
+			hands.put(b.numbers, p, m.to)
+			if m.hit>=0 {
+				v = hands.still(m.face) ? hands.nothing(dt) : space.gap(v, space.scaled(m.face, space.dot(v, m.face)))
+				v = space.Three { x: v.x, y: zero, z: v.z }
+				if b.words[a+4]==0 { hands.tell(told, BLOCKED, id, actor!=0 ? actor : b.words[a+1], 0, m.hit, m.to) }
+			}
+			b.words[a+4] = m.hit>=0 ? 1 : 0
+		}
+		hands.put(b.numbers, p+3, v)
+		let moves = !hands.still(v)
+		if moves!=moved { hands.tell(told, moves ? STARTED : STOPPED, id, b.words[a+1], 0, 0, hands.at(b.numbers, p)) }
+	}
+	return true
+}
+
+// The same for a thing that goes from cell to cell.
+fn _cell[T: real.Real](n: [T], c: [long], t: Things[T], thing: int, b: Things[T], i: int, tick: long, force: space.Three[T], strong: bool, actor: long, world: hands.World[T], told: hands.Told[T]) {
+	let a = BODY*i
+	let p = BODY_NUMBERS*i
+	let id = b.words[a]
+	if b.words[a+3]!=0 {
+		let since = tick-b.words[a+2]
+		let from = hands.at(b.numbers, p+6)
+		let to = hands.at(b.numbers, p+9)
+		if since>=c[hands.CELL_TICKS] {
+			hands.put(b.numbers, p, to)
+			b.words[a+3] = 0
+			hands.tell(told, ARRIVED, id, b.words[a+1], 0, 0, to)
+		} else { hands.put(b.numbers, p, space.plus(from, space.scaled(space.gap(to, from), real.ratio(from.x, since, c[hands.CELL_TICKS])))) }
+		return
+	}
+	if !strong { return }
+	let zero = real.whole(force.x, 0)
+	let one = real.whole(force.x, 1)
+	let wide = !(real.size(force.x)<real.size(force.z))
+	let axis = space.Three { x: !wide ? zero : zero<force.x ? one : real.opposite(one), y: zero, z: wide ? zero : zero<force.z ? one : real.opposite(one) }
+	let way = space.scaled(axis, t.numbers[THING_NUMBERS*thing+4])
+	let from = hands.at(b.numbers, p)
+	let least = real.from_steps(zero, 1)
+	let half = THING_NUMBERS*thing+1
+	let skin = n[hands.SKIN]
+	hands.put(world.ask, 6, space.Three { x: real.most(t.numbers[half]-skin, least), y: real.most(t.numbers[half+1]-skin, least), z: real.most(t.numbers[half+2]-skin, least) })
+	hands.put(world.ask, 3, way)
+	hands.put(world.ask, 0, from)
+	let hit = world.look(t.words[THING*thing+1], -1)
+	let to = space.plus(from, way)
+	hands.put(world.ask, 0, to)
+	if hit>=0||!hands.limited(world.ask, 0, hands.FAR) {
+		if b.words[a+4]==0 { hands.tell(told, BLOCKED, id, actor, 0, max(hit, 0), from) }
+		b.words[a+4] = 1
+		return
+	}
+	b.words[a+4] = 0
+	b.words[a+3] = c[hands.CELL_TICKS]==1 ? 0 : 1
+	b.words[a+2] = tick
+	b.words[a+1] = actor
+	hands.put(b.numbers, p+9, to)
+	hands.put(b.numbers, p+6, from)
+	hands.tell(told, STARTED, id, actor, 0, 0, to)
+	if c[hands.CELL_TICKS]==1 { hands.tell(told, ARRIVED, id, actor, 0, 0, to) }
+	hands.put(b.numbers, p, c[hands.CELL_TICKS]==1 ? to : space.plus(from, space.scaled(way, real.ratio(zero, 1, c[hands.CELL_TICKS]))))
+}

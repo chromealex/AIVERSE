@@ -2,7 +2,7 @@
 // what each number is), for Fixed and for FloatReal where there are places.
 #pragma once
 #include <cstdint>
-#include <deque>
+#include <memory>
 #include <span>
 #include <string>
 #include <vector>
@@ -17,24 +17,33 @@ struct PerkSteps {
     PerkWords toNext, curve;
     int64_t most = 0, growth = 0;
 };
-// Rows for one call that keep their memory for the next. A call from inside another gets rows of its own.
-class PerkRoom {
+// Rows for one call that keep their memory for the next. A call from inside another gets rows of its own. The store of the thread is looked
+// up once for a call, not for each row.
+template <class T> class CallRows {
 public:
-    PerkRoom() : before(used) {}
-    PerkRoom(const PerkRoom&) = delete;
-    PerkRoom& operator=(const PerkRoom&) = delete;
-    ~PerkRoom() { used = before; }
-    PerkRow& row() {
-        if (used == rows.size()) rows.emplace_back();
-        PerkRow& out = rows[used++];
+    CallRows() : store(mine()), before(store.used) {}
+    CallRows(const CallRows&) = delete;
+    CallRows& operator=(const CallRows&) = delete;
+    ~CallRows() { store.used = before; }
+    std::vector<T>& row() {
+        if (store.used == store.rows.size()) store.rows.push_back(std::make_unique<std::vector<T>>());
+        std::vector<T>& out = *store.rows[store.used++];
         out.clear();
         return out;
     }
 private:
-    inline static thread_local std::deque<PerkRow> rows; // which does not move them
-    inline static thread_local size_t used = 0;
+    struct Store {
+        std::vector<std::unique_ptr<std::vector<T>>> rows; // which does not move the rows themselves
+        size_t used = 0;
+    };
+    static Store& mine() {
+        static thread_local Store out;
+        return out;
+    }
+    Store& store;
     size_t before;
 };
+using PerkRoom = CallRows<int64_t>;
 // What a player has.
 struct PerkHand {
     explicit PerkHand(PerkRoom& room) : player(room.row()), slots(room.row()), gains(room.row()), units(room.row()), offer(room.row()) {}
