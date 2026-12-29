@@ -362,6 +362,9 @@ fn _to_side(p, a, b: space.Vec) -> f64 {
 	return space.dot(q, q)
 }
 
+// Whether a card may measure a brick of `side` points from every triangle.
+fn card_may_measure(side, tris: int, most: long) -> bool = side>=7&&side<=35&&tris>0&&long(side)*side*side<=most/tris
+
 // The square of the way to a triangle. One without a surface is its sides. Not a number if a coordinate is not finite.
 fn to_triangle(p: space.Vec, t: space.Triangle) -> f64 {
 	if !_finite_point(p)||!_finite_point(t.a)||!_finite_point(t.b)||!_finite_point(t.c) { return math.NAN }
