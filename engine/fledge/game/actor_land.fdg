@@ -1,0 +1,167 @@
+// A match of people in a world that comes in pieces (map, "world": {"async": true}; engine/actor/ActorStreaming.cpp). Before each tick the walls and
+// ground around all that the tick may touch have to be there: where people, cars and shots are, where somebody may appear again, where something was sent.
+// Until then the match waits as a whole, so what is slow to come never changes how it goes.
+use game/actor_bots
+use game/actor_host as host
+use game/actor_people
+use game/actor_regions
+use game/actor_vehicles
+use game/num
+use game/pairs
+use game/pools
+use game/projectile_data
+use game/vec
+use game/wall_loads as walls
+use match_people as m
+use rules_doc as rules
+use world_papers
+
+struct Land {
+	papers: rules.Book[num.Num]
+	walls: walls.Walls? // none until somebody can read the files
+	warm: bool // what is ahead of the first tick came, too
+	rooms: long // the walls that the rooms of bots were made of; -1: made again before the next tick
+	no_room: str // why the pieces of a tick can never be there at once
+	no_rooms: str // why the rooms could not be made
+}
+
+fn begin(h: host.Host, papers: rules.Book[num.Num]) -> ! {
+	h.land = none
+	if !walls.has_pieces(papers) { return }
+	world_papers.files(papers)?
+	h.land = Land { papers, walls: none, warm: false, rooms: -1, no_room: "", no_rooms: "" }
+}
+
+// `read` gives the bytes of a file of the world; with `threads` it is called on other threads.
+fn reads(h: host.Host, read: fn(str) -> str!, threads: bool) -> ! {
+	if let l = h.land {
+		if let w = l.walls { walls.close_walls(w) }
+		l.walls = none
+		l.warm = false
+		l.rooms = -1
+		l.no_room = ""
+		l.no_rooms = ""
+		l.walls = walls.open(l.papers, read, threads, h.solids, h.made, 0, 0)?
+	}
+}
+
+// Nothing is made ready after this.
+fn close_land(h: host.Host) { if let l = h.land { if let w = l.walls { walls.close_walls(w) } } }
+
+// Can the pieces of the world be read already?
+fn is_open(h: host.Host) -> bool {
+	if let l = h.land { return l.walls!=none }
+	return false
+}
+
+// All of it from low to high.
+fn covers(h: host.Host, low, high: vec.V3) -> bool {
+	if let l = h.land {
+		if let w = l.walls { return walls.covers(w, low, high) }
+		return false
+	}
+	return true
+}
+
+fn covers_around(h: host.Host, at: vec.V3, r: num.Num) -> bool {
+	let x = walls.around(at, r)
+	return covers(h, x.low, x.high)
+}
+
+const _FAR = 64 // around whoever acts, behind the farthest that he can reach
+const _NEAR = 4 // around a place where somebody will stand
+const _STEP = 8 // of the way of one tick, in addition
+const _SHOT = 16 // around a shot
+
+fn _radius(h: host.Host) -> num.Num {
+	var far = num.of(_FAR)
+	for w in h.rules.weapons { far = num.most(far, w.range+num.of(_FAR)) }
+	far = num.most(far, h.rules.mechanics.reach+num.of(_FAR))
+	var way = h.rules.motor.sprint*h.g.dt+h.rules.motor.radius+num.of(_STEP)
+	for c in 0..len(h.cars.owner) { way = num.most(way, h.cars.n[c*m.CAR+m.C_SPEED]*h.g.dt+num.of(_STEP)) }
+	return far+way
+}
+
+fn _shot(h: host.Host, s: host.Shot) -> walls.Reach {
+	let v = actor_people.three(s.n, m.F_VELOCITY)
+	let dt = h.g.dt
+	var way = num.most(num.size(v.y), num.most(num.size(v.x), num.size(v.z)))*dt
+	var reach = num.most(h.rules.mechanics.blast, h.rules.mechanics.flash_wide)
+	let p = s.program
+	if p.enabled {
+		way = num.most(way, (s.speed[0]+num.size(p.vertical_speed))*dt+p.radius)
+		for c in h.flights[s.b[m.F_GUN]].modifiers { if c.kind==projectile_data.ProjectileModKind.Ricochet { reach = num.most(reach, c.radius+p.radius) } }
+	}
+	return walls.around(actor_people.three(s.n, m.F_AT), way+reach+num.of(_SHOT))
+}
+
+// What the next tick may touch.
+fn _needed(h: host.Host, radius: num.Num) -> [walls.Reach] {
+	let out: [walls.Reach] = []
+	let near = num.of(_NEAR)
+	let p = h.people
+	for i in 0..len(h.spawns)/3 { push(out, walls.around(actor_people.three(h.spawns, 3*i), radius)) }
+	for k in 1..p.count+1 { push(out, walls.around(actor_people.pos(p, k), radius)) }
+	for c in 0..len(h.cars.owner) { push(out, walls.around(host.car_pos(h.cars, c), radius)) }
+	for s in h.shots.data { push(out, _shot(h, s)) }
+	if let r = h.regions {
+		let end = actor_people.as_long(h.round4[m.S_END])
+		if h.rules.mode=="bomb"&&h.rules.mechanics.enabled&&end!=0&&h.g.tick>=end {
+			for c in 0..len(h.first_cars.owner) { push(out, walls.around(host.car_pos(h.first_cars, c), near)) }
+		}
+		for at in actor_vehicles.may_come_back(h, num.times(h.g.dt, actor_vehicles.FASTEST)+near) { push(out, walls.around(at, near)) }
+		for x in r.moves { push(out, walls.around(x.to, near)) }
+		pairs.append(out, actor_regions.asleep_near(h, r, r.radius))
+	}
+	return out
+}
+
+// Regions that will wake next, and where people and cars will be in a second.
+fn _ahead(h: host.Host, r: actor_regions.Regions, radius: num.Num) -> [walls.Reach] {
+	let out = actor_regions.asleep_near(h, r, r.radius+2)
+	let far = radius+num.of(_FAR)
+	let p = h.people
+	for k in 1..p.count+1 { push(out, walls.around(actor_people.pos(p, k)+actor_people.velocity(p, k), far)) }
+	for c in 0..len(h.cars.owner) { push(out, walls.around(host.car_pos(h.cars, c)+actor_people.three(h.cars.n, c*m.CAR+m.C_VELOCITY), far)) }
+	return out
+}
+
+// May the next tick begin? If not, ask again a little later.
+fn ready(h: host.Host) -> bool {
+	if let l = h.land {
+		l.no_room = ""
+		if let w = l.walls { return _ready(h, l, w) }
+		return false
+	}
+	return true
+}
+
+fn _ready(h: host.Host, l: Land, w: walls.Walls) -> bool {
+	let radius = _radius(h)
+	let need = _needed(h, radius)
+	var ahead: [walls.Reach] = []
+	var rests = false
+	if let r = h.regions { if r.radius>0 {
+		rests = true
+		ahead = _ahead(h, r, radius)
+		} }
+	l.no_room = walls.too_much(w, need)
+	if l.no_room!="" { return false }
+	if rests&&!l.warm&&len(ahead)>0 {
+		// The first seconds shall not stop at a border.
+		let both = need[..]
+		pairs.append(both, ahead)
+		if walls.too_much(w, both)=="" {
+			pairs.append(need, ahead)
+			ahead = []
+		}
+	}
+	if !walls.bring(w, need, ahead) { return false }
+	if h.minds!=none&&l.rooms!=w.revision {
+		l.no_rooms = actor_bots.make_rooms(h)
+		if l.no_rooms!="" { return false }
+		l.rooms = w.revision
+	}
+	if rests { l.warm = true }
+	return true
+}

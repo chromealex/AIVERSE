@@ -1,0 +1,7 @@
+// Worlds that come in pieces (game/wall_loads.fdg) and their loads (cell_loads.fdg) against the record of the same calls in C++: broken files, files of
+// another digest, too little room, grounds that do not fit side by side, pieces that are not wanted any more.
+use wall_loads_record as record
+
+test "pieces of a world come as in C++" {
+	if let n = record.play("wall_loads.txt") { assert n==4 } else e { assert e=="" }
+}

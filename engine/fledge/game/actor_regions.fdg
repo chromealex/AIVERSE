@@ -5,6 +5,7 @@
 use archive
 use game/actor
 use game/actor_host as host
+use game/actor_land
 use game/actor_people
 use game/actor_rules
 use game/actor_save
@@ -16,6 +17,7 @@ use game/pools
 use game/vec
 use game/vehicle_rules
 use game/vehicles
+use game/wall_loads as walls
 use game_rows as doc
 use match_people as m
 use region_book as book
@@ -202,6 +204,9 @@ fn _now(h: host.Host, r: Regions, e: pools.Entity, rank: int, key: long, at: vec
 	}
 }
 
+// The world is there where a car went into another region. The match begins before anybody can read the world; then its first tick waits.
+fn _there(h: host.Host, car: pools.Entity) -> bool = !actor_land.is_open(h)||actor_land.covers_around(h, host.car_pos(h.cars, _car(h, car)), num.of(2))
+
 fn sync(h: host.Host) { if let r = h.regions { _sync(h, r) } }
 
 fn _sync(h: host.Host, r: Regions) {
@@ -246,7 +251,7 @@ fn _sync(h: host.Host, r: Regions) {
 	let lost: [u64] = []
 	let seats = array(len(now), nobody)
 	let before: [owners.OwnedPair] = []
-	let wrong = owners.reconcile(r.b, now, ties, r.ties, lost, marks, rides, members, riders, seats, before, 0, _ => true, told)
+	let wrong = owners.reconcile(r.b, now, ties, r.ties, lost, marks, rides, members, riders, seats, before, 0, i => _there(h, pools.unpacked(rides[i].who)), told)
 	if wrong!=owners.OK { pairs.stop("regionOwnership: the book does not fit the match ("+str(wrong)+")") }
 	r.ties = ties
 	r.acknowledged += u64(len(r.marks))
@@ -272,6 +277,31 @@ fn _see(h: host.Host, out: [int], at: vec.V3) -> int {
 	for i in 0..len(out)/3 { if out[3*i]==x&&out[3*i+1]==y&&out[3*i+2]==z { return i } }
 	for v in [x, y, z] { push(out, v) }
 	return len(out)/3-1
+}
+
+fn _low(x, y, z: int) -> vec.V3 = host.v3(num.of(long(x)*SIZE), num.of(long(y)*SIZE), num.of(long(z)*SIZE))
+fn _high(x, y, z: int) -> vec.V3 {
+	let last = num.of(SIZE)-num.ratio(1, 1000)
+	return _low(x, y, z)+host.v3(last, last, last)
+}
+
+// The regions that sleep up to so many regions from a person or a shot.
+fn asleep_near(h: host.Host, r: Regions, far: int) -> [walls.Reach] {
+	let out: [walls.Reach] = []
+	if r.radius==0 { return out }
+	let eyes = _eyes(h)
+	let seen: [int] = []
+	for s in r.asleep {
+		let o = r.b.rows[_row(r, s.id)]
+		if any(range(0, len(seen)/3), i => seen[3*i]==o.x&&seen[3*i+1]==o.y&&seen[3*i+2]==o.z) { continue }
+		for i in 0..len(eyes)/3 {
+			if max(abs(long(eyes[3*i])-o.x), max(abs(long(eyes[3*i+1])-o.y), abs(long(eyes[3*i+2])-o.z)))>far { continue }
+			for v in [o.x, o.y, o.z] { push(seen, v) }
+			push(out, walls.Reach { low: _low(o.x, o.y, o.z), high: _high(o.x, o.y, o.z) })
+			break
+		}
+	}
+	return out
 }
 
 // Loot, or a car without a type that nobody is in and that is not about to be sent away (the C++ stopped then).
@@ -330,7 +360,9 @@ fn _rest(h: host.Host, r: Regions) {
 		if at.asleep==0 { continue }
 		told[TOLD_REGIONS] += 1
 		let mixed = at.asleep!=at.count
-		if !mixed&&at.away>r.radius { continue }
+		let there = actor_land.covers(h, _low(at.x, at.y, at.z), _high(at.x, at.y, at.z))
+		if at.away>r.radius&&(!mixed||!there) { continue }
+		if !there { pairs.stop("regionOwnership.residency: wake refused") }
 		_wake(h, r, at)
 		told[TOLD_WOKEN] += 1
 		if mixed { told[TOLD_MIXED] += 1 }
@@ -423,8 +455,8 @@ fn send_id(h: host.Host, id: u64, to: vec.V3) -> ! {
 	fail("stable ID is missing or tombstoned")
 }
 
-// Before the keys of a tick: only what was ordered up to now is done in it.
-fn ready(h: host.Host) { if let r = h.regions { r.ready = map(r.moves, x => Move { id: x.id, to: x.to }) } }
+// Before the keys of a tick: only what was ordered up to now is done in it, if the world is there for the tick.
+fn ready(h: host.Host, there: bool) { if let r = h.regions { r.ready = there ? map(r.moves, x => Move { id: x.id, to: x.to }) : [] } }
 
 fn _go(h: host.Host, r: Regions) {
 	let groups: [[pools.Entity]] = []
@@ -437,6 +469,7 @@ fn _go(h: host.Host, r: Regions) {
 				if has(seen, pools.packed(e)) { pairs.stop("region move overlapping groups") }
 				seen[pools.packed(e)] = true
 			}
+			if !actor_land.covers_around(h, x.to, num.of(4)) { pairs.stop("region move destination not admitted before tick") }
 			push(groups, group)
 			push(what, x)
 		} else e { pairs.stop("region move preflight invalidated: "+e) }
