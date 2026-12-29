@@ -455,7 +455,12 @@
     "apps/editor/core/RaidOps.h",
     "apps/editor/fledge/lens_ops.fdg",
     "apps/editor/fledge/overlay_ops.fdg",
-    "apps/editor/fledge/raid_ops.fdg"
+    "apps/editor/fledge/raid_ops.fdg",
+    "apps/editor/core/MotionDirectorOps.cpp",
+    "apps/editor/core/MotionDirectorOps.h",
+    "apps/editor/fledge/authored.fdg",
+    "apps/editor/fledge/motion_ops.fdg",
+    "docs/agent-handoffs/fledge-apps-authored.md"
   ],
   "traits": {
     "editable": false,

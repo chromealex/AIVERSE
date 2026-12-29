@@ -52,6 +52,7 @@ use map_check
 use map_tiles
 use markup_words
 use material_rules
+use motion_ops
 use names as naming
 use neural_ops
 use old_names
@@ -1482,6 +1483,7 @@ fn _ops(group: str) -> [ops.Op] {
 		"lens" => lens_ops.table()
 		"light" => light_ops.table()
 		"light_rules" => light_ops.rules()
+		"motion" => motion_ops.table()
 		"overlay" => overlay_ops.table()
 		"raid" => raid_ops.table()
 		"online" => online_ops.table()
