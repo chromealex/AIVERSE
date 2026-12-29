@@ -11,14 +11,6 @@
 
 namespace nemi::vivid {
 
-// Shader contract: 15 uint32 words per ModelVertex, input/output buffer slots
-// 0/2. Slot 1 is the GpuMorphVertex (3 float4 per vertex). Uniform slot 8.
-struct alignas(16) GpuMorphMeshParams {
-    std::uint32_t vertexCount = 0;
-    std::uint32_t reserved[3] = {};
-};
-static_assert(sizeof(GpuMorphMeshParams) == 16);
-
 static_assert(sizeof(render::ModelVertex) == 60);
 static_assert(offsetof(render::ModelVertex, pos) == 0);
 static_assert(offsetof(render::ModelVertex, nrm) == 12);
@@ -49,17 +41,14 @@ public:
     bool download(std::span<render::ModelVertex> output) const;
     void release() noexcept;
 
-    bool ready() const noexcept { return device_ && compute_.valid(); }
-    std::size_t vertexCount() const noexcept { return vertexCount_; }
-    gfx::BufferHandle vertexBuffer() const noexcept { return output_; }
+    bool ready() const noexcept { return device_; }
+    std::size_t vertexCount() const noexcept { return card_.at(FaceCard::Count); }
+    gfx::BufferHandle vertexBuffer() const noexcept { return card_.buffer(FaceCard::Out); }
     const std::string& lastError() const noexcept { return error_; }
 
 private:
     gfx::Device* device_ = nullptr;
-    gfx::ComputeHandle compute_{};
-    gfx::BufferHandle original_{}, output_{};
-    std::size_t vertexCount_ = 0;
-    GpuMorphMeshParams params_{};
+    FaceCard card_;
     std::string error_;
 };
 

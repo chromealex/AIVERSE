@@ -2887,6 +2887,11 @@ if(NEMI_VULKAN)
             COMMAND nemi_vivid_vulkan_sculpt_id_tests)
         set_tests_properties(vivid_vulkan_sculpt_id
             PROPERTIES SKIP_RETURN_CODE 77)
+        add_executable(nemi_vivid_vulkan_face_tests tests/vivid/vulkan_face.cpp)
+        target_link_libraries(nemi_vivid_vulkan_face_tests PRIVATE nemi_gfx_vulkan nemi_models nemi_vivid_actor)
+        target_compile_features(nemi_vivid_vulkan_face_tests PRIVATE cxx_std_20)
+        add_test(NAME vivid_vulkan_face COMMAND nemi_vivid_vulkan_face_tests)
+        set_tests_properties(vivid_vulkan_face PROPERTIES SKIP_RETURN_CODE 77)
     endif()
 endif()
 
