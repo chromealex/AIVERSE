@@ -1,0 +1,431 @@
+// Moves of assets in the content of a project, with the links in models that change with them, that all happen or none does: also over a crash.
+// The folder of a journal says what moves where; `pending.json` in it: everything goes back; `committed.json`: it stays.
+//
+// GPU-TWIN: exempt — files.
+use asset_moves as moves
+use digests
+use fs
+use game_data as data
+use ops
+use project_history as history
+use project_journal as journal
+use resource_edits as resources
+use safe_files as files
+
+const _FOLDER = "studio-move-journal"
+const _BATCH = "studio-history-batch"
+const _MOST_MOVES = 128
+const _MOST_LINKS = 32
+const _MOST_BYTES: long = 8388608
+const _MOST_PLAN: long = 67108864
+const _SPARE: long = 16777216 // bytes that stay free
+const _PIECE: long = 1048576
+
+// Paths start in "content/", or for the last two kinds in the project.
+struct Move {
+	from, to: str
+	digest: str // of `file_digest`, for Replaced
+}
+
+enum Kind {
+	Moved
+	Trashed // to the trash of the project or back
+	Replaced // pairs: the old file to its slot in the trash, the new one from its slot
+}
+
+struct Journal {
+	root, folder: str
+	disk: journal.Disk
+}
+
+fn open(project: str, disk: journal.Disk) -> Journal! {
+	let root = fs.real(project)?
+	return Journal { root, folder: root+"/"+journal.CACHE+"/"+_FOLDER, disk }
+}
+
+// What a file is, with its size; it may be large.
+fn file_digest(path: str) -> str! {
+	if !files.is_plain(path) { fail("Invalid asset payload") }
+	let was = fs.info(path)?
+	let state = digests.sha_start()
+	let kept: [u8] = array(64, 0)
+	let size = str(was.size)
+	let head = data.bytes_of($"7:file-v1{len(size)}:{size}")
+	digests.sha_add(state, kept, 0, head)
+	var at: long = 0
+	while at<was.size {
+		let part = fs.read(path, at, min(_PIECE, was.size-at))?
+		if part=="" { fail("Asset changed while hashing") }
+		digests.sha_add(state, kept, long(len(head))+at, data.bytes_of(part))
+		at += long(len(part))
+	}
+	let now = fs.info(path)?
+	if now.size!=was.size||now.modified!=was.modified { fail("Asset changed while hashing") }
+	return str(digests.hex(digests.sha_end(state, kept, long(len(head))+at), false))
+}
+
+// ---- checks
+
+fn _check_path(path: str) -> ! { moves.check_move(path, path, false)? }
+
+fn _no_links(root, path: str) -> ! {
+	var way = root
+	for name in split(path, "/") {
+		way += "/"+name
+		if fs.is_link(way) { fail("Symlink encountered during Studio move recovery") }
+	}
+}
+
+// Where a file of the project is after the moves.
+fn destination(path: str, list: [Move]) -> str! = moves.destination(path, map(list, m => m.from), map(list, m => m.to))
+
+fn _check_links(j: Journal, edits: [resources.Edit], list: [Move], may_move: bool) -> ! {
+	if len(edits)>_MOST_LINKS { fail("Resource repair count exceeded") }
+	let seen: {str: bool} = {}
+	let ends: {str: bool} = {}
+	var bytes: long = 0
+	for e in edits {
+		_check_path(e.path)?
+		if !starts_with(e.path, "content/")||!resources.is_repaired(e.path)||has(seen, e.path) { fail("Invalid resource repair path") }
+		seen[e.path] = true
+		for name in split(e.path, "/") {
+			if contains(name, "\0")||name==journal.CACHE||name==".git"||starts_with(name, ".aiverse-save-") { fail("Unsafe resource repair segment") }
+		}
+		_no_links(j.root, e.path)?
+		let end = destination(e.path, list)?
+		_check_path(end)?
+		if has(ends, end)||!may_move&&end!=e.path||!resources.is_repaired(end) { fail("Invalid moved resource repair path") }
+		ends[end] = true
+		_no_links(j.root, end)?
+		bytes += long(len(e.before))+long(len(e.after))
+		if bytes>_MOST_BYTES { fail("Resource repair journal budget exceeded") }
+		let _ = resources.check(e)?
+	}
+}
+
+fn _check_replaced(list: [Move]) -> ! {
+	moves.check_replacements(map(list, m => m.from), map(list, m => m.to), map(list, m => m.digest))?
+}
+
+// ---- before the first move
+
+fn _keep_materials(j: Journal) -> bool! {
+	let file = j.root+"/materials.json"
+	if !fs.exists(file) { return false }
+	if !files.is_plain(file) { fail("Invalid material library before move") }
+	_copy(j, file, j.folder+"/materials.backup")?
+	return true
+}
+
+fn _copy(j: Journal, from, to: str) -> ! {
+	fs.copy(from, to)?
+	j.disk.set_mode(to, fs.info(from)?.mode)?
+	fs.sync(to)?
+}
+
+fn _write_plan(j: Journal, list: [Move], kind: Kind, edits: [resources.Edit]) -> ! {
+	if fs.is_link(j.root+"/materials.json") { fail("Material library symlinks are not supported by move journal") }
+	let plan = data.new_object()
+	let version = match kind {
+		Moved => len(edits)==0 ? 1 : 8
+		Trashed => 2
+		Replaced => 3
+	}
+	let has_materials = match kind {
+		Moved => _keep_materials(j)?
+		_ => false
+	}
+	data.put(plan, "version", data.number_of(version))
+	if len(edits)>0 {
+		let rows = data.new_list()
+		for e in edits { push(rows.items, resources.record(e)?) }
+		data.put(plan, "resources", rows)
+	}
+	data.put(plan, "materialExisted", ops.truth(has_materials))
+	let rows = data.new_list()
+	for m in list {
+		let row = data.new_object()
+		data.put(row, "from", data.text_of(m.from))
+		data.put(row, "to", data.text_of(m.to))
+		if version==3 { data.put(row, "digest", data.text_of(m.digest)) }
+		push(rows.items, row)
+	}
+	data.put(plan, "operations", rows)
+	let file = j.folder+"/pending"
+	fs.write(file+".tmp", data.indented(plan, 2)+"\n")?
+	fs.sync(file+".tmp")?
+	_place(file+".tmp", file+".json")?
+	fs.sync(j.folder)?
+	fs.sync(fs.dir(j.folder))?
+}
+
+// Moves a file or folder to a place where nothing is.
+fn _place(from, to: str) -> ! {
+	if files.is_taken(to) { fail("Asset destination occupied: "+to) }
+	journal.move(from, to)?
+}
+
+// Says what is going to move, and which links in models change with it: those have paths in the project.
+fn begin(j: Journal, list: [Move], kind: Kind, edits: [resources.Edit]) -> ! {
+	if len(list)==0 { return }
+	if len(list)>_MOST_MOVES { fail("Too many Studio journal operations") }
+	let in_trash = match kind {
+		Moved => false
+		_ => true
+	}
+	if in_trash&&len(edits)>0 { fail("Invalid resource repair journal mode") }
+	_check_links(j, edits, list, true)?
+	for e in edits {
+		if !resources.is_same(j.root+"/"+e.path, e, false)? { fail("Resource repair baseline changed") }
+		if !resources.is_streamed(e) { continue }
+		if fs.free_space(j.root)?<long(max(len(e.before), len(e.after)))+e.tail+_SPARE { fail("Insufficient disk for reversible streamed GLB repair") }
+	}
+	match kind {
+		Replaced => _check_replaced(list)?
+		_ => {}
+	}
+	for m in list { moves.check_move(m.from, m.to, in_trash)? }
+	if fs.exists(j.folder) { fail("A previous Studio asset transfer needs recovery before another move") }
+	if !files.is_folder(fs.dir(j.folder)) { fail("Invalid Studio transaction cache directory") }
+	fs.make_dir(j.folder)?
+	if let _ = _write_plan(j, list, kind, edits) { return } else why {
+		if let _ = fs.remove(j.folder) {}
+		fail(why)
+	}
+}
+
+// ---- links in models
+
+fn _stream(j: Journal, e: resources.Edit, staging: str) -> ! {
+	if !files.is_folder(staging)||!files.is_plain(staging+"/pending.json") { fail("Streaming resource requires pending move or batch journal") }
+	let staged = staging+"/resource-stream.tmp"
+	if files.is_taken(staged) {
+		if !files.is_plain(staged) { fail("Unsafe resource stream staging file") }
+		fs.remove(staged)?
+	}
+	if fs.free_space(staging)?<resources.size_after(e) { fail("Insufficient disk for streamed GLB publication") }
+	let at = j.root+"/"+e.path
+	fs.write(staged, "")?
+	resources.stream(at, e, part => _add(staged, part))?
+	j.disk.set_mode(staged, fs.info(at)?.mode)?
+	fs.sync(staged)?
+	if !resources.is_same(staged, e, true)?||!resources.is_same(at, e, false)? { fail("Streamed GLB publication identity changed") }
+	journal.move(staged, at)?
+	if !resources.is_same(at, e, true)? { fail("Published GLB identity changed") }
+}
+
+fn _add(path, part: str) -> bool {
+	if let _ = fs.append(path, part) { return true }
+	return false
+}
+
+// Changes links in models, all of them or none while a journal is pending: this one, or with `in_batch` that of several steps back.
+fn apply_links(j: Journal, edits: [resources.Edit], in_batch: bool) -> ! {
+	let seen: {str: bool} = {}
+	for e in edits {
+		_check_path(e.path)?
+		_no_links(j.root, e.path)?
+		let at = j.root+"/"+e.path
+		if has(seen, at)||fs.real(at)?!=at { fail("Invalid or duplicate resource publication target") }
+		seen[at] = true
+		if resources.is_streamed(e)&&(!starts_with(e.path, "content/")||fs.ext(e.path)!=".glb") { fail("Invalid streaming resource target") }
+		if !resources.is_same(at, e, false)? { fail("Resource publication baseline changed") }
+	}
+	let staging = in_batch ? j.root+"/"+journal.CACHE+"/"+_BATCH : j.folder
+	for e in edits { if resources.is_streamed(e) { _stream(j, e, staging)? } }
+	let whole = filter(edits, e => !resources.is_streamed(e))
+	journal.apply(j.root, map(whole, e => history.FileEdit { path: e.path, before: e.before, after: e.after, is_new: false }), j.disk)?
+}
+
+// ---- the end
+
+// From here on the moves stay.
+fn commit(j: Journal) -> ! {
+	let plan = j.folder+"/pending.json"
+	if !fs.exists(plan) { return }
+	let version = ops.whole_of(data.member(data.parse(files.read(plan)?)?, "version"), 0)
+	let materials = j.root+"/materials.json"
+	if (version==1||version>=4&&version<=8)&&fs.exists(materials) { fs.sync(materials)? }
+	fs.sync(j.root)?
+	_place(plan, j.folder+"/committed.json")?
+	fs.sync(j.folder)?
+	if let _ = fs.remove(j.folder) {}
+}
+
+fn _text(row: data.Node, name: str, wrong: str) -> str! {
+	let x = data.member(row, name)
+	if x.kind!=data.TEXT { fail(wrong) }
+	return x.text
+}
+
+// A pair of files that took each other's place, and how far that went: 0 not at all, 1 the old one is away, 2 done.
+struct _Pair {
+	live, old, new: str
+	phase: int
+}
+
+fn _is_file(path: str) -> bool! {
+	if files.is_taken(path)&&!files.is_plain(path) { fail("Invalid replacement recovery file") }
+	return files.is_taken(path)
+}
+
+fn _pair(j: Journal, out, back: Move) -> _Pair! {
+	for path in [out.from, out.to, back.from] {
+		_no_links(j.root, path)?
+		if !files.is_folder(fs.dir(j.root+"/"+path)) { fail("Missing replacement recovery parent") }
+	}
+	let p = _Pair { live: j.root+"/"+out.from, old: j.root+"/"+out.to, new: j.root+"/"+back.from, phase: 0 }
+	let l = _is_file(p.live)?
+	let o = _is_file(p.old)?
+	let n = _is_file(p.new)?
+	if !(l&&!o&&n||!l&&o&&n||l&&o&&!n) { fail("Replacement recovery collision") }
+	p.phase = !l ? 1 : (o ? 2 : 0)
+	if file_digest(p.phase==0 ? p.live : p.old)?!=out.digest||file_digest(p.phase==2 ? p.live : p.new)?!=back.digest { fail("Replacement recovery payload changed") }
+	return p
+}
+
+fn _place_back(from, to: str) -> ! {
+	if files.is_taken(to) { fail("Replacement recovery destination occupied") }
+	journal.move(from, to)?
+}
+
+fn _restore_replaced(j: Journal, rows: [data.Node]) -> ! {
+	let list: [Move] = []
+	for row in rows {
+		let wrong = "Invalid replacement recovery record"
+		push(list, Move { from: _text(row, "from", wrong)?, to: _text(row, "to", wrong)?, digest: _text(row, "digest", wrong)? })
+	}
+	_check_replaced(list)?
+	let pairs: [_Pair] = []
+	for i in 0..len(list)/2 { push(pairs, _pair(j, list[2*i], list[2*i+1])?) } // all of them before the first one moves
+	reverse(pairs)
+	for p in pairs {
+		if p.phase==2 { _place_back(p.live, p.new)? }
+		if p.phase!=0 { _place_back(p.old, p.live)? }
+	}
+}
+
+// project/content, made if it is not there.
+fn _content(j: Journal) -> str! {
+	let path = j.root+"/content"
+	if fs.is_link(path) { fail("project/content must be a real directory, not a symbolic link") }
+	if fs.exists(path)&&!fs.is_dir(path) { fail("project/content exists but is not a directory") }
+	fs.make_dir(path)?
+	return path
+}
+
+fn _restore_links(j: Journal, plan: data.Node, version: long, list: [Move]) -> ! {
+	let rows = data.member(plan, "resources")
+	if rows.kind!=data.LIST||len(rows.items)>_MOST_LINKS { fail("Invalid resource repair recovery manifest") }
+	let edits: [resources.Edit] = []
+	for row in rows.items {
+		if version<8&&(data.has_name(row, "tailDigest")||data.has_name(row, "tailBytes")) { fail("Compact repair requires journal v8") }
+		push(edits, resources.from_record(row, version>=6)?)
+	}
+	_check_links(j, edits, list, version>=5)?
+	let _ = journal.recover_all(j.root, j.disk)?
+	let back: [resources.Edit] = []
+	for e in edits {
+		let end = destination(e.path, list)?
+		var path = e.path
+		if version>=5&&end!=path {
+			let is_there = files.is_taken(j.root+"/"+end)
+			if files.is_taken(j.root+"/"+path)==is_there { fail("Ambiguous moved resource recovery") }
+			if is_there { path = end }
+		}
+		if resources.is_same(j.root+"/"+path, e, false)? { continue }
+		if !resources.is_same(j.root+"/"+path, e, true)? { fail("Resource repair recovery conflict") }
+		push(back, resources.Edit { path, before: e.after, after: e.before, tail_digest: e.tail_digest, tail: e.tail })
+	}
+	apply_links(j, back, false)?
+}
+
+fn _restore_materials(j: Journal, were_there: bool) -> ! {
+	let file = j.root+"/materials.json"
+	if were_there {
+		let backup = j.folder+"/materials.backup"
+		if !files.is_plain(backup) { fail("Missing Studio material recovery backup") }
+		_copy(j, backup, j.folder+"/materials.restore")?
+		journal.move(j.folder+"/materials.restore", file)?
+	} else if fs.exists(file) {
+		fs.remove(file)?
+		fs.sync(j.root)?
+	}
+}
+
+// Ends what was left half done: everything goes back, or if it was all done only the journal goes.
+fn recover(j: Journal) -> ! {
+	if !files.is_taken(j.folder) { return }
+	if !files.is_folder(j.folder) { fail("Unsafe Studio move recovery journal") }
+	let file = j.folder+"/pending.json"
+	if fs.exists(j.folder+"/committed.json")||!fs.exists(file) {
+		fs.remove(j.folder)?
+		return
+	}
+	if !files.is_plain(file) { fail("Unsafe Studio pending transaction manifest") }
+	if fs.info(file)?.size>_MOST_PLAN { fail("Oversized Studio move journal") }
+	let plan = data.parse(files.read(file)?)?
+	let version = ops.whole_of(data.member(plan, "version"), 0)
+	let rows = data.member(plan, "operations")
+	if version<1||version>8||rows.kind!=data.LIST||len(rows.items)>_MOST_MOVES { fail("Invalid Studio move recovery manifest") }
+	if version==3 {
+		_restore_replaced(j, rows.items)?
+		fs.remove(j.folder)?
+		return
+	}
+	let root = version==2 ? j.root : _content(j)?
+	let list: [Move] = []
+	let is_moved: [bool] = []
+	for row in rows.items { // all of them before the first one goes back
+		let wrong = "Invalid Studio recovery operation"
+		let m = Move { from: _text(row, "from", wrong)?, to: _text(row, "to", wrong)?, digest: "" }
+		moves.check_move(m.from, m.to, version==2)?
+		if m.from==m.to { fail("Invalid no-op Studio recovery entry") }
+		_no_links(root, m.from)?
+		_no_links(root, m.to)?
+		let is_there = fs.exists(root+"/"+m.to)
+		if is_there==fs.exists(root+"/"+m.from) {
+			fail(is_there ? "Studio recovery collision: source and destination both exist" : "Studio recovery missing both sides of a move")
+		}
+		push(list, m)
+		push(is_moved, is_there)
+	}
+	if version>=4 { _restore_links(j, plan, version, list)? }
+	var i = len(list)-1
+	while i>=0 {
+		if is_moved[i] { _place(root+"/"+list[i].to, root+"/"+list[i].from)? }
+		i--
+	}
+	if version!=2 { _restore_materials(j, data.member(plan, "materialExisted").text=="true")? }
+	fs.remove(j.folder)?
+}
+
+fn _done() -> ! {}
+
+fn _nothing() {}
+
+test "moves that a crash stopped go back" {
+	let dir = fs.real(fs.temp_dir()?)?
+	fs.make_dir(dir+"/content/A")?
+	fs.make_dir(dir+"/content/B")?
+	fs.make_dir(dir+"/.aiverse-cache")?
+	fs.write(dir+"/content/A/s.png", "pixels")?
+	fs.write(dir+"/content/A/m.obj", "mtllib a.mtl\n")?
+	fs.write(dir+"/materials.json", "old")?
+	let j = open(dir, journal.Disk { lock: p => _done(), unlock: p => _nothing(), set_mode: (p, m) => _done() })?
+	let list = [Move { from: "A/s.png", to: "B/s.png", digest: "" }]
+	let link = resources.whole("content/A/m.obj", "mtllib a.mtl\n", "mtllib b.mtl\n")
+	begin(j, list, Kind.Moved, [link])?
+	apply_links(j, [link], false)?
+	fs.rename(dir+"/content/A/s.png", dir+"/content/B/s.png")?
+	fs.write(dir+"/materials.json", "new")?
+	recover(j)?
+	assert files.read(dir+"/content/A/s.png")?+files.read(dir+"/content/A/m.obj")?+files.read(dir+"/materials.json")?=="pixelsmtllib a.mtl\nold"
+	begin(j, list, Kind.Moved, [])?
+	fs.rename(dir+"/content/A/s.png", dir+"/content/B/s.png")?
+	commit(j)?
+	recover(j)?
+	assert files.read(dir+"/content/B/s.png")?=="pixels"
+	assert file_digest(dir+"/content/B/s.png")?==journal.digest("7:file-v11:6pixels")
+	fs.remove(dir)?
+}
