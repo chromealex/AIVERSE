@@ -1,0 +1,399 @@
+// The program nemimcp (tools/mcp/main.cpp): a server of the Model Context Protocol, one JSON-RPC message a line. A tool is an operation of
+// the editor. The call goes to an editor over its agent link (docs/mcp-agent-link.md); without one the caller runs the operation.
+use fs
+use game_data as data
+
+// What the program is asked for.
+struct Options { engine, game, editor: str, port: int, no_editor, focus: bool }
+
+fn options(engine: str, args: [str], port: int) -> Options {
+	let o = Options { engine: engine, game: "", editor: "", port: port, no_editor: false, focus: false }
+	var i = 0
+	while i<len(args) {
+		let more = i+1<len(args)
+		if more&&args[i]=="--engine" {
+			i++
+			o.engine = args[i]
+		} else if more&&args[i]=="--game" {
+			i++
+			o.game = args[i]
+		} else if more&&args[i]=="--port" {
+			i++
+			o.port = _number(args[i])
+		} else if more&&args[i]=="--editor" {
+			i++
+			o.editor = args[i]
+		} else if args[i]=="--no-editor" {
+			o.no_editor = true
+		} else if args[i]=="--focus" {
+			o.focus = true
+		}
+		i++
+	}
+	return o
+}
+
+// The number a text begins with, 0 if there is none.
+fn _number(s: str) -> int {
+	let t = trim(s)
+	var at = t!=""&&(t[0]=='-'||t[0]=='+') ? 1 : 0
+	var n: long = 0
+	while at<len(t)&&t[at]>='0'&&t[at]<='9'&&n<1000000000 {
+		n = n*10+(t[at]-'0')
+		at++
+	}
+	return int(t!=""&&t[0]=='-' ? -n : n)
+}
+
+// ---- programs next to this one
+
+fn _is_file(path: str) -> bool {
+	if let i = fs.info(path) { return i.is_file }
+	return false
+}
+
+fn _name_of(path: str) -> str {
+	var from = 0
+	for i in 0..len(path) { if path[i]=='/'||path[i]=='\\' { from = i+1 } }
+	return path[from..]
+}
+
+fn _folder_of(path: str) -> str {
+	let end = len(path)-len(_name_of(path))
+	return path[0..max(0, end-1)]
+}
+
+fn _first(paths: [str], fits: fn(str) -> bool) -> str {
+	for p in paths { if fits(p) { return p } }
+	return ""
+}
+
+// `system`: "mac", "windows" or another one. "" when there is no Studio.
+fn editor_path(o: Options, here, system: str) -> str {
+	if o.editor!="" { return o.editor }
+	let app = "NemiStudioHTML5"
+	let studio = system=="mac" ? app+".app/Contents/MacOS/"+app : system=="windows" ? "NemiStudio.exe" : "NemiStudio"
+	let all: [str] = []
+	if system=="mac" { push(all, here+"/"+app) } // the server inside of the app
+	push(all, here+"/"+studio)
+	push(all, here+"/apps/studio-native/"+studio)
+	let build = _name_of(here)
+	if contains(["Release", "Debug", "RelWithDebInfo", "MinSizeRel"], build) { push(all, _folder_of(here)+"/apps/studio-native/"+build+"/"+studio) }
+	if system=="mac"||system=="windows" {
+		for b in ["Release", "RelWithDebInfo", "Debug", "MinSizeRel"] { push(all, here+"/apps/studio-native/"+b+"/"+studio) }
+	}
+	return _first(all, _is_file)
+}
+
+fn build_tool(here: str) -> str {
+	let found = _first([here+"/nemibuild", here+"/nemibuild.exe"], p => fs.exists(p))
+	return found=="" ? "nemibuild" : found
+}
+
+// The client, which draws screens for ui_preview.
+fn game_program(here: str) -> str {
+	let all = ["NemiGame", "NemiGame.exe", "NemiGame.app/Contents/MacOS/NemiGame", "Release/NemiGame.exe", "nemi_client"]
+	return _first(map(all, p => here+"/"+p), p => fs.exists(p))
+}
+
+// ---- the link to an editor
+
+// What the program does for the server. `connect` to the editor, `say` it a line, `receive` a line within some milliseconds, which `line` gives.
+// `start` a program, whose arguments have a 0 between them. `tools` and `call` give a document after "=", or what went wrong after "!".
+struct Host {
+	connected: fn() -> bool
+	connect: fn(int) -> bool
+	say: fn(str) -> bool
+	receive: fn(int) -> bool
+	line: fn() -> str
+	close: fn()
+	token: fn() -> str
+	start: fn(str) -> bool
+	wait: fn(int)
+	trouble: fn(str) // what is wrong with the link, "" when all is well
+	tools: fn() -> str
+	call: fn(str, str) -> str
+}
+
+struct Server {
+	host: Host
+	options: Options
+	project, here, system: str // the folders of the game and of the program
+	token_path, no_focus: str // `no_focus`: what the environment says
+	version, api_version: str
+	facts: [int] // kept by the caller: the last number of a message to the editor, 1 when an editor was started
+}
+
+fn _put_text(to: data.Node, name, text: str) { data.put(to, name, data.text_of(text)) }
+
+fn _message(s: Server) -> data.Node {
+	s.facts[0]++
+	let m = data.new_object()
+	data.put(m, "id", data.number_of(s.facts[0]))
+	return m
+}
+
+// The answer to the last message; an error when the link is broken.
+fn _answer(s: Server, wait: int) -> data.Node! {
+	while s.host.receive(wait) {
+		let got = data.parse(s.host.line())?
+		let id = data.member(got, "id")
+		if id.kind==data.NUMBER&&id.text==str(s.facts[0]) { return data.member(got, "result") }
+	}
+	fail("no answer")
+}
+
+// The editor takes calls only after its token, which it writes anew each time it starts.
+fn _greet(s: Server) -> bool {
+	if !s.host.connect(s.options.port) { return false }
+	var token = ""
+	for _ in 0..20 { // it is written right after the editor begins to listen
+		token = s.host.token()
+		if token!="" { break }
+		s.host.wait(50)
+	}
+	if token=="" {
+		s.host.trouble("no agent-link token at "+s.token_path)
+		s.host.close()
+		return false
+	}
+	let hello = _message(s)
+	_put_text(hello, "method", "hello")
+	_put_text(hello, "token", token)
+	if !s.host.say(data.write(hello)) { return false }
+	if let r = _answer(s, 5000) {
+		let ok = data.member(r, "ok")
+		if ok.kind==data.TRUTH&&ok.text=="true" {
+			s.host.trouble("")
+			return true
+		}
+		s.host.trouble(data.text_in(r, "error", "agent link refused"))
+	}
+	s.host.close()
+	return false
+}
+
+// Connects when needed and starts an editor, but only once.
+fn _reach(s: Server) -> bool {
+	if s.host.connected()||_greet(s) { return true }
+	let o = s.options
+	if o.no_editor||s.facts[1]!=0 { return false }
+	s.facts[1] = 1
+	let editor = editor_path(o, s.here, s.system)
+	if editor=="" { return false }
+	let args = [editor, "--listen", str(o.port)]
+	if contains(["NemiStudioHTML5", "NemiStudio", "NemiStudio.exe"], _name_of(editor)) {
+		if o.game!="" {
+			if s.project=="" { return false }
+			push(args, "--project")
+			push(args, s.project)
+		}
+		// Not only in the environment, which macOS does not always hand on.
+		if !o.focus&&s.no_focus!="0" { push(args, "--no-focus") }
+	} else {
+		push(args, "--engine")
+		push(args, o.engine)
+		if o.game!="" {
+			push(args, "--game")
+			push(args, o.game)
+		}
+	}
+	if !s.host.start(join(args, "\0")) { return false }
+	for _ in 0..100 { // its window takes up to 10 seconds
+		s.host.wait(100)
+		if _greet(s) { return true }
+	}
+	return false
+}
+
+// A call by the editor; an error when there is none.
+fn _ask_editor(s: Server, name: str, args: data.Node) -> data.Node! {
+	if !_reach(s) { fail("no editor") }
+	let params = data.new_object()
+	_put_text(params, "name", name)
+	data.put(params, "arguments", args)
+	let m = _message(s)
+	_put_text(m, "method", "call")
+	data.put(m, "params", params)
+	if !s.host.say(data.write(m)) { fail("no editor") }
+	// Builds and matches take a while: the editor answers when they are done.
+	if let r = _answer(s, 600000) { return r }
+	s.host.close()
+	fail("no editor")
+}
+
+// ---- the protocol
+
+fn _reply(id: data.Node, result: str) -> str = "{\"jsonrpc\":\"2.0\",\"id\":"+data.write(id)+",\"result\":"+result+"}"
+
+fn _reply_error(id: data.Node, code: int, what: str) -> str {
+	return "{\"jsonrpc\":\"2.0\",\"id\":"+data.write(id)+",\"error\":{\"code\":"+str(code)+",\"message\":"+data.quoted(what)+"}}"
+}
+
+fn _content(kind, name, text: str) -> data.Node {
+	let c = data.new_object()
+	_put_text(c, "type", kind)
+	_put_text(c, name, text)
+	return c
+}
+
+// The result of a tool as the content of an answer. A screenshot is a picture that the model can look at.
+fn content_of(name: str, result: data.Node) -> data.Node {
+	let parts = data.new_list()
+	let failure = data.member(result, "error")
+	// The status of a preview tells its error also when all is well.
+	let has_status = data.member(result, "ready").kind==data.TRUTH
+	let status = has_status&&(name=="animation_editor_status"||name=="rig_editor_status")
+	let quiet = has_status&&name=="fx_graph_preview"&&failure.kind==data.TEXT&&failure.text==""
+	let picture = data.place(result, "png_base64")
+	if picture>=0 {
+		let image = data.new_object()
+		_put_text(image, "type", "image")
+		data.put(image, "data", result.items[picture])
+		_put_text(image, "mimeType", "image/png")
+		push(parts.items, image)
+		push(parts.items, _content("text", "text", data.indented(data.without(result, "png_base64"), 2)))
+	} else if len(result.names)==1&&result.names[0]=="text" { // long texts read better as they are
+		let c = data.new_object()
+		_put_text(c, "type", "text")
+		data.put(c, "text", result.items[0])
+		push(parts.items, c)
+	} else {
+		push(parts.items, _content("text", "text", data.indented(result, 2)))
+	}
+	let out = data.new_object()
+	data.put(out, "content", parts)
+	if data.has_name(result, "error")&&!status&&!quiet { data.put(out, "isError", data.Node { kind: data.TRUTH, text: "true", names: [], items: [] }) }
+	return out
+}
+
+fn _greeting(s: Server, params: data.Node) -> str {
+	let caps = data.new_object()
+	data.put(caps, "tools", data.new_object())
+	let info = data.new_object()
+	_put_text(info, "name", "nemi")
+	_put_text(info, "version", s.version)
+	_put_text(info, "apiVersion", s.api_version)
+	let r = data.new_object()
+	_put_text(r, "protocolVersion", data.text_in(params, "protocolVersion", "2025-06-18"))
+	data.put(r, "capabilities", caps)
+	data.put(r, "serverInfo", info)
+	_put_text(r, "instructions", join(_INSTRUCTIONS, ""))
+	return data.write(r)
+}
+
+// What a call of the host gave, without its first letter.
+fn _given(answer: str) -> str! {
+	if starts_with(answer, "!") { fail(answer[1..]) }
+	return answer[1..]
+}
+
+fn _result(s: Server, method: str, params: data.Node) -> str! {
+	match method {
+		"initialize" => return _greeting(s, params)
+		"tools/list" => return "{\"tools\":"+_given(s.host.tools())?+"}"
+		"tools/call" => {
+			let name = data.text_in(params, "name", "")
+			let given = data.member(params, "arguments")
+			if let r = _ask_editor(s, name, given.kind==data.OBJECT ? given : data.new_object()) { return data.write(content_of(name, r)) }
+			let r = _given(s.host.call(name, data.write(given)))?
+			return data.write(content_of(name, data.parse(r)?))
+		}
+		_ => return "{}"
+	}
+}
+
+// The answer to a line, "" when it needs none.
+fn answer(s: Server, line: str) -> str {
+	if line==""||line=="\r" { return "" }
+	var m = data.nothing()
+	if let read = data.parse(line) { m = read } else why { return _reply_error(data.nothing(), -32700, why) }
+	let method = data.text_in(m, "method", "")
+	let id = data.member(m, "id")
+	let asked = data.has_name(m, "id")
+	if !contains(["initialize", "tools/list", "tools/call", "ping"], method) {
+		return asked ? _reply_error(id, -32601, "method not found: "+method) : "" // such as "initialized"
+	}
+	if let r = _result(s, method, data.member(m, "params")) { return _reply(id, r) } else why { return asked ? _reply_error(id, -32603, why) : "" }
+}
+
+let _INSTRUCTIONS = [
+	"Tools to build real-time strategy games with Nemi: a game is data (game.json, rules.json, maps). ",
+	"STRATA virtual geometry: strata_capabilities reports compiled authoring support; strata_model_analyze {model: project-relative path} builds read-only CPU staging, not GPU acceptance. ",
+	"Projects live anywhere on disk; the engine ships templates (sample games). ",
+	"Workflow: list_projects (recent projects + templates) / create_project {name, template, location} / open_game {game: folder} -> read rules_schema (the data format reference) -> rules_list / rules_get -> ",
+	"edit rules with rules_set / rules_merge (keep rules small: shared values in an \"abstract\": true base that entries \"extends\", ",
+	"levels only with what changes; big games split rules.json with \"include\": [\"rules/units.json\", ...], the rules ops save each ",
+	"entry back to its file; docs/game-format.md 'Splitting rules.json') -> build maps (map_new, terrain_paint, terrain_level, field_paint, region_paint, ",
+	"entity_place, player_set, map_set for waves/triggers/areas/victory) -> map_validate -> match_run (bots, balance check) -> ",
+	"map_save {addToGame:true} -> view_screenshot to look at it -> build_start for a platform. ",
+	"map_ascii gives a quick text picture of a map. 2D tile games: tileset_list, tiles_init, tile_paint. Dungeon / territory ",
+	"games: terrain_paint with the game's map characters, territory_paint. Relief: terrain_sculpt (sub-cell detail, erode, stamp), terrain_detail, terrain_paint_material, terrain_heights, ",
+	"terrain_material, heightmap_import / heightmap_export. Other data files (lang/*.json, audio.json, ",
+	"tilesets, fx, ui/*.rml): game_file_read / game_file_write; models, textures, sounds: asset_import. ",
+	"Balancing: balance_stats (numbers side by side: DPS per armor, value per cost) -> balance_duel / balance_matrix ",
+	"(arena fights at equal cost: who counters whom) -> rules_set to adjust -> balance_batch (many bot matches: win rate per ",
+	"slot and faction, match length, what never gets built; 'mirror' separates map side from faction). ",
+	"Online battles (direct-control PvP / PvE): battle_net_simulate {profile: bad, tickRate, rollbackWindow} checks network ",
+	"settings on a simulated mobile link (docs/battle-net.md). ",
+	"Phones: device_list {filter} (iPhone, iPad, Pixel, Galaxy, Redmi, desktops: sizes, safe areas, cut-outs) -> ",
+	"device_set {device, orientation, safeArea: true} -> view_screenshot {window: game}. ",
+	"The game's own screens (main menu, levels, shop, profile, settings, popups; RmlUi + Lua): ui_api -> ui_screen_create ",
+	"{name, template} -> game_file_write ui/screens/<name>.rml -> ui_validate -> ui_preview {screen, device}. ",
+	"To test a mechanic by playing: play_start, play_units, play_command (any player command, e.g. surrender, dig, ability), play_status. ",
+	"Studio UI checks run in the background without taking focus: editor_windows -> editor_ui {panel, view, model, choose:[{label,value}]} ",
+	"(opens a panel or dock tab, presses a view such as Graph / Workbench, picks dropdown options) -> editor_ui_state until done -> ",
+	"view_screenshot. Never bring Studio to the front for a check. ",
+	"Mechanics the data blocks can't express: Lua scripts - script_api (reference) -> script_write {path: scripts/x.lua, register: true} ",
+	"-> script_check (compile + short bot match, errors with file:line); simulation scripts use integers and fx() numbers, no floats. ",
+	"Import projects: port_scan {path}, port_import {path,out,scale?}, port_report, port_item {id}. For missing mechanics use rules_schema, ",
+	"then Lua, then native modules. Verify scenario_run/bot matches and source screenshots; port_resolve {id,how,reason} records verified work. ",
+	"Visual effects: fx_templates (explosion, fire, smoke, magic, weather, ...) or fx_import_unity {source: a Unity .prefab / folder} ",
+	"to make the same effect as a Unity one, tune with fx_get / fx_set, look with fx_preview {effect, loop} in the linked Studio + view_screenshot, ",
+	"attach to events with fx_bind (died, hit, attack, ability, spawned per type / weapon / ability). ",
+	"LENS cameras: lens_scene_get -> lens_scene_validate -> lens_camera_set / lens_scene_set / lens_camera_delete; ",
+	"lens_camera_presets lists camera presets for game.json camera, topDown.camera, camera.chase / firstPerson and a camera's follow block. ",
+	"Writes require expectedRevision (the revision from the last lens_scene_get; expectedScene is still accepted) and save immediately without undo; Reload the native LENS window afterward. ",
+	"Look of the game: own meshes / textures via asset_import, then the type's \"view\" block with rules_merge ",
+	"(model, materials overrides per material name, team colour, clips: docs/models.md; model_info lists nodes, clips, materials); ",
+	"custom materials: texture_generate (bricks, metal panels, wood, camo, scales, ... + normal maps, team masks) -> material_set ",
+	"(shared library materials.json) -> material_apply {type, material, target | node} -> material_preview + view_screenshot; ",
+	"MACRO material authoring: macro_material_templates returns editable graph and metric profile per starter. ",
+	"Edit or compose a graph, check macro_surface_validate for surfaceRay or bakedOnly, then macro_surface_save with a new name or original expected document. Bake via texture_graph_bake_set with a fresh textureName. ",
+	"Create a texture_graph_material_variant with macroSurface=true and an existing base, then material_apply and material_get. ",
+	"See skills/visuals/nemi-macro/SKILL.md for the full workflow. ",
+	"lighting: lighting_set (sun, sky, day/night, presets), light_add / light_update (point lights on the map); ",
+	"PHYSIS map authoring: physis_get -> physis_validate -> physis_set with expectedRevision from physis_get; ",
+	"these edit map configuration only, not live simulation or visual fog. ",
+	"fog of war: rules_merge {path: \"fogOfWar\"} (mode, colour, style, softness, grid, lineOfSight for 3D visibility by heights, ",
+	"vision.blocks on wall types, delivery.blocksVision on smoke skills); look presets fog_presets / fog_preset ",
+	"(classic, memory, clouds, paper, tactical, pixel), optional fog memory (ghosts of last seen objects, orders on them) fog_memory; optional 3D fog layer fog_volume; ",
+	"Scene entities/components: scene_entity_list -> scene_entity_get -> scene_component_set. ",
+	"Lights: scene_light_create/delete with persistent entityId; configure GI/Luma with scene_render_lighting_get/set. ",
+	"Read engine skills/editor/nemi-scene-entities/SKILL.md and skills/visuals/nemi-lighting/SKILL.md; ",
+	"map_save persists requested edits. Other legacy scene IDs remain provisional. ",
+	"post effects (bloom, colour grading, LUT, vignette, tilt-shift, ...): postfx_catalog -> postfx_preset / postfx_add; their answers carry ",
+	"'warnings' with ms per frame for heavy effects (bloom, fxaa, sunShafts) - pass them on to the user; view_postfx {quality: low} + view_screenshot ",
+	"shows what weak phones get; ",
+	"game UI: ui_contract (documents, data bindings, events) -> game_file_write ui/hud.rml, ui/skin.rcss ... (the game's ui/ overrides the engine's). ",
+	"Map edits appear live in the editor with undo. Project-file tools describe their own save and reload behavior. ",
+	"You can only change game projects, never the engine."
+]
+
+test "options" {
+	let o = options("e", ["--port", "77x", "--game", "g", "--focus", "--engine"], 1)
+	assert o.port==77&&o.game=="g"&&o.focus&&!o.no_editor&&o.engine=="e"
+}
+
+test "content" {
+	if let r = data.parse("{\"text\":\"a\"}") {
+		assert data.write(content_of("x", r))=="{\"content\":[{\"type\":\"text\",\"text\":\"a\"}]}"
+	} else {
+		assert false
+	}
+	if let r = data.parse("{\"error\":\"\",\"ready\":true}") {
+		assert data.has_name(content_of("x", r), "isError")&&!data.has_name(content_of("fx_graph_preview", r), "isError")
+	} else {
+		assert false
+	}
+}
