@@ -36,6 +36,9 @@ inline SurfaceParameters materialParametersAt(const World& world, const Cell& ce
 }
 
 // Canonical Stage-3 update: climate, atmospheric state and material-dependent
+// Grip, runoff and what puts fires out (climate_grid.fdg).
+void respond(EnvironmentalResponse& response, const Sample& cell, Real permeability, Real tractionDry);
+
 // accumulation. Do NOT call advance/advanceClimate again in the same tick.
 inline void advanceEnvironment(World& world) {
     advanceClimateWithSurface(world, [&](const Cell& cell) {
@@ -49,9 +52,7 @@ inline bool environmentAt(const World& world, std::int32_t x,
     if (!sample(world, x, z, sampleValue)) return false;
     const Entity entity = cellAt(world, x, z);
     const auto* material = world.tryGetConst<SurfaceMaterial>(entity);
-    const auto permeability = material ?
-        fxClamp(material->permeability, Real{}, Real::fromInt(1)) :
-        Real::fromRatio(1, 2);
+    const auto permeability = material ? material->permeability : Real::fromRatio(1, 2);
     const auto tractionDry = material ? material->tractionDry : Real::fromInt(1);
     response.temperature = sampleValue.atmosphere.temperature;
     response.humidity = sampleValue.atmosphere.humidity;
@@ -61,15 +62,7 @@ inline bool environmentAt(const World& world, std::int32_t x,
     response.wetness = sampleValue.surface.wetness;
     response.snowpack = sampleValue.surface.snowpack;
     response.ice = sampleValue.surface.ice;
-    response.tractionMultiplier = fxClamp(tractionDry *
-        (Real::fromInt(1) - response.wetness / 4 -
-         response.ice * Real::fromRatio(3, 4) -
-         fxClamp(response.snowpack, Real{}, Real::fromInt(1)) / 4),
-         Real::fromRatio(1, 10), Real::fromInt(2));
-    response.runoffPotential = fxClamp(response.rain *
-        (Real::fromInt(1) - permeability), Real{}, Real::fromInt(1));
-    response.fireSuppression = fxClamp(response.rain +
-        response.wetness / 2, Real{}, Real::fromInt(1));
+    respond(response, sampleValue, permeability, tractionDry);
     return true;
 }
 

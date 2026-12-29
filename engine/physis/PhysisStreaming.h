@@ -54,57 +54,9 @@ inline void enableStreaming(World& world, std::int32_t chunkCells = 32) {
 
 // Recompute the mask from all ActivityAnchor components. Deterministic: pure
 // Fixed/integer math, chunk rectangles test circle-vs-box on the X/Z plane.
-inline void updateActiveChunks(World& world) {
-    const auto* state = world.resourceConst<State>();
-    const auto* current = world.resourceConst<ActiveChunks>();
-    if (!state || !current) return;
-    ActiveChunks next = *current;
-    std::fill(next.active.begin(), next.active.end(), std::uint8_t(0));
-    bool anyAnchor = false;
-    const auto& s = state->settings;
-    const std::int64_t chunkMeters = std::int64_t(next.chunkCells) * s.cellSizeMeters;
-    world.eachExistingConst<ActivityAnchor>([&](Entity, const ActivityAnchor& a) {
-        anyAnchor = true;
-        if (a.radiusMeters <= Real{}) return;
-        const std::int64_t r = a.radiusMeters.floorInt() + 1;   // round up
-        const std::int64_t px = a.position.x.floorInt(), pz = a.position.z.floorInt();
-        const std::int64_t gx0 = std::int64_t(s.originX) * s.cellSizeMeters;
-        const std::int64_t gz0 = std::int64_t(s.originZ) * s.cellSizeMeters;
-        const auto first = [&](std::int64_t v, std::int64_t origin) {
-            return floorDiv(v - origin, chunkMeters);
-        };
-        const std::int64_t cx0 = std::max<std::int64_t>(0, first(px - r, gx0));
-        const std::int64_t cx1 = std::min<std::int64_t>(next.chunksX - 1, first(px + r, gx0));
-        const std::int64_t cz0 = std::max<std::int64_t>(0, first(pz - r, gz0));
-        const std::int64_t cz1 = std::min<std::int64_t>(next.chunksZ - 1, first(pz + r, gz0));
-        for (std::int64_t cz = cz0; cz <= cz1; ++cz)
-            for (std::int64_t cx = cx0; cx <= cx1; ++cx) {
-                const std::int64_t minX = gx0 + cx * chunkMeters, minZ = gz0 + cz * chunkMeters;
-                const std::int64_t nx = std::clamp(px, minX, minX + chunkMeters);
-                const std::int64_t nz = std::clamp(pz, minZ, minZ + chunkMeters);
-                const std::int64_t dx = px - nx, dz = pz - nz;
-                // radius <= 2^31 m keeps r*r in range; positions are grid-bounded.
-                if (dx * dx + dz * dz <= r * r)
-                    next.active[std::size_t(cz) * std::size_t(next.chunksX) + std::size_t(cx)] = 1;
-            }
-    });
-    next.all = !anyAnchor;
-    if (next.all) std::fill(next.active.begin(), next.active.end(), std::uint8_t(1));
-    if (next.all != current->all || next.active != current->active) {
-        ++next.revision;
-        world.setResource<ActiveChunks>(next);
-    }
-}
+void updateActiveChunks(World& world);
 
-inline std::size_t activeCellCount(const World& world) {
-    const auto* state = world.resourceConst<State>();
-    if (!state) return 0;
-    const auto* mask = world.resourceConst<ActiveChunks>();
-    std::size_t n = 0;
-    for (std::size_t i = 0; i < state->cells.size(); ++i)
-        if (cellSimulated(mask, state->settings.width, i)) ++n;
-    return n;
-}
+std::size_t activeCellCount(const World& world);
 
 inline Entity addActivityAnchor(World& world, Vec3 position, Real radiusMeters) {
     const Entity e = world.create();

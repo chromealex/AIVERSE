@@ -7,11 +7,11 @@
 #include "engine/spatial/Surface.h"
 #include <algorithm>
 #include <array>
-#include <map>
 #include <limits>
 #include <optional>
 #include <string>
 #include <tuple>
+#include <vector>
 
 namespace nemi::physis {
 
@@ -103,44 +103,15 @@ inline bool resolve(const game::Surface& s,const PlanetSnowKey& key,int& body,in
     cell=int(row*s.W+key.x);
     return true;
 }
-inline uint64_t isqrt(uint64_t value) noexcept {
-    uint64_t bit=uint64_t(1)<<62,result=0;
-    while(bit>value)bit>>=2;
-    while(bit){
-        if(value>=result+bit){value-=result+bit;result=(result>>1)+bit;}
-        else result>>=1;
-        bit>>=2;
-    }
-    return result;
-}
-struct Millimetres {int64_t x=0,y=0,z=0;};
-inline Millimetres mm(Vec3 p) noexcept {
-    const auto q=[](Real v){
-        const auto n=q16(v)*1000;
-        return n>=0?(n+kQ16One/2)/kQ16One:-((-n+kQ16One/2)/kQ16One);
-    };
-    return {q(p.x),q(p.y),q(p.z)};
-}
-inline uint64_t twiceTriangleAreaMm2(Millimetres a,Millimetres b,Millimetres c) noexcept {
-    const int64_t x=b.x-a.x,y=b.y-a.y,z=b.z-a.z;
-    const int64_t u=c.x-a.x,v=c.y-a.y,w=c.z-a.z;
-    const auto abs=[](int64_t n){return uint64_t(n<0?-n:n);};
-    uint64_t p=abs(y*w-z*v),q=abs(z*u-x*w),r=abs(x*v-y*u);
-    // Reference radius <=1500m; signed cross products fit int64.
-    // Normalize before squaring to avoid overflow on coarse cells.
-    unsigned shift=0;
-    while(std::max({p,q,r})>(uint64_t(1)<<30)){p>>=1;q>>=1;r>>=1;++shift;}
-    return isqrt(p*p+q*q+r*r)<<shift;
-}
+// Two chordal triangles on the immutable reference-radius shell (planet_snow.fdg), quantized to
+// millimetres and the nearest square centimetre. Not exact curved area or terrain-slope area.
+// Stable under soil edits.
+uint64_t cellArea(const std::array<Vec3,4>& corners);
 inline uint64_t referenceArea(const game::Surface& s,int body,const PlanetSnowKey& key) {
     const auto radius=s.bodies[size_t(body)].radius;
     const auto& cube=s.cubeOf(body);
-    const auto point=[&](int dx,int dy){return mm(cube.cornerDir(key.face,key.x+dx,key.y+dy)*radius);};
-    const auto a=point(0,0),b=point(1,0),c=point(0,1),d=point(1,1);
-    // Two chordal triangles on the immutable reference-radius shell,
-    // quantized to mm vertices and nearest square centimetre.
-    // Not exact curved area or terrain-slope area. Stable under soil edits.
-    return (twiceTriangleAreaMm2(a,b,d)+twiceTriangleAreaMm2(a,d,c)+100)/200;
+    const auto point=[&](int dx,int dy){return cube.cornerDir(key.face,key.x+dx,key.y+dy)*radius;};
+    return cellArea({point(0,0),point(1,0),point(0,1),point(1,1)});
 }
 inline bool weatherValid(const PlanetSnowWeather& w,const PlanetSnowKey& key,uint64_t tick) noexcept {
     const auto temp=Real::fromInt(80),wind=Real::fromInt(100);
@@ -151,9 +122,7 @@ inline bool weatherValid(const PlanetSnowWeather& w,const PlanetSnowKey& key,uin
 struct Work {
     Entity entity=kNullEntity;
     PlanetSnowCell cell{};
-    int body=-1,global=-1,target=-1;
-    AreaSnowColumn frozen{};
-    uint64_t request=0;
+    int body=-1,global=-1;
 };
 inline bool collect(const World& world,const game::Surface& surface,
                     const PlanetSnowpackState& state,std::vector<Work>& out,bool verifyArea) {
@@ -181,23 +150,10 @@ inline bool collect(const World& world,const game::Surface& surface,
 inline PlanetSnowSite siteAt(const game::Surface& s,const Work& w) {
     return {w.cell.key,w.body,w.global,s.cellCenter(w.global),s.cellDir(w.global)};
 }
-inline std::pair<int,Real> downwind(const game::Surface& s,const Work& source,Vec3 wind) {
-    const auto radial=s.cellDir(source.global);
-    // Remove radial component; this is a transport-direction policy, not
-    // gravity or an angular momentum simulation.
-    wind=wind-radial*wind.dot(radial);
-    int target=-1;Real best{};
-    for(int k=0;k<4;++k){
-        const int next=s.neighbor(source.global,k);
-        if(next<0||int64_t(next)>=int64_t(s.W)*s.H||s.bodyOfCell(next)!=source.body)continue;
-        const auto tangent=spatial::sphereTangentToward(radial,s.cellDir(next));
-        const auto speed=wind.dot(tangent);
-        if(speed>best||(speed==best&&speed>Real{}&&(target<0||next<target))){
-            best=speed;target=next;
-        }
-    }
-    return {target,fxClamp(best,Real{},Real::fromInt(100))};
-}
+// One tick of all cells, whose weather was looked at already; fills the receipt but for its tick.
+// False if a column does not come out sound or the water does not add up.
+bool step(const game::Surface& surface,std::vector<Work>& cells,const std::vector<PlanetSnowWeather>& weather,
+          const SnowpackConfig& config,PlanetSnowReceipt& receipt);
 } // namespace planet_snow_detail
 
 // No position-to-planar-grid projection: a host explicitly associates a
@@ -275,42 +231,14 @@ inline std::optional<PlanetSnowReceipt> advancePlanetSnowpack(
     if(!state||state->lastTick==std::numeric_limits<uint64_t>::max()||tick!=state->lastTick+1)return {};
     std::vector<Work> work;
     if(!collect(world,surface,*state,work,false))return {};
-    const auto config=state->config;
-    std::map<int,size_t> index;
-    PlanetSnowReceipt receipt;receipt.tick=tick;
-    for(size_t i=0;i<work.size();++i){
-        auto& w=work[i];
-        if(!index.emplace(w.global,i).second)return {};
+    std::vector<PlanetSnowWeather> seen;seen.reserve(work.size());
+    for(const auto& w:work){
         PlanetSnowWeather input;
         if(!weather(static_cast<const World&>(world),siteAt(surface,w),tick,input)||!weatherValid(input,w.cell.key,tick))return {};
-        const auto [target,speed]=downwind(surface,w,input.wind);
-        w.target=target;
-        auto& c=w.cell.column;
-        receipt.before+=c.water;
-        w.request=advanceAreaSnowColumn(c,{input.snowfall,input.temperature-input.freezingPoint,speed},config);
-        receipt.accepted+=c.accepted;receipt.rejected+=c.rejected;receipt.melted+=c.melted;
-        w.frozen=c;
+        seen.push_back(std::move(input));
     }
-    // Frozen donor budgets: even a cell receiving earlier in this pass
-    // cannot relay newly incoming water to its own downwind neighbor.
-    for(auto& w:work){
-        if(!w.request||w.target<0)continue;
-        const auto it=index.find(w.target);
-        if(it==index.end())continue;
-        auto& target=work[it->second];
-        if(w.global==target.global||w.body!=target.body)continue;
-        const auto amount=planAreaSnowTransfer(w.frozen,target.cell.column,w.request);
-        if(!amount.water)continue;
-        applyAreaSnowTransfer(w.cell.column,target.cell.column,amount);
-        receipt.moved+=amount.water;
-        receipt.transfers.push_back({w.entity,target.entity,amount.water});
-    }
-    for(auto& w:work){
-        normalizeAreaSnowBulk(w.cell.column,config);
-        if(!validAreaSnowColumn(w.cell.column,config))return {};
-        receipt.after+=w.cell.column.water;
-    }
-    if(receipt.after!=receipt.before+receipt.accepted-receipt.melted)return {};
+    PlanetSnowReceipt receipt;receipt.tick=tick;
+    if(!step(surface,work,seen,state->config,receipt))return {};
     World staged=world;
     staged.setAccessAudit(world.accessAudit());
     for(auto& w:work)staged.get<PlanetSnowCell>(w.entity)=std::move(w.cell);
