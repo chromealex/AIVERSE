@@ -430,3 +430,9 @@ duplicate steps, stale entity references and persistence.
 
 Share the existing episodic memory and personality schemas between the two
 projects. Check that the same receipt cannot affect memory or mood twice.
+
+### Gather Lab community
+
+Wire the shared budget, offices, story, knowledge and trials to the actual
+depot and its three gatherers. Test the enabled community through the
+project installer, including trip outcomes and the election.

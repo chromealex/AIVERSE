@@ -3,6 +3,10 @@
   "id": "fledge-engine",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/gather_community.fdg",
+    "engine/fledge/game/gather_lab.fdg",
+    "tests/fledge/modules/gather_lab_test.fdg",
+    "docs/agent-handoffs/fledge-core-gather-lab.md",
     "engine/fledge/game/ai_experience.fdg",
     "engine/fledge/game/waypoint_module.fdg",
     "tests/fledge/modules/ai_experience_test.fdg",

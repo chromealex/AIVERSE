@@ -1,0 +1,145 @@
+// The shipped community, with both external adviser intervals zero.
+// Keep the original three plan definitions, wall, depot and ore nodes.
+use archive as ar
+use ecs
+use fs
+use game/archive as save
+use game/components as unit
+use game/gather_journal as journal
+use game/gather_lab
+use game/gather_module as gather
+use game/gather_reports as reports
+use game/match_run as run
+use game/match_setup as setup
+use game/native
+use game/num
+use game/pairs
+use game/pools
+use game/rule_api
+use game_data as data
+use process
+
+fn _read(name: str) -> str! {
+	let file = (process.env("CPATH")??"../..")+"/examples/native/universal_ai_gather/"+name
+	return fs.read(file,0,fs.info(file)?.size)?
+}
+
+// Host.begin precedes GameCore. Install the actual community, then move
+// the registered systems after GameCore in GatherModule.cpp order.
+fn _append(m: run.Run, systems: [run.System]) { for system in systems { push(m.systems,system) } }
+
+fn _install(m: run.Run, cfg: data.Node, found: [gather.Lab]) -> ! {
+	let n = len(m.systems)
+	push(found,gather.install(m,m.g.unit.owner[..],cfg,gather_lab.connect)?)
+	let systems = m.systems[n..]
+	m.systems = m.systems[..n]
+	push(m.on_ready,()=>_append(m,systems))
+	push(m.g.core.native.entries,native.Entry {
+		id:"ai_gather_lab",version:1,command:0,config:data.write(cfg),fields:{},valid:(a,b)=>len(b)==0
+	})
+}
+
+fn _match(low: str) -> gather.Lab! {
+	let rules = data.parse(_read("rules.json")?)?
+	let cfg = data.member(data.member(rules,"nativeModules").items[0],"config")
+	if low!="" {
+		let budget = data.member(data.member(cfg,"planning"),"sharedBudget")
+		data.put(budget,low,data.number_of(1))
+	}
+	let found: [gather.Lab] = []
+	let host = setup.Host { characters:false,begin:(s,m)=>_install(m,cfg,found) }
+	let played = setup.begin(setup.Wish {
+		rules:data.write(rules),map_:_read("maps/gather.json")?,seed:29,rate:20,ways:-1,host,script:none,delay:0,record:true,role:run.Role.Offline
+	})?
+	assert len(found)==1&&len(played.placed)==len(played.g.unit.owner)
+	return found[0]
+}
+
+fn _pool(m: run.Run, id: str) -> ar.Archive! {
+	for schema in m.parts.all {
+		if schema.id==id {
+			let a = save.writer()
+			let write = schema.write
+			write(a)
+			assert a.ok&&schema.version==1
+			return ar.reader(a.data)
+		}
+	}
+	fail("missing community pool")
+}
+
+fn _review(l: gather.Lab) -> ! {
+	let a = _pool(l.m,"demo.ai.community.story")?
+	assert ar.count(a,0,8)==1&&ecs.same(ar.entity(a,ecs.nobody()),pools.in_world(l.base))
+	let j = journal.part(a,journal.blank())
+	assert a.ok&&ar.left(a)==0&&journal.completed(j)
+	assert j.scene.begun==1&&!j.scene.inside&&j.scene.command==2
+	assert len(j.scene.backlog)==1&&j.scene.backlog[0].choice>=1&&j.scene.backlog[0].choice<=3
+
+	let b = _pool(l.m,"demo.ai.community.report-cursor")?
+	assert ar.count(b,0,8)==3
+	for i in 0..3 {
+		assert ecs.same(ar.entity(b,ecs.nobody()),pools.in_world(l.agents[i].actor))
+		let c = reports.cursor_part(b,reports.Cursor { roots:[0,0,0] })
+		for k in 0..3 { assert (c.roots[k]==0)==(k==i) }
+	}
+	assert b.ok&&ar.left(b)==0
+}
+
+test "community election opens work on the next observation" {
+	let l = _match("")?
+	assert run.step(l.m)
+	assert len(pairs.the(l.access.scope).leases)==0
+	assert run.step(l.m)
+	assert len(pairs.the(l.access.scope).leases)>0
+}
+test "shipped community rejects insufficient intelligence, story or dialogue credits" {
+	for cap in ["intelligence","story","dialogue"] {
+		if let _ = _match(cap) { assert false } else why { assert why!="" }
+	}
+}
+
+test "shipped worker community credits actual deposits, completes a review and relays reports" {
+	let l = _match("")?
+	assert l.community.enabled&&l.community.deliveries==12&&l.community.delegation_ticks==200
+	assert l.community.llm_reply_ticks==0&&l.community.llm_strategy_ticks==0
+	assert len(l.agents)==3&&gather.creative(l,0)&&len(l.slots)==2
+	let m = l.m
+	let deposits = [0,0,0]
+	var peak = 0
+	for tick in 1..6001 {
+		assert run.step(m)
+		let scope = pairs.the(l.access.scope)
+		let book = pairs.the(l.access.book)
+		assert len(scope.leases)<=2&&len(book.rows)==5*len(scope.leases)
+		peak = max(peak,len(scope.leases))
+		for k in 0..3 {
+			let actor = l.agents[k].actor
+			for event in m.g.events {
+				if event.type_==unit.EV_GATHERED&&event.player==2&&event.a==actor&&event.b==l.base&&event.value_==l.resource { deposits[k]++ }
+			}
+			let p = pairs.the(gather.progress(l,k))
+			assert p.accepted>=p.delivered&&p.delivered==deposits[k]&&p.delivered<=12
+		}
+		// Native GameCore test restores at four seconds. Check a subsequent
+		// step, including the shared budget and the independent event cursors.
+		if tick==80 {
+			let bytes = run.write(m)
+			let expected = run.checksum(m)
+			assert len(bytes)>0&&run.step(m)
+			let next = run.checksum(m)
+			assert run.read(m,bytes)==""&&run.checksum(m)==expected
+			assert run.step(m)&&run.checksum(m)==next
+			assert run.read(m,bytes)==""&&run.checksum(m)==expected
+		}
+		if all(deposits,n=>n==12) { break }
+	}
+	assert peak==2&&all(deposits,n=>n==12)
+	assert len(pairs.the(l.access.scope).leases)==0&&len(pairs.the(l.access.book).rows)==0
+	assert rule_api.stock(m.g,2,l.resource)==num.of(360)
+	_review(l)?
+	let bytes = run.write(m)
+	let digest = run.checksum(m)
+	assert run.read(m,bytes)==""&&run.checksum(m)==digest
+	_review(l)?
+}

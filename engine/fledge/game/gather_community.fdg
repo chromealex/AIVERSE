@@ -1,0 +1,173 @@
+// Community.h. Derive observations from live game components on every
+// callback so a restored game never refers to a pre-restore pool row.
+// GPU-TWIN and SIMD exempt for serial event receipts and office transitions.
+use ecs
+use ecs_world as world
+use game/ai_experience as xp
+use game/ai_orders as orders
+use game/gather_culture as practices
+use game/gather_module as gather
+use game/gather_offices as offices
+use game/gather_reports as reports
+use game/gather_society as soc
+use game/gather_story as story
+use game/num
+use game/pairs
+use game/pools
+use memories
+use mind_groups as groups
+use mind_turns as turns
+
+struct Community {
+	l: gather.Lab
+	d: offices.Depot
+	s: soc.Runtime
+	culture: practices.Runtime
+	intel: reports.Runtime
+	narrative: story.Runtime
+	memory: world.Pool[xp.Memory]
+	people: world.Pool[xp.Person]
+	worker: fn(pools.Entity)->bool
+}
+
+fn depot(l: gather.Lab) -> bool {
+	let g = l.m.g
+	let b = l.base
+	return pools.alive(g.living,b)&&pools.has(g.owner,b)&&pools.get(g.owner,b).player==gather.SEAT&&
+		pools.has(g.unit,b)&&pools.get(g.unit,b).hp>num.zero()
+}
+fn member(d: offices.Depot, a: pools.Entity) -> bool = groups.is_member(d.group,d.base,pools.in_world(a))
+fn _eligible(l: gather.Lab, a: pools.Entity) -> bool = orders.eligible(l.m.g,a,gather.SEAT)
+fn may(c: Community, a: pools.Entity) -> bool = depot(c.l)&&offices.has(c.d,pools.in_world(a),offices.WORK,c.l.m.g.tick)
+
+fn install(l: gather.Lab) -> Community! {
+	let t = l.planner.turns
+	if t.own[2+turns.ORGANIZATION]<offices.CREDITS { fail("gatherLab.community: Organization cap insufficient") }
+	let w = l.m.g.world
+	let parts = l.m.parts
+	let actors = map(l.agents,a=>a.actor)
+	let workers = map(actors,a=>pools.in_world(a))
+	let base = pools.in_world(l.base)
+	let d = offices.install(t,l.planner.gates,parts,base,workers)?
+	let culture = practices.install(w,parts,base,workers,map(l.slots,s=>s.key))?
+	let memory: world.Pool[xp.Memory] = world.member(w)
+	let people: world.Pool[xp.Person] = world.member(w)
+	xp.register(parts,w,memory,people)
+	for i in 0..len(workers) {
+		let id = l.agents[i].definition
+		let p = xp.profile()
+		p.traits[5] = 400+min(id==gather.CREATIVE ? 1 : id,6)*100
+		world.put(memory,workers[i],xp.memory(p))
+		world.put(people,workers[i],xp.person(p))
+	}
+	let s = soc.install(w,parts,workers,len(l.slots))?
+	let narrative = story.install(l.m,l.planner,l.base,actors)?
+	let worker: fn(pools.Entity)->bool = a=>depot(l)&&member(d,a)&&_eligible(l,a)
+	let intel = reports.install(l,s,worker)?
+	return Community { l,d,s,culture,intel,narrative,memory,people,worker }
+}
+
+fn _leader(c: Community) -> bool {
+	let d = c.d
+	let i = world.row(d.group.houses,d.base)
+	if i<0 { return false }
+	let worker = c.worker
+	if let e = offices._occupant(d.group.houses.data[i],1) { return worker(pools.of_world(e)) }
+	return false
+}
+
+fn sample(c: Community, rows: [gather.Deposit]) {
+	let now = c.l.m.g.tick
+	let live = depot(c.l)
+	if live&&!story.collect(c.narrative,now,map(rows,r=>r.ordinal),map(rows,r=>r.actor)) {
+		pairs.stop("Community story event collection failed")
+	}
+	offices.sample(c.d,now,live,e=>_eligible(c.l,pools.of_world(e)))
+	story.sample(c.narrative,now,_leader(c))
+}
+
+fn _score(c: Community, e: ecs.Entity) -> int {
+	let i = world.row(c.people,e)
+	let j = world.row(c.l.progress,e)
+	if i<0||j<0 { return -1 }
+	return int(c.people.data[i].small[5])+20*int(min(c.l.progress.data[j].delivered,10))
+}
+
+fn context(c: Community) -> story.Context {
+	let g = c.l.m.g
+	let a = c.d.workers[0]
+	let b = c.d.workers[1]
+	let ctx = story.Context {
+		worker:c.worker,leader:_leader(c),trust:soc.trust(c.s,a,b),knowledge:0,disclosure:0,
+		participants:false,fresh:false,idle:false,traits:[],own:[],head:[],limits:[],episodes:[]
+	}
+	let i = world.row(c.s.people,a)
+	let j = world.row(c.s.people,b)
+	let u = world.row(c.s.scopes,a)
+	let v = world.row(c.s.scopes,b)
+	if i<0||j<0||u<0||v<0 { return ctx }
+	let x = c.s.people.data[i]
+	let y = c.s.people.data[j]
+	ctx.participants = x.on&&y.on
+	ctx.fresh = x.tick==g.tick&&y.tick==g.tick
+	ctx.knowledge = x.knowledge
+	ctx.disclosure = c.s.scopes.data[u].shares&c.s.scopes.data[v].takes
+	let actor = pools.of_world(a)
+	if let p = gather.progress(c.l,0) {
+		ctx.idle = p.candidate_tick!=g.tick&&!p.in_flight&&_eligible(c.l,actor)&&orders.idle(g,actor)
+	}
+	let person = world.row(c.people,a)
+	if person>=0 {
+		ctx.traits = c.people.data[person].small
+		ctx.own = c.people.data[person].big
+	}
+	let memory = world.row(c.memory,a)
+	if memory>=0 {
+		let m = c.memory.data[memory]
+		ctx.head = m.head
+		ctx.limits = m.limits
+		ctx.episodes = m.episodes
+	}
+	return ctx
+}
+
+fn knowledge(c: Community) {
+	if !soc.advance(c.s,c.l.m.g.tick)||!reports.relay(c.intel) { pairs.stop("Community knowledge update failed") }
+}
+
+fn prepare(c: Community) {
+	let now = c.l.m.g.tick
+	if depot(c.l) {
+		offices.prepare(c.d,now,c.l.community.delegation_ticks,e=>_eligible(c.l,pools.of_world(e)),e=>_score(c,e))
+	}
+	reports.assess(c.intel)
+	if !story.advance(c.narrative,now,context(c)) { pairs.stop("Community story update failed") }
+}
+
+fn utility(c: Community, a: pools.Entity, key: long) -> int {
+	let e = pools.in_world(a)
+	let coordinates = offices.has(c.d,e,offices.COORDINATE,c.l.m.g.tick)
+	return practices.utility(c.culture,e,key,coordinates)+reports.utility(c.intel,a,key)
+}
+
+// The economy has already transferred the goods. Only record feedback.
+fn outcome(c: Community, i: int, rows: [gather.Deposit], success: bool) {
+	let a = c.l.agents[i].actor
+	let e = pools.in_world(a)
+	let worker = c.worker
+	if !worker(a)||any(rows,r=>r.actor==a)!=success { return }
+	let g = c.l.m.g
+	if !success&&(!pools.has(g.cargo,a)||pools.get(g.cargo,a).amount!=num.zero()||len(pools.get(g.orders,a).queue)!=0) { return }
+	let p = gather.progress(c.l,i)??gather.initial()
+	if !p.in_flight||p.key<1||p.key>16||!world.has(c.culture.groups,c.d.base)||!world.has(c.culture.learners,e) { return }
+	if !practices.outcome(c.culture,e,g.tick,i,p.key,success) { pairs.stop("Community cultural receipt rejected") }
+	let receipt = u64((g.tick+1)*256+i)
+	xp.record(c.memory,c.people,e,memories.MindEpisode {
+		id:receipt,subject:u64(p.key),source:0,happened:u64(g.tick),learned:u64(g.tick),
+		topic:success ? 1 : 2,importance:200,confidence:1000,origin:0
+	},[0,success ? 0 : 100,success ? 200 : 0,0])
+	if success {
+		if !reports.deposit(c.intel,a,p.key,receipt) { pairs.stop("Community intelligence receipt rejected") }
+		soc.delivered(c.s,e,p.key)
+	}
+}

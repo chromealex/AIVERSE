@@ -1,5 +1,7 @@
 // The standalone game's compiled rules, in nativeModules declaration order.
 use game/director_module
+use game/gather_lab
+use game/gather_module
 use game/match_run
 use game/pools
 use game/native
@@ -19,6 +21,8 @@ fn _install(r: match_run.Run, s: rule_scripts.Scripts, id: str, config: data.Nod
 	var fields: {str: long} = {}
 	if id=="ai_director_lab" {
 		director_module.install(r, config, placed)?
+	} else if id=="ai_gather_lab" {
+		gather_module.install(r, placed, config, gather_lab.connect)?
 	} else if id=="ai_waypoints" {
 		waypoint_module.install(r, placed, config)?
 	} else if waves {
@@ -46,7 +50,7 @@ fn attach(r: match_run.Run, s: rule_scripts.Scripts, rules: data.Node, placed: [
 		let prefix = "native module '"+id+"': "
 		if has(ids, id) { fail(prefix+"duplicate id") }
 		ids[id] = true
-		if id!="ai_director_lab"&&id!="ai_waypoints"&&!wave_rules.handles(id)&&!resource_goal.handles(id) { fail(prefix+"not compiled into this build") }
+		if id!="ai_gather_lab"&&id!="ai_director_lab"&&id!="ai_waypoints"&&!wave_rules.handles(id)&&!resource_goal.handles(id) { fail(prefix+"not compiled into this build") }
 		if data.text_in(item, "modTwin", "")!="" { fail(prefix+"Lua mod twins are unavailable in standalone matches") }
 		let config = data.has_name(item, "config") ? data.member(item, "config") : data.new_object()
 		if config.kind!=data.OBJECT { fail(prefix+"config must be an object") }

@@ -1,0 +1,94 @@
+// GatherModule.cpp callbacks share the planner's one action stamp.
+// GPU-TWIN and SIMD exempt for serial owner dispatch.
+use ecs_world as world
+use game/gather_community as community
+use game/gather_creativity as creative
+use game/gather_evolution as trials
+use game/gather_module as gather
+use game/gather_story as story
+use game/pairs
+use mind_turns as turns
+
+struct Lab {
+	c: community.Community
+	e: trials.Evolution
+	choices: creative.Creativity?
+}
+
+fn _cancel_choice(lab: Lab, i: int) {
+	if gather.creative(lab.c.l,i) {
+		if let q = lab.choices { creative.cancel(q,i) }
+	}
+}
+fn _cancel(lab: Lab, i: int) {
+	trials.cancel(lab.e,lab.c.l.agents[i].actor)
+	_cancel_choice(lab,i)
+}
+
+fn _finish(lab: Lab, i: int, events: [gather.Deposit], deposited, empty: bool) {
+	if !deposited {
+		_cancel_choice(lab,i)
+		if !empty {
+			trials.cancel(lab.e,lab.c.l.agents[i].actor)
+			return
+		}
+	} else if gather.creative(lab.c.l,i) {
+		if let q = lab.choices {
+			if !creative.finish(q,i,true) { pairs.stop("Community creative trip rejected") }
+		}
+	}
+	if !trials.finish(lab.e,i,deposited,deposited) { pairs.stop("Community trial rejected") }
+	community.outcome(lab.c,i,events,deposited)
+}
+
+fn _prepare(lab: Lab) {
+	community.prepare(lab.c)
+	trials.advance(lab.e)
+	if let q = lab.choices {
+		for i in 0..len(lab.c.l.agents) {
+			if gather.creative(lab.c.l,i) { creative.evaluate(q,i) }
+		}
+	}
+}
+
+fn _choose(lab: Lab, i: int) -> long {
+	if let q = lab.choices { return creative.choose(q,i,0) }
+	return 0
+}
+
+fn _accepted(lab: Lab, i: int, action: long) {
+	if let q = lab.choices {
+		if !creative.accepted(q,i,action) { pairs.stop("Community creative receipt rejected") }
+	}
+}
+
+fn connect(l: gather.Lab) -> gather.Hooks! {
+	let h = gather.hooks()
+	if !l.community.enabled { return h }
+	if l.community.llm_reply_ticks!=0||l.community.llm_strategy_ticks!=0 {
+		fail("gatherLab.community: LLM bridge unavailable in standalone matches")
+	}
+	if l.planner.turns.own[2+turns.EVOLUTION]<trials.CREDITS { fail("gatherLab.community: Evolution cap insufficient") }
+	let c = community.install(l)?
+	let e = trials.setup(l,trials.Facts {
+		worker:c.worker,member:a=>community.member(c.d,a),may_work:a=>community.may(c,a),
+		depot:()=>community.depot(l),board:()=>world.has(c.d.group.boards,c.d.base)
+	})?
+	let lab = Lab { c,e,choices:none }
+	if creative.present(l) { lab.choices = creative.setup(l,c.worker,a=>community.may(c,a))? }
+	h.sample = rows=>community.sample(c,rows)
+	h.unavailable = i=>_cancel_choice(lab,i)
+	h.finish = (i,events,arrived,empty)=>_finish(lab,i,events,arrived,empty)
+	h.dialogue = i=>i==0&&story.pending(c.narrative,l.agents[i].actor,community.context(c)) ? 1 : 0
+	h.may = i=>community.may(c,l.agents[i].actor)
+	h.begin = i=>trials.begin(e,i)
+	h.utility = (i,key)=>community.utility(c,l.agents[i].actor,key)+trials.utility(e,l.agents[i].actor,key)
+	h.genome = i=>trials.active(e,l.agents[i].actor)
+	h.sampled = ()=>trials.sample(e)
+	h.knowledge = ()=>community.knowledge(c)
+	h.prepare = ()=>_prepare(lab)
+	h.choose = i=>_choose(lab,i)
+	h.accepted = (i,action)=>_accepted(lab,i,action)
+	h.cancel = i=>_cancel(lab,i)
+	return h
+}
