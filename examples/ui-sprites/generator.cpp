@@ -1,7 +1,7 @@
 // The page copies imageBytes() immediately after each successful call.
 // Keep the active control independent from the gallery and thumbnail requests.
 #include "tools/art2d/UiSprites.h"
-#include "engine/data/Checksums.h"
+#include "engine/fledge/Call.h"
 #include <emscripten/emscripten.h>
 #include <limits>
 #include <stdexcept>
@@ -82,63 +82,24 @@ int generate(uint32_t seed, int scale, const char* accent, const char* style,
     }
 }
 
-// GPU-TWIN: exempt — bounded offline file packaging. PNG data is already
-// compressed. Store it verbatim in a deterministic ZIP32 with no host metadata.
-void put16(std::string& dst, uint16_t n) {
-    dst.push_back(char(n & 255));
-    dst.push_back(char(n >> 8));
-}
-void put32(std::string& dst, uint32_t n) {
-    put16(dst, uint16_t(n));
-    put16(dst, uint16_t(n >> 16));
-}
-
 std::string pack(Preview& preview) {
-    using File = std::pair<std::string_view, std::string_view>;
-    std::vector<File> files{{"sprites.png", preview.png}, {"sprites.rcss", preview.stylesheet},
-                            {"sprites.json", preview.manifest}};
-    if (!preview.patch.filename.empty()) files.emplace_back(preview.patch.filename, preview.patch.encoded());
-    for (auto& item : preview.parts) files.emplace_back(item.filename, item.encoded());
-    uint64_t size = 22;
-    for (auto [name, data] : files) size += 76ull + 2 * name.size() + data.size();
-    if (files.size() >= 65535 || size > std::numeric_limits<int>::max()) return {};
-
-    std::string zip, directory;
-    zip.reserve(size_t(size));
-    for (auto [name, data] : files) {
-        const auto offset = uint32_t(zip.size());
-        const auto checksum = nemi::data::crc32(data);
-        put32(zip, 0x04034b50);
-        put32(directory, 0x02014b50);
-        put16(directory, 20);
-        for (auto* record : {&zip, &directory}) {
-            put16(*record, 20);
-            put16(*record, 0); // flags
-            put16(*record, 0); // STORE
-            put16(*record, 0);
-            put16(*record, 33); // 1980-01-01
-            put32(*record, checksum);
-            put32(*record, uint32_t(data.size()));
-            put32(*record, uint32_t(data.size()));
-            put16(*record, uint16_t(name.size()));
-            put16(*record, 0); // no extra fields
-        }
-        zip.append(name);
-        zip.append(data);
-        directory.append(10, '\0'); // no comment, disk number or attributes
-        put32(directory, offset);
-        directory.append(name);
-    }
-    const auto offset = uint32_t(zip.size());
-    zip.append(directory);
-    put32(zip, 0x06054b50);
-    put32(zip, 0);
-    put16(zip, uint16_t(files.size()));
-    put16(zip, uint16_t(files.size()));
-    put32(zip, uint32_t(directory.size()));
-    put32(zip, offset);
-    put16(zip, 0);
-    return zip;
+    using namespace nemi::fledge::detail;
+    std::vector<std::string> names;
+    std::string data;
+    std::vector<int32_t> sizes;
+    const auto add = [&](const std::string& name, const std::string& bytes) {
+        names.push_back(name);
+        data += bytes;
+        sizes.push_back(int32_t(bytes.size()));
+    };
+    add("sprites.png", preview.png);
+    add("sprites.rcss", preview.stylesheet);
+    add("sprites.json", preview.manifest);
+    if (!preview.patch.filename.empty()) add(preview.patch.filename, preview.patch.encoded());
+    for (auto& item : preview.parts) add(item.filename, item.encoded());
+    const ThreadMemory memory;
+    const auto zip = nemi_fdg_zip_pack(GivenTexts(names), items(std::span(reinterpret_cast<const uint8_t*>(data.data()), data.size())), items(std::span(sizes)));
+    return {reinterpret_cast<const char*>(zip.ptr), size_t(zip.len)};
 }
 } // namespace
 

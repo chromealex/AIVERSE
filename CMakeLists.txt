@@ -1138,11 +1138,11 @@ endif()
 # COLLAB: collaborative editing core (docs/collab.md) — document operations, host order, replica, per-author
 # undo, presence. Transport-agnostic, no Studio, game or library deps.
 add_library(nemi_collab STATIC
-    engine/collab/Document.cpp
-    engine/collab/Session.cpp
-    engine/collab/Link.cpp
-    engine/collab/Relay.cpp)
-target_link_libraries(nemi_collab PUBLIC nemi_net)
+    engine/collab/fledge/Document.cpp
+    engine/collab/fledge/Session.cpp
+    engine/collab/fledge/Link.cpp
+    engine/collab/fledge/Relay.cpp)
+target_link_libraries(nemi_collab PUBLIC nemi_net PRIVATE nemi_fledge)
 add_library(NEMI::collab ALIAS nemi_collab)
 # tools/ is not part of a game's exported sources (game_sources.fdg of nemibuild): the relay is an engine-tree tool.
 if(NOT EMSCRIPTEN AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/collab/relay_main.cpp")
@@ -2940,6 +2940,7 @@ endif()
 add_library(nemi_plugins STATIC
     engine/platform/Plugins.cpp
     engine/platform/PluginJson.cpp
+    engine/services/ServiceProvider.cpp
     engine/services/Store.cpp
     engine/services/Ads.cpp
     engine/services/Analytics.cpp      # analytics / privacy (ATT, consent) services + their Lua tables
@@ -2958,7 +2959,7 @@ if(APPLE)
     target_link_libraries(nemi_plugins PUBLIC objc)   # DeviceVitals: NSProcessInfo.thermalState through the ObjC runtime
 endif()
 if(NEMI_MOCK_PLUGINS)
-    target_sources(nemi_plugins PRIVATE engine/services/MockPlugins.cpp engine/services/MockClientPlugins.cpp)
+    target_sources(nemi_plugins PRIVATE engine/services/MockPlugins.cpp)
     target_compile_definitions(nemi_plugins PUBLIC NEMI_WITH_MOCK_PLUGINS=1)
 endif()
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
@@ -3147,7 +3148,7 @@ nemi_game_module(NEMI_GAME_WITH_ROADS "Include the spline road view (map \"roadN
 
 add_library(nemi_game_view STATIC engine/view/game/GameView.cpp engine/view/game/GameTerrain.cpp
     engine/view/game/GameShoreView.cpp engine/view/game/GameGroundCover.cpp engine/view/game/GamePictureStones.cpp engine/view/game/GameLiquids.cpp engine/view/game/GameHeat.cpp engine/view/game/GameGround.cpp
-    engine/view/game/GameShapes.cpp engine/view/game/GameLook.cpp engine/view/game/GameAnimate.cpp
+    engine/view/game/GameShapes.cpp engine/view/game/GameLook.cpp engine/view/fledge/UnitLook.cpp engine/view/game/GameAnimate.cpp
     engine/view/game/GameViewDraw.cpp engine/view/game/GamePortrait.cpp
     engine/view/game/GameLights.cpp engine/view/fledge/SceneLights.cpp engine/view/game/GameGroundFx.cpp engine/view/fledge/MarkLook.cpp engine/view/game/GameTerrainRender.cpp engine/view/game/GameTerrainDetailMesh.cpp
     engine/view/game/GameFieldView.cpp engine/view/game/GridSceneView.cpp
@@ -4186,7 +4187,7 @@ endif()
 # numbers, bars). nemi_overlay_data: GPU-free schema / validation / templates, shared by the view and
 # the editor core (MCP overlay_* operations); the evaluator + renderer live in nemi_game_view.
 # ---------------------------------------------------------------------------
-add_library(nemi_overlay_data STATIC engine/view/game/GameOverlayData.cpp)
+add_library(nemi_overlay_data STATIC engine/view/fledge/OverlayFile.cpp engine/view/fledge/OverlayShapes.cpp)
 target_link_libraries(nemi_overlay_data PUBLIC nemi_game)
 target_include_directories(nemi_overlay_data PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_sources(nemi_game_view PRIVATE engine/view/game/GameOverlays.cpp engine/view/game/GameOverlaysDraw.cpp)
@@ -4396,7 +4397,7 @@ nemi_game_module(NEMI_GAME_WITH_TRAFFIC "Include city traffic (rules \"traffic\"
 target_sources(nemi_game PRIVATE engine/game/TrafficRoads.cpp)
 target_link_libraries(nemi_game PUBLIC nemi_roads)
 # water from splines: editor-time / presentation data (never read by the simulation; the editor bakes it into cells)
-target_sources(nemi_game PRIVATE engine/view/game/GameWater.cpp engine/view/fledge/WaterFile.cpp)
+target_sources(nemi_game PRIVATE engine/view/game/GameWater.cpp engine/view/game/fledge/WaterFile.cpp)
 # the engine's standard Lua library (rule-level mechanics) is compiled in: engine/game/lua/*.lua
 file(GLOB NEMI_STD_LUA CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/engine/game/lua/*.lua)
 set(NEMI_STD_LUA_H ${CMAKE_CURRENT_BINARY_DIR}/gen/StdLua.h)
@@ -5090,7 +5091,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     # Link only legacy water's data source rather than all RTS/editor/renderer.
     add_executable(nemi_ecs_nereid_legacy_raster_test
         tests/ecs_nereid_legacy_raster_test.cpp
-        engine/view/fledge/WaterFile.cpp engine/view/game/GameWater.cpp)
+        engine/view/game/fledge/WaterFile.cpp engine/view/game/GameWater.cpp)
     target_link_libraries(nemi_ecs_nereid_legacy_raster_test PRIVATE
         nemi_engine NEMI::lib_nereid_water)
     add_test(NAME ecs_nereid_legacy_raster_test
@@ -7436,6 +7437,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_include_directories(nemi_texture_contract_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME texture_contract COMMAND nemi_texture_contract_test)
     add_executable(nemi_render_target_set_test tests/render/render_target_set.cpp)
+    target_link_libraries(nemi_render_target_set_test PRIVATE nemi_fledge)
     target_include_directories(nemi_render_target_set_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME render_target_set COMMAND nemi_render_target_set_test)
     add_executable(nemi_ktx2_layers_test tests/render/ktx2_layers.cpp)
@@ -7464,6 +7466,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(nemi_dds_layers_test PRIVATE nemi_models)
     add_test(NAME dds_layers COMMAND nemi_dds_layers_test)
     add_executable(nemi_texture_streaming_test tests/render/texture_streaming.cpp)
+    target_link_libraries(nemi_texture_streaming_test PRIVATE nemi_fledge)
     target_include_directories(nemi_texture_streaming_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME texture_streaming COMMAND nemi_texture_streaming_test)
     add_executable(nemi_texture_mip_residency_test tests/render/texture_mip_residency.cpp)

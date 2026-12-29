@@ -215,12 +215,12 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_MOCK_ADS` | engine/services | `engine/services/MockPlugins.cpp` |  |
 | `NEMI_MOCK_ANALYTICS_LOG` | engine/services | `engine/services/MockPlugins.cpp` |  |
 | `NEMI_MOCK_ATT` | engine/services | `engine/services/MockPlugins.cpp` |  |
-| `NEMI_MOCK_CONSENT` | engine/services | `engine/services/MockClientPlugins.cpp` |  |
+| `NEMI_MOCK_CONSENT` | engine/services | `engine/services/MockPlugins.cpp` |  |
 | `NEMI_MOCK_DEFERRED_LINK` | engine/services | `engine/services/MockPlugins.cpp` |  |
-| `NEMI_MOCK_LINK` | engine/services | `engine/services/MockClientPlugins.cpp` |  |
+| `NEMI_MOCK_LINK` | engine/services | `engine/services/MockPlugins.cpp` |  |
 | `NEMI_MOCK_PLUGINS` | engine/platform | `engine/platform/Plugins.cpp` |  |
-| `NEMI_MOCK_PUSH_OPENED` | engine/services | `engine/services/MockClientPlugins.cpp` |  |
-| `NEMI_MOCK_SOCIAL_LOG` | engine/services | `engine/services/MockClientPlugins.cpp` |  |
+| `NEMI_MOCK_PUSH_OPENED` | engine/services | `engine/services/MockPlugins.cpp` |  |
+| `NEMI_MOCK_SOCIAL_LOG` | engine/services | `engine/services/MockPlugins.cpp` |  |
 | `NEMI_MOCK_STORE` | engine/services | `engine/services/MockPlugins.cpp` |  |
 | `NEMI_MODEL_BATCH_PROFILE` | engine/render | `engine/render/Renderer3DModelPass.cpp` |  |
 | `NEMI_MODEL_LOD` | engine/view | `engine/view/game/ModelLodOverride.h` | PULSE model detail override low\|medium\|high (0.5\|0.75\|1.0 screen scale and authored distance multiplier) |

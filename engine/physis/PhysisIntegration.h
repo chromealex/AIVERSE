@@ -362,7 +362,7 @@ inline void install(Simulation& simulation, const InstallOptions& options = {}) 
     // advanceSurface probes for optional snow even in a dry project.
     if (options.enableSnowpack) environmentAccess.write<SnowpackLayer>().writeResource<SnowpackState>();
     else environmentAccess.readResource<SnowpackState>();
-    if (options.enableStorms || options.enableTornadoes || options.enableWeather) environmentAccess.write<StormEvent>();
+    if (options.enableStorms || options.enableTornadoes || options.enableWeather) environmentAccess.read<WindZone, WindShelter>().write<StormEvent>();
     if (options.enableWeather) environmentAccess.write<WeatherBank>();
     if (options.enableDisasters) environmentAccess.read<QuakeEvent>().write<HazardCell>().writeResource<DisasterState>();
     simulation.addSystem(std::move(environmentAccess),

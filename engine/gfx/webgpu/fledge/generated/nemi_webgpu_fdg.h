@@ -86,6 +86,10 @@ void nemi_webgpu_fdg_thread_end(void); /* frees all memory of this thread; call 
 const char *nemi_webgpu_fdg_error(void); /* after a call on this thread: NULL, the text of `fail`, or the JSON of a runtime error */
 int32_t nemi_webgpu_fdg_error_code(void); /* the variant of an error enum after `fail`, else -1 */
 void nemi_webgpu_fdg_on_error(void (*handler)(void *ctx, const char *json), void *ctx); /* called on every runtime error */
+typedef struct fl_memory fl_memory; /* memory for data that stays between calls (spec/export.md, Memory of its own) */
+fl_memory *nemi_webgpu_fdg_memory_new(int64_t bytes); /* bytes: about how much it will hold, or 0; NULL without memory */
+fl_memory *nemi_webgpu_fdg_memory_use(fl_memory *m); /* calls on this thread keep what they make in m, NULL: as usual; gives what was used before */
+int32_t nemi_webgpu_fdg_memory_free(fl_memory *m); /* frees all that is in m, on any thread; 0 when m is in use */
 
 /* the result lives until the call after next on this thread: copy it, or call nemi_webgpu_fdg_keep() to keep it until nemi_webgpu_fdg_thread_end() */
 fl_fn_WebGpuOp_long_long_ptr__long nemi_webgpu_fdg_open(fl_fn_str__void say, fl_fn_str__void log, fl_fn_str__void fault, fl_fn_str__void name, fl_fn_str_str_str__bool allow, fl_fn_bool_str__void ready, fl_fn_int_int_bool_ptr__void final, fl_fn_str_str_ptr_ptr__void miss, fl_fn_long_long_long_long__ptr room, fl_fn_void__void tell, void *seen, fl_str selector, fl_str power, fl_str url, fl_str text);

@@ -37,7 +37,7 @@ private:
     int64_t can(int what, int a, int b) const;
     int64_t fact(int what) const;
     template<class Ask> int64_t read(Ask&& ask);
-    int64_t took(int64_t ticket, const More& m);
+    int64_t took(int64_t ticket, int64_t part, const More& m);
 
     C c_;
     Device& device_;

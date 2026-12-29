@@ -1,0 +1,158 @@
+// Sequences of Motion Director, motion/NAME.motion.json, for agents and Studio: made, read, changed, with their past. The host knows the
+// format of a sequence and makes motion of it, see apps/editor/core/MotionDirectorOps.cpp.
+use authored
+use game_data as data
+use ops
+
+const _END = ".motion.json"
+
+fn _file(a: ops.Ask) -> str! {
+	let _ = ops.project(a, "open a project first")?
+	let name = ops.text_param(a, "name", "")
+	var good = name!=""&&len(name)<=64
+	for c in data.bytes_of(name) {
+		if !(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='-') { good = false }
+	}
+	if !good { fail("name must contain 1..64 letters, digits, _ or -") }
+	return "motion/"+name+_END
+}
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", what, with)
+
+fn _shown(state, diagnostics: data.Node) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "ok", ops.truth(true))
+	data.put(out, "revision", data.member(state, "revision"))
+	data.put(out, "document", data.member(state, "document"))
+	data.put(out, "diagnostics", diagnostics)
+	return out
+}
+
+// Checked by the host as the answer `at`, then written.
+fn _write(a: ops.Ask, at: int, file: str, state: data.Node) -> data.Node! {
+	let got = ops.answers(a)
+	if len(got)==at { return _ask("motion.check", data.member(state, "document")) }
+	return ops.publish([file], [data.indented(state, 2)], ".motion-save", _shown(state, got[at]))
+}
+
+fn _list(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, "open a project first")?
+	if let files = ops.answer(a) {
+		let names: [str] = []
+		for f in files.items {
+			let name = f.text[len("motion/")..]
+			if !contains(name, "/")&&ends_with(name, _END)&&len(name)>len(_END) { push(names, name[..len(name)-len(_END)]) }
+		}
+		sort(names)
+		let out = data.new_object()
+		data.put(out, "sequences", ops.words(names))
+		return ops.result(out)
+	}
+	return _ask("files", data.text_of("motion"))
+}
+
+fn _create(a: ops.Ask) -> data.Node! {
+	let file = _file(a)?
+	let got = ops.answers(a)
+	if len(got)==0 { return _ask("exist", ops.words([file])) }
+	if got[0].items[0].text=="true" { fail("sequence already exists") }
+	let document = data.member(a.params, "document")
+	if document.kind==data.OBJECT { return _write(a, 1, file, authored.new_state(document))? }
+	if len(got)==1 { return _ask("motion.blank", a.params) }
+	return _write(a, 2, file, authored.new_state(got[1]))?
+}
+
+fn _get(a: ops.Ask) -> data.Node! {
+	let _ = _file(a)?
+	let got = ops.answers(a)
+	if len(got)==0 { return _ask("motion.state", data.member(a.params, "name")) }
+	if len(got)==1 { return _ask("motion.check", data.member(got[0], "document")) }
+	return ops.result(_shown(got[0], got[1]))
+}
+
+fn _change(a: ops.Ask, next: fn(data.Node) -> data.Node!) -> data.Node! {
+	let file = _file(a)?
+	let got = ops.answers(a)
+	if len(got)==0 { return _ask("motion.state", data.member(a.params, "name")) }
+	authored.check_revision(got[0], data.member(a.params, "expectedRevision"), "sequence")?
+	return _write(a, 1, file, next(got[0])?)?
+}
+
+fn _put(a: ops.Ask, state: data.Node) -> data.Node! = authored.changed(state, data.member(a.params, "document"))
+
+fn _set(a: ops.Ask) -> data.Node! = _change(a, s => _put(a, s))?
+
+fn _undo(a: ops.Ask) -> data.Node! = _change(a, s => authored.stepped(s, false))?
+
+fn _redo(a: ops.Ask) -> data.Node! = _change(a, s => authored.stepped(s, true))?
+
+fn _validate(a: ops.Ask) -> data.Node! {
+	if let found = ops.answer(a) {
+		let out = data.new_object()
+		data.put(out, "ok", ops.truth(len(found.items)==0))
+		data.put(out, "diagnostics", found)
+		return ops.result(out)
+	}
+	return _ask("motion.check", data.member(a.params, "document"))
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "motion_list",
+			about: "List Motion Director sequences (motion/*.motion.json) in the open project.",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: _list,
+		},
+		ops.Op {
+			name: "motion_create",
+			about: "Create a guided-animation sequence. Optional document, or skeleton/duration/fps for an empty one. Refuses "+
+				"overwrite.",
+			schema: @"{""properties"":{""name"":{""type"":""string""},""document"":{""type"":""object""},"+
+				@"""skeleton"":{""type"":""string""},""duration"":{""type"":""number""},""fps"":{""type"":""number""}},"+
+				@"""required"":[""name""]}",
+			needs: "",
+			run: _create,
+		},
+		ops.Op {
+			name: "motion_get",
+			about: "Read a sequence with its revision and validation diagnostics.",
+			schema: @"{""properties"":{""name"":{""type"":""string""}},""required"":[""name""]}",
+			needs: "",
+			run: _get,
+		},
+		ops.Op {
+			name: "motion_set",
+			about: "Replace a sequence document. Requires expectedRevision; structural errors are refused, value problems come back "+
+				"as diagnostics.",
+			schema: @"{""properties"":{""name"":{""type"":""string""},""expectedRevision"":{""type"":""integer""},"+
+				@"""document"":{""type"":""object""}},""required"":[""name"",""expectedRevision"",""document""]}",
+			needs: "",
+			run: _set,
+		},
+		ops.Op {
+			name: "motion_undo",
+			about: "Undo a sequence edit. Requires expectedRevision; revisions always increase.",
+			schema: @"{""properties"":{""name"":{""type"":""string""},""expectedRevision"":{""type"":""integer""}},"+
+				@"""required"":[""name"",""expectedRevision""]}",
+			needs: "",
+			run: _undo,
+		},
+		ops.Op {
+			name: "motion_redo",
+			about: "Redo a sequence edit. Requires expectedRevision.",
+			schema: @"{""properties"":{""name"":{""type"":""string""},""expectedRevision"":{""type"":""integer""}},"+
+				@"""required"":[""name"",""expectedRevision""]}",
+			needs: "",
+			run: _redo,
+		},
+		ops.Op {
+			name: "motion_validate",
+			about: "Validate a sequence document without saving it.",
+			schema: @"{""properties"":{""document"":{""type"":""object""}},""required"":[""document""]}",
+			needs: "",
+			run: _validate,
+		},
+	]
+}

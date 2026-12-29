@@ -1,17 +1,13 @@
-// COLLAB transport (docs/collab.md, stage C2): the session's JSON lines over net::Conn, sealed with the
-// invite key.
+// COLLAB transport (docs/collab.md, stage C2): the session's lines over net::Conn, sealed with the key of the invite.
 //
-// Natively the host listens with WebSocket (net::WsListener, reachable through a reverse proxy or the C8
-// room relay too); tests use in-process loopback pairs. Every message is
-//     nonce (24 bytes) || XChaCha20-Poly1305(invite key, nonce, ad, line)
-// where ad binds the direction and a per-connection challenge the host sends first, so a message recorded
-// on one connection is refused on another and a host message is never accepted as a participant's. Only
-// holders of the invite key can join or read the document. A message that fails to open closes the link.
+// Natively the host listens with WebSocket (net::WsListener); tests use pairs in the process. Every message is
+//     nonce (24 bytes) || XChaCha20-Poly1305(key, nonce, extra, mark and part of a line)
+// where `extra` names the direction and a challenge that the host sends first on each connection, so a message that somebody recorded opens
+// nowhere else. Only who has the key can join or read the document. A message that does not open ends the link.
 //
-// Participants reconnect on their own with backoff (250 ms .. 5 s); the session layer resends pending
-// changes after the welcome (Client), so a dropped link loses no work.
-//
-// GPU-TWIN: exempt — control and I/O (network transport), no bulk numeric work.
+// Participants connect again on their own (after 250 ms .. 5 s); what the host did not confirm is sent after the welcome, so nothing is lost.
+// engine/fledge/collab_line.fdg, collab_host.fdg and collab_guest.fdg do it; these classes move the bytes.
+// GPU-TWIN: exempt: control and I/O, no bulk numeric work.
 #pragma once
 #include <functional>
 #include <memory>
@@ -36,43 +32,34 @@ struct Invite {
     static Invite create(const std::string& address);   // fresh random key
 };
 
-// Sealing primitives (exposed for tests and the relay). Lines longer than kFrameBytes (a whole-document
-// welcome) travel as several sealed frames; a receiver accepts at most kMaxLineBytes in total.
-constexpr size_t kFrameBytes = size_t(1) << 20;
-constexpr size_t kMaxLineBytes = size_t(256) << 20;
-net::Bytes sealFrame(const net::Key& key, const std::string& ad, char more, const std::string& part);
-bool openFrame(const net::Key& key, const std::string& ad, const net::Bytes& sealed, char& more, std::string& part);
-// Sends one line as frames; receives frames into whole lines (false: tampered, wrong key or too long).
-void sendLine(net::Conn& conn, const net::Key& key, const std::string& ad, const std::string& line);
-struct LineReader {
-    std::string partial;
-    bool feed(const net::Key& key, const std::string& ad, const net::Bytes& sealed, std::vector<std::string>& lines);
-};
+constexpr size_t kFrameBytes = size_t(1) << 20;   // the longest part of a line in one message
+// `more`: 'M' for a part that others follow, 'E' for the last one.
+net::Bytes sealFrame(const net::Key& key, const std::string& extra, char more, const std::string& part);
+bool openFrame(const net::Key& key, const std::string& extra, const net::Bytes& sealed, char& more, std::string& part);
 
 class HostServer {
 public:
-    HostServer(Json document, net::Key key, Limits limits = {});
+    HostServer(const Json& document, const net::Key& key, Limits limits = {});
     ~HostServer();
     // WebSocket listener (native only); port 0 picks a free port.
     bool listen(uint16_t port, bool loopbackOnly = false);
     uint16_t port() const;
-    // Any accepted reliable connection (loopback in tests, relay links).
+    // Any accepted reliable connection.
     void addConn(std::unique_ptr<net::Conn> conn);
     void poll(uint64_t now);
     Host& host() { return host_; }
-    size_t connections() const { return links_.size(); }
-    size_t refused() const { return refused_; }   // links closed for a bad key, tampering or a protocol error
+    size_t connections() const;
+    size_t refused() const;   // links that ended for a wrong key, a changed message or a wrong line
 
 private:
-    struct Link { int id; std::unique_ptr<net::Conn> conn; std::string challenge; LineReader reader; bool dead = false; };
-    void deliver(const std::vector<Host::Out>& outs);
-    void drop(Link& link);
+    friend class RelayHost;
+    struct Link { int id; std::unique_ptr<net::Conn> conn; };
+    void send();   // what the host said
     Host host_;
-    net::Key key_;
     std::unique_ptr<net::WsListener> listener_;
     std::vector<Link> links_;
     int nextId_ = 1;
-    size_t refused_ = 0;
+    std::function<void(const std::string&, bool close)> relay_;   // set by RelayHost
 };
 
 class ParticipantLink {
@@ -82,26 +69,19 @@ public:
     // `client` must outlive the link. `connect` defaults to net::connectTo.
     ParticipantLink(Client& client, Invite invite, Connect connect = {});
     void poll(uint64_t now);
-    // Sends a line the Client produced (edit / undo / presence); "" is ignored. Offline lines are dropped:
-    // the Client keeps pending changes and presence and resends them after the next welcome.
+    // Sends a line of the Client (edit, undo, presence). Without a connection it is dropped: the Client sends it after the next welcome.
     void send(const std::string& line);
-    void disconnect();   // closes the link and stops reconnecting
-    State state() const { return state_; }
-    size_t reconnects() const { return reconnects_; }
+    void disconnect();   // for good
+    State state() const;
+    size_t reconnects() const;
     bool changed() { return client_.takeChanged(); }
 
 private:
-    void lost(uint64_t now);
+    void deliver();
     Client& client_;
     Invite invite_;
     Connect connect_;
     std::unique_ptr<net::Conn> conn_;
-    std::string challenge_;
-    LineReader reader_;
-    State state_ = State::Offline;
-    bool stopped_ = false;
-    uint64_t retryAt_ = 0, backoff_ = 250;
-    size_t reconnects_ = 0;
 };
 
 } // namespace nemi::collab

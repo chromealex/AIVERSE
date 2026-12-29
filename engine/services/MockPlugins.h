@@ -12,6 +12,4 @@ void registerMockPlugins();
 void registerMockPlugin(const std::string& name);
 // The calls mock-analytics received ("method {args}"), oldest first; clear = forget them.
 std::vector<std::string> mockAnalyticsLog(bool clear = false);
-// Client service mocks "mock-social", "mock-push", "mock-links", "mock-consent" (MockClientPlugins.cpp); false: not one of them.
-bool registerClientMockPlugin(const std::string& name);
 } // namespace nemi::services

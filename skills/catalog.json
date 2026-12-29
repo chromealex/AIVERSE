@@ -6945,7 +6945,9 @@
       "dependencies": [
         "nemi-random"
       ],
-      "backendDependencies": [],
+      "backendDependencies": [
+        "nemi_engine"
+      ],
       "requiresOwner": null,
       "source": "libraries/include/nemilib/process/ProcessSimulation.h",
       "keywords": [],
