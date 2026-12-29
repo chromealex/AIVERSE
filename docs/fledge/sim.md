@@ -117,6 +117,11 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | Treaties that machines offer each other | `treaty_offers.fdg` | `mechanics/AiTreatyPolicy.h` |
 | Rests between waves | `wave_rests.fdg` | `mechanics/EncounterPacing.h` |
 | Pairs of magnets (many at once: the kernel `polaris.fdg`) | `magnets.fdg` | `mechanics/Polaris.h` |
+| Pieces of the ground of planets for the physics, digging | `planet_tiles.fdg` | `nemilib/world/PlanetTerrain*.h`, `GranularPlanetSoilGeometry.h` |
+| Whose turn it is to work in a tick | `entity_turns.fdg` | `nemilib/world/WorldProcessEntityBudget.h` |
+| Lamps and tyre marks of cars | `car_lights.fdg` | `nemilib/mechanics/vehicle-fx/` |
+| Places of things that are free, the best first | `smart_places.fdg` | `nemilib/BehaviorSmartObjects.h` |
+| A whole fight of a scripted hero with a boss | `boss_fight.fdg` | `nemilib/mechanics/EncounterScenario.h` |
 
 What is left of these files holds the memory of a field and calls the functions. Their `io` layouts did not change, so saved
 games open.
@@ -160,6 +165,7 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | Perks: stat of 12 perks, open an offer, select | 0.14 us, 3.1 us, 0.14 us | 0.13 us, 4.0 us, 0.36 us |
 | A summon, the view of a banner, one tick of 200 orbs | 0.42 us, 0.07 us, 2.1 us | 0.80 us, 0.14 us, 2.9 us: the way from C++ |
 | 60 ticks of statuses, of a boss schedule, 120 ticks of a boss, 60 ticks of a mob, with the checks of a random test | 22 us, 23 us, 48 us, 50 us | 32 us, 46 us, 70 us, 51 us: the way from C++ |
+| A tick of a whole fight with a boss | 9.0 us | 4.7 us |
 | 40 ticks of a building that breaks, with the checks of a random test | 657 us | 261 us |
 | 60 ticks of wounds, 120 of trains, with the checks of a random test | 133 us, 56 us | 176 us, 66 us: the way from C++ |
 | Damage, seats, grip of a vehicle, a random test of each | 30 us, 26 us, 12 us | 50 us, 36 us, 15 us: the way from C++ |
@@ -337,6 +343,8 @@ The owner decided on 2026-12-29 to move the rest first and to tune afterwards, b
 - Small mechanics, nanoseconds: a kick 0.5 and 11, a spread 2 and 18, a projectile 44 and 74, a stick 3 and 11, a question to a stock with 20 tickets 147 and 585, keeping and
   giving back 116 and 628, a sighting of 16 45 and 113, the worst of 16 40 and 71, a tick of a sequence 2 and 30, a menu of 8 125 and 363, what a bot is told of 12 targets 224
   and 537. The lists cross the border at each call; it goes away with the C++ that calls.
+- What an edit of a cell of a planet touches, nanoseconds: 138 and 578. Digging 4700 and 6800; turns of 256 entities 1260 and 2330; a lamp 4 and 24, a step of a wheel 10
+  and 23. Faster: pieces around a place 40 cells wide 2580 and 520 microseconds, 32 free places 11 and 0.9 microseconds.
 - SHATTER: the beginning of many bodies at once (1.5 times), adding chunks one by one (1.25 times). Doors: 64 bodies at 8 doors (2.1 times).
 
 ## Differences

@@ -7,6 +7,9 @@ The numbers of the passes, FBX, rays and draws by the card are in [render.md](re
 | `post_store` | the pictures that PRISMA draws into, by the size of the scene: three sizes at once, what waits for the card, how many bytes |
 | `frame_plan`, `frame_graph` | the order of passes and shared memory; what a device can not do; the pool; drawing a plan |
 | `post_draw` | one pass over its target; the steps of `post_chain`, straight or through a graph |
+| `post_scene` | shaded corners, reflections of what is on the screen, movement, the open shutter, focus |
+| `post_eye` | how the eye of a view gets used to the light |
+| `post_finish` | the picture that is shown, SMAA or FXAA, FSR 1, into the pass of the caller |
 | `post_compositor` | the `compositor` of a profile: reading it, its order, drawing it |
 
 `exports/passes.fdg` is for this area only, so other threads do not write into the same file.
@@ -19,6 +22,8 @@ What waits is a row too, with the number of the card's work, or without one wher
 
 `Prisma::runCompositor` and `runSteps` give programs and pictures through calls, because `Prisma.cpp` still makes them.
 
+`PrismaDrawing` of `PrismaPasses.h` is the C++ side of `post_scene`, `post_eye` and `post_finish`.
+
 Gone: `PrismaRenderGraph.h`, `PrismaGraphDispatch.h`, `PrismaGraphResourcePool.h`, `PrismaRhiExecutor.h`, `PrismaBloomGraph.h`. `PrismaGpuRetirement.h`
 stays for `Renderer3DMotion.h` and `PrismaScreenLighting.h` until these move.
 
@@ -27,8 +32,9 @@ one. The recorded sum is that of the C++ before.
 
 ## Speeds
 
-Whole frames on a device that does nothing, 1280 x 720, Clang, microseconds before and now: only the last pass 4.8 / **5.6**, glow of nine passes
-5.9 / **9.0**, the same through the graph and its pool 6.8 / **13.7**, a compositor of four passes 5.1 / **7.1**. Slower by about 0.3 us for each pass:
-a call into Fledge for each, targets found by going through the rows, and the graph is planned anew each frame (the C++ kept the plan).
+Whole frames on a device that does nothing, 1280 x 720, Clang, microseconds before and now: only the last pass 4.8 / **5.9**, glow of nine passes
+5.9 / **9.4**, the same through the graph and its pool 6.8 / **14.5**, a compositor of four passes 5.1 / **7.5**, SMAA and FSR 5.2 / **7.1**, corners,
+light and focus (13 passes) 8.8 / **14.6**. Slower by about 0.4 us for each pass: a call into Fledge for each, targets found by going through the
+rows, and the graph is planned anew each frame (the C++ kept the plan).
 
 `GPU-TWIN: exempt`: this tells the card what to draw. `SIMD: exempt`: a few numbers for each pass.

@@ -41,26 +41,8 @@ inline gfx::ComputeHandle createHybridAoPoseHistoryBounds(gfx::Device& d){
  if(!hybridAoComputeBackend(d,2))return {};
  return compute::createPipeline(d,compute::ao_screen::poseBoxes(),"Hybrid AO exact posed history bounds");
 }
-inline bool encodeHybridAoPoseHistoryBounds(gfx::Device& d,gfx::ComputeHandle pipeline,
+bool encodeHybridAoPoseHistoryBounds(gfx::Device& d,gfx::ComputeHandle pipeline,
  const HybridAoPoseHistoryInput& in,const HybridAoReactiveHistory& proof,
- HybridLightingBuffer target,uint32_t pixels){
- const auto fence=d.gpuSubmissionFence();
- if(!pipeline.valid()||!d.gpuHealthy()||!fence||fence<=d.gpuCompletedFence()||
-    !in.matches(proof,fence)||!pixels||pixels>UINT32_MAX/80||
-    !target.handle.valid()||target.handle.id==in.nodes.handle.id||
-    (uint64_t(pixels)+kHybridAoPoseHistoryBoxes)>target.bytes/80)return false;
- gfx::BufferInfo nodes{},dst{};
- if(!d.bufferInfo(in.nodes.handle,nodes)||!d.bufferInfo(target.handle,dst)||
-    in.nodeCount>nodes.logicalBytes/48||(uint64_t(pixels)+kHybridAoPoseHistoryBoxes)>dst.logicalBytes/80)return false;
- HybridAoPoseHistoryParams u{};
- u.counts[0]=in.packet.count;u.counts[1]=in.nodeCount;u.counts[2]=pixels;
- std::copy(in.origin.begin(),in.origin.end(),u.originHalo);u.originHalo[3]=proof.halo;
- std::copy_n(in.packet.leaves.begin(),in.packet.count,u.leaves);
- if(!d.beginCompute(pipeline))return false;
- struct End{gfx::Device& d;~End(){d.endCompute();}} end{d};
- d.setComputeBuffer(0,in.nodes.handle);d.setComputeBuffer(1,target.handle);
- d.setComputeUniforms(&u,sizeof u);
- return d.dispatchChecked(1);
-}
+ HybridLightingBuffer target,uint32_t pixels);
 }
 #endif

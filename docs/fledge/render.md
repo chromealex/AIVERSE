@@ -35,6 +35,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | The draw that asks which pages the picture needs | `shadow_seek.fdg` | the code in `SunShadowReceiverFeedback.h`, `VirtualShadowLocalFeedback.h` |
 | Pages of the sun for scenes with their own shaders: regions, copies, the atlas of what stays | `shadow_tiles.fdg` | the code in `SunVirtualShadows.h` |
 | Trees of boxes for shadows in corners (LUMA) that the graphics card builds: work of the kernels, room for sorting, how good trees stay, one tree of a scene, trees of its parts with one above them | `ao_build.fdg`, `ao_scratch.fdg`, `ao_meshes.fdg`, `ao_regions.fdg` | the code in `LumaWeaveHybridAo{GpuBuild,GpuMorton,AlphaGather,RegionalArena,InstanceBuild,Quality,MortonScratch,GpuGeometryOwner,RegionalOwner}.h` |
+| Pictures with shadows in corners (LUMA): the passes from the depth to the light of the scene, room for rays, what earlier pictures showed, trees of the processor on the card | `ao_passes.fdg`, `ao_frames.fdg`, `ao_steady.fdg`, `ao_ring.fdg` | the code in `LumaWeaveHybridAo{Receivers,Rays,Weighted,SoftwareTrace,SoftwareOwner,Temporal,PoseHistoryBounds,RigidMotion,Composite,GeometryRing}.h`, `LumaWeaveHybridSdfBvhUpload.h` |
 | What throws shadows: the casters of a frame and what changed among them, the leaves of STRATA models that a page draws | `shadow_casters.fdg`, `shadow_leaves.fdg` | the code in `SunShadowCasterPages.h`, `SunShadowStrataLeaves.h`, `VirtualShadowLocalCasterPages.h`, `VirtualShadowLocalRaster.h` |
 | PRISMA, the effects over a finished picture: the list of effects and ready looks, settings of a game and a map, what effects cost, zones around the camera, the order of passes and shared pictures | `post_effects.fdg`, `post_styles.fdg`, `post_settings.fdg`, `post_cost.fdg`, `post_volumes.fdg`, `frame_plan.fdg` | the code of `PrismaData.cpp`, `PrismaVolumeData.cpp`, `PrismaVolumes.h`, `PrismaRenderGraph.h`, `PrismaStylePresets.h` |
 | PRISMA, the numbers of a frame: scale of the scene by the time of the GPU, water on the lens and over the camera, shafts of the sun, everything the last pass gives its shader, the chain of passes from the glow to the shafts, measuring the light, and the numbers of shaded corners, reflections, movement, shutter, focus, frames brought together, SMAA and FSR; the size of the scene, the memory a view may have, the shifts of its frames | `post_frame.fdg`, `post_chain.fdg`, `post_passes.fdg`, `post_view.fdg` | the same code of `Prisma.cpp`, `PrismaAdaptiveResolution.h`, `PrismaLensWater.h` |
@@ -958,3 +959,15 @@ Different from the C++ before: which triangles of a part have holes is compared 
 Clang 808 / 972 (with ten parts moving 837 / 1016). Most of it is the comparing and copying of rows for each place.
 
 `GPU-TWIN`: these are the twins themselves, the kernels are in `engine/compute/shaders/ao_tree.fdg`. `SIMD: exempt`: lists of commands, no arithmetic on rows.
+
+## Pictures with shadows in corners
+
+`ao_passes.fdg` checks and writes down the passes, `ao_frames.fdg` keeps the room for rays and where rigid things were, `ao_steady.fdg` the pictures before
+(four cameras), `ao_ring.fdg` the trees that the processor makes. A device gets the same calls as from the C++: 643000 in 14400 pictures of 120 games, 30000
+single passes with a wrong number each, 167000 for trees (tests/fledge/ao_frames.cpp, GCC and Clang). The rows of a tree on the card are not copied any more:
+the packet of the maker is kept. Budgets and fences above 2^63 count as 2^63 - 1.
+
+Microseconds before and now, with a device that does nothing: a tree of 50000 boxes and 100000 triangles with one change GCC 1011 / 1463, Clang 1255 / 627.
+**Slower, for the work on speed before 6.0.0:** the calls of one picture 1.3 / 2.6 (Clang 1.4 / 2.4), GCC with the tree above.
+
+`GPU-TWIN`: `engine/compute/shaders/ao_screen.fdg`, `ao_trace.fdg`. `SIMD: exempt`: a few numbers for each call.

@@ -133,6 +133,7 @@ fn step(defs, words: [long], ticks: [u32], tick: long) -> [long] {
 		if stay<i {
 			let to = WORDS*stay
 			for k in 0..WORDS { words[to+k] = words[w+k] }
+			for k in T_FROM..T_NEXT { ticks[TICKS*stay+k] = ticks[t+k] } // for who keeps them in memory of their own
 		}
 		ticks[TICKS*stay+T_NEXT] = next
 		stay += 1

@@ -48,6 +48,7 @@ use build_window
 use building_ops
 use building_requests
 use building_rooms
+use cave_ops
 use cell_rows
 use cells as layers
 use cloud_ops
@@ -164,6 +165,7 @@ use wizard_kit
 use wizard_meta
 use wizard_plan
 use wizard_tutorial
+use world_save_ops
 use world_tree
 use zone_edits
 
@@ -328,6 +330,9 @@ fn _sheets(d: game_rows.Doc) -> [str] = map(atlas_rules.sheets(d), s => $"{s.wid
 @export(nemi_editor_fdg_atlas_area) fn atlas_area(polygon: [f32]) -> f64 {
 	return outlines.area(polygon)
 }
+
+// The ground of a chart of caves under a ray (apps/editor/core/CaveOps.cpp).
+@export(nemi_editor_fdg_cave_ground) fn cave_ground(ray: [long], corners: [f64]) -> [long] = cave_ops.ground_hit(ray, corners)
 
 // Pictures for icons and launch screens (Pictures.h).
 @export(nemi_editor_fdg_picture_resized) fn picture_resized(px: [u8], w, h, to_w, to_h: int) -> [u8] {
@@ -1776,6 +1781,8 @@ fn _ops(group: str) -> [ops.Op] {
 		"ui" => ui_ops.table()
 		"branding" => branding_ops.table()
 		"neural" => neural_ops.table()
+		"worlds" => world_save_ops.table()
+		"caves" => cave_ops.table()
 		"building" => building_ops.table()
 		"voice" => voice_ops.table()
 		"voice_rules" => voice_ops.rules()

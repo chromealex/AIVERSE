@@ -1,0 +1,72 @@
+// Calls of apps/renderbench and its tools (engine/fledge/BenchRules.h).
+use bench_inputs
+use bench_recipe
+use bench_stats
+use bench_walk
+
+@export(nemi_fdg_bench_recipe) fn bench_recipe_check(recipe, profile: str, rooms, said, sky: [str]) -> [str] = bench_recipe.check(recipe, profile, rooms, said, sky)
+
+@export(nemi_fdg_bench_recipe_page) fn bench_recipe_page() -> str = bench_recipe.reference()
+
+@export(nemi_fdg_bench_pose_name) fn bench_pose_name(s: str) -> bool = bench_walk.is_pose_name(s)
+
+@export(nemi_fdg_bench_start) fn bench_start(text: str, names: [str], counts: [int], values: [f64]) -> [f64]! = bench_walk.start_at(text, names, counts, values)
+
+@export(nemi_fdg_bench_start_numbers) fn bench_start_numbers(text: str) -> [f64]! = bench_walk.start(text)
+
+@export(nemi_fdg_bench_hash) fn bench_hash(state: u64, bytes: [u8]) -> u64 = bench_inputs.more(state, bytes, len(bytes))
+
+@export(nemi_fdg_bench_hash_start) fn bench_hash_start() -> u64 = bench_inputs.SEED
+
+@export(nemi_fdg_bench_hash_end) fn bench_hash_end(state, size: u64) -> u64 = bench_inputs.finish(state, size)
+
+@export(nemi_fdg_bench_inputs_known) fn bench_inputs_known(memo: str, names: [str], sizes: [long], times: [str], hashes: [u64], known: [bool]) -> int =
+	bench_inputs.remembered(memo, names, sizes, times, hashes, known)
+
+@export(nemi_fdg_bench_inputs_text) fn bench_inputs_text(names: [str], sizes: [long], times: [str], hashes: [u64]) -> str = bench_inputs.listed(names, sizes, times, hashes)
+
+@export(nemi_fdg_bench_inputs_changed) fn bench_inputs_changed(baked: str, names: [str], sizes: [long], hashes: [u64]) -> [str] = bench_inputs.changed(baked, names, sizes, hashes)
+
+@export(nemi_fdg_bench_light_recipe) fn bench_light_recipe(recipe: str) -> str! = bench_inputs.light_recipe(recipe)
+
+@export(nemi_fdg_bench_bar) fn bench_bar(ms: f64) -> int = bench_stats.bar(ms)
+
+// The work of a frame with one row for each name; `sums` takes the times. Gives the names, then the notes.
+@export(nemi_fdg_bench_merged) fn bench_merged(names, notes: [str], ms, sums: [f64]) -> [str] {
+	let out: [str] = []
+	let told: [str] = []
+	let all: [f64] = []
+	bench_stats.merged(names, notes, ms, out, told, all)
+	for i in 0..len(all) { sums[i] = all[i] }
+	for t in told { push(out, t) }
+	return out
+}
+
+fn _frame(names, notes, workers, told: [str], ms: [f64], number, serial: long, at, interval, body: f64, startup: bool, context: str) -> bench_stats.BenchFrame =
+	bench_stats.BenchFrame { names, notes, workers, told, ms, number, serial, at, interval, body, startup, context }
+
+@export(nemi_fdg_bench_trace_line) fn bench_trace_line(names: [str], ms: [f64], number, serial: long, at, interval, body: f64, startup: bool, context: str) -> str =
+	bench_stats.trace_line(_frame(names, [], [], [], ms, number, serial, at, interval, body, startup, context))
+
+// The record of a slow frame, then its lines.
+@export(nemi_fdg_bench_slow) fn bench_slow(names, notes, workers, told: [str], ms: [f64], number: long, at, interval, body: f64, startup: bool) -> [str] {
+	let lines: [str] = []
+	let record = bench_stats.slow(_frame(names, notes, workers, told, ms, number, 0, at, interval, body, startup, ""), lines)
+	let out = [record]
+	for l in lines { push(out, l) }
+	return out
+}
+
+@export(nemi_fdg_bench_report) fn bench_report(threshold, longest, longest_stream: f64, counts, bars, startup_bars: [long], intervals: [f32], names: [str], totals, longests: [f64],
+		frames, slow_frames: [long], worst: [str]) -> str =
+	bench_stats.report(bench_stats.BenchRun { threshold, longest, longest_stream, counts, bars, startup_bars, intervals, names, totals, longests, frames, slow_frames, worst })
+
+@export(nemi_fdg_bench_card_shares) fn bench_card_shares(starts, ms: [f64], row: [int], out: [f32]) { bench_stats.card_shares(starts, ms, row, out) }
+
+@export(nemi_fdg_bench_card_line) fn bench_card_line(frame: long, ms: f64, encoders: int, names: [str], shares: [f32]) -> str = bench_stats.card_line(frame, ms, encoders, names, shares)
+
+@export(nemi_fdg_bench_card_report) fn bench_card_report(frames, dropped: long, frame_ms: [f32], names: [str], encoders: [long], counts: [int], ms: [f32]) -> str =
+	bench_stats.card_report(frames, dropped, frame_ms, names, encoders, counts, ms)
+
+@export(nemi_fdg_bench_walk_lines) fn bench_walk_lines(intervals: [f32], names: [str], counts: [int], ms: [f32], card_names: [str], card_counts: [int], card_ms: [f32], timed: bool, top: int) -> [str] =
+	bench_stats.walk_lines(intervals, names, counts, ms, card_names, card_counts, card_ms, timed, top)
