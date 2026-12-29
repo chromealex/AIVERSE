@@ -12,12 +12,16 @@ use joint_reach
 use mesh_brush
 use mesh_change
 use mesh_field
+use model_build
 use model_draft
+use model_given
+use model_scene
 use model_shape
 use outline_shape
 use outlines
 use paint_bake
 use ray_tree
+use scene_tools
 use shape_asked
 use shapes
 use silhouettes
@@ -284,3 +288,26 @@ fn _drawn(d: outline_shape.Drawn, end: fn(int), note: fn(str)) -> [curves.Flat] 
 
 // `stroke` as its document.
 @export(nemi_fdg_modeling_stroke) fn modeling_stroke(stroke: mesh_brush.BrushStroke, points: [mesh_brush.BrushPoint]) -> str = data.write(document_tools.stroke_node(stroke, points))
+
+// The model of a document. What it consists of goes to the engine through the calls of model_given.Taker, the vertices are the result;
+// `said` gets the report and then the "graph" of the document. `find` and what follows it are model_build.Kept.
+@export(nemi_fdg_modeling_build) fn modeling_build(texts: [u8], rows: [data.TextSpot], stopped: fn() -> bool, open: fn(str, int) -> int, part_of: fn(int) -> long, said: fn(str),
+	draw: fn(str, int, bool, str) -> int, find: fn(str) -> int, kept_corners: fn() -> int, kept_point: fn(int) -> shapes.Full, kept_corner: fn(int) -> int, keep: fn(str), add_point: fn(shapes.Full), add_corner: fn(int),
+	corners: fn(model_given.DraftCorners), mesh: fn(str), part: fn(model_draft.DraftPart), slot: fn(int), node: fn(model_given.DraftNode, str), material: fn(model_given.DraftMaterial, str), skin: fn(str),
+	joint: fn(model_given.DraftJoint), clip: fn(f32, str), channel: fn(model_given.DraftChannel), number: fn(f32), more: fn(model_given.More, str)) -> [model_draft.DraftVertex]! {
+	let kept = model_build.Kept { find: find, corners: kept_corners, point: kept_point, corner: kept_corner, keep: keep, add_point: add_point, add_corner: add_corner }
+	let b = model_build.build(data.tree(texts, texts, rows, 0), model_build.Site { shelf: outline_shape.Shelf { stopped, open, part: part_of }, kept: kept, draw: draw })?
+	said(data.write(b.report))
+	said(data.write(b.graph))
+	return model_given.give(b.draft, model_given.Taker { corners, mesh, part, slot, node, material, skin, joint, clip, channel, number, more })
+}
+
+// What document_tools-like requests want to know of a model that is already in the engine (libraries/modeling/SceneRows.h). `rows` is a list:
+// the names of the nodes, those of the materials, and then what `what` takes.
+@export(nemi_fdg_modeling_seen) fn modeling_seen(what: str, texts: [u8], rows: [data.TextSpot], parents, meshes: [int], at: [mat4], pieces: [model_scene.ScenePiece], corners: [int], vertices: [model_draft.DraftVertex],
+	bones: [mat4], colours: [vec4]) -> str! {
+	let all = data.tree(texts, texts, rows, 0).items
+	let s = model_scene.Scene { names: map(all[0].items, x => x.text), parents: parents, meshes: meshes, at: at, pieces: pieces, corners: corners, vertices: vertices, bones: bones,
+		materials: map(all[1].items, x => x.text), colours: colours }
+	return data.write(scene_tools.seen(what, s, all[2..len(all)])?)
+}
