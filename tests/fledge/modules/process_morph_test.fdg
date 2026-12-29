@@ -1,0 +1,113 @@
+use game/archive as ar
+use game/game
+use game/match_run as run
+use game/persistent_ecs as registry
+use game/pools
+use game/process_map as doc
+use game/process_morph as model
+use game_data as data
+
+struct Fixture { r:run.Run, p:model.Runtime, a,b:pools.Entity }
+
+fn _fixture() -> Fixture! {
+	let r = run.new_run(1,20,0,true,run.Role.Offline)
+	let a = pools.born(r.g.living)
+	let b = pools.born(r.g.living)
+	let spring = pools.born(r.g.living)
+	let force = pools.born(r.g.living)
+	let nodes = "{\"id\":\"a\",\"components\":{\"MorphNode\":{\"restX\":0,\"restY\":0,\"restZ\":0,\"drag\":100,\"anchored\":true,\"enabled\":true}}},{\"id\":\"b\",\"components\":{\"MorphNode\":{\"restX\":100,\"restY\":0,\"restZ\":0,\"drag\":100,\"anchored\":false,\"enabled\":true}}}"
+	let links = "{\"components\":{\"MorphSpring\":{\"a\":\"a\",\"b\":\"b\",\"restDx\":100,\"restDy\":0,\"restDz\":0,\"stiffness\":400,\"enabled\":true}}},{\"components\":{\"MorphForce\":{\"node\":\"b\",\"x\":5,\"y\":0,\"z\":-2,\"enabled\":true}}}"
+	let map_ = data.parse("{\"entities\":["+links+","+nodes+"]}")?
+	let plan = doc.prepare(r.g.living,map_,data.new_object(),[spring,force,a,b],(e,k)=>false)?
+	assert plan.flags["morph"]&&!plan.flags["morphGravity"]
+	let p = model.bind(r,plan.items)?
+	return Fixture { r,p,a,b }
+}
+
+// Geometry and contact from tests/world_processes_gamecore_native_test.cpp
+// with ordinary constraints, no gravity and no off-body links.
+test "process morph stages spring force and impact and restores a pending contact" {
+	let f = _fixture()?
+	let p = f.p
+	assert p.nodes.data[1].x==100&&p.nodes.data[1].rest_x==100
+	assert p.nodes.data[1].tick==4294967295
+	p.nodes.data[0].tick = 7
+	p.nodes.data[1].tick = 7
+	p.nodes.data[1].x = 150
+	p.nodes.data[1].vx = 10
+	assert model.enqueue_impact(p,f.b,8,10,20,30)
+	let saved = ar.writer()
+	assert registry.through(f.r.parts,saved,none)==""
+	let expected = [45,41,192,61]
+	for i in 0..4 {
+		let schema = f.r.parts.all[i]
+		let a = ar.writer()
+		schema.write(a)
+		assert schema.version==1&&schema.kind==registry.COMPONENT&&len(a.data)==expected[i]
+	}
+	f.r.g.tick = 8
+	f.r.systems[0].run(f.r.g)
+	let n = p.nodes.data[1]
+	assert n.tick==8&&n.x==142&&n.y==18&&n.z==25&&n.vx==4
+	assert p.nodes.data[0].x==0&&!p.impacts.data[0].waits&&p.impacts.data[0].x==0
+	assert model.advance(p,8)&&p.nodes.data[1].x==142
+	assert registry.through(f.r.parts,ar.reader(saved.data),none)==""
+	assert p.impacts.data[0].waits&&p.nodes.data[1].x==150
+	assert model.advance(p,8)&&p.nodes.data[1].x==142&&!p.impacts.data[0].waits
+}
+
+test "process morph rejects a future impact without consuming an earlier row" {
+	let f = _fixture()?
+	let p = f.p
+	assert model.enqueue_impact(p,f.a,0,1000000,-1000000,0)
+	assert model.enqueue_impact(p,f.a,0,1,-1,0)
+	assert p.impacts.data[0].x==1000000&&p.impacts.data[0].y==-1000000
+	assert !model.enqueue_impact(p,f.a,1,1,0,0)
+	assert !model.enqueue_impact(p,f.b,0,1000001,0,0)
+	assert model.enqueue_impact(p,f.b,1,1,0,0)
+	assert !model.advance(p,0)
+	assert p.impacts.data[0].waits&&p.impacts.data[1].waits
+	assert p.nodes.data[0].tick==4294967295&&p.nodes.data[1].x==100
+	game.destroy(f.r.g,f.b)
+	let other = pools.born(f.r.g.living)
+	assert other.index==f.b.index&&other.gen!=f.b.gen
+	assert !model.enqueue_impact(p,f.b,0,1,0,0)&&!model.enqueue_impact(p,other,0,1,0,0)
+	assert model.advance(p,0)&&!p.impacts.data[0].waits
+}
+
+test "process morph registers on empty maps and rejects a duplicate installation" {
+	let r = run.new_run(1,20,0,true,run.Role.Offline)
+	model.install(r,[])?
+	assert len(r.systems)==1&&r.systems[0].name=="morph.constraints"
+	assert join(registry.component_ids(r.parts),",")=="morph.force,morph.impact,morph.node,morph.spring"
+	r.systems[0].run(r.g)
+	if let _ = model.install(r,[]) { assert false } else why { assert why=="MORPH already installed" }
+}
+
+test "process morph rejects invalid force impact drag and stiffness in archives" {
+	let f = _fixture()?
+	assert model.enqueue_impact(f.p,f.a,0,1,2,3)
+	// High byte of Force.x, Impact.x, Node.drag and Spring.stiffness.
+	let high = [27,19,91,59]
+	for i in 0..4 {
+		let schema = f.r.parts.all[i]
+		let a = ar.writer()
+		schema.write(a)
+		a.data[high[i]] = 127
+		let input = ar.reader(a.data)
+		schema.read(input)
+		assert !input.ok
+	}
+}
+
+test "process morph refuses a gravity binding on the plain path" {
+	let r = run.new_run(1,20,0,true,run.Role.Offline)
+	let node = pools.born(r.g.living)
+	let map_ = data.parse("{\"entities\":[{\"components\":{\"MorphNode\":{\"restX\":0,\"restY\":0,\"restZ\":0,\"drag\":100,\"anchored\":false,\"enabled\":true,\"gravityImpulseMilli\":1000}}}]}")?
+	let plan = doc.prepare(r.g.living,map_,data.new_object(),[node],(e,k)=>false)?
+	assert plan.flags["morphGravity"]
+	if let _ = model.install(r,plan.items) { assert false } else why {
+		assert why=="MORPH gravity requires a native frame owner"
+	}
+	assert len(r.systems)==0&&len(r.parts.all)==0
+}

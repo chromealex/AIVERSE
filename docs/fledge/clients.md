@@ -781,3 +781,15 @@ contains a gas component. It accepts empty links for disabled items and
 checks the full entity generation for populated links. Its four focused
 fixed and float tests include native archive layouts, damaged loads,
 stale references, a one-way valve and atomic rejection of overdraw.
+
+### MORPH constraints in world_processes
+
+Register the four v1 schemas even on an empty map when the suite enables
+MORPH. Reuse the shared constraint kernel for springs, authored forces
+and scheduled impacts. Check atomic updates, persistence and rejection
+of stale node handles. The PHYSIS gravity policy requires a frame owner.
+
+`game/process_morph.fdg` installs `morph.constraints` and archives the
+node, spring, force and impact pools. Its host contact entry point
+combines impulses on a single tick and rejects a conflicting schedule.
+The five focused tests passed in both fixed and float modes.
