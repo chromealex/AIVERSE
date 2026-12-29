@@ -1,0 +1,725 @@
+// What the server of matches keeps (match_server.fdg): the people who are connected, the rooms they are in, and the matches there; and the
+// messages about them. Connections, files of replays, the arbiter and the callbacks of the game are the host's: `ask` calls it.
+// GPU-TWIN: exempt — a few players for each match.
+// SIMD: exempt — the same.
+use match_bytes as bytes
+use match_queue
+use match_relay
+
+// What the server wants of its host: a person, a number, and a pointer.
+enum ServerAsk {
+	SEND // person, bytes, a message
+	CLOSE // person: closes the connection
+	FORGET // person: drops it
+	MOVE // person who gets the connection of another one
+	PUMP // person: reads and writes the connection
+	CLOSED // person: gives 1 if the connection is closed
+	HEAR // person, room, a place for the next message; gives its size, -1: none; one that did not fit comes with AGAIN
+	AGAIN // the same bytes again
+	LOG // 0, bytes, a line
+	RANDOM // a number of 64 bits
+	VOICE_BEGIN // who is in which room now: VOICE_HERE for each, then VOICE_END
+	VOICE_HERE // person, room, team*2, and 1 for one who watches
+	VOICE_END
+	VOICE_HEAR // person: passes the packets on that came
+	VOICE_PACKET // person, bytes, one that came as a message
+	VOICE_WISH // person, bytes, a message about voices
+	TICKET // 0, bytes, a ticket; gives the size of who it is, 0: it is not good
+	STARTED // 0, bytes, the name of a match from outside
+	ENDED // 0, bytes, how it ended
+	CANCELLED // 0, bytes, why it does not take place, and who came
+	REPORT // 0, bytes, how a hosted match ended
+	REPLAY // 0, bytes, a match to save
+	ARBITER // number, bytes, a match to decide
+	VERDICT // number: 0 not yet, otherwise the size of the result
+	MACHINE // room, bytes, a match: gives 1 and the number of the seats that the machine has, 0: there is no machine
+	MACHINE_TAKE // room, tick: gives the size of its command, 0: none, -1: it is gone
+	MACHINE_HEARS // room, bytes, a tick and what came in it; gives 0 when the machine is gone
+	MACHINE_SUM // room, tick, the 8 bytes of a sum; gives 0 when the machine has another one and is gone
+	MACHINE_GONE // room
+	LETTER // what an operation gives back
+}
+
+const OPEN = 0 // who has a seat
+const HUMAN = 1
+const BOT = 2
+const CLOSED = 3
+
+const LOBBY = 0
+const IN_MATCH = 1
+
+const NOWHERE = -1 // the queue of a room: no queue, hosted, from outside
+const HOSTED = -2
+const OUTSIDE = -3
+
+const PROTOCOL = 3
+
+const VERSION = 1 // errors
+const BAD_REQUEST = 2
+const NO_SUCH_ROOM = 3
+const ROOM_FULL = 4
+const DATA_MISMATCH = 5
+const NOT_HOST = 6
+const NOT_READY = 7
+const IN_GAME = 8
+const NO_SUCH_QUEUE = 9
+const NUMERIC_MODE = 11
+
+const SEAT_COMMAND = 0x7fff
+const LIVE_COMMAND = 0x7ffe
+const USUAL: long = 65536 // speed of a match
+
+value struct RoomRules {
+	ticks: long // in a second
+	delay: long
+	window: long
+	lag: long
+	sums: long // ticks between checksums
+	behind: long // ticks for those who watch
+	watch: bool
+}
+
+// A map as it travels, and where its parts are.
+struct Chart {
+	d: [u8]
+	file: [u8]
+	title: [u8]
+	hash: u64
+	teams: [u8] // of the seats
+}
+
+struct Queue {
+	id: [u8]
+	title: [u8]
+	teams: int
+	size: int
+	rules: RoomRules
+	bots_after: long
+	range: long
+	widen: long
+}
+
+struct Person {
+	id: long
+	on: bool // has a connection; without one a player may still come back
+	hello: bool
+	name: [u8]
+	game: [u8]
+	key: u64
+	token: u64
+	room: long
+	came: long
+	gone: long
+	queue: int // -1: in none
+	queued: long
+	charts: [Chart] // he can play in that queue
+	trusted: bool // came with a ticket for a hosted match
+	player: [u8]
+	hosted: u64
+	ended: long
+}
+
+struct Seat {
+	kind: int
+	who: long
+	name: [u8]
+	ready: bool
+}
+
+struct Player {
+	slot: int
+	team: int
+	kind: int
+	who: long
+	name: [u8]
+	key: u64 // who he is for the ratings: leaving does not help
+	known: bool
+}
+
+value struct Frame {
+	tick: long
+	size: int // of its commands
+}
+
+// The rest of who takes part; the seat is in Match.seats.
+struct Member {
+	slots: [u8] // whose commands he may send
+	waits: [Frame] // input for ticks to come, from `first` on
+	first: int
+	input: bytes.Bag
+	used: int // of input
+	report: [u8]
+	dropped: long
+}
+
+struct Match {
+	seed: u64
+	start: long
+	clock: match_queue.HostClock
+	pause: match_relay.RelayPause
+	paused_slot: int
+	paused_name: [u8]
+	patch: bytes.Bag // edits of the pause, the first input of its tick
+	patches: int
+	patch_numbers: long
+	players: [Player]
+	sides: [match_relay.RelaySide] // the same players for match_relay
+	seats: [match_relay.RelaySeat]
+	members: [Member]
+	next: long // the first tick that is not final
+	history: bytes.Bag
+	places: [int] // of the commands in it
+	machine: bool
+	machine_slots: [u8]
+	carry: bytes.Bag // late commands for the next tick
+	votes: [match_relay.Vote] // by tick and slot
+	voted: int // ticks in it
+	agreed: [match_relay.Vote] // by tick
+	concluding: bool // waits for the arbiter
+	desync: bool
+	beat: long
+}
+
+struct HostedPlayer {
+	id: [u8]
+	slot: int
+	team: int
+	kind: int
+	name: [u8]
+	loadout: [u8]
+	joined: bool
+}
+
+struct Hosted {
+	id: u64
+	compat: [u8]
+	compat_hash: u64
+	chart: [u8] // its name for the game
+	seed: u64
+	players: [HostedPlayer]
+	data: [u8]
+	join_ms: long
+	most_seconds: long
+	allowed: [u16]
+	each: long
+	restores: bool
+	tick: long // where it goes on
+	hash: u64
+	elapsed: long
+	history: bytes.Bag
+	created: long
+	started: long
+	done: bool
+	aborted: bool
+}
+
+struct Room {
+	id: long
+	name: [u8]
+	game: [u8]
+	host: long
+	chart: Chart
+	rules: RoomRules
+	phase: int
+	made: bool // by the server, not by a player
+	queue: int
+	seats: [Seat]
+	watchers: [long]
+	match_: Match?
+	hosted: Hosted?
+	outside: [u8]
+}
+
+struct ReservedSeat {
+	team: int
+	bot: bool
+	name: [u8]
+	user: u64
+	who: long // 0: nobody yet
+}
+
+struct Reserved {
+	outside: [u8]
+	game: [u8]
+	file: [u8]
+	rules: RoomRules
+	seats: [ReservedSeat]
+	wait: long // s
+	fill: bool
+	created: long
+	watchers: [long]
+	chart: Chart?
+}
+
+// A match as it is needed when the room may be gone.
+struct Record {
+	room: long
+	game: [u8]
+	queue: int
+	made: bool
+	desync: bool
+	chart: Chart
+	rules: RoomRules
+	seed: u64
+	players: [Player]
+	history: bytes.Bag
+	places: [int]
+	agreed: [match_relay.Vote]
+	next: long
+	outside: [u8]
+	start: long
+}
+
+struct Verdict {
+	id: long
+	of: Record
+	reason: str
+}
+
+value struct ServerCounts {
+	started: long
+	finished: long
+	desyncs: long
+	verdicts: long
+}
+
+struct House {
+	ask: fn(ServerAsk, long, long, ptr) -> long
+	name: [u8]
+	logs: bool
+	lockstep: bool
+	hosted_only: bool
+	voices: bool
+	arbiter: bool
+	machines: bool
+	machine_kind: int
+	most: long // people
+	grace: long // ms
+	surrender: int
+	ratings_file: str
+	replays: bool
+	queues: [Queue]
+	people: [Person] // by id
+	rooms: [Room]
+	reserved: [Reserved] // by name
+	verdicts: [Verdict]
+	rated: {str: int} // place in `rates`
+	rates: [match_queue.EloRow]
+	next_person: long
+	next_room: long
+	next_verdict: long
+	now: long
+	last_match: long
+	last_status: long
+	counts: ServerCounts
+	mail: bytes.Mail // the message that came
+	out: bytes.Bag // the one that goes
+	line: bytes.Bag
+	batch: bytes.Bag // of one tick
+	batch_at: [int]
+	order: [int]
+	until: [long]
+	numbers: [long]
+	spare: [match_relay.Vote]
+	ids: [long]
+	turn: [long]
+}
+
+// ---- finding
+
+fn place(people: [Person], id: long) -> int {
+	var low = 0
+	var high = len(people)
+	while low<high {
+		let mid = (low+high)/2
+		if people[mid].id<id { low = mid+1 } else { high = mid }
+	}
+	return low
+}
+
+fn person(h: House, id: long) -> Person? {
+	let i = place(h.people, id)
+	return i<len(h.people)&&h.people[i].id==id ? h.people[i] : none
+}
+
+// Where the room is, or -1.
+fn room_place(h: House, id: long) -> int {
+	if id==0 { return -1 }
+	var low = 0
+	var high = len(h.rooms)
+	while low<high {
+		let mid = (low+high)/2
+		if h.rooms[mid].id<id { low = mid+1 } else { high = mid }
+	}
+	return low<len(h.rooms)&&h.rooms[low].id==id ? low : -1
+}
+
+fn room(h: House, id: long) -> Room? {
+	let i = room_place(h, id)
+	return i>=0 ? h.rooms[i] : none
+}
+
+fn hosted_room(h: House, id: u64) -> Room? {
+	for i in 0..len(h.rooms) {
+		let r = h.rooms[len(h.rooms)-1-i]
+		if let o = r.hosted { if o.id==id { return r } }
+	}
+	return none
+}
+
+fn seat_of(m: Match, who: long) -> int {
+	for i in 0..len(m.seats) { if m.seats[i].client==who { return i } }
+	return -1
+}
+
+// ---- the end of things
+
+fn clear[T](a: [T]) {
+	for _ in 0..len(a) { let _last = pop(a) }
+}
+
+fn drop_chart(c: Chart) {
+	delete c.d
+	delete c.file
+	delete c.title
+	delete c.teams
+	delete c
+}
+
+fn leave_queue(p: Person) {
+	p.queue = -1
+	for c in p.charts { drop_chart(c) }
+	clear(p.charts)
+}
+
+fn drop_person(p: Person) {
+	leave_queue(p)
+	delete p.charts
+	delete p.name
+	delete p.game
+	delete p.player
+	delete p
+}
+
+fn drop_member(m: Member) {
+	delete m.slots
+	delete m.waits
+	bytes.drop(m.input)
+	delete m.report
+	delete m
+}
+
+fn drop_player(p: Player) {
+	delete p.name
+	delete p
+}
+
+fn drop_match(m: Match) {
+	delete m.paused_name
+	bytes.drop(m.patch)
+	for p in m.players { drop_player(p) }
+	delete m.players
+	delete m.sides
+	delete m.seats
+	for x in m.members { drop_member(x) }
+	delete m.members
+	bytes.drop(m.history)
+	delete m.places
+	delete m.machine_slots
+	bytes.drop(m.carry)
+	delete m.votes
+	delete m.agreed
+	delete m
+}
+
+fn drop_hosted(o: Hosted) {
+	delete o.compat
+	delete o.chart
+	for p in o.players {
+		delete p.id
+		delete p.name
+		delete p.loadout
+		delete p
+	}
+	delete o.players
+	delete o.data
+	delete o.allowed
+	bytes.drop(o.history)
+	delete o
+}
+
+fn drop_seat(s: Seat) {
+	delete s.name
+	delete s
+}
+
+fn drop_room(r: Room) {
+	delete r.name
+	delete r.game
+	drop_chart(r.chart)
+	for s in r.seats { drop_seat(s) }
+	delete r.seats
+	delete r.watchers
+	if let m = r.match_ { drop_match(m) }
+	if let o = r.hosted { drop_hosted(o) }
+	delete r.outside
+	delete r
+}
+
+fn drop_reserved(r: Reserved) {
+	delete r.outside
+	delete r.game
+	delete r.file
+	for s in r.seats {
+		delete s.name
+		delete s
+	}
+	delete r.seats
+	delete r.watchers
+	if let c = r.chart { drop_chart(c) }
+	delete r
+}
+
+// ---- the log: % stands for a number, @ for one without a sign, ~ for a text and ^ for a word
+
+fn log(h: House, line: str, a, b, c: long, t: [u8]) {
+	if h.logs { note(h, line, a, b, c, 0, t, t, "", "", "") }
+}
+
+// Up to a zero byte: the rest of a name like that is no text.
+fn _tell(o: bytes.Bag, t: [u8]) {
+	var n = 0
+	while n<len(t)&&t[n]!=0 { n++ }
+	bytes.add(o, t, 0, n)
+}
+
+// The same with more to say.
+fn note(h: House, line: str, a, b, c, d: long, t, u: [u8], v, w, x: str) {
+	if !h.logs { return }
+	let o = h.line
+	o.n = 0
+	var numbers = 0
+	var texts = 0
+	var words = 0
+	for i in 0..len(line) {
+		let sign = line[i]
+		if sign=='~' {
+			_tell(o, texts==0 ? t : u)
+			texts++
+		} else if sign=='^' {
+			bytes.plain(o, words==0 ? v : words==1 ? w : x)
+			words++
+		} else if sign=='%'||sign=='@' {
+			let n = numbers==0 ? a : numbers==1 ? b : numbers==2 ? c : d
+			numbers++
+			let minus = sign=='%'&&n<0
+			if minus { bytes.byte(o, '-') }
+			bytes.decimal(o, u64(minus ? -n : n))
+		} else { bytes.byte(o, sign) }
+	}
+	let _done = h.ask(ServerAsk.LOG, 0, o.n, bytes.give(o))
+}
+
+// ---- rules and maps
+
+fn get_rules(m: bytes.Mail) -> RoomRules {
+	return RoomRules {
+		ticks: bytes.get_word(m), delay: bytes.get_word(m), window: bytes.get_word(m), lag: bytes.get_word(m), sums: bytes.get_word(m), behind: bytes.get_word(m),
+		watch: bytes.get_byte(m)!=0
+	}
+}
+
+// What comes from players stays in sane ranges.
+fn sane(r: RoomRules) -> RoomRules {
+	return RoomRules {
+		ticks: r.ticks<1||r.ticks>120 ? 20 : r.ticks, delay: min(r.delay, 30), window: min(r.window, 60), lag: min(r.lag, 10000),
+		sums: r.sums<1||r.sums>10000 ? 20 : r.sums, behind: min(r.behind, 100000), watch: r.watch
+	}
+}
+
+fn put_rules(o: bytes.Bag, r: RoomRules) {
+	bytes.word(o, r.ticks)
+	bytes.word(o, r.delay)
+	bytes.word(o, r.window)
+	bytes.word(o, r.lag)
+	bytes.word(o, r.sums)
+	bytes.word(o, r.behind)
+	bytes.byte(o, r.watch ? 1 : 0)
+}
+
+// The next map of a message; a damaged one is not good and has no seats.
+fn get_chart(m: bytes.Mail) -> Chart {
+	let start = m.at
+	let file = bytes.pass_text(m)
+	let file_at = m.at-file
+	let title = bytes.pass_text(m)
+	let title_at = m.at-title
+	let hash = bytes.get_wide(m)
+	var n = bytes.get_word(m)
+	if n>64 { m.good = false }
+	if !m.good||!bytes.pass(m, n) { return Chart { d: [], file: [], title: [], hash: 0, teams: [] } }
+	let d = m.b.d
+	return Chart {
+		d: bytes.slice(d, start, m.at-start), file: bytes.slice(d, file_at, file), title: bytes.slice(d, title_at, title), hash,
+		teams: bytes.slice(d, m.at-int(n), int(n))
+	}
+}
+
+fn same_chart(c: Chart) -> Chart {
+	return Chart {
+		d: bytes.slice(c.d, 0, len(c.d)), file: bytes.slice(c.file, 0, len(c.file)), title: bytes.slice(c.title, 0, len(c.title)), hash: c.hash,
+		teams: bytes.slice(c.teams, 0, len(c.teams))
+	}
+}
+
+fn put_chart(o: bytes.Bag, c: Chart) { bytes.add(o, c.d, 0, len(c.d)) }
+
+// ---- messages
+
+fn start(h: House, kind: int) -> bytes.Bag {
+	h.out.n = 0
+	bytes.byte(h.out, kind)
+	return h.out
+}
+
+fn send(h: House, p: Person) {
+	if p.on { let _done = h.ask(ServerAsk.SEND, p.id, h.out.n, bytes.give(h.out)) }
+}
+
+fn to_room(h: House, id: long) { for p in h.people { if p.room==id { send(h, p) } } }
+
+fn to_others(h: House, m: Match, but: long) {
+	for i in 0..len(m.seats) {
+		let who = m.seats[i].client
+		if who==but { continue }
+		if let p = person(h, who) { send(h, p) }
+	}
+}
+
+fn to_present(h: House, r: Room, m: Match) {
+	for i in 0..len(m.seats) {
+		if m.seats[i].left { continue }
+		if let p = person(h, m.seats[i].client) { if p.on&&p.room==r.id { send(h, p) } }
+	}
+}
+
+fn error(h: House, p: Person, code: int, key: str) {
+	let o = start(h, 65)
+	bytes.byte(o, code)
+	bytes.byte(o, 0)
+	bytes.words(o, key)
+	bytes.byte(o, 0)
+	send(h, p)
+}
+
+fn error_about(h: House, p: Person, code: int, key, name: str, value: [u8]) {
+	let o = start(h, 65)
+	bytes.byte(o, code)
+	bytes.byte(o, 0)
+	bytes.words(o, key)
+	bytes.byte(o, 1)
+	bytes.words(o, name)
+	bytes.byte(o, 0)
+	bytes.text(o, value)
+	send(h, p)
+}
+
+fn welcome(h: House, p: Person, again, queues: bool) {
+	let o = start(h, 64)
+	bytes.word(o, p.id)
+	bytes.wide(o, p.token)
+	bytes.text(o, h.name)
+	bytes.byte(o, again ? 1 : 0)
+	bytes.word(o, queues ? len(h.queues) : 0)
+	if queues {
+		for q in h.queues {
+			bytes.text(o, q.id)
+			bytes.text(o, q.title)
+			bytes.byte(o, q.teams)
+			bytes.byte(o, q.size)
+			bytes.byte(o, q.bots_after>0 ? 1 : 0)
+		}
+	}
+	send(h, p)
+}
+
+fn write_room(h: House, r: Room) {
+	let o = start(h, 67)
+	bytes.word(o, r.id)
+	bytes.word(o, r.host)
+	bytes.text(o, r.name)
+	bytes.text(o, r.game)
+	put_chart(o, r.chart)
+	put_rules(o, r.rules)
+	bytes.byte(o, r.phase)
+	bytes.byte(o, r.made ? 1 : 0)
+	bytes.word(o, len(r.seats))
+	for s in r.seats {
+		var there = true
+		if s.kind==HUMAN {
+			there = false
+			if let p = person(h, s.who) { there = p.on }
+		}
+		bytes.byte(o, s.kind)
+		bytes.word(o, s.who)
+		bytes.text(o, s.name)
+		bytes.byte(o, s.ready ? 1 : 0)
+		bytes.byte(o, there ? 1 : 0)
+	}
+	let count = o.n
+	bytes.word(o, 0)
+	var n = 0
+	for who in r.watchers {
+		if let p = person(h, who) {
+			bytes.word(o, who)
+			bytes.text(o, p.name)
+			n++
+		}
+	}
+	for i in 0..4 { o.d[count+i] = n>>8*i&255 }
+}
+
+// Tells a person that he is in no room.
+fn write_no_room(h: House) {
+	let o = start(h, 67)
+	for _ in 0..4 { bytes.word(o, 0) }     // number, host, name, game
+	for _ in 0..2 { bytes.word(o, 0) }     // the map
+	bytes.wide(o, 0)
+	bytes.word(o, 0)
+	put_rules(o, RoomRules { ticks: 20, delay: 2, window: 8, lag: 300, sums: 20, behind: 60, watch: true })
+	bytes.byte(o, 0)
+	bytes.byte(o, 0)
+	bytes.word(o, 0)
+	bytes.word(o, 0)
+}
+
+fn tell_room(h: House, r: Room) {
+	write_room(h, r)
+	to_room(h, r.id)
+}
+
+fn status(h: House, slot, state: int) {
+	let o = start(h, 72)
+	bytes.byte(o, slot)
+	bytes.byte(o, state)
+}
+
+fn closing(h: House, p: Person) {
+	let _pumped = h.ask(ServerAsk.PUMP, p.id, 0, bytes.give(h.out))
+	let _closed = h.ask(ServerAsk.CLOSE, p.id, 0, bytes.give(h.out))
+}
+
+fn hang_up(h: House, p: Person) { let _closed = h.ask(ServerAsk.CLOSE, p.id, 0, bytes.give(h.out)) }
+
+fn random(h: House) -> u64 { return u64(h.ask(ServerAsk.RANDOM, 0, 0, bytes.give(h.out))) }
+
+// What the host answered with a size, into `mail`.
+fn answer(h: House, n: long) {
+	let m = h.mail
+	m.b.n = 0
+	m.at = 0
+	m.good = true
+	bytes.room(m.b, int(n)+1)
+	let _same = h.ask(ServerAsk.AGAIN, 0, n, bytes.give(m.b))
+	m.b.n = int(n)
+}
