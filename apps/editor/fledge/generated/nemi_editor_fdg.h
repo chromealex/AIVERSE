@@ -334,6 +334,43 @@ FL_STATIC_ASSERT(offsetof(PullDrag, start) == 44);
 FL_STATIC_ASSERT(offsetof(PullDrag, number) == 56);
 FL_STATIC_ASSERT(offsetof(PullDrag, sizes) == 60);
 FL_STATIC_ASSERT(offsetof(PullDrag, good) == 64);
+typedef struct FlatMark { vec3 a; vec3 b; float width; float size; uint32_t color; int32_t kind; int32_t parts; } FlatMark; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(FlatMark) == 44);
+FL_STATIC_ASSERT(FL_ALIGNOF(FlatMark) == 4);
+FL_STATIC_ASSERT(offsetof(FlatMark, a) == 0);
+FL_STATIC_ASSERT(offsetof(FlatMark, b) == 12);
+FL_STATIC_ASSERT(offsetof(FlatMark, width) == 24);
+FL_STATIC_ASSERT(offsetof(FlatMark, size) == 28);
+FL_STATIC_ASSERT(offsetof(FlatMark, color) == 32);
+FL_STATIC_ASSERT(offsetof(FlatMark, kind) == 36);
+FL_STATIC_ASSERT(offsetof(FlatMark, parts) == 40);
+typedef struct BrushRing { vec3 center; float radius; int32_t ball; int32_t fills; } BrushRing; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(BrushRing) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(BrushRing) == 4);
+FL_STATIC_ASSERT(offsetof(BrushRing, center) == 0);
+FL_STATIC_ASSERT(offsetof(BrushRing, radius) == 12);
+FL_STATIC_ASSERT(offsetof(BrushRing, ball) == 16);
+FL_STATIC_ASSERT(offsetof(BrushRing, fills) == 20);
+typedef struct SceneLine { vec3 a; vec3 b; uint32_t color; } SceneLine; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(SceneLine) == 28);
+FL_STATIC_ASSERT(FL_ALIGNOF(SceneLine) == 4);
+FL_STATIC_ASSERT(offsetof(SceneLine, a) == 0);
+FL_STATIC_ASSERT(offsetof(SceneLine, b) == 12);
+FL_STATIC_ASSERT(offsetof(SceneLine, color) == 24);
+typedef struct NatureArrow { vec3 at; float dx; float dz; float strength; int32_t fire; } NatureArrow; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(NatureArrow) == 28);
+FL_STATIC_ASSERT(FL_ALIGNOF(NatureArrow) == 4);
+FL_STATIC_ASSERT(offsetof(NatureArrow, at) == 0);
+FL_STATIC_ASSERT(offsetof(NatureArrow, dx) == 12);
+FL_STATIC_ASSERT(offsetof(NatureArrow, dz) == 16);
+FL_STATIC_ASSERT(offsetof(NatureArrow, strength) == 20);
+FL_STATIC_ASSERT(offsetof(NatureArrow, fire) == 24);
+typedef struct MapFlash { float lift; uint32_t fill; uint32_t edge; } MapFlash; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(MapFlash) == 12);
+FL_STATIC_ASSERT(FL_ALIGNOF(MapFlash) == 4);
+FL_STATIC_ASSERT(offsetof(MapFlash, lift) == 0);
+FL_STATIC_ASSERT(offsetof(MapFlash, fill) == 4);
+FL_STATIC_ASSERT(offsetof(MapFlash, edge) == 8);
 typedef struct PreviewHand { double travel; double touch_travel; int32_t held; int32_t armed; int32_t touched; int32_t several; int32_t touch_armed; } PreviewHand; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(PreviewHand) == 40);
 FL_STATIC_ASSERT(FL_ALIGNOF(PreviewHand) == 8);
@@ -584,6 +621,21 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_FlatTriangle) == FL_ALIGNOF(int64_t));
 #define FL_TYPE_fl_arr_Knob
 typedef struct { Knob *ptr; int64_t len; } fl_arr_Knob;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Knob) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_FlatMark
+#define FL_TYPE_fl_arr_FlatMark
+typedef struct { FlatMark *ptr; int64_t len; } fl_arr_FlatMark;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_FlatMark) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_SceneLine
+#define FL_TYPE_fl_arr_SceneLine
+typedef struct { SceneLine *ptr; int64_t len; } fl_arr_SceneLine;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_SceneLine) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_NatureArrow
+#define FL_TYPE_fl_arr_NatureArrow
+typedef struct { NatureArrow *ptr; int64_t len; } fl_arr_NatureArrow;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_NatureArrow) == FL_ALIGNOF(int64_t));
 #endif
 #ifndef FL_TYPE_fl_arr_PeerLine
 #define FL_TYPE_fl_arr_PeerLine
@@ -840,6 +892,21 @@ PullDrag nemi_editor_fdg_pull_begin(fl_arr_f32 m, HandleEye eye, fl_arr_Knob all
 PullDrag nemi_editor_fdg_pull_drag(fl_arr_f32 m, HandleEye eye, PullDrag drag, float x, float y, bool snap);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_FlatTriangle nemi_editor_fdg_pull_draw(fl_arr_f32 m, HandleEye eye, fl_arr_Knob all, bool sizes, int32_t hot);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_FlatTriangle nemi_editor_fdg_marks_draw(fl_arr_f32 m, HandleEye eye, fl_arr_FlatMark all);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_FlatTriangle nemi_editor_fdg_box_draw(fl_arr_f32 m, HandleEye eye, fl_arr_f32 corners);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_FlatTriangle nemi_editor_fdg_brush_draw(fl_arr_f32 m, HandleEye eye, BrushRing of);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_FlatTriangle nemi_editor_fdg_marquee_draw(float w, float h, float ax, float ay, float bx, float by);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_SceneLine nemi_editor_fdg_light_lines(fl_arr_f32 all);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_SceneLine nemi_editor_fdg_nature_lines(fl_arr_NatureArrow all);
+MapFlash nemi_editor_fdg_flash(float left);
+int64_t nemi_editor_fdg_field_color(int32_t kind, int32_t amount);
+int64_t nemi_editor_fdg_border_color(int32_t letter, bool picked);
 float nemi_editor_fdg_shell_inside(fl_arr_f32 corners, int32_t size, fl_arr_u32 order);
 bool nemi_editor_fdg_shell_hides(vec3 eye, vec3 ahead, bool flat, vec3 center, float bound, float inner);
 PreviewAct nemi_editor_fdg_preview_press(PreviewHand before, PreviewPress p);
