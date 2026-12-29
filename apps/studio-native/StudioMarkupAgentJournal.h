@@ -198,7 +198,7 @@ public:
     }
 private:
     static fledge::AgentRun texts(const Run& r) {
-        fledge::AgentRun out{{r.id,r.feedback,r.client,stateName(r.state),std::to_string(r.exitCode)},r.references,{}};
+        fledge::AgentRun out{{r.id,r.feedback,r.client,stateName(r.state),std::to_string(r.exitCode)},r.references};
         for(const auto& c:r.freshCaptures){out.captures.push_back(c.captureId);out.captures.push_back(stampOf(c.frame));}
         for(const auto& c:r.rechecks){
             out.checks.push_back(c.captureId);out.checks.emplace_back(verdictName(c.verdict));out.checks.push_back(c.nativeFresh?"fresh":"");
