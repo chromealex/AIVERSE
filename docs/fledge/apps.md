@@ -78,7 +78,10 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Programs that a build needs and where they are: CMake, Emscripten, a JDK, the Android SDK, Xcode, compilers | `tools/nemibuild/fledge/toolchains.fdg` | the search of `tools/nemibuild/Toolchains.cpp` |
 | Installing them | `tools/nemibuild/fledge/tool_install.fdg` | `tools/nemibuild/ToolchainInstall.cpp` (rest of it: starting command lines) |
 | Files that a recorded replay of an effect needs, new names for moved ones | `apps/editor/fledge/replays.fdg` | `SpectraGraphOps.cpp` (rest of it: files, plans, checks of a preset) |
-| Reports from players' devices: frame times, JSON, crashes, texts without paths | `engine/fledge/telemetry.fdg` | `engine/services/TelemetryReport.cpp`, `Telemetry.cpp` (consent, files, sending) |
+| Reports from players' devices: frame times, JSON, crashes, texts without paths; intervals, heat, the queue, answers of the server, consent | `engine/fledge/telemetry.fdg`, `device_session.fdg` | `engine/services/Telemetry.cpp` (rest of it: files, sending) |
+| A device and the bridge to an agent (docs/agent-bridge.md): pairing codes, addresses, requests, answers, signatures of proposals, help after failures | `engine/fledge/agent_link.fdg` | `engine/agent_bridge/{DeviceClient,ProposalAuth}.h` (rest of them: state, sending) |
+| Store, ads, analytics, achievements, notifications, links and consent of a game: the texts for their plugins, reading of the answers, the products, links | `engine/fledge/service_text.fdg` | `engine/services/{Store,Ads,Analytics,Social,Push,Links,Consent,Privacy}.cpp` (rest of them: state, calling back) |
+| Plugins that play a store, ads and the other services on a computer | `engine/fledge/service_mocks.fdg` | `engine/services/{MockPlugins,MockClientPlugins}.cpp` |
 | Smaller pictures in a game package | `apps/editor/fledge/pictures.fdg` (`shrunk`) | `tools/nemibuild/FileRules.cpp` |
 | Who is out, who won, waves, automatic buildings, selling | `engine/fledge/match_rules.fdg` | `engine/game/lua/{victory,waves,commands}.lua` |
 
@@ -123,3 +126,6 @@ Not used, with the reason: `image.resize`, because its colours are not weighted 
 - A replay whose glTF names a folder ("textures/") is refused where the link is read; before, where the folder was opened.
 - The short name in the manifest of a web game ends before a letter that does not fit; the C++ could cut one in two.
 - A chain of moves in Studio with several faults may name another of them than before: all paths are checked before the first look at files.
+- `"providers": ""` in a block of a service means the usual providers everywhere; before, the store, ads, analytics and privacy then had none.
+- Analytics amounts keep up to 17 digits, before 15; negative zero is written `0`.
+- `intervalSec` of telemetry counts as a number only as a whole ("40", not "40 s"); else it is 300.

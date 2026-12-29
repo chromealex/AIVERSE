@@ -1,0 +1,420 @@
+// What the services of a game (engine/services: store, ads, analytics, achievements, notifications, links, consent) tell their plugins, and
+// what the answers of the plugins mean. The C++ keeps the state and the functions to call back.
+// GPU-TWIN: exempt — short texts of a few calls.
+// SIMD: exempt — as above.
+use json_tree as tree
+use plugin_text as plug
+
+fn _tree(p: [plug.PlugPart], s: str, i: int) -> tree.Tree {
+	let v = p[i]
+	if v.kind==plug.TRUTH { return tree.flag(v.size>0) }
+	if v.kind==plug.NUMBER { return tree.literal(_words(v, s)) }
+	if v.kind==plug.WORDS { return tree.text(_words(v, s)) }
+	if v.kind!=plug.LIST&&v.kind!=plug.FIELDS { return tree.nothing() }
+	let names: [str] = []
+	let list: [tree.Tree] = []
+	var k = i+1
+	for _ in 0..v.count {
+		if v.kind==plug.FIELDS {
+			push(names, _words(p[k], s))
+			k += 1
+		}
+		push(list, _tree(p, s, k))
+		k = p[k].kind==plug.LIST||p[k].kind==plug.FIELDS ? p[k].at : k+1
+	}
+	return v.kind==plug.FIELDS ? tree.object(names, list) : tree.list(list)
+}
+
+fn _words(p: plug.PlugPart, s: str) -> str {
+	let raw = slice(s, p.at, p.at+p.size)
+	return p.count>0 ? plug.plain(raw) : raw
+}
+
+// A document of a plugin; an empty object for what is none.
+fn read(s: str) -> tree.Tree = read_or(s, tree.object([], []))
+
+// The items of a list; an object has none.
+fn listed(t: tree.Tree) -> [tree.Tree] {
+	let none: [tree.Tree] = []
+	return t.kind==tree.LIST ? t.items : none
+}
+
+fn _items(s: str) -> [tree.Tree] = listed(read(s))
+
+fn read_or(s: str, other: tree.Tree) -> tree.Tree {
+	let parts = plug.read(s)
+	return parts[len(parts)-1].kind<0 ? other : _tree(parts, s, 0)
+}
+
+fn _put(out: [str], t: tree.Tree) {
+	if t.kind==tree.TEXT {
+		push(out, plug.quote(t.text))
+	} else if t.kind==tree.LIST||t.kind==tree.OBJECT {
+		let named = t.kind==tree.OBJECT
+		push(out, named ? "{" : "[")
+		for i in 0..len(t.items) {
+			if i>0 { push(out, ",") }
+			if named {
+				push(out, plug.quote(t.names[i]))
+				push(out, ":")
+			}
+			_put(out, t.items[i])
+		}
+		push(out, named ? "}" : "]")
+	} else {
+		push(out, tree.write(t))
+	}
+}
+
+fn write(t: tree.Tree) -> str {
+	let out: [str] = []
+	_put(out, t)
+	return join(out, "")
+}
+
+// A value as a text: numbers and flags too.
+fn worded(t: tree.Tree, other: str) -> str {
+	if t.kind==tree.TEXT||t.kind==tree.NUMBER { return t.text }
+	if t.kind==tree.FLAG { return t.text=="" ? "false" : "true" }
+	return other
+}
+
+fn text_at(t: tree.Tree, name: str) -> str = worded(tree.part(t, name), "")
+
+fn truth(t: tree.Tree, other: bool) -> bool {
+	if t.kind==tree.FLAG { return t.text!="" }
+	if t.kind==tree.TEXT { return t.text=="true"||t.text=="1" }
+	if t.kind==tree.NUMBER { return tree.number_of(t)!=0.0 }
+	return other
+}
+
+fn truth_at(t: tree.Tree, name: str) -> bool = truth(tree.part(t, name), false)
+
+// The digits at the start of a number or a text: "990000" of 990000.5.
+fn whole(t: tree.Tree) -> str {
+	if t.kind!=tree.NUMBER&&t.kind!=tree.TEXT { return "0" }
+	let s = trim(t.text)
+	var i = len(s)>0&&(s[0]=='-'||s[0]=='+') ? 1 : 0
+	let from = i
+	while i<len(s)&&s[i]>='0'&&s[i]<='9' { i += 1 }
+	return i==from ? "0" : slice(s, s[0]=='+' ? 1 : 0, i)
+}
+
+fn whole_at(t: tree.Tree, name: str) -> long {
+	let s = whole(tree.part(t, name))
+	return is_long(s) ? long(s) : 0
+}
+
+// A number, also one that stands in a text.
+fn amount(t: tree.Tree) -> f64 {
+	if t.kind!=tree.NUMBER&&t.kind!=tree.TEXT { return 0.0 }
+	let s = trim(t.text)
+	return is_f64(s) ? f64(s) : 0.0
+}
+
+fn _flag(on: bool) -> str = on ? "1" : ""
+
+// Whole ones without a point; 0 for what is no number.
+fn number(x: f64) -> tree.Tree {
+	if x-x!=0.0 { return tree.literal("0") }
+	return tree.literal(x==floor(x)&&abs(x)<1000000000000000.0 ? str(long(x)) : str(x))
+}
+
+fn count(n: long) -> tree.Tree = tree.literal(str(n))
+
+// The providers of a service in the order in which they are asked: "providers" of its block of game.json, a name or a list, or the usual ones.
+fn order(block, usual: str) -> [str] {
+	let named = tree.part(read(block), "providers")
+	let out: [str] = []
+	if named.kind==tree.LIST {
+		for v in named.items { push(out, worded(v, "")) }
+	} else if worded(named, "")!="" {
+		push(out, worded(named, ""))
+	}
+	return len(out)>0 ? out : split(usual, " ")
+}
+
+// ---- store: the catalog is a row of id, id at the store and type for each product.
+
+fn _type(s: str) -> str {
+	if s=="nonConsumable"||s=="non_consumable" { return "nonConsumable" }
+	return s=="subscription" ? s : "consumable"
+}
+
+fn catalog(block: str) -> [str] {
+	let out: [str] = []
+	for p in listed(tree.part(read(block), "products")) {
+		let id = text_at(p, "id")
+		if id=="" { continue }
+		push(out, id)
+		push(out, worded(tree.part(p, "ids"), id))
+		push(out, _type(text_at(p, "type")))
+	}
+	return out
+}
+
+// What stands `to` places from the text that is at `from` in one of the products, or `other`.
+fn _listed(goods: [str], from: int, what: str, to: int, other: str) -> str {
+	var i = 0
+	while i+2<len(goods) {
+		if goods[i+from]==what { return goods[i+to] }
+		i += 3
+	}
+	return other
+}
+
+fn type_of(goods: [str], id: str) -> str = _listed(goods, 0, id, 2, "consumable")
+
+fn _ware(goods: [str], id: str) -> tree.Tree {
+	return tree.object(["id", "type"], [tree.text(_listed(goods, 0, id, 1, id)), tree.text(type_of(goods, id))])
+}
+
+fn wares_message(goods, ids: [str]) -> str {
+	let list: [tree.Tree] = []
+	for id in ids { push(list, _ware(goods, id)) }
+	if len(ids)==0 {
+		var i = 0
+		while i+2<len(goods) {
+			push(list, tree.object(["id", "type"], [tree.text(goods[i+1]), tree.text(goods[i+2])]))
+			i += 3
+		}
+	}
+	return write(tree.object(["products"], [tree.list(list)]))
+}
+
+fn buy_message(goods: [str], id: str) -> str = write(_ware(goods, id))
+
+fn finish_message(goods: [str], id, token: str) -> str {
+	let used = tree.flag(type_of(goods, id)=="consumable")
+	return write(tree.object(["id", "token", "consumable"], [tree.text(_listed(goods, 0, id, 1, id)), tree.text(token), used]))
+}
+
+// Seven texts for each product: id, title, description, price, its millionths, currency, type.
+fn wares(goods: [str], reply: str) -> [str] {
+	let out: [str] = []
+	for p in _items(reply) {
+		let at_store = text_at(p, "id")
+		let id = _listed(goods, 1, at_store, 0, at_store)
+		push(out, id)
+		for name in ["title", "description", "price"] { push(out, text_at(p, name)) }
+		push(out, whole(tree.part(p, "priceMicros")))
+		push(out, text_at(p, "currency"))
+		push(out, tree.part(p, "type").kind==tree.NOTHING ? type_of(goods, id) : _type(text_at(p, "type")))
+	}
+	return out
+}
+
+fn _bought(out, goods: [str], v: tree.Tree) {
+	let at_store = text_at(v, "productId")
+	let state = worded(tree.part(v, "state"), "purchased")
+	let receipt = tree.part(v, "receipt")
+	push(out, _listed(goods, 1, at_store, 0, at_store))
+	push(out, state=="restored" ? "purchased" : state=="canceled" ? "cancelled" : state)
+	for name in ["token", "orderId", "error"] { push(out, text_at(v, name)) }
+	push(out, receipt.kind==tree.NOTHING ? "" : receipt.kind==tree.TEXT ? receipt.text : write(receipt))
+	push(out, _flag(state=="restored"||truth_at(v, "restored")))
+}
+
+// Seven texts for each purchase: product, state, token, order, error, receipt, whether it is from before.
+fn bought(goods: [str], reply: str, list: bool) -> [str] {
+	let out: [str] = []
+	if list {
+		for v in _items(reply) { _bought(out, goods, v) }
+	} else {
+		_bought(out, goods, read(reply))
+	}
+	return out
+}
+
+// ---- analytics
+
+// Flat fields: texts and numbers as they are, flags as 1 and 0, nothing else.
+fn _fields(s: str) -> tree.Tree {
+	let given = read(s)
+	var out = tree.object([], [])
+	for i in 0..len(given.names) {
+		let v = given.items[i]
+		if given.names[i]=="" { continue }
+		if v.kind==tree.TEXT||v.kind==tree.NUMBER {
+			out = tree.with(out, given.names[i], v)
+		} else if v.kind==tree.FLAG {
+			out = tree.with(out, given.names[i], count(v.text=="" ? 0 : 1))
+		}
+	}
+	return out
+}
+
+fn clean_fields(s: str) -> str = write(_fields(s))
+
+// `names` with their texts, after the fields.
+fn _event(fields: str, names, texts: [str]) -> tree.Tree {
+	let out = tree.object(["fields"], [_fields(fields)])
+	for i in 0..len(names) {
+		push(out.names, names[i])
+		push(out.items, tree.text(texts[i]))
+	}
+	return out
+}
+
+fn _more(t: tree.Tree, name: str, v: tree.Tree) {
+	push(t.names, name)
+	push(t.items, v)
+}
+
+fn event_message(name, fields: str) -> str = write(_event(fields, ["name"], [name]))
+
+fn design_message(id, fields: str, value: f64, valued: bool) -> str {
+	let out = _event(fields, ["id"], [id])
+	if valued { _more(out, "value", number(value)) }
+	return write(out)
+}
+
+// "" for a path without a name: every SDK needs at least the first one.
+fn progress_message(status, path, fields, score: str) -> str {
+	let parts: [tree.Tree] = []
+	for part in split(path, ":") { if part!=""&&len(parts)<3 { push(parts, tree.text(part)) } }
+	if len(parts)==0 { return "" }
+	let out = _event(fields, ["status"], [status])
+	_more(out, "path", tree.list(parts))
+	if score!="" { _more(out, "score", tree.literal(score)) }
+	return write(out)
+}
+
+fn flow_message(texts: [str], amount: f64, fields: str) -> str {
+	let out = _event(fields, ["flow", "currency"], [texts[0], texts[1]])
+	_more(out, "amount", number(abs(amount)))
+	_more(out, "itemType", tree.text(texts[2]))
+	_more(out, "itemId", tree.text(texts[3]))
+	return write(out)
+}
+
+fn sale_message(texts: [str], micros: long, receipt, fields: str) -> str {
+	let out = _event(fields, ["currency"], [texts[0]])
+	_more(out, "priceMicros", count(micros))
+	_more(out, "itemType", tree.text(texts[1]))
+	_more(out, "itemId", tree.text(texts[2]))
+	_more(out, "cartType", tree.text(texts[3]))
+	_more(out, "receipt", read(receipt))
+	return write(out)
+}
+
+// ---- the other services
+
+// An object of texts, each after its name. A name with a sign before it has another kind of value: '#' a number, '?' a flag that is
+// on if there is a text, '{' a document, '=' a text (for names from outside).
+fn message(rows: [str]) -> str {
+	let out = tree.object([], [])
+	var i = 0
+	while i+1<len(rows) {
+		let name = rows[i]
+		let s = rows[i+1]
+		let sign = name=="" ? 0 : int(name[0])
+		let v = sign=='#' ? tree.literal(s) : sign=='?' ? tree.flag(s!="") : sign=='{' ? read(s) : tree.text(s)
+		_more(out, sign=='#'||sign=='?'||sign=='{'||sign=='=' ? slice(name, 1, len(name)) : name, v)
+		i += 2
+	}
+	return write(out)
+}
+
+fn _heard(out: [str], t: tree.Tree, names: [str]) {
+	for name in names {
+		let sign = int(name[0])
+		let v = tree.part(t, sign=='#'||sign=='?'||sign=='!'||sign=='{' ? slice(name, 1, len(name)) : name)
+		push(out, sign=='#' ? whole(v) : sign=='?' ? _flag(truth(v, false)) : sign=='!' ? _flag(truth(v, true)) : sign=='{' ? _document(v) : worded(v, ""))
+	}
+}
+
+fn _document(t: tree.Tree) -> str = t.kind==tree.NOTHING ? "" : write(t)
+
+// The values of these names in an answer, or in each item of a list. The signs before the names: '#' a whole number, '?' and '!' a
+// flag, off or on if it is missing, '{' a document. A flag that is on is "1", else "".
+fn heard(reply: str, names: [str], list: bool) -> [str] {
+	let out: [str] = []
+	if list {
+		for v in _items(reply) { _heard(out, v, names) }
+	} else {
+		_heard(out, read(reply), names)
+	}
+	return out
+}
+
+fn _hex(c: int) -> int {
+	return c>='0'&&c<='9' ? c-'0' : c>='a'&&c<='f' ? c-'a'+10 : c>='A'&&c<='F' ? c-'A'+10 : -1
+}
+
+fn _decoded(s: str) -> str {
+	let out: [u8] = []
+	var i = 0
+	while i<len(s) {
+		let c = int(s[i])
+		if c=='%'&&i+2<len(s)&&_hex(s[i+1])>=0&&_hex(s[i+2])>=0 {
+			push(out, _hex(s[i+1])*16+_hex(s[i+2]))
+			i += 3
+		} else {
+			push(out, c=='+' ? ' ' : c)
+			i += 1
+		}
+	}
+	return str(out)
+}
+
+fn _find(s: str, from, a, b: int) -> int {
+	for i in from..len(s) { if s[i]==a||s[i]==b { return i } }
+	return len(s)
+}
+
+// Scheme, host and path of a link, then the names and values of its query.
+fn link(url: str) -> [str] {
+	var rest = slice(url, 0, _find(url, 0, '#', '#'))
+	let colon = _find(rest, 0, ':', ':')
+	var scheme = ""
+	var host = ""
+	if colon<len(rest)&&_find(rest, 0, '/', '/')>colon {
+		scheme = slice(rest, 0, colon)
+		rest = slice(rest, colon+1, len(rest))
+	}
+	if starts_with(rest, "//") {
+		let end = _find(rest, 2, '/', '?')
+		host = slice(rest, 2, end)
+		rest = slice(rest, end, len(rest))
+	}
+	let mark = _find(rest, 0, '?', '?')
+	let path = _decoded(slice(rest, 0, mark))
+	var from = 0
+	while from<len(path)&&path[from]=='/' { from += 1 }
+	let out = [scheme, host, slice(path, from, len(path))]
+	if mark<len(rest) {
+		for part in split(slice(rest, mark+1, len(rest)), "&") {
+			if part=="" { continue }
+			let eq = _find(part, 0, '=', '=')
+			push(out, _decoded(slice(part, 0, eq)))
+			push(out, eq<len(part) ? _decoded(slice(part, eq+1, len(part))) : "")
+		}
+	}
+	return out
+}
+
+test "a link and its query" {
+	assert join(link("game://join/room%20one?id=5&name=A+B&x#end"), "|")==join(["game", "join", "room one", "id", "5", "name", "A B", "x", ""], "|")
+	assert join(link("/a/b:c?"), "|")==join(["", "", "a/b:c"], "|")
+}
+
+test "products and purchases" {
+	let goods = catalog("{\"products\":[{\"id\":\"gems\"},{\"type\":\"subscription\"},{\"id\":\"noads\",\"type\":\"non_consumable\",\"ids\":\"com.x\"}]}")
+	assert join(goods, "|")==join(["gems", "gems", "consumable", "noads", "com.x", "nonConsumable"], "|")
+	assert buy_message(goods, "noads")=="{\"id\":\"com.x\",\"type\":\"nonConsumable\"}"
+	assert join(bought(goods, "{\"productId\":\"com.x\",\"state\":\"restored\",\"receipt\":{\"a\":1.50}}", false), "|")==join(["noads", "purchased", "", "", "", "{\"a\":1.50}", "1"], "|")
+	assert join(wares(goods, "[{\"id\":\"com.x\",\"priceMicros\":990000}]"), "|")==join(["noads", "", "", "", "990000", "", "nonConsumable"], "|")
+}
+
+test "events" {
+	assert clean_fields("{\"a\":true,\"b\":1.0,\"c\":[1],\"\":2,\"a\":\"x\"}")=="{\"a\":\"x\",\"b\":1.0}"
+	assert progress_message("start", "a::b:c:d", "", "7")=="{\"fields\":{},\"status\":\"start\",\"path\":[\"a\",\"b\",\"c\"],\"score\":7}"
+	assert progress_message("start", "::", "", "")==""
+}
+
+test "messages and answers" {
+	assert message(["id", "a", "#n", "5", "?on", "1", "?off", "", "{data", "[1]"])=="{\"id\":\"a\",\"n\":5,\"on\":true,\"off\":false,\"data\":[1]}"
+	assert join(heard("[{\"a\":5,\"b\":\"true\"},{}]", ["a", "?b", "!b", "#a"], true), "|")==join(["5", "1", "1", "5", "", "", "1", "0"], "|")
+	assert join(order("{\"providers\":\"x\"}", "a b"), "|")==join(["x"], "|")&&join(order("null", "a b"), "|")==join(["a", "b"], "|")
+}
