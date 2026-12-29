@@ -245,6 +245,8 @@ Command commandFromJson(const SimRefs& refs, const Json& p, uint8_t defPlayer) {
     if (p.has("target")) {
         c.target = refs.one(p["target"]);
         if (!c.target.valid()) throw std::runtime_error("target matches no live object");
+        World& w = refs.sim.world();
+        if (w.alive(c.target) && !w.has<Transform>(c.target)) throw std::runtime_error("target is not an object of the map");
     }
     c.point = readPoint(p);
     if (p.has("y")) c.point.y = toFixed(p["y"].toDouble(0));   // altitude for 3D flyers
