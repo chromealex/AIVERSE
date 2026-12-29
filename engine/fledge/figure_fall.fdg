@@ -1,0 +1,150 @@
+// A figure that falls as a body of physics (libraries/include/nemilib/animation/RagdollAsset.h): the scene of solids that stand for its bones, and
+// the pose of the bones by where these solids lie.
+// GPU-TWIN: exempt: the scene is made once; the solids of a few figures give some hundred bones in a frame.
+use answer
+use figure_roles
+use game_data as data
+use math
+use model_draft
+use pose
+use vector
+
+value struct FallOptions {
+	thickness, density, friction, limit: f32 // thickness: a part of the length; limit: of a joint, in radians
+	group: int // figures do not hit themselves if it is below 0
+	ticks, steps: int
+}
+
+value struct _Part {
+	role, end, up: int // its bone, the bone that it reaches to, and the role that it hangs on
+	ball: bool
+}
+
+fn _parts() -> [_Part] = [
+	_Part { role: 1, end: 3, up: 1, ball: false }, _Part { role: 3, end: 5, up: 1, ball: false }, _Part { role: 6, end: 6, up: 3, ball: true },
+	_Part { role: 8, end: 9, up: 3, ball: false }, _Part { role: 9, end: 10, up: 8, ball: false }, _Part { role: 12, end: 13, up: 3, ball: false }, _Part { role: 13, end: 14, up: 12, ball: false },
+	_Part { role: 15, end: 16, up: 1, ball: false }, _Part { role: 16, end: 17, up: 15, ball: false }, _Part { role: 19, end: 20, up: 1, ball: false }, _Part { role: 20, end: 21, up: 19, ball: false }
+]
+
+const _CHEST = 3
+const _NECK = 5
+
+fn name(role: int) -> str = "bone_"+str(role)
+
+fn _bad(v, low, high: f32) -> bool = !(v>=low&&v<=high)
+
+fn _place(m: mat4) -> vec3 = vec3(m[3].x, m[3].y, m[3].z)
+fn _back(q: vec4) -> vec4 = vec4(-q.x, -q.y, -q.z, q.w)
+
+// The turn from the axis y to a direction.
+fn _from_y(way: vec3) -> vec4 {
+	let n = model_draft.unit(way)
+	let d: f32 = clamp(n.y, -1.0, 1.0)
+	if d>0.99999 { return model_draft.no_turn() }
+	if d< -0.99999 { return pose.around(vec3(1.0, 0.0, 0.0), 3.1415926535) }
+	return pose.around(model_draft.unit(cross(vec3(0.0, 1.0, 0.0), n)), math.acosf(d))
+}
+
+struct _Solid {
+	role, up: int
+	middle: vec3
+	turn: vec4
+}
+
+struct Fall {
+	scene: data.Node // for engine/physics
+	roles: [int] // of the solids
+	to_bone: [mat4] // from each solid to its bone
+}
+
+// `nodes` has the bone of each role, `to_world` puts the model into the world.
+fn made(rows: [pose.Row], parents, order, nodes: [int], to_world: mat4, o: FallOptions) -> Fall! {
+	if _bad(o.thickness, 0.05, 0.5)||o.ticks<10||o.ticks>240||o.steps<1||o.steps>16||!(o.density>0.0)||o.density-o.density!=0.0||_bad(o.friction, 0.0, 2.0)||!(o.limit>0.0)||o.limit>3.1||
+		o.group< -32767||o.group>32767 { fail("ragdoll: invalid authoring settings") }
+	let world = array(len(rows), mat4(1.0))
+	pose.place(rows, parents, order, world)
+	let bodies: [data.Node] = []
+	let solids: [_Solid] = []
+	let to_bone: [mat4] = []
+	for d in _parts() {
+		let node = nodes[d.role]
+		var end = nodes[d.end]
+		// Without a neck the chest reaches to the head.
+		if d.role==_CHEST&&end<0 { end = nodes[figure_roles.HEAD] }
+		if node<0||end<0&&!d.ball { continue }
+		let start = pose.point(to_world, _place(world[node]))
+		let finish: vec3 = d.ball ? start : pose.point(to_world, _place(world[end]))
+		let way: vec3 = finish-start
+		let span: f32 = sqrt(dot(way, way))
+		if !d.ball&&span<0.05 { continue }
+		let wide: f32 = d.ball ? f32(0.28) : span*o.thickness
+		let radius: f32 = clamp(wide, 0.03, 0.35)
+		let middle: vec3 = d.ball ? start : start+way*0.5
+		let q: vec4 = d.ball ? model_draft.no_turn() : _from_y(way)
+		let body = answer.object(["id", "motion", "shape", "position", "radius"], [data.text_of(name(d.role)), data.text_of("dynamic"), data.text_of(d.ball ? "sphere" : "capsule"), answer.vector(middle, 6), answer.num(f64(radius), 6)])
+		if !d.ball {
+			let half: f32 = max(0.02, span*0.5-radius)
+			data.put(body, "halfHeight", answer.num(f64(half), 6))
+		}
+		let angle: f32 = math.acosf(clamp(q.w, -1.0, 1.0))
+		let s: f32 = sqrt(max(0.0, 1.0-q.w*q.w))
+		let axis: vec3 = s<0.000001 ? vec3(0.0, 1.0, 0.0) : vec3(q.x/s, q.y/s, q.z/s)
+		let twice: f32 = angle*2.0
+		data.put(body, "axis", answer.vector(axis, 6))
+		data.put(body, "angle", answer.num(f64(twice), 6))
+		data.put(body, "density", answer.num(f64(o.density), 3))
+		data.put(body, "friction", answer.num(f64(o.friction), 3))
+		data.put(body, "collisionGroup", data.number_of(o.group))
+		push(bodies, body)
+		push(solids, _Solid { role: d.role, up: d.up, middle: middle, turn: q })
+		let one = vec3(1.0, 1.0, 1.0)
+		let bone = to_world*world[node]
+		push(to_bone, model_draft.inverse(pose.local(middle, q, one))*pose.local(_place(bone), pose.turn_of(bone), one))
+	}
+	let joints: [data.Node] = []
+	for s in solids {
+		if s.role==figure_roles.HIPS { continue }
+		for up in solids {
+			if up.role!=s.up { continue }
+			let anchor = pose.point(to_world, _place(world[nodes[s.role]]))
+			let a = vector.rotate(_back(model_draft.unit_turn(up.turn)), anchor-up.middle)
+			let b = vector.rotate(_back(model_draft.unit_turn(s.turn)), anchor-s.middle)
+			push(joints, answer.object(["kind", "a", "b", "anchorA", "anchorB", "limits"], [data.text_of("hinge"), data.text_of(name(up.role)), data.text_of(name(s.role)), answer.vector(a, 6), answer.vector(b, 6),
+				answer.list([answer.num(f64(-o.limit), 6), answer.num(f64(o.limit), 6)])]))
+			break
+		}
+	}
+	if len(solids)<2 { fail("ragdoll: avatar needs at least two physics bodies") }
+	let scene = answer.object(["tickRate", "substeps", "gravity", "bodies", "joints"], [data.number_of(o.ticks), data.number_of(o.steps), answer.vector(vec3(0.0, -9.81, 0.0), 6), answer.list(bodies), answer.list(joints)])
+	return Fall { scene: scene, roles: map(solids, s => s.role), to_bone: to_bone }
+}
+
+value struct FallenBody {
+	turn: vec4
+	place: vec3
+	solid: int // which of the solids, or -1
+}
+
+// Bones with a solid go where it lies, the others stay on them. `nodes`: the bone of each solid.
+fn lie(rows: [pose.Row], parents, order, nodes: [int], to_bone: [mat4], bodies: [FallenBody], to_world: mat4) {
+	let to_model = model_draft.inverse(to_world)
+	let of_bone = array(len(rows), -1)
+	for i in 0..len(bodies) {
+		let s = bodies[i].solid
+		if s>=0&&of_bone[nodes[s]]<0 { of_bone[nodes[s]] = i }
+	}
+	let world = array(len(rows), mat4(1.0))
+	for n in order {
+		let up = parents[n]
+		let over: mat4 = up>=0 ? world[up] : mat4(1.0)
+		if of_bone[n]>=0 {
+			let b = bodies[of_bone[n]]
+			let target = to_model*pose.local(b.place, model_draft.unit_turn(b.turn), vec3(1.0, 1.0, 1.0))*to_bone[b.solid]
+			let own = model_draft.inverse(over)*target
+			rows[n].place = _place(own)
+			rows[n].turn = pose.turn_of(own)
+		}
+		let own = pose.local(rows[n].place, rows[n].turn, rows[n].size)
+		world[n] = up>=0 ? over*own : own
+	}
+}
