@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createPluginRuntime, pluginApiVersions, STALE_START_MS, SAFE_MODE_KEY } from '../src/pluginRuntime.ts';
+import { createPluginRuntime, createStateReporter, pluginApiVersions, REPORT_RETRY_MAX_MS, STALE_START_MS, SAFE_MODE_KEY } from '../src/pluginRuntime.ts';
 import { contributeMenuItem, applyMenuContributions } from '../src/contributions.ts';
 
 class MemoryStorage {
@@ -158,4 +158,57 @@ test('a different API declaration at module load prevents script execution even 
   host.module = async () => ({version:'1.0.0',revision:current.revision,script:'reviewed',style:''});
   await rt.sync();
   assert.equal(starts,1);
+});
+
+const settle = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
+
+test('a report refused while the project opens is sent again until the host accepts it', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { host } = fakeHost({ plugins: () => [info('a')], modules: { a: { activate() {} } } });
+  const rt = createPluginRuntime(host);
+  let loading = true;
+  let requests = 0;
+  const accepted = [];
+  const refusals = [];
+  rt.subscribe(createStateReporter({
+    states: rt.states,
+    send: async plugins => { requests++; if (loading) throw new Error('Project is loading'); accepted.push(plugins); },
+    log: (_message, error) => refusals.push(error.message),
+  }));
+  await rt.sync();
+  await settle();
+  t.mock.timers.tick(REPORT_RETRY_MAX_MS);
+  await settle();
+  assert.deepEqual(accepted, []);
+  assert.deepEqual(refusals, ['Project is loading', 'Project is loading']);
+  loading = false;
+  t.mock.timers.tick(REPORT_RETRY_MAX_MS);
+  await settle();
+  assert.deepEqual(accepted.map(r => r.map(p => p.id + ':' + p.state)), [['a:running']]);
+  await rt.sync();  // unchanged states are not sent twice
+  await settle();
+  t.mock.timers.tick(REPORT_RETRY_MAX_MS);
+  await settle();
+  assert.equal(requests, 3);
+});
+
+test('states changed during a report are sent after it', async () => {
+  let states = [{ id: 'a', version: '1.0.0', state: 'running', error: '' }];
+  const sent = [];
+  let release;
+  const report = createStateReporter({
+    states: () => states,
+    send: plugins => { sent.push(plugins); return new Promise(resolve => { release = resolve; }); },
+    log: () => assert.fail('no refusal expected'),
+  });
+  report();
+  states = [];
+  report();
+  assert.equal(sent.length, 1);
+  release();
+  await settle();
+  assert.deepEqual(sent.map(s => s.length), [1, 0]);
+  release();
+  await settle();
+  assert.equal(sent.length, 2);
 });

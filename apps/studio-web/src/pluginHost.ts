@@ -2,7 +2,7 @@ import * as React from 'react';
 import { invoke, nativeConnected, onNativeEvent } from './bridge';
 import { contributeMenuItem, contributeSlot, overrideMenuItem, overridePart, setOwnerLabel, type Disposable, type MenuItemContribution,
   type MenuItemOverride, type PartOverride, type SlotContribution } from './contributions';
-import { checkedPluginScript, createPluginRuntime, pluginApiVersions, type PluginInfo, type PluginRuntime } from './pluginRuntime';
+import { checkedPluginScript, createPluginRuntime, createStateReporter, pluginApiVersions, type PluginInfo, type PluginRuntime } from './pluginRuntime';
 import * as ui from './ui';
 import { openSandboxFrame, SandboxSlot, SandboxWindow } from './pluginSandbox';
 import SpectraDockViewport from './panels/SpectraDockViewport';
@@ -209,14 +209,11 @@ export function startPluginRuntime() {
   started = true;
   void pluginRuntime().sync();
   // Tell the native host what activate(studio) did, so agents see a plugin that failed to start (studio_plugin_runtime).
-  let reported = '';
-  pluginRuntime().subscribe(() => {
-    const plugins = pluginRuntime().states();
-    const text = JSON.stringify(plugins);
-    if (text === reported) return;
-    reported = text;
-    void invoke('studio.pluginRuntimeReport', { plugins }).catch(e => console.warn('[plugins] runtime report failed', e));
-  });
+  pluginRuntime().subscribe(createStateReporter({
+    states: () => pluginRuntime().states(),
+    send: plugins => invoke('studio.pluginRuntimeReport', { plugins }),
+    log: (message, error) => console.warn('[plugins]', message, error),
+  }));
   // Plugin Manager in another Studio window changed plugins: follow it here.
   window.addEventListener('storage', event => {
     if (event.key === 'aiverse.studio.pluginWindows.revision') void pluginRuntime().sync();
