@@ -188,6 +188,8 @@ fn collect_counts(g: gpu.Gpu, tickets: [long], waits: [ShadowCounts], last: [Sha
 const TRI = 16 // numbers of a triangle
 const NODE = 12 // and of a node
 const _PARTS = 16 // pieces that are sent on their own
+const MOST_TRIS = 65536
+const MOST_NODES = 1400834 // with all that follows them for holes and depth
 
 value struct PagedSlot {
 	tri_room, node_room: long
@@ -208,7 +210,7 @@ const REFUSED = 0
 const SAME = 1
 const SENT = 2
 
-fn _no_stats() -> PagedStats = PagedStats { bytes: 0, parts: 0, tri_bytes: 0, node_bytes: 0, room: 0, full: false, again: false, gpu: false }
+fn no_stats() -> PagedStats = PagedStats { bytes: 0, parts: 0, tri_bytes: 0, node_bytes: 0, room: 0, full: false, again: false, gpu: false }
 
 fn paged_room(s: [PagedSlot]) -> long {
 	var n: long = 0
@@ -293,7 +295,7 @@ fn publish(g: gpu.Gpu, s: [PagedSlot], active: [int], stats: [PagedStats], tris,
 	if fence==0||!gpu.healthy(g)||!gpu.can_update_shared(g)||len(tris)==0||len(tris)/TRI>most_tris||len(nodes)/NODE>most_nodes||!still() { return REFUSED }
 	let old = active[0]
 	if old>=0&&!s[old].gpu&&s[old].good&&_equal(old==0 ? tris0 : tris1, tris)&&_equal(old==0 ? nodes0 : nodes1, nodes) {
-		stats[0] = _no_stats()
+		stats[0] = no_stats()
 		stats[0].again = true
 		stats[0].room = paged_room(s)
 		return SAME
@@ -305,7 +307,7 @@ fn publish(g: gpu.Gpu, s: [PagedSlot], active: [int], stats: [PagedStats], tris,
 	s[at].good = false
 	s[at].fence = fence // also what was sent before a refusal has to end
 	if !still() { return REFUSED }
-	let a = _send(g, s[at].tris, tris, at==0 ? tris0 : tris1, TRI, !before.good||s[at].tris!=before.tris, _no_stats())
+	let a = _send(g, s[at].tris, tris, at==0 ? tris0 : tris1, TRI, !before.good||s[at].tris!=before.tris, no_stats())
 	if a.room<0 { return REFUSED }
 	var b = _send(g, s[at].nodes, nodes, at==0 ? nodes0 : nodes1, NODE, !before.good||s[at].nodes!=before.nodes, a)
 	if b.room<0||!gpu.healthy(g)||!still() { return REFUSED }
@@ -333,7 +335,7 @@ fn publish_made(g: gpu.Gpu, s: [PagedSlot], active: [int], stats: [PagedStats], 
 	if !make(s[at].tris, s[at].nodes, s[at].state)||!gpu.healthy(g) { return false }
 	s[at].gpu = true
 	active[0] = at
-	stats[0] = _no_stats()
+	stats[0] = no_stats()
 	stats[0].gpu = true
 	stats[0].room = paged_room(s)
 	return true

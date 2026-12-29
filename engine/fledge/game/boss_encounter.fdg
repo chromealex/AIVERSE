@@ -286,6 +286,7 @@ fn step_boss(bosses: {long: BossDef}, attacks: {long: telegraphs.TelegraphDef}, 
 		s.attack_ready[told[5]] = told[6]
 	}
 	if told[0]!=0 {
+		if !has(s.uses, s.pending_key) { s.uses[s.pending_key] = 0 }
 		s.uses[s.pending_key] = get(s.uses, s.pending_key, 0)+1
 	}
 	let p = b.phases[s.phase]

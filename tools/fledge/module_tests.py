@@ -44,8 +44,9 @@ def main():
     names = sys.argv[1:] or sorted(p.name.removesuffix("_test.fdg") for p in tests.glob("*_test.fdg"))
     failed = False
     with tempfile.TemporaryDirectory() as folder:
-        for path in [*(ROOT / "engine/fledge").glob("*.fdg"), *(ROOT / "engine/fledge").glob("fledge.*"), *tests.glob("*.fdg")]:
+        for path in [*(ROOT / "engine/fledge").glob("*.fdg"), *(ROOT / "engine/fledge").glob("fledge.*"), *tests.glob("*.fdg"), *tests.glob("*.txt")]:
             shutil.copy(path, folder)
+        shutil.copytree(ROOT / "engine/fledge/game", Path(folder) / "game")
         subprocess.run([compiler, "fetch"], cwd=folder, check=True, stdout=subprocess.DEVNULL)
         for name in names:
             failed |= not test(compiler, folder, f"{name}_test.fdg")

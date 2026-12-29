@@ -22,7 +22,8 @@ const REVEALS = 128
 enum Light { Real, Plain, Skin, Eye, Hair, Cloth } // render::ShadingModel
 
 // A program of a material that moves or paints it.
-enum GraphKind { Other, Wind, Canopy }
+// Wind: the parts of a rig, the last three show it to who edits it. The ones after Canopy: grass and leaves of land far away.
+enum GraphKind { Other, Wind, Canopy, Spatial, Field, WindParts, WindDepth, WindWeight }
 
 struct Graph {
 	kind: GraphKind
@@ -178,6 +179,20 @@ struct Sure {
 	stream, moves, wind, card: bool
 }
 
+// What the owner of a draw answers for, so that the pages of the sun's shadow can keep it. Numbers of changes are 0 where nobody answers.
+struct Promise {
+	source: u64 // the model and what it is made of
+	still: bool // it does not move; then nothing of what follows counts
+	stream_change: u64 // of the vertices that a kernel writes
+	stream_far: f32 // no vertex is farther from its place at rest, along each axis
+	frame, fence, shape_change: u64 // when they were written and for which shape of the model; 0, 0: not said
+	stream_pose: [mat4]? // that the box was made for
+	motion_change: u64 // of joints, shapes and wind
+	low, high: vec3 // of all vertices as they move
+	card: bool // pictures on cards that turn to the eye
+	clusters: bool // the draw asks for clusters of its geometry
+}
+
 // What was worked out for a model that does not move.
 struct Still {
 	places: [mat4] // of each node, in the world
@@ -188,6 +203,7 @@ struct Still {
 
 struct Draw {
 	model: Model
+	traced: Model? // rays hit this one instead
 	id: u64 // the same in each frame, or 0
 	world: mat4
 	places: [mat4] // of the nodes; empty: at rest
@@ -215,7 +231,8 @@ struct Draw {
 	own_level: bool // `level` counts in every pass
 	stream: Stream?
 	still: Still?
-	sure: Sure
+	promise: Promise?
+	sure: Sure // what of that holds: `model_moves.sure`
 	chosen: Chosen? // for a model of one part
 	chosen_parts, chosen_shadows: [Chosen]
 	layers: long

@@ -71,7 +71,7 @@ C file; `NEMI_NUMERIC_FLOAT` chooses.
 - **Scripts and native modules** still work on the world of C++: Fledge asks `Session::host`, the match goes back, they act, the match goes over again.
 - Changes of rules of a match belong in the Fledge module only. What is left in `engine/game/*.cpp` reads rules, sets a match up, saves it and answers views.
 
-Slow places, to be tuned after the move: handing a match over and back 3 to 5 ms in a tick, a hook of a script about 10 ms, every call of C++ from a script
+Slow places, to be tuned after the move (`grid_fields_perf_256` fails until then): handing a match over and back 3 to 5 ms in a tick, a hook of a script about 10 ms, every call of C++ from a script
 is a round trip of its own. All of it goes away when setup, saves and the world itself are in Fledge.
 
 ## Measurements and differences
