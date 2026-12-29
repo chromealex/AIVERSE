@@ -589,3 +589,6 @@ starting a listener. Keep native targets until live loopback verification.
 Compare overlapping units against the generic separation path and repeat
 from a moment before reusing movement buffers. Measure Lua Lab seed 2
 through tick 5000 against the same fixed checksums after each change.
+
+Verify the numeric mode selection on a planet height edit using the
+station relocation check from world_processes_gamecore_native_test.

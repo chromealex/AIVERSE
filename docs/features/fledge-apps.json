@@ -3,6 +3,8 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/planet_border_test.fdg",
+    "docs/agent-handoffs/fledge-apps-planet-border.md",
     "engine/fledge/game/mech_crowd.fdg",
     "tests/fledge/modules/separation_scratch_test.fdg",
     "docs/agent-handoffs/fledge-apps-separation.md",
