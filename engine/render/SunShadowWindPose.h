@@ -9,21 +9,10 @@
 #include <limits>
 
 namespace nemi::render {
-// Unlike the ordinary approximate culling margin, include the quadratic
-// shortening term -axis*dot(d,d)/(2*length) from EACH of the four levels.
-// Axis, mask, flex and flutter are the existing packed UNORM inputs.
-// The 3.25 factor encloses projected wind * 2 * 1.25 plus vertical sway;
-// extra slack covers GPU normalization, interpolation and arithmetic.
-inline bool sunVsmPackedWindLocalOffset(float4 anim,float minLength,float& out)noexcept{
-    if(!canonicalCanopyParamsValid(anim)||!std::isfinite(minLength)||minLength<.01f)return false;
-    const double s=std::hypot(double(anim.x),double(anim.y));
-    const double d=3.25*s;
-    const double offset=4.*(d+.5*d*d/double(minLength))+.081*s;
-    const double padded=offset+1e-4*(offset+1.)+.001;
-    if(!std::isfinite(padded)||padded>=kSunVsmFiniteWorldLimit)return false;
-    out=std::nextafter(float(padded),std::numeric_limits<float>::infinity());
-    return std::isfinite(out)&&out<=kSunVsmFiniteWorldLimit;
-}
+// The most that this wind moves a vertex of a rig whose shortest part has minLength metres. False if it is not known.
+bool sunVsmPackedWindLocalOffset(float4 anim,float minLength,float& out)noexcept;
+// Metres of the shortest part, rounded down; 0 if a part hangs on one that is not there.
+float sunVsmShortestPart(const CheckedPackedWindRig& rig);
 inline uint64_t nextSunVsmWindPublication()noexcept{
     static std::atomic<uint64_t> next{1};
     auto n=next.load(std::memory_order_relaxed);
@@ -107,33 +96,16 @@ inline std::optional<SunVsmPackedWindSource> prepareSunVsmPackedWindSource(
         if(!rig)return {};
         if(out.rig.model&&!out.rig.same(*rig))return {};
         if(!out.rig.model)out.rig=*rig;
-        for(uint32_t i=0;i<p.indexCount;++i){
-            const auto idx=model.indices[size_t(p.firstIndex)+i];
-            if(idx<p.firstVertex||uint64_t(idx)>=uint64_t(p.firstVertex)+p.vertexCount)return {};
-            const auto& v=model.vertices[idx];
-            const float n=length(v.nrm);
-            if(!canonicalCanopyFinite(v.pos,kSunVsmFiniteWorldLimit)||
-               !std::isfinite(n)||n<.25f||n>2.f||!rig->validVertex(v.color))return {};
-            local.lo=min3(local.lo,v.pos);local.hi=max3(local.hi,v.pos);
-        }
+        if(!checkedVertexBox(CheckedVertices::Parts,model.vertices,std::span(model.indices).subspan(p.firstIndex,p.indexCount),p,
+                kSunVsmFiniteWorldLimit,rig->movers({}),local.lo,local.hi))return {};
         indexWork+=p.indexCount;
       }
       if(indexWork==workBefore||!local.valid())return {};
       out.local[level]=local;
     }
     if(!indexWork||!out.rig.model)return {};
-    const auto& bytes=*out.rig.rig.pixels;
-    const double unit=std::ldexp(1.,int(bytes[2])-20);
-    double minLength=std::numeric_limits<double>::infinity();
-    for(uint32_t i=0;i<out.rig.nodes;++i){
-        if(!out.rig.validVertex(i))return {};
-        const size_t at=(1u+size_t(i)*4u)*4u;
-        const uint32_t length=uint32_t(bytes[at+6])|(uint32_t(bytes[at+7])<<8);
-        minLength=std::min(minLength,std::max(.01,double(length)*unit));
-    }
-    if(!std::isfinite(minLength))return {};
-    // Round down except the shader's own .01f clamp.
-    out.minLength=std::max(.01f,std::nextafter(float(minLength),0.f));
+    out.minLength=sunVsmShortestPart(out.rig);
+    if(out.minLength<=0)return {};
     out.generation=nextSunVsmWindPublication();
     if(!out.current(dev,model))return {};
     return out;
