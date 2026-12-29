@@ -52,16 +52,16 @@ bool beginFile(FileSink& file, MovieWriter& writer, const std::string& path, boo
 
 using Recorder = fledge::HeldObject<fl_fn_ClipOp_long_long_long_long__long>;
 
-struct Job {
-    bool picture = false;
-    std::string savePath;   // instant replay: write the memory to this file
-    VideoFrame frame;
-    std::vector<float> sound;
-};
-
 } // namespace
 
 struct ClipRecorder::Impl {
+    struct Job {
+        bool picture = false;
+        std::string savePath;   // instant replay: write the memory to this file
+        VideoFrame frame;
+        std::vector<float> sound;
+    };
+
     ClipConfig cfg;
     // shared between the caller and the worker (mu)
     mutable std::mutex mu;
@@ -480,7 +480,7 @@ bool ClipRecorder::pushFrame(VideoFrame frame) {
         m.status.missed = uint64_t(m.pace.missed);
         m.status.dropped = uint64_t(m.pace.lost);
         if (!m.pace.taken) return false;
-        Job j;
+        Impl::Job j;
         j.picture = true;
         j.frame = std::move(frame);
         m.jobs.push_back(std::move(j));
@@ -499,7 +499,7 @@ void ClipRecorder::pushSound(std::span<const float> interleaved) {
         if (!m.jobs.empty() && !m.jobs.back().picture && m.jobs.back().savePath.empty()) {
             m.jobs.back().sound.insert(m.jobs.back().sound.end(), interleaved.begin(), interleaved.end());
         } else {
-            Job j;
+            Impl::Job j;
             j.sound.assign(interleaved.begin(), interleaved.end());
             m.jobs.push_back(std::move(j));
         }
@@ -542,7 +542,7 @@ bool ClipRecorder::saveReplay(const std::string& path) {
     {
         std::lock_guard<std::mutex> l(m.mu);
         if (m.cfg.replaySeconds <= 0 || !m.status.recording || m.stopRequested) return false;
-        Job j;
+        Impl::Job j;
         j.savePath = path;
         m.jobs.push_back(std::move(j));
     }

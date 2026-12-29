@@ -16,8 +16,8 @@ void ClientBoot::init(gfx::Device& dev, GameClient& client, Mode mode, std::func
     h.step = [&client](gfx::Device& d, int i) { client.initStep(d, i); };
     h.weight = [](int i) { return GameClient::initWeight(i); };
     h.frame = [&client](gfx::Device& d, double dt) { client.frame(d, dt); };
-    h.overlay = [&client](gfx::Device& d, double dt, float shown, int step) {
-        if (step > 1) client.drawLoadingStatus(d, dt, shown, client.initLabel(step));
+    h.overlay = [&client](gfx::Device& d, double, float shown, int step) {
+        if (step > 1) client.drawLoadingStatus(d, shown, client.initLabel(step));
     };
     if (contentWait) {   // split builds: downloads and local loading share the bar
         h.moreLoading = [] { platform::ContentProgress c = platform::contentProgress(); return c.busy || c.ready + c.failed < c.chunks; };

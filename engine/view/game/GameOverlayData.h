@@ -7,7 +7,7 @@
 //     "shape": {"type": "grid", "radius": 4, "predicate": "buildable"},
 //     "style": {"colors": {"true": "#40ff6060", "false": "#ff404060"}, "lineColor": "#ffffff30"} }
 //
-// The full schema and recipes are in docs/game-format.md ("Overlays"). This file has no GPU or ImGui
+// The full schema and recipes are in docs/game-format.md ("Overlays"). This file has no GPU
 // code: the editor core / MCP server validate overlays with it, the view renders them.
 #pragma once
 #include <cstdint>

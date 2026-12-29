@@ -1,0 +1,898 @@
+// Squares of the screen that get the fine surfaces of MACRO, on the graphics card (engine/render/MacroGpuScreen.h, MacroTileReplay.h,
+// MacroTileScratchPool.h and the owners in MacroScreenTiles.h, MacroScreenDemand.h, MacroReplayFairness.h, MacroSelectedCommands.h).
+// A square is drawn three times from the draws of the main picture: once as the scene has it, to know which surface is in the middle of each
+// pixel, then with more samples without relief and with it. Kernels make samples of the two, pixels of the samples, and put those pixels into
+// the picture of the scene that are of one surface. Each step counts against what a view may cost; if one fails, the scene stays as it is.
+//
+// The pictures and buffers for a square are held until the card is done with the frame, also if the drawing failed.
+// GPU-TWIN: macro_sites.fdg has what the kernels do. SIMD: exempt, a few squares of a frame.
+use gpu
+use gpu_draw as draw
+use macro_screen as screen
+use macro_sites as sites
+use screen_needs as needs
+use screen_tiles as tiles
+use selected_draws as selected
+
+// ---- what a view may cost
+
+struct SiteBudget {
+	sites: long
+	runs: int
+}
+
+fn site_budget() -> SiteBudget = SiteBudget { sites: tiles.MOST_SAMPLES, runs: 2048 }
+
+// The same for the drawing: pixels and passes; and draws, of which there may be many over one another.
+struct DrawBudget {
+	pixels, draws: long
+	passes: int
+	checked: bool // the device has to say that a draw was written down
+}
+
+const MOST_DRAWS: long = 65536
+
+fn draw_budget() -> DrawBudget = DrawBudget { pixels: tiles.MOST_SAMPLES, draws: MOST_DRAWS, passes: 2048, checked: false }
+
+// ---- which drawing something is of
+
+value struct SquareKey {
+	fence, view: long // `view`: a number for each drawing of a view in a frame, not 0
+	width, height, id, each: int
+}
+
+fn square_key(g: gpu.Gpu, view: long, s: screen.ScreenRaster, t: tiles.PlacedTile) -> SquareKey {
+	return SquareKey { fence: gpu.fence(g), view, width: s.width, height: s.height, id: int(t.id), each: int(t.each) }
+}
+
+fn same_key(a, b: SquareKey) -> bool = a.fence==b.fence&&a.view==b.view&&a.width==b.width&&a.height==b.height&&a.id==b.id&&a.each==b.each
+
+fn _of_square(k: SquareKey, s: screen.ScreenRaster, t: tiles.PlacedTile) -> bool {
+	return k.fence!=0&&k.view!=0&&k.width==s.width&&k.height==s.height&&k.id==int(t.id)&&k.each==int(t.each)&&sites.is_square(s, t)
+}
+
+// ---- kernels
+
+// compute::macro_screen of engine/compute/shaders.
+struct SquareTexts {
+	points, pixels, samples, scene, fade: ptr
+}
+
+struct SquareKernels {
+	g: gpu.Gpu?
+	points, pixels, samples, scene, fade: int
+}
+
+fn new_kernels() -> SquareKernels = SquareKernels { g: none, points: 0, pixels: 0, samples: 0, scene: 0, fade: 0 }
+
+fn _any(k: SquareKernels) -> bool = k.points!=0||k.pixels!=0||k.samples!=0||k.scene!=0||k.fade!=0
+
+fn is_of(owner: gpu.Gpu?, g: gpu.Gpu) -> bool {
+	if let o = owner { return gpu.address(o.door)==gpu.address(g.door) }
+	return false
+}
+
+// The kernels are for Metal and Vulkan only.
+fn _open(k: SquareKernels, g: gpu.Gpu, have: int, text: ptr, label: str) -> int {
+	if !gpu.can(g, gpu.COMPUTE)||!gpu.healthy(g)||_any(k)&&!is_of(k.g, g) { return 0 }
+	if have!=0 { return have }
+	let backend = gpu.fact(g, gpu.BACKEND)
+	if backend!=gpu.METAL&&backend!=gpu.VULKAN { return 0 }
+	let made = gpu.create_kernel(g, text, gpu.PLAIN, label)
+	if made!=0 { k.g = g }
+	return made
+}
+
+fn open_points(k: SquareKernels, g: gpu.Gpu, text: ptr) -> bool {
+	let made = _open(k, g, k.points, text, "MACRO meshless screen point evaluation")
+	if made!=0 { k.points = made }
+	return made!=0
+}
+
+fn open_pixels(k: SquareKernels, g: gpu.Gpu, text: ptr) -> bool {
+	let made = _open(k, g, k.pixels, text, "MACRO exact screen coverage resolve")
+	if made!=0 { k.pixels = made }
+	return made!=0
+}
+
+fn open_samples(k: SquareKernels, g: gpu.Gpu, text: ptr) -> bool {
+	let made = _open(k, g, k.samples, text, "MACRO exact raster tile capture")
+	if made!=0 { k.samples = made }
+	return made!=0
+}
+
+fn open_scene(k: SquareKernels, g: gpu.Gpu, text: ptr) -> bool {
+	if !gpu.can_with(g, gpu.STORAGE_TEXTURE, draw.RGBA16F, draw.D2) { return false }
+	let made = _open(k, g, k.scene, text, "MACRO guarded native HDR tile composition")
+	if made!=0 { k.scene = made }
+	return made!=0
+}
+
+fn open_fade(k: SquareKernels, g: gpu.Gpu, text: ptr) -> bool {
+	let made = _open(k, g, k.fade, text, "MACRO local HDR feather")
+	if made!=0 { k.fade = made }
+	return made!=0
+}
+
+// False: the card is not idle, everything stays.
+fn close_kernels(k: SquareKernels, g: gpu.Gpu) -> bool {
+	if !_any(k) { return true }
+	if !is_of(k.g, g)||!gpu.wait_resources(g) { return false }
+	for kernel in [k.points, k.pixels, k.samples, k.scene, k.fade] {
+		if kernel!=0 { gpu.destroy_compute(g, kernel) }
+	}
+	k.points = 0
+	k.pixels = 0
+	k.samples = 0
+	k.scene = 0
+	k.fade = 0
+	k.g = none
+	return true
+}
+
+// ---- calls of the kernels. True means written down, not done.
+
+const _SURFACE_BYTES: long = 96
+const _POINT_BYTES: long = 80
+const _SAMPLE_BYTES: long = 80
+const _PIXEL_BYTES: long = 48
+
+fn _holds(g: gpu.Gpu, buffer: int, bytes: long) -> bool {
+	if let i = gpu.buffer_info(g, buffer) { return i.bytes>=bytes }
+	return false
+}
+
+fn _may(k: SquareKernels, g: gpu.Gpu, kernel: int, budget: SiteBudget) -> bool = kernel!=0&&is_of(k.g, g)&&gpu.healthy(g)&&budget.runs>0
+
+// Also calls that fail are counted, so that nobody tries them for ever.
+fn _pay(budget: SiteBudget, count: long) {
+	budget.runs -= 1
+	budget.sites -= count
+}
+
+fn _run(g: gpu.Gpu, kernel: int, textures, buffers: [int], numbers: [u32], count: int) -> bool {
+	if !gpu.begin_compute(g, kernel) { return false }
+	for i in 0..len(textures) { gpu.compute_texture(g, i, textures[i]) }
+	for i in 0..len(buffers) { gpu.compute_buffer(g, i, buffers[i]) }
+	gpu.compute_words(g, numbers)
+	let ok = gpu.dispatch(g, count, 1)&&gpu.healthy(g)
+	gpu.end_compute(g)
+	return ok
+}
+
+// Points of relief for `count` places from `first` on, from the surfaces there. The result is the number of the frame that has it, 0 for none.
+fn place_points(k: SquareKernels, g: gpu.Gpu, s: screen.ScreenRaster, to_screen: mat4, first: long, count, surfaces, points: int, budget: SiteBudget) -> long {
+	if !_may(k, g, k.points, budget)||count>budget.sites||surfaces==0||points==0||surfaces==points { return 0 }
+	let words = sites.view_words(s, to_screen, first, count)
+	let fence = gpu.fence(g)
+	if len(words)==0||fence==0||!_holds(g, surfaces, count*_SURFACE_BYTES)||!_holds(g, points, count*_POINT_BYTES) { return 0 }
+	_pay(budget, count)
+	return _run(g, k.points, [], [surfaces, points], words, count) ? fence : 0
+}
+
+struct ResolvedSquare {
+	key: SquareKey // fence 0: not of a square whose samples were checked
+	fence: long
+	what: sites.Resolving
+	pixels, samples: int // buffers
+}
+
+fn _resolve(k: SquareKernels, g: gpu.Gpu, r: sites.Resolving, samples, pixels: int, budget: SiteBudget) -> ResolvedSquare? {
+	if r.pixels==0||!_may(k, g, k.pixels, budget)||samples==0||pixels==0||samples==pixels { return none }
+	let count = long(r.pixels)*r.each
+	let fence = gpu.fence(g)
+	if count>budget.sites||fence==0||!_holds(g, samples, count*_SAMPLE_BYTES)||!_holds(g, pixels, r.pixels*_PIXEL_BYTES) { return none }
+	_pay(budget, count)
+	if !_run(g, k.pixels, [], [samples, pixels], sites.resolving_words(r), r.pixels) { return none }
+	return ResolvedSquare { key: SquareKey { fence: 0, view: 0, width: 0, height: 0, id: 0, each: 0 }, fence, what: r, pixels, samples: 0 }
+}
+
+// All samples of `count` pixels, pixel after pixel, become the pixels.
+fn resolve_pixels(k: SquareKernels, g: gpu.Gpu, s: screen.ScreenRaster, first: long, count, samples, pixels: int, budget: SiteBudget) -> ResolvedSquare? {
+	return _resolve(k, g, sites.resolving(s, first, count), samples, pixels, budget)
+}
+
+fn resolve_square(k: SquareKernels, g: gpu.Gpu, s: screen.ScreenRaster, t: tiles.PlacedTile, samples, pixels: int, budget: SiteBudget) -> ResolvedSquare? {
+	return _resolve(k, g, sites.resolving_square(s, t), samples, pixels, budget)
+}
+
+// The two pictures of a drawing of a square: its colours and what they tell, see `sites.sample_of`.
+struct Drawn {
+	key: SquareKey
+	color, told: int
+	top_first: bool // row 0 is the upper one
+}
+
+fn _is_picture(g: gpu.Gpu, texture, width, height, format, or_format: int) -> bool {
+	if texture==0 { return false }
+	if let i = draw.texture_info(g, texture) { return i.width==width&&i.height==height&&(i.format==format||i.format==or_format) }
+	return false
+}
+
+// Samples of a square out of the drawing without relief and that with it.
+fn take_samples(k: SquareKernels, g: gpu.Gpu, s: screen.ScreenRaster, t: tiles.PlacedTile, now: SquareKey, base, fine: Drawn, samples: int, budget: SiteBudget) -> bool {
+	if !_may(k, g, k.samples, budget)||samples==0||!_of_square(now, s, t)||!same_key(now, base.key)||!same_key(now, fine.key)||base.top_first!=fine.top_first||now.fence!=gpu.fence(g) { return false }
+	let count = sites.samples_of(t)
+	if count>sites.MOST_SITES||count>budget.sites { return false }
+	let width = int(t.width)*int(t.each)
+	let height = int(t.height)*int(t.each)
+	let from = [base.color, base.told, fine.color, fine.told]
+	for i in 0..4 {
+		if !_is_picture(g, from[i], width, height, draw.RGBA32F, i%2==0 ? draw.RGBA16F : draw.RGBA32F) { return false }
+		for j in 0..i {
+			if from[i]==from[j] { return false }
+		}
+	}
+	if !_holds(g, samples, count*_SAMPLE_BYTES) { return false }
+	_pay(budget, count)
+	return _run(g, k.samples, from, [samples], sites.square_words(s, t, base.top_first ? 1 : 0), count)
+}
+
+// Pixels of samples that `take_samples` made for just this square.
+fn resolve_taken(k: SquareKernels, g: gpu.Gpu, s: screen.ScreenRaster, t: tiles.PlacedTile, now, taken: SquareKey, samples, pixels: int, budget: SiteBudget) -> ResolvedSquare? {
+	if samples==0||!same_key(taken, now)||!_of_square(now, s, t)||now.fence!=gpu.fence(g) { return none }
+	if let r = resolve_square(k, g, s, t, samples, pixels, budget) {
+		r.key = now
+		r.samples = samples
+		return r
+	}
+	return none
+}
+
+// Where the pixels of a square go: the picture of the scene before anything that one sees through, its depth, and what the middle of each
+// pixel shows.
+struct SceneSquare {
+	key: SquareKey
+	color, told, depth: int
+	top_first: bool
+	told_is_square: bool // `told` is as large as the square, not as the scene
+	told_top_first: bool // for that
+	fade: int // pixels at the border of a square, 0: none
+	faded: int // a buffer for the pixels after that
+}
+
+fn put_into_scene(k: SquareKernels, g: gpu.Gpu, s: screen.ScreenRaster, t: tiles.PlacedTile, to: SceneSquare, r: ResolvedSquare, budget: SiteBudget) -> bool {
+	if !_may(k, g, k.scene, budget)||r.fence==0||r.pixels==0||to.color==0||to.told==0||to.depth==0||to.color==to.told||to.color==to.depth||to.told==to.depth { return false }
+	if r.samples==0||r.samples==r.pixels||!_of_square(to.key, s, t)||!same_key(to.key, r.key)||r.fence!=to.key.fence||to.key.fence!=gpu.fence(g)||t.each!=2&&t.each!=4 { return false }
+	let own = sites.resolving_square(s, t)
+	let what = r.what
+	if own.pixels==0||what.first!=own.first||what.pixels!=own.pixels||what.each!=own.each||what.row!=own.row||what.width!=own.width||own.pixels>budget.sites { return false }
+	if !_is_picture(g, to.depth, s.width, s.height, draw.DEPTH, draw.DEPTH)||!_is_picture(g, to.color, s.width, s.height, draw.RGBA16F, draw.RGBA16F) { return false }
+	let small = to.told_is_square
+	if !_is_picture(g, to.told, small ? int(t.width) : s.width, small ? int(t.height) : s.height, draw.RGBA32F, draw.RGBA32F) { return false }
+	let bytes = own.pixels*_PIXEL_BYTES
+	if !_holds(g, r.samples, sites.samples_of(t)*_SAMPLE_BYTES)||!_holds(g, r.pixels, bytes)||to.fade<0||to.fade>sites.MOST_FADE||to.fade==0&&to.faded!=0 { return false }
+	let up = to.top_first ? 1 : 0
+	if to.fade>0 {
+		if k.fade==0||to.faded==0||to.faded==r.pixels||to.faded==r.samples||budget.runs<2||long(own.pixels)*2>budget.sites||!_holds(g, to.faded, bytes) { return false }
+		_pay(budget, own.pixels)
+		if !_run(g, k.fade, [to.color], [r.pixels, to.faded], sites.square_words(s, t, up|(to.fade<<8)), own.pixels) { return false }
+	}
+	_pay(budget, own.pixels)
+	if !gpu.begin_compute(g, k.scene) { return false }
+	let ok = _compose(g, s, t, to, r, up|(small ? 2|(to.told_top_first ? 4 : 0) : 0), own.pixels)
+	gpu.end_compute(g)
+	return ok
+}
+
+fn _compose(g: gpu.Gpu, s: screen.ScreenRaster, t: tiles.PlacedTile, to: SceneSquare, r: ResolvedSquare, flags, count: int) -> bool {
+	if !gpu.compute_image(g, 0, to.color) { return false }
+	let first = gpu.fact(g, gpu.BACKEND)==gpu.METAL ? 1 : 0 // the image is texture 0 there
+	gpu.compute_texture(g, first, to.told)
+	gpu.compute_texture(g, first+1, to.depth)
+	gpu.compute_buffer(g, 0, r.samples)
+	gpu.compute_buffer(g, 1, to.fade>0 ? to.faded : r.pixels)
+	gpu.compute_words(g, sites.square_words(s, t, flags))
+	return gpu.dispatch(g, count, 1)&&gpu.healthy(g)
+}
+
+// ---- drawing a square
+
+const MIDDLE = 0 // as the scene has it, one sample for a pixel
+const BASE = 1
+const FINE = 2
+
+// What a drawing of a square is told: `crop` goes onto the place on the screen after the usual projection (screen_needs.cropped).
+struct SquareView {
+	key: SquareKey
+	square: tiles.PlacedTile
+	crop: vec4
+	width, height, phase, format: int // `format`: of the colours of BASE and FINE
+}
+
+// What a square is drawn into.
+struct SquareRoom {
+	told, depth: int // of the middle
+	base, base_told, fine, fine_told, fine_depth: int
+	samples, pixels, faded: int // buffers
+	scene_top_first, told_top_first, samples_top_first: bool
+}
+
+fn _room() -> SquareRoom = SquareRoom { told: 0, depth: 0, base: 0, base_told: 0, fine: 0, fine_told: 0, fine_depth: 0, samples: 0, pixels: 0, faded: 0, scene_top_first: true, told_top_first: true, samples_top_first: true }
+
+fn good_room(g: gpu.Gpu, s: screen.ScreenRaster, t: tiles.PlacedTile, color, depth: int, r: SquareRoom) -> bool {
+	if !sites.is_square(s, t)||t.each!=2&&t.each!=4||!gpu.can(g, gpu.TARGET_PASSES)||!gpu.healthy(g) { return false }
+	let all = [color, depth, r.told, r.depth, r.base, r.base_told, r.fine, r.fine_told, r.fine_depth]
+	for i in 0..len(all) {
+		if all[i]==0 { return false }
+		for j in 0..i {
+			if all[i]==all[j] { return false }
+		}
+	}
+	let w = int(t.width)
+	let h = int(t.height)
+	let each = int(t.each)
+	if !_is_picture(g, color, s.width, s.height, draw.RGBA16F, draw.RGBA16F)||!_is_picture(g, depth, s.width, s.height, draw.DEPTH, draw.DEPTH) { return false }
+	if !_is_picture(g, r.told, w, h, draw.RGBA32F, draw.RGBA32F)||!_is_picture(g, r.depth, w, h, draw.DEPTH, draw.DEPTH) { return false }
+	for p in [r.base, r.fine] {
+		if !_is_picture(g, p, w*each, h*each, draw.RGBA16F, draw.RGBA32F) { return false }
+	}
+	for p in [r.base_told, r.fine_told] {
+		if !_is_picture(g, p, w*each, h*each, draw.RGBA32F, draw.RGBA32F) { return false }
+	}
+	if !_is_picture(g, r.fine_depth, w*each, h*each, draw.DEPTH, draw.DEPTH)||r.samples==0||r.pixels==0||r.samples==r.pixels { return false }
+	return _holds(g, r.samples, sites.samples_of(t)*_SAMPLE_BYTES)&&_holds(g, r.pixels, sites.pixels_of(t)*_PIXEL_BYTES)
+}
+
+fn _format(g: gpu.Gpu, texture: int) -> int {
+	if let i = draw.texture_info(g, texture) { return i.format }
+	return -1
+}
+
+fn _pass(g: gpu.Gpu, r: SquareRoom, clear: vec4, view: SquareView, budget: DrawBudget, paint: fn(SquareView) -> bool) -> bool {
+	let middle = view.phase==MIDDLE
+	let fine = view.phase==FINE
+	let told = draw.attachment(middle ? r.told : fine ? r.fine_told : r.base_told, 0, 0)
+	if !fine { // the background is something that the pixel has; nothing drawn with relief is nothing
+		told.r = 1.0
+		told.a = 1.0
+	}
+	let colors: [draw.Attachment] = []
+	if !middle {
+		let c = draw.attachment(fine ? r.fine : r.base, 0, 0)
+		if !fine {
+			c.r = clear.x
+			c.g = clear.y
+			c.b = clear.z
+			c.a = clear.w
+		}
+		push(colors, c)
+	}
+	push(colors, told)
+	budget.passes -= 1
+	budget.pixels -= long(view.width)*view.height
+	if !draw.begin_targets(g, colors, draw.attachment(middle ? r.depth : r.fine_depth, 0, 0), 1.0, false) { return false }
+	draw.viewport(g, 0, 0, view.width, view.height)
+	let ok = paint(view)&&gpu.healthy(g)
+	draw.end_pass(g)
+	return ok
+}
+
+// Draws a square and puts it into the scene. `paint` draws ALL that the scene shows into the open pass, with the pipelines for the phase: also
+// what has no relief, for it may cover what has. It says whether everything was written down. `clear`: the colour behind the scene.
+fn draw_square(k: SquareKernels, g: gpu.Gpu, s: screen.ScreenRaster, t: tiles.PlacedTile, key: SquareKey, color, depth: int, r: SquareRoom, clear: vec4, drawing: DrawBudget, budget: SiteBudget, fade: int, paint: fn(SquareView) -> bool) -> bool {
+	let pixels = long(sites.pixels_of(t))
+	let count = 2*long(sites.samples_of(t))+pixels
+	if fade<0||fade>sites.MOST_FADE||fade>0&&(r.faded==0||r.faded==r.samples||r.faded==r.pixels||!_holds(g, r.faded, pixels*_PIXEL_BYTES)) { return false }
+	if !_of_square(key, s, t)||key.fence!=gpu.fence(g)||drawing.passes<3||drawing.pixels<count||budget.runs<(fade>0 ? 4 : 3)||budget.sites<(fade>0 ? count+pixels : count) { return false }
+	if !sites.good_color(clear)||!good_room(g, s, t, color, depth, r) { return false }
+	let format = _format(g, r.base)
+	if format!=_format(g, r.fine) { return false }
+	let middle = tiles.tile(s.width, s.height, long(t.id), 1)
+	let w = int(t.width)
+	let h = int(t.height)
+	let each = int(t.each)
+	let crop = needs.crop(s.width, s.height, t)
+	if !_pass(g, r, clear, SquareView { key, square: middle, crop: needs.crop(s.width, s.height, middle), width: w, height: h, phase: MIDDLE, format }, drawing, paint) { return false }
+	for phase in [BASE, FINE] {
+		if !_pass(g, r, clear, SquareView { key, square: t, crop, width: w*each, height: h*each, phase, format }, drawing, paint) { return false }
+	}
+	let base = Drawn { key, color: r.base, told: r.base_told, top_first: r.samples_top_first }
+	let fine = Drawn { key, color: r.fine, told: r.fine_told, top_first: r.samples_top_first }
+	if !take_samples(k, g, s, t, key, base, fine, r.samples, budget) { return false }
+	if let made = resolve_taken(k, g, s, t, key, key, r.samples, r.pixels, budget) {
+		let to = SceneSquare { key, color, told: r.told, depth, top_first: r.scene_top_first, told_is_square: true, told_top_first: r.told_top_first, fade, faded: fade>0 ? r.faded : 0 }
+		return put_into_scene(k, g, s, t, to, made, budget)
+	}
+	return false
+}
+
+// ---- the draws of the scene again
+
+// A draw of the main picture with what it needs to be repeated.
+struct Again {
+	what: selected.SelectedDraw
+	pipeline, vertices, indices, arguments: int
+	first, base: long // of a draw of the CPU
+}
+
+struct Agains {
+	all: [Again]
+	most, wrong: int // `wrong`: why the list does not have the whole scene, added up
+	sealed: bool
+}
+
+const OWN_DRAWS = 1 // wrong
+const MIRROR = 2
+const OUTLINE = 4
+const CAPTURE = 8
+const MANY_TARGETS = 16
+const WRONG_DRAW = 32
+const TOO_MANY = 64
+
+fn new_agains() -> Agains = Agains { all: [], most: 0, wrong: 0, sealed: false }
+
+fn clear_agains(l: Agains) {
+	l.all = []
+	l.most = 0
+	l.wrong = 0
+	l.sealed = false
+}
+
+fn begin_agains(l: Agains, most: int) -> bool {
+	if most<1||most>MOST_DRAWS { return false }
+	clear_agains(l)
+	l.most = most
+	return true
+}
+
+fn is_listing(l: Agains) -> bool = l.most!=0&&!l.sealed
+
+fn block(l: Agains, why: int) {
+	if is_listing(l) { l.wrong = l.wrong|why }
+}
+
+fn add_again(l: Agains, a: Again) -> bool {
+	if !is_listing(l) { return false }
+	if !_same_facts(a)||!selected.good(a.what) {
+		block(l, WRONG_DRAW)
+		return false
+	}
+	if len(l.all)>=l.most {
+		block(l, TOO_MANY)
+		return false
+	}
+	push(l.all, a)
+	return true
+}
+
+fn _same_facts(a: Again) -> bool = a.what.pipeline==(a.pipeline!=0)&&a.what.vertices==(a.vertices!=0)&&a.what.indices==(a.indices!=0)&&a.what.arguments==(a.arguments!=0)
+
+fn is_whole(l: Agains) -> bool = l.sealed&&l.most!=0&&l.wrong==0
+
+fn seal_agains(l: Agains) -> bool {
+	if !is_listing(l) { return false }
+	l.sealed = true
+	return is_whole(l)
+}
+
+// How many draws it takes to repeat them all, 0 if one of them cannot be.
+fn cost_of(g: gpu.Gpu, all: [Again]) -> long {
+	if !gpu.healthy(g)||len(all)==0||len(all)>MOST_DRAWS { return 0 }
+	let one = gpu.can(g, gpu.GPU_DRAWS)
+	let many = gpu.can(g, gpu.MULTI_DRAW)
+	let metal = gpu.fact(g, gpu.BACKEND)==gpu.METAL
+	var sum: long = 0
+	for a in all {
+		if !_same_facts(a) { return 0 }
+		let n = selected.cost(a.what, _argument_bytes(g, a), one, many, metal)
+		if n==0 { return 0 }
+		sum += n
+	}
+	return sum
+}
+
+fn _by_card(kind: int) -> bool = kind==selected.GPU_ONE||kind==selected.GPU_CLUSTERS||kind==selected.GPU_BUFFER
+
+fn _argument_bytes(g: gpu.Gpu, a: Again) -> long {
+	if !_by_card(a.what.kind) { return -1 }
+	if let i = gpu.buffer_info(g, a.arguments) { return i.bytes }
+	return -1
+}
+
+fn _draw_again(g: gpu.Gpu, a: Again, checked: bool) -> bool {
+	let k = a.what.kind
+	if k==selected.GPU_ONE||k==selected.GPU_BUFFER { return draw.draw_gpu(g, a.arguments, a.what.arguments_at) }
+	if k==selected.GPU_CLUSTERS { return draw.draw_indirect(g, a.arguments, a.what.arguments_at, int(a.what.draws), int(a.what.stride)) }
+	let canonical = k==selected.CANONICAL||k==selected.LIST
+	if checked { return draw.draw_checked(g, a.what.count, a.first, a.base, 1, canonical) }
+	if canonical { draw.draw_canonical(g, a.what.count, a.first, a.base, 1) } else { draw.draw_indexed(g, a.what.count, a.first, a.base, 1) }
+	return true
+}
+
+// Repeats the draws in the open pass. `bind` sets the pipeline and the numbers of the one thing that the draw shows, and draws nothing itself.
+fn repeat(g: gpu.Gpu, all: [Again], budget: DrawBudget, bind: fn(Again) -> bool) -> bool {
+	let cost = cost_of(g, all)
+	if cost==0||cost>budget.draws { return false }
+	for a in all {
+		budget.draws -= _by_card(a.what.kind) ? a.what.draws : 1
+		if !bind(a)||!gpu.healthy(g) { return false }
+		draw.set_vertices(g, a.vertices, 0)
+		draw.set_indices(g, a.indices, 0)
+		if !_draw_again(g, a, budget.checked)||!gpu.healthy(g) { return false }
+	}
+	return true
+}
+
+// `draw_square` with these draws. The budget has to hold all three drawings.
+fn repeat_square(k: SquareKernels, g: gpu.Gpu, s: screen.ScreenRaster, t: tiles.PlacedTile, key: SquareKey, color, depth: int, r: SquareRoom, clear: vec4, drawing: DrawBudget, budget: SiteBudget, all: [Again], fade: int, bind: fn(SquareView, Again) -> bool) -> bool {
+	let cost = cost_of(g, all)
+	if cost==0||cost>drawing.draws/3 { return false }
+	return draw_square(k, g, s, t, key, color, depth, r, clear, drawing, budget, fade, v => repeat(g, all, drawing, a => bind(v, a)))
+}
+
+// Whether the numbers that the card chose for a thing of a list of the card (Metal) can be used to draw it once more. `choices`: five numbers for
+// each of the one or two draws that the card may have chosen from, `source` their place in `arguments`. None: they cannot.
+fn from_arguments(g: gpu.Gpu, a: Again, arguments: int, source: long, choices: [u32], stride: long, one_relief: bool) -> Again? {
+	let n = len(choices)/5
+	if a.what.kind!=selected.GPU_BUFFER||a.what.again||a.what.mode!=0&&(!one_relief||n!=1)||a.what.palette||!_same_facts(a)||!selected.good(a.what) { return none }
+	if gpu.fact(g, gpu.BACKEND)!=gpu.METAL||!gpu.can(g, gpu.GPU_DRAWS)||n<1||n>2||arguments==0||arguments==a.vertices||arguments==a.indices { return none }
+	if let v = gpu.buffer_info(g, a.vertices) {
+		if let i = gpu.buffer_info(g, a.indices) {
+			for c in 0..n {
+				let at = c*5
+				let base = long(choices[at+3])
+				let signed = base>=2147483648 ? base-4294967296 : base
+				if !selected.fits(long(choices[at]), long(choices[at+1]), long(choices[at+2]), signed, long(choices[at+4]), i.bytes, v.bytes, stride) { return none }
+			}
+			var what = a.what
+			what.arguments = true
+			what.arguments_at = source*20
+			what.draws = 1
+			what.stride = 20
+			what.again = true
+			let next = Again { what, pipeline: a.pipeline, vertices: a.vertices, indices: a.indices, arguments, first: a.first, base: a.base }
+			return selected.cost(what, _argument_bytes(g, next), true, true, true)==0 ? none : next
+		}
+	}
+	return none
+}
+
+// ---- pictures and buffers for a few squares at a time
+
+const ROOMS = 8
+
+struct _Held {
+	room: SquareRoom
+	fence: long // the last frame that used it
+	width, height, each: int
+	whole: bool // everything is there
+}
+
+struct SquareRooms {
+	g: gpu.Gpu?
+	kernels: SquareKernels
+	held: [_Held]
+	ready: bool
+}
+
+// What an ask for a room did, added up.
+struct RoomCount {
+	same, changed, failed: int
+	textures_kept, buffers_kept, textures_made, buffers_made, textures_gone, buffers_gone: int
+}
+
+fn room_count() -> RoomCount = RoomCount { same: 0, changed: 0, failed: 0, textures_kept: 0, buffers_kept: 0, textures_made: 0, buffers_made: 0, textures_gone: 0, buffers_gone: 0 }
+
+fn new_rooms() -> SquareRooms {
+	let held: [_Held] = []
+	for _ in 0..ROOMS { push(held, _Held { room: _room(), fence: 0, width: 0, height: 0, each: 0, whole: false }) }
+	return SquareRooms { g: none, kernels: new_kernels(), held, ready: false }
+}
+
+// Tries once; `close_rooms` before another try.
+fn open_rooms(p: SquareRooms, g: gpu.Gpu, texts: SquareTexts) -> bool {
+	if !gpu.healthy(g)||!gpu.can(g, gpu.TARGET_PASSES) { return false }
+	if p.g!=none { return p.ready&&is_of(p.g, g) }
+	let backend = gpu.fact(g, gpu.BACKEND)
+	if backend!=gpu.METAL&&backend!=gpu.VULKAN { return false }
+	p.g = g
+	let k = p.kernels
+	p.ready = open_samples(k, g, texts.samples)&&open_pixels(k, g, texts.pixels)&&open_scene(k, g, texts.scene)&&open_fade(k, g, texts.fade)
+	return p.ready
+}
+
+// How many squares more the frame may draw, at most `limit` in it.
+fn rooms_left(p: SquareRooms, g: gpu.Gpu, limit: int) -> int {
+	let fence = gpu.fence(g)
+	let done = gpu.done_fence(g)
+	if fence==0||done>=fence||!gpu.healthy(g) { return 0 }
+	var taken = 0
+	var free = 0
+	for h in p.held {
+		if h.fence==fence { taken += 1 } else if h.fence<=done { free += 1 }
+	}
+	return tiles.room(free, taken, limit)
+}
+
+fn _texture(g: gpu.Gpu, had, width, height, format: int, c: RoomCount) -> int {
+	if had!=0 {
+		if _is_picture(g, had, width, height, format, format) {
+			c.textures_kept += 1
+			return had
+		}
+		if !gpu.healthy(g) { return had }
+		draw.destroy_texture(g, had)
+		c.textures_gone += 1
+	}
+	if !gpu.healthy(g) { return 0 }
+	let made = draw.create_texture(g, draw.texture_desc(width, height, format, draw.TARGET, "MACRO local tile scratch"), [])
+	if made!=0 { c.textures_made += 1 }
+	return made
+}
+
+// A buffer that is large enough stays; a smaller one stays if there is no other.
+fn _buffer(g: gpu.Gpu, had: int, bytes: long, label: str, c: RoomCount) -> int {
+	if had!=0&&_holds(g, had, bytes) {
+		c.buffers_kept += 1
+		return had
+	}
+	if !gpu.healthy(g) { return had }
+	let made = gpu.create_buffer(g, gpu.STORAGE, bytes, 0, label)
+	if made==0 { return had }
+	c.buffers_made += 1
+	if had!=0 {
+		gpu.destroy_buffer(g, had)
+		c.buffers_gone += 1
+	}
+	return made
+}
+
+// A room for a square of this frame. It is taken for the frame also if something in it could not be made. None: all are in use.
+fn take_room(p: SquareRooms, g: gpu.Gpu, s: screen.ScreenRaster, t: tiles.PlacedTile, c: RoomCount) -> SquareRoom? {
+	if !p.ready||!is_of(p.g, g)||!gpu.healthy(g)||!sites.is_square(s, t)||t.each!=2&&t.each!=4 { return none }
+	let fence = gpu.fence(g)
+	let done = gpu.done_fence(g)
+	if fence==0||done>=fence { return none }
+	let w = int(t.width)
+	let h = int(t.height)
+	let each = int(t.each)
+	var best = -1
+	var top = 0
+	for i in 0..len(p.held) {
+		let o = p.held[i]
+		if o.fence!=0&&(o.fence>done||o.fence==fence) { continue }
+		let same = o.width==w&&o.height==h&&o.each==each
+		if o.whole&&same {
+			o.fence = fence
+			c.same += 1
+			c.textures_kept += 7
+			c.buffers_kept += 3
+			return o.room
+		}
+		// One of the same size where something was missing, then one never used, then the one that has most to keep, then the oldest.
+		var score = 16
+		if !same {
+			score = 15
+			if o.fence!=0 { score = (o.width==w&&o.height==h ? 2 : 0)+(o.width*o.each==w*each&&o.height*o.each==h*each ? 5 : 0) }
+		}
+		if best<0||score>top||score==top&&o.fence<p.held[best].fence {
+			best = i
+			top = score
+		}
+	}
+	if best<0 { return none }
+	let o = p.held[best]
+	if o.fence!=0 { c.changed += 1 }
+	o.fence = fence
+	o.whole = false
+	o.width = w
+	o.height = h
+	o.each = each
+	if !_fill(g, o, sites.samples_of(t)*_SAMPLE_BYTES, sites.pixels_of(t)*_PIXEL_BYTES, c)||!gpu.healthy(g) {
+		c.failed += 1
+		return none
+	}
+	o.whole = true
+	return o.room
+}
+
+fn _fill(g: gpu.Gpu, o: _Held, samples, pixels: long, c: RoomCount) -> bool {
+	let r = o.room
+	let w = o.width*o.each
+	let h = o.height*o.each
+	r.told = _texture(g, r.told, o.width, o.height, draw.RGBA32F, c)
+	r.depth = _texture(g, r.depth, o.width, o.height, draw.DEPTH, c)
+	r.base = _texture(g, r.base, w, h, draw.RGBA32F, c)
+	r.base_told = _texture(g, r.base_told, w, h, draw.RGBA32F, c)
+	r.fine = _texture(g, r.fine, w, h, draw.RGBA32F, c)
+	r.fine_told = _texture(g, r.fine_told, w, h, draw.RGBA32F, c)
+	r.fine_depth = _texture(g, r.fine_depth, w, h, draw.DEPTH, c)
+	r.samples = _buffer(g, r.samples, samples, "MACRO local tile records", c)
+	r.pixels = _buffer(g, r.pixels, pixels, "MACRO local tile records", c)
+	r.faded = _buffer(g, r.faded, pixels, "MACRO local feather records", c)
+	let up = gpu.fact(g, gpu.BACKEND)==gpu.METAL
+	r.scene_top_first = up
+	r.told_top_first = up
+	r.samples_top_first = up
+	for texture in _textures(r) {
+		if texture==0 { return false }
+	}
+	return _holds(g, r.samples, samples)&&_holds(g, r.pixels, pixels)&&_holds(g, r.faded, pixels)
+}
+
+fn _textures(r: SquareRoom) -> [int] = [r.told, r.depth, r.base, r.base_told, r.fine, r.fine_told, r.fine_depth]
+
+// All that the rooms hold, for a sum of memory (gpu_owned.owned).
+fn rooms_own(p: SquareRooms, textures, buffers: [int]) {
+	for h in p.held {
+		for x in _textures(h.room) {
+			if x!=0 { push(textures, x) }
+		}
+		for x in [h.room.samples, h.room.pixels, h.room.faded] {
+			if x!=0 { push(buffers, x) }
+		}
+	}
+}
+
+// False: the card is not idle, everything stays.
+fn close_rooms(p: SquareRooms, g: gpu.Gpu) -> bool {
+	if p.g==none { return true }
+	if !is_of(p.g, g)||!gpu.wait_resources(g)||!close_kernels(p.kernels, g) { return false }
+	for h in p.held {
+		for x in _textures(h.room) {
+			if x!=0 { draw.destroy_texture(g, x) }
+		}
+		for x in [h.room.samples, h.room.pixels, h.room.faded] {
+			if x!=0 { gpu.destroy_buffer(g, x) }
+		}
+		h.room = _room()
+		h.fence = 0
+		h.width = 0
+		h.height = 0
+		h.each = 0
+		h.whole = false
+	}
+	p.ready = false
+	p.g = none
+	return true
+}
+
+// ---- which squares a view wants, and what it remembers of the last frame
+
+struct SquareWishes {
+	ask: needs.NeedAsk
+	count: needs.NeedCount
+	wishes: [tiles.TileWish]
+	at: [int]
+}
+
+const MOST_VISITS = 262144
+
+fn _no_count() -> needs.NeedCount = needs.NeedCount { seen: 0, outside: 0, wrong: 0, squares: 0, visited: 0, skipped: 0, cut: false, full: false }
+
+fn new_wishes() -> SquareWishes = SquareWishes { ask: needs.NeedAsk { width: 0, height: 0, most: 0, visits: 0, priority: 0, each: 0, unused: 0 }, count: _no_count(), wishes: [], at: [] }
+
+fn clear_wishes(w: SquareWishes) {
+	w.ask.width = 0
+	w.ask.height = 0
+	w.count = _no_count()
+}
+
+fn is_wishing(w: SquareWishes) -> bool = w.ask.width!=0
+
+fn begin_wishes(w: SquareWishes, width, height, most, visits: int) -> bool {
+	if !tiles.good_size(width, height)||most<0||most>tiles.MOST_WISHES||visits<0||visits>MOST_VISITS { return false }
+	let squares = (width+tiles.SIDE-1)/tiles.SIDE*((height+tiles.SIDE-1)/tiles.SIDE)
+	w.at = array(squares, 0)
+	w.wishes = array(min(squares, most), tiles.TileWish { id: 0, priority: 0, each: 2 })
+	w.count = _no_count()
+	w.ask = needs.NeedAsk { width, height, most, visits, priority: 0, each: 0, unused: 0 }
+	return true
+}
+
+// The squares that a box may touch. False if it is not good.
+fn wish(w: SquareWishes, to_screen: mat4, low, high: vec3, from_zero: bool, priority: long, each: int) -> bool {
+	if !is_wishing(w)||each!=2&&each!=4 { return false }
+	let wrong = w.count.wrong
+	w.ask.priority = priority
+	w.ask.each = each
+	w.count = needs.add(to_screen, low, high, from_zero, w.ask, w.count, w.at, w.wishes)
+	return w.count.wrong==wrong
+}
+
+struct SquarePlan {
+	squares: [tiles.PlacedTile]
+	count: tiles.TileCount
+	limited: bool // not everything that was wished
+}
+
+struct SquareMemory {
+	frame, view: long // `view`: a number of its own, from `next_view`
+	width, height: int
+	active: bool
+	before, now: [tiles.TileBefore]
+	load: tiles.ReplayState
+}
+
+fn new_memory(view: long) -> SquareMemory = SquareMemory { frame: 0, view, width: 0, height: 0, active: false, before: [], now: [], load: tiles.replay(0) }
+
+fn begin_memory(m: SquareMemory, frame: long, width, height: int) {
+	let good = tiles.good_size(width, height)
+	if m.active||frame==0||m.frame==0||frame!=m.frame+1||m.width!=width||m.height!=height||!good { m.before = [] }
+	m.now = []
+	m.frame = frame
+	m.width = width
+	m.height = height
+	m.active = frame!=0&&good
+}
+
+fn forget(m: SquareMemory) {
+	m.before = []
+	m.now = []
+	m.frame = 0
+	m.width = 0
+	m.height = 0
+	m.active = false
+	m.load = tiles.replay(0)
+}
+
+// Only after a square was put into the scene.
+fn remember(m: SquareMemory, t: tiles.PlacedTile) -> bool {
+	if !m.active { return false }
+	let b = tiles.drawn(m.width, m.height, t, m.before, m.now)
+	if b.each!=0 { push(m.now, b) }
+	return b.each!=0
+}
+
+fn end_memory(m: SquareMemory) {
+	if !m.active {
+		forget(m)
+		return
+	}
+	tiles.by_number(m.now)
+	m.before = m.now
+	m.now = []
+	m.now = []
+	m.active = false
+}
+
+fn remembered(m: SquareMemory) -> [tiles.TileBefore] = m.active ? m.before : []
+
+fn plan(w: SquareWishes, budget: long, jobs: int, middle, cover: bool, before: [tiles.TileBefore]) -> SquarePlan? {
+	if !is_wishing(w)||jobs<0||jobs>tiles.MOST_JOBS { return none }
+	let asked = w.wishes[0..w.count.squares]
+	let out = array(min(len(asked), jobs), tiles.PlacedTile { id: 0, x: 0, y: 0, width: 0, height: 0, each: 0 })
+	let c = tiles.choose(w.ask.width, w.ask.height, asked, budget, jobs, middle, cover, before, out)
+	if c.tiles<0 { return none }
+	return SquarePlan { squares: out[0..c.tiles], count: c, limited: c.skipped>0||c.lowered>0||w.count.cut }
+}
+
+// Views of one renderer take turns.
+struct SquareTurns {
+	state: tiles.ViewTurns
+	ids: [u64]
+	views: long
+}
+
+fn new_turns() -> SquareTurns = SquareTurns { state: tiles.ViewTurns { frame: 0, last: 0, before: 0, now: 0, kept: 0 }, ids: array(2*tiles.VIEWS+tiles.STEADY_JOBS, u64(0)), views: 0 }
+
+fn next_view(t: SquareTurns) -> long {
+	t.views += 1
+	return t.views
+}
+
+fn claim(t: SquareTurns, fence, view: long, wanted, steady, burst: int) -> tiles.ViewTurn {
+	let r = tiles.turn(t.state, t.ids, u64(fence), u64(view), wanted, steady, burst)
+	t.state = r.state
+	return r
+}
+
+test "wishes, a plan and what a view remembers" {
+	let w = new_wishes()
+	assert(!wish(w, mat4(1.0), vec3(-0.1), vec3(0.1), true, 1, 2)&&begin_wishes(w, 640, 480, 100, 1000))
+	assert(wish(w, mat4(1.0), vec3(-0.1), vec3(0.1), true, 1, 4)&&w.count.squares>0)
+	let turns = new_turns()
+	let m = new_memory(next_view(turns))
+	begin_memory(m, 1, 640, 480)
+	if let p = plan(w, 100000, 2, true, false, remembered(m)) {
+		assert(len(p.squares)==2&&p.limited)
+		for s in p.squares { assert(remember(m, s)) }
+		assert(!remember(m, p.squares[0]))
+	} else { assert(false) }
+	end_memory(m)
+	begin_memory(m, 2, 640, 480)
+	assert(len(remembered(m))==2)
+	begin_memory(m, 4, 640, 480)
+	assert(len(remembered(m))==0)
+}

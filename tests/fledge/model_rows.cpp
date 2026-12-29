@@ -198,9 +198,9 @@ static void times() {
     }
     for (int i = 0; i < 300000; ++i) m.indices.push_back(uint32_t(upTo(100000)));
     p.firstIndex = p.firstVertex = 0, p.vertexCount = 100000, p.indexCount = 300000;
-    timed("boxes of 100000 triangles", 5, [&](int) { m.finalize(), gKeep = m.order.size(); });
+    timed("boxes of 100000 triangles", 5, [&](int) { m.finalize(); gKeep = m.order.size(); });
     p.morphTargets = 4, p.morphDeltas.assign(4 * 6 * 100000, .1f);
-    timed("the same with four faces", 5, [&](int) { m.finalize(), gKeep = m.order.size(); });
+    timed("the same with four faces", 5, [&](int) { m.finalize(); gKeep = m.order.size(); });
     Model figure;
     for (const char* name : {"Stand", "Walk", "Run", "Death", "Attack - 1", "Attack - 2", "Spell", "Birth"}) figure.clips.emplace_back().name = name;
     timed("a clip by its name", 100000, [&](int) { gKeep = size_t(figure.findClip("Run")); });

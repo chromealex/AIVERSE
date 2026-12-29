@@ -12,7 +12,6 @@ namespace nemi::game {
 using namespace detail;
 
 namespace {
-constexpr int kMaxDepth = 8;
 uint32_t fxTicks(Real s, uint32_t rate) { return s <= Real{} ? 0 : uint32_t((s * int64_t(rate)).toInt()); }
 } // namespace
 

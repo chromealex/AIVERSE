@@ -189,7 +189,7 @@ int main(int argc, char** argv) {
         Sum a; tones<Fixed>(a); tones<FloatReal>(a);
         Sum b; shadows<Fixed>(b); shadows<FloatReal>(b);
     }
-    const auto check = [&](const char* name, uint64_t fixed, uint64_t floats) {
+    const auto check = [&](const char* name, uint64_t fixed, [[maybe_unused]] uint64_t floats) {
 #if NEMI_NUMERIC_FLOAT
         const uint64_t was = floats;
 #else

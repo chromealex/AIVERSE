@@ -1,4 +1,4 @@
-// The windows of Dear ImGui (engine/render/ImGuiLayer.cpp).
+// Shapes, letters and pictures over a finished frame (engine/fledge/flat_draw.fdg, engine/render/ImGuiLayer.cpp).
 
 use colour
 
