@@ -2,6 +2,7 @@
 // it through one function value, see calls.fdg. Objects in the lists are used again and changed in place, never replaced: memory
 // of long-lived data that is replaced stays until the device ends.
 use gl
+use opengl/build_threads
 
 const UNIFORM_SLOTS = 8
 const UNIFORM_RING = 1048576
@@ -85,11 +86,6 @@ struct Host {
 	usable: fn(int) -> bool // the browser really made this shader object
 	now: fn() -> f64 // seconds
 	enable: fn(str) -> bool // turns on an extension of WebGL; true elsewhere
-	// Android: threads that build programs, and files with the binaries of programs. The two texts of a program and its key; gives a job.
-	build: fn(str, str, long) -> long
-	job: fn(int, long) -> long // a question of shaders.fdg about a job
-	binary: fn(long, long, ptr) -> bool // of a job, or (job 0) of a key; row: data, bytes, format. Row null: is there one?
-	keep: fn(long, int, ptr, long) -> bool // key, format, data, bytes; 0 bytes: delete it
 }
 
 // The programs that are kept between runs, and what has been built.
@@ -98,7 +94,6 @@ struct Store {
 	threads: bool
 	each: bool // a line for each program
 	driver: str
-	row: ptr
 	compiled: int
 	compiled_time: f64
 	loaded: int
@@ -360,6 +355,7 @@ struct Device {
 	budgeted: bool // while loading, only `budget` programs may make the thread wait
 	budget: int
 	store: Store
+	threads: build_threads.Threads
 	no_programs: [int] // to delete when nothing links any more
 }
 

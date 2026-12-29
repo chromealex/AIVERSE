@@ -57,7 +57,6 @@ enum GlOp {
 	WARM_PIPELINE // pipeline, format; PipelineColorWarmStatus
 	SET_DEFERRED
 	SET_BUDGET // on, programs that may make the thread wait
-	SET_THREADS // C++ has threads that build programs
 	CREATE_COMPUTE // row, its text at 8
 	DESTROY_COMPUTE
 	COMPUTE_DONE // the last dispatch
@@ -96,11 +95,6 @@ fn _info(d: s.Device, to: ptr) {
 	s.put(to, 3, _yes(d.has.anisotropy))
 }
 
-fn _threads(d: s.Device) {
-	d.store.threads = true
-	d.has.parallel = true
-}
-
 fn _budget(d: s.Device, on: bool, links: int) {
 	d.budgeted = on
 	d.budget = links
@@ -129,7 +123,6 @@ fn _run(b: device.Backend, op: GlOp, x, y: long, p: ptr) {
 		GlOp.DESTROY_COMPUTE => compute.destroy(b.compute, int(x))
 		GlOp.SET_DEFERRED => _defer(d, x!=0)
 		GlOp.SET_BUDGET => _budget(d, x!=0, int(y))
-		GlOp.SET_THREADS => _threads(d)
 		GlOp.END_RETIREMENT => frame.end_retirement(d, x, y!=0)
 		GlOp.END_SCOPE => timing.end_scope(d, b.times)
 		GlOp.INFO => _info(d, p)
@@ -211,7 +204,7 @@ fn _sort(op: GlOp) -> int {
 		GlOp.BEGIN_PASS|GlOp.END_PASS|GlOp.UPDATE_BUFFER|GlOp.END_COMPUTE|GlOp.COMPUTE_BUFFER|GlOp.COMPUTE_TEXTURE => 0
 		GlOp.COMPUTE_UNIFORMS|GlOp.BEGIN_FRAME|GlOp.END_FRAME|GlOp.DESTROY_BUFFER|GlOp.DESTROY_TEXTURE|GlOp.DESTROY_VIEW => 0
 		GlOp.DESTROY_SAMPLER|GlOp.DESTROY_SHADER|GlOp.DESTROY_PIPELINE|GlOp.DESTROY_COMPUTE|GlOp.SET_DEFERRED|GlOp.SET_BUDGET => 0
-		GlOp.SET_THREADS|GlOp.END_RETIREMENT|GlOp.END_SCOPE|GlOp.INFO|GlOp.CLOSE => 0
+		GlOp.END_RETIREMENT|GlOp.END_SCOPE|GlOp.INFO|GlOp.CLOSE => 0
 		GlOp.CREATE_BUFFER|GlOp.CREATE_TEXTURE|GlOp.CREATE_VIEW|GlOp.CREATE_SAMPLER|GlOp.CREATE_SHADER|GlOp.CREATE_PIPELINE => 1
 		GlOp.CREATE_COMPUTE|GlOp.WARM_PIPELINE|GlOp.TEXTURE_COUNT|GlOp.BEGIN_RETIREMENT|GlOp.RETIREMENT => 1
 		_ => 2
