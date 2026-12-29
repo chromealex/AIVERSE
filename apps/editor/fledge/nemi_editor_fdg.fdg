@@ -57,6 +57,7 @@ use studio_overlays
 use studio_preview
 use studio_telemetry
 use studio_tools
+use studio_viewport
 use launch_look
 use launch_screens as launch
 use language_ops
@@ -1568,6 +1569,7 @@ fn _ops(group: str) -> [ops.Op] {
 		"studio_map" => studio_map.table()
 		"studio_overlays" => studio_overlays.table()
 		"studio_preview" => studio_preview.table()
+		"studio_viewport" => studio_viewport.table()
 		"studio_telemetry" => studio_telemetry.table()
 		"material_rules" => material_rules.table()
 		"asset_repairs" => asset_repairs.table()
