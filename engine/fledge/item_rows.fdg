@@ -83,7 +83,7 @@ fn row(it: model_queue.Item, v: View, extra: u32, out: [f32], at: int) {
 	out[at+35] = f32(n.flash_colour)
 }
 
-fn _same_part(a, b: model_queue.Item) -> bool {
+fn same_part(a, b: model_queue.Item) -> bool {
 	return a.model.id==b.model.id&&a.n.mesh==b.n.mesh&&a.n.part==b.n.part&&a.n.first==b.n.first&&a.n.count==b.n.count
 }
 
@@ -95,7 +95,7 @@ fn commands(items: [model_queue.Item], which: [int], out: [u32]) -> long {
 	while i<len(which) {
 		let it = items[which[i]]
 		var end = i+1
-		while end<len(which)&&_same_part(items[which[end]], it) { end += 1 }
+		while end<len(which)&&same_part(items[which[end]], it) { end += 1 }
 		push(out, it.n.count)
 		push(out, u32(end-i))
 		push(out, it.n.first+it.model.first_index)

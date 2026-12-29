@@ -765,6 +765,13 @@ race, controls for fingers, the loading screen, the pointer of a gamepad, the vo
 rasterizer from the lists of both, differ by 0.0003 of full brightness on average, at the soft edges only; every text has the size it had.
 A frame of 30 bars with frames, dots and labels takes 112 microseconds instead of 17: 150 calls, each through the border. To be made faster before 6.0.0.
 
+`flat_window.fdg` behind `engine/render/FlatWindow.h` has the windows of tools, benches and examples: buttons, check boxes, sliders, numbers that are
+dragged, headers, trees, lists, fields with text, pictures, scrolling, hints; a call for each item in each frame, as before. In use: `apps/renderbench`,
+the examples of physics and cloth, `demos/anatomy-fps-spas`, `apps/actor`, `apps/modelview`. The same clicks, wheel and keys give the same numbers and
+texts as in Dear ImGui, sizes and places are the same within two points. Differences: a list opens below its field inside the window, not over it;
+windows lie in the order in which they are asked for, a press does not raise one; arrows are filled triangles; every title is blue. Three windows
+with 40 items take 59 microseconds instead of 14; the process keeps one size over 30,000 frames.
+
 ## Ready, waits for its callers
 
 The host of a client starts the loading screen and shows the skeletons, so these C++ files go when `apps/client` moves. Compared through a

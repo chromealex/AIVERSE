@@ -1,0 +1,242 @@
+// What it costs the processor to draw many models by one command, and what follows from it: the choices of a view, the costs of each shared buffer, and
+// the times of the last passes (engine/render/Renderer3DCpuBatches.*). Nothing here knows the time of the graphics card.
+use batch_choice
+
+use stage_times
+
+const PASSES = 2 // shadows, solid things of the main picture
+const _MOST_PAGES = 256
+const _LOOK_EVERY = 64 // scenes
+const _FORGET_AFTER = 128
+const _TRY_EVERY = 32
+const _BUDGET = 25.0 // microseconds for a command
+
+// ---- choices
+
+enum Wish { Usual, On, Off }
+
+// What the host asks of a view. `Usual`: what the environment says.
+struct Wishes {
+	across, learn, layouts, sort: Wish // things of several models together; stops where it costs too much; keeps commands; sorts by geometry
+	budget: f64 // microseconds for a command, 0: as usual
+	view: u64 // views with other numbers learn apart
+}
+
+// The environment of the process.
+struct Usual {
+	across, learn, layouts, sort: bool
+	budget: f64
+	least: int // commands that Metal needs to gain from one call
+}
+
+fn no_wishes() -> Wishes {
+	return Wishes { across: Wish.Usual, learn: Wish.Usual, layouts: Wish.Usual, sort: Wish.Usual, budget: 0.0, view: 0 }
+}
+
+// `get`: a variable of the environment, or "".
+fn usual(get: fn(str) -> str) -> Usual {
+	let layouts = get("NEMI_MDI_LAYOUT_CACHE")
+	let budget_text = get("NEMI_CPU_MDI_MAX_US_PER_COMMAND")
+	let least_text = get("NEMI_METAL_MDI_MIN_COMMANDS")
+	let budget = is_f64(budget_text) ? f64(budget_text) : _BUDGET
+	let least = is_int(least_text) ? int(least_text) : 16
+	return Usual { across: get("NEMI_STATIC_CROSS_MODEL_BATCHES")=="1", learn: get("NEMI_CPU_MDI_ADAPTIVE")=="1", layouts: layouts!="off"&&layouts!="0",
+		sort: get("NEMI_MDI_GEOMETRY_SORT")=="1", budget: budget>=1.0&&budget<=1000.0 ? budget : _BUDGET, least: least>=2&&least<=32 ? least : 16 }
+}
+
+fn _on(w: Wish, usual: bool) -> bool = w==Wish.On||w==Wish.Usual&&usual
+
+// ---- costs
+
+// Buffers of the card that many models share, and a number that nothing else has; 0: they are not shared.
+value struct Shared {
+	page: u64
+	vertices, indices: int
+}
+
+struct PageCost {
+	vertices, indices: int
+	view: u64
+	costs: [batch_choice.BatchCost] // by pass
+	asked: [long] // the scene of the last answer
+	allowed: [bool]
+	seen: long
+}
+
+struct Costs {
+	usual: Usual
+	wishes: Wishes
+	across, learn, layouts, sort: bool // for this scene
+	budget: f64
+	pages: {u64: [PageCost]}
+	tracked: int
+	scene: long
+	all: [batch_choice.BatchCost] // of all pages, only to be shown
+	reused, created, dropped, untracked: long // in this scene
+	rings: [[f64]] // times of the last passes
+	at, count: [int]
+}
+
+fn _new_cost() -> batch_choice.BatchCost = batch_choice.BatchCost { mean: 0.0, samples: 0, asked: 0, submitted: 0, tried: 0, chosen: false }
+
+fn new_costs(u: Usual) -> Costs {
+	return Costs { usual: u, wishes: no_wishes(), across: false, learn: false, layouts: true, sort: false, budget: _BUDGET, pages: {}, tracked: 0, scene: 0,
+		all: array(PASSES, _new_cost()), reused: 0, created: 0, dropped: 0, untracked: 0,
+		rings: [array(stage_times.WINDOW*stage_times.KINDS, 0.0), array(stage_times.WINDOW*stage_times.KINDS, 0.0)], at: array(PASSES, 0), count: array(PASSES, 0) }
+}
+
+// The world is another one.
+fn forget_costs(c: Costs) {
+	c.pages = {}
+	c.tracked = 0
+	c.scene = 0
+	c.all = array(PASSES, _new_cost())
+	c.reused = 0
+	c.created = 0
+	c.dropped = 0
+	c.untracked = 0
+}
+
+// The shared buffer is gone.
+fn drop_page(c: Costs, page: u64) {
+	let n = len(get(c.pages, page, []))
+	if n==0 { return }
+	remove(c.pages, page)
+	c.tracked -= n
+	c.dropped += n
+}
+
+fn _drop_old(c: Costs) {
+	for page in keys(c.pages) {
+		let old = c.pages[page]
+		let left = filter(old, p => c.scene-p.seen<=_FORGET_AFTER)
+		c.tracked -= len(old)-len(left)
+		c.dropped += len(old)-len(left)
+		if len(left)==0 { remove(c.pages, page) } else { c.pages[page] = left }
+	}
+}
+
+// Before the first pass of a view.
+fn begin_scene(c: Costs) {
+	let w = c.wishes
+	c.across = _on(w.across, c.usual.across)
+	c.layouts = _on(w.layouts, c.usual.layouts)
+	c.sort = _on(w.sort, c.usual.sort)
+	c.learn = c.across&&_on(w.learn, c.usual.learn)
+	c.budget = w.budget>0.0 ? w.budget : c.usual.budget
+	c.reused = 0
+	c.created = 0
+	c.dropped = 0
+	c.untracked = 0
+	if !c.learn { return }
+	c.scene += 1
+	if c.scene%_LOOK_EVERY==0 { _drop_old(c) }
+}
+
+// What is known of the buffer that the model lies in; none: nothing is kept of it.
+fn _page(c: Costs, of: Shared) -> PageCost? {
+	if of.page==0||of.vertices==0||of.indices==0 { return none }
+	let row = get(c.pages, of.page, [])
+	for p in row {
+		if p.vertices==of.vertices&&p.indices==of.indices&&p.view==c.wishes.view {
+			c.reused += 1
+			p.seen = c.scene
+			return p
+		}
+	}
+	if c.tracked>=_MOST_PAGES {
+		c.untracked += 1
+		return none
+	}
+	let p = PageCost { vertices: of.vertices, indices: of.indices, view: c.wishes.view, costs: array(PASSES, _new_cost()), asked: array(PASSES, long(0)),
+		allowed: array(PASSES, true), seen: c.scene }
+	push(row, p)
+	c.pages[of.page] = row
+	c.tracked += 1
+	c.created += 1
+	return p
+}
+
+fn _slow(c: Costs, k: batch_choice.BatchCost) -> bool = k.samples>=batch_choice.COST_SAMPLES&&k.mean>c.budget
+
+enum Permit { Yes, Try, No } // `Try`: too expensive lately, but this time to see if it still is
+
+// Whether things of this buffer are drawn together now. All groups of a pass get the same answer; `Try` only the first.
+fn permit(c: Costs, pass: int, of: Shared) -> Permit {
+	if !c.learn { return Permit.Yes }
+	if let p = _page(c, of) {
+		var tries = false
+		if p.asked[pass]!=c.scene {
+			tries = _slow(c, p.costs[pass])
+			p.costs[pass] = batch_choice.permit(p.costs[pass], c.budget, _TRY_EVERY)
+			p.allowed[pass] = p.costs[pass].chosen
+			p.asked[pass] = c.scene
+		}
+		return !p.allowed[pass] ? Permit.No : tries ? Permit.Try : Permit.Yes
+	}
+	return Permit.Yes
+}
+
+// A group took so many microseconds, submitted or not.
+fn learn(c: Costs, pass: int, of: Shared, us: f64, commands: long, submitted: bool) {
+	c.all[pass] = batch_choice.spent(c.all[pass], us, commands, submitted)
+	if let p = _page(c, of) { p.costs[pass] = batch_choice.spent(p.costs[pass], us, commands, submitted) }
+}
+
+value struct PageCounts {
+	reused, created, dropped, untracked: long
+	live, slow_shadows, slow_solid: int
+}
+
+fn page_counts(c: Costs) -> PageCounts {
+	var out = PageCounts { reused: c.reused, created: c.created, dropped: c.dropped, untracked: c.untracked, live: c.tracked, slow_shadows: 0, slow_solid: 0 }
+	for page in keys(c.pages) {
+		for p in c.pages[page] {
+			if _slow(c, p.costs[0]) { out.slow_shadows += 1 }
+			if _slow(c, p.costs[1]) { out.slow_solid += 1 }
+		}
+	}
+	return out
+}
+
+// ---- times
+
+// A pass ended: what its steps had taken before and after it.
+fn keep_times(c: Costs, pass: int, before, after: [f64]) {
+	stage_times.keep(c.rings[pass], c.at[pass], before, after)
+	c.at[pass] = (c.at[pass]+1)%stage_times.WINDOW
+	c.count[pass] = min(c.count[pass]+1, stage_times.WINDOW)
+}
+
+fn times(c: Costs, pass: int, to: [f64]) -> stage_times.StageTimes = stage_times.summary(c.rings[pass], c.count[pass], to)
+
+test "a buffer whose commands cost too much is left out until it is tried again" {
+	let m = Shared { page: 5, vertices: 1, indices: 2 }
+	let c = new_costs(usual(name => name=="NEMI_CPU_MDI_ADAPTIVE"||name=="NEMI_STATIC_CROSS_MODEL_BATCHES" ? "1" : ""))
+	begin_scene(c)
+	assert c.learn&&permit(c, 0, m)==Permit.Yes
+	for i in 0..10 { learn(c, 0, m, 400.0, 4, true) }
+	var tries = 0
+	for i in 0..64 {
+		begin_scene(c)
+		let a = permit(c, 0, m)
+		if a==Permit.Try { tries += 1 }
+		assert (permit(c, 0, m)==Permit.No)==(a==Permit.No)&&permit(c, 1, m)==Permit.Yes
+	}
+	assert tries==2&&page_counts(c).slow_shadows==1
+	for i in 0..200 { begin_scene(c) }
+	assert page_counts(c).live==0
+}
+
+test "a view wins over the environment" {
+	let c = new_costs(usual(name => name=="NEMI_MDI_LAYOUT_CACHE" ? "off" : name=="NEMI_CPU_MDI_MAX_US_PER_COMMAND" ? "7x" : ""))
+	begin_scene(c)
+	assert !c.layouts&&!c.across&&c.budget==25.0&&c.usual.least==16
+	c.wishes.layouts = Wish.On
+	c.wishes.learn = Wish.On
+	begin_scene(c)
+	assert c.layouts&&!c.learn // learning is only for things of several models
+	c.wishes.across = Wish.On
+	begin_scene(c)
+	assert c.learn
+}

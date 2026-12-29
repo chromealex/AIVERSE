@@ -1,6 +1,7 @@
 // The rules of a match of people as the host keeps them (struct Config of engine/actor/ActorModule.h), read by match_config.fdg.
 use game/actor_gear
 use game/num
+use game/num_packet
 use game/vec
 use game_data as data
 use game_rows as doc
@@ -56,11 +57,6 @@ struct Rules {
 	// Blocks that have modules of their own, as text; empty if they are not there.
 	locomotion, standing, vehicles, bots: str
 	lod: [long] // on, cells near and farther, ticks near and farther
-}
-
-impl packet.Sent for num.Num {
-	fn bits(a: num.Num) -> long = unchecked(long(num.bits(a)))
-	fn of_bits(a: num.Num, n: long) -> num.Num = num.of_bits(unchecked(u64(n)))
 }
 
 fn _shared() -> [str] = ["lastStanding", "gear", "crate", "vehicleTypes", "bots", "weapons", "weapon", "locomotion"]

@@ -21,6 +21,7 @@ struct Hit {
 	broken: [int]
 }
 
+const _SLOTS = 16
 const _MOST: long = 1000000
 
 fn bare() -> Loadout = Loadout { pieces: [] }
@@ -31,6 +32,7 @@ fn find(all: [Def], id: long) -> Def? {
 }
 
 fn sound(all: [Def], l: Loadout) -> bool {
+	if len(l.pieces)>_SLOTS { return false }
 	for p in l.pieces {
 		if let d = find(all, p.def) {
 			if d.slot!=p.slot||p.durability<=0||p.durability>d.durability { return false }
@@ -105,7 +107,14 @@ fn _one(a: archive.Archive, p: Piece) -> Piece {
 	return Piece { slot, def, durability: archive.wide(a, p.durability, 8) }
 }
 
-fn bytes(a: archive.Archive, l: Loadout) { l.pieces = archive.many(a, l.pieces, 20, () => Piece { slot: 0, def: 0, durability: 0 }, p => _one(a, p)) }
+fn bytes(a: archive.Archive, l: Loadout) {
+	let read = archive.many(a, l.pieces, 20, () => Piece { slot: 0, def: 0, durability: 0 }, p => _one(a, p))
+	if a.writing { return }
+	// One piece in a slot, the first one, in the order of the slots.
+	l.pieces = []
+	for i in 0..len(read) { if len(filter(read[0..i], p => p.slot==read[i].slot))==0 { push(l.pieces, read[i]) } }
+	sort_by(l.pieces, p => p.slot)
+}
 
 fn mark(l: Loadout) -> u64 {
 	let a = archive.writer()

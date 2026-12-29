@@ -1,0 +1,543 @@
+// What the window of Studio decides before it asks the system: where the view of the scene lies, what a page may load, which files a name may mean,
+// who holds the camera, how long a call of a plugin waits.
+use digests
+use fs
+use json
+use json_values as js
+use math
+
+// ---- pages and names
+
+// Plugins of Studio run in frames whose page is written in place: a frame may load no other.
+fn may_frame_load(url: str) -> bool = url=="about:srcdoc"||url=="about:blank"
+
+// The parts of a path inside a project; none if it leads out of it or is written in an odd way.
+fn _parts(name: str) -> [str]? {
+	if name==""||len(name)>512||starts_with(name, "/")||ends_with(name, "/") { return none }
+	for c in name { if c=='\\'||c==':'||c=='\0' { return none } }
+	let parts = filter(split(name, "/"), x => x!="")
+	return contains(parts, ".")||contains(parts, "..") ? none : parts
+}
+
+fn is_asset_name(name: str) -> bool = _parts(name)!=none
+
+// The file behind a name, "" if there is none. No part of the way may be a link: Studio never leaves the project.
+fn asset_file(root, name: str) -> str {
+	if root=="" { return "" }
+	let parts = _parts(name)??[]
+	var at = root
+	for p in parts {
+		at = fs.join(at, p)
+		if fs.is_link(at) { return "" }
+	}
+	if let i = fs.info(at) { return len(parts)>0&&i.is_file ? at : "" }
+	return ""
+}
+
+struct Entry {
+	name: str
+	is_folder: bool
+}
+
+struct Folder {
+	path: str
+	entries: [Entry]
+}
+
+// The names in one folder of the project. A link is no folder.
+fn folder(project, name: str) -> Folder! {
+	if starts_with(name, "/")||contains(name, "\0") { fail("Expected a project-relative folder") }
+	if ends_with(name, "/") { fail("Invalid project folder") }
+	var at = project
+	for p in filter(split(name, "/"), x => x!="") {
+		if p=="."||p==".." { fail("Invalid project folder") }
+		at = fs.join(at, p)
+		if fs.is_link(at)||!fs.is_dir(at) { fail("Project folder is unavailable") }
+	}
+	let entries: [Entry] = []
+	for x in fs.list(at)? {
+		let path = fs.join(at, x)
+		push(entries, Entry { name: x, is_folder: !fs.is_link(path)&&fs.is_dir(path) })
+	}
+	return Folder { path: at, entries }
+}
+
+fn _small(c: int) -> int = c>='A'&&c<='Z' ? c+32 : c
+
+fn _dot(name: str) -> int { // where the ending begins, as C++ sees it
+	for back in 1..len(name) { if name[len(name)-back]=='.' { return len(name)-back } }
+	return len(name)
+}
+
+fn is_effect_package(path: str) -> bool {
+	let name = fs.base(path)
+	return name!=".."&&lower(name[_dot(name)..])==".aivfx"
+}
+
+const _MOST_PACKAGE = 136314880
+
+// Copies a package of effects, that a person chose in a window of the system, into the project; its new name.
+fn add_effect_package(project, from: str) -> str! {
+	if !is_effect_package(from)||fs.is_link(from)||!fs.exists(from)||!fs.info(from)?.is_file { fail("Select one regular .aivfx package") }
+	let size = fs.info(from)?.size
+	if size<4||size>_MOST_PACKAGE { fail("Invalid VFX package size") }
+	let zip = fs.read(from, 0, 4)?
+	if zip[0]!='P'||zip[1]!='K'||zip[2]!=3||zip[3]!=4 { fail("VFX package must be a ZIP container") }
+	if !fs.is_dir(project) { fail("Open a project first") }
+	let to = fs.join(project, "packages")
+	if fs.is_link(to) { fail("Package directory cannot be a symlink") }
+	if fs.exists(to)&&!fs.is_dir(to) { fail("Invalid package directory") }
+	fs.make_dir(to)?
+	let base = fs.base(from)
+	let plain: [u8] = []
+	for c in base[0..min(_dot(base), 40)] {
+		let x = _small(c)
+		push(plain, x>='a'&&x<='z'||x>='0'&&x<='9'||x=='_' ? x : int('_'))
+	}
+	var name = str(plain)
+	if name==""||name=="fx" { name = "imported_fx" }
+	for n in 0..256 {
+		let own = n==0 ? name : name+"_"+str(n)
+		let path = fs.join(to, own+".aivfx")
+		if fs.is_link(path)||fs.exists(path) { continue }
+		fs.copy(from, path)?
+		if fs.info(path)?.size!=size {
+			fs.remove(path)?
+			fail("Package changed during staging")
+		}
+		return own
+	}
+	fail("Too many package name collisions")
+}
+
+// ---- the server of a game with others
+
+fn check_server(address: str) -> ! {
+	if address==""||len(address)>2048 { fail("Enter a server address without spaces.") }
+	for c in address { if c<=32||c==127 { fail("Enter a server address without spaces.") } }
+	let web = starts_with(address, "ws://")||starts_with(address, "wss://")
+	var rest = address
+	let scheme = find(address, "://")
+	if scheme>=0 {
+		if !web&&!starts_with(address, "udp://") { fail("Use a UDP or WebSocket address.") }
+		rest = address[scheme+3..]
+	}
+	var end = 0
+	while end<len(rest)&&rest[end]!='/'&&rest[end]!='?'&&rest[end]!='#' { end += 1 }
+	if end<len(rest)&&!web { fail("UDP addresses take a host and optional port.") }
+	let host = rest[0..end]
+	if (host==""||host[0]==':')&&!starts_with(host, "::") { fail("Enter the server hostname.") }
+	var port = ""
+	if host[0]=='[' {
+		let close = find(host, "]")
+		if close<=1 { fail("Invalid bracketed server address.") }
+		if close+1==len(host) { return }
+		if host[close+1]!=':' { fail("Expected a port after the server hostname.") }
+		port = host[close+2..]
+	} else {
+		let colon = find(host, ":")
+		if colon<0||contains(host[colon+1..], ":") { return }
+		port = host[colon+1..]
+	}
+	var number = 0
+	for c in port { number = c>='0'&&c<='9' ? min(number*10+c-'0', 65536) : 65536 }
+	if number==0||number>65535 { fail("Use a server port from 1 to 65535.") }
+}
+
+// ---- the view of the scene inside the window
+
+value struct Spot {
+	x, y, width, height, dots: f64
+	visible: bool
+}
+
+// Points of the system count from the bottom.
+value struct Placed {
+	x, y, width, height: f64
+	pixels_w, pixels_h: int
+	visible: bool
+}
+
+fn _is_finite(x: f64) -> bool = x-x==0.0
+
+fn place_view(v: Spot, width, height, scale: f64) -> Placed {
+	let nowhere = Placed { x: 0.0, y: 0.0, width: 0.0, height: 0.0, pixels_w: 0, pixels_h: 0, visible: false }
+	if !v.visible||!all([width, height, scale, v.x, v.y, v.width, v.height, v.dots], x => _is_finite(x)) { return nowhere }
+	if width<=0.0||height<=0.0||scale<0.5||scale>8.0||v.width<=1.0||v.height<=1.0||v.dots<0.5||v.dots>8.0 { return nowhere }
+	let left = math.clamp(v.x, 0.0, width)
+	let top = math.clamp(v.y, 0.0, height)
+	let right = math.clamp(v.x+v.width, 0.0, width)
+	let bottom = math.clamp(v.y+v.height, 0.0, height)
+	if right<=left||bottom<=top { return nowhere }
+	let w = int(math.ceil((right-left)*scale))
+	let h = int(math.ceil((bottom-top)*scale))
+	return Placed { x: left, y: height-bottom, width: right-left, height: bottom-top, pixels_w: w, pixels_h: h, visible: w>0&&h>0 }
+}
+
+// The cells between two corners of a map: first cell, width, height.
+fn area_between(ax, ay, bx, by: int) -> [int] = [min(ax, bx), min(ay, by), abs(ax-bx)+1, abs(ay-by)+1]
+
+// ---- the frame of a phone over the scene: premultiplied colours, a layered window of Windows
+
+const _SHADE = 1178997520 // 27 % red
+const _GUIDE = 3873881416 // 90 % gold
+const _BEZEL = 4278979598
+const _ISLAND = 4278190080
+
+value struct _Round { x, y, width, height, radius: f64 }
+
+// How far the round corner lies inside the edge in this row.
+fn _inset(r: _Round, row: f64) -> f64 {
+	let radius = min(r.radius, min(r.width/2.0, r.height/2.0))
+	let dy = max(max(r.y+radius-row, row-(r.y+r.height-radius)), 0.0)
+	return radius-sqrt(max(0.0, radius*radius-dy*dy))
+}
+
+// Columns whose middle lies between the two places.
+fn _span(row: [u32], from: int, w: int, x0, x1: f64, colour: long) {
+	if x1<=x0 { return }
+	let a = int(math.clamp(math.ceil(x0-0.5), 0.0, f64(w)))
+	let b = int(math.clamp(math.ceil(x1-0.5), 0.0, f64(w)))
+	for x in a..b { row[from+x] = colour }
+}
+
+value struct Phone {
+	width, height, corner: f64
+	cut_x, cut_y, cut_width, cut_height, cut_radius: f64
+	left, right, top, bottom: f64
+	safe_area: bool
+}
+
+fn draw_phone(out: [u32], w, h: int, scale: f64, p: Phone) {
+	if w<=0||h<=0 { return }
+	for i in 0..w*h { out[i] = 0 }
+	if p.width<=0.0||p.height<=0.0 { return }
+	let sx = f64(w)/p.width
+	let sy = f64(h)/p.height
+	let screen = _Round { x: 0.0, y: 0.0, width: f64(w), height: f64(h), radius: p.corner*sx }
+	let island = _Round { x: p.cut_x*sx, y: p.cut_y*sy, width: p.cut_width*sx, height: p.cut_height*sy, radius: p.cut_radius*sx }
+	let left = p.left*sx
+	let right = f64(w)-p.right*sx
+	let top = p.top*sy
+	let bottom = f64(h)-p.bottom*sy
+	let safe = p.safe_area&&(left>0.0||right<f64(w)||top>0.0||bottom<f64(h))
+	let line = 1.5*scale
+	for y in 0..h {
+		let at = y*w
+		let middle = f64(y)+0.5
+		if safe {
+			for x in 0..w { out[at+x] = _SHADE }
+			if middle>=top&&middle<bottom {
+				_span(out, at, w, left, right, _GUIDE)
+				if middle>=top+line&&middle<bottom-line { _span(out, at, w, left+line, right-line, 0) }
+			}
+		}
+		let inset = _inset(screen, middle)
+		_span(out, at, w, 0.0, inset, _BEZEL)
+		_span(out, at, w, f64(w)-inset, f64(w), _BEZEL)
+		if middle>=island.y&&middle<island.y+island.height {
+			let dx = _inset(island, middle)
+			_span(out, at, w, island.x+dx, island.x+island.width-dx, _ISLAND)
+		}
+	}
+}
+
+// ---- a press in a window that is not in front: it keeps the pointer until it ends
+
+struct Behind {
+	view: u64
+	held: bool
+	since: f64
+}
+
+fn behind() -> Behind = Behind { view: 0, held: false, since: 0.0 }
+
+fn press(b: Behind, view: u64, in_front: bool, now: f64) {
+	b.view = in_front ? 0 : view
+	b.held = !in_front
+	b.since = now
+}
+
+fn release(b: Behind, view: u64, now: f64) {
+	if view!=b.view||!b.held { return }
+	b.held = false
+	b.since = now
+}
+
+fn cancel(b: Behind, view: u64) {
+	if view!=b.view { return }
+	b.view = 0
+	b.held = false
+}
+
+// Samples come a little later than the release; and a button that never comes up counts for half a minute.
+fn owns_pointer(b: Behind, view: u64, now: f64) -> bool = view!=0&&view==b.view&&now-b.since<=(b.held ? 30.0 : 0.75)
+
+// ---- who holds the camera of the scene: one page at a time, by a number that never comes back
+
+const _LAST: u64 = 18446744073709551615
+const _IDLE: u64 = 4000 // milliseconds
+
+const CONFLICT = 0
+const STALE = 1
+const REORDERED = 2
+const UNAVAILABLE = 3
+const MALFORMED = 4
+
+struct Hold {
+	owner, generation, sequence, active: u64
+	acquired, retired, accepted, rejected: u64
+	why: [u64] // 5: refused, by reason
+	overflows, recovered, heartbeats, expired: u64
+}
+
+fn hold() -> Hold = Hold { owner: 0, generation: 0, sequence: 0, active: 0, acquired: 0, retired: 0, accepted: 0, rejected: 0, why: array(5, 0), overflows: 0, recovered: 0, heartbeats: 0, expired: 0 }
+
+fn reject(h: Hold, why: int) {
+	h.rejected += 1
+	h.why[why] += 1
+}
+
+fn may_recover(h: Hold, owner: u64) -> bool = owner!=0&&(h.owner==0||h.owner==owner)
+
+fn generation(h: Hold) -> u64 = h.owner!=0 ? h.generation : 0
+
+fn may_acquire(h: Hold, owner, previous: u64) -> bool {
+	if owner==0||h.generation==_LAST { return false }
+	return h.owner==owner ? previous!=0&&previous==h.generation : previous==0
+}
+
+// The new number, 0 if refused.
+fn acquire(h: Hold, owner, previous, now: u64) -> u64 {
+	if !may_acquire(h, owner, previous) {
+		reject(h, owner==0 ? MALFORMED : h.owner!=0&&h.owner!=owner ? CONFLICT : STALE)
+		return 0
+	}
+	h.owner = owner
+	h.sequence = 0
+	h.active = now
+	h.acquired += 1
+	h.generation += 1
+	return h.generation
+}
+
+fn accept(h: Hold, owner, number, sequence, now: u64) -> bool {
+	let wrong = owner==0||number==0||sequence==0 ? MALFORMED : h.owner==0 ? STALE : owner!=h.owner ? CONFLICT : number!=h.generation ? STALE : sequence<=h.sequence ? REORDERED : -1
+	if wrong>=0 {
+		reject(h, wrong)
+		return false
+	}
+	h.sequence = sequence
+	h.active = now
+	h.accepted += 1
+	return true
+}
+
+fn retire(h: Hold) {
+	if h.owner!=0 { h.retired += 1 }
+	h.owner = 0
+	h.sequence = 0
+	h.active = 0
+}
+
+// Asked before each input: a page that is silent for four seconds has lost the camera.
+fn expire(h: Hold, now: u64) -> bool {
+	if h.owner==0||now<h.active||now-h.active<_IDLE { return false }
+	h.expired += 1
+	retire(h)
+	return true
+}
+
+// ---- bytes of an effect that wait for the rest: half a minute
+
+struct Transfer {
+	id: u64
+	touched: f64 // seconds
+	bytes: [u8]
+}
+
+fn transfer() -> Transfer = Transfer { id: 0, touched: 0.0, bytes: [] }
+
+fn drop_transfer(t: Transfer) {
+	t.id = 0
+	t.touched = 0.0
+	t.bytes = []
+}
+
+fn expire_transfer(t: Transfer, now: f64, queued: bool) -> bool {
+	if t.id==0||queued||now-t.touched<30.0 { return false }
+	drop_transfer(t)
+	return true
+}
+
+// ---- operations of agents that a plugin does on its page: the first page that asks does it
+
+struct Call {
+	ticket: str
+	client: int
+	id: json.Value
+	plugin, name: str
+	deadline: f64
+	claimed: bool
+}
+
+struct Calls { all: [Call] }
+
+fn calls() -> Calls = Calls { all: [] }
+
+fn is_full(c: Calls) -> bool = len(c.all)>=16
+
+// `random`: sixteen bytes nobody can guess.
+fn begin_call(c: Calls, client: int, id: json.Value, plugin, name: str, now: f64, random: fn() -> [u8]) -> str {
+	var ticket = ""
+	while ticket==""||any(c.all, x => x.ticket==ticket) { ticket = str(digests.hex(random(), false)) }
+	push(c.all, Call { ticket, client, id, plugin, name, deadline: now+60.0, claimed: false })
+	return ticket
+}
+
+fn claim(c: Calls, ticket: str) -> bool {
+	for x in c.all {
+		if x.ticket==ticket&&!x.claimed {
+			x.claimed = true
+			return true
+		}
+	}
+	return false
+}
+
+// The call that a page answers, once.
+fn finish_call(c: Calls, ticket: str) -> Call? {
+	for i in 0..len(c.all) {
+		if c.all[i].ticket==ticket&&c.all[i].claimed { return remove(c.all, i) }
+	}
+	return none
+}
+
+fn expire_calls(c: Calls, now: f64) -> [Call] {
+	let late = filter(c.all, x => x.deadline<=now)
+	c.all = filter(c.all, x => x.deadline>now)
+	sort_by(late, x => x.ticket)
+	return late
+}
+
+fn drop_client(c: Calls, client: int) { c.all = filter(c.all, x => x.client!=client) }
+
+// ---- effects that fail while the scene is shown: said once, and with each answer to an agent
+
+struct Effects {
+	names, reasons: [str] // by name
+	general: str
+}
+
+struct Said {
+	text: str
+	is_error: bool
+}
+
+fn effects() -> Effects = Effects { names: [], reasons: [], general: "" }
+
+fn _clip(s: str) -> str = len(s)>1200 ? s[0..1200] : s
+
+fn reason_of(e: Effects, name: str) -> str {
+	let i = find(e.names, name)
+	return i<0 ? "" : e.reasons[i]
+}
+
+// `names` and `reasons`: what the renderer says now. Lines for the console; none when nothing changed.
+fn report(e: Effects, names, reasons: [str], general: str) -> [Said] {
+	let now = effects()
+	now.general = _clip(general)
+	for i in 0..len(names) {
+		if len(now.names)>=64 { break }
+		if reasons[i]==""||names[i]==""||len(names[i])>512||contains(now.names, names[i]) { continue }
+		push(now.names, names[i])
+	}
+	sort(now.names)
+	for x in now.names { push(now.reasons, _clip(reasons[find(names, x)])) }
+	let lines: [Said] = []
+	for i in 0..len(now.names) {
+		if reason_of(e, now.names[i])!=now.reasons[i] { push(lines, Said { text: $"SpectraFX '{now.names[i]}': {now.reasons[i]}", is_error: true }) }
+	}
+	for x in e.names { if !contains(now.names, x) { push(lines, Said { text: $"SpectraFX '{x}': recovered", is_error: false }) } }
+	if now.general!=""&&now.general!=e.general&&!contains(now.reasons, now.general) { push(lines, Said { text: "SpectraFX: "+now.general, is_error: true }) }
+	e.names = now.names
+	e.reasons = now.reasons
+	e.general = now.general
+	return lines
+}
+
+// What the scene says of its effects, put into the answer to an agent that works on effects.
+fn annotate(e: Effects, op: str, arguments, result: json.Value) {
+	if !starts_with(op, "fx_graph_")||js.has_key(result, "error") { return }
+	let errors: {str: json.Value} = {}
+	for i in 0..len(e.names) { errors[e.names[i]] = json.Str(e.reasons[i]) }
+	let why = reason_of(e, js.text(json.get(arguments, "name"), ""))
+	match result {
+		Obj(o) => {
+			o["sceneErrors"] = json.Obj(errors)
+			if e.general!="" { o["sceneError"] = json.Str(e.general) }
+			if why!="" { o["effectSceneError"] = json.Str(why) }
+		}
+		_ => {}
+	}
+}
+
+test "a page may name only files of the project" {
+	let root = fs.temp_dir()?
+	fs.make_dir(root+"/content/deep")?
+	fs.write(root+"/content/a.png", "x")?
+	assert ends_with(asset_file(root, "content//a.png"), "/content/a.png")
+	for x in ["", "/a", "content/", "content/../content/a.png", "./content/a.png", "content\\a.png", "c:a", "content/deep", "no.png"] { assert asset_file(root, x)=="" }
+	let f = folder(root, "content")?
+	assert f.entries[0].name=="a.png"&&!f.entries[0].is_folder&&f.entries[1].is_folder
+	fs.remove(root)?
+}
+
+test "a package gets a plain name of its own" {
+	let root = fs.temp_dir()?
+	let from = root+"/My Fire!.AIVFX"
+	let head: [u8] = [80, 75, 3, 4, 7]
+	fs.write(from, str(head))?
+	assert add_effect_package(root, from)?=="my_fire_"&&add_effect_package(root, from)?=="my_fire__1"
+	assert (add_effect_package(root, root+"/a.zip")??"")==""&&!is_effect_package("a/.aivfx")&&!is_effect_package("..")
+	fs.remove(root)?
+}
+
+fn _server_good(address: str) -> bool! {
+	check_server(address)?
+	return true
+}
+
+test "addresses of servers" {
+	for x in ["a", "a:1", "udp://a:65535", "ws://a/b?c", "::1", "[::1]:80", "[::1]"] { assert _server_good(x)??false }
+	for x in ["", "a b", "http://a", "a/b", ":80", "a:0", "a:65536", "a:", "[]:1", "[::1]80", "a:1x"] { assert !(_server_good(x)??false) }
+}
+
+test "the view of the scene keeps inside the window" {
+	let v = place_view(Spot { x: -10.0, y: 20.0, width: 110.0, height: 1000.0, dots: 2.0, visible: true }, 200.0, 100.0, 1.5)
+	assert v.x==0.0&&v.y==0.0&&v.width==100.0&&v.height==80.0&&v.pixels_w==150&&v.pixels_h==120&&v.visible
+}
+
+test "the camera belongs to one page, for a while" {
+	let h = hold()
+	assert acquire(h, 5, 0, 0)==1&&acquire(h, 6, 9, 0)==0&&acquire(h, 5, 1, 0)==2
+	assert accept(h, 5, 2, 1, 3000)&&!accept(h, 5, 2, 1, 3000)&&!expire(h, 6999)&&expire(h, 7000)
+	assert h.why[CONFLICT]==1&&h.why[REORDERED]==1&&h.retired==1&&generation(h)==0
+}
+
+test "one page answers a call" {
+	let c = calls()
+	let t = begin_call(c, 1, json.Null, "p", "n", 0.0, () => array(16, 10))
+	assert t=="0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"&&finish_call(c, t)==none&&claim(c, t)&&!claim(c, t)
+	assert len(expire_calls(c, 59.0))==0&&len(expire_calls(c, 60.0))==1
+}
+
+test "an effect that fails is told once" {
+	let e = effects()
+	assert len(report(e, ["b", "a"], ["no", "bad"], "bad"))==2&&len(report(e, ["b", "a"], ["no", "bad"], "bad"))==0
+	let x = report(e, ["b"], ["no"], "worse")
+	let answer = json.parse("{\"ok\":true}")?
+	annotate(e, "fx_graph_get", json.parse("{\"name\":\"b\"}")?, answer)
+	assert json.write(answer)=="{\"ok\":true,\"sceneErrors\":{\"b\":\"no\"},\"sceneError\":\"worse\",\"effectSceneError\":\"no\"}"
+	assert x[0].text=="SpectraFX 'a': recovered"&&x[1].text=="SpectraFX: worse"
+}

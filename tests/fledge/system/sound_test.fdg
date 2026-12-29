@@ -1,0 +1,305 @@
+// The whole sound engine with miniaudio. sound_script.txt has 1400 random calls; sound_lines.txt has what the engine in C++ gave for them: hashes of
+// every sample, states of voices, warnings, settings.
+use encoding
+use fs
+use json
+use mixer
+use mixer_clip
+use sound_device
+use sound_engine
+use sound_feed
+use sound_field
+use sound_space
+use time
+
+link "SoundDevice.c"
+link "MiniaudioHere.c"
+
+const TONE = "tone.ogg"
+
+fn _wave(i: int) -> int = int((long(i)*long(i)*7+long(i)*131)%20001)-10000
+
+fn _bits(x: f32) -> str = str(encoding.f32_bits(f64(x)))
+
+fn _bytes(s: str) -> [u8] {
+	let out: [u8] = array(len(s), 0)
+	for i in 0..len(s) { out[i] = int(s[i]) }
+	return out
+}
+
+fn _file(path: str) -> [u8]? {
+	if path==TONE { return _bytes(read_file(TONE)) }
+	if path=="bad.wav" { return _bytes("RIFFnothing") }
+	return none
+}
+
+fn _sum(x: [f32]) -> long {
+	var h: long = 2166136261
+	for v in x {
+		let b = long(encoding.f32_bits(f64(v)))
+		for i in 0..4 { h = (h^(b>>(i*8)&255))*16777619&0xFFFFFFFF }
+	}
+	return h
+}
+
+fn _peak(x: [f32]) -> f32 {
+	var most: f32 = 0.0
+	for v in x { most = max(most, abs(v)) }
+	return most
+}
+
+struct Trial {
+	e: sound_engine.SoundEngine
+	bank: json.Value
+	travel: sound_field.SoundTravel
+	field: bool
+	feed: sound_feed.SoundFeed
+	clip: mixer_clip.Clip
+	written: int
+	voices: [long]
+}
+
+fn _new() -> Trial! {
+	let e = sound_engine.new_engine(sound_device.door())
+	let s = sound_engine.usual_setup()
+	s.device = false
+	s.voices = 12
+	sound_engine.open(e, s)
+	let c = sound_field.usual()
+	c.corner = sound_field.spot(-20.0, 0.0, -20.0)
+	c.cell = 1.0
+	c.nx = 40
+	c.ny = 4
+	c.nz = 40
+	c.slice = 300
+	let travel = sound_field.new_travel(c)
+	sound_field.box(travel.space, sound_field.spot(0.0, 2.0, 3.0), sound_field.spot(30.0, 4.0, 0.3), 0.2, "brick")
+	sound_field.box(travel.space, sound_field.spot(5.0, 2.0, -8.0), sound_field.spot(0.3, 4.0, 14.0), 0.0, "glass")
+	sound_field.open(travel.space, sound_field.spot(-4.0, 1.0, 3.0), sound_field.spot(2.0, 2.0, 2.0), 0.2)
+	let samples: [i16] = array(8820, 0)
+	for i in 0..len(samples) { samples[i] = _wave(i) }
+	return Trial {
+		e, bank: json.parse(read_file("sound_bank.json"))?, travel, field: false, feed: sound_feed.new_feed(22050, 8000), clip: mixer_clip.new_clip(samples, 1, 22050),
+		written: 0, voices: []
+	}
+}
+
+fn _flag(b: bool) -> str = b ? "1" : "0"
+
+fn _render(t: Trial, frames: int) -> str {
+	let out = array(frames*2, f32(0.0))
+	sound_engine.render(t.e, out, frames)
+	return $"{_sum(out)} {sound_engine.active(t.e)} {_bits(_peak(out))}"
+}
+
+fn _built(t: Trial, text: str) -> str {
+	match sound_engine.build_music(t.e, "files", json.parse(text)??json.Value.Null, _file) {
+		ok(b) => return _flag(sound_engine.replace_music(t.e, b.list, 0.1))+" "+(len(b.warnings)>0 ? b.warnings[0] : "")
+		err(why) => return "0 "+why
+	}
+}
+
+fn _said(t: Trial, id: long) -> str {
+	push(t.voices, id)
+	return str(id)
+}
+
+// What a line of the script gives, none for nothing.
+fn _do(t: Trial, k: str, w: [str]) -> str? {
+	let e = t.e
+	let x = map(w, s => is_f64(s) ? f32(f64(s)) : f32(0.0))
+	let n = map(w, s => is_f64(s)&&!contains(s, ".") ? int(s) : 0)
+	let v = len(t.voices)==0||len(w)==0 ? sound_engine.NOBODY : t.voices[len(t.voices)-1-max(n[0], 0)%len(t.voices)]
+	match k {
+		"load" => {
+			var why = ""
+			match sound_engine.load(e, t.bank, _file) {
+				ok => {}
+				err(what) => { why = what }
+			}
+			return _flag(why=="")+$" {len(e.sounds)} {len(e.warnings)} {why}"+join(map(e.warnings, s => "\n  "+s), "")
+		}
+		"play" => {
+			let p = sound_engine.at(x[4], x[5], x[6])
+			p.volume = x[1]
+			p.pitch = x[2]
+			p.placed = n[3]!=0
+			p.pan = x[7]
+			p.variant = n[8]
+			p.start = x[9]
+			p.loop = n[10]
+			if w[0]=="speech" { p.clip = t.clip }
+			let id = sound_engine.play_name(e, w[0], p)
+			return id!=0 ? _said(t, id) : "0"
+		}
+		"render" => return _render(t, n[0])
+		"update" => {
+			sound_engine.update(e, f64(w[0]))
+			if t.field { return _flag(sound_engine.travel(e, t.travel)) }
+		}
+		"state" => {
+			let s = sound_engine.state(e, v)
+			return _flag(s.playing)+" "+_flag(s.paused)+" "+_bits(s.time)
+		}
+		"stop" => sound_engine.stop(e, v, x[1])
+		"stopall" => sound_engine.stop_all(e, x[0], n[1])
+		"change" => {
+			let c = sound_engine.VoiceChange { volume: none, pan: none, pitch: none }
+			if w[1]!="-" { c.volume = x[1] }
+			if w[2]!="-" { c.pan = x[2] }
+			if w[3]!="-" { c.pitch = x[3] }
+			sound_engine.change(e, v, c)
+		}
+		"hold" => sound_engine.pause_voice(e, v, n[1]!=0)
+		"seek" => sound_engine.seek(e, v, x[1])
+		"move" => sound_engine.move(e, v, x[1], x[2], x[3])
+		"listen" => {
+			sound_engine.listen(e, mixer.MixEar { at: sound_field.spot(x[0], x[1], x[2]), ahead: sound_field.spot(x[3], 0.0, x[4]), up: sound_field.spot(0.0, 1.0, 0.0), hearing: x[5] })
+		}
+		"above" => sound_engine.listen_above(e, x[0], x[1], x[2], x[3])
+		"field" => {
+			t.field = n[0]!=0
+			if t.field {
+				sound_field.box(t.travel.space, sound_field.spot(f32(len(t.voices)%9), 2.0, 9.0), sound_field.spot(1.0, 4.0, 1.0), 0.0, "metal")
+				sound_engine.travel_now(e, t.travel)
+			} else { sound_engine.set_field(e, none) }
+			if let f = e.field { return _bits(f.room.seconds) }
+			return "0"
+		}
+		"audible" => return _bits(sound_engine.audible(e, sound_engine.find(e, w[0]), x[1], x[2], x[3]))
+		"music" => return _flag(sound_engine.play_music(e, w[0], x[1]))+" "+e.playing
+		"quiet" => sound_engine.stop_music(e, x[0])
+		"intensity" => sound_engine.set_intensity(e, x[0])
+		"gain" => sound_engine.set_music_gain(e, x[0])
+		"master" => sound_engine.set_master(e, x[0])
+		"volume" => sound_engine.set_volume(e, n[0], x[1])
+		"on" => sound_engine.set_on(e, n[0], n[1]!=0)
+		"mute" => sound_engine.mute(e, n[0]!=0)
+		"head" => sound_engine.set_headphones(e, n[0])
+		"save" => return replace(sound_engine.save_settings(e), "\n", ";")
+		"settings" => sound_engine.load_settings(e, "master 0.7\nsfx 0.9\nmuted 0\nheadphones 1\n")
+		"clip" => {
+			let p = sound_engine.at(x[3], 0.0, x[4])
+			p.volume = x[0]
+			p.pitch = x[1]
+			p.placed = n[2]!=0
+			p.loop = n[5]
+			let d = mixer.MixDistance { least: 12.0, most: 60.0, rolloff: 1.0, air: 1.0, reverb: 1.0, model: mixer.INVERSE }
+			return _said(t, sound_engine.play_clip(e, t.clip, p, sound_engine.UI, d))
+		}
+		"feed" => {
+			let p = sound_engine.at(x[2], 0.0, x[3])
+			p.volume = x[0]
+			p.placed = n[1]!=0
+			return _said(t, sound_engine.play_feed(e, t.feed, sound_engine.VOICE, p, e.bank.distance, 100, x[4]))
+		}
+		"write" => {
+			let s = array(n[0], f32(0.0))
+			for i in 0..n[0] { s[i] = f32(_wave(t.written+i))/10000.0 }
+			t.written += n[0]
+			return str(sound_feed.write(t.feed, s, len(s)))+" "+str(sound_feed.missed(t.feed))
+		}
+		"swap" => return _flag(sound_engine.replace_clips(e, sound_engine.find(e, "sword"), [t.clip, t.clip]))
+		"build" => return _built(t, "{\"layers\": [{\"file\": \"tone.ogg\"}, {\"file\": \"tone.ogg\", \"intensity\": 0.5}], \"loopEnd\": 0.5, \"bpm\": 120}")
+		"again" => return _built(t, "{\"file\": \"lost.ogg\"}")
+		"seconds" => return _bits(sound_engine.seconds(e, sound_engine.find(e, w[0]), 0))
+		_ => assert false
+	}
+	return none
+}
+
+test "the same calls give the samples of the engine in C++" {
+	let t = _new()?
+	let wanted = split(trim(read_file("sound_lines.txt")), "\n")
+	var at = 0
+	var wrong = 0
+	for line in split(trim(read_file("sound_script.txt")), "\n") {
+		let w = split(line, " ")
+		if let got = _do(t, w[0], w[1..]) {
+			for one in split(w[0]+" "+got, "\n") {
+				if wrong<12&&(at>=len(wanted)||trim(wanted[at])!=trim(one)) {
+					wrong++
+					print($"line {at+1}, {line}: {one}")
+					print(at<len(wanted) ? "  C++: "+wanted[at] : "  C++: nothing")
+				}
+				at++
+			}
+		}
+	}
+	assert wrong==0&&at==len(wanted)
+}
+
+fn _pages() -> int = int(split(read_file("/proc/self/statm"), " ")[1])
+
+fn _on(e: sound_engine.SoundEngine) -> bool {
+	sound_engine.update(e, 0.01)
+	return true
+}
+
+fn _until(done: fn() -> bool) -> bool {
+	for i in 0..300 {
+		if done() { return true }
+		time.sleep(10)
+	}
+	return false
+}
+
+test "a real thread plays, records and stops" {
+	let e = sound_engine.new_engine(sound_device.door())
+	let s = sound_engine.usual_setup()
+	s.no_hardware = true
+	s.recording = "heard.wav"
+	sound_engine.open(e, s)
+	assert e.has_device&&sound_engine.rate(e)>0
+	sound_engine.load(e, json.parse(read_file("sound_bank.json"))?, _file)?
+	let hum = sound_engine.play_name(e, "hum", sound_engine.usual_params())
+	assert hum!=0&&sound_engine.play_music(e, "calm", 0.1)
+	assert _until(() => _on(e)&&sound_engine.state(e, hum).time>0.2)
+	sound_engine.pause(e, true)
+	let held = sound_engine.state(e, hum).time
+	time.sleep(60)
+	sound_engine.update(e, 0.06)
+	assert sound_engine.state(e, hum).time==held
+	sound_engine.pause(e, false)
+	assert _until(() => _on(e)&&sound_engine.state(e, hum).time!=held)
+	sound_engine.stop(e, hum, 0.0)
+	assert _until(() => _on(e)&&!sound_engine.state(e, hum).playing)
+	sound_engine.close(e)
+	let kept = sound_device.decode(_bytes(read_file("heard.wav")), 0, 0)?
+	assert kept.channels==2&&kept.rms>0.001&&mixer_clip.seconds(kept)>0.2
+}
+
+test "the microphone of nothing gives silence, a source its samples" {
+	let m = sound_device.new_microphone()
+	let s = sound_device.usual_listening()
+	s.no_hardware = true
+	assert sound_device.listen(m, s)&&_until(() => sound_device.heard(m)>2000)
+	let out = array(1000, f32(1.0))
+	assert sound_device.read(m, out, 1000)==1000&&_peak(out)==0.0
+	sound_device.pause(m, true)
+	assert sound_device.heard(m)==0
+	sound_device.pause(m, false)
+	assert _until(() => sound_device.heard(m)>0)
+	sound_device.listen_to_source(m, 16000)
+	sound_device.give(m, [0.5, -0.25])
+	assert sound_device.read(m, out, 10)==2&&out[0]==0.5&&out[1]==-0.25
+	sound_device.free(m)
+}
+
+test "a long run keeps no memory" {
+	let t = _new()?
+	sound_engine.load(t.e, t.bank, _file)?
+	sound_engine.play_music(t.e, "calm", 0.0)
+	let out = array(1024, f32(0.0))
+	var before = 0
+	for i in 0..9000 {
+		if i==3000 { before = _pages() }
+		sound_engine.play_name(t.e, i%3==0 ? "sword" : i%3==1 ? "coin" : "clang", sound_engine.at(f32(i%40)-20.0, 1.0, 5.0))
+		sound_engine.listen_above(t.e, f32(i%7), 0.0, 0.1, 20.0)
+		sound_engine.travel(t.e, t.travel)
+		sound_engine.update(t.e, 0.01)
+		sound_engine.render(t.e, out, 512)
+	}
+	print($"{_pages()-before} pages more")
+	assert _pages()-before<256
+}

@@ -1,0 +1,534 @@
+// Snow on the cells of planets in a world of entities, and the tracks in it (engine/world/PhysisPlanetSnowBridge.h, PhysisPlanetSnowIntegration.h,
+// PhysisPlanetSnowContacts.h). Only the cells that the game names have snow, each is an entity. The rules are in planet_snow.fdg, snow_volume.fdg
+// and snow_tracks.fdg, the planets in game/surface.fdg. The ground itself is only read: digging does not change how much snow a cell has.
+use archive
+use cube_sphere as sphere
+use ecs
+use ecs_world
+use game/cube_sphere
+use game/num
+use game/outside
+use game/pairs
+use game/surface
+use game/vec
+use nature_air as skies
+use nature_parts as parts
+use nature_world as nw
+use planet_snow
+use real
+use snow
+use snow_prints as prints
+use snow_tracks as tracks
+use snow_volume
+use space
+use world_saves as saves
+
+const MOST_CELLS = 4096
+const MOST_AREA: long = 1000000000000 // cm^2 of all cells
+const AREA = 0 // places in a column, see snow_volume.VOLUME
+const WATER = 1
+const BULK = 2
+const TAKEN = 7
+const REFUSED = 8
+const MELTED = 9
+
+// A cell of a body.
+struct Key {
+	body: str
+	face, x, y: int
+}
+
+// The snow of a cell. It is never changed in place, a new one takes its place.
+struct Cell {
+	key: Key
+	radius: num.Num // of the body, and cells along a side of its faces, when the snow began
+	side: int
+	column: [long]
+}
+
+struct Snow {
+	n: parts.Nature[num.Num] // the weather of a flat map, for `mapped`
+	w: ecs_world.World
+	cell: ecs_world.Pool[Cell]
+	there: bool
+	rules: [u32] // those of snow.fdg
+	tick: u64
+	area: long
+	many: long
+}
+
+struct Seed {
+	key: Key
+	water, depth: num.Num
+}
+
+struct Spot {
+	key: Key
+	body, cell: int
+	ground, up: vec.V3
+}
+
+struct Weather {
+	key: Key // of the cell that was asked for
+	tick: u64
+	snowfall, warm, freezes: num.Num
+	wind: vec.V3 // m/s along the axes of the body
+}
+
+value struct Moved {
+	from, to: ecs.Entity
+	water: long
+}
+
+struct Receipt {
+	tick: u64
+	before, after, taken, refused, melted, moved: long
+	moves: [Moved]
+}
+
+fn snow_on(n: parts.Nature[num.Num]) -> Snow = Snow { n, w: n.w, cell: ecs_world.member(n.w), there: false, rules: array(9, 0), tick: 0, area: 0, many: 0 }
+
+fn before(a, b: Key) -> bool {
+	if a.body!=b.body { return a.body<b.body }
+	if a.face!=b.face { return a.face<b.face }
+	return a.y!=b.y ? a.y<b.y : a.x<b.x
+}
+fn same(a, b: Key) -> bool = a.face==b.face&&a.x==b.x&&a.y==b.y&&a.body==b.body
+
+fn sound_planets(s: surface.Surface) -> bool {
+	if s.w<=0||s.tab==none||s.h<=0||len(s.bodies)==0||len(s.bodies)>surface.MAX_BODIES||long(s.w)*long(s.h)>2147483647 { return false }
+	for i in 0..len(s.bodies) {
+		for j in 0..i {
+			if s.bodies[i].id==s.bodies[j].id { return false }
+		}
+	}
+	let t = pairs.the(s.tab)
+	let n = long(s.w)*long(s.h)
+	return len(t.dir)==n&&len(t.nb)==8*n&&len(t.body_of_row)==s.h&&len(t.cs)==len(s.bodies)
+}
+
+fn _has_ground(b: surface.BodyDef) -> bool = b.kind==surface.BodyKind.Planet||b.kind==surface.BodyKind.Moon
+
+struct _At {
+	body, cell: int
+}
+
+fn _resolve(s: surface.Surface, k: Key) -> _At? {
+	if len(k.body)==0||len(k.body)>128||k.face<0||k.face>=6 { return none }
+	let body = surface.find_body(s, k.body)
+	if body<0 { return none }
+	let b = s.bodies[body]
+	if !_has_ground(b)||!(num.zero()<b.radius)||num.of(1500)<b.radius { return none }
+	if b.face_size<=0||b.face_size>s.w||b.face_size>s.h/6||b.row_base<0||long(b.row_base)+long(b.face_size)*6>s.h { return none }
+	let cube = surface.cube_of(s, body)
+	if cube_sphere.face_size(cube)!=b.face_size||k.x<0||k.y<0||k.x>=b.face_size||k.y>=b.face_size { return none }
+	let side = long(b.face_size)+1
+	if b.corner_base>len(s.corners)||6*side*side>len(s.corners)-b.corner_base { return none }
+	let row = long(b.row_base)+long(k.face)*long(b.face_size)+k.y
+	if row<0||row>=s.h||pairs.the(s.tab).body_of_row[int(row)]!=body { return none }
+	return _At { body, cell: int(row*long(s.w)+k.x) }
+}
+
+fn _area(s: surface.Surface, body: int, k: Key) -> long {
+	let cube = surface.cube_of(s, body)
+	let radius = s.bodies[body].radius
+	let list: [num.Num] = []
+	for i in 0..4 {
+		let p = cube_sphere.corner_dir(cube, k.face, k.x+i%2, k.y+i/2)*radius
+		push(list, p.x)
+		push(list, p.y)
+		push(list, p.z)
+	}
+	return planet_snow.area(list)
+}
+
+// The area of a cell on the round body in cm^2. None for one that is not there or too large.
+fn area(s: surface.Surface, k: Key) -> long? {
+	if !sound_planets(s) { return none }
+	if let at = _resolve(s, k) {
+		let a = _area(s, at.body, k)
+		if a>0&&a<=snow_volume.MOST_AREA { return a }
+	}
+	return none
+}
+
+fn column(area: long, water, depth: num.Num, rules: [u32]) -> [long]? {
+	if !nw.sound_snow_rules(rules)||area<=0||area>snow_volume.MOST_AREA||!snow.sound(water, depth, rules) { return none }
+	let v: [long] = array(snow_volume.VOLUME, 0)
+	v[AREA] = area
+	v[WATER] = area*num.steps(water)
+	v[BULK] = area*num.steps(depth)
+	snow_volume.fit(v, 0, rules)
+	return v
+}
+
+// Before the first tick. False, and nothing has changed, if a cell is named twice, is not there or cannot have such snow.
+fn begin(p: Snow, s: surface.Surface, seeds: [Seed], rules: [u32]) -> bool {
+	if !sound_planets(s)||!nw.sound_snow_rules(rules)||p.there||p.n.snowy||len(p.cell.data)>0||len(seeds)==0||len(seeds)>MOST_CELLS { return false }
+	let order = seeds[..]
+	sort_by(order, (a, b) => before(a.key, b.key))
+	let cells: [Cell] = []
+	var all: long = 0
+	for seed in order {
+		if len(cells)>0&&same(cells[len(cells)-1].key, seed.key) { return false }
+		if let at = _resolve(s, seed.key) {
+			let a = _area(s, at.body, seed.key)
+			if a==0||a>MOST_AREA-all { return false }
+			let b = s.bodies[at.body]
+			if let v = column(a, seed.water, seed.depth, rules) { push(cells, Cell { key: seed.key, radius: b.radius, side: b.face_size, column: v }) } else { return false }
+			all += a
+		} else { return false }
+	}
+	for c in cells { ecs_world.put(p.cell, ecs_world.create(p.w.entities), c) }
+	p.there = true
+	p.rules = rules[..]
+	p.tick = 0
+	p.area = all
+	p.many = len(cells)
+	return true
+}
+
+struct _Work {
+	who: ecs.Entity
+	cell: Cell
+	at: _At
+}
+
+fn _known(p: Snow, s: surface.Surface, e: ecs.Entity) -> _Work? {
+	let r = ecs_world.row(p.cell, e)
+	if r<0||!ecs_world.alive(p.w.entities, e)||ecs_world.has(p.n.ground, e) { return none }
+	let c = p.cell.data[r]
+	if let at = _resolve(s, c.key) {
+		let b = s.bodies[at.body]
+		if c.radius==b.radius&&c.side==b.face_size&&nw.sound_snow_rules(p.rules)&&snow_volume.sound(c.column, 0, p.rules) { return _Work { who: e, cell: c, at } }
+	}
+	return none
+}
+
+// All cells in the order of their keys, none if one of them cannot be.
+fn _all(p: Snow, s: surface.Surface, measure: bool) -> [_Work]? {
+	if !sound_planets(s)||!nw.sound_snow_rules(p.rules)||p.n.snowy||p.many<=0||p.many>MOST_CELLS||len(p.cell.data)!=p.many { return none }
+	let out: [_Work] = []
+	var all: long = 0
+	for e in p.cell.owner {
+		if let w = _known(p, s, e) {
+			let a = w.cell.column[AREA]
+			if measure&&_area(s, w.at.body, w.cell.key)!=a||a>MOST_AREA-all { return none }
+			all += a
+			push(out, w)
+		} else { return none }
+	}
+	if all!=p.area { return none }
+	sort_by(out, (a, b) => before(a.cell.key, b.cell.key))
+	for i in 1..len(out) {
+		if same(out[i-1].cell.key, out[i].cell.key) { return none }
+	}
+	return out
+}
+
+fn _spot(s: surface.Surface, k: Key, at: _At) -> Spot = Spot { key: k, body: at.body, cell: at.cell, ground: surface.cell_center(s, at.cell), up: surface.cell_dir(s, at.cell) }
+
+fn sound_weather(w: Weather, k: Key, now: u64) -> bool {
+	let warm = num.of(80)
+	let gale = num.of(100)
+	if !same(w.key, k)||w.tick!=now||!real.in_range(w.snowfall, num.zero(), num.one()) { return false }
+	return real.in_range(w.warm, -warm, warm)&&real.in_range(w.freezes, -warm, warm)&&real.in_range(w.wind.x, -gale, gale)&&real.in_range(w.wind.y, -gale, gale)&&real.in_range(w.wind.z, -gale, gale)
+}
+
+// The weather of a cell of a flat map for a planet: the game says which cell stands for which and how its wind blows there.
+fn mapped(p: Snow, at: Spot, now: u64, k: Key, from: ecs.Entity, wind: vec.V3) -> Weather? {
+	let n = p.n
+	let c = ecs_world.row(n.cell, from)
+	let a = ecs_world.row(n.air, from)
+	if !same(k, at.key)||!n.begun||c<0||a<0||n.tick!=now||n.grid.wide<=0||n.grid.deep<=0||long(n.grid.wide)*long(n.grid.deep)!=long(len(n.list)) { return none }
+	let x = long(n.cell.data[c].x)-long(n.grid.x0)
+	let z = long(n.cell.data[c].z)-long(n.grid.z0)
+	if x<0||z<0||x>=n.grid.wide||z>=n.grid.deep { return none }
+	let i = int(z*long(n.grid.wide)+x)
+	if !ecs.same(n.list[i], from)||!nw.is_awake(n, i) { return none }
+	let m = ecs_world.row(n.matter, from)
+	let air = n.air.data[a]
+	let w = Weather {
+		key: at.key, tick: now, snowfall: real.held(n.zero, air.snow), warm: real.held(n.zero, air.warm),
+		freezes: m>=0 ? real.held(n.zero, n.matter.data[m].freezes) : n.zero, wind
+	}
+	if !sound_weather(w, at.key, now) { return none }
+	return w
+}
+
+// The next tick. `weather` tells what it is like at a cell, or none if it does not know. None, and nothing has changed, if something is not sound.
+fn tick(p: Snow, s: surface.Surface, now: u64, weather: fn(Spot, u64) -> Weather?) -> Receipt? {
+	if !p.there||p.tick==18446744073709551615||now!=p.tick+1 { return none }
+	if let all = _all(p, s, false) {
+		let columns: [long] = []
+		let air: [num.Num] = []
+		let ways: [num.Num] = []
+		let places: [int] = []
+		let bodies: [int] = []
+		let next: [int] = []
+		for w in all {
+			if let seen = weather(_spot(s, w.cell.key, w.at), now) {
+				if !sound_weather(seen, w.cell.key, now) { return none }
+				for n in [seen.snowfall, seen.warm-seen.freezes, seen.wind.x, seen.wind.y, seen.wind.z] { push(air, n) }
+			} else { return none }
+			for n in w.cell.column { push(columns, n) }
+			let up = surface.cell_dir(s, w.at.cell)
+			_put(ways, up)
+			for k in 0..4 {
+				let to = surface.neighbor(s, w.at.cell, k)
+				let open = to>=0&&long(to)<long(s.w)*long(s.h)&&surface.body_of_cell(s, to)==w.at.body
+				push(next, open ? to : -1)
+				_put(ways, open ? _way(up, surface.cell_dir(s, to)) : vec.new_v3())
+			}
+			push(places, w.at.cell)
+			push(bodies, w.at.body)
+		}
+		let totals: [long] = array(planet_snow.TOTALS, 0)
+		let moves = planet_snow.tick(columns, air, ways, places, bodies, next, p.rules, totals)
+		if totals[6]==0 { return none }
+		for i in 0..len(all) {
+			let at = i*snow_volume.VOLUME
+			_write(p, all[i].who, all[i].cell, columns[at..at+snow_volume.VOLUME])
+		}
+		p.tick = now
+		let out: [Moved] = []
+		for i in 0..len(moves)/3 { push(out, Moved { from: all[int(moves[3*i])].who, to: all[int(moves[3*i+1])].who, water: moves[3*i+2] }) }
+		return Receipt { tick: now, before: totals[0], taken: totals[1], refused: totals[2], melted: totals[3], moved: totals[4], after: totals[5], moves: out }
+	}
+	return none
+}
+
+fn _put(list: [num.Num], v: vec.V3) {
+	push(list, v.x)
+	push(list, v.y)
+	push(list, v.z)
+}
+
+fn _write(p: Snow, e: ecs.Entity, c: Cell, v: [long]) {
+	let r = ecs_world.row(p.cell, e)
+	ecs_world.changes(p.cell, r)
+	p.cell.data[r] = Cell { key: c.key, radius: c.radius, side: c.side, column: v }
+}
+
+// Along the ground from `up` to another direction.
+fn _way(up, to: vec.V3) -> vec.V3 {
+	let d = to-up*vec.dot(up, to)
+	let u = sphere.unit(space.Three { x: d.x, y: d.y, z: d.z })
+	return vec.V3 { x: u.x, y: u.y, z: u.z }
+}
+
+// The snow of a cell as one sees it. Water, depth and what melted in metres, and the exact volumes.
+struct Seen {
+	spot: Spot
+	water, depth, density, melted: num.Num
+	tick: u64
+	top: vec.V3
+	area, volume, lost: long
+}
+
+fn _deep(units, area: long) -> num.Num = area!=0 ? num.from_steps((units+area-1)/area) : num.zero()
+
+fn seen(p: Snow, s: surface.Surface, e: ecs.Entity) -> Seen? {
+	if !p.there||p.n.snowy||!sound_planets(s) { return none }
+	if let w = _known(p, s, e) {
+		let v = w.cell.column
+		let spot = _spot(s, w.cell.key, w.at)
+		let depth = _deep(v[BULK], v[AREA])
+		return Seen {
+			spot, water: _deep(v[WATER], v[AREA]), depth, density: num.from_steps(long(snow_volume.share(65536, u64(v[WATER]), u64(v[BULK])))),
+			melted: num.from_steps(v[MELTED]/v[AREA]), tick: p.tick, top: spot.ground+spot.up*depth, area: v[AREA], volume: v[WATER], lost: v[MELTED]
+		}
+	}
+	return none
+}
+
+// ---- tracks ----
+
+fn done(p: Snow, now: u64) -> bool = p.there&&nw.sound_snow_rules(p.rules)&&p.tick==now&&!p.n.snowy
+
+// What lies on a cell after tick `now`.
+fn lies(p: Snow, s: surface.Surface, now: u64, e: ecs.Entity) -> prints.Lies? {
+	if !done(p, now)||!sound_planets(s) { return none }
+	if let w = _known(p, s, e) {
+		let v = w.cell.column
+		return prints.Lies {
+			area: v[AREA], bulk: v[BULK], least: snow_volume.bulk(v[WATER], long(p.rules[snow.DENSE])),
+			fresh: snow_volume.bulk(v[TAKEN], long(p.rules[snow.LOOSE]))/v[AREA], awake: true
+		}
+	}
+	return none
+}
+
+// A place on a cell: its part of the column, and where it is in 1/65536 of the cell.
+struct Found {
+	site: prints.Site
+	u, v: long
+}
+
+// The part of a cell under a place on a body. That something touches the snow there is for the caller to know.
+fn site_at(p: Snow, t: prints.Prints, s: surface.Surface, name: str, at: vec.V3) -> Found? {
+	if !t.there||!p.there||t.kind!=prints.PLANET||!tracks.sound_rules(t.rules)||!sound_planets(s)||p.many>MOST_CELLS||len(p.cell.data)!=p.many { return none }
+	let body = surface.find_body(s, name)
+	if body<0 { return none }
+	let middle = surface.anchor(body)
+	let half = num.of(surface.BODY_SPACING/2)
+	if at.x<middle.x-half||!(at.x<middle.x+half)||at.y<-half||half<at.y||at.z<-half||half<at.z||at==middle { return none }
+	if !surface.on_sphere(at)||surface.body_at(s, at)!=body { return none }
+	let b = s.bodies[body]
+	if !surface.has_surface(b)||!_has_ground(b) { return none }
+	let face = [0]
+	let u = [num.zero()]
+	let v = [num.zero()]
+	outside.cube_sphere_face_from_dir(surface.cube_of(s, body), at-middle, face, u, v)
+	let x = int(min(max(num.floored(u[0]), 0), b.face_size-1))
+	let y = int(min(max(num.floored(v[0]), 0), b.face_size-1))
+	let k = Key { body: name, face: face[0], x, y }
+	if let r = _resolve(s, k) {
+		if r.body!=body||surface.cell_at(s, at)!=r.cell { return none }
+	} else { return none }
+	var target = ecs.nobody()
+	for i in 0..len(p.cell.data) {
+		if !ecs_world.alive(p.w.entities, p.cell.owner[i])||!same(p.cell.data[i].key, k) { continue }
+		if target.index!=-1 { return none }
+		target = p.cell.owner[i]
+	}
+	if target.index==-1||!_is_known(p, s, target) { return none }
+	let sides = long(t.rules[tracks.PARTS])
+	let du = _inside(u[0], x)
+	let dv = _inside(v[0], y)
+	return Found { site: prints.Site { column: target, u: int(min(sides-1, du*sides/65536)), v: int(min(sides-1, dv*sides/65536)) }, u: du, v: dv }
+}
+
+fn _is_known(p: Snow, s: surface.Surface, e: ecs.Entity) -> bool {
+	if let c = lies(p, s, p.tick, e) { return true }
+	return false
+}
+
+fn _inside(at: num.Num, cell: int) -> long = min(max(num.steps(at)-long(cell)*65536, 0), 65536)
+
+// Before the first tick, after `begin`.
+fn begin_tracks(p: Snow, t: prints.Prints, s: surface.Surface, rules: [u32], rate: long) -> int! {
+	let own = rules[..]
+	own[tracks.RATE] = rate
+	let wrong = "PHYSIS invalid planet snow contact setup"
+	if !done(p, 0)||t.there||!tracks.sound_rules(own)||own[tracks.RATE]!=p.rules[snow.RATE] { fail(wrong) }
+	let sides = long(own[tracks.PARTS])
+	if let all = _all(p, s, true) {
+		for w in all {
+			if w.cell.column[AREA]<sides*sides { fail(wrong) }
+		}
+	} else { fail(wrong) }
+	prints.begin(t, own, prints.PLANET)
+	return 0
+}
+
+// Presses the snow of tick `now` down, after `tick`. Nothing changes if something is not sound.
+fn press(p: Snow, t: prints.Prints, s: surface.Surface, now: u64) -> bool {
+	if !t.there||!p.there||t.rules[tracks.RATE]!=p.rules[snow.RATE]||!done(p, now)||!sound_planets(s) { return false }
+	if let next = prints.plan(t, now, prints.PLANET, e => lies(p, s, now, e)) {
+		let news: [[long]] = []
+		for c in next.sunk {
+			let v = p.cell.data[ecs_world.row(p.cell, c.column)].column[..]
+			v[BULK] = c.bulk
+			if !snow_volume.sound(v, 0, p.rules) { return false }
+			push(news, v)
+		}
+		for i in 0..len(news) {
+			let e = next.sunk[i].column
+			_write(p, e, p.cell.data[ecs_world.row(p.cell, e)], news[i])
+		}
+		prints.take(t, next)
+		return true
+	}
+	return false
+}
+
+// How deep the tracks are at a place, without steps, flat at the edges of a cell.
+fn relief(p: Snow, t: prints.Prints, s: surface.Surface, name: str, at: vec.V3) -> num.Num {
+	if let f = site_at(p, t, s, name, at) {
+		if t.tick==p.tick { return num.from_steps(prints.relief(t, f.site.column, f.u, f.v)) }
+	}
+	return num.zero()
+}
+
+// ---- saves ----
+
+fn saved(p: Snow) -> [saves.Part] = [
+	saves.Part { name: "physis.planet_snow_cell", version: 1, go: a => saves.pool(a, p.w, p.cell, _no_cell(), (e, c) => _cell(a, c)) },
+	saves.Part { name: "physis.planet_snowpack_state", version: 1, go: a => _state(a, p) }
+]
+
+fn _no_cell() -> Cell = Cell { key: Key { body: "", face: 0, x: 0, y: 0 }, radius: num.zero(), side: 0, column: array(snow_volume.VOLUME, 0) }
+
+fn _cell(a: archive.Archive, c: Cell) -> Cell {
+	let body = archive.text(a, c.key.body)
+	let face = archive.signed(a, c.key.face, 4)
+	let x = archive.signed(a, c.key.x, 4)
+	let y = archive.signed(a, c.key.y, 4)
+	let radius = archive.number(a, c.radius)
+	let side = archive.signed(a, c.side, 4)
+	let v: [long] = []
+	for n in c.column { push(v, archive.wide(a, n, 8)) }
+	return Cell { key: Key { body, face, x, y }, radius, side, column: v }
+}
+
+fn _state(a: archive.Archive, p: Snow) { p.there = saves.once(a, p.there, () => _state_now(a, p)) }
+fn _state_now(a: archive.Archive, p: Snow) {
+	for i in 0..len(p.rules) { p.rules[i] = archive.wide(a, p.rules[i], 4) }
+	p.tick = archive.unsigned(a, p.tick)
+	p.area = archive.wide(a, p.area, 8)
+	p.many = archive.wide(a, p.many, 4)
+}
+
+// Whether a save that was read fits the game: its rules and the cells that it named.
+fn fits(p: Snow, s: surface.Surface, seeds: [Seed], rules: [u32]) -> bool {
+	if !p.there { return false }
+	for i in 0..len(rules) {
+		if p.rules[i]!=rules[i] { return false }
+	}
+	let keys = map(seeds, g => g.key)
+	sort_by(keys, before)
+	if let all = _all(p, s, true) {
+		if len(all)!=len(keys) { return false }
+		for i in 0..len(keys) {
+			if !same(all[i].cell.key, keys[i]) { return false }
+		}
+		return true
+	}
+	return false
+}
+
+fn tracks_fit(p: Snow, t: prints.Prints, s: surface.Surface, rules: [u32], rate: long) -> bool {
+	let own = rules[..]
+	own[tracks.RATE] = rate
+	return prints.fits(t, own, prints.PLANET, now => done(p, now), e => lies(p, s, t.tick, e))
+}
+
+test "a step in the snow of a moon" {
+	let moon = surface.BodyDef { id: "moon", kind: surface.BodyKind.Moon, radius: num.of(40), face_size: 3, sea_level: num.zero(), orbit_altitude: num.of(10), parent: -1, orbit_radius: num.zero(), orbit_period: num.zero(), orbit_phase: num.zero(), pos: vec.new_v3(), row_base: 0, corner_base: 0 }
+	let s = surface.Surface { bodies: [moon], start_body: 0, w: 0, h: 0, corners: [], tab: none }
+	surface.surface_build(s)
+	let n = parts.nature(ecs_world.world(), num.zero())
+	let p = snow_on(n)
+	let t = prints.prints(n.w)
+	let rules: [u32] = nw.options(num.zero()).snow_rules[..]
+	rules[snow.RATE] = 20
+	let seeds: [Seed] = []
+	for face in 0..6 {
+		for i in 0..9 { push(seeds, Seed { key: Key { body: "moon", face, x: i%3, y: i/3 }, water: num.one(), depth: snow.depth(num.one(), long(rules[snow.LOOSE])) }) }
+	}
+	assert !begin(p, s, [seeds[0], seeds[0]], rules)&&begin(p, s, seeds, rules)&&!begin(p, s, seeds, rules)
+	assert int(begin_tracks(p, t, s, prints.usual_rules(), 20)??-1)==0
+	let calm = tick(p, s, 1, (at, now) => some_weather(at, now))
+	assert calm!=none&&tick(p, s, 1, (at, now) => some_weather(at, now))==none
+	let up = vec.V3 { x: num.zero(), y: num.of(40), z: num.zero() }
+	if let f = site_at(p, t, s, "moon", surface.anchor(0)+up) {
+		let foot = ecs_world.create(n.w.entities)
+		ecs_world.put(t.load, foot, prints.Load { site: f.site, tick: 1, force: 90000000, area: 100, on: true })
+		assert press(p, t, s, 1)&&prints.depth(t, f.site)>0&&!press(p, t, s, 1)
+		assert seen(p, s, f.site.column)!=none&&seen(p, s, foot)==none
+	} else { assert false }
+	assert fits(p, s, seeds, rules)&&tracks_fit(p, t, s, prints.usual_rules(), 20)&&!fits(p, s, seeds[1..], rules)
+}
+
+fn some_weather(at: Spot, now: u64) -> Weather? = Weather { key: at.key, tick: now, snowfall: num.one(), warm: num.of(-5), freezes: num.zero(), wind: vec.V3 { x: num.of(30), y: num.zero(), z: num.zero() } }

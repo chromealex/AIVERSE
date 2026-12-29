@@ -1,0 +1,319 @@
+// The start of a match: the rules and the map as texts become a match that is ready for its first step, and the list of what runs in a step.
+// The order of the parts is a rule of the game: it changes numbers of entities and so what a match does.
+use game/chance
+use game/commerce
+use game/deformation_collision
+use game/deformation_reader
+use game/drive_setup
+use game/driving
+use game/economy
+use game/encounter_setup
+use game/encounters
+use game/environment
+use game/field_ops
+use game/field_ops_setup
+use game/game
+use game/game_core
+use game/game_data
+use game/grid_field_setup
+use game/grid_fields
+use game/hero_setup
+use game/host_systems
+use game/map_grid
+use game/map_hpa
+use game/map_made
+use game/map_setup
+use game/match_new
+use game/match_run
+use game/match_start as start
+use game/modes_setup
+use game/num
+use game/pairs
+use game/pools
+use game/progression
+use game/progression_loading
+use game/progression_setup
+use game/raid_queries
+use game/raid_setup
+use game/rule_book as book
+use game/rules_match
+use game/rules_ready
+use game/saved_parts
+use game/sensor_setup
+use game/script
+use game/shared_match
+use game/story_setup
+use game/town_setup
+use game/traffic
+use game/traffic_setup
+use game/weather_setup
+use game/world
+use game_data as data
+use game_rows as doc
+use rules_data
+use rules_doc
+use rules_game
+use rules_raid
+
+// What a match is made of. `delay`: steps between a command and its step; `record`: commands are kept. `ways`: ways over planets by parts, 1 always, 0 never, -1 as the rules say (every machine of a match alike).
+struct Wish { rules, map_: str, seed: u64, rate: long, ways: int, host: Host?, delay: long, record: bool, role: match_run.Role }
+
+// Systems with a world of their own beside the grid: characters or blocks. `begin` adds them to the match.
+struct Host { characters: bool, begin: fn(start.Start, match_run.Run) -> ! }
+
+// The match, ready for its first step, its rules and its map as they are played, and what stands on the map.
+struct Played { run: match_run.Run, g: game.Game, s: start.Start, placed: [pools.Entity] }
+
+fn _heard(what, row: int, key, value: str) {}
+
+fn _book(text: str) -> rules_doc.Book[num.Num]! {
+	let y = doc.open(data.bytes_of(text))
+	if y==none { fail("broken document") }
+	let d = pairs.the(y)
+	return rules_doc.Book { doc: d, one: num.one(), hears: false, tell: _heard, given: len(d.rows) }
+}
+
+fn _both(rules_, map_: data.Node) -> rules_doc.Book[num.Num]! = _book("{\"rules\":"+data.write(rules_)+",\"map\":"+data.write(map_)+"}")?
+
+struct _Rules { book: rules_doc.Book[num.Num], read: rules_data.Rules[num.Num], whole: game_data.Rules }
+
+fn _recipes(b: rules_doc.Book[num.Num], rules_: doc.At) -> ! {
+	let r = book.Reader { b, names: book.Names { types: [], structures: [], abilities: [], tags: [], statuses: [], damage_types: [] }, rate: 0 }
+	for t in rules_doc.members(b, rules_doc.at(b, rules_, "types")) {
+		let view = rules_doc.at(b, t.value, "view")
+		if rules_doc.has(b, view, "deformation") { deformation_reader.read(r, rules_doc.at(b, view, "deformation"), false)? }
+	}
+	return
+}
+
+// All rules out of their document, whose entries are whole and whose map has had its say.
+fn rules_of(rules_: data.Node) -> _Rules! {
+	let b = _book(data.write(rules_ready.whole(rules_)?))?
+	let top = doc.At { row: 0 }
+	let read = rules_game.load_rules(b, top, [])?
+	_recipes(b, top)?
+	if !rules_doc.is_null(b, rules_doc.at(b, top, "raid")) { rules_raid.load_raid_rules(b, read, top)? }
+	let whole = rules_match.rules(b, read)
+	if progression_loading.told(b, top) { whole.progression = progression_loading.read(b, top, read)? }
+	return _Rules { book: b, read, whole }
+}
+
+// ---- Bodies that bend.
+
+fn _bent(r: book.Reader, t: rules_data.UnitType[num.Num]) -> deformation_collision.Body! {
+	let sprite = book.at(r, t.view, "sprite")
+	let picture = book.is_object(r, sprite)
+	let recipe = picture ? book.at(r, sprite, "deformation") : book.at(r, t.view, "deformation")
+	let given = book.is_object(r, recipe)
+	var enabled = (picture||given)&&book.flag(r, recipe, "collision", true)&&(!picture||book.word(r, sprite, "mode", "")!="ground")
+	var defaults = deformation_reader.usual()
+	if enabled&&given {
+		if let own = deformation_reader.read(r, recipe, picture) { defaults = own } else why { enabled = false }
+	}
+	let scale = enabled&&!picture ? num.size(book.number(r, t.view, "scale", num.one())?) : num.one()
+	return deformation_collision.Body { enabled, sprite: picture, scale, defaults }
+}
+
+fn _bodies(s: start.Start, b: rules_doc.Book[num.Num]) -> ! {
+	let g = s.g
+	let own = book.Reader { b, names: s.r.names, rate: s.r.rate }
+	let placed = rules_doc.items(s.r.b, start.part(s, "entities"))
+	let bends = book.flag(s.r, s.rules, "objectDeformation", false)||any(s.read.types, t => book.has_key(own, t.view, "deformation")||book.has_key(own, book.at(own, t.view, "sprite"), "deformation"))||any(placed, e => book.has_key(s.r, book.at(s.r, e, "components"), "Deformation"))
+	if !bends { return }
+	let out = deformation_collision.DeformationContacts { types: [], max_reach: num.zero() }
+	for t in s.read.types {
+		let body = _bent(own, t)?
+		push(out.types, body)
+		out.max_reach = num.most(out.max_reach, num.times(num.most(t.radius, num.ratio(6, 10)), body.enabled ? 2 : 1))
+	}
+	g.deformation_contacts = out
+	return
+}
+
+// ---- Characters beside units.
+
+fn _characters(s: start.Start) -> ! {
+	let g = s.g
+	let rules_ = start.rules_of(s)
+	let id = book.word(s.r, start.rule(s, "actor"), "unitType", "character")
+	let type_ = game_data.find_type(rules_, id)
+	if type_<0 { fail("actor.unitType: unknown type '"+id+"'") }
+	let t = rules_.types[type_]
+	if t.structure||t.speed>num.zero()||len(t.weapons)>0||len(t.abilities)>0||t.resource_node>=0||t.collider||t.hero||t.members>1||t.invulnerable||t.max_hp<=num.zero()||(t.layer&game_data.LAYER_GROUND)==0 {
+		fail("actor.unitType '"+id+"': a character's type is a ground unit with health and without speed, weapons, abilities or a structure (the character moves and fights itself)")
+	}
+	g.character_type = shared_match.CharacterType { type_ }
+	g.grid_hits = host_systems.GridHits { queue: [] }
+	return
+}
+
+// ---- What a step does, and what a save keeps by its name.
+
+fn _systems(run: match_run.Run, s: start.Start, host: Host?) -> ! {
+	let g = s.g
+	if let h = host {
+		if h.characters { match_run.add(run, "shared.bodies", false, g => shared_match.sys_shared_bodies(g)) }
+		let more = h.begin
+		more(s, run)?
+		if h.characters { match_run.add(run, "shared.characters", false, g => shared_match.sys_shared_characters(g)) }
+	}
+	match_run.add_core(run)
+	if host!=none&&pairs.the(host).characters {
+		// The last hits of a step reach the characters before "death" takes what has no health.
+		var at = 0
+		for i in 0..len(run.systems) { if run.systems[i].name=="death" { at = i } }
+		insert(run.systems, at, match_run.System { name: "shared.damage", run: g => shared_match.sys_shared_damage(g), always: false })
+	}
+	return
+}
+
+fn _kept(run: match_run.Run, s: start.Start) {
+	let g = s.g
+	let parts = run.parts
+	if g.deformation_contacts!=none { saved_parts.dents(parts, g) }
+	if len(g.authored_pose.owner)>0 { saved_parts.poses(parts, g) }
+	if pairs.the(g.core.rules).possession.first_person { saved_parts.campaign_fights(parts, g) }
+	if g.wave_pacing_state!=none { saved_parts.wave_pacing(parts, g) }
+	if len(g.planet_sea_volume_component.owner)>0 { saved_parts.planet_seas(parts, g) }
+	if traffic.traffic_data(g)!=none { saved_parts.traffic(parts, g) }
+	if g.shared_match!=none&&g.character_type!=none { saved_parts.characters(parts, g) }
+}
+
+// Ways are made ready while the player looks at the loading screen, not in the middle of the match.
+fn _ways(g: game.Game, ways: int) {
+	let r = pairs.the(g.core.rules)
+	let m = r.movement
+	let grid = pairs.the(g.state).grid
+	grid.air_solid = !m.air_over_rock
+	let walks = filter(r.types, t => t.speed>num.zero()&&((t.layer&game_data.LAYER_AIR)==0||grid.air_solid))
+	if map_grid.big_map(grid) {
+		for t in walks { map_hpa.refresh_tiles(grid, map_hpa.tiles_for(grid, t.path_layer)) }
+	}
+	grid.sphere_hpa_min_cells = ways<0 ? m.planet_hpa_cells : ways==0 ? 1<<30 : 0
+	grid.flow_max_fields = m.flow.max_fields
+	grid.blocked_goal_nearest = m.blocked_goal_nearest
+	grid.hybrid_maze_ratio = m.hybrid_maze_ratio
+	if grid.path_mode!=m.path_mode {
+		grid.path_mode = m.path_mode
+		grid.nav = []
+		grid.hybrid = []
+	}
+	if grid.surf==none&&grid.path_mode!=map_grid.PATH_GRID {
+		for t in walks {
+			map_grid.nav_for(grid, t.path_layer)
+			if grid.path_mode==map_grid.PATH_HYBRID { map_hpa.refresh_tiles(grid, map_hpa.tiles_for(grid, t.path_layer)) }
+		}
+	}
+	grid.flow_budget_bytes = m.flow.budget_mb<<20
+	if grid.surf!=none {
+		for t in r.types {
+			if t.speed>num.zero()&&(t.layer&game_data.LAYER_AIR)==0 { map_hpa.prepare_hpa_sphere(grid, t.path_layer) }
+		}
+	}
+}
+
+// ---- All of it.
+
+fn _node(text, what: str) -> data.Node! {
+	if let x = data.parse(text) { return x } else why { fail(what+": "+why) }
+}
+
+// The game has its seats and nothing else.
+fn _begin(g: game.Game, w: Wish, rules_, map_: data.Node) -> Played! {
+	let made = rules_of(rules_)?
+	g.core.rules = made.whole
+	g.core.grid = true
+	g.core.gameplay_run = true
+	match_new.resources(g)
+	var both = _both(rules_, map_)?
+	if map_made.wanted(map_) {
+		if w.host!=none&&data.member(data.member(map_, "world"), "bodies").kind==data.LIST { fail("map world: planets cannot share a match with actor or voxel systems") }
+		let own = map_made.made(both, made.whole, w.seed, len(g.side_roster.by_slot)-1, text => _planet(rules_, text))?
+		if own.kind!=data.NOTHING { both = _both(rules_, own)? }
+	}
+	let names = book.names_of(made.whole)
+	let top = doc.At { row: 0 }
+	let s = start.Start { g, r: book.Reader { b: both, names, rate: w.rate }, rules: rules_doc.at(both, top, "rules"), map_: rules_doc.at(both, top, "map"), seed: w.seed, read: made.read }
+	_bodies(s, made.book)?
+	let placed = map_setup.setup(s, w.host!=none)?
+	story_setup.triggers_and_zones(s)?
+	story_setup.machines(s)?
+	raid_setup.setup(s)?
+	modes_setup.setup(s)?
+	story_setup.vars(s)?
+	grid_field_setup.setup(s)?
+	hero_setup.direct_control_rules(s)?
+	progression_setup.setup(s)?
+	encounter_setup.setup(s)?
+	weather_setup.setup(s)?
+	drive_setup.cars(s)?
+	town_setup.trade(s)?
+	town_setup.careers(s)?
+	town_setup.prompt_menus(s)
+	sensor_setup.setup(s)?
+	field_ops_setup.setup(s)?
+	drive_setup.ways(s)?
+	let cars = driving.driving_data(g)
+	let grid_cars = cars!=none&&pairs.the(cars).rules.enabled
+	if w.host==none||grid_cars { drive_setup.race_of(s)? }
+	hero_setup.arsenal_rules(s)?
+	traffic_setup.setup(s)?
+	if let h = w.host {
+		g.shared_match = host_systems.SharedMatch { grid_vehicles: grid_cars, damage_types: made.whole.damage_types[..] }
+		if h.characters { _characters(s)? }
+	}
+	g.script_store = script.ScriptStore {}
+	let run = match_run.run_of(g, w.seed, w.delay, w.record, w.role)
+	_systems(run, s, w.host)?
+	g.match_outcome = game_core.MatchOutcome { result: 0, tick: 0, blob: [] }
+	world.sys_creep(g)
+	game.flush(g)
+	economy.sys_economy(g)
+	game.flush(g)
+	_ways(g, w.ways)
+	_kept(run, s)
+	match_run.finish_setup(run)
+	return Played { run, g, s, placed }
+}
+
+fn _seated(seed: u64, rate: long, map_: data.Node) -> game.Game {
+	let g = game.new_game()
+	g.tick_rate = rate
+	g.dt = num.ratio(1, rate)
+	g.restored = 1
+	g.chance = chance.make_random(seed, 0xda3e39cb94b95bdb)
+	match_new.seats(g, data.member(map_, "players"))
+	return g
+}
+
+// A match for the makers of maps: on a planet that they ask about.
+fn _planet(rules_: data.Node, text: str) -> map_made.Begun! {
+	let map_ = _node(text, "map")?
+	let w = Wish { rules: "", map_: "", seed: 1, rate: 20, ways: -1, host: none, delay: 2, record: true, role: match_run.Role.Offline }
+	let m = _begin(_seated(w.seed, w.rate, map_), w, rules_, map_)?
+	let grid = pairs.the(m.g.state).grid
+	return map_made.Begun { grid, starts: map_made.starts(pairs.the(grid.surf), m.s.r.b, start.part(m.s, "players"))? }
+}
+
+fn begin(w: Wish) -> Played! {
+	let map_ = _node(w.map_, "map")?
+	let rules_ = rules_ready.for_map(data.resolve(_node(w.rules, "rules")?)?, map_)?
+	return _begin(_seated(w.seed, w.rate, map_), w, rules_, map_)
+}
+
+fn _small(map_: str) -> Wish = Wish {
+	rules: "{\"types\":{\"hall\":{\"structure\":true,\"health\":{\"max\":500},\"footprint\":[2,2]},\"scout\":{\"health\":{\"max\":40},\"move\":{\"speed\":3,\"radius\":0.4}}}}"
+	map_, seed: 7, rate: 20, ways: -1, host: none, delay: 2, record: true, role: match_run.Role.Offline
+}
+
+test "a small match begins, a wrong one says why" {
+	let rows = join(array(12, "\"............\""), ",")
+	let players = "\"players\":[{\"name\":\"Ann\"},{\"controller\":\"empty\"}]"
+	let m = begin(_small("{\"size\":[12,12],\"terrain\":["+rows+"],"+players+",\"entities\":[{\"type\":\"hall\",\"pos\":[3,3],\"owner\":1},{\"type\":\"scout\",\"pos\":[8,8],\"owner\":2}]}"))?
+	assert len(m.g.unit.owner)==2&&len(m.placed)==2
+	assert pairs.the(m.g.state).grid.w==12
+	let steps = map(m.run.systems, x => x.name)
+	assert steps[0]=="gameplayClock"&&steps[len(steps)-1]=="outcome"&&!contains(steps, "traffic")
+	assert m.run.ready&&match_run.checksum(m.run)!=0
+	if let _ = begin(_small("{\"size\":[12,12],\"terrain\":["+rows+"],"+players+",\"rules\":{\"types\":{}}}")) { assert false } else why { assert starts_with(why, "map rules.types: this block cannot be overridden") }
+}

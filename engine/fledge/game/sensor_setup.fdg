@@ -1,0 +1,57 @@
+// Rules "types.*.radar", "sonar", "jammer", "stealth" and "underwater" at the start of a match.
+use game/match_start as start
+use game/num
+use game/rule_book as book
+use game/sensors
+use game_rows as doc
+use rules_doc
+
+const _MOST_WEAPONS = 8
+
+fn _radius(s: start.Start, j: doc.At, key, where: str) -> num.Num! {
+	let v = book.at(s.r, j, key)
+	if book.is_null(s.r, v) { return num.zero() }
+	let r = book.is_object(s.r, v) ? book.number(s.r, v, "radius", num.zero())? : book.value(s.r, v)?
+	if r<=num.zero() { fail(where+" "+key+": expected a radius > 0") }
+	return r
+}
+
+fn _plain() -> sensors.SensorTypeDef {
+	return sensors.SensorTypeDef { radar: num.zero(), sonar: num.zero(), jammer: num.zero(), stealth: false, underwater: false, underwater_weapons: 0 }
+}
+
+fn _type(s: start.Start, j: doc.At, where: str) -> sensors.SensorTypeDef! {
+	let d = _plain()
+	d.radar = _radius(s, j, "radar", where)?
+	d.sonar = _radius(s, j, "sonar", where)?
+	d.jammer = _radius(s, j, "jammer", where)?
+	d.stealth = book.flag(s.r, j, "stealth", false)
+	d.underwater = book.flag(s.r, j, "underwater", false)
+	let list = book.items(s.r, j, "weapons")
+	for i in 0..min(len(list), _MOST_WEAPONS) {
+		if book.is_object(s.r, list[i])&&book.flag(s.r, list[i], "underwater", false) { d.underwater_weapons |= 1<<i }
+	}
+	return d
+}
+
+fn _any(d: sensors.SensorTypeDef) -> bool = d.radar>num.zero()||d.sonar>num.zero()||d.jammer>num.zero()||d.stealth||d.underwater||d.underwater_weapons!=0
+
+fn setup(s: start.Start) -> ! {
+	let g = s.g
+	let ids = start.names(s)
+	let types = map(ids, _ => _plain())
+	for m in rules_doc.members(s.r.b, start.rule(s, "types")) {
+		let t = book.index_of(ids, m.name)
+		if t>=0&&book.is_object(s.r, m.value) { types[t] = _type(s, m.value, "type '"+m.name+"'")? }
+	}
+	let radar = start.rule(s, "radar")
+	if !book.is_null(s.r, radar)&&!book.is_object(s.r, radar) { fail("rules radar: expected an object {\"targeting\": true}") }
+	let targeting = book.flag(s.r, radar, "targeting", false)
+	if !targeting&&!any(types, d => _any(d)) {
+		g.sensor_rules = none
+		g.sensor_contacts = none
+		return
+	}
+	g.sensor_rules = sensors.SensorRules { enabled: true, targeting, types }
+	g.sensor_contacts = sensors.SensorContacts { radars: [], sonars: [], jammers: [] }
+}
