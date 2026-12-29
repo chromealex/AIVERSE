@@ -22,6 +22,7 @@ use build_settings as asks
 use cell_rows
 use cells as layers
 use cloud_ops
+use curve_ops
 use file_types
 use fog_ops
 use game_data as data
@@ -1487,6 +1488,7 @@ fn _ops(group: str) -> [ops.Op] {
 	return match group {
 		"balance" => balance_ops.table()
 		"cloud" => cloud_ops.table()
+		"curves" => curve_ops.table()
 		"fog" => fog_ops.table()
 		"haptics" => haptics_ops.table()
 		"packages" => package_ops.table()

@@ -34,11 +34,6 @@ fn _whole(at: data.Node, otherwise, low, high: int) -> int {
 	return int(max(min(_number(at, f64(otherwise)), f64(high)), f64(low)))
 }
 
-fn _near(x: f64) -> int {
-	let below = floor(x)
-	return int(below)+(x-below>=0.5 ? 1 : 0)
-}
-
 fn _shown(v: f64, places: int) -> data.Node = data.Node { kind: data.NUMBER, text: amounts.short(v, places), names: [], items: [] }
 
 fn _object(names: [str], items: [data.Node]) -> data.Node = data.Node { kind: data.OBJECT, text: "", names: names, items: items }
@@ -193,14 +188,14 @@ fn _duel(a: ops.Ask) -> data.Node! {
 	let runs = _whole(data.member(a.params, "runs"), 5, 1, 32)
 	if ops.flag_param(a, "equalCost") {
 		let one = _cost(a, sb.of)
-		if one>0.0 { sb.count = min(max(_near(_cost(a, sa.of)*f64(sa.count)/one), 1), 100) }
+		if one>0.0 { sb.count = min(max(amounts.nearest(_cost(a, sa.of)*f64(sa.count)/one), 1), 100) }
 	}
 	if let fought = ops.answer(a) {
 		let out = _report(a, sa, sb, fought.items[0].items)
 		let ra = _rate(out, "a")
 		let rb = _rate(out, "b")
 		let best = ra>rb ? sa.of.id : rb>ra ? sb.of.id : "ничья"
-		let summary = $"Дуэль {sa.count}× {sa.of.id} против {sb.count}× {sb.of.id}: сильнее {best}, победы {_near(ra*100.0)}% / {_near(rb*100.0)}%"
+		let summary = $"Дуэль {sa.count}× {sa.of.id} против {sb.count}× {sb.of.id}: сильнее {best}, победы {amounts.nearest(ra*100.0)}% / {amounts.nearest(rb*100.0)}%"
 		data.put(out, "summary", data.text_of(summary))
 		return ops.result(out)
 	}
@@ -339,7 +334,7 @@ fn _matches(types: [_Type], seed: int, played: [data.Node]) -> data.Node {
 	for p in players {
 		let rate = f64(p.wins)/f64(runs)
 		push(list.items, _object(["player", "name", "wins", "winRate"], [data.number_of(p.slot), data.text_of(p.name), data.number_of(p.wins), _shown(rate, 2)]))
-		push(shares, $"{p.name} {_near(100.0*f64(p.wins)/f64(runs))}%")
+		push(shares, $"{p.name} {amounts.nearest(100.0*f64(p.wins)/f64(runs))}%")
 	}
 	data.put(out, "players", list)
 	let factions = _factions(players)

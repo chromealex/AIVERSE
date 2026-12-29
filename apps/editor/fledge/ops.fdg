@@ -8,8 +8,8 @@
 //   call         run another operation: [name, parameters]
 //   save         a part of game.json, then `result`
 //   file         `result` with the text of a file of the engine as "text"
-//   ask          something that takes long, such as matches: [what, with]. Then the operation is called once more, with the answer as "got"
-//                in `around`
+//   ask          something that takes long, such as matches: [what, with]. Then the operation is called again, with all answers up to now
+//                as "got" in `around`; a script gets {"file": VALUE} in its arguments as the path of a file with that JSON
 // `note` tells the windows after a step that rules changed.
 use game_data as data
 
@@ -124,9 +124,12 @@ fn save(key: str, value: data.Node, what, note: str, answer: data.Node) -> data.
 	return out
 }
 
-// What the host found out for `ask`; none in the first call.
+// What the host found out for each `ask` up to now; none in the first call.
+fn answers(a: Ask) -> [data.Node] = data.member(a.around, "got").items
+
 fn answer(a: Ask) -> data.Node? {
-	return data.has_name(a.around, "got") ? data.member(a.around, "got") : none
+	let all = answers(a)
+	return len(all)>0 ? all[0] : none
 }
 
 fn file(path: str, value: data.Node) -> data.Node {

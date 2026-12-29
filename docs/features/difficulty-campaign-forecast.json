@@ -3,8 +3,8 @@
   "id": "difficulty-campaign-forecast",
   "owner": "gameplay",
   "changed_paths": [
-    "apps/editor/core/BalanceCurveOps.h",
-    "apps/editor/core/BalanceProfileOps.h",
+    "apps/editor/fledge/curve_ops.fdg",
+    "apps/editor/core/FledgeOps.cpp",
     "apps/studio-native/StudioTools.h",
     "apps/studio-web/src/panels/DifficultyPanel.css",
     "apps/studio-web/src/panels/DifficultyPanel.tsx",
@@ -67,7 +67,7 @@
       "status": "pass",
       "note": "Native Workspace invokes the fitted campaign study with authored assumptions or aggregate observations.",
       "evidence": [
-        "apps/editor/core/BalanceCurveOps.h",
+        "apps/editor/fledge/curve_ops.fdg",
         "tests/difficulty_curve_mcp.py"
       ]
     },

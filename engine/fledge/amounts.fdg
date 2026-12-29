@@ -34,6 +34,12 @@ fn short(v: f64, places: int) -> str {
 	return out=="-0" ? "0" : out
 }
 
+// The nearest whole number of one from 0 up, halves upwards.
+fn nearest(x: f64) -> int {
+	let below = floor(x)
+	return int(below)+(x-below>=0.5 ? 1 : 0)
+}
+
 // `n`/`unit` with `digits` places after the point, halves to the even one.
 fn ratio(n, unit: long, digits: int) -> str {
 	let tens: long = digits==1 ? 10 : 100

@@ -24,11 +24,11 @@ void check(const std::string& got, const std::string& want) {
 
 int main() {
     std::set<std::string> names;
-    for (const char* group : {"balance", "cloud", "fog", "haptics", "packages", "port"})
+    for (const char* group : {"balance", "cloud", "curves", "fog", "haptics", "packages", "port"})
         for (const auto& op : fledge::editorOps(group)) {
-            NEMI_TEST_CHECK(names.insert(op.name).second && !op.about.empty() && op.schema.starts_with("{\"properties\":"));
+            NEMI_TEST_CHECK(names.insert(op.name).second && !op.about.empty() && (op.schema == "{}" || op.schema.starts_with("{\"properties\":")));
         }
-    NEMI_TEST_CHECK(names.size() == 47);
+    NEMI_TEST_CHECK(names.size() == 55);
     NEMI_TEST_CHECK(fledge::editorOps("none").empty());
 
     check(step("packages", "package_add", R"({"id":"stone@^1.0","force":true})"),
@@ -67,19 +67,38 @@ int main() {
     const std::string asked = step("balance", "balance_duel", duel, ("{" + game + "}").c_str());
     NEMI_TEST_CHECK(asked.starts_with(R"({"ask":["fights",[{"map":{"name":"arena","size":[36,32],"terrain":{"rows":["....)"));
     NEMI_TEST_CHECK(asked.find(R"({"type":"orc","owner":1,"pos":[10.9,14.9]})") != std::string::npos && asked.ends_with(R"("runs":3,"seconds":120.0}]]})"));
-    check(step("balance", "balance_duel", duel, ("{" + game + R"(,"got":[[[10.5,2,0,1.5,0],[12,0,1,0,0.25],[120,1,1,1,1]]]})").c_str()),
+    check(step("balance", "balance_duel", duel, ("{" + game + R"(,"got":[[[[10.5,2,0,1.5,0],[12,0,1,0,0.25],[120,1,1,1,1]]]]})").c_str()),
           R"({"result":{"a":{"type":"orc","count":5,"cost":300,"winRate":0.33,"survivors":1,"hpLeft":0.17,"costEfficiency":1.11,"flawless":false},)"
           R"("b":{"type":"tank","count":2,"cost":400,"winRate":0.33,"survivors":0.7,"hpLeft":0.21,"costEfficiency":0.9,"flawless":false},)"
           R"("draws":1,"seconds":47.5,"runs":3,"summary":"Дуэль 5× orc против 2× tank: сильнее ничья, победы 33% / 33%"}})");
     check(step("balance", "balance_stats", R"({"type":"tank"})", ("{" + game + "}").c_str()).substr(0, 249),
           R"({"result":{"types":[{"type":"tank","name":"Tank","cost":{"gold":100,"oil":50},"costValue":150,"hp":300,"armor":12,"armorType":"heavy","speed":1,"buildTime":30.2,)"
           R"("dps":{"light":30,"heavy":20},"range":6,"dpsPerCost":20,"ehpVs10":1500,"ehpPerCost":10}])");
-    const std::string batch = step("balance", "balance_batch", "{}", ("{" + game + R"(,"got":[
+    const std::string batch = step("balance", "balance_batch", "{}", ("{" + game + R"(,"got":[[
         {"result":1,"seconds":61.5,"players":[{"slot":1,"name":"A","team":1,"faction":"x"},{"slot":2,"name":"B","team":2,"faction":"y"}],"built":[[0,4]],"lost":[[0,1]]},
-        {"result":0,"seconds":90,"players":[{"slot":1,"name":"A","team":1,"faction":"y"},{"slot":2,"name":"B","team":2,"faction":"x"}],"built":[],"lost":[]}]})").c_str());
+        {"result":0,"seconds":90,"players":[{"slot":1,"name":"A","team":1,"faction":"y"},{"slot":2,"name":"B","team":2,"faction":"x"}],"built":[],"lost":[]}]]})").c_str());
     NEMI_TEST_CHECK(batch.find(R"("factions":{"x":{"wins":1,"games":2,"winRate":0.5},"y":{"wins":0,"games":2,"winRate":0}},"seconds":{"avg":76,"min":62,"median":90,"max":90})") != std::string::npos);
     NEMI_TEST_CHECK(batch.find(R"~("perGame":{"orc":{"built":2,"lost":0.5}},"neverBuilt":["tank","wall"],"games":[{"seed":1,"winner":"A (x)","seconds":61})~") != std::string::npos);
     if (batch.find("\"games\":[{\"seed\":1") == std::string::npos) std::fprintf(stderr, "%s\n", batch.c_str());
     check(step("balance", "balance_matrix", R"({"types":["orc"]})", ("{" + game + "}").c_str()), "! need at least two combat unit types");
+    // A curve of two levels: the script fits it, the director answers for one player, and what comes out goes to the player.
+    const char* player = R"({"spec":{"curve":[[1,0.2],[2,0.4]],"presets":[{"id":"easy","losses":4,"matches":20},{"id":"hard","losses":9,"matches":20}],)"
+        R"("policy":{"mode":"level"}},"level":1,"observation":{"levelPercent":150}})";
+    check(step("curves", "balance_curve_evaluate", player, R"({"dir":"/game"})").substr(0, 95),
+          R"({"ask":["tools/balance/studio_curve.py",[{"file":{"curve":[[1,0.2],[2,0.4]],"presets":[{"id":"e)");
+    const std::string fitted = R"({"dir":"/game","got":[{"maxStep":1,"levels":[{"preset":"easy","lossRate":0.2,"target":[0.2,0.2]},)"
+                               R"({"preset":"hard","lossRate":0.45,"target":[0.4,0.4]}]})";
+    const std::string advice = step("curves", "balance_curve_evaluate", player, (fitted + "]}").c_str());
+    NEMI_TEST_CHECK(advice.starts_with(R"({"ask":["advice",{"mode":1,"ease":250,"harden":200,"step":50,"minGames":10,"powerShare":600,"weights":[40,20,20,15,5],"levelPercent":150,)"));
+    NEMI_TEST_CHECK(advice.ends_with(R"("base":200,"checkpoint":1}]})"));
+    const std::string advised = step("curves", "balance_curve_evaluate", player,
+        (fitted + R"(,{"state":{},"powerPercent":100,"target":450,"offset":250,"cue":"none","hint":false,"resource":false,"offerEasy":false,"calibrated":false}]})").c_str());
+    NEMI_TEST_CHECK(advised.ends_with(R"("matchmakingOnly":false,"excluded":false,"basePreset":"easy","preset":"hard"}})"));
+    check(step("curves", "balance_curve_set", R"({"spec":{},"expectedVersion":"old"})", R"({"dir":"/game","unsaved":false})"),
+          "! Difficulty changed. Reload before saving.");
+    const char* curve = R"({"dir":"/game","manifest.difficultyCurve":{"spec":1,"previous":{"spec":2}}})";
+    check(step("curves", "balance_curve_get", "{}", curve), R"({"result":{"version":"{\n  \"spec\": 1,\n  \"previous\": {\"spec\": 2}\n}","spec":1,"presets":null,"canRollback":true}})");
+    check(step("curves", "balance_curve_experiment", R"({"action":"rollback","expectedVersion":"{\n  \"spec\": 1,\n  \"previous\": {\"spec\": 2}\n}"})", curve),
+          R"({"save":"difficultyCurve","value":{"spec":2},"history":"Edit difficulty curve","note":"difficulty curve","result":{"version":"{\"spec\": 2}","spec":2,"presets":null}})");
     std::puts("editor ops: ok");
 }

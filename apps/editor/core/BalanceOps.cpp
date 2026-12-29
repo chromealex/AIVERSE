@@ -1,10 +1,8 @@
 // Balance tools for game designers working through MCP: the matches and fights that apps/editor/fledge/balance_ops.fdg asks for and
-// reports on, and the trials of difficulty curves.
+// reports on, and the trials and the advice of difficulty curves (curve_ops.fdg).
 // Everything runs headless on copies of the open rules/map; nothing is saved.
 #include "BalanceOps.h"
-#include "BalanceCurveOps.h"
 #include "FledgeOps.h"
-#include "NativeBuildOps.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -13,6 +11,7 @@
 #include <memory>
 #include <stdexcept>
 #include "engine/core/HashPrimitives.h"
+#include "libraries/include/nemilib/BehaviorAdaptive.h"
 #include "engine/sim/Simulation.h"
 #include "engine/game/ComputerPlayer.h"
 #include "engine/game/GameCore.h"
@@ -25,11 +24,6 @@ using namespace nemi::game;
 Json num(double v, int dec = 2) { return Json::number(v, dec); }
 Json inum(int64_t v) { return Json::number(v); }
 Json str(const std::string& s) { return Json::string(s); }
-
-const Rules& rulesOf(Workspace& ws) {
-    if (ws.project.dir.empty()) throw std::runtime_error("no game is open (open_game)");
-    return ws.project.rules;
-}
 
 std::unique_ptr<Simulation> makeSim(const Json& rules, const Json& map, uint64_t seed) {
     SimConfig cfg;
@@ -137,110 +131,6 @@ void configureStartingHealth(Simulation& sim,GameCore& core,int slot,int percent
         unit.hp=fxMin(after,unit.hp/before*after);
     });
     if (!units) throw std::runtime_error("Both starts need non-structure units for HP tuning");
-}
-
-// The profile and the requested hero level move together between seats.
-Json curveTrial(Workspace& ws,const Json& p) {
-    rulesOf(ws);
-    difficulty::fields(p,{"profile","preset","seed","seconds","heroLevel","previewOnly","reportMissingNativeModules","tuning"});
-    const auto& catalog=difficulty::catalog();
-    Json ai;
-    for (auto& profile:catalog["profiles"].items())
-        if (profile.getStr("id")==p.getStr("profile")) ai=profile["ai"];
-    const auto& opponents=catalog["opponents"].items();
-    Json settings;
-    if (p.has("tuning")) {
-        const auto variants=difficulty::candidates(p["tuning"]);
-        settings=variants[p.getStr("preset")];
-        if (!settings.isObject()) throw std::runtime_error("Choose a variant from the tuning catalog");
-    }
-    if (!ai.isObject() || (!settings.isObject() &&
-        std::none_of(opponents.begin(),opponents.end(),[&](const Json& v){return v.str()==p.getStr("preset");})))
-        throw std::runtime_error("Choose a player profile and opponent from balance_curve_catalog");
-    int seed=difficulty::option(p,"seed",1,1,INT32_MAX);
-    int seconds=difficulty::option(p,"seconds",900,1,1800);
-    const int heroLevel=difficulty::option(p,"heroLevel",0,1,255);
-    const bool preview=difficulty::flag(p,"previewOnly");
-    Json heroes=Json::array(), checks=Json::array();
-    Json map=ws.map.toJson(), opponent=Json::object(), outcomes=Json::array();
-    const auto revision=std::to_string(fnv1a64(ws.project.simRules(map).dump(-1),fnv1a64(map.dump(-1))));
-    opponent.set("preset",settings.isObject()?str("normal"):p["preset"]);
-    if (settings.has("thinkTicks")) opponent.set("thinkTicks",settings["thinkTicks"]);
-    auto* players=map.find("players");
-    if (!players || !players->isArray() || players->size()!=2)
-        throw std::runtime_error("Open a two-player map for paired calibration");
-    for (int side=0;side<2;++side) {
-        // Always start from the original map so wave adjustments cannot leak between legs.
-        Json leg=map;
-        auto* seats=leg.find("players");
-        seats->at(side).set("ai",ai);
-        seats->at(1-side).set("ai",opponent);
-        auto rules=ws.project.simRules(leg);
-        configureTrial(leg,rules,settings,2-side);
-        auto sim=makeSim(rules,leg,uint64_t(seed));
-        auto& core=sim->module().as<GameCore>();
-        if (!core.hasGrid() || core.rules().scriptedAI || core.aiKind())
-            throw std::runtime_error("Calibration requires built-in computer players");
-        std::vector<ComputerPlayer> bots;
-        int team=0,other=0;
-        for (auto& pl:sim->players()) {
-            const auto* settings=trialSettings(*sim,core,pl.slot);
-            const auto& expected=pl.slot==side+1?ai:opponent;
-            if (!settings || !settings->set || settings->preset!=expected.getStr("preset"))
-                throw std::runtime_error("Map did not apply the requested player profile");
-            (pl.slot==side+1?team:other)=pl.team;
-            bots.emplace_back(pl.slot,uint64_t(seed),AIConfig{});
-        }
-        if (bots.size()!=2 || team<=0 || other<=0 || team==other)
-            throw std::runtime_error("Expected two opposing teams");
-        if (settings.has("hpPercent"))
-            configureStartingHealth(*sim,core,2-side,int(settings.getInt("hpPercent")));
-        if (heroLevel || preview)
-            heroes.push(trialHeroes(*sim,core,uint8_t(side+1),heroLevel));
-        if (preview) {
-            if (settings.isObject()) {
-                // Inspect the loaded data, after the engine has parsed the adjusted documents.
-                Json check=Json::object();
-                const auto* seat=trialSettings(*sim,core,uint8_t(2-side));
-                if (seat) check.set("thinkTicks",inum(seat->thinkTicks));
-                if (const auto* state=sim->world().resource<GameState>()) {
-                    for (size_t slot=0;slot<state->waves.size();++slot) {
-                        const auto& wave=mapWave(sim->world(),*state,slot);
-                        if (wave.player!=2-side) continue;
-                        check.set("firstWaveTime",num(double(wave.tick)/sim->tickRate(),4));
-                        check.set("firstWaveInterval",num(double(wave.every)/sim->tickRate(),4));
-                        int64_t total=0;
-                        for (const auto& spawn:wave.spawn) total+=spawn.second;
-                        check.set("firstWaveSize",inum(total));
-                        break;
-                    }
-                }
-                for (const auto& type:core.rules().types) {
-                    if (type.bounty.empty()) continue;
-                    check.set("firstBountyType",str(type.id));
-                    check.set("firstBountyValue",num(type.bounty.front().value.toDouble(),4));
-                    break;
-                }
-                checks.push(std::move(check));
-            }
-            continue;
-        }
-        auto limit=uint64_t(seconds)*sim->tickRate();
-        while (sim->tick()<limit && !sim->result()) {
-            for (auto& bot:bots) bot.update(*sim);
-            sim->step();
-        }
-        const int result=sim->result();
-        outcomes.push(str(!result?"timeout":result<0?"draw":result==team?"win":"loss"));
-    }
-    Json out=p;
-    out.set("outcomes",outcomes);
-    if (settings.isObject()) out.set("settings",settings);
-    if (checks.size()) out.set("checks",std::move(checks));
-    if (heroes.size()) out.set("heroes",std::move(heroes));
-    out.set("revision",str(revision));
-    out.set("seed",inum(seed));
-    return out;
 }
 
 // A number with all its digits, for the operations in Fledge.
@@ -394,12 +284,122 @@ Json balanceMatches(Workspace& ws, const Json& p) {
     return games;
 }
 
+// The profile and the requested hero level move together between seats.
+Json balanceTrial(Workspace& ws, const Json& p) {
+    const Json &ai=p["ai"], &opponent=p["opponent"], &settings=p["settings"];
+    const auto seed=p.getInt("seed"), seconds=p.getInt("seconds");
+    const int heroLevel=int(p.getInt("heroLevel"));
+    const bool preview=p.getBool("previewOnly");
+    Json heroes=Json::array(), checks=Json::array();
+    Json map=ws.map.toJson(), outcomes=Json::array();
+    const auto revision=std::to_string(fnv1a64(ws.project.simRules(map).dump(-1),fnv1a64(map.dump(-1))));
+    auto* players=map.find("players");
+    if (!players || !players->isArray() || players->size()!=2)
+        throw std::runtime_error("Open a two-player map for paired calibration");
+    for (int side=0;side<2;++side) {
+        // Always start from the original map so wave adjustments cannot leak between legs.
+        Json leg=map;
+        auto* seats=leg.find("players");
+        seats->at(side).set("ai",ai);
+        seats->at(1-side).set("ai",opponent);
+        auto rules=ws.project.simRules(leg);
+        configureTrial(leg,rules,settings,2-side);
+        auto sim=makeSim(rules,leg,uint64_t(seed));
+        auto& core=sim->module().as<GameCore>();
+        if (!core.hasGrid() || core.rules().scriptedAI || core.aiKind())
+            throw std::runtime_error("Calibration requires built-in computer players");
+        std::vector<ComputerPlayer> bots;
+        int team=0,other=0;
+        for (auto& pl:sim->players()) {
+            const auto* settings=trialSettings(*sim,core,pl.slot);
+            const auto& expected=pl.slot==side+1?ai:opponent;
+            if (!settings || !settings->set || settings->preset!=expected.getStr("preset"))
+                throw std::runtime_error("Map did not apply the requested player profile");
+            (pl.slot==side+1?team:other)=pl.team;
+            bots.emplace_back(pl.slot,uint64_t(seed),AIConfig{});
+        }
+        if (bots.size()!=2 || team<=0 || other<=0 || team==other)
+            throw std::runtime_error("Expected two opposing teams");
+        if (settings.has("hpPercent"))
+            configureStartingHealth(*sim,core,2-side,int(settings.getInt("hpPercent")));
+        if (heroLevel || preview)
+            heroes.push(trialHeroes(*sim,core,uint8_t(side+1),heroLevel));
+        if (preview) {
+            if (settings.isObject()) {
+                // Inspect the loaded data, after the engine has parsed the adjusted documents.
+                Json check=Json::object();
+                const auto* seat=trialSettings(*sim,core,uint8_t(2-side));
+                if (seat) check.set("thinkTicks",inum(seat->thinkTicks));
+                if (const auto* state=sim->world().resource<GameState>()) {
+                    for (size_t slot=0;slot<state->waves.size();++slot) {
+                        const auto& wave=mapWave(sim->world(),*state,slot);
+                        if (wave.player!=2-side) continue;
+                        check.set("firstWaveTime",num(double(wave.tick)/sim->tickRate(),4));
+                        check.set("firstWaveInterval",num(double(wave.every)/sim->tickRate(),4));
+                        int64_t total=0;
+                        for (const auto& spawn:wave.spawn) total+=spawn.second;
+                        check.set("firstWaveSize",inum(total));
+                        break;
+                    }
+                }
+                for (const auto& type:core.rules().types) {
+                    if (type.bounty.empty()) continue;
+                    check.set("firstBountyType",str(type.id));
+                    check.set("firstBountyValue",num(type.bounty.front().value.toDouble(),4));
+                    break;
+                }
+                checks.push(std::move(check));
+            }
+            continue;
+        }
+        auto limit=uint64_t(seconds)*sim->tickRate();
+        while (sim->tick()<limit && !sim->result()) {
+            for (auto& bot:bots) bot.update(*sim);
+            sim->step();
+        }
+        const int result=sim->result();
+        outcomes.push(str(!result?"timeout":result<0?"draw":result==team?"win":"loss"));
+    }
+    Json out=Json::object();
+    out.set("outcomes",std::move(outcomes));
+    out.set("checks",std::move(checks));
+    out.set("heroes",std::move(heroes));
+    out.set("revision",str(revision));
+    return out;
+}
+
+Json balanceAdvice(const Json& p) {
+    const auto n = [](const Json& at, const char* key) { return int(at.getInt(key)); };
+    lib::DifficultyPolicy policy;
+    policy.mode = lib::DifficultyMode(n(p, "mode"));
+    policy.ease = n(p, "ease"); policy.harden = n(p, "harden"); policy.step = n(p, "step");
+    policy.minGames = n(p, "minGames"); policy.powerShare = n(p, "powerShare");
+    for (size_t i = 0; i < policy.weights.size(); ++i) policy.weights[i] = int(p["weights"][i].integer());
+    lib::DifficultyObservation seen{n(p, "levelPercent"), n(p, "powerPercent"), n(p, "ratingGap"), n(p, "performance"), n(p, "pressure"),
+                                    n(p, "wins"), n(p, "games"), n(p, "failures"), p.getBool("excluded"), p.getBool("ranked")};
+    if (p.has("build")) {
+        lib::DifficultyPower power;
+        for (size_t i = 0; i < power.metrics.size(); ++i) power.metrics[i] = {int(p["build"][i][size_t(0)].integer()), int(p["build"][i][size_t(1)].integer())};
+        seen.powerPercent = lib::difficultyPowerPercent(power).value();
+    }
+    const Json& s = p["state"];
+    lib::AiDirectorState state{uint32_t(n(s, "lastTick")), uint32_t(n(s, "lastCueTick")), n(s, "difficulty"), s.getBool("initialized"), s.getBool("issuedCue")};
+    const auto advice = lib::adviseDifficulty(policy, state, seen, n(p, "base"), uint32_t(n(p, "checkpoint")));
+    if (!advice) return {};
+    Json next = Json::object(), out = Json::object();
+    next.set("lastTick", inum(state.lastTick)); next.set("lastCueTick", inum(state.lastCueTick)); next.set("difficulty", inum(state.difficulty));
+    next.set("initialized", Json::fromBool(state.initialized)); next.set("issuedCue", Json::fromBool(state.issuedCue));
+    out.set("state", std::move(next));
+    out.set("powerPercent", inum(seen.powerPercent));
+    out.set("target", inum(advice->target)); out.set("offset", inum(advice->offset));
+    out.set("cue", str(advice->cue == lib::AiDirectorCue::Rest ? "rest" : advice->cue == lib::AiDirectorCue::Challenge ? "challenge" : "none"));
+    out.set("hint", Json::fromBool(advice->hint)); out.set("resource", Json::fromBool(advice->resource));
+    out.set("offerEasy", Json::fromBool(advice->offerEasy)); out.set("calibrated", Json::fromBool(advice->calibrated));
+    return out;
+}
+
 void registerBalanceOps(Workspace& ws) {
-    registerBalanceCurveOps(ws);
-    registerNativeSimulationCheck(ws, {"balance_curve_trial",
-        "Run a profile against one opponent twice, swapping seats with the same seed. Optional heroLevel uses project XP thresholds for all starting heroes on the profile side. previewOnly returns both starting rosters without ticking.",
-        Json::parse(R"({"properties":{"profile":{"type":"string"},"preset":{"type":"string"},"seed":{"type":"integer"},"seconds":{"type":"integer"},"heroLevel":{"type":"integer","minimum":1,"maximum":255},"previewOnly":{"type":"boolean"},"tuning":{"type":"object","description":"Same allowed values as catalog. Use the variant ID as preset."}},"required":["profile","preset"]})"),
-        [&ws](const Json& p) { return curveTrial(ws,p); }});
+    registerFledgeOps(ws, "curves");
     registerFledgeOps(ws, "balance");
 }
 

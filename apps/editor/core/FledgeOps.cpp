@@ -65,6 +65,28 @@ std::vector<std::string> arguments(const Json& list) {
     return out;
 }
 
+// An operation gives documents to a script as {"file": JSON}, so none of it gets onto the command line.
+Json askScript(const Workspace& ws, const std::string& script, const Json& list) {
+    struct Files {
+        std::vector<fs::path> paths;
+        ~Files() { std::error_code ec; for (const auto& p : paths) fs::remove(p, ec); }
+    } files;
+    std::vector<std::string> args;
+    for (const auto& a : list.items()) {
+        if (a.isObject()) files.paths.emplace_back(privateFile(a["file"].dump(-1)));
+        args.push_back(a.isObject() ? files.paths.back().string() : a.str());
+    }
+    return runPythonJsonTool(ws.engineDir, script, args);
+}
+
+Json find(Workspace& ws, const std::string& what, const Json& with) {
+    if (what == "fights") return balanceFights(ws, with);
+    if (what == "matches") return balanceMatches(ws, with);
+    if (what == "trial") return balanceTrial(ws, with);
+    if (what == "advice") return balanceAdvice(with);
+    return askScript(ws, what, with);
+}
+
 void inBackground(Workspace& ws, const std::string& name, const Json& step) {
     if (ws.building()) throw std::runtime_error("another build or download is running (build_status, build_cancel)");
     const auto script = fs::absolute(fs::path(ws.engineDir) / name);
@@ -100,6 +122,7 @@ Json around(const Workspace& ws, const std::string& needs, std::string& file) {
     for (std::string need; words >> need;) {
         if (need.starts_with("file:")) file = engineFile(ws, need.substr(5));
         else if (!open || need == "simulation") continue;
+        else if (need == "unsaved") out.set(need, Json::fromBool(ws.project.manifestDirty));
         else if (need == "game.types") out.set(need, balanceTypes(ws));
         else if (need == "game.armorTypes") out.set(need, balanceArmorTypes(ws));
         else if (need.starts_with("rules.")) out.set(need, ws.project.rulesJson[need.substr(6)]);
@@ -132,11 +155,11 @@ void registerFledgeOps(Workspace& ws, const char* group) {
             const std::string params = p.dump(-1);
             Json project = around(ws, needs, file);
             const auto next = [&] { return Json::parse(fledge::editorOpStep(group, name, params, project.dump(-1), file)); };
-            Json step = next();
-            if (step.has("ask")) {
+            Json step = next(), got = Json::array();
+            for (; step.has("ask"); step = next()) {
                 const auto& ask = step["ask"].items();
-                project.set("got", ask[0].str() == "fights" ? balanceFights(ws, ask[1]) : balanceMatches(ws, ask[1]));
-                step = next();
+                got.push(find(ws, ask[0].str(), ask[1]));
+                project.set("got", got);
             }
             Json out = make(ws, step);
             if (step.has("note")) ws.note({step.has("save") ? Change::Project : Change::Rules, 0, 0, -1, -1, -1, step.getStr("note")});
