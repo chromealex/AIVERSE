@@ -3,6 +3,9 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/rule_scripts.fdg",
+    "tests/fledge/modules/script_cooldowns_test.fdg",
+    "docs/agent-handoffs/fledge-world-script-cooldowns.md",
     "engine/fledge/game/numeric_mode.fdg",
     "engine/fledge/game/combat.fdg",
     "engine/fledge/game/game_core.fdg",

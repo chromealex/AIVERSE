@@ -15,6 +15,7 @@ use game/components
 use game/digest
 use game/effects
 use game/events
+use game/fixed
 use game/game
 use game/game_core
 use game/game_state
@@ -803,7 +804,11 @@ fn give(g: game.Game, s: Scripts, from: command.Command) {
 	if len(s.ready)==0 {
 		for _ in 1..sides.slots(g) { push(s.ready, array(len(s.commands), long(0))) }
 	}
-	s.ready[c.player-1][i] = g.tick+max(1, num.ceiled(num.times(d.cooldown, g.tick_rate)))
+	// ScriptEngine::payScriptCommand rounds the product to Q16 in both
+	// modes. Round up from one step to avoid overflow near the Q16 limit.
+	let steps = num.steps(num.times(d.cooldown, g.tick_rate))
+	let ticks = 1+(max(1, steps)-1)/fixed.Q16_ONE
+	s.ready[c.player-1][i] = (g.tick+ticks)&4294967295
 }
 
 // --- checksum and save, as they were with handlers in Lua

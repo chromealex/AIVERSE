@@ -1,0 +1,88 @@
+use game/archive
+use game/command
+use game/components
+use game/game
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/rule_scripts as script
+
+fn _match(s: script.Scripts, seconds: str, rate: long) -> game.Game! {
+	let rows = join(array(8, "\"........\""), ",")
+	let map_ = "{\"size\":[8,8],\"players\":[{\"team\":1},{\"team\":2}],\"terrain\":["+rows+"]}"
+	let rules = "{\"types\":{\"hall\":{\"hp\":10}},\"commands\":{\"signal\":{\"cooldown\":"+seconds+"}}}"
+	return setup.begin(setup.Wish { rules, map_, seed:7, rate, ways:0, host:none, script:s, delay:2, record:false, role:run.Role.Offline })?.g
+}
+
+fn _order() -> command.Command {
+	let c = command.new_command()
+	c.player = 1
+	c.type_ = components.CMD_SCRIPT
+	return c
+}
+
+fn _accept(seen: [int]) -> bool {
+	push(seen, 1)
+	return true
+}
+
+// ScriptEngine.cpp payScriptCommand. Fixed parses seconds as Q16 before
+// multiplying. Float rounds the product to Q16 just before the tick ceiling.
+test "script cooldown rounds at the tick boundary and accepts at expiry" {
+	let s = script.scripts()
+	let seen: [int] = []
+	script.on_order(s, "on_command", (g,o)=>_accept(seen))
+	let g = _match(s, "0.0500001", 20)?
+	g.tick = 100
+	let c = _order()
+	script.give(g,s,c)
+	let ticks: long = num.FLOAT ? 1 : 2
+	assert s.ready[0][0]==100+ticks
+	assert s.ready[1][0]==0&&script.cooldown(g,1,0)==num.ratio(ticks,20)
+	g.tick = 100+ticks-1
+	script.give(g,s,c)
+	assert len(seen)==1
+	g.tick++
+	script.give(g,s,c)
+	assert len(seen)==2&&s.ready[0][0]==100+2*ticks
+}
+
+test "script cooldown persists after a native order and wraps at uint32" {
+	let s = script.scripts()
+	script.on_order(s,"on_command",(g,o)=>false)
+	let g = _match(s,"0.14",50)?
+	let c = _order()
+	script.give(g,s,c)
+	assert len(s.ready)==0
+	s.commands[0].native = "ping"
+	s.native_orders["ping"] = (d,cmd)=>true
+	script.give(g,s,c)
+	assert s.ready[0][0]==7
+	let a = archive.writer()
+	script.io(a,s,2,false)
+	let bytes: [u8] = [3,0,0,0,0,0,0,0,7,0,0,0,0,0,0,0]
+	assert a.ok&&str(a.data)==str(bytes)
+	g.tick = 4294967294
+	script.give(g,s,c)
+	assert s.ready[0][0]==5
+}
+
+test "script cooldown treats zero separately and rounds half a Q16 step up" {
+	let s = script.scripts()
+	script.on_order(s,"on_command",(g,o)=>true)
+	let g = _match(s,"0",1)?
+	let c = _order()
+	script.give(g,s,c)
+	assert len(s.ready)==0
+	s.commands[0].cooldown = num.FLOAT ? num.ratio(1,262144) : num.from_steps(1)
+	script.give(g,s,c)
+	assert s.ready[0][0]==1
+	g.tick = 1
+	s.commands[0].cooldown = num.one()+(num.FLOAT ? num.ratio(1,262144) : num.zero())
+	script.give(g,s,c)
+	assert s.ready[0][0]==2
+	g.tick = 2
+	s.commands[0].cooldown = num.one()+(num.FLOAT ? num.ratio(1,131072) : num.from_steps(1))
+	script.give(g,s,c)
+	assert s.ready[0][0]==4
+}

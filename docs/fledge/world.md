@@ -2,6 +2,8 @@
 
 Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Script command cooldowns](../agent-handoffs/fledge-world-script-cooldowns.md) convert accepted orders to the same whole-tick deadlines as ScriptEngine in both numeric modes. Game-defined and native commands use the same seat timers.
+
 [Weapon cadence](../agent-handoffs/fledge-world-weapon-cadence.md) reuses the four weapon slots across attackers within a pass and evaluates attack speed only where the phase needs elapsed time.
 
 [HeroDuel bot](../agent-handoffs/fledge-world-battle-duel-check.md) uses the match numeric type explicitly so the standalone battle host can type-check the dash and steering flags together.
