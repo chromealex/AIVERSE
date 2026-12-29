@@ -685,6 +685,9 @@ fn _planet_made[T: real.Real](
 @export(nemi_fdg_cave_edges) fn cave_edges(f: cave_field.CaveForm, b: cave_mesh.CaveBlock, edges, faces: [int]) -> [f32] {
 	return cave_mesh.of_edges(f, b, edges, faces)
 }
+@export(nemi_fdg_cave_edges_by) fn cave_edges_by(b: cave_mesh.CaveBlock, at: fn(long, long, long) -> long, edges, faces: [int]) -> [f32] {
+	return cave_mesh.from_edges(b, at, edges, faces)
+}
 @export(nemi_fdg_cave_index) fn cave_index_of(shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall], least: int) -> [int] {
 	return cave_index.build(shafts, balls, least)
 }

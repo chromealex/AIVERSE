@@ -91,13 +91,12 @@ template <class Fn> struct Asked {
         return other;
     }
 };
+template <class Ask> int64_t askedAt(void* user, int64_t x, int64_t y, int64_t z) { return (*static_cast<Ask*>(user))(int64_t(0), PointCm{x, y, z}); }
 CaveMesh generateCaveMeshSampled(const Settings& s, ChunkKey3 key, uint32_t resolution, int32_t spacingCm, const std::function<int64_t(PointCm)>& field) {
     const CaveBlock block = blockOf(s, key, resolution, spacingCm);
     const ThreadMemory memory;
     Asked asked{field};
-    const auto list = nemi_fdg_cave_mesh_by(block, {[](void* user, int64_t x, int64_t y, int64_t z) -> int64_t {
-        return (*static_cast<decltype(asked)*>(user))(int64_t(0), PointCm{x, y, z});
-    }, &asked});
+    const auto list = nemi_fdg_cave_mesh_by(block, {askedAt<decltype(asked)>, &asked});
     if (asked.error) std::rethrow_exception(asked.error);
     return meshOf(key, list);
 }
@@ -106,6 +105,15 @@ CaveMesh caveMeshFromEdges(const Settings& s, ChunkKey3 key, uint32_t resolution
     const CaveBlock block = blockOf(s, key, resolution, spacingCm);
     const ThreadMemory memory;
     return meshOf(key, nemi_fdg_cave_edges(formOf(s), block, items(edges), items(triangles)));
+}
+CaveMesh caveMeshFromEdges(const Settings& s, ChunkKey3 key, uint32_t resolution, int32_t spacingCm, const std::function<int64_t(PointCm)>& field,
+                           std::span<const int32_t> edges, std::span<const int32_t> triangles) {
+    const CaveBlock block = blockOf(s, key, resolution, spacingCm);
+    const ThreadMemory memory;
+    Asked asked{field};
+    const auto list = nemi_fdg_cave_edges_by(block, {askedAt<decltype(asked)>, &asked}, items(edges), items(triangles));
+    if (asked.error) std::rethrow_exception(asked.error);
+    return meshOf(key, list);
 }
 
 std::vector<Entrance> generateEntrances(const Settings& caves, const EntranceSettings& e, SurfaceRectCm bounds,

@@ -81,13 +81,22 @@ inline uint32_t gpuCaveEdgeTable(const std::vector<uint32_t>& masks, std::vector
     }
     return uint32_t(ids.size());
 }
+inline size_t gpuCaveTies(const std::vector<int32_t>& edges, const std::vector<int32_t>& tris, uint32_t total) {
+    return size_t(std::count_if(tris.begin(), tris.begin() + int64_t(total) * 3, [&](int32_t ref) { return edges[size_t(uint32_t(ref) >> 1) * 8 + 7] != 0; }));
+}
 // Edge vertices (8 ints each, GpuCaveMesh::edgeVertices) and candidate triangles (3 references each,
 // emitTriangles) to the CPU mesh: same vertices, normals, culling and layout as generateCaveMesh.
 // ties (optional) counts triangle vertices that sat on an exact x.5 and were recomputed on the CPU.
 inline CaveMesh gpuCaveCompact(const Settings& s, ChunkKey3 key, uint32_t resolution, int32_t spacingCm, const std::vector<int32_t>& edges,
                                const std::vector<int32_t>& tris, uint32_t total, size_t* ties = nullptr) {
-    if (ties) *ties = size_t(std::count_if(tris.begin(), tris.begin() + int64_t(total) * 3, [&](int32_t ref) { return edges[size_t(uint32_t(ref) >> 1) * 8 + 7] != 0; }));
+    if (ties) *ties = gpuCaveTies(edges, tris, total);
     return caveMeshFromEdges(s, key, resolution, spacingCm, edges, std::span(tris).first(size_t(total) * 3));
+}
+// The same as generateCaveMeshSampled with this field.
+inline CaveMesh gpuCaveCompact(const std::function<int64_t(PointCm)>& field, ChunkKey3 key, uint32_t resolution, int32_t spacingCm,
+                               const std::vector<int32_t>& edges, const std::vector<int32_t>& tris, uint32_t total, size_t* ties = nullptr) {
+    if (ties) *ties = gpuCaveTies(edges, tris, total);
+    return caveMeshFromEdges({}, key, resolution, spacingCm, field, edges, std::span(tris).first(size_t(total) * 3));
 }
 
 class GpuCaveMesh {

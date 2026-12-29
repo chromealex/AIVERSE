@@ -232,7 +232,9 @@ CaveOwnedRimGroup prepareOwnedRimGroup(std::span<const CaveCertifiedChunk> sourc
     }
     require(caveRimCloses(after, collar), "Caverns partition changes terrain or retained rim edge");
 
-    CaveOwnedRimGroup result{.entranceId = entrance->id, .collar = std::move(collar)};
+    CaveOwnedRimGroup result;
+    result.entranceId = entrance->id;
+    result.collar = std::move(collar);
     size_t b = 0;
     for (const auto& [key, source] : slots) {
         CaveOwnedRimSlot slot;

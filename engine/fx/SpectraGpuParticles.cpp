@@ -269,9 +269,10 @@ bool ComputeParticles::initGpu() {
     }
     gpuResetDirty_=false;
     gpuStagingDirty_=false;
-    for(const Step step:gpuAllocationActive_?std::initializer_list<Step>{Admit,GivePlaces,Birth,Move,GatherLiving,Draw,Command}:
-                                             std::initializer_list<Step>{Birth,Move,Draw,Command})
+    for(const Step step:{Admit,GivePlaces,Birth,Move,GatherLiving,Draw,Command}){
+        if(!gpuAllocationActive_&&(step==Admit||step==GivePlaces||step==GatherLiving))continue;
         if(!prepare(step)){reason_=device_->lastError();return false;}
+    }
 
     std::vector<ParticleState> reset(cap);
     for(auto& s:reset) {s.positionAge={0,0,0,-1};s.velocityLife={0,0,0,1};}
