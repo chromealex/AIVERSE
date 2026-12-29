@@ -1583,7 +1583,7 @@ endif()
 # REEL video (docs/video.md): MP4/MOV container, codec registry with the built-in Motion-JPEG/PCM backend, CPU
 # frame reader. No engine dependencies but the Fledge part; platform codec backends join in later stages.
 add_library(nemi_video STATIC engine/video/Mp4.cpp engine/video/VideoCodec.cpp engine/video/VideoFrameReader.cpp
-    engine/video/VideoPlayer.cpp engine/video/VideoClock.cpp engine/video/VideoColor.cpp engine/video/CameraCapture.cpp engine/video/ClipRecorder.cpp)
+    engine/video/VideoPlayer.cpp engine/video/VideoClock.cpp engine/video/VideoColor.cpp engine/video/VideoPlanes.cpp engine/video/CameraCapture.cpp engine/video/ClipRecorder.cpp)
 target_include_directories(nemi_video PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(nemi_video PUBLIC cxx_std_20)
 target_link_libraries(nemi_video PUBLIC nemi_fledge)   # movies, codec records, colours, clock, clips (engine/fledge)
@@ -8018,7 +8018,7 @@ if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "macos")
     target_include_directories(nemi_spectrafx_metal_rhi_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_options(nemi_spectrafx_metal_rhi_test PRIVATE "-fobjc-arc")
-    target_link_libraries(nemi_spectrafx_metal_rhi_test PRIVATE nemi_fledge
+    target_link_libraries(nemi_spectrafx_metal_rhi_test PRIVATE nemi_fx nemi_materials nemi_fledge
         "-framework Metal" "-framework Foundation"
         "-framework QuartzCore")
     add_test(NAME spectrafx_metal_rhi COMMAND nemi_spectrafx_metal_rhi_test)
@@ -9703,7 +9703,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
             target_compile_features(nemi_compute_gpu_metal PRIVATE cxx_std_20)
             set_source_files_properties(tests/render/compute_gpu_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
             target_link_libraries(nemi_compute_gpu_metal PRIVATE Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
-            target_link_libraries(nemi_compute_gpu_metal PRIVATE nemi_video nemi_speech nemi_fledge)
+            target_link_libraries(nemi_compute_gpu_metal PRIVATE nemi_video nemi_fx nemi_speech nemi_fledge)
             target_link_libraries(nemi_compute_gpu_metal PRIVATE nemi_neural)
             target_compile_definitions(nemi_compute_gpu_metal PRIVATE NEMI_RECORDED_KERNELS="${CMAKE_CURRENT_SOURCE_DIR}/tests/fledge/kernels/recorded")
             add_test(NAME compute_gpu_metal COMMAND nemi_compute_gpu_metal)

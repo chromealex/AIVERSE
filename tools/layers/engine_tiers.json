@@ -27,6 +27,7 @@
    "dirs": [
     "gfx",
     "platform",
+    "system",
     "services",
     "compute",
     "atlas",
