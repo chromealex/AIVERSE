@@ -27,6 +27,7 @@ LIBRARIES = {
     "nemi_editor_fdg": ROOT / "apps/editor/fledge",
     "nemi_build_fdg": ROOT / "tools/nemibuild/fledge",
     "nemi_gfx_fdg": ROOT / "engine/gfx/fledge",
+    "nemi_menus_fdg": ROOT / "engine/ui/fledge",
     "nemi_bunker_wars_fdg": ROOT / "games/bunker-wars/fledge",
 }
 # Vulkan of Fledge's std has handles that are pointers, which are too small on 32 bits; WebAssembly and phones cannot run programs.

@@ -367,6 +367,7 @@ private:
     std::uint64_t nextPlaneId_ = 1, nextAnchorId_ = 1;
 };
 
+namespace {
 bool startNativeAr(ArNativeState& sdk, const ArSessionConfig& config, std::string& error) {
     const bool started = sdk.start(config);
     error = started ? std::string{} : sdk.lastError();
@@ -379,6 +380,8 @@ std::uint64_t createNativeAnchor(ArNativeState& sdk, const XrPose& pose, std::ui
     return sdk.createAnchor(pose, plane);
 }
 void destroyNativeAnchor(ArNativeState& sdk, std::uint64_t id) { sdk.destroyAnchor(id); }
+constexpr ArNativeCalls kCalls{startNativeAr, stopNativeAr, pollNativeAr, nativeArImages, createNativeAnchor, destroyNativeAnchor};
+} // namespace
 
 std::unique_ptr<ArBackend> makeNativeArBackend(std::string* why) {
     JNIEnv* env = platform::detail::androidGameThreadEnv();
@@ -402,6 +405,7 @@ std::unique_ptr<ArBackend> makeNativeArBackend(std::string* why) {
     }
     auto source = std::make_unique<ArBackend>();
     source->native = std::make_shared<ArNativeState>();
+    source->calls = &kCalls;
     source->label = source->native->name();
     return source;
 }

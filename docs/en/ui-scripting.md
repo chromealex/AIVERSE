@@ -15,7 +15,7 @@ Agents build them through MCP (`ui_*` tools, below).
 | `ui/main.lua` | optional: runs once at start; `require('x')` loads `ui/x.lua` |
 | `lang/<language>.json` | texts: `@key` as a whole text node / attribute in documents, `game.tr('key', {n = 1})` in Lua |
 
-Engine side: `engine/assets/ui/lib/meta.lua` (ui / profile / shop, runs before `ui/main.lua`),
+Engine side: `engine/ui/fledge/menus.fdg` (ui / profile / shop), `engine/assets/ui/lib/meta.lua` (gives them to Lua, runs before `ui/main.lua`),
 `engine/assets/ui/screens.rcss` (styles), `engine/ui/templates/*.rml` (MCP templates).
 
 ## In documents

@@ -503,10 +503,17 @@ add_library(nemi_engine STATIC
     engine/sim/ReplayKeyframes.cpp
     engine/sim/ScenarioTimeline.cpp
     engine/sim/ProjectileData.cpp
+    engine/xr/ArNativeMapping.cpp
+    engine/xr/ArProbe.cpp
+    engine/xr/ArRecording.cpp
+    engine/xr/ArSession.cpp
+    engine/xr/OpenXrBindings.cpp
+    engine/xr/WebXrProtocol.cpp
     engine/xr/XrGrab.cpp
     engine/xr/XrPanelView.cpp
     engine/xr/XrRig.cpp
     engine/xr/XrTeleport.cpp
+    engine/xr/XrTools.cpp
     engine/xr/XrWorldUi.cpp)
 target_include_directories(nemi_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 include(platform/cmake/Fledge.cmake)
@@ -4048,9 +4055,9 @@ if(NOT MSVC)
 endif()
 
 add_library(nemi_ui STATIC engine/ui/UiLayer.cpp engine/ui/UiPatch.cpp engine/ui/UiScreenReader.cpp engine/ui/UiRender.cpp engine/ui/UiFont.cpp engine/ui/UiTextFit.cpp engine/ui/UiStb.cpp engine/ui/UiKeyboard.cpp engine/ui/UiLua.cpp
-    engine/ui/UiLinear.cpp engine/ui/UiModelView.cpp engine/ui/MatchDocuments.cpp)   # linear UI blending (ui-linear)
+    engine/ui/UiLinear.cpp engine/ui/UiModelView.cpp engine/ui/MatchDocuments.cpp engine/ui/GameMenus.cpp)   # linear UI blending (ui-linear)
 target_include_directories(nemi_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE third_party/stb)
-target_link_libraries(nemi_ui PUBLIC nemi_rmlui nemi_rmlui_lua nemi_lua nemi_engine nemi_text nemi_fledge PRIVATE nemi_scripts)
+target_link_libraries(nemi_ui PUBLIC nemi_rmlui nemi_rmlui_lua nemi_lua nemi_engine nemi_text nemi_fledge PRIVATE nemi_scripts nemi_menus)
 option(NEMI_CLIENT_WITH_FX "Include SpectraFX particles in packaged clients" ON)
 foreach(t ${NEMI_GAME_CLIENT_TARGETS})
     if(TARGET ${t})
@@ -4396,6 +4403,9 @@ endforeach()
 if(NEMI_BUILD_TESTS)
     nemi_fledge_test(match_documents)
     target_link_libraries(nemi_fledge_match_documents_tests PRIVATE nemi_ui)
+    nemi_fledge_test(game_menus)
+    set_tests_properties(fledge_game_menus PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_fledge_game_menus_tests PRIVATE nemi_ui)
     add_executable(nemi_ui_viewport_tests tests/ui_viewport.cpp tests/ui_font_effects.cpp tests/ui_screen_reader.cpp tests/ui_touch_scroll.cpp)
     target_link_libraries(nemi_ui_viewport_tests PRIVATE nemi_ui)
     target_compile_definitions(nemi_ui_viewport_tests PRIVATE NEMI_UI_ASSETS="${CMAKE_CURRENT_SOURCE_DIR}/engine/assets/ui")
@@ -7021,7 +7031,7 @@ endif()
 # animation state, draw lists: tests and tools link it); the RHI renderer and the client's UI views
 # (apps/client/ClientSpine.cpp, <img src="#spine:NAME"/>) go into every target that hosts GameClient.
 # ---------------------------------------------------------------------------
-add_library(nemi_spine STATIC engine/spine/SpineData.cpp engine/spine/SpineSkeleton.cpp)
+add_library(nemi_spine STATIC engine/spine/SpineSkeleton.cpp)
 target_include_directories(nemi_spine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(nemi_spine PUBLIC nemi_engine)
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)

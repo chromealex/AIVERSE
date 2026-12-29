@@ -45,7 +45,7 @@ bool screenLocation(const ScreenGrid& g, uint64_t sample, ScreenLocation& out) {
 }
 
 bool sampleProjectedTriangle(const ScreenGrid& g, const ScreenLocation& p, const ScreenSurfaceVertex (&v)[3], VisibleSurfaceSample& out) {
-    const fledge::detail::ThreadMemory memory;
+    const fledge::detail::SmallMemory memory;
     VisibleSurfaceSample s;
     s.depth01 = nemi_fdg_macro_on_triangle(flat(g), flat(p), {const_cast<float*>(&v[0].position.x), 48}, {&s.position.x, 20});
     if (s.depth01 < 0) return false;
