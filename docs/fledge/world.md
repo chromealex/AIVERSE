@@ -218,3 +218,10 @@ and `plants.cpp` keep sums of its meshes and pictures.
   `rival_ground.cpp` and `lanes.cpp` keep digests of the C++. The view of 2D maps now asks for all cells at once (`resolveCells`).
 - Slower: a file of tiles (7 us once in a game), one cell of tiles (24 to 66 ns), the sum of two products and a line over a grid in scripts, by the
   time of a call from C++.
+- The walk of a person in a preview, captured walks, the light of a studio, pictures of cards and the lists for picking on the graphics card while
+  sculpting (`people_walk.fdg`, `people_studio.fdg`, `sculpt_draw.fdg`) are the same to the bit; `tests/fledge/people_walk.cpp`,
+  `people_studio.cpp` and `sculpt_draw.cpp` keep digests of the C++. Walks and lists of corners take 0.35 to 0.95 of the time before.
+- Slower, to be tuned at the end: skin for the graphics card of a sculpted person (3.7 to 5.5 and 3.8 to 6.5 ms), looking a skin over again
+  (too short to measure to 1.2 ms), the four lamps of a hall (0.05 to 0.11 us) and the wall of a studio (1.8 to 2.7 us), both once for a change of
+  the light. A picture of a card of a megapixel takes 82 us, once when it is read; the compiler had left the C++ version out of the test program, so there
+  is no time to compare it with.

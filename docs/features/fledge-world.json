@@ -393,7 +393,30 @@
     "tests/world_processes_gamecore_native_test.cpp",
     "tools/fledge/generate.py",
     "tools/layers/check_layers.py",
-    "tools/layers/subsystems.json"
+    "tools/layers/subsystems.json",
+    "engine/character/vivid/HumanHairFringe.h",
+    "engine/character/vivid/HumanStudioLighting.cpp",
+    "engine/character/vivid/HumanStudioLighting.h",
+    "engine/character/vivid/HumanStudioRenderer.cpp",
+    "engine/character/vivid/HumanStudioRig.h",
+    "engine/character/vivid/HumanWalkPreview.cpp",
+    "engine/character/vivid/SculptDraw.cpp",
+    "engine/character/vivid/SculptGpuAlphaMask.h",
+    "engine/character/vivid/SculptGpuPickShaders.h",
+    "engine/character/vivid/SculptGpuRendererView.h",
+    "engine/character/vivid/SculptGpuSceneOccluders.h",
+    "engine/character/vivid/SculptGpuVertexSource.h",
+    "engine/fledge/exports/actors.fdg",
+    "engine/fledge/nemi_fdg.fdg",
+    "engine/fledge/people_studio.fdg",
+    "engine/fledge/people_walk.fdg",
+    "engine/fledge/sculpt_draw.fdg",
+    "platform/cmake/fledge/actors.cmake",
+    "tests/fledge/People.h",
+    "tests/fledge/people_studio.cpp",
+    "tests/fledge/people_walk.cpp",
+    "tests/fledge/sculpt_draw.cpp",
+    "docs/agent-handoffs/fledge-actors-walk.md"
   ],
   "traits": {
     "editable": false,
@@ -474,12 +497,12 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "tests/fledge/trees.cpp, tree_foliage.cpp, tree_mesh.cpp, plants.cpp, water.cpp, forest.cpp, land.cpp, horizon.cpp, map_make.cpp, map_fill.cpp, map_fields.cpp, caves.cpp, cave_seams.cpp, cave_holes.cpp, fog_sight.cpp, planet_sight.cpp, traffic_net.cpp, face_shapes.cpp, skin_pick.cpp, skin_weights.cpp, hair.cpp, people_looks.cpp, people_faces.cpp, people_metahuman.cpp, people_motion.cpp, meadow.cpp, ground_brush.cpp, nature_cues.cpp, building_pages.cpp, building_ways.cpp, water_files.cpp, glb_out.cpp, water_banks.cpp, snow_ground.cpp, people_dna.cpp, people_files.cpp, people_rig.cpp, people_doll.cpp, lod_map.cpp, wardrobe.cpp, traffic_ways.cpp, actor_motor.cpp, actor_bots.cpp, script_float.cpp, tile_maps.cpp, rival_ground.cpp and lanes.cpp hold results of the C++; the terraweave_*, nereid_* and gen_* tests stay.",
+      "note": "tests/fledge/trees.cpp, tree_foliage.cpp, tree_mesh.cpp, plants.cpp, water.cpp, forest.cpp, land.cpp, horizon.cpp, map_make.cpp, map_fill.cpp, map_fields.cpp, caves.cpp, cave_seams.cpp, cave_holes.cpp, fog_sight.cpp, planet_sight.cpp, traffic_net.cpp, face_shapes.cpp, skin_pick.cpp, skin_weights.cpp, hair.cpp, people_looks.cpp, people_faces.cpp, people_metahuman.cpp, people_motion.cpp, meadow.cpp, ground_brush.cpp, nature_cues.cpp, building_pages.cpp, building_ways.cpp, water_files.cpp, glb_out.cpp, water_banks.cpp, snow_ground.cpp, people_dna.cpp, people_files.cpp, people_rig.cpp, people_doll.cpp, lod_map.cpp, wardrobe.cpp, traffic_ways.cpp, actor_motor.cpp, actor_bots.cpp, people_walk.cpp, people_studio.cpp, sculpt_draw.cpp, script_float.cpp, tile_maps.cpp, rival_ground.cpp and lanes.cpp hold results of the C++; the terraweave_*, nereid_* and gen_* tests stay.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "docs/agent-handoffs/fledge-world-trees.md, fledge-world-plants.md, fledge-world-water.md, fledge-world-forest.md, fledge-world-caves.md, fledge-world-sight.md, fledge-world-people.md, fledge-world-nature.md, fledge-world-banks.md, fledge-world-wardrobe.md, fledge-world-traffic.md",
+      "note": "docs/agent-handoffs/fledge-world-trees.md, fledge-world-plants.md, fledge-world-water.md, fledge-world-forest.md, fledge-world-caves.md, fledge-world-sight.md, fledge-world-people.md, fledge-world-nature.md, fledge-world-banks.md, fledge-world-wardrobe.md, fledge-world-traffic.md, fledge-actors-walk.md",
       "evidence": []
     },
     "documentation": {
