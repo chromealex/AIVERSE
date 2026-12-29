@@ -1,12 +1,13 @@
 // Numbers for people and for reports.
 
-// v with 0 to 4 digits after the point, rounded as printf does it: to the nearest, a tie to the even digit.
+// v with 0 to 6 digits after the point, rounded as printf does it: to the nearest, a tie to the even digit.
 fn decimal(v: f64, places: int) -> str {
 	if v-v!=0.0 { // no number, or without end
 		return decimal(0.0, places)
 	}
 	let size = min(abs(v), 9223372036854774784.0)
-	let scale = places==0 ? 1 : places==1 ? 10 : places==2 ? 100 : places==3 ? 1000 : 10000
+	var scale = 1
+	for _ in 0..places { scale *= 10 }
 	var whole = long(size)
 	// Two parts of the rest whose products have no rounding of their own.
 	let rest = size-f64(whole)
@@ -21,7 +22,8 @@ fn decimal(v: f64, places: int) -> str {
 	}
 	let sign = v<0.0 ? "-" : ""
 	if places==0 { return $"{sign}{whole}" }
-	return $"{sign}{whole}.{places==4&&digits<1000 ? "0" : ""}{places>=3&&digits<100 ? "0" : ""}{places>=2&&digits<10 ? "0" : ""}{digits}"
+	let shown = str(digits)
+	return $"{sign}{whole}.{"000000"[..places-len(shown)]}{shown}"
 }
 
 // The same without zeros at the end, for documents.

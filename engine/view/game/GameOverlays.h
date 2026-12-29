@@ -12,6 +12,7 @@
 // the hot loops once they have grown). Quality tiers cap the work of game overlays on weak GPUs
 // (built-in overlays are never capped, so games without the block look exactly as before).
 #pragma once
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -24,6 +25,7 @@
 #include "../../sim/Simulation.h"
 #include "engine/nav/MapGrid.h"
 #include "GameOverlayData.h"
+#include "engine/view/fledge/OverlayShapes.h"
 #include "ViewCanvas.h"
 
 namespace nemi::game {
@@ -133,8 +135,7 @@ public:
     size_t popupCount() const { return popups_.size(); }
 
 private:
-    std::vector<PlanPrimitive>* plan_ = nullptr;
-    void appendPlan(PlanPrimitive primitive);
+    bool plan_ = false; // groundPlan is at work
     struct Inst {
         render::float3 pos;              // world point (y = ground)
         int obj = -1;                    // scene object index
@@ -163,7 +164,7 @@ private:
         float jx = 0, jz = 0;
     };
     struct DefState { double since = -1, lastTrue = -1; bool on = false; };
-    struct BatchVertex { render::float3 pos; float u, v; uint32_t rgba; };
+    using BatchVertex = fledge::OverlayCorner;
     struct Bucket { gfx::TextureHandle tex; uint8_t pipe = 0; std::vector<BatchVertex> verts; };
 
     // GameOverlays.cpp
@@ -172,32 +173,21 @@ private:
     bool gather(const OverlayDef& d, size_t di, bool screenPass);
     bool defVisible(const OverlayDef& d, size_t di, bool cond, float& alpha);
     bool previewed(const OverlayDef& d) const;
-    float radiusFor(const OverlayDef& d, const Inst& in) const;
-    render::float4 colorFor(const OverlayDef& d, const Inst& in, int pred) const;
-    float animAlpha(const OverlayDef& d, const Inst& in) const;
+    float radiusFor(const OverlayDef& d, const Inst& in) const;   // before the style's scale and addition
     float valueOf(const OverlayDef& d, const SceneObject& o) const;
     const std::string& format(const OverlayDef& d, const Inst& in);
     size_t instCap(const OverlayDef& d) const;
-    size_t cellCap(const OverlayDef& d) const;
     bool resolveTo(const OverlayDef& d, const Inst& in, render::float3& out) const;
-    // GameOverlaysDraw.cpp: world geometry
-    void emit(const OverlayDef& d, size_t di, const Inst& in, Json* icons = nullptr);
-    float groundY(const OverlayDef& d, float x, float z, float anchorGround) const;
-    void seg(const OverlayDef& d, render::float3 a, render::float3 b, uint32_t col);
-    void tri(const OverlayDef& d, render::float3 a, render::float3 b, render::float3 c, uint32_t col, gfx::TextureHandle tex = {},
-             const float* uv = nullptr);
-    void polyline(const OverlayDef& d, const render::float3* pts, size_t n, bool closed, uint32_t col, float anchorGround, bool follow);
-    void ring(const OverlayDef& d, const Inst& in, float radius, uint32_t col, uint32_t fill);
-    void rectShape(const OverlayDef& d, const Inst& in, float x0, float z0, float x1, float z1, uint32_t col, uint32_t fill);
-    void grid(const OverlayDef& d, const Inst& in);
-    void cells(const OverlayDef& d, const Inst& in);
-    void icon(const OverlayDef& d, size_t di, const Inst& in, float size, uint32_t col);
-    void arrowHead(const OverlayDef& d, render::float3 a, render::float3 b, uint32_t col, float anchorGround);
+    // GameOverlaysDraw.cpp
+    bool hasImage(size_t di) const;
+    fledge::OverlayMark markOf(const OverlayDef& d, size_t di, const Inst& in) const;
+    fledge::OverlayCells cellsNow(bool owners) const;
+    void gatherWorld(bool plan);
+    void markScreen(const OverlayDef& d, size_t di, const Inst& in, float x, float y);
+    template<class Draw> void drawShapes(fledge::OverlayGround ground, Draw&& draw);
     Bucket& bucket(gfx::TextureHandle tex, uint8_t pipe);
     void flush(render::Renderer3D& r);
-    // GameOverlaysDraw.cpp: screen elements
     template<class Visit> void visitScreen(const GameScene&, Visit&&);
-    void drawScreenInst(const OverlayDef& d, size_t di, const Inst& in, float sx, float sy, void* dl, Json* preview = nullptr);
 
     const Rules* rules_ = nullptr;
     gfx::Device* dev_ = nullptr;
@@ -222,19 +212,23 @@ private:
     render::Renderer3D* r_ = nullptr;
     double time_ = 0, lastPreview_ = -1;
     float zoom_ = 30;
-    float lift_ = 0.05f;                      // current element: style lift (+ popup rise)
     render::float3 camTarget_, camRight_{1, 0, 0}, camUp_{0, 1, 0};
     std::vector<int> selected_;
     int hovered_ = -1;
-    struct Base { float x, z, r; };
-    std::vector<Base> bases_;
+    std::vector<render::float3> bases_;       // x, z and how far they reach
+    mutable std::array<uint8_t, 256> kin_{};  // OvRelation of each owner, as cellsNow found it
     uint32_t lastTick_ = ~0u;
     std::vector<Popup> popups_;
     // Resource identity comes from the gather event. Only its last visible amount survives.
     render::detail::MotionFrame<uint64_t, float> carry_;
     std::vector<Inst> insts_;
-    std::vector<render::float3> pathPts_, tmpPts_;
+    std::vector<render::float3> pathPts_;
     std::string text_;
+    // what goes to engine/view/fledge/OverlayShapes.h
+    fledge::OverlayRows rows_;                // the definitions
+    std::vector<fledge::OverlayMark> drawn_;
+    std::vector<render::float3> ways_;
+    std::vector<std::string> texts_;          // per mark of the screen
     std::vector<std::string> canvasWarned_;
     std::vector<OverlayMinimapMark> marks_;
 

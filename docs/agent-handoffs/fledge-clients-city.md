@@ -6,6 +6,7 @@ Owner: engine. Branch `claude/project-thread-y0t1j4`, goes into `claude/project-
   `serve` and `bots` print. `CityLoad.h` calls it from `apps/city/main.cpp`.
 
 Results (Linux container, x64): `fledge_city_load` runs 120 of these players for a minute beside the old rule, each step the same,
-and checks the lines.
+and checks the lines. `nemi_city load` with 12 players for 8 s on a changed copy of `examples/genres/rts/action-rpg`, old and new program: the same
+traffic, snapshots, entities and events; only measured times and memory differ. The examples have no map with places for many players.
 
 Still C++ in `apps/city`: the server and client objects of the engine, sockets, files, options.

@@ -119,28 +119,24 @@ TEST(nemibuild_camera_permission_continuity) {
     fs::remove_all(out);
 }
 
-// Every folder exportSources copies (iOS / Android exports) must exist: copyTree fails on a missing one.
+// What goes with the sources of a game (iOS, Android) must exist: a missing path fails the build.
 TEST(nemibuild_export_sources_folders_exist) {
     namespace fs = std::filesystem;
     const fs::path engine = NEMI_SOURCE_DIR;
-    const std::string code = readText(engine / "tools" / "nemibuild" / "main.cpp");
-    const std::string loop = "for (const char* d : {";
-    const size_t at = code.find(loop, code.find("void exportSources("));
+    const std::string code = readText(engine / "tools/nemibuild/fledge/game_sources.fdg");
+    const std::string start = "let _always = [";
+    const size_t at = code.find(start);
     CHECK(at != std::string::npos);
     if (at == std::string::npos) return;
-    const std::string list = code.substr(at + loop.size(), code.find('}', at) - at - loop.size());
-    size_t dirs = 0;
-    for (size_t q = list.find('"'); q != std::string::npos; q = list.find('"', list.find('"', q + 1) + 1), ++dirs) {
-        const std::string dir = list.substr(q + 1, list.find('"', q + 1) - q - 1);
-        if (!fs::is_directory(engine / dir)) std::printf("  exportSources copies missing folder: %s\n", dir.c_str());
-        CHECK(fs::is_directory(engine / dir));
+    const std::string list = code.substr(at + start.size(), code.find(']', at) - at - start.size());
+    size_t paths = 0;
+    for (size_t q = list.find('"'); q != std::string::npos; q = list.find('"', list.find('"', q + 1) + 1), ++paths) {
+        const std::string path = list.substr(q + 1, list.find('"', q + 1) - q - 1);
+        if (!fs::exists(engine / path)) std::printf("  an export copies what is not there: %s\n", path.c_str());
+        CHECK(fs::exists(engine / path));
     }
-    CHECK(dirs >= 4);
-    const auto end = code.find("// Native plugins", at);
-    const auto body = code.substr(at, end - at);
-    CHECK(body.find("tools/ecs/check_ecs.py") != std::string::npos);
-    CHECK(body.find("copyFile(o.path(\"engine\") / ecsCheck, dst / ecsCheck)") != std::string::npos);
-    CHECK(fs::is_regular_file(engine / "tools/ecs/check_ecs.py"));
+    CHECK(paths >= 8);
+    CHECK(list.find("\"tools/ecs/check_ecs.py\"") != std::string::npos);
 }
 
 // How the commands of each platform look and what goes into its folder: tests/fledge/build_platforms.cpp.

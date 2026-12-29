@@ -16,7 +16,6 @@ using namespace nemi::collab;
 
 namespace {
 const char* kScene = R"({"name":"Map","entities":[{"id":"e1","x":1},{"id":"e2","x":2}]})";
-Path P(const char* t) { Path p; CHECK(parsePath(t, p)); return p; }
 
 void testAddresses() {
     std::string url, room;
@@ -95,8 +94,8 @@ void testLoopbackRoom() {
     CHECK(w.links[a]->state() == ParticipantLink::State::Joined && w.links[b]->state() == ParticipantLink::State::Joined);
     CHECK(w.relay->channels() == 2);
 
-    w.links[a]->send(w.clients[a]->edit({Op::set(P("/entities/#e1/x"), Json::number(int64_t(10)))}, "Move"));
-    w.links[b]->send(w.clients[b]->edit({Op::set(P("/entities/#e2/x"), Json::number(int64_t(20)))}, "Move"));
+    w.links[a]->send(w.clients[a]->edit(operations({Op::set("/entities/#e1/x", Json::number(int64_t(10)))}), "Move"));
+    w.links[b]->send(w.clients[b]->edit(operations({Op::set("/entities/#e2/x", Json::number(int64_t(20)))}), "Move"));
     w.run(800);
     for (const auto& c : w.clients) {
         CHECK(c->document()["entities"][0].getInt("x") == 10 && c->document()["entities"][1].getInt("x") == 20);
@@ -128,7 +127,7 @@ void testLoopbackRoom() {
     w.run(8000);
     CHECK(w.relayHost->registered() && w.relayHost->reconnects() >= 1);
     CHECK(w.links[a]->state() == ParticipantLink::State::Joined && w.links[a]->reconnects() > before);
-    w.links[a]->send(w.clients[a]->edit({Op::set(P("/name"), Json::string("Renamed"))}, "Rename"));
+    w.links[a]->send(w.clients[a]->edit(operations({Op::set("/name", Json::string("Renamed"))}), "Rename"));
     w.run(1500);
     CHECK(w.server.host().document().getStr("name") == "Renamed" && w.clients[b]->document().getStr("name") == "Renamed");
 }
@@ -150,7 +149,7 @@ void testWebSocketRoom() {
         const uint64_t now = net::nowMs();
         relay.poll(now); host.poll(now); server.poll(now); link.poll(now); relay.poll(now);
         if (link.state() == ParticipantLink::State::Joined && !edited) {
-            link.send(anna.edit({Op::set(P("/entities/#e1/x"), Json::number(int64_t(7)))}, "Move"));
+            link.send(anna.edit(operations({Op::set("/entities/#e1/x", Json::number(int64_t(7)))}), "Move"));
             edited = true;
         }
         if (edited && server.host().document()["entities"][0].getInt("x") == 7) break;

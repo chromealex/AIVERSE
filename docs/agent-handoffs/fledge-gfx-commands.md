@@ -30,3 +30,9 @@ not affected. `demos/liqua-optics` and `demos/physical-sky-mobile` compile the u
 - Checked on lavapipe with Fledge 004810e0fb: `fledge_gpu_door`, `fledge_gpu_shares`, `fledge_gfx_vulkan`, `vulkan_backend` pass. Instructions per
   change of the target: 59459, C++ 59651; per empty frame: 127720, C++ 127160. Not run on a real GPU or a phone.
 - Speeding up what is still slower comes at the end of the port (decision of the owner, 2026-12-29); the measurements stay in docs/fledge/gfx.md.
+
+## Memory functions of C on the web
+
+`extern fn … = "memcpy"` with a size of type `long` is another function type than that of C on 32 bits. ARM does not mind, but WebAssembly
+stops at such a call: glTF files, archives of the horizon and meshes of houses would have. `tools/fledge/generate.py` now writes the right type.
+Checked with Emscripten 6.0.13: the linker has no more warnings about it. Not run: a whole game in a browser.

@@ -1,0 +1,266 @@
+// Overlays of a game, the helper elements on the screen and in the world (engine/view/game/GameOverlayData.h), for agents and Studio: the
+// lists of rules.json and game.json over those of the engine, by id. The host knows the format: it joins lists and checks a whole one.
+use game_data as data
+use ops
+
+const _CLOSED = "no game is open: call open_game first"
+
+fn _list_of(x: data.Node) -> data.Node = x.kind==data.LIST ? x : data.new_list()
+
+fn _rules(a: ops.Ask) -> data.Node = _list_of(data.member(a.around, "rules.overlays"))
+
+fn _game(a: ops.Ask) -> data.Node = _list_of(data.member(a.around, "manifest.overlays"))
+
+fn _pair(a, b: data.Node) -> data.Node {
+	let out = data.new_list()
+	push(out.items, a)
+	push(out.items, b)
+	return out
+}
+
+fn _place(list: data.Node, id: str) -> int {
+	for i in 0..len(list.items) {
+		if data.text_in(list.items[i], "id", "")==id { return i }
+	}
+	return -1
+}
+
+fn _one(x: data.Node) -> data.Node {
+	let out = data.new_list()
+	push(out.items, x)
+	return out
+}
+
+fn _is_built_in(known: data.Node, id: str) -> bool {
+	for x in data.member(known, "builtin").items {
+		if x.text==id { return true }
+	}
+	return false
+}
+
+// Where an entry is written: "builtin", "rules", "game", with "+" between.
+fn _origin(known, rules, game: data.Node, id: str) -> str {
+	let out: [str] = []
+	if _is_built_in(known, id) { push(out, "builtin") }
+	if _place(rules, id)>=0 { push(out, "rules") }
+	if _place(game, id)>=0 { push(out, "game") }
+	return join(out, "+")
+}
+
+fn _templates(a: ops.Ask) -> data.Node! {
+	if let all = ops.answer(a) {
+		let out = data.new_object()
+		data.put(out, "templates", all)
+		return ops.result(out)
+	}
+	return ops.hand_over("ask", "overlay.templates", data.nothing())
+}
+
+fn _list(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	if let known = ops.answer(a) {
+		let list = data.new_list()
+		let warnings = data.new_list()
+		let all = data.member(known, "all").items
+		for i in 0..len(all) {
+			let id = data.text_in(all[i], "id", "")
+			let one = data.new_object()
+			data.put(one, "id", data.text_of(id))
+			data.put(one, "origin", data.text_of(_origin(known, _rules(a), _game(a), id)))
+			let on = data.member(all[i], "enabled")
+			data.put(one, "enabled", ops.truth(on.kind!=data.TRUTH||on.text=="true"))
+			let shape = data.member(all[i], "shape")
+			data.put(one, "shape", data.text_of(shape.kind==data.TEXT ? shape.text : data.text_in(shape, "type", "")))
+			if data.has_name(all[i], "event") { data.put(one, "event", ops.truth(true)) }
+			let wrong = data.member(known, "wrong").items[i]
+			if wrong.kind==data.TEXT {
+				data.put(one, "error", wrong)
+				push(warnings.items, wrong)
+			}
+			push(list.items, one)
+		}
+		let out = data.new_object()
+		data.put(out, "overlays", list)
+		if len(warnings.items)>0 { data.put(out, "warnings", warnings) }
+		return ops.result(out)
+	}
+	return ops.hand_over("ask", "overlay.known", _pair(_rules(a), _game(a)))
+}
+
+fn _get(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	if let known = ops.answer(a) {
+		let id = ops.text_param(a, "id", "")
+		let at = _place(data.member(known, "all"), id)
+		if at<0 { fail("no overlay '"+id+"' (overlay_list shows them)") }
+		let out = data.new_object()
+		data.put(out, "overlay", data.member(known, "all").items[at])
+		data.put(out, "origin", data.text_of(_origin(known, _rules(a), _game(a), id)))
+		let in_rules = _place(_rules(a), id)
+		if in_rules>=0 { data.put(out, "rules", _rules(a).items[in_rules]) }
+		let in_game = _place(_game(a), id)
+		if in_game>=0 { data.put(out, "game", _game(a).items[in_game]) }
+		return ops.result(out)
+	}
+	return ops.hand_over("ask", "overlay.known", _pair(_rules(a), _game(a)))
+}
+
+// ---- changes
+
+fn _to_game(a: ops.Ask) -> bool! {
+	let target = ops.text_param(a, "target", "rules")
+	if target!="rules"&&target!="game" { fail("target: rules or game") }
+	return target=="game"
+}
+
+fn _store(to_game: bool, list: data.Node, what: str, answer: data.Node) -> data.Node {
+	let step = ops.save("overlays", len(list.items)==0 ? data.nothing() : list, what, what, answer)
+	data.put(step, "doc", data.text_of(to_game ? "game" : "rules"))
+	data.put(step, "kind", data.text_of("rules")) // the views read the overlays again when rules change
+	return step
+}
+
+fn _set(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	let to_game = _to_game(a)?
+	let got = ops.answers(a)
+	var n = 0
+	var entry = data.member(a.params, "overlay")
+	if ops.has_param(a, "template") {
+		if len(got)==n { return ops.hand_over("ask", "overlay.templates", data.nothing()) }
+		let name = ops.text_param(a, "template", "")
+		entry = data.nothing()
+		for t in got[n].items {
+			if data.text_in(t, "id", "")==name { entry = data.member(t, "overlay") }
+		}
+		if entry.kind==data.NOTHING { fail("no template '"+name+"' (overlay_templates lists them)") }
+		n++
+	} else if entry.kind!=data.OBJECT {
+		fail("pass 'overlay' (object) or 'template' (id)")
+	}
+	if ops.has_param(a, "id") { data.put(entry, "id", data.text_of(ops.text_param(a, "id", ""))) }
+	let id = data.text_in(entry, "id", "")
+	let patch = data.member(a.params, "patch")
+	if patch.kind==data.OBJECT {
+		data.put(patch, "id", data.text_of(id))
+		if len(got)==n { return ops.hand_over("ask", "overlay.join", _pair(_one(entry), _one(patch))) }
+		entry = got[n].items[0]
+		n++
+	}
+	if id=="" { fail("the overlay needs an \"id\"") }
+	var list = to_game ? _game(a) : _rules(a)
+	let at = _place(list, id)
+	if at>=0&&ops.flag_param(a, "merge") {
+		if len(got)==n { return ops.hand_over("ask", "overlay.join", _pair(list, _one(entry))) }
+		list = got[n]
+		n++
+	} else if at>=0 {
+		list.items[at] = entry
+	} else {
+		push(list.items, entry)
+	}
+	let rules = to_game ? _rules(a) : list
+	let game = to_game ? list : _game(a)
+	if len(got)==n { return ops.hand_over("ask", "overlay.check", _pair(rules, game)) }
+	let out = data.new_object()
+	data.put(out, "ok", ops.truth(true))
+	data.put(out, "id", data.text_of(id))
+	data.put(out, "origin", data.text_of(_origin(got[n], rules, game, id)))
+	data.put(out, "summary", data.text_of((at>=0 ? "Оверлей изменён: " : "Оверлей добавлен: ")+id))
+	return _store(to_game, list, "Оверлей: "+id, out)
+}
+
+fn _delete(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	let to_game = _to_game(a)?
+	let id = ops.text_param(a, "id", "")
+	let got = ops.answers(a)
+	if len(got)==0 { return ops.hand_over("ask", "overlay.known", _pair(_rules(a), _game(a))) }
+	var n = 1
+	var list = to_game ? _game(a) : _rules(a)
+	let at = _place(list, id)
+	let hidden = ops.flag_param(a, "disable")
+	if hidden {
+		let entry = data.new_object()
+		data.put(entry, "id", data.text_of(id))
+		data.put(entry, "enabled", ops.truth(false))
+		if at>=0 {
+			if len(got)==n { return ops.hand_over("ask", "overlay.join", _pair(list, _one(entry))) }
+			list = got[n]
+			n++
+		} else if _place(data.member(got[0], "all"), id)>=0 {
+			push(list.items, entry)
+		} else {
+			fail("no overlay '"+id+"'")
+		}
+	} else {
+		if at<0 {
+			let hint = _is_built_in(got[0], id) ? " (built-in: use disable=true to hide it)" : ""
+			fail("no overlay '"+id+"' in "+(to_game ? "game.json" : "rules.json")+hint)
+		}
+		let left = data.new_list()
+		for i in 0..len(list.items) {
+			if i!=at { push(left.items, list.items[i]) }
+		}
+		list = left
+	}
+	if len(got)==n { return ops.hand_over("ask", "overlay.check", _pair(to_game ? _rules(a) : list, to_game ? list : _game(a))) }
+	return _store(to_game, list, "Оверлей удалён: "+id, ops.done((hidden ? "Оверлей выключен: " : "Оверлей удалён: ")+id))
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "overlay_templates",
+			about: "Ready overlay recipes (helper elements on screen / in the world): build grid while placing, attack range on "+
+				"select, aura radius, rally line, order path, damage numbers, resource popup, territory border on hover, build "+
+				"radius, ping marker, minimap ping, low hp warning, energy bar, target line, cursor cell, HUD label... Each has "+
+				"'overlay' = the JSON to pass to overlay_set (edit it first: ids, colours, radius, conditions). Schema: "+
+				"docs/game-format.md 'Overlays'.",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: _templates,
+		},
+		ops.Op {
+			name: "overlay_list",
+			about: "Overlays of the open game in draw order: built-ins (selection, hover, move_markers, placement, garrison_count, "+
+				"health_bars, build_progress) merged with rules.json and game.json 'overlays' by id. origin = builtin / rules / "+
+				"game.",
+			schema: @"{""properties"":{}}",
+			needs: "rules.overlays manifest.overlays",
+			run: _list,
+		},
+		ops.Op {
+			name: "overlay_get",
+			about: "One overlay by id: 'overlay' = the effective entry (built-in merged with overrides), 'rules' / 'game' = the "+
+				"entries written in rules.json / game.json (an override of a built-in may be partial).",
+			schema: @"{""properties"":{""id"":{""type"":""string""}},""required"":[""id""]}",
+			needs: "rules.overlays manifest.overlays",
+			run: _get,
+		},
+		ops.Op {
+			name: "overlay_set",
+			about: "Add or replace an overlay in rules.json (target 'game': game.json) and save; validated against the game's types,"+
+				" tags and statuses, live in the editor play-test. Pass 'overlay' (full entry with id, when, anchor, shape, "+
+				"style, event) or 'template' (an overlay_templates id; optional 'id' to rename, 'patch' object deep-merged over "+
+				"it). For a built-in id the entry is an override merged over the default, e.g. {\"id\": \"health_bars\", "+
+				"\"enabled\": false} or {\"id\": \"selection\", \"style\": {\"color\": \"#40c0ffff\", \"thickness\": 0.06}}. "+
+				"merge=true merges into the existing entry instead of replacing it.",
+			schema: @"{""properties"":{""overlay"":{""type"":""object""},""template"":{""type"":""string""},"+
+				@"""id"":{""type"":""string""},""patch"":{""type"":""object""},""merge"":{""type"":""boolean""},"+
+				@"""target"":{""type"":""string"",""enum"":[""rules"",""game""]}}}",
+			needs: "rules.overlays manifest.overlays",
+			run: _set,
+		},
+		ops.Op {
+			name: "overlay_delete",
+			about: "Remove an overlay entry from rules.json (target 'game': game.json) and save. Deleting the override of a "+
+				"built-in restores the default look; to hide a built-in use disable=true (writes {\"id\": ..., \"enabled\": "+
+				"false}).",
+			schema: @"{""properties"":{""id"":{""type"":""string""},""disable"":{""type"":""boolean""},"+
+				@"""target"":{""type"":""string"",""enum"":[""rules"",""game""]}},""required"":[""id""]}",
+			needs: "rules.overlays manifest.overlays",
+			run: _delete,
+		},
+	]
+}
