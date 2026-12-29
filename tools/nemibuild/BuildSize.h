@@ -26,14 +26,15 @@ inline std::string releaseSizeCmakeVar(const Json& game, const std::string& targ
     return std::string(" -DNEMI_RELEASE_SIZE=") + (releaseSizeOn(game, target, config) ? "ON" : "OFF");
 }
 
-// Android ABIs of the APK. Release ships arm64-v8a only (every 64-bit phone and tablet since 2017; Google
-// Play requires 64-bit): the x86_64 copy of libmain.so exists for emulators and doubles the native code in
-// the APK. Debug keeps both so the emulator works. "packaging.targets.android.abis" lists them explicitly,
-// for example ["arm64-v8a", "x86_64"].
-inline std::vector<std::string> androidAbis(const Json& game, const std::string& config) {
+// Android ABIs of the APK and the AAB. One file installs everywhere: arm64-v8a (64-bit phones), armeabi-v7a (budget
+// phones with a 32-bit Android on a 64-bit processor, for example many Samsung Galaxy A13; without it they answer
+// INSTALL_FAILED_NO_MATCHING_ABIS) and x86_64 (Chromebooks and emulators). Every ABI adds its copy of libmain.so to an
+// APK; Google Play splits an AAB, so a player downloads one. "packaging.targets.android.abis" lists them explicitly,
+// for example ["arm64-v8a"] for the smallest APK and the fastest build.
+inline std::vector<std::string> androidAbis(const Json& game) {
     static const char* const kKnown[] = {"arm64-v8a", "armeabi-v7a", "x86_64", "x86"};
     const Json& abis = game["packaging"]["targets"]["android"]["abis"];
-    if (abis.isNull()) return config == "Debug" ? std::vector<std::string>{"arm64-v8a", "x86_64"} : std::vector<std::string>{"arm64-v8a"};
+    if (abis.isNull()) return {"arm64-v8a", "armeabi-v7a", "x86_64"};
     if (!abis.isArray() || abis.size() == 0) throw std::runtime_error("packaging.targets.android.abis: expected a non-empty array of ABI names");
     std::vector<std::string> list;
     for (const auto& item : abis.items()) {
@@ -44,10 +45,10 @@ inline std::vector<std::string> androidAbis(const Json& game, const std::string&
     }
     return list;
 }
-// The Gradle abiFilters list: 'arm64-v8a', 'x86_64'
-inline std::string androidAbiFilters(const Json& game, const std::string& config) {
+// The Gradle abiFilters list: 'arm64-v8a', 'armeabi-v7a', 'x86_64'
+inline std::string androidAbiFilters(const Json& game) {
     std::string out;
-    for (const auto& a : androidAbis(game, config)) out += (out.empty() ? "'" : ", '") + a + "'";
+    for (const auto& a : androidAbis(game)) out += (out.empty() ? "'" : ", '") + a + "'";
     return out;
 }
 

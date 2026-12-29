@@ -27,7 +27,7 @@ ASSET_KINDS = [
     (re.compile(r"-macos\.zip$"), "Engine for macOS: Studio and tools, universal (Apple Silicon and Intel)"),
     (re.compile(r"-windows\.zip$"), "Engine for Windows x64: Studio and tools"),
     (re.compile(r"-linux\.zip$"), "Engine tools for Linux x64 (MCP server, nemibuild, headless, game client)"),
-    (re.compile(r"-android\.apk$"), "Sample game for Android (APK, arm64)"),
+    (re.compile(r"-android\.apk$"), "Sample game for Android (APK, 64-bit and 32-bit phones)"),
     (re.compile(r"-android\.aab$"), "Sample game for Android (App Bundle for Google Play)"),
     (re.compile(r"-ios-simulator\.zip$"), "Sample game for the iOS Simulator (unsigned .app)"),
     (re.compile(r"-web\.zip$"), "Sample game for the web (WebGL2; serve the folder over HTTP)"),
