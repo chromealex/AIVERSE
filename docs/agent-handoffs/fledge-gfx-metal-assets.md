@@ -19,4 +19,5 @@ file is not written, as the queue may be writing it. The queue is called `nemi.m
 - Capture: 24 shaders, all compile to `.metallib`. With them and an archive: `libraries=24 sourceMisses=0 pipelines=37 pipelineFailures=0 archive=1`,
   also with `NEMI_METAL_REQUIRE_PRECOMPILED=1`.
 - `NEMI_METAL_SHADER_CACHE`: `runtimeCache=new`, then `loaded`. Both runs also say once `runtime pipeline cache write failed: ... expecting
-  'fragment' stage in pipeline no. '1'`; the file is there and loads. Whether the code before said the same is not checked yet.
+  'fragment' stage in pipeline no. '1'`; the file is there and loads. The C++ before the port
+  (c541fe8471) says the same in every run, only with other pipeline numbers, and its files are as large (6.5 to 6.9 MB): the port did not bring it.

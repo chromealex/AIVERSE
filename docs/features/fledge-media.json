@@ -163,6 +163,8 @@
     "engine/fledge/json_part.fdg",
     "engine/fledge/key_codes.fdg",
     "engine/fledge/match_queue.fdg",
+    "engine/fledge/net_ws.fdg",
+    "engine/fledge/speech_desk.fdg",
     "engine/fledge/match_relay.fdg",
     "engine/fledge/mixer.fdg",
     "engine/fledge/movie_file.fdg",
@@ -599,7 +601,7 @@
     "engine/platform/speech/SystemSpeechWeb.cpp",
     "tools/agent_bridge/web_side_module_probe.sh",
     "tools/fledge/object.sh",
-    "docs/agent-handoffs/fledge-media-web.md",
+    "docs/agent-handoffs/fledge-media-web.md, docs/agent-handoffs/fledge-media-ends.md",
     "engine/fledge/WebRandom.h",
     "engine/platform/web/fledge/Page.cpp",
     "engine/platform/web/fledge/Page.h",
@@ -736,7 +738,7 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "docs/agent-handoffs/fledge-media-sound.md, fledge-media-voice-net.md, fledge-media-video.md, fledge-media-net-link.md, fledge-media-net-message.md, fledge-media-contact.md, fledge-media-speech.md, fledge-media-net-secure.md, fledge-media-apple.md, fledge-media-apple-window.md, fledge-media-phone-ar.md, fledge-media-android-http.md, docs/agent-handoffs/fledge-media-web.md",
+      "note": "docs/agent-handoffs/fledge-media-sound.md, fledge-media-voice-net.md, fledge-media-video.md, fledge-media-net-link.md, fledge-media-net-message.md, fledge-media-contact.md, fledge-media-speech.md, fledge-media-net-secure.md, fledge-media-apple.md, fledge-media-apple-window.md, fledge-media-phone-ar.md, fledge-media-android-http.md, docs/agent-handoffs/fledge-media-web.md, docs/agent-handoffs/fledge-media-ends.md",
       "evidence": []
     },
     "documentation": {

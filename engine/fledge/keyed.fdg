@@ -1,0 +1,67 @@
+// Rows of one or two keys and a value, sorted by the keys: what a std::map of C++ holds, in three lists that cross the border as they are.
+const _MOST: long = 9223372036854775807
+
+struct Table { a, b, v: [long] }
+
+fn empty() -> Table = Table { a: [], b: [], v: [] }
+
+// Of rows with one key, in lists that are sorted already.
+fn of(keys, values: [long]) -> Table = Table { a: copy(keys), b: array(len(keys), long(0)), v: copy(values) }
+
+fn twin(t: Table) -> Table = Table { a: copy(t.a), b: copy(t.b), v: copy(t.v) }
+
+fn _row(t: Table, a, b: long) -> int {
+	var low = 0
+	var high = len(t.a)
+	while low<high {
+		let mid = (low+high)/2
+		if t.a[mid]<a||(t.a[mid]==a&&t.b[mid]<b) { low = mid+1 } else { high = mid }
+	}
+	return low
+}
+
+fn at(t: Table, a, b: long) -> int {
+	let i = _row(t, a, b)
+	return i<len(t.a)&&t.a[i]==a&&t.b[i]==b ? i : -1
+}
+
+fn has_row(t: Table, a, b: long) -> bool = at(t, a, b)>=0
+
+fn value_or(t: Table, a, b, other: long) -> long {
+	let i = at(t, a, b)
+	return i<0 ? other : t.v[i]
+}
+
+fn put(t: Table, a, b, v: long) {
+	let i = _row(t, a, b)
+	if i<len(t.a)&&t.a[i]==a&&t.b[i]==b {
+		t.v[i] = v
+		return
+	}
+	insert(t.a, i, a)
+	insert(t.b, i, b)
+	insert(t.v, i, v)
+}
+
+fn drop(t: Table, a, b: long) -> bool {
+	let i = at(t, a, b)
+	if i<0 { return false }
+	remove(t.a, i)
+	remove(t.b, i)
+	remove(t.v, i)
+	return true
+}
+
+fn count_up(t: Table, a: long) -> long {
+	let had = value_or(t, a, 0, 0)
+	if had<_MOST { put(t, a, 0, had+1) }
+	return had
+}
+
+test "a table stays sorted" {
+	let t = empty()
+	for a in [5, 1, 3, 1] { put(t, a, 0, a*10) }
+	put(t, 1, -1, 7)
+	assert join(map(t.a, x => str(x)), " ")=="1 1 3 5"&&join(map(t.v, x => str(x)), " ")=="7 10 30 50"
+	assert drop(t, 3, 0)&&!drop(t, 3, 0)&&value_or(t, 5, 0, 0)==50&&value_or(t, 3, 0, 4)==4
+}
