@@ -524,3 +524,8 @@ Reject optional AI channels until they have an implementation and a test.
 Verify the native policy, training receipts and route state with frozen and
 online inference. Exercise real checkpoint logs, two snapshot modes and
 cross-loads, including changes to the immutable model.
+
+### Collective and complete routes
+
+Compare the four-actor scenario with shared lanes and the unmodified
+universal_ai project, including decision analysis, to native checkpoint logs.

@@ -15,6 +15,8 @@ FINAL = "Checksum: 3999bea5887467eb"
 
 # The first three actors plan. The fourth uses a pinned policy.
 ROUTES = {
+    "complete": ("d85a81c30227b0bf9493226b5b772c5e137744b7c6b842ef3533d36669a87850", "5048b4202d044f5a"),
+    "collective": ("3f9eec851f135d94005bc362b909a60a1b7216e5338731efded9214e1f17f094", "007feb50e9d13f32"),
     "planners": ("f8ea14a4acebcab8990f4d33477e27f6f0169cdbb0cc6be26121249daafd6db2", "46c4cb3a532162dd"),
     "frozen": ("77accae42bd15b9a9662c3a7bc6a0bdf37fcf05e914f4b143f9cdd5932129b5b", "e519f58c3de1f8d1"),
     "online": ("736f7c60c4cbad1d9c6d855f57f0bd17d457d21b0784063aabb22a14f09e6096", "c525839c620e7903"),
@@ -29,14 +31,17 @@ def check(games, root, waypoints):
         rules = project / "rules.json"
         doc = json.loads(rules.read_text(encoding="utf-8"))
         config = doc["nativeModules"][0]["config"]
-        del config["decisionAnalysis"]
-        del config["livingWorld"]
+        if waypoints != "complete":
+            del config["decisionAnalysis"]
+        if waypoints not in ("complete", "collective"):
+            del config["livingWorld"]
         if waypoints in ("planners", "frozen"):
             del config["onlineLearning"]
         if waypoints == "planners":
             del config["learnedModel"]
             config["actors"] = [a for a in config["actors"] if not a.get("learned")]
-        rules.write_text(json.dumps(doc), encoding="utf-8")
+        if waypoints != "complete":
+            rules.write_text(json.dumps(doc), encoding="utf-8")
         seed = "29"
         digest, checksum = ROUTES[waypoints]
         final = "Checksum: " + checksum
