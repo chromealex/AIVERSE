@@ -1,0 +1,254 @@
+// Things that touch, ready to sound: a body is a shape of some material with its vibrations. From two bodies and the place, direction and
+// speed of the contact come a blow, or a long scraping or rolling. contact_modes.fdg finds the vibrations, contact_sound.fdg makes the sound.
+//
+//   let known = contact_body.new_vibrations()                          // shapes that were analysed
+//   let bell = contact_body.make(known, steel, box(0.2, 0.2, 0.2), [], [])?
+//   let hit = contact_body.impact(bell, contact_body.ground(wood), touch, 48000, 4.0)
+//   engine.play_clip(contact_body.clip(hit).clip, ...)
+// Units are SI; sound is pressure in pascals one metre away. Presentation only, never simulation state.
+// GPU-TWIN: exempt — see contact_sound.fdg.
+// SIMD: exempt — see contact_sound.fdg.
+use contact_file
+use contact_modes
+use contact_sound
+use json
+use math
+use mixer_clip
+
+const _PLACES = 3375 // (FINEST+1)^3 in contact_modes.fdg
+const _KEPT = 256    // shapes
+
+struct Vibration {
+	model: contact_modes.ContactModel
+	omega: [f32]
+	radiate: [f32]
+	node: [int]
+	motion: [f32]
+}
+
+struct Vibrations { by_shape: {str: Vibration} }
+
+struct Body {
+	name: str // of the material
+	stuff: contact_sound.ContactStuff
+	shape: contact_modes.ContactShape
+	points: [f32] // of a mesh, with its corners
+	corners: [u32]
+	vibration: Vibration
+	facts: contact_sound.ContactBody
+	index: [int]
+	omega: [f32]
+	decay: [f32]
+	pressure: [f32]
+}
+
+struct Touch {
+	speed: f32     // m/s along the normal (a blow) or along the surface
+	point: [f32]   // on the first body, in its space; the normal points into it
+	normal: [f32]
+	other_point: [f32] // the same on the second one
+	other_normal: [f32]
+	held: f32      // 0 free to 1 gripped or lying on the floor: rings shorter
+	seed: long
+}
+
+struct Pressure {
+	samples: [f32] // Pa at one metre
+	rate: int
+	peak: f32
+}
+
+struct Loud {
+	clip: mixer_clip.Clip
+	volume: f32 // to play it at
+}
+
+fn new_vibrations() -> Vibrations = Vibrations { by_shape: {} }
+
+fn usual() -> Touch = Touch { speed: 1.0, point: [0.0, 0.0, 0.0], normal: [0.0, 1.0, 0.0], other_point: [0.0, 0.0, 0.0], other_normal: [0.0, 1.0, 0.0], held: 0.0, seed: 1 }
+
+fn _still() -> Vibration {
+	return Vibration { model: contact_modes.ContactModel { nx: 0, ny: 0, nz: 0, hx: 0.0, hy: 0.0, hz: 0.0, modes: 0, problem: contact_modes.ContactProblem.None }, omega: [], radiate: [], node: [], motion: [] }
+}
+
+fn analyse(shape: contact_modes.ContactShape, points: [f32], corners: [u32], poisson: f32) -> Vibration! {
+	let v = Vibration { model: _still().model, omega: array(contact_modes.MODES, 0.0), radiate: array(contact_modes.MODES, 0.0), node: array(_PLACES, 0), motion: [] }
+	let models = [v.model]
+	v.motion = contact_modes.analyse(shape, points, corners, poisson, models, v.omega, v.radiate, v.node)
+	v.model = models[0]
+	match v.model.problem {
+		contact_modes.ContactProblem.None => {}
+		contact_modes.ContactProblem.Empty => fail("contact shape: empty")
+		contact_modes.ContactProblem.NothingSolid => fail("contact shape: nothing solid inside (is the mesh closed?)")
+		contact_modes.ContactProblem.Failed => fail("contact shape: the analysis failed")
+		contact_modes.ContactProblem.Silent => fail("contact shape: no vibration found")
+	}
+	return v
+}
+
+fn _part(v, longest: f32, parts: int) -> int = int(math.round(v/longest*f32(parts)))
+
+// Shapes of the same kind with the same proportions share one analysis.
+fn _vibration(known: Vibrations, shape: contact_modes.ContactShape, points: [f32], corners: [u32], poisson: f32) -> Vibration! {
+	if shape.kind==contact_modes.ContactKind.Mesh { return analyse(shape, points, corners, poisson) }
+	let e = contact_modes.extents(shape, points)
+	let longest = max(max(e[0], e[1]), e[2])
+	let tenth = int(math.round(poisson*10.0))
+	let wall = shape.wall>0.0 ? max(1, _part(shape.wall, longest, 5000)) : 0
+	let key = longest>0.0 ? $"{shape.kind} {_part(e[0], longest, 500)} {_part(e[1], longest, 500)} {_part(e[2], longest, 500)} {wall} {tenth}" : "nothing"
+	if has(known.by_shape, key) { return known.by_shape[key] }
+	let made = analyse(shape, points, corners, f32(tenth)/10.0)?
+	if len(known.by_shape)>=_KEPT { known.by_shape = {} }
+	known.by_shape[key] = made
+	return made
+}
+
+fn _body(m: contact_file.FileStuff, shape: contact_modes.ContactShape, points: [f32], corners: [u32], vibration: Vibration, facts: contact_sound.ContactBody) -> Body {
+	return Body {
+		name: m.name, stuff: m.stuff, shape, points, corners, vibration, facts, index: array(contact_sound.ROW, 0), omega: array(contact_sound.ROW, 0.0),
+		decay: array(contact_sound.ROW, 0.0), pressure: array(contact_sound.ROW, 0.0)
+	}
+}
+
+// Endless: gives no sound of its own, only takes the blow.
+fn ground(m: contact_file.FileStuff) -> Body {
+	let shape = contact_modes.ContactShape { x: 1.0, y: 1.0, z: 1.0, radius: 0.5, height: 1.0, wall: 0.0, kind: contact_modes.ContactKind.Box }
+	return _body(m, shape, [], [], _still(), contact_sound.ContactBody { mass: 1.0e9, extent: 1.0, scale: 0.0, diffuse: 0.0, outer: 0.0, modes: 0, endless: true })
+}
+
+// `points` and `corners` are those of a mesh.
+fn make(known: Vibrations, m: contact_file.FileStuff, shape: contact_modes.ContactShape, points: [f32], corners: [u32]) -> Body! {
+	let v = _vibration(known, shape, points, corners, m.stuff.poisson)?
+	let b = _body(m, shape, points, corners, v, ground(m).facts)
+	b.facts = contact_sound.body(m.stuff, shape, points, corners, v.model.modes, v.omega, v.radiate, b.index, b.omega, b.decay, b.pressure)
+	return b
+}
+
+// Hz of a vibration that can be heard, and the seconds until it is 60 dB quieter.
+fn frequency(b: Body, k: int) -> f32 = b.omega[k]/(2.0*contact_sound.PI)
+
+fn ring(b: Body, k: int) -> f32 = 6.9078/b.decay[k]
+
+fn _drive(b: Body, at, along, out: [f32]) {
+	if b.facts.endless { return }
+	let v = b.vibration
+	contact_sound.drive(b.facts, b.stuff, b.shape, b.points, v.model, v.omega, v.node, v.motion, b.index, at, along, out)
+}
+
+fn pulse(a, b: Body, t: Touch) -> contact_sound.ContactPulse {
+	let ia = contact_sound.inertia(a.facts, a.shape, a.points, t.point, t.normal)
+	let ib = contact_sound.inertia(b.facts, b.shape, b.points, t.other_point, t.other_normal)
+	return contact_sound.pulse(a.stuff, b.stuff, ia, ib, contact_sound.curvature(a.facts, a.shape, a.points, t.point), contact_sound.curvature(b.facts, b.shape, b.points, t.other_point), t.speed)
+}
+
+// Rows of both bodies, one after another.
+fn _both(a, b: [f32]) -> [f32] {
+	let out: [f32] = []
+	for x in a { push(out, x) }
+	for x in b { push(out, x) }
+	return out
+}
+
+fn _gains(a, b: Body, t: Touch) -> [f32] {
+	let first = array(contact_sound.ROW, f32(0.0))
+	let second = array(contact_sound.ROW, f32(0.0))
+	_drive(a, t.point, t.normal, first)
+	_drive(b, t.other_point, t.other_normal, second)
+	return _both(first, second)
+}
+
+fn impact(a, b: Body, t: Touch, rate: int, most_seconds: f32) -> Pressure {
+	let samples = contact_sound.impact([a.facts, b.facts], pulse(a, b, t), t.held, _gains(a, b, t), _both(a.omega, b.omega), _both(a.decay, b.decay), _both(a.pressure, b.pressure), rate, most_seconds)
+	return Pressure { samples, rate, peak: contact_sound.peak(samples) }
+}
+
+// One long contact: render it block by block, change its speed and force at any time.
+struct Friction {
+	state: [contact_sound.ContactRub]
+	bank_a: [f32]
+	bank_b: [f32]
+}
+
+fn friction(a, b: Body, t: Touch, rate: int) -> Friction {
+	let bank_a = array(contact_sound.BANK, f32(0.0))
+	let bank_b = array(contact_sound.BANK, f32(0.0))
+	let state = contact_sound.rub([a.facts, b.facts], a.stuff, b.stuff, t.held, t.seed, rate, _gains(a, b, t), _both(a.omega, b.omega), _both(a.decay, b.decay), _both(a.pressure, b.pressure), bank_a, bank_b)
+	return Friction { state: [state], bank_a, bank_b }
+}
+
+// Metres a second, and newtons.
+fn drag(f: Friction, speed, force: f32, rolling: bool) {
+	f.state[0].next_speed = max(f32(0.0), speed)
+	f.state[0].next_force = max(f32(0.0), force)
+	f.state[0].rolling = rolling
+}
+
+// Overwrites `out` with pascals; fades to silence at speed 0.
+fn render(f: Friction, out: [f32]) { contact_sound.rub_on(f.state, f.bank_a, f.bank_b, out) }
+
+// How loud the last block was.
+fn level(f: Friction) -> f32 = f.state[0].level
+
+// A long contact at a steady speed and force, as a loop without a seam.
+fn rubbing(a, b: Body, t: Touch, force: f32, rolling: bool, seconds: f32, rate: int) -> Pressure {
+	let f = friction(a, b, t, rate)
+	drag(f, t.speed, force, rolling)
+	let count = int(seconds*f32(rate))
+	let lead = array(rate/4, f32(0.0)) // it settles first
+	let rest = array(count+rate/10, f32(0.0))
+	render(f, lead)
+	render(f, rest)
+	let samples = contact_sound.seamless(_both(lead, rest), len(lead), count)
+	return Pressure { samples, rate, peak: contact_sound.peak(samples) }
+}
+
+fn clip(p: Pressure) -> Loud {
+	let level = [f32(0.0), 0.0]
+	let samples = contact_sound.clip(p.samples, p.peak, level)
+	return Loud { clip: mixer_clip.Clip { samples, channels: 1, rate: p.rate, rms: level[0] }, volume: level[1] }
+}
+
+fn _shape(s: contact_file.FileShape) -> contact_modes.ContactShape {
+	let kind = match s.kind {
+		1 => contact_modes.ContactKind.Sphere
+		2 => contact_modes.ContactKind.Capsule
+		3 => contact_modes.ContactKind.Cylinder
+		_ => contact_modes.ContactKind.Box
+	}
+	return contact_modes.ContactShape { x: s.x, y: s.y, z: s.z, radius: s.radius, height: s.height, wall: s.wall, kind }
+}
+
+// "contact" of a sound in audio.json (docs/contact-sound.md): one sound for each variation, slow to fast.
+fn from_file(known: Vibrations, v: json.Value, path: str, rate: int) -> [Pressure]! {
+	let file = contact_file.read(v, path)
+	if file.fault!="" { fail(file.fault) }
+	let a = make(known, file.material, _shape(file.shape), [], [])?
+	let b = file.endless ? ground(file.other) : make(known, file.other, _shape(file.other_shape), [], [])?
+	let force = file.force<0.0 ? a.facts.mass*9.81 : file.force
+	let out: [Pressure] = []
+	for one in file.touches {
+		let t = usual()
+		t.held = file.held
+		t.speed = one.speed
+		t.point = [one.x, one.y, one.z]
+		t.normal = [one.nx, one.ny, one.nz]
+		t.seed = one.seed&0xFFFFFFFF
+		push(out, file.motion==0 ? impact(a, b, t, rate, file.seconds) : rubbing(a, b, t, force, file.motion==2, file.seconds, rate))
+	}
+	return out
+}
+
+test "a bell and its floor" {
+	let known = new_vibrations()
+	let v = json.parse("{\"material\": \"steel\", \"shape\": {\"box\": [0.3, 0.1, 0.2]}, \"speed\": [1, 4]}")?
+	let made = from_file(known, v, "contact", 44100)?
+	assert len(made)==3&&len(known.by_shape)==1&&made[1].peak>made[0].peak
+	let loud = clip(made[1])
+	assert loud.clip.rate==44100&&loud.volume>0.0&&loud.clip.rms>0.0&&len(loud.clip.samples)==len(made[1].samples)
+	let scrape = from_file(known, json.parse("{\"material\": \"wood\", \"shape\": {\"sphere\": 0.1}, \"motion\": \"scrape\", \"speed\": 1, \"seconds\": 0.5}")?, "contact", 8000)?
+	assert len(scrape)==1&&len(scrape[0].samples)==4000&&scrape[0].peak>0.0&&len(known.by_shape)==2
+	match from_file(known, json.parse("{\"shape\": 1}")?, "contact", 8000) {
+		ok(x) => assert false
+		err(e) => assert e=="contact.material: expected one of "+join(contact_sound.names(), ", ")
+	}
+}

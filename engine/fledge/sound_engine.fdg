@@ -1,0 +1,1298 @@
+// Sound effects, music and voices of a game. All that a game sounds like is data: audio.json with "volume", "spatial", "groups", "sounds" and
+// "music" (sound_bank.fdg reads it). Presentation only: nothing here touches the simulation.
+//
+//   let e = sound_engine.new_engine(sound_device.door())     // engine/system/fledge; a test gives a door of its own
+//   sound_engine.open(e, sound_engine.usual_setup())         // without a device it goes on in silence
+//   sound_engine.load(e, json.parse(text)?, path => read_file_bytes(path))?
+//   sound_engine.play_name(e, "sword", sound_engine.at(x, y, z))
+//   sound_engine.update(e, dt)                               // every frame
+//
+// All functions but `render` are for the main thread. The mixer (sound_mixer.fdg) runs on the thread of the device: this side writes orders into one
+// of two lists under a lock, that side changes the lists and does the orders before it mixes. What an order needs (samples, a live stream, a
+// playlist, a field) goes beside it, so the thread of the device makes nothing and frees nothing.
+// GPU-TWIN: exempt — see mixer.fdg.
+// SIMD: exempt — control; see mixer.fdg.
+use contact_body
+use hashes
+use json
+use json_values as js
+use math
+use mixer
+use mixer_clip
+use sound
+use sound_bank
+use sound_choice
+use sound_feed
+use sound_field
+use sound_maker
+use sound_mixer
+use sound_space
+use synth_file
+
+extern fn _give(to: ptr, from: [f32], n: long) = "memcpy"
+
+extern fn _at(a: [f32], from: long) -> ptr = "fdg_c_offset"
+
+extern fn _nowhere() -> ptr = "fdg_c_null"
+
+const BUSES = 5
+const SFX = 0
+const UI = 1
+const VOICE = 2
+const MUSIC = 3
+const AMBIENT = 4
+const RATE = 44100        // of sounds that are made here
+const NOBODY: long = 0    // no voice
+const _BLOCK = 2048       // frames for the device at once
+const _SONGS = 64         // files of one piece of music that play together
+const _LONG_BYTES = 8192  // the bytes of a file are at least so many, so that they never move: decoders read them in place
+const _FOREVER = -1.0e9
+
+// What the system does.
+struct SoundDoor {
+	// A whole file (WAV, OGG, MP3, FLAC) as samples; channels 0: as it is, more than two become two; rate 0: as it is.
+	decode: fn([u8], int, int) -> mixer_clip.Clip!
+	song: fn([u8], int, int) -> long       // begins to decode bytes, so many of them, in stereo at a rate; 0: it cannot. The bytes stay in place
+	read: fn(long, ptr, int) -> int        // frames to a place; fewer at the end
+	seek: fn(long, long) -> bool
+	close_song: fn(long)
+	open: fn(int, int, bool, fn(ptr, int)) -> DeviceOpened // rate or 0, milliseconds of a period or 0, no hardware; what fills the samples
+	start: fn() -> bool
+	stop: fn()
+	close: fn()
+	lock: fn(int)                          // 0 the orders, 1 what the main thread sees
+	try_lock: fn(int) -> bool
+	unlock: fn(int)
+	keep: fn(str, [u8]) -> bool            // writes a file
+	say: fn(str)                           // a line for whoever runs the game
+}
+
+struct DeviceOpened {
+	rate: int // 0: there is none
+	fault: str
+}
+
+struct SoundSetup {
+	device: bool    // false: silent, the owner calls render (tests, a server)
+	rate: int       // 0: that of the device
+	voices: int
+	period: int     // milliseconds, 0: as the system likes
+	echo: bool      // reverb: off for the weakest devices
+	no_hardware: bool // a real thread without a device
+	recording: str  // a WAV file with all that is played, written at the end
+}
+
+struct Song {
+	bytes: [u8]
+	size: int      // of the file; the rest is empty
+	start: f32     // seconds; >= 0: after the end it goes on from here, for ever
+	end: f32       // 0: the end of the file
+	intensity: f32 // a layer comes in when the music passes it
+}
+
+struct Playlist {
+	name: str
+	tracks: [Song]  // one after another
+	layers: [Song]  // or together, by the intensity of the music
+	loop_start: f32 // of the layers
+	loop_end: f32
+	shuffle: bool
+	loop: bool
+	volume: f32
+	bpm: f32        // over 0: changes wait for a beat or a bar
+	beats: int      // in a bar
+	offset: f32     // seconds before the first beat
+	transition: int // mixer.NOW, BEAT, BAR
+}
+
+struct SoundDef {
+	bank: sound_bank.BankSound
+	clips: [mixer_clip.Clip] // one of them for each play
+}
+
+struct PlayParams {
+	volume: f32
+	pitch: f32    // times that of the sound
+	placed: bool  // it has a place in the world
+	x: f32
+	y: f32
+	z: f32
+	pan: f32      // -1 left to 1 right
+	variant: int  // which file, -1: any but the last one
+	start: f32    // seconds
+	loop: int     // -1: as the sound says, 0 or 1
+	clip: mixer_clip.Clip? // instead of the files of the sound: a line of speech
+}
+
+// Changes of a voice that plays.
+struct VoiceChange {
+	volume: f32?
+	pan: f32?
+	pitch: f32?
+}
+
+struct VoiceState {
+	playing: bool
+	paused: bool
+	time: f32 // seconds in the clip
+}
+
+value struct _Start {
+	id: long
+	number: long
+	at: f32
+}
+
+// Orders with what they need beside them, row by row.
+struct _Orders {
+	rows: [sound_mixer.MixOrder]
+	pcm: [[i16]]
+	feeds: [sound_feed.SoundFeed]
+	lists: [Playlist]
+	fields: [sound_field.SoundField]
+	count: int
+}
+
+// What the mixer still uses, by the number of its order.
+struct _Held {
+	numbers: [long]
+	feeds: [sound_feed.SoundFeed]
+	lists: [Playlist]
+	fields: [sound_field.SoundField]
+}
+
+struct _Nothing {
+	pcm: [i16]
+	feed: sound_feed.SoundFeed
+	list: Playlist
+	field: sound_field.SoundField
+}
+
+struct _Songs {
+	list: Playlist
+	open: [long]
+	count: int
+}
+
+// Of the thread of the device, but for the lists that the locks guard.
+struct _Mix {
+	door: SoundDoor
+	no: _Nothing
+	orders: [_Orders]        // two; lock 0
+	now: int                 // the one that the main thread writes to; lock 0
+	work: int
+	held: _Held
+	songs: [_Songs]          // of the two streams of music
+	block: [f32]
+	told_now: [sound_mixer.MixNow] // what the mixer told last
+	told_seen: [sound_mixer.MixSeen]
+	told_used: [long]
+	seen: [sound_mixer.MixSeen]    // a copy for the main thread; lock 1, with the four after it
+	seen_count: int
+	used: [long]
+	used_count: int
+	applied: long
+	marks: atomics           // 0 voices that play, 1 the tap is on, 2 a recording runs
+	tap: sound_feed.SoundFeed
+	recording: sound_feed.SoundFeed
+	rate: int
+}
+
+struct SoundEngine {
+	mix: _Mix
+	call: fn(sound_mixer.SoundOp, long, long, ptr) -> long
+	setup: SoundSetup
+	is_open: bool
+	has_device: bool
+	runs: bool
+	fault: str               // of the device
+	pushed: long
+	bank: sound_bank.Bank
+	sounds: [SoundDef]
+	by_name: {str: int}
+	group_of: {str: int}
+	music: {str: Playlist}
+	list_numbers: {str: int}
+	warnings: [str]
+	makers: sound_maker.SoundMakers
+	vibrations: contact_body.Vibrations
+	choices: [sound_choice.ChoiceSound]
+	rests: [f32]             // of groups
+	last: [f64]
+	last_group: [f64]
+	last_variant: [int]
+	random: [u32]
+	playing: str             // the music, and the one that waits for the device
+	waiting: str
+	waiting_fade: f32
+	intensity: f32
+	music_gain: f32
+	master: f32              // of the player
+	volumes: [f32]
+	silent: [u8]
+	muted: bool
+	headphones: int          // -1: as the bank says, 0 speakers, 1 headphones
+	paused: bool
+	ear: mixer.MixEar
+	field: sound_field.SoundField?
+	field_orders: [long]     // sent and maybe still used, and the numbers of those fields
+	field_numbers: [long]
+	time: f64
+	next: long               // voice
+	starts: [_Start]   // voices whose order is still on its way
+	recorded: [f32]
+}
+
+fn usual_setup() -> SoundSetup {
+	return SoundSetup { device: true, rate: 0, voices: 32, period: 0, echo: true, no_hardware: false, recording: "" }
+}
+
+fn usual_params() -> PlayParams {
+	return PlayParams { volume: 1.0, pitch: 1.0, placed: false, x: 0.0, y: 0.0, z: 0.0, pan: 0.0, variant: -1, start: 0.0, loop: -1, clip: none }
+}
+
+fn at(x, y, z: f32) -> PlayParams {
+	let p = usual_params()
+	p.placed = true
+	p.x = x
+	p.y = y
+	p.z = z
+	return p
+}
+
+fn usual_distance() -> mixer.MixDistance = sound_bank.empty().distance
+
+fn _no_list(name: str) -> Playlist {
+	return Playlist { name, tracks: [], layers: [], loop_start: 0.0, loop_end: 0.0, shuffle: false, loop: true, volume: 1.0, bpm: 0.0, beats: 4, offset: 0.0, transition: mixer.NOW }
+}
+
+fn _no_field() -> sound_field.SoundField {
+	return sound_field.SoundField {
+		number: 0, grid: sound_mixer.NO_GRID, cells: [], ear: sound_field.spot(0.0, 0.0, 0.0), root: -1, length: [], bend: [], first: [],
+		room: sound_space.SoundPlace { seconds: 0.0, enclosed: 0.0, size: 0.0 }
+	}
+}
+
+fn _new_orders() -> _Orders = _Orders { rows: [], pcm: [], feeds: [], lists: [], fields: [], count: 0 }
+
+fn new_engine(door: SoundDoor) -> SoundEngine {
+	let no = _Nothing { pcm: [], feed: sound_feed.new_feed(1, 1), list: _no_list(""), field: _no_field() }
+	let m = _Mix {
+		door, no, orders: [_new_orders(), _new_orders()], now: 0, work: 1, held: _Held { numbers: [], feeds: [], lists: [], fields: [] },
+		songs: [_Songs { list: no.list, open: array(_SONGS, 0), count: 0 }, _Songs { list: no.list, open: array(_SONGS, 0), count: 0 }],
+		block: array(_BLOCK*2, 0.0), told_now: [sound_mixer.MixNow { applied: 0, active: 0, seen: 0, used: 0 }], told_seen: [], told_used: [], seen: [], seen_count: 0,
+		used: [], used_count: 0, applied: 0, marks: atomics(3), tap: no.feed, recording: no.feed, rate: 48000
+	}
+	let bank = sound_bank.empty()
+	let call = sound_mixer.open(bank.air, i => _order(m, int(i)), (a, n) => m.orders[m.work].pcm[int(a)], (a, n) => _numbers_of(m, a), (a, n) => _cells_of(m, a), (a, n) => _held_field(m, a).cells, a => _field_row(m, a), (a, i) => _track(m, a, i), a => _waiting(m, a), (what, x, y, p) => _ask(m, what, x, y, p), (now, seen, used) => _told(m, now, seen, used))
+	return SoundEngine {
+		mix: m, call, setup: usual_setup(), is_open: false, has_device: false, runs: false, fault: "", pushed: 0, bank, sounds: [], by_name: {}, group_of: {}, music: {},
+		list_numbers: {}, warnings: [], makers: sound_maker.new_makers(), vibrations: contact_body.new_vibrations(), choices: [], rests: [], last: [], last_group: [],
+		last_variant: [], random: [0x6C8E9CF5], playing: "", waiting: "", waiting_fade: 0.0, intensity: 0.0, music_gain: 1.0, master: 1.0, volumes: array(BUSES, 1.0),
+		silent: array(BUSES, 0), muted: false, headphones: -1, paused: false,
+		ear: mixer.MixEar { at: sound_field.spot(0.0, 0.0, 0.0), ahead: sound_field.spot(0.0, 0.0, -1.0), up: sound_field.spot(0.0, 1.0, 0.0), hearing: 1.0 }, field: none,
+		field_orders: [], field_numbers: [], time: 0.0, next: 1, starts: [], recorded: []
+	}
+}
+
+// ---- the thread of the device: what the mixer asks for
+
+fn _slot(m: _Mix, number: long) -> int {
+	for i in 0..len(m.held.numbers) { if m.held.numbers[i]==number { return i } }
+	return -1
+}
+
+fn _free_slot(m: _Mix) -> int {
+	let i = _slot(m, 0)
+	if i>=0 { return i }
+	push(m.held.numbers, 0)
+	push(m.held.feeds, m.no.feed)
+	push(m.held.lists, m.no.list)
+	push(m.held.fields, m.no.field)
+	return len(m.held.numbers)-1
+}
+
+fn _order(m: _Mix, i: int) -> sound_mixer.MixOrder {
+	let w = m.orders[m.work]
+	let o = w.rows[i]
+	if o.source!=0&&(o.what!=sound_mixer.SoundOrder.PLAY||o.play.fed) {
+		let k = _free_slot(m)
+		m.held.numbers[k] = o.number
+		m.held.feeds[k] = w.feeds[i]
+		m.held.lists[k] = w.lists[i]
+		m.held.fields[k] = w.fields[i]
+	}
+	return o
+}
+
+fn _held_field(m: _Mix, number: long) -> sound_field.SoundField {
+	let k = _slot(m, number)
+	return k<0 ? m.no.field : m.held.fields[k]
+}
+
+fn _held_list(m: _Mix, number: long) -> Playlist {
+	let k = _slot(m, number)
+	return k<0 ? m.no.list : m.held.lists[k]
+}
+
+fn _held_feed(m: _Mix, number: long) -> sound_feed.SoundFeed {
+	let k = _slot(m, number)
+	return k<0 ? m.no.feed : m.held.feeds[k]
+}
+
+// The mixer gives back the numbers of _field_row: twice that of the order, and one more for the second list. A stream has its own number.
+fn _numbers_of(m: _Mix, a: long) -> [f32] = a>0 ? _held_feed(m, a).ring : _held_field(m, -a).length
+
+fn _cells_of(m: _Mix, a: long) -> [int] {
+	let f = _held_field(m, abs(a))
+	return a>0 ? f.bend : f.first
+}
+
+fn _field_row(m: _Mix, number: long) -> sound_mixer.MixField {
+	let f = _held_field(m, number)
+	return sound_mixer.MixField { cells: number, length: -number, bend: number, first: -number, count: long(len(f.cells)), seconds: f.room.seconds, enclosed: f.room.enclosed, root: f.root, grid: f.grid }
+}
+
+fn _song(p: Playlist, i: int) -> Song = i<len(p.tracks) ? p.tracks[i] : p.layers[i-len(p.tracks)]
+
+fn _track(m: _Mix, number: long, i: int) -> sound_mixer.MixTrackInfo {
+	let s = _song(_held_list(m, number), i)
+	return sound_mixer.MixTrackInfo { start: s.start, end: s.end, level: s.intensity }
+}
+
+fn _waiting(m: _Mix, number: long) -> sound_mixer.Waiting {
+	let f = _held_feed(m, number)
+	return sound_mixer.Waiting { head: sound_feed.taken(f), ready: long(sound_feed.ready(f)) }
+}
+
+fn _ask(m: _Mix, what: sound_mixer.SoundAsk, x, y: long, p: ptr) -> long {
+	match what {
+		sound_mixer.SoundAsk.TOOK => {
+			sound_feed.took(_held_feed(m, x), int(y>>32), int(y&0xFFFFFFFF))
+			return 0
+		}
+		sound_mixer.SoundAsk.LIST => {
+			let s = m.songs[int(x)]
+			for i in 0..s.count { m.door.close_song(s.open[i]) }
+			s.count = 0
+			s.list = _held_list(m, y)
+			return 0
+		}
+		sound_mixer.SoundAsk.OPEN => {
+			let s = m.songs[int(x)]
+			let one = _song(s.list, int(y))
+			let handle = m.door.song(one.bytes, one.size, m.rate)
+			if handle==0 { return 0 }
+			s.open[s.count] = handle
+			s.count += 1
+			return 1
+		}
+		sound_mixer.SoundAsk.READ => return long(m.door.read(m.songs[int(x>>6)].open[int(x&63)], p, int(y)))
+		sound_mixer.SoundAsk.SEEK => return m.door.seek(m.songs[int(x>>6)].open[int(x&63)], y) ? 1 : 0
+	}
+}
+
+fn _told(m: _Mix, now: [sound_mixer.MixNow], seen: [sound_mixer.MixSeen], used: [long]) {
+	m.told_now = now
+	m.told_seen = seen
+	m.told_used = used
+}
+
+fn _is_used(m: _Mix, number: long) -> bool {
+	for i in 0..m.told_now[0].used { if m.told_used[i]==number { return true } }
+	return false
+}
+
+fn _let_go(m: _Mix) {
+	for i in 0..len(m.held.numbers) {
+		if m.held.numbers[i]!=0&&!_is_used(m, m.held.numbers[i]) {
+			m.held.numbers[i] = 0
+			m.held.feeds[i] = m.no.feed
+			m.held.lists[i] = m.no.list
+			m.held.fields[i] = m.no.field
+		}
+	}
+}
+
+// Under lock 1.
+fn _publish(m: _Mix) {
+	m.seen_count = min(m.told_now[0].seen, len(m.seen))
+	for i in 0..m.seen_count { m.seen[i] = m.told_seen[i] }
+	m.used_count = min(m.told_now[0].used, len(m.used))
+	for i in 0..m.used_count { m.used[i] = m.told_used[i] }
+	m.applied = m.told_now[0].applied
+}
+
+// The orders that wait, then `frames` of sound: a stereo sample for each at `out`.
+fn _fill(m: _Mix, call: fn(sound_mixer.SoundOp, long, long, ptr) -> long, frames: int, put: fn([f32], int, int)) {
+	m.door.lock(0)
+	m.work = m.now
+	m.now = 1-m.now
+	m.door.unlock(0)
+	let w = m.orders[m.work]
+	if w.count>0 { call(sound_mixer.SoundOp.ORDERS, long(w.count), 0, _nowhere()) }
+	w.count = 0
+	var done = 0
+	while done<frames {
+		let n = min(_BLOCK, frames-done)
+		call(sound_mixer.SoundOp.RENDER, long(n), 0, _at(m.block, 0))
+		put(m.block, done, n)
+		_tap(m, n)
+		done += n
+	}
+	_let_go(m)
+	atomic_set(m.marks, 0, long(m.told_now[0].active))
+	if m.door.try_lock(1) { // it never waits for the main thread
+		_publish(m)
+		m.door.unlock(1)
+	}
+}
+
+// Whole blocks only: a part of one would change left and right for the reader.
+fn _tap(m: _Mix, n: int) {
+	if atomic_get(m.marks, 1)!=0&&len(m.tap.ring)-sound_feed.ready(m.tap)>=n*2 { sound_feed.write(m.tap, m.block, n*2) }
+	if atomic_get(m.marks, 2)!=0&&len(m.recording.ring)-sound_feed.ready(m.recording)>=n*2 { sound_feed.write(m.recording, m.block, n*2) }
+}
+
+fn _to_device(m: _Mix, call: fn(sound_mixer.SoundOp, long, long, ptr) -> long, out: ptr, frames: int) {
+	_fill(m, call, frames, (block, from, n) => _give(_after(out, long(from)*8), block, long(n)*8))
+}
+
+extern fn _after(p: ptr, n: long) -> ptr = "fdg_c_offset"
+
+// ---- orders
+
+// Orders reach the mixer only while something renders it, else they would pile up.
+fn mixing(e: SoundEngine) -> bool = e.is_open&&(e.has_device ? !e.paused : !e.setup.device)
+
+fn _new_order(e: SoundEngine, what: sound_mixer.SoundOrder) -> sound_mixer.MixOrder {
+	var o = sound_mixer.no_order(e.bank.air)
+	o.what = what
+	return o
+}
+
+// The number of the order. `is_long` when it has something beside it.
+fn _push(e: SoundEngine, order: sound_mixer.MixOrder, beside: bool, pcm: [i16], feed: sound_feed.SoundFeed, list: Playlist, field: sound_field.SoundField) -> long {
+	let m = e.mix
+	var o = order
+	e.pushed += 1
+	o.number = e.pushed
+	m.door.lock(0)
+	let w = m.orders[m.now]
+	let i = w.count
+	o.source = beside ? o.number : 0
+	o.samples = o.play.fed ? o.number : long(i)
+	if i==len(w.rows) {
+		push(w.rows, o)
+		push(w.pcm, pcm)
+		push(w.feeds, feed)
+		push(w.lists, list)
+		push(w.fields, field)
+	} else {
+		w.rows[i] = o
+		w.pcm[i] = pcm
+		w.feeds[i] = feed
+		w.lists[i] = list
+		w.fields[i] = field
+	}
+	w.count = i+1
+	m.door.unlock(0)
+	return o.number
+}
+
+fn _send(e: SoundEngine, o: sound_mixer.MixOrder) {
+	let no = e.mix.no
+	if mixing(e) { _push(e, o, false, no.pcm, no.feed, no.list, no.field) }
+}
+
+fn _send_gains(e: SoundEngine) {
+	var o = _new_order(e, sound_mixer.SoundOrder.GAINS)
+	let g = [f32(0.0), 0.0, 0.0, 0.0, 0.0]
+	for i in 0..BUSES { if e.silent[i]==0 { g[i] = (i<len(e.bank.gains) ? e.bank.gains[i] : f32(1.0))*e.volumes[i] } }
+	o.gains = sound_mixer.MixGains { sfx: g[SFX], ui: g[UI], voice: g[VOICE], music: g[MUSIC], ambient: g[AMBIENT], master: e.muted ? 0.0 : e.bank.master*e.master }
+	_send(e, o)
+}
+
+fn _send_groups(e: SoundEngine) {
+	_send(e, _new_order(e, sound_mixer.SoundOrder.NO_GROUPS))
+	for g in e.bank.groups {
+		var o = _new_order(e, sound_mixer.SoundOrder.GROUP)
+		o.play.most = g.most
+		o.play.steal = g.steal
+		_send(e, o)
+	}
+}
+
+fn _send_air(e: SoundEngine) {
+	var o = _new_order(e, sound_mixer.SoundOrder.AIR)
+	o.air = e.bank.air
+	if e.headphones>=0 { o.air.binaural = e.headphones==1 }
+	_send(e, o)
+}
+
+fn _send_ear(e: SoundEngine) {
+	var o = _new_order(e, sound_mixer.SoundOrder.EAR)
+	o.ear = e.ear
+	_send(e, o)
+}
+
+fn _send_value(e: SoundEngine, what: sound_mixer.SoundOrder, value: f32) {
+	var o = _new_order(e, what)
+	o.value = value
+	_send(e, o)
+}
+
+fn _send_field(e: SoundEngine) {
+	if !mixing(e) { return }
+	let no = e.mix.no
+	let o = _new_order(e, sound_mixer.SoundOrder.FIELD)
+	if let f = e.field {
+		push(e.field_orders, _push(e, o, true, no.pcm, no.feed, no.list, f))
+		push(e.field_numbers, f.number)
+	} else { _push(e, o, false, no.pcm, no.feed, no.list, no.field) }
+}
+
+// ---- the device
+
+// Never fails: without a device, `fault` says why and the engine goes on in silence.
+fn open(e: SoundEngine, setup: SoundSetup) {
+	close(e)
+	let m = e.mix
+	e.setup = setup
+	e.fault = ""
+	var rate = setup.rate>0 ? setup.rate : 48000
+	if setup.device {
+		let call = e.call
+		let got = m.door.open(max(0, setup.rate), max(0, setup.period), setup.no_hardware, (out, frames) => _to_device(m, call, out, frames))
+		e.fault = got.fault
+		if got.rate>0 {
+			e.has_device = true
+			rate = got.rate
+		}
+	}
+	m.rate = rate
+	let voices = max(1, setup.voices)
+	while len(m.seen)<voices+sound_mixer.EXTRA { push(m.seen, sound_mixer.MixSeen { id: 0, time: 0.0, paused: false }) }
+	while len(m.used)<voices+sound_mixer.EXTRA+4 { push(m.used, 0) }
+	for w in m.orders { w.count = 0 }
+	e.call(sound_mixer.SoundOp.SETUP, long(rate), long(voices)*2+(setup.echo ? 1 : 0), _nowhere())
+	_let_go(m)
+	_publish(m)
+	if setup.recording!="" {
+		m.recording = sound_feed.new_feed(rate, rate*8)
+		atomic_set(m.marks, 2, 1)
+	}
+	e.is_open = true
+	if e.has_device {
+		e.runs = m.door.start()
+		if !e.runs { e.fault = "cannot start audio device" }
+	}
+	if e.fault!="" { m.door.say("audio: "+e.fault+", running silently") }
+	_send_gains(e)
+	_send_ear(e)
+	_send_air(e)
+	_send_groups(e)
+}
+
+fn _take_recording(e: SoundEngine) {
+	let f = e.mix.recording
+	let piece = array(4096, f32(0.0))
+	while sound_feed.ready(f)>0 {
+		let n = sound_feed.read(f, piece, min(len(piece), sound_feed.ready(f)))
+		if len(e.recorded)<e.mix.rate*1200 { for i in 0..n { push(e.recorded, piece[i]) } } // ten minutes
+	}
+}
+
+// The samples as a WAV file.
+fn _keep(e: SoundEngine, path: str) {
+	let samples: [i16] = array(len(e.recorded), 0)
+	sound.whole(e.recorded, 0.0, samples)
+	if e.mix.door.keep(path, _wav(samples, 2, e.mix.rate)) { e.mix.door.say("audio: captured "+str(len(e.recorded)/2/e.mix.rate)+" s to "+path) }
+}
+
+fn close(e: SoundEngine) {
+	if e.has_device { e.mix.door.close() } // from here on nobody renders
+	if atomic_get(e.mix.marks, 2)!=0 {
+		_take_recording(e)
+		if len(e.recorded)>0 { _keep(e, e.setup.recording) }
+		e.recorded = []
+		atomic_set(e.mix.marks, 2, 0)
+	}
+	e.has_device = false
+	e.runs = false
+	e.is_open = false
+	e.playing = ""
+}
+
+fn rate(e: SoundEngine) -> int = e.mix.rate
+
+// Background or loss of the focus: a phone must be quiet and give the device back.
+fn pause(e: SoundEngine, paused: bool) {
+	if e.paused==paused { return }
+	e.paused = paused
+	if !e.has_device { return }
+	if paused {
+		if e.runs { e.mix.door.stop() }
+		e.runs = false
+		return
+	}
+	e.runs = e.mix.door.start()
+	// what changed while nothing was mixing
+	_send_gains(e)
+	_send_ear(e)
+	_send_air(e)
+	_send_groups(e)
+	_send_field(e)
+	_start_waiting(e)
+	_send_value(e, sound_mixer.SoundOrder.INTENSITY, e.intensity)
+	_send_value(e, sound_mixer.SoundOrder.MUSIC_GAIN, e.music_gain)
+}
+
+// ---- the bank
+
+// All of audio.json that is not music: `read` gives a file or none.
+struct _Loading {
+	read: fn(str) -> [u8]?
+	clips: {str: [mixer_clip.Clip]} // a file of several sounds is decoded once; nothing when it cannot be
+	warnings: [str]
+}
+
+fn _file(e: SoundEngine, l: _Loading, who, path: str) -> [mixer_clip.Clip] {
+	if has(l.clips, path) { return l.clips[path] }
+	let out: [mixer_clip.Clip] = []
+	if let bytes = l.read(path) {
+		match e.mix.door.decode(bytes, 0, 0) {
+			ok(c) => push(out, c)
+			err(why) => push(l.warnings, who+": cannot decode '"+path+"': "+why)
+		}
+	} else { push(l.warnings, who+": file not found '"+path+"'") }
+	l.clips[path] = out
+	return out
+}
+
+fn _clips(e: SoundEngine, l: _Loading, s: sound_bank.BankSound, v: json.Value) -> [mixer_clip.Clip]! {
+	let who = "sound '"+s.name+"'"
+	let out: [mixer_clip.Clip] = []
+	if s.source==sound_bank.MADE { // the takes are the variations
+		let kind = s.bus==AMBIENT||s.loop ? sound_maker.SoundKind.Ambient : sound_maker.SoundKind.Effect
+		match sound_maker.for_bank(e.makers, v["generate"], kind, s.name) {
+			ok(made) => { for p in made.parts { push(out, p.clip) } }
+			err(why) => fail(who+": "+why)
+		}
+	} else if s.source==sound_bank.CONTACT { // two bodies that hit or rub: one variation for each speed
+		match contact_body.from_file(e.vibrations, v["contact"], "contact", RATE) {
+			ok(made) => { for p in made { push(out, contact_body.clip(p).clip) } }
+			err(why) => fail(who+": "+why)
+		}
+	} else if s.source==sound_bank.SYNTH {
+		let layers = synth_file.read(v["synth"])
+		if len(layers)==0 { fail(who+": "+synth_file.fault(v["synth"])) }
+		push(out, mixer_clip.new_clip(sound.effect(layers, RATE, hashes.fnv32(s.name)), 1, RATE))
+	} else { for path in s.files { for c in _file(e, l, who, path) { push(out, c) } } }
+	return out
+}
+
+// Bytes of a file for a decoder, with silence behind a short one.
+fn _bytes(file: [u8]) -> [u8] {
+	if len(file)>=_LONG_BYTES { return file }
+	let out: [u8] = array(_LONG_BYTES, 0)
+	for i in 0..len(file) { out[i] = file[i] }
+	return out
+}
+
+fn _wav(samples: [i16], channels, rate: int) -> [u8] {
+	let out: [u8] = array(44+len(samples)*2, 0)
+	sound.wav(samples, channels, rate, out)
+	return out
+}
+
+fn _list(e: SoundEngine, l: _Loading, m: sound_bank.BankMusic, v: json.Value) -> Playlist! {
+	let who = "music '"+m.name+"'"
+	let p = _no_list(m.name)
+	for n in m.notes { push(l.warnings, n) }
+	let songs: [Song] = []
+	for t in m.tracks {
+		if t.note!="" { push(l.warnings, t.note) }
+		if let bytes = l.read(t.file) {
+			push(songs, Song { bytes: _bytes(bytes), size: len(bytes), start: t.loop_start, end: t.loop_end, intensity: t.intensity })
+		} else { push(l.warnings, who+": file not found '"+t.file+"'") }
+	}
+	p.volume = m.volume
+	p.bpm = m.bpm
+	p.beats = m.beats
+	p.offset = m.offset
+	p.transition = m.transition
+	p.loop_start = m.loop_start
+	p.loop_end = m.loop_end
+	p.shuffle = m.shuffle
+	p.loop = m.loop
+	if m.layers { p.layers = songs } else { p.tracks = songs }
+	if !m.made { return p }
+	match sound_maker.for_bank(e.makers, v["generate"], sound_maker.SoundKind.Music, m.name) {
+		ok(made) => {
+			for part in made.parts {
+				let file = _wav(part.clip.samples, part.clip.channels, part.clip.rate)
+				push(p.layers, Song { bytes: _bytes(file), size: len(file), start: -1.0, end: 0.0, intensity: part.intensity })
+			}
+			if !js.has_key(v, "bpm") { p.bpm = made.pace }
+			if !js.has_key(v, "beatsPerBar") { p.beats = made.beats }
+			if !js.has_key(v, "transition") { p.transition = mixer.BAR }
+			p.loop_start = 0.0
+			p.loop_end = made.loop_seconds
+		}
+		err(why) => fail(who+": "+why)
+	}
+	return p
+}
+
+fn _choice(d: SoundDef) -> sound_choice.ChoiceSound {
+	let s = d.bank
+	let g = [-1, -1, -1, -1]
+	for i in 0..min(len(s.groups), 4) { g[i] = s.groups[i] }
+	return sound_choice.ChoiceSound {
+		cooldown: s.cooldown, chance: s.chance, pitch_low: s.pitch_low, pitch_high: s.pitch_high, far: s.far, clips: len(d.clips), g0: g[0], g1: g[1], g2: g[2],
+		g3: g[3], distance: s.distance, loop: s.loop, spatial: s.spatial
+	}
+}
+
+// Another audio.json in place of the one before. A fault changes nothing; files that are missing or broken are only `warnings`, and their
+// sounds stay silent.
+fn load(e: SoundEngine, v: json.Value, read: fn(str) -> [u8]?) -> ! {
+	let b = sound_bank.read(v)
+	let l = _Loading { read, clips: {}, warnings: [] }
+	for n in b.notes { push(l.warnings, n) }
+	let sounds: [SoundDef] = []
+	for s in b.sounds {
+		for n in s.notes { push(l.warnings, n) }
+		match _clips(e, l, s, v["sounds"][s.name]) {
+			ok(clips) => push(sounds, SoundDef { bank: s, clips })
+			err(why) => fail("audio: "+why)
+		}
+	}
+	for n in b.links { push(l.warnings, n) }
+	let music: {str: Playlist} = {}
+	for m in b.music {
+		match _list(e, l, m, v["music"][m.name]) {
+			ok(p) => { music[m.name] = p }
+			err(why) => fail("audio: "+why)
+		}
+	}
+	if b.fault!="" { fail("audio: "+b.fault) }
+	_use(e, b, sounds, music, l.warnings)
+	for w in e.warnings { e.mix.door.say("audio: "+w) }
+}
+
+fn _use(e: SoundEngine, b: sound_bank.Bank, sounds: [SoundDef], music: {str: Playlist}, warnings: [str]) {
+	e.bank = b
+	e.sounds = sounds
+	e.music = music
+	e.warnings = warnings
+	e.by_name = {}
+	e.group_of = {}
+	e.choices = map(sounds, _choice)
+	e.rests = map(b.groups, g => g.cooldown)
+	e.last = array(len(sounds), _FOREVER)
+	e.last_group = array(len(b.groups), _FOREVER)
+	e.last_variant = array(len(sounds), -1)
+	for i in 0..len(sounds) { e.by_name[sounds[i].bank.name] = i }
+	for i in 0..len(b.groups) { e.group_of[b.groups[i].name] = i }
+	_send_groups(e)
+	_send_gains(e)
+	_send_air(e)
+}
+
+fn clear(e: SoundEngine) { _use(e, sound_bank.empty(), [], {}, []) }
+
+// -1: there is none.
+fn find(e: SoundEngine, name: str) -> int = has(e.by_name, name) ? e.by_name[name] : -1
+
+fn find_group(e: SoundEngine, name: str) -> int = has(e.group_of, name) ? e.group_of[name] : -1
+
+fn has_music(e: SoundEngine, name: str) -> bool = has(e.music, name)
+
+fn music_has_layers(e: SoundEngine, name: str) -> bool = has(e.music, name)&&len(e.music[name].layers)>0
+
+// Seconds of one file of a sound, 0 if there is none.
+fn seconds(e: SoundEngine, id, variant: int) -> f32 {
+	if id<0||id>=len(e.sounds)||variant<0||variant>=len(e.sounds[id].clips) { return 0.0 }
+	return mixer_clip.seconds(e.sounds[id].clips[variant])
+}
+
+// Live edits: other files for a sound. What plays goes on with the old ones. False, and nothing changed, for clips that cannot be played.
+fn replace_clips(e: SoundEngine, id: int, clips: [mixer_clip.Clip]) -> bool {
+	if id<0||id>=len(e.sounds)||len(clips)==0||any(clips, c => !mixer_clip.is_sound(c)) { return false }
+	e.sounds[id].clips = clips
+	e.choices[id] = _choice(e.sounds[id])
+	e.last_variant[id] = -1
+	return true
+}
+
+struct BuiltMusic {
+	list: Playlist
+	warnings: [str]
+}
+
+// Live edits: one entry of "music" on its own.
+fn build_music(e: SoundEngine, name: str, v: json.Value, read: fn(str) -> [u8]?) -> BuiltMusic! {
+	let m = sound_bank.music(name, v)
+	if m.fault!="" { fail("audio: "+m.fault) }
+	let l = _Loading { read, clips: {}, warnings: [] }
+	match _list(e, l, m.music, v) {
+		ok(p) => {
+			if len(p.tracks)+len(p.layers)==0 { fail("audio: music '"+name+"' has nothing to play") }
+			return BuiltMusic { list: p, warnings: l.warnings }
+		}
+		err(why) => fail("audio: "+why)
+	}
+}
+
+// The new one takes over at once if the old one plays. False when there is no music of that name.
+fn replace_music(e: SoundEngine, p: Playlist, fade: f32) -> bool {
+	if !has(e.music, p.name) { return false }
+	e.music[p.name] = p
+	if e.playing==p.name { _begin_music(e, p.name, fade) }
+	return true
+}
+
+// ---- voices
+
+fn _voice(e: SoundEngine) -> long {
+	let made = e.next
+	e.next = made==4294967295 ? 1 : made+1
+	return made
+}
+
+fn _placed(e: SoundEngine, id: long, bus: int, p: PlayParams) -> sound_mixer.MixOrder {
+	var o = _new_order(e, sound_mixer.SoundOrder.PLAY)
+	o.play.id = id
+	o.play.sound = -1
+	o.play.bus = bus
+	o.play.x = p.x
+	o.play.y = p.y
+	o.play.z = p.z
+	o.play.volume = p.volume
+	o.play.pitch = 1.0
+	o.play.own = 1.0
+	o.play.pair_from = 0.3
+	o.play.pan = p.pan
+	o.play.start = max(f32(0.0), p.start)
+	o.play.spatial = p.placed
+	return o
+}
+
+fn _push_clip(e: SoundEngine, order: sound_mixer.MixOrder, c: mixer_clip.Clip) -> long {
+	let no = e.mix.no
+	var o = order
+	o.count = long(len(c.samples))
+	o.play.frames = long(mixer_clip.frames(c))
+	o.play.rate = c.rate
+	o.play.rms = c.rms
+	o.play.stereo = c.channels==2
+	return _push(e, o, true, c.samples, no.feed, no.list, no.field)
+}
+
+fn _wait_for(e: SoundEngine, id, number: long, p: PlayParams) { push(e.starts, _Start { id, number, at: max(f32(0.0), p.start) }) }
+
+// A clip that is not in the bank: the sound of a video, something made while the game runs.
+fn play_clip(e: SoundEngine, c: mixer_clip.Clip, p: PlayParams, bus: int, distance: mixer.MixDistance) -> long {
+	if !mixer_clip.is_sound(c)||!mixing(e) { return NOBODY }
+	let id = _voice(e)
+	var o = _placed(e, id, bus, p)
+	o.play.priority = 100 // effects never take its place
+	o.play.steal = mixer.NONE
+	o.play.pitch = p.pitch
+	o.play.loop = p.loop>0
+	o.play.distance = distance
+	o.play.pair = distance
+	_wait_for(e, id, _push_clip(e, o, c), p)
+	return id
+}
+
+fn _spot(e: SoundEngine, x, y, z: f32) -> sound_choice.ChoiceSpot {
+	if let f = e.field {
+		let w = sound_field.path(f, sound_field.spot(x, y, z), e.ear.at)
+		return sound_choice.ChoiceSpot { x, y, z, way: w.distance, open: w.gain, field: true }
+	}
+	return sound_choice.ChoiceSpot { x, y, z, way: 0.0, open: 0.0, field: false }
+}
+
+fn _given(p: PlayParams) -> mixer_clip.Clip {
+	if let c = p.clip { return c }
+	return mixer_clip.Clip { samples: [], channels: 1, rate: 1, rms: 0.0 }
+}
+
+// The voice, or NOBODY: it played a moment ago, by chance it does not, or nobody could hear it.
+fn play(e: SoundEngine, id: int, p: PlayParams) -> long {
+	if id<0||id>=len(e.sounds)||!mixing(e) { return NOBODY }
+	let d = e.sounds[id]
+	var own = false
+	if let c = p.clip { own = mixer_clip.is_sound(c) }
+	if len(d.clips)==0&&!own { return NOBODY }
+	let placed = d.bank.spatial&&p.placed
+	// the way around the walls takes longer than everything else here
+	if placed&&e.field!=none&&!sound_choice.ready(e.choices, e.rests, e.last, e.last_group, id, e.time) { return NOBODY }
+	let spot = placed ? _spot(e, p.x, p.y, p.z) : sound_choice.ChoiceSpot { x: 0.0, y: 0.0, z: 0.0, way: 0.0, open: 0.0, field: false }
+	let ask = sound_choice.ChoiceAsk { time: e.time, spot, speed: e.bank.air.sound, pitch: p.pitch, sound: id, variant: max(-1, p.variant), rate: e.mix.rate, placed: p.placed, own }
+	let made = sound_choice.choose(e.choices, e.rests, e.last, e.last_group, e.last_variant, e.random, e.ear, ask)
+	if !made.plays { return NOBODY }
+	let voice = _voice(e) // both halves of a near and far pair answer to it
+	let clip = own ? _given(p) : d.clips[made.variant]
+	_wait_for(e, voice, _push_half(e, voice, d.bank, d.bank, p, made, made.paired ? mixer.NEAR : mixer.SINGLE, made.pitch, clip), p)
+	if made.far_variant>=0 {
+		let far = e.sounds[d.bank.far]
+		_push_half(e, voice, far.bank, d.bank, p, made, mixer.FAR, made.far_pitch, far.clips[made.far_variant])
+	}
+	return voice
+}
+
+fn _push_half(e: SoundEngine, voice: long, s, asked: sound_bank.BankSound, p: PlayParams, made: sound_choice.ChoiceMade, role: int, pitch: f32, c: mixer_clip.Clip) -> long {
+	var o = _placed(e, voice, s.bus, p)
+	o.play.sound = e.by_name[s.name]
+	o.play.delay = made.delay // the speed of sound: a far explosion comes late
+	o.play.priority = asked.priority
+	o.play.most = s.most
+	o.play.steal = s.steal
+	if len(s.groups)>0 { o.play.g0 = s.groups[0] }
+	if len(s.groups)>1 { o.play.g1 = s.groups[1] }
+	if len(s.groups)>2 { o.play.g2 = s.groups[2] }
+	if len(s.groups)>3 { o.play.g3 = s.groups[3] }
+	o.play.role = role
+	o.play.sync = s.sync
+	o.play.volume = p.volume*s.volume
+	o.play.own = s.volume
+	o.play.pitch = pitch
+	o.play.pair_from = asked.far_from
+	o.play.duck = s.duck
+	o.play.distance = s.distance
+	o.play.pair = asked.distance
+	o.play.loop = p.loop<0 ? s.loop : p.loop!=0
+	o.play.spatial = made.spatial
+	return _push_clip(e, o, c)
+}
+
+fn play_name(e: SoundEngine, name: str, p: PlayParams) -> long = play(e, find(e, name), p)
+
+// A live stream (somebody who talks): it plays until `stop`, in silence while it is empty. No limits of sounds count for it; the priority
+// tells who yields when every voice is busy. `duck` lowers the music by that part.
+fn play_feed(e: SoundEngine, f: sound_feed.SoundFeed, bus: int, p: PlayParams, distance: mixer.MixDistance, priority: int, duck: f32) -> long {
+	if !mixing(e) { return NOBODY }
+	let no = e.mix.no
+	let id = _voice(e)
+	var o = _placed(e, id, bus, p)
+	o.count = long(len(f.ring))
+	o.play.rate = f.rate
+	o.play.fed = true
+	o.play.priority = priority
+	o.play.steal = mixer.FARTHEST
+	o.play.duck = duck
+	o.play.fade = 0.01
+	o.play.distance = distance
+	o.play.pair = distance
+	_push(e, o, true, no.pcm, f, no.list, no.field)
+	return id
+}
+
+fn _about(e: SoundEngine, what: sound_mixer.SoundOrder, voice: long) -> sound_mixer.MixOrder {
+	var o = _new_order(e, what)
+	o.play.id = voice
+	return o
+}
+
+fn stop(e: SoundEngine, voice: long, fade: f32) {
+	var o = _about(e, sound_mixer.SoundOrder.STOP, voice)
+	o.play.fade = fade
+	if voice!=NOBODY { _send(e, o) }
+}
+
+// `buses`: a bit for each, 1<<SFX and so on; -1: all.
+fn stop_all(e: SoundEngine, fade: f32, buses: int) {
+	var o = _new_order(e, sound_mixer.SoundOrder.STOP_ALL)
+	o.play.frames = long(buses)&0xFFFFFFFF
+	o.play.fade = fade
+	_send(e, o)
+}
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn change(e: SoundEngine, voice: long, c: VoiceChange) {
+	var o = _about(e, sound_mixer.SoundOrder.CHANGE, voice)
+	var what = 0
+	if let v = c.volume {
+		if _finite(v) {
+			what |= 1
+			o.play.volume = v
+		}
+	}
+	if let v = c.pan {
+		if _finite(v) {
+			what |= 2
+			o.play.pan = v
+		}
+	}
+	if let v = c.pitch {
+		if _finite(v)&&v>0.0 {
+			what |= 4
+			o.play.pitch = v
+		}
+	}
+	o.play.sound = what
+	if voice!=NOBODY&&what!=0 { _send(e, o) }
+}
+
+fn pause_voice(e: SoundEngine, voice: long, paused: bool) {
+	var o = _about(e, sound_mixer.SoundOrder.PAUSE, voice)
+	o.on = paused
+	if voice!=NOBODY { _send(e, o) }
+}
+
+fn seek(e: SoundEngine, voice: long, seconds: f32) {
+	var o = _about(e, sound_mixer.SoundOrder.SEEK, voice)
+	o.play.start = max(f32(0.0), seconds)
+	if voice!=NOBODY&&_finite(seconds) { _send(e, o) }
+}
+
+fn move(e: SoundEngine, voice: long, x, y, z: f32) {
+	var o = _about(e, sound_mixer.SoundOrder.MOVE, voice)
+	o.play.x = x
+	o.play.y = y
+	o.play.z = z
+	if voice!=NOBODY { _send(e, o) }
+}
+
+// As the mixer told last, one period behind; a voice whose order is on its way plays from its start.
+fn state(e: SoundEngine, voice: long) -> VoiceState {
+	let m = e.mix
+	let out = VoiceState { playing: false, paused: false, time: 0.0 }
+	if voice==NOBODY||!e.is_open { return out }
+	m.door.lock(1)
+	for i in 0..m.seen_count {
+		if long(m.seen[i].id)==voice {
+			out.playing = true
+			out.paused = m.seen[i].paused
+			out.time = m.seen[i].time
+			break
+		}
+	}
+	let applied = m.applied
+	m.door.unlock(1)
+	for i in 0..(out.playing ? 0 : len(e.starts)) {
+		if e.starts[i].id==voice&&e.starts[i].number>applied {
+			out.playing = true
+			out.time = e.starts[i].at
+		}
+	}
+	return out
+}
+
+// Voices that play now.
+fn active(e: SoundEngine) -> int = int(atomic_get(e.mix.marks, 0))
+
+// ---- the listener
+
+fn _same(a, b: sound_space.SoundSpot) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z
+
+fn listen(e: SoundEngine, ear: mixer.MixEar) {
+	if _same(ear.at, e.ear.at)&&_same(ear.ahead, e.ear.ahead)&&_same(ear.up, e.ear.up)&&ear.hearing==e.ear.hearing { return }
+	e.ear = ear
+	_send_ear(e)
+}
+
+// For a view from above: an ear on the ground, turned by `yaw`; `radius` is where sounds with the usual distances begin to fade.
+fn listen_above(e: SoundEngine, x, z, yaw, radius: f32) {
+	let ahead = sound_field.spot(-math.sin(yaw), 0.0, -math.cos(yaw))
+	listen(e, mixer.MixEar { at: sound_field.spot(x, 0.0, z), ahead, up: sound_field.spot(0.0, 1.0, 0.0), hearing: radius/max(f32(0.01), e.bank.distance.least) })
+}
+
+// How sounds travel through the level: positional voices bend around walls, come through openings, get duller behind them and ring in the room
+// of the listener. None: straight lines.
+fn set_field(e: SoundEngine, f: sound_field.SoundField?) {
+	if e.field==none&&f==none { return }
+	e.field = f
+	_send_field(e)
+}
+
+// Whether nobody hears through a field any more, so that a new one may take its memory.
+fn is_field_free(e: SoundEngine, f: sound_field.SoundField) -> bool {
+	if let now = e.field { if now.number==f.number { return false } }
+	let m = e.mix
+	var free = true
+	m.door.lock(1)
+	for i in 0..len(e.field_orders) {
+		if e.field_numbers[i]!=f.number { continue }
+		if e.field_orders[i]>m.applied { free = false }
+		for k in 0..m.used_count { if m.used[k]==e.field_orders[i] { free = false } }
+	}
+	m.door.unlock(1)
+	return free
+}
+
+// A level for its sounds: a slice of the search each frame.
+fn travel(e: SoundEngine, t: sound_field.SoundTravel) -> bool {
+	if !sound_field.update(t, e.ear.at, f => is_field_free(e, f)) { return false }
+	set_field(e, t.field)
+	return true
+}
+
+fn travel_now(e: SoundEngine, t: sound_field.SoundTravel) { if sound_field.finish(t, e.ear.at, f => is_field_free(e, f)) { set_field(e, t.field) } }
+
+// 0 to 1: how loud a sound would be there with its own distances, -1 for a sound with the usual ones.
+fn audible(e: SoundEngine, id: int, x, y, z: f32) -> f32 = sound_choice.audible(e.choices, e.ear, e.bank.distance, id, _spot(e, x, y, z))
+
+// ---- music
+
+fn _start_music(e: SoundEngine, name: str, fade: f32) {
+	if !has(e.music, name)||!mixing(e) { return }
+	let p = e.music[name]
+	let no = e.mix.no
+	if !has(e.list_numbers, name) { e.list_numbers[name] = len(e.list_numbers) }
+	var o = _new_order(e, sound_mixer.SoundOrder.MUSIC)
+	o.play.fade = fade
+	o.list = sound_mixer.MixList {
+		volume: p.volume, bpm: p.bpm, offset: p.offset, stems_from: p.loop_start, stems_to: p.loop_end, beats: p.beats, transition: p.transition, tracks: len(p.tracks),
+		stems: min(len(p.layers), _SONGS), name: e.list_numbers[name], shuffle: p.shuffle, loop: p.loop
+	}
+	_push(e, o, true, no.pcm, no.feed, p, no.field)
+}
+
+fn _begin_music(e: SoundEngine, name: str, fade: f32) {
+	if mixing(e) { _start_music(e, name, fade) } else {
+		e.waiting = name
+		e.waiting_fade = fade
+	}
+}
+
+fn _start_waiting(e: SoundEngine) {
+	if e.waiting=="" { return }
+	_start_music(e, e.waiting, e.waiting_fade)
+	e.waiting = ""
+}
+
+fn play_music(e: SoundEngine, name: str, fade: f32) -> bool {
+	if !has(e.music, name) { return false }
+	if e.playing==name { return true }
+	e.playing = name
+	_begin_music(e, name, fade)
+	return true
+}
+
+fn stop_music(e: SoundEngine, fade: f32) {
+	e.playing = ""
+	e.waiting = ""
+	var o = _new_order(e, sound_mixer.SoundOrder.STOP_MUSIC)
+	o.play.fade = fade
+	_send(e, o)
+}
+
+// 0 to 1, reached in about 1.5 s: layers come in as it passes their own.
+fn set_intensity(e: SoundEngine, v: f32) {
+	e.intensity = math.clamp(v, 0.0, 1.0)
+	_send_value(e, sound_mixer.SoundOrder.INTENSITY, e.intensity)
+}
+
+// 0 to 4, for scripts: times the volume of the music.
+fn set_music_gain(e: SoundEngine, v: f32) {
+	let gain: f32 = _finite(v) ? math.clamp(v, 0.0, 4.0) : 1.0
+	if gain==e.music_gain { return }
+	e.music_gain = gain
+	_send_value(e, sound_mixer.SoundOrder.MUSIC_GAIN, gain)
+}
+
+// ---- the settings of a player, on top of the mix of the bank
+
+fn set_master(e: SoundEngine, v: f32) {
+	e.master = math.clamp(v, 0.0, 1.0)
+	_send_gains(e)
+}
+
+fn set_volume(e: SoundEngine, bus: int, v: f32) {
+	if bus<0||bus>=BUSES { return }
+	e.volumes[bus] = math.clamp(v, 0.0, 1.0)
+	_send_gains(e)
+}
+
+// Off keeps the volume.
+fn set_on(e: SoundEngine, bus: int, on: bool) {
+	if bus<0||bus>=BUSES { return }
+	e.silent[bus] = on ? 0 : 1
+	_send_gains(e)
+}
+
+fn mute(e: SoundEngine, muted: bool) {
+	e.muted = muted
+	_send_gains(e)
+}
+
+fn set_headphones(e: SoundEngine, mode: int) {
+	e.headphones = mode<0 ? -1 : mode>0 ? 1 : 0
+	_send_air(e)
+}
+
+fn save_settings(e: SoundEngine) -> str {
+	return sound_choice.write(sound_choice.ChoiceMix { master: e.master, headphones: e.headphones, muted: e.muted }, e.volumes, e.silent)
+}
+
+fn load_settings(e: SoundEngine, text: str) {
+	let m = [sound_choice.ChoiceMix { master: e.master, headphones: e.headphones, muted: e.muted }]
+	sound_choice.read(text, m, e.volumes, e.silent)
+	e.master = m[0].master
+	e.headphones = m[0].headphones
+	e.muted = m[0].muted
+	_send_gains(e)
+	_send_air(e)
+}
+
+// ---- every frame
+
+fn update(e: SoundEngine, dt: f64) {
+	e.time += max(0.0, dt)
+	if atomic_get(e.mix.marks, 2)!=0 { _take_recording(e) }
+	if e.waiting!=""&&mixing(e) { _start_waiting(e) }
+	if len(e.starts)==0&&len(e.field_orders)==0 { return }
+	let m = e.mix
+	m.door.lock(1)
+	let applied = m.applied
+	var kept = 0
+	for i in 0..len(e.field_orders) { // the orders grow, so those that are over come first, but for one that plays on
+		if e.field_orders[i]<=applied&&!_was_used(m, e.field_orders[i]) { continue }
+		e.field_orders[kept] = e.field_orders[i]
+		e.field_numbers[kept] = e.field_numbers[i]
+		kept++
+	}
+	m.door.unlock(1)
+	while len(e.field_orders)>kept {
+		pop(e.field_orders)
+		pop(e.field_numbers)
+	}
+	kept = 0
+	let most = len(e.starts)-4096
+	for i in 0..len(e.starts) {
+		if e.starts[i].number<=applied||i<most { continue }
+		e.starts[kept] = e.starts[i]
+		kept++
+	}
+	while len(e.starts)>kept { pop(e.starts) }
+}
+
+fn _was_used(m: _Mix, number: long) -> bool {
+	for i in 0..m.used_count { if m.used[i]==number { return true } }
+	return false
+}
+
+fn _copy(out, block: [f32], from, n: int) { for i in 0..n*2 { out[from*2+i] = block[i] } }
+
+// Without a device: mixes so many frames in stereo.
+fn render(e: SoundEngine, out: [f32], frames: int) {
+	if e.has_device||frames<=0 { return }
+	_fill(e.mix, e.call, frames, (block, from, n) => _copy(out, block, from, n))
+}
+
+// All that is played, for a recording: stereo at rate(e), about a second. The reader takes it every frame; a full ring drops the newest.
+fn tap(e: SoundEngine) -> sound_feed.SoundFeed {
+	if len(e.mix.tap.ring)<e.mix.rate { e.mix.tap = sound_feed.new_feed(e.mix.rate, e.mix.rate*2) }
+	return e.mix.tap
+}
+
+fn set_tap(e: SoundEngine, on: bool) {
+	if on { tap(e) }
+	atomic_set(e.mix.marks, 1, on ? 1 : 0)
+}

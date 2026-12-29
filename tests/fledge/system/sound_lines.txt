@@ -1,0 +1,1008 @@
+load 1 11 6 
+  sound 'tone': unknown group 'nothing'
+  sound 'line': unknown key 'extra'
+  sound 'line': file not found 'lost.ogg'
+  sound 'line': cannot decode 'bad.wav': unsupported or corrupted audio (WAV, OGG, MP3, FLAC)
+  music 'files': file not found 'lost.ogg'
+  music 'none': file not found 'lost.ogg'
+play 1
+play 2
+feed 3
+play 4
+play 5
+audible 1065353216
+play 6
+play 7
+state 1 0 1024148374
+write 3000 0
+render 3460195412 7 1060320051
+render 500569615 7 1060249833
+play 8
+render 1832704226 8 1050588005
+play 0
+state 1 0 1026564293
+play 9
+play 0
+play 0
+field 1046285075
+render 105157236 9 1060320051
+play 0
+play 10
+update 0
+play 0
+update 0
+render 4103146826 9 1060320051
+field 0
+play 11
+music 1 fight
+play 12
+play 0
+render 4206641100 11 1060320051
+write 100 0
+render 3531497332 11 1060320051
+state 1 0 1040172223
+play 0
+play 0
+play 13
+play 0
+play 14
+audible 1049517513
+play 15
+play 0
+render 3423452911 12 1059436232
+render 983765383 12 1060157802
+play 0
+state 1 0 0
+render 2431770364 12 1060196582
+field 0
+field 1049186523
+play 0
+render 1254082033 12 1058208806
+render 2668139170 12 1045808370
+render 1572411515 10 1043489226
+render 35771351 9 941264805
+render 2339432645 8 0
+update 0
+render 1299645893 8 0
+render 1299645893 8 0
+render 360429253 8 0
+field 1049186523
+play 16
+play 17
+state 1 0 1049821288
+state 1 0 1051036002
+play 18
+play 19
+play 20
+clip 21
+render 3523624389 15 0
+render 360429253 11 0
+play 22
+play 23
+render 3523624389 13 0
+state 0 0 0
+render 3183126981 12 0
+render 2339432645 12 0
+render 3183126981 12 0
+write 900 798
+update 0
+render 3523624389 12 0
+render 2339432645 11 0
+play 24
+update 0
+render 360429253 11 0
+audible 1035596867
+play 25
+feed 26
+render 1299645893 13 0
+music 1 calm
+render 2339432645 4 0
+play 27
+play 28
+play 0
+render 1299645893 6 0
+build 1 
+audible 1056973696
+render 360429253 6 0
+play 29
+play 30
+feed 31
+play 32
+render 360429253 8 0
+render 1299645893 8 0
+music 1 fight
+load 1 11 6 
+  sound 'tone': unknown group 'nothing'
+  sound 'line': unknown key 'extra'
+  sound 'line': file not found 'lost.ogg'
+  sound 'line': cannot decode 'bad.wav': unsupported or corrupted audio (WAV, OGG, MP3, FLAC)
+  music 'files': file not found 'lost.ogg'
+  music 'none': file not found 'lost.ogg'
+play 33
+render 360429253 9 0
+play 34
+render 3523624389 10 0
+render 360429253 9 0
+play 35
+field 1052713730
+update 0
+play 0
+render 3183126981 10 0
+field 1055996091
+play 36
+play 37
+field 1056413294
+render 1299645893 11 0
+update 0
+render 3183126981 11 0
+play 38
+audible 1062479258
+render 1299645893 12 0
+render 2339432645 11 0
+render 360429253 11 0
+render 3183126981 11 0
+play 39
+render 1299645893 12 0
+play 40
+render 2339432645 13 0
+music 1 files
+render 360429253 12 0
+play 41
+play 0
+render 1299645893 13 0
+render 3183126981 13 0
+play 42
+play 43
+render 1299645893 16 0
+play 44
+render 2339432645 12 0
+render 3523624389 12 0
+play 45
+play 46
+play 0
+render 1299645893 14 0
+play 47
+state 0 0 0
+render 1299645893 15 0
+field 0
+render 3183126981 14 0
+play 48
+render 3183126981 14 0
+state 1 0 0
+render 1299645893 14 0
+music 1 fight
+render 1299645893 14 0
+render 1299645893 14 0
+render 360429253 12 0
+play 0
+render 2339432645 12 0
+render 2339432645 9 0
+play 0
+render 3183126981 9 0
+play 49
+render 3183126981 10 0
+music 1 calm
+play 50
+render 3183126981 10 0
+render 2339432645 10 0
+play 51
+render 360429253 11 0
+play 52
+play 53
+play 54
+render 1299645893 14 0
+play 0
+clip 55
+play 56
+play 57
+render 3523624389 17 0
+feed 58
+play 0
+audible 1044221304
+render 3183126981 18 0
+render 2339432645 8 0
+render 2339432645 6 0
+play 59
+field 1041242358
+render 1299645893 7 0
+play 60
+update 0
+play 61
+save master 1.0;sfx 0.488;ui 1.0;voice 1.0;music 0.58;ambient 0.687;muted 1;headphones 1;
+render 3523624389 8 0
+state 0 0 0
+play 62
+play 63
+play 64
+play 65
+render 2339432645 9 0
+play 66
+play 67
+state 0 0 0
+play 0
+render 360429253 8 0
+play 0
+render 3523624389 8 0
+audible 1049581741
+state 0 0 0
+render 2339432645 7 0
+render 1299645893 7 0
+render 2339432645 7 0
+play 68
+music 1 none
+render 3523624389 7 0
+render 360429253 7 0
+state 1 0 1052226676
+build 1 
+play 69
+update 0
+render 3183126981 8 0
+update 0
+render 1299645893 8 0
+music 1 none
+field 1055478004
+state 0 0 0
+feed 70
+state 0 0 0
+audible 1037558865
+update 0
+render 3183126981 9 0
+render 1299645893 9 0
+music 1 fight
+play 0
+play 71
+play 72
+play 73
+play 74
+field 1052155693
+render 1299645893 13 0
+render 1299645893 13 0
+play 75
+play 76
+render 3523624389 14 0
+play 0
+play 0
+play 77
+play 78
+play 0
+render 2339432645 12 0
+play 79
+play 80
+write 100 40552
+update 0
+play 81
+field 0
+clip 82
+play 83
+render 3183126981 13 0
+audible 1054126312
+play 0
+render 3183126981 13 0
+render 360429253 12 0
+audible 1039804194
+audible 1052034127
+render 360429253 12 0
+play 84
+play 85
+play 86
+play 87
+play 88
+render 3183126981 15 0
+play 89
+render 360429253 13 0
+field 0
+feed 90
+render 3523624389 14 0
+render 2339432645 13 0
+render 3523624389 13 0
+play 91
+render 3183126981 14 0
+feed 92
+render 2339432645 14 0
+render 1299645893 14 0
+play 93
+play 94
+render 2339432645 12 0
+render 2339432645 11 0
+play 95
+play 96
+render 360429253 12 0
+render 3183126981 11 0
+play 97
+render 2339432645 11 0
+play 98
+field 1043864807
+play 99
+play 100
+play 0
+clip 101
+write 3000 74921
+play 102
+render 2339432645 13 0
+play 103
+play 0
+render 3183126981 13 0
+play 0
+play 0
+play 104
+play 105
+state 0 0 0
+play 106
+render 3523624389 15 0
+update 0
+update 0
+state 0 0 0
+play 107
+play 108
+music 1 none
+render 3523624389 16 0
+audible 1063927417
+music 1 none
+state 1 0 0
+render 1299645893 14 0
+state 0 0 0
+state 0 0 0
+render 2339432645 13 0
+play 109
+audible 1056048373
+audible 1055401232
+write 3000 84885
+play 110
+audible 1065339510
+play 0
+update 0
+update 0
+update 0
+update 0
+render 1299645893 16 0
+play 111
+play 112
+play 113
+render 3523624389 18 0
+play 114
+feed 115
+render 3183126981 19 0
+render 3183126981 19 0
+render 2339432645 17 0
+render 3183126981 17 0
+field 1045113685
+field 1045113685
+music 1 calm
+write 3000 92673
+update 0
+render 360429253 16 0
+update 0
+play 116
+play 117
+music 1 fight
+update 0
+play 0
+play 118
+render 360429253 15 0
+play 119
+play 120
+play 121
+render 3523624389 17 0
+update 0
+render 1299645893 15 0
+play 122
+field 1045113685
+play 123
+state 1 0 1030859260
+render 3523624389 16 0
+audible 0
+render 2339432645 14 0
+field 1045113685
+music 1 none
+play 0
+state 1 0 0
+play 124
+render 1299645893 15 0
+play 125
+save master 1.0;sfx 0.885;ui 1.0;voice 1.0;music 0.556;ambient 0.843;muted 1;off.ambient 1;headphones 0;
+music 1 fight
+play 0
+update 0
+audible 0
+render 360429253 15 0
+render 1299645893 15 0
+render 360429253 14 0
+play 126
+render 1299645893 15 0
+play 0
+play 127
+play 128
+update 0
+render 3523624389 17 0
+update 0
+state 0 0 0
+render 1299645893 17 0
+music 1 files
+render 360429253 17 0
+play 129
+state 0 0 0
+render 3183126981 18 0
+play 0
+play 130
+play 131
+render 3183126981 20 0
+render 360429253 19 0
+field 1045113685
+play 132
+field 1045113685
+render 1299645893 20 0
+play 133
+render 2339432645 19 0
+save master 0.533;sfx 0.885;ui 1.0;voice 1.0;music 0.556;ambient 0.843;muted 1;off.ambient 1;headphones 0;
+update 0
+play 134
+render 3183126981 20 0
+render 2339432645 10 0
+play 135
+render 2339432645 10 0
+update 0
+play 0
+render 360429253 10 0
+render 2339432645 9 0
+render 3523624389 9 0
+state 0 0 0
+render 360429253 8 0
+field 1047327213
+render 2339432645 6 0
+render 1299645893 6 0
+update 0
+render 3523624389 6 0
+update 0
+play 136
+state 0 0 0
+render 1299645893 7 0
+render 360429253 7 0
+feed 137
+render 1299645893 8 0
+state 0 0 0
+play 138
+music 1 calm
+state 0 0 0
+update 0
+field 0
+play 139
+render 3523624389 10 0
+play 140
+feed 141
+render 3523624389 12 0
+state 0 0 0
+play 142
+play 143
+render 360429253 14 0
+render 2339432645 13 0
+field 0
+play 144
+audible 1065353216
+play 145
+play 146
+state 0 0 0
+play 147
+state 1 0 1048777327
+play 148
+play 0
+field 1049795599
+play 0
+render 360429253 15 0
+play 149
+play 0
+play 0
+render 360429253 14 0
+play 150
+play 151
+play 0
+play 152
+play 153
+play 154
+render 3523624389 19 0
+update 0
+write 100 135952
+play 155
+render 1299645893 19 0
+update 0
+render 2339432645 15 0
+play 156
+render 2339432645 10 0
+play 157
+render 2339432645 10 0
+music 1 files
+audible 1033219215
+field 1052458788
+render 1299645893 10 0
+render 2339432645 10 0
+render 360429253 10 0
+render 3183126981 10 0
+render 2339432645 10 0
+render 1299645893 10 0
+render 3183126981 10 0
+play 158
+render 360429253 11 0
+play 0
+render 3183126981 11 0
+render 2339432645 10 0
+render 2339432645 10 0
+play 159
+render 2339432645 8 0
+update 0
+render 1299645893 8 0
+play 0
+play 160
+render 3183126981 9 0
+render 1299645893 9 0
+field 1052575826
+render 3183126981 9 0
+play 161
+play 162
+audible 1059753224
+render 360429253 11 0
+render 3523624389 11 0
+play 163
+render 360429253 12 0
+state 1 0 1053332922
+audible 1045542751
+play 164
+render 1299645893 13 0
+play 0
+state 0 0 0
+field 1052155693
+write 100 164370
+audible 1041497521
+play 165
+play 0
+render 3523624389 14 0
+audible 0
+render 360429253 13 0
+audible 1048934924
+render 2339432645 13 0
+update 0
+play 166
+play 167
+render 2339432645 14 0
+state 0 0 0
+play 0
+render 1299645893 14 0
+render 3523624389 14 0
+music 1 fight
+render 2339432645 12 0
+update 0
+render 360429253 11 0
+play 168
+field 1048067171
+render 1299645893 12 0
+update 0
+play 169
+audible 1033417030
+field 0
+play 170
+render 3183126981 13 0
+render 1299645893 13 0
+state 0 0 0
+music 1 none
+play 171
+render 3523624389 14 0
+audible 1040249792
+play 172
+render 29099725 13 1046921910
+play 173
+render 453912064 13 1055745153
+play 0
+render 2809522550 10 1053660717
+play 174
+play 175
+render 1570065338 11 1051708368
+play 176
+play 177
+render 967498677 12 1051949911
+render 1455646517 12 1051870327
+render 3622881776 12 1051639447
+render 1110905919 11 1050893569
+render 3957714156 11 1051583514
+render 252243230 11 1051161147
+render 1950279812 11 1054701881
+render 491145865 10 1051514983
+state 0 0 0
+play 178
+play 179
+audible 0
+play 180
+render 2350716298 12 1055966112
+play 181
+feed 182
+play 183
+play 184
+play 185
+feed 186
+save master 0.435;sfx 0.885;ui 1.0;voice 0.517;music 0.556;ambient 0.843;muted 0;headphones 1;
+render 4261850549 19 1049881073
+audible 0
+render 1603961106 13 1050704296
+play 187
+render 3263703326 12 1051395646
+render 3523892080 12 1045027321
+render 3286575938 12 1044531827
+audible 1041678694
+play 188
+play 0
+field 0
+render 2557190059 11 1055166741
+audible 1061294694
+play 0
+state 1 0 1036697731
+render 920561856 11 1046956980
+play 189
+play 0
+clip 190
+music 1 none
+audible 1039170023
+play 191
+play 192
+play 193
+play 194
+play 195
+render 4014577856 17 1052542992
+render 2845539861 12 1059608598
+state 0 0 0
+play 196
+play 197
+play 198
+render 89578298 13 1060320051
+audible 0
+render 3264693522 13 1053944694
+play 199
+play 200
+play 0
+play 201
+audible 1035122841
+play 202
+play 203
+play 204
+render 4154732734 20 1060320051
+render 4225910313 16 1057981631
+render 1833855050 15 1058312576
+render 3510330455 14 1058691460
+music 1 fight
+render 1890471797 14 1057674003
+play 205
+audible 1039022792
+play 206
+music 1 fight
+music 1 files
+feed 207
+clip 208
+render 4078798477 15 1057128794
+render 1152641088 15 1053251976
+render 3114206406 13 1055875058
+render 146042991 12 1060320051
+render 3878023491 12 1060320051
+render 4124715841 12 1060320051
+render 3200495967 12 1058043996
+render 3277804833 12 1059311341
+render 898173825 12 1060005820
+play 209
+render 1375480463 10 1057758144
+render 1299274298 9 1057866672
+play 210
+play 211
+play 212
+render 4293611960 12 1051654908
+render 2608386709 11 1056147598
+render 2718377815 11 1056917971
+feed 213
+render 930605016 12 1056441248
+render 3445367902 12 1056617783
+play 214
+play 0
+play 215
+play 216
+render 1519248282 15 1054306562
+render 3077971836 14 1055505623
+audible 1034104537
+render 3731025370 14 1057686273
+render 1160673494 14 1056164165
+write 3000 280048
+state 1 0 0
+state 0 0 0
+render 504034723 14 1060320051
+render 392070252 14 1058922000
+play 217
+play 218
+render 3004201237 15 1060320051
+play 219
+render 769186683 14 1059858013
+play 220
+render 2231270370 14 1057777290
+write 900 295262
+play 221
+play 222
+play 223
+render 2976217425 15 1060320051
+render 1945482110 15 1048590750
+render 3054706667 15 1057448494
+render 1670462725 14 1058401876
+play 0
+render 1136632511 13 1058522221
+save master 0.7;sfx 0.9;ui 1.0;voice 0.517;music 0.556;ambient 0.843;muted 0;headphones 1;
+render 1494426133 13 1059355664
+render 2760703884 13 1059883488
+render 2493050935 13 1059278496
+audible 1036768181
+render 1242046557 13 1060320051
+field 0
+play 224
+play 0
+state 1 0 0
+write 3000 304443
+render 2449518406 13 1060320051
+feed 225
+state 1 0 0
+play 226
+play 227
+render 1464987242 15 1060320051
+render 3535201553 15 1060320051
+play 228
+render 746293061 15 1059020909
+music 1 calm
+play 0
+render 102403124 14 1060320051
+render 3175654044 14 1055337106
+render 2555865075 13 1057573996
+render 310689771 13 1059303364
+play 229
+play 230
+render 2367433879 13 1056412163
+render 4102842535 11 1060320051
+render 3058805596 11 1057790318
+play 0
+render 1527563088 11 1060320051
+render 4186952923 11 1060320051
+play 231
+render 1753509159 12 1058850240
+state 1 0 0
+render 2090784714 12 1060320051
+render 2908791429 11 1060212845
+load 1 11 6 
+  sound 'tone': unknown group 'nothing'
+  sound 'line': unknown key 'extra'
+  sound 'line': file not found 'lost.ogg'
+  sound 'line': cannot decode 'bad.wav': unsupported or corrupted audio (WAV, OGG, MP3, FLAC)
+  music 'files': file not found 'lost.ogg'
+  music 'none': file not found 'lost.ogg'
+render 1318133259 11 1054469748
+audible 1051169183
+play 232
+render 3603948702 12 1055313400
+render 809452343 12 1051236593
+feed 233
+render 742999286 13 1051522206
+play 234
+play 235
+play 236
+render 791756703 14 1048960872
+render 2742598371 14 1060320051
+render 2409432068 13 1060320051
+render 3964432197 13 1059503330
+render 2575401106 13 1060320051
+play 237
+play 238
+play 239
+play 0
+render 1446771212 13 1059095596
+music 1 files
+play 240
+play 241
+play 242
+play 0
+play 243
+state 0 0 0
+render 1687208786 16 1052513270
+play 244
+play 245
+render 2525896282 18 1050874587
+render 165251469 16 1051382523
+play 246
+play 247
+render 3885618807 15 1040943022
+render 3631495685 13 1048348699
+state 0 0 0
+render 2589586224 13 1042616610
+play 0
+audible 1054465948
+field 1033266717
+play 248
+render 2253783290 14 1040873903
+play 249
+play 250
+field 0
+play 251
+render 2565909428 17 1037062673
+state 0 0 0
+play 0
+write 100 418319
+render 1470043716 15 1036809235
+render 299632125 15 1030056289
+render 41678356 13 1046578205
+play 252
+play 253
+render 441798918 14 1035151741
+play 254
+audible 1020486168
+play 255
+play 256
+state 0 0 0
+feed 257
+render 1984842276 14 1052443954
+play 258
+state 0 0 0
+render 296088458 14 1049079502
+render 702371947 14 1035893446
+play 259
+render 1424602677 14 1040354442
+play 260
+state 0 0 0
+play 261
+play 262
+play 263
+render 910896605 18 1037715408
+play 264
+play 265
+play 266
+play 267
+play 0
+render 2740408581 16 1037669815
+again 0 audio: music 'files': needs a file, an array of files, or {"files": [...]} / {"layers": [...]}
+render 4024630437 16 1036059061
+render 1489099755 16 1031381149
+music 1 calm
+music 1 files
+render 2167170370 16 1036255524
+state 0 0 0
+play 268
+play 269
+render 4081651079 15 1035037543
+audible 1049648812
+state 1 0 1038979432
+clip 270
+field 0
+play 0
+audible 1038784586
+play 0
+render 3971028182 14 1035614778
+play 271
+render 1657807353 13 1034859019
+render 3092705921 13 1033074912
+audible 1033002293
+render 1473410072 13 1036489622
+render 3540525794 13 1039008906
+play 0
+play 272
+play 273
+play 274
+play 275
+render 856066308 13 1040589734
+render 3149747763 13 1037496023
+play 0
+play 0
+render 2196838123 13 1037321334
+play 0
+play 276
+field 0
+play 0
+play 277
+play 278
+audible 1033429912
+render 3417836049 15 1037058188
+play 279
+music 1 none
+render 857643431 16 1036004971
+play 280
+audible 1052805514
+render 661812247 16 1018535386
+play 0
+play 281
+play 282
+play 283
+play 284
+write 900 509290
+clip 285
+render 1136104790 14 1032908158
+render 4199977501 14 1031702061
+play 286
+audible 1065353216
+play 287
+play 288
+play 289
+audible 1056877294
+music 1 none
+render 2062611898 13 1030987692
+play 290
+render 2347365959 13 1031482618
+play 291
+play 292
+play 0
+render 3050315615 13 1032812410
+render 1291312274 13 1032095126
+play 0
+music 1 none
+play 0
+play 293
+play 0
+render 2342900188 13 1027777188
+render 4087872501 12 1015432445
+play 0
+render 3720597342 12 1009878920
+play 294
+play 295
+play 296
+render 2788126394 12 1014718597
+render 1649746501 12 1015703240
+play 297
+render 1918554720 12 1027839738
+play 298
+render 628669791 12 1029770343
+play 299
+render 4105074733 12 1029986904
+render 3314029163 12 1029973279
+render 2940685760 12 1030645744
+play 0
+play 0
+write 900 546669
+play 300
+render 1405692931 12 1031850178
+play 301
+render 3657396003 12 1032002265
+music 1 files
+render 1016487094 12 1027556187
+render 407840142 12 1029189871
+render 4110382794 12 1028799402
+music 1 files
+state 0 0 0
+render 1246781611 12 1029541674
+play 302
+render 1380419188 13 1027616306
+render 3470780599 13 1025049487
+music 1 files
+play 303
+render 2855316610 14 1025468028
+again 0 audio: music 'files': needs a file, an array of files, or {"files": [...]} / {"layers": [...]}
+play 304
+render 112889725 15 1016779341
+play 0
+play 0
+render 2308416089 15 1017578346
+play 0
+play 305
+render 2809857190 16 1034218159
+write 3000 579108
+play 306
+save master 1.0;sfx 0.9;ui 0.64;voice 0.568;music 0.556;ambient 0.994;muted 0;off.voice 1;off.ambient 1;headphones 1;
+state 0 0 0
+play 307
+render 796606799 16 1017561846
+play 308
+play 0
+play 0
+build 1 
+audible 0
+audible 1035601108
+play 0
+play 309
+state 0 0 0
+render 3360201311 6 1050475238
+play 310
+play 311
+play 312
+play 313
+play 0
+render 2795476399 9 1049293280
+play 0
+render 1105863888 9 1049274869
+render 2491188384 9 1050128668
+audible 1049356449
+render 48902104 9 1055308112
+seconds 1043879901
+seconds 1056964608
+render 3565848179 6 1059173850

@@ -372,6 +372,38 @@ Only native modules of games in C++ and the C++ tests still use `engine/grpc`.
 - `engine/grpc/TlsApple.cpp`: `lines.fdg`
 - `engine/grpc/TlsAndroid.cpp`: `lines.fdg`
 
+The sound engine is whole in Fledge (`sound_engine.fdg`, docs/agent-handoffs/fledge-media-sound-engine.md). Its C++ goes with the view, the client and
+the Studio. `SoundDevice.c` joins the build (`platform/cmake/Fledge.cmake`, library `nemi_system_fdg`, with miniaudio) when the first caller moves.
+
+- `engine/audio/Audio.h`: `sound_engine.fdg`, `mixer_clip.fdg`
+- `engine/audio/AudioEngine.cpp`: `sound_engine.fdg`
+- `engine/audio/Mixer.h`: `sound_mixer.fdg`
+- `engine/audio/AudioMixer.h`: `sound_mixer.fdg`
+- `engine/audio/AudioMixer.cpp`: `sound_mixer.fdg`
+- `engine/audio/AudioFeed.h`: `sound_feed.fdg`
+- `engine/audio/AudioDecode.cpp`: `sound_device.fdg` in `engine/system/fledge`
+- `engine/audio/AudioCapture.h`: `sound_device.fdg` (`Microphone`)
+- `engine/audio/AudioCapture.cpp`: `sound_device.fdg`
+- `engine/audio/Synth.h`: `sound_maker.fdg`
+- `engine/audio/Synth.cpp`: `sound_maker.fdg`
+- `engine/audio/propagation/SoundSpace.h`: `sound_field.fdg`, `sound_space.fdg`
+- `engine/audio/propagation/SoundSpace.cpp`: `sound_field.fdg`
+- `engine/audio/propagation/SoundPropagation.h`: `sound_field.fdg`
+- `engine/audio/propagation/SoundPropagation.cpp`: `sound_field.fdg`
+- `engine/audio/contact/ContactSound.h`: `contact_body.fdg`
+- `engine/audio/contact/ContactSound.cpp`: `contact_body.fdg`
+- `engine/audio/contact/ModalShape.h`: `contact_body.fdg`
+- `engine/audio/gen/MusicCompose.h`: `sound_maker.fdg`
+- `engine/audio/gen/NoteRender.h`: `sound_maker.fdg`
+- `engine/audio/gen/ProceduralSound.h`: `sound_maker.fdg`
+- `engine/audio/gen/ProceduralSound.cpp`: `sound_maker.fdg`
+- `engine/audio/gen/SoundDescribe.h`: `sound_maker.fdg`
+- `engine/audio/gen/SoundDescribe.cpp`: `sound_maker.fdg`
+- `engine/audio/gen/SoundProvider.h`: `sound_maker.fdg`
+- `engine/audio/fledge/Contact.cpp`: `contact_body.fdg`
+- `engine/audio/fledge/Sound.cpp`: `sound_mixer.fdg`
+- `engine/audio/fledge/SoundWords.cpp`: `sound_maker.fdg`
+
 ## To speed up before 6.0.0
 
 New time (time of the C++). The price of a call from C++ goes away with the C++ around it.
