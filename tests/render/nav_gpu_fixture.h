@@ -13,9 +13,6 @@
 #include "nav_gpu_groups_fixture.h"
 #include "nav_gpu_volume_fixture.h"
 #include "nav_gpu_cells_fixture.h"
-#include "nav_gpu_sparse_hierarchy_fixture.h"
-#include "nav_gpu_sparse_flow_fixture.h"
-#include "nav_gpu_sparse_anyangle_fixture.h"
 #include "nav_gpu_sphere_fixture.h"
 
 namespace nemi::nav::test {
@@ -35,9 +32,6 @@ inline int run(gfx::Device& d){
     one("runGroups",runGroups);
     one("runVolume",runVolume);
     one("runCells",runCells);
-    one("runSparseHierarchy",runSparseHierarchy);
-    one("runSparseFlow",runSparseFlow);
-    one("runSparseAnyAngle",runSparseAnyAngle);
     one("runSphere",runSphere);
     return failed?1:0;
 }

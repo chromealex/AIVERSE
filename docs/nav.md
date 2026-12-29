@@ -28,10 +28,10 @@ and Metal from one shader body) that is checked against the CPU bit for bit (`ne
 | ways of agents that never meet: in turn, or the cheapest together (in the Fledge package `navigation`) | `engine/fledge/GridWays.h` (`gridTogether`) | `GpuNavGroups.h` (meetings of pairs) |
 | path request scheduling: priorities, aging, search budget per tick, path cache | `PathRequestQueue.h` | `GpuCellSearch.h` for the map grid's searches |
 | volume navigation: 3D occupancy grid, 26-neighbour A* with links, line of sight, smoothing | `VolumeNavigation.h` | `GpuVolumeNavigation.h` |
-| sparse volumes: brick walkability source from SPATIUM brick volumes / SVO | `SparseNavVolume.h` | buffer layout `gpuWords()` read by every sparse twin |
-| sparse volumes: search over regions, bricks as clusters (in the Fledge package `navigation`) | `engine/fledge/SpaceWays.h` | `GpuSparseVolumeHierarchy.h` |
-| sparse volumes: 3D flow fields for groups (in the Fledge package `navigation`) | `engine/fledge/SpaceWays.h` | `GpuSparseVolumeFlowField.h` |
-| sparse volumes: Theta*, Lazy Theta*, brick-skipping line of sight, string pulling (in the Fledge package `navigation`) | `engine/fledge/SpaceWays.h` | `GpuSparseVolumeAnyAngle.h` |
+| sparse volumes: brick walkability source from SPATIUM brick volumes / SVO | `engine/fledge/brick_rows.fdg` (`of_bricks`, `of_voxels`) | `words()` of the same file, read by every sparse twin |
+| sparse volumes: search over regions, bricks as clusters (in the Fledge package `navigation`) | `engine/fledge/SpaceWays.h` | `engine/compute/shaders/brick_paths.fdg` |
+| sparse volumes: 3D flow fields for groups (in the Fledge package `navigation`) | `engine/fledge/SpaceWays.h` | `engine/compute/shaders/brick_field.fdg` |
+| sparse volumes: Theta*, Lazy Theta*, brick-skipping line of sight, string pulling (in the Fledge package `navigation`) | `engine/fledge/SpaceWays.h` | `engine/compute/shaders/sparse_paths.fdg` |
 | planets: ways, fields, coarser levels, straight and round routes on geodesic cells (in the Fledge package `navigation`) | `engine/fledge/SphereWays.h` | `GpuSphereNavigation.h` (+ `GpuCellSearch.h` kernels) |
 | cave route following / steering (ECS) | `CaveEcsRouteFollow.h`, `CaveEcsSteering.h`, `CaveSimulationNavigation.h` | - |
 
@@ -147,12 +147,10 @@ Paths through open air, caves or any space too big for a dense grid (`VolumeNavi
 those of the Fledge package `navigation`, called through `engine/fledge/SpaceWays.h`: 26 steps (costs 10 / 14 / 17, no corner
 cutting), off-mesh links, integers, the same result on every machine.
 
-- **Source** (`SparseNavVolume.h`): the space is cut into 8x8x8 bricks (the `spatial::SparseBrickVolume` brick), each
-  free, solid or mixed with a 512-bit solid mask; bricks that are not stored read as the background (free for open air,
-  solid for rock). Builders: `sparseNavFromBricks` (a SPATIUM brick volume, caller says which values block),
-  `sparseNavFromOctree` (a SPATIUM sparse voxel octree, only occupied subtrees are visited), `sparseNavFromGrid` (a
-  dense `VolumeGrid`, for checks). `navSpace(volume, links)` gives it to the searches, whose cells start at `lo`:
-  `navCell` and `navVoxel` turn one into the other. Cost follows stored data, never the bounds.
+- **Source** (`navigation/volume` of Fledge): the space is cut into 8x8x8 bricks, each free, solid or mixed with a mask of 512 bits;
+  bricks that are not stored read as the background (free for open air, solid for rock). `engine/fledge/brick_rows.fdg` makes one from
+  values in bricks (`of_bricks`: a part of `spatial/bricks`, the caller says which values block; its corner may lie anywhere) or from a
+  tree of voxels (`of_voxels`, `spatial/voxels`).
 - **Ways**: `spaceWays(space, search, ends, most)` with `SpaceSearch::Cheapest`, `Free` (Theta*, turns at any angle), `Lazy` (Lazy
   Theta*), `Regions` (from brick to brick, for large spaces: found whenever there is one, about a tenth dearer than the cheapest) and
   `RegionsExact`. `most` bounds the work; `reached` says whether the way leads to the goal. Each call prepares the space again, so
@@ -161,11 +159,11 @@ cutting), off-mesh links, integers, the same result on every machine.
   limits it to bricks near a goal or beside a route; open air needs that. A field that would take more bricks than `most` is refused.
 - **Lines**: `spaceSight` (exact crossings, the same corner rule, jumps across free bricks) and `spacePull`, which leaves out cells that
   are not needed and keeps links.
-- **GPU**: regions (`GpuSparseVolumeHierarchy.h`: one thread per cluster for costs, one per query; the bounds must start at a brick),
-  fields (`GpuSparseVolumeFlowField.h`: relaxation to the Dijkstra fixed point, then directions; about 8191 bricks, a bounded
-  region), any angle (`GpuSparseVolumeAnyAngle.h`: one thread per segment / query). All bit-identical with the CPU.
-- Verify: `nemi_nav_sparse_tests` (against a plain Dijkstra, links, bounds that start anywhere, 4096^3 scenes),
-  `nemi_fledge_space_ways_tests` (digests of the former C++); GPU parity in `nemi_nav_gpu_vulkan` / `_gles` / `_metal`.
+- **GPU**: the kernels in `engine/compute/shaders`: `brick_paths` (regions: one thread per cluster for costs, one per query), `brick_field`
+  (relaxation to the cheapest costs, then directions; a bounded region), `sparse_paths` (lines and ways at any angle: one thread
+  each). `brick_rows.fdg` makes their rows (`words`, `ends`, `lines`, `rooms`, `reached`). All bit-identical with the CPU.
+- Verify: `tests/fledge/kernels/spaces.fdg` (kernels against the package, what a GPU must give is recorded beside it), the tests of the package `navigation`,
+  `nemi_fledge_space_ways_tests` (digests of the former C++).
 
 ## Planets
 

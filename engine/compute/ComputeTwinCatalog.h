@@ -57,7 +57,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("spatial.box_tree", "spatial", "tests/fledge/kernels/box_trees.fdg", "engine/compute/shaders/loose_tree.fdg", BitExact) \
     X("spatial.sdf_primitive_bvh", "spatial", "tests/fledge/kernels/fields.fdg", "engine/compute/shaders/sdf_bvh.fdg", Tolerance) \
     X("spatial.shape_cast", "spatial", "tests/fledge/kernels/ways.fdg", "engine/compute/shaders/shape_cast.fdg", Tolerance) \
-    X("spatial.sparse_voxel_octree", "spatial", "engine/spatial/SparseVoxelOctree.h", "engine/spatial/GpuSparseVoxelOctree.h", BitExact) \
+    X("spatial.sparse_voxel_octree", "spatial", "tests/fledge/kernels/spaces.fdg", "engine/compute/shaders/voxel_tree.fdg", BitExact) \
     X("spatial.sphere_index", "spatial", "tests/fledge/kernels/fields.fdg", "engine/compute/shaders/sphere_index.fdg", BitExact) \
     X("spatial.swept_contacts", "spatial", "tests/fledge/kernels/box_trees.fdg", "engine/compute/shaders/swept_boxes.fdg", BitExact) \
     X("spatial.temporal_visibility", "spatial", "engine/fledge/kept_seen.fdg", "engine/compute/shaders/kept_query.fdg", BitExact) \
@@ -73,9 +73,9 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("nav.funnel", "nav", "engine/nav/NavMesh.h", "engine/nav/GpuNavFunnel.h", BitExact) \
     X("nav.groups", "nav", "engine/fledge/Crowd.h", "engine/nav/GpuNavGroups.h", BitExact) \
     X("nav.orca", "nav", "engine/fledge/Crowd.h", "engine/nav/GpuOrca.h", BitExact) \
-    X("nav.sparse_volume_any_angle", "nav", "engine/fledge/SpaceWays.h", "engine/nav/GpuSparseVolumeAnyAngle.h", BitExact) \
-    X("nav.sparse_volume_flow_field", "nav", "engine/fledge/SpaceWays.h", "engine/nav/GpuSparseVolumeFlowField.h", BitExact) \
-    X("nav.sparse_volume_hierarchy", "nav", "engine/fledge/SpaceWays.h", "engine/nav/GpuSparseVolumeHierarchy.h", BitExact) \
+    X("nav.sparse_volume_any_angle", "nav", "engine/fledge/SpaceWays.h", "engine/compute/shaders/sparse_paths.fdg", BitExact) \
+    X("nav.sparse_volume_flow_field", "nav", "engine/fledge/SpaceWays.h", "engine/compute/shaders/brick_field.fdg", BitExact) \
+    X("nav.sparse_volume_hierarchy", "nav", "engine/fledge/SpaceWays.h", "engine/compute/shaders/brick_paths.fdg", BitExact) \
     X("nav.sphere_navigation", "nav", "engine/fledge/SphereWays.h", "engine/nav/GpuSphereNavigation.h", BitExact) \
     X("nav.sphere_navigation_lod", "nav", "engine/fledge/SphereWays.h", "engine/nav/GpuSphereNavigation.h", BitExact) \
     X("nav.sphere_route", "nav", "engine/fledge/SphereWays.h", "engine/nav/GpuSphereNavigation.h", Tolerance) \

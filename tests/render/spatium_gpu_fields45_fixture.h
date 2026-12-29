@@ -1,7 +1,6 @@
 #pragma once
 #include "spatium_gpu45_common.h"
 #include "engine/spatial/GpuMeshSdf.h"
-#include "engine/spatial/GpuSparseVoxelOctree.h"
 #include <cmath>
 
 namespace nemi::spatial::test45 {
@@ -55,46 +54,5 @@ inline void runMeshSdf(gfx::Device& d){
     }
     gs.shutdown(d);
     std::cout<<"SPATIUM GPU mesh SDF parity PASS ("<<got.size()<<" grid points, "<<exact<<" bit-identical, rest within 1e-5; 5000 trilinear samples)\n";
-}
-inline void runSvo(gfx::Device& d){
-    if(!GpuSparseVoxelOctree::supported(d)){std::cout<<"SPATIUM GPU SVO SKIP\n";return;}
-    GpuSparseVoxelOctree gv;require(gv.initialize(d),"compile SVO kernel",d);
-    for(uint32_t L:{3u,6u,8u}){
-        Rng r(300+L);
-        const uint32_t side=1u<<L;
-        std::vector<SvoVoxel> vox;
-        // Terrain-like height field plus scattered blobs: large empty regions.
-        for(uint32_t x=0;x<side;++x)for(uint32_t z=0;z<side;++z){
-            const uint32_t h=uint32_t((std::sin(x*0.15f)+std::cos(z*0.11f)+2.2f)*side/12);
-            for(uint32_t y=0;y<std::min(h,side);++y)if(y+3>=h)vox.push_back({{x,y,z},x*7+y*3+z});
-        }
-        for(int k=0;k<20;++k){const uint32_t x=r.next()%side,y=r.next()%side,z=r.next()%side;vox.push_back({{x,y,z},99});}
-        SparseVoxelOctree svo;svo.build(L,vox);
-        std::vector<GpuSvoRay> rays(4000);
-        for(auto& ray:rays){
-            ray.origin={r.unit()*side*1.6f-0.3f*side,r.unit()*side*1.6f-0.3f*side,r.unit()*side*1.6f-0.3f*side,0};
-            ray.dir={r.unit()*2-1,r.unit()*2-1,r.unit()*2-1,side*4.0f};
-            if(r.next()%9==0)ray.dir[1]=0;
-        }
-        Buffers b(d);
-        const auto nb=b.upload(svo.nodes()),vb=b.upload(svo.values()),rb=b.upload(rays),ob=b.make(rays.size()*16);
-        GpuSvoParams p{};p.info={uint32_t(rays.size()),L,uint32_t(svo.nodes().size()),uint32_t(svo.values().size())};
-        submit(d,[&]{return gv.raycast(d,nb,vb,rb,ob,p);});
-        const auto out=b.read<std::array<uint32_t,4>>(ob,rays.size());
-        uint32_t hits=0,exactT=0;
-        for(size_t k=0;k<rays.size();++k){
-            const auto want=svo.raycast(rays[k]);const auto got=decodeGpuSvoHit(out[k]);
-            // Same voxel and value; the entry time may differ by a few ulp because
-            // Vulkan allows inexact float division (Adreno uses it).
-            require(got.hit==want.hit&&(!got.hit||(got.voxel==want.voxel&&got.value==want.value&&
-                    std::fabs(got.t-want.t)<=1e-5f*(1.f+std::fabs(want.t)))),
-                    "GPU SVO ray "+std::to_string(k)+" L="+std::to_string(L),d);
-            hits+=want.hit;exactT+=want.hit&&got.t==want.t;
-        }
-        std::cout<<"  SVO L="<<L<<" nodes="<<svo.nodes().size()<<" voxels="<<svo.values().size()<<": "<<hits<<"/"<<rays.size()
-                 <<" rays hit the same voxel, "<<exactT<<" with bit-exact t\n";
-    }
-    gv.shutdown(d);
-    std::cout<<"SPATIUM GPU sparse voxel octree parity PASS\n";
 }
 } // namespace nemi::spatial::test45

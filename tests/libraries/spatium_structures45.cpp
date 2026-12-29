@@ -1,12 +1,10 @@
-// SPATIUM stage 45: sparse voxel octree, mesh SDF, SDF primitive BVH and BVH
+// SPATIUM stage 45: mesh SDF, SDF primitive BVH and BVH
 // rotations, against brute-force oracles. Standalone (headers only).
 #include "engine/spatial/MeshSdf.h"
-#include "engine/spatial/SparseVoxelOctree.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <random>
-#include <set>
 #include <vector>
 
 using namespace nemi::spatial;
@@ -14,25 +12,6 @@ using namespace nemi::spatial;
 static int failures=0;
 #define CHECK(cond) do{if(!(cond)){++failures;std::fprintf(stderr,"FAIL %s:%d %s\n",__FILE__,__LINE__,#cond);if(failures>20)std::exit(1);}}while(0)
 
-static void testSvo(){
-    std::mt19937 rng(451);
-    for(uint32_t L:{3u,6u}){
-        const uint32_t s=1u<<L;
-        std::vector<uint8_t> occ(size_t(s)*s*s,0);std::vector<uint32_t> val(occ.size(),0);std::vector<SvoVoxel> vox;
-        std::uniform_int_distribution<uint32_t> c(0,s-1);
-        for(uint32_t k=0;k<s*s/2;++k){const uint32_t x=c(rng),y=c(rng),z=c(rng);const size_t i=(size_t(z)*s+y)*s+x;if(occ[i])continue;occ[i]=1;val[i]=k+1;vox.push_back({{x,y,z},k+1});}
-        SparseVoxelOctree o;o.build(L,vox);
-        for(uint32_t z=0;z<s;++z)for(uint32_t y=0;y<s;++y)for(uint32_t x=0;x<s;++x){uint32_t v=0;const size_t i=(size_t(z)*s+y)*s+x;CHECK(o.lookup(x,y,z,v)==bool(occ[i]));if(occ[i])CHECK(v==val[i]);}
-        std::uniform_real_distribution<float> u(-0.5f*float(s),1.5f*float(s));
-        for(int k=0;k<2000;++k){
-            GpuSvoRay r;for(int a=0;a<3;++a){r.origin[size_t(a)]=u(rng);r.dir[size_t(a)]=u(rng)-r.origin[size_t(a)];}
-            if(k%7==0)r.dir[1]=0;
-            r.origin[3]=0;r.dir[3]=1;
-            const auto a=o.raycast(r),b=denseRaycastReference(s,occ,val,r);
-            CHECK(a.hit==b.hit);if(a.hit&&b.hit){CHECK(a.voxel==b.voxel);CHECK(a.value==b.value);CHECK(a.t==b.t);}
-        }
-    }
-}
 static void testMeshSdf(){
     // Icosahedron-free sphere: UV sphere of radius 5; signed distance vs analytic within the chord error.
     std::vector<std::array<float,3>> pos;std::vector<uint32_t> idx;
@@ -59,7 +38,6 @@ static void testMeshSdf(){
     CHECK(std::abs(t-(8-std::sqrt(25-0.13f)))<0.1f);
 }
 int main(){
-    testSvo();
     testMeshSdf();
 
     if(failures){std::printf("spatium_structures45: %d FAILURES\n",failures);return 1;}

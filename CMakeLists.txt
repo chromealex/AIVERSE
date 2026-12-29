@@ -9418,7 +9418,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         metal_icb_instance_rows metal_icb_roster metal_icb_reservations metal_frame_cost
         presentation_work_budget ddgi_cell_range exact_metric segment_cells pairs_knn trees_lists
         treelet curves portals
-        structures44 lights_jfa44 structures45)
+        lights_jfa44 structures45)
         add_executable(nemi_spatium_${_spatium_fixture}_tests tests/libraries/spatium_${_spatium_fixture}.cpp)
         target_include_directories(nemi_spatium_${_spatium_fixture}_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_compile_features(nemi_spatium_${_spatium_fixture}_tests PRIVATE cxx_std_20)
@@ -9430,8 +9430,8 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         set_tests_properties(${_spatium_test_name} PROPERTIES LABELS "SPATIUM" TIMEOUT 60)
     endforeach()
     # Debug builds of the heavier CPU oracles run close to the 60 s default
-    # (structures44: 53 s on the Mac Debug gate); give them headroom.
-    set_tests_properties(spatium_structures44 spatium_structures45 PROPERTIES TIMEOUT 240)
+    # (53 s on the Mac Debug gate); give them headroom.
+    set_tests_properties(spatium_structures45 PROPERTIES TIMEOUT 240)
     target_link_libraries(nemi_spatium_structures45_tests PRIVATE nemi_fledge)
     # Stage 48: sphere index over the cube-sphere (links the cube-sphere and fixed-point sources).
     add_executable(nemi_spatium_structures48_tests tests/libraries/spatium_structures48.cpp
@@ -9505,12 +9505,6 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_compile_features(nemi_nav_volume_tests PRIVATE cxx_std_20)
     add_test(NAME nav_volume COMMAND nemi_nav_volume_tests)
     set_tests_properties(nav_volume PROPERTIES LABELS "NAV" TIMEOUT 240)
-    add_executable(nemi_nav_sparse_tests tests/libraries/nav_sparse.cpp engine/core/Fixed.cpp engine/core/FixedMath.cpp)
-    target_include_directories(nemi_nav_sparse_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(nemi_nav_sparse_tests PRIVATE nemi_fledge)
-    target_compile_features(nemi_nav_sparse_tests PRIVATE cxx_std_20)
-    add_test(NAME nav_sparse COMMAND nemi_nav_sparse_tests)
-    set_tests_properties(nav_sparse PROPERTIES LABELS "NAV" TIMEOUT 240)
     add_executable(nemi_nav_composite_tests tests/libraries/nav_composite.cpp engine/core/Fixed.cpp engine/core/FixedMath.cpp)
     target_include_directories(nemi_nav_composite_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(nemi_nav_composite_tests PRIVATE nemi_fledge)

@@ -52,12 +52,12 @@ game rules (`movement.pathfinding`).
 - Volume (free 3D space): `VolumeNavigation.h` (`VolumeGrid`, `buildVolumeGrid`, `volumeLineClear`,
   `findVolumePath(grid, start, goal, maxExpanded, smooth, links)`; moved from the bots library, links over cell
   indices). GPU twin `GpuVolumeNavigation.h`.
-- Sparse 3D source: `SparseNavVolume.h` (8x8x8 bricks free / solid / mixed, background for absent bricks;
-  `sparseNavFromBricks`, `sparseNavFromOctree`, `sparseNavFromGrid`, `gpuWords`, `navSpace(volume, links)` for the searches).
+- Sparse 3D source: `navigation/volume` of Fledge (8x8x8 bricks free / solid / mixed, background for absent bricks), made by
+  `engine/fledge/brick_rows.fdg` from values in bricks (`of_bricks`) or a tree of voxels (`of_voxels`); `words` for the GPU.
 - Searches in 3D: `engine/fledge/SpaceWays.h` (package `navigation` of Fledge): `spaceWays` (`Cheapest`, `Free`, `Lazy`, `Regions`,
   `RegionsExact`), `spaceField` (costs and next cells for a group, `SpaceArea` bounds it), `spaceSight`, `spacePull`. Ask for many ways
-  in one call: each call prepares the space. GPU twins `GpuSparseVolumeHierarchy.h`, `GpuSparseVolumeFlowField.h`,
-  `GpuSparseVolumeAnyAngle.h`.
+  in one call: each call prepares the space. Kernels `brick_paths`, `brick_field`, `sparse_paths`,
+  tested in Fledge by `tests/fledge/kernels/spaces.fdg`.
 - Planets without a map grid: `engine/fledge/SphereWays.h` (package `navigation` of Fledge) over the cells of `spatial::GeodesicSphere`:
   `sphereWays` (`coarseFirst` for far goals), `sphereField`, `sphereWalks`, `spherePull`, `sphereRoute` (round turns, places, headings).
   Fledge code uses `navigation/sphere` and `navigation/sphere_route` itself, also to follow a route. GPU twins `GpuSphereNavigation.h`.

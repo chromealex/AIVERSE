@@ -7,7 +7,6 @@
 namespace nemi::spatial::test45 {
 inline void runStage45(gfx::Device& d){
     runMeshSdf(d);
-    runSvo(d);
 
 }
 } // namespace nemi::spatial::test45

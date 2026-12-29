@@ -15,19 +15,11 @@
     "docs/nav.md",
     "engine/fledge/SpaceWays.h",
     "engine/nav/GpuCellSearch.h",
-    "engine/nav/GpuSparseVolumeAnyAngle.h",
-    "engine/nav/GpuSparseVolumeFlowField.h",
-    "engine/nav/GpuSparseVolumeHierarchy.h",
     "engine/nav/GpuSphereNavigation.h",
-    "engine/nav/SparseNavVolume.h",
     "engine/fledge/SphereWays.h",
     "skills/core/nemi-nav/SKILL.md",
-    "tests/libraries/nav_sparse.cpp",
     "tests/fledge/sphere_ways.cpp",
     "tests/render/nav_gpu_fixture.h",
-    "tests/render/nav_gpu_sparse_anyangle_fixture.h",
-    "tests/render/nav_gpu_sparse_flow_fixture.h",
-    "tests/render/nav_gpu_sparse_hierarchy_fixture.h",
     "tests/render/nav_gpu_sphere_fixture.h"
   ],
   "traits": {
@@ -41,7 +33,6 @@
       "status": "pass",
       "note": "Sparse brick walkability source (bricks / SVO / dense), hierarchical volume search, 3D flow fields, volume Theta* and Lazy Theta*, planet A* / HPA* / flow fields on cube-sphere and geodesic topologies with great-circle smoothing; each with a GPU twin.",
       "evidence": [
-        "engine/nav/SparseNavVolume.h",
         "engine/fledge/SpaceWays.h",
         "engine/fledge/SphereWays.h"
       ]
