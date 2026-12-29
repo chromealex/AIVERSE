@@ -2,6 +2,8 @@
 
 Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Headless restore verification](../agent-handoffs/fledge-world-headless-restore.md) checks snapshots and two archive continuations against the original ticks, command stream and bot memory. Page sharing for game pools still needs the native runner.
+
 The [headless save and load](../agent-handoffs/fledge-world-headless-save.md) use the match archive and a separate optional file for bot memory.
 
 The [headless checksum log](../agent-handoffs/fledge-world-headless-sums.md) uses the match replay checkpoints. The normal runner records after each completed interval and writes the final tick again even when it falls on a checkpoint.
