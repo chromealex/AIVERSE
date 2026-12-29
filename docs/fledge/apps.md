@@ -368,3 +368,20 @@ To be made faster before 6.0.0, measured on one core of an x86-64 server.
 | 1,500 runs of the wizard of a new game | 95 s | 101 s | The same |
 | One small picture of the last seconds of MARKUP, 1920 x 1080 to 480 (`markup_picture.fdg`) | 3.8 ms | 6.7 ms | Bounds of every pixel are checked |
 | One box of the interface told to MARKUP (`markup_shapes.fdg`) | 8 ns | 20 ns | The call itself |
+
+## Standalone battle command
+
+Build the fixed-point CLI with the compiler in `engine/fledge/generated/VERSION` and run the offline test.
+
+```sh
+python3 tools/fledge/build_battle.py "$BUILD_ROOT/battle-cli/nemi_battle"
+python3 tests/tools/fledge_battle_test.py "$BUILD_ROOT/battle-cli/nemi_battle"
+```
+
+Add `--release` for native optimizations. The separate entry point in `apps/battle/fledge/main.fdg` uses the game and network modules from the engine. CMake continues to build the C++ program. Use a project content directory with `game.json` for `--project`. This standalone build has no per-game compiled rules.
+
+### Scene collision integration
+
+Check the collision namespace fingerprints and the scene loader against
+`tests/ecs_scene_collision_bridge_test.cpp`. Retain the C++ test until the
+Fledge simulation also registers the collision layout for native saves.
