@@ -1240,7 +1240,7 @@ static void f_update_rows(S_gpu_Gpu * v0, int32_t v1, int32_t v2, int32_t v3, vo
 char *mark = tn_mark();
 int64_t dr_1 = tn_del_in();
 void * t_2 = v0->f0;
-tn_arr * t_3 = tn_del_arr_new(0, 6, 8, 5140, 95126814933);
+tn_arr * t_3 = tn_del_arr_new(0, 6, 8, 5140, 95126814929);
 ((int64_t *)t_3->p)[0] = INT64_C(0);
 ((int64_t *)t_3->p)[1] = INT64_C(0);
 ((int64_t *)t_3->p)[2] = INT64_C(0);
@@ -1255,7 +1255,7 @@ static inline uint8_t f_update_rows_checked(S_gpu_Gpu * v0, int32_t v1, int32_t 
 char *mark = tn_mark();
 int64_t dr_1 = tn_del_in();
 void * t_2 = v0->f0;
-tn_arr * t_3 = tn_del_arr_new(0, 12, 8, 5140, 95126814938);
+tn_arr * t_3 = tn_del_arr_new(0, 12, 8, 5140, 95126814934);
 ((int64_t *)t_3->p)[0] = INT64_C(1);
 ((int64_t *)t_3->p)[1] = INT64_C(0);
 ((int64_t *)t_3->p)[2] = INT64_C(0);
@@ -1278,7 +1278,7 @@ char *mark = tn_mark();
 int64_t dr_1 = tn_del_in();
 void * t_2 = v0->f0;
 int64_t t_3 = f_yes_gpu(v7);
-tn_arr * t_4 = tn_del_arr_new(0, 6, 8, 5140, 95126814957);
+tn_arr * t_4 = tn_del_arr_new(0, 6, 8, 5140, 95126814953);
 ((int64_t *)t_4->p)[0] = ((int64_t)v3);
 ((int64_t *)t_4->p)[1] = ((int64_t)v4);
 ((int64_t *)t_4->p)[2] = v5;
