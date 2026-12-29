@@ -1,12 +1,12 @@
 // Numbers for people and for reports.
 
-// v with 0, 1 or 2 digits after the point, rounded as printf does it: to the nearest, a tie to the even digit.
+// v with 0 to 3 digits after the point, rounded as printf does it: to the nearest, a tie to the even digit.
 fn decimal(v: f64, places: int) -> str {
 	if v-v!=0.0 { // no number, or without end
 		return decimal(0.0, places)
 	}
-	let size = min(abs(v), 9.0e15)
-	let scale = places==0 ? 1 : places==1 ? 10 : 100
+	let size = min(abs(v), 9223372036854774784.0)
+	let scale = places==0 ? 1 : places==1 ? 10 : places==2 ? 100 : 1000
 	var whole = long(size)
 	// Two parts of the rest whose products have no rounding of their own.
 	let rest = size-f64(whole)
@@ -21,7 +21,17 @@ fn decimal(v: f64, places: int) -> str {
 	}
 	let sign = v<0.0 ? "-" : ""
 	if places==0 { return $"{sign}{whole}" }
-	return $"{sign}{whole}.{places==2&&digits<10 ? "0" : ""}{digits}"
+	return $"{sign}{whole}.{places==3&&digits<100 ? "0" : ""}{places>=2&&digits<10 ? "0" : ""}{digits}"
+}
+
+// The same without zeros at the end, for documents.
+fn short(v: f64, places: int) -> str {
+	let s = decimal(v, places)
+	var end = len(s)
+	while s[end-1]=='0' { end-- }
+	if s[end-1]=='.' { end-- }
+	let out = s[0..end]
+	return out=="-0" ? "0" : out
 }
 
 // `n`/`unit` with `digits` places after the point, halves to the even one.
@@ -48,6 +58,7 @@ fn bytes_text(n: long) -> str {
 test "numbers are rounded as printf does it" {
 	assert decimal(0.125, 2)=="0.12"&&decimal(0.375, 2)=="0.38"&&decimal(1.005, 2)=="1.00"&&decimal(0.995, 2)=="0.99"
 	assert decimal(0.25, 1)=="0.2"&&decimal(9.96, 1)=="10.0"&&decimal(2.5, 0)=="2"&&decimal(3.5, 0)=="4"&&decimal(-1.5, 1)=="-1.5"
+	assert decimal(0.0625, 3)=="0.062"&&decimal(0.1875, 3)=="0.188"&&decimal(1.0045, 3)=="1.004"&&decimal(0.9996, 3)=="1.000"
 }
 
 test "sizes" {

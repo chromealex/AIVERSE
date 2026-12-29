@@ -9,8 +9,8 @@
         ui.screen("settings", {open = function() WizMeta.refresh() end})
         function WizSettings_lang()
             local list, cur = game.languages(), game.language()
-            for i, l in ipairs(list) do if l == cur then return game.setLanguage(list[i % #list + 1]) end end
-            if list[1] then game.setLanguage(list[1]) end
+            for i, l in ipairs(list) do if l.id == cur then return game.setLanguage(list[i % #list + 1].id) end end
+            if list[1] then game.setLanguage(list[1].id) end
         end
     </script>
 </head>

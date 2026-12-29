@@ -1,6 +1,7 @@
 // The sounds of a game in a build: which codec each file of audio.json gets, the names of the new files, the bank with these names and
 // the report. tools/audiopack reads, decodes and encodes the files.
 use game_data as data
+use game_rows as rows
 
 const KEEP = 0 // the file as it is
 const PCM = 1
@@ -58,6 +59,16 @@ fn _quality(at: data.Node, name: str, otherwise: f32) -> f32! = min(max(_number(
 
 const KEYS = "sounds, music, soundQuality, musicQuality, maxRate, monoSounds, longSound, reencodeLossy"
 
+// Only this part of the bank is made into nodes.
+fn _build(bank: str) -> data.Node! {
+	if let d = rows.open(data.bytes_of(bank)) {
+		let at = rows.get(rows.object_of(d, rows.At { row: 0 }), "build")
+		if at.row>=0 { return data.tree(d.text, d.plain, d.rows, at.row) }
+		return data.Node { kind: data.NOTHING, text: "", names: [], items: [] }
+	}
+	return data.parse(bank)?
+}
+
 // Of a profile: desktop, mobile, web, or another name, which begins as desktop. "build" of the bank changes them.
 fn choice(bank, profile: str) -> AudioChoice! {
 	let small = profile=="mobile"||profile=="web" // phones and browsers load and store everything
@@ -71,7 +82,7 @@ fn choice(bank, profile: str) -> AudioChoice! {
 		long_sound: 8.0
 		lossy: 0
 	}
-	let build = data.member(data.parse(bank)?, "build")
+	let build = _build(bank)?
 	let where = "audio.json build."+profile+": "
 	if build.kind==data.NOTHING { return start }
 	if build.kind!=data.OBJECT { fail(where+"\"build\" must be an object of profiles") }
@@ -118,28 +129,29 @@ struct AudioPlan {
 
 struct _Plan { files: {str: AudioFile}, warnings: [str] }
 
-fn _add(p: _Plan, path: str, f: AudioFile, who: str) {
+// `kind`, `name`: the entry, "sound" and "hit".
+fn _add(p: _Plan, path: str, f: AudioFile, kind, name: str) {
 	if !has(p.files, path) {
 		p.files[path] = f
 		return
 	}
 	let first = p.files[path]
 	if first.codec!=f.codec||first.mono!=f.mono||first.music!=f.music {
-		push(p.warnings, who+": '"+path+"' is shared with another entry; the first one's settings are used")
+		push(p.warnings, kind+" '"+name+"': '"+path+"' is shared with another entry; the first one's settings are used")
 	}
 }
 
-fn _add_entry(p: _Plan, at: data.Node, f: AudioFile, who: str) {
+fn _add_entry(p: _Plan, at: data.Node, f: AudioFile, kind, name: str) {
 	let x = at.kind==data.TEXT ? at : data.member(at, "file")
-	if x.kind==data.TEXT { _add(p, x.text, f, who) }
+	if x.kind==data.TEXT { _add(p, x.text, f, kind, name) }
 }
 
 // The codec that an entry asks for, or -1.
-fn _asked(at: data.Node, who, codecs: str) -> int! {
+fn _asked(at: data.Node, kind, of, codecs: str) -> int! {
 	if !data.has_name(at, "compress") { return -1 }
 	let name = data.text_in(at, "compress", "")
 	let codec = codec_of(name)
-	if codec<0 { fail(who+": unknown codec '"+name+"'"+codecs) }
+	if codec<0 { fail(kind+" '"+of+"': unknown codec '"+name+"'"+codecs) }
 	return codec
 }
 
@@ -149,9 +161,10 @@ fn plan(bank: str, c: AudioChoice) -> AudioPlan! {
 	let sounds = data.member(all, "sounds")
 	for i in 0..len(sounds.names) {
 		let d = sounds.items[i]
-		let who = "sound '"+sounds.names[i]+"'"
+		let kind = "sound"
+		let name = sounds.names[i]
 		let bus = data.text_in(d, "bus", "sfx")
-		let asked = _asked(d, who, " (keep, pcm, adpcm, vorbis)")?
+		let asked = _asked(d, kind, name, " (keep, pcm, adpcm, vorbis)")?
 		let is_music = bus=="music"
 		let quality = _quality(d, "quality", is_music ? c.music_quality : c.sound_quality)?
 		let f = AudioFile {
@@ -165,24 +178,25 @@ fn plan(bank: str, c: AudioChoice) -> AudioPlan! {
 			repeats: _truth(d, "loop", false) ? 1 : 0
 		}
 		let one = data.member(d, "file")
-		if one.kind==data.TEXT { _add(p, one.text, f, who) }
+		if one.kind==data.TEXT { _add(p, one.text, f, kind, name) }
 		let many = data.member(d, "files")
 		if many.kind==data.LIST {
-			for x in many.items { if x.kind==data.TEXT { _add(p, x.text, f, who) } }
+			for x in many.items { if x.kind==data.TEXT { _add(p, x.text, f, kind, name) } }
 		}
 	}
 	let music = data.member(all, "music")
 	for i in 0..len(music.names) {
 		let m = music.items[i]
-		let who = "music '"+music.names[i]+"'"
-		let asked = _asked(m, who, "")?
+		let kind = "music"
+		let name = music.names[i]
+		let asked = _asked(m, kind, name, "")?
 		let codec = asked>=0 ? asked : c.music
 		let quality = _quality(m, "quality", c.music_quality)?
 		let f = AudioFile { codec: codec, long_codec: codec, quality: quality, long_quality: quality, mono: 0, music: 1, forced: 0, repeats: 0 }
 		let list = m.kind==data.OBJECT ? data.member(m, "files") : m
-		if list.kind==data.LIST { for x in list.items { _add_entry(p, x, f, who) } } else { _add_entry(p, list, f, who) }
+		if list.kind==data.LIST { for x in list.items { _add_entry(p, x, f, kind, name) } } else { _add_entry(p, list, f, kind, name) }
 		let layers = data.member(m, "layers")
-		if layers.kind==data.LIST { for x in layers.items { _add_entry(p, x, f, who) } }
+		if layers.kind==data.LIST { for x in layers.items { _add_entry(p, x, f, kind, name) } }
 	}
 	let paths = keys(p.files)
 	sort(paths)
