@@ -87,7 +87,7 @@ inline gfx::PipelineDesc sculptGpuMaskPipelineDesc(
 // is a conservative zero-ID full-triangle depth blocker.
 // Build outputs into local staging first; caller owns a whole-click scene
 // transaction and discards all outputs on a failed mesh.
-inline bool appendSculptGpuMaterialGeometry(
+bool appendSculptGpuMaterialGeometry(
         const render::Model& model,
         const SkinnedWeightSurface& surface,
         std::size_t sourceVertexCount,
@@ -95,99 +95,6 @@ inline bool appendSculptGpuMaterialGeometry(
         bool selectable,
         std::vector<SculptGpuIdVertex>& opaque,
         std::vector<SculptGpuMaskBatch>& masks,
-        std::size_t maxTriangles=1000000u) {
-    using namespace render;
-    if(!surface.ready||surface.mesh>=model.meshes.size() ||
-       surface.world.size()!=model.vertices.size() ||
-       surface.included.size()!=model.vertices.size() ||
-       (!authorIds.empty()&&authorIds.size()!=model.vertices.size()) ||
-       (selectable && (sourceVertexCount==0 ||
-                        sourceVertexCount>model.vertices.size())))
-        return false;
-    std::size_t triangles=opaque.size()/3u;
-    for(const auto& batch:masks)triangles+=batch.vertices.size()/3u;
-    std::size_t count=0;
-    for(const auto& p:model.meshes[surface.mesh].primitives) {
-        if(p.firstIndex>model.indices.size() ||
-           p.indexCount>model.indices.size()-p.firstIndex ||
-           p.indexCount%3u ||
-           (!model.materials.empty() &&
-            (p.material<0 || std::size_t(p.material)>=model.materials.size())))
-            return false;
-        count+=p.indexCount/3u;
-        if(count>maxTriangles || triangles>maxTriangles-count)return false;
-    }
-    std::vector<SculptGpuIdVertex> stagedOpaque;
-    std::vector<SculptGpuMaskBatch> stagedMasks;
-    stagedOpaque.reserve(count*3u);
-    std::uint32_t ordinal=0;
-    for(const auto& primitive:model.meshes[surface.mesh].primitives) {
-        const render::Material defaultMaterial{};
-        const auto& material=model.materials.empty()?defaultMaterial:
-            model.materials[std::size_t(primitive.material)];
-        const bool sampleMask=sculptGpuMaskEligible(model,material) &&
-                              masks.size()+stagedMasks.size()<256u;
-        SculptGpuMaskBatch mask;
-        if(sampleMask) {
-            mask.baseTexture=render::resolvedMaterialTexture(model,material,&render::Material::baseTex);
-            mask.uniform.alpha[0]=material.baseColor.w;
-            mask.uniform.alpha[1]=material.alphaCutoff;
-            mask.uniform.uv0[0]=material.uvOffset.x;
-            mask.uniform.uv0[1]=material.uvOffset.y;
-            mask.uniform.uv0[2]=material.uvScale.x;
-            mask.uniform.uv0[3]=material.uvScale.y;
-            mask.uniform.uv1[0]=material.uvRotation;
-            mask.vertices.reserve(primitive.indexCount);
-        }
-        for(std::size_t j=primitive.firstIndex;
-            j<std::size_t(primitive.firstIndex)+primitive.indexCount;j+=3u) {
-            const std::array<std::uint32_t,3> ids{
-                model.indices[j],model.indices[j+1],model.indices[j+2]
-            };
-            bool eligible=selectable &&
-                (material.alpha==AlphaMode::Opaque || sampleMask) &&
-                !material.transparent && material.baseColor.w>=0.999f;
-            if(material.alpha==AlphaMode::Mask && sampleMask)
-                eligible=selectable;
-            if(!std::isfinite(material.baseColor.w))eligible=false;
-            for(auto id:ids) {
-                if(id>=surface.world.size()||!surface.included[id]||
-                   !sculptGpuFinite(surface.world[id]))return false;
-                const auto source=authorIds.empty()?id:authorIds[id];
-                if(source>=sourceVertexCount)eligible=false;
-            }
-            const auto rgba=eligible?packSculptTriangleId(ordinal):
-                                       std::array<std::uint8_t,4>{};
-            for(auto id:ids) {
-                if(sampleMask) {
-                    const auto& v=model.vertices[id];
-                    if(!std::isfinite(v.uv.x)||!std::isfinite(v.uv.y))
-                        return false;
-                    SculptGpuMaskVertex output;
-                    output.world=surface.world[id];
-                    for(std::size_t k=0;k<4;++k)output.rgba[k]=rgba[k];
-                    output.uvAlpha[0]=v.uv.x;
-                    output.uvAlpha[1]=v.uv.y;
-                    // The ordinary shader uses vertex alpha only when it
-                    // carries color, not local/back-face occlusion.
-                    output.uvAlpha[2]=material.vertexColors?
-                        float((v.color>>24u)&255u)/255.f:1.f;
-                    mask.vertices.push_back(output);
-                }else{
-                    SculptGpuIdVertex output;
-                    output.world=surface.world[id];
-                    for(std::size_t k=0;k<4;++k)output.rgba[k]=rgba[k];
-                    stagedOpaque.push_back(output);
-                }
-            }
-            if(selectable)++ordinal;
-        }
-        if(sampleMask && !mask.vertices.empty())
-            stagedMasks.push_back(std::move(mask));
-    }
-    opaque.insert(opaque.end(),stagedOpaque.begin(),stagedOpaque.end());
-    for(auto& mask:stagedMasks)masks.push_back(std::move(mask));
-    return true;
-}
+        std::size_t maxTriangles=1000000u);
 
 } // namespace nemi::vivid

@@ -1,51 +1,34 @@
 #include "GpuMorph.h"
 #include "engine/compute/Pipeline.h"
 #include "engine/compute/shaders/generated/vivid.h"
+#include "engine/fledge/Call.h"
 #include "VividComputePipeline.h"
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <limits>
 #include <vector>
 
 namespace nemi::vivid {
-namespace {
-constexpr std::size_t kGpuLimitBytes = 512ull * 1024ull * 1024ull;
-
-bool validComponent(float x) noexcept {
-    return std::isfinite(x) && std::fabs(x) <= 100'000'000.0f;
-}
-bool validVertex(const MorphVertex& vertex) noexcept {
-    for (float component : vertex.position) if (!validComponent(component)) return false;
-    for (float component : vertex.normal) if (!validComponent(component)) return false;
-    for (float component : vertex.tangent) if (!validComponent(component)) return false;
-    return true;
-}
-bool addBudget(std::size_t count, std::size_t itemBytes, std::size_t& total) noexcept {
-    if (count > (kGpuLimitBytes - total) / itemBytes) return false;
-    total += count * itemBytes;
-    return true;
-}
-} // namespace
+using namespace fledge::detail;
+static_assert(sizeof(GpuMorphVertex) == sizeof(MorphRow) && sizeof(MorphVertex) == sizeof(ShapePoint));
 
 GpuMorphVertex packMorphVertex(const MorphVertex& src) noexcept {
     GpuMorphVertex result{};
-    for (std::size_t i = 0; i < 3; ++i) {
-        result.position[i] = src.position[i];
-        result.normal[i] = src.normal[i];
-        result.tangent[i] = src.tangent[i];
-    }
+    nemi_fdg_morph_pack(items(std::span(&src, 1)), items(std::span(&result, 1)));
     return result;
 }
 MorphVertex unpackMorphVertex(const GpuMorphVertex& src) noexcept {
     MorphVertex result{};
-    for (std::size_t i = 0; i < 3; ++i) {
-        result.position[i] = src.position[i];
-        result.normal[i] = src.normal[i];
-        result.tangent[i] = src.tangent[i];
-    }
+    nemi_fdg_morph_unpack(items(std::span(&src, 1)), items(std::span(&result, 1)));
     return result;
+}
+std::size_t morphGpuBytes(std::initializer_list<MorphGpuPart> parts) noexcept {
+    std::array<std::int64_t, 8> counts{}, sizes{};
+    std::size_t n = 0;
+    for (const auto& p : parts) counts[n] = std::int64_t(p.count), sizes[n++] = std::int64_t(p.size);
+    const auto all = nemi_fdg_morph_bytes(items(std::span(counts).first(n)), items(std::span(sizes).first(n)), 512ll * 1024 * 1024);
+    return all < 0 ? kMorphGpuTooMuch : std::size_t(all);
 }
 
 bool GpuMorphDeformer::initialize(gfx::Device& device, const SparseMorphLibrary& library,
@@ -64,19 +47,17 @@ bool GpuMorphDeformer::initialize(gfx::Device& device, const SparseMorphLibrary&
         error_ = "VIVID: invalid morph model/vertex counts";
         return false;
     }
-    for (const auto& v : baseVertices) {
-        if (!validVertex(v)) {
-            error_ = "VIVID: nonfinite or out-of-range base vertex";
-            return false;
-        }
+    std::vector<GpuMorphVertex> packed(baseVertices.size());
+    if (!nemi_fdg_morph_pack(items(baseVertices), items(std::span(packed)))) {
+        error_ = "VIVID: nonfinite or out-of-range base vertex";
+        return false;
     }
-    std::size_t bytes = 0;
-    if (!addBudget(baseVertices.size(), sizeof(GpuMorphVertex), bytes) ||
-        !addBudget(baseVertices.size(), sizeof(GpuMorphVertex), bytes) ||
-        !addBudget(library.gpuDeltas().size(), sizeof(GpuMorphDelta), bytes) ||
-        !addBudget(library.gpuVertexOffsets().size(), sizeof(std::uint32_t), bytes) ||
-        !addBudget(library.gpuVertexLinks().size(), sizeof(GpuMorphLink), bytes) ||
-        !addBudget(std::max<std::size_t>(library.targets(), 1), sizeof(float), bytes)) {
+    const std::size_t bytes = morphGpuBytes({{baseVertices.size(), sizeof(GpuMorphVertex)}, {baseVertices.size(), sizeof(GpuMorphVertex)},
+                                             {library.gpuDeltas().size(), sizeof(GpuMorphDelta)},
+                                             {library.gpuVertexOffsets().size(), sizeof(std::uint32_t)},
+                                             {library.gpuVertexLinks().size(), sizeof(GpuMorphLink)},
+                                             {std::max<std::size_t>(library.targets(), 1), sizeof(float)}});
+    if (bytes == kMorphGpuTooMuch) {
         error_ = "VIVID: morph GPU buffers exceed 512 MiB budget";
         return false;
     }
@@ -88,9 +69,6 @@ bool GpuMorphDeformer::initialize(gfx::Device& device, const SparseMorphLibrary&
         release();
         return false;
     }
-    std::vector<GpuMorphVertex> packed(baseVertices.size());
-    for (std::size_t i = 0; i < baseVertices.size(); ++i)
-        packed[i] = packMorphVertex(baseVertices[i]);
     const std::vector<float> zeroWeights(std::max<std::size_t>(library.targets(), 1), 0.0f);
 
     auto make = [&](int slot, const void* data, std::size_t count,
@@ -131,11 +109,9 @@ bool GpuMorphDeformer::dispatch(std::span<const float> weights, bool normalizeDi
         error_ = "VIVID: compute deformer not ready or weight count mismatch";
         return false;
     }
-    for (float w : weights) {
-        if (!std::isfinite(w) || w < 0.0f || w > 1.0f) {
-            error_ = "VIVID: invalid shape weight";
-            return false;
-        }
+    if (!nemi_fdg_morph_weights(items(weights))) {
+        error_ = "VIVID: invalid shape weight";
+        return false;
     }
     if (!device_->canUpdateSharedBuffers() || !device_->gpuHealthy()) {
         error_ = "VIVID: device cannot safely upload shape weights";
@@ -166,8 +142,7 @@ bool GpuMorphDeformer::download(std::span<MorphVertex> output) const {
     std::vector<GpuMorphVertex> packed(vertexCount_);
     if (!device_->readBuffer(buffers_[5], packed.data(), packed.size() * sizeof(GpuMorphVertex)))
         return false;
-    for (std::size_t i = 0; i < vertexCount_; ++i)
-        output[i] = unpackMorphVertex(packed[i]);
+    nemi_fdg_morph_unpack(items(std::span(packed)), items(output));
     return true;
 }
 

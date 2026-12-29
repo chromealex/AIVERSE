@@ -6,7 +6,6 @@
 #pragma once
 #include "SkinnedWeightPick.h"
 #include <array>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -22,24 +21,11 @@ namespace nemi::vivid {
 // the fragment ID pass uses the real depth test and writes one encoded ID.
 // Unrelated occluders must write depth and ZERO ID, otherwise a hidden face
 // could be selected. Max supported triangles are bounded by SculptPickBvh.
-inline constexpr std::array<std::uint8_t,4> packSculptTriangleId(
-        std::uint32_t triangleOrdinal) noexcept {
-    if(triangleOrdinal>=1000000u)return {};
-    const auto value=triangleOrdinal+1u;
-    return {std::uint8_t(value),std::uint8_t(value>>8),
-            std::uint8_t(value>>16),std::uint8_t(value>>24)};
-}
-inline constexpr bool unpackSculptTriangleId(
+std::array<std::uint8_t,4> packSculptTriangleId(
+        std::uint32_t triangleOrdinal) noexcept;
+bool unpackSculptTriangleId(
         const std::array<std::uint8_t,4>& rgba,
-        std::uint32_t& ordinal) noexcept {
-    const std::uint32_t value=std::uint32_t(rgba[0])|
-        (std::uint32_t(rgba[1])<<8)|
-        (std::uint32_t(rgba[2])<<16)|
-        (std::uint32_t(rgba[3])<<24);
-    if(value==0 || value>1000000u)return false;
-    ordinal=value-1u;
-    return true;
-}
+        std::uint32_t& ordinal) noexcept;
 
 // Hardware depth test determines which triangle ID survives. The optional
 // depth sample is additional diagnostic information, not a replacement for
@@ -58,12 +44,7 @@ struct SculptGpuPickRequest {
     std::uint64_t frameSerial=0;
     std::size_t meshId=std::numeric_limits<std::size_t>::max();
     std::uint32_t width=0,height=0,x=0,y=0; // top-left pixel origin
-    bool valid() const noexcept {
-        return generation!=0 && modelRevision!=0 && frameSerial!=0 &&
-               meshId!=std::numeric_limits<std::size_t>::max() &&
-               width>0 && height>0 && width<=16384 && height<=16384 &&
-               x<width && y<height;
-    }
+    bool valid() const noexcept;
     bool operator==(const SculptGpuPickRequest&) const = default;
 };
 
@@ -100,19 +81,7 @@ public:
                  std::uint64_t completedFrame,
                  std::uint32_t currentWidth,
                  std::uint32_t currentHeight,
-                 std::uint32_t& triangleOrdinal) noexcept {
-        if(!pending_ || !captured.valid() || *pending_!=captured ||
-           currentModelRevision!=captured.modelRevision ||
-           completedFrame<captured.frameSerial ||
-           currentWidth!=captured.width ||
-           currentHeight!=captured.height ||
-           (sample.depthAvailable &&
-            (!std::isfinite(sample.depth01) ||
-             sample.depth01<0.f || sample.depth01>1.f)))
-            return false; // invalid/stale responses never consume new request
-        pending_.reset(); // a real reply (even a miss) completes this click
-        return unpackSculptTriangleId(sample.idRgba,triangleOrdinal);
-    }
+                 std::uint32_t& triangleOrdinal) noexcept;
 };
 
 // Convert a GPU-selected *mesh-local triangle* to an original source vertex

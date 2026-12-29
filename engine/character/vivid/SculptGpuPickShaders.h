@@ -30,70 +30,12 @@ static_assert(std::is_trivially_copyable_v<SculptGpuIdVertex>);
 // every fragment sees ONE ID for the triangle, with no interpolation/flat
 // provoking-vertex ambiguity across GLES, Vulkan and Metal. An ineligible
 // LOD/clone triangle writes zero ID while *still* contributing depth.
-inline bool buildSculptGpuIdVertices(
+bool buildSculptGpuIdVertices(
         const render::Model& model,
         const SkinnedWeightSurface& surface,
         std::size_t sourceVertexCount,
         std::span<const std::uint32_t> authorIds,
-        std::vector<SculptGpuIdVertex>& output) {
-    if(!surface.ready || surface.mesh>=model.meshes.size() ||
-       surface.world.size()!=model.vertices.size() ||
-       surface.included.size()!=model.vertices.size() ||
-       sourceVertexCount==0 || sourceVertexCount>model.vertices.size() ||
-       (!authorIds.empty() && authorIds.size()!=model.vertices.size()))
-        return false;
-    std::size_t triangles=0;
-    for(const auto& p:model.meshes[surface.mesh].primitives) {
-        if(p.firstIndex>model.indices.size() ||
-           p.indexCount>model.indices.size()-p.firstIndex ||
-           p.indexCount%3u)return false;
-        triangles+=p.indexCount/3u;
-        if(triangles>1000000u)return false;
-    }
-    std::vector<SculptGpuIdVertex> candidate;
-    candidate.reserve(triangles*3u);
-    std::uint32_t ordinal=0;
-    for(const auto& p:model.meshes[surface.mesh].primitives) {
-        // Only surfaces that Renderer3D treats as fully opaque may return
-        // selectable IDs. Masked hair, translucent cornea and partially
-        // transparent materials still write conservative zero-ID depth.
-        // A missing material table is allowed for standalone test fixtures.
-        if(!model.materials.empty() &&
-           (p.material<0 || std::size_t(p.material)>=model.materials.size()))
-            return false;
-        const bool materialEditable=model.materials.empty() ||
-            (model.materials[std::size_t(p.material)].alpha==render::AlphaMode::Opaque &&
-             !model.materials[std::size_t(p.material)].transparent &&
-             model.materials[std::size_t(p.material)].baseColor.w>=0.999f);
-        for(std::size_t i=p.firstIndex;
-            i<std::size_t(p.firstIndex)+p.indexCount;i+=3u) {
-            const std::array<std::uint32_t,3> ids{{
-                model.indices[i],model.indices[i+1],model.indices[i+2]
-            }};
-            std::array<std::uint8_t,4> rgba{};
-            bool editable=materialEditable;
-            for(auto vertex:ids) {
-                if(vertex>=surface.world.size() ||
-                   !surface.included[vertex])return false;
-                const auto author=authorIds.empty()?vertex:authorIds[vertex];
-                if(author>=sourceVertexCount)editable=false;
-                const auto pos=surface.world[vertex];
-                if(!std::isfinite(pos.x)||!std::isfinite(pos.y)||
-                   !std::isfinite(pos.z))return false;
-            }
-            if(editable)rgba=packSculptTriangleId(ordinal);
-            for(auto vertex:ids) {
-                SculptGpuIdVertex v;
-                v.world=surface.world[vertex];
-                for(std::size_t j=0;j<4;++j)v.rgba[j]=rgba[j];
-                candidate.push_back(v);
-            }
-            ++ordinal;
-        }
-    }
-    output=std::move(candidate);
-    return true;
-}
+        std::vector<SculptGpuIdVertex>& output);
 
 // Attribute 0 = float3 world position, attribute 1 = normalized UByte4
 // RGBA ID, 16 bytes per expanded vertex. U0=viewProj matrix, 64 bytes.

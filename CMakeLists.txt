@@ -2879,7 +2879,7 @@ if(NEMI_VULKAN)
         add_executable(nemi_vivid_vulkan_sculpt_id_tests
             tests/vivid/vulkan_sculpt_id.cpp)
         target_link_libraries(nemi_vivid_vulkan_sculpt_id_tests PRIVATE
-            nemi_gfx_vulkan nemi_models)
+            nemi_gfx_vulkan nemi_models nemi_vivid_human)
         target_compile_features(nemi_vivid_vulkan_sculpt_id_tests
             PRIVATE cxx_std_20)
         add_test(NAME vivid_vulkan_sculpt_id
@@ -2896,7 +2896,7 @@ if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "linux")
         tests/vivid/gles_sculpt_id.cpp
         engine/gfx/gl/GfxGL.cpp)
     target_link_libraries(nemi_vivid_gles_sculpt_id_tests PRIVATE
-        nemi_models EGL GLESv2)
+        nemi_models nemi_vivid_human EGL GLESv2)
     target_compile_features(nemi_vivid_gles_sculpt_id_tests
         PRIVATE cxx_std_20)
     add_test(NAME vivid_gles_sculpt_id
@@ -6924,7 +6924,7 @@ if(NEMI_BUILD_RENDERBENCH AND (NEMI_DESKTOP OR IOS OR EMSCRIPTEN))
         endif()
     endif()
     if(TARGET nemi_vivid_human)   # recipe "vivid": VIVID digital humans (apps/renderbench/VividHumans.h)
-        target_link_libraries(nemi_renderbench PRIVATE nemi_vivid_human nemi_vivid_render)
+        target_link_libraries(nemi_renderbench PRIVATE nemi_vivid_human nemi_vivid_render nemi_vivid_actor)
         target_link_libraries(nemi_renderbench PRIVATE nemi_speech)
         target_compile_definitions(nemi_renderbench PRIVATE NEMI_BENCH_VIVID=1)
     endif()
