@@ -2,11 +2,11 @@
 #include "StudioHierarchyGroups.h"
 #include "StudioEntityNesting.h"
 #include "apps/editor/core/WorldInspect.h"
+#include "apps/editor/fledge/EditorOps.h"
 #include "engine/world/WorldPersistenceDiagnostics.h"
 #include "engine/game/Script.h"
 #include <nemilib/BehaviorDiagnostics.h>
 #include <map>
-#include <sstream>
 #include <charconv>
 #include <stdexcept>
 
@@ -20,13 +20,13 @@ class StudioRuntimeInspect {
         std::string shared;
         std::vector<std::string> stable,cell,handle;
         explicit Filter(const std::string& query){
-            std::istringstream tokens(query);std::string token;
-            while(tokens>>token){
-                if(token.starts_with("sid:"))stable.push_back(token.substr(4));
-                else if(token.starts_with("cell:"))cell.push_back(token.substr(5));
-                else if(token.starts_with("ref:"))handle.push_back(token.substr(4));
-                else {if(!shared.empty())shared+=' ';shared+=token;}
-            }
+            Json asked=Json::object();
+            asked.set("text",Json::string(query));
+            const Json words=fledge::editorStep("studio_runtime","query",asked)["result"];
+            for(const auto& word:words["stable"].items())stable.push_back(word.str());
+            for(const auto& word:words["cell"].items())cell.push_back(word.str());
+            for(const auto& word:words["handle"].items())handle.push_back(word.str());
+            shared=words.getStr("shared");
         }
         bool matches(const World& w,const world::RegionEntityLedger* ledger,Entity e,uint64_t ref)const{
             for(const auto& value:handle)if(value!=std::to_string(ref))return false;

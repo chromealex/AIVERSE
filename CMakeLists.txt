@@ -1679,6 +1679,7 @@ add_library(nemi_models STATIC
     engine/render/ModelSurfacePicking.cpp
     engine/render/Model.cpp
     engine/render/ModelMerge.cpp   # static batching of parts that share a material
+    engine/render/GpuMaterialState.cpp   # which materials may go in one call of the card
     engine/render/GlobalGeometryPool.cpp
     engine/render/GrassPatch.cpp engine/render/RockModel.cpp engine/render/TerrainLod.cpp engine/render/TreeModel.cpp
     engine/render/PictureStones.cpp   # stones of a ground picture: finder and places
@@ -10310,7 +10311,7 @@ endif()
 # S4: paused runtime vital adapter, independent native fixture.
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN AND TARGET nemi_game)
     add_executable(nemi_runtime_vitals_test tests/runtime_vitals_test.cpp)
-    target_link_libraries(nemi_runtime_vitals_test PRIVATE nemi_game)
+    target_link_libraries(nemi_runtime_vitals_test PRIVATE nemi_game nemi_editor_fledge)
     add_test(NAME runtime_vitals_test COMMAND nemi_runtime_vitals_test)
     set_tests_properties(runtime_vitals_test PROPERTIES LABELS "ECS;EDITOR")
 endif()

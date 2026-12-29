@@ -1,0 +1,182 @@
+// The lamps, the sun and the hour of a map in the scene window of Studio, from the blocks "lights" and "lighting" of its file. A person
+// writes them, so each number has a value that is taken in place of a wrong one. The host is apps/studio-native/StudioAuthoredLights.h.
+// In a running game scene_lights.fdg does this with the flicker, the search beam and the night.
+// GPU-TWIN: exempt — a few lamps, read when a map changes.
+// SIMD: exempt — as above.
+use game_data as data
+use math
+use ops
+
+const _DEGREE: f32 = 0.017453292
+
+fn _number(at: data.Node, name: str, other: f32) -> f32 {
+	let v = data.member(at, name)
+	if v.kind!=data.NUMBER||!is_f64(v.text) { return other }
+	let x = f64(v.text)
+	return x>=-1000000.0&&x<=1000000.0 ? f32(x) : other
+}
+
+fn _clamp(x, low, high: f32) -> f32 = x<low ? low : high<x ? high : x
+
+fn _node(x: f64) -> data.Node = data.Node { kind: data.NUMBER, text: str(x), names: [], items: [] }
+
+fn _triple(x, y, z: f32) -> data.Node {
+	let out = data.new_list()
+	for n in [x, y, z] { push(out.items, _node(f64(n))) }
+	return out
+}
+
+// ---- the hour
+
+fn _share(at: data.Node, name: str, other: f32) -> f64 = f64(_clamp(_number(at, name, other), 0.0, 1.0))
+
+// How bright the hour is, not when it is in the game: 0 midnight, 0.5 noon.
+fn _day(a: ops.Ask) -> data.Node! {
+	let block = data.member(a.params, "lighting")
+	let level = _share(block, "nightLevel", 0.18)
+	let daylight = max(0.0, math.sin((_share(block, "time", 0.5)-0.25)*6.283185307179586))
+	let clouds = max(_share(block, "clouds", 0.0), _share(block, "storm", 0.0)*0.85)
+	let out = data.new_object()
+	data.put(out, "sun", _node((0.08+0.97*daylight)*(1.0-clouds*0.68)))
+	data.put(out, "ambient", _node(level+(1.0-level)*(0.2+0.8*daylight)))
+	data.put(out, "clouds", _node(clouds))
+	data.put(out, "night", _node(1.0-daylight))
+	return out
+}
+
+// A number as the simulation holds it, in steps of 1/65536, so that the sun is where the game has it.
+fn _sim(x: data.Node) -> f32 = f32(floor(f64(x.text)*65536.0+0.5)/65536.0)
+
+// Where the sun stands at noon, if the map says so, and the hour.
+fn _sun(a: ops.Ask) -> data.Node! {
+	let block = data.member(a.params, "lighting")
+	let out = data.new_object()
+	let noon = data.member(block, "sunDir")
+	if noon.kind!=data.LIST||len(noon.items)<3 { return out }
+	for i in 0..3 { if noon.items[i].kind!=data.NUMBER||!is_f64(noon.items[i].text) { return out } }
+	let x = _sim(noon.items[0])
+	let y = max(_sim(noon.items[1]), 0.2)
+	let z = _sim(noon.items[2])
+	let size = sqrt(x*x+y*y+z*z)
+	data.put(out, "noon", _triple(x/size, y/size, z/size))
+	let time = _number(block, "time", 0.5)
+	data.put(out, "time", _node(f64(time-floor(time))))
+	return out
+}
+
+// ---- the lamps
+
+fn _colour(lamp: data.Node) -> data.Node {
+	let other: [f32] = [1.0, 0.8, 0.6]
+	let given = data.member(lamp, "color")
+	if given.kind!=data.LIST||len(given.items)<3 { return _triple(other[0], other[1], other[2]) }
+	let c = array(3, f32(0.0))
+	for i in 0..3 {
+		let x = given.items[i]
+		c[i] = x.kind==data.NUMBER&&is_f64(x.text) ? _clamp(f32(f64(x.text)), 0.0, 1.0) : other[i]
+	}
+	return _triple(c[0], c[1], c[2])
+}
+
+fn _shadow(word: str) -> str {
+	for known in ["auto", "vsm", "hybrid", "off"] { if known==word { return word } }
+	return "rayTraced"
+}
+
+fn _put(to: data.Node, name: str, x: f32) {
+	data.put(to, name, _node(f64(x)))
+}
+
+fn _place(x: data.Node) -> f32 = x.kind==data.NUMBER&&is_f64(x.text) ? f32(f64(x.text)) : 0.0
+
+fn _lamp(lamp: data.Node, key: int) -> data.Node? {
+	let radius = _number(lamp, "radius", 4.0)
+	let strength = _number(lamp, "intensity", 1.5)
+	if radius<=0.0||radius>100000.0||strength<0.0||strength>10000.0 { return none }
+	let out = data.new_object()
+	data.put(out, "key", data.number_of(key))
+	let pos = data.member(lamp, "pos")
+	let pair = pos.kind==data.LIST&&len(pos.items)>=2
+	_put(out, "x", pair ? _place(pos.items[0]) : _number(lamp, "x", 0.0))
+	_put(out, "z", pair ? _place(pos.items[1]) : _number(lamp, "z", 0.0))
+	_put(out, "height", _number(lamp, "height", 1.0))
+	_put(out, "radius", radius)
+	_put(out, "intensity", strength)
+	data.put(out, "color", _colour(lamp))
+	_put(out, "halo", _clamp(_number(lamp, "halo", 0.0), 0.0, 10000.0))
+	data.put(out, "shadow", data.text_of(_shadow(data.text_in(lamp, "shadowMode", "auto"))))
+	let kind = data.text_in(lamp, "type", "")
+	let yaw = _number(lamp, "yaw", 0.0)*_DEGREE
+	if kind=="sphere"||kind=="tube" { _put(out, "sourceRadius", _clamp(_number(lamp, "sourceRadius", 0.25), 0.0, radius*0.5)) }
+	if kind=="tube" {
+		data.put(out, "dir", _triple(math.cos(yaw), 0.0, math.sin(yaw)))
+		_put(out, "halfLength", _clamp(_number(lamp, "length", 2.0), 0.05, 2000.0)*0.5)
+	}
+	if kind=="spot" {
+		let pitch = _clamp(_number(lamp, "pitch", 35.0), 0.0, 89.0)*_DEGREE
+		data.put(out, "dir", _triple(math.cos(yaw)*math.cos(pitch), -math.sin(pitch), math.sin(yaw)*math.cos(pitch)))
+		_put(out, "angle", _clamp(_number(lamp, "angle", 40.0), 1.0, 179.0))
+		_put(out, "softness", _clamp(_number(lamp, "softness", 0.6), 0.02, 1.0))
+	}
+	return out
+}
+
+// {"lights", "most", "night", "baked"}: the lamps that shine now, of the first `most`. With `baked` those that are in the light maps already
+// do not. The key of a lamp is its place in the file, from 1; its height is over the ground.
+fn _lamps(a: ops.Ask) -> data.Node! {
+	let out = data.new_list()
+	let given = data.member(a.params, "lights")
+	if given.kind!=data.LIST { return out }
+	let most = ops.whole_param(a, "most", 0)
+	let dark = ops.number_param(a, "night", 0.0)>0.5
+	let baked = ops.flag_param(a, "baked")
+	for i in 0..int(min(long(len(given.items)), most)) {
+		let lamp = given.items[i]
+		if lamp.kind!=data.OBJECT { continue }
+		if baked&&data.text_in(lamp, "bake", "")=="baked" { continue }
+		if !dark&&data.member(lamp, "nightOnly").text=="true" { continue }
+		if let one = _lamp(lamp, i+1) { push(out.items, one) }
+	}
+	return out
+}
+
+fn _part(name: str, run: fn(ops.Ask) -> data.Node!) -> ops.Op = ops.Op { name: name, about: "", schema: "", needs: "", run: a => ops.result(run(a)?) }
+
+fn table() -> [ops.Op] = [_part("day", _day), _part("sun", _sun), _part("lamps", _lamps)]
+
+fn _said(run: fn(ops.Ask) -> data.Node!, text: str) -> data.Node {
+	let params = data.parse(replace(text, "'", "\""))??data.nothing()
+	return run(ops.Ask { params: params, around: data.nothing(), file: [] })??data.nothing()
+}
+
+fn _of(at: data.Node, name: str) -> f64 = f64(data.member(at, name).text)
+
+test "noon, midnight, clouds and a storm" {
+	let noon = _said(_day, "{'lighting':{'nightLevel':0.15}}")
+	let night = _said(_day, "{'lighting':{'time':0,'nightLevel':0.15}}")
+	assert _of(noon, "sun")>_of(night, "sun")&&_of(noon, "ambient")>_of(night, "ambient")
+	assert _of(night, "night")>0.99&&_of(noon, "night")<0.01
+	let covered = _said(_day, "{'lighting':{'clouds':0.5}}")
+	assert _of(covered, "sun")<_of(noon, "sun")&&_of(covered, "clouds")==0.5
+	assert _of(_said(_day, "{'lighting':{'storm':1}}"), "clouds")==0.85
+	assert data.write(_said(_day, "{'lighting':{'time':'late','clouds':1e999}}"))==data.write(_said(_day, "{}")) // wrong ones do not count
+	assert _of(_said(_day, "{'lighting':{'nightLevel':-1,'time':0}}"), "ambient")==0.2
+}
+
+test "the sun of a map" {
+	let sun = _said(_sun, "{'lighting':{'sunDir':[0,0,3],'time':1.25}}")
+	assert abs(_of(data.Node { kind: data.OBJECT, text: "", names: ["y"], items: [data.member(sun, "noon").items[1]] }, "y")-0.0665)<0.001 // never below the ground
+	assert _of(sun, "time")==0.25
+	assert !data.has_name(_said(_sun, "{'lighting':{'sunDir':[1,'no',2]}}"), "noon")
+}
+
+test "the lamps that shine" {
+	let list = "'lights':[null,{'pos':[5,8]},{'x':4,'bake':'baked'},{'nightOnly':true},{'radius':0},{'type':'spot','pitch':0,'color':[2,'x',-1],'shadowMode':'no'}]"
+	let day = _said(_lamps, "{"+list+",'most':100,'night':0,'baked':true}").items
+	assert len(day)==2&&_of(day[0], "key")==2.0&&_of(day[0], "x")==5.0&&_of(day[0], "z")==8.0
+	assert data.member(day[1], "shadow").text=="rayTraced"&&_of(day[1], "angle")==40.0
+	let c = data.member(day[1], "color").items
+	assert f64(c[0].text)==1.0&&abs(f64(c[1].text)-0.8)<0.0001&&f64(c[2].text)==0.0
+	assert len(_said(_lamps, "{"+list+",'most':100,'night':1,'baked':false}").items)==4
+	assert len(_said(_lamps, "{"+list+",'most':2}").items)==1&&len(_said(_lamps, "{'most':2}").items)==0
+}
