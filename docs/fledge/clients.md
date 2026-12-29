@@ -541,3 +541,10 @@ programs that packages or tests need go there too.
 `apps/headless/main.cpp`. The caller supplies the default project directory
 and owns environment changes, file access and execution. Check the command
 precedence and restore interval with `python3 tools/fledge/module_tests.py headless_options`.
+
+## Headless match setup
+
+`game/headless_project.fdg` opens a grid project at tick zero or restores
+the initial match described by a replay header. The host supplies a reader
+of complete paths. `game/headless_replay` retains playback and data checks.
+Run `python3 tools/fledge/module_tests.py headless_project` for setup tests.

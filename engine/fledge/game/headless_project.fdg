@@ -1,0 +1,57 @@
+// Initial state only, matching play and replaySimulation in apps/headless/main.cpp.
+use actor_project
+use game/battle_map
+use game/battle_project
+use game/match_run
+use game/match_setup
+use game/replay
+use game_data as data
+use headless_options as cli
+
+struct Project { run: match_run.Run, module, rules_path, map_path: str }
+
+// The flow switch replaces the entire flowField object before setup.
+fn _flow(rules: data.Node, on: int) {
+	let movement = data.member(rules, "movement")
+	let m = movement.kind==data.OBJECT ? movement : data.new_object()
+	let flow = data.new_object()
+	data.put(flow, "minGroup", data.number_of(on==1 ? 2 : 0))
+	data.put(m, "flowField", flow)
+	data.put(rules, "movement", m)
+}
+
+fn _setup(module, rules_path, map_path, root: str, read: fn(str) -> str!, seed: u64, rate, delay: long, role: match_run.Role, flow, ways: int) -> match_run.Run! {
+	if module=="voxel" { fail("headless: voxel projects need a voxel host") }
+	if module!="game" { fail("unknown module "+module) }
+	let asset: fn(str) -> str! = name => read(root+name)
+	let m = battle_map.prepare(read(map_path)?, asset)?
+	let rules = actor_project.rules_of(rules_path, read)?
+	if battle_project._has_scripts(rules)||battle_project._has_scripts(m) { fail("headless: the project needs compiled rule scripts") }
+	battle_project._embed(rules, m, asset)?
+	if flow>=0 { _flow(rules, flow) }
+	let played = match_setup.begin(match_setup.Wish {
+		rules: data.write(rules), map_: data.write(m), seed, rate, delay, record: true, role, script: none, ways, host: none
+	})?
+	return played.run
+}
+
+fn open(a: cli.Args, read: fn(str) -> str!) -> Project! {
+	if a.generate!="" { fail("headless: --generate needs a generated map file") }
+	let root = a.project+"/"
+	let manifest = data.parse(read(root+"game.json")?)?
+	let module = data.text_in(manifest, "module", "game")
+	let rules_path = root+data.text_in(manifest, "rules", "rules.json")
+	let maps = data.member(manifest, "maps")
+	let first = maps.kind==data.LIST&&len(maps.items)>0 ? data.text_in(maps.items[0], "file", "") : ""
+	let file = a.map_file!="" ? a.map_file : first
+	if file=="" { fail("headless: missing map file") }
+	let map_path = root+file
+	let run = _setup(module, rules_path, map_path, root, read, a.seed, 20, 2, match_run.Role.Offline, a.bench_flow, a.planet_hpa)?
+	return Project { run, module, rules_path, map_path }
+}
+
+// A replay names its two files itself. Tile and script references use the
+// parent of the recorded rules path, without consulting the current manifest.
+fn restore(rep: replay.Replay, read: fn(str) -> str!) -> match_run.Run! {
+	return _setup(rep.module, rep.rules_path, rep.map_path, data.folder_of(rep.rules_path), read, rep.seed, rep.tick_rate==0 ? 20 : rep.tick_rate, rep.delay, match_run.Role.Replay, -1, -1)
+}
