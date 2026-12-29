@@ -9,7 +9,7 @@ Branch `claude/project-thread-mg3t7w`, lands in `claude/project-thread-85kgdi`. 
   microphone (`Ears` is what the system does with it, `apps/editor/EditorSpeech.h`), and the one page that draws marks on a picture.
 - They use the modules `input_names`, `input_hands`, `voice_command` and others of the engine through links. No new functions for C++: the old headers
   stay until their callers are Fledge (`docs/fledge/apps.md`, "Ready, waits for its callers").
-- `docs/fledge/apps.md` had two lists with that name and `tools/fledge/progress.py` reads the first one: they are one list now.
+- `docs/fledge/apps.md` had two lists with that name and `tools/fledge/progress.py` read only the first: one list now, and the tool reads all of them.
 
 | Check, x86-64 Linux | Result |
 | --- | --- |
