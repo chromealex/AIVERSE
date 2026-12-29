@@ -1,0 +1,410 @@
+// Stand-ins for the platform services on a computer (engine/services/MockPlugins.h): a store, ads, analytics, tracking, achievements,
+// notifications, links and consent that answer like those of a phone.
+// GPU-TWIN: exempt — short texts of a few calls.
+// SIMD: exempt — as above.
+use json_tree as tree
+use service_text as service
+
+// A stand-in keeps a document between the calls. It says things in order: the game hears events and the answer as they were said.
+struct _Talk {
+	name, method: str
+	args: tree.Tree
+	set: str  // what the environment of the program asks for
+	now: long // seconds since 1970
+	state: tree.Tree
+	said: [str]
+}
+
+const DONE = "="
+const FAILED = "!"
+
+fn _say(t: _Talk, what, data: str) {
+	push(t.said, what)
+	push(t.said, data)
+}
+
+fn _done(t: _Talk) { _say(t, DONE, "{}") }
+
+fn _answer(t: _Talk, v: tree.Tree) { _say(t, DONE, service.write(v)) }
+
+fn _fail(t: _Talk, why: str) { _say(t, FAILED, why) }
+
+fn _arg(t: _Talk, name: str) -> str = service.text_at(t.args, name)
+
+fn _kept(t: _Talk, name: str) -> tree.Tree {
+	let v = tree.part(t.state, name)
+	return v.kind==tree.OBJECT ? v : tree.object([], [])
+}
+
+fn _keep(t: _Talk, name: str, v: tree.Tree) { t.state = tree.with(t.state, name, v) }
+
+// With one more name, in the order of the names.
+fn _filed(of: tree.Tree, name: str, v: tree.Tree) -> tree.Tree {
+	if tree.has_name(of, name) { return tree.with(of, name, v) }
+	let out = tree.object([], [])
+	var put = false
+	for i in 0..len(of.names) {
+		if !put&&name<of.names[i] {
+			push(out.names, name)
+			push(out.items, v)
+			put = true
+		}
+		push(out.names, of.names[i])
+		push(out.items, of.items[i])
+	}
+	return put ? out : tree.with(out, name, v)
+}
+
+fn _one(name, value: str) -> tree.Tree = tree.object([name], [tree.text(value)])
+
+fn _pause(t: _Talk, data: str) {
+	_say(t, "app.pause", data)
+	_say(t, "app.resume", data)
+}
+
+// ---- store
+
+fn _store(t: _Talk) {
+	match t.method {
+		"init" => _done(t)
+		"products" => {
+			let list: [tree.Tree] = []
+			for p in service.listed(tree.part(t.args, "products")) {
+				let id = service.text_at(p, "id")
+				let n = len(list) // 0.99, 1.99, ...
+				let type = service.worded(tree.part(p, "type"), "consumable")
+				push(list, tree.object(["id", "title", "description", "price", "priceMicros", "currency", "type"], [
+					tree.text(id), tree.text("Mock "+id), tree.text("Test product (mock store)"), tree.text("$"+str(n)+".99"),
+					service.count(990000+1000000*long(n)), tree.text("USD"), tree.text(type)
+				]))
+			}
+			_answer(t, tree.list(list))
+		}
+		"purchase" => _buy(t)
+		"restore" => {
+			let list: [tree.Tree] = []
+			let owned = _kept(t, "owned")
+			for i in 0..len(owned.names) {
+				for token in owned.items[i].items {
+					push(list, tree.object(["productId", "state", "token"], [tree.text(owned.names[i]), tree.text("restored"), token]))
+				}
+			}
+			_answer(t, tree.list(list))
+		}
+		"finish" => {
+			if service.truth(tree.part(t.args, "consumable"), true) { _use_up(t, _arg(t, "id"), _arg(t, "token")) }
+			_done(t)
+		}
+		_ => _unknown(t)
+	}
+}
+
+fn _unknown(t: _Talk) { _fail(t, t.name+": unknown method "+t.method) }
+
+fn _buy(t: _Talk) {
+	if t.set=="cancelled" {
+		_fail(t, "cancelled")
+		return
+	}
+	if t.set=="failed" {
+		_fail(t, "mock store: payment declined")
+		return
+	}
+	let made = service.whole_at(t.state, "made")+1
+	let token = "mock-"+str(made)
+	let id = _arg(t, "id")
+	_keep(t, "made", service.count(made))
+	// Unfinished consumables are restored too, like on real stores.
+	let owned = _kept(t, "owned")
+	var tokens = tree.object([], [])
+	for x in tree.part(owned, id).items { tokens = _filed(tokens, x.text, x) }
+	_keep(t, "owned", _filed(owned, id, tree.list(_filed(tokens, token, tree.text(token)).items)))
+	let bought = tree.object(["productId", "state", "token", "orderId"], [
+		tree.text(id), tree.text(t.set=="pending" ? "pending" : "purchased"), tree.text(token), tree.text("MOCK."+token)
+	])
+	_answer(t, bought)
+	// The "bank" confirms a moment later, like a real pending payment.
+	if t.set=="pending" { _say(t, "purchase", service.write(tree.with(bought, "state", tree.text("purchased")))) }
+}
+
+fn _use_up(t: _Talk, id, token: str) {
+	let owned = _kept(t, "owned")
+	let left: [tree.Tree] = []
+	for x in tree.part(owned, id).items { if x.text!=token { push(left, x) } }
+	_keep(t, "owned", len(left)>0 ? tree.with(owned, id, tree.list(left)) : tree.without(owned, id))
+}
+
+// ---- ads, tracking, consent
+
+fn _ads(t: _Talk) {
+	let format = _arg(t, "format")
+	let which = service.write(_one("format", format))
+	match t.method {
+		"init"|"consent"|"banner" => _done(t)
+		"load" => {
+			_say(t, "loaded", which)
+			_done(t)
+		}
+		"show" => {
+			if t.set=="fail" {
+				_fail(t, "mock ads: no fill")
+				return
+			}
+			_say(t, "app.pause", "{}")
+			_say(t, "opened", which)
+			_say(t, "closed", which)
+			_say(t, "app.resume", "{}")
+			_answer(t, tree.object(["shown", "rewarded"], [tree.flag(true), tree.flag(format=="rewarded"&&t.set!="noreward")]))
+		}
+		_ => _unknown(t)
+	}
+}
+
+// Its status starts "notDetermined". With "prompt": "ready" it asks by itself on the first frame that a player can use.
+fn _tracking(t: _Talk) {
+	match t.method {
+		"init" => {
+			_keep(t, "prompt", tree.text(service.worded(tree.part(t.args, "prompt"), "manual")))
+			_done(t)
+		}
+		"lifecycle" => {
+			_done(t)
+			if _arg(t, "event")=="ready"&&service.text_at(t.state, "prompt")=="ready" {
+				_ask(t)
+				_say(t, "status", service.write(_status(t)))
+			}
+		}
+		"status" => _answer(t, _status(t))
+		"request" => {
+			_ask(t)
+			_answer(t, _status(t))
+		}
+		_ => _unknown(t)
+	}
+}
+
+fn _ask(t: _Talk) {
+	if tree.has_name(t.state, "status") { return } // iOS shows the prompt once per install
+	_keep(t, "status", tree.text(t.set=="" ? "authorized" : t.set))
+}
+
+fn _status(t: _Talk) -> tree.Tree {
+	let asked = tree.has_name(t.state, "status")
+	let status = service.worded(tree.part(t.state, "status"), "notDetermined")
+	return tree.object(["status", "prompts"], [tree.text(status), service.count(asked ? 1 : 0)])
+}
+
+fn _consent(t: _Talk) {
+	match t.method {
+		"init"|"lifecycle" => _done(t)
+		"request"|"options" => {
+			let outside = t.set=="outside"
+			let granted = t.set==""||t.set=="granted"
+			if !outside { _pause(t, "null") }
+			_answer(t, tree.object(["status", "canRequestAds", "personalized", "optionsRequired"], [
+				tree.text(outside ? "notRequired" : "obtained"), tree.flag(true), tree.flag(outside||granted), tree.flag(!outside)
+			]))
+		}
+		_ => _unknown(t)
+	}
+}
+
+// ---- achievements and friends
+
+const _ALLY: long = 76561197960287931
+
+fn _unlock(t: _Talk, id: str) -> bool {
+	let done = _kept(t, "unlocked")
+	if tree.has_name(done, id) { return false }
+	_keep(t, "unlocked", _filed(done, id, service.count(t.now)))
+	return true
+}
+
+fn _achievement(id: str, done: tree.Tree) -> tree.Tree {
+	let on = tree.has_name(done, id)
+	return tree.object(["id", "name", "description", "unlocked", "unlockTime"], [
+		tree.text(id), tree.text(id), tree.text(""), tree.flag(on), on ? tree.part(done, id) : service.count(0)
+	])
+}
+
+fn _friends() -> tree.Tree {
+	let names = ["Ally", "Rival", "Sleepy"]
+	let list: [tree.Tree] = []
+	for i in 0..3 {
+		push(list, tree.object(["id", "name", "state", "playingThisGame", "status"], [
+			tree.text(str(_ALLY+i)), tree.text(names[i]), tree.text(i<2 ? "online" : "offline"), tree.flag(i==0), tree.text(i==0 ? "In a match" : "")
+		]))
+	}
+	return tree.list(list)
+}
+
+fn _social(t: _Talk) {
+	let id = _arg(t, "id")
+	match t.method {
+		"init" => {
+			_keep(t, "config", t.args)
+			_done(t)
+		}
+		"lifecycle" => _done(t)
+		"user" => _answer(t, tree.object(["id", "name", "language", "country"], [
+			tree.text(str(_ALLY-1)), tree.text("Player"), tree.text("english"), tree.text("US")
+		]))
+		"unlock" => {
+			if id=="" {
+				_fail(t, "mock-social: no achievement id")
+				return
+			}
+			if _unlock(t, id) { _say(t, "achievement", service.write(_one("id", id))) }
+			_done(t)
+		}
+		"progress" => {
+			let most = service.whole_at(t.args, "max")
+			if most>0&&service.whole_at(t.args, "current")>=most { _unlock(t, id) }
+			_done(t)
+		}
+		"achievements" => {
+			let known = tree.part(_kept(t, "config"), "achievements")
+			let done = _kept(t, "unlocked")
+			let list: [tree.Tree] = []
+			for name in known.names { push(list, _achievement(name, done)) }
+			for name in done.names { if !tree.has_name(known, name) { push(list, _achievement(name, done)) } }
+			_answer(t, tree.list(list))
+		}
+		"stat" => {
+			let stats = _kept(t, "stats")
+			var now = service.amount(tree.part(stats, id))
+			if tree.has_name(t.args, "set") {
+				now = service.amount(tree.part(t.args, "set"))
+			} else if tree.has_name(t.args, "add") {
+				now += service.amount(tree.part(t.args, "add"))
+			}
+			_keep(t, "stats", _filed(stats, id, service.number(now)))
+			_answer(t, tree.object(["value"], [service.number(now)]))
+		}
+		"friends" => _answer(t, _friends())
+		"presence" => {
+			let shown = _kept(t, "presence")
+			let key = _arg(t, "key")
+			let value = _arg(t, "value")
+			let clear = service.truth_at(t.args, "clear")
+			_keep(t, "presence", clear ? tree.object([], []) : value=="" ? tree.without(shown, key) : _filed(shown, key, tree.text(value)))
+			_done(t)
+		}
+		"overlay" => {
+			_pause(t, "null") // like the Steam overlay
+			_done(t)
+		}
+		"invite" => {
+			if _arg(t, "connect")==""&&!tree.has_name(_kept(t, "presence"), "connect") {
+				_fail(t, "mock-social: nothing to join")
+				return
+			}
+			_done(t)
+		}
+		"join" => { // for tests: a friend accepted an invite
+			_say(t, "join", service.write(tree.object(["connect", "friend"], [tree.text(_arg(t, "connect")), tree.text(str(_ALLY))])))
+			_done(t)
+		}
+		_ => _unknown(t)
+	}
+}
+
+// ---- notifications
+
+fn _hit(t: _Talk, n: tree.Tree) -> bool {
+	if service.truth_at(t.args, "all") { return true }
+	for name in ["id", "category", "tag"] {
+		if tree.has_name(t.args, name)&&service.text_at(n, name)==_arg(t, name) { return true }
+	}
+	return false
+}
+
+fn _push(t: _Talk) {
+	let token = "mock-push-token"
+	let id = _arg(t, "id")
+	let planned = _kept(t, "planned")
+	match t.method {
+		"init" => {
+			_done(t)
+			_say(t, "token", service.write(_one("token", token)))
+			if t.set!="" { _say(t, "opened", service.write(tree.object(["data"], [service.read(t.set)]))) }
+		}
+		"lifecycle"|"badge" => _done(t)
+		"permission" => _answer(t, tree.object(["granted"], [tree.flag(true)]))
+		"token" => _answer(t, _one("token", token))
+		"schedule" => {
+			if id=="" {
+				_fail(t, "mock-push: no id")
+				return
+			}
+			_keep(t, "planned", _filed(planned, id, t.args))
+			_done(t)
+		}
+		"cancel" => {
+			var left = planned
+			for i in 0..len(planned.names) { if _hit(t, planned.items[i]) { left = tree.without(left, planned.names[i]) } }
+			_keep(t, "planned", left)
+			_done(t)
+		}
+		"pending" => _answer(t, tree.list(planned.items)) // for tests: what is planned
+		"fire" => { // for tests: the player taps one of them
+			if !tree.has_name(planned, id) {
+				_fail(t, "mock-push: not scheduled")
+				return
+			}
+			_say(t, "opened", service.write(tree.object(["id", "data"], [tree.text(id), tree.part(tree.part(planned, id), "data")])))
+			_keep(t, "planned", tree.without(planned, id))
+			_done(t)
+		}
+		_ => _unknown(t)
+	}
+}
+
+fn _links(t: _Talk) {
+	match t.method {
+		"init"|"lifecycle" => _done(t)
+		"initial" => _answer(t, _one("url", t.set))
+		"open" => { // a link comes while the game runs
+			_say(t, "link", service.write(_one("url", _arg(t, "url"))))
+			_done(t)
+		}
+		_ => _unknown(t)
+	}
+}
+
+// The link of the ad that the install came from.
+fn _analytics(t: _Talk) {
+	if t.method=="deferredLink" {
+		_answer(t, t.set=="" ? tree.object([], []) : _one("url", t.set))
+	} else {
+		_done(t)
+	}
+}
+
+// The new state, then pairs of texts: DONE or FAILED with the answer, or the name of an event with its data.
+fn call(name, state, method, args, set: str, now: long) -> [str] {
+	let t = _Talk { name, method, args: service.read(args), set, now, state: service.read(state), said: [] }
+	match name {
+		"mock-store" => _store(t)
+		"mock-ads" => _ads(t)
+		"mock-analytics" => _analytics(t)
+		"mock-att" => _tracking(t)
+		"mock-social" => _social(t)
+		"mock-push" => _push(t)
+		"mock-links" => _links(t)
+		"mock-consent" => _consent(t)
+		_ => _unknown(t)
+	}
+	let out = [service.write(t.state)]
+	for s in t.said { push(out, s) }
+	return out
+}
+
+test "a purchase that is pending, then restored and used up" {
+	let a = call("mock-store", "", "purchase", "{\"id\":\"gems\"}", "pending", 0)
+	assert len(a)==5&&a[1]==DONE&&a[3]=="purchase"
+	let b = call("mock-store", a[0], "restore", "", "", 0)
+	assert b[2]=="[{\"productId\":\"gems\",\"state\":\"restored\",\"token\":\"mock-1\"}]"
+	let c = call("mock-store", b[0], "finish", "{\"id\":\"gems\",\"token\":\"mock-1\"}", "", 0)
+	assert call("mock-store", c[0], "restore", "", "", 0)[2]=="[]"
+}

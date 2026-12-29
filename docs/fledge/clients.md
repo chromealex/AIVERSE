@@ -18,8 +18,15 @@ Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. R
 | Files of saved and recorded matches, and a recorded way of the camera that a PULSE run plays again | `engine/fledge/{match_file,pulse_route}.fdg`, called through `engine/fledge/ClientFiles.h` | Their readers and writers in `apps/client/MatchFiles.h` and `ClientPulseRoute.h` |
 | The computer players of Bunker Wars: AI6, Bishop, Ashley, the state of the map, losses at towers, where and when skills are cast, openings, triggers, giving up | `games/bunker-wars/fledge/{battle,ranks,bishop,ashley,skills,script}.fdg`, called through `native/bw-ai/BwAIFledge.h` | Their decisions in `BwAI.cpp`, `BwAIBots.cpp`, `BwAIScript.cpp`, `BwAISkills.cpp` and `BwAIWorld.cpp` |
 | The demo `anatomy-fps-spas`: 28 pictures, 23 sounds, its weapons, the machine and the spider, what is left after a hit, the yard, how surfaces look; how people and machines limp, fall and walk, their bodies for the physics, shots, grenades, blood and pieces, the weapons in the hands; bodies cut into zones, wounds in the skin, what breaks, the light of the yard | `demos/anatomy-fps-spas/fledge/*.fdg`, called through `Drawn.h`, `Called.h` and `JointMoves.h` of the demo | The code that made them in `Schism*Textures.h`, `SofArenaTextures.h`, `SpasAudioSynths.h`, `OrganicGore*.h`, `ArchetypeRigBuilders.h`, `Weapon*.h`, `SofArena*.h`, `VividEnemyPose.h`, `VividWoundMeshBrush.h` and in the headers that now call it |
-| The small web demos: the pictures of 11 scenes of `mechanics520` and of nine other demos as lists of solids, their round shapes and paved place, the ground with its hills and colours | `demos/shared/fledge/*.fdg`, drawn by `demos/shared/{Shapes,ShapeView,Stage}.h` | The drawing code of `demos/mechanics520/*.cpp` and of the `View.cpp` of each demo, the shapes in `ShapeView.h`, the ground in `Stage.h` |
+| The small web demos: the pictures of 11 scenes of `mechanics520` and of nine other demos as lists of solids, their round shapes and paved place, the ground with its hills and colours; the metal plate of `sprite-grid` with its painted picture; colours, clumps and the far wood of `ecology` and `grown-trees`; hands, rays, panels and phone pictures of `xr-room` | `demos/shared/fledge/*.fdg`, drawn by `demos/shared/{Shapes,ShapeView,Stage}.h` | The drawing code of `demos/mechanics520/*.cpp` and of the `View.cpp` of each demo, the shapes in `ShapeView.h`, the ground in `Stage.h`, the same parts of `sprite-grid`, `ecology`, `grown-trees`, `xr-room` |
 | The examples of breaking things: two buildings in parts with their joints, a car, a stone gate, what the player shoots at, the picture around them | `examples/destruction/fledge/*.fdg`, called by `building_demo.cpp` and `gate_demo.cpp` | The same in these two programs |
+| The players without a person that load a city server, the times of its steps and the texts about a run | `engine/fledge/city_load.fdg`, called through `engine/fledge/CityLoad.h` | The same in `apps/city/main.cpp` |
+| What a place server, its players without a person and its load test tell | `engine/fledge/place_report.fdg`, called through `engine/fledge/PlaceReport.h` | The same in `apps/place/{main,PlaceSim}.cpp` |
+| What a match without a screen tells: the state of players, benches of ways and groups, the profile | `engine/fledge/headless_report.fdg`, called through `engine/fledge/MatchReport.h` | The same in `apps/headless/main.cpp` |
+| The card of commands of a match: which pages it has, where each button lies; the frame of a choice, flags, strokes, rings, lines and hints over the picture | `engine/fledge/{client_card,client_marks}.fdg`, called through `engine/fledge/ClientMarks.h` | The same in `apps/client/ClientUi.cpp` |
+| The ZIP that the page of `examples/ui-sprites` gives | `engine/fledge/zip_store.fdg` | The same in `examples/ui-sprites/generator.cpp` |
+| The settings of a place that its server reads from the scene, and how much it sends | `engine/fledge/place_config.fdg`, called through `engine/fledge/PlaceSettings.h` | The same in `apps/place/PlaceServer.cpp` |
+| What a player can do at the doors of a city with an economy: the nearest door, titles and deals | `engine/fledge/city_deals.fdg`, called through `engine/fledge/CityDeals.h` | The same in `apps/client/ClientCommerce.cpp` |
 
 ## View scripts
 
@@ -174,6 +181,9 @@ What is still slower there is the call itself, 0.03 to 0.05 a call: light calls 
 
 Still C++: how ragdolls and shards are bound to the physics, the panel, presets, who appears where and the scripted runs.
 
+The JSON files that the demo has inside itself come from the repository when CMake runs (`demos/anatomy-fps-spas/Presets.cmake`), no copy of
+them is in the code any more. For a start without files beside the program the style of the buildings is now the one it has with them.
+
 ## Place servers
 
 Keys, tickets, connections and the replica are still C++. In 400 000 messages, a million visits and 1.5 million looks at a link by chance the answers
@@ -228,7 +238,8 @@ what is written has the same bytes. A way of 1801 points takes 9.5 ms (C++ 18), 
 
 One library for all of them, `nemi_demos_fdg` (`demos/shared/fledge`, target `nemi_demos_fledge`). A scene is a file of its own (`softlock.fdg`,
 `town.fdg`). It gets what the demo reads from its simulation as numbers and rows and gives back a list of solids of `solids.fdg`: seven times four
-numbers for each, as `demo::Piece` lies in memory. `hills.fdg` makes the ground, `meshes.fdg` the shapes that the renderer has no maker for.
+numbers for each, as `demo::Piece` lies in memory. `hills.fdg` makes the ground, `meshes.fdg` the shapes that the renderer has no maker for,
+`plate.fdg` the plate of sprite-grid, `plants.fdg` what ecology and grown-trees show, `xr_room.fdg` the room of xr-room.
 `demos/shared/build.sh` compiles the generated C for the web.
 
 - 1500 steps of each of the 11 scenes with random buttons, three times: the lists are the same; in two of 16 500 pictures one thing that starts
@@ -236,12 +247,17 @@ numbers for each, as `demo::Piece` lies in memory. `hills.fdg` makes the ground,
   shapes 6e-6.
 - The ground takes its noise from the package `noise`, and its slopes from there too, not from four more heights around each corner: they
   differ by 0.0007 in the mean and 0.024 at most.
+- The plate of `sprite-grid` (36 sheets with up to eight dents) and its painted picture are the same to the bit; so are 400 scripted frames
+  of the hands in `xr-room`, 20 000 rays in its room, the pictures of its camera and depth, and the texts of its panels. Scripted native frames
+  of sprite-grid, grown-trees, ecology and xr-room are the same to the pixel.
 - `fledge_small_demos` checks the number of solids and a sum for every scene, shape and ground.
 
 | x64, Release (GCC) | C++ before | Fledge |
 | --- | --- | --- |
 | The 11 scenes, one picture of each, microseconds | 52 to 64 | 39 to 45 |
 | The ground, once at the start, milliseconds | 24.8 to 25.4 (102 to 129 with the noise of the package) | 23.7 to 31.8 |
+| The plate of `sprite-grid` after a change, milliseconds | 0.48 to 0.53 | 0.46 to 0.48 |
+| Its painted picture, once at the start, milliseconds | 16.8 | 15.6 |
 
 Still C++: the simulations, texts and controls of the demos, and what puts lists into the renderer.
 

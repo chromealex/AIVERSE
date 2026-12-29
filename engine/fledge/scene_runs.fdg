@@ -1,0 +1,997 @@
+// One tick of a cutscene (nemilib/mechanics/CinematicRunner.h): commands, what the host reports, people who walk to their marks, keys,
+// waits, and the time of the scene. Every wait ends by itself, so no device can hold the simulation up.
+use quick_events
+use real
+use scene_rules
+use time_domains
+
+const _WORD: long = 0xFFFFFFFF
+const INPUTS = 4096
+const QUEUE = 8
+
+// The state in one row; the lists follow in others.
+const SCENE = 0
+const VERSION = 1
+const PHASE = 2
+const PAUSED = 3
+const LEFT_OUT = 4 // the end was skipped to
+const AT = 5
+const CURSOR = 6
+const NEXT = 7 // stop
+const LAST = 8 // the last wait it came to, counted from 1
+const TRIGGERED = 9
+const STOPPED = 10
+const DEADLINE = 11
+const COMMAND = 12
+const TICK = 13
+const BEGUN = 14
+const BEFORE = 15 // the scene before this one, and how it ended
+const ENDED = 16
+const OPTIONS = 17
+const KEYS = 22
+const STATE = 36
+
+const IDLE = 0
+const PENDING = 1
+const STAGING = 2
+const PLAYING = 3
+const WAITING = 4
+const PRESSING = 5
+
+const RECORD = 4 // cue, when, when it was over or -1, skipped
+const PERSON = 6 // number, entity, mark, how it stands, until when, locked
+const RESULT = 2
+const QUEUED = 4 // scene, its row in `others` or -1, where its bindings begin, how many
+const TIE = 2 // number, entity
+
+const STANDS = 0
+const WALKS = 1
+const THERE = 2
+const MOVED = 3 // put there at once
+const LATE = 4
+
+const ORDER = 6 // sequence, kind, value, scene that a cue starts, row in `others` or -1, bindings
+const OTHER = 5 // scene, version, checkpoint before, after, how many people; their numbers lie in `others_people`
+
+const _TRIGGERED = 0
+const _QUEUED = 1
+const _TRIGGER_IGNORED = 2
+const _COMMAND_IGNORED = 3
+const _REPORT_IGNORED = 4
+const _SNAPSHOT = 5
+const _STARTED = 6
+const _TO_MARK = 7
+const _IN_POSITION = 8
+const _TELEPORT = 9
+const _LATE = 10
+const _LOCKED = 11
+const _RELEASED = 12
+const _CUE = 13
+const _SYNC = 14
+const _SYNC_RELEASED = 15
+const _PROMPT = 16
+const _RESOLVED = 17
+const _BRANCH = 18
+const _PAUSED = 19
+const _UNPAUSED = 20
+const _SKIPPED = 21
+const _SEEKED = 22
+const _RESUMED = 23
+const _FINISHED = 24
+const _ABORTED = 25
+
+const COMPLETED = 1
+const SKIPPED = 2
+const ABORTED = 3
+
+struct Lists {
+	done: [long] // cues that happen once, in order
+	records: [long]
+	markers: [long] // cue and marker, in order
+	people: [long]
+	results: [long]
+	queue: [long]
+	ties: [long] // of the queue
+}
+
+struct Others {
+	rows: [long]
+	people: [long]
+	first: [int]
+}
+
+struct Orders {
+	rows: [long]
+	ties: [long]
+	first: [int]
+}
+
+struct Input[T: real.Real] {
+	orders, ties, finished, markers, standing: [long] // standing: whose place is told
+	spots: [T]
+	arrived, keys, steps: [long]
+	options: [long]
+}
+
+struct Run[T: real.Real] {
+	s: [long]
+	l: Lists
+	sheet: scene_rules.Sheet[T]
+	stops: [long]
+	others, others_people: [long]
+	tick: long
+	fresh: bool // it began to play in this tick
+	after: bool // a checkpoint after the scene
+	events, asks, cancels: [long]
+	left_out: long
+	changed: int
+}
+
+const _DONE = 1
+const _RECORDS = 2
+const _PEOPLE = 4
+const _RESULTS = 8
+const _QUEUE = 16
+
+fn _find(rows: [long], size: int, id: long) -> int {
+	var i = 0
+	while i<len(rows) {
+		if rows[i]==id { return i }
+		i += size
+	}
+	return -1
+}
+
+// ---- what a state must be
+
+fn _rising(list: [long], from, to, size: int) -> bool {
+	var before: long = 0
+	var i = from
+	while i<to {
+		if list[i]<=before { return false }
+		before = list[i]
+		i += size
+	}
+	return true
+}
+
+fn sound_ties(ties: [long], from, count: int) -> bool {
+	if count>scene_rules.ACTORS { return false }
+	for i in 0..count {
+		let t = from+TIE*i
+		if ties[t]<=0||ties[t+1]<=0 { return false }
+		for j in 0..i { if ties[from+TIE*j]==ties[t] { return false } }
+	}
+	return true
+}
+
+fn sound_person(p: [long], at: int) -> bool = p[at+1]>=0&&p[at+2]>=0&&p[at+3]>=0&&p[at+3]<=LATE
+
+// The markers of one cue: at most 4096, rising.
+fn sound_markers(m: [long], from, to: int) -> bool = (to-from)/2<=INPUTS&&_rising(m, from+1, to, 2)
+
+fn sound(s: [long], l: Lists) -> bool {
+	let phase = s[PHASE]
+	if phase>PRESSING||s[ENDED]>ABORTED||s[BEFORE]<0||!quick_events.sound_options(s, OPTIONS)||!quick_events.sound(s, KEYS) { return false }
+	if phase==IDLE {
+		if s[SCENE]!=0||s[PAUSED]!=0||len(l.people)>0||len(l.records)>0||len(l.done)>0 { return false }
+	} else if s[SCENE]<=0||s[VERSION]<1 { return false }
+	if !_rising(l.done, 0, len(l.done), 1)||len(l.done)>scene_rules.CUES||len(l.records)>RECORD*scene_rules.CUES||len(l.people)>PERSON*scene_rules.ACTORS||len(l.queue)>QUEUED*QUEUE||len(l.results)>RESULT*scene_rules.STOPS { return false }
+	var m = 0
+	for i in 0..len(l.records)/RECORD {
+		let r = RECORD*i
+		let from = m
+		while m<len(l.markers)&&l.markers[m]==l.records[r] { m += 2 }
+		if l.records[r]<=0||l.records[r+2]<-1||!sound_markers(l.markers, from, m) { return false }
+	}
+	for i in 0..len(l.people)/PERSON { if l.people[PERSON*i]<=0||!sound_person(l.people, PERSON*i) { return false } }
+	for i in 0..len(l.results)/RESULT { if l.results[RESULT*i]<=0||l.results[RESULT*i+1]<1||l.results[RESULT*i+1]>quick_events.SKIPPED { return false } }
+	for i in 0..len(l.queue)/QUEUED {
+		let q = QUEUED*i
+		if l.queue[q]<=0||!sound_ties(l.ties, int(l.queue[q+2]), int(l.queue[q+3])) { return false }
+	}
+	return (phase==PRESSING)==(s[KEYS]!=0)
+}
+
+// Does the state belong to this scene?
+fn fits[T: real.Real](s: [long], l: Lists, d: scene_rules.Sheet[T], stops: [long]) -> bool {
+	for i in 0..len(l.queue)/QUEUED { if l.queue[QUEUED*i+1]<0 { return false } }
+	if s[SCENE]==0 { return true }
+	let count = len(stops)/scene_rules.STOP
+	if s[VERSION]!=d.head[1]||s[AT]>d.head[4]||s[CURSOR]>len(d.cues)/scene_rules.CUE||s[NEXT]>count||s[LAST]>count||len(l.people)/PERSON!=len(d.actors)/scene_rules.ACTOR { return false }
+	for i in 0..len(l.people)/PERSON { if l.people[PERSON*i]!=d.actors[scene_rules.ACTOR*i] { return false } }
+	for i in 0..len(l.records)/RECORD {
+		let c = _find(d.cues, scene_rules.CUE, l.records[RECORD*i])
+		if c<0||!scene_rules.reported(scene_rules.kind(d.cues, c)) { return false }
+	}
+	for id in l.done { if _find(d.cues, scene_rules.CUE, id)<0 { return false } }
+	for i in 0..len(l.results)/RESULT { if _find(d.keys, quick_events.DEF, l.results[RESULT*i])<0 { return false } }
+	if s[LAST]!=0&&stops[scene_rules.STOP*int(s[LAST]-1)+1]!=0 { return false }
+	if s[PHASE]!=WAITING&&s[PHASE]!=PRESSING { return true }
+	if s[NEXT]>=count { return false }
+	let stop = scene_rules.STOP*int(s[NEXT])
+	return s[PHASE]==WAITING ? stops[stop+1]==0 : stops[stop+1]!=0&&stops[stop+3]==s[KEYS]
+}
+
+// ---- the run
+
+fn _entity[T: real.Real](r: Run[T], who: long) -> long {
+	let p = _find(r.l.people, PERSON, who)
+	return p<0 ? 0 : r.l.people[p+1]
+}
+
+fn _raw[T: real.Real](r: Run[T], what, scene, id, ref, actor, entity, value, flags: long) {
+	push(r.events, what)
+	push(r.events, scene)
+	push(r.events, id)
+	push(r.events, ref)
+	push(r.events, actor)
+	push(r.events, entity)
+	push(r.events, value)
+	push(r.events, flags)
+}
+
+fn _tell[T: real.Real](r: Run[T], what, id, ref, actor, value: long) = _raw(r, what, r.s[SCENE], id, ref, actor, _entity(r, actor), value, 0)
+
+fn _cancel[T: real.Real](r: Run[T]) {
+	let scene = r.s[SCENE]
+	if scene!=0&&_find(r.cancels, 1, scene)<0 { push(r.cancels, scene) }
+}
+
+fn _lock[T: real.Real](r: Run[T], p: int, on: bool) {
+	let people = r.l.people
+	if (people[p+5]!=0)==on { return }
+	people[p+5] = on ? 1 : 0
+	r.changed |= _PEOPLE
+	_tell(r, on ? _LOCKED : _RELEASED, people[p], 0, people[p], 0)
+}
+
+fn _teleport[T: real.Real](r: Run[T], p: int) {
+	let people = r.l.people
+	people[p+3] = MOVED
+	r.changed |= _PEOPLE
+	_tell(r, _TELEPORT, people[p], people[p+2], people[p], 0)
+}
+
+fn _move[T: real.Real](r: Run[T], p: int, mark: long, skipped: bool) {
+	let people = r.l.people
+	people[p+2] = mark
+	r.changed |= _PEOPLE
+	if skipped {
+		_teleport(r, p)
+		return
+	}
+	people[p+3] = WALKS
+	people[p+4] = r.tick+r.sheet.actors[_find(r.sheet.actors, scene_rules.ACTOR, people[p])+4]&_WORD
+	_tell(r, _TO_MARK, people[p], mark, people[p], 0)
+}
+
+fn _forget[T: real.Real](r: Run[T], cue: long) {
+	let old = r.l.markers
+	if len(old)==0 { return }
+	var kept: [long] = []
+	for i in 0..len(old)/2 {
+		if old[2*i]!=cue {
+			push(kept, old[2*i])
+			push(kept, old[2*i+1])
+		}
+	}
+	r.l.markers = kept
+}
+
+// A record of a cue that the host tells about, without what was told before.
+fn _record[T: real.Real](r: Run[T], cue: long, skipped: bool) {
+	r.changed |= _RECORDS
+	let old = r.l.records
+	let i = _find(old, RECORD, cue)
+	if i>=0 {
+		old[i+1] = r.tick
+		old[i+2] = -1
+		old[i+3] = skipped ? 1 : 0
+		_forget(r, cue)
+		return
+	}
+	var out: [long] = []
+	var put = false
+	for k in 0..len(old)/RECORD+1 {
+		let o = RECORD*k
+		if !put&&(o==len(old)||old[o]>cue) {
+			push(out, cue)
+			push(out, r.tick)
+			push(out, -1)
+			push(out, skipped ? 1 : 0)
+			put = true
+		}
+		if o<len(old) { for j in 0..RECORD { push(out, old[o+j]) } }
+	}
+	r.l.records = out
+}
+
+fn _emit[T: real.Real](r: Run[T], c: int, skipped: bool) {
+	let cues = r.sheet.cues
+	let kind = scene_rules.kind(cues, c)
+	let who = cues[c+4]
+	if scene_rules.reported(kind) { _record(r, cues[c], skipped) }
+	_raw(r, _CUE, r.s[SCENE], cues[c], cues[c+3], who, _entity(r, who), long(kind), skipped ? 1 : 0)
+	if kind==scene_rules.TIME {
+		if !skipped { push(r.asks, cues[c+3]) }
+	} else if kind==scene_rules.MOVE { _move(r, _find(r.l.people, PERSON, who), cues[c+3], skipped) } else if kind>=scene_rules.LOCK { _lock(r, _find(r.l.people, PERSON, who), kind==scene_rules.LOCK) }
+}
+
+// Adds to a list in order; false if it is there.
+fn _put(list: [long], v: long) -> [long]? {
+	var at = 0
+	while at<len(list)&&list[at]<v { at += 1 }
+	if at<len(list)&&list[at]==v { return none }
+	var out: [long] = []
+	for i in 0..at { push(out, list[i]) }
+	push(out, v)
+	for i in at..len(list) { push(out, list[i]) }
+	return out
+}
+
+// Cues before `limit`. What must happen does so once in a scene, also while it is skipped; the others once in each pass.
+fn _pass[T: real.Real](r: Run[T], limit: long, skipping: bool) {
+	let cues = r.sheet.cues
+	let count = len(cues)/scene_rules.CUE
+	while r.s[CURSOR]<count {
+		let c = scene_rules.CUE*int(r.s[CURSOR])
+		if scene_rules.when(cues, c)>=limit { return }
+		r.s[CURSOR] += 1
+		if scene_rules.needed(cues, c) {
+			if let more = _put(r.l.done, cues[c]) {
+				r.l.done = more
+				r.changed |= _DONE
+				_emit(r, c, skipping)
+			}
+		} else if skipping {
+			if scene_rules.reported(scene_rules.kind(cues, c)) { _record(r, cues[c], true) }
+			r.left_out += 1
+		} else { _emit(r, c, false) }
+	}
+}
+
+fn _arrived(how: long) -> bool = how==THERE||how==MOVED
+
+fn _met[T: real.Real](r: Run[T], w: int) -> bool {
+	let waits = r.sheet.waits
+	let people = r.l.people
+	if waits[w]==scene_rules.THERE {
+		let count = int(waits[w+4])
+		if count==0 {
+			for i in 0..len(people)/PERSON { if !_arrived(people[PERSON*i+3]) { return false } }
+			return true
+		}
+		for i in 0..count { if !_arrived(people[_find(people, PERSON, r.sheet.listed[int(waits[w+3])+i])+3]) { return false } }
+		return true
+	}
+	let c = _find(r.l.records, RECORD, waits[w+1])
+	if c<0 { return false }
+	if r.l.records[c+3]!=0||r.l.records[c+2]>=0 { return true }
+	if waits[w]!=scene_rules.MARKER { return false }
+	let markers = r.l.markers
+	for i in 0..len(markers)/2 { if markers[2*i]==waits[w+1]&&markers[2*i+1]==waits[w+2] { return true } }
+	return false
+}
+
+fn _check[T: real.Real](r: Run[T]) {
+	let y = scene_rules.SYNC*int(r.stops[scene_rules.STOP*int(r.s[NEXT])+2])
+	let syncs = r.sheet.syncs
+	var met = true
+	for i in 0..int(syncs[y+5]) {
+		if !_met(r, int(syncs[y+4])+scene_rules.WAIT*i) {
+			met = false
+			break
+		}
+	}
+	if !met&&r.tick<r.s[DEADLINE] { return }
+	_tell(r, _SYNC_RELEASED, syncs[y], 0, 0, met ? 0 : 1)
+	r.s[PHASE] = PLAYING
+	r.s[NEXT] += 1
+}
+
+fn _activate[T: real.Real](r: Run[T], i: int) {
+	let s = r.s
+	let stop = scene_rules.STOP*i
+	let row = int(r.stops[stop+2])
+	s[STOPPED] = r.tick
+	if r.stops[stop+1]==0 {
+		let y = scene_rules.SYNC*row
+		let syncs = r.sheet.syncs
+		s[PHASE] = WAITING
+		s[DEADLINE] = r.tick+syncs[y+2]&_WORD
+		s[LAST] = long(i+1)
+		_tell(r, _SYNC, syncs[y], 0, 0, syncs[y+1])
+		if syncs[y+3]!=0 { _tell(r, _SNAPSHOT, syncs[y], 0, 0, 1) }
+		_check(r)
+		return
+	}
+	let q = quick_events.DEF*row
+	let keys = r.sheet.keys
+	s[PHASE] = PRESSING
+	quick_events.start(keys, q, r.sheet.steps, s, OPTIONS, r.tick, s, KEYS)
+	_tell(r, _PROMPT, keys[q], keys[q+3], 0, keys[q+2])
+	if s[OPTIONS+4]!=0 { _resolve(r, quick_events.AUTO) }
+}
+
+fn _finish[T: real.Real](r: Run[T], how: int) {
+	let s = r.s
+	for i in 0..len(r.l.people)/PERSON { _lock(r, PERSON*i, false) }
+	_cancel(r)
+	if how!=ABORTED&&r.after { _tell(r, _SNAPSHOT, 0, 0, 0, 2) }
+	_tell(r, how==ABORTED ? _ABORTED : _FINISHED, s[SCENE], 0, 0, long(how))
+	s[BEFORE] = s[SCENE]
+	s[ENDED] = long(how)
+	for i in 0..COMMAND { s[i] = 0 }
+	_no_keys(s)
+	r.l.done = []
+	r.l.records = []
+	r.l.markers = []
+	r.l.people = []
+	r.changed |= _DONE|_RECORDS|_PEOPLE
+	let queue = r.l.queue
+	if len(queue)==0 { return }
+	let from = QUEUED
+	r.l.queue = slice(queue, from, len(queue))
+	r.changed |= _QUEUE
+	_begin(r, queue[0], int(queue[1]), r.l.ties, int(queue[2]), int(queue[3]))
+}
+
+fn _no_keys(s: [long]) {
+	for i in 0..quick_events.PROGRESS { s[KEYS+i] = 0 }
+	s[KEYS+12] = 1000
+}
+
+// A scene waits for the next tick. `other` is its row.
+fn _begin[T: real.Real](r: Run[T], scene: long, other: int, ties: [long], from, count: int) {
+	let s = r.s
+	let o = OTHER*other
+	s[SCENE] = scene
+	s[VERSION] = r.others[o+1]
+	s[PHASE] = PENDING
+	s[TRIGGERED] = r.tick
+	r.after = r.others[o+3]!=0
+	if len(r.l.results)>0 {
+		r.l.results = []
+		r.changed |= _RESULTS
+	}
+	var people: [long] = []
+	let first = _people_of(r, other)
+	for i in 0..int(r.others[o+4]) { _person(people, r.others_people[first+i]) }
+	for i in 0..count {
+		let who = ties[from+TIE*i]
+		if _find(people, PERSON, who)<0 { people = _with(people, who) }
+		people[_find(people, PERSON, who)+1] = ties[from+TIE*i+1]
+	}
+	r.l.people = people
+	r.changed |= _PEOPLE
+	_tell(r, _TRIGGERED, scene, 0, 0, 0)
+	if r.others[o+2]!=0 { _tell(r, _SNAPSHOT, 0, 0, 0, 0) }
+}
+
+fn _person(people: [long], who: long) {
+	push(people, who)
+	for _ in 1..PERSON { push(people, 0) }
+}
+
+fn _with(people: [long], who: long) -> [long] {
+	var out: [long] = []
+	var put = false
+	for i in 0..len(people)/PERSON+1 {
+		let p = PERSON*i
+		if !put&&(p==len(people)||people[p]>who) {
+			_person(out, who)
+			put = true
+		}
+		if p<len(people) { for k in 0..PERSON { push(out, people[p+k]) } }
+	}
+	return out
+}
+
+fn _people_of[T: real.Real](r: Run[T], other: int) -> int {
+	var first = 0
+	for i in 0..other { first += int(r.others[OTHER*i+4]) }
+	return first
+}
+
+fn _trigger[T: real.Real](r: Run[T], scene: long, other: int, ties: [long], from, count: int, cue: long) {
+	var ok = other>=0
+	if ok {
+		let first = _people_of(r, other)
+		for i in 0..count {
+			var known = false
+			for k in 0..int(r.others[OTHER*other+4]) { if r.others_people[first+k]==ties[from+TIE*i] { known = true } }
+			if !known { ok = false }
+		}
+	}
+	if ok&&r.s[PHASE]==IDLE {
+		_begin(r, scene, other, ties, from, count)
+		return
+	}
+	if !ok||len(r.l.queue)>=QUEUED*QUEUE {
+		_raw(r, _TRIGGER_IGNORED, scene, scene, cue, 0, 0, 0, 0)
+		return
+	}
+	var queue = r.l.queue
+	var bound = r.l.ties
+	push(queue, scene)
+	push(queue, long(other))
+	push(queue, long(len(bound)))
+	push(queue, long(count))
+	for i in 0..TIE*count { push(bound, ties[from+i]) }
+	r.l.queue = queue
+	r.l.ties = bound
+	r.changed |= _QUEUE
+	_raw(r, _QUEUED, scene, scene, cue, 0, 0, 0, 0)
+}
+
+fn _play[T: real.Real](r: Run[T]) {
+	r.s[PHASE] = PLAYING
+	r.s[AT] = 0
+	r.fresh = true
+	_settle(r)
+}
+
+fn _start[T: real.Real](r: Run[T]) {
+	_tell(r, _STARTED, r.s[SCENE], 0, 0, 0)
+	r.s[PHASE] = STAGING
+	r.fresh = true
+	let actors = r.sheet.actors
+	for i in 0..len(actors)/scene_rules.ACTOR {
+		let a = scene_rules.ACTOR*i
+		let p = _find(r.l.people, PERSON, actors[a])
+		if actors[a+3]!=0 { _lock(r, p, true) }
+		if actors[a+2]!=0 { _move(r, p, actors[a+2], false) }
+	}
+}
+
+fn _stage[T: real.Real](r: Run[T], input: Input[T]) {
+	let actors = r.sheet.actors
+	for i in 0..len(actors)/scene_rules.ACTOR {
+		let a = scene_rules.ACTOR*i
+		let people = r.l.people
+		let p = _find(people, PERSON, actors[a])
+		if people[p+3]!=WALKS { continue }
+		var there = _find(input.arrived, 1, actors[a])>=0
+		let k = _find(input.standing, 1, actors[a])
+		let m = _find(r.sheet.marks, scene_rules.MARK, people[p+2])
+		if k>=0&&m>=0 {
+			let places = r.sheet.places
+			let at = scene_rules.PLACE*(m/scene_rules.MARK)
+			let x = input.spots[3*k]-places[at]
+			let y = input.spots[3*k+1]-places[at+1]
+			let z = input.spots[3*k+2]-places[at+2]
+			if !(places[at+3]*places[at+3]<x*x+y*y+z*z) { there = true }
+		}
+		if there {
+			people[p+3] = THERE
+			r.changed |= _PEOPLE
+			_tell(r, _IN_POSITION, people[p], people[p+2], people[p], 0)
+			continue
+		}
+		if r.tick<people[p+4] { continue }
+		if actors[a+5]==0 { _teleport(r, p) } else if actors[a+5]==1 {
+			people[p+3] = LATE
+			r.changed |= _PEOPLE
+			_tell(r, _LATE, people[p], people[p+2], people[p], 0)
+		} else {
+			_finish(r, ABORTED)
+			return
+		}
+	}
+	if r.s[PHASE]!=STAGING { return }
+	for i in 0..len(r.l.people)/PERSON { if r.l.people[PERSON*i+3]==WALKS { return } }
+	_play(r)
+}
+
+fn _teleport_all[T: real.Real](r: Run[T]) {
+	for i in 0..len(r.l.people)/PERSON { if r.l.people[PERSON*i+3]==WALKS { _teleport(r, PERSON*i) } }
+}
+
+fn _rewind[T: real.Real](r: Run[T], stop: int, at: long) {
+	let s = r.s
+	let cues = r.sheet.cues
+	let count = len(cues)/scene_rules.CUE
+	s[AT] = at
+	s[NEXT] = long(stop)
+	var c = 0
+	while c<count&&scene_rules.when(cues, scene_rules.CUE*c)<at { c += 1 }
+	s[CURSOR] = long(c)
+	let old = r.l.records
+	var kept: [long] = []
+	for i in 0..len(old)/RECORD {
+		let k = _find(cues, scene_rules.CUE, old[RECORD*i])
+		if k>=scene_rules.CUE*c&&!scene_rules.needed(cues, k) {
+			_forget(r, old[RECORD*i])
+			continue
+		}
+		for j in 0..RECORD { push(kept, old[RECORD*i+j]) }
+	}
+	if len(kept)!=len(old) {
+		r.l.records = kept
+		r.changed |= _RECORDS
+	}
+	s[LAST] = 0
+	for i in 0..stop { if r.stops[scene_rules.STOP*i+1]==0 { s[LAST] = long(i+1) } }
+	s[PHASE] = PLAYING
+	_no_keys(s)
+	_cancel(r)
+}
+
+fn _result[T: real.Real](r: Run[T], id: long, how: int) {
+	r.changed |= _RESULTS
+	let old = r.l.results
+	let i = _find(old, RESULT, id)
+	if i>=0 {
+		old[i+1] = long(how)
+		return
+	}
+	var out: [long] = []
+	var put = false
+	for k in 0..len(old)/RESULT+1 {
+		let o = RESULT*k
+		if !put&&(o==len(old)||old[o]>id) {
+			push(out, id)
+			push(out, long(how))
+			put = true
+		}
+		if o<len(old) {
+			push(out, old[o])
+			push(out, old[o+1])
+		}
+	}
+	r.l.results = out
+}
+
+fn _resolve[T: real.Real](r: Run[T], how: int) {
+	let s = r.s
+	let q = quick_events.DEF*int(r.stops[scene_rules.STOP*int(s[NEXT])+2])
+	let keys = r.sheet.keys
+	_result(r, keys[q], how)
+	_no_keys(s)
+	s[PHASE] = PLAYING
+	_tell(r, _RESOLVED, keys[q], keys[q+3], 0, long(how))
+	let good = how==quick_events.SUCCESS||how==quick_events.PERFECT||how==quick_events.AUTO
+	if !good&&keys[q+13]!=0 {
+		_finish(r, ABORTED)
+		return
+	}
+	let to = keys[q+(good ? 11 : 12)]
+	if to==0 {
+		s[NEXT] += 1
+		return
+	}
+	for i in 0..len(r.stops)/scene_rules.STOP {
+		let stop = scene_rules.STOP*i
+		if r.stops[stop+1]!=0||r.stops[stop+3]!=to { continue }
+		_tell(r, _BRANCH, to, keys[q], 0, long(how))
+		// Forward skips what lies between, backward tries again.
+		if i>s[NEXT] {
+			s[NEXT] += 1
+			_skip(r, i, r.stops[stop], false)
+		} else { _rewind(r, i, r.stops[stop]) }
+		return
+	}
+}
+
+// Ahead to a stop: keys on the way count as skipped, what must happen happens, waits for what was skipped are over.
+fn _skip[T: real.Real](r: Run[T], stop: int, at: long, with_it: bool) {
+	let s = r.s
+	for i in int(s[NEXT])..stop {
+		let k = scene_rules.STOP*i
+		if r.stops[k+1]==0 { continue }
+		_result(r, r.stops[k+3], quick_events.SKIPPED)
+		_tell(r, _RESOLVED, r.stops[k+3], 0, 0, quick_events.SKIPPED)
+	}
+	_no_keys(s)
+	s[PHASE] = PLAYING
+	_teleport_all(r)
+	_pass(r, with_it ? at+1 : at, true)
+	s[AT] = at
+	s[NEXT] = long(stop)
+	_cancel(r)
+	_settle(r)
+}
+
+fn _settle[T: real.Real](r: Run[T]) {
+	let s = r.s
+	let count = len(r.stops)/scene_rules.STOP
+	while s[PHASE]==PLAYING {
+		if s[NEXT]<count {
+			let stop = int(s[NEXT])
+			let when = r.stops[scene_rules.STOP*stop]
+			if when<=s[AT] {
+				_pass(r, when, false)
+				_activate(r, stop)
+				continue
+			}
+		}
+		_pass(r, s[AT]+1, false)
+		if s[AT]>=r.sheet.head[4]&&s[NEXT]>=count { _finish(r, s[LEFT_OUT]!=0 ? SKIPPED : COMPLETED) }
+		return
+	}
+}
+
+fn _advance[T: real.Real](r: Run[T], steps: long) {
+	let s = r.s
+	let end = r.sheet.head[4]
+	var left = steps
+	while left>0&&s[PHASE]==PLAYING {
+		let limit = s[NEXT]<len(r.stops)/scene_rules.STOP ? min(r.stops[scene_rules.STOP*int(s[NEXT])], end) : end
+		let move = min(left, limit-s[AT])
+		s[AT] += move
+		left -= move
+		_settle(r)
+		if move==0 { return }
+	}
+}
+
+fn _next_wait[T: real.Real](r: Run[T], from: long) -> int {
+	for i in int(from)..len(r.stops)/scene_rules.STOP { if r.stops[scene_rules.STOP*i+1]==0 { return i } }
+	return -1
+}
+
+const DO_SCENE = 0
+const DO_CUE = 1
+const DO_PAUSE = 2
+const DO_UNPAUSE = 3
+const DO_SKIP = 4
+const DO_SKIP_SCENE = 5
+const DO_SEEK = 6
+const DO_ABORT = 7
+const DO_RESUME = 8
+
+fn _ignore[T: real.Real](r: Run[T], sequence, value, kind: long) = _raw(r, _COMMAND_IGNORED, r.s[SCENE], sequence, value, 0, 0, kind, 0)
+
+fn _command[T: real.Real](r: Run[T], input: Input[T], c, first: int) {
+	let s = r.s
+	let row = input.orders
+	let kind = row[c+1]
+	let value = row[c+2]
+	if kind==DO_SCENE||kind==DO_CUE {
+		let cue = kind==DO_CUE ? value : 0
+		if kind==DO_CUE&&row[c+3]==0 {
+			_raw(r, _TRIGGER_IGNORED, 0, 0, value, 0, 0, 0, 0)
+			return
+		}
+		_trigger(r, row[c+3], int(row[c+4]), input.ties, first, int(row[c+5]), cue)
+		return
+	}
+	let active = s[PHASE]!=IDLE
+	if kind==DO_PAUSE&&active&&s[PAUSED]==0||kind==DO_UNPAUSE&&s[PAUSED]!=0 {
+		s[PAUSED] = kind==DO_PAUSE ? 1 : 0
+		_tell(r, kind==DO_PAUSE ? _PAUSED : _UNPAUSED, 0, 0, 0, 0)
+		return
+	}
+	if kind==DO_ABORT&&active {
+		_finish(r, ABORTED)
+		return
+	}
+	if kind==DO_PAUSE||kind==DO_UNPAUSE||kind==DO_ABORT||!active||s[PAUSED]!=0||s[PHASE]==PENDING {
+		_ignore(r, row[c], value, kind)
+		return
+	}
+	let stops = r.stops
+	let end = r.sheet.head[4]
+	let may = r.sheet.head[5]!=0
+	if kind==DO_RESUME {
+		if s[PHASE]==STAGING {
+			for i in 0..len(r.l.people)/PERSON { if r.l.people[PERSON*i+3]==WALKS { _move(r, PERSON*i, r.l.people[PERSON*i+2], false) } }
+			_tell(r, _RESUMED, 0, 0, 0, 0)
+			return
+		}
+		let last = int(s[LAST])-1
+		let sync = last>=0 ? stops[scene_rules.STOP*last+3] : 0
+		_rewind(r, max(last, 0), last>=0 ? stops[scene_rules.STOP*last] : 0)
+		_tell(r, _RESUMED, sync, 0, 0, s[AT])
+		_settle(r)
+		return
+	}
+	if kind==DO_SEEK {
+		let ahead = value>s[AT]||value==s[AT]&&s[PHASE]==PLAYING
+		if s[PHASE]==STAGING||value<0||value>end||ahead&&!may {
+			_ignore(r, row[c], value, kind)
+			return
+		}
+		var j = ahead ? int(s[NEXT]) : 0
+		while j<len(stops)/scene_rules.STOP&&stops[scene_rules.STOP*j]<value { j += 1 }
+		_tell(r, _SEEKED, 0, 0, 0, value)
+		if ahead { _skip(r, j, value, false) } else {
+			_rewind(r, j, value)
+			_settle(r)
+		}
+		return
+	}
+	if !may {
+		_ignore(r, row[c], value, kind)
+		return
+	}
+	if s[PHASE]==STAGING {
+		_teleport_all(r)
+		if kind==DO_SKIP {
+			_tell(r, _SKIPPED, 0, 0, 0, 0)
+			_play(r)
+			return
+		}
+		s[PHASE] = PLAYING
+		s[AT] = 0
+	}
+	let to = kind==DO_SKIP ? _next_wait(r, s[PHASE]==PLAYING ? s[NEXT] : s[NEXT]+1) : -1
+	_tell(r, _SKIPPED, to>=0 ? stops[scene_rules.STOP*to+3] : 0, 0, 0, 0)
+	if to>=0 { _skip(r, to, stops[scene_rules.STOP*to], false) } else {
+		s[LEFT_OUT] = 1
+		_skip(r, len(stops)/scene_rules.STOP, end, true)
+	}
+}
+
+// Is what the host tells of a cue true? Gives its record, or -1.
+fn _told[T: real.Real](r: Run[T], cue, at: long, marker: bool) -> int {
+	let c = r.s[SCENE]==0 ? -1 : _find(r.sheet.cues, scene_rules.CUE, cue)
+	let i = _find(r.l.records, RECORD, cue)
+	if c>=0&&i>=0&&(!marker||scene_rules.kind(r.sheet.cues, c)==scene_rules.ANIMATION)&&r.l.records[i+3]==0&&at>=r.l.records[i+1]&&at<=r.tick { return i }
+	_raw(r, _REPORT_IGNORED, r.s[SCENE], cue, 0, 0, 0, marker ? 1 : 0, 0)
+	return -1
+}
+
+fn _reports[T: real.Real](r: Run[T], input: Input[T]) {
+	for i in 0..len(input.finished)/2 {
+		let at = input.finished[2*i+1]&_WORD
+		let k = _told(r, input.finished[2*i], at, false)
+		if k>=0&&r.l.records[k+2]<0 {
+			r.l.records[k+2] = at
+			r.changed |= _RECORDS
+		}
+	}
+	for i in 0..len(input.markers)/3 {
+		let cue = input.markers[3*i]
+		let marker = input.markers[3*i+1]
+		if _told(r, cue, input.markers[3*i+2]&_WORD, true)<0 { continue }
+		let old = r.l.markers
+		var at = 0
+		while at<len(old)&&(old[at]<cue||old[at]==cue&&old[at+1]<marker) { at += 2 }
+		if at<len(old)&&old[at]==cue&&old[at+1]==marker { continue }
+		var out: [long] = []
+		for j in 0..at { push(out, old[j]) }
+		push(out, cue)
+		push(out, marker)
+		for j in at..len(old) { push(out, old[j]) }
+		r.l.markers = out
+		r.changed |= _RECORDS
+	}
+}
+
+// While it is paused all that is counted from a tick moves with the time.
+fn _shift[T: real.Real](r: Run[T], ticks: long) {
+	let s = r.s
+	if ticks==0 { return }
+	if s[PHASE]==WAITING { s[DEADLINE] = s[DEADLINE]+ticks&_WORD }
+	if s[PHASE]==PRESSING {
+		s[KEYS+1] = s[KEYS+1]+ticks&_WORD
+		s[KEYS+2] = s[KEYS+2]+ticks&_WORD
+		if s[KEYS+13]!=0 { s[KEYS+11] = s[KEYS+11]+ticks&_WORD }
+	}
+	let people = r.l.people
+	for i in 0..len(people)/PERSON {
+		let p = PERSON*i
+		if people[p+3]==WALKS {
+			people[p+4] = people[p+4]+ticks&_WORD
+			r.changed |= _PEOPLE
+		}
+	}
+}
+
+fn sound_input[T: real.Real](s: [long], tick: long, input: Input[T]) -> bool {
+	let n = len(input.orders)/ORDER
+	if n>INPUTS||len(input.finished)>2*INPUTS||len(input.markers)>3*INPUTS||len(input.standing)>scene_rules.ACTORS||len(input.arrived)>scene_rules.ACTORS||
+		len(input.keys)>quick_events.INPUT*INPUTS||len(input.steps)>2*time_domains.DOMAINS||len(input.options)>0&&!quick_events.sound_options(input.options, 0) { return false }
+	var tie = 0
+	for i in 0..n {
+		let o = ORDER*i
+		if input.orders[o]==0||input.orders[o+1]>DO_RESUME||!sound_ties(input.ties, tie, int(input.orders[o+5])) { return false }
+		tie += TIE*int(input.orders[o+5])
+	}
+	for i in 0..len(input.finished)/2 { if input.finished[2*i]<=0 { return false } }
+	for i in 0..len(input.markers)/3 { if input.markers[3*i]<=0||input.markers[3*i+1]<=0 { return false } }
+	for i in 0..len(input.standing) {
+		if input.standing[i]<=0||!scene_rules.bounded(input.spots, 3*i) { return false }
+		for j in 0..i { if input.standing[j]==input.standing[i] { return false } }
+	}
+	for a in input.arrived { if a<=0 { return false } }
+	var before = s[BEGUN]!=0 ? s[TICK]+1&_WORD : 0
+	for i in 0..len(input.keys)/quick_events.INPUT {
+		let at = input.keys[quick_events.INPUT*i]&_WORD
+		if input.keys[quick_events.INPUT*i+1]<=0||at<before||at>tick { return false }
+		before = at
+	}
+	for i in 0..len(input.steps)/2 { if input.steps[2*i]<=0||input.steps[2*i+1]<0||input.steps[2*i+1]>time_domains.FASTEST*_WORD { return false } }
+	return true
+}
+
+// The order of the commands by their sequence, or [-1] if two have the same.
+fn _in_order(orders: [long]) -> [int] {
+	let n = len(orders)/ORDER
+	let out = array(n, 0)
+	for i in 0..n { out[i] = i }
+	var up = true
+	for i in 1..n { if u64(orders[ORDER*i])<=u64(orders[ORDER*(i-1)]) { up = false } }
+	if up { return out }
+	sort_by(out, i => u64(orders[ORDER*i]))
+	for i in 1..n { if orders[ORDER*out[i]]==orders[ORDER*out[i-1]] { return [-1] } }
+	return out
+}
+
+const ANSWER = 12 // sizes of the events, the presets, the tags, the lists, then cues left out and what changed
+
+// One tick. `s` changes in place; the lists come back in the answer. [] refuses and changes nothing.
+fn step[T: real.Real](s: [long], l: Lists, sheet: scene_rules.Sheet[T], others, others_people: [long], tick: long, input: Input[T]) -> [long] {
+	let none: [long] = []
+	if s[BEGUN]!=0&&tick<=s[TICK]||!sound_input(s, tick, input)||!sound(s, l) { return none }
+	let order = _in_order(input.orders)
+	if len(order)>0&&order[0]<0 { return none }
+	let stops = scene_rules.stops(sheet.syncs, sheet.keys)
+	if !fits(s, l, sheet, stops) { return none }
+	let r = Run {
+		s, l, sheet, stops, others, others_people, tick, fresh: false, after: s[SCENE]!=0&&sheet.head[7]!=0,
+		events: [], asks: [], cancels: [], left_out: 0, changed: 0,
+	}
+	let gap = s[BEGUN]!=0 ? tick-s[TICK] : 1
+	let paused = s[PAUSED]!=0
+	s[TICK] = tick
+	s[BEGUN] = 1
+	for i in 0..len(input.options) { s[OPTIONS+i] = input.options[i] }
+	let first = array(len(order), 0)
+	for i in 1..len(order) { first[i] = first[i-1]+TIE*int(input.orders[ORDER*(i-1)+5]) }
+	for i in order {
+		let c = ORDER*i
+		if u64(input.orders[c])<=u64(s[COMMAND]) {
+			_ignore(r, input.orders[c], input.orders[c+2], input.orders[c+1])
+			continue
+		}
+		s[COMMAND] = input.orders[c]
+		_command(r, input, c, first[i])
+	}
+	_reports(r, input)
+	// Ticks that were left out keep the pause of before, this one has the new one.
+	_shift(r, (paused ? gap-1 : 0)+(s[PAUSED]!=0 ? 1 : 0))
+	if s[PAUSED]==0 {
+		if s[PHASE]==PENDING&&tick>s[TRIGGERED] { _start(r) }
+		if s[PHASE]>=STAGING { _stage(r, input) }
+		if s[PHASE]==PRESSING {
+			let q = quick_events.DEF*int(stops[scene_rules.STOP*int(s[NEXT])+2])
+			let how = quick_events.judge(sheet.keys, q, sheet.steps, s, KEYS, input.keys, tick)
+			if how!=quick_events.NONE { _resolve(r, how) }
+		}
+		if s[PHASE]==WAITING { _check(r) }
+		if s[PHASE]==PLAYING { _settle(r) }
+		if s[PHASE]==PLAYING&&!r.fresh {
+			let clock = sheet.head[3]
+			var steps = clock!=0 ? 0 : gap
+			if clock!=0 { for i in 0..len(input.steps)/2 { if input.steps[2*i]==clock { steps = input.steps[2*i+1] } } }
+			_advance(r, steps)
+		}
+	}
+	return _answer(r)
+}
+
+fn _answer[T: real.Real](r: Run[T]) -> [long] {
+	let l = r.l
+	let c = r.changed
+	let none: [long] = []
+	let parts = [
+		r.events, r.asks, r.cancels, c&_DONE!=0 ? l.done : none, c&_RECORDS!=0 ? l.records : none, c&_RECORDS!=0 ? l.markers : none,
+		c&_PEOPLE!=0 ? l.people : none, c&_RESULTS!=0 ? l.results : none, c&_QUEUE!=0 ? l.queue : none, c&_QUEUE!=0 ? l.ties : none,
+	]
+	var size = ANSWER
+	for p in parts { size += len(p) }
+	let out = array(size, long(0))
+	var at = ANSWER
+	for i in 0..len(parts) {
+		let p = parts[i]
+		out[i] = long(len(p))
+		for k in 0..len(p) { out[at+k] = p[k] }
+		at += len(p)
+	}
+	out[10] = r.left_out
+	out[11] = long(c)
+	return out
+}

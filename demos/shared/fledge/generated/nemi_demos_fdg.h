@@ -77,6 +77,22 @@ FL_STATIC_ASSERT(offsetof(DemosBurst, y) == 4);
 FL_STATIC_ASSERT(offsetof(DemosBurst, z) == 8);
 FL_STATIC_ASSERT(offsetof(DemosBurst, age) == 12);
 FL_STATIC_ASSERT(offsetof(DemosBurst, radius) == 16);
+#ifndef FLEDGE_vec3
+#define FLEDGE_vec3
+typedef struct vec3 { float x; float y; float z; } vec3; /* fields: largest first, as Fledge keeps them */
+#endif
+FL_STATIC_ASSERT(sizeof(vec3) == 12);
+FL_STATIC_ASSERT(FL_ALIGNOF(vec3) == 4);
+FL_STATIC_ASSERT(offsetof(vec3, x) == 0);
+FL_STATIC_ASSERT(offsetof(vec3, y) == 4);
+FL_STATIC_ASSERT(offsetof(vec3, z) == 8);
+typedef struct DemosXrHit { float x; float y; float z; int32_t kind; } DemosXrHit; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(DemosXrHit) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(DemosXrHit) == 4);
+FL_STATIC_ASSERT(offsetof(DemosXrHit, x) == 0);
+FL_STATIC_ASSERT(offsetof(DemosXrHit, y) == 4);
+FL_STATIC_ASSERT(offsetof(DemosXrHit, z) == 8);
+FL_STATIC_ASSERT(offsetof(DemosXrHit, kind) == 12);
 #ifndef FL_TYPE_fl_arr_f32
 #define FL_TYPE_fl_arr_f32
 typedef struct { float *ptr; int64_t len; } fl_arr_f32;
@@ -91,6 +107,16 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_int) == FL_ALIGNOF(int64_t));
 #define FL_TYPE_fl_arr_vec4
 typedef struct { vec4 *ptr; int64_t len; } fl_arr_vec4;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_vec4) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_u8
+#define FL_TYPE_fl_arr_u8
+typedef struct { uint8_t *ptr; int64_t len; } fl_arr_u8;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_u8) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_long
+#define FL_TYPE_fl_arr_long
+typedef struct { int64_t *ptr; int64_t len; } fl_arr_long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_long) == FL_ALIGNOF(int64_t));
 #endif
 
 /* the library: nemi_demos_fdg_init is optional (the first call does it); see spec/export.md */
@@ -158,6 +184,42 @@ fl_arr_vec4 nemi_demos_composer(float t, float camera, fl_str names, fl_arr_f32 
 fl_arr_vec4 nemi_demos_plate_stand(float middle);
 /* the result lives until the call after next on this thread: copy it, or call nemi_demos_fdg_keep() to keep it until nemi_demos_fdg_thread_end() */
 fl_arr_vec4 nemi_demos_plinths(float gap, float high);
+/* the result lives until the call after next on this thread: copy it, or call nemi_demos_fdg_keep() to keep it until nemi_demos_fdg_thread_end() */
+fl_arr_u8 nemi_demos_plate_painting(void);
+/* the result lives until the call after next on this thread: copy it, or call nemi_demos_fdg_keep() to keep it until nemi_demos_fdg_thread_end() */
+fl_str nemi_demos_plate_recipe(int32_t columns, fl_arr_f32 hits, int32_t strength, int32_t radius);
+/* the result lives until the call after next on this thread: copy it, or call nemi_demos_fdg_keep() to keep it until nemi_demos_fdg_thread_end() */
+fl_arr_f32 nemi_demos_plate_corners(int32_t columns, fl_arr_f32 points, float middle);
+/* the result lives until the call after next on this thread: copy it, or call nemi_demos_fdg_keep() to keep it until nemi_demos_fdg_thread_end() */
+fl_arr_int nemi_demos_plate_triangles(int32_t columns, int32_t rows);
+/* the result lives until the call after next on this thread: copy it, or call nemi_demos_fdg_keep() to keep it until nemi_demos_fdg_thread_end() */
+fl_arr_f32 nemi_demos_plate_lines(int32_t columns, fl_arr_f32 points, float middle);
+vec4 nemi_demos_leaf(fl_str name, int32_t season);
+/* the result lives until the call after next on this thread: copy it, or call nemi_demos_fdg_keep() to keep it until nemi_demos_fdg_thread_end() */
+fl_arr_vec4 nemi_demos_season_ground(int32_t season);
+/* the result lives until the call after next on this thread: copy it, or call nemi_demos_fdg_keep() to keep it until nemi_demos_fdg_thread_end() */
+fl_arr_vec4 nemi_demos_wood(int32_t count);
+/* the result lives until the call after next on this thread: copy it, or call nemi_demos_fdg_keep() to keep it until nemi_demos_fdg_thread_end() */
+fl_arr_vec4 nemi_demos_plot_ground(float moisture, bool meadow);
+vec4 nemi_demos_plant(float foliage, bool meadow);
+/* the result lives until the call after next on this thread: copy it, or call nemi_demos_fdg_keep() to keep it until nemi_demos_fdg_thread_end() */
+fl_arr_vec4 nemi_demos_clump(float size);
+/* the result lives until the call after next on this thread: copy it, or call nemi_demos_fdg_keep() to keep it until nemi_demos_fdg_thread_end() */
+fl_arr_vec4 nemi_demos_tussock(fl_arr_int paint);
+vec3 nemi_demos_sign(float size, float time, bool meadow);
+/* the result lives until the call after next on this thread: copy it, or call nemi_demos_fdg_keep() to keep it until nemi_demos_fdg_thread_end() */
+fl_arr_int nemi_demos_compared(fl_arr_long rows);
+DemosXrHit nemi_demos_xr_ray(float ax, float ay, float az, float bx, float by, float bz);
+/* the result lives until the call after next on this thread: copy it, or call nemi_demos_fdg_keep() to keep it until nemi_demos_fdg_thread_end() */
+fl_arr_vec4 nemi_demos_xr_hands(float step, float info_x, float info_y, float info_z, float menu_x, float menu_y, float menu_z);
+/* the result lives until the call after next on this thread: copy it, or call nemi_demos_fdg_keep() to keep it until nemi_demos_fdg_thread_end() */
+fl_arr_u8 nemi_demos_xr_brightness(int32_t width, int32_t height);
+/* the result lives until the call after next on this thread: copy it, or call nemi_demos_fdg_keep() to keep it until nemi_demos_fdg_thread_end() */
+fl_arr_u8 nemi_demos_xr_tones(int32_t width, int32_t height);
+/* the result lives until the call after next on this thread: copy it, or call nemi_demos_fdg_keep() to keep it until nemi_demos_fdg_thread_end() */
+fl_arr_f32 nemi_demos_xr_distances(int32_t width, int32_t height);
+/* the result lives until the call after next on this thread: copy it, or call nemi_demos_fdg_keep() to keep it until nemi_demos_fdg_thread_end() */
+fl_str nemi_demos_xr_panel(bool second);
 
 #ifdef __cplusplus
 }

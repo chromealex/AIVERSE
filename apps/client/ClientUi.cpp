@@ -1,3 +1,4 @@
+#include "engine/fledge/ClientMarks.h"
 #include "engine/view/PortraitOptions.h"
 // Client UI: the "game" data model behind engine/assets/ui/{menu,hud,lobby}.rml.
 // Everything here reads the simulation and turns clicks into Commands; layout and looks are in
@@ -676,21 +677,11 @@ void GameClient::buildTopBar(UiState& s) {
 }
 
 void GameClient::layoutCommandCard(UiState& state) {
-    std::set<std::string> pages;
-    bool configured = false;
-    for (const auto& action : state.card) {
-        if (!action.positioned) continue;
-        configured = true;
-        std::string path = action.page;
-        while (!path.empty() && pages.insert(path).second) {
-            const auto slash = path.rfind('/');
-            if (slash == std::string::npos) break;
-            path.resize(slash);
-        }
-    }
-    if (!configured) { cardPage_.clear(); return; }
-    if (!pages.count(cardPage_)) cardPage_.clear();
-    state.cardPage = cardPage_;
+    std::vector<std::string> used;
+    for (const auto& action : state.card) if (action.positioned) used.push_back(action.page);
+    if (used.empty()) { cardPage_.clear(); return; }
+    const auto pages = fledge::card::pages(used, cardPage_);
+    state.cardPage = cardPage_ = pages[0];
     const auto& layout = manifest_["commandCard"];
     std::vector<UiAction> grid, legacy;
     UiAction header;
@@ -713,36 +704,19 @@ void GameClient::layoutCommandCard(UiState& state) {
         action.id = addAction([this,dest] { cardPage_ = dest; });
         grid.push_back(std::move(action));
     };
-    for (const auto& path : pages) {
-        const auto slash = path.rfind('/');
-        const auto parent = slash == std::string::npos ? std::string{} : path.substr(0,slash);
-        if (parent != cardPage_) continue;
-        const auto& slot = layout["pages"][path];
-        navigation(path, slot.getStr("label", path.substr(slash == std::string::npos ? 0 : slash+1)), slot);
+    for (size_t i = 1; i < pages.size(); ++i) {
+        const auto& slot = layout["pages"][pages[i]];
+        navigation(pages[i], slot.getStr("label", fledge::card::name(pages[i])), slot);
     }
-    if (!cardPage_.empty()) {
-        const auto slash = cardPage_.rfind('/');
-        navigation(slash == std::string::npos ? "" : cardPage_.substr(0,slash),
-                   layout["back"].getStr("label", tr("meta.back")), layout["back"]);
+    if (!cardPage_.empty()) navigation(fledge::card::back(cardPage_), layout["back"].getStr("label", tr("meta.back")), layout["back"]);
+    std::vector<std::array<int, 2>> wanted;
+    for (const auto& a : grid) wanted.push_back({a.column, a.row});
+    const auto cells = fledge::card::cells(int(std::clamp<int64_t>(layout.getInt("columns", 4), 1, 16)), wanted);
+    for (size_t i = 0; i < grid.size(); ++i) {
+        grid[i].column = cells.at[i][0]; grid[i].row = cells.at[i][1];
+        grid[i].cellStyle = fledge::card::cellStyle(cells.at[i][0], cells.at[i][1], cells.columns);
     }
-    int columns = int(std::clamp<int64_t>(layout.getInt("columns", 4),1,16));
-    for (const auto& a : grid) columns = std::max(columns, a.column + 1);
-    std::set<int> occupied;
-    for (auto& a : grid) {
-        if (a.column < 0 || a.row < 0 || !occupied.insert(a.row*columns+a.column).second)
-            a.column = a.row = -1;
-    }
-    int next = 0, rows = 0;
-    for (auto& a : grid) {
-        if (a.column < 0) {
-            while (!occupied.insert(next).second) ++next;
-            a.column = next % columns; a.row = next / columns;
-        }
-        rows = std::max(rows, a.row+1);
-        a.cellStyle = fmt("left: %.4f%%; top: %ddp; width: %.4f%%;", 100.*a.column/columns,
-                          a.row*52, 100./columns);
-    }
-    state.cardGridStyle = fmt("height: %ddp;", rows*52);
+    state.cardGridStyle = fledge::card::cardStyle(cells.rows);
     state.card = std::move(legacy);
     for (auto& a : grid) state.card.push_back(std::move(a));
 }
@@ -1002,17 +976,13 @@ void GameClient::buildCommandCard(UiState& s) {
 
 void GameClient::buildOverlays(UiState& s) {
     const float k = platform::dpiScale(); // logical points -> context (framebuffer) pixels
-    if (boxing_ && std::hypot(mouseX_ - downX_, mouseY_ - downY_) > 6) {
-        const float x0 = std::min(downX_, mouseX_), y0 = std::min(downY_, mouseY_);
-        s.boxStyle = fmt("left: %.0fpx; top: %.0fpx; width: %.0fpx; height: %.0fpx;", x0 * k, y0 * k,
-                         std::abs(mouseX_ - downX_) * k, std::abs(mouseY_ - downY_) * k);
-    }
+    if (boxing_) s.boxStyle = fledge::marks::frame(downX_, downY_, mouseX_, mouseY_, k);
     for(const auto& counter:game::worldCounters(game::triggerState(sim_->world()).vars,manifest_["worldCounters"])) {
         render::float2 point;
         const float w=float(platform::windowWidth()),h=float(platform::windowHeight());
         if(!cam_.worldToScreen(counter.position,w,h,point)||point.x<0||point.y<0||point.x>=w||point.y>=h)continue;
         UiItem row;row.text=std::to_string(counter.value);
-        row.style=fmt("left: %.1fpx; top: %.1fpx; width: %.1fpx;",(point.x-32)*k,(point.y-14)*k,64*k);
+        row.style=fledge::marks::counter(point.x,point.y,k);
         s.worldCounters.push_back(std::move(row));
     }
     if(regionSwipe_->enabled) {
@@ -1022,39 +992,31 @@ void GameClient::buildOverlays(UiState& s) {
             row.text=tr(item.label);row.warn=!item.enabled;row.progress=item.progress();
             row.sub=tr("entity_action.price",Args().num("cost",item.cost))+" / "+
                 tr(item.remaining>0?"hud.cooldown_seconds":item.enabled?"hud.ready":"entity_action.unavailable",Args().num("seconds",item.remaining));
-            row.style=fmt("left: %.1fpx; top: %.1fpx; width: %.1fpx; height: %.1fpx;",box.x*k,box.y*k,box.w*k,box.h*k);
+            row.style=fledge::marks::button(box.x,box.y,box.w,box.h,k);
             s.entityActions.push_back(std::move(row));
         }
-        const auto color=GameView::playerColor(human_);
-        for(auto q:regionSwipe_->controlFlags(cam_,float(platform::windowWidth()),float(platform::windowHeight()))){
-            s.lines.push_back(fmt("left: %.1fpx; top: %.1fpx; width: %.1fpx; height: %.1fpx; background-color: #f5f5eb; border: 1px #142332;",(q.x-1)*k,(q.y-26)*k,2*k,26*k));
-            s.lines.push_back(fmt("left: %.1fpx; top: %.1fpx; width: %.1fpx; height: %.1fpx; background-color: rgb(%d,%d,%d); border: 1px white; border-radius: 2px;",(q.x+1)*k,(q.y-25)*k,19*k,13*k,int(color.x*255),int(color.y*255),int(color.z*255)));
-        }
-        const auto strokes=regionSwipe_->strokes(cam_,float(platform::windowWidth()),float(platform::windowHeight()),time_,[&](float x,float z){return view_->heightAt(mod().state(*sim_).grid,x,z);});
-        for(int layer=0;layer<2;++layer)for(const auto& stroke:strokes){
-            if(stroke.shadow!=(layer==0))continue;
-            const bool pass=layer==1;
-            auto a=stroke.a,b=stroke.b;float dx=(b.x-a.x)*k,dy=(b.y-a.y)*k,width=stroke.width*k;
-            const float light=.35f+.65f*stroke.highlight,tint=1-light;
-            const int red=pass?int((light+tint*color.x)*255):18,green=pass?int((light+tint*color.y)*255):31,blue=pass?int((light+tint*color.z)*255):46;
-            s.lines.push_back(fmt("left: %.1fpx; top: %.1fpx; width: %.1fpx; height: %.1fpx; margin-top: %.1fpx; border-radius: %.1fpx; background-color: rgb(%d,%d,%d); opacity: %.3f; transform: rotate(%.2fdeg);",a.x*k,a.y*k,std::max(.5f,std::hypot(dx,dy)),width,-width*.5f,stroke.shadow?0:width*.5f,red,green,blue,stroke.alpha,std::atan2(dy,dx)*57.29578f));
-        }
+        const auto team=GameView::playerColor(human_);
+        const fledge::marks::Colour color{team.x,team.y,team.z};
+        const auto lay=[&](std::vector<std::string> lines){for(auto& line:lines)s.lines.push_back(std::move(line));};
+        for(auto q:regionSwipe_->controlFlags(cam_,float(platform::windowWidth()),float(platform::windowHeight())))lay(fledge::marks::flag(q.x,q.y,k,color));
+        std::vector<fledge::marks::Stroke> strokes;
+        for(const auto& stroke:regionSwipe_->strokes(cam_,float(platform::windowWidth()),float(platform::windowHeight()),time_,[&](float x,float z){return view_->heightAt(mod().state(*sim_).grid,x,z);}))
+            strokes.push_back({stroke.a.x,stroke.a.y,stroke.b.x,stroke.b.y,stroke.width,stroke.highlight,stroke.alpha,stroke.shadow?1.f:0.f});
+        lay(fledge::marks::strokes(strokes,k,color));
         for(const auto& u:regionSwipe_->accepted()){
             float2 q;if(cam_.worldToScreen({float(u.x.toDouble()),.12f,float(u.z.toDouble())},float(platform::windowWidth()),float(platform::windowHeight()),q))
-                s.lines.push_back(fmt("left: %.1fpx; top: %.1fpx; width: %.1fpx; height: %.1fpx; margin-top: 0px; border: 2px #64ebffff; border-radius: %.1fpx; background-color: #46dcff40;",(q.x-7)*k,(q.y-7)*k,14*k,14*k,9*k));
+                s.lines.push_back(fledge::marks::ring(q.x,q.y,k,true));
         }
         for(const auto& u:regionSwipe_->preview()){
             float2 q;if(cam_.worldToScreen({float(u.x.toDouble()),.12f,float(u.z.toDouble())},float(platform::windowWidth()),float(platform::windowHeight()),q))
-                s.lines.push_back(fmt("left: %.1fpx; top: %.1fpx; width: %.1fpx; height: %.1fpx; margin-top: 0px; border: 2px #fff5aaff; border-radius: %.1fpx; background-color: #ffe67840;",(q.x-7)*k,(q.y-7)*k,14*k,14*k,9*k));
+                s.lines.push_back(fledge::marks::ring(q.x,q.y,k,false));
         }
         if(regionSwipe_->dragging) {
             const bool valid=regionSwipe_->valid();
             s.dispatchCount=valid?std::to_string(regionSwipe_->count()):"—";
             s.dispatchCaption=tr(valid?"controls.region_send":"controls.region_invalid");
             s.dispatchRatio=std::to_string(regionSwipe_->previewRatio())+"%";
-            const float x=std::clamp(mouseX_+22,8.0f,std::max(8.0f,float(platform::windowWidth())-204));
-            const float y=std::clamp(mouseY_-102,8.0f,std::max(8.0f,float(platform::windowHeight())-94));
-            s.dispatchStyle=fmt("left: %.0fpx; top: %.0fpx; color: %s;",x*k,y*k,!valid?"#ff9a90":regionSwipe_->favorable()?"#83e5ee":"#ffd58a");
+            s.dispatchStyle=fledge::marks::sent(mouseX_,mouseY_,float(platform::windowWidth()),float(platform::windowHeight()),k,valid,regionSwipe_->favorable());
         }
     }
     if (sendDrag_) {
@@ -1063,9 +1025,7 @@ void GameClient::buildOverlays(UiState& s) {
             float2 a;
             if (!t || !cam_.worldToScreen({float(t->pos.x.toDouble()), 0.5f, float(t->pos.z.toDouble())}, platform::windowWidth(), platform::windowHeight(), a))
                 continue;
-            const float dx = (mouseX_ - a.x) * k, dy = (mouseY_ - a.y) * k;
-            s.lines.push_back(fmt("left: %.1fpx; top: %.1fpx; width: %.1fpx; transform: rotate(%.2fdeg);", a.x * k, a.y * k,
-                                  std::hypot(dx, dy), std::atan2(dy, dx) * 57.29578f));
+            s.lines.push_back(fledge::marks::line(a.x, a.y, mouseX_, mouseY_, k));
         }
     }
     if (screen_ == Screen::Playing && possessedUnit().valid() && mode_ == Mode::Normal) {
@@ -1080,28 +1040,15 @@ void GameClient::buildOverlays(UiState& s) {
     }
     if (!s.modeHint.empty()) {
         const float width = platform::windowWidth(), height = platform::windowHeight();
-        const bool placeLeft = mouseX_ > width * .5f, placeAbove = mouseY_ > height * .5f;
-        const float dx = placeLeft ? width - mouseX_ : mouseX_;
-        const float dy = placeAbove ? height - mouseY_ : mouseY_;
-        const float hintWidth = std::min(320.f, width * .4f) * k;
-        if (campaignCamera_ && mode_ == Mode::Normal) {
-            s.hintStyle = fmt("left: %.0fpx; bottom: 55dp; width: %.0fpx; text-align: center;",
-                              (width * k - hintWidth) * .5f, hintWidth);
-        } else {
-            float offset = (dy + 8) * k;
-            // Keep the entire background clear of the score, including before
-            // the first pointer motion and when the bar wraps in translation.
-            if (!placeAbove && hudDoc_) {
-                if (auto* bar = hudDoc_->GetElementById("topbar"); bar && bar->IsVisible(true)) {
-                    const auto origin = bar->GetAbsoluteOffset(Rml::BoxArea::Border);
-                    const auto size = bar->GetBox().GetSize(Rml::BoxArea::Border);
-                    const float below = origin.y + size.y + 4 * k;
-                    if (below < height * k * .5f) offset = std::max(offset, below);
-                }
-            }
-            s.hintStyle = fmt("%s: %.0fpx; %s: %.0fpx; width: %.0fpx;", placeLeft ? "right" : "left",
-                              (dx + 12) * k, placeAbove ? "bottom" : "top", offset, hintWidth);
+        const bool still = campaignCamera_ && mode_ == Mode::Normal;
+        float below = 0;
+        // Keep the entire background clear of the score, including before
+        // the first pointer motion and when the bar wraps in translation.
+        if (!still && mouseY_ <= height * .5f && hudDoc_) {
+            if (auto* bar = hudDoc_->GetElementById("topbar"); bar && bar->IsVisible(true))
+                below = bar->GetAbsoluteOffset(Rml::BoxArea::Border).y + bar->GetBox().GetSize(Rml::BoxArea::Border).y + 4 * k;
         }
+        s.hintStyle = fledge::marks::hint(mouseX_, mouseY_, width, height, k, below, still);
     }
 }
 
