@@ -5,7 +5,6 @@ extern fn symbol(library: long, name: str) -> long = "nemi_system_symbol"
 extern fn call(f, a, b, c, d, e: long) -> long = "nemi_system_call"
 extern fn _call_row(f: long, a: [long]) -> long = "nemi_system_call_row"
 extern fn peek(address: long, bytes: int) -> long = "nemi_system_peek"
-extern fn cell() -> int = "nemi_system_cell" // bytes of an address: 8, or 4 on small phones
 extern fn errno() -> int = "nemi_system_errno" // of the last call
 extern fn copy(to, from, bytes: long) = "nemi_system_copy"
 extern fn at_bytes(a: [u8]) -> long = "nemi_system_address"

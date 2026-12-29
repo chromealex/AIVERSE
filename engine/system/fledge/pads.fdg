@@ -152,13 +152,11 @@ fn linux_shake(row: [long], pad: int, low, high: f32) {
 	native.system("write", file, native.at_ints(play), 24) // when the pad has left, the next look drops it
 }
 
-// Windows. The numbers that the host keeps: the two functions, 1 when looked for, when to look at an empty
-// place again, and room for a state.
+// Windows. The numbers that the host keeps: the two functions, 1 when looked for, and when to look at an empty place again.
 const GET = 0
 const SET = 1
 const KNOWN = 2
 const RETRY = 4
-const STATE = 8 // XINPUT_STATE, 16 bytes
 
 fn _xinput(row: [long]) {
 	if row[KNOWN]!=0 { return }
@@ -169,41 +167,37 @@ fn _xinput(row: [long]) {
 	row[SET] = native.symbol(library, "XInputSetState")
 }
 
-// The buttons in the bits of XInput, four bits for each from the lowest: 10, 11, 12, 13, 7, 6, 8, 9, 4, 5, none, none, 0, 1, 2, 3
-const BITS = 0x3210ff549867dcba
+// Buttons in the bits of XInput, from the lowest
+let _bits = [10, 11, 12, 13, 7, 6, 8, 9, 4, 5, -1, -1, 0, 1, 2, 3]
 
-// The pads that are there, as bits: `buttons` gets 16 and `axes` 6 for each. `known` are those of the last call: an empty place is slow to
-// ask and left alone for two seconds. Nothing is made here, as a game asks in every frame.
-fn windows_poll(row: [long], known: int, now: long, buttons: [bool], axes: [f32]) -> int {
+// The state of a pad, false when the place is empty: that is slow to ask, so the host leaves such a place alone until `RETRY`.
+fn windows_read(row: [long], pad: int, now: long, buttons: [bool], axes: [f32]) -> bool {
 	_xinput(row)
-	if row[GET]==0 { return 0 }
-	let state = native.at_longs(row)+STATE*8
-	var there = 0
-	for pad in 0..PADS {
-		if (known>>pad)&1==0&&now<row[RETRY+pad] { continue }
-		if native.small(native.call(row[GET], pad, state, 0, 0, 0))!=0 {
-			row[RETRY+pad] = now+2000
-			continue
-		}
-		there |= 1<<pad
-		let first = int(row[STATE]>>32)
-		let sticks = row[STATE+1]
-		for i in 0..16 {
-			let button = int((BITS>>(i*4))&15)
-			if button!=15 { buttons[pad*16+button] = (first>>i)&1!=0 }
-		}
-		let at = pad*6
-		axes[at+LT] = f32((first>>16)&0xff)/255.0
-		axes[at+RT] = f32((first>>24)&0xff)/255.0
-		axes[at+LX] = _stick(int(sticks&0xffff))
-		axes[at+LY] = -_stick(int((sticks>>16)&0xffff)) // up is more there
-		axes[at+RX] = _stick(int((sticks>>32)&0xffff))
-		axes[at+RY] = -_stick(int((sticks>>48)&0xffff))
+	if row[GET]==0 {
+		row[RETRY+pad] = 0x7fffffffffffffff
+		return false
 	}
-	return there
+	let s: [int] = [0, 0, 0, 0] // XINPUT_STATE
+	if native.small(native.call(row[GET], pad, native.at_ints(s), 0, 0, 0))!=0 {
+		row[RETRY+pad] = now+2000
+		return false
+	}
+	for i in 0..16 {
+		if _bits[i]>=0 { buttons[_bits[i]] = (s[1]>>i)&1!=0 }
+	}
+	axes[LT] = f32((s[1]>>16)&0xff)/255.0
+	axes[RT] = f32((s[1]>>24)&0xff)/255.0
+	axes[LX] = _stick(s[2])
+	axes[LY] = -_stick(s[2]>>16) // up is more there
+	axes[RX] = _stick(s[3])
+	axes[RY] = -_stick(s[3]>>16)
+	return true
 }
 
-fn _stick(low: int) -> f32 { return _part(low>=0x8000 ? low-0x10000 : low) }
+fn _stick(x: int) -> f32 {
+	let low = x&0xffff
+	return _part(low>=0x8000 ? low-0x10000 : low)
+}
 
 fn windows_motors(row: [long]) -> bool {
 	_xinput(row)

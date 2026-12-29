@@ -6,6 +6,7 @@
 // NEMI_VK_GPU_WAIT_SECONDS: how long a frame may take (120).
 use c
 use fs
+use process
 use vk
 use vulkan/compute
 use vulkan/frame
@@ -35,7 +36,7 @@ extern fn copy_text(to: ptr, from: str, n: long) -> ptr = "memcpy"
 extern fn same_bytes(a: ptr, b: ptr, n: long) -> int = "memcmp"
 
 fn _on(name: str) -> bool {
-	let v = s.env(name)
+	let v = process.env(name)??""
 	return v!=""&&!starts_with(v, "0")
 }
 
@@ -271,7 +272,7 @@ fn _choose(d: s.Device, power: int) -> bool {
 	vk.EnumeratePhysicalDevices(d.instance, n, vk.null())
 	let list = vk.alloc(m, vk.u32_at(n, 0)*8+8)
 	vk.EnumeratePhysicalDevices(d.instance, n, list)
-	let asked = s.env("NEMI_VK_DEVICE")
+	let asked = process.env("NEMI_VK_DEVICE")??""
 	var best = -1
 	var named = -1
 	let seen: [Choice] = []
@@ -372,7 +373,7 @@ fn _ray_extensions() -> [str] {
 
 // The three feature structs of ray queries, or null.
 fn _ray_features(d: s.Device, there: [str]) -> ptr {
-	if starts_with(s.env("NEMI_VK_RAYTRACING"), "0") {
+	if starts_with(process.env("NEMI_VK_RAYTRACING")??"", "0") {
 		d.host.say("[gfx] Vulkan ray tracing: disabled by NEMI_VK_RAYTRACING=0")
 		return vk.null()
 	}
@@ -512,7 +513,7 @@ fn _formats(d: s.Device) -> str {
 	if d.depth_format==vk.FORMAT_UNDEFINED { return "Vulkan: no sampled depth format" }
 	vk.GetPhysicalDeviceFormatProperties(d.gpu, vk.FORMAT_R8G8B8A8_USCALED, d.w.out)
 	d.uscaled = vk.get_FormatProperties_bufferFeatures(d.w.out)&vk.FORMAT_FEATURE_VERTEX_BUFFER_BIT!=0
-	if starts_with(s.env("NEMI_VK_NO_USCALED"), "1") { d.uscaled = false }
+	if starts_with(process.env("NEMI_VK_NO_USCALED")??"", "1") { d.uscaled = false }
 	if !d.uscaled {
 		d.host.say("[gfx] Vulkan: R8G8B8A8_USCALED vertex attributes unsupported, UByte4 inputs are read as UNORM and rescaled in the vertex shader")
 	}
@@ -843,7 +844,7 @@ fn open(host: s.Host, row: ptr, folder, asked, asked_device: str) -> s.Device {
 	let d = _empty(host, m, vk.ptr_at(row, 6))
 	d.window = s.int_at(row, 0)
 	d.vsync = s.flag_at(row, 3)
-	let asked_wait = s.env("NEMI_VK_GPU_WAIT_SECONDS")
+	let asked_wait = process.env("NEMI_VK_GPU_WAIT_SECONDS")??""
 	let seconds = is_int(asked_wait) ? int(asked_wait) : 0
 	d.timeout = long(seconds>0 ? seconds : 120)*1000000000
 	s.see(d, s.SEEN_SERIAL, d.serial)

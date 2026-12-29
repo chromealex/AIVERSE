@@ -1,4 +1,0 @@
-[package]
-name = "nemi_codecs_fdg"
-version = "6.0.0"
-capabilities = "extern"

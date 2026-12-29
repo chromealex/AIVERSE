@@ -27,7 +27,3 @@ both fixed; ray tracing crashed on an instance of version 1.1, which has no `vkG
 
 Next: raise the pin of Fledge once https://github.com/chromealex/fledge/pull/81 is in (`vk.reset` clears 64 KB per call without it), then
 texture streaming and virtual textures, OpenGL ES, WebGPU, Metal, Direct3D, the CPU backend, `engine/compute`.
-
-Later: the library reads the environment with `getenv` itself (`env` of `state.fdg`). `process` of std brought the start of programs, whose
-`posix_spawn` Android has only from API 28, while the engine supports 26. The C and `VulkanDevice.cpp` compile with NDK r27c for
-arm64, API 26. Not run on a phone.

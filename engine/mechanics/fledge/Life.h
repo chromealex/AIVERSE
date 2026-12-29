@@ -65,6 +65,23 @@ template <class S> bool stepHerdRows(std::span<const S, 5> reach, const HerdPace
 void tameAnimals(LifeWords tastes, LifeRow& bonds, LifeWords wishes, uint32_t tick, bool dayEnds, LifeRow& events);
 
 // Lists of numbers of the simulation that keep their memory for the next call of the thread, like PerkRoom.
-template <class S> using LifePlaces = CallRows<S>;
+template <class S> class LifePlaces {
+public:
+    LifePlaces() : before(used) {}
+    LifePlaces(const LifePlaces&) = delete;
+    LifePlaces& operator=(const LifePlaces&) = delete;
+    ~LifePlaces() { used = before; }
+    std::vector<S>& row() {
+        if (used == rows.size()) rows.emplace_back();
+        auto& out = rows[used++];
+        out.clear();
+        return out;
+    }
+
+private:
+    inline static thread_local std::deque<std::vector<S>> rows;
+    inline static thread_local size_t used = 0;
+    size_t before;
+};
 
 } // namespace nemi::fledge

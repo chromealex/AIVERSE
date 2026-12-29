@@ -3,31 +3,21 @@
 #include "engine/platform/Gamepad.h"
 #include "engine/system/fledge/Glue.h"
 
-#include <algorithm>
 #include <chrono>
-#include <iterator>
 
 namespace nemi::platform::detail {
 using namespace native;
 
 void pollGamepadBackend(GamepadState (&pads)[kMaxGamepads]) {
-    static int64_t row[10];
+    static int64_t row[8];
     const Memory memory;
     const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
-    bool buttons[kMaxGamepads][16] = {};
-    float axes[kMaxGamepads][std::size(GamepadState{}.axes)];
-    int known = 0;
-    for (int i = 0; i < kMaxGamepads; ++i) known |= int(pads[i].connected) << i;
-    const int there = nemi_system_fdg_xinput_poll({row, 10}, known, now, {buttons[0], sizeof buttons}, {axes[0], int64_t(sizeof axes / sizeof(float))});
     for (int i = 0; i < kMaxGamepads; ++i) {
         GamepadState& p = pads[i];
-        const bool connected = there >> i & 1;
-        if (connected) {
-            if (!p.connected) p.name = "XInput controller";
-            std::copy_n(buttons[i], std::size(p.buttons), p.buttons);
-            std::copy_n(axes[i], std::size(p.axes), p.axes);
-        }
-        p.connected = connected;
+        if (!p.connected && now < row[4 + i]) continue;   // an empty place is slow to ask
+        const bool there = nemi_system_fdg_xinput_read({row, 8}, i, now, {p.buttons, int64_t(std::size(p.buttons))}, {p.axes, int64_t(std::size(p.axes))});
+        if (there && !p.connected) p.name = "XInput controller";
+        p.connected = there;
     }
 }
 

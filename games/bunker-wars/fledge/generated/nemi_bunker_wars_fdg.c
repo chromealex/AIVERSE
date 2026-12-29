@@ -3,12 +3,6 @@
 #ifndef __SIZEOF_INT128__
 #define __int128 _BitInt(128)
 #endif
-// Android has no ucontext functions. Only coroutines on 32 bits call them, and code of the engine starts none.
-#if defined(__ANDROID__) && !defined(__LP64__)
-#define getcontext(c) abort()
-#define makecontext(...) abort()
-#define swapcontext(a, b) abort()
-#endif
 #define TN_ONE
 #if defined(__clang__)
 #pragma STDC FP_CONTRACT OFF

@@ -812,8 +812,6 @@ Not run: CMake/isolation, `nemi_tests`, native module export, headless restore m
 
 ## Physical interactions (physical-interactions 0.2.0)
 
-The rules are in Fledge, in `engine/fledge`: `handling.fdg`, `carrying.fdg`, `pushing.fdg`, `ropes.fdg`, `door_moves.fdg`, `platforms.fdg` and `breaking_things.fdg`.
-
 Headers under `genre/`: `PhysicalInteractions.h` (umbrella + `InteractionDefinitions`), `Carry.h`, `Push.h`, `Ropes.h`,
 `Doors.h`, `Platforms.h`, `Breakables.h`, shared `PhysicalCommon.h` (events, `WorldCollision`, swept move) and
 `InteractionConfig.h`, settings adapter `InteractionConfigured.h`, JSON `InteractionData.h`, records
@@ -832,7 +830,7 @@ read back from it. If a game makes Box3D authoritative instead, it needs its own
 
 **Collision.** Any object with `sweep(start,delta,half,ignore) -> InteractionHit` and
 `overlapping(box,ignore) -> ascending ids` works; `WorldCollision(spatialWorld)` adapts `engine/world::SpatialWorld`
-(sorted candidates, ties by smaller id). Moves: the box shrunk by `skin` is swept over the move extended
+(sorted candidates, ties by smaller id). Moves use `physSweep`: the box shrunk by `skin` is swept over the move extended
 by `skin` and stops so the real box touches the contact. Touching bodies can slide or separate; pressing into a
 surface reports a hit without creeping; starting inside blocks. Overlap tests are strict (touching faces do not block).
 
@@ -867,7 +865,7 @@ OutOfReach beyond `reach` from the hold anchor = feet + `holdHeight`, Busy when 
 and the carrier; blocked and farther than `breakDistance` from the hold point -> `DroppedBlocked` (collider set).
 `CarrierStatus::speedMilli = max(minSpeedMilli, 1000 - mass*speedPenaltyMilli)` is the carrier speed multiplier for
 the movement owner. Throws: impulse grows linearly from `throwMinImpulse` to `throwMaxImpulse` over `chargeTicks`;
-velocity = forward*impulse/mass + carrier velocity. A flight step (v.y -= g*dt, swept move by v*dt) runs once per tick
+velocity = forward*impulse/mass + carrier velocity. `stepFlight` (v.y -= g*dt, swept move by v*dt) runs once per tick
 from the tick after the throw; `previewThrow` runs the identical step, so `points[k]` equals the flight position k+1
 ticks after the throw and the landing (`Landed`, collider/normal) matches exactly. `maxFlightTicks` ends with
 `FlightExpired`. Free objects are the owner's (it reports their poses for pickup); `releaseCarried` forgets a prop.

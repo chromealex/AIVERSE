@@ -1,6 +1,5 @@
 #pragma once
 // What the headers of the Fledge parts share to call the C functions. Only for .cpp files that wrap such functions.
-#include "ThreadEnd.h"
 #include "generated/nemi_fdg.h"
 #include <cstddef>
 #include <cstdint>
@@ -20,8 +19,9 @@ namespace nemi::fledge::detail {
 
 inline constexpr size_t kMost = size_t(std::numeric_limits<int32_t>::max());
 
-// Frees what the calls of this thread gave, however the scope is left. Inside of another one (documents of Json, functions that
-// Fledge calls) it keeps what the outer one got and leaves the memory to it.
+// Frees what the calls of this thread gave, however the scope is left. Every call needs one: a thread_local that frees at
+// the end of the thread would run after nemi_fdg.dll has given up its memory for the thread. Inside of another
+// one (documents of Json, functions that Fledge calls) it keeps what the outer one got and leaves the memory to it.
 struct ThreadMemory {
     ThreadMemory() {
         if (open++ > 0) nemi_fdg_keep();
@@ -33,33 +33,34 @@ struct ThreadMemory {
     ThreadMemory& operator=(const ThreadMemory&) = delete;
 
 private:
+#ifndef _WIN32 // there SmallMemory is another name of this struct
     friend struct SmallMemory;
+#endif
     static inline thread_local int open = 0;
 };
 
 // The same for calls that are made very often and leave next to nothing: that stays until the next call or the end of the thread,
 // because giving it back would take longer than the call (about 50 ns). It counts as open while it is there, so that functions which such
 // a call calls back leave its memory alone, and not a moment longer: else no ThreadMemory after it would ever give anything back.
+#ifdef _WIN32 // see ThreadMemory: the end of a thread is too late there
+using SmallMemory = ThreadMemory;
+#else
 struct SmallMemory {
-    struct End {
-        static void run() { nemi_fdg_thread_end(); }
-        ~End() { run(); }
-    };
     SmallMemory() {
         if (ThreadMemory::open++ > 0) nemi_fdg_keep();
         else {
-#ifdef _WIN32
-            atThreadEnd<End>();
-#else
+            struct End {
+                ~End() { nemi_fdg_thread_end(); }
+            };
             static thread_local const End end;
             (void)&end;
-#endif
         }
     }
     ~SmallMemory() { --ThreadMemory::open; }
     SmallMemory(const SmallMemory&) = delete;
     SmallMemory& operator=(const SmallMemory&) = delete;
 };
+#endif
 using BriefMemory = SmallMemory;
 
 // Fledge reads this memory in place; const goes only for functions that do not write to it.

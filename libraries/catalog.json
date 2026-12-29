@@ -2023,15 +2023,6 @@
       "verifiedPlatforms": [],
       "cmakeTarget": "NEMI::lib_physical_interactions",
       "dependencies": [
-        "engine/mechanics/fledge/Hands.h",
-        "engine/mechanics/fledge/Hands.cpp",
-        "engine/fledge/handling.fdg",
-        "engine/fledge/carrying.fdg",
-        "engine/fledge/pushing.fdg",
-        "engine/fledge/ropes.fdg",
-        "engine/fledge/door_moves.fdg",
-        "engine/fledge/platforms.fdg",
-        "engine/fledge/breaking_things.fdg",
         "libraries/include/nemilib/mechanics/PhysicalCommon.h",
         "libraries/include/nemilib/mechanics/InteractionConfig.h",
         "libraries/include/nemilib/mechanics/Carry.h",
@@ -3391,12 +3382,7 @@
       "runtime": "header",
       "linkDependencies": [],
       "packageDependencies": [],
-      "dependencies": [
-        "engine/mechanics/fledge/Hands.h",
-        "engine/mechanics/fledge/Hands.cpp",
-        "engine/fledge/handling.fdg",
-        "engine/fledge/boats.fdg"
-      ]
+      "dependencies": []
     },
     {
       "id": "noise",

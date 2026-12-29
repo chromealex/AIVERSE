@@ -14575,11 +14575,6 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_AnatomyFix) == FL_ALIGNOF(int64_t));
 typedef struct { AnatomyBasis *ptr; int64_t len; } fl_arr_AnatomyBasis;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_AnatomyBasis) == FL_ALIGNOF(int64_t));
 #endif
-#ifndef FL_TYPE_fl_fn_long_long__long
-#define FL_TYPE_fl_fn_long_long__long
-typedef struct { int64_t (*fn)(void *ctx, int64_t, int64_t); void *ctx; } fl_fn_long_long__long;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_long_long__long) == FL_ALIGNOF(void *));
-#endif
 #ifndef FL_TYPE_fl_arr_Emitter
 #define FL_TYPE_fl_arr_Emitter
 typedef struct { Emitter *ptr; int64_t len; } fl_arr_Emitter;
@@ -15194,6 +15189,11 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_CaveShaft) == FL_ALIGNOF(int64_t));
 #define FL_TYPE_fl_arr_CaveBall
 typedef struct { CaveBall *ptr; int64_t len; } fl_arr_CaveBall;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_CaveBall) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_fn_long_long__long
+#define FL_TYPE_fl_fn_long_long__long
+typedef struct { int64_t (*fn)(void *ctx, int64_t, int64_t); void *ctx; } fl_fn_long_long__long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_long_long__long) == FL_ALIGNOF(void *));
 #endif
 #ifndef FL_TYPE_fl_arr_CaveChunk
 #define FL_TYPE_fl_arr_CaveChunk
@@ -18863,62 +18863,6 @@ fl_arr_long nemi_fdg_herds_step(fl_arr_Fix reach, HerdTimes pace, fl_arr_long ro
 fl_arr_long nemi_fdg_herds_step_float(fl_arr_Float reach, HerdTimes pace, fl_arr_long rows, fl_arr_long members, fl_arr_Float places, fl_arr_long who, fl_arr_Float at, int64_t seed, int64_t tick, fl_arr_long steers, fl_arr_Float ways, fl_arr_int left, fl_arr_int ok);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_long nemi_fdg_herds_tame(fl_arr_long tastes, fl_arr_long bonds, fl_arr_long wishes, int64_t tick, bool day_ends, fl_arr_int count);
-/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_str nemi_fdg_hands_fault(fl_arr_Fix n, fl_arr_long c);
-/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_str nemi_fdg_hands_fault_float(fl_arr_Float n, fl_arr_long c);
-bool nemi_fdg_carry_sound_thing(fl_arr_long words, fl_arr_Fix numbers);
-bool nemi_fdg_carry_sound_thing_float(fl_arr_long words, fl_arr_Float numbers);
-void nemi_fdg_carry_hold(fl_arr_Fix n, fl_arr_Fix who);
-void nemi_fdg_carry_hold_float(fl_arr_Float n, fl_arr_Float who);
-int64_t nemi_fdg_carry_speed(fl_arr_long c, Fix mass);
-int64_t nemi_fdg_carry_speed_float(fl_arr_long c, Float mass);
-Fix nemi_fdg_carry_force(fl_arr_Fix n, int64_t charge);
-Float nemi_fdg_carry_force_float(fl_arr_Float n, int64_t charge);
-void nemi_fdg_carry_thrown(fl_arr_Fix n, fl_arr_Fix who, int64_t charge);
-void nemi_fdg_carry_thrown_float(fl_arr_Float n, fl_arr_Float who, int64_t charge);
-int32_t nemi_fdg_carry_foresee(fl_arr_Fix n, fl_arr_long c, fl_arr_long words, fl_arr_Fix numbers, fl_arr_long flight, fl_arr_Fix flies, fl_arr_Fix ask, fl_fn_long_long__long look, Fix dt, int64_t most, fl_arr_Fix places, fl_arr_long told);
-int32_t nemi_fdg_carry_foresee_float(fl_arr_Float n, fl_arr_long c, fl_arr_long words, fl_arr_Float numbers, fl_arr_long flight, fl_arr_Float flies, fl_arr_Float ask, fl_fn_long_long__long look, Float dt, int64_t most, fl_arr_Float places, fl_arr_long told);
-bool nemi_fdg_carry_step(fl_arr_Fix n, fl_arr_long c, fl_arr_long things, fl_arr_Fix thing_numbers, fl_arr_long held, fl_arr_Fix held_at, fl_arr_long flying, fl_arr_Fix flying_at, fl_arr_int many, int64_t last, int64_t tick, Fix dt, fl_arr_long who, fl_arr_Fix who_numbers, fl_arr_long free, fl_arr_Fix free_at, fl_arr_Fix ask, fl_fn_long_long__long look, fl_arr_long does, fl_arr_Fix does_at, fl_arr_long events, fl_arr_Fix places, fl_arr_int told);
-bool nemi_fdg_carry_step_float(fl_arr_Float n, fl_arr_long c, fl_arr_long things, fl_arr_Float thing_numbers, fl_arr_long held, fl_arr_Float held_at, fl_arr_long flying, fl_arr_Float flying_at, fl_arr_int many, int64_t last, int64_t tick, Float dt, fl_arr_long who, fl_arr_Float who_numbers, fl_arr_long free, fl_arr_Float free_at, fl_arr_Float ask, fl_fn_long_long__long look, fl_arr_long does, fl_arr_Float does_at, fl_arr_long events, fl_arr_Float places, fl_arr_int told);
-bool nemi_fdg_push_sound_thing(fl_arr_long words, fl_arr_Fix numbers);
-bool nemi_fdg_push_sound_thing_float(fl_arr_long words, fl_arr_Float numbers);
-Fix nemi_fdg_push_resistance(fl_arr_Fix n, Fix mass, int64_t friction);
-Float nemi_fdg_push_resistance_float(fl_arr_Float n, Float mass, int64_t friction);
-bool nemi_fdg_push_step(fl_arr_Fix n, fl_arr_long c, fl_arr_long things, fl_arr_Fix thing_numbers, fl_arr_long now, fl_arr_Fix now_numbers, int64_t last, int64_t tick, Fix dt, fl_arr_long who, fl_arr_Fix who_numbers, fl_arr_Fix ask, fl_fn_long_long__long look, fl_arr_long events, fl_arr_Fix places, fl_arr_int told);
-bool nemi_fdg_push_step_float(fl_arr_Float n, fl_arr_long c, fl_arr_long things, fl_arr_Float thing_numbers, fl_arr_long now, fl_arr_Float now_numbers, int64_t last, int64_t tick, Float dt, fl_arr_long who, fl_arr_Float who_numbers, fl_arr_Float ask, fl_fn_long_long__long look, fl_arr_long events, fl_arr_Float places, fl_arr_int told);
-bool nemi_fdg_rope_sound(fl_arr_long words, fl_arr_Fix numbers);
-bool nemi_fdg_rope_sound_float(fl_arr_long words, fl_arr_Float numbers);
-bool nemi_fdg_rope_hang(fl_arr_long words, fl_arr_Fix numbers, fl_arr_Fix ends, fl_arr_Fix beads);
-bool nemi_fdg_rope_hang_float(fl_arr_long words, fl_arr_Float numbers, fl_arr_Float ends, fl_arr_Float beads);
-bool nemi_fdg_rope_step(fl_arr_Fix n, fl_arr_long c, fl_arr_long defs, fl_arr_Fix def_numbers, fl_arr_long now, fl_arr_Fix now_numbers, fl_arr_Fix beads, fl_arr_Fix speeds, Fix dt, fl_arr_long who, fl_arr_Fix who_at, fl_arr_long change, fl_arr_Fix change_numbers, fl_arr_Fix shown, fl_arr_long events, fl_arr_Fix places, fl_arr_int told);
-bool nemi_fdg_rope_step_float(fl_arr_Float n, fl_arr_long c, fl_arr_long defs, fl_arr_Float def_numbers, fl_arr_long now, fl_arr_Float now_numbers, fl_arr_Float beads, fl_arr_Float speeds, Float dt, fl_arr_long who, fl_arr_Float who_at, fl_arr_long change, fl_arr_Float change_numbers, fl_arr_Float shown, fl_arr_long events, fl_arr_Float places, fl_arr_int told);
-bool nemi_fdg_door_sound(fl_arr_long words, fl_arr_Fix numbers);
-bool nemi_fdg_door_sound_float(fl_arr_long words, fl_arr_Float numbers);
-void nemi_fdg_door_box(fl_arr_long words, fl_arr_Fix numbers, int64_t open, fl_arr_Fix a3);
-void nemi_fdg_door_box_float(fl_arr_long words, fl_arr_Float numbers, int64_t open, fl_arr_Float a3);
-int32_t nemi_fdg_door_side(fl_arr_Fix numbers, fl_arr_Fix place);
-int32_t nemi_fdg_door_side_float(fl_arr_Float numbers, fl_arr_Float place);
-bool nemi_fdg_door_step(fl_arr_Fix n, fl_arr_long c, fl_arr_long defs, fl_arr_Fix def_numbers, fl_arr_long now, int64_t last, int64_t tick, fl_arr_long orders, fl_arr_Fix order_at, fl_arr_long keys, fl_arr_Fix ask, fl_fn_long_long__long look, fl_arr_long shown, fl_arr_Fix boxes, fl_arr_long events, fl_arr_Fix places, fl_arr_int told);
-bool nemi_fdg_door_step_float(fl_arr_Float n, fl_arr_long c, fl_arr_long defs, fl_arr_Float def_numbers, fl_arr_long now, int64_t last, int64_t tick, fl_arr_long orders, fl_arr_Float order_at, fl_arr_long keys, fl_arr_Float ask, fl_fn_long_long__long look, fl_arr_long shown, fl_arr_Float boxes, fl_arr_long events, fl_arr_Float places, fl_arr_int told);
-bool nemi_fdg_platform_sound(fl_arr_long words, fl_arr_Fix numbers, fl_arr_Fix places, fl_arr_long waits);
-bool nemi_fdg_platform_sound_float(fl_arr_long words, fl_arr_Float numbers, fl_arr_Float places, fl_arr_long waits);
-bool nemi_fdg_platform_step(fl_arr_Fix n, fl_arr_long c, fl_arr_long defs, fl_arr_Fix def_numbers, fl_arr_Fix places, fl_arr_long waits, fl_arr_long now, fl_arr_Fix now_numbers, fl_arr_long riders, int64_t tick, Fix dt, fl_arr_long orders, fl_arr_long stands, fl_arr_long aboard, fl_arr_long events, fl_arr_Fix event_at, fl_arr_int told);
-bool nemi_fdg_platform_step_float(fl_arr_Float n, fl_arr_long c, fl_arr_long defs, fl_arr_Float def_numbers, fl_arr_Float places, fl_arr_long waits, fl_arr_long now, fl_arr_Float now_numbers, fl_arr_long riders, int64_t tick, Float dt, fl_arr_long orders, fl_arr_long stands, fl_arr_long aboard, fl_arr_long events, fl_arr_Float event_at, fl_arr_int told);
-int32_t nemi_fdg_boat_hull(fl_arr_Fix blocks, fl_arr_Fix a1, fl_arr_Fix points);
-int32_t nemi_fdg_boat_hull_float(fl_arr_Float blocks, fl_arr_Float a1, fl_arr_Float points);
-void nemi_fdg_boat_turned(fl_arr_Fix n);
-void nemi_fdg_boat_turned_float(fl_arr_Float n);
-int32_t nemi_fdg_boat_step(fl_arr_Fix c, fl_arr_Fix frame, fl_arr_Fix points, fl_arr_Fix now, Fix throttle, Fix rudder, Fix dt, fl_arr_Fix ask, fl_fn_int__bool water, fl_arr_Fix told);
-int32_t nemi_fdg_boat_step_float(fl_arr_Float c, fl_arr_Float frame, fl_arr_Float points, fl_arr_Float now, Float throttle, Float rudder, Float dt, fl_arr_Float ask, fl_fn_int__bool water, fl_arr_Float told);
-int32_t nemi_fdg_aircraft_step(fl_arr_Fix c, fl_arr_Fix now, fl_arr_Fix does, Fix dt, fl_arr_Fix told);
-int32_t nemi_fdg_aircraft_step_float(fl_arr_Float c, fl_arr_Float now, fl_arr_Float does, Float dt, fl_arr_Float told);
-bool nemi_fdg_break_sound(fl_arr_long things, fl_arr_long rules, fl_arr_long steps, fl_arr_long pieces);
-int64_t nemi_fdg_break_scaled(fl_arr_long things, fl_arr_long rules, int64_t kind, int64_t amount);
-int64_t nemi_fdg_break_threshold(fl_arr_long things, fl_arr_long rules, int64_t kind);
-int64_t nemi_fdg_carry_charged(fl_arr_long c, bool charging, int64_t since, int64_t tick);
-/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_long nemi_fdg_break_step(fl_arr_long things, fl_arr_long rules, fl_arr_long steps, fl_arr_long pieces, fl_arr_long now, fl_arr_long blows, fl_arr_int ok);
 void nemi_fdg_minimap_ground(fl_arr_f32 at, fl_arr_int sizes, fl_arr_u8 cells, fl_arr_u8 painted, fl_arr_int painted_sizes, fl_arr_int a5);
 void nemi_fdg_minimap_fog(fl_arr_f32 at, fl_arr_int sizes, fl_arr_u8 seen, fl_arr_int pixels);
 void nemi_fdg_minimap_dots(fl_arr_f32 at, fl_arr_int sizes, fl_arr_f32 places, fl_arr_int colours, fl_arr_int pixels);

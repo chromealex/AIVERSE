@@ -7,11 +7,9 @@ use animals
 use attention
 use bearing
 use bignum/huge
-use boats
 use boss_brain
 use boss_schedule
 use box_house
-use breaking_things
 use building_lift
 use building_route
 use capture_face
@@ -24,7 +22,6 @@ use card_bot
 use card_game
 use card_library
 use card_stack
-use carrying
 use climate
 use cloth
 use combat
@@ -32,7 +29,6 @@ use culture
 use daybook
 use diplomacy
 use disasters
-use door_moves
 use ecology
 use factory
 use figure_map
@@ -41,7 +37,6 @@ use game_data
 use game_rows
 use growth as absence
 use habits
-use handling
 use heat
 use herds
 use house_kit
@@ -73,13 +68,11 @@ use perks
 use pickups
 use pipes
 use plans as next_plans
-use platforms
 use pose
 use pose_change
 use pose_other
 use power_grid
 use prestige
-use pushing
 use puzzle_blocks
 use puzzle_bot
 use puzzle_boxes
@@ -101,7 +94,6 @@ use rhythm
 use road_grip
 use room_run
 use root_motion
-use ropes
 use rubble
 use rumours
 use senses
@@ -2286,70 +2278,5 @@ fn _told(rows: [long]?, ok: [int]) -> [long] {
 	let events = herds.tame(tastes, out, wishes, tick, day_ends)
 	count[0] = len(out)
 	for v in events { push(out, v) }
-	return out
-}
-
-// What hands do, ropes, doors, platforms, things that break, boats: carrying.fdg, pushing.fdg, ropes.fdg, door_moves.fdg, platforms.fdg, breaking_things.fdg, boats.fdg.
-@export(nemi_fdg_hands_fault) fn hands_fault(n: [real.Fix], c: [long]) -> str = handling.fault(n, c)
-@export(nemi_fdg_hands_fault_float) fn hands_fault_float(n: [real.Float], c: [long]) -> str = handling.fault(n, c)
-@export(nemi_fdg_carry_sound_thing) fn carry_sound_thing(words: [long], numbers: [real.Fix]) -> bool = carrying.sound_thing(carrying.Things { words, numbers }, 0)
-@export(nemi_fdg_carry_sound_thing_float) fn carry_sound_thing_float(words: [long], numbers: [real.Float]) -> bool = carrying.sound_thing(carrying.Things { words, numbers }, 0)
-// A place, turn and pitch; the place becomes the one where a thing is held.
-@export(nemi_fdg_carry_hold) fn carry_hold(n, who: [real.Fix]) { handling.put(who, 0, carrying.hold(n, handling.at(who, 0), who[3], who[4])) }
-@export(nemi_fdg_carry_hold_float) fn carry_hold_float(n, who: [real.Float]) { handling.put(who, 0, carrying.hold(n, handling.at(who, 0), who[3], who[4])) }
-@export(nemi_fdg_carry_speed) fn carry_speed(c: [long], mass: real.Fix) -> long = carrying.speed(c, mass)
-@export(nemi_fdg_carry_speed_float) fn carry_speed_float(c: [long], mass: real.Float) -> long = carrying.speed(c, mass)
-@export(nemi_fdg_carry_force) fn carry_force(n: [real.Fix], charge: long) -> real.Fix = carrying.force(n, charge)
-@export(nemi_fdg_carry_force_float) fn carry_force_float(n: [real.Float], charge: long) -> real.Float = carrying.force(n, charge)
-// Speed, turn, pitch and the mass of the thing; the speed becomes the one of the throw.
-@export(nemi_fdg_carry_thrown) fn carry_thrown(n, who: [real.Fix], charge: long) { handling.put(who, 0, carrying.thrown(n, who[5], who[3], who[4], handling.at(who, 0), charge)) }
-@export(nemi_fdg_carry_thrown_float) fn carry_thrown_float(n, who: [real.Float], charge: long) { handling.put(who, 0, carrying.thrown(n, who[5], who[3], who[4], handling.at(who, 0), charge)) }
-@export(nemi_fdg_carry_foresee) fn carry_foresee(n: [real.Fix], c, words: [long], numbers: [real.Fix], flight: [long], flies, ask: [real.Fix], look: fn(long, long) -> long, dt: real.Fix, most: long, places: [real.Fix], told: [long]) -> int = carrying.foresee(n, c, carrying.Things { words, numbers }, flight, flies, handling.World { ask, look }, dt, most, places, told)
-@export(nemi_fdg_carry_foresee_float) fn carry_foresee_float(n: [real.Float], c, words: [long], numbers: [real.Float], flight: [long], flies, ask: [real.Float], look: fn(long, long) -> long, dt: real.Float, most: long, places: [real.Float], told: [long]) -> int = carrying.foresee(n, c, carrying.Things { words, numbers }, flight, flies, handling.World { ask, look }, dt, most, places, told)
-@export(nemi_fdg_carry_step) fn carry_step(n: [real.Fix], c, things: [long], thing_numbers: [real.Fix], held: [long], held_at: [real.Fix], flying: [long], flying_at: [real.Fix], many: [int], last, tick: long, dt: real.Fix, who: [long], who_numbers: [real.Fix], free: [long], free_at, ask: [real.Fix], look: fn(long, long) -> long, does: [long], does_at: [real.Fix], events: [long], places: [real.Fix], told: [int]) -> bool = carrying.step(n, c, carrying.Things { words: things, numbers: thing_numbers }, carrying.Carried { held, flying, held_at, flying_at, many_held: many[0], many_flying: many[1] }, last, tick, dt, carrying.Things { words: who, numbers: who_numbers }, carrying.Things { words: free, numbers: free_at }, handling.World { ask, look }, carrying.Things { words: does, numbers: does_at }, many, handling.Told { words: events, places, many: told })
-@export(nemi_fdg_carry_step_float) fn carry_step_float(n: [real.Float], c, things: [long], thing_numbers: [real.Float], held: [long], held_at: [real.Float], flying: [long], flying_at: [real.Float], many: [int], last, tick: long, dt: real.Float, who: [long], who_numbers: [real.Float], free: [long], free_at, ask: [real.Float], look: fn(long, long) -> long, does: [long], does_at: [real.Float], events: [long], places: [real.Float], told: [int]) -> bool = carrying.step(n, c, carrying.Things { words: things, numbers: thing_numbers }, carrying.Carried { held, flying, held_at, flying_at, many_held: many[0], many_flying: many[1] }, last, tick, dt, carrying.Things { words: who, numbers: who_numbers }, carrying.Things { words: free, numbers: free_at }, handling.World { ask, look }, carrying.Things { words: does, numbers: does_at }, many, handling.Told { words: events, places, many: told })
-@export(nemi_fdg_push_sound_thing) fn push_sound_thing(words: [long], numbers: [real.Fix]) -> bool = pushing.sound_thing(pushing.Things { words, numbers }, 0)
-@export(nemi_fdg_push_sound_thing_float) fn push_sound_thing_float(words: [long], numbers: [real.Float]) -> bool = pushing.sound_thing(pushing.Things { words, numbers }, 0)
-@export(nemi_fdg_push_resistance) fn push_resistance(n: [real.Fix], mass: real.Fix, friction: long) -> real.Fix = pushing.resistance(n, mass, friction)
-@export(nemi_fdg_push_resistance_float) fn push_resistance_float(n: [real.Float], mass: real.Float, friction: long) -> real.Float = pushing.resistance(n, mass, friction)
-@export(nemi_fdg_push_step) fn push_step(n: [real.Fix], c, things: [long], thing_numbers: [real.Fix], now: [long], now_numbers: [real.Fix], last, tick: long, dt: real.Fix, who: [long], who_numbers, ask: [real.Fix], look: fn(long, long) -> long, events: [long], places: [real.Fix], told: [int]) -> bool = pushing.step(n, c, pushing.Things { words: things, numbers: thing_numbers }, pushing.Things { words: now, numbers: now_numbers }, last, tick, dt, pushing.Things { words: who, numbers: who_numbers }, handling.World { ask, look }, handling.Told { words: events, places, many: told })
-@export(nemi_fdg_push_step_float) fn push_step_float(n: [real.Float], c, things: [long], thing_numbers: [real.Float], now: [long], now_numbers: [real.Float], last, tick: long, dt: real.Float, who: [long], who_numbers, ask: [real.Float], look: fn(long, long) -> long, events: [long], places: [real.Float], told: [int]) -> bool = pushing.step(n, c, pushing.Things { words: things, numbers: thing_numbers }, pushing.Things { words: now, numbers: now_numbers }, last, tick, dt, pushing.Things { words: who, numbers: who_numbers }, handling.World { ask, look }, handling.Told { words: events, places, many: told })
-@export(nemi_fdg_rope_sound) fn rope_sound(words: [long], numbers: [real.Fix]) -> bool = ropes.sound_rope(ropes.Ropes { words, numbers }, 0)
-@export(nemi_fdg_rope_sound_float) fn rope_sound_float(words: [long], numbers: [real.Float]) -> bool = ropes.sound_rope(ropes.Ropes { words, numbers }, 0)
-@export(nemi_fdg_rope_hang) fn rope_hang(words: [long], numbers, ends, beads: [real.Fix]) -> bool = ropes.hang(ropes.Ropes { words, numbers }, ends, beads)
-@export(nemi_fdg_rope_hang_float) fn rope_hang_float(words: [long], numbers, ends, beads: [real.Float]) -> bool = ropes.hang(ropes.Ropes { words, numbers }, ends, beads)
-@export(nemi_fdg_rope_step) fn rope_step(n: [real.Fix], c, defs: [long], def_numbers: [real.Fix], now: [long], now_numbers, beads, speeds: [real.Fix], dt: real.Fix, who: [long], who_at: [real.Fix], change: [long], change_numbers, shown: [real.Fix], events: [long], places: [real.Fix], told: [int]) -> bool = ropes.step(n, c, ropes.Ropes { words: defs, numbers: def_numbers }, ropes.Ropes { words: now, numbers: now_numbers }, ropes.Beads { at: beads, speed: speeds }, dt, ropes.Ropes { words: who, numbers: who_at }, ropes.Ropes { words: change, numbers: change_numbers }, shown, handling.Told { words: events, places, many: told })
-@export(nemi_fdg_rope_step_float) fn rope_step_float(n: [real.Float], c, defs: [long], def_numbers: [real.Float], now: [long], now_numbers, beads, speeds: [real.Float], dt: real.Float, who: [long], who_at: [real.Float], change: [long], change_numbers, shown: [real.Float], events: [long], places: [real.Float], told: [int]) -> bool = ropes.step(n, c, ropes.Ropes { words: defs, numbers: def_numbers }, ropes.Ropes { words: now, numbers: now_numbers }, ropes.Beads { at: beads, speed: speeds }, dt, ropes.Ropes { words: who, numbers: who_at }, ropes.Ropes { words: change, numbers: change_numbers }, shown, handling.Told { words: events, places, many: told })
-@export(nemi_fdg_door_sound) fn door_sound(words: [long], numbers: [real.Fix]) -> bool = door_moves.sound_door(door_moves.Doors { words, numbers }, 0)
-@export(nemi_fdg_door_sound_float) fn door_sound_float(words: [long], numbers: [real.Float]) -> bool = door_moves.sound_door(door_moves.Doors { words, numbers }, 0)
-@export(nemi_fdg_door_box) fn door_box(words: [long], numbers: [real.Fix], open: long, out: [real.Fix]) { door_moves.box(door_moves.Doors { words, numbers }, 0, open, out, 0) }
-@export(nemi_fdg_door_box_float) fn door_box_float(words: [long], numbers: [real.Float], open: long, out: [real.Float]) { door_moves.box(door_moves.Doors { words, numbers }, 0, open, out, 0) }
-@export(nemi_fdg_door_side) fn door_side(numbers, place: [real.Fix]) -> int = door_moves.side(numbers, 0, place, 0)
-@export(nemi_fdg_door_side_float) fn door_side_float(numbers, place: [real.Float]) -> int = door_moves.side(numbers, 0, place, 0)
-@export(nemi_fdg_door_step) fn door_step(n: [real.Fix], c, defs: [long], def_numbers: [real.Fix], now: [long], last, tick: long, orders: [long], order_at: [real.Fix], keys: [long], ask: [real.Fix], look: fn(long, long) -> long, shown: [long], boxes: [real.Fix], events: [long], places: [real.Fix], told: [int]) -> bool = door_moves.step(n, c, door_moves.Doors { words: defs, numbers: def_numbers }, now, last, tick, door_moves.Doors { words: orders, numbers: order_at }, keys, handling.World { ask, look }, shown, boxes, handling.Told { words: events, places, many: told })
-@export(nemi_fdg_door_step_float) fn door_step_float(n: [real.Float], c, defs: [long], def_numbers: [real.Float], now: [long], last, tick: long, orders: [long], order_at: [real.Float], keys: [long], ask: [real.Float], look: fn(long, long) -> long, shown: [long], boxes: [real.Float], events: [long], places: [real.Float], told: [int]) -> bool = door_moves.step(n, c, door_moves.Doors { words: defs, numbers: def_numbers }, now, last, tick, door_moves.Doors { words: orders, numbers: order_at }, keys, handling.World { ask, look }, shown, boxes, handling.Told { words: events, places, many: told })
-@export(nemi_fdg_platform_sound) fn platform_sound(words: [long], numbers, places: [real.Fix], waits: [long]) -> bool = platforms.sound_platform(platforms.Platforms { words, numbers, places, waits }, 0)
-@export(nemi_fdg_platform_sound_float) fn platform_sound_float(words: [long], numbers, places: [real.Float], waits: [long]) -> bool = platforms.sound_platform(platforms.Platforms { words, numbers, places, waits }, 0)
-@export(nemi_fdg_platform_step) fn platform_step(n: [real.Fix], c, defs: [long], def_numbers, places: [real.Fix], waits, now: [long], now_numbers: [real.Fix], riders: [long], tick: long, dt: real.Fix, orders, stands, aboard, events: [long], event_at: [real.Fix], told: [int]) -> bool = platforms.step(n, c, platforms.Platforms { words: defs, numbers: def_numbers, places, waits }, platforms.Going { words: now, numbers: now_numbers, riders }, tick, dt, orders, stands, aboard, handling.Told { words: events, places: event_at, many: told })
-@export(nemi_fdg_platform_step_float) fn platform_step_float(n: [real.Float], c, defs: [long], def_numbers, places: [real.Float], waits, now: [long], now_numbers: [real.Float], riders: [long], tick: long, dt: real.Float, orders, stands, aboard, events: [long], event_at: [real.Float], told: [int]) -> bool = platforms.step(n, c, platforms.Platforms { words: defs, numbers: def_numbers, places, waits }, platforms.Going { words: now, numbers: now_numbers, riders }, tick, dt, orders, stands, aboard, handling.Told { words: events, places: event_at, many: told })
-@export(nemi_fdg_boat_hull) fn boat_hull(blocks, out, points: [real.Fix]) -> int = boats.hull(blocks, out, points)
-@export(nemi_fdg_boat_hull_float) fn boat_hull_float(blocks, out, points: [real.Float]) -> int = boats.hull(blocks, out, points)
-@export(nemi_fdg_boat_turned) fn boat_turned(n: [real.Fix]) { boats.turned(n) }
-@export(nemi_fdg_boat_turned_float) fn boat_turned_float(n: [real.Float]) { boats.turned(n) }
-@export(nemi_fdg_boat_step) fn boat_step(c, frame, points, now: [real.Fix], throttle, rudder, dt: real.Fix, ask: [real.Fix], water: fn(int) -> bool, told: [real.Fix]) -> int = boats.boat(c, frame, points, now, throttle, rudder, dt, ask, water, told)
-@export(nemi_fdg_boat_step_float) fn boat_step_float(c, frame, points, now: [real.Float], throttle, rudder, dt: real.Float, ask: [real.Float], water: fn(int) -> bool, told: [real.Float]) -> int = boats.boat(c, frame, points, now, throttle, rudder, dt, ask, water, told)
-@export(nemi_fdg_aircraft_step) fn aircraft_step(c, now, does: [real.Fix], dt: real.Fix, told: [real.Fix]) -> int = boats.aircraft(c, now, does, dt, told)
-@export(nemi_fdg_aircraft_step_float) fn aircraft_step_float(c, now, does: [real.Float], dt: real.Float, told: [real.Float]) -> int = boats.aircraft(c, now, does, dt, told)
-@export(nemi_fdg_break_sound) fn break_sound(things, rules, steps, pieces: [long]) -> bool = breaking_things.sound_thing(breaking_things.Things { things, rules, steps, pieces }, 0)
-@export(nemi_fdg_break_scaled) fn break_scaled(things, rules: [long], kind, amount: long) -> long = breaking_things.scaled(breaking_things.Things { things, rules, steps: rules, pieces: rules }, 0, kind, amount)
-@export(nemi_fdg_break_threshold) fn break_threshold(things, rules: [long], kind: long) -> long = breaking_things.threshold(breaking_things.Things { things, rules, steps: rules, pieces: rules }, 0, kind)
-@export(nemi_fdg_carry_charged) fn carry_charged(c: [long], charging: bool, since, tick: long) -> long = carrying.charged(c, charging, since, tick)
-// Gives how many numbers follow for the events, then the events and what falls off.
-@export(nemi_fdg_break_step) fn break_step(things, rules, steps, pieces, now, blows: [long], ok: [int]) -> [long] {
-	let out: [long] = [0]
-	let falls: [long] = []
-	ok[0] = breaking_things.step(breaking_things.Things { things, rules, steps, pieces }, now, blows, out, falls) ? 1 : 0
-	out[0] = long(len(out))
-	for v in falls { push(out, v) }
 	return out
 }
