@@ -10,6 +10,6 @@ std::optional<Json> projectAnswer(Workspace& ws, const std::string& what, const 
 std::string readProjectText(const Workspace& ws, const std::string& rel);
 void writeProjectText(const Workspace& ws, const std::string& rel, const std::string& text);
 // Writes [path, text] pairs. With a name for `lock` a file appears as a whole, and a second writer at the same time is refused.
-void publishProjectTexts(const Workspace& ws, const Json& files, const std::string& lock);
+void publishProjectTexts(const Workspace& ws, const Json& files, const std::string& lock, const Json& still = Json()); // `still`: the revision of the first file, 0 without one
 void removeProjectFile(const Workspace& ws, const std::string& rel);
 }

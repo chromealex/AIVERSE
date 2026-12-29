@@ -158,7 +158,6 @@
     "engine/gfx/metal/GfxMetal.mm",
     "apps/editor/TerraWeaveSparsePreview.h",
     "engine/world/TerraWeaveNativeDriver.h",
-    "engine/world/TriangleCollision.cpp",
     "engine/world/TerraWeaveCavernsRimTransition.h",
     "engine/world/TerraWeaveCavernsOwnedRimGroup.h",
     "engine/world/TerraWeaveCavernsSeamGate.h",

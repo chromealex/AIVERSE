@@ -168,7 +168,9 @@ fledge test not_called.fdg                        # modules that no C++ code cal
 cd ../.. && python3 tools/fledge/generate.py      # --check only compares
 ```
 
-`engine/fledge/generated/VERSION` names the compiler that made the files. The script needs the same one; `--raise` goes to another, for all threads of the port at once.
+`engine/fledge/generated/VERSION` names the compiler that made the files. It is a commit of the branch `claude/engine-next` of
+chromealex/fledge, which joins the pull requests that the port waits for (`git fetch origin claude/engine-next && git checkout COMMIT && cargo build --release`).
+The script needs the same one; `--raise` goes to another, for all threads of the port at once.
 
 ## Objects with state
 
@@ -188,7 +190,10 @@ fn open(out: fn(ptr, int), facts: ptr) -> fn(NetOp, long, long, ptr) -> long {
   objects and never resets its memory (`engine/gfx/fledge`, `engine/gfx/cpu/fledge`), or, in the common library, C gives each object
   one: `nemi_fdg_memory_new(bytes)`, `nemi_fdg_memory_use(m)` before each call, which gives what was in use before and is to be put back
   after it, and `nemi_fdg_memory_free(m)` at the end. All that the object made goes at once with the last one. Any thread may use a memory, one at a time. In C++ write a small guard class for `use`.
-  This needs [Fledge 103](https://github.com/chromealex/fledge/pull/103). Until `engine/fledge/generated/VERSION` has it, keep such code out of this library.
+  Examples: `world_solids.fdg` with `engine/world/fledge/SpatialWorld.cpp`.
+- **Who only looks** needs no `use`: an operation that stores nothing takes its temporary data from the memory of the calling thread, so any number
+  of threads may ask at once while nobody changes the object.
+- **Maps with a value struct in them** leave a little behind for each key that comes back. Keep such structs in a list with free rows (`spatial/cells`).
 - **Nothing in an operation may be left over.** In such a memory temporary data stays until the end of the object. Keep buffers in the
   struct and use them again: `[T]` for numbers, `[u8]` for texts that change, a `[Struct]` of one item for what a function changes.
   Where an operation has to make temporary data, call it in a loop of one round, which frees what it made (about 15 ns):

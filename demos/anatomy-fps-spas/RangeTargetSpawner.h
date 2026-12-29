@@ -94,32 +94,12 @@ struct RangeTargetSpawner final {
     static void applyPresetDefaults(DamageRealismPreset preset,
                                     DemoGoreSettings& gore,
                                     SchismProfileSet& profiles) {
+        const AnatomyPreset made = nemi_anatomy_preset(static_cast<int>(preset));
         gore.preset = preset;
-        if (preset == DamageRealismPreset::RealisticTactical) {
-            gore.goreChunkIntensity = 0.20f;
-            gore.meshCutoutHoles = true;
-            gore.exitWounds = true;
-            gore.allowDismemberment = true;
-            gore.allowGibbing = false;
-            gore.chestArmorVest = false;
-            gore.pointBlankBlast = false;
-        } else if (preset == DamageRealismPreset::DeepWoundsFlesh) {
-            gore.goreChunkIntensity = 0.55f;
-            gore.meshCutoutHoles = true;
-            gore.exitWounds = true;
-            gore.allowDismemberment = true;
-            gore.allowGibbing = true;
-            gore.chestArmorVest = false; // Opt-in toggle so unarmored torso cavities never emit phantom armor shards!
-            gore.pointBlankBlast = false;
-        } else {
-            gore.goreChunkIntensity = 0.85f;
-            gore.meshCutoutHoles = true;
-            gore.exitWounds = true;
-            gore.allowDismemberment = true;
-            gore.allowGibbing = true;
-            gore.chestArmorVest = false;
-            gore.pointBlankBlast = false;
-        }
+        gore.goreChunkIntensity = made.rich;
+        gore.meshCutoutHoles = gore.exitWounds = gore.allowDismemberment = true;
+        gore.allowGibbing = made.bursts;
+        gore.chestArmorVest = gore.pointBlankBlast = false; // the vest is a wish of its own
         rebuildEffectiveHumanoidProfile(gore, profiles);
     }
 
@@ -143,50 +123,24 @@ struct RangeTargetSpawner final {
         cfg.allowExitWounds = gore.exitWounds;
         cfg.allowCavityWounds = gore.meshCutoutHoles;
 
-        if (gore.preset == DamageRealismPreset::RealisticTactical) {
-            cfg.severThresholdScaleMilli = 1350;
-            cfg.gibThresholdScaleMilli = 2000;
-            cfg.woundRadiusScaleMilli = 850;
-            cfg.maxGibChunksPerZone = 2u;
-        } else if (gore.preset == DamageRealismPreset::DeepWoundsFlesh) {
-            cfg.severThresholdScaleMilli = 1050;
-            cfg.gibThresholdScaleMilli = 1300;
-            cfg.woundRadiusScaleMilli = 1350;
-            cfg.maxGibChunksPerZone = 3u;
-        } else {
-            cfg.severThresholdScaleMilli = 1000;
-            cfg.gibThresholdScaleMilli = 1000;
-            cfg.woundRadiusScaleMilli = 1150;
-            cfg.maxGibChunksPerZone = 3u;
-        }
+        const AnatomyPreset made = nemi_anatomy_preset(static_cast<int>(gore.preset));
+        cfg.severThresholdScaleMilli = made.sever;
+        cfg.gibThresholdScaleMilli = made.burst;
+        cfg.woundRadiusScaleMilli = made.wound;
+        cfg.maxGibChunksPerZone = static_cast<uint32_t>(made.pieces);
     }
 
     static render::float3 chooseFreeSpawnSpot(const RangeWorldEntities& world,
                                               const render::float3& playerPos,
                                               bool preferCenter) {
-        static constexpr std::array<render::float3, 8> kSpots = {{
-            RangeBayLayout::kBayACenter,
-            RangeBayLayout::kBayALeft,
-            RangeBayLayout::kBayARight,
-            RangeBayLayout::kBayDPatrolSlots[0],
-            RangeBayLayout::kBayDPatrolSlots[1],
-            RangeBayLayout::kBayDPatrolSlots[2],
-            RangeBayLayout::kBayDPatrolSlots[3],
-            {0.0f, 0.0f, 3.6f}
-        }};
-        if (preferCenter) return kSpots[0];
-        auto isOccupied = [&](render::float3 spot) -> bool {
-            if (render::length(spot - playerPos) < 2.1f) return true;
-            for (const auto& h : world.humanoids) if (render::length(h->worldPos() - spot) < 1.5f) return true;
-            for (const auto& m : world.mechs) if (render::length(m->worldPos() - spot) < 2.0f) return true;
-            for (const auto& s : world.spiders) if (render::length(s->worldPos() - spot) < 1.5f) return true;
-            return false;
-        };
-        for (std::size_t attempt = 0; attempt < kSpots.size(); ++attempt) {
-            const auto& spot = kSpots[(world.nextSpawnSlot + attempt) % kSpots.size()];
-            if (!isOccupied(spot)) return spot;
-        }
-        return kSpots[world.nextSpawnSlot % kSpots.size()];
+        if (preferCenter) return RangeBayLayout::kBayACenter;
+        std::vector<render::float4> others{{playerPos.x, playerPos.y, playerPos.z, 2.1f}};
+        const auto add = [&](render::float3 at, float room) { others.push_back({at.x, at.y, at.z, room}); };
+        for (const auto& h : world.humanoids) add(h->worldPos(), 1.5f);
+        for (const auto& m : world.mechs) add(m->worldPos(), 2.0f);
+        for (const auto& s : world.spiders) add(s->worldPos(), 1.5f);
+        const AnatomySpot spot = nemi_anatomy_spot(static_cast<int>(world.nextSpawnSlot), called::rows(others));
+        return {spot.x, 0.0f, spot.z};
     }
 
     static void spawnTarget(RangeTargetKind kind,

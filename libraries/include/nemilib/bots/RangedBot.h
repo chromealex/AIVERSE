@@ -51,7 +51,7 @@ inline std::array<int64_t,9> memory(const RangedBotState& s){return {s.target,s.
 }
 inline bool valid(const RangedBotConfig& c){duelDetail::Gun w{};duelDetail::GunNumbers r{};duelDetail::put(w,r,c);return fledge::soundGun<Real>(w,r);}
 inline bool valid(const RangedBotState& s){return fledge::soundGunMemory<Real>(duelDetail::memory(s),std::array<Real,2>{s.errorYaw,s.errorPitch});}
-inline bool valid(const RangedBotSelf& s){return fledge::soundShooter<Real>(s.id,s.team,s.healthMilli,fledge::inPlace<const Real,10>(s.position));}
+inline bool valid(const RangedBotSelf& s){return fledge::soundGunner<Real>(s.id,s.team,s.healthMilli,fledge::inPlace<const Real,10>(s.position));}
 inline bool validCover(std::span<const CoverCandidate> cover){return fledge::soundCovers<Real>(duelDetail::words(cover));}
 // Highest protection minus travel cost wins; ties by smaller id. 0 when no usable candidate.
 inline int64_t chooseCover(const RangedBotConfig& c,Vec3 from,std::span<const CoverCandidate> cover){

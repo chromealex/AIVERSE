@@ -1,5 +1,6 @@
 #pragma once
 #include "SpatialWorld.h"
+#include <map>
 #include <span>
 
 namespace nemi::world {

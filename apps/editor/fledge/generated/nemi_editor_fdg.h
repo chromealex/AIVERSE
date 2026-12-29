@@ -627,6 +627,10 @@ void nemi_editor_fdg_thread_end(void); /* frees all memory of this thread; call 
 const char *nemi_editor_fdg_error(void); /* after a call on this thread: NULL, the text of `fail`, or the JSON of a runtime error */
 int32_t nemi_editor_fdg_error_code(void); /* the variant of an error enum after `fail`, else -1 */
 void nemi_editor_fdg_on_error(void (*handler)(void *ctx, const char *json), void *ctx); /* called on every runtime error */
+typedef struct fl_memory fl_memory; /* memory for data that stays between calls (spec/export.md, Memory of its own) */
+fl_memory *nemi_editor_fdg_memory_new(int64_t bytes); /* bytes: about how much it will hold, or 0; NULL without memory */
+fl_memory *nemi_editor_fdg_memory_use(fl_memory *m); /* calls on this thread keep what they make in m, NULL: as usual; gives what was used before */
+int32_t nemi_editor_fdg_memory_free(fl_memory *m); /* frees all that is in m, on any thread; 0 when m is in use */
 
 int32_t nemi_editor_fdg_glb_json(fl_str bytes, int32_t *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
 bool nemi_editor_fdg_glb_prefix_fits(fl_str prefix, int64_t tail);
@@ -1033,6 +1037,13 @@ fl_arr_str nemi_editor_fdg_map_objects(fl_arr_f32 x, fl_arr_f32 z, fl_arr_int ow
 fl_arr_str nemi_editor_fdg_map_players(fl_arr_str names, fl_arr_str factions, fl_arr_int flags, fl_arr_int owner, bool scripted);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_str nemi_editor_fdg_map_overlaps(fl_arr_f32 x, fl_arr_f32 z, fl_arr_int kind, fl_arr_str types, fl_arr_int wide, fl_arr_int tall);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_water_roads(fl_arr_f32 roads, int32_t wide, int32_t tall, int32_t around);
+void nemi_editor_fdg_water_restore(fl_arr_u8 cells, fl_arr_u8 tiles, fl_arr_int changed);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_int nemi_editor_fdg_water_write(fl_arr_u8 cells, fl_arr_u8 tiles, fl_arr_u8 wet, fl_arr_u8 stone, int32_t water, int32_t cliff);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_int nemi_editor_fdg_water_land(fl_arr_u8 cells, fl_arr_u8 roads, int32_t wide);
 int64_t nemi_editor_fdg_area_middle(fl_arr_long of);
 Span nemi_editor_fdg_area_scaled(int64_t center, int64_t half, int64_t pivot, int64_t n, int64_t d, bool alone);
 bool nemi_editor_fdg_area_inside(int64_t center, int64_t half);

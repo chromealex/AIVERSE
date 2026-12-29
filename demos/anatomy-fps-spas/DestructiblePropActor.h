@@ -275,12 +275,10 @@ private:
         blow.seed = seed_ + static_cast<uint64_t>(++fractureEvents_) * 131u + rng.below(10000);
         blow.at[0] = hitLocal.x; blow.at[1] = hitLocal.y; blow.at[2] = hitLocal.z;
         blow.uv = 1.4f;
-        if (kind_ == RangeTargetKind::GlassPaneProp) {
-            blow.count = 0; blow.rings = 3; blow.spokes = 8; blow.jitter = 0.22f; blow.rim = 0.06f;
-        } else {
-            blow.count = (depth == 0u) ? 12 : 6;
-            blow.share = 0.72f; blow.reach = 0.48f; blow.rim = 0.12f;
-        }
+        const AnatomyBreak how = nemi_anatomy_breaks(kind_ == RangeTargetKind::GlassPaneProp, depth);
+        blow.count = how.count; blow.rings = how.rings; blow.spokes = how.spokes; blow.jitter = how.jitter;
+        blow.rim = how.rim;
+        if (how.count > 0) { blow.share = how.share; blow.reach = how.reach; }
         return blow;
     }
 
