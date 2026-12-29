@@ -133,7 +133,7 @@
     "engine/video/android/CameraAndroid.cpp",
     "engine/video/android/VideoCodecAndroid.cpp",
     "engine/video/android/VideoEncoderAndroid.cpp",
-    "engine/video/apple/CameraApple.mm",
+    "engine/video/apple/CameraApple.cpp",
     "engine/video/apple/VideoCodecApple.cpp",
     "engine/video/apple/VideoEncoderApple.cpp",
     "engine/video/linux/CameraV4l2.cpp",

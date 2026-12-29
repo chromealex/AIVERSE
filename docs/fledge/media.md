@@ -256,3 +256,17 @@ class as addresses, without a copy between.
 - Built with the headers of NDK r27 for 64-bit and 32-bit ARM, `ArCoreBackend.cpp` too.
 - Not tried: a phone.
 - `GPU-TWIN: exempt` and `SIMD: exempt`: calls of the system.
+
+### Codecs, TLS and camera of Apple
+
+- `engine/system/fledge/codecs_apple.fdg` calls VideoToolbox and AudioToolbox, `tls_apple.fdg` Secure Transport, `camera_apple.fdg` AVFoundation. They
+  find the functions while the program runs, so no headers and no Objective-C are needed. `AppleCalls.c` has what numbers cannot say: times, which
+  Apple passes as structs, and the functions that Apple's threads call.
+- `engine/video/SystemCodec.h` is shared by the codecs of Android and Apple. The C++ classes keep only what the engine asks of them.
+- The tests run on Linux. `played_videotoolbox.cpp`, `played_securetransport.cpp` and `played_avfoundation.cpp` play Apple's functions, the second one
+  with real handshakes of OpenSSL 3. Old and new gave the same: 1000 streams for each of five codecs, 1000 TLS connections with errors at every
+  function, 2000 cameras. `apple_layout.cpp` holds the numbers against Apple's headers when it is built on a Mac.
+- Times, new and old, on a desktop with played libraries that do no work: a sample of H.264 6.3 and 3.1 µs, of AAC 8.5 and 6.9 µs, a picture to H.264
+  13 and 6.8 µs, sound to AAC 10.3 and 8 µs, each with its part of opening a codec for 12 samples; a step of TLS with 200 bytes 0.15 and 0.12 µs, with
+  8000 bytes 1.34 and 1.34 µs, without any 5 and 14 ns; a picture of a camera 0.39 and 0.35 µs.
+- `GPU-TWIN: exempt` and `SIMD: exempt`: calls of the system.

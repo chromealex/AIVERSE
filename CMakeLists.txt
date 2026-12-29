@@ -1601,11 +1601,9 @@ option(NEMI_VIDEO_PLATFORM_CODECS "REEL: use the system H.264/HEVC/AAC codecs wh
 option(NEMI_VIDEO_MEDIA_FOUNDATION "REEL: Media Foundation backend on Windows (not verified on a device yet)" OFF)
 if(NEMI_VIDEO_PLATFORM_CODECS)
     if(APPLE)
-        target_sources(nemi_video PRIVATE engine/video/apple/VideoCodecApple.cpp engine/video/apple/VideoEncoderApple.cpp engine/video/apple/CameraApple.mm)
-        set_source_files_properties(engine/video/apple/CameraApple.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+        target_sources(nemi_video PRIVATE engine/video/apple/VideoCodecApple.cpp engine/video/apple/VideoEncoderApple.cpp engine/video/apple/CameraApple.cpp)
         target_compile_definitions(nemi_video PUBLIC NEMI_VIDEO_APPLE=1)
-        target_link_libraries(nemi_video PUBLIC "-framework CoreFoundation" "-framework CoreMedia" "-framework CoreVideo"
-            "-framework VideoToolbox" "-framework AudioToolbox" "-framework AVFoundation" "-framework Foundation")
+        target_link_libraries(nemi_video PUBLIC nemi_system)
     elseif(ANDROID)
         target_sources(nemi_video PRIVATE engine/video/android/VideoCodecAndroid.cpp engine/video/android/VideoEncoderAndroid.cpp engine/video/android/CameraAndroid.cpp)
         target_compile_definitions(nemi_video PUBLIC NEMI_VIDEO_ANDROID=1)

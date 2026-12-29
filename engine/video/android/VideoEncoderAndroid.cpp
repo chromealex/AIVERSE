@@ -11,7 +11,7 @@
 // No GPU twin: device / system codec I/O and plane copies, under the exemption video.platform_codecs (VideoCodecPlatform.h).
 #include "../CodecConfig.h"
 #include "../VideoCodecPlatform.h"
-#include "SystemCodec.h"
+#include "../SystemCodec.h"
 
 namespace nemi::video {
 namespace {
@@ -74,7 +74,7 @@ public:
     }
 
 private:
-    SystemCodec codec_;
+    AndroidCodec codec_;
     VideoEncoderConfig c_{};
     ParameterSets ps_;
 };
@@ -140,7 +140,7 @@ public:
 
 private:
     int64_t time() const { return int64_t(framesIn_) * 1000000 / int64_t(rate_ ? rate_ : 1); }
-    SystemCodec codec_;
+    AndroidCodec codec_;
     uint32_t rate_ = 0, priming_ = 0;
     uint16_t channels_ = 0;
     std::vector<int16_t> pcm_;

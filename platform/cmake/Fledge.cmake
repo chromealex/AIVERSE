@@ -84,7 +84,7 @@ if(NOT EMSCRIPTEN)
     add_library(nemi_system STATIC EXCLUDE_FROM_ALL ${_dir}/System.cpp)
     target_include_directories(nemi_system PUBLIC ${NEMI_FLEDGE_ROOT})
     target_compile_features(nemi_system PUBLIC cxx_std_20)
-    nemi_fledge_add_c(nemi_system nemi_system_fdg "${_dir}/generated/nemi_system_fdg.c;${_dir}/SocketHost.c;${_dir}/NativeCall.c" -lws2_32)
+    nemi_fledge_add_c(nemi_system nemi_system_fdg "${_dir}/generated/nemi_system_fdg.c;${_dir}/SocketHost.c;${_dir}/NativeCall.c;${_dir}/AppleCalls.c" -lws2_32)
 endif()
 
 # An engine that is exported with a game has no tools (exportSources in tools/nemibuild/main.cpp).

@@ -10,7 +10,7 @@
 // No GPU twin: device / system codec I/O and plane copies, under the exemption video.platform_codecs (VideoCodecPlatform.h).
 #include "../CodecConfig.h"
 #include "../VideoCodecPlatform.h"
-#include "SystemCodec.h"
+#include "../SystemCodec.h"
 
 namespace nemi::video {
 namespace {
@@ -53,7 +53,7 @@ public:
     void reset() override { codec_.reset(); }
 
 private:
-    SystemCodec codec_;
+    AndroidCodec codec_;
     ParameterSets ps_;
     YuvColorSpace cs_{};
     std::vector<uint8_t> annexB_;
@@ -90,7 +90,7 @@ public:
     void reset() override { codec_.reset(); }
 
 private:
-    SystemCodec codec_;
+    AndroidCodec codec_;
 };
 
 } // namespace

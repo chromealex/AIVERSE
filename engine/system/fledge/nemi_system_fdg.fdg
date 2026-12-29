@@ -7,13 +7,16 @@ use android_input
 use android_start
 use camera_ndk
 use camera_v4l2
+use camera_apple
 use codecs_android
+use codecs_apple
 use jni
 use native
 use pads
 use speech_linux
 use speech_windows
 use sockets
+use tls_apple
 use tls_java
 use tls_openssl
 use tls_schannel
@@ -399,3 +402,77 @@ use window_x11
 @export fn nemi_system_fdg_android_wishes(give: fn(str)) { android_start.wishes(give) }
 
 @export fn nemi_system_fdg_android_fast_cores() { android_start.take_fast_cores() }
+
+// ---------------------------------------------------------------- codecs of Apple, for engine/video/apple
+// `row`: 55 zeros at first (codecs_apple.fdg)
+@export fn nemi_system_fdg_apple_close(row: [long]) -> int {
+	codecs_apple.close(row)
+	return 0
+}
+
+@export fn nemi_system_fdg_apple_reset(row: [long]) -> int {
+	codecs_apple.reset(row)
+	return 0
+}
+
+@export fn nemi_system_fdg_apple_open_pictures(row: [long], hevc, full: bool, sets: ptr, sizes: [long], prefix: int) -> bool {
+	return codecs_apple.open_pictures(row, hevc, full, sets, sizes, prefix)
+}
+
+@export fn nemi_system_fdg_apple_put(row: [long], data: ptr, size: int, alone: bool, time, duration: long, take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) -> bool {
+	return codecs_apple.put(row, data, size, alone, time, duration, take)
+}
+
+@export fn nemi_system_fdg_apple_finish(row: [long], take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) -> int {
+	codecs_apple.finish(row, take)
+	return 0
+}
+
+@export fn nemi_system_fdg_apple_start_pictures(row: [long], width, height, frames, per, kilobits, keys: int) -> bool {
+	return codecs_apple.start_pictures(row, width, height, frames, per, kilobits, keys)
+}
+
+@export fn nemi_system_fdg_apple_put_picture(row: [long], light, color: ptr, stride, color_stride: int, time: long) -> bool {
+	return codecs_apple.put_picture(row, light, color, stride, color_stride, time)
+}
+
+@export fn nemi_system_fdg_apple_waiting(row: [long]) -> int { return codecs_apple.waiting(row) }
+
+@export fn nemi_system_fdg_apple_end(row: [long]) -> int {
+	codecs_apple.end(row)
+	return 0
+}
+
+@export fn nemi_system_fdg_apple_results(row: [long], take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) -> bool { return codecs_apple.results(row, take) }
+
+@export fn nemi_system_fdg_apple_open_sound(row: [long], cookie: ptr, size, rate, channels, other_channels: int) -> bool {
+	return codecs_apple.open_sound(row, cookie, size, rate, channels, other_channels)
+}
+
+@export fn nemi_system_fdg_apple_put_sound(row: [long], data: ptr, size: int, take: fn(ptr, int)) -> bool { return codecs_apple.put_sound(row, data, size, take) }
+
+@export fn nemi_system_fdg_apple_start_sound(row: [long], rate, channels: int) -> int { return codecs_apple.start_sound(row, rate, channels) }
+
+@export fn nemi_system_fdg_apple_encode_sound(row: [long], data: ptr, count: int, end: bool, take: fn(ptr, int, long, long)) -> int {
+	return codecs_apple.encode_sound(row, data, count, end, take)
+}
+
+@export fn nemi_system_fdg_apple_tls_client(row: [long], host, roots: str, verify: bool, protocols: [str], told: fn(str)) -> bool {
+	return tls_apple.client(row, host, roots, verify, protocols, told)
+}
+
+@export fn nemi_system_fdg_apple_tls_step(row: [long], data: ptr, size: int, plain: ptr, plain_size: int, room: ptr, take: fn(int), told, chosen: fn(str)) {
+	tls_apple.step(row, native.at(data), size, native.at(plain), plain_size, native.at(room), take, told, chosen)
+}
+
+@export fn nemi_system_fdg_apple_tls_close(row: [long]) { tls_apple.close(row) }
+
+@export fn nemi_system_fdg_apple_cameras(computer: bool, found: fn(str, str, int), mode: fn(int, int, int)) { camera_apple.list(computer, found, mode) }
+
+@export fn nemi_system_fdg_apple_camera_start(row: [long], computer: bool, id: str, width, height, fps: int, viewer: ptr) -> str {
+	return camera_apple.start(row, computer, id, width, height, fps, viewer)
+}
+
+@export fn nemi_system_fdg_apple_camera_stop(row: [long]) { camera_apple.stop(row) }
+
+@export fn nemi_system_fdg_apple_camera_picture(row: [long], sample: ptr, take: fn(ptr, ptr, int, int, int, int, int, long)) { camera_apple.picture(row, sample, take) }

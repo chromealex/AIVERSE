@@ -434,7 +434,24 @@
     "tests/voice/voice_core_test.cpp",
     "tests/xr/openxr_input_tests.cpp",
     "tests/xr/web/build.sh",
-    "tools/fledge/generate.py"
+    "tools/fledge/generate.py",
+    "docs/agent-handoffs/fledge-media-apple.md",
+    "engine/system/fledge/AppleCalls.c",
+    "engine/system/fledge/camera_apple.fdg",
+    "engine/system/fledge/codecs_apple.fdg",
+    "engine/system/fledge/tls_apple.fdg",
+    "engine/video/SystemCodec.h",
+    "engine/video/apple/CameraApple.cpp",
+    "engine/video/apple/VideoCodecApple.cpp",
+    "engine/video/apple/VideoEncoderApple.cpp",
+    "engine/grpc/TlsApple.cpp",
+    "tests/fledge/apple_camera.cpp",
+    "tests/fledge/apple_codecs.cpp",
+    "tests/fledge/apple_tls.cpp",
+    "tests/fledge/apple_layout.cpp",
+    "tests/fledge/played_avfoundation.cpp",
+    "tests/fledge/played_securetransport.cpp",
+    "tests/fledge/played_videotoolbox.cpp"
   ],
   "traits": {
     "editable": false,
@@ -520,7 +537,7 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "docs/agent-handoffs/fledge-media-sound.md, fledge-media-voice-net.md, fledge-media-video.md, fledge-media-net-link.md, fledge-media-net-message.md, fledge-media-contact.md, fledge-media-speech.md, fledge-media-net-secure.md",
+      "note": "docs/agent-handoffs/fledge-media-sound.md, fledge-media-voice-net.md, fledge-media-video.md, fledge-media-net-link.md, fledge-media-net-message.md, fledge-media-contact.md, fledge-media-speech.md, fledge-media-net-secure.md, fledge-media-apple.md",
       "evidence": []
     },
     "documentation": {
