@@ -2,6 +2,7 @@
 // this file call them (docs/fledge-in-engine.md). A game does not contain this library.
 use agent_settings as agents
 use agent_work
+use app_icons
 use asset_links as links
 use atlas
 use atlas_rules
@@ -1129,4 +1130,55 @@ fn _split(numbers: [long], parts: [str], sizes: [reports.SplitPart], sources: [s
 	}
 	let split = len(numbers)>4 ? [_split(numbers[4..], parts, sizes, sources)] : []
 	return data.indented(reports.document(p, data.parse(sheets)?, split), 2)
+}
+
+// ---- app_icons.fdg
+
+// The looks and the pictures that game.json (JsonRows of C++) asks for, in the order of app_icons.fdg.
+@export(nemi_editor_fdg_app_icon_looks) fn app_icon_looks(texts: [u8], spots: [int]) -> [app_icons.IconLook]! {
+	return app_icons.settings(data.tree(texts, texts, _spots(spots), 0))?.looks
+}
+
+@export(nemi_editor_fdg_app_icon_images) fn app_icon_images(texts: [u8], spots: [int]) -> [str]! {
+	return app_icons.settings(data.tree(texts, texts, _spots(spots), 0))?.images
+}
+
+@export(nemi_editor_fdg_app_icon_drawn) fn app_icon_drawn(px: [u8], w, h, size: int, look: app_icons.IconLook) -> [u8] {
+	return app_icons.drawn(pictures.Picture { w: w, h: h, px: px }, size, look)
+}
+
+// The files with pictures for a platform, or with `inside` the pictures within its one file, and three numbers for each.
+@export(nemi_editor_fdg_app_icon_files) fn app_icon_files(platform, name: str, back, single, inside: bool) -> [str] {
+	return (inside ? app_icons.parts(platform) : app_icons.jobs(platform, name, back, single)).files
+}
+
+@export(nemi_editor_fdg_app_icon_rows) fn app_icon_rows(platform: str, back, single, inside: bool) -> [int] {
+	return (inside ? app_icons.parts(platform) : app_icons.jobs(platform, "", back, single)).rows
+}
+
+// The texts among the files. `words` is what the function of app_icons.fdg takes.
+@export(nemi_editor_fdg_app_icon_text) fn app_icon_text(what: str, words: [str], c: pictures.Color, back, single: bool) -> str {
+	return match what {
+		"ios folder" => app_icons.ios_folder()
+		"ios catalogue" => app_icons.ios_catalogue()
+		"android colour" => app_icons.android_colour(c)
+		"android layers" => app_icons.android_layers(back, single)
+		"web manifest" => app_icons.web_manifest(words[0], words[1], words[2], words[3], words[4])
+		"web head" => app_icons.web_head(words[0], words[1])
+		"linux entry" => app_icons.linux_entry(words[0], words[1])
+		"see through" => app_icons.see_through(words[0], c, back)
+		_ => ""
+	}
+}
+
+@export(nemi_editor_fdg_app_icon_uses) fn app_icon_uses(images: [str]) -> [str] = app_icons.uses(images)
+
+@export(nemi_editor_fdg_app_icon_issues) fn app_icon_issues(path, key: str, w, h: int) -> [str] = app_icons.issues(path, key, w, h)
+
+@export(nemi_editor_fdg_app_icon_preview_texts) fn app_icon_preview_texts() -> [str] = app_icons.previews().texts
+
+@export(nemi_editor_fdg_app_icon_preview_rows) fn app_icon_preview_rows() -> [int] = app_icons.previews().rows
+
+@export(nemi_editor_fdg_app_icon_sheet) fn app_icon_sheet(texts: [str], sizes, places: [int]) -> [u8] {
+	return app_icons.sheet(texts, sizes, places)
 }

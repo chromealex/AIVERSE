@@ -9,6 +9,7 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Which pictures go to atlases, the frames of sheets, drawing of the pages (docs/game-format.md "Texture atlases") | `apps/editor/fledge/atlas_rules.fdg` | `tools/atlas/AtlasBuild.cpp` (rest of it: groups, files, counting) |
 | Projects of 4.x and 5.x for this engine: what each file is, its steps, the project file and the report | `apps/editor/fledge/project_steps.fdg` | `tools/migrate/ProjectMigrate.cpp` (rest of it: reading, writing, the include graph of the rules) |
 | Pictures of icons and launch screens: size, masks, turned pictures, letters, `.ico` and `.icns` | `apps/editor/fledge/pictures.fdg` | C++ of `tools/branding/BrandImage.cpp` |
+| Icons of a game for every platform (docs/game-format.md "Icons and splash"): settings, drawing, files and their texts, warnings, sheet of previews | `apps/editor/fledge/app_icons.fdg`, `icon_art.fdg` | `tools/branding/Icons.cpp` (rest of it: reading, writing, keeping pictures of a run) |
 | Changes of road networks in the editor: snapping, cutting, drawing with branches from lanes and bridges over water, moving, removing | `engine/fledge/road_edit.fdg` | `apps/editor/core/RoadOps.cpp` (rest of it: the operations) |
 | The mark of Nemi, the page of a project file with its band and the soft edge of a logo | `apps/editor/fledge/icon_art.fdg` | C++ of `tools/branding/{Icons,ProjectIcon}.cpp` |
 | Pictures of UI kits: designs from a seed, controls, resources, painted sheets, dyes | `apps/editor/fledge/ui_tiles.fdg`, `ui_icons.fdg`, `ui_art.fdg` | C++ of `tools/art2d/{UiSprites,UiPaint,UiControls}.cpp` |
@@ -91,3 +92,4 @@ Not used, with the reason: `image.resize`, because its colours are not weighted 
 - A long name in a report about a device ends before a letter that does not fit. Before, a letter of several bytes could be cut in two,
   which is no right JSON. A number just below zero that rounds to it has its minus sign as before, negative zero has none.
 - A replay whose glTF names a folder ("textures/") is refused where the link is read; before, where the folder was opened.
+- The short name in the manifest of a web game ends before a letter that does not fit; the C++ could cut one in two.

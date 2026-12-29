@@ -98,10 +98,4 @@ std::vector<IconPreview> previewIcons(const IconSpec& s, const std::string& proj
 // iOS rounded rect, Android circle / squircle), labelled.
 Image iconsContactSheet(const IconSpec& s, const std::string& projectDir, std::vector<std::string>* warnings);
 
-// Size tables (tests, docs).
-struct IosIcon { const char* idiom; const char* size; const char* scale; int pixels; };
-const std::vector<IosIcon>& iosIconSet();
-const std::vector<int>& windowsIcoSizes();
-const std::vector<int>& linuxIconSizes();
-
 } // namespace nemi::branding
