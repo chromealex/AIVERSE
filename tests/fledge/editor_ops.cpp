@@ -1,0 +1,153 @@
+// Operations of the editor in Fledge (apps/editor/fledge/EditorOps.h): what they are called, what they ask for, and what they refuse. The
+// steps were compared with the C++ operations from before over 43000 random calls.
+#include "apps/editor/fledge/EditorOps.h"
+#include "tests/TestCheck.h"
+#include <cstdio>
+#include <set>
+#include <stdexcept>
+using namespace nemi;
+
+namespace {
+std::string step(const char* group, const char* name, const char* params, const char* around = "{\"dir\":\"/game\"}", const char* file = "") {
+    try {
+        return fledge::editorOpStep(group, name, params, around, file);
+    } catch (const std::runtime_error& e) {
+        return std::string("! ") + e.what();
+    }
+}
+
+void check(const std::string& got, const std::string& want) {
+    if (got != want) std::fprintf(stderr, "got  %s\nwant %s\n", got.c_str(), want.c_str());
+    NEMI_TEST_CHECK(got == want);
+}
+} // namespace
+
+int main() {
+    std::set<std::string> names;
+    for (const char* group : {"balance", "cloud", "curves", "fog", "fx", "haptics", "online", "packages", "port", "project"})
+        for (const auto& op : fledge::editorOps(group)) {
+            NEMI_TEST_CHECK(names.insert(op.name).second && !op.about.empty() && op.schema.starts_with("{"));
+        }
+    NEMI_TEST_CHECK(names.size() == 79);
+    NEMI_TEST_CHECK(fledge::editorOps("none").empty());
+
+    check(step("packages", "package_add", R"({"id":"stone@^1.0","force":true})"),
+          R"({"tool":"tools/pkg/nemi_pkg.py","args":["add","stone@^1.0","--project","/game","--force"],"note":"Пакет: stone@^1.0"})");
+    check(step("packages", "package_add", "{}"), "! id is required (package id, optionally id@range)");
+    check(step("packages", "package_status", "{}", R"({"dir":""})"), "! no project is open (or pass project)");
+    const char* catalog = R"({"skills":[{"id":"a","path":"skills/x/a/SKILL.md"},{"id":"b","path":"skills/../b"}]})";
+    check(step("packages", "skill_read", R"({"id":"a"})", "{}", catalog), R"({"file":"skills/x/a/SKILL.md","result":{"id":"a","path":"skills/x/a/SKILL.md"}})");
+    check(step("packages", "skill_read", R"({"id":"b"})", "{}", catalog), "! bad skill path");
+    check(step("packages", "skill_read", R"({"id":"c"})", "{}", catalog), "! unknown skill: c (use skill_list or skill_search)");
+
+    // A secret is marked, so that the host does not put it into a command line.
+    check(step("cloud", "cloud_build_login", R"({"token":"t"})"), R"({"tool":"tools/cloudbuild/cloud_build.py","args":["login","--token-file",{"secret":"t"}]})");
+    check(step("cloud", "cloud_build_start", R"({"platforms":["Web","ios"],"protect":true})"),
+          R"({"tool":"tools/cloudbuild/cloud_build.py","args":["start","--project","/game","--platforms","web,ios","--config","Release","--protect"]})");
+    check(step("cloud", "cloud_build_status", "{}"), "! runId is required (cloud_build_start / cloud_build_runs)");
+
+    check(step("port", "port_import", R"({"path":"p","options":{"scale":2.50,"mode":"3d"},"mode":"2d"})"),
+          R"({"port":["import",{"path":"p","options":{"scale":2.50,"mode":"3d"},"mode":"2d","scale":2.50}]})");
+    check(step("fog", "fog_preset", R"({"preset":"paper"})", R"({"dir":"/game","rules.fogOfWar":{"memory":"all","color":[1],"preset":"clouds"}})"),
+          R"({"call":["rules_set",{"path":"fogOfWar","value":{"memory":"all","preset":"paper"}}]})");
+    check(step("fog", "fog_volume", R"({"enabled":true,"fog":1})"), "! unknown key fog");
+
+    const std::string saved = step("haptics", "haptics_set", R"({"haptics":{"rules":[]},"expectedVersion":"null"})");
+    NEMI_TEST_CHECK(saved.starts_with(R"({"save":"haptics","value":{"rules":[]},"history":)") && saved.find("\"changed\":true") != std::string::npos);
+    check(step("haptics", "haptics_set", R"({"haptics":null,"expectedVersion":"{}"})"), "! Haptic settings changed. Read haptics_get again before saving.");
+    check(step("haptics", "haptics_preview", R"({"effect":"none"})"), "! unknown effect 'none': pass effect (an id), definition or event");
+    // Two kinds of units, a fight of three rounds and two matches. The first call says what is to be fought, the second what came of it.
+    const std::string game = R"("dir":"/game","game.armorTypes":["light","heavy"],"game.types":[
+        {"id":"orc","name":"Orc","structure":false,"cost":[["gold",60]],"hp":80,"armor":2,"armorType":0,"speed":2.5,"time":12,"supply":1,"radius":0.5,
+         "weapons":[{"damage":9,"cooldown":1.5,"range":1.25,"against":[1,0.5]}]},
+        {"id":"tank","name":"Tank","structure":false,"cost":[["gold",100],["oil",50]],"hp":300,"armor":12,"armorType":1,"speed":1,"time":30.25,"supply":0,"radius":1,
+         "weapons":[{"damage":40,"cooldown":2,"range":6,"against":[1.5,1]}]},
+        {"id":"wall","name":"Wall","structure":true,"cost":[["gold",5]],"hp":500,"armor":0,"armorType":1,"speed":0,"time":1,"supply":0,"radius":1,"weapons":[]}])";
+    const char* duel = R"({"a":{"type":"orc","count":5},"b":"tank","equalCost":true,"weights":{"oil":2},"runs":3})";
+    const std::string asked = step("balance", "balance_duel", duel, ("{" + game + "}").c_str());
+    NEMI_TEST_CHECK(asked.starts_with(R"({"ask":["fights",[{"map":{"name":"arena","size":[36,32],"terrain":{"rows":["....)"));
+    NEMI_TEST_CHECK(asked.find(R"({"type":"orc","owner":1,"pos":[10.9,14.9]})") != std::string::npos && asked.ends_with(R"("runs":3,"seconds":120.0}]]})"));
+    check(step("balance", "balance_duel", duel, ("{" + game + R"(,"got":[[[[10.5,2,0,1.5,0],[12,0,1,0,0.25],[120,1,1,1,1]]]]})").c_str()),
+          R"({"result":{"a":{"type":"orc","count":5,"cost":300,"winRate":0.33,"survivors":1,"hpLeft":0.17,"costEfficiency":1.11,"flawless":false},)"
+          R"("b":{"type":"tank","count":2,"cost":400,"winRate":0.33,"survivors":0.7,"hpLeft":0.21,"costEfficiency":0.9,"flawless":false},)"
+          R"("draws":1,"seconds":47.5,"runs":3,"summary":"Дуэль 5× orc против 2× tank: сильнее ничья, победы 33% / 33%"}})");
+    check(step("balance", "balance_stats", R"({"type":"tank"})", ("{" + game + "}").c_str()).substr(0, 249),
+          R"({"result":{"types":[{"type":"tank","name":"Tank","cost":{"gold":100,"oil":50},"costValue":150,"hp":300,"armor":12,"armorType":"heavy","speed":1,"buildTime":30.2,)"
+          R"("dps":{"light":30,"heavy":20},"range":6,"dpsPerCost":20,"ehpVs10":1500,"ehpPerCost":10}])");
+    const std::string batch = step("balance", "balance_batch", "{}", ("{" + game + R"(,"got":[[
+        {"result":1,"seconds":61.5,"players":[{"slot":1,"name":"A","team":1,"faction":"x"},{"slot":2,"name":"B","team":2,"faction":"y"}],"built":[[0,4]],"lost":[[0,1]]},
+        {"result":0,"seconds":90,"players":[{"slot":1,"name":"A","team":1,"faction":"y"},{"slot":2,"name":"B","team":2,"faction":"x"}],"built":[],"lost":[]}]]})").c_str());
+    NEMI_TEST_CHECK(batch.find(R"("factions":{"x":{"wins":1,"games":2,"winRate":0.5},"y":{"wins":0,"games":2,"winRate":0}},"seconds":{"avg":76,"min":62,"median":90,"max":90})") != std::string::npos);
+    NEMI_TEST_CHECK(batch.find(R"~("perGame":{"orc":{"built":2,"lost":0.5}},"neverBuilt":["tank","wall"],"games":[{"seed":1,"winner":"A (x)","seconds":61})~") != std::string::npos);
+    if (batch.find("\"games\":[{\"seed\":1") == std::string::npos) std::fprintf(stderr, "%s\n", batch.c_str());
+    check(step("balance", "balance_matrix", R"({"types":["orc"]})", ("{" + game + "}").c_str()), "! need at least two combat unit types");
+    // A curve of two levels: the script fits it, the director answers for one player, and what comes out goes to the player.
+    const char* player = R"({"spec":{"curve":[[1,0.2],[2,0.4]],"presets":[{"id":"easy","losses":4,"matches":20},{"id":"hard","losses":9,"matches":20}],)"
+        R"("policy":{"mode":"level"}},"level":1,"observation":{"levelPercent":150}})";
+    check(step("curves", "balance_curve_evaluate", player, R"({"dir":"/game"})").substr(0, 95),
+          R"({"ask":["tools/balance/studio_curve.py",[{"file":{"curve":[[1,0.2],[2,0.4]],"presets":[{"id":"e)");
+    const std::string fitted = R"({"dir":"/game","got":[{"maxStep":1,"levels":[{"preset":"easy","lossRate":0.2,"target":[0.2,0.2]},)"
+                               R"({"preset":"hard","lossRate":0.45,"target":[0.4,0.4]}]})";
+    const std::string advice = step("curves", "balance_curve_evaluate", player, (fitted + "]}").c_str());
+    NEMI_TEST_CHECK(advice.starts_with(R"({"ask":["advice",{"mode":1,"ease":250,"harden":200,"step":50,"minGames":10,"powerShare":600,"weights":[40,20,20,15,5],"levelPercent":150,)"));
+    NEMI_TEST_CHECK(advice.ends_with(R"("base":200,"checkpoint":1}]})"));
+    const std::string advised = step("curves", "balance_curve_evaluate", player,
+        (fitted + R"(,{"state":{},"powerPercent":100,"target":450,"offset":250,"cue":"none","hint":false,"resource":false,"offerEasy":false,"calibrated":false}]})").c_str());
+    NEMI_TEST_CHECK(advised.ends_with(R"("matchmakingOnly":false,"excluded":false,"basePreset":"easy","preset":"hard"}})"));
+    check(step("curves", "balance_curve_set", R"({"spec":{},"expectedVersion":"old"})", R"({"dir":"/game","unsaved":false})"),
+          "! Difficulty changed. Reload before saving.");
+    const char* curve = R"({"dir":"/game","manifest.difficultyCurve":{"spec":1,"previous":{"spec":2}}})";
+    check(step("curves", "balance_curve_get", "{}", curve), R"({"result":{"version":"{\n  \"spec\": 1,\n  \"previous\": {\"spec\": 2}\n}","spec":1,"presets":null,"canRollback":true}})");
+    check(step("curves", "balance_curve_experiment", R"({"action":"rollback","expectedVersion":"{\n  \"spec\": 1,\n  \"previous\": {\"spec\": 2}\n}"})", curve),
+          R"({"save":"difficultyCurve","value":{"spec":2},"history":"Edit difficulty curve","note":"difficulty curve","result":{"version":"{\"spec\": 2}","spec":2,"presets":null}})");
+    // Files, ground and the campaign: what is asked of the host, and what is made of its answers.
+    check(step("project", "game_file_read", R"({"path":"lang/ru.json"})"), R"({"ask":["look",{"path":"lang/ru.json"}]})");
+    check(step("project", "game_file_read", R"({"path":"lang/ru.json"})", R"({"dir":"/game","got":[{"path":"lang/ru.json","owner":"","exists":true,"size":9}]})"),
+          R"({"read":"lang/ru.json","result":{"path":"lang/ru.json"}})");
+    check(step("project", "game_file_write", R"({"path":"a.json","json":{"b":[1,2]}})", R"({"dir":"/game","got":[{"path":"a.json","owner":"","exists":false}]})"),
+          R"({"write":"a.json","text":"{\"b\": [1,2]}\n","note":"Создан файл a.json","result":{"ok":true,"summary":"Создан a.json","bytes":13}})");
+    check(step("project", "game_file_write", R"({"path":"a.json","text":""})", R"({"dir":"/game","got":[{"path":"a.json","owner":"","exists":true}]})", "{"),
+          "! invalid JSON, not saved: JSON error at 1:2: expected key");
+    check(step("project", "game_file_write", R"({"path":"a.json","text":""})", R"({"dir":"/game","got":[{"path":"a.json","owner":"","exists":true}]})", "[1]"),
+          R"({"write":"a.json","from":"text","note":"Изменён файл a.json","result":{"ok":true,"summary":"Изменён a.json","bytes":3}})");
+    check(step("project", "territory_paint", R"({"player":2,"circle":[1,1,1]})", R"({"dir":"","map.size":[4,3],"map.territory":{"rows":["1111"],"kept":true}})"),
+          R"({"map":"territory","value":{"rows":["2221","222.","222."],"kept":true},"cells":[0,0,2,2],"note":"Территория игрока 2",)"
+          R"("result":{"ok":true,"summary":"Территория: 9 клеток → игрок 2"}})");
+    const std::string campaign = R"({"dir":"/game","got":[{"missions":[{"id":"a","map":"a.map","next":"b"},{"id":"b","map":"b.map"}]},[true,true])";
+    check(step("project", "campaign_run", R"({"seed":7})", (campaign + "]}").c_str()),
+          R"({"ask":["mission",{"mission":{"id":"a","map":"a.map","next":"b"},"carry":{},"seed":7,"seconds":900.0}]})");
+    check(step("project", "campaign_run", R"({"seed":7})", (campaign + R"(,{"won":true,"carry":{"gold":5},"next":"b"}]})").c_str()),
+          R"({"ask":["mission",{"mission":{"id":"b","map":"b.map"},"carry":{"gold":5},"seed":8,"seconds":900.0}]})");
+    check(step("project", "campaign_run", R"({"from":"b"})", (campaign + R"(,{"won":false,"next":""}]})").c_str()),
+          R"({"result":{"missions":[{"mission":"b","won":false,"next":""}],"summary":"Кампания: сыграно миссий 1"}})");
+    check(step("project", "toolchain_install", R"({"id":"a;b"})"), "! bad id: a;b");
+    // The backend of a game: what the client makes of the block is the host's to say, the files of the server are made here.
+    check(step("online", "online_project_set", R"({"url":"ftp://x","partyVoice":false})", R"({"dir":"/game","manifest.online":{"map":"duel"}})"),
+          R"({"ask":["online",{"map":"duel","url":"ftp://x","partyVoice":false}]})");
+    check(step("online", "online_project_set", R"({"url":"ftp://x"})", R"({"dir":"/game","got":[{"error":"no","modes":{}}]})"), R"({"result":{"ok":false,"error":"no"}})");
+    check(step("online", "online_project_get", "{}", R"({"dir":"/game","got":[{"configured":false,"modes":{"numericMode":"float"}}]})"),
+          R"({"result":{"online":{},"ok":true,"configured":false,"numericMode":"float"}})");
+    const std::string rooms = R"("exists":true,"json":{"schema":1,"queues":[{"id":"duel","servers":[]}]}}]})";
+    const std::string now = step("online", "online_rooms_get", "{}", (R"({"dir":"/game","got":[{)" + rooms).c_str());
+    check(now, R"({"result":{"maxSize":0,"publicRooms":false,"revision":"4485252562778656796","queues":[)"
+               R"({"id":"duel","mode":"lockstep","teamSize":1,"teams":2,"managed":false,"external":false}]}})");
+    check(step("online", "online_rooms_set", R"({"expectedRevision":"1"})", (R"({"dir":"/game","got":[{)" + rooms).c_str()),
+          "! Online configuration changed. Reload lobby settings.");
+    check(step("online", "online_fleet_status", "{}", R"({"dir":"/game","got":[{"exists":true,"size":9,"now":20000,"json":{"schema":1,"at":9000,"nodes":[]}}]})"),
+          R"({"result":{"fresh":false,"nodes":[]}})");
+    // Effects: nothing is written before the engine's loader has seen it, and fx.json keeps its comments.
+    check(step("fx", "fx_set", R"({"name":"a","text":"{"})"), "! invalid JSON, not saved: JSON error at 1:2: expected key");
+    check(step("fx", "fx_set", R"({"name":"a","text":"{}"})", R"({"dir":"/game","got":[{"errors":["e"],"warnings":[],"emitters":0}]})"),
+          R"({"result":{"ok":false,"errors":["e"],"warnings":[],"summary":"Не сохранено: 1 ошибок"}})");
+    const std::string bound = R"({"dir":"/game","got":[{"exists":true,"cues":["died"],"bindings":"// why\n{\"events\":{\"died\":\"a\"}}","others":[]})";
+    check(step("fx", "fx_delete", R"({"name":"a"})", (bound + "]}").c_str()), "! 'a' is bound at events.died: pass unbind: true to remove those bindings too");
+    check(step("fx", "fx_delete", R"({"name":"a","unbind":true})", (bound + "]}").c_str()),
+          R"({"publish":[["fx/fx.json","// why\n{\n  \"events\": {}\n}\n"]],"lock":"","result":{"ok":true,"unbound":1,"summary":"Эффект удалён: a"},)"
+          R"("remove":"fx/a.json","kind":"fx","note":"Удалён эффект a"})");
+    check(step("fx", "fx_bind", R"({"effect":"b","cue":"death","category":"unit","scale":1.25})", (bound + R"(,["w"]]})").c_str()),
+          R"({"publish":[["fx/fx.json","// why\n{\n  \"events\": {\n    \"died\": \"a\",\n    \"died.unit\": {\"effect\": \"b\", \"scale\": 1.25}\n  }\n}\n"]],)"
+          R"("lock":"","result":{"ok":true,"binding":"events.died.unit","warnings":["w"],"summary":"events.died.unit → b"},"kind":"fx",)"
+          R"("note":"Привязка: events.died.unit → b"})");
+    check(step("fx", "fx_templates", R"({"template":"fire","scale":200})", R"({"dir":"/game","got":[null]})"), "! scale must be in 0.01..100");
+    std::puts("editor ops: ok");
+}

@@ -5,6 +5,10 @@
 #include <span>
 #include <vector>
 
+namespace nemi::render {
+class MeshBuilder;
+}
+
 namespace nemi::fledge {
 
 // Heights in 1/16 metre: `corners` for each corner of a cell, else `fine` and the cliff `levels` for each cell.
@@ -45,5 +49,23 @@ RegionBorders regionBorders(const GroundOfMap& map, std::span<const char> region
 // The top of models on a grid of half metres, w by h points; -infinity: nothing there. `triangles`: nine numbers for each.
 void coverTop(std::span<float> top, int w, int h, std::span<const float> triangles);
 float topHeight(std::span<const float> top, int w, int h, float x, float z, float other);
+
+// The mesh of the ground (ground_mesh.fdg): two triangles for each square of each `step`-th line of the grid.
+struct GroundSquares {
+    int w, h, scale, step;          // cells, steps to a cell
+    std::span<const float> heights; // of all corners, row by row
+};
+// The squares in which shafts of caves come out, in their order, and the triangles that stay of them.
+struct GroundHoles {
+    int refused = 0;          // shafts that stay closed
+    const char* why = "";     // if all of them stay closed because something went wrong
+    std::vector<int32_t> squares, counts;
+    std::vector<float> triangles; // nine numbers for each
+};
+// `shafts`: x, z, top, floor and radius of each in centimetres; `filled`: x, y, z and radius of balls.
+GroundHoles groundHoles(const GroundSquares& squares, std::span<const int64_t> shafts, std::span<const int64_t> filled);
+void addGround(render::MeshBuilder& to, const GroundSquares& squares, std::span<const char> cells, const GroundHoles& holes);
+void addGroundTriangles(render::MeshBuilder& to, std::span<const float> triangles); // of plain ground
+uint32_t groundColour(char cell);
 
 } // namespace nemi::fledge

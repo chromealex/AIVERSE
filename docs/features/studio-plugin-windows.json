@@ -3,7 +3,7 @@
   "id": "studio-plugin-windows",
   "owner": "build",
   "changed_paths": [
-    "apps/editor/core/PackageOps.cpp",
+    "apps/editor/fledge/package_ops.fdg",
     "apps/editor/core/StudioPlugin.cpp",
     "apps/editor/core/StudioPlugin.h",
     "apps/studio-native/CMakeLists.txt",
