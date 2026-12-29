@@ -1,0 +1,268 @@
+// A shooting range on a world of Fledge (engine/mechanics/EcsReactiveTargets.h): plates that answer to shots (plates.fdg), points, and a weapon that lies on a
+// stand and shoots only while its holder is in the zone. A tick is `gate`, `look`, `shoot`, `swing`.
+//
+// GPU-TWIN: exempt. A few plates a tick; what a hit does depends on the hits before it.
+use ecs
+use ecs_world
+use flying_shots as arms
+use hit_points
+use hitscan
+use plates
+use real
+use space
+use world_solids
+
+// Numbers of the simulation as their bits, in the order in which plates.fdg reads them.
+value struct Plate {
+	x, y, z, wide, high, thick, bull, ring, knock, edge: long
+	rest: u32 // ticks on the ground
+	fallen, fall_push, fall_pull, rise, wobble, spin, stiff, damp: long
+	phase: int
+	pitch, pitch_rate, yaw, yaw_rate: long
+	since, hits: u32
+}
+
+value struct Stand {
+	x, y, z, near, low_x, low_z, high_x, high_z: long
+	held: bool
+}
+
+// What a player asks for in a tick.
+value struct RangeWish {
+	x, y, z, from_x, from_y, from_z, way_x, way_y, way_z: long
+	most: long // of the way, up to a wall
+	use_it, trigger, reload: bool
+	did: u8 // with the stand: 0 nothing, 1 taken, 2 put back, 3 gone back by itself
+}
+
+// One pull of the trigger.
+struct RangeShot[T] {
+	shot: long
+	who: ecs.Entity
+	fired, dry, hit: bool
+	target: ecs.Entity
+	at: space.Three[T]
+	across, up: T // on the plate, from the middle of its foot
+	points, answer: int
+}
+
+struct _Aim[T] {
+	who: ecs.Entity
+	box: world_solids.Sides[T]
+}
+
+struct Range[T] {
+	arms: arms.Arms[T]
+	rays: ecs_world.Pool[hitscan.Ray]
+	plates: ecs_world.Pool[Plate]
+	stands: ecs_world.Pool[Stand]
+	wishes: ecs_world.Pool[RangeWish]
+	shots, hits, knocked: long
+	points, last_points: int
+	next_shot: long
+	told: [RangeShot[T]] // of this tick
+	aims: [_Aim[T]]
+}
+
+fn range_of[T: real.Real](a: arms.Arms[T]) -> Range[T] {
+	return Range {
+		arms: a, rays: ecs_world.member(a.w), plates: ecs_world.member(a.w), stands: ecs_world.member(a.w), wishes: ecs_world.member(a.w), shots: 0, hits: 0, knocked: 0,
+		points: 0, last_points: 0, next_shot: 1, told: [], aims: []
+	}
+}
+
+fn usual_plate[T: real.Real](zero: T) -> Plate {
+	let r: fn(long, long) -> long = (n, d) => real.bits(real.ratio(zero, n, d))
+	return Plate {
+		x: 0, y: 0, z: 0, wide: r(1, 2), high: r(7, 10), thick: r(1, 40), bull: r(45, 100), ring: r(5, 100), knock: r(55, 100), edge: r(70, 100), rest: 180,
+		fallen: r(145, 100), fall_push: r(25, 10), fall_pull: r(14, 1), rise: r(16, 10), wobble: r(18, 10), spin: r(9, 1), stiff: r(90, 1), damp: r(7, 1),
+		phase: plates.READY, pitch: 0, pitch_rate: 0, yaw: 0, yaw_rate: 0, since: 0, hits: 0
+	}
+}
+
+fn _numbers[T: real.Real](zero: T, p: Plate) -> [T] {
+	let bits = [
+		p.x, p.y, p.z, p.wide, p.high, p.thick, p.bull, p.ring, p.knock, p.edge, 0, p.fallen, p.fall_push, p.fall_pull, p.rise, p.wobble, p.spin, p.stiff, p.damp, 0,
+		p.pitch, p.pitch_rate, p.yaw, p.yaw_rate
+	]
+	return map(bits, b => real.held(zero, b))
+}
+fn _moved[T: real.Real](p: Plate, n: [T], phase: int) -> Plate {
+	var q = p
+	q.phase = phase
+	q.pitch = real.bits(n[20])
+	q.pitch_rate = real.bits(n[21])
+	q.yaw = real.bits(n[22])
+	q.yaw_rate = real.bits(n[23])
+	return q
+}
+
+fn _place[T: real.Real](zero: T, s: Stand) -> [T] = map([s.x, s.y, s.z, s.near, s.low_x, s.low_z, s.high_x, s.high_z], b => real.held(zero, b))
+
+fn may_shoot[T: real.Real](zero: T, s: Stand, x, z: T) -> bool = s.held&&plates.inside(_place(zero, s), x, z)
+
+// The upright box of a plate; one that spins is hit only while it is nearly square to the line.
+fn plate_box[T: real.Real](zero: T, p: Plate) -> world_solids.Sides[T] {
+	let side = real.part(real.held(zero, p.wide), 2)
+	let deep = real.part(real.held(zero, p.thick), 2)
+	let foot = arms.held(zero, p.x, p.y, p.z)
+	return world_solids.Sides {
+		low: space.Three { x: foot.x-side, y: foot.y, z: foot.z-deep }, high: space.Three { x: foot.x+side, y: foot.y+real.held(zero, p.high), z: foot.z+deep }
+	}
+}
+
+fn _wish[T: real.Real](g: Range[T], r: int, tick: long) {
+	let a = g.arms
+	let zero = a.zero
+	let e = g.wishes.owner[r]
+	let w = g.wishes.data[r]
+	ecs_world.changes(g.wishes, r)
+	g.wishes.data[r].use_it = false
+	g.wishes.data[r].trigger = false
+	g.wishes.data[r].reload = false
+	g.wishes.data[r].did = 0
+	let x = real.held(zero, w.x)
+	let z = real.held(zero, w.z)
+	let s = ecs_world.row(g.stands, e)
+	if s<0 { return }
+	let did = plates.taken(_place(zero, g.stands.data[s]), x, z, g.stands.data[s].held, w.use_it)
+	if did!=0 {
+		ecs_world.changes(g.stands, s)
+		g.stands.data[s].held = did==1
+	}
+	g.wishes.data[r].did = did
+	let weapon = ecs_world.row(a.weapons, e)
+	if weapon<0 { return }
+	let allowed = may_shoot(zero, g.stands.data[s], x, z)
+	let spare = ecs_world.row(a.spares, e)
+	if spare>=0 { arms.reload_one(a, weapon, spare, tick, allowed&&w.reload) }
+	if !w.trigger||!allowed||spare>=0&&a.spares.data[spare].done!=0||tick<long(a.weapons.data[weapon].next) { return }
+	var shot = RangeShot {
+		shot: 0, who: e, fired: false, dry: true, hit: false, target: ecs.nobody(), at: space.Three { x: zero, y: zero, z: zero }, across: zero, up: zero, points: 0, answer: 0
+	}
+	push(g.told, shot)
+	if a.weapons.data[weapon].loaded<=0 { return }
+	let k = ecs_world.row(a.rules, e)
+	ecs_world.changes(a.weapons, weapon)
+	a.weapons.data[weapon].loaded -= 1
+	a.weapons.data[weapon].next = tick+(k<0 ? 1 : long(a.rules.data[k].gap))&0xffffffff
+	g.shots += 1
+	shot.dry = false
+	shot.fired = true
+	shot.shot = g.next_shot
+	g.next_shot += 1
+	let most = real.within(real.held(zero, w.most), zero, real.whole(zero, 1))
+	ecs_world.put(g.rays, e, hitscan.Ray {
+		x: w.from_x, y: w.from_y, z: w.from_z, way_x: w.way_x, way_y: w.way_y, way_z: w.way_z, most: real.bits(most), shot: shot.shot, asked: true
+	})
+}
+
+// Stands, magazines and triggers.
+fn gate[T: real.Real](g: Range[T], tick: long) {
+	g.told = []
+	for r in 0..len(g.wishes.owner) { _wish(g, r, tick) }
+}
+
+// Which plates may be hit in this tick.
+fn look[T: real.Real](g: Range[T]) {
+	g.aims = []
+	for r in 0..len(g.plates.owner) {
+		let p = g.plates.data[r]
+		if plates.open(_numbers(g.arms.zero, p), p.phase) { push(g.aims, _Aim { who: g.plates.owner[r], box: plate_box(g.arms.zero, p) }) }
+	}
+}
+
+fn _hit[T: real.Real](g: Range[T], h: hitscan.RayHit[T], tick: long) {
+	let r = ecs_world.row(g.plates, h.target)
+	if r<0 { return }
+	let zero = g.arms.zero
+	let p = g.plates.data[r]
+	let n = _numbers(zero, p)
+	let across = h.at.x-n[0]
+	let up = h.at.y-n[1]
+	let did = plates.hit(n, p.phase, across, up)
+	var q = _moved(p, n, did.phase)
+	q.since = tick
+	q.hits += 1
+	ecs_world.changes(g.plates, r)
+	g.plates.data[r] = q
+	g.hits += 1
+	g.points += did.points
+	g.last_points = did.points
+	if did.answer==3 { g.knocked += 1 }
+	for x in g.told {
+		if x.shot!=h.shot { continue }
+		x.hit = true
+		x.target = h.target
+		x.at = h.at
+		x.across = across
+		x.up = up
+		x.points = did.points
+		x.answer = did.answer
+	}
+}
+
+fn shoot[T: real.Real](g: Range[T], tick: long) {
+	let t: hitscan.Targets[T, _Aim[T]] = hitscan.Targets { list: (who, ray) => g.aims, may: (who, a) => true, box: a => a.box, who: a => a.who }
+	hitscan.resolve(g.arms.w, g.rays, g.arms.zero, t, h => _hit(g, h, tick))
+}
+
+// The plates move. `rate`: ticks of a second.
+fn swing[T: real.Real](g: Range[T], tick, rate: long) {
+	let zero = g.arms.zero
+	let dt = real.ratio(zero, 1, max(long(1), rate))
+	for r in 0..len(g.plates.owner) {
+		let p = g.plates.data[r]
+		if p.phase==plates.READY { continue }
+		let n = _numbers(zero, p)
+		let phase = plates.moved(n, p.phase, tick-long(p.since)&0xffffffff, long(p.rest), dt)
+		var q = _moved(p, n, phase)
+		// The end of a fall, of the rest on the ground and of the way up are remembered, that of a swing is not.
+		if phase!=p.phase&&p.phase>=plates.FALLS { q.since = tick }
+		ecs_world.changes(g.plates, r)
+		g.plates.data[r] = q
+	}
+}
+
+fn advance[T: real.Real](g: Range[T], tick, rate: long) {
+	gate(g, tick)
+	look(g)
+	shoot(g, tick)
+	swing(g, tick, rate)
+}
+
+// How a shot strays both ways, from -1 to 1, out of its number alone.
+fn stray[T: real.Real](zero: T, shot: long, seed: u64) -> real.Flat[T] {
+	let x = plates.stray(shot, seed)
+	return real.Flat { x: real.ratio(zero, long((x&0xffffffff)%131073)-65536, 65536), y: real.ratio(zero, long((x>>32)%131073)-65536, 65536) }
+}
+
+test "a shot from the stand knocks a plate down, and it gets up" {
+	let zero = real.Fix { raw: 0 }
+	let one: long = 65536
+	let w = ecs_world.world()
+	let g = range_of(arms.arms(hit_points.harms(w), zero))
+	let who = ecs_world.create(w.entities)
+	let plate = ecs_world.create(w.entities)
+	var p = usual_plate(zero)
+	p.z = 5*one
+	p.rest = 3
+	ecs_world.put(g.plates, plate, p)
+	ecs_world.put(g.stands, who, Stand { x: 0, y: 0, z: 0, near: one, low_x: -one, low_z: -one, high_x: one, high_z: one, held: false })
+	ecs_world.put(g.arms.weapons, who, arms.usual_weapon())
+	let wish = RangeWish { x: 0, y: 0, z: 0, from_x: 0, from_y: one/2, from_z: 0, way_x: 0, way_y: 0, way_z: 9*one, most: one, use_it: false, trigger: true, reload: false, did: 0 }
+	ecs_world.put(g.wishes, who, wish)
+	advance(g, 1, 20)
+	assert len(g.told)==0
+	g.wishes.data[0] = wish
+	g.wishes.data[0].use_it = true
+	advance(g, 2, 20)
+	assert g.wishes.data[0].did==1&&len(g.told)==1&&g.told[0].hit&&g.told[0].answer==3&&g.knocked==1&&g.points==g.told[0].points
+	assert g.plates.data[0].phase==plates.FALLS
+	var t: long = 3
+	while t<100&&g.plates.data[0].phase!=plates.READY {
+		advance(g, t, 20)
+		t += 1
+	}
+	assert g.plates.data[0].phase==plates.READY&&t>8&&len(g.told)==0
+}

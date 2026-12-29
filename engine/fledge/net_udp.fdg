@@ -1,0 +1,331 @@
+// Connections over datagrams, open and encrypted (engine/net/Udp.h, SecureUdp.h): one end that reaches out, and a server that lets clients in.
+// What they say is in net_end.fdg and net_door.fdg. A port is whatever carries datagrams: a socket (engine/system/fledge/net_ways.fdg) or a
+// network made up for tests (net_sim.fdg).
+//
+//   let c = net_udp.connect(port, server, random)
+//   let d = net_udp.new_door(port, net_udp.usual_door(random), none)
+//   for guest in net_udp.poll(d, now, 0) { ... guest.conn ... }
+// GPU-TWIN: exempt — a few packets for each connection, one after the other.
+// SIMD: exempt — the same.
+use encoding
+use net_conn
+use net_door
+use net_end
+use net_secure
+use net_tickets
+
+extern fn _copy(to, from: ptr, n: long) = "memcpy"
+
+extern fn _at(a: [u8], from: long) -> ptr = "fdg_c_offset"
+
+extern fn _nowhere() -> ptr = "fdg_c_null"
+
+const ADDRESS = 132 // bytes, as in net_door.fdg: 128 of the system, then how many of them count
+const LOW: long = 0xFFFFFFFF
+
+struct Port {
+	post: fn([u8], ptr, int) -> bool     // to an address
+	receive: fn([u8], ptr, int) -> int   // writes the sender; gives the bytes, -1: nothing is there
+	number: int                          // where others reach it
+	text: fn([u8]) -> str                // of an address: "1.2.3.4:5"
+	close: fn()
+}
+
+// ---- one end
+
+struct _End {
+	end: [net_end.NetEnd] // one
+	port: Port
+	address: [u8]
+	door: Door? // of a server
+	id: long    // in the door
+	alone: bool // the port is its own
+	gone: bool
+}
+
+fn plain_times() -> net_end.EndTimes = net_end.EndTimes { connect_ms: 10000, retry_ms: 250, silence_ms: 10000 }
+
+fn safe_times() -> net_end.EndTimes = net_end.EndTimes { connect_ms: 10000, retry_ms: 200, silence_ms: 10000 }
+
+const SAFE_REPEAT: long = 30 // ms after which an important piece goes once more, 0: only when it seems lost
+
+fn same_address(a, b: [u8]) -> bool {
+	for i in 2..4 { if a[i]!=b[i] { return false } }
+	for i in 128..132 { if a[i]!=b[i] { return false } }
+	let from = a[128]==28 ? 8 : 4
+	let to = a[128]==28 ? 24 : 8
+	for i in from..to { if a[i]!=b[i] { return false } }
+	return true
+}
+
+fn _send(e: _End, p: ptr, n: long) -> long {
+	if e.gone { return 0 }
+	e.port.post(e.address, p, int(n))
+	if let d = e.door {
+		d.counts[0].packets_out += 1
+		d.counts[0].bytes_out += u64(n)
+	}
+	return 1
+}
+
+fn _next(e: _End, from: [u8], p: ptr, n: long) -> long {
+	while true {
+		let size = e.port.receive(from, p, int(n))
+		if size<0||same_address(from, e.address) { return size }
+	}
+	return -1
+}
+
+fn _asked(e: _End, from: [u8], what: net_end.EndAsk, p, q: ptr, n: long) -> long {
+	match what {
+		net_end.EndAsk.SEND => { return _send(e, p, n) }
+		net_end.EndAsk.NEXT => { return _next(e, from, p, n) }
+		net_end.EndAsk.LOCK => {
+			net_tickets.hide(p, q, int(n))
+			return 1
+		}
+		net_end.EndAsk.OPEN => { return net_tickets.show(p, q, int(n)) ? 1 : 0 }
+		net_end.EndAsk.HASH => {
+			net_tickets.mark(p, q, int(n), p, 32)
+			return 1
+		}
+	}
+	return 0
+}
+
+fn _call(e: _End, op: net_end.EndOp, x, y: long, p: ptr) -> long = net_end.call(e.end[0], op, x, y, p)
+
+fn _close(e: _End) {
+	if e.gone { return }
+	_call(e, net_end.EndOp.CLOSE, 0, 0, _nowhere())
+	e.gone = true
+	if let d = e.door { _forget(d, e.id) }
+	if e.alone { e.port.close() }
+}
+
+fn _state(e: _End) -> net_conn.ConnState {
+	let s = e.end[0].state
+	return s==net_end.CONNECTING ? net_conn.ConnState.Connecting : s==net_end.CONNECTED ? net_conn.ConnState.Connected : net_conn.ConnState.Closed
+}
+
+fn _size(e: _End) -> int {
+	let facts = e.end[0].channel[0].facts
+	return facts[0]>0 ? facts[1] : -1
+}
+
+fn _update(e: _End, now: long) { if !e.gone { _call(e, net_end.EndOp.UPDATE, now, 0, _nowhere()) } }
+
+fn _conn(e: _End, name: str) -> net_conn.Conn {
+	return net_conn.Conn {
+		name, say: (p, n) => _say(e, net_end.EndOp.SAY, p, n), show: (p, n) => _say(e, net_end.EndOp.NEWS, p, n), size: () => _size(e), take: p => _say(e, net_end.EndOp.TAKE, p, 0),
+		throw: (p, n) => _call(e, net_end.EndOp.DATAGRAM, n, 0, p)!=0, catch_size: () => e.end[0].facts[net_end.PICKS], catch: p => _say(e, net_end.EndOp.PICK, p, 0),
+		update: now => _update(e, now), state: () => _state(e), round: () => e.end[0].channel[0].facts[2], close: () => _close(e)
+	}
+}
+
+fn _say(e: _End, op: net_end.EndOp, p: ptr, n: int) { if n<=net_conn.MOST_MESSAGE { _call(e, op, n, 0, p) } }
+
+fn _new_end(port: Port, address: [u8], door: Door?, id: long, kind: net_end.EndKind, token, now, repeat_ms: long, times: net_end.EndTimes, secrets, ticket: [u8]) -> _End {
+	let own: [u8] = array(ADDRESS, 0)
+	for i in 0..ADDRESS { own[i] = address[i] }
+	let e = _End { end: [], port, address: own, door, id, alone: door==none, gone: false }
+	let from: [u8] = array(ADDRESS, 0)
+	push(e.end, net_end.new_end((what, p, q, n) => _asked(e, from, what, p, q, n), kind, token, now, repeat_ms, times, secrets, ticket, _nowhere(), _nowhere()))
+	return e
+}
+
+// An open connection; the port is its own from now on.
+fn connect(port: Port, server: [u8], random: fn([u8])) -> net_conn.Conn {
+	let word: [u8] = array(4, 0)
+	var token: long = 0
+	while token==0 {
+		random(word)
+		token = long(encoding.get_le(word, 0, 4))
+	}
+	return _conn(_new_end(port, server, none, 0, net_end.EndKind.CLIENT, token, 0, 0, plain_times(), [], []), "udp "+port.text(server))
+}
+
+// An encrypted one with a ticket.
+fn connect_safe(port: Port, server: [u8], t: net_tickets.Ticket, times: net_end.EndTimes, repeat_ms: long) -> net_conn.Conn {
+	let keys: [u8] = array(2*net_tickets.KEY, 0)
+	for i in 0..net_tickets.KEY {
+		keys[i] = t.claims.to_server[i]
+		keys[net_tickets.KEY+i] = t.claims.to_client[i]
+	}
+	let e = _new_end(port, server, none, 0, net_end.EndKind.SAFE_CLIENT, 0, 0, repeat_ms, times, keys, t.sealed)
+	net_tickets.forget(keys)
+	return _conn(e, "secure udp "+port.text(server))
+}
+
+// ---- a server
+
+struct SafeDoor {
+	key: [u8]                         // of the tickets
+	admit: fn(net_tickets.Claims) -> bool
+	clock: fn() -> u64                // ms since 1970
+	times: net_end.EndTimes
+	repeat_ms: long
+	most: int
+}
+
+struct Guest {
+	conn: net_conn.Conn
+	claims: net_tickets.Claims? // of an encrypted one, without its keys
+}
+
+struct Door {
+	port: Port
+	safe: SafeDoor?
+	random: fn([u8])
+	counts: [net_door.DoorCounts] // one
+	ends: {long: _End}
+	came: [Guest]
+	object: [_Object]
+	now: long
+}
+
+struct _Object { call: fn(net_door.DoorOp, long, long) -> long }
+
+fn new_door(port: Port, safe: SafeDoor?, random: fn([u8])) -> Door {
+	let none_yet = net_door.DoorCounts { handshakes: 0, refused: 0, damaged: 0, repeated: 0, moved: 0, pings: 0, packets_in: 0, packets_out: 0, bytes_in: 0, bytes_out: 0 }
+	let d = Door { port, safe, random, counts: [none_yet], ends: {}, came: [], object: [], now: 0 }
+	let is_safe = safe!=none
+	var most = 0x7FFFFFFF
+	if let s = safe { most = s.most }
+	push(d.object, _Object { call: net_door.open((what, x, p, q, n) => _door_asked(d, what, x, p, q, n), is_safe, most, d.counts) })
+	return d
+}
+
+// Who came since the last time. `load`: how busy the server is, in percent.
+fn poll(d: Door, now: long, load: int) -> [Guest] {
+	d.now = now
+	d.object[0].call(net_door.DoorOp.POLL, now, load)
+	let came = d.came
+	d.came = []
+	return came
+}
+
+// Those whose connection is open.
+fn sessions(d: Door) -> int {
+	var n = 0
+	for id in keys(d.ends) { if d.ends[id].end[0].state!=net_end.CLOSED { n += 1 } }
+	return n
+}
+
+fn close(d: Door) {
+	for id in keys(d.ends) { _close(d.ends[id]) }
+	d.port.close()
+}
+
+fn _forget(d: Door, id: long) {
+	remove(d.ends, id)
+	d.object[0].call(net_door.DoorOp.GONE, id, 0)
+}
+
+fn _taken(p: ptr, n: int) -> [u8] {
+	let d: [u8] = array(n, 0)
+	if n>0 { _copy(_at(d, 0), p, n) }
+	return d
+}
+
+fn _door_asked(d: Door, what: net_door.DoorAsk, x: long, p, q: ptr, n: long) -> long {
+	match what {
+		net_door.DoorAsk.NEXT => {
+			let from: [u8] = array(ADDRESS, 0)
+			let size = d.port.receive(from, p, int(n))
+			_copy(q, _at(from, 0), ADDRESS)
+			return size
+		}
+		net_door.DoorAsk.SEND => { d.port.post(_taken(q, ADDRESS), p, int(n)) }
+		net_door.DoorAsk.ARRIVE => { return has(d.ends, x) ? _arrives(d, d.ends[x], p, q, n) : 0 }
+		net_door.DoorAsk.SHUT => { if has(d.ends, x) { _call(d.ends[x], net_end.EndOp.SHUT, 0, 0, p) } }
+		net_door.DoorAsk.COME => _comes(d, x&LOW, x>>32&LOW, _taken(q, ADDRESS), p)
+		net_door.DoorAsk.ADMIT => { return _admits(d, _taken(p, int(n)), q) ? 1 : 0 }
+		net_door.DoorAsk.NAME => { if let s = d.safe { net_tickets.mark(p, _at(s.key, 0), int(n), q, net_door.NAME_SIZE) } }
+		net_door.DoorAsk.RANDOM => {
+			let r: [u8] = array(int(n), 0)
+			d.random(r)
+			_copy(p, _at(r, 0), n)
+		}
+		net_door.DoorAsk.LOCK => net_tickets.hide(p, q, int(n))
+		net_door.DoorAsk.OPEN => { return net_tickets.show(p, q, int(n)) ? 1 : 0 }
+		net_door.DoorAsk.HASH => net_tickets.mark(p, q, int(n), p, 32)
+	}
+	return 1
+}
+
+fn _arrives(d: Door, e: _End, p, q: ptr, n: long) -> long {
+	let news = _call(e, net_end.EndOp.ARRIVE, n, d.now, p)
+	if news==net_end.NEWEST { // from another network, or a new number at the router
+		let from = _taken(q, ADDRESS)
+		if !same_address(from, e.address) {
+			for i in 0..ADDRESS { e.address[i] = from[i] }
+			d.counts[0].moved += 1
+		}
+	}
+	return news
+}
+
+// What a ticket says goes to a place that net_door.fdg keeps until the player comes: match, end, build, the keys, slot, the size of the name, the name.
+fn _admits(d: Door, sealed: [u8], to: ptr) -> bool {
+	if let s = d.safe {
+		if let c = net_tickets.open(s.key, sealed, s.clock()) {
+			if !s.admit(c) { return false }
+			let seat: [u8] = array(net_door.SEAT, 0)
+			encoding.put_le(seat, 0, c.game, 8)
+			encoding.put_le(seat, 8, c.until, 8)
+			encoding.put_le(seat, 16, c.build, 8)
+			for i in 0..net_tickets.KEY {
+				seat[net_door.SEAT_KEYS+i] = c.to_server[i]
+				seat[net_door.SEAT_KEYS+net_tickets.KEY+i] = c.to_client[i]
+			}
+			seat[88] = c.slot
+			seat[net_door.SEAT_SIZE] = len(c.player)
+			for i in 0..len(c.player) { seat[net_door.SEAT_NAME+i] = c.player[i] }
+			_copy(to, _at(seat, 0), net_door.SEAT)
+			net_tickets.forget(seat)
+			net_tickets.forget(c.to_server)
+			net_tickets.forget(c.to_client)
+			return true
+		}
+	}
+	return false
+}
+
+fn _comes(d: Door, id, token: long, from: [u8], p: ptr) {
+	if let s = d.safe {
+		let all = _taken(p, net_end.SECRETS+net_door.SEAT)
+		let seat = all[net_end.SECRETS..]
+		let player = str(seat[net_door.SEAT_NAME..net_door.SEAT_NAME+int(seat[net_door.SEAT_SIZE])])
+		let e = _new_end(d.port, from, d, id, net_end.EndKind.SAFE_PEER, id, d.now, s.repeat_ms, s.times, all[..net_end.SECRETS], [])
+		d.ends[id] = e
+		let claims = net_tickets.Claims {
+			game: encoding.get_le(seat, 0, 8), until: encoding.get_le(seat, 8, 8), build: encoding.get_le(seat, 16, 8), player, slot: seat[88], to_server: [], to_client: []
+		}
+		push(d.came, Guest { conn: _conn(e, "secure udp "+d.port.text(from)+" player "+player), claims })
+		net_tickets.forget(all)
+		net_tickets.forget(seat)
+		return
+	}
+	let e = _new_end(d.port, from, d, id, net_end.EndKind.PEER, token, d.now, 0, plain_times(), [], [])
+	d.ends[id] = e
+	push(d.came, Guest { conn: _conn(e, "udp "+d.port.text(from)), claims: none })
+}
+
+// ---- how far a battle server is, without a ticket
+
+fn ping(port: Port, server: [u8], now: long) {
+	let d: [u8] = array(net_secure.PING_SIZE, 0)
+	net_secure.ping(u64(now), d)
+	port.post(server, _at(d, 0), len(d))
+}
+
+value struct Pong {
+	round: int // ms, -1: this is no answer
+	load: int  // percent
+}
+
+fn pong(d: [u8], now: long) -> Pong {
+	let round = net_secure.answered(d, u64(now))
+	return Pong { round, load: round<0 ? 0 : d[9] }
+}

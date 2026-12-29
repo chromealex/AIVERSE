@@ -14,6 +14,8 @@ extern fn _at(a: [u8], from: long) -> ptr = "fdg_c_offset"
 
 extern fn _tell(to: ptr, from: [int], n: long) = "memcpy"
 
+extern fn _is_nowhere(p: ptr) -> bool = "fdg_c_is_null"
+
 enum EndKind {
 	CLIENT      // open
 	PEER        // of a server
@@ -136,6 +138,12 @@ fn _bytes(n: int) -> [u8] = array(n, 0)
 // `facts`: those of the channel, `more`: FACTS of this one. `secrets`: for SAFE_CLIENT the two keys of the ticket, for SAFE_PEER
 // SECRETS bytes: it answers at once. `knock`: bytes of the ticket that a SAFE_CLIENT shows.
 fn open(ask: fn(EndAsk, ptr, ptr, long) -> long, kind: EndKind, token, now, repeat_ms: long, times: EndTimes, secrets, ticket: [u8], facts, more: ptr) -> fn(EndOp, long, long, ptr) -> long {
+	let e = new_end(ask, kind, token, now, repeat_ms, times, secrets, ticket, facts, more)
+	return (op, x, y, p) => call(e, op, x, y, p)
+}
+
+// `facts` and `more` may be nowhere: then the end has them in `channel[0].facts` and `facts`.
+fn new_end(ask: fn(EndAsk, ptr, ptr, long) -> long, kind: EndKind, token, now, repeat_ms: long, times: EndTimes, secrets, ticket: [u8], facts, more: ptr) -> NetEnd {
 	let safe = kind==EndKind.SAFE_CLIENT||kind==EndKind.SAFE_PEER
 	let served = kind==EndKind.PEER||kind==EndKind.SAFE_PEER
 	let e = NetEnd {
@@ -162,7 +170,7 @@ fn open(ask: fn(EndAsk, ptr, ptr, long) -> long, kind: EndKind, token, now, repe
 		_lock(e, LOCKED, IN_ACCEPT, 0)
 	}
 	_facts(e)
-	return (op, x, y, p) => _call(e, op, x, y, p)
+	return e
 }
 
 fn _no_window() -> net_secure.SecureWindow = net_secure.SecureWindow { highest: 0, last0: 0, last1: 0, last2: 0, last3: 0, any: false }
@@ -170,10 +178,10 @@ fn _no_window() -> net_secure.SecureWindow = net_secure.SecureWindow { highest: 
 fn _facts(e: NetEnd) {
 	e.facts[STATE] = e.state
 	e.facts[PICKS] = e.first<e.last ? e.sizes[e.first%WAITING] : 0
-	_tell(e.host, e.facts, 4*FACTS)
+	if !_is_nowhere(e.host) { _tell(e.host, e.facts, 4*FACTS) }
 }
 
-fn _call(e: NetEnd, op: EndOp, x, y: long, p: ptr) -> long {
+fn call(e: NetEnd, op: EndOp, x, y: long, p: ptr) -> long {
 	var r: long = 0
 	match op {
 		EndOp.SAY => {

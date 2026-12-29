@@ -106,10 +106,8 @@ Rml::TextureHandle UiRenderer::LoadTexture(Rml::Vector2i& dims, const Rml::Strin
         stbi_image_free(px);
     } else {
         // Not a plain file: maybe packed into a texture atlas (same engine/ui <-> ui lookup as files).
-        const std::string engine = "engine/ui/", game = "ui/";
-        const auto from = [&](const std::string& path) { return imageSource_(path, dims.x, dims.y, rgba); };
-        if (!imageSource_ || !((source.starts_with(engine) && from(game + source.substr(engine.size()))) || from(source) ||
-                               (source.starts_with(game) && from(engine + source.substr(game.size())))) ||
+        const auto places = uiPlaces(source);
+        if (!imageSource_ || std::ranges::none_of(places, [&](const auto& path) { return imageSource_(path, dims.x, dims.y, rgba); }) ||
             size_t(dims.x) * size_t(dims.y) * 4 != rgba.size())
             return 0;
     }

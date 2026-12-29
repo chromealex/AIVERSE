@@ -1,0 +1,101 @@
+// A map that can be played, as both sides of a network see it (MapInfo of engine/net/Protocol.h, describeMap of NetClient.h): players meet only
+// with the same bytes of rules and map, or the simulations would part.
+// GPU-TWIN: exempt — reads a few files.
+// SIMD: exempt — the same.
+use data_fields as fields
+use fs
+use game_data as data
+use hashes
+use match_bytes as bytes
+
+const MOST_FILE: long = 1073741824
+
+struct MapInfo {
+	file: str    // below the folder of the game
+	title: str
+	sum: u64     // of the rules with all that they include, and the map
+	teams: [int] // of each seat
+}
+
+fn _read(path: str) -> str! = fs.read(path, 0, MOST_FILE)
+
+fn _starts(n: int) -> str {
+	let d: [u8] = array(4, 0)
+	for i in 0..4 { d[i] = n>>(8*i)&255 }
+	return str(d)
+}
+
+// Every file with its size before it; one that is not there counts as empty.
+fn sum_of(paths: [str]) -> u64 {
+	let all: [str] = []
+	for p in paths {
+		let text = _read(p)??""
+		push(all, _starts(len(text)))
+		push(all, text)
+	}
+	return hashes.fnv64(join(all, ""))
+}
+
+// The rules and what they include, in the order in which they count; the rules alone if they cannot be put together.
+fn files_of(rules: str) -> [str] {
+	let paths: [str] = []
+	let texts: [str] = []
+	let wanted = data.wanted("", "", rules)
+	var i = 0
+	while i<len(wanted) {
+		let path = wanted[i]
+		i += 1
+		if contains(paths, path) { continue }
+		if let text = _read(path) {
+			push(paths, path)
+			push(texts, text)
+			for next in data.wanted(path, text, rules) { push(wanted, next) }
+		}
+	}
+	if let c = data.compose(rules, paths, texts) { return c.files }
+	return [rules]
+}
+
+fn sum_of_game(rules, map_path: str) -> u64 {
+	let files = files_of(rules)
+	push(files, map_path)
+	return sum_of(files)
+}
+
+// `title` "": the file.
+fn describe(folder, file, rules, title: str) -> MapInfo! {
+	let path = folder+"/"+file
+	let players = data.member(data.parse(_read(path)?)?, "players")
+	let teams: [int] = []
+	for i in 0..len(players.items) { push(teams, int(fields.whole_in(players.items[i], "team", i+1)?&255)) }
+	return MapInfo { file, title: title=="" ? file : title, sum: sum_of_game(folder+"/"+rules, path), teams }
+}
+
+// All maps of a game.
+fn of_game(folder: str) -> [MapInfo]! {
+	let game = data.parse(_read(folder+"/game.json")?)?
+	let rules = data.text_in(game, "rules", "rules.json")
+	let out: [MapInfo] = []
+	for m in data.member(game, "maps").items { push(out, describe(folder, data.text_in(m, "file", ""), rules, data.text_in(m, "title", ""))?) }
+	return out
+}
+
+// As match_house.get_chart reads it.
+fn put(b: bytes.Bag, m: MapInfo) {
+	bytes.words(b, m.file)
+	bytes.words(b, m.title)
+	bytes.wide(b, m.sum)
+	bytes.word(b, len(m.teams))
+	for t in m.teams { bytes.byte(b, t) }
+}
+
+fn get(m: bytes.Mail) -> MapInfo {
+	let file = str(bytes.get_text(m, 1<<30))
+	let title = str(bytes.get_text(m, 1<<30))
+	let sum = bytes.get_wide(m)
+	let n = bytes.get_word(m)
+	if n>64 { m.good = false }
+	let teams: [int] = []
+	if m.good { for _ in 0..int(n) { push(teams, bytes.get_byte(m)) } }
+	return MapInfo { file, title, sum, teams }
+}

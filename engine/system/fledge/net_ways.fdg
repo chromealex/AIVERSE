@@ -1,0 +1,515 @@
+// Ways to other computers over the sockets of the system: UDP open and encrypted, WebSocket, calls to a local network, and plain HTTP
+// (engine/net/Udp.h, SecureUdp.h, WebSocket.h, LanDiscovery.h, PlainHttp.h). Nothing here waits or starts a thread: call the updates each tick.
+//
+//   if let c = net_ways.connect("10.0.0.5:27015") { ... }          // or "ws://host:27016/path"
+//   if let port = net_ways.udp_port(27015, false) { let door = net_ways.udp_door(port) ... }
+// GPU-TWIN: exempt — sockets.
+// SIMD: exempt — sockets.
+use digests
+use encoding
+use hashes
+use net_conn
+use net_end
+use net_lan
+use net_tickets
+use net_udp
+use net_web
+use net_ws
+use sockets
+use time
+
+extern fn _random(to: [u8], n: long) = "nemi_system_random"
+
+extern fn _at(a: [u8], from: long) -> ptr = "fdg_c_offset"
+
+extern fn _nowhere() -> ptr = "fdg_c_null"
+
+// Bytes that nobody can guess.
+fn random(to: [u8]) { _random(to, len(to)) }
+
+fn new_key() -> [u8] {
+	let key: [u8] = array(net_tickets.KEY, 0)
+	random(key)
+	return key
+}
+
+// Of the wall, ms since 1970: tickets need a clock that both sides agree on.
+fn wall() -> u64 = u64(time.now())
+
+// ---- addresses
+
+fn _text(a: [u8]) -> str {
+	let out: [u8] = array(80, 0)
+	return str(out[..sockets.text(a, out)])
+}
+
+// Of a host by name or number, for net_udp.
+fn address(host: str, port: int, prefer_v4: bool) -> [u8]? {
+	let a: [u8] = array(net_udp.ADDRESS, 0)
+	let n = sockets.resolve(host, port, prefer_v4, a)
+	if n==0 { return none }
+	a[128] = n
+	return a
+}
+
+// ---- UDP
+
+fn _receive(s: long, from: [u8], p: ptr, most: int) -> int {
+	let n = sockets.udp_recv(s, from, p, most)
+	if n<0 { return -1 }
+	for i in 128..net_udp.ADDRESS { from[i] = 0 }
+	from[128] = n&31
+	return n>>5
+}
+
+fn _udp(number, family: int, loopback: bool) -> net_udp.Port? {
+	let s = sockets.udp_open(number, family, loopback, false)
+	if s<0 { return none }
+	let both = sockets.is_v6(s)
+	let open = [true]
+	return net_udp.Port {
+		post: (to, p, n) => open[0]&&sockets.udp_send(s, both, to, p, n), receive: (from, p, n) => open[0] ? _receive(s, from, p, n) : -1, number: sockets.local_port(s),
+		text: a => _text(a), close: () => _close(s, open)
+	}
+}
+
+fn _close(s: long, open: [bool]) {
+	if open[0] { sockets.close(s) }
+	open[0] = false
+}
+
+// 0: any number.
+fn udp_port(number: int, loopback: bool) -> net_udp.Port? = _udp(number, 0, loopback)
+
+fn connect_udp(host: str, number: int) -> net_conn.Conn? {
+	let to = address(host, number, false)?
+	let port = _udp(0, sockets.family(to), false)?
+	return net_udp.connect(port, to, r => random(r))
+}
+
+fn connect_safe(t: net_tickets.Ticket) -> net_conn.Conn? {
+	let number = [0]
+	let host = net_web.host_of(t.server, number)
+	if host==""||number[0]<=0||number[0]>65535 { return none }
+	let to = address(host, number[0], false)?
+	let port = _udp(0, sockets.family(to), false)?
+	return net_udp.connect_safe(port, to, t, net_udp.safe_times(), net_udp.SAFE_REPEAT)
+}
+
+fn udp_door(port: net_udp.Port) -> net_udp.Door = net_udp.new_door(port, none, r => random(r))
+
+fn safe_door(port: net_udp.Port, key: [u8], admit: fn(net_tickets.Claims) -> bool, most: int) -> net_udp.Door {
+	let s = net_udp.SafeDoor { key, admit, clock: () => wall(), times: net_udp.safe_times(), repeat_ms: net_udp.SAFE_REPEAT, most }
+	return net_udp.new_door(port, s, r => random(r))
+}
+
+// ---- WebSocket
+
+struct _Web {
+	end: [net_ws.WsEnd] // one
+	socket: long        // -1: closed
+}
+
+const _HANDSHAKES = 1024
+const _ACCEPTS = 64
+
+fn _web_asked(w: _Web, what: net_ws.WsAsk, p: ptr, n: long) -> long {
+	if w.socket<0 { return -1 }
+	match what {
+		net_ws.WsAsk.REACHED => { return sockets.tcp_state(w.socket) }
+		net_ws.WsAsk.READ => { return sockets.tcp_recv(w.socket, p, int(n)) }
+		net_ws.WsAsk.WRITE => { return sockets.tcp_send(w.socket, p, int(n)) }
+		net_ws.WsAsk.DROP => {
+			sockets.close(w.socket)
+			w.socket = -1
+		}
+	}
+	return 0
+}
+
+fn _web_call(w: _Web, op: net_ws.WsOp, x: long, p: ptr) { net_ws.call(w.end[0], op, x, p) }
+
+fn _web_shut(w: _Web) {
+	_web_call(w, net_ws.WsOp.CLOSE, 0, _nowhere())
+	if w.socket>=0 { sockets.close(w.socket) }
+	w.socket = -1
+}
+
+fn _web_state(w: _Web) -> net_conn.ConnState {
+	let s = w.end[0].facts[net_ws.STATE]
+	return s==net_ws.CONNECTING ? net_conn.ConnState.Connecting : s==net_ws.CONNECTED ? net_conn.ConnState.Connected : net_conn.ConnState.Closed
+}
+
+fn _web_say(w: _Web, p: ptr, n: int) { _web_call(w, net_ws.WsOp.SAY, n, p) }
+
+// `key` "": a server that waits for the question of a browser.
+fn _web(socket: long, to: [u8], host, path, key: str, masks: long) -> net_conn.Conn {
+	let w = _Web { end: [], socket }
+	push(w.end, net_ws.new_end((what, p, n) => _web_asked(w, what, p, n), host, path, key, masks, socket<0, _nowhere()))
+	return net_conn.Conn {
+		name: "ws "+_text(to), say: (p, n) => _web_say(w, p, n), show: (p, n) => _web_say(w, p, n), size: () => w.end[0].facts[net_ws.SIZE],
+		take: p => _web_call(w, net_ws.WsOp.TAKE, 0, p), throw: (p, n) => false, catch_size: () => 0, catch: p => _nothing(),
+		update: now => _web_call(w, net_ws.WsOp.UPDATE, now, _nowhere()), state: () => _web_state(w), round: () => w.end[0].facts[net_ws.ROUND], close: () => _web_shut(w)
+	}
+}
+
+fn _nothing() {}
+
+// "ws://host[:port][/path]"; wss needs a proxy or a browser.
+fn connect_web(url: str) -> net_conn.Conn? {
+	var rest = url
+	if starts_with(rest, "ws://") { rest = rest[5..] } else if contains(rest, "://") { return none }
+	var path = "/"
+	let slash = find(rest, "/")
+	if slash>=0 {
+		path = rest[slash..]
+		rest = rest[..slash]
+	}
+	let number = [net_conn.WS_PORT]
+	let host = net_web.host_of(rest, number)
+	if host=="" { return none }
+	let to = address(host, number[0], false)?
+	let secret: [u8] = array(20, 0)
+	random(secret)
+	let key = str(digests.base64(secret[..16], false, true))
+	return _web(sockets.tcp_connect(to), to, rest, path, key, long(encoding.get_le(secret, 16, 4)))
+}
+
+// "host[:port]" and "udp://...": UDP. "ws://...": WebSocket.
+fn connect(address: str) -> net_conn.Conn? {
+	if starts_with(address, "ws://")||starts_with(address, "wss://") { return connect_web(address) }
+	let number = [net_conn.UDP_PORT]
+	let host = net_web.host_of(starts_with(address, "udp://") ? address[6..] : address, number)
+	return host=="" ? none : connect_udp(host, number[0])
+}
+
+struct WebDoor {
+	socket: long
+	number: int
+	waiting: [net_conn.Conn] // whose question has not come yet
+}
+
+fn web_door(number: int, loopback: bool) -> WebDoor? {
+	let s = sockets.tcp_listen(number, loopback)
+	return s<0 ? none : WebDoor { socket: s, number: sockets.local_port(s), waiting: [] }
+}
+
+fn poll_web(d: WebDoor, now: long) -> [net_conn.Conn] {
+	let from: [u8] = array(net_udp.ADDRESS, 0)
+	for i in 0.._ACCEPTS {
+		let s = sockets.tcp_accept(d.socket, from)
+		if s<0 { break }
+		if len(d.waiting)<_HANDSHAKES { push(d.waiting, _web(s, from, "", "", "", 1)) } else { sockets.close(s) }
+	}
+	let came: [net_conn.Conn] = []
+	var i = 0
+	while i<len(d.waiting) {
+		let c = d.waiting[i]
+		c.update(now)
+		let s = c.state()
+		if s==net_conn.ConnState.Connecting {
+			i += 1
+			continue
+		}
+		remove(d.waiting, i)
+		if s==net_conn.ConnState.Connected { push(came, c) } else { c.close() }
+	}
+	return came
+}
+
+fn close_web(d: WebDoor) {
+	for c in d.waiting { c.close() }
+	d.waiting = []
+	sockets.close(d.socket)
+}
+
+// ---- who plays in this network
+
+const LAN_PORT = 27017
+const _ASK_MS = 1500
+const _FORGET_MS = 5000
+const _MOST_HOSTS = 128
+
+struct LanHost {
+	address: str
+	label: str
+	seen: long
+}
+
+struct Lan {
+	socket: long
+	both: bool
+	game: u64
+	label: [u8]
+	relay: int // the port that a host tells, 0: this one looks for hosts
+	to: [u8]
+	next: long
+	call: u64
+	hosts: [LanHost] // by address
+}
+
+fn _game(name: str) -> u64 {
+	let size: [u8] = array(4, 0)
+	encoding.put_le(size, 0, u64(len(name)), 4)
+	return hashes.fnv64(str(size)+name)
+}
+
+fn _lan(number: int, game, label: str, relay: int, to: [u8]) -> Lan? {
+	let s = sockets.udp_open(number, sockets.V4, false, true)
+	if s<0 { return none }
+	let bytes = encoding.bytes(label)
+	return Lan { socket: s, both: sockets.is_v6(s), game: _game(game), label: bytes[..min(len(bytes), net_lan.MOST_LABEL)], relay, to, next: 0, call: 0, hosts: [] }
+}
+
+fn browse(game, broadcast: str) -> Lan? = _lan(0, game, "", 0, address(broadcast, LAN_PORT, true)?)
+
+fn advertise(game, label: str, relay: int) -> Lan? = relay<=0 ? none : _lan(LAN_PORT, game, label, relay, [])
+
+fn close_lan(l: Lan) {
+	if l.socket>=0 { sockets.close(l.socket) }
+	l.socket = -1
+	l.hosts = []
+}
+
+fn update_lan(l: Lan, now: long) {
+	if l.socket<0 { return }
+	let d: [u8] = array(net_lan.SIZE+1, 0)
+	if l.relay==0&&now>=l.next {
+		l.call += 1
+		let n = net_lan.write(net_lan.CALL, l.game, l.call, 0, [], d)
+		sockets.udp_broadcast(l.socket, l.both, l.to, _at(d, 0), n)
+		l.next = now+_ASK_MS
+	}
+	let from: [u8] = array(net_udp.ADDRESS, 0)
+	for i in 0..32 {
+		let n = _receive(l.socket, from, _at(d, 0), len(d))
+		if n<0 { break }
+		let w = net_lan.read(d[..n], l.game)
+		if l.relay>0&&w.kind==net_lan.CALL {
+			let size = net_lan.write(net_lan.ANSWER, l.game, w.call, l.relay, l.label, d)
+			sockets.udp_send(l.socket, l.both, from, _at(d, 0), size)
+		} else if l.relay==0&&w.kind==net_lan.ANSWER&&w.call==l.call { _found(l, _text(from), w.port, str(d[net_lan.HEAD+6..net_lan.HEAD+6+w.label_size]), now) }
+	}
+	var i = 0
+	while i<len(l.hosts) { if now-l.hosts[i].seen>_FORGET_MS { remove(l.hosts, i) } else { i += 1 } }
+}
+
+fn _found(l: Lan, source: str, port: int, label: str, now: long) {
+	var colon = len(source)-1
+	while colon>=0&&source[colon]!=':' { colon -= 1 }
+	if colon<0 { return }
+	let address = source[..colon+1]+str(port)
+	var i = 0
+	while i<len(l.hosts)&&l.hosts[i].address<address { i += 1 }
+	if i<len(l.hosts)&&l.hosts[i].address==address {
+		l.hosts[i].label = label
+		l.hosts[i].seen = now
+	} else if len(l.hosts)<_MOST_HOSTS { insert(l.hosts, i, LanHost { address, label, seen: now }) }
+}
+
+// ---- plain HTTP inside one network: a game server next to whoever makes the matches. No TLS: http_curl.fdg and its neighbours have that.
+
+const MOST_BODY = 1048576
+const _PATIENCE_MS = 30000
+const _PIECE = 16384
+
+struct Asked {
+	method: str
+	path: str       // with the question behind it
+	names: [str]    // name, value, name, value
+	body: str
+}
+
+struct Answer {
+	status: int
+	names: [str]
+	body: str
+	error: str
+	late: bool // no answer in time
+}
+
+struct _Line {
+	socket: long
+	came: [u8]
+	from: int      // where the head is looked for next
+	head: int      // bytes of the head, 0: not whole
+	goes: str
+	sent: int
+	since: long
+	answered: bool
+}
+
+struct Host {
+	socket: long
+	number: int
+	answer: fn(Asked) -> Answer
+	most: int
+	lines: [_Line]
+}
+
+fn host(number: int, loopback: bool, answer: fn(Asked) -> Answer) -> Host? {
+	let s = sockets.tcp_listen(number, loopback)
+	return s<0 ? none : Host { socket: s, number: sockets.local_port(s), answer, most: MOST_BODY, lines: [] }
+}
+
+fn _new_line(socket, since: long, goes: str) -> _Line = _Line { socket, came: [], from: 0, head: 0, goes, sent: 0, since, answered: false }
+
+fn _drop(l: _Line) {
+	if l.socket>=0 { sockets.close(l.socket) }
+	l.socket = -1
+}
+
+fn close_host(h: Host) {
+	for l in h.lines { _drop(l) }
+	h.lines = []
+	sockets.close(h.socket)
+}
+
+// false: the other side has closed it. `most` bytes are enough.
+fn _read(l: _Line, piece: [u8], most: long) -> bool {
+	while len(l.came)<=most {
+		let n = sockets.tcp_recv(l.socket, _at(piece, 0), len(piece))
+		if n<0 { return false }
+		if n==0 { return true }
+		for i in 0..n { push(l.came, piece[i]) }
+	}
+	return true
+}
+
+fn _write(l: _Line) -> bool {
+	if l.sent>=len(l.goes) { return true }
+	let rest = encoding.bytes(l.goes[l.sent..min(len(l.goes), l.sent+4*_PIECE)])
+	let n = sockets.tcp_send(l.socket, _at(rest, 0), len(rest))
+	if n>0 { l.sent += n }
+	return n>=0
+}
+
+fn _question(h: Host, l: _Line) {
+	if l.head==0 {
+		l.head = net_web.head_end_in(l.came, l.from, len(l.came))
+		l.from = max(0, len(l.came)-3)
+	}
+	if l.head==0 { return }
+	let length: [long] = [0]
+	let q = net_web.question_of(str(l.came[..l.head-4]), length)
+	if length[0]>h.most {
+		l.goes = net_web.reply(413, [], "")
+		l.answered = true
+		return
+	}
+	if len(l.came)<l.head+length[0] { return }
+	let a = h.answer(Asked { method: q[0], path: q[1], names: q[2..], body: str(l.came[l.head..l.head+int(length[0])]) })
+	l.goes = net_web.reply(a.status==0 ? 200 : a.status, a.names, a.body)
+	l.answered = true
+}
+
+fn _serve(h: Host, l: _Line, piece: [u8], now: long) {
+	if !l.answered {
+		if !_read(l, piece, long(h.most)+65536)||len(l.came)>h.most+65536 {
+			_drop(l)
+			return
+		}
+		_question(h, l)
+	}
+	if l.answered&&(!_write(l)||l.sent>=len(l.goes))||now-l.since>_PATIENCE_MS { _drop(l) }
+}
+
+fn update_host(h: Host, now: long) {
+	let from: [u8] = array(net_udp.ADDRESS, 0)
+	for i in 0.._ACCEPTS {
+		let s = sockets.tcp_accept(h.socket, from)
+		if s<0 { break }
+		push(h.lines, _new_line(s, now, ""))
+	}
+	if len(h.lines)==0 { return }
+	let piece: [u8] = array(_PIECE, 0)
+	for l in h.lines { _serve(h, l, piece, now) }
+	_sweep(h.lines)
+}
+
+fn _sweep(lines: [_Line]) {
+	var i = 0
+	while i<len(lines) { if lines[i].socket<0 { remove(lines, i) } else { i += 1 } }
+}
+
+struct _Job {
+	line: _Line
+	done: fn(Answer)
+	patience: long
+	reached: bool
+}
+
+struct Asker {
+	jobs: [_Job]
+	now: long
+}
+
+fn asker() -> Asker = Asker { jobs: [], now: 0 }
+
+fn _failed(error: str) -> Answer = Answer { status: 0, names: [], body: "", error, late: false }
+
+// `done` is called from update_asker, or at once when there is nowhere to ask.
+fn ask(a: Asker, method, url: str, names: [str], body: str, patience: long, done: fn(Answer)) {
+	let number = [0]
+	let u = net_web.url(url, number)
+	if len(u)==0||u[0]!="http" {
+		done(_failed("unsupported url (plain http:// only): "+url))
+		return
+	}
+	if let to = address(u[1], number[0], true) {
+		let s = sockets.tcp_connect(to)
+		if s<0 {
+			done(_failed("cannot connect to "+u[1]))
+			return
+		}
+		push(a.jobs, _Job { line: _new_line(s, a.now, net_web.request(method, u[1], number[0], u[2], names, body)), done, patience, reached: false })
+		return
+	}
+	done(_failed("cannot resolve "+u[1]))
+}
+
+fn _step(j: _Job, piece: [u8], now: long) -> Answer? {
+	let l = j.line
+	if l.since==0 { l.since = now }
+	if !j.reached {
+		let s = sockets.tcp_state(l.socket)
+		if s<0 { return _failed("connection failed") }
+		j.reached = s>0
+	}
+	if j.reached&&!_write(l) { return _failed("send failed") }
+	if j.reached&&l.sent>=len(l.goes) {
+		let before = len(l.came)
+		let open = _read(l, piece, 1<<40)
+		if len(l.came)>before||!open {
+			let status = [0]
+			let r = net_web.response(str(l.came), !open, status)
+			if len(r)>0 { return Answer { status: status[0], names: r[1..], body: r[0], error: "", late: false } }
+			if !open { return _failed("connection closed") }
+		}
+	}
+	return now-l.since>j.patience ? Answer { status: 0, names: [], body: "", error: "timeout", late: true } : none
+}
+
+fn update_asker(a: Asker, now: long) {
+	a.now = now
+	if len(a.jobs)==0 { return }
+	let piece: [u8] = array(_PIECE, 0)
+	let ready: [_Job] = []
+	let answers: [Answer] = []
+	var i = 0
+	while i<len(a.jobs) {
+		let j = a.jobs[i]
+		if let r = _step(j, piece, now) {
+			_drop(j.line)
+			remove(a.jobs, i)
+			push(ready, j)
+			push(answers, r)
+		} else { i += 1 }
+	}
+	for k in 0..len(ready) { ready[k].done(answers[k]) }
+}
+
+fn close_asker(a: Asker) {
+	for j in a.jobs { _drop(j.line) }
+	a.jobs = []
+}

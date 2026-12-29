@@ -1,0 +1,320 @@
+// How a match ends on the server (match_fdg): by what the players say, or by the arbiter of the host, who simulates it again; then the
+// replay, the ratings and who hears about it.
+// GPU-TWIN: exempt — once for each match.
+// SIMD: exempt — the same.
+use fs
+use match_bytes as bytes
+use match_hosted
+use match_house as house
+use match_lobby
+use match_play
+use match_queue
+
+// The match as it is now. What is in it belongs to the match.
+fn _record(r: house.Room, m: house.Match) -> house.Record {
+	return house.Record {
+		room: r.id, game: r.game, queue: r.queue, made: r.made, desync: m.desync, chart: r.chart, rules: r.rules, seed: m.seed, players: m.players,
+		history: m.history, places: m.places, agreed: m.agreed, next: m.next, outside: r.outside, start: m.start
+	}
+}
+
+fn _copy(of: house.Record) -> house.Record {
+	let players: [house.Player] = []
+	for p in of.players {
+		push(players, house.Player { slot: p.slot, team: p.team, kind: p.kind, who: p.who, name: bytes.slice(p.name, 0, len(p.name)), key: p.key, known: p.known })
+	}
+	return house.Record {
+		room: of.room, game: bytes.slice(of.game, 0, len(of.game)), queue: of.queue, made: of.made, desync: of.desync, chart: house.same_chart(of.chart), rules: of.rules,
+		seed: of.seed, players, history: bytes.Bag { d: bytes.slice(of.history.d, 0, of.history.n), n: of.history.n }, places: copy(of.places), agreed: copy(of.agreed),
+		next: of.next, outside: bytes.slice(of.outside, 0, len(of.outside)), start: of.start
+	}
+}
+
+fn _drop(of: house.Record) {
+	delete of.game
+	house.drop_chart(of.chart)
+	for p in of.players { house.drop_player(p) }
+	delete of.players
+	bytes.drop(of.history)
+	delete of.places
+	delete of.agreed
+	delete of.outside
+	delete of
+}
+
+// The match for the host, into h.out: all input before tick `end`, and what the players agreed on up to it.
+fn _write(h: house.House, of: house.Record, result: int, end: long, hash: u64, verified: bool) {
+	let o = h.out
+	o.n = 0
+	bytes.word(o, of.room)
+	bytes.text(o, of.game)
+	bytes.text(o, of.chart.file)
+	bytes.wide(o, of.chart.hash)
+	bytes.wide(o, of.seed)
+	bytes.word(o, of.rules.ticks)
+	bytes.word(o, of.rules.delay)
+	bytes.word(o, of.rules.sums)
+	bytes.word(o, result)
+	bytes.word(o, end)
+	bytes.wide(o, hash)
+	bytes.byte(o, verified ? 1 : 0)
+	bytes.byte(o, of.desync ? 1 : 0)
+	bytes.wide(o, u64(of.start))
+	bytes.wide(o, u64(h.now))
+	bytes.text(o, of.outside)
+	bytes.word(o, len(of.players))
+	for p in of.players {
+		bytes.byte(o, p.slot)
+		bytes.byte(o, p.team)
+		bytes.byte(o, p.kind==house.BOT ? 1 : 0)
+		bytes.wide(o, p.known ? p.key : 0)
+	}
+	var sums = 0
+	for i in 0..len(of.agreed) { if of.agreed[i].tick<=end { sums = i+1 } }
+	bytes.word(o, sums)
+	for i in 0..sums {
+		bytes.word(o, of.agreed[i].tick)
+		bytes.wide(o, of.agreed[i].hash)
+	}
+	var n = 0
+	while n<len(of.places)&&bytes.tick_of(of.history.d, of.places[n])<end { n++ }
+	bytes.word(o, n)
+	bytes.add(o, of.history.d, 0, n<len(of.places) ? of.places[n] : of.history.n)
+}
+
+// ---- ratings
+
+fn _hex(b: bytes.Bag, x: u64) {
+	for i in 0..16 {
+		let digit = int(x>>u64(60-4*i)&15)
+		bytes.byte(b, digit<10 ? 48+digit : 87+digit)
+	}
+}
+
+// Where the rating of somebody in a queue is; makes one if there is none.
+fn rating(h: house.House, queue: [u8], key: u64) -> int {
+	let b = h.line
+	b.n = 0
+	bytes.add(b, queue, 0, len(queue))
+	bytes.byte(b, ':')
+	_hex(b, key)
+	let known = _known(h)
+	if known>=0 { return known }
+	push(h.rates, match_queue.EloRow { value: 1000, games: 0 })
+	h.rated[str(bytes.slice(b.d, 0, b.n))] = len(h.rates)-1
+	return len(h.rates)-1
+}
+
+// The place of the rating whose name is in h.line, or -1. The text that it makes goes at its end.
+fn _known(h: house.House) -> int {
+	return get(h.rated, str(h.line.d[..h.line.n]), -1)
+}
+
+fn known_rating(h: house.House, queue: [u8], key: u64) -> int {
+	let b = h.line
+	b.n = 0
+	bytes.add(b, queue, 0, len(queue))
+	bytes.byte(b, ':')
+	_hex(b, key)
+	let at = _known(h)
+	return at<0 ? 1000 : h.rates[at].value
+}
+
+// Lines of a name, a rating and how many matches were played.
+fn load_ratings(h: house.House) {
+	if h.ratings_file=="" { return }
+	let text = fs.read(h.ratings_file, 0, 1<<30)??""
+	for line in split(text, "\n") {
+		let parts = filter(split(replace(line, "\t", " "), " "), x => x!="")
+		if len(parts)<3 { continue }
+		push(h.rates, match_queue.EloRow { value: _whole(parts[1]), games: _whole(parts[2]) })
+		h.rated[parts[0]] = len(h.rates)-1
+	}
+}
+
+fn _whole(s: str) -> int {
+	var n = 0
+	for i in 0..len(s) { if s[i]>='0'&&s[i]<='9' { n = min(n*10+s[i]-48, 100000000) } }
+	return len(s)>0&&s[0]=='-' ? -n : n
+}
+
+fn save_ratings(h: house.House) -> int {
+	if h.ratings_file=="" { return 0 }
+	let names = keys(h.rated)
+	sort(names)
+	let lines: [str] = []
+	for name in names {
+		let r = h.rates[h.rated[name]]
+		push(lines, name+" "+str(r.value)+" "+str(r.games)+"\n")
+	}
+	let half = h.ratings_file+".tmp"
+	if let _ = fs.write(half, join(lines, "")) { if let _ = fs.rename(half, h.ratings_file) { return 1 } }
+	return 0
+}
+
+// Everything about the outcome that does not need the room. `changes` gets how the ratings changed: who, team, change; gives how many.
+fn _outcome(h: house.House, of: house.Record, result: int, end: long, hash: u64, verified: bool) -> int {
+	_write(h, of, result, end, hash, verified)
+	if h.replays { let _saved = h.ask(house.ServerAsk.REPLAY, 0, h.out.n, bytes.give(h.out)) }
+	if len(of.outside)>0 { let _told = h.ask(house.ServerAsk.ENDED, 0, h.out.n, bytes.give(h.out)) }
+	var n = 0
+	if of.made&&of.queue>=0&&len(of.outside)==0&&result>0&&(verified||!of.desync) {
+		n = _rate(h, of, result)
+		let _saved = save_ratings(h)
+	}
+	h.counts.finished++
+	house.note(h, "room #%: match over, result % (ticks %, desync %^)", of.room, result, end, of.desync ? 1 : 0, of.game, of.game, verified ? ", server verdict" : "", "", "")
+	return n
+}
+
+// Into h.numbers: slot and change of each player whose rating counts.
+fn _rate(h: house.House, of: house.Record, winner: int) -> int {
+	let queue = h.queues[of.queue].id
+	let at = array(len(of.players), -1)
+	for i in 0..len(of.players) { if of.players[i].known { at[i] = rating(h, queue, of.players[i].key) } }
+	house.clear(h.numbers)
+	for i in 0..len(of.players) {
+		push(h.numbers, of.players[i].slot)
+		push(h.numbers, 0)
+	}
+	let n = _new_ratings(h, of, at, winner)
+	delete at
+	return n
+}
+
+fn _new_ratings(h: house.House, of: house.Record, at: [int], winner: int) -> int {
+	let rows: [match_queue.EloRow] = []
+	let who: [int] = []
+	let seats: [match_queue.EloSeat] = []
+	var several = false
+	for i in 0..len(at) {
+		var row = -1
+		if at[i]>=0 {
+			for k in 0..len(who) { if who[k]==at[i] { row = k } }
+			if row<0 {
+				row = len(who)
+				push(who, at[i])
+				push(rows, h.rates[at[i]])
+			}
+		}
+		push(seats, match_queue.EloSeat { who: row, team: of.players[i].team, change: 0 })
+		if of.players[i].team!=of.players[0].team { several = true }
+	}
+	match_queue.rate(rows, seats, winner)
+	for k in 0..len(who) { h.rates[who[k]] = rows[k] }
+	var n = 0
+	if !several { return 0 }
+	for i in 0..len(at) {
+		if at[i]<0 { continue }
+		h.numbers[2*n] = of.players[i].slot
+		h.numbers[2*n+1] = seats[i].change
+		n++
+	}
+	return n
+}
+
+// ---- the end
+
+fn finish(h: house.House, r: house.Room, m: house.Match, result: int, reason: str, end: long, hash: u64, verified: bool) {
+	let of = _record(r, m)
+	let rated = _outcome(h, of, result, end, hash, verified)
+	delete of
+	match_hosted.report(h, r, result, reason, end, hash, verified, false)
+	// Those who watch are behind: they get the rest.
+	for i in 0..len(m.seats) {
+		let s = m.seats[i]
+		if s.left||s.sent>=m.next { continue }
+		if let p = house.person(h, s.client) {
+			if p.room!=r.id { continue }
+			match_play.write_batch(h, m, s.sent, m.next, m.next)
+			house.send(h, p)
+			m.seats[i].sent = m.next
+		}
+	}
+	let o = house.start(h, 74)
+	bytes.word(o, result)
+	bytes.words(o, reason)
+	bytes.byte(o, 0)
+	bytes.word(o, rated)
+	for i in 0..rated {
+		bytes.byte(o, int(h.numbers[2*i]))
+		bytes.word(o, h.numbers[2*i+1])
+	}
+	for i in 0..len(m.seats) { if let p = house.person(h, m.seats[i].client) { if p.room==r.id { house.send(h, p) } } }
+	match_play.no_machine(h, r)
+	r.match_ = none
+	house.drop_match(m)
+	r.phase = house.LOBBY
+	for s in r.seats { if s.kind==house.HUMAN { s.ready = false } }
+	let there: [long] = []
+	for p in h.people { if p.room==r.id { push(there, p.id) } }
+	for id in there {
+		if let p = house.person(h, id) {
+			if !p.on { match_lobby.drop(h, p) }     // who is not there does not come back to a match that is over
+			else if r.made { match_lobby.leave(h, p) }
+		}
+	}
+	delete there
+	house.tell_room(h, r)
+}
+
+fn ask_arbiter(h: house.House, r: house.Room, m: house.Match, reason: str) {
+	if m.concluding { return }
+	if m.carry.n>0 { match_play.confirm(h, r, m) }     // for example, that the last player gave up
+	if !h.arbiter {
+		finish(h, r, m, 0, reason, m.next, 0, false)
+		return
+	}
+	let now = _record(r, m)
+	let of = _copy(now)
+	delete now
+	let v = house.Verdict { id: h.next_verdict, of, reason }
+	h.next_verdict++
+	_write(h, of, 0, of.next, 0, false)
+	let _asked = h.ask(house.ServerAsk.ARBITER, v.id, h.out.n, bytes.give(h.out))
+	m.concluding = true
+	house.log(h, "room #%: no agreed result, re-simulating % ticks", r.id, m.next, 0, r.name)
+	push(h.verdicts, v)
+}
+
+fn hear_arbiter(h: house.House) {
+	var i = 0
+	while i<len(h.verdicts) {
+		let v = h.verdicts[i]
+		let size = h.ask(house.ServerAsk.VERDICT, v.id, 0, bytes.give(h.out))
+		if size==0 {
+			i++
+			continue
+		}
+		remove(h.verdicts, i)
+		house.answer(h, size)
+		let m = h.mail
+		let ok = bytes.get_byte(m)!=0
+		let given = bytes.get_word(m)
+		var result = int(given>=0x80000000 ? given-0x100000000 : given)
+		var tick = bytes.get_word(m)
+		var hash = bytes.get_wide(m)
+		let differs = bytes.get_word(m)
+		h.counts.verdicts++
+		if !ok {
+			let why = bytes.get_text(m, 1<<20)
+			house.log(h, "room #%: verdict failed: ~", v.of.room, 0, 0, why)
+			delete why
+			result = 0
+			tick = v.of.next
+			hash = 0
+		} else if differs!=0 { house.log(h, "room #%: server simulation disagrees with the players at tick %", v.of.room, differs, 0, v.of.game) }
+		var open = false
+		if let r = house.room(h, v.of.room) {
+			if let x = r.match_ {
+				if x.concluding&&x.seed==v.of.seed {
+					open = true
+					finish(h, r, x, result, result!=0 ? "" : v.reason, tick, hash, ok)
+				}
+			}
+		}
+		if !open { let _rated = _outcome(h, v.of, result, tick, hash, ok) }     // all are gone: only the ratings and the replay
+		_drop(v.of)
+		delete v
+	}
+}
