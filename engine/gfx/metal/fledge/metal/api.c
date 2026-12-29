@@ -65,6 +65,8 @@ void *nemi_mtl_new_texture(void *o, void *a0) { SELECTOR("newTextureWithDescript
 void *nemi_mtl_new_sampler(void *o, void *a0) { SELECTOR("newSamplerStateWithDescriptor:"); return (void *)((id (*)(id, SEL, id))objc_msgSend)((id)o, s, (id)a0); }
 void *nemi_mtl_new_depth_state(void *o, void *a0) { SELECTOR("newDepthStencilStateWithDescriptor:"); return (void *)((id (*)(id, SEL, id))objc_msgSend)((id)o, s, (id)a0); }
 void *nemi_mtl_new_library(void *o, void *a0, void *a1, void *a2) { SELECTOR("newLibraryWithSource:options:error:"); return (void *)((id (*)(id, SEL, id, id, void *))objc_msgSend)((id)o, s, (id)a0, (id)a1, (void *)a2); }
+void *nemi_mtl_new_packed(void *o, void *a0, void *a1) { SELECTOR("newLibraryWithData:error:"); return (void *)((id (*)(id, SEL, id, void *))objc_msgSend)((id)o, s, (id)a0, (void *)a1); }
+void *nemi_mtl_new_archive(void *o, void *a0, void *a1) { SELECTOR("newBinaryArchiveWithDescriptor:error:"); return (void *)((id (*)(id, SEL, id, void *))objc_msgSend)((id)o, s, (id)a0, (void *)a1); }
 void *nemi_mtl_new_function(void *o, void *a0) { SELECTOR("newFunctionWithName:"); return (void *)((id (*)(id, SEL, id))objc_msgSend)((id)o, s, (id)a0); }
 void *nemi_mtl_new_compute_state(void *o, void *a0, void *a1) { SELECTOR("newComputePipelineStateWithFunction:error:"); return (void *)((id (*)(id, SEL, id, void *))objc_msgSend)((id)o, s, (id)a0, (void *)a1); }
 void *nemi_mtl_new_render_state(void *o, void *a0, int64_t a1, void *a2, void *a3) { SELECTOR("newRenderPipelineStateWithDescriptor:options:reflection:error:"); return (void *)((id (*)(id, SEL, id, int64_t, void *, void *))objc_msgSend)((id)o, s, (id)a0, (int64_t)a1, (void *)a2, (void *)a3); }
@@ -291,4 +293,13 @@ void nemi_mtl_set_instance_buffer(void *o, void *a0) { SELECTOR("setInstanceDesc
 void nemi_mtl_set_instance_buffer_at(void *o, int64_t a0) { SELECTOR("setInstanceDescriptorBufferOffset:"); ((void (*)(id, SEL, int64_t))objc_msgSend)((id)o, s, (int64_t)a0); }
 void nemi_mtl_set_instance_stride(void *o, int64_t a0) { SELECTOR("setInstanceDescriptorStride:"); ((void (*)(id, SEL, int64_t))objc_msgSend)((id)o, s, (int64_t)a0); }
 void nemi_mtl_set_instance_type(void *o, int64_t a0) { SELECTOR("setInstanceDescriptorType:"); ((void (*)(id, SEL, int64_t))objc_msgSend)((id)o, s, (int64_t)a0); }
+void *nemi_mtl_copied(void *o) { SELECTOR("copy"); return (void *)((id (*)(id, SEL))objc_msgSend)((id)o, s); }
+void nemi_mtl_set_url(void *o, void *a0) { SELECTOR("setUrl:"); ((void (*)(id, SEL, id))objc_msgSend)((id)o, s, (id)a0); }
+void nemi_mtl_set_archives(void *o, void *a0) { SELECTOR("setBinaryArchives:"); ((void (*)(id, SEL, id))objc_msgSend)((id)o, s, (id)a0); }
+_Bool nemi_mtl_add_pipeline(void *o, void *a0, void *a1) { SELECTOR("addRenderPipelineFunctionsWithDescriptor:error:"); return (_Bool)((BOOL (*)(id, SEL, id, void *))objc_msgSend)((id)o, s, (id)a0, (void *)a1); }
+_Bool nemi_mtl_write_archive(void *o, void *a0, void *a1) { SELECTOR("serializeToURL:error:"); return (_Bool)((BOOL (*)(id, SEL, id, void *))objc_msgSend)((id)o, s, (id)a0, (void *)a1); }
+void *nemi_mtl_vertex_function(void *o) { SELECTOR("vertexFunction"); return (void *)((id (*)(id, SEL))objc_msgSend)((id)o, s); }
+void *nemi_mtl_fragment_function(void *o) { SELECTOR("fragmentFunction"); return (void *)((id (*)(id, SEL))objc_msgSend)((id)o, s); }
+void *nemi_mtl_new_data(void *o, void *a0, int64_t a1) { SELECTOR("dataWithBytes:length:"); return (void *)((id (*)(id, SEL, void *, int64_t))objc_msgSend)((id)o, s, (void *)a0, (int64_t)a1); }
+_Bool nemi_mtl_write_file(void *o, void *a0, _Bool a1) { SELECTOR("writeToFile:atomically:"); return (_Bool)((BOOL (*)(id, SEL, id, BOOL))objc_msgSend)((id)o, s, (id)a0, (BOOL)a1); }
 #endif

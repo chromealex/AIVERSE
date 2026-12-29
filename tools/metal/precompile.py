@@ -60,7 +60,7 @@ def main():
     run(command, work/'capture-sources.log', env=capture_env, cwd=content, timeout=args.timeout)
     files = sorted(sources.glob('*.metal'))
     if not files:
-        raise RuntimeError('Client produced no Metal source capture; rebuild with MetalShaderAssets support')
+        raise RuntimeError('Client produced no Metal source capture; rebuild it')
     def compile_one(source):
         if hashlib.sha256(source.read_bytes()).hexdigest() != source.stem:
             raise RuntimeError('Source identity mismatch: '+source.name)

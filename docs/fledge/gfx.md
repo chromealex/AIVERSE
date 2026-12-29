@@ -26,7 +26,7 @@ opens the device and gives back a function; every operation goes through it with
 which also exists for 32 bits and WebAssembly, and WebGPU (`nemi_webgpu_fdg`,
 `WebGPUDevice.cpp`, target `nemi_gfx_webgpu`), which exists only for WebAssembly. The names of the Windows SDK for Direct3D come from `bind.sh` in its directory.
 Metal (`nemi_metal_fdg`, `MetalDevice.mm`) sends its messages with `metal/api.c`, which `bind.py` makes from `messages.txt`: a call of
-`objc_msgSend` with fixed types for each message. `MetalDevice.mm` keeps the packed shaders (`MetalShaderAssets.h`). It writes pipelines, textures, uniforms, buffers and draws into a list and sends
+`objc_msgSend` with fixed types for each message. `metal/assets.fdg` has the shaders and the archive of pipelines that were compiled before. It writes pipelines, textures, uniforms, buffers and draws into a list and sends
 that with one call, before any other operation or when the list is full: a call into Fledge costs more than most of them.
 `shaders.fdg` is a function for the whole program, as programs are compiled by threads: what these share is memory of C behind a mutex.
 

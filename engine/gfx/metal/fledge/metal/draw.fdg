@@ -1,5 +1,6 @@
 // Passes and draws. What a pass sets comes from C++ as a list, see `play`.
 use metal/api as m
+use metal/assets
 use metal/buffers
 use metal/frame
 use metal/shaders
@@ -434,7 +435,7 @@ fn _mesh_state(d: s.Device, p: s.Pipeline, rows: int) {
 	p.mesh_rows = rows
 	let text = shaders.full(d, "#define NEMI_MESH_STAGE 1\n"+h.source, h.linear)
 	let e = s.no_error(d)
-	var library = objc.take(d.host.library(text))
+	var library = assets.library(d, text)
 	if objc.is_nil(library)&&!d.set.strict {
 		let options = objc.new("MTLCompileOptions")
 		m.set_language(options, m.LANGUAGE_3)
@@ -450,7 +451,7 @@ fn _mesh_state(d: s.Device, p: s.Pipeline, rows: int) {
 		m.set_pixel_format(m.at_index(m.colors(about), 0), shaders.native_color(p.format))
 		m.set_depth_format(about, m.PF_DEPTH32_FLOAT)
 		m.set_mesh_threads(about, MESH_THREADS)
-		p.mesh_state = m.new_mesh_state(d.device, about, d.host.options(), m.pointer(0), e)
+		p.mesh_state = m.new_mesh_state(d.device, about, assets.options(d), m.pointer(0), e)
 	}
 	if objc.is_nil(p.mesh_state) {
 		let why = s.error_text(e, "")

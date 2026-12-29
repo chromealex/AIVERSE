@@ -28,7 +28,7 @@
 using namespace nemi;
 using namespace nemi::vivid;
 
-// MetalShaderAssets uses the regular platform content reader for optional
+// The Metal device uses the regular platform content reader for optional
 // precompiled archives. Standalone graphics tests have no content root.
 namespace nemi::platform {
 bool readContentFile(const std::string&, std::string&) { return false; }

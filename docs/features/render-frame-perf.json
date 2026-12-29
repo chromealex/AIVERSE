@@ -10,7 +10,7 @@
     "docs/agents/feature-policy.json",
     "engine/gfx/Gfx.h",
     "engine/gfx/metal/GfxMetal.mm",
-    "engine/gfx/metal/MetalShaderAssets.h",
+    "engine/gfx/metal/fledge/metal/assets.fdg",
     "engine/render/LumaWeavePostProcess.h",
     "engine/render/LumaWeaveScreenMetal.h",
     "engine/render/ModelGltf.cpp",

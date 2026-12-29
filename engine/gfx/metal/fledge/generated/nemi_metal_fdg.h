@@ -51,20 +51,10 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_str__void) == FL_ALIGNOF(void *));
 typedef struct { void * (*fn)(void *ctx, int64_t, int64_t, int64_t, int64_t); void *ctx; } fl_fn_long_long_long_long__ptr;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_long_long_long_long__ptr) == FL_ALIGNOF(void *));
 #endif
-#ifndef FL_TYPE_fl_fn_str__ptr
-#define FL_TYPE_fl_fn_str__ptr
-typedef struct { void * (*fn)(void *ctx, fl_str); void *ctx; } fl_fn_str__ptr;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_str__ptr) == FL_ALIGNOF(void *));
-#endif
-#ifndef FL_TYPE_fl_fn_void__long
-#define FL_TYPE_fl_fn_void__long
-typedef struct { int64_t (*fn)(void *ctx); void *ctx; } fl_fn_void__long;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_void__long) == FL_ALIGNOF(void *));
-#endif
-#ifndef FL_TYPE_fl_fn_ptr__void
-#define FL_TYPE_fl_fn_ptr__void
-typedef struct { void (*fn)(void *ctx, void *); void *ctx; } fl_fn_ptr__void;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_ptr__void) == FL_ALIGNOF(void *));
+#ifndef FL_TYPE_fl_fn_str_ptr__long
+#define FL_TYPE_fl_fn_str_ptr__long
+typedef struct { int64_t (*fn)(void *ctx, fl_str, void *); void *ctx; } fl_fn_str_ptr__long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_str_ptr__long) == FL_ALIGNOF(void *));
 #endif
 #ifndef FL_TYPE_fl_fn_bool__void
 #define FL_TYPE_fl_fn_bool__void
@@ -87,7 +77,7 @@ fl_memory *nemi_metal_fdg_memory_use(fl_memory *m); /* calls on this thread keep
 int32_t nemi_metal_fdg_memory_free(fl_memory *m); /* frees all that is in m, on any thread; 0 when m is in use */
 
 /* the result lives until the call after next on this thread: copy it, or call nemi_metal_fdg_keep() to keep it until nemi_metal_fdg_thread_end() */
-fl_fn_MtlOp_long_long_ptr__long nemi_metal_fdg_open(fl_fn_str__void say, fl_fn_str__void fault, fl_fn_str__void text, fl_fn_long_long_long_long__ptr room, fl_fn_str__ptr library, fl_fn_void__long options, fl_fn_ptr__void prepare, fl_fn_ptr__void remember, fl_fn_str__void failed, fl_fn_bool__void timed, void *row, fl_str prefix, fl_str linear_prefix);
+fl_fn_MtlOp_long_long_ptr__long nemi_metal_fdg_open(fl_fn_str__void say, fl_fn_str__void fault, fl_fn_str__void text, fl_fn_long_long_long_long__ptr room, fl_fn_str_ptr__long packed, fl_fn_bool__void timed, void *row, fl_str prefix, fl_str linear_prefix);
 
 #ifdef __cplusplus
 }

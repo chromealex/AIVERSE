@@ -1,6 +1,5 @@
 // The Metal device (macOS, iOS) as a gfx::Device for C++. All of its work is Fledge code (metal/calls.fdg); here are only the arguments,
-// the checks of descriptions that all backends share, the callbacks of the user and the libraries that were compiled before
-// (MetalShaderAssets.h), until their callers move too.
+// the checks of descriptions that all backends share and the callbacks of the user, until their callers move too.
 #include "engine/gfx/ColorSpace.h"
 #include "engine/gfx/Gfx.h"
 #include "engine/gfx/GpuPreference.h"
@@ -9,8 +8,8 @@
 #include "engine/gfx/metal/MetalIndirectInstances.h"
 #include "engine/gfx/metal/MetalIndirectSlots.h"
 #include "engine/gfx/metal/MetalOrderedRuns.h"
-#include "engine/gfx/metal/MetalShaderAssets.h"
 #include "engine/gfx/metal/fledge/generated/nemi_metal_fdg.h"
+#include "engine/platform/Platform.h"
 #include "engine/pulse/PlatformTiming.h"
 #include <TargetConditionals.h>
 #include <bit>
@@ -55,8 +54,8 @@ public:
         reportErrors();
         Row row(layer, seen_.data(), int(gpuPreference()), kPhone, kSimulator);
         const std::string color = colorShaderPrefix(true, false), linear = colorShaderPrefix(true, true);
-        call_ = nemi_metal_fdg_open({say, this}, {fault, this}, {answer, this}, {room, this}, {library, this}, {options, this},
-                                    {prepare, this}, {remember, this}, {failed, this}, {timed, this}, row.data(), text(color), text(linear));
+        call_ = nemi_metal_fdg_open({say, this}, {fault, this}, {answer, this}, {room, this}, {packed, this}, {timed, this},
+                                    row.data(), text(color), text(linear));
         nemi_metal_fdg_keep();
         if (!call_.fn) throw std::runtime_error("Metal: the backend failed to start");
         ++liveDevices;
@@ -65,8 +64,7 @@ public:
         info_.renderTargetFlipY = true;
         info_.name = "Metal " + answer_;
         op(MtlOp_INFO, 0, 0, facts_.data());
-        const id<MTLDevice> native = (__bridge id<MTLDevice>)reinterpret_cast<void*>(intptr_t(facts_[0]));
-        if (!kSimulator) info_.executionKind = native ? GpuExecutionKind::Physical : GpuExecutionKind::Unknown;
+        if (!kSimulator) info_.executionKind = facts_[0] ? GpuExecutionKind::Physical : GpuExecutionKind::Unknown;
         info_.rayTracing = facts_[1] != 0;
         info_.rayTracingHardware = facts_[2] != 0;
         if (info_.rayTracing) {
@@ -74,7 +72,6 @@ public:
             info_.rayTracingLimits.compaction = true;
             info_.rayTracingLimits.refit = true;
         }
-        assets_ = std::make_unique<MetalShaderAssets>(native);
     }
     ~MetalDevice() override {
         op(MtlOp_CLOSE);
@@ -838,17 +835,12 @@ private:
         d.come_.push_back({ticket, std::move(found.mapped()), int(w), int(h), Bytes(size_t(bytes))});
         return d.come_.back().bytes.data();
     }
-    static void* library(void* me, fl_str source) {
-        return (__bridge void*)self(me).assets_->library(std::string(source.ptr, size_t(source.len)));   // it keeps it
-    }
-    static int64_t options(void* me) { return int64_t(self(me).assets_->options()); }
-    static void prepare(void* me, void* desc) { self(me).assets_->prepare((__bridge MTLRenderPipelineDescriptor*)desc); }
-    static void remember(void* me, void* desc) { self(me).assets_->remember((__bridge MTLRenderPipelineDescriptor*)desc); }
-    static void failed(void* me, fl_str why) {
-        auto& assets = *self(me).assets_;
-        ++*assets.failureCounter();
-        std::fprintf(stderr, "[metal-assets] pipeline failed: %.*s\n", int(why.len), why.ptr);
-        if (assets.strict()) MetalShaderAssets::requiredFailure("pipeline archive miss");
+    // A file of the game: its bytes stay until the next one.
+    static int64_t packed(void* me, fl_str name, void* at) {
+        std::string& file = self(me).file_;
+        if (!platform::readContentFile(std::string(name.ptr, size_t(name.len)), file)) return 0;
+        *static_cast<const char**>(at) = file.data();
+        return int64_t(file.size());
     }
     static void timed(void* me, bool begins) {
         auto& timing = nemi::pulse::platformTiming;
@@ -864,9 +856,8 @@ private:
     Row<9> facts_;   // MtlOp_INFO
     mutable Commands list_;
     DeviceInfo info_;
-    std::string error_, answer_;
+    std::string error_, answer_, file_;
     mutable std::string noTables_;
-    std::unique_ptr<MetalShaderAssets> assets_;
     std::vector<int64_t> sizes_;
     std::unordered_map<int64_t, Reader> waiting_;
     std::vector<Read> come_;

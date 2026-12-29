@@ -8,6 +8,8 @@ new_texture = newTextureWithDescriptor: o -> new
 new_sampler = newSamplerStateWithDescriptor: o -> new
 new_depth_state = newDepthStencilStateWithDescriptor: o -> new
 new_library = newLibraryWithSource:options:error: oop -> new
+new_packed = newLibraryWithData:error: op -> new
+new_archive = newBinaryArchiveWithDescriptor:error: op -> new
 new_function = newFunctionWithName: o -> new
 new_compute_state = newComputePipelineStateWithFunction:error: op -> new
 new_render_state = newRenderPipelineStateWithDescriptor:options:reflection:error: olpp -> new
@@ -370,3 +372,14 @@ const COMMAND_DRAW_INDEXED: long = 2
 const ACCEL_REFIT: long = 1
 const ACCEL_FAST_BUILD: long = 2
 const INSTANCE_USER_ID: long = 1
+
+# archives of pipelines, files
+copied = copy -> new
+set_url = setUrl: o
+set_archives = setBinaryArchives: o
+add_pipeline = addRenderPipelineFunctionsWithDescriptor:error: op -> b
+write_archive = serializeToURL:error: op -> b
+vertex_function = vertexFunction -> get
+fragment_function = fragmentFunction -> get
+new_data = dataWithBytes:length: pl -> get
+write_file = writeToFile:atomically: ob -> b

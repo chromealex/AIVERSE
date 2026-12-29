@@ -1,0 +1,257 @@
+// Libraries of shaders and an archive of pipelines that were compiled when the game was packed: engine/metal/DIGEST.metallib, where DIGEST is
+// the SHA-256 of the text of a shader, and engine/metal/pipelines.metallib.
+//
+// NEMI_METAL_PRECOMPILED=off looks for none. NEMI_METAL_REQUIRE_PRECOMPILED=1 stops the program when one is missing. NEMI_METAL_LIBRARIES: a
+// folder to look in first. NEMI_METAL_SOURCE_CAPTURE: a folder for the texts of all shaders, NEMI_METAL_ARCHIVE_CAPTURE: a file for the
+// archive of all pipelines, both for packing. NEMI_METAL_SHADER_CACHE: a folder for an archive that this computer fills while the game runs.
+use c
+use fs
+use metal/api as m
+use metal/state as s
+use objc
+use process
+
+const FAIL_WITHOUT_ARCHIVE: long = 4 // MTLPipelineOptionFailOnBinaryArchiveMiss
+const PIPELINES = "pipelines.metallib"
+const LAST_WAIT: long = 10000000000 // nanoseconds for what is still to be added when the device ends
+const UTILITY = 17 // QOS_CLASS_UTILITY
+
+extern fn _digest(data: ptr, bytes: u32, out: [u8]) -> ptr = "CC_SHA256"
+extern fn _digest_text(data: str, bytes: u32, out: [u8]) -> ptr = "CC_SHA256"
+extern fn _temporary() -> ptr = "NSTemporaryDirectory"
+extern fn _data(bytes: ptr, n: long, queue, destroy: ptr) -> ptr = "dispatch_data_create"
+extern fn _queue(label: str, about: ptr) -> ptr = "dispatch_queue_create"
+extern fn _serial(about: ptr, quality: u32, priority: int) -> ptr = "dispatch_queue_attr_make_with_qos_class"
+extern fn _later(queue, block: objc.id) = "dispatch_async"
+extern fn _signs(n: long) -> ptr = "dispatch_semaphore_create"
+extern fn _sign(o: ptr) -> long = "dispatch_semaphore_signal"
+extern fn _await(o: ptr, until: u64) -> long = "dispatch_semaphore_wait"
+extern fn _after(from: u64, nanoseconds: long) -> u64 = "dispatch_time"
+extern fn _stop(code: int) = "_Exit"
+
+fn empty() -> s.Assets {
+	return s.Assets {
+		ships: false, capture: "", output: "", archive: objc.nil(), libraries: {}, hits: 0, misses: 0, pipelines: 0, failures: 0, kept: "",
+		loaded: false, queue: objc.nil(), work: objc.nil(), waiting: mutex([])
+	}
+}
+
+fn _say(d: s.Device, text: str) { d.host.say("[metal-assets] "+text) }
+
+// Only when a package is checked: never draw with a part of the pipelines.
+fn _required(d: s.Device, why: str) {
+	_say(d, "required artifact failed: "+why)
+	_stop(3)
+}
+
+fn _url(path: str) -> objc.id { return objc.send1(objc.cls("NSURL"), "fileURLWithPath:", objc.nsstr(path)) }
+
+const HEX = "0123456789abcdef"
+
+fn _hex(hash: [u8]) -> str {
+	var out = ""
+	for b in hash { out += HEX[b/16..b/16+1]+HEX[b%16..b%16+1] }
+	return out
+}
+
+// A file of the package, nil without it.
+fn _packed(d: s.Device, name: str) -> objc.id {
+	let folder = process.env("NEMI_METAL_LIBRARIES")??""
+	if folder!="" {
+		let data = objc.send1(objc.cls("NSData"), "dataWithContentsOfFile:", objc.nsstr(folder+"/"+name))
+		if !objc.is_nil(data)&&m.length(data)>0 { return data }
+	}
+	let at = s.no_error(d) // any place for an address
+	let n = d.host.packed("engine/metal/"+name, at)
+	return n>0 ? m.new_data(objc.cls("NSData"), c.ptr_at(at, 0), n) : objc.nil()
+}
+
+fn _archive(d: s.Device, path: str, trouble: str) -> objc.id {
+	let about = objc.new("MTLBinaryArchiveDescriptor")
+	if path!="" { m.set_url(about, _url(path)) }
+	let e = s.no_error(d)
+	let made = m.new_archive(d.device, about, e)
+	if objc.is_nil(made) { _say(d, trouble+s.error_text(e, "?")) }
+	return made
+}
+
+// `able`: this system has archives.
+fn open(d: s.Device, able: bool) {
+	let a = d.assets
+	a.ships = (process.env("NEMI_METAL_PRECOMPILED")??"")!="off"
+	a.capture = process.env("NEMI_METAL_SOURCE_CAPTURE")??""
+	a.output = process.env("NEMI_METAL_ARCHIVE_CAPTURE")??""
+	if able&&a.output!="" {
+		a.archive = _archive(d, "", "archive unavailable: ")
+	} else if able&&a.ships {
+		let data = _packed(d, PIPELINES)
+		if !objc.is_nil(data) {
+			let hash: [u8] = array(32, 0)
+			_digest(m.bytes(data), m.length(data), hash)
+			// Metal opens files only, and this may be a part of a pack.
+			let path = objc.text(objc.take(_temporary()))+"/nemi-metal-"+_hex(hash)+".metallib"
+			if !fs.exists(path) { m.write_file(data, objc.nsstr(path), true) }
+			a.archive = _archive(d, path, "archive unavailable: ")
+		}
+	}
+	if !objc.is_nil(a.archive) { return }
+	if d.set.strict { _required(d, "pipeline archive missing or incompatible") }
+	if able&&a.output=="" { _keep(d) }
+}
+
+// ---- the archive that this computer fills
+//
+// Off without NEMI_METAL_SHADER_CACHE: on a Mac with an M3 Ultra (macOS 15.6) it could not be written ("missing 'vertex' stage in pipeline"), and
+// adding to it competes with the compiler while the game starts. A pipeline goes to the archive on a queue after it was made, so the
+// thread of the frame pays nothing, and the file is written when the queue has nothing left. One that cannot be read, after an update of
+// the system or the driver, is replaced.
+
+fn _letters(text: str) -> str {
+	var out = ""
+	for i in 0..len(text) {
+		let b = text[i]
+		out += b>='0'&&b<='9'||b>='a'&&b<='z'||b>='A'&&b<='Z' ? text[i..i+1] : "_"
+	}
+	return out
+}
+
+fn _keep(d: s.Device) {
+	let a = d.assets
+	let folder = process.env("NEMI_METAL_SHADER_CACHE")??""
+	if folder==""||folder=="off" { return }
+	if let _ = fs.make_dir(folder) {} // it may be there
+	let system = objc.text(objc.send(objc.send(objc.cls("NSProcessInfo"), "processInfo"), "operatingSystemVersionString"))
+	let path = $"{folder}/pipelines-{_letters(objc.text(m.name(d.device))+"-"+system)}.binarchive"
+	if fs.exists(path) {
+		a.archive = _archive(d, path, "runtime pipeline cache unreadable, rebuilt: ")
+		a.loaded = !objc.is_nil(a.archive)
+		if !a.loaded {
+			if let _ = fs.remove(path) {}
+		}
+	}
+	if !a.loaded { a.archive = _archive(d, "", "runtime pipeline cache unavailable: ") }
+	if objc.is_nil(a.archive) { return }
+	a.kept = path
+	a.queue = objc.own(_queue("nemi.metal.pipeline-cache", _serial(c.null(), UTILITY, 0)))
+	let archive = a.archive
+	let waiting = a.waiting
+	let say = d.host.say
+	let count = [0, 0] // added since the file was written, whether trouble was told; only the queue uses them
+	a.work = objc.block(() => _add(archive, waiting, path, count, say))
+	_say(d, $"runtime pipeline cache {a.loaded ? "loaded" : "new"}: {path}")
+}
+
+fn _add(archive: objc.id, waiting: mutex[[long]], path: str, count: [int], say: fn(str)) {
+	var next: long = 0
+	var last = false
+	lock waiting as w {
+		if len(w)>0 {
+			next = w[0]
+			w = w[1..]
+		}
+		last = len(w)==0
+	}
+	if next==0 { return }
+	let e = c.alloc(8)
+	if m.add_pipeline(archive, objc.own(m.pointer(next)), e) { count[0] += 1 }
+	if last&&count[0]>0 {
+		count[0] = 0
+		_write(archive, path, count, say)
+	}
+	c.free(e)
+}
+
+fn _write(archive: objc.id, path: str, count: [int], say: fn(str)) {
+	let e = c.alloc(8)
+	if m.write_archive(archive, _url(path+".tmp"), e) {
+		if let _ = fs.rename(path+".tmp", path) {}
+	} else if count[1]==0 { // every later one fails the same way
+		count[1] = 1
+		say("[metal-assets] runtime pipeline cache write failed: "+s.error_text(e, "?"))
+	}
+	c.free(e)
+}
+
+// After a pipeline was made from `about`.
+fn remember(d: s.Device, about: objc.id) {
+	let a = d.assets
+	// One without a stage makes the whole archive fail to be written.
+	if a.kept==""||objc.is_nil(m.vertex_function(about))||objc.is_nil(m.fragment_function(about))||m.takes_indirect(about) { return }
+	let own = m.copied(about)
+	m.set_archives(own, objc.nil())
+	let one = m.number_of(objc.lend(own))
+	lock a.waiting as w { push(w, one) }
+	_later(a.queue, a.work)
+}
+
+// ---- what the device asks for
+
+// The library that was compiled before for this text, or nil.
+fn library(d: s.Device, source: str) -> objc.id {
+	let a = d.assets
+	let hash: [u8] = array(32, 0)
+	_digest_text(source, len(source), hash)
+	let key = _hex(hash)
+	if a.capture!="" {
+		if let _ = fs.write($"{a.capture}/{key}.metal", source) {} else { _say(d, "shader text not written: "+key) }
+	}
+	if has(a.libraries, key) { return a.libraries[key] }
+	var made = objc.nil()
+	if a.ships {
+		let data = _packed(d, key+".metallib")
+		if !objc.is_nil(data) {
+			let e = s.no_error(d)
+			// without a function to free them the bytes are copied
+			made = m.new_packed(d.device, objc.own(_data(m.bytes(data), m.length(data), c.null(), c.null())), e)
+			if objc.is_nil(made) { _say(d, $"invalid library {key}: {s.error_text(e, "?")}") }
+		}
+	}
+	if objc.is_nil(made) { a.misses += 1 } else { a.hits += 1 }
+	if objc.is_nil(made)&&d.set.strict {
+		_say(d, "required library missing: "+key)
+		_required(d, "shader library missing or invalid")
+	}
+	a.libraries[key] = made
+	return made
+}
+
+// MTLPipelineOption of a new pipeline.
+fn options(d: s.Device) -> long { return d.set.strict&&d.assets.output=="" ? FAIL_WITHOUT_ARCHIVE : 0 }
+
+// Before a pipeline is made from `about`.
+fn prepare(d: s.Device, about: objc.id) {
+	let a = d.assets
+	a.pipelines += 1
+	if objc.is_nil(a.archive) { return }
+	if a.output!="" {
+		let e = s.no_error(d)
+		if !m.add_pipeline(a.archive, about, e) { _say(d, "archive capture failed: "+s.error_text(e, "?")) }
+	}
+	m.set_archives(about, objc.send1(objc.cls("NSArray"), "arrayWithObject:", a.archive))
+}
+
+fn failed(d: s.Device, why: str) {
+	d.assets.failures += 1
+	_say(d, "pipeline failed: "+why)
+	if d.set.strict { _required(d, "pipeline archive miss") }
+}
+
+// The queue may still add pipelines, which has to end before the device does.
+fn close(d: s.Device) {
+	let a = d.assets
+	if a.kept!="" {
+		let done = _signs(0)
+		_later(a.queue, objc.block(() => _signal(done)))
+		if _await(done, _after(0, LAST_WAIT))!=0 { _say(d, "runtime pipeline cache: still busy at the end") }
+	}
+	if a.output!=""&&!objc.is_nil(a.archive) {
+		let e = s.no_error(d)
+		if !m.write_archive(a.archive, _url(a.output), e) { _say(d, "archive export failed: "+s.error_text(e, "?")) }
+	}
+	let kept = a.kept=="" ? "off" : a.loaded ? "loaded" : "new"
+	let archive = objc.is_nil(a.archive) ? 0 : 1
+	let counts = $"libraries={a.hits} sourceMisses={a.misses} pipelines={a.pipelines} pipelineFailures={a.failures}"
+	_say(d, $"{counts} archive={archive} strict={d.set.strict ? 1 : 0} runtimeCache={kept}")
+}
+
+fn _signal(done: ptr) { _sign(done) }

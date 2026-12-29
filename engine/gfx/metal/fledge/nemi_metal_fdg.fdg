@@ -8,14 +8,11 @@ use metal/state as metal_state
 @export(nemi_metal_fdg_open) fn open(
 	say, fault, text: fn(str),
 	room: fn(long, long, long, long) -> ptr,
-	library: fn(str) -> ptr,
-	options: fn() -> long,
-	prepare, remember: fn(ptr),
-	failed: fn(str),
+	packed: fn(str, ptr) -> long,
 	timed: fn(bool),
 	row: ptr,
 	prefix, linear_prefix: str
 ) -> fn(metal.MtlOp, long, long, ptr) -> long {
-	let host = metal_state.Host { say, fault, text, room, library, options, prepare, remember, failed, timed }
+	let host = metal_state.Host { say, fault, text, room, packed, timed }
 	return metal.open(host, row, prefix, linear_prefix)
 }
