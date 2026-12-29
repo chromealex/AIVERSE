@@ -6677,7 +6677,7 @@ extern float x_cosf(float) __asm__(TN_S1(__USER_LABEL_PREFIX__) "cosf") __attrib
 #define x_tanhf tanhf
 #define x_expm1f expm1f
 #define x_cbrtf cbrtf
-extern void x_memcpy(void *, void *, int64_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "memcpy");
+extern void * x_memcpy(void *, void *, size_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "memcpy");
 #define x_fdg_c_offset fdg_c_offset
 #define x_fdg_math_sin2 fdg_math_sin2
 #define x_fdg_math_cos2 fdg_math_cos2

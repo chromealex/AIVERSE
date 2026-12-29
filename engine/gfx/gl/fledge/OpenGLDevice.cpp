@@ -11,7 +11,7 @@
 #include "engine/gfx/gl/fledge/ProgramThreads.h"
 #include "engine/gfx/gl/GLApi.h"
 #include "engine/gfx/gl/GlExternalBlit.h"
-#include "nemi_gl_fdg.h"
+#include "engine/gfx/gl/fledge/generated/nemi_gl_fdg.h"
 #if defined(_WIN32)
 #include "engine/gfx/gl/WglWindow.h"
 #endif
@@ -26,6 +26,13 @@
 #include <mutex>
 #include <stdexcept>
 #include <unordered_map>
+
+#if defined(__EMSCRIPTEN__)
+// WebGL maps no buffers, and Emscripten has these only as part of its emulation of all of ES 3 (-sFULL_ES3). The Fledge code names them
+// for other systems and does not call them here.
+extern "C" void* glMapBufferRange(GLenum, GLintptr, GLsizeiptr, GLbitfield) { return nullptr; }
+extern "C" GLboolean glUnmapBuffer(GLenum) { return 0; }
+#endif
 
 #if defined(NEMI_GL_LOADER)
 #define NEMI_GL_DEFINE(ret, name, args) thread_local PFN_##name name = nullptr;
