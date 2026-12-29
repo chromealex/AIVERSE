@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a standalone fixed-point battle or headless CLI with FLEDGE and the locked engine packages."""
+"""Build a standalone battle or headless CLI with FLEDGE and the locked engine packages."""
 import argparse
 import hashlib
 import json
@@ -66,10 +66,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--app", choices=("battle", "headless"), default="battle")
+    parser.add_argument("--numeric-mode", choices=("deterministic", "float"), default="deterministic",
+                        help="headless simulation number format")
+    parser.add_argument("--emit-c-only", action="store_true", help="keep generated C for the headless CMake target")
+    parser.add_argument("--target-arch", help="architecture of the CMake executable for replay compatibility")
     parser.add_argument("--release", action="store_true", help="enable native optimizations")
     parser.add_argument("--rules", type=Path, help="Fledge file defining register(s: rule_scripts.Scripts)")
     parser.add_argument("--rules-project", type=Path, help="project whose Lua scripts were ported by --rules")
     args = parser.parse_args()
+    if args.app != "headless" and args.numeric_mode == "float":
+        parser.error("float mode requires --app headless")
+    if args.emit_c_only and (args.app != "headless" or not args.release):
+        parser.error("--emit-c-only requires --app headless --release")
+    if args.target_arch and not args.emit_c_only:
+        parser.error("--target-arch requires --emit-c-only")
     if args.rules or args.rules_project:
         if args.app != "headless" or not args.rules or not args.rules_project:
             parser.error("--rules and --rules-project must be paired with --app headless")
@@ -119,6 +129,15 @@ def main():
         stage(home / "pkg", folder / "packages")
         env["FLEDGE_HOME"] = "packages"
         flags = ["--release"] if args.release else []
+        if args.numeric_mode == "float":
+            flags.extend(("--feature", "float"))
+        if args.emit_c_only:
+            # Fledge also links a host binary. It may have a different CPU
+            # from the replay ID specified for CMake, so keep it temporary.
+            env["FLEDGE_EMIT_C"] = str(output)
+            output = folder / ("reference.exe" if os.name == "nt" else "reference")
+            if args.target_arch:
+                flags.extend(("--target-arch", args.target_arch))
         subprocess.run([compiler, "build", *flags, "main.fdg", "-o", output],
                        cwd=folder, env=env, check=True)
 

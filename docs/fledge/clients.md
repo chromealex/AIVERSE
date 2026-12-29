@@ -598,3 +598,15 @@ conversion with `python3 tools/fledge/module_tests.py voxel_content`.
 `game/voxel_roster` initializes players and stores the roster after the
 world and scheduled updates. The checksum uses the native ordering.
 Run `python3 tools/fledge/module_tests.py voxel_roster` for compatibility.
+
+## Headless numeric mode
+
+Use `--app headless --numeric-mode float` with `tools/fledge/build_battle.py`
+or `-DNEMI_NUMERIC_MODE=float` with the standalone CMake target.
+The default remains deterministic. Run `fledge_headless_cli` through CTest.
+For a cross-check against the native float runner, pass `--numeric-mode float`
+to `tests/tools/fledge_headless_interop.py` with both runners and skirmish.
+
+Use one target architecture per build. CMake passes the target CPU to
+Fledge so that a compiler running on another architecture cannot give
+the game its own replay ID. Float replays require an identical build ID.

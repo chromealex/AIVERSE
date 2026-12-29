@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 
 
-def compare(native, fledge, project, root):
+def compare(native, fledge, project, root, numeric_mode="deterministic"):
     (root / "game").symlink_to(project, target_is_directory=True)
     options = ["--project", "game", "--seed", "7", "--quiet", "--max-seconds", "15"]
 
@@ -34,7 +34,7 @@ def compare(native, fledge, project, root):
     replays = [(root / (name + ".rpl")).read_bytes() for name in games]
     prefixes = []
     for data in replays:
-        assert data.startswith(b"RTRP\x03\0\0\0") and data.endswith(b"|deterministic")
+        assert data.startswith(b"RTRP\x03\0\0\0") and data.endswith(b"|" + numeric_mode.encode("ascii"))
         start = data.rindex(b"nemi-")
         assert int.from_bytes(data[start - 4:start], "little") == len(data) - start
         prefixes.append(data[:start - 4])
@@ -47,18 +47,28 @@ def compare(native, fledge, project, root):
         assert sum(line.startswith("Restore OK") for line in lines) == 3
         return [line for line in lines if line.startswith(("Restore OK", "  "))]
     assert rollback(native) == rollback(fledge)
-    for program, other in ((native, "fledge"), (fledge, "native")):
-        playback = run(program, "--replay", other + ".rpl")
+    for own, other in (("native", "fledge"), ("fledge", "native")):
+        program = games[own]
+        source = other
+        if numeric_mode == "float":
+            # Replay::whyNotHere requires identical build IDs in float mode.
+            rejected = subprocess.run([program, *options, "--replay", other + ".rpl"],
+                                      cwd=root, text=True, capture_output=True, timeout=180)
+            assert rejected.returncode == 2, rejected
+            assert "float replay from another build (" in rejected.stderr, rejected
+            source = own
+        playback = run(program, "--replay", source + ".rpl")
         assert re.fullmatch(r"Replay OK: 300 ticks, [1-9][0-9]* commands, 15 checkpoints", playback[-1])
         resumed = run(program, "--load", other + ".sav")
         assert resumed[-1] == reference[-1]
-        print(other, playback[-1], resumed[-1])
+        print(own, playback[-1], resumed[-1])
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     for arg in ("native", "fledge", "project"):
         parser.add_argument(arg, type=Path)
+    parser.add_argument("--numeric-mode", choices=("deterministic", "float"), default="deterministic")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(dir=args.fledge.resolve().parent) as tmp:
-        compare(args.native.resolve(), args.fledge.resolve(), args.project.resolve(), Path(tmp))
+        compare(args.native.resolve(), args.fledge.resolve(), args.project.resolve(), Path(tmp), args.numeric_mode)

@@ -3,6 +3,10 @@
   "id": "fledge-clients",
   "owner": "engine",
   "changed_paths": [
+    "apps/headless/fledge/Program.cmake",
+    "tests/tools/fledge_headless_test.py",
+    "tests/tools/fledge_headless_interop.py",
+    "docs/agent-handoffs/fledge-clients-headless-float.md",
     "engine/fledge/game/voxel_roster.fdg",
     "tests/fledge/modules/voxel_roster_test.fdg",
     "docs/agent-handoffs/fledge-clients-voxel-roster.md",

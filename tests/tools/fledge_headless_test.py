@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Offline CLI test for tools/fledge/build_battle.py --app headless."""
+import argparse
 import json
 import os
 import re
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 
@@ -27,7 +27,7 @@ def fixture(project):
     (project / "arena.json").write_text(json.dumps(arena))
 
 
-def exercise(program, root):
+def exercise(program, root, numeric_mode="deterministic", target_arch=None):
     project = Path("samples/skirmish")
     fixture(root / project)
 
@@ -65,7 +65,10 @@ def exercise(program, root):
     assert "Loaded one.sav: t=2s\n" in loaded and loaded.endswith(final)
     assert loaded.count(" u=  0 s= 1") == 2
     raw = (root / "one.rpl").read_bytes()
-    assert raw.startswith(b"RTRP\x03\0\0\0") and b"|fledge_" in raw and raw.endswith(b"|deterministic")
+    assert raw.startswith(b"RTRP\x03\0\0\0") and b"|fledge_" in raw and raw.endswith(b"|" + numeric_mode.encode("ascii"))
+    if target_arch:
+        arch = "x64" if target_arch == "x86_64" else target_arch
+        assert raw.endswith(f"-{arch}|{numeric_mode}".encode("ascii")), raw[-100:]
     playback = invoke("--replay", "one.rpl")
     assert playback == "Replay OK: 60 ticks, 0 commands, 3 checkpoints\n"
     (root / project / "base.json").write_text("{}")
@@ -76,6 +79,11 @@ def exercise(program, root):
 
 
 if __name__ == "__main__":
-    exe = Path(sys.argv[1]).resolve()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("program", type=Path)
+    parser.add_argument("--numeric-mode", choices=("deterministic", "float"), default="deterministic")
+    parser.add_argument("--target-arch")
+    args = parser.parse_args()
+    exe = args.program.resolve()
     with tempfile.TemporaryDirectory(dir=exe.parent) as temp:
-        exercise(exe, Path(temp))
+        exercise(exe, Path(temp), args.numeric_mode, args.target_arch)

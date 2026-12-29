@@ -1,7 +1,7 @@
 # Build the same target for existing CTest, importers and packaging. The emitted
 # translation unit includes the Fledge runtime but not its native image codecs.
-if(CMAKE_CROSSCOMPILING OR MSVC OR NOT NEMI_NUMERIC_MODE STREQUAL "deterministic")
-    message(FATAL_ERROR "Standalone Fledge headless requires a native deterministic GCC or Clang build")
+if(CMAKE_CROSSCOMPILING OR MSVC)
+    message(FATAL_ERROR "Standalone Fledge headless requires a native GCC or Clang build")
 endif()
 set(NEMI_FLEDGE_SOURCE "" CACHE PATH "Pinned Fledge source checkout with a release compiler")
 set(_compiler "${NEMI_FLEDGE_SOURCE}/target/release/fledge${CMAKE_EXECUTABLE_SUFFIX}")
@@ -10,12 +10,30 @@ if(NOT EXISTS "${_compiler}")
 endif()
 set(_engine "${PROJECT_SOURCE_DIR}/engine/fledge")
 set(_builder "${PROJECT_SOURCE_DIR}/tools/fledge/build_battle.py")
-set(_work "${CMAKE_CURRENT_BINARY_DIR}/headless-fledge")
+# Fledge may run on a different CPU than the C compiler (e.g. Rosetta).
+# Float replay IDs must describe the final executable.
+set(_headless_arch "${CMAKE_SYSTEM_PROCESSOR}")
+if(APPLE AND CMAKE_OSX_ARCHITECTURES)
+    list(LENGTH CMAKE_OSX_ARCHITECTURES _headless_count)
+    if(_headless_count GREATER 1)
+        message(FATAL_ERROR "Fledge embeds one architecture in each replay ID. Build nemi_headless separately for each architecture.")
+    endif()
+    set(_headless_arch "${CMAKE_OSX_ARCHITECTURES}")
+endif()
+string(TOLOWER "${_headless_arch}" _headless_arch)
+if(_headless_arch MATCHES "^(amd64|x64)$")
+    set(_headless_arch x86_64)
+elseif(_headless_arch STREQUAL "aarch64")
+    set(_headless_arch arm64)
+endif()
+set(_work "${CMAKE_CURRENT_BINARY_DIR}/headless-fledge/${NEMI_NUMERIC_MODE}/${_headless_arch}")
 file(GLOB _modules CONFIGURE_DEPENDS "${_engine}/*.fdg" "${_engine}/game/*.fdg")
 add_custom_command(OUTPUT "${_work}/program.c"
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${_work}"
-    COMMAND "${CMAKE_COMMAND}" -E env "FLEDGE=${_compiler}" "FLEDGE_EMIT_C=${_work}/pending.c"
-        "${Python3_EXECUTABLE}" -B "${_builder}" --app headless --release "${_work}/reference${CMAKE_EXECUTABLE_SUFFIX}"
+    COMMAND "${CMAKE_COMMAND}" -E env "FLEDGE=${_compiler}"
+        "${Python3_EXECUTABLE}" -B "${_builder}" --app headless --release
+        --numeric-mode "${NEMI_NUMERIC_MODE}" --target-arch "${_headless_arch}"
+        --emit-c-only "${_work}/pending.c"
     COMMAND "${CMAKE_COMMAND}" -E rename "${_work}/pending.c" "${_work}/program.c"
     DEPENDS ${_modules} "${_compiler}" "${_builder}" "${CMAKE_CURRENT_LIST_DIR}/main.fdg"
         "${PROJECT_SOURCE_DIR}/CMakeLists.txt" "${PROJECT_SOURCE_DIR}/tools/release/release_assets.py"
@@ -35,5 +53,6 @@ if(WIN32)
 endif()
 if(NEMI_BUILD_TESTS)
     add_test(NAME fledge_headless_cli COMMAND "${Python3_EXECUTABLE}"
-        "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_test.py" $<TARGET_FILE:nemi_headless>)
+        "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_test.py" $<TARGET_FILE:nemi_headless>
+        --numeric-mode "${NEMI_NUMERIC_MODE}" --target-arch "${_headless_arch}")
 endif()
