@@ -1,0 +1,6 @@
+use x_corner_game
+use ao_build
+use ao_policy
+use ao_regions
+
+@export(nemi_fdg_corner_game) fn corner_game(door: ptr, start: long, policies: [ao_policy.AoPolicy], cams: [f32], alone: bool, kernel: fn(int, int, int) -> int, clock: fn(int, long) -> f64, ledger: fn(int, long) -> long, bits: fn(f64) -> long, tick, say: fn(long), mine: fn(long, long, long, long), slots: [int], script: [long], reals: [f32], num: [long], real: [f32], sources: [ao_build.AoSource], wishes: [ao_regions.AoWish], copies: [ao_regions.AoCopy], texels, nodes, triangles, rows: [u32], packs: [long], places: [f64], poses: [long], views, backs: [f32], buffers: [long]) -> long = x_corner_game.play(door, start, policies, cams, alone, kernel, clock, ledger, bits, tick, say, mine, slots, script, reals, x_corner_game.AoPools { num, real, sources, wishes, copies, texels, nodes, triangles, rows, packs, places, poses, views, backs, buffers })

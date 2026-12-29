@@ -1,0 +1,261 @@
+use ao_ahead
+use ao_build as build
+use ao_capture as capture
+use ao_layer
+use ao_owners as own
+use ao_policy as policy
+use ao_ranges
+use ao_regions as regions
+use ao_ring
+use ao_scene as scene
+use gpu
+use gpu_draw
+use mixed_rays
+
+const F = 91
+const G = 24
+
+struct AoPools {
+	num: [long]
+	real: [f32]
+	sources: [build.AoSource]
+	wishes: [regions.AoWish]
+	copies: [regions.AoCopy]
+	texels, nodes, triangles, rows: [u32]
+	packs: [long]
+	places: [f64]
+	poses: [long]
+	views, backs: [f32]
+	buffers: [long]
+}
+
+fn _yes(b: bool) -> long = b ? 1 : 0
+
+fn _at(x: [f32], i: int) -> vec3 {
+	var v = vec3(0.0)
+	for k in 0..3 { v[k] = x[i+k] }
+	return v
+}
+
+fn _u(x: long) -> u32 = x
+
+fn _sources(p: AoPools, from, n, fence: long) -> [build.AoSource] {
+	let out = p.sources[int(from)..int(from+n)]
+	for i in 0..len(out) { out[i].fence = fence }
+	return out
+}
+
+fn _given(p: AoPools, k: int, fence: long, right: bool) -> scene.AoGiven {
+	let n = p.num[48*k..48*k+48]
+	let x = p.real[80*k..80*k+80]
+	let boxes: [ao_ranges.AoBox] = []
+	for i in 0..int(n[31]) {
+		let a = 16+6*i
+		push(boxes, ao_ranges.AoBox { low: _at(x, a), high: _at(x, a+3) })
+	}
+	let poses: [u64] = []
+	for i in 0..128 { push(poses, u64(p.poses[int(n[34])+i])) }
+	return scene.AoGiven {
+		world: u64(n[0]), fence: right ? fence : 1, origin: _at(x, 10)
+		c: policy.AoCertificate {
+			upload: 0, token: u64(n[44]), revision: u64(n[37]), visits: _u(n[36]), padding: x[13], distance: x[14], inside: x[64], parallel: x[65], snapshot: n[38]!=0, two_sided: n[39]!=0
+			complete: n[40]!=0, numbers: n[41]!=0, holes: n[42]!=0, through: n[43]!=0, tolerance: x[15]
+		}
+		sorts: n[1]!=0, order: u64(n[2]), refits: _u(n[3]), sources: _sources(p, n[4], n[5], fence), parts: p.wishes[int(n[6])..int(n[6]+n[7])], part_sources: _sources(p, n[8], n[9], fence)
+		copies: p.copies[int(n[10])..int(n[10]+n[11])], triangles: _u(n[12]), nodes: _u(n[13]), places: _u(n[14])
+		rules: build.AoWorthRules { enabled: n[15]!=0, probes: _u(n[16]), least_refits: _u(n[17]), cost_growth: x[0], overlap_growth: x[1] }
+		atlas: n[18]!=0 ? scene.AoAtlas { id: n[18], revision: n[19], sure: n[20]!=0, grows: n[21]!=0, texels: p.texels[int(n[22])..int(n[22]+n[23])] } : scene.no_atlas()
+		still: u64(n[24]), region: policy.AoRegion { on: n[25]!=0, has_height: n[26]!=0, low_y: x[2], high_y: x[3], low_x: x[4], low_z: x[5], high_x: x[6], high_z: x[7], halo: x[8] }
+		react: scene.AoReact { c: capture.AoChange { world: u64(n[27]), revision: u64(n[28]), sequence: u64(n[29]), before: u64(n[30]), halo: x[9], count: _u(n[31]), on_card: n[32]!=0, poses: _u(n[33]) }, boxes }
+		poses, solid: n[35]!=0
+	}
+}
+
+fn _packet(p: AoPools, i: int) -> scene.AoPacket {
+	let a = p.packs[5*i..5*i+5]
+	let b = p.places[4*i..4*i+4]
+	return scene.AoPacket { nodes: p.nodes[int(a[0])..int(a[0]+a[1])], triangles: p.triangles[int(a[2])..int(a[2]+a[3])], known: a[4]!=0, x: b[0], y: b[1], z: b[2], error: b[3] }
+}
+
+fn _tell(l: ao_layer.AoLayer, say: fn(long)) {
+	let r = l.ran
+	let m = l.mixed
+	for x in [_yes(r.drawn), _yes(r.taken), _yes(r.whole), long(l.how), _yes(m.drawn), _yes(m.used), _yes(m.taken), own.bytes(l.o), own.tree_bytes(l.o), own.tried_bytes(l.o)] { say(x) }
+}
+
+fn _tell_tried(l: ao_layer.AoLayer, bits: fn(f64) -> long, say: fn(long)) {
+	let c = l.checked
+	let a = own.news(l.o.check, c.world)
+	for x in [_yes(c.asked), _yes(c.ready), _yes(c.sent), long(c.world), long(c.view), c.fence, c.rays, long(a.view), _yes(a.valid)] { say(x) }
+	let h = l.ahead
+	var n = own.news(l.o.ahead, h.world)
+	if n.revision!=h.revision { n = ao_ahead.no_news() }
+	let t = h.comparable ? own.paces(l.o, h.world, h.revision) : ao_ahead.paces(ao_ahead.no_trials())
+	for x in [_yes(h.asked), _yes(h.ready), _yes(h.measured), _yes(h.comparable), _yes(h.chosen), _yes(h.warm), _yes(h.tried), _yes(h.sent), _yes(h.counts), long(h.world), long(h.revision), long(h.view), h.fence, h.rays, long(n.view), _yes(n.valid), bits(t.soft_ms), bits(t.hard_ms), long(t.soft_samples), long(t.hard_samples), _yes(h.comparable&&l.o.trials[0].better)] { say(x) }
+}
+
+fn play(door: ptr, start_alone: bool, kernel: fn(int, int, int) -> int, clock: fn(int, long) -> f64, ledger: fn(int, long) -> long, bits: fn(f64) -> long, tick: fn(long), say: fn(long), mine: fn(long, long, long, long), slots: [int], script: [long], reals: [f32], p: AoPools) {
+	let g = gpu.Gpu { door }
+	let kernels = own.AoKernels {
+		rays: i => kernel(0, i, 0), trees: i => kernel(1, i, 0), hardware: i => kernel(2, i, 0), mixed: (i, n) => kernel(3, i, n), moved: () => kernel(4, 0, 0), put: () => kernel(5, 0, 0)
+	}
+	let c = own.AoClock {
+		begin: () => long(clock(0, 0)), end: () => _none(clock(1, 0)), cancel: tag => _none(clock(2, tag)), poll: () => _none(clock(3, 0)), take: tag => clock(4, tag)
+	}
+	let l = ao_layer.layer(own.owners(g, kernels, c, ledger), slots)
+	let shared = own.tree_owner(g)
+	var up = true
+	if start_alone {
+		up = ao_layer.start_alone(l)
+		say(_yes(up))
+	}
+	for k in 0..len(script)/F {
+		let f = script[k*F..k*F+F]
+		let r = reals[k*G..k*G+G]
+		tick(k)
+		let alone = start_alone&&up
+		let w = int(f[3])
+		let h = int(f[4])
+		let token = u64(f[0])
+		let a = ao_layer.AoAround { ready: up, alone, linear: f[2]!=0, view: token, width: w, height: h }
+		ao_layer.begin_view(l, false)
+		l.wants_solid = f[71]!=0
+		if f[72]>=0 {
+			say(_yes(own.put_tree(shared, _packet(p, int(f[72])), 1048576, gpu.done_fence(g))))
+			ao_ring.submitted_at(shared.u, 0, gpu.fence(g))
+		}
+		let v = scene.AoView {
+			width: f[5], height: f[6], samples: f[7], memory: f[8], work: f[9], radius: r[0], bias: r[1], epsilon: r[2], clear: r[3], error: r[4], tolerance: r[5], materials: f[10]!=0, complete: f[11]!=0
+		}
+		let past = scene.AoPastSet {
+			on: f[19]!=0, still: f[20]!=0, moves: f[21]!=0, reacts: f[22]!=0, world: u64(f[23]), camera: u64(f[24]), epoch: u64(f[25]), revision: u64(f[26]), view: u64(f[27]), memory: f[28], work: f[29]
+			distance: r[6], normal: r[7], weight: r[8], sure: r[9], most: _u(f[30])
+		}
+		var s = scene.no_set()
+		s.target = f[12]
+		s.work = f[13]
+		s.software = f[14]!=0
+		s.replay = f[15]!=0
+		s.draws = f[16]
+		s.copies = f[17]
+		s.triangles = f[18]
+		s.past = past
+		s.rigid = scene.AoRigid { on: f[31]!=0, bent: f[32]!=0, rows: f[33], bent_rows: f[34], target: f[35], memory: f[36], work: f[37] }
+		if f[87]!=0 {
+			s.guides = scene.AoGuides {
+				places: build.AoBuffer { handle: _u(p.buffers[0]), none: 0, bytes: p.buffers[1] }, world: past.world, camera: past.camera, epoch: past.epoch, revision: past.revision, view: past.view
+				before: past.view-1, low_w: f[5], low_h: f[6], width: f[3], height: f[4], sure: true
+			}
+		}
+		s.strength = r[10]
+		s.plane = r[11]
+		s.distance = r[12]
+		s.normal = r[13]
+		s.auto_still = f[38]!=0
+		s.auto_reacts = f[39]!=0
+		s.auto_bent = f[40]!=0
+		if f[41]!=0 { s.region = policy.AoRegion { on: true, has_height: f[42]!=0, low_y: r[18], high_y: r[19], low_x: r[14], low_z: r[15], high_x: r[16], high_z: r[17], halo: r[20] } }
+		s.room = f[43]
+		s.scratch = f[44]
+		s.build = f[45]
+		s.check = f[46]
+		s.ahead = f[47]!=0
+		s.measured = f[48]!=0
+		var cert = policy.AoCertificate {
+			upload: 0, token, revision: u64(f[74]), visits: _u(f[73]), padding: r[21], distance: r[22], inside: 0.00001, parallel: 0.000001, snapshot: true, two_sided: true, complete: true, numbers: true
+			holes: false, through: false, tolerance: 0.02
+		}
+		let how = f[1]
+		if how==1 { say(_yes(ao_layer.ask_later(l, v, s, scene.no_react(), f[49], 0, a))) }
+		if how==2 { say(_yes(f[50]!=0&&ao_layer.ask_later(l, v, s, scene.no_react(), f[49], f[50], a))) }
+		if how==3 { say(_yes(ao_layer.ask_now(l, ao_layer.AoAsk { v, s, soft: scene.no_soft(), react: scene.no_react() }, a))) }
+		if how==4 {
+			cert.upload = f[75]!=0 ? own.tree_version(shared) : 77
+			say(_yes(ao_layer.ask_shared(l, ao_layer.AoAsk { v, s, soft: scene.no_soft(), react: scene.no_react() }, shared, cert, a)))
+			cert.upload = 0
+		}
+		if how==5 {
+			let yes = f[82]!=0
+			say(_yes(ao_layer.ask_own(l, v, up&&!alone, (b, lw, lh) => _own(mine, yes, b, lw, lh))))
+		}
+		if how==6 {
+			var put = scene.no_put()
+			put.light = int(f[57])
+			put.out = int(f[58])
+			put.view = u64(f[83]!=0 ? f[0] : 77)
+			put.work = f[13]
+			put.width = f[3]
+			put.height = f[4]
+			put.exact = true
+			put.strength = r[10]
+			say(_yes(ao_layer.ask_put(l, v, put, up&&!alone, token)))
+		}
+		_state(l, alone, say)
+		let e = int(f[78])*16
+		let fence = gpu.fence(g)
+		ao_layer.prepare(l, ao_layer.AoMaker {
+			on_card: how==2||f[53]!=0, parts: view => f[51]!=0&&(how==2||f[53]!=0) ? _given(p, k, fence, f[52]!=0) : none
+			tree: view => f[77]<0 ? none : scene.AoTreeGiven { packet: _packet(p, int(f[77])), world: u64(f[85]), c: cert }, eye: p.views[e..e+16], width: int(f[79]), height: int(f[80])
+			}, a)
+		_state(l, alone, say)
+		ao_layer.begin_passes(l)
+		ao_layer.set_scene(l, own.AoSolid {
+			s: mixed_rays.MixedScene { tree: 30, materials: 31, instances: 32, table: 33, textures: _u(f[65]), instance_count: 20, material_count: 9, ready: f[63]!=0 }, geometry: [40, 41], revision: u64(f[64])
+		})
+		say(ao_layer.target_room(l, a))
+		let q = ao_layer.replay(l, a)
+		for x in [q.target, q.triangles, q.draws, q.copies] { say(x) }
+		let t = ao_layer.wants_things(l, w, h)
+		for x in [long(t.world), long(t.camera), long(t.epoch), long(t.revision), long(t.view), t.rows, t.target, _yes(t.bent), t.bent_rows] { say(x) }
+		ao_layer.set_things(l, int(f[59]), p.rows[0..24*int(f[60])])
+		ao_layer.set_compared(l, int(f[61]))
+		if f[66]!=0 { ao_layer.set_side(l, int(f[56]), w+int(f[67]), h) }
+		if f[84]!=0 { ao_layer.cancel(l) }
+		let m = int(f[76])*16
+		let eye = p.views[m..m+16]
+		let back = p.backs[m..m+16]
+		ao_layer.draw(l, ao_layer.AoDrawn { color: int(f[54]), depth: int(f[55]), side: int(f[56]), light: int(f[57]), out: int(f[58]), width: w+int(f[62]), height: h }, eye, back, a)
+		_tell(l, say)
+		_tell_tried(l, bits, say)
+		if f[66]==0 { ao_layer.set_side(l, int(f[56]), w+int(f[67]), h) }
+		var ok = false
+		if f[68]!=0&&up {
+			ok = ao_layer.trace_rays(l, ao_layer.AoRays {
+				query: 50, pack: 51, fuse: 52, b: mixed_rays.MixedRow { rays: _buffer(p, 0), hits: _buffer(p, 1), evidence: _buffer(p, 2), fused: _buffer(p, 3) }
+				p: mixed_rays.MixedPack { count: _u(f[89]), certified: 1, complete: 1, none: 0, error: 0.0, a: 0.0, b: 0.0, c: 0.0 }, work: 1048576
+			})
+		}
+		ao_layer.finish(l, int(f[54]), int(f[55]), w+int(f[69]), h, eye, back, a)
+		ao_layer.leave(l)
+		say(_yes(ok))
+		_tell(l, say)
+		if f[81]!=0 { own.forget(l.o, past.world, past.camera) }
+		if f[70]==1 {
+			let gone = ao_layer.stop(l)
+			say(_yes(gone))
+			if gone&&start_alone {
+				up = ao_layer.start_alone(l)
+				say(_yes(up))
+			}
+		}
+		if f[70]==2 {
+			ao_layer.drain(l)
+			say(1)
+		}
+	}
+}
+
+fn _buffer(p: AoPools, i: int) -> build.AoBuffer = build.AoBuffer { handle: _u(p.buffers[2+2*i]), none: 0, bytes: p.buffers[3+2*i] }
+
+fn _none(x: f64) {}
+
+fn _own(mine: fn(long, long, long, long), yes: bool, b: build.AoBuffer, w, h: long) -> bool {
+	mine(long(b.handle), b.bytes, w, h)
+	return yes
+}
+
+fn _state(l: ao_layer.AoLayer, alone: bool, say: fn(long)) {
+	say(_yes(ao_layer.waits(l)))
+	say(_yes(ao_layer.wants_scene(l, alone)))
+	say(long(l.status))
+}

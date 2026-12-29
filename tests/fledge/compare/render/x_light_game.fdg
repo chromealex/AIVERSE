@@ -1,0 +1,28 @@
+use ao_policy
+use game_data as data
+use lighting_host
+use lighting_settings as settings
+
+// 0: whole document, 1: corners, 2: lamps, 3: a change of a by b, 4: what the walls get, 5: whether the rules of corners are good
+fn ask(what: int, a, b: str, center, way, sun, sky: vec3, power: f32) -> str {
+	let r = _ask(what, a, b, center, way, sun, sky, power)
+	if let x = r { return x } else e { return "error "+e }
+}
+
+fn _ask(what: int, a, b: str, center, way, sun, sky: vec3, power: f32) -> str! {
+	let j = data.parse(a)?
+	if what==0 { return data.write(settings.light(j)?) }
+	if what==1 { return data.write(settings.corners(j)?) }
+	if what==2 { return data.write(settings.lamps(j)?) }
+	if what==3 { return data.write(settings.changed(j, data.parse(b)?)?) }
+	return data.write(lighting_host.wall_settings(settings.light(j)?, center, lighting_host.Around { sun_way: way, sun_color: sun, sky_color: sky, sun: power }))
+}
+
+fn rules(a: str) -> ao_policy.AoPolicy {
+	if let p = _rules(a) { return p }
+	return _usual()
+}
+
+fn _rules(a: str) -> ao_policy.AoPolicy! = settings.corner_rules(data.parse(a)?)
+
+fn _usual() -> ao_policy.AoPolicy = rules("null")
