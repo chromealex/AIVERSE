@@ -552,7 +552,7 @@ A filled place asks for the height of each corner once, the old code did it up t
 
 `overlay_rules.fdg` says when an element is seen and where it stands: conditions and filters of units, fading in and out, what happened in the game as
 texts that rise, and the words of labels. `GameOverlays` looks up units, areas and orders in the world of the game and hands them over as rows
-(`view/fledge/OverlayRules.h`). A condition is a row that stands before its parts. What a death gave is counted in 1/65536, also in a game that
+(`view/game/fledge/OverlayRules.h`). A condition is a row that stands before its parts. What a death gave is counted in 1/65536, also in a game that
 calculates with real numbers. 3500 random games of 25 frames, with all kinds of anchors, conditions,
 events and labels, gave the same places, texts and words in every bit; units with statuses, orders and variables are covered by the tests of the engine.
 
@@ -615,7 +615,7 @@ Microseconds:
 ### Sounds of a game
 
 `game_sounds.fdg` reads which sounds `audio.json` gives to units, weapons, abilities and moments, and answers what is heard for an event, an order, a
-click, the same unit chosen again and again, a fight that comes and goes, and where the ear of a camera is. `view/fledge/GameSounds.h` is its C++
+click, the same unit chosen again and again, a fight that comes and goes, and where the ear of a camera is. `view/game/fledge/GameSounds.h` is its C++
 side; `GameAudio` looks up the units and plays. 5000 random files with 300 events each: the same tables, warnings
 and sounds. Reading a file takes 11.5 us, before 9.3 (1.23, to do).
 

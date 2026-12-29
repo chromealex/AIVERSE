@@ -1540,7 +1540,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME speech_neural COMMAND nemi_speech_neural_tests)
 endif()
 
-add_library(nemi_game_audio STATIC engine/view/game/GameAudio.cpp engine/view/fledge/GameSounds.cpp engine/view/game/GameAcoustics.cpp engine/audio/AudioScriptSound.cpp)
+add_library(nemi_game_audio STATIC engine/view/game/GameAudio.cpp engine/view/game/fledge/GameSounds.cpp engine/view/game/GameAcoustics.cpp engine/audio/AudioScriptSound.cpp)
 target_link_libraries(nemi_game_audio PUBLIC nemi_game nemi_audio)
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_soft_ground_tests tests/ground/soft_ground.cpp)
@@ -3139,10 +3139,10 @@ nemi_game_module(NEMI_GAME_WITH_ROADS "Include the spline road view (map \"roadN
 
 add_library(nemi_game_view STATIC engine/view/game/GameView.cpp engine/view/game/GameTerrain.cpp
     engine/view/game/GameShoreView.cpp engine/view/game/GameGroundCover.cpp engine/view/game/GamePictureStones.cpp engine/view/game/GameLiquids.cpp engine/view/game/GameHeat.cpp engine/view/game/GameGround.cpp
-    engine/view/game/GameShapes.cpp engine/view/game/GameLook.cpp engine/view/fledge/UnitLook.cpp engine/view/fledge/RegionSwipe.cpp engine/view/fledge/PlanetPlants.cpp engine/view/fledge/HeroControls.cpp engine/view/fledge/UnitMotion.cpp engine/view/game/GameAnimate.cpp
+    engine/view/game/GameShapes.cpp engine/view/game/GameLook.cpp engine/view/game/fledge/UnitLook.cpp engine/view/fledge/RegionSwipe.cpp engine/view/fledge/PlanetPlants.cpp engine/view/fledge/HeroControls.cpp engine/view/game/fledge/UnitMotion.cpp engine/view/game/GameAnimate.cpp
     engine/view/game/GameViewDraw.cpp engine/view/game/GamePortrait.cpp
     engine/view/game/GameLights.cpp engine/view/fledge/SceneLights.cpp engine/view/game/GameGroundFx.cpp engine/view/fledge/MarkLook.cpp engine/view/game/GameTerrainRender.cpp engine/view/game/GameTerrainDetailMesh.cpp
-    engine/view/game/GameFieldView.cpp engine/view/fledge/FieldSheet.cpp engine/view/game/GridSceneView.cpp
+    engine/view/game/GameFieldView.cpp engine/view/game/fledge/FieldSheet.cpp engine/view/game/GridSceneView.cpp
     engine/view/game/DirectControls.cpp   # top-down hero sticks / buttons / follow camera (agent-topdown-control)
     engine/view/game/EncounterDecals.cpp   # boss encounters: telegraph decals, status rings (agent-df-encounters-glue)
     engine/view/game/GamePlanetRender.cpp engine/view/game/GamePlanetView.cpp engine/view/game/GamePlanetGroundFx.cpp engine/view/game/GamePlanetFlora.cpp)
@@ -4137,7 +4137,7 @@ target_sources(nemi_game_view PRIVATE engine/view/fledge/SpriteFile.cpp)
 # sprite types (rules types with a "sprite" block) and tile maps (map "tiles")
 nemi_game_module(NEMI_GAME_WITH_2D_VIEW "Include the 2D view (sprite types, map \"tiles\")"
     engine/game/disabled/Rts2DView.cpp TARGET nemi_game_view
-    engine/view/game/GameSprites.cpp engine/view/fledge/SpriteLay.cpp engine/view/game/GameTileView.cpp)
+    engine/view/game/GameSprites.cpp engine/view/game/fledge/SpriteLay.cpp engine/view/game/GameTileView.cpp)
 target_link_libraries(nemi_game_view PUBLIC nemi_render2d)
 if(TARGET nemi_editor_core)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/TileOps.cpp)
@@ -4185,7 +4185,7 @@ endif()
 # numbers, bars). nemi_overlay_data: GPU-free schema / validation / templates, shared by the view and
 # the editor core (MCP overlay_* operations); the evaluator + renderer live in nemi_game_view.
 # ---------------------------------------------------------------------------
-add_library(nemi_overlay_data STATIC engine/view/fledge/OverlayFile.cpp engine/view/fledge/OverlayShapes.cpp engine/view/fledge/OverlayRules.cpp)
+add_library(nemi_overlay_data STATIC engine/view/fledge/OverlayFile.cpp engine/view/game/fledge/OverlayShapes.cpp engine/view/game/fledge/OverlayRules.cpp)
 target_link_libraries(nemi_overlay_data PUBLIC nemi_game)
 target_include_directories(nemi_overlay_data PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_sources(nemi_game_view PRIVATE engine/view/game/GameOverlays.cpp engine/view/game/GameOverlaysDraw.cpp)
