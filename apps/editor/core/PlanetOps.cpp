@@ -179,7 +179,7 @@ void registerPlanetOps(Workspace& ws) {
         if (!orig) return;
         Workspace::Op op = *orig;
         Workspace::OpFn flat = op.fn;
-        op.description += extraDesc;
+        if (!op.description.ends_with(extraDesc)) op.description += extraDesc; // the tables of Fledge have it already
         Json props = op.schema["properties"];
         const Json extra = Json::parse(extraProps);   // keep alive: members() refers into it
         for (auto& [k, v] : extra.members()) props.set(k, v);
