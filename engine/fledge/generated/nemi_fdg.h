@@ -11416,6 +11416,36 @@ FL_STATIC_ASSERT(offsetof(LiftState, phase) == 16);
 FL_STATIC_ASSERT(offsetof(LiftState, elapsed) == 20);
 FL_STATIC_ASSERT(offsetof(LiftState, floor) == 24);
 FL_STATIC_ASSERT(offsetof(LiftState, wanted) == 28);
+typedef struct Halt__8c26512e { Fix along; Fix x; Fix y; int32_t road; int32_t way; } Halt__8c26512e; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Halt__8c26512e) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(Halt__8c26512e) == 8);
+FL_STATIC_ASSERT(offsetof(Halt__8c26512e, along) == 0);
+FL_STATIC_ASSERT(offsetof(Halt__8c26512e, x) == 8);
+FL_STATIC_ASSERT(offsetof(Halt__8c26512e, y) == 16);
+FL_STATIC_ASSERT(offsetof(Halt__8c26512e, road) == 24);
+FL_STATIC_ASSERT(offsetof(Halt__8c26512e, way) == 28);
+typedef struct Axles__d94f3ed0 { Fix rear; Fix base; Fix lock; Fix eases; } Axles__d94f3ed0; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Axles__d94f3ed0) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(Axles__d94f3ed0) == 8);
+FL_STATIC_ASSERT(offsetof(Axles__d94f3ed0, rear) == 0);
+FL_STATIC_ASSERT(offsetof(Axles__d94f3ed0, base) == 8);
+FL_STATIC_ASSERT(offsetof(Axles__d94f3ed0, lock) == 16);
+FL_STATIC_ASSERT(offsetof(Axles__d94f3ed0, eases) == 24);
+typedef struct Halt__38f6dae8 { Float along; Float x; Float y; int32_t road; int32_t way; } Halt__38f6dae8; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Halt__38f6dae8) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(Halt__38f6dae8) == 8);
+FL_STATIC_ASSERT(offsetof(Halt__38f6dae8, along) == 0);
+FL_STATIC_ASSERT(offsetof(Halt__38f6dae8, x) == 8);
+FL_STATIC_ASSERT(offsetof(Halt__38f6dae8, y) == 16);
+FL_STATIC_ASSERT(offsetof(Halt__38f6dae8, road) == 24);
+FL_STATIC_ASSERT(offsetof(Halt__38f6dae8, way) == 28);
+typedef struct Axles__0d8de4e4 { Float rear; Float base; Float lock; Float eases; } Axles__0d8de4e4; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Axles__0d8de4e4) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(Axles__0d8de4e4) == 8);
+FL_STATIC_ASSERT(offsetof(Axles__0d8de4e4, rear) == 0);
+FL_STATIC_ASSERT(offsetof(Axles__0d8de4e4, base) == 8);
+FL_STATIC_ASSERT(offsetof(Axles__0d8de4e4, lock) == 16);
+FL_STATIC_ASSERT(offsetof(Axles__0d8de4e4, eases) == 24);
 typedef struct Space { int32_t advance; int32_t bearing; } Space; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(Space) == 8);
 FL_STATIC_ASSERT(FL_ALIGNOF(Space) == 4);
@@ -19556,6 +19586,45 @@ fl_arr_u8 nemi_fdg_walk_passes_float(fl_arr_Float g, fl_arr_Float boxes, fl_arr_
 int32_t nemi_fdg_water_file(fl_arr_u8 texts, fl_arr_TextSpot spots, fl_arr_int roots, int32_t what, fl_arr_f64 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
 /* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 int32_t nemi_fdg_water_file_float(fl_arr_u8 texts, fl_arr_TextSpot spots, fl_arr_int roots, int32_t what, fl_arr_f64 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_int nemi_fdg_traffic_crossings(int32_t wide, int32_t high, Fix lane, bool left, fl_arr_int roads, fl_arr_int junctions, fl_arr_Fix points, fl_arr_Fix at, fl_arr_Fix shape, fl_arr_int ends, fl_arr_int road_at, fl_arr_int junction_at, fl_arr_int links, fl_arr_u8 pavement, fl_arr_int crossing_at, fl_arr_u8 walk);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_Fix nemi_fdg_traffic_extend(int32_t wide, int32_t high, Fix lane, bool left, fl_arr_int roads, fl_arr_int junctions, fl_arr_Fix points, fl_arr_Fix at, fl_arr_Fix shape, fl_arr_int ends, fl_arr_int road_at, fl_arr_int junction_at, fl_arr_int links, fl_arr_int rings, fl_arr_int tail, int32_t have, fl_arr_Fix last, int32_t to, bool by_wide, fl_arr_int loop, int32_t straight, int32_t turn, fl_arr_u8 dead, fl_arr_long stream, Fix radius);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_Fix nemi_fdg_traffic_rejoin(int32_t wide, int32_t high, Fix lane, bool left, fl_arr_int roads, fl_arr_int junctions, fl_arr_Fix points, fl_arr_Fix at, fl_arr_Fix shape, fl_arr_int ends, fl_arr_int road_at, fl_arr_int junction_at, fl_arr_int links, Flat__8bf16271 p, Flat__8bf16271 ahead, fl_arr_int tail);
+Halt__8c26512e nemi_fdg_traffic_door(int32_t wide, int32_t high, Fix lane, bool left, fl_arr_int roads, fl_arr_int junctions, fl_arr_Fix points, fl_arr_Fix at, fl_arr_Fix shape, fl_arr_int ends, fl_arr_int road_at, fl_arr_int junction_at, fl_arr_int links, Flat__8bf16271 p, int32_t most);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_Fix nemi_fdg_traffic_stops(int32_t wide, int32_t high, Fix lane, bool left, fl_arr_int roads, fl_arr_int junctions, fl_arr_Fix points, fl_arr_Fix at, fl_arr_Fix shape, fl_arr_int ends, fl_arr_int road_at, fl_arr_int junction_at, fl_arr_int links, fl_arr_Fix signs, int32_t each);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_int nemi_fdg_traffic_lines(int32_t wide, int32_t high, Fix lane, bool left, fl_arr_int roads, fl_arr_int junctions, fl_arr_Fix points, fl_arr_Fix at, fl_arr_Fix shape, fl_arr_int ends, fl_arr_int road_at, fl_arr_int junction_at, fl_arr_int links, fl_arr_Fix through, fl_arr_int counts, int32_t most, fl_arr_int at_road, fl_arr_int at_way);
+Axles__d94f3ed0 nemi_fdg_traffic_axles(fl_arr_Fix along, Fix cell, Fix lock, Fix eases);
+Fix nemi_fdg_traffic_radius(Fix rear, Fix base, Fix lock, Fix eases, Fix speed);
+Fix nemi_fdg_traffic_steer(Fix rear, Fix base, Fix lock, Fix eases, Fix yaw, Fix speed, Flat__8bf16271 to, Fix otherwise);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_int nemi_fdg_traffic_crossings_float(int32_t wide, int32_t high, Float lane, bool left, fl_arr_int roads, fl_arr_int junctions, fl_arr_Float points, fl_arr_Float at, fl_arr_Float shape, fl_arr_int ends, fl_arr_int road_at, fl_arr_int junction_at, fl_arr_int links, fl_arr_u8 pavement, fl_arr_int crossing_at, fl_arr_u8 walk);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_Float nemi_fdg_traffic_extend_float(int32_t wide, int32_t high, Float lane, bool left, fl_arr_int roads, fl_arr_int junctions, fl_arr_Float points, fl_arr_Float at, fl_arr_Float shape, fl_arr_int ends, fl_arr_int road_at, fl_arr_int junction_at, fl_arr_int links, fl_arr_int rings, fl_arr_int tail, int32_t have, fl_arr_Float last, int32_t to, bool by_wide, fl_arr_int loop, int32_t straight, int32_t turn, fl_arr_u8 dead, fl_arr_long stream, Float radius);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_Float nemi_fdg_traffic_rejoin_float(int32_t wide, int32_t high, Float lane, bool left, fl_arr_int roads, fl_arr_int junctions, fl_arr_Float points, fl_arr_Float at, fl_arr_Float shape, fl_arr_int ends, fl_arr_int road_at, fl_arr_int junction_at, fl_arr_int links, Flat__5f2961e7 p, Flat__5f2961e7 ahead, fl_arr_int tail);
+Halt__38f6dae8 nemi_fdg_traffic_door_float(int32_t wide, int32_t high, Float lane, bool left, fl_arr_int roads, fl_arr_int junctions, fl_arr_Float points, fl_arr_Float at, fl_arr_Float shape, fl_arr_int ends, fl_arr_int road_at, fl_arr_int junction_at, fl_arr_int links, Flat__5f2961e7 p, int32_t most);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_Float nemi_fdg_traffic_stops_float(int32_t wide, int32_t high, Float lane, bool left, fl_arr_int roads, fl_arr_int junctions, fl_arr_Float points, fl_arr_Float at, fl_arr_Float shape, fl_arr_int ends, fl_arr_int road_at, fl_arr_int junction_at, fl_arr_int links, fl_arr_Float signs, int32_t each);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_int nemi_fdg_traffic_lines_float(int32_t wide, int32_t high, Float lane, bool left, fl_arr_int roads, fl_arr_int junctions, fl_arr_Float points, fl_arr_Float at, fl_arr_Float shape, fl_arr_int ends, fl_arr_int road_at, fl_arr_int junction_at, fl_arr_int links, fl_arr_Float through, fl_arr_int counts, int32_t most, fl_arr_int at_road, fl_arr_int at_way);
+Axles__0d8de4e4 nemi_fdg_traffic_axles_float(fl_arr_Float along, Float cell, Float lock, Float eases);
+Float nemi_fdg_traffic_radius_float(Float rear, Float base, Float lock, Float eases, Float speed);
+Float nemi_fdg_traffic_steer_float(Float rear, Float base, Float lock, Float eases, Float yaw, Float speed, Flat__5f2961e7 to, Float otherwise);
+void nemi_fdg_traffic_dead_ends(fl_arr_int roads, fl_arr_int junctions, fl_arr_u8 dead);
+void nemi_fdg_traffic_light_offsets(fl_arr_int junctions, int32_t how, int64_t cycle, int64_t ticks, fl_arr_u32 a4);
+void nemi_fdg_traffic_rings(int32_t wide, fl_arr_u8 road, fl_arr_int junctions, fl_arr_int a3);
+int32_t nemi_fdg_traffic_parts(int32_t wide, int32_t high, fl_arr_u8 walk, fl_arr_int part_at);
+int32_t nemi_fdg_traffic_walk_near(int32_t wide, int32_t high, fl_arr_u8 pavement, fl_arr_int part_at, int32_t largest, int32_t x, int32_t y, int32_t most);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_int nemi_fdg_traffic_links(fl_arr_int roads, fl_arr_int junctions);
+int32_t nemi_fdg_body_walk(fl_arr_Fix n, int32_t flags, int32_t ahead, int32_t aside, int32_t keys, fl_fn_int_int__bool ask);
+int32_t nemi_fdg_body_walk_float(fl_arr_Float n, int32_t flags, int32_t ahead, int32_t aside, int32_t keys, fl_fn_int_int__bool ask);
+int32_t nemi_fdg_body_walk_by(fl_arr_Fix n, int32_t flags, int32_t ahead, int32_t aside, int32_t keys, int32_t before, fl_fn_int_int__bool ask);
+int32_t nemi_fdg_body_walk_by_float(fl_arr_Float n, int32_t flags, int32_t ahead, int32_t aside, int32_t keys, int32_t before, fl_fn_int_int__bool ask);
 int32_t nemi_fdg_font_open(fl_arr_u8 data, int32_t index, Tables *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
 int32_t nemi_fdg_font_glyph(fl_arr_u8 data, Tables tables, int32_t code);
 Space nemi_fdg_font_space(fl_arr_u8 data, Tables tables, int32_t glyph);

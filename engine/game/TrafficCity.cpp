@@ -121,21 +121,10 @@ void parseTrafficCity(const Json& j, TrafficRules& r, const std::vector<std::str
 }
 
 bool trRoadSpot(const TrafficData& T, Vec2 p, int radius, int32_t& piece, Real& along) {
-    const int cx = int(p.x.floorInt()), cz = int(p.y.floorInt());
-    for (int r = 0; r <= radius; ++r)
-        for (int dz = -r; dz <= r; ++dz)
-            for (int dx = -r; dx <= r; ++dx) {
-                if (std::max(dx < 0 ? -dx : dx, dz < 0 ? -dz : dz) != r) continue;   // the ring only
-                const int x = cx + dx, z = cz + dz;
-                if (x < 0 || z < 0 || x >= T.net.w || z >= T.net.h) continue;
-                const int pi = T.net.pieceAt[size_t(z * T.net.w + x)];
-                if (pi < 0 || T.net.pieces[size_t(pi)].lanes <= 0 || T.net.pieces[size_t(pi)].length() < 3) continue;
-                const auto& P = T.net.pieces[size_t(pi)];
-                piece = pi;
-                along = fxClamp(tl::trafficAlongOf(P, p), Real::fromInt(P.along0 + 1), Real::fromInt(P.along1));
-                return true;
-            }
-    return false;
+    const auto d = fledge::roadDoor(T, p, radius);
+    if (d.road < 0) return false;
+    piece = d.road; along = d.along;
+    return true;
 }
 
 void trSetupCity(Simulation& sim) {
@@ -155,46 +144,13 @@ void trSetupCity(Simulation& sim) {
         for (size_t si = 0; si < T.rules.services.size(); ++si) {
             if (!std::binary_search(T.rules.services[si].stations.begin(), T.rules.services[si].stations.end(), f.type)) continue;
             TrafficStation s;
-            if (!trRoadSpot(T, f.p, 8, s.piece, s.along)) continue;
-            const auto& P = T.net.pieces[size_t(s.piece)];
-            const bool high = tl::trafficAcrossOf(P, f.p) >= P.centre();   // pulls out on the station's side of the road
-            s.dir = int8_t((tl::trafficLaneAcross(T.net, P, 1, 0) >= P.centre()) == high ? 1 : -1);
+            const auto d = fledge::roadDoor(T, f.p, 8);   // pulls out on the station's side of the road
+            if (d.road < 0) continue;
+            s.piece = d.road; s.along = d.along; s.dir = int8_t(d.way);
             s.pos = f.p;
             T.stations[si].push_back(s);
         }
     }
-}
-
-// The side to leave junction `J` through on the shortest way (in road pieces) to `destPiece`.
-int trExitToward(const TrafficData& T, int J, int inSide, int32_t fromPiece, int32_t destPiece) {
-    if (fromPiece == destPiece) return inSide;   // drove past the address: turn round
-    const auto& jn = T.net.junctions[size_t(J)];
-    std::vector<int32_t> dist(T.net.junctions.size(), -1), queue;
-    for (int end = 0; end < 2; ++end) {
-        const int j = T.net.pieces[size_t(destPiece)].junction[size_t(end)];
-        if (j >= 0 && dist[size_t(j)] < 0) { dist[size_t(j)] = 0; queue.push_back(j); }
-    }
-    for (size_t head = 0; head < queue.size() && dist[size_t(J)] < 0; ++head) {
-        const int a = queue[head];
-        for (int sd = 0; sd < 4; ++sd) {
-            const int q = T.net.junctions[size_t(a)].piece[size_t(sd)];
-            if (q < 0 || T.net.pieces[size_t(q)].lanes <= 0) continue;
-            const auto& P = T.net.pieces[size_t(q)];
-            const int b = P.junction[0] == a ? P.junction[1] : P.junction[0];
-            if (b >= 0 && dist[size_t(b)] < 0) { dist[size_t(b)] = dist[size_t(a)] + 1; queue.push_back(b); }
-        }
-    }
-    int best = inSide;
-    int32_t bestCost = INT32_MAX;
-    for (int sd = 0; sd < 4; ++sd) {
-        const int q = jn.piece[size_t(sd)];
-        if (sd == inSide || q < 0 || T.net.pieces[size_t(q)].lanes <= 0) continue;
-        const auto& P = T.net.pieces[size_t(q)];
-        const int b = P.junction[0] == J ? P.junction[1] : P.junction[0];
-        const int32_t cost = q == destPiece ? -1 : (b >= 0 && dist[size_t(b)] >= 0 ? dist[size_t(b)] : INT32_MAX - 1);
-        if (cost < bestCost) { bestCost = cost; best = sd; }
-    }
-    return best;
 }
 
 bool trIsCasualtyType(const TrafficData& T, uint16_t t) {
