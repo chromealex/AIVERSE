@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Exercise the CMake headless binary bound to lab_rules.fdg and lua_lab."""
+import argparse
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+
+LAB = Path(__file__).resolve().parents[2] / "tests/checksums/games/lua_lab"
+# Native deterministic headless, seed 1. The end row repeats a whole second.
+NATIVE_LOG = """# tickRate 20
+20 9e9aa38ac4fd5023
+40 5b23b37f020b5d11
+60 9d04f38e0e5c886a
+80 82040c48d7632d9e
+100 3018a27294671583
+120 942cacfa6b263d37
+140 7d3dec2196240b99
+160 ac166e81058411d2
+180 4f9bee7ac2b38ae5
+200 d26e09df573458e6
+200 d26e09df573458e6
+"""
+
+
+def check(fledge, native, root):
+    game = root / "lab project"
+    shutil.copytree(LAB, game)
+
+    def invoke(program, *options, status=0):
+        proc = subprocess.run([program, "--project", game.name, "--quiet", "--seed", "1",
+                               "--max-seconds", "10", *options],
+                              cwd=root, text=True, capture_output=True, timeout=180)
+        assert proc.returncode == status, (options, proc.returncode, proc.stdout[-512:], proc.stderr[-512:])
+        return proc.stderr if status else proc.stdout
+
+    programs = {"bound": fledge}
+    if native:
+        programs["native"] = native
+    for name, program in programs.items():
+        out = invoke(program, "--checksum-log", name + ".log", "--record", name + ".rpl",
+                     "--save-at", "5", "--save", name + ".sav")
+        assert "Checksum: d26e09df573458e6" in out and "commands=26" in out, out
+        actual = (root / (name + ".log")).read_text()
+        assert actual == NATIVE_LOG, (name, actual)
+
+    for name, program in programs.items():
+        source = "native" if name == "bound" and native else "bound"
+        replay = invoke(program, "--replay", source + ".rpl")
+        assert "Replay OK: 200 ticks, 26 commands, 10 checkpoints" in replay, replay
+        resumed = invoke(program, "--load", source + ".sav")
+        assert "Checksum: d26e09df573458e6" in resumed, resumed
+
+    # Changing an imported library must invalidate the binding even when the
+    # list of scripts is unchanged. Alter only the temporary copy.
+    library = game / "scripts/lib/grid.lua"
+    original = library.read_bytes()
+    library.write_bytes(original + b"\n-- changed library\n")
+    assert "changed rule script: scripts/lib/grid.lua" in invoke(fledge, status=2)
+    library.write_bytes(original)
+    rules = game / "rules.json"
+    first, second = b"scripts/abilities.lua", b"scripts/fire.lua"
+    text = rules.read_bytes()
+    assert first in text and second in text
+    rules.write_bytes(text.replace(first, b"@first@").replace(second, first).replace(b"@first@", second))
+    assert "rule script list changed" in invoke(fledge, status=2)
+    print("lua_lab binding OK, 200 ticks, d26e09df573458e6")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("fledge", type=Path)
+    parser.add_argument("native", type=Path, nargs="?")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as tmp:
+        check(args.fledge.resolve(), args.native.resolve() if args.native else None, Path(tmp))

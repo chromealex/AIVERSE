@@ -28,19 +28,29 @@ def stage(source, folder):
             shutil.copyfile(source, folder / source.name)
 
 
-def stage_rules(folder, module, project):
-    """Bind the compiled module to the ordered rules entries and their source bytes."""
+def _document(path):
     from tools.pkg.asset_packs import strip_comments
 
+    return json.loads(strip_comments(path.read_text(encoding="utf-8-sig")))
+
+
+def rules_document(project):
+    """The build dependency and the staged rules must name the same file."""
     root = project.resolve()
 
-    def document(name):
+    def inside(name):
         path = (root / name).resolve()
         if not path.is_relative_to(root):
             raise ValueError("rule document outside project")
-        return json.loads(strip_comments(path.read_text(encoding="utf-8-sig")))
+        return path
 
-    rules = document(document("game.json").get("rules", "rules.json"))
+    return inside(_document(inside("game.json")).get("rules", "rules.json"))
+
+
+def stage_rules(folder, module, project):
+    """Bind the compiled module to the ordered rules entries and their source bytes."""
+    root = project.resolve()
+    rules = _document(rules_document(root))
     names = rules.get("scripts")
     if not isinstance(names, list) or not names or not all(isinstance(n, str) for n in names):
         raise ValueError("expected an ordered scripts list in the project rules")

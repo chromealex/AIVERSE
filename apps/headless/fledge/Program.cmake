@@ -27,14 +27,38 @@ elseif(_headless_arch STREQUAL "aarch64")
 endif()
 set(_work "${CMAKE_CURRENT_BINARY_DIR}/headless-fledge/${NEMI_NUMERIC_MODE}/${_headless_arch}")
 file(GLOB _modules CONFIGURE_DEPENDS "${_engine}/*.fdg" "${_engine}/game/*.fdg")
+set(NEMI_FLEDGE_RULES "" CACHE FILEPATH "Fledge register(s) module for the scripts in NEMI_CONTENT_DIR")
+set(_rules_args)
+set(_rules_inputs)
+if(NEMI_FLEDGE_RULES)
+    if(NOT EXISTS "${NEMI_FLEDGE_RULES}" OR IS_DIRECTORY "${NEMI_FLEDGE_RULES}")
+        message(FATAL_ERROR "NEMI_FLEDGE_RULES must name an existing Fledge file")
+    endif()
+    # Read the same commented game.json and custom rules path as the builder.
+    execute_process(COMMAND "${Python3_EXECUTABLE}" -B -c
+        "import sys, pathlib; from tools.fledge.build_battle import rules_document; print(rules_document(pathlib.Path(sys.argv[1])).as_posix())"
+        "${NEMI_CONTENT_DIR}" WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+        OUTPUT_VARIABLE _rules_document OUTPUT_STRIP_TRAILING_WHITESPACE
+        COMMAND_ERROR_IS_FATAL ANY)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${NEMI_CONTENT_DIR}/game.json" "${_builder}" "${PROJECT_SOURCE_DIR}/tools/pkg/asset_packs.py")
+    file(GLOB_RECURSE _rules_scripts CONFIGURE_DEPENDS "${NEMI_CONTENT_DIR}/scripts/*.lua")
+    set(_rules_inputs "${NEMI_FLEDGE_RULES}" "${NEMI_CONTENT_DIR}/game.json"
+        "${_rules_document}" "${PROJECT_SOURCE_DIR}/tools/pkg/asset_packs.py" ${_rules_scripts})
+    set(_rules_args --rules "${NEMI_FLEDGE_RULES}" --rules-project "${NEMI_CONTENT_DIR}")
+endif()
+# Make also needs a changed prerequisite when switching modules, removing a
+# script or returning to the generic build with an older source timestamp.
+string(SHA256 _rules_key "${_rules_inputs}")
+file(GENERATE OUTPUT "${_work}/binding.key" CONTENT "${_rules_key}\n")
 add_custom_command(OUTPUT "${_work}/program.c"
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${_work}"
     COMMAND "${CMAKE_COMMAND}" -E env "FLEDGE=${_compiler}"
         "${Python3_EXECUTABLE}" -B "${_builder}" --app headless --release
         --numeric-mode "${NEMI_NUMERIC_MODE}" --target-arch "${_headless_arch}"
-        --emit-c-only "${_work}/pending.c"
+        ${_rules_args} --emit-c-only "${_work}/pending.c"
     COMMAND "${CMAKE_COMMAND}" -E rename "${_work}/pending.c" "${_work}/program.c"
-    DEPENDS ${_modules} "${_compiler}" "${_builder}" "${CMAKE_CURRENT_LIST_DIR}/main.fdg"
+    DEPENDS "${_work}/binding.key" ${_rules_inputs} ${_modules} "${_compiler}" "${_builder}" "${CMAKE_CURRENT_LIST_DIR}/main.fdg"
         "${PROJECT_SOURCE_DIR}/CMakeLists.txt" "${PROJECT_SOURCE_DIR}/tools/release/release_assets.py"
         "${_engine}/fledge.lock" "${_engine}/fledge.toml" "${_engine}/generated/VERSION"
     VERBATIM)
@@ -54,6 +78,11 @@ if(NEMI_BUILD_TESTS)
     add_test(NAME fledge_headless_default COMMAND "${CMAKE_COMMAND}" -P
         "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_default.cmake")
     if(NEMI_NUMERIC_MODE STREQUAL "deterministic")
+        if(NEMI_FLEDGE_RULES STREQUAL "${PROJECT_SOURCE_DIR}/tests/fledge/rules/lab_rules.fdg"
+           AND NEMI_CONTENT_DIR STREQUAL "${PROJECT_SOURCE_DIR}/tests/checksums/games/lua_lab")
+            add_test(NAME fledge_headless_binding COMMAND "${Python3_EXECUTABLE}"
+                "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_binding.py" $<TARGET_FILE:nemi_headless>)
+        endif()
         add_test(NAME fledge_headless_modules COMMAND "${Python3_EXECUTABLE}"
             "${PROJECT_SOURCE_DIR}/tests/tools/fledge_headless_modules.py" $<TARGET_FILE:nemi_headless>)
     endif()
