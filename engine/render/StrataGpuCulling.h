@@ -11,8 +11,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <map>
-#include <tuple>
+#include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -189,14 +189,56 @@ struct GpuTemporalStats {
     uint64_t indirectClearDispatches=0, safetyDispatches=0;
 };
 
-// One diagnostic selection dispatch per source and view; caller must retain
-// the source's staged metadata+pooled index leases until GPU completion.
-// No indirect command buffer is produced or consumed here.
+// The boxes of the instances of one staged source in one view, all by ordinal, also those that are off: what a tree over them needs. A packet of the
+// CPU, no proof that anything was uploaded.
+struct SpatialSceneBoxes {
+    std::vector<spatial::GpuBounds> bounds;
+    spatial::GpuBounds domain{};
+    spatial::GpuQueryParams query{};
+};
+// `local`: for each instance the box of all clusters of its primitive. False where a mask could hide something: views that do not cut, with a history, a
+// fallback or a limit of indices, or numbers that are too large.
+bool spatialSceneBoxes(std::span<const spatial::GpuBounds> local, const std::vector<GpuSceneInstance>& instances,
+                       const GpuPassConfig& pass, SpatialSceneBoxes& out);
+
+struct SpatialSnapshotGpuLimits {
+    uint32_t capacity=4096;
+    uint64_t maxAccelerationBytes=8u*1024u*1024u;
+    uint64_t maxMaintenanceWork=0;
+    bool verifyNegativeMask=false; // Metal/Vulkan diagnostic opt-in
+};
+// Where boxes are from. `epoch` moves on when things change that the rest does not say.
+struct SpatialSceneSource {
+    const void *owner=nullptr, *model=nullptr, *asset=nullptr;
+    uint64_t revision=0, scene=0, epoch=0;
+    gfx::BufferHandle metadata{};
+};
+using SpatialRouteGate=std::function<bool(spatial::MortonSnapshotRoute)>;
+
+// Three storages for trees over the instances of a scene, that stay from frame to frame (engine/fledge/strata_scene_tree.fdg).
+class SpatialSceneStores {
+public:
+    explicit SpatialSceneStores(SpatialSnapshotGpuLimits limits);
+    ~SpatialSceneStores();
+    SpatialSceneStores(const SpatialSceneStores&)=delete;
+    SpatialSceneStores& operator=(const SpatialSceneStores&)=delete;
+    const SpatialSnapshotGpuLimits& limits()const{return limits_;}
+    uint64_t bytes()const;
+private:
+    friend class GpuClusterCulling;
+    struct State;
+    SpatialSnapshotGpuLimits limits_;
+    std::unique_ptr<State> state_;
+};
+
+// Picks the clusters on the device; the caller keeps the metadata and the indices of the source until the device is done. How it works is in
+// engine/fledge/strata_cull.fdg and strata_mask.fdg, the rows are here.
 class StrataSpatialBatchMask;
 
 class GpuClusterCulling {
 public:
-    GpuClusterCulling() = default;
+    GpuClusterCulling();
+    ~GpuClusterCulling();
     GpuClusterCulling(const GpuClusterCulling&) = delete;
     GpuClusterCulling& operator=(const GpuClusterCulling&) = delete;
 
@@ -225,12 +267,17 @@ public:
     // True is admission only, not validation of capacity/certification or
     // a reservation. Serialize preflight, upload and dispatch on RHI thread.
     bool canPrepareSpatialDiagnostic(const gfx::Device& dev,
-        const SpatialDiagnosticInput& input) const {
-        return spatialPrefilter_.canPrepare(dev,input);
-    }
+        const SpatialDiagnosticInput& input) const;
     // Reset retained acceleration validity after owner/device invalidation.
     // Does not retire the prior GPU fence or authorize buffer reuse.
-    void invalidateSpatialDiagnostic(){spatialPrefilter_.invalidate();}
+    void invalidateSpatialDiagnostic();
+    // The same with a tree that `stores` keeps. `gate` may refuse what the tree would need now. False: draw without the mask.
+    bool dispatchSpatialScene(gfx::Device& dev,SpatialSceneStores& stores,const SpatialSceneSource& source,
+        const std::vector<GpuSceneInstance>& instances,const SpatialSceneBoxes& boxes,const GpuPassConfig& config,
+        const SpatialRouteGate& gate,GpuSelectionSubmission& out);
+    void invalidate(SpatialSceneStores& stores);
+    // False while the device still uses one of them.
+    bool shutdown(gfx::Device& dev,SpatialSceneStores& stores);
     // Explicit Metal/Vulkan shadow frontier, not a main raster selection.
     // Always disables frustum culling/temporal hysteresis and uses checked
     // uploads in a dedicated current-fence slot. One rigid primitive only.
@@ -248,7 +295,7 @@ public:
     // Caller must settle all device work (including caster scan/expansion)
     // before explicit shutdown, as for other borrowed scene resources.
     void shutdown(gfx::Device& dev);
-    GpuTemporalStats temporalStats() const { return temporalStats_; }
+    GpuTemporalStats temporalStats() const;
     // CPU receipt for the exact current-frame indirect buffer whose GPU
     // traversal enforced a total index cap; not a completed selection.
     uint32_t boundedRasterIndices(const gfx::Device& dev,gfx::BufferHandle commands,
@@ -277,73 +324,12 @@ private:
     bool dispatchBatchMaskDiagnostic(gfx::Device& dev,gfx::BufferHandle metadata,
         const GpuSceneInstance& instance,const GpuPassConfig& config,
         const BatchMaskSlice& slice,GpuSelectionSubmission& out,bool production=false,bool guardedProbe=false);
-    struct TemporalKey {
-        uint32_t metadata=0, instanceToken=0, primitive=0, pass=0;
-        uint64_t revision=0;
-        bool operator<(const TemporalKey& b) const {
-            return std::tie(metadata,instanceToken,primitive,pass,revision) <
-                   std::tie(b.metadata,b.instanceToken,b.primitive,b.pass,b.revision);
-        }
-    };
-    struct TemporalRecord {
-        std::array<gfx::BufferHandle,3> state{};
-        std::array<uint64_t,3> frame{};
-        uint64_t lastFrame=0, lastAttemptFrame=0;
-        uint32_t nodes=0,width=0,height=0;
-        bool clipDepthZeroToOne=true;
-        float fraction=0;
-    };
-    static constexpr size_t kMaxTemporalBytes=32u*1024u*1024u;
-    static constexpr size_t kMaxTemporalHistories=256;
-    std::map<TemporalKey,TemporalRecord> temporal_;
-    GpuTemporalStats temporalStats_{};
-    // GPU temporal state is a per-source-instance-pass mask, NEVER
-    // a property of shared ModelAsset or a synchronous CPU readback.
-    bool prepareTemporal(gfx::Device& dev,gfx::BufferHandle metadata,
-                         const GpuSceneInstance& instance,
-                         const GpuPassConfig& config,uint64_t frame,
-                         gfx::BufferHandle& previous,
-                         gfx::BufferHandle& next,bool& warm,
-                         TemporalKey& key);
-    void expireTemporal(gfx::Device& dev,uint64_t frame);
-    void releaseTemporal(gfx::Device& dev);
-
-    bool dispatchImpl(gfx::Device& dev,gfx::BufferHandle metadata,
-                  const std::vector<GpuSceneInstance>& instances,
-                  const GpuPassConfig& config,uint64_t frameSerial,
-                  GpuSelectionSubmission& out,bool checkedCaster,
-                  const SpatialDiagnosticInput* spatialInput=nullptr,
-                  const BatchMaskSlice* batchMask=nullptr,bool batchProduction=false);
-    struct Buffers {
-        gfx::BufferHandle instances, ranges, counters, indirect, casterOffsets;
-        size_t instancesBytes = 0, rangesBytes = 0, indirectBytes = 0, casterOffsetBytes=0;
-        const gfx::Device* casterDevice=nullptr;
-        uint64_t casterFence=0;
-        uint32_t casterCapacity=0;
-        const gfx::Device* spatialDevice=nullptr;
-        uint64_t spatialFence=0;
-        bool batchProduction=false,verifiedMetalSelection=false;
-        uint32_t verifiedMetalCapacity=0;
-        spatial::MortonSnapshotRoute verifiedMetalRoute=spatial::MortonSnapshotRoute::Refused;
-        GpuSceneInstance batchInstance{};
-        GpuPassConfig batchView{};
-        gfx::BufferHandle batchMetadata{};
-        uint32_t verifiedIndirectCapacity=0;
-        spatial::MortonSnapshotRoute verifiedIndirectRoute=spatial::MortonSnapshotRoute::Refused;
-        const gfx::Device* rasterDevice=nullptr;
-        gfx::BufferHandle rasterMetadata{};
-        uint32_t rasterBound=0,rasterCapacity=0,rasterPrimitive=0,rasterToken=0;
-        uint32_t rasterFallbackFirst=0,rasterFallbackCount=0;
-        int32_t rasterBaseVertex=0;
-    };
-    static constexpr size_t kFramesInFlight = 3;
-    static constexpr size_t kMaxSubmissionsPerFrame = 64;
-    std::array<std::vector<Buffers>, kFramesInFlight> slots_{};
-    std::array<uint64_t, kFramesInFlight> epochs_{};
-    std::array<size_t, kFramesInFlight> cursors_{};
-    gfx::ComputeHandle pipeline_{},clearPipeline_{},finishPipeline_{};
-    StrataSpatialPrefilter spatialPrefilter_;
-    static bool allocate(gfx::Device& dev, gfx::BufferHandle& handle,
-                         size_t& capacity, size_t requested, const char* label);
+    // Makes the mask of a whole scene and nothing else. Its slice is for all ordinals.
+    bool prepareBatchMask(gfx::Device& dev,SpatialSceneStores& stores,const SpatialSceneSource& source,
+        const std::vector<GpuSceneInstance>& instances,const SpatialSceneBoxes& boxes,const SpatialRouteGate& gate,BatchMaskSlice& out);
+    struct State;
+    std::unique_ptr<State> state_;
+    bool choose(gfx::Device& dev,int kind,gfx::BufferHandle metadata,std::span<const GpuSceneInstance> instances,
+        const GpuPassConfig& config,uint64_t frame,const SpatialDiagnosticInput* input,const BatchMaskSlice* slice,GpuSelectionSubmission& out);
 };
 } // namespace nemi::render::strata

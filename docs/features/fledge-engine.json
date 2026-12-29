@@ -2215,7 +2215,15 @@
     "engine/video/VideoPlanes.cpp",
     "engine/video/VideoCodecPlatform.h",
     "engine/game/gen/GenWorld.cpp",
-    "apps/client/ClientFx.cpp"
+    "apps/client/ClientFx.cpp",
+    "engine/fledge/strata_cull.fdg",
+    "engine/fledge/strata_mask.fdg",
+    "engine/fledge/strata_scene_tree.fdg",
+    "engine/render/StrataSpatialBatchMask.h",
+    "engine/render/StrataSpatialPrefilter.h",
+    "engine/render/StrataSpatialSnapshot.h",
+    "engine/render/StrataSpatialSnapshotGpu.h",
+    "engine/spatial/LegacyClipEnvelope.h"
   ],
   "traits": {
     "editable": false,

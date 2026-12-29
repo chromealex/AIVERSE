@@ -102,7 +102,7 @@ fn propose(old: Boxes, stamp: MortonStamp, now: Boxes, scene, storage: u64, spac
 		if sorted[i]==sorted[i-1] { return none }
 	}
 	let warm = valid(stamp)&&stamp.scene==scene&&stamp.storage==storage
-	var same = warm&&old.source==now.source&&stamp.count==n&&len(old.names)==2*n&&len(old.boxes)==8*n
+	var same = warm&&old.source==now.source&&stamp.count==n&&len(old.names)>=2*n&&len(old.boxes)>=8*n
 	if same {
 		for i in 0..2*n {
 			if old.names[i]!=now.names[i] {
