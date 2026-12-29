@@ -1,6 +1,4 @@
-#include "engine/meta/LiveOps.h"
-#include "engine/meta/Rating.h"
-#include <cmath>
+#include "engine/meta/Service.h"
 #include <iostream>
 #include <stdexcept>
 using namespace nemi;
@@ -88,12 +86,10 @@ int main(int argc,char** argv) {
     try {
         check(argc==3,"service and liveops paths required");auto source=Json::parseFile(argv[1]);source.member("extensions").set("liveops",Json::parseFile(argv[2]));source.member("extensions").member("liveops").member("quests").member("daily").set("period",Json::number(int64_t(100)));auto cfg=ServiceConfig::parse(source);
         rewards(cfg);activities(cfg);retention(cfg);competition(cfg);boundaries(source);
-        const RatedGame games[]={{1400,30,1},{1550,100,0},{1700,300,0}};auto rating=glicko2({1500,200,.06},games,.5);
-        check(std::abs(rating.value-1464.06)<.01&&std::abs(rating.deviation-151.52)<.01&&std::abs(rating.volatility-.059996)<.000001,"published Glicko2 example");check(elo(1500,1500,1,32)==1516,"Elo expected win");
         Fixture f(cfg);auto snapshot=f.service.save();Service rejected(cfg,snapshot,[](uint64_t,const Json&){return false;},[](int64_t){return int64_t(1);});auto r=rejected.execute({"a",false},{"loot","open","cas",j(R"({"id":"chest"})")},2);check(r.result.code==Code::Conflict&&rejected.save().dump(-1)==snapshot.dump(-1),"CAS rollback");
         Service restored(cfg,snapshot,{},[](int64_t){return int64_t(1);});check(restored.view("a",2).dump(-1)==f.service.view("a",2).dump(-1),"restore");
         auto bad=source;bad.member("extensions").member("liveops").member("research").member("tech").member("nodes").member("root").set("requires",j(R"(["child"])") );bool threw=false;try{(void)ServiceConfig::parse(bad);}catch(const std::exception&){threw=true;}check(threw,"research cycle rejected");
         bad=source;bad.member("extensions").member("liveops").member("loot").member("chest").set("cost",j(R"({"unknown":1})"));threw=false;try{(void)ServiceConfig::parse(bad);}catch(const std::exception&){threw=true;}check(threw,"unknown asset rejected");
-        std::cout<<"All 15 LiveOps groups, atomicity, restore and rating reference passed\n";
+        std::cout<<"All 15 LiveOps groups, atomicity and restore passed\n";
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

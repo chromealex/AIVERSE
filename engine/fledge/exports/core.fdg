@@ -12,6 +12,7 @@ use map_flow
 use map_steps
 use map_tables
 use map_ways
+use meta_host
 use globs
 use msgpack
 use nav_ground
@@ -614,3 +615,19 @@ fn _given(b: breaking.Broken, piece: fn(breaking.BreakPiece), triangle: fn(int, 
 	_given(breaking.cut(corners, triangles, corner_space.vec(f64(point.x), f64(point.y), f64(point.z)), corner_space.vec(f64(normal.x), f64(normal.y), f64(normal.z)), uv), piece, triangle, beside)
 
 @export(nemi_fdg_whole_piece) fn whole_piece(corners: [breaking.BreakCorner], triangles: [int]) -> breaking.BreakPiece = breaking.whole(corners, triangles)
+
+// The game services (engine/meta/Service.h): meta_host.fdg.
+@export(nemi_fdg_meta_wrong) fn meta_wrong(kind, source: str) -> str = meta_host.wrong(kind, source)
+
+@export(nemi_fdg_meta_open) fn meta_open(all, state: str, picked: [str]) -> str! = meta_host.opened(all, state, picked)
+
+@export(nemi_fdg_meta_answer) fn meta_answer(all: str, picked, words: [str], trusted: bool, now, revision, last: long, fetch: fn(str, str) -> str, list: fn(str) -> str, draw: fn(long) -> long, tell: fn(str, str, str)) -> int =
+	meta_host.answer(all, picked, meta_host.Asked { words, trusted, now, revision, last }, fetch, list, draw, tell)
+
+@export(nemi_fdg_meta_view) fn meta_view(all: str, picked: [str], player: str, now, revision: long, fetch: fn(str, str) -> str, list: fn(str) -> str) -> str! = meta_host.view(all, picked, player, now, revision, fetch, list)
+
+@export(nemi_fdg_meta_new_profile) fn meta_new_profile(player: str) -> str = meta_host.new_profile(player)
+
+@export(nemi_fdg_meta_wrong_profile) fn meta_wrong_profile(all, profile: str) -> str = meta_host.wrong_profile(all, profile)
+
+@export(nemi_fdg_meta_purse) fn meta_purse(all, profile, act, args: str, now: long, operation: str, tell: fn(str, str)) -> int = meta_host.use_purse(all, profile, act, args, now, operation, tell)

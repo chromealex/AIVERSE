@@ -2,7 +2,7 @@
 
 A top-down project with heroes (`rules.topDown`) can run as a persistent world: one authoritative simulation on
 the server, thin clients that receive only what is near their hero. Code: `engine/net/city/` (`CityNet.h`,
-`CityMeta.h`), tool `apps/city` (`nemi_city`), meta module `engine/meta/ServiceWorld.cpp`.
+`CityMeta.h`), tool `apps/city` (`nemi_city`), meta module `world` (`world` in `engine/fledge/meta_people.fdg`).
 Tests: `nemi_tests city_server`, `nemi_tests city_accounts`, `nemi_meta_service_tests`.
 
 This is not the lockstep relay (`engine/net/server`, every client simulates everything) and not the FPS session

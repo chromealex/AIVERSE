@@ -4,9 +4,7 @@
 #include <iostream>
 using namespace nemi;
 int main(){
-    meta::Config config;config.assets["gold"]={1000,Json::object()};
-    meta::Profile profile;profile.player="p1";
-    meta::Economy economy(config,profile);
+    meta::Economy economy(Json::parse(R"({"assets":{"gold":{"cap":1000}}})"),"p1");
     lib::app::RewardReceipt receipt{"m1","p1","gold",100};
     auto first=lib::app::grantMatch(economy,receipt);
     if(!first||first->code!=meta::Code::Ok)return 1;

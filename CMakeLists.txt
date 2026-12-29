@@ -4828,7 +4828,7 @@ endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_meta_tests tests/meta/tests.cpp)
     target_link_libraries(nemi_meta_tests PRIVATE nemi::meta)
-    add_test(NAME nemi_meta_tests COMMAND nemi_meta_tests)
+    add_test(NAME nemi_meta_tests COMMAND nemi_meta_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/meta/story.json)
 endif()
 
 if(NEMI_BUILD_TOOLS)
