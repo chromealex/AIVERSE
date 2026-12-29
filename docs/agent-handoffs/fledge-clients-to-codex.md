@@ -36,7 +36,7 @@ written. State table, times and known differences: `docs/fledge/clients.md`. Sta
    `modeling/SurfaceProxy`, `strata/cook`, `art2d`, `branding`, `animation`, the showcases of `site`, the rest of `nemibuild`. `models/ModelConvert.cpp` is a thin layer
    over assimp and waits. `vivid-creator` and `renderbench` belong to the area of Studio shells (`docs/fledge/apps.md`).
 6. `apps/client` (20k lines), `apps/actor`, `apps/place`, `demos/*/main.cpp`, `games/voxel-sandbox`: nearly all glue between view, renderer and match. After those.
-   C++ of `examples/` was handed to the area of editor operations and is not begun here.
+   C++ of `examples/` (native modules universal_ai and universal_ai_gather, world, runtime-building, destruction, spectrafx): nobody has begun it; plain modules first.
 7. Speed: the slow places in `docs/fledge/clients.md`.
 
 Joining: templates boss_arena, extraction, perk_arena and scripted have rules in Fledge (`tests/fledge/rules/template_rules.fdg`), but the C++ host still runs their Lua. The
