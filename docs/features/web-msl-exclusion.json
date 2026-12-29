@@ -141,7 +141,6 @@
     "engine/spatial/GpuQuery.h",
     "engine/spatial/GpuRadixSort.h",
     "engine/spatial/GpuRayQuery.h",
-    "engine/spatial/GpuTemporalVisibility.h",
     "engine/spatial/GpuWideBvhQuery.h",
     "engine/spatial/HzbOcclusion.h",
     "engine/compute/shaders/flat_quads.fdg",

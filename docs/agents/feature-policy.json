@@ -205,8 +205,6 @@
         "engine/compute/shaders/morton.fdg",
         "engine/spatial/GpuMortonMaintenanceTypes.h",
         "engine/spatial/GpuMortonMaintenance.h",
-        "engine/spatial/TemporalVisibilityTypes.h",
-        "engine/spatial/GpuTemporalVisibility.h",
         "engine/spatial/SpatialPerformanceRouter.h",
         "engine/spatial/Spatial.h",
         "engine/spatial/SpatialTree.h",

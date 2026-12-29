@@ -5,7 +5,6 @@
 #include "spatium_gpu_wide_fixture.h"
 #include "spatium_gpu_morton_fixture.h"
 #include "spatium_gpu_maintenance_fixture.h"
-#include "spatium_gpu_temporal_fixture.h"
 #include "spatium_gpu_neighbor_fixture.h"
 #include "resonance_gpu_fixture.h"
 #include "spatium_gpu_ray_fixture.h"
@@ -129,7 +128,6 @@ inline int run(gfx::Device& d) {
         runWide(d);
         runMorton(d);
         runMaintenance(d);
-        runTemporal(d);
         runNeighbor(d);
         runRays(d);
         runJumpFlood(d);

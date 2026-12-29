@@ -9412,7 +9412,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     endif()
     foreach(_spatium_fixture IN ITEMS
         budgeted_buckets candidate_mask caverns clip dense_buckets grid migration morton_bvh
-        morton_maintenance performance_router quantized_bvh temporal_visibility terrain_selection terraweave water_bvh wide_bvh
+        morton_maintenance performance_router quantized_bvh terrain_selection terraweave water_bvh wide_bvh
         morton_snapshot morton_delta morton_measured_route legacy_clip_envelope
         morton_batch_workload morton_batch_trial_budget device_background_budget
         metal_icb_instance_rows metal_icb_roster metal_icb_reservations metal_frame_cost

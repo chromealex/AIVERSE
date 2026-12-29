@@ -60,7 +60,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("spatial.sparse_voxel_octree", "spatial", "engine/spatial/SparseVoxelOctree.h", "engine/spatial/GpuSparseVoxelOctree.h", BitExact) \
     X("spatial.sphere_index", "spatial", "tests/fledge/kernels/fields.fdg", "engine/compute/shaders/sphere_index.fdg", BitExact) \
     X("spatial.swept_contacts", "spatial", "tests/fledge/kernels/box_trees.fdg", "engine/compute/shaders/swept_boxes.fdg", BitExact) \
-    X("spatial.temporal_visibility", "spatial", "engine/spatial/TemporalVisibilityTypes.h", "engine/spatial/GpuTemporalVisibility.h", BitExact) \
+    X("spatial.temporal_visibility", "spatial", "engine/fledge/kept_seen.fdg", "engine/compute/shaders/kept_query.fdg", BitExact) \
     X("spatial.wide_bvh_query", "spatial", "tests/fledge/kernels/ways.fdg", "engine/spatial/GpuWideBvhQuery.h", Tolerance) \
     X("nav.circles", "nav", "tests/fledge/kernels/circles.fdg", "engine/compute/shaders/circles.fdg", BitExact) \
     X("nav.corridor", "nav", "tests/fledge/kernels/corridor.fdg", "engine/compute/shaders/corridor.fdg", BitExact) \

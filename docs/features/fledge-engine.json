@@ -351,7 +351,6 @@
     "engine/spatial/GpuQuery.h",
     "engine/spatial/GpuRadixSort.h",
     "engine/spatial/GpuRayQuery.h",
-    "engine/spatial/GpuTemporalVisibility.h",
     "engine/spatial/GpuWideBvhQuery.h",
     "tests/libraries/spatium_candidate_mask.cpp",
     "docs/agent-handoffs/fledge-engine-kernels-5.md",
