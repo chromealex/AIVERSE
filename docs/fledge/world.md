@@ -285,8 +285,8 @@ and `plants.cpp` keep sums of its meshes and pictures.
 
 C++ that calls these moves soon itself, so nothing in C++ calls them yet. The old C++ goes together with its callers.
 
-- `engine/fledge/archive.fdg`: the bytes of a save, for `engine/core/Archive.h`. Its test holds the bytes that the C++ gave. Everyone who
-  reads or writes a save in Fledge takes this module instead of a reader of their own.
+`engine/fledge/archive.fdg` is the bytes of a save, for `engine/core/Archive.h`. Its test holds the bytes that the C++ gave. Everyone who
+reads or writes a save in Fledge takes this module instead of a reader of their own.
 
 - `engine/core/Archive.h`: `archive.fdg`, `game/archive.fdg`
 - `engine/game/Save.cpp`: `game/save.fdg`
@@ -322,4 +322,4 @@ C++ that calls these moves soon itself, so nothing in C++ calls them yet. The ol
 - the parts of a game that a save keeps by name are in `saved_parts.fdg`: services of the traffic, dents, poses, fights of a campaign, rests of
   waves, the sea of a planet. The setup calls those that the game uses. Still without one: the motion of dents (it lives with Box3D),
   the rest of NEREID, bodies of the grid, video, splats;
-- `ScenarioTimeline::writeAsync`: the host writes the bytes of `timeline.encode`.
+- The function `ScenarioTimeline::writeAsync`: the host writes the bytes of `timeline.encode`.
