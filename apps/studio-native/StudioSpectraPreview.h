@@ -697,7 +697,7 @@ public:
         result.set("functionalParts",Json::number(int64_t(functionalVolume_?functionalVolume_->definition.count:0)));
         if(functionalVolume_){
             spectra::functional::GpuProgram program;
-            const bool packed=!functionalCleared_&&spectra::functional::compileGpuProgramContinuous(functionalVolume_->definition,float(timeTicks_)*kStep,functionalVolume_->level,program);
+            const bool packed=!functionalCleared_&&spectra::functional::compileGpuProgram(functionalVolume_->definition,float(timeTicks_)*kStep,functionalVolume_->level,program);
             result.set("functionalActiveParts",Json::number(int64_t(packed?program.count:0)));
             result.set("functionalMasks",Json::number(int64_t(functionalVolume_->definition.maskCount)));
             result.set("functionalLevel",Json::number(double(functionalVolume_->level),3));

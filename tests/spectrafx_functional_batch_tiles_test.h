@@ -1,5 +1,5 @@
 #pragma once
-#include "engine/fx/SpectraFunctionalBatchTiles.h"
+#include "engine/fx/SpectraFunctionalBatch.h"
 namespace nemi::spectra::functional::tests {
 inline bool tileRayHit(float3 eye,float3 dir,render::float4 lo,render::float4 hi){
     const float e[]={eye.x,eye.y,eye.z},d[]={dir.x,dir.y,dir.z},l[]={lo.x,lo.y,lo.z},h[]={hi.x,hi.y,hi.z};
@@ -16,7 +16,7 @@ template<class Check> void batchTileContracts(Check check){
     render::mat4 ortho,perspective;perspective.at(3,2)=-1;perspective.at(3,3)=0;
     for(bool persp:{false,true}){
         check(buildBatchTiles(packet,persp?perspective:ortho,321,199,tiles));
-        check(tiles.occupied>0&&tiles.occupied<256);
+        check(tiles.occupied()>0&&tiles.occupied()<256);
         BatchPacket packed=packet;check(appendBatchTiles(packed,tiles)&&packed.rowCount==packet.rowCount+64&&packed.parts[0].w==packet.rowCount);
         check(!appendBatchTiles(packed,tiles));
         const auto row=unsigned(packed.parts[0].w);
@@ -26,10 +26,10 @@ template<class Check> void batchTileContracts(Check check){
             const float nx=2*sx-1,ny=2*sy-1;
             const float3 eye=persp?float3{}:float3{nx,ny,0},dir=persp?float3{nx,ny,-1}:float3{0,0,-1};
             unsigned expected=0;for(unsigned i=0;i<packet.count;++i)if(tileRayHit(eye,dir,packet.parts[2+3*i],packet.parts[3+3*i]))expected|=1u<<i;
-            check((expected&~batchTileMask(tiles,sx,sy))==0);
+            check((expected&~tiles.at(sx,sy))==0);
         }
     }
-    check(batchTileMask(tiles,-1,.5f)==255&&batchTileMask(tiles,.5f,std::numeric_limits<float>::quiet_NaN())==255);
+    check(tiles.at(-1,.5f)==255&&tiles.at(.5f,std::numeric_limits<float>::quiet_NaN())==255);
     defs[7].origin={0,0,0};check(compileBatch(sources,8,packet)&&buildBatchTiles(packet,perspective,321,199,tiles));
     for(auto m:tiles.masks)check((m&128u)!=0);
     defs[7].origin={200000,0,-2};check(compileBatch(sources,8,packet)&&buildBatchTiles(packet,perspective,321,199,tiles));
@@ -45,13 +45,13 @@ template<class Check> void batchTileContracts(Check check){
     Definition inactive=defs[0];inactive.parts[0].start=4;
     Definition a,b;a.parts[a.count++]=p;b=a;a.origin={0,0,0};b.origin={.5f,0,0};
     BatchSource shadowSources[]={{&inactive,1,0,false},{&a,1,0,false},{&b,1,0,false}};
-    BatchField field;check(compileBatch(shadowSources,3,packet)&&packet.count==2&&packet.parts[4].y==1&&packet.parts[7].y==2&&field.compile(shadowSources,3));
-    BatchOptical s,t;check(field.sample({},s,1)&&s.density==1&&field.sample({.5f,0,0},t,1)&&t.density==0);
-    check(field.sample({.5f,0,0},t)&&t.density==1);
+    check(compileBatch(shadowSources,3,packet)&&packet.count==2&&packet.parts[4].y==1&&packet.parts[7].y==2);
+    BatchOptical s,t;check(sampleBatch(packet,{},s,1)&&s.density==1&&sampleBatch(packet,{.5f,0,0},t,1)&&t.density==0);
+    check(sampleBatch(packet,{.5f,0,0},t)&&t.density==1);
     Lighting light;light.sunDirection={1,0,0};light.sunColor={1,1,1};light.sunIntensity=1;light.sunReach=1;light.shadowSteps=8;
     volume::RayResult full,masked;
-    check(field.march({0,0,-1},{0,0,1},0,2,128,3.8f,full,light)&&field.march({0,0,-1},{0,0,1},0,2,128,3.8f,masked,light,1));
+    check(marchBatch(packet,{0,0,-1},{0,0,1},0,2,128,3.8f,full,light)&&marchBatch(packet,{0,0,-1},{0,0,1},0,2,128,3.8f,masked,light,1));
     check(full.alpha==masked.alpha&&full.radiance.x==masked.radiance.x&&full.radiance.y==masked.radiance.y&&full.radiance.z==masked.radiance.z);
-    check(field.march({0,0,-1},{0,0,1},0,2,128,3.8f,masked,light,0)&&masked.steps==0&&masked.alpha==0);
+    check(marchBatch(packet,{0,0,-1},{0,0,1},0,2,128,3.8f,masked,light,0)&&masked.steps==0&&masked.alpha==0);
 }
 }

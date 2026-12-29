@@ -10,7 +10,7 @@ struct SceneFunctionalAsset {
     Definition definition;
     float priority = 1, level = 3;
     uint32_t filtered = 0;
-    bool valid() const { return definition.valid() && volume::between(priority, .01f, 100) && volume::between(level, 0, 3); }
+    bool valid() const;
 };
 
 // A document that is not right changes only `error`.

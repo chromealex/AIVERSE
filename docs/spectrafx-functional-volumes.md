@@ -3,6 +3,13 @@
 Base: e171e29dcbd07ed2e21d6877d579ba1faf78cbf7. Own feature branch, no main integration.
 Delivery record: docs/features/spectrafx-functional-volumes.json.
 
+Since 2026-12-29 the calculations are Fledge, one code for the shaders and the processor: `engine/compute/shaders/flames.fdg` (shapes, wind,
+optics), `flame_rays.fdg` (where a ray gets its steps), and in `engine/fledge/`: `flame_rows.fdg` (packing), `flame_field.fdg` (samples, light, rays),
+`flame_batch.fdg` (cells, several effects, tiles), `ray_plans.fdg`, `flame_quality.fdg` (size on the screen, GPU time), `flame_scene.fdg` (which effects are
+drawn). C++ keeps `SpectraFunctionalVolume.h`, `SpectraFunctionalQuality.h`, `SpectraFunctionalBatch.h` and `SpectraFunctionalAssetTypes.h`. The stages below
+name the headers of their time. `sampleContinuous`, `sampleFiltered` and `marchPlanned` are `Field::sample` and `Field::march` now, `planRayBins` is
+`planRay` with `exact` false, `BatchField` is `sampleBatch` and `marchBatch` over a packet.
+
 Goal: compact, genre-neutral time-addressable visual fields, with a shared transform and timed local field functions; no compulsory atlas or dense grid. Fire is the first example, not a special engine path. Existing gas solver remains independent and reusable for hybrid presentation; PHYSIS remains gameplay authority; PRISMA owns postprocessing.
 
 Stages:

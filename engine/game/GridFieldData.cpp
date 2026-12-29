@@ -1,6 +1,7 @@
 // Parsing of grid fields: rules "fields", type "field" emitter blocks, map "gridFields" (overrides + initial
 // values) and the RLE text format of field layers. Errors name the field and the key.
 #include "GameData.h"
+#include "engine/fledge/MapFields.h"
 #include <algorithm>
 #include <cstdlib>
 #include <stdexcept>
@@ -271,69 +272,27 @@ bool buildInitialField(const GridFieldDef& d, int mapW, int mapH, int layers, st
     };
     if (const Json& vv = ini["values"]; vv.isString()) { if (!layerRle(0, vv.str())) return false; }
     else if (vv.isObject()) { for (auto& [k, t] : vv.members()) if (!layerRle(int(std::strtol(k.c_str(), nullptr, 10)), t.str())) return false; }
+    const fledge::FieldBoard board{.w = fw, .h = fh, .layers = layers, .usual = d.def, .least = d.min, .most = d.max, .values = v};
     for (auto& fl : ini["fill"].items()) {
         const int32_t val = d.raw(fl.getFx("value"));
         const int layer = int(fl.getInt("layer", 0));
         if (layer < 0 || layer >= layers) return bad("fill layer out of range");
         const std::string mode = fl.getStr("mode", "set");
-        auto put = [&](int x, int z) {
-            if (x < 0 || z < 0 || x >= fw || z >= fh) return;
-            int32_t& c = v[size_t(layer) * cells + size_t(z * fw + x)];
-            c = clampV(mode == "add" ? int64_t(c) + val : mode == "max" ? std::max<int64_t>(c, val) : val);
-        };
+        const int how = mode == "add" ? 1 : mode == "max" ? 2 : 0;
         if (const Json& r = fl["rect"]; r.isArray() && r.size() == 4) {
             const int x0 = int(r[size_t(0)].integer()), z0 = int(r[size_t(1)].integer());
-            for (int z = z0; z < z0 + int(r[size_t(3)].integer()); ++z)
-                for (int x = x0; x < x0 + int(r[size_t(2)].integer()); ++x) put(x, z);
+            fledge::fieldBox(board, x0, z0, x0 + int(r[size_t(2)].integer()) - 1, z0 + int(r[size_t(3)].integer()) - 1, layer, val, how);
         } else if (const Json& c = fl["circle"]; c.isArray() && c.size() == 3) {
-            const Real cx = c[size_t(0)].fx(), cz = c[size_t(1)].fx(), rad = c[size_t(2)].fx(), r2 = rad * rad;
-            const int res = d.resolution;
-            for (int z = std::max<int>(0, int((cz - rad).floorInt()) / res - 1); z <= int((cz + rad).floorInt()) / res + 1; ++z)
-                for (int x = std::max<int>(0, int((cx - rad).floorInt()) / res - 1); x <= int((cx + rad).floorInt()) / res + 1; ++x) {
-                    const Real dx = Real::fromInt(x * res) + Real::fromRatio(res, 2) - cx, dz = Real::fromInt(z * res) + Real::fromRatio(res, 2) - cz;
-                    if (dx * dx + dz * dz <= r2) put(x, z);
-                }
+            fledge::fieldCircle(board, c[size_t(0)].fx(), c[size_t(1)].fx(), c[size_t(2)].fx(), d.resolution, layer, val, how);
         } else return bad("fill entries need \"rect\": [x, y, w, h] (field cells) or \"circle\": [x, z, r] (world)");
     }
     return true;
 }
 
-std::string encodeFieldRle(const std::vector<int32_t>& v) {
-    std::string out;
-    size_t i = 0;
-    while (i < v.size()) {
-        size_t j = i + 1;
-        while (j < v.size() && v[j] == v[i]) ++j;
-        if (!out.empty()) out += ' ';
-        out += std::to_string(v[i]);
-        if (j - i > 1) { out += '*'; out += std::to_string(j - i); }
-        i = j;
-    }
-    return out;
-}
-
+std::string encodeFieldRle(const std::vector<int32_t>& v) { return fledge::fieldText(v); }
 bool decodeFieldRle(const std::string& s, size_t n, std::vector<int32_t>& out) {
-    out.clear();
-    out.reserve(n);
-    size_t p = 0;
-    auto num = [&](int64_t& x) {
-        bool neg = false;
-        if (p < s.size() && s[p] == '-') { neg = true; ++p; }
-        if (p >= s.size() || s[p] < '0' || s[p] > '9') return false;
-        x = 0;
-        while (p < s.size() && s[p] >= '0' && s[p] <= '9') { x = x * 10 + (s[p] - '0'); if (x > (int64_t(1) << 40)) return false; ++p; }
-        if (neg) x = -x;
-        return true;
-    };
-    while (p < s.size()) {
-        if (s[p] == ' ' || s[p] == '\n' || s[p] == ',') { ++p; continue; }
-        int64_t v = 0, c = 1;
-        if (!num(v)) return false;
-        if (p < s.size() && s[p] == '*') { ++p; if (!num(c) || c < 1) return false; }
-        if (out.size() + size_t(c) > n) return false;
-        out.insert(out.end(), size_t(c), int32_t(std::clamp<int64_t>(v, INT32_MIN, INT32_MAX)));
-    }
-    return out.size() == n;
+    out.assign(n, 0);
+    return fledge::fieldFromText(s, out);
 }
 
 } // namespace nemi::game

@@ -14,7 +14,7 @@ namespace {
 using namespace fledge::detail;
 
 // The tables of volume_records.fdg, by their number there.
-enum class Record { Field, Gas, GasBox, GasLook, Lamp, Source, Coupling, Cloud, Definition, Light };
+enum class Record { Field, Gas, GasBox, GasLook, Lamp, Source, Coupling, Cloud, Definition, Light, Mixing };
 
 struct Words {
     fl_arr_f32 f;
@@ -32,17 +32,20 @@ template<class T> Words words(const T& row) {
 }
 
 bool valid(Record kind, const Words& row) {
-    static std::array<std::vector<float>, 10> all;
+    static std::array<std::array<std::vector<int32_t>, 3>, 11> all;
     static std::once_flag once;
     std::call_once(once, [] {
         const SmallMemory memory;
-        for (size_t i = 0; i < all.size(); ++i) {
-            const fl_arr_f32 limits = nemi_fdg_volume_limits(int32_t(i));
-            all[i].assign(limits.ptr, limits.ptr + limits.len);
-        }
+        for (size_t i = 0; i < all.size(); ++i)
+            for (size_t k = 0; k < 3; ++k) {
+                const fl_arr_int limits = nemi_fdg_volume_limits(int32_t(i), int32_t(k));
+                all[i][k].assign(limits.ptr, limits.ptr + limits.len);
+            }
     });
-    auto& limits = all[size_t(kind)];
-    return nemi_fdg_volume_valid(int32_t(kind), {limits.data(), int64_t(limits.size())}, row.f, row.w);
+    const auto& limits = all[size_t(kind)];
+    const auto at = [](const std::vector<int32_t>& list) { return fl_arr_int{const_cast<int32_t*>(list.data()), int64_t(list.size())}; };
+    return nemi_fdg_volume_valid(int32_t(kind), at(limits[0]), at(limits[1]), at(limits[2]), {reinterpret_cast<int32_t*>(row.w.ptr), row.w.len}, row.f,
+                                 row.w);
 }
 
 // The words of a VolumetricParticleMaterial.
@@ -195,6 +198,11 @@ bool compilePresentationGraph(const Json& graph, const Json& overrides, Presenta
 } // namespace volume
 
 namespace functional {
+
+bool Definition::valid() const { return spectra::valid(Record::Definition, words(*this)); }
+bool Lighting::valid() const { return spectra::valid(Record::Light, words(*this)); }
+bool HybridSettings::valid() const { return spectra::valid(Record::Mixing, words(*this)); }
+bool SceneFunctionalAsset::valid() const { return spectra::valid(Record::Field, words(*this)); }
 
 bool readFunctionalAsset(const Json& root, SceneFunctionalAsset& out, std::string& error) {
     const SmallMemory memory;

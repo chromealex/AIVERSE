@@ -9,7 +9,6 @@
 #include <algorithm>
 #include <array>
 #include "engine/nav/MapGrid.h"
-#include "engine/spatial/CubeSphere.h"
 
 namespace nemi::gen {
 
@@ -33,7 +32,7 @@ struct Ctx {
     int32_t sea = 0;
     std::vector<char> cell;               // map rows characters
     std::vector<int8_t> lvl;
-    std::vector<uint8_t> biome, occ;      // occ: 1 object, 2 corridor, 3 base core
+    std::vector<uint8_t> biome;
     std::vector<P2> starts;               // per player (Q16 cell units, base centre)
     Json entities = Json::array(), fields = Json::array(), roads = Json::array();
     std::vector<std::string> warnings;
@@ -42,7 +41,7 @@ struct Ctx {
     Json regions;                                     // generated regions block (Null: none)
     std::vector<std::pair<std::string, int>> ids;   // entity ids (roads)
     char digPlain = 0, digGold = 0, digGem = 0;      // diggable characters from the rules (caves)
-    std::vector<std::vector<int>> corridors;          // cell paths kept free of objects (connectivity)
+    std::vector<int32_t> corridors;                   // cells kept free of objects (connectivity)
     std::string connect = "ground";                   // ground | shallows | none (naval / air only)
     std::vector<std::array<int, 4>> blockRects;       // placed structure footprints (x0, y0, w, h)
     std::vector<std::string> layerIds;                // visual terrain layer ids (material mapping)
@@ -59,60 +58,26 @@ struct Ctx {
     bool pbool(const char* k, bool def) const { return P[k].type() == Json::Type::Bool ? P[k].boolean(def) : def; }
     std::string pstr(const char* k, const std::string& def) const { return P[k].isString() ? P[k].str() : def; }
     uint32_t sub(uint32_t salt) const { return hash32(seed ^ hash32(salt)); }
-    // symmetric edits: apply fn to every image of the cell (x, y) (after folding it into the domain)
-    template <class Fn> void forImages(int x, int y, Fn&& fn) const {
-        if (sym.kind == Sym::None) { fn(x, y, 0); return; }
-        int fx, fy;
-        sym.foldCell(x, y, fx, fy);
-        for (int k = 0; k < sym.n; ++k) { int ix, iy; sym.imageCell(k, fx, fy, ix, iy); fn(ix, iy, k); }
-    }
-    template <class Fn> void forCornerImages(int x, int y, Fn&& fn) const {
-        if (sym.kind == Sym::None) { fn(x, y); return; }
-        int fx, fy;
-        sym.foldCorner(x, y, fx, fy);
-        for (int k = 0; k < sym.n; ++k) {
-            int64_t px, py;
-            sym.image(k, int64_t(fx) << 16, int64_t(fy) << 16, px, py);
-            fn(std::clamp(int((px + 32768) >> 16), 0, w), std::clamp(int((py + 32768) >> 16), 0, h));
-        }
-    }
     void warn(const std::string& s) { warnings.push_back(s); }
 };
 
 // GenTerrain.cpp
 void makeMap(Ctx& c);
 void ensureConnectivity(Ctx& c);
-void buildGrid(const Ctx& c, game::MapGrid& g, bool withObjects);
-// reachable cells from (sx, sy) on the ground layer (diggable cells count as passable when `dig`)
-std::vector<uint8_t> reachable(const Ctx& c, const game::MapGrid& g, int sx, int sy, bool dig = false);
+void buildGrid(const Ctx& c, game::MapGrid& g);   // with the objects of blockRects
 std::vector<int16_t> cornersOut(const Ctx& c);
-// cheapest 4-connected cell path a -> b; cells the grid does not let a ground unit step into cost extra (water less)
-// objects: per-cell object mask; then `g` is the terrain-only grid and object cells cost extra (unblocking)
-std::vector<int> repairPath(const Ctx& c, const game::MapGrid& g, int ax, int ay, int bx, int by, bool dig,
-                            const std::vector<uint8_t>* objects = nullptr);
 Json materialRows(const Ctx& c);          // terrainMaterial rows (Null when no layer matches)
 Json heightsOut(const Ctx& c);            // levels model: fine visual heights per cell (Null when flat)
 
-// GenPlanet.cpp: one cube-sphere body (corners in kHU relative to the sea level, cells per spatial::CubeSphere cell id)
-struct PlanetGen {
-    int N = 0;
-    spatial::CubeSphere S{1};
-    std::vector<int32_t> hc;              // 6 * (N+1)^2 corners
-    std::vector<Vec3> dirs;               // corner directions
-    std::vector<char> cell;               // per cell id: row character
-    std::vector<uint8_t> biome;
-    bool hasSea = false;
-    void init(int n);
-    int cid(int f, int i, int j) const { return f * (N + 1) * (N + 1) + j * (N + 1) + i; }
-    int32_t cellH(int id) const;
-    void setCorner(int f, int i, int j, int32_t v);   // and its seam duplicates
-    void evenSeams();
+// GenPlanet.cpp: the ground of one cube-sphere body
+struct PlanetGround {
+    int N = 0;                            // cells of a face side
+    std::vector<int32_t> hc;              // 6 * (N+1)^2 corners, kHU relative to the sea level
+    std::vector<uint8_t> cell, biome;     // per cell id (engine/spatial/CubeSphere.h): row character
+    PlanetGround() = default;
+    explicit PlanetGround(int n) : N(n), hc(size_t(6 * (n + 1) * (n + 1))), cell(size_t(6 * n * n)), biome(size_t(6 * n * n)) {}
 };
-Vec3 rotY(Vec3 d, int k, int n);          // rotation by k/n turn about +Y (exact for n = 2, 4)
-void planetHeights(Ctx& c, PlanetGen& pg, int symN);
-void planetFlatten(PlanetGen& pg, Vec3 dir, int64_t arcTurns, int32_t minH);
-void planetClassify(Ctx& c, PlanetGen& pg);
-void planetWrite(Ctx& c, PlanetGen& pg, Json& body);
+void planetWrite(Ctx& c, const PlanetGround& pg, Json& body);
 bool generatePlanet(Ctx& c, Json& body, std::string* err);
 // GenWorld.cpp: a whole planet map (players, objects, fairness) for planet presets used as the map's "generate"
 bool generateWorld(Ctx& c, const GenRequest& req, Json& map, std::string* err);
@@ -123,7 +88,6 @@ enum class Kind : uint8_t { Mine, Tree, Spot, Spawner, Creep, Wanderer, NeutralS
 Kind classify(const Ctx& c, int ti);      // what a game type is to the generator (mine, tree, spot, creep, ...)
 void placeContent(Ctx& c);
 void validateFairness(Ctx& c);
-void unblockStarts(Ctx& c);               // removes objects that cut starts off from each other
 void genRegions(Ctx& c);                  // Voronoi regions (when the template map has regions)
 std::string fmtQ16(int64_t raw);          // exact decimal text of a Q16 value (multiples of 1/16 stay short)
 

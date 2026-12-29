@@ -105,6 +105,10 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | Network, convolution 3x3, 1x1, with steps of 2, by channel, transposed | 29.3 ms, 12.0 ms, 13.7 ms, 1.9 ms, 9.3 ms | 20.0 ms, 11.9 ms, 7.2 ms, 1.1 ms, 4.5 ms |
 | Network, softmax, resize, transpose of 262 thousand numbers | 0.88 ms, 2.3 ms, 0.88 ms | 0.84 ms, 0.16 ms, 0.25 ms |
 | Network, whole numbers: product of matrices 128x128, convolution 3x3 | 2.2 ms, 17.4 ms | 0.48 ms, 5.5 ms |
+| Puzzles, solvers: flood, pipes, tiles, blocks | 11.6, 153, 31.3, 881 us | 6.4, 90, 22.2, 164 us |
+| Puzzles, solvers: packing, numbers, sokoban (A*), (breadth first) | 29.4, 11.4, 35.9, 312 us | 7.0, 8.1, 7.9, 62 us |
+| Puzzles, match-3: a move, a hint | 3.2, 7.2 us | 2.8, 6.0 us |
+| Puzzles, one move: pipes, blocks, tiles, numbers, packing | 0.24, 0.21, 0.13, 0.49, 1.63 us | 0.32, 0.31, 0.14, 0.59, 1.89 us |
 
 The temperature of one cell costs a call (0.06 us), so code that reads many takes `HeatField::temperatures()` once.
 

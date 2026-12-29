@@ -1051,7 +1051,7 @@ twice. Unknown cue IDs reach the runner and produce `TriggerIgnored`. `Narrative
 
 ## Puzzle solvers (puzzle-solvers 0.1.0)
 
-`genre/PuzzleSolvers.h` (headers `Puzzle{Common,Match3,Flood,Sliding,Constraints,Sokoban,Data,Persistence}.h`) and the
+`mechanics/PuzzleSolvers.h` over `engine/fledge/Puzzles.h` (headers `Puzzle{Common,Match3,Flood,Sliding,Constraints,Sokoban,Data,Persistence}.h`) and the
 bot policy `bots/PuzzleBot.h`; target `NEMI::lib_puzzle_solvers` (depends on `grid-puzzles`, whose
 `strategy/Puzzles.h` 0.2.0 adds `pushDeadCells`, `pushDeadlocked`, `solvePushAStar` and `pushHint`). Executable
 example: `examples/libraries/mechanics/puzzles` (CTest `library_puzzles_example`).
