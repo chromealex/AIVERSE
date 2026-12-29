@@ -166,7 +166,7 @@ empty array disables every selectable module. The supported names are
 at runtime), `vulkan` (Windows, Linux, Android only), `spine` (Spine UI
 animation and its Lua API), `gamepad` (controller input and action bindings),
 `fx` (SpectraFX particles and the RTS effect bridge), `fbx` (runtime FBX
-import using ufbx), `legacy-models` (runtime VOX/VXL, PLY/STL, 3DS,
+import), `legacy-models` (runtime VOX/VXL, PLY/STL, 3DS,
 DAE, MDX/MDL, 3DO and W3D loaders), `obj` (runtime OBJ loader), `blp`
 (BLP1/BLP2 texture decoding), `city-client` (persistent city server client),
 and the simulation systems that run only when their data asks for them:
@@ -605,7 +605,7 @@ A type is drawn from its `"view"` block: a built-in shape (`"shape"`) or a model
   points (smoke, fire, exhaust); clip events and `GameView::events()/effects()` for sound and particles.
 - **Stages**: scaffolding and construction stages, a damaged variant by health, dissolve on spawn and death, selection
   outline, a translucent ghost while placing a building, portraits.
-- **Formats**: also **FBX** (ufbx) and compressed **KTX2** textures (ETC2/BC/ASTC, staying compressed on the GPU);
+- **Formats**: also **FBX** and compressed **KTX2** textures (ETC2/BC/ASTC, staying compressed on the GPU);
   **Collada**, **3DS**, **PLY**, **STL**; **MagicaVoxel .vox** and **.vxl/.hva** voxels (Tiberian Sun, Red Alert 2);
   classic RTS models from the user's copy of the game: **Warcraft III .mdx/.mdl** (+ BLP), **Total Annihilation .3do**,
   **C&C Generals .w3d** (+ DDS). Everything else assimp reads (.blend, .lwo, .x, .ms3d, .md2/.md3, .smd, .b3d…) is

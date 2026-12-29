@@ -53,7 +53,7 @@ constexpr uint32_t selectWeapon(uint32_t index) { return (index+1)<<5; }
 // Weapon selection occupies bits 5..7; zero means keep the equipped weapon.
 struct Input {
     int32_t forward=0, right=0; // [-1000,1000], relative to yaw
-    Real yaw{},pitch{};       // turns; pitch positive up
+    alignas(8) Real yaw{},pitch{};       // turns; pitch positive up
     uint32_t buttons=0,viewTick=0,sequence=0;
     Action action=Action::None;uint32_t argument=0;
     bool operator==(const Input&) const = default;
@@ -65,24 +65,25 @@ struct MotorConfig {
 };
 
 // ---- character components (defaults = a freshly spawned character)
+// match_people.fdg reads and writes the rows where they are: ActorPeople.cpp holds how the fields lie.
 struct CharacterId { uint8_t slot=0,team=0; uint32_t life=1; int32_t kills=0; };
-struct CharacterBody {
+struct alignas(8) CharacterBody {
     Vec3 pos{},velocity{};Real yaw{},pitch{};
     bool grounded=false,crouched=false,prone=false,climbing=false,frozen=false;
     uint32_t vehicle=0;   // id of the vehicle the character sits in, 0 = on foot
 };
 struct CharacterHealth { int32_t health=100,armor=0;bool downed=false;uint32_t respawnAt=0,bleedUntil=0,blindUntil=0,lastDamage=0; };
-struct CharacterWeapons {
+struct alignas(8) CharacterWeapons {
     uint8_t weaponIndex=0;int32_t ammo=30,reserve=120;int32_t storedAmmo[4]{},storedReserve[4]{};
     uint32_t shots=0,hits=0,switchUntil=0;bool fireHeld=false;uint32_t reloadUntil=0,nextFire=0;
-    Real recoil{};bool aiming=false;uint8_t owned=15,attachments[4]{};
+    alignas(8) Real recoil{};bool aiming=false;uint8_t owned=15,attachments[4]{};
 };
-struct CharacterInventory { std::vector<Item> bag;int32_t money=0; };
-struct CharacterControl { Input input{};uint32_t lastInputTick=0,lastSequence=0; };
-struct CharacterAction { Action activeAction=Action::None;uint32_t actionUntil=0,actionTarget=0;Vec3 actionOrigin{}; };
-struct CharacterMelee {
-    lib::mechanics::MeleeState melee;uint32_t parryUntil=0,staggerUntil=0;uint8_t lockTarget=0;
-    bool blockHeld=false,meleeHasTip=false;Vec3 meleeTip{};
+struct alignas(8) CharacterInventory { int32_t money=0;std::vector<Item> bag; };
+struct alignas(8) CharacterControl { Input input{};uint32_t lastInputTick=0,lastSequence=0; };
+struct CharacterAction { Action activeAction=Action::None;uint32_t actionUntil=0,actionTarget=0;alignas(8) Vec3 actionOrigin{}; };
+struct alignas(8) CharacterMelee {
+    Vec3 meleeTip{};uint32_t parryUntil=0,staggerUntil=0;uint8_t lockTarget=0;
+    bool blockHeld=false,meleeHasTip=false;lib::mechanics::MeleeState melee;
 };
 // lib::bots::saveFps bytes of a library-controlled bot (only with `fps.bots`).
 struct BotMemory { std::string bytes; };

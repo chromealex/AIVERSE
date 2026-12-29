@@ -441,7 +441,7 @@ Um tipo é desenhado pelo seu bloco `"view"`: uma forma embutida (`"shape"`) ou 
   fogo, escapamento); eventos de clipes e `GameView::events()/effects()` para som e partículas.
 - **Etapas**: andaimes e fases de construção, variante danificada pela vida, dissolver ao surgir e ao morrer, contorno de
   seleção, fantasma translúcido ao posicionar uma construção, retratos.
-- **Formatos**: também **FBX** (ufbx) e texturas comprimidas **KTX2** (ETC2/BC/ASTC, continuam comprimidas na GPU);
+- **Formatos**: também **FBX** e texturas comprimidas **KTX2** (ETC2/BC/ASTC, continuam comprimidas na GPU);
   **Collada**, **3DS**, **PLY**, **STL**; voxels **MagicaVoxel .vox** e **.vxl/.hva** (Tiberian Sun, Red Alert 2); modelos de
   RTS clássicos da cópia do usuário: **Warcraft III .mdx/.mdl** (+ BLP), **Total Annihilation .3do**, **C&C Generals .w3d**
   (+ DDS). Todo o resto que o assimp lê (.blend, .lwo, .x, .ms3d, .md2/.md3, .smd, .b3d…) é convertido para glTF pelo utilitário

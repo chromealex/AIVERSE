@@ -589,7 +589,7 @@ fn _build(r: _Reader) -> ! {
 }
 
 fn _clip(r: _Reader, start: f32) {
-	let clip = model_draft.Clip { name: "Take 001", length: 0.0, channels: [] }
+	let clip = model_draft.clip("Take 001", 0.0)
 	for i in 0..len(r.nodes) {
 		let n = r.nodes[i]
 		for part in 0..3 {

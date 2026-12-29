@@ -118,23 +118,6 @@ inline int syncHumanHairFringes(std::vector<render::Material>& materials,
 //  - attributeAtlas: red replicates alpha (coverage) - the MetaHuman card attribute layout, whose green
 //    channel carries the card depth and blue the strand seed.
 struct HumanCardTexture { bool known = false, opaque = false, attributeAtlas = false; };
-inline HumanCardTexture inspectHumanCardTexture(const render::Model& m, const render::Material& mat) {
-    HumanCardTexture r;
-    if (mat.baseTex < 0 || std::size_t(mat.baseTex) >= m.images.size()) return r;
-    const auto& im = m.images[std::size_t(mat.baseTex)];
-    const std::vector<std::uint8_t>* px = !im.rgba.empty() ? &im.rgba : im.sharedRgba.get();
-    if (!px || px->size() < 4) return r;
-    r.known = true;
-    std::size_t n = 0, transparent = 0, redIsAlpha = 0;
-    const std::size_t step = px->size() / 4 > 4096 ? 61 : 1;
-    for (std::size_t i = 0; i + 3 < px->size(); i += 4 * step) {
-        ++n;
-        if ((*px)[i + 3] < 200) ++transparent;
-        if (std::abs(int((*px)[i]) - int((*px)[i + 3])) <= 2) ++redIsAlpha;
-    }
-    r.opaque = transparent * 100 < n;
-    r.attributeAtlas = !r.opaque && redIsAlpha * 100 >= n * 98;
-    return r;
-}
+HumanCardTexture inspectHumanCardTexture(const render::Model& m, const render::Material& mat);
 
 } // namespace nemi::vivid
