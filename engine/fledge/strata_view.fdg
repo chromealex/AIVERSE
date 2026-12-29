@@ -133,7 +133,7 @@ fn draw_clusters(d: Drawing, m: drawn_model.Model, s: strata_model.StrataModel, 
 		d.clusters += 1
 		let worlds: [mat4] = []
 		for n in 0..min(len(m.nodes), len(m.rest)) {
-			if m.nodes[n].mesh==p.mesh { push(worlds, drawn_model.times(world, m.rest[n])) }
+			if m.nodes[n].mesh==p.mesh { push(worlds, drawn_model.joined(world, m.rest[n])) }
 		}
 		let pick = strata_debug.StrataPick { part, node, depth: max(deep.of[node], 0), deepest: max(deep.all.deepest, 0), worst: deep.all.worst }
 		d.drawn = strata_debug.cluster(pick, p.nodes, p.numbers, p.boxes, p.indices, points, worlds, d.look, d.drawn, d.line, d.triangle)

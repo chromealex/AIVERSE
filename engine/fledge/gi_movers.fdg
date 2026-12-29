@@ -119,7 +119,7 @@ fn add_spans(g: gpu.Gpu, d: drawn_model.Draw, layers, scene: long, limit: int, o
 			if node.skin>=0 { return false }
 			if node.mesh<0 { continue }
 			if node.mesh>=len(m.meshes) { return false }
-			let world = drawn_model.times(d.world, places[n])
+			let world = drawn_model.joined(d.world, places[n])
 			if !moved_vertices.plain(world) { return false }
 			let parts = m.meshes[node.mesh].parts
 			for i in 0..len(parts) {

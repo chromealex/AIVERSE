@@ -1,0 +1,1191 @@
+// Draws planets (engine/view/game/GamePlanetRender.h, docs/planets.md). Each face of a body is a tree of pieces with 16 x 16 squares: those near the eye
+// have finer squares, and their points slide onto the next coarser grid with distance, strips on all edges hide the cracks. A piece is made when it is
+// first needed and stays. What is behind the horizon or outside of the view is left out. Then the sea, the sky with stars, air around planets, and the
+// ways around the sun. All is in the world of the view: planet_shown.fdg, Frame. Only for the picture.
+//
+// GPU-TWIN: exempt, it chooses pieces and tells the card what to draw. SIMD: exempt, a few hundred pieces; points are made in view_planet.fdg.
+use fog_look
+use gpu
+use gpu_draw
+use hashes
+use math
+use mesh_draw
+use mesh_shapes
+use plane_tests as sides
+use planet_file
+use planet_shown as shown
+use surface_horizon as horizon
+use terrain_look as looks
+use view_host as host
+use view_planet as orb
+
+extern fn _word_at(a: [u32], from: long) -> ptr = "fdg_c_offset"
+
+const SQUARES = 16 // on a side of a piece
+const POINT = 60 // bytes
+const _NEVER: f32 = 1e9
+const _BUILDS = 24 // new pieces in a picture; until they are there the coarser ones stay
+
+// Numbers of planet.fdg among the shaders, all in f32.
+const NUMBERS = 128
+const _MODEL = 0
+const _MORPH = 16 // where sliding begins and ends, the radius of the sea, 1 for the sea
+const _BODY = 20
+const _OPTIONS = 24
+const _SCALE = 28
+const _TINT = 32
+const _CLIFF = 48
+const _CLIFF_TINT = 52
+const _WATER = 56
+const _FOG = 60
+const _FOG_COLOUR = 64
+const _AIR = 68
+const _SUN = 72
+const _BAKE_PLACE = 76
+const _BAKE = 80
+const _DETAIL = 84
+const _ROCK = 88
+const _WAVE = 92
+const _SWELL = 96
+const _FOG_STYLE = 100
+
+fn _snow_tint() -> vec3 = vec3(0.86, 0.9, 0.94)
+
+// How the ground looks: that of flat maps (terrain_look.fdg).
+struct Look {
+	colours: [f32] // four for each kind of cell, the last one 1 if it has a colour
+	layers: [int] // of each kind of cell
+	pictures: [str] // of up to 4 layers
+	scale: [f32]
+	tint: [vec3]
+	cliff: str
+	cliff_scale, slope_from, slope_to, strength: f32
+	cliff_tint, rock: vec3
+	water: vec4
+	smooth: bool
+	detail: int
+	roughness: f32
+}
+
+fn plain_look() -> Look = Look {
+	colours: array(32, 0.0), layers: array(8, 0), pictures: [], scale: [], tint: [], cliff: "", cliff_scale: 3.0, slope_from: 0.35, slope_to: 0.6, strength: 1.0
+	cliff_tint: vec3(1.0, 1.0, 1.0), rock: vec3(0.45, 0.41, 0.36), water: vec4(0.22, 0.45, 0.62, 0.78), smooth: false, detail: 4, roughness: 0.04
+}
+
+struct Piece {
+	face, x, y, size, level: int
+	child: int // the first of four, or -1
+	bounds: orb.OrbPiece
+	sea, built: bool
+	points, corners: int // buffers
+	indices: long
+	cut_points, cut_corners: int // the same with holes for caves
+	cut_indices: long
+	cut: bool // it is drawn with these
+	above_cut: bool // there is such a piece below it
+	region: u64 // whose hole that is
+}
+
+// Ground under snow that was measured exactly. It is always drawn whole.
+struct Leaf {
+	points, corners: int
+	indices: long
+	center: vec3
+	size, low, high: f32
+}
+
+struct Shown {
+	ground: shown.Ground?
+	leaves: [Leaf]
+	pieces: [Piece] // the first six are whole faces
+	levels: int
+	cut_epoch, cut_mark: u64 // of the holes that are there, and the last one there was
+	cut_together: bool // several caves made them together
+	edited: bool // since the map was loaded
+	sight: int // a texture with a byte for each cell
+	sight_bytes: [u8]
+	fog: bool
+	fog_look: fog_look.FogLook
+	relief: int // a texture with normals and hollows of the fine ground
+	relief_pixels: [u32]
+}
+
+struct Counts {
+	pieces, drawn, built, behind, outside: int
+	triangles: long
+	ms: f64
+}
+
+struct Options {
+	orbits, air, sky: bool
+	range: f32 // how near the finest pieces are
+}
+
+struct Planets {
+	h: host.Host
+	look: Look
+	world: shown.World
+	bodies: [Shown]
+	options: Options
+	counts: Counts
+	pictures: [int] // of the layers
+	cliff: int
+	pictures_loaded: bool
+	white, gray, black: int
+	shaders: [int] // [quality*2+detail]
+	pipes: [int] // [(quality*2+detail)*2+sea]
+	bad: [bool]
+	again_shaders, again_pipes: [int] // for the picture without shadows in corners
+	again_bad: [bool]
+	sky_shader, air_shader, sky_pipe, air_pipe: int
+	ball: mesh_draw.Shape // of radius 1
+	revision: u64 // of the ground of all bodies
+	snow_waits: bool // the snow does not fit the ground any more: nothing may be drawn
+	snowy: bool
+	sheet: orb.OrbSheet
+	low_asked: str // the variable NEMI_TERRAIN
+}
+
+fn planets(h: host.Host, look: Look) -> Planets {
+	let none_here = array(6, 0)
+	let zero = orb.OrbPoint { x: 0.0, y: 0.0, z: 0.0, nx: 0.0, ny: 0.0, nz: 0.0, rgba: 0, coarse_x: 0.0, coarse_y: 0.0, coarse_z: 0.0, u: 0.0, v: 0.0, mix: 0, s: 0.0, t: 0.0 }
+	let side = SQUARES+2
+	return Planets {
+		h, look, world: shown.no_world(), bodies: [], options: Options { orbits: true, air: true, sky: true, range: 48.0 }
+		counts: Counts { pieces: 0, drawn: 0, built: 0, behind: 0, outside: 0, triangles: 0, ms: 0.0 }, pictures: array(4, 0), cliff: 0, pictures_loaded: false
+		white: host.dot_texture(h.g, 255, 255, "planet white"), gray: host.dot_texture(h.g, 128, 255, "planet gray"), black: host.dot_texture(h.g, 0, 0, "planet black")
+		shaders: none_here, pipes: array(12, 0), bad: array(6, false), again_shaders: array(6, 0), again_pipes: array(6, 0), again_bad: array(6, false)
+		sky_shader: 0, air_shader: 0, sky_pipe: 0, air_pipe: 0, ball: _ball(h.g), revision: 1, snow_waits: false, snowy: false
+		sheet: orb.OrbSheet { points: array(side*side+16*side, zero), corners: array(6*side*side+24*side, 0), n: 0, m: 0, sea: false }, low_asked: host.env("NEMI_TERRAIN")
+	}
+}
+
+fn _solid_words(all: [mesh_shapes.SolidCorner]) -> [u32] {
+	let out: [u32] = array(7*len(all), 0)
+	for i in 0..len(all) {
+		let c = all[i]
+		let v: [f32] = [c.place.x, c.place.y, c.place.z, c.normal.x, c.normal.y, c.normal.z]
+		for k in 0..6 { out[7*i+k] = gpu.bits(v[k]) }
+		out[7*i+6] = c.colour
+	}
+	return out
+}
+
+// Points as the card has them.
+fn point_words(all: [orb.OrbPoint], n: int) -> [u32] {
+	let out: [u32] = array(15*n, 0)
+	for i in 0..n {
+		let c = all[i]
+		let k = 15*i
+		out[k] = gpu.bits(c.x)
+		out[k+1] = gpu.bits(c.y)
+		out[k+2] = gpu.bits(c.z)
+		out[k+3] = gpu.bits(c.nx)
+		out[k+4] = gpu.bits(c.ny)
+		out[k+5] = gpu.bits(c.nz)
+		out[k+6] = c.rgba
+		out[k+7] = gpu.bits(c.coarse_x)
+		out[k+8] = gpu.bits(c.coarse_y)
+		out[k+9] = gpu.bits(c.coarse_z)
+		out[k+10] = gpu.bits(c.u)
+		out[k+11] = gpu.bits(c.v)
+		out[k+12] = c.mix
+		out[k+13] = gpu.bits(c.s)
+		out[k+14] = gpu.bits(c.t)
+	}
+	return out
+}
+
+fn _ball(g: gpu.Gpu) -> mesh_draw.Shape {
+	let nothing = mesh_shapes.SolidCorner { place: vec3(0.0, 0.0, 0.0), normal: vec3(0.0, 0.0, 0.0), colour: 0 }
+	let same = mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0))
+	let m = mesh_shapes.mesh(same, ~u32(0), 0, array(25*41, nothing), array(40*23*6, 0))
+	mesh_shapes.sphere(m, vec3(0.0, 0.0, 0.0), 1.0, 24, 40)
+	return mesh_draw.Shape {
+		points: gpu.create_words(g, gpu.VERTEX, _solid_words(m.corners), 0, "")
+		indices: gpu.create_words(g, gpu.INDEX, m.sides, 0, ""), count: len(m.sides), low: vec3(-1.0, -1.0, -1.0), high: vec3(1.0, 1.0, 1.0)
+	}
+}
+
+fn _no_body() -> Shown = Shown {
+	ground: none, leaves: [], pieces: [], levels: 1, cut_epoch: 0, cut_mark: 0, cut_together: false, edited: false, sight: 0, sight_bytes: [], fog: false
+	fog_look: fog_look.usual(), relief: 0, relief_pixels: []
+}
+
+fn body(p: Planets, i: int) -> Shown? = i>=0&&i<len(p.bodies) ? p.bodies[i] : none
+fn ground(p: Planets, i: int) -> shown.Ground? = i>=0&&i<len(p.bodies) ? p.bodies[i].ground : none
+fn is_active(p: Planets) -> bool = len(p.world.bodies)>0
+fn has_cuts(p: Planets) -> bool = any(p.bodies, b => b.cut_epoch!=0)
+
+fn _free(g: gpu.Gpu, c: Piece) {
+	host.drop_buffer(g, c.points)
+	host.drop_buffer(g, c.corners)
+	c.points = 0
+	c.corners = 0
+	c.indices = 0
+	c.built = false
+}
+
+fn drop_leaves(g: gpu.Gpu, leaves: [Leaf]) {
+	for l in leaves {
+		host.drop_buffer(g, l.points)
+		host.drop_buffer(g, l.corners)
+	}
+}
+
+fn drop_snow(p: Planets) {
+	for b in p.bodies {
+		drop_leaves(p.h.g, b.leaves)
+		b.leaves = []
+	}
+	p.snowy = false
+	p.snow_waits = false
+}
+
+fn _free_bodies(p: Planets) {
+	let g = p.h.g
+	for b in p.bodies {
+		for c in b.pieces { _free(g, c) }
+		host.drop_texture(g, b.sight)
+		host.drop_texture(g, b.relief)
+	}
+	p.bodies = []
+}
+
+// Caves have to give their holes back before.
+fn stop(p: Planets) {
+	let g = p.h.g
+	assert !has_cuts(p)
+	if p.snowy { assert gpu.wait_resources(g) }
+	drop_snow(p)
+	_free_bodies(p)
+	p.world = shown.no_world()
+	host.drop_buffer(g, p.ball.points)
+	host.drop_buffer(g, p.ball.indices)
+	for t in [p.white, p.gray, p.black] { host.drop_texture(g, t) }
+	for i in 0..6 {
+		for sea in 0..2 { host.drop_pipeline(g, p.pipes[2*i+sea]) }
+		host.drop_shader(g, p.shaders[i])
+		host.drop_pipeline(g, p.again_pipes[i])
+		host.drop_shader(g, p.again_shaders[i])
+	}
+	host.drop_pipeline(g, p.sky_pipe)
+	host.drop_pipeline(g, p.air_pipe)
+	host.drop_shader(g, p.sky_shader)
+	host.drop_shader(g, p.air_shader)
+}
+
+// ---- The trees of pieces
+
+fn set_world(p: Planets, w: shown.World) {
+	assert !has_cuts(p)
+	if p.snowy { assert gpu.wait_resources(p.h.g) }
+	drop_snow(p)
+	p.revision += 1
+	_free_bodies(p)
+	p.world = w
+	p.bodies = map(w.bodies, _ => _no_body())
+	for i in 0..len(w.bodies) {
+		let own = w.bodies[i]
+		if !shown.has_surface(own) { continue }
+		let b = p.bodies[i]
+		let s = shown.ground(own)
+		b.ground = s
+		_set_detail(p, own, b, s)
+		let n = shown.grid(s)
+		b.levels = 1
+		while SQUARES<<b.levels-1<n { b.levels++ }
+		for face in 0..6 { push(b.pieces, _piece(face, 0, 0, n, b.levels-1)) }
+		for face in 0..6 { _grow(b, s, face) }
+	}
+}
+
+fn _piece(face, x, y, size, level: int) -> Piece {
+	let zero = vec3(0.0, 0.0, 0.0)
+	return Piece {
+		face, x, y, size, level, child: -1, bounds: orb.OrbPiece { center: zero, dir: zero, size: 0.0, turn: 1.0, low: 0.0, high: 0.0 }, sea: false, built: false, points: 0, corners: 0
+		indices: 0, cut_points: 0, cut_corners: 0, cut_indices: 0, cut: false, above_cut: false, region: 0
+	}
+}
+
+fn _bound(s: shown.Ground, c: Piece) { c.bounds = orb.piece(shown.drawn(s), c.face, c.x, c.y, c.size) }
+
+fn _grow(b: Shown, s: shown.Ground, i: int) {
+	let c = b.pieces[i]
+	_bound(s, c)
+	if c.level==0||c.size<=SQUARES { return }
+	let first = len(b.pieces)
+	let half = c.size/2
+	for k in 0..4 { push(b.pieces, _piece(c.face, c.x+(k&1)*half, c.y+(k>>1)*half, half, c.level-1)) }
+	c.child = first
+	for k in 0..4 { _grow(b, s, first+k) }
+}
+
+fn orb_look(p: Planets, own: shown.Body, s: shown.Ground) -> orb.OrbLook = orb.OrbLook {
+	flags: s.flags, kinds: p.look.colours, materials: map(p.look.layers, v => min(max(v, 0), 3)), moon: own.row.kind==planet_file.MOON
+}
+
+fn build(p: Planets, own: shown.Body, b: Shown, c: Piece) {
+	if let s = b.ground {
+		let g = p.h.g
+		let to = p.sheet
+		to.n = 0
+		to.m = 0
+		to.sea = false
+		orb.mesh(to, orb_look(p, own, s), shown.drawn(s), c.face, c.x, c.y, c.size, max(1, c.size/SQUARES), c.bounds, own.row.sea)
+		c.sea = to.sea&&shown.has_sea(own)
+		host.drop_buffer(g, c.points)
+		host.drop_buffer(g, c.corners)
+		c.points = gpu.create_words(g, gpu.VERTEX, point_words(to.points, to.n), 0, "planet")
+		c.corners = gpu.create_buffer_at(g, gpu.INDEX, _word_at(to.corners, 0), long(4)*to.m, 0, "planet")
+		c.indices = to.m
+		c.built = true
+		p.counts.built += 1
+	}
+}
+
+// Pieces over some areas of the grid that is drawn are made again when they are needed.
+fn _free_over(p: Planets, b: Shown, s: shown.Ground, areas: [int], more: int) {
+	for c in b.pieces {
+		let k = 4*c.face
+		if !shown.is_area(areas, c.face) { continue }
+		if c.x>areas[k+2]+more||c.y>areas[k+3]+more||c.x+c.size<areas[k]-more||c.y+c.size<areas[k+1]-more { continue }
+		_free(p.h.g, c)
+		_bound(s, c)
+	}
+}
+
+// ---- The fine ground
+
+fn detail_scale(p: Planets, i: int) -> int {
+	if let s = ground(p, i) { return shown.detail_scale(s) }
+	return 0
+}
+
+fn _wanted_detail(p: Planets, own: shown.Body) -> int {
+	let r = own.row
+	let smooth = r.style==1||r.style<0&&(p.look.smooth||len(own.detail)>0)
+	if !smooth||r.size<=0 { return 0 }
+	var want = r.detail>0 ? r.detail : (len(own.detail)>0 ? r.own_detail : p.look.detail)
+	want = min(max(want, 1), 16)
+	if p.low_asked!="" ? p.low_asked=="low" : p.h.card_materials==host.LOW { want = min(want, 2) }
+	while want>1&&!_fits(p, r.size, want) { want /= 2 }
+	return _fits(p, r.size, want) ? want : 0
+}
+
+// About 32 bytes for each sample, and a point of a texture that may not be too wide.
+fn _fits(p: Planets, size, k: int) -> bool {
+	let row = size*k+1
+	return long(6)*row*row<=(p.h.touch ? 600000 : 2400000)&&3*row<=(p.h.touch ? 2048 : 4096)
+}
+
+fn _set_detail(p: Planets, own: shown.Body, b: Shown, s: shown.Ground) {
+	let k = _wanted_detail(p, own)
+	if k==0 { return }
+	let start = p.h.clock()
+	let craters: f32 = own.row.craters>=0.0 ? own.row.craters : (own.row.kind==planet_file.MOON ? 0.6 : 0.0)
+	let rough: f32 = own.row.roughness>=0.0 ? own.row.roughness : p.look.roughness*1.5
+	shown.refine(s, own, shown.Detail { k, relief: orb.OrbRelief { rough, craters, seed: u32(hashes.fnv32(own.id)|1) } })
+	let n = shown.grid(s)
+	let wide = 3*(n+1)
+	let high = 2*(n+1)
+	b.relief_pixels = array(wide*high, 0)
+	for face in 0..6 { orb.relief_picture(shown.drawn(s), b.relief_pixels, face, 0, 0, n, n) }
+	b.relief = gpu_draw.create_texture_at(p.h.g, gpu_draw.texture_desc(wide, high, gpu_draw.RGBA8, gpu_draw.LINEAR, "planet detail normals"), _word_at(b.relief_pixels, 0), long(4)*wide*high)
+	let ms = (p.h.clock()-start)*1000.0
+	p.counts.ms += ms
+	if host.env("NEMI_TERRAIN_STATS")!="" {
+		let how = len(own.detail)==0 ? "synthesised" : (own.row.own_detail==k ? "explicit" : "explicit, resampled")
+		p.h.say($"[terrain] planet '{own.id}' detail k={k} ({how}) samples={long(6)*(n+1)*(n+1)} atlas {wide}x{high} in {long(ms+0.5)} ms")
+	}
+}
+
+// Paints areas of the picture of the relief again and sends all of it.
+fn _paint(p: Planets, b: Shown, s: shown.Ground, areas: [int], more: int) {
+	if len(b.relief_pixels)==0 { return }
+	for face in 0..6 {
+		let k = 4*face
+		if shown.is_area(areas, face) { orb.relief_picture(shown.drawn(s), b.relief_pixels, face, areas[k]-more, areas[k+1]-more, areas[k+2]+more, areas[k+3]+more) }
+	}
+	if b.relief==0 { return }
+	let row = shown.grid(s)+1
+	gpu_draw.update_rows(p.h.g, b.relief, 3*row, 2*row, _word_at(b.relief_pixels, 0), 12*row)
+}
+
+fn _scaled(areas: [int], k, more: int) -> [int] = map(range(0, 24), i => !shown.is_area(areas, i/4) ? (i%4<2 ? 0 : -1) : areas[i]*k+(i%4<2 ? -more : more))
+
+// ---- Changes while it is shown
+
+fn _changed(p: Planets, b: Shown) {
+	assert b.cut_epoch==0
+	if len(b.leaves)>0 { p.snow_waits = true }
+	p.revision += 1
+	b.edited = true
+}
+
+// Other heights of the corners of a body. Only pieces over them are made again.
+fn set_heights(p: Planets, i: int, steps: [i16]) {
+	if i<0||i>=len(p.bodies) { return }
+	let b = p.bodies[i]
+	let own = p.world.bodies[i]
+	if let s = b.ground {
+		if len(steps)!=len(own.steps) { return }
+		let n = own.row.size
+		let row = n+1
+		let areas = shown.no_areas()
+		var some = false
+		for k in 0..len(steps) {
+			if steps[k]==own.steps[k] { continue }
+			shown.widen(areas, k/(row*row), k%row, k/row%row, k%row, k/row%row)
+			some = true
+		}
+		if !some { return }
+		_changed(p, b)
+		own.steps = steps
+		let all = shown.over_edges(n, areas)
+		shown.renew_heights(s, own, all)
+		let k = shown.detail_scale(s)
+		if k==0 {
+			_free_over(p, b, s, all, 1)
+			return
+		}
+		// Fine heights that somebody made change on their own.
+		if len(own.detail)>0&&own.row.own_detail>0 { return }
+		let more = _scaled(all, 1, 2) // a curve between corners reads one beyond the edge of a face
+		shown.renew_detail(s, own, more)
+		let fine = _scaled(more, k, 2*k+2)
+		_paint(p, b, s, fine, 0)
+		_free_over(p, b, s, fine, 1)
+	}
+}
+
+// Other fine heights that somebody made. False if the body does not show heights of this scale: then its world has to be set again.
+fn set_detail(p: Planets, i: int, steps: [i16]) -> bool {
+	if i<0||i>=len(p.bodies) { return false }
+	let b = p.bodies[i]
+	let own = p.world.bodies[i]
+	if let s = b.ground {
+		let k = shown.detail_scale(s)
+		let row = shown.grid(s)+1
+		if k==0||own.row.own_detail!=k||len(steps)!=6*row*row { return false }
+		if len(own.detail)==len(steps)&&all(range(0, len(steps)), n => own.detail[n]==steps[n]) { return true }
+		assert len(b.leaves)==0
+		_changed(p, b)
+		own.detail = steps
+		let areas = shown.no_areas()
+		if !shown.take_detail(s, steps, areas) { return true }
+		_paint(p, b, s, areas, 1)
+		_free_over(p, b, s, areas, 1)
+		return true
+	}
+	return false
+}
+
+// What one can do on the cells has changed: their colours, and fine ground that is made from them.
+fn set_flags(p: Planets, i: int, flags: [u8]) {
+	if i<0||i>=len(p.bodies) { return }
+	let b = p.bodies[i]
+	let own = p.world.bodies[i]
+	if let s = b.ground {
+		if len(flags)==len(own.flags)&&all(range(0, len(flags)), n => own.flags[n]==flags[n]) { return }
+		_changed(p, b)
+		let k = shown.detail_scale(s)
+		let n = own.row.size
+		if k==0||len(flags)!=len(own.flags) {
+			own.flags = flags
+			b.ground = shown.ground(own)
+			for c in b.pieces { _free(p.h.g, c) }
+			return
+		}
+		let areas = shown.no_areas()
+		for c in 0..len(flags) {
+			if flags[c]!=own.flags[c] { shown.widen(areas, c/(n*n), c%n, c/n%n, c%n+1, c/n%n+1) }
+		}
+		own.flags = flags
+		s.flags = flags
+		var fine = _scaled(areas, k, 1)
+		if len(own.detail)==0 {
+			shown.renew_detail(s, own, areas)
+			fine = _scaled(fine, 1, 2*k+2)
+			_paint(p, b, s, fine, 0)
+		}
+		_free_over(p, b, s, fine, k+1)
+		for face in 0..6 {
+			let f = 4*face
+			if shown.is_area(areas, face)&&(areas[f]==0||areas[f+1]==0||areas[f+2]==n||areas[f+3]==n) { // the faces beside it take the new colours too
+				for c in b.pieces { if c.face!=face { _free(p.h.g, c) } }
+				break
+			}
+		}
+	}
+}
+
+fn set_sea(p: Planets, i: int, level: f32) { if i>=0&&i<len(p.world.bodies) { p.world.bodies[i].row.sea = level } }
+
+// What a player sees of the cells of a body: 0 never seen, 128 seen before, 255 seen now. Nothing: no fog.
+fn set_sight(p: Planets, i: int, field: [u8]?, look: fog_look.FogLook) {
+	if i<0||i>=len(p.bodies) { return }
+	let b = p.bodies[i]
+	if let s = b.ground {
+		b.fog_look = look
+		b.fog = false
+		let n = s.rough.cells
+		if let f = field {
+			if len(f)!=6*n*n||look.show==0 { return }
+			if b.sight==0 { b.sight = gpu_draw.create_texture(p.h.g, gpu_draw.texture_desc(3*n, 2*n, gpu_draw.R8, gpu_draw.LINEAR, "planet vision"), []) }
+			if len(b.sight_bytes)!=6*n*n { b.sight_bytes = array(6*n*n, 0) }
+			for k in 0..len(f) {
+				let face = k/(n*n)
+				b.sight_bytes[(face/3*n+k/n%n)*3*n+face%3*n+k%n] = f[k]
+			}
+			gpu_draw.update_texture(p.h.g, b.sight, 0, 0, 3*n, 2*n, b.sight_bytes, 3*n)
+			b.fog = true
+		}
+	}
+}
+
+// ---- Programs
+
+fn _quality(p: Planets) -> int {
+	if len(p.look.pictures)==0 { return 0 }
+	if p.low_asked!="" { return p.low_asked=="low" ? 0 : 1 }
+	return min(p.h.materials==host.LOW ? 0 : 1, p.h.card_materials==host.LOW ? 0 : 1)
+}
+
+fn _attributes(detail: bool) -> [gpu_draw.Attribute] {
+	let formats = [gpu_draw.FLOAT3, gpu_draw.FLOAT3, gpu_draw.UBYTE4N, gpu_draw.FLOAT3, gpu_draw.FLOAT2, gpu_draw.UBYTE4N, gpu_draw.FLOAT2]
+	let places = [0, 12, 24, 28, 40, 48, 52]
+	return map(range(0, detail ? 7 : 6), i => gpu_draw.Attribute { location: i, format: formats[i], at: places[i] })
+}
+
+fn _text(quality: int, detail: bool) -> str = quality>0 ? (detail ? "detail_textured" : "textured") : (detail ? "detail" : "plain")
+
+// The pipeline of this quality, or of the best one below that can be made; 0 for none.
+fn _pipe(p: Planets, quality: int, sea, detail: bool) -> int {
+	let g = p.h.g
+	let fine = detail&&!sea
+	for down in 0..quality+1 {
+		let tier = quality-down
+		let i = 2*tier+int(fine)
+		let k = 2*i+int(sea)
+		if p.pipes[k]!=0 { return p.pipes[k] }
+		if p.bad[i] { continue }
+		if p.shaders[i]==0 {
+			p.shaders[i] = host.program(p.h, "planet/"+_text(tier, fine), fine ? "planet detail" : "planet", 14, 3)
+			if p.shaders[i]==0 {
+				let kind = fine ? " detail" : ""
+				p.h.say($"[planet] tier {tier}{kind} shader: {gpu.last_error(g)}")
+				p.bad[i] = true
+				continue
+			}
+		}
+		let d = gpu_draw.pipeline_desc(p.shaders[i], _attributes(fine), POINT, sea ? "planet ocean" : (fine ? "planet detail" : "planet"))
+		if sea {
+			d.blend = gpu_draw.ALPHA
+			d.depth_write = false
+		}
+		p.pipes[k] = gpu_draw.create_pipeline(g, d)
+		if p.pipes[k]!=0 { return p.pipes[k] }
+		p.bad[i] = true
+	}
+	return 0
+}
+
+// The same draws with light and colour in pictures of their own, at the depth that is there.
+fn _pipe_again(p: Planets, tier: int, detail: bool) -> int {
+	let g = p.h.g
+	if tier<0||tier>=3||!gpu.can(g, gpu.DEPTH_REPLAY) { return 0 }
+	let i = 2*tier+int(detail)
+	if p.again_pipes[i]!=0||p.again_bad[i] { return p.again_pipes[i] }
+	let t = p.h.text("planet/replay"+(tier>0 ? (detail ? "_detail_textured" : "_textured") : (detail ? "_detail" : "")))
+	let s = gpu_draw.shader_desc(t.vertex, t.fragment, t.metal, "planet exact AO diffuse", 14, 3)
+	s.linear = true
+	p.again_shaders[i] = gpu_draw.create_shader(g, s)
+	if p.again_shaders[i]!=0 {
+		let d = gpu_draw.pipeline_desc(p.again_shaders[i], _attributes(detail), POINT, "planet exact AO diffuse replay")
+		d.depth_write = false
+		d.depth_equal = true
+		d.colors = [gpu_draw.RGBA16F, gpu_draw.RGBA16F, gpu_draw.RGBA16F]
+		p.again_pipes[i] = gpu_draw.create_pipeline(g, d)
+	}
+	if p.again_pipes[i]==0 {
+		p.h.say("[planet hybrid-ao] replay shader/pipeline: "+gpu.last_error(g))
+		p.again_bad[i] = true
+	}
+	return p.again_pipes[i]
+}
+
+fn _prepare_space(p: Planets) {
+	let g = p.h.g
+	let place = [gpu_draw.Attribute { location: 0, format: gpu_draw.FLOAT3, at: 0 }]
+	if p.sky_shader==0 {
+		p.sky_shader = host.program(p.h, "planet_sky/sky", "planet sky", 0, 1)
+		if p.sky_shader==0 { p.h.say("[planet] sky shader: "+gpu.last_error(g)) } else {
+			let d = gpu_draw.pipeline_desc(p.sky_shader, place, 28, "planet sky") // Metal wants points even where none are read
+			d.indices = gpu_draw.NO_INDICES
+			d.cull = gpu_draw.CULL_NONE
+			d.depth_write = false
+			p.sky_pipe = gpu_draw.create_pipeline(g, d)
+		}
+	}
+	if p.air_shader==0 {
+		p.air_shader = host.program(p.h, "planet_sky/air", "planet atmosphere", 0, 2)
+		if p.air_shader==0 { p.h.say("[planet] atmosphere shader: "+gpu.last_error(g)) } else {
+			let d = gpu_draw.pipeline_desc(p.air_shader, place, 28, "planet atmosphere")
+			d.cull = gpu_draw.CULL_FRONT // from inside of the air too
+			d.blend = gpu_draw.ADDITIVE
+			d.depth_write = false
+			d.depth_test = false
+			p.air_pipe = gpu_draw.create_pipeline(g, d)
+		}
+	}
+}
+
+// ---- One picture
+
+// Waves on the sea of a body: engine/world/nereid/NereidSwellFrame.h.
+value struct Swell { way: vec3, phase, high: f32 }
+
+struct _Item {
+	piece: Piece?
+	leaf: Leaf?
+	from, to: f32
+	body: int
+}
+
+struct _BodyDraw {
+	body: int
+	center: vec3
+	numbers: [f32]
+	light, mask: int
+}
+
+// Whether the pieces of the finest grid can be drawn and met by rays as they are: one dry body without plants, air and holes. `built`: all of them have to be
+// there.
+fn _is_exact(p: Planets, most_pieces: int, most_triangles: long, built: bool) -> bool {
+	let g = p.h.g
+	if !gpu.healthy(g)||!gpu.can(g, gpu.DEPTH_REPLAY)||len(p.world.bodies)!=1||len(p.bodies)!=1||most_pieces<=0||most_pieces>1024||most_triangles<=0||most_triangles>4000000 { return false }
+	let own = p.world.bodies[0]
+	let b = p.bodies[0]
+	let r = own.row
+	if !shown.has_surface(own)||b.cut_epoch!=0||r.plants!=0.0||shown.has_sea(own)||r.air!=0||!(r.radius>0.0&&r.radius<=100000.0) { return false }
+	if let s = b.ground {
+		let n = shown.grid(s)
+		if n<=0||n>512||n>SQUARES&&n&n-1!=0 { return false }
+		let area = array(6, 0)
+		var triangles: long = 0
+		var pieces = 0
+		for c in b.pieces {
+			if c.child>=0 { continue }
+			if c.level!=0||c.x>=n||c.y>=n||c.size<=0||c.size>SQUARES||c.cut||c.above_cut { return false }
+			let x = min(c.size, n-c.x)
+			let y = min(c.size, n-c.y)
+			area[c.face] += x*y
+			let count = 2*x*y+4*(x+y) // with the strips
+			pieces++
+			triangles += count
+			if pieces>most_pieces||triangles>most_triangles { return false }
+			if built&&(!c.built||c.points==0||c.corners==0||c.indices!=count*3) { return false }
+		}
+		return pieces>0&&all(area, a => a==n*n)
+	}
+	return false
+}
+
+// Makes a few of the finest pieces for shadows in corners. True when all are there.
+fn prepare_exact(p: Planets, most_pieces: int, most_triangles: long) -> bool {
+	if !_is_exact(p, most_pieces, most_triangles, false) { return false }
+	let b = p.bodies[0]
+	var left = _BUILDS
+	for c in b.pieces {
+		if c.child>=0||c.built&&c.points!=0&&c.corners!=0 { continue }
+		if left<=0 { break }
+		left--
+		build(p, p.world.bodies[0], b, c)
+		if c.points==0||c.corners==0 { return false }
+	}
+	return _is_exact(p, most_pieces, most_triangles, true)
+}
+
+fn _mixed(a, b: vec3, t: f32) -> vec3 = a+(b-a)*t
+
+// Queues all of it for the view of the host, whose sun gets the direction from the body `lit` to the star. `whole` is 0 near the ground and 1 where a whole
+// planet is in view.
+fn draw(p: Planets, f: shown.Frame, seconds: f64, lit: int, whole: f32, swells: [Swell]) {
+	let h = p.h
+	let g = h.g
+	let w = p.world
+	if len(w.bodies)==0||p.snow_waits { return }
+	let start = h.clock()
+	if !p.pictures_loaded {
+		p.pictures_loaded = true
+		for i in 0..min(len(p.look.pictures), 4) { p.pictures[i] = p.look.pictures[i]!="" ? h.picture(p.look.pictures[i]) : 0 }
+		p.cliff = p.look.cliff!="" ? h.picture(p.look.cliff) : 0
+	}
+	_prepare_space(p)
+	let n = p.counts
+	n.drawn = 0
+	n.outside = 0
+	n.behind = 0
+	n.triangles = 0
+	n.pieces = 0
+	let centers = map(range(0, len(w.bodies)), i => shown.to_view(f, shown.center(w, i, seconds)))
+	let star = shown.star(w)
+	var sun = host.unit(vec3(0.55, 1.0, 0.35))
+	if star>=0&&lit>=0&&lit!=star { sun = host.unit(centers[star]-centers[lit]) }
+	h.light.sun = sun
+	h.light.fog = 0.0 // it would hide a planet that is far away; the program has a haze of its own
+	if star>=0 { h.light.sun_colour = _mixed(h.light.sun_colour, shown.of_colour(w.bodies[star].row.colour), 0.35) }
+	let seen = sides.sides(h.clip, true)
+	let turn = shown.turning(f)
+	let pixels: f32 = f32(max(h.high, 1))/(2.0*math.tan(h.fov*0.5))
+	let items: [_Item] = []
+	let draws: [_BodyDraw] = []
+	let left = [_BUILDS]
+	var exact = false
+	if let c = h.corners {
+		exact = lit==0&&whole<0.5&&_is_exact(p, 1024, 4000000, true)&&!p.bodies[0].fog
+		if !exact { c.refuse() }
+	}
+	for i in 0..len(w.bodies) {
+		let own = w.bodies[i]
+		let r = own.row
+		let at = centers[i]
+		let b = p.bodies[i]
+		let swell: f32 = i<len(swells) ? swells[i].high : 0.0
+		if !exact&&len(b.leaves)==0&&!sides.sees_ball(seen, at, max(r.radius*1.2+2.0, r.radius+r.sea+swell)) { continue }
+		if shown.is_star(own) {
+			push(h.meshes, host.ball_draw(p.ball, at, r.radius, vec4(r.colour.r*1.6, r.colour.g*1.6, r.colour.b*1.5, 1.0), host.GLOWS, 0.1, 1.5))
+			continue
+		}
+		if len(b.leaves)>0 {
+			push(draws, _BodyDraw { body: i, center: at, numbers: [], light: 0, mask: 0 })
+			n.pieces += len(b.leaves)
+			let sea: f32 = shown.has_sea(own) ? r.radius+r.sea : 0.0
+			for l in b.leaves {
+				let more: f32 = sea>0.0&&l.low<sea+swell+1.2 ? max(abs(sea-l.low), abs(sea-l.high))+swell : 0.0
+				if !exact&&!sides.sees_ball(seen, at+host.turned(turn, l.center), l.size+more) {
+					n.outside += 1
+					continue
+				}
+				push(items, _Item { piece: none, leaf: l, from: _NEVER, to: 2.0*_NEVER, body: i })
+				n.drawn += 1
+				n.triangles += l.indices/3
+			}
+			continue
+		}
+		let size = r.radius/max(length(h.eye-at), 1.0)*pixels // in pixels
+		if let s = b.ground {
+			if exact||size>=3.0||b.cut_epoch!=0 {
+				n.pieces += len(b.pieces)
+				push(draws, _BodyDraw { body: i, center: at, numbers: [], light: 0, mask: 0 })
+				if exact {
+					for c in b.pieces { if c.child<0 { _take(p, items, c, _NEVER, i) } }
+				} else { _choose(p, b, s, own, seen, turn, shown.turn_out(f, h.eye-at), at, swell, i, items, left) }
+				continue
+			}
+		}
+		push(h.meshes, host.ball_draw(p.ball, at, r.radius, vec4(0.5, 0.55, 0.5, 1.0), host.NO_SHADOW, 0.1, 0.0)) // a few pixels
+	}
+	let quality = _quality(p)
+	let pipe = _pipe(p, quality, false, false)
+	let sea_pipe = _pipe(p, quality, true, false)
+	var fine_pipe = 0
+	for b in p.bodies {
+		if b.relief!=0 {
+			fine_pipe = _pipe(p, quality, false, true)
+			break
+		}
+	}
+	_fill(p, draws, quality, turn, centers, star, sun, h.shadows!=host.NO_SHADOWS&&whole<0.5 ? lit : -1, swells)
+	if pipe!=0&&len(items)>0 {
+		let ordinary: fn() = () => _draw_ground(p, items, draws, pipe, fine_pipe)
+		if let c = h.corners {
+			if exact { _draw_exact(p, c, items, draws, quality, pipe, fine_pipe, turn, centers[0], ordinary) } else { push(h.opaque, ordinary) }
+		} else { push(h.opaque, ordinary) }
+	} else if let c = h.corners { c.refuse() }
+	if p.options.sky&&p.sky_pipe!=0 { _sky(p, centers, star, sun, exact) }
+	if sea_pipe!=0 {
+		let wet = filter(items, x => _is_wet(p, x, x.body<len(swells) ? swells[x.body].high : 0.0))
+		if len(wet)>0 { push(h.clear, () => _draw_sea(p, wet, draws, sea_pipe)) }
+	}
+	if h.materials!=host.LOW&&p.options.air&&p.air_pipe!=0 { _air(p, seen, centers, star, sun) }
+	if p.options.orbits&&whole>0.3 { _orbits(p, f, centers, whole) }
+	n.ms = (h.clock()-start)*1000.0
+}
+
+fn _take(p: Planets, items: [_Item], c: Piece, from: f32, body: int) {
+	push(items, _Item { piece: c, leaf: none, from, to: from==_NEVER ? 2.0*_NEVER : from/0.75, body })
+	p.counts.drawn += 1
+	p.counts.triangles += (c.cut ? c.cut_indices : c.indices)/3
+}
+
+// The pieces of a body for this eye, `eye` from its middle.
+fn _choose(p: Planets, b: Shown, s: shown.Ground, own: shown.Body, seen: sides.ViewSides, turn: mat4, eye, at: vec3, swell: f32, body: int, items: [_Item], left: [int]) {
+	let r = own.row
+	let edge = horizon.horizon(eye, r.radius+min(s.low, 0.0)-1.0)
+	let k = shown.detail_scale(s)
+	let nearer: f32 = k>0 ? 1.5/f32(k) : 1.0 // fine pieces are smaller
+	let sea: f32 = shown.has_sea(own) ? r.radius+r.sea+swell : 0.0
+	let waiting = [0, 1, 2, 3, 4, 5]
+	while len(waiting)>0 {
+		let c = b.pieces[pop(waiting)]
+		let o = c.bounds
+		let wet = sea>0.0&&o.low<sea+1.2
+		if horizon.is_behind(edge, o.dir, o.turn, wet ? max(o.high, sea) : o.high) {
+			p.counts.behind += 1
+			continue
+		}
+		let middle = at+host.turned(turn, o.center)
+		if !sides.sees_ball(seen, middle, o.size+(wet ? max(0.0, sea-o.low) : 0.0)) {
+			p.counts.outside += 1
+			continue
+		}
+		let far: f32 = max(length(middle-p.h.eye)-o.size, 0.0)
+		let near: f32 = p.options.range*f32(1<<c.level)*nearer
+		if c.child>=0&&(c.above_cut||far<near) {
+			var ready = true
+			for q in 0..4 { if !b.pieces[c.child+q].built { ready = false } }
+			if !ready&&left[0]>0 {
+				for q in 0..4 {
+					if !b.pieces[c.child+q].built {
+						build(p, own, b, b.pieces[c.child+q])
+						left[0] -= 1
+					}
+				}
+				ready = true
+			}
+			if ready||c.above_cut {
+				for q in 0..4 { push(waiting, c.child+q) }
+				continue
+			}
+		}
+		if !c.built { build(p, own, b, c) }
+		let slides = !c.cut&&c.level+1<b.levels
+		push(items, _Item { piece: c, leaf: none, from: slides ? near*2.0*0.75 : _NEVER, to: slides ? near*2.0 : 2.0*_NEVER, body })
+		p.counts.drawn += 1
+		p.counts.triangles += (c.cut ? c.cut_indices : c.indices)/3
+	}
+}
+
+// The numbers of each body.
+fn _fill(p: Planets, draws: [_BodyDraw], quality: int, turn: mat4, centers: [vec3], star: int, sun: vec3, shadowed: int, swells: [Swell]) {
+	let l = p.look
+	let h = p.h
+	let textured = quality>=1&&len(l.pictures)>0
+	let base: [f32] = array(NUMBERS, 0.0)
+	base[_OPTIONS] = 0.05
+	base[_OPTIONS+1] = textured ? 1.0 : 0.0
+	for i in 0..4 {
+		base[_SCALE+i] = i<len(l.scale) ? l.scale[i] : 4.0
+		host.put(base, _TINT+4*i, i<len(l.tint) ? l.tint[i] : vec3(1.0, 1.0, 1.0), 1.0)
+	}
+	let steep: f32 = p.cliff!=0 ? l.slope_from : 2.0
+	host.put(base, _CLIFF, vec3(l.cliff_scale, l.strength, steep), p.cliff!=0 ? l.slope_to : 3.0)
+	host.put(base, _CLIFF_TINT, l.cliff_tint, 1.0)
+	let bare: f32 = textured&&p.cliff!=0 ? 0.0 : 1.0
+	host.put(base, _DETAIL, vec3(0.8, bare, l.slope_from), l.slope_to)
+	host.put(base, _ROCK, l.rock, 0.0)
+	host.put4(base, _WATER, l.water)
+	for d in draws {
+		let own = p.world.bodies[d.body]
+		let r = own.row
+		let b = p.bodies[d.body]
+		let u = base[0..NUMBERS]
+		if len(b.leaves)>0 { host.put(u, _ROCK, _snow_tint(), 1.0) }
+		host.put_matrix(u, _MODEL, turn)
+		host.put(u, _BODY, d.center, r.radius)
+		u[_MORPH+2] = r.radius+r.sea
+		if d.body<len(swells) {
+			let s = swells[d.body]
+			host.put(u, _WAVE, host.turned(turn, s.way), s.phase)
+			u[_SWELL] = s.high
+		}
+		host.put(u, _SUN, star>=0&&d.body!=star ? host.unit(centers[star]-d.center) : sun, d.body==shadowed ? 1.0 : 0.0)
+		let air = r.air!=0
+		host.put(u, _AIR, air ? shown.of_colour(r.air_colour) : vec3(0.0, 0.0, 0.0), 0.45) // some light at night, so that one can play there
+		u[_OPTIONS+3] = air ? 0.6/max(r.radius*6.0, 1.0) : 0.0
+		if b.fog {
+			let f = b.fog_look
+			u[_OPTIONS+2] = 1.0
+			u[_FOG] = f.explored
+			u[_FOG+1] = f.unexplored
+			u[_FOG+2] = f32(3*r.size)
+			u[_FOG+3] = f32(2*r.size)
+			host.put(u, _FOG_COLOUR, vec3(f.colour.r, f.colour.g, f.colour.b), f.style==fog_look.CELLS||f.style==fog_look.GRID ? 1.0 : 0.0)
+			fog_look.pack([f], h.clock(), false, u, _FOG_STYLE)
+		}
+		d.light = p.white
+		d.mask = p.white
+		if b.cut_epoch==0&&!b.edited {
+			if let x = h.baked("surface:planet/"+own.id, 1) {
+				d.light = x.light
+				d.mask = x.mask!=0 ? x.mask : p.white
+				host.put4(u, _BAKE_PLACE, x.place)
+				u[_BAKE] = x.mode
+				u[_BAKE+1] = x.power
+			}
+		}
+		d.numbers = u
+	}
+}
+
+// Where a face is on the page of light that was worked out before (engine/render/LightmapUv.h).
+fn _face_place(face: int) -> vec4 {
+	let gap: f32 = 0.04
+	let scale: f32 = 1.0-2.0*gap
+	return vec4(scale, scale, f32(2*(face%3)+1)*gap/3.0, f32(2*(face/3)+1)*gap/2.0)
+}
+
+fn _of_body(draws: [_BodyDraw], body: int) -> _BodyDraw? {
+	for d in draws { if d.body==body { return d } }
+	return none
+}
+
+fn _set_ground_pictures(p: Planets) {
+	let g = p.h.g
+	for i in 0..4 { gpu_draw.set_texture(g, 5+i, p.pictures[i]!=0 ? p.pictures[i] : p.white) }
+	gpu_draw.set_texture(g, 13, p.cliff!=0 ? p.cliff : p.gray)
+}
+
+// Sends the numbers of one item and draws it.
+fn _draw_item(p: Planets, x: _Item, d: _BodyDraw, u: [f32], sea: bool) {
+	let g = p.h.g
+	let n = d.numbers
+	for i in 0..NUMBERS { u[i] = n[i] }
+	var off = d.center
+	if let c = x.piece {
+		if !sea&&n[_BAKE]>0.0 {
+			let at = _face_place(c.face)
+			u[_BAKE_PLACE] = n[_BAKE_PLACE]*at.x
+			u[_BAKE_PLACE+1] = n[_BAKE_PLACE+1]*at.y
+			u[_BAKE_PLACE+2] = n[_BAKE_PLACE+2]+n[_BAKE_PLACE]*at.z
+			u[_BAKE_PLACE+3] = n[_BAKE_PLACE+3]+n[_BAKE_PLACE+1]*at.w
+		}
+		let v = c.bounds.center
+		let x_off: f32 = n[0]*v.x+n[4]*v.y+n[8]*v.z
+		let y_off: f32 = n[1]*v.x+n[5]*v.y+n[9]*v.z
+		let z_off: f32 = n[2]*v.x+n[6]*v.y+n[10]*v.z
+		off = off+vec3(x_off, y_off, z_off)
+	}
+	u[12] = off.x
+	u[13] = off.y
+	u[14] = off.z
+	u[_MORPH] = x.from
+	u[_MORPH+1] = x.to
+	u[_MORPH+3] = sea ? 1.0 : 0.0
+	gpu_draw.set_floats(g, 0, u)
+	if let l = x.leaf { _draw_buffers(g, l.points, l.corners, l.indices) }
+	if let c = x.piece {
+		if !c.cut||sea { _draw_buffers(g, c.points, c.corners, c.indices) } else if c.cut_indices!=0 { _draw_buffers(g, c.cut_points, c.cut_corners, c.cut_indices) }
+	}
+}
+
+fn _draw_buffers(g: gpu.Gpu, points, corners: int, indices: long) {
+	gpu_draw.set_vertices(g, points, 0)
+	gpu_draw.set_indices(g, corners, 0)
+	gpu_draw.draw_indexed(g, indices, 0, 0, 1)
+}
+
+fn _draw_ground(p: Planets, items: [_Item], draws: [_BodyDraw], pipe, fine_pipe: int) {
+	let g = p.h.g
+	gpu_draw.set_pipeline(g, pipe)
+	var is_fine = false
+	p.h.bind_lit()
+	_set_ground_pictures(p)
+	let u: [f32] = array(NUMBERS, 0.0)
+	var body = -1
+	var now: _BodyDraw? = none
+	for x in items {
+		if x.body!=body {
+			body = x.body
+			now = _of_body(draws, body)
+			let b = p.bodies[body]
+			gpu_draw.set_texture(g, 2, b.sight!=0 ? b.sight : p.white)
+			let fine = fine_pipe!=0&&b.relief!=0
+			if fine!=is_fine {
+				gpu_draw.set_pipeline(g, fine ? fine_pipe : pipe)
+				is_fine = fine
+				p.h.bind_lit()
+				_set_ground_pictures(p)
+				gpu_draw.set_texture(g, 2, b.sight!=0 ? b.sight : p.white)
+			}
+			if fine { gpu_draw.set_texture(g, 3, b.relief) }
+			if let d = now {
+				gpu_draw.set_texture(g, 4, d.light)
+				gpu_draw.set_texture(g, 9, d.mask)
+			}
+		}
+		if let d = now { _draw_item(p, x, d, u, false) }
+	}
+}
+
+fn _draw_exact(p: Planets, c: host.Corners, items: [_Item], draws: [_BodyDraw], quality, pipe, fine_pipe: int, turn: mat4, at: vec3, ordinary: fn()) {
+	let g = p.h.g
+	let fine = p.bodies[0].relief!=0&&fine_pipe!=0
+	var good = pipe==p.pipes[4*quality]&&len(draws)==1&&(!fine||fine_pipe==p.pipes[4*quality+2])
+	let again = good ? _pipe_again(p, quality, false) : 0
+	let fine_again = good&&fine ? _pipe_again(p, quality, true) : 0
+	good = good&&again!=0&&(!fine||fine_again!=0)
+	let revision = p.revision
+	let pieces: [host.RayPiece] = []
+	for x in items {
+		if !good { break }
+		if let k = x.piece {
+			var bytes: long = 0
+			if let i = gpu.buffer_info(g, k.points) { bytes = i.bytes }
+			if bytes<=0||bytes%POINT!=0 {
+				good = false
+				break
+			}
+			push(pieces, host.RayPiece {
+				owner: len(pieces)+1, revision, points: k.points, corners: k.corners, stride: POINT, count: bytes/POINT, indices: k.indices
+				world: host.moved_to(turn, at+host.turned(turn, k.bounds.center))
+			})
+		}
+	}
+	if !good {
+		c.refuse()
+		push(p.h.opaque, ordinary)
+		return
+	}
+	c.draw(ordinary, pieces, () => _draw_again(p, items, draws, again, fine_again, revision))
+}
+
+fn _draw_again(p: Planets, items: [_Item], draws: [_BodyDraw], pipe, fine_pipe: int, revision: u64) -> bool {
+	if p.revision!=revision { return false }
+	_draw_ground(p, items, draws, pipe, fine_pipe)
+	return gpu.healthy(p.h.g)
+}
+
+fn _is_wet(p: Planets, x: _Item, swell: f32) -> bool {
+	let own = p.world.bodies[x.body]
+	var low: f32 = 0.0
+	if let c = x.piece { low = c.bounds.low }
+	if let l = x.leaf { low = l.low }
+	return shown.has_sea(own)&&low<own.row.radius+own.row.sea+swell+1.2
+}
+
+fn _draw_sea(p: Planets, items: [_Item], draws: [_BodyDraw], pipe: int) {
+	let g = p.h.g
+	gpu_draw.set_pipeline(g, pipe)
+	p.h.bind_lit()
+	for i in 0..4 { gpu_draw.set_texture(g, 5+i, p.white) }
+	gpu_draw.set_texture(g, 13, p.gray)
+	gpu_draw.set_texture(g, 4, p.white)
+	gpu_draw.set_texture(g, 9, p.white)
+	let u: [f32] = array(NUMBERS, 0.0)
+	var body = -1
+	var now: _BodyDraw? = none
+	for x in items {
+		if x.body!=body {
+			body = x.body
+			now = _of_body(draws, body)
+			let sight = p.bodies[body].sight
+			gpu_draw.set_texture(g, 2, sight!=0 ? sight : p.white)
+		}
+		if let d = now { _draw_item(p, x, d, u, true) }
+	}
+}
+
+fn _sky(p: Planets, centers: [vec3], star: int, sun: vec3, exact: bool) {
+	let h = p.h
+	let g = h.g
+	let u: [f32] = array(28, 0.0)
+	host.put_matrix(u, 0, h.unclip)
+	host.put(u, 16, h.eye, 1.0)
+	let size: f32 = star>=0 ? p.world.bodies[star].row.radius/max(length(centers[star]-h.eye), 1.0) : 0.02
+	host.put(u, 20, star>=0 ? host.unit(centers[star]-h.eye) : sun, min(max(2.0/max(size, 1e-4), 8.0), 4000.0))
+	host.put(u, 24, star>=0 ? shown.of_colour(p.world.bodies[star].row.colour) : vec3(1.0, 0.9, 0.7), 0.8)
+	let pipe = p.sky_pipe
+	let any_points = p.ball.points // OpenGL wants a buffer even for a draw that reads none
+	let show: fn() = () => _draw_sky(g, pipe, any_points, u)
+	if let c = h.corners {
+		if exact {
+			c.behind(show)
+			return
+		}
+	}
+	push(h.opaque, show)
+}
+
+fn _draw_sky(g: gpu.Gpu, pipe, points: int, u: [f32]) {
+	gpu_draw.set_pipeline(g, pipe)
+	gpu_draw.set_vertices(g, points, 0)
+	gpu_draw.set_floats(g, 0, u)
+	gpu_draw.draw(g, 3, 0)
+}
+
+fn _air(p: Planets, seen: sides.ViewSides, centers: [vec3], star: int, sun: vec3) {
+	let h = p.h
+	let g = h.g
+	let all: [[f32]] = []
+	for i in 0..len(p.world.bodies) {
+		let own = p.world.bodies[i]
+		let r = own.row
+		if r.air==0||shown.is_star(own) { continue }
+		var high: f32 = 0.0
+		if let s = p.bodies[i].ground { high = s.high*0.5 }
+		let outer: f32 = r.radius*(1.0+r.air_height)+max(0.0, high)
+		let at = centers[i]
+		if !sides.sees_ball(seen, at, outer) { continue }
+		let u: [f32] = array(32, 0.0)
+		let size: f32 = outer*1.02
+		host.put_matrix(u, 0, mat4(vec4(size, 0.0, 0.0, 0.0), vec4(0.0, size, 0.0, 0.0), vec4(0.0, 0.0, size, 0.0), vec4(at.x, at.y, at.z, 1.0)))
+		host.put(u, 16, at, r.radius+max(shown.has_sea(own) ? r.sea : 0.0, 0.0))
+		let away: f32 = min(max((length(h.eye-at)-outer)/(r.radius*0.5), 0.0), 1.0) // stronger from far away
+		host.put(u, 20, vec3(outer, 0.55+0.45*away, 0.0), 0.0)
+		let c = shown.of_colour(r.air_colour)
+		host.put(u, 24, vec3(c.x*c.x, c.y*c.y, c.z*c.z), 1.0)
+		host.put(u, 28, star>=0 ? host.unit(centers[star]-at) : sun, 0.0)
+		push(all, u)
+	}
+	if len(all)==0 { return }
+	let pipe = p.air_pipe
+	push(h.clear, () => _draw_air(p, all, pipe))
+}
+
+fn _draw_air(p: Planets, all: [[f32]], pipe: int) {
+	let g = p.h.g
+	gpu_draw.set_pipeline(g, pipe)
+	p.h.bind_lit()
+	for u in all {
+		gpu_draw.set_floats(g, 0, u)
+		_draw_buffers(g, p.ball.points, p.ball.indices, p.ball.count)
+	}
+}
+
+fn _orbits(p: Planets, f: shown.Frame, centers: [vec3], whole: f32) {
+	let alpha = int(min(max((whole-0.3)*1.6, 0.0), 1.0)*120.0)
+	let colour = long(150|180<<8|230<<16)|long(alpha)<<24
+	for own in p.world.bodies {
+		let r = own.row
+		if r.parent<0||r.orbit<=0.0 { continue }
+		let middle = centers[r.parent]
+		var last = middle
+		for i in 0..129 {
+			let a: f32 = 2.0*3.1415927*f32(i)/128.0
+			let at = middle+shown.turn_in(f, vec3(cos(a), 0.0, sin(a)))*r.orbit
+			if i>0 { p.h.line(last, at, colour) }
+			last = at
+		}
+	}
+}
+
+// ---- What it holds on the card
+
+// All buffers and textures of its own, for whoever counts memory.
+fn buffers(p: Planets) -> [int] {
+	let out = [p.ball.points, p.ball.indices]
+	for b in p.bodies {
+		for l in b.leaves { for x in [l.points, l.corners] { push(out, x) } }
+		for c in b.pieces { for x in [c.points, c.corners, c.cut_points, c.cut_corners] { push(out, x) } }
+	}
+	return filter(out, x => x!=0)
+}
+
+fn textures(p: Planets) -> [int] {
+	let out = [p.white, p.gray, p.black]
+	for b in p.bodies { for x in [b.sight, b.relief] { push(out, x) } }
+	return filter(out, x => x!=0)
+}

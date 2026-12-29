@@ -495,7 +495,7 @@ fn expected(s: strata_model.StrataModel, w: Watch, first: long, before: [u8]?) -
 		tokens[token] = true
 		let part = int(w.words[o+16])
 		let p = s.parts[part]
-		let ask = strata_view.usual(drawn_model.times(matrix, _matrix(w.numbers, o)), v.width, v.height)
+		let ask = strata_view.usual(drawn_model.joined(matrix, _matrix(w.numbers, o)), v.width, v.height)
 		ask.zero = v.from_zero
 		ask.cull = v.frustum
 		ask.pixels = v.threshold

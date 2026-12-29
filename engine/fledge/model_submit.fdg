@@ -63,7 +63,7 @@ fn _draw(s: Scene, d: drawn_model.Draw, trusts, first: bool) {
 	if let bake = t.baker {
 		if d.flags&drawn_model.STATIC!=0&&d.only_material<0&&len(d.materials)==0 {
 			let m = d.model
-			bake(d, map(len(d.places)==len(m.nodes) ? d.places : m.rest, p => drawn_model.times(d.world, p)))
+			bake(d, map(len(d.places)==len(m.nodes) ? d.places : m.rest, p => drawn_model.joined(d.world, p)))
 		}
 	}
 	model_kept.queue(s.kept, q, d, model_moves.own_level(d), t.probe_wants)

@@ -297,7 +297,7 @@ fn point(m: mat4, p: vec3) -> vec3 {
 	return vec3(v.x, v.y, v.z)
 }
 
-fn times(a, b: mat4) -> mat4 = mat4(a*b[0], a*b[1], a*b[2], a*b[3])
+fn joined(a, b: mat4) -> mat4 = mat4(a*b[0], a*b[1], a*b[2], a*b[3])
 
 fn same_place(a, b: mat4) -> bool = same4(a[0], b[0])&&same4(a[1], b[1])&&same4(a[2], b[2])&&same4(a[3], b[3])
 
@@ -459,5 +459,5 @@ fn baked_row(m: Model, clip: int, time: f32, loops: bool) -> int {
 fn joint(m: Model, s: Skin, j: int, places: [mat4]) -> mat4 {
 	if j<0||j>=len(s.nodes)||j>=len(s.back) { return mat4(1.0) }
 	let n = s.nodes[j]
-	return times(n>=0&&n<len(places) ? places[n] : mat4(1.0), s.back[j])
+	return joined(n>=0&&n<len(places) ? places[n] : mat4(1.0), s.back[j])
 }

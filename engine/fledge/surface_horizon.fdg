@@ -1,0 +1,32 @@
+// What is behind the horizon of a ball (engine/view/Horizon.h). Only for the picture.
+// GPU-TWIN: exempt, for the pieces of a planet one after another. SIMD: exempt, the same.
+use math
+
+struct Horizon {
+	to_eye: vec3
+	radius, turn: f32
+	outside: bool // the eye is; else everything counts as seen
+}
+
+// `eye` from the middle of a ball that hides what is behind it.
+fn horizon(eye: vec3, radius: f32) -> Horizon {
+	let far: f32 = length(eye)
+	if !(far>radius)||!(radius>0.0) { return Horizon { to_eye: vec3(0.0, 0.0, 0.0), radius: 0.0, turn: 0.0, outside: false } }
+	let part: f32 = 1.0/far
+	return Horizon { to_eye: eye*part, radius, turn: math.acos(radius/far), outside: true }
+}
+
+// A part of the ground around the direction `to`: `turn` is the cosine of the angle to its farthest point, `high` how far from the middle it reaches.
+fn is_behind(h: Horizon, to: vec3, turn, high: f32) -> bool {
+	if !h.outside { return false }
+	let away: f32 = math.acos(min(max(dot(h.to_eye, to), -1.0), 1.0))
+	let wide: f32 = math.acos(min(max(turn, -1.0), 1.0))
+	let edge: f32 = h.turn+math.acos(min(max(h.radius/max(high, h.radius), -1.0), 1.0))
+	return away-wide>edge
+}
+
+test "the far side is behind the horizon" {
+	let h = horizon(vec3(0.0, 0.0, 200.0), 100.0)
+	assert !is_behind(h, vec3(0.0, 0.0, 1.0), 1.0, 100.0)&&is_behind(h, vec3(0.0, 0.0, -1.0), 1.0, 100.0)
+	assert is_behind(h, vec3(0.70710677, 0.0, -0.70710677), 1.0, 100.0)&&!is_behind(h, vec3(0.70710677, 0.0, -0.70710677), 1.0, 1000.0)&&!is_behind(horizon(vec3(0.0, 0.0, 50.0), 100.0), vec3(0.0, 0.0, -1.0), 1.0, 100.0)
+}

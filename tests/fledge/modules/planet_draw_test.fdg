@@ -1,0 +1,41 @@
+// Planets on a device that draws nothing: that a picture can be made at all. It is no comparison with the old C++, see
+// docs/agent-handoffs/fledge-planets-codex.md.
+use fog_look
+use game_data as data
+use game_rows as doc
+use gpu
+use planet_draw
+use planet_shown as shown
+use pretended_gpu
+use view_host as host
+
+fn _host(door: ptr) -> host.Host {
+	let clip = mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, -1.0, -1.0), vec4(0.0, 0.0, 59.0, 60.0))
+	return host.Host {
+		g: gpu.Gpu { door }, clip, unclip: clip, eye: vec3(0.0, 0.0, 60.0), fov: 0.75, wide: 800, high: 600, light: host.light(), materials: host.HIGH, shadows: 1
+		card_materials: host.HIGH, touch: false, text: s => host.Program { vertex: s, fragment: s, metal: s }, picture: s => 0, baked: (s, n) => none, bind_lit: () => print("")
+		clock: () => 1.0, opaque: [], clear: [], shadow: [], meshes: [], line: (a, b, c) => print(""), corners: none, say: s => print(s)
+	}
+}
+
+test "a planet with a sea and fine ground" {
+	let text = @"{""bodies"":[{""id"":""sun"",""kind"":""star"",""radius"":9,""pos"":[500,0,0]},{""id"":""b"",""faceSize"":16,""radius"":20,""seaLevel"":1,""terrain"":{""style"":""smooth""}}]}"
+	let w = shown.load(doc.open(data.bytes_of(text))?, s => print(s))?
+	let h = _host(pretended_gpu.device())
+	let p = planet_draw.planets(h, planet_draw.plain_look())
+	planet_draw.set_world(p, w)
+	assert planet_draw.detail_scale(p, 1)==4&&len(p.bodies[1].pieces)>6
+	planet_draw.set_sight(p, 1, array(6*16*16, 128), fog_look.usual())
+	let f = shown.Frame { origin: vec3(0.0, 0.0, 0.0), right: vec3(1.0, 0.0, 0.0), up: vec3(0.0, 1.0, 0.0), back: vec3(0.0, 0.0, 1.0) }
+	planet_draw.draw(p, f, 0.0, 1, 0.0, [])
+	assert p.counts.drawn>0&&p.counts.behind>0&&len(h.opaque)==2&&len(h.clear)==2
+	for one in h.opaque { one() }
+	for one in h.clear { one() }
+	let steps: [i16] = array(6*17*17, 0)
+	steps[40] = 16
+	planet_draw.set_heights(p, 1, steps)
+	planet_draw.set_flags(p, 1, array(6*16*16, 3))
+	planet_draw.draw(p, f, 1.0, 1, 0.0, [])
+	assert p.bodies[1].edited&&p.counts.drawn>0
+	planet_draw.stop(p)
+}

@@ -381,7 +381,7 @@ fn keep_still(d: Dice, q: model_queue.Queue, a: drawn_model.Draw) {
 	if len(a.places)>0||len(a.shapes)>0||a.baked!=none||len(m.skins)>0||a.stream!=none||a.moves||a.only_material>=0||len(a.nodes)>0||a.own_level||
 		len(m.rules)>0||m.sight!=none||model_queue.moves(q, len(a.looks)>=len(m.looks) ? a.looks : m.looks) { return }
 	let s = drawn_model.Still { places: [], offsets: [], low: a.world[3].xyz-vec3(4.0), high: a.world[3].xyz+vec3(4.0), moves: chance(d, 5) }
-	for r in m.rest { push(s.places, drawn_model.times(a.world, r)) }
+	for r in m.rest { push(s.places, drawn_model.joined(a.world, r)) }
 	var n: long = 0
 	for one in m.meshes {
 		push(s.offsets, n)
@@ -432,9 +432,9 @@ fn _clip(d: Dice, eye: vec3, wide, focal: f32) -> mat4 {
 	let s = turn[2].x/k
 	let view = mat4(vec4(c, 0.0, s, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(-s, 0.0, c, 0.0), vec4(-(c*eye.x-s*eye.z), -eye.y, -(s*eye.x+c*eye.z), 1.0))
 	if wide>0.0 {
-		return drawn_model.times(mat4(vec4(1.0/wide, 0.0, 0.0, 0.0), vec4(0.0, 1.0/wide, 0.0, 0.0), vec4(0.0, 0.0, -0.01, 0.0), vec4(0.0, 0.0, 0.0, 1.0)), view)
+		return drawn_model.joined(mat4(vec4(1.0/wide, 0.0, 0.0, 0.0), vec4(0.0, 1.0/wide, 0.0, 0.0), vec4(0.0, 0.0, -0.01, 0.0), vec4(0.0, 0.0, 0.0, 1.0)), view)
 	}
-	return drawn_model.times(mat4(vec4(focal, 0.0, 0.0, 0.0), vec4(0.0, focal*1.75, 0.0, 0.0), vec4(0.0, 0.0, -1.002, -1.0), vec4(0.0, 0.0, -0.2, 0.0)), view)
+	return drawn_model.joined(mat4(vec4(focal, 0.0, 0.0, 0.0), vec4(0.0, focal*1.75, 0.0, 0.0), vec4(0.0, 0.0, -1.002, -1.0), vec4(0.0, 0.0, -0.2, 0.0)), view)
 }
 
 fn scene(seed: int, lively, card_fades: bool) -> Trial {
@@ -678,11 +678,11 @@ fn _kept_agrees(seed: int, lively: bool) -> long {
 			q.shapes = []
 			q.counts = model_queue.new_counts()
 			let step = mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), move[3])
-			q.clip = drawn_model.times(clip, step)
-			q.sun.clip = drawn_model.times(sun, move)
+			q.clip = drawn_model.joined(clip, step)
+			q.sun.clip = drawn_model.joined(sun, move)
 			q.eye = q.eye+move[3].xyz
 			if what==0 { c.tint.x = much }
-			if what==1 { c.world = drawn_model.times(c.world, move) }
+			if what==1 { c.world = drawn_model.joined(c.world, move) }
 			if what==2||what==3 {
 				let l = len(c.looks)>0 ? c.looks[0] : c.model.looks[0]
 				l.rough = much

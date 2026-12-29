@@ -314,8 +314,8 @@ fn own_mesh(m: drawn_model.Model, n: drawn_model.Node, level: int) -> int {
 }
 
 fn _sun_sees(q: Queue, world: mat4, low, high: vec3) -> bool {
-	return drawn_model.is_seen(drawn_model.times(q.sun.clip, world), low, high)||
-		q.sun.has_far&&drawn_model.is_seen(drawn_model.times(q.sun.far, world), low, high)
+	return drawn_model.is_seen(drawn_model.joined(q.sun.clip, world), low, high)||
+		q.sun.has_far&&drawn_model.is_seen(drawn_model.joined(q.sun.far, world), low, high)
 }
 
 fn moves(q: Queue, looks: [drawn_model.Look]) -> bool {
@@ -337,7 +337,7 @@ fn is_wanted(q: Queue, d: drawn_model.Draw) -> bool {
 
 fn _is_seen(q: Queue, d: drawn_model.Draw, low, high: vec3) -> bool {
 	if let s = d.still { return drawn_model.is_seen(q.clip, s.low, s.high) }
-	return drawn_model.is_seen(drawn_model.times(q.clip, d.world), low, high)
+	return drawn_model.is_seen(drawn_model.joined(q.clip, d.world), low, high)
 }
 
 fn _is_shaded(q: Queue, d: drawn_model.Draw, low, high: vec3) -> bool {
@@ -497,7 +497,7 @@ fn _held_box(a: Asked, mesh: drawn_model.Mesh, s: drawn_model.Skin) -> _Box {
 	for p in mesh.parts {
 		for j in p.joints {
 			if j>=len(s.nodes) { continue }
-			let bone = drawn_model.times(a.places[s.nodes[j]], s.back[j])
+			let bone = drawn_model.joined(a.places[s.nodes[j]], s.back[j])
 			for c in 0..8 {
 				let x: f32 = c&1!=0 ? p.high.x : p.low.x
 				let y: f32 = c&2!=0 ? p.high.y : p.low.y
@@ -535,7 +535,7 @@ struct _Chain {
 
 fn _place(a: Asked, n: int) -> mat4 {
 	if let s = a.d.still { return s.places[n] }
-	return drawn_model.times(a.d.world, a.places[n])
+	return drawn_model.joined(a.d.world, a.places[n])
 }
 
 // How a node is seen, at which level of detail; `none`: it is not drawn.
@@ -561,7 +561,7 @@ fn show(q: Queue, a: Asked, n: int) -> Shown? {
 	var in_view = a.in_view
 	var in_shadow = a.in_shadow
 	if rigid&&q.culls&&!d.sure.moves {
-		in_view = in_view&&drawn_model.is_seen(drawn_model.times(q.clip, world), base.low-a.margin, base.high+a.margin)
+		in_view = in_view&&drawn_model.is_seen(drawn_model.joined(q.clip, world), base.low-a.margin, base.high+a.margin)
 		in_shadow = in_shadow&&_sun_sees(q, world, base.low-a.margin, base.high+a.margin)
 		if !in_view&&!in_shadow { c.culled += 1 }
 	}
@@ -642,7 +642,7 @@ fn _choose(q: Queue, a: Asked, s: Shown, skinned: bool) -> bool {
 	}
 	if !s.in_view&&!s.in_shadow {
 		// A mirror or a lamp may see it later, from about as far as the eye.
-		let clip = drawn_model.times(q.clip, world)
+		let clip = drawn_model.joined(q.clip, world)
 		let centre = (low+high)*0.5
 		let p = clip*vec4(centre.x, centre.y, centre.z, 1.0)
 		let focal = length(vec3(clip[0][1], clip[1][1], clip[2][1]))
@@ -680,7 +680,7 @@ fn _choose(q: Queue, a: Asked, s: Shown, skinned: bool) -> bool {
 }
 
 fn _pixels(clip, world: mat4, low, high: vec3, error, width, height: f32, from_zero: bool) -> f32 {
-	return screen_box.pixels(drawn_model.times(clip, world), low, high, error, width, height, from_zero)
+	return screen_box.pixels(drawn_model.joined(clip, world), low, high, error, width, height, from_zero)
 }
 
 fn count(q: Queue, a: Asked, s: Shown) {

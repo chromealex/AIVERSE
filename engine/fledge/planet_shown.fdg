@@ -1,0 +1,454 @@
+// The planets of a map as the view has them: the bodies with their ground, where they are at some time, and the ground of one of them with what is asked
+// about it (engine/view/game/GamePlanet.h). Only for the picture; docs/planets.md has the block of a map.
+//
+// GPU-TWIN: exempt, for a few bodies. SIMD: exempt, the same; the grids are made in view_planet.fdg.
+use camera_planet
+use cube_sphere
+use game/num
+use game/surface
+use game/vec
+use game_data as data
+use game_rows as doc
+use math
+use planet_file
+use view_fields as look
+use view_planet as orb
+use world_block
+
+const TWO_PI: f32 = 6.2831855
+const NO_SEA: f32 = -100000000.0 // the height of a sea is above this
+const ORIGIN: f32 = 8192.0 // where the simulation has the first body, and how far apart they are
+const APART: f32 = 4096.0
+
+struct Body {
+	id: str
+	row: planet_file.PlanetRow
+	steps: [i16] // heights of the corners in 1/16
+	flags: [u8] // of the cells
+	detail: [i16] // its own fine heights in 1/256, or empty
+}
+
+struct World {
+	bodies: [Body]
+	start: int
+	forest: str // the block "terraweaveForest" as text, or empty
+	sim: surface.Surface? // of a match: where the bodies are comes from there
+}
+
+fn no_world() -> World = World { bodies: [], start: 0, forest: "", sim: none }
+
+fn has_surface(b: Body) -> bool = b.row.size>0&&b.row.kind!=planet_file.STAR
+fn is_star(b: Body) -> bool = b.row.kind==planet_file.STAR
+fn has_sea(b: Body) -> bool = b.row.sea>NO_SEA
+
+fn find_body(w: World, id: str) -> int {
+	for i in 0..len(w.bodies) { if w.bodies[i].id==id { return i } }
+	return -1
+}
+
+fn of_colour(c: look.Rgb) -> vec3 = vec3(c.r, c.g, c.b)
+fn _colour(v: vec3) -> look.Rgb = look.Rgb { r: v.x, g: v.y, b: v.z }
+fn _f(a: num.Num) -> f32 = f32(num.float(a))
+fn _flat(v: vec.V3) -> vec3 = vec3(_f(v.x), _f(v.y), _f(v.z))
+
+// The middle of a body in the world.
+fn center(w: World, body: int, seconds: f64) -> vec3 {
+	if let s = w.sim {
+		if body>=0&&body<len(s.bodies) { return _flat(surface.body_position(s, body, num.from_steps(long(math.round(seconds*65536.0))))) }
+	}
+	var at = vec3(0.0, 0.0, 0.0)
+	var i = body
+	for _ in 0..16 {
+		if i<0||i>=len(w.bodies) { break }
+		let b = w.bodies[i].row
+		if b.parent<0 { return at+of_colour(b.place) }
+		let turns = f64(b.phase)+(b.period>0.0 ? seconds/f64(b.period) : 0.0)
+		let a = f32((turns-floor(turns))*f64(TWO_PI))
+		at = at+vec3(cos(a), 0.0, sin(a))*b.orbit
+		i = b.parent
+	}
+	return at
+}
+
+// The first star, or -1.
+fn star(w: World) -> int {
+	for i in 0..len(w.bodies) { if is_star(w.bodies[i]) { return i } }
+	return -1
+}
+
+fn _shorts(bytes: [u8]) -> [i16] {
+	let out: [i16] = array(len(bytes)/2, 0)
+	for i in 0..len(out) {
+		let v = int(bytes[2*i])|int(bytes[2*i+1])<<8
+		out[i] = v>=32768 ? v-65536 : v
+	}
+	return out
+}
+
+// Fine heights of a file, two bytes each.
+fn detail_of(bytes: [u8], size, scale: int) -> [i16]! {
+	let fault = planet_file.detail_fault(len(bytes), size, scale)
+	if fault!="" { fail(fault) }
+	return _shorts(bytes)
+}
+
+fn detail_bytes(steps: [i16]) -> [u8] {
+	let out: [u8] = array(2*len(steps), 0)
+	for i in 0..len(steps) {
+		out[2*i] = int(steps[i])&255
+		out[2*i+1] = int(steps[i])>>8&255
+	}
+	return out
+}
+
+// From the block "world" of a map.
+fn load(d: doc.Doc, warn: fn(str)) -> World! {
+	let w = no_world()
+	let block = look.open(d, doc.At { row: 0 })
+	if !look.is_object(d, block.at)||doc.kind_of(d, look.part(block, "bodies"))!=data.LIST { return w }
+	let ids: [str] = []
+	let rows = planet_file.bodies(d, s => push(ids, s), warn)?
+	w.start = planet_file.start(d, rows, ids)
+	let kinds: [i16] = map(range(0, 256), c => world_block.cell_flags(c))
+	for i in 0..len(rows) {
+		let r = rows[i]
+		let b = Body { id: ids[i], row: r, steps: [], flags: [], detail: [] }
+		push(w.bodies, b)
+		if !has_surface(b) { continue }
+		b.steps = array(6*(r.size+1)*(r.size+1), 0)
+		b.flags = array(6*r.size*r.size, 1)
+		planet_file.ground(d, r.ground, r.size, kinds, b.steps, b.flags)?
+		if r.heights<0 { continue }
+		let x = d.rows[r.heights]
+		b.detail = _shorts((x.count>0 ? d.plain : d.text)[x.from..x.to])
+	}
+	return w
+}
+
+// Fine heights that stand in files of the game. `read` gives nothing for one that is not there.
+fn load_details(w: World, d: doc.Doc, read: fn(str) -> [u8]?, warn: fn(str)) {
+	let block = look.open(d, doc.At { row: 0 })
+	if doc.kind_of(d, look.part(block, "bodies"))!=data.LIST { return }
+	for item in doc.list_of(d, look.part(block, "bodies")) {
+		let b = look.open(d, item)
+		let own = look.below(look.below(b, "terrain"), "detail")
+		if !look.is_object(d, own.at)||look.has(own, "blob")||!look.is_text(d, look.part(own, "file")) { continue }
+		let i = find_body(w, look.word(b, "id", ""))
+		if i<0||!has_surface(w.bodies[i])||len(w.bodies[i].detail)>0 { continue }
+		let to = w.bodies[i]
+		let name = look.word(own, "file", "")
+		var fault = $"terrain.detail: cannot read '{name}'"
+		if let bytes = read(name) {
+			fault = planet_file.detail_fault(len(bytes), to.row.size, to.row.own_detail)
+			if fault=="" { to.detail = _shorts(bytes) }
+		}
+		if fault!="" { warn($"world: body '{to.id}': {fault}") }
+	}
+}
+
+fn _plain(kind: int) -> planet_file.PlanetRow {
+	let grey = kind==planet_file.STAR ? look.Rgb { r: 1.0, g: 0.86, b: 0.63 } : look.Rgb { r: 0.8, g: 0.8, b: 0.8 }
+	return planet_file.PlanetRow {
+		kind, size: 0, parent: -1, radius: 32.0, sea: -1000000000.0, shell: 8.0, orbit: 0.0, period: 0.0, phase: 0.0, place: look.Rgb { r: 0.0, g: 0.0, b: 0.0 }, colour: grey
+		air: kind==planet_file.PLANET ? 1 : 0, air_colour: look.Rgb { r: 0.45, g: 0.65, b: 1.0 }, air_height: 0.06, plants: 0.0, plant_size: 0.06, style: -1, detail: 0, roughness: -1.0
+		craters: -1.0, own_detail: 0, ground: -1, heights: -1
+	}
+}
+
+// The bodies of a running match: where they are, how large, their heights and cells from the simulation, only how they look from `seen`.
+fn of_match(s: surface.Surface, flags: [u8], seen: World) -> World {
+	let w = no_world()
+	if len(s.bodies)==0 { return w }
+	w.sim = s
+	w.forest = seen.forest
+	w.start = s.start_body
+	for i in 0..len(s.bodies) {
+		let d = s.bodies[i]
+		let kind = surface.ordinal_body_kind(d.kind)
+		let known = find_body(seen, d.id)
+		var r = known>=0 ? seen.bodies[known].row : _plain(kind)
+		r.kind = kind
+		r.radius = _f(d.radius)
+		r.size = d.face_size
+		// A sea only where the map has one: the simulation has its height everywhere.
+		r.sea = known>=0&&has_sea(seen.bodies[known]) ? _f(d.sea_level) : -1000000000.0
+		r.shell = _f(d.orbit_altitude)
+		r.parent = d.parent
+		r.orbit = _f(d.orbit_radius)
+		r.period = _f(d.orbit_period)
+		r.phase = _f(d.orbit_phase)
+		r.place = _colour(_flat(d.pos))
+		let b = Body { id: d.id, row: r, steps: [], flags: [], detail: known>=0 ? seen.bodies[known].detail : [] }
+		if surface.has_surface(d) {
+			let n = d.face_size
+			b.steps = s.corners[d.corner_base..d.corner_base+6*(n+1)*(n+1)]
+			b.flags = array(6*n*n, 1)
+			for k in 0..len(b.flags) {
+				let c = surface.grid_cell(s, i, k/(n*n), k%n, k/n%n)
+				if c>=0&&c<len(flags) { b.flags[k] = flags[c] }
+			}
+		}
+		push(w.bodies, b)
+	}
+	return w
+}
+
+// Places of the simulation on maps with planets.
+fn anchor(body: int) -> vec3 = vec3(ORIGIN+f32(body)*APART, 0.0, 0.0)
+fn is_on_sphere(p: vec3) -> bool = p.x>=ORIGIN-APART/2.0
+fn body_at(p: vec3) -> int = int(floor((p.x-(ORIGIN-APART/2.0))/APART))
+
+// ---- The ground of a body
+
+// How its fine ground is made; `k` samples for a cell, 0: there is none.
+value struct Detail {
+	k: int
+	relief: orb.OrbRelief
+}
+
+struct Ground {
+	rough: orb.Orb // the corners of the cells
+	fine: orb.Orb? // samples between them
+	relief: orb.OrbRelief
+	flags: [u8]
+	low, high: f32
+}
+
+fn _orb(cells, k: int, radius: f32) -> orb.Orb {
+	let n = 6*(cells*k+1)*(cells*k+1)
+	let zero = vec3(0.0, 0.0, 0.0)
+	return orb.Orb { cells, k, radius, ways: array(n, zero), heights: array(n, 0.0), normals: array(n, zero), same: array(n, 0) }
+}
+
+fn _measure(g: Ground) {
+	let span: [f32] = [1e9, -1e9]
+	orb.span(g.rough.heights, span)
+	if let f = g.fine { orb.span(f.heights, span) }
+	g.low = span[0]
+	g.high = span[1]
+}
+
+fn ground(b: Body) -> Ground {
+	let n = max(1, b.row.size)
+	let o = _orb(n, 1, b.row.radius)
+	orb.corner_ways(n, cube_sphere.sphere(n, num.zero()).edges, o.ways)
+	orb.corners(o, b.steps)
+	let g = Ground { rough: o, fine: none, relief: orb.OrbRelief { rough: 0.05, craters: 0.0, seed: 1 }, flags: b.flags, low: 0.0, high: 0.0 }
+	_measure(g)
+	return g
+}
+
+fn _source(g: Ground, b: Body) -> orb.OrbSource = orb.OrbSource { k: b.row.own_detail, steps: b.detail, flags: g.flags, relief: g.relief }
+
+// Its own fine heights if they are as fine as wanted, else made from the corners.
+fn refine(g: Ground, b: Body, d: Detail) {
+	g.fine = none
+	if d.k<=0 { return }
+	g.relief = d.relief
+	let f = _orb(g.rough.cells, d.k, g.rough.radius)
+	orb.fine(f, g.rough, _source(g, b))
+	g.fine = f
+	_measure(g)
+}
+
+// `areas`: for each face the first column and row and the last ones; none if the last column is before the first.
+fn no_areas() -> [int] = map(range(0, 24), k => k%4<2 ? 0 : -1)
+fn is_area(a: [int], face: int) -> bool = a[4*face+2]>=a[4*face]
+
+// Makes the area of a face reach x0, y0 to x1, y1 too.
+fn widen(a: [int], face, x0, y0, x1, y1: int) {
+	let k = 4*face
+	let some = is_area(a, face)
+	a[k] = some ? min(a[k], x0) : x0
+	a[k+1] = some ? min(a[k+1], y0) : y0
+	a[k+2] = some ? max(a[k+2], x1) : x1
+	a[k+3] = some ? max(a[k+3], y1) : y1
+}
+
+// The same areas, with corners on the edge of a face also on the faces beside it.
+fn over_edges(cells: int, areas: [int]) -> [int] {
+	let ball: cube_sphere.CubeSphere[f32] = cube_sphere.CubeSphere { side: cells, edges: [] }
+	let row = cells+1
+	let out = map(areas, a => a)
+	for face in 0..6 {
+		if !is_area(areas, face) { continue }
+		let k = 4*face
+		for j in areas[k+1]..areas[k+3]+1 {
+			for i in areas[k]..areas[k+2]+1 {
+				if i!=0&&j!=0&&i!=cells&&j!=cells { continue }
+				for d in cube_sphere.same_corners(ball, face, i, j) { widen(out, d/(row*row), d%row, d/row%row, d%row, d/row%row) }
+			}
+		}
+	}
+	return out
+}
+
+fn renew_heights(g: Ground, b: Body, areas: [int]) {
+	orb.renew_corners(g.rough, b.steps, areas)
+	_measure(g)
+}
+
+// The fine ground around corners that have changed.
+fn renew_detail(g: Ground, b: Body, areas: [int]) {
+	if let f = g.fine {
+		orb.renew_fine(f, g.rough, _source(g, b), areas)
+		_measure(g)
+	}
+}
+
+// Takes other fine heights and writes to `areas` where they differ. False if they do not, or are not as many.
+fn take_detail(g: Ground, steps: [i16], areas: [int]) -> bool {
+	for k in 0..24 { areas[k] = k%4<2 ? 0 : -1 }
+	if let f = g.fine {
+		if len(steps)!=len(f.heights) { return false }
+		if !orb.taken(f, steps, areas) { return false }
+		_measure(g)
+		return true
+	}
+	return false
+}
+
+fn detail_scale(g: Ground) -> int {
+	if let f = g.fine { return f.k }
+	return 0
+}
+
+// What is drawn.
+fn drawn(g: Ground) -> orb.Orb = g.fine??g.rough
+fn grid(g: Ground) -> int = orb.side(drawn(g))
+
+fn cell_flags(g: Ground, face, x, y: int) -> int {
+	let i = (face*g.rough.cells+y)*g.rough.cells+x
+	return i<len(g.flags) ? int(g.flags[i]) : 1
+}
+
+fn height_at(g: Ground, d: vec3) -> f32 = orb.height(drawn(g), d)
+fn rough_height_at(g: Ground, d: vec3) -> f32 = orb.height(g.rough, d)
+fn normal_at(g: Ground, d: vec3) -> vec3 = orb.normal(drawn(g), d)
+
+fn surface_point(g: Ground, d: vec3) -> vec3 {
+	let way = orb.unit(d)
+	return way*(g.rough.radius+height_at(g, way))
+}
+
+// How far a line from the place `o` along `d` goes to the ground or the sea; below 0 if it meets none.
+fn hit(g: Ground, o, d: vec3, sea: f32) -> f32 = orb.hit(drawn(g), o, d, g.high, sea)
+
+// ---- The camera over them
+
+struct Camera {
+	orbit: camera_planet.PlanetOrbit
+	seen: camera_planet.PlanetCamera
+	body: int
+}
+
+fn _start_orbit() -> camera_planet.PlanetOrbit = camera_planet.PlanetOrbit {
+	pitch: 0.95, distance: 24.0, nearest: 6.0, fov: 0.75, to: vec3(0.0, 1.0, 0.0), ahead: vec3(0.0, 0.0, -1.0), radius: 1.0, farthest: 1000.0, ball: 0.0, system: 0.0
+	origin: vec3(0.0, 0.0, 0.0), right: vec3(1.0, 0.0, 0.0), up: vec3(0.0, 1.0, 0.0), back: vec3(0.0, 0.0, 1.0), fresh: true, placed: false, moving: false
+}
+
+fn camera() -> Camera = Camera { orbit: _start_orbit(), seen: camera_planet.PlanetCamera { pitch: 0.95, near_end: 0.25, far_end: 1000.0 }, body: 0 }
+
+// Starts over `body` in the direction `to`, or if that is nothing in the middle of its face 2, with north ahead.
+fn reset(c: Camera, w: World, body: int, g: Ground?, seconds: f64, to: vec3) {
+	c.body = body
+	var d = to
+	if dot(to, to)<=0.0 {
+		d = vec3(0.0, 1.0, 0.0)
+		if let s = g { d = orb.way_to(s.rough.cells, 2, f32(s.rough.cells)*0.5, f32(s.rough.cells)*0.5) }
+	}
+	c.orbit = camera_planet.place(c.orbit, d, vec3(0.0, 0.0, -1.0))
+	c.orbit.distance = 24.0
+	c.orbit.pitch = 0.95
+	update_camera(c, w, g, seconds, 0.0)
+}
+
+// Goes over to another body with an ease.
+fn focus(c: Camera, body: int) {
+	if body==c.body { return }
+	c.body = body
+	c.orbit.moving = true
+}
+
+fn update_camera(c: Camera, w: World, g: Ground?, seconds: f64, dt: f32) {
+	if c.body<0||c.body>=len(w.bodies) { c.body = w.start }
+	if c.body<0||c.body>=len(w.bodies) { return }
+	let b = w.bodies[c.body].row
+	var root = 0 // the middle of the system: the first body that stands still
+	for i in 0..len(w.bodies) {
+		if w.bodies[i].row.parent<0 {
+			root = i
+			break
+		}
+	}
+	var high: f32 = 0.0
+	if let s = g { high = max(height_at(s, c.orbit.to), b.sea>NO_SEA ? b.sea : -1000000000.0) }
+	let middle = center(w, root, seconds)
+	var size: f32 = b.radius*4.0
+	for i in 0..len(w.bodies) { size = max(size, length(center(w, i, seconds)-middle)+w.bodies[i].row.radius) }
+	let step = camera_planet.update(c.orbit, camera_planet.PlanetSeen { middle: center(w, c.body, seconds), radius: b.radius, ground: high, system_middle: middle, system_size: size }, dt)
+	c.orbit = step.orbit
+	c.seen = step.camera
+}
+
+// ---- The frame of the view: a turn of the world and its origin
+
+value struct Frame {
+	origin, right, up, back: vec3
+}
+
+fn frame(o: camera_planet.PlanetOrbit) -> Frame = Frame { origin: o.origin, right: o.right, up: o.up, back: o.back }
+fn turn_in(f: Frame, d: vec3) -> vec3 = vec3(dot(d, f.right), dot(d, f.up), dot(d, f.back))
+fn turn_out(f: Frame, d: vec3) -> vec3 = f.right*d.x+f.up*d.y+f.back*d.z
+fn to_view(f: Frame, p: vec3) -> vec3 = turn_in(f, p-f.origin)
+fn to_world(f: Frame, p: vec3) -> vec3 = f.origin+turn_out(f, p)
+fn turning(f: Frame) -> mat4 = mat4(vec4(f.right.x, f.up.x, f.back.x, 0.0), vec4(f.right.y, f.up.y, f.back.y, 0.0), vec4(f.right.z, f.up.z, f.back.z, 0.0), vec4(0.0, 0.0, 0.0, 1.0))
+
+// ---- Fog of war
+
+// Blurs a field with a byte for each cell of a map with planets: over the edges of faces, but not into another body.
+struct Blur {
+	of: surface.Surface
+	r: int
+	around: [[int]] // for each body
+}
+
+fn blur(s: surface.Surface) -> Blur = Blur { of: s, r: -1, around: [] }
+
+fn blurred(b: Blur, field: [u8], r: int) {
+	let s = b.of
+	if r<=0||len(field)!=s.w*s.h { return }
+	if r!=b.r||len(b.around)!=len(s.bodies) {
+		b.r = r
+		b.around = map(s.bodies, d => surface.has_surface(d) ? orb.around(s.w, d.row_base, d.face_size, r) : [])
+	}
+	let was = field[0..len(field)]
+	for i in 0..len(s.bodies) {
+		let d = s.bodies[i]
+		if len(b.around[i])>0 { orb.blur(was, field, b.around[i], s.w, d.row_base, d.face_size, r) }
+	}
+}
+
+test "a system with a moon" {
+	let text = @"{""start"":""b"",""bodies"":[{""id"":""a"",""kind"":""star"",""radius"":9},{""id"":""b"",""faceSize"":2,""radius"":20,""seaLevel"":1,""orbit"":{""around"":""a"",""radius"":100,""period"":8},
+""terrain"":{""detail"":{""scale"":1,""file"":""x""}}}]}"
+	let said: [str] = []
+	let d = doc.open(data.bytes_of(text))?
+	let w = load(d, s => push(said, s))?
+	assert len(w.bodies)==2&&w.start==1&&star(w)==0&&len(said)==0
+	assert length(center(w, 1, 2.0)-vec3(0.0, 0.0, 100.0))<0.001&&length(center(w, 1, 9.0)-center(w, 1, 1.0))<0.001
+	load_details(w, d, s => detail_bytes(map(range(0, 54), k => k*31-600)), s => push(said, s))
+	assert len(said)==0&&len(w.bodies[1].detail)==54&&w.bodies[1].detail[1]==-569
+	load_details(load(d, s => push(said, s))?, d, s => none, s => push(said, s))
+	assert len(said)==1
+	let g = ground(w.bodies[1])
+	refine(g, w.bodies[1], Detail { k: 3, relief: orb.OrbRelief { rough: 0.05, craters: 0.0, seed: 3 } })
+	assert detail_scale(g)==3&&grid(g)==6&&g.high<4.1&&g.low>-2.4
+	let c = camera()
+	reset(c, w, 1, g, 0.0, vec3(0.0, 0.0, 0.0))
+	c.orbit.distance = 6.0
+	update_camera(c, w, g, 0.0, 0.0)
+	let f = frame(c.orbit)
+	assert length(to_world(f, to_view(f, vec3(3.0, 4.0, 5.0)))-vec3(3.0, 4.0, 5.0))<0.001
+	assert abs(length(f.origin-center(w, 1, 0.0))-20.0-max(height_at(g, c.orbit.to), 1.0))<0.001
+}

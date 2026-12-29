@@ -342,12 +342,12 @@ fn preview(s: Sources, key: str, d: drawn_model.Draw, clusters: strata_model.Str
 		}
 		let mesh = m.nodes[id].mesh
 		if mesh<0 { continue }
-		let world = drawn_model.times(d.world, m.rest[id])
+		let world = drawn_model.joined(d.world, m.rest[id])
 		for part in clusters.parts {
 			if part.mesh!=mesh { continue }
 			let shaded = p.sun_shines&&p.sun_size>0&&d.flags&drawn_model.NO_SHADOW==0&&part.material<len(m.looks)&&m.looks[part.material].casts
 			for sun in shaded ? [false, true] : [false] {
-				let ask = strata_view.usual(drawn_model.times(sun ? p.sun : p.view, world), sun ? p.sun_size : p.width, sun ? p.sun_size : p.height)
+				let ask = strata_view.usual(drawn_model.joined(sun ? p.sun : p.view, world), sun ? p.sun_size : p.width, sun ? p.sun_size : p.height)
 				let pixels = sun ? p.sun_pixels : p.pixels
 				ask.zero = p.zero
 				ask.pixels = pixels-pixels==0.0&&pixels>0.0 ? pixels : 1.0

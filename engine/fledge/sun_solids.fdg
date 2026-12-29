@@ -35,7 +35,7 @@ fn box(m: drawn_model.Model, world: mat4, places: [mat4]) -> sun_shadow.ShadowBo
 		if n.skin>=0 { return _nowhere() }
 		if n.mesh<0 { continue }
 		if n.mesh>=len(m.meshes)||m.meshes[n.mesh].bends { return _nowhere() }
-		let placed = drawn_model.times(world, places[i])
+		let placed = drawn_model.joined(world, places[i])
 		for p in m.meshes[n.mesh].parts {
 			if p.shapes!=0||len(p.joints)>0 { return _nowhere() }
 			if p.count!=0 { e = sun_sources.with(e, p.low, p.high, placed) }

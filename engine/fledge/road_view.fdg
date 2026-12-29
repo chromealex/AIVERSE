@@ -750,7 +750,7 @@ fn draws[T: real.Real](v: View[T], s: Shown[T]) -> [drawn_model.Draw] {
 	}
 	for p in s.scene.standing {
 		if let m = s.scene.models[p.model].model {
-			let d = drawn_model.new_draw(m, drawn_model.times(shift, p.at))
+			let d = drawn_model.new_draw(m, drawn_model.joined(shift, p.at))
 			d.flags = drawn_model.STATIC
 			push(out, d)
 		}
@@ -813,7 +813,7 @@ fn _receipt[T: real.Real](v: View[T], s: Shown[T], now: Now, change: u64) -> sun
 	for m in s.scene.pieces { if !sun_solids.add(out, m, shift, false) { return none } }
 	for p in s.scene.standing {
 		if let m = s.scene.models[p.model].model {
-			if !sun_solids.add(out, m, drawn_model.times(shift, p.at), false) { return none }
+			if !sun_solids.add(out, m, drawn_model.joined(shift, p.at), false) { return none }
 		} else {
 			return none
 		}

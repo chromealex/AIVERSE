@@ -1,0 +1,145 @@
+// What the parts of a view that draw in a way of their own (planets, land, shores, liquids) need from the renderer of the scene: the camera, the light,
+// how good the picture is, and lists of draws that it does when their pass has begun (drawCustom..., bindLitFrame and others of engine/render/Renderer3D.h).
+// Whoever owns the renderer fills it for each view; nothing here draws. CPU-ONLY: a few values for each view.
+use drawn_model
+use gpu
+use gpu_draw
+use mesh_draw
+use process
+
+// MaterialQuality and ShadowQuality of the renderer
+const LOW = 0
+const MEDIUM = 1
+const HIGH = 2
+const NO_SHADOWS = 0
+
+// Of render::Lighting what these parts read or change.
+struct Light {
+	sun: vec3 // the way to it
+	sun_power: f32
+	sun_colour, sky_colour, ground_colour, fog_colour: vec3
+	fog: f32
+	land_shadow_far, land_shadow_soft: f32
+	sky_dome: bool
+	snow: f32
+}
+
+fn light() -> Light = Light {
+	sun: vec3(0.55, 1.0, 0.35), sun_power: 1.05, sun_colour: vec3(1.0, 0.93, 0.8), sky_colour: vec3(0.5, 0.58, 0.7), ground_colour: vec3(0.33, 0.29, 0.23)
+	fog_colour: vec3(0.62, 0.7, 0.8), fog: 0.0025, land_shadow_far: 96.0, land_shadow_soft: 0.05, sky_dome: false, snow: 0.0
+}
+
+// Light that was worked out before: where a surface is on its page.
+struct Baked {
+	place: vec4 // scale and shift
+	light, mask: int // textures; `mask` 0: none
+	mode, power: f32
+}
+
+// A mesh of buffers that rays may meet and that is drawn again with the same depth.
+struct RayPiece {
+	owner: long // nothing else of the part has it
+	revision: u64
+	points, corners: int // buffers
+	stride: int
+	count, indices: long
+	world: mat4
+}
+
+struct Program { vertex, fragment, metal: str }
+
+struct Host {
+	g: gpu.Gpu
+	clip: mat4 // from the world to clip space
+	unclip: mat4 // back from there, without shifts of a pixel for smooth edges
+	eye: vec3
+	fov: f32
+	wide, high: int // of the picture of the scene
+	light: Light
+	materials, shadows: int
+	card_materials: int // the best that this card should have: Renderer3D::defaultMaterialQualityFor
+	touch: bool
+	text: fn(str) -> Program // one of the programs that tools/fledge/shaders.py made, as "planet/plain"
+	picture: fn(str) -> int // a texture that repeats, or 0
+	baked: fn(str, int) -> Baked? // by the name of what was baked and the number of its part
+	bind_lit: fn() // binds the frame, the shadows and the lights for a program that reads them
+	clock: fn() -> f64 // seconds
+	opaque: [fn()] // draws of this view, in the order in which they are done
+	clear: [fn()] // after all that is seen through
+	shadow: [fn()] // into the map of the sun
+	meshes: [mesh_draw.MeshDraw]
+	line: fn(vec3, vec3, long)
+	corners: Corners? // somebody makes shadows in corners from what is solid
+	say: fn(str) // for the log
+}
+
+// Shadows in corners need all that is solid: each draw either says what rays meet, or refuses.
+struct Corners {
+	draw: fn(fn(), [RayPiece], fn() -> bool) // the draw, its pieces, and the same draw again for a picture without those shadows
+	behind: fn(fn()) // a draw behind all that is solid
+	refuse: fn()
+}
+
+fn env(name: str) -> str = process.env(name)??""
+
+fn program(h: Host, name, label: str, textures, uniforms: int) -> int {
+	let t = h.text(name)
+	return gpu_draw.create_shader(h.g, gpu_draw.shader_desc(t.vertex, t.fragment, t.metal, label, textures, uniforms))
+}
+
+// A texture of one point.
+fn dot_texture(g: gpu.Gpu, r: int, a: int, label: str) -> int {
+	return gpu_draw.create_texture(g, gpu_draw.texture_desc(1, 1, gpu_draw.RGBA8, gpu_draw.LINEAR|gpu_draw.REPEAT, label), [r, r, r, a])
+}
+
+fn drop_buffer(g: gpu.Gpu, buffer: int) { if buffer!=0 { gpu.destroy_buffer(g, buffer) } }
+fn drop_texture(g: gpu.Gpu, texture: int) { if texture!=0 { gpu_draw.destroy_texture(g, texture) } }
+fn drop_shader(g: gpu.Gpu, shader: int) { if shader!=0 { gpu_draw.destroy_shader(g, shader) } }
+fn drop_pipeline(g: gpu.Gpu, pipeline: int) { if pipeline!=0 { gpu_draw.destroy_pipeline(g, pipeline) } }
+
+fn put(to: [f32], at: int, v: vec3, w: f32) {
+	to[at] = v.x
+	to[at+1] = v.y
+	to[at+2] = v.z
+	to[at+3] = w
+}
+
+fn put4(to: [f32], at: int, v: vec4) {
+	to[at] = v.x
+	to[at+1] = v.y
+	to[at+2] = v.z
+	to[at+3] = v.w
+}
+
+fn put_matrix(to: [f32], at: int, m: mat4) { for i in 0..4 { put4(to, at+4*i, m[i]) } }
+
+fn turned(m: mat4, v: vec3) -> vec3 = vec3(
+	m[0].x*v.x+m[1].x*v.y+m[2].x*v.z, m[0].y*v.x+m[1].y*v.y+m[2].y*v.z, m[0].z*v.x+m[1].z*v.y+m[2].z*v.z
+)
+
+fn moved_to(m: mat4, p: vec3) -> mat4 = mat4(m[0], m[1], m[2], vec4(p.x, p.y, p.z, m[3].w))
+
+fn unit(a: vec3) -> vec3 {
+	let size: f32 = length(a)
+	if size<=1.0e-8 { return vec3(0.0, 1.0, 0.0) }
+	let k: f32 = 1.0/size
+	return a*k
+}
+
+fn _byte(v: f32) -> int = v<=0.0 ? 0 : (v>=1.0 ? 255 : int(v*255.0+0.5))
+fn packed(c: vec3, a: f32) -> u32 = u32(_byte(c.x)|_byte(c.y)<<8|_byte(c.z)<<16)|u32(_byte(a))<<24
+
+// A mesh in one colour, as large in all directions.
+fn ball_draw(shape: mesh_draw.Shape, at: vec3, size: f32, colour: vec4, asks: int, shine, glow: f32) -> mesh_draw.MeshDraw = mesh_draw.MeshDraw {
+	shape, model: [size, 0.0, 0.0, 0.0, 0.0, size, 0.0, 0.0, 0.0, 0.0, size, 0.0, at.x, at.y, at.z, 1.0], colour, asks, shine, glow, water: none
+}
+
+const GLOWS = drawn_model.UNLIT|drawn_model.NO_SHADOW
+const NO_SHADOW = drawn_model.NO_SHADOW
+
+test "numbers for a program" {
+	let to: [f32] = array(20, 0.0)
+	put_matrix(to, 4, moved_to(mat4(vec4(1.0, 2.0, 3.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0)), vec3(7.0, 8.0, 9.0)))
+	assert to[4]==1.0&&to[5]==2.0&&to[16]==7.0&&to[18]==9.0&&to[19]==1.0
+	assert packed(vec3(1.0, 0.5, -1.0), 1.0)==u32(0xff0080ff)
+}

@@ -164,7 +164,7 @@ fn still(m: drawn_model.Model, world: mat4) -> drawn_model.Still {
 		if let g = l.graph { moves = moves||g.moves }
 	}
 	let s = drawn_model.Still { places: [], offsets: [], low: vec3(1e30), high: vec3(-1e30), moves: moves }
-	for r in m.rest { push(s.places, drawn_model.times(world, r)) }
+	for r in m.rest { push(s.places, drawn_model.joined(world, r)) }
 	var first: long = 0
 	for mesh in m.meshes {
 		push(s.offsets, first)

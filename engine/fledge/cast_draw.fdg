@@ -87,7 +87,7 @@ fn bend(m: drawn_model.Model, k: holes.Kept, n, part: int, p: drawn_model.Part, 
 			push(x.joints, turn)
 		}
 	} else {
-		whole = drawn_model.times(world, places[n])
+		whole = drawn_model.joined(world, places[n])
 		if !moved_vertices.plain(whole) { return none }
 	}
 	let shares = len(shapes)>0 ? shapes[n] : node.bent
@@ -270,7 +270,7 @@ fn _part(a: Ask, d: _Drawn, n, mesh, i: int, l: drawn_model.Look, limit: int, pr
 		if let sides = corners(mesh, i) {
 			if len(sides)!=count { return false }
 			let places = array(count, vec3(0.0))
-			var world = drawn_model.times(d.world, d.places[n])
+			var world = drawn_model.joined(d.world, d.places[n])
 			var how = kind
 			if d.bends {
 				if let b = bend(m, d.k, n, i, p, d.places, d.shapes, d.world, true) {
