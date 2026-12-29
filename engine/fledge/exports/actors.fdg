@@ -1,4 +1,5 @@
 // People that are put together from several skeletons and what actors do (engine/character/vivid, engine/actor).
+use authored_ground
 use building_route
 use decimate
 use face_card
@@ -9,6 +10,7 @@ use flights
 use follow_rig
 use game_data
 use gpu
+use ground_stream
 use house_panes
 use lift_frames
 use lift_passage
@@ -33,6 +35,8 @@ use rules_doc
 use sculpt_draw
 use sculpt_ids
 use sculpt_sent
+use snow_cover
+use sparse_ground
 use vectors
 
 // Walks (engine/character/vivid/HumanWalkPreview.h).
@@ -440,3 +444,35 @@ fn _edits_book(texts: [u8], spots: [game_data.TextSpot]) -> rules_doc.Book[real.
 @export(nemi_fdg_lift_ask_good) fn lift_ask_good(a: lift_frames.LiftAsk) -> bool = lift_frames.good_ask(a)
 @export(nemi_fdg_lift_ask_packed) fn lift_ask_packed(a: lift_frames.LiftAsk) -> [u8] = lift_frames.ask_packed(a)
 @export(nemi_fdg_lift_ask_read) fn lift_ask_read(from: [u8]) -> lift_frames.LiftAsk! = lift_frames.ask_read(from)
+
+// Tiles of a large ground (engine/world/TerraWeaveStreaming.h, TerraWeaveSparseTerrainAuthoring.h, TerraWeaveWorldHeightSource.h) and how snow on
+// it looks (engine/render/TerraWeaveSnowVisualPolicy.h).
+@export(nemi_fdg_stream_good) fn stream_good(r: ground_stream.StreamRules) -> bool = ground_stream.good_rules(r)
+@export(nemi_fdg_stream_fault) fn stream_fault(r: ground_stream.StreamRules, eyes: [ground_stream.StreamEye]) -> int = ground_stream.fault(r, eyes)
+@export(nemi_fdg_stream_plan) fn stream_plan(r: ground_stream.StreamRules, eyes: [ground_stream.StreamEye], before: [ground_stream.GroundSquare], s: [long]) -> [ground_stream.GroundSquare] = ground_stream.plan(r, eyes, before, s)
+@export(nemi_fdg_ground_fineness_fault) fn ground_fineness_fault(f: sparse_ground.GroundFineness) -> int = sparse_ground.fineness_fault(f)
+@export(nemi_fdg_ground_tile_at) fn ground_tile_at(x, z: long, metres: int, out: [int]) -> bool {
+	if let t = sparse_ground.tile_at(x, z, metres) {
+		out[0] = t.x
+		out[1] = t.z
+		return true
+	}
+	return false
+}
+@export(nemi_fdg_ground_touched) fn ground_touched(tiles: [ground_stream.GroundSquare], x, z: long, radius, metres: int, fault: [int]) -> [ground_stream.GroundSquare] = sparse_ground.touched(tiles, x, z, radius, metres, fault)
+@export(nemi_fdg_ground_in_order) fn ground_in_order(tiles: [ground_stream.GroundSquare], metres: int) -> bool = sparse_ground.put_in_order(tiles, metres)
+@export(nemi_fdg_ground_flat) fn ground_flat(x, z, metres, probe: int, dug: [int], ask: fn(long, long) -> int) -> bool = sparse_ground.flat(x, z, metres, probe, dug, ask)
+@export(nemi_fdg_ground_views) fn ground_views(tiles: [ground_stream.GroundSquare], x, z: long, metres: int, f: sparse_ground.GroundFineness, most: long, flat: fn(int, int) -> bool) -> [sparse_ground.GroundView] {
+	return sparse_ground.views(tiles, x, z, metres, f, most, flat)
+}
+@export(nemi_fdg_ground_stitch) fn ground_stitch(heights: [int], n, west, east, north, south: int) -> bool = sparse_ground.stitch(heights, n, west, east, north, south)
+@export(nemi_fdg_authored_height) fn authored_height(heights: [int], n: int, x, z, side, whole: long) -> int = authored_ground.height(heights, n, x, z, side, whole)
+@export(nemi_fdg_authored_slope) fn authored_slope(x, z, side, reach: long, least: int, ask: fn(long, long) -> long, out: [int]) -> bool = authored_ground.slope(x, z, side, reach, least, ask, out)
+@export(nemi_fdg_authored_covered) fn authored_covered(tiles: [int], side, x0, z0, x1, z1, most: long, good: [int]) -> [long] {
+	let out: [long] = []
+	good[0] = authored_ground.covered(tiles, side, x0, z0, x1, z1, most, out) ? 1 : 0
+	return out
+}
+@export(nemi_fdg_snow_cover_buckets) fn snow_cover_buckets(depth: [u16], n: int, out: [u8]) -> bool = snow_cover.buckets(depth, n, out)
+@export(nemi_fdg_snow_cover_bucket) fn snow_cover_bucket(a, b, c: int) -> int = snow_cover.bucket(a, b, c)
+@export(nemi_fdg_snow_cover_buries) fn snow_cover_buries(high: f32, depth: int, wind: bool) -> bool = snow_cover.buries(high, depth, wind)
