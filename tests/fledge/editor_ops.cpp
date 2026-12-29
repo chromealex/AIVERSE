@@ -165,5 +165,15 @@ int main() {
           R"({"file":"ui/screens/a.rml","issue":"no data-model: put <div class=\"root\" data-model=\"meta\"> around the content"},)"
           R"({"file":"ui","issue":"screen 'b' is used but ui/screens/b.rml does not exist"},)"
           R"({"file":"ui/screens/a.rml","issue":"text 'no.text' is missing in lang/en.json"}],"screens":1,"summary":"UI: замечаний 4"}})");
+    // Plugins of Studio (studio_plugins.fdg): the next one to load has all that it needs; a disabled one is not in the list of the page.
+    check(step("studio_plugins", "next", R"({"from":0,"ready":[],"pending":[{"id":"aa","reason":"","needs":[["bb",">=2.0.0"]],"plan":{}},)"
+                                         R"({"id":"bb","reason":"","needs":[],"plan":{}}]})", "{}"), R"({"at":1,"reason":""})");
+    check(step("studio_plugins", "next", R"({"from":0,"ready":[{"id":"bb","version":"1.0.0","title":"B","loaded":true}],)"
+                                         R"("pending":[{"id":"aa","reason":"","needs":[["bb",">=2.0.0"]],"plan":{}}]})", "{}"),
+          R"({"at":0,"reason":"Needs B >=2.0.0; installed 1.0.0."})");
+    check(step("studio_plugins", "pages", R"({"state":"{\"disabled\":[\"aa\"]}","found":[{"id":"aa","link":false,"plugin":)"
+                                          R"("{\"id\":\"aa\",\"abi\":\"aiverse-studio-plugin-1\",\"version\":\"1.0.0\",\"trust\":\"trusted\",\"entry\":{\"ui\":\"m.js\"}}"}]})",
+               "{}"), "[]");
+    check(step("studio_plugins", "arguments", R"({"action":"install","id":"A"})", "{}"), "! Invalid plugin id");
     std::puts("editor ops: ok");
 }

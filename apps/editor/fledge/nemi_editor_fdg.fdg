@@ -55,6 +55,7 @@ use project_steps as project
 use relief
 use replays
 use resource_repair as repair
+use studio_plugins
 use surface_proxy as proxy
 use ui_art
 use ui_controls
@@ -1500,6 +1501,7 @@ fn _ops(group: str) -> [ops.Op] {
 		"packages" => package_ops.table()
 		"port" => port_ops.table()
 		"project" => project_ops.table()
+		"studio_plugins" => studio_plugins.table()
 		"ui" => ui_ops.table()
 		_ => []
 	}
