@@ -63,7 +63,7 @@ static void testMicrofacets(){
     const float3 V{0,0,1},L=normalize(float3{.65f,0,.76f}),H=normalize(L+V);
     constexpr float rough=.4f;
     const float a=rough*rough,a2=a*a,d=H.z*H.z*(a2-1.f)+1.f;
-    const float D=a2/(microfacetPi*d*d),k=(rough+1.f)*(rough+1.f)*.125f;
+    const float D=a2/(3.14159265f*d*d),k=(rough+1.f)*(rough+1.f)*.125f;
     const float vis=.25f/((L.z*(1.f-k)+k)*(V.z*(1.f-k)+k));
     const float isotropic=D*vis;
     NEMI_TEST_CHECK(microfacetDirectLobe(D,vis,rough,0.f,H,L,V)==isotropic);

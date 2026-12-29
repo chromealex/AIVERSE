@@ -3,7 +3,7 @@ name: meta-social
 description: Add configurable Nemi leaderboards and chat channels using the reusable C++ social policies and explicit backend boundaries.
 ---
 
-- Read `engine/meta/Social.h` and rating/chat sections of `docs/meta-game.md`.
+- Read `engine/fledge/meta_boards.fdg`, `meta_chats.fdg` and rating/chat sections of `docs/meta-game.md`.
 - Pick scope, ascending, update best/latest/sum, rank ordinal/competition/dense, season schedule and limits. Use page/around; account for revision changes across pages.
 - Submit verified match results with stable operation IDs. Do not trust a client score. For large boards put sorted indexes in the backend; the local implementation sorts its in-memory scope.
 - Create a Chat per channel. Supply authorization for read/send/delete/report and optional content moderation. Bind actor/viewer to authenticated identity in the host.

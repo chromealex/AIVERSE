@@ -1,0 +1,148 @@
+// Leaderboards with seasons. One object per board and region or clan; the caller stores it as JSON. A host that is
+// trusted sends the scores: this is no protection against cheating.
+
+use json
+use meta_data as base
+use meta_config as rules
+use meta_economy as purse
+
+struct Score {
+	player: str
+	score: long
+	rank: int
+}
+
+struct Page {
+	revision: long
+	total: int
+	entries: [Score]
+}
+
+fn check_rules(b: json.Value) -> !base.Refusal {
+	rules.only(b, "board", ["ascending", "update", "rank", "minimum", "maximum", "maxPlayers", "season", "metadata"])?
+	rules.metadata(b, "board")?
+	rules.maybe_flag(b, "ascending", "board")?
+	rules.maybe_number(b, "minimum", "board", -base.MOST, base.MOST)?
+	rules.maybe_number(b, "maximum", "board", -base.MOST, base.MOST)?
+	rules.maybe_number(b, "maxPlayers", "board", 1, 10000000)?
+	base.need(base.whole(b, "minimum")<=base.whole_or(b, "maximum", base.MOST), base.Invalid, "meta board: minimum > maximum")?
+	base.need(!base.has_field(b, "update")||contains(["best", "latest", "sum"], base.text(b, "update")), base.Invalid, "meta board: unknown update")?
+	base.need(!base.has_field(b, "rank")||contains(["ordinal", "competition", "dense"], base.text(b, "rank")), base.Invalid, "meta board: unknown rank")?
+	rules.schedule(b["season"], "board.season")?
+}
+
+fn new_board() -> json.Value {
+	let b = base.nothing()
+	base.put(b, "version", base.number(1))
+	base.put(b, "revision", base.number(0))
+	base.put(b, "seasons", json.Arr([]))
+	base.put(b, "receipts", base.nothing())
+	return b
+}
+
+fn _scores(b: json.Value, season: long) -> json.Value {
+	for s in json.items(b["seasons"]) {
+		if base.whole(s, "season")==season { return s["scores"] }
+	}
+	return json.Null
+}
+
+// Writes a score down; the board stays as it was when this refuses.
+fn submit(how, b: json.Value, player: str, score, now: long, operation: str) -> base.Code!base.Refusal {
+	base.need(player!=""&&operation!=""&&len(operation)<=512&&purse.valid_time(now), base.Invalid, "submission")?
+	let when = how["season"]
+	let season = purse.season(when, now)
+	let body = json.write(json.Arr([json.Str(player), base.number(score), base.number(season)]))
+	if base.has_field(b["receipts"], operation) {
+		base.need(base.text(b["receipts"], operation)==body, base.Conflict, "operation")?
+		return base.Duplicate
+	}
+	base.need(purse.active(when, now), base.Unavailable, "season")?
+	let low = base.whole(how, "minimum")
+	let high = base.whole_or(how, "maximum", base.MOST)
+	base.need(score>=low&&score<=high, base.Invalid, "score")?
+	let scores = _scores(b, season)
+	let known = base.has_field(scores, player)
+	base.need(known||long(base.size(scores))<base.whole_or(how, "maxPlayers", 100000), base.Limit, "players")?
+	var after = score
+	if known {
+		let before = base.whole(scores, player)
+		if base.text(how, "update")=="sum" {
+			after = before+score
+		} else if base.text(how, "update")!="latest" {
+			after = base.flag(how, "ascending") ? min(score, before) : max(score, before)
+		}
+	}
+	let revision = base.whole(b, "revision")
+	base.need(after>=low&&after<=high&&revision<base.MOST, base.Limit, "score/revision")?
+	if base.is_object(scores) {
+		base.put(scores, player, base.number(after))
+	} else {
+		let made = base.nothing()
+		base.put(made, "season", base.number(season))
+		base.put(base.inner(made, "scores"), player, base.number(after))
+		let seasons = json.items(b["seasons"])
+		push(seasons, made)
+		sort_by(seasons, s => base.whole(s, "season"))
+	}
+	base.put(base.inner(b, "receipts"), operation, json.Str(body))
+	base.put(b, "revision", base.number(revision+1))
+	return base.Ok
+}
+
+// Places `offset` to `offset+limit` of the season at `now`, of these players only if there are any: friends, a clan.
+fn page(how, b: json.Value, now: long, offset, limit: int, players: {str: bool}) -> Page {
+	let out = Page { revision: base.whole(b, "revision"), total: 0, entries: [] }
+	if !purse.valid_time(now) { return out }
+	let scores = _scores(b, purse.season(how["season"], now))
+	let rows: [Score] = []
+	for id in base.names(scores) {
+		if len(players)==0||has(players, id) { push(rows, Score { player: id, score: base.whole(scores, id), rank: 0 }) }
+	}
+	let up = base.flag(how, "ascending")
+	sort_by(rows, r => up ? r.score : -r.score)
+	let rank_by = base.text(how, "rank")
+	var rank = 0
+	for i in 0..len(rows) {
+		if rank_by=="ordinal" {
+			rank = i+1
+		} else if i==0||rows[i].score!=rows[i-1].score {
+			rank = rank_by=="dense" ? rank+1 : i+1
+		}
+		rows[i].rank = rank
+	}
+	out.total = len(rows)
+	let from = min(max(offset, 0), out.total)
+	out.entries = rows[from..from+min(max(limit, 0), out.total-from)]
+	return out
+}
+
+fn around(how, b: json.Value, now: long, player: str, radius: int, players: {str: bool}) -> Page {
+	let all = page(how, b, now, 0, 2147483647, players)
+	for i in 0..len(all.entries) {
+		if all.entries[i].player==player {
+			let from = max(0, i-radius)
+			let to = min(len(all.entries), from+min(radius, len(all.entries))*2+1)
+			all.entries = all.entries[from..to]
+			return all
+		}
+	}
+	all.entries = []
+	return all
+}
+
+fn check_board(how, b: json.Value) -> !base.Refusal {
+	base.need(base.is_object(b)&&base.whole(b, "version")==1&&base.is_list(b["seasons"])&&base.is_object(b["receipts"]), base.Invalid, "board snapshot")?
+	base.amount(b["revision"])?
+	let seen: {long: bool} = {}
+	for s in json.items(b["seasons"]) {
+		let season = base.integer(s["season"], -1, base.MOST)?
+		base.need(!has(seen, season)&&base.is_object(s["scores"])&&long(base.size(s["scores"]))<=base.whole_or(how, "maxPlayers", 100000), base.Invalid, "season")?
+		seen[season] = true
+		for id in base.names(s["scores"]) {
+			base.need(id!="", base.Invalid, "player")?
+			let _ = base.integer(s["scores"][id], base.whole(how, "minimum"), base.whole_or(how, "maximum", base.MOST))?
+		}
+	}
+	for id in base.names(b["receipts"]) { base.need(id!=""&&base.is_text(b["receipts"][id]), base.Invalid, "receipt")? }
+}

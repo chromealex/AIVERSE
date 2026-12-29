@@ -1525,7 +1525,7 @@ OFF by default and PR #21 Draft.
 ## Stage 10CB — physical-gutter bilinear VT sampling and CPU oracle
 
 **Production shader fix**
-`engine/gfx/VirtualTextureSampling.h`,
+`VirtualTextureSampling.h` (now `engine/render/shaders/virtual_pages.fdg`),
 `1af66f86a754958f6bacf84d279b14a163fca831`:
 the old atlas `inset=(gutter+0.5)/pageSize`
 prevented a bilinear filter from reading neighboring gutter

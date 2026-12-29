@@ -1,0 +1,487 @@
+// Live games, the player's side: chests, albums, research, income while away, workshops, quests, events, notices,
+// invitations, advertisements and chains of offers. Each function answers one request to its service.
+
+use json
+use meta_data as base
+use meta_economy as purse
+use meta_live as live
+
+// The row that a drawn number falls on; -1 for a wrong number, -2 for a host that draws none and gives -1.
+fn _pick(rows: [json.Value], rare_only: bool, draw: fn(long) -> long) -> int {
+	let total = sum(rows, r => !rare_only||base.flag(r, "rare") ? base.whole(r, "weight") : 0)
+	if total<=0 { return -1 }
+	var n = draw(total)
+	if n<0 { return -2 }
+	if n<1||n>total { return -1 }
+	for i in 0..len(rows) {
+		if rare_only&&!base.flag(rows[i], "rare") { continue }
+		if n<=base.whole(rows[i], "weight") { return i }
+		n -= base.whole(rows[i], "weight")
+	}
+	return -1
+}
+
+fn _open_chest(c: live.Call, table: str, reward: {str: long}, draws: [json.Value], depth: int) -> !base.Refusal {
+	base.need(depth<8, base.Limit, "loot nesting exceeds 8")?
+	let chest = c.all["loot"][table]
+	let rows = json.items(chest["entries"])
+	let stats = base.inner(base.inner(base.open_row(c.d, "live/players", c.who.player), "loot"), table)
+	let sure_after = base.whole(chest, "pity")
+	for roll in 0..int(base.whole(chest, "rolls")) {
+		base.need(len(draws)<1024, base.Limit, "loot expansion exceeds 1024 draws")?
+		let misses = base.whole(stats, "misses")
+		let at = _pick(rows, sure_after>0&&misses>=sure_after-1, c.draw)
+		base.need(at!=-2, base.Unavailable, "host RNG required")?
+		base.need(at>=0, base.Invalid, "random draw")?
+		base.need(misses<base.MOST, base.Limit, "pity counter")?
+		let entry = rows[at]
+		base.put(stats, "misses", base.number(base.flag(entry, "rare") ? 0 : misses+1))
+		push(draws, json.Obj({"table": json.Str(table), "entry": entry["id"]}))
+		let one = base.text(entry, "uniqueAsset")
+		if one!=""&&live.balance(c, one)+get(reward, one, 0)>0 {
+			base.merge(reward, base.known_bundle(entry["duplicateReward"]))?
+		} else if base.has_field(entry, "table") {
+			_open_chest(c, base.text(entry, "table"), reward, draws, depth+1)?
+		} else {
+			base.merge(reward, base.known_bundle(entry["reward"]))?
+		}
+	}
+}
+
+fn loot(c: live.Call) -> json.Value!base.Refusal {
+	base.only(c.args, ["id"])?
+	base.need(c.action=="open", base.Unsupported, c.action)?
+	let reward: {str: long} = {}
+	let draws: [json.Value] = []
+	_open_chest(c, c.id, reward, draws, 0)?
+	live.pay(c, c.who.player, base.known_bundle(c.rules["cost"]), reward, "")?
+	return json.Obj({"draws": json.Arr(draws), "reward": base.bundle_value(reward)})
+}
+
+fn _tradable(c: live.Call, v: json.Value) -> {str: long}!base.Refusal {
+	let out = base.bundle(v)?
+	for k in keys(out) {
+		let most = c.economy["assets"][k]
+		base.require(base.is_object(most)&&out[k]<=base.whole_or(most, "cap", base.MOST), "unknown asset or cap: "+k)?
+		base.need(base.has_field(c.rules["required"], k), base.Denied, "not an album asset")?
+	}
+	return out
+}
+
+fn albums(c: live.Call) -> json.Value!base.Refusal {
+	let a = c.args
+	base.only(a, ["id", "trade", "target", "give", "want"])?
+	base.need(live.open_now(c.rules, c.now), base.Unavailable, "album season")?
+	if c.action=="claim" {
+		let state = live.mine(c)
+		base.need(!base.flag(state, "claimed"), base.Unavailable, "album claimed")?
+		let needed = base.known_bundle(c.rules["required"])
+		for k in keys(needed) { base.need(live.balance(c, k)>=needed[k], base.Insufficient, k)? }
+		live.pays(c, base.flag(c.rules, "consume") ? c.rules["required"] : json.Null, c.rules["reward"])?
+		base.put(state, "claimed", live.yes(true))
+		return state
+	}
+	let trade = base.id(a["trade"])?
+	let trades = live.shared(c)
+	if c.action=="offer" {
+		let target = base.id(a["target"])?
+		base.need(target!=c.who.player&&live.is_player(c, target), base.Denied, "trade target")?
+		base.need(!base.has_field(trades, trade), base.Conflict, "trade id")?
+		let give = _tradable(c, a["give"])?
+		let want = _tradable(c, a["want"])?
+		base.put(trades, trade, json.Obj({"owner": json.Str(c.who.player), "target": json.Str(target), "give": base.bundle_value(give), "want": base.bundle_value(want), "status": json.Str("pending")}))
+		return trades[trade]
+	}
+	let t = trades[trade]
+	base.need(base.is_object(t), base.Missing, "trade")?
+	base.need(base.text(t, "status")=="pending", base.Unavailable, "trade closed")?
+	if c.action=="cancel" {
+		base.need(base.text(t, "owner")==c.who.player, base.Denied, "trade owner")?
+		base.put(t, "status", json.Str("cancelled"))
+		return t
+	}
+	base.need(c.action=="accept"&&base.text(t, "target")==c.who.player, base.Denied, "trade recipient")?
+	let give = base.known_bundle(t["give"])
+	let want = base.known_bundle(t["want"])
+	live.pay(c, base.text(t, "owner"), give, want, "seller")?
+	live.pay(c, c.who.player, want, give, "buyer")?
+	base.put(t, "status", json.Str("completed"))
+	return t
+}
+
+fn research(c: live.Call) -> json.Value!base.Refusal {
+	base.only(c.args, ["id", "node"])?
+	let state = live.mine(c)
+	let have = base.inner(state, "nodes")
+	if c.action=="unlock" {
+		let node = base.id(c.args["node"])?
+		let n = c.rules["nodes"][node]
+		base.need(base.is_object(n), base.Missing, "research node")?
+		base.need(!base.has_field(have, node), base.Unavailable, "already unlocked")?
+		for x in json.items(n["requires"]) { base.need(base.has_field(have, json.str_of(x)), base.Unavailable, "research dependency")? }
+		if base.has_field(n, "group") {
+			for other in keys(base.fields(have)) { base.need(base.text(c.rules["nodes"][other], "group")!=base.text(n, "group"), base.Conflict, "exclusive research branch")? }
+		}
+		live.pays(c, n["cost"], n["reward"])?
+		base.put(have, node, live.yes(true))
+		return state
+	}
+	base.need(c.action=="prestige", base.Unsupported, c.action)?
+	base.need(long(base.size(have))>=base.whole(c.rules, "prestigeCount"), base.Insufficient, "prestige prerequisites")?
+	live.pays(c, c.rules["prestigeCost"], c.rules["prestigeReward"])?
+	base.put(state, "nodes", base.nothing())
+	base.put(state, "prestige", base.number(base.plus(base.whole(state, "prestige"), 1)?))
+	return state
+}
+
+fn _accrue(c: live.Call, state: json.Value) -> !base.Refusal {
+	if !base.has_field(state, "anchor") {
+		base.put(state, "anchor", base.number(c.now))
+		base.put(state, "tier", base.number(0))
+		base.put(state, "pending", base.nothing())
+		return
+	}
+	let away = min(c.now-base.whole(state, "anchor"), base.whole(c.rules, "maxAway"))
+	base.need(away>=0, base.Conflict, "offline clock")?
+	let total = base.plus(away, base.whole(state, "remainder"))?
+	let every = base.whole(c.rules, "interval")
+	let tier = json.at(c.rules["tiers"], int(base.whole(state, "tier")))
+	base.need(base.is_object(tier), base.Conflict, "removed offline tier")?
+	let pending = base.known_bundle(state["pending"])
+	let income = base.known_bundle(tier)
+	for k in keys(income) { pending[k] = base.plus(get(pending, k, 0), base.times(income[k], total/every)?)? }
+	base.put(state, "pending", base.bundle_value(pending))
+	base.put(state, "remainder", base.number(total%every))
+	base.put(state, "anchor", base.number(c.now))
+}
+
+fn offline(c: live.Call) -> json.Value!base.Refusal {
+	base.only(c.args, ["id", "tier"])?
+	base.need(contains(["claim", "tier", "checkpoint"], c.action), base.Unsupported, c.action)?
+	if c.action!="claim" { live.trusted(c)? }
+	let state = live.mine(c)
+	_accrue(c, state)?
+	if c.action=="tier" {
+		base.put(state, "tier", base.number(base.integer(c.args["tier"], 0, long(base.size(c.rules["tiers"]))-1)?))
+		base.put(state, "remainder", base.number(0))
+	}
+	if c.action=="claim" {
+		live.pays(c, json.Null, state["pending"])?
+		base.put(state, "pending", base.nothing())
+	}
+	return state
+}
+
+fn jobs(c: live.Call) -> json.Value!base.Refusal {
+	base.only(c.args, ["id", "task", "seconds"])?
+	let task = base.id(c.args["task"])?
+	let state = live.mine(c)
+	let all = base.inner(state, "tasks")
+	if c.action=="start" {
+		base.need(!base.has_field(all, task), base.Conflict, "task id")?
+		let free: [long] = array(int(base.whole(c.rules, "slots")), c.now)
+		var waiting: long = 0
+		for k in keys(base.fields(all)) {
+			let j = all[k]
+			if base.text(j, "status")!="pending" { continue }
+			waiting += 1
+			let slot = base.whole(j, "slot")
+			base.need(slot<long(len(free)), base.Conflict, "removed queue slot")?
+			free[int(slot)] = max(free[int(slot)], base.whole(j, "finish"))
+		}
+		base.need(waiting<base.whole(c.rules, "maxQueued"), base.Limit, "job queue")?
+		var slot = 0
+		for i in 1..len(free) {
+			if free[i]<free[slot] { slot = i }
+		}
+		live.pays(c, c.rules["cost"], json.Null)?
+		let finish = base.plus(free[slot], base.whole(c.rules, "duration"))?
+		base.put(all, task, json.Obj({"slot": base.number(long(slot)), "start": base.number(free[slot]), "finish": base.number(finish), "cost": c.rules["cost"], "reward": c.rules["reward"], "refund": c.rules["refundPermille"], "status": json.Str("pending")}))
+		return all[task]
+	}
+	let job = all[task]
+	base.need(base.is_object(job), base.Missing, "job")?
+	base.need(base.text(job, "status")=="pending", base.Unavailable, "job complete")?
+	let finish = base.whole(job, "finish")
+	if c.action=="claim" {
+		base.need(c.now>=finish, base.Unavailable, "job not ready")?
+		live.pays(c, json.Null, job["reward"])?
+		base.put(job, "status", json.Str("claimed"))
+	} else if c.action=="cancel" {
+		base.need(c.now<finish, base.Unavailable, "completed job cannot cancel")?
+		let back = base.known_bundle(job["cost"])
+		let part = base.whole(job, "refund")
+		for k in keys(back) { back[k] = back[k]/1000*part+back[k]%1000*part/1000 }
+		live.pay(c, c.who.player, {}, back, "")?
+		base.put(job, "status", json.Str("cancelled"))
+	} else if c.action=="speed" {
+		base.need(c.now>=base.whole(job, "start")&&c.now<finish, base.Unavailable, "only running jobs can accelerate")?
+		let seconds = base.integer(c.args["seconds"], 1, finish-c.now)?
+		live.pay(c, c.who.player, {base.text(c.rules, "speedAsset"): base.times(seconds, base.whole(c.rules, "speedCost"))?}, {}, "")?
+		base.put(job, "finish", base.number(finish-seconds))
+	} else {
+		fail(live.unknown(c))
+	}
+	return job
+}
+
+fn _period(rules: json.Value, now: long) -> long {
+	let period = base.whole(rules, "period")
+	return period!=0 ? now/period : 0
+}
+
+fn quests(c: live.Call) -> json.Value!base.Refusal {
+	base.only(c.args, ["id", "metric", "amount"])?
+	let mine = base.inner(live.of_player(c, c.who.player), c.id)
+	let bucket = _period(c.rules, c.now)
+	let variants = json.items(c.rules["variants"])
+	if !base.has_field(mine, "bucket")||base.whole(mine, "bucket")!=bucket {
+		for k in keys(base.fields(mine)) { base.take(mine, k) }
+		let ones: [long] = array(len(variants), 1)
+		base.put(mine, "bucket", base.number(bucket))
+		base.put(mine, "variant", base.number(long(purse.cohort(c.who.player, $"{c.id}:{bucket}", ones))))
+		base.put(mine, "step", base.number(0))
+		base.put(mine, "counts", base.nothing())
+		base.put(mine, "rerolls", base.number(0))
+		base.put(mine, "active", live.yes(false))
+	}
+	let at = base.whole(mine, "variant")
+	base.need(at<long(len(variants)), base.Conflict, "removed quest variant")?
+	let steps = json.items(variants[int(at)]["steps"])
+	if c.action=="activate" {
+		let others = live.of_player(c, c.who.player)
+		for x in json.items(c.rules["requires"]) {
+			let first = json.str_of(x)
+			let done = others[first]
+			base.need(base.flag(done, "claimed")&&base.whole(done, "bucket")==_period(c.all["quests"][first], c.now), base.Unavailable, "quest prerequisite")?
+		}
+		if base.has_field(c.rules, "group") {
+			for other in keys(base.fields(others)) {
+				let r = c.all["quests"][other]
+				let same_time = base.whole(others[other], "bucket")==_period(r, c.now)
+				base.need(other==c.id||base.text(r, "group")!=base.text(c.rules, "group")||!base.flag(others[other], "active")||!same_time, base.Conflict, "quest branch already chosen")?
+			}
+		}
+		base.put(mine, "active", live.yes(true))
+		return mine
+	}
+	base.need(base.flag(mine, "active")&&!base.flag(mine, "claimed"), base.Unavailable, "quest inactive or claimed")?
+	let step = base.whole(mine, "step")
+	if c.action=="reroll" {
+		base.need(base.whole(mine, "rerolls")<base.whole(c.rules, "maxRerolls")&&len(variants)>1, base.Limit, "reroll limit")?
+		live.pays(c, c.rules["rerollCost"], json.Null)?
+		base.put(mine, "rerolls", base.number(base.whole(mine, "rerolls")+1))
+		base.put(mine, "variant", base.number((at+1)%long(len(variants))))
+		base.put(mine, "step", base.number(0))
+		base.put(mine, "counts", base.nothing())
+	} else if c.action=="event" {
+		live.trusted(c)?
+		let metric = base.id(c.args["metric"])?
+		let more = base.integer(c.args["amount"], 1, base.MOST)?
+		base.need(step<long(len(steps)), base.Unavailable, "quest ready")?
+		let goals = json.items(steps[int(step)]["goals"])
+		let counts = base.inner(mine, "counts")
+		if any(goals, g => base.text(g, "metric")==metric) { base.put(counts, metric, base.number(base.plus(base.whole(counts, metric), more)?)) }
+		let met = count(goals, g => base.whole(counts, base.text(g, "metric"))>=base.whole(g, "target"))
+		if base.text(steps[int(step)], "mode")=="all" ? met==len(goals) : met>0 {
+			base.put(mine, "step", base.number(step+1))
+			base.put(mine, "counts", base.nothing())
+		}
+	} else if c.action=="claim" {
+		base.need(step==long(len(steps)), base.Insufficient, "quest incomplete")?
+		live.pays(c, json.Null, variants[int(at)]["reward"])?
+		base.put(mine, "claimed", live.yes(true))
+	} else {
+		fail(live.unknown(c))
+	}
+	return mine
+}
+
+fn events(c: live.Call) -> json.Value!base.Refusal {
+	base.only(c.args, ["id", "phase"])?
+	let state = live.mine(c)
+	let start = base.whole(c.rules, "start")
+	let period = base.whole(c.rules, "period")
+	let bucket = (c.now-start)/period
+	let opened = start+bucket*period
+	if c.action=="join" {
+		base.need(live.open_now(c.rules, c.now), base.Unavailable, "event unavailable")?
+		base.need(base.flag(c.rules, "allowLate")||c.now==opened, base.Unavailable, "late enrollment disabled")?
+		if !base.has_field(state, "bucket")||base.whole(state, "bucket")!=bucket {
+			base.put(state, "bucket", base.number(bucket))
+			base.put(state, "origin", base.number(base.flag(c.rules, "personal") ? c.now : opened))
+			base.put(state, "joined", base.number(c.now))
+			base.put(state, "claimed", base.nothing())
+		}
+		return state
+	}
+	base.need(c.action=="claim"&&base.has_field(state, "bucket"), base.Unavailable, "join current event")?
+	let name = base.id(c.args["phase"])?
+	var from = base.whole(state, "origin")
+	var phase = json.Null
+	for p in json.items(c.rules["phases"]) {
+		if base.text(p, "id")==name {
+			phase = p
+			break
+		}
+		from = base.plus(from, base.whole(p, "duration"))?
+	}
+	base.need(base.is_object(phase), base.Missing, "event phase")?
+	let end = base.plus(from, base.whole(phase, "duration"))?
+	base.need(c.now>=end&&c.now-end<base.whole(c.rules, "claimSeconds"), base.Unavailable, "phase not complete or claim expired")?
+	base.need(base.flag(c.rules, "catchUp")||base.whole(state, "joined")<=from, base.Unavailable, "missed phase")?
+	base.need(!base.has_field(state["claimed"], name), base.Unavailable, "phase claimed")?
+	live.pays(c, phase["cost"], phase["reward"])?
+	base.put(base.inner(state, "claimed"), name, live.yes(true))
+	return state
+}
+
+fn notifications(c: live.Call) -> json.Value!base.Refusal {
+	base.only(c.args, ["id"])?
+	let state = live.mine(c)
+	if c.action=="schedule" {
+		live.trusted(c)?
+		base.put(state, "due", base.number(base.plus(c.now, base.whole(c.rules, "delay"))?))
+		base.put(state, "read", base.number(0))
+	} else if c.action=="ack" {
+		base.need(base.has_field(state, "due")&&c.now>=base.whole(state, "due"), base.Unavailable, "notification not due")?
+		let every = base.whole(c.rules, "repeat")
+		base.put(state, "read", base.number(every!=0 ? (c.now-base.whole(state, "due"))/every+1 : 1))
+	} else if c.action=="cancel" {
+		live.trusted(c)?
+		base.take(live.of_player(c, c.who.player), c.id)
+		return base.nothing()
+	} else {
+		fail(live.unknown(c))
+	}
+	return state
+}
+
+// What a player sees of the live policies: the state of each, the notices that are due and how many per group.
+// `state` is a copy that this may change.
+fn notices(all, state: json.Value, now: long) -> json.Value {
+	let out = base.or_empty(state)
+	let due: [json.Value] = []
+	let groups: {str: long} = {}
+	let known = out["notifications"]
+	for k in base.names(known) {
+		let r = all["notifications"][k]
+		let from = base.whole(known[k], "due")
+		if !base.is_object(r)||now<from { continue }
+		if base.whole(r, "lifetime")!=0&&now>=from+base.whole(r, "lifetime") { continue }
+		let every = base.whole(r, "repeat")
+		let count = (every!=0 ? (now-from)/every+1 : 1)-base.whole(known[k], "read")
+		if count<=0 { continue }
+		push(due, json.Obj({"id": json.Str(k), "group": r["group"], "priority": r["priority"], "count": base.number(count), "metadata": r["metadata"]}))
+		groups[base.text(r, "group")] = get(groups, base.text(r, "group"), 0)+count
+	}
+	sort_by(due, n => -base.whole(n, "priority"))
+	base.put(out, "badges", base.bundle_value(groups))
+	base.put(out, "notices", json.Arr(due))
+	return out
+}
+
+fn referrals(c: live.Call) -> json.Value!base.Refusal {
+	base.only(c.args, ["id", "code", "inviter", "milestone"])?
+	let state = live.mine(c)
+	let global = live.shared(c)
+	let me = c.who.player
+	if c.action=="code" {
+		let code = base.id(c.args["code"])?
+		let r = c.rules["codes"][code]
+		base.need(base.is_object(r)&&live.open_now(r, c.now), base.Unavailable, "promotion unavailable")?
+		base.need(!base.has_field(state["codes"], code), base.Unavailable, "promotion claimed")?
+		let used = base.whole(global["codes"], code)
+		base.need(used<base.whole(r, "maxUses"), base.Limit, "promotion limit")?
+		live.pays(c, json.Null, r["reward"])?
+		base.put(base.inner(state, "codes"), code, live.yes(true))
+		base.put(base.inner(global, "codes"), code, base.number(used+1))
+	} else if c.action=="bind" {
+		let inviter = base.id(c.args["inviter"])?
+		base.need(inviter!=me&&live.is_player(c, inviter), base.Denied, "inviter")?
+		base.need(!base.has_field(state, "inviter"), base.Conflict, "referral already bound")?
+		base.need(has(c.context.values, "accountAge")&&c.context.values["accountAge"]<=base.whole(c.rules, "maxAccountAge"), base.Unavailable, "referral age")?
+		let seen = {me: true}
+		var walk = inviter
+		while walk!="" {
+			base.need(!has(seen, walk), base.Conflict, "referral cycle")?
+			seen[walk] = true
+			walk = base.text(base.row(c.d, "live/players", walk)["referrals"][c.id], "inviter")
+		}
+		let invited = base.whole(global["invites"], inviter)
+		base.need(invited<base.whole(c.rules, "maxInvitees"), base.Limit, "inviter limit")?
+		base.put(state, "inviter", json.Str(inviter))
+		base.put(base.inner(global, "invites"), inviter, base.number(invited+1))
+	} else if c.action=="claim" {
+		let name = base.id(c.args["milestone"])?
+		let r = c.rules["milestones"][name]
+		base.need(base.is_object(r)&&base.has_field(state, "inviter"), base.Missing, "referral milestone")?
+		base.need(!base.has_field(state["claims"], name), base.Unavailable, "referral claimed")?
+		base.need(base.whole(base.row(c.d, "profiles", me)["progress"], base.text(r, "metric"))>=base.whole(r, "target"), base.Insufficient, "referral progress")?
+		live.pay(c, base.text(state, "inviter"), {}, base.known_bundle(r["inviterReward"]), "inviter")?
+		live.pay(c, me, {}, base.known_bundle(r["inviteeReward"]), "invitee")?
+		base.put(base.inner(state, "claims"), name, live.yes(true))
+	} else {
+		fail(live.unknown(c))
+	}
+	return state
+}
+
+fn ads(c: live.Call) -> json.Value!base.Refusal {
+	base.only(c.args, ["id", "ticket", "token"])?
+	let state = live.mine(c)
+	if c.action=="begin" {
+		base.need(!base.has_field(state, "last")||c.now-base.whole(state, "last")>=base.whole(c.rules, "cooldown"), base.Limit, "ad cooldown")?
+		let bucket = c.now/base.whole(c.rules, "period")
+		let used = base.whole_or(state, "bucket", -1)==bucket ? base.whole(state, "used") : 0
+		base.need(used<base.whole(c.rules, "limit"), base.Limit, "ad limit")?
+		let expires = base.plus(c.now, base.whole(c.rules, "timeout"))?
+		base.put(base.inner(state, "tickets"), c.operation, json.Obj({"expires": base.number(expires), "reward": c.rules["reward"], "done": live.yes(false)}))
+		base.put(state, "bucket", base.number(bucket))
+		base.put(state, "used", base.number(used+1))
+		base.put(state, "last", base.number(c.now))
+		return json.Obj({"ticket": json.Str(c.operation)})
+	}
+	base.need(c.action=="complete", base.Unsupported, c.action)?
+	live.trusted(c)?
+	base.need(base.is_text(c.args["ticket"]), base.Invalid, "ad ticket")?
+	let ticket = state["tickets"][base.text(c.args, "ticket")]
+	base.need(base.is_object(ticket)&&!base.flag(ticket, "done")&&c.now<base.whole(ticket, "expires"), base.Unavailable, "ad ticket expired or complete")?
+	live.once(c, "ad:"+base.id(c.args["token"])?)?
+	live.pays(c, json.Null, ticket["reward"])?
+	base.put(ticket, "done", live.yes(true))
+	return ticket
+}
+
+fn chains(c: live.Call) -> json.Value!base.Refusal {
+	base.only(c.args, ["id"])?
+	let state = live.mine(c)
+	if !base.has_field(state, "node") { base.put(state, "node", c.rules["start"]) }
+	let node = base.text(state, "node")
+	base.need(node!="", base.Unavailable, "chain completed")?
+	let step = c.rules["nodes"][node]
+	base.need(base.is_object(step), base.Conflict, "removed chain node")?
+	let offer = base.text(step, "offer")
+	let p = base.row(c.d, "profiles", c.who.player)
+	if c.action=="show" {
+		let bucket = c.now/base.whole(c.rules, "period")
+		let shows = base.whole_or(state, "bucket", -1)==bucket ? base.whole(state, "shows") : 0
+		base.need(shows<base.whole(c.rules, "maxShows"), base.Limit, "offer impression limit")?
+		base.need(!base.has_field(state, "last")||c.now-base.whole(state, "last")>=base.whole(c.rules, "cooldown"), base.Unavailable, "offer cooldown")?
+		base.need(purse.visible(p, offer, c.economy["offers"][offer], c.context), base.Unavailable, "offer conditions")?
+		base.put(state, "bucket", base.number(bucket))
+		base.put(state, "shows", base.number(shows+1))
+		base.put(state, "last", base.number(c.now))
+		base.put(state, "shown", live.yes(true))
+	} else {
+		base.need(base.flag(state, "shown"), base.Unavailable, "offer not shown")?
+		base.need(c.action=="buy"||c.action=="dismiss", base.Unsupported, c.action)?
+		if c.action=="buy" {
+			let _ = purse.buy(c.economy, p, offer, c.context, c.operation)?
+			base.save(c.d, "profiles", c.who.player, p)
+		}
+		base.put(state, "node", json.Str(base.text(step, c.action=="buy" ? "accept" : "reject")))
+		base.put(state, "shown", live.yes(false))
+	}
+	return json.Obj({"state": state, "offer": step["offer"]})
+}

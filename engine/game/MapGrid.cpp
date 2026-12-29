@@ -92,20 +92,6 @@ void MapGrid::init(int width, int h_) {
     softCells.clear();
 }
 
-namespace {
-int64_t isqrt64(int64_t v) {  // floor(sqrt(v)), integer only
-    if (v <= 0) return 0;
-    int64_t r = 0, bit = int64_t(1) << 62;
-    while (bit > v) bit >>= 2;
-    while (bit) {
-        if (v >= r + bit) { v -= r + bit; r = (r >> 1) + bit; }
-        else r >>= 1;
-        bit >>= 2;
-    }
-    return r;
-}
-} // namespace
-
 uint16_t MapGrid::slopeUnits(Real rise) {
     int64_t v = q16(rise) >> (kQ16FracBits - 8);
     return uint16_t(std::clamp<int64_t>(v, 0, 65535));
@@ -115,19 +101,7 @@ void MapGrid::enableHeightfield(Real levelHeight) {
     stepMasksReset();
     hf = true;
     slope.assign(size_t(w * h), 0);
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x) {
-            const int64_t a = corner[size_t(cornerIndex(x, y))], b = corner[size_t(cornerIndex(x + 1, y))];
-            const int64_t c = corner[size_t(cornerIndex(x, y + 1))], d = corner[size_t(cornerIndex(x + 1, y + 1))];
-            // steepness = max(gradient length, steepest edge): a twisted cell has no gradient but steep edges
-            const int64_t gx = (b - a) + (d - c), gz = (c - a) + (d - b);       // 2x gradient, 1/16 units
-            int64_t s = isqrt64((gx * gx + gz * gz) * 256 * 256 / 4) / 16;      // 1/256 units per cell
-            for (int64_t e : {b - a, d - c, c - a, d - b}) s = std::max(s, (e < 0 ? -e : e) * 16);
-            slope[size_t(index(x, y))] = uint16_t(std::min<int64_t>(s, 65535));
-            Real hc = cellHeight(x, y);
-            int lv = levelHeight > Real{} ? int((hc / levelHeight).floorInt()) : 0;
-            level[size_t(index(x, y))] = int8_t(std::clamp(lv, 0, 9));
-        }
+    fledge::mapHeights(w, h, corner, levelHeight, slope, level);
     clearanceDirty = true;
 }
 
@@ -168,16 +142,18 @@ int MapGrid::clearanceFor(Real radius) {
     return std::min(3, int(((radius - Real::fromRatio(1, 2)) * 2 + fromQ16(65535)).floorInt()));
 }
 
-std::vector<uint8_t> MapGrid::closedGround() const {
-    std::vector<uint8_t> closed(flags.size());
-    for (size_t i = 0; i < closed.size(); ++i) closed[i] = !(flags[i] & kCellGround) || blocked[i] || (hf && slope[i] > slopeLimit[0]);
-    return closed;
+fledge::MapCells MapGrid::cells() const {
+    fledge::MapCells m{w, flags, blocked};
+    if (hf) m.slope = slope;
+    return m;
 }
 
 void MapGrid::updateClearance() {
     clearanceDirty = false;
-    clearance.assign(flags.size(), 3);
-    fledge::mapRoom(w, surf ? std::span<const int32_t>(surf->tab->nb) : std::span<const int32_t>(), closedGround(), clearance);
+    clearance.resize(flags.size());
+    if (flags.empty()) return;
+    if (surf) fledge::mapRoom(cells(), slopeLimit[0], surf->tab->nb, clearance);
+    else fledge::mapRoom(cells(), slopeLimit[0], fledge::MapArea{0, 0, w - 1, h - 1}, clearance);
 }
 
 bool MapGrid::passable(int x, int y, uint8_t layer) const {
@@ -211,7 +187,7 @@ void MapGrid::block(int x0, int y0, int fw, int fh, int delta) {
     // clearance is capped at 3, so only cells within 3 of the footprint change: patch them (same values as a
     // full recompute) instead of a whole-map pass on the next path query
     if (surf) clearanceDirty = true; // planet cells: rows are not geometric neighbours across seams
-    else if (!clearanceDirty && clearance.size() == flags.size()) updateClearanceRect(x0 - 3, y0 - 3, x0 + fw + 2, y0 + fh + 2);
+    else if (!clearanceDirty && clearance.size() == flags.size()) fledge::mapRoom(cells(), slopeLimit[0], fledge::MapArea{x0 - 3, y0 - 3, x0 + fw + 2, y0 + fh + 2}, clearance);
     else clearanceDirty = true;
     for (int y = y0; y < y0 + fh; ++y) for (int x = x0; x < x0 + fw; ++x) if (inside(x, y)) markTile(index(x, y));
 }
@@ -228,17 +204,6 @@ void MapGrid::cellChanged(int x, int y) {
     ++flowStamp_;
     if (inside(x, y)) flowTouch(index(x, y));
     if (inside(x, y)) markTile(index(x, y));
-}
-
-void MapGrid::updateClearanceRect(int x0, int y0, int x1, int y1) {
-    std::vector<uint8_t> closed(flags.size());   // only what the new values depend on
-    for (int y = std::max(0, y0 - 2); y <= std::min(h - 1, y1 + 2); ++y)
-        for (int x = std::max(0, x0 - 2); x <= std::min(w - 1, x1 + 2); ++x) {
-            const size_t i = size_t(index(x, y));
-            closed[i] = !(flags[i] & kCellGround) || blocked[i] || (hf && slope[i] > slopeLimit[0]);
-        }
-    const std::array<int, 4> area{x0, y0, x1, y1};
-    fledge::mapRoom(w, {}, closed, clearance, &area);
 }
 
 bool MapGrid::areaBuildable(int x0, int y0, int fw, int fh) const {
@@ -360,21 +325,16 @@ MapGrid::Steps MapGrid::stepsFor(uint8_t layer) const {
         c->dx1 = w - 1; c->dy1 = h - 1;
         c->pass.assign(n, 0); c->ramp.assign(n, 0); c->mask.assign(n, 0);
     }
-    const auto look = [&](size_t i) {
-        c->pass[i] = passable(int(i % size_t(w)), int(i / size_t(w)), layer);
-        c->ramp[i] = (flags[i] & kCellRamp) != 0;
-    };
+    const fledge::MapWalker who{layer, limit, airSolid};
     fledge::MapGround ground{w, h, {}, c->pass, c->ramp, level, !(layer & 2) && !hf};
     if (surf) {
         ground.beside = surf->tab->nb;
-        if (c->full) for (size_t i = 0; i < n; ++i) look(i);
-        else for (int32_t i : c->dirtyCells) look(size_t(i));
+        fledge::mapLook(cells(), who, {0, 0, w - 1, c->full ? h - 1 : -1}, c->dirtyCells, c->pass, c->ramp);
         if (c->full || !c->dirtyCells.empty()) fledge::mapRoundSteps(ground, c->dirtyCells, c->mask);
         c->full = false;
         c->dirtyCells.clear();
     } else if (c->dx0 <= c->dx1) {
-        for (int y = std::max(0, c->dy0); y <= std::min(h - 1, c->dy1); ++y)
-            for (int x = std::max(0, c->dx0); x <= std::min(w - 1, c->dx1); ++x) look(size_t(index(x, y)));
+        fledge::mapLook(cells(), who, {std::max(0, c->dx0), std::max(0, c->dy0), std::min(w - 1, c->dx1), std::min(h - 1, c->dy1)}, {}, c->pass, c->ramp);
         fledge::mapSteps(ground, {c->dx0, c->dy0, c->dx1, c->dy1}, c->mask);
         c->dx0 = 0; c->dx1 = -1;
     }

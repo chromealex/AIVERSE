@@ -36,12 +36,10 @@
     "docs/handoff/studio-html5/difficulty-report.md",
     "docs/handoff/studio-html5/difficulty-study.md",
     "docs/release-5.0-plan.md",
-    "engine/meta/DifficultyExperiment.h",
     "examples/libraries/app/difficulty-study.json",
     "skills/verification/nemi-balance-lab/SKILL.md",
     "tests/difficulty_curve_mcp.py",
     "tests/meta/CMakeLists.txt",
-    "tests/meta/difficulty_report.cpp",
     "tests/meta/tests.cpp",
     "tools/balance/studio_curve.py",
     "tools/balance/study.py",
@@ -62,7 +60,6 @@
         "apps/editor/core/BalanceCurveOps.h",
         "apps/studio-web/src/panels/DifficultyStudy.tsx",
         "tools/balance/study.py",
-        "engine/meta/DifficultyExperiment.h",
         "tools/balance/studio_curve.py"
       ]
     },
@@ -70,8 +67,7 @@
       "status": "pass",
       "note": "Offline study of shared fit results. The server owns first attempts, routing and deployment.",
       "evidence": [
-        "docs/application-packages.md",
-        "engine/meta/DifficultyExperiment.h"
+        "docs/application-packages.md"
       ]
     },
     "native_api": {
@@ -79,9 +75,7 @@
       "note": "DifficultyWindow fixture and Meta tests exercise routing, ranked exclusion and snapshot generation.",
       "evidence": [
         "apps/editor/core/BalanceCurveOps.h",
-        "engine/meta/DifficultyExperiment.h",
         "tests/meta/tests.cpp",
-        "tests/meta/difficulty_report.cpp",
         "tests/meta/CMakeLists.txt"
       ]
     },

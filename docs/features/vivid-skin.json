@@ -124,7 +124,7 @@
     "docs/vivid-creator.md",
     "docs/vivid.md",
     "engine/character/vivid/HumanAppearance.h",
-    "engine/character/vivid/HumanAppearanceBake.h",
+    "engine/character/vivid/HumanAppearance.cpp",
     "engine/character/vivid/HumanMaterials.cpp",
     "skills/editor/nemi-human-creator/SKILL.md",
     "tests/vivid/human_appearance.cpp",
@@ -142,7 +142,7 @@
       "note": "Seeded skin, finish presets and fourteen fictional character recipes.",
       "evidence": [
         "engine/character/vivid/HumanAppearance.h",
-        "engine/character/vivid/HumanAppearanceBake.h",
+        "engine/character/vivid/HumanAppearance.cpp",
         "engine/character/vivid/HumanMaterials.cpp",
         "apps/studio-web/src/panels/generated/HumanCreatorPanel.tsx",
         "apps/studio-web/src/panels/HumanSkinGenerator.tsx",
@@ -154,7 +154,7 @@
       "status": "pass",
       "note": "Existing appearance graph and CPU bake, preset storage and native bridge.",
       "evidence": [
-        "engine/character/vivid/HumanAppearanceBake.h",
+        "engine/character/vivid/HumanAppearance.cpp",
         "engine/character/vivid/HumanMaterials.cpp",
         "engine/character/vivid/HumanAppearance.h"
       ]
@@ -164,7 +164,7 @@
       "note": "HumanAppearance schema and existing live and baked evaluation.",
       "evidence": [
         "engine/character/vivid/HumanAppearance.h",
-        "engine/character/vivid/HumanAppearanceBake.h",
+        "engine/character/vivid/HumanAppearance.cpp",
         "engine/character/vivid/HumanMaterials.cpp"
       ]
     },
@@ -219,7 +219,7 @@
       "status": "pass",
       "note": "Shared noise, color mixing and makeup layer graph with a 192 node limit.",
       "evidence": [
-        "engine/character/vivid/HumanAppearanceBake.h",
+        "engine/character/vivid/HumanAppearance.cpp",
         "engine/character/vivid/HumanMaterials.cpp",
         "tests/vivid/human_appearance.cpp"
       ]

@@ -1,5 +1,9 @@
 // C functions of the parts that belong to the graphics interfaces Vulkan, GLES, Metal and WebGPU.
+use compute_policy
 use glsl_text
+use gpu
+use gpu_check
+use gpu_sort
 use page_archive
 use page_mips
 use texture_residency
@@ -151,4 +155,53 @@ use virtual_prefetch
 
 @export(nemi_fdg_page_halve) fn page_halve(image: [u8], w, h: int, out: [u8], mode_u, mode_v: int) {
 	page_archive.halve(image, w, h, out, mode_u, mode_v)
+}
+
+// ---- where algorithms of the compute catalogue run (engine/compute/ComputePolicy.h, ComputeProfile.h, ComputeRuntime.h)
+
+@export(nemi_fdg_compute_apply) fn compute_apply(rows: [compute_policy.ComputeTwin], log: [compute_policy.ComputeSwitch], counts: [long], at: int) {
+	compute_policy.apply(rows, compute_policy.Log { log, counts }, at)
+}
+
+@export(nemi_fdg_compute_frame) fn compute_frame(
+	rows: [compute_policy.ComputeTwin], log: [compute_policy.ComputeSwitch], counts: [long],
+	seen, late: [compute_policy.ComputeStats],
+	cpu_ms, gpu_ms: f64,
+	throttled: bool
+) {
+	compute_policy.frame(rows, compute_policy.Log { log, counts }, seen, late, compute_policy.Load { cpu: cpu_ms, gpu: gpu_ms, throttled })
+}
+
+@export(nemi_fdg_compute_averages) fn compute_averages(seen: [compute_policy.ComputeStats], ran: [bool], all: [f64], sums: [f32]) {
+	compute_policy.averages(seen, ran, all, sums)
+}
+
+@export(nemi_fdg_compute_add) fn compute_add(sum, one: [compute_policy.ComputeStats]) { compute_policy.add(sum, one) }
+
+// ---- a graphics device for code in Fledge (gpu.fdg, engine/fledge/DeviceDoor.h); `door` is that of the device
+
+// engine/spatial/GpuRadixSort.h. `most`: pairs that a buffer may have.
+@export(nemi_fdg_gpu_sort) fn gpu_sort_pairs(door: ptr, kernels: [u32], a, b, scratch: int, count: long, bits: int, most: long) -> int {
+	return gpu_sort.sort_pairs(gpu.Gpu { door }, kernels, a, b, scratch, count, bits, most)
+}
+
+@export(nemi_fdg_gpu_sort_plan) fn gpu_sort_plan(count, most: long, starts, sizes: [int]) -> gpu_sort.SortPlan {
+	return gpu_sort.plan(count, most, starts, sizes)
+}
+
+// For tests/fledge/gpu_door.cpp: every operation once, a picture, many draws.
+@export(nemi_fdg_gpu_calls) fn gpu_calls(door, kernel: ptr) -> str {
+	return gpu_check.calls(gpu.Gpu { door }, kernel)
+}
+
+@export(nemi_fdg_gpu_picture) fn gpu_picture(door: ptr, size: int) -> long {
+	return gpu_check.draw_picture(gpu.Gpu { door }, size)
+}
+
+@export(nemi_fdg_gpu_read) fn gpu_read(door: ptr, ticket: long, to: [u32]) -> long {
+	return gpu_check.read_into(gpu.Gpu { door }, ticket, to)
+}
+
+@export(nemi_fdg_gpu_draws) fn gpu_draws(door: ptr, n: int) -> long {
+	return gpu_check.many_draws(gpu.Gpu { door }, n)
 }

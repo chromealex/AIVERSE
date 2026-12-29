@@ -61,11 +61,11 @@ int main() {
     const fs::path root = fs::temp_directory_path() / ("nemi_mods_logic_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     writeLogicMod(root / "mods/pulse-boost", "pulse-boost", twinV2);
     writeLogicMod(root / "broken/pulse-broken", "pulse-broken", "function tick(s) this is not lua end");
-    mods::Policy policy = mods::policyFromGame(Json::parse(R"({"id":"demo","version":"1.0.0","mods":{"enabled":true,"sandbox":["logic"]}})"), "");
+    mods::Policy policy = {Json::parse(R"({"id":"demo","version":"1.0.0","mods":{"enabled":true,"sandbox":["logic"]}})"), {}};
     mods::FileReader game = [&](const std::string& rel, std::string& out) { if (rel != "rules.json") return false; out = rulesText; return true; };
 
     auto modded = [&](const fs::path& folder) {
-        const mods::ModSet set = mods::resolve(policy, {folder.string()}, {});
+        const mods::ModSet set = mods::resolve(policy, {folder.string()}, "");
         check(set.activeCount() == 1, "logic mod active in " + folder.filename().string());
         std::string text;
         check(set.read("rules.json", game, text), "overlay provides rules.json");
