@@ -21,6 +21,7 @@ use horizon
 use land
 use leaf
 use map_fill
+use map_fields
 use map_ground
 use map_join
 use map_noise
@@ -813,3 +814,64 @@ fn _cave_probe(f: cave_field.CaveForm, shafts: [cave_field.CaveShaft], balls: [c
 @export(nemi_fdg_cave_exact_float) fn cave_exact_float(tris: [real.Float], corner: [real.Float], corners, state: [int]) -> [f32] {
 	return cave_body.exact(tris, corner, corners, state)
 }
+
+@export(nemi_fdg_map_field_step) fn map_field_step(
+	f: map_fields.MapField, values: [int], live: [u16], dirty, stopped: [u8], hooks: [int], g: map_fields.MapField, others: [int], live2: [u16],
+	dirty2, stopped2: [u8], hooks2: [int], rule: map_fields.FieldRule, ground: [long], fuel: [u8], stream, change: [long]
+) -> [int] {
+	let log = map_fields.start()
+	let food = map_fields.board(g, -2, others, live2, dirty2, stopped2, hooks2, log)
+	map_fields.step(map_fields.board(f, -1, values, live, dirty, stopped, hooks, log), food, rule, ground, fuel, stream, change)
+	return log
+}
+@export(nemi_fdg_map_field_write) fn map_field_write(
+	f: map_fields.MapField, values: [int], live: [u16], dirty, stopped: [u8], hooks: [int], i, v, mode: int
+) -> [int] {
+	let log = map_fields.start()
+	map_fields.write(map_fields.board(f, -1, values, live, dirty, stopped, hooks, log), i, v, mode)
+	return log
+}
+// The same for a field without hooks and cells that stop: true if the number changed.
+@export(nemi_fdg_map_field_put) fn map_field_put(f: map_fields.MapField, values: [int], live: [u16], dirty: [u8], i, v, mode: int) -> bool {
+	return map_fields.write_plain(f, values, live, dirty, i, v, mode)
+}
+@export(nemi_fdg_map_field_box) fn map_field_box(
+	f: map_fields.MapField, values: [int], live: [u16], dirty, stopped: [u8], hooks: [int], x0, y0, x1, y1, layer, v, mode: int
+) -> [int] {
+	let log = map_fields.start()
+	map_fields.fill_box(map_fields.board(f, -1, values, live, dirty, stopped, hooks, log), x0, y0, x1, y1, layer, v, mode)
+	return log
+}
+@export(nemi_fdg_map_field_circle) fn map_field_circle(
+	f: map_fields.MapField, values: [int], live: [u16], dirty, stopped: [u8], hooks: [int], x, z, radius: real.Fix, size, layer, v, mode: int
+) -> [int] {
+	let log = map_fields.start()
+	map_fields.fill_circle(map_fields.board(f, -1, values, live, dirty, stopped, hooks, log), x, z, radius, size, layer, v, mode)
+	return log
+}
+@export(nemi_fdg_map_field_circle_float) fn map_field_circle_float(
+	f: map_fields.MapField, values: [int], live: [u16], dirty, stopped: [u8], hooks: [int], x, z, radius: real.Float, size, layer, v, mode: int
+) -> [int] {
+	let log = map_fields.start()
+	map_fields.fill_circle(map_fields.board(f, -1, values, live, dirty, stopped, hooks, log), x, z, radius, size, layer, v, mode)
+	return log
+}
+@export(nemi_fdg_map_field_cells) fn map_field_cells(f: map_fields.MapField, values: [int], live: [u16], least: int, each: bool) -> [int] {
+	return map_fields.cells_from(f, values, live, least, each)
+}
+@export(nemi_fdg_map_field_sum) fn map_field_sum(values: [int], from, to, least: int, scaled: bool) -> long {
+	return map_fields.sum_from(values, from, to, least, scaled)
+}
+@export(nemi_fdg_map_field_count) fn map_field_count(f: map_fields.MapField, values: [int], live: [u16]) {
+	map_fields.count(f, values, live)
+}
+@export(nemi_fdg_map_field_take) fn map_field_take(
+	f: map_fields.MapField, values: [int], live: [u16], dirty, stopped: [u8], hooks, fresh: [int]
+) -> [int] {
+	let log = map_fields.start()
+	map_fields.take(map_fields.board(f, -1, values, live, dirty, stopped, hooks, log), fresh)
+	return log
+}
+@export(nemi_fdg_map_field_text) fn map_field_text(values: [int]) -> str = map_fields.text_of(values)
+@export(nemi_fdg_map_field_read) fn map_field_read(text: str, out: [int]) -> bool = map_fields.from_text(text, out)
+@export(nemi_fdg_map_field_runs) fn map_field_runs(values: [int]) -> [int] = map_fields.runs(values)

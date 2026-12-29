@@ -28,6 +28,7 @@ Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`
 | Caves: how far a wall is, blocks of walls, an index of places, shafts to the ground, rays, room to stand | `cave_field.fdg`, `cave_mesh.fdg`, `cave_index.fdg` | C++ of `engine/world/TerraWeaveCaverns.h`, `...Mesh.h`, `...Entrances.h`, `...VolumeSnapshot.h`, `...SdfSpatialIndex.h`, `...Raycast.h`, a part of `...NavigationData.h` |
 | Walls of caves in different detail fit each other | `cave_seam.fdg` | C++ of `...SeamAudit.h`, `...LodWeld.h`, `...LodTransition.h`, `...LodPolicy.h`, `...MixedLodPlan.h` |
 | Holes in the ground above caves, collars that close them, caves in planets, walls as solid bodies | `cave_hole.fdg`, `cave_rim.fdg`, `cave_chart.fdg`, `cave_body.fdg`, `edge_set.fdg`, `solid_triangle.fdg` | C++ of `...SurfaceCut.h`, `...SurfaceGroup.h`, `...RimTransition.h`, `...PlanetCut.h`, `...PlanetSurface.h`, `...VolumeCollision.h`, `...OwnedRimGroup.h`, a part of `...OwnedRimChunk.h` and `engine/render/TerraWeaveCavernsRimPayload.h` |
+| Fields over a map: fire, water, gas, creep, how they grow, flow and burn; as text and in saves | `map_fields.fdg` | the steps in C++ of `engine/game/GridFields.cpp`, text of `GridFieldData.cpp` |
 | The surface of pools, rivers and falls to draw | `water_sheet.fdg` | C++ of `NereidWaterSurfaceMesh.h`, `NereidCascades.h` |
 
 ## Measurements and differences
@@ -77,8 +78,8 @@ and `plants.cpp` keep sums of its meshes and pictures.
 | 69 cities and planets of `tests/fledge/map_fill.cpp` | 1.48 s | 1.25 s |
 | Caves: is a place empty, how far is a wall, with changes, with their index; 48000 places, 7200 with changes | 59, 51, 37, 173 ms | 50, 50, 38, 182 ms |
 | Blocks of caves, the index of changes | 304, 16 ms | 45, 1.6 ms |
-| Walls of blocks: 16, 33 places wide, with changes, with their index | 1371, 441, 885, 393 ms | 127, 52, 71, 71 ms |
-| Walls from a function of the caller | 15.3 ms | 18.9 ms |
+| Walls of blocks: 16, 33 places wide, with changes, with their index | 1640, 379, 594, 260 ms | 81, 33, 44, 43 ms |
+| Walls from a function of the caller | 10.3 ms | 8.8 ms |
 | Shafts to the ground, rays with an index and without | 1604, 229, 15.5 ms | 355, 151, 7.4 ms |
 | Room to stand, ways between two places | 149, 76 ms | 131, 32 ms |
 | Walls of neighbours: weld, plan, faces, stitch, detail | 338, 483, 605, 40, 5.1 ms | 105, 155, 415, 39, 2.4 ms |
@@ -86,6 +87,9 @@ and `plants.cpp` keep sums of its meshes and pictures.
 | Shafts trimmed, collars, both for blocks of caves, one block | 103, 44, 646, 273 ms | 20, 17, 233, 80 ms |
 | Walls as solid bodies | 286 ms | 81 ms |
 | Caves in planets | 7.2 ms | 4.7 ms |
+| Fields over a map of 256 by 256 cells, all in use: fire, water, mud, creep, heat | 1.14, 2.22, 1.81, 0.83, 1.78 ms | 0.82, 1.18, 1.56, 0.40, 0.63 ms |
+| Fields saved, as text, from text, nothing in use | 991, 829, 374, 0.44 us | 328, 631, 389, 0.33 us |
+| One cell of a field, a circle of 3 or 20 cells | 14 ns, 0.78, 26.5 us | 62 ns, 0.84, 23.0 us |
 - Leaves, grass and rocks against the old C++ built by Clang: 123492 rocks, all sizes, close-ups, skins, sheets, bark, far plants and the pictures of 20
   species of 21 are the same to the bit. In 14 of 135 meshes of grass a few numbers have another last bit, because GCC works out powers of
   constants itself. The skin of an acacia leaflet now ends at the edge of the leaflet; the C++ took the edge of the whole leaf for it (3 %
@@ -109,6 +113,6 @@ and `plants.cpp` keep sums of its meshes and pictures.
   the cities of Clang.
 - Caves are the same to the bit, and the same requests are refused; `tests/fledge/caves.cpp`, `cave_seams.cpp`, `cave_holes.cpp` keep digests of the C++.
   The index of changes has cells whose size is a power of two, and the limits on its lists are gone from `CaveSdfIndexConfig`: nothing is cut off.
-- Slower than the C++: walls from a function of the caller (one call back for each place), and two single questions about a hole or a height, by the time of a
-  call from C++ (1.1 to 1.6 ms for 240 of the first with their setup, 1.3 to 1.5 ms for 8200 of the second).
+- Slower than the C++: single questions about a hole or a height in caves and one cell or a small circle of a map field, by the time of a call from C++
+  (1.1 to 1.6 ms for 240 of the first with their setup, 1.3 to 1.5 ms for 8200 of the second, about 50 ns for a cell).
 - `CubeSphere` of `engine/world` stays in C++ next to `cube_sphere.fdg` as long as its users ask for one place at a time from C++.

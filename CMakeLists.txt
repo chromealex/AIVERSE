@@ -9495,6 +9495,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     set_tests_properties(spatium_structures44 spatium_structures45 spatium_structures47 spatium_queries44 spatium_queries45 PROPERTIES TIMEOUT 240)
     target_link_libraries(nemi_spatium_trees_lists_tests PRIVATE Threads::Threads)
     target_link_libraries(nemi_spatium_terraweave_tests PRIVATE nemi_fledge)
+    target_link_libraries(nemi_spatium_caverns_tests PRIVATE nemi_fledge)
     target_link_libraries(nemi_spatium_structures44_tests PRIVATE nemi_fledge)
     target_link_libraries(nemi_spatium_structures45_tests PRIVATE nemi_fledge)
     # Stage 48: sphere index over the cube-sphere (links the cube-sphere and fixed-point sources).

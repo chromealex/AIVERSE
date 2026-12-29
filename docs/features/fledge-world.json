@@ -25,6 +25,8 @@
     "engine/fledge/Horizon.h",
     "engine/fledge/Land.cpp",
     "engine/fledge/Land.h",
+    "engine/fledge/MapFields.cpp",
+    "engine/fledge/MapFields.h",
     "engine/fledge/MapMake.cpp",
     "engine/fledge/MapMake.h",
     "engine/fledge/Plants.cpp",
@@ -74,6 +76,7 @@
     "engine/fledge/land.fdg",
     "engine/fledge/lattice.fdg",
     "engine/fledge/leaf.fdg",
+    "engine/fledge/map_fields.fdg",
     "engine/fledge/map_fill.fdg",
     "engine/fledge/map_ground.fdg",
     "engine/fledge/map_join.fdg",
@@ -101,6 +104,9 @@
     "engine/fledge/water.fdg",
     "engine/fledge/water_cells.fdg",
     "engine/fledge/water_sheet.fdg",
+    "engine/game/GridFieldData.cpp",
+    "engine/game/GridFields.cpp",
+    "engine/game/GridFields.h",
     "engine/game/gen/GenCity.cpp",
     "engine/game/gen/GenContent.cpp",
     "engine/game/gen/GenDistance.h",
@@ -198,6 +204,7 @@
     "tests/fledge/forest.cpp",
     "tests/fledge/horizon.cpp",
     "tests/fledge/land.cpp",
+    "tests/fledge/map_fields.cpp",
     "tests/fledge/map_fill.cpp",
     "tests/fledge/map_make.cpp",
     "tests/fledge/plants.cpp",
@@ -294,12 +301,12 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "tests/fledge/trees.cpp, tree_foliage.cpp, tree_mesh.cpp, plants.cpp, water.cpp, forest.cpp, land.cpp, horizon.cpp and map_make.cpp hold results of the C++; the terraweave_*, nereid_* and gen_* tests stay.",
+      "note": "tests/fledge/trees.cpp, tree_foliage.cpp, tree_mesh.cpp, plants.cpp, water.cpp, forest.cpp, land.cpp, horizon.cpp, map_make.cpp, map_fill.cpp, map_fields.cpp, caves.cpp, cave_seams.cpp and cave_holes.cpp hold results of the C++; the terraweave_*, nereid_* and gen_* tests stay.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "docs/agent-handoffs/fledge-world-trees.md, fledge-world-plants.md, fledge-world-water.md, fledge-world-forest.md",
+      "note": "docs/agent-handoffs/fledge-world-trees.md, fledge-world-plants.md, fledge-world-water.md, fledge-world-forest.md, fledge-world-caves.md",
       "evidence": []
     },
     "documentation": {

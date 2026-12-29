@@ -70,10 +70,8 @@ struct GridFieldsData {
     int mapW = 0, mapH = 0;
 };
 struct GridFieldsScratch {   // not state
-    std::vector<int32_t> tmp;
-    std::vector<int64_t> flowDelta;
-    std::vector<int32_t> work;
-    std::vector<uint8_t> mark, tagMask;
+    std::vector<uint8_t> tagMask;
+    std::vector<int64_t> change;   // zeros between the kernels
     uint64_t cellsVisited = 0;   // perf diagnostics (tests / bench): kernel cells visited since setup
 };
 struct GridFieldsConfig { std::shared_ptr<GridFieldsData> data; std::shared_ptr<GridFieldsScratch> scratch; };
