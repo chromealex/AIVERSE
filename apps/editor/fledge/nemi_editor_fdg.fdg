@@ -39,6 +39,7 @@ use atlas_build
 use atlas_pages
 use atlas_rules
 use audio_bank as sounds
+use audio_files
 use balance_ops
 use battle_ops
 use branding_ops
@@ -1252,6 +1253,24 @@ fn _put(change: agents.Change, place: [int]) -> str {
 
 @export(nemi_editor_fdg_audio_report) fn audio_report(from, to, labels: [str], sizes: [long], warnings: [str]) -> str {
 	return sounds.report(from, to, labels, sizes, warnings)
+}
+
+// Encodes the files of a bank, see audio_files.fdg. Gives the number of sounds and that of files with a new name; path, new path and what was done of
+// each sound; the old names; the bank with the new ones; the warnings. `sizes` tells the bytes of each sound before and after.
+@export(nemi_editor_fdg_audio_encode) fn audio_encode(bank: str, c: sounds.AudioChoice, read: fn(str) -> long, head: fn() -> str, decode: fn(int, int) -> str, clip: fn(int) -> int, pcm: fn() -> ptr, vorbis: fn(str, f32) -> long, put: fn(str), wrong: fn() -> str, keep: fn(str), sizes: fn(long, long)) -> [str]! {
+	let f = audio_files.Files { read: read, head: head, decode: decode, clip: clip, pcm: pcm, vorbis: vorbis, put: put, wrong: wrong, keep: keep }
+	let made = audio_files.encode(f, bank, c)?
+	let out = [str(len(made.sounds)), str(len(made.replaced))]
+	for x in made.sounds {
+		push(out, x.from)
+		push(out, x.to)
+		push(out, x.label)
+		sizes(x.before, x.after)
+	}
+	for x in made.replaced { push(out, x) }
+	push(out, made.bank)
+	for x in made.warnings { push(out, x) }
+	return out
 }
 
 // ---- settings of a build, see BuildSettings.h
