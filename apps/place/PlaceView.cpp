@@ -1,5 +1,5 @@
 // Graphical place client: draws the replicated bodies and characters through Renderer3D (the physics
-// sandbox's approach), third-person camera, WASD + mouse look, HUD through ImGui (strings from i18n).
+// sandbox's approach), third-person camera, WASD + mouse look, HUD through FlatDraw (strings from i18n).
 // The network runs on its own thread at the fixed tick (PlaceLink: poll every 2 ms, input + prediction at the scene
 // tick rate), so a slow frame neither loses snapshots (the latest channel keeps only the newest packet between polls)
 // nor delays input; the render thread reads the client under the same mutex.
@@ -20,9 +20,8 @@
 #include "engine/i18n/Localization.h"
 #include "engine/platform/EngineDir.h"
 #include "engine/platform/Platform.h"
-#include "engine/render/ImGuiLayer.h"
+#include "engine/render/FlatDraw.h"
 #include "engine/render/Renderer3D.h"
-#include "imgui.h"
 
 using namespace nemi;
 using namespace nemi::place;
@@ -43,7 +42,7 @@ struct View {
     bool pushLatch = false, spawnLatch = false, suspendOnFocus = false;
     Renderer3D renderer;
     PlacePrefabs prefabs;
-    ImGuiLayer gui;
+    FlatDraw over;
     i18n::Localization loc;
     std::string language;
     gfx::Device* device = nullptr;
@@ -113,7 +112,7 @@ struct View {
         renderer.init(d);
         prefabs.init(d);
         renderer.setShadowQuality(ShadowQuality::Medium);
-        gui.init(d, "engine/assets/fonts/ui.ttf", 16);
+        over.init(d, "engine/assets/fonts/ui.ttf", 16);
         MeshBuilder c;
         c.color(rgba(255, 255, 255)).box({0, 0, 0}, {1, 1, 1});
         cube = c.upload(d);
@@ -136,7 +135,6 @@ struct View {
     }
     void event(const platform::Event& e) {
         using E = platform::EventType;
-        gui.handleEvent(e);
         syncCapture();
         auto actions = controls.event(e);
         if (actions.release) {
@@ -171,9 +169,9 @@ struct View {
         return in;
     }
 
-    void frame(gfx::Device& d, double dt) {
+    void frame(gfx::Device& d) {
         d.beginFrame(platform::framebufferWidth(), platform::framebufferHeight());
-        gui.newFrame(dt);
+        over.newFrame();
         syncCapture();
         std::unique_lock<std::mutex> lock(mutex);
         {
@@ -192,7 +190,7 @@ struct View {
             Camera cam;
             renderer.beginScene(cam, d.framebufferWidth(), d.framebufferHeight());
             renderer.render(pass);
-            gui.render();
+            over.render();
             d.endPass();
             d.endFrame();
             return;
@@ -280,16 +278,14 @@ struct View {
         hud(client, bodies, players);
         lock.unlock();
         renderer.render(pass);
-        gui.render();
+        over.render();
         d.endPass();
         d.endFrame();
     }
 
     void hud(PlaceClient* client, size_t bodies, size_t players) {
-        ImGui::SetNextWindowPos({12, 12});
-        ImGui::SetNextWindowBgAlpha(0.6f);
-        ImGui::Begin("##place", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs);
-        ImGui::TextUnformatted(loc.tr("place.title").c_str());
+        over.openPanel(12, 12, 0.6f);
+        over.row(loc.tr("place.title"));
         uint64_t now = net::nowMs();
         LinkStatus st = link->status();
         if (link->resumedCharacter() && st == LinkStatus::Playing && link->reconnects() && !resumedUntil) resumedUntil = now + 6000;
@@ -299,31 +295,25 @@ struct View {
             args.num("attempt", int64_t(link->attempts()));
             args.str("seconds", fixed1(double(link->retryAt() > now ? link->retryAt() - now : 0) / 1000.0));
             args.str("reason", loc.tr(std::string("place.reject.") + std::to_string(int(link->rejectReason()))));
-            ImGui::PushStyleColor(ImGuiCol_Text, st == LinkStatus::Unstable ? ImVec4(1, 0.85f, 0.3f, 1) : ImVec4(1, 0.5f, 0.4f, 1));
             const bool waiting = st == LinkStatus::Reconnecting && !link->dialing();
-            ImGui::TextUnformatted(loc.tr(waiting ? "place.link.waiting" : linkStatusKey(st), args).c_str());
-            ImGui::PopStyleColor();
+            over.row(loc.tr(waiting ? "place.link.waiting" : linkStatusKey(st), args), st == LinkStatus::Unstable ? rgba(255, 217, 77, 255) : rgba(255, 128, 102, 255));
         } else if (resumedUntil > now) {
-            ImGui::TextUnformatted(loc.tr("place.link.resumed").c_str());
+            over.row(loc.tr("place.link.resumed"));
         }
         if (client && client->ready()) {
             const auto& s = client->stats();
-            ImGui::TextUnformatted(loc.tr("place.world", i18n::Args().num("players", int64_t(players)).num("bodies", int64_t(bodies))).c_str());
+            over.row(loc.tr("place.world", i18n::Args().num("players", int64_t(players)).num("bodies", int64_t(bodies))));
             uint32_t best = link->bestPingMs();
-            ImGui::TextUnformatted(loc.tr("place.network", i18n::Args().num("rtt", best ? best : s.rttMs).num("ping", s.rttMs)
+            over.row(loc.tr("place.network", i18n::Args().num("rtt", best ? best : s.rttMs).num("ping", s.rttMs)
                                                                 .num("snapshots", std::lround(s.snapshotsPerSecond))
-                                                                .str("kb", fixed1(s.bytesInPerSecond / 1000.0)))
-                                       .c_str());
+                                                                .str("kb", fixed1(s.bytesInPerSecond / 1000.0))));
             double mean = s.reconciles ? s.sumCorrection / double(s.reconciles) : 0;
-            ImGui::TextUnformatted(loc.tr("place.prediction", i18n::Args().num("last", std::lround(s.lastCorrection * 1000))
-                                                                   .num("mean", std::lround(mean * 1000)).num("count", int64_t(s.corrections)))
-                                       .c_str());
-            if (s.spawnDenied) ImGui::TextUnformatted(loc.tr("place.spawnDenied", i18n::Args().num("count", int64_t(s.spawnDenied))).c_str());
+            over.row(loc.tr("place.prediction", i18n::Args().num("last", std::lround(s.lastCorrection * 1000))
+                                                                   .num("mean", std::lround(mean * 1000)).num("count", int64_t(s.corrections))));
+            if (s.spawnDenied) over.row(loc.tr("place.spawnDenied", i18n::Args().num("count", int64_t(s.spawnDenied))));
         }
-        ImGui::PushTextWrapPos(520);
-        ImGui::TextUnformatted(loc.tr(platform::pointerLocked() ? "place.controls" : "place.clickToPlay").c_str());
-        ImGui::PopTextWrapPos();
-        ImGui::End();
+        over.row(loc.tr(platform::pointerLocked() ? "place.controls" : "place.clickToPlay"), ~0u, 520);
+        over.closePanel();
     }
 
     void shutdown() {
@@ -332,7 +322,7 @@ struct View {
         destroy(cube);
         destroy(sphere);
         for (auto& [k, m] : capsules) destroy(m);
-        gui.shutdown();
+        over.shutdown();
         renderer.shutdown();
         prefabs.shutdown(*device);
         quit = true;
@@ -363,7 +353,7 @@ int runPlaceClient(LinkConfig config, const std::string& language, bool suspendO
     cfg.height = 800;
     platform::AppCallbacks cb;
     cb.init = [](gfx::Device& d) { view.init(d); };
-    cb.frame = [](gfx::Device& d, double dt) { view.frame(d, dt); };
+    cb.frame = [](gfx::Device& d, double) { view.frame(d); };
     cb.event = [](const platform::Event& e) { view.event(e); };
     cb.shutdown = [] { view.shutdown(); };
     int rc = platform::run(cfg, cb);

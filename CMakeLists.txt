@@ -2585,7 +2585,7 @@ set(NEMI_RUNTIME_SRC
     engine/render/RtDeform.cpp
     engine/render/AoCapture.cpp
     engine/render/RtDenoise.cpp
-    engine/render/ImGuiLayer.cpp)
+    engine/render/ImGuiLayer.cpp engine/render/fledge/FlatDraw.cpp)
 # PRISMA post-processing: runtime / independent GPU-free policy and catalog
 list(APPEND NEMI_RUNTIME_SRC engine/render/Prisma.cpp engine/render/PhysicalSky.cpp engine/render/LocalFog.cpp engine/render/WeatherVolumes.cpp engine/render/PrismaScreenLighting.cpp)
 # baked lighting on the GPU (agent-lightbake): lightmaps / probes in the model shaders

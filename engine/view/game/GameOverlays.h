@@ -6,7 +6,7 @@
 //   world pass (GameView::draw)          hairlines / flat fills through Renderer3D, textured, additive and
 //                                       always-on-top geometry through a small batched renderer of its
 //                                       own (engine/render/shaders/overlay_draw.fdg)
-//   screen pass (GameView::drawOverlays) text, bars, screen-space shapes through the ImGui draw list
+//   screen pass (GameView::drawOverlays) text, bars, screen-space shapes through FlatDraw
 //   minimap marks                       minimapMarks(), rasterized by the client's minimap
 // Presentation only: never writes into the simulation. Per-frame buffers are reused (no allocations in
 // the hot loops once they have grown). Quality tiers cap the work of game overlays on weak GPUs
@@ -19,6 +19,7 @@
 #include <string>
 #include <vector>
 #include <utility>
+#include "../../render/FlatDraw.h"
 #include "../../render/Renderer3D.h"
 #include "../../render/NativePresentationRetirement.h"
 #include "../../render/TextureCache.h"
@@ -121,9 +122,9 @@ public:
     // Capture the ground pass of a private CPU preview using the same shape emitter as drawWorld.
     std::vector<PlanPrimitive> groundPlan(const GameScene&, const MapGrid&, double time, Json* screen = nullptr);
     void drawWorld(render::Renderer3D& r, const GameScene& s, double time, const std::vector<uint8_t>* vision, const MapGrid& grid, const GameView& view);
-    void drawScreen(const render::Camera& cam, const GameScene& s, float w, float h, float ox, float oy, void* drawList, const GameView& view);
+    void drawScreen(render::FlatDraw& over, const render::Camera& cam, const GameScene& s, float w, float h, float ox, float oy, const GameView& view);
     // view.draw batches of the view scripts (window points), in layer order; textures through this TextureCache.
-    void drawCanvas(const std::vector<ViewDrawBatch>& batches, float ox, float oy, void* drawList);
+    void drawCanvas(render::FlatDraw& over, const std::vector<ViewDrawBatch>& batches, float ox, float oy);
 
     // ---- evaluation (drawWorld calls prepare; tests call it directly)
     void prepare(const GameScene& s, double time, const std::vector<uint8_t>* vision, const MapGrid& grid, float zoom);

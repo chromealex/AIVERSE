@@ -24,7 +24,7 @@ public:
 
     // Between Renderer3D::beginScene and render. The scene is in the grid's own coordinates.
     void draw(render::Renderer3D&, double time);
-    void drawOverlays(const render::Camera&, float width, float height);   // health bars and labels (ImGui)
+    void drawOverlays(render::FlatDraw& over, const render::Camera&, float width, float height);   // health bars and labels
     float heightAt(float x, float z) const;   // of the drawn terrain
     const GameScene& scene() const { return scene_; }
     void shutdown(gfx::Device&);
