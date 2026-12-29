@@ -99,7 +99,7 @@ nemi_fledge_test(cinema engine/data/Json.cpp engine/core/Fixed.cpp engine/core/F
 if(TARGET nemi_fledge_cinema_tests)
     target_include_directories(nemi_fledge_cinema_tests PRIVATE libraries/include)
 endif()
-foreach(NEMI_RULES rules rule_minds devices voxels last_standing hidden_zones race_session)
+foreach(NEMI_RULES rules rule_minds devices voxels last_standing hidden_zones race_session trails)
     nemi_fledge_test(${NEMI_RULES} engine/data/Json.cpp engine/core/Fixed.cpp engine/core/FixedMath.cpp)
     if(TARGET nemi_fledge_${NEMI_RULES}_tests)
         target_include_directories(nemi_fledge_${NEMI_RULES}_tests PRIVATE libraries/include)

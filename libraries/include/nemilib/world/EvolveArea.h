@@ -2,6 +2,7 @@
 // not just editor overlay metadata. Forest ecology uses the same source.
 #pragma once
 #include "EvolveEcs.h"
+#include "engine/fledge/RegionPlaces.h"
 #include <algorithm>
 #include <cstdint>
 #include <utility>
@@ -15,16 +16,7 @@ struct Area {
     I halfWidthCm=1000,halfDepthCm=1000;
     bool enabled=true;
 };
-inline bool valid(const Area& a){
-    return a.centerXcm>=-kAreaCoordinateCm&&a.centerXcm<=kAreaCoordinateCm&&
-           a.centerZcm>=-kAreaCoordinateCm&&a.centerZcm<=kAreaCoordinateCm&&
-           a.halfWidthCm>=50&&a.halfWidthCm<=kAreaMaxHalfExtentCm&&
-           a.halfDepthCm>=50&&a.halfDepthCm<=kAreaMaxHalfExtentCm&&
-           a.centerXcm-a.halfWidthCm>=-kAreaCoordinateCm&&
-           a.centerXcm+a.halfWidthCm<=kAreaCoordinateCm&&
-           a.centerZcm-a.halfDepthCm>=-kAreaCoordinateCm&&
-           a.centerZcm+a.halfDepthCm<=kAreaCoordinateCm;
-}
+inline bool valid(const Area& a){return fledge::soundArea({a.centerXcm,a.centerZcm,a.halfWidthCm,a.halfDepthCm});}
 inline void io(Archive& archive,Area& area){
     archive(area.centerXcm,area.centerZcm,
             area.halfWidthCm,area.halfDepthCm,area.enabled);
