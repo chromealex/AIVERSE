@@ -1,0 +1,401 @@
+// The panels of Studio that are open, each with its own hands (panel_hands.fdg): what their pages send as JSON and what they get back, the keys that a
+// person chose for all of them, and who has the microphone.
+use input_file as file
+use json
+use json_values as js
+use key_codes
+use markup_shapes as shapes
+use panel_hands as hands
+use places
+use studio_binds as binds
+
+const _MOST = 64
+
+// The code of a browser for the keys that panels know; 0: none, the page keeps it.
+fn key_of(code: str) -> int {
+	let k = key_codes.of_browser(code)
+	let side = k>=binds.LEFT_SHIFT&&k<=binds.RIGHT_CTRL||k==binds.LEFT_SUPER||k==binds.RIGHT_SUPER
+	return hands.may_have(k)||side ? k : 0
+}
+
+// And back, for those that a person may choose.
+fn code_of(k: int) -> str {
+	if binds.is_letter(k) { return "Key"+"ABCDEFGHIJKLMNOPQRSTUVWXYZ"[k-1..k] }
+	if k>=binds.DIGIT_0&&k<=binds.DIGIT_9 { return $"Digit{k-binds.DIGIT_0}" }
+	if k>=binds.F1&&k<=binds.F12 { return $"F{k-binds.F1+1}" }
+	return match k {
+		binds.ESCAPE => "Escape"
+		binds.BACKSPACE => "Backspace"
+		binds.DELETE => "Delete"
+		binds.INSERT => "Insert"
+		_ => ""
+	}
+}
+
+fn _name(p: json.Value, key: str) -> str! {
+	let s = js.text(json.get(p, key), "")
+	if s==""||len(s)>96||any([0, 9, 10, 13], c => _with(s, c)) { fail("Invalid panel input "+key) }
+	return s
+}
+
+fn _with(s: str, c: int) -> bool {
+	for x in s { if int(x)==c { return true } }
+	return false
+}
+
+fn _number(v: json.Value, key: str, other: f64) -> f64! {
+	if !js.has_key(v, key) { return other }
+	if !js.is_number(json.get(v, key)) { fail("Invalid panel input field") }
+	return js.number(json.get(v, key), other)
+}
+
+fn _items(v: json.Value) -> [json.Value] {
+	return match v {
+		Arr(a) => a
+		_ => []
+	}
+}
+
+fn samples(p: json.Value) -> [hands.Sample]! {
+	let list = json.get(p, "samples")
+	if !js.is_array(list)||js.count(list)>64 { fail("Invalid panel input batch") }
+	let out: [hands.Sample] = []
+	for item in _items(list) { push(out, _sample(item)?) }
+	let why = hands.wrong(out)
+	if why!="" { fail(why) }
+	return out
+}
+
+fn _is_bool(v: json.Value) -> bool {
+	return match v {
+		Bool(b) => true
+		_ => false
+	}
+}
+
+fn _sample(v: json.Value) -> hands.Sample! {
+	if !_is_bool(json.get(v, "cancel")) { fail("Invalid panel input sample") }
+	let s = hands.still()
+	s.cancel = js.truth(json.get(v, "cancel"))
+	if s.cancel { return s }
+	let buttons = _number(v, "buttons", 0.0)?
+	if !(buttons>=0.0&&buttons<=7.0)||f64(int(buttons))!=buttons { fail("Invalid panel buttons") }
+	s.buttons = int(buttons)
+	s.pointer = js.has_key(v, "x")||js.has_key(v, "y")
+	if s.pointer&&(!js.is_number(json.get(v, "x"))||!js.is_number(json.get(v, "y"))) { fail("Invalid panel pointer") }
+	s.x = _number(v, "x", 0.0)?
+	s.y = _number(v, "y", 0.0)?
+	s.wheel = _number(v, "wheel", 0.0)?
+	s.seconds = _number(v, "seconds", 0.0)?
+	s.pressure = _number(v, "pressure", -1.0)?
+	let keys = json.get(v, "keys")
+	if js.has_key(v, "keys")&&(!js.is_array(keys)||js.count(keys)>32) { fail("Invalid panel input keys") }
+	for k in _items(keys) {
+		let key = key_of(js.text(k, ""))
+		if key>0 { s.keys[key] = true }
+	}
+	return s
+}
+
+fn _short(v: f64) -> json.Value = json.Value.Num(f64(places.fixed(v, 3))+0.0)
+
+fn events(all: [hands.Event]) -> json.Value {
+	let out: [json.Value] = []
+	for e in all {
+		let m = { "kind": json.Value.Str(hands.kind_name(e.kind)), "x": _short(e.x), "y": _short(e.y) }
+		if e.dx!=0.0||e.dy!=0.0 {
+			m["dx"] = _short(e.dx)
+			m["dy"] = _short(e.dy)
+		}
+		if e.amount!=0.0 { m["amount"] = _short(e.amount) }
+		if e.shift { m["shift"] = json.Value.Bool(true) }
+		if e.name!="" {
+			let slots: {str: json.Value} = {}
+			let names = keys(e.slots)
+			sort(names)
+			for n in names { slots[n] = json.Value.Str(e.slots[n]) }
+			m["name"] = json.Value.Str(e.name)
+			m["slots"] = json.Value.Obj(slots)
+		}
+		push(out, json.Value.Obj(m))
+	}
+	return json.Value.Arr(out)
+}
+
+// What the system does with a microphone (apps/editor/EditorSpeech.h).
+struct Ears {
+	there: fn() -> bool
+	start: fn(str, [str]) -> bool // the language as "de-DE", and words that are expected
+	stop, cancel: fn() -> bool
+	recording, listening, busy: fn() -> bool // busy: listens, or still writes down the end
+	so_far, error: fn() -> str
+	take: fn() -> str // all that was said, once
+}
+
+struct Seat {
+	view: long // the page
+	hands: hands.Panel
+	used: long
+}
+
+struct Seats {
+	all: {str: Seat}
+	profile: [file.Rebound]
+	clock: long
+	speaker: str // who has the microphone, "" nobody
+	ears: Ears
+}
+
+fn seats(ears: Ears) -> Seats = Seats { all: {}, profile: [], clock: 0, speaker: "", ears }
+
+fn _key(view: long, panel, window: str) -> str = str(view)+"\n"+panel+"\n"+window
+
+// The panel that was longest without a hand on it goes when there are too many.
+fn _seat(s: Seats, view: long, key: str) -> Seat {
+	s.clock += 1
+	if has(s.all, key) {
+		s.all[key].used = s.clock
+		return s.all[key]
+	}
+	if len(s.all)>=_MOST {
+		var oldest = key
+		var used = s.clock
+		for k in keys(s.all) {
+			if s.all[k].used<used {
+				oldest = k
+				used = s.all[k].used
+			}
+		}
+		remove(s.all, oldest)
+	}
+	let mine = Seat { view, hands: hands.panel(), used: s.clock }
+	if len(s.profile)>0 { hands.configure(mine.hands, s.profile) }
+	s.all[key] = mine
+	return mine
+}
+
+fn _trusted(view: long, p: json.Value) -> bool! {
+	if view==0||!js.is_object(p) { fail("Panel input requires a trusted WebView") }
+	return true
+}
+
+// Samples of a panel. One that is not in front does nothing and lets go of all.
+fn handle(s: Seats, view: long, focused: bool, p: json.Value) -> json.Value! {
+	_trusted(view, p)?
+	let panel = _name(p, "panel")?
+	let window = _name(p, "viewport")?
+	let list = samples(p)?
+	let mine = _seat(s, view, _key(view, panel, window)).hands
+	if !focused { return json.Value.Obj({ "events": events(hands.cancel(mine)), "focused": json.Value.Bool(false) }) }
+	let out = { "events": events(hands.apply(mine, list, false, panel=="hierarchy"&&window=="commands")?) }
+	if js.truth(json.get(p, "widgetSelection")) {
+		out["selection"] = json.Value.Str(hands.choice(mine))
+		hands.cancel(mine) // no key stays held from one list to the next
+	}
+	return json.Value.Obj(out)
+}
+
+fn _commands(list: json.Value) -> [hands.Command]! {
+	if !js.is_array(list)||js.count(list)>64 { fail("Invalid voice commands") }
+	let out: [hands.Command] = []
+	for c in _items(list) {
+		let patterns = json.get(c, "patterns")
+		if !js.is_array(patterns)||js.count(patterns)>16 { fail("Invalid voice patterns") }
+		let all: [str] = []
+		for v in _items(patterns) {
+			let one = js.text(v, "")
+			if !_is_text(v)||len(one)>200 { fail("Invalid voice pattern") }
+			push(all, one)
+		}
+		push(out, hands.Command { id: js.whole(json.get(c, "id"), -1), name: js.text(json.get(c, "name"), ""), patterns: all })
+	}
+	return out
+}
+
+fn _is_text(v: json.Value) -> bool {
+	return match v {
+		Str(s) => true
+		_ => false
+	}
+}
+
+// The words of the sentences without their gaps, for the system to expect.
+fn _words(commands: [hands.Command]) -> [str] {
+	let out: [str] = []
+	for c in commands { for p in c.patterns { for w in split(p, " ") { if w!=""&&w[0]!='{' { push(out, w) } } } }
+	return out
+}
+
+let _locales = ["ru", "ru-RU", "en", "en-US", "uk", "uk-UA", "kk", "kk-KZ", "de", "de-DE", "fr", "fr-FR", "es", "es-ES", "pt", "pt-BR", "it", "it-IT", "tr", "tr-TR", "zh", "zh-CN", "ja", "ja-JP", "ko", "ko-KR"]
+
+fn locale(language: str) -> str {
+	for i in 0..len(_locales)/2 { if _locales[2*i]==language { return _locales[2*i+1] } }
+	return language
+}
+
+fn _say(phase: str, there: bool) -> {str: json.Value} = { "supported": json.Value.Bool(there), "phase": json.Value.Str(phase), "events": json.Value.Arr([]) }
+
+// `action` of `p`: grammar (its sentences), start, poll, stop, cancel. One panel at a time has the microphone.
+fn voice(s: Seats, view: long, focused: bool, p: json.Value) -> json.Value! {
+	_trusted(view, p)?
+	let panel = _name(p, "panel")?
+	let window = _name(p, "viewport")?
+	let action = js.text(json.get(p, "action"), "")
+	let key = _key(view, panel, window)
+	let mine = _seat(s, view, key).hands
+	let ears = s.ears
+	let there = ears.there()
+	if action=="grammar" {
+		hands.listen_for(mine, _commands(json.get(p, "commands"))?)?
+		return json.Value.Obj(_say("idle", there))
+	}
+	if action=="start" {
+		if !there {
+			hands.unheard(mine)
+			fail("Voice input is not available on this system")
+		}
+		if !focused { fail("Focus the panel to talk") }
+		if s.speaker!=""||ears.busy() { fail("Another panel or field is using the microphone") }
+		if len(mine.commands)==0 { fail("The panel has no voice commands") }
+		s.speaker = key
+		ears.start(locale(js.text(json.get(p, "language"), "en")), _words(mine.commands))
+	} else if action!="poll"&&action!="stop"&&action!="cancel" { fail("Unknown voice action") }
+	if s.speaker!=key { return json.Value.Obj(_say("idle", there)) }
+	if action=="cancel"||!focused {
+		ears.cancel()
+		s.speaker = ""
+		hands.unheard(mine)
+		return json.Value.Obj(_say("canceled", there))
+	}
+	if action=="stop" { ears.stop() }
+	if ears.busy() {
+		let out = _say(ears.recording() ? "listening" : ears.listening() ? "starting" : "finishing", there)
+		out["text"] = json.Value.Str(ears.so_far())
+		return json.Value.Obj(out)
+	}
+	let text = ears.take()
+	let error = ears.error()
+	s.speaker = ""
+	let out = _say("done", there)
+	out["text"] = json.Value.Str(text)
+	if error!="" {
+		hands.unheard(mine)
+		out["error"] = json.Value.Str(error)
+		return json.Value.Obj(out)
+	}
+	let all = hands.heard(mine, text)
+	out["matched"] = json.Value.Bool(len(all)>0)
+	out["events"] = events(all)
+	return json.Value.Obj(out)
+}
+
+// Other keys for all panels at once, whatever is held there ends. False: the profile is wrong and nothing has changed.
+fn configure(s: Seats, profile: [file.Rebound]) -> bool {
+	if hands.keys_of(profile)==none { return false }
+	s.profile = profile
+	for k in keys(s.all) { hands.configure(s.all[k].hands, profile) }
+	return true
+}
+
+// A page is closed.
+fn close(s: Seats, view: long) {
+	if starts_with(s.speaker, str(view)+"\n") { _hush(s) }
+	for k in keys(s.all) { if s.all[k].view==view { remove(s.all, k) } }
+}
+
+fn _hush(s: Seats) {
+	s.ears.cancel()
+	s.speaker = ""
+}
+
+fn cancel_all(s: Seats) {
+	if s.speaker!="" { _hush(s) }
+	for k in keys(s.all) {
+		hands.cancel(s.all[k].hands)
+		hands.unheard(s.all[k].hands)
+	}
+}
+
+// ---- marks on a picture (MARKUP)
+
+// The one page that may draw on the picture it was given.
+struct Drawing {
+	hands: hands.Panel
+	view: long
+	lease: str
+	frame: [u64]
+	rest, ends: bool // buttons and keys have to be let go first; the page is to end its mark
+}
+
+fn drawing() -> Drawing = Drawing { hands: hands.panel(), view: 0, lease: "", frame: array(4, u64(0)), rest: true, ends: false }
+
+fn clear(d: Drawing) {
+	if d.view!=0 { hands.cancel(d.hands) }
+	d.view = 0
+	d.lease = ""
+	d.frame = array(4, u64(0))
+	d.rest = true
+	d.ends = false
+}
+
+fn choose(d: Drawing, profile: [file.Rebound]) -> bool! {
+	if !hands.configure(d.hands, profile) { fail("Invalid MARKUP panel profile") }
+	d.rest = true
+	d.ends = true
+	return true
+}
+
+fn start(d: Drawing, view: long, lease: str, profile: [file.Rebound]) -> bool! {
+	clear(d)
+	d.view = view
+	d.lease = lease
+	return choose(d, profile)?
+}
+
+fn retire(d: Drawing, view: long) { if view!=0&&view==d.view { clear(d) } }
+
+fn _mine(d: Drawing, view: long, lease: str, frame: [u64], p: json.Value) -> bool =
+	d.view!=0&&view==d.view&&d.lease!=""&&lease==d.lease&&shapes.frame_good(frame, 0)&&js.text(json.get(p, "frameEpoch"), "")==str(frame[0])&&js.text(json.get(p, "serial"), "")==str(frame[1])
+
+fn draw(d: Drawing, view: long, focused: bool, lease: str, frame: [u64], p: json.Value) -> json.Value! {
+	if !_mine(d, view, lease, frame, p) { fail("MARKUP drawing view, lease or frame changed") }
+	let list = samples(p)?
+	if !shapes.frames_same(d.frame, frame, 0) {
+		hands.cancel(d.hands)
+		d.frame = copy(frame)
+		d.rest = true
+		d.ends = true
+	}
+	if !focused {
+		hands.cancel(d.hands)
+		d.rest = true
+		d.ends = true
+		return json.Value.Obj({ "drawingEvents": json.Value.Arr([]), "drawingFocused": json.Value.Bool(false) })
+	}
+	let out: [hands.Event] = []
+	if d.ends { push(out, hands._event(4, 0.0, 0.0)) }
+	d.ends = false
+	let mine: [hands.Sample] = []
+	for s in list {
+		if !s.cancel&&d.rest&&(s.buttons!=0||any(s.keys, k => k)) { continue }
+		d.rest = false
+		push(mine, s)
+	}
+	for e in hands.apply(d.hands, mine, true, false)? { push(out, e) }
+	return json.Value.Obj({ "drawingEvents": events(out) })
+}
+
+test "a page, its keys and the microphone" {
+	let yes: fn() -> bool = () => true
+	let no: fn() -> bool = () => false
+	let ears = Ears { there: yes, start: (l, w) => len(w)==1, stop: yes, cancel: yes, recording: no, listening: no, busy: no, so_far: () => "", error: () => "", take: () => "Turn left" }
+	let s = seats(ears)
+	let page = "\"panel\":\"plan\",\"viewport\":\"main\""
+	let r = handle(s, 5, true, json.parse("{"+page+",\"samples\":[{\"cancel\":false,\"keys\":[\"KeyR\",\"Space\"]}]}")?)?
+	assert json.write(r)=="{\"events\":[{\"kind\":\"rotate\",\"x\":0,\"y\":0}]}"
+	voice(s, 5, true, json.parse("{"+page+",\"action\":\"grammar\",\"commands\":[{\"id\":3,\"name\":\"turn\",\"patterns\":[\"turn {way:word}\"]}]}")?)?
+	let said = json.write(voice(s, 5, true, json.parse("{"+page+",\"action\":\"start\"}")?)?)
+	assert find(said, "\"slots\":{\"way\":\"left\"}")>=0&&s.speaker==""
+	close(s, 5)
+	assert len(s.all)==0&&code_of(key_of("Digit7"))=="Digit7"&&key_of("Space")==0
+}
