@@ -6722,7 +6722,7 @@ if(NEMI_BUILD_STRATA)
     if(NEMI_STRATA_METAL_GPU_TESTS AND NEMI_PLATFORM STREQUAL "macos")
         add_executable(nemi_strata_metal_mesh_pages tests/render/strata_metal_mesh_pages.mm $<TARGET_OBJECTS:nemi_metal>)
         target_compile_options(nemi_strata_metal_mesh_pages PRIVATE -fobjc-arc)
-        target_link_libraries(nemi_strata_metal_mesh_pages PRIVATE nemi_strata_portable
+        target_link_libraries(nemi_strata_metal_mesh_pages PRIVATE nemi_fledge nemi_strata_portable
             Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
         add_test(NAME strata_metal_mesh_pages COMMAND nemi_strata_metal_mesh_pages)
         set_tests_properties(strata_metal_mesh_pages PROPERTIES LABELS "METAL;GPU;STRATA" TIMEOUT 60)
@@ -6734,7 +6734,7 @@ if(NEMI_BUILD_STRATA)
         add_executable(nemi_metal_two_pass_hiz tests/render/metal_two_pass_hiz.mm $<TARGET_OBJECTS:nemi_metal>)
         target_include_directories(nemi_metal_two_pass_hiz PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         set_source_files_properties(tests/render/metal_two_pass_hiz.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-        target_link_libraries(nemi_metal_two_pass_hiz PRIVATE Threads::Threads
+        target_link_libraries(nemi_metal_two_pass_hiz PRIVATE nemi_fledge Threads::Threads
             "-framework Metal" "-framework QuartzCore" "-framework Foundation")
         add_test(NAME strata_metal_two_pass_hiz COMMAND nemi_metal_two_pass_hiz)
         set_tests_properties(strata_metal_two_pass_hiz PROPERTIES LABELS "METAL;GPU;STRATA" TIMEOUT 60)
@@ -7727,7 +7727,7 @@ if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "macos"
         PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     set_source_files_properties(tests/render/metal_texture_gpu.mm
         PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-    target_link_libraries(nemi_metal_texture_gpu_test PRIVATE
+    target_link_libraries(nemi_metal_texture_gpu_test PRIVATE nemi_fledge
         Threads::Threads
         "-framework Metal" "-framework QuartzCore" "-framework Foundation")
     add_test(NAME metal_texture_gpu COMMAND nemi_metal_texture_gpu_test)
@@ -7749,7 +7749,7 @@ if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "macos"
         PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     set_source_files_properties(tests/render/metal_icb_graph_gpu.mm
         PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-    target_link_libraries(nemi_metal_texture_icb_graph_gpu_test PRIVATE
+    target_link_libraries(nemi_metal_texture_icb_graph_gpu_test PRIVATE nemi_fledge
         "-framework Metal" "-framework QuartzCore" "-framework Foundation")
     add_test(NAME metal_texture_icb_graph_gpu
         COMMAND nemi_metal_texture_icb_graph_gpu_test)
@@ -7847,7 +7847,7 @@ if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "macos"
         PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     set_source_files_properties(tests/render/metal_vt_bilinear_gpu.mm
         PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-    target_link_libraries(nemi_metal_vt_bilinear_gpu_test PRIVATE
+    target_link_libraries(nemi_metal_vt_bilinear_gpu_test PRIVATE nemi_fledge
         Threads::Threads
         "-framework Metal" "-framework QuartzCore" "-framework Foundation")
     add_test(NAME metal_vt_bilinear_gpu COMMAND nemi_metal_vt_bilinear_gpu_test)
@@ -8025,7 +8025,7 @@ if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "macos")
     target_include_directories(nemi_spectrafx_metal_rhi_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_options(nemi_spectrafx_metal_rhi_test PRIVATE "-fobjc-arc")
-    target_link_libraries(nemi_spectrafx_metal_rhi_test PRIVATE
+    target_link_libraries(nemi_spectrafx_metal_rhi_test PRIVATE nemi_fledge
         "-framework Metal" "-framework Foundation"
         "-framework QuartzCore")
     add_test(NAME spectrafx_metal_rhi COMMAND nemi_spectrafx_metal_rhi_test)
@@ -9679,7 +9679,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
             target_include_directories(nemi_splat_gpu_metal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
             target_compile_features(nemi_splat_gpu_metal PRIVATE cxx_std_20)
             set_source_files_properties(tests/render/splat_gpu_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-            target_link_libraries(nemi_splat_gpu_metal PRIVATE nemi_splat Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+            target_link_libraries(nemi_splat_gpu_metal PRIVATE nemi_fledge nemi_splat Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
             add_test(NAME splat_gpu_metal COMMAND nemi_splat_gpu_metal)
             set_tests_properties(splat_gpu_metal PROPERTIES LABELS "SPLAT;GPU;METAL" TIMEOUT 600 SKIP_RETURN_CODE 77)
             add_executable(nemi_spatium_gpu_metal tests/render/spatium_gpu_metal.mm $<TARGET_OBJECTS:nemi_metal>
@@ -9732,21 +9732,21 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
             target_include_directories(nemi_video_mocap_gpu_metal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
             target_compile_features(nemi_video_mocap_gpu_metal PRIVATE cxx_std_20)
             set_source_files_properties(tests/render/video_mocap_gpu_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-            target_link_libraries(nemi_video_mocap_gpu_metal PRIVATE NEMI::animation_ecs Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+            target_link_libraries(nemi_video_mocap_gpu_metal PRIVATE nemi_fledge NEMI::animation_ecs Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
             add_test(NAME video_mocap_gpu_metal COMMAND nemi_video_mocap_gpu_metal)
             set_tests_properties(video_mocap_gpu_metal PROPERTIES LABELS "GPU;METAL;ANIMATION" TIMEOUT 600 SKIP_RETURN_CODE 77)
             add_executable(nemi_motion_director_gpu_metal tests/render/motion_director_gpu_metal.mm $<TARGET_OBJECTS:nemi_metal>)
             target_include_directories(nemi_motion_director_gpu_metal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
             target_compile_features(nemi_motion_director_gpu_metal PRIVATE cxx_std_20)
             set_source_files_properties(tests/render/motion_director_gpu_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-            target_link_libraries(nemi_motion_director_gpu_metal PRIVATE NEMI::animation_ecs Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+            target_link_libraries(nemi_motion_director_gpu_metal PRIVATE nemi_fledge NEMI::animation_ecs Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
             add_test(NAME motion_director_gpu_metal COMMAND nemi_motion_director_gpu_metal)
             set_tests_properties(motion_director_gpu_metal PROPERTIES LABELS "GPU;METAL;ANIMATION" TIMEOUT 600 SKIP_RETURN_CODE 77)
             add_executable(nemi_bake_gpu_metal tests/bake/bake_gpu_metal.mm $<TARGET_OBJECTS:nemi_metal>)
             target_include_directories(nemi_bake_gpu_metal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
             target_compile_features(nemi_bake_gpu_metal PRIVATE cxx_std_20)
             set_source_files_properties(tests/bake/bake_gpu_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-            target_link_libraries(nemi_bake_gpu_metal PRIVATE nemi_bake nemi_models Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+            target_link_libraries(nemi_bake_gpu_metal PRIVATE nemi_fledge nemi_bake nemi_models Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
             add_test(NAME bake_gpu_metal COMMAND nemi_bake_gpu_metal)
             set_tests_properties(bake_gpu_metal PROPERTIES LABELS "GPU;METAL;BAKE" TIMEOUT 900 SKIP_RETURN_CODE 77)
         endif()
@@ -10520,7 +10520,7 @@ if(NEMI_BUILD_TESTS AND NEMI_TEXTURE_GRAPH_GPU_COPY_TESTS)
         target_include_directories(nemi_texture_graph_gpu_copy_metal_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_compile_options(nemi_texture_graph_gpu_copy_metal_test PRIVATE "-fobjc-arc")
         target_compile_features(nemi_texture_graph_gpu_copy_metal_test PRIVATE cxx_std_20)
-        target_link_libraries(nemi_texture_graph_gpu_copy_metal_test PRIVATE Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+        target_link_libraries(nemi_texture_graph_gpu_copy_metal_test PRIVATE nemi_fledge Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
         add_test(NAME texture_graph_gpu_copy_metal COMMAND nemi_texture_graph_gpu_copy_metal_test)
         set_tests_properties(texture_graph_gpu_copy_metal PROPERTIES LABELS "TEXTURE_GRAPH;GPU;Metal" TIMEOUT 120 RUN_SERIAL TRUE)
     endif()
@@ -10568,7 +10568,7 @@ if(NEMI_BUILD_TESTS AND NEMI_TEXTURE_GRAPH_GPU_TESTS)
         add_executable(nemi_texture_graph_metal_gpu_test tests/render/texture_graph_gpu_acceptance_metal.mm $<TARGET_OBJECTS:nemi_metal>)
         target_compile_options(nemi_texture_graph_metal_gpu_test PRIVATE "-fobjc-arc")
         target_compile_features(nemi_texture_graph_metal_gpu_test PRIVATE cxx_std_20)
-        target_link_libraries(nemi_texture_graph_metal_gpu_test PRIVATE NEMI::texture_graph_gpu Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+        target_link_libraries(nemi_texture_graph_metal_gpu_test PRIVATE nemi_fledge NEMI::texture_graph_gpu Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
         add_test(NAME texture_graph_metal_gpu COMMAND nemi_texture_graph_metal_gpu_test)
         set_tests_properties(texture_graph_metal_gpu PROPERTIES LABELS "TEXTURE_GRAPH;GPU;Metal" TIMEOUT 240 RUN_SERIAL TRUE)
         add_test(NAME texture_graph_metal_offscreen COMMAND nemi_texture_graph_metal_gpu_test --offscreen)

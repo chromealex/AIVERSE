@@ -25,3 +25,6 @@ With it: small writes anywhere in a Vulkan buffer take 12 ns, not 17, as in C++:
 The web demos `physical-sky-mobile` and `liqua-optics` compile the Fledge code of the engine; both link with Emscripten when `arc4random`
 is there, which the pinned Fledge lacks on the web until Fledge 88. `demos/prisma-compositor/build.sh` does not link: files of
 `engine/render` that its passes need now (reflections, weather, the quality of rays) are missing in its list, also before this stage.
+
+Later: the tests of Metal did not link `nemi_fledge`, which the counters of memory in `gfx::Device` need; `CMakeLists.txt` and
+`tests/pulse/ios_metal.py` have it now. Not run, it needs a Mac.

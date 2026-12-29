@@ -186,7 +186,7 @@ if(NEMI_BUILD_TESTS)
         set_source_files_properties(
             ${PROJECT_SOURCE_DIR}/tests/vivid/metal_rhi.mm
             PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-        target_link_libraries(nemi_vivid_metal_rhi_tests PRIVATE
+        target_link_libraries(nemi_vivid_metal_rhi_tests PRIVATE nemi_fledge
             nemi_vivid_actor nemi_vivid_mesh nemi_vivid_gpu
             "-framework Metal" "-framework QuartzCore" "-framework Foundation")
         set_target_properties(nemi_vivid_metal_rhi_tests PROPERTIES
@@ -204,7 +204,7 @@ if(NEMI_BUILD_TESTS)
         set_source_files_properties(
             ${PROJECT_SOURCE_DIR}/tests/vivid/metal_sculpt_id.mm
             PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-        target_link_libraries(nemi_vivid_metal_sculpt_id_tests PRIVATE
+        target_link_libraries(nemi_vivid_metal_sculpt_id_tests PRIVATE nemi_fledge
             nemi_vivid_human
             "-framework Metal" "-framework QuartzCore" "-framework Foundation")
         set_target_properties(nemi_vivid_metal_sculpt_id_tests PROPERTIES
