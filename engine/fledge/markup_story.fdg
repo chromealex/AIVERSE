@@ -228,6 +228,74 @@ fn manifest(words: [str], n: [u64], about, why: str) -> str {
 	return s+"  \"verify\": \"Replay to tick and compare checksum; the client replay slot fails with 'Replay checksum mismatch' otherwise.\"\n}\n"
 }
 
+// ---- The same as lines of a window ----
+
+// The way back from a change to what it began with. A line is a key of the table of words and then a name and a value for each thing it names, `#`
+// before the name of a number, all apart by a line feed; a line that begins with `=` is shown as it is.
+fn trail(n: [long], systems: [str], at: int) -> [str] {
+	let out: [str] = []
+	var id = n[at*_WIDE+3]
+	if id==0 { push(out, "markup.trace.unobserved") }
+	while id!=0 {
+		let i = _find(n, id)
+		if i<0 {
+			push(out, "markup.trace.expired\n#id\n"+str(id))
+			break
+		}
+		let k = i*_WIDE
+		let about = "\n#tick\n"+str(n[k+1])+"\n#index\n"+str(n[k+9])+"\n#type\n"+str(n[k+6])
+		let parent = n[k+3]
+		match int(n[k+2]) {
+			DELIVERY => { _delivery(out, n, systems, k, about) }
+			SYSTEM => {
+				push(out, "markup.trace.system"+about+"\nsystem\n"+systems[i])
+				push(out, "markup.trace.inputs")
+			}
+			EVENT => {
+				push(out, "markup.trace.event"+about)
+				if n[k+10]!=0 { push(out, "=A  "+thing(u64(n[k+11]))) }
+				if n[k+12]!=0 { push(out, "=B  "+thing(u64(n[k+13]))) }
+				if parent==0 { push(out, "markup.trace.missingProducer") }
+			}
+			COMMAND => {
+				push(out, "markup.trace.command"+about+"\n#slot\n"+str(n[k+7])+"\n#seq\n"+str(n[k+8]))
+				if parent==0 { push(out, "markup.trace.submitter") }
+			}
+			_ => {}
+		}
+		id = parent
+	}
+	let before = n[at*_WIDE+5]
+	if before!=0 {
+		let i = _find(n, before)
+		push(out, i<0 ? "markup.trace.missingPrevious" : "markup.trace.previous\n#tick\n"+str(n[i*_WIDE+1])+"\n#id\n"+str(before))
+	}
+	return out
+}
+
+// The place of a node among the rows, -1 if it is forgotten.
+fn _find(n: [long], id: long) -> int = len(n)>0&&_there(id, n[0], len(n)/_WIDE) ? int(id-n[0]) : -1
+
+fn _delivery(out: [str], n: [long], systems: [str], k: int, about: str) {
+	let context = n[k+4]
+	var i = _find(n, context)
+	while i>=0&&n[i*_WIDE+2]==DELIVERY { i = _find(n, n[i*_WIDE+4]) }
+	if i>=0&&n[i*_WIDE+2]==SYSTEM { push(out, "markup.trace.delivery"+about+"\nsystem\n"+systems[i]) } else {
+		push(out, (i<0&&context!=0 ? "markup.trace.expired" : "markup.trace.handler")+about+"\n#id\n"+str(context))
+	}
+	if n[k+3]==0 { push(out, "markup.trace.missingEvent") }
+}
+
+fn _test_row(id, tick, kind, parent, context, before: long) -> [long] = [id, tick, kind, parent, context, before, 7, 1, 2, 3, 1, 5, 0, 0, 0, 0, 0, 0, 0, 0]
+
+test "a trail" {
+	let n: [long] = []
+	for r in [_test_row(4, 1, 0, 0, 0, 0), _test_row(5, 1, 2, 4, 0, 0), _test_row(6, 2, 3, 5, 4, 0), _test_row(7, 2, 4, 6, 6, 1)] { for v in r { push(n, v) } }
+	let t = trail(n, ["combat", "", "", ""], 3)
+	assert t[0]=="markup.trace.delivery\n#tick\n2\n#index\n3\n#type\n7\nsystem\ncombat"
+	assert len(t)==6&&t[2]=="=A  entity:5:0"&&t[4]=="markup.trace.inputs"&&t[5]=="markup.trace.missingPrevious"
+}
+
 test "values, paths and stories" {
 	assert value(1, [98304], 0)=="1.5"&&value(1, [-1], 0)=="-0.0000152587890625"&&value(0, [-7], 0)=="-7"
 	assert path_good("maps/a.json")&&!path_good("a/../b")&&!path_good("/a")&&!path_good("a//b")&&!path_good("c:a")
