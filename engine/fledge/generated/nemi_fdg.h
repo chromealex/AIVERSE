@@ -1406,6 +1406,32 @@ FL_STATIC_ASSERT(offsetof(TreeNode, child) == 12);
 FL_STATIC_ASSERT(offsetof(TreeNode, next) == 16);
 FL_STATIC_ASSERT(offsetof(TreeNode, before) == 20);
 FL_STATIC_ASSERT(offsetof(TreeNode, marks) == 24);
+typedef struct FarWord { int32_t level; int32_t x; int32_t z; int32_t at_x; int32_t at_y; } FarWord; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(FarWord) == 20);
+FL_STATIC_ASSERT(FL_ALIGNOF(FarWord) == 4);
+FL_STATIC_ASSERT(offsetof(FarWord, level) == 0);
+FL_STATIC_ASSERT(offsetof(FarWord, x) == 4);
+FL_STATIC_ASSERT(offsetof(FarWord, z) == 8);
+FL_STATIC_ASSERT(offsetof(FarWord, at_x) == 12);
+FL_STATIC_ASSERT(offsetof(FarWord, at_y) == 16);
+typedef struct GroundPlace { double xu; double zu; double xv; double zv; double u; double v; int32_t patch_u; int32_t patch_v; } GroundPlace; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(GroundPlace) == 56);
+FL_STATIC_ASSERT(FL_ALIGNOF(GroundPlace) == 8);
+FL_STATIC_ASSERT(offsetof(GroundPlace, xu) == 0);
+FL_STATIC_ASSERT(offsetof(GroundPlace, zu) == 8);
+FL_STATIC_ASSERT(offsetof(GroundPlace, xv) == 16);
+FL_STATIC_ASSERT(offsetof(GroundPlace, zv) == 24);
+FL_STATIC_ASSERT(offsetof(GroundPlace, u) == 32);
+FL_STATIC_ASSERT(offsetof(GroundPlace, v) == 40);
+FL_STATIC_ASSERT(offsetof(GroundPlace, patch_u) == 48);
+FL_STATIC_ASSERT(offsetof(GroundPlace, patch_v) == 52);
+typedef struct ChartPart { uint32_t cell; uint32_t part; float rest; bool good; } ChartPart; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(ChartPart) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(ChartPart) == 4);
+FL_STATIC_ASSERT(offsetof(ChartPart, cell) == 0);
+FL_STATIC_ASSERT(offsetof(ChartPart, part) == 4);
+FL_STATIC_ASSERT(offsetof(ChartPart, rest) == 8);
+FL_STATIC_ASSERT(offsetof(ChartPart, good) == 12);
 typedef struct PageSlot { int64_t key; int64_t generation; int64_t used; bool ready; bool pinned; } PageSlot; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(PageSlot) == 32);
 FL_STATIC_ASSERT(FL_ALIGNOF(PageSlot) == 8);
@@ -18455,6 +18481,34 @@ fl_fn_GuestDo_long_str_str__bool nemi_fdg_collab_guest(fl_str name, fl_str kind,
 fl_fn_GuestDo_long_str_str__bool nemi_fdg_collab_guest_again(fl_str text, fl_arr_int limits, fl_fn_GuestSay_int_str__void say, fl_fn_ptr_int__void chance);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_fn_RelayDo_int_long_str__long nemi_fdg_collab_relay(int32_t rooms, int32_t channels, int32_t longest, int64_t patience, fl_str saved, fl_fn_RelaySay_int_int_str__void say);
+bool nemi_fdg_ground_fits(int64_t known, fl_arr_int words);
+int32_t nemi_fdg_ground_word(int32_t usual, fl_arr_long keys, fl_arr_int words, int64_t x, int64_t z);
+int32_t nemi_fdg_ground_check(int64_t spacing, int32_t usual, int64_t known, fl_arr_long keys, fl_arr_int words, fl_arr_long cells, fl_arr_int before, fl_arr_int after, fl_arr_int order, fl_arr_long a9);
+void nemi_fdg_ground_edit(int32_t usual, fl_arr_long keys, fl_arr_int words, fl_arr_long cells, fl_arr_int after, fl_arr_int order, int32_t kept, fl_arr_long new_keys, fl_arr_int new_words);
+bool nemi_fdg_ground_cells(int64_t spacing, int32_t usual, int64_t known, fl_arr_long cells, fl_arr_int words, fl_arr_int order);
+int64_t nemi_fdg_ground_window(int64_t spacing, int64_t cell, int64_t side);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_int nemi_fdg_ground_near(int32_t usual, fl_arr_long keys, fl_arr_int words, int64_t x, int64_t z, int32_t side, fl_arr_long was, fl_arr_long dirty, int64_t most);
+void nemi_fdg_ground_far_origins(int64_t x, int64_t z, int32_t levels, fl_arr_int a3);
+bool nemi_fdg_ground_far_good(int64_t spacing, fl_arr_int origins, int32_t levels);
+bool nemi_fdg_ground_far_covers(fl_arr_int origins, int32_t levels, fl_arr_long cells);
+int32_t nemi_fdg_ground_far_levels(int64_t x, int64_t z, fl_arr_long cells);
+FarWord nemi_fdg_ground_far_word(fl_arr_int origins, int32_t levels, int64_t x, int64_t z);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_int nemi_fdg_ground_far_changed(fl_arr_int origins, int32_t levels, fl_arr_int was, fl_arr_long dirty);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_int nemi_fdg_ground_far(int32_t usual, fl_arr_long keys, fl_arr_int words, fl_arr_int origins, int32_t levels, fl_arr_int pages, int64_t most_seen, int64_t most_counted, fl_arr_long a8);
+GroundPlace nemi_fdg_ground_place(int32_t repeat, int32_t turn, int32_t size, int64_t x, int64_t z);
+void nemi_fdg_ground_places(fl_arr_int repeats, int64_t x, int64_t z, fl_arr_f32 a3);
+int64_t nemi_fdg_ground_square(int32_t x, int32_t z, int32_t material);
+float nemi_fdg_ground_blend(float weight, float low, float high, float strength);
+ChartPart nemi_fdg_ground_chart(int64_t n, int64_t d, float size);
+bool nemi_fdg_relief_good(fl_arr_f32 most, fl_arr_int first, fl_arr_int sizes, fl_arr_str pictures, int64_t known, bool needed);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_f32 nemi_fdg_relief_metres(fl_arr_long levels, int32_t quarter, fl_arr_long near, int64_t tile, int32_t fade, int32_t usual, fl_arr_long keys, fl_arr_int words, fl_arr_f32 most, fl_arr_int first, fl_arr_int sizes, fl_arr_str pictures, fl_arr_int repeats, float contrast, float strength, fl_arr_f32 a15);
+bool nemi_fdg_relief_add(fl_arr_long levels, int32_t quarter, fl_arr_long near, int64_t tile, fl_arr_f32 metres, float most, fl_arr_f32 heights);
+bool nemi_fdg_relief_same(fl_str picture, fl_arr_f32 heights, float most);
+int32_t nemi_fdg_relief_from_edge(int32_t kind, int32_t quarter, int32_t x, int32_t z);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_str nemi_fdg_glsl_translated(fl_str body, fl_str head, bool vertex, fl_arr_long shadow);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */

@@ -1,0 +1,486 @@
+// What the ground is painted with: a word for each cell of a grid over the world, most of them the usual one, the others in a list. The
+// pictures of these words that follow the camera, near by cell and far away in pages of ever larger cells; and how a word becomes a place in a texture.
+use encoding
+use math
+
+const LIMIT: long = 1000000000 // cm from the middle of the world
+const GOOD_BITS = 67108863
+const MOST_CELLS = 1048576
+const TURN = 6.283185307179586476925286766559
+
+// Two materials, how much of the second, sixteen turns, eight sizes (3: as it is), and whether the texture simply repeats.
+value struct GroundWord {
+	base, over, blend, turn, size: int
+	plain: bool
+}
+
+fn fields(word: int) -> GroundWord =
+	GroundWord { base: word&31, over: word>>5&31, blend: word>>10&255, turn: word>>18&15, size: word>>22&7, plain: word>>25&1==1 }
+
+fn down(a, b: long) -> long = a/b-(a%b<0 ? 1 : 0)
+fn around(a, b: long) -> long {
+	let r = a%b
+	return r<0 ? r+b : r
+}
+
+// Cells stand in the order of x, then z.
+fn key(x, z: long) -> long = x*4294967296+(z+2147483648)
+fn key_x(k: long) -> long = k>>32
+fn key_z(k: long) -> long = (k&4294967295)-2147483648
+
+struct Ground {
+	spacing: long // cm
+	usual: int
+	known: long // a bit for each material that there is
+	keys: [long]
+	words: [int]
+}
+
+fn _find(keys: [long], k: long) -> int {
+	var from = 0
+	var end = len(keys)
+	while from<end {
+		let i = (from+end)/2
+		if keys[i]<k { from = i+1 } else { end = i }
+	}
+	return from
+}
+
+fn word_at(g: Ground, x, z: long) -> int {
+	let k = key(x, z)
+	let i = _find(g.keys, k)
+	return i<len(g.keys)&&g.keys[i]==k ? g.words[i] : g.usual
+}
+
+fn lowest(spacing: long) -> long = down(-LIMIT, spacing)
+fn highest(spacing: long) -> long = down(LIMIT-1, spacing)
+fn is_cell(spacing, x, z: long) -> bool = x>=lowest(spacing)&&x<=highest(spacing)&&z>=lowest(spacing)&&z<=highest(spacing)
+
+fn fits(known: long, word: int) -> bool = word&~GOOD_BITS==0&&known>>(word&31)&1==1&&known>>(word>>5&31)&1==1
+fn all_fit(known: long, words: [int]) -> bool = all(words, w => fits(known, w))
+
+const DONE = 0
+const OUTSIDE = 1
+const CONFLICT = 2
+const UNKNOWN = 3
+const TOO_MANY = 4
+
+fn _in_order(cells: [long], order: [int]) {
+	for i in 0..len(order) { order[i] = i }
+	sort_by(order, (a, b) => cells[a]<cells[b])
+}
+
+// Looks at a change before anything happens. `order` gets the edits that change something, by cell; `out` their number, the lowest and the
+// highest x and z, and how many cells have a word of their own afterwards.
+fn check_edits(g: Ground, cells: [long], before, after, order: [int], out: [long]) -> int {
+	_in_order(cells, order)
+	var kept = 0
+	var next = long(len(g.keys))
+	for i in 0..len(order) {
+		let e = order[i]
+		let x = key_x(cells[e])
+		let z = key_z(cells[e])
+		if i>0&&cells[order[i-1]]==cells[e] { return CONFLICT }
+		if !is_cell(g.spacing, x, z) { return OUTSIDE }
+		if word_at(g, x, z)!=before[e] { return CONFLICT }
+		if !fits(g.known, after[e]) { return UNKNOWN }
+	}
+	for i in 0..len(order) {
+		let e = order[i]
+		if before[e]==after[e] { continue }
+		let x = key_x(cells[e])
+		let z = key_z(cells[e])
+		if before[e]==g.usual { next++ }
+		if after[e]==g.usual { next-- }
+		out[1] = kept==0 ? x : min(out[1], x)
+		out[2] = kept==0 ? z : min(out[2], z)
+		out[3] = kept==0 ? x : max(out[3], x)
+		out[4] = kept==0 ? z : max(out[4], z)
+		order[kept] = e
+		kept++
+	}
+	out[0] = kept
+	out[5] = next
+	return next>MOST_CELLS ? TOO_MANY : DONE
+}
+
+// The cells after the change, into lists of the right size.
+fn edit(g: Ground, cells: [long], after, order: [int], kept: int, keys: [long], words: [int]) {
+	var n = 0
+	var from = 0
+	for i in 0..kept+1 {
+		let k = i<kept ? cells[order[i]] : 9223372036854775807
+		while from<len(g.keys)&&g.keys[from]<k {
+			keys[n] = g.keys[from]
+			words[n] = g.words[from]
+			from++
+			n++
+		}
+		if i==kept { break }
+		if from<len(g.keys)&&g.keys[from]==k { from++ }
+		if after[order[i]]!=g.usual {
+			keys[n] = k
+			words[n] = after[order[i]]
+			n++
+		}
+	}
+}
+
+// Whether a list of cells from outside can be the ground; `order` gets them by cell.
+fn check_cells(g: Ground, cells: [long], words, order: [int]) -> bool {
+	_in_order(cells, order)
+	for i in 0..len(order) {
+		let e = order[i]
+		if i>0&&cells[order[i-1]]==cells[e]||!is_cell(g.spacing, key_x(cells[e]), key_z(cells[e]))||words[e]==g.usual||!fits(g.known, words[e]) { return false }
+	}
+	return true
+}
+
+// ---- the picture near the camera: `side` cells each way, each cell always at the same place, so that moving changes only an edge
+
+// The lowest cell of a picture around `cell`, or more than any cell if the world is too small.
+fn window(spacing, cell, side: long) -> long {
+	let low = lowest(spacing)
+	let high = highest(spacing)
+	if high-low+1<side { return 9223372036854775807 }
+	return math.clamp(cell-side/2, low, high-side+1)
+}
+
+struct Dirty { some: bool, low_x, low_z, high_x, high_z: long }
+
+fn dirty(d: [long]) -> Dirty = len(d)==0 ? Dirty { some: false, low_x: 0, low_z: 0, high_x: 0, high_z: 0 } : Dirty { some: true, low_x: d[0], low_z: d[1], high_x: d[2], high_z: d[3] }
+
+// What to send for the picture whose lowest cell is x, z. `was`: x and z of the one that is there, or nothing. Gives the number of rectangles, five
+// numbers for each (place, size, first byte), and then all their words; nothing if there would be more than `most` words.
+fn near(g: Ground, x, z: long, side: int, was: [long], d: Dirty, most: long) -> [int] {
+	let n = long(side)
+	let marked = array(side*side, false)
+	let xs = array(side, long(0))
+	let zs = array(side, long(0))
+	for i in 0..side {
+		xs[i] = x+around(i-x, n)
+		zs[i] = z+around(i-z, n)
+	}
+	var changed: long = 0
+	for j in 0..side {
+		for i in 0..side {
+			let there = len(was)>0&&xs[i]>=was[0]&&zs[j]>=was[1]&&xs[i]<was[0]+n&&zs[j]<was[1]+n
+			if !there||d.some&&xs[i]>=d.low_x&&xs[i]<=d.high_x&&zs[j]>=d.low_z&&zs[j]<=d.high_z {
+				marked[j*side+i] = true
+				changed++
+			}
+		}
+	}
+	if changed>most { return [] }
+	let places = [0]
+	let words: [int] = []
+	for j in 0..side {
+		for i in 0..side {
+			if !marked[j*side+i] { continue }
+			var w = 1
+			var h = 1
+			while i+w<side&&marked[j*side+i+w] { w++ }
+			while j+h<side&&_whole(marked, (j+h)*side+i, w) { h++ }
+			places[0] = places[0]+1
+			for v in [i, j, w, h, len(words)*4] { push(places, v) }
+			for b in j..j+h {
+				for a in i..i+w {
+					marked[b*side+a] = false
+					push(words, len(g.keys)==0 ? g.usual : word_at(g, xs[a], zs[b]))
+				}
+			}
+		}
+	}
+	for v in words { push(places, v) }
+	return places
+}
+
+fn _whole(marked: [bool], from, n: int) -> bool {
+	for i in from..from+n {
+		if !marked[i] { return false }
+	}
+	return true
+}
+
+// ---- far away: on each level 4 x 4 pages of 32 x 32 words, and a word stands for twice as many cells each way as on the level before
+
+const LEVELS = 24
+const PAGE = 32
+
+fn _span(level: int) -> long = long(32)<<level
+
+fn far_origins(x, z: long, levels: int, out: [int]) {
+	for i in 0..levels {
+		out[i*2] = int(down(x, _span(i))-2)
+		out[i*2+1] = int(down(z, _span(i))-2)
+	}
+}
+
+fn far_good(spacing: long, origins: [int], levels: int) -> bool {
+	for i in 0..LEVELS {
+		let x = origins[i*2]
+		let z = origins[i*2+1]
+		if i>=levels {
+			if x!=0||z!=0 { return false }
+			continue
+		}
+		let low = down(lowest(spacing), _span(i))-2
+		let high = down(highest(spacing), _span(i))-2
+		if x<low||x>high||z<low||z>high { return false }
+	}
+	return true
+}
+
+fn far_has(origins: [int], levels, level: int, x, z: long) -> bool {
+	if level<0||level>=levels { return false }
+	let a = x-origins[level*2]
+	let b = z-origins[level*2+1]
+	return a>=0&&a<4&&b>=0&&b<4
+}
+
+fn _covers(origins: [int], levels: int, x, z: long) -> bool = far_has(origins, levels, levels-1, down(x, _span(levels-1)), down(z, _span(levels-1)))
+
+// Each window lies in the next one, so the last one says whether all of the rectangle is in.
+fn far_covers(origins: [int], levels: int, r: Dirty) -> bool = _covers(origins, levels, r.low_x, r.low_z)&&_covers(origins, levels, r.high_x, r.high_z)
+
+// How many levels a camera at x, z needs for the rectangle; 0 if all of them are not enough.
+fn far_levels(x, z: long, r: Dirty) -> int {
+	let origins = array(LEVELS*2, 0)
+	far_origins(x, z, LEVELS, origins)
+	for n in 1..LEVELS+1 {
+		if far_covers(origins, n, r) { return n }
+	}
+	return 0
+}
+
+fn _slot(level: int, x, z: long) -> int = level*16+int(around(z, 4))*4+int(around(x, 4))
+
+value struct FarWord {
+	level, x, z: int // the page; level -1: on none
+	at_x, at_y: int // in the picture of all pages
+}
+
+// The finest page with this cell.
+fn far_word(origins: [int], levels: int, x, z: long) -> FarWord {
+	for i in 0..levels {
+		let px = down(x, _span(i))
+		let pz = down(z, _span(i))
+		if !far_has(origins, levels, i, px, pz) { continue }
+		return FarWord {
+			level: i
+			x: int(px)
+			z: int(pz)
+			at_x: int(around(px, 4)*32+around(down(x, long(1)<<i), 32))
+			at_y: i*128+int(around(pz, 4)*32+around(down(z, long(1)<<i), 32))
+		}
+	}
+	return FarWord { level: -1, x: 0, z: 0, at_x: 0, at_y: 0 }
+}
+
+// Level, x and z of each page to send. `was`: the origins that are there, or nothing.
+fn far_changed(origins: [int], levels: int, was: [int], d: Dirty) -> [int] {
+	let out: [int] = []
+	for i in 0..levels {
+		let span = _span(i)
+		for b in 0..4 {
+			for a in 0..4 {
+				let x = origins[i*2]+a
+				let z = origins[i*2+1]+b
+				let there = len(was)>0&&far_has(was, levels, i, x, z)
+				let low_x = x*span
+				let low_z = z*span
+				if there&&!(d.some&&low_x<=d.high_x&&low_z<=d.high_z&&low_x+span-1>=d.low_x&&low_z+span-1>=d.low_z) { continue }
+				push(out, i)
+				push(out, x)
+				push(out, z)
+			}
+		}
+	}
+	return out
+}
+
+// The words of these pages. A far word is the one that most of its cells have, the usual one if there are as many of those, else the lowest.
+// `most_seen` and `most_counted` bound the work; nothing if it is more. `out`: cells looked at, and different words counted.
+fn far(g: Ground, origins: [int], levels: int, pages: [int], most_seen, most_counted: long, out: [long]) -> [int] {
+	let n = len(pages)/3
+	let place = array(LEVELS*16, -1)
+	let active = array(LEVELS, false)
+	var levels_used: long = 0
+	for i in 0..n {
+		let level = pages[i*3]
+		place[_slot(level, pages[i*3+1], pages[i*3+2])] = i
+		if !active[level] {
+			active[level] = true
+			levels_used++
+		}
+	}
+	if long(len(g.keys))>most_seen/levels_used { return [] }
+	let words = array(n*PAGE*PAGE, g.usual)
+	let counted: {long: int} = {}
+	for i in 0..len(g.keys) {
+		let x = key_x(g.keys[i])
+		let z = key_z(g.keys[i])
+		for level in 0..levels {
+			if !active[level] { continue }
+			let px = down(x, _span(level))
+			let pz = down(z, _span(level))
+			if !far_has(origins, levels, level, px, pz) { continue }
+			let p = place[_slot(level, px, pz)]
+			if p<0 { continue }
+			let at = p*1024+int(around(down(z, long(1)<<level), 32)*32+around(down(x, long(1)<<level), 32))
+			if level==0 {
+				words[at] = g.words[i]
+				continue
+			}
+			let k = long(at)*67108864+g.words[i]
+			let c = get(counted, k, 0)
+			if c==0&&long(len(counted))>=most_counted { return [] }
+			counted[k] = c+1
+		}
+	}
+	out[0] = len(g.keys)*levels_used
+	out[1] = len(counted)
+	let order = keys(counted)
+	sort(order)
+	var i = 0
+	while i<len(order) {
+		let at = int(order[i]>>26)
+		let level = pages[at/1024*3]
+		let area = long(1)<<(level*2)
+		var others: long = 0
+		var best = 0
+		var winner = g.usual
+		while i<len(order)&&order[i]>>26==at {
+			let c = counted[order[i]]
+			others += c
+			if c>best {
+				best = c
+				winner = int(order[i]&67108863)
+			}
+			i++
+		}
+		words[at] = area-others>=best ? g.usual : winner
+	}
+	return words
+}
+
+// ---- from a word to the texture
+
+extern fn _exp2(x: f64) -> f64 = "exp2"
+extern fn _exp2f(x: f32) -> f32 = "exp2f"
+
+// Rows: texture repeats per metre of x and z. The start of the picture (the origin) lies at `u`, `v` in the square of 4 x 4 repeats `patch_u`, `patch_v`:
+// from there on f32 is enough. A turned texture cannot take the rest of an unturned place, so this is counted from the middle of the world.
+value struct GroundPlace {
+	xu, zu, xv, zv: f64
+	u, v: f64 // 0 to 4
+	patch_u, patch_v: int
+}
+
+fn place(repeat, turn, size: int, x, z: long) -> GroundPlace {
+	let angle = f64(turn)*TURN/16.0
+	let often = _exp2((f64(size)-3.0)*0.5)*100.0/f64(repeat)
+	let c = math.cos(angle)
+	let s = math.sin(angle)
+	let xu = c*often
+	let zu = -s*often
+	let xv = s*often
+	let zv = c*often
+	let u = (f64(x)*xu+f64(z)*zu)*0.01
+	let v = (f64(x)*xv+f64(z)*zv)*0.01
+	let pu = floor(u/4.0)
+	let pv = floor(v/4.0)
+	return GroundPlace { xu: xu, zu: zu, xv: xv, zv: zv, u: u-4.0*pu, v: v-4.0*pv, patch_u: int(pu), patch_v: int(pv) }
+}
+
+const PHASES = 384 // texels in a row: three for each of 16 turns and 8 sizes
+const MATERIALS = 32
+
+// The places of all materials at x, z, for the shader: rows; u and v; the square in two parts that f32 holds exactly.
+fn places(repeats: [int], x, z: long, out: [f32]) {
+	for m in 0..MATERIALS {
+		if repeats[m]==0 { continue }
+		for turn in 0..16 {
+			for size in 0..8 {
+				let p = place(repeats[m], turn, size, x, z)
+				let i = (m*PHASES+(turn*8+size)*3)*4
+				out[i] = f32(p.xu)
+				out[i+1] = f32(p.zu)
+				out[i+2] = f32(p.xv)
+				out[i+3] = f32(p.zv)
+				_part(out, i+4, p.u, p.patch_u)
+				_part(out, i+5, p.v, p.patch_v)
+			}
+		}
+	}
+}
+
+fn _part(out: [f32], i: int, at: f64, patch: int) {
+	let over = f32(at)>=4.0
+	let q = over ? patch+1 : patch
+	out[i] = over ? 0.0 : f32(at)
+	out[i+4] = f32(q/65536)
+	out[i+6] = f32(q%65536)
+}
+
+// A number for a square of a material; the shaders have the same.
+fn square_hash(x, z, material: int) -> long {
+	let low: long = 4294967295
+	var v = _times(long(x)&low, 2654435769)^_times(long(z)&low, 2246822507)^_times(material, 3266489909)
+	v = v^v>>16
+	v = _times(v, 2146121005)
+	v = v^v>>15
+	v = _times(v, 2221713035)
+	return v^v>>16
+}
+fn _times(a, b: long) -> long = unchecked(a*b)&4294967295
+
+// How much of the upper material shows, where the higher one of the two comes through first.
+fn blend(weight, low, high, strength: f32) -> f32 {
+	let w = math.clamp(weight, 0.0, 1.0)
+	if w==0.0||w==1.0||strength==0.0 { return w }
+	let a = (1.0-w)*_exp2f(strength*math.clamp(low, 0.0, 1.0))
+	let b = w*_exp2f(strength*math.clamp(high, 0.0, 1.0))
+	return b/(a+b)
+}
+
+// ---- fine patterns on the ground: which cell of a pattern the origin is in, exactly, however far from the middle of the world
+
+value struct ChartPart {
+	cell: u32 // the last 32 bits of it
+	part: u32 // the rest in 1/2^32
+	rest: f32 // the same as a number below 1
+	good: bool
+}
+
+// n/(d*size) cm, by hand: a quotient in f64 would lose the part of the cell.
+fn chart(n, d: long, size: f32) -> ChartPart {
+	let low: long = 4294967295
+	let bits = long(encoding.f32_bits(f64(size)))
+	let shift = 24-(int(bits>>23&255)-126)
+	let by = (bits&8388607|8388608)*d*100
+	if shift<0||shift>63 { return ChartPart { cell: 0, part: 0, rest: 0.0, good: false } }
+	let far = abs(n)
+	var cell = far/by&low
+	var rest = far%by
+	for _ in 0..shift {
+		rest *= 2
+		cell = (cell*2+rest/by)&low
+		rest = rest%by
+	}
+	var part: long = 0
+	var more = rest
+	for _ in 0..32 {
+		more *= 2
+		part = part*2+more/by
+		more = more%by
+	}
+	if n<0 {
+		let some = rest>0 ? 1 : 0
+		cell = (-cell-some)&low
+		if rest>0 { rest = by-rest }
+		part = (-part-(more>0 ? 1 : 0))&low
+	}
+	let f = f32(f64(rest)/f64(by))
+	return ChartPart { cell: cell, part: part, rest: f>=1.0 ? 0.99999994 : f, good: true }
+}

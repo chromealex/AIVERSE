@@ -94,6 +94,12 @@ snapshot 23 / 20, 1 % changed and a snapshot 17 / 18. Going back to a snapshot c
 | a batch of 100 boxes | 4702 / 5655 | 17979 / 28409 | 19249 / 27016 |
 | a copy of the world | 1585 / 4696 | 215505 / 659972 | 15163727 / 20822553 |
 
+### Materials of the ground
+
+`ground_words.fdg` (the words of painted cells, their pictures near and far, the places of textures) and `ground_relief.fdg` (the relief that the
+textures give the ground). C++ / Fledge, gcc, a map of 40,000 painted cells: the picture of 256x256 cells 4.05 / 3.37 ms, 16 far levels 101 / 32 ms, the
+table of places 175 / 103 us, one word 135 / 145 ns, one place 29 / 27 ns.
+
 ## Slower than the C++ was
 
 To speed up when all has moved. Times are C++ / Fledge.
@@ -103,3 +109,5 @@ To speed up when all has moved. Times are C++ / Fledge.
 - zstd: unpacking 6 MB 4.2 ms with the C library and its assembly / 8.8 ms (6.5 ms with the C that was in the engine); packing takes 2 to 3 times as
   long at the same size, only when packs are built.
 - Pictures of letters: 2.5 / 3.4 us at 12 pixels, 26 / 30.9 us at 200, once for each letter.
+- Painting 64 cells of a map with 40,000 painted cells 26 / 67 us: the sorted lists of cells and words are written again at each edit, the C++ had a tree.
+- Editing together: a document crosses as text and is read again after each change of it.

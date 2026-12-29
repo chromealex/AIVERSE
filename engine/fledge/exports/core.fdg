@@ -48,6 +48,8 @@ use spatial
 use static_boxes
 use vectors
 use scene_tree
+use ground_words
+use ground_relief
 
 // RGBA of the tile of a material of the roads.
 @export(nemi_fdg_road_tile) fn road_tile(mat, size: int) -> [u8] {
@@ -809,3 +811,42 @@ fn _limits(limits: [int]) -> collab_line.Limits = collab_line.Limits { ops: limi
 	if saved!="" { collab_relay.fill(r, saved) }
 	return (what, who, now, x) => collab_relay.operate(r, what, who, now, x)
 }
+
+// What the ground is painted with (ground_words.fdg) and the relief of it (ground_relief.fdg).
+fn _painted(spacing: long, usual: int, known: long, keys: [long], words: [int]) -> ground_words.Ground = ground_words.Ground { spacing, usual, known, keys, words }
+
+@export(nemi_fdg_ground_fits) fn ground_fits(known: long, words: [int]) -> bool = ground_words.all_fit(known, words)
+@export(nemi_fdg_ground_word) fn ground_word(usual: int, keys: [long], words: [int], x, z: long) -> int = ground_words.word_at(_painted(1, usual, 0, keys, words), x, z)
+@export(nemi_fdg_ground_check) fn ground_check(spacing: long, usual: int, known: long, keys: [long], words: [int], cells: [long], before, after, order: [int], out: [long]) -> int =
+	ground_words.check_edits(_painted(spacing, usual, known, keys, words), cells, before, after, order, out)
+@export(nemi_fdg_ground_edit) fn ground_edit(usual: int, keys: [long], words: [int], cells: [long], after, order: [int], kept: int, new_keys: [long], new_words: [int]) {
+	ground_words.edit(_painted(1, usual, 0, keys, words), cells, after, order, kept, new_keys, new_words)
+}
+@export(nemi_fdg_ground_cells) fn ground_cells(spacing: long, usual: int, known: long, cells: [long], words, order: [int]) -> bool = ground_words.check_cells(_painted(spacing, usual, known, [], []), cells, words, order)
+@export(nemi_fdg_ground_window) fn ground_window(spacing, cell, side: long) -> long = ground_words.window(spacing, cell, side)
+@export(nemi_fdg_ground_near) fn ground_near(usual: int, keys: [long], words: [int], x, z: long, side: int, was, dirty: [long], most: long) -> [int] =
+	ground_words.near(_painted(1, usual, 0, keys, words), x, z, side, was, ground_words.dirty(dirty), most)
+
+@export(nemi_fdg_ground_far_origins) fn ground_far_origins(x, z: long, levels: int, out: [int]) { ground_words.far_origins(x, z, levels, out) }
+@export(nemi_fdg_ground_far_good) fn ground_far_good(spacing: long, origins: [int], levels: int) -> bool = ground_words.far_good(spacing, origins, levels)
+@export(nemi_fdg_ground_far_covers) fn ground_far_covers(origins: [int], levels: int, cells: [long]) -> bool = ground_words.far_covers(origins, levels, ground_words.dirty(cells))
+@export(nemi_fdg_ground_far_levels) fn ground_far_levels(x, z: long, cells: [long]) -> int = ground_words.far_levels(x, z, ground_words.dirty(cells))
+@export(nemi_fdg_ground_far_word) fn ground_far_word(origins: [int], levels: int, x, z: long) -> ground_words.FarWord = ground_words.far_word(origins, levels, x, z)
+@export(nemi_fdg_ground_far_changed) fn ground_far_changed(origins: [int], levels: int, was: [int], dirty: [long]) -> [int] = ground_words.far_changed(origins, levels, was, ground_words.dirty(dirty))
+@export(nemi_fdg_ground_far) fn ground_far(usual: int, keys: [long], words, origins: [int], levels: int, pages: [int], most_seen, most_counted: long, out: [long]) -> [int] =
+	ground_words.far(_painted(1, usual, 0, keys, words), origins, levels, pages, most_seen, most_counted, out)
+
+@export(nemi_fdg_ground_place) fn ground_place(repeat, turn, size: int, x, z: long) -> ground_words.GroundPlace = ground_words.place(repeat, turn, size, x, z)
+@export(nemi_fdg_ground_places) fn ground_places(repeats: [int], x, z: long, out: [f32]) { ground_words.places(repeats, x, z, out) }
+@export(nemi_fdg_ground_square) fn ground_square(x, z, material: int) -> u32 = ground_words.square_hash(x, z, material)
+@export(nemi_fdg_ground_blend) fn ground_blend(weight, low, high, strength: f32) -> f32 = ground_words.blend(weight, low, high, strength)
+@export(nemi_fdg_ground_chart) fn ground_chart(n, d: long, size: f32) -> ground_words.ChartPart = ground_words.chart(n, d, size)
+
+fn _rings(levels: [long], quarter: int, near: [long], tile: long, fade: int) -> ground_relief.Rings =
+	ground_relief.Rings { levels, quarter, x: near[0], z: near[1], side: near[2], spacing: near[3], tile, fade }
+@export(nemi_fdg_relief_good) fn relief_good(most: [f32], first, sizes: [int], pictures: [str], known: long, needed: bool) -> bool = ground_relief.good(ground_relief.reliefs(most, first, sizes, pictures), known, needed)
+@export(nemi_fdg_relief_metres) fn relief_metres(levels: [long], quarter: int, near: [long], tile: long, fade: int, usual: int, keys: [long], words: [int], most: [f32], first, sizes: [int], pictures: [str], repeats: [int], contrast, strength: f32, out: [f32]) -> [f32] =
+	ground_relief.metres(_rings(levels, quarter, near, tile, fade), _painted(near[3], usual, 0, keys, words), ground_relief.reliefs(most, first, sizes, pictures), repeats, contrast, strength, out)
+@export(nemi_fdg_relief_add) fn relief_add(levels: [long], quarter: int, near: [long], tile: long, metres: [f32], most: f32, heights: [f32]) -> bool = ground_relief.add(_rings(levels, quarter, near, tile, 1), metres, most, heights)
+@export(nemi_fdg_relief_same) fn relief_same(picture: str, heights: [f32], most: f32) -> bool = ground_relief.is_same(picture, heights, most)
+@export(nemi_fdg_relief_from_edge) fn relief_from_edge(kind, quarter, x, z: int) -> int = ground_relief.from_edge(kind, quarter, x, z)
