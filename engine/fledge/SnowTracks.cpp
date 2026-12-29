@@ -2,7 +2,7 @@
 #include "Call.h"
 
 namespace nemi::fledge {
-using detail::ThreadMemory;
+using detail::SmallMemory;
 using detail::items;
 
 // Functions without ThreadMemory take no memory.
@@ -20,7 +20,7 @@ bool soundTracks(std::span<const uint32_t> tracks, std::span<const uint64_t> res
     return nemi_fdg_tracks_sound(items(tracks), items(rests), planet, items(rules));
 }
 bool tickTracks(TracksTick& t, bool planet, TrackRules rules) {
-    const ThreadMemory memory;
+    const SmallMemory memory;
     return nemi_fdg_tracks_tick(items(rules), planet, items(t.tracks), items(t.rests), items(t.columns), items(t.loads), items(t.newTracks), items(t.newRests), {t.counts, 3});
 }
 uint32_t trackDepth(std::span<const uint32_t> tracks, uint64_t entity, uint32_t place) {

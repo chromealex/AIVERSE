@@ -1,0 +1,289 @@
+// shaders.py: exact
+// Walks on a mesh of rectangles, as `walk` of navigation/mesh and `follow`, `spread` and `moved` of navigation/crowd of Fledge: how far
+// a straight way goes, corners of a path cut round, and people that follow their corners (tests/fledge/kernels/corridor.fdg).
+//
+// land: for each rectangle its low and high corner and {first portal, portals}, then from params.info.y the portals:
+// {side, rectangle behind it}, {from, to along the side}.
+use number
+use plane
+
+struct Params {
+	info: uvec4 // ways, paths or people, where the portals start, steps of a way at most, rounds of cutting
+	more: uvec4 // where the points start, places for a path; zw: the time
+	small: uvec4 // xy: a small length, z: where the neighbours start
+}
+
+fn none() -> u32 { return u32(4294967295) }
+fn zero() -> number.Number { return number.whole(0) }
+fn _words(a: plane.Two) -> uvec4 { return uvec4(a.x.low, a.x.high, a.y.low, a.y.high) }
+
+fn within(v, low, high: number.Number) -> number.Number {
+	var out = v
+	if out<low { out = low }
+	if high<out { out = high }
+	return out
+}
+
+value struct Stop {
+	reached: bool
+	t: number.Number // the part of the way
+	rectangle: u32
+	side: u32 // that it stopped at, or came through last
+	count: u32 // rectangles on the way
+}
+
+// Goes from a rectangle to the next through the portals. With `seen_room`, writes {rectangle, its portal} for each to seen.
+fn walk(land: [uvec4], seen: [u32], start: u32, from, to: plane.Two, portals, steps, seen_at, seen_room: u32) -> Stop {
+	let d = to-from
+	let one = number.whole(1)
+	var at = start
+	var out = Stop { reached: false, t: zero(), rectangle: start, side: 0, count: 1 }
+	if seen_room>0 {
+		seen[seen_at] = start
+		seen[seen_at+1] = none()
+	}
+	for step in 0..int(steps) {
+		let low = plane.from(land[3*at])
+		let high = plane.from(land[3*at+1])
+		let ways = land[3*at+2]
+		var tx = number.whole(2)
+		var ty = number.whole(2)
+		var side_x = u32(0)
+		var side_y = u32(2)
+		if zero()<d.x {
+			tx = (high.x-from.x)/d.x
+			side_x = u32(1)
+		} else if d.x<zero() {
+			tx = (low.x-from.x)/d.x
+		}
+		if zero()<d.y {
+			ty = (high.y-from.y)/d.y
+			side_y = u32(3)
+		} else if d.y<zero() {
+			ty = (low.y-from.y)/d.y
+		}
+		var t = tx
+		if ty<tx { t = ty }
+		if t<zero() { t = zero() }
+		out.rectangle = at
+		if !(t<one) {
+			out.reached = true
+			out.t = one
+			return out
+		}
+		let p = from+d*t
+		var next = none()
+		var portal = none()
+		// Through a corner both sides are tried.
+		for turn in 0..2 {
+			if turn==1&&!plane.same(tx, ty) { break }
+			let by_x = !(ty<tx)==(turn==0)
+			let side = select(side_y, side_x, by_x)
+			var along = within(p.x, low.x, high.x)
+			if by_x { along = within(p.y, low.y, high.y) }
+			out.side = side
+			for k in 0..int(ways.y) {
+				let way = land[portals+2*(ways.x+u32(k))]
+				if way.x!=side { continue }
+				let gap = plane.from(land[portals+2*(ways.x+u32(k))+1])
+				if !(along<gap.x)&&!(gap.y<along) {
+					next = way.y
+					portal = u32(k)
+					break
+				}
+			}
+			if next!=none() { break }
+		}
+		if next==none() {
+			out.t = t
+			return out
+		}
+		at = next
+		if out.count<seen_room {
+			seen[seen_at+2*out.count] = at
+			seen[seen_at+2*out.count+1] = portal
+		}
+		out.count += 1
+	}
+	return out
+}
+
+// A way is {rectangle, 0, places in `seen`, where they start}, from, to. A result is {1 if it gets there, last rectangle, count,
+// side and 256 if `seen` was full}, {the part of the way}, {the end, kept in the last rectangle}.
+@compute(64)
+fn rays(@builtin(global_invocation_id) id: uvec3, land, ways, out: [uvec4], seen: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let way = ways[3*i]
+	let to = plane.from(ways[3*i+2])
+	let stop = walk(land, seen, way.x, plane.from(ways[3*i+1]), to, params.info.y, params.info.z, way.w, way.z)
+	var end = to
+	if !stop.reached {
+		let low = plane.from(land[3*stop.rectangle])
+		let high = plane.from(land[3*stop.rectangle+1])
+		end = plane.two(within(to.x, low.x, high.x), within(to.y, low.y, high.y))
+	}
+	let full = select(u32(0), u32(256), stop.count>way.z)
+	out[3*i] = uvec4(select(u32(0), u32(1), stop.reached), stop.rectangle, stop.count, stop.side|full)
+	let t = stop.t
+	out[3*i+1] = uvec4(t.low, t.high, 0, 0)
+	out[3*i+2] = _words(end)
+}
+
+// Cuts the corners of paths: a corner becomes two points a quarter of the way to its neighbours, where the mesh lets it.
+// A path is {rectangle, first point, points, where its places in `out` start}: two lists of params.more.y, that it goes between.
+// A result is {points, which list, 1, 1 if there was no room}.
+@compute(64)
+fn cut_corners(@builtin(global_invocation_id) id: uvec3, land, paths, out: [uvec4], results: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let path = paths[i]
+	let room = params.more.y
+	let portals = params.info.y
+	let steps = params.info.z
+	let four = number.whole(4)
+	var n = path.z
+	if n>room {
+		results[4*i] = u32(0)
+		results[4*i+1] = u32(0)
+		results[4*i+2] = u32(0)
+		results[4*i+3] = u32(1)
+		return
+	}
+	for k in 0..int(n) { out[path.w+u32(k)] = paths[params.more.x+path.y+u32(k)] }
+	var full = u32(0)
+	var from = path.w
+	var to = path.w+room
+	for round in 0..int(params.info.w) {
+		if n<=2 { break }
+		out[to] = out[from]
+		var m = u32(1)
+		var rectangle = path.x
+		var good = true
+		for k in 1..int(n)-1 {
+			let at = from+u32(k)
+			let point = plane.from(out[at])
+			let a = point+(plane.from(out[at-1])-point)/four
+			let b = point+(plane.from(out[at+1])-point)/four
+			let first = walk(land, results, rectangle, plane.from(out[to+m-1]), a, portals, steps, u32(0), u32(0))
+			if first.reached {
+				if m+2>room {
+					full = u32(1)
+					good = false
+					break
+				}
+				out[to+m] = _words(a)
+				let second = walk(land, results, first.rectangle, a, b, portals, steps, u32(0), u32(0))
+				if second.reached {
+					rectangle = second.rectangle
+					out[to+m+1] = _words(b)
+					m += 2
+					continue
+				}
+			}
+			let whole = walk(land, results, rectangle, plane.from(out[to+m-1]), point, portals, steps, u32(0), u32(0))
+			if whole.reached {
+				rectangle = whole.rectangle
+			} else {
+				good = false
+			}
+			if m+1>room {
+				full = u32(1)
+				good = false
+				break
+			}
+			out[to+m] = _words(point)
+			m += 1
+			if !good { break }
+		}
+		if !good { break }
+		let last = out[from+n-1]
+		if !walk(land, results, rectangle, plane.from(out[to+m-1]), plane.from(last), portals, steps, u32(0), u32(0)).reached { break }
+		if m+1>room {
+			full = u32(1)
+			break
+		}
+		out[to+m] = last
+		n = m+1
+		let other = from
+		from = to
+		to = other
+	}
+	results[4*i] = n
+	results[4*i+1] = select(u32(1), u32(0), from==path.w)
+	results[4*i+2] = u32(1)
+	results[4*i+3] = full
+}
+
+// Of length 1, or 0.
+fn unit(a: plane.Two) -> plane.Two {
+	let l = plane.length2(a)
+	if zero()<l { return a/l }
+	return plane.two(zero(), zero())
+}
+
+// Someone is 8 items: place, speed, next corner, the one after, {corners, 1 if the last is the end}, {highest speed and pull},
+// {where to slow down, room to others}, {how much others push}. near: where the list of each starts, then the lists.
+@compute(64)
+fn steer(@builtin(global_invocation_id) id: uvec3, people: [uvec4], near: [u32], out: [uvec4], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let time = plane.of(params.more.z, params.more.w)
+	var place = plane.from(people[8*i])
+	var speed = plane.from(people[8*i+1])
+	let corner = plane.from(people[8*i+2])
+	let after = plane.from(people[8*i+3])
+	let state = people[8*i+4]
+	let most = plane.from(people[8*i+5])
+	let ranges = plane.from(people[8*i+6])
+	let push = plane.from(people[8*i+7]).x
+	var way = plane.two(zero(), zero())
+	if state.x==1 {
+		way = unit(corner-place)
+	} else if state.x>1 {
+		// Not to the corner but a little past it, toward the next.
+		let a = corner-place
+		var b = after-place
+		let l = plane.length2(b)
+		if plane.of(params.small.x, params.small.y)<l { b = b/l }
+		way = unit(a-b*(plane.length2(a)/number.whole(2)))
+	}
+	var fast = most.x
+	if state.x>0&&state.y!=0&&zero()<ranges.x {
+		var last = corner
+		if state.x==2 { last = after }
+		let left = plane.length2(last-place)
+		if left<ranges.x { fast = most.x*(left/ranges.x) }
+	}
+	var wanted = way*fast
+	if zero()<ranges.y&&zero()<push {
+		var away = plane.two(zero(), zero())
+		var count = zero()
+		let reach = ranges.y*ranges.y
+		for k in int(near[i])..int(near[i+1]) {
+			let v = place-plane.from(people[8*near[params.small.z+u32(k)]])
+			let dd = plane.dot2(v, v)
+			if !(zero()<dd)||reach<dd { continue }
+			let d = number.root(dd)
+			let part = d/ranges.y
+			let weight = push*(number.whole(1)-part*part)
+			away = away+v*(weight/d)
+			count = count+number.whole(1)
+		}
+		if zero()<count {
+			let v = wanted+away/count
+			let have = plane.dot2(v, v)
+			let limit = most.x*most.x
+			wanted = v
+			if limit<have&&zero()<have { wanted = v*(limit/have) }
+		}
+	}
+	var change = wanted-speed
+	let size = plane.length2(change)
+	let pull = most.y*time
+	if pull<size&&zero()<size { change = change*(pull/size) }
+	speed = speed+change
+	place = place+speed*time
+	out[2*i] = _words(place)
+	out[2*i+1] = _words(speed)
+}

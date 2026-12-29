@@ -494,11 +494,27 @@ add_library(nemi_engine STATIC
     engine/spatial/CubeSphere.cpp
     engine/data/Json.cpp
     engine/data/JsonCompose.cpp
+    engine/platform/HapticsData.cpp
+    engine/platform/input/InputFlow.cpp
+    engine/platform/input/InputFile.cpp
+    engine/platform/input/InputDevices.cpp
     engine/sim/Simulation.cpp
     engine/sim/Replay.cpp
     engine/sim/ReplayKeyframes.cpp
     engine/sim/ScenarioTimeline.cpp
-    engine/sim/ProjectileData.cpp)
+    engine/sim/ProjectileData.cpp
+    engine/xr/ArNativeMapping.cpp
+    engine/xr/ArProbe.cpp
+    engine/xr/ArRecording.cpp
+    engine/xr/ArSession.cpp
+    engine/xr/OpenXrBindings.cpp
+    engine/xr/WebXrProtocol.cpp
+    engine/xr/XrGrab.cpp
+    engine/xr/XrPanelView.cpp
+    engine/xr/XrRig.cpp
+    engine/xr/XrTeleport.cpp
+    engine/xr/XrTools.cpp
+    engine/xr/XrWorldUi.cpp)
 target_include_directories(nemi_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 include(platform/cmake/Fledge.cmake)
 target_link_libraries(nemi_engine PUBLIC nemi_fledge)
@@ -1493,6 +1509,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(nemi_speech_lua_tests PRIVATE nemi_audio nemi_lua)
     add_test(NAME speech_lua COMMAND nemi_speech_lua_tests)
     add_executable(nemi_screen_reader_input_tests tests/speech/screen_reader_input_test.cpp)
+    target_link_libraries(nemi_screen_reader_input_tests PRIVATE nemi_engine)
     target_include_directories(nemi_screen_reader_input_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include ${CMAKE_CURRENT_SOURCE_DIR}/libraries/..)
     add_test(NAME screen_reader_input COMMAND nemi_screen_reader_input_tests)
     if(NEMI_PLATFORM STREQUAL "linux")
@@ -4035,9 +4052,9 @@ if(NOT MSVC)
 endif()
 
 add_library(nemi_ui STATIC engine/ui/UiLayer.cpp engine/ui/UiPatch.cpp engine/ui/UiScreenReader.cpp engine/ui/UiRender.cpp engine/ui/UiFont.cpp engine/ui/UiTextFit.cpp engine/ui/UiStb.cpp engine/ui/UiKeyboard.cpp engine/ui/UiLua.cpp
-    engine/ui/UiLinear.cpp engine/ui/UiModelView.cpp)   # linear UI blending (ui-linear)
+    engine/ui/UiLinear.cpp engine/ui/UiModelView.cpp engine/ui/MatchDocuments.cpp engine/ui/GameMenus.cpp)   # linear UI blending (ui-linear)
 target_include_directories(nemi_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE third_party/stb)
-target_link_libraries(nemi_ui PUBLIC nemi_rmlui nemi_rmlui_lua nemi_lua nemi_engine nemi_text nemi_fledge)
+target_link_libraries(nemi_ui PUBLIC nemi_rmlui nemi_rmlui_lua nemi_lua nemi_engine nemi_text nemi_fledge PRIVATE nemi_scripts nemi_menus)
 option(NEMI_CLIENT_WITH_FX "Include SpectraFX particles in packaged clients" ON)
 foreach(t ${NEMI_GAME_CLIENT_TARGETS})
     if(TARGET ${t})
@@ -4381,6 +4398,11 @@ foreach(t ${NEMI_GAME_CLIENT_TARGETS})
 endforeach()
 
 if(NEMI_BUILD_TESTS)
+    nemi_fledge_test(match_documents)
+    target_link_libraries(nemi_fledge_match_documents_tests PRIVATE nemi_ui)
+    nemi_fledge_test(game_menus)
+    set_tests_properties(fledge_game_menus PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_fledge_game_menus_tests PRIVATE nemi_ui)
     add_executable(nemi_ui_viewport_tests tests/ui_viewport.cpp tests/ui_font_effects.cpp tests/ui_screen_reader.cpp tests/ui_touch_scroll.cpp)
     target_link_libraries(nemi_ui_viewport_tests PRIVATE nemi_ui)
     target_compile_definitions(nemi_ui_viewport_tests PRIVATE NEMI_UI_ASSETS="${CMAKE_CURRENT_SOURCE_DIR}/engine/assets/ui")
@@ -4533,6 +4555,7 @@ if(NEMI_BUILD_TESTS AND NOT NEMI_PLATFORM STREQUAL "web")
     find_package(OpenXR CONFIG QUIET)
     if(OpenXR_FOUND)
         add_executable(nemi_openxr_input_tests tests/xr/openxr_input_tests.cpp engine/xr/OpenXrInput.cpp)
+        target_link_libraries(nemi_openxr_input_tests PRIVATE nemi_engine)
         target_include_directories(nemi_openxr_input_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_compile_features(nemi_openxr_input_tests PRIVATE cxx_std_20)
         target_link_libraries(nemi_openxr_input_tests PRIVATE OpenXR::openxr_loader)
@@ -4540,59 +4563,70 @@ if(NEMI_BUILD_TESTS AND NOT NEMI_PLATFORM STREQUAL "web")
         set_tests_properties(xr_openxr_input PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
     endif()
     # XR stage X3: rig commands in the ECS tick (both numeric modes follow the build) and the presentation driver.
-    add_executable(nemi_xr_rig_tests tests/xr/xr_rig_tests.cpp engine/core/Fixed.cpp engine/data/Json.cpp)
+    add_executable(nemi_xr_rig_tests tests/xr/xr_rig_tests.cpp)
+    target_link_libraries(nemi_xr_rig_tests PRIVATE nemi_engine)
     target_include_directories(nemi_xr_rig_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
     target_compile_features(nemi_xr_rig_tests PRIVATE cxx_std_20)
     add_test(NAME xr_rig COMMAND nemi_xr_rig_tests)
     # XR stage X4: grab and throw (commands, holds, throws, physics bridge on a test scene, estimator, driver).
-    add_executable(nemi_xr_grab_tests tests/xr/xr_grab_tests.cpp engine/core/Fixed.cpp engine/data/Json.cpp)
+    add_executable(nemi_xr_grab_tests tests/xr/xr_grab_tests.cpp)
+    target_link_libraries(nemi_xr_grab_tests PRIVATE nemi_engine)
     target_include_directories(nemi_xr_grab_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
     target_compile_features(nemi_xr_grab_tests PRIVATE cxx_std_20)
     add_test(NAME xr_grab COMMAND nemi_xr_grab_tests)
     # XR stage X5: teleport (arc, landing checks, validated jumps, cooldown, driver and fade).
-    add_executable(nemi_xr_teleport_tests tests/xr/xr_teleport_tests.cpp engine/core/Fixed.cpp engine/data/Json.cpp)
+    add_executable(nemi_xr_teleport_tests tests/xr/xr_teleport_tests.cpp)
+    target_link_libraries(nemi_xr_teleport_tests PRIVATE nemi_engine)
     target_include_directories(nemi_xr_teleport_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
     target_compile_features(nemi_xr_teleport_tests PRIVATE cxx_std_20)
     add_test(NAME xr_teleport COMMAND nemi_xr_teleport_tests)
     # XR stage X6: in-world UI panels (hit tests, pointer events, XR.UI context, poke, persistence).
-    add_executable(nemi_xr_world_ui_tests tests/xr/xr_world_ui_tests.cpp engine/core/Fixed.cpp engine/data/Json.cpp)
+    add_executable(nemi_xr_world_ui_tests tests/xr/xr_world_ui_tests.cpp)
+    target_link_libraries(nemi_xr_world_ui_tests PRIVATE nemi_engine)
     target_include_directories(nemi_xr_world_ui_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
     target_compile_features(nemi_xr_world_ui_tests PRIVATE cxx_std_20)
     add_test(NAME xr_world_ui COMMAND nemi_xr_world_ui_tests)
     # XR stage X6b: drawing in-world panels (quad matrix, laser and cursor from the world UI driver).
-    add_executable(nemi_xr_panel_view_tests tests/xr/xr_panel_view_tests.cpp engine/core/Fixed.cpp engine/data/Json.cpp)
+    add_executable(nemi_xr_panel_view_tests tests/xr/xr_panel_view_tests.cpp)
+    target_link_libraries(nemi_xr_panel_view_tests PRIVATE nemi_engine)
     target_include_directories(nemi_xr_panel_view_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
     target_compile_features(nemi_xr_panel_view_tests PRIVATE cxx_std_20)
     add_test(NAME xr_panel_view COMMAND nemi_xr_panel_view_tests)
     # XR stage X2b: controller haptics through the shared haptics system (XR controllers as gamepad slots).
     add_executable(nemi_xr_haptics_tests tests/xr/xr_haptics_tests.cpp engine/platform/haptics/HapticsCommon.cpp
-                   engine/platform/haptics/HapticsNone.cpp engine/core/Fixed.cpp engine/data/Json.cpp)
+                   engine/platform/haptics/HapticsNone.cpp)
+    target_link_libraries(nemi_xr_haptics_tests PRIVATE nemi_engine)
     target_include_directories(nemi_xr_haptics_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
     target_compile_features(nemi_xr_haptics_tests PRIVATE cxx_std_20)
     add_test(NAME xr_haptics COMMAND nemi_xr_haptics_tests)
     # XR stage X7: phone AR core (recorded sessions, planes, hit tests, anchors, ECS mirror).
-    add_executable(nemi_xr_ar_session_tests tests/xr/ar_session_tests.cpp engine/core/Fixed.cpp engine/data/Json.cpp)
+    add_executable(nemi_xr_ar_session_tests tests/xr/ar_session_tests.cpp)
+    target_link_libraries(nemi_xr_ar_session_tests PRIVATE nemi_engine)
     target_include_directories(nemi_xr_ar_session_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
     target_compile_features(nemi_xr_ar_session_tests PRIVATE cxx_std_20)
     add_test(NAME xr_ar_session COMMAND nemi_xr_ar_session_tests)
     # XR stage X8: conversions shared by the ARCore / ARKit backends (poses, plane outlines, light) and the stub.
     add_executable(nemi_xr_ar_native_mapping_tests tests/xr/ar_native_mapping_tests.cpp engine/xr/ArNativeNone.cpp
-                   engine/core/Fixed.cpp engine/data/Json.cpp)
+                  )
+    target_link_libraries(nemi_xr_ar_native_mapping_tests PRIVATE nemi_engine)
     target_include_directories(nemi_xr_ar_native_mapping_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
     target_compile_features(nemi_xr_ar_native_mapping_tests PRIVATE cxx_std_20)
     add_test(NAME xr_ar_native_mapping COMMAND nemi_xr_ar_native_mapping_tests)
     # XR stage X8b: AR device probe on a recorded session.
-    add_executable(nemi_xr_ar_probe_tests tests/xr/ar_probe_tests.cpp engine/xr/ArNativeNone.cpp engine/core/Fixed.cpp engine/data/Json.cpp)
+    add_executable(nemi_xr_ar_probe_tests tests/xr/ar_probe_tests.cpp engine/xr/ArNativeNone.cpp)
+    target_link_libraries(nemi_xr_ar_probe_tests PRIVATE nemi_engine)
     target_include_directories(nemi_xr_ar_probe_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
     target_compile_features(nemi_xr_ar_probe_tests PRIVATE cxx_std_20)
     add_test(NAME xr_ar_probe COMMAND nemi_xr_ar_probe_tests)
     # XR stage X9a: WebXR frame protocol (decoder against frames packed by engine/platform/web/webxr.js).
-    add_executable(nemi_xr_webxr_protocol_tests tests/xr/webxr_protocol_tests.cpp engine/core/Fixed.cpp engine/data/Json.cpp)
+    add_executable(nemi_xr_webxr_protocol_tests tests/xr/webxr_protocol_tests.cpp)
+    target_link_libraries(nemi_xr_webxr_protocol_tests PRIVATE nemi_engine)
     target_include_directories(nemi_xr_webxr_protocol_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
     target_compile_features(nemi_xr_webxr_protocol_tests PRIVATE cxx_std_20)
     add_test(NAME xr_webxr_protocol COMMAND nemi_xr_webxr_protocol_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/xr/fixtures/webxr_frames.json)
     # XR stage X10b: tool helpers behind the xr_* MCP ops.
-    add_executable(nemi_xr_tools_tests tests/xr/xr_tools_tests.cpp engine/core/Fixed.cpp engine/data/Json.cpp)
+    add_executable(nemi_xr_tools_tests tests/xr/xr_tools_tests.cpp)
+    target_link_libraries(nemi_xr_tools_tests PRIVATE nemi_engine)
     target_include_directories(nemi_xr_tools_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
     target_compile_features(nemi_xr_tools_tests PRIVATE cxx_std_20)
     add_test(NAME xr_tools COMMAND nemi_xr_tools_tests)
@@ -6278,6 +6312,7 @@ if(NEMI_ENABLE_PHYSICS AND NOT EMSCRIPTEN)
         set_tests_properties(place PROPERTIES RUN_SERIAL TRUE)
         # Place hosting: tickets, gate, reconnect, suspend, WebSocket (agent-place-secure, docs/replica.md § Place hosting)
         add_executable(nemi_place_input_tests tests/place/place_input_tests.cpp)
+        target_link_libraries(nemi_place_input_tests PRIVATE nemi_engine)
         target_include_directories(nemi_place_input_tests PRIVATE ${PROJECT_SOURCE_DIR})
         add_test(NAME place_input COMMAND nemi_place_input_tests)
         add_executable(nemi_place_secure_tests tests/place/place_secure_tests.cpp)
@@ -9629,6 +9664,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
             target_link_libraries(nemi_compute_gpu_metal PRIVATE Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
             target_link_libraries(nemi_compute_gpu_metal PRIVATE nemi_speech nemi_fledge)
             target_link_libraries(nemi_compute_gpu_metal PRIVATE nemi_neural)
+            target_compile_definitions(nemi_compute_gpu_metal PRIVATE NEMI_RECORDED_KERNELS="${CMAKE_CURRENT_SOURCE_DIR}/tests/fledge/kernels/recorded")
             add_test(NAME compute_gpu_metal COMMAND nemi_compute_gpu_metal)
             set_tests_properties(compute_gpu_metal PROPERTIES LABELS "GPU;METAL" TIMEOUT 600 SKIP_RETURN_CODE 77)
             add_executable(nemi_video_mocap_gpu_metal tests/render/video_mocap_gpu_metal.mm engine/gfx/metal/GfxMetal.mm)
@@ -9679,6 +9715,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         target_link_libraries(nemi_compute_gpu_vulkan PRIVATE nemi_gfx_vulkan)
         target_link_libraries(nemi_compute_gpu_vulkan PRIVATE nemi_speech nemi_fledge)
         target_link_libraries(nemi_compute_gpu_vulkan PRIVATE nemi_neural)
+        target_compile_definitions(nemi_compute_gpu_vulkan PRIVATE NEMI_RECORDED_KERNELS="${CMAKE_CURRENT_SOURCE_DIR}/tests/fledge/kernels/recorded")
         add_test(NAME compute_gpu_vulkan COMMAND nemi_compute_gpu_vulkan)
         set_tests_properties(compute_gpu_vulkan PROPERTIES LABELS "GPU;Vulkan" TIMEOUT 600 SKIP_RETURN_CODE 77)
         # MIMIC video mocap GPU twins (engine/animation/capture/GpuCapture.h), tolerance against the CPU pipeline.
@@ -9765,6 +9802,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         target_link_libraries(nemi_compute_gpu_gles PRIVATE nemi_speech nemi_fledge)
         target_link_libraries(nemi_compute_gpu_gles PRIVATE nemi_neural)
         target_compile_features(nemi_compute_gpu_gles PRIVATE cxx_std_20)
+        target_compile_definitions(nemi_compute_gpu_gles PRIVATE NEMI_RECORDED_KERNELS="${CMAKE_CURRENT_SOURCE_DIR}/tests/fledge/kernels/recorded")
         add_test(NAME compute_gpu_gles COMMAND nemi_compute_gpu_gles)
         set_tests_properties(compute_gpu_gles PROPERTIES LABELS "GPU;GLES" TIMEOUT 600 SKIP_RETURN_CODE 77 ENVIRONMENT "EGL_PLATFORM=surfaceless")
         add_executable(nemi_video_mocap_gpu_gles tests/render/video_mocap_gpu_gles.cpp engine/gfx/gl/GfxGL.cpp)
@@ -10555,11 +10593,13 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME markup_fresh_recheck COMMAND nemi_markup_fresh_recheck_tests)
     set_tests_properties(markup_fresh_recheck PROPERTIES LABELS "MARKUP;EDITOR")
     add_executable(nemi_markup_shortcut_input_tests tests/markup/markup_shortcut_input.cpp)
+    target_link_libraries(nemi_markup_shortcut_input_tests PRIVATE nemi_engine)
     target_include_directories(nemi_markup_shortcut_input_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_shortcut_input_tests PRIVATE cxx_std_20)
     add_test(NAME markup_shortcut_input COMMAND nemi_markup_shortcut_input_tests)
     set_tests_properties(markup_shortcut_input PROPERTIES LABELS "MARKUP;INPUT")
     add_executable(nemi_markup_drawing_input_tests tests/markup/markup_drawing_input.cpp)
+    target_link_libraries(nemi_markup_drawing_input_tests PRIVATE nemi_engine)
     target_include_directories(nemi_markup_drawing_input_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_drawing_input_tests PRIVATE cxx_std_20)
     add_test(NAME markup_drawing_input COMMAND nemi_markup_drawing_input_tests)

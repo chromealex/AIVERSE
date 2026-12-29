@@ -14,6 +14,7 @@ Code: `view`, `fx`, `ui`, `splash`, `spine`. Rules: [Fledge in the engine](../fl
 | Particles: effects as rows of numbers | `fx_table.fdg` | the curves and tables that `ParticleSystem.cpp` prepared |
 | Particles: births, forms, bursts, rates | `fx_spawn.fdg` | `FxEmit.cpp` |
 | Particles: steps, noise, forces, collisions, triggers, trails | `fx_step.fdg`, `fx_world.fdg` | the steps in `ParticleSystem.cpp`, `FxNoise.h`, `SpectraStaticSphereCollision.h` |
+| Particles: drawing (corners of pictures, trails, ribbons, meshes; order; lights) | `fx_draw.fdg` | the calculations in `FxRender.cpp` |
 | Particles: programs of an effect | `particle_program.fdg` | the evaluation in `SpectraParticleProgram.h` |
 
 What is left of these headers passes the data on. `EffectFile.cpp` takes an effect over in the binary form of the module `reflect`, so the order of
@@ -86,3 +87,35 @@ generation of a play no longer reaches a wrong value when it wraps around.
 
 The hash of the smoke picture in `fx_shapes.fdg` repeats the one of the package `noise/picture`. It goes away when the engine is pinned to
 a Fledge that has the package.
+
+### Drawing of particles
+
+295 random effects of the same two kinds and an effect with every way to face, sort and trail (`tests/fledge/particle_drawing.cpp`) give the
+same corners, runs and statistics in every bit as the old C++ with a stable sort. The old one used `std::sort`, so particles with
+equal keys had no defined order; now they keep the one in which they were born.
+
+Nanoseconds for a particle and a picture, the best of 25 runs on a machine without other work:
+
+| Effect, particles | Before | Now | Ratio |
+| --- | --- | --- | --- |
+| arcane_portal, 10163 | 89.3 | 72.1 | 0.81 |
+| campfire, 1738 | 308.7 | 256.4 | 0.83 |
+| fireflies, 892 | 107.8 | 73.1 | 0.68 |
+| explosion_big, 630 | 123.9 | 120.8 | 0.97 |
+| arcane_motes, 530 | 63.0 | 45.9 | 0.73 |
+| floor_mist, 412 | 219.6 | 196.9 | 0.90 |
+| fire_smoke, 276 | 121.1 | 111.9 | 0.92 |
+| explosion, 204 | 109.5 | 102.3 | 0.93 |
+| level_up, 141 | 78.7 | 59.7 | 0.76 |
+| build_dust, 98 | 110.9 | 106.1 | 0.96 |
+| death_puff, 34 | 104.0 | 108.3 | 1.04 |
+| hit_spark, 11 | 95.4 | 84.2 | 0.88 |
+| arrow_hit, 9 | 96.8 | 110.1 | 1.14 |
+| unit_ready, 4 | 92.0 | 121.2 | 1.32 |
+| all together | | | 0.82 |
+
+Random effects take 0.71 of the time with simple emitters and 0.82 with every module. Only pictures with fewer than 10 particles are slower, by
+about 0.1 us for each: the call itself.
+
+A trail is one record that is sorted, not one for each of its pieces, and what an emitter says about looks is kept in locals until the
+emitter changes: reading rows of an array for each particle costs more than the arithmetic.

@@ -232,7 +232,7 @@ private:
     std::vector<std::string> warnings_;
 };
 
-// Parses one voice object (keys above) on top of `out`. Empty string when valid, else the error.
+// Reads one voice object (keys above) into `out`. Empty string when valid, else the error.
 std::string parseSpeechVoice(const Json& j, SpeechVoiceDef& out);
 
 } // namespace nemi::audio

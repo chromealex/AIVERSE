@@ -4,10 +4,12 @@
 // initial perks) as it arrives in the match start payload, plus the deck rules that limit it (slot count,
 // copies per unit, cost budget, hero slot, recruit choice count by tech level). Validation is pure; the
 // in-match progression policy (Perks.h) consumes a validated deck. Integer data only, no RNG.
+#include "engine/fledge/Perks.h"
 #include <algorithm>
+#include <array>
 #include <cstdint>
-#include <limits>
 #include <map>
+#include <span>
 #include <string>
 #include <vector>
 namespace nemi::lib::mechanics {
@@ -33,58 +35,52 @@ inline bool unlocked(const DeckSlot& s){return s.opened&&s.inTeam;}
 // (sandbox, AI catalogs) treats every slot as recruitable.
 struct BattleDeck {int64_t player=0,techLevel=0;uint32_t choiceCount=0;bool enforceUnlocks=true;std::vector<DeckSlot> slots{};};
 
-inline bool deckSortedIds(const std::vector<int64_t>& v,std::size_t limit=kDeckMaxPerks){
-    if(v.size()>limit)return false;
-    for(std::size_t i=0;i<v.size();++i)if(v[i]<=0||(i&&v[i]<=v[i-1]))return false;
-    return true;
-}
-inline std::string deckRulesError(const DeckRules& r){
-    if(r.maxSlots<1||r.maxSlots>kDeckMaxSlots)return "deck.maxSlots: must be 1..64";
-    if(r.maxSameUnit>kDeckMaxSlots)return "deck.maxSameUnit: must be 0..64";
-    if(r.budget<0||r.budget>kDeckMaxCost)return "deck.budget: must be 0..1000000000";
-    if(r.choices.size()>kDeckMaxRules)return "deck.choices: at most 32 rules";
-    for(std::size_t i=0;i<r.choices.size();++i){
-        const auto& c=r.choices[i];
-        if(c.minTech<0||c.minTech>kDeckMaxLevel||c.count<1||c.count>8)return "deck.choices: minTech 0..1000, count 1..8";
-        if(i&&c.minTech<=r.choices[i-1].minTech)return "deck.choices: minTech must be strictly increasing";
+// Rows of whole numbers as perks.fdg takes them.
+namespace deckDetail {
+enum Section {Stats,Perks,Effects,Units,Choices,Variants,Levels,Kills,Rules,Sections};
+struct Book {
+    std::vector<int64_t> &words,&rows; // rows: of the section that is being written
+    explicit Book(fledge::PerkRoom& room):words(room.row()),rows(room.row()){words.resize(2*Sections);}
+    // Where a list begins and how long it is.
+    void list(const std::vector<int64_t>& ids,std::vector<int64_t>& entry){
+        entry.push_back(int64_t(words.size()));entry.push_back(int64_t(ids.size()));words.insert(words.end(),ids.begin(),ids.end());
     }
-    return {};
+    void section(Section which,std::span<const int64_t> entries,std::size_t size){
+        words[2*which]=int64_t(words.size());words[2*which+1]=int64_t(entries.size()/size);words.insert(words.end(),entries.begin(),entries.end());
+    }
+    void units(const std::map<int64_t,DeckUnitDef>& units){
+        rows.clear();
+        for(const auto& [id,u]:units){rows.insert(rows.end(),{id,u.id,u.cost,int64_t(u.hero)});list(u.perks,rows);}
+        section(Units,rows,6);
+    }
+};
+inline std::vector<int64_t> choices(const DeckRules& r){
+    std::vector<int64_t> out;for(const auto& c:r.choices){out.push_back(c.minTech);out.push_back(c.count);}return out;
 }
-inline std::string deckUnitError(const DeckUnitDef& u){
-    if(u.id<=0)return "unit id must be positive";
-    if(u.cost<0||u.cost>kDeckMaxCost)return "unit "+std::to_string(u.id)+": cost must be 0..1000000000";
-    if(!deckSortedIds(u.perks))return "unit "+std::to_string(u.id)+": perks must be sorted unique positive ids";
-    return {};
+// The deck part of what a player has.
+inline fledge::PerkHand hand(fledge::PerkRoom& room,const BattleDeck& d){
+    fledge::PerkHand h(room);h.player={d.player,d.techLevel,int64_t(d.choiceCount),int64_t(d.enforceUnlocks),0,0,0,0,0,0,0,1};h.deck=int32_t(d.slots.size());
+    std::size_t lists=0;for(const auto& s:d.slots)lists+=s.perks.size();
+    h.slots.resize(7*d.slots.size()+lists);auto* w=h.slots.data();std::size_t at=7*d.slots.size();
+    for(const auto& s:d.slots){
+        w[0]=s.slot;w[1]=s.unit;w[2]=s.level;w[3]=s.opened;w[4]=s.inTeam;w[5]=int64_t(at);w[6]=int64_t(s.perks.size());w+=7;
+        std::copy(s.perks.begin(),s.perks.end(),h.slots.begin()+std::ptrdiff_t(at));at+=s.perks.size();
+    }
+    return h;
 }
+}
+
+inline std::string deckRulesError(const DeckRules& r){return fledge::deckRulesWrong(r.maxSlots,r.maxSameUnit,r.budget,deckDetail::choices(r));}
+inline std::string deckUnitError(const DeckUnitDef& u){return fledge::deckUnitWrong(u.id,u.cost,u.perks);}
 // Empty when the deck satisfies the rules; otherwise the first problem. knownPerk filters perk ids.
 template<class KnownPerk>
 std::string battleDeckError(const std::map<int64_t,DeckUnitDef>& units,const DeckRules& rules,const BattleDeck& d,KnownPerk knownPerk){
-    if(d.player<=0)return "deck.player: must be positive";
-    if(d.techLevel<0||d.techLevel>kDeckMaxLevel)return "deck.techLevel: must be 0..1000";
-    if(d.choiceCount>8)return "deck.choiceCount: must be 0..8";
-    if(d.slots.empty())return "deck.slots: at least one slot";
-    if(d.slots.size()>rules.maxSlots)return "deck.slots: more than deck.maxSlots ("+std::to_string(rules.maxSlots)+")";
-    std::map<int64_t,uint32_t> copies;int64_t cost=0;
-    for(std::size_t i=0;i<d.slots.size();++i){
-        const auto& s=d.slots[i];auto path="deck.slots["+std::to_string(i)+"]";
-        if(s.slot!=int32_t(i))return path+".slot: slots must be numbered 0,1,2,... in order";
-        auto u=units.find(s.unit);if(u==units.end())return path+".unit: unknown unit "+std::to_string(s.unit);
-        if(s.level<1||s.level>kDeckMaxLevel)return path+".level: must be 1..1000";
-        if(!deckSortedIds(s.perks))return path+".perks: must be sorted unique positive ids";
-        for(auto p:s.perks)if(!knownPerk(p))return path+".perks: unknown perk "+std::to_string(p);
-        if(rules.heroSlot0&&(i==0)!=u->second.hero)return path+(i==0?": slot 0 must hold a hero unit":": only slot 0 may hold a hero unit");
-        if(rules.maxSameUnit&&++copies[s.unit]>rules.maxSameUnit)return path+".unit: more than deck.maxSameUnit copies of unit "+std::to_string(s.unit);
-        cost+=u->second.cost;
-    }
-    if(rules.budget&&cost>rules.budget)return "deck: cost "+std::to_string(cost)+" exceeds budget "+std::to_string(rules.budget);
-    return {};
+    fledge::PerkRoom room;deckDetail::Book book(room);book.units(units);book.section(deckDetail::Rules,std::array<int64_t,4>{int64_t(rules.maxSlots),int64_t(rules.maxSameUnit),rules.budget,int64_t(rules.heroSlot0)},4);
+    return fledge::deckWrong(book.words,deckDetail::hand(room,d),&knownPerk,[](void* known,int64_t id){return bool((*static_cast<KnownPerk*>(known))(id));});
 }
 // Recruit alternatives offered per level up: payload override, else the highest rule reached, else fallback.
 inline uint32_t deckChoiceCount(const DeckRules& r,const BattleDeck& d,uint32_t fallback){
-    if(d.choiceCount)return d.choiceCount;
-    uint32_t out=fallback;
-    for(const auto& c:r.choices)if(d.techLevel>=c.minTech)out=c.count;
-    return out;
+    return uint32_t(fledge::deckChoices(d.choiceCount,d.techLevel,deckDetail::choices(r),fallback));
 }
 inline bool recruitable(const BattleDeck& d,const DeckSlot& s){return !d.enforceUnlocks||unlocked(s);}
 inline int64_t deckCost(const std::map<int64_t,DeckUnitDef>& units,const BattleDeck& d){

@@ -55,7 +55,7 @@
     "engine/game/Native.cpp",
     "engine/view/game/GameViewScript.cpp",
     "examples/native/universal_ai_gather/native/CommunityPresentation.h",
-    "examples/native/universal_ai_gather/scripts/view/community.lua",
+    "examples/native/universal_ai_gather/scripts/view/community.fdg",
     "examples/native/universal_ai_gather/ui/hud/community.rml",
     "docs/native-modules.md",
     "docs/scripting.md",

@@ -81,22 +81,12 @@ fn possible[T: real.Real](s: Setup[T]) -> bool {
 
 // The kernel (1-r^2)^3, without its norm.
 fn poly[T: real.Real](r2: T) -> T {
-	let one = real.whole(r2, 1)
-	if !(r2<one) { return real.whole(r2, 0) }
-	let t = one-r2
+	let t = real.rest(r2)
 	return t*t*t
 }
 
 // (64/7)(1-r)^2/r: the gradient is the way between the two times this. Nothing outside of the kernel and at one place.
-fn spiky[T: real.Real](r2, scale: T) -> T {
-	let one = real.whole(r2, 1)
-	let zero = real.whole(r2, 0)
-	if !(r2<one)||!(zero<r2) { return zero }
-	let r = real.root(r2)
-	if !(zero<r) { return zero }
-	let t = one-r
-	return scale*t*t/r
-}
+fn spiky[T: real.Real](r2, scale: T) -> T = real.spike(r2, scale)
 
 // Density of a cubic lattice of particles, itself included.
 fn lattice_density[T: real.Real](spacing: T) -> T {
@@ -451,14 +441,14 @@ fn _walls[T: real.Real](l: Liquid[T], k: space.Three[T]) -> _Walls[T] {
 	let back = real.minus(one)
 	var w = _Walls { density: zero, x: zero, y: zero, z: zero }
 	if !l.s.open {
-		w = _wall(r, w, k.x, one, zero, zero)
-		w = _wall(r, w, r.size.x-k.x, back, zero, zero)
-		w = _wall(r, w, k.y, zero, one, zero)
-		w = _wall(r, w, r.size.y-k.y, zero, back, zero)
-		w = _wall(r, w, k.z, zero, zero, one)
-		w = _wall(r, w, r.size.z-k.z, zero, zero, back)
+		if k.x<one { w = _wall(r, w, k.x, one, zero, zero) }
+		if r.size.x-k.x<one { w = _wall(r, w, r.size.x-k.x, back, zero, zero) }
+		if k.y<one { w = _wall(r, w, k.y, zero, one, zero) }
+		if r.size.y-k.y<one { w = _wall(r, w, r.size.y-k.y, zero, back, zero) }
+		if k.z<one { w = _wall(r, w, k.z, zero, zero, one) }
+		if r.size.z-k.z<one { w = _wall(r, w, r.size.z-k.z, zero, zero, back) }
 	} else if zero<r.zone_radius {
-		w = _wall(r, w, k.y-r.zone_bottom, zero, one, zero)
+		if k.y-r.zone_bottom<one { w = _wall(r, w, k.y-r.zone_bottom, zero, one, zero) }
 		if k.y<r.zone_top {
 			let dx = k.x-r.zone_x
 			let dz = k.z-r.zone_z
@@ -480,8 +470,9 @@ fn solve[T: real.Real](l: Liquid[T], body_push: [T]) {
 	let slope = array(3*n, zero) // how the density of the walls grows
 	let wall = array(n, zero)
 	let way = array(3*n, zero)
+	let ways = array(4*l.s.most, zero) // to the neighbours of one, then their kernels
 	for _ in 0..l.s.iterations {
-		for i in 0..n { _press(l, i, slope, wall) }
+		for i in 0..n { _press(l, i, slope, wall, ways) }
 		for i in 0..n { _part(l, i, slope, way) }
 		for i in 0..n { _move(l, i, way) }
 	}
@@ -495,8 +486,7 @@ fn solve[T: real.Real](l: Liquid[T], body_push: [T]) {
 		_put(way, i, space.scaled(space.gap(_at(l.next, i), _at(l.place, i)), l.r.per_second))
 		thick[i] = viscosity(l.s, int(l.material[i]), l.heat[i])
 	}
-	for i in 0..n { _drag(l, i, way, wall[i], thick[i]) }
-	for i in 0..n { wall[i] = _warm(l, i) }
+	for i in 0..n { wall[i] = _drag(l, i, way, wall[i], thick[i]) } // the heat after the step
 	for i in 0..n {
 		l.heat[i] = wall[i]
 		let slow = l.s.materials[KINDS*int(l.material[i])+8]
@@ -519,7 +509,7 @@ fn solve[T: real.Real](l: Liquid[T], body_push: [T]) {
 }
 
 // The pressure that brings the density back to that of rest.
-fn _press[T: real.Real](l: Liquid[T], i: int, slope, wall: [T]) {
+fn _press[T: real.Real](l: Liquid[T], i: int, slope, wall, ways: [T]) {
 	let rows = l.rows
 	let pairs = l.pairs
 	let slopes = l.slopes
@@ -537,18 +527,40 @@ fn _press[T: real.Real](l: Liquid[T], i: int, slope, wall: [T]) {
 	var gz = zero
 	var squares = zero
 	let row = i*(most+1)
-	for k in 0.._count(rows, row, most) {
+	let first = i*most
+	let count = _count(rows, row, most)
+	for k in 0..count {
 		let j = int(rows[row+1+k])
 		let dx = x-p[3*j]
 		let dy = y-p[3*j+1]
 		let dz = z-p[3*j+2]
-		let r2 = dx*dx+dy*dy+dz*dz
+		pairs[first+k] = dx*dx+dy*dy+dz*dz
+		ways[3*k] = dx
+		ways[3*k+1] = dy
+		ways[3*k+2] = dz
+	}
+	let scale = r.scale
+	let from_tensile = r.from_tensile
+	let tensile = l.s.tensile
+	let most3 = 3*most
+	for k in 0..count { // roots and divisions several at once
+		let r2 = pairs[first+k]
 		let w = poly(r2)
-		let s = spiky(r2, r.scale)
-		pairs[i*most+k] = w
-		slopes[i*most+k] = s
+		ways[most3+k] = w
+		let v = w*from_tensile
+		let v2 = v*v
+		pairs[first+k] = real.minus(tensile*(v2*v2)) // for _part
+		slopes[first+k] = spiky(r2, scale)
+	}
+	let from_density = r.from_density
+	for k in 0..count {
+		let w = ways[most3+k]
+		let s = slopes[first+k]
+		let dx = ways[3*k]
+		let dy = ways[3*k+1]
+		let dz = ways[3*k+2]
 		density = density+w
-		let f = s*r.from_density
+		let f = s*from_density
 		let ax = dx*f
 		let ay = dy*f
 		let az = dz*f
@@ -592,11 +604,10 @@ fn _part[T: real.Real](l: Liquid[T], i: int, slope, way: [T]) {
 	var ay = zero
 	var az = zero
 	let row = i*(most+1)
+	let first = i*most
 	for k in 0.._count(rows, row, most) { // nothing has moved since _press: the kernels are the same
 		let j = int(rows[row+1+k])
-		let w = pairs[i*most+k]*r.from_tensile
-		let w2 = w*w
-		let f = (own+pressure[j]+real.minus(l.s.tensile*(w2*w2)))*slopes[i*most+k]
+		let f = (own+pressure[j]+pairs[first+k])*slopes[first+k]
 		ax = ax+(x-p[3*j])*f
 		ay = ay+(y-p[3*j+1])*f
 		az = az+(z-p[3*j+2])*f
@@ -623,10 +634,12 @@ fn _move[T: real.Real](l: Liquid[T], i: int, way: [T]) {
 	_put(l.next, i, _kept(l, q))
 }
 
-// A particle takes some of the speed of its neighbours; solids are neighbours that rest.
-fn _drag[T: real.Real](l: Liquid[T], i: int, speed: [T], wall, thick: T) {
+// A particle takes some of the speed of its neighbours; solids are neighbours that rest. Returns its heat after the step,
+// for all particles have to be read first.
+fn _drag[T: real.Real](l: Liquid[T], i: int, speed: [T], wall, thick: T) -> T {
 	let rows = l.rows
-	let pairs = l.pairs
+	let heat = l.heat
+	let own = heat[i]
 	let p = l.next
 	let most = l.s.most
 	let x = p[3*i]
@@ -639,6 +652,7 @@ fn _drag[T: real.Real](l: Liquid[T], i: int, speed: [T], wall, thick: T) {
 	var ax = zero
 	var ay = zero
 	var az = zero
+	var warmth = zero
 	let row = i*(most+1)
 	for k in 0.._count(rows, row, most) {
 		let j = int(rows[row+1+k])
@@ -646,10 +660,10 @@ fn _drag[T: real.Real](l: Liquid[T], i: int, speed: [T], wall, thick: T) {
 		let dy = y-p[3*j+1]
 		let dz = z-p[3*j+2]
 		let w = poly(dx*dx+dy*dy+dz*dz)
-		pairs[i*most+k] = w // for _warm
 		ax = ax+(speed[3*j]-vx)*w
 		ay = ay+(speed[3*j+1]-vy)*w
 		az = az+(speed[3*j+2]-vz)*w
+		warmth = warmth+(heat[j]-own)*w
 	}
 	let f = thick*l.r.from_density
 	l.speed[3*i] = vx+(ax-vx*wall)*f
@@ -658,19 +672,8 @@ fn _drag[T: real.Real](l: Liquid[T], i: int, speed: [T], wall, thick: T) {
 	l.place[3*i] = x
 	l.place[3*i+1] = y
 	l.place[3*i+2] = z
-}
-
-fn _warm[T: real.Real](l: Liquid[T], i: int) -> T {
-	let rows = l.rows
-	let pairs = l.pairs
-	let heat = l.heat
 	let m = KINDS*int(l.material[i])
-	let most = l.s.most
-	let own = heat[i]
-	var a = real.whole(own, 0)
-	let row = i*(most+1)
-	for k in 0.._count(rows, row, most) { a = a+(heat[rows[row+1+k]]-own)*pairs[i*most+k] }
-	return own+a*(l.s.materials[m+6]*l.r.from_density)-l.s.materials[m+5]*l.s.dt*(own-l.s.ambient)
+	return own+warmth*(l.s.materials[m+6]*l.r.from_density)-l.s.materials[m+5]*l.s.dt*(own-l.s.ambient)
 }
 
 test "kernels" {

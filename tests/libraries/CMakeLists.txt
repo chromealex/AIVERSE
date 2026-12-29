@@ -378,7 +378,7 @@ if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/../../engine/core/Fixed.cpp")
     add_test(NAME library_city COMMAND nemi_library_city_tests)
 endif()
 
-# Enhanced Input is a platform-free, header-only native input-action subsystem.
+# Enhanced Input is a platform-free native input-action subsystem.
 add_executable(nemi_enhanced_input_tests enhanced_input_tests.cpp)
 target_link_libraries(nemi_enhanced_input_tests PRIVATE NEMI::InputFlow)
 target_compile_features(nemi_enhanced_input_tests PRIVATE cxx_std_20)
@@ -403,9 +403,8 @@ endif()
 add_test(NAME library_enhanced_input_adapter COMMAND nemi_enhanced_input_adapter_tests)
 
 # Asset + rebinding schema: uses the engine JSON implementation only on the host/client side.
-add_executable(nemi_enhanced_input_config_tests enhanced_input_config_tests.cpp
-    ../../engine/data/Json.cpp ../../engine/core/Fixed.cpp)
-target_link_libraries(nemi_enhanced_input_config_tests PRIVATE NEMI::gameplay_native)
+add_executable(nemi_enhanced_input_config_tests enhanced_input_config_tests.cpp)
+target_link_libraries(nemi_enhanced_input_config_tests PRIVATE NEMI::gameplay_native NEMI::InputFlow)
 target_compile_features(nemi_enhanced_input_config_tests PRIVATE cxx_std_20)
 if(MSVC)
     target_compile_options(nemi_enhanced_input_config_tests PRIVATE /W4 /WX)
@@ -415,9 +414,8 @@ endif()
 add_test(NAME library_enhanced_input_config COMMAND nemi_enhanced_input_config_tests)
 
 # Voice: spoken commands as Device::Voice controls (grammar, pulses, contexts, asset round trip).
-add_executable(nemi_inputflow_voice_tests inputflow_voice_tests.cpp
-    ../../engine/data/Json.cpp ../../engine/core/Fixed.cpp)
-target_link_libraries(nemi_inputflow_voice_tests PRIVATE NEMI::gameplay_native)
+add_executable(nemi_inputflow_voice_tests inputflow_voice_tests.cpp)
+target_link_libraries(nemi_inputflow_voice_tests PRIVATE NEMI::gameplay_native NEMI::InputFlow)
 target_compile_features(nemi_inputflow_voice_tests PRIVATE cxx_std_20)
 if(MSVC)
     target_compile_options(nemi_inputflow_voice_tests PRIVATE /W4 /WX)
@@ -427,9 +425,8 @@ endif()
 add_test(NAME library_inputflow_voice COMMAND nemi_inputflow_voice_tests)
 
 # XR: controllers and tracked hands as Device::XrButton/XrAxis controls, gestures, preset, simulator.
-add_executable(nemi_inputflow_xr_tests inputflow_xr_tests.cpp
-    ../../engine/data/Json.cpp ../../engine/core/Fixed.cpp)
-target_link_libraries(nemi_inputflow_xr_tests PRIVATE NEMI::gameplay_native)
+add_executable(nemi_inputflow_xr_tests inputflow_xr_tests.cpp)
+target_link_libraries(nemi_inputflow_xr_tests PRIVATE NEMI::gameplay_native NEMI::InputFlow)
 target_compile_features(nemi_inputflow_xr_tests PRIVATE cxx_std_20)
 if(MSVC)
     target_compile_options(nemi_inputflow_xr_tests PRIVATE /W4 /WX)

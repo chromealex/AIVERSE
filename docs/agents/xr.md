@@ -11,7 +11,7 @@ or `engine/render/OpenXrStereo.*`. InputFlow rules (`docs/agents/inputflow.md`) 
 - Poses (head, grip, aim, hand joints, AR camera) are presentation tracking. They never become authoritative ECS
   state; interactions send validated Commands. In the deterministic numeric mode, command payloads are quantised to
   `Real` at the command boundary; shared XR code never hard-wires fixed point.
-- One table of OpenXR suggested bindings: `engine/xr/OpenXrBindings.h`. Add profiles there, never in a host.
+- One table of OpenXR suggested bindings: `engine/fledge/xr_runtime.fdg`, read through `engine/xr/OpenXrBindings.h`. Add profiles there, never in a host.
   A profile the runtime rejects is skipped, never fatal. Extension profiles are listed with their extension.
 - `engine/` never includes `libraries/`. No genre names: XR code is shared by every kind of game and tool.
 - Every XR capability exposes native API, skill, MCP and Studio when it reaches users (stage X10 at the latest).

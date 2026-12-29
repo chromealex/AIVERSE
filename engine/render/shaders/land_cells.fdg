@@ -1,0 +1,47 @@
+// The map of the ground of a large world that says which two materials lie on each cell (engine/render/TerrainControlMaterial.h), as the four
+// bytes of a colour. The near map goes with the eye and repeats over its own size; the far maps have coarser cells in pages of 32x32.
+
+struct Cell {
+	base: u32 // two materials, and how much of the second one covers the first
+	top: u32
+	share: float
+	turn: u32 // of the pictures, 1/16 of a circle
+	scale: u32 // of the pictures
+	plain: bool // the pictures repeat as they are
+}
+
+fn word_of(bytes: vec4) -> u32 {
+	let b = ivec4(floor(clamp(bytes, 0.0, 1.0)*255.0+0.5))
+	return u32(b.x)|(u32(b.y)<<8)|(u32(b.z)<<16)|(u32(b.w)<<24)
+}
+
+fn cell_of(word: u32) -> Cell {
+	return Cell { base: word&31, top: (word>>5)&31, share: float((word>>10)&255)/255.0, turn: (word>>18)&15, scale: (word>>22)&7, plain: ((word>>25)&1)!=0 }
+}
+
+// To the next lower whole number, also below 0.
+fn divided(a: int, b: int) -> int {
+	if a>=0 { return a/b }
+	return -1-(-1-a)/b
+}
+
+fn part_of(a: ivec2, b: int) -> ivec2 { return ivec2(divided(a.x, b), divided(a.y, b)) }
+fn rest_of(a: ivec2, b: int) -> ivec2 { return a-part_of(a, b)*b }
+
+fn is_near(cell, origin: ivec2, side: int) -> bool {
+	let at = cell-origin
+	return at.x>=0&&at.y>=0&&at.x<side&&at.y<side
+}
+
+fn near_word(near_map: texture2d, cell: ivec2, side: int) -> u32 { return word_of(load(near_map, rest_of(cell, side))) }
+
+// Has this far map the cell? map: its first page, cells of the near map in one of its own, its row in the texture.
+fn is_far(map: ivec4, cell: ivec2) -> bool {
+	let page = part_of(part_of(cell, map.z), 32)-map.xy
+	return page.x>=0&&page.y>=0&&page.x<4&&page.y<4
+}
+
+fn far_word(far_map: texture2d, map: ivec4, cell: ivec2) -> u32 {
+	let coarse = part_of(cell, map.z)
+	return word_of(load(far_map, rest_of(part_of(coarse, 32), 4)*32+rest_of(coarse, 32)+ivec2(0, map.w)))
+}

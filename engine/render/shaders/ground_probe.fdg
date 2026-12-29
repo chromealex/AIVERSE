@@ -1,0 +1,54 @@
+// What the tests look at: the materials of land_layers.fdg on a flat ground, and heights from pages next to those of the whole texture.
+// Nothing in the engine draws with these.
+// shaders.py: program tiles = screen_vertex tiles_fragment
+// shaders.py: program heights = screen_vertex heights_fragment
+
+use land_layers
+use virtual_pages
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) uv: vec2
+}
+
+@vertex
+fn screen_vertex(@location(0) at: vec2) -> Corner {
+	return Corner { position: vec4(at, 0.0, 1.0), uv: at*0.5+0.5 }
+}
+
+struct View {
+	params: vec4 // -, 0: as the picture is, 1: tiles of 4x4, 2: the finer grid; metres of a picture; width/height
+	camera: vec4 // height above the ground, sine and cosine of its tilt, tangent of half the angle it sees
+}
+
+@fragment
+fn tiles_fragment(corner: Corner, @slot(0) view: View, @slot(0) colours: texture2d_array, @slot(0) linear_repeat: sampler, @slot(1) reliefs: texture2d_array) -> vec4 {
+	let x = (2.0*corner.uv.x-1.0)*view.params.w*view.camera.w
+	let y = (2.0*corner.uv.y-1.0)*view.camera.w
+	let way = vec3(x, view.camera.y+y*view.camera.z, view.camera.z-y*view.camera.y)
+	let far = select(1000000.0, -view.camera.x/way.y, way.y<-0.0001)
+	let uv = way.xz*far/view.params.z
+	let dx = dpdx(uv)
+	let dy = dpdy(uv)
+	if far>400.0 { return vec4(0.0, 0.0, 1.0, 1.0) }
+	let mode = int(view.params.y+0.5)
+	let s = land_layers.direct(colours, reliefs, reliefs, linear_repeat, ivec3(0), ivec2(0), uv, dx, dy, 0, mode==0, mode==2)
+	let sun = 0.35+0.65*max(dot(s.n, normalize(vec3(0.55, 0.35, 0.76))), 0.0)
+	return vec4(clamp(s.base*sun, vec3(0.0), vec3(1.0)), 1.0)
+}
+
+// 8x8 pixels, each one place in one of two levels: the height from the whole texture, 100 times the difference of that from pages, 1 if the
+// page of that level is there, the level.
+@fragment
+fn heights_fragment(corner: Corner, @slot(0) pages: texture2d_array, @slot(0) linear_clamp: sampler, @slot(1) table: texture2d_array, @slot(2) heights: texture2d_array, @slot(2) linear_repeat: sampler) -> vec4 {
+	let at = ivec2(corner.position.xy)
+	let uv = vec2((float(at.x)-3.5)/32.0+0.5, (float(at.y)-1.5)/8.0)
+	let level = (at.x/2)%2
+	let t = land_layers.Tap { uv: uv, dx: vec2(0.125, 0.0), dy: vec2(0.0, 0.125), weight: 1.0, turn: 0 }
+	let how = land_layers.Paged { layers: ivec4(-1, -1, 0, 1), colour: vec4(0.0), relief: vec4(0.0), height: vec4(8.0, 8.0, 1.0, 0.0), levels: ivec3(0, 0, 2), last_level: 3.0 }
+	let page = virtual_pages.page_of(pages, table, uv, level, 1.0, ivec2(1))
+	let fine = land_layers.sure_level(pages, table, heights, linear_clamp, linear_repeat, t, how, level, 0)
+	let coarse = land_layers.sure_level(pages, table, heights, linear_clamp, linear_repeat, t, how, level+1, 0)
+	let whole = sample_level(heights, linear_repeat, uv, 0, float(level)+0.375).r
+	return vec4(whole, 100.0*abs(whole-mix(fine, coarse, 0.375)), select(0.0, 1.0, page.layer>=0&&page.level==level), float(level))
+}

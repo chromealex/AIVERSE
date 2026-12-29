@@ -44,7 +44,7 @@ inline void installInput(lib::gameplay::inputflow::InputFlow& input,const std::f
     if(!read("input/actions.json",text))return;
     try{
         cfg::Asset asset;
-        if(!cfg::readAsset(Json::parse(text),asset,&error)||!cfg::installAsset(input,asset,&error))std::fprintf(stderr,"input/actions.json ignored: %s\n",error.c_str());
+        if(!cfg::readAssetText(text,asset,&error)||!cfg::installAsset(input,asset,&error))std::fprintf(stderr,"input/actions.json ignored: %s\n",error.c_str());
     }catch(const std::exception& e){std::fprintf(stderr,"input/actions.json ignored: %s\n",e.what());}
 }
 }

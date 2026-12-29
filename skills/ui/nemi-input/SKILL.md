@@ -77,7 +77,7 @@ All new or changed interactive camera, viewport, gameplay, SDK, plugin and tool 
 
 ## Canonical InputFlow API
 
-For native CMake projects link `NEMI::InputFlow` (or `NEMI::lib_inputflow`), both aliases of the original header-only `nemi_lib_input` target. `NEMI::lib_input` is retained for older projects.
+For native CMake projects link `NEMI::InputFlow` (or `NEMI::lib_inputflow`), both aliases of `nemi_lib_input`: it brings the engine, or without it the small library `nemi_input_flow`. The rules are Fledge: `engine/fledge/input_flow.fdg` and its neighbours. `NEMI::lib_input` is retained for older projects.
 
 For new C++ games include `"engine/platform/input/InputFlowCore.h"` and use `nemi::lib::gameplay::inputflow::InputFlow` with `InputAction`, `InputContext`, `InputValue` and the other re-exported types. For platform hosts include `engine/platform/InputFlow.h`, using `platform::InputFlowAdapter`, `platform::InputFlowUsers`, `platform::InputFlowUserProfiles`, `platform::inputflow_config` and `platform::inputflow_presets`. Keep `EnhancedInput.h`, `enhanced::InputSystem`, `NEMI::lib_input`, `input/actions.json` and existing user profiles working for older games. Do not rename an authored asset or a serialized gameplay command to achieve branding.
 

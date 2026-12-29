@@ -63,20 +63,20 @@ struct Pieces {
 
 std::vector<BreakPiece> breakMesh(const BreakMesh& mesh, const Blow& blow) {
     static_assert(sizeof(Blow) == sizeof(::Blow));
-    const ThreadMemory memory;
+    const SmallMemory memory;
     Pieces out;
     return out.take(nemi_fdg_break_mesh(corners(mesh), triangles(mesh), value(blow), {Pieces::add, &out}, {Pieces::triangle, &out}, {Pieces::pair, &out}));
 }
 
 std::vector<BreakPiece> cutMesh(const BreakMesh& mesh, const float (&point)[3], const float (&normal)[3], float uv) {
-    const ThreadMemory memory;
+    const SmallMemory memory;
     Pieces out;
     return out.take(nemi_fdg_cut_mesh(corners(mesh), triangles(mesh), {point[0], point[1], point[2]},
         {normal[0], normal[1], normal[2]}, uv, {Pieces::add, &out}, {Pieces::triangle, &out}, {Pieces::pair, &out}));
 }
 
 BreakPiece wholePiece(BreakMesh mesh) {
-    const ThreadMemory memory;
+    const SmallMemory memory;
     BreakPiece out = piece(nemi_fdg_whole_piece(corners(mesh), triangles(mesh)));
     out.mesh = std::move(mesh);
     return out;
