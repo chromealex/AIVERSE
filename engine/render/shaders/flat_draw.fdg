@@ -1,4 +1,4 @@
-// Shapes, letters and pictures over a finished frame (engine/fledge/flat_draw.fdg, engine/render/ImGuiLayer.cpp).
+// Shapes, letters and pictures over a finished frame (engine/fledge/flat_draw.fdg, engine/render/FlatDraw.h).
 
 use colour
 

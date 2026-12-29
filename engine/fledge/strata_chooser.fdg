@@ -1,0 +1,552 @@
+// Lets the graphics card choose the clusters of STRATA models, frame after frame (engine/render/StrataGpuCulling.h, StrataSpatialSnapshot*.h,
+// StrataSpatialBatchMask.h, StrataSpatialParity.h, StrataSpatialIndirectProbe.h): kernels and memory for strata_cull.fdg, strata_mask.fdg and
+// strata_scene_tree.fdg, and what comes back from the card for whoever checks it.
+// GPU-TWIN: engine/compute/shaders/strata_select.fdg; `agrees` compares both. SIMD: exempt, it orders the work of the card.
+use box_gpu
+use drawn_model
+use gpu
+use gpu_kernels
+use morton_routes
+use screen_box
+use strata_cull
+use strata_mask
+use strata_model
+use strata_scene_tree
+use strata_source
+use strata_tree
+use strata_view
+
+// Kernels by number: choose, clear and check of strata_select.fdg, then 5 of a tree, 2 to search, 2 to mark, 6 to mend, 4 to sort. See
+// GpuClusterCulling::State in engine/render/StrataGpuCulling.cpp for their names.
+const _TREE = 3
+const _SEARCH = 8
+const _MARK = 10
+const _MEND = 12
+const _SORT = 18
+const KERNELS = 22
+
+struct Chooser {
+	kernel: fn(int) -> ptr
+	cull: strata_cull.Cull
+	masks: strata_mask.Masks
+	masks_made: bool
+}
+
+fn chooser(g: gpu.Gpu, kernel: fn(int) -> ptr) -> Chooser {
+	let nothing = strata_cull.CullView { revision: 0, width: 0, height: 0, threshold: 0.0, hysteresis: 0.0, most: 0, base_vertex: 0, fallback_first: 0, fallback_count: 0, fallback_base: 0, pass: 0, nodes: 0, most_indices: 0, from_zero: false, frustum: false, fallback: false }
+	let slot = strata_cull.CullSlot { view: nothing, fence: 0, instances_bytes: 0, ranges_bytes: 0, draws_bytes: 0, offsets_bytes: 0, instances: 0, ranges: 0, counters: 0, draws: 0, offsets: 0, metadata: 0, claims: 0, route: 0, primitive: 0, enabled: 0, token: 0, reserved: 0 }
+	let history = strata_cull.CullHistory { revision: 0, last: 0, tried: 0, metadata: 0, token: 0, primitive: 0, pass: 0, nodes: 0, width: 0, height: 0, hysteresis: 0.0, from_zero: false, live: false }
+	let cull = strata_cull.Cull {
+		g, kernels: [0, 0, 0], slots: array(strata_cull.SLOTS, slot), kept: array(strata_cull.SLOTS*strata_cull.KEPT, 0), frames: array(strata_cull.FRAMES, 0), used: array(strata_cull.FRAMES, 0)
+		histories: array(strata_cull.HISTORIES, history), history_frames: array(strata_cull.HISTORIES*strata_cull.FRAMES, 0), history_buffers: array(strata_cull.HISTORIES*strata_cull.FRAMES, 0), counts: array(strata_cull.COUNTS, 0)
+	}
+	return Chooser { kernel, cull, masks: _no_masks(), masks_made: false }
+}
+
+fn _no_stamp() -> morton_routes.MortonStamp = morton_routes.MortonStamp { scene: 0, storage: 0, topology: 0, geometry: 0, previous: 0, count: 0 }
+
+fn _no_masks() -> strata_mask.Masks {
+	let lease = strata_mask.MaskLease { stamp: _no_stamp(), fence: 0, topology: 0, keys: 0, metadata: 0, warm: false, bound: false }
+	return strata_mask.Masks { trees: [], search: [], mark: [], mends: [], leases: array(strata_mask.STORES, lease), buffers: array(strata_mask.STORES*strata_mask.HANDLES, 0), domains: array(strata_mask.STORES*8, 0.0) }
+}
+
+fn _ready(c: Chooser, draws: bool) -> bool {
+	let names = ["STRATA cluster selection", "STRATA clear", "STRATA selection check"]
+	let source = c.kernel
+	for i in 0..draws ? 3 : 1 {
+		if c.cull.kernels[i]==0 { c.cull.kernels[i] = gpu.create_kernel(c.cull.g, source(i), gpu.PLAIN, names[i]) }
+		if c.cull.kernels[i]==0 { return false }
+	}
+	return true
+}
+
+fn _make(c: Chooser, first, count: int, label: str, to: [u32]) -> bool {
+	let source = c.kernel
+	if len(to)==0 { for k in gpu_kernels.make(c.cull.g, count, label, i => source(first+i)) { push(to, k) } }
+	return len(to)>0
+}
+
+fn _masks_ready(c: Chooser) -> bool {
+	if c.masks_made { return true }
+	let g = c.cull.g
+	let m = c.masks
+	if !box_gpu.supported(g, 4, false) { return false }
+	if !_make(c, _TREE, 5, "STRATA tree", m.trees)||!_make(c, _SEARCH, 2, "STRATA tree search", m.search)||!_make(c, _MARK, 2, "STRATA mask", m.mark)||!_make(c, _MEND, 6, "STRATA tree upkeep", m.mends) { return false }
+	// Without the last four a tree sorts by merging.
+	let sort: [u32] = []
+	if !_make(c, _SORT, KERNELS-_SORT, "SPATIUM GPU radix sort", sort) { for _ in _SORT..KERNELS { push(sort, 0) } }
+	for k in sort { push(m.trees, k) }
+	c.masks_made = true
+	return true
+}
+
+fn _strata_backend(g: gpu.Gpu) -> bool = gpu.fact(g, gpu.BACKEND)==gpu.METAL||gpu.fact(g, gpu.BACKEND)==gpu.VULKAN
+
+// None: draw as without a card that chooses.
+fn choose(c: Chooser, kind: strata_cull.CullKind, o: strata_cull.Order, asked: strata_mask.MaskAsked?) -> strata_cull.Chosen? {
+	let g = c.cull.g
+	if !_strata_backend(g) { return none }
+	let draws = gpu.fact(g, gpu.BACKEND)==gpu.VULKAN&&kind!=strata_cull.CullKind.Caster||o.view.hysteresis>0.0
+	if gpu.healthy(g)||kind==strata_cull.CullKind.Plain {
+		if !_ready(c, draws) { return none }
+		if asked!=none&&!_masks_ready(c) { return none }
+	}
+	return strata_cull.choose(c.cull, c.masks, kind, o, asked)
+}
+
+fn plain(c: Chooser, metadata: int, w: Watch, frame: long) -> strata_cull.Chosen? = choose(c, strata_cull.CullKind.Plain, order(metadata, w, frame), none)
+
+// ---- instances
+
+// Instances and the view that they are seen in. `words` are the bits of `numbers`.
+struct Watch {
+	numbers: [f32] // strata_cull.INSTANCE for each: its matrix, then part, 1, token, 0 as bits
+	words: [u32]
+	view: strata_cull.CullView
+	matrix: [f32] // from the world to the picture
+	matrix_words: [u32]
+}
+
+fn cells(m: mat4) -> [f32] {
+	let out: [f32] = []
+	for k in 0..4 { for x in [m[k].x, m[k].y, m[k].z, m[k].w] { push(out, x) } }
+	return out
+}
+
+fn _word(x: int) -> long = long(x)&0xFFFFFFFF
+
+fn watch(view: strata_cull.CullView, matrix: mat4) -> Watch {
+	let m = cells(matrix)
+	return Watch { numbers: [], words: [], view, matrix: m, matrix_words: map(m, x => gpu.bits(x)) }
+}
+
+fn add(w: Watch, world: mat4, part: int, token: long, on: bool) {
+	for x in cells(world) {
+		push(w.numbers, x)
+		push(w.words, gpu.bits(x))
+	}
+	for x in [_word(part), long(on ? 1 : 0), token, long(0)] {
+		push(w.numbers, gpu.number(x))
+		push(w.words, x)
+	}
+}
+
+fn instances(w: Watch) -> int = len(w.words)/strata_cull.INSTANCE
+
+fn one(w: Watch, i: int, view: strata_cull.CullView) -> Watch {
+	let at = i*strata_cull.INSTANCE
+	return Watch { numbers: w.numbers[at..at+strata_cull.INSTANCE], words: w.words[at..at+strata_cull.INSTANCE], view, matrix: w.matrix, matrix_words: w.matrix_words }
+}
+
+fn _words_same(a, b: [u32]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) { if a[i]!=b[i] { return false } }
+	return true
+}
+
+fn same_instances(a, b: Watch) -> bool = instances(a)>0&&instances(a)<=4096&&_words_same(a.words, b.words)
+
+fn same_view(a, b: Watch) -> bool = _words_same(a.matrix_words, b.matrix_words)&&strata_cull.same_view(a.view, b.view)
+
+fn _no_slice() -> strata_cull.CullSlice = strata_cull.CullSlice { frame: 0, fence: 0, mask: 0, metadata: 0, route: 0, count: 0, ordinal: 0 }
+
+fn order(metadata: int, w: Watch, frame: long) -> strata_cull.Order {
+	return strata_cull.Order { metadata, numbers: w.numbers, words: w.words, view: w.view, matrix: w.matrix, matrix_words: w.matrix_words, frame, slice: _no_slice() }
+}
+
+// ---- trees over the instances that stay
+
+fn stores(c: Chooser, limits: strata_scene_tree.SceneLimits) -> strata_scene_tree.Stores {
+	let most = limits.capacity>morton_routes.MOST ? 0 : limits.capacity // nothing is taken then
+	let source = strata_scene_tree.SceneSource { owner: 0, model: 0, asset: 0, revision: 0, scene: 0, epoch: 0, metadata: 0 }
+	let store = strata_scene_tree.SceneStore { source, stamp: _no_stamp(), fence: 0, bytes: 0 }
+	return strata_scene_tree.Stores {
+		masks: c.masks, stores: array(strata_mask.STORES, store), buffers: array(strata_mask.STORES*strata_mask.HANDLES, 0), names: array(most*strata_mask.STORES*2, 0)
+		boxes: array(most*strata_mask.STORES*8, 0.0), domains: array(strata_mask.STORES*8, 0.0), next: [0], limits
+	}
+}
+
+fn bytes(s: strata_scene_tree.Stores) -> long = sum(map(s.stores, x => x.bytes))
+
+// The boxes of what is watched, whatever is off too. None where a mask could hide something.
+fn boxes(r: strata_source.SourceRows, w: Watch) -> strata_scene_tree.SceneBoxes? {
+	let n = instances(w)
+	let local: [f32] = []
+	for i in 0..n {
+		let part = long(w.words[i*strata_cull.INSTANCE+16])
+		if part*8>=long(len(r.boxes)) { return none }
+		for k in 0..8 { push(local, r.boxes[int(part)*8+k]) }
+	}
+	return strata_scene_tree.scene(local, w.numbers, w.words, w.view, w.matrix)
+}
+
+fn _source(r: strata_source.SourceRows, scene, epoch: u64) -> strata_scene_tree.SceneSource {
+	return strata_scene_tree.SceneSource { owner: 1, model: r.model, asset: r.id, revision: r.shape_change, scene, epoch, metadata: r.metadata }
+}
+
+fn _may_write(g: gpu.Gpu) -> bool = gpu.can_update_shared(g)&&gpu.fence(g)!=0
+
+// Chooses with a mask that a tree over the instances makes. `certified`: somebody knows that the kernels work out boxes alike. `may`: whether a step of
+// morton_routes.fdg is wanted. `epoch` moves on when things change that the rest does not say.
+fn choose_in_tree(c: Chooser, s: strata_scene_tree.Stores, r: strata_source.SourceRows, w: Watch, scene, epoch: u64, certified: bool, may: fn(int) -> bool) -> strata_cull.Chosen? {
+	let g = c.cull.g
+	if !gpu.healthy(g) {
+		strata_scene_tree.forget(s)
+		return none
+	}
+	let n = instances(w)
+	if !certified||scene==0||epoch==0||n>s.limits.capacity||!_may_write(g)||gpu.frame(g)==0||s.limits.capacity>morton_routes.MOST { return none }
+	if let b = boxes(r, w) {
+		if !_ready(c, gpu.fact(g, gpu.BACKEND)==gpu.VULKAN)||!_masks_ready(c) { return none }
+		let o = order(r.metadata, w, gpu.frame(g))
+		let out: [strata_cull.Chosen] = []
+		if strata_scene_tree.use_store(g, s, _source(r, scene, epoch), b, w.words, may, a => _chosen(c, o, a, out))>=0 { return out[0] }
+	}
+	return none
+}
+
+fn _chosen(c: Chooser, o: strata_cull.Order, a: strata_mask.MaskAsked, out: [strata_cull.Chosen]) -> int {
+	if let r = strata_cull.choose(c.cull, c.masks, strata_cull.CullKind.Masked, o, a) {
+		push(out, r)
+		return r.route
+	}
+	return morton_routes.REFUSED
+}
+
+// Gives everything back. False while the card still uses one of the trees.
+fn drop(c: Chooser, s: strata_scene_tree.Stores?) -> bool {
+	let g = c.cull.g
+	if let x = s {
+		if !strata_scene_tree.idle(g, x) { return false }
+		strata_scene_tree.drop(g, x)
+		let new = stores(c, x.limits)
+		x.stores = new.stores
+		x.buffers = new.buffers
+		x.next[0] = 0
+	}
+	strata_cull.drop(c.cull)
+	let trees = c.masks.trees
+	let own = min(5, len(trees))
+	for list in [trees[0..own], c.masks.search, c.masks.mark, c.masks.mends, trees[own..len(trees)], c.cull.kernels] {
+		for k in list { if k!=0 { gpu.destroy_compute(g, int(k)) } }
+	}
+	let new = chooser(g, c.kernel)
+	c.cull = new.cull
+	c.masks = new.masks
+	c.masks_made = false
+	if let x = s { x.masks = c.masks }
+	return true
+}
+
+// ---- one mask for many choices
+
+// A mask for all instances of a frame; then each instance chooses alone, with its own material and place.
+struct Group {
+	c: Chooser
+	stores: strata_scene_tree.Stores
+	last: long // frame
+	slice: strata_cull.CullSlice // of the last mask; without a fence there is none
+	rows: strata_source.SourceRows?
+	watched: Watch?
+}
+
+fn group(g: gpu.Gpu, kernel: fn(int) -> ptr, limits: strata_scene_tree.SceneLimits) -> Group {
+	let c = chooser(g, kernel)
+	return Group { c, stores: stores(c, limits), last: 0, slice: _no_slice(), rows: none, watched: none }
+}
+
+fn _mask(g: gpu.Gpu, m: strata_mask.Masks, a: strata_mask.MaskAsked, count: long, did: [int]) -> int {
+	did[0] = strata_mask.prepare(g, m, a, count, a.input.metadata)
+	return did[0]
+}
+
+fn begin_group(p: Group, r: strata_source.SourceRows, w: Watch, scene, epoch: u64, certified: bool, may: fn(int) -> bool) -> bool {
+	let g = p.c.cull.g
+	let frame = gpu.frame(g)
+	if frame==0||frame<=p.last||!gpu.healthy(g)||!_may_write(g)||!certified||scene==0||epoch==0||instances(w)>p.stores.limits.capacity||w.view.most>2048||!_strata_backend(g) { return false }
+	if let b = boxes(r, w) {
+		p.slice = _no_slice()
+		p.last = frame
+		if p.stores.limits.capacity>morton_routes.MOST||!_masks_ready(p.c) { return false }
+		let did = [0]
+		let n = instances(w)
+		let at = strata_scene_tree.use_store(g, p.stores, _source(r, scene, epoch), b, w.words, may, a => _mask(g, p.c.masks, a, n, did))
+		if at==-2 { strata_scene_tree.forget(p.stores) }
+		if at<0 { return false }
+		p.slice = strata_cull.CullSlice { frame, fence: gpu.fence(g), mask: p.stores.buffers[at*strata_mask.HANDLES+strata_mask.MASK], metadata: r.metadata, route: did[0], count: n, ordinal: 0 }
+		p.rows = r
+		p.watched = Watch { numbers: w.numbers[..], words: w.words[..], view: w.view, matrix: w.matrix[..], matrix_words: w.matrix_words[..] }
+		return true
+	}
+	return false
+}
+
+fn _same_rows(a, b: strata_source.SourceRows) -> bool = a.id==b.id&&a.model==b.model&&a.key==b.key&&a.metadata==b.metadata
+
+// The order for one of them, if nothing has changed since the mask was made.
+fn _of_group(p: Group, r: strata_source.SourceRows, m: drawn_model.Model, i: int, w: Watch) -> strata_cull.Order? {
+	let g = p.c.cull.g
+	if !gpu.healthy(g)||p.slice.fence==0||p.slice.fence!=gpu.fence(g)||p.slice.frame!=gpu.frame(g)||!strata_source.holds(r, m) { return none }
+	if let old = p.watched {
+		if let rows = p.rows {
+			if i<0||i>=instances(old)||!_same_rows(rows, r)||instances(w)!=1||!same_view(old, w)||!_words_same(one(old, i, w.view).words, w.words) { return none }
+			let o = order(r.metadata, w, p.slice.frame)
+			var part = p.slice
+			part.ordinal = i
+			o.slice = part
+			return o
+		}
+	}
+	return none
+}
+
+// For checks: its draws are given to nobody.
+fn choose_of_group(p: Group, r: strata_source.SourceRows, m: drawn_model.Model, i: int, w: Watch) -> strata_cull.Chosen? {
+	if let o = _of_group(p, r, m, i, w) { return choose(p.c, strata_cull.CullKind.Slice, o, none) }
+	return none
+}
+
+fn holds_metal(p: Group, r: strata_source.SourceRows, w: Watch, c: strata_cull.Chosen) -> bool {
+	let g = p.c.cull.g
+	return p.slice.fence!=0&&p.slice.frame==gpu.frame(g)&&p.slice.fence==gpu.fence(g)&&strata_cull.holds_metal(p.c.cull, c, order(r.metadata, w, c.frame))
+}
+
+fn _seamless(r: strata_source.SourceRows) -> bool = r.clusters.certified&&len(r.clusters.parts)==1&&r.clusters.parts[0].certified
+
+struct GroupDraw {
+	chosen: strata_cull.Chosen
+	draw: strata_source.CardDraw
+}
+
+// With draws that may be drawn. `proved`: somebody knows for this build that the choice, the picture and the time are right. `rayed`: strata_source.fdg.
+fn draw_of_group(p: Group, r: strata_source.SourceRows, m: drawn_model.Model, i: int, w: Watch, proved, rayed: bool) -> GroupDraw? {
+	let g = p.c.cull.g
+	if !proved||gpu.fact(g, gpu.BACKEND)!=gpu.VULKAN||gpu.fact(g, gpu.EXECUTION)!=strata_cull.PHYSICAL { return none }
+	if let d = _guarded(p, r, m, i, w, rayed, strata_cull.CullKind.Production) {
+		let v = w.view
+		let words = w.words
+		let hand = strata_cull.CullDraw { draws: d.chosen.draws, metadata: r.metadata, most: d.chosen.most, primitive: words[16], token: words[18], first: d.draw.first, count: d.draw.count, base: d.draw.base_vertex, width: v.width, height: v.height }
+		return strata_cull.holds_draws(p.c.cull, hand, words[..16], w.matrix_words) ? d : none
+	}
+	return none
+}
+
+// The same work without draws for anybody, to measure it and to look at what the card wrote.
+fn probe_of_group(p: Group, r: strata_source.SourceRows, m: drawn_model.Model, i: int, w: Watch, rayed: bool) -> GroupDraw? = _guarded(p, r, m, i, w, rayed, strata_cull.CullKind.GuardedSlice)
+
+fn _guarded(p: Group, r: strata_source.SourceRows, m: drawn_model.Model, i: int, w: Watch, rayed: bool, kind: strata_cull.CullKind) -> GroupDraw? {
+	if !_seamless(r) { return none }
+	if let o = _of_group(p, r, m, i, w) {
+		if let d = strata_source.card_draw_only(p.c.cull.g, r, m, w.view, w.matrix, true, rayed) {
+			if d.view.most_indices!=0 { return none }
+			o.view = d.view
+			if let c = choose(p.c, kind, o, none) { return GroupDraw { chosen: c, draw: d } }
+		}
+	}
+	return none
+}
+
+fn forget_group(p: Group) {
+	p.slice = _no_slice()
+	p.rows = none
+	p.watched = none
+	strata_scene_tree.forget(p.stores)
+}
+
+fn drop_group(p: Group) -> bool {
+	if !drop(p.c, p.stores) { return false }
+	p.slice = _no_slice()
+	p.rows = none
+	p.watched = none
+	p.last = 0
+	return true
+}
+
+// One instance with a mask of the caller, to look at what the card wrote. `alone`: no shadow and no mirror needs the same draw.
+fn probe(c: Chooser, r: strata_source.SourceRows, m: drawn_model.Model, w: Watch, alone, rayed: bool, asked: strata_mask.MaskAsked) -> GroupDraw? {
+	if instances(w)!=1||!strata_source.holds(r, m)||asked.input.metadata!=r.metadata { return none }
+	if let d = strata_source.card_draw(c.cull.g, r, m, unchecked(int(w.words[16])), w.view, w.matrix, alone, rayed) {
+		let o = order(r.metadata, w, asked.input.frame)
+		o.view = d.view
+		if let x = choose(c, strata_cull.CullKind.Probe, o, asked) { return GroupDraw { chosen: x, draw: d } }
+	}
+	return none
+}
+
+// ---- what comes back
+
+const COUNTERS = 4 // words: chosen ranges, 1 for too many, clusters that were looked at, 1 for something wrong
+const RANGE = 8 // words: token, first index, indices, material, cluster of the model, part, first index in the part, 0
+
+enum Back { Waits, Good, TooMany, Wrong, Lost }
+
+// Tickets of a choice that comes back some frames later.
+struct Reading {
+	counters, ranges, draws: long // draws: 0 where nobody asked
+	most: long
+}
+
+struct Read {
+	state: Back
+	counters, ranges, draws: [u32]
+}
+
+fn _ask(g: gpu.Gpu, c: strata_cull.Chosen, draws: int) -> Reading? {
+	let first = gpu.read_buffer(g, c.counters, 0, strata_cull.COUNTERS)
+	if first==0 { return none }
+	let second = gpu.read_buffer(g, c.ranges, 0, long(c.most)*strata_cull.RANGE)
+	let third = draws!=0&&second!=0 ? gpu.read_buffer(g, draws, 0, long(c.most)*strata_cull.DRAW) : 0
+	if second==0||draws!=0&&third==0 {
+		gpu.drop(g, first)
+		if second!=0 { gpu.drop(g, second) }
+		return none
+	}
+	return Reading { counters: first, ranges: second, draws: third, most: c.most }
+}
+
+// After the choice, in the same frame and outside of passes. `draws`: also those that nobody may draw.
+fn read(c: Chooser, r: strata_cull.Chosen, draws: bool) -> Reading? {
+	if !strata_cull.readable(c.cull, r) { return none }
+	var buffer = 0
+	if draws {
+		buffer = r.draws!=0 ? r.draws : strata_cull.probe(c.cull, r)
+		if buffer==0 { return none }
+	}
+	return _ask(c.cull.g, r, buffer)
+}
+
+fn arrived(g: gpu.Gpu, r: Reading) -> Read {
+	let out = Read { state: Back.Waits, counters: [], ranges: [], draws: [] }
+	for t in [r.counters, r.ranges, r.draws] { if t!=0&&gpu.ready(g, t)<0 { return out } }
+	out.counters = gpu.take_words(g, r.counters)
+	let ranges = gpu.take_words(g, r.ranges)
+	if r.draws!=0 { out.draws = gpu.take_words(g, r.draws) }
+	out.state = Back.Lost
+	if len(out.counters)!=COUNTERS { return out }
+	let n = long(out.counters[0])
+	if out.counters[3]!=0 {
+		out.state = Back.Wrong
+	} else if out.counters[1]!=0||n>long(len(ranges)/RANGE) {
+		out.state = Back.TooMany
+	} else if len(ranges)%RANGE==0 {
+		out.state = Back.Good
+		out.ranges = ranges[..int(n)*RANGE]
+	}
+	return out
+}
+
+fn give_up(g: gpu.Gpu, r: Reading) { for t in [r.counters, r.ranges, r.draws] { if t!=0 { gpu.drop(g, t) } } }
+
+// ---- checks
+
+fn _sorted(ranges: [u32]) -> [str] {
+	let out: [str] = []
+	for i in 0..len(ranges)/RANGE {
+		var line = ""
+		for k in 0..RANGE-1 { line += $"{ranges[i*RANGE+k]} " }
+		push(out, line)
+	}
+	sort(out)
+	return out
+}
+
+fn _whole(r: Read) -> bool = r.state==Back.Good&&len(r.ranges)/RANGE<=2048&&long(r.counters[0])==long(len(r.ranges)/RANGE)
+
+// Two choices of the same: the card writes them in any order. A cluster that is there twice is wrong.
+fn alike(a, b: Read) -> bool {
+	if !_whole(a)||!_whole(b)||len(a.ranges)!=len(b.ranges) { return false }
+	for r in [a, b] {
+		for i in 0..len(r.ranges)/RANGE { if r.ranges[i*RANGE+7]!=0||r.ranges[i*RANGE+2]==0 { return false } }
+	}
+	let x = _sorted(a.ranges)
+	let y = _sorted(b.ranges)
+	for i in 0..len(x) { if x[i]!=y[i]||i>0&&x[i]==x[i-1] { return false } }
+	return true
+}
+
+fn _matrix(n: [f32], at: int) -> mat4 = mat4(n[at], n[at+1], n[at+2], n[at+3], n[at+4], n[at+5], n[at+6], n[at+7], n[at+8], n[at+9], n[at+10], n[at+11], n[at+12], n[at+13], n[at+14], n[at+15])
+
+// The clusters that the processor chooses, as the card writes them. `first`: where the indices of the model begin. `before`: for each cluster of the
+// model whether it was refined in the last frame, or none.
+fn expected(s: strata_model.StrataModel, w: Watch, first: long, before: [u8]?) -> [u32]! {
+	if len(s.parts)==0||instances(w)==0 { fail("empty Strata source or instance set") }
+	let v = w.view
+	if !(v.hysteresis>=0.0&&v.hysteresis<=0.45) { fail("GPU temporal policy invalid for CPU reference") }
+	let indices: [long] = []
+	let nodes: [int] = []
+	var at: long = 0
+	var node: long = 0
+	for p in s.parts {
+		push(indices, at)
+		push(nodes, int(node))
+		at += long(len(p.indices))
+		node += long(strata_model.clusters_of(p))
+		if at+first>4294967295||node>4294967295 { fail("Strata source exceeds GPU index/node address range") }
+	}
+	if let b = before { if long(len(b))!=node { fail("previous GPU temporal mask does not match source metadata nodes") } }
+	let out: [u32] = []
+	let tokens: {long: bool} = {}
+	let matrix = _matrix(w.matrix, 0)
+	for i in 0..instances(w) {
+		let o = i*strata_cull.INSTANCE
+		if w.words[o+17]==0 { continue }
+		let token = long(w.words[o+18])
+		if token==0||has(tokens, token)||long(w.words[o+16])>=long(len(s.parts)) { fail("GPU instance token or primitive reference invalid") }
+		tokens[token] = true
+		let part = int(w.words[o+16])
+		let p = s.parts[part]
+		let ask = strata_view.usual(drawn_model.times(matrix, _matrix(w.numbers, o)), v.width, v.height)
+		ask.zero = v.from_zero
+		ask.cull = v.frustum
+		ask.pixels = v.threshold
+		ask.most = v.most
+		ask.calm = v.hysteresis
+		if let b = before { ask.before = b[nodes[part]..nodes[part]+strata_model.clusters_of(p)] }
+		if let plan = strata_view.plan(p, ask) {
+			// The processor keeps a coarse cluster when there are too many, the card refuses all.
+			if plan.past { fail("CPU reference used a budget fallback; not GPU-parity comparable") }
+			for c in plan.clusters {
+				let n = c*strata_tree.WIDTH
+				for x in [token, first+indices[part]+long(p.nodes[n+2]), long(p.nodes[n+3]), _word(p.nodes[n+4]), long(nodes[part]+c), long(part), long(p.nodes[n+2]), long(0)] { push(out, x) }
+			}
+		} else e { fail("CPU reference selection failed: "+e) }
+	}
+	return out
+}
+
+// Whether the card has chosen what the processor does; "" if so.
+fn agrees(s: strata_model.StrataModel, w: Watch, first: long, r: Read, before: [u8]?) -> str {
+	if r.state!=Back.Good||r.counters[1]!=0||r.counters[3]!=0||long(r.counters[0])!=long(len(r.ranges)/RANGE) { return "GPU range readback was incomplete, invalid or overflowed" }
+	if let list = expected(s, w, first, before) {
+		let a = _sorted(list)
+		let b = _sorted(r.ranges)
+		var same = len(a)==len(b)
+		for i in 0..min(len(a), len(b)) { same = same&&a[i]==b[i] }
+		return same ? "" : $"Strata GPU/CPU visible cluster mismatch: expected {len(a)} vs GPU {len(b)} ranges"
+	} else e { return e }
+}
+
+// Whether the draws that the card wrote are those of its ranges, or after a failed choice the whole part.
+fn draws_right(r: Read, v: strata_cull.CullView) -> bool {
+	let most = long(v.most)
+	let d = r.draws
+	if most==0||most>2048||long(len(d))!=most*5||v.base_vertex<0||r.state==Back.Lost||r.state==Back.Waits { return false }
+	let n = long(r.counters[0])
+	let failed = r.counters[3]!=0||r.counters[1]!=0||n>most
+	if !failed&&(r.state!=Back.Good||long(len(r.ranges)/RANGE)!=n) { return false }
+	if failed&&(!v.fallback||v.fallback_count==0||v.fallback_count%3!=0||v.fallback_base!=v.base_vertex||long(v.fallback_first)+long(v.fallback_count)>4294967295) { return false }
+	for i in 0..int(most) {
+		let at = i*5
+		if failed {
+			if i>0 {
+				if d[at]!=0||d[at+1]!=0 { return false }
+			} else if d[0]!=v.fallback_count||d[1]!=1||d[2]!=v.fallback_first||d[3]!=_word(v.fallback_base)||d[4]!=0 { return false }
+		} else if long(i)<n {
+			let o = i*RANGE
+			let count = long(r.ranges[o+2])
+			if r.ranges[o+7]!=0||count==0||count%3!=0||long(r.ranges[o+1])+count>4294967295 { return false }
+			if long(d[at])!=count||d[at+1]!=1||d[at+2]!=r.ranges[o+1]||d[at+3]!=_word(v.base_vertex)||d[at+4]!=0 { return false }
+		} else if any(d[at..at+5], x => x!=0) { return false }
+	}
+	return true
+}

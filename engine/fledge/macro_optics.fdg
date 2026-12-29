@@ -84,6 +84,8 @@ fn _pack(seed: long, u, v: f32) -> MacroPack {
 		good: false }
 }
 
+fn empty_pack() -> MacroPack = _pack(0, 0.0, 0.0)
+
 // Colour, light and coat. `domain` is the number of the surface.
 fn pack_look(p: profile.MacroMaterial, domain: u64) -> MacroPack {
 	var out = _pack(0, 0.0, 0.0)
@@ -123,6 +125,37 @@ fn pack_grains(p: profile.MacroMaterial, to_eye: vec3, flat, zero_to_one: bool) 
 	out.view = vec4(to_eye.x, to_eye.y, to_eye.z, _yes(flat))
 	out.pigment = vec4(p.grain_mix, p.grain_tint, p.shade, 0.0)
 	out.good = true
+	return out
+}
+
+// The same for a surface with heights alone.
+fn pack_heights(p: profile.MacroMaterial, to_eye: vec3, flat, zero_to_one: bool) -> MacroPack {
+	if !_on(p)||p.detail<2||!_finite3(to_eye)||abs(dot(to_eye, to_eye)-1.0)>0.001 { return _pack(0, 0.0, 0.0) }
+	var out = pack_look(p, 0)
+	if !out.good {
+		out = _pack(p.fine_tall>0.0 ? lattice.seed(p.seed, 0) : 0, p.tile_u, p.tile_v)
+		out.tier = long(p.detail)
+	}
+	let own = p.mode==profile.MacroMode.Height // it may have fine heights of its own
+	let fine = own&&(p.fine_u!=1||p.fine_v!=1||p.fine_tall!=0.0||p.fine_both)
+	let far: f32 = p.mode==profile.MacroMode.Granular&&p.layout==10&&p.height>=0 ? p.cell : 0.0
+	let across: f32 = fine ? f32(p.fine_u) : 0.0
+	let along: f32 = fine ? f32(p.fine_v) : 0.0
+	let tall: f32 = fine ? p.fine_tall : 0.0
+	out.grain = vec4(_yes(p.height<0), across, tall, p.relief)
+	out.shape = vec4(along, _yes(fine&&p.fine_both), _yes(zero_to_one), far)
+	out.view = vec4(to_eye.x, to_eye.y, to_eye.z, _yes(flat))
+	out.good = true
+	return out
+}
+
+// And for grains on heights.
+fn pack_both(p: profile.MacroMaterial, to_eye: vec3, flat, zero_to_one: bool) -> MacroPack {
+	var out = pack_grains(p, to_eye, flat, zero_to_one)
+	if out.good {
+		let far: f32 = p.height>=0 ? -p.relief : p.relief
+		out.shape = vec4(out.shape.x, out.shape.y, out.shape.z, far)
+	}
 	return out
 }
 

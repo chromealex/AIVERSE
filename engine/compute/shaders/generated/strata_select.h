@@ -345,6 +345,68 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], device uint* draws [[b
     }
 }
 
+)"),
+NEMI_MSL_SOURCE(R"(struct Encode {
+    uint room;
+    uint commands;
+    uint staged_first;
+    uint staged;
+    uint first_index;
+    uint indices;
+    uint base_vertex;
+    uint token;
+    uint primitive;
+    uint material;
+};
+
+)"),
+NEMI_MSL_SOURCE(R"(// workgroup size 1 1 1
+kernel void cs_main(uint3 id [[thread_position_in_grid]], const device Selected* ranges [[buffer(0)]], const device uint* counters [[buffer(1)]], device uint* commands [[buffer(2)]], device uint* status [[buffer(3)]], constant Encode& params [[buffer(8)]]) {
+    if (id.x != 0u) {
+        return;
+    }
+    uint made = counters[0];
+    bool failed = ((counters[1] != 0u) || (counters[3] != 0u)) || (made > params.room);
+    if (!failed) {
+        for (uint i = uint(0), i_end1 = made; i < i_end1; i++) {
+            uint4 what = ranges[i].what;
+            uint4 from = ranges[i].from;
+            if (((((((((what.x != params.token) || (from.y != params.primitive)) || (what.w != params.material)) || (from.w != 0u)) || (what.z == 0u)) || ((what.z % 3u) != 0u)) || (from.z > params.staged)) || (what.z > (params.staged - from.z))) || (what.y != (params.staged_first + from.z))) {
+                failed = true;
+            }
+            if (failed) {
+                break;
+            }
+            for (uint j = uint(0), j_end2 = i; j < j_end2; j++) {
+                uint4 other = ranges[j].from;
+                if ((from.x == other.x) || ((from.z < (other.z + ranges[j].what.z)) && (other.z < (from.z + what.z)))) {
+                    failed = true;
+                }
+            }
+        }
+    }
+    for (uint i = uint(0), i_end3 = params.commands; i < i_end3; i++) {
+        uint count = uint(0);
+        uint first = uint(0);
+        if (failed) {
+            if (i == 0u) {
+                count = params.indices;
+                first = params.first_index;
+            }
+        } else if (i < made) {
+            count = ranges[i].what.z;
+            first = ranges[i].what.y;
+        }
+        bool used = count != 0u;
+        commands[i * 5u] = count;
+        commands[(i * 5u) + 1u] = select(uint(0), uint(1), used);
+        commands[(i * 5u) + 2u] = first;
+        commands[(i * 5u) + 3u] = select(uint(0), params.base_vertex, used);
+        commands[(i * 5u) + 4u] = uint(0);
+    }
+    status[0] = select(uint(0), uint(1), failed);
+}
+
 )")};
 
 inline constexpr const char* kGlsl[] = {
@@ -426,31 +488,31 @@ NEMI_COMPUTE_GLSL(R"(bool number(float x) {
 
 )"),
 NEMI_COMPUTE_GLSL(R"(bool numbers(vec4 q) {
-    bool local_7 = false;
-    bool local_8 = false;
     bool local_9 = false;
+    bool local_10 = false;
+    bool local_11 = false;
     bool _e2 = number(q.x);
     if (_e2) {
         bool _e6 = number(q.y);
-        local_7 = _e6;
-    } else {
-        local_7 = false;
-    }
-    bool _e8 = local_7;
-    if (_e8) {
-        bool _e12 = number(q.z);
-        local_8 = _e12;
-    } else {
-        local_8 = false;
-    }
-    bool _e14 = local_8;
-    if (_e14) {
-        bool _e18 = number(q.w);
-        local_9 = _e18;
+        local_9 = _e6;
     } else {
         local_9 = false;
     }
-    bool _e20 = local_9;
+    bool _e8 = local_9;
+    if (_e8) {
+        bool _e12 = number(q.z);
+        local_10 = _e12;
+    } else {
+        local_10 = false;
+    }
+    bool _e14 = local_10;
+    if (_e14) {
+        bool _e18 = number(q.w);
+        local_11 = _e18;
+    } else {
+        local_11 = false;
+    }
+    bool _e20 = local_11;
     return _e20;
 }
 
@@ -567,8 +629,8 @@ NEMI_COMPUTE_GLSL(R"(void wrong_buf0_() {
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(Node read_buf1_(uint nodes, uint id_3) {
-    uint a = ((nodes / 4u) + (id_3 * 16u));
+NEMI_COMPUTE_GLSL(R"(Node read_buf1_(uint nodes, uint id_4) {
+    uint a = ((nodes / 4u) + (id_4 * 16u));
     uint _e9 = b_data[a];
     uint _e15 = b_data[(a + 1u)];
     uint _e21 = b_data[(a + 2u)];
@@ -586,12 +648,12 @@ NEMI_COMPUTE_GLSL(R"(Node read_buf1_(uint nodes, uint id_3) {
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(bool never_seen_buf2_(mat4x4 clip_3, Params params_1, uint nodes_1, uint roots, uint count, uint base, uint length_) {
+NEMI_COMPUTE_GLSL(R"(bool never_seen_buf2_(mat4x4 clip_3, Params params_1, uint nodes_1, uint roots, uint count_1, uint base, uint length_) {
     uint r_1 = 0u;
-    bool local_10 = false;
-    bool local_11 = false;
     bool local_12 = false;
-    if (((((params_1.cull == 0u) || (params_1.keep != 0.0)) || (count == 0u)) || (count > 64u))) {
+    bool local_13 = false;
+    bool local_14 = false;
+    if (((((params_1.cull == 0u) || (params_1.keep != 0.0)) || (count_1 == 0u)) || (count_1 > 64u))) {
         return false;
     }
     bool loop_init_2 = true;
@@ -602,7 +664,7 @@ NEMI_COMPUTE_GLSL(R"(bool never_seen_buf2_(mat4x4 clip_3, Params params_1, uint 
         }
         loop_init_2 = false;
         uint _e23 = r_1;
-        if ((_e23 < count)) {
+        if ((_e23 < count_1)) {
         } else {
             break;
         }
@@ -615,28 +677,28 @@ NEMI_COMPUTE_GLSL(R"(bool never_seen_buf2_(mat4x4 clip_3, Params params_1, uint 
             Node _e35 = read_buf1_(nodes_1, root);
             if (!((_e35.resident == 0u))) {
                 bool _e43 = numbers(_e35.low);
-                local_10 = !(_e43);
+                local_12 = !(_e43);
             } else {
-                local_10 = true;
+                local_12 = true;
             }
-            bool _e46 = local_10;
+            bool _e46 = local_12;
             if (!(_e46)) {
                 bool _e51 = numbers(_e35.high);
-                local_11 = !(_e51);
+                local_13 = !(_e51);
             } else {
-                local_11 = true;
+                local_13 = true;
             }
-            bool _e54 = local_11;
+            bool _e54 = local_13;
             if ((((_e54 || (_e35.low.x > _e35.high.x)) || (_e35.low.y > _e35.high.y)) || (_e35.low.z > _e35.high.z))) {
                 return false;
             }
             if ((_e35.children != 0u)) {
                 float _e79 = pixels(clip_3, _e35, params_1);
-                local_12 = (_e79 > params_1.threshold);
+                local_14 = (_e79 > params_1.threshold);
             } else {
-                local_12 = false;
+                local_14 = false;
             }
-            bool _e83 = local_12;
+            bool _e83 = local_14;
             if (_e83) {
                 return false;
             }
@@ -904,13 +966,13 @@ NEMI_COMPUTE_GLSL(R"(void main() {
                         uint _e353 = atomicOr(b_counters[1], 1u);
                         continue;
                     }
-                    uint first = (gpu_first + _e183.first_index);
-                    b_ranges[place].what = uvec4(instance.token, first, _e183.indices, _e183.material);
+                    uint first_1 = (gpu_first + _e183.first_index);
+                    b_ranges[place].what = uvec4(instance.token, first_1, _e183.indices, _e183.material);
                     b_ranges[place].from = uvec4(at, instance.primitive, _e183.first_index, 0u);
                     if (((params_2.flags & 1u) != 0u)) {
                         b_draws[(place * 5u)] = _e183.indices;
                         b_draws[((place * 5u) + 1u)] = 1u;
-                        b_draws[((place * 5u) + 2u)] = first;
+                        b_draws[((place * 5u) + 2u)] = first_1;
                         b_draws[((place * 5u) + 3u)] = uint(params_2.base_vertex);
                         b_draws[((place * 5u) + 4u)] = 0u;
                     }
@@ -1011,21 +1073,21 @@ NEMI_COMPUTE_GLSL(R"(void main() {
     if (_e25) {
         return;
     }
-    uint i = id_2.x;
-    if ((i < params_2.nodes)) {
+    uint i_2 = id_2.x;
+    if ((i_2 < params_2.nodes)) {
         if ((params_2.previous != 0u)) {
-            uint _e36 = b_before[i];
+            uint _e36 = b_before[i_2];
             old = _e36;
         }
         uint _e39 = old;
-        b_after[i] = _e39;
+        b_after[i_2] = _e39;
     }
-    if ((i >= params_2.draws)) {
+    if ((i_2 >= params_2.draws)) {
         return;
     }
-    b_draws[(i * 5u)] = 0u;
-    b_draws[((i * 5u) + 1u)] = 0u;
-    if (((i == 0u) && (params_2.fallback != 0u))) {
+    b_draws[(i_2 * 5u)] = 0u;
+    b_draws[((i_2 * 5u) + 1u)] = 0u;
+    if (((i_2 == 0u) && (params_2.fallback != 0u))) {
         b_draws[0] = params_2.indices;
         b_draws[1] = 1u;
         b_draws[2] = params_2.first_index;
@@ -1035,6 +1097,178 @@ NEMI_COMPUTE_GLSL(R"(void main() {
     } else {
         return;
     }
+}
+
+)"),
+NEMI_COMPUTE_GLSL(R"(#version 450
+layout(local_size_x = 1, local_size_y = 1) in;
+
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Selected {
+    uvec4 what;
+    uvec4 from;
+};
+struct Encode {
+    uint room;
+    uint commands;
+    uint staged_first;
+    uint staged;
+    uint first_index;
+    uint indices;
+    uint base_vertex;
+    uint token;
+    uint primitive;
+    uint material;
+};
+layout(std430, binding = 0) readonly buffer Block0 { Selected b_ranges[]; };
+
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) buffer Block2 { uint b_commands[]; };
+
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 3) buffer Block3 { uint b_status[]; };
+
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Encode b_params; };
+
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
+    uvec3 id_3 = gl_GlobalInvocationID;
+    bool local_7 = false;
+    bool failed = false;
+    uint i = 0u;
+    uint j = 0u;
+    bool local_8 = false;
+    uint i_1 = 0u;
+    uint count = 0u;
+    uint first = 0u;
+    Encode params_2 = b_params;
+    if ((id_3.x != 0u)) {
+        return;
+    }
+    uint i_end9_ = b_counters[0];
+    uint _e11 = b_counters[1];
+    if (!((_e11 != 0u))) {
+        uint _e19 = b_counters[3];
+        local_7 = (_e19 != 0u);
+    } else {
+        local_7 = true;
+    }
+    bool _e23 = local_7;
+    failed = (_e23 || (i_end9_ > params_2.room));
+    bool _e28 = failed;
+    if (!(_e28)) {
+        bool loop_init_2 = true;
+        while(true) {
+            if (!loop_init_2) {
+                uint _e126 = i;
+                i = (_e126 + 1u);
+            }
+            loop_init_2 = false;
+            uint _e32 = i;
+            if ((_e32 < i_end9_)) {
+            } else {
+                break;
+            }
+            {
+                uint _e35 = i;
+                uvec4 what = b_ranges[_e35].what;
+                uint _e40 = i;
+                uvec4 from = b_ranges[_e40].from;
+                uint _e63 = what.z;
+                if ((((((((((what.x != params_2.token) || (from.y != params_2.primitive)) || (what.w != params_2.material)) || (from.w != 0u)) || (what.z == 0u)) || ((_e63 - 3u * (_e63 / 3u)) != 0u)) || (from.z > params_2.staged)) || (what.z > (params_2.staged - from.z))) || (what.y != (params_2.staged_first + from.z)))) {
+                    failed = true;
+                }
+                bool _e86 = failed;
+                if (_e86) {
+                    break;
+                }
+                uint j_end10_ = i;
+                j = 0u;
+                bool loop_init_3 = true;
+                while(true) {
+                    if (!loop_init_3) {
+                        uint _e123 = j;
+                        j = (_e123 + 1u);
+                    }
+                    loop_init_3 = false;
+                    uint _e90 = j;
+                    if ((_e90 < j_end10_)) {
+                    } else {
+                        break;
+                    }
+                    {
+                        uint _e93 = j;
+                        uvec4 other = b_ranges[_e93].from;
+                        if (!((from.x == other.x))) {
+                            uint _e106 = j;
+                            uint _e110 = b_ranges[_e106].what.z;
+                            local_8 = ((from.z < (other.z + _e110)) && (other.z < (from.z + what.z)));
+                        } else {
+                            local_8 = true;
+                        }
+                        bool _e120 = local_8;
+                        if (_e120) {
+                            failed = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    uint i_end11_ = params_2.commands;
+    bool loop_init_4 = true;
+    while(true) {
+        if (!loop_init_4) {
+            uint _e203 = i_1;
+            i_1 = (_e203 + 1u);
+        }
+        loop_init_4 = false;
+        uint _e131 = i_1;
+        if ((_e131 < i_end11_)) {
+        } else {
+            break;
+        }
+        {
+            count = 0u;
+            first = 0u;
+            bool _e137 = failed;
+            if (_e137) {
+                uint _e138 = i_1;
+                if ((_e138 == 0u)) {
+                    count = params_2.indices;
+                    first = params_2.first_index;
+                }
+            } else {
+                uint _e143 = i_1;
+                if ((_e143 < i_end9_)) {
+                    uint _e146 = i_1;
+                    uint _e150 = b_ranges[_e146].what.z;
+                    count = _e150;
+                    uint _e152 = i_1;
+                    uint _e156 = b_ranges[_e152].what.y;
+                    first = _e156;
+                }
+            }
+            uint _e157 = count;
+            bool used = (_e157 != 0u);
+            uint _e161 = i_1;
+            uint _e165 = count;
+            b_commands[(_e161 * 5u)] = _e165;
+            uint _e167 = i_1;
+            b_commands[((_e167 * 5u) + 1u)] = (used ? 1u : 0u);
+            uint _e177 = i_1;
+            uint _e183 = first;
+            b_commands[((_e177 * 5u) + 2u)] = _e183;
+            uint _e185 = i_1;
+            b_commands[((_e185 * 5u) + 3u)] = (used ? params_2.base_vertex : 0u);
+            uint _e195 = i_1;
+            b_commands[((_e195 * 5u) + 4u)] = 0u;
+        }
+    }
+    bool _e209 = failed;
+    b_status[0] = (_e209 ? 1u : 0u);
+    return;
 }
 
 )")};
@@ -1052,6 +1286,11 @@ inline Kernel clear() {
 inline Kernel finish() {
     return {joined(kMetal, {0, 17, 18}),
             joined(kGlsl, {0, 23, 24, 25, 26, 27, 28}), 4};
+}
+
+inline Kernel encode() {
+    return {joined(kMetal, {0, 4, 19, 20}),
+            joined(kGlsl, {29, 30, 24, 31, 32, 33, 34}), 4, 1, 1, 0, 0};
 }
 
 } // namespace nemi::compute::strata_select

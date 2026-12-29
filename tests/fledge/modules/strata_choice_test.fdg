@@ -1,0 +1,525 @@
+use compute_profile
+use drawn_model
+use geometry_pool
+use gi_movers
+use gpu
+use gpu_budget
+use macro_profile
+use model_draft
+use morton_routes
+use pool_page
+use pretended_gpu
+use route_costs
+use strata
+use strata_casters
+use strata_chooser
+use strata_cull
+use strata_debug
+use strata_icb
+use strata_model
+use strata_samples
+use strata_scene_tree
+use strata_source
+use strata_trials
+use strata_view
+use subsurface
+
+fn _looks(d: model_draft.Draft) -> [drawn_model.Look] = map(d.materials, m => _look(m.alpha))
+
+fn plain_look() -> drawn_model.Look {
+	return drawn_model.Look { light: drawn_model.Light.Real, graph: none, graphed: false, pinned: false, colour: vec4(1.0), metal: 0.0, rough: 0.8, bumps: 1.0,
+		occlusion: 1.0, glow: vec3(0.0), glow_strength: 1.0, alpha: model_draft.Alpha.Opaque, cutoff: 0.5, both_sides: false, own_shade: false,
+		back_shade: false, vertex_colours: true, casts: true, takes_shadow: true, clear: false, fringe: false, team: model_draft.Team.None,
+		team_strength: 1.0, picture: -1, metal_picture: -1, normals: -1, occlusion_picture: -1, glow_picture: -1, team_picture: -1,
+		uv_at: vec2(0.0), uv_size: vec2(1.0), uv_turn: 0.0, fixed_light: vec4(0.0), fixed_shade: vec2(1.0, 0.0), shadow_spread: 0.0, through: 0.0,
+		scatter: 0.0, scatter_colour: vec3(1.0), scatter_wide: 0.5, scatter_deep: 0.0, block: subsurface.plain(),
+		human: vec2(0.0), eye: vec4(0.0), fine: macro_profile.plain(), heights: -1, made: [], graph_pictures: [],
+		graph_made: [], grains: none }
+}
+
+fn _look(a: model_draft.Alpha) -> drawn_model.Look {
+	let l = plain_look()
+	l.alpha = a
+	return l
+}
+
+fn _model(d: model_draft.Draft, places: [mat4]) -> drawn_model.Model {
+	let meshes: [drawn_model.Mesh] = []
+	for m in d.meshes {
+		let parts: [drawn_model.Part] = []
+		for p in m.parts {
+			push(parts, drawn_model.Part { first: u32(p.first_index), count: u32(p.indices), first_vertex: u32(p.first_vertex), vertices: u32(p.vertices), material: p.material, joints: [], looks: [],
+				low: vec3(0.0), high: vec3(0.0), shapes: 0, first_shape: 0, has_page: false, in_shadow_batch: false, groups: drawn_model.no_groups() })
+		}
+		push(meshes, drawn_model.Mesh { parts, shadow: _none(), batches: [], simpler: m.simpler, low: vec3(0.0), high: vec3(0.0), bends: false })
+	}
+	return drawn_model.Model { id: 5, path: "m", nodes: map(d.nodes, n => drawn_model.Node { mesh: n.mesh, skin: -1, loose: false, bent: [] }), order: [], rest: places, meshes, looks: _looks(d), skins: [],
+		rules: [], sight: none, pictures: [], low: vec3(0.0), high: vec3(0.0), least_pixels: 0.0, own_shadow_detail: false, in_clusters: false, alias: false, vertices: 7, indices: 8, shapes: 0,
+		page: 0, base_vertex: 0, first_index: 0, index_bytes: 0, baked_skin: 0, baked_rate: 0.0, baked: [], has_baked: false, clips: 0, shapes_wide: 0, shape_change: 1, look_change: 1 }
+}
+
+fn _none() -> drawn_model.Part {
+	return drawn_model.Part { first: 0, count: 0, first_vertex: 0, vertices: 0, material: 0, joints: [], looks: [], low: vec3(0.0), high: vec3(0.0), shapes: 0, first_shape: 0, has_page: false, in_shadow_batch: false, groups: drawn_model.no_groups() }
+}
+
+
+fn _below(d: strata_samples.Dice, n: int) -> int = strata_samples.below(d, n)
+fn _mix(d: strata_samples.Dice, x: long) {
+	strata_samples.mix(d, x)
+}
+fn _yes(d: strata_samples.Dice, b: bool) { _mix(d, b ? 1 : 0) }
+fn _all(d: strata_samples.Dice, list: [long]) { for x in list { _mix(d, x) } }
+fn _eighth(d: strata_samples.Dice, n: int) -> f32 = f32(strata_samples.below(d, n))*0.125
+fn _bits(x: f32) -> long = long(x*4096.0)
+
+fn _sight(d: strata_samples.Dice) -> mat4 {
+	let near = _eighth(d, 800)
+	let x = _eighth(d, 200)-8.0
+	let y = _eighth(d, 40)-3.0
+	return mat4(vec4(1.5, 0.0, 0.0, 0.0), vec4(0.0, 1.5, 0.0, 0.0), vec4(0.0, 0.0, -1.125, -1.0), vec4(-x, -y, near-0.25, near))
+}
+
+fn _world(d: strata_samples.Dice) -> mat4 {
+	let s = 0.5+_eighth(d, 12)
+	let x = _eighth(d, 100)
+	let z = _eighth(d, 100)
+	return mat4(vec4(s, 0.0, 0.0, 0.0), vec4(0.0, s, 0.0, 0.0), vec4(0.0, 0.0, s, 0.0), vec4(x, 0.0, -z, 1.0))
+}
+
+fn _drawn(d: strata_samples.Dice, m: drawn_model.Model, s: strata_model.StrataModel, draft: model_draft.Draft) {
+	let look = strata_view.usual_look()
+	let boxes = _below(d, 3)>0
+	let edges = _below(d, 2)==0
+	let fill = _below(d, 2)==0
+	let color = _below(d, 4)
+	let alpha = _eighth(d, 8)
+	let lines = 20+_below(d, 600)
+	let l = strata_debug.StrataLook { boxes, edges, fill, color, alpha, lines, triangles: _below(d, 300) }
+	let points = _below(d, 4)>0 ? map(draft.vertices, v => vec3(v.x, v.y, v.z)) : []
+	let world = _world(d)
+	let picks: [int] = []
+	for _ in 0.._below(d, 20) {
+		let part = _below(d, len(s.parts)+1)
+		push(picks, part)
+		push(picks, _below(d, part<len(s.parts) ? strata_model.clusters_of(s.parts[part])+1 : 3))
+	}
+	let to = strata_view.drawing(l, (a, b, c) => _line(d, a, b, c), (a, b, c, k) => _triangle(d, a, b, c, k))
+	strata_view.draw_clusters(to, m, s, points, world, picks)
+	_all(d, [to.clusters, to.drawn.lines, to.drawn.triangles, to.drawn.left, to.drawn.bare])
+}
+
+fn _line(d: strata_samples.Dice, a, b: vec3, c: long) {
+	for x in [a.x, a.y, a.z, b.x, b.y, b.z] { _mix(d, _bits(x)) }
+	_mix(d, c)
+}
+
+fn _triangle(d: strata_samples.Dice, a, b, c: vec3, k: long) {
+	for x in [a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z] { _mix(d, _bits(x)) }
+	_mix(d, k)
+}
+
+fn _told(d: strata_samples.Dice, c: strata_cull.Chosen?) {
+	if let s = c { _all(d, [long(1), long(s.ranges), long(s.counters), long(s.most), long(s.instances), long(s.masked ? 1 : 0), long(s.route)]) } else { _mix(d, 0) }
+}
+
+fn _cost(d: strata_samples.Dice, c: route_costs.WayCost) {
+	_mix(d, long(c.samples))
+	_mix(d, long(c.gpu*16.0))
+}
+
+fn _view(d: strata_samples.Dice) -> strata_chooser.Watch {
+	let m = _sight(d)
+	let width = 100+_below(d, 1900)
+	let height = 100+_below(d, 900)
+	let from_zero = _below(d, 2)==0
+	let threshold = 0.125+_eighth(d, 40)
+	let most = _below(d, 6)==0 ? 1+_below(d, 5) : _below(d, 5)==0 ? 300+_below(d, 3000) : 64+_below(d, 150)
+	let frustum = _below(d, 20)!=0
+	return strata_chooser.watch(strata_cull.CullView { revision: 0, width, height, threshold, hysteresis: 0.0, most, base_vertex: 0, fallback_first: 0, fallback_count: 0, fallback_base: 0, pass: 0, nodes: 0, most_indices: 0, from_zero, frustum, fallback: false }, m)
+}
+
+struct _One { world: mat4, part, token: int, on: bool }
+
+fn _roster(d: strata_samples.Dice, n: int) -> [_One] {
+	let out: [_One] = []
+	for i in 0..n {
+		let part = _below(d, 20)==0 ? _below(d, 3) : 0
+		let on = _below(d, 12)>0
+		push(out, _One { world: _world(d), part, token: 10+i, on })
+	}
+	return out
+}
+
+fn _watch(v: strata_chooser.Watch, l: [_One]) -> strata_chooser.Watch {
+	let w = strata_chooser.Watch { numbers: [], words: [], view: v.view, matrix: v.matrix, matrix_words: v.matrix_words }
+	for x in l { strata_chooser.add(w, x.world, x.part, x.token, x.on) }
+	return w
+}
+
+struct _Later { watched: strata_chooser.Watch, reading: strata_chooser.Reading }
+
+fn _steer(door: ptr, frame, done: long, kind: int) {
+	for what in [pretended_gpu.FRAME, pretended_gpu.FENCE] { pretended_gpu.set(door, what, frame) }
+	for what in [pretended_gpu.DONE_FRAME, pretended_gpu.DONE_FENCE] { pretended_gpu.set(door, what, done) }
+	pretended_gpu.set(door, pretended_gpu.BACKEND, kind&3==1 ? gpu.METAL : gpu.VULKAN)
+	pretended_gpu.set(door, pretended_gpu.EXECUTION, kind&4!=0 ? 2 : 1)
+}
+
+// What the card would answer to one choice; one of 12 is wrong.
+fn _truth(e: strata_samples.Dice, door: ptr, s: strata_model.StrataModel, w: strata_chooser.Watch, first: long, m: drawn_model.Model) {
+	let most = w.view.most
+	var rows: [u32] = []
+	var over = false
+	if let x = strata_chooser.expected(s, w, first, none) { rows = x } else { over = true }
+	let fault = _below(e, 12)==0 ? _below(e, 5) : -1
+	if len(rows)>=8 {
+		if fault==0 { rows = rows[8..] }
+		if fault==1 { rows[2] += 3 }
+		if fault==2 { rows[7] = 1 }
+	}
+	let n = len(rows)/8
+	over = over||fault==3||n>most
+	let out: [u32] = [n, over ? 1 : 0, 7+n, fault==4 ? 1 : 0]
+	let there = int(min(n, most))
+	for i in 0..8*there { push(out, rows[i]) }
+	let draws: [u32] = []
+	if over||fault==4 {
+		let q = m.meshes[0].parts[0]
+		for x in [long(q.count), 1, long(m.first_index)+long(q.first), long(m.base_vertex), 0] { push(draws, x) }
+	} else { for i in 0..n { for x in [long(rows[8*i+2]), 1, long(rows[8*i+1]), long(m.base_vertex), 0] { push(draws, x) } } }
+	for x in draws { push(out, x) }
+	pretended_gpu.answer(door, out, 4, 8*there, len(draws))
+}
+
+fn _saw(seen: {str: int}, what: str) { seen[what] = has(seen, what) ? seen[what]+1 : 1 }
+
+fn _each(w: strata_chooser.Watch, i: int) -> strata_chooser.Watch = strata_chooser.one(w, i, w.view)
+
+// The program that was compared with engine/render/StrataView.cpp, StrataGpuScene.cpp, StrataRenderRouting.cpp, StrataRendererPreview.cpp and the
+// headers StrataSpatial*.h, StrataMetalIcb*.h and StrataGpuCasterFrontier.h on tests/fledge/trace_device.h, where every call to the device was equal.
+fn _play(turns, fails: int, seen: {str: int}) -> u64 {
+	let door = pretended_gpu.device()
+	pretended_gpu.set(door, pretended_gpu.CAN, 1)
+	pretended_gpu.set(door, pretended_gpu.ANSWERS, 1)
+	pretended_gpu.set(door, pretended_gpu.FAILS, fails)
+	let g = gpu.Gpu { door }
+	let kernel: fn(int) -> ptr = i => pretended_gpu.kernel(i)
+	let e = strata_samples.Dice { s: 9, sum: 0 }
+	let d = strata_samples.Dice { s: 77, sum: 0xcbf29ce484222325 }
+	let pool = geometry_pool.pool()
+	pool.coarser = true
+	let timer = compute_profile.new_timer()
+	let background: [long] = array(gpu_budget.BACKGROUND_ROW, 0)
+	for turn in 0..turns {
+		let draft = strata_samples.model(d)
+		let lone = _below(d, 4)>0
+		if lone {
+			while len(draft.meshes)>1 { pop(draft.meshes) }
+			draft.meshes[0].simpler = []
+			while len(draft.meshes[0].parts)>1 { pop(draft.meshes[0].parts) }
+			draft.meshes[0].parts[0].material = _below(d, 9)==0 ? 2 : 1
+			draft.nodes = [model_draft.node("", -1, 0)]
+		}
+		if len(draft.nodes)==0 { push(draft.nodes, model_draft.node("", -1, 0)) }
+		let places = map(draft.nodes, n => mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(n.at.x, n.at.y, 0.0, 1.0)))
+		let f = strata_model.from_draft(draft, places, [false, false, false])
+		let st = strata_model.staging(strata_model.usual_settings())
+		st.settings.way = strata_model.StrataWay { prepared: true, tolerant: true }
+		st.settings.options = strata.StrataOptions { points: 8+_below(d, 30), triangles: 8+_below(d, 20), children: 4, levels: 16, ratio: 0.5, error: 0.02 }
+		if !strata_model.stage(st, "m", f) { continue }
+		let c = st.models["m"]
+		var kind = _below(d, 3)==0 ? 1 : 3
+		if _below(d, 9)==0 { kind += 4 }
+		var frame: long = 3+1000*long(turn)
+		_steer(door, frame, frame-2, kind)
+		strata_view.trial(d, c)
+		let m = _model(draft, places)
+		for i in 0..len(m.nodes) { push(m.order, i) }
+		_drawn(d, m, c, draft)
+		let ways: [int] = []
+		let simpler: [pool_page.PoolCoarser] = []
+		let parts: [u8] = []
+		for x in draft.meshes {
+			for y in [0, len(x.simpler), len(x.parts)] { push(ways, y) }
+			for y in x.simpler { push(simpler, pool_page.PoolCoarser { mesh: y.mesh, pixels: y.pixels }) }
+			for y in x.parts { push(parts, 0) }
+		}
+		let asked = geometry_pool.PoolModel { alone: false, coarser: 1, clusters: false, skins: false, clips: false, variants: false, shapes: false, vertices: long(len(draft.vertices)), indices: long(len(f.indices)), meshes: ways, simpler, parts }
+		var at: geometry_pool.Placed? = none
+		if geometry_pool.answer(g, pool, asked)==geometry_pool.PoolAnswer.Fits { at = geometry_pool.place(g, pool, f.words, map(f.indices, i => long(i))) }
+		if let p = at {
+			m.page = 1
+			m.vertices = p.page.buffer
+			m.indices = p.page.buffer
+			m.base_vertex = p.vertex
+			m.first_index = p.first
+			m.index_bytes = p.index_bytes
+		}
+		var limits = strata_source.usual_limits()
+		if _below(d, 8)==0 {
+			limits.source = _below(d, 8000)
+			limits.all_indices = _below(d, 9000)
+		}
+		let s = strata_source.sources(limits)
+		if let w = strata_source.pack(c) {
+			_mix(d, long(len(w))*4)
+			for x in w { _mix(d, x) }
+		} else e { strata_samples.say(d, e) }
+		for key in ["m", "m", ""] { _yes(d, strata_source.stage(g, s, key, m, c, pool, at)) }
+		for w in s.warnings { strata_samples.say(d, w) }
+		let n = s.counts
+		_all(d, [long(n.sources), long(n.declined), long(n.failed), n.bytes, n.index_bytes, long(n.index_declined), long(n.index_failed)])
+		let rows = strata_source.find(s, "m", m)
+		if let r = rows { _mix(d, r.metadata) } else { _mix(d, 0) }
+		for i in 0..4 {
+			let mesh = _below(d, 3)
+			let part = _below(d, 2)
+			let way = _below(d, 3)
+			let pass = way==0 ? strata_source.SourcePass.Main : way==1 ? strata_source.SourcePass.Sun : strata_source.SourcePass.Mirror
+			let clip = _sight(d)
+			let width = 100+_below(d, 1900)
+			let ask = strata_view.usual(clip, width, 100+_below(d, 900))
+			ask.pixels = 0.125+_eighth(d, 40)
+			if let x = strata_source.candidate(s, _below(d, 20)==0 ? "n" : "m", m, mesh, part, pass, ask) {
+				_all(d, [long(x.buffer), long(x.material), long(x.culled), long(len(x.ranges))])
+				for r in x.ranges { _all(d, [r.first, r.count, long(r.node)]) }
+				if _below(d, 6)==0 { m.look_change += 1 }
+				let same_picture = _below(d, 5)!=0
+				if let o = strata_source.commands(s, m, x, i, strata_source.SourceGate { wanted: true, safe: true, there: true, same_choice: true, same_picture, renderer: true }) {
+					_mix(d, 1)
+					for w in o { _mix(d, w) }
+				} else { _mix(d, 0) }
+			} else e { strata_samples.say(d, e) }
+		}
+		let draw = drawn_model.new_draw(m, _world(d))
+		let flag = _below(d, 6)
+		if flag==0 { draw.flags = drawn_model.CLEAR }
+		if flag==1 { draw.flags = drawn_model.NO_SHADOW }
+		let pixels = _eighth(d, 20)
+		let sun_pixels = _eighth(d, 20)
+		let view = _sight(d)
+		let sun = _sight(d)
+		let width = 100+_below(d, 1900)
+		let height = 100+_below(d, 900)
+		let sun_size = _below(d, 3)*512
+		let counts = strata_source.no_preview()
+		strata_source.preview(s, "m", draw, c, strata_source.Preview { view, sun, width, height, sun_size, zero: true, sun_shines: _below(d, 3)>0, pixels, sun_pixels }, counts)
+		_all(d, [counts.asked, counts.ready, counts.refused, counts.clusters, counts.unseen, counts.odd])
+		let size = _below(d, 6)
+		let work: long = size==0 ? 0 : size==1 ? 2000 : 50000000
+		let room = strata_scene_tree.SceneLimits { bytes: 8388608, work, capacity: 64, verify: true }
+		let ad = strata_trials.adaptive(g, kernel, room, timer)
+		let cal = strata_trials.calibration(g, kernel, room, timer, background)
+		let group = strata_chooser.group(g, kernel, room)
+		let icb = strata_icb.icbs(() => kernel(22))
+		let plain = strata_chooser.chooser(g, kernel)
+		var epoch: long = 1
+		let moving = _below(d, 2)==0
+		strata_trials.set_moving(g, cal, moving)
+		var later: [_Later] = []
+		let many = 1+_below(d, 6)
+		var still = _roster(d, many)
+		var sv = _view(d)
+		for step in 0..90 {
+			if _below(d, 10)>0 { frame += 1 }
+			_steer(door, frame, frame-1-_below(d, 3), kind)
+			let left: [_Later] = []
+			for x in later {
+				let b = strata_chooser.arrived(g, x.reading)
+				if b.state==strata_chooser.Back.Waits {
+					push(left, x)
+					continue
+				}
+				var first: long = 0
+				if let r = rows { first = r.strip.first }
+				let why = strata_chooser.agrees(c, x.watched, first, b, none)
+				_yes(d, why=="")
+				_saw(seen, why=="" ? "agrees" : "differs")
+				strata_samples.say(d, why)
+			}
+			later = left
+			let what = _below(d, 13)
+			if what==0&&_below(d, 4)==0 { still = _roster(d, many) }
+			if what==1&&_below(d, 4)==0 { sv = _view(d) }
+			if what==2&&_below(d, 12)==0 { epoch += 1 }
+			if what==3&&_below(d, 12)==0 { m.look_change += 1 }
+			if what==0&&_below(d, 3)==0&&moving { for i in 0..len(still) { still[i].world = _world(d) } }
+			let w = _watch(sv, still)
+			if let r = rows {
+				let first = r.strip.first
+				pretended_gpu.clear(door)
+				let u = strata_trials.Subject { rows: r, model: m, watched: w, scene: 1, epoch: u64(epoch) }
+				if what<5 {
+					for _ in 0..2 { _truth(e, door, c, w, first, m) }
+					_adaptive(d, g, ad, u, seen)
+				} else if what<9 {
+					for i in 0..strata_chooser.instances(w) { _truth(e, door, c, _each(w, i), first, m) }
+					if _below(d, 3)>0 {
+						let t = _tick(strata_trials.tick(g, cal, u, strata_trials.usual_trials()))
+						_saw(seen, $"tick {t}")
+						_mix(d, t)
+					} else { _yes(d, strata_trials.step(g, cal, u)) }
+					_yes(d, strata_trials.prefer_group(g, cal, u, 1+_below(d, 4)))
+					for i in 0..5 { _cost(d, strata_trials.estimate_group(g, cal, u, i)) }
+					if _below(d, 9)==0 { _yes(d, strata_trials.poll_group(g, cal, u)) }
+				} else if what<11 {
+					_yes(d, strata_chooser.begin_group(group, r, w, 1, u64(epoch), true, x => true))
+					_ordinal(d, g, group, icb, r, m, w, kind, seen)
+				} else if what==12 {
+					let part = _below(d, len(c.parts)+1)
+					var world = _world(d)
+					if _below(d, 9)==0 { world = mat4(vec4(world[0].x, 0.0, 0.0, 1.0), world[1], world[2], world[3]) }
+					let token = _below(d, 9)
+					let room = _below(d, 9)==0 ? 0 : 3*(1+_below(d, 900))
+					let rev = _below(d, 9)
+					let o = strata_casters.casters(plain, r, m, part, world, sv, token, room, 1, rev)
+					_yes(d, o!=none)
+					if let x = o {
+						_saw(seen, "casters")
+						for n in x.numbers { _mix(d, n) }
+						for n in [x.buffers.pool, x.buffers.facts, x.buffers.ranges, x.buffers.counters, x.buffers.offsets] { _mix(d, n) }
+						_yes(d, gi_movers.are_groups_now(g, x, 1, rev))
+						_yes(d, gi_movers.are_groups_now(g, x, 1, rev+1))
+						if _below(d, 3)==0 {
+							m.look_change += 1
+							_yes(d, gi_movers.are_groups_now(g, x, 1, rev))
+						}
+					}
+				} else {
+					let l = _watch(sv, _roster(d, 1+_below(d, 4)))
+					_truth(e, door, c, l, first, m)
+					let o = strata_chooser.plain(plain, r.metadata, l, frame)
+					_told(d, o)
+					if let x = o {
+						let q = strata_chooser.read(plain, x, false)
+						_yes(d, q!=none)
+						if let y = q { push(later, _Later { watched: l, reading: y }) }
+					}
+				}
+			} else { _nothing(d, what) }
+		}
+		for wait in [2, 0] {
+			frame += 5
+			_steer(door, frame, frame-1-wait, kind)
+			_yes(d, strata_trials.drop(g, ad))
+			_yes(d, strata_trials.drop_calibration(g, cal))
+			_yes(d, strata_chooser.drop_group(group))
+			_yes(d, strata_icb.drop(g, icb))
+		}
+		strata_chooser.drop(plain, none)
+		strata_source.drop(g, s, pool)
+		if let p = at { geometry_pool.forget(g, pool, p) }
+	}
+	strata_samples.mix(d, long(pretended_gpu.sum(door)&0x7fffffffffffffff))
+	return d.sum
+}
+
+// The rolls and answers without a model on the card.
+fn _nothing(d: strata_samples.Dice, what: int) {
+	if what<5 {
+		_all(d, [long(0), long(0), long(0), long(0), long(0), long(0)])
+		_below(d, 4)
+		_yes(d, false)
+		if _below(d, 5)!=0 { _yes(d, false) }
+		for _ in 0..10 { _mix(d, 0) }
+	} else if what<9 {
+		_below(d, 3)
+		_yes(d, false)
+		_below(d, 4)
+		_yes(d, false)
+		for _ in 0..10 { _mix(d, 0) }
+		if _below(d, 9)==0 { _yes(d, false) }
+	} else if what<11 {
+		_yes(d, false)
+	}
+}
+
+fn _tick(t: strata_trials.Tick) -> int {
+	return match t {
+		Refused => 0
+		Waits => 1
+		Polled => 2
+		Tried => 3
+		NoRoom => 4
+		NoRoomOnCard => 5
+	}
+}
+
+fn _report(s: strata_trials.Proof) -> int {
+	return match s {
+		None => 0
+		Waits => 1
+		Same => 2
+		Different => 3
+		Refused => 4
+		Expired => 5
+	}
+}
+
+fn _adaptive(d: strata_samples.Dice, g: gpu.Gpu, a: strata_trials.Adaptive, u: strata_trials.Subject, seen: {str: int}) {
+	let r = strata_trials.poll_proof(g, a, u)
+	_all(d, [long(_report(r.state)), long(r.route), r.usual, r.tree, r.usual_looked, r.tree_looked])
+	_saw(seen, $"proof {_report(r.state)}")
+	let trials = _below(d, 4)>0
+	if _below(d, 5)==0 {
+		_yes(d, strata_trials.begin_proof(g, a, u))
+	} else {
+		let key = route_costs.WayKey { workload: 5, epoch: 1, frame: 0, count: strata_chooser.instances(u.watched), liked: 0 }
+		let c = strata_trials.choose(g, a, u, key, true, trials)
+		if let x = c { if x.masked { _saw(seen, "by the tree") } }
+		_told(d, c)
+		_yes(d, strata_trials.is_proved(g, a, u))
+	}
+	for i in 0..5 { _cost(d, strata_trials.estimate(a.timing, i)) }
+}
+
+fn _ordinal(d: strata_samples.Dice, g: gpu.Gpu, p: strata_chooser.Group, icb: strata_icb.Icbs, r: strata_source.SourceRows, m: drawn_model.Model, w: strata_chooser.Watch, kind: int, seen: {str: int}) {
+	let i = _below(d, strata_chooser.instances(w))
+	let one = strata_chooser.one(w, i, w.view)
+	let way = _below(d, 3)
+	if way==0 {
+		let c = strata_chooser.choose_of_group(p, r, m, i, one)
+		_told(d, c)
+		if let x = c {
+			if kind!=3 {
+				let row = one.numbers[..16]
+				for _ in 16..36 { push(row, _eighth(d, 9)) }
+				_yes(d, strata_chooser.holds_metal(p, r, one, x))
+				_yes(d, strata_icb.prepare(g, icb, p, r, m, one, x, row, false))
+				_yes(d, strata_icb.matches(g, icb, r, m, one, row))
+				if _below(d, 3)==0 { row[20] += 1.0 }
+				let drawn = strata_icb.draw(g, icb, r, m, one, row)
+				if drawn { _saw(seen, "metal") }
+				_yes(d, drawn)
+				_yes(d, strata_icb.draw(g, icb, r, m, one, row))
+				_yes(d, strata_icb.ask_outcome(g, icb)!=0)
+			}
+		}
+	} else if way==1 {
+		let o = strata_chooser.probe_of_group(p, r, m, i, one, false)
+		if let x = o {
+			_saw(seen, "probe")
+			_told(d, x.chosen)
+			_all(d, [x.draw.first, x.draw.count])
+		} else { _told(d, none) }
+	} else {
+		if let x = strata_chooser.draw_of_group(p, r, m, i, one, true, false) {
+			_saw(seen, "group")
+			_told(d, x.chosen)
+			_mix(d, x.chosen.draws)
+		} else {
+			_told(d, none)
+			_mix(d, 0)
+		}
+	}
+	if _below(d, 9)==0 { strata_chooser.forget_group(p) }
+}
+
+test "choices of the card, their proofs and trials, and the draws of a model" {
+	let seen: {str: int} = {}
+	assert _play(24, 0, seen)==4719685473096665510
+	for i in 0..6 { assert has(seen, $"proof {i}") }
+	for i in 0..5 { assert has(seen, $"tick {i}") }
+	for what in ["by the tree", "metal", "probe", "group", "casters", "agrees", "differs"] { assert has(seen, what) }
+	assert _play(24, 40, {})==15190887392282626937
+}

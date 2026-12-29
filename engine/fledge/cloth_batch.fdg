@@ -1,0 +1,255 @@
+// Many cloths at a time (engine/cloth/Cloth.h, TemporalLod.h). Cloths that are the same in all move once and are copied; what sleeps or hangs far away
+// waits. On the processor each cloth is a job of its own, on the GPU cloth_gpu.fdg takes all of them.
+use cloth
+use cloth_gpu
+use cloth_lod as lod
+use cloth_state as hung
+use gpu
+use hashes
+
+struct Counts {
+	active, moved, copied, waited, sleeping: int
+}
+
+struct Batch {
+	lanes: int // cloths that the host lets move at the same time
+	sharing: bool
+	gpu: cloth_gpu.Solver?
+	owner: hung.Owner
+	proofs: long
+	counts: Counts
+	sources: [int] // whose state each cloth has after the last step
+	jobs: [int]
+	seconds: [f32]
+}
+
+fn batch(lanes: int, sharing: bool) -> Batch! {
+	if lanes<1||lanes>32 { fail("cloth workers must be 1..32") }
+	return Batch { lanes, sharing, gpu: none, owner: hung.Owner { seen: false }, proofs: 0, counts: _no_counts(), sources: [], jobs: [], seconds: [] }
+}
+
+fn _no_counts() -> Counts = Counts { active: 0, moved: 0, copied: 0, waited: 0, sleeping: 0 }
+
+// From now on the GPU moves these cloths, in this order. What went wrong, "" if nothing.
+fn attach(b: Batch, g: gpu.Gpu, cloths: [hung.Cloth], source: ptr) -> str {
+	if b.gpu!=none { return "batch already has an external solver" }
+	let s = cloth_gpu.open(g, cloths, source)
+	if !s.healthy { return s.error }
+	b.gpu = s
+	return ""
+}
+
+fn detach(b: Batch) {
+	if let s = b.gpu { cloth_gpu.close(s) }
+	b.gpu = none
+}
+
+fn _weather(all: [hung.Weather], i: int) -> hung.Weather = all[len(all)==1 ? 0 : i]
+
+fn _prepare(b: Batch, cloths: [hung.Cloth], weathers: [hung.Weather]) {
+	if let s = b.gpu { cloth_gpu.poll(s) }
+	for i in 0..len(cloths) { hung.prepare(cloths[i], _weather(weathers, i)) }
+}
+
+// `weathers`: one for all cloths or one for each. True: the cloths moved, or there was nothing to do.
+fn step(b: Batch, cloths: [hung.Cloth], seconds: f32, weathers: [hung.Weather]) -> bool = step_each(b, cloths, array(len(cloths), seconds), weathers)
+
+// `seconds` for each cloth; with 0 it waits.
+fn step_each(b: Batch, cloths: [hung.Cloth], seconds: [f32], weathers: [hung.Weather]) -> bool = _plan(b, cloths, seconds, weathers)&&_move(b, cloths, weathers)
+
+fn _key(b: Batch, c: hung.Cloth, seconds: f32, w: hung.Weather) -> u64 {
+	let h = hung.mix(hashes.mix64(hashes.FNV64, hung.mark(c)), seconds)
+	if seconds<=0.0 { return h }
+	let z = c.sleep
+	let inside = hung.mix(hung.mix3(hung.mix(hashes.mix64(h, c.waking ? 1 : 0), c.quiet), c.pin), c.gust)
+	return hung.mix_weather(hung.mix(hung.mix(hung.mix(hashes.mix64(inside, z.on ? 1 : 0), z.speed), z.way), z.quiet), w)
+}
+
+fn _alike(b: Batch, cloths: [hung.Cloth], i, j: int, weathers: [hung.Weather]) -> bool {
+	let c = cloths[i]
+	let d = cloths[j]
+	if !hung.same(b.seconds[i], b.seconds[j]) { return false }
+	if b.seconds[i]!=0.0 {
+		if !hung.same(c.quiet, d.quiet)||c.waking!=d.waking||!hung.same_sleep(c.sleep, d.sleep)||!hung.same3(c.pin, d.pin)||!hung.same(c.gust, d.gust) { return false }
+		if len(weathers)>1&&!hung.same_weather(weathers[i], weathers[j]) { return false }
+	}
+	return hung.same_state(c, d)
+}
+
+fn _plan(b: Batch, cloths: [hung.Cloth], seconds: [f32], weathers: [hung.Weather]) -> bool {
+	let n = b.counts
+	n.active = 0
+	n.moved = 0
+	n.copied = 0
+	n.waited = 0
+	n.sleeping = 0
+	if len(seconds)!=len(cloths)||len(weathers)!=1&&len(weathers)!=len(cloths) { return false }
+	for s in seconds {
+		if !(s>=0.0&&s<=0.1) { return false }
+	}
+	_prepare(b, cloths, weathers)
+	b.seconds = map(range(0, len(cloths)), i => cloths[i].sleeping ? f32(0.0) : seconds[i])
+	b.sources = range(0, len(cloths))
+	b.jobs = []
+	let finds = b.sharing||b.gpu!=none
+	let first: {u64: [int]} = {} // cloths with this key that are not the same as an earlier one
+	for i in 0..len(cloths) {
+		let c = cloths[i]
+		if !c.active { continue }
+		n.active++
+		if c.sleeping { n.sleeping++ }
+		if b.seconds[i]<=0.0 { n.waited++ }
+		if finds {
+			let key = _key(b, c, b.seconds[i], _weather(weathers, i))
+			if !has(first, key) { first[key] = [] }
+			// a key only narrows the search
+			for j in first[key] {
+				if _alike(b, cloths, i, j, weathers) {
+					b.sources[i] = j
+					break
+				}
+			}
+			if b.sources[i]!=i { continue }
+			push(first[key], i)
+		}
+		if b.seconds[i]>0.0 { push(b.jobs, i) }
+	}
+	if b.gpu!=none&&!b.sharing { b.jobs = filter(range(0, len(cloths)), i => cloths[i].active&&b.seconds[i]>0.0) }
+	n.moved = len(b.jobs)
+	n.copied = n.active-n.waited-n.moved
+	return true
+}
+
+fn _move(b: Batch, cloths: [hung.Cloth], weathers: [hung.Weather]) -> bool {
+	let jobs = b.jobs
+	let found = b.sources // cloths that move each for itself keep a common proof: sharing can begin again without a look at the GPU
+	let away = b.gpu!=none
+	if !b.sharing { b.sources = range(0, len(cloths)) }
+	if let s = b.gpu {
+		if !cloth_gpu.run(s, jobs, b.sources, b.seconds, weathers) { return false }
+		for i in jobs {
+			let c = cloths[i]
+			hung.record(c, b.seconds[i], _weather(weathers, i))
+			c.away = true
+			c.quiet += b.seconds[i]
+			c.waking = false
+			c.forced = false
+		}
+	} else {
+		let going = filter(jobs, i => hung.moves(cloths[i], b.seconds[i], _weather(weathers, i)))
+		let done = array(len(going), hung.Moved { place: [], speed: [], fastest: 0.0 })
+		parallel for k in 0..len(going) { done[k] = hung.solve(cloths[going[k]], b.seconds[going[k]], _weather(weathers, going[k])) }
+		for k in 0..len(going) { hung.take(cloths[going[k]], b.seconds[going[k]], _weather(weathers, going[k]), done[k]) }
+		if !b.sharing { return true }
+	}
+	for i in jobs {
+		b.proofs++
+		hung.mark(cloths[i])
+		cloths[i].owner = b.owner
+		cloths[i].proof = b.proofs
+	}
+	for i in 0..len(cloths) {
+		if found[i]==i||b.seconds[i]==0.0 { continue }
+		let c = cloths[i]
+		let from = cloths[found[i]]
+		if !b.sharing {
+			c.owner = from.owner
+			c.proof = from.proof
+			continue
+		}
+		if away {
+			c.quiet = from.quiet
+			c.waking = false
+			c.forced = false
+		} else {
+			for k in 0..len(c.place) {
+				c.place[k] = from.place[k]
+				c.speed[k] = from.speed[k]
+			}
+			hung.observe(c, b.seconds[i], from.speed2)
+		}
+		c.away = from.away
+		c.owner = from.owner
+		c.proof = from.proof
+		c.mark = from.mark
+		c.marked = from.marked
+	}
+	return true
+}
+
+// ---- far cloths move less often (cloth_lod.fdg)
+
+struct Far {
+	rates: lod.Rates
+	on: bool
+	lowest: int // no cloth moves more often than this level
+	tick: long
+	hangs: [lod.ClothHang]
+	seconds: [f32] // of the last tick
+	counts: [long] // cloths of each level
+}
+
+fn usual_rates() -> lod.Rates = lod.Rates { far: [20.0, 50.0, 100.0], periods: [1, 2, 4, 6], slack: 0.1, spread: true }
+
+fn far(rates: lod.Rates) -> Far! {
+	let why = lod.fault(rates)
+	if why!=0 { fail(["cloth LOD distances must be positive and increasing", "cloth LOD periods must increase within 1..6 ticks", "cloth LOD hysteresis/near period"][why-1]) }
+	return Far { rates, on: true, lowest: 0, tick: 0, hangs: [], seconds: [], counts: [0, 0, 0, 0] }
+}
+
+// The cloth moves at the next tick.
+fn ask(f: Far, i: int) {
+	if i>=0&&i<len(f.hangs) { f.hangs[i].forced = true }
+}
+
+// After cloths came or went.
+fn forget(f: Far) {
+	f.hangs = []
+	f.seconds = []
+	f.counts = [0, 0, 0, 0]
+	f.tick = 0
+}
+
+const BY_DISTANCE = -1
+const UNSEEN = -2
+
+// One tick of 1/60 s, not one picture. `levels`: nothing, or for each cloth a level from 0 to 3, BY_DISTANCE or UNSEEN.
+fn tick(f: Far, b: Batch, cloths: [hung.Cloth], eye: vec3, weathers: [hung.Weather], levels: [int]) -> bool {
+	let n = len(cloths)
+	if !hung.finite(eye)||len(weathers)!=1&&len(weathers)!=n||len(levels)!=0&&len(levels)!=n||any(levels, l => l<UNSEEN||l>=lod.LEVELS) { return false }
+	f.tick++
+	while len(f.hangs)>n { pop(f.hangs) }
+	while len(f.hangs)<n { push(f.hangs, lod.ClothHang { waited: 0, level: 0, known: false, forced: false }) }
+	f.seconds = array(n, 0.0)
+	f.counts = [0, 0, 0, 0]
+	for i in 0..n {
+		if f.hangs[i].forced { hung.wake(cloths[i]) }
+	}
+	_prepare(b, cloths, weathers)
+	for i in 0..n {
+		let c = cloths[i]
+		if c.sleeping||!c.active||f.on&&len(levels)>0&&levels[i]==UNSEEN {
+			f.hangs[i].waited = 0
+			f.hangs[i].forced = false
+			continue
+		}
+		if c.forced { f.hangs[i].forced = true }
+		let t = c.grid.traits
+		let middle = vec3(t.width/2.0, -t.height/2.0, 0.0)
+		f.seconds[i] = lod.wait(f.rates, f.hangs, i, length(c.origin+middle-eye), len(levels)==0 ? BY_DISTANCE : max(BY_DISTANCE, levels[i]), !f.on)
+	}
+	if !f.on {
+		for i in 0..n {
+			if cloths[i].active&&!cloths[i].sleeping {
+				f.hangs[i].waited = 0
+				f.hangs[i].forced = false
+				f.counts[0] = f.counts[0]+1
+			}
+		}
+		return step_each(b, cloths, f.seconds, weathers)
+	}
+	// Cloths that are the same stay together: they move as often as the nearest of them.
+	if !_plan(b, cloths, f.seconds, weathers) { return false }
+	lod.plan(f.rates, f.hangs, b.sharing ? b.sources : range(0, n), f.seconds, f.counts, f.lowest, b.lanes, f.tick)
+	return step_each(b, cloths, f.seconds, weathers)
+}

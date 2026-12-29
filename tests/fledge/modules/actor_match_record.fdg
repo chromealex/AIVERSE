@@ -2,7 +2,9 @@ use archive
 use game/actor
 use game/actor_gear
 use game/actor_host as host
+use game/actor_land
 use game/actor_people
+use game/actor_regions
 use game/actor_save
 use game/chance
 use game/fnv_sum
@@ -17,6 +19,7 @@ use game/vehicles
 use game/vec
 use game_rows as doc
 use match_people as m
+use world_solids
 
 fn _add(s: [u64], v: long) { s[0] = unchecked((s[0]^u64(v))*1099511628211) }
 
@@ -95,6 +98,81 @@ fn _kept(h: host.Host, w: [str]) -> bool {
 	return back&&same
 }
 
+// A part of the regions as bytes: its sum, and sometimes the same with one byte changed again and again.
+fn _part(told: str, r: actor_regions.Regions, bytes: fn(archive.Archive, actor_regions.Regions)) -> bool {
+	let w = split(told, ";")
+	let a = archive.writer()
+	bytes(a, r)
+	if _sum(a.data)!=w[0] { return false }
+	if len(w)>1&&str(len(a.data))!=w[1] { return false }
+	var k = 2
+	var same = true
+	while k<len(w) {
+		let at = int(w[k])
+		let bad = a.data[..]
+		bad[at] = int(w[k+1])
+		let from = archive.reader(bad)
+		let other = actor_regions.blank(r)
+		bytes(from, other)
+		let took = from.ok&&archive.left(from)==0
+		let back = archive.writer()
+		if took { bytes(back, other) }
+		if took!=(w[k+2]=="1")||took&&_sum(back.data)!=w[k+3] {
+			print($"byte {at} of {len(bad)} as {w[k+1]}: taken before "+w[k+2])
+			same = false
+		}
+		k += 4
+	}
+	return same
+}
+
+const _PATIENCE = 300
+
+// What is there of a world that comes in pieces, after so many calls in vain.
+fn _pieces(h: host.Host, many: int) -> str {
+	if let l = h.land { if let w = l.walls {
+			let c = w.loads.now
+			let land = [u64(1469598103934665603)]
+			let ids = keys(h.solids.near.row)
+			sort(ids)
+			for id in ids {
+				if id>=host.BUILDINGS&&id<2147483648 { continue }
+				_add(land, id)
+				let r = world_solids.row(h.solids, id)
+				for x in h.solids.sides[6*r..6*r+6] { _add(land, num.steps(x)) }
+			}
+			return $"{many} {c.wanted} {c.resident} {c.bytes} {c.pending} {c.blocked} {len(w.loads.out)} {w.loads.bytes} {w.loads.thrown} {land[0]};{w.loads.wrong};{l.no_room};{l.no_rooms}"
+		} }
+	return "nothing"
+}
+
+// Who owns what: the book, reports, orders, wishes, sleepers, and which thing has which id.
+fn _regions(h: host.Host, told: [str]) -> bool {
+	if let r = h.regions {
+		var same = true
+		let see: fn(int, bool) -> bool = (i, ok) => _say(i, ok)
+		if !see(1, _part(told[1], r, (a, x) => actor_regions.ledger_bytes(a, x.b))) { same = false }
+		if !see(2, _part(told[2], r, (a, x) => actor_regions.marks_bytes(a, x))) { same = false }
+		if !see(3, _part(told[3], r, (a, x) => actor_regions.moves_bytes(a, x))) { same = false }
+		if told[4]!="-" {
+			if !see(4, _part(told[4], r, (a, x) => actor_regions.wishes_bytes(a, x))) { same = false }
+			if !see(5, _part(told[5], r, (a, x) => actor_regions.sleepers_bytes(a, x))) { same = false }
+		}
+		let ids = archive.writer()
+		for t in r.ties {
+			archive.unsigned(ids, t.who)
+			archive.unsigned(ids, t.other)
+		}
+		return same&&see(6, _sum(ids.data)==told[6]&&str(len(r.asleep))==told[7])
+	}
+	return false
+}
+
+fn _say(part: int, ok: bool) -> bool {
+	if !ok { print($"regions, part {part}: DIFFERS") }
+	return ok
+}
+
 // Plays every match of a record: rules, map and keys of matches that the C++ before played, with its checksums ("S") after each tick.
 // Gives the number of matches that go another way; `show` is one whose bytes are printed after each tick, or -1.
 fn play(path: str, show: int) -> int! {
@@ -125,7 +203,10 @@ fn play(path: str, show: int) -> int! {
 		matches += 1
 		i += 3
 		var bad = false
+		var owns: [str] = []
 		let queue: [[str]] = []
+		let files: {str: str} = {}
+		var waits = ""
 		var t = 0
 		while i<len(lines)&&!starts_with(lines[i], "M ") {
 			let w = split(lines[i], " ")
@@ -140,12 +221,33 @@ fn play(path: str, show: int) -> int! {
 			if w[0]=="H" { actor_people.set_health(h.people, int(w[1]), int(w[2])) }
 			if w[0]=="W" { actor_people.set_pos(h.people, int(w[1]), _v(w, 2)) }
 			if w[0]=="C" { push(queue, w) }
+			if w[0]=="N" { files[w[1]] = lines[i-1][3+len(w[1])..] }
+			if w[0]=="A" { waits = lines[i-1][2..] }
+			if w[0]=="G" { owns = w }
+			if w[0]=="Q" {
+				var why = ""
+				if let _ = actor_regions.send_id(h, u64(long(w[1])), _v(w, 2)) { why = "" } else e { why = e }
+				if (why=="" ? "1" : "0")!=w[5]&&!bad { print("order "+lines[i-1]+": "+why) }
+			}
 			if w[0]=="U" {
 				pools.put(g.grid_body, units[int(w[1])], host_systems.GridBody { team: int(w[2]), structure: w[3]=="1", radius: num.from_steps(long(w[4])), min_: _v(w, 5), max_: _v(w, 8) })
+			}
+			if w[0]=="A"&&!bad {
+				let reader: fn(str) -> str! = f => has(files, f) ? files[f] : fail("no file")
+				if h.g.tick==0 { actor_land.reads(h, reader, false)? }
+				var many = 0
+				while !actor.ready(h)&&many<_PATIENCE { many += 1 }
+				let now = _pieces(h, many)
+				if now!=waits {
+					print($"match {matches-1} kind {head[2]} tick {t}: pieces\n  {waits}\n  {now}")
+					bad = true
+					wrong += 1
+				}
 			}
 			if w[0]!="S"||bad { continue }
 			sort_by(queue, (x, y) => int(x[1])!=int(y[1]) ? int(x[1])<int(y[1]) : long(x[2])<long(y[2]))
 			while len(g.events)>0 { pop(g.events) }
+			if waits=="" { actor.ready(h) }
 			for c in queue { actor.command(h, int(c[1]), long(c[2]), map(c[3..11], x => long(x))) }
 			while len(queue)>0 { pop(queue) }
 			actor.tick(h)
@@ -203,6 +305,12 @@ fn play(path: str, show: int) -> int! {
 				print("#")
 			}
 			while len(h.hits)>0 { pop(h.hits) }
+			if len(owns)>0&&!_regions(h, owns) {
+				print("match "+str(matches-1)+" kind "+head[2]+" tick "+str(t)+": regions DIFFER")
+				bad = true
+				wrong += 1
+				continue
+			}
 			if str(s.at)!=w[1]||str(e[0])!=w[2] {
 				print("match "+str(matches-1)+" kind "+head[2]+" tick "+str(t)+": sum "+(str(s.at)==w[1] ? "same" : "DIFFERS")+", events "+(str(e[0])==w[2] ? "same" : "DIFFER"))
 				bad = true

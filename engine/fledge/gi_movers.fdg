@@ -82,7 +82,8 @@ fn is_span_now(g: gpu.Gpu, s: Span, scene: long) -> bool {
 		caster_refit.span_fits(g, r)
 }
 
-fn _is_solid(l: drawn_model.Look) -> bool {
+// Nothing shines through it and its triangles are where they seem to be.
+fn is_solid(l: drawn_model.Look) -> bool {
 	let grains = l.fine.mode==macro_profile.MacroMode.Granular&&macro_look.grains_shown(l.fine)
 	return l.alpha==model_draft.Alpha.Opaque&&!l.clear&&l.graph==none&&!grains&&!relief_rays.relief_shown(l.fine)
 }
@@ -129,7 +130,7 @@ fn add_spans(g: gpu.Gpu, d: drawn_model.Draw, layers, scene: long, limit: int, o
 				let look = looks[p.material]
 				if !look.casts||p.count==0 { continue }
 				used += long(p.count/3)
-				if used>long(limit)||!_is_solid(look) { return false }
+				if used>long(limit)||!is_solid(look) { return false }
 				if long(p.first)>2147483647||long(p.first_vertex)>2147483647||long(p.vertices)>2147483647||long(s.count)>2147483647 { return false }
 				let x = Span {
 					model: m, node: n, part: i, world, frame: gpu.frame(g), fence: gpu.fence(g), scene, shape_change: m.shape_change, look_change: m.look_change, door: gpu.address(g.door)

@@ -1,0 +1,53 @@
+// Sounds that stay with things of the world while somebody asks for them: a fire, a machine. Every frame `refresh` for each of them, then
+// `finish`: what was not asked for falls silent. A row is presentation only; the mixer owns the voice.
+// GPU-TWIN: exempt — handles of voices and orders to the mixer.
+// SIMD: exempt — orders to the mixer in the order of events.
+use sound_engine
+
+struct Emitter {
+	owner: long // an entity with its generation
+	voice: long
+	sound: int
+	x: f32
+	y: f32
+	z: f32
+	is_seen: bool
+}
+
+struct Emitters { rows: {long: Emitter} }
+
+fn new_emitters() -> Emitters = Emitters { rows: {} }
+
+fn refresh(all: Emitters, e: sound_engine.SoundEngine, owner: long, sound: int, x, y, z: f32) {
+	if has(all.rows, owner) {
+		let old = all.rows[owner]
+		if old.sound==sound&&sound_engine.state(e, old.voice).playing {
+			if old.x!=x||old.y!=y||old.z!=z {
+				sound_engine.move(e, old.voice, x, y, z)
+				old.x = x
+				old.y = y
+				old.z = z
+			}
+			old.is_seen = true
+			return
+		}
+		sound_engine.stop(e, old.voice, 0.15)
+		remove(all.rows, owner)
+	}
+	let p = sound_engine.at(x, y, z)
+	p.loop = 1
+	let voice = sound_engine.play(e, sound, p)
+	if voice!=sound_engine.NOBODY { all.rows[owner] = Emitter { owner, voice, sound, x, y, z, is_seen: true } }
+}
+
+fn finish(all: Emitters, e: sound_engine.SoundEngine) {
+	for k in keys(all.rows) {
+		let row = all.rows[k]
+		if row.is_seen {
+			row.is_seen = false
+		} else {
+			sound_engine.stop(e, row.voice, 0.15)
+			remove(all.rows, k)
+		}
+	}
+}

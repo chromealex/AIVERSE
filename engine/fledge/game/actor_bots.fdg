@@ -8,6 +8,7 @@ use bot_ways
 use game/actor_gear
 use game/actor_host as host
 use game/actor_people
+use game/actor_regions
 use game/actor_rules
 use game/actor_standing
 use game/nav_mesh
@@ -137,7 +138,7 @@ fn begin(h: host.Host) -> ! {
 	h.minds = none
 	if h.rules.bots==""||h.rules.bots=="null" { return }
 	let s = _settings(actor_rules.book(h.rules.bots)?)?
-	s.rooms = _all_rooms(h)?
+	if h.land==none { s.rooms = _all_rooms(h)? }
 	for _ in 0..h.people.count { push(s.minds, _nothing()) }
 	h.minds = s
 }
@@ -148,10 +149,21 @@ fn _nothing() -> Memory = Memory { w: array(mind.REACTION, 0), known: vec.new_v3
 
 // After a change of the solids. What the bots remember stays.
 fn solids_changed(h: host.Host) {
-	if let s = h.minds { if let all = _all_rooms(h) {
-		s.rooms = all
-		s.stale = false
-		} else _ { s.stale = true } }
+	if h.land==none { make_rooms(h) } else { if let s = h.minds { s.stale = true } } // until the next pieces of the world come
+}
+
+// Gives what is wrong; then the rooms before stay.
+fn make_rooms(h: host.Host) -> str {
+	if let s = h.minds {
+		if let made = _all_rooms(h) {
+			s.rooms = made
+			s.stale = false
+		} else e {
+			s.stale = true
+			return e
+		}
+	}
+	return ""
 }
 
 fn _all_rooms(h: host.Host) -> [Rooms]! {
@@ -335,6 +347,12 @@ fn _calm(h: host.Host, k: int, mem: Memory) -> bool {
 fn _past(h: host.Host, tick: int) -> bool = actor_people.as_long(tick)<=h.g.tick
 
 // Is this a tick without a thought?
+// Bots do not think all in the same tick; in a large world the id of each says when.
+fn _turn(h: host.Host, k: int, period: long) -> long {
+	if let r = h.regions { return long(actor_regions.id_of(r, h.who[k-1])%u64(period)) }
+	return long(k)%period
+}
+
 fn _waits(h: host.Host, s: Bots, k: int, mem: Memory) -> bool {
 	let lod = h.rules.lod
 	if lod[0]==0 { return false }
@@ -359,7 +377,7 @@ fn _waits(h: host.Host, s: Bots, k: int, mem: Memory) -> bool {
 		if near>=0&&!busy&&h.g.tick!=0&&near>lod[1] {
 			tier = near<=lod[2] ? 1 : 2
 			let period = lod[2+tier]
-			if h.g.tick%period!=long(k)%period&&h.g.tick-mem.w[mind.LAST_TICK]<period {
+			if h.g.tick%period!=_turn(h, k, period)&&h.g.tick-mem.w[mind.LAST_TICK]<period {
 				h.pace[_TOLD_HOT+tier] += 1
 				h.pace[_TOLD_LATER] += 1
 				actor_people.set_key(p, k, m.I_VIEW, actor_people.as_int(h.g.tick))

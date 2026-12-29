@@ -1,0 +1,298 @@
+// What is wrong with the open map: its document against the rules, and at the end a match on it.
+//
+// GPU-TWIN: exempt — once for a call of a person or an agent.
+use cube_sphere
+use game/num
+use game_data as data
+use loaded_rules
+use map_cells
+use map_check
+use map_doc
+use map_files
+use open_project
+use ops
+use real
+use rules_data
+use view_ground
+use workspace as space
+use world_block
+
+const _FAR: f32 = 0.5 // metres between what is seen and where units stand
+
+struct _Found {
+	items: [data.Node]
+	is_wrong: bool
+}
+
+fn _add(f: _Found, is_wrong: bool, text: str, thing: int) {
+	let one = data.new_object()
+	data.put(one, "error", ops.truth(is_wrong))
+	data.put(one, "text", data.text_of(text))
+	if thing>=0 { data.put(one, "entity", data.number_of(thing)) }
+	push(f.items, one)
+	f.is_wrong = f.is_wrong||is_wrong
+}
+
+// Findings of map_check.fdg: a letter, a number, a space and the text.
+fn _add_all(f: _Found, found: [str]) {
+	for x in found {
+		let gap = find(x, " ")
+		_add(f, x[0]=='E', x[gap+1..], int(x[1..gap]))
+	}
+}
+
+fn _is_full(x: data.Node) -> bool = (x.kind==data.LIST||x.kind==data.OBJECT)&&len(x.items)>0
+
+// Whether something plays against a single player.
+fn _has_rival(d: map_doc.MapData, rules: data.Node) -> bool {
+	if data.has_name(rules, "raid")||data.has_name(d.extra, "raid") { return true }
+	if any(d.players, p => p.waves||data.member(p.extra, "monsters").text=="true"&&data.member(p.extra, "monsters").kind==data.TRUTH) { return true }
+	if any(d.things, e => e.owner<0||e.owner==255) { return true }
+	if any(["scripts", "encounters"], k => _is_full(data.member(rules, k))) { return true }
+	return any(["waves", "triggers", "encounters", "scripts"], k => _is_full(data.member(d.extra, k)))
+}
+
+// ---- planets
+
+fn _seams(f: _Found, b: map_doc.MapBody) {
+	if len(b.corners)!=6*(b.size+1)*(b.size+1) {
+		_add(f, true, $"Тело {b.id}: неверное число высот углов", -1)
+		return
+	}
+	let s = cube_sphere.sphere(b.size, real.Fix { raw: 0 })
+	var bad = 0
+	for face in 0..6 {
+		for j in 0..b.size+1 {
+			let is_edge = j==0||j==b.size
+			for k in 0..(is_edge ? b.size+1 : 2) {
+				let same = cube_sphere.same_corners(s, face, is_edge ? k : k*b.size, j)
+				for x in same { if b.corners[x]!=b.corners[same[0]] { bad++ } }
+			}
+		}
+	}
+	if bad>0 { _add(f, false, $"Тело {b.id}: {bad} высот на швах граней не совпадают (загрузчик усреднит)", -1) }
+}
+
+fn _number(at: data.Node, name: str) -> f64 {
+	let x = data.member(at, name)
+	return x.kind==data.NUMBER ? f64(x.text) : -1.0
+}
+
+fn _place(f: _Found, d: map_doc.MapData, at: data.Node, name: str, thing: int) {
+	let id = data.text_in(at, "body", "")
+	let found = filter(d.bodies, b => b.id==id)
+	if len(found)==0 {
+		_add(f, true, $"{name}: неизвестное тело '{id}'", thing)
+		return
+	}
+	let b = found[0]
+	let face = ops.whole_of(data.member(at, "face"), -1)
+	let x = _number(at, "x")
+	let y = _number(at, "y")
+	if b.size<=0 {
+		_add(f, true, $"{name}: у тела {id} нет поверхности", thing)
+	} else if face<0||face>5 {
+		_add(f, true, $"{name}: грань должна быть 0..5", thing)
+	} else if x<0.0||y<0.0||x>f64(b.size)||y>f64(b.size) {
+		_add(f, true, $"{name}: за пределами грани", thing)
+	}
+}
+
+fn _name(e: map_doc.MapThing) -> str = e.id=="" ? e.kind : e.id
+
+fn _planet(f: _Found, d: map_doc.MapData) {
+	for b in d.bodies { if b.size>0 { _seams(f, b) } }
+	for i in 0..len(d.things) {
+		let e = d.things[i]
+		if e.at.kind==data.OBJECT { _place(f, d, e.at, _name(e), i) } else { _add(f, true, _name(e)+": на карте планет нужна позиция at {body, face, x, y}", i) }
+	}
+	for p in d.players {
+		if !p.has_start { continue }
+		if p.start.kind==data.OBJECT { _place(f, d, p.start, "Старт "+p.name, -1) } else {
+			_add(f, true, "Старт "+p.name+": на карте планет нужна позиция {body, face, x, y}", -1)
+		}
+	}
+}
+
+// ---- the ground
+
+fn _has_corners(d: map_doc.MapData) -> bool = len(d.corners)==(d.w+1)*(d.h+1)
+
+// Ground that is only seen, against where units stand: they would float or sink.
+fn _detail(f: _Found, d: map_doc.MapData, on_corners: bool, step: f32) {
+	let g = view_ground.Ground { w: d.w, h: d.h, flags: [], level: d.levels, height: d.heights, dig: [], corner: d.corners, raised: step }
+	for c in d.cells { push(g.flags, world_block.cell_flags(c)) }
+	let k = d.detail_scale
+	let row = d.w*k+1
+	var most: f32 = 0.0
+	var far = 0
+	var first = 0
+	for y in 0..d.h {
+		for x in 0..d.w {
+			if int(g.flags[y*d.w+x])&view_ground.WALK==0 { continue }
+			let fx = (f32(x)+0.5)*f32(k)
+			let fz = (f32(y)+0.5)*f32(k)
+			let i = min(int(fx), d.w*k-1)
+			let j = min(int(fz), d.h*k-1)
+			let at = j*row+i
+			let u = view_ground.UNIT
+			let seen = view_ground.between(f32(d.detail[at])*u, f32(d.detail[at+1])*u, f32(d.detail[at+row])*u, f32(d.detail[at+row+1])*u, fx-f32(i), fz-f32(j))
+			let c = y*(d.w+1)+x
+			let stand = on_corners ? f32(int(d.corners[c])+d.corners[c+1]+d.corners[c+d.w+1]+d.corners[c+d.w+2])/64.0 : view_ground.on_levels(g, f32(x)+0.5, f32(y)+0.5)
+			let away = abs(seen-stand)
+			most = max(most, away)
+			if away>_FAR {
+				if far==0 { first = y*d.w+x }
+				far++
+			}
+		}
+	}
+	if far==0 { return }
+	let cents = int(most*100.0)
+	let part = cents%100
+	let text = $"{cents/100}.{part<10 ? "0" : ""}{part}0000"[0..4]
+	_add(f, false, $"Детальный рельеф отличается от игровой поверхности больше чем на 0.5 в {far} клетках (макс. {text}, напр. клетка {first%d.w},{first/d.w}): юниты будут висеть или проваливаться", -1)
+}
+
+fn _steps(x: f32) -> long = long(floor(abs(f64(x))*65536.0+0.5))*(x<0.0 ? -1 : 1)
+
+fn _slopes(f: _Found, d: map_doc.MapData, kinds: [rules_data.UnitType[num.Num]?], t: rules_data.TerrainRules[num.Num]) {
+	let build = loaded_rules.slope(t.build_slope)
+	let sand = loaded_rules.slope(t.max_slope_sand<num.zero() ? t.max_slope_ground : t.max_slope_sand)
+	let ground = array(16, 0)
+	ground[0] = loaded_rules.slope(t.max_slope_ground)
+	for k in 0..min(len(t.slope_classes), 15) { ground[k+1] = loaded_rules.slope(t.slope_classes[k]) }
+	let steep: [u16] = array(d.w*d.h, 0)
+	let level: [i8] = array(d.w*d.h, 0)
+	map_cells.heights(d.w, d.h, d.corners, real.Fix { raw: 65536 }, steep, level)
+	for i in 0..len(d.things) {
+		let e = d.things[i]
+		let x = floor(e.x)
+		let y = floor(e.z)
+		if !(x>=0.0&&y>=0.0&&x<f32(d.w)&&y<f32(d.h)) { continue }
+		if let k = kinds[i] {
+			if k.layer&2!=0 { continue }
+			if k.structure {
+				let x0 = int((_steps(e.x)-long(k.footprint_w)*32768+32768)>>16)
+				let y0 = int((_steps(e.z)-long(k.footprint_h)*32768+32768)>>16)
+				var high = 0
+				for yy in max(y0, 0)..min(y0+k.footprint_h, d.h) { for xx in max(x0, 0)..min(x0+k.footprint_w, d.w) { high = max(high, steep[yy*d.w+xx]) } }
+				if high>build { _add(f, false, _name(e)+": склон круче terrain.buildSlope под зданием", i) }
+				continue
+			}
+			let way = k.path_layer
+			if k.speed<=num.zero()||way&2!=0 { continue }
+			let class = way>>4
+			let most = class>0 ? ground[class] : (way&8!=0 ? sand : ground[0])
+			// The ground here is dry: a ship is stuck on any slope.
+			if (way&4!=0&&way&1==0)||int(steep[int(y)*d.w+int(x)])>most { _add(f, true, _name(e)+": склон слишком крутой для этого юнита (maxSlope)", i) }
+		}
+	}
+}
+
+// ---- all of it
+
+fn _kind_bits(t: rules_data.UnitType[num.Num]?) -> int {
+	if let k = t {
+		return (k.structure ? map_check.STRUCTURE : k.speed<=num.zero() ? map_check.FIXED : 0)|(k.layer&4!=0 ? map_check.NAVAL : 0)|(k.layer&2!=0 ? map_check.AIR : 0)
+	}
+	return -1
+}
+
+fn issues(w: space.Workspace) -> data.Node {
+	let d = w.map.doc.map
+	let written = space.rules(w)
+	let rules = space.facts(w)
+	let f = _Found { items: [], is_wrong: false }
+	let planet = map_doc.is_planet(d)
+	if planet { _planet(f, d) }
+	if !any(d.players, p => !p.waves)||(len(d.players)<2&&!_has_rival(d, written)) {
+		_add(f, true, "Нужно минимум 2 игрока (или одиночная карта: рейд, враждебные существа, волны, монстры или скрипты)", -1)
+		data.put(f.items[len(f.items)-1], "key", data.text_of("editor.map.need_players"))
+	}
+	let known: {str: int} = {}
+	let types: [rules_data.UnitType[num.Num]?] = []
+	for e in d.things {
+		if has(known, e.kind) { continue }
+		known[e.kind] = len(types)
+		push(types, loaded_rules.type_of(rules, e.kind))
+	}
+	let kinds = map(d.things, e => types[known[e.kind]])
+	let o = map_check.Objects {
+		x: map(d.things, e => e.x), z: map(d.things, e => e.z), owner: map(d.things, e => e.owner), kind: map(kinds, k => _kind_bits(k)),
+		ids: map(d.things, e => e.id), types: map(d.things, e => e.kind)
+	}
+	_add_all(f, map_check.objects(o, map_check.Ground { cells: d.cells, wide: d.w, tall: d.h, planet, roads: d.roads_only }, len(d.players)))
+	let flags = map(d.players, p => (p.waves ? 1 : 0)|(p.has_start ? 2 : 0)|(p.faction!=""&&loaded_rules.has_faction(rules, p.faction) ? 4 : 0))
+	let scripts = data.member(written, "scripts")
+	let sides = map_check.Players { names: map(d.players, p => p.name), factions: map(d.players, p => p.faction), flags, scripted: scripts.kind==data.LIST&&len(scripts.items)>0 }
+	_add_all(f, map_check.players(sides, o.owner))
+	for r in d.resources { if !loaded_rules.has_resource(rules, r) { _add(f, true, "Поле ресурса: неизвестный ресурс "+r, -1) } }
+	let by_heights = loaded_rules.ground(rules)=="heightfield"
+	if !planet {
+		if d.detail_scale>0&&len(d.detail)>0 { _detail(f, d, by_heights&&_has_corners(d), f32(loaded_rules.exact(rules.level_height))) }
+		_add_all(f, map_check.overlaps(o, map(kinds, k => _wide(k)), map(kinds, k => _high(k))))
+	}
+	if d.roads_only&&len(d.roads)==0 { _add(f, true, "Карта «только дороги», но дорог нет", -1) }
+	if !planet&&by_heights&&len(d.corners)==0 {
+		_add(f, false, "Правила: terrain.model = heightfield, но у карты нет высот углов (terrain.corners) - рельеф будет плоским", -1)
+	}
+	if !planet&&!by_heights&&len(d.corners)>0 { _add(f, false, "У карты есть высоты углов, но terrain.model не heightfield - рельеф только визуальный", -1) }
+	if by_heights&&_has_corners(d) { _slopes(f, d, kinds, rules.terrain) }
+	if !f.is_wrong {
+		match w.host.play(written, map_doc.to_json(d, map_files.stem_of(w.map.doc.path), true).json) {
+			ok(notes) => { for x in notes { _add(f, false, x, -1) } }
+			err(why) => { _add(f, true, "Загрузчик: "+why, -1) }
+		}
+	}
+	return data.Node { kind: data.LIST, text: "", names: [], items: f.items }
+}
+
+fn _wide(k: rules_data.UnitType[num.Num]?) -> int {
+	if let t = k { return t.footprint_w }
+	return 0
+}
+
+fn _high(k: rules_data.UnitType[num.Num]?) -> int {
+	if let t = k { return t.footprint_h }
+	return 0
+}
+
+fn _refuse() -> ! { fail("no files") }
+
+fn _no_text() -> str! { fail("no files") }
+
+fn _no_answer() -> data.Node! { fail("no scripts") }
+
+fn _no_match() -> [str]! { fail("no unit") }
+
+fn _empty(rules: str) -> space.Workspace! {
+	let w = space.created("", space.Host {
+		project: open_project.ProjectHost {
+			read: _ => _no_text(), publish: (a, b) => _refuse(), begin_history: (a, b, c) => _no_text(), check: _ => _refuse(),
+			check_actor: _ => _refuse(), epoch: () => ""
+		},
+		play: (a, b) => _no_match(), state: () => data.new_object(), templates: "",
+		script: (a, b) => _no_answer(), background: (a, b, c, d) => _refuse(), other: (a, b, c) => _no_answer(),
+		need: (a, b) => data.nothing(), now: () => 0
+	})
+	w.facts = loaded_rules.read(data.parse(rules)?)?
+	return w
+}
+
+fn _texts(w: space.Workspace) -> str = join(map(issues(w).items, x => data.text_in(x, "text", "")), "|")
+
+test "things on steep ground, and a match at the end" {
+	let w = _empty("{\"terrain\":{\"model\":\"heightfield\",\"buildSlope\":0.25,\"maxSlope\":{\"ground\":0.25}},\"types\":{\"hut\":{\"structure\":{\"footprint\":[2,2]}},\"unit\":{\"move\":{\"speed\":2}}}}")?
+	let d = w.map.doc.map
+	for p in d.players { p.has_start = true }
+	d.corners = array((d.w+1)*(d.h+1), 0)
+	assert _texts(w)=="Загрузчик: no unit"
+	for y in 0..d.h+1 { d.corners[y*(d.w+1)+5] = 160 }
+	push(d.things, map_doc.thing_of(data.parse(@"{""type"":""hut"",""pos"":[5.0,5.0]}")?))
+	push(d.things, map_doc.thing_of(data.parse(@"{""type"":""unit"",""pos"":[4.5,9.5]}")?))
+	push(d.things, map_doc.thing_of(data.parse(@"{""type"":""unit"",""pos"":[9.5,9.5]}")?))
+	assert _texts(w)=="hut: склон круче terrain.buildSlope под зданием|unit: склон слишком крутой для этого юнита (maxSlope)"
+	w.map.doc.map.players = []
+	assert data.text_in(issues(w).items[0], "key", "")=="editor.map.need_players"
+}

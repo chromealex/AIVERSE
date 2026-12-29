@@ -1,0 +1,341 @@
+// Draws many parts of models by one call: the commands of all lie in a buffer. A row of commands is kept for the next picture as long as its parts
+// stay the same (engine/render/Renderer3DModelBatches.cpp, drawModelIndirectBatch, and the layouts of Renderer3DCpuBatches.*).
+use drawn_model
+use gpu
+use gpu_draw as draw
+use item_rows
+use model_batches
+use model_choice
+use model_costs
+use model_queue
+use selected_draws
+
+const _COMMAND = 5 // numbers
+const _LEAST = 4 // commands that are worth one call
+const _MOST_KEPT = 96 // rows of commands for a phase
+const _MOST_THINGS = 256 // in a row that is kept
+const _IDLE = 120 // scenes
+const _PHASES = 5
+const _SIGN = 9 // numbers of a thing
+const _SLOTS_OF_STAGES = 8
+// Of the times of a pass (stage_times.fdg)
+const PACKING = 4
+const _PROGRAM = 5
+const _UPLOAD = 6
+const _SUBMIT = 7
+
+// What a pass spent, in milliseconds, and how its calls went.
+struct Stage {
+	ms: [f64]
+	asked, submitted, warming, short, refused: long // `warming`: the program is still being made; `short`: too few commands; `refused` by the card
+}
+
+struct _Layout {
+	sign: [long] // which parts, `_SIGN` numbers for each
+	commands: [u32]
+	triangles: long
+	used: long // scene
+}
+
+struct CommandCounts {
+	submissions, commands, bytes: long
+	kept, kept_bytes: long // submissions whose commands were there already
+	passed: long // not looked for: too many, or not wanted
+	over: long // the buffer was there already
+	palettes, palette_commands: long
+	across, across_commands, across_things: long // of several models
+	retired: long // rows that were given up
+}
+
+struct Commands {
+	costs: model_costs.Costs
+	now: fn() -> f64 // milliseconds; for the times
+	timed: bool
+	buffer: int
+	room: [u32]
+	layouts: [[_Layout]] // by phase
+	at: [int]
+	scene: long
+	stages: [Stage] // shadows, solid things of the main picture
+	counts: CommandCounts
+}
+
+fn no_command_counts() -> CommandCounts {
+	return CommandCounts { submissions: 0, commands: 0, bytes: 0, kept: 0, kept_bytes: 0, passed: 0, over: 0, palettes: 0, palette_commands: 0, across: 0,
+		across_commands: 0, across_things: 0, retired: 0 }
+}
+
+fn _stage() -> Stage = Stage { ms: array(_SLOTS_OF_STAGES, 0.0), asked: 0, submitted: 0, warming: 0, short: 0, refused: 0 }
+
+fn commands(costs: model_costs.Costs, now: fn() -> f64) -> Commands {
+	return Commands { costs: costs, now: now, timed: false, buffer: 0, room: [], layouts: [[], [], [], [], []], at: array(_PHASES, 0), scene: 0,
+		stages: [_stage(), _stage()], counts: no_command_counts() }
+}
+
+// ---- Rows of commands that are kept
+
+fn clear_layouts(k: Commands) {
+	for p in 0.._PHASES {
+		k.counts.retired += len(k.layouts[p])
+		k.layouts[p] = []
+		k.at[p] = 0
+	}
+}
+
+fn _keep(k: Commands, wanted: fn(_Layout) -> bool) {
+	for p in 0.._PHASES {
+		let left = filter(k.layouts[p], wanted)
+		let gone = len(k.layouts[p])-len(left)
+		if gone==0 { continue }
+		k.counts.retired += gone
+		k.layouts[p] = left
+		k.at[p] = 0
+	}
+}
+
+fn _has(l: _Layout, model: long) -> bool {
+	for i in 0..len(l.sign)/_SIGN { if l.sign[i*_SIGN]==model { return true } }
+	return false
+}
+
+// The model is gone.
+fn retire(k: Commands, model: u64) { _keep(k, l => !_has(l, long(model))) }
+
+// Before a scene, also an empty one: what was not used for long goes.
+fn next_scene(k: Commands) {
+	k.scene += 1
+	if k.scene>_IDLE { _keep(k, l => l.used>=k.scene-_IDLE) }
+}
+
+fn begin_pass(k: Commands, phase: item_rows.Phase) { k.at[model_batches.phase_number(phase)] = 0 }
+
+value struct Kept { rows: int, bytes: long }
+
+fn kept(k: Commands) -> Kept {
+	var out = Kept { rows: 0, bytes: 0 }
+	for row in k.layouts {
+		out.rows += len(row)
+		for l in row { out.bytes += long(len(l.sign)*8+len(l.commands)*4) }
+	}
+	return out
+}
+
+fn _number(it: model_queue.Item, i: int) -> long {
+	let m = it.model
+	let n = it.n
+	return match i {
+		0 => long(m.id)
+		1 => long(m.shape_change)
+		2 => long(m.vertices)
+		3 => long(m.indices)
+		4 => long(n.mesh)<<32|long(n.part)
+		5 => long(n.count)
+		6 => long(n.first)
+		7 => long(m.first_index)
+		_ => long(m.base_vertex)
+	}
+}
+
+fn _is_same(l: _Layout, items: [model_queue.Item], which: [int]) -> bool {
+	if len(l.sign)!=len(which)*_SIGN { return false }
+	for i in 0..len(which) {
+		let it = items[which[i]]
+		for j in 0.._SIGN { if l.sign[i*_SIGN+j]!=_number(it, j) { return false } }
+	}
+	return true
+}
+
+struct _Row {
+	commands: [u32]
+	triangles: long
+	kept: bool
+}
+
+fn _row(k: Commands, d: model_batches.Drawing, which: [int], phase: int) -> _Row {
+	var place: _Layout? = none
+	if k.costs.layouts {
+		if len(which)<=_MOST_THINGS {
+			let at = k.at[phase]
+			k.at[phase] = at+1
+			if at<_MOST_KEPT {
+				if at==len(k.layouts[phase]) { push(k.layouts[phase], _Layout { sign: [], commands: [], triangles: 0, used: 0 }) }
+				place = k.layouts[phase][at]
+			}
+		}
+		if place==none { k.counts.passed += 1 }
+	}
+	if let l = place {
+		l.used = k.scene
+		if _is_same(l, d.items, which) { return _Row { commands: l.commands, triangles: l.triangles, kept: true } }
+		l.triangles = item_rows.commands(d.items, which, l.commands)
+		if len(l.sign)!=len(which)*_SIGN { l.sign = array(len(which)*_SIGN, long(0)) }
+		for i in 0..len(which) { for j in 0.._SIGN { l.sign[i*_SIGN+j] = _number(d.items[which[i]], j) } }
+		return _Row { commands: l.commands, triangles: l.triangles, kept: false }
+	}
+	let triangles = item_rows.commands(d.items, which, k.room)
+	return _Row { commands: k.room, triangles: triangles, kept: false }
+}
+
+// ---- The call
+
+// Whether one call can give the card all of them. The program sees one material, and Vulkan counts the first vertex another way in such a call.
+fn _allowed(d: model_batches.Drawing, which: [int], phase: item_rows.Phase, palette: bool) -> bool {
+	if len(which)<2||!gpu.can(d.g, gpu.MULTI_DRAW) { return false }
+	if phase==item_rows.Phase.Solid {
+		let it = d.items[which[0]]
+		if palette&&d.others.paged(it.model, it.look)!=none||!model_batches.pages_alike(d, which) { return false }
+	}
+	if palette&&!model_batches.palette_fits(d, which) { return false }
+	if d.pass.backend!=model_choice.Backend.Vulkan { return true }
+	for i in which { if d.items[i].model.base_vertex!=0&&!model_batches.canonical(d, d.items[i]) { return false } }
+	return true
+}
+
+fn _put(k: Commands, g: gpu.Gpu, commands: [u32]) {
+	if k.buffer!=0 {
+		gpu.update_words(g, k.buffer, commands, len(commands), 0)
+		return
+	}
+	// Each call writes all that it draws, nothing reads the rest
+	k.buffer = gpu.create_words(g, gpu.INDIRECT, commands, gpu.DYNAMIC|gpu.SNAPSHOTS|gpu.DISCARD, "model indexed indirect commands")
+}
+
+fn _submit(k: Commands, g: gpu.Gpu, commands: [u32]) -> bool {
+	return k.buffer!=0&&draw.draw_indirect(g, k.buffer, 0, len(commands)/_COMMAND, _COMMAND*4)
+}
+
+fn _tell(d: model_batches.Drawing, which: [int], commands: [u32], got: model_batches.Drawn, palette: bool) {
+	let it = d.items[which[0]]
+	for i in 0..len(commands)/_COMMAND {
+		let at = i*_COMMAND
+		for k in 0..int(commands[at+1]) {
+			d.others.sent(model_batches.Sent { item: which[int(commands[at+4])+k], kind: selected_draws.LIST, pipeline: d.pipeline, vertices: model_batches.vertices(it),
+				indices: it.model.indices, count: long(commands[at]), instances: long(commands[at+1]), first: long(commands[at+2]), base: long(commands[at+3]),
+				first_instance: long(commands[at+4]), member: k, fine: got.fine, palette: palette, ray: got.ray })
+		}
+	}
+}
+
+fn _still(it: model_queue.Item) -> bool {
+	let n = it.n
+	return n.rigid&&n.flags&drawn_model.STATIC!=0&&it.model.page!=0&&n.joints<0&&n.shapes<0&&!n.baked&&n.light==0&&n.colour_role==0&&n.shadow_role==0&&
+		len(it.looks)==0&&n.fade>=1.0&&!n.fades_out
+}
+
+// Things of several models that lie in one buffer.
+fn _across(d: model_batches.Drawing, which: [int]) -> bool {
+	let a = d.items[which[0]].model
+	var other = false
+	for i in which {
+		let it = d.items[i]
+		let m = it.model
+		if !_still(it) { return false }
+		if m.id==a.id { continue }
+		other = true
+		if m.page!=a.page||m.vertices!=a.vertices||m.indices!=a.indices||a.vertices==0||a.indices==0||a.in_clusters||m.in_clusters { return false }
+	}
+	return other
+}
+
+fn _count(k: Commands, d: model_batches.Drawing, which: [int], phase: item_rows.Phase, palette: bool, row: _Row, was: bool) {
+	let c = k.counts
+	let n = len(row.commands)/_COMMAND
+	let bytes = long(len(row.commands)*4)
+	c.submissions += 1
+	c.commands += n
+	c.bytes += bytes
+	c.over += was ? 1 : 0
+	if row.kept {
+		c.kept += 1
+		c.kept_bytes += bytes
+	}
+	if palette {
+		c.palettes += 1
+		c.palette_commands += n
+	}
+	if k.costs.across&&(phase==item_rows.Phase.Shadow||phase==item_rows.Phase.Solid)&&_across(d, which) {
+		c.across += 1
+		c.across_commands += n
+		c.across_things += len(which)
+	}
+	for i in 0..n {
+		let things = long(row.commands[i*_COMMAND+1])
+		if things>1 {
+			d.counts.many += 1
+			d.counts.members += things
+		}
+	}
+	d.counts.triangles += row.triangles
+	model_batches.count(d, phase, row.triangles, len(which))
+}
+
+// Commands that are worth one call.
+fn least(k: Commands, d: model_batches.Drawing) -> int = d.pass.backend==model_choice.Backend.Metal ? k.costs.usual.least : _LEAST
+
+// One call for all these things, which share the program, the buffers and the pictures. False: nothing was done, they have to be drawn otherwise.
+fn draw_list(k: Commands, d: model_batches.Drawing, which: [int], phase: item_rows.Phase, palette: bool) -> bool {
+	if !_allowed(d, which, phase, palette) { return false }
+	let shadow = phase==item_rows.Phase.Shadow
+	let solid = phase==item_rows.Phase.Solid
+	let timed = k.timed&&!d.pass.aside&&(shadow||solid&&d.pass.main)
+	let s = timed ? k.stages[shadow ? 0 : 1] : _stage()
+	let now: fn() -> f64 = timed ? k.now : () => 0.0
+	s.asked += 1
+	let t0 = now()
+	let row = _row(k, d, which, model_batches.phase_number(phase))
+	let n = len(row.commands)/_COMMAND
+	let t1 = now()
+	s.ms[PACKING] += t1-t0
+	if n<least(k, d) {
+		s.short += 1
+		return false
+	}
+	let c = model_batches.call(phase)
+	c.submit = false
+	c.palette = palette
+	if solid&&!palette&&d.rays {
+		c.indices = long(selected_draws.list_indices(row.commands, len(which)))
+		if c.indices>0 { c.list = model_batches.List.Cpu }
+	}
+	var got = model_batches.batch(d, which, c)
+	let t2 = now()
+	s.ms[_PROGRAM] += t2-t1
+	if !got.good {
+		s.warming += 1
+		return true // they come when the program is there
+	}
+	let was = k.buffer!=0
+	_put(k, d.g, row.commands)
+	let t3 = now()
+	s.ms[_UPLOAD] += t3-t2
+	var good = _submit(k, d.g, row.commands)
+	if !good&&got.ray!=0&&gpu.healthy(d.g) { // the same once more without rays
+		d.counts.rays.list_failures += 1
+		model_batches.forget(d)
+		c.list = model_batches.List.None
+		got = model_batches.batch(d, which, c)
+		good = got.good&&_submit(k, d.g, row.commands)
+	}
+	if !good {
+		d.counts.rays.lost += got.ray!=0 ? 1 : 0
+		if !gpu.healthy(d.g) {
+			d.others.trouble()
+			return true
+		}
+		s.ms[_SUBMIT] += now()-t3
+		s.refused += 1
+		for i in which { model_batches.batch(d, [i], model_batches.call(phase)) }
+		return true
+	}
+	if got.ray!=0 {
+		d.counts.rays.lists += 1
+		d.counts.rays.members += len(which)
+	}
+	_tell(d, which, row.commands, got, palette)
+	s.ms[_SUBMIT] += now()-t3
+	s.submitted += 1
+	// With a palette the last thing may look other than what is bound, which is the material of the first
+	d.last = d.items[which[palette ? 0 : len(which)-1]]
+	_count(k, d, which, phase, palette, row, was)
+	return true
+}

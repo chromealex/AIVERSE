@@ -170,7 +170,7 @@ fn _sure_moves(d: drawn_model.Draw, p: drawn_model.Promise, wind, sure_stream: b
 	} else if d.moves||d.most_motion!=0.0 {
 		return false
 	}
-	return (!d.own_level&&d.level<=0||wind&&own_level(d))&&!m.pool&&m.base_vertex==0&&m.first_index==0&&!m.in_clusters&&m.sight==none&&!m.alias&&
+	return (!d.own_level&&d.level<=0||wind&&own_level(d))&&m.page==0&&m.base_vertex==0&&m.first_index==0&&!m.in_clusters&&m.sight==none&&!m.alias&&
 		d.chosen==none&&len(d.chosen_parts)==0&&len(d.chosen_shadows)==0&&!p.clusters&&(len(d.places)==0||len(d.places)==len(m.nodes))&&
 		(len(d.shapes)==0||len(d.shapes)==len(m.nodes))
 }
