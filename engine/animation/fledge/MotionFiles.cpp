@@ -1,6 +1,6 @@
 // Files of guided motion, their clips, and the talk with programs that make motion: engine/fledge/motion_file.fdg and motion_clip_file.fdg.
 #include "engine/animation/director/ExternalMotionProvider.h"
-#include "engine/animation/fledge/FileBytes.h"
+#include "engine/data/fledge/FileBytes.h"
 
 namespace nemi::animation::director {
 namespace {

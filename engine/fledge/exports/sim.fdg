@@ -8,6 +8,7 @@ use attention
 use bearing
 use bignum/huge
 use boats
+use body_scene_file
 use boss_brain
 use boss_schedule
 use box_house
@@ -19,6 +20,7 @@ use capture_face
 use capture_feet
 use capture_file
 use capture_lift
+use capture_net
 use capture_picture
 use capture_pose
 use capture_track
@@ -38,6 +40,7 @@ use disasters
 use door_moves
 use duels
 use ecology
+use face_rig
 use factory
 use feeds
 use figure_map
@@ -67,7 +70,9 @@ use liquid_mesh
 use locomotion
 use match_rounds
 use memories
+use mesh_sweep
 use mobs
+use montage
 use motion_clip_file
 use motion_director
 use motion_file
@@ -78,6 +83,7 @@ use neural_model
 use neural_onnx
 use neural_picture
 use neural_plan
+use neural_walk
 use oaths
 use objectives
 use offices
@@ -2742,3 +2748,60 @@ fn _quest_rows(l: quests.Log, notes: [long], sizes: [int]) -> [long] {
 @export(nemi_fdg_cutscene_step) fn cutscene_step(state, done, records, markers, people, results, queue, ties: [long], head, cues, syncs, waits, listed, keys, steps, marks: [long], places: [real.Fix], actors: [long], others, others_people: [long], tick: long, orders, order_ties, finished, reached, standing: [long], spots: [real.Fix], arrived, inputs, clock_steps, options: [long]) -> [long] = scene_runs.step(state, scene_runs.Lists { done, records, markers, people, results, queue, ties }, scene_rules.Sheet { head, cues, syncs, waits, listed, keys, steps, marks, places, actors }, others, others_people, tick, scene_runs.Input { orders, ties: order_ties, finished, markers: reached, standing, spots, arrived, keys: inputs, steps: clock_steps, options })
 @export(nemi_fdg_cutscene_step_float) fn cutscene_step_float(state, done, records, markers, people, results, queue, ties: [long], head, cues, syncs, waits, listed, keys, steps, marks: [long], places: [real.Float], actors: [long], others, others_people: [long], tick: long, orders, order_ties, finished, reached, standing: [long], spots: [real.Float], arrived, inputs, clock_steps, options: [long]) -> [long] = scene_runs.step(state, scene_runs.Lists { done, records, markers, people, results, queue, ties }, scene_rules.Sheet { head, cues, syncs, waits, listed, keys, steps, marks, places, actors }, others, others_people, tick, scene_runs.Input { orders, ties: order_ties, finished, markers: reached, standing, spots, arrived, keys: inputs, steps: clock_steps, options })
 @export(nemi_fdg_cutscene_read) fn cutscene_read(texts: [u8], spots: [game_data.TextSpot]) -> [long]! = scene_file.read(_sheet(texts, spots))
+
+fn _bodies(texts: [u8], spots: [game_data.TextSpot], strict, fixed: bool) -> body_scene_file.Paper = body_scene_file.Paper { d: _paper(texts, spots), strict, fixed }
+
+@export(nemi_fdg_body_scene_rules) fn body_scene_rules(texts: [u8], spots: [game_data.TextSpot], strict, fixed: bool) -> [u8]! = reflect.encode(body_scene_file.rules(_bodies(texts, spots, strict, fixed))?)
+@export(nemi_fdg_body_scene_bodies) fn body_scene_bodies(texts: [u8], spots: [game_data.TextSpot], strict, fixed: bool, known: [str], most: int, still: bool) -> [u8]! {
+	return reflect.encode(body_scene_file.bodies(_bodies(texts, spots, strict, fixed), known, most, still)?)
+}
+@export(nemi_fdg_body_scene_held) fn body_scene_held(texts: [u8], spots: [game_data.TextSpot], strict: bool) -> [u8]! = reflect.encode(body_scene_file.held(_bodies(texts, spots, strict, false))?)
+@export(nemi_fdg_body_scene_joints) fn body_scene_joints(texts: [u8], spots: [game_data.TextSpot], strict, fixed: bool, poses: [f32]) -> [f32]! = body_scene_file.joints(_bodies(texts, spots, strict, fixed), poses)
+@export(nemi_fdg_body_joint_shown) fn body_joint_shown(kind: int, poses: [f32]) -> f32 = body_scene_file.shown(kind, poses)
+@export(nemi_fdg_mesh_impact_policy) fn mesh_impact_policy(name: str) -> int = body_scene_file.policy(name)
+@export(nemi_fdg_mesh_impact_limit) fn mesh_impact_limit(x: f64) -> int = body_scene_file.limit(x)
+
+@export(nemi_fdg_montage_fault) fn montage_fault(names: [str], parts: [montage.MontagePart], clips, times: [f32], named: [bool]) -> str = montage.fault(names, parts, clips, times, named)
+@export(nemi_fdg_montage_go) fn montage_go(parts: [montage.MontagePart], times: [f32], p: [montage.MontageNow], dt: f32, out: [montage.MontageMark], many: [int]) -> int = montage.go(parts, times, p, dt, out, many)
+@export(nemi_fdg_montage_weight) fn montage_weight(s: montage.MontagePart, time, blend_in, blend_out: f32) -> f32 = montage.weight(s, time, blend_in, blend_out)
+
+@export(nemi_fdg_face_rig_head) fn face_rig_head(texts: [u8], spots: [game_data.TextSpot]) -> bool! = face_rig.head(_paper(texts, spots))
+@export(nemi_fdg_face_rig_controls) fn face_rig_controls(texts: [u8], spots: [game_data.TextSpot], nodes, names: [str], first, channels: [int], parameters: [str]) -> [u8]! {
+	return reflect.encode(face_rig.controls(_paper(texts, spots), face_rig.Figure { nodes, names, first, channels }, parameters)?)
+}
+@export(nemi_fdg_face_rig_shapes) fn face_rig_shapes(rules: [face_rig.FaceRule], told, smooth, shape: [f32], fresh: bool, dt, weight: f32) { face_rig.shapes(rules, told, smooth, shape, fresh, dt, weight) }
+
+@export(nemi_fdg_neural_walk_read) fn neural_walk_read(texts: [u8], spots: [game_data.TextSpot]) -> [u8]! = reflect.encode(neural_walk.read(_paper(texts, spots))?)
+@export(nemi_fdg_neural_walk_write) fn neural_walk_write(turned, moved: [str], scale: f32) -> str = neural_walk.write(neural_walk.Walk { turned, moved, scale })
+@export(nemi_fdg_neural_walk_joints) fn neural_walk_joints(turned, moved, nodes: [str]) -> [int]! = neural_walk.joints(neural_walk.Walk { turned, moved, scale: 1.0 }, nodes)
+@export(nemi_fdg_neural_walk_ask) fn neural_walk_ask(speed, scale, phase: f32, to: [f32]) { neural_walk.ask(speed, scale, phase, to) }
+@export(nemi_fdg_neural_walk_example) fn neural_walk_example(rows, still: [pose.Row], list: [int], turned: int, seconds: f32, to: [f32]) {
+	neural_walk.example(rows, still, list, turned, seconds, to)
+}
+@export(nemi_fdg_neural_walk_take) fn neural_walk_take(from: [f32], list: [int], turned: int, rows: [pose.Row]) -> f32 = neural_walk.take(from, list, turned, rows)
+@export(nemi_fdg_neural_walk_lead) fn neural_walk_lead(rows, still: [pose.Row], bone: int, place: vec3, yaw: f32) { neural_walk.lead(rows, still, bone, place, yaw) }
+@export(nemi_fdg_neural_walk_on) fn neural_walk_on(phase, rate, seconds: f32) -> f32 = neural_walk.on(phase, rate, seconds)
+
+@export(nemi_fdg_capture_net_read) fn capture_net_read(names, values, sets: [str], usual: [u8]) -> [u8]! = reflect.encode(capture_net.read(names, values, sets, reflect.decode(capture_net.Wishes, usual)?)?)
+@export(nemi_fdg_capture_net_size) fn capture_net_size(shape: [long], width, height: int) -> [int]! = capture_net.size(shape, width, height)
+@export(nemi_fdg_capture_net_outputs) fn capture_net_outputs(decoder: int, names: [str]) -> [int]! = capture_net.outputs(decoder, names)
+@export(nemi_fdg_capture_net_layout) fn capture_net_layout(decoder: int, first, second: [long], set: str, points: int) -> [int]! = capture_net.layout(decoder, first, second, set, points)
+@export(nemi_fdg_capture_net_places) fn capture_net_places(found, box: [f32], width, height: int, least: f32, points, sure: [f32]) -> int = capture_net.places(found, box, width, height, least, points, sure)
+
+// Meshes that must not pass through anything within a tick: mesh_sweep.fdg for engine/physics/SceneSweep.cpp.
+@export(nemi_fdg_mesh_sweep) fn mesh_sweeps(ask: fn(int, int, int) -> int, talk, numbers: [f32], counts: [int], from, to: [vec3], tris: [int], threshold, seconds, slop: f32) -> [f32] = mesh_sweep.sweep(ask, talk, numbers, counts, from, to, tris, threshold, seconds, slop)
+
+@export(nemi_fdg_mesh_meet) fn mesh_meet(first, last: [vec3], skin: f32, out: [f32]) {
+	let m = mesh_sweep.meet(mesh_sweep.three(first, 0), mesh_sweep.three(first, 3), mesh_sweep.three(last, 0), mesh_sweep.three(last, 3), skin)
+	out[0] = m.axis.x
+	out[1] = m.axis.y
+	out[2] = m.axis.z
+	out[3] = m.part
+}
+
+@export(nemi_fdg_mesh_bounce) fn mesh_bounce(rows: [vec3], mass, ia, ib, bounces, friction: f32, out: [f32]) {
+	let impulse = mesh_sweep.bounce(rows[0], rows[1], rows[2], rows[3], mass, ia, ib, bounces, friction)
+	out[0] = impulse.x
+	out[1] = impulse.y
+	out[2] = impulse.z
+}

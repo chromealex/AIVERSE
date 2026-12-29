@@ -1,7 +1,7 @@
 // Motion from video as files: engine/fledge/capture_file.fdg.
 #include "engine/animation/capture/FaceJson.h"
 #include "engine/animation/capture/LandmarkJson.h"
-#include "engine/animation/fledge/FileBytes.h"
+#include "engine/data/fledge/FileBytes.h"
 
 namespace nemi::animation::capture {
 namespace {

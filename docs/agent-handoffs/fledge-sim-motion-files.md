@@ -25,4 +25,4 @@ Metal, GPU tests, WebAssembly, MSVC, macOS, iOS, Android, and the tests through 
 
 ## Next
 
-Scenes of rigid bodies (`scene_file.fdg`), sweeps of moving meshes, montages, control rig of a face, the pose network, the walking network.
+Scenes of rigid bodies (`body_scene_file.fdg`), sweeps of moving meshes, montages, control rig of a face, the pose network, the walking network.

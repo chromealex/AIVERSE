@@ -1121,7 +1121,7 @@ static inline float f_atan2f_math(float v0, float v1);
 static tn_str * f_decimal_amounts(double v0, int32_t v1);
 static tn_str * f_short_amounts(double v0, int32_t v1);
 static inline float f_remainderf_foresight(float v0, float v1);
-static inline float f_exp2f(float v0);
+static inline float f_exp2f_foresight(float v0);
 static inline S_foresight_Attitude f__still_foresight(void);
 static inline S_vec3 f__axis_foresight(S_foresight_Attitude v0);
 static inline S_foresight_Attitude f__with_foresight(S_vec3 v0, float v1);
@@ -6180,7 +6180,7 @@ break;
 return t_13;
 }
 static inline float f_remainderf_foresight(float v0, float v1) { return x_remainderf(v0, v1); }
-static inline float f_exp2f(float v0) { return x_exp2f(v0); }
+static inline float f_exp2f_foresight(float v0) { return x_exp2f(v0); }
 static inline S_foresight_Attitude f__still_foresight(void) {
 return ((S_foresight_Attitude){ .f0 = (0.0f), .f1 = (0.0f), .f2 = (0.0f), .f3 = (1.0f) });
 }
@@ -6571,7 +6571,7 @@ return ((S_foresight_Slip){ .f0 = ((S_foresight_Stand){ .f0 = v5, .f1 = t_20 }),
 }
 static inline S_foresight_Stand f_faded_foresight(S_foresight_Stand v0, float v1) {
 float v2;
-float t_1 = f_exp2f(((- v1) / (50.0f)));
+float t_1 = f_exp2f_foresight(((- v1) / (50.0f)));
 v2 = t_1;
 S_vec3 t_2 = v0.f0;
 S_vec3 t_3 = f_shader_mul_vec3_float(t_2, v2);

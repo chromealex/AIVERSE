@@ -70,6 +70,10 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | Files of guided motion, of clips for editing, of tools that make motion, and of motion from video | `motion_file.fdg`, `motion_clip_file.fdg`, `capture_file.fdg` | the readers and writers in `animation/director/`, `animation/capture/` |
 | Changes of whole poses: a pose that takes over smoothly, bones moved by physics, a pose on another skeleton, where a root goes, marks of a clip, shares of work | `pose_change.fdg`, `pose_other.fdg`, `root_motion.fdg`, `work_shares.fdg` | the numbers of `animation/*.h` of that name |
 | Figures that move as others, feet on uneven ground, lips that talk, runs along walls | `figure_map.fdg`, `lipsync.fdg` (was a package in `libraries/fledge`), `traversal.fdg` | the numbers of `nemilib/animation/*Retarget.h`, `LipSync.h`, `animation/LocomotionPresentation.h`, `TraversalPresentation.h` |
+| Figures: overlays of clips with sections and marks, the controls of a face, the settings and the layout of the network that finds people | `montage.fdg`, `face_rig.fdg`, `capture_net.fdg` | the rules in `AnimationMontage.h`, `FacialControlRig.h`, `capture/NeuralPoseEstimator.h` |
+| Walking by a network: its note, what it is asked, examples, what it changes | `neural_walk.fdg` | the numbers of `director/NeuralLocomotionProvider.cpp` |
+| Meshes that move fast or change their shape and must not pass through each other within a tick | `mesh_sweep.fdg` | `SceneMeshSweep.inl`, `MeshSweep.inl`, `MeshImpact.inl` in `engine/physics` |
+| Scenes of rigid bodies: their JSON, the checks of bodies and joints, the last impulse that ends impacts of meshes | `body_scene_file.fdg` | the readers and checks in `physics/World.cpp`, `Scene.cpp`, `JointJson.h`, `MeshImpactLimit.h` |
 | Orbs of experience that fly to who collects them | `pickups.fdg` | the step in `mechanics/XpPickups.h` |
 | Summons with points, pity and rates | `summons.fdg` | the rules in `mechanics/Summons.h` |
 | Vehicles: wheels with gears, tyres and springs, tracks, hovercraft, aircraft | `vehicle.fdg` | the steps in `VehicleControllers.h` |
@@ -214,6 +218,11 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | Picture of 512x512 made twice as large, compared | 28.2 ms, 0.62 ms | 16.0 ms, 0.34 ms |
 | 4000 training examples written, read | 0.68 ms, 0.07 ms | 0.67 ms, 0.61 ms: tune the reading |
 | File of a guided motion read, written | 1.9 us, 5.4 us | 2.8 us, 7.3 us: tune |
+| 1500 scenes of rigid bodies read, made and moved for 8 ticks as World, as Scene | 107.7 ms, 114.9 ms | 116.3 ms, 109.2 ms |
+| 400 scenes of meshes with `meshCCD` moved for 8 ticks | 592 ms | 443 ms |
+| Overlays of clips, controls of a face (1500 and 3000 random ones) | 9.1 ms, 24.0 ms | 10.6 ms, 23.6 ms |
+| 20000 settings of the network that finds people read | 22.9 ms | 43.6 ms: tune |
+| 600 notes of walking networks read, their examples made | 7.3 ms | 9.9 ms: tune |
 
 The temperature of one cell costs a call (0.06 us), so code that reads many takes `HeatField::temperatures()` once.
 
@@ -274,6 +283,11 @@ The owner decided on 2026-12-29 to move the rest first and to tune afterwards, b
   refused gives an empty track without a name of its kind. `readHandFrame` is gone, as nothing called it.
 - Pictures for networks and files of training examples of more than 2 GB are refused. The sizes in a PPM must be plain digits.
 - MIMIC: `smoothTrack(track, settings)` smooths all joints; `smoothJoint` is gone.
+- Scenes of rigid bodies: the whole file is read before the first body is made, so a fault of a later body is told before one that only Box3D can find in an
+  earlier body. The turn of the frames of a distance joint is no turn at all; before it was four zeros.
+- Meshes with `meshCCD`: where several pairs of triangles meet at the same time and equally near to the middle, the one with the lowest numbers counts; before it
+  was the one that a tree of Box3D gave first. With the same choice in the old code all numbers are the same.
+- The network that finds people: settings that are not a finite number, or are written in hexadecimal, count as 0.
 
 ## Loops that become SIMD
 

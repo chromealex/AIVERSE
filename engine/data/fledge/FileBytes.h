@@ -1,21 +1,20 @@
-// What MotionFiles.cpp and CaptureFiles.cpp share: documents and structs on their way to Fledge and back.
+// Documents and structs of files on their way to Fledge and back.
 #pragma once
 #include "engine/data/Json.h"
 #include "engine/fledge/Call.h"
 #include "engine/fledge/ReflectBytes.h"
 
-namespace nemi::animation {
+namespace nemi::fledge::detail {
 
 // A document as Fledge gets it.
-struct Paper {
-    JsonRows all;
-    explicit Paper(const Json& json) { all.add(json); }
-    fledge::detail::Items texts() const { return fledge::detail::items(std::span(reinterpret_cast<const uint8_t*>(all.texts.data()), all.texts.size())); }
-    fledge::detail::Items spots() const { return fledge::detail::items(std::span(all.rows)); }
+struct Paper : JsonRows {
+    explicit Paper(const Json& json) { add(json); }
 };
-#define PAPER(p) (p).texts(), (p).spots()
+inline Items textsOf(const JsonRows& all) { return items(std::span(reinterpret_cast<const uint8_t*>(all.texts.data()), all.texts.size())); }
+inline Items spotsOf(const JsonRows& all) { return items(std::span(all.rows)); }
+#define PAPER(p) textsOf(p), spotsOf(p)
 
-struct Reading : fledge::ReflectReader {
+struct Reading : ReflectReader {
     explicit Reading(const fl_arr_u8& from) : ReflectReader{from.ptr, size_t(from.len)} {}
     bool flag() { return number<uint8_t>() != 0; }
     void floats(void* to, size_t many) { // as many as fit
@@ -24,15 +23,26 @@ struct Reading : fledge::ReflectReader {
         at += bytes;
         left -= bytes;
     }
+    // Numbers that lie one after the other, `per` for each item.
+    template <class T> void list(std::vector<T>& to, size_t per = 1) {
+        const size_t one = sizeof(T) / per;
+        ReflectReader peek = *this;
+        const size_t many = std::min(peek.count(), peek.left / one) / per;
+        to.resize(many);
+        count();
+        if (many) std::memcpy(static_cast<void*>(to.data()), at, many * sizeof(T));
+        at += many * sizeof(T);
+        left -= many * sizeof(T);
+    }
     std::vector<float> floats() {
-        fledge::ReflectReader peek = *this;
+        ReflectReader peek = *this;
         std::vector<float> out(std::min(peek.count(), peek.left / sizeof(float)));
         floats(out.data(), out.size());
         return out;
     }
 };
 
-struct Writing : fledge::ReflectWriter {
+struct Writing : ReflectWriter {
     void flag(bool b) { number(uint8_t(b)); }
     void floats(const float* from, size_t many) {
         number(uint32_t(many));
@@ -40,7 +50,7 @@ struct Writing : fledge::ReflectWriter {
         bytes.insert(bytes.end(), b, b + many * sizeof(float));
     }
     void count(size_t many) { number(uint32_t(many)); }
-    fledge::detail::Items items() const { return fledge::detail::items(std::span(bytes)); }
+    Items items() const { return detail::items(std::span(bytes)); }
 };
 
 // Calls something that gives a value or fails; the reason goes to `error`. Only inside of a ThreadMemory.
@@ -56,4 +66,4 @@ template <class Out, class Call> Out need(Call&& call) {
     return out;
 }
 
-} // namespace nemi::animation
+} // namespace nemi::fledge::detail
