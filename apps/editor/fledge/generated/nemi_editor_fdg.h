@@ -937,11 +937,19 @@ fl_str nemi_editor_fdg_agent_toml(fl_arr_u8 text, fl_str name, fl_str command, f
 bool nemi_editor_fdg_name_fits(int32_t kind, fl_arr_u8 s);
 int32_t nemi_editor_fdg_name_version(fl_str version, fl_str range, bool *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
 int32_t nemi_editor_fdg_name_title(fl_arr_u8 id, fl_arr_u8 a1);
-/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
-fl_str nemi_editor_fdg_name_meant(fl_arr_str list, fl_str key);
-/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
-fl_arr_int nemi_editor_fdg_name_missing(fl_arr_u8 text, fl_arr_str words);
 int32_t nemi_editor_fdg_name_material(fl_arr_u8 name, fl_arr_u8 a1);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_str nemi_editor_fdg_heard_lint(fl_arr_u8 texts, fl_arr_int spots, fl_arr_str names, fl_arr_int asked, fl_arr_int walked);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_str nemi_editor_fdg_heard_blocks(fl_arr_u8 texts, fl_arr_int spots, fl_arr_str names, fl_arr_int asked, fl_arr_int walked, fl_arr_int count);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_str nemi_editor_fdg_heard_page(fl_arr_str pairs, fl_arr_str ids, fl_str prefix, fl_arr_u8 text, fl_arr_int count);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_str nemi_editor_fdg_heard_prune(fl_arr_u8 texts, fl_arr_int spots, fl_arr_str names, fl_arr_int asked, fl_arr_int walked, fl_arr_int usual, fl_arr_u8 raw_texts, fl_arr_int raw_spots, bool designs, fl_arr_int a9);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_str nemi_editor_fdg_world_values(fl_arr_u8 bytes);
+int32_t nemi_editor_fdg_world_needs(fl_arr_u8 query);
+bool nemi_editor_fdg_world_found(fl_arr_u8 query, fl_arr_u8 texts, fl_arr_int ends, int32_t components);
 int32_t nemi_editor_fdg_audio_choice(fl_str bank, fl_str profile, AudioChoice *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
 /* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 int32_t nemi_editor_fdg_audio_plan(fl_str bank, AudioChoice c, fl_arr_AudioFile files, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */

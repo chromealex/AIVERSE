@@ -1,0 +1,383 @@
+// What the loader of a game asked its documents for: keys that nobody reads (rules_lint), the keys of the format (rules_schema) and values
+// that say what a missing key means anyway (rules_prune). The host, HeardKeys.h, runs the loader and writes down its questions.
+use game_data as data
+use game_rows
+use names as naming
+
+// Questions of the loader. A place is the row of an object.
+struct Heard {
+	doc: game_rows.Doc
+	names: [str] // every name that was asked for anywhere
+	number: {str: int}
+	first, last: [int] // by row: its questions, one of each name, -1: none
+	next, name: [int]
+	walked: [bool] // by row: all members were gone through
+	seen: {long: int} // row and name: the question
+}
+
+// `asked`: a row and the number of a name of each, in the order of the loader.
+fn heard(doc: game_rows.Doc, names: [str], asked, walked: [int]) -> Heard {
+	let rows = len(doc.rows)
+	let h = Heard {
+		doc, names, number: {}, first: array(rows, -1), last: array(rows, -1), next: [], name: [], walked: array(rows, false), seen: {}
+	}
+	for i in 0..len(names) { h.number[names[i]] = i }
+	for row in walked { h.walked[row] = true }
+	for i in 0..len(asked)/2 {
+		let row = asked[2*i]
+		let key = _key(h, row, asked[2*i+1])
+		if has(h.seen, key) { continue }
+		let at = len(h.name)
+		h.seen[key] = at
+		push(h.name, asked[2*i+1])
+		push(h.next, -1)
+		if h.first[row]<0 { h.first[row] = at } else { h.next[h.last[row]] = at }
+		h.last[row] = at
+	}
+	return h
+}
+
+fn _key(h: Heard, row, name: int) -> long = long(row)*len(h.names)+name
+
+// The question for a member, -1: nobody asked.
+fn _question(h: Heard, row: int, name: str) -> int {
+	let number = get(h.number, name, -1)
+	return number<0 ? -1 : get(h.seen, _key(h, row, number), -1)
+}
+
+// ---- keys that nobody reads
+
+// Read by the view, the UI and tools, never by the loader, anywhere in a document. "detail" and the next two: how ground looks near by.
+let _SHOWN = [
+	"view", "sprite", "name", "description", "comment", "_comment", "//", "notes", "note", "icon", "portrait", "hotkey", "tooltip", "lore",
+	"label", "color", "colour", "sound", "sounds", "voice", "music", "ui", "hud", "card", "help", "title", "detail", "detailLook", "style",
+]
+// Of a map: for the editor and the view.
+let _OF_MAP = [
+	"lights", "lighting", "tiles", "camera", "world", "author", "preview", "editor", "version", "tileset", "decals", "props",
+]
+// The loader reads only some keys of these blocks of the rules.
+let _MIXED = ["terrain", "fogOfWar"]
+const _MOST_ISSUES = 200
+
+struct _Lint {
+	heard: Heard
+	is_map: bool
+	shown: {str: bool}
+	way: [str] // names and "[3]" down to the value, "" before a name
+	out: [str]
+}
+
+// Of the rules and a map: path, problem and the key that was probably meant, of each.
+fn lint(h: Heard) -> [str] {
+	let shown: {str: bool} = {}
+	for name in _SHOWN { shown[name] = true }
+	let both = game_rows.list_of(h.doc, game_rows.At { row: 0 })
+	let rules = _Lint { heard: h, is_map: false, shown, way: [], out: [] }
+	_lint(rules, both[0].row, 0)
+	let map = _Lint { heard: h, is_map: true, shown, way: [], out: rules.out }
+	_lint(map, both[1].row, 0)
+	return rules.out
+}
+
+fn _lint(l: _Lint, at, depth: int) {
+	let h = l.heard
+	let doc = h.doc
+	let kind = doc.rows[at].kind
+	if kind<data.LIST { return }
+	var row = at+1
+	for i in 0..doc.rows[at].count {
+		if kind==data.LIST {
+			if doc.rows[row].kind>=data.LIST {
+				push(l.way, $"[{i}]")
+				_lint(l, row, depth+1)
+				pop(l.way)
+			}
+			row = game_rows.after(doc, row)
+			continue
+		}
+		let name = game_rows.text_of(doc, row)
+		let value = row+1
+		row = game_rows.after(doc, value)
+		// "viewScripts": ViewScripts::load reads the roots of both documents.
+		if depth==0&&name=="viewScripts"||has(l.shown, name) { continue }
+		let read = h.walked[at]||_question(h, at, name)>=0
+		if read&&doc.rows[value].kind<data.LIST { continue }
+		push(l.way, "."+name)
+		if read { _lint(l, value, depth+1) } else { _unread(l, at, name, depth) }
+		pop(l.way)
+	}
+}
+
+fn _path(way: [str]) -> str {
+	let all = join(way, "")
+	return starts_with(all, ".") ? all[1..] : all
+}
+
+fn _unread(l: _Lint, at: int, name: str, depth: int) {
+	if len(l.out)>=3*_MOST_ISSUES { return }
+	if depth==0&&(l.is_map ? contains(_OF_MAP, name) : contains(_MIXED, name)) { return }
+	if depth==1&&contains(_MIXED, _path(l.way[..1])) { return }
+	let path = _path(l.way)
+	if contains(path, ".levels[") { return } // put into copies before they are read
+	let h = l.heard
+	let asked: [str] = []
+	var q = h.first[at]
+	while q>=0 {
+		push(asked, h.names[h.name[q]])
+		q = h.next[q]
+	}
+	let hint = naming.meant(asked, name)
+	push(l.out, l.is_map ? "map."+path : path)
+	if hint!="" {
+		let twice = game_rows.value_of(h.doc, game_rows.At { row: at }, hint).row>=0
+		push(l.out, "unknown key, "+(twice ? "a misspelt duplicate of '"+hint+"' (which is set here too)?" : "did you mean '"+hint+"'?"))
+	} else {
+		push(l.out, has(h.number, name) ? "not read here (the loader reads '"+name+"' in other blocks)" : "unknown key: the loader never reads it")
+	}
+	push(l.out, hint)
+}
+
+// ---- keys of the format
+
+struct _Blocks { heard: Heard, seen: {str: bool}, out: [str] }
+
+// Path of a block ("types.*.weapons[]") and a key that the loader asks for there, of each. `doc`: the rules and a map.
+fn blocks(h: Heard) -> [str] {
+	let b = _Blocks { heard: h, seen: {}, out: [] }
+	let both = game_rows.list_of(h.doc, game_rows.At { row: 0 })
+	_blocks(b, both[0].row, "")
+	_blocks(b, both[1].row, "map")
+	return b.out
+}
+
+fn _blocks(b: _Blocks, at: int, path: str) {
+	let h = b.heard
+	let doc = h.doc
+	let kind = doc.rows[at].kind
+	if kind<data.LIST { return }
+	var q = kind==data.OBJECT ? h.first[at] : -1
+	let ids = q<0&&h.walked[at] // names of its own: of units, of rooms
+	while q>=0 {
+		let place = path=="" ? "(top)" : path
+		let name = h.names[h.name[q]]
+		let line = place+"\n"+name
+		if !has(b.seen, line) {
+			b.seen[line] = true
+			push(b.out, place)
+			push(b.out, name)
+		}
+		q = h.next[q]
+	}
+	var row = at+1
+	for _ in 0..doc.rows[at].count {
+		let value = kind==data.LIST ? row : row+1
+		if doc.rows[value].kind>=data.LIST {
+			let name = kind==data.LIST ? "[]" : ids ? "*" : game_rows.text_of(doc, row)
+			_blocks(b, value, kind==data.LIST ? path+name : path=="" ? name : path+"."+name)
+		}
+		row = game_rows.after(doc, value)
+	}
+}
+
+// Names that the rules give: keys that are values, not fields.
+fn ids(doc: game_rows.Doc, rules: int) -> [str] {
+	let out: [str] = []
+	for block in ["resources", "types", "techs", "rooms", "diggable", "statuses", "factions", "armorTypes", "damageTable"] {
+		let at = game_rows.value_of(doc, game_rows.At { row: rules }, block)
+		let all = game_rows.object_of(doc, at)
+		for i in 0..len(all.names) {
+			push(out, game_rows.text_of(doc, all.names[i]))
+			if block!="damageTable" { continue }
+			for row in game_rows.object_of(doc, all.values[i]).names { push(out, game_rows.text_of(doc, row)) }
+		}
+		if block=="armorTypes" {
+			for x in game_rows.list_of(doc, at) { push(out, game_rows.word(doc, x, "")) }
+		}
+	}
+	return out
+}
+
+// Of pairs of path and key, sorted, those that count, and behind them the keys that the text of the format does not have, sorted.
+// `count[0]`: how many texts belong to the pairs. Names of `ids` and signs of maps ("W") are no keys.
+fn page(pairs, ids: [str], prefix: str, text: [u8], count: [int]) -> [str] {
+	let own: {str: bool} = {}
+	for id in ids { own[id] = true }
+	let out: [str] = []
+	let used: {str: bool} = {}
+	for i in 0..len(pairs)/2 {
+		let name = pairs[2*i+1]
+		if !starts_with(pairs[2*i], prefix)||has(own, name)||len(name)==1&&name[0]>='A'&&name[0]<='Z' { continue }
+		push(out, pairs[2*i])
+		push(out, name)
+		used[name] = true
+	}
+	count[0] = len(out)
+	if len(text)==0 { return out }
+	let words: [str] = []
+	for name in keys(used) { push(words, name) }
+	sort(words)
+	for i in naming.missing(text, words) { push(out, words[i]) }
+	return out
+}
+
+// ---- values that a missing key means anyway
+
+// Also read by the view and the UI, where another value may be the usual one, or needed as they are.
+let _KEPT = [
+	"view", "sprite", "sprites", "name", "description", "icon", "portrait", "hotkey", "tooltip", "label", "color", "colour", "sound", "sounds",
+	"voice", "music", "ui", "hud", "card", "help", "title", "detail", "detailLook", "style", "terrain", "fogOfWar", "overlays", "levels",
+	"lights", "camera", "look", "id", "extends", "abstract", "include",
+]
+
+struct _Prune {
+	heard: Heard
+	raw: game_rows.Doc
+	times: [int] // by question: how often it was asked, less how often with a value for a missing key that is the one here
+	kept, heirs, taken: {str: bool}
+	designs: bool
+	way: [str] // names, "#id" and "[3]" down to the value
+	out: [int]
+	paths: [str]
+}
+
+// The value `at` is the rules as the loader reads them, `raw` as they are written. `usual`: row and name of each question with a value for a missing
+// key, and whether that is the value of the key. Gives the paths; `out` gets the row of the object in `raw` and that of the name.
+fn prune(h: Heard, at: int, asked, usual: [int], raw: game_rows.Doc, designs: bool, out: [int]) -> [str] {
+	let times = array(len(h.name), 0)
+	for i in 0..len(asked)/2 { times[h.seen[_key(h, asked[2*i], asked[2*i+1])]] += 1 }
+	for i in 0..len(usual)/3 {
+		let q = get(h.seen, _key(h, usual[3*i], usual[3*i+1]), -1)
+		if q>=0 { times[q] += usual[3*i+2]!=0 ? -1 : 1 }
+	}
+	let kept: {str: bool} = {}
+	for name in _KEPT { kept[name] = true }
+	let p = _Prune { heard: h, raw, times, kept, heirs: _heirs(raw), taken: {}, designs, way: [], out, paths: [] }
+	_prune(p, at)
+	return p.paths
+}
+
+fn _prune(p: _Prune, at: int) {
+	let h = p.heard
+	let doc = h.doc
+	let kind = doc.rows[at].kind
+	if kind<data.LIST { return }
+	var row = at+1
+	for i in 0..doc.rows[at].count {
+		if kind==data.LIST {
+			if doc.rows[row].kind>=data.LIST {
+				let id = game_rows.value_of(doc, game_rows.At { row }, "id")
+				push(p.way, game_rows.kind_of(doc, id)==data.TEXT ? "#"+game_rows.text_of(doc, id.row) : $"[{i}]")
+				_prune(p, row)
+				pop(p.way)
+			}
+			row = game_rows.after(doc, row)
+			continue
+		}
+		let name = game_rows.text_of(doc, row)
+		let value = row+1
+		row = game_rows.after(doc, value)
+		if has(p.kept, name) { continue }
+		push(p.way, name)
+		if doc.rows[value].kind>=data.LIST {
+			_prune(p, value)
+		} else if !h.walked[at] {
+			let q = _question(h, at, name)
+			if q>=0&&p.times[q]==0 { _drop(p, value) }
+		}
+		pop(p.way)
+	}
+}
+
+// Takes the value out of the rules as they are written, if it stands there too.
+fn _drop(p: _Prune, value: int) {
+	let way = p.way
+	if len(way)>=2&&has(p.heirs, way[0]+"\n"+way[1]) { return }
+	if p.designs&&(way[0]=="types"||way[0]=="designs") { return }
+	let raw = p.raw
+	var at = game_rows.At { row: 0 }
+	for i in 0..len(way)-1 { at = _step(raw, at, way[i]) }
+	let now = game_rows.value_of(raw, at, way[len(way)-1])
+	if now.row<0||has(p.taken, str(now.row)) { return }
+	let doc = p.heard.doc
+	if raw.rows[now.row].kind!=doc.rows[value].kind||game_rows.text_of(raw, now.row)!=game_rows.text_of(doc, value) { return }
+	p.taken[str(now.row)] = true
+	push(p.out, at.row)
+	push(p.out, now.row-1)
+	push(p.paths, _dotted(way))
+}
+
+fn _step(raw: game_rows.Doc, at: game_rows.At, part: str) -> game_rows.At {
+	if game_rows.kind_of(raw, at)==data.OBJECT { return game_rows.value_of(raw, at, part) }
+	let items = game_rows.list_of(raw, at)
+	if len(part)>1&&part[0]=='#' {
+		for x in items {
+			if game_rows.kind_of(raw, x)==data.OBJECT&&game_rows.word(raw, game_rows.value_of(raw, x, "id"), "")==part[1..] { return x }
+		}
+	} else if len(part)>2&&part[0]=='[' {
+		let i = int(part[1..len(part)-1])
+		if i<len(items) { return items[i] }
+	}
+	return game_rows.At { row: -1 }
+}
+
+fn _dotted(way: [str]) -> str {
+	var out = ""
+	for part in way {
+		if starts_with(part, "[") {
+			out += part
+		} else if starts_with(part, "#") {
+			out += "[id="+part[1..]+"]"
+		} else {
+			out += out=="" ? part : "."+part
+		}
+	}
+	return out
+}
+
+// Entries that inherit, are named in "extends" or are abstract, as block, line end and name: their keys may replace others.
+fn _heirs(raw: game_rows.Doc) -> {str: bool} {
+	let out: {str: bool} = {}
+	let all = game_rows.object_of(raw, game_rows.At { row: 0 })
+	for i in 0..len(all.names) {
+		let block = game_rows.text_of(raw, all.names[i])+"\n"
+		let entries = game_rows.object_of(raw, all.values[i])
+		for k in 0..len(entries.names) { _note(raw, block, game_rows.text_of(raw, entries.names[k]), entries.values[k], out) }
+		for x in game_rows.list_of(raw, all.values[i]) {
+			let id = game_rows.value_of(raw, x, "id")
+			if game_rows.kind_of(raw, id)==data.TEXT { _note(raw, block+"#", game_rows.text_of(raw, id.row), x, out) }
+		}
+	}
+	return out
+}
+
+fn _note(raw: game_rows.Doc, block, name: str, entry: game_rows.At, out: {str: bool}) {
+	let from = game_rows.value_of(raw, entry, "extends")
+	if from.row>=0||game_rows.value_of(raw, entry, "abstract").row>=0 { out[block+name] = true }
+	if game_rows.kind_of(raw, from)==data.TEXT { out[block+game_rows.text_of(raw, from.row)] = true }
+	for x in game_rows.list_of(raw, from) { out[block+game_rows.word(raw, x, "")] = true }
+}
+
+fn _doc(text: str) -> game_rows.Doc {
+	if let d = game_rows.open(data.bytes_of(text)) { return d }
+	return game_rows.Doc { text: [], plain: [], rows: [] }
+}
+
+test "keys that nobody reads" {
+	// rows: 1 {, 2 "types", 3 {, 4 "tank", 5 {, 6 "helth", 7 5, 8 "hp", 9 7, 10 "zz", 11 1, 12 {, 13 "hp", 14 1
+	let h = heard(_doc("[{\"types\":{\"tank\":{\"helth\":5,\"hp\":7,\"zz\":1}}},{\"hp\":1}]"), ["types", "health", "hp"], [1, 0, 5, 1, 5, 2, 5, 1], [3])
+	let out = lint(h)
+	assert out[0]=="types.tank.helth"&&out[1]=="unknown key, did you mean 'health'?"&&out[2]=="health"
+	assert len(out)==9&&out[3]=="types.tank.zz"&&out[4]=="unknown key: the loader never reads it"&&out[5]==""
+	assert out[6]=="map.hp"&&out[7]=="not read here (the loader reads 'hp' in other blocks)"
+}
+
+test "usual values" {
+	let text = "{\"types\":{\"a\":{\"hp\":5,\"up\":1},\"b\":{\"extends\":\"c\",\"hp\":5}},\"n\":2}"
+	let rows: [int] = []
+	// rows: 4 of "a", 10 of "b"
+	let asked = [0, 0, 0, 1, 4, 2, 10, 2, 4, 3]
+	let h = heard(_doc(text), ["types", "n", "hp", "up"], asked, [2])
+	let paths = prune(h, 0, asked, [0, 1, 1, 4, 2, 1, 10, 2, 1, 4, 3, 0], _doc(text), false, rows)
+	assert join(paths, " ")=="types.a.hp n"&&rows[0]==4&&rows[1]==5&&rows[2]==0
+}
