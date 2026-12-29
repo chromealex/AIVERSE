@@ -123,6 +123,8 @@ struct Scripts {
 	actions: {str: fn(game.Game, Call)}
 	conditions: {str: fn(game.Game, Call) -> bool}
 	orders: {str: fn(game.Game, Order) -> bool}
+	// Project handlers that need tick and sequence take the validated command.
+	native_orders: {str: fn(script_commands.ScriptCommandDef,command.Command) -> bool}
 	vetoes: {str: fn(game.Game, int, str) -> str?}
 	damage: (fn(game.Game, Blow) -> num.Num)?
 	may_order: (fn(game.Game, command.Command) -> str?)?
@@ -149,7 +151,7 @@ struct Scripts {
 
 fn scripts() -> Scripts {
 	return Scripts {
-		handlers: [], actions: {}, conditions: {}, orders: {}, vetoes: {}, damage: none, may_order: none, may_build: none, may_train: none,
+		handlers: [], actions: {}, conditions: {}, orders: {}, native_orders: {}, vetoes: {}, damage: none, may_order: none, may_build: none, may_train: none,
 		may_cast: none, own: {}, commands: [], inside_hook: false, effects: [], said: [], listen: none, state: tables.table(),
 		data: pools.pool(() => tables.table()), started: false, disabled: [], unknown: [], inside: [], timers: [], next_seq: 0, ready: []
 	}
@@ -434,7 +436,7 @@ fn begin(g: game.Game, s: Scripts) {
 			if e.kind==ability_data.EffectKind.Script&&!has(s.actions, e.script_fn) { wrong(s, g.tick, "effect 'script': no action '"+e.script_fn+"'") }
 		}
 	}
-	for c in s.commands { if !has(s.orders, _function(c)) { wrong(s, g.tick, "command '"+c.id+"': no function "+_function(c)) } }
+	for c in s.commands { if !has(s.orders, _function(c))&&(c.native==""||!has(s.native_orders,c.native)) { wrong(s, g.tick, "command '"+c.id+"': no function "+_function(c)) } }
 }
 fn _function(c: script_commands.ScriptCommandDef) -> str = c.native=="" ? c.fn_ : c.native
 
@@ -784,12 +786,17 @@ fn give(g: game.Game, s: Scripts, from: command.Command) {
 	let stock = sides.of(g, g.player_economy, c.player).stock
 	for p in d.cost { if p.a>=len(stock)||stock[p.a]<p.b { return } }
 	let name = _function(d)
-	if !has(s.orders, name) {
-		wrong(s, g.tick, "command '"+d.id+"': no function "+name)
-		return
+	if d.native!=""&&has(s.native_orders,d.native) {
+		let dispatch = s.native_orders[d.native]
+		if !dispatch(d,c) { return }
+	} else {
+		if !has(s.orders, name) {
+			wrong(s, g.tick, "command '"+d.id+"': no function "+name)
+			return
+		}
+		let takes = s.orders[name]
+		if !takes(g, order_of(d, c)) { return }
 	}
-	let takes = s.orders[name]
-	if !takes(g, order_of(d, c)) { return }
 	let paid = sides.of(g, g.player_economy, c.player).stock
 	for p in d.cost { paid[p.a] = paid[p.a]-p.b }
 	if d.cooldown<=num.zero() { return }

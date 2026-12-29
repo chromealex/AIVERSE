@@ -451,3 +451,9 @@ observations or admitting a recorded command for the next tick.
 Read the three tables in native schema order, accept only bounded integer
 fields, and resolve all references to placed entities before installation.
 Compare all eleven component types and the supplied workshop map.
+
+### Workshop command admission
+
+Keep tick and sequence through script validation. Authenticate the seat,
+source and declared argument, then record the seat cursor only on success.
+Check duplicate rejection, rollback, command costs and the nine-byte schema.

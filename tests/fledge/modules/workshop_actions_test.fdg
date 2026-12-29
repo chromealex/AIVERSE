@@ -1,0 +1,82 @@
+use archive as ar
+use game/command
+use game/components as unit
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pools
+use game/rule_api
+use game/rule_scripts as script
+use game/vec
+use game/workshop_actions as actions
+
+test "workshop cursor accepts only canonical nine-byte records" {
+	let a = ar.writer()
+	actions.part(a,actions.Cursor { tick:4294967295,sequence:5,accepted:true })
+	assert a.ok&&len(a.data)==9&&a.data[3]==255&&a.data[4]==5&&a.data[8]==1
+	for value in [0,2] {
+		a.data[8] = value
+		let b = ar.reader(a.data)
+		actions.part(b,actions.blank())
+		assert !b.ok
+	}
+	assert actions.group("fold_cross")==actions.TIME&&actions.group("umbra_pin")==actions.PHYSICS
+	assert actions.group("glyph_toggle")==actions.RULES&&actions.group("glyph")==0
+}
+
+fn _record(seen: [command.Command], id: str, c: command.Command) -> bool {
+	if id=="resonance_drive"&&c.args_[0]==9 { return false }
+	push(seen,c)
+	return true
+}
+fn _install(m: run.Run, s: script.Scripts, seen: [command.Command]) -> ! {
+	let p = actions.install(m)
+	s.native_orders[actions.MODULE] = (d,c)=>actions.admit(m.g,p,d,c,(id,event)=>_record(seen,id,event))
+}
+
+test "workshop validates slots before payment and rolls back the seat sequence" {
+	let s = script.scripts()
+	let seen: [command.Command] = []
+	let r = setup.begin_with(setup.Wish {
+		rules:"{\"types\":{\"runner\":{\"hp\":80}},\"resources\":{\"gold\":{\"kind\":\"stock\",\"start\":17}},\"commands\":{"+
+			"\"resonance_drive\":{\"native\":\"project_mechanics\",\"cost\":{\"gold\":2},\"args\":{\"hz\":{\"type\":\"int\",\"min\":1,\"max\":10,\"default\":5}}},"+
+			"\"glyph_learn\":{\"native\":\"project_mechanics\",\"args\":{\"target\":{\"type\":\"unit\"}}},"+
+			"\"chronos_move\":{\"native\":\"project_mechanics\",\"args\":{\"at\":{\"type\":\"point\"}}}}}",
+		map_:"{\"size\":[10,10],\"players\":[{\"team\":1,\"controller\":\"human\"},{\"team\":2}],\"entities\":["+
+			"{\"type\":\"runner\",\"owner\":1,\"pos\":[2,2]},{\"type\":\"runner\",\"owner\":2,\"pos\":[6,6]}]}",
+		seed:1,rate:20,ways:-1,host:none,script:s,delay:0,record:true,role:run.Role.Offline
+	},(m,own,rules,placed)=>_install(m,own,seen))?
+	let g = r.g
+	let c = command.new_command()
+	c.type_ = unit.CMD_SCRIPT
+	// ScriptCommandDef entries are sorted by ID.
+	assert s.commands[2].id=="resonance_drive"
+	c.param = 2
+	c.player = 1
+	c.units = [r.placed[0]]
+	c.target_ = r.placed[1]
+	c.point = vec.V3 { x:num.one(),y:num.one(),z:num.one() }
+	let before = rule_api.stock(g,1,0)
+	for hz in [11,9,5,5] {
+		c.args_ = [hz]
+		script.give(g,s,c)
+	}
+	assert len(seen)==1&&seen[0].seq==0&&seen[0].target_==pools.nobody()&&seen[0].point==vec.new_v3()
+	assert rule_api.stock(g,1,0)==before-num.of(2)
+	let bytes = run.write(r.run)
+	c.seq = 1
+	c.param = 1
+	c.args_ = [unchecked(long(pools.packed(r.placed[1])))]
+	script.give(g,s,c)
+	assert len(seen)==1
+	c.args_ = [unchecked(long(pools.packed(r.placed[0])))]
+	script.give(g,s,c)
+	assert len(seen)==2&&seen[1].target_==r.placed[0]&&len(seen[1].args_)==0
+	c.param = 0
+	c.args_ = [131072,196608]
+	script.give(g,s,c)
+	assert len(seen)==2
+	assert run.read(r.run,bytes)==""
+	script.give(g,s,c)
+	assert len(seen)==3&&seen[2].point.z==num.of(3)&&len(seen[2].args_)==0
+}
