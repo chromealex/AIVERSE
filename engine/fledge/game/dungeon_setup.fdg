@@ -1,0 +1,146 @@
+// Land, rooms and skills of the sides at the start of a match (Dungeon.cpp and SkillObjects.cpp set them up before).
+use game/ability_data
+use game/dungeon
+use game/effects
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/map_grid
+use game/match_start as start
+use game/num
+use game/pairs
+use game/people_setup
+use game/pools
+use game/rule_book as book
+use game/sides
+use game/skills
+use game/surface
+use game/vec
+use game_rows as doc
+use rules_doc
+
+const _MOST_SLOTS = 31
+
+fn _fresh(charges: int) -> game_state.PlayerAbilityState = game_state.PlayerAbilityState {
+	ready_at: 0, charges, rearm: num.zero(), owned: true, level: 1, stolen_until: 0, pending_at: 0,
+	pending_point: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }, pending_target: pools.nobody(), next_auto: 0, slot: -1
+}
+
+// A cell becomes land of a side if it is ground that nobody has.
+fn _own(s: start.Start, g: map_grid.MapGrid, x, y, p: int) {
+	if !map_grid.inside(g, x, y)||p==0||p>=sides.slots(s.g) { return }
+	let i = map_grid.index(g, x, y)
+	if g.flags[i]&map_grid.CELL_GROUND!=0&&g.territory[i]==0 { g.territory[i] = p }
+}
+
+fn _own_cell(s: start.Start, g: map_grid.MapGrid, c, p: int) { if c>=0 { _own(s, g, c%g.w, c/g.w, p) } }
+
+fn _around(s: start.Start, g: map_grid.MapGrid, r: int) -> ! {
+	let m = s.g
+	let round = g.surf!=none
+	for i in 0..len(m.unit.owner) {
+		let e = m.unit.owner[i]
+		if !pools.has(m.owner, e)||!pools.has(m.footprint, e) { continue }
+		let o = pools.get(m.owner, e).player
+		if o==0||o>=sides.slots(m) { continue }
+		let f = pools.get(m.footprint, e)
+		if round {
+			for y in range(f.y, f.y+f.h) { for x in range(f.x, f.x+f.w) {
+				for dy in range(-r, r+1) { for dx in range(-r, r+1) { _own_cell(s, g, map_grid.offset_cell(g, map_grid.index(g, x, y), dx, dy), o) } }
+				} }
+		} else {
+			for y in range(f.y-r, f.y+f.h+r) { for x in range(f.x-r, f.x+f.w+r) { _own(s, g, x, y, o) } }
+		}
+		for y in range(f.y, f.y+f.h) { for x in range(f.x, f.x+f.w) {
+			if map_grid.inside(g, x, y)&&g.territory[map_grid.index(g, x, y)]==0 { g.territory[map_grid.index(g, x, y)] = o }
+			} }
+	}
+	for p in 1..sides.slots(m) {
+		let own = people_setup.player(s, p)
+		if !book.has_key(s.r, own, "start") { continue }
+		let j = book.at(s.r, own, "start")
+		let at = round ? start.map_pos(s, j)? : vec.V3 { x: start.number_at(s, j, 0)?, y: num.zero(), z: start.number_at(s, j, 1)? }
+		let c = round ? map_grid.cell_of(g, at) : 0
+		if c<0 { continue }
+		let cx = round ? 0 : map_grid.cell_x(g, at.x)
+		let cy = round ? 0 : map_grid.cell_y(g, at.z)
+		for dy in range(-r, r+1) {
+			for dx in range(-r, r+1) {
+				if dx*dx+dy*dy>r*r { continue }
+				if round { _own_cell(s, g, map_grid.offset_cell(g, c, dx, dy), p) } else { _own(s, g, cx+dx, cy+dy, p) }
+			}
+		}
+	}
+	return
+}
+
+fn setup(s: start.Start) -> ! {
+	let m = s.g
+	let rules_ = start.rules_of(s)
+	let state = pairs.the(m.state)
+	let g = state.grid
+	sides.assign(m, m.side_territory, () => game_state.new_side_territory())
+	sides.assign(m, m.side_hand, () => game_state.new_side_hand())
+	sides.assign(m, m.side_possessed, () => game_state.new_side_possessed())
+	sides.assign(m, m.side_room_cells, () => game_state.SideRoomCells { per_room: array(len(rules_.rooms), 0) })
+	sides.assign(m, m.side_abilities, () => game_state.SideAbilities { list: map(rules_.player_abilities, a => _fresh(a.charges_max)) })
+	state.territory_total = 0
+	for i in 0..len(g.flags) { if g.flags[i]&map_grid.CELL_GROUND!=0||g.dig[i]!=0 { state.territory_total += 1 } }
+	if !rules_.territory.enabled { return }
+	let painted = start.part(s, "territory")
+	if book.is_object(s.r, painted) {
+		let rows = start.rows_of(s, book.at(s.r, painted, "rows"))
+		for y in 0..len(rows) {
+			for x in 0..len(rows[y]) {
+				let p = int(rows[y][x])-int('0')
+				if p>=1&&p<=9 { _own(s, g, x, y, p) }
+			}
+		}
+	}
+	if rules_.territory.start_from_regions&&len(state.regions)>0 {
+		for i in 0..len(g.region) { if g.region[i]>=0 { _own(s, g, i%g.w, i/g.w, pools.get(m.map_region, state.regions[g.region[i]]).owner) } }
+	}
+	if rules_.territory.start_radius>0 { _around(s, g, rules_.territory.start_radius)? }
+	for t in g.territory { if t<sides.slots(m) { sides.of(m, m.side_territory, t).cells += 1 } }
+	return
+}
+
+fn _loadout(s: start.Start, p: int, all: [game_state.PlayerAbilityState]) -> ! {
+	let rules_ = start.rules_of(s)
+	let given = book.at(s.r, people_setup.player(s, p), "loadout")
+	if !book.is_list(s.r, given) { return }
+	for x in all { x.owned = false }
+	let items = rules_doc.items(s.r.b, given)
+	for i in 0..len(items) {
+		let item = items[i]
+		let id = book.is_text(s.r, item) ? book.text(s.r, item) : book.word(s.r, item, "id", "")
+		let k = game_data.find_player_ability(rules_, id)
+		if k<0 { fail($"map player {p} loadout: unknown player ability '{id}'") }
+		if rules_.loadout_slots>0&&i>=rules_.loadout_slots { fail($"map player {p} loadout: more than {rules_.loadout_slots} skills") }
+		all[k].owned = true
+		all[k].slot = int(book.within(s.r, item, "slot", i, -1, _MOST_SLOTS)?)
+		all[k].level = int(book.within(s.r, item, "level", 1, 1, 1+len(rules_.player_abilities[k].levels))?)
+	}
+	return
+}
+
+fn abilities(s: start.Start) -> ! {
+	let m = s.g
+	if len(start.rules_of(s).player_abilities)==0 { return }
+	for p in 1..min(sides.slots(m), sides.sides_of(m, m.side_abilities)) {
+		let all = sides.of(m, m.side_abilities, p).list
+		_loadout(s, p, all)?
+		for k in 0..len(all) {
+			let a = skills.player_ability_for(m, p, k)
+			all[k].ready_at = skills.ticks_of__skills(a.initial_cooldown, m.tick_rate)
+			all[k].next_auto = skills.ticks_of__skills(a.auto_every, m.tick_rate)
+			if all[k].owned&&a.passive&&a.status>=0 {
+				let ctx = game_state.new_effect_ctx()
+				ctx.owner = p
+				effects.add_player_status(m, p, a.status, num.zero(), ctx)
+			}
+		}
+	}
+	return
+}

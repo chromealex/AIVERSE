@@ -1,0 +1,103 @@
+// Rules "commerce", "careers" and "prompts" at the start of a match, and "premises" of the map.
+use game/career
+use game/career_reader
+use game/commerce
+use game/commerce_reader
+use game/match_start as start
+use game/num
+use game/pairs
+use game/prompts
+use game/rule_book as book
+use game/sides
+use game/vec
+use game_rows as doc
+use rules_doc
+
+const _MOST_PREMISES = 60000
+
+fn careers(s: start.Start) -> ! {
+	let g = s.g
+	let rules_ = career_reader.read(s.r, start.rule(s, "careers"))?
+	if !rules_.enabled {
+		g.career_rules = none
+		return
+	}
+	g.career_rules = rules_
+	let fresh: fn() -> career.SideCareer = () => career.SideCareer { careers: map(rules_.careers, c => career.new_career_progress()) }
+	sides.assign(g, g.side_career, fresh)
+	return
+}
+
+fn prompt_menus(s: start.Start) {
+	let g = s.g
+	if !book.flag(s.r, s.rules, "prompts", false) {
+		g.prompt_store = none
+		return
+	}
+	g.prompt_store = prompts.PromptStore { picks: [] }
+	sides.assign(g, g.side_prompt, () => prompts.new_side_prompt())
+}
+
+fn trade(s: start.Start) -> ! {
+	let g = s.g
+	let rules_ = commerce_reader.read(s.r, start.rule(s, "commerce"), start.resources(s))?
+	if !rules_.enabled {
+		g.commerce_rules = none
+		g.commerce_store = none
+		return
+	}
+	g.commerce_rules = rules_
+	let slots = sides.slots(g)
+	let rec: [u16] = array(slots, 0)
+	let store = commerce.CommerceStore { premises: [], accounts: map(range(0, rules_.external_accounts ? 1 : slots), i => _account(i)), slot_rec: rec }
+	for i in 1..len(store.accounts) { store.slot_rec[i] = i }
+	g.commerce_store = store
+	let list = start.part(s, "premises")
+	if book.is_null(s.r, list) { return }
+	if !book.is_list(s.r, list) { fail("map premises: expected a list") }
+	if rules_doc.size(s.r.b, list)>_MOST_PREMISES { fail("map premises: too many") }
+	let seen: {str: bool} = {}
+	for j in rules_doc.items(s.r.b, list) { push(store.premises, _premise(s, rules_, j, len(store.accounts), seen)?) }
+}
+
+fn _account(slot: int) -> commerce.CommerceAccount {
+	let a = commerce.new_commerce_account()
+	a.id = u64(slot)
+	a.slot = slot
+	return a
+}
+
+fn _empty() -> commerce.Premise {
+	let zero = num.zero()
+	return commerce.Premise {
+		id: "", kind: "", at: vec.new_v3(), price: zero, rent_week: zero, traffic: num.one(), owner: 0, tenant: 0, business: -1, last_net: zero,
+		total: zero, is_public: false, staff: 0, attendance: num.one(), manager: false, visited: false, served: zero, stash_cash: zero, stash_ammo: []
+	}
+}
+
+fn _premise(s: start.Start, rules_: commerce.CommerceRules, j: doc.At, accounts: int, seen: {str: bool}) -> commerce.Premise! {
+	let p = _empty()
+	p.id = book.word(s.r, j, "id", "")
+	if p.id=="" { fail("map premises: every entry needs an id") }
+	let where = "map premises '"+p.id+"'"
+	if has(seen, p.id) { fail(where+": the id is used twice") }
+	seen[p.id] = true
+	p.kind = book.word(s.r, j, "kind", "shop")
+	let at = book.at(s.r, j, "at")
+	if !book.is_list(s.r, at)||rules_doc.size(s.r.b, at)!=2 { fail(where+".at: expected [x, z]") }
+	p.at = vec.V3 { x: start.number_at(s, at, 0)?, y: num.zero(), z: start.number_at(s, at, 1)? }
+	p.price = book.positive(s.r, j, "price", num.zero(), where)?
+	p.rent_week = book.not_negative(s.r, j, "rentWeek", num.zero(), where)?
+	p.traffic = book.not_negative(s.r, j, "traffic", p.traffic, where)?
+	let owner = book.whole(s.r, j, "owner", 0)?
+	if owner<0||owner>=accounts { fail(where+".owner: no such player") }
+	p.owner = int(owner)
+	p.is_public = book.flag(s.r, j, "public", false)
+	if book.has_key(s.r, j, "business") {
+		let name = book.word(s.r, j, "business", "")
+		p.business = commerce.business_index(rules_, name)
+		if p.business<0 { fail(where+".business: unknown '"+name+"'") }
+		if !commerce.fits(rules_.businesses[p.business], p.kind) { fail(where+".business: does not fit a '"+p.kind+"'") }
+	}
+	return p
+}
