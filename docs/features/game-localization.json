@@ -53,8 +53,7 @@
     "engine/i18n/README.md",
     "engine/i18n/TextDirection.cpp",
     "engine/i18n/TextDirection.h",
-    "engine/i18n/Translation.cpp",
-    "engine/i18n/Translation.h",
+    "engine/fledge/string_table.fdg",
     "engine/ui/UiFont.cpp",
     "engine/ui/UiInternal.h",
     "engine/ui/UiLanguage.h",
@@ -99,7 +98,6 @@
       "status": "pass",
       "note": "Agent translation (pending batch + validated in-place apply), project tables (game/engine scope, add languages, extract incl. UI keys), per-glyph fallback fonts incl. lazy picker fonts, Arabic shaping + simplified UAX#9 reordering in the UI font engine, rtl document class, text overflow report, live switch hooks; engine tables in the 9 site languages (571 keys each).",
       "evidence": [
-        "engine/i18n/Translation.cpp",
         "engine/i18n/ProjectLocalization.cpp",
         "engine/i18n/TextDirection.cpp",
         "engine/ui/UiFont.cpp",
@@ -117,9 +115,9 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "i18n::pendingBatch/applyTranslations/languageStatus, projectAnswer/runTool, i18n::toVisual/shapeArabic/languageDirection, UiLayer::addFallbackFont/addLazyFallbackFont/setTextDirection/textOverflows; exercised by nemi_i18n_text_tests.",
+      "note": "string_table.pending/apply/status (Fledge), projectAnswer/runTool, i18n::toVisual/shapeArabic/languageDirection, UiLayer::addFallbackFont/addLazyFallbackFont/setTextDirection/textOverflows; exercised by nemi_i18n_text_tests.",
       "evidence": [
-        "engine/i18n/Translation.h",
+        "engine/fledge/string_table.fdg",
         "engine/i18n/ProjectLocalization.h",
         "engine/i18n/TextDirection.h",
         "tests/i18n/i18n_text_tests.cpp"
@@ -156,13 +154,12 @@
       "status": "pass",
       "note": "Tables are the project's lang/<tag>.json (comments and layout kept, TODO marks); languages in game.json via saveManifest; player choice already saved by GameLanguage.",
       "evidence": [
-        "engine/i18n/Translation.cpp"
       ]
     },
     "graphs": {
       "status": "not_applicable",
       "note": "No graph data: string tables only.",
-      "evidence": []
+      "evidence": ["engine/i18n/GameLanguage.cpp"]
     },
     "performance": {
       "status": "not_run",

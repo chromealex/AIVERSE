@@ -365,6 +365,7 @@ public:
         return terraForest_.get();
     }
 private:
+    std::vector<std::pair<Cell,bool>> regionCells()const;
     bool completeRigidCoverage(uint32_t,const render::hybrid::HybridAoReceiverRegion&,
         Cell,int,uint32_t*,bool allowFiniteForest,bool allowHorizon=false)const;
     bool allSunVsmAuthoredCellsResident()const;

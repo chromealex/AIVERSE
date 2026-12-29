@@ -1,0 +1,206 @@
+// How caves come to the graphics card (engine/render/TerraWeaveCaverns*.h): how much a frame may bring, which of two ways a chunk is drawn, tables between the
+// steps of its mesh there; and the wall of a shaft (engine/world/TerraWeaveCavernsShaftMesh.h) and ground that is cut.
+use cave_field
+use math
+
+// ---- how much a frame may bring
+
+@c value struct CaveLoad {
+	frame, bytes: u64
+	count: u32
+	too_large, waiting, too_many: u64 // refused
+}
+@c value struct CaveLoadLimits {
+	bytes: u64 // of a frame
+	count: u32
+	waiting: u32 // scenes that are not gone yet
+	all_bytes: u64
+	scenes: u32
+}
+
+fn _load(l: CaveLoad, frame, bytes: u64, count: long, too_large, waiting, too_many: u64) -> CaveLoad {
+	return CaveLoad { frame, bytes, count, too_large: l.too_large+too_large, waiting: l.waiting+waiting, too_many: l.too_many+too_many }
+}
+// Whether so many bytes more may stay.
+fn has_place(l: [CaveLoad], m: CaveLoadLimits, bytes, scenes, more: u64) -> bool {
+	let o = l[0]
+	if more==0||scenes<u64(m.scenes)&&bytes<=m.all_bytes&&more<=m.all_bytes-bytes { return true }
+	l[0] = _load(o, o.frame, o.bytes, o.count, 0, 0, 1)
+	return false
+}
+// Whether this frame may bring a scene of so many bytes; it counts then. 0 bytes: one that is empty.
+fn may_bring(l: [CaveLoad], m: CaveLoadLimits, frame, bytes, waiting: u64, is_empty: bool) -> bool {
+	let o = l[0]
+	if frame==0&&is_empty { return false }
+	if !is_empty&&(frame==0||bytes==0||bytes>m.bytes) {
+		l[0] = _load(o, o.frame, o.bytes, o.count, 1, 0, 0)
+		return false
+	}
+	let now = o.frame==frame ? o.bytes : u64(0)
+	let n: long = o.frame==frame ? o.count : 0
+	let no_place = waiting>=u64(m.waiting)
+	let no = no_place||n>=m.count||bytes>m.bytes-now
+	l[0] = no ? _load(o, frame, now, n, no_place||is_empty ? 0 : 1, no_place ? 1 : 0, 0) : _load(o, frame, now+bytes, n+1, 0, 0, 0)
+	return !no
+}
+
+// ---- one by one, for somebody who edits
+
+@c value struct CavePace {
+	wait: u64 // frames after one that failed
+	epoch: u64
+	last: u64 // frame that tried; all bits: none
+	again: u64 // not before this frame
+	all, done, failed: u64
+}
+
+fn may_try(p: CavePace, epoch, frame: u64) -> bool = epoch==p.epoch&&p.done<p.all&&frame>=p.again&&frame!=p.last
+fn after(p: CavePace, frame: u64, is_good: bool) -> CavePace {
+	if is_good { return CavePace { wait: p.wait, epoch: p.epoch, last: frame, again: p.again, all: p.all, done: p.done+1, failed: 0 } }
+	let most: u64 = 18446744073709551615
+	let again = frame>most-p.wait ? most : frame+p.wait
+	return CavePace { wait: p.wait, epoch: p.epoch, last: frame, again, all: p.all, done: p.done, failed: p.failed+1 }
+}
+
+// ---- how a chunk is drawn
+
+const HIDDEN = 0
+const PLAIN = 1
+const PAGED = 2
+
+@c value struct CaveDrawn {
+	key: cave_field.CavePoint
+	order, revision, shown: u64
+	way: u8
+	has_plain, has_paged, is_paged, goes: bool
+}
+
+fn _drawn(d: CaveDrawn, way: int, has_plain, has_paged, is_paged, goes: bool) -> CaveDrawn {
+	return CaveDrawn { key: d.key, order: d.order, revision: d.revision, shown: d.shown, way, has_plain, has_paged, is_paged, goes }
+}
+// A new mesh for a chunk: what is there stays to be seen until the new one is.
+fn begun(d: CaveDrawn, order, revision, shown: u64) -> CaveDrawn {
+	let n = CaveDrawn { key: d.key, order, revision, shown, way: d.way, has_plain: d.has_plain, has_paged: false, is_paged: false, goes: false }
+	return _drawn(n, d.has_plain ? PLAIN : HIDDEN, d.has_plain, false, false, false)
+}
+
+const HAS_PLAIN = 0
+const HAS_PAGED = 1
+const SHOW_PAGED = 2 // `yes`: nobody else draws it
+const SHOW_PLAIN = 3
+const GO = 4
+const GONE = 5 // `yes`: nobody uses it any more
+
+// What happened to a chunk; false if that cannot be. For GONE the caller takes it from its list.
+fn happened(list: [CaveDrawn], what: int, yes: bool) -> bool {
+	let d = list[0]
+	let good = match what {
+		HAS_PLAIN => !d.goes
+		HAS_PAGED => !d.goes
+		SHOW_PAGED => d.has_paged&&d.has_plain&&yes&&!d.goes
+		SHOW_PLAIN => d.has_plain
+		GO => true
+		_ => d.goes&&yes
+	}
+	if !good { return false }
+	list[0] = match what {
+		HAS_PLAIN => _drawn(d, d.is_paged ? d.way : PLAIN, true, d.has_paged, d.is_paged, false)
+		HAS_PAGED => _drawn(d, d.way, d.has_plain, true, d.is_paged, false)
+		SHOW_PAGED => _drawn(d, PAGED, true, true, true, false)
+		SHOW_PLAIN => _drawn(d, PLAIN, true, false, false, d.goes)
+		_ => _drawn(d, d.way, d.has_plain, d.has_paged, d.is_paged, true)
+	}
+	return true
+}
+
+// ---- tables for a mesh that the graphics card makes
+
+// Where the triangles of each cube begin; gives how many there are.
+fn begins(counts, out: [u32]) -> long {
+	var all: long = 0
+	for i in 0..len(counts) {
+		out[i] = all
+		all = all+counts[i]&4294967295
+	}
+	return all
+}
+// The edges with a corner of the mesh: for each node its first and which of its seven edges have one, and all of them as node*8+edge.
+fn edges(masks, table: [u32]) -> [u32] {
+	let out: [u32] = []
+	for i in 0..len(masks) {
+		let mask = masks[i]&127
+		table[i] = long(len(out))<<7|mask
+		if mask==0 { continue }
+		for k in 0..7 { if mask>>k&1==1 { push(out, i*8+k) } }
+	}
+	return out
+}
+// How many corners of triangles lie just between two centimetres.
+fn between(edges, corners: [int]) -> long {
+	var n = 0
+	for c in corners { if edges[(c>>1)*8+7]!=0 { n += 1 } }
+	return n
+}
+
+// ---- walls
+
+// The wall of a shaft down from the ground: rings of `sides` places in centimetres. `faces` gets its triangles.
+fn shaft(s: cave_field.CaveShaft, sides, rings: int, ground: fn(long, long) -> f64, faces: [int]) -> [f64] {
+	let out: [f64] = []
+	let tops: [f64] = []
+	for row in 0..rings+1 {
+		let t = f64(row)/f64(rings)
+		for k in 0..sides {
+			let angle = 6.283185307179586476925286766559*f64(k)/f64(sides)
+			let x = f64(s.x)+f64(s.radius)*math.cos(angle)
+			let z = f64(s.z)+f64(s.radius)*math.sin(angle)
+			if row==0 { push(tops, ground(_near(x), _near(z))) }
+			push(out, x)
+			push(out, tops[k]+(f64(s.floor)-tops[k])*t)
+			push(out, z)
+		}
+	}
+	var n = 0
+	for row in 0..rings {
+		for k in 0..sides {
+			let next = (k+1)%sides
+			let a = row*sides+k
+			let b = row*sides+next
+			for v in [a, b, a+sides, b, b+sides, a+sides] {
+				faces[n] = v
+				n += 1
+			}
+		}
+	}
+	return out
+}
+fn _near(x: f64) -> long = x<0.0 ? long(x-0.5) : long(x+0.5)
+
+// Triangles of ground in metres (nine numbers each) as corners that are drawn: place from (ox, 0, oz), normal, place in the picture.
+fn ground(tris: [f64], ox, oz: f64, scale: f32) -> [f32] {
+	let out = array(len(tris)/9*24, f32(0.0))
+	let p: [f32] = array(9, 0.0)
+	for t in 0..len(tris)/9 {
+		for k in 0..9 { p[k] = f32(tris[t*9+k]-(k%3==0 ? ox : (k%3==2 ? oz : 0.0))) }
+		let a = vec3(p[0], p[1], p[2])
+		let n = _unit(cross(vec3(p[3], p[4], p[5])-a, vec3(p[6], p[7], p[8])-a))
+		for c in 0..3 {
+			let at = (t*3+c)*8
+			let x = p[c*3]
+			let z = p[c*3+2]
+			out[at] = x
+			out[at+1] = p[c*3+1]
+			out[at+2] = z
+			out[at+3] = n.x
+			out[at+4] = n.y
+			out[at+5] = n.z
+			out[at+6] = f32(ox+f64(x))*scale
+			out[at+7] = f32(oz+f64(z))*scale
+		}
+	}
+	return out
+}
+fn _unit(v: vec3) -> vec3 {
+	let l = sqrt(v.x*v.x+v.y*v.y+v.z*v.z)
+	return l>f32(1.0e-8) ? v*(f32(1.0)/l) : vec3(0.0, 1.0, 0.0)
+}

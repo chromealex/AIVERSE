@@ -1,0 +1,131 @@
+// C functions of the pictures of volumes (volume_pictures.fdg). `door` is that of the graphics device (engine/compute/fledge/DeviceDoor.h). `s`,
+// `views` and `shares` are what an owner keeps: the row of volume_pictures.fdg and that of volume_times.fdg, seen as longs and as f64.
+//
+// `ask` is the owner: 0 is there an account of memory, 1 reserve, 2 give back, 3 collect, 4 take in the times of the card, 5 begin one, 6 end it,
+// 7 forget it. `time` gives the milliseconds of one, 0 for a wrong one, below 0 for none yet.
+use gpu
+use records as rec
+use volume_draw
+use volume_pictures as pictures
+use volume_times as times
+
+// Places in `f`, `w` and `i`: the same words, seen as f32, u32 and int.
+const _NEAR = 32
+const _FROM = 48
+const _SUN = 51
+const _EMBERS = 58
+const _WIDTH = 61
+const _FAR = 65
+const _STEPS = 70
+const _POLICY = 79
+const _TIMES = 90
+const _LOOK = 94
+const _SOUND = 108
+
+fn _owner(door: ptr, s, views: [long], shares: [f64], ask: fn(int, long, long) -> long, time: fn(long) -> f64, kernel: fn(int) -> ptr) -> pictures.Owner {
+	return pictures.Owner {
+		g: gpu.Gpu { door }, s,
+		account: pictures.Account {
+			is_there: () => ask(0, 0, 0)!=0, reserve: n => ask(1, n, 0)!=0, give_back: (n, frame) => _tell(ask, 2, n, frame), collect: frame => _tell(ask, 3, frame, 0)
+		},
+		clock: times.Clock { poll: () => _tell(ask, 4, 0, 0), start: () => ask(5, 0, 0), stop: () => _tell(ask, 6, 0, 0), cancel: tag => _tell(ask, 7, tag, 0), take: time },
+		views: times.Views { longs: views, floats: shares }, kernel
+	}
+}
+
+fn _tell(ask: fn(int, long, long) -> long, what: int, a, b: long) { let _ = ask(what, a, b) }
+
+fn _frame(f: [f32], i: [int]) -> pictures.Frame {
+	return pictures.Frame {
+		view: f[0..16], inverse: f[16.._NEAR], near: f[_NEAR.._FROM], from: vec3(f[_FROM], f[_FROM+1], f[_FROM+2]), sun: f[_SUN.._EMBERS], embers: f[_EMBERS.._WIDTH],
+		width: i[_WIDTH], height: i[_WIDTH+1], scene: i[_WIDTH+2], depth: i[_WIDTH+3]
+	}
+}
+
+fn _wish(f: [f32], w: [u32], i: [int], key: long, target: f64) -> pictures.Wish {
+	return pictures.Wish {
+		far: f[_FAR], ambient: f[_FAR+1], shadow_reach: f[_FAR+2], lean: f[_FAR+3], fill: f[_FAR+4], steps: i[_STEPS], shadows: i[_STEPS+1], hot: i[_STEPS+2],
+		least: i[_STEPS+3], uses_cells: i[_STEPS+4]!=0, always_cells: i[_STEPS+5]!=0, filtered: i[_STEPS+6]!=0, filtered_first: i[_STEPS+7]!=0, before: i[_STEPS+8],
+		policy: rec.Row { f: f[_POLICY.._TIMES], w: w[_POLICY.._TIMES] }, key,
+		times: times.Policy { target, is_on: i[_TIMES]!=0, oldest: i[_TIMES+1], slow: i[_TIMES+2], fast: i[_TIMES+3] }
+	}
+}
+
+// `gas`: low corner, size of a cell, cells along a side (0: none), how it mixes (8).
+fn _gas(gas: [f32], cells: int, seconds: f32) -> pictures.Gas {
+	return pictures.Gas {
+		low: vec3(gas[0], gas[1], gas[2]), cell: gas[3], n: int(gas[4]), cells, mixing: gas[5..13], seconds
+	}
+}
+
+// `to`: the picture and the detail that was taken.
+fn _give(d: pictures.Drawing, to: [int]) -> str {
+	to[0] = d.picture
+	to[1] = d.tier
+	return d.error
+}
+
+@export(nemi_fdg_volume_lamp_fits) fn volume_lamp_fits(lamp: [f32]) -> bool = pictures.is_lamp(lamp, 0)
+@export(nemi_fdg_volume_wish_fits) fn volume_wish_fits(f: [f32], w: [u32], i: [int], key: long, target: f64, lamps: [f32]) -> bool = pictures.is_wish(_wish(f, w, i, key, target), lamps)
+@export(nemi_fdg_volume_can_draw) fn volume_can_draw(door: ptr) -> bool = pictures.is_able(gpu.Gpu { door })
+@export(nemi_fdg_volume_tint) fn volume_tint(look, by, to: [f32]) { pictures.tint(look, by, to) }
+
+@export(nemi_fdg_volume_show_gas) fn volume_show_gas(
+	door: ptr, s, views: [long], shares: [f64], ask: fn(int, long, long) -> long, time: fn(long) -> f64, kernel: fn(int) -> ptr, f: [f32], w: [u32], i: [int], key: long,
+	target: f64, lamps, gas: [f32], cells: int, seconds: f32, to: [int]
+) -> str {
+	let o = _owner(door, s, views, shares, ask, time, kernel)
+	let wish = _wish(f, w, i, key, target)
+	return _give(pictures.draw_gas(o, _gas(gas, cells, seconds), _frame(f, i), wish, f[_LOOK.._SOUND], lamps, i[_SOUND]!=0&&pictures.is_wish(wish, lamps)), to)
+}
+
+// `rf` and `rw`: the definition of the shapes, a row of volume_records.fdg.
+@export(nemi_fdg_volume_show_shapes) fn volume_show_shapes(
+	door: ptr, s, views: [long], shares: [f64], ask: fn(int, long, long) -> long, time: fn(long) -> f64, kernel: fn(int) -> ptr, f: [f32], w: [u32], i: [int], key: long,
+	target: f64, lamps, gas: [f32], cells: int, rf: [f32], rw: [u32], seconds, level: f32, to: [int]
+) -> str {
+	let o = _owner(door, s, views, shares, ask, time, kernel)
+	let wish = _wish(f, w, i, key, target)
+	let is_sound = i[_SOUND]!=0&&pictures.is_wish(wish, lamps)
+	let shapes = rec.Row { f: rf, w: rw }
+	let look = f[_LOOK.._SOUND]
+	if gas[4]==0.0 { return _give(pictures.draw_shapes(o, shapes, seconds, level, none, _frame(f, i), wish, look, lamps, is_sound), to) }
+	return _give(pictures.draw_shapes(o, shapes, seconds, level, _gas(gas, cells, 0.0), _frame(f, i), wish, look, lamps, is_sound), to)
+}
+
+// Whether several effects can be drawn at all; "" if so.
+@export(nemi_fdg_volume_many_fault) fn volume_many_fault(door: ptr, s: [long], f: [f32], w: [u32], i: [int], key: long, target: f64, lamps: [f32], own_filters: bool) -> str {
+	let o = _owner(door, s, [], [], (a, b, c) => 0, t => 0.0, n => door)
+	return pictures.many_fault(o, _frame(f, i), i[_SOUND]!=0&&pictures.is_wish(_wish(f, w, i, key, target), lamps), own_filters)
+}
+
+// `rows`, `masks`, `counts` and `box` are those of flame_batch.fdg.
+@export(nemi_fdg_volume_show_many) fn volume_show_many(
+	door: ptr, s, views: [long], shares: [f64], ask: fn(int, long, long) -> long, time: fn(long) -> f64, kernel: fn(int) -> ptr, f: [f32], w: [u32], i: [int], key: long,
+	target: f64, lamps, rows, masks: [f32], counts: [u32], box: [f32], to: [int]
+) -> str {
+	let o = _owner(door, s, views, shares, ask, time, kernel)
+	return _give(pictures.draw_many(o, rows, masks, counts, box, _frame(f, i), _wish(f, w, i, key, target), f[_LOOK.._SOUND], lamps), to)
+}
+
+@export(nemi_fdg_volume_shut) fn volume_shut(
+	door: ptr, s, views: [long], shares: [f64], ask: fn(int, long, long) -> long, time: fn(long) -> f64, kernel: fn(int) -> ptr
+) {
+	pictures.shut_down(_owner(door, s, views, shares, ask, time, kernel))
+}
+// Onto a copy of the picture of a scene. `ask` without its times.
+@export(nemi_fdg_volume_draw_over) fn volume_draw_over(
+	door: ptr, s: [long], ask: fn(int, long, long) -> long, width, height, light, depth: int, show: fn(int) -> bool, to: [int]
+) -> str {
+	return _give(pictures.draw_over(_owner(door, s, [], [], ask, t => 0.0, n => door), width, height, light, depth, show), to)
+}
+@export(nemi_fdg_volume_drop_over) fn volume_drop_over(door: ptr, s: [long], ask: fn(int, long, long) -> long) {
+	pictures.drop_picture(_owner(door, s, [], [], ask, t => 0.0, n => door))
+}
+@export(nemi_fdg_volume_release_times) fn volume_release_times(
+	door: ptr, s, views: [long], shares: [f64], ask: fn(int, long, long) -> long, time: fn(long) -> f64, kernel: fn(int) -> ptr, key: long
+) {
+	let o = _owner(door, s, views, shares, ask, time, kernel)
+	times.release(o.views, key, o.clock)
+}
+@export(nemi_fdg_volume_undoes) fn volume_undoes(a, b: [f32], slack: f32) -> bool = volume_draw.undoes(a, b, slack)

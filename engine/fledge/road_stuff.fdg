@@ -1,0 +1,98 @@
+// What the materials of roads look like, numbered as in road_mesh.fdg and RoadView::Mat, and what the bridges of roads are made of.
+use math
+use road_mesh
+
+value struct RoadStuff {
+	red, green, blue, alpha, rough, metal: f32
+	light_red, light_green, light_blue, light: f32
+	tinted: bool // the colours of the corners count
+	see_through, shadow: bool
+}
+
+const _WHITE = 8
+const _YELLOW = 9
+const _SOIL = 15
+
+let _NAMES = [
+	"asphalt", "concrete", "cobble", "paving", "gravel", "dirt", "grass", "curb", "marking", "marking_yellow", "metal", "wood", "leaves", "bark", "lamp", "soil", "bridge",
+	"hedge", "dark", "signal_red", "signal_amber", "signal_green", "sign_red", "glass", "asphalt_worn"
+]
+
+// Roughness, red, green, blue.
+let _LOOKS: [f32] = [
+	0.86, 1.0, 1.0, 1.0, 0.8, 1.0, 1.0, 1.0, 0.75, 1.0, 1.0, 1.0, 0.8, 1.0, 1.0, 1.0, 0.95, 1.0, 1.0, 1.0,
+	0.97, 1.0, 1.0, 1.0, 0.95, 1.0, 1.0, 1.0, 0.7, 1.08, 1.08, 1.08, 0.55, 0.85, 0.85, 0.82, 0.55, 0.85, 0.58, 0.08,
+	0.42, 0.55, 0.57, 0.6, 0.85, 0.30, 0.20, 0.12, 0.9, 0.13, 0.30, 0.08, 0.95, 0.22, 0.15, 0.09, 0.3, 1.0, 0.95, 0.85,
+	0.9, 1.0, 1.0, 1.0, 0.82, 0.92, 0.92, 0.92, 0.95, 0.10, 0.25, 0.07, 0.6, 0.08, 0.08, 0.09, 0.25, 0.5, 0.03, 0.02,
+	0.25, 0.35, 0.2, 0.02, 0.25, 0.02, 0.25, 0.08, 0.4, 0.55, 0.03, 0.03, 0.1, 0.55, 0.7, 0.75, 0.92, 1.0, 1.0, 1.0
+]
+
+fn name(mat: int) -> str = mat>=0&&mat<len(_NAMES) ? "road_"+_NAMES[mat] : ""
+
+fn look(mat: int) -> RoadStuff {
+	let known = mat>=0&&mat<len(_NAMES)
+	let i = known ? mat*4 : _SOIL*4
+	let glass = mat==road_mesh.GLASS
+	let lamp = mat==road_mesh.GLOW
+	let red = mat==road_mesh.RED
+	return RoadStuff {
+		red: _LOOKS[i+1], green: _LOOKS[i+2], blue: _LOOKS[i+3], alpha: glass ? 0.35 : 1.0, rough: _LOOKS[i],
+		metal: mat==road_mesh.METAL ? 0.85 : glass ? 0.2 : 0.0,
+		light_red: lamp||red ? 1.0 : 0.0, light_green: lamp ? 0.85 : red ? 0.08 : 0.0, light_blue: lamp ? 0.6 : red ? 0.04 : 0.0,
+		light: lamp ? 2.0 : red ? 1.2 : 1.0, tinted: mat==road_mesh.ASPHALT||mat==road_mesh.WORN, see_through: glass, shadow: !lamp&&!glass
+	}
+}
+
+// ---- bridges
+
+// In metres. `open`: how far a bridge that moves is open.
+value struct RoadBridgeSize {
+	length, wide, high, water, open: f32
+}
+
+// The sizes that the generator of bridges can build.
+fn bridge_size(s: RoadBridgeSize) -> RoadBridgeSize {
+	let high: f32 = math.clamp(s.high, 2.2, 45.0)
+	return RoadBridgeSize {
+		length: math.clamp(s.length, 12.0, 320.0), wide: math.clamp(s.wide, 4.0, 36.0), high, water: math.clamp(s.water, 0.0, max(0.0, high-1.0)), open: math.clamp(s.open, 0.0, 1.0)
+	}
+}
+
+// What it is built of: names that the generator knows, and red, green, blue, metal, roughness for each.
+let _PARTS = ["concrete", "steel", "pad", "stone", "timber", "light", "glass"]
+let _PART_LOOKS: [f32] = [
+	0.56, 0.56, 0.54, 0.04, 0.86, 0.22, 0.25, 0.29, 0.78, 0.42, 0.16, 0.17, 0.18, 0.02, 0.90, 0.52, 0.50, 0.46, 0.02, 0.92,
+	0.38, 0.26, 0.16, 0.02, 0.82, 0.95, 0.90, 0.72, 0.05, 0.25, 0.16, 0.24, 0.30, 0.18, 0.14
+]
+
+fn part_name(i: int) -> str = i>=0&&i<len(_PARTS) ? _PARTS[i] : ""
+
+fn part_look(i: int) -> RoadStuff {
+	let k = i*5
+	let lamp = _PARTS[i]=="light"
+	return RoadStuff {
+		red: _PART_LOOKS[k], green: _PART_LOOKS[k+1], blue: _PART_LOOKS[k+2], alpha: 1.0, rough: _PART_LOOKS[k+4], metal: _PART_LOOKS[k+3],
+		light_red: lamp ? 1.0 : 0.0, light_green: lamp ? 0.92 : 0.0, light_blue: lamp ? 0.72 : 0.0, light: lamp ? 2.0 : 1.0,
+		tinted: false, see_through: false, shadow: true
+	}
+}
+
+// The material of the roads that a part of a bridge is drawn with.
+fn part_stuff(name: str) -> int = match name {
+	"steel" => road_mesh.DARK
+	"trim" => road_mesh.DARK
+	"iron" => road_mesh.DARK
+	"pad" => road_mesh.ASPHALT
+	"asphalt" => road_mesh.ASPHALT
+	"stone" => road_mesh.COBBLE
+	"timber" => road_mesh.WOOD
+	"light" => road_mesh.GLOW
+	"glass" => road_mesh.GLASS
+	_ => road_mesh.BRIDGE
+}
+
+test "every material has a look" {
+	assert len(_NAMES)==road_mesh.WORN+1&&len(_LOOKS)==4*len(_NAMES)&&len(_PART_LOOKS)==5*len(_PARTS)
+	assert name(_WHITE)=="road_marking"&&name(_YELLOW)=="road_marking_yellow"&&name(99)==""
+	assert look(road_mesh.GLASS).see_through&&look(99).rough==look(_SOIL).rough
+}

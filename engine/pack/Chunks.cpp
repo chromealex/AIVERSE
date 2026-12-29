@@ -1,8 +1,10 @@
+// Files, hashes and transfers; what is fetched next and from where is engine/fledge/chunk_loads.fdg.
 #include "Chunks.h"
 #include "FileCopy.h"
+#include "engine/fledge/Call.h"
 
 #include <algorithm>
-#include <cstring>
+#include <exception>
 #include <filesystem>
 
 namespace fs = std::filesystem;
@@ -10,15 +12,18 @@ namespace fs = std::filesystem;
 namespace nemi::pack {
 
 namespace {
+using namespace fledge::detail;
 
-std::string hashHex(uint64_t v) {
-    char b[17];
-    std::snprintf(b, sizeof b, "%016llx", static_cast<unsigned long long>(v));
-    return b;
+std::string contentName(const Pack& pack) {
+    const ThreadMemory memory;
+    return text(nemi_fdg_chunk_content_name(int64_t(pack.contentHash())));
 }
 
-void replaceAll(std::string& s, const std::string& a, const std::string& b) {
-    for (size_t p = 0; (p = s.find(a, p)) != std::string::npos; p += b.size()) s.replace(p, a.size(), b);
+size_t hashPiece(std::FILE* f, Sha256& sha, size_t most) {
+    std::vector<char> buf(most);
+    const size_t n = std::fread(buf.data(), 1, buf.size(), f);
+    sha.update(buf.data(), n);
+    return n;
 }
 
 class Finished final : public Download {
@@ -37,16 +42,9 @@ private:
 
 } // namespace
 
-const char* statusName(ChunkManager::Status s) {
-    switch (s) {
-    case ChunkManager::Status::NotDownloaded: return "not downloaded";
-    case ChunkManager::Status::Queued: return "queued";
-    case ChunkManager::Status::Downloading: return "downloading";
-    case ChunkManager::Status::Verifying: return "verifying";
-    case ChunkManager::Status::Ready: return "ready";
-    case ChunkManager::Status::Failed: return "failed";
-    }
-    return "?";
+std::string statusName(ChunkManager::Status s) {
+    const ThreadMemory memory;
+    return text(nemi_fdg_chunk_state_name(int32_t(s)));
 }
 
 std::unique_ptr<Download> fetchFile(const std::string& url, const std::string& destPath, std::string& error) {
@@ -70,25 +68,25 @@ ChunkManager::ChunkManager() {
 void ChunkManager::clear() {
     for (auto& it : items_) if (it->verifyFile) std::fclose(it->verifyFile);
     items_.clear();
+    loads_.clear();
 }
 
 std::string ChunkManager::cachePath(const Pack& pack, size_t index) const {
-    return (fs::path(cacheDir_) / hashHex(pack.contentHash()) / pack.chunks()[index - 1].file).string();
+    return (fs::path(cacheDir_) / contentName(pack) / pack.chunks()[index - 1].file).string();
 }
 
 std::string ChunkManager::url(const std::string& source, const Pack& pack, size_t index) const {
-    std::string u = source;
-    const std::string& file = pack.chunks()[index - 1].file;
-    replaceAll(u, "{hash}", hashHex(pack.contentHash()));
-    if (u.find("{file}") != std::string::npos) replaceAll(u, "{file}", file);
-    else u += (u.empty() || u.back() == '/' || u.back() == '\\' ? "" : "/") + file;
-    return u;
+    const std::string content = contentName(pack);
+    const ThreadMemory memory;
+    return text(nemi_fdg_chunk_address(given(source), given(content), given(pack.chunks()[index - 1].file)));
 }
 
 FetchFn ChunkManager::fetcherFor(const std::string& u) const {
-    size_t p = u.find("://");
-    std::string scheme = p == std::string::npos ? "file" : u.substr(0, p);
-    for (char& c : scheme) c = char(std::tolower(static_cast<unsigned char>(c)));
+    std::string scheme;
+    {
+        const ThreadMemory memory;
+        scheme = text(nemi_fdg_chunk_scheme(given(u)));
+    }
     auto it = schemes_.find(scheme);
     return it == schemes_.end() ? FetchFn{} : it->second;
 }
@@ -98,6 +96,8 @@ void ChunkManager::addPack(Pack& pack) {
         auto it = std::make_unique<Item>();
         it->pack = &pack;
         it->index = i;
+        Load load;
+        load.size = int64_t(it->info().size);
         if (!cacheDir_.empty()) {
             // A cached chunk was verified when it was downloaded; size + header catch truncation
             // and leftovers of other builds.
@@ -106,159 +106,122 @@ void ChunkManager::addPack(Pack& pack) {
             if (fs::is_regular_file(path, ec)) {
                 auto src = openFileSource(path);
                 std::string err;
-                if (src && pack.attachChunk(i, std::move(src), &err)) it->status = Status::Ready;
+                if (src && pack.attachChunk(i, std::move(src), &err)) load.status = Status::Ready;
                 else fs::remove(path, ec);
             }
         }
         items_.push_back(std::move(it));
+        loads_.push_back(load);
     }
 }
 
 void ChunkManager::request(const Pack& pack, size_t index) {
-    for (auto& it : items_)
-        if (it->pack == &pack && it->index == index && (it->status == Status::NotDownloaded || it->status == Status::Failed)) {
-            it->status = Status::Queued;
-            it->sourceIndex = 0;
-            it->error.clear();
-        }
+    for (size_t i = 0; i < items_.size(); ++i)
+        if (items_[i]->pack == &pack && items_[i]->index == index && nemi_fdg_chunk_wish(items(std::span(loads_)), int32_t(i))) items_[i]->error.clear();
 }
 
 void ChunkManager::requestAll() {
     for (auto& it : items_) request(*it->pack, it->index);
 }
 
-void ChunkManager::start(Item& it) {
-    const ChunkInfo& info = it.pack->chunks()[it.index - 1];
-    if (cacheDir_.empty()) { it.status = Status::Failed; it.error = "no cache folder for downloads"; return; }
+bool ChunkManager::start(Item& it, size_t source) {
+    if (cacheDir_.empty()) return it.error = "no cache folder for downloads", false;
     std::string final = cachePath(*it.pack, it.index);
     std::error_code ec;
     fs::create_directories(fs::path(final).parent_path(), ec);
     it.partPath = final + ".part";
-    while (it.sourceIndex < sources_.size()) {
-        std::string u = url(sources_[it.sourceIndex], *it.pack, it.index);
-        FetchFn f = fetcherFor(u);
-        std::string err;
-        it.dl = f ? f(u, it.partPath, err) : nullptr;
-        if (it.dl) { it.status = Status::Downloading; return; }
-        it.error = info.file + ": " + (f ? err : "no fetcher for " + u);
-        ++it.sourceIndex;
-    }
-    it.status = Status::Failed;
-    if (it.error.empty()) it.error = info.file + ": no content sources configured";
-}
-
-void ChunkManager::attach(Item& it, const std::string& path) {
+    const std::string u = url(sources_[source], *it.pack, it.index);
+    const FetchFn f = fetcherFor(u);
     std::string err;
-    auto src = openFileSource(path);
-    if (src && it.pack->attachChunk(it.index, std::move(src), &err)) { it.status = Status::Ready; return; }
-    it.status = Status::Failed;
-    it.error = err.empty() ? "cannot open " + path : err;
+    it.dl = f ? f(u, it.partPath, err) : nullptr;
+    if (!it.dl) it.error = it.info().file + ": " + (f ? err : "no fetcher for " + u);
+    return it.dl != nullptr;
 }
 
-void ChunkManager::finishVerify(Item& it, bool ok, const std::string& err) {
-    if (it.verifyFile) { std::fclose(it.verifyFile); it.verifyFile = nullptr; }
-    it.sha.reset();
+int64_t ChunkManager::store(Item& it) {
+    std::fclose(it.verifyFile);
+    it.verifyFile = nullptr;
+    const std::string final = cachePath(*it.pack, it.index);
     std::error_code ec;
-    if (ok) {
-        std::string final = cachePath(*it.pack, it.index);
-        fs::rename(it.partPath, final, ec);
-        if (ec) { fs::remove(final, ec); fs::rename(it.partPath, final, ec); }
-        if (!ec) { attach(it, final); return; }
-        it.error = "cannot store " + final;
-    } else {
-        it.error = err;
+    fs::rename(it.partPath, final, ec);
+    if (ec) { fs::remove(final, ec); fs::rename(it.partPath, final, ec); }
+    if (ec) return it.error = "cannot store " + final, 2;
+    std::string err;
+    auto src = openFileSource(final);
+    if (src && it.pack->attachChunk(it.index, std::move(src), &err)) return 1;
+    it.error = err.empty() ? "cannot open " + final : err;
+    return 0;
+}
+
+void ChunkManager::drop(Item& it) {
+    if (it.verifyFile) std::fclose(it.verifyFile);
+    it.verifyFile = nullptr;
+    std::error_code ec;
+    fs::remove(it.partPath, ec);
+}
+
+int64_t ChunkManager::answer(int what, Item& it, int64_t n) {
+    switch (what) {
+    case LoadAsk_START: return start(it, size_t(n));
+    case LoadAsk_LOADED: {
+        if (!it.dl->done()) return 0;
+        const bool ok = it.dl->ok();
+        if (!ok) it.error = it.info().file + ": " + it.dl->error();
+        it.dl.reset();
+        return ok ? 1 : 2;
     }
-    fs::remove(it.partPath, ec);       // bad data: never resume from it
-    ++it.sourceIndex;                  // next mirror
-    it.status = Status::Queued;
-    if (it.sourceIndex >= sources_.size()) it.status = Status::Failed;
+    case LoadAsk_OPEN:
+        it.verifyFile = std::fopen(it.partPath.c_str(), "rb");
+        it.sha = std::make_unique<Sha256>();
+        return it.verifyFile != nullptr;
+    case LoadAsk_READ: return int64_t(hashPiece(it.verifyFile, *it.sha, size_t(n)));
+    case LoadAsk_MATCHES: return it.sha->finish() == it.info().sha256;
+    case LoadAsk_STORE: return store(it);
+    default: return drop(it), 0;
+    }
 }
 
 void ChunkManager::poll() {
-    int active = 0;
-    for (auto& p : items_) if (p->status == Status::Downloading || p->status == Status::Verifying) ++active;
-    for (auto& p : items_) {
-        Item& it = *p;
-        const ChunkInfo& info = it.pack->chunks()[it.index - 1];
-        switch (it.status) {
-        case Status::Queued:
-            if (active < maxParallel_) { start(it); if (it.status == Status::Downloading) ++active; }
-            break;
-        case Status::Downloading:
-            if (!it.dl->done()) break;
-            if (!it.dl->ok()) {
-                it.error = info.file + ": " + it.dl->error();
-                it.dl.reset();
-                ++it.sourceIndex;
-                it.status = it.sourceIndex < sources_.size() ? Status::Queued : Status::Failed;
-                --active;
-                break;
-            }
-            it.dl.reset();
-            it.verifyFile = std::fopen(it.partPath.c_str(), "rb");
-            if (!it.verifyFile) { finishVerify(it, false, info.file + ": downloaded file vanished"); break; }
-            it.sha = std::make_unique<Sha256>();
-            it.verified = 0;
-            it.status = Status::Verifying;
-            [[fallthrough]];
-        case Status::Verifying: {
-            std::vector<char> buf(1u << 16);
-            uint64_t budget = verifyStep_;
-            while (budget) {
-                size_t n = std::fread(buf.data(), 1, std::min<uint64_t>(buf.size(), budget), it.verifyFile);
-                if (n == 0) break;
-                it.sha->update(buf.data(), n);
-                it.verified += n;
-                budget -= n;
-                if (it.verified > info.size) break;
-            }
-            if (budget && (std::feof(it.verifyFile) || it.verified > info.size)) {
-                if (it.verified != info.size) finishVerify(it, false, info.file + ": size " + std::to_string(it.verified) + " != " + std::to_string(info.size));
-                else if (it.sha->finish() != info.sha256) finishVerify(it, false, info.file + ": SHA-256 mismatch (corrupt or tampered)");
-                else finishVerify(it, true, "");
-                if (it.status != Status::Verifying) --active;
-            }
-            break;
-        }
-        default: break;
-        }
+    if (std::none_of(loads_.begin(), loads_.end(), [](const Load& l) { return l.status == Status::Queued || l.status == Status::Downloading || l.status == Status::Verifying; })) return;
+    struct Round { ChunkManager& all; std::exception_ptr thrown; } round{*this, {}};
+    GivenTexts names;
+    for (const auto& it : items_) names.list.push_back(given(it->info().file));
+    {
+        const ThreadMemory memory;
+        nemi_fdg_chunk_round(items(std::span(loads_)), names, cacheDir_.empty() ? 1 : int32_t(sources_.size()), maxParallel_, int64_t(verifyStep_),
+                             {[](void* r, uint8_t what, int32_t i, int64_t n) -> int64_t {
+                                  auto& to = *static_cast<Round*>(r);
+                                  try { return to.all.answer(what, *to.all.items_[size_t(i)], n); }
+                                  catch (...) { to.thrown = std::current_exception(); return 0; }
+                              }, &round},
+                             {[](void* r, int32_t i, fl_str why) { static_cast<Round*>(r)->all.items_[size_t(i)]->error = text(why); }, &round});
     }
+    if (round.thrown) std::rethrow_exception(round.thrown);
+}
+
+std::vector<ChunkManager::Load> ChunkManager::standing() const {
+    std::vector<Load> out = loads_;
+    for (size_t i = 0; i < out.size(); ++i) {
+        Load& l = out[i];
+        if (l.status == Status::Ready) l.bytes = l.size;
+        else if (l.status != Status::Verifying) l.bytes = items_[i]->dl ? int64_t(items_[i]->dl->bytes()) : 0;
+    }
+    return out;
 }
 
 ChunkManager::Progress ChunkManager::progress() const {
-    Progress pr;
-    for (auto& p : items_) {
-        const ChunkInfo& info = p->pack->chunks()[p->index - 1];
-        ++pr.chunks;
-        switch (p->status) {
-        case Status::Ready: ++pr.ready; pr.bytesTotal += info.size; pr.bytesReady += info.size; break;
-        case Status::Queued: pr.bytesTotal += info.size; pr.busy = true; break;
-        case Status::Downloading:
-            ++pr.active; pr.busy = true; pr.bytesTotal += info.size;
-            pr.bytesReady += std::min(info.size, p->dl ? p->dl->bytes() : 0) / 2;   // download = first half
-            break;
-        case Status::Verifying:
-            ++pr.active; pr.busy = true; pr.bytesTotal += info.size;
-            pr.bytesReady += info.size / 2 + std::min(info.size, p->verified) / 2;
-            break;
-        case Status::Failed: ++pr.failed; break;
-        default: break;
-        }
-    }
-    return pr;
+    auto now = standing();
+    const ThreadMemory memory;
+    const auto t = nemi_fdg_chunk_totals(items(std::span(now)));
+    return {size_t(t.chunks), size_t(t.ready), size_t(t.active), size_t(t.failed), uint64_t(t.total), uint64_t(t.here), t.busy};
 }
 
 std::vector<ChunkManager::ChunkView> ChunkManager::chunks() const {
     std::vector<ChunkView> out;
-    for (auto& p : items_) {
-        ChunkView v;
-        v.pack = p->pack;
-        v.index = p->index;
-        v.info = &p->pack->chunks()[p->index - 1];
-        v.status = p->status;
-        v.bytes = p->status == Status::Ready ? v.info->size : p->status == Status::Verifying ? p->verified : p->dl ? p->dl->bytes() : 0;
-        v.error = p->error;
-        out.push_back(v);
+    const auto now = standing();
+    for (size_t i = 0; i < now.size(); ++i) {
+        const Item& it = *items_[i];
+        out.push_back({it.pack, it.index, &it.info(), now[i].status, uint64_t(now[i].bytes), it.error});
     }
     return out;
 }
@@ -275,8 +238,7 @@ size_t attachChunksNextTo(Pack& p, const std::string& packPath, std::vector<std:
         std::FILE* in = std::fopen(f.string().c_str(), "rb");
         if (!in) { if (problems) problems->push_back(c.file + ": cannot open"); continue; }
         Sha256 sha;
-        std::vector<char> buf(1 << 16);
-        for (size_t n; (n = std::fread(buf.data(), 1, buf.size(), in)) > 0;) sha.update(buf.data(), n);
+        while (hashPiece(in, sha, size_t(1) << 16)) {}
         std::fclose(in);
         if (sha.finish() != c.sha256) { if (problems) problems->push_back(c.file + ": SHA-256 mismatch"); continue; }
         std::string err;
@@ -287,7 +249,7 @@ size_t attachChunksNextTo(Pack& p, const std::string& packPath, std::vector<std:
 }
 
 ChunkManager::Status ChunkManager::status(const Pack& pack, size_t index) const {
-    for (auto& p : items_) if (p->pack == &pack && p->index == index) return p->status;
+    for (size_t i = 0; i < items_.size(); ++i) if (items_[i]->pack == &pack && items_[i]->index == index) return loads_[i].status;
     return Status::NotDownloaded;
 }
 

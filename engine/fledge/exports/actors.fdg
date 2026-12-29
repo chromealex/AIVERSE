@@ -1,5 +1,6 @@
 // People that are put together from several skeletons and what actors do (engine/character/vivid, engine/actor).
 use authored_ground
+use bridge_water
 use building_route
 use dead_wood
 use decimate
@@ -27,6 +28,7 @@ use house_panes
 use house_rider
 use house_walker
 use land_news
+use leaf_news
 use lift_frame
 use lift_frames
 use lift_passage
@@ -34,6 +36,7 @@ use match_config
 use match_map
 use match_people
 use match_saved
+use meadow_papers
 use model_draft
 use morph_bounds
 use owned_ground
@@ -58,6 +61,8 @@ use sparse_ground
 use vectors
 use wind_sway
 use wood_split
+use world_papers
+use world_tiles
 
 // Walks (engine/character/vivid/HumanWalkPreview.h).
 @export(nemi_fdg_people_walk_roots) fn people_walk_roots(names: [str]) -> [int] = people_walk.roots(names)
@@ -643,3 +648,63 @@ fn _forest(cut, fallen, dead, growing, care, roots: [u64], tick: u64) -> forest_
 ) -> int {
 	return land_news.check(corners, roots, grass, falls, patches, tick, was, now)
 }
+
+// Pieces of a world, bridges in rivers, news about doors (engine/world/fledge/WorldTiles.cpp, engine/buildings/fledge/BridgeWater.cpp).
+@export(nemi_fdg_chunk_good) fn chunk_good(r: [long], edge: long) -> bool = world_tiles.good(r, edge)
+@export(nemi_fdg_chunk_tidy) fn chunk_tidy(r: [long]) -> [long] = world_tiles.tidy(r)
+@export(nemi_fdg_chunk_piece) fn chunk_piece(x, z: long, side: int, edge: long) -> [long] = world_tiles.piece(x, z, side, edge)
+@export(nemi_fdg_chunk_covered) fn chunk_covered(boxes: [real.Fix], x, z, edge: long) -> [long] = world_tiles.covered(boxes, x, z, edge)
+@export(nemi_fdg_chunk_covered_float) fn chunk_covered_float(boxes: [real.Float], x, z, edge: long) -> [long] = world_tiles.covered(boxes, x, z, edge)
+@export(nemi_fdg_chunk_heights) fn chunk_heights(from: [real.Fix], out: [int]) { world_tiles.heights(from, out) }
+@export(nemi_fdg_chunk_heights_float) fn chunk_heights_float(from: [real.Float], out: [int]) { world_tiles.heights(from, out) }
+@export(nemi_fdg_chunk_corners) fn chunk_corners(side, count: int) -> [long] = world_tiles.corners(real.Fix { raw: 0 }, side, count)
+@export(nemi_fdg_chunk_corners_float) fn chunk_corners_float(side, count: int) -> [long] = world_tiles.corners(real.Float { v: 0.0 }, side, count)
+@export(nemi_fdg_chunk_ground) fn chunk_ground(vertices: [f32], scale, east, south: f32) { world_tiles.ground(vertices, scale, east, south) }
+@export(nemi_fdg_chunk_put) fn chunk_put(place, turn, size: vec3) -> mat4 = world_tiles.put(place, turn, size)
+@export(nemi_fdg_chunk_stays) fn chunk_stays(at: mat4, low, high: vec3, side, over: f32) -> bool = world_tiles.stays(at, low, high, side, over)
+@export(nemi_fdg_chunk_region) fn chunk_region(cells: [int], there: [bool], side: int, x0, z0, x1, z1: f64) -> bool {
+	return world_tiles.region_there(cells, there, side, x0, z0, x1, z1)
+}
+@export(nemi_fdg_bridge_pier) fn bridge_pier(p: bridge_water.PierForm, wide, deep: f32, turn: int) -> bridge_water.PierInWater {
+	return bridge_water.pier(p, wide, deep, turn)
+}
+@export(nemi_fdg_bridge_float) fn bridge_float(p: bridge_water.FloatForm, wide, deep: f32, turn: int) -> bridge_water.FloatInWater {
+	return bridge_water.floats(p, wide, deep, turn)
+}
+@export(nemi_fdg_bridge_river) fn bridge_river(
+	a, b: vec2,
+	bank_a, bank_b: f32,
+	ground: fn(f32, f32) -> f32,
+	surface: fn(int, f32, f32, f32) -> vec2
+) -> bridge_water.River {
+	return bridge_water.river(a, b, bank_a, bank_b, ground, surface)
+}
+@export(nemi_fdg_bridge_fits) fn bridge_fits(r: bridge_water.River, bank_a, bank_b, width, clear: f32) -> bridge_water.RiverBridge {
+	return bridge_water.fits(r, bank_a, bank_b, width, clear)
+}
+@export(nemi_fdg_leaf_news) fn leaf_heard(a, b: leaf_news.LeafWas, settled: bool) -> int = leaf_news.news(a, b, settled)
+
+// Papers of a world: its files, the walls and ground of a piece, forest, horizon, meadows
+@export(nemi_fdg_paper_path) fn paper_path(s: str) -> bool = world_papers.safe_path(s)
+@export(nemi_fdg_paper_files) fn paper_files(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str)) -> [long]! = world_papers.files(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell))
+@export(nemi_fdg_paper_files_float) fn paper_files_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str)) -> [long]! = world_papers.files(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell))
+@export(nemi_fdg_paper_solids) fn paper_solids(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), side: int) -> [long]! = world_papers.solids(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), side)
+@export(nemi_fdg_paper_solids_float) fn paper_solids_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), side: int) -> [long]! = world_papers.solids(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), side)
+@export(nemi_fdg_paper_forest) fn paper_forest(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), world, most_cells: long) -> [long]! = world_papers.forest(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), world, most_cells)
+@export(nemi_fdg_paper_forest_float) fn paper_forest_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), world, most_cells: long) -> [long]! = world_papers.forest(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), world, most_cells)
+@export(nemi_fdg_paper_pictured) fn paper_pictured(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), can_read: bool, preset: fn(str) -> int) -> [long]! = world_papers.pictured(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), can_read, preset)
+@export(nemi_fdg_paper_pictured_float) fn paper_pictured_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), can_read: bool, preset: fn(str) -> int) -> [long]! = world_papers.pictured(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), can_read, preset)
+@export(nemi_fdg_paper_tree) fn paper_tree(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), preset: fn(str) -> int, planted: bool, everywhere: long) -> [long]! = world_papers.tree(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), preset, planted, everywhere)
+@export(nemi_fdg_paper_tree_float) fn paper_tree_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), preset: fn(str) -> int, planted: bool, everywhere: long) -> [long]! = world_papers.tree(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), preset, planted, everywhere)
+@export(nemi_fdg_paper_clearings) fn paper_clearings(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), world: long) -> [long]! = world_papers.clearings(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), world)
+@export(nemi_fdg_paper_clearings_float) fn paper_clearings_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), world: long) -> [long]! = world_papers.clearings(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), world)
+@export(nemi_fdg_paper_horizon) fn paper_horizon(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), usual: [long], near: long, qualities: [long]) -> [long]! = world_papers.horizon(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), usual, near, qualities)
+@export(nemi_fdg_paper_horizon_float) fn paper_horizon_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), usual: [long], near: long, qualities: [long]) -> [long]! = world_papers.horizon(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), usual, near, qualities)
+@export(nemi_fdg_paper_shown) fn paper_shown(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), usual: [long]) -> [long]! = world_papers.shown(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), usual)
+@export(nemi_fdg_paper_shown_float) fn paper_shown_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), usual: [long]) -> [long]! = world_papers.shown(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), usual)
+@export(nemi_fdg_paper_stored) fn paper_stored(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), can_read: bool) -> long! = world_papers.stored(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), can_read)
+@export(nemi_fdg_paper_stored_float) fn paper_stored_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), can_read: bool) -> long! = world_papers.stored(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), can_read)
+@export(nemi_fdg_paper_meadow) fn paper_meadow(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), place: str) -> [long]! = meadow_papers.sent(meadow_papers.read(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), place)?)
+@export(nemi_fdg_paper_meadow_float) fn paper_meadow_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), place: str) -> [long]! = meadow_papers.sent(meadow_papers.read(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), place)?)
+@export(nemi_fdg_paper_grass) fn paper_grass(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), place: str) -> [long]! = meadow_papers.one(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), place)
+@export(nemi_fdg_paper_grass_float) fn paper_grass_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), place: str) -> [long]! = meadow_papers.one(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), place)

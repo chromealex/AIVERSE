@@ -330,8 +330,10 @@ fn _put_heights(row: [f32], m: road_mesh.Mesh) {
 			}
 		}
 	}
-	push(row, f32(len(tiles)))
-	for key in keys(tiles) {
+	let order = keys(tiles)
+	sort(order) // road_rain.height searches
+	push(row, f32(len(order)))
+	for key in order {
 		push(row, f32(int(key>>32)))
 		push(row, f32(int(key<<32>>32)))
 		for h in tiles[key] { push(row, f32(h)) }

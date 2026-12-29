@@ -309,7 +309,10 @@ fn service(all: json.Value, picked: [str], state: json.Value, commit: fn(long, j
 // A service without a store behind it. `draw` gives a number from 1 to n by chance.
 fn plain(all: json.Value, picked: [str], draw: fn(long) -> long) -> Service!base.Refusal = service(all, picked, json.Null, (revision, rows) => true, draw)
 
-fn _draft(state: json.Value) -> base.Draft = base.draft((part, key) => base.copy_of(section(state, part)[key]), part => base.names(section(state, part)))
+// The same to read: nothing is made.
+fn _kept(s: json.Value, name: str) -> json.Value = starts_with(name, "live/") ? s["live"][name[5..]] : s[name]
+
+fn _draft(state: json.Value) -> base.Draft = base.draft((part, key) => base.copy_of(_kept(state, part)[key]), part => base.names(_kept(state, part)))
 
 fn execute(s: Service, who: base.Caller, q: base.Request, now: long) -> base.Answer {
 	let d = _draft(s.state)

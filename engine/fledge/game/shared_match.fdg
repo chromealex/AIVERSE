@@ -237,9 +237,7 @@ fn character_in_sight(g: game.Game, from: vec.V3, target_: pools.Entity) -> bool
 	}
 	// Chest of the shooter to chest of the character, wherever it stands (a roof, a storey).
 	let up = vec.V3 { x: num.zero(), y: num.one(), z: num.zero() }
-	let host = host_systems2(g)
-	let characters = outside.system_registration_characters(g, host)
-	return outside.system_registration_line_clear(host, from+up, characters[g.character_unit.data[c].slot-1].pos+up)
+	return outside.character_seen(pairs.the(g.core.script), g.character_unit.data[c].slot, from+up)
 }
 
 fn sys_shared_damage(g: game.Game) {

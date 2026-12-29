@@ -290,4 +290,30 @@ old materials, links, a busy lock), the same. Differences: a PNG has other bytes
 `tests/fledge/editor_ops.cpp` (585 names) and the tests in `material_rules.fdg` pass; `StudioSession.cpp` and `tests_gameplay_kits.cpp`: syntax only.
 Not run: `StudioHost.cpp` (its headers are not here), Windows, macOS, a build of the whole.
 
+## Stage 121: graphs of textures
+
+`texture_graph_ops.fdg` has 24 operations: graphs of textures and MACRO surfaces read, checked, saved, shown and baked, publications that were
+interrupted, materials of baked pictures. `texture_graph_files.fdg` has the files: names, places, which format an output may have, pictures behind no
+link. `MaterialOps.cpp` is now their host: 595 lines of it (of 1,118 before stage 120) became 519 that check and draw a graph with the engine, encode a picture and write
+it in one class, `NewTexture`, where there were five copies. The cache of drawn graphs is `Workspace::textureCache`. The journal of publications waits for
+`fs.sync` of Fledge.
+
+Checked against the old code: 29,016 random calls in 72 projects, answers and files the same. Differences: a wrong name of a texture is said before
+the graph is checked, so the numbers of the cache may differ after such a call; some words of refusals are now the same for all formats; a wrong JSON file
+is named without its path. Pass: `tests/fledge/editor_ops.cpp` (609 names), `tests/vfx_graph_ops_test.cpp`, the tests in the two files. Not run: formats that a program
+outside makes (ASTC, BC7, BC6H), publication of what a graphics card drew, `StudioScene.cpp` and `StudioHost.cpp` (their headers are not here), Windows, macOS, a build of the whole.
+
+Mended on the way: `TextureGraphContainerSource.h` and `Ktx2Libktx.h` called `ktx2_bridge_detail`, which went when `Ktx2Transcode.h` got its Fledge code.
+
+## Stage 122: the folder of Studio plugins
+
+`plugin_files.fdg` reads the folder of plugins, checks the bytes of their files against the manifests, and gives the list of pages, windows, the state for the
+page of Studio, a window, a module, the state of a download. It uses `studio_plugins.fdg`, which had the rules already. `StudioPlugin.cpp` keeps what a program must do by itself:
+where the folder is, loading native modules, their operations, the manager in Python.
+
+Checked against the old code: 400 random folders (pages, panels, native modules, links, damaged and missing files, safe mode, changes between two looks), all
+functions of `StudioPlugin.h` but the manager's, the same. `tests/studio_plugins/loader_test.cpp` and `tests/fledge/editor_ops.cpp` pass.
+`run_standalone.sh` did not link since the rules moved; it has `EditorOps.cpp` now (its first program was built and passes by hand, the script as a whole was not run again). Not run:
+the manager, `StudioHost.cpp`, Windows, macOS, a build of the whole.
+
 Next step: project files, other operations of the editor; collaboration on a map after `engine/collab`; materials and journals after `fs.is_link` of Fledge. The document of a map (`MapDoc.cpp`) goes last: 110 files use it.

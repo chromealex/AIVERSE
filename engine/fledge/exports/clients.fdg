@@ -11,6 +11,7 @@ use client_marks
 use ecology_page
 use game_data
 use game_rows
+use game_texts
 use gameplay_settings
 use headless_report
 use hero_duel
@@ -348,6 +349,20 @@ fn _then(out, more: [str]) -> [str] {
 	if len(files.wanted)>0 { return _then(["need"], files.wanted) }
 	return _then(["done", str(said.code), join(said.out, ""), join(said.notes, "")], said.write)
 }
+
+// The texts of a running game, to be made and called in a memory of its own.
+@export(nemi_fdg_game_texts) fn game_texts_of(tell: fn(str)) -> fn(game_texts.TextsDo, str, str, long) -> long {
+	let t = game_texts.nothing()
+	return (what, a, b, n) => game_texts.operate(t, what, a, b, n, tell)
+}
+@export(nemi_fdg_language_best) fn language_best(wishes, available: [str], otherwise: str) -> str = game_texts.best(wishes, available, otherwise)
+@export(nemi_fdg_language_tags) fn language_tags(raw: [str]) -> [str] = game_texts.tags(raw)
+@export(nemi_fdg_language_offered) fn language_offered(source: str, languages: [str]) -> [str] = game_texts.offered(source, languages)
+@export(nemi_fdg_language_chosen) fn language_chosen(source: str, available: [str], saved: str, system: [str]) -> str {
+	return game_texts.chosen(source, available, saved, system)
+}
+@export(nemi_fdg_language_fonts) fn language_fonts(list: str) -> [str] = game_texts.fonts(list)
+@export(nemi_fdg_language_files) fn language_files(chain, folders: [str]) -> [str] = game_texts.files(chain, folders)
 
 // Mechanics that a game turns on: their settings, bags, places to build, picks, zones (engine/gameplay, engine/strategy).
 @export(nemi_fdg_gameplay_settings) fn gameplay_settings_read(text: str, row: [long]) -> [str] { return gameplay_settings.read(text, row) }

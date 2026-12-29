@@ -51,7 +51,8 @@ void setAndroidJavaVm(void* vm);
 
 class ChunkManager {
 public:
-    enum class Status { NotDownloaded, Queued, Downloading, Verifying, Ready, Failed };
+    enum class Status : int32_t {   // LoadState of engine/fledge/chunk_loads.fdg
+        NotDownloaded, Queued, Downloading, Verifying, Ready, Failed };
     struct ChunkView {
         const Pack* pack = nullptr;
         size_t index = 0;                          // 1-based chunk index in that pack
@@ -95,20 +96,27 @@ private:
     struct Item {
         Pack* pack = nullptr;
         size_t index = 0;
-        Status status = Status::NotDownloaded;
-        size_t sourceIndex = 0;
         std::unique_ptr<Download> dl;
         std::string partPath, error;
         std::unique_ptr<Sha256> sha;
         std::FILE* verifyFile = nullptr;
-        uint64_t verified = 0;
+        const ChunkInfo& info() const { return pack->chunks()[index - 1]; }
     };
-    void start(Item& it);
-    void finishVerify(Item& it, bool ok, const std::string& err);
-    void attach(Item& it, const std::string& path);
+    // Where each item stands: a ChunkLoad of engine/fledge/chunk_loads.fdg, which decides what happens next.
+    struct Load {
+        Status status = Status::NotDownloaded;
+        int32_t source = 0;
+        int64_t bytes = 0, size = 0;
+    };
+    int64_t answer(int what, Item& it, int64_t n);
+    bool start(Item& it, size_t source);
+    int64_t store(Item& it);
+    void drop(Item& it);
+    std::vector<Load> standing() const;   // with what the downloads have by now
     FetchFn fetcherFor(const std::string& url) const;
 
     std::vector<std::unique_ptr<Item>> items_;
+    std::vector<Load> loads_;
     std::vector<std::string> sources_;
     std::map<std::string, FetchFn> schemes_;
     std::string cacheDir_;
@@ -116,7 +124,7 @@ private:
     uint64_t verifyStep_ = 8u << 20;
 };
 
-const char* statusName(ChunkManager::Status s);
+std::string statusName(ChunkManager::Status s);
 
 // Host tools: attaches the chunks of a split pack found next to it (in ./chunks or the same
 // folder) after checking their SHA-256. Returns how many were attached; problems are listed.

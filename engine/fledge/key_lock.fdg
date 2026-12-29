@@ -1,0 +1,120 @@
+// The key of a protected build (engine/pack/ProtectedKey.h): how it lies in the program, and what a key server is asked and answers. Whatever is
+// secret stays in the memory of the host: these functions only write there and make no copies.
+
+use digests
+
+// Whether `order` has each number from 0 up to its length once
+fn is_order(order: [u8]) -> bool {
+	for i in 0..len(order) {
+		if order[i]>=len(order) { return false }
+		for k in 0..i { if order[k]==order[i] { return false } }
+	}
+	return true
+}
+
+// Mixes `order` with random bytes, from place `left` down; gives the place where the bytes ran out, 0 at the end. Bytes that would prefer some places are not used.
+fn shuffle(order: [u8], left: int, random: [u8]) -> int {
+	var i = left
+	for r in random {
+		if i==0 { break }
+		if r>=256-256%(i+1) { continue }
+		let k = r%(i+1)
+		let a = order[i]
+		order[i] = order[k]
+		order[k] = a
+		i--
+	}
+	return i
+}
+
+// Byte i goes to place order[i] under two masks.
+fn lock(out, key, share, order, pad: [u8]) {
+	for i in 0..len(key) { out[order[i]] = key[i]^share[i]^pad[i] }
+}
+
+fn unlock(out, stored, share, order, pad: [u8]) {
+	for i in 0..len(stored) { out[i] = stored[order[i]]^share[i]^pad[i] }
+}
+
+fn mix(out, a, b: [u8]) {
+	for i in 0..len(out) { out[i] = a[i]^b[i] }
+}
+
+// The key server
+
+fn _hex(b: [u8]) -> str = str(digests.hex(b, false))
+
+fn grant_text(build, once, wrapped: [u8]) -> str {
+	return "{\"schema\":1,\"build\":\""+_hex(build)+"\",\"nonce\":\""+_hex(once)+"\",\"wrapped\":\""+_hex(wrapped)+"\"}"
+}
+
+// Letters, digits and . _ - of the name of the game
+fn request_text(build: [u8], game: str) -> str {
+	let name = join(filter(split(game, ""), c => _is_plain(c[0])), "")
+	return "{\"schema\":1,\"build\":\""+_hex(build)+"\",\"game\":\""+name+"\"}"
+}
+
+fn _is_plain(c: int) -> bool = c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='.'||c=='_'||c=='-'
+
+// The value of "name":"..." in a small object; there are only digits in it, so nothing is escaped.
+fn _field(body, name: str) -> str? {
+	let key = "\""+name+"\""
+	let found = find(body, key)
+	if found<0 { return none }
+	var at = _behind_space(body, found+len(key))
+	if at==len(body)||body[at]!=':' { return none }
+	at = _behind_space(body, at+1)
+	if at==len(body)||body[at]!='"' { return none }
+	let rest = body[at+1..]
+	let end = find(rest, "\"")
+	if end<0 { return none }
+	return rest[..end]
+}
+
+fn _behind_space(s: str, from: int) -> int {
+	var at = from
+	while at<len(s)&&(s[at]==32||s[at]==9||s[at]==13||s[at]==10) { at++ }
+	return at
+}
+
+// Reads an answer into `once` and `wrapped`, or says what is wrong with it.
+fn read_grant(body: str, build, once, wrapped: [u8]) -> str {
+	let a = _field(body, "nonce")
+	let b = _field(body, "wrapped")
+	if a==none||b==none { return "key server reply has no nonce/wrapped" }
+	if let other = _field(body, "build") {
+		if other!=_hex(build) { return "key server answered for another build" }
+	}
+	let first: [u8] = array(len(once), 0)
+	if !from_hex(a??"", first)||!from_hex(b??"", wrapped) { return "key server reply is malformed" }
+	for i in 0..len(first) { once[i] = first[i] }
+	return ""
+}
+
+// Fills `out` if `text` has just as many digits; else leaves it.
+fn from_hex(text: str, out: [u8]) -> bool {
+	if len(text)!=len(out)*2 { return false }
+	for c in text { if !(c>='0'&&c<='9'||c>='a'&&c<='f'||c>='A'&&c<='F') { return false } }
+	for i in 0..len(out) { out[i] = _digit(text[i*2])<<4|_digit(text[i*2+1]) }
+	return true
+}
+
+fn _digit(c: int) -> int = c<='9' ? c-'0' : (c|32)-'a'+10
+
+// https with a host, or plain http to this computer
+fn is_server(url: str) -> bool {
+	if len(url)>2048 { return false }
+	for c in url { if c<=32||c>=127||c=='"'||c=='\''||c=='\\'||c=='<'||c=='>' { return false } }
+	if starts_with(url, "https://") { return len(url)>8&&url[8]!='/' }
+	for local in ["http://localhost", "http://127.0.0.1"] {
+		let n = len(local)
+		if starts_with(url, local)&&(len(url)==n||url[n]==':'||url[n]=='/') { return true }
+	}
+	return false
+}
+
+// Why there is no key after an answer with `status`, "" for 200
+fn refusal(status: int, late: bool, error: str) -> str {
+	if status==0 { return late ? "key server did not answer in time" : "no connection to the key server"+(error=="" ? "" : ": "+error) }
+	return status==200 ? "" : $"key server refused activation (HTTP {status})"
+}

@@ -1,8 +1,8 @@
 // Bake folder writer (agent-lightbake): lightmap.json + PNG pages + probes.bin. Host only.
-#include <cstring>
 #include "../data/Json.h"
 #include "BakeScene.h"
-#include "Half.h"
+#include "BakeRows.h"
+#include "engine/fledge/JsonOut.h"
 #if defined(__GNUC__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"   // stb_image_write uses sprintf (deprecated in Apple's SDK)
@@ -27,66 +27,50 @@ std::string png(const std::vector<uint8_t>& rgba, int w, int h) {
                            &out, w, h, 4, rgba.data(), w * 4);
     return out;
 }
-Json num3(float3 v) { Json a = Json::array(); a.push(Json::number(double(v.x), 5)); a.push(Json::number(double(v.y), 5)); a.push(Json::number(double(v.z), 5)); return a; }
 } // namespace
 
 bool saveLightmapData(const std::string& folder, const LightmapData& d, const WriteFn& write, std::string& error) {
-    Json j = Json::object();
-    j.set("version", Json::number(int64_t(1)));
-    j.set("hash", Json::string(hex64(d.hash)));
-    j.set("referenceDaylight", Json::number(double(d.referenceDaylight),7));
-    j.set("directional", Json::fromBool(d.directional));
-    j.set("mode", Json::string(bakedModeName(d.mode)));
-    j.set("rgbmRange", Json::number(double(d.rgbmRange), 4));
-    j.set("intensity", Json::number(double(d.intensity), 4));
-    j.set("shadowColor", num3(d.shadowColor));
-    Json pages = Json::array();
+    using namespace fledge::detail;
+    BakeHead h{};
+    h.hash = d.hash;
+    h.daylight = d.referenceDaylight;
+    h.range = d.rgbmRange;
+    h.strength = d.intensity;
+    h.red = d.shadowColor.x, h.green = d.shadowColor.y, h.blue = d.shadowColor.z;
+    h.mode = int32_t(d.mode);
+    h.directional = d.directional;
+    std::vector<int32_t> pages;
     for (size_t i = 0; i < d.pages.size(); ++i) {
         const auto& p = d.pages[i];
-        Json pj = Json::object();
-        pj.set("width", Json::number(int64_t(p.width)));
-        pj.set("height", Json::number(int64_t(p.height)));
-        const std::string lm = "lm" + std::to_string(i) + ".png";
-        if (!write(folder + "/" + lm, png(p.rgbm, p.width, p.height))) { error = folder + "/" + lm + ": write failed"; return false; }
-        pj.set("lightmap", Json::string(lm));
-        if (!p.mask.empty()) {
-            const std::string mk = "mask" + std::to_string(i) + ".png";
-            if (!write(folder + "/" + mk, png(p.mask, p.width, p.height))) { error = folder + "/" + mk + ": write failed"; return false; }
-            pj.set("mask", Json::string(mk));
-        }
-        pages.push(std::move(pj));
+        auto save = [&](const std::string& path, const std::vector<uint8_t>& rgba) {
+            if (write(path, png(rgba, p.width, p.height))) return true;
+            error = path + ": write failed";
+            return false;
+        };
+        if (!save(folder + "/lm" + std::to_string(i) + ".png", p.rgbm)) return false;
+        if (!p.mask.empty() && !save(folder + "/mask" + std::to_string(i) + ".png", p.mask)) return false;
+        pages.insert(pages.end(), {p.width, p.height, int32_t(!p.mask.empty())});
     }
-    j.set("pages", std::move(pages));
-    Json regions = Json::object();
-    for (const auto& [k, r] : d.regions) {   // std::map: sorted keys, reproducible file
-        Json a = Json::array();
-        a.push(Json::number(int64_t(r.page)));
-        for (float v : r.st) a.push(Json::number(double(v), 7));
-        regions.set(hex64(k), std::move(a));
+    std::vector<BakeSpot> spots;
+    for (const auto& [key, r] : d.regions) {   // std::map: sorted keys, reproducible file
+        BakeSpot& s = spots.emplace_back();
+        s.key = key;
+        s.page = r.page;
+        s.scale = r.st[0], s.scale_y = r.st[1], s.shift = r.st[2], s.shift_y = r.st[3];
     }
-    j.set("regions", std::move(regions));
-    if (d.terrain.page >= 0) {
-        Json t = Json::object();
-        t.set("page", Json::number(int64_t(d.terrain.page)));
-        Json st = Json::array(); for (float v : d.terrain.st) st.push(Json::number(double(v), 7));
-        t.set("st", std::move(st));
-        Json o = Json::array(); o.push(Json::number(double(d.terrain.origin[0]), 4)); o.push(Json::number(double(d.terrain.origin[1]), 4));
-        Json e = Json::array(); e.push(Json::number(double(d.terrain.extent[0]), 4)); e.push(Json::number(double(d.terrain.extent[1]), 4));
-        t.set("origin", std::move(o)); t.set("extent", std::move(e));
-        j.set("terrain", std::move(t));
+    const auto& t = d.terrain;
+    h.page = t.page;
+    h.scale = t.st[0], h.scale_y = t.st[1], h.shift = t.st[2], h.shift_y = t.st[3];
+    h.x = t.origin[0], h.z = t.origin[1], h.width = t.extent[0], h.depth = t.extent[1];
+    const ThreadMemory memory;
+    if (const auto& g = d.probes; !g.empty()) {
+        h.probe_x = g.origin.x, h.probe_y = g.origin.y, h.probe_z = g.origin.z;
+        h.cell_x = g.cell.x, h.cell_y = g.cell.y, h.cell_z = g.cell.z;
+        h.nx = g.nx, h.ny = g.ny, h.nz = g.nz;
+        const auto bin = nemi_fdg_bake_halves(items(std::span(g.coeffs)));
+        if (!write(folder + "/probes.bin", std::string(reinterpret_cast<const char*>(bin.ptr), size_t(bin.len)))) { error = folder + "/probes.bin: write failed"; return false; }
     }
-    if (!d.probes.empty()) {
-        const auto& g = d.probes;
-        Json p = Json::object();
-        p.set("origin", num3(g.origin)); p.set("cell", num3(g.cell));
-        Json dims = Json::array(); dims.push(Json::number(int64_t(g.nx))); dims.push(Json::number(int64_t(g.ny))); dims.push(Json::number(int64_t(g.nz)));
-        p.set("dims", std::move(dims));
-        p.set("file", Json::string("probes.bin"));
-        std::string bin(g.coeffs.size() * 2, '\0');
-        for (size_t i = 0; i < g.coeffs.size(); ++i) { const uint16_t h = floatToHalf(g.coeffs[i]); std::memcpy(&bin[i * 2], &h, 2); }
-        if (!write(folder + "/probes.bin", bin)) { error = folder + "/probes.bin: write failed"; return false; }
-        j.set("probes", std::move(p));
-    }
+    Json j = fledge::jsonFrom(nemi_fdg_bake_written(h, items(std::span(pages)), items(std::span(spots))));
     try { j.set("settings", Json::parse(d.settingsJson)); j.set("stats", Json::parse(d.statsJson)); } catch (...) {}
     if (!write(folder + "/lightmap.json", j.dump(2) + "\n")) { error = folder + "/lightmap.json: write failed"; return false; }
     return true;

@@ -122,6 +122,8 @@ use markup_records
 use markup_words
 use material_library
 use material_ops
+use texture_graph_files
+use texture_graph_ops
 use mechanic_ops
 use map_strew
 use model_part_ops
@@ -160,6 +162,7 @@ use schema_ops
 use script_ops
 use strategic_ops
 use xr_ops
+use plugin_files
 use studio_plugins
 use surface_proxy as proxy
 use terrain_ops
@@ -1734,6 +1737,8 @@ fn _ops(group: str) -> [ops.Op] {
 		"wizard" => wizard_ops.table()
 		"wizard_work" => wizard_work.table()
 		"studio_telemetry" => studio_telemetry.table()
+		"texture_graph_files" => texture_graph_files.table()
+		"textures" => texture_graph_ops.table()
 		"material_library" => material_library.table()
 		"materials" => material_ops.table()
 		"asset_repairs" => asset_repairs.table()
@@ -1751,6 +1756,7 @@ fn _ops(group: str) -> [ops.Op] {
 		"schema" => schema_ops.table()
 		"schema_rules" => schema_ops.rules()
 		"strategic" => strategic_ops.table()
+		"plugin_files" => plugin_files.table()
 		"studio_plugins" => studio_plugins.table()
 		"ui" => ui_ops.table()
 		"branding" => branding_ops.table()

@@ -1,0 +1,210 @@
+// Calls for engine/markup (engine/markup/fledge/Markup.cpp): marks on a picture of a game, and what is told of them.
+use game_data as data
+use markup_changes
+use markup_guide
+use markup_paint
+use markup_picture
+use markup_report
+use markup_shapes
+use markup_story
+use markup_window
+
+fn _marks(tools, counts: [int], points: [f32], notes: [str]) -> markup_shapes.Marks = markup_shapes.Marks { tools, counts, points, notes }
+
+@export(nemi_fdg_mark_point) fn mark_point(r: [f64], x, y: f64, out: [f32]) -> bool = markup_shapes.on_picture(r, x, y, out)
+
+fn _box(b: markup_shapes.MarkBox?, out: [f32]) -> bool {
+	match b {
+		some(b) => {
+			out[0] = b.left
+			out[1] = b.top
+			out[2] = b.right
+			out[3] = b.bottom
+			return true
+		}
+		none => { return false }
+	}
+}
+
+@export(nemi_fdg_mark_bounds) fn mark_bounds(points: [f32], out: [f32]) -> bool = _box(markup_shapes.bounds(points, 0, len(points)/2), out)
+
+@export(nemi_fdg_mark_reach) fn mark_reach(frame: [u64], tool: int, points: [f32], out: [f32]) -> bool = _box(markup_shapes.reach(frame, tool, points, 0, len(points)/2), out)
+
+@export(nemi_fdg_mark_owned_good) fn mark_owned_good(map_, frame: [u64], domain, wanted, covers: int, owners: [u64], bytes, depths: int) -> bool =
+	markup_shapes.owned_good(map_, frame, domain, wanted, covers, owners, bytes, depths)
+
+// Nothing if there is no such mark. Else its shape, pixels, those of nothing, unknown ones, 1 if it was too much work, 1 if a number was wrong; then for each
+// owner world, thing, pixels, pixels with a depth, and the bits of the nearest and farthest depth.
+@export(nemi_fdg_mark_region) fn mark_region(frame: [u64], tool: int, points: [f32], rgba: [u8], depth: [f32], owners, work: [u64], near_far: fn(int, f32, f32)) -> [u64] {
+	let out: [u64] = []
+	match markup_shapes.region(frame, tool, points, 0, len(points)/2, rgba, depth, owners, work) {
+		some(r) => {
+			for v in [u64(r.shape), u64(r.pixels), u64(r.plain), u64(r.unknown), u64(r.too_much ? 1 : 0), u64(r.wrong ? 1 : 0)] { push(out, v) }
+			for i in 0..len(r.hits) {
+				let h = r.hits[i]
+				for v in [h.world, h.thing, u64(h.pixels), u64(h.deep)] { push(out, v) }
+				near_far(i, h.near, h.far)
+			}
+		}
+		none => {}
+	}
+	return out
+}
+
+@export(nemi_fdg_mark_owned) fn mark_owned(drawn, depth: [f32], owners: int, rgba: [u8], out: [f32]) { markup_shapes.owned(drawn, depth, owners, rgba, out) }
+
+@export(nemi_fdg_mark_mask_size) fn mark_mask_size(w, h: long) -> bool = markup_shapes.mask_size(w, h)
+
+@export(nemi_fdg_mark_channel) fn mark_channel(rgba: [u8], which: int, out: [u8]) { markup_shapes.channel(rgba, which, out) }
+
+@export(nemi_fdg_mark_mask_region) fn mark_mask_region(w, h: long, mask: [u8], x0, y0, x1, y1: long, work, out: [u64]) -> bool = markup_shapes.mask_region(w, h, mask, x0, y0, x1, y1, work, out)
+
+@export(nemi_fdg_mark_mask) fn mark_mask(frame: [u64], tool: int, points: [f32], mask: [u8], work, out: [u64]) -> bool =
+	markup_shapes.mask_mark(frame, tool, points, 0, len(points)/2, mask, work, out)
+
+@export(nemi_fdg_mark_drawn) fn mark_drawn(frame: [u64], left, top, right, bottom: f64, turned, room: bool, out: [f32]) -> int = markup_shapes.drawn(frame, left, top, right, bottom, turned, room, out)
+
+@export(nemi_fdg_mark_overlaps) fn mark_overlaps(frame: [u64], tool: int, points: [f32], everywhere: bool, boxes: [f32]) -> int =
+	markup_shapes.overlaps(frame, tool, points, 0, len(points)/2, everywhere, boxes)
+
+// ---- Texts ----
+
+@export(nemi_fdg_mark_note_good) fn mark_note_good(s: str) -> bool = markup_report.note_good(s)
+@export(nemi_fdg_mark_words_good) fn mark_words_good(s: str) -> bool = markup_report.words_good(s)
+@export(nemi_fdg_mark_says) fn mark_says(s: str) -> bool = markup_report.says(s)
+
+fn _seen(frame: u64, camera: [f32], flat, cut: bool, ids: [u64], places: [f32], types: [u32]) -> markup_report.Seen = markup_report.Seen { frame, camera, flat, cut, ids, places, types }
+
+@export(nemi_fdg_mark_seen_good) fn mark_seen_good(frames: [u64], frame: u64, camera: [f32], ids: [u64], places: [f32], types: [u32]) -> bool =
+	markup_report.seen_good(_seen(frame, camera, false, false, ids, places, types), frames)
+
+@export(nemi_fdg_mark_brief) fn mark_brief(about: [u64], tools, counts: [int], points: [f32], notes: [str], comment: str, tick, map_: [u64], commit: str, frame: u64, camera: [f32], flat, cut: bool, ids: [u64], places: [f32], types: [u32]) -> str {
+	var seen: markup_report.Seen? = none
+	if len(camera)==7 { seen = _seen(frame, camera, flat, cut, ids, places, types) }
+	return markup_report.brief(about, _marks(tools, counts, points, notes), comment, tick, map_, commit, seen)
+}
+
+@export(nemi_fdg_mark_owners) fn mark_owners(frame: [u64], tools, counts: [int], points: [f32], covers: int, rgba: [u8], depth: [f32], who: [u64], draws: [u32]) -> str =
+	markup_report.owners(frame, _marks(tools, counts, points, []), covers, rgba, depth, who, draws)
+
+@export(nemi_fdg_mark_interface) fn mark_interface(frame: [u64], tools, counts: [int], points: [f32], draws: long, everywhere: bool, boxes: [f32], alpha: int, mask: [u8]) -> str =
+	markup_report.interface_(frame, _marks(tools, counts, points, []), draws, everywhere, boxes, alpha, mask)
+
+@export(nemi_fdg_mark_reactive) fn mark_reactive(frame: [u64], tools, counts: [int], points: [f32], draws: [u32], ready: int, mask: [u8]) -> str =
+	markup_report.reactive(frame, _marks(tools, counts, points, []), draws, ready, mask)
+
+@export(nemi_fdg_mark_effect_name) fn mark_effect_name(s: str) -> bool = markup_report.effect_name(s)
+
+@export(nemi_fdg_mark_effects_good) fn mark_effects_good(frame, mine, n: [u64], by_hand: bool, exposure: f32, count: int) -> bool = markup_report.effects_good(frame, mine, n, by_hand, exposure, count)
+
+@export(nemi_fdg_mark_effects) fn mark_effects(frame, n: [u64], is: [bool], exposure: f32, names: [str], did: [u8]) -> str = markup_report.effects(frame, n, is, exposure, names, did)
+
+@export(nemi_fdg_mark_label) fn mark_label(s: str) -> str = markup_report.label(s)
+
+// Gives the names; their times go to the front of `ms`.
+@export(nemi_fdg_mark_parts) fn mark_parts(names: [str], ms: [f64]) -> [str] {
+	let all = markup_report.parts(names, ms)
+	for i in 0..len(all) { ms[i] = all[i].ms }
+	return map(all, p => p.name)
+}
+
+@export(nemi_fdg_mark_time) fn mark_time(frame: u64, device: str, names: [str], ms: [f64], n: [u32], whole: f64, passes: [str], pass_ms: [f64]) -> str =
+	markup_report.time(frame, device, names, ms, n, whole, passes, pass_ms)
+
+// ---- Pictures ----
+
+@export(nemi_fdg_mark_sheet_size) fn mark_sheet_size(frame: [u64], bytes: long, tools, counts: [int], points: [f32], most: int, out: [int]) -> bool =
+	markup_picture.size(frame, bytes, _marks(tools, counts, points, []), most, out)
+
+@export(nemi_fdg_mark_sheet) fn mark_sheet(frame: [u64], rgba: [u8], tools, counts: [int], points: [f32], wide, high: int, out: [u8]) -> bool =
+	markup_picture.draw(frame, rgba, _marks(tools, counts, points, []), wide, high, out)
+
+@export(nemi_fdg_mark_small) fn mark_small(w, h: int, bytes: long, most: int, out: [int]) -> int = markup_picture.small(w, h, bytes, most, out)
+
+@export(nemi_fdg_mark_shrink) fn mark_shrink(rgba: [u8], w, h, n: int, out: [u8]) { markup_picture.shrink(rgba, w, h, n, out) }
+
+@export(nemi_fdg_mark_room) fn mark_room(frames, bytes: [u64], times: [f64], w, h: int, size, frame: u64, time, seconds: f64, pictures, room: u64) -> int =
+	markup_picture.room_for(frames, bytes, times, w, h, size, frame, time, seconds, pictures, room)
+
+// ---- Changes ----
+
+@export(nemi_fdg_mark_name_good) fn mark_name_good(s: str) -> bool = markup_changes.name_good(s)
+@export(nemi_fdg_mark_values_good) fn mark_values_good(kind: int, v: [f64]) -> bool = markup_changes.values_good(kind, v)
+@export(nemi_fdg_mark_decimal) fn mark_decimal(v: f64, whole: bool) -> str = markup_changes.decimal(v, whole)
+@export(nemi_fdg_mark_set) fn mark_set(n: int, part, field: str, kind: int, v: [f64]) -> str = markup_changes.set(n, part, field, kind, v)
+@export(nemi_fdg_mark_make) fn mark_make(n: int, kind: str, owner: long, at: [f64]) -> str = markup_changes.make(n, kind, owner, at)
+@export(nemi_fdg_mark_payload) fn mark_payload(ops: [str]) -> str = markup_changes.payload(ops)
+@export(nemi_fdg_mark_may_keep) fn mark_may_keep(domain: int, language: str) -> bool = markup_changes.may_keep(domain, language)
+@export(nemi_fdg_mark_may_add) fn mark_may_add(n: int, id, target, words: str, known: bool, e: markup_changes.MarkupChange) -> bool = markup_changes.may_add(n, id, target, words, known, e)
+
+// `ask`: 0 may it become `x`, 1 be tried in the way `x`, 2 be taken as `x` with the module `y`, 3 go on to `x` with a name of `y` letters.
+@export(nemi_fdg_mark_may) fn mark_may(e: markup_changes.MarkupChange, ask, x: int, y: long) -> bool {
+	return match ask {
+		0 => markup_changes.may_become(e, x)
+		1 => markup_changes.may_choose(e, x)
+		2 => markup_changes.may_apply(e, x, y)
+		_ => markup_changes.may_carry(e, x, int(min(y, 65)))
+	}
+}
+
+@export(nemi_fdg_mark_may_compare) fn mark_may_compare(e: markup_changes.MarkupChange, lengths: [int]) -> bool = markup_changes.may_compare(e, lengths)
+
+// `which`: 0 what became of it, 1 how far it is, 2 how logic was taken.
+@export(nemi_fdg_mark_state_name) fn mark_state_name(which, i: int) -> str = which==0 ? markup_changes.outcome_name(i) : which==1 ? markup_changes.carry_name(i) : markup_changes.apply_name(i)
+
+@export(nemi_fdg_mark_change_line) fn mark_change_line(e: markup_changes.MarkupChange, target, build: str) -> str = markup_changes.line(e, target, build)
+
+@export(nemi_fdg_mark_pause) fn mark_pause(s: [u64], step: int, run: u64, yes, still: bool, frame: [u64]) -> int =
+	markup_changes.pause(s, step, run, yes, still, frame, markup_shapes.frame_good(frame, 0))
+
+// ---- Stories ----
+
+@export(nemi_fdg_mark_value) fn mark_value(kind: int, v: [long]) -> str = markup_story.value(kind, v, 0)
+
+@export(nemi_fdg_mark_cause_name) fn mark_cause_name(state: bool, i: int) -> str = state ? markup_story.state_name(i) : markup_story.kind_name(i)
+
+@export(nemi_fdg_mark_causes) fn mark_causes(facts: [long], part, field: str, nodes: [long], systems, terms: [str]) -> str = data.write(markup_story.causes(facts, part, field, nodes, systems, terms))
+
+@export(nemi_fdg_mark_path_good) fn mark_path_good(p: str) -> bool = markup_story.path_good(p)
+
+@export(nemi_fdg_mark_trace) fn mark_trace(id: u64, projected: bool, events: [u64], left_out: long, commands: [long], units: [u64], edits: [int], edit_names: [str], before: long, terms: [str]) -> str =
+	data.write(markup_story.trace(id, projected, events, left_out, commands, units, edits, edit_names, before, terms))
+
+@export(nemi_fdg_mark_manifest) fn mark_manifest(words: [str], n: [u64], about, why: str) -> str = markup_story.manifest(words, n, about, why)
+
+// The way back from a change to what it began with (markup_story.trail).
+@export(nemi_fdg_mark_trail) fn mark_trail(nodes: [long], systems: [str], at: int) -> [str] = markup_story.trail(nodes, systems, at)
+
+// ---- The window over a stopped game ----
+
+@export(nemi_fdg_mark_paint) fn mark_paint(tool: int, points: [f32], x, y, wide, high, letter: f32, number: int) -> [markup_paint.PaintPiece] =
+	markup_paint.mark(tool, points, x, y, wide, high, letter, number)
+
+@export(nemi_fdg_mark_paint_opener) fn mark_paint_opener(x, y, wide, high: f32) -> [markup_paint.PaintPiece] = markup_paint.opener(x, y, wide, high)
+
+@export(nemi_fdg_mark_paint_icon) fn mark_paint_icon(which: int, on, under: bool, x0, y0, x1, y1, side: f32) -> [markup_paint.PaintPiece] =
+	markup_paint.icon(which, on, under, x0, y0, x1, y1, side)
+
+@export(nemi_fdg_mark_paint_fold) fn mark_paint_fold(x, y, size: f32, open: bool, colour: long) -> [markup_paint.PaintPiece] = markup_paint.fold(x, y, size, open, colour)
+
+@export(nemi_fdg_mark_shown) fn mark_shown(view: [f32], fit, out: [f64]) { markup_window.shown(view, fit, out) }
+
+@export(nemi_fdg_mark_nearer) fn mark_nearer(view: [f32], fit: [f64], times: f32, x, y: f64) { markup_window.draw_near(view, fit, times, x, y) }
+
+@export(nemi_fdg_mark_pull) fn mark_pull(view: [f32], fit: [f64], dx, dy: f64) { markup_window.pull(view, fit, dx, dy) }
+
+@export(nemi_fdg_mark_layout) fn mark_layout(room: markup_window.MarkupRoom) -> markup_window.MarkupLayout = markup_window.layout(room)
+
+@export(nemi_fdg_mark_opener) fn mark_opener(wide, high, top, right, bottom: f32, out: [f64]) { markup_window.opener(wide, high, top, right, bottom, out) }
+
+@export(nemi_fdg_mark_evidence) fn mark_evidence(known: [int]) -> [str] = markup_window.evidence(known)
+
+// Nothing for a text that is no JSON.
+@export(nemi_fdg_mark_bridge_edit) fn mark_bridge_edit(state: str) -> [str] {
+	match markup_window.state_of_edit(state) {
+		ok(lines) => { return lines }
+		err(_) => { return [] }
+	}
+}
+
+@export(nemi_fdg_mark_guide) fn mark_guide(things: bool) -> str = things ? markup_guide.things() : markup_guide.looks()

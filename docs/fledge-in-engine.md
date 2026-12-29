@@ -107,7 +107,7 @@ finished stage to the shared branch of the port. The first table above has the p
 
 `tools/fledge/translate.py` turns plain C++ into a first Fledge version: [translate.md](fledge/translate.md).
 
-`python3 tools/fledge/progress.py` counts how much of each area has moved. Every report to the owner names the whole
+`python3 tools/fledge/progress.py` counts how much of each area has moved (`all`), and how much is written, with the C++ that only waits for its callers (`written`). Every report to the owner names the whole
 percentage.
 
 | Area | Code |
@@ -145,6 +145,19 @@ A part goes there as soon as it is ready; nobody builds the whole engine for it.
 3. `tools/fledge/land.sh` merges the shared branch, makes the generated files, checks the syntax of all generated C and of the C++ sides that
    the branch changed, and pushes the sources. If somebody pushed in between, it merges again. Never force a push there.
 4. The report and the handoff say that the whole was not built.
+
+### No sides in C++ that will not stay
+
+Rule of the owner (2026-12-29): no time goes into the C++ between Fledge and C++, as 6.0.0 is released only when all is Fledge.
+
+- Write Fledge that Fledge calls. Make a side in C++ only if the branch does not build without it or old C++ cannot go otherwise,
+  and then the plainest one: no tuning, no polish, no description of it.
+- If the C++ that calls a module will move soon, bring the module without connecting it. A test of its own compares it with the old code
+  and records the result (`fledge test`). The old C++ stays until its callers move, and goes with them.
+- List such a file in `docs/fledge/AREA.md` under the heading `## Ready, waits for its callers`, one in a line, so that nobody moves it again:
+  ``- `engine/core/Name.h`: `name.fdg` ``. Who moves the last caller deletes the file and the line. The heading and the form
+  matter: `tools/fledge/progress.py` reads them.
+- The code must still do all that the old code did, and must be compared with it.
 
 Only the core thread builds everything and runs all tests, again and again on the newest commit. A fault that it finds goes to the thread whose
 part it is; that thread repairs it before its next part. The core thread repairs small ones itself.

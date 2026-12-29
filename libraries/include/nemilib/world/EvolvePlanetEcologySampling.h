@@ -1,6 +1,8 @@
 // Native consumer for the future canonical planetary rooted flora owner.
 // No plant state, recruitment algorithm, weather grid or render cache here.
 #pragma once
+#include "engine/fledge/PlanetSteps.h"
+#include <array>
 #include "EvolveSurfaceEcology.h"
 #include "engine/physis/Physis.h"
 #include "engine/game/PlanetSeaVolume.h"
@@ -45,8 +47,7 @@ inline bool validClimate(const terraweave::ForestEcologyClimate& c){
 }
 inline bool normalized(Real v){return v>=Real{}&&v<=Real::fromInt(1);}
 inline bool grounded(const game::Surface& surface,Vec3 position){
-    return fxAbs(surface.altitude(position)-surface.heightAt(position))<=
-        Real::fromRatio(1,8);
+    return fledge::grounded(surface.altitude(position),surface.heightAt(position));
 }
 }
 
@@ -82,22 +83,16 @@ inline std::optional<std::vector<PlanetEcologySample>> samplePlanetEcology(
             const auto weatherPoint=lib::worldprocess::surfaceFrame(&surface,source.ground);
             if(!weatherPoint||weatherPoint->body!=point->body||
                !planet_ecology_detail::grounded(surface,source.ground)||
-               source.maxGroundDistance<Real{}||
-               source.maxGroundDistance>Real::fromInt(4096))return {};
+               !fledge::soundDistance(source.maxGroundDistance))return {};
             const auto distance=lib::worldprocess::surfaceGroundDistance(&surface,*point,*weatherPoint);
             if(!distance||*distance>source.maxGroundDistance)return {};
             const auto* air=world.tryGetConst<physis::Atmosphere>(source.cell);
             const auto* soil=world.tryGetConst<physis::Surface>(source.cell);
-            if(!air||!soil||!planet_ecology_detail::normalized(air->humidity)||
-               !planet_ecology_detail::normalized(air->rain)||
-               !planet_ecology_detail::normalized(soil->wetness)||
-               !planet_ecology_detail::normalized(soil->ice)||soil->snowpack<Real{})return {};
+            if(!air||!soil||!fledge::soundAir<Real>(std::array{air->humidity,air->rain,soil->wetness,soil->ice},soil->snowpack))return {};
             sample.weather=PlanetWeatherObservation{source.cell,air->temperature,
                 air->humidity,air->rain,soil->wetness,soil->snowpack,soil->ice};
-            if(source.capWaterBySurfaceWetness){
-                const auto wet=uint32_t(q16(soil->wetness)*1000/kQ16One);
-                sample.climate.waterPermille=std::min(sample.climate.waterPermille,wet);
-            }
+            if(source.capWaterBySurfaceWetness)
+                sample.climate.waterPermille=fledge::plantsDrink(sample.climate.waterPermille,soil->wetness);
         }
         index.query(world,surface,request.ground,[&](Entity,const Region& region){
             sample.climate=projectEvolutionClimate(region,sample.climate);
