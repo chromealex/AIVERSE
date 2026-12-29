@@ -174,7 +174,22 @@ fn _collective(mode:int,checks:[u64])->! {
 			let b=r.bindings[k]
 			let lane=routes._lane(r,b,m.g.tick)
 			assert len(lane)==2&&lane[0]==r.bindings[2-k].points[0]
-			let p=r.progress.data[world.row(r.progress,pools.in_world(b.actor))]
+			let e=pools.in_world(b.actor)
+			let p=r.progress.data[world.row(r.progress,e)]
+			if mode==4 {
+				if let a=r.review {
+					let x=a.reflections.data[world.row(a.reflections,e)]
+					let forecast=a.predictions.data[world.row(a.predictions,e)]
+					if i==1 {
+						assert forecast.sampled&&len(forecast.ranked)==5&&forecast.ranked[0]==1
+						assert x.pending&&len(x.past)==0
+					}
+					if i==600 {
+						assert !x.pending&&len(x.past)==32&&x.sampled&&x.history==x.big[1]
+						assert x.past[15]==1000000&&x.past[31]==1000000
+					}
+				} else {assert false}
+			}
 			if i==600 {assert p.visited==2&&p.accepted==2}
 		}
 		if i==60 {
@@ -188,4 +203,10 @@ test "CollectiveRoute.h assigns lanes across the map and synchronizes the second
 	let fixed:[u64]=[7994839837789654299,17468850220489822128,11129886851239935724,36006054794968882]
 	let floating:[u64]=[15684298125087624719,29735685609615888,4692891563396038016,10395887578969404598]
 	_collective(3,num.FLOAT ? floating:fixed)?
+}
+
+test "RouteAnalysis.h on the complete authored project including online trials and group roles" {
+	let fixed:[u64]=[14713250011504576532,11323389388182409799,4530883296450904756,5785071771644612442]
+	let floating:[u64]=[9394118930211131060,2514181490596059399,8812851116979390004,7120749917867010034]
+	_collective(4,num.FLOAT ? floating:fixed)?
 }

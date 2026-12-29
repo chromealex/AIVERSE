@@ -2,7 +2,7 @@
 
 Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
-[Waypoint planners](../agent-handoffs/fledge-world-waypoints.md) observe actual arrivals and dispatch movement through the match command owner. [Learned routes](../agent-handoffs/fledge-world-waypoint-learning.md) use a pinned policy and can learn from observed movement outcomes. [Collective routing](../agent-handoffs/fledge-world-waypoint-collective.md) assigns lanes through mind_groups and synchronizes the second leg. Decision analysis still needs integration.
+[Waypoint planners](../agent-handoffs/fledge-world-waypoints.md) observe actual arrivals and dispatch movement through the match command owner. [Learned routes](../agent-handoffs/fledge-world-waypoint-learning.md) use a pinned policy and can learn from observed movement outcomes. [Collective routing](../agent-handoffs/fledge-world-waypoint-collective.md) assigns lanes through mind_groups and synchronizes the second leg. [Decision analysis](../agent-handoffs/fledge-world-waypoint-analysis.md) forecasts the next action and checks its observed outcome. Optional training capture remains unavailable.
 
 [Resource victory and income](../agent-handoffs/fledge-world-resource-goal.md) check the configured stock threshold at the sample’s period and credit living players at the start of each second.
 
