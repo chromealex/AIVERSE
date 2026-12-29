@@ -12,21 +12,20 @@ fn is_own(name: str) -> bool {
 	return starts_with(name, ".aiverse-save-")||ends_with(name, ".meta")&&name!=".meta"
 }
 
-// {"guid", "importer", "settings"}
-fn _record(a: ops.Ask) -> data.Node! {
+fn record(guid, importer: str, settings: data.Node) -> data.Node {
 	let out = data.new_object()
 	data.put(out, "schemaVersion", ops.whole_node(1))
-	for name in ["guid", "importer", "settings"] { data.put(out, name, data.member(a.params, name)) }
+	data.put(out, "guid", data.text_of(guid))
+	data.put(out, "importer", data.text_of(importer))
+	data.put(out, "settings", settings)
 	return out
 }
 
-// {"document", "importer", "path", "file"}: what a record says, if it is one.
-fn _read(a: ops.Ask) -> data.Node! {
-	let doc = data.member(a.params, "document")
-	if !replays.is_guid(data.text_in(doc, "guid", "")) { fail("Invalid GUID in "+ops.text_param(a, "file", "")) }
-	if data.text_in(doc, "importer", "")!=ops.text_param(a, "importer", "") { fail("Importer type mismatch in "+ops.text_param(a, "file", "")) }
-	if data.member(doc, "settings").kind!=data.OBJECT { fail("Invalid importer settings: "+ops.text_param(a, "path", "")) }
-	return data.nothing()
+// Refuses what is no record of an asset at `path` with this importer; `file` is named in the answer.
+fn check(doc: data.Node, importer, path, file: str) -> ! {
+	if !replays.is_guid(data.text_in(doc, "guid", "")) { fail("Invalid GUID in "+file) }
+	if data.text_in(doc, "importer", "")!=importer { fail("Importer type mismatch in "+file) }
+	if data.member(doc, "settings").kind!=data.OBJECT { fail("Invalid importer settings: "+path) }
 }
 
 fn _platform(key: str) -> str {
@@ -35,17 +34,12 @@ fn _platform(key: str) -> str {
 	return key=="glesFormat" ? "gles" : ""
 }
 
-// {"document", "guid", "importer", "key", "value"}: the record with the setting, or null when nothing changes.
-fn _set(a: ops.Ask) -> data.Node! {
-	let doc = data.member(a.params, "document")
-	if data.text_in(doc, "guid", "")!=ops.text_param(a, "guid", "")||data.text_in(doc, "importer", "")!=ops.text_param(a, "importer", "") {
-		fail("Asset metadata changed since the last index refresh")
-	}
+// The record with the setting, or null when nothing changes.
+fn changed(doc: data.Node, guid, importer, key: str, value: data.Node) -> data.Node! {
+	if data.text_in(doc, "guid", "")!=guid||data.text_in(doc, "importer", "")!=importer { fail("Asset metadata changed since the last index refresh") }
 	let settings = data.member(doc, "settings")
 	if settings.kind!=data.OBJECT { fail("Invalid importer settings") }
 	let before = data.write(settings)
-	let key = ops.text_param(a, "key", "")
-	let value = data.member(a.params, "value")
 	if _platform(key)=="" { data.put(settings, key, value) } else {
 		let given = data.member(settings, "platformFormats")
 		let formats = given.kind==data.OBJECT ? given : data.new_object()
@@ -61,14 +55,30 @@ fn _without_settings(doc: data.Node) -> str {
 	return data.write(out)
 }
 
-// {"before", "after"}: an edit of a record, also one that is taken back, may change its settings only.
-fn _same(a: ops.Ask) -> data.Node! {
-	let before = data.member(a.params, "before")
-	let after = data.member(a.params, "after")
+// An edit of a record, also one that is taken back, may change its settings only.
+fn check_same(before, after: data.Node) -> ! {
 	let guid = data.text_in(before, "guid", "")
 	if !replays.is_guid(guid)||data.text_in(after, "guid", "")!=guid||data.member(before, "settings").kind!=data.OBJECT||
 		data.member(after, "settings").kind!=data.OBJECT { fail("Invalid asset metadata history identity") }
 	if _without_settings(before)!=_without_settings(after) { fail("Asset metadata history cannot change identity") }
+}
+
+// {"guid", "importer", "settings"}
+fn _record(a: ops.Ask) -> data.Node! = record(ops.text_param(a, "guid", ""), ops.text_param(a, "importer", ""), data.member(a.params, "settings"))
+
+// {"document", "importer", "path", "file"}
+fn _read(a: ops.Ask) -> data.Node! {
+	check(data.member(a.params, "document"), ops.text_param(a, "importer", ""), ops.text_param(a, "path", ""), ops.text_param(a, "file", ""))?
+	return data.nothing()
+}
+
+// {"document", "guid", "importer", "key", "value"}
+fn _set(a: ops.Ask) -> data.Node! =
+	changed(data.member(a.params, "document"), ops.text_param(a, "guid", ""), ops.text_param(a, "importer", ""), ops.text_param(a, "key", ""), data.member(a.params, "value"))?
+
+// {"before", "after"}
+fn _same(a: ops.Ask) -> data.Node! {
+	check_same(data.member(a.params, "before"), data.member(a.params, "after"))?
 	return data.nothing()
 }
 
