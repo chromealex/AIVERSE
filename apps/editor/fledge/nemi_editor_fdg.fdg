@@ -26,6 +26,7 @@ use game_files
 use game_rows
 use globs
 use ground
+use ground_mesh
 use handles
 use icon_art
 use picking
@@ -341,6 +342,29 @@ fn _land(w, h: int, corners, fine: [i16], levels: [i8], level: f32) -> ground.La
 
 @export(nemi_editor_fdg_ground_top) fn ground_top(w, h: int, at: [f32], x, z, other: f32) -> f32 {
 	return ground.top_height(ground.Top { w: w, h: h, at: at }, x, z, other)
+}
+
+// The colour of each letter of a map.
+@export(nemi_editor_fdg_ground_colours) fn ground_colours() -> [int] = map(range(0, 256), i => ground_mesh.colour(i))
+
+// `shafts`: x, z, top, floor and radius of each; `filled`: x, y, z and radius of balls. Returns what is wrong, how many shafts stay closed, how many squares
+// have holes, these squares, how many triangles each has, and the triangles.
+@export(nemi_editor_fdg_ground_holes) fn ground_holes(w, h, scale, step: int, heights: [f32], shafts, filled: [long]) -> [f32] {
+	let found = ground_mesh.holes(ground_mesh.Squares { w, h, scale, step, heights }, ground_mesh.shafts_of(shafts), ground_mesh.balls_of(filled))
+	let out = [f32(found.wrong), f32(found.refused), f32(len(found.squares))]
+	for x in found.squares { push(out, f32(x)) }
+	for x in found.counts { push(out, f32(x)) }
+	for x in found.tris { push(out, x) }
+	return out
+}
+
+@export(nemi_editor_fdg_ground_mesh) fn ground_mesh_of(w, h, scale, step: int, heights: [f32], cells: [u8], squares, counts: [int], tris: [f32], base: int, corners: [ground_mesh.MeshCorner], numbers: [int]) {
+	let holes = ground_mesh.Holes { wrong: ground_mesh.GOOD, refused: 0, squares, counts, tris }
+	ground_mesh.mesh(ground_mesh.Squares { w, h, scale, step, heights }, cells, holes, base, corners, numbers)
+}
+
+@export(nemi_editor_fdg_ground_triangles) fn ground_triangles(tris: [f32], corners: [ground_mesh.MeshCorner]) {
+	ground_mesh.triangles(tris, 0, len(tris)/9, ground_mesh.colour(46), corners, 0)
 }
 
 // A plant made from a photo (Plant.h).

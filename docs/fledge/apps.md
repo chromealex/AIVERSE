@@ -18,6 +18,7 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Plants from photos: cutout, normal map, crossed cards, closed flower head | `apps/editor/fledge/plant.fdg` | C++ of `tools/terrain/PhotoFoliage.cpp` |
 | Brushes for heights of maps and planets, 16-bit height pictures | `apps/editor/fledge/relief.fdg` | C++ of `apps/editor/core/{TerrainOps,PlanetDetailOps}.cpp` |
 | Brushes on planets without fine heights, cells under a brush | `apps/editor/fledge/relief.fdg` | C++ of `apps/editor/core/PlanetOps.cpp` |
+| The mesh of the ground in Studio with the holes of cave shafts | `apps/editor/fledge/ground_mesh.fdg` (uses `engine/fledge/cave_hole.fdg`) | C++ of `apps/studio-native/StudioTerrainGeometry.h` |
 | Pictures of ground before stones are looked for in them: size, direction of green | `apps/editor/fledge/pictures.fdg` | C++ of `apps/editor/core/PictureStoneOps.cpp` |
 | Flat pictures of a model that stand for it far away | `apps/editor/fledge/surface_proxy.fdg` | C++ of `tools/modeling/SurfaceProxy.cpp` |
 | Edits of map layers: discs, rectangles, hills, ramps, mirror, another size, the map as letters | `apps/editor/fledge/cells.fdg` | C++ of `apps/editor/core/{MapDoc,TerrainOps}.cpp` |

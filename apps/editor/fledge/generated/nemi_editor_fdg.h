@@ -132,6 +132,16 @@ FL_STATIC_ASSERT(offsetof(GroundArea, x0) == 0);
 FL_STATIC_ASSERT(offsetof(GroundArea, z0) == 4);
 FL_STATIC_ASSERT(offsetof(GroundArea, x1) == 8);
 FL_STATIC_ASSERT(offsetof(GroundArea, z1) == 12);
+typedef struct MeshCorner { float x; float y; float z; float nx; float ny; float nz; int32_t colour; } MeshCorner; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(MeshCorner) == 28);
+FL_STATIC_ASSERT(FL_ALIGNOF(MeshCorner) == 4);
+FL_STATIC_ASSERT(offsetof(MeshCorner, x) == 0);
+FL_STATIC_ASSERT(offsetof(MeshCorner, y) == 4);
+FL_STATIC_ASSERT(offsetof(MeshCorner, z) == 8);
+FL_STATIC_ASSERT(offsetof(MeshCorner, nx) == 12);
+FL_STATIC_ASSERT(offsetof(MeshCorner, ny) == 16);
+FL_STATIC_ASSERT(offsetof(MeshCorner, nz) == 20);
+FL_STATIC_ASSERT(offsetof(MeshCorner, colour) == 24);
 typedef struct Clump { int32_t w; int32_t h; float root; float height; float lean; } Clump; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(Clump) == 20);
 FL_STATIC_ASSERT(FL_ALIGNOF(Clump) == 4);
@@ -553,6 +563,16 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_i8) == FL_ALIGNOF(int64_t));
 typedef struct { Border *ptr; int64_t len; } fl_arr_Border;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Border) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_arr_long
+#define FL_TYPE_fl_arr_long
+typedef struct { int64_t *ptr; int64_t len; } fl_arr_long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_long) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_MeshCorner
+#define FL_TYPE_fl_arr_MeshCorner
+typedef struct { MeshCorner *ptr; int64_t len; } fl_arr_MeshCorner;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_MeshCorner) == FL_ALIGNOF(int64_t));
+#endif
 #ifndef FL_TYPE_fl_arr_u16
 #define FL_TYPE_fl_arr_u16
 typedef struct { uint16_t *ptr; int64_t len; } fl_arr_u16;
@@ -587,11 +607,6 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Knob) == FL_ALIGNOF(int64_t));
 #define FL_TYPE_fl_arr_PeerLine
 typedef struct { PeerLine *ptr; int64_t len; } fl_arr_PeerLine;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_PeerLine) == FL_ALIGNOF(int64_t));
-#endif
-#ifndef FL_TYPE_fl_arr_long
-#define FL_TYPE_fl_arr_long
-typedef struct { int64_t *ptr; int64_t len; } fl_arr_long;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_long) == FL_ALIGNOF(int64_t));
 #endif
 #ifndef FL_TYPE_fl_arr_AudioFile
 #define FL_TYPE_fl_arr_AudioFile
@@ -737,6 +752,12 @@ GroundSpan nemi_editor_fdg_ground_span(int32_t w, int32_t h, fl_arr_i16 corners,
 fl_arr_Border nemi_editor_fdg_ground_borders(int32_t w, int32_t h, fl_arr_i16 corners, fl_arr_i16 fine, fl_arr_i8 levels, float level, fl_arr_u8 regions, GroundArea area, bool on_ground, int32_t chosen);
 void nemi_editor_fdg_ground_cover(int32_t w, int32_t h, fl_arr_f32 at, fl_arr_f32 triangles);
 float nemi_editor_fdg_ground_top(int32_t w, int32_t h, fl_arr_f32 at, float x, float z, float other);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_int nemi_editor_fdg_ground_colours(void);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_f32 nemi_editor_fdg_ground_holes(int32_t w, int32_t h, int32_t scale, int32_t step, fl_arr_f32 heights, fl_arr_long shafts, fl_arr_long filled);
+void nemi_editor_fdg_ground_mesh(int32_t w, int32_t h, int32_t scale, int32_t step, fl_arr_f32 heights, fl_arr_u8 cells, fl_arr_int squares, fl_arr_int counts, fl_arr_f32 tris, int32_t base, fl_arr_MeshCorner corners, fl_arr_int numbers);
+void nemi_editor_fdg_ground_triangles(fl_arr_f32 tris, fl_arr_MeshCorner corners);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_u8 nemi_editor_fdg_plant_cutout(fl_arr_u8 px, int32_t w, fl_arr_u8 mask, int32_t x, int32_t y, int32_t to_w, int32_t to_h);
 void nemi_editor_fdg_plant_hide(fl_arr_u8 px, fl_arr_u8 mask);

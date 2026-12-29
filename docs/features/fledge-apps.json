@@ -89,6 +89,7 @@
     "apps/editor/fledge/generated/nemi_editor_fdg.c",
     "apps/editor/fledge/generated/nemi_editor_fdg.h",
     "apps/editor/fledge/ground.fdg",
+    "apps/editor/fledge/ground_mesh.fdg",
     "apps/editor/fledge/nemi_editor_fdg.fdg",
     "apps/editor/fledge/pictures.fdg",
     "apps/editor/fledge/plant.fdg",
@@ -262,6 +263,7 @@
     "apps/editor/fledge/AssetLinks.h",
     "apps/editor/fledge/AssetLinks.cpp",
     "docs/agent-handoffs/fledge-apps-ground.md",
+    "docs/agent-handoffs/fledge-apps-ground-mesh.md",
     "docs/agent-handoffs/fledge-apps-match-rules.md",
     "docs/agent-handoffs/fledge-apps-pictures.md",
     "docs/agent-handoffs/fledge-apps-plant.md",
@@ -369,7 +371,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Atlases: 0.8 of the time of the C++ on small pages, 1.2 on pages of 4096 with 600 pictures. Pictures of icons: a new size takes up to twice the time of the C++ (300 pictures of up to 700 pixels a side: 0.34 s, before 0.19 s). UI kits: the same time as the C++. The mesh of the ground in Studio: the same time (115 ms, before 127 ms for 200 maps); borders of a dense map of 256 by 256: 1.3 ms, before 0.9 ms. Plants from photos: the same time. Brushes: 6000 dabs 17 ms, before 15 ms. Flat pictures of models: the same time. The rest is not measured on its own.",
+      "note": "Atlases: 0.8 of the time of the C++ on small pages, 1.2 on pages of 4096 with 600 pictures. Pictures of icons: a new size takes up to twice the time of the C++ (300 pictures of up to 700 pixels a side: 0.34 s, before 0.19 s). UI kits: the same time as the C++. The mesh of the ground in Studio: 256 by 256 squares 1.1 ms, before 12.3 ms, with eight holes 1.6 ms, before 14.7 ms; borders of regions: from the same time to 2.5 times faster. Plants from photos: the same time. Brushes: 6000 dabs 17 ms, before 15 ms. Flat pictures of models: the same time. The rest is not measured on its own.",
       "evidence": []
     },
     "platforms": {
