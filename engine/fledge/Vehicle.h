@@ -1,5 +1,6 @@
 // The motion of vehicles in Fledge (vehicle.fdg, which says what each number is), for Fixed and for FloatReal.
 #pragma once
+#include <array>
 #include <cstdint>
 #include <span>
 
@@ -36,5 +37,9 @@ template <class S> bool soundPedals(std::span<const S, 6> pedals);
 template <class S> S vehicleSag(S mass, S gravity, S stiffness, int32_t wheels);
 // How many events there are, or -1, and nothing written, if something given is not sound.
 template <class S> int32_t stepVehicle(const VehicleRows<S>& vehicle, std::span<S, 17> state, std::span<int64_t, 8> words, uint32_t tick, S dt, const VehicleGiven<S>& given, const VehicleTold<S>& told);
+
+// Pedals from keys and sticks: throttle, brake, steer, pitch, yaw.
+template <class S> std::array<S, 5> pedalsFromAxes(S ahead, S right, S up);
+template <class S> std::array<S, 5> pedalsFromStick(bool tank, S angle, S far, S yaw, S east, S north);
 
 } // namespace nemi::fledge
