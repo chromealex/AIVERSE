@@ -84,7 +84,7 @@ void testCodec() {
     m.touched();
     const Json doc2 = codec.encode(m);
     auto ops = collab::diff(doc, doc2);
-    CHECK(!ops.empty() && ops.size() <= 2);
+    CHECK(ops.size() > 0 && ops.size() <= 2);
     for (const auto& op : ops.items()) CHECK(op.getStr("p").rfind("/grid/heights/t/", 0) == 0);
     // Hostile documents are refused, not crashed on.
     Json bad = doc;

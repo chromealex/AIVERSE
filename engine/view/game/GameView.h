@@ -1087,6 +1087,7 @@ public:
     enum AnimKind { kAnimIdle, kAnimMove, kAnimAttack, kAnimGather, kAnimBuild, kAnimCarry, kAnimDie, kAnimSpawn,
                     kAnimHit, kAnimWork, kAnimConstruct, kAnimCast, kAnimCount };
     static const char* animName(int kind);
+    using LookWarning = std::function<void(const std::string&)>;
 
     // ---- 2D games (Rts2DView): sprite types and tile maps
     // Prefix for content paths (editor: "<project dir>/"); call before init().
@@ -1388,11 +1389,17 @@ public:
     const Json& materialLibrary() const { return materialLib_; }
 private:
     void configureExtras(gfx::Device& dev, const UnitType& t, const Json& view, ModelChoice& c);
+    // engine/view/fledge/UnitLook.cpp
+    static std::vector<size_t> firstModels(const Json& view);
+    static bool readLook(const UnitType& t, TypeLook& out, const LookWarning& warn); // false: a value that a strict reload refuses
+    static void configureClips(const UnitType& t, const Json& animations, ModelChoice& c, const LookWarning& warn);
+    static void configureMotions(const UnitType& t, const Json& view, const TypeLook& look, ModelChoice& c, const LookWarning& warn);
+    static void fasten(const Json& view, const Rules& rules, ModelChoice& c, const LookWarning& warn,
+                       const std::function<render::Model*(const std::string&)>& load);
+    static bool saysTeam(std::string_view material); // its name has "team"
     render::Model* loadModelCached(gfx::Device& dev, const UnitType& t, const std::string& path);
     int loadTexture(gfx::Device& dev, const UnitType& t, render::Model& m, const std::string& path,
                     bool macroNormalSource=false);
-    void parseProcedural(const UnitType& t, const Json& list, ModelChoice& c);
-    void defaultProcedural(const UnitType& t, const TypeLook& look, ModelChoice& c);
     void finishChoice(const UnitType& t, ModelChoice& c);
     void warn(const UnitType& t, const std::string& msg);
     void handleEvents(const GameScene& s);
