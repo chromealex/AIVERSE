@@ -1,0 +1,287 @@
+// What an object of the game does in the view from frame to frame: how it turns and how fast it goes, in which state it is, and which clips of its
+// model play for that. unit_look.fdg reads which clips a type has, pose_play.fdg goes on with them, engine/view/game/GameAnimate.cpp makes the pose.
+use math
+use pose_play as plays
+use unit_look as look
+
+extern fn atan2f(y: f32, x: f32) -> f32
+
+const _PI: f32 = 3.1415927
+const _EVER = 1000000000.0
+
+// Bits of `state` (render::ProcState): what the game says of an object, and what it does then.
+const IDLE = 1
+const MOVING = 2
+const ATTACKING = 4
+const GATHERING = 8
+const BUILDING = 16
+const CARRYING = 32
+const CONSTRUCTING = 64
+const PRODUCING = 128
+const DEAD = 256
+const AIR = 512
+const STRUCTURE = 1024 // only told, no motion of a model asks for it
+
+// What stays with an object. The ages are seconds since an event.
+value struct UnitMotion {
+	last, aim: vec3 // where it was, and where to it shot last
+	yaw, speed, distance, turn_rate, accel: f32
+	attack, hit, spawn, death: f32 // ages
+	cast: f32
+	lying: f32 // how long it is dead
+	time0, time1, time2: f32 // of the clips of the last frame
+	clip0, clip1, clip2: int
+	kind: int // what the body plays, -1: nothing
+	dead: bool
+}
+
+value struct UnitNow {
+	place, facing: vec3
+	seconds, turn_speed: f32 // turn_speed 0: at once
+	wanted: f32 // the speed that a script gives, below 0: none
+	stride: f32
+	state: int
+}
+
+value struct UnitStep {
+	state: int
+	masks0, masks1, masks2: int // the nodes that the layers are for from now on, -1 all, -2 as before
+	moving: bool
+}
+
+value struct UnitExtra { clip, when: int, weight: f32 }
+
+fn _wrap(turn: f32) -> f32 {
+	var a = turn
+	while a>_PI { a -= f32(2.0)*_PI }
+	while a<-_PI { a += f32(2.0)*_PI }
+	return a
+}
+
+fn _yaw(to: vec3) -> f32 = atan2f(-to.z, to.x)
+
+fn _fresh(age, seconds: f32) -> bool = age<=seconds+f32(0.0001)
+
+fn _between(x, low, high: f32) -> f32 = x<low ? low : high<x ? high : x
+
+// From one place to the next.
+fn go(from: UnitMotion, now: UnitNow) -> UnitMotion {
+	var m = from
+	let dt = now.seconds
+	let x = now.place.x-m.last.x
+	let z = now.place.z-m.last.z
+	var far: f32 = math.sqrt(x*x+f32(0.0)+z*z)
+	if far>4.0 { far = 0.0 } // set to another place: out of a house, by the editor
+	m.last = now.place
+	m.distance += far
+	let soon: f32 = min(1.0, dt*8.0)
+	if dt>0.0 {
+		let speed = far/dt
+		m.accel = (speed-m.speed)/dt
+		m.speed += (speed-m.speed)*min(1.0, dt*12.0)
+	}
+	if !m.dead {
+		// Shots of a script come without a turn of the body: it looks where the last one went.
+		let aims = now.state&STRUCTURE==0&&m.attack<1.5&&m.aim.x*m.aim.x+m.aim.z*m.aim.z>0.000001
+		let wish = _wrap(_yaw(aims ? m.aim : now.facing)-m.yaw)
+		let most: f32 = aims&&_fresh(m.attack, dt)||!(now.turn_speed>0.0) ? _EVER : now.turn_speed*dt
+		let turn = _between(wish, -most, most)
+		m.yaw = _wrap(m.yaw+turn)
+		m.turn_rate += ((dt>0.0 ? turn/dt : f32(0.0))-m.turn_rate)*soon
+	}
+	m.attack += dt
+	m.hit += dt
+	m.spawn += dt
+	m.death = m.dead ? m.lying : m.death+dt
+	m.cast += dt
+	if now.wanted>=0.0 { m.speed = now.wanted }
+	return m
+}
+
+fn moves(m: UnitMotion, now: UnitNow) -> bool = !m.dead&&(now.wanted>=0.0 ? m.speed>0.015 : now.state&MOVING!=0||m.speed>0.15)
+
+fn state_of(m: UnitMotion, told: int, moving: bool) -> int {
+	var s = told&(ATTACKING|CARRYING|CONSTRUCTING|PRODUCING|AIR)
+	if m.dead { s |= DEAD }
+	if moving { s |= MOVING } else { s |= told&(GATHERING|BUILDING) }
+	if m.attack<1.5 { s |= ATTACKING }
+	return s&(DEAD|MOVING|ATTACKING|GATHERING|BUILDING|CONSTRUCTING|PRODUCING)==0 ? s|IDLE : s
+}
+
+// ---- Clips
+
+// The clips of a model and what plays of them.
+struct Player {
+	kinds: [look.UnitClips]
+	numbers: [f32] // see `clips` of unit_look.fdg
+	layers: [plays.PlayLayer]
+	clips: plays.Clips
+	step: [UnitStep]
+}
+
+// One of the clips of a kind, by the way that the object has gone.
+fn _pick(p: Player, kind: int, distance: f32) -> int {
+	let c = p.kinds[kind]
+	if c.clips==1 { return int(p.numbers[c.first]) }
+	var x = unchecked(u64(long(distance*7.0))+u64(kind)+0x9e3779b97f4a7c15)
+	x = unchecked((x^x>>30)*0xbf58476d1ce4e5b9)
+	x = unchecked((x^x>>27)*0x94d049bb133111eb)
+	return int(p.numbers[c.first+int((x^x>>31)%u64(c.clips))])
+}
+
+fn _mask(p: Player, layer, node: int) {
+	if layer==0 { p.step[0].masks0 = node } else if layer==1 { p.step[0].masks1 = node } else { p.step[0].masks2 = node }
+}
+
+fn _play(p: Player, kind: int, distance: f32, again: bool) {
+	let c = p.kinds[kind]
+	let wish = plays.PlayWish { clip: _pick(p, kind, distance), speed: c.speed, fade: c.fade, start: 0.0, loop: c.loops!=0, again }
+	p.layers[c.layer] = plays.play(p.layers[c.layer], c.layer==0, wish, p.clips)
+	_mask(p, c.layer, c.layer>0 ? c.mask : -1)
+}
+
+fn _stop(p: Player, layer: int, fade: f32) { p.layers[layer] = plays.stop(p.layers[layer], layer==0, fade) }
+
+fn _over(p: Player, layer: int) -> bool {
+	let track = p.layers[layer].now
+	return track.clip<0||!track.loop&&plays.finished(track, p.clips.length(track.clip))
+}
+
+fn _has(p: Player, kind: int) -> bool = p.kinds[kind].clips>0
+
+// What the clips do now: those of events that have just been, and that of the state. Gives the kind that the body plays.
+fn act(p: Player, m: UnitMotion, now: UnitNow, state: int, moving: bool) -> int {
+	var kind = m.kind
+	let dt = now.seconds
+	if !m.dead {
+		if _fresh(m.attack, dt)&&_has(p, look.STRIKE) {
+			if p.kinds[look.STRIKE].layer>0 { _play(p, look.STRIKE, m.distance, true) } else if !moving {
+				_play(p, look.STRIKE, m.distance, true)
+				kind = look.STRIKE
+			}
+		}
+		if _fresh(m.cast, dt)&&_has(p, look.CAST) {
+			_play(p, look.CAST, m.distance, true)
+			if p.kinds[look.CAST].layer==0 { kind = look.CAST }
+		}
+		if _fresh(m.hit, dt)&&_has(p, look.HURT)&&p.kinds[look.HURT].layer>0 { _play(p, look.HURT, m.distance, true) }
+	}
+	if _fresh(m.spawn, dt)&&_has(p, look.APPEAR) {
+		_play(p, look.APPEAR, m.distance, true)
+		if p.kinds[look.APPEAR].layer==0 { kind = look.APPEAR }
+	}
+	for layer in 1..len(p.layers) { if p.layers[layer].now.clip>=0&&_over(p, layer) { _stop(p, layer, 0.15) } }
+	if m.dead {
+		for layer in 1..len(p.layers) { _stop(p, layer, 0.0) }
+		if _has(p, look.DIE) {
+			if kind!=look.DIE { _play(p, look.DIE, m.distance, true) }
+			return look.DIE
+		}
+		if kind!=-1 { _stop(p, 0, 0.08) }
+		return -1
+	}
+	// One that is played once ends first, unless the object goes.
+	if !moving&&(kind==look.STRIKE||kind==look.APPEAR||kind==look.CAST)&&!_over(p, 0) { return kind }
+	let next = _wanted(p, state, moving)
+	if !_has(p, next) {
+		if kind!=-1 { _stop(p, 0, 0.25) }
+		_mix(p, -1, 0.0)
+		return -1
+	}
+	if next!=kind { _play(p, next, m.distance, false) }
+	if next==look.MOVE||next==look.CARRY { _pace(p, next, m.speed, now) } else { _mix(p, -1, 0.0) }
+	return next
+}
+
+fn _wanted(p: Player, state: int, moving: bool) -> int {
+	var kind = look.IDLE
+	if state&CONSTRUCTING!=0&&_has(p, look.CONSTRUCT) { kind = look.CONSTRUCT } else if moving {
+		kind = state&CARRYING!=0&&_has(p, look.CARRY) ? look.CARRY : look.MOVE
+	} else if state&GATHERING!=0 { kind = look.GATHER } else if state&BUILDING!=0 { kind = _has(p, look.BUILD) ? look.BUILD : look.GATHER } else if state&PRODUCING!=0 {
+		kind = look.WORK
+	}
+	return _has(p, kind) ? kind : look.IDLE
+}
+
+fn _mix(p: Player, clip: int, part: f32) { p.layers[0] = plays.mix(p.layers[0], clip, part, p.clips.count) }
+
+// Steps as fast as the object goes: between two clips that are meant for speeds around that one, or one clip faster and slower.
+fn _pace(p: Player, kind: int, speed: f32, now: UnitNow) {
+	let c = p.kinds[kind]
+	var usual = c.speed_ref
+	if c.blends>=2 {
+		let first = c.first+c.clips+c.events
+		var at = first+2
+		while at+2<first+c.blends*2&&speed>p.numbers[at+1] { at += 2 }
+		let slow = p.numbers[at-1]
+		let fast = p.numbers[at+1]
+		let part = _between((speed-slow)/max(fast-slow, 0.001), 0.0, 1.0)
+		let clip = int(p.numbers[at-2])
+		if p.layers[0].now.clip!=clip {
+			p.layers[0] = plays.play(p.layers[0], true, plays.PlayWish { clip, speed: 1.0, fade: c.fade, start: 0.0, loop: true, again: false }, p.clips)
+		}
+		_mix(p, int(p.numbers[at]), part)
+		usual = max(slow+(fast-slow)*part, 0.001)
+	} else if !(usual>0.0) { return }
+	let rate = speed/usual
+	p.layers[0].now.speed = c.speed/now.stride*(now.wanted>=0.0 ? max(0.0, rate) : _between(rate, 0.3, 2.5))
+}
+
+fn add(extras: [plays.PlayExtra], wishes: [UnitExtra], state, count: int) {
+	for i in 0..len(wishes) {
+		let w = wishes[i]
+		if extras[i].clip!=w.clip {
+			extras[i].clip = w.clip<count ? w.clip : -1
+			extras[i].time = 0.0
+		}
+		extras[i].target = w.when==0||state&w.when!=0 ? w.weight : f32(0.0)
+		extras[i].rate = f32(1.0)/f32(0.3)
+	}
+}
+
+// The clip of the weapon in hand, over the body.
+fn hold(p: Player, clip, node: int, shoots: bool, age, seconds: f32) {
+	let wish = plays.PlayWish { clip, speed: 1.0, fade: 0.12, start: 0.0, loop: !shoots, again: shoots&&_fresh(age, seconds) }
+	p.layers[1] = plays.play(p.layers[1], false, wish, p.clips)
+	_mask(p, 1, node)
+}
+
+// Events of clips whose time has just been: `tell` gets their numbers, counted over all kinds.
+fn heard(p: Player, from: UnitMotion, events: int, tell: fn(int)) -> UnitMotion {
+	var m = from
+	if events>0 {
+		_heard(p, 0, m.clip0, m.time0, tell)
+		_heard(p, 1, m.clip1, m.time1, tell)
+		_heard(p, 2, m.clip2, m.time2, tell)
+	}
+	let a = p.layers[0].now
+	let b = p.layers[1].now
+	let c = p.layers[2].now
+	m.clip0 = a.clip
+	m.clip1 = b.clip
+	m.clip2 = c.clip
+	m.time0 = a.time
+	m.time1 = b.time
+	m.time2 = c.time
+	return m
+}
+
+fn _heard(p: Player, layer, before: int, since: f32, tell: fn(int)) {
+	let track = p.layers[layer].now
+	if track.clip<0||track.clip!=before { return }
+	let time = track.time
+	var number = 0
+	for c in p.kinds {
+		if c.events>0 {
+			var plays_it = false
+			for i in c.first..c.first+c.clips { if int(p.numbers[i])==track.clip { plays_it = true } }
+			if plays_it {
+				for i in 0..c.events {
+					let at = p.numbers[c.first+c.clips+i]
+					if time>=since ? at>since&&at<=time : at>since||at<=time { tell(number+i) } // else it began again
+				}
+			}
+		}
+		number += c.events
+	}
+}

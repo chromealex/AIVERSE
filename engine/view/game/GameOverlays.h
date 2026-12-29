@@ -25,7 +25,7 @@
 #include "../../sim/Simulation.h"
 #include "engine/nav/MapGrid.h"
 #include "GameOverlayData.h"
-#include "engine/view/fledge/OverlayShapes.h"
+#include "engine/view/fledge/OverlayRules.h"
 #include "ViewCanvas.h"
 
 namespace nemi::game {
@@ -127,63 +127,36 @@ public:
 
     // ---- evaluation (drawWorld calls prepare; tests call it directly)
     void prepare(const GameScene& s, double time, const std::vector<uint8_t>* vision, const MapGrid& grid, float zoom);
-    bool test(const OvCondition& c, const SceneObject* o) const;   // o: anchored entity (null: global scope)
-    bool matches(const OvFilter& f, const SceneObject& o) const;
+    bool test(const OvCondition& c, const SceneObject* o);          // o: an object of the prepared scene (null: global scope)
     bool cellTest(OvPred p, int x, int y) const;
     uint8_t relation(uint8_t owner) const;                          // OvRelation of an owner slot
-    uint32_t entityFlags(const SceneObject& o) const;
     size_t popupCount() const { return popups_.size(); }
 
 private:
     bool plan_ = false; // groundPlan is at work
-    struct Inst {
-        render::float3 pos;              // world point (y = ground)
-        int obj = -1;                    // scene object index
-        uint16_t type = kNoType;
-        uint8_t owner = 0;
-        bool ok = true;                  // ghost: placement valid
-        float alpha = 1, age = 0;        // fade; event popups: seconds alive
-        int popup = -1;
-        uint32_t pathBegin = 0, pathCount = 0;
-        bool hasTo = false;
-        render::float3 to;
-        float rect[4] = {0, 0, 0, 0};    // area anchors
-        float sx = 0, sy = 0;            // screen anchors (points)
-    };
-    struct Popup {
-        uint16_t def = 0;
-        render::float3 pos;
-        double born = 0;
-        int64_t value = 0;
-        float amount = 0;
-        int16_t res = -1;
-        uint8_t owner = 0, player = 0;
-        uint16_t type = kNoType, kind = 0;
-        bool critical = false;
-        std::vector<std::pair<uint16_t, Real>> bounty;
-        float jx = 0, jz = 0;
-    };
-    struct DefState { double since = -1, lastTrue = -1; bool on = false; };
     using BatchVertex = fledge::OverlayCorner;
     struct Bucket { gfx::TextureHandle tex; uint8_t pipe = 0; std::vector<BatchVertex> verts; };
 
     // GameOverlays.cpp
+    void setGame();
+    void refresh();
+    double variable(const std::string& name) const;
+    void setNames(fledge::OverlayTests& tests) const;
+    void setThings(bool statuses);
     void processEvents(const GameScene& s);
-    void spawnPreviewPopups();
-    bool gather(const OverlayDef& d, size_t di, bool screenPass);
-    bool defVisible(const OverlayDef& d, size_t di, bool cond, float& alpha);
-    bool previewed(const OverlayDef& d) const;
-    float radiusFor(const OverlayDef& d, const Inst& in) const;   // before the style's scale and addition
+    bool areaOf(const OverlayDef& d, float (&rect)[4]) const;
+    void wayOf(OvAnchor anchor, Entity e, std::vector<render::float3>& to) const;
+    bool gather(const OverlayDef& d, size_t di);
+    float radiusFor(const OverlayDef& d, const fledge::OverlaySpot& in) const;   // before the style's scale and addition
     float valueOf(const OverlayDef& d, const SceneObject& o) const;
-    const std::string& format(const OverlayDef& d, const Inst& in);
-    size_t instCap(const OverlayDef& d) const;
-    bool resolveTo(const OverlayDef& d, const Inst& in, render::float3& out) const;
+    std::string format(const OverlayDef& d, const fledge::OverlaySpot& in) const;
+    bool resolveTo(const OverlayDef& d, const fledge::OverlaySpot& in, render::float3& out) const;
     // GameOverlaysDraw.cpp
     bool hasImage(size_t di) const;
-    fledge::OverlayMark markOf(const OverlayDef& d, size_t di, const Inst& in) const;
+    fledge::OverlayMark markOf(const OverlayDef& d, size_t di, const fledge::OverlaySpot& in) const;
     fledge::OverlayCells cellsNow(bool owners) const;
     void gatherWorld(bool plan);
-    void markScreen(const OverlayDef& d, size_t di, const Inst& in, float x, float y);
+    void markScreen(const OverlayDef& d, size_t di, const fledge::OverlaySpot& in, float x, float y);
     template<class Draw> void drawShapes(fledge::OverlayGround ground, Draw&& draw);
     Bucket& bucket(gfx::TextureHandle tex, uint8_t pipe);
     void flush(render::Renderer3D& r);
@@ -196,8 +169,13 @@ private:
     std::vector<render::TextureRef> images_;   // per def
     OverlaySet set_;
     bool outlineSelected_ = true, outlineHovered_ = true;
-    std::vector<DefState> state_;
-    std::vector<uint16_t> screenEntityDefs_, screenOtherDefs_, worldDefs_;
+    std::vector<fledge::OverlayFade> fades_;    // per def
+    std::vector<fledge::OverlayParts> parts_;   // per def, in tests_
+    fledge::OverlayTests tests_;
+    std::vector<fledge::OverlayKind> kinds_;    // per type of the rules
+    JsonRows words_;                            // see overlaySaid
+    std::vector<int32_t> screenEntityDefs_;
+    std::vector<uint16_t> screenOtherDefs_, worldDefs_;
     OverlayContext ctx_;
     OverlayQuality quality_ = OverlayQuality::High;
     bool qualityForced_ = false;
@@ -213,17 +191,18 @@ private:
     double time_ = 0, lastPreview_ = -1;
     float zoom_ = 30;
     render::float3 camTarget_, camRight_{1, 0, 0}, camUp_{0, 1, 0};
-    std::vector<int> selected_;
-    int hovered_ = -1;
+    fledge::OverlayScene eyes_;
+    std::vector<uint8_t> shown_;              // per def: the editor shows it; empty: none
     std::vector<render::float3> bases_;       // x, z and how far they reach
     mutable std::array<uint8_t, 256> kin_{};  // OvRelation of each owner, as cellsNow found it
     uint32_t lastTick_ = ~0u;
-    std::vector<Popup> popups_;
+    std::vector<fledge::OverlayPopup> popups_;
+    std::vector<fledge::OverlayBounty> bounties_;
+    std::vector<fledge::OverlayNews> news_;
     // Resource identity comes from the gather event. Only its last visible amount survives.
     render::detail::MotionFrame<uint64_t, float> carry_;
-    std::vector<Inst> insts_;
+    std::vector<fledge::OverlaySpot> spots_;
     std::vector<render::float3> pathPts_;
-    std::string text_;
     // what goes to engine/view/fledge/OverlayShapes.h
     fledge::OverlayRows rows_;                // the definitions
     std::vector<fledge::OverlayMark> drawn_;

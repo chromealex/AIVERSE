@@ -83,6 +83,7 @@ public:
     };
     void setModel(const Model* m) { setModel(playback_, m); }
     const Model* model() const { return playback_.model_; }
+    AnimatorPlayback& playback() { return playback_; } // for a caller that goes on with all of it in one call
     void play(int layer, int clip, const Play& p) { play(playback_, layer, clip, p); }
     void stop(int layer, float fade = 0.2f) { stop(playback_, layer, fade); }
     void setSpeed(int layer, float speed) { setSpeed(playback_, layer, speed); }

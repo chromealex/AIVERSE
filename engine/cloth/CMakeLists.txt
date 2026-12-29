@@ -54,13 +54,9 @@ if(NEMI_BUILD_TESTS)
     endif()
     # Metal: the option is declared later in the top-level CMakeLists, pass it on the configure command line.
     if(APPLE AND NEMI_SPATIUM_METAL_GPU_TESTS)
-        add_executable(nemi_cloth_gpu_parity_metal ${PROJECT_SOURCE_DIR}/tests/cloth/gpu_parity_metal.mm ${PROJECT_SOURCE_DIR}/engine/gfx/metal/GfxMetal.mm)
+        add_executable(nemi_cloth_gpu_parity_metal ${PROJECT_SOURCE_DIR}/tests/cloth/gpu_parity_metal.mm $<TARGET_OBJECTS:nemi_metal>)
         target_compile_features(nemi_cloth_gpu_parity_metal PRIVATE cxx_std_20)
-        # Source properties are directory-scoped: the top-level "-fobjc-arc" for GfxMetal.mm does not reach this
-        # subdirectory. Without it the backend is compiled as manual retain/release and does not retain the layer,
-        # which the ARC runner may release after its last use (Mac gate: -[NSTaggedPointerString width] in beginFrame).
-        set_source_files_properties(${PROJECT_SOURCE_DIR}/tests/cloth/gpu_parity_metal.mm ${PROJECT_SOURCE_DIR}/engine/gfx/metal/GfxMetal.mm
-            PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+        set_source_files_properties(${PROJECT_SOURCE_DIR}/tests/cloth/gpu_parity_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
         target_link_libraries(nemi_cloth_gpu_parity_metal PRIVATE nemi_fledge NEMI::cloth_render "-framework Metal" "-framework QuartzCore" "-framework Foundation")
         add_test(NAME cloth_gpu_parity_metal COMMAND nemi_cloth_gpu_parity_metal)
         set_tests_properties(cloth_gpu_parity_metal PROPERTIES LABELS "GPU;METAL;CLOTH" TIMEOUT 600 SKIP_RETURN_CODE 77)

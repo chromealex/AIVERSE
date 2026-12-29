@@ -1,0 +1,197 @@
+// Regions that nobody is near rest: their things sleep until somebody comes. This says who has to wake and what could rest, which thing has
+// which handle now, and who belongs to a car. The World with the things stays with the caller.
+
+use region_book
+use region_owners
+
+// A region with things that are there. `first` and `count` name them in the list of things.
+@c value struct OwnedPlace {
+	x, y, z: int
+	first, count: int
+	asleep: int // how many of them sleep
+	away: int // regions to the nearest that looks on, at most `FAR`
+}
+
+// A seat that is taken. `who` and `rides` are the handle and one more, 0 for none.
+@c value struct OwnedSeat {
+	seat, actor: long
+	who, rides: u64
+}
+
+const FAR = 0x7fffffff
+
+// Who sits in a car.
+const NO_DRIVER = -1 // the driver names another car
+const BAD_SEAT = -2
+const NO_ACTOR = -3
+const OTHER_CAR = -4
+const TORN = -5
+
+fn _by_who(list: [region_owners.OwnedPair]) {
+	for i in 1..len(list) {
+		if list[i].who<list[i-1].who {
+			sort_by(list, p => p.who)
+			return
+		}
+	}
+}
+
+// `ids` are the id and the handle of each thing in any order; they are put in order, and `handles` gets the way back. False if an id is there
+// twice, or is of nobody who is there (`check`).
+fn ties(rows: [region_book.Owned], ids, handles: [region_owners.OwnedPair], check: bool) -> bool {
+	_by_who(ids)
+	var at = 0
+	for i in 0..len(ids) {
+		let id = ids[i].who
+		if id==0||i>0&&ids[i-1].who==id { return false }
+		if check {
+			while at<len(rows)&&rows[at].id<id { at += 1 }
+			if at==len(rows)||rows[at].id!=id||rows[at].live!=1 { return false }
+		}
+		handles[i] = region_owners.OwnedPair { who: ids[i].other, other: id }
+	}
+	_by_who(handles)
+	return true
+}
+
+// Where `who` is in a list by `who`, or where it would go: then less than 0, minus one.
+fn tie(list: [region_owners.OwnedPair], who: u64) -> int {
+	var low = 0
+	var high = len(list)
+	while low<high {
+		let middle = (low+high)/2
+		if list[middle].who<who { low = middle+1 } else { high = middle }
+	}
+	return low<len(list)&&list[low].who==who ? low : -1-low
+}
+
+fn _gap(a, b: int) -> long {
+	let d = long(a)-long(b)
+	return d<0 ? -d : d
+}
+
+// `eyes` are x, y, z of the regions of all that look on.
+fn _away(eyes: [int], x, y, z: int) -> int {
+	var best = long(FAR)
+	for i in 0..len(eyes)/3 {
+		let dx = _gap(eyes[3*i], x)
+		if dx>=best { continue }
+		best = min(best, max(dx, max(_gap(eyes[3*i+1], y), _gap(eyes[3*i+2], z))))
+	}
+	return int(best)
+}
+
+fn _region_before(a, b: region_book.Owned) -> bool {
+	if a.x!=b.x { return a.x<b.x }
+	if a.y!=b.y { return a.y<b.y }
+	if a.z!=b.z { return a.z<b.z }
+	return a.id<b.id
+}
+
+// The regions of all that lives, in order, and the handles of their things by id. `ids` as in `ties`, `sleeping` are the ids of those that
+// sleep, `things` and `places` have room for all that lives. How many regions, or -1 if a thing that lives has no handle.
+fn places(rows: [region_book.Owned], live: [u64], ids: [region_owners.OwnedPair], sleeping: [u64], eyes: [int], things: [u64], places: [OwnedPlace]) -> int {
+	_by_who(ids)
+	for i in 1..len(sleeping) {
+		if sleeping[i]<sleeping[i-1] {
+			sort_by(sleeping, v => v)
+			break
+		}
+	}
+	var mine: [region_book.Owned] = array(len(live), region_book.Owned { id: 0, x: 0, y: 0, z: 0, revision: 0, live: 0 })
+	var row = 0
+	var known = 0
+	var bed = 0
+	var sorted = true
+	for i in 0..len(live) {
+		let id = live[i]
+		while row<len(rows)&&rows[row].id<id { row += 1 }
+		while known<len(ids)&&ids[known].who<id { known += 1 }
+		while bed<len(sleeping)&&sleeping[bed]<id { bed += 1 }
+		if row==len(rows)||known==len(ids)||ids[known].who!=id { return -1 }
+		let r = rows[row]
+		mine[i] = region_book.Owned { id: id, x: r.x, y: r.y, z: r.z, revision: ids[known].other, live: bed<len(sleeping)&&sleeping[bed]==id ? 1 : 0 }
+		if i>0&&_region_before(mine[i], mine[i-1]) { sorted = false }
+	}
+	if !sorted { sort_by(mine, (a, b) => _region_before(a, b)) }
+	var n = 0
+	for i in 0..len(mine) {
+		let m = mine[i]
+		things[i] = m.revision
+		if i==0||mine[i-1].x!=m.x||mine[i-1].y!=m.y||mine[i-1].z!=m.z {
+			places[n] = OwnedPlace { x: m.x, y: m.y, z: m.z, first: i, count: 0, asleep: 0, away: _away(eyes, m.x, m.y, m.z) }
+			n += 1
+		}
+		places[n-1].count += 1
+		places[n-1].asleep += int(m.live)
+	}
+	return n
+}
+
+// The regions of `sleeping` ids that are not more than `ring` away from somebody, in order, each once: x, y, z in `out`. How many.
+fn close(rows: [region_book.Owned], sleeping: [u64], eyes: [int], ring: int, out: [OwnedPlace]) -> int {
+	var n = 0
+	for id in sleeping {
+		let row = region_book.find(rows, id)
+		if row<0 { continue }
+		let r = rows[row]
+		var low = 0
+		var high = n
+		while low<high {
+			let middle = (low+high)/2
+			let p = out[middle]
+			if p.x<r.x||p.x==r.x&&(p.y<r.y||p.y==r.y&&p.z<r.z) { low = middle+1 } else { high = middle }
+		}
+		if low<n&&out[low].x==r.x&&out[low].y==r.y&&out[low].z==r.z { continue }
+		for i in 0..n-low { out[n-i] = out[n-i-1] }
+		out[low] = OwnedPlace { x: r.x, y: r.y, z: r.z, first: 0, count: 0, asleep: 0, away: _away(eyes, r.x, r.y, r.z) }
+		n += 1
+	}
+	var kept = 0
+	for i in 0..n {
+		if out[i].away<=ring {
+			out[kept] = out[i]
+			kept += 1
+		}
+	}
+	return kept
+}
+
+fn _join(crew: [u64], n: int, who: u64) -> int {
+	for i in 0..n { if crew[i]==who { return n } }
+	crew[n] = who
+	return n+1
+}
+
+// All that belong to `car`, itself too, in order of handles. `driver` and the car it says it is in (`rides`) are the handle and one more, 0 for
+// none; `riders` are all in the world who say they sit in a car (handle, car). How many, or what is wrong.
+fn crew(car, driver, rides: u64, seats: [OwnedSeat], riders: [region_owners.OwnedPair], out: [u64]) -> int {
+	var n = _join(out, 0, car)
+	if driver!=0 {
+		if rides!=0&&rides!=car+1 { return NO_DRIVER }
+		n = _join(out, n, driver-1)
+	}
+	for i in 0..len(seats) {
+		let s = seats[i]
+		if s.seat<=0||s.actor<=0 { return BAD_SEAT }
+		for j in 0..i { if seats[j].actor==s.actor { return BAD_SEAT } }
+		if s.who==0||s.who==car+1 { return NO_ACTOR }
+		if s.rides!=0&&s.rides!=car+1 { return OTHER_CAR }
+		n = _join(out, n, s.who-1)
+	}
+	for r in riders {
+		if r.other==car { n = _join(out, n, r.who) } else {
+			for i in 0..n { if out[i]==r.who { return TORN } }
+		}
+	}
+	for i in 1..n { // few
+		let who = out[i]
+		var at = i
+		while at>0&&out[at-1]>who {
+			out[at] = out[at-1]
+			at -= 1
+		}
+		out[at] = who
+	}
+	return n
+}

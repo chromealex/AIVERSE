@@ -15,6 +15,11 @@
 #include <sstream>
 #include <utility>
 
+#if NEMI_WITH_METAL
+// Packed shaders are not used here.
+namespace nemi::platform { bool readContentFile(const std::string&, std::string& out) { out.clear(); return false; } }
+#endif
+
 using namespace nemi::gfx;
 
 namespace {
@@ -525,6 +530,10 @@ int main(int argc, char** argv) {
     std::string error;
     if (auto device = createVulkanDevice(VulkanWindow{}, &error)) picture(*device);
     else std::printf("no Vulkan here: %s\n", error.c_str());
+#endif
+#if NEMI_WITH_METAL
+    if (auto device = createMetalDevice(nullptr)) picture(*device);
+    else std::printf("no Metal here\n");
 #endif
     if (!errors) std::printf("gpu door ok\n");
     return errors != 0;
