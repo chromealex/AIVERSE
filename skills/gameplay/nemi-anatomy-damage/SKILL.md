@@ -10,13 +10,13 @@ Use this skill when entities need data-driven body-part hierarchies with tissue 
 ## Headers and build target
 
 - Umbrella header (pure simulation): `libraries/include/nemilib/mechanics/anatomy/Anatomy.h` (`#include <nemilib/mechanics/anatomy/Anatomy.h>`)
-- Component headers (Archon-style small classes):
+- Rules in Fledge: `engine/fledge/anatomy.fdg` (checks, layers, fractures, wounds, severing, repairs, support), `anatomy_hits.fdg` (shots, blasts, bounds), `anatomy_file.fdg` (profiles from JSON). The headers below are the C++ side of them.
+- Component headers:
   - `libraries/include/nemilib/mechanics/anatomy/AnatomyTypes.h`
   - `libraries/include/nemilib/mechanics/anatomy/AnatomyBuilder.h` (`AnatomyProfileBuilder`, `AnatomyProfileValidator`, `AnatomyLayerFactory`, `makeAnatomyBodyState`)
-  - `libraries/include/nemilib/mechanics/anatomy/AnatomyGeometry.h` (`AnatomyHitResolver`: ray penetration, radial blast, cut-angle alignment over `CombatShape` with optional 6-DOF `AnatomyOrientedBoxBasis`)
+  - `libraries/include/nemilib/mechanics/anatomy/AnatomyGeometry.h` (`AnatomyHitResolver`: ray penetration, radial blast, cut-angle alignment over `CombatShape` with optional 6-DOF `AnatomyOrientedBoxBasis`; `AnatomyWoundHelper::localShapeCenter`)
   - `libraries/include/nemilib/mechanics/anatomy/AnatomySpatialIndex.h` (`AnatomyZoneSpatialIndex`: per-tick derived SPATIUM `Bvh<3, uint64_t>` zone broadphase with exact parity)
-  - `libraries/include/nemilib/mechanics/anatomy/AnatomyPipeline.h` (umbrella over `AnatomyContext.h`, `AnatomyPasses.h`, `AnatomyRepair.h`: `AnatomyDamagePipeline`, `IAnatomyLayerDamagePolicy`, `LayeredFleshDamagePolicy`, `IAnatomyOutcomePass`, `WoundEmissionPass`, `AnatomyRepairService`, `stepAnatomy`)
-  - `libraries/include/nemilib/mechanics/anatomy/AnatomyWoundAndSupport.h` (`AnatomyWoundHelper`, `AnatomySupportEvaluator`: persistent local entry/exit wound records and morphology-agnostic support/balance/limp/impact telemetry)
+  - `libraries/include/nemilib/mechanics/anatomy/AnatomyPipeline.h` (`AnatomyDamagePipeline`, `stepAnatomy`)
   - `libraries/include/nemilib/mechanics/anatomy/AnatomyData.h` (`AnatomyJsonReader`, `readAnatomyProfile`)
   - `libraries/include/nemilib/mechanics/anatomy/AnatomyPersistence.h` (`AnatomySerializer::store`/`restore`, `saveAnatomy`, `loadAnatomy`, `anatomyHash`, `storeAnatomy`, `restoreAnatomy`)
   - `libraries/include/nemilib/mechanics/anatomy/AnatomyWoundsBridge.h` (`AnatomyWoundsBridge::buildRequests` for `engine/mechanics/WoundsDisease.h`)

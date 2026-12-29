@@ -9,7 +9,7 @@ inline Json atlasSizeFixRules(const Json& existing, const Json& excluded) {
     Json lists = Json::object();
     lists.set("rules", existing);
     lists.set("excluded", excluded);
-    return Json::parse(fledge::editorOpStep("build_window", "size_rules", lists.dump(-1), "{}", {}));
+    return fledge::editorStep("build_window", "size_rules", lists);
 }
 
 } // namespace nemi::editor

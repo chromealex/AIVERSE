@@ -256,8 +256,6 @@ Sum host() {
         keepWindowShape(rect, edge, 16, 39, aspect);
         for (const int32_t v : rect) sum.add(int(v));
     }
-    const std::string info = "MemTotal:       16384256 kB\nMemFree:          123 kB\nMemAvailable:    8000001 kB\nEmpty:\n";
-    for (const char* n : {"MemTotal", "MemFree", "MemAvailable", "Mem", "Empty", "Cached"}) sum.add(memoryLine(info, n));
     for (int s = -2; s < 9; ++s) { sum.add(heatLevel(s, true)); sum.add(heatLevel(s, false)); }
 
     HeldInput held;
@@ -373,7 +371,7 @@ Sum headset() {
 
 int main(int argc, char**) {
     struct { const char* name; Sum (*run)(); uint64_t want; } const all[] = {
-        {"plugins", texts, 0x6b417b39dbe13adf}, {"settings", settings, 0x30b1e82cb823db3f}, {"keys", keys, 0xb33657f63c5e9638}, {"host", host, 0xafd641438ca88a87},
+        {"plugins", texts, 0x6b417b39dbe13adf}, {"settings", settings, 0x30b1e82cb823db3f}, {"keys", keys, 0xb33657f63c5e9638}, {"host", host, 0x0d27fba4c8ecf481},
 #if defined(__linux__)
         {"laptops", laptops, 0x3eec4b8d50b08704},
 #endif

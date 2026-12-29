@@ -1,0 +1,455 @@
+// A texture graph as an author writes it: up to 64 places that read one another, outputs with names, parameters with names, and functions,
+// which are small graphs of their own. `read` checks all of it and gives a graph without parameters and functions.
+use game_data as data
+use data_fields
+use texture_fields as fields
+use texture_formulas as formulas
+use texture_ops as ops
+
+const MOST_PLACES = 64
+const MOST_TEXT = 262144
+const MOST_POINTS = 4194304
+const MOST_DEEP = 8
+
+fn _copied(x: data.Node) -> data.Node = data.Node { kind: x.kind, text: x.text, names: copy(x.names), items: copy(x.items) }
+
+fn _is_list(x: data.Node, low, high: int) -> bool = x.kind==data.LIST&&len(x.items)>=low&&len(x.items)<=high
+
+fn _is_object(x: data.Node, low, high: int) -> bool = x.kind==data.OBJECT&&len(x.items)>=low&&len(x.items)<=high
+
+fn _text(x: data.Node) -> str = x.kind==data.TEXT ? x.text : ""
+
+// ---- parameters
+
+const _INTO = "arguments."
+
+// Puts the value into the place under `key`; gives the type of the property.
+fn _bind(place: data.Node, key: str, value: data.Node) -> str! {
+	let old = data.member(place, "properties")
+	if data.has_name(place, "properties")&&old.kind!=data.OBJECT { fail("invalid bound properties") }
+	let q = old.kind==data.OBJECT ? _copied(old) : data.new_object()
+	data.put(place, "properties", q)
+	let op = data.text_in(place, "op", "")
+	if op!="function" {
+		let kind = ops.type_of(op, key)
+		if kind=="" { fail("unknown bound node property") }
+		data.put(q, key, value)
+		return kind
+	}
+	let name = len(key)>len(_INTO)&&slice(key, 0, len(_INTO))==_INTO ? slice(key, len(_INTO), len(key)) : ""
+	if !fields.is_name(name) { fail("function binding must target arguments.<name>") }
+	let given = data.member(q, "arguments")
+	if data.has_name(q, "arguments")&&given.kind!=data.OBJECT { fail("invalid bound function arguments") }
+	let all = given.kind==data.OBJECT ? _copied(given) : data.new_object()
+	data.put(all, name, value)
+	data.put(q, "arguments", all)
+	return "functionArgument"
+}
+
+// A parameter gives its value to one or more properties of places. `own` are values that take the place of the written ones.
+fn with_parameters(source, own: data.Node) -> data.Node! {
+	if source.kind!=data.OBJECT { fail("invalid texture source") }
+	if !_is_object(own, 0, 32) { fail("invalid texture overrides") }
+	let defs = data.member(source, "parameters")
+	if defs.kind!=data.NOTHING&&!_is_object(defs, 0, 32) { fail("invalid texture parameter declarations") }
+	for name in own.names { if !data.has_name(defs, name) { fail("unknown texture override") } }
+	let old = data.member(source, "nodes")
+	if !_is_list(old, 0, MOST_PLACES) { fail("invalid texture nodes") }
+	if len(defs.names)==0 { return data.without(source, "parameters") }
+	let places = data.new_list()
+	let ids: [str] = []
+	for x in old.items {
+		push(places.items, _copied(x))
+		push(ids, data.text_in(x, "id", ""))
+	}
+	let taken: {str: bool} = {}
+	for i in 0..len(defs.names) {
+		let name = defs.names[i]
+		let def = defs.items[i]
+		let written = data.member(def, "default")
+		if !fields.is_name(name)||def.kind!=data.OBJECT||written.kind==data.NOTHING { fail("invalid parameter declaration") }
+		let targets = data.member(def, "bindings")
+		if !_is_list(targets, 1, 32) { fail("invalid parameter bindings") }
+		let value = data.has_name(own, name) ? data.member(own, name) : written
+		if value.kind==data.NOTHING { fail("null parameter override") }
+		var common = ""
+		for target in targets.items {
+			let node = data.text_in(target, "node", "")
+			let key = data.text_in(target, "property", "")
+			let at = find(ids, node)
+			let both = $"{len(node)} {node}{key}"
+			if at<0||has(taken, both) { fail("unknown or duplicate parameter binding") }
+			taken[both] = true
+			let kind = _bind(places.items[at], key, value)?
+			if common!=""&&common!=kind { fail("parameter binding type mismatch") }
+			common = kind
+		}
+	}
+	let out = _copied(data.without(source, "parameters"))
+	data.put(out, "nodes", places)
+	return out
+}
+
+// ---- functions
+
+// What is known about a function that has been checked.
+struct _Function {
+	deep: int // how many calls stand inside one another in it, itself too
+	outputs: [str]
+	kinds: [int]
+	open: bool
+}
+
+struct _Library {
+	defs: data.Node
+	all: [ops.Op]
+	known: {str: _Function}
+}
+
+fn _definition(l: _Library, call: data.Node) -> data.Node! {
+	let q = data.member(call, "properties")
+	if q.kind!=data.OBJECT||!fields.is_name(data.text_in(q, "function", ""))||!fields.is_name(data.text_in(q, "output", "")) {
+		fail("invalid texture function call")
+	}
+	for name in q.names {
+		if name!="function"&&name!="output"&&name!="arguments" { fail("unknown texture function call property") }
+	}
+	let given = data.member(q, "arguments")
+	if given.kind!=data.NOTHING&&given.kind!=data.OBJECT { fail("invalid function arguments") }
+	let def = data.member(l.defs, data.text_in(q, "function", ""))
+	if def.kind!=data.OBJECT { fail("unknown texture function definition") }
+	return def
+}
+
+// The place in the function that gives what the call asks for.
+fn _result(call, def: data.Node) -> str! {
+	let x = data.member(data.member(def, "outputs"), data.text_in(data.member(call, "properties"), "output", ""))
+	if !fields.is_name(_text(x)) { fail("unknown texture function output") }
+	return x.text
+}
+
+fn _kind_of_call(l: _Library, call: data.Node) -> int! {
+	let q = data.member(call, "properties")
+	let f = l.known[data.text_in(q, "function", "")]
+	let at = find(f.outputs, data.text_in(q, "output", ""))
+	if at<0 { fail("unknown texture function output") }
+	return f.kinds[at]
+}
+
+fn _kind_of(l: _Library, place: data.Node) -> int! {
+	let op = data.text_in(place, "op", "")
+	if op!="function" { return l.all[ops.place_of(l.all, op)?].gives }
+	let _ = _result(place, _definition(l, place)?)?
+	return _kind_of_call(l, place)
+}
+
+// The places of a function read one another in a circle; reads of the function's own inputs end there.
+fn _check_circles(ids: [str], links: [[int]]) -> ! {
+	let marks = array(len(ids), 0)
+	for i in 0..len(ids) { if _in_circle(i, links, marks) { fail("texture function local data-flow cycle") } }
+}
+
+fn _in_circle(i: int, links: [[int]], marks: [int]) -> bool {
+	if marks[i]>0 { return marks[i]==1 }
+	marks[i] = 1
+	for from in links[i] { if from>=0&&_in_circle(from, links, marks) { return true } }
+	marks[i] = 2
+	return false
+}
+
+fn _check_links(l: _Library, rows: data.Node, names: [str], kinds: [int], first: int) -> [[int]]! {
+	let links: [[int]] = []
+	for row in rows.items {
+		var wants: [int] = []
+		let op = data.text_in(row, "op", "")
+		if op=="function" {
+			for f in data.member(_definition(l, row)?, "inputs").items { push(wants, ops.kind_named(data.text_in(f, "type", ""))) }
+		} else {
+			wants = l.all[ops.place_of(l.all, op)?].reads
+		}
+		let given = data.member(row, "inputs")
+		if !_is_list(given, len(wants), len(wants)) { fail("texture function input arity mismatch") }
+		let own: [int] = []
+		for i in 0..len(wants) {
+			let at = find(names, _text(given.items[i]))
+			if at<0||kinds[at]!=wants[i] { fail("texture function local input type mismatch") }
+			push(own, at-first)
+		}
+		push(links, own)
+	}
+	return links
+}
+
+fn _check_function(l: _Library, name: str, depth: int) -> ! {
+	let deep = "texture function nesting exceeds depth limit"
+	if depth>MOST_DEEP { fail(deep) }
+	if has(l.known, name) {
+		let f = l.known[name]
+		if f.open { fail("recursive texture function call") }
+		if depth+f.deep-1>MOST_DEEP { fail(deep) }
+		return
+	}
+	let f = _Function { deep: 1, outputs: [], kinds: [], open: true }
+	l.known[name] = f
+	let def = data.member(l.defs, name)
+	let inputs = data.member(def, "inputs")
+	let rows = data.member(def, "nodes")
+	let outputs = data.member(def, "outputs")
+	if !fields.is_name(name)||def.kind!=data.OBJECT||!_is_list(inputs, 0, 3)||!_is_list(rows, 1, MOST_PLACES)||!_is_object(outputs, 1, 9) {
+		fail("invalid texture function definition")
+	}
+	if data.member(def, "functions").kind!=data.NOTHING { fail("function definitions must use the shared library") }
+	let names: [str] = []
+	let kinds: [int] = []
+	for x in inputs.items {
+		let id = data.text_in(x, "id", "")
+		let kind = ops.kind_named(data.text_in(x, "type", ""))
+		if !fields.is_name(id)||kind<0 { fail("invalid texture formal input") }
+		if contains(names, id) { fail("duplicate texture formal input") }
+		push(names, id)
+		push(kinds, kind)
+	}
+	let first = len(names)
+	for row in rows.items {
+		let id = data.text_in(row, "id", "")
+		let at = find(names, id)
+		if !fields.is_name(id)||at>=first { fail("invalid or duplicate function body node ID") }
+		if data.text_in(row, "op", "")=="function" {
+			let child = _definition(l, row)?
+			let _ = _result(row, child)?
+			let inner = data.text_in(data.member(row, "properties"), "function", "")
+			_check_function(l, inner, depth+1)?
+			f.deep = max(f.deep, 1+l.known[inner].deep)
+		}
+		let kind = _kind_of(l, row)?
+		if at>=0 { fail("duplicate texture function local ID") }
+		push(names, id)
+		push(kinds, kind)
+	}
+	_check_circles(slice(names, first, len(names)), _check_links(l, rows, names, kinds, first)?)?
+	for i in 0..len(outputs.names) {
+		let at = find(names, _text(outputs.items[i]))
+		if !fields.is_name(outputs.names[i])||at<first { fail("texture function output must reference a body node") }
+		push(f.outputs, outputs.names[i])
+		push(f.kinds, kinds[at])
+	}
+	f.open = false
+}
+
+struct _Flat {
+	library: _Library
+	places: [data.Node]
+	kinds: {str: int} // of every place by its name
+	made: int
+	visits: int
+}
+
+fn _expand(flat: _Flat, row: data.Node, depth: int) -> ! {
+	flat.visits += 1
+	if flat.visits>MOST_PLACES*(MOST_DEEP+1) { fail("texture function expansion work limit") }
+	if data.text_in(row, "op", "")!="function" {
+		if len(flat.places)>=MOST_PLACES { fail("expanded texture graph exceeds node limit") }
+		push(flat.places, row)
+		return
+	}
+	if depth>MOST_DEEP { fail("texture function nesting exceeds depth limit") }
+	let l = flat.library
+	let def = _definition(l, row)?
+	let result = _result(row, def)?
+	let given = data.member(row, "inputs")
+	let formals = data.member(def, "inputs").items
+	if !_is_list(given, len(formals), len(formals)) { fail("texture function input arity mismatch") }
+	let names: {str: str} = {}
+	for i in 0..len(formals) {
+		let from = _text(given.items[i])
+		let id = data.text_in(formals[i], "id", "")
+		if !has(flat.kinds, from)||ops.kind_name(flat.kinds[from])!=data.text_in(formals[i], "type", "")||has(names, id) {
+			fail("invalid texture function input or type mismatch")
+		}
+		names[id] = from
+	}
+	let own = data.member(data.member(row, "properties"), "arguments")
+	if own.kind==data.OBJECT&&len(data.write(own))>32768 { fail("invalid texture overrides") }
+	let body = data.member(with_parameters(def, own.kind==data.OBJECT ? own : data.new_object())?, "nodes")
+	for x in body.items {
+		let id = data.text_in(x, "id", "")
+		var mapped = data.text_in(row, "id", "")
+		if id!=result {
+			while true {
+				flat.made += 1
+				mapped = $"fn_internal_{flat.made}"
+				if !has(flat.kinds, mapped) { break }
+			}
+			flat.kinds[mapped] = _kind_of(l, x)?
+		}
+		if has(names, id) { fail("duplicate texture function local ID") }
+		names[id] = mapped
+	}
+	for x in body.items {
+		let links = data.new_list()
+		for link in data.member(x, "inputs").items {
+			if !has(names, _text(link)) { fail("unknown texture function local input") }
+			push(links.items, data.text_of(names[_text(link)]))
+		}
+		let place = _copied(x)
+		data.put(place, "id", data.text_of(names[data.text_in(x, "id", "")]))
+		data.put(place, "inputs", links)
+		_expand(flat, place, depth+1)?
+	}
+}
+
+// Each call becomes the places of its function; the one that gives the result keeps the name of the call.
+fn without_functions(source: data.Node) -> data.Node! {
+	let defs = data.member(source, "functions")
+	if defs.kind==data.NOTHING { return source }
+	if !_is_object(defs, 0, 16) { fail("invalid texture function library") }
+	let rows = data.member(source, "nodes")
+	if !_is_list(rows, 0, MOST_PLACES) { fail("invalid texture function graph") }
+	let l = _Library { defs, all: ops.catalog(), known: {} }
+	for name in defs.names { _check_function(l, name, 1)? }
+	let flat = _Flat { library: l, places: [], kinds: {}, made: 0, visits: 0 }
+	for row in rows.items {
+		let id = data.text_in(row, "id", "")
+		if !fields.is_name(id)||has(flat.kinds, id) { fail("invalid or duplicate texture node ID") }
+		flat.kinds[id] = _kind_of(l, row)?
+	}
+	for row in rows.items { _expand(flat, row, 1)? }
+	let out = _copied(data.without(source, "functions"))
+	data.put(out, "nodes", data.Node { kind: data.LIST, text: "", names: [], items: flat.places })
+	return out
+}
+
+// ---- the graph
+
+// Place `i` is `catalog()[ops[i]]` with the properties `properties[i]` and reads `links[starts[i]..starts[i+1]]`. `order` names every
+// place after the ones it reads. `reads[i]`: its formulas read their inputs at other points.
+struct Graph {
+	size: int
+	ids: [str]
+	ops: [int]
+	properties: [data.Node]
+	reads: [bool]
+	starts: [int]
+	links: [int]
+	order: [int]
+	outputs: [str]
+	places: [int]
+}
+
+fn _visit(g: Graph, i: int, marks: [int]) -> ! {
+	if marks[i]==1 { fail("texture graph cycle") }
+	if marks[i]==2 { return }
+	marks[i] = 1
+	for k in g.starts[i]..g.starts[i+1] { _visit(g, g.links[k], marks)? }
+	marks[i] = 2
+	push(g.order, i)
+}
+
+fn _checked(doc: data.Node, all: [ops.Op]) -> Graph! {
+	let version = data.member(doc, "version")
+	if doc.kind!=data.OBJECT||version.kind!=data.NUMBER||data_fields.whole(version, 0)?!=1 { fail("texture graph version 1 / 256 KiB required") }
+	let g = Graph { size: fields.whole_in(doc, "size", 256, 8, 1024)?, ids: [], ops: [], properties: [], reads: [], starts: [0], links: [], order: [], outputs: [], places: [] }
+	let rows = data.member(doc, "nodes")
+	if !_is_list(rows, 1, MOST_PLACES) { fail("texture graph requires 1..64 nodes") }
+	let points = g.size*g.size
+	if points*len(rows.items)>MOST_POINTS { fail("texture graph pixel-node budget exceeded (reduce resolution or nodes)") }
+	let ids: {str: int} = {}
+	var work: long = 0
+	for row in rows.items {
+		let id = data.text_in(row, "id", "")
+		if !fields.is_name(id)||has(ids, id) { fail("invalid or duplicate texture node ID") }
+		ids[id] = len(g.ids)
+		let op = ops.place_of(all, data.text_in(row, "op", ""))?
+		let q = data.has_name(row, "properties") ? data.member(row, "properties") : data.new_object()
+		if q.kind!=data.OBJECT { fail("properties must be object") }
+		ops.check(all[op].name, q)?
+		if !_is_list(data.member(row, "inputs"), len(all[op].reads), len(all[op].reads)) { fail("texture input arity mismatch") }
+		var reads = false
+		if ops.is_custom(all[op].name) {
+			for p in ops.programs(all[op].name, q)? {
+				work += formulas.work(p)
+				reads = reads||formulas.reads_inputs(p)
+			}
+			if work>formulas.MOST_WORK/points { fail("custom compute pixel-instruction budget exceeded") }
+		}
+		push(g.ids, id)
+		push(g.ops, op)
+		push(g.properties, q)
+		push(g.reads, reads)
+	}
+	for i in 0..len(g.ids) {
+		let wants = all[g.ops[i]].reads
+		let given = data.member(rows.items[i], "inputs").items
+		for k in 0..len(wants) {
+			if !has(ids, _text(given[k])) { fail("missing texture input") }
+			let from = ids[_text(given[k])]
+			if all[g.ops[from]].gives!=wants[k] { fail("texture port type mismatch") }
+			push(g.links, from)
+		}
+		push(g.starts, len(g.links))
+	}
+	let marks = array(len(g.ids), 0)
+	for i in 0..len(g.ids) { _visit(g, i, marks)? }
+	let outputs = data.member(doc, "outputs")
+	if !_is_object(outputs, 1, 9) { fail("texture outputs required") }
+	for i in 0..len(outputs.names) {
+		if !has(ids, _text(outputs.items[i])) { fail("missing texture output node") }
+		let at = ids[_text(outputs.items[i])]
+		if ops.output_kind(outputs.names[i])?!=all[g.ops[at]].gives { fail("texture output type mismatch") }
+		push(g.outputs, outputs.names[i])
+		push(g.places, at)
+	}
+	return g
+}
+
+// `own` is an object with values of parameters, or "".
+fn read(text, own: str) -> Graph! {
+	if len(text)>MOST_TEXT { fail("texture graph version 1 / 256 KiB required") }
+	if len(own)>32768 { fail("invalid texture overrides") }
+	let source = data.parse(text)?
+	let given = own=="" ? data.new_object() : (data.parse(own)?)
+	return _checked(without_functions(with_parameters(source, given)?)?, ops.catalog())
+}
+
+fn _numbers(list: [int]) -> data.Node {
+	let out = data.new_list()
+	for n in list { push(out.items, data.number_of(n)) }
+	return out
+}
+
+// A graph as JSON for the engine, whose code reads places of it.
+fn write(g: Graph) -> str {
+	let doc = data.new_object()
+	data.put(doc, "size", data.number_of(g.size))
+	let ids = data.new_list()
+	for id in g.ids { push(ids.items, data.text_of(id)) }
+	data.put(doc, "ids", ids)
+	data.put(doc, "ops", _numbers(g.ops))
+	data.put(doc, "properties", data.Node { kind: data.LIST, text: "", names: [], items: g.properties })
+	let reads: [int] = []
+	for on in g.reads { push(reads, on ? 1 : 0) }
+	data.put(doc, "reads", _numbers(reads))
+	data.put(doc, "starts", _numbers(g.starts))
+	data.put(doc, "links", _numbers(g.links))
+	data.put(doc, "order", _numbers(g.order))
+	let outputs = data.new_object()
+	for i in 0..len(g.outputs) { if !data.has_name(outputs, g.outputs[i]) { data.put(outputs, g.outputs[i], data.number_of(g.places[i])) } }
+	data.put(doc, "outputs", outputs)
+	return data.write(doc)
+}
+
+test "a graph with a function and a parameter" {
+	let text = "{\"version\":1,\"size\":64,\"parameters\":{\"p\":{\"default\":4,\"bindings\":[{\"node\":\"call\",\"property\":\"arguments.q\"}]}},\"functions\":{\"soft\":{\"parameters\":{\"q\":{\"default\":2,\"bindings\":[{\"node\":\"n\",\"property\":\"period\"}]}},\"inputs\":[{\"id\":\"x\",\"type\":\"scalar\"}],\"nodes\":[{\"id\":\"n\",\"op\":\"noise\",\"inputs\":[]},{\"id\":\"r\",\"op\":\"multiply\",\"inputs\":[\"n\",\"x\"]}],\"outputs\":{\"out\":\"r\"}}},\"nodes\":[{\"id\":\"c\",\"op\":\"constant\",\"inputs\":[]},{\"id\":\"call\",\"op\":\"function\",\"inputs\":[\"c\"],\"properties\":{\"function\":\"soft\",\"output\":\"out\"}}],\"outputs\":{\"mask\":\"call\"}}"
+	let g = read(text, "")?
+	assert len(g.ids)==3&&g.ids[1]=="fn_internal_1"&&g.ids[2]=="call"&&g.links[0]==1&&g.links[1]==0&&g.places[0]==2
+	assert data.write(g.properties[1])=="{\"period\":4}"&&data.write(read(text, "{\"p\":7}")?.properties[1])=="{\"period\":7}"
+	if let _ = read(text, "{\"z\":7}") { assert false } else e { assert contains(e, "override") }
+	assert contains(write(g), "\"order\":[0,1,2]")
+}
+
+test "wrong graphs" {
+	let head = "{\"version\":1,\"nodes\":["
+	let cases = ["{}", head+"],\"outputs\":{}}", head+"{\"id\":\"a\",\"op\":\"invert\",\"inputs\":[\"a\"]}],\"outputs\":{\"mask\":\"a\"}}", head+"{\"id\":\"a\",\"op\":\"none\",\"inputs\":[]}],\"outputs\":{\"mask\":\"a\"}}", head+"{\"id\":\"a\",\"op\":\"noise\",\"inputs\":[]}],\"outputs\":{\"color\":\"a\"}}"]
+	let says = ["texture nodes", "1..64", "cycle", "unknown texture graph operation: none", "output type"]
+	for i in 0..len(cases) { if let _ = read(cases[i], "") { assert false } else e { assert contains(e, says[i]) } }
+}

@@ -24,6 +24,7 @@ use flood
 use flow_map
 use fog_sight
 use forest
+use glb_out
 use globe
 use grass_cover
 use grass_picture
@@ -103,6 +104,7 @@ use trees
 use vectors
 use wardrobe
 use water
+use water_files
 use water_cells
 use water_sheet
 use zones
@@ -1631,6 +1633,14 @@ fn _surface(nodes: [near_surface.NearNode], points: [vectors.Vec], corners, ids:
 	return people_doll.moves(a, shape, name, part, vertices, first, count)
 }
 
+// Buildings as a glTF file (engine/buildings/BuildingGlbWriter.h).
+@export(nemi_fdg_glb_write) fn glb_write(
+	points: [f32], corners: [int], meshes: [glb_out.GlbMesh], names: [str], parts: [glb_out.GlbPart], looks: [glb_out.GlbLook],
+	look_names, pictures: [str], lights: [glb_out.GlbLight], light_names: [str]
+) -> [u8]! {
+	return glb_out.write(points, corners, meshes, names, parts, looks, look_names, pictures, lights, light_names)?
+}
+
 // What a server tells about the lifts of a building (engine/buildings/BuildingLiftReplication.h).
 @export(nemi_fdg_lift_fault) fn lift_fault(scene: u64, lifts: [lift_frames.LiftNow], riders: [lift_frames.LiftRider]) -> str {
 	return lift_frames.fault(scene, lifts, riders)
@@ -1672,4 +1682,21 @@ fn _surface(nodes: [near_surface.NearNode], points: [vectors.Vec], corners, ids:
 }
 @export(nemi_fdg_walk_passes_float) fn walk_passes_float(g, boxes: [real.Float], kinds: [int], turn, columns: int, heights: [real.Float], ends, starts: [int]) -> [u8] {
 	return building_ground.passes(g, boxes, kinds, turn, columns, heights, ends, starts)
+}
+
+// Documents of water (engine/world/Nereid*Manifest.h). `roots` are rows, `what` is 0: waters for the simulation, 1: for the picture,
+// 2: waterfalls, 3: mouths of rivers.
+fn _water_file[T: real.Real](texts: [u8], spots: [game_data.TextSpot], roots: [int], what: int, some: T) -> [f64]! {
+	let r = water_files.reader(game_rows.Doc { text: texts, plain: texts, rows: spots }, some)
+	let at = game_rows.At { row: roots[0] }
+	if what<2 { water_files.waters(r, roots, what==1)? }
+	if what==2 { water_files.falls(r, at)? }
+	if what==3 { water_files.mouths(r, at)? }
+	return r.out
+}
+@export(nemi_fdg_water_file) fn water_file(texts: [u8], spots: [game_data.TextSpot], roots: [int], what: int) -> [f64]! {
+	return _water_file(texts, spots, roots, what, real.Fix { raw: 0 })
+}
+@export(nemi_fdg_water_file_float) fn water_file_float(texts: [u8], spots: [game_data.TextSpot], roots: [int], what: int) -> [f64]! {
+	return _water_file(texts, spots, roots, what, real.Float { v: 0.0 })
 }

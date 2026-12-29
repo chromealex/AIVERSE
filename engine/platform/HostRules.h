@@ -39,7 +39,6 @@ void pointerPixels(const uint8_t* rgba, uint8_t* out, int width, int height);
 // A window dragged at `edge` (WMSZ_* of Windows) keeps its shape. rect: left, top, right, bottom.
 void keepWindowShape(int32_t (&rect)[4], int edge, int borderX, int borderY, float aspect);
 
-double memoryLine(const std::string& meminfo, const std::string& name);   // MiB of a line of /proc/meminfo, -1 without it
 int heatLevel(int status, bool android);                                   // ThermalState from what the system says
 
 } // namespace nemi::platform::detail

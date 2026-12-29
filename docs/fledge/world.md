@@ -168,6 +168,9 @@ and `plants.cpp` keep sums of its meshes and pictures.
 - Meadows, brushes, fire and wind for a picture and pages of buildings are the same to the bit; `tests/fledge/meadow.cpp`, `ground_brush.cpp`,
   `nature_cues.cpp`, `building_pages.cpp` keep digests of the C++. Where two flames or scars have the same key, their order was not fixed
   before; now it is. If a building has several faults, another one of them may be named.
+- Buildings as `.glb` files (`glb_out.fdg`, `engine/buildings/BuildingGlbWriter.h`): 40 made-up buildings give the same data to the byte and the same
+  JSON as the C++, only its numbers now have all digits of a float (the C++ wrote six) and empty lists are left out. A mesh of 200,000 points takes
+  as long as before (20 to 30 ms on a busy machine).
 - Slower are one look into the field of fire and wind (12 to 79 ns), the sounds of fires and tornadoes (0.85 to 1.4 us) and the smallest dab (58 to
   79 ns), by the time of calls from C++, and the choice among hundreds of scars (up to 1.1).
 - Slides, zones, rings, currents, snow on flat ground and tiles of ground are the same to the bit; `tests/fledge/water_banks.cpp` and `snow_ground.cpp`
@@ -182,3 +185,6 @@ and `plants.cpp` keep sums of its meshes and pictures.
   states of lifts (`lift_frames.fdg`), the parts and stops of a drawn lift and the check of its model file (`lift_layout.fdg`, `lift_model.fdg`)
   are the same to the bit in both numeric modes, also for 2800 damaged documents and models; `tests/fledge/building_ways.cpp` keeps digests.
   All steps between neighbouring columns are found once with the heights: 60 buildings with all questions take 42 ms instead of 72.
+- Documents of water, waterfalls and mouths of rivers (`water_files.fdg`, `engine/world/Nereid*Manifest.h`) are read from the rows of the JSON
+  without copies of the tree, also the water of entities: a map with nine of them in 0.035 ms instead of 0.041. Numbers and messages are the same
+  for 3000 changed documents in both modes (`tests/fledge/water_files.cpp`). A map whose mouths have two faults may name the other one.

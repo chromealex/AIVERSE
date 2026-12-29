@@ -1,0 +1,163 @@
+// What stops people, shots and pieces in the yard: its ground at height 0, its edges and its boxes.
+use arena
+
+const EDGE_X: f32 = 15.4
+const LOW_Z: f32 = -13.6
+const TOP_Z: f32 = 15.4
+
+const NOTHING = -2
+const GROUND = -1
+
+value struct AnatomySpot {
+	x, z: f32
+}
+
+// Where a ray ends: how far, the direction that the surface looks to, and the number of the box, GROUND or NOTHING
+value struct AnatomyEnd {
+	way, x, y, z: f32
+	solid: int
+}
+
+fn _held(x, low, high: f32) -> f32 { return min(max(x, low), high) }
+
+// Someone `radius` thick who wants to stand at x z, moved out of what is higher than a kerb
+fn stand(boxes: [arena.AnatomySolid], x, z, radius: f32) -> AnatomySpot {
+	var at = AnatomySpot { x: _held(x, -EDGE_X+radius, EDGE_X-radius), z: _held(z, LOW_Z+radius, TOP_Z-radius) }
+	for _ in 0..2 {
+		for b in boxes {
+			if b.to_y<0.25 { continue }
+			let dx = at.x-_held(at.x, b.x, b.to_x)
+			let dz = at.z-_held(at.z, b.z, b.to_z)
+			let far = dx*dx+dz*dz
+			if far<radius*radius { at = _beside(b, at, radius, dx, dz, far) }
+		}
+	}
+	return at
+}
+
+// `far`: how far it is from the box, squared
+fn _beside(b: arena.AnatomySolid, at: AnatomySpot, radius, dx, dz, far: f32) -> AnatomySpot {
+	if far>0.000001 {
+		let d = sqrt(far)
+		return AnatomySpot { x: at.x+(dx/d)*(radius-d), z: at.z+(dz/d)*(radius-d) }
+	}
+	// inside: out over the nearest side
+	let left = abs(at.x-b.x)
+	let right = abs(b.to_x-at.x)
+	let back = abs(at.z-b.z)
+	let least = min(min(left, right), min(back, abs(b.to_z-at.z)))
+	if least==left { return AnatomySpot { x: b.x-radius, z: at.z } }
+	if least==right { return AnatomySpot { x: b.to_x+radius, z: at.z } }
+	if least==back { return AnatomySpot { x: at.x, z: b.z-radius } }
+	return AnatomySpot { x: at.x, z: b.to_z+radius }
+}
+
+// Moves a ball, given by its place and speed (6 numbers from `at` in `row`), out of edges and boxes and turns its speed; true when it hit one
+fn bounce(boxes: [arena.AnatomySolid], row: [f32], at: int, radius: f32) -> bool {
+	let side = _edge(row, at, -EDGE_X+radius, EDGE_X-radius)
+	let end = _edge(row, at+2, LOW_Z+radius, TOP_Z-radius)
+	var hit = side||end
+	var p = vec3(row[at], row[at+1], row[at+2])
+	var v = vec3(row[at+3], row[at+4], row[at+5])
+	for b in boxes {
+		if p.y-radius>b.to_y||p.y+radius<b.y { continue }
+		let d = p-vec3(_held(p.x, b.x, b.to_x), _held(p.y, b.y, b.to_y), _held(p.z, b.z, b.to_z))
+		let far = dot(d, d)
+		if far>=radius*radius||far<=0.000001 { continue }
+		let away = sqrt(far)
+		let n = vec3(d.x/away, d.y/away, d.z/away)
+		p += n*(radius-away)
+		let into = dot(v, n)
+		if into<0.0 {
+			v = (v-n*(1.42*into))*0.72
+			hit = true
+		}
+	}
+	_put(row, at, p)
+	_put(row, at+3, v)
+	return hit
+}
+
+fn _put(row: [f32], at: int, v: vec3) {
+	row[at] = v.x
+	row[at+1] = v.y
+	row[at+2] = v.z
+}
+
+fn _edge(row: [f32], i: int, low, high: f32) -> bool {
+	if row[i]>=low&&row[i]<=high { return false }
+	let under = row[i]<low
+	row[i] = under ? low : high
+	row[i+3] = under ? abs(row[i+3])*0.42 : -abs(row[i+3])*0.42
+	return true
+}
+
+fn ray(boxes: [arena.AnatomySolid], from, dir: vec3, far: f32) -> AnatomyEnd {
+	var end = AnatomyEnd { way: far, x: 0.0, y: 1.0, z: 0.0, solid: NOTHING }
+	if dir.y<-0.00001&&from.y>0.0 {
+		let t = -from.y/dir.y
+		if t>0.02&&t<end.way { end = AnatomyEnd { way: t, x: 0.0, y: 1.0, z: 0.0, solid: GROUND } }
+	}
+	let inv = vec3(_inverse(dir.x), _inverse(dir.y), _inverse(dir.z))
+	for i in 0..len(boxes) { end = _through(boxes[i], i, from, inv, end) }
+	return end
+}
+
+// 0 for a ray along the walls
+fn _inverse(d: f32) -> f32 {
+	if abs(d)<0.000001 { return 0.0 }
+	return 1.0/d
+}
+
+// Where a ray is between two walls: from `start` to `stop`; `side` is -1 or 1 when it came in here, else 0
+value struct _Between {
+	start, stop, side: f32
+}
+
+fn _between(o, inv, low, high, near, far: f32) -> _Between {
+	if inv==0.0 { return _Between { start: near, stop: o<low||o>high ? near-1.0 : far, side: 0.0 } }
+	let a = (low-o)*inv
+	let b = (high-o)*inv
+	let first = min(a, b)
+	let side: f32 = a>b ? 1.0 : -1.0
+	return _Between { start: max(near, first), stop: min(far, max(a, b)), side: first>near ? side : 0.0 }
+}
+
+fn _through(b: arena.AnatomySolid, i: int, from, inv: vec3, end: AnatomyEnd) -> AnatomyEnd {
+	let x = _between(from.x, inv.x, b.x, b.to_x, 0.02, end.way)
+	if x.start>x.stop { return end }
+	let y = _between(from.y, inv.y, b.y, b.to_y, x.start, x.stop)
+	if y.start>y.stop { return end }
+	let z = _between(from.z, inv.z, b.z, b.to_z, y.start, y.stop)
+	if z.start>z.stop||z.start>=end.way { return end }
+	if z.side!=0.0 { return AnatomyEnd { way: z.start, x: 0.0, y: 0.0, z: z.side, solid: i } }
+	if y.side!=0.0 { return AnatomyEnd { way: z.start, x: 0.0, y: y.side, z: 0.0, solid: i } }
+	if x.side!=0.0 { return AnatomyEnd { way: z.start, x: x.side, y: 0.0, z: 0.0, solid: i } }
+	return AnatomyEnd { way: z.start, x: 0.0, y: 1.0, z: 0.0, solid: i }
+}
+
+// How large a stain of `radius` at p may be so that it does not hang over the edge of its box; n is where the surface looks to
+fn stain(boxes: [arena.AnatomySolid], p, n: vec3, radius: f32) -> f32 {
+	if n.y>0.9&&p.y<0.05 { return radius }
+	for b in boxes {
+		let x = min(p.x-b.x, b.to_x-p.x)
+		let y = min(p.y-b.y, b.to_y-p.y)
+		let z = min(p.z-b.z, b.to_z-p.z)
+		if x<-0.03||y<-0.03||z<-0.03 { continue }
+		let sides: f32 = abs(n.x)>0.5 ? min(y, z) : min(x, abs(n.z)>0.5 ? y : z)
+		return min(radius, max(0.0, sides*0.9))
+	}
+	return radius
+}
+
+test "a ray, a stain and someone beside a box" {
+	let boxes = [arena.AnatomySolid { x: -1.0, y: 0.0, z: -1.0, to_x: 1.0, to_y: 2.0, to_z: 1.0, metal: 0 }]
+	let end = ray(boxes, vec3(-3.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), 10.0)
+	assert(end.solid==0&&abs(end.way-2.0)<0.001&&end.x==-1.0)
+	assert(ray(boxes, vec3(-3.0, 1.0, 5.0), vec3(0.0, -1.0, 0.0), 10.0).solid==GROUND)
+	assert(abs(stain(boxes, vec3(-1.0, 1.9, 0.0), vec3(-1.0, 0.0, 0.0), 0.5)-0.09)<0.001)
+	let at = stand(boxes, 1.2, 0.0, 0.5)
+	assert(abs(at.x-1.5)<0.001&&at.z==0.0)
+	let ball: [f32] = [1.05, 1.0, 0.0, -2.0, 0.0, 0.0]
+	assert(bounce(boxes, ball, 0, 0.1)&&ball[0]>1.09&&ball[3]>0.0)
+}

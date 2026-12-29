@@ -1,0 +1,279 @@
+// The five weapons in the hands: what each can do, and how it is held, shot, loaded and shown.
+use math
+
+const CARBINE = 0
+const BUCKSHOT = 1
+const SLUG = 2
+const GRENADE = 3
+const CUTTER = 4
+const WEAPONS = 5
+
+const HALF_TURN: f32 = 3.1415927
+
+// `pool`: which of the four stores of cartridges, `holds` how many (0: it needs none). Then seconds between shots and to load, how it
+// kicks back and up
+struct _Weapon {
+	pool, holds: int
+	pause, load, kick, rise: f32
+	hip, aimed: vec3
+	yaw: f32
+}
+
+fn _of(weapon: int) -> _Weapon {
+	let hip = vec3(0.205, -0.215, -0.44)
+	let aimed = vec3(0.0, -0.068, -0.34)
+	return match weapon {
+		CARBINE => _Weapon { pool: 0, holds: 30, pause: 0.115, load: 1.35, kick: 0.36, rise: 0.075, hip: vec3(0.195, -0.205, -0.42), aimed: vec3(0.0, -0.066, -0.30), yaw: 0.025 }
+		SLUG => _Weapon { pool: 1, holds: 8, pause: 0.48, load: 1.05, kick: 1.0, rise: 0.22, hip: hip, aimed: aimed, yaw: 0.032 }
+		GRENADE => _Weapon { pool: 2, holds: 6, pause: 0.72, load: 0.65, kick: 0.25, rise: 0.06, hip: vec3(0.19, -0.175, -0.36), aimed: vec3(0.19, -0.175, -0.36), yaw: 0.08 }
+		CUTTER => _Weapon { pool: 3, holds: 0, pause: 0.36, load: 0.0, kick: 0.42, rise: 0.09, hip: vec3(0.20, -0.195, -0.39), aimed: vec3(0.20, -0.195, -0.39), yaw: 0.02 }
+		_ => _Weapon { pool: 1, holds: 8, pause: 0.42, load: 1.05, kick: 0.88, rise: 0.18, hip: hip, aimed: aimed, yaw: 0.032 }
+	}
+}
+
+fn _shotgun(weapon: int) -> bool { return weapon==BUCKSHOT||weapon==SLUG }
+
+// What C++ keeps for the hands of the player between the calls: seconds that are left, and how far something has gone from 0 to 1
+struct AnatomyGun {
+	weapon: int
+	carbine, shells, grenades: int
+	pause, equip, load, load_all, load_sound: f32
+	kick, bolt, flash, cut_flash, pin: f32
+	pump_wait, pump: f32
+	case_kind: int
+	aims: bool
+	aim: f32
+	roll: f32 // of the cutter, in degrees
+	step, sway: f32
+	events: int // of the last `go`
+}
+
+const PUMP = 1    // sounds
+const SHELL = 2
+const MAGAZINE = 4
+const CASE = 8    // a case flies out
+
+fn new_gun() -> AnatomyGun {
+	return AnatomyGun { weapon: BUCKSHOT, carbine: 30, shells: 8, grenades: 6, pause: 0.0, equip: 0.0, load: 0.0, load_all: 1.05, load_sound: 0.0, kick: 0.0, bolt: 0.0, flash: 0.0, cut_flash: 0.0, pin: 0.0, pump_wait: 0.0, pump: 0.0, case_kind: 0, aims: false, aim: 0.0, roll: 0.0, step: 0.0, sway: 0.0, events: 0 }
+}
+
+fn holds(weapon: int) -> int { return _of(weapon).holds }
+
+fn sound(weapon: int) -> str {
+	return match weapon {
+		CARBINE => "shot_carbine"
+		SLUG => "shot_slug"
+		GRENADE => "pin_pull"
+		CUTTER => "slicer_cut"
+		_ => "shot_buckshot"
+	}
+}
+
+// Cartridges for a weapon, -1 when it needs none
+fn left(g: AnatomyGun, weapon: int) -> int {
+	return match _of(weapon).pool {
+		0 => g.carbine
+		1 => g.shells
+		2 => g.grenades
+		_ => -1
+	}
+}
+
+fn _fill(g: AnatomyGun, weapon, n: int) {
+	let pool = _of(weapon).pool
+	if pool==0 {
+		g.carbine = n
+	} else if pool==1 {
+		g.shells = n
+	} else if pool==2 {
+		g.grenades = n
+	}
+}
+
+fn take(g: AnatomyGun, weapon: int) -> AnatomyGun {
+	if weapon==g.weapon||weapon<0||weapon>=WEAPONS { return g }
+	g.weapon = weapon
+	g.pause = 0.0
+	g.load = 0.0
+	g.pump_wait = 0.0
+	g.pump = 0.0
+	g.aim = 0.0
+	g.aims = false
+	g.equip = 0.22
+	return g
+}
+
+// At once in the hands, with a cartridge
+fn ready(g: AnatomyGun, weapon: int) -> AnatomyGun {
+	let aim = g.aim
+	let aims = g.aims
+	g.weapon = -1
+	let r = take(g, weapon)
+	r.equip = 0.0
+	r.aim = aim
+	r.aims = aims
+	if left(r, weapon)==0 { _fill(r, weapon, holds(weapon)) }
+	return r
+}
+
+fn aim(g: AnatomyGun, wish: bool) -> AnatomyGun {
+	g.aims = wish&&g.weapon<GRENADE&&g.load<=0.0
+	return g
+}
+
+// Turns the cutter by degrees
+fn turn(g: AnatomyGun, by: f32) -> AnatomyGun {
+	g.roll += by
+	g.roll -= floor(g.roll/180.0)*180.0
+	return g
+}
+
+// To the next of flat, slanted, upright and slanted the other way
+fn turn_on(g: AnatomyGun) -> AnatomyGun {
+	g.roll = f32((int(math.round(g.roll/45.0))+1)%4)*45.0
+	return g
+}
+
+fn can_shoot(g: AnatomyGun, weapon: int, endless: bool) -> bool { return (endless||left(g, weapon)!=0)&&g.pause<=0.0&&g.load<=0.0 }
+
+// After `can_shoot`
+fn shoot(g: AnatomyGun, weapon: int, endless: bool) -> AnatomyGun {
+	let w = _of(weapon)
+	let n = left(g, weapon)
+	if !endless&&n>0 { _fill(g, weapon, n-1) }
+	g.pause = w.pause
+	g.kick = w.kick
+	g.bolt = 1.0
+	if weapon==CUTTER {
+		g.cut_flash = 0.14
+	} else if weapon==GRENADE {
+		g.pin = 0.24
+	} else {
+		g.flash = weapon==CARBINE ? 0.045 : 0.068
+		if _shotgun(weapon) {
+			g.pump_wait = 0.13
+			g.pump = 0.0
+			g.case_kind = weapon==SLUG ? 1 : 0
+		}
+	}
+	return g
+}
+
+fn can_load(g: AnatomyGun) -> bool { return holds(g.weapon)>0&&g.load<=0.0&&left(g, g.weapon)<holds(g.weapon) }
+
+fn load(g: AnatomyGun) -> AnatomyGun {
+	g.load_all = _of(g.weapon).load
+	g.load = g.load_all
+	g.load_sound = 0.16
+	g.aims = false
+	return g
+}
+
+fn _less(x, by: f32) -> f32 { return max(0.0, x-by) }
+
+fn step(g: AnatomyGun, dt: f32) -> AnatomyGun {
+	g.pause = _less(g.pause, dt)
+	g.equip = _less(g.equip, dt)
+	g.flash = _less(g.flash, dt)
+	g.cut_flash = _less(g.cut_flash, dt)
+	g.pin = _less(g.pin, dt)
+	g.kick = _less(g.kick, dt*(g.weapon==CARBINE ? 6.8 : 4.2))
+	g.bolt = _less(g.bolt, dt*9.5)
+	let wish: f32 = g.aims ? 1.0 : 0.0
+	g.aim += (wish-g.aim)*min(1.0, dt*12.0)
+	return g
+}
+
+// The pump, the loading and the steps of the player after `step`; what is heard and seen of them is in `events`. `walk`: from 0 to 1 how
+// fast the player walks
+fn work(g: AnatomyGun, dt, walk: f32) -> AnatomyGun {
+	if g.pump_wait>0.0 {
+		g.pump_wait = _less(g.pump_wait, dt)
+		if g.pump_wait<=0.0 { g.pump = 0.24 }
+	}
+	if g.pump>0.0 { g.pump = _less(g.pump, dt) }
+	if g.load>0.0 {
+		g.load = _less(g.load, dt)
+		g.load_sound -= dt
+		if _shotgun(g.weapon)&&g.load_sound<=0.0&&g.load>0.2 { g.load_sound = 0.24 }
+		if g.load<=0.0 {
+			_fill(g, g.weapon, holds(g.weapon))
+			if _shotgun(g.weapon) { g.pump = 0.22 }
+		}
+	}
+	g.step += dt*(2.2+walk*7.2)
+	g.sway = (0.003+walk*0.01)*(1.0-g.aim*0.72)
+	return g
+}
+
+// What `work` is going to do in this step
+fn events(g: AnatomyGun, dt: f32) -> int {
+	var e = 0
+	if g.pump_wait>0.0&&g.pump_wait<=dt { e = PUMP|CASE }
+	if g.load<=0.0 { return e }
+	if g.load<=dt { return e|(_shotgun(g.weapon) ? PUMP : MAGAZINE) }
+	return e|(_shotgun(g.weapon)&&g.load_sound<=dt&&g.load-dt>0.2 ? SHELL : 0)
+}
+
+// One frame. A case flies out of the weapon as `step` leaves it
+fn go(g: AnatomyGun, dt, walk: f32) -> AnatomyGun {
+	let a = step(g, dt)
+	a.events = events(a, dt)
+	return work(a, dt, walk)
+}
+
+// How the weapon is seen: its place before the eyes, turned up by `pitch` after `yaw`; `pump` back, `drop` of the magazine, `pull` of the
+// pin, `light` of the flash
+value struct AnatomyHold {
+	x, y, z, pitch, yaw: f32
+	pump, drop, pull, light: f32
+}
+
+fn _there_and_back(part: f32) -> f32 { return math.sin(math.clamp(part, 0.0, 1.0)*HALF_TURN) }
+
+fn hold(g: AnatomyGun) -> AnatomyHold {
+	let w = _of(g.weapon)
+	let loading: f32 = g.load>0.0 ? _there_and_back(g.load/max(0.1, g.load_all)) : 0.0
+	let dip = loading*0.10
+	let down = g.equip/0.22*0.16
+	let at = w.hip*(1.0-g.aim)+w.aimed*g.aim
+	let light: f32 = g.cut_flash>0.0 ? math.clamp(g.cut_flash/0.14, 0.0, 1.0)*0.75 : math.clamp(g.flash/0.068, 0.0, 1.0)
+	return AnatomyHold {
+		x: at.x+math.cos(g.step)*g.sway
+		y: at.y-abs(math.sin(g.step))*g.sway-dip-down
+		z: min(-0.28, at.z+g.kick*0.065) // never so near that the camera cuts it
+		pitch: g.kick*w.rise-dip*0.85-down*1.4
+		yaw: w.yaw*(1.0-g.aim)
+		pump: g.pump>0.0 ? math.sin(g.pump/0.24*HALF_TURN) : 0.0
+		drop: loading*0.14
+		pull: g.pin>0.0 ? math.sin(g.pin/0.24*HALF_TURN) : 0.0
+		light: light
+	}
+}
+
+test "a magazine is shot empty and loaded" {
+	var g = take(new_gun(), CARBINE)
+	for _ in 0..30 {
+		assert(can_shoot(g, CARBINE, false))
+		g = step(shoot(g, CARBINE, false), 0.2)
+	}
+	assert(left(g, CARBINE)==0&&!can_shoot(g, CARBINE, false)&&can_shoot(g, CARBINE, true)&&can_load(g))
+	g = load(g)
+	var heard = 0
+	for _ in 0..100 {
+		heard = heard|events(g, 0.02)
+		g = work(step(g, 0.02), 0.02, 0.0)
+	}
+	assert(heard==MAGAZINE&&left(g, CARBINE)==30&&!can_load(g))
+}
+
+test "the shotgun throws its case out after the shot" {
+	var g = shoot(new_gun(), SLUG, false)
+	var cases = 0
+	for _ in 0..50 {
+		if events(g, 0.01)==PUMP|CASE { cases++ }
+		g = work(step(g, 0.01), 0.01, 1.0)
+	}
+	assert(cases==1&&g.case_kind==1&&left(g, SLUG)==7&&hold(g).pump==0.0)
+	assert(turn_on(turn(g, -45.0)).roll==0.0)
+}
