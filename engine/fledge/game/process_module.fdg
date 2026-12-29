@@ -6,6 +6,9 @@ use game/process_echo
 use game/process_fracture
 use game/process_aether
 use game/process_granular
+use game/process_morph
+use game/process_circuit
+use game/process_society
 use game_data as data
 
 const ID = "world_processes"
@@ -26,10 +29,13 @@ fn install(r: run.Run,cfg,map_: data.Node,placed: [pools.Entity]) -> ! {
 	// The three opt-in schema groups are owned exclusively by this installer.
 	let plan = doc.prepare(r.g.living,map_,suite,placed,(e,k)=>false)?
 	for key in keys(plan.flags) {
-		if key!="granular"&&plan.flags[key] { fail("World Processes: missing installer for "+key) }
+		if !contains(["morph","circuit","granular","society"],key)&&plan.flags[key] { fail("World Processes: missing installer for "+key) }
 	}
 	process_echo.install(r,plan.items)?
 	process_fracture.install(r,plan.items)?
 	process_aether.install(r,plan.items)?
+	if plan.flags["morph"] { process_morph.install(r,plan.items)? }
+	if plan.flags["circuit"] { process_circuit.install(r,plan.items)? }
 	if plan.flags["granular"] { process_granular.install(r,plan.items)? }
+	if plan.flags["society"] { process_society.install(r,plan.items)? }
 }

@@ -490,3 +490,7 @@ Install ECHO, FRACTURE and AETHER from resolved map placements. Compare the nati
 ### GRANULAR fields
 
 Reuse granular.ready and settle in flat matches. Verify atomic source changes, mass, obstacles, saved grids and rollback.
+
+### Extended World Processes suite
+
+Check ordering, empty opt-ins, disabled references and saved matches for MORPH, CIRCUIT, GRANULAR and SOCIETY.
