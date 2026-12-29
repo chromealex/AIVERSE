@@ -1,0 +1,17 @@
+use fs
+use game/match_run
+use game/match_setup
+use game/num
+
+fn _file(path: str) -> str! = str(fs.read(path, 0, fs.info(path)?.size)?)
+
+fn main() {
+	let a = args()
+	let m = match_setup.begin(match_setup.Wish { rules: _file(a[0])?, map_: _file(a[1])?, seed: 1, rate: 20, ways: -1, host: none, script: none, delay: 2, record: true, role: match_run.Role.Offline })?
+	let g = m.g
+	let was = g.transform.data[..]
+	for _ in 0..100 { match_run.step(m.run) }
+	var moved = 0
+	for i in 0..len(was) { if !(was[i].pos.x==g.transform.data[i].pos.x) { moved += 1 } }
+	print($"probes {len(g.water_probe.owner)} moved {moved} kinds {len(filter(g.water_interaction_output.data, o => o.kind!=0))} wet {len(filter(g.water_sphere_contact.data, c => c.sample.submerged))}")
+}

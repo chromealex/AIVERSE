@@ -1,0 +1,240 @@
+// The seas of planets in a match (engine/game/Planets.cpp, engine/world/nereid): what bodies meet in them, what the water does to those, splashes and
+// wakes, and ships and debris that the current carries.
+use game/archive
+use game/rule_book as book
+use game/components
+use game/game
+use game/game_data
+use game/map_grid
+use game/map_grid_sphere
+use game/match_run
+use game/match_start as start
+use game/nereid_buoyancy_systems as lift
+use game/nereid_interactions as splashes
+use game/nereid_sphere_interactions as actors
+use game/nereid_sphere_water as seas
+use game/nereid_water as flat
+use game/num
+use game/pairs
+use game/persistent_ecs
+use game/pools
+use game/surface
+use game/vec
+
+// Whoever moves on or in the water; what it has already stays.
+fn attach(g: game.Game, e: pools.Entity, o: actors.SphereWaterActorOptions) {
+	if !pools.has(g.water_probe, e) { pools.put(g.water_probe, e, flat.new_water_probe()) }
+	if !pools.has(g.water_sphere_contact, e) { pools.put(g.water_sphere_contact, e, seas.new_water_sphere_contact()) }
+	if o.buoyancy {
+		if !pools.has(g.water_buoyancy, e) { pools.put(g.water_buoyancy, e, o.buoyancy_params) }
+		if !pools.has(g.water_velocity, e) { pools.put(g.water_velocity, e, lift.new_water_velocity()) }
+		if !pools.has(g.water_force, e) { pools.put(g.water_force, e, lift.new_water_force()) }
+	}
+	if o.interactions {
+		if !pools.has(g.water_interaction, e) { pools.put(g.water_interaction, e, o.interaction) }
+		if !pools.has(g.water_sphere_state, e) { pools.put(g.water_sphere_state, e, splashes.new_interaction_state()) }
+		if !pools.has(g.water_interaction_output, e) { pools.put(g.water_interaction_output, e, splashes.new_interaction_output()) }
+	}
+}
+
+fn sys_probes(g: game.Game) {
+	let all = g.water_probe
+	for i in 0..len(all.owner) {
+		let row = pools.row(g.transform, all.owner[i])
+		if row>=0 { all.data[i] = flat.WaterProbeComponent { position: g.transform.data[row].pos } }
+	}
+}
+
+fn _seconds(g: game.Game) -> num.Num = g.dt*num.of(g.tick)
+
+fn sys_contacts(g: game.Game, on_ground: bool) {
+	let all = g.water_sphere_contact
+	for i in 0..len(all.owner) {
+		let probe = pools.row(g.water_probe, all.owner[i])
+		var sample = seas.new_sphere_sample()
+		if probe>=0 {
+			let at = g.water_probe.data[probe].position
+			if !on_ground {
+				sample = seas.sample(g, at, _seconds(g))
+			} else if let s = pairs.the(g.state).grid.surf { sample = seas.sample_ground(g, s, at, _seconds(g)) }
+		}
+		all.data[i] = seas.WaterSphereContactComponent { sample, sampled_tick: g.tick }
+	}
+}
+
+fn sys_lift(g: game.Game) {
+	let all = g.water_force
+	for i in 0..len(all.owner) {
+		let e = all.owner[i]
+		let c = pools.row(g.water_sphere_contact, e)
+		if c<0 { continue } // flat water has a system of its own
+		let b = pools.row(g.water_buoyancy, e)
+		let v = pools.row(g.water_velocity, e)
+		var out = lift.new_water_force()
+		let contact = g.water_sphere_contact.data[c]
+		let s = contact.sample
+		if b>=0&&v>=0&&contact.sampled_tick==g.tick&&s.found&&s.submerged&&lift.is_sound(g.water_buoyancy.data[b]) {
+			out = lift.force(s.depth, s.up, s.flow, g.water_buoyancy.data[b], g.water_velocity.data[v].velocity)
+		}
+		out.sampled_tick = g.tick
+		all.data[i] = out
+	}
+}
+
+fn sys_splashes(g: game.Game) {
+	if len(g.water_sphere_contact.owner)==0 { return }
+	let all = g.water_interaction_output
+	for i in 0..len(all.owner) {
+		let e = all.owner[i]
+		let c = pools.row(g.water_sphere_contact, e)
+		if c<0 { continue }
+		let none_ = splashes.new_interaction_output()
+		none_.tick = g.tick
+		all.data[i] = none_
+		let state = pools.row(g.water_sphere_state, e)
+		if state<0 { continue }
+		let config = pools.row(g.water_interaction, e)
+		let probe = pools.row(g.water_probe, e)
+		let contact = g.water_sphere_contact.data[c]
+		if config<0||probe<0||contact.sampled_tick!=g.tick {
+			g.water_sphere_state.data[state].initialized = false
+			continue
+		}
+		let s = contact.sample
+		let at = g.water_probe.data[probe].position
+		let met = splashes.Met { wet: s.found&&s.submerged, body: s.body, surface: s.surface_radius, depth: s.depth, there: s.surface_point, out: s.found ? s.surface_point : at }
+		all.data[i] = splashes.step(met, at, g.water_interaction.data[config], g.water_sphere_state.data[state], g.tick, true)
+	}
+}
+
+// ---- What the current carries.
+
+// Along the current, at the same height. `accept` says whether the place can be entered.
+fn carried(pos, center: vec.V3, s: seas.SphereWaterSample, dt: num.Num, accept: fn(vec.V3) -> bool) -> vec.V3 {
+	if !s.found||dt<=num.zero()||s.flow==vec.new_v3() { return pos }
+	let from = pos-center
+	var r = vec.length(from)
+	if num.FLOAT&&r>s.surface_radius&&r-s.surface_radius<=s.surface_radius*num.from_float(1e-12) { r = s.surface_radius } // a place on the surface may lie just above it
+	if r<=num.zero()||r<s.floor_radius||r>s.surface_radius||s.floor_radius>=s.surface_radius { return pos }
+	let delta = s.flow*dt
+	if delta==vec.new_v3() { return pos }
+	let moved = from+delta
+	let long_ = vec.length(moved)
+	if long_<=num.zero() { return pos }
+	var to = (moved*r)/long_
+	// Division cuts towards 0. What is missing goes to the longest axis, so that a ship on the surface does not sink with time.
+	if !num.FLOAT {
+		let x = num.size(to.x)
+		let y = num.size(to.y)
+		var axis = x>=y ? 0 : 1
+		if num.size(to.z)>(axis==0 ? x : y) { axis = 2 }
+		let sign = (axis==0 ? to.x : axis==1 ? to.y : to.z)<num.zero() ? -1 : 1
+		for _ in 0..6 {
+			let now = vec.length(to)
+			if now==r { break }
+			let step = num.from_steps(now<r ? sign : -sign)
+			if axis==0 { to.x = to.x+step } else if axis==1 { to.y = to.y+step } else { to.z = to.z+step }
+		}
+	}
+	let next = center+to
+	return accept(next) ? next : pos
+}
+
+struct _Voyage { g: game.Game, s: surface.Surface, grid: map_grid.MapGrid, seconds: num.Num, body: int, from: int, sea: pools.Entity }
+
+fn _ask(v: _Voyage, at, center: vec.V3) -> seas.SphereWaterSample = v.grid.hf ? seas.sample_ground(v.g, v.s, at, v.seconds) : seas.sample_around(v.g, at, v.seconds, center)
+
+fn _may_go(v: _Voyage, next, center: vec.V3) -> bool {
+	if seas.body_near(v.s, next)!=v.body { return false }
+	let to = map_grid.cell_of(v.grid, next)
+	if to<0||!map_grid_sphere.can_move_cells(v.grid, v.from, to, game_data.LAYER_NAVAL) { return false }
+	let there = _ask(v, next, center)
+	return there.found&&there.body==v.sea&&there.floor_radius<there.surface_radius
+}
+
+fn _drift(g: game.Game, drifts: [bool], row: int) {
+	let grid = pairs.the(g.state).grid
+	let s = pairs.the(grid.surf)
+	let pos = g.transform.data[row].pos
+	let body = seas.body_near(s, pos)
+	if body<0||body>=len(drifts)||!drifts[body] { return }
+	let center = surface.anchor(body)
+	let from = map_grid.cell_of(grid, pos)
+	if from<0||!map_grid.passable(grid, from%grid.w, from/grid.w, game_data.LAYER_NAVAL) { return }
+	let v = _Voyage { g, s, grid, seconds: _seconds(g), body, from, sea: pools.nobody() }
+	let here = _ask(v, pos, center)
+	v.sea = here.body
+	g.transform.data[row].pos = carried(pos, center, here, g.dt, next => _may_go(v, next, center))
+}
+
+fn sys_drift(g: game.Game, drifts: [bool]) {
+	let types = pairs.the(g.core.rules).types
+	let still = components.UNIT_OFF_MAP|components.UNIT_IN_TRANSIT|components.UNIT_POSSESSED|components.UNIT_UNDER_CONSTRUCTION
+	for e in g.mobile.owner {
+		let u = pools.row(g.unit, e)
+		if u<0 { continue }
+		let unit = g.unit.data[u]
+		if unit.hp<=num.zero()||unit.flags&still!=0||types[unit.type_].layer!=game_data.LAYER_NAVAL { continue }
+		let row = pools.row(g.transform, e)
+		if row>=0 { _drift(g, drifts, row) }
+	}
+	for i in 0..len(g.water_drifter.owner) {
+		let e = g.water_drifter.owner[i]
+		if !g.water_drifter.data[i].enabled||pools.has(g.unit, e) { continue }
+		let row = pools.row(g.transform, e)
+		if row>=0 { _drift(g, drifts, row) }
+	}
+}
+
+// ---- For the setup.
+
+fn kept_flat(r: persistent_ecs.Registry, g: game.Game) {
+	let l = g.living
+	persistent_ecs.component(r, l, g.water_body, "nereid.water_body", 1, (a, x) => flat.save_body(a, x))
+	persistent_ecs.component(r, l, g.water_probe, "nereid.water_probe", 1, (a, x) => flat.save_probe(a, x))
+	persistent_ecs.component(r, l, g.water_contact, "nereid.water_contact", 1, (a, x) => flat.save_contact(a, x))
+}
+
+fn kept_lift(r: persistent_ecs.Registry, g: game.Game) {
+	let l = g.living
+	persistent_ecs.component(r, l, g.water_buoyancy, "nereid.buoyancy", 1, (a, x) => lift.save_buoyancy(a, x))
+	persistent_ecs.component(r, l, g.water_velocity, "nereid.velocity_input", 1, (a, x) => lift.save_velocity(a, x))
+	persistent_ecs.component(r, l, g.water_force, "nereid.force", 1, (a, x) => lift.save_force(a, x))
+}
+
+fn kept_splashes(r: persistent_ecs.Registry, g: game.Game) {
+	let l = g.living
+	persistent_ecs.component(r, l, g.water_interaction, "nereid.interaction", 1, (a, x) => splashes.save_interaction(a, x))
+	persistent_ecs.component(r, l, g.water_interaction_state, "nereid.interaction_state", 1, (a, x) => splashes.save_state(a, x))
+	persistent_ecs.component(r, l, g.water_interaction_output, "nereid.interaction_output", 1, (a, x) => splashes.save_output(a, x))
+	persistent_ecs.component(r, l, g.water_wake_direction, "nereid.wake_direction", 1, (a, x) => splashes.save_wake(a, x))
+}
+
+fn _kept(r: persistent_ecs.Registry, g: game.Game) {
+	let l = g.living
+	kept_flat(r, g)
+	kept_lift(r, g)
+	persistent_ecs.component(r, l, g.water_sphere_component, "nereid.water_sphere", 1, (a, x) => seas.save_sphere(a, x))
+	persistent_ecs.component(r, l, g.water_sphere_contact, "nereid.water_sphere_contact", 2, (a, x) => seas.save_sphere_contact(a, x))
+	persistent_ecs.component(r, l, g.water_sphere_waves_component, "nereid.water_sphere_waves", 1, (a, x) => seas.save_waves(a, x))
+	kept_splashes(r, g)
+	persistent_ecs.component(r, l, g.water_sphere_state, "nereid.sphere_interaction_state", 1, (a, x) => splashes.save_state(a, x))
+}
+
+// Before the other systems of the match, after its map. Nothing without a sea.
+fn setup(s: start.Start, run: match_run.Run) {
+	let g = s.g
+	if len(g.water_sphere_component.owner)==0 { return }
+	_kept(run.parts, g)
+	let bodies = book.items(s.r, start.part(s, "world"), "bodies")
+	let drifts = map(bodies, j => book.flag(s.r, book.at(s.r, j, "nereid"), "drift", false))
+	if any(drifts, x => x) {
+		persistent_ecs.component(run.parts, g.living, g.water_drifter, "nereid.water_drifter", 1, (a, x) => seas.WaterDrifterComponent { enabled: archive.flag(a, x.enabled) })
+		match_run.add(run, "nereid.sphere.drift", false, g => sys_drift(g, drifts))
+	}
+	let on_ground = start.rules_of(s).terrain.model==game_data.TerrainModel.Heightfield
+	match_run.add(run, "nereid.sphere.probe", false, g => sys_probes(g))
+	match_run.add(run, "nereid.sphere.sample", false, g => sys_contacts(g, on_ground))
+	match_run.add(run, "nereid.sphere.buoyancy", false, g => sys_lift(g))
+	match_run.add(run, "nereid.sphere.interaction", false, g => sys_splashes(g))
+}
