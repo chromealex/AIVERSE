@@ -1,5 +1,6 @@
 // Spherical EVOLVE authoring: read-only chart and drag calculations.
 #pragma once
+#include "apps/editor/fledge/AreaEdit.h"
 #include "apps/studio-native/StudioPlanetProcessOverlays.h"
 
 namespace nemi::studio {
@@ -75,15 +76,11 @@ inline std::optional<evolve::Area> planetRegionDragArea(const PlanetRegionChart&
         const bool positive=handle==PlanetRegionHandle::East||handle==PlanetRegionHandle::South;
         auto& center=xAxis?next.centerXcm:next.centerZcm;
         auto& half=xAxis?next.halfWidthCm:next.halfDepthCm;
-        const int64_t value=xAxis?x:z;
-        if(symmetric){
-            const int64_t extent=positive?value-center:center-value;
-            half=std::clamp<int64_t>(extent,50,evolve::kAreaMaxHalfExtentCm);
-        }else{
-            const int64_t opposite=positive?center-half:center+half;
-            int64_t span=std::clamp<int64_t>(positive?value-opposite:opposite-value,100,2*evolve::kAreaMaxHalfExtentCm);
-            span-=span%2;half=span/2;center=opposite+(positive?half:-half);
-        }
+        const int side=positive?1:-1;
+        int64_t value=xAxis?x:z;
+        if(symmetric&&(value-center)*side<0)value=center;   // past the centre: the smallest area, not a turned one
+        const auto dragged=fledge::draggedArea({center,half},side,value,symmetric);
+        center=dragged.center;half=dragged.half;
     }
     if(!evolve::valid(next))return {};
     // Entire rectangle must stay in the invertible portion of the chart.

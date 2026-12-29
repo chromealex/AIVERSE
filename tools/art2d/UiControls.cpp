@@ -1,339 +1,43 @@
 #include "UiControls.h"
 #include "apps/editor/fledge/UiKit.h"
-#include "engine/ui/UiPatch.h"
-#include <nemilib/app/Theme.h>
-#include <algorithm>
-#include <array>
-#include <cmath>
 #include <stdexcept>
 
+// Bounded offline authoring of individual UI assets: apps/editor/fledge/ui_controls.fdg.
 namespace nemi::art2d::controls {
 namespace {
-using branding::Image;
-using branding::Color;
-using std::string;
-
-Json num(int n) { return Json::number(int64_t(n)); }
-
-int integer(const Json& q,const string& key,int fallback,int lo,int hi) {
-    if (!q.has(key)) return fallback;
-    double v=q[key].toDouble(-1);
-    if (!(v>=lo && v<=hi) || v!=int(v)) throw std::invalid_argument("Invalid component "+key);
-    return int(v);
+branding::Image image(fledge::UiPicture&& from) {
+    branding::Image out;
+    out.width = from.w;
+    out.height = from.h;
+    out.rgba = std::move(from.px);
+    return out;
 }
-Color blend(Color a,Color b,float t) {
-    return {std::lerp(a.r,b.r,t),std::lerp(a.g,b.g,t),std::lerp(a.b,b.b,t)};
-}
-const Color white{1,1,1};
-constexpr std::array states={"normal","hover","pressed","disabled"};
-
-struct Options {
-    string kind,state,horizontal,vertical,centerMode;
-    int w,h,value;
-    bool checked,transparent;
-    std::optional<Color> border,ornament,surface,mark;
-
-    Options(const Json& q,int scale) {
-        if (!q.isObject()) throw std::invalid_argument("Expected component object");
-        kind=q.getStr("kind");
-        constexpr std::array kinds={"frame","button","buttons","checkbox","radio","switch","slider","progress"};
-        if (std::find(kinds.begin(),kinds.end(),kind)==kinds.end())
-            throw std::invalid_argument("Unknown component kind");
-        auto readMode=[&](const char* key) {
-            if (!q.has(key)) return string(kind=="frame" ? "mirror" : "stretch");
-            auto value=q.getStr(key);
-            if (ui::patch::mode(value)>=ui::patch::Mode::Hidden)
-                throw std::invalid_argument("Invalid component mode "+string(key));
-            return value;
-        };
-        horizontal=readMode("horizontal");
-        vertical=readMode("vertical");
-        centerMode=readMode("centerMode");
-        for (auto& [k,v] : q.members()) {
-            if ((kind=="frame" || kind=="button") &&
-                (k=="horizontal" || k=="vertical" || k=="centerMode")) continue;
-            if (k=="kind") continue;
-            if (k=="border" || k=="ornament" || k=="surface" || k=="mark") {
-                Color c;
-                if (!lib::app::colorToken(v.str()) || !splash::parseColor(v.str(),c))
-                    throw std::invalid_argument("Expected #RRGGBB for "+k);
-                (k=="border" ? border : k=="surface" ? surface : k=="mark" ? mark : ornament)=c;
-                continue;
-            }
-            if (kind!="buttons") {
-                if (k=="width" || k=="height" || k=="state") continue;
-                if (k=="value" && (kind=="slider" || kind=="progress")) continue;
-                if (v.type()==Json::Type::Bool && ((k=="transparent" && kind=="frame") ||
-                    (k=="checked" && (kind=="checkbox" || kind=="radio" || kind=="switch")))) continue;
-            }
-            throw std::invalid_argument("Unsupported component option "+k);
-        }
-        state=q.getStr("state",q.has("state") ? "" : "normal");
-        if (std::find(states.begin(),states.end(),state)==states.end())
-            throw std::invalid_argument("Invalid component state");
-        const int dw=kind=="frame" ? 520 : kind=="button" ? 240 : kind=="radio" || kind=="checkbox" ? 64 :
-                     kind=="switch" ? 112 : 360;
-        w=integer(q,"width",dw,1,4096/scale)*scale;
-        h=integer(q,"height",kind=="frame" ? 300 : kind=="button" ? 80 : 64,1,4096/scale)*scale;
-        checked=q.getBool("checked",true);
-        transparent=q.getBool("transparent");
-        value=integer(q,"value",65,0,100);
-    }
-};
-
-Image crop(const Image& src,int x,int y,int w,int h) {
-    Image part=branding::makeImage(w,h);
-    for (int j=0;j<h;++j) std::copy_n(src.px(x,y+j),w*4,part.px(0,j));
-    return part;
-}
-
-fledge::Paint pigment(Color c) { return {c.r,c.g,c.b,c.a}; }
-
-Json rect(int x,int y,int w,int h) {
-    Json r=Json::object();
-    r.set("x",num(x)); r.set("y",num(y)); r.set("width",num(w)); r.set("height",num(h));
-    return r;
-}
-
-struct Builder {
-    UiSheet& out;
-    const Sources& src;
-    int scale;
-    Json parts=Json::object(), sprites=Json::object();
-    Builder(UiSheet& sheet,const Sources& sources,int density) : out(sheet), src(sources), scale(density) {}
-    bool record=true;
-    string rules,runtime;
-
-    void add(string id,Image part,int x,int y,int w,int h,string mode="fit",float unit=1) {
-        if (record) {
-            Json placement=rect(x,y,w,h);
-            placement.set("index",num(int(out.parts.size())));
-            placement.set("file",Json::string("part-"+id+".png"));
-            placement.set("mode",Json::string(mode));
-            placement.set("sourceWidth",num(part.width));
-            placement.set("sourceHeight",num(part.height));
-            placement.set("unit",Json::number(double(unit),7));
-            parts.set(id,std::move(placement));
-        }
-        if (w>0 && h>0) {
-            if (mode!="fit" && mode!="hidden") {
-                const auto kind=ui::patch::mode(mode.substr(0,mode.find('-')));
-                bool xAxis=mode.ends_with("-x") || mode.ends_with("-xy");
-                bool yAxis=mode.ends_with("-y") || mode.ends_with("-xy");
-                const auto xs=ui::patch::samples(kind,w,part.width,unit),ys=ui::patch::samples(kind,h,part.height,unit);
-                Image strip;
-                if (!xAxis || !yAxis) strip=branding::resize(part,xAxis ? part.width : w,yAxis ? part.height : h);
-                const Image& source=xAxis && yAxis ? part : strip;
-                for (int row=0;row<h;++row) {
-                    const int v=yAxis ? ys[size_t(row)] : row;
-                    for (int col=0;col<w;++col) {
-                        const int u=xAxis ? xs[size_t(col)] : col;
-                        std::copy_n(source.px(u,v),4,out.image.px(x+col,y+row));
-                    }
-                }
-            } else if (mode!="hidden") {
-                if (part.width==w && part.height==h) branding::blit(out.image,part,x,y);
-                else branding::blit(out.image,branding::resize(part,w,h),x,y);
-            }
-        }
-        if (record) out.parts.push_back(std::move(part));
-    }
-
-    void registerSprite(const string& id,int x,int y,int w,int h,const string& selector) {
-        Json r=rect(x,y,w,h);
-        r.set("border",num(0));
-        sprites.set(id,std::move(r));
-        out.rcss+="  "+id+":";
-        for (int v : {x,y,w,h}) out.rcss+=" "+std::to_string(v)+"px";
-        out.rcss+=";\n";
-        rules+=selector+" { decorator: image("+id+" contain); }\n";
-    }
-
-    Image material(const Options& o,bool panel) const {
-        Image art=panel ? src.frame : src.button;
-        const auto paint=[](const std::optional<Color>& c) { return pigment(c.value_or(Color{})); };
-        fledge::dyeUiPicture({art.rgba,art.width,art.height},
-            {paint(o.border),paint(o.surface),paint(o.ornament),o.border.has_value(),o.surface.has_value(),o.ornament.has_value(),
-             panel,src.illustrated,src.flat});
-        fledge::showUiState(art.rgba,o.state);
-        return art;
-    }
-
-    void patchControl(const Options& o,bool panel) {
-        using ui::patch::Layout;
-        const int border=src.illustrated ? 68 : 48;
-        const int crest=src.illustrated ? 84 : 48;
-        const int offset=(256-crest)/2;
-        const int side=src.illustrated ? 121 : 48;
-        const int band=src.illustrated ? 36 : 20;
-        const Layout layout=panel ?
-            Layout{{0,0,256,256},{border,border,256-2*border,256-2*border},{offset,offset,crest,crest},{96,96,64,64}} :
-            Layout{{0,0,320,128},{side,band,320-2*side,128-2*band}};
-        const int resolution=panel || !src.illustrated ? 2 : 1;
-        auto art=material(o,panel);
-        const string center=o.transparent ? "hidden" : o.centerMode;
-        for (const auto& [i,j,s,d,unit] : layout.cells(o.w,o.h,float(scale)/resolution)) {
-            const bool face=i==2 && j==2;
-            string name;
-            if (panel) {
-                const char* cols[]={"left","west","crest","east","right"};
-                const char* rows[]={"top","north","crest","south","bottom"};
-                name=face ? "center" : (j==0 || j==4) ? string(rows[j])+"-"+cols[i] : string(cols[i])+"-"+rows[j];
-            } else {
-                name=string(j==0 ? "top" : j==4 ? "bottom" : "middle")+"-"+(i==0 ? "left" : i==4 ? "right" : "face");
-            }
-            string mode=face ? center : i%2 ? o.horizontal : j%2 ? o.vertical : "stretch";
-            if (mode=="stretch") mode="fit";
-            else if (mode!="hidden") mode+=face ? "-xy" : i%2 ? "-x" : "-y";
-            add(name,crop(art,s.x,s.y,s.w,s.h),d.x,d.y,d.w,d.h,mode,unit);
-        }
-        if (!record) return;
-        out.patch=std::move(art);
-        const string id="kit-"+o.kind;
-        runtime="@spritesheet "+id+"-patch {\n  src: patch.png;\n  resolution: "+std::to_string(resolution)+"x;\n";
-        auto sprite=[&](const char* suffix,const ui::patch::Rect& r) {
-            runtime+="  "+id+suffix+":";
-            for (int v : {r.x,r.y,r.w,r.h}) runtime+=" "+std::to_string(v)+"px";
-            runtime+=";\n";
-        };
-        sprite("-outer",layout.outer);
-        sprite("-inner",layout.inner);
-        if (panel) {
-            sprite("-crest",layout.crest);
-            sprite("-fill",layout.fill);
-        }
-        runtime+="}\n\n."+id+" { decorator: patch("+id+"-outer, "+id+"-inner, "+o.horizontal+", "+o.vertical+", "+center;
-        if (panel) runtime+=", "+id+"-crest, "+id+"-fill";
-        runtime+="); }\n";
-        out.manifest.set("patch",Json::string("patch.png"));
-    }
-
-    Image plate(int w,int h,Color color,Color rim,const string& state) const {
-        Image layer;
-        layer.width=w;
-        layer.height=h;
-        layer.rgba=fledge::uiPlate(w,h,scale,src.flat,pigment(color),pigment(rim));
-        fledge::showUiState(layer.rgba,state);
-        return layer;
-    }
-
-    void indicator(const Options& o) {
-        const auto color=o.mark.value_or(src.accent);
-        const auto rim=o.border.value_or(src.trim);
-        const auto back=o.surface.value_or(src.base);
-        const int d=std::min(o.w,o.h);
-        if (o.kind=="checkbox" || o.kind=="radio") {
-            if (o.kind=="radio") {
-                add("ring",plate(d,d,back,rim,o.state),(o.w-d)/2,(o.h-d)/2,d,d);
-            } else {
-                Image base=material(o,true);
-                add("box",std::move(base),(o.w-d)/2,(o.h-d)/2,d,d);
-            }
-            auto check=o.kind=="checkbox";
-            auto id=check ? "tick" : "dot";
-            Image mark=glyph(id,color);
-            fledge::showUiState(mark.rgba,o.state);
-            const int size=std::max(1,d*(check ? 68 : 60)/100);
-            add(id,std::move(mark),(o.w-size)/2,(o.h-size)/2,size,size,o.checked ? "fit" : "hidden");
-            return;
-        }
-        const bool toggle=o.kind=="switch", bar=o.kind=="progress";
-        const bool vertical=o.h>o.w;
-        const int length=std::max(o.w,o.h);
-        const int track=bar || toggle ? d : std::max(1,d*2/5);
-        auto layer=[&](string name,int pos,int size,int thick,Color face,Color outline,bool visible=true) {
-            int offset=(d-thick)/2;
-            int x=vertical ? offset : pos, y=vertical ? pos : offset;
-            int w=vertical ? thick : size, h=vertical ? size : thick;
-            add(name,plate(w,h,face,outline,o.state),x,y,w,h,visible ? "fit" : "hidden");
-        };
-        layer("track",0,length,track,back,rim);
-        const int pad=std::min(3*scale,(track-1)/2);
-        int value=toggle ? (o.checked ? 100 : 0) : o.value;
-        int filled=std::max(1,int(std::round((length-2*pad)*(value/100.))));
-        layer("fill",vertical ? length-pad-filled : pad,filled,track-2*pad,color,
-              src.flat ? color : blend(color,white,.15f),value>0);
-        if (!bar) {
-            const int thumb=toggle ? d-2*pad : d;
-            const int pos=int(std::round((length-d)*(value/100.)))+(toggle ? pad : 0);
-            layer("thumb",vertical ? length-thumb-pos : pos,thumb,thumb,o.ornament.value_or(white),rim);
-        }
-    }
-
-    // Four columns share layout metrics per role. No text is baked into the
-    // art, so labels can be localized and controls can be bound independently.
-    void buttons(const Options& options) {
-        struct Role { const char* id; int w,h; Color color; };
-        const auto a=options.surface.value_or(src.accent);
-        const auto base=src.base;
-        const Role roles[]={
-            {"primary",272,80,a},{"secondary",244,72,blend(a,base,.68f)},
-            {"confirm",208,64,blend({.1f,.77f,.41f},a,.14f)},
-            {"cancel",184,60,blend(base,white,.19f)},
-            {"danger",216,68,blend({.92f,.12f,.18f},a,.1f)},
-            {"buy",232,76,blend({1,.57f,.06f},a,.16f)},
-            {"tab",176,52,blend(a,base,.32f)},{"compact",128,44,a},
-            {"back",64,64,base},{"next",64,64,a},{"play",76,76,a},{"pause",76,76,base},
-            {"plus",52,52,a},{"minus",52,52,base},{"menu",60,60,a},{"close",60,60,{.76f,.11f,.2f}}
-        };
-        int height=0;
-        for (auto& role:roles) height+=(role.h+6)*scale;
-        out.image=branding::makeImage(4*280*scale,height);
-        int row=0;
-        for (auto& role:roles) {
-            for (int i=0;i<4;++i) {
-                const int w=role.w*scale,h=role.h*scale;
-                Image layer=branding::makeImage(w,h);
-                Options o=options;
-                o.state=states[i];
-                o.w=w;
-                o.h=h;
-                o.surface=role.color;
-                if (w!=h) {
-                    UiSheet separate;
-                    separate.image=std::move(layer);
-                    Builder b{separate,src,scale};
-                    b.record=false;
-                    b.patchControl(o,false);
-                    layer=std::move(separate.image);
-                } else {
-                    Image background=material(o,true);
-                    layer=branding::resize(background,w,h);
-                    int size=w*(src.illustrated ? 48 : 65)/100;
-                    Image icon=glyph(role.id,o.mark.value_or(white));
-                    fledge::showUiState(icon.rgba,o.state);
-                    branding::blit(layer,branding::resize(icon,size,size),(w-size)/2,(h-size)/2);
-                }
-                string id=string(role.id)+"-"+states[i];
-                int x=(i*280+4)*scale,y=row+3*scale;
-                add(id,std::move(layer),x,y,w,h);
-                string baseClass=".kit-"+string(role.id);
-                const char* suffix[]={"",":hover",":active",":disabled"};
-                registerSprite("kit-"+id,x,y,w,h,".kit-"+id+", "+baseClass+suffix[i]);
-            }
-            row+=(role.h+6)*scale;
-        }
-    }
-};
+fledge::Paint paint(branding::Color c) { return {c.r, c.g, c.b, c.a}; }
+fledge::Pixels pixels(const branding::Image& p) { return {p.rgba, p.width, p.height}; }
 } // namespace
 
-// GPU-TWIN: exempt — bounded offline authoring of individual UI assets.
-void compose(UiSheet& sheet,const Sources& sources,const Json& q,int scale) {
-    Options o(q,scale);
-    Builder b{sheet,sources,scale};
-    sheet.rcss="@spritesheet kit {\n  src: sprites.png;\n  resolution: "+std::to_string(scale)+"x;\n";
-    if (o.kind=="buttons") b.buttons(o);
-    else {
-        sheet.image=branding::makeImage(o.w,o.h);
-        if (o.kind=="frame" || o.kind=="button") b.patchControl(o,o.kind=="frame");
-        else b.indicator(o);
-        b.registerSprite("kit-"+o.kind,0,0,o.w,o.h,".kit-"+o.kind+(b.runtime.empty() ? "" : "-baked"));
+void compose(UiSheet& sheet, const Sources& from, const Json& options, int scale) {
+    JsonRows asked;
+    asked.add(options);
+    fledge::UiComponent made;
+    try {
+        made = fledge::uiComponent(asked, {pixels(from.frame), pixels(from.button), paint(from.accent), paint(from.base), paint(from.trim),
+                                           from.illustrated, from.flat}, scale);
+    } catch (const std::runtime_error& e) {
+        throw std::invalid_argument(e.what());
     }
-    sheet.rcss+="}\n\n"+b.runtime+b.rules;
-    sheet.manifest.set("component",q);
-    sheet.manifest.set("width",num(sheet.image.width));
-    sheet.manifest.set("height",num(sheet.image.height));
-    sheet.manifest.set("sprites",std::move(b.sprites));
-    sheet.manifest.set("parts",std::move(b.parts));
+    const Json document = Json::parse(made.document);
+    if (document["parts"].size() < made.parts.size()) {
+        sheet.patch = image(std::move(made.parts.back()));
+        made.parts.pop_back();
+        sheet.manifest.set("patch", Json::string("patch.png"));
+    }
+    sheet.image = image(std::move(made.image));
+    for (auto& part : made.parts) sheet.parts.push_back(image(std::move(part)));
+    sheet.rcss = std::move(made.styles);
+    sheet.manifest.set("component", options);
+    sheet.manifest.set("width", Json::number(int64_t(sheet.image.width)));
+    sheet.manifest.set("height", Json::number(int64_t(sheet.image.height)));
+    for (const char* key : {"sprites", "parts"}) sheet.manifest.set(key, document[key]);
 }
 } // namespace nemi::art2d::controls
