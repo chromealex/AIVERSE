@@ -1,47 +1,21 @@
-// The height of a surface that a person drew as a graph, near the eye where a picture of heights is too coarse. The engine makes the lines
-// that follow the ray through the graph (engine/render/MacroSurfaceRayGpu.h) and puts them into the two functions at the top.
+// The height of a surface that a person drew as a graph, near the eye where a picture of heights is too coarse.
 
 use macro_height
 use macro_hit
 use macro_look
-
-// Metres in a repeat, and the greatest height.
-fn surface_size(sr_size: vec4) -> vec4 {
-	var size_here = sr_size
-	size_here = sr_size
-	return size_here
-}
-
-// How much of the graph shows at this size of a pixel and this angle.
-fn surface_weight(sr_fp: float, sr_cosine: float, sr_weight: float) -> float {
-	var weight_here = sr_weight
-	weight_here = sr_weight
-	return weight_here
-}
-
-struct Ray {
-	hit: vec4 // distance; 1 it misses, 2 it hits, other: not sure; steps; error
-	normal: vec4
-}
-
-// From the texture coordinates in q, with the size of a pixel and how far to go, in the direction d.
-fn surface_ray(sr_q: vec4, sr_d: vec4, sr_hit: vec4, sr_normal: vec4) -> Ray {
-	var ray = Ray { hit: sr_hit, normal: sr_normal }
-	ray.hit = sr_hit
-	return ray
-}
+use macro_trace
 
 fn trace_graph(position: vec3, normal: vec3, uv: vec2, dx: vec3, dy: vec3, ux: vec2, uy: vec2, eye: vec3, front: bool, base_depth: float, view_proj: mat4, metric: vec4, relief: vec4, shape: vec4, view: vec4, dense_authored: bool) -> macro_hit.Hit {
 	var result = macro_hit.missed(position, normal, uv, base_depth)
 	let on = macro_height.chart(position, normal, uv, dx, dy, ux, uy, eye, front, metric, relief, shape, view, dense_authored)
 	if !on.good { return result }
-	let known = surface_size(vec4(0.0))
+	let known = vec3(macro_trace.relief_size(0).xy, macro_trace.relief_limits(0).x)
 	if on.dir.z<0.6||metric.x!=known.x||metric.y!=known.y||relief.w!=known.z { return result }
 	let far = min(known.z/on.dir.z, on.max_ray)
 	let fp = max(max(length(on.mx), length(on.my)), max(abs(uv.x)*metric.x+abs(on.dir.x)*far, abs(uv.y)*metric.y+abs(on.dir.y)*far)*0.0000002384185791015625)
-	let weight = surface_weight(fp, on.dir.z, 0.0)
+	let weight = macro_trace.shows(fp, on.dir.z, 0)
 	if !(weight>0.0) { return result }
-	let ray = surface_ray(vec4(uv, fp, on.max_ray), vec4(on.dir, 0.0), vec4(0.0), vec4(0.0))
+	let ray = macro_trace.trace(vec4(uv, fp, on.max_ray), vec4(on.dir, 0.0), 0)
 	if ray.hit.y==1.0 {
 		result.graph_weight = weight
 		return result

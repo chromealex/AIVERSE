@@ -3,6 +3,7 @@
 #pragma once
 #include "engine/render/Math3D.h"
 #include "engine/render/SunVirtualShadows.h"
+#include "engine/render/shaders/generated/page_probe.h"
 #include "tests/AlwaysCheck.h"
 #include <chrono>
 #include <cstdio>
@@ -66,46 +67,10 @@ struct SunVirtualShadowsFixture {
         boxes.push_back({{22, 9, 60}, {5, 9, 5}});
         boxes.push_back({{90, 40, 280}, {12, 40, 12}});
         boxes.push_back({{260, 25, 700}, {40, 25, 40}});
-        const std::string vs = R"(
-layout(std140) uniform U0 { mat4 u_clip; vec4 u_c, u_x, u_y, u_z; };
-layout(location=0) in vec3 a_pos;
-layout(location=1) in vec3 a_nor;
-out vec3 v_p; out vec3 v_n;
-void main() {
-    vec3 p = u_c.xyz + u_x.xyz*a_pos.x + u_y.xyz*a_pos.y + u_z.xyz*a_pos.z;   // units of the scene
-    v_p = p; v_n = normalize(u_x.xyz)*a_nor.x + normalize(u_y.xyz)*a_nor.y + normalize(u_z.xyz)*a_nor.z;
-    gl_Position = u_clip * vec4(p, 1.0);
-}
-)";
-        const std::string fs = "in vec3 v_p; in vec3 v_n;\nlayout(location=0) out vec4 o_color;\n" + SunVirtualShadows::glsl(3, 5, 1) + R"(
-void main() {
-    float s = sunVirtualShadow(v_p, normalize(v_n), -1.0);
-    o_color = vec4(max(s, 0.0), s < 0.0 ? 0.0 : 1.0, 0.5, 1.0);
-}
-)";
-        const std::string head = R"(
-#include <metal_stdlib>
-using namespace metal;
-struct Box { float4x4 clip; float4 c, x, y, z; };
-struct In { float3 p [[attribute(0)]]; float3 n [[attribute(1)]]; };
-struct Out { float4 pos [[position]]; float3 p, n; };
-vertex Out vs_main(In v [[stage_in]], constant Box& u [[buffer(1)]]) {
-    Out o; o.p = u.c.xyz + u.x.xyz*v.p.x + u.y.xyz*v.p.y + u.z.xyz*v.p.z;
-    o.n = normalize(u.x.xyz)*v.n.x + normalize(u.y.xyz)*v.n.y + normalize(u.z.xyz)*v.n.z;
-    o.pos = u.clip * float4(o.p, 1.0); return o;
-}
-)";
-        const std::string ms = head + SunVirtualShadows::msl() + R"(
-fragment float4 fs_main(Out in [[stage_in]], constant SunVirtualShadowsU& s [[buffer(2)]],
-                        depth2d<float> tex3 [[texture(3)]], texture2d_array<float,access::read> tex5 [[texture(5)]]) {
-    float v = sunVirtualShadow(s, in.p, normalize(in.n), -1.0, tex3, tex5);
-    return float4(max(v, 0.0), v < 0.0 ? 0.0 : 1.0, 0.5, 1.0);
-}
-)";
-        ShaderDesc s; s.glslVertex = vs.c_str(); s.glslFragment = "void main() {}\n"; s.msl = head.c_str();
+        ShaderDesc s; s.glslVertex = page_probe::shade::kVertex; s.glslFragment = page_probe::shade::kFragment; s.msl = page_probe::shade::kMetal;
         s.uniformSlots = 1; s.requireLinkedProgram = true; s.label = "fixture depth";
         depthShader = gpu.createShader(s);
-        s.glslFragment = fs.c_str(); s.msl = ms.c_str(); s.uniformSlots = 2; s.textureSlots = 6; s.label = "fixture main";
+        s.glslVertex = page_probe::scene::kVertex; s.glslFragment = page_probe::scene::kFragment; s.msl = page_probe::scene::kMetal; s.uniformSlots = 2; s.textureSlots = 6; s.label = "fixture main";
         mainShader = gpu.createShader(s);
         if (!depthShader.valid() || !mainShader.valid()) { std::printf("shader: %s\n", gpu.lastError().c_str()); return false; }
         PipelineDesc p; p.shader = depthShader; p.attrs[0] = {0, VertexFormat::Float3, 0}; p.attrs[1] = {1, VertexFormat::Float3, 12};
@@ -131,8 +96,7 @@ fragment float4 fs_main(Out in [[stage_in]], constant SunVirtualShadowsU& s [[bu
         color = gpu.createTexture(t); t.format = PixelFormat::Depth; depth = gpu.createTexture(t);
         if (!depthPipe.valid() || !mainPipe.valid() || !vb.valid() || !ib.valid() || !color.valid() || !depth.valid()) return false;
         SunVirtualShadowsConfig c; c.pages = pages; c.feedbackWidth = W; c.feedbackHeight = H;
-        c.point.glsl = "vec3 sunVsmReceiverPoint(vec3 p) { return p*4.0; }";
-        c.point.msl = "inline float3 sunVsmReceiverPoint(float3 p) { return p*4.0; }";
+        c.asks = {page_probe::squeezed::kVertex, page_probe::squeezed::kFragment, page_probe::squeezed::kMetal};
         const bool ok = shadows.initialize(gpu, c);
         if (!ok) std::printf("shadows: %s\n", gpu.lastError().c_str());
         return ok;

@@ -888,7 +888,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) uint spread_buf20(const
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(// workgroup size 64 1 1
+NEMI_MSL_SOURCE((R"(// workgroup size 64 1 1
 kernel void cs_main(uint3 id [[thread_position_in_grid]], const device uint* volume [[buffer(0)]], const device uint* costs [[buffer(1)]], const device uint4* queries [[buffer(2)]], device uint* scratch [[buffer(3)]], device uint4* items [[buffer(4)]], device uint4* results [[buffer(5)]], device uint4* path [[buffer(6)]], constant Params& params [[buffer(8)]]) {
     uint i = id.x;
     if (i >= params.info.x) {
@@ -1186,7 +1186,7 @@ R"(        while ((w != first_place) && (w != none())) {
     results[(2u * i) + 1u] = uint4(scratch[(own + (7u * end)) + 3u], crossings, seen.cells, 0u);
 }
 
-)")};
+)"))};
 
 inline constexpr const char* kGlsl[] = {
 NEMI_COMPUTE_GLSL(R"(#version 450
@@ -2786,7 +2786,7 @@ NEMI_COMPUTE_GLSL(R"(uint spread_buf20_(ivec3 brick_var_4, uint start_1, bool ba
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(void main() {
+NEMI_COMPUTE_GLSL((R"(void main() {
     uvec3 id_1 = gl_GlobalInvocationID;
     uint edges = 0u;
     bool local = false;
@@ -3523,7 +3523,7 @@ R"(                if ((_e938 != _e933)) {
     return;
 }
 
-)")};
+)"))};
 
 inline Kernel costsWithin() {
     return {joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24}),

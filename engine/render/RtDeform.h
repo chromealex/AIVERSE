@@ -14,8 +14,8 @@
 // BLAS build or refit this frame. Positions, normals and tangents are deformed; uv, colour, joints
 // and weights are copied, so hit shading (normals / UV / tangents) matches the traced pose.
 //
-// Backends: Vulkan uses buffer device addresses for ordinary RT vertex buffers, or an explicit
-// storage-bindable source without RT. Metal binds the source at [[buffer(2)]] on compute devices.
+// Backends: the source is a read-only storage buffer; on Vulkan any vertex buffer on the GPU can be one.
+// The kernels are in engine/compute/shaders/rt_deform.fdg.
 // No game / module checks.
 #pragma once
 #include "../gfx/Gfx.h"
@@ -53,7 +53,7 @@ struct RtDeformJob {
     // Morphs (model_draw.fdg U4 semantics).
     gfx::TextureHandle morphTex;
     uint32_t morphActive = 0, morphTexel = 0, morphFirstVertex = 0, morphVertexCount = 0, morphTargets = 0, morphTexWidth = 0;
-    bool sourceStorageBindable = false; // Vulkan storage path, no device address required
+    bool sourceStorageBindable = false; // the backend can bind it without ray tracing
 };
 
 struct RtDeformStats {
@@ -132,22 +132,15 @@ private:
     bool paramsUploaded_ = false, paramsUploadChecked_ = false;
     std::unordered_map<uint64_t, Pose> poses_;
     PrismaGpuRetirementQueue<gfx::BufferHandle> retired_;
-    gfx::ComputeHandle compute_, storageCompute_;
+    gfx::ComputeHandle compute_;
     gfx::BufferHandle paramsBuffer_;
     size_t paramsCapacity_ = 0;
     gfx::TextureHandle dummy_;
     std::shared_ptr<gfx::GpuAllocationBudget> budget_;
-    bool pipelineFailed_ = false, storagePipelineFailed_ = false;
+    bool pipelineFailed_ = false;
     uint64_t frame_ = 0;
     RtDeformStats stats_;
     std::string error_;
 };
-
-// Shader sources (exposed for the shader compile test).
-const char* rtDeformKernelGlsl();
-const char* rtDeformKernelMsl();
-const char* rtDeformStorageKernelGlsl();
-const char* rtDeformVisibilityKernelMsl();
-const char* rtDeformVisibilityKernelGlsl();
 
 } // namespace nemi::render

@@ -328,6 +328,8 @@ size_t nearerDepth(const Capture& base,const Capture& relief,const char* name){
 // A programmable depth miss can differ from fixed-function depth by a small
 // native float32 ULP; the HDR variants may round FP16 differently. Compare
 // every component and every pixel, including clear/background coverage.
+// Rows of a picture that was read back: readTexture gives the top one first, and so do the pictures of Vulkan.
+bool topRowFirst(const gfx::Device& dev){return dev.info().renderTargetFlipY||dev.info().backend==gfx::Backend::Vulkan;}
 float decodeHalf(const uint8_t* bytes){
     uint16_t bits=0;std::memcpy(&bits,bytes,sizeof(bits));
     const unsigned exponent=(bits>>10)&31u,mantissa=bits&1023u;
@@ -1027,7 +1029,7 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
             pairedWarm.receiverColor.pixels.size()==8*pairedWarm.pixels()&&
             pairedFresh.receiverColor.pixels.size()==8*pairedFresh.pixels(),"actual paired history readback");
         size_t pairedChanged=0;
-        const bool pairFlipY=dev.info().renderTargetFlipY;
+        const bool pairFlipY=topRowFirst(dev);
         const auto& pairBefore=pairedSeed.receiverSources[0];const auto& pairAfter=pairedWarm.receiverSources[0];
         require(macro::sameSurfaceRayPlanarSource(pairBefore,pairAfter),"paired selected chart provenance");
         for(size_t p=0;p<pairedWarm.pixels();++p){
@@ -1095,7 +1097,7 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
                     adaptivePrior.receiverHistory.success()&&adaptivePrior.receiverHistory.pixels.size()==8*adaptivePrior.pixels(),
                     "actual expanded pair history readback");
                 const auto& before=adaptivePrior.receiverSources[0];const auto& after=actual.receiverSources[0];
-                const bool flipY=dev.info().renderTargetFlipY;
+                const bool flipY=topRowFirst(dev);
                 for(size_t p=0;p<actual.pixels();++p){
                     if(std::memcmp(actual.receiverColor.pixels.data()+8*p,coldAdaptive.receiverColor.pixels.data()+8*p,8)==0)continue;
                     macro::SurfaceRayPlanarRasterSample a;
@@ -1186,7 +1188,7 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
             multiSeed.receiverHistory.success()&&multiSeed.receiverHistory.pixels.size()==8*multiSeed.pixels(),
             "shared global site cap, not one cap per graph");
         std::array<size_t,2> multiChanged{};
-        const bool multiFlip=dev.info().renderTargetFlipY;
+        const bool multiFlip=topRowFirst(dev);
         for(size_t pixel=0;pixel<multiWarm.pixels();++pixel){
             if(std::memcmp(multiWarm.receiverColor.pixels.data()+8*pixel,multiFresh.receiverColor.pixels.data()+8*pixel,8)==0)continue;
             macro::SurfaceRayPlanarRasterSample a;
@@ -1256,7 +1258,7 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
             foldedSeed.receiverHistory.success()&&foldedSeed.receiverHistory.pixels.size()==8*foldedSeed.pixels(),
             "renderer publishes exact selected uploaded folded provenance");
         std::array<uint32_t,2> foldedMatched{};uint32_t foldedAttempted=0;
-        const bool foldedFlip=dev.info().renderTargetFlipY;
+        const bool foldedFlip=topRowFirst(dev);
         for(size_t px=0;px<foldedWarm.pixels()&&foldedAttempted<macro::maxSurfaceRayPairBatch;++px){
             if(px%17u!=0u||!graphPixel(foldedWarm,px))continue;
             macro::SurfaceRayPlanarRasterSample a;
@@ -1582,7 +1584,7 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
             if(std::memcmp(jitterWarm.receiverColor.pixels.data()+8*p,
                 jitterFresh.receiverColor.pixels.data()+8*p,8)==0)continue;
             require(stored,"jitter cannot accumulate an unlabelled or fallback sample");
-            const bool flipY=dev.info().renderTargetFlipY;
+            const bool flipY=topRowFirst(dev);
             const float y=(float(p/96)+.5f)/96.f;
             const float2 uv{(float(p%96)+.5f)/96.f,flipY?1.f-y:y};
             macro::SurfaceRayPointCandidate candidate;
@@ -1643,7 +1645,7 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
             pjWarm.receiverColor.pixels.size()==8*pjWarm.pixels()&&
             pjFresh.receiverColor.pixels.size()==8*pjFresh.pixels(),"paired jitter site cap and HDR extent");
         size_t pjChanged=0,pjStored=0,pjPriorStored=0;
-        const bool pjFlip=dev.info().renderTargetFlipY;
+        const bool pjFlip=topRowFirst(dev);
         for(size_t p=0;p<pjWarm.pixels();++p){
             pjPriorStored+=packedJitterPixel(pjSeed,p);
             const bool stored=packedJitterPixel(pjWarm,p);pjStored+=stored;
@@ -1804,7 +1806,7 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
             clusterSeed.receiverHistory.success()&&clusterSeed.receiverHistory.pixels.size()==8*clusterSeed.pixels(),
             "actual portable paired budget and native color/metadata readback");
         uint32_t clusterChanged=0;
-        const bool clusterFlip=dev.info().renderTargetFlipY;
+        const bool clusterFlip=topRowFirst(dev);
         for(size_t pixel=0;pixel<clusterWarm.pixels();++pixel){
             if(std::memcmp(clusterWarm.receiverColor.pixels.data()+8*pixel,
                 clusterFresh.receiverColor.pixels.data()+8*pixel,8)==0)continue;
@@ -3402,7 +3404,8 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         std::puts("[macro-materials] PASS native instanced receiver MRT batch parity and independent owner motion");
         // Pooled Metal explicitly enables CPU MDI in CTest. Vulkan tests
         // exercise it when the real backend advertises the capability.
-        if(dev.supportsMultiDrawIndirect()){
+        // It needs 32 instances in one uniform block, more than the block of Vulkan holds.
+        if(dev.supportsMultiDrawIndirect()&&dev.maxUniformBytes()>=32*144){
             auto mdi=makeReliefScene();
             mdi->path="macro-native-mdi-16-charts";
             mdi->materials[0].macro.mode=macro::MaterialMode::Granular;
@@ -3667,14 +3670,14 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
             };
             constexpr uint64_t strataRawView=933,strataMrtView=934,strataColdView=935;
             setEnv("NEMI_MACRO_TEMPORAL_MRT","0");
-            const auto strataRawParent=gpuCapture("receivers_gpu_strata_raw_parent",strataRawView,100000.f,gpuRight,1);
+            const auto strataRawParent=gpuCapture("receivers_gpu_strata_raw_parent",strataRawView,10000.f,gpuRight,1);
             const auto strataRawLeaf=gpuCapture("receivers_gpu_strata_raw_leaf",strataRawView,.001f,gpuRightMoved,2);
             require(strataRawParent.strataGpuSubmitted==1&&strataRawLeaf.strataGpuSubmitted==1&&
                 !strataRawParent.receiversRequested&&!strataRawLeaf.receiversRequested,
                 "ordinary selected GPU frontier without receiver MRT");
             prisma.retireView(strataRawView);
             setEnv("NEMI_MACRO_TEMPORAL_MRT","1");
-            const auto strataParent=gpuCapture("receivers_gpu_strata_mrt_parent",strataMrtView,100000.f,gpuRight,1);
+            const auto strataParent=gpuCapture("receivers_gpu_strata_mrt_parent",strataMrtView,10000.f,gpuRight,1);
             const auto strataLeaf=gpuCapture("receivers_gpu_strata_mrt_leaf",strataMrtView,.001f,gpuRightMoved,2);
             const auto strataCold=gpuCapture("receivers_gpu_strata_mrt_cold",strataColdView,.001f,gpuRightMoved,2);
             const auto verifyStrata=[&](const Capture& reference,const Capture& actual,const Capture* cold){

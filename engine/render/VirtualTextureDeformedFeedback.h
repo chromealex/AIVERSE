@@ -15,7 +15,7 @@
 namespace nemi::render {
 
 struct alignas(16) VirtualTextureDeformedFeedbackU6 {
-    float page[4] = {};       // baseTileCountX,Y,layer,explicitMip
+    float page[4] = {};       // baseTileCountX,Y,layer
     float texels[4] = {};     // logicalWidth,logicalHeight,mipLevels,mipBias
     float virtualUv[4] = {1,1,0,0};
     float policy[4] = {};     // alphaMask,LODfade,threshold,invert
@@ -154,7 +154,6 @@ private:
         vt.page[0]=float(map.baseTilesX);
         vt.page[1]=float(map.baseTilesY);
         vt.page[2]=float(map.layer);
-        vt.page[3]=float(map.explicitMip);
         vt.texels[0]=map.texelWidth;
         vt.texels[1]=map.texelHeight;
         vt.texels[2]=float(map.mipLevels);

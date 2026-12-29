@@ -14,8 +14,10 @@ use cloth
 use combat
 use diplomacy
 use disasters
+use figure_map
 use heat
 use lightning
+use lipsync
 use liquid
 use liquid_flip
 use liquid_lattice
@@ -23,6 +25,8 @@ use liquid_mesh
 use locomotion
 use match_rounds
 use mobs
+use motion_director
+use motion_path as motion_way
 use neural
 use neural_model
 use neural_onnx
@@ -31,11 +35,14 @@ use objectives
 use perks
 use pickups
 use pose
+use pose_change
+use pose_other
 use race
 use race_driver
 use rails
 use real
 use road_grip
+use root_motion
 use rubble
 use senses
 use snow
@@ -51,6 +58,7 @@ use summons
 use telegraph
 use tornado
 use traffic
+use traversal
 use vehicle
 use vehicle_harm
 use vehicle_seats
@@ -58,6 +66,7 @@ use volume
 use weather
 use whole_curve
 use winds
+use work_shares
 use wounds
 
 // Heat in matter: heat.fdg for engine/world/heat/HeatField.cpp. The names of the materials, and their numbers.
@@ -1320,3 +1329,142 @@ fn _liquid[T: real.Real](setup: [T], counts: [int], numbers, place, speed: [T], 
 @export(nemi_fdg_capture_around) fn capture_around(points, sure: [f32], least: f32, fewest: int, shape, more: f32, to: [f32]) {
 	capture_picture.around(points, sure, least, fewest, shape, more, to)
 }
+
+// Guided motion: motion_path.fdg and motion_director.fdg for engine/animation/director.
+@export(nemi_fdg_motion_way_measure) fn motion_way_measure(points: [vec3], smooth, closed: bool, to: [f32]) -> bool {
+	return motion_way.measure(points, smooth, closed, to)
+}
+
+@export(nemi_fdg_motion_way_place) fn motion_way_place(points: [vec3], smooth, closed: bool, u: f32) -> vec3 {
+	return motion_way.place(points, smooth, closed, u)
+}
+
+@export(nemi_fdg_motion_way_direction) fn motion_way_direction(points: [vec3], smooth, closed: bool, u: f32) -> vec3 {
+	return motion_way.direction(points, smooth, closed, u)
+}
+
+@export(nemi_fdg_motion_way_after) fn motion_way_after(points: int, closed: bool, far: [f32], distance: f32) -> f32 = motion_way.after(far, motion_way.pieces(points, closed), distance)
+
+@export(nemi_fdg_motion_way_place_after) fn motion_way_place_after(points: [vec3], smooth, closed: bool, far: [f32], distance: f32) -> vec3 {
+	return motion_way.place(points, smooth, closed, motion_way.after(far, motion_way.pieces(len(points), closed), distance))
+}
+
+@export(nemi_fdg_motion_way_direction_after) fn motion_way_direction_after(points: [vec3], smooth, closed: bool, far: [f32], distance: f32) -> vec3 {
+	return motion_way.direction(points, smooth, closed, motion_way.after(far, motion_way.pieces(len(points), closed), distance))
+}
+
+fn motion_root(points: [vec3], far: [f32], smooth, closed: bool, timing: [f32], r: motion_director.RootRules) -> motion_director.Root {
+	return motion_director.Root { r, way: motion_way.Way { points, far, smooth, closed }, timing }
+}
+
+@export(nemi_fdg_motion_far) fn motion_far(points: [vec3], far: [f32], smooth, closed: bool, timing: [f32], r: motion_director.RootRules, t: f32) -> f32 {
+	return motion_director.far_at(motion_root(points, far, smooth, closed, timing, r), t)
+}
+
+@export(nemi_fdg_motion_root) fn motion_root_at(points: [vec3], far: [f32], smooth, closed: bool, timing: [f32], r: motion_director.RootRules, t: f32) -> motion_director.RootSpot {
+	return motion_director.root_at(motion_root(points, far, smooth, closed, timing, r), t)
+}
+
+@export(nemi_fdg_motion_goal) fn motion_goal(track: motion_director.GoalTrack, keys: [motion_director.GoalKey], t: f32) -> motion_director.GoalKey {
+	return motion_director.goal_at(track, keys, t)
+}
+
+@export(nemi_fdg_motion_poses) fn motion_poses(times: [f32], t: f32) -> motion_director.PoseMix = motion_director.poses_at(times, t)
+
+@export(nemi_fdg_motion_plan) fn motion_plan(points: [vec3], far: [f32], smooth, closed: bool, timing: [f32], r: motion_director.RootRules, fps: f32, clips: [motion_director.UnderClip], times: [f32], tracks: [motion_director.GoalTrack], keys: [motion_director.GoalKey], frames: [motion_director.FrameNow], plays: [f32], goals: [motion_director.GoalNow]) {
+	motion_director.plan(motion_root(points, far, smooth, closed, timing, r), fps, clips, times, tracks, keys, frames, plays, goals)
+}
+
+@export(nemi_fdg_motion_frame) fn motion_frame(rows: [pose.Row], world: [mat4], parents, order: [int], now: motion_director.FrameNow, first, second: [motion_director.PoseNode], root: int, still: vec3, bones: [motion_director.GoalBone], goals: [motion_director.GoalNow]) {
+	motion_director.frame(pose.Limb { rows, world, parents, order }, now, first, second, root, still, bones, goals)
+}
+
+@export(nemi_fdg_motion_misses) fn motion_misses(tracks: [motion_director.GoalTrack], keys: [motion_director.GoalKey], bones: [motion_director.GoalBone], wishes: [motion_director.PoseWish], turns: [motion_director.BoneTurn], root: int, still: vec3, root_free: bool, rows: [pose.Row], world: [mat4], spot: motion_director.RootSpot, f: int, t, fps: f32, to: [motion_director.Miss]) -> int {
+	return motion_director.misses(motion_director.Asked { tracks, keys, bones, poses: wishes, turns, root, still, root_free }, rows, world, spot, f, t, fps, to)
+}
+
+@export(nemi_fdg_motion_bake) fn motion_bake(still: [pose.Row], numbers: [f32], frames: int, which: [u8]) -> [f32] {
+	return motion_director.bake(still, numbers, frames, which)
+}
+
+// Changes of whole poses: pose_change.fdg, pose_other.fdg, root_motion.fdg and work_shares.fdg for engine/animation.
+@export(nemi_fdg_change_leave) fn change_leave(old: [pose.Row], old_numbers: [f32], now: [pose.Row], now_numbers, old_speeds, speeds, to: [f32]) {
+	pose_change.leave(pose.Pose { rows: old, numbers: old_numbers }, pose.Pose { rows: now, numbers: now_numbers }, old_speeds, speeds, to)
+}
+
+@export(nemi_fdg_change_settle) fn change_settle(left: [f32], time, all: f32, rows: [pose.Row], numbers: [f32]) {
+	pose_change.settle(left, time, all, pose.Pose { rows, numbers })
+}
+
+@export(nemi_fdg_change_physical) fn change_physical(rows: [pose.Row], numbers: [f32], other: [pose.Row], other_numbers, parts: [f32], part: f32) -> bool {
+	return pose_change.physical(pose.Pose { rows, numbers }, pose.Pose { rows: other, numbers: other_numbers }, parts, part)
+}
+
+@export(nemi_fdg_other_check) fn other_check(source: [pose.Row], source_parents, source_bends: [int], visual: [pose.Row], visual_parents, visual_bends: [int], nodes, bends: [int], scale: f32) -> pose_other.FollowReport {
+	return pose_other.check(pose_other.Rig { rows: source, parents: source_parents, bends: source_bends }, pose_other.Rig { rows: visual, parents: visual_parents, bends: visual_bends }, pose_other.Follows { nodes, bends, scale })
+}
+
+@export(nemi_fdg_other_steps) fn other_steps(source, visual: [pose.Row], nodes, bends: [int], to: [pose_other.FollowStep]) -> [int] {
+	return pose_other.steps(source, visual, nodes, bends, to)
+}
+
+@export(nemi_fdg_other_follow) fn other_follow(all: [pose_other.FollowStep], bends: [int], scale: f32, from: [pose.Row], from_numbers: [f32], to: [pose.Row], to_numbers: [f32]) -> bool {
+	return pose_other.follow(all, bends, scale, pose.Pose { rows: from, numbers: from_numbers }, pose.Pose { rows: to, numbers: to_numbers })
+}
+
+@export(nemi_fdg_other_by_name) fn other_by_name(source, visual: [str], to: [int]) -> bool = pose_other.by_name(source, visual, to)
+
+@export(nemi_fdg_root_then) fn root_then(a, b: root_motion.RootPlace) -> root_motion.RootPlace = root_motion.then(a, b)
+
+@export(nemi_fdg_root_undone) fn root_undone(a: root_motion.RootPlace) -> root_motion.RootPlace = root_motion.undone(a)
+
+@export(nemi_fdg_root_times) fn root_times(a: root_motion.RootPlace, count: long) -> root_motion.RootPlace = root_motion.times(a, count)
+
+@export(nemi_fdg_root_moved) fn root_moved(first, last: root_motion.RootPlace, before: long, from: root_motion.RootPlace, rounds: long, to: root_motion.RootPlace) -> root_motion.RootPlace {
+	return root_motion.moved(first, last, before, from, rounds, to)
+}
+
+@export(nemi_fdg_root_led) fn root_led(now, last, target: root_motion.RootPlace, progress, begin, end: f32) -> root_motion.RootPlace {
+	return root_motion.led(now, last, target, progress, begin, end)
+}
+
+@export(nemi_fdg_marks_passed) fn marks_passed(times: [f32], whole: f32, from, to: f64, loop: bool, most: int, out: [root_motion.PassedMark]) -> int {
+	return root_motion.passed(times, whole, from, to, loop, most, out)
+}
+
+@export(nemi_fdg_work_shares) fn work_shares_of(costs: [u32], wanted, least: long, to: [work_shares.WorkShare]) -> int = work_shares.shares(costs, wanted, least, to)
+
+@export(nemi_fdg_work_paces) fn work_paces(list: [work_shares.WorkFigure], full, medium: long) {
+	work_shares.paces(list, full, medium)
+}
+
+// Figures that move as others: figure_map.fdg, lipsync.fdg and traversal.fdg for engine/animation and libraries/include/nemilib/animation.
+@export(nemi_fdg_figure_map) fn figure_map_all(pairs: [figure_map.FigurePair], choice: figure_map.FigureChoice, source, target, from: [pose.Row], to: [pose.Row]) -> int {
+	return figure_map.map(pairs, choice, source, target, pose.Pose { rows: from, numbers: [] }, pose.Pose { rows: to, numbers: [] })
+}
+
+@export(nemi_fdg_figure_ratio) fn figure_ratio(source, target: vec3) -> f32 = figure_map.ratio(source, target)
+
+@export(nemi_fdg_figure_turns) fn figure_turns(rows: [pose.Row], parents, order: [int], to: [vec4]) {
+	figure_map.turns(rows, parents, order, to)
+}
+
+@export(nemi_fdg_figure_act) fn figure_act(source_turns: [vec4], source_parents, source_order: [int], target_turns: [vec4], target_parents, target_order, source_of: [int], from, to: [pose.Row]) {
+	figure_map.act(figure_map.Rest { turns: source_turns, parents: source_parents, order: source_order }, figure_map.Rest { turns: target_turns, parents: target_parents, order: target_order }, source_of, from, to)
+}
+
+@export(nemi_fdg_figure_stand) fn figure_stand(rows: [pose.Row], world: [mat4], parents, order: [int], hips: int, legs: [figure_map.FigureLeg], heights: [f32], s: figure_map.FigureStand) -> f32 {
+	return figure_map.stand(pose.Limb { rows, world, parents, order }, hips, legs, heights, s)
+}
+
+@export(nemi_fdg_lipsync_hear) fn lipsync_hear(sound: [f32], rate: int, s: lipsync.MouthSettings) -> [lipsync.MouthKey] = lipsync.hear(sound, rate, s)
+
+@export(nemi_fdg_lipsync_read) fn lipsync_read(line: str, seconds: f64) -> [lipsync.MouthKey] = lipsync.read(line, seconds)
+
+@export(nemi_fdg_lipsync_at) fn lipsync_at(keys: [lipsync.MouthKey], time: f64) -> [f64] = lipsync.at(keys, time)
+
+@export(nemi_fdg_traversal_next) fn traversal_next(s: traversal.TraversalShow, move: int, velocity: vec3, seconds: f32) -> traversal.TraversalShow {
+	return traversal.next(s, move, velocity, seconds)
+}
+
+@export(nemi_fdg_traversal_body) fn traversal_body(s: traversal.TraversalShow) -> vec3 = traversal.body(s)

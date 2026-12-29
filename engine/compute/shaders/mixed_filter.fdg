@@ -1,4 +1,4 @@
-// Less noise in the light of a picture (engine/render/LumaWeaveHybrid{Temporal,Atrous,DenoiseUpsample}.h). Pixels lie in rows in buffers.
+// Less noise in the light of a picture (over time and between pixels). Pixels lie in rows in buffers.
 // A colour is right with 0 < w <= 1. Pixels of another thing, surface or generation (`who`) never mix.
 
 struct Pixel {

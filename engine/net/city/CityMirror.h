@@ -3,7 +3,6 @@
 // are moved by what the server tells: the Mirror creates, moves and removes them from the Client's entity table.
 // The game client draws that simulation as it draws a single-player one; commands go to the server.
 #pragma once
-#include <deque>
 #include "CityNet.h"
 
 namespace nemi::net::city {
@@ -28,9 +27,12 @@ private:
     void placeHero(double seconds);
     void showEvents();
     void showPremises();
+    // Rows of engine/fledge/city.fdg.
     struct Stick { double at, vx, vz; };
-    std::deque<Stick> sticks_;                         // what the player asked for, by local time
-    double time_ = 0, heroFrom_[2] = {0, 0}, heroTo_[2] = {0, 0}, lead_[2] = {0, 0}, serverSpeed_ = 0, grip_ = 1;
+    struct Hero { double fromX = 0, fromZ = 0, toX = 0, toZ = 0, leadX = 0, leadZ = 0, speed = 0, grip = 1; };
+    std::vector<Stick> sticks_;                        // what the player asked for, by local time
+    double time_ = 0;
+    Hero step_;                                        // the own hero between two snapshots
     bool predict_ = true, heroKnown_ = false, heroInside_ = false, hadEvents_ = false;
     uint32_t premisesVersion_ = 0;
     uint16_t others_ = 0;                              // the local account record that stands for "somebody else"

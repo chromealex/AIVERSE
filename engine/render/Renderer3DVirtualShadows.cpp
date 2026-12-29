@@ -9,8 +9,8 @@
 #include "VirtualShadowLocalCasterPages.h"
 #include "VirtualShadowLightRegistry.h"
 #include "LumaWeaveShadowGpuPacket.h"
-#include "SunShadowTerrainShaders.h"
-#include "SunShadowSamplingShaders.h"
+#include "shaders/generated/page_views.h"
+#include "SunShadowSampling.h"
 #include "engine/render/shaders/generated/lit.h"
 #include <algorithm>
 #include <array>
@@ -489,8 +489,8 @@ void VirtualShadowPass::renderSunVsmCasterPages(Renderer3D& r) {
             if(!sunVsmTerrainAttempted_){
                 sunVsmTerrainAttempted_=true;
                 gfx::ShaderDesc sd;
-                sd.glslVertex=sun_vsm_terrain_shader::vs;sd.glslFragment=sun_vsm_terrain_shader::fs;
-                sd.msl=sun_vsm_terrain_shader::msl;sd.uniformSlots=1;sd.label="VSM terrain CDLOD depth";
+                sd.glslVertex=page_views::ground::kVertex;sd.glslFragment=page_views::ground::kFragment;
+                sd.msl=page_views::ground::kMetal;sd.uniformSlots=1;sd.label="VSM terrain CDLOD depth";
                 sunVsmTerrainShader_=r.dev_->createShader(sd);
                 if(sunVsmTerrainShader_.valid()){
                     gfx::PipelineDesc p;

@@ -1,7 +1,6 @@
 #include "engine/render/shaders/generated/lit.h"
 #include "engine/render/SunShadowSampling.h"
 #include "ModelVariants.h"
-#include "engine/render/Shaders.h"
 #include "engine/view/game/GameTerrainProgram.h"
 #include "tests/AlwaysCheck.h"
 #include <cstdio>

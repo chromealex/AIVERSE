@@ -1,0 +1,130 @@
+// The motion of one figure on another one (libraries/include/nemilib/animation): node by node by how each has moved from its rest, or by what a
+// bone is for, with turns in the space of the model. Also feet on the ground under them.
+use model_draft
+use pose
+use vector
+
+const _BENT = 10
+
+fn _back(q: vec4) -> vec4 = vec4(-q.x, -q.y, -q.z, q.w)
+
+fn _undone(q: vec4) -> vec4 = _back(model_draft.unit_turn(q))
+
+fn _size(v: vec3) -> f32 = sqrt(dot(v, v))
+
+value struct FigurePair {
+	source, target: int
+	scale: f32 // of places
+}
+
+// How much longer a bone of the target is.
+fn ratio(source, target: vec3) -> f32 {
+	let a = _size(source)
+	let b = _size(target)
+	return a>0.00001&&b>0.00001 ? b/a : 1.0
+}
+
+value struct FigureChoice {
+	places, sizes: bool // places by the length of the bones; sizes too
+}
+
+// The rows at rest of both, a pose of the source, and the target at rest, which becomes its pose. 0: done, 1: numbers that are not finite,
+// 2: a size of nothing.
+fn map(pairs: [FigurePair], choice: FigureChoice, source, target: [pose.Row], from, to: pose.Pose) -> int {
+	var sum: f32 = 0.0
+	for i in 0..len(pairs) {
+		let s = pairs[i].source
+		let t = pairs[i].target
+		let a: pose.Row = source[s]
+		let b: pose.Row = target[t]
+		let now: pose.Row = from.rows[s]
+		let factor: f32 = choice.places ? pairs[i].scale : 1.0
+		let place = b.place+(now.place-a.place)*factor
+		let turn = model_draft.unit_turn(vector.quat_mul(b.turn, model_draft.unit_turn(vector.quat_mul(_back(a.turn), now.turn))))
+		sum += dot(place, vec3(0.0))+dot(a.turn, vec4(0.0))+dot(b.turn, vec4(0.0))+dot(now.turn, vec4(0.0))+dot(a.size+b.size+now.size, vec3(0.0))
+		to.rows[t].place = place
+		to.rows[t].turn = turn
+		if !choice.sizes { continue }
+		if abs(a.size.x)<0.000001||abs(a.size.y)<0.000001||abs(a.size.z)<0.000001 { return 2 }
+		let size = b.size*now.size/a.size
+		sum += dot(size, vec3(0.0))
+		to.rows[t].size = size
+	}
+	return sum==0.0 ? 0 : 1
+}
+
+// Turns of all nodes in the space of the model.
+fn turns(rows: [pose.Row], parents, order: [int], to: [vec4]) {
+	for n in order {
+		let up = parents[n]
+		to[n] = model_draft.unit_turn(up>=0 ? vector.quat_mul(to[up], rows[n].turn) : rows[n].turn)
+	}
+}
+
+// A skeleton at rest.
+struct Rest {
+	turns: [vec4] // in the space of the model
+	parents, order: [int]
+}
+
+// The turns of a figure by those of another one. `source_of` has for each node the node that it follows, or -1; `to` is at rest before.
+fn act(source, target: Rest, source_of: [int], from, to: [pose.Row]) {
+	var were: [vec4] = array(len(from), vec4(0.0))
+	var now: [vec4] = array(len(to), vec4(0.0))
+	turns(from, source.parents, source.order, were)
+	for n in target.order {
+		let up = target.parents[n]
+		let over: vec4 = up>=0 ? now[up] : model_draft.no_turn()
+		let s = source_of[n]
+		if s>=0 {
+			let moved = vector.quat_mul(_undone(source.turns[s]), were[s])
+			let wish = model_draft.unit_turn(vector.quat_mul(target.turns[n], moved))
+			to[n].turn = model_draft.unit_turn(vector.quat_mul(_undone(over), wish))
+		}
+		now[n] = model_draft.unit_turn(vector.quat_mul(over, to[n].turn))
+	}
+}
+
+// Feet on the ground
+
+value struct FigureLeg {
+	hip, knee, foot: int
+}
+
+value struct FigureStand {
+	raise, drop: f32 // the most that a foot goes up and down
+}
+
+fn _place(m: mat4) -> vec3 = vec3(m[3].x, m[3].y, m[3].z)
+
+// `heights`: the ground under each foot over the place of the figure; they become what the foot follows. Gives how far the hips go down.
+fn stand(l: pose.Limb, hips: int, legs: [FigureLeg], heights: [f32], s: FigureStand) -> f32 {
+	var feet: [vec3] = array(len(legs), vec3(0.0))
+	var lowest: f32 = 0.0
+	for i in 0..len(legs) {
+		feet[i] = _place(l.world[legs[i].foot])
+		let h: f32 = heights[i]-heights[i]==0.0 ? min(max(heights[i], -s.drop), s.raise) : 0.0
+		heights[i] = h
+		lowest = min(lowest, h)
+	}
+	if lowest<0.0 {
+		let p: vec3 = l.rows[hips].place
+		l.rows[hips].place = vec3(p.x, p.y+lowest, p.z)
+		pose.place(l.rows, l.parents, l.order, l.world)
+	}
+	for i in 0..len(legs) {
+		if heights[i]==0.0&&lowest==0.0 { continue }
+		let leg = legs[i]
+		let target: vec3 = feet[i]+vec3(0.0, heights[i], 0.0)
+		let turn = pose.turn_of(l.world[leg.foot])
+		let ahead = vector.rotate(turn, vec3(0.0, 0.0, 1.0))
+		let front = model_draft.unit(vec3(ahead.x, 0.0, ahead.z+0.0001))
+		let pole: vec3 = (_place(l.world[leg.hip])+target)*0.5+front
+		pose.reach(l, leg.hip, leg.knee, leg.foot, target, pole, 1.0)
+		// The foot keeps its turn, flat on its ground, after the shin has moved.
+		let shin = pose.turn_of(l.world[leg.knee])
+		l.rows[leg.foot].turn = model_draft.unit_turn(vector.quat_mul(_back(shin), turn))
+		pose.place(l.rows, l.parents, l.order, l.world)
+	}
+	return lowest
+}

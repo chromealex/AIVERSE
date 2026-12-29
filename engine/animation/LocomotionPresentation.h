@@ -2,12 +2,12 @@
 //  * RootMotionRoute: a looping script of graph states ("walk 2 s", "stop", "idle", "turn")
 //    whose host transform advances by the ROOT MOTION of the matching clip (extractClipRootDelta),
 //    while the AnimationGraph plays the in-place variants and crossfades between them.
-//  * adaptLegsToGround: ground-adaptive two-bone foot IK (steps, kerbs) with pelvis drop.
+//  * adaptLegsToGround (engine/fledge/figure_map.fdg): ground-adaptive two-bone foot IK (steps, kerbs) with pelvis drop.
 // The host owns the AnimationGraphInstance, the Pose and the transform; nothing here writes
 // simulation state. Root deltas are visual unless the host forwards them to its own motor.
 #pragma once
 #include "engine/animation/AnimationPlayback.h"
-#include "engine/render/Animation.h"
+#include "engine/fledge/Figures.h"
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -88,7 +88,7 @@ private:
     uint64_t completedSteps_ = 0;
 };
 
-struct LegChain { int hip = -1, knee = -1, foot = -1; };
+using LegChain = fledge::FigureLeg; // hip, knee, foot
 
 struct GroundAdaptSettings {
     float maxRaise = 0.35f;   // largest step up a foot follows (metres)
@@ -108,39 +108,12 @@ inline GroundAdaptResult adaptLegsToGround(const render::Model& model, render::P
     GroundAdaptResult result;
     if (pelvis < 0 || size_t(pelvis) >= pose.size() || legs.size() > 2 || !ground) return result;
     const render::mat4 xf = host.matrix();
-    std::vector<render::float3> ankles(legs.size());
-    float lowest = 0;
     for (size_t i = 0; i < legs.size(); ++i) {
         const auto& m = world[size_t(legs[i].foot)];
-        ankles[i] = {m.at(0, 3), m.at(1, 3), m.at(2, 3)};
-        const render::float3 w = xf.transformPoint(ankles[i]);
-        float offset = ground(w.x, w.z) - host.position.y;
-        if (!std::isfinite(offset)) offset = 0;
-        offset = std::clamp(offset, -settings.maxDrop, settings.maxRaise);
-        result.footOffset[i] = offset;
-        lowest = std::min(lowest, offset);
+        const render::float3 w = xf.transformPoint({m.at(0, 3), m.at(1, 3), m.at(2, 3)});
+        result.footOffset[i] = ground(w.x, w.z) - host.position.y;
     }
-    if (lowest < 0) {
-        pose[size_t(pelvis)].t.y += lowest;
-        render::worldMatrices(model, pose, world);
-        result.pelvisOffset = lowest;
-    }
-    for (size_t i = 0; i < legs.size(); ++i) {
-        if (result.footOffset[i] == 0 && lowest == 0) continue;
-        const auto& leg = legs[i];
-        const render::float3 target = ankles[i] + render::float3{0, result.footOffset[i], 0};
-        const auto& hip = world[size_t(leg.hip)];
-        const render::float3 hipPos{hip.at(0, 3), hip.at(1, 3), hip.at(2, 3)};
-        const render::quat footRotation = render::rotationOf(world[size_t(leg.foot)]);
-        render::float3 forward = footRotation.rotate({0, 0, 1});
-        forward = render::normalize(render::float3{forward.x, 0, forward.z} + render::float3{0, 0, 1e-4f});
-        const render::float3 pole = (hipPos + target) * 0.5f + forward * 1.0f;
-        render::solveTwoBoneIK(model, pose, world, leg.hip, leg.knee, leg.foot, target, pole, 1.f);
-        // Keep the animated foot orientation (flat on its floor) after the shin moved.
-        const render::quat shin = render::rotationOf(world[size_t(leg.knee)]);
-        pose[size_t(leg.foot)].r = render::qnormalize(render::quat{-shin.x, -shin.y, -shin.z, shin.w} * footRotation);
-        render::worldMatrices(model, pose, world);
-    }
+    result.pelvisOffset = fledge::standFigure(model, pose, world, pelvis, legs, std::span(result.footOffset).first(legs.size()), settings.maxRaise, settings.maxDrop);
     return result;
 }
 

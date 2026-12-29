@@ -563,7 +563,7 @@ Stage 5b will wire the atlas and material palette into GeometryClipmap's
 main and transition colour shaders, including a GPU-accessible rebased
 UV phase table, shared ground_light.fdg GGX lighting, correct normal frame,
 receiving shadows and later GI/RT/motion/capture parity. Reuse canonical
-VirtualTextureSampling helpers for virtual layers instead of creating a
+the functions of `virtual_pages.fdg` for virtual layers instead of creating a
 second page table. Studio/MCP, actual project persistence and texture asset
 loading remain pending. Existing renderer remains default.
 
@@ -702,7 +702,7 @@ fragment texture budgets do not force VT.
 
 `land.fdg` composes the existing regular/seam
 vertex geometry and shared terrain PBR fragment with the canonical
-gfx::kVirtualTextureGLSL/MSL trilinear helpers. Each weighted detile tap
+functions of `virtual_pages.fdg` for places between levels. Each weighted detile tap
 uses the same transformed UV and analytic gradients in the color and
 feedback variants. Addressing is Repeat in the virtual domain and
 edge-safe in the physical page; parent fallback and mip selection are

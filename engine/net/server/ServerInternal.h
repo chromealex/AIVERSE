@@ -67,15 +67,10 @@ struct Match {
     std::string pausedName;
     std::vector<Command> livePatch;   // Stage 50: live commands accepted at pauseAt, the first input of that tick
     size_t livePatchArgs = 0;
-    uint32_t nominal(uint64_t now, uint32_t tickRate) const {
-        if (frozen) return clockTick;
-        return now > clockMs ? clockTick + uint32_t((now - clockMs) * tickRate * clockRate / 65536000ull) : clockTick;
-    }
-    uint64_t deadlineMs(uint32_t tick, uint32_t tickRate) const {   // real time at which `tick` is over
-        if (frozen) return tick < clockTick ? clockMs : UINT64_MAX;   // ticks before the stop were over when it froze
-        const uint64_t ahead = tick + 1 > clockTick ? tick + 1 - clockTick : 0;
-        return clockMs + ahead * 65536000ull / (uint64_t(tickRate) * clockRate);
-    }
+    // engine/fledge/match_queue.fdg counts the time.
+    uint32_t nominal(uint64_t now, uint32_t tickRate) const;
+    // Up to which tick the input is final: before `ready` every player sent his, later ones need their time to be over. None from `last` on.
+    uint32_t doneTo(uint64_t now, const RoomSettings& s, uint32_t ready, uint32_t last) const;
     std::vector<MatchPlayer> players;
     std::map<uint8_t, uint64_t> keyBySlot; // rating identity, fixed at start: leaving must not dodge the loss
     std::vector<Member> members;

@@ -1,5 +1,6 @@
 #include "AutoLodRuntime.h"
 #include "Model.h"
+#include "engine/fledge/Call.h"
 #include "engine/fledge/MeshReduce.h"
 
 #include <algorithm>
@@ -74,41 +75,19 @@ bool eligible(const Model& model, const MeshDef& mesh) {
 // rather than silently considering only the first handful of expressions.
 // Position + normal min/max occupy 12 of the 27 attributes.
 std::vector<float> vertexAttributes(const Model& model) {
-    std::vector<float> attrs;
-    attrs.reserve(model.vertices.size() * kAttributeWeights.size());
-    for (const ModelVertex& v : model.vertices) {
-        attrs.insert(attrs.end(), {
-            v.nrm.x, v.nrm.y, v.nrm.z, v.uv.x, v.uv.y,
-            v.tangent.x, v.tangent.y, v.tangent.z, v.tangent.w
-        });
-        for (int ch = 0; ch < 4; ++ch)
-            attrs.push_back(float((v.color >> (8 * ch)) & 255u) / 255.f);
-        const uint32_t lmU = uint32_t(v.joints[0]) | (uint32_t(v.joints[1]) << 8);
-        const uint32_t lmV = uint32_t(v.joints[2]) | (uint32_t(v.joints[3]) << 8);
-        attrs.push_back(float(lmU) / 65535.f);
-        attrs.push_back(float(lmV) / 65535.f);
-        attrs.insert(attrs.end(),12u,0.f);
-    }
+    using namespace fledge::detail;
+    static_assert(sizeof(ModelVertex) == 60 && kAttributeWeights.size() == 27);
+    std::vector<float> attrs(model.vertices.size() * kAttributeWeights.size());
+    void* vertices = const_cast<ModelVertex*>(model.vertices.data());
+    const auto words = int64_t(model.vertices.size() * 15);
+    const ThreadMemory memory;
+    nemi_fdg_merge_looks({static_cast<uint32_t*>(vertices), words}, {static_cast<float*>(vertices), words}, view(attrs));
     // Add envelopes only for source primitives eligible for this generator.
     // A malformed morph source cannot create an apparently valid LOD.
-    for(const auto& mesh:model.meshes) {
-        if(!eligible(model,mesh))continue;
-        for(const auto& p:mesh.primitives) {
-            if(p.morphTargets==0)continue;
-            const size_t count=p.vertexCount;
-            for(size_t t=0;t<size_t(p.morphTargets);++t)
-                for(size_t v=0;v<count;++v) {
-                    const size_t dst=(size_t(p.firstVertex)+v)*27u;
-                    const size_t src=(t*count+v)*6u;
-                    for(size_t axis=0;axis<6u;++axis) {
-                        const float delta=p.morphDeltas[src+axis];
-                        const size_t low=axis<3?15u+axis:21u+axis-3u;
-                        const size_t high=axis<3?18u+axis:24u+axis-3u;
-                        attrs[dst+low]+=std::min(0.f,delta);
-                        attrs[dst+high]+=std::max(0.f,delta);
-                    }
-                }
-        }
+    for (const auto& mesh : model.meshes) {
+        if (!eligible(model, mesh)) continue;
+        for (const auto& p : mesh.primitives)
+            if (p.morphTargets) nemi_fdg_merge_moves(view(p.morphDeltas), int32_t(p.firstVertex), int32_t(p.vertexCount), view(attrs));
     }
     return attrs;
 }

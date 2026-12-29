@@ -1,0 +1,361 @@
+// Distances to triangles: bricks of a distance field that are made from a model, and the proof that a model with fewer triangles is good
+// enough for them. The twin on the graphics card is engine/compute/shaders/field_make.fdg.
+use digests
+use distance_bricks as bricks
+use distance_volume as volume
+use encoding
+use geometry/space
+use math
+use spatial
+use spatial/bvh as trees
+
+value struct _Node {
+	low, high: space.Vec
+	first, end: int // triangles, if count is 0
+	kid, count: int // the parts of it
+}
+
+struct Surface {
+	triangles: [space.Triangle] // in the order of the tree
+	ids: [int] // the place where each was given
+	nodes: [_Node]
+	kids: [int]
+}
+
+const _STEPS = 1024.0 // whole coordinates of the tree for a metre
+
+fn _low(t: space.Triangle) -> space.Vec = space.vec(min(t.a.x, min(t.b.x, t.c.x)), min(t.a.y, min(t.b.y, t.c.y)), min(t.a.z, min(t.b.z, t.c.z)))
+
+fn _high(t: space.Triangle) -> space.Vec = space.vec(max(t.a.x, max(t.b.x, t.c.x)), max(t.a.y, max(t.b.y, t.c.y)), max(t.a.z, max(t.b.z, t.c.z)))
+
+fn _valid(t: space.Triangle) -> bool = space.valid(t.a)&&space.valid(t.b)&&space.valid(t.c)
+
+fn _whole(v: space.Vec) -> spatial.Point = spatial.Point { x: long(floor(v.x*_STEPS)), y: long(floor(v.y*_STEPS)), z: long(floor(v.z*_STEPS)) }
+
+fn _back(p: spatial.Point, more: long) -> space.Vec = space.vec(f64(p.x+more)/_STEPS, f64(p.y+more)/_STEPS, f64(p.z+more)/_STEPS)
+
+// All triangles that can be near: a surface that is left out counts as empty space.
+fn surface(triangles: [space.Triangle], most: int) -> Surface? {
+	if len(triangles)==0||len(triangles)>most { return none }
+	for t in triangles {
+		if !_valid(t) { return none }
+	}
+	let items = map(range(0, len(triangles)), i => spatial.Item { id: i, box: spatial.Box { low: _whole(_low(triangles[i])), high: _whole(_high(triangles[i])) } })
+	let tree = trees.tree_with(items, trees.Policy.Median, 4, 4)?
+	let ids = map(tree.items, e => int(e.id))
+	let nodes = map(tree.nodes, n => _Node { low: _back(n.box.low, 0), high: _back(n.box.high, 1), first: n.first, end: n.end, kid: n.kid, count: n.count })
+	return Surface { triangles: map(ids, i => triangles[i]), ids: ids, nodes: nodes, kids: tree.kids }
+}
+
+fn _to_box(n: _Node, p: space.Vec) -> f64 {
+	let x = max(max(n.low.x-p.x, p.x-n.high.x), 0.0)
+	let y = max(max(n.low.y-p.y, p.y-n.high.y), 0.0)
+	let z = max(max(n.low.z-p.z, p.z-n.high.z), 0.0)
+	return x*x+y*y+z*z
+}
+
+value struct Near {
+	squared: f64
+	triangle: int // -1 if nothing is nearer than what was asked for
+}
+
+fn _near(s: Surface, node: int, p: space.Vec, best: Near) -> Near {
+	let n = s.nodes[node]
+	var out = best
+	if n.count==0 {
+		for i in n.first..n.end {
+			let d = space.squared_distance(p, space.nearest_on_triangle(s.triangles[i], p))
+			if d<out.squared { out = Near { squared: d, triangle: i } }
+		}
+		return out
+	}
+	var done = 0
+	for turn in 0..n.count { // the nearest part first
+		var next = -1
+		var d = math.INF
+		for i in 0..n.count {
+			if done>>i&1==0 {
+				let e = _to_box(s.nodes[s.kids[n.kid+i]], p)
+				if next<0||e<d {
+					next = i
+					d = e
+				}
+			}
+		}
+		if d>=out.squared { break }
+		done = done|1<<next
+		out = _near(s, s.kids[n.kid+next], p, out)
+	}
+	return out
+}
+
+// The nearest triangle that is nearer than `reach`.
+fn nearest(s: Surface, p: space.Vec, reach: f64) -> Near {
+	let far = Near { squared: reach*reach, triangle: -1 }
+	return _to_box(s.nodes[0], p)<far.squared ? _near(s, 0, p, far) : far
+}
+
+fn distance(s: Surface, p: space.Vec, reach: f64) -> f64 = math.sqrt(nearest(s, p, reach).squared)
+
+// The samples of a brick, those of its sides and one more around it: cells+3 each way, x first.
+struct Made {
+	samples: [f32]
+	scale: f32 // of a sample in 16 bits
+	error: f32 // metres by which a value between the samples may be wrong
+}
+
+// Distances without a sign, limited to `reach`. `error` is what the triangles are wrong by.
+fn brick(g: bricks.Grid, c: bricks.Cell, s: Surface, error, reach: f64) -> Made? {
+	if !bricks.valid(g)||!bricks.valid_cell(c)||c.level>=g.levels||!volume.finite(error)||error<0.0||!(reach>0.0&&reach<=space.LIMIT) { return none }
+	let n = g.cells+3
+	let step = bricks.span(g, c.level)/f64(g.cells)
+	let first = bricks.box_of(g, c).low-space.vec(step, step, step)
+	let out: [f32] = []
+	var top = 0.0
+	var lost = 0.0
+	for i in 0..n*n*n {
+		let p = first+space.vec(f64(i%n), f64(i/n%n), f64(i/(n*n)))*step
+		// The sample before is one step away, so this one is at most a step farther from the surface.
+		let limit = i%n>0 ? min(reach, (f64(out[i-1])+step)*1.000001) : reach
+		let d = min(distance(s, p, limit), reach)
+		push(out, f32(d))
+		top = max(top, f64(f32(d)))
+		lost = max(lost, abs(f64(f32(d))-d))
+	}
+	let last = volume.above(error+lost+math.sqrt(3.0)*step)
+	return Made { samples: out, scale: volume.above(max(top/volume._TOP, 1.2e-38)), error: last }
+}
+
+value struct _Part {
+	t: space.Triangle
+	depth: int
+}
+
+// The most that a point of `from` is away from `to`. Triangles are cut into four until a corner tells enough: from there to any point of
+// a triangle it is at most its longest side. None if it is more than `most`, or not known after `samples` corners.
+fn _one_way(from: [space.Triangle], to: Surface, most, error: f64, samples, depth: int) -> f64? {
+	var worst = 0.0
+	var left = samples
+	let open: [_Part] = []
+	for t in from {
+		if !_valid(t) { return none }
+		push(open, _Part { t: t, depth: 0 })
+		while len(open)>0 {
+			if left<=0 { return none }
+			left--
+			let w = pop(open)
+			let a = w.t.a
+			let b = w.t.b
+			let c = w.t.c
+			let d = distance(to, a, most+error+1.0)
+			let long_side = math.sqrt(max(space.squared_distance(a, b), space.squared_distance(a, c)))
+			if d+long_side+error<=most {
+				worst = max(worst, d+long_side+error)
+				continue
+			}
+			if d-error>most||w.depth>=depth { return none }
+			let ab = (a+b)*0.5
+			let bc = (b+c)*0.5
+			let ca = (c+a)*0.5
+			for part in [space.Triangle { a: a, b: ab, c: ca }, space.Triangle { a: ab, b: b, c: bc }, space.Triangle { a: ca, b: bc, c: c }, space.Triangle { a: ab, b: bc, c: ca }] {
+				push(open, _Part { t: part, depth: w.depth+1 })
+			}
+		}
+	}
+	return worst
+}
+
+// A limit for how far two surfaces are apart anywhere, at most `most`; none if that is not so or takes too long. `error` is for the numbers.
+fn apart(a, b: [space.Triangle], most, error: f64, samples: int) -> f64? {
+	if !volume.finite(most)||most<0.0||!volume.finite(error)||error<0.0 { return none }
+	let there = _one_way(a, surface(b, len(b))?, most, error, samples, 12)?
+	return max(there, _one_way(b, surface(a, len(a))?, most, error, samples, 12)?)
+}
+
+fn _bits(x: f64) -> long = long(encoding.f64_bits(x==0.0 ? 0.0 : x)) // -0.0 is 0.0
+
+fn _put(to: [u8], x: long) {
+	for i in 0..8 { push(to, int(x>>8*i&255)) }
+}
+
+fn _number(from: [u8], at: int) -> long {
+	var out: long = 0
+	for i in 0..8 { out = out|long(from[at+i])<<8*i }
+	return out
+}
+
+// The name of a surface: 32 bytes that differ if one coordinate does.
+fn fingerprint(triangles: [space.Triangle]) -> [u8]? {
+	let out: [u8] = ['S', 'D', 'F', 'G', 1]
+	_put(out, len(triangles))
+	for t in triangles {
+		if !_valid(t) { return none }
+		for p in [t.a, t.b, t.c] {
+			_put(out, _bits(p.x))
+			_put(out, _bits(p.y))
+			_put(out, _bits(p.z))
+		}
+	}
+	return digests.sha256(out)
+}
+
+// A proof to keep: of which surfaces, made by which version of the rules, and the limit from `apart`.
+struct Proof {
+	original, simple, rules: [u8] // 32 bytes each
+	limit: f64
+}
+
+// The name of the rules of a proof: the version of this code, of the frame of the coordinates and of the numbers, and `error`.
+fn rules(version, frame, numbers: long, error: f64) -> [u8]? {
+	if version==0||frame==0||numbers==0||!volume.finite(error)||error<0.0 { return none }
+	let out: [u8] = ['S', 'D', 'F', 'P', 1]
+	_put(out, version)
+	_put(out, frame)
+	_put(out, numbers)
+	_put(out, _bits(error))
+	return digests.sha256(out)
+}
+
+const _HEAD = 8
+const _PROOF = 112
+
+fn write(p: Proof) -> [u8]? {
+	if !volume.finite(p.limit)||p.limit<0.0||len(p.original)!=32||len(p.simple)!=32||len(p.rules)!=32 { return none }
+	let out: [u8] = ['S', 'D', 'F', 'C', 2, 0, 0, 0]
+	for part in [p.original, p.simple, p.rules] {
+		for x in part { push(out, x) }
+	}
+	_put(out, _bits(p.limit))
+	return out
+}
+
+// Files are from the own cache: a wrong length or number is found, a change on purpose is not.
+fn read(from: [u8]) -> Proof? {
+	if len(from)!=_PROOF||str(from[0..4])!="SDFC"||from[4]!=2 { return none }
+	let limit = encoding.f64_from_bits(u64(_number(from, 104)))
+	if !volume.finite(limit)||limit<0.0 { return none }
+	return Proof { original: from[8..40], simple: from[40..72], rules: from[72..104], limit: limit }
+}
+
+// The name of a file with a proof: the three names in hexadecimal digits.
+fn file_name(p: Proof) -> str = encoding.hex(str(p.original))+encoding.hex(str(p.simple))+encoding.hex(str(p.rules))+".sdfc"
+
+// A proof from a file still needs this: that it is for these surfaces and rules, and good enough.
+fn proves(p: Proof, original, simple, rules: [u8], most: f64) -> bool = file_name(p)==file_name(Proof { original: original, simple: simple, rules: rules, limit: 0.0 })&&p.limit<=most
+
+// A cluster of a model with levels of detail (strata.fdg). Its children cover the same surface.
+value struct Cluster {
+	first, count: int // children
+	triangles: int
+	error: f64 // metres from the surface of the model, both ways
+	here: bool // in memory
+}
+
+struct Cut {
+	clusters: [int]
+	triangles: long
+	error: f64
+}
+
+// The coarsest clusters that are right to `error`, from the roots down; they cover the whole model. None if there is no such cut, or if it
+// takes more than `most` triangles: a part that is missing would count as empty space.
+fn cut(clusters: [Cluster], roots: [int], error: f64, most: long) -> Cut? {
+	if !volume.finite(error)||error<0.0 { return none }
+	let seen: [bool] = array(len(clusters), false)
+	let open = copy(roots)
+	reverse(open)
+	let out = Cut { clusters: [], triangles: 0, error: 0.0 }
+	while len(open)>0 {
+		let i = pop(open)
+		if i<0||i>=len(clusters)||seen[i] { return none }
+		seen[i] = true
+		let c = clusters[i]
+		if c.here&&c.error>=0.0&&c.error<=error&&c.triangles>0&&c.triangles<=most-out.triangles {
+			push(out.clusters, i)
+			out.triangles += c.triangles
+			out.error = max(out.error, c.error)
+			continue
+		}
+		if c.count<=0||c.first<0||c.count>len(clusters)-c.first { return none }
+		for k in 0..c.count { push(open, c.first+c.count-1-k) }
+	}
+	return out
+}
+
+fn _bowl(n: int, bend: f64) -> [space.Triangle] {
+	let at: fn(int, int) -> space.Vec = (i, j) => space.vec(f64(i)*8.0/f64(n)-4.0, bend*(f64(i*i+j*j)/f64(n*n)), f64(j)*8.0/f64(n)-4.0)
+	let out: [space.Triangle] = []
+	for j in 0..n {
+		for i in 0..n {
+			push(out, space.Triangle { a: at(i, j), b: at(i, j+1), c: at(i+1, j) })
+			push(out, space.Triangle { a: at(i+1, j), b: at(i, j+1), c: at(i+1, j+1) })
+		}
+	}
+	return out
+}
+
+test "the nearest triangle" {
+	let all = _bowl(20, 3.0)
+	if let s = surface(all, 1000) {
+		for i in 0..200 {
+			let p = space.vec(f64(i*7%100)*0.12-6.0, f64(i*13%40)*0.2-2.0, f64(i*29%100)*0.12-6.0)
+			var best = math.INF
+			for t in all { best = min(best, space.squared_distance(p, space.nearest_on_triangle(t, p))) }
+			assert nearest(s, p, 100.0).squared==best
+			assert distance(s, p, 0.5)==min(math.sqrt(best), 0.5)
+		}
+	} else { assert false }
+}
+
+test "a brick" {
+	let g = bricks.Grid { world: 1, region: 1, origin: space.vec(0.0, 0.0, 0.0), voxel: 0.25, cells: 8, levels: 2 }
+	let c = bricks.Cell { level: 1, x: 0, y: -1, z: -1 }
+	if let s = surface(_bowl(20, 3.0), 1000) {
+		if let b = brick(g, c, s, 0.01, 1.5) {
+			assert len(b.samples)==11*11*11
+			for i in 0..len(b.samples) {
+				let p = space.vec(f64(i%11)*0.5-0.5, f64(i/11%11)*0.5-4.5, f64(i/121)*0.5-4.5)
+				assert b.samples[i]==f32(distance(s, p, 1.5))
+			}
+			assert b.error>f32(0.87)&&b.error<f32(0.88)&&f64(b.scale)*volume._TOP>=1.5
+		} else { assert false }
+	} else { assert false }
+}
+
+test "how far two surfaces are apart" {
+	let fine = _bowl(24, 1.0)
+	let coarse = _bowl(6, 1.0)
+	if let d = apart(fine, coarse, 0.3, 0.0001, 1000000) {
+		assert d>=0.012&&d<=0.3
+	} else { assert false }
+	if let _ = apart(fine, coarse, 0.005, 0.0001, 1000000) { assert false }
+	if let _ = apart(fine, coarse[1..], 0.3, 0.0001, 1000000) { assert false } // a triangle is missing
+}
+
+test "a proof in a file" {
+	let a = fingerprint(_bowl(3, 1.0))??[]
+	let b = fingerprint(_bowl(3, 1.5))??[]
+	let r = rules(1, 2, 3, 0.25)??[]
+	assert len(a)==32&&len(b)==32&&len(r)==32
+	assert str(a)!=str(b)
+	if let bytes = write(Proof { original: a, simple: b, rules: r, limit: 0.125 }) {
+		assert len(bytes)==_PROOF
+		if let p = read(bytes) {
+			assert p.limit==0.125&&len(file_name(p))==197
+			assert proves(p, a, b, r, 0.125)&&!proves(p, a, b, r, 0.1)&&!proves(p, a, a, r, 0.125)
+		} else { assert false }
+		bytes[111] = 0xFF
+		if let _ = read(bytes) { assert false }
+		if let _ = read(bytes[0..111]) { assert false }
+	} else { assert false }
+}
+
+test "a cut through the levels" {
+	let all = [Cluster { first: 1, count: 2, triangles: 10, error: 0.5, here: true }, Cluster { first: 3, count: 2, triangles: 10, error: 0.1, here: false }, Cluster { first: 0, count: 0, triangles: 12, error: 0.05, here: true }, Cluster { first: 0, count: 0, triangles: 9, error: 0.0, here: true }, Cluster { first: 0, count: 0, triangles: 8, error: 0.0, here: true }]
+	if let c = cut(all, [0], 0.2, 100) {
+		assert len(c.clusters)==3&&c.clusters[0]==3&&c.clusters[2]==2&&c.triangles==29&&c.error==0.05
+	} else { assert false }
+	if let c = cut(all, [0], 0.6, 100) { assert len(c.clusters)==1 } else { assert false }
+	if let _ = cut(all, [0], 0.2, 20) { assert false }
+	if let _ = cut(all, [0, 1], 0.2, 100) { assert false }
+}
