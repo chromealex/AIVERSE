@@ -448,16 +448,16 @@ Test the existing nemi_headless CMake target with the standalone program,
 including its generated runtime and image codecs. Keep the native build
 available to compare external modules until the switch is complete.
 
-For a native deterministic GCC or Clang build, pass
+For a native GCC or Clang build in either numeric mode, pass
 `-DNEMI_FLEDGE_HEADLESS=ON -DNEMI_FLEDGE_SOURCE="$FLEDGE_SOURCE"` to
 CMake after building the pinned release compiler in that checkout.
 Build `nemi_headless` as usual. The compiler emits the program into the
 build directory. CMake compiles it with the Fledge image codecs and the
 GPU entry points. No generated sources from this step are checked in.
-The compiler also builds an optimized reference executable in
-`headless-fledge`. The CMake target uses the chosen build configuration.
+Generated code goes under
+`headless-fledge/<numeric mode>/<arch>`. The CMake target uses the chosen build configuration.
 The option defaults to off while external native modules, Lua twin
-comparison and voxel worlds still require their old hosts.
+comparison and runtime script loading still require their old hosts.
 
 ## Voxel match inputs and movement
 
@@ -476,3 +476,9 @@ including unloading and restoring a negative chunk coordinate.
 Generate and light columns from the top. Load nearest columns around
 spawn and active players first and evict only beyond the keep radius.
 Check spawn height and edited chunks after returning to a previous area.
+
+## Voxel match host
+
+Connect the voxel systems to match_run for commands, simulation, snapshots,
+saves and verification. Check native and Fledge with the voxel_sandbox
+template and compare world state, commands and restored ticks.

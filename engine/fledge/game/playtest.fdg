@@ -199,7 +199,7 @@ fn _sample(w: Watcher, r: match_run.Run) {
 		if (p.seen.found&watch.IDLE)!=0 { _tell(w, g, Kind.Idle, p.slot, watch.idle_text(p.name, f64(tick-p.seen.command)/f64(w.rate))) }
 	}
 	_sample_stuck(w, g)
-	if game_core.result(g)!=0 { return }
+	if match_run.result(r)!=0 { return }
 	let quiet = f64(tick-w.active)/f64(w.rate)
 	if quiet<w.limits.frozen_seconds { w.frozen = false } else if !w.frozen {
 		_tell(w, g, Kind.Frozen, 0, watch.frozen_text(quiet))
@@ -314,7 +314,7 @@ fn finish(w: Watcher, r: match_run.Run, limit: bool) {
 	if w.finished { return }
 	w.finished = true
 	w.end = r.g.tick
-	w.result = game_core.result(r.g)
+	w.result = match_run.result(r)
 	for s in match_run.seats(r) { if let p = player_of(w, s.slot) { p.alive = s.alive } }
 	if limit&&w.result==0 { _tell(w, r.g, Kind.Timeout, 0, watch.timeout_text(f64(w.end)/f64(w.rate))) }
 	if w.limits.pictures { _take(w, r.g, "final", none) }
@@ -435,6 +435,7 @@ fn _seat_bots(g: game.Game, seats: [simulation.PlayerInfo], seed: long, level: i
 fn _count(p: Player, what: str) { p.counts[what] = get(p.counts, what, long(0))+1 }
 
 fn _count_events(w: Watcher, g: game.Game) {
+	if !game_core.has_grid(g) { return }
 	let types = game_core.rules(g).types
 	for ev in g.events {
 		let who = player_of(w, ev.player)
@@ -464,9 +465,9 @@ fn _last_mistake(s: rule_scripts.Scripts) -> str {
 	return text
 }
 
-fn _again(t: Test, rep: replay.Replay, sum: long, workers: int) -> bool! {
+fn _again(t: Test, rep: replay.Replay, sum: long, workers: int, start: fn(match_setup.Wish) -> match_run.Run!) -> bool! {
 	t.wish.script = t.scripts()
-	let twin = match_setup.begin(t.wish)?.run
+	let twin = start(t.wish)?
 	match_run.set_path_workers(twin, workers)
 	for c in rep.commands { match_run.inject(twin, c) }
 	while twin.g.tick<rep.end { match_run.step(twin) }
@@ -475,10 +476,12 @@ fn _again(t: Test, rep: replay.Replay, sum: long, workers: int) -> bool! {
 
 fn play(t: Test) -> Outcome! = play_with_workers(t, 0)
 
-fn play_with_workers(t: Test, workers: int) -> Outcome! {
+fn play_with_workers(t: Test, workers: int) -> Outcome! = observe(t, workers, wish => match_setup.begin(wish)?.run)
+
+fn observe(t: Test, workers: int, start: fn(match_setup.Wish) -> match_run.Run!) -> Outcome! {
 	let scripts = t.scripts()
 	t.wish.script = scripts
-	let r = match_setup.begin(t.wish)?.run
+	let r = start(t.wish)?
 	match_run.set_path_workers(r, workers)
 	let g = r.g
 	let rep = t.names
@@ -491,7 +494,7 @@ fn play_with_workers(t: Test, workers: int) -> Outcome! {
 	let w = begin(t.limits, r)
 	var mistakes = _mistakes(scripts)
 	let limit = long(max(0.0, t.seconds)*f64(g.tick_rate))
-	while g.tick<limit&&game_core.result(g)==0 {
+	while g.tick<limit&&match_run.result(r)==0 {
 		for s in seats { computer_player_host.computer_player_update(g, s.slot, seed) }
 		match_run.step(r)
 		_count_events(w, g)
@@ -515,7 +518,7 @@ fn play_with_workers(t: Test, workers: int) -> Outcome! {
 	rep.last_sum = match_run.checksum(r)
 	var same = true
 	if t.twice {
-		if let ok_ = _again(t, rep, rep.last_sum, workers) {
+		if let ok_ = _again(t, rep, rep.last_sum, workers, start) {
 			same = ok_
 			if !same { note(w, g, Kind.Nondeterministic, "re-simulating the recorded commands in a fresh simulation ended with a different checksum (tools/determinism/diff.py)") }
 		} else why {
@@ -525,7 +528,7 @@ fn play_with_workers(t: Test, workers: int) -> Outcome! {
 	}
 	let out = told(w, g, t.folder)
 	data.put(out, "seed", _whole(seed))
-	data.put(out, "winner", data.text_of(_winner(r, game_core.result(g))))
+	data.put(out, "winner", data.text_of(_winner(r, match_run.result(r))))
 	data.put(out, "checksum", data.text_of(_hex(unchecked(u64(rep.last_sum)))))
 	data.put(out, "commands", _whole(len(rep.commands)))
 	if t.twice { data.put(out, "deterministic", _truth(same)) }

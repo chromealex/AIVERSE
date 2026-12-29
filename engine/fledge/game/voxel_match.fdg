@@ -1,0 +1,118 @@
+// VoxelGame.cpp on the shared match clock and command queue.
+// GPU-TWIN and SIMD exempt for serial ECS resource scheduling and archival.
+use game/archive as ar
+use game/crossing
+use game/digest
+use game/game
+use game/match_new
+use game/match_run as run
+use game/match_setup as setup
+use game/num as n
+use game/pairs
+use game/voxel_actions as actions
+use game/voxel_mobs as mobs
+use game/voxel_content as content
+use game/voxel_roster as roster
+use game/voxel_stream as stream
+use game/voxel_turns as turns
+use game/voxel_world as world
+use game_data as data
+use match_bytes
+use voxel_maker as gen
+
+struct Host { s: stream.Stream, w: world.World, r: roster.Roster, q: turns.State }
+
+fn _hash(h:Host,d:digest.Hasher) {
+	digest.section(d,"game.hostSystems",0,1)
+	digest.wide(d,unchecked(long(world.hash(h.w))))
+	digest.wide(d,unchecked(long(turns.hash(h.q))))
+	roster.hash(d,h.r)
+}
+
+fn _words(a:ar.Archive,d:[long]) -> [long] {
+	let count = ar.count(a,len(d),8)
+	let out = a.writing ? d : array(count,long(0))
+	for i in 0..count { out[i] = ar.wide(a,out[i],8) }
+	return out
+}
+
+fn _through(h:Host,a:ar.Archive) -> bool {
+	let c = h.s.c
+	let seed = c.maker.c[gen.SEED]
+	if ar.half(a,1)!=1||ar.wide(a,len(c.solid),8)!=len(c.solid)||ar.wide(a,seed,8)!=seed { return false }
+	if a.writing {
+		_words(a,world.save(h.w))
+		if let q = turns.save(h.q) { _words(a,q) } else { return false }
+		return roster.io(a,h.r,c)&&a.ok
+	}
+	let chunks = _words(a,[])
+	let queue = _words(a,[])
+	if !a.ok { return false }
+	let next = roster.start(c,h.r.spawn,len(h.r.players))
+	if !roster.io(a,next,c)||!a.ok { return false }
+	if let q = turns.load(queue) {
+		if let w = world.load(chunks,len(c.solid),(x,y,z)=>stream.generate(h.s,x,y,z)) {
+			if w.low!=c.low||w.high!=c.high { return false }
+			stream.relight(h.s,w)
+			h.w = w
+			h.q = q
+			h.r = next
+			return true
+		} else _ { return false }
+	}
+	return false
+}
+
+fn _keep(h:Host,words:[long]) {
+	let a = ar.writer()
+	if !_through(h,a) { pairs.stop("voxel: invalid snapshot") }
+	crossing.give_str(words,str(a.data))
+}
+fn _restore(h:Host,row:crossing.Row) {
+	let a = ar.reader(match_bytes.letters(crossing.take_str(row)))
+	if !_through(h,a) { pairs.stop("voxel: damaged snapshot") }
+}
+
+fn _tick(h:Host,g:game.Game) {
+	let r = h.r
+	r.time += 1
+	let centres = [r.spawn]
+	for p in r.players { if p.active { push(centres,p.body.pos) } }
+	if stream.step(h.s,h.w,centres) {
+		r.mobs = filter(r.mobs,m=>world.chunk(h.w,int(n.floored(m.pos.x)>>4),int(n.floored(m.pos.y)>>4),int(n.floored(m.pos.z)>>4))!=none)
+	}
+	for p in r.players {
+		if p.active { actions.tick(r,p,h.w,h.s,h.q,g.dt,g.tick) }
+	}
+	if let report = turns.step(h.q,h.w,h.s.c,r.time,g.chance.state) {
+		for at in report.changed { stream.change(h.s,h.w,at.x,at.y,at.z) }
+	}
+	mobs.tick(r,h.w,h.s.c,g.chance.state)
+}
+
+fn begin(wish:setup.Wish) -> run.Run! {
+	let map_ = data.parse(wish.map_)?
+	let rules = data.parse(wish.rules)?
+	if data.member(map_,"size").kind==data.LIST&&data.member(rules,"types").kind==data.OBJECT {
+		fail("this project's host systems cannot share a match with grid content (map \"size\" + rules \"types\")")
+	}
+	let c = content.read(rules)?
+	let s = stream.stream(c)
+	let w = world.world(c.low,c.high,len(c.solid))?
+	let at = data.member(map_,"spawn").items
+	let x = len(at)>0 ? match_new._whole(at[0],0) : 0
+	let z = len(at)>1 ? match_new._whole(at[1],0) : 0
+	let spawn = stream.spawn(s,w,x,z)
+	let r = roster.start(c,spawn,len(data.member(map_,"players").items))
+	let h = Host { s,w,r,q:turns.state() }
+	let g = setup._seated(wish.seed,wish.rate,map_)
+	g.core.grid = false
+	g.core.gameplay_run = true
+	let m = run.run_of(g,wish.seed,wish.delay,wish.record,wish.role)
+	m.shared[1] = cmd=>actions.apply(h.r,cmd)
+	run.add(m,"voxel",false,game_=>_tick(h,game_))
+	m.module = run.MatchModule { hash:d=>_hash(h,d), result:()=>0,keep:words=>_keep(h,words),restore:row=>_restore(h,row) }
+	m.module_archive = run.ModuleArchive { minimum:()=>long(9),through:a=>_through(h,a) }
+	run.finish_setup(m)
+	return m
+}

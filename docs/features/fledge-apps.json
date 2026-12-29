@@ -3,6 +3,10 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/voxel_match.fdg",
+    "tests/fledge/modules/voxel_match_test.fdg",
+    "tests/tools/fledge_headless_voxel.py",
+    "docs/agent-handoffs/fledge-apps-voxel-match.md",
     "engine/fledge/game/voxel_stream.fdg",
     "tests/fledge/modules/voxel_stream_test.fdg",
     "docs/agent-handoffs/fledge-apps-voxel-stream.md",

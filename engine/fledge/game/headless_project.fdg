@@ -6,6 +6,7 @@ use game/map_made
 use game/match_run
 use game/match_setup
 use game/replay
+use game/voxel_match
 use game_data as data
 use headless_binding
 use headless_options as cli
@@ -25,8 +26,7 @@ fn _flow(rules: data.Node, on: int) {
 }
 
 fn _wish(module, rules_path, map_path, root: str, read: fn(str) -> str!, seed: u64, rate, delay: long, role: match_run.Role, flow, ways: int) -> match_setup.Wish! {
-	if module=="voxel" { fail("headless: voxel projects need a voxel host") }
-	if module!="game" { fail("unknown module "+module) }
+	if module!="game"&&module!="voxel" { fail("unknown module "+module) }
 	let asset: fn(str) -> str! = name => read(root+name)
 	let m = battle_map.prepare(read(map_path)?, asset)?
 	let rules = actor_project.rules_of(rules_path, read)?
@@ -62,8 +62,18 @@ fn prepare(a: cli.Args, read: fn(str) -> str!) -> Prepared! {
 	return Prepared { wish, module, rules_path, map_path }
 }
 
+fn voxel(w: match_setup.Wish) -> bool! = data.member(data.parse(w.rules)?, "voxelGame").kind==data.OBJECT
+
+fn start(w: match_setup.Wish) -> match_run.Run! {
+	if voxel(w)? { return voxel_match.begin(w) }
+	return match_setup.begin(w)?.run
+}
+
 fn open(a: cli.Args, read: fn(str) -> str!) -> Project! {
 	let p = prepare(a, read)?
+	if voxel(p.wish)? {
+		return Project { run: voxel_match.begin(p.wish)?, module: p.module, rules_path: p.rules_path, map_path: p.map_path, generated: "" }
+	}
 	let played = match_setup.begin(p.wish)?
 	match_run.set_path_workers(played.run, a.workers)
 	let generated = map_made.wanted(data.parse(p.wish.map_)?) ? rules_doc.json(played.s.r.b, played.s.map_) : ""
@@ -75,7 +85,8 @@ fn open(a: cli.Args, read: fn(str) -> str!) -> Project! {
 fn restore(rep: replay.Replay, read: fn(str) -> str!) -> match_run.Run! = restore_with_workers(rep, read, -1)
 
 fn restore_with_workers(rep: replay.Replay, read: fn(str) -> str!, workers: int) -> match_run.Run! {
-	let run = match_setup.begin(_wish(rep.module, rep.rules_path, rep.map_path, data.folder_of(rep.rules_path), read, rep.seed, rep.tick_rate==0 ? 20 : rep.tick_rate, rep.delay, match_run.Role.Replay, -1, -1)?)?.run
+	let wish = _wish(rep.module, rep.rules_path, rep.map_path, data.folder_of(rep.rules_path), read, rep.seed, rep.tick_rate==0 ? 20 : rep.tick_rate, rep.delay, match_run.Role.Replay, -1, -1)?
+	let run = start(wish)?
 	match_run.set_path_workers(run, workers)
 	return run
 }

@@ -111,7 +111,7 @@ fn _observe(a: cli.Args, build: str, read: fn(str) -> str!, write: fn(str, [u8])
 		seconds: f64(a.max_seconds), level: a.difficulty, twice: a.playtest_twin, folder: "frames/"+id+"-", names
 		each_second: (r, rep) => _progress(write, partial, r, rep)
 	}
-	let done = playtest.play_with_workers(test_, a.workers)?
+	let done = playtest.observe(test_, a.workers, projects.start)?
 	let run = done.run
 	for frame in done.pictures {
 		let path = fs.join(dir, test_.folder+frame.label+".png")
