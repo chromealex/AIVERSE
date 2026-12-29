@@ -2788,7 +2788,7 @@ if(NEMI_VULKAN)
         endif()
         # Ray tracing stage 0/1: real VK_KHR_ray_query (lavapipe in CI/dev), SKIP 77 without it.
         add_executable(nemi_rt_vulkan_accel_tests tests/render/rt_vulkan_accel.cpp engine/render/RtScene.cpp)
-        target_link_libraries(nemi_rt_vulkan_accel_tests PRIVATE nemi_gfx_vulkan)
+        target_link_libraries(nemi_rt_vulkan_accel_tests PRIVATE nemi_gfx_vulkan nemi_fledge)
         add_test(NAME rt_vulkan_accel COMMAND nemi_rt_vulkan_accel_tests)
         set_tests_properties(rt_vulkan_accel PROPERTIES SKIP_RETURN_CODE 77 LABELS "Render")
         # GL_EXT_ray_query debug kernel -> SPIR-V 1.4 and the debug blit, CPU only (vendored glslang).

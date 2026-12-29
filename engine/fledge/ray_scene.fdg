@@ -1,0 +1,759 @@
+// The scene that rays of the graphics card run through (engine/render/RtScene.h): which of the things drawn are in it, a structure for each shape and one
+// for all of them, which are built, moved or packed in a frame, and when they go. The card itself is behind a door (gpu.c).
+// CPU-ONLY: a few choices for each thing and frame, and calls of the card
+use collections
+use gpu
+
+// A thing as C hands it over, 48 words: owner, revision of the owner, thing, part, revision of the pose and material (two words each), its matrix, the low
+// and the high corner of its box, picture of its vertices (buffer, where they start, bytes of one, count), its sides (buffer, where they start, kind,
+// count), flags, mask, number of the material and one that is free.
+const _WORDS = 48
+const _BYTES: long = 192
+const _OPAQUE: long = 1
+const _LOST: long = 2 // it moves in a way that nobody can tell
+const _BENDS: long = 4
+const _GRASS: long = 8
+const _GOOD: long = 16
+const _BOXED: long = 32
+const _TWO_SIDED: long = 64
+const _PALETTE: long = 128
+
+// What is asked of the card, in the order of `Ask` in RtScene.cpp.
+const _ASK_SUPPORTED: int = 0
+const _ASK_MADE: int = 1
+const _ASK_DONE: int = 2
+const _ASK_BUILD: int = 3
+const _ASK_BUILD_MOVING: int = 4
+const _ASK_MOVE: int = 5
+const _ASK_POSE: int = 6
+const _ASK_SIZE: int = 7
+const _ASK_STATE: int = 8
+const _ASK_PACK: int = 9
+const _ASK_DROP: int = 10
+const _ASK_RESERVE: int = 11
+const _ASK_RETIRE: int = 12
+const _ASK_LIST: int = 13
+const _ASK_TOP: int = 14
+const _ASK_BUILD_TOP: int = 15
+const _ASK_MOVE_TOP: int = 16
+const _BUILT: long = 2
+const _PACKED: long = 3
+
+const _REFUSED: long = 64 // so many structures may the card refuse in a frame before the others wait for the next
+
+// What there is to do.
+enum RaySceneDo { BUILD, FORGET, RELEASE }
+
+// The settings, as C hands them over.
+@c value struct RayRules {
+	most_bytes, most_triangles: long
+	eye_x, eye_y, eye_z, distance, full_rate: f32
+	most_things, most_builds, most_packed, stay, most_moves, slowest, moves_of_one: u32
+	seen, whole, pack, move, grass, r0: int
+}
+
+extern fn _move(to, from: ptr, bytes: long) = "memcpy"
+extern fn _compare(a, b: ptr, bytes: long) -> int = "memcmp"
+extern fn _at(p: ptr, bytes: long) -> ptr = "fdg_c_offset"
+extern fn _words_at(a: [u32], from: long) -> ptr = "fdg_c_offset"
+extern fn _floats_at(a: [f32], from: long) -> ptr = "fdg_c_offset"
+extern fn _longs_at(a: [long], from: long) -> ptr = "fdg_c_offset"
+
+// Numbers for C, in the order of RtSceneStats.
+const _FRAMES = 0
+const _SOURCES = 1
+const _THINGS = 2
+const _SKIP_LOST = 3
+const _SKIP_BAD = 4
+const _SKIP_LATER = 5
+const _SKIP_MANY = 6
+const _SKIP_FAR = 7
+const _SKIP_TWICE = 8
+const _SKIP_BYTES = 9
+const _SKIP_GRASS = 10
+const _SKIP_POSE = 11
+const _MOVING = 12
+const _MOVED_NOW = 13
+const _MOVE_LATER = 14
+const _REBUILT_NOW = 15
+const _MOVED = 16
+const _REBUILT = 17
+const _POSES = 18
+const _MOVE_FAILED = 19
+const _TABLE = 20
+const _KEPT = 21
+const _BUILT_NOW = 22
+const _PACKED_NOW = 23
+const _BUILDS = 24
+const _GONE = 25
+const _FAILED = 26
+const _PACKS = 27
+const _TOP_BUILDS = 28
+const _TOP_MOVES = 29
+const _TOP_SAME = 30
+const _TOP_FAILED = 31
+const _DENIED = 32
+const _SHAPE_BYTES = 33
+const _TOP_BYTES = 34
+const _VALID = 35
+const _TOP = 36
+const _REVISION = 37
+const _NUMBERS = 38
+
+// The structure of a shape. A shape that bends has one for each thing.
+struct _Shape {
+	key, owner, pose: u64
+	handle, bytes: long
+	made, used, posed: long // frames
+	version, moves: int
+	failed, packed, bends: bool
+}
+
+// What is left to be drawn. `at` is its place among the things of the frame.
+struct _Chosen {
+	thing, key: u64
+	distance: f32
+	at, shape: int
+}
+
+struct _Later {
+	chosen: int
+	score, distance: f32
+}
+
+struct _Scene {
+	card: ptr
+	n: [long]
+	shapes: [_Shape] // `key` 0 is a free one
+	free_shapes: [int]
+	shape_of: {u64: int}
+	leaving: [long] // handle and frame of the card, in the order they came
+	place_of: {u64: int}
+	who: [u64] // the thing of each place, 0 = free
+	free_places: collections.Heap[int]
+	signature: u64
+	top, top_bytes, top_room: long
+	top_built: bool
+	// the list as the card has it: 12 numbers and 5 words for each thing
+	turns, last_turns: [f32]
+	list, last_list: [long]
+	words: [u32]
+	numbers: [f32]
+}
+
+fn _scene(card: ptr) -> _Scene = _Scene {
+	card, n: array(_NUMBERS, long(0)), shapes: [], free_shapes: [], shape_of: {}, leaving: [], place_of: {}, who: [], free_places: collections.heap[int](),
+	signature: 0, top: 0, top_bytes: 0, top_room: 0, top_built: false, turns: [], last_turns: [], list: [], last_list: [],
+	words: array(_WORDS, 0), numbers: array(22, 0.0)
+}
+
+fn _want(s: _Scene, what: int, a, b: long) -> long = gpu.ask(s.card, what, a, b)
+
+fn _mix(h, v: u64) -> u64 = (h^(v+11400714819323198485+(h<<6)+(h>>2)))*18397679294719823053
+
+fn _word64(w: [u32], k: int) -> u64 = u64(w[k])|(u64(w[k+1])<<32)
+
+fn _read(s: _Scene, from: ptr, i: int) { _move(_words_at(s.words, 0), _at(from, long(i)*_BYTES), _BYTES) }
+
+fn _nonzero(h, otherwise: u64) -> u64 = h!=0 ? h : otherwise
+
+// The same number for the same shape.
+fn shape_key(w: [u32]) -> u64 {
+	var h: u64 = 2611923443488327891
+	for v in [_word64(w, 0), _word64(w, 2), _word64(w, 6), u64(w[34]), _word64(w, 35), u64(w[37]), u64(w[38]), u64(w[39]), _word64(w, 40), u64(w[42]), u64(w[43])] {
+		h = _mix(h, v)
+	}
+	return _nonzero(_mix(h, w[44]&_OPAQUE!=0 ? 1 : 2), 1)
+}
+
+// One that bends has its own structure, known by the thing and by what of its shape stays: its vertices may move to another buffer.
+fn _own_key(w: [u32], thing: u64) -> u64 {
+	var h: u64 = 4983270260364809079
+	for v in [thing, _word64(w, 0), _word64(w, 2), u64(w[38]), u64(w[37]), u64(w[39]), _word64(w, 40), u64(w[42]), u64(w[43])] { h = _mix(h, v) }
+	return _nonzero(_mix(h, w[44]&_OPAQUE!=0 ? 3 : 4), 2)
+}
+
+// Structures of shapes
+
+fn _leave(s: _Scene, handle, until: long) {
+	if handle==0 { return }
+	push(s.leaving, handle)
+	push(s.leaving, until)
+}
+
+// The card may still read it in this frame.
+fn _retire(s: _Scene, e: _Shape) {
+	let made = _want(s, _ASK_MADE, 0, 0)
+	_leave(s, e.handle, made!=0 ? made : _want(s, _ASK_DONE, 0, 0)+1)
+	_want(s, _ASK_RETIRE, e.bytes, made)
+	s.n[_SHAPE_BYTES] -= min(s.n[_SHAPE_BYTES], e.bytes)
+	e.bytes = 0
+	e.handle = 0
+}
+
+fn _retire_top(s: _Scene) {
+	let made = _want(s, _ASK_MADE, 0, 0)
+	_leave(s, s.top, made!=0 ? made : _want(s, _ASK_DONE, 0, 0)+1)
+	_want(s, _ASK_RETIRE, s.top_bytes, made)
+	s.top = 0
+	s.top_bytes = 0
+}
+
+fn _collect(s: _Scene) {
+	let done = _want(s, _ASK_DONE, 0, 0)
+	var kept = 0
+	for i in 0..len(s.leaving)/2 {
+		if s.leaving[i*2+1]<=done {
+			_want(s, _ASK_DROP, s.leaving[i*2], 0)
+			continue
+		}
+		s.leaving[kept*2] = s.leaving[i*2]
+		s.leaving[kept*2+1] = s.leaving[i*2+1]
+		kept += 1
+	}
+	while len(s.leaving)>kept*2 { pop(s.leaving) }
+}
+
+fn _forget_shape(s: _Scene, i: int) {
+	_retire(s, s.shapes[i])
+	remove(s.shape_of, s.shapes[i].key)
+	s.shapes[i].key = 0
+	push(s.free_shapes, i)
+}
+
+fn _forget_list(s: _Scene) {
+	while len(s.last_list)>0 { pop(s.last_list) }
+	while len(s.last_turns)>0 { pop(s.last_turns) }
+}
+
+// All shapes of this owner.
+fn _forget(s: _Scene, owner: u64) {
+	for i in 0..len(s.shapes) {
+		if s.shapes[i].key!=0&&s.shapes[i].owner==owner {
+			_forget_shape(s, i)
+			s.n[_GONE] += 1
+		}
+	}
+	_forget_list(s) // what the card has names them, so it is built again
+}
+
+fn _release(s: _Scene) {
+	for i in 0..len(s.shapes) {
+		if s.shapes[i].key!=0 { _forget_shape(s, i) }
+	}
+	if s.top!=0 {
+		_retire_top(s)
+		s.top_room = 0
+		s.top_built = false
+	}
+	for i in 0..len(s.leaving)/2 { _want(s, _ASK_DROP, s.leaving[i*2], 0) }
+	while len(s.leaving)>0 { pop(s.leaving) }
+	_forget_list(s)
+	for id in s.who { remove(s.place_of, id) }
+	while len(s.who)>0 { pop(s.who) }
+	while collections.heap_len(s.free_places)>0 { collections.heap_pop(s.free_places) }
+	s.n[_VALID] = 0
+	s.n[_SHAPE_BYTES] = 0
+	s.n[_TOP_BYTES] = 0
+}
+
+struct _Frame {
+	from: ptr
+	r: RayRules
+	now, triangles: long
+}
+
+fn _room_to_build(s: _Scene, f: _Frame, triangles: long) -> bool {
+	return s.n[_BUILT_NOW]<long(f.r.most_builds)&&!(s.n[_BUILT_NOW]>0&&f.triangles+triangles>f.r.most_triangles)
+}
+
+// A new structure for thing `i`, whose words have just been read.
+fn _create(s: _Scene, f: _Frame, e: _Shape, i: int, bends: bool) -> bool {
+	let triangles = long(s.words[43])/3
+	e.owner = _word64(s.words, 0)
+	e.made = f.now
+	e.used = f.now
+	e.bends = bends
+	e.failed = false
+	e.packed = false
+	e.version = 0
+	e.moves = 0
+	e.pose = 0
+	e.bytes = 0
+	e.handle = _want(s, bends ? _ASK_BUILD_MOVING : _ASK_BUILD, long(i), 0)
+	if e.handle!=0 {
+		let bytes = max(_want(s, _ASK_SIZE, e.handle, 0), 0)
+		if _want(s, _ASK_RESERVE, bytes, 0)!=0 {
+			e.bytes = bytes
+			s.n[_SHAPE_BYTES] += bytes
+		} else { // more than this picture may have
+			s.n[_DENIED] += 1
+			_leave(s, e.handle, _want(s, _ASK_MADE, 0, 0))
+			e.handle = 0
+		}
+		s.n[_BUILDS] += 1
+		s.n[_BUILT_NOW] += 1
+		f.triangles += triangles
+	}
+	if e.handle==0 {
+		e.failed = true
+		s.n[_FAILED] += 1
+	}
+	return e.handle!=0
+}
+
+fn _pose(s: _Scene, i: int) -> bool {
+	if _want(s, _ASK_POSE, long(i), 0)==0 {
+		s.n[_SKIP_POSE] += 1
+		return false
+	}
+	s.n[_POSES] += 1
+	return true
+}
+
+// What is in the scene
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn _not_below(x: f32) -> f32 = x>0.0 ? x : 0.0
+
+// How far the box of a thing is from the eye at least, by a ball around it.
+fn _distance(s: _Scene, r: RayRules) -> f32 {
+	let n = s.numbers
+	let a = vec3(0.5*(n[16]+n[19]), 0.5*(n[17]+n[20]), 0.5*(n[18]+n[21]))
+	let b = vec3(0.5*abs(n[19]-n[16]), 0.5*abs(n[20]-n[17]), 0.5*abs(n[21]-n[18]))
+	var scale: f32 = 0.0
+	for c in 0..3 {
+		let long_side = sqrt(n[c*4]*n[c*4]+n[c*4+1]*n[c*4+1]+n[c*4+2]*n[c*4+2])
+		if scale<long_side { scale = long_side }
+	}
+	let radius = scale*sqrt(b.x*b.x+b.y*b.y+b.z*b.z)
+	let x = n[0]*a.x+n[4]*a.y+n[8]*a.z+n[12]-r.eye_x
+	let y = n[1]*a.x+n[5]*a.y+n[9]*a.z+n[13]-r.eye_y
+	let z = n[2]*a.x+n[6]*a.y+n[10]*a.z+n[14]-r.eye_z
+	return _not_below(sqrt(x*x+y*y+z*z)-radius)
+}
+
+// All things that can be in the scene, the nearest first.
+fn _choose(s: _Scene, f: _Frame, count: int) -> [_Chosen] {
+	var out: [_Chosen] = []
+	let turn_of: {u64: long} = {} // how many things of this part came so far, for things without a number
+	let known: {u64: bool} = {}
+	for i in 0..count {
+		_read(s, f.from, i)
+		let w = s.words
+		let flags = long(w[44])
+		s.n[_SOURCES] += 1
+		if flags&_LOST!=0 {
+			s.n[_SKIP_LOST] += 1
+			continue
+		}
+		if flags&_GRASS!=0&&f.r.grass==0 {
+			s.n[_SKIP_GRASS] += 1
+			continue
+		}
+		if flags&_GOOD==0 {
+			s.n[_SKIP_BAD] += 1
+			continue
+		}
+		let given = _word64(w, 4)
+		var thing: u64 = 0
+		if given!=0 {
+			thing = _mix(given, _word64(w, 6))
+		} else {
+			let part = _mix(_word64(w, 0), _word64(w, 6))
+			let turn = get(turn_of, part, long(0))
+			turn_of[part] = turn+1
+			thing = _mix(_mix(part, 5903417615541090965), u64(turn))
+		}
+		if has(known, thing) {
+			s.n[_SKIP_TWICE] += 1
+			continue
+		}
+		known[thing] = true
+		let n = s.numbers
+		_move(_floats_at(n, 0), _words_at(w, 48), 88)
+		var good = true
+		for k in 0..16 {
+			if k%4!=3&&!_finite(n[k]) { good = false }
+		}
+		if !good {
+			s.n[_SKIP_BAD] += 1
+			continue
+		}
+		let distance: f32 = flags&_BOXED!=0&&f.r.seen!=0 ? _distance(s, f.r) : 0.0
+		push(out, _Chosen { thing, key: 0, distance, at: i, shape: -1 })
+	}
+	let most = int(min(long(f.r.most_things), 16777216))
+	if !(f.r.whole!=0&&len(out)<=most)&&f.r.seen!=0 {
+		let near = filter(out, c => c.distance<=f.r.distance)
+		s.n[_SKIP_FAR] += long(len(out)-len(near))
+		out = near
+	}
+	sort_by(out, (a, b) => a.distance!=b.distance ? a.distance<b.distance : a.at<b.at)
+	if len(out)>most {
+		s.n[_SKIP_MANY] += long(len(out)-most)
+		out = out[..most]
+	}
+	return out
+}
+
+// Its structure: the one it has, or a new one if this frame may build more.
+fn _shape_for(s: _Scene, f: _Frame, c: _Chosen, later: [_Later], place: int) -> bool {
+	_read(s, f.from, c.at)
+	let w = s.words
+	let bends = w[44]&_BENDS!=0
+	let pose = _word64(w, 8)
+	c.key = bends ? _own_key(w, c.thing) : shape_key(w)
+	var i: int = get(s.shape_of, c.key, -1)
+	if i<0 {
+		if len(s.free_shapes)==0||!_room_to_build(s, f, long(w[43])/3) {
+			s.n[_SKIP_LATER] += 1
+			return false
+		}
+		if f.r.most_bytes!=0&&s.n[_SHAPE_BYTES]>=f.r.most_bytes {
+			s.n[_SKIP_BYTES] += 1
+			return false
+		}
+		if bends&&!_pose(s, c.at) { return false }
+		i = pop(s.free_shapes)
+		_create(s, f, s.shapes[i], c.at, bends)
+		s.shapes[i].key = c.key
+		s.shapes[i].pose = pose
+		s.shapes[i].posed = f.now
+		s.shape_of[c.key] = i
+	} else if bends&&!s.shapes[i].failed&&(pose==0||pose!=s.shapes[i].pose) {
+		// Near the eye it follows in every frame, farther away more seldom.
+		let near: f32 = f.r.full_rate>0.001 ? f.r.full_rate : 0.001
+		let slowest = f32(max(long(f.r.slowest), 1))
+		let wish: f32 = -floor(-(c.distance/near))
+		let every: f32 = wish<1.0 ? 1.0 : wish>slowest ? slowest : wish
+		let waited = f32(f.now-s.shapes[i].posed)
+		if waited>=every { push(later, _Later { chosen: place, score: waited/every, distance: c.distance }) }
+	}
+	let e = s.shapes[i]
+	e.used = f.now
+	c.shape = i
+	if e.failed {
+		s.n[_SKIP_BAD] += 1
+		return false
+	}
+	return true
+}
+
+// Structures follow their poses: those that wait longest first, then the nearest. After many moves one is built anew.
+fn _follow(s: _Scene, f: _Frame, chosen: [_Chosen], later: [_Later]) -> bool {
+	sort_by(later, (a, b) => a.score!=b.score ? a.score>b.score : a.distance!=b.distance ? a.distance<b.distance : a.chosen<b.chosen)
+	var any = false
+	for l in later {
+		if s.n[_MOVED_NOW]+s.n[_REBUILT_NOW]>=long(f.r.most_moves) {
+			s.n[_MOVE_LATER] += 1
+			continue
+		}
+		let c = chosen[l.chosen]
+		let e = s.shapes[c.shape]
+		_read(s, f.from, c.at)
+		let anew = f.r.moves_of_one!=0&&long(e.moves)>=long(f.r.moves_of_one)
+		if anew&&!_room_to_build(s, f, long(s.words[43])/3) {
+			s.n[_MOVE_LATER] += 1
+			continue
+		}
+		let pose = _word64(s.words, 8)
+		if !_pose(s, c.at) { continue }
+		var done = false
+		if !anew {
+			done = _want(s, _ASK_MOVE, e.handle, long(c.at))!=0
+			if done {
+				e.moves += 1
+				s.n[_MOVED] += 1
+				s.n[_MOVED_NOW] += 1
+			} else {
+				s.n[_MOVE_FAILED] += 1
+			}
+		}
+		if !done {
+			_retire(s, e)
+			if _create(s, f, e, c.at, true) {
+				s.n[_REBUILT] += 1
+				s.n[_REBUILT_NOW] += 1
+			}
+		}
+		e.pose = pose
+		e.posed = f.now
+		e.used = f.now
+		any = true
+	}
+	return any
+}
+
+// Places in the table: a thing keeps its place while it is in the scene.
+fn _places(s: _Scene, chosen: [_Chosen]) -> [int] {
+	var at = array(len(chosen), -1)
+	let taken = array(len(s.who), false)
+	for i in 0..len(chosen) {
+		at[i] = get(s.place_of, chosen[i].thing, -1)
+		if at[i]>=0 { taken[at[i]] = true }
+	}
+	for p in 0..len(taken) {
+		if taken[p]||s.who[p]==0 { continue }
+		remove(s.place_of, s.who[p])
+		s.who[p] = 0
+		collections.heap_push(s.free_places, p)
+	}
+	for i in 0..len(chosen) {
+		if at[i]>=0 { continue }
+		// places above the end of the table are left over from a longer one
+		var p = len(s.who)
+		if let low = collections.heap_pop(s.free_places) {
+			if low<len(s.who) { p = low }
+		}
+		if p==len(s.who) { push(s.who, 0) }
+		s.who[p] = chosen[i].thing
+		s.place_of[chosen[i].thing] = p
+		at[i] = p
+	}
+	while len(s.who)>0&&s.who[len(s.who)-1]==0 { pop(s.who) }
+	return at
+}
+
+const _ROW = 6
+
+// The list for the card, by places: thing of the frame, place, mask and flags, key, thing, handle.
+fn _write_list(s: _Scene, f: _Frame, chosen: [_Chosen], at: [int]) {
+	let by = array(len(s.who), -1)
+	for i in 0..len(at) { by[at[i]] = i }
+	while len(s.list)<len(chosen)*_ROW { push(s.list, 0) }
+	while len(s.list)>len(chosen)*_ROW { pop(s.list) }
+	while len(s.turns)<len(chosen)*12 { push(s.turns, 0.0) }
+	while len(s.turns)>len(chosen)*12 { pop(s.turns) }
+	var k = 0
+	for p in 0..len(by) {
+		if by[p]<0 { continue }
+		let c = chosen[by[p]]
+		_read(s, f.from, c.at)
+		let n = s.numbers
+		_move(_floats_at(n, 0), _words_at(s.words, 48), 64)
+		for r in 0..3 {
+			for x in 0..4 { s.turns[k*12+r*4+x] = n[x*4+r] }
+		}
+		let t = s.turns
+		let o = k*12
+		let whole = t[o]*(t[o+5]*t[o+10]-t[o+6]*t[o+9])-t[o+1]*(t[o+4]*t[o+10]-t[o+6]*t[o+8])+t[o+2]*(t[o+4]*t[o+9]-t[o+5]*t[o+8])
+		let mask: long = s.words[45]!=0 ? long(s.words[45]) : 1
+		var flags: long = s.words[44]&_TWO_SIDED!=0 ? 1 : 0
+		// Glass is no solid side: rays see its triangles one by one and keep them as layers.
+		if mask&2!=0 { flags |= 8 }
+		if whole<0.0 { flags |= 2 }
+		s.list[k*_ROW] = long(c.at)
+		s.list[k*_ROW+1] = long(p)
+		s.list[k*_ROW+2] = mask|(flags<<8)
+		s.list[k*_ROW+3] = long(c.key)
+		s.list[k*_ROW+4] = long(c.thing)
+		s.list[k*_ROW+5] = s.shapes[c.shape].handle
+		k += 1
+	}
+}
+
+// Structures of which the card has finished building are packed: they lie elsewhere then, in less memory.
+fn _pack(s: _Scene, f: _Frame) {
+	for e in s.shapes {
+		if s.n[_PACKED_NOW]>=long(f.r.most_packed) { return }
+		if e.key==0||e.failed||e.packed||e.bends||e.handle==0||e.made==f.now { continue }
+		let state = _want(s, _ASK_STATE, e.handle, 0)
+		if state==_PACKED { e.packed = true }
+		if state!=_BUILT { continue }
+		if _want(s, _ASK_PACK, e.handle, 0)==0 {
+			if _want(s, _ASK_STATE, e.handle, 0)==_PACKED { e.packed = true } // there was nothing to gain
+			continue
+		}
+		let size = _want(s, _ASK_SIZE, e.handle, 0)
+		let bytes = size<0 ? e.bytes : size
+		_want(s, _ASK_RETIRE, e.bytes, _want(s, _ASK_MADE, 0, 0))
+		s.n[_SHAPE_BYTES] -= min(s.n[_SHAPE_BYTES], e.bytes)
+		e.bytes = _want(s, _ASK_RESERVE, bytes, 0)!=0 ? bytes : 0
+		if e.bytes==0 { s.n[_DENIED] += 1 }
+		s.n[_SHAPE_BYTES] += e.bytes
+		e.packed = true
+		e.version += 1
+		s.n[_PACKS] += 1
+		s.n[_PACKED_NOW] += 1
+	}
+}
+
+// Another number whenever the table of things has to be written again.
+fn _sign(s: _Scene, f: _Frame) {
+	let count = len(s.list)/_ROW
+	var h: u64 = u64(7640891576956012809)^u64(count)
+	for i in 0..count {
+		_read(s, f.from, int(s.list[i*_ROW]))
+		let palette: u64 = s.words[44]&_PALETTE!=0 ? 1 : 0
+		h = _mix(h, u64(s.list[i*_ROW+4]))
+		h = _mix(h, u64(s.list[i*_ROW+1]))
+		h = _mix(h, u64(s.words[46])|(u64(s.list[i*_ROW+2]&255)<<32)|(palette<<40))
+		h = _mix(h, u64(s.list[i*_ROW+3]))
+		h = _mix(h, _word64(s.words, 10))
+	}
+	if h!=s.signature||s.n[_REVISION]==0 {
+		s.signature = h
+		s.n[_REVISION] += 1
+	}
+}
+
+fn _top_failed(s: _Scene) -> bool {
+	s.n[_VALID] = 0
+	s.n[_TOP_FAILED] += 1
+	s.top_built = false
+	_forget_list(s)
+	return false
+}
+
+// One structure for all things. While only matrices change it is moved, else it is built.
+fn _build_top(s: _Scene, f: _Frame, chosen: [_Chosen], bent: bool) -> bool {
+	let count = long(len(s.list)/_ROW)
+	s.n[_THINGS] = count
+	if count==0 {
+		s.n[_VALID] = 0
+		_forget_list(s)
+		return true
+	}
+	if s.top==0||count>s.top_room {
+		if s.top!=0 {
+			_retire_top(s)
+			s.n[_TOP_BYTES] = 0
+		}
+		var room: long = 64
+		while room<count { room *= 2 }
+		room = min(room, max(long(f.r.most_things), count))
+		s.top = _want(s, _ASK_TOP, room, long(f.r.move))
+		s.top_room = s.top!=0 ? room : 0
+		s.top_built = false
+		_forget_list(s)
+		if s.top==0 {
+			s.n[_VALID] = 0
+			s.n[_TOP_FAILED] += 1
+			return false
+		}
+	}
+	// the last word of a row is the handle; the version of its structure goes above it
+	for i in 0..int(count) {
+		let e: int = get(s.shape_of, u64(s.list[i*_ROW+3]), -1)
+		s.list[i*_ROW] = long(s.shapes[e].version)
+	}
+	let bytes = count*long(_ROW)*8
+	let same = s.top_built&&len(s.last_list)==len(s.list)&&_equal_rows(s, int(count))
+	let still = same&&_equal_turns(s)
+	if still&&!bent {
+		s.n[_TOP_SAME] += 1
+		s.n[_VALID] = 1
+		return true
+	}
+	let moves = f.r.move!=0&&same
+	if _want(s, moves ? _ASK_MOVE_TOP : _ASK_BUILD_TOP, s.top, count)==0 { return _top_failed(s) }
+	s.n[moves ? _TOP_MOVES : _TOP_BUILDS] += 1
+	s.top_built = true
+	while len(s.last_list)<len(s.list) { push(s.last_list, 0) }
+	while len(s.last_list)>len(s.list) { pop(s.last_list) }
+	while len(s.last_turns)<len(s.turns) { push(s.last_turns, 0.0) }
+	while len(s.last_turns)>len(s.turns) { pop(s.last_turns) }
+	_move(_longs_at(s.last_list, 0), _longs_at(s.list, 0), bytes)
+	_move(_floats_at(s.last_turns, 0), _floats_at(s.turns, 0), count*48)
+	let size = _want(s, _ASK_SIZE, s.top, 0)
+	if size>=0&&size!=s.top_bytes {
+		_want(s, _ASK_RETIRE, s.top_bytes, _want(s, _ASK_MADE, 0, 0))
+		s.top_bytes = _want(s, _ASK_RESERVE, size, 0)!=0 ? size : 0
+		if s.top_bytes==0&&size!=0 { s.n[_DENIED] += 1 }
+		s.n[_TOP_BYTES] = s.top_bytes
+	}
+	s.n[_VALID] = 1
+	return true
+}
+
+// Places, masks, flags, versions and handles. The keys and the things themselves do not matter to the card.
+fn _equal_rows(s: _Scene, count: int) -> bool {
+	for i in 0..count {
+		for k in [0, 1, 2, 5] {
+			if s.list[i*_ROW+k]!=s.last_list[i*_ROW+k] { return false }
+		}
+	}
+	return true
+}
+
+fn _equal_turns(s: _Scene) -> bool = _compare(_floats_at(s.turns, 0), _floats_at(s.last_turns, 0), long(len(s.turns))*4)==0
+
+fn _build(s: _Scene, f: _Frame, count: int) -> bool {
+	s.n[_FRAMES] += 1
+	f.now = s.n[_FRAMES]
+	for k in _SOURCES.._MOVED { s.n[k] = 0 }
+	s.n[_BUILT_NOW] = 0
+	s.n[_PACKED_NOW] = 0
+	if _want(s, _ASK_SUPPORTED, 0, 0)==0 {
+		s.n[_VALID] = 0
+		return false
+	}
+	_collect(s)
+	let later: [_Later] = []
+	let chosen: [_Chosen] = []
+	for c in _choose(s, f, count) {
+		if _shape_for(s, f, c, later, len(chosen)) { push(chosen, c) }
+	}
+	let bent = _follow(s, f, chosen, later)
+	let kept: [_Chosen] = []
+	for c in chosen {
+		let e = s.shapes[c.shape]
+		if e.failed||e.handle==0 {
+			s.n[_SKIP_BAD] += 1
+			continue
+		}
+		if e.bends { s.n[_MOVING] += 1 }
+		push(kept, c)
+	}
+	let at = _places(s, kept)
+	s.n[_TABLE] = long(len(s.who))
+	_write_list(s, f, kept, at)
+	gpu.row(s.card, _ASK_LIST, long(len(kept)), 0, s.list)
+	if f.r.pack!=0 { _pack(s, f) }
+	for i in 0..len(s.shapes) {
+		if s.shapes[i].key!=0&&s.shapes[i].used+long(f.r.stay)<f.now {
+			_forget_shape(s, i)
+			s.n[_GONE] += 1
+		}
+	}
+	_sign(s, f)
+	return _build_top(s, f, kept, bent)
+}
+
+fn _operate(s: _Scene, r: RayRules, facts: ptr, op: RaySceneDo, a: long, from: ptr) -> long {
+	var out: long = 0
+	match op {
+		BUILD => {
+			if _build(s, _Frame { from, r, now: 0, triangles: 0 }, int(a)) { out = 1 }
+		}
+		FORGET => { _forget(s, u64(a)) }
+		RELEASE => { _release(s) }
+	}
+	s.n[_KEPT] = long(len(s.shape_of))
+	s.n[_TOP] = s.top
+	_move(facts, _longs_at(s.n, 0), long(_NUMBERS)*8)
+	return out
+}
+
+// Room for all structures that a frame may make. It is made here, for what an operation makes itself goes when it ends.
+fn _more_shapes(s: _Scene, n: long) {
+	while long(len(s.free_shapes))<n {
+		push(s.free_shapes, len(s.shapes))
+		push(s.shapes, _Shape { key: 0, owner: 0, pose: 0, handle: 0, bytes: 0, made: 0, used: 0, posed: 0, version: 0, moves: 0, failed: false, packed: false, bends: false })
+	}
+}
+
+fn _call(s: _Scene, r: RayRules, facts: ptr, op: RaySceneDo, a: long, from: ptr) -> long {
+	if op==RaySceneDo.BUILD { _more_shapes(s, min(a, long(r.most_builds)+_REFUSED)) }
+	var out: long = 0
+	for _ in 0..1 { out = _operate(s, r, facts, op, a, from) }
+	return out
+}
+
+// A scene in a memory of its own (docs/fledge-in-engine.md). `facts` are 38 numbers of C, written after each call.
+fn open(facts, card: ptr) -> fn(RaySceneDo, RayRules, long, ptr) -> long {
+	let s = _scene(card)
+	return (op, r, a, from) => _call(s, r, facts, op, a, from)
+}
