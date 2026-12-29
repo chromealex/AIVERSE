@@ -13,10 +13,11 @@
 #include "engine/mechanics/VehicleControllers.h"
 namespace nemi::lib::mechanics {
 struct DriveAxes{Real forward{},right{},pitch{};bool handbrake=false;};   // forward / right in -1..1, pitch in turns
+// A turn to the driver's right is a negative yaw, so a negative steer.
 inline VehicleInput vehicleInputFromAxes(const DriveAxes& a){
     VehicleInput in;
     in.throttle=fxMax(Real{},a.forward);in.brake=fxMax(Real{},-a.forward);
-    in.steer=fxClamp(a.right,-1_fx,1_fx);in.handbrake=a.handbrake;
+    in.steer=fxClamp(-a.right,-1_fx,1_fx);in.handbrake=a.handbrake;
     in.pitch=fxClamp(-a.pitch*4,-1_fx,1_fx);in.yaw=in.steer;
     return in;
 }
