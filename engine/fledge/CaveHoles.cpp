@@ -81,7 +81,9 @@ CutSurface cutTerrainEntrances(const TerrainPatch& patch, const std::vector<Entr
             maxTriangles && maxTriangles <= 1000000 && patch.collision.size() == size_t(patch.resolution - 1) * (patch.resolution - 1) * 2,
             "Caverns surface cut source/settings");
     const int64_t span = int64_t(patch.cellSizeMetres) * 100, x = patch.cell.x * span, z = patch.cell.z * span;
-    CutSurface out{.cell = patch.cell, .sourceRevision = patch.sourceRevision};
+    CutSurface out;
+    out.cell = patch.cell;
+    out.sourceRevision = patch.sourceRevision;
     std::vector<const Entrance*> candidates;
     for (const auto& e : entrances) {
         require(e.radiusCm > 0 && e.surfaceYcm >= e.caveYcm, "Caverns invalid entrance");
@@ -171,8 +173,12 @@ CaveSurfaceGroupPlan planCaveSurfaceGroup(const EarthworksLayer& earth, const Ca
             pinned.size() * size_t(resolution - 1) * (resolution - 1) * 2 <= 1000000, "Caverns surface group budget");
     auto snapshot = authored;
     canonicalizeCaveSnapshot(snapshot);
-    CaveSurfaceGroupPlan plan{.soilRevision = earth.revision(), .authorityRevision = snapshot.sourceRevision, .surfaceEpoch = epoch, .tileMetres = tileMetres,
-                              .resolution = resolution};
+    CaveSurfaceGroupPlan plan;
+    plan.soilRevision = earth.revision();
+    plan.authorityRevision = snapshot.sourceRevision;
+    plan.surfaceEpoch = epoch;
+    plan.tileMetres = tileMetres;
+    plan.resolution = resolution;
     for (const auto cell : pinned)
         require(plan.patches.emplace(cell, bakeEarthworksTerrainPatch(earth, cell, tileMetres, resolution)).second, "Caverns duplicate pinned tile");
     std::vector<int64_t> cells;
@@ -223,8 +229,11 @@ CaveRimTransition buildCaveRimTransition(const CaveSurfaceRim& terrain, const En
     const auto r = CALL(collar)(items(std::span(terrain.ring.front().data(), terrain.ring.size() * 3)), shaftOf(entrance), items(numbers(retained)), q16(lowerPlane));
     good(r.ptr[0], "Caverns collar cannot close this shaft");
     const size_t n = size_t(r.ptr[1]);
-    CaveRimTransition out{.entranceId = entrance.id, .surfaceEpoch = surfaceEpoch, .authorityRevision = authorityRevision,
-                          .triangles = fromSteps(r.ptr + 2 + n * 3, (size_t(r.len) - 2 - n * 3) / 9)};
+    CaveRimTransition out;
+    out.entranceId = entrance.id;
+    out.surfaceEpoch = surfaceEpoch;
+    out.authorityRevision = authorityRevision;
+    out.triangles = fromSteps(r.ptr + 2 + n * 3, (size_t(r.len) - 2 - n * 3) / 9);
     const auto edges = [](const std::vector<SurfaceVertexKey>& ring, std::set<SurfaceEdgeKey>& to) {
         for (size_t i = 0; i < ring.size(); ++i) to.insert(std::minmax(ring[i], ring[(i + 1) % ring.size()]));
     };
@@ -318,14 +327,20 @@ CavePlanetCutPlan planCavePlanetCut(const CavePlanetFrame& frame, const CaveVolu
     auto snapshot = authored;
     canonicalizeCaveSnapshot(snapshot);
     validateCavePlanetVolume(frame, snapshot);
-    CavePlanetCutPlan out{.anchor = frame.anchor(), .surfaceRevision = surfaceRevision, .authorityRevision = snapshot.sourceRevision, .surfaceEpoch = epoch};
+    CavePlanetCutPlan out;
+    out.anchor = frame.anchor();
+    out.surfaceRevision = surfaceRevision;
+    out.authorityRevision = snapshot.sourceRevision;
+    out.surfaceEpoch = epoch;
     size_t count = 0;
     for (const auto& slot : slots) {
         const auto& k = slot.key;
         require(k.face >= 0 && k.face < 6 && k.x >= 0 && k.z >= 0 && k.size > 0 && k.level >= 0 && !slot.bodyTriangles.empty() &&
                 slot.bodyTriangles.size() <= 65534 && slot.bodyTriangles.size() <= 131072 - count, "Caverns planetary source slot");
         count += slot.bodyTriangles.size();
-        CavePlanetCutSlot item{.key = k, .originalBody = slot.bodyTriangles};
+        CavePlanetCutSlot item;
+        item.key = k;
+        item.originalBody = slot.bodyTriangles;
         require(out.slots.emplace(k, std::move(item)).second, "Caverns duplicate planetary slot");
     }
     std::vector<world::Triangle> all;

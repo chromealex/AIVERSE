@@ -145,8 +145,8 @@ inline void runSparseFlow(gfx::Device& d) {
         for (int rv = 0; rv < 3; ++rv) {
             SparseFlowRegion region;
             fledge::SpaceArea area;
-            if (rv == 0) area.near = region.brickRadius = 16;   // covers the scene
-            else if (rv == 1) area.near = region.brickRadius = 1;
+            if (rv == 0) area.within = region.brickRadius = 16;   // covers the scene
+            else if (rv == 1) area.within = region.brickRadius = 1;
             else {
                 region.useCorridor = true;
                 const NavVoxel route[] = {open(), goals[0]};
@@ -179,7 +179,7 @@ inline void runSparseFlow(gfx::Device& d) {
         const std::vector<NavVoxel> goals{{2060, 2403, 2404}};
         SparseFlowRegion region;
         fledge::SpaceArea area;
-        area.near = region.brickRadius = 2;
+        area.within = region.brickRadius = 2;
         compare(vol, goals, region, {}, area, "4096^3 open");
     }
     {

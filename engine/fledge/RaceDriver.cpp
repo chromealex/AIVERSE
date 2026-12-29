@@ -14,7 +14,7 @@ template <class T> Items seen(EncounterMemory m) { return {m.data, m.words * 8 /
 }
 
 #define CALL(name) pick<S>(nemi_fdg_race_driver_##name, nemi_fdg_race_driver_##name##_float)
-#define TRACK(t) items((t).points), items((t).far), items((t).bends), value((t).length)
+#define TRACK(t) items((t).points), items((t).distances), items((t).bends), value((t).length)
 
 template <class S> bool soundRaceDriver(const RaceDriverRules<S>& r) { return CALL(sound)(items(r.numbers), r.skill, r.band); }
 template <class S> bool measureTrack(std::span<const S> points, std::span<S> far, std::span<S> bends, std::span<S, 1> length) {

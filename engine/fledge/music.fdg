@@ -569,3 +569,20 @@ test "stems" {
 	assert len(s)==4&&s[3].name=="drums"&&len(s[2].notes)>4
 	assert len(compose(plan("ambient space drone", _wish(1)), 1, 32000))==3
 }
+
+// ---- parts of a piece of music, played together
+
+// Adds a part to the sum of the others.
+fn add_part(sum, part: [f32]) {
+	unchecked { for i in 0..len(sum) { sum[i] += part[i] } }
+}
+
+fn loudest(sum: [f32]) -> f32 {
+	var most: f32 = 0.0
+	for x in sum { most = max(most, abs(x)) }
+	return most
+}
+
+fn louder(part: [f32], gain: f32) {
+	unchecked { for i in 0..len(part) { part[i] *= gain } }
+}

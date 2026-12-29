@@ -17,12 +17,6 @@ namespace nemi::roads {
 
 using namespace render;
 
-namespace {
-
-float f(Real v) { return float(v.toDouble()); }
-
-} // namespace
-
 void RoadView::init(gfx::Device& dev, const Json& roadTypes, FileReader reader) {
     if(dev_) {
         shutdown(*dev_);
