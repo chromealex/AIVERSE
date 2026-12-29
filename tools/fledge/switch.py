@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""What the switch from C++ to Fledge waits for: python3 tools/fledge/switch.py [free | blockers | programs | file PATH...]
+"""What the switch from C++ to Fledge waits for: python3 tools/fledge/switch.py [free | blockers | file PATH...]
 
 Reads the lists "Ready, waits for its callers" of docs/fledge and the includes of all C++ and tells
 
 - free: C++ that is written in Fledge and that no C++ needs any more, except tests and other such files. It can go now.
 - blockers (default): files that are not in Fledge yet, by the number of ready lines that wait for them.
-- programs: each program with the C++ under it, how much of that is not written in Fledge, and what only this program needs;
 - file PATH: who holds this file, and through which names.
 
 A .cpp belongs to the header of the same name; one without such a header belongs to the headers that declare what it defines.
@@ -23,7 +22,7 @@ import progress
 
 ROOTS = ("", "engine/", "libraries/include/")
 CODE = re.compile(r"\.(cpp|cc|c|h|hpp|inl|mm|m)$")
-OUT = re.compile(r"(^|/)(third_party|generated|docs|site|skills)/")
+OUT = re.compile(r"(^|/)(third_party|generated|docs|site|skills)/|^tools/fledge/")
 TEST = re.compile(r"(^|/)tests?/")
 INCLUDE = re.compile(r'^[ \t]*#[ \t]*(?:include|import)[ \t]*["<]([^">]+)[">]', re.M)
 NOISE = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"', re.S)
@@ -147,19 +146,6 @@ class Map:
                         held[u].add(f)
         return held
 
-    def under(self, root):
-        seen, todo = {root}, [root]
-        while todo:
-            f = todo.pop()
-            for x in self.uses[f] | self.bodies.get(f, set()):
-                if x not in seen and not TEST.search(x):
-                    seen.add(x)
-                    todo.append(x)
-        return seen
-
-
-MAIN = re.compile(r"^\s*(?:extern\s+\"C\"\s+)?(?:int|void)\s+(?:main|wmain|WinMain|wWinMain|android_main|NemiMain)\s*\(", re.M)
-
 
 def main():
     what = sys.argv[1] if len(sys.argv) > 1 else "blockers"
@@ -179,15 +165,6 @@ def main():
             stale = sorted(u for u in m.used_by[f] if u not in free and not TEST.search(u))
             print(f"{m.lines[f]:6} {f}" + (f"  tests: {' '.join(tests)}" if tests else "") + (f"  stale: {' '.join(stale)}" if stale else ""))
         print(f"{size(free)} lines in {len(free)} files can go; {size(m.ready - free)} lines in {len(m.ready - free)} files wait")
-        return
-    if what == "programs":
-        under = {f: m.under(f) for f in m.files if not TEST.search(f) and MAIN.search(m.text[f])}
-        count = collections.Counter(f for fs in under.values() for f in fs)
-        print(" under  not in Fledge  alone  program")
-        for r, fs in sorted(under.items(), key=lambda x: size(x[1] - m.ready)):
-            print(f"{size(fs):6} {size(fs - m.ready):8} {size(f for f in fs if count[f] == 1):6}  {r}")
-        rest = [f for f in m.files if not TEST.search(f) and not count[f]]
-        print(f"{size(rest)} lines in {len(rest)} files are under no program")
         return
     held = m.waiting()
     only = collections.Counter()
