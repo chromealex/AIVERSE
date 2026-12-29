@@ -15,6 +15,7 @@ use exports/actors as _actors
 use exports/apps as _apps
 use exports/bench as _bench
 use exports/live as _live
+use exports/markup as _markup
 use exports/clients as _clients
 use exports/core as _core
 use exports/gfx as _gfx

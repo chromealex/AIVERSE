@@ -1,5 +1,6 @@
 // MARKUP Stage 5A: portable developer-edit authoring and history thread.
 #include "engine/markup/MarkupEdits.h"
+#include <cmath>
 #include <array>
 #include <cstdio>
 #include <cstdlib>

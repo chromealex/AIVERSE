@@ -105,6 +105,7 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | The render bench: what is wrong in a scene.json, its reference page, the start of a walk, what baked light depends on, reports of slow frames, of the card and the lines of a walk | `engine/fledge/{bench_recipe,bench_walk,bench_inputs,bench_stats}.fdg`, `engine/fledge/BenchRules.h` | C++ of `apps/renderbench/{RecipeCheck,WalkStart,GeometryInputs,LightCacheKey,FrameStalls,GpuPassStats,WalkStats}.h` |
 | The walk of the render bench: times of day, films, the worn camera, free flight, light switches, the study of the sun | `engine/fledge/bench_{day,tour,body,fly,switches,sun}.fdg`, `engine/fledge/BenchWalk.h` | C++ of `apps/renderbench/{WalkTimeOfDay,CameraTour,WalkBodyCam,MacroFlyCamera,WalkSwitches,SunStudy}.h` |
 | Edits of things in a running game that LIVEPATCH brings | `engine/fledge/object_patch.fdg`, `engine/fledge/ObjectEdits.h` | C++ of `engine/livepatch/ObjectPatch.h` |
+| MARKUP in a game: marks and their bounds, what the pixels under them belong to, texts for an agent, the picture with marks, the last seconds, edits and their history, the pause, causes of a change, the replay of a frame | `engine/fledge/markup_{shapes,report,picture,changes,story}.fdg` | C++ of `engine/markup/*.h` (rest of it: the session, reading back from the card, replaying) |
 | Lists of scenes and scenes that are loaded in parts | `engine/fledge/{scene_manifest,scene_cells}.fdg`, `engine/scene/fledge/SceneRules.cpp` | C++ of `engine/scene/{SceneAsset,SceneStreamingCells}.h` |
 | Ways through buildings with lifts, and which of many buildings are shown | `engine/fledge/{building_steps,building_stream}.fdg`, `engine/toolkit/fledge/BuildingWays.cpp` | C++ of `engine/toolkit/{BuildingRouteExecutor,BuildingStreamPolicy}.h` |
 | The living forest of a planet in Studio: far plants in chunks, fading, seasons, wind, trunks that lie | `apps/editor/fledge/live_forest.fdg` | C++ of `apps/studio-native/StudioScene.cpp`, `StudioPlanetForestOverlays.h` |
@@ -208,3 +209,5 @@ To be made faster before 6.0.0, measured on one core of an x86-64 server.
 | One name looked for in 20 MB of texts | 5.8 ms | 16 ms | The same |
 | A change of a model, 170 KB and 1 MB of its document | 3 ms, 13 ms | 4.5 ms, 35 ms | The document goes to Fledge as text and back |
 | 1,500 runs of the wizard of a new game | 95 s | 101 s | The same |
+| One small picture of the last seconds of MARKUP, 1920 x 1080 to 480 (`markup_picture.fdg`) | 3.8 ms | 6.7 ms | Bounds of every pixel are checked |
+| One box of the interface told to MARKUP (`markup_shapes.fdg`) | 8 ns | 20 ns | The call itself |
