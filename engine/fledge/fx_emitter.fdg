@@ -1,0 +1,629 @@
+// One emitter of the GPU: births, a pool of particles, what draws them, sorts them or leaves out dead ones, and hits on the ground that are told
+// later. Where the GPU cannot do it the same particles move on the processor (the twin), or an effect of the particle system plays instead.
+// C++ side: engine/fx/fledge/GpuEmitter.cpp.
+//
+// GPU-TWIN: engine/compute/shaders/particles.fdg by particle_pool.fdg. SIMD: exempt: one emitter with few births in a step.
+use emitter_files as files
+use fx_backend as fb
+use gpu
+use gpu_particles as particles
+use math
+use particle_draw
+use particle_pool as pool
+use vectors
+
+extern fn _bring(to, from: ptr, bytes: long) = "memcpy"
+extern fn _float_at(a: [f32], from: long) -> ptr = "fdg_c_offset" // `from` in bytes
+extern fn _long_at(a: [long], from: long) -> ptr = "fdg_c_offset"
+extern fn _word_at(a: [u32], from: long) -> ptr = "fdg_c_offset"
+
+// What C++ is asked (AskDoor.h).
+const ASK_DRAW = 0 // what draws, lent or made: the address of its row (particle_draw.fdg), or 0
+const ASK_DROP = 1 // that row
+const ASK_NUMBER = 2 // a number that nobody else has: of births, or with 1 of a look
+const ASK_PLAY = 3 // the effect at a place, along a way: a handle or 0
+const ASK_MOVE = 4
+const ASK_END = 5 // a handle, whether its particles go too
+
+enum EmitterDo { FACTS, EMIT, KILL, UPDATE, SORT_VIEW, SEE, SCALE, PULL, GO_TO, MOVE, POLL, HIT, FORGET_HITS, SHOW, SET_LOOK, SET_FLOW, COLLECT, STOP_EFFECT, BYTES, CLOSE }
+
+// The numbers that C reads in place.
+const IS_ON = 0 // it was started, and is one of these
+const IS_GPU = 1
+const IS_TWIN = 2
+const EFFECT = 3 // the handle of an effect that plays
+const HALTED = 4
+const WAITS = 5 // the GPU may still read what it had: to be freed later
+const SINCE = 6 // from this frame on
+const STATUS = 7 // what was said last, for status_text
+const POOL_SAID = 8 // what went wrong with its pool, for the error of particle_pool.fdg
+const CHOSEN = 9 // of fx_backend.fdg
+const POOL_AT = 10 // address of the numbers of the pool
+const TINT_AT = 11 // address of the look that an editor gave
+const FLOW_AT = 12 // and of the births
+const LOOK_NUMBER = 13
+const LOOK_VERSION = 14
+const FLOW_NUMBER = 15
+const FLOW_VERSION = 16
+const DRAWS = 17 // whether it can be drawn
+const HAS_DEVICE = 18
+const HIT_AT = 19 // address of the place of the last hit, HIT_SLOT and HIT_MARK say of what
+const HIT_SLOT = 20
+const HIT_MARK = 21
+const WISHED = 22 // births
+const TAKEN = 23
+const DROPPED = 24
+const KEPT = 25 // from here on numbers that go on when it starts again
+const SORTED = 25 // frames
+const PACKED = 26
+const NOT_PACKED = 27
+const TURNED = 28 // from the GPU to an effect
+const COLLECTED = 29
+const ASKED = 30 // for hits
+const TOLD = 31
+const LOST = 32
+const UNABLE = 33
+const GENERATION = 34 // of the last particle
+const FACTS_COUNT = 35
+
+// What STATUS means. 1 to 8 end a start that failed, 20 and more are said later.
+fn status_text(code: int) -> str {
+	return match code {
+		1 => "Invalid SpectraFX GPU spawn settings"
+		2 => "requested backend unavailable and CPU fallback disabled"
+		3 => "GPU allocation/shader failed and fallback disabled"
+		4 => "CPU twin unavailable (RGBA32F texture/pipeline): " // behind it the errors of the pool and of what draws
+		5 => "CPU ParticleSystem rejected effect"
+		10 => "GPU emitter initialized; awaiting spawn at buffer-safe point"
+		11 => "CPU twin selected: " // behind it why
+		12 => "CPU ParticleSystem selected"
+		20 => "RHI GPU unhealthy; no CPU fallback"
+		21 => "Invalid GPU emission frame"
+		22 => "CPU twin step failed"
+		23 => "GPU alpha sorting failed; fallback unavailable"
+		24 => "GPU compute step failed; no CPU fallback"
+		25 => "GPU camera alpha sorting failed; fallback unavailable"
+		30 => "RHI GPU unhealthy: switched to authored CPU effect"
+		31 => "GPU alpha sort failed: switched to authored CPU effect"
+		32 => "GPU compute step failed: switched to authored CPU effect"
+		33 => "GPU camera alpha sort failed: switched to authored CPU effect"
+		_ => ""
+	}
+}
+
+const FAILED_STARTS = 9 // STATUS below is one
+
+const _MOST_READ = 4096 // particles whose hits are read back
+const _MOST_HITS = 512
+
+// How it is to be, a row of C.
+const PREFERS = 0
+const NEEDS = 1 // fb features
+const PARTICLES = 2
+const FALLS_BACK = 3 // to the processor
+const HAS_EFFECT = 4
+const PLAYS_EFFECT = 5 // instead of the twin
+const SORTS = 6
+const PACKS = 7
+const UNSORTED = 8 // though it does not add up
+const BEARS = 9 // by itself
+const QUALITY = 10
+const _BIRTHS = 11
+const _FAR = 21 // near, far, share, whether it ends there
+const _PLACE = 25
+const _WAY = 28
+const WISH = 31
+
+struct EmitterKernels {
+	move, sort, pack: ptr // compute::Kernel
+	shared_move, shared_sort, shared_pack: int
+}
+
+struct Emitter {
+	now: [long]
+	host: ptr
+	wish: [long]
+	pools: [pool.Pool] // one or none
+	with: [u32] // what draws
+	packed, sorted: [long] // orders of particle_draw.fdg
+	look: [f32]
+	tint: [f32]
+	flow: [f32]
+	env: [f32] // a step of particle_pool.fdg, its time first
+	far: [f32]
+	births: [particles.GpuBirths]
+	run: [particles.GpuBirthRun]
+	born: [particles.GpuBorn]
+	place, way, pull: [f32]
+	near: [f32] // the share of births that the distance leaves, and the one of others
+	is_seen: bool
+	eye: [f32] // place and direction, for sorting
+	has_eye: bool
+	hits: [f32] // places
+	hit_slots: [long] // slot and generation of each
+	first_hit, hit_count: int
+	ticket: long // of a read
+	marks: [u32] // who was asked for
+	read: [u32]
+}
+
+fn _ask(s: Emitter, what: int, a, b: long) -> long = gpu.ask(s.host, what, a, b)
+
+// The features that it needs: what does not add up has to be sorted, or its author says otherwise.
+fn needs_of(features: long, adds, sorts, unsorted: bool) -> long {
+	return adds ? features : features|(sorts ? fb.SORTS|fb.DEPTH_SORT : unsorted ? 0 : fb.SORTS)
+}
+
+// `before` are the numbers of the time before. `now[STATUS]` tells whether it works.
+fn emitter(g: gpu.Gpu, host: ptr, kernels: EmitterKernels, wish: [long], look, env: [f32], before: [long]) -> Emitter {
+	let births = fb.births_at(wish, _BIRTHS)
+	let sound = particles.is_births(births)
+	let s = Emitter {
+		now: array(FACTS_COUNT, 0), host, wish: copy(wish), pools: [], with: array(particle_draw.DRAWS, 0), packed: array(particle_draw.ORDER, 0), sorted: array(particle_draw.ORDER, 0),
+		look: copy(look), tint: array(fb.TINT, 1.0), flow: array(fb.FLOW, 0.0), env: array(pool.STEP, 0.0), far: array(4, 0.0), births: [births], run: [fb.first_run(births)],
+		born: [], place: array(3, 0.0), way: array(3, 0.0), pull: array(3, 0.0), near: [1.0, 1.0], is_seen: true, eye: array(6, 0.0), has_eye: false, hits: [], hit_slots: [],
+		first_hit: 0, hit_count: 0, ticket: 0, marks: [], read: []
+	}
+	let now = s.now
+	for i in KEPT..FACTS_COUNT { now[i] = before[i] }
+	now[TINT_AT] = gpu.address(_float_at(s.tint, 0))
+	now[FLOW_AT] = gpu.address(_float_at(s.flow, 0))
+	for i in 1..pool.STEP { s.env[i] = env[i-1] }
+	for i in 0..4 { s.far[i] = gpu.number(wish[_FAR+i]) }
+	for i in 0..3 {
+		s.place[i] = gpu.number(wish[_PLACE+i])
+		s.way[i] = gpu.number(wish[_WAY+i])
+	}
+	if sound {
+		now[FLOW_NUMBER] = _ask(s, ASK_NUMBER, 0, 0)
+		now[FLOW_VERSION] = 1
+		_tell_flow(s)
+	}
+	now[LOOK_VERSION] = 1
+	let adds = look[particle_draw.ADDS]!=0.0
+	if !sound||!files.is_distance(s.far[0], s.far[1], s.far[2])||!particle_draw.is_look(look)||wish[SORTS]!=0&&(adds||wish[PACKS]!=0) {
+		now[STATUS] = 1
+		return s
+	}
+	let chosen = fb.choose(g, int(wish[PREFERS]), needs_of(wish[NEEDS], adds, wish[SORTS]!=0, wish[UNSORTED]!=0), wish[PARTICLES])
+	now[CHOSEN] = chosen
+	if !fb.is_gpu(chosen)&&wish[PREFERS]!=fb.CPU&&wish[FALLS_BACK]==0 {
+		now[STATUS] = 2
+		return s
+	}
+	if fb.is_gpu(chosen) {
+		if _start(g, s, kernels, false) {
+			now[IS_GPU] = 1
+			now[STATUS] = 10
+			return s
+		}
+		if wish[FALLS_BACK]==0 {
+			now[STATUS] = 3
+			return s
+		}
+	}
+	if wish[PLAYS_EFFECT]==0||wish[HAS_EFFECT]==0 {
+		if _start(g, s, kernels, true) {
+			now[IS_TWIN] = 1
+			now[STATUS] = 11
+		} else { now[STATUS] = 4 }
+		return s
+	}
+	now[EFFECT] = _play(s)
+	now[IS_ON] = gpu.yes(now[EFFECT]!=0)
+	now[STATUS] = now[EFFECT]!=0 ? 12 : 5
+	return s
+}
+
+fn _play(s: Emitter) -> long {
+	let v: [f32] = [s.place[0], s.place[1], s.place[2], s.way[0], s.way[1], s.way[2]]
+	return gpu.data_at(s.host, ASK_PLAY, 0, 0, _float_at(v, 0), 24)
+}
+
+// The pool and what draws it. False: nothing is left of them.
+fn _start(g: gpu.Gpu, s: Emitter, kernels: EmitterKernels, twin: bool) -> bool {
+	let now = s.now
+	let feedback = s.env[9]!=0.0
+	let count = s.wish[PARTICLES]
+	now[POOL_SAID] = count<1||count>pool.MOST ? 1 : pool.refusal(g, count, feedback, twin)
+	if now[POOL_SAID]!=0 { return false }
+	let p = pool.pool(g, pool.PoolWish {
+		count: int(count), feedback, twin, names: particle_draw.needs_names(s.look), slots: true, kernel: kernels.move, shared: twin ? 0 : kernels.shared_move,
+		generation: now[GENERATION]
+		}, gpu.nothing(), false)
+	if p.now[pool.IS_READY]==0 {
+		now[POOL_SAID] = p.now[pool.SAID]
+		return false
+	}
+	let drawer = _ask(s, ASK_DRAW, 0, 0)
+	if drawer==0 {
+		pool.close(g, p)
+		return false
+	}
+	_bring(_word_at(s.with, 0), gpu.pointer(drawer), 4*particle_draw.DRAWS)
+	if !twin&&s.wish[SORTS]!=0&&particle_draw.make_order(g, s.sorted, count, true, kernels.sort, kernels.shared_sort)!=0 {
+		// Never without the order that its author wants: something else has to do it.
+		pool.close(g, p)
+		_ask(s, ASK_DROP, 0, 0)
+		return false
+	}
+	if !twin&&s.wish[PACKS]!=0&&particle_draw.make_order(g, s.packed, count, false, kernels.pack, kernels.shared_pack)!=0 { now[NOT_PACKED] += 1 }
+	s.pools = [p]
+	s.born = array(int(s.births[0].most), particles.GpuBorn { x: 0.0, y: 0.0, z: 0.0, vx: 0.0, vy: 0.0, vz: 0.0 })
+	if feedback {
+		s.hits = array(_MOST_HITS*3, 0.0)
+		s.hit_slots = array(_MOST_HITS, 0)
+		if !twin&&count<=_MOST_READ {
+			s.marks = array(int(count), 0)
+			s.read = array(int(count)*4, 0)
+		}
+	}
+	now[POOL_AT] = gpu.address(_long_at(p.now, 0))
+	now[IS_ON] = 1
+	now[DRAWS] = 1
+	now[HAS_DEVICE] = 1
+	if s.look[particle_draw.SHAPE]==particle_draw.SPOT { now[LOOK_NUMBER] = _ask(s, ASK_NUMBER, 1, 0) }
+	return true
+}
+
+fn _holds(s: Emitter) -> bool = len(s.pools)>0&&s.pools[0].now[pool.IS_READY]!=0
+
+// Its own particles, on the GPU or of the twin.
+fn _has_slots(s: Emitter) -> bool = s.now[IS_ON]!=0&&(s.now[IS_GPU]!=0||s.now[IS_TWIN]!=0)&&_holds(s)
+
+fn _halt(s: Emitter, status: int) -> bool {
+	s.now[STATUS] = status
+	s.now[HALTED] = 1
+	return false
+}
+
+// An effect of the particle system goes on. It starts first, so nothing is moved twice in a frame; what the GPU had stays until it is done
+// with it.
+fn _turn(g: gpu.Gpu, s: Emitter, status: int) -> bool {
+	let now = s.now
+	if now[IS_ON]==0||s.wish[FALLS_BACK]==0||s.wish[HAS_EFFECT]==0 { return false }
+	let handle = _play(s)
+	if handle==0 { return false }
+	_forget_hits(g, s)
+	now[WAITS] = gpu.yes(_holds(s))
+	now[SINCE] = now[HAS_DEVICE]!=0 ? gpu.frame(g) : 0
+	now[IS_GPU] = 0
+	now[LOOK_NUMBER] = 0
+	now[LOOK_VERSION] = 1
+	for i in 0..fb.TINT { s.tint[i] = 1.0 }
+	now[FLOW_NUMBER] = 0
+	now[FLOW_VERSION] = 1
+	now[EFFECT] = handle
+	now[HALTED] = 0
+	now[TURNED] += 1
+	now[STATUS] = status
+	return true
+}
+
+fn _vec(v: [f32], at: int) -> vectors.Vec = vectors.vec(v[at], v[at+1], v[at+2])
+
+fn _emit(s: Emitter, at, speed: vec4) -> long {
+	let handle = pool.emit(s.pools[0], at, speed)
+	s.now[GENERATION] = s.pools[0].now[pool.GENERATION]
+	return handle
+}
+
+// A step, in a frame and outside of its passes. `quality` is the most of any. An effect is not moved here.
+fn update(g: gpu.Gpu, s: Emitter, dt: f32, quality: int) -> bool {
+	let now = s.now
+	if !_has_slots(s)||now[HALTED]!=0 { return false }
+	let twin = now[IS_TWIN]!=0
+	if !twin&&!gpu.healthy(g) { return _turn(g, s, 30)||_halt(s, 20) }
+	if s.wish[BEARS]!=0&&dt>0.0&&!_bear(s, dt, fb.quality_share(min(int(s.wish[QUALITY]), quality))*s.near[0]*s.near[1]) {
+		now[STATUS] = 21
+		return false
+	}
+	let p = s.pools[0]
+	for i in 0..pool.STEP { p.given[i] = s.env[i] }
+	p.given[0] = dt
+	for i in 0..3 { p.given[1+i] += s.pull[i] }
+	let adds = s.look[particle_draw.ADDS]!=0.0
+	if twin {
+		if !adds&&s.has_eye { _look_from(p, s.eye) }
+		if !pool.step_slots(g, p) { return _halt(s, 22) }
+		if s.env[9]!=0.0 { _ask_hits(g, s) }
+		return true
+	}
+	if !pool.step_slots(g, p) { return _turn(g, s, 32)||_halt(s, 24) }
+	// One particle needs no order, and nobody sees one that is too far.
+	if s.wish[SORTS]!=0&&s.is_seen&&p.now[pool.ACTIVE]>1 {
+		if !s.has_eye||s.sorted[particle_draw.KERNEL]==0||particle_draw.sort_far(g, s.sorted, p.now, _vec(s.eye, 0), _vec(s.eye, 3))!=0 {
+			return _turn(g, s, 31)||_halt(s, 23)
+		}
+		now[SORTED] += 1
+	}
+	if s.packed[particle_draw.KERNEL]!=0&&s.is_seen&&p.now[pool.ACTIVE]>0 {
+		if particle_draw.pack(g, s.packed, p.now)==0 { now[PACKED] += 1 } else { now[NOT_PACKED] += 1 }
+	}
+	if s.env[9]!=0.0 { _ask_hits(g, s) }
+	return true
+}
+
+fn _look_from(p: pool.Pool, eye: [f32]) {
+	p.eye = _vec(eye, 0)
+	p.ahead = _vec(eye, 3)
+}
+
+fn _bear(s: Emitter, dt, share: f32) -> bool {
+	let now = s.now
+	let n = particles.births(s.births, s.run, dt, _vec(s.place, 0), _vec(s.way, 0), share, s.born)
+	if n<0 { return false }
+	let wished = long(s.run[0].wished)
+	now[WISHED] += wished
+	now[DROPPED] += wished-n
+	let life = s.births[0].life
+	for i in 0..n {
+		let b = s.born[i]
+		if _emit(s, vec4(b.x, b.y, b.z, 0.0), vec4(b.vx, b.vy, b.vz, life))!=0 { now[TAKEN] += 1 } else { now[DROPPED] += 1 }
+	}
+	return true
+}
+
+// For another camera: no time goes by. After the step, before the pass of that camera.
+fn see(g: gpu.Gpu, s: Emitter, eye: [f32]) -> bool {
+	if !_has_slots(s)||s.now[HALTED]!=0 { return true }
+	let ahead = _vec(eye, 3)
+	if !fb.is_finite(_vec(eye, 0))||!fb.is_finite(ahead)||!gpu.can_update_shared(g) { return false }
+	go_to(s, _vec(eye, 0))
+	let twin = s.now[IS_TWIN]!=0
+	let p = s.pools[0]
+	let adds = s.look[particle_draw.ADDS]!=0.0
+	if !s.is_seen||(twin ? adds : s.wish[SORTS]==0||p.now[pool.ACTIVE]<=1) { return true }
+	let size = math.sqrt(vectors.dot(ahead, ahead))
+	if !(size>0.000001&&size-size==0.0) { return false }
+	let way = ahead*(1.0/size)
+	for i in 0..3 { s.eye[i] = eye[i] }
+	s.eye[3] = way.x
+	s.eye[4] = way.y
+	s.eye[5] = way.z
+	s.has_eye = true
+	if twin {
+		_look_from(p, s.eye)
+		return pool.pack(g, p)
+	}
+	if s.sorted[particle_draw.KERNEL]==0||particle_draw.sort_far(g, s.sorted, p.now, _vec(s.eye, 0), way)!=0 { return _turn(g, s, 33)||_halt(s, 25) }
+	s.now[SORTED] += 1
+	return true
+}
+
+// How far away it is seen from: fewer births, or none and no picture.
+fn go_to(s: Emitter, eye: vectors.Vec) {
+	let far = fb.distance(eye, _vec(s.place, 0))
+	let cuts = s.far[3]!=0.0
+	s.near[0] = files.share_at(s.far[0], s.far[1], s.far[2], cuts, far)
+	s.is_seen = s.far[1]==0.0||!cuts||far<=s.far[1]
+}
+
+// In a pass, after the step. `view` as in particle_draw.fdg.
+fn show(g: gpu.Gpu, s: Emitter, view: [f32]) -> bool {
+	if !_has_slots(s)||s.now[HALTED]!=0 { return false }
+	let p = s.pools[0]
+	if !s.is_seen||p.now[pool.ACTIVE]==0 { return true }
+	let live = s.now[LOOK_NUMBER]!=0
+	let look = live ? fb.tinted(s.look, s.tint) : s.look
+	if len(look)==0||s.now[DRAWS]==0 { return false }
+	let none: [long] = []
+	view[22] = s.tint[3]
+	return particle_draw.show(g, s.with, p.now, s.sorted[particle_draw.KERNEL]!=0 ? s.sorted : none, s.packed[particle_draw.KERNEL]!=0 ? s.packed : none, view, look, 0)
+}
+
+// ---- hits on the ground: pictures only, nothing of the game hears of them
+
+fn _keep_hit(s: Emitter, slot, mark: long, x, y, z: f32) {
+	if s.hit_count>=_MOST_HITS||!fb.is_finite(vectors.vec(x, y, z)) {
+		s.now[LOST] += 1
+		return
+	}
+	let k = (s.first_hit+s.hit_count)%_MOST_HITS
+	s.hit_slots[k] = slot<<32|mark
+	s.hits[k*3] = x
+	s.hits[k*3+1] = y
+	s.hits[k*3+2] = z
+	s.hit_count += 1
+}
+
+fn _ask_hits(g: gpu.Gpu, s: Emitter) {
+	let now = s.now
+	let p = s.pools[0]
+	if now[IS_TWIN]!=0 {
+		// It knows them already.
+		for k in 0..int(p.now[pool.HIT]) {
+			let slot = int(p.impacts[k*4])
+			if s.hit_count>=_MOST_HITS { now[LOST] += 1 } else if p.marks[slot]!=0 {
+				_keep_hit(s, slot, p.marks[slot], gpu.number(p.impacts[k*4+1]), gpu.number(p.impacts[k*4+2]), gpu.number(p.impacts[k*4+3]))
+			}
+		}
+		now[ASKED] += 1
+		return
+	}
+	if len(s.marks)==0 {
+		now[UNABLE] += 1
+		return
+	}
+	poll(g, s)
+	if s.ticket!=0 { return }
+	for i in 0..len(s.marks) { s.marks[i] = p.marks[i] }
+	s.ticket = gpu.read_buffer(g, int(p.now[pool.IMPACTS]), 0, 16*long(len(s.marks)))
+	if s.ticket!=0 { now[ASKED] += 1 } else { now[UNABLE] += 1 }
+}
+
+// Takes what the GPU has answered.
+fn poll(g: gpu.Gpu, s: Emitter) {
+	if s.ticket==0 { return }
+	let bytes = gpu.ready(g, s.ticket)
+	if bytes<0 { return }
+	let ticket = s.ticket
+	s.ticket = 0
+	if bytes!=4*long(len(s.read)) {
+		gpu.drop(g, ticket)
+		s.now[LOST] += 1
+		return
+	}
+	gpu.take_into(g, ticket, s.read)
+	for i in 0..len(s.marks) {
+		if s.marks[i]!=0&&!(gpu.number(s.read[i*4+3])<0.5) { _keep_hit(s, i, s.marks[i], gpu.number(s.read[i*4]), gpu.number(s.read[i*4+1]), gpu.number(s.read[i*4+2])) }
+	}
+}
+
+// The next one: 0 none is left, 1 its particle is gone, 2 it is at HIT_AT.
+fn next_hit(g: gpu.Gpu, s: Emitter) -> int {
+	if !_has_slots(s) { return 0 }
+	poll(g, s)
+	if s.hit_count==0 { return 0 }
+	let now = s.now
+	let k = s.first_hit
+	s.first_hit = (k+1)%_MOST_HITS
+	s.hit_count -= 1
+	let slot = s.hit_slots[k]>>32
+	let mark = s.hit_slots[k]&0xffffffff
+	if s.pools[0].marks[int(slot)]!=u32(mark) {
+		now[LOST] += 1
+		return 1
+	}
+	now[TOLD] += 1
+	now[HIT_AT] = gpu.address(_float_at(s.hits, long(k)*12))
+	now[HIT_SLOT] = slot
+	now[HIT_MARK] = mark
+	return 2
+}
+
+fn _forget_hits(g: gpu.Gpu, s: Emitter) {
+	poll(g, s) // what is here already counts
+	if s.ticket!=0 { gpu.drop(g, s.ticket) }
+	s.ticket = 0
+	s.hit_count = 0
+}
+
+// ---- what an editor changes
+
+fn _tell_flow(s: Emitter) {
+	let b = s.births[0]
+	s.flow[0] = b.rate
+	s.flow[1] = b.per_metre
+	s.flow[2] = b.life
+	s.flow[3] = b.speed
+	s.flow[4] = b.spread
+}
+
+fn _set_flow(g: gpu.Gpu, s: Emitter, number, version: long, v: [f32]) -> bool {
+	let now = s.now
+	if s.wish[BEARS]==0||!_has_slots(s)||now[HALTED]!=0||!gpu.healthy(g)||!fb.is_flow(v)||now[FLOW_NUMBER]==0||number!=now[FLOW_NUMBER]||version!=now[FLOW_VERSION]||
+		version==-1 { return false }
+	now[FLOW_VERSION] += 1
+	s.births[0] = fb.with_flow(s.births[0], v)
+	_tell_flow(s)
+	return true
+}
+
+fn _set_look(s: Emitter, number, version: long, v: [f32]) -> bool {
+	let now = s.now
+	if !_has_slots(s)||now[HALTED]!=0||now[DRAWS]==0||s.pools[0].now[pool.ACTIVE]==0||len(fb.tinted(s.look, v))==0||now[LOOK_NUMBER]==0||number!=now[LOOK_NUMBER]||
+		version!=now[LOOK_VERSION]||version==-1 { return false }
+	now[LOOK_VERSION] += 1
+	for i in 0..fb.TINT { s.tint[i] = v[i] }
+	return true
+}
+
+// ---- the end
+
+fn _free(g: gpu.Gpu, s: Emitter) {
+	particle_draw.drop_order(g, s.packed)
+	particle_draw.drop_order(g, s.sorted)
+	_ask(s, ASK_DROP, 0, 0)
+	s.now[DRAWS] = 0
+	s.now[HAS_DEVICE] = 0
+	if _holds(s) { pool.close(g, s.pools[0]) }
+	s.now[WAITS] = 0
+	s.now[SINCE] = 0
+}
+
+// Frees what an effect took the place of, three frames later. Where frames have no numbers it waits for the end.
+fn collect(g: gpu.Gpu, s: Emitter) -> bool {
+	let now = s.now
+	if now[WAITS]==0||now[HAS_DEVICE]==0||!gpu.can_update_shared(g) { return false }
+	let frame = gpu.frame(g)
+	if frame==0||now[SINCE]==0||frame<now[SINCE]||frame-now[SINCE]<3 { return false }
+	_free(g, s)
+	now[COLLECTED] += 1
+	return true
+}
+
+fn _end_effect(s: Emitter, kills: bool) {
+	if s.now[IS_ON]!=0&&s.now[EFFECT]!=0 { _ask(s, ASK_END, s.now[EFFECT], gpu.yes(kills)) }
+	s.now[EFFECT] = 0
+}
+
+fn close(g: gpu.Gpu, s: Emitter, kills: bool) {
+	_end_effect(s, kills)
+	_forget_hits(g, s)
+	_free(g, s)
+	s.now[IS_ON] = 0
+}
+
+fn _floats(at: ptr, n: int) -> [f32] {
+	let v: [f32] = array(n, 0.0)
+	_bring(_float_at(v, 0), at, 4*long(n))
+	return v
+}
+
+const VIEW = 23
+
+fn operate(s: Emitter, what: EmitterDo, door: ptr, a, b: long, at: ptr) -> long {
+	if what==FACTS { return gpu.address(_long_at(s.now, 0)) }
+	var r: long = 0
+	for _ in 0..1 { r = _work(s, what, gpu.Gpu { door }, a, b, at) }
+	return r
+}
+
+fn _work(s: Emitter, what: EmitterDo, g: gpu.Gpu, a, b: long, at: ptr) -> long {
+	let now = s.now
+	match what {
+		FACTS => {}
+		EMIT => {
+			if !_has_slots(s)||now[HALTED]!=0 { return 0 }
+			let v = _floats(at, pool.SEED)
+			return _emit(s, vec4(v[0], v[1], v[2], v[6]), vec4(v[3], v[4], v[5], v[7]))
+		}
+		KILL => { return gpu.yes(_has_slots(s)&&pool.kill(s.pools[0], a, b)) }
+		UPDATE => { return gpu.yes(update(g, s, _floats(at, 1)[0], int(a))) }
+		SORT_VIEW => {
+			_bring(_float_at(s.eye, 0), at, 24)
+			s.has_eye = true
+		}
+		SEE => { return gpu.yes(see(g, s, _floats(at, 6))) }
+		SCALE => { _bring(_float_at(s.near, 4), at, 4) }
+		PULL => { _bring(_float_at(s.pull, 0), at, 12) }
+		GO_TO => { go_to(s, _vec(_floats(at, 3), 0)) }
+		MOVE => {
+			let v = _floats(at, 6)
+			for i in 0..3 {
+				s.place[i] = v[i]
+				s.way[i] = v[3+i]
+			}
+			if now[IS_ON]!=0&&now[IS_GPU]==0&&now[EFFECT]!=0 { gpu.data_at(s.host, ASK_MOVE, now[EFFECT], 0, at, 24) }
+		}
+		POLL => { poll(g, s) }
+		HIT => { return next_hit(g, s) }
+		FORGET_HITS => { _forget_hits(g, s) }
+		SHOW => { return gpu.yes(show(g, s, _floats(at, VIEW))) }
+		SET_LOOK => { return gpu.yes(_set_look(s, a, b, _floats(at, fb.TINT))) }
+		SET_FLOW => { return gpu.yes(_set_flow(g, s, a, b, _floats(at, fb.FLOW))) }
+		COLLECT => { return gpu.yes(collect(g, s)) }
+		STOP_EFFECT => { _end_effect(s, a!=0) }
+		BYTES => { return _holds(s) ? pool.bytes(s.pools[0].now)+particle_draw.order_bytes(s.packed)+particle_draw.order_bytes(s.sorted) : 0 }
+		CLOSE => { close(g, s, a!=0) }
+	}
+	return 1
+}
+
+test "what does not add up is sorted" {
+	let one = long(fb.BILLBOARD)
+	assert needs_of(one, true, true, false)==one&&needs_of(one, false, false, false)==one|fb.SORTS&&needs_of(one, false, false, true)==one
+	assert needs_of(one, false, true, true)==one|fb.SORTS|fb.DEPTH_SORT
+	for code in 1..FAILED_STARTS-3 { assert len(status_text(code))>0 }
+}
