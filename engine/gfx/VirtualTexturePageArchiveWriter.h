@@ -92,6 +92,13 @@ struct VirtualTextureArchiveVersion {
     }
 };
 
+// One page of a picture with its gutter, which follows the address modes.
+void cutVirtualTexturePage(std::span<const uint8_t> image, int width, int height, std::span<uint8_t> page, int pageSize, int gutter,
+                           int x, int y, SamplerAddressMode addressU, SamplerAddressMode addressV);
+// The next mip: half the size rounded up, each texel the mean of 2x2.
+void halveVirtualTextureImage(std::span<const uint8_t> image, int width, int height, std::span<uint8_t> smaller,
+                              SamplerAddressMode addressU, SamplerAddressMode addressV);
+
 class VirtualTexturePageArchiveWriter {
 public:
     // Write into versionsRoot/v<revision>-<hash> and return its metadata.
@@ -228,16 +235,8 @@ public:
                     std::vector<uint8_t> tile(pageBytes);
                     for(int y=0;y<cy;++y)
                         for(int x=0;x<cx;++x) {
-                            for(int iy=0;iy<cfg.pageSize;++iy) {
-                                const int sy=addressTexel(y*interior+iy-cfg.gutter,h,cfg.addressV);
-                                for(int ix=0;ix<cfg.pageSize;++ix) {
-                                    const int sx=addressTexel(x*interior+ix-cfg.gutter,w,cfg.addressU);
-                                    const size_t source=(size_t(sy)*size_t(w)+size_t(sx))*4u;
-                                    const size_t dest=(size_t(iy)*size_t(cfg.pageSize)+
-                                                       size_t(ix))*4u;
-                                    std::copy_n(mipImage.data()+source,4,tile.data()+dest);
-                                }
-                            }
+                            cutVirtualTexturePage(mipImage,w,h,tile,cfg.pageSize,cfg.gutter,
+                                                  x,y,cfg.addressU,cfg.addressV);
                             writeBytes(folder/("x"+std::to_string(x)+"_y"+
                                                std::to_string(y)+".rgba"),
                                        tile.data(),tile.size());
@@ -246,20 +245,7 @@ public:
                         const int nw=std::max(1,(w+1)/2);
                         const int nh=std::max(1,(h+1)/2);
                         std::vector<uint8_t> smaller(size_t(nw)*size_t(nh)*4u);
-                        for(int y=0;y<nh;++y)
-                            for(int x=0;x<nw;++x) {
-                                unsigned total[4]={0,0,0,0};
-                                for(int oy=0;oy<2;++oy)
-                                    for(int ox=0;ox<2;++ox) {
-                                        const int sy=addressTexel(y*2+oy,h,cfg.addressV);
-                                        const int sx=addressTexel(x*2+ox,w,cfg.addressU);
-                                        const size_t k=(size_t(sy)*size_t(w)+size_t(sx))*4u;
-                                        for(int c=0;c<4;++c) total[c]+=mipImage[k+size_t(c)];
-                                    }
-                                const size_t k=(size_t(y)*size_t(nw)+size_t(x))*4u;
-                                for(int c=0;c<4;++c)
-                                    smaller[k+size_t(c)]=uint8_t((total[c]+2u)/4u);
-                            }
+                        halveVirtualTextureImage(mipImage,w,h,smaller,cfg.addressU,cfg.addressV);
                         mipImage.swap(smaller);
                         w=nw;h=nh;
                     }
@@ -280,21 +266,6 @@ public:
     }
 
 private:
-    // The mirror period duplicates the outermost texel at each turn,
-    // exactly like SamplerAddressMode::MirrorRepeat nearest addressing.
-    static int addressTexel(int pixel, int extent, SamplerAddressMode mode) {
-        if (mode == SamplerAddressMode::Repeat) {
-            const int index = pixel % extent;
-            return index < 0 ? index + extent : index;
-        }
-        if (mode == SamplerAddressMode::MirrorRepeat) {
-            const int period = 2 * extent;
-            int folded = pixel % period;
-            if (folded < 0) folded += period;
-            return std::min(folded, period - 1 - folded);
-        }
-        return std::clamp(pixel, 0, extent - 1);
-    }
     static const char* addressName(SamplerAddressMode mode) {
         if (mode == SamplerAddressMode::Repeat) return "repeat";
         if (mode == SamplerAddressMode::MirrorRepeat) return "mirror";

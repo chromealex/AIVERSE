@@ -129,18 +129,9 @@ end
 function ui._reload() ask("reload") end                    -- LivePatch Kind::Ui (docs/livepatch.md)
 
 -- ------------------------------------------------------------------ data model "meta"
-local own = {profile = true, params = true, screen = true, shop = true, game = true, safe = true, safeStyle = true}   -- of the menus
+local own = {profile = true, params = true, menu = true, screen = true, shop = true, game = true, safe = true, safeStyle = true}   -- of the menus
 local model = rmlui.contexts["main"]:OpenDataModel("meta", {
     state = {},                       -- free for the game: ui.set("state", {...}) or ui.set(key, value)
-    -- call('shop.buy', it.id): any global function by dotted name
-    call = function(event, name, ...)
-        local f = _G
-        for part in tostring(name):gmatch("[^%.]+") do f = type(f) == "table" and f[part] or nil end
-        if type(f) ~= "function" then print("call: no function " .. tostring(name)); return end
-        f(...)
-    end,
-    open = function(event, name, ...) ui.open(name, ...) end,
-    back = function(event) ui.back() end,
 })
 
 function ui.set(key, value)
@@ -161,7 +152,26 @@ function menus.on(what, ...) return answers[what](...) end
 function answers.profile(new) refill(data, new) end
 function answers.current(name) top = name end
 function answers.changed() return shared and data or nil end
-function answers.params(name, new) params[name] = new or given end
+function answers.params(name, new)
+    -- a popup of the menus names what its buttons do
+    for _, which in ipairs({"ok", "cancel"}) do
+        local act = new and new[which]
+        if type(act) == "string" then new[which] = function() ask("call", act) end end
+    end
+    params[name] = new or given
+end
+-- call('shop.buy', it.id) of a document: any global function by dotted name
+function answers.call(name, ...)
+    local f = _G
+    for part in name:gmatch("[^%.]+") do f = type(f) == "table" and f[part] or nil end
+    if type(f) ~= "function" then return false end
+    f(...)
+    return true
+end
+function answers.choice(name, which)
+    local fn = (params[name] or {})[which]
+    if type(fn) == "function" then fn() end
+end
 function answers.event(name, value)
     if name == "profile" then
         shared = shared or handlers.profile ~= nil
