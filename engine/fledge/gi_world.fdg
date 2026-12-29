@@ -1,0 +1,644 @@
+// The world as light from walls sees it (engine/render/GiChunkedGeometry.h, GiGpuChunkBvhCache.h, GiGpuPagedBvhArena.h, GiGpuResidencyPlanner.h,
+// GiGeometryScene.h): pieces of ground, buildings and trees that come, change and go one by one. A piece never changes itself, so worlds,
+// trees for the card and pages share what stays as it was.
+// GPU-TWIN: the rays, see gi_tree.fdg. SIMD: in gi_tree.fdg and ray_tree.fdg.
+use gi_bounce
+use gi_card
+use gi_lattice
+use gi_pages
+use gi_tree
+use gpu
+use lit_scene
+
+// The triangles of a piece with the tree for the processor. For one thread at a time: the rays share a stack.
+struct Solid {
+	scene: lit_scene.LitScene
+	box: gi_tree.GiBox
+	mark: [int]
+}
+
+struct Chunk {
+	id: long // a number without a sign
+	solid: Solid
+}
+
+// What identifies something as long as somebody holds it.
+fn name(mark: [int]) -> long = gpu.address(gpu.inside_ints(mark, 0))
+
+fn _same(a, b: Solid) -> bool = name(a.mark)==name(b.mark)
+
+const MOST_TRIANGLES = 1000000
+
+// None if a number is not valid. Without colours the walls are black. Puts `tris` in another order.
+fn solid(tris: [lit_scene.LitTri], colors: [vec3]) -> Solid? {
+	if len(tris)==0||len(tris)>MOST_TRIANGLES { return none }
+	for c in colors { if !gi_bounce.good_light(c)||c.x>10000.0||c.y>10000.0||c.z>10000.0 { return none } }
+	var box = gi_tree.GiBox { low: vec3(f32(1e30)), high: vec3(f32(-1e30)) }
+	for t in tris {
+		if !gi_lattice.finite3(t.a)||!gi_lattice.finite3(t.b)||!gi_lattice.finite3(t.c)||len(colors)>0&&long(t.surface)>=len(colors) { return none }
+		box.low = _low(box.low, _low(t.a, _low(t.b, t.c)))
+		box.high = _high(box.high, _high(t.a, _high(t.b, t.c)))
+	}
+	let rays = lit_scene.rays_of(tris)
+	let nodes = lit_scene.build(tris, rays)
+	return Solid { scene: lit_scene.scene(nodes, rays, tris, colors), box, mark: [0] }
+}
+
+fn _low(a, b: vec3) -> vec3 = vec3(lit_scene.low(a.x, b.x), lit_scene.low(a.y, b.y), lit_scene.low(a.z, b.z))
+
+fn _high(a, b: vec3) -> vec3 = vec3(lit_scene.high(a.x, b.x), lit_scene.high(a.y, b.y), lit_scene.high(a.z, b.z))
+
+// The first place whose id is not before `id`.
+fn _place(all: [Chunk], id: long) -> int {
+	var from = 0
+	var to = len(all)
+	while from<to {
+		let middle = (from+to)/2
+		if gi_bounce.key_before(all[middle].id, id) { from = middle+1 } else { to = middle }
+	}
+	return from
+}
+
+// ---- a world that does not change
+
+struct World {
+	chunks: [Chunk] // by id
+	boxes: [gi_tree.GiBox]
+	order: [int]
+	nodes: [gi_tree.GiNode]
+	tris: long
+	mark: [int]
+}
+
+fn world(chunks: [Chunk]) -> World {
+	let boxes = map(chunks, c => c.solid.box)
+	let order = array(len(chunks), 0)
+	let nodes = gi_tree.over(boxes, order)
+	return World { chunks, boxes, order, nodes, tris: sum(chunks, c => long(len(c.solid.scene.tris))), mark: [0] }
+}
+
+fn find_solid(w: World, id: long) -> Solid? {
+	let at = _place(w.chunks, id)
+	return at<len(w.chunks)&&w.chunks[at].id==id ? w.chunks[at].solid : none
+}
+
+struct _Ray {
+	world: World
+	from, way: vec3
+	all: bool
+	seen: gi_bounce.GiSeen
+}
+
+fn _near(r: _Ray, at: int, most: f32) -> f32 {
+	let s = r.world.chunks[at].solid.scene
+	let h = lit_scene.seen(s, r.from, r.way, most)
+	if r.all&&h.distance<most { r.seen = gi_bounce.GiSeen { normal: lit_scene.normal(s, h.at), color: lit_scene.color(s, h.at), distance: h.distance } }
+	return h.distance
+}
+
+struct Asked {
+	nodes, chunks: int
+}
+
+fn _go(w: World, from, way: vec3, limit: f32, all: bool, asked: Asked?) -> gi_bounce.GiSeen {
+	let r = _Ray { world: w, from, way, all, seen: gi_bounce.GiSeen { normal: vec3(0.0), color: vec3(0.0), distance: limit } }
+	let walk = gi_tree.GiWalk { nodes: w.nodes, order: w.order, boxes: w.boxes, from, way, near: (at, most) => _near(r, at, most), seen: 0, asked: 0 }
+	let distance = gi_tree.walk(walk, limit)
+	if let a = asked {
+		a.nodes = walk.seen
+		a.chunks = walk.asked
+	}
+	return gi_bounce.GiSeen { normal: r.seen.normal, color: r.seen.color, distance }
+}
+
+// The first thing that a ray meets, the limit if there is none; its normal and colour if `all`.
+fn seen(w: World, from, way: vec3, limit: f32, all: bool) -> gi_bounce.GiSeen = _go(w, from, way, limit, all, none)
+
+fn seen_asking(w: World, from, way: vec3, limit: f32, a: Asked) -> gi_bounce.GiSeen = _go(w, from, way, limit, true, a)
+
+// Where probes look for walls: a world, or one piece alone, which is faster.
+struct View {
+	rays: gi_bounce.GiWorld
+	name: long
+}
+
+fn _nobody(from, way: vec3, limit: f32, all: bool) -> gi_bounce.GiSeen = gi_bounce.GiSeen { normal: vec3(0.0), color: vec3(0.0), distance: limit }
+
+fn view(w: World) -> View {
+	return View { rays: gi_bounce.GiWorld { scene: lit_scene.scene([], [], [], []), asked: true, ask: (from, way, limit, all) => seen(w, from, way, limit, all) }, name: name(w.mark) }
+}
+
+fn view_of(s: Solid) -> View = View { rays: gi_bounce.GiWorld { scene: s.scene, asked: false, ask: _nobody }, name: name(s.mark) }
+
+// ---- a world that is being made
+
+struct Builder {
+	chunks: [Chunk]
+}
+
+fn new_builder() -> Builder = Builder { chunks: [] }
+
+// No triangles: the piece goes. False and nothing changes if a number is not valid.
+fn replace_chunk(b: Builder, id: long, tris: [lit_scene.LitTri], colors: [vec3]) -> bool {
+	if len(tris)==0 {
+		remove_chunk(b, id)
+		return true
+	}
+	if let s = solid(tris, colors) {
+		put_chunk(b, id, s)
+		return true
+	}
+	return false
+}
+
+fn put_chunk(b: Builder, id: long, s: Solid) {
+	let at = _place(b.chunks, id)
+	if at<len(b.chunks)&&b.chunks[at].id==id { b.chunks[at] = Chunk { id, solid: s } } else { insert(b.chunks, at, Chunk { id, solid: s }) }
+}
+
+fn remove_chunk(b: Builder, id: long) -> bool {
+	let at = _place(b.chunks, id)
+	if at>=len(b.chunks)||b.chunks[at].id!=id { return false }
+	remove(b.chunks, at)
+	return true
+}
+
+fn publish(b: Builder) -> World = world(copy(b.chunks))
+
+// ---- trees for the card, one for each piece
+
+struct Baked {
+	id: long
+	solid: Solid
+	tris: [gi_tree.GiTri]
+	nodes: [gi_tree.GiNode]
+}
+
+struct Cache {
+	pieces: [Baked] // by id
+}
+
+fn new_cache() -> Cache = Cache { pieces: [] }
+
+value struct Refreshed {
+	tris: long
+	chunks, reused, rebuilt, removed: int
+}
+
+fn wide_tris(s: Solid) -> [gi_tree.GiTri] {
+	let scene = s.scene
+	return map(scene.tris, t => gi_tree.GiTri { a: _wide(t.a), b: _wide(t.b), c: _wide(t.c), color: _wide(long(t.surface)<len(scene.colors) ? scene.colors[int(t.surface)] : vec3(0.0)) })
+}
+
+fn _wide(v: vec3) -> vec4 = vec4(v.x, v.y, v.z, 0.0)
+
+fn _baked(all: [Baked], id: long) -> int {
+	var from = 0
+	var to = len(all)
+	while from<to {
+		let middle = (from+to)/2
+		if gi_bounce.key_before(all[middle].id, id) { from = middle+1 } else { to = middle }
+	}
+	return from<len(all)&&all[from].id==id ? from : -1
+}
+
+// None and nothing changes if there are more triangles than `most`, or too many in one piece.
+fn refresh(c: Cache, w: World, most: int) -> Refreshed? {
+	if most<=0||most>gi_tree.MOST||w.tris>most { return none }
+	let next: [Baked] = []
+	var out = Refreshed { tris: w.tris, chunks: len(w.chunks), reused: 0, rebuilt: 0, removed: 0 }
+	var known = 0
+	for p in w.chunks {
+		let at = _baked(c.pieces, p.id)
+		if at>=0 { known += 1 }
+		if at>=0&&_same(c.pieces[at].solid, p.solid) {
+			push(next, c.pieces[at])
+			out.reused = out.reused+1
+			continue
+		}
+		if len(p.solid.scene.tris)>gi_card.TRIANGLES { return none }
+		let tris = wide_tris(p.solid)
+		let nodes = gi_tree.build(tris, [])
+		push(next, Baked { id: p.id, solid: p.solid, tris, nodes })
+		out.rebuilt = out.rebuilt+1
+	}
+	out.removed = len(c.pieces)-known
+	c.pieces = next
+	return out
+}
+
+struct Packet {
+	tris: [gi_tree.GiTri]
+	nodes: [gi_tree.GiNode]
+}
+
+// All pieces one after another, with a tree over them.
+fn pack(c: Cache) -> Packet? {
+	let parts = filter(c.pieces, p => len(p.nodes)>0)
+	let tris: [gi_tree.GiTri] = []
+	if len(parts)==0 { return Packet { tris, nodes: [] } }
+	if sum(parts, p => len(p.tris))>gi_card.TRIANGLES { return none }
+	let roots: [int] = []
+	let boxes = map(parts, p => p.solid.box)
+	var end = 2*len(parts)-1
+	for p in parts {
+		push(roots, end)
+		end += len(p.nodes)
+	}
+	let nodes = array(end, gi_tree.blank())
+	let top = gi_tree.above(boxes, roots)
+	for i in 0..len(top) { nodes[i] = top[i] }
+	for i in 0..len(parts) {
+		gi_tree.settle(parts[i].nodes, roots[i], len(tris), nodes)
+		for t in parts[i].tris { push(tris, t) }
+	}
+	return Packet { tris, nodes }
+}
+
+// A tree over all triangles, for a small world. None if there are too many.
+fn flat(w: World) -> Packet? {
+	if w.tris>gi_card.TRIANGLES { return none }
+	let tris: [gi_tree.GiTri] = []
+	for c in w.chunks {
+		for t in wide_tris(c.solid) {
+			if !_colour(t.color) { return none }
+			push(tris, t)
+		}
+	}
+	return Packet { tris, nodes: gi_tree.build(tris, []) }
+}
+
+fn _colour(c: vec4) -> bool = gi_bounce.good_light(vec3(c.x, c.y, c.z))&&c.x<=10000.0&&c.y<=10000.0&&c.z<=10000.0
+
+// ---- pages: a piece keeps its place on the card
+
+const MOST_CHUNKS = 2048
+const MORE_NODES = 2*gi_tree.MOST+4096
+
+struct Arena {
+	pages: [gi_pages.GiPage] // by id
+	solids: [Solid]
+	tris: [gi_tree.GiTri]
+	nodes: [gi_tree.GiNode] // the first are for the tree over the pieces
+	free_tris, free_nodes: [gi_pages.GiSpan]
+	tri_end, node_end: int
+	tri_limit, node_limit: int
+}
+
+fn arena(tri_limit, node_limit: int) -> Arena? {
+	if tri_limit<=0||tri_limit>gi_tree.MOST||node_limit<=gi_pages.TOP||node_limit>(tri_limit<=gi_card.TRIANGLES ? gi_card.NODES : MORE_NODES) { return none }
+	return _empty(tri_limit, node_limit)
+}
+
+fn _empty(tri_limit, node_limit: int) -> Arena {
+	return Arena { pages: [], solids: [], tris: [], nodes: [], free_tris: [], free_nodes: [], tri_end: 0, node_end: gi_pages.TOP, tri_limit, node_limit }
+}
+
+fn new_arena() -> Arena = _empty(gi_card.TRIANGLES, gi_card.NODES)
+
+fn large_arena() -> Arena = _empty(gi_tree.MOST, MORE_NODES)
+
+value struct PageStats {
+	reused, rewritten, relocated, added, removed: int
+	tris: int // of all pieces
+	physical_tris, physical_nodes: int
+	top_nodes, pages: int
+	free_tris, free_nodes: int
+	compacted: bool
+}
+
+fn no_stats() -> PageStats {
+	return PageStats { reused: 0, rewritten: 0, relocated: 0, added: 0, removed: 0, tris: 0, physical_tris: 0, physical_nodes: 0, top_nodes: 0, pages: 0, free_tris: 0, free_nodes: 0, compacted: false }
+}
+
+// The next arena, which counts only when the card has taken it, and what to send.
+struct Plan {
+	next: Arena
+	packet: Packet
+	stats: PageStats
+}
+
+fn _page_of(a: Arena, id: long) -> int {
+	var from = 0
+	var to = len(a.pages)
+	while from<to {
+		let middle = (from+to)/2
+		if gi_bounce.key_before(a.pages[middle].id, id) { from = middle+1 } else { to = middle }
+	}
+	return from<len(a.pages)&&a.pages[from].id==id ? from : -1
+}
+
+fn page_of(a: Arena, id: long) -> gi_pages.GiPage? {
+	let at = _page_of(a, id)
+	return at<0 ? none : a.pages[at]
+}
+
+// None if there is no room, or a tree is missing or not that of the piece.
+fn plan(a: Arena, w: World, c: Cache) -> Plan? {
+	if w.tris>a.tri_limit||len(w.chunks)>MOST_CHUNKS { return none }
+	let pieces: [gi_pages.GiPiece] = []
+	let baked: [Baked] = []
+	for p in w.chunks {
+		let at = _baked(c.pieces, p.id)
+		if at<0 { return none }
+		let b = c.pieces[at]
+		if !_same(b.solid, p.solid) { return none }
+		if len(b.nodes)==0 { continue }
+		let old = _page_of(a, p.id)
+		push(pieces, gi_pages.GiPiece { id: p.id, low: p.solid.box.low, high: p.solid.box.high, tris: len(b.tris), nodes: len(b.nodes), same: old>=0&&_same(a.solids[old], p.solid) ? 1 : 0 })
+		push(baked, b)
+	}
+	let more = len(a.pages)+len(pieces)+1
+	let free_tris = _gaps(a.free_tris, more)
+	let free_nodes = _gaps(a.free_nodes, more)
+	let told = gi_pages.GiLayout { fault: 0, tri_end: a.tri_end, node_end: a.node_end, free_tris: len(a.free_tris), free_nodes: len(a.free_nodes), reused: 0, written: 0, relocated: 0, added: 0, removed: 0, compacted: 0 }
+	let pages = array(len(pieces), gi_pages.GiPage { id: 0, low: vec3(0.0), high: vec3(0.0), tri_first: 0, tri_room: 0, node_first: 0, node_room: 0, tris: 0, nodes: 0, written: 0 })
+	let now = gi_pages.plan(a.pages, pieces, told, free_tris, free_nodes, a.tri_limit, a.node_limit, pages)
+	if now.fault!=0 { return none }
+	let blank = gi_tree.GiTri { a: vec4(0.0), b: vec4(0.0), c: vec4(0.0), color: vec4(0.0) }
+	let tris = now.compacted!=0 ? a.tris[..0] : copy(a.tris)
+	let nodes = now.compacted!=0 ? a.nodes[..0] : copy(a.nodes)
+	while len(tris)<now.tri_end { push(tris, blank) }
+	while len(nodes)<now.node_end { push(nodes, gi_tree.blank()) }
+	for i in 0..len(pages) { if pages[i].written!=0 { gi_pages.put(pages[i], baked[i].tris, baked[i].nodes, tris, nodes) } }
+	let top = gi_tree.above(map(pieces, p => gi_tree.GiBox { low: p.low, high: p.high }), map(pages, p => p.node_first))
+	for i in 0..len(top) { nodes[i] = top[i] }
+	let next = Arena { pages, solids: map(baked, b => b.solid), tris, nodes, free_tris: free_tris[..now.free_tris], free_nodes: free_nodes[..now.free_nodes], tri_end: now.tri_end, node_end: now.node_end, tri_limit: a.tri_limit, node_limit: a.node_limit }
+	var stats = no_stats()
+	stats.reused = now.reused
+	stats.rewritten = now.written
+	stats.relocated = now.relocated
+	stats.added = now.added
+	stats.removed = now.removed
+	stats.tris = int(sum(pieces, p => p.tris))
+	stats.physical_tris = now.tri_end
+	stats.physical_nodes = now.node_end
+	stats.top_nodes = len(top)
+	stats.pages = len(pages)
+	stats.free_tris = int(sum(next.free_tris, s => s.room))
+	stats.free_nodes = int(sum(next.free_nodes, s => s.room))
+	stats.compacted = now.compacted!=0
+	return Plan { next, packet: len(pages)==0 ? Packet { tris: [], nodes: [] } : Packet { tris, nodes }, stats }
+}
+
+fn _gaps(from: [gi_pages.GiSpan], more: int) -> [gi_pages.GiSpan] {
+	let out = copy(from)
+	for _ in 0..more { push(out, gi_pages.GiSpan { first: 0, room: 0 }) }
+	return out
+}
+
+// ---- what has to be on the card for a lattice
+
+struct Residency {
+	selected: World? // if all of it fits
+	chunks, near_chunks: int
+	tris, near_tris: long
+	admitted, too_much: bool
+}
+
+fn no_residency() -> Residency = Residency { selected: none, chunks: 0, near_chunks: 0, tris: 0, near_tris: 0, admitted: false, too_much: false }
+
+// `scroll`: with half the lattice more on each side. `lamps`: the largest radius of a lamp. A piece that light can meet is never left out: then
+// too much is told, and nothing is selected. None if a number is not valid.
+fn residency(w: World, v: gi_card.GiVolume, scroll: bool, lamps: f32, most: int) -> Residency? {
+	let outer = scroll ? gi_card.wide(v) : v
+	let reach = gi_tree.reach(gi_lattice.GiLattice { origin: outer.origin, spacing: outer.spacing, x: outer.x, y: outer.y, z: outer.z, turn_x: 0, turn_y: 0, turn_z: 0 }, outer.reach, lamps)
+	if reach.low.x>reach.high.x||most<=0||most>gi_card.TRIANGLES||!gi_lattice.finite3(reach.low)||!gi_lattice.finite3(reach.high) { return none }
+	let near = array(len(w.chunks), 0)
+	gi_tree.touched(w.boxes, reach, near)
+	let chosen: [Chunk] = []
+	var tris: long = 0
+	for i in 0..len(near) {
+		if near[i]==0 { continue }
+		push(chosen, w.chunks[i])
+		tris += len(w.chunks[i].solid.scene.tris)
+	}
+	let fits = tris<=most
+	return Residency { selected: fits ? world(chosen) : none, chunks: len(w.chunks), near_chunks: len(chosen), tris: w.tris, near_tris: tris, admitted: fits, too_much: !fits }
+}
+
+// ---- changes that the light has not taken yet
+
+const MOST_REGIONS = 128 // more changes than this are a change of everything
+
+struct Scene {
+	builder: Builder
+	current: World?
+	regions: [gi_tree.GiBox]
+	revision: long
+	changed, all: bool
+}
+
+value struct Published {
+	revision: long
+	chunks, regions: int
+	ok, full: bool
+}
+
+fn new_scene() -> Scene = Scene { builder: new_builder(), current: none, regions: [], revision: 0, changed: false, all: false }
+
+fn _region(s: Scene, b: gi_tree.GiBox) {
+	if s.all { return }
+	if len(s.regions)==MOST_REGIONS {
+		s.all = true
+		s.regions = []
+		return
+	}
+	push(s.regions, b)
+}
+
+// As `replace_chunk`.
+fn change(s: Scene, id: long, tris: [lit_scene.LitTri], colors: [vec3]) -> bool {
+	if len(tris)==0 {
+		take_away(s, id)
+		return true
+	}
+	if let now = solid(tris, colors) {
+		let at = _place(s.builder.chunks, id)
+		if at<len(s.builder.chunks)&&s.builder.chunks[at].id==id { _region(s, s.builder.chunks[at].solid.box) }
+		put_chunk(s.builder, id, now)
+		_region(s, now.box)
+		s.changed = true
+		return true
+	}
+	return false
+}
+
+fn take_away(s: Scene, id: long) -> bool {
+	let at = _place(s.builder.chunks, id)
+	if at>=len(s.builder.chunks)||s.builder.chunks[at].id!=id { return false }
+	_region(s, s.builder.chunks[at].solid.box)
+	remove(s.builder.chunks, at)
+	s.changed = true
+	return true
+}
+
+// After the world has got other coordinates: all probes are worked out again.
+fn ask_for_all(s: Scene) {
+	s.changed = true
+	s.all = true
+	s.regions = []
+}
+
+// Who takes a world: `region` is where it changed, none for everywhere. False: not now, the same changes come again.
+interface Target {
+	fn take(t: Self, w: World, revision: long, region: gi_tree.GiBox?) -> bool
+}
+
+// After the world has changed for this frame. The first time and after too many changes all probes are worked out again, else those that see
+// the box around all changes.
+fn publish_to[T: Target](s: Scene, target: T) -> Published {
+	let many = len(s.builder.chunks)
+	if !s.changed { if let _ = s.current { return Published { revision: s.revision, chunks: many, regions: 0, ok: false, full: false } } }
+	let next = publish(s.builder)
+	let full = s.current==none||s.all||len(s.regions)==0
+	var region: gi_tree.GiBox? = none
+	if !full {
+		var b = s.regions[0]
+		for r in s.regions { b = gi_tree.GiBox { low: _low(b.low, r.low), high: _high(b.high, r.high) } }
+		region = b
+	}
+	let regions = len(s.regions)
+	if !take(target, next, s.revision+1, region) { return Published { revision: s.revision, chunks: many, regions, ok: false, full } }
+	s.current = next
+	s.revision += 1
+	s.regions = []
+	s.all = false
+	s.changed = false
+	return Published { revision: s.revision, chunks: many, regions, ok: true, full }
+}
+
+// ---- triangles in pages of a fixed size, for those that are given as one list each time (GiGpuPagedCasterPacket.h)
+
+struct Paged {
+	before: [gi_tree.GiTri]
+	builder: Builder
+	cache: Cache
+	arena: Arena
+	stats: PageStats
+}
+
+fn new_paged() -> Paged = Paged { before: [], builder: new_builder(), cache: new_cache(), arena: large_arena(), stats: no_stats() }
+
+fn _xyz(v: vec4) -> vec3 = vec3(v.x, v.y, v.z)
+
+// Pages with other triangles are made again and `accept` gets the whole packet. If it refuses, or a triangle is not valid, all stays as it was.
+fn publish_pages(p: Paged, tris: [gi_tree.GiTri], accept: fn(Packet) -> bool) -> bool {
+	if len(tris)==0||len(tris)>gi_tree.MOST||!gi_card.good_tris(tris) { return false }
+	let builder = Builder { chunks: copy(p.builder.chunks) }
+	let cache = Cache { pieces: p.cache.pieces }
+	let rows = gi_pages.TriRows { old: p.before, now: tris }
+	var first = 0
+	while first<len(tris) {
+		let end = min(first+gi_card.PAGE, len(tris))
+		if min(first+gi_card.PAGE, len(p.before))!=end||gi_pages.differ(rows, first, end-first) {
+			let page: [lit_scene.LitTri] = []
+			let colors: [vec3] = []
+			for i in first..end {
+				push(page, lit_scene.LitTri { a: _xyz(tris[i].a), b: _xyz(tris[i].b), c: _xyz(tris[i].c), surface: i-first })
+				push(colors, _xyz(tris[i].color))
+			}
+			if !replace_chunk(builder, first/gi_card.PAGE, page, colors) { return false }
+		}
+		first = end
+	}
+	for page in _pages(len(tris)).._pages(len(p.before)) { remove_chunk(builder, page) }
+	let w = publish(builder)
+	if w.tris!=len(tris)||refresh(cache, w, gi_tree.MOST)==none { return false }
+	if let next = plan(p.arena, w, cache) {
+		let c = gi_tree.check(next.packet.nodes, next.packet.tris, gi_tree.MOST)
+		if c.fault!=0||c.tris!=len(tris)||!accept(next.packet) { return false }
+		p.before = copy(tris)
+		p.builder = builder
+		p.cache = cache
+		p.arena = next.next
+		p.stats = next.stats
+		return true
+	}
+	return false
+}
+
+fn _pages(tris: int) -> int = (tris+gi_card.PAGE-1)/gi_card.PAGE
+
+fn _wall(x: f32) -> [lit_scene.LitTri] {
+	return [lit_scene.LitTri { a: vec3(x, -4.0, -4.0), b: vec3(x, 4.0, -4.0), c: vec3(x, 0.0, 4.0), surface: 0 }]
+}
+
+test "a ray meets the nearest piece" {
+	let b = new_builder()
+	assert replace_chunk(b, 7, _wall(5.0), [vec3(1.0, 0.0, 0.0)])
+	assert replace_chunk(b, -1, _wall(3.0), [vec3(0.0, 1.0, 0.0)])
+	assert !replace_chunk(b, 2, _wall(3.0), [vec3(-1.0)])
+	let w = publish(b)
+	assert w.chunks[0].id==7&&w.tris==2
+	let h = seen(w, vec3(0.0), vec3(1.0, 0.0, 0.0), 10.0, true)
+	assert h.distance==3.0&&h.color.y==1.0
+	assert seen(w, vec3(0.0), vec3(-1.0, 0.0, 0.0), 10.0, true).distance==10.0
+	remove_chunk(b, -1)
+	assert seen(w, vec3(0.0), vec3(1.0, 0.0, 0.0), 10.0, false).distance==3.0
+	assert seen(publish(b), vec3(0.0), vec3(1.0, 0.0, 0.0), 10.0, false).distance==5.0
+}
+
+test "only what changed is made again" {
+	let b = new_builder()
+	for i in 0..5 { replace_chunk(b, i, _wall(f32(i)), []) }
+	let c = new_cache()
+	if let r = refresh(c, publish(b), 100) { assert r.rebuilt==5&&r.reused==0 }
+	replace_chunk(b, 2, _wall(9.0), [])
+	remove_chunk(b, 4)
+	let w = publish(b)
+	if let r = refresh(c, w, 100) { assert r.rebuilt==1&&r.reused==3&&r.removed==1 }
+	assert refresh(c, w, 3)==none&&len(c.pieces)==4
+	if let p = pack(c) { assert gi_tree.check(p.nodes, p.tris, 100).fault==0&&len(p.tris)==4 }
+	if let p = plan(new_arena(), w, c) {
+		assert p.stats.added==4&&gi_tree.check(p.packet.nodes, p.packet.tris, 100).tris==4
+		if let again = plan(p.next, w, c) { assert again.stats.reused==4 }
+	}
+}
+
+test "far pieces stay away" {
+	let b = new_builder()
+	replace_chunk(b, 1, _wall(1.0), [])
+	replace_chunk(b, 2, _wall(900.0), [])
+	let v = gi_card.GiVolume { origin: vec3(0.0), spacing: 1.0, reach: 4.0, x: 4, y: 4, z: 4 }
+	if let r = residency(publish(b), v, true, 2.0, 100) { assert r.near_chunks==1&&r.chunks==2&&r.admitted }
+	if let r = residency(publish(b), v, true, 900.0, 1) { assert r.too_much&&r.selected==none }
+	assert residency(publish(b), v, true, -1.0, 1)==none
+}
+
+struct _Taker {
+	yes: bool
+	full: bool
+	high: f32
+}
+
+impl Target for _Taker {
+	fn take(t: _Taker, w: World, revision: long, region: gi_tree.GiBox?) -> bool {
+		t.full = region==none
+		if let r = region { t.high = r.high.x }
+		return t.yes
+	}
+}
+
+test "changes wait until they are taken" {
+	let s = new_scene()
+	let t = _Taker { yes: true, full: false, high: 0.0 }
+	assert change(s, 1, _wall(1.0), [])&&publish_to(s, t).ok&&t.full
+	assert !publish_to(s, t).ok
+	change(s, 2, _wall(7.0), [])
+	t.yes = false
+	assert !publish_to(s, t).ok&&s.changed
+	t.yes = true
+	assert publish_to(s, t).ok&&!t.full&&t.high==7.0&&s.revision==2
+	assert take_away(s, 2)&&!take_away(s, 2)
+}
+
+test "pages of one list" {
+	let p = new_paged()
+	let tris = array(gi_card.PAGE+5, gi_tree.GiTri { a: vec4(0.0), b: vec4(1.0, 0.0, 0.0, 0.0), c: vec4(0.0, 1.0, 0.0, 0.0), color: vec4(0.5) })
+	assert publish_pages(p, tris, _ => true)&&p.stats.added==2
+	tris[gi_card.PAGE].a = vec4(0.25)
+	assert !publish_pages(p, tris, _ => false)
+	assert publish_pages(p, tris, _ => true)&&p.stats.reused==1&&p.stats.rewritten==1
+	assert publish_pages(p, tris[..9], _ => true)&&p.stats.removed==1
+}

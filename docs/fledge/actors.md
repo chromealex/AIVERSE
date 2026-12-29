@@ -91,8 +91,17 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
   blades, rounds, the bomb, houses, units and buildings of a grid, and the checksum, all in Fledge without C++. 216 matches of nine kinds (51763 ticks
   with random keys) give the checksum and the events of the C++ before after every tick, with fixed point. A record of nine short ones stays as a test:
   `tests/fledge/modules/actor_match_test.fdg`. The last one standing (`actor_standing.fdg`: circle, places under fire, crates, the flight in,
-  places of the teams) was compared by 72 more matches, 16634 ticks. Not in it yet: vehicles with a type and races, computer players, ways of moving
+  places of the teams) was compared by 72 more matches, 16634 ticks. Not in it yet: computer players, ways of moving
   (`locomotion`), regions, streaming and saves; their files in `engine/actor` stay until then.
+
+## Cars and races in a match of people
+
+- `game/actor_vehicles.fdg`: seats, the ground under each wheel, walls and other cars, keys of the driver, races; `game/vehicle_files.fdg` and
+  `game/race_files.fdg` read cars, surfaces, tracks and rules of races. `game/vehicle_host.fdg` has the steps of cars and races for any host: what a
+  host knows of its world comes in as a `Binding`. `game/vehicle_systems.fdg` is the same tied to the grid, to be replaced by it. A parked car
+  sleeps only at a speed of exactly nothing: the square of a small one is nothing too in fixed point.
+- Still C++: the part of `ActorVehicles.cpp` that moves cars between regions, zones of damage and tracks in `VehicleData.h`, places of coming
+  returns in `VehicleRace.cpp`.
 
 ## Ready, waits for its callers
 
@@ -101,3 +110,4 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
 - `engine/actor/ActorProjectiles.cpp`: `game/actor_shots.fdg`
 - `engine/actor/ActorLastStanding.cpp`: `game/actor_standing.fdg`
 - `engine/actor/ActorMap.h`: `game/actor.fdg`
+- `engine/mechanics/RaceSessionData.h`: `game/vehicle_files.fdg`

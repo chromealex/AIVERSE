@@ -1,0 +1,80 @@
+// The kinds of roads of road_types.fdg as the other modules want them: road_net.fdg for the shape of a network, road_model.fdg for its triangles,
+// road_paint.fdg for the picture of a carriageway (engine/roads/RoadRows.h, RoadModel.cpp, RoadKit.cpp).
+use data_fields as fields
+use game_data as data
+use math
+use real
+use road_mesh
+use road_model
+use road_net
+use road_paint
+use road_types
+
+fn _lanes[T: real.Real](list: [road_types.Lane[T]]) -> [road_net.Lane[T]] = map(list, l => road_net.Lane { use_of: l.use_of, width: l.width })
+
+fn net_kind[T: real.Real](k: road_types.Kind[T]) -> road_net.Kind[T] {
+	return road_net.Kind {
+		name: k.id, highway: k.category=="highway", unpaved: k.surface>=road_mesh.GRAVEL, median: k.median, forward: _lanes(k.forward),
+		backward: _lanes(k.backward), sides: [k.left.shoulder, k.left.sidewalk, k.right.shoulder, k.right.sidewalk]
+	}
+}
+
+fn _f[T: real.Real](x: T) -> f32 = f32(real.float(x))
+
+fn _side[T: real.Real](s: road_types.Side[T]) -> road_model.SideLook {
+	return road_model.SideLook {
+		curb: s.curb, barrier: s.barrier, shoulder_mat: s.shoulder_surface, walk_mat: s.sidewalk_surface, stone: _f(s.curb_height),
+		barrier_high: _f(s.barrier_height)
+	}
+}
+
+fn _has_curb[T: real.Real](k: road_types.Kind[T]) -> bool = fields.flag_in(data.member(k.look, "median"), "curb", false)
+
+fn look[T: real.Real](k: road_types.Kind[T]) -> road_model.KindLook! {
+	let things: [road_mesh.Thing] = []
+	for p in k.props {
+		if p.unit!="" { continue } // the game places these
+		push(things, road_mesh.Thing {
+			shape: p.shape, model: p.model, side: p.side, spacing: _f(p.spacing), phase: _f(p.phase), offset: _f(p.offset), scale: _f(p.scale),
+			on_bridges: p.on_bridges
+		})
+	}
+	let wear = _f(fields.number_in(k.look, "wear", real.whole(k.median, 1))?)
+	return road_model.KindLook {
+		surface: k.surface, median_mat: k.median_surface, median_barrier: k.median_barrier, lines: k.lane_lines||k.centre!=0, crossings: k.crossings,
+		median_curb: _has_curb(k), wear: math.clamp(wear, 0.0, 3.0), left: _side(k.left), right: _side(k.right), things
+	}
+}
+
+// How many lanes each kind has forward and how many backward, for road_data.fdg.
+fn lane_counts[T: real.Real](kinds: [road_types.Kind[T]]) -> [int] {
+	let out: [int] = []
+	for k in kinds {
+		push(out, len(k.forward))
+		push(out, len(k.backward))
+	}
+	return out
+}
+
+fn _reach[T: real.Real](k: road_types.Kind[T], lanes: [road_types.Lane[T]]) -> f32 {
+	var out = real.part(k.median, 2)
+	for l in lanes { out = out+l.width }
+	return _f(out)
+}
+
+fn carriageway[T: real.Real](k: road_types.Kind[T]) -> road_paint.Road {
+	return road_paint.Road {
+		forward: map(k.forward, l => _f(l.width)), backward: map(k.backward, l => _f(l.width)), forward_use: map(k.forward, l => l.use_of),
+		backward_use: map(k.backward, l => l.use_of), median: _f(k.median), left: _reach(k, k.backward), right: _reach(k, k.forward),
+		surface: k.surface, centre: k.centre, lane_lines: k.lane_lines, median_curb: _has_curb(k)
+	}
+}
+
+// An entrance: the same asphalt as the roads without lines. `wide` in thousandths of a cell.
+fn entrance[T: real.Real](some: T, wide: int) -> road_paint.Road {
+	let w = _f(real.ratio(some, max(wide, 1), 1000))
+	return road_paint.Road {
+		forward: [w], backward: [], forward_use: [0], backward_use: [], median: 0.0, left: 0.0, right: w, surface: road_mesh.ASPHALT, centre: 0,
+		lane_lines: false, median_curb: false
+	}
+}

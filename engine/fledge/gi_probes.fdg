@@ -1,0 +1,442 @@
+// Light from walls that the processor works out (engine/render/GiDynamicProbeReference.h, GiDynamicProbeTexture.h, GiMainCpuBridge.h): the probes, the
+// picture that a shader reads them from and what a frame does for them. For devices without kernels; gi_frames.fdg is for the others.
+// GPU-TWIN: gi_frames.fdg. SIMD: in ray_tree.fdg.
+use gi_bounce
+use gi_card
+use gi_lattice
+use gi_queue
+use gi_tree
+use gi_world
+use gpu
+use gpu_draw as draw
+use gpu_owned
+use lit_scene
+use time
+
+struct Probes {
+	queue: gi_queue.Queue
+	rows: [vec4] // three for a probe, a colour each: constant, x, y, z
+	lamps: [gi_bounce.GiLamp]
+	sky: gi_bounce.GiSky
+	view: gi_world.View?
+	revision: long
+	rays: int
+	reach: f32
+}
+
+const MOST_LAMPS = 64
+
+fn dark_sky() -> gi_bounce.GiSky = gi_bounce.GiSky { sun_way: vec3(0.0, 1.0, 0.0), sun_color: vec3(1.0), sky_color: vec3(1.0), sun: 0.0, sky: 0.0 }
+
+fn new_probes() -> Probes = Probes { queue: gi_queue.new_queue(), rows: [], lamps: [], sky: dark_sky(), view: none, revision: 0, rays: 32, reach: 12.0 }
+
+fn configure(p: Probes, v: gi_card.GiVolume, rays: int) -> bool {
+	if rays<8||rays>128||!gi_lattice.finite(v.reach)||v.reach<=0.0||v.reach>1000.0||!gi_queue.configure(p.queue, v.origin, v.spacing, v.x, v.y, v.z) { return false }
+	p.rows = array(3*len(p.queue.slots), vec4(0.0))
+	p.rays = rays
+	p.reach = v.reach
+	p.lamps = []
+	p.sky = dark_sky()
+	p.view = none
+	p.revision = 0
+	return true
+}
+
+// What a change made dark at once has to be uploaded before a shader reads it.
+fn _darken(p: Probes, ids, cleared: [int]) {
+	for i in ids {
+		for c in 0..3 { p.rows[3*i+c] = vec4(0.0) }
+		push(cleared, i)
+	}
+}
+
+fn _all_dark(p: Probes) { for i in 0..len(p.rows) { p.rows[i] = vec4(0.0) } }
+
+fn _same3(a, b: vec3) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z
+
+fn same_sky(a, b: gi_bounce.GiSky) -> bool = _same3(a.sun_way, b.sun_way)&&_same3(a.sun_color, b.sun_color)&&_same3(a.sky_color, b.sky_color)&&a.sun==b.sun&&a.sky==b.sky
+
+// Whether the sky is another one, none if it cannot be.
+fn set_sky(p: Probes, sky: gi_bounce.GiSky, cleared: [int]) -> bool? {
+	if !gi_bounce.good_sky(sky) { return none }
+	if same_sky(sky, p.sky) { return false }
+	p.sky = sky
+	_all_dark(p)
+	gi_queue.mark_all(p.queue, gi_queue.ENVIRONMENT)
+	for i in 0..len(p.queue.slots) { push(cleared, i) }
+	return true
+}
+
+fn _known(p: Probes, v: gi_world.View?, revision: long) -> bool {
+	if revision!=p.revision { return false }
+	if let a = v { if let b = p.view { return a.name==b.name } }
+	return v==none&&p.view==none
+}
+
+// Rather dark for a moment than light through a wall that has gone. No view: no light.
+fn set_view(p: Probes, v: gi_world.View?, revision: long) {
+	if _known(p, v, revision) { return }
+	p.view = v
+	p.revision = revision
+	_all_dark(p)
+	if v==none { gi_queue.clean(p.queue) } else { gi_queue.mark_all(p.queue, gi_queue.GEOMETRY) }
+}
+
+// The world changed only in a box: the probes whose rays, and those to the lamps from there, can get to it. False and nothing changes if there was
+// no view or the box cannot be.
+fn set_view_region(p: Probes, v: gi_world.View, revision: long, box: gi_tree.GiBox, more: f32, cleared: [int]) -> bool {
+	if p.view==none { return false }
+	if _known(p, v, revision) { return true }
+	var reach = p.reach
+	for l in p.lamps { reach = _more(reach, p.reach+l.radius) }
+	if let ids = gi_queue.mark(p.queue, box.low, box.high, _more(reach, more), gi_queue.GEOMETRY) {
+		p.view = v
+		p.revision = revision
+		_darken(p, ids, cleared)
+		return true
+	}
+	return false
+}
+
+fn _more(a, b: f32) -> f32 = a<b ? b : a
+
+// False and nothing changes if there are too many lamps, a number is not valid or a key comes twice.
+fn set_lamps(p: Probes, all: [gi_bounce.GiLamp], cleared: [int]) -> bool {
+	let now = copy(all)
+	if len(now)>MOST_LAMPS||gi_bounce.arrange(now)!=0 { return false }
+	let ids = gi_bounce.lamps_changed(p.queue.slots, p.queue.lattice, p.lamps, now, p.reach, p.queue.serial)
+	p.queue.serial += len(ids)
+	_darken(p, ids, cleared)
+	p.lamps = now
+	return true
+}
+
+value struct Worked {
+	rays, shadows: long
+	claimed, published, stale: int
+}
+
+// Works out up to `budget` probes; their slots go to `published`.
+fn update(p: Probes, budget: int, eye: vec3, published: [int], a: gi_queue.Attention?) -> Worked {
+	var out = Worked { rays: 0, shadows: 0, claimed: 0, published: 0, stale: 0 }
+	if let v = p.view {
+		let tickets = gi_queue.claim(p.queue, budget, eye, a)
+		out.claimed = len(tickets)
+		if len(tickets)==0 { return out }
+		let done = gi_bounce.update(v.rays, tickets, p.lamps, p.sky, p.rays, p.reach, p.rows)
+		out.rays = done.rays
+		out.shadows = done.shadows
+		for t in tickets {
+			if gi_queue.finish(p.queue, t) {
+				push(published, t.at)
+				out.published = out.published+1
+			} else { // cannot be: nobody marks a probe between
+				for c in 0..3 { p.rows[3*t.at+c] = vec4(0.0) }
+				out.stale = out.stale+1
+			}
+		}
+	}
+	return out
+}
+
+// ---- the picture: three pixels for a probe, 128 probes in a row
+
+const ROW = 128
+const _WIDTH = 384
+const _MOST = 20000
+
+struct Picture {
+	g: gpu.Gpu?
+	texture, probes: int
+	by_kernel: bool // half floats that a kernel writes
+	waiting: gpu_owned.Waiting
+	waits_for: gpu.Gpu? // the device of what waits
+}
+
+fn new_picture() -> Picture = Picture { g: none, texture: 0, probes: 0, by_kernel: false, waiting: gpu_owned.new_waiting(), waits_for: none }
+
+fn other_device(a: gpu.Gpu?, b: gpu.Gpu) -> bool {
+	if let x = a { return gpu.address(x.door)!=gpu.address(b.door) }
+	return false
+}
+
+fn open_picture(p: Picture, g: gpu.Gpu, probes: int, by_kernel: bool) -> bool {
+	release_picture(p)
+	if other_device(p.waits_for, g)&&retired_pictures(p)!=0 { return false }
+	p.waits_for = g
+	collect_picture(p)
+	let format = by_kernel ? draw.RGBA16F : draw.RGBA32F
+	if probes<=0||probes>_MOST||!gpu.can_with(g, gpu.FORMAT, format, 0)||by_kernel&&!gpu.can(g, gpu.RESIDENT_COMPUTE) { return false }
+	let rows = (probes+ROW-1)/ROW
+	let texture = draw.create_texture(g, draw.texture_desc(_WIDTH, rows, format, by_kernel ? draw.IMAGE : 0, "dynamic GI probe overlay (3 float4/probe)"), array(_WIDTH*rows*(by_kernel ? 8 : 16), 0))
+	if texture==0 { return false }
+	p.g = g
+	p.texture = texture
+	p.probes = probes
+	p.by_kernel = by_kernel
+	return true
+}
+
+// The card may still read it, so it only waits. Nobody may use it for new draws.
+fn release_picture(p: Picture) {
+	if let g = p.g { gpu_owned.retire(p.waiting, g, gpu_owned.TEXTURE, p.texture) }
+	p.g = none
+	p.texture = 0
+	p.probes = 0
+	p.by_kernel = false
+}
+
+fn retired_pictures(p: Picture) -> int {
+	if let g = p.waits_for { return int(gpu_owned.waiting(p.waiting, g)[gpu_owned.TEXTURE]) }
+	return 0
+}
+
+fn collect_picture(p: Picture) -> int {
+	if let g = p.waits_for { return gpu_owned.collect(p.waiting, g) }
+	return 0
+}
+
+// Only when the whole device is known to be idle, outside of a pass.
+fn close_picture(p: Picture) -> bool {
+	release_picture(p)
+	if let g = p.waits_for {
+		if !gpu.healthy(g) { return false }
+		gpu_owned.drain(p.waiting, g)
+	}
+	return true
+}
+
+value struct Uploaded {
+	bytes: long
+	probes, regions: int
+}
+
+// Neighbours in a row go together. Puts `ids` in order; none if one is not there or a kernel writes the picture.
+fn upload(p: Picture, rows: [vec4], ids: [int]) -> Uploaded? {
+	if p.by_kernel||p.texture==0||len(rows)!=3*p.probes { return none }
+	for i in ids { if i<0||i>=p.probes { return none } }
+	var out = Uploaded { bytes: 0, probes: 0, regions: 0 }
+	sort(ids)
+	let all = unique(ids)
+	if let g = p.g {
+		var first = 0
+		while first<len(all) {
+			var end = first+1
+			while end<len(all)&&all[end]==all[end-1]+1&&all[end]/ROW==all[first]/ROW { end += 1 }
+			let pixels: [f32] = []
+			for i in 3*all[first]..3*all[first]+3*(end-first) {
+				let v = rows[i]
+				push(pixels, v.x)
+				push(pixels, v.y)
+				push(pixels, v.z)
+				push(pixels, v.w)
+			}
+			let wide = 3*(end-first)
+			draw.update_floats(g, p.texture, all[first]%ROW*3, all[first]/ROW, wide, 1, pixels, 16*wide)
+			out.probes = out.probes+end-first
+			out.regions = out.regions+1
+			out.bytes = out.bytes+16*wide
+			first = end
+		}
+	}
+	return out
+}
+
+// ---- what a frame does
+
+struct Setup {
+	volume: gi_card.GiVolume
+	rays: int
+	budget: gi_queue.Budget // for the processor
+	cascades: int // for the card: 1..3 lattices around the same middle, each twice as large as the one before
+	scroll: bool // for the card: they follow the eye
+}
+
+struct Bridge {
+	g: gpu.Gpu?
+	setup: Setup
+	probes: Probes
+	picture: Picture
+	world: gi_world.World?
+	revision: long
+	ready: bool
+	safe: bool // the picture is as the probes are; false: nobody may read it
+	current: bool // the world is the last one that was told
+}
+
+fn default_setup() -> Setup {
+	return Setup { volume: gi_card.GiVolume { origin: vec3(0.0), spacing: 1.0, reach: 12.0, x: 8, y: 4, z: 8 }, rays: 16, budget: gi_queue.Budget { target: gi_queue.TARGET_MS, cost: 0.0, most: gi_queue.MOST }, cascades: 1, scroll: false }
+}
+
+fn new_bridge() -> Bridge = Bridge { g: none, setup: default_setup(), probes: new_probes(), picture: new_picture(), world: none, revision: 0, ready: false, safe: false, current: false }
+
+// Another device or lattice only after `close`, when nobody reads the picture any more.
+fn open(b: Bridge, g: gpu.Gpu, s: Setup) -> bool {
+	if b.ready||s.cascades!=1||s.scroll||!configure(b.probes, s.volume, s.rays) { return false }
+	if let budget = gi_queue.budget(s.budget.target, s.budget.most) {
+		if !open_picture(b.picture, g, len(b.probes.queue.slots), false) { return false }
+		b.setup = Setup { volume: s.volume, rays: s.rays, budget, cascades: 1, scroll: false }
+		b.g = g
+		b.world = none
+		b.revision = 0
+		b.current = false
+		b.safe = false
+		b.ready = true
+		return true
+	}
+	return false
+}
+
+fn is_ready(b: Bridge) -> bool = b.ready&&b.picture.texture!=0
+
+fn _flush(b: Bridge, ids: [int]) -> int {
+	if len(ids)==0 { return 0 }
+	if let u = upload(b.picture, b.probes.rows, ids) { return u.probes }
+	return 0
+}
+
+fn _refuse(b: Bridge) -> bool {
+	b.safe = false
+	b.current = false
+	return false
+}
+
+// A new world: all light that was worked out is dark before anybody reads it.
+fn publish(b: Bridge, w: gi_world.World, revision: long) -> bool {
+	if !is_ready(b)||revision<=b.revision { return _refuse(b) }
+	b.safe = false
+	set_view(b.probes, gi_world.view(w), revision)
+	b.world = w
+	b.revision = revision
+	b.current = true
+	_flush(b, range(0, len(b.probes.queue.slots)))
+	b.safe = true
+	return true
+}
+
+// The world changed in a box: the others keep their light.
+fn publish_region(b: Bridge, w: gi_world.World, revision: long, box: gi_tree.GiBox) -> bool {
+	if !is_ready(b)||revision<=b.revision { return _refuse(b) }
+	if b.world==none||!b.current { return publish(b, w, revision) }
+	let was = b.safe
+	b.safe = false
+	let cleared: [int] = []
+	if !set_view_region(b.probes, gi_world.view(w), revision, box, 0.0, cleared) { return _refuse(b) }
+	b.world = w
+	b.revision = revision
+	_flush(b, cleared)
+	b.safe = was
+	return true
+}
+
+impl gi_world.Target for Bridge {
+	fn take(b: Bridge, w: gi_world.World, revision: long, region: gi_tree.GiBox?) -> bool {
+		if let box = region { return publish_region(b, w, revision, box) }
+		return publish(b, w, revision)
+	}
+}
+
+// What was not uploaded before is not made good by a change of the lamps or the sky.
+fn publish_lamps(b: Bridge, all: [gi_bounce.GiLamp]) -> bool {
+	if !is_ready(b) { return false }
+	let was = b.safe
+	b.safe = false
+	let cleared: [int] = []
+	if !set_lamps(b.probes, all, cleared) { return false }
+	_flush(b, cleared)
+	b.safe = was&&b.current
+	return true
+}
+
+fn publish_sky(b: Bridge, sky: gi_bounce.GiSky) -> bool {
+	if !is_ready(b) { return false }
+	let was = b.safe
+	b.safe = false
+	let cleared: [int] = []
+	if set_sky(b.probes, sky, cleared)==none { return false }
+	_flush(b, cleared)
+	b.safe = was&&b.current
+	return true
+}
+
+fn _healthy(b: Bridge) -> bool {
+	if let g = b.g { return gpu.healthy(g) }
+	return false
+}
+
+// After something was refused: the whole picture again.
+fn flush_all(b: Bridge) -> bool {
+	if !is_ready(b)||b.world==none||!b.current||!_healthy(b) { return false }
+	b.safe = false
+	_flush(b, range(0, len(b.probes.queue.slots)))
+	b.safe = true
+	return true
+}
+
+value struct Frame {
+	ms: f64
+	pending, traced, published, uploaded: int
+	shown: bool
+}
+
+fn update_frame(b: Bridge, eye: vec3, a: gi_queue.Attention?) -> Frame {
+	var out = Frame { ms: 0.0, pending: 0, traced: 0, published: 0, uploaded: 0, shown: false }
+	if !is_ready(b)||b.world==none||!b.safe||!_healthy(b) { return out }
+	if !gi_lattice.finite3(eye) {
+		b.safe = false
+		return out
+	}
+	let start = time.monotonic()
+	let changed: [int] = []
+	let done = update(b.probes, gi_queue.choose(b.setup.budget, gi_queue.waiting(b.probes.queue)), eye, changed, a)
+	out.traced = done.claimed
+	out.published = done.published
+	out.uploaded = _flush(b, changed)
+	out.ms = f64(time.monotonic()-start)/1000000.0
+	gi_queue.observe(b.setup.budget, done.claimed, out.ms)
+	out.pending = gi_queue.waiting(b.probes.queue)
+	out.shown = true
+	return out
+}
+
+// The picture for the shaders, 0 while it may not be read.
+fn picture(b: Bridge) -> int = is_ready(b)&&b.world!=none&&b.safe&&_healthy(b) ? b.picture.texture : 0
+
+// Only when the whole device is known to be idle, outside of a pass.
+fn close(b: Bridge) -> bool {
+	b.safe = false
+	if !close_picture(b.picture) { return false }
+	b.world = none
+	b.revision = 0
+	b.current = false
+	b.g = none
+	b.ready = false
+	return true
+}
+
+fn _wall() -> gi_world.World {
+	let b = gi_world.new_builder()
+	gi_world.replace_chunk(b, 1, [_tri(vec3(-9.0, -9.0, 3.0), vec3(9.0, -9.0, 3.0), vec3(0.0, 12.0, 3.0))], [vec3(1.0, 0.0, 0.0)])
+	return gi_world.publish(b)
+}
+
+fn _tri(a, b, c: vec3) -> lit_scene.LitTri = lit_scene.LitTri { a, b, c, surface: 0 }
+
+fn _lamp(key: long, place: vec3) -> gi_bounce.GiLamp {
+	return gi_bounce.GiLamp { key, place, color: vec3(1.0), way: vec3(0.0, -1.0, 0.0), radius: 6.0, power: 5.0, inner: -2.0, outer: -2.0 }
+}
+
+test "light comes from the wall and goes with the lamp" {
+	let p = new_probes()
+	assert configure(p, gi_card.GiVolume { origin: vec3(0.0), spacing: 1.0, reach: 8.0, x: 2, y: 2, z: 2 }, 16)
+	set_view(p, gi_world.view(_wall()), 1)
+	let cleared: [int] = []
+	assert set_lamps(p, [_lamp(1, vec3(1.0, 1.0, 1.5))], cleared)&&len(cleared)==8
+	let done: [int] = []
+	assert update(p, 99, vec3(0.0), done, none).published==8&&len(done)==8
+	let light = gi_bounce.shown(p.rows, 0, vec3(0.0, 0.0, 1.0))
+	assert light.x>0.0&&light.y==0.0
+	assert !set_lamps(p, [_lamp(1, vec3(0.0)), _lamp(1, vec3(1.0))], cleared)
+	assert set_lamps(p, [], cleared)&&gi_bounce.shown(p.rows, 0, vec3(0.0, 0.0, 1.0)).x==0.0
+	if let changed = set_sky(p, dark_sky(), cleared) { assert !changed }
+}

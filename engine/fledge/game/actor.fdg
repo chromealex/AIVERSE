@@ -9,6 +9,7 @@ use game/actor_play
 use game/actor_rules
 use game/actor_shots
 use game/actor_standing
+use game/actor_vehicles
 use game/fnv_sum
 use game/game
 use game/host_systems
@@ -54,10 +55,10 @@ fn begin(g: game.Game, rules_text, map_text: str, teams: [int], shared: host_sys
 	let blows: [long] = [1, r.melee.enabled ? 1 : 0, r.melee.windup, r.melee.active, r.melee.recovery, r.melee.windup+r.melee.active+r.melee.recovery, r.melee.buffer, 9, 10, 1]
 	let h = host.Host {
 		g, rules: r, flights: map(r.weapons, w => _flight(w.flight)), content: 0, whole: [], guns: [], numbers: [], gun: [], ladders: [], sites: [],
-		spawns: array(3*count, num.zero()), blows: r.melee.enabled ? blows : [0], bots: array(count, 0), teams, people: actor_people.crowd(count), who: [], gear: [],
+		spawns: array(3*count, num.zero()), blows: r.melee.enabled ? blows : [0], bots: array(count, 0), nobody: array(count, 0), teams, people: actor_people.crowd(count), who: [], gear: [],
 		shots: pools.pool(host.empty_shot), things: pools.pool(_nothing), cars: host.cars(), past: [], state: [1, 0], next: [1], round: array(8, num.zero()),
 		round4: array(16, 0), round1: array(64, 0), hurt_by: [], hurt_with: [], solids: world_solids.solids(32, num.zero()), made: [0], houses: [], soft: {}, first_things: [],
-		first_cars: host.cars(), shared, hits: [], buildings: {}, harms: [], last: none
+		first_cars: host.cars(), shared, hits: [], buildings: {}, harms: [], last: none, rides: actor_vehicles.nothing()
 	}
 	h.round1[m.S_CARRIER] = 1
 	let b = actor_rules.book(map_text)?
@@ -82,6 +83,8 @@ fn begin(g: game.Game, rules_text, map_text: str, teams: [int], shared: host_sys
 	}
 	_standing(h, b)?
 	if len(r.gear)>0 { for _ in 0..count { push(h.gear, actor_gear.bare()) } }
+	actor_vehicles.begin(h, b)?
+	actor_vehicles.begin_race(h, actor_rules.book(rules_text)?, b)?
 	if r.melee.enabled&&!combat.sound_blows(h.blows) { fail("actor.melee: invalid attack timing") }
 	_lists(h)
 	h.content = _content(rules_text, map_text)?
@@ -289,6 +292,11 @@ fn tick(h: host.Host) {
 	push(h.past, host.Frame { tick: h.g.tick, people: actor_people.copied(h.people) })
 	while len(h.past)>h.rules.rewind+1 { remove(h.past, 0) }
 	actor_play.people(h)
+	if let race = h.rides.race {
+		actor_vehicles.tick_race(h, race)
+		return
+	}
+	actor_vehicles.tick(h, actor_vehicles.no_frames())
 	if h.rules.mode=="bomb" { return }
 	actor_standing.settle(h)
 	actor_play.ending(h)
@@ -499,4 +507,5 @@ fn sum_up(h: host.Host, s: fnv_sum.Sum) {
 		fnv_sum.bytes(s, run.data)
 	}
 	for l in h.gear { fnv_sum.mask(s, actor_gear.mark(l)) }
+	actor_vehicles.sum_up(h, s)
 }
