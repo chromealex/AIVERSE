@@ -1,0 +1,37 @@
+struct MapWalker {
+	body: int
+	steep: int
+	rock: bool
+}
+
+struct MapCells {
+	w: int
+	flags: [u8]
+	blocked: [u16]
+	slope: [u16]
+}
+
+fn new_map_cells() -> MapCells {
+	return MapCells {
+		w: 0,
+		flags: [],
+		blocked: [],
+		slope: []
+	}
+}
+
+fn clone_map_walker(x: MapWalker) -> MapWalker = MapWalker { body: x.body, steep: x.steep, rock: x.rock }
+
+fn become_map_walker(x, from: MapWalker) {
+	x.body = from.body
+	x.steep = from.steep
+	x.rock = from.rock
+}
+
+fn map_cells_with(w: int, flags: [u8], blocked: [u16]) -> MapCells {
+	let it = new_map_cells()
+	it.w = w
+	it.flags = flags
+	it.blocked = blocked
+	return it
+}

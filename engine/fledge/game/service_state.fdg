@@ -1,0 +1,261 @@
+use game/clones
+use game/game
+use game/num
+use game/pairs
+use game/pools
+
+const CARRY_TO_PATIENT = 1
+const CARRY_TREATING = 2
+const CARRY_TO_VEHICLE = 3
+const CARRY_TO_WARD = 6
+const CARRY_LOADING = 4
+const CARRY_HANDOVER = 7
+const CARRY_DRIVING = 5
+const HELD_NONE = 0
+const CLAIM_CUSTODY = 6
+const CUSTODY_CUFFING = 1
+const HELD_CUFFED = 1
+const CUSTODY_TO_DOOR = 2
+const HELD_WALKED = 2
+const CUSTODY_TO_STATION = 6
+const CUSTODY_BOARDING = 3
+const CUSTODY_HANDOVER = 7
+const HELD_BOARDING = 3
+const HELD_DELIVERED = 5
+const CUSTODY_DRIVING = 5
+const HELD_DRIVEN = 4
+const CUSTODY_NONE = 0
+const CARRY_NONE = 0
+
+@c value struct CarryCar {
+	patient: pools.Entity
+	owned: bool
+	phase: u8
+	since: u32
+	carried_x: num.Num
+	carried_z: num.Num
+	facing_x: num.Num
+	facing_z: num.Num
+	entrance_x: num.Num
+	entrance_z: num.Num
+	destination_x: num.Num
+	destination_z: num.Num
+	ward_found: bool
+}
+
+struct CarryResult {
+	car: pools.Entity
+	patient: pools.Entity
+	delivered: bool
+	exit_x: num.Num
+	exit_z: num.Num
+	tick: long
+}
+
+struct CustodyCar {
+	prisoner: pools.Entity
+	owned: bool
+	phase: int
+	since: long
+	was_disabled: bool
+	was_possessed: bool
+	door_open: bool
+	door_x: num.Num
+	door_z: num.Num
+	entry_x: num.Num
+	entry_z: num.Num
+	crew_held: [pairs.Pair[pools.Entity, int]]
+}
+
+@c value struct ServicePassenger {
+	claim: u8
+	aboard: bool
+	seen: bool
+	walk_request: int
+	walk_result: int
+	walk_done: int
+	walk_x: num.Num
+	walk_z: num.Num
+}
+
+@c value struct InCustody {
+	car: pools.Entity
+}
+
+@c value struct ServiceCrew {
+	car: pools.Entity
+	since: u32
+}
+
+@c value struct CustodyPlayer {
+	phase: u8
+	car: pools.Entity
+	deliveries: u32
+}
+
+struct ServiceLedger {
+	custody_delivered: long
+	carry_delivered: long
+	dispatch_reused: long
+	carried: [CarryResult]
+}
+
+@c value struct StandIn {
+	victim: pools.Entity
+	original: u16
+}
+
+fn new_custody_car() -> CustodyCar {
+	return CustodyCar {
+		prisoner: pools.nobody(),
+		owned: false,
+		phase: CUSTODY_NONE,
+		since: 0,
+		was_disabled: false,
+		was_possessed: false,
+		door_open: false,
+		door_x: num.zero(),
+		door_z: num.zero(),
+		entry_x: num.zero(),
+		entry_z: num.zero(),
+		crew_held: []
+	}
+}
+
+fn new_custody_player() -> CustodyPlayer {
+	return CustodyPlayer {
+		phase: HELD_NONE,
+		car: pools.nobody(),
+		deliveries: 0
+	}
+}
+
+fn new_in_custody() -> InCustody {
+	return InCustody {
+		car: pools.nobody()
+	}
+}
+
+fn new_service_ledger() -> ServiceLedger {
+	return ServiceLedger {
+		custody_delivered: 0,
+		carry_delivered: 0,
+		dispatch_reused: 0,
+		carried: []
+	}
+}
+
+fn new_service_passenger() -> ServicePassenger {
+	return ServicePassenger {
+		claim: 0,
+		aboard: false,
+		seen: false,
+		walk_request: 0,
+		walk_result: 0,
+		walk_done: 0,
+		walk_x: num.zero(),
+		walk_z: num.zero()
+	}
+}
+
+fn new_carry_car() -> CarryCar {
+	return CarryCar {
+		patient: pools.nobody(),
+		owned: false,
+		phase: CARRY_NONE,
+		since: 0,
+		carried_x: num.zero(),
+		carried_z: num.zero(),
+		facing_x: num.zero(),
+		facing_z: num.zero(),
+		entrance_x: num.zero(),
+		entrance_z: num.zero(),
+		destination_x: num.zero(),
+		destination_z: num.zero(),
+		ward_found: false
+	}
+}
+
+fn clone_custody_car(x: CustodyCar) -> CustodyCar = CustodyCar { prisoner: x.prisoner, owned: x.owned, phase: x.phase, since: x.since, was_disabled: x.was_disabled, was_possessed: x.was_possessed, door_open: x.door_open, door_x: x.door_x, door_z: x.door_z, entry_x: x.entry_x, entry_z: x.entry_z, crew_held: clones.clone_list_pair_entity_int(x.crew_held) }
+
+fn become_custody_car(x, from: CustodyCar) {
+	x.prisoner = from.prisoner
+	x.owned = from.owned
+	x.phase = from.phase
+	x.since = from.since
+	x.was_disabled = from.was_disabled
+	x.was_possessed = from.was_possessed
+	x.door_open = from.door_open
+	x.door_x = from.door_x
+	x.door_z = from.door_z
+	x.entry_x = from.entry_x
+	x.entry_z = from.entry_z
+	x.crew_held = clones.clone_list_pair_entity_int(from.crew_held)
+}
+
+@c value struct ServiceHold {
+	by: u8
+}
+
+@c value struct VehicleDoor {
+	open: i8
+}
+
+@c value struct VehicleSignals {
+	beacon: i8
+	siren: i8
+}
+
+fn new_service_crew() -> ServiceCrew {
+	return ServiceCrew {
+		car: pools.nobody(),
+		since: 0
+	}
+}
+
+fn new_stand_in() -> StandIn {
+	return StandIn {
+		victim: pools.nobody(),
+		original: 0
+	}
+}
+
+fn new_vehicle_signals() -> VehicleSignals {
+	return VehicleSignals {
+		beacon: 0,
+		siren: 0
+	}
+}
+
+fn new_service_hold() -> ServiceHold {
+	return ServiceHold {
+		by: 1
+	}
+}
+
+fn new_vehicle_door() -> VehicleDoor {
+	return VehicleDoor {
+		open: 0
+	}
+}
+
+// The held-player record on a seat entity, created on first use (null: no such seat).
+fn custody_of(g: game.Game, seat: pools.Entity) -> int {
+	if !pools.alive(g.living, seat) {
+		return -1
+	}
+	let c = pools.row(g.custody_player, seat)
+	if c>=0 {
+		return c
+	}
+	return pools.put(g.custody_player, seat, new_custody_player())
+}
+
+fn service_ledger(g: game.Game) -> ServiceLedger {
+	let l = g.service_ledger
+	if l!=none {
+		return pairs.the(l)
+	}
+	g.service_ledger = new_service_ledger()
+	return pairs.the(g.service_ledger)
+}

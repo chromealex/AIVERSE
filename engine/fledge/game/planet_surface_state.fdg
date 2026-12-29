@@ -1,0 +1,55 @@
+use game/cube_sphere
+use game/game
+use game/game_state
+use game/num
+use game/outside
+use game/pairs
+use game/surface
+
+fn bind_planet_surface(g: game.Game, gs: game_state.GameState, surface_: surface.Surface?, revision: u64) {
+	let planet = pairs.the(g.planet_surface_state)
+	planet.surface = surface_
+	gs.grid.surf = surface_
+	gs.hash_.surf = surface_
+	planet.revision = revision
+}
+
+fn valid_planet_surface_corners(source: surface.Surface, corners: [i16]) -> bool {
+	if source.tab==none||len(corners)!=len(source.corners) {
+		return false
+	}
+	for b in 0..len(source.bodies) {
+		let body = source.bodies[b]
+		if !surface.has_surface(body) {
+			continue
+		}
+		let n = body.face_size
+		let cube = surface.cube_of(source, b)
+		for f in 0..6 {
+			for y in 0..n+1 {
+				for x in 0..n+1 {
+					let id = body.corner_base+cube_sphere.corner_id(cube, f, x, y)
+					if id>=len(corners) {
+						return false
+					}
+					let height = corners[id]
+					let radius = body.radius+num.ratio(height, 16)
+					if radius<=num.zero()||radius>num.of(1500) {
+						return false
+					}
+					if x==0||x==n||y==0||y==n {
+						let aliases = array(3, 0)
+						let count_ = outside.cube_sphere_corner_duplicates(cube, f, x, y, aliases)
+						for i in 0..count_ {
+							let alias = body.corner_base+aliases[i]
+							if alias>=len(corners)||corners[alias]!=height {
+								return false
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	return true
+}

@@ -1,0 +1,51 @@
+use game/game
+use game/num
+use game/pairs
+use game/pools
+use game/vehicle_controllers
+use game/vehicle_race
+use game/vehicles
+
+fn pose(g: game.Game, o: int, vehicle_: pools.Entity, d: vehicles.VehicleDrive) {
+	g.vehicle_occupant.data[o].vehicle = vehicle_
+	g.vehicle_occupant.data[o].type_ = d.type_
+	g.vehicle_occupant.data[o].position = d.controller.position
+	g.vehicle_occupant.data[o].yaw = d.controller.yaw
+	g.vehicle_occupant.data[o].speed = vehicle_controllers.vehicle_forward_speed(d.controller)
+	g.vehicle_occupant.data[o].deck = d.deck
+}
+
+// Each collision pass is consumed before the next sweep. Capture credit
+// and damage before any victim can be removed by a damage system.
+fn collision_damage(g: game.Game, rules: vehicles.DriveRules, race: vehicle_race.VehicleRace?, car: pools.Entity, s: vehicles.VehicleSweep) -> [vehicles.VehicleDamage] {
+	let d = vehicles.drive_of2(g, car)
+	let player = d!=none ? pairs.the(d).player : 0
+	let hurt: [vehicles.VehicleDamage] = []
+	for h in s.hits {
+		if h.kind==vehicles.CRASH {
+			if h.speed>rules.crash_min_speed {
+				push(hurt, vehicles.VehicleDamage { victim: h.victim, amount: (h.speed-rules.crash_min_speed)*rules.crash_damage, by: car, owner: player })
+			}
+		} else if h.speed>rules.run_over_min_speed {
+			push(hurt, vehicles.VehicleDamage { victim: h.victim, amount: (h.speed-rules.run_over_min_speed)*rules.run_over_damage, by: car, owner: player })
+		}
+	}
+	if s.impact>rules.crash_min_speed&&(race==none||vehicle_race.crash_hurts(g, pairs.the(race), car)) {
+		// racers: rules race.crashDamage
+		push(hurt, vehicles.VehicleDamage { victim: car, amount: (s.impact-rules.crash_min_speed)*rules.crash_damage, by: pools.nobody(), owner: 0 })
+	}
+	return hurt
+}
+
+fn advance(type_: vehicles.VehicleType, d: vehicles.VehicleDrive, tick: long, dt: num.Num, frame: vehicles.VehicleFrame) -> vehicle_controllers.VehicleStepResult? {
+	return vehicle_controllers.step_vehicle(type_.def, d.controller, tick, dt, frame.input, frame.contacts, vehicle_controllers.new_vehicle_performance())
+}
+
+// A suspended body still bouncing keeps the car awake (without suspension the slots are zero: the old rule).
+fn body_settled(t: vehicles.VehicleType, s: vehicle_controllers.VehicleState) -> bool {
+	if t.def.kind!=vehicle_controllers.VehicleKind.Wheeled||!vehicle_controllers.enabled(t.def.wheeled.suspension) {
+		return true
+	}
+	let b = vehicle_controllers.vehicle_body(s)
+	return b.heave_rate==num.zero()&&b.pitch_rate==num.zero()&&b.roll_rate==num.zero()
+}

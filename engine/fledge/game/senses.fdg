@@ -1,0 +1,1356 @@
+use game/clones
+use game/num
+use game/outside
+use game/pairs
+use senses as engine_senses
+use game/vec
+
+const SENSES_FULL: long = 1000
+const TICK = 0
+const BEGUN = 1
+const LAST = 2
+const NEXT_TRACE = 3
+const MINDS = 16
+const KNOWN = 18
+const POINTS = 20
+const TRACES = 22
+const LETTERS = 24
+const WORN = 26
+const HIDDEN = 28
+const WATCHERS = 4
+const NOISES = 8
+const GOALS = 10
+const TARGETS = 6
+const DISGUISES = 12
+const SPOTS = 14
+const RULES = 30
+const HEAD = 67
+
+struct SensesInput {
+	observers: [SenseAgent]
+	targets: [SenseTarget]
+	noises: [NoiseEvent]
+	candidates: [SearchCandidate]
+}
+
+struct SenseTarget {
+	id: long
+	team: long
+	position: vec.V3
+	light_milli: long
+	cover_milli: long
+	stance_milli: long
+	visibility_milli: long
+	zone: long
+	actions: [long]
+	equip_disguise: long
+	enter_hiding: long
+	exit_hiding: bool
+	leave_trail: bool
+	trail_milli: long
+}
+
+struct NoiseEvent {
+	id: long
+	source: long
+	team: long
+	position: vec.V3
+	radius: num.Num
+	loudness_milli: long
+}
+
+struct SenseAgent {
+	id: long
+	team: long
+	position: vec.V3
+	yaw: num.Num
+	eye_height: num.Num
+	sight_milli: long
+	hearing_milli: long
+	trail_milli: long
+}
+
+struct SensesConfig {
+	sight: SightConfig
+	hearing: HearingConfig
+	trail: TrailConfig
+	suspicion: SuspicionConfig
+	alert: AlertConfig
+	search: SearchConfig
+	hiding: HidingConfig
+}
+
+struct SightConfig {
+	near_range: num.Num
+	range_: num.Num
+	half_angle: num.Num
+	peripheral_range: num.Num
+	peripheral_half_angle: num.Num
+	near_milli: long
+	far_milli: long
+	peripheral_milli: long
+	min_milli: long
+	max_queries: long
+}
+
+struct HearingConfig {
+	threshold_milli: long
+	max_noises: long
+	max_queries: long
+	max_radius: num.Num
+}
+
+struct TrailConfig {
+	lifetime: long
+	range_: num.Num
+	max_markers: long
+	min_milli: long
+}
+
+struct SuspicionConfig {
+	maximum: long
+	suspicious_at: long
+	searching_at: long
+	alert_at: long
+	sight_gain: long
+	hearing_gain: long
+	trail_gain: long
+	decay_per_tick: long
+	decay_delay: long
+}
+
+struct AlertConfig {
+	radius: num.Num
+	delay: long
+	received_milli: long
+	max_pending: long
+	relay: bool
+}
+
+struct SearchConfig {
+	give_up_ticks: long
+	point_radius: num.Num
+	candidate_radius: num.Num
+	max_points: long
+}
+
+struct HidingConfig {
+	enter_range: num.Num
+}
+
+struct SenseDefinitions {
+	disguises: {long: DisguiseDef}
+	spots: {long: HidingSpot}
+}
+
+enum Awareness { Unaware, Suspicious, Searching, Alert }
+
+fn ordinal_awareness(x: Awareness) -> int {
+	return match x {
+		Unaware => 0
+		Suspicious => 1
+		Searching => 2
+		Alert => 3
+	}
+}
+
+fn awareness_of(n: int) -> Awareness {
+	if n==1 { return Awareness.Suspicious }
+	if n==2 { return Awareness.Searching }
+	if n==3 { return Awareness.Alert }
+	return Awareness.Unaware
+}
+
+struct SensesState {
+	observers: {long: ObserverState}
+	markers: [TrailMarker]
+	next_marker: long
+	alerts: [PendingAlert]
+	disguises: {long: DisguiseState}
+	hiding: {long: HidingState}
+	last_tick: long
+	initialized: bool
+}
+
+struct SensesReport {
+	perceived: [PerceivedTarget]
+	events: [SenseEvent]
+	los_queries: long
+	los_skipped: long
+	occlusion_queries: long
+	occlusion_skipped: long
+	noises_dropped: long
+}
+
+struct Asked {
+	in_: SensesInput
+}
+
+struct SenseQuestions {
+	owner: int
+}
+
+struct SenseTold {
+	at: [long]
+	row: SenseRow
+}
+
+struct SenseEvent {
+	kind: SenseEventKind
+	observer: long
+	target_: long
+	value_: long
+	extra: long
+}
+
+enum SenseEventKind { AwarenessChanged, AlertSent, AlertReceived, AlertDropped, SearchStarted, SearchUpdated, SearchPointReached, SearchFound, SearchGaveUp, DisguiseEquipped, DisguiseBlown, HidingEntered, HidingRefused, HidingExited, HidingRevealed, NoiseDropped }
+
+fn ordinal_sense_event_kind(x: SenseEventKind) -> int {
+	return match x {
+		AwarenessChanged => 0
+		AlertSent => 1
+		AlertReceived => 2
+		AlertDropped => 3
+		SearchStarted => 4
+		SearchUpdated => 5
+		SearchPointReached => 6
+		SearchFound => 7
+		SearchGaveUp => 8
+		DisguiseEquipped => 9
+		DisguiseBlown => 10
+		HidingEntered => 11
+		HidingRefused => 12
+		HidingExited => 13
+		HidingRevealed => 14
+		NoiseDropped => 15
+	}
+}
+
+fn sense_event_kind_of(n: int) -> SenseEventKind {
+	if n==1 { return SenseEventKind.AlertSent }
+	if n==2 { return SenseEventKind.AlertReceived }
+	if n==3 { return SenseEventKind.AlertDropped }
+	if n==4 { return SenseEventKind.SearchStarted }
+	if n==5 { return SenseEventKind.SearchUpdated }
+	if n==6 { return SenseEventKind.SearchPointReached }
+	if n==7 { return SenseEventKind.SearchFound }
+	if n==8 { return SenseEventKind.SearchGaveUp }
+	if n==9 { return SenseEventKind.DisguiseEquipped }
+	if n==10 { return SenseEventKind.DisguiseBlown }
+	if n==11 { return SenseEventKind.HidingEntered }
+	if n==12 { return SenseEventKind.HidingRefused }
+	if n==13 { return SenseEventKind.HidingExited }
+	if n==14 { return SenseEventKind.HidingRevealed }
+	if n==15 { return SenseEventKind.NoiseDropped }
+	return SenseEventKind.AwarenessChanged
+}
+
+struct PerceivedTarget {
+	observer: long
+	target_: long
+	level: Awareness
+	suspicion: long
+	last_known: vec.V3
+	last_known_tick: long
+	last_sense: SenseKind
+	sensed_now: bool
+	visible_now: bool
+	strength_now: long
+	searching: bool
+}
+
+enum SenseKind { None, Sight, Hearing, Trail, Alert }
+
+fn ordinal_sense_kind(x: SenseKind) -> int {
+	return match x {
+		None => 0
+		Sight => 1
+		Hearing => 2
+		Trail => 3
+		Alert => 4
+	}
+}
+
+fn sense_kind_of(n: int) -> SenseKind {
+	if n==1 { return SenseKind.Sight }
+	if n==2 { return SenseKind.Hearing }
+	if n==3 { return SenseKind.Trail }
+	if n==4 { return SenseKind.Alert }
+	return SenseKind.None
+}
+
+struct PendingAlert {
+	deliver_at: long
+	sent_at: long
+	to: long
+	from: long
+	target_: long
+	position: vec.V3
+}
+
+struct DisguiseState {
+	disguise: long
+	since: long
+	blown: bool
+}
+
+struct HidingState {
+	spot: long
+	entered_at: long
+	revealed_to: [long]
+}
+
+struct TrailMarker {
+	id: long
+	owner: long
+	team: long
+	position: vec.V3
+	placed_at: long
+	strength_milli: long
+}
+
+struct ObserverState {
+	targets: {long: AwarenessRecord}
+	search: SearchState
+}
+
+struct SearchState {
+	active: bool
+	target_: long
+	last_known: vec.V3
+	points: [SearchPoint]
+	next: long
+	started_at: long
+	deadline: long
+}
+
+struct SearchPoint {
+	candidate: long
+	spot: long
+	position: vec.V3
+}
+
+struct AwarenessRecord {
+	meter: long
+	level: Awareness
+	last_known: vec.V3
+	last_known_tick: long
+	last_stimulus: long
+	last_sense: SenseKind
+}
+
+struct SenseRow {
+	w: [long]
+}
+
+struct SearchCandidate {
+	id: long
+	position: vec.V3
+	spot: long
+}
+
+struct DisguiseDef {
+	id: long
+	factions: [long]
+	zones: [long]
+	blown_by: [long]
+	scale_milli: long
+	trespass_scale_milli: long
+}
+
+struct HidingSpot {
+	id: long
+	position: vec.V3
+	capacity: long
+}
+
+fn new_sense_event() -> SenseEvent {
+	return SenseEvent {
+		kind: SenseEventKind.AwarenessChanged,
+		observer: 0,
+		target_: 0,
+		value_: 0,
+		extra: 0
+	}
+}
+
+fn new_perceived_target() -> PerceivedTarget {
+	return PerceivedTarget {
+		observer: 0,
+		target_: 0,
+		level: Awareness.Unaware,
+		suspicion: 0,
+		last_known: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		last_known_tick: 0,
+		last_sense: SenseKind.None,
+		sensed_now: false,
+		visible_now: false,
+		strength_now: 0,
+		searching: false
+	}
+}
+
+fn new_search_point() -> SearchPoint {
+	return SearchPoint {
+		candidate: 0,
+		spot: 0,
+		position: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+	}
+}
+
+fn new_sense_row() -> SenseRow {
+	return SenseRow {
+		w: []
+	}
+}
+
+fn new_sense_agent() -> SenseAgent {
+	return SenseAgent {
+		id: 0,
+		team: 0,
+		position: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		yaw: num.zero(),
+		eye_height: num.ratio(17, 10),
+		sight_milli: 1000,
+		hearing_milli: 1000,
+		trail_milli: 1000
+	}
+}
+
+fn new_disguise_state() -> DisguiseState {
+	return DisguiseState {
+		disguise: 0,
+		since: 0,
+		blown: false
+	}
+}
+
+fn new_pending_alert() -> PendingAlert {
+	return PendingAlert {
+		deliver_at: 0,
+		sent_at: 0,
+		to: 0,
+		from: 0,
+		target_: 0,
+		position: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+	}
+}
+
+fn new_senses_input() -> SensesInput {
+	return SensesInput {
+		observers: [],
+		targets: [],
+		noises: [],
+		candidates: []
+	}
+}
+
+fn new_hiding_state() -> HidingState {
+	return HidingState {
+		spot: 0,
+		entered_at: 0,
+		revealed_to: []
+	}
+}
+
+fn new_senses_report() -> SensesReport {
+	return SensesReport {
+		perceived: [],
+		events: [],
+		los_queries: 0,
+		los_skipped: 0,
+		occlusion_queries: 0,
+		occlusion_skipped: 0,
+		noises_dropped: 0
+	}
+}
+
+fn new_hiding_config() -> HidingConfig {
+	return HidingConfig {
+		enter_range: num.ratio(3, 2)
+	}
+}
+
+fn new_suspicion_config() -> SuspicionConfig {
+	return SuspicionConfig {
+		maximum: 1000,
+		suspicious_at: 200,
+		searching_at: 500,
+		alert_at: 1000,
+		sight_gain: 60,
+		hearing_gain: 300,
+		trail_gain: 15,
+		decay_per_tick: 2,
+		decay_delay: 90
+	}
+}
+
+fn new_alert_config() -> AlertConfig {
+	return AlertConfig {
+		radius: num.of(15),
+		delay: 30,
+		received_milli: 500,
+		max_pending: 1024,
+		relay: false
+	}
+}
+
+fn new_search_state() -> SearchState {
+	return SearchState {
+		active: false,
+		target_: 0,
+		last_known: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		points: [],
+		next: 0,
+		started_at: 0,
+		deadline: 0
+	}
+}
+
+fn new_senses_state() -> SensesState {
+	return SensesState {
+		observers: {},
+		markers: [],
+		next_marker: 1,
+		alerts: [],
+		disguises: {},
+		hiding: {},
+		last_tick: 0,
+		initialized: false
+	}
+}
+
+fn new_sight_config() -> SightConfig {
+	return SightConfig {
+		near_range: num.of(2),
+		range_: num.of(20),
+		half_angle: num.ratio(1, 8),
+		peripheral_range: num.of(8),
+		peripheral_half_angle: num.ratio(1, 4),
+		near_milli: 1000,
+		far_milli: 250,
+		peripheral_milli: 400,
+		min_milli: 10,
+		max_queries: 4096
+	}
+}
+
+fn new_search_config() -> SearchConfig {
+	return SearchConfig {
+		give_up_ticks: 900,
+		point_radius: num.of(1),
+		candidate_radius: num.of(12),
+		max_points: 6
+	}
+}
+
+fn new_trail_marker() -> TrailMarker {
+	return TrailMarker {
+		id: 0,
+		owner: 0,
+		team: 0,
+		position: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		placed_at: 0,
+		strength_milli: 0
+	}
+}
+
+fn new_trail_config() -> TrailConfig {
+	return TrailConfig {
+		lifetime: 600,
+		range_: num.of(3),
+		max_markers: 1024,
+		min_milli: 20
+	}
+}
+
+fn new_hearing_config() -> HearingConfig {
+	return HearingConfig {
+		threshold_milli: 20,
+		max_noises: 32,
+		max_queries: 256,
+		max_radius: num.of(200)
+	}
+}
+
+fn new_sense_target() -> SenseTarget {
+	return SenseTarget {
+		id: 0,
+		team: 0,
+		position: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		light_milli: 1000,
+		cover_milli: 1000,
+		stance_milli: 1000,
+		visibility_milli: 1000,
+		zone: 0,
+		actions: [],
+		equip_disguise: -1,
+		enter_hiding: 0,
+		exit_hiding: false,
+		leave_trail: false,
+		trail_milli: 1000
+	}
+}
+
+fn clone_search_state(x: SearchState) -> SearchState = SearchState { active: x.active, target_: x.target_, last_known: x.last_known, points: clones.clone_list_search_point(x.points), next: x.next, started_at: x.started_at, deadline: x.deadline }
+
+fn become_search_state(x, from: SearchState) {
+	x.active = from.active
+	x.target_ = from.target_
+	x.last_known = from.last_known
+	x.points = clones.clone_list_search_point(from.points)
+	x.next = from.next
+	x.started_at = from.started_at
+	x.deadline = from.deadline
+}
+
+fn clone_trail_marker(x: TrailMarker) -> TrailMarker = TrailMarker { id: x.id, owner: x.owner, team: x.team, position: x.position, placed_at: x.placed_at, strength_milli: x.strength_milli }
+
+fn become_trail_marker(x, from: TrailMarker) {
+	x.id = from.id
+	x.owner = from.owner
+	x.team = from.team
+	x.position = from.position
+	x.placed_at = from.placed_at
+	x.strength_milli = from.strength_milli
+}
+
+fn clone_sense_target(x: SenseTarget) -> SenseTarget = SenseTarget { id: x.id, team: x.team, position: x.position, light_milli: x.light_milli, cover_milli: x.cover_milli, stance_milli: x.stance_milli, visibility_milli: x.visibility_milli, zone: x.zone, actions: x.actions[..], equip_disguise: x.equip_disguise, enter_hiding: x.enter_hiding, exit_hiding: x.exit_hiding, leave_trail: x.leave_trail, trail_milli: x.trail_milli }
+
+fn become_sense_target(x, from: SenseTarget) {
+	x.id = from.id
+	x.team = from.team
+	x.position = from.position
+	x.light_milli = from.light_milli
+	x.cover_milli = from.cover_milli
+	x.stance_milli = from.stance_milli
+	x.visibility_milli = from.visibility_milli
+	x.zone = from.zone
+	x.actions = from.actions[..]
+	x.equip_disguise = from.equip_disguise
+	x.enter_hiding = from.enter_hiding
+	x.exit_hiding = from.exit_hiding
+	x.leave_trail = from.leave_trail
+	x.trail_milli = from.trail_milli
+}
+
+fn sense_agent_with(id: long, team: long, position: vec.V3, yaw: num.Num) -> SenseAgent {
+	let it = new_sense_agent()
+	it.id = id
+	it.team = team
+	it.position = position
+	it.yaw = yaw
+	return it
+}
+
+fn search_state_with(points: [SearchPoint]) -> SearchState {
+	let it = new_search_state()
+	it.points = points
+	return it
+}
+
+fn senses_state_with(observers: {long: ObserverState}, markers: [TrailMarker], alerts: [PendingAlert], disguises: {long: DisguiseState}, hiding: {long: HidingState}) -> SensesState {
+	let it = new_senses_state()
+	it.observers = observers
+	it.markers = markers
+	it.alerts = alerts
+	it.disguises = disguises
+	it.hiding = hiding
+	return it
+}
+
+fn clone_search_point(x: SearchPoint) -> SearchPoint = SearchPoint { candidate: x.candidate, spot: x.spot, position: x.position }
+
+fn become_search_point(x, from: SearchPoint) {
+	x.candidate = from.candidate
+	x.spot = from.spot
+	x.position = from.position
+}
+
+fn new_awareness_record() -> AwarenessRecord {
+	return AwarenessRecord {
+		meter: 0,
+		level: Awareness.Unaware,
+		last_known: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		last_known_tick: 0,
+		last_stimulus: 0,
+		last_sense: SenseKind.None
+	}
+}
+
+fn new_observer_state() -> ObserverState {
+	return ObserverState {
+		targets: {},
+		search: new_search_state()
+	}
+}
+
+// The same step without LOS/occlusion geometry: everything in range is visible and unoccluded.
+fn step_senses_open(c: SensesConfig, defs: SenseDefinitions, state: SensesState, tick: long, in_: SensesInput) -> SensesReport? {
+	return step_senses(c, defs, state, tick, in_, (unused, unused2) => true, (unused, unused2) => SENSES_FULL)
+}
+
+fn words(me: SenseRow) -> [long] {
+	return me.w
+}
+
+fn sense_row_add4(me: SenseRow, s: SensesState, tick2: long) {
+	me.w[TICK] = tick2
+	me.w[BEGUN] = s.initialized ? 1 : 0
+	me.w[LAST] = s.last_tick
+	me.w[NEXT_TRACE] = s.next_marker
+	var known2 = 0
+	var points = 0
+	for key in pairs.in_order_of_keys(s.observers) {
+		known2 += len(s.observers[key].targets)
+		points += len(s.observers[key].search.points)
+	}
+	let at: [int] = [open(me, MINDS, len(s.observers), 14)]
+	let k: [int] = [open(me, KNOWN, known2, 9)]
+	let p: [int] = [open(me, POINTS, points, 5)]
+	for key in pairs.in_order_of_keys(s.observers) {
+		let q = s.observers[key].search
+		put(me, at, key, k[0], len(s.observers[key].targets), q.active, q.target_)
+		sense_row_put(me, at, q.last_known)
+		put2(me, at, p[0], len(q.points), q.next, q.started_at, q.deadline, 0)
+		for key2 in pairs.in_order_of_keys(s.observers[key].targets) {
+			put3(me, k, key2, s.observers[key].targets[key2].meter, s.observers[key].targets[key2].level)
+			sense_row_put(me, k, s.observers[key].targets[key2].last_known)
+			put4(me, k, s.observers[key].targets[key2].last_known_tick, s.observers[key].targets[key2].last_stimulus, s.observers[key].targets[key2].last_sense)
+		}
+		for x in q.points {
+			put5(me, p, x.candidate, x.spot)
+			sense_row_put(me, p, x.position)
+		}
+	}
+	at[0] = open(me, TRACES, len(s.markers), 8)
+	for m in s.markers {
+		put6(me, at, m.id, m.owner, m.team)
+		sense_row_put(me, at, m.position)
+		put7(me, at, m.placed_at, m.strength_milli)
+	}
+	at[0] = open(me, LETTERS, len(s.alerts), 8)
+	for a in s.alerts {
+		put8(me, at, a.deliver_at, a.sent_at, a.to, a.from, a.target_)
+		sense_row_put(me, at, a.position)
+	}
+	at[0] = open(me, WORN, len(s.disguises), 4)
+	for key in pairs.in_order_of_keys(s.disguises) {
+		put9(me, at, key, s.disguises[key].disguise, s.disguises[key].since, s.disguises[key].blown)
+	}
+	at[0] = open(me, HIDDEN, len(s.hiding), 5)
+	for key in pairs.in_order_of_keys(s.hiding) {
+		put10(me, at, key, s.hiding[key].spot, s.hiding[key].entered_at)
+		behind(me, at, s.hiding[key].revealed_to)
+	}
+}
+
+fn behind(me: SenseRow, at: [int], list: [long]) {
+	let from = len(me.w)
+	pairs.append(me.w, list)
+	put11(me, at, from, len(list))
+}
+
+fn put11(me: SenseRow, at: [int], v: int, v2: int) {
+	let was = at[0]
+	at[0] += 1
+	me.w[was] = word(v)
+	let was2 = at[0]
+	at[0] += 1
+	me.w[was2] = word(v2)
+}
+
+fn put10(me: SenseRow, at: [int], v: long, v2: long, v3: long) {
+	let was = at[0]
+	at[0] += 1
+	me.w[was] = word2(v)
+	let was2 = at[0]
+	at[0] += 1
+	me.w[was2] = word2(v2)
+	let was3 = at[0]
+	at[0] += 1
+	me.w[was3] = word3(v3)
+}
+
+fn put9(me: SenseRow, at: [int], v: long, v2: long, v3: long, v4: bool) {
+	let was = at[0]
+	at[0] += 1
+	me.w[was] = word2(v)
+	let was2 = at[0]
+	at[0] += 1
+	me.w[was2] = word2(v2)
+	let was3 = at[0]
+	at[0] += 1
+	me.w[was3] = word3(v3)
+	let was4 = at[0]
+	at[0] += 1
+	me.w[was4] = word4(v4)
+}
+
+fn put8(me: SenseRow, at: [int], v: long, v2: long, v3: long, v4: long, v5: long) {
+	let was = at[0]
+	at[0] += 1
+	me.w[was] = word3(v)
+	let was2 = at[0]
+	at[0] += 1
+	me.w[was2] = word3(v2)
+	let was3 = at[0]
+	at[0] += 1
+	me.w[was3] = word2(v3)
+	let was4 = at[0]
+	at[0] += 1
+	me.w[was4] = word2(v4)
+	let was5 = at[0]
+	at[0] += 1
+	me.w[was5] = word2(v5)
+}
+
+fn put7(me: SenseRow, at: [int], v: long, v2: long) {
+	let was = at[0]
+	at[0] += 1
+	me.w[was] = word3(v)
+	let was2 = at[0]
+	at[0] += 1
+	me.w[was2] = word2(v2)
+}
+
+fn put6(me: SenseRow, at: [int], v: long, v2: long, v3: long) {
+	let was = at[0]
+	at[0] += 1
+	me.w[was] = word2(v)
+	let was2 = at[0]
+	at[0] += 1
+	me.w[was2] = word2(v2)
+	let was3 = at[0]
+	at[0] += 1
+	me.w[was3] = word2(v3)
+}
+
+fn put5(me: SenseRow, at: [int], v: long, v2: long) {
+	let was = at[0]
+	at[0] += 1
+	me.w[was] = word2(v)
+	let was2 = at[0]
+	at[0] += 1
+	me.w[was2] = word2(v2)
+}
+
+fn put4(me: SenseRow, at: [int], v: long, v2: long, v3: SenseKind) {
+	let was = at[0]
+	at[0] += 1
+	me.w[was] = word3(v)
+	let was2 = at[0]
+	at[0] += 1
+	me.w[was2] = word3(v2)
+	let was3 = at[0]
+	at[0] += 1
+	me.w[was3] = word5(v3)
+}
+
+fn put3(me: SenseRow, at: [int], v: long, v2: long, v3: Awareness) {
+	let was = at[0]
+	at[0] += 1
+	me.w[was] = word2(v)
+	let was2 = at[0]
+	at[0] += 1
+	me.w[was2] = word2(v2)
+	let was3 = at[0]
+	at[0] += 1
+	me.w[was3] = word6(v3)
+}
+
+fn put2(me: SenseRow, at: [int], v: int, v2: int, v3: long, v4: long, v5: long, v6: int) {
+	let was = at[0]
+	at[0] += 1
+	me.w[was] = word(v)
+	let was2 = at[0]
+	at[0] += 1
+	me.w[was2] = word(v2)
+	let was3 = at[0]
+	at[0] += 1
+	me.w[was3] = word3(v3)
+	let was4 = at[0]
+	at[0] += 1
+	me.w[was4] = word3(v4)
+	let was5 = at[0]
+	at[0] += 1
+	me.w[was5] = word3(v5)
+	let was6 = at[0]
+	at[0] += 1
+	me.w[was6] = word7(v6)
+}
+
+fn sense_row_put(me: SenseRow, at: [int], v: vec.V3) {
+	put12(me, at, v.x, v.y, v.z)
+}
+
+fn put12(me: SenseRow, at: [int], v: num.Num, v2: num.Num, v3: num.Num) {
+	let was = at[0]
+	at[0] += 1
+	me.w[was] = word8(v)
+	let was2 = at[0]
+	at[0] += 1
+	me.w[was2] = word8(v2)
+	let was3 = at[0]
+	at[0] += 1
+	me.w[was3] = word8(v3)
+}
+
+fn put(me: SenseRow, at: [int], v: long, v2: int, v3: int, v4: bool, v5: long) {
+	let was = at[0]
+	at[0] += 1
+	me.w[was] = word2(v)
+	let was2 = at[0]
+	at[0] += 1
+	me.w[was2] = word(v2)
+	let was3 = at[0]
+	at[0] += 1
+	me.w[was3] = word(v3)
+	let was4 = at[0]
+	at[0] += 1
+	me.w[was4] = word4(v4)
+	let was5 = at[0]
+	at[0] += 1
+	me.w[was5] = word2(v5)
+}
+
+// Room for a list; what its entries point to comes behind it.
+fn open(me: SenseRow, list: int, many: int, words2: int) -> int {
+	let at = len(me.w)
+	me.w[list] = at
+	me.w[list+1] = many
+	pairs.resize(me.w, at+many*words2, 0)
+	return at
+}
+
+fn sense_row_add3(me: SenseRow, watchers: [SenseAgent], targets: [SenseTarget], noises: [NoiseEvent], goals: [SearchCandidate]) {
+	whole(me, WATCHERS, watchers)
+	whole2(me, NOISES, noises)
+	whole3(me, GOALS, goals)
+	let at: [int] = [open(me, TARGETS, len(targets), 17)]
+	for t in targets {
+		put5(me, at, t.id, t.team)
+		sense_row_put(me, at, t.position)
+		put13(me, at, t.light_milli, t.cover_milli, t.stance_milli, t.visibility_milli, t.zone)
+		behind(me, at, t.actions)
+		put14(me, at, t.equip_disguise, t.enter_hiding, t.exit_hiding, t.leave_trail, t.trail_milli)
+	}
+}
+
+fn put14(me: SenseRow, at: [int], v: long, v2: long, v3: bool, v4: bool, v5: long) {
+	let was = at[0]
+	at[0] += 1
+	me.w[was] = word2(v)
+	let was2 = at[0]
+	at[0] += 1
+	me.w[was2] = word2(v2)
+	let was3 = at[0]
+	at[0] += 1
+	me.w[was3] = word4(v3)
+	let was4 = at[0]
+	at[0] += 1
+	me.w[was4] = word4(v4)
+	let was5 = at[0]
+	at[0] += 1
+	me.w[was5] = word2(v5)
+}
+
+fn put13(me: SenseRow, at: [int], v: long, v2: long, v3: long, v4: long, v5: long) {
+	let was = at[0]
+	at[0] += 1
+	me.w[was] = word2(v)
+	let was2 = at[0]
+	at[0] += 1
+	me.w[was2] = word2(v2)
+	let was3 = at[0]
+	at[0] += 1
+	me.w[was3] = word2(v3)
+	let was4 = at[0]
+	at[0] += 1
+	me.w[was4] = word2(v4)
+	let was5 = at[0]
+	at[0] += 1
+	me.w[was5] = word2(v5)
+}
+
+fn sense_row_add2(me: SenseRow, d: SenseDefinitions) {
+	let at: [int] = [open(me, DISGUISES, len(d.disguises), 10)]
+	for key in pairs.in_order_of_keys(d.disguises) {
+		put15(me, at, key, d.disguises[key].id, d.disguises[key].scale_milli, d.disguises[key].trespass_scale_milli)
+		behind(me, at, d.disguises[key].factions)
+		behind(me, at, d.disguises[key].zones)
+		behind(me, at, d.disguises[key].blown_by)
+	}
+	at[0] = open(me, SPOTS, len(d.spots), 6)
+	for key in pairs.in_order_of_keys(d.spots) {
+		put5(me, at, key, d.spots[key].id)
+		sense_row_put(me, at, d.spots[key].position)
+		put16(me, at, d.spots[key].capacity)
+	}
+}
+
+fn put16(me: SenseRow, at: [int], v: long) {
+	let was = at[0]
+	at[0] += 1
+	me.w[was] = word3(v)
+}
+
+fn put15(me: SenseRow, at: [int], v: long, v2: long, v3: long, v4: long) {
+	let was = at[0]
+	at[0] += 1
+	me.w[was] = word2(v)
+	let was2 = at[0]
+	at[0] += 1
+	me.w[was2] = word2(v2)
+	let was3 = at[0]
+	at[0] += 1
+	me.w[was3] = word2(v3)
+	let was4 = at[0]
+	at[0] += 1
+	me.w[was4] = word2(v4)
+}
+
+fn sense_row_add(me: SenseRow, c: SensesConfig) {
+	let s = c.sight
+	let h = c.hearing
+	let t = c.trail
+	let m = c.suspicion
+	let a = c.alert
+	let q = c.search
+	let at: [int] = [RULES]
+	put17(me, at, s.near_range, s.range_, s.half_angle, s.peripheral_range, s.peripheral_half_angle, h.max_radius, t.range_, a.radius, q.point_radius, q.candidate_radius, c.hiding.enter_range)
+	put18(me, at, s.near_milli, s.far_milli, s.peripheral_milli, s.min_milli, s.max_queries, h.threshold_milli, h.max_noises, h.max_queries, t.lifetime, t.max_markers, t.min_milli)
+	put19(me, at, m.maximum, m.suspicious_at, m.searching_at, m.alert_at, m.sight_gain, m.hearing_gain, m.trail_gain, m.decay_per_tick, m.decay_delay, a.delay, a.received_milli, a.max_pending, a.relay, q.give_up_ticks, q.max_points)
+}
+
+fn put19(me: SenseRow, at: [int], v: long, v2: long, v3: long, v4: long, v5: long, v6: long, v7: long, v8: long, v9: long, v10: long, v11: long, v12: long, v13: bool, v14: long, v15: long) {
+	let was = at[0]
+	at[0] += 1
+	me.w[was] = word2(v)
+	let was2 = at[0]
+	at[0] += 1
+	me.w[was2] = word2(v2)
+	let was3 = at[0]
+	at[0] += 1
+	me.w[was3] = word2(v3)
+	let was4 = at[0]
+	at[0] += 1
+	me.w[was4] = word2(v4)
+	let was5 = at[0]
+	at[0] += 1
+	me.w[was5] = word2(v5)
+	let was6 = at[0]
+	at[0] += 1
+	me.w[was6] = word2(v6)
+	let was7 = at[0]
+	at[0] += 1
+	me.w[was7] = word2(v7)
+	let was8 = at[0]
+	at[0] += 1
+	me.w[was8] = word2(v8)
+	let was9 = at[0]
+	at[0] += 1
+	me.w[was9] = word3(v9)
+	let was10 = at[0]
+	at[0] += 1
+	me.w[was10] = word3(v10)
+	let was11 = at[0]
+	at[0] += 1
+	me.w[was11] = word2(v11)
+	let was12 = at[0]
+	at[0] += 1
+	me.w[was12] = word3(v12)
+	let was13 = at[0]
+	at[0] += 1
+	me.w[was13] = word4(v13)
+	let was14 = at[0]
+	at[0] += 1
+	me.w[was14] = word3(v14)
+	let was15 = at[0]
+	at[0] += 1
+	me.w[was15] = word3(v15)
+}
+
+fn put18(me: SenseRow, at: [int], v: long, v2: long, v3: long, v4: long, v5: long, v6: long, v7: long, v8: long, v9: long, v10: long, v11: long) {
+	let was = at[0]
+	at[0] += 1
+	me.w[was] = word2(v)
+	let was2 = at[0]
+	at[0] += 1
+	me.w[was2] = word2(v2)
+	let was3 = at[0]
+	at[0] += 1
+	me.w[was3] = word2(v3)
+	let was4 = at[0]
+	at[0] += 1
+	me.w[was4] = word2(v4)
+	let was5 = at[0]
+	at[0] += 1
+	me.w[was5] = word3(v5)
+	let was6 = at[0]
+	at[0] += 1
+	me.w[was6] = word2(v6)
+	let was7 = at[0]
+	at[0] += 1
+	me.w[was7] = word3(v7)
+	let was8 = at[0]
+	at[0] += 1
+	me.w[was8] = word3(v8)
+	let was9 = at[0]
+	at[0] += 1
+	me.w[was9] = word3(v9)
+	let was10 = at[0]
+	at[0] += 1
+	me.w[was10] = word3(v10)
+	let was11 = at[0]
+	at[0] += 1
+	me.w[was11] = word2(v11)
+}
+
+fn put17(me: SenseRow, at: [int], v: num.Num, v2: num.Num, v3: num.Num, v4: num.Num, v5: num.Num, v6: num.Num, v7: num.Num, v8: num.Num, v9: num.Num, v10: num.Num, v11: num.Num) {
+	let was = at[0]
+	at[0] += 1
+	me.w[was] = word8(v)
+	let was2 = at[0]
+	at[0] += 1
+	me.w[was2] = word8(v2)
+	let was3 = at[0]
+	at[0] += 1
+	me.w[was3] = word8(v3)
+	let was4 = at[0]
+	at[0] += 1
+	me.w[was4] = word8(v4)
+	let was5 = at[0]
+	at[0] += 1
+	me.w[was5] = word8(v5)
+	let was6 = at[0]
+	at[0] += 1
+	me.w[was6] = word8(v6)
+	let was7 = at[0]
+	at[0] += 1
+	me.w[was7] = word8(v7)
+	let was8 = at[0]
+	at[0] += 1
+	me.w[was8] = word8(v8)
+	let was9 = at[0]
+	at[0] += 1
+	me.w[was9] = word8(v9)
+	let was10 = at[0]
+	at[0] += 1
+	me.w[was10] = word8(v10)
+	let was11 = at[0]
+	at[0] += 1
+	me.w[was11] = word8(v11)
+}
+
+fn make_sense_row(w: [long]) -> SenseRow {
+	let me = new_sense_row()
+	me.w = w
+	pairs.assign(me.w, HEAD, 0)
+	me.w[NEXT_TRACE] = 1
+	return me
+}
+
+fn awareness_record(s: SensesState, observer: long, target_: long) -> AwarenessRecord? {
+	let it = observer
+	if !has(s.observers, it) {
+		return none
+	}
+	let r = target_
+	return !has(s.observers[it].targets, r) ? none : s.observers[it].targets[r]
+}
+
+fn word(v: int) -> long = v
+fn word2(v: long) -> long = v
+fn word3(v: long) -> long = v
+fn word4(v: bool) -> long = v ? 1 : 0
+fn word5(v: SenseKind) -> long = ordinal_sense_kind(v)
+fn word6(v: Awareness) -> long = ordinal_awareness(v)
+fn word7(v: int) -> long = v
+fn word8(v: num.Num) -> long = unchecked(long(num.bits(v)))
+
+fn _bits(v: num.Num) -> long = unchecked(long(num.bits(v)))
+fn _spot(w: [long], at: int) -> vec.V3 = vec.V3 { x: num.of_bits(unchecked(u64(w[at]))), y: num.of_bits(unchecked(u64(w[at+1]))), z: num.of_bits(unchecked(u64(w[at+2]))) }
+
+fn whole(me: SenseRow, list: int, from: [SenseAgent]) {
+	let at = open(me, list, 0, 0)
+	me.w[list+1] = len(from)
+	for a in from { pairs.append(me.w, [a.id, a.team, _bits(a.position.x), _bits(a.position.y), _bits(a.position.z), _bits(a.yaw), _bits(a.eye_height), a.sight_milli, a.hearing_milli, a.trail_milli]) }
+}
+fn whole2(me: SenseRow, list: int, from: [NoiseEvent]) {
+	let at = open(me, list, 0, 0)
+	me.w[list+1] = len(from)
+	for a in from { pairs.append(me.w, [a.id, a.source, a.team, _bits(a.position.x), _bits(a.position.y), _bits(a.position.z), _bits(a.radius), a.loudness_milli]) }
+}
+fn whole3(me: SenseRow, list: int, from: [SearchCandidate]) {
+	let at = open(me, list, 0, 0)
+	me.w[list+1] = len(from)
+	for a in from { pairs.append(me.w, [a.id, _bits(a.position.x), _bits(a.position.y), _bits(a.position.z), a.spot]) }
+}
+
+// What a tick told, read from its start to its end.
+struct Told {
+	told, w: [long]
+	at: int
+}
+fn _next(t: Told) -> long {
+	t.at += 1
+	return t.told[t.at-1]
+}
+fn _place(t: Told) -> vec.V3 = _spot(t.w, int(_next(t)))
+
+fn step_senses(c: SensesConfig, defs: SenseDefinitions, state: SensesState, tick: long, raw: SensesInput, los: fn(SenseAgent, SenseTarget) -> bool, occlusion: fn(SenseAgent, NoiseEvent) -> long) -> SensesReport? {
+	let row = make_sense_row([])
+	sense_row_add(row, c)
+	sense_row_add2(row, defs)
+	sense_row_add3(row, raw.observers, raw.targets, raw.noises, raw.candidates)
+	sense_row_add4(row, state, tick)
+	let n = array(len(row.w), num.zero())
+	for i in 0..len(n) { n[i] = num.of_bits(unchecked(u64(row.w[i]))) }
+	let told = engine_senses.step(engine_senses.Row { w: row.w, n: n }, (o, t) => los(raw.observers[o], raw.targets[t]), (o, x) => occlusion(raw.observers[o], raw.noises[x]))
+	if len(told)==0 { return none }
+	let t = Told { told: told, w: row.w, at: 0 }
+	let r = new_senses_report()
+	r.los_queries = int(_next(t))
+	r.los_skipped = int(_next(t))
+	r.occlusion_queries = int(_next(t))
+	r.occlusion_skipped = int(_next(t))
+	r.noises_dropped = int(_next(t))
+	for _ in 0..int(_next(t)) {
+		let e = new_sense_event()
+		e.kind = sense_event_kind_of(int(_next(t)))
+		e.observer = _next(t)
+		e.target_ = _next(t)
+		e.value_ = _next(t)
+		e.extra = _next(t)
+		push(r.events, e)
+	}
+	for _ in 0..int(_next(t)) {
+		let p = new_perceived_target()
+		p.observer = _next(t)
+		p.target_ = _next(t)
+		p.level = awareness_of(int(_next(t)))
+		p.suspicion = _next(t)
+		p.last_known = _place(t)
+		p.last_known_tick = _next(t)
+		p.last_sense = sense_kind_of(int(_next(t)))
+		p.visible_now = _next(t)!=0
+		p.strength_now = _next(t)
+		p.sensed_now = p.strength_now>0
+		p.searching = _next(t)!=0
+		push(r.perceived, p)
+	}
+	for _ in 0..len(raw.observers) {
+		let id = _next(t)
+		if !has(state.observers, id) {
+			if t.told[t.at]==0&&t.told[t.at+1]==0 {
+				t.at += 2
+				continue
+			}
+			state.observers[id] = new_observer_state()
+		}
+		let o = state.observers[id]
+		_known(t, o.targets)
+		_search(t, o.search)
+		if len(o.targets)==0&&!o.search.active { remove(state.observers, id) }
+	}
+	_markers(t, state, tick)
+	_rest(t, state)
+	state.last_tick = tick
+	state.initialized = true
+	return r
+}
+
+fn _known(t: Told, all_: {long: AwarenessRecord}) {
+	let there: {long: bool} = {}
+	for _ in 0..int(_next(t)) {
+		let id = _next(t)
+		if !has(all_, id) { all_[id] = new_awareness_record() }
+		there[id] = true
+		let r = all_[id]
+		r.meter = _next(t)
+		r.level = awareness_of(int(_next(t)))
+		r.last_known = _place(t)
+		r.last_known_tick = _next(t)
+		r.last_stimulus = _next(t)
+		r.last_sense = sense_kind_of(int(_next(t)))
+	}
+	for k in keys(all_) { if !has(there, k) { remove(all_, k) } }
+}
+
+fn _search(t: Told, q: SearchState) {
+	become_search_state(q, new_search_state())
+	q.active = _next(t)!=0
+	if !q.active { return }
+	q.target_ = _next(t)
+	q.last_known = _place(t)
+	q.next = _next(t)
+	q.started_at = _next(t)
+	q.deadline = _next(t)
+	for _ in 0..int(_next(t)) {
+		let p = new_search_point()
+		p.candidate = _next(t)
+		p.spot = _next(t)
+		p.position = _place(t)
+		push(q.points, p)
+	}
+}
+
+fn _markers(t: Told, s: SensesState, now: long) {
+	let many = int(_next(t))
+	if many>0 {
+		var skip = 0
+		let left: [TrailMarker] = []
+		for i in 0..len(s.markers) {
+			if skip<many&&t.told[t.at+skip]==i { skip += 1 } else { push(left, s.markers[i]) }
+		}
+		s.markers = left
+		t.at += many
+	}
+	s.next_marker = _next(t)
+	for _ in 0..int(_next(t)) {
+		let m = new_trail_marker()
+		m.id = _next(t)
+		m.owner = _next(t)
+		m.team = _next(t)
+		m.position = _place(t)
+		m.placed_at = now
+		m.strength_milli = _next(t)
+		push(s.markers, m)
+	}
+}
+
+fn _rest(t: Told, s: SensesState) {
+	let alerts: [PendingAlert] = []
+	for _ in 0..int(_next(t)) {
+		let a = new_pending_alert()
+		a.deliver_at = _next(t)
+		a.sent_at = _next(t)
+		a.to = _next(t)
+		a.from = _next(t)
+		a.target_ = _next(t)
+		a.position = _place(t)
+		push(alerts, a)
+	}
+	s.alerts = alerts
+	pairs.clear_map(s.disguises)
+	for _ in 0..int(_next(t)) {
+		let id = _next(t)
+		let d = new_disguise_state()
+		d.disguise = _next(t)
+		d.since = _next(t)
+		d.blown = _next(t)!=0
+		s.disguises[id] = d
+	}
+	pairs.clear_map(s.hiding)
+	for _ in 0..int(_next(t)) {
+		let id = _next(t)
+		let h = new_hiding_state()
+		h.spot = _next(t)
+		h.entered_at = _next(t)
+		for _ in 0..int(_next(t)) { push(h.revealed_to, _next(t)) }
+		s.hiding[id] = h
+	}
+}
+// deep
+// drop: next tick place known observers markers rest search sense_row_place _step

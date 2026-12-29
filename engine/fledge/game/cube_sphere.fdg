@@ -1,0 +1,57 @@
+use game/num
+use game/outside
+use game/vec
+
+fn fx_two_pi() -> num.Num = num.from_steps(411775)
+
+struct CubeSphere {
+	n: int
+	warp: [num.Num]
+}
+
+struct SphereCell {
+	face: int
+	x: int
+	y: int
+}
+
+fn new_cube_sphere() -> CubeSphere {
+	return CubeSphere {
+		n: 0,
+		warp: []
+	}
+}
+
+fn cube_sphere_with(n: int) -> CubeSphere {
+	let it = new_cube_sphere()
+	it.n = n
+	return it
+}
+
+fn edges(me: CubeSphere) -> [num.Num] {
+	return me.warp
+}
+
+fn corner_dir(me: CubeSphere, face: int, i: int, j: int) -> vec.V3 {
+	return outside.cube_sphere_dir_from_face(me, face, num.of(i), num.of(j))
+}
+
+fn face_size(me: CubeSphere) -> int {
+	return me.n
+}
+
+fn corner_id(me: CubeSphere, face: int, i: int, j: int) -> int {
+	return face*(me.n+1)*(me.n+1)+j*(me.n+1)+i
+}
+
+fn cell(me: CubeSphere, id: int) -> SphereCell {
+	return SphereCell { face: id/(me.n*me.n), x: id%(me.n*me.n)%me.n, y: id%(me.n*me.n)/me.n }
+}
+
+fn cell_id(me: CubeSphere, face: int, x: int, y: int) -> int {
+	return face*me.n*me.n+y*me.n+x
+}
+
+fn cell_count(me: CubeSphere) -> int {
+	return 6*me.n*me.n
+}

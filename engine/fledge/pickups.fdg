@@ -90,7 +90,8 @@ fn _tell(out: [long], kind: int, orb, player, value: long) {
 	push(out, value)
 }
 
-fn _move(w: [long], from, to: int) {
+// An orb goes to another place of the list. Who keeps the numbers in lists of their own moves them there too.
+fn move_words(w: [long], from, to: int) {
 	if from==to { return }
 	for k in 0..ORB { w[to+k] = w[from+k] }
 }
@@ -98,7 +99,7 @@ fn _move(w: [long], from, to: int) {
 // One tick. The orbs have room for as many more as `drops`; `next` is the number of the next. Takers are read as whole numbers, numbers
 // and bytes. Gives how many orbs there are, the next number, how many players got something, each and what, then the events; nothing if
 // something is not sound, and then the orbs are spoiled: the caller keeps its own.
-fn step[T: real.Real](n: [T], c: [long], w: [long], o: [T], h: [u32], before: int, given: long, drops: [long], places: [T], takers: [long], spots: [T], marks: [u8], tick: long) -> [long] {
+fn step[T: real.Real](n: [T], c: [long], w: [long], o: [T], h: [u32], before: int, given: long, drops: [long], places: [T], takers: [long], spots: [T], marks: [u8], tick: long, move: fn(int, int)) -> [long] {
 	let players = len(takers)/TAKER
 	let more = len(drops)/DROP
 	if more>MOST_ORBS||players>64||rules_wrong(n, c)!="" { return [] }
@@ -140,7 +141,7 @@ fn step[T: real.Real](n: [T], c: [long], w: [long], o: [T], h: [u32], before: in
 			}
 			_tell(out, PUSHED_OUT, w[0], 0, w[O_VALUE])
 			many -= 1
-			for k in 0..ORB*many { w[k] = w[k+ORB] }
+			for k in 0..many { move(ORB*k+ORB, ORB*k) }
 		}
 		if next==9223372036854775807 { return [] }
 		let at = ORB*many
@@ -229,7 +230,7 @@ fn step[T: real.Real](n: [T], c: [long], w: [long], o: [T], h: [u32], before: in
 		}
 		if !_sound_orb(w, o, h, at, last, next, low, far) { return [] }
 		last = id
-		_move(w, at, ORB*kept)
+		move(at, ORB*kept)
 		kept += 1
 	}
 	if kept>MOST_ORBS||next<1 { return [] }

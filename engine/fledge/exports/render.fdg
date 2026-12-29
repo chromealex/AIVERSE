@@ -1,6 +1,7 @@
 // C functions of the parts that belong to rendering, effects and views.
 
 use air_sky
+use ao_capture
 use ao_covers
 use ao_ahead
 use ao_build
@@ -8,10 +9,12 @@ use ao_frames
 use ao_hardware
 use ao_meshes
 use ao_passes
+use ao_policy
 use ao_ranges
 use ao_regions
 use ao_ring
 use ao_scratch
+use ao_sources
 use ao_steady
 use batch_choice
 use body_shapes
@@ -5237,3 +5240,93 @@ fn _ao_ahead(door: ptr, kernel: fn(int) -> int, ledger: fn(int, long) -> long, s
 @export(nemi_fdg_mixed_drop_look) fn mixed_drop_look(door: ptr, rooms: [mixed_rays.MixedRoom], looks: [mixed_rays.MixedLook], i: int) {
 	mixed_rays.drop_look(mixed_rays.Corners { g: gpu.Gpu { door }, rooms, looks }, i)
 }
+
+// What a scene asks of shadows in corners: ao_policy.fdg
+
+@export(nemi_fdg_ao_policy_good) fn ao_policy_good(p: ao_policy.AoPolicy) -> bool = ao_policy.good(p)
+
+@export(nemi_fdg_ao_policy_plan) fn ao_policy_plan(p: ao_policy.AoPolicy, width, height: long, supported, proven, again: bool) -> ao_policy.AoPlan = ao_policy.plan(p, width, height, supported, proven, again)
+
+@export(nemi_fdg_ao_certified) fn ao_certified(c: ao_policy.AoCertificate) -> bool = ao_policy.certified(c)
+
+@export(nemi_fdg_ao_region_good) fn ao_region_good(r: ao_policy.AoRegion) -> bool = ao_policy.region_good(r)
+
+@export(nemi_fdg_ao_region_holds) fn ao_region_holds(r: ao_policy.AoRegion, p: vec3) -> bool = ao_policy.inside(r, p)
+
+@export(nemi_fdg_ao_region_sides) fn ao_region_sides(b: vec4, heights: bool) -> bool = heights ? ao_policy.heights_good(b) : ao_policy.sides_good(b)
+
+@export(nemi_fdg_ao_region_halo) fn ao_region_halo(radius, bias, epsilon, distance, padding: f32) -> f64 = ao_policy.least_halo(radius, bias, epsilon, distance, padding)
+
+@export(nemi_fdg_ao_eye) fn ao_eye(last, now: ao_policy.AoEye, radius: f32) -> int = ao_policy.look(last, now, radius)
+
+@export(nemi_fdg_ao_tell) fn ao_tell(t: ao_policy.AoTold) -> str = ao_policy.tell(t)
+
+// Where its triangles come from: ao_sources.fdg
+
+@export(nemi_fdg_ao_holes_of) fn ao_holes_of(m: ao_sources.AoSkin, page: ao_sources.AoPage, texels: long, part: bool, opacity: f32) -> ao_build.AoHoles = ao_sources.holes_of(m, page, texels, part, opacity)
+
+@export(nemi_fdg_ao_page_rules) fn ao_page_rules(r: ao_sources.AoPageRules) -> bool = ao_sources.page_rules_good(r)
+
+@export(nemi_fdg_ao_source_of) fn ao_source_of(door: ptr, q: ao_sources.AoShapeOf, world: mat4, bindable: bool, first_good: u32, holes: ao_build.AoHoles, out: [ao_build.AoSource]) -> bool {
+	return ao_sources.source_of(gpu.Gpu { door }, q, world, bindable, first_good, holes, out)
+}
+
+@export(nemi_fdg_ao_bindable) fn ao_bindable(door: ptr, buffer: u32) -> bool = ao_sources.bindable(gpu.Gpu { door }, buffer)
+
+@export(nemi_fdg_ao_still) fn ao_still(p: ao_sources.AoStill) -> ao_sources.AoShapeOf = ao_sources.still_shape(p)
+
+@export(nemi_fdg_ao_can_bend) fn ao_can_bend(door: ptr, b: ao_sources.AoBend) -> bool = ao_sources.can_bend(gpu.Gpu { door }, b)
+
+@export(nemi_fdg_ao_corners_good) fn ao_corners_good(points: [space.Vec], order: [u32]) -> bool = ao_sources.corners_good(points, order)
+
+@export(nemi_fdg_ao_take_triangles) fn ao_take_triangles(points: [space.Vec], order: [u32], out: [space.Triangle]) {
+	ao_sources.take_triangles(points, order, out)
+}
+
+// 0: no, 1: the last tree is the one, 2: make it. `ask` 0: only whether the last tree is the one, 2: whether it is exact enough.
+@export(nemi_fdg_ao_cook) fn ao_cook(k: ao_sources.AoCooked, a: ao_sources.AoCook, ask: int) -> int = ask==1 ? ao_sources.cook(k, a) : (ask==0 ? ao_sources.known(k, a) : ao_sources.exact(k, a)) ? 1 : 0
+
+// The things that are drawn: ao_capture.fdg
+
+@export(nemi_fdg_ao_capture_rules) fn ao_capture_rules(r: ao_capture.AoCaptureRules) -> bool = ao_capture.rules_good(r)
+
+fn _ao_capture(r: ao_capture.AoCaptureRules, s: [ao_capture.AoCaptureState], n: [ao_capture.AoCaptured], shapes: [ao_capture.AoShape], keys: [u64], starts: [int], things: [ao_capture.AoThing], steady: [ao_capture.AoBefore], steady_things: [ao_capture.AoBeforeThing], moving: [ao_capture.AoBefore], moving_things: [ao_capture.AoBeforeThing]) -> ao_capture.Capture {
+	return ao_capture.Capture { r, s, n, shapes, keys, starts, things, steady, steady_things, moving, moving_things }
+}
+
+// `what`: 0 a picture begins, 1 it is given up (`more` is why), 2 all is forgotten, 3 the table of starts is new, 4 whether only solid things are drawn.
+@export(nemi_fdg_ao_capture_do) fn ao_capture_do(r: ao_capture.AoCaptureRules, s: [ao_capture.AoCaptureState], n: [ao_capture.AoCaptured], shapes: [ao_capture.AoShape], keys: [u64], starts: [int], things: [ao_capture.AoThing], steady: [ao_capture.AoBefore], steady_things: [ao_capture.AoBeforeThing], moving: [ao_capture.AoBefore], moving_things: [ao_capture.AoBeforeThing], what: int, more: long) -> bool {
+	let o = _ao_capture(r, s, n, shapes, keys, starts, things, steady, steady_things, moving, moving_things)
+	if what==0 { ao_capture.begin(o, more) } else if what==1 { ao_capture.refuse(o, int(more)) } else if what==2 { ao_capture.forget_all(o) } else if what==3 { ao_capture.relink(o) } else { return ao_capture.all_solid(o) }
+	return true
+}
+
+@export(nemi_fdg_ao_capture_add) fn ao_capture_add(r: ao_capture.AoCaptureRules, s: [ao_capture.AoCaptureState], n: [ao_capture.AoCaptured], shapes: [ao_capture.AoShape], keys: [u64], starts: [int], things: [ao_capture.AoThing], steady: [ao_capture.AoBefore], steady_things: [ao_capture.AoBeforeThing], moving: [ao_capture.AoBefore], moving_things: [ao_capture.AoBeforeThing], door: ptr, d: ao_capture.AoDrawn, holes: ao_build.AoHoles, texels: long, other: bool) -> bool {
+	return ao_capture.add(_ao_capture(r, s, n, shapes, keys, starts, things, steady, steady_things, moving, moving_things), gpu.Gpu { door }, d, holes, texels, other)
+}
+
+@export(nemi_fdg_ao_capture_lay) fn ao_capture_lay(r: ao_capture.AoCaptureRules, s: [ao_capture.AoCaptureState], n: [ao_capture.AoCaptured], shapes: [ao_capture.AoShape], keys: [u64], starts: [int], things: [ao_capture.AoThing], steady: [ao_capture.AoBefore], steady_things: [ao_capture.AoBeforeThing], moving: [ao_capture.AoBefore], moving_things: [ao_capture.AoBeforeThing], door: ptr, token: u64, other: bool, wishes: [ao_regions.AoWish], copies: [ao_regions.AoCopy]) -> int {
+	return ao_capture.lay_out(_ao_capture(r, s, n, shapes, keys, starts, things, steady, steady_things, moving, moving_things), gpu.Gpu { door }, token, other, wishes, copies)
+}
+
+@export(nemi_fdg_ao_capture_steady) fn ao_capture_steady(r: ao_capture.AoCaptureRules, s: [ao_capture.AoCaptureState], n: [ao_capture.AoCaptured], shapes: [ao_capture.AoShape], keys: [u64], starts: [int], things: [ao_capture.AoThing], steady: [ao_capture.AoBefore], steady_things: [ao_capture.AoBeforeThing], moving: [ao_capture.AoBefore], moving_things: [ao_capture.AoBeforeThing], token: long) -> long {
+	return ao_capture.steady(_ao_capture(r, s, n, shapes, keys, starts, things, steady, steady_things, moving, moving_things), token)
+}
+
+@export(nemi_fdg_ao_capture_moving) fn ao_capture_moving(r: ao_capture.AoCaptureRules, s: [ao_capture.AoCaptureState], n: [ao_capture.AoCaptured], shapes: [ao_capture.AoShape], keys: [u64], starts: [int], things: [ao_capture.AoThing], steady: [ao_capture.AoBefore], steady_things: [ao_capture.AoBeforeThing], moving: [ao_capture.AoBefore], moving_things: [ao_capture.AoBeforeThing], token: long, boxes: [ao_ranges.AoBox], poses: [u64]) -> ao_capture.AoChange {
+	return ao_capture.moving(_ao_capture(r, s, n, shapes, keys, starts, things, steady, steady_things, moving, moving_things), token, boxes, poses)
+}
+
+@export(nemi_fdg_ao_moved_good) fn ao_moved_good(m: ao_capture.AoChange, boxes: [ao_ranges.AoBox]) -> bool = ao_capture.moved_good(m, boxes)
+
+@export(nemi_fdg_ao_box_good) fn ao_box_good(b: ao_ranges.AoBox, most: f32) -> bool = ao_ranges.box_good(b, most)
+
+@export(nemi_fdg_ao_box_holds) fn ao_box_holds(b: ao_ranges.AoBox, p: vec3) -> bool = p.x>=b.low.x&&p.x<=b.high.x&&p.y>=b.low.y&&p.y<=b.high.y&&p.z>=b.low.z&&p.z<=b.high.z
+
+@export(nemi_fdg_ao_joined) fn ao_joined(a, b: ao_ranges.AoBox) -> ao_ranges.AoBox = ao_capture.joined(a, b)
+
+@export(nemi_fdg_ao_put_box) fn ao_put_box(boxes: [ao_ranges.AoBox], count: int, b: ao_ranges.AoBox) -> int = ao_capture.put_box(boxes, count, b)
+
+@export(nemi_fdg_ao_note) fn ao_note(ids: [u64], id: u64) -> bool = ao_capture.note(ids, id)
+
+@export(nemi_fdg_ao_noted) fn ao_noted(ids: [u64], id: u64) -> bool = ao_capture.noted(ids, id)

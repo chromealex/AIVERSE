@@ -1197,7 +1197,7 @@
       "dependencies": [
         "docs/bots.md",
         "engine/game/ComputerPlayer.h",
-        "engine/game/ComputerPlayerTactics.cpp"
+        "engine/fledge/game/computer_player.fdg"
       ],
       "runtime": "header",
       "linkDependencies": [],

@@ -1,0 +1,111 @@
+use game/graphs
+use game/num
+use game/outside
+use game/pairs
+use game/vec
+
+struct TrafficDetourConfig {
+	radius: int
+	step: num.Num
+	goal_tolerance: num.Num
+	max_leg: num.Num
+	samples_per_cell: int
+}
+
+fn new_traffic_detour_config() -> TrafficDetourConfig {
+	return TrafficDetourConfig {
+		radius: 24,
+		step: num.ratio(1, 4),
+		goal_tolerance: num.ratio(3, 2),
+		max_leg: num.of(2),
+		samples_per_cell: 8
+	}
+}
+
+fn _point(start: vec.V2, c: TrafficDetourConfig, n: int, r: int, i: int) -> vec.V2 {
+	return start+vec.V2 { x: num.times(c.step, i%n-r), y: num.times(c.step, i/n-r) }
+}
+
+fn _visible(c: TrafficDetourConfig, clear: fn(vec.V2) -> bool, a: vec.V2, b: vec.V2) -> bool {
+	let delta = b-a
+	let samples = max(int(num.floored(num.times(vec.length2(delta), c.samples_per_cell))+1), 1)
+	for i2 in 1..samples+1 {
+		if !clear(a+delta*num.ratio(i2, samples)) {
+			return false
+		}
+	}
+	return true
+}
+
+// Route start -> (near) goal over points where clear(Vec2) is true, 8-connected without cutting corners.
+// Empty: no route within the lattice. The first point is `start`.
+fn traffic_local_detour(start: vec.V2, goal: vec.V2, clear: fn(vec.V2) -> bool, c: TrafficDetourConfig) -> [vec.V2] {
+	let r = max(c.radius, 1)
+	let n = r*2+1
+	let count_ = n*n
+	let free: [u8] = array(count_, 0)
+	for i in 0..count_ {
+		free[i] = clear(_point(start, c, n, r, i)) ? 1 : 0
+	}
+	let origin = r*n+r
+	free[origin] = 1
+	let each_empty: [[int]] = []
+	for _ in 0..count_ { push(each_empty, []) }
+	let graph = each_empty
+	for y in 1..n-1 {
+		for x in 1..n-1 {
+			let i = y*n+x
+			if free[i]==0 {
+				continue
+			}
+			for dy in -1..1+1 {
+				for dx in -1..1+1 {
+					if dx==0&&dy==0 {
+						continue
+					}
+					let j = (y+dy)*n+x+dx
+					if free[j]!=0&&free[y*n+x+dx]!=0&&free[(y+dy)*n+x]!=0 {
+						push(graph[i], j)
+					}
+				}
+			}
+		}
+	}
+	let paths = outside.graphs_bfs(graph, origin)
+	if paths==none {
+		return []
+	}
+	var target_ = -1
+	var best = num.of(100000)
+	for i in 0..count_ {
+		if pairs.the(paths).distance[i]!=graphs.unreachable() {
+			let d = vec.square2(_point(start, c, n, r, i)-goal)
+			if d<best {
+				best = d
+				target_ = i
+			}
+		}
+	}
+	if target_<0||best>c.goal_tolerance*c.goal_tolerance {
+		return []
+	}
+	let route: [vec.V2] = []
+	var i = target_
+	while i!=origin {
+		push(route, _point(start, c, n, r, i))
+		i = pairs.the(paths).parent[i]
+	}
+	push(route, start)
+	reverse(route)
+	let simple = [start][..]
+	var i2 = 0
+	while i2+1<len(route) {
+		var j = i2+1
+		while j+1<len(route)&&vec.square2(route[j+1]-route[i2])<=c.max_leg*c.max_leg&&_visible(c, clear, route[i2], route[j+1]) {
+			j += 1
+		}
+		push(simple, route[j])
+		i2 = j
+	}
+	return simple
+}

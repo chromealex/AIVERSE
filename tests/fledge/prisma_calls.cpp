@@ -538,5 +538,5 @@ int nemiMain(int argc, char** argv) { // the platform layer of nemi_runtime has 
     if (argc > 2 && *argv[2] == 'e') return run_ends(std::atoi(argv[1]), true, 0);
     if (argc > 1) return run(argc > 2, std::atoi(argv[1]), true, 0);
     const int plain = run(false, 400, false, 0x8a7e0673u);
-    return run(true, 400, false, 0x24bfaafcu) + run_surfaces(1000, false, 0x1f536b84u) + run_ends(600, false, 0x25ae3b1du) + plain;
+    return run(true, 400, false, 0x24bfaafcu) + run_surfaces(1000, false, 0x1f536b84u) + run_ends(600, false, 0x236fe8ceu) + plain;
 }

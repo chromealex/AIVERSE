@@ -1,0 +1,8 @@
+use json_tree
+// Values of Json that stay in C++ while the script API is there: the address of one, or one that is made here.
+struct Json { at: long, tree: json_tree.Tree }
+
+fn new_json() -> Json = Json { at: 0, tree: json_tree.nothing() }
+fn at_address(at: long) -> Json = Json { at: at, tree: json_tree.nothing() }
+fn of_tree(tree: json_tree.Tree) -> Json = Json { at: 0, tree: tree }
+fn clone_json(j: Json) -> Json = Json { at: j.at, tree: j.tree }

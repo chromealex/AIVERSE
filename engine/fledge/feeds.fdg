@@ -187,7 +187,7 @@ fn sound_charge[T: real.Real](c: [long], base: T, tiers: [u32], worth: [T]) -> b
 	return true
 }
 
-fn _worth[T: real.Real](v: T) -> bool = !(v<real.whole(v, 0))&&!(real.whole(v, 1000)<v)
+fn _worth[T: real.Real](v: T) -> bool = real.in_range(v, real.whole(v, 0), real.whole(v, 1000))
 
 // A state: since when, the last tick, 8 bits each: charges, waits for the trigger to be let go, started.
 fn sound_charged(s: [u32]) -> bool {

@@ -1,0 +1,117 @@
+use game/clones
+use game/num
+use game/outside
+use game/pairs
+use game/vec
+
+const MAX_PLAYERS: int = 4096
+
+struct RouteState {
+	racers: {long: RacerProgress}
+	finishers: long
+	last_tick: long
+	initialized: bool
+}
+
+struct RacerProgress {
+	team: long
+	lap: long
+	next_gate: long
+	last_gate_tick: long
+	place: long
+	finished: bool
+}
+
+struct RouteGate {
+	id: long
+	center: vec.V3
+	normal: vec.V3
+	radius: num.Num
+}
+
+fn new_route_state() -> RouteState {
+	return RouteState {
+		racers: {},
+		finishers: 0,
+		last_tick: 0,
+		initialized: false
+	}
+}
+
+fn clone_route_state(x: RouteState) -> RouteState = RouteState { racers: clones.clone_map_long_racer_progress(x.racers), finishers: x.finishers, last_tick: x.last_tick, initialized: x.initialized }
+
+fn become_route_state(x, from: RouteState) {
+	x.racers = clones.clone_map_long_racer_progress(from.racers)
+	x.finishers = from.finishers
+	x.last_tick = from.last_tick
+	x.initialized = from.initialized
+}
+
+fn clone_racer_progress(x: RacerProgress) -> RacerProgress = RacerProgress { team: x.team, lap: x.lap, next_gate: x.next_gate, last_gate_tick: x.last_gate_tick, place: x.place, finished: x.finished }
+
+fn become_racer_progress(x, from: RacerProgress) {
+	x.team = from.team
+	x.lap = from.lap
+	x.next_gate = from.next_gate
+	x.last_gate_tick = from.last_gate_tick
+	x.place = from.place
+	x.finished = from.finished
+}
+
+fn clone_route_gate(x: RouteGate) -> RouteGate = RouteGate { id: x.id, center: x.center, normal: x.normal, radius: x.radius }
+
+fn become_route_gate(x, from: RouteGate) {
+	x.id = from.id
+	x.center = from.center
+	x.normal = from.normal
+	x.radius = from.radius
+}
+
+fn racers(s: RouteState) -> [long] {
+	let out: [long] = array(7*len(s.racers), 0)
+	var w = 0
+	for key in pairs.in_order_of_keys(s.racers) {
+		out[w] = key
+		out[w+1] = s.racers[key].team
+		out[w+2] = s.racers[key].lap
+		out[w+3] = s.racers[key].next_gate
+		out[w+4] = s.racers[key].last_gate_tick
+		out[w+5] = s.racers[key].place
+		out[w+6] = s.racers[key].finished ? 1 : 0
+		w += 7
+	}
+	return out
+}
+
+fn row2(s: RouteState) -> [long] {
+	return words(s.finishers, s.last_tick, s.initialized)
+}
+
+fn words(v: long, v2: long, v3: bool) -> [long] {
+	return [v, v2, v3 ? 1 : 0]
+}
+
+fn make_route(racers2: [pairs.Pair[long, long]]) -> RouteState? {
+	let s = new_route_state()
+	if len(racers2)>MAX_PLAYERS {
+		return none
+	}
+	for row in racers2 {
+		var so = row.a<=0||row.b<=0
+		if !so {
+			if has(s.racers, row.a) { return none }
+			s.racers[row.a] = RacerProgress { team: row.b, lap: 0, next_gate: 0, last_gate_tick: 0, place: 0, finished: false }
+		}
+		if so {
+			return none
+		}
+	}
+	if !valid(s) {
+		return none
+	}
+	return s
+}
+
+fn valid(s: RouteState) -> bool {
+	return outside.objectives_sound_route(row2(s), racers(s))
+}

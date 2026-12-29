@@ -648,12 +648,10 @@ add_library(nemi_game STATIC
     engine/game/GameCoreAccess.cpp
     engine/game/LiveEdits.cpp
     engine/game/Planets.cpp
-    engine/game/Economy.cpp
     engine/game/Units.cpp
     engine/game/ProjectilePrograms.cpp
     engine/game/Combat.cpp
     engine/game/SharedMatch.cpp
-    engine/game/World.cpp
     engine/game/Vision.cpp
     engine/game/FogMemory.cpp
     engine/game/Triggers.cpp
@@ -698,6 +696,9 @@ if(NOT NEMI_GAME_WITH_VOXEL_SYSTEMS)
     target_compile_definitions(nemi_game PUBLIC NEMI_GAME_NO_VOXEL_SYSTEMS=1)
 endif()
 target_link_libraries(nemi_game PUBLIC nemi_engine nemi_fledge)
+# The systems of a match are a Fledge library of their own (engine/fledge/game, docs/fledge/world.md).
+target_sources(nemi_game PRIVATE engine/game/fledge/MatchCrossing.cpp engine/game/fledge/MatchSession.cpp)
+nemi_fledge_add_c(nemi_game nemi_game_fdg ${PROJECT_SOURCE_DIR}/engine/game/fledge/generated/nemi_game_fdg.c)
 # Shared recurring work policy for data-driven population decisions.
 # The one vehicle system of every host (docs/driving.md, AGENTS.md "no genre split"): components, the per-tick step,
 # the race adapter. The grid-map host (engine/game/Driving.cpp) and the metre-map host (engine/actor/ActorVehicles.cpp)
@@ -825,7 +826,6 @@ if((NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND (NEMI_BUILD_TESTS OR NEMI_NAT
 endif()
 # agent-mech: mechanics of the top-100 strategy games plan (stances, transports, ...)
 file(GLOB NEMI_MECH_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/engine/game/Mech*.cpp)
-list(REMOVE_ITEM NEMI_MECH_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/engine/game/MechAI.cpp")
 target_sources(nemi_game PRIVATE ${NEMI_MECH_SOURCES} engine/game/Save.cpp engine/game/Campaign.cpp   # + save states, campaigns
     engine/game/Strategic.cpp engine/game/StrategicDiplomacy.cpp)   # strategic map: provinces, armies, battles on GameCore
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
@@ -898,16 +898,14 @@ endfunction()
 # host, registered controllers, AI presets and save archive remain linked.
 nemi_game_module(NEMI_GAME_WITH_COMPUTER_PLAYER "Include built-in computer-player decision policy"
     engine/game/disabled/ComputerPlayer.cpp
-    engine/game/ComputerPlayer.cpp engine/game/ComputerPlayerOriginals.cpp
-    engine/game/ComputerPlayerFidelity.cpp engine/game/ComputerPlayerTerrain.cpp
-    engine/game/ComputerPlayerTactics.cpp engine/game/MechAI.cpp)
+    engine/game/ComputerPlayer.cpp engine/game/ComputerPlayerTerrain.cpp)
 if(NOT NEMI_GAME_WITH_COMPUTER_PLAYER)
     target_compile_definitions(nemi_game PUBLIC NEMI_GAME_NO_BUILTIN_COMPUTER_PLAYER=1)
 endif()
 
 # Every game: hypnotised sends, per point counters and the controller registry. Controllers of concrete games
 # register from the game's native modules (games/<game>/native).
-target_sources(nemi_game PRIVATE engine/game/Hypnosis.cpp engine/game/AIControllers.cpp)
+target_sources(nemi_game PRIVATE engine/game/AIControllers.cpp)
 
 # Localization: string tables, plurals, language choice (presentation only, no sim dependency).
 # Project tools read JSON directly. Only the game adapter needs typed rules.
@@ -1642,7 +1640,8 @@ target_sources(nemi_fx PRIVATE engine/fx/SpectraFxFiles.cpp engine/fx/SpectraFxG
 # Genre-neutral pooled GPU emitter resource groups with shared CPU fallback.
 target_sources(nemi_fx PRIVATE engine/fx/fledge/CueScheduler.cpp engine/fx/fledge/GraphPool.cpp
                                  engine/fx/fledge/GpuArena.cpp engine/fx/fledge/GpuEmitter.cpp engine/fx/fledge/HybridPlayback.cpp
-                                 engine/fx/fledge/EntityEffects.cpp engine/fx/fledge/Surroundings.cpp)
+                                 engine/fx/fledge/EntityEffects.cpp engine/fx/fledge/Surroundings.cpp
+                                 engine/fx/fledge/GpuGas.cpp engine/fx/fledge/VolumePictures.cpp)
 target_link_libraries(nemi_fx PUBLIC nemi_engine nemi_shader_graph)
 # SpectraFX is the official public name; retain nemi_fx for existing clients.
 add_library(NEMI::spectrafx ALIAS nemi_fx)
@@ -2594,6 +2593,7 @@ set(NEMI_RUNTIME_SRC
     engine/render/RtScene.cpp
     engine/render/RtReflections.cpp
     engine/render/RtDeform.cpp
+    engine/render/AoCapture.cpp
     engine/render/RtDenoise.cpp
     engine/render/ImGuiLayer.cpp)
 # PRISMA post-processing: runtime / independent GPU-free policy and catalog
@@ -3932,7 +3932,7 @@ if(NEMI_BUILD_TESTS)
     target_sources(nemi_tests PRIVATE ${NEMI_RENDERER3D_PASSES}
         ${NEMI_RENDERER3D_MODEL_PASSES} engine/render/RtMaterials.cpp engine/render/Lights.cpp
         engine/render/Renderer3DReflect.cpp engine/render/Renderer3DMirror.cpp engine/render/Renderer3DProbes.cpp engine/render/Renderer3DTrace.cpp engine/render/Prisma.cpp engine/render/PhysicalSky.cpp engine/render/LocalFog.cpp engine/render/WeatherVolumes.cpp engine/render/GeometryScene.cpp
-        engine/render/Renderer3DRayTracing.cpp engine/render/RtScene.cpp engine/render/RtReflections.cpp engine/render/RtDenoise.cpp engine/render/RtDeform.cpp)
+        engine/render/Renderer3DRayTracing.cpp engine/render/RtScene.cpp engine/render/RtReflections.cpp engine/render/RtDenoise.cpp engine/render/RtDeform.cpp engine/render/AoCapture.cpp)
     target_sources(nemi_tests PRIVATE engine/render/PrismaScreenLighting.cpp)   # LENS per-camera PostFx pool test
     target_sources(nemi_tests PRIVATE engine/render/BakedLighting.cpp engine/render/Renderer3DBaked.cpp
         engine/render/Renderer3DFeedback.cpp engine/render/Renderer3DVirtualShadows.cpp
@@ -4362,7 +4362,7 @@ target_sources(nemi_game PRIVATE engine/game/GridFields.cpp engine/game/GridFiel
 # extraction raids (agent-extraction): match loop, extraction points, raid inventory, interactables, receipts, bot, Lua `raid`
 target_sources(nemi_game PRIVATE engine/game/RaidQueries.cpp)
 nemi_game_module(NEMI_GAME_WITH_RAID "Include extraction match lifecycle (rules \"raid\")"
-    engine/game/disabled/Raid.cpp engine/game/Raid.cpp engine/game/RaidData.cpp engine/game/RaidBot.cpp engine/game/RaidApi.cpp)
+    engine/game/disabled/Raid.cpp engine/game/Raid.cpp engine/game/RaidData.cpp engine/game/RaidApi.cpp)
 target_sources(nemi_game PRIVATE engine/game/DrivingApi.cpp engine/game/ServicesApi.cpp engine/game/Prompts.cpp engine/game/PromptApi.cpp)
 nemi_game_module(NEMI_GAME_WITH_COMMERCE "Include city commerce (rules \"commerce\")"
     engine/game/disabled/Commerce.cpp engine/game/Commerce.cpp engine/game/CommerceApi.cpp)
@@ -9338,7 +9338,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME lumaweave_hybrid_ao_geometry_cooker COMMAND nemi_lumaweave_hybrid_ao_geometry_cooker_test)
     set_tests_properties(lumaweave_hybrid_ao_geometry_cooker PROPERTIES LABELS "Lighting;LumaWeave;HybridTracing")
 
-    add_executable(nemi_lumaweave_hybrid_ao_gpu_layout_test tests/render/lumaweave_hybrid_ao_gpu_layout.cpp engine/render/RtDeform.cpp)
+    add_executable(nemi_lumaweave_hybrid_ao_gpu_layout_test tests/render/lumaweave_hybrid_ao_gpu_layout.cpp engine/render/RtDeform.cpp engine/render/AoCapture.cpp)
     target_include_directories(nemi_lumaweave_hybrid_ao_gpu_layout_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(nemi_lumaweave_hybrid_ao_gpu_layout_test PRIVATE nemi_engine)
     add_test(NAME lumaweave_hybrid_ao_gpu_layout COMMAND nemi_lumaweave_hybrid_ao_gpu_layout_test)
@@ -9369,6 +9369,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_hybrid_ao_scene_policy_test tests/render/hybrid_ao_scene_policy.cpp)
     target_include_directories(nemi_hybrid_ao_scene_policy_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_hybrid_ao_scene_policy_test PRIVATE cxx_std_20)
+    target_link_libraries(nemi_hybrid_ao_scene_policy_test PRIVATE nemi_engine)
     add_test(NAME hybrid_ao_scene_policy COMMAND nemi_hybrid_ao_scene_policy_test)
     set_tests_properties(hybrid_ao_scene_policy PROPERTIES LABELS "Lighting;LumaWeave;HybridTracing")
 
@@ -10614,6 +10615,7 @@ endif()
 # MARKUP frame-tagged conservative UI geometry coverage.
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_markup_ui_coverage_tests tests/markup/markup_ui_coverage.cpp)
+    target_link_libraries(nemi_markup_ui_coverage_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_ui_coverage_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_ui_coverage_tests PRIVATE cxx_std_20)
     add_test(NAME markup_ui_coverage COMMAND nemi_markup_ui_coverage_tests)
@@ -10623,6 +10625,7 @@ endif()
 # MARKUP native UI-layer alpha decoder and bounded statistics (portable).
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_markup_alpha_stats_tests tests/markup/markup_alpha_stats.cpp)
+    target_link_libraries(nemi_markup_alpha_stats_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_alpha_stats_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_alpha_stats_tests PRIVATE cxx_std_20)
     add_test(NAME markup_alpha_stats COMMAND nemi_markup_alpha_stats_tests)
@@ -10632,6 +10635,7 @@ endif()
 # MARKUP shared UNORM8 channel decoder and reactive-mask statistics.
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_markup_reactive_stats_tests tests/markup/markup_reactive_stats.cpp)
+    target_link_libraries(nemi_markup_reactive_stats_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_reactive_stats_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_reactive_stats_tests PRIVATE cxx_std_20)
     add_test(NAME markup_reactive_stats COMMAND nemi_markup_reactive_stats_tests)
@@ -10641,6 +10645,7 @@ endif()
 # MARKUP frame-scoped PRISMA execution evidence (portable).
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_markup_post_execution_tests tests/markup/markup_post_execution.cpp)
+    target_link_libraries(nemi_markup_post_execution_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_post_execution_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_post_execution_tests PRIVATE cxx_std_20)
     add_test(NAME markup_post_execution COMMAND nemi_markup_post_execution_tests)
@@ -10650,6 +10655,7 @@ endif()
 # MARKUP Studio drawable capture slot and frame identity (portable).
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_markup_studio_capture_tests tests/markup/markup_studio_capture.cpp)
+    target_link_libraries(nemi_markup_studio_capture_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_studio_capture_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_studio_capture_tests PRIVATE cxx_std_20)
     target_link_libraries(nemi_markup_studio_capture_tests PRIVATE Threads::Threads)
@@ -10660,12 +10666,14 @@ endif()
 # MARKUP Studio-only owner lease (portable).
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_markup_agent_journal_tests tests/markup/markup_agent_journal.cpp)
+    target_link_libraries(nemi_markup_agent_journal_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_agent_journal_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_agent_journal_tests PRIVATE cxx_std_20)
     target_link_libraries(nemi_markup_agent_journal_tests PRIVATE nemi_editor_fledge)
     add_test(NAME markup_agent_journal COMMAND nemi_markup_agent_journal_tests)
     set_tests_properties(markup_agent_journal PROPERTIES LABELS "MARKUP;EDITOR")
     add_executable(nemi_markup_fresh_recheck_tests tests/markup/markup_fresh_recheck.cpp)
+    target_link_libraries(nemi_markup_fresh_recheck_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_fresh_recheck_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_fresh_recheck_tests PRIVATE cxx_std_20)
     add_test(NAME markup_fresh_recheck COMMAND nemi_markup_fresh_recheck_tests)
@@ -10683,11 +10691,13 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME markup_drawing_input COMMAND nemi_markup_drawing_input_tests)
     set_tests_properties(markup_drawing_input PROPERTIES LABELS "MARKUP;INPUT")
     add_executable(nemi_markup_view_tests tests/markup/markup_view.cpp)
+    target_link_libraries(nemi_markup_view_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_view_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_view_tests PRIVATE cxx_std_20)
     add_test(NAME markup_view COMMAND nemi_markup_view_tests)
     set_tests_properties(markup_view PROPERTIES LABELS "MARKUP;INPUT")
     add_executable(nemi_markup_agent_review_tests tests/markup/markup_agent_review.cpp)
+    target_link_libraries(nemi_markup_agent_review_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_agent_review_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_agent_review_tests PRIVATE cxx_std_20)
     add_test(NAME markup_agent_review COMMAND nemi_markup_agent_review_tests)
@@ -10699,6 +10709,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME markup_history COMMAND nemi_markup_history_tests)
     set_tests_properties(markup_history PROPERTIES LABELS "MARKUP;EDITOR")
     add_executable(nemi_markup_frame_delivery_tests tests/markup/markup_frame_delivery.cpp)
+    target_link_libraries(nemi_markup_frame_delivery_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_frame_delivery_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_frame_delivery_tests PRIVATE cxx_std_20)
     add_test(NAME markup_frame_delivery COMMAND nemi_markup_frame_delivery_tests)
@@ -10710,11 +10721,13 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME markup_native_identity COMMAND nemi_markup_native_identity_tests)
     set_tests_properties(markup_native_identity PROPERTIES LABELS "MARKUP;EDITOR;LIVEPATCH")
     add_executable(nemi_markup_reviewed_draft_tests tests/markup/markup_reviewed_draft.cpp)
+    target_link_libraries(nemi_markup_reviewed_draft_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_reviewed_draft_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_reviewed_draft_tests PRIVATE cxx_std_20)
     add_test(NAME markup_reviewed_draft COMMAND nemi_markup_reviewed_draft_tests)
     set_tests_properties(markup_reviewed_draft PROPERTIES LABELS "MARKUP;EDITOR;LIVEPATCH")
     add_executable(nemi_markup_object_authority_tests tests/markup/markup_object_authority.cpp)
+    target_link_libraries(nemi_markup_object_authority_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_object_authority_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_object_authority_tests PRIVATE cxx_std_20)
     add_test(NAME markup_object_authority COMMAND nemi_markup_object_authority_tests)
@@ -10724,6 +10737,7 @@ endif()
 # MARKUP local Object transaction review gates (portable, actual shared Session).
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_markup_object_outcome_tests tests/markup/markup_object_outcome.cpp)
+    target_link_libraries(nemi_markup_object_outcome_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_object_outcome_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_object_outcome_tests PRIVATE cxx_std_20)
     add_test(NAME markup_object_outcome COMMAND nemi_markup_object_outcome_tests)
@@ -10739,6 +10753,7 @@ endif()
 # MARKUP same-pause frame refresh lifecycle (portable).
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_markup_refresh_tests tests/markup/markup_refresh.cpp)
+    target_link_libraries(nemi_markup_refresh_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_refresh_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_refresh_tests PRIVATE cxx_std_20)
     add_test(NAME markup_refresh COMMAND nemi_markup_refresh_tests)
@@ -10748,6 +10763,7 @@ endif()
 # MARKUP Scene document/camera capture identity (portable).
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_markup_scene_capture_tests tests/markup/markup_scene_capture.cpp)
+    target_link_libraries(nemi_markup_scene_capture_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_scene_capture_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_scene_capture_tests PRIVATE cxx_std_20)
     target_link_libraries(nemi_markup_scene_capture_tests PRIVATE Threads::Threads)
@@ -10758,6 +10774,7 @@ endif()
 # MARKUP developer-edit authoring (LivePatch Object payloads) and history thread.
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_markup_edits_tests tests/markup/markup_edits.cpp)
+    target_link_libraries(nemi_markup_edits_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_edits_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_edits_tests PRIVATE cxx_std_20)
     add_test(NAME markup_edits COMMAND nemi_markup_edits_tests)
@@ -10777,6 +10794,7 @@ endif()
 # MARKUP local clip diagnostic counters (portable, no GPU).
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_markup_perf_tests tests/markup/markup_perf.cpp)
+    target_link_libraries(nemi_markup_perf_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_perf_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_perf_tests PRIVATE cxx_std_20)
     add_test(NAME markup_perf COMMAND nemi_markup_perf_tests)
@@ -10786,6 +10804,7 @@ endif()
 # MARKUP short clip ring buffer.
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_markup_clip_tests tests/markup/markup_clip.cpp)
+    target_link_libraries(nemi_markup_clip_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_clip_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_clip_tests PRIVATE cxx_std_20)
     add_test(NAME markup_clip COMMAND nemi_markup_clip_tests)

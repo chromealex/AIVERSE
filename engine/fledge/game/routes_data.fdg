@@ -1,0 +1,117 @@
+use game/call
+use game/num
+use game/outside
+use game/packet
+use game/pairs
+use game/vec
+
+struct RouteDef {
+	from: str
+	to: str
+	points: [vec.V2]
+	offsets: [[num.Num]]
+	lines: [[vec.V2]]
+	zones: [u32]
+	slowdown: [num.Num]
+	blockers: [str]
+	coverage: [pairs.Pair[str, [num.Num]]]
+	flying: bool
+}
+
+struct RouteRules {
+	lines: int
+	column_padding: num.Num
+	fly_column_padding: num.Num
+	trim_: num.Num
+	smooth: int
+	in_out: num.Num
+	jitter: num.Num
+	fade: num.Num
+	coverage_step: num.Num
+	groups: bool
+	row_spacing: num.Num
+	fly_row_spacing: num.Num
+	fly_all: bool
+	fly_single: bool
+}
+
+struct ScreenDef {
+	enabled: bool
+	size: vec.V2
+	center: vec.V2
+	left: num.Num
+	right: num.Num
+	top: num.Num
+	bottom: num.Num
+	smooth: num.Num
+}
+
+fn new_route_def() -> RouteDef {
+	return RouteDef {
+		from: "",
+		to: "",
+		points: [],
+		offsets: [],
+		lines: [],
+		zones: [],
+		slowdown: [],
+		blockers: [],
+		coverage: [],
+		flying: false
+	}
+}
+
+fn new_screen_def() -> ScreenDef {
+	return ScreenDef {
+		enabled: false,
+		size: vec.V2 { x: num.zero(), y: num.zero() },
+		center: vec.V2 { x: num.zero(), y: num.zero() },
+		left: num.zero(),
+		right: num.zero(),
+		top: num.zero(),
+		bottom: num.zero(),
+		smooth: num.of(10)
+	}
+}
+
+fn route(from: packet.Unpacked) -> RouteDef {
+	let r = new_route_def()
+	let at_from = [r.from]
+	let at_to = [r.to]
+	outside.packet_op_call(from, at_from, at_to, r.points)
+	r.from = at_from[0]
+	r.to = at_to[0]
+	pairs.resize_with(r.offsets, int(outside.packet_get_(from)/8), () => array(8, num.zero()))
+	for all_ in r.offsets {
+		outside.packet_op_call2(from, all_)
+	}
+	let at_flying = [r.flying]
+	outside.packet_op_call3(from, r.zones, r.slowdown, r.lines, r.blockers, r.coverage, at_flying)
+	r.flying = at_flying[0]
+	return r
+}
+
+// Lane offset label of line k: even lines to the left (-1, -2, ...), odd to the right (+1, +2, ...), so sorting by
+// |offset| keeps the line order (GameCore::lanesBetween).
+fn route_line_offset(k: int) -> int {
+	return k%2==0 ? -(k/2+1) : k/2+1
+}
+
+fn numbers(p: packet.Packed) -> call.Items {
+	return outside.call_items3(p.n)
+}
+
+// The offsets go as one list, eight for each point.
+fn pack(to: packet.Packed, r: RouteDef) {
+	outside.packet_op_call4(to, r.from, r.to, r.points, len(r.offsets)*8)
+	for all_ in r.offsets {
+		outside.packet_op_call5(to, all_)
+	}
+	outside.packet_op_call6(to, r.zones, r.slowdown, r.lines, r.blockers, r.coverage, r.flying)
+}
+
+fn packed(r: RouteDef) -> packet.Packed {
+	let out = packet.new_packed()
+	pack(out, r)
+	return out
+}

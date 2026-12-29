@@ -82,14 +82,9 @@ void drivingLoadMap(Simulation& sim, const Json& map, const Json& roadTypes = Js
 int drivingDeckOf(Simulation& sim, Entity vehicle);
 int drivingDeckIndex(Simulation& sim, const std::string& id);
 Real drivingHeight(Simulation& sim, Entity vehicle);
-bool drivingSetDeck(Simulation& sim, Entity vehicle, int deck);
 // takes a just spawned vehicle unit now (instead of at its next tick), rolling forward at `speed` m/s (traffic)
-bool drivingAdopt(Simulation& sim, GameCore& m, Entity e, Real speed);
 // The vehicle the enter key of this hero would take now (the nearest free one in reach, locked or not), or null.
 Entity drivingEnterTarget(Simulation& sim, GameCore& m, Entity hero);
-bool drivingPoliceExit(Simulation& sim, GameCore& m, Entity hero);   // the police pull the hero out of a slow car (false: too fast)
-bool drivingCommand(Simulation& sim, GameCore& m, const Command& cmd);   // true: kCmdDirectControlEnter handled
-void tickDriving(Simulation& sim, GameCore& m);   // after the directly controlled heroes moved
 void drivingLoadRace(Simulation& sim, const Json& rules, const Json& map);   // after loadMap; throws readable errors
 // Races (rules "race" + map "race", docs/races.md): racer i + 1 is the i-th car of the map (entity order) and
 // belongs to player i + 1 (bots and players without a hero race with the race bot). drivingRacing: this map has a race.

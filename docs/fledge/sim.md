@@ -375,6 +375,9 @@ The owner decided on 2026-12-29 to move the rest first and to tune afterwards, b
 
 ## Differences
 
+- In the float mode what is not a number is refused by the checks of settings and states, as the C++ did: ask `real.in_range` and `real.at_most`, not
+  `!(x<low)&&!(high<x)`, which is true of it. Where the C++ asked only for what lies outside (`x<low||x>high`: the state of a moving body, recoil, the grip of a
+  road), it still passes.
 - Baked textures: a ray that meets an edge of two triangles at the same distance may take the other triangle than the C++ took. One texel in 4000 random documents.
 - A rule file with several faults may be refused for another of them than before. With one fault the text is the same.
 - In a file of LIQUA a number with an exponent, one that is too large and a fault of a flood come back as the text of an error with its place (`liqua.volumes[0]: ...`);

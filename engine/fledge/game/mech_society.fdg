@@ -1,0 +1,399 @@
+use game/chance
+use game/command
+use game/components
+use game/events
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/helpers
+use game/map_grid
+use game/mech
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/sides
+use game/simulation
+use game/vec
+
+struct Birth {
+	home: pools.Entity
+	type_: int
+	owner: int
+}
+
+struct Go {
+	e: pools.Entity
+	o: components.Order
+}
+
+fn apply_mech_society_command(g: game.Game, cmd: command.Command) -> bool {
+	let gs = game_core.state(g)
+	if cmd.type_==components.CMD_BOUNTY {
+		if !pairs.the(g.core.rules).mech.autonomy {
+			return true
+		}
+		let res = int(cmd.param&0xFF)
+		let reward = num.of(cmd.param>>8)
+		if res>=len(pairs.the(g.core.rules).resources)||reward<=num.zero()||sides.of(g, g.player_economy, cmd.player).stock[res]<reward {
+			return true
+		}
+		let b = mech.new_bounty()
+		b.player = cmd.player
+		b.res = res
+		b.reward = reward
+		b.pos = helpers.flat(cmd.point)
+		if pools.alive(g.living, cmd.target_)&&pools.has(g.unit, cmd.target_)&&game_core.hostile(g, cmd.player, g.owner.data[pools.row(g.owner, cmd.target_)].player) {
+			b.target_ = cmd.target_
+			b.pos = g.transform.data[pools.row(g.transform, cmd.target_)].pos
+		}
+		if len(gs.mech.bounties)<64 {
+			push(gs.mech.bounties, mech.clone_bounty(b))
+		}
+		return true
+	} else {
+		return false
+	}
+}
+
+fn staff_fraction(g: game.Game, e: pools.Entity) -> num.Num {
+	let need = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_].mech.staff
+	if need<=0 {
+		return num.one()
+	}
+	let tp = pools.find(g.transport, e)
+	let have = tp!=none ? len(pairs.the(tp).cargo) : 0
+	return num.part(num.of(min(have, need)), need)
+}
+
+fn mech_powered(g: game.Game, player: int, at: vec.V3) -> bool {
+	let ok_: [bool] = [false]
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let t = pools.row_at(g.transform, e.index)
+		if t<0 { continue }
+		if ok_[0]||g.owner.data[o].player!=player||g.unit.data[i].hp<=num.zero()||(g.unit.data[i].flags&components.UNIT_UNDER_CONSTRUCTION)!=0 {
+			continue
+		}
+		let r = pairs.the(g.core.rules).types[g.unit.data[i].type_].mech.power_field
+		if r>num.zero()&&helpers.dist2_d(g.transform.data[t].pos, at)<=r {
+			ok_[0] = true
+		}
+	}
+	return ok_[0]
+}
+
+fn mech_income_mult(g: game.Game, e: pools.Entity) -> num.Num {
+	return pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_].mech.staff>0 ? staff_fraction(g, e) : num.one()
+}
+
+fn mech_switched_off(g: game.Game, e: pools.Entity) -> bool {
+	let mt = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_].mech
+	if mt.needs_power&&!mech_powered(g, g.owner.data[pools.row(g.owner, e)].player, g.transform.data[pools.row(g.transform, e)].pos) {
+		return true
+	}
+	if mt.staff>0&&staff_fraction(g, e)==num.zero() {
+		return true
+	}
+	return false
+}
+
+fn _step(g: game.Game, o: int, t: int, foe: [pools.Entity], fd: [num.Num], x: pools.Entity) {
+	if !pools.has(g.unit, x)||g.unit.data[pools.row(g.unit, x)].hp<=num.zero()||!game_core.hostile(g, g.owner.data[o].player, g.owner.data[pools.row(g.owner, x)].player) {
+		return
+	}
+	let d = helpers.dist2_d(g.transform.data[pools.row(g.transform, x)].pos, g.transform.data[t].pos)
+	if !(foe[0].index!=4294967295)||d<fd[0]||d==fd[0]&&x.index<foe[0].index {
+		foe[0] = x
+		fd[0] = d
+	}
+}
+
+fn _each_unit(g: game.Game, bs: [mech.Bounty], go: [Go], gs: game_state.GameState, e: pools.Entity, u: int, o: int, t: int) {
+	let ut = pairs.the(g.core.rules).types[g.unit.data[u].type_]
+	if !ut.mech.autonomous||g.unit.data[u].hp<=num.zero()||(g.unit.data[u].flags&components.UNIT_OFF_MAP)!=0||!pools.has(g.mobile, e) {
+		return
+	}
+	let ord = pools.find(g.orders, e)
+	if ord!=none&&len(pairs.the(ord).queue)>0 {
+		return
+	}
+	let od = components.new_order()
+	// 1. the richest reachable bounty of its player
+	var best: mech.Bounty? = none
+	for b in bs {
+		if b.player==g.owner.data[o].player&&(best==none||b.reward>pairs.the(best).reward) {
+			best = b
+		}
+	}
+	if best!=none {
+		if pairs.the(best).target_.index!=4294967295&&pools.alive(g.living, pairs.the(best).target_) {
+			od.type_ = components.OrderType.Attack
+			od.target_ = pairs.the(best).target_
+		} else {
+			od.type_ = components.OrderType.Move
+			od.point = pairs.the(best).pos
+			od.param = 1
+		}
+		push(go, Go { e: e, o: components.clone_order(od) })
+		return
+	}
+	// 2. an enemy it can see, 3. somewhere unexplored
+	let foe: [pools.Entity] = [pools.new_entity()]
+	let fd: [num.Num] = [num.zero()]
+	map_grid.query49(g, gs.hash_, g.transform.data[t].pos, game_core.stat(g, e, game_data.Stat.Sight), p1 => _step(g, o, t, foe, fd, p1))
+	if foe[0].index!=4294967295 {
+		od.type_ = components.OrderType.Attack
+		od.target_ = foe[0]
+		push(go, Go { e: e, o: components.clone_order(od) })
+		return
+	}
+	let g_ = gs.grid
+	for k in 0..8 {
+		let x = int(chance.below(g.chance, g_.w))
+		let y = int(chance.below(g.chance, g_.h))
+		if g.owner.data[o].player<sides.sides_of(g, g.side_vision)&&sides.of(g, g.side_vision, g.owner.data[o].player).cells[map_grid.index(g_, x, y)]==0&&map_grid.passable(g_, x, y, ut.path_layer) {
+			od.type_ = components.OrderType.Move
+			od.point = map_grid.cell_center(g_, x, y)
+			od.param = 1
+			push(go, Go { e: e, o: components.clone_order(od) })
+			return
+		}
+	}
+}
+
+fn mech_tick_society(g: game.Game) {
+	let gs = game_core.state(g)
+	let m = pairs.the(g.core.rules).mech
+	let dt = g.dt
+	// ---- population growth
+	if m.growth {
+		let add: [pools.Entity] = []
+		let births: [Birth] = []
+		for i in 0..len(g.unit.owner) {
+			if i>=len(g.unit.owner) { break }
+			let e = g.unit.owner[i]
+			let o = pools.row_at(g.owner, e.index)
+			if o<0 { continue }
+			let mt = pairs.the(g.core.rules).types[g.unit.data[i].type_].mech
+			if mt.grow_unit==game_data.NO_TYPE||g.unit.data[i].hp<=num.zero()||(g.unit.data[i].flags&components.UNIT_UNDER_CONSTRUCTION)!=0||g.owner.data[o].player==0 {
+				continue
+			}
+			let g_ = pools.row(g.grow_state, e)
+			if g_<0 {
+				push(add, e)
+				continue
+			}
+			g.grow_state.data[g_].timer += dt
+			if g.grow_state.data[g_].timer<mt.grow_interval {
+				continue
+			}
+			let eco = sides.of(g, g.player_economy, g.owner.data[o].player)
+			let nt = pairs.the(g.core.rules).types[mt.grow_unit]
+			if eco.supply_used+nt.supply_used>eco.supply_cap&&nt.supply_used>num.zero() {
+				continue
+			}
+			// no room: waits
+			if !game_core.can_afford(g, g.owner.data[o].player, mt.grow_cost, num.zero(), []) {
+				continue
+			}
+			g.grow_state.data[g_].timer = num.zero()
+			push(births, Birth { home: e, type_: mt.grow_unit, owner: g.owner.data[o].player })
+		}
+		for e in add {
+			pools.put(g.grow_state, e, mech.new_grow_state())
+		}
+		for b in births {
+			if !game_core.pay(g, b.owner, pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, b.home)].type_].mech.grow_cost, num.zero(), false) {
+				continue
+			}
+			let n = game_core.spawn_(g, b.type_, b.owner, game_core.free_spot_near(g, b.home, pairs.the(g.core.rules).types[b.type_].path_layer, []), false)
+			events.emit(g, simulation.sim_event_with(components.EV_TRAIN_DONE, b.owner, n, b.home, b.type_, g.transform.data[pools.row(g.transform, n)].pos))
+		}
+	}
+	// ---- bounties and autonomous heroes
+	if m.autonomy {
+		let bs = gs.mech.bounties
+		var i = 0
+		while i<len(bs) {
+			// claims
+			let b = bs[i]
+			let claimed: [bool] = [false]
+			if b.target_.index!=4294967295 {
+				claimed[0] = !pools.alive(g.living, b.target_)||g.unit.data[pools.row(g.unit, b.target_)].hp<=num.zero()
+			} else {
+				for i2 in 0..len(g.unit.owner) {
+					if i2>=len(g.unit.owner) { break }
+					let e = g.unit.owner[i2]
+					let o = pools.row_at(g.owner, e.index)
+					if o<0 { continue }
+					let t = pools.row_at(g.transform, e.index)
+					if t<0 { continue }
+					if !claimed[0]&&g.owner.data[o].player==b.player&&pairs.the(g.core.rules).types[g.unit.data[i2].type_].mech.autonomous&&helpers.dist2_d(g.transform.data[t].pos, b.pos)<=num.of(2) {
+						claimed[0] = true
+					}
+				}
+			}
+			if claimed[0] {
+				let st = sides.of(g, g.player_economy, b.player).stock
+				if b.res>=0 {
+					st[b.res] = num.most(num.zero(), st[b.res]-b.reward)
+				}
+				events.emit(g, simulation.sim_event_with(components.EV_TRADED, b.player, pools.nobody(), b.target_, b.res, b.pos))
+				remove(bs, i)
+			} else {
+				i += 1
+			}
+		}
+		if g.tick%20==0 {
+			let go: [Go] = []
+			for i2 in 0..len(g.unit.owner) {
+				if i2>=len(g.unit.owner) { break }
+				let e = g.unit.owner[i2]
+				let o = pools.row_at(g.owner, e.index)
+				if o<0 { continue }
+				let t = pools.row_at(g.transform, e.index)
+				if t<0 { continue }
+				_each_unit(g, bs, go, gs, e, i2, o, t)
+			}
+			// 1. the richest reachable bounty of its player
+			// 2. an enemy it can see, 3. somewhere unexplored
+			for g_ in go {
+				game_core.issue(g, g_.e, g_.o, false)
+			}
+		}
+	}
+	// ---- rounds (auto-battlers)
+	if m.rounds&&gs.mech.round_phase<2&&g.tick>=gs.mech.phase_end {
+		let ms = gs.mech
+		let rate = outside.simulation_tick_rate(g)
+		if ms.round_phase==0 {
+			// prepare -> fight: remember the army, everyone charges the enemy
+			pairs.clear(ms.round_snapshot)
+			let charge: [pairs.Pair[pools.Entity, vec.V3]] = []
+			for i in 0..len(g.unit.owner) {
+				if i>=len(g.unit.owner) { break }
+				let e = g.unit.owner[i]
+				let o = pools.row_at(g.owner, e.index)
+				if o<0 { continue }
+				let t = pools.row_at(g.transform, e.index)
+				if t<0 { continue }
+				if g.unit.data[i].hp<=num.zero()||pairs.the(g.core.rules).types[g.unit.data[i].type_].structure||g.owner.data[o].player==0||!pools.has(g.mobile, e) {
+					continue
+				}
+				push(ms.round_snapshot, mech.RoundUnit { owner: g.owner.data[o].player, type_: g.unit.data[i].type_, pos: g.transform.data[t].pos })
+				let c: [vec.V3] = [vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }]
+				let n: [int] = [0]
+				for i2 in 0..len(g.unit.owner) {
+					if i2>=len(g.unit.owner) { break }
+					let e2 = g.unit.owner[i2]
+					let vo = pools.row_at(g.owner, e2.index)
+					if vo<0 { continue }
+					let vt = pools.row_at(g.transform, e2.index)
+					if vt<0 { continue }
+					if g.unit.data[i2].hp>num.zero()&&game_core.hostile(g, g.owner.data[o].player, g.owner.data[vo].player)&&g.owner.data[vo].player!=0 {
+						c[0] += g.transform.data[vt].pos
+						n[0] += 1
+					}
+				}
+				if n[0]!=0 {
+					push(charge, pairs.Pair { a: e, b: c[0]/num.of(n[0]) })
+				}
+			}
+			for row in charge {
+				let o = components.new_order()
+				o.type_ = components.OrderType.AttackMove
+				o.point = helpers.flat(row.b)
+				o.param = 4
+				game_core.issue(g, row.a, o, false)
+			}
+			ms.round_phase = 1
+			ms.phase_end = g.tick+num.floored(num.times(m.fight_time, rate))
+		} else {
+			// fight over: survivors hurt the other players, then reset
+			let survivors = array(sides.slots(g), 0)
+			for i in 0..len(g.unit.owner) {
+				if i>=len(g.unit.owner) { break }
+				let e = g.unit.owner[i]
+				let o = pools.row_at(g.owner, e.index)
+				if o<0 { continue }
+				if g.unit.data[i].hp>num.zero()&&!pairs.the(g.core.rules).types[g.unit.data[i].type_].structure&&g.owner.data[o].player<len(survivors)&&pools.has(g.mobile, e) {
+					survivors[g.owner.data[o].player] += 1
+				}
+			}
+			if m.lives_res>=0 {
+				for seat in 0..len(pairs.the(g.player_roster).by_slot) {
+					let p = pools.get(g.player_info, pairs.the(g.player_roster).by_slot[seat])
+					for seat2 in 0..len(pairs.the(g.player_roster).by_slot) {
+						let q = pools.get(g.player_info, pairs.the(g.player_roster).by_slot[seat2])
+						if p.slot!=q.slot&&game_core.hostile(g, p.slot, q.slot)&&q.alive {
+							let it = sides.of(g, g.player_economy, q.slot)
+							let at = m.lives_res
+							it.stock[at] = num.most(num.zero(), it.stock[at]-num.times(m.damage_per_unit, survivors[p.slot]))
+						}
+					}
+				}
+			}
+			for seat in 0..len(pairs.the(g.player_roster).by_slot) {
+				let p = pools.get(g.player_info, pairs.the(g.player_roster).by_slot[seat])
+				for a in m.round_income {
+					game_core.add_resource(g, p.slot, a.res, a.value_)
+				}
+				if m.lives_res>=0&&p.alive&&sides.of(g, g.player_economy, p.slot).stock[m.lives_res]<=num.zero() {
+					p.alive = false
+					events.emit(g, simulation.sim_event_with(components.EV_PLAYER_DEFEATED, p.slot, pools.nobody(), pools.nobody(), 0, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+				}
+			}
+			if m.round_reset {
+				// the armies come back where they stood before the fight
+				let kill: [pools.Entity] = []
+				for i in 0..len(g.unit.owner) {
+					if i>=len(g.unit.owner) { break }
+					let e = g.unit.owner[i]
+					if !pairs.the(g.core.rules).types[g.unit.data[i].type_].structure&&pools.has(g.mobile, e) {
+						push(kill, e)
+					}
+				}
+				for e in kill {
+					let u = pools.row(g.unit, e)
+					g.unit.data[u].hp = num.zero()
+					g.unit.data[u].flags = g.unit.data[u].flags|components.UNIT_SILENT
+				}
+				for r in ms.round_snapshot {
+					let pi = outside.simulation_player(g, r.owner)
+					if pi!=none&&pairs.the(pi).alive {
+						game_core.spawn_(g, r.type_, r.owner, r.pos, false)
+					}
+				}
+			}
+			ms.round_index += 1
+			game_state.trigger_state(g).vars["round"] = num.of(ms.round_index)
+			if ms.round_index>=m.round_count {
+				ms.round_phase = 2
+				if m.lives_res>=0 {
+					// most lives left wins
+					var best = 0
+					var bl = num.of(-1)
+					for seat in 0..len(pairs.the(g.player_roster).by_slot) {
+						let p = pools.get(g.player_info, pairs.the(g.player_roster).by_slot[seat])
+						if p.alive&&sides.of(g, g.player_economy, p.slot).stock[m.lives_res]>bl {
+							bl = sides.of(g, g.player_economy, p.slot).stock[m.lives_res]
+							best = p.slot
+						}
+					}
+					if best!=0 {
+						gs.winner_team = game_core.team_of(g, best)
+					}
+				}
+			} else {
+				ms.round_phase = 0
+				ms.phase_end = g.tick+num.floored(num.times(m.prepare_time, rate))
+			}
+		}
+		events.emit(g, simulation.sim_event_with(components.EV_CYCLE_PHASE, 0, pools.nobody(), pools.nobody(), (255<<8)|ms.round_phase, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+	}
+}

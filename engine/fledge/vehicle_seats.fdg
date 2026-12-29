@@ -70,11 +70,11 @@ const OTHER_TEAM = 9
 fn _within[T: real.Real](n: [T], at: int, most: long) -> bool {
 	let high = real.whole(n[at], most)
 	let low = real.whole(n[at], -most)
-	for i in at..at+3 { if n[i]<low||high<n[i] { return false } }
+	for i in at..at+3 { if !real.in_range(n[i], low, high) { return false } }
 	return true
 }
 
-fn _speed[T: real.Real](v: T) -> bool = !(v<real.whole(v, 0))&&!(real.whole(v, FASTEST)<v)
+fn _speed[T: real.Real](v: T) -> bool = real.in_range(v, real.whole(v, 0), real.whole(v, FASTEST))
 
 fn sound[T: real.Real](s: Seats[T], quick_in, quick_out: T) -> bool {
 	if len(s.many)>32||!_speed(quick_in)||!_speed(quick_out) { return false }

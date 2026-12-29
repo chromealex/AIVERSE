@@ -7,51 +7,38 @@
 #include <cstdint>
 #include <stdexcept>
 namespace nemi::terraweave::caverns {
+// Rules: engine/fledge/cave_show.fdg.
+struct CavePreviewPace {
+    uint64_t retryFrames=30,epoch=0,lastAttempt=UINT64_MAX,retryAfter=0,total=0,completed=0,failures=0;
+};
 class CavePreviewPacer {
 public:
-    explicit CavePreviewPacer(uint64_t retryFrames=30)
-        :retryFrames_(retryFrames) {
+    explicit CavePreviewPacer(uint64_t retryFrames=30){
         if(!retryFrames || retryFrames>600)
             throw std::invalid_argument("Caverns preview retry frames");
+        now_.retryFrames=retryFrames;
     }
     void reset(uint64_t authorEpoch,size_t shardCount){
-        epoch_=authorEpoch;
-        total_=shardCount;
-        completed_=0;
-        lastAttemptFrame_=UINT64_MAX;
-        retryAfterFrame_=0;
-        failureCount_=0;
+        now_={.retryFrames=now_.retryFrames,.epoch=authorEpoch,.total=shardCount};
     }
-    bool mayStage(uint64_t authorEpoch,uint64_t frameSerial)const noexcept{
-        return authorEpoch==epoch_ && completed_<total_ &&
-            frameSerial>=retryAfterFrame_ &&
-            frameSerial!=lastAttemptFrame_;
-    }
+    bool mayStage(uint64_t authorEpoch,uint64_t frameSerial)const noexcept;
     void staged(uint64_t frameSerial) {
-        if(completed_>=total_ || lastAttemptFrame_==frameSerial)
+        if(now_.completed>=now_.total || now_.lastAttempt==frameSerial)
             throw std::logic_error("Caverns preview upload budget exceeded");
-        lastAttemptFrame_=frameSerial;
-        ++completed_;
-        failureCount_=0;
+        tried(frameSerial,true);
     }
-    void failed(uint64_t frameSerial) noexcept {
-        lastAttemptFrame_=frameSerial;
-        ++failureCount_;
-        retryAfterFrame_=
-            frameSerial>UINT64_MAX-retryFrames_ ? UINT64_MAX:
-            frameSerial+retryFrames_;
-    }
+    void failed(uint64_t frameSerial) noexcept {tried(frameSerial,false);}
     bool ready(uint64_t authorEpoch)const noexcept {
-        return authorEpoch==epoch_ && total_>0 && completed_==total_;
+        return authorEpoch==now_.epoch && now_.total>0 && now_.completed==now_.total;
     }
-    size_t total()const noexcept{return total_;}
-    size_t completed()const noexcept{return completed_;}
-    size_t remaining()const noexcept{return total_-completed_;}
-    uint64_t retryAfterFrame()const noexcept{return retryAfterFrame_;}
-    uint64_t epoch()const noexcept{return epoch_;}
-    size_t failures()const noexcept{return failureCount_;}
+    size_t total()const noexcept{return size_t(now_.total);}
+    size_t completed()const noexcept{return size_t(now_.completed);}
+    size_t remaining()const noexcept{return size_t(now_.total-now_.completed);}
+    uint64_t retryAfterFrame()const noexcept{return now_.retryAfter;}
+    uint64_t epoch()const noexcept{return now_.epoch;}
+    size_t failures()const noexcept{return size_t(now_.failures);}
 private:
-    uint64_t retryFrames_,epoch_=0,lastAttemptFrame_=UINT64_MAX,retryAfterFrame_=0;
-    size_t total_=0,completed_=0,failureCount_=0;
+    void tried(uint64_t frameSerial,bool good)noexcept;
+    CavePreviewPace now_;
 };
 } // namespace nemi::terraweave::caverns

@@ -38,6 +38,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Pictures with shadows in corners (LUMA): the passes from the depth to the light of the scene, room for rays, what earlier pictures showed, trees of the processor on the card | `ao_passes.fdg`, `ao_frames.fdg`, `ao_steady.fdg`, `ao_ring.fdg` | the code in `LumaWeaveHybridAo{Receivers,Rays,Weighted,SoftwareTrace,SoftwareOwner,Temporal,PoseHistoryBounds,RigidMotion,Composite,GeometryRing}.h`, `LumaWeaveHybridSdfBvhUpload.h` |
 | Shadows in corners with ray tracing hardware (LUMA): copies of the models for the card, trees of the card, checks of its answers, whether it is worth it | `ao_hardware.fdg`, `ao_ahead.fdg` | the code in `LumaWeaveHybridAoNative{OpaquePlan,OpaqueValidity,OpaqueOwner,OpaqueValidation,Assist,AssistAdaptive,Diagnostic}.h` |
 | Rays along the screen for reflections, light around and small shadows (LUMA hybrid); rays with several sources of answers; shadows in corners with ray tracing hardware alone | `mixed_screen.fdg`, `mixed_rays.fdg` | the code in `LumaWeaveHybrid{DepthDispatch,DepthPass,DepthResources,AtlasPack,StreamingDepth,FusedDispatch,Resolve,Composite,CompositeBridge,ViewRuntime,PipelineOwner,Coordinator}.h` and `LumaWeaveHybrid{BackendPolicy,LightingDispatch,EvidenceFusion,EvidenceConvert,MaterialQuery,NativeQuery,NativeBatch,NativeRuntime,NativeAoFrame,TraceFrame,AoRuntime,AoOwner}.h` |
+| Shadows in corners for a whole scene: what they may cost, the things that are drawn as a scene for rays, where their triangles come from | `ao_policy.fdg`, `ao_capture.fdg`, `ao_sources.fdg` | the code in `HybridAoScenePolicy.h`, `HybridAoReceiverRegion.h`, `HybridAoReactiveHistory.h`, `LumaWeaveHybridAo{RendererCapture,GpuSources,GeometryCooker,SoftwarePublication}.h` |
 | What throws shadows: the casters of a frame and what changed among them, the leaves of STRATA models that a page draws | `shadow_casters.fdg`, `shadow_leaves.fdg` | the code in `SunShadowCasterPages.h`, `SunShadowStrataLeaves.h`, `VirtualShadowLocalCasterPages.h`, `VirtualShadowLocalRaster.h` |
 | PRISMA, the effects over a finished picture: the list of effects and ready looks, settings of a game and a map, what effects cost, zones around the camera, the order of passes and shared pictures | `post_effects.fdg`, `post_styles.fdg`, `post_settings.fdg`, `post_cost.fdg`, `post_volumes.fdg`, `frame_plan.fdg` | the code of `PrismaData.cpp`, `PrismaVolumeData.cpp`, `PrismaVolumes.h`, `PrismaRenderGraph.h`, `PrismaStylePresets.h` |
 | PRISMA, the numbers of a frame: scale of the scene by the time of the GPU, water on the lens and over the camera, shafts of the sun, everything the last pass gives its shader, the chain of passes from the glow to the shafts, measuring the light, and the numbers of shaded corners, reflections, movement, shutter, focus, frames brought together, SMAA and FSR; the size of the scene, the memory a view may have, the shifts of its frames | `post_frame.fdg`, `post_chain.fdg`, `post_passes.fdg`, `post_view.fdg` | the same code of `Prisma.cpp`, `PrismaAdaptiveResolution.h`, `PrismaLensWater.h` |
@@ -1014,3 +1015,18 @@ Where the picture that is written is also the depth or the surface, nothing is b
 shadows in corners GCC 1.2 / 1.7, Clang 1.0 / 2.0.
 
 `GPU-TWIN`: `engine/compute/shaders/mixed_screen.fdg`, `depth_levels.fdg`, `mixed_rays.fdg`, `ao_screen.fdg`. `SIMD: exempt`: a few numbers for each call.
+
+## Shadows in corners for a whole scene
+
+`ao_policy.fdg` says which settings make sense, how small the picture of the rays has to be to fit the budget, and tells about a picture in one line of
+text. `ao_capture.fdg` takes each thing as it is drawn, keeps every shape once, and knows from the picture before what is still the same and where things
+have moved. `ao_sources.fdg` finds the triangles and holes of a model in the buffers of the card. The answers are those of the C++: 100000 settings, 20000
+lines of text, 30000 materials and buffers, 9600 pictures of 160 games with up to 11 cameras, wrong things and a card that fails, and 6000 trees made by the
+processor (tests/fledge/ao_capture.cpp, GCC and Clang). Buffers of poses that are no longer used may go in another order.
+
+`HybridAoSceneHost.h` still passes settings from one C++ class to another. It goes with `LumaHost.h`.
+
+**Slower, for the work on speed before 6.0.0**, microseconds before and now: begin a picture GCC 2.1 / 5.0, Clang 1.7 / 4.7; a thing GCC 0.66 / 0.73,
+Clang 0.37 / 0.60; a plan 0.03 / 0.07. A scene of 400 things takes as long as before: 98 / 94 to 106 with Clang.
+
+`CPU-ONLY`: lists with an entry for each thing drawn. The rays themselves have their kernels.

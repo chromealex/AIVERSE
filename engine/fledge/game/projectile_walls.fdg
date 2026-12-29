@@ -1,0 +1,59 @@
+use game/game
+use game/game_data
+use game/num
+use game/pairs
+use game/pools
+use game/vec
+
+struct WallContact {
+	distance: num.Num?
+	entity: pools.Entity
+}
+
+fn new_wall_contact() -> WallContact {
+	return WallContact {
+		distance: none,
+		entity: pools.new_entity()
+	}
+}
+
+fn _axis(g: game.Game, radius: num.Num, enter: [num.Num], leave: [num.Num], p: num.Num, d: num.Num, center: num.Num, width: num.Num) -> bool {
+	let half = num.part(width, 2)+radius
+	if num.steps(d)==0 {
+		return p>=center-half&&p<=center+half
+	}
+	var a = (center-half-p)/d
+	var b = (center+half-p)/d
+	if a>b {
+		let kept = a
+		a = b
+		b = kept
+	}
+	enter[0] = num.most(enter[0], a)
+	leave[0] = num.least(leave[0], b)
+	return enter[0]<=leave[0]
+}
+
+fn projectile_wall(g: game.Game, rules: game_data.Rules, from: vec.V3, direction: vec.V3, length: num.Num, radius: num.Num) -> WallContact {
+	let best: [WallContact] = [new_wall_contact()]
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let t = pools.row_at(g.transform, e.index)
+		if t<0 { continue }
+		if g.unit.data[i].hp<=num.zero()||g.unit.data[i].type_>=len(rules.types)||len(rules.types[g.unit.data[i].type_].walls)==0 {
+			continue
+		}
+		if num.size(g.transform.data[t].pos.x-from.x)>length+num.of(20)||num.size(g.transform.data[t].pos.z-from.z)>length+num.of(20) {
+			continue
+		}
+		for box in rules.types[g.unit.data[i].type_].walls {
+			let enter: [num.Num] = [num.zero()]
+			let leave: [num.Num] = [length]
+			if _axis(g, radius, enter, leave, from.x, direction.x, g.transform.data[t].pos.x+box[0], box[2])&&_axis(g, radius, enter, leave, from.z, direction.z, g.transform.data[t].pos.z+box[1], box[3])&&(best[0].distance==none||enter[0]<pairs.the(best[0].distance)||enter[0]==pairs.the(best[0].distance)&&e.index<best[0].entity.index) {
+				best[0] = WallContact { distance: enter[0], entity: e }
+			}
+		}
+	}
+	return best[0]
+}

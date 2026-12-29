@@ -152,20 +152,17 @@ EncounterRules parseEncounters(const Json& j, const Rules& rules, uint32_t tickR
 void setupEncounters(Simulation& sim, GameCore& m, const Json& rulesJson, const Json& map);
 const EncounterConfig* encounterConfig(const World& w);   // null: the game has no encounters
 EncounterStore* encounterStore(Simulation& sim);
-void tickEncounters(Simulation& sim, GameCore& m);        // the "encounters" system (after projectiles, before death)
 void hashEncounters(Simulation& sim, Hasher& h);
 void ioEncounters(Simulation& sim, Archive& a);
 bool encMonsterPlayer(const World& w, uint8_t slot);      // map "monsters": true players and hostile creeps (owner 255)
 // a boss / mob unit type of a monster player: its brain decides where it walks, so the creep camp leash
 // (World.cpp sysNeutrals: back home beyond 10 cells) and creep wandering leave it alone
-bool encDrives(const World& w, uint8_t owner, uint16_t type);
 int64_t encTeamKey(Simulation& sim, GameCore& m, uint8_t owner);   // telegraph sides: 0 neutral, 256 creeps, else the team
 // stat hooks: phase / enrage speed and weapon damage multipliers of a boss (1 for everything else);
 // cheap gates: encounterConfig(w)->rules.speedMods / damageMods
 Real encSpeedMul(Simulation& sim, Entity e);
 Real encDamageMul(Simulation& sim, Entity e);
 // GameCore::castAbility: a unit ability whose id an attack names starts that attack toward `point`
-void encOnAbility(Simulation& sim, GameCore& m, Entity caster, int index, Entity target, Vec3 point);
 // starts attack `attack` of `caster` toward `aim` (Lua encounters.cast, abilities, bosses, mobs); false when invalid
 bool encCast(Simulation& sim, GameCore& m, Entity caster, int attack, Vec3 aim, Entity target, int64_t damageMilli = 1000);
 // presentation / Lua

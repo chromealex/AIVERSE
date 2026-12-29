@@ -1,0 +1,29 @@
+struct Hasher {
+	h: u64
+	sections: HashSections?
+	open: bool
+	label: int
+	pending: [Value]
+}
+
+struct HashSections {
+	detail: int
+	capture_values: bool
+	entries: [Entry]
+	labels: [str]
+}
+
+struct Value {
+	kind: int
+	label: int
+	bits: u64
+	num: f64
+}
+
+struct Entry {
+	name: str
+	id: u64
+	hash_: u64
+	values: [Value]
+	level: int
+}
