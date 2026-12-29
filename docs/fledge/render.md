@@ -76,6 +76,9 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Sprites of 2D games: corners, order, groups for one call of the card, sides that cast shadows | `sprite_rows.fdg` | the code in `SpriteBatch.cpp` |
 | Tables that a ray reads where it hits: pictures, materials and things, and what of them the card gets again | `ray_tables.fdg`, a state with a memory of its own | the code in `RtMaterials.h`, `RtMaterials.cpp` |
 | The scene that rays run through: which things are in it, a structure for each shape, what is built, moved or packed in a frame | `ray_scene.fdg`, a state with a memory of its own; it asks the card through a door (`gpu.c`) | the code in `RtScene.cpp` |
+| Which lamps have maps of shadows, how their maps are read, lamps of a surface with their maps | `lamp_choice.fdg` | the code in `VirtualShadowLightRegistry.h`, `VirtualShadowLocalSampling.h`, `VirtualShadowSurfaceLights.h` |
+| Free pieces of the buffers for dark corners, how their trees are joined, boxes where something moved | `ao_ranges.fdg` | the code in `LumaWeaveHybridAoRegionalArena.h`, `HybridAoReactiveHistory.h`, `LumaWeaveHybridAoInstanceBuild.h` |
+| The cheapest way to draw ground under the shadows of the sun, by measured pictures; which pass draws which shape | `sun_costs.fdg` | the code in `SunVsmResidentCostPolicy.h`, `SunVsmResidentRasterPolicy.h` |
 | What a model needs before it is drawn: the order of its nodes, boxes, names of clips, tables for the graphics card | `model_rows.fdg` | the code in `Model.cpp`, `ModelMerge.cpp` |
 | How far the nearest triangle of a scene is, for software shadows of corners: a tree that moves with its triangles, packed for the card | `distance_tree.fdg` | the code in `engine/render/LumaWeaveHybridSdfBvh.h`, `LumaWeaveHybridSdfBvhController.h`, `LumaWeaveHybridSdfBvhCompose.h` |
 | Points of lit surfaces in a table of cells for the card; what an answer of the ray tracing of the card proves | `surface_table.fdg`, `card_hits.fdg` | `LumaWeaveDdgiSpatial{Index,Materials}.h`, `LumaWeaveHybridNativeEvidence.h` |
@@ -640,6 +643,24 @@ all bend 1121 / 1066, now 1151 / 1091 (a little slower, to be made faster before
 
 A state that calls C through a function value never frees what an operation makes, since the compiler does not know what that function keeps.
 Through a door (`gpu.ask`) it does.
+
+## Lamps with shadows, memory of dark corners, costs of ground
+
+Compared with the C++ before (Clang and GCC): equal bit for bit. Digests: tests/fledge/{lamp_choice,ao_ranges}.cpp.
+
+| What, µs | GCC before | now | Clang before | now |
+|---|---|---|---|---|
+| choice among 200 lamps | 119.6 | 39.2 | 152 | 32.2 |
+| choice among 8 lamps | 4.93 | 4.59 | 6.41 | 3.55 |
+| 8 lamps of a surface | 10.7 | 5.07 | 15.6 | 5.07 |
+| maps of one lamp | 0.794 | **1.051** | 1.229 | 1.239 |
+| a piece of memory taken and given back among 200 | 0.175 | **0.293** | 0.174 | **0.309** |
+| 512 trees joined | 4.11 | **4.96** | 4.53 | 4.48 |
+| a moved box | 0.052 | **0.068** | 0.048 | **0.060** |
+| whether a pass draws a thing | 0.011 | **0.014** | 0.010 | **0.012** |
+| fourteen windows of measured pictures | 22.2 | **50.7** | 22.4 | **40.5** |
+
+Bold: slower, for the work on speed before 6.0.0. `GPU-TWIN: exempt`: they decide what the card does. `SIMD: exempt`: short lists.
 
 ## The order of drawing models
 

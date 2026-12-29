@@ -1,0 +1,11 @@
+// C functions of the pool of graph particles (graph_pool.fdg), to be made and called in a memory of its own. `door` is that of the graphics
+// device (engine/compute/fledge/DeviceDoor.h) or none, `at` the numbers that an operation wants. FACTS gives the address of its numbers for C.
+use gpu
+use graph_pool
+
+@export(nemi_fdg_pool_text) fn pool_text(code: int) -> str = graph_pool.pool_text(code)
+
+@export(nemi_fdg_graph_pool) fn graph_pool_of(has_device: bool, limits: [long], ask: fn(graph_pool.SwarmAsk, long, long, ptr) -> long) -> fn(graph_pool.SwarmDo, ptr, long, long, ptr) -> long {
+	let s = graph_pool.pool(gpu.Gpu { door: gpu.nothing() }, has_device, limits, ask)
+	return (what, by, a, b, at) => graph_pool.operate(s, what, gpu.Gpu { door: by }, a, b, at)
+}

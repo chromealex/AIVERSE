@@ -1,4 +1,4 @@
-// Calls for the pictures of the elements that help a player (overlay_draw.fdg, engine/view/fledge/OverlayShapes.cpp).
+// Calls for the pictures of the elements that help a player (overlay_draw.fdg, engine/view/game/fledge/OverlayShapes.cpp).
 use overlay_draw as draw
 use overlay_look as look
 

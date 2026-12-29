@@ -1,0 +1,177 @@
+// Which of four ways to draw ground under the shadows of the sun costs least, by measured pictures (engine/render/SunVsmResidentCostPolicy.h), and which
+// of the two shapes of such ground a pass draws (SunVsmResidentRasterPolicy.h).
+// CPU-ONLY: eight samples of four ways, and a choice for each thing drawn
+
+const WAYS = 4
+const SAMPLES = 8 // of each way in a window
+const _EXACT = 2
+const _CONFIRM = 3 // windows that have to agree before the way changes
+const _HOLD = 2 // windows after that in which nothing changes
+const _OLD: u64 = 240 // pictures
+
+// As in C++.
+@c value struct CostSample {
+	workload, frame: u64
+	way: u8 // from 1
+	cpu, gpu: f64
+	triangles, records: u64
+	timed, matched, admitted, clean, approved: bool
+}
+
+value struct CostMean {
+	cpu, gpu: f64
+	triangles, records: u64
+	ready: bool
+}
+
+value struct CostState {
+	workload, serial, frame: u64
+	now, wanted, streak, hold: int
+}
+
+fn _finite(x: f64) -> bool = x-x==0.0
+
+// Puts a sample into its way of the window. A picture counts once, and later ones only.
+fn add(samples: [CostSample], counts: [int], last: [u64], workload, serial: u64, s: CostSample) -> bool {
+	let i = int(s.way)-1
+	if i<0||i>=WAYS||workload==0||serial==0||s.workload!=workload||s.frame==0 { return false }
+	if !s.timed||!s.matched||!s.admitted||!s.clean||!s.approved||!_finite(s.cpu)||!_finite(s.gpu)||s.cpu<=0.0||s.gpu<=0.0||s.triangles==0 { return false }
+	if counts[i]>=SAMPLES||s.frame<=last[i] { return false }
+	samples[i*SAMPLES+counts[i]] = s
+	counts[i] += 1
+	last[i] = s.frame
+	return true
+}
+
+// The middle of the samples of a way, if it has all of them.
+fn mean(samples: [CostSample], counts: [int], way: int) -> CostMean {
+	let i = way-1
+	if i<0||i>=WAYS||counts[i]!=SAMPLES { return CostMean { cpu: 0.0, gpu: 0.0, triangles: 0, records: 0, ready: false } }
+	let cpu: [f64] = []
+	let gpu: [f64] = []
+	let triangles: [u64] = []
+	var records: u64 = 0
+	for k in 0..SAMPLES {
+		let s = samples[i*SAMPLES+k]
+		push(cpu, s.cpu)
+		push(gpu, s.gpu)
+		push(triangles, s.triangles)
+		records = max(records, s.records)
+	}
+	sort(cpu)
+	sort(gpu)
+	sort(triangles)
+	return CostMean { cpu: cpu[3]*0.5+cpu[4]*0.5, gpu: gpu[3]*0.5+gpu[4]*0.5, triangles: triangles[4], records, ready: true }
+}
+
+fn first_frame(samples: [CostSample], counts: [int]) -> u64 {
+	var first: u64 = 0
+	for i in 0..WAYS {
+		if counts[i]>0&&(first==0||samples[i*SAMPLES].frame<first) { first = samples[i*SAMPLES].frame }
+	}
+	return first
+}
+
+fn last_frame(last: [u64]) -> u64 = max(max(last[0], last[1]), max(last[2], last[3]))
+
+fn fresh(workload: u64) -> CostState = CostState { workload, serial: 0, frame: 0, now: _EXACT, wanted: _EXACT, streak: 0, hold: 0 }
+
+fn _score(m: CostMean) -> f64 = m.cpu<m.gpu ? m.gpu : m.cpu
+
+// Another way has to be a tenth faster and no part of it more than a twentieth slower, in three windows of their own.
+fn next(before: CostState, samples: [CostSample], counts: [int], last: [u64], workload, serial: u64, approved: bool, frame: u64) -> CostState {
+	let first = first_frame(samples, counts)
+	let end = last_frame(last)
+	if !approved||workload==0||serial==0||frame==0||first==0||end>frame||frame-first>_OLD { return fresh(0) }
+	var s = before
+	if s.workload!=workload { s = fresh(workload) }
+	if serial<=s.serial||first<=s.frame { return s }
+	let exact = mean(samples, counts, _EXACT)
+	let current = mean(samples, counts, s.now)
+	if !exact.ready||!current.ready {
+		s.now = _EXACT
+		s.wanted = _EXACT
+		s.streak = 0
+		s.hold = 0
+		return s
+	}
+	s.serial = serial
+	s.frame = end
+	if s.hold>0 {
+		s.hold -= 1
+		return s
+	}
+	var best = s.now
+	var score = _score(current)
+	for way in 1..WAYS+1 {
+		let m = mean(samples, counts, way)
+		if !m.ready||m.cpu>current.cpu*1.05||m.gpu>current.gpu*1.05||_score(m)>_score(current)*0.90||_score(m)>=score { continue }
+		if way>_EXACT&&m.triangles>=exact.triangles { continue } // a simple shape that is not simpler
+		best = way
+		score = _score(m)
+	}
+	if best==s.now {
+		s.wanted = s.now
+		s.streak = 0
+		return s
+	}
+	s.streak = best!=s.wanted ? 1 : s.streak+1
+	s.wanted = best
+	if s.streak>=_CONFIRM {
+		s.now = best
+		s.streak = 0
+		s.hold = _HOLD
+	}
+	return s
+}
+
+// Passes, in the order of SunVsmResidentRasterPass.
+const _NEAR = 0
+const _FAR = 1
+const _SPOT = 2
+const _PROBE_SHADOW = 3
+const _WATER = 4
+const _MIRROR = 5
+const _PROBE = 6
+const _CAMERA = 7
+const _MATERIAL = 8
+const _SURFACE = 9
+const _NO_PASS = 10
+
+const _SHADOWS = 1 // the role of the shape that throws shadows
+const _SEEN = 2 // and of the one that the camera sees
+
+// Whether a pass draws a thing of this role. Phase 0 is that of the shadows.
+fn drawn(role, phase: int, main, auxiliary, capture: bool) -> bool {
+	if role==0 { return true }
+	if role==_SHADOWS { return phase==0||(phase==1&&!main&&auxiliary) }
+	return role==_SEEN&&phase==1&&main&&(!auxiliary||capture)
+}
+
+fn pass_of(phase: int, main, auxiliary, far, probe, mirror, material, surface: bool) -> int {
+	if phase==0 { return probe ? _PROBE_SHADOW : far ? _FAR : auxiliary ? _SPOT : _NEAR }
+	if phase!=1 { return _NO_PASS }
+	if !main { return probe ? _PROBE : mirror ? _MIRROR : _WATER }
+	if material { return _MATERIAL }
+	if surface { return _SURFACE }
+	return auxiliary ? _NO_PASS : _CAMERA
+}
+
+// How a benchmark asks for the simple shape: the way, 0 for the exact shape, and by how many pixels it may be off. Way -1: refused.
+value struct RasterWish {
+	pixels: f32
+	way: int
+}
+
+fn wish(allowed: bool, mode, pixels: str) -> RasterWish {
+	if mode==""||mode=="exact"||mode=="off" { return RasterWish { pixels: 1.0, way: 0 } }
+	if !allowed||(mode!="conventional"&&mode!="directional") { return RasterWish { pixels: 1.0, way: -1 } }
+	let way: int = mode=="directional" ? 2 : 1
+	if pixels=="" { return RasterWish { pixels: 1.0, way } }
+	var size = 1
+	while size<=64 {
+		if pixels==str(size) { return RasterWish { pixels: f32(size), way } }
+		size *= 2
+	}
+	return RasterWish { pixels: 1.0, way: -1 }
+}

@@ -1,5 +1,5 @@
 // How a type looks ("view" of rules.json, docs/game-format.md): its sizes and colours, which clips of its model it plays for what, the motions it has
-// without clips, and what is fastened to its nodes. What a model is made of comes from engine/view/fledge/UnitLook.cpp.
+// without clips, and what is fastened to its nodes. What a model is made of comes from engine/view/game/fledge/UnitLook.cpp.
 use game_data as data
 use game_rows as doc
 use math

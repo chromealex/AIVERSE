@@ -114,4 +114,18 @@ but for what is meant:
 - the first map_generate of `Workspace.cpp`, replaced at each start by the one of `GenOps.cpp`, is gone.
 Not run: Studio, tests_editor.
 
-Next step: rules_* and set_manifest with `document_paths.fdg`, planets, generators of maps, materials after `fs.is_link` of Fledge.
+## Stage 106: rules, settings of a project, projects and builds, operations of Studio
+
+`game_documents.fdg` (rules_get, rules_list, rules_set, rules_merge, rules_delete, game_info, set_manifest, web_graphics, gpu_preference,
+project_history_*), `game_projects.fdg` (list_*, open_game, create_*, project_migrate, asset_*, build_*) and `studio_links.fdg` (66 operations that
+only an open Studio does: names, parameters and what they answer without one). The host is `GameDocuments.cpp`; `Workspace.cpp` lost 550 lines.
+A change asks for the part of a document that its path goes into and puts that part back; the loader of the game judges the whole, and a
+change that it refuses leaves memory and files as they were. New needs of an operation: "manifest", "original" and "link".
+
+Checked: 5,000 random calls, old server against new, with the rules and all files after each call: no difference. The list of tools with its
+descriptions is the same but for `resource_paint`; that comparison found that stage 104 had doubled a sentence in four descriptions, which is
+mended. Not run: Studio, tests_editor, a build that ends well.
+
+The test `nemibuild_content_skips_wgslpack` looked for a function that stage 84 had moved to `game_sources.fdg`; it looks there now.
+
+Next step: planets, generators of maps, materials after `fs.is_link` of Fledge.

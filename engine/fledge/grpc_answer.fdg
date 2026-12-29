@@ -1,0 +1,161 @@
+// What the heads of an answer mean for a gRPC call, over HTTP/2, gRPC-Web and the WebSocket bridge, and the heads of a question
+// (engine/grpc/Http2Transport.cpp, GrpcWebTransport.cpp, WebTransport.cpp). Heads are a row of names and values in turn.
+// GPU-TWIN: exempt — short texts. SIMD: exempt — the same.
+use grpc_text
+
+enum AnswerKind {
+	GOES_ON // the heads are for the owner of the call
+	ENDS    // the first text says why, heads follow
+	SAID    // the same, and the text is escaped: the server gave it
+}
+
+value struct Answer {
+	kind: AnswerKind
+	code: int
+}
+
+const UNAVAILABLE = 14
+const CANCELLED = 1
+const EXHAUSTED = 8
+const BRIDGE = "cs-grpc-bridge-v1"
+
+fn _find(heads: [str], name: str) -> int {
+	for i in 0..len(heads)/2 { if heads[i*2]==name { return i*2+1 } }
+	return -1
+}
+
+fn _value(heads: [str], name: str) -> str {
+	let i = _find(heads, name)
+	return i<0 ? "" : heads[i]
+}
+
+fn _end(out: [Answer], code: int, why: str) -> [str] {
+	out[0] = Answer { kind: ENDS, code }
+	return [why]
+}
+
+// The end of a call as its last heads tell it. `missing`: what to say without a grpc-status.
+fn end(heads: [str], missing: str, out: [Answer]) -> [str] {
+	let at = _find(heads, "grpc-status")
+	if at<0 { return _end(out, grpc_text.INTERNAL, missing) }
+	out[0] = Answer { kind: SAID, code: grpc_text.status(heads[at]) }
+	var all = [_value(heads, "grpc-message")]
+	for i in 0..len(heads)/2 {
+		let name = heads[i*2]
+		if name=="grpc-status"||name=="grpc-message" { continue }
+		push(all, name)
+		push(all, heads[i*2+1])
+	}
+	return all
+}
+
+fn _said(heads: [str]) -> bool = _find(heads, "grpc-status")>=0
+
+fn _on(heads: [str], out: [Answer]) -> [str] {
+	out[0] = Answer { kind: GOES_ON, code: 0 }
+	return heads
+}
+
+fn _is_grpc(kind: str) -> bool = starts_with(kind, "application/grpc")
+
+// Heads of HTTP/2. later: not the first ones; last: nothing follows; rest: a message is not complete.
+fn h2(heads: [str], later, last, rest: bool, out: [Answer]) -> [str] {
+	var status = 0
+	var kind = ""
+	let own: [str] = []
+	for i in 0..len(heads)/2 {
+		let name = heads[i*2]
+		let value = heads[i*2+1]
+		if name==":status" { status = _number(value) }
+		if name=="content-type" { kind = value }
+		if name==""||name[0]==':' { continue }
+		push(own, name)
+		push(own, value)
+	}
+	if later {
+		let all = end(own, "trailers without grpc-status", out)
+		if out[0].code==0&&rest { return _end(out, grpc_text.INTERNAL, "truncated message before trailers") }
+		return all
+	}
+	if status!=200 { return _said(own) ? end(own, "", out) : _end(out, grpc_text.from_http(status), $"HTTP status {status}") }
+	if !_is_grpc(kind) { return _end(out, grpc_text.UNKNOWN, $"unexpected content-type '{kind}'") }
+	return last ? end(own, "response without grpc-status", out) : _on(own, out)
+}
+
+fn _number(s: str) -> int {
+	var x: long = 0
+	for c in s {
+		if c<'0'||c>'9' { break }
+		x = min(x*10+long(c-'0'), long(2147483647))
+	}
+	return int(x)
+}
+
+// Heads of a gRPC-Web answer. A browser gives no reason and has looked at the type.
+fn web(heads: [str], status: int, reason: str, browser: bool, out: [Answer]) -> [str] {
+	let own: [str] = []
+	for i in 0..len(heads)/2 {
+		let name = heads[i*2]
+		if !browser&&(name=="content-length"||name=="transfer-encoding"||name=="connection") { continue }
+		push(own, name)
+		push(own, heads[i*2+1])
+	}
+	if status!=200 {
+		if _said(own) { return end(own, "", out) }
+		return _end(out, grpc_text.from_http(status), browser ? $"HTTP {status}" : $"HTTP {status} {reason}")
+	}
+	let sort = _value(heads, "content-type")
+	if !browser&&!_is_grpc(sort) { return _end(out, grpc_text.UNKNOWN, $"unexpected content-type '{sort}'") }
+	return _on(own, out)
+}
+
+// A block of heads from the bridge: the first ones, or the end, which can be the first block too.
+fn bridge(heads: [str], seen: bool, out: [Answer]) -> [str] {
+	return !seen&&!_said(heads) ? _on(heads, out) : end(heads, "trailers without grpc-status", out)
+}
+
+// Does the server speak the bridge? key: the answer that belongs to the question.
+fn bridge_agreed(heads: [str], status: int, key: str, out: [Answer]) -> [str] {
+	if status!=101 { return _end(out, grpc_text.from_http(status), $"WebSocket upgrade refused: HTTP {status}") }
+	if _find(heads, "sec-websocket-accept")<0||_value(heads, "sec-websocket-accept")!=key||_value(heads, "sec-websocket-protocol")!=BRIDGE {
+		return _end(out, UNAVAILABLE, $"server does not speak the {BRIDGE} WebSocket protocol")
+	}
+	return _on([], out)
+}
+
+// A stream that the server gave up.
+fn reset(code: long, out: [Answer]) -> [str] {
+	let what = match code {
+		7 => UNAVAILABLE
+		8 => CANCELLED
+		11 => EXHAUSTED
+		_ => grpc_text.INTERNAL
+	}
+	return _end(out, what, $"stream reset by the server (HTTP/2 error {code})")
+}
+
+fn h2_question(path, authority, agent: str, safe: bool, heads: [str]) -> [str] {
+	let all = [":method", "POST", ":scheme", safe ? "https" : "http", ":path", path, ":authority", authority, "content-type", "application/grpc",
+		"te", "trailers", "grpc-accept-encoding", "identity", "user-agent", agent]
+	for h in heads { push(all, h) }
+	return all
+}
+
+fn web_question(path, authority, agent: str, heads: [str], size: long) -> str {
+	var s = $"POST {path} HTTP/1.1\r\nHost: {authority}\r\nUser-Agent: {agent}\r\n"
+	for i in 0..len(heads)/2 { s += $"{heads[i*2]}: {heads[i*2+1]}\r\n" }
+	return s+$"Content-Type: application/grpc-web\r\nAccept: application/grpc-web\r\nX-Grpc-Web: 1\r\nContent-Length: {size}\r\n\r\n"
+}
+
+fn bridge_question(path, authority, agent, key: str) -> str {
+	return $"GET {path} HTTP/1.1\r\nHost: {authority}\r\nUser-Agent: {agent}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"+
+		$"Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Protocol: {BRIDGE}\r\n\r\n"
+}
+
+test "answers" {
+	let out = [Answer { kind: ENDS, code: 0 }]
+	assert len(h2([":status", "200", "content-type", "application/grpc", "a", "b"], false, false, false, out))==4&&out[0].kind==GOES_ON
+	assert h2([":status", "503"], false, true, false, out)[0]=="HTTP status 503"&&out[0].code==UNAVAILABLE
+	assert h2(["grpc-status", "0"], true, true, true, out)[0]=="truncated message before trailers"
+	assert web(["grpc-status", "5", "grpc-message", "no%20", "x", "y"], 404, "", false, out)[1]=="x"&&out[0].kind==SAID&&out[0].code==5
+}

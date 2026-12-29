@@ -12,6 +12,8 @@ struct alignas(16) HybridAoGpuInstanceParams {
 };
 static_assert(sizeof(HybridAoGpuInstanceParams)==2064);
 
+// Leaves, trees and records are all in the buffers and nothing is written twice (engine/fledge/ao_ranges.fdg).
+bool hybridAoInstanceRowsGood(std::span<const HybridAoGpuInstanceBuildRow> rows,uint32_t nodes,uint32_t records);
 inline gfx::ComputeHandle createHybridAoGpuInstanceLeaves(gfx::Device& d){
  return compute::createPipeline(d,compute::ao_tree::copies(),"Hybrid AO instance leaves");
 }
@@ -26,17 +28,7 @@ inline bool encodeHybridAoGpuInstanceLeaves(gfx::Device& d,gfx::ComputeHandle pi
     uint64_t(nc)*48>nb.logicalBytes||uint64_t(ic)*64>ib.logicalBytes)return false;
  // The owner supplies disjoint leaf/record destinations and pinned BLAS roots.
  // Validate all row addresses before encoding any batch.
- std::vector<uint32_t> leaves,records;
- leaves.reserve(rows.size());records.reserve(rows.size());
- for(const auto& r:rows){
-  if(r.addresses[0]>=nc||r.addresses[1]>=nc||r.addresses[2]>=ic||
-     r.addresses[0]==r.addresses[1]||r.record.metrics[1]!=1)return false;
-  leaves.push_back(r.addresses[0]);records.push_back(r.addresses[2]);
- }
- std::sort(leaves.begin(),leaves.end());std::sort(records.begin(),records.end());
- if(std::adjacent_find(leaves.begin(),leaves.end())!=leaves.end()||
-    std::adjacent_find(records.begin(),records.end())!=records.end())return false;
- for(const auto& r:rows)if(std::binary_search(leaves.begin(),leaves.end(),r.addresses[1]))return false;
+ if(!hybridAoInstanceRowsGood(rows,nc,ic))return false;
  for(size_t offset=0;offset<rows.size();offset+=kHybridAoInstanceBatch){
   HybridAoGpuInstanceParams u{};u.counts[0]=uint32_t(std::min<size_t>(kHybridAoInstanceBatch,rows.size()-offset));
   u.counts[1]=nc;u.counts[2]=ic;
