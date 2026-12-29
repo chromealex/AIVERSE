@@ -193,6 +193,17 @@ def portable(wide, narrow, made_by):
     return "\n".join(out) + "\n"
 
 
+def with_calls_in_callbacks(code):
+    """The library lets go what the call before the last one gave when the host calls it again, but only outside of calls. In a callback of
+    Objective-C, such as a method of a plugin that sends an event, the arena is that of the callback, and what the compiler's runtime then ends is not
+    what it thinks: the next call ends a pool of objects that is gone. So a call in a callback is one within a call."""
+    for old in ("if (top && tn_lib_depth == 0 && !tn_guard", "if (TN_LIKELY(tn_lib_ready && !tn_lib_check && tn_lib_depth == 0 && !tn_guard"):
+        if code.count(old) != 1:
+            sys.exit("no start of a call found in the generated C: has the compiler changed?")
+        code = code.replace(old, old.replace("tn_lib_depth == 0", "!tn_cb_top && tn_lib_depth == 0"))
+    return code
+
+
 def wide_only(code, made_by):
     return f"// Made by {made_by}. Do not edit.\n#if __SIZEOF_POINTER__ == 8\n{code}#endif\n"
 
@@ -211,7 +222,8 @@ def make(name, compiler, folder, made_by=""):
            "-o", folder / f"lib{name}.a", "--emit-c", folder / f"{name}.c", PATH=f"{tools / 'bin'}{os.pathsep}{os.environ['PATH']}")
     version = subprocess.run([compiler, "--version"], capture_output=True, text=True, check=True).stdout
     if name in ONLY_64_BITS:
-        code = wide_only(with_inlined_values(without_local_paths((folder / f"{name}.c").read_text(encoding="utf-8"))), made_by)
+        code = with_inlined_values(without_local_paths((folder / f"{name}.c").read_text(encoding="utf-8")))
+        code = wide_only(with_calls_in_callbacks(code) if name in FOR_APPLE else code, made_by)
     else:
         wide, narrow = (with_inlined_values(with_likely_loops(without_local_paths((folder / file).read_text(encoding="utf-8"))))
                         for file in (f"{name}.c", f"{name}32.c"))

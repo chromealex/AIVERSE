@@ -87,49 +87,85 @@ fn _measure(m: Mac, view: objc.id) {
 	a.set_layer_scale(a.layer_of(view), scale)
 }
 
+// The functions that read an event are apart from those that tell the host about it: what a function makes ends with it only when it calls nothing of
+// the host. So the methods get their events as `ptr`, and none is held after its method.
+struct Mouse {
+	x: f64
+	y: f64
+	dx: f64
+	dy: f64
+	flags: long
+}
+
 fn _point(view, event: objc.id) -> a.Pair { return a.place_in(view, a.place_of(event).x, a.place_of(event).y, objc.nil()) }
 
-fn _mouse(m: Mac, view, event: objc.id, kind, button: int) {
-	let p = _point(view, event)
-	m.host.happened(kind, f32(p.x), f32(p.y), f32(a.delta_x(event)), f32(a.delta_y(event)), button, e.modifiers(a.flags(event)))
+fn _read_mouse(view, event: ptr) -> Mouse {
+	let ev = objc.borrow(event)
+	let p = _point(objc.borrow(view), ev)
+	return Mouse { x: p.x, y: p.y, dx: a.delta_x(ev), dy: a.delta_y(ev), flags: a.flags(ev) }
 }
 
-fn _wheel(m: Mac, view, event: objc.id) {
-	let p = _point(view, event)
-	let k = f32(a.is_precise(event) ? 0.1 : 1.0)
-	m.host.happened(e.MOUSE_WHEEL, f32(p.x), f32(p.y), f32(a.scroll_x(event))*k, f32(a.scroll_y(event))*k, 0, e.modifiers(a.flags(event)))
+fn _read_wheel(view, event: ptr) -> Mouse {
+	let ev = objc.borrow(event)
+	let p = _point(objc.borrow(view), ev)
+	let k = f32(a.is_precise(ev) ? 0.1 : 1.0)
+	return Mouse { x: p.x, y: p.y, dx: f64(f32(a.scroll_x(ev))*k), dy: f64(f32(a.scroll_y(ev))*k), flags: a.flags(ev) }
 }
 
-fn _pinch(m: Mac, view, event: objc.id) { // of the trackpad: a wheel
-	let p = _point(view, event)
-	m.host.happened(e.MOUSE_WHEEL, f32(p.x), f32(p.y), 0.0, f32(a.magnification(event))*10.0, 0, 0)
+fn _read_pinch(view, event: ptr) -> Mouse {
+	let ev = objc.borrow(event)
+	let p = _point(objc.borrow(view), ev)
+	return Mouse { x: p.x, y: p.y, dx: 0.0, dy: f64(f32(a.magnification(ev))*10.0), flags: 0 }
 }
 
-fn _key(m: Mac, event: objc.id, kind: int) {
-	let flags = a.flags(event)
-	let again = kind==e.KEY_DOWN&&a.is_repeat(event) ? e.REPEAT : 0
-	m.host.happened(kind, 0.0, 0.0, 0.0, 0.0, a.key_code(event), e.modifiers(flags)|again)
-	if kind!=e.KEY_DOWN||flags&COMMAND!=0 { return }
-	let letters = a.characters(event)
-	for i in 0..int(a.length(letters)) {
-		let c = a.unit(letters, i)
+fn _tell(m: Mac, p: Mouse, kind, button: int) {
+	m.host.happened(kind, f32(p.x), f32(p.y), f32(p.dx), f32(p.dy), button, e.modifiers(p.flags))
+}
+
+fn _mouse(m: Mac, view, event: ptr, kind, button: int) { _tell(m, _read_mouse(view, event), kind, button) }
+
+fn _wheel(m: Mac, view, event: ptr) { _tell(m, _read_wheel(view, event), e.MOUSE_WHEEL, 0) }
+
+fn _pinch(m: Mac, view, event: ptr) { _tell(m, _read_pinch(view, event), e.MOUSE_WHEEL, 0) } // of the trackpad: a wheel
+
+struct Key {
+	code: int
+	flags: long
+	again: bool
+	letters: int
+}
+
+fn _read_key(event: ptr, down: bool) -> Key {
+	let ev = objc.borrow(event)
+	let flags = a.flags(ev)
+	let letters = down&&flags&COMMAND==0 ? int(a.length(a.characters(ev))) : 0
+	return Key { code: a.key_code(ev), flags, again: down&&a.is_repeat(ev), letters }
+}
+
+fn _letter(event: ptr, i: int) -> int { return a.unit(a.characters(objc.borrow(event)), i) }
+
+fn _key(m: Mac, event: ptr, kind: int) {
+	let k = _read_key(event, kind==e.KEY_DOWN)
+	m.host.happened(kind, 0.0, 0.0, 0.0, 0.0, k.code, e.modifiers(k.flags)|(k.again ? e.REPEAT : 0))
+	for i in 0..k.letters {
+		let c = _letter(event, i)
 		if c<32||c==127||c>=0xf700&&c<=0xf8ff { continue } // control and function keys
 		m.host.happened(e.CHAR, 0.0, 0.0, 0.0, 0.0, c, 0)
 	}
 }
 
 // Shift, Control, Option and Command, left and right
-fn _modifier(m: Mac, event: objc.id) {
-	let code = a.key_code(event)
-	let held = e.modifiers(a.flags(event))
-	let bit = match code {
+fn _modifier(m: Mac, event: ptr) {
+	let k = _read_key(event, false)
+	let held = e.modifiers(k.flags)
+	let bit = match k.code {
 		56|60 => e.SHIFT
 		59|62 => e.CONTROL
 		58|61 => e.ALT
 		55|54 => e.SUPER
 		_ => 0
 	}
-	if bit!=0 { m.host.happened(held&bit!=0 ? e.KEY_DOWN : e.KEY_UP, 0.0, 0.0, 0.0, 0.0, code, held) }
+	if bit!=0 { m.host.happened(held&bit!=0 ? e.KEY_DOWN : e.KEY_UP, 0.0, 0.0, 0.0, 0.0, k.code, held) }
 }
 
 fn _cursor_name() -> ptr { return objc.sel("nemiCursor") }
@@ -152,7 +188,11 @@ extern fn _with_size(f: fn(objc.id, f64, f64)) -> ptr = "fdg_objc_block"
 
 fn _yes(self: objc.id) -> bool { return true }
 
+extern fn _with_event(f: fn(ptr, ptr)) -> ptr = "fdg_objc_block"
+
 fn _on(c: objc.id, name: str, f: fn(objc.id, objc.id)) { objc.method(c, name, "v@:@", objc.block2(f)) }
+
+fn _event(c: objc.id, name: str, f: fn(ptr, ptr)) { objc.method(c, name, "v@:@", objc.take(_with_event(f))) }
 
 // ---- the window
 
@@ -335,21 +375,21 @@ fn run(presence: int, host: Host) {
 	objc.method(v, "resetCursorRects", "v@:", objc.block1(self => _cursors(m, self)))
 	objc.method(v, "viewDidChangeBackingProperties", "v@:", objc.block1(self => _measure(m, self)))
 	objc.method(v, "setFrameSize:", "v@:{CGSize=dd}", objc.take(_with_size((self, w, h) => _resize(m, self, w, h))))
-	_on(v, "mouseDown:", (self, ev) => _mouse(m, self, ev, e.MOUSE_DOWN, 0))
-	_on(v, "mouseUp:", (self, ev) => _mouse(m, self, ev, e.MOUSE_UP, 0))
-	_on(v, "rightMouseDown:", (self, ev) => _mouse(m, self, ev, e.MOUSE_DOWN, 1))
-	_on(v, "rightMouseUp:", (self, ev) => _mouse(m, self, ev, e.MOUSE_UP, 1))
-	_on(v, "otherMouseDown:", (self, ev) => _mouse(m, self, ev, e.MOUSE_DOWN, 2))
-	_on(v, "otherMouseUp:", (self, ev) => _mouse(m, self, ev, e.MOUSE_UP, 2))
-	_on(v, "mouseMoved:", (self, ev) => _mouse(m, self, ev, e.MOUSE_MOVE, 0))
-	_on(v, "mouseDragged:", (self, ev) => _mouse(m, self, ev, e.MOUSE_MOVE, 0))
-	_on(v, "rightMouseDragged:", (self, ev) => _mouse(m, self, ev, e.MOUSE_MOVE, 1))
-	_on(v, "otherMouseDragged:", (self, ev) => _mouse(m, self, ev, e.MOUSE_MOVE, 2))
-	_on(v, "scrollWheel:", (self, ev) => _wheel(m, self, ev))
-	_on(v, "magnifyWithEvent:", (self, ev) => _pinch(m, self, ev))
-	_on(v, "keyDown:", (self, ev) => _key(m, ev, e.KEY_DOWN))
-	_on(v, "keyUp:", (self, ev) => _key(m, ev, e.KEY_UP))
-	_on(v, "flagsChanged:", (self, ev) => _modifier(m, ev))
+	_event(v, "mouseDown:", (self, ev) => _mouse(m, self, ev, e.MOUSE_DOWN, 0))
+	_event(v, "mouseUp:", (self, ev) => _mouse(m, self, ev, e.MOUSE_UP, 0))
+	_event(v, "rightMouseDown:", (self, ev) => _mouse(m, self, ev, e.MOUSE_DOWN, 1))
+	_event(v, "rightMouseUp:", (self, ev) => _mouse(m, self, ev, e.MOUSE_UP, 1))
+	_event(v, "otherMouseDown:", (self, ev) => _mouse(m, self, ev, e.MOUSE_DOWN, 2))
+	_event(v, "otherMouseUp:", (self, ev) => _mouse(m, self, ev, e.MOUSE_UP, 2))
+	_event(v, "mouseMoved:", (self, ev) => _mouse(m, self, ev, e.MOUSE_MOVE, 0))
+	_event(v, "mouseDragged:", (self, ev) => _mouse(m, self, ev, e.MOUSE_MOVE, 0))
+	_event(v, "rightMouseDragged:", (self, ev) => _mouse(m, self, ev, e.MOUSE_MOVE, 1))
+	_event(v, "otherMouseDragged:", (self, ev) => _mouse(m, self, ev, e.MOUSE_MOVE, 2))
+	_event(v, "scrollWheel:", (self, ev) => _wheel(m, self, ev))
+	_event(v, "magnifyWithEvent:", (self, ev) => _pinch(m, self, ev))
+	_event(v, "keyDown:", (self, ev) => _key(m, ev, e.KEY_DOWN))
+	_event(v, "keyUp:", (self, ev) => _key(m, ev, e.KEY_UP))
+	_event(v, "flagsChanged:", (self, ev) => _modifier(m, ev))
 	objc.register(v)
 
 	let c = objc.subclass("NSObject", "NemiAppDelegate", ["NSApplicationDelegate", "NSWindowDelegate"])??objc.nil()

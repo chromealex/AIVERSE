@@ -155,7 +155,9 @@ inline void downloads(const std::string& at, const std::string& to) {
         std::ifstream f(dest, std::ios::binary);
         const std::string now{std::istreambuf_iterator<char>(f), {}};
         const std::string e = d->error();
-        say(std::string(what) + ": ok " + std::to_string(d->ok()) + " file " + std::to_string(now.size()) + (now == file(int(now.size())) ? " right" : " wrong") + " error " +
+        // Of an answer that breaks off, NSURLSession gives what came or not, by chance; what the file has must be right.
+        const std::string size = !g_exact && !d->ok() && now.size() <= 1000 && !std::strcmp(what, "cut") ? "up to 1000" : std::to_string(now.size());
+        say(std::string(what) + ": ok " + std::to_string(d->ok()) + " file " + size + (now == file(int(now.size())) ? " right" : " wrong") + " error " +
             (g_exact || e.rfind("HTTP", 0) == 0 ? e : e.rfind("cannot write", 0) == 0 ? "cannot write" : std::to_string(!e.empty())));
     };
     get("new", "/file", -1, to);

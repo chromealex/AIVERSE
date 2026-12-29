@@ -60,10 +60,10 @@ int nemiMain(int argc, char** argv) {
     for (const char* m : {"nothing", "null", "text", "fail", "fail empty", "throw", "twice", "event", "later"}) plugin("good", m, "{}");
     for (const char* n : {"absent", "wrong", "number", "unknown"}) plugin(n, "x", "{}");
     say("page " + std::to_string(NemiPluginPresentingViewController() != nil));
-    if (mode == "--print") { std::fputs(g_said.c_str(), stdout); return 0; }
+    if (mode == "--print") { std::fwrite(g_said.data(), 1, g_said.size(), stdout); return 0; }
     uint64_t sum = 14695981039346656037ull;
     for (const char c : g_said) sum = (sum ^ uint8_t(c)) * 1099511628211ull;
-    constexpr uint64_t kSum = 0;
+    constexpr uint64_t kSum = 0xcb2b005269b152bb;
     std::printf("web and plugins of macOS: %016llx %s\n", (unsigned long long)sum, sum == kSum ? "ok" : "is not the one of before");
     return sum != kSum;
 }

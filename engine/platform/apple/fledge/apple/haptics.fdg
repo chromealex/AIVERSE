@@ -39,7 +39,7 @@ struct Haptics {
 	pads: [Pad]
 	phone: objc.id
 	asked: bool // whether the phone has it
-	events: objc.id // the wave of the phone so far
+	events: ptr // the wave of the phone so far, an array that is held by hand: a new one comes with each wave
 	at: f64
 }
 
@@ -81,15 +81,21 @@ fn _open(c: objc.id) -> Pad {
 	return Pad { pad: c, low: _motor(haptics, "GCHapticsLocalityDefault"), high: _no_motor() }
 }
 
+// The pad in that slot as a number, 0 without one
+fn _present(slot: int) -> long {
+	let c = small.pad(small.pads(), slot)
+	return objc.is_nil(objc.send(c, "extendedGamepad")) ? 0 : objc.key(c)
+}
+
 // Whether the pad in that slot has motors, opened when it is new
 fn _ready(h: Haptics, slot: int) -> bool {
 	if slot<0||slot>=SLOTS { return false }
-	let c = small.pad(small.pads(), slot)
-	if objc.is_nil(objc.send(c, "extendedGamepad")) {
+	let now = _present(slot)
+	if now==0 {
 		if !objc.is_nil(h.pads[slot].pad) { h.pads[slot] = _no_pad() }
 		return false
 	}
-	if objc.key(h.pads[slot].pad)!=objc.key(c) { h.pads[slot] = _open(c) }
+	if objc.key(h.pads[slot].pad)!=now { h.pads[slot] = _open(small.pad(small.pads(), slot)) }
 	return !objc.is_nil(h.pads[slot].low.player)
 }
 
@@ -137,28 +143,37 @@ fn _phone(h: Haptics) -> bool {
 	return true
 }
 
+fn _new_wave() -> ptr { return objc.lend(a.list()) }
+
+fn _longer(wave: ptr, strength, sharpness: f32, at, seconds: f64) { a.add(objc.borrow(wave), _event(strength, sharpness, at, seconds)) }
+
+fn _start(engine: objc.id, wave: ptr) {
+	a.start_engine(engine, _none()) // does nothing while it runs; the system may have reset it, and STOP_PHONE stops it
+	a.play(a.player_of(engine, _pattern(objc.borrow(wave)), _none()), NOW, _none())
+}
+
 fn _add(h: Haptics, ms, strength, sharpness: f32) {
 	let seconds = f64(ms)/1000.0
 	if strength>0.0 {
-		if objc.is_nil(h.events) { h.events = a.list() }
-		a.add(h.events, _event(strength, sharpness, h.at, seconds))
+		if a.null(h.events) { h.events = _new_wave() }
+		_longer(h.events, strength, sharpness, h.at, seconds)
 	}
 	h.at += seconds
 }
 
 fn _play(h: Haptics) {
 	let events = h.events
-	h.events = objc.nil()
+	h.events = _none()
 	h.at = 0.0
-	if objc.is_nil(h.phone)||objc.is_nil(events) { return }
-	a.start_engine(h.phone, _none()) // does nothing while it runs; the system may have reset it, and STOP_PHONE stops it
-	a.play(a.player_of(h.phone, _pattern(events), _none()), NOW, _none())
+	if a.null(events) { return }
+	if !objc.is_nil(h.phone) { _start(h.phone, events) }
+	objc.release(events)
 }
 
 // The devices live in the function that this gives: order, slot of a pad and up to three numbers
 fn open() -> fn(int, int, f32, f32, f32) -> int {
 	let none = objc.nil()
-	let h = Haptics { pads: [_no_pad(), _no_pad(), _no_pad(), _no_pad()], phone: none, asked: false, events: none, at: 0.0 }
+	let h = Haptics { pads: [_no_pad(), _no_pad(), _no_pad(), _no_pad()], phone: none, asked: false, events: _none(), at: 0.0 }
 	return (order, slot, x, y, z) => _do(h, order, slot, x, y, z)
 }
 

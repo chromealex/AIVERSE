@@ -1,6 +1,9 @@
 // Augmented reality of iOS (engine/platform/apple/fledge/apple/ar.fdg) on a Mac: this test plays ARKit with random frames, and what the engine gets
 // from them and asks for is the same as with the Objective-C++ of before 6.0.0 (played_arkit.h). `--print` shows it, `--time` measures a frame.
 #include "engine/xr/ArNativeBackend.h"
+#if __has_include("engine/platform/apple/fledge/generated/nemi_apple_fdg.h")
+#include "engine/platform/apple/fledge/generated/nemi_apple_fdg.h"
+#endif
 #include "tests/fledge/played_arkit.h"
 
 #include <chrono>
@@ -310,13 +313,14 @@ void measure() {
     NSMutableArray* planes = [NSMutableArray array];
     for (int i = 0; i < 20; ++i) [planes addObject:plane()];
     for (int i = 0; i < 4; ++i) b->calls->createAnchor(*b->native, {{1, 2, 3}, {}, true}, 0);
-    ARFrame* two[2] = {fresh(1, planes, g_session->ours), fresh(2, planes, g_session->ours)};
+    ARSession* s = g_session;
+    ARFrame* two[2] = {fresh(1, planes, s->ours), fresh(2, planes, s->ours)};
     ArFrame f;
     double best = 1e9;
     for (int k = 0; k < 20; ++k) {
         const auto from = std::chrono::steady_clock::now();
         for (int i = 0; i < 500; ++i) @autoreleasepool {
-            g_session.currentFrame = two[i & 1];
+            s.currentFrame = two[i & 1];
             b->calls->poll(*b->native, i, f);
         }
         best = std::min(best, std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - from).count() / 500);
@@ -325,10 +329,28 @@ void measure() {
 }
 
 // The text of the Objective-C++ of before 6.0.0; 0 until it was taken on a Mac
-constexpr unsigned long long kSum = 0;
+constexpr unsigned long long kSum = 0xab76f1b73ec191c4;
 } // namespace
 
+// A turn of a program is within a call of the library, where the memory of further calls does not end by itself.
+bool sameInTurn() {
+#if __has_include("engine/platform/apple/fledge/generated/nemi_apple_fdg.h")
+    const std::string alone = std::move(g_said);
+    g_said.clear();
+    g_random.seed(7);
+    g_seen = 0;
+    nemi_apple_fdg_plugin_event((__bridge void*)@"", (__bridge void*)@"", (__bridge void*)@{}, {[](void*, fl_str, fl_str, fl_str) { run(); }, nullptr});
+    const bool same = g_said == alone;
+    if (!same) std::fprintf(stderr, "within a turn: another text, its end is %s", g_said.substr(g_said.rfind('\n', g_said.size() - 2) + 1).c_str());
+    g_said = alone;
+    return same;
+#else
+    return true;
+#endif
+}
+
 int main(int argc, char** argv) {
+    bool same = false;
     @autoreleasepool {
         g_scene = [UIWindowScene new];
         UIApplication.sharedApplication.connectedScenes = [NSSet setWithObject:g_scene];
@@ -338,9 +360,10 @@ int main(int argc, char** argv) {
             return 0;
         }
         run();
+        same = sameInTurn();
     }
     if (argc > 1 && !std::strcmp(argv[1], "--print")) std::fputs(g_said.c_str(), stdout);
     const unsigned long long s = sum(g_said.data(), g_said.size());
     std::fprintf(stderr, "sum 0x%llx, %zu bytes\n", s, g_said.size());
-    return !kSum || s == kSum ? 0 : 1;
+    return same && s == kSum ? 0 : 1;
 }
