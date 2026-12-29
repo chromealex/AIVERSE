@@ -452,9 +452,8 @@ TEST(i18n_placeholder_only_strings_are_not_untranslated) {
     // "{name}: {text}" (net.chat_line) is the same in every language: no "not translated" warning.
     CHECK(i18n::visibleText("{name}: {text}") == ": ");
     CHECK(i18n::visibleText("{{x}} {n} ok") == "{x}  ok");
-    i18n::Catalog en, ru;
-    en.merge(Json::parse(R"({"chat": "{name}: {text}", "score": "{a} – {b}", "lit": "{{raw}}", "hi": "Hello, {name}"})"));
-    ru.merge(Json::parse(R"({"chat": "{name}: {text}", "score": "{a} – {b}", "lit": "{{raw}}", "hi": "Hello, {name}"})"));
+    const Json en = Json::parse(R"({"chat": "{name}: {text}", "score": "{a} – {b}", "lit": "{{raw}}", "hi": "Hello, {name}"})");
+    const Json ru = Json::parse(R"({"chat": "{name}: {text}", "score": "{a} – {b}", "lit": "{{raw}}", "hi": "Hello, {name}"})");
     std::vector<std::string> flagged;
     for (auto& i : i18n::check(en, "en", ru, "ru"))
         if (i.message.find("not translated yet") != std::string::npos) flagged.push_back(i.key);
@@ -479,10 +478,11 @@ TEST(i18n_ui_documents_translated) {
         for (const char* lang : {"en", "ru"}) {
             std::string text;
             CHECK(read(std::string("engine/lang/") + lang + ".json", text));
-            i18n::Catalog c;
-            c.merge(Json::parse(text));
+            i18n::Localization c;
+            c.addTable(lang, Json::parse(text));
+            c.setLanguage(lang, {});
             for (auto& k : keys)
-                if (!c.find(k)) { CHECK(false); std::printf("  %s: '%s' missing in %s\n", doc.c_str(), k.c_str(), lang); }
+                if (!c.has(k)) { CHECK(false); std::printf("  %s: '%s' missing in %s\n", doc.c_str(), k.c_str(), lang); }
         }
         bool cyrillic = false;
         for (size_t i = 0; i + 1 < rml.size(); ++i)

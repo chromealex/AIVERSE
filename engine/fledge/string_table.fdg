@@ -1,5 +1,5 @@
 // Tables of texts of a game and its translations: lang/<tag>.json. Reading them, checks against the source language, what is
-// left to translate, answers of a translator put into the file, new tables. engine/i18n/Translation.h says how they are used.
+// left to translate, answers of a translator put into the file, new tables. engine/i18n/README.md says how they are used.
 
 use game_data
 use locale_text

@@ -1,0 +1,130 @@
+// The round trip of a translation (string_table.fdg) on made-up tables, and the texts that the data of a game has. The recorded result is
+// that of the C++ that the Fledge code took the place of.
+
+use game_data
+use string_table
+
+struct _Dice { at, hash: u64 }
+
+fn _next(d: _Dice, most: int) -> int {
+	d.at ^= d.at<<13
+	d.at ^= d.at>>7
+	d.at ^= d.at<<17
+	return int(d.at%u64(most))
+}
+
+fn _add(d: _Dice, s: str) {
+	for c in s { d.hash = (d.hash^u64(c))*16777619&0xFFFFFFFF }
+	d.hash = (d.hash^u64(len(s)))*16777619&0xFFFFFFFF
+}
+
+fn _keys() -> [str] = ["menu.play", "hud.gold", "hud.units", "a", "menu", "type.kn\\\"ight", "tech.А", "one"]
+
+fn _values() -> [str] {
+	return [
+		"\"Gold {n}\"", "\"{amount}\"", "\"{{x}}\"", "\"Золото {n}\"", "\"a\\nb // c\"", "\"{\"", "\" \"",
+		"{\"one\": \"{count} unit\", \"other\": \"{count} units\"}", "{\"other\": \"{n}\"}",
+		"{\"one\": \"a\", \"few\": \"b\", \"many\": \"\", \"other\": \"c\"}", "{\"x\": \"deep\"}", "3"
+	]
+}
+
+fn _table(d: _Dice, marks: bool) -> str {
+	let parts = ["// head\n{\n  \"@language\": \"X\",\n"]
+	var left = _next(d, 7)
+	while left>0 {
+		push(parts, "  \""+_keys()[_next(d, 8)]+"\": ")
+		let few = _next(d, 9)!=0
+		push(parts, _values()[_next(d, few ? 11 : 12)])
+		push(parts, left>1 ? "," : "")
+		push(parts, marks&&_next(d, 3)==0 ? "  // TODO\n" : "\n")
+		left--
+	}
+	push(parts, "}\n")
+	return join(parts, "")
+}
+
+fn _add_issues(d: _Dice, tag: str, of: [string_table.Issue]) {
+	for x in of { _add(d, (x.wrong ? "0" : "1")+tag+x.key+x.message) }
+}
+
+fn _read(d: _Dice, text: str) -> string_table.Table? {
+	if let t = string_table.read(text) { return t } else why { _add(d, why) }
+	return none
+}
+
+fn _round(d: _Dice) -> int {
+	let raw = _table(d, true)
+	let tags = ["en", "de", "ru", "ja", "en-GB", "pt-BR", "ar"]
+	let tag = tags[_next(d, 7)]
+	if let base = _read(d, _table(d, false)) {
+		if let target = _read(d, raw) {
+			for key in string_table.sorted_keys(target.entries) {
+				let e = target.entries[key]
+				_add(d, key+e.text)
+				for i in 0..6 { _add(d, e.plural ? e.forms[i] : "") }
+			}
+			var todo = string_table.todo_keys(raw)
+			sort(todo)
+			todo = unique(todo)
+			for key in todo { _add(d, key) }
+			_add_issues(d, tag, string_table.check(base, "en", target, tag))
+			_add(d, game_data.write(string_table.pending(base, "en", target, tag, todo, _next(d, 4))))
+			let status = string_table.status(base, target, todo)
+			_add(d, $"{status[1]} {status[2]} {status[3]}")
+			let answers = ["{"]
+			var left = _next(d, 5)
+			while left>0 {
+				push(answers, "\""+_keys()[_next(d, 8)]+"\":")
+				push(answers, _values()[_next(d, 12)]+",")
+				left--
+			}
+			push(answers, "}")
+			let asked = game_data.parse(join(answers, ""))??game_data.nothing()
+			let got = string_table.apply(_next(d, 9)!=0 ? raw : "", base, "en", tag, asked)
+			_add(d, got.text)
+			_add_issues(d, tag, got.issues)
+			return len(got.keys)
+		}
+	}
+	return 0
+}
+
+test "20000 made-up tables as in the C++" {
+	let d = _Dice { at: 1, hash: 2166136261 }
+	var taken = 0
+	for _ in 0..20000 { taken += _round(d) }
+	for tag in ["en", "de", "ru", "ja", "en-GB", "pt-BR", "ar"] { _add(d, string_table.self_name(tag)) }
+	assert taken>1000
+	assert d.hash==0x800320c8
+}
+
+test "a batch for a translator and the answers" {
+	let base = string_table.read("{\"menu.play\": \"Play\", \"hud.gold\": \"Gold: {amount}\", \"hud.units\": {\"one\": \"{count} unit\", \"other\": \"{count} units\"}, \"menu.quit\": \"Quit\"}")?
+	let raw = "// game - de\n{\n  \"@language\": \"Deutsch\",\n  \"menu.play\": \"Spielen\",\n  \"hud.gold\": \"Gold: {amount}\",  // TODO\n}\n"
+	let todo = string_table.todo_keys(raw)
+	let target = string_table.read(raw)?
+	assert join(map(string_table.status(base, target, todo), x => str(x)), " ")=="4 1 1 2"
+	let batch = string_table.pending(base, "en", target, "de", todo, 2)
+	assert game_data.text_in(batch, "direction", "")=="ltr"&&len(game_data.member(batch, "strings").items)==2
+	let answers = game_data.parse("{\"hud.gold\": \"Gold: {amount}\", \"menu.quit\": \"Beenden\", \"hud.units\": {\"one\": \"{count} Einheit\", \"other\": \"{count} Einheiten\"}, \"menu.play\": \"Spielen {x}\", \"nope\": \"x\"}")?
+	let a = string_table.apply(raw, base, "en", "de", answers)
+	assert len(a.issues)==2&&len(a.keys)==3&&starts_with(a.text, "// game - de")&&len(string_table.todo_keys(a.text))==0
+	let after = string_table.read(a.text)?
+	assert after.entries["menu.quit"].text=="Beenden"&&after.entries["hud.units"].forms[5]=="{count} Einheiten"
+	let few = game_data.parse("{\"hud.units\": {\"one\": \"{count} отряд\", \"other\": \"{count} отряда\"}, \"hud.gold\": \"Золото\"}")?
+	let bad = string_table.apply(raw, base, "en", "ru", few)
+	assert len(bad.issues)==3&&len(bad.keys)==0
+	let one = game_data.parse("{\"hud.units\": \"{count} ユニット\", \"menu.play\": \"プレイ\"}")?
+	let ja = string_table.read(string_table.apply("", base, "en", "ja", one).text)?
+	assert ja.meta["@language"]=="日本語"&&ja.entries["hud.units"].plural&&ja.entries["menu.play"].text=="プレイ"
+	let filled = game_data.parse("{\"strings\": [{\"key\": \"menu.quit\", \"source\": \"Quit\", \"translation\": \"Beenden\"}]}")?
+	assert join(string_table.apply(raw, base, "en", "de", filled).keys, " ")=="menu.quit"
+}
+
+test "texts in the data of a game" {
+	let manifest = game_data.parse("{\"name\":\"Example\",\"maps\":[{\"file\":\"maps/a.b.json\",\"title\":\"Valley\"}]}")?
+	let rules = game_data.parse("{\"resources\":{\"wood\":{}},\"types\":{\"builder\":{\"name\":\"@unit.builder\",\"abilities\":[{\"id\":\"work\",\"name\":\"Work\"},{\"id\":\"work\",\"name\":\"Duplicate\"}]}},\"commands\":{\"work\":{\"label\":\"Work order\"},\"restore\":{},\"explicit\":{\"label\":\"@custom.key\"},\"literal\":{\"label\":\"@@literal\"},\"missing\":null}}")?
+	let level = game_data.parse("{\"name\":\"Home\",\"players\":[{\"name\":\"@team.red\"},{\"name\":\"Blue\"}]}")?
+	let found = map(string_table.sources(manifest, rules, ["maps/a.b.json"], [level]), x => x.key+"="+x.text+" "+x.place)
+	assert join(found, "|")=="game.name=Example game.json|map.a.b.title=Valley game.json|map.a.b.name=Home maps/a.b.json|map.a.b.player.2=Blue maps/a.b.json|resource.wood=wood rules.json resources|ability.work=Work rules.json types.builder|scriptCommand.work=Work order rules.json commands|scriptCommand.restore=restore rules.json commands"
+}

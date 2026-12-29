@@ -1,8 +1,10 @@
 // User's preferred UI languages from the OS. Kept out of the platform layer on purpose: it needs no
 // window/app state, so tools and tests can use it too.
 #include "Localization.h"
+#include "engine/fledge/Call.h"
 
 #include <cstdlib>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -23,21 +25,11 @@ namespace nemi::i18n {
 
 namespace {
 
-void addTag(std::vector<std::string>& out, const std::string& raw) {
-    std::string t = normalizeTag(raw);
-    if (t.empty()) return;
-    for (auto& x : out) if (x == t) return;
-    out.push_back(t);
-}
+void addTag(std::vector<std::string>& out, const std::string& raw) { out.push_back(raw); }
 
 void addList(std::vector<std::string>& out, const std::string& list, char sep) {
-    size_t i = 0;
-    while (i <= list.size()) {
-        size_t j = list.find(sep, i);
-        if (j == std::string::npos) j = list.size();
-        if (j > i) addTag(out, list.substr(i, j - i));
-        i = j + 1;
-    }
+    std::istringstream parts(list);
+    for (std::string x; std::getline(parts, x, sep);) out.push_back(x);
 }
 
 #if defined(__EMSCRIPTEN__)
@@ -90,7 +82,8 @@ std::vector<std::string> systemLanguages() {
     for (const char* var : {"LC_ALL", "LC_MESSAGES", "LANG"})
         if (const char* l = std::getenv(var); l && *l) { addTag(out, l); break; }
 #endif
-    return out;
+    const fledge::detail::ThreadMemory memory;
+    return fledge::detail::texts(nemi_fdg_language_tags(fledge::detail::GivenTexts(out)));
 }
 
 } // namespace nemi::i18n

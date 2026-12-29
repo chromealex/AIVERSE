@@ -51,6 +51,7 @@ Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. R
 | Sheets of pictures for the UI of a game: recipes, plan, gallery, words of `nemi_ui_sprites` | `apps/editor/fledge/ui_sprites.fdg` | `tools/art2d/UiSprites.cpp`, which keeps the artwork, decodes it and writes the files; `UiPaint.*`, `UiControls.*` are gone |
 | `inspect_spfx` and `human_fixture`, programs that checks on GitHub make | `tools/programs/fledge/inspect_spfx.fdg`, `human_fixture.fdg` | `tools/spectrafx/inspect_spfx.cpp`, `tools/gamecore_human_fixture.cpp` |
 | The clocks of threads against the clock on the wall | `tools/clock_sanity.fdg`, starts with `run.py` | `tools/batching-thread-clock-sanity.cpp` |
+| Texts of a running game in the language of its player: which language, where a text is looked up, plural forms, tables | `engine/fledge/game_texts.fdg`, tests of tables `string_table_tests.fdg` | C++ of `engine/i18n/{Localization,GameLanguage,Translation,SourceStrings}.cpp`; `Localization` only holds the object |
 | The house of `demos/sound-rooms`: walls, doors, the walk, when things sound; the bench of `demos/melting`: its shapes, what a ray meets, how much is solid | `demos/shared/fledge/{house,bench}.fdg` | The same in `House.cpp` and `Bench.cpp` |
 
 ## View scripts
@@ -437,6 +438,8 @@ output now, still with code 1.
   same. 17 calls of `nemi_ui_sprites`: the same files, output and codes. 2,500 recipes take 83 s, before 80 s.
 - `inspect_spfx`: 3,000 random files, a quarter of them damaged, with random options: the same output, codes and files. Bounds in the text for people have all
   their digits now. `human_fixture`: all 42 games of the repository below 30 MB, the same folders and errors.
+- Texts of a game: 20,000 random games with random tables, some of them broken, languages, saved choices and values, 1,245,543 answers: the same. A text takes
+  85 against 94 ns, one with a number 607 against 539 ns. The round trip of a translation gives the digest that the C++ had.
 - Two species of trees take 2.23 against 2.18 s, two tufts 1.87 against 1.96 s, 16 rocks 0.04 against 0.03 s.
 
 ## Small programs that a build makes
