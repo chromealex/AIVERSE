@@ -66,6 +66,7 @@ use ui_icons
 use ui_ops
 use ui_sheet
 use ui_tiles
+use zone_edits
 use wizard_content
 use wizard_kit
 use wizard_meta
@@ -1509,6 +1510,7 @@ fn _ops(group: str) -> [ops.Op] {
 		"replay_presets" => replay_presets.table()
 		"studio_plugins" => studio_plugins.table()
 		"ui" => ui_ops.table()
+		"zone_edits" => zone_edits.table()
 		_ => []
 	}
 }

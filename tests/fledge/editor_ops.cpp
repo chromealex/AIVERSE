@@ -191,6 +191,13 @@ int main() {
     check(step("inspector_edits", "request", R"({"controls":[{"kind":"number","key":"n"}],"key":"n","context":{"value":1e999}})", "{}"), "! Invalid inspector number");
     check(step("inspector_edits", "edited", R"({"values":{"a":[1.50]},"edits":[{"path":"b","op":"append","value":7},{"path":"a[1]","op":"remove"}]})", "{}"),
           R"({"a":[],"b":[7]})");
+    // Zones of a map (zone_edits.fdg): all of a change or nothing; a copy keeps what nobody knows.
+    check(step("zone_edits", "check", R"({"config":{"grid":{},"climate":{}}})", "{}"), "! PHYSIS origin outside supported extent");
+    check(step("zone_edits", "pivot", R"({"config":{"storms":[{"id":"a","center":[1,2,3]},{"id":"b","center":[3,2,0.5]}]},"ids":["a","b"],"mode":"mean"})", "{}"),
+          R"({"point":[2.0,2.0,1.75]})");
+    check(step("zone_edits", "move", R"({"config":{"storms":[{"id":"a","center":[1,2,3]}]},"ids":["a"],"to":[[1,2,3]]})", "{}"), "{}");
+    check(step("zone_edits", "move", R"({"config":{"storms":[{"id":"a","center":[1,2,3]}]},"ids":["b"],"to":[[1,2,3]]})", "{}"),
+          "! PHYSIS group contains an unknown field ID");
     // Plugins of Studio (studio_plugins.fdg): the next one to load has all that it needs; a disabled one is not in the list of the page.
     check(step("studio_plugins", "next", R"({"from":0,"ready":[],"pending":[{"id":"aa","reason":"","needs":[["bb",">=2.0.0"]],"plan":{}},)"
                                          R"({"id":"bb","reason":"","needs":[],"plan":{}}]})", "{}"), R"({"at":1,"reason":""})");
