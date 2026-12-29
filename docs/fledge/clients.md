@@ -548,3 +548,12 @@ precedence and restore interval with `python3 tools/fledge/module_tests.py headl
 the initial match described by a replay header. The host supplies a reader
 of complete paths. `game/headless_replay` retains playback and data checks.
 Run `python3 tools/fledge/module_tests.py headless_project` for setup tests.
+
+## Observed bot matches
+
+`game/headless_playtest.fdg` writes observed runs, replay files, pictures and
+summary pages for the headless driver. Exercise the file protocol with
+`python3 tools/fledge/module_tests.py headless_playtest`.
+For `--softlock`, the same entry point writes `softlock.json` and numbered
+finding images from `game/headless_softlock.fdg`. The match and observer
+both use `headless_project.prepare` to resolve rules and map assets.

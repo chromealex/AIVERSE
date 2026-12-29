@@ -1,0 +1,156 @@
+// apps/headless/main.cpp: observed matches and their file protocol.
+// GPU-TWIN and SIMD exempt for command dispatch, file I/O and report text.
+use amounts
+use c
+use fs
+use game/headless_project as projects
+use game/headless_replay as files
+use game/headless_softlock as locks
+use game/match_run
+use game/playtest
+use game/replay
+use game/rule_scripts
+use game_data as data
+use game_rows as rows
+use headless_options as cli
+use playtest_report as reports
+
+struct Reply { code: int, out, error: str }
+
+fn _save(write: fn(str, [u8]) -> bool, path, text: str) -> ! {
+	if !write(path, data.bytes_of(text)) { fail("cannot write "+path) }
+}
+
+fn _text(x: data.Node, k: str) -> str = data.text_in(x, k, "")
+fn _value(x: data.Node, k: str) -> str = data.member(x, k).text
+fn _flag(x: data.Node, k: str) -> bool = _value(x, k)=="true"
+
+fn _report(dir: str, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool) -> Reply! {
+	let folder = fs.join(dir, "runs")
+	let names = filter(fs.list(folder)??[], name => len(name)>5&&ends_with(name, ".json"))
+	sort(names)
+	if len(names)==0 { return Reply { code: 2, out: "", error: "--playtest-report: no runs in "+folder } }
+	let runs = data.new_list()
+	for name in names { push(runs.items, data.parse(str(read(fs.join(folder, name))?))?) }
+	let list = data.write(runs)
+	let summary = reports.summary(rows.read(data.bytes_of(list))?)?
+	let info = data.parse(summary)?
+	let page = rows.read(data.bytes_of("["+summary+","+list+"]"))?
+	let path = fs.join(dir, "report.html")
+	_save(write, fs.join(dir, "summary.json"), summary)?
+	_save(write, fs.join(dir, "report.md"), reports.markdown(page)?)?
+	_save(write, path, reports.html(page)?)?
+	return Reply { code: _flag(info, "failed") ? 1 : 0, out: "Playtest report: "+path+"\n"+_text(info, "headline"), error: "" }
+}
+
+fn _name(path: str) -> str {
+	let file = path[len(data.folder_of(path))..]
+	var end = len(file)
+	while end>1&&file[end-1]!='.' { end-- }
+	return end>1 ? file[..end-1] : file
+}
+
+fn _limits(a: cli.Args, map_: data.Node) -> playtest.Limits {
+	let o = playtest.usual()
+	o.passive = playtest.passive_seats(map_)
+	if a.stuck_seconds>0.0 { o.stuck_seconds = a.stuck_seconds }
+	if a.dead_end_seconds>0.0 { o.dead_end_seconds = a.dead_end_seconds }
+	if a.idle_seconds>0.0 { o.idle_seconds = a.idle_seconds }
+	if a.frozen_seconds>0.0 { o.frozen_seconds = a.frozen_seconds }
+	o.pictures = a.playtest_frames
+	return o
+}
+
+// tools/playtest/playtest.py reads the last completed tick even after a crash.
+extern fn _flush(stream: ptr) -> int = "fflush"
+
+fn _progress(write: fn(str, [u8]) -> bool, partial: str, r: match_run.Run, rep: replay.Replay) {
+	print($"Playtest-tick: {r.g.tick}")
+	_flush(c.null())
+	if r.g.tick%(r.g.tick_rate*30)==0 { write(partial, replay.encode(rep)) }
+}
+
+fn _result(run: data.Node, id, path: str) -> Reply {
+	let seconds = amounts.decimal(f64(_value(run, "seconds")), 0)
+	let lines = ["Result: winner="+_text(run, "winner")+"  "+seconds+" game-s  commands="+_value(run, "commands")]
+	for p in data.member(run, "players").items {
+		let live = _flag(p, "alive") ? "1" : "0"
+		push(lines, "Player: slot="+_value(p, "slot")+" name="+_text(p, "name")+" team="+_value(p, "team")+" alive="+live+" commands="+_value(p, "commands"))
+	}
+	push(lines, "Checksum: "+_text(run, "checksum"))
+	let issues = data.member(run, "incidents").items
+	for i in issues {
+		let time = amounts.decimal(f64(_value(i, "second")), 1)
+		push(lines, "Incident: "+_text(i, "kind")+" t="+time+"s "+_text(i, "detail"))
+	}
+	let class = reports.class_of(map(issues, i => _text(i, "kind")), long(_value(run, "result")))
+	let count = len(data.member(run, "frames").items)
+	push(lines, $"Playtest: {id} class={class} incidents={len(issues)} frames={count} run={path}")
+	return Reply { code: any(issues, i => _flag(i, "failure")) ? 1 : 0, out: join(lines, "\n"), error: "" }
+}
+
+fn _observe(a: cli.Args, build: str, read: fn(str) -> str!, write: fn(str, [u8]) -> bool) -> Reply! {
+	let p = projects.prepare(a, read)?
+	let dir = a.playtest
+	for sub in ["frames", "replays", "runs"] { fs.make_dir(fs.join(dir, sub))? }
+	let id = _name(p.map_path)+"-s"+str(a.seed)
+	let partial = fs.join(dir, "replays/"+id+".partial.rpl")
+	let names = replay.new_replay(build)
+	names.module = p.module
+	names.rules_path = p.rules_path
+	names.map_path = p.map_path
+	names.data_sum = files.data_sum(p.rules_path, p.map_path, read)
+	let test_ = playtest.Test {
+		wish: p.wish, scripts: rule_scripts.scripts, limits: _limits(a, data.parse(p.wish.map_)?)
+		seconds: f64(a.max_seconds), level: a.difficulty, twice: a.playtest_twin, folder: "frames/"+id+"-", names
+		each_second: (r, rep) => _progress(write, partial, r, rep)
+	}
+	let done = playtest.play(test_)?
+	let run = done.run
+	for frame in done.pictures {
+		let path = fs.join(dir, test_.folder+frame.label+".png")
+		if !write(path, frame.png) { fail("cannot write "+path) }
+	}
+	let file = "replays/"+id+".rpl"
+	let saved = fs.join(dir, file)
+	if !write(saved, replay.encode(done.replay)) { fail("cannot write "+saved) }
+	data.put(run, "replay", data.text_of(file))
+	if let info = fs.info(partial) { if info.is_file { fs.remove(partial)? } } else _ {}
+	data.put(run, "id", data.text_of(id))
+	let map_name = starts_with(p.map_path, a.project+"/") ? p.map_path[len(a.project)+1..] : p.map_path
+	data.put(run, "map", data.text_of(data.clean(map_name)))
+	data.put(run, "maxSeconds", playtest._whole(a.max_seconds))
+	let map_arg = a.map_file=="" ? "" : " --map "+a.map_file
+	data.put(run, "repro", data.text_of($"nemi_headless --project {a.project}{map_arg} --seed {a.seed} --max-seconds {a.max_seconds} --playtest {dir}"))
+	data.put(run, "replayCommand", data.text_of("nemi_headless --replay "+saved))
+	let path = fs.join(dir, "runs/"+id+".json")
+	_save(write, path, data.write(run))?
+	return _result(run, id, path)
+}
+
+fn _softlock(dir: str, report: data.Node, frames: [[u8]], write: fn(str, [u8]) -> bool) -> Reply! {
+	fs.make_dir(fs.join(dir, "frames"))?
+	let found = data.member(report, "findings").items
+	for i in 0..min(len(frames), len(found)) {
+		let name = $"frames/softlock-{i+1}.png"
+		if len(frames[i])>0&&write(fs.join(dir, name), frames[i]) { data.put(found[i], "frame", data.text_of(name)) }
+	}
+	let path = fs.join(dir, "softlock.json")
+	_save(write, path, data.write(report))?
+	let status = _text(report, "status")
+	let proof = _flag(report, "proof") ? 1 : 0
+	let lines = [$"Softlock: {status} proof={proof} findings={len(found)} report={path}", _text(report, "summary")]
+	for n in data.member(report, "notModelled").items { push(lines, "  not modelled: "+n.text) }
+	let code = status=="safe" ? 0 : status=="stuck"||status=="no-goal" ? 1 : 2
+	return Reply { code, out: join(lines, "\n"), error: "" }
+}
+
+fn run(a: cli.Args, build: str, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool) -> Reply! {
+	if a.playtest_report!="" { return _report(a.playtest_report, read, write) }
+	let text: fn(str) -> str! = name => str(read(name)?)
+	if a.softlock!="" {
+		let checked = locks.check(a, text)?
+		return _softlock(a.softlock, checked.report, checked.frames, write)
+	}
+	return _observe(a, build, text, write)
+}
