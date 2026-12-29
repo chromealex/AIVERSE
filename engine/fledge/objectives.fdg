@@ -702,7 +702,7 @@ fn sound_route(s, racers: [long]) -> bool {
 		if _is(racers[r+R_DONE])!=(racers[r+R_PLACE]>0) { return false }
 		if _is(racers[r+R_DONE]) { push(places, racers[r+R_PLACE]) }
 	}
-	sort(places)
+	if len(places)>1 { sort(places) }
 	for i in 0..len(places) { if places[i]!=i+1 { return false } }
 	return len(places)==s[R_FINISHED]
 }
@@ -730,7 +730,7 @@ fn step_route(gates, laps: long, s, racers, passed: [long], tick: long) -> [long
 		order[i] = 2*i
 		if racer(racers, passed[2*i])<0||passed[2*i+1]>=gates { return _unsound() }
 	}
-	sort_by(order, i => passed[i])
+	if len(order)>1 { sort_by(order, i => passed[i]) }
 	s[R_BEGUN] = 1
 	s[R_LAST] = tick
 	let out: [long] = []
