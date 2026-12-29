@@ -21,7 +21,8 @@ Date: 2026-12-29. Branch: `claude/project-thread-gwrynk`, stages go into `claude
 - Times are in `docs/fledge/sim.md`. Slower than before: the reading of files (two JSON readers in a row), the check of a state, the distance
   of two cells; mostly the way into Fledge.
 
-RESULTS
+- CTest (Release, gcc, Linux), all pass: `fledge_tactics`, `fledge_card_game`, `fledge_rule_kits`, `library_cards_turns`,
+  `library_cards_turns_example`, `strategy_libraries`, `library_puzzles`, `nav_path_migration`. `nemi_headless` builds.
 
 ## Not run
 
