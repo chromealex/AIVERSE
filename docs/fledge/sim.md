@@ -135,6 +135,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | Regions as rectangles on the plane and on planets, the drift of water between cells | `region_places.fdg` | `nemilib/world/EvolveArea.h`, `EvolveSimulationLod.h`, `EvolveSurfaceRegions.h`, `EvolvePlanetNutrients.h` |
 | What people do once they know something | `society.fdg` | `nemilib/world/SocietyNpcTriggers.h` |
 | Flames that take oxygen and give smoke; gases that rise and sink; the pull on grains and soft bodies | `aether.fdg`, `local_pull.fdg` | `nemilib/world/AetherPhysisBridge.h`, `AetherPhysisStratification.h`, `WorldProcessGravity.h` |
+| Banks that water takes or feeds; buildings that lose their footing; where clay, loose ground and characters stand; wires along the ground; what weather leaves for plants; dead trees that are used up | `planet_steps.fdg` | `nemilib/world/NereidPlanetBankErosion.h`, `FracturePlanetFoundation.h`, `MorphPlanetModelFrame.h`, `PlanetCharacterGravityFrame.h`, `PlanetGranularPhysicalFrame.h`, `CircuitSurfaceWiring.h`, `EvolvePlanetEcologySampling.h`, `EvolvePlanetForestRetirement.h` |
 | Shots without physics, bounces; areas shown on the ground | `homing_shots.fdg`, `area_marks.fdg` | `engine/mechanics/EcsKinematicProjectileSystems.h`, `EcsProjectileSystems.h`, `TelegraphDecals.h` |
 | Loads of bodies on snow | `snow_loads.fdg` | `engine/world/PhysisSnowBox3D.h` |
 
@@ -345,6 +346,7 @@ The owner decided on 2026-12-29 to move the rest first and to tune afterwards, b
 - Larger ones: prestige layers 1.3, tactics (line, shot, reading files 2.2), card game (actions, faults, reading a library 2.2), colony (claim 1.5, plan 2 to 2.7, reading 1.8),
   care of vehicles 1.2 to 1.6, races 1.2, diplomacy 1.4, plans as trees 1.24, exchange of minds 1.14, a body under blows 1.14, box houses from files 1.17, ball games with
   few players 1.2.
+- Wires along the ground of a planet: 1.26 for 4 nodes (1.18 and 1.49 microseconds), 1.13 for 1000.
 - Cutscenes: a step of a small scene 1.65 (1.0 to 1.7 microseconds), checking a library 1.25, reading its file 1.35, judging one key 1.6, starting one 2.1.
 - Reading the rules of a file, once when a game loads: 1.0 to 1.8 for whole files (vehicles 17.1 and 17.5 microseconds, an encounter 21 and 34, blocks 9.4 and 14.4), 2 to 4.5 for
   very small ones (a race 0.13 and 0.35), up to 18 for a file of one or two numbers or an empty one (0.01 and 0.13).
