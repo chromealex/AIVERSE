@@ -449,6 +449,24 @@ the Studio. `SoundDevice.c` joins the build (`platform/cmake/Fledge.cmake`, libr
 - `engine/platform/input/TouchMotion.h`: `input_hands.fdg`
 - `engine/platform/EnhancedInputAdapter.h`: `input_hands.fdg`
 
+The client of a match is whole in Fledge too (docs/agent-handoffs/fledge-media-match-client.md).
+
+- `engine/net/NetClient.h`: `match_client.fdg` in `engine/fledge/game`
+- `engine/net/NetClient.cpp`: `match_client.fdg`
+- `engine/net/Rollback.h`: `match_peer.fdg`
+- `engine/net/Rollback.cpp`: `match_peer.fdg`
+- `engine/net/lockstep/MatchRecord.h`: `match_peer.fdg` (`record`)
+- `engine/net/lockstep/MatchRecord.cpp`: `match_peer.fdg`
+- `engine/net/BattleJoin.h`: `match_join.fdg`
+- `engine/net/BattleJoin.cpp`: `match_join.fdg`
+- `engine/net/Protocol.h`: `match_letters.fdg`
+- `engine/net/BattleProtocol.h`: `match_letters.fdg`
+- `engine/net/NetText.h`: `match_letters.fdg` (`Text`)
+- `engine/net/NetLocalize.h`: `match_letters.fdg` (`shown`)
+- `engine/net/Smoothing.h`: `net_pace.fdg` (`Smooth`)
+- `engine/net/Smoothing.cpp`: `net_pace.fdg`
+- `engine/net/HeroInput.h`: `hero_input.fdg` (`Hands`)
+
 ## To speed up before 6.0.0
 
 New time (time of the C++). The price of a call from C++ goes away with the C++ around it.
@@ -462,3 +480,8 @@ New time (time of the C++). The price of a call from C++ goes away with the C++ 
 - gRPC channel: about 0.1 µs more for one `poll()`.
 - gRPC header tables, addresses and time limits; JSON of plugins and windows; single keys and poses.
 - The whole gRPC client in Fledge (`grpc.fdg`) has not been timed against the C++ one. Only its parts have (above).
+- A match in Fledge leaves about 98 KB of memory in each step with 14 units (movement 74, garrison 12): gigabytes in 20 minutes. Numbers for each system:
+  `tests/fledge/rules/match_memory.fdg`. It is the first thing to mend in `engine/fledge/game`. A moment to go back to costs 4.5 KB, going back 21 KB.
+- The C++ option `incrementalWorldSnapshots` (a moment holds only what has changed) is not taken over.
+- Compiler: a program with one `spawn` has all code that function values can reach checked for data races. With a whole game that took more than two
+  minutes, so `match_host.fdg` starts no thread; `judge_thread.fdg` does, for programs that want it.

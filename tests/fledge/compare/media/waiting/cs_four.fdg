@@ -1,0 +1,560 @@
+// The sound of things that touch: blows, scraping and rolling, from what the objects are made of, their shape, the place and the
+// speed (engine/audio/contact/ContactSound.h says more). The vibrations come from contact_modes. Units are SI; sound is pressure in
+// pascals one metre away.
+use contact_modes
+use math
+
+const PI: f32 = 3.1415927
+const AIR: f32 = 1.2         // density
+const SPEED: f32 = 343.0     // of sound
+const HEARD: f32 = 0.2       // neighbouring parts of a surface cancel most of each other's sound; this share stays
+const DIFFUSE = 32           // vibrations above the analysed ones, where only their density matters
+const ROW = 64               // MODES+DIFFUSE: the place for the numbers of one body
+const BLOCK = 256
+
+value struct ContactStuff {
+	density: f32  // kg/m3
+	young: f32    // Pa
+	poisson: f32
+	loss: f32     // share of the energy lost for each radian
+	grain: f32    // m, size of the roughness
+	rough: f32    // 0 polished to 1 coarse
+	friction: f32
+}
+
+value struct ContactBody {
+	mass: f32
+	extent: f32
+	scale: f32
+	diffuse: f32
+	outer: f32   // volume with the hollow inside
+	modes: int   // that can be heard
+	endless: bool
+}
+
+value struct ContactPulse {
+	seconds: f32
+	impulse: f32 // N s
+}
+
+fn _stuff(density, young, poisson, loss, grain, rough, friction: f32) -> ContactStuff {
+	return ContactStuff { density, young, poisson, loss, grain, rough, friction }
+}
+
+fn names() -> [str] {
+	return ["steel", "aluminium", "brass", "glass", "ceramic", "stone", "concrete", "brick", "wood", "plywood", "plastic", "rubber", "ice", "bone", "cardboard", "soil"]
+}
+
+fn materials() -> [ContactStuff] {
+	return [
+		_stuff(7850.0, 2.0e11, 0.29, 0.0008, 0.00015, 0.12, 0.45),
+		_stuff(2700.0, 6.9e10, 0.33, 0.0010, 0.00015, 0.12, 0.45),
+		_stuff(8500.0, 1.0e11, 0.34, 0.0009, 0.00012, 0.10, 0.40),
+		_stuff(2500.0, 7.0e10, 0.22, 0.0015, 0.00005, 0.05, 0.40),
+		_stuff(2400.0, 6.5e10, 0.22, 0.0030, 0.00030, 0.20, 0.50),
+		_stuff(2650.0, 5.0e10, 0.25, 0.0070, 0.00200, 0.80, 0.65),
+		_stuff(2300.0, 3.0e10, 0.20, 0.0200, 0.00150, 0.90, 0.70),
+		_stuff(1800.0, 1.2e10, 0.20, 0.0180, 0.00120, 0.85, 0.65),
+		_stuff(650.0, 1.0e10, 0.30, 0.0180, 0.00060, 0.45, 0.50),
+		_stuff(600.0, 7.0e9, 0.30, 0.0300, 0.00050, 0.40, 0.50),
+		_stuff(1050.0, 2.3e9, 0.38, 0.0400, 0.00020, 0.15, 0.35),
+		_stuff(1100.0, 6.0e6, 0.45, 0.2500, 0.00050, 0.40, 0.90),
+		_stuff(917.0, 9.0e9, 0.33, 0.0100, 0.00040, 0.15, 0.08),
+		_stuff(1900.0, 1.5e10, 0.30, 0.0250, 0.00040, 0.30, 0.45),
+		_stuff(300.0, 1.0e9, 0.30, 0.0900, 0.00050, 0.35, 0.50),
+		_stuff(1500.0, 3.0e7, 0.30, 0.4500, 0.00300, 1.0, 0.70)
+	]
+}
+
+fn _unit(v: [f32]) -> [f32] {
+	let l = math.sqrt(v[0]*v[0]+v[1]*v[1]+v[2]*v[2])
+	return l>1.0e-9 ? [v[0]/l, v[1]/l, v[2]/l] : [0.0, 1.0, 0.0]
+}
+
+// What a body keeps of its vibrations, in order of frequency.
+struct Heard {
+	index: [int] // of the mode; MODES and more: diffuse
+	omega: [f32]
+	decay: [f32]
+	pressure: [f32]
+	count: int
+	loss: f32
+	area: f32
+}
+
+fn _hear(h: Heard, mode: int, w, motion: f32) {
+	let f = w/(2.0*PI)
+	if f<25.0||f>19000.0||h.count==ROW { return }
+	let radius = math.sqrt(h.area/(4.0*PI))
+	let reach = w*radius/SPEED
+	let efficiency = reach*reach/(1.0+reach*reach)*HEARD
+	let d = 0.5*h.loss*w+0.5*AIR*SPEED*h.area*efficiency*motion*motion+1.5
+	if d>0.5*w { return } // a thud, not a tone
+	h.index[h.count] = mode
+	h.omega[h.count] = w
+	h.decay[h.count] = d
+	h.pressure[h.count] = AIR/(4.0*PI)*h.area*motion*w*efficiency
+	h.count++
+}
+
+fn _longest(s: contact_modes.ContactShape, points: [f32]) -> f32 {
+	let e = contact_modes.extents(s, points)
+	return max(max(e[0], e[1]), e[2])
+}
+
+fn _outer(s: contact_modes.ContactShape, points: [f32], corners: [u32]) -> f32 {
+	return contact_modes.volume(contact_modes.ContactShape { x: s.x, y: s.y, z: s.z, radius: s.radius, height: s.height, wall: 0.0, kind: s.kind }, points, corners)
+}
+
+// A body of `modes` analysed vibrations; the rows get what of them can be heard.
+fn body(m: ContactStuff, s: contact_modes.ContactShape, points: [f32], corners: [u32], modes: int, own_omega, radiate: [f32], index: [int], omega, decay, pressure: [f32]) -> ContactBody {
+	let extent = _longest(s, points)
+	let mass = max(0.000001, m.density*contact_modes.volume(s, points, corners))
+	let scale = 1.0/math.sqrt(m.density*extent*extent*extent)
+	let speed = math.sqrt(m.young/m.density)/extent
+	let h = Heard { index, omega, decay, pressure, count: 0, loss: m.loss, area: contact_modes.area(s, points, corners) }
+	var motion: f32 = 0.0
+	for k in 0..modes {
+		let r = radiate[k]*scale
+		motion += r*r/f32(modes)
+		_hear(h, k, own_omega[k]*speed, r)
+	}
+	let top = own_omega[modes-1]*speed
+	let high = 2.0*PI*11000.0
+	var diffuse: f32 = 0.0
+	if top<high*0.6 {
+		// As many vibrations for each hertz as below, as in a sheet; every diffuse one stands for its share of them.
+		let step = math.pow(high/top, 1.0/f32(DIFFUSE))
+		let density = f32(modes)/top
+		for k in 0..DIFFUSE {
+			let low = top*math.pow(step, f32(k))
+			let shift = f32(((long(k)*2654435761)&0xFFFFFFFF)>>20)/4096.0
+			_hear(h, contact_modes.MODES+k, low*math.pow(step, shift), math.sqrt(motion))
+		}
+		diffuse = math.sqrt(top*(step-1.0)*density)/(1.0+10.0*m.loss) // in a lossy body waves die before they fill it
+	}
+	return ContactBody { mass, extent, scale, diffuse, outer: _outer(s, points, corners), modes: h.count, endless: false }
+}
+
+// How much every vibration moves for one unit of impulse at a point along a direction.
+fn drive(b: ContactBody, m: ContactStuff, s: contact_modes.ContactShape, points: [f32], model: contact_modes.ContactModel, own_omega: [f32], node: [int], motion: [f32], index: [int], at, along, out: [f32]) {
+	for k in 0..ROW { out[k] = 0.0 }
+	let c = contact_modes.centre(s, points)
+	let d = _unit(along)
+	let x = (at[0]-c[0])/b.extent
+	let y = (at[1]-c[1])/b.extent
+	let z = (at[2]-c[2])/b.extent
+	let top = own_omega[model.modes-1]*math.sqrt(m.young/m.density)/b.extent
+	let step: f32 = b.diffuse>0.0 ? math.pow(2.0*PI*11000.0/top, 1.0/f32(DIFFUSE)) : 1.0
+	for i in 0..b.modes {
+		let k = index[i]
+		if k<contact_modes.MODES {
+			out[i] = contact_modes.motion_at(model, node, motion, k, x, y, z, d[0], d[1], d[2])*b.scale
+			continue
+		}
+		// A wave across the body, another way for every vibration.
+		let n = f32(k-contact_modes.MODES)
+		let wave = 14.0+3.0*n
+		let turn = 2.399963*n
+		let phase = wave*(x*math.cos(turn)+z*math.sin(turn)+y*math.cos(turn*1.7))+n
+		out[i] = 1.4142*math.cos(phase)/math.sqrt(b.mass)*b.diffuse*math.pow(step, n*0.5)
+	}
+}
+
+// The kg that a push has to move: less far from the centre.
+fn inertia(b: ContactBody, s: contact_modes.ContactShape, points, at, along: [f32]) -> f32 {
+	if b.endless { return b.mass }
+	let c = contact_modes.centre(s, points)
+	let n = _unit(along)
+	let e = contact_modes.extents(s, points)
+	let r = [at[0]-c[0], at[1]-c[1], at[2]-c[2]]
+	let turn = [r[1]*n[2]-r[2]*n[1], r[2]*n[0]-r[0]*n[2], r[0]*n[1]-r[1]*n[0]]
+	var inverse: f32 = 1.0
+	for i in 0..3 {
+		let u = e[(i+1)%3]
+		let v = e[(i+2)%3]
+		inverse += turn[i]*turn[i]*12.0/(u*u+v*v)
+	}
+	return b.mass/inverse
+}
+
+// The radius of the surface at a point.
+fn curvature(b: ContactBody, s: contact_modes.ContactShape, points, at: [f32]) -> f32 {
+	if b.endless { return 10.0 }
+	let e = contact_modes.extents(s, points)
+	let least = min(min(e[0], e[1]), e[2])
+	if s.kind==Mesh { return 0.1*least }
+	if s.kind!=Box { return s.radius }
+	var sides = 0 // 1: on a face, 2: an edge, 3: a corner
+	for i in 0..3 {
+		if abs(at[i])>0.46*e[i] { sides++ }
+	}
+	return least*(sides>=3 ? f32(0.04) : sides==2 ? f32(0.08) : f32(0.5))
+}
+
+fn _soft(m: ContactStuff) -> f32 {
+	return (1.0-m.poisson*m.poisson)/m.young
+}
+
+// The force of a blow between two materials, from the inertia and the curvature on both sides.
+fn pulse(a, b: ContactStuff, inertia_a, inertia_b, radius_a, radius_b, speed: f32) -> ContactPulse {
+	let mass = inertia_a*inertia_b/(inertia_a+inertia_b)
+	let stiff = 1.0/(_soft(a)+_soft(b))
+	let radius = radius_a*radius_b/(radius_a+radius_b)
+	let v = max(abs(speed), 0.001)
+	// Hertz: 2.87*(m^2/(R*E^2*v))^(1/5). The bell used for the force is as wide as his curve when it lasts a quarter longer.
+	let bounce = math.clamp(0.85-1.5*max(a.loss, b.loss), 0.05, 0.85)
+	return ContactPulse { seconds: 3.6*math.pow(mass*mass/(radius*stiff*stiff*v), 0.2), impulse: mass*v*(1.0+bounce) }
+}
+
+// Losses when the object is held (0 to 1).
+fn _held(decay, grip: f32) -> f32 {
+	return decay*(1.0+6.0*grip)+25.0*grip
+}
+
+// How the air near a body answers a push: the pressure follows the change of the acceleration, smoothed over the time that sound
+// needs to pass the body.
+fn _push_gain(b: ContactBody, rate: f32) -> f32 {
+	return b.endless ? 0.0 : AIR*1.5*b.outer/(4.0*PI*SPEED)/b.mass*rate*rate
+}
+
+// The resonators of one body live in one array of BANK numbers, six rows of ROW and one for the sums: place x and y, the turn by the
+// angle of the vibration (cosine and sine, shrunk by the losses), what a push adds, what is heard. Rows of one array at constant
+// distances are what the C compiler can turn into SIMD without asking whether they overlap.
+const Y = 64
+const COS = 128
+const SIN = 192
+const GAIN = 256
+const HEAR = 320
+const PART = 384
+const BANK = 640
+
+// For every sample: turn (x+force*gain, y), and add y*hear of all of them. Four samples at a time, so that most of the numbers
+// need not be read again.
+fn _bank(b: [f32], padded: int, force: [f32], from: int, total: [f32], at, count: int) {
+	if padded>ROW { return }
+	let n = padded/4*4 // it is that already; so the C compiler knows it too
+	for r in 0..4 {
+		for k in n..ROW { b[k+PART+r*ROW] = 0.0 }
+	}
+	var i = 0
+	while i+3<count {
+		let f0 = force[from+i]
+		let f1 = force[from+i+1]
+		let f2 = force[from+i+2]
+		let f3 = force[from+i+3]
+		for k in 0..n {
+			let c = b[k+COS]
+			let s = b[k+SIN]
+			let g = b[k+GAIN]
+			let h = b[k+HEAR]
+			let y0 = b[k+Y]
+			let x1 = b[k]+f0*g
+			let y1 = s*x1+c*y0
+			let x2 = c*x1-s*y0+f1*g
+			let y2 = s*x2+c*y1
+			let x3 = c*x2-s*y1+f2*g
+			let y3 = s*x3+c*y2
+			let x4 = c*x3-s*y2+f3*g
+			let y4 = s*x4+c*y3
+			b[k] = c*x4-s*y3
+			b[k+Y] = y4
+			b[k+PART] = y1*h
+			b[k+(PART+64)] = y2*h
+			b[k+(PART+128)] = y3*h
+			b[k+(PART+192)] = y4*h
+		}
+		_fold(b, n)
+		for r in 0..4 { total[at+i+r] += (b[r*64+PART]+b[r*64+(PART+1)])+(b[r*64+(PART+2)]+b[r*64+(PART+3)]) }
+		i += 4
+	}
+	while i<count {
+		let f = force[from+i]
+		for k in 0..n {
+			let x = b[k]+f*b[k+GAIN]
+			let y = b[k+Y]
+			let now = b[k+SIN]*x+b[k+COS]*y
+			b[k] = b[k+COS]*x-b[k+SIN]*y
+			b[k+Y] = now
+			b[k+PART] = now*b[k+HEAR]
+		}
+		_fold(b, n)
+		total[at+i] += (b[PART]+b[PART+1])+(b[PART+2]+b[PART+3])
+		i += 1
+	}
+}
+
+// Adds halves of the four rows of sums to each other until four numbers of each are left. The numbers from n on are 0.
+fn _fold(b: [f32], n: int) {
+	if n>32 {
+		for k in 0..32 {
+			b[k+PART] += b[k+(PART+32)]
+			b[k+(PART+64)] += b[k+(PART+96)]
+			b[k+(PART+128)] += b[k+(PART+160)]
+			b[k+(PART+192)] += b[k+(PART+224)]
+		}
+	}
+	if n>16 {
+		for k in 0..16 {
+			b[k+PART] += b[k+(PART+16)]
+			b[k+(PART+64)] += b[k+(PART+80)]
+			b[k+(PART+128)] += b[k+(PART+144)]
+			b[k+(PART+192)] += b[k+(PART+208)]
+		}
+	}
+	if n>8 {
+		for k in 0..8 {
+			b[k+PART] += b[k+(PART+8)]
+			b[k+(PART+64)] += b[k+(PART+72)]
+			b[k+(PART+128)] += b[k+(PART+136)]
+			b[k+(PART+192)] += b[k+(PART+200)]
+		}
+	}
+	for k in 0..4 {
+		b[k+PART] += b[k+(PART+4)]
+		b[k+(PART+64)] += b[k+(PART+68)]
+		b[k+(PART+128)] += b[k+(PART+132)]
+		b[k+(PART+192)] += b[k+(PART+196)]
+	}
+}
+
+// Rings the resonators of one body for `count` samples; the force ends after `pushed`. Vibrations that died become 0 between
+// blocks: numbers near the smallest a float can hold cost a hundred times more. The high ones are last and die first, so the row
+// gets shorter.
+fn _ring(b: [f32], modes: int, force: [f32], pushed: int, total: [f32], from, count: int) {
+	var padded = (modes+3)/4*4
+	var at = 0
+	while at<count&&padded>0 {
+		let n = min(BLOCK, count-at)
+		_bank(b, padded, force, at, total, from+at, n)
+		for k in 0..padded {
+			if (abs(b[k])+abs(b[k+Y]))*max(f32(1.0), abs(b[k+HEAR]))<1.0e-9 {
+				b[k] = 0.0
+				b[k+Y] = 0.0
+			}
+		}
+		while at+n>=pushed&&padded>0&&_is_still(b, padded-4) { padded -= 4 }
+		at += BLOCK
+	}
+}
+
+fn _is_still(b: [f32], at: int) -> bool {
+	for k in at..at+4 {
+		if b[k]!=0.0||b[k+Y]!=0.0 { return false }
+	}
+	return true
+}
+
+// How much of a blow reaches a vibration: a long push does not excite high ones.
+fn _reach(w, seconds: f32) -> f32 {
+	let u = w*seconds/(2.0*PI)
+	let d = 1.0-u*u
+	if u<0.001 { return 1.0 }
+	if abs(d)<0.05 { return 0.5 }
+	return abs(math.sin(PI*u)/(PI*u*d))
+}
+
+// One blow. The rows of the two bodies are one after another in `gain`, `omega`, `decay` and `pressure`.
+fn impact(bodies: [ContactBody], p: ContactPulse, held: f32, gain, omega, decay, pressure: [f32], rate: int, most_seconds: f32) -> [f32] {
+	let hz = f32(rate)
+	let dt = 1.0/hz
+	let grip = math.clamp(held, 0.0, 1.0)
+	let push = int(math.clamp(int(math.ceil(p.seconds/dt)), 1, rate/4))
+	var seconds = max(p.seconds*2.0, 0.03)
+	var loudest: f32 = 0.0
+	for side in 0..2 {
+		for k in side*ROW..side*ROW+bodies[side].modes { loudest = max(loudest, abs(gain[k])*pressure[k]*_reach(omega[k], p.seconds)) }
+	}
+	for side in 0..2 {
+		for k in side*ROW..side*ROW+bodies[side].modes {
+			let level = abs(gain[k])*pressure[k]*_reach(omega[k], p.seconds)
+			if level>0.001*loudest { seconds = max(seconds, p.seconds+math.log(level/(0.001*loudest))/_held(decay[k], grip)) }
+		}
+	}
+	let count = int(min(seconds, most_seconds)*hz)
+	let force = array(count, f32(0.0))
+	for i in 0..min(push, count) {
+		let u0 = min(f32(1.0), f32(i)*dt/p.seconds)
+		let u1 = min(f32(1.0), f32(i+1)*dt/p.seconds)
+		force[i] = p.impulse*(u1-u0-(math.sin(2.0*PI*u1)-math.sin(2.0*PI*u0))/(2.0*PI)) // a smooth bell
+	}
+	let out = array(count, f32(0.0))
+	for side in 0..2 {
+		if bodies[side].endless { continue }
+		let base = side*ROW
+		let b = array(BANK, f32(0.0))
+		_tune(b, base, bodies[side].modes, omega, decay, grip, dt)
+		for k in 0..bodies[side].modes {
+			b[k+GAIN] = gain[base+k]
+			b[k+HEAR] = pressure[base+k]
+		}
+		_ring(b, bodies[side].modes, force, push, out, 0, count)
+		let loud = _push_gain(bodies[side], hz)
+		let radius = f32(math.pow(f64(bodies[side].outer*0.75/PI), 1.0/3.0))
+		let keep = math.exp(-SPEED/(max(radius, 0.0001)*hz))
+		var state: f32 = 0.0
+		var last: f32 = 0.0
+		for i in 0..min(count, push+rate/100) {
+			state = keep*state+(1.0-keep)*force[i]
+			out[i] += loud*(state-last)
+			last = state
+		}
+	}
+	let fade = min(count, rate/100)
+	for i in 0..fade { out[count-1-i] *= f32(i)/f32(fade) }
+	return out
+}
+
+fn _tune(b: [f32], base, modes: int, omega, decay: [f32], grip, dt: f32) {
+	for k in 0..modes {
+		let shrink = math.exp(-_held(decay[base+k], grip)*dt)
+		let w = omega[base+k]*dt
+		b[k+COS] = shrink*math.cos(w)
+		b[k+SIN] = shrink*math.sin(w)
+	}
+}
+
+fn peak(sound: [f32]) -> f32 {
+	var most: f32 = 0.0
+	for v in sound { most = max(most, abs(v)) }
+	return most
+}
+
+// dB of sound pressure.
+fn decibels(peak: f32) -> f32 {
+	return peak>0.0 ? 20.0*math.log10(peak/0.00002) : 0.0
+}
+
+// A clip as loud as its bits allow. `level` gets its mean loudness and the volume to play it at: the range of real contacts, about
+// 100 dB, is folded into that of a game.
+fn clip(sound: [f32], peak: f32, level: [f32]) -> [i16] {
+	let g: f32 = peak>0.0 ? 29500.0/peak : 0.0
+	let out: [i16] = array(len(sound), 0)
+	var energy = 0.0
+	for i in 0..len(sound) {
+		let v = sound[i]*g
+		out[i] = int(math.round(v))
+		energy += f64(v)*f64(v)
+	}
+	level[0] = len(sound)==0 ? 0.0 : f32(math.sqrt(energy/f64(len(sound)))/32768.0)
+	level[1] = math.pow(math.clamp((decibels(peak)-35.0)/85.0, 0.0, 1.0), 1.6)
+	return out
+}
+
+// One long contact that scrapes or rolls.
+value struct ContactRub {
+	travel: f64
+	grain: f32
+	rough: f32
+	click: f32 // the hiss of the surfaces themselves
+	rate: f32
+	speed: f32
+	force: f32
+	next_speed: f32
+	next_force: f32
+	level: f32 // of the last block
+	last: f32
+	smooth: f32
+	seed: u32
+	modes_a: int
+	modes_b: int
+	rolling: bool
+}
+
+// The coarser surface is the one that is felt. The two banks get the resonators; `gain` has a row for each body.
+fn rub(bodies: [ContactBody], a, b: ContactStuff, held: f32, seed: long, rate: int, gain, omega, decay, pressure, bank_a, bank_b: [f32]) -> ContactRub {
+	let hz = f32(rate)
+	let grip = math.clamp(max(held, 0.2), 0.0, 1.0)
+	var click: f32 = 0.0
+	for side in 0..2 {
+		if bodies[side].endless { continue }
+		let bank = side==0 ? bank_a : bank_b
+		let base = side*ROW
+		_tune(bank, base, bodies[side].modes, omega, decay, grip, 1.0/hz)
+		for k in 0..bodies[side].modes {
+			bank[k+GAIN] = gain[base+k]
+			bank[k+HEAR] = pressure[base+k]
+		}
+		click += _push_gain(bodies[side], hz)*0.02
+	}
+	return ContactRub {
+		travel: 0.0, grain: a.rough*a.grain>b.rough*b.grain ? a.grain : b.grain, rough: max(a.rough, b.rough), click, rate: hz, speed: 0.0, force: 0.0,
+		next_speed: 0.0, next_force: 0.0, level: 0.0, last: 0.0, smooth: 0.0, seed, modes_a: bodies[0].modes, modes_b: bodies[1].modes, rolling: false
+	}
+}
+
+fn _lattice(seed: long, i: long, salt: long) -> f32 {
+	var h = seed^salt^((i&0xFFFFFFFF)*0x9E3779B9&0xFFFFFFFF)
+	h ^= h>>16
+	h = h*0x7FEB352D&0xFFFFFFFF
+	h ^= h>>15
+	h = h*0x846CA68B&0xFFFFFFFF
+	h ^= h>>16
+	return f32(h>>8)*(1.0/8388608.0)-1.0
+}
+
+// The height of a rough surface.
+fn _profile(seed: long, u: f64, salt: long) -> f32 {
+	let f = floor(u)
+	let i = long(f)
+	let t = f32(u-f)
+	return _lattice(seed, i, salt)*(1.0-t)+_lattice(seed, i+1, salt)*t
+}
+
+// Overwrites `out`. Speed and force glide to the next ones over its length.
+fn rub_on(r: [ContactRub], bank_a, bank_b, out: [f32]) {
+	let count = len(out)
+	for i in 0..count { out[i] = 0.0 }
+	r[0].level = 0.0
+	if count==0 { return }
+	let from = r[0].speed
+	let to = r[0].next_speed
+	let f0 = r[0].force
+	let f1 = r[0].next_force
+	let rate = r[0].rate
+	let seed = long(r[0].seed)
+	// A rolling surface touches with a patch: fine grain is averaged out, and the blows are weaker.
+	let grain = f64(r[0].grain)*(r[0].rolling ? 9.0 : 1.0)
+	let part = (r[0].rolling ? f32(0.10) : f32(0.35))*r[0].rough
+	let force = array(BLOCK, f32(0.0))
+	var travel = r[0].travel
+	var smooth = r[0].smooth
+	var last = r[0].last
+	var done = 0
+	while done<count {
+		let n = min(BLOCK, count-done)
+		for i in 0..n {
+			let u = f32(done+i+1)/f32(count)
+			let v = from+(to-from)*u
+			let load = f0+(f1-f0)*u
+			travel += f64(v/rate)
+			let height = 0.75*_profile(seed, travel/grain, 0x51)+0.45*_profile(seed, travel/(grain*6.3), 0xA7)
+			force[i] = height*part*load*min(f32(1.5), math.sqrt(v))/rate
+		}
+		if r[0].modes_a>0 { _ring(bank_a, r[0].modes_a, force, n, out, done, n) }
+		if r[0].modes_b>0 { _ring(bank_b, r[0].modes_b, force, n, out, done, n) }
+		for i in 0..n {
+			smooth += 0.5*(force[i]-smooth)
+			out[done+i] += r[0].click*(smooth-last)
+			last = smooth
+		}
+		done += n
+	}
+	r[0].travel = travel
+	r[0].smooth = smooth
+	r[0].last = last
+	r[0].speed = to
+	r[0].force = f1
+	r[0].level = peak(out)
+}
+
+// The part of a long contact from `lead` on as a loop of `count` samples without a seam; what follows it fades into its start.
+fn seamless(run: [f32], lead, count: int) -> [f32] {
+	let out = run[lead..lead+count]
+	let cross = len(run)-lead-count
+	for k in 0..min(cross, count) {
+		let u = f32(k)/f32(cross)
+		out[k] = out[k]*math.sqrt(u)+run[lead+count+k]*math.sqrt(1.0-u)
+	}
+	return out
+}

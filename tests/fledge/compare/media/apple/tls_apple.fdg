@@ -1,0 +1,207 @@
+// TLS of macOS and iOS: Secure Transport, the only one of Apple that reads and writes memory instead of a socket of its own. At most TLS 1.2.
+// GPU-TWIN: exempt - calls of a library.
+use encoding
+use native
+
+// The numbers that the host keeps for a connection. The first five are for the two functions of AppleCalls.c.
+const INPUT = 0 // address and size of what came
+const LEFT = 1
+const OUTPUT = 2 // address, room and size of what shall go
+const SIZE = 4
+const CONTEXT = 5
+const ROOTS = 6
+const STATE = 7
+const VERIFY = 8
+const USED = 9 // of what came, by the last step
+const WRITTEN = 10 // of what shall go, by the last step
+const READ = 11 // the functions that every step calls
+const WRITE = 12
+const SHAKE = 13
+const DONE = 14 // bytes that a call says
+const CELLS = 15
+
+const HANDSHAKE = 0 // states, as TlsEngine::State
+const OPEN = 1
+const CLOSED = 2
+const FAILED = 3
+
+const LATER = -9803 // errSSLWouldBlock
+const ENDED = -9805
+const ENDED_SILENTLY = -9816
+const CHAIN = -9807
+const BAD = -9808
+const PEER = -9841 // errSSLPeerAuthCompleted
+const NAME = -9843
+const ASCII = 0x600
+const ROOM = 16384
+
+extern fn _on_read() -> long = "nemi_system_tls_read"
+extern fn _on_write() -> long = "nemi_system_tls_write"
+extern fn _free(p: long) = "nemi_system_tls_free"
+
+fn _in(framework, name: str) -> long { return native.symbol(native.library([$"/System/Library/Frameworks/{framework}.framework/{framework}"]), name) }
+
+fn _ssl(name: str, a, b, c, d: long) -> int {
+	let f = _in("Security", name)
+	return f==0 ? -1 : native.small(native.call(f, a, b, c, d, 0))
+}
+
+fn _core(name: str, a, b, c, d: long) -> long {
+	let f = _in("CoreFoundation", name)
+	return f==0 ? 0 : native.call(f, a, b, c, d, 0)
+}
+
+fn _release(o: long) { if o!=0 { _core("CFRelease", o, 0, 0, 0) } }
+
+fn _list() -> long { return _core("CFArrayCreateMutable", 0, 0, _in("CoreFoundation", "kCFTypeArrayCallBacks"), 0) }
+
+fn _fail(row: [long], told: fn(str), why: str) -> bool {
+	told(why)
+	row[STATE] = FAILED
+	return false
+}
+
+fn _error(what: str, status: int) -> str { return $"{what} failed (OSStatus {status})" }
+
+// `roots`: certificates to trust beside those of the system
+fn client(row: [long], host, roots: str, verify: bool, protocols: [str], told: fn(str)) -> bool {
+	let make = _in("Security", "SSLCreateContext")
+	let context = make==0 ? 0 : native.call(make, 0, 1, 0, 0, 0)
+	if context==0 { return _fail(row, told, "SSLCreateContext failed") }
+	row[CONTEXT] = context
+	row[READ] = _in("Security", "SSLRead")
+	row[WRITE] = _in("Security", "SSLWrite")
+	row[SHAKE] = _in("Security", "SSLHandshake")
+	row[VERIFY] = verify ? 1 : 0
+	_ssl("SSLSetIOFuncs", context, _on_read(), _on_write(), 0)
+	_ssl("SSLSetConnection", context, native.at_longs(row), 0, 0)
+	let name = native.text(host)
+	_ssl("SSLSetPeerDomainName", context, native.at_bytes(name), len(host), 0)
+	_ssl("SSLSetProtocolVersionMin", context, 8, 0, 0) // TLS 1.2
+	if len(protocols)>0 {
+		let list = _list()
+		for p in protocols {
+			let bytes = native.text(p)
+			let s = _core("CFStringCreateWithCString", 0, native.at_bytes(bytes), ASCII, 0)
+			_core("CFArrayAppendValue", list, s, 0, 0)
+			_release(s)
+		}
+		_ssl("SSLSetALPNProtocols", context, list, 0, 0)
+		_release(list)
+	}
+	if verify&&roots!="" {
+		row[ROOTS] = _certificates(roots)
+		if row[ROOTS]==0 { return _fail(row, told, "TlsConfig::caPem holds no certificate") }
+	}
+	if !verify||row[ROOTS]!=0 { _ssl("SSLSetSessionOption", context, 0, 1, 0) } // stop when the certificate of the server is there
+	return true
+}
+
+fn close(row: [long]) {
+	_release(row[CONTEXT])
+	_release(row[ROOTS])
+	if row[OUTPUT]!=0 { _free(row[OUTPUT]) }
+	for i in 0..CELLS { row[i] = 0 }
+}
+
+// The certificates of a text in the form PEM, 0 when there is none
+fn _certificates(roots: str) -> long {
+	let list = _list()
+	let parts = split(roots, "-----BEGIN CERTIFICATE-----")
+	for part in parts[1..] {
+		let end = find(part, "-----END CERTIFICATE-----")
+		if end<0 { break }
+		let bytes = encoding.from_base64(replace(replace(replace(part[..end], "\n", ""), "\r", ""), " ", ""))??""
+		if bytes=="" { continue }
+		let copy = native.text(bytes)
+		let data = _core("CFDataCreate", 0, native.at_bytes(copy), len(bytes), 0)
+		let one = native.call(_in("Security", "SecCertificateCreateWithData"), 0, data, 0, 0, 0)
+		if one!=0 { _core("CFArrayAppendValue", list, one, 0, 0) }
+		_release(one)
+		_release(data)
+	}
+	if _core("CFArrayGetCount", list, 0, 0, 0)>0 { return list }
+	_release(list)
+	return 0
+}
+
+fn _trusted(row: [long]) -> str {
+	if row[VERIFY]==0 { return "" }
+	let out: [long] = [0]
+	if _ssl("SSLCopyPeerTrust", row[CONTEXT], native.at_longs(out), 0, 0)!=0||out[0]==0 { return "certificate verification failed: no server certificate" }
+	let trust = out[0]
+	_ssl("SecTrustSetAnchorCertificates", trust, row[ROOTS], 0, 0)
+	_ssl("SecTrustSetAnchorCertificatesOnly", trust, 0, 0, 0)
+	out[0] = 0
+	let ok = _ssl("SecTrustEvaluateWithError", trust, native.at_longs(out), 0, 0)&0xff!=0
+	_release(out[0])
+	_release(trust)
+	return ok ? "" : "certificate verification failed: untrusted chain or wrong host name"
+}
+
+fn _chosen(row: [long]) -> str {
+	let out: [long] = [0]
+	if _ssl("SSLCopyALPNProtocols", row[CONTEXT], native.at_longs(out), 0, 0)!=0||out[0]==0 { return "" }
+	let name: [u8] = array(64, 0)
+	if _core("CFArrayGetCount", out[0], 0, 0, 0)>0 {
+		_core("CFStringGetCString", _core("CFArrayGetValueAtIndex", out[0], 0, 0, 0), native.at_bytes(name), 64, ASCII)
+	}
+	_release(out[0])
+	return native.from_text(native.at_bytes(name), 64)
+}
+
+// Whether the connection is open
+fn _shake(row: [long], told, chosen: fn(str)) -> bool {
+	while true {
+		let status = native.small(native.call(row[SHAKE], row[CONTEXT], 0, 0, 0, 0))
+		if status==LATER { return false }
+		if status==PEER {
+			let why = _trusted(row)
+			if why!="" { return _fail(row, told, why) }
+			continue
+		}
+		if status!=0 { return _fail(row, told, _error(status==CHAIN||status==BAD||status==NAME ? "certificate verification" : "handshake", status)) }
+		chosen(_chosen(row))
+		row[STATE] = OPEN
+		return true
+	}
+	return false
+}
+
+// Goes on with the connection, `data` from the network and `plain` for it. `room`: ROOM bytes of the host for opened bytes, which `take` gets, `chosen`
+// the protocol. row[USED] and row[WRITTEN] say how many bytes of both are done with; the host takes the sealed bytes out of the row itself.
+fn step(row: [long], data: long, size: int, plain: long, plain_size: int, room: long, take: fn(int), told, chosen: fn(str)) {
+	row[INPUT] = data
+	row[LEFT] = size
+	row[WRITTEN] = 0
+	if row[STATE]==OPEN||row[STATE]==HANDSHAKE&&_shake(row, told, chosen) { _exchange(row, plain, plain_size, room, take, told) }
+	row[USED] = size-row[LEFT]
+}
+
+fn _exchange(row: [long], plain: long, plain_size: int, room: long, take: fn(int), told: fn(str)) {
+	let done = native.at_longs(row)+8*DONE
+	while row[WRITTEN]<plain_size {
+		row[DONE] = 0
+		let status = native.small(native.call(row[WRITE], row[CONTEXT], plain+row[WRITTEN], plain_size-row[WRITTEN], done, 0))
+		row[WRITTEN] = row[WRITTEN]+row[DONE]
+		if status!=0&&status!=LATER {
+			_fail(row, told, _error("SSLWrite", status))
+			return
+		}
+		if row[DONE]==0 { break }
+	}
+	while true {
+		row[DONE] = 0
+		let status = native.small(native.call(row[READ], row[CONTEXT], room, ROOM, done, 0))
+		if row[DONE]>0 { take(int(row[DONE])) }
+		if status==ENDED||status==ENDED_SILENTLY {
+			row[STATE] = CLOSED
+			return
+		}
+		if status==LATER||status==0&&row[DONE]==0 { return }
+		if status!=0 {
+			_fail(row, told, _error("SSLRead", status))
+			return
+		}
+	}
+}

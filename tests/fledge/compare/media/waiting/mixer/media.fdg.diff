@@ -1,0 +1,21 @@
+--- a/engine/fledge/exports/media.fdg
++++ b/engine/fledge/exports/media.fdg
+@@ -46,6 +46,7 @@
+ use sound
+ use sound_bank
+ use sound_choice
++use sound_mixer
+ use sound_space
+ use sound_words
+ use space
+@@ -864,6 +865,10 @@
+ 	mixer.duck(state, voices, n)
+ }
+ 
++@export(nemi_fdg_mixer) fn mixer_open(usual: mixer.MixAir, order: fn(long) -> sound_mixer.MixOrder, shorts: fn(long, long) -> [i16], floats: fn(long, long) -> [f32], ints: fn(long, long) -> [int], bytes: fn(long, long) -> [u8], field: fn(long) -> sound_mixer.MixField, track: fn(long, int) -> sound_mixer.MixTrackInfo, waiting: fn(long) -> sound_mixer.Waiting, ask: fn(sound_mixer.SoundAsk, long, long, ptr) -> long, tell: fn([sound_mixer.MixNow], [sound_mixer.MixSeen], [long])) -> fn(sound_mixer.SoundOp, long, long, ptr) -> long {
++	return sound_mixer.open(usual, order, shorts, floats, ints, bytes, field, track, waiting, ask, tell)
++}
++
+ @export(nemi_fdg_mix_voice) fn mix_voice(state: [mixer.MixState], gains: [f32], voices: [mixer.MixVoice], i: int, pcm: [i16], ring: [f32], head: long, ready: int, out, send: [f32], n: int, g: sound_space.SoundGrid, cells: [u8], length: [f32], bend, first: [int], root: int) {
+ 	mixer.voice(state, gains, voices, i, pcm, ring, head, ready, out, send, n, g, cells, length, bend, first, root)
+ }

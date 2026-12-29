@@ -1,0 +1,531 @@
+// What characters do next, for a whole world (nemilib/BehaviorEcs.h, BehaviorIdentity.h, BehaviorTraceEcs.h). The game says what each of them
+// sees and wants; in its turn each gets one proposal, and whoever carries out commands takes it once, in the same tick. The rules are in plans.fdg.
+//
+// GPU-TWIN: exempt. The search of each character is of another size, and what a debugger sees is the order of its steps.
+use archive
+use ecs
+use ecs_world
+use hashes
+use json_tree
+use mind_turns as turns
+use planning
+use plans
+use world_saves
+
+const FOUND = 0
+const NO_WAY = 1
+const TOO_MUCH = 2
+const INVALID = 3
+
+const _MOST_IDS = 1000000
+
+// The ways to act that somebody wrote: numbers as plans.sound takes them. Never changed.
+struct MindPlan {
+	head: [long] // id, kind (0 a goal, 1 tasks, 2 a tree), root task, limit of states, limit of work
+	actions: [u64] // 5 each: id and cost, the facts it needs, those it must not have, those it sets, those it clears
+	methods: [u64] // 6 each: id, task, needed facts, others, where its parts begin, how many
+	parts: [u32]
+	nodes: [u32] // 8 each, and the same ones in `conditions` with 4 words of 64 bits: `add_node` writes both
+	conditions: [u64]
+	edges: [u32]
+}
+
+// A place of a tree: kind (0 one after the other, 1 the first that can, 2 a condition, 3 an act), where its children begin in `edges`, how many, the act, the facts it
+// needs and those that must not be.
+fn add_node(p: MindPlan, kind, first, many, act: long, yes, no: u64) {
+	for v in [kind, first, many, act, 0, 0, 0, 0] { push(p.nodes, v) }
+	for v in [u64(kind|first<<32), unchecked(u64(many|act<<32)), yes, no] { push(p.conditions, v) }
+}
+
+fn sound_plan(p: MindPlan) -> bool {
+	for i in 0..len(p.methods)/6 { if p.methods[6*i+5]>64 { return false } }
+	return plans.sound(p.head, p.actions, p.methods, p.parts, p.nodes, p.conditions, p.edges)
+}
+
+// What a character sees and wants. Never changed in place.
+struct MindSight {
+	plan: long // id of a MindPlan
+	facts, yes, no: u64 // what is true, what should be, what should not
+	seen: long // tick
+	revision: u64
+	feedback: [u32] // pairs of an action and how it stands, as in plans.fdg
+}
+
+fn no_sight() -> MindSight = MindSight { plan: 0, facts: 0, yes: 0, no: 0, seen: turns.NEVER, revision: 0, feedback: [] }
+
+// What it is to do.
+value struct MindWant {
+	cost, revision: u64
+	tick, plan, action: long
+	status: int
+	waits: bool // for an action that goes on
+}
+
+fn no_want() -> MindWant = MindWant { cost: 0, revision: 0, tick: 0, plan: 0, action: 0, status: INVALID, waits: false }
+
+struct MindSchedule {
+	last: u64
+	begun: bool
+	most, each, period: long // work in a tick, for a turn, ticks between turns
+	identity: u64
+	tick, kept: long
+	started: bool
+}
+
+fn _no_schedule() -> MindSchedule = MindSchedule { last: 0, begun: false, most: 65536, each: 0, period: 1, identity: 0, tick: 0, kept: 0, started: false }
+
+struct Planner {
+	turns: turns.Turns
+	sights: ecs_world.Pool[MindSight]
+	wants: ecs_world.Pool[MindWant]
+	gates: ecs_world.Pool[turns.MindStamp]
+	schedule: MindSchedule
+	there: bool // a schedule
+	plans: [MindPlan] // by rising ids
+	own: MindSchedule // as this world began
+	sharing: bool // there was a budget for all when it began
+	watch: [Watch] // of a debugger, one or none
+	pause: bool // a debugger wants the game to stop here; the host asks for it and clears it
+}
+
+fn new_planner(t: turns.Turns) -> Planner {
+	return Planner {
+		turns: t, sights: ecs_world.member(t.world), wants: ecs_world.member(t.world), gates: ecs_world.member(t.world), schedule: _no_schedule(), there: false, plans: [],
+		own: _no_schedule(), sharing: false, watch: [], pause: false
+	}
+}
+
+// ---- Which plans they are ----
+
+fn _word(h, v: u64) -> u64 = hashes.fnv64_word(h, v, 8)
+fn _half(h: u64, v: long) -> u64 = hashes.fnv64_word(h, u64(v), 4)
+
+// The same in saves, in recorded examples and in an editor.
+fn identity(all: [MindPlan]) -> u64 {
+	let name = "aiverse.ai.planning.v2"
+	var h = _half(hashes.FNV64, len(name))
+	for b in name { h = hashes.fnv64_word(h, u64(b), 1) }
+	h = _word(h, u64(len(all)))
+	for p in all {
+		for i in 0..3 { h = _half(h, p.head[i]) }
+		h = _word(_word(h, u64(p.head[3])), u64(p.head[4]))
+		h = _word(h, u64(len(p.actions)/5))
+		for v in p.actions { h = _word(h, v) } // the first of five are two halves
+		h = _word(h, u64(len(p.methods)/6))
+		for i in 0..len(p.methods)/6 {
+			let m = 6*i
+			h = _half(_half(h, long(p.methods[m])), long(p.methods[m+1]))
+			h = _word(_word(_word(h, p.methods[m+2]), p.methods[m+3]), p.methods[m+5])
+			let first = int(p.methods[m+4])
+			for k in first..first+int(p.methods[m+5]) { h = _half(h, long(p.parts[k])) }
+		}
+		h = _word(h, u64(len(p.nodes)/8))
+		for i in 0..len(p.nodes)/8 {
+			h = _half(h, long(p.nodes[8*i]&255))
+			for k in 1..4 { h = _half(h, long(p.nodes[8*i+k])) }
+			h = _word(_word(h, p.conditions[4*i+2]), p.conditions[4*i+3])
+		}
+		h = _word(h, u64(len(p.edges)))
+		for e in p.edges { h = _half(h, long(e)) }
+	}
+	return h
+}
+
+fn _agreed(most, each, period: long, identity: u64) -> MindSchedule {
+	let s = _no_schedule()
+	s.most = most
+	s.each = each
+	s.period = period
+	s.identity = identity
+	return s
+}
+
+// Once for a world, after `turns.share` if there is one budget for all. Each turn keeps the work of the largest plan free, so all plans have fair turns.
+fn install(p: Planner, all: [MindPlan], most, period: long) -> bool {
+	if len(all)==0||len(all)>1024||most<=0||period<=0||p.there { return false }
+	let sorted = copy(all)
+	sort_by(sorted, x => x.head[0])
+	var each: long = 0
+	for i in 0..len(sorted) {
+		if i>0&&sorted[i-1].head[0]==sorted[i].head[0]||!sound_plan(sorted[i]) { return false }
+		each = max(each, sorted[i].head[4])
+	}
+	let t = p.turns
+	if each>most||t.shared&&each>t.budget.settings[2+turns.PLANNING] { return false }
+	let id = identity(sorted)
+	p.schedule = _agreed(most, each, period, id)
+	p.own = _agreed(most, each, period, id)
+	p.there = true
+	p.sharing = t.shared
+	p.plans = sorted
+	return true
+}
+
+fn _own(p: Planner) -> bool {
+	let s = p.schedule
+	return p.there&&s.identity==p.own.identity&&s.most==p.own.most&&s.each==p.own.each&&s.period==p.own.period
+}
+
+// Whether what was read from a save belongs to these plans; else why not.
+fn fits(p: Planner) -> str = len(p.plans)==0||_own(p) ? "" : "AI definitions or schedule differ"
+
+fn _plan_of(p: Planner, id: long) -> int {
+	var low = 0
+	var high = len(p.plans)
+	while low<high {
+		let mid = (low+high)/2
+		if p.plans[mid].head[0]<id { low = mid+1 } else { high = mid }
+	}
+	return low<len(p.plans)&&p.plans[low].head[0]==id ? low : -1
+}
+
+fn _decide(d: MindPlan, s: MindSight, e: plans.Ear?) -> [long] {
+	let out: [long] = [INVALID, 0, 0, 0]
+	plans.decide(d.head, d.actions, d.methods, d.parts, d.nodes, d.conditions, d.edges, s.facts, planning.Condition { yes: s.yes, no: s.no }, s.feedback, e, out)
+	return out
+}
+
+// ---- A tick ----
+
+// Whose turn it is. False if nobody can have one.
+fn _ids(p: Planner, now: long, out: [u64]) -> bool {
+	let t = p.turns
+	if t.shared {
+		if t.budget.started&&t.budget.tick==now {
+			for g in t.budget.grants { if g.allowed&(1<<turns.PLANNING)!=0 { push(out, g.who) } }
+		}
+		return true
+	}
+	if len(p.wants.data)>_MOST_IDS { return false }
+	let ids: [u64] = []
+	for e in p.wants.owner { if ecs_world.has(p.sights, e) { push(ids, turns.packed(e)) } }
+	sort(ids)
+	let told = [0, 0]
+	let s = p.schedule
+	if !plans.turns(ids, s.last, s.begun, s.most, s.each, s.period, told) { return false }
+	for i in 0..told[1] { push(out, ids[(told[0]+i)%len(ids)]) }
+	if told[1]>0 {
+		s.last = out[told[1]-1]
+		s.begun = true
+	}
+	s.kept = told[1]*s.each
+	return true
+}
+
+// After all have looked around and `turns.give`, before commands are carried out.
+fn think(p: Planner, now: long) {
+	let s = p.schedule
+	if len(p.plans)==0||!_own(p)||s.started&&now<=s.tick { return }
+	let t = p.turns
+	if len(p.watch)>0 { _tick(p.watch[0], t.world) }
+	if p.sharing&&!t.shared { return }
+	s.kept = 0
+	let ids: [u64] = []
+	if !_ids(p, now, ids) { return }
+	s.tick = now
+	s.started = true
+	for id in ids {
+		let e = turns.unpacked(id)
+		let i = ecs_world.row(p.sights, e)
+		let r = ecs_world.row(p.wants, e)
+		if i<0||r<0 { continue }
+		let sight = p.sights.data[i]
+		let k = ecs_world.row(t.thinkers, e)
+		if t.shared {
+			if k<0||t.thinkers.data[k].revision!=sight.revision||!turns.use_turn(t, e, now, turns.PLANNING, s.each) { continue }
+		} else if k>=0 { continue }
+		var found: [long] = [INVALID, 0, 0, 0]
+		if sight.seen==now {
+			let d = _plan_of(p, sight.plan)
+			if d>=0 { found = len(p.watch)>0&&_wants(p.watch[0], id) ? _watched(p, p.plans[d], sight, now) : _decide(p.plans[d], sight, none) }
+		}
+		ecs_world.changes(p.wants, r)
+		p.wants.data[r] = MindWant { cost: u64(found[2]), revision: sight.revision, tick: now, plan: sight.plan, action: found[1], status: int(found[0]), waits: found[3]!=0 }
+	}
+}
+
+// Carries out what a character wants, once. `act` checks everything again and does all of it or nothing; it gets the action.
+fn act(p: Planner, e: ecs.Entity, now: long, does: fn(long) -> bool) -> int {
+	let t = p.turns
+	let i = ecs_world.row(p.sights, e)
+	let r = ecs_world.row(p.wants, e)
+	let k = ecs_world.row(t.thinkers, e)
+	if t.shared||k>=0 {
+		if k<0||i<0||t.thinkers.data[k].revision!=p.sights.data[i].revision||!turns.thought(t, e, now, turns.PLANNING) { return turns.STALE }
+	}
+	if i<0||r<0 { return turns.STALE }
+	let s = p.sights.data[i]
+	let w = p.wants.data[r]
+	if s.seen!=now||w.status!=FOUND||w.waits||!plans.sound_feedback(s.feedback) { return turns.STALE }
+	let stands = plans.feedback_of(s.feedback, w.action)
+	let g = ecs_world.row(p.gates, e)
+	if stands==plans.GOES_ON||stands==3||g<0||w.action==0||w.plan==0||w.tick!=now||w.plan!=s.plan||w.revision!=s.revision { return turns.STALE }
+	return turns.attempt(p.gates, g, turns.PLANNING, u64(w.action), now, s.revision, () => does(w.action))
+}
+
+// ---- What a debugger sees ----
+
+const ROOM = 512
+const _PATIENCE = 120 // ticks without a turn of the character
+const _KINDS = 13
+
+// One look at one decision, not a part of the world and of no save. It is of the character that is asked for first; with a place to stop at (`stops`) it waits until
+// the search comes to that place.
+struct Watch {
+	stops: bool
+	plan: long
+	identity: u64
+	kind: int // of an event, as in plans.PlanEvent
+	id: long
+	chosen, caught, cut, broken, late: bool
+	left: int
+	who: u64
+	told: [json_tree.Tree] // what `caught` has to say, one or none
+}
+
+fn _names() -> [str] = ["definition", "decision", "goap-state", "goap-action-rejected", "goap-action-queued", "htn-task", "htn-primitive-rejected", "htn-primitive-chosen", "htn-method-rejected", "htn-method-chosen", "htn-method-returned", "tree-enter", "tree-exit"]
+
+fn new_watch() -> Watch {
+	return Watch { stops: false, plan: 0, identity: 0, kind: -1, id: 0, chosen: false, caught: false, cut: false, broken: false, late: false, left: _PATIENCE, who: 0, told: [] }
+}
+
+fn _whole(t: json_tree.Tree, name: str, least: f64) -> long! {
+	let x = json_tree.number_of(json_tree.part(t, name))
+	if !(x>=least&&x<=4294967295.0)||floor(x)!=x { fail("Invalid AI breakpoint ID") }
+	return long(x)
+}
+
+// A new look for a debugger; the one before it ends. A host that no longer reads it empties `p.watch`. `config` is null, or says where to stop.
+fn watch(p: Planner, config: json_tree.Tree) -> Watch! {
+	let w = new_watch()
+	if config.kind!=json_tree.NOTHING {
+		let shape = config.kind==json_tree.OBJECT&&len(config.names)==4&&json_tree.part(config, "definition").kind==json_tree.NUMBER&&json_tree.part(config, "id").kind==json_tree.NUMBER
+		if !shape||!json_tree.is_text(config, "definitionHash")||!json_tree.is_text(config, "kind") { fail("Invalid AI breakpoint configuration") }
+		let hash = json_tree.text_of(config, "definitionHash", "")
+		var digits = len(hash)>0&&len(hash)<=20&&(len(hash)==1||hash[0]!='0')
+		for c in hash { if c<'0'||c>'9' { digits = false } }
+		if !digits||len(hash)==20&&hash>"18446744073709551615" { fail("Invalid AI breakpoint definition hash") }
+		let kind = json_tree.text_of(config, "kind", "")
+		let may = [4, 5, 9, 11]
+		for k in may { if _names()[k]==kind { w.kind = k } }
+		if w.kind<0 { fail("Unsupported AI breakpoint kind") }
+		w.stops = true
+		w.id = _whole(config, "id", w.kind==11 ? 0.0 : 1.0)?
+		w.plan = _whole(config, "definition", 1.0)?
+		w.identity = u64(hash)
+	}
+	if len(p.watch)>0 { _break(pop(p.watch)) }
+	push(p.watch, w)
+	return w
+}
+
+fn _break(w: Watch) {
+	w.broken = true
+	w.caught = false
+	while len(w.told)>0 { pop(w.told) }
+}
+
+// The world is another one now: after a save was read or time was turned back.
+fn turned_back(p: Planner) {
+	p.pause = false
+	if len(p.watch)>0 { _break(pop(p.watch)) }
+}
+
+fn _tick(w: Watch, world: ecs_world.World) {
+	if !w.chosen||w.broken||w.caught||w.late { return }
+	if w.left==0||!ecs_world.alive(world.entities, turns.unpacked(w.who)) { w.late = true } else { w.left -= 1 }
+}
+
+fn _wants(w: Watch, id: u64) -> bool = w.chosen&&!w.caught&&!w.broken&&!w.late&&w.who==id
+
+// Whether the search in this plan can come to the place at all.
+fn _reaches(d: MindPlan, w: Watch) -> bool {
+	let kind = d.head[1]
+	if w.kind==11 { return kind==2&&w.id<len(d.nodes)/8 }
+	if w.kind==4&&kind==0||w.kind==5&&kind==1 { for i in 0..len(d.actions)/5 { if long(d.actions[5*i]&4294967295)==w.id { return true } } }
+	if w.kind==5&&kind==1 { for i in 0..len(d.methods)/6 { if long(d.methods[6*i+1])==w.id { return true } } }
+	if w.kind==9&&kind==1 { for i in 0..len(d.methods)/6 { if long(d.methods[6*i])==w.id { return true } } }
+	return false
+}
+
+fn _watched(p: Planner, d: MindPlan, s: MindSight, now: long) -> [long] {
+	let w = p.watch[0]
+	let own = identity([d])
+	if w.stops&&(w.plan!=d.head[0]||w.identity!=own||!_reaches(d, w)) {
+		_break(w)
+		return _decide(d, s, none)
+	}
+	let e = plans.ear([ROOM, w.kind, w.id])
+	plans._hear(e, 0, d.head[0], d.head[1], 0, s.facts, 0)
+	let out = _decide(d, s, e)
+	plans._hear(e, 1, d.head[0], out[1], out[0], s.facts, out[2])
+	if w.stops&&!e.hit { return out }
+	w.caught = true
+	push(w.told, _told(p, d, s, now, own, out, e))
+	if w.stops { p.pause = true }
+	return out
+}
+
+fn _n(v: long) -> json_tree.Tree = json_tree.literal(str(v))
+fn _exact(v: u64) -> json_tree.Tree = json_tree.text(str(v))
+
+fn _told(p: Planner, d: MindPlan, s: MindSight, now: long, own: u64, out: [long], e: plans.Ear) -> json_tree.Tree {
+	let events: [json_tree.Tree] = []
+	let names = _names()
+	for r in e.rows {
+		if r.kind<0 { continue }
+		push(events, json_tree.object(["kind", "id", "related", "status", "facts", "cost"], [json_tree.text(names[r.kind]), _n(long(r.id)), _n(long(r.other)), _n(long(r.status)), _exact(r.facts), _exact(u64(r.cost))]))
+	}
+	let decision = json_tree.object(["status", "action", "cost", "waiting"], [_n(out[0]), _n(out[1]), _exact(u64(out[2])), json_tree.flag(out[3]!=0)])
+	return json_tree.object(
+		["entityPacked", "tick", "revision", "definition", "definitionHash", "catalogHash", "plannerKind", "facts", "goalYes", "goalNo", "decision", "truncated", "events"],
+		[_exact(p.watch[0].who), _n(now), _exact(s.revision), _n(d.head[0]), _exact(own), _exact(p.own.identity), _n(d.head[1]), _exact(s.facts), _exact(s.yes), _exact(s.no), decision, json_tree.flag(e.cut), json_tree.list(events)]
+	)
+}
+
+// What there is to say about a character. The first one that is asked for is the one that is watched.
+fn seen(w: Watch, who: u64) -> json_tree.Tree {
+	if !w.chosen&&!w.broken {
+		w.chosen = true
+		w.who = who
+	}
+	let names = ["available", "status"]
+	let items = [json_tree.flag(true)]
+	if w.broken||who!=w.who {
+		push(items, json_tree.text("invalidated"))
+		return json_tree.object(names, items)
+	}
+	push(items, json_tree.text(w.caught ? "captured" : w.late ? "expired" : "armed"))
+	if w.stops {
+		push(names, "breakpoint")
+		push(items, json_tree.object(["definition", "definitionHash", "kind", "id", "hit"], [_n(w.plan), _exact(w.identity), json_tree.text(_names()[w.kind]), _n(w.id), json_tree.flag(w.caught)]))
+	}
+	for t in w.told {
+		for i in 0..len(t.names) {
+			push(names, t.names[i])
+			push(items, t.items[i])
+		}
+	}
+	return json_tree.object(names, items)
+}
+
+// ---- Saves ----
+
+fn sight_part(a: archive.Archive, s: MindSight) -> MindSight {
+	let plan = archive.wide(a, s.plan, 4)
+	let facts = archive.unsigned(a, s.facts)
+	let yes = archive.unsigned(a, s.yes)
+	let no = archive.unsigned(a, s.no)
+	let seen = archive.wide(a, s.seen, 4)
+	let revision = archive.unsigned(a, s.revision)
+	if a.writing&&!plans.sound_feedback(s.feedback) {
+		a.ok = false
+		return s
+	}
+	let many = archive.wide(a, len(s.feedback)/2, 4)
+	let feedback: [u32] = []
+	if !a.ok||many>1024 { a.ok = false } else {
+		for i in 0..int(many) {
+			push(feedback, archive.wide(a, a.writing ? long(s.feedback[2*i]) : 0, 4))
+			push(feedback, archive.wide(a, a.writing ? long(s.feedback[2*i+1]&255) : 0, 1))
+		}
+	}
+	if plan==0||yes&no!=0||!plans.sound_feedback(feedback) { a.ok = false }
+	return MindSight { plan, facts, yes, no, seen, revision, feedback }
+}
+
+fn want_part(a: archive.Archive, w: MindWant) -> MindWant {
+	let tick = archive.wide(a, w.tick, 4)
+	let plan = archive.wide(a, w.plan, 4)
+	let action = archive.wide(a, w.action, 4)
+	let status = int(archive.wide(a, w.status, 1))
+	let cost = archive.unsigned(a, w.cost)
+	let revision = archive.unsigned(a, w.revision)
+	let waits = archive.flag(a, w.waits)
+	if status>INVALID||status!=FOUND&&(action!=0||cost!=0||waits)||status==FOUND&&(plan==0||(action==0)!=(cost==0))||waits&&action!=0 { a.ok = false }
+	return MindWant { cost, revision, tick, plan, action, status, waits }
+}
+
+fn schedule_part(a: archive.Archive, old: MindSchedule) -> MindSchedule {
+	let s = _no_schedule()
+	s.last = archive.unsigned(a, old.last)
+	s.begun = archive.flag(a, old.begun)
+	s.most = archive.wide(a, old.most, 4)
+	s.each = archive.wide(a, old.each, 4)
+	s.period = archive.wide(a, old.period, 4)
+	s.identity = archive.unsigned(a, old.identity)
+	s.tick = archive.wide(a, old.tick, 4)
+	s.kept = archive.wide(a, old.kept, 4)
+	s.started = archive.flag(a, old.started)
+	if s.most==0||s.each==0||s.each>s.most||s.period==0||s.kept>s.most||!s.started&&(s.tick!=0||s.kept!=0||s.begun)||!s.begun&&s.last!=0 { a.ok = false }
+	return s
+}
+
+fn _schedule(a: archive.Archive, p: Planner) {
+	let there = world_saves.once(a, p.there, () => _read(a, p))
+	if a.ok&&!a.writing { p.there = there }
+}
+
+fn _read(a: archive.Archive, p: Planner) {
+	let next = schedule_part(a, p.schedule)
+	if a.ok&&!a.writing { p.schedule = next }
+}
+
+fn gates_saved(p: Planner) -> world_saves.Part {
+	return world_saves.Part { name: "ai.planning.dispatch", version: 1, go: a => world_saves.pool(a, p.turns.world, p.gates, turns.no_stamp(), (e, s) => turns.stamp_part(a, s)) }
+}
+
+fn saved(p: Planner) -> [world_saves.Part] {
+	return [
+		world_saves.Part { name: "ai.planning.input", version: 2, go: a => world_saves.pool(a, p.turns.world, p.sights, no_sight(), (e, s) => sight_part(a, s)) },
+		world_saves.Part { name: "ai.planning.intent", version: 2, go: a => world_saves.pool(a, p.turns.world, p.wants, no_want(), (e, w) => want_part(a, w)) },
+		gates_saved(p),
+		world_saves.Part { name: "ai.planning.schedule", version: 1, go: a => _schedule(a, p) }
+	]
+}
+
+fn _errand(id: long, work: long) -> MindPlan {
+	// Goes out (sets 1), takes (sets 2, clears 1), brings (sets 4).
+	return MindPlan { head: [id, 0, 0, 32, work], actions: [1|1<<32, 0, 0, 1, 0, 2|1<<32, 1, 0, 2, 1, 3|1<<32, 2, 0, 4, 0], methods: [], parts: [], nodes: [], conditions: [], edges: [] }
+}
+
+test "a character does three things in a row, each once" {
+	let p = new_planner(turns.new_turns(ecs_world.world()))
+	assert install(p, [_errand(7, 128)], 65536, 1)&&!install(p, [_errand(7, 128)], 65536, 1)
+	let e = ecs_world.create(p.turns.world.entities)
+	let start = no_sight()
+	start.plan = 7
+	start.yes = 4
+	ecs_world.put(p.sights, e, start)
+	ecs_world.put(p.wants, e, no_want())
+	ecs_world.put(p.gates, e, turns.no_stamp())
+	let done: [long] = []
+	let look = watch(p, json_tree.nothing())??new_watch()
+	assert json_tree.text_of(seen(look, turns.packed(e)), "status", "")=="armed"
+	let effects: [u64] = [0, 1, 2, 6]
+	for tick in 1..4 {
+		let old = p.sights.data[0]
+		p.sights.data[0] = MindSight { plan: 7, facts: effects[tick-1], yes: 4, no: 0, seen: long(tick), revision: old.revision+1, feedback: [] }
+		think(p, long(tick))
+		assert act(p, e, long(tick), a => _note(done, a))==turns.ACCEPTED&&act(p, e, long(tick), a => _note(done, a))==turns.DUPLICATE
+	}
+	assert len(done)==3&&done[0]==1&&done[1]==2&&done[2]==3
+	let told = seen(look, turns.packed(e))
+	assert json_tree.text_of(told, "status", "")=="captured"&&len(json_tree.part(told, "events").items)>3
+	turned_back(p)
+	assert json_tree.text_of(seen(look, turns.packed(e)), "status", "")=="invalidated"
+	let a = archive.writer()
+	for part in saved(p) { part.go(a) }
+	let before = p.schedule.tick
+	think(p, 9)
+	let b = archive.reader(a.data)
+	for part in saved(p) { part.go(b) }
+	assert b.ok&&archive.left(b)==0&&p.schedule.tick==before&&fits(p)==""
+	p.schedule.identity = 1
+	assert fits(p)!=""
+}
+
+fn _note(done: [long], a: long) -> bool {
+	push(done, a)
+	return true
+}

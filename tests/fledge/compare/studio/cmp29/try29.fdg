@@ -1,0 +1,256 @@
+use camera_devices as devices
+use input_file as file
+use input_flow as flow
+use input_hands as hands
+use input_names as names
+use json
+use json_values as js
+use panel_hands
+use panel_seats
+use preview_hands
+use scene_hands
+use scene_keys
+
+struct _R {
+	n: [f64]
+	at: int
+}
+fn _n(r: _R) -> f64 {
+	r.at += 1
+	return r.n[r.at-1]
+}
+fn _i(r: _R) -> int = int(_n(r))
+fn _b(r: _R) -> bool = _n(r)!=0.0
+fn _put(o: [f64], v: bool) { push(o, v ? 1.0 : 0.0) }
+fn _keys(r: _R) -> [bool] {
+	let k = array(83, false)
+	for i in 0.._i(r) { k[_i(r)] = true }
+	return k
+}
+fn _rows(r: _R) -> [file.Rebound] {
+	let out: [file.Rebound] = []
+	for i in 0.._i(r) { push(out, file.Rebound { context: _i(r)==0 ? "PreviewControls" : "Other", id: long(_n(r)), control: names.control(_i(r), _i(r), _i(r)) }) }
+	return out
+}
+fn _pad(r: _R) -> devices.Pad {
+	let p = devices.no_pad()
+	p.there = _b(r)
+	for i in 0..4 { p.axes[i] = _n(r) }
+	for i in 0..17 { p.buttons[i] = _n(r) }
+	return p
+}
+fn _native(r: _R) -> devices.Pad {
+	let p = hands.Pad { there: _b(r), buttons: array(15, false), axes: array(6, f32(0.0)) }
+	for i in 0..15 { p.buttons[i] = _b(r) }
+	for i in 0..6 { p.axes[i] = f32(_n(r)) }
+	return devices.native(p)
+}
+fn _finger(r: _R) -> devices.Finger = devices.Finger { phase: _i(r), id: long(_n(r)), x: _n(r), y: _n(r) }
+fn _say(o: [f64], s: str) {
+	push(o, f64(len(s)))
+	for c in s { push(o, f64(int(c))) }
+}
+fn _sample(r: _R) -> preview_hands.Sample {
+	let s = preview_hands.still()
+	s.buttons = _i(r)
+	s.keys = _keys(r)
+	s.dx = _n(r)
+	s.dy = _n(r)
+	s.wheel = _n(r)
+	s.height = _n(r)
+	s.seconds = _n(r)
+	s.cancel = _b(r)
+	s.reset_pad = _b(r)
+	if _b(r) { s.finger = _finger(r) }
+	let k = _i(r)
+	if k==1 { s.pad = _pad(r) } else if k==2 { s.pad = _native(r) }
+	return s
+}
+fn _said(o: [f64], p: devices.Devices) {
+	_put(o, p.swap_mouse)
+	_put(o, p.swap_sticks)
+	_put(o, p.swap_triggers)
+	for b in p.pad { push(o, f64(b)) }
+}
+fn _write(o: [f64], rows: [file.Rebound]) {
+	push(o, f64(len(rows)))
+	for r in rows { for v in [f64(r.id), f64(r.control.device), f64(r.control.code), f64(r.control.index)] { push(o, v) } }
+}
+
+@export(try29_preview) fn preview(n: [f64]) -> [f64] {
+	let r = _R { n, at: 0 }
+	let o: [f64] = []
+	let p = preview_hands.preview()
+	var c = preview_hands.Camera { x: 0.0, y: 0.0, z: 0.0, distance: 10.0, yaw: 0.0, pitch: 35.0, ortho: false }
+	while r.at<len(n) {
+		let k = _i(r)
+		if k==0 {
+			c = preview_hands.Camera { x: c.x, y: c.y, z: c.z, distance: c.distance, yaw: c.yaw, pitch: c.pitch, ortho: _b(r) }
+			let all: [preview_hands.Sample] = []
+			for i in 0.._i(r) { push(all, _sample(r)) }
+			if let m = preview_hands.apply(p, c, all) {
+				c = m.camera
+				for v in [c.x, c.y, c.z, c.distance, c.yaw, c.pitch] { push(o, v) }
+				_put(o, c.ortho)
+				_put(o, m.focus)
+				push(o, f64(m.pick))
+			} else e { _say(o, e) }
+		} else if k==1 {
+			_put(o, preview_hands.configure(p, _rows(r), _b(r)))
+			for v in p.keys { push(o, f64(v)) }
+			_said(o, p.devices)
+			_write(o, preview_hands.profile(p.keys, p.devices))
+		} else if k==2 {
+			if let m = preview_hands.orbit(p, _sample(r)) { for v in [m.x, m.y, m.zoom] { push(o, v) } } else e { _say(o, e) }
+		} else if k==3 { preview_hands.cancel(p) } else if k==4 { preview_hands.no_click(p) } else { preview_hands.cancel_pad(p) }
+		push(o, -7.0)
+	}
+	return o
+}
+
+fn _amount(o: [f64], v: flow.InputAmount) { for x in [v.x, v.y, v.z] { push(o, f64(x)) } }
+fn _way(o: [f64], w: scene_hands.Way) {
+	for v in [w.pan, w.orbit, w.look, w.move] { _amount(o, v) }
+	push(o, f64(w.zoom))
+	for v in [w.focus, w.frame_all, w.reset, w.speed_changed, scene_hands.handled(w)] { _put(o, v) }
+}
+
+@export(try29_scene) fn scene(n: [f64]) -> [f64] {
+	let r = _R { n, at: 0 }
+	let o: [f64] = []
+	let s = scene_hands.scene()
+	while r.at<len(n) {
+		let k = _i(r)
+		if k==0 {
+			let x = scene_hands.still()
+			x.buttons = _i(r)
+			x.alt = _b(r)
+			x.command = _b(r)
+			x.ctrl = _b(r)
+			x.shift = _b(r)
+			x.hand = _b(r)
+			x.globe = _b(r)
+			x.keys = _keys(r)
+			x.dx = f32(_n(r))
+			x.dy = f32(_n(r))
+			x.wheel = f32(_n(r))
+			x.step = f32(_n(r))
+			x.web_wheel = _b(r)
+			x.web_tick = _b(r)
+			x.elapsed_ms = f32(_n(r))
+			_way(o, scene_hands.apply(s, x))
+		} else if k==1 {
+			let keys: [int] = []
+			for i in 0..7 { push(keys, _i(r)) }
+			let d = devices.Devices { swap_mouse: _b(r), swap_sticks: _b(r), swap_triggers: _b(r), pad: [_i(r), _i(r), _i(r)] }
+			_put(o, scene_hands.configure(s, keys, d))
+			for v in s.keys { push(o, f64(v)) }
+			_said(o, s.devices)
+		} else if k==2 {
+			if let w = scene_hands.touch(s, _finger(r), _b(r), _b(r)) { _way(o, w) } else e { _say(o, e) }
+		} else if k==3 {
+			if let w = scene_hands.magnify(s, _n(r)) { _way(o, w) } else e { _say(o, e) }
+		} else if k==4 {
+			let p = _i(r)==1 ? _pad(r) : _native(r)
+			if let w = scene_hands.pad(s, p, f32(_n(r)), _b(r)) { _way(o, w) } else e { _say(o, e) }
+		} else if k==5 { scene_hands.cancel(s) } else if k==6 { scene_hands.cancel_devices(s) } else { scene_hands.cancel_pad(s) }
+		push(o, f64(s.speed))
+		_put(o, scene_hands.touched(s))
+		push(o, -7.0)
+	}
+	return o
+}
+
+struct _Ear {
+	there, busy, rec, lis: bool
+	text, error: str
+	log: str
+}
+fn _log(e: _Ear, s: str) -> bool {
+	e.log += s
+	return true
+}
+fn _begin(e: _Ear, s: str) -> bool {
+	e.busy = e.rec||e.lis
+	return _log(e, s)
+}
+fn _flag(v: json.Value, k: str) -> bool = js.truth(json.get(v, k))
+fn _whole(v: json.Value, k: str) -> long = long(js.number(json.get(v, k), 0.0))
+fn _text(v: json.Value, k: str) -> str = js.text(json.get(v, k), "")
+fn _list(v: json.Value) -> [json.Value] {
+	return match v {
+		Arr(a) => a
+		_ => []
+	}
+}
+fn _bound(v: json.Value) -> [file.Rebound] {
+	let out: [file.Rebound] = []
+	for x in _list(v) { push(out, file.Rebound { context: _text(x, "c"), id: _whole(x, "i"), control: names.control(int(_whole(x, "d")), int(_whole(x, "k")), int(_whole(x, "n"))) }) }
+	return out
+}
+fn _answer(r: json.Value!) -> str {
+	if let v = r { return json.write(v) } else e { return "!"+e }
+}
+fn _done(r: bool!) -> str {
+	if let v = r { return "ok" } else e { return "!"+e }
+}
+
+@export(try29_panels) fn panels(script: str) -> str! {
+	let e = _Ear { there: true, busy: false, rec: false, lis: false, text: "", error: "", log: "" }
+	let ears = panel_seats.Ears {
+		there: () => e.there, start: (l, w) => _begin(e, "start "+l+" "+join(w, ",")+";"), stop: () => _log(e, "stop;"), cancel: () => _log(e, "cancel;"),
+		recording: () => e.rec, listening: () => e.lis, busy: () => e.busy, so_far: () => e.text, error: () => e.error, take: () => e.text
+	}
+	let s = panel_seats.seats(ears)
+	let d = panel_seats.drawing()
+	let out: [str] = []
+	for x in _list(json.parse(script)?) {
+		let op = _text(x, "op")
+		let view = _whole(x, "view")
+		let p = json.get(x, "p")
+		let on = _flag(x, "on")
+		if op=="handle" { push(out, _answer(panel_seats.handle(s, view, on, p))) } else if op=="voice" { push(out, _answer(panel_seats.voice(s, view, on, p))) } else if op=="keys" {
+			push(out, str(panel_seats.configure(s, _bound(p))))
+			let k = panel_hands.keys_of(_bound(p)) ?? panel_hands.usual()
+			for r in panel_hands.profile(k) { push(out, str(r.id)+":"+str(r.control.code)+panel_seats.code_of(r.control.code)) }
+		} else if op=="close" { panel_seats.close(s, view) } else if op=="all" { panel_seats.cancel_all(s) } else if op=="ear" {
+			e.there = _flag(p, "there")
+			e.busy = _flag(p, "busy")
+			e.rec = _flag(p, "rec")
+			e.lis = _flag(p, "lis")
+			e.text = _text(p, "text")
+			e.error = _text(p, "error")
+		} else if op=="start" { push(out, _done(panel_seats.start(d, view, _text(x, "lease"), _bound(p)))) } else if op=="choose" { push(out, _done(panel_seats.choose(d, _bound(p)))) } else if op=="retire" { panel_seats.retire(d, view) } else if op=="clear" { panel_seats.clear(d) } else {
+			push(out, _answer(panel_seats.draw(d, view, on, _text(x, "lease"), [u64(_whole(x, "epoch")), u64(_whole(x, "serial")), u64(40), u64(20)], p)))
+		}
+		push(out, str(len(s.all))+"|"+e.log)
+		e.log = ""
+	}
+	return join(out, "\n")
+}
+
+@export(try29_short) fn short(n: [f64]) -> [f64] {
+	let r = _R { n, at: 0 }
+	let o: [f64] = []
+	let s = scene_keys.shortcuts()
+	let p = scene_keys.pointer()
+	while r.at<len(n) {
+		let k = _i(r)
+		if k==0 { push(o, f64(scene_keys.press(s, scene_keys.Key { key: _i(r), down: _b(r), shift: _b(r), ctrl: _b(r), alt: _b(r), command: _b(r), fly: _b(r), brush: _b(r), captured: _b(r), focus: _b(r), repeat: _b(r) }))) } else if k==1 { scene_keys.forget(s) } else if k==2 { scene_keys.cancel(p) } else {
+			let phase = _i(r)
+			let x = _n(r)
+			let y = _n(r)
+			let alt = _b(r)
+			let shift = _b(r)
+			let command = _b(r)
+			let ctrl = _b(r)
+			if let e = scene_keys.sample(p, phase, x, y, [shift, ctrl, alt, command]) {
+				push(o, f64(e.phase))
+				for v in [e.edit, e.click, e.drag, e.shift, e.toggle, e.invert] { _put(o, v) }
+				_say(o, scene_keys.choice(e))
+			} else e { _say(o, e) }
+			_put(o, p.held)
+		}
+	}
+	return o
+}

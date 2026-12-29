@@ -1,0 +1,32 @@
+// The pictures beside the picture on a device that draws nothing. The same scenes gave the same calls as the C++ that they were moved from, see
+// docs/agent-handoffs/fledge-core-render-surfaces.md; here the sums are recorded.
+use gpu
+use pretended_gpu
+use surface_targets
+use surfaces_trial
+
+fn _run(seed: int, reach: [long]) -> [u64] {
+	let cells = surfaces_trial.scene(seed)
+	let door = pretended_gpu.device()
+	pretended_gpu.set(door, pretended_gpu.BACKEND, [gpu.METAL, gpu.GLES, gpu.VULKAN, gpu.VULKAN, gpu.VULKAN][int(cells[0])])
+	pretended_gpu.set(door, pretended_gpu.CAN, 1)
+	pretended_gpu.set(door, pretended_gpu.ANSWERS, 1)
+	pretended_gpu.set(door, pretended_gpu.FAILS, cells[1]==0.0 ? 0 : 60)
+	var counts: u64 = 14695981039346656037
+	for x in surfaces_trial.run(gpu.Gpu { door: door }, cells, reach) { counts = unchecked((counts^u64(x))*1099511628211) }
+	return [counts, pretended_gpu.sum(door)]
+}
+
+test "random views, what a second pass draws again and what moves" {
+	let reach = array(20, long(0))
+	var counts: u64 = 0
+	var calls: u64 = 0
+	for seed in 0..600 {
+		let s = _run(seed, reach)
+		counts = unchecked((counts^s[0])*1099511628211)
+		calls = unchecked((calls^s[1])*1099511628211)
+	}
+	for i in 0..20 { assert reach[i]>0||i==surface_targets.NO_PASSES }
+	assert counts==14705926034938104634
+	assert calls==13911428065922460896
+}

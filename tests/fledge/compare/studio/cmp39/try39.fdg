@@ -1,0 +1,108 @@
+use authored_place as authored
+use area_edit
+use cube_sphere as cube
+use encoding
+use game_data as data
+use map_doc
+use math
+use picking
+use planet_marks as marks
+use planet_view as view
+use real
+use space
+use terrain_look
+use view_fields as look
+
+fn _none(_: str) -> [u8]! { fail("none") }
+fn _b(v: f32) -> str = str(encoding.f32_bits(f64(v+0.0)))
+fn _bs(all: [f32]) -> str = join(map(all, v => _b(v)), ",")
+fn _sp(p: view.Spot) -> str = _bs([p.x, p.y, p.z])
+fn _hash(h: u64, v: u64) -> u64 = unchecked((h^v)*u64(1099511628211))
+fn _hash_f(all: [f32]) -> str {
+	var h = u64(14695981039346656037)
+	for v in all { h = _hash(h, u64(encoding.f32_bits(f64(v+0.0)))) }
+	return str(h)
+}
+fn _hash_i(all: [int]) -> str {
+	var h = u64(14695981039346656037)
+	for v in all { h = _hash(h, unchecked(u64(unchecked(u32(v))))) }
+	return str(h)
+}
+
+struct All[T] { d: map_doc.MapData, p: view.Planet, one: T }
+
+fn _paint(kinds, layers: [f32]) -> view.Paint {
+	let p = view.Paint { kinds: [], layers: [] }
+	for i in 0..len(kinds)/5 { push(p.kinds, terrain_look.GroundKind { layer: int(kinds[5*i]), coloured: int(kinds[5*i+1]), colour: look.Rgb { r: kinds[5*i+2], g: kinds[5*i+3], b: kinds[5*i+4] } }) }
+	for i in 0..len(layers)/3 { push(p.layers, terrain_look.GroundLayer { scale: 4.0, tint: look.Rgb { r: layers[3*i], g: layers[3*i+1], b: layers[3*i+2] }, stochastic: 0 }) }
+	return p
+}
+
+fn _shown[T: real.Real](map: str, body: int, coarse: bool, kinds, layers: [f32], detail: [i16], scale: int, rays: [f32], one: T) -> str! {
+	let d = map_doc.from_json(data.parse(map)?, _none)?.map
+	if len(detail)>0 && body>=0 && body<len(d.bodies) { d.bodies[body].detail = detail; d.bodies[body].detail_scale = scale }
+	let p = view.build(d, body, coarse, _paint(kinds, layers), one)?
+	let out = [$"{p.side} {_b(p.reach)} {len(p.corners)}"]
+	let flat: [f32] = []
+	let colours: [int] = []
+	for c in p.corners { 
+		for v in [c.x, c.y, c.z, c.nx, c.ny, c.nz] { push(flat, v) }
+		push(colours, c.colour) 
+	}
+	push(out, _hash_f(flat)+" "+_hash_i(colours)+" "+_hash_i(p.order)+" "+_hash_i(map(p.turned, v => int(v)))+" "+_hash_f(view.light_places(p)))
+	for t in p.things { push(out, t.id+" "+data.write(t.at)+" "+_sp(t.middle)+" "+_b(t.half)+" "+str(t.hostile)+" "+_bs(t.frame)) }
+	for l in p.links { push(out, "link "+p.things[l.from].id+" "+p.things[l.to].id+" "+str(l.colour)) }
+	let m = view.mesh_of(p)
+	for i in 0..len(rays)/6 {
+		let r = picking.Ray { x: rays[6*i], y: rays[6*i+1], z: rays[6*i+2], to_x: rays[6*i+3], to_y: rays[6*i+4], to_z: rays[6*i+5] }
+		var at = "none"
+		if let n = view.place_under(p, m, r, one) { at = data.write(n) }
+		push(out, "ray "+_b(view.hit(m, r))+" "+at+" "+view.pick(p, m, r, i%3==0 ? [view.Drawn { id: "entity:@t1", distance: 3.0 }] : [], s => ends_with(s, "2")))
+	}
+	return join(out, "\n")
+}
+
+fn _marks[T: real.Real](map: str, body, revision: int, to: [f32], steps: [int], one: T) -> str! {
+	let d = map_doc.from_json(data.parse(map)?, _none)?.map
+	let p = view.build(d, body, false, _paint([], []), one)?
+	let out: [str] = []
+	if let m = marks.build(d, body, p, one) {
+		push(out, $"{len(m.lines)} {m.cut} {m.wrong} {m.clipped}")
+		for l in m.lines { push(out, _sp(l.a)+" "+_sp(l.b)+" "+str(l.colour)+" "+l.owner) }
+	} else { push(out, "!") }
+	let hs = marks.gravity_handles(d, p.body, one)
+	for h in hs {
+		push(out, h.id+" "+str(h.number)+" "+_sp(h.middle)+" "+_b(h.radius))
+		let near = view.Spot { x: h.middle.x+to[0], y: h.middle.y+to[1], z: h.middle.z }
+		for c in [0, 1, 2, 3, 4] {
+			let r = marks.gravity_request(d, 0, h, c%2==0 ? near : h.middle, c<2 ? h.radius : to[2+c], c==4 ? revision : 0, one)
+			if let q = r { push(out, data.write(q)) } else { push(out, "nothing") }
+		}
+	}
+	for t in p.things {
+		if let list = marks.chart(d, p, t.id, one) {
+			if len(list)==0 { push(out, "no chart") }
+			for c in list {
+				push(out, "chart "+c.owner+" "+c.body+" "+join(map(c.frame, v => str(real.bits(v+real.whole(v, 0)))), ",")+$" {real.bits(c.radius)} {c.x} {c.z} {c.half_x} {c.half_z}")
+				let sides = [marks.Side.West, marks.Side.East, marks.Side.North, marks.Side.South, marks.Side.Middle]
+				for i in 0..5 {
+					let h = marks.handle(c, sides[i])
+					push(out, $"{h[0]} {h[1]} "+join(map(marks.handle_place(d.bodies[body], c, h[0], h[1], 0.5), s => _sp(s)), ""))
+					let w = marks.on_chart(c, view.exact(one, view.Spot { x: to[8+3*i], y: to[9+3*i], z: to[10+3*i] }))
+					push(out, "on "+join(map(w, v => str(real.bits(v+real.whole(v, 0)))), ","))
+					let place = len(w)==2&&i%2==0 ? w : [real.ratio(one, steps[2*i], 100), real.ratio(one, steps[2*i+1], 100)]
+					for k in 0..4 {
+						let a = marks.dragged(c, sides[i], place, k%2==1, k>1)
+						push(out, len(a)==0 ? "refused" : data.write(marks.area_request(c, a, revision)))
+					}
+				}
+			}
+		} else { push(out, "chart!") }
+	}
+	return join(out, "\n")
+}
+
+@export(try39_view) fn shown(map: str, body: int, coarse: bool, kinds, layers: [f32], detail: [i16], scale: int, rays: [f32], floats: bool) -> str! =
+	floats ? _shown(map, body, coarse, kinds, layers, detail, scale, rays, real.Float { v: 1.0 }) : _shown(map, body, coarse, kinds, layers, detail, scale, rays, real.Fix { raw: 65536 })
+@export(try39_marks) fn marked(map: str, body, revision: int, to: [f32], steps: [int], floats: bool) -> str! =
+	floats ? _marks(map, body, revision, to, steps, real.Float { v: 1.0 }) : _marks(map, body, revision, to, steps, real.Fix { raw: 65536 })

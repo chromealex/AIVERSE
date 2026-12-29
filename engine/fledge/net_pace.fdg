@@ -75,6 +75,35 @@ fn offset(rows: [ShownOffset], count: int, id: u64) -> ShownOffset {
 	return at<count&&rows[at].id==id ? rows[at] : ShownOffset { id, x: 0.0, y: 0.0 }
 }
 
+// The corrections of all objects of a match. Before the match goes back and when it is again where it was, `match_peer.corrected` is called: the place
+// before less the place after goes to `shift`; `later` once for each picture; an object is drawn at its place and `shown` more.
+struct Smooth {
+	rows: [ShownOffset]
+	count: int
+	half: f32 // ms until half of a correction is gone
+	most: f32 // a longer one jumps
+}
+
+fn smooth() -> Smooth = Smooth { rows: [], count: 0, half: 50.0, most: 4.0 }
+
+fn shift(s: Smooth, id: u64, x, y: f32) {
+	if len(s.rows)<=s.count { push(s.rows, ShownOffset { id: 0, x: 0.0, y: 0.0 }) }
+	s.count = correct(s.rows, s.count, id, x, y, s.most)
+}
+
+fn later(s: Smooth, ms: f32) { s.count = fade(s.rows, s.count, ms, s.half) }
+
+fn shown(s: Smooth, id: u64) -> ShownOffset = offset(s.rows, s.count, id)
+
+test "smooth corrections" {
+	let s = smooth()
+	for i in 0..3 { shift(s, u64(9-i), 2.0, 0.0) }
+	later(s, 50.0)
+	assert s.count==3&&shown(s, 8).x==1.0&&shown(s, 5).x==0.0
+	shift(s, 8, 9.0, 0.0)
+	assert s.count==2&&shown(s, 8).x==0.0&&shown(s, 9).x==1.0
+}
+
 test "offsets" {
 	let rows: [ShownOffset] = array(8, ShownOffset { id: 0, x: 0.0, y: 0.0 })
 	var n = correct(rows, 0, 5, 1.0, 0.0, 4.0)

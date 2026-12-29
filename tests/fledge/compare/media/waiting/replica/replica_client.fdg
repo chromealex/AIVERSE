@@ -1,0 +1,350 @@
+// The client of replication (engine/net/replica/Replica.h): reads snapshots, keeps the last values of each object, and shows them
+// a little late, so that there is a value after each moment to go to. What a client keeps is in replica_viewer.fdg.
+// GPU-TWIN: exempt — bits of some hundred objects in a packet, one after the other.
+// SIMD: exempt — the same.
+use math
+use replica_layout as wire
+
+const MOST_IDS = 16777216
+const MOST_LIST = 65536
+const MOST_PAST = 32
+const OF_WIDTH = 5
+const OF_AGE = 8
+const RISES = 0.04     // of a millisecond for each: the shortest way of a packet grows this much until a shorter one comes
+// How the time that is shown follows its goal: for each millisecond that it is behind, and for the sum of these over time, which
+// takes away what stays when the server's clock is a little faster or slower.
+const FOLLOWS = 0.001
+const FOLLOWS_SUM = 2.5e-7
+
+value struct ReplicaKnown {
+	thing: int
+	row: int  // in the list below
+}
+
+// An object of the client, and the moments that are kept of it: a time and a value for each field.
+value struct ReplicaHeld {
+	kind: int  // its class
+	age: int
+	at: int       // of its numbers
+	moments: int
+	room: int     // for so many moments
+	times: int    // where they begin
+	past: int     // the same for the values; one moment more is there for the values that are shown
+}
+
+value struct ReplicaEntry {
+	fields: u64
+	thing: int
+	kind: int  // its class
+	age: int
+	at: int  // of its numbers in the row of those that came
+	row: int // of the object; -1: the host has to find it
+	whole: bool
+}
+
+value struct ReplicaHead {
+	seq: long
+	tick: long
+	input: long
+	removed: int
+	entries: int
+	numbers: int
+	fate: int // 0: read, 1: damaged, 2: older than what is known, 3: the rows are too short
+}
+
+fn _head(fate: int) -> ReplicaHead {
+	return ReplicaHead { seq: 0, tick: 0, input: 0, removed: 0, entries: 0, numbers: 0, fate }
+}
+
+// The next number of a list that goes up; 0: it is not one.
+fn _next(b: wire.BitsIn, d: [u8], last: int, first: bool) -> int {
+	let step = wire.take_small(b, d)
+	let id = first ? step : long(last)+step+1
+	return id<=0||id>=MOST_IDS||!b.good ? 0 : int(id)
+}
+
+fn place(known: [ReplicaKnown], from, thing: int) -> int {
+	var low = from
+	var high = len(known)
+	while low<high {
+		let middle = (low+high)/2
+		if known[middle].thing<thing {
+			low = middle+1
+		} else {
+			high = middle
+		}
+	}
+	return low
+}
+
+// Reads a whole snapshot. `known` are the objects of the client by number, `numbers` what they have now. Nothing of it counts if
+// anything is wrong.
+fn read(d: [u8], size: int, newest: long, known: [ReplicaKnown], held: [ReplicaHeld], numbers: [u64], classes: [wire.ReplicaClass], fields: [wire.ReplicaField], class_bits: int, removed: [int], entries: [ReplicaEntry], came: [u64]) -> ReplicaHead {
+	let b = wire.BitsIn { size, at: 8, word: 0, left: 0, good: true }
+	let all = long(size)*8
+	let seq = long(wire.take(b, d, 32))
+	let tick = long(wire.take(b, d, 32))
+	let input = long(wire.take(b, d, 32))
+	if !b.good||seq==0 { return _head(1) }
+	if seq<=newest { return _head(2) }
+	let gone = wire.take_small(b, d)
+	if !b.good||gone>MOST_LIST||gone>all-b.at { return _head(1) }
+	if gone>len(removed) { return _head(3) }
+	var last = 0
+	for i in 0..int(gone) {
+		last = _next(b, d, last, i==0)
+		if last==0 { return _head(1) }
+		removed[i] = last
+	}
+	let count = wire.take_small(b, d)
+	if !b.good||count>MOST_LIST||count>all-b.at { return _head(1) }
+	if count>len(entries) { return _head(3) }
+	last = 0
+	var used = 0
+	var place = 0
+	var leaving = 0
+	for i in 0..int(count) {
+		last = _next(b, d, last, i==0)
+		if last==0 { return _head(1) }
+		let whole = wire.take(b, d, 1)!=0
+		var class = 0
+		var age = 0
+		var base = -1
+		var row = -1
+		if whole {
+			class = int(wire.take(b, d, class_bits))
+			age = int(wire.take(b, d, OF_AGE))
+			if !b.good||class>=len(classes) { return _head(1) }
+		} else {
+			place = place(known, place, last)
+			while leaving<int(gone)&&removed[leaving]<last { leaving++ }
+			if place>=len(known)||known[place].thing!=last||leaving<int(gone)&&removed[leaving]==last { return _head(1) }
+			row = known[place].row
+			class = held[row].kind
+			age = held[row].age
+			base = held[row].at
+		}
+		let c = classes[class]
+		let mask = whole ? (u64(2)<<c.snaps)-1 : wire.take(b, d, c.snaps+1)
+		if used+c.slots>len(came) { return _head(3) }
+		entries[i] = ReplicaEntry { fields: mask, thing: last, kind: class, age, at: used, row, whole }
+		for k in 0..c.snaps+1 {
+			if mask>>k&1==0 { continue }
+			if k==c.snaps {
+				came[used+c.slots-1] = wire.take(b, d, 8)
+				continue
+			}
+			let f = fields[c.sent+k]
+			if base>=0&&f.differs&&wire.take(b, d, 1)!=0 { // the server does this only when our numbers have arrived
+				let wide = int(wire.take(b, d, OF_WIDTH))
+				for s in f.slot..f.slot+f.parts {
+					let q = long(numbers[base+s])+wire.unfolded(wire.take(b, d, wide))
+					if q<0||u64(q)>f.steps { return _head(1) }
+					came[used+s] = u64(q)
+				}
+				continue
+			}
+			for s in f.slot..f.slot+f.parts { came[used+s] = wire.take(b, d, f.bits) }
+		}
+		if !b.good { return _head(1) }
+		used += c.slots
+	}
+	if all-b.at>=8 { return _head(1) }
+	return ReplicaHead { seq, tick, input, removed: int(gone), entries: int(count), numbers: used, fate: 0 }
+}
+
+// Gives the objects their new numbers, and their past one moment more. The host has made room for two.
+fn apply(classes: [wire.ReplicaClass], fields: [wire.ReplicaField], entries: [ReplicaEntry], count: int, came: [u64], held: [ReplicaHeld], numbers: [u64], times: [f64], past: [wire.ReplicaValue], time, interval, shown: f64) {
+	for i in 0..count {
+		let e = entries[i]
+		let h = held[e.row]
+		let c = classes[h.kind]
+		let snaps = c.snaps
+		var n = h.moments
+		let t = h.times
+		if n>0&&time-times[t+n-1]>1.5*interval { // it did not change for a while: it holds its value until one interval before
+			times[t+n] = time-interval
+			for k in h.past+n*snaps..h.past+(n+1)*snaps { past[k] = past[k-snaps] }
+			n++
+		}
+		times[t+n] = time
+		let now = h.past+n*snaps
+		for k in 0..snaps {
+			if e.fields>>k&1==0 { // so there is a moment before
+				past[now+k] = past[now+k-snaps]
+				continue
+			}
+			let f = fields[c.sent+k]
+			for s in f.slot..f.slot+f.parts { numbers[h.at+s] = came[e.at+s] }
+			past[now+k] = wire.open(f, numbers, h.at+f.slot)
+		}
+		if e.fields>>snaps&1!=0 { numbers[h.at+c.slots-1] = came[e.at+c.slots-1] }
+		n++
+		var old = 0
+		while n-old>2&&(times[t+old+1]<=shown||n-old>MOST_PAST) { old++ }
+		if old>0 {
+			for i in t..t+n-old { times[i] = times[i+old] }
+			for i in h.past..h.past+(n-old)*snaps { past[i] = past[i+old*snaps] }
+		}
+		held[e.row].moments = n-old
+	}
+}
+
+fn _between(a, b, x: f32) -> f32 {
+	return a+(b-a)*x
+}
+
+fn _turned(a, b: wire.ReplicaValue, x: f32) -> wire.ReplicaValue {
+	let dot = f64(a.x)*f64(b.x)+f64(a.y)*f64(b.y)+f64(a.z)*f64(b.z)+f64(a.w)*f64(b.w)
+	let near = abs(dot)
+	var of_a = f64(f32(1.0)-x)
+	var of_b = f64(x)
+	if near<=0.9995 {
+		let angle = math.acos(min(1.0, near))
+		let s = math.sin(angle)
+		of_a = math.sin(of_a*angle)/s
+		of_b = math.sin(of_b*angle)/s
+	}
+	if dot<0.0 { of_b = -of_b }
+	let qx = f32(of_a*f64(a.x)+of_b*f64(b.x))
+	let qy = f32(of_a*f64(a.y)+of_b*f64(b.y))
+	let qz = f32(of_a*f64(a.z)+of_b*f64(b.z))
+	let qw = f32(of_a*f64(a.w)+of_b*f64(b.w))
+	let size = math.sqrt(f64(qx)*f64(qx)+f64(qy)*f64(qy)+f64(qz)*f64(qz)+f64(qw)*f64(qw))
+	if size<=1.0e-9 { return wire.ReplicaValue { whole: 0, x: qx, y: qy, z: qz, w: qw, field: 0, thing: 0 } }
+	return wire.ReplicaValue { whole: 0, x: f32(f64(qx)/size), y: f32(f64(qy)/size), z: f32(f64(qz)/size), w: f32(f64(qw)/size), field: 0, thing: 0 }
+}
+
+fn _mixed(a, b: wire.ReplicaValue, x: f32) -> wire.ReplicaValue {
+	return wire.ReplicaValue { whole: a.whole, x: _between(a.x, b.x, x), y: _between(a.y, b.y, x), z: _between(a.z, b.z, x), w: a.w, field: 0, thing: 0 }
+}
+
+// The values of all snapshot fields of some objects at a time; they go behind the moments of the object. `newest` is the time of the newest snapshot; an object in it goes on as
+// it moved for at most `further` milliseconds.
+fn values_at(classes: [wire.ReplicaClass], fields: [wire.ReplicaField], known: [ReplicaKnown], from, count: int, held: [ReplicaHeld], times: [f64], past: [wire.ReplicaValue], time, newest, further: f64) {
+	for i in from..from+count {
+		let h = held[known[i].row]
+		_values_at(classes[h.kind], fields, h, times, past, time, newest, further)
+	}
+}
+
+fn _values_at(c: wire.ReplicaClass, fields: [wire.ReplicaField], h: ReplicaHeld, times: [f64], past: [wire.ReplicaValue], time, newest, further: f64) {
+	let out = h.past+h.room*c.snaps
+	let end = h.moments-1
+	let early = time<=times[h.times]
+	var i = !early&&time>=times[h.times+end] ? end : 0
+	while !early&&i<end&&times[h.times+i+1]<=time { i++ }
+	let first = times[h.times+i]
+	let a = h.past+i*c.snaps
+	if early||i==end { // at the first moment or after the last
+		let before = end>0 ? times[h.times+end-1] : 0.0
+		let goes = !early&&time>newest&&further>0.0&&first>=newest&&end>0&&first>before
+		let x = goes ? f32(min(time-first, further)/(first-before)) : f32(0.0)
+		for k in 0..c.snaps {
+			let v = past[a+k]
+			if goes&&fields[c.sent+k].smooth&&fields[c.sent+k].kind!=wire.OF_QUAT {
+				let b = past[a+k-c.snaps]
+				past[out+k] = wire.ReplicaValue { whole: v.whole, x: v.x+(v.x-b.x)*x, y: v.y+(v.y-b.y)*x, z: v.z+(v.z-b.z)*x, w: v.w, field: 0, thing: 0 }
+			} else {
+				past[out+k] = v
+			}
+		}
+		return
+	}
+	let x = f32((time-first)/max(1.0e-9, times[h.times+i+1]-first))
+	for k in 0..c.snaps {
+		let f = fields[c.sent+k]
+		let v = past[a+k]
+		past[out+k] = !f.smooth ? v : f.kind==wire.OF_QUAT ? _turned(v, past[a+k+c.snaps], x) : _mixed(v, past[a+k+c.snaps], x)
+	}
+}
+
+// ---- the clock
+
+// Every snapshot tells how long its way was: when it came, less the server's time in it. The shortest way, which grows slowly, gives
+// the server's time now. What is shown runs behind that, a little faster or slower, so it never jumps.
+value struct ReplicaClock {
+	way: f64      // the shortest
+	way_at: f64
+	last_way: f64
+	jitter: f64
+	shown: f64
+	late: f64     // how far behind
+	sum: f64
+	seen: f64     // numbers of snapshots that went by, and of those the lost ones; old ones count less
+	lost: f64
+	newest: f64   // time of the newest snapshot
+	at: u64
+	runs: bool
+	ran_out: bool // what is shown went past the newest snapshot
+}
+
+value struct ReplicaPace {
+	delay: f64    // milliseconds
+	least: f64
+	most: f64
+	interval: f64
+	bend: f64     // the part of the speed that may change
+	jump: f64     // farther away than this it jumps
+	adapts: bool
+}
+
+fn _late(c: ReplicaClock, p: ReplicaPace) -> f64 {
+	if !p.adapts { return p.delay }
+	let low = p.least>0.0 ? p.least : p.interval
+	let lost = c.seen>0.0 ? c.lost/c.seen : 0.0
+	return min(max((1.5+min(1.0, lost*25.0))*p.interval+4.0*c.jitter, low), max(low, p.most))
+}
+
+// A snapshot came, `gap` numbers after the last one (0: the first).
+fn clock_snapshot(clock: [ReplicaClock], p: ReplicaPace, now: u64, time: f64, gap: long) {
+	let c = clock[0]
+	let way = f64(now)-time
+	var seen = c.seen
+	var lost = c.lost
+	if gap>0 {
+		let g = f64(min(gap, 64))
+		seen = seen*0.98+g
+		lost = lost*0.98+g-1.0
+	}
+	let jitter = c.runs ? c.jitter+(abs(way-c.last_way)-c.jitter)/16.0 : c.jitter
+	let least = c.runs ? min(way, c.way+RISES*(f64(now)-c.way_at)) : way
+	var next = ReplicaClock {
+		way: least, way_at: f64(now), last_way: way, jitter, shown: c.shown, late: c.late, sum: c.sum, seen, lost, newest: time, at: c.at,
+		runs: true, ran_out: c.ran_out
+	}
+	clock[0] = next
+	if !c.runs {
+		let late = _late(next, p)
+		clock[0].at = now
+		clock[0].late = late
+		clock[0].shown = f64(now)-least-late
+	}
+}
+
+// Moves what is shown to now. Bit 1: it jumped, bit 2: it is past the newest snapshot, bit 4: since now.
+fn clock_goes(clock: [ReplicaClock], p: ReplicaPace, now: u64, has_snapshot: bool) -> int {
+	let c = clock[0]
+	if !c.runs { return 0 }
+	let passed = f64(now-min(now, c.at))
+	let late = c.late+(_late(c, p)-c.late)*min(1.0, passed/1000.0)
+	let goal = f64(now)-c.way-late
+	let behind = goal-(c.shown+passed)
+	var said = 0
+	var shown = goal
+	var sum = 0.0
+	if abs(behind)>p.jump {
+		said = 1
+	} else {
+		sum = min(max(c.sum+behind*passed*FOLLOWS_SUM, -p.bend), p.bend)
+		shown = c.shown+passed*(1.0+min(max(behind*FOLLOWS+sum, -p.bend), p.bend))
+	}
+	let ran_out = has_snapshot&&shown>c.newest
+	if ran_out { said |= c.ran_out ? 2 : 6 }
+	clock[0].at = now
+	clock[0].late = late
+	clock[0].sum = sum
+	clock[0].shown = shown
+	clock[0].ran_out = ran_out
+	return said
+}
