@@ -169,7 +169,7 @@ fn _target(r: Runtime,item: doc.Item,key: str) -> ecs.Entity! {
 	return e
 }
 
-fn bind(m: run.Run,items: [doc.Item],agents: process_crowd.Runtime?) -> Runtime! {
+fn columns(m: run.Run,items: [doc.Item]) -> Runtime! {
 	for id in ["imprint.cell","imprint.link","imprint.deposit","imprint.tracker"] {
 		if kept._find(m.parts,id)>=0 {fail("IMPRINT already installed")}
 	}
@@ -213,9 +213,18 @@ fn bind(m: run.Run,items: [doc.Item],agents: process_crowd.Runtime?) -> Runtime!
 		}
 	}
 	_save(m,r)
+	return r
+}
+
+fn diffuse(m: run.Run,r: Runtime) {
+	run.add(m,"imprint.diffusion",false,g=>_spread(r,g.tick))
+}
+
+fn bind(m: run.Run,items: [doc.Item],agents: process_crowd.Runtime?) -> Runtime! {
+	let r = columns(m,items)?
 	if let p = agents {run.add(m,"imprint.crowd_sampling",false,g=>_sample_agents(r,p,g.tick))}
 	run.add(m,"imprint.motion_trails",false,g=>_stamp(r,g.tick))
-	run.add(m,"imprint.diffusion",false,g=>_spread(r,g.tick))
+	diffuse(m,r)
 	return r
 }
 

@@ -4,6 +4,8 @@ Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`
 
 [AETHER stratification](../agent-handoffs/fledge-world-process-stratification.md) samples PHYSIS gravity and optional co-located air at live duct endpoints. The transport system refuses cross-body ducts before committing any mass.
 
+[Planetary IMPRINT](../agent-handoffs/fledge-world-process-imprint-surface.md) reads movement from GameCore transforms and resolves trace destinations from the active Surface. Each tracker keeps its own accepted position, body and source across saves and rollback.
+
 [IMPRINT trails](../agent-handoffs/fledge-world-process-imprint.md) sample CROWD or host movement, stamp traces and diffuse their three channels on authored cells.
 
 [CIRCUIT map components](../agent-handoffs/fledge-world-process-circuit.md) apply switch inputs, route power, evaluate delayed logic and sample device outputs in the match.

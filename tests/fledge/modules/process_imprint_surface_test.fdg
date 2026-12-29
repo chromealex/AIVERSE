@@ -1,0 +1,194 @@
+// checkPlanetImprint in tests/world_processes_gamecore_native_test.cpp
+use archive as ar
+use ecs
+use ecs_world as world
+use game/common_components as common
+use game/components
+use game/game
+use game/archive as save
+use game/match_new
+use game/match_run as run
+use game/num
+use game/persistent_ecs as kept
+use game/pools
+use game/process_imprint as marks
+use game/process_imprint_surface as planet
+use game/process_map as doc
+use game/surface
+use game/vec
+use game_data as data
+use processes
+
+struct Fixture {
+	m: run.Run
+	r: planet.Runtime
+	s: surface.Surface
+	source: pools.Entity
+	a,b,other: vec.V3
+}
+
+fn _place(g: game.Game,e: pools.Entity,pos: vec.V3) {
+	var tr = common.new_transform()
+	tr.pos = pos
+	pools.put(g.transform,e,tr)
+}
+
+fn _fixture() -> Fixture! {
+	let terra = surface.BodyDef {
+		id:"terra",kind:surface.BodyKind.Planet,radius:num.of(64),face_size:8,
+		sea_level:num.zero(),orbit_altitude:num.zero(),parent:-1,orbit_radius:num.zero(),
+		orbit_period:num.zero(),orbit_phase:num.zero(),pos:vec.new_v3(),row_base:0,corner_base:0
+	}
+	let moon = surface.clone_body_def(terra)
+	moon.id = "moon"
+	moon.radius = num.of(20)
+	let s = surface.Surface {bodies:[terra,moon],start_body:0,w:0,h:0,corners:[],tab:none}
+	surface.surface_build(s)
+	let first = surface.grid_cell(s,0,0,7,3)
+	let seam = surface.neighbor(s,first,0)
+	let face = [0]
+	let x = [0]
+	let y = [0]
+	assert surface.cell_face(s,seam,[0],face,x,y)&&face[0]!=0
+	let a = surface.cell_center(s,first)
+	let b = surface.cell_center(s,seam)
+	let other = surface.cell_center(s,surface.grid_cell(s,1,face[0],x[0],y[0]))
+	let m = run.new_run(1,20,0,false,run.Role.Offline)
+	let g = m.g
+	let state = match_new.state()
+	state.grid.surf = s
+	g.state = state
+	let items: [doc.Item] = []
+	let cfg = data.parse("{\"footprint\":0,\"scent\":0,\"residue\":0,\"footprintFade\":1,\"scentFade\":0,\"residueFade\":0,\"enabled\":true}")?
+	for pos in [a,b,b,other] {
+		let entity = pools.born(g.living)
+		_place(g,entity,pos)
+		push(items,doc.Item {entity,kind:"ImprintCell",links:{},config:cfg})
+	}
+	let source = pools.born(g.living)
+	_place(g,source,a)
+	let config = data.parse("{\"footprint\":50,\"scent\":10,\"residue\":4,\"minimumDistance\":1,\"enabled\":true}")?
+	push(items,doc.Item {entity:pools.born(g.living),kind:"ImprintTracker",links:{"source":source,"cell":items[0].entity},config})
+	let r = planet.bind(m,items)?
+	return Fixture {m,r,s,source,a,b,other}
+}
+
+fn _step(f: Fixture,tick: long,pos: vec.V3) {
+	_place(f.m.g,f.source,pos)
+	assert planet.stamp(f.m.g,f.s,f.r,tick)
+}
+
+test "planet IMPRINT follows native seam, duplicate, rollback, body and transit cases" {
+	let f = _fixture()?
+	let p = f.r.base.cells
+	let h = f.r.history
+	_step(f,1,f.a)
+	assert p.data[0].footprint==0&&h.data[0].begun
+	let before = world.keep(p)
+	let history = world.keep(h)
+	_step(f,2,f.b)
+	_step(f,2,f.b)
+	assert p.data[1].footprint==50&&p.data[1].scent==10&&p.data[1].residue==4&&p.data[2].footprint==0
+	world.restore(p,before)
+	world.restore(h,history)
+	assert p.data[1].footprint==0&&h.data[0].tick==1
+	_step(f,2,f.b)
+	assert p.data[1].footprint==50
+	_step(f,3,f.other)
+	assert p.data[3].footprint==0&&h.data[0].body==1
+	pools.put(f.m.g.transit,f.source,components.new_transit())
+	_step(f,4,f.other)
+	assert !h.data[0].begun
+	pools.drop(f.m.g.transit,f.source)
+	_step(f,5,f.a)
+	assert p.data[0].footprint==0
+	world.changes(p,1)
+	p.data[1].on = false
+	_step(f,6,f.b)
+	assert p.data[2].footprint==50
+	world.changes(p,2)
+	p.data[2].on = false
+	_step(f,7,f.b)
+	assert !h.data[0].begun&&h.data[0].body==-1
+}
+
+test "planet IMPRINT prefers colocated authored cell, accumulates distance and skips off-map actors" {
+	let f = _fixture()?
+	let t = f.r.base.trackers
+	let p = f.r.base.cells
+	t.data[0].cell = p.owner[2]
+	t.data[0].least = 1000000
+	_step(f,1,f.a)
+	_step(f,2,f.b)
+	assert f.r.history.data[0].last==f.a&&f.r.history.data[0].tick==2
+	t.data[0].least = 1
+	_step(f,3,f.b)
+	assert p.data[1].footprint==0&&p.data[2].footprint==50
+	for i in 0..2 {
+		var u = components.new_unit()
+		u.flags = i==0 ? components.UNIT_OFF_MAP : components.UNIT_IN_TRANSIT
+		pools.put(f.m.g.unit,f.source,u)
+		_step(f,4+2*i,f.b)
+		assert !f.r.history.data[0].begun
+		pools.drop(f.m.g.unit,f.source)
+		_step(f,5+2*i,f.a)
+		assert p.data[0].footprint==0
+	}
+	let next = pools.born(f.m.g.living)
+	_place(f.m.g,next,f.b)
+	t.data[0].source = pools.in_world(next)
+	_step(f,8,f.a)
+	assert p.data[2].footprint==50
+	game.destroy(f.m.g,next)
+	_step(f,9,f.a)
+	assert !f.r.history.data[0].begun
+}
+
+test "planet IMPRINT restores history v1 and rejects malformed rows and regressing ticks" {
+	let f = _fixture()?
+	_step(f,1,f.a)
+	let r = f.m.parts
+	let s = r.all[kept._find(r,"imprint.surface_history")]
+	assert s.version==1&&len(kept._chunk(s).bytes)==4+8+41
+	let a = save.writer()
+	assert kept.through(r,a,none)==""
+	_step(f,2,f.b)
+	assert !planet.stamp(f.m.g,f.s,f.r,1)&&!planet.stamp(f.m.g,f.s,f.r,processes.NEVER)
+	assert f.r.history.data[0].tick==2
+	assert kept.through(r,save.reader(a.data),none)==""
+	assert f.r.history.data[0].tick==1&&f.r.history.data[0].last==f.a
+	_step(f,2,f.b)
+	assert f.r.base.cells.data[1].footprint==50
+	for i in 0..3 {
+		var h = f.r.history.data[0]
+		if i==0 {h.body=surface.MAX_BODIES}
+		if i==1 {h.body= -1}
+		if i==2 {h.source=ecs.nobody()}
+		let write = ar.writer()
+		planet._io(write,h)
+		let read = ar.reader(write.data)
+		planet._io(read,h)
+		assert !read.ok
+	}
+}
+
+test "planet IMPRINT installs one producer before diffusion and uses the active surface" {
+	let f = _fixture()?
+	let m = f.m
+	assert len(m.systems)==2&&m.systems[0].name=="imprint.surface_trails"&&m.systems[1].name=="imprint.diffusion"
+	assert len(m.parts.all)==5
+	if let _ = marks.install(m,[],none) {assert false} else why {assert contains(why,"already installed")}
+	m.systems[0].run(m.g)
+	_place(m.g,f.source,f.b)
+	m.g.tick = 1
+	for system in m.systems {system.run(m.g)}
+	assert f.r.base.cells.data[1].footprint==49&&f.r.history.data[0].tick==1
+	assert f.r.base.trackers.data[0].stamped==processes.NEVER
+	m.g.state = match_new.state()
+	m.g.tick = 2
+	m.systems[0].run(m.g)
+	assert f.r.history.data[0].tick==1
+	let empty = run.new_run(1,20,0,false,run.Role.Offline)
+	planet.install(empty,[])?
+	assert len(empty.parts.all)==5&&len(empty.systems)==2
+}
