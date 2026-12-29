@@ -196,6 +196,13 @@ The first one in the common library is a connection (messages in order, and snap
 tick each: with nothing to say 0.065 microseconds instead of 0.160 with the old C++, a message of 60 bytes 0.33 instead of 0.35, 20,000 bytes 5.0 instead of 17.3. It lands with the
 compiler that has Fledge 103.
 
+### Functions of the system
+
+A library that the system may not have, or that only one system has, needs no C++: `engine/net/fledge/native.fdg` looks for it while the program runs
+and calls its functions with numbers and addresses (`tls_openssl.fdg`, `tls_schannel.fdg`). A struct of C is then an array of `long`, whose layout a test
+holds against the header (`tests/fledge/tls_layout.cpp`). Take a result that is an `int` in C through `small`: the rest of it is undefined. Floats
+and variadic functions cannot go this way.
+
 ## Numbers of the simulation
 
 `Real` is `Fixed` in one numeric mode and a double in the other (docs/numeric-mode.md). `engine/fledge/real.fdg` has both, as

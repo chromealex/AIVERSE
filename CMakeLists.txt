@@ -1078,6 +1078,10 @@ add_library(nemi_net STATIC
     engine/net/SecureUdp.cpp
     engine/net/BattleJoin.cpp)
 target_link_libraries(nemi_net PUBLIC nemi_engine PRIVATE nemi_fledge)
+if(NOT EMSCRIPTEN)
+    set(_dir ${PROJECT_SOURCE_DIR}/engine/net/fledge)
+    nemi_fledge_add_c(nemi_net nemi_net_fdg "${_dir}/generated/nemi_net_fdg.c;${_dir}/NetHost.c;${_dir}/NativeCall.c" -lws2_32)
+endif()
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_mp_execution_tests tests/mp_execution.cpp)
     target_link_libraries(nemi_mp_execution_tests PRIVATE nemi_engine)

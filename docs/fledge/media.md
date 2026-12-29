@@ -38,6 +38,7 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 | A world on several servers: owners of regions, which region moves, who must hear of an entity, what is near a point, packets | `engine/fledge/world_regions.fdg` | C++ of `engine/net/shard/WorldShard.cpp`, but for entities, the journal and the order of ticks |
 | A player in a headset: steps, turns, jumps along an arc, things held and thrown, panels of the interface under a ray or a finger | `engine/fledge/xr_pose.fdg`, `xr_rig.fdg`, `xr_panel.fdg`, `xr_sim.fdg` | C++ of `engine/xr/XrRig.h`, `XrGrab.h`, `XrTeleport.h`, `XrWorldUi.h`, `XrPanelView.h`, but for entities and drawing |
 | The room that a phone sees: planes, what a ray meets, things kept in place; the camera, its picture, the light and the distances; films of all that; frames of WebXR; what OpenXR is asked for; the player in Studio | `engine/fledge/ar.fdg`, `ar_camera.fdg`, `ar_record.fdg`, `webxr.fdg`, `xr_runtime.fdg`, `xr_tools.fdg`, `places.fdg` | C++ of `engine/xr/ArSession.h`, `ArNativeMapping.h`, `ArProbe.h`, `WebXrProtocol.h`, `XrTools.h`, `XrHaptics.h`, `OpenXrBindings.h`, but for entities and the calls of ARKit, ARCore, WebXR and OpenXR |
+| Sockets and their addresses: UDP for both families, packets to everyone near, TCP that never waits. TLS of OpenSSL and of Windows | `engine/net/fledge/sockets.fdg`, `tls_openssl.fdg`, `tls_schannel.fdg`, `native.fdg` | C++ of `engine/net/Socket.cpp`, `engine/grpc/TlsOpenSsl.cpp`, `TlsWindows.cpp`, but for the classes that others hold |
 | The platforms: JSON of plugins, names and codes of keys on every system, settings of the window and the graphics, typed text, places of content, laptops with two GPUs, held keys and fingers, the headset that keyboard and mouse drive | `engine/fledge/plugin_text.fdg`, `key_codes.fdg`, `game_settings.fdg`, `host_rules.fdg`, `sim_headset.fdg` | C++ of `engine/platform/PluginJson.cpp`, `KeyNames.h`, `LinuxKey.h`, `WindowSettings.h`, `GraphicsSettings.h`, `GpuSettings.h`, `WindowPresence.h`, `InputWatchdog.h`, `GpuOffload.h`, `XrSimulator.h` and the same rules inside `Platform*.cpp`, `.mm` |
 
 ## Measurements and differences
@@ -77,7 +78,7 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 - A page whose frame is broken leaves the last frame as it was; the C++ had half of the new one by then.
 - ARKit, ARCore, WebXR and OpenXR stay calls to the platform: `ArKitBackend.mm`, `ArCoreBackend.cpp`, `WebXrHost.cpp`, `OpenXrInput.cpp`.
 - `GPU-TWIN: exempt` for headsets and rooms: some planes and poses for each frame. The picture of the camera is turned to colours by a shader.
-- Sockets, the clock and random numbers of the system stay C++ (`Socket.cpp`, `Udp.cpp`, `Crypto.cpp`): they call the platform.
+- The clock and random numbers of the system stay C++ (`Udp.cpp`, `Crypto.cpp`): they call the platform.
 - Packets and tickets are locked by `sealing.fdg` and `blake.fdg` of the area core. Keys pass through Fledge only in memory of the host, which
   wipes it.
 - The encrypted way takes the same time as the C++ (0.98 to 1.07) with the locks of Monocypher, as packets are locked where they are now. The simulated network 1.1 times.
@@ -180,3 +181,18 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 A server of matches takes the same time as before (2 to 8 players: 0.2 to 0.6 us for an update without news). Pictures of 1920 x 1080 put into
 frames, old and new in ms: NV12 0.31 and 0.31, NV21 0.40 and 0.40, P010 2.06 and 1.88, I420 0.56 and 0.47, YUYV 1.47 and 1.33. The sum of two
 parts of music with two million values takes 4.7 ms instead of 5.3.
+
+### Sockets and TLS
+
+`engine/net/fledge` is a library of its own (`nemi_net_fdg`): only programs that go to the network link it, and a page in a browser never does.
+
+- Thin layer, in C: `NetHost.c` calls the sockets of the system, whose names, numbers and types differ between Winsock and the others, so that
+  only the system's headers know them. `NativeCall.c` looks for a library and a function while the program runs and calls it with numbers.
+  With that, OpenSSL and SChannel need no headers and no import libraries. `tests/fledge/tls_layout.cpp` holds the numbers and layouts of
+  Windows that the Fledge code has by heart against the headers of Windows.
+- The same as the C++: every check of `tests/fledge/sockets.cpp` with old and new code on Linux and under Wine, also as a DLL; states, errors,
+  protocols and bytes of TLS connections, OpenSSL with itself and SChannel under Wine with OpenSSL (right and wrong names, own and missing roots, 8 MB).
+- Times, new and old: a packet sent and received 0.87 and 0.82 µs, a look for a packet when none waits 126 and 107 ns, a TLS handshake of both sides
+  13.2 and 13.3 ms, 4 MB 10.4 and 10.5 ms, 100 bytes there 1.6 and 1.4 µs. With the version of Fledge that has pull request 89 the packet takes 0.84 µs,
+  the look 113 ns and the 100 bytes 1.5 µs. 8 MB through SChannel take 38 ms (120): the C++ copied what was left after each record.
+- `GPU-TWIN: exempt` and `SIMD: exempt`: calls of the system.

@@ -20,7 +20,8 @@ set_source_files_properties(${NEMI_FLEDGE_ROOT}/engine/fledge/CaveBodies.cpp PRO
 target_compile_features(nemi_fledge PUBLIC cxx_std_20)
 target_link_libraries(nemi_fledge PUBLIC Threads::Threads)
 
-# Adds the generated C of a Fledge library to the target of its C++ headers: as a source, or as `name`.dll.
+# Adds the generated C of a Fledge library to the target of its C++ headers: as a source, or as `name`.dll, which needs the libraries
+# of Windows that follow.
 function(nemi_fledge_add_c target name file)
     if(NEMI_FLEDGE_DLL)
         find_program(NEMI_FLEDGE_CC NAMES x86_64-w64-mingw32-gcc x86_64-w64-mingw32-clang gcc
@@ -41,7 +42,7 @@ function(nemi_fledge_add_c target name file)
         endif()
         add_custom_command(OUTPUT ${_dll} ${_import}
             COMMAND ${NEMI_FLEDGE_CC} ${NEMI_FLEDGE_FLAGS} -shared -static -s -o ${_dll} ${file}
-                -Wl,--exclude-libs,ALL -Wl,--output-def,${_dir}/${name}.def -Wl,--out-implib,${_dir}/lib${name}.dll.a
+                -Wl,--exclude-libs,ALL -Wl,--output-def,${_dir}/${name}.def -Wl,--out-implib,${_dir}/lib${name}.dll.a ${ARGN}
             ${_makeImport}
             DEPENDS ${file}
             COMMENT "Building ${name}.dll from Fledge code"
