@@ -36,11 +36,13 @@ use game/progression_setup
 use game/raid_queries
 use game/raid_setup
 use game/rule_book as book
+use game/rule_scripts
 use game/rules_match
 use game/rules_ready
 use game/saved_parts
 use game/sensor_setup
 use game/script
+use game/script_commands
 use game/shared_match
 use game/story_setup
 use game/town_setup
@@ -55,8 +57,9 @@ use rules_doc
 use rules_game
 use rules_raid
 
-// What a match is made of. `delay`: steps between a command and its step; `record`: commands are kept. `ways`: ways over planets by parts, 1 always, 0 never, -1 as the rules say (every machine of a match alike).
-struct Wish { rules, map_: str, seed: u64, rate: long, ways: int, host: Host?, delay: long, record: bool, role: match_run.Role }
+// What a match is made of. `delay`: steps between a command and its step; `record`: commands are kept. `script`: the rules of the game's own that are
+// Fledge (docs/fledge/rule-scripts.md). `ways`: ways over planets by parts, 1 always, 0 never, -1 as the rules say (every machine of a match alike).
+struct Wish { rules, map_: str, seed: u64, rate: long, ways: int, host: Host?, script: rule_scripts.Scripts?, delay: long, record: bool, role: match_run.Role }
 
 // Systems with a world of their own beside the grid: characters or blocks. `begin` adds them to the match.
 struct Host { characters: bool, begin: fn(start.Start, match_run.Run) -> ! }
@@ -263,6 +266,12 @@ fn _begin(g: game.Game, w: Wish, rules_, map_: data.Node) -> Played! {
 		if h.characters { _characters(s)? }
 	}
 	g.script_store = script.ScriptStore {}
+	var own = rule_scripts.scripts()
+	if let given = w.script { own = given }
+	let wrong: [str] = []
+	own.commands = script_commands.read(s.r, rules_doc.at(both, s.rules, "commands"), map(made.whole.resources, x => x.id), wrong)?
+	for text in wrong { rule_scripts.wrong(own, 0, text) }
+	g.core.script = script.of_rules(own)
 	let run = match_run.run_of(g, w.seed, w.delay, w.record, w.role)
 	_systems(run, s, w.host)?
 	g.match_outcome = game_core.MatchOutcome { result: 0, tick: 0, blob: [] }
@@ -273,6 +282,7 @@ fn _begin(g: game.Game, w: Wish, rules_, map_: data.Node) -> Played! {
 	_ways(g, w.ways)
 	_kept(run, s)
 	match_run.finish_setup(run)
+	rule_scripts.begin(g, own)
 	return Played { run, g, s, placed }
 }
 
@@ -289,7 +299,7 @@ fn _seated(seed: u64, rate: long, map_: data.Node) -> game.Game {
 // A match for the makers of maps: on a planet that they ask about.
 fn _planet(rules_: data.Node, text: str) -> map_made.Begun! {
 	let map_ = _node(text, "map")?
-	let w = Wish { rules: "", map_: "", seed: 1, rate: 20, ways: -1, host: none, delay: 2, record: true, role: match_run.Role.Offline }
+	let w = Wish { rules: "", map_: "", seed: 1, rate: 20, ways: -1, host: none, script: none, delay: 2, record: true, role: match_run.Role.Offline }
 	let m = _begin(_seated(w.seed, w.rate, map_), w, rules_, map_)?
 	let grid = pairs.the(m.g.state).grid
 	return map_made.Begun { grid, starts: map_made.starts(pairs.the(grid.surf), m.s.r.b, start.part(m.s, "players"))? }
@@ -303,7 +313,7 @@ fn begin(w: Wish) -> Played! {
 
 fn _small(map_: str) -> Wish = Wish {
 	rules: "{\"types\":{\"hall\":{\"structure\":true,\"health\":{\"max\":500},\"footprint\":[2,2]},\"scout\":{\"health\":{\"max\":40},\"move\":{\"speed\":3,\"radius\":0.4}}}}"
-	map_, seed: 7, rate: 20, ways: -1, host: none, delay: 2, record: true, role: match_run.Role.Offline
+	map_, seed: 7, rate: 20, ways: -1, host: none, script: none, delay: 2, record: true, role: match_run.Role.Offline
 }
 
 test "a small match begins, a wrong one says why" {

@@ -1,0 +1,95 @@
+// The list of a running scene in Studio: by what it can be grouped, and which entity stands under which.
+use game_data as data
+
+struct Grouping {
+	title: str
+	by: [str] // category, type, component, origin, parent, ... or "data:<key>"
+}
+
+// Those of the project (its settings of the list, world_tree.fdg) first, then the usual ones that it does not have.
+fn groupings(settings: data.Node) -> [Grouping] {
+	let out = map(data.member(settings, "groupings").items, g => Grouping { title: data.text_in(g, "title", ""), by: map(data.member(g, "by").items, k => k.text) })
+	for g in [
+		Grouping { title: "Category → type", by: ["category", "type"] },
+		Grouping { title: "Component", by: ["component"] },
+		Grouping { title: "Origin → type", by: ["origin", "type"] },
+		Grouping { title: "Nesting", by: ["parent"] },
+	] {
+		if len(filter(out, x => join(x.by, "\n")==join(g.by, "\n")))==0 { push(out, g) }
+	}
+	return out
+}
+
+// Where an entity stands for a key: under each component that it has, else in one place.
+fn labels(key: str, components: [str], other: str) -> [str] = key=="component"&&len(components)>0 ? components[..] : [other]
+
+struct Place {
+	row: int // in the rows that were given
+	parent: long // 0: stands alone
+	depth, children: int
+}
+
+fn _children(of: {long: [int]}, ref: long) -> [int] = has(of, ref) ? of[ref] : []
+
+fn _push(todo: [Place], of: {long: [int]}, refs: [long], parent: long, depth: int) {
+	let rows = _children(of, parent)
+	for k in 0..len(rows) {
+		let row = rows[len(rows)-1-k]
+		push(todo, Place { row: row, parent: parent, depth: depth, children: len(_children(of, refs[row])) })
+	}
+}
+
+// Entities `refs` with their `parents`, 0 for none, as a tree from top to bottom. A parent that is not in the list is none. Of a ring the one with the
+// lowest number stands alone, so every entity can be reached. What is under a `collapsed` one is left out.
+fn nested(refs, parents: [long], collapsed: [long]) -> [Place] {
+	let over: {long: long} = {}
+	for i in 0..len(refs) { if !has(over, refs[i]) { over[refs[i]] = parents[i] } }
+	let done: {long: bool} = {}
+	for start in refs {
+		let chain: [long] = []
+		let on_the_way: {long: bool} = {}
+		var ref = start
+		while ref!=0&&!has(done, ref) {
+			if has(on_the_way, ref) {
+				var lowest = ref
+				for k in find(chain, ref)..len(chain) { lowest = min(lowest, chain[k]) }
+				over[lowest] = 0
+				break
+			}
+			on_the_way[ref] = true
+			push(chain, ref)
+			if !has(over, over[ref]) { over[ref] = 0 }
+			ref = over[ref]
+		}
+		for x in chain { done[x] = true }
+	}
+	let of: {long: [int]} = {}
+	for i in 0..len(refs) {
+		let parent = over[refs[i]]
+		if !has(of, parent) { of[parent] = [] }
+		push(of[parent], i)
+	}
+	let shut: {long: bool} = {}
+	for x in collapsed { shut[x] = true }
+	let out: [Place] = []
+	let todo: [Place] = []
+	_push(todo, of, refs, 0, 0)
+	while len(todo)>0 {
+		let p = pop(todo)
+		push(out, p)
+		if p.children>0&&!has(shut, refs[p.row]) { _push(todo, of, refs, refs[p.row], p.depth+1) }
+	}
+	return out
+}
+
+test "groupings" {
+	let own = data.parse("{\"groupings\":[{\"title\":\"Mine\",\"by\":[\"component\"]}]}")?
+	let all = groupings(own)
+	assert len(all)==4&&all[0].title=="Mine"&&all[3].title=="Nesting"&&len(groupings(data.nothing()))==4
+	assert join(labels("component", ["Unit", "Owner"], "x"), " ")=="Unit Owner"&&join(labels("component", [], "x"), " ")=="x"
+}
+
+test "a tree with a ring" {
+	let all = nested([5, 3, 9, 4, 7], [3, 5, 100, 3, 9], [9])
+	assert join(map(all, p => $"{p.row}/{p.parent}/{p.depth}/{p.children}"), " ")=="1/0/0/2 0/3/1/0 3/3/1/0 2/0/0/1"
+}

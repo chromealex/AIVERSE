@@ -107,7 +107,7 @@ void audioPlanner() {
 }
 
 void builtinsParse() {
-    for (const std::string text : {world::physisTornadoEffectJson(), world::physisTornadoDebrisEffectJson(),
+    for (const std::string& text : {world::physisTornadoEffectJson(), world::physisTornadoDebrisEffectJson(),
                              world::physisTornadoFireEffectJson(), world::physisTornadoSprayEffectJson(),
                              world::physisTornadoEmberEffectJson(), world::physisTornadoScarEffectJson()}) {
         fx::EffectDef def;

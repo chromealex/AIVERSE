@@ -1,0 +1,207 @@
+// A figure that plays clips: a layer for the whole body, others over it that a part of the body can be kept to, and clips added on top
+// (engine/render/Animation.h, Animator). pose_play.fdg has the clocks and weights. Also what a clip does to the root and tells on its way
+// (engine/animation/AnimationPlayback.h).
+use math
+use pose
+use pose_play as plays
+use root_motion
+use skeleton as sk
+use touch
+
+struct Player {
+	skeleton: sk.Skeleton?
+	layers: [plays.PlayLayer]
+	masks: [[u8]] // of each layer; empty: the whole body
+	extras: [plays.PlayExtra]
+}
+
+fn _masks() -> [[u8]] {
+	let out: [[u8]] = []
+	for i in 0..plays.LAYERS { push(out, []) }
+	return out
+}
+
+fn new() -> Player = Player { skeleton: none, layers: array(plays.LAYERS, plays.silent()), masks: _masks(), extras: [] }
+
+fn copied(p: Player) -> Player = Player { skeleton: p.skeleton, layers: copy(p.layers), masks: map(p.masks, m => copy(m)), extras: copy(p.extras) }
+
+// Another skeleton: the layers fall silent. What is added on top goes on.
+fn wear(p: Player, s: sk.Skeleton) {
+	if let old = p.skeleton { if old.id==s.id { return } }
+	p.skeleton = s
+	p.layers = array(plays.LAYERS, plays.silent())
+	p.masks = _masks()
+}
+
+fn _clips(s: sk.Skeleton) -> plays.Clips = plays.Clips { count: len(s.clips), length: i => sk.length(s, i) }
+
+fn _is(layer: int) -> bool = layer>=0&&layer<plays.LAYERS
+
+fn wish(clip: int) -> plays.PlayWish = plays.PlayWish { clip: clip, speed: 1.0, fade: 0.2, start: 0.0, loop: true, again: false }
+
+fn play(p: Player, layer: int, w: plays.PlayWish) {
+	if !_is(layer) { return }
+	if let s = p.skeleton { p.layers[layer] = plays.play(p.layers[layer], layer==0, w, _clips(s)) }
+}
+
+fn stop(p: Player, layer: int, fade: f32) {
+	if _is(layer) { p.layers[layer] = plays.stop(p.layers[layer], layer==0, fade) }
+}
+
+fn set_speed(p: Player, layer: int, speed: f32) {
+	if _is(layer) { p.layers[layer].now.speed = speed }
+}
+
+// Keeps a layer to a node and all below it; -1: the whole body.
+fn keep_to(p: Player, layer, root: int) {
+	if !_is(layer) { return }
+	if let s = p.skeleton { p.masks[layer] = root<0 ? [] : sk.mask(s, root) }
+}
+
+fn seek(p: Player, layer: int, seconds: f32) -> bool {
+	if !_is(layer) { return false }
+	if let s = p.skeleton {
+		if !plays.can_seek(p.layers[layer], _clips(s)) { return false }
+		p.layers[layer] = plays.seek(p.layers[layer], seconds, _clips(s))
+		return true
+	}
+	return false
+}
+
+// Mixes a second clip into what a layer plays, at the same part of its way.
+fn mix(p: Player, layer, clip2: int, part: f32) {
+	if !_is(layer) { return }
+	if let s = p.skeleton { p.layers[layer] = plays.mix(p.layers[layer], clip2, part, len(s.clips)) }
+}
+
+// A clip on top of everything; its weight goes to `weight` in `fade` seconds.
+fn put_on(p: Player, slot, clip: int, weight, fade: f32) {
+	if slot<0 { return }
+	if let s = p.skeleton {
+		while len(p.extras)<=slot { push(p.extras, plays.PlayExtra { clip: -1, time: 0.0, weight: 0.0, target: 0.0, rate: 3.0 }) }
+		if p.extras[slot].clip!=clip {
+			p.extras[slot].clip = clip>=0&&clip<len(s.clips) ? clip : -1
+			p.extras[slot].time = 0.0
+		}
+		p.extras[slot].target = weight
+		p.extras[slot].rate = fade>0.0 ? 1.0/fade : 1000.0
+	}
+}
+
+fn go_on(p: Player, seconds: f32) {
+	if let s = p.skeleton { plays.go_on(p.layers, p.extras, seconds, _clips(s)) }
+}
+
+fn finished(p: Player, layer: int) -> bool {
+	if !_is(layer) { return true }
+	if let s = p.skeleton {
+		let t = p.layers[layer].now
+		return t.clip<0||plays.finished(t, sk.length(s, t.clip))
+	}
+	return true
+}
+
+fn clip(p: Player, layer: int) -> int = _is(layer) ? p.layers[layer].now.clip : -1
+
+// The pose of now; `to` has the size of the skeleton.
+fn pose_now(p: Player, to: pose.Pose) {
+	if let s = p.skeleton {
+		sk.put(to, s.bind, true)
+		let steps = array(5*plays.LAYERS+len(p.extras), plays.PlayStep { clip: -1, layer: 0, time: 0.0, weight: 0.0, added: false })
+		for k in 0..plays.steps(p.layers, p.extras, _clips(s), steps) {
+			let t = steps[k]
+			if t.clip<0 { pose.mix_all(to.rows, s.bind.rows, t.weight) } else if t.added { sk.add(s, t.clip, t.time, to, t.weight) } else { sk.sample(s, t.clip, t.time, to, t.weight, p.masks[t.layer]) }
+		}
+	}
+}
+
+// What the first layer shows as two clips and a mix from A to B, for figures whose clips lie in a table.
+value struct TwoClips {
+	a, b: int
+	time_a, time_b, part: f32
+	loop_a, loop_b: bool
+}
+
+fn two_clips(p: Player) -> TwoClips {
+	let l = p.layers[0]
+	var out = TwoClips { a: l.now.clip, b: l.now.clip, time_a: l.now.time, time_b: l.now.time, part: 1.0, loop_a: l.now.loop, loop_b: l.now.loop }
+	if l.before.clip>=0&&l.fade<1.0 {
+		out.a = l.before.clip
+		out.time_a = l.before.time
+		out.loop_a = l.before.loop
+		out.part = l.fade
+	} else if l.now.clip>=0&&l.now.clip2>=0&&l.now.part>0.0 {
+		if let s = p.skeleton {
+			out.b = l.now.clip2
+			out.time_b = plays.second_time(l.now, sk.length(s, l.now.clip), sk.length(s, l.now.clip2))
+			out.part = l.now.part
+			out.loop_a = true
+			out.loop_b = true
+		}
+	}
+	return out
+}
+
+// Roots and marks
+
+struct ClipMark {
+	time: f32
+	name: str
+}
+
+struct ToldMark {
+	name: str
+	time: f64 // since the start of the first round
+	cycle: long
+	key: int
+}
+
+// The marks that a clip passes in (from, to], both counted on over all rounds. None: times or marks that cannot be used, or too many.
+fn told(marks: [ClipMark], length: f32, from, to: f64, loop: bool, most: int) -> [ToldMark]? {
+	if most>1000000 { return none }
+	let times = map(marks, m => m.name=="" ? f32(0.0/0.0) : m.time)
+	let still = root_motion.PassedMark { time: 0.0, cycle: 0, key: 0 }
+	var out = array(16, still)
+	var many = root_motion.passed(times, length, from, to, loop, most, out)
+	if many>len(out) {
+		out = array(many, still)
+		many = root_motion.passed(times, length, from, to, loop, most, out)
+	}
+	if many<0 { return none }
+	let list: [ToldMark] = []
+	for i in 0..many { push(list, ToldMark { name: marks[out[i].key].name, time: out[i].time, cycle: out[i].cycle, key: out[i].key }) }
+	return list
+}
+
+fn root_at(s: sk.Skeleton, clip, bone: int, seconds: f32) -> root_motion.RootPlace? {
+	if bone<0||bone>=len(s.parents)||len(s.order)!=len(s.parents)||seconds-seconds!=0.0 { return none }
+	let p = sk.at_rest(s)
+	sk.sample(s, clip, seconds, p, 1.0, [])
+	let m = sk.places(s, p)[bone]
+	let turn = pose.turn_of(m)
+	if !touch.finite(m[3].xyz)||!touch.finite(turn.xyz)||turn.w-turn.w!=0.0 { return none }
+	return root_motion.RootPlace { place: m[3].xyz, turn: turn }
+}
+
+const _LATEST: f64 = 100000000.0
+
+fn _usual(t: f64) -> bool = t>=0.0&&t<=_LATEST
+
+// How far the root goes from one time to another, over any number of rounds, as seen from where it was. Only for what is seen.
+fn root_moved(s: sk.Skeleton, clip, bone: int, from, to: f64, loop: bool) -> root_motion.RootPlace? {
+	let length = sk.length(s, clip)
+	if !_usual(from)||!_usual(to)||!(length>0.0)||length-length!=0.0 { return none }
+	let whole = f64(length)
+	if !loop {
+		let a = root_at(s, clip, bone, f32(min(from, whole)))?
+		let b = root_at(s, clip, bone, f32(min(to, whole)))?
+		return root_motion.then(root_motion.undone(a), b)
+	}
+	let before = long(math.floor(from/whole))
+	let after = long(math.floor(to/whole))
+	let a = root_at(s, clip, bone, min(max(f32(from-f64(before)*whole), 0.0), length))?
+	let b = root_at(s, clip, bone, min(max(f32(to-f64(after)*whole), 0.0), length))?
+	let first = root_at(s, clip, bone, 0.0)?
+	let last = root_at(s, clip, bone, length)?
+	return root_motion.moved(first, last, before, a, after, b)
+}

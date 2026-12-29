@@ -39,9 +39,10 @@ fn pool[C](a: archive.Archive, w: ecs_world.World, p: ecs_world.Pool[C], blank: 
 
 // One thing that the world has or not.
 fn once(a: archive.Archive, there: bool, go: fn()) -> bool {
-	let has = archive.flag(a, there)
-	if has { go() }
-	return has
+	let has = archive.wide(a, there ? 1 : 0, 1)
+	if has!=0&&has!=1 { a.ok = false }
+	if a.ok&&has==1 { go() }
+	return has==1
 }
 
 // A number of the simulation that a component keeps as 8 bytes.

@@ -35,7 +35,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) bool owned(int w, int4 
 )"),
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Wide op_add(S1_Wide a, S1_Wide b) {
     uint low = a.low + b.low;
-    return S1_Wide{low, a.high + b.high + select(uint(0), uint(1), low < a.low)};
+    return S1_Wide{low, (a.high + b.high) + select(uint(0), uint(1), low < a.low)};
 }
 
 )"),
