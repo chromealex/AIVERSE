@@ -1,0 +1,156 @@
+// The pointer over a flat panel of Studio (plans, schemes, maps): a press that stays is a choice, a press that goes on is a drag, a second
+// button ends it; drawing starts with the press. Input comes from InputFlow as values of its actions.
+// The host is apps/studio-native/StudioPanelInput.h.
+// GPU-TWIN: exempt — one hand of a person.
+// SIMD: exempt — as above.
+use math
+
+const SELECT = 0
+const DRAG_START = 1
+const DRAG = 2
+const DRAG_END = 3
+const DRAG_CANCEL = 4
+const PAN = 5
+const ZOOM = 6
+const HOVER = 7
+const ROTATE = 8
+const DELETE = 9
+const CANCEL = 10
+const UNDO = 11
+const REDO = 12
+const RENAME = 13
+const FOCUS = 14
+const DUPLICATE = 15
+
+const _FAR: f64 = 4.0 // pixels of the panel before a press becomes a drag
+
+// What stays between two samples; the flags are 0 or 1.
+value struct FlatHand {
+	press_x, press_y, travel: f64
+	pressure: f64 // of the pen
+	held, dragging, aborted: int
+}
+
+// One sample; the flags are 0 or 1.
+value struct FlatSample {
+	x, y: f64 // where the pointer is now
+	motion_x, motion_y, pan_x, pan_y, zoom, pressure: f32
+	left, middle, right: int
+	pointer, moved, pen: int // is it a sample of a pointer; did it move with no button down; is it a pen
+	draws, lists: int // drawing on the panel; a list of objects, where the keys do other things
+	rotates, deletes, cancels, right_ends, undoes, redoes: int
+	command: int // RENAME, FOCUS, DUPLICATE or 0
+}
+
+value struct FlatEvent {
+	x, y, dx, dy, amount: f64
+	kind: int
+}
+
+struct _Step {
+	hand: FlatHand
+	events: [FlatEvent]
+}
+
+fn _add(out: [FlatEvent], s: FlatSample, kind: int, amount: f64) {
+	push(out, FlatEvent { x: s.x, y: s.y, dx: 0.0, dy: 0.0, amount: amount, kind: kind })
+}
+
+fn _step(before: FlatHand, s: FlatSample) -> _Step {
+	var h = before
+	let out: [FlatEvent] = []
+	let held = s.left!=0
+	let others = s.middle!=0||s.right!=0
+	let draws = s.draws!=0
+	// a pen that hardly touches is a pen still; a mouse has no pressure
+	if s.pen!=0&&held { h.pressure = max(0.001, f64(s.pressure)) }
+	let stroke = s.pen!=0 ? h.pressure : 0.0
+	if held&&h.held==0 {
+		h.press_x = s.x
+		h.press_y = s.y
+		h.travel = 0.0
+		h.dragging = 0
+		h.aborted = others||(draws&&s.pointer==0) ? 1 : 0
+		if draws&&h.aborted==0 {
+			h.dragging = 1
+			_add(out, s, DRAG_START, stroke)
+		}
+	}
+	if held&&others&&h.aborted==0 {
+		if h.dragging!=0 { _add(out, s, DRAG_CANCEL, 0.0) }
+		h.aborted = 1
+		h.dragging = 0
+	}
+	if held&&h.aborted==0 {
+		// from the press: a jump of the pointer that comes with the press itself is not a drag
+		h.travel = max(h.travel, math.hypot(s.x-h.press_x, s.y-h.press_y))
+		if h.dragging==0&&h.travel>_FAR {
+			h.dragging = 1
+			push(out, FlatEvent { x: h.press_x, y: h.press_y, dx: 0.0, dy: 0.0, amount: stroke, kind: DRAG_START })
+		}
+		if h.dragging!=0&&(s.motion_x!=0.0||s.motion_y!=0.0) {
+			push(out, FlatEvent { x: s.x, y: s.y, dx: f64(s.motion_x), dy: f64(s.motion_y), amount: stroke, kind: DRAG })
+		}
+	}
+	if !held {
+		if h.held!=0&&h.aborted==0 { _add(out, s, h.dragging!=0 ? DRAG_END : SELECT, h.dragging!=0 ? stroke : 0.0) }
+		h.dragging = 0
+		h.aborted = 0
+		h.travel = 0.0
+	}
+	h.held = held ? 1 : 0
+	if s.pan_x!=0.0||s.pan_y!=0.0 { push(out, FlatEvent { x: s.x, y: s.y, dx: f64(s.pan_x), dy: f64(s.pan_y), amount: 0.0, kind: PAN }) }
+	if s.zoom!=0.0 { _add(out, s, ZOOM, f64(s.zoom)) }
+	if !draws&&s.moved!=0 { _add(out, s, HOVER, 0.0) }
+	let deletes = s.deletes!=0
+	let cancels = s.cancels!=0
+	if s.rotates!=0&&s.lists==0 { _add(out, s, ROTATE, 0.0) }
+	if h.dragging==0 {
+		if s.command!=0&&!deletes&&!cancels { _add(out, s, s.command, 0.0) }
+		if s.undoes!=0 { _add(out, s, UNDO, 0.0) }
+		if s.redoes!=0 { _add(out, s, REDO, 0.0) }
+		if deletes { _add(out, s, DELETE, 0.0) }
+	}
+	if cancels||(s.right_ends!=0&&!held) {
+		_add(out, s, h.dragging!=0 ? DRAG_CANCEL : CANCEL, 0.0)
+		if h.dragging!=0 { h.aborted = 1 }
+		h.dragging = 0
+	}
+	return _Step { hand: h, events: out }
+}
+
+fn next(before: FlatHand, s: FlatSample) -> FlatHand = _step(before, s).hand
+
+fn events(before: FlatHand, s: FlatSample) -> [FlatEvent] = _step(before, s).events
+
+fn _at(x: f64, left: int) -> FlatSample = FlatSample { x: x, y: 0.0, motion_x: 1.0, motion_y: 0.0, pan_x: 0.0, pan_y: 0.0, zoom: 0.0, pressure: 0.0,
+	left: left, middle: 0, right: 0, pointer: 1, moved: 0, pen: 0, draws: 0, lists: 0, rotates: 0, deletes: 0, cancels: 0, right_ends: 0,
+	undoes: 0, redoes: 0, command: 0 }
+
+fn _kinds(samples: [FlatSample]) -> str {
+	var h = FlatHand { press_x: 0.0, press_y: 0.0, travel: 0.0, pressure: 1.0, held: 0, dragging: 0, aborted: 0 }
+	var out = ""
+	for s in samples {
+		for e in events(h, s) { out += str(e.kind)+" " }
+		h = next(h, s)
+	}
+	return out
+}
+
+test "a choice and a drag" {
+	assert _kinds([_at(0.0, 1), _at(3.0, 1), _at(3.0, 0)])=="0 "
+	assert _kinds([_at(0.0, 1), _at(5.0, 1), _at(9.0, 1), _at(9.0, 0)])=="1 2 2 3 "
+}
+
+test "a second button ends a drag" {
+	var both = _at(6.0, 1)
+	both.right = 1
+	assert _kinds([_at(0.0, 1), _at(5.0, 1), both, _at(6.0, 0)])=="1 2 4 "
+}
+
+test "drawing starts with the press" {
+	var pen = _at(1.0, 1)
+	pen.draws = 1
+	pen.motion_x = 0.0
+	assert _kinds([pen])=="1 "
+}

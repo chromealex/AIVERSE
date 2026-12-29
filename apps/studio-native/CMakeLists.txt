@@ -565,7 +565,7 @@ if(NEMI_BUILD_TESTS AND APPLE)
 
     # Facial Control Rig authoring is project-local and native validated.
     add_executable(nemi_studio_panel_input_tests tests/StudioPanelInputTests.cpp)
-    target_link_libraries(nemi_studio_panel_input_tests PRIVATE nemi_engine)
+    target_link_libraries(nemi_studio_panel_input_tests PRIVATE nemi_engine nemi_editor_fledge)
     target_include_directories(nemi_studio_panel_input_tests PRIVATE "${PROJECT_SOURCE_DIR}")
     # StudioPanelInputOwners::closeSender/cancelAll call the speech backend.
     # Link the same implementation as Studio; this fixture does not start
