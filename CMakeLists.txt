@@ -9286,7 +9286,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         target_include_directories(nemi_lighting_${lighting_fixture}_test
                                    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         # fixtures may use engine/data/Json (VirtualShadowHostSettings.h)
-        target_link_libraries(nemi_lighting_${lighting_fixture}_test PRIVATE nemi_engine)
+        target_link_libraries(nemi_lighting_${lighting_fixture}_test PRIVATE nemi_materials nemi_engine)
         add_test(NAME lighting_${lighting_fixture}
                  COMMAND nemi_lighting_${lighting_fixture}_test)
         set_tests_properties(lighting_${lighting_fixture} PROPERTIES LABELS "Lighting")
