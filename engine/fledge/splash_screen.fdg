@@ -1,0 +1,440 @@
+// The loading screen (docs/game-format.md, "Icons and splash"): it reads the block "splash" of a project, loads one picture in a frame, so that
+// the first frame waits for none, and draws them with the bar over the background, or over the game while it fades out.
+//
+// SIMD: exempt: a few pictures in a frame. GPU-TWIN: exempt: it draws with the GPU.
+use game_data as data
+use game_rows as doc
+use gpu
+use gpu_draw as draw
+use json_tree as jt
+use math
+use splash_file as file
+use splash_play as play
+
+const _MOST_SIDE = 2048 // larger pictures are halved: weak GPUs, memory
+const _CORNER = 5 // words: x, y, u, v, colour
+const _QUAD = 30
+
+// Which screen a project has.
+struct SplashChoice {
+	off: bool
+	block: jt.Tree
+	wrong: str // "" or what is wrong: then it is the usual one
+}
+
+fn _chosen(value: jt.Tree) -> SplashChoice! {
+	let is_object = value.kind==jt.OBJECT
+	let word = is_object ? jt.text_of(value, "base", "") : value.kind==jt.TEXT ? value.text : ""
+	let on = is_object ? jt.part(value, "enabled") : value
+	let choice = file.choice(_kind(value), data.bytes_of(word), on.kind==jt.FLAG ? on.text=="true" : is_object)
+	if choice==file.OFF { return SplashChoice { off: true, block: jt.nothing(), wrong: "" } }
+	if choice==file.USUAL_ONE { return SplashChoice { off: false, block: jt.read(file.USUAL)?, wrong: "" } }
+	if choice>file.CHANGED { fail(file.choice_fault(choice, word)) }
+	let own = jt.without(jt.without(jt.without(value, "enabled"), "mapLoading"), "base")
+	return SplashChoice { off: false, block: choice==file.OWN ? own : jt.merged(jt.read(file.USUAL)?, own), wrong: "" }
+}
+
+fn _kind(t: jt.Tree) -> int {
+	return match t.kind {
+		jt.NOTHING => data.NOTHING
+		jt.FLAG => data.TRUTH
+		jt.NUMBER => data.NUMBER
+		jt.TEXT => data.TEXT
+		jt.LIST => data.LIST
+		_ => data.OBJECT
+	}
+}
+
+// The screen the value "splash" of game.json asks for.
+fn chosen(value: jt.Tree) -> SplashChoice {
+	match _chosen(value) {
+		ok(c) => return c
+		err(e) => return SplashChoice { off: false, block: jt.read(file.USUAL)??jt.nothing(), wrong: str(e) }
+	}
+}
+
+// The screen of the later maps: "mapLoading" of the block, or the same one.
+fn chosen_for_maps(value: jt.Tree) -> SplashChoice {
+	let own = value.kind==jt.OBJECT&&jt.has_name(value, "mapLoading")&&jt.text_of(value, "mapLoading", "")!="same"
+	return chosen(own ? jt.part(value, "mapLoading") : value)
+}
+
+// What a block says. `screen[0]` and `texts` are as in splash_file.fdg.
+struct SplashSpec {
+	screen: file.SplashScreen
+	layers: [file.SplashLayer]
+	keys: [file.SplashKey]
+	pictures: [str] // of all layers, one after another
+	place: str // of the bar
+	notes: [str]
+	wrong: str
+}
+
+fn _usual_screen() -> file.SplashScreen = file.SplashScreen {
+	back_r: 0.06, back_g: 0.07, back_b: 0.08, back_a: 1.0, r: 0.88, g: 0.69, b: 0.25, a: 1.0, track_r: 1.0, track_g: 1.0, track_b: 1.0, track_a: 0.18,
+	least: -1.0, most: 0.0, fade: 0.4, wide: 0.4, high: 6.0, edge: 0.08, loops: 0, may_skip: 1, waits: 0, has_bar: 1
+}
+
+fn _no_layer() -> file.SplashLayer = file.SplashLayer {
+	images: 0, keys: 0, frame_wide: 0, frame_high: 0, count: 0, fit: 0, is_sheet: 0, loops: 0, is_engine: 0,
+	fps: 0.0, scale: 0.0, anchor_x: 0.0, anchor_y: 0.0, start: 0.0, duration: 0.0,
+	fade_in: 0.0, fade_out: 0.0, pulse: 0.0, period: 0.0, spin: 0.0, from_x: 0.0, from_y: 0.0, slide: 0.0, zoom: 0.0, zoom_time: 0.0
+}
+
+fn _no_key() -> file.SplashKey = file.SplashKey { t: 0.0, opacity: 0.0, scale: 0.0, x: 0.0, y: 0.0, turn: 0.0, has: 0, ease: 0 }
+
+// A block that is wrong still gives its background and the bar.
+fn spec_of(block: jt.Tree) -> SplashSpec {
+	let none_of = SplashSpec { screen: _usual_screen(), layers: [], keys: [], pictures: [], place: "bottom", notes: [], wrong: "splash: out of memory" }
+	let d = doc.open(data.bytes_of(jt.write(block)))
+	if let d = d {
+		let rows = len(d.rows)
+		let screen = [_usual_screen()]
+		let layers = array(rows, _no_layer())
+		let keys = array(rows, _no_key())
+		let counts = [0, 0, 0]
+		let texts = file.read(d, screen, layers, keys, counts)
+		if texts[0]!="" {
+			none_of.wrong = texts[0]
+			let back: [f32] = [0.0, 0.0, 0.0, 0.0]
+			if file.colour_of(d, doc.get(doc.object_of(d, doc.At { row: 0 }), "background"), back) {
+				none_of.screen.back_r = back[0]
+				none_of.screen.back_g = back[1]
+				none_of.screen.back_b = back[2]
+				none_of.screen.back_a = back[3]
+			}
+			return none_of
+		}
+		let after = 2+counts[2]
+		return SplashSpec { screen: screen[0], layers: layers[0..counts[0]], keys: keys[0..counts[1]], pictures: texts[after..len(texts)], place: texts[1], notes: texts[2..after], wrong: "" }
+	}
+	return none_of
+}
+
+fn _spans(s: SplashSpec) -> [f32] {
+	let spans: [f32] = []
+	for l in s.layers {
+		push(spans, l.start)
+		push(spans, l.duration)
+	}
+	return spans
+}
+
+// 4 bytes for a point, red first; the alpha is not in the colour.
+struct SplashPicture { wide, high: int, bytes: [u8] }
+
+struct _Loaded { frames: [int], sheet, wide, high, sheet_wide, sheet_high: int }
+
+struct _Wanted { layer, frame: int, path: str } // frame -1: the sheet
+
+struct Splash {
+	spec: SplashSpec
+	read: fn(str) -> SplashPicture?
+	pictures: [_Loaded]
+	wanted: [_Wanted]
+	next: int
+	spans: [f32]
+	sizes: [int]
+	items: [play.SplashItem]
+	corners: [u32]
+	calls: [int] // texture, first corner, corners
+	used, used_calls: int
+	bar: [f32]
+	shader, pipeline, buffer, white: int
+	elapsed, time, progress, shown: f32
+	skipped, is_open: bool
+	notes: [str]
+	wrong: str
+}
+
+fn _no_item() -> play.SplashItem = play.SplashItem { layer: 0, frame: 0, x: 0.0, y: 0.0, wide: 0.0, high: 0.0, turn: 0.0, opacity: 0.0, u0: 0.0, v0: 0.0, u1: 0.0, v1: 0.0 }
+
+// `shader` has the texts of the program splash of flat_quads.fdg: vertices, points, Metal. `load` gives a picture of the project. `played`: seconds
+// that the page has shown the mark of the engine already. Loads no pictures yet; `wrong` says what is wrong, `pipeline` 0 is a screen that only clears.
+fn open(g: gpu.Gpu, block: jt.Tree, shader: [str], load: fn(str) -> SplashPicture?, played: f32) -> Splash {
+	let spec = spec_of(block)
+	let wanted: [_Wanted] = []
+	let pictures: [_Loaded] = []
+	var at = 0
+	var quads = 3 // the background while it fades, the bar and what is under it
+	for i in 0..len(spec.layers) {
+		let l = spec.layers[i]
+		if l.is_sheet!=0 { push(wanted, _Wanted { layer: i, frame: -1, path: spec.pictures[at+l.images] }) }
+		for k in 0..l.images { push(wanted, _Wanted { layer: i, frame: k, path: spec.pictures[at+k] }) }
+		at += l.images+(l.is_sheet!=0 ? 1 : 0)
+		push(pictures, _Loaded { frames: array(l.images, 0), sheet: 0, wide: 0, high: 0, sheet_wide: 0, sheet_high: 0 })
+		quads += l.is_engine!=0 ? play.ENGINE_ITEMS : 1
+	}
+	let corners: [u32] = array(quads*_QUAD, 0)
+	let bar: [f32] = [0.0, 0.0, 0.0, 0.0]
+	let from: f32 = len(spec.layers)==1&&spec.layers[0].is_engine!=0 ? played : 0.0
+	let s = Splash {
+		spec, read: load, pictures, wanted, next: 0, spans: _spans(spec), sizes: array(2*len(spec.layers), 0), items: array(quads, _no_item()),
+		corners, calls: array(quads*3, 0), used: 0, used_calls: 0, bar, shader: 0, pipeline: 0, buffer: 0,
+		white: 0, elapsed: from, time: from, progress: 0.0, shown: 0.0, skipped: false, is_open: true, notes: spec.notes, wrong: spec.wrong
+	}
+	s.shader = draw.create_shader(g, draw.shader_desc(shader[0], shader[1], shader[2], "splash", 1, 1))
+	if s.shader==0 {
+		s.wrong = "splash shader: "+gpu.last_error(g)
+		return s
+	}
+	let p = draw.pipeline_desc(s.shader, [
+		draw.Attribute { location: 0, format: draw.FLOAT2, at: 0 }, draw.Attribute { location: 1, format: draw.FLOAT2, at: 8 }, draw.Attribute { location: 2, format: draw.UBYTE4N, at: 16 }
+		], 4*_CORNER, "splash")
+	p.indices = draw.NO_INDICES
+	p.cull = draw.CULL_NONE
+	p.blend = draw.ALPHA
+	p.depth_test = false
+	p.depth_write = false
+	s.pipeline = draw.create_pipeline(g, p)
+	s.buffer = gpu.create_buffer(g, gpu.VERTEX, quads*4*_QUAD, gpu.DYNAMIC, "splash")
+	s.white = draw.create_texture(g, draw.texture_desc(1, 1, draw.RGBA8, draw.LINEAR, "splash white"), [255, 255, 255, 255])
+	return s
+}
+
+fn close(g: gpu.Gpu, s: Splash) {
+	if !s.is_open { return }
+	s.is_open = false
+	for p in s.pictures {
+		for f in p.frames { if f!=0 { draw.destroy_texture(g, f) } }
+		if p.sheet!=0 { draw.destroy_texture(g, p.sheet) }
+	}
+	s.pictures = []
+	if s.white!=0 { draw.destroy_texture(g, s.white) }
+	if s.buffer!=0 { gpu.destroy_buffer(g, s.buffer) }
+	if s.pipeline!=0 { draw.destroy_pipeline(g, s.pipeline) }
+	if s.shader!=0 { draw.destroy_shader(g, s.shader) }
+	s.white = 0
+	s.buffer = 0
+	s.pipeline = 0
+	s.shader = 0
+}
+
+// Half the width and height until it is small enough; a point counts as much as it covers.
+fn fitted(from: SplashPicture) -> SplashPicture {
+	var p = from
+	while p.wide>_MOST_SIDE||p.high>_MOST_SIDE {
+		let w = max(1, p.wide/2)
+		let h = max(1, p.high/2)
+		let to: [u8] = array(w*h*4, 0)
+		for y in 0..h {
+			for x in 0..w {
+				var r = 0
+				var g = 0
+				var b = 0
+				var a = 0
+				for i in 0..4 {
+					let at = 4*(min(p.high-1, 2*y+(i>>1))*p.wide+min(p.wide-1, 2*x+(i&1)))
+					let covers = int(p.bytes[at+3])
+					r += p.bytes[at]*covers
+					g += p.bytes[at+1]*covers
+					b += p.bytes[at+2]*covers
+					a += covers
+				}
+				let at = 4*(y*w+x)
+				if a>0 {
+					let all = f32(a)
+					to[at] = int(math.round(f32(r)/all))
+					to[at+1] = int(math.round(f32(g)/all))
+					to[at+2] = int(math.round(f32(b)/all))
+				}
+				to[at+3] = (a+2)/4
+			}
+		}
+		p = SplashPicture { wide: w, high: h, bytes: to }
+	}
+	return p
+}
+
+fn _load(g: gpu.Gpu, s: Splash, which: _Wanted) {
+	let l = s.spec.layers[which.layer]
+	let to = s.pictures[which.layer]
+	let found = s.read(which.path)
+	if let p = found {
+		if p.wide>0&&p.high>0 {
+			let small = fitted(p)
+			// A sheet has none: its frames would run into one another in the small ones.
+			let flags = which.frame>=0 ? draw.LINEAR|draw.MIPMAPS : draw.LINEAR
+			let texture = draw.create_texture(g, draw.texture_desc(small.wide, small.high, draw.RGBA8, flags, "splash image"), small.bytes)
+			if which.frame<0 {
+				to.sheet = texture
+				to.sheet_wide = p.wide
+				to.sheet_high = p.high
+				to.wide = l.frame_wide
+				to.high = l.frame_high
+			} else {
+				to.frames[which.frame] = texture
+				if to.wide==0 {
+					to.wide = p.wide
+					to.high = p.high
+				}
+			}
+			s.sizes[2*which.layer] = to.wide
+			s.sizes[2*which.layer+1] = to.high
+			return
+		}
+	}
+	push(s.notes, "splash: cannot load "+which.path)
+}
+
+fn has_pictures(s: Splash) -> bool = s.next>=len(s.wanted)
+
+// A frame of `step` seconds. The clocks start with the first pictures, so that slow ones do not take the time of the fade.
+fn update(g: gpu.Gpu, s: Splash, step: f32, is_loading: bool) {
+	if s.next<len(s.wanted) {
+		s.next++
+		_load(g, s, s.wanted[s.next-1])
+	}
+	if s.next<min(len(s.wanted), 2) { return }
+	s.elapsed += step
+	let repeats = s.spec.screen.loops!=0&&is_loading
+	s.time = play.later(s.time, step, repeats ? play.least(s.spans, -1.0, 0.0) : 0.0, repeats)
+	s.shown = min(1.0, max(s.shown, s.shown+(s.progress-s.shown)*min(1.0, step*8.0)))
+	if !is_loading { s.shown = min(1.0, s.shown+step*2.0) }
+}
+
+// How much is loaded, 0 to 1. It never goes back.
+fn set_progress(s: Splash, share: f32) { s.progress = min(max(max(s.progress, share), 0.0), 1.0) }
+
+// Only fills the bar.
+fn finish_progress(s: Splash) {
+	if has_pictures(s) {
+		s.progress = 1.0
+		s.shown = 1.0
+	}
+}
+
+fn skip(s: Splash) { if s.spec.screen.may_skip!=0 { s.skipped = true } }
+
+fn may_leave(s: Splash, is_loaded: bool) -> bool {
+	return is_loaded&&has_pictures(s)&&(s.skipped||s.elapsed>=play.least(s.spans, s.spec.screen.least, s.spec.screen.most))
+}
+
+fn _corner(s: Splash, x, y, u, v: f32, colour: long) {
+	let at = s.used*_CORNER
+	s.corners[at] = gpu.bits(x)
+	s.corners[at+1] = gpu.bits(y)
+	s.corners[at+2] = gpu.bits(u)
+	s.corners[at+3] = gpu.bits(v)
+	s.corners[at+4] = colour
+	s.used++
+}
+
+fn _quad(s: Splash, texture: int, q: play.SplashItem, colour: long) {
+	let c = math.cos(q.turn)
+	let n = math.sin(q.turn)
+	let w = q.wide*0.5
+	let h = q.high*0.5
+	let first = s.used
+	for i in [0, 1, 2, 0, 2, 3] {
+		let right = i==1||i==2
+		let x = right ? w : -w
+		let y = i>=2 ? h : -h
+		_corner(s, q.x+x*c-y*n, q.y+x*n+y*c, right ? q.u1 : q.u0, i>=2 ? q.v1 : q.v0, colour)
+	}
+	let last = 3*(s.used_calls-1)
+	if last>=0&&s.calls[last]==texture {
+		s.calls[last+2] += 6
+		return
+	}
+	s.calls[last+3] = texture
+	s.calls[last+4] = first
+	s.calls[last+5] = 6
+	s.used_calls++
+}
+
+fn _flat(s: Splash, x, y, wide, high: f32, colour: long) {
+	var q = _no_item()
+	q.x = x+wide*0.5
+	q.y = y+high*0.5
+	q.wide = wide
+	q.high = high
+	q.u1 = 1.0
+	q.v1 = 1.0
+	_quad(s, s.white, q, colour)
+}
+
+fn _tint(r, g, b, a, opacity: f32) -> long = long(file.packed(r, g, b, a*opacity))&4294967295
+
+// In a pass of its own. `clears`: it is the first in the frame and paints the background, else it lies over what is there. `dots`: pixels of the
+// screen for one of a picture that is not fitted.
+fn show(g: gpu.Gpu, s: Splash, opacity: f32, clears: bool, dots: f32) {
+	let width = gpu.width(g)
+	let height = gpu.height(g)
+	if width<=0||height<=0 { return }
+	let wide = f32(width)
+	let high = f32(height)
+	let k = s.spec.screen
+	let pass = draw.pass_desc(0, 0)
+	pass.r = k.back_r
+	pass.g = k.back_g
+	pass.b = k.back_b
+	pass.clear = clears
+	pass.clear_depth = clears
+	draw.begin_pass(g, pass)
+	if s.pipeline!=0 { _show(g, s, min(max(opacity, 0.0), 1.0), clears, dots, wide, high) }
+	draw.end_pass(g)
+}
+
+fn _show(g: gpu.Gpu, s: Splash, opacity: f32, clears: bool, dots, wide, high: f32) {
+	let k = s.spec.screen
+	s.used = 0
+	s.used_calls = 0
+	if !clears&&opacity>0.0 { _flat(s, 0.0, 0.0, wide, high, _tint(k.back_r, k.back_g, k.back_b, k.back_a, opacity)) }
+	for i in 0..play.items(s.spec.layers, s.spec.keys, s.sizes, s.time, wide, high, dots, s.items) {
+		var q = s.items[i]
+		let p = s.pictures[q.layer]
+		let l = s.spec.layers[q.layer]
+		var texture = p.sheet
+		if texture!=0 {
+			let across = max(1, p.sheet_wide/max(1, l.frame_wide))
+			let x = q.frame%across
+			let y = q.frame/across
+			q.u0 = f32(x*l.frame_wide)/f32(p.sheet_wide)
+			q.v0 = f32(y*l.frame_high)/f32(p.sheet_high)
+			q.u1 = f32((x+1)*l.frame_wide)/f32(p.sheet_wide)
+			q.v1 = f32((y+1)*l.frame_high)/f32(p.sheet_high)
+		} else if q.frame<len(p.frames) { texture = p.frames[q.frame] }
+		if texture!=0 { _quad(s, texture, q, _tint(1.0, 1.0, 1.0, q.opacity, opacity)) }
+	}
+	if k.has_bar!=0 {
+		let b = s.bar
+		play.bar(wide, high, dots, k.wide, k.high, k.edge, s.spec.place=="top" ? 1 : s.spec.place=="center" ? 2 : 0, b)
+		_flat(s, b[0], b[1], b[2], b[3], _tint(k.track_r, k.track_g, k.track_b, k.track_a, opacity))
+		let full = math.round(b[2]*s.shown)
+		if full>0.0 { _flat(s, b[0], b[1], full, b[3], _tint(k.r, k.g, k.b, k.a, opacity)) }
+	}
+	if s.used==0 { return }
+	gpu.update_words(g, s.buffer, s.corners, s.used*_CORNER, 0)
+	draw.viewport(g, 0, 0, int(wide), int(high))
+	draw.set_pipeline(g, s.pipeline)
+	draw.set_vertices(g, s.buffer, 0)
+	draw.set_floats(g, 0, [wide, high, 0.0, 0.0])
+	for i in 0..s.used_calls {
+		draw.set_texture(g, 0, s.calls[3*i])
+		draw.draw(g, s.calls[3*i+2], s.calls[3*i+1])
+	}
+}
+
+test "which screen a project has" {
+	assert chosen(jt.flag(false)).off&&!chosen(jt.nothing()).off&&chosen(jt.text("no")).wrong=="splash: unknown value 'no' (default, none or an object)"
+	let own = jt.read("{\"base\":\"engine\",\"mapLoading\":false,\"progress\":{\"height\":9}}")
+	if let own = own {
+		let c = chosen(own)
+		assert chosen_for_maps(own).off&&!c.off&&!jt.has_name(c.block, "base")&&jt.whole_of(jt.part(c.block, "progress"), "height", 0)==9
+		let s = spec_of(c.block)
+		assert s.wrong==""&&s.screen.high==9.0&&s.pictures[0]==file.ENGINE&&s.layers[0].is_engine==1&&play.least(_spans(s), s.screen.least, s.screen.most)==3.75
+	} else { assert false }
+	let wrong = spec_of(jt.object(["background", "progress"], [jt.text("#f00"), jt.text("x")]))
+	assert wrong.wrong=="splash.progress: expected true/false or an object"&&wrong.screen.back_r==1.0
+}
+
+test "a picture that is too large" {
+	let bytes: [u8] = array(2049*4*4, 0)
+	for i in 0..2049*4 {
+		bytes[4*i] = i%2==0 ? 200 : 100
+		bytes[4*i+3] = i%2==0 ? 255 : 0
+	}
+	let p = fitted(SplashPicture { wide: 2049, high: 4, bytes })
+	assert p.wide==1024&&p.high==2&&p.bytes[0]==200&&p.bytes[3]==128
+}
