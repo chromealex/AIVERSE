@@ -246,7 +246,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_OSK` | engine/ui | `engine/ui/UiLayer.cpp` |  |
 | `NEMI_OVERLAYS` | engine/view | `engine/view/game/GameOverlays.cpp` |  |
 | `NEMI_PACKAGES_HOME` | engine/pack | `engine/pack/Packages.h`, `engine/platform/TemplatesDir.h` |  |
-| `NEMI_PARTICLES` | engine/fx | `engine/fx/ParticleSystem.cpp` |  |
+| `NEMI_PARTICLES` | engine/fx | `engine/fx/fledge/ParticleSystem.cpp` |  |
 | `NEMI_PERF_LOG` | engine/platform | `engine/platform/android/PlatformAndroid.cpp` |  |
 | `NEMI_PERSISTENT_CPU_MODEL_CACHE` | engine/render | `engine/render/Renderer3DStaticModels.cpp` |  |
 | `NEMI_PERSISTENT_CPU_PACKETS` | engine/render | `engine/render/Renderer3DStaticModels.cpp` |  |

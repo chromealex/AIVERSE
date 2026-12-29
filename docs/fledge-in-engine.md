@@ -206,6 +206,11 @@ fn open(out: fn(ptr, int), facts: ptr) -> fn(NetOp, long, long, ptr) -> long {
   struct and use them again: `[T]` for numbers, `[u8]` for texts that change, a `[Struct]` of one item for what a function changes.
   Where an operation has to make temporary data, call it in a loop of one round, which frees what it made (about 15 ns):
   `var r: long = 0`, `for _ in 0..1 { r = _work(s, op) }`, `return r`.
+- **What stops such a loop from freeing:** a call of a function value (also one that C gave), a new struct or array that is stored into the object,
+  a `value struct` that is stored through a struct which holds older data. So ask C through a door (`engine/fledge/AskDoor.h`, `gpu.ask`, `gpu.data_at`),
+  give an operation that makes things to keep a path of its own without the loop, and copy numbers into arrays that are there.
+  Look at the generated C: the function with the loop must have `tn_mark`. No list should grow inside a loop over many items, or each
+  round of that loop frees memory too: give the lists their room before it.
 - **`delete`** an array, a map or a struct before another takes its place in the object, and buffers that grew large when they are empty again.
 - **Sizes instead of slices.** A slice of an array is a copy. Give functions the array with the first and the last index.
 - **What C asks often** needs no call: the object writes it into a few numbers of C (`facts`), after the operations that change them.

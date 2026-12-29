@@ -6,9 +6,9 @@ use graph_cloud
 @export(nemi_fdg_cloud_text) fn cloud_text(code: int) -> str = graph_cloud.cloud_text(code)
 @export(nemi_fdg_cloud_room) fn cloud_room(room, needed, limit: long) -> long = graph_cloud.next_room(room, needed, limit)
 
-@export(nemi_fdg_graph_cloud) fn graph_cloud_of(door: ptr, numbers: [long], wish: [f32], vertex, fragment, metal: str, ask: fn(graph_cloud.CloudAsk, long, long) -> long) -> fn(graph_cloud.CloudDo, ptr, long, long, ptr) -> long {
-	let s = graph_cloud.cloud(gpu.Gpu { door }, numbers, wish, vertex, fragment, metal, ask)
-	return (what, by, a, b, at) => graph_cloud.operate(s, what, gpu.Gpu { door: by }, a, b, at)
+@export(nemi_fdg_graph_cloud) fn graph_cloud_of(door: ptr, numbers: [long], wish: [f32], vertex, fragment, metal: str, host: ptr) -> fn(graph_cloud.CloudDo, ptr, long, long, ptr) -> long {
+	let s = graph_cloud.cloud(gpu.Gpu { door }, numbers, wish, vertex, fragment, metal, host)
+	return (what, by, a, b, at) => graph_cloud.operate(s, what, by, a, b, at)
 }
 
 // A copy of all particles as the GPU keeps them, in rows of 32 numbers. The second is for places that the GPU gave: false if its lists are wrong.
