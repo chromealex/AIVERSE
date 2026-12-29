@@ -1,0 +1,394 @@
+// The waters of NEREID in the world: bodies of water as components of entities (engine/world/nereid/NereidWater.h), and the flood of a world, a grid of
+// cells with whole centimetres of water that a tick moves on (NereidFloodRouting.h; its rules are in flood.fdg).
+use archive
+use ecs
+use ecs_world
+use encoding
+use flood
+use real
+use space
+use world_saves
+
+const OCEAN = 0
+const LAKE = 1
+const RIVER = 2
+const POOL = 3
+const PUDDLE = 4
+
+const EVERYWHERE = 0
+const BOX = 1
+const DISC = 2
+
+struct Body[T] {
+	kind, form: int
+	center: space.Three[T]
+	top, bottom: T
+	half_x, half_z: T // of a box
+	radius: T // of a disc
+	flow: space.Three[T] // metres in a second
+	priority: int // the larger one holds where two cover a place
+	enabled: bool
+}
+
+// What the water is at a place.
+struct Sample[T] {
+	body: ecs.Entity
+	kind: int
+	top, bottom, depth: T
+	flow: space.Three[T]
+	priority: int
+	found, under: bool
+}
+
+struct Probe[T] { at: space.Three[T] }
+struct Contact[T] { sample: Sample[T], tick: long }
+
+// Something in the current: a pillar, a dam with holes.
+struct Obstacle[T] {
+	water: ecs.Entity
+	x, z, radius, bottom, top: T
+	passes: int // of 1000
+	enabled: bool
+}
+
+struct Flood {
+	version: long
+	side: int // of a cell, cm
+	x, z: long // the corner, cm
+	revision, wetness, ground: long // how often water moved, cells got wet or dry, and the revision of the land that the grid has seen
+	last: long // tick, NEVER before the first
+	store: long // outside of the grid, cm of a cell
+	cells: [int] // flood.CELL of each, by x and z
+	ports: [int] // flood.PORT of each
+}
+
+const NEVER: long = 4294967295
+
+struct Waters[T] {
+	w: ecs_world.World
+	bodies: ecs_world.Pool[Body[T]]
+	probes: ecs_world.Pool[Probe[T]]
+	contacts: ecs_world.Pool[Contact[T]]
+	obstacles: ecs_world.Pool[Obstacle[T]]
+	flood: Flood?
+	zero: T
+}
+
+fn waters_on[T: real.Real](w: ecs_world.World, zero: T) -> Waters[T] {
+	return Waters { w, bodies: ecs_world.member(w), probes: ecs_world.member(w), contacts: ecs_world.member(w), obstacles: ecs_world.member(w), flood: none, zero }
+}
+
+// ---- bodies
+
+fn nowhere[T: real.Real](zero: T) -> space.Three[T] = space.Three { x: zero, y: zero, z: zero }
+
+fn new_body[T: real.Real](zero: T) -> Body[T] {
+	let one = real.whole(zero, 1)
+	return Body { kind: LAKE, form: BOX, center: nowhere(zero), top: one, bottom: zero, half_x: one, half_z: one, radius: one, flow: nowhere(zero), priority: 0, enabled: true }
+}
+
+// A body from the numbers of water_files.stands.
+fn body_of[T: real.Real](n: [f64], zero: T) -> Body[T] {
+	let u = new_body(zero)
+	let f = map(range(4, 12), i => _real(zero, n[i], 0.0))
+	let form = int(n[2])
+	return Body {
+		kind: int(n[1]), form: form<0 ? BOX : form, center: space.Three { x: f[2], y: f[3], z: f[4] }, top: _real(zero, n[4], 1.0), bottom: f[1],
+		half_x: _real(zero, n[13], 1.0), half_z: _real(zero, n[14], 1.0), radius: _real(zero, n[15], 1.0), flow: space.Three { x: f[5], y: f[6], z: f[7] },
+		priority: n[12]==n[12] ? int(n[12]) : u.priority, enabled: n[3]!=0.0
+	}
+}
+
+// A number of a document; `other` holds where there is none.
+fn _real[T: real.Real](zero: T, x, other: f64) -> T {
+	let v = x==x ? x : other
+	let exact = real.bits(real.whole(zero, 1))==65536
+	return exact ? real.from_steps(zero, long(v*65536.0)) : real.held(zero, long(encoding.f64_bits(v)))
+}
+
+fn sound[T: real.Real](b: Body[T]) -> bool {
+	let zero = real.whole(b.top, 0)
+	if !b.enabled||real.at_most(b.top, b.bottom) { return false }
+	if b.form==EVERYWHERE { return true }
+	if b.form==BOX { return zero<b.half_x&&zero<b.half_z }
+	return b.form==DISC&&zero<b.radius
+}
+
+fn covers[T: real.Real](b: Body[T], x, z: T) -> bool {
+	if !sound(b) { return false }
+	if b.form==EVERYWHERE { return true }
+	let dx = x-b.center.x
+	let dz = z-b.center.z
+	if b.form==BOX { return real.at_most(real.size(dx), b.half_x)&&real.at_most(real.size(dz), b.half_z) }
+	return real.at_most(dx*dx+dz*dz, b.radius*b.radius)
+}
+
+fn body_at[T: real.Real](n: Waters[T], e: ecs.Entity) -> Body[T]? {
+	let r = ecs_world.row(n.bodies, e)
+	if r<0 { return none }
+	return n.bodies.data[r]
+}
+
+fn _lives[T: real.Real](n: Waters[T], e: ecs.Entity) -> bool {
+	if !ecs_world.alive(n.w.entities, e) { return false }
+	if let b = body_at(n, e) { return sound(b) }
+	return false
+}
+
+// ---- the flood
+
+fn new_flood() -> Flood = Flood { version: 1, side: 100, x: 0, z: 0, revision: 0, wetness: 0, ground: 0, last: NEVER, store: 0, cells: [], ports: [] }
+
+fn _grid(f: Flood) -> flood.Grid = flood.Grid { side: f.side, x: f.x, z: f.z, cells: f.cells, ports: f.ports }
+
+let _WRONG: [str] = [
+	"", "NEREID flood configuration/budget", "NEREID invalid/unsorted flood cell", "NEREID unknown flood port kind", "NEREID invalid/duplicate flood boundary port",
+	"NEREID flood boundary port outside grid", "NEREID invalid/stale flood tick", "NEREID flood obstruction permeability", "NEREID external flood reservoir full"
+]
+
+fn _why(code: int) -> str = code<len(_WRONG) ? _WRONG[code] : "NEREID flood routing did not conserve water"
+
+fn _check(f: Flood) -> int = f.version!=1 ? flood.BAD_GRID : flood.check(_grid(f), f.store<0 ? 9223372036854775807 : f.store)
+
+// What is wrong with it; nothing: it is sound.
+fn problem(f: Flood) -> str = _why(_check(f))
+
+struct _Weir[T] { body: long, o: Obstacle[T] }
+
+fn _packed(e: ecs.Entity) -> long = long(e.gen)<<32|long(e.index)&0xFFFFFFFF
+
+// How much of 1000 passes at an edge: the least of all that stand in this water there.
+fn _passes[T: real.Real](all: [_Weir[T]], body, x, z: long, surface: int) -> int {
+	var least = 1000
+	for w in all {
+		if w.body!=body { continue }
+		let o = w.o
+		let top = real.ratio(o.x, surface, 100)
+		if real.at_most(o.top, top-real.whole(top, 1))||real.at_most(top, o.bottom) { continue }
+		if real.at_most(o.radius, real.size(real.ratio(o.x, x, 100)-o.x))||real.at_most(o.radius, real.size(real.ratio(o.x, z, 100)-o.z)) { continue }
+		least = min(least, o.passes)
+	}
+	return least
+}
+
+// A tick of the flood; what it did, see flood.REPORT.
+fn step_flood(f: Flood, tick: long, rules: flood.FloodRules, edges: [flood.FloodEdge], resists: fn(int, int, long, long, int) -> int) -> [long]! {
+	let report = array(flood.REPORT, long(0))
+	if tick==NEVER||f.last!=NEVER&&tick<=f.last {
+		let bad = _check(f)
+		fail(_why(bad!=flood.FINE ? bad : flood.BAD_SETTINGS))
+	}
+	let next = flood.Grid { side: f.side, x: f.x, z: f.z, cells: f.cells[..], ports: f.ports }
+	var bad = _check(f)
+	if bad==flood.FINE { bad = flood.step(next, rules, f.store, report, edges, resists) }
+	if bad!=flood.FINE { fail(_why(bad)) }
+	let turned = report[flood.WET]!=0||report[flood.DRY]!=0
+	let ran = report[flood.MOVED]!=0||report[flood.SUPPLIED]!=0||report[flood.DRAINED]!=0
+	if turned&&f.wetness==-1 { fail("NEREID flood wetness revision overflow") }
+	if ran&&f.revision==-1 { fail("NEREID flood revision overflow") }
+	f.cells = next.cells
+	f.store = report[flood.STORE]
+	f.last = tick
+	if turned { f.wetness += 1 }
+	if ran { f.revision += 1 }
+	return report
+}
+
+fn usual_rules(ms: int) -> flood.FloodRules = flood.FloodRules { most: 30, share: 1000, least: 2, ms }
+
+// A tick of the world. An inflow whose water is gone or is switched off waits; it stays in the list.
+fn route[T: real.Real](n: Waters[T], tick: long, rules: flood.FloodRules) -> ! {
+	if let f = n.flood {
+		if len(f.cells)==0 { return }
+		let all = f.ports
+		let live: [int] = []
+		for i in 0..len(all)/flood.PORT {
+			let p = all[flood.PORT*i..flood.PORT*(i+1)]
+			if p[2]!=0||_lives(n, ecs.Entity { index: p[4], gen: p[5] }) { for x in p { push(live, x) } }
+		}
+		let weirs: [_Weir[T]] = []
+		for i in 0..len(n.obstacles.data) {
+			let o = n.obstacles.data[i]
+			if o.enabled { push(weirs, _Weir { body: _packed(o.water), o }) }
+		}
+		f.ports = live
+		var why = ""
+		if let _ = step_flood(f, tick, rules, [], (index, gen, x, z, surface) => _passes(weirs, _packed(ecs.Entity { index, gen }), x, z, surface)) {} else said { why = said }
+		f.ports = all
+		if why!="" { fail(why) }
+	}
+	return
+}
+
+fn new_sample[T: real.Real](zero: T) -> Sample[T] {
+	return Sample { body: ecs.nobody(), kind: LAKE, top: zero, bottom: zero, depth: zero, flow: nowhere(zero), priority: 0, found: false, under: false }
+}
+
+// The water at a place with the flood over it: a cell that is wet carries the water it came from, where that itself is not higher.
+fn flooded[T: real.Real](n: Waters[T], at: space.Three[T], base: Sample[T]) -> Sample[T] {
+	if let f = n.flood {
+		let far: long = 9223372036854775807/100
+		let sx = real.steps(at.x)
+		let sz = real.steps(at.z)
+		if len(f.cells)==0||sx>far||sx<-far||sz>far||sz<-far { return base }
+		let ix = _down(sx*100/65536-f.x, f.side)
+		let iz = _down(sz*100/65536-f.z, f.side)
+		if ix!=(ix<<32>>32)||iz!=(iz<<32>>32) { return base }
+		let c = flood.CELL*flood.find(f.cells, int(ix), int(iz))
+		if c>=len(f.cells) { return base }
+		let e = ecs.Entity { index: f.cells[c+flood.NAME], gen: f.cells[c+flood.NAME+1] }
+		if f.cells[c+flood.WATER]==0||!_lives(n, e) { return base }
+		if let b = body_at(n, e) {
+			let top = real.ratio(n.zero, long(f.cells[c+flood.GROUND])+f.cells[c+flood.WATER], 100)
+			let bottom = real.ratio(n.zero, f.cells[c+flood.GROUND], 100)
+			if base.found&&real.at_most(top, base.top) { return base }
+			let flow = space.Three { x: real.ratio(n.zero, f.cells[c+flood.FLOW], 100), y: n.zero, z: real.ratio(n.zero, f.cells[c+flood.FLOW+1], 100) }
+			return Sample {
+				body: e, kind: b.kind, top, bottom, depth: real.within(top-at.y, n.zero, top-bottom), flow, priority: b.priority, found: true,
+				under: at.y<top&&real.at_most(bottom, at.y)
+			}
+		}
+	}
+	return base
+}
+
+fn _down(v: long, by: int) -> long = v>=0 ? v/by : -((-v+by-1)/by)
+
+// ---- saves
+
+fn _io_body[T: real.Real](a: archive.Archive, b: Body[T]) -> Body[T] {
+	let kind = archive.wide(a, b.kind, 1)
+	let form = archive.wide(a, b.form, 1)
+	let center = archive.point(a, b.center)
+	let top = archive.number(a, b.top)
+	let bottom = archive.number(a, b.bottom)
+	let half_x = archive.number(a, b.half_x)
+	let half_z = archive.number(a, b.half_z)
+	let radius = archive.number(a, b.radius)
+	let flow = archive.point(a, b.flow)
+	let priority = archive.signed(a, b.priority, 4)
+	return Body { kind: int(kind), form: int(form), center, top, bottom, half_x, half_z, radius, flow, priority, enabled: archive.flag(a, b.enabled) }
+}
+
+fn _io_contact[T: real.Real](a: archive.Archive, c: Contact[T]) -> Contact[T] {
+	let s = c.sample
+	let body = archive.entity(a, s.body)
+	let kind = archive.wide(a, s.kind, 1)
+	let top = archive.number(a, s.top)
+	let bottom = archive.number(a, s.bottom)
+	let depth = archive.number(a, s.depth)
+	let flow = archive.point(a, s.flow)
+	let priority = archive.signed(a, s.priority, 4)
+	let found = archive.flag(a, s.found)
+	let under = archive.flag(a, s.under)
+	return Contact { sample: Sample { body, kind: int(kind), top, bottom, depth, flow, priority, found, under }, tick: archive.wide(a, c.tick, 4) }
+}
+
+// `carries`: with the parts of a centimetre at the edges, since version 2.
+fn _io_flood(a: archive.Archive, old: Flood, carries: bool) -> Flood {
+	let version = archive.wide(a, old.version, 4)
+	let side = archive.signed(a, old.side, 4)
+	let x = archive.wide(a, old.x, 8)
+	let z = archive.wide(a, old.z, 8)
+	let revision = archive.wide(a, old.revision, 8)
+	let wetness = archive.wide(a, old.wetness, 8)
+	let ground = archive.wide(a, old.ground, 8)
+	let last = archive.wide(a, old.last, 4)
+	let store = archive.wide(a, old.store, 8)
+	let out = a.writing ? old : Flood { version, side, x, z, revision, wetness, ground, last, store, cells: [], ports: [] }
+	let n = archive.count(a, len(old.cells)/flood.CELL, carries ? 36 : 32)
+	if !a.ok||n>flood.MOST_CELLS {
+		a.ok = false
+		return old
+	}
+	if !a.writing { out.cells = array(flood.CELL*n, 0) }
+	for i in 0..n {
+		let c = flood.CELL*i
+		for k in 0..flood.LEFT { if a.ok { out.cells[c+k] = archive.signed(a, out.cells[c+k], 4) } }
+		if carries&&a.ok {
+			let left = archive.wide(a, long(out.cells[c+flood.LEFT])&0xFFFFFFFF, 4) // two of 16 bits
+			out.cells[c+flood.LEFT] = int(left<<32>>32)
+		}
+	}
+	let many = archive.count(a, len(old.ports)/flood.PORT, 21)
+	if !a.ok||many>flood.MOST_PORTS {
+		a.ok = false
+		return old
+	}
+	if !a.writing { out.ports = array(flood.PORT*many, 0) }
+	for i in 0..many {
+		let p = flood.PORT*i
+		for k in 0..flood.PORT-1 { if a.ok { out.ports[p+k] = k==2 ? int(archive.wide(a, out.ports[p+k], 1)) : archive.signed(a, out.ports[p+k], 4) } }
+	}
+	if !a.writing&&a.ok&&_check(out)!=flood.FINE { a.ok = false }
+	return out
+}
+
+fn _blank_contact[T: real.Real](zero: T) -> Contact[T] = Contact { sample: new_sample(zero), tick: 0 }
+
+fn parts[T: real.Real](n: Waters[T]) -> [world_saves.Part] = [
+	world_saves.Part { name: "nereid.water_body", version: 1, go: a => world_saves.pool(a, n.w, n.bodies, new_body(n.zero), (e, b) => _io_body(a, b)) },
+	world_saves.Part { name: "nereid.water_contact", version: 1, go: a => world_saves.pool(a, n.w, n.contacts, _blank_contact(n.zero), (e, c) => _io_contact(a, c)) },
+	world_saves.Part { name: "nereid.water_probe", version: 1, go: a => world_saves.pool(a, n.w, n.probes, Probe { at: nowhere(n.zero) }, (e, p) => Probe { at: archive.point(a, p.at) }) }
+]
+
+fn _go_flood[T: real.Real](a: archive.Archive, n: Waters[T], carries: bool) {
+	let old = n.flood??new_flood()
+	let made = [old]
+	let there = world_saves.once(a, n.flood!=none, () => _into(made, _io_flood(a, old, carries)))
+	if !a.writing { n.flood = there ? made[0] : none }
+}
+
+fn _into(to: [Flood], f: Flood) { to[0] = f }
+
+// The flood is one of the whole world.
+fn flood_part[T: real.Real](n: Waters[T]) -> world_saves.Part = world_saves.Part { name: "nereid.flood", version: 2, go: a => _go_flood(a, n, true) }
+
+// How a save of an older version is read.
+fn flood_before[T: real.Real](n: Waters[T]) -> world_saves.Part = world_saves.Part { name: "nereid.flood", version: 1, go: a => _go_flood(a, n, false) }
+
+test "a source fills a dry bed, a dam holds the water back, and a save goes on alike" {
+	let zero = real.Fix { raw: 0 }
+	let n = waters_on(ecs_world.world(), zero)
+	let lake = ecs_world.create(n.w.entities)
+	ecs_world.put(n.bodies, lake, body_of([7.0, 1.0, 1.0, 1.0, 2.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 3.0, 2.0, 2.0, 0.0/0.0], zero))
+	let b = n.bodies.data[0]
+	assert b.top.raw==131072&&b.radius.raw==65536&&b.priority==3&&covers(b, real.whole(zero, 2), zero)&&!covers(b, real.ratio(zero, 21, 10), zero)
+	let f = new_flood()
+	for x in 0..4 { for v in [x, 0, 0, 0, -1, 0, 0, 0, 0] { push(f.cells, v) } }
+	for v in [0, 0, 0, 20, lake.index, lake.gen, 0] { push(f.ports, v) }
+	f.store = 1000
+	assert problem(f)==""
+	n.flood = f
+	ecs_world.put(n.obstacles, ecs_world.create(n.w.entities), Obstacle { water: lake, x: real.whole(zero, 2), z: real.ratio(zero, 1, 2), radius: real.ratio(zero, 1, 4), bottom: zero, top: real.whole(zero, 9), passes: 0, enabled: true })
+	for tick in 0..60 { route(n, long(tick), usual_rules(50))? }
+	assert f.cells[flood.CELL+flood.WATER]>0&&f.cells[2*flood.CELL+flood.WATER]==0&&f.store<1000&&f.last==59
+	let s = flooded(n, space.Three { x: real.ratio(zero, 3, 2), y: zero, z: real.ratio(zero, 1, 2) }, new_sample(zero))
+	assert s.found&&s.under&&ecs.same(s.body, lake)&&s.priority==3
+	let w = archive.writer()
+	let all = [parts(n)[0], parts(n)[1], parts(n)[2], flood_part(n)]
+	for p in all {
+		let go = p.go
+		go(w)
+	}
+	let other = waters_on(ecs_world.world(), zero)
+	for _ in 0..2 { ecs_world.create(other.w.entities) }
+	let r = archive.reader(w.data)
+	for p in [parts(other)[0], parts(other)[1], parts(other)[2], flood_part(other)] {
+		let go = p.go
+		go(r)
+	}
+	assert r.ok&&archive.left(r)==0
+	let again = archive.writer()
+	for p in [parts(other)[0], parts(other)[1], parts(other)[2], flood_part(other)] {
+		let go = p.go
+		go(again)
+	}
+	assert str(again.data)==str(w.data)
+	f.last = 100
+	if let _ = route(n, 60, usual_rules(50)) { assert false } else why { assert why=="NEREID invalid/stale flood tick" }
+	n.bodies.data[0].enabled = false
+	let before = f.store
+	route(n, 101, usual_rules(50))?
+	assert f.store==before&&len(f.ports)==flood.PORT
+}

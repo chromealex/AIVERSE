@@ -153,6 +153,26 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
 - `touchSavePools` and `portableDerivedResourceTypes` have no counterpart: they counted the types of components in a world of the C++, and a match in Fledge
   has fields with names instead.
 
+## A match that lasts
+
+A match with regions can keep every tick on the disk and go on after a crash. From below:
+
+- `kept_file.fdg`: a file that one program holds, with writes that are on the disk when they return. `world_wal.fdg`: the journal, numbered frames with a
+  checksum. `world_files.fdg`: generations of checkpoint and journal, which one counts, which may go.
+- `region_ledger.fdg`: who owns what, as bytes and as the changes of a step. `world_restart.fdg`: seats, random numbers and commands that wait.
+  `world_state.fdg`: ledger, parts of each thing by its id, parts of the world; a checkpoint and a step as bytes.
+- `world_session.fdg`: a world in a folder: `create`, `open`, `commit`, `checkpoint`, the same three without waiting for the disk (`begin_...`, `poll`),
+  `backups`, `clean`, `fork`.
+- `game/actor_durable.fdg`: people, cars, things, shots and the match as such parts. `game/actor_keeper.fdg`: `keeper`, `create` or `open`, then `step` in
+  place of `match_run.step`, `checkpoint` now and then. `game/actor_run.fdg` joins a match of people to `match_run`.
+- Folders are the same bytes as those of the C++, and each side opens those of the other one.
+- Other than before: a match where somebody sits in a car with a type, so also every race, lasts (the C++ asked for a part `aiverse.vehicles.occupant` that a
+  match never had, and stopped); a checkpoint that is too large leaves the session usable; the last look whether a state fits the map is done once
+  after reading, not for each step; `step` during a checkpoint waits. After a return things have new handles, others than in the C++; the checksum of a match
+  with typed cars contains them, the folder does not.
+- One thing may change its region only once in a tick; a second change ends in NeedsRecovery, as before.
+- `PersistentEcsPolicy.h` has no counterpart yet: for each part of `game/persistent_ecs.fdg`, whether it is only in checkpoints, in the journal, or in none.
+
 ## Ready, waits for its callers
 
 - `engine/actor/ActorMotor.cpp`: `game/actor_modes.fdg`
@@ -189,3 +209,46 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
 - `engine/actor/ActorDurableProjectile.h`: `game/actor.fdg`
 - `engine/actor/Project.h`: `actor_project.fdg`
 - `engine/mechanics/world/VehicleRegionTransfer.h`: `game/actor_regions.fdg`
+- `engine/world/RegionWalFrame.h`: `world_wal.fdg`
+- `engine/world/RegionWalReader.h`: `world_wal.fdg`
+- `engine/world/RegionWalWriter.h`: `world_wal.fdg`
+- `engine/world/RegionWalTransaction.h`: `world_wal.fdg`
+- `engine/world/RegionWalCommit.h`: `world_wal.fdg`
+- `engine/world/RegionWalFinality.h`: `world_wal.fdg`
+- `engine/world/RegionWalCheckpointIdentity.h`: `world_wal.fdg`
+- `engine/world/RegionWorldSessionLock.h`: `kept_file.fdg`
+- `engine/world/RegionCheckpointManifest.h`: `world_files.fdg`
+- `engine/world/RegionCheckpointPublish.h`: `world_files.fdg`
+- `engine/world/RegionCheckpointLoad.h`: `world_files.fdg`
+- `engine/world/RegionCheckpointArchive.h`: `world_files.fdg`
+- `engine/world/RegionCheckpointBackup.h`: `world_files.fdg`
+- `engine/world/RegionCheckpointRetention.h`: `world_files.fdg`
+- `engine/world/UnifiedCheckpointRetention.h`: `world_files.fdg`
+- `engine/world/RegionBackupCatalog.h`: `world_session.fdg`
+- `engine/world/PersistentWorldSession.h`: `world_session.fdg`
+- `engine/world/UnifiedWalSession.h`: `world_session.fdg`
+- `engine/world/UnifiedBackupRead.h`: `world_session.fdg`
+- `engine/world/UnifiedBackupRecovery.h`: `world_session.fdg`
+- `engine/world/UnifiedBackupCatalog.h`: `world_session.fdg`
+- `engine/world/AsyncPersistenceIo.h`: `world_session.fdg`
+- `engine/world/UnifiedCheckpointPublisher.h`: `world_session.fdg`
+- `engine/world/UnifiedCheckpointLoader.h`: `world_session.fdg`
+- `engine/world/UnifiedCheckpointFormat.h`: `world_state.fdg`
+- `engine/world/UnifiedCheckpointSections.h`: `world_state.fdg`
+- `engine/world/UnifiedComponentSection.h`: `world_state.fdg`
+- `engine/world/UnifiedEntitySection.h`: `world_state.fdg`
+- `engine/world/UnifiedResourceSection.h`: `world_state.fdg`
+- `engine/world/UnifiedWorldTransaction.h`: `world_state.fdg`
+- `engine/world/UnifiedWorldReplay.h`: `world_state.fdg`
+- `engine/world/DurableComponentCodecs.h`: `world_state.fdg`
+- `engine/world/DurableComponentTransaction.h`: `world_state.fdg`
+- `engine/world/DurableResourceTransaction.h`: `world_state.fdg`
+- `engine/world/NativeRestartState.h`: `world_restart.fdg`
+- `engine/world/PersistentDeferredReference.h`: `world_restart.fdg`
+- `engine/world/DurableRaceState.h`: `game/actor_durable.fdg`
+- `engine/world/DurableVehicleComponents.h`: `game/actor_durable.fdg`
+- `engine/world/ActorDurableComponents.h`: `game/actor_durable.fdg`
+- `engine/world/NativeWorldFinality.h`: `game/actor_keeper.fdg`
+- `engine/world/ActorPersistentSession.h`: `game/actor_keeper.fdg`
+- `engine/mechanics/world/PersistentEntityReferences.h`: `game/actor_regions.fdg`
+- `engine/mechanics/world/RegionEcsBridge.h`: `game/actor_regions.fdg`

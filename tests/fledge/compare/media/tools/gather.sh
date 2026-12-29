@@ -1,0 +1,2 @@
+# gt.sh DIR... : assemble folder
+rm -rf ${WORK}/lt; mkdir ${WORK}/lt; cd ${REPO}; cp engine/fledge/*.fdg engine/fledge/*.c tests/fledge/modules/*.c tests/fledge/modules/*.txt engine/system/fledge/*.fdg engine/system/fledge/*.c engine/fledge/fledge.lock engine/fledge/fledge.toml tests/fledge/modules/*.fdg ${WORK}/lt; cp -r engine/fledge/game ${WORK}/lt; cp tests/fledge/system/*.fdg ${WORK}/lt 2>/dev/null; true

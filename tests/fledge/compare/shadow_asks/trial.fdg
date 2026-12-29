@@ -1,0 +1,166 @@
+use gpu
+use lamp_pages
+use lamp_shadow
+use scene_shadows
+use shadow_asks
+use shadow_owner
+use shadow_pages
+use shadow_sampling
+use shadow_tiles
+use shadow_wishes
+use sun_shadow
+use sun_space
+use volume_pictures
+
+fn _mix(h, n: long) -> long = (h*1000003+(n&0xFFFFFFFFFF))&0xFFFFFFFFFFF
+fn _bits(x: f32) -> long = x==0.0 ? 0 : long(gpu.bits(x))
+fn _b(x: bool) -> long = x ? 1 : 0
+fn _hash4(h: long, v: vec4) -> long = _mix(_mix(_mix(_mix(h, _bits(v.x)), _bits(v.y)), _bits(v.z)), _bits(v.w))
+fn _v(f: [f64], at: int) -> vec3 = vec3(f32(f[at]), f32(f[at+1]), f32(f[at+2]))
+fn _v4(f: [f64], at: int) -> vec4 = vec4(f32(f[at]), f32(f[at+1]), f32(f[at+2]), f32(f[at+3]))
+fn _m(f: [f64], at: int) -> mat4 = mat4(_v4(f, at), _v4(f, at+4), _v4(f, at+8), _v4(f, at+12))
+fn _money(reserve: fn(long) -> bool, back: fn(long, long)) -> volume_pictures.Account {
+	return volume_pictures.Account { is_there: () => true, reserve, give_back: back, collect: _d => _nothing() }
+}
+fn _nothing() {}
+
+fn _wishes(say: fn(long), list: [shadow_pages.ShadowWish]) {
+	say(long(len(list)))
+	var h: long = 3
+	for w in list { h = _mix(_mix(_mix(_mix(h, long(w.layer)), long(w.x)), long(w.y)), long(w.priority)) }
+	say(h)
+}
+
+@export fn gi_trial_scene(door: ptr, a, b, c, d, e, f, p, q, r: str, setup, frames, balls: [f64], say: fn(long), rest: fn(int), draw: fn(long, bool) -> bool, reserve: fn(long) -> bool, back: fn(long, long)) {
+	let g = gpu.Gpu { door }
+	let s = scene_shadows.shadows(g, _money(reserve, back), scene_shadows.SceneShadowsSetup { pages: int(setup[0]), pages_a_frame: int(setup[1]), ask_w: int(setup[2]), ask_h: int(setup[3]), moving: setup[4]!=0.0, step: f32(setup[5]),
+		reach: setup[6], bias: f32(setup[7]), asks: [a, b, c], copies: [d, e, f, p, q, r] })
+	say(_b(scene_shadows.open(s)))
+	let one: fn(scene_shadows.ShadowRegion) -> bool = x => _region(say, draw, x)
+	for i in 0..len(frames)/60 {
+		rest(i)
+		let x = frames[i*60..i*60+60]
+		say(_b(scene_shadows.begin(s, scene_shadows.SceneFrame { eye: scene_shadows.WorldPlace { x: x[0], y: x[1], z: x[2] }, x: _v(x, 3), y: _v(x, 6), z: _v(x, 9), sun: _v(x, 12), world: u64(long(x[15])), pixel: f32(x[16]), unit: f32(x[17]) })))
+		let all: [scene_shadows.ShadowBall] = []
+		for k in int(x[18])..int(x[18])+int(x[19])+int(x[20]) { push(all, scene_shadows.ShadowBall { at: scene_shadows.WorldPlace { x: balls[4*k], y: balls[4*k+1], z: balls[4*k+2] }, radius: balls[4*k+3] }) }
+		let n = int(x[19])
+		for k in 0..n { scene_shadows.changed(s, all[k]) }
+		if x[21]!=0.0 { scene_shadows.changed_all(s) }
+		if x[22]!=0.0 { say(_b(scene_shadows.render(s, one, all[n..len(all)], x[23]!=0.0 ? one : none))) }
+		let t = s.numbers
+		for v in [long(t.asked), long(t.resident), long(t.missing), long(t.drawn), long(t.regions), long(t.moving_pages), long(t.moving_regions), long(t.merged), long(t.late), t.bytes, long(t.steps), long(t.cuts), _b(t.filling), t.answered, _bits(t.coarser)] { say(v) }
+		scene_shadows.bind(s, 3, 4, 1)
+		say(_bits(scene_shadows.shown_sun(s).x))
+		if x[24]!=0.0 { say(_b(scene_shadows.request(s, int(x[25]), _m(x, 26)))) }
+	}
+	rest(-1)
+	scene_shadows.close(s)
+}
+
+fn _region(say: fn(long), draw: fn(long, bool) -> bool, r: scene_shadows.ShadowRegion) -> bool {
+	for v in [r.level, r.x, r.y, r.w, r.h] { say(long(v)) }
+	let v = r.view
+	for x in [v.texel, v.middle_x, v.middle_y, v.half_x, v.half_y, v.right.x, v.right.y, v.right.z, v.up.x, v.up.y, v.up.z, v.to_sun.x, v.to_sun.y, v.to_sun.z] { say(_bits(x)) }
+	say(_b(scene_shadows.touches(r, vec3(3.0, 1.0, -4.0), 2.5)))
+	var h: long = 7
+	for i in 0..4 { h = _hash4(h, v.matrix[i]) }
+	return draw(h, r.moving)
+}
+
+fn _asked(say: fn(long), s: shadow_asks.SunAsker) {
+	let a = s.a
+	for v in [a.asked, a.answered, s.prepared, s.age, long(s.times_expired), long(s.built), long(s.kept), _b(s.expired), _b(s.frame!=none), a.turn, long(s.tracker.space.version)] { say(v) }
+	for v in a.numbers { say(long(v)) }
+	_wishes(say, s.wishes)
+}
+
+@export fn gi_trial_suns(door: ptr, a, b, c, d, e, f: str, setup, frames: [f64], say: fn(long), rest: fn(int), reserve: fn(long) -> bool, back: fn(long, long)) {
+	let g = gpu.Gpu { door }
+	let own = setup[2]!=0.0
+	let all = [shadow_asks.sun_asker(g, _money(reserve, back)), shadow_asks.sun_asker(g, _money(reserve, back)), shadow_asks.sun_asker(g, _money(reserve, back))]
+	for s in all { say(_b(shadow_asks.open_sun(s, int(setup[0]), int(setup[1]), own ? [a, b, c] : [d, e, f], own))) }
+	let place = array(8<<14, 0)
+	for i in 0..len(frames)/180 {
+		rest(i)
+		let found: [shadow_asks.SunDemand] = []
+		for k in 0..3 {
+			let s = all[k]
+			let x = frames[i*180+k*60..i*180+k*60+60]
+			let how = int(x[0])
+			if how==3 { say(_b(shadow_asks.reuse_sun(s))) }
+			if how==2 { say(_b(shadow_asks.poll_sun(s))) }
+			if how==1 {
+				let w = sun_space.ShadowAudience { audience: u64(long(x[17])), view: u64(long(x[18])), policy: u64(long(x[19])), layers: u32(sun_space.ALL_LAYERS), viewer: 0 }
+				say(_b(shadow_asks.prepare_sun(s, _v(x, 1), _v(x, 4), _v(x, 7), _v(x, 10), u64(long(x[13])), w)))
+			}
+			if x[14]!=0.0 {
+				say(_b(shadow_asks.ask_sun(s, int(x[15]), _m(x, 20), _v(x, 36))))
+				say(_b(shadow_asks.ask_scene(s, int(x[15]), _m(x, 20), shadow_asks.ShadowScene { x: _v(x, 39), y: _v(x, 42), z: _v(x, 45), origin: _v(x, 48), pixel: f32(x[51]), unit: f32(x[52]) })))
+			}
+			_asked(say, s)
+			let m = shadow_asks.demand(s)
+			say(_b(m!=none))
+			if let n = m { if k>0||x[16]!=0.0 { push(found, n) } }
+			if x[54]!=0.0 { if let n = m { push(found, n) } }
+		}
+		let s = all[0]
+		if let j = shadow_asks.join_views(s.tracker.space, s.frame, s.wishes, found, gpu.fence(g), place, int(frames[i*180+53])) {
+			for v in [1, j.views, j.refused, j.outside, j.twice, j.left_out] { say(long(v)) }
+			_wishes(say, j.wishes)
+		} else { say(0) }
+		if let w = s.frame {
+			let x = frames[i*180..i*180+60]
+			let sheet = shadow_owner.ShadowSheet { depth: 1, table: 2, room: 6, columns: 3, rows: 2, frame: w, fence: long(x[55]), flips: x[56]!=0.0, moving_depth: int(x[57]), moving_table: int(x[57]) }
+			if let rows = shadow_sampling.sun_rows(sheet, s.tracker.space, 5, 40, 30, i&1!=0, f32(x[58])) {
+				var h: long = 9
+				for r in rows { h = _hash4(h, r) }
+				say(h)
+			} else { say(0) }
+			for y in 0..8 {
+				let tx = long(x[36+y%3]*900.0)+long(y*777)
+				let ty = long(x[1]*9000.0)-long(y*555)
+				if let t = shadow_sampling.texel_at(w, y, tx, ty) {
+					for v in [t.layer, t.page_x, t.page_y, t.x, t.y] { say(long(v)) }
+					if let q = shadow_sampling.atlas_texel(sheet, t, int(x[59])) {
+						say(long(q.x))
+						say(long(q.y))
+					} else { say(-3) }
+				} else { say(-2) }
+			}
+		} else { say(-4) }
+	}
+	rest(-1)
+	for s in all { shadow_asks.close_sun(s) }
+}
+
+@export fn gi_trial_lamps(door: ptr, a, b, c: str, frames: [f64], names: [long], views: [lamp_shadow.LampView], say: fn(long), rest: fn(int), reserve: fn(long) -> bool, back: fn(long, long)) {
+	let g = gpu.Gpu { door }
+	let s = shadow_asks.lamp_asker(g, _money(reserve, back))
+	say(_b(shadow_asks.open_lamps(s, [a, b, c])))
+	for i in 0..len(frames)/20 {
+		rest(i)
+		let x = frames[i*20..i*20+20]
+		let m = lamp_pages.no_maps()
+		for k in 0..16 {
+			let n = names[(i*16+k)*6..(i*16+k)*6+6]
+			m.names[k] = shadow_owner.ShadowName { key: u64(n[0]), lifetime: u64(n[1]), version: u64(n[2]), owner: int(n[3]), kind: int(n[4]), side: int(n[5]) }
+			m.views[k] = views[i*16+k]
+		}
+		if x[0]!=0.0 { say(_b(shadow_asks.prepare_lamps(s, m))) }
+		_wishes(say, s.wishes)
+		if x[1]!=0.0 { say(_b(shadow_asks.ask_lamps(s, int(x[2]), _m(x, 3)))) }
+		for v in [s.a.asked, s.a.answered, long(s.a.numbers[0]), long(s.a.numbers[1]), long(s.a.numbers[2]), long(s.a.numbers[4])] { say(v) }
+		if let f = lamp_pages.frame_of(m) {
+			let sheet = shadow_owner.ShadowSheet { depth: 1, table: 2, room: 6, columns: 3, rows: 2, frame: f, fence: 5, flips: i&1!=0, moving_depth: 0, moving_table: 0 }
+			for k in 0..4 {
+				if let rows = shadow_sampling.lamp_rows(sheet, m, m.names[k].owner, m.names[k].key, m.names[k].lifetime, i%9==0 ? 6 : 5) {
+					var h: long = 9
+					for r in rows { h = _hash4(h, r) }
+					say(h)
+				} else { say(0) }
+			}
+		}
+	}
+	rest(-1)
+	shadow_asks.close_lamps(s)
+}

@@ -1,0 +1,230 @@
+use archive
+use box3d/types
+use body_rules
+use climate_grid as cells
+use ecs
+use ecs_world
+use encoding
+use geometry/space as gspace
+use magnets
+use nature_parts as parts
+use nature_world
+use real
+use rigid_boxes as boxes
+use rigid_forces as forces
+use rigid_rays as rays
+use rigid_scene as sc
+use rigid_step
+use space
+use static_boxes
+
+struct T { p: [str], at: int }
+fn s(t: T) -> str { t.at++
+	return t.p[t.at-1] }
+fn long_of(x: str) -> long { var v: long = 0
+	var minus = false
+	for c in x { if c==45 { minus = true } else { v = v*10+long(c-48) } }
+	return minus ? -v : v }
+fn l(t: T) -> long = long_of(s(t))
+fn i(t: T) -> int = int(l(t))
+fn b(t: T) -> bool = l(t)!=0
+fn f(t: T) -> f32 = f32(encoding.f32_from_bits(u64(l(t))))
+fn v3(t: T) -> vec3 { let x = f(t)
+	let y = f(t)
+	let z = f(t)
+	return vec3(x, y, z) }
+fn q4(t: T) -> types.Quat { let v = v3(t)
+	return types.Quat { v, s: f(t) } }
+struct Out { p: [str] }
+fn oi(o: Out, v: long) { push(o.p, $" {v}") }
+fn of(o: Out, v: f32) { if v!=v { push(o.p, " nan") } else { push(o.p, $" {encoding.f32_bits(f64(v))}") } }
+fn ov(o: Out, v: vec3) { of(o, v.x)
+	of(o, v.y)
+	of(o, v.z) }
+fn ob(o: Out, v: bool) { oi(o, v ? 1 : 0) }
+fn say(o: Out, w: str) { push(o.p, w) }
+
+fn fx(t: T) -> real.Fix = real.Fix { raw: l(t) }
+fn double(t: T) -> f64 { var v: u64 = 0
+	for c in s(t) { v = v*10+u64(c-48) }
+	return encoding.f64_from_bits(v) }
+let ZERO = real.Fix { raw: 0 }
+struct St {
+	s: sc.Solids, w: ecs_world.World, magnets: ecs_world.Pool[magnets.Magnet[real.Fix]], links: ecs_world.Pool[forces.HitLink]
+	e: [ecs.Entity], h: [long], peers: [int], sky: parts.Nature[real.Fix], skies: ecs_world.World, pass: forces.MagnetPass, cursor: forces.HitCursor, wrecks: forces.WreckBodies
+	assets: [[static_boxes.GivenBox]], level: ecs_world.World, places: ecs_world.Pool[boxes.BoxAsset], le: [ecs.Entity], leases: boxes.BoxLeases
+}
+fn state(c: St, o: Out) { for h in c.h { ov(o, sc.place(c.s, h))
+		ov(o, sc.speed(c.s, h)) }
+	say(o, "\n") }
+fn fresh(t: T) -> St { t.at = 2
+	let g = v3(t)
+	let s_ = sc.scene(sc.SolidRules { gravity: g, rate: i(t), steps: 4, most: i(t) })
+	let w = ecs_world.world()
+	let level = ecs_world.world()
+	let skies = ecs_world.world()
+	return St { s: s_, w, magnets: ecs_world.member(w), links: ecs_world.member(w), e: [], h: [], peers: [], sky: parts.nature(skies, ZERO), skies,
+		pass: forces.MagnetPass { last: 0, done: false }, cursor: forces.HitCursor { last: 0 }, wrecks: forces.wrecks(), assets: [[], [], []], level, places: ecs_world.member(level), le: [], leases: boxes.leases(forces.level_holder(s_)) } }
+fn hold(c: St, t: T) -> forces.MagnetHold = forces.MagnetHold { owner: c.e[i(t)], body: c.h[i(t)], turned: b(t), fastest: real.float(fx(t)) }
+fn vecd(t: T) -> gspace.Vec { let x = f64(f(t))
+	let y = f64(f(t))
+	return gspace.Vec { x, y, z: f64(f(t)) } }
+fn axis(t: T) -> gspace.Vec { let x = double(t)
+	let y = double(t)
+	return gspace.Vec { x, y, z: double(t) } }
+fn token(e: ecs.Entity, bad: bool) -> long = bad ? 7 : long(100+e.index)
+fn boxes_of(c: St, a: boxes.BoxAsset) -> [static_boxes.GivenBox]? { if a.asset>=1&&a.asset<=3 { return c.assets[int(a.asset)-1] }
+	return none }
+fn index(d: forces.HitDone) -> int = d==forces.HitDone.Refused ? 0 : d==forces.HitDone.Again ? 1 : d==forces.HitDone.Alone ? 2 : 3
+fn body_of(c: St, x: ecs.Entity, missing: int) -> long { for g in 0..len(c.e) { if ecs.same(c.e[g], x) { return g==missing ? long(0) : c.h[g] } }
+	return 0 }
+
+fn line(c: St, t: T, w: str, o: Out) {
+	let s_ = c.s
+	if w=="body" { let d = sc.wish(i(t), body_rules.BALL)
+		d.radius = f(t)
+		d.density = f(t)
+		d.place = v3(t)
+		d.speed = v3(t)
+		d.falls = f(t)
+		d.sensor = b(t)
+		let e = ecs_world.create(c.w.entities)
+		push(c.e, e)
+		push(c.h, sc.create(s_, d))
+		let pole = i(t)
+		let answer = fx(t)
+		let reach = fx(t)
+		let strongest = fx(t)
+		if b(t) { ecs_world.put(c.magnets, e, magnets.Magnet { answer, reach, strongest, pole }) }
+		let li = b(t)
+		push(c.peers, li ? i(t) : skipped(t))
+
+		if li { ecs_world.put(c.links, e, forces.HitLink { peer: ecs.nobody(), share: i(t) }) } }
+	if w=="sky" { for k in 0..len(c.peers) { let p = c.peers[k]
+			if p>=0&&p<len(c.e) { let r = ecs_world.row(c.links, c.e[k])
+				c.links.data[r].peer = c.e[p] } }
+		let q = nature_world.options(ZERO)
+		q.grid = cells.ClimateGrid { x0: -2, z0: -2, wide: 4, deep: 4, side: 4 }
+		q.seed = u64(l(t))
+		if let _ = nature_world.begin(c.sky, q, 60) {} else e { say(o, e) } }
+	if w=="gust" { let e = ecs_world.create(c.skies.entities)
+		let x = l(t)
+		let y = l(t)
+		let z = l(t)
+		let radius = l(t)
+		let vx = l(t)
+		let vy = l(t)
+		let vz = l(t)
+		let strength = l(t)
+		ecs_world.put(c.sky.gust, e, parts.Gust { x, y, z, radius, speed_x: vx, speed_y: vy, speed_z: vz, strength, seed: u64(l(t)), start: 0, lasts: 0, period: 8 }) }
+	if w=="field" { let e = ecs_world.create(c.skies.entities)
+		let kind = i(t)
+		let x = l(t)
+		let y = l(t)
+		let z = l(t)
+		let radius = l(t)
+		let vx = l(t)
+		let vy = l(t)
+		let vz = l(t)
+		let strength = l(t)
+		let rank = i(t)
+		ecs_world.put(c.sky.pull, e, parts.Pull { x, y, z, radius, even_x: vx, even_y: vy, even_z: vz, strength, rank, kind, alone: b(t), on: true }) }
+	if w=="asset" { let k = i(t)
+		for _ in 0..i(t) { let center = vecd(t)
+			let half = vecd(t)
+			let x = axis(t)
+			let y = axis(t)
+			push(c.assets[k], static_boxes.GivenBox { center, half, x, y, z: axis(t) }) } }
+	if w=="magnets" { let tick = l(t)
+		let holds: [forces.MagnetHold] = []
+		for _ in 0..i(t) { push(holds, hold(c, t)) }
+		say(o, "magnets")
+		if let r = forces.pull_magnets(ZERO, c.w, c.magnets, s_, c.pass, tick, holds) { say(o, $" 1 {r.near} {r.pairs} {r.hits}") } else { say(o, " 0") }
+		state(c, o) }
+	if w=="blow" { let j = i(t)
+		let how = forces.Sail { drag: fx(t), area: fx(t), air: fx(t) }
+		let x = fx(t)
+		let y = fx(t)
+		let z = fx(t)
+		let first = fx(t)
+		say(o, "blow")
+		ob(o, forces.blow(c.sky, s_, c.h[j], how, space.Three { x: first, y, z }))
+		rigid_step.step(s_)
+		state(c, o) }
+	if w=="share" { let j = i(t)
+		let v = v3(t)
+		let id = u64(l(t))
+		let missing = i(t)
+		say(o, $"share {index(forces.share_hit(c.w, c.links, s_, c.cursor, c.e[j], v, id, x => body_of(c, x, missing)))}")
+		state(c, o) }
+	if w=="wrecks" { let live: [forces.Wreck] = []
+		for _ in 0..i(t) { let id = l(t)
+			let middle = v3(t)
+			let half = v3(t)
+			push(live, forces.Wreck { id, middle, half, mass: f(t) }) }
+		forces.sync_wrecks(c.wrecks, s_, live)
+		rigid_step.step(s_)
+		say(o, $"wrecks {sc.count(s_)}")
+		for p in forces.wreck_poses(c.wrecks, s_) { oi(o, p.id)
+			ov(o, p.middle)
+			for q in p.turn { of(o, q) }
+			ob(o, p.rests) }
+		say(o, "\n") }
+	if w=="step" { rigid_step.step(s_)
+		say(o, "step")
+		state(c, o) }
+	if w=="place" { let asset = u64(l(t))
+		let revision = u64(l(t))
+		let p = f64(f(t))
+		let x = boxes.BoxAsset { asset, revision, x: p, y: 0.0, z: -p }
+		let e = ecs_world.create(c.level.entities)
+		ecs_world.put(c.places, e, x)
+		push(c.le, e)
+		let a = archive.writer()
+		boxes.go(a, x)
+		say(o, "place")
+		ob(o, a.ok)
+		for q in a.data { say(o, $" {q}") }
+		say(o, "\n")
+		if a.ok { let back = archive.reader(a.data)
+			if !same(boxes.go(back, boxes.blank()), x)||!back.ok||archive.left(back)!=0 { say(o, "BACK\n") } } }
+	if w=="take" { let j = i(t)
+		ecs_world.destroy(c.level, c.le[j])
+		let rest = concat_without(c.le, j)
+		c.le = rest }
+	if w=="other" { let r = ecs_world.row(c.places, c.le[i(t)])
+		c.places.data[r].asset = u64(l(t)) }
+	if w=="level" { let bad = b(t)
+		let r = boxes.sync_world(c.leases, c.level, c.places, e => token(e, bad), a => boxes_of(c, a))
+		say(o, $"level {r.attached} {r.removed} {r.failed} {r.valid ? 1 : 0} {boxes.count(c.leases)} {sc.count(s_)}")
+		for x in rays.in_ball(s_, vec3(0.0, 0.0, 0.0), 60.0, rays.all()) { oi(o, x)
+			oi(o, long(boxes.entity_of(c.leases, c.level, c.places, x).index))
+			ov(o, sc.place(s_, x))
+			oi(o, sc.user(s_, x)) }
+		say(o, "\n") }
+}
+
+fn main() {
+	let k = args()[0]
+	let all: [str] = []
+	var st: St? = none
+	for x in split(read_file(k+".script"), "\n") {
+		if x=="" { continue }
+		let t = T { p: split(x, " "), at: 1 }
+		if t.p[0]=="new" { st = fresh(t)
+			push(all, $"new {t.p[1]}\n")
+			continue }
+		let o = Out { p: [] }
+		if let c = st { line(c, t, t.p[0], o) }
+		push(all, join(o.p, ""))
+	}
+	write_file(k+".new", join(all, ""))
+}
+fn skipped(t: T) -> int { let a = i(t)
+	let b_ = i(t)
+	return -9+0*(a+b_) }
+
+fn same(a, b: boxes.BoxAsset) -> bool = a.asset==b.asset&&a.revision==b.revision&&a.x==b.x&&a.y==b.y&&a.z==b.z
+fn concat_without(l: [ecs.Entity], j: int) -> [ecs.Entity] { let out: [ecs.Entity] = []
+	for k in 0..len(l) { if k!=j { push(out, l[k]) } }
+	return out }

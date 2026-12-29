@@ -1,0 +1,639 @@
+// PULSE, the flight recorder of a game: what the last frames took and what the game did in them. It keeps some frames before a slow one and some after
+// it, then stops, and tells them as lines of JSON. Nothing here goes into the state of the game.
+// Names are plain letters without paths; a wrong one is refused, not shortened.
+
+// ---- Names ----
+
+// A name takes 64 bytes: its letters, and how many there are in the last one.
+const NAME = 64
+
+fn name(names: [u8], at: int, id: str) -> bool {
+	names[at*NAME+63] = 0
+	if len(id)==0||len(id)>=NAME { return false }
+	for i in 0..len(id) {
+		let c = id[i]
+		if !(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='.'||c=='-') { return false }
+	}
+	for i in 0..len(id) { names[at*NAME+i] = id[i] }
+	names[at*NAME+63] = len(id)
+	return true
+}
+
+// Which of `count` names is this one, -1 if none.
+fn _find(names: [u8], from, count: int, id: str) -> int {
+	for i in from..from+count {
+		if int(names[i*NAME+63])!=len(id) { continue }
+		var same = true
+		for k in 0..len(id) { if names[i*NAME+k]!=id[k] {
+			same = false
+			break
+		} }
+		if same { return i }
+	}
+	return -1
+}
+
+fn _name_at(names: [u8], at: int) -> str = str(names[at..at+int(names[at+63])])
+
+const EVENTS = 8
+const SCOPES = 32
+const RESOURCES = 4
+
+
+fn _finite(v: f64) -> bool = v-v==0.0
+
+
+// ---- One frame ----
+
+// Its whole numbers.
+const FRAME = 0
+const SERIAL = 1
+const TICK = 2
+const KNOWN = 3
+const ROUTE = 4
+const SHADOWS = 5
+const POSTFX = 6
+const TEXTURES = 7
+const STREAMING = 8 // types and variants that are waited for, stalls, textures of the card
+const MEMORY = 12 // of the process, still free, of textures, of buffers, textures and buffers of an unknown size
+const SIZE = 18 // of the picture
+const SCOPES_USED = 20
+const EVENTS_USED = 21
+const RESOURCES_USED = 22
+const RESOURCE = 23
+const WHOLE = 27
+// Its other numbers.
+const SECONDS = 0
+const MS = 1
+const BODY = 2
+const EYE = 3
+const YAW = 6
+const LOD = 7
+const PACING = 8
+const POSE = 10 // target, distance, pitch, yaw, angle of view, near, far, half height, aspect, shift
+const SCOPE_MS = 23
+const RESOURCE_MS = 55
+const REAL = 59
+// Its names: region, project, map, events, scopes.
+const NAMES = 43
+
+// Bits of KNOWN.
+const K_SERIAL = 1
+const K_TICK = 2
+const K_BODY = 4
+const K_STARTUP = 8
+const K_CAMERA = 16
+const K_CALLBACK = 32
+const K_POSE = 64
+const K_ORTHO = 128
+const K_ROUTE = 256
+const K_SHADOWS = 512
+const K_POSTFX = 1024
+const K_LOD = 2048
+const K_TEXTURES = 4096
+const K_PACING = 8192
+const K_STREAMING = 16384
+const K_CARD_TEXTURES = 32768
+const K_MEMORY = 65536 // and the five bits above it
+
+struct Frame {
+	w: [u64] // WHOLE
+	r: [f64] // REAL
+	names: [u8] // NAMES
+}
+
+fn frame() -> Frame = Frame { w: array(WHOLE, 0), r: array(REAL, 0.0), names: array(NAMES*NAME, 0) }
+
+// Says a number that a frame may lack; `bit` is one of K_.
+fn know(f: Frame, bit, at: int, v: u64) {
+	f.w[at] = v
+	f.w[KNOWN] = f.w[KNOWN]|u64(bit)
+}
+
+const REGION = 0
+const PROJECT = 1
+const MAP = 2
+
+// Something that happened in the frame. False if there is no room for it.
+fn event(f: Frame, id: str) -> bool {
+	let n = int(f.w[EVENTS_USED])
+	if _find(f.names, 3, n, id)>=0 { return true }
+	if n==EVENTS||!name(f.names, 3+n, id) { return false }
+	f.w[EVENTS_USED] = u64(n+1)
+	return true
+}
+
+// Milliseconds of a part of the frame; the same part adds up.
+fn scope(f: Frame, id: str, took: f64) -> bool {
+	if !_length(took) { return false }
+	let n = int(f.w[SCOPES_USED])
+	let first = 3+EVENTS
+	let i = _find(f.names, first, n, id)
+	if i>=0 {
+		let sum = f.r[SCOPE_MS+i-first]+took
+		if !_finite(sum) { return false }
+		f.r[SCOPE_MS+i-first] = sum
+		return true
+	}
+	if n==SCOPES||!name(f.names, first+n, id) { return false }
+	f.r[SCOPE_MS+n] = took
+	f.w[SCOPES_USED] = u64(n+1)
+	return true
+}
+
+const PREPARE = 0
+const LOAD = 1
+const WAIT = 2
+
+// Work for a type of things. At most four are kept: first those a frame waited for, then the slower ones.
+// A row is the kind, the type and how often, one above the other.
+fn resource(f: Frame, kind, type_: int, took: f64) -> bool {
+	if !_length(took)||kind<0||kind>WAIT { return false }
+	let n = int(f.w[RESOURCES_USED])
+	let key = u64(kind)<<48|u64(type_)<<32
+	for i in 0..n {
+		let row = f.w[RESOURCE+i]
+		if row>>32!=key>>32 { continue }
+		if (row&4294967295)==4294967295||!_finite(f.r[RESOURCE_MS+i]+took) { return false }
+		f.r[RESOURCE_MS+i] += took
+		f.w[RESOURCE+i] = row+1
+		return true
+	}
+	var at = n
+	if n<RESOURCES { f.w[RESOURCES_USED] = u64(n+1) } else {
+		at = 0
+		for i in 1..n { if _less(f, i, f.w[RESOURCE+at], f.r[RESOURCE_MS+at]) { at = i } }
+		if !_less(f, at, key, took) { return false }
+	}
+	f.w[RESOURCE+at] = key|1
+	f.r[RESOURCE_MS+at] = took
+	return true
+}
+
+fn _less(f: Frame, i: int, other: u64, ms: f64) -> bool {
+	let waits = f.w[RESOURCE+i]>>48==u64(WAIT)
+	let other_waits = other>>48==u64(WAIT)
+	return waits!=other_waits ? other_waits : f.r[RESOURCE_MS+i]<ms
+}
+
+fn _has(w: [u64], bit: int) -> bool = (w[KNOWN]&u64(bit))!=0
+
+fn _within(v: f64, most: f32) -> bool = abs(v)<=f64(most)
+
+// Is this a camera that looks at a point? `p` as at POSE.
+fn pose_good(p: [f64], at: int, wide, high: long) -> bool {
+	for i in 0..3 { if !_within(p[at+i], 1e8) { return false } }
+	return wide>0&&wide<=65536&&high>0&&high<=65536&&p[at+3]>0.0&&_within(p[at+3], 1e8)&&_within(p[at+4], 1.571)&&_within(p[at+5], 1e6)&&
+		p[at+6]>=f64(f32(0.001))&&_within(p[at+6], 3.141)&&p[at+7]>=f64(f32(1e-6))&&p[at+7]<p[at+8]&&_within(p[at+8], 1e10)&&
+		p[at+9]>=0.0&&_within(p[at+9], 1e8)&&p[at+10]>=0.0&&_within(p[at+10], 128.0)&&_within(p[at+11], 16.0)&&_within(p[at+12], 16.0)
+}
+
+fn _length(v: f64) -> bool = _finite(v)&&v>=0.0
+
+fn _frame_good(w: [u64], r: [f64]) -> bool {
+	if !_length(r[MS])||!_length(r[SECONDS]) { return false }
+	let body = _has(w, K_BODY)
+	if body&&!_length(r[BODY]) { return false }
+	if _has(w, K_POSE)&&(!_has(w, K_CAMERA)||!pose_good(r, POSE, long(w[SIZE]), long(w[SIZE+1]))) { return false }
+	if _has(w, K_ROUTE)&&!_has(w, K_POSE) { return false }
+	if _has(w, K_SHADOWS)&&w[SHADOWS]>3||_has(w, K_POSTFX)&&w[POSTFX]>3 { return false }
+	if _has(w, K_LOD)&&!(r[LOD]>=f64(f32(0.05))&&r[LOD]<=4.0) { return false }
+	if _has(w, K_TEXTURES)&&(w[TEXTURES]<1||w[TEXTURES]>3) { return false }
+	if _has(w, K_PACING) {
+		// The parts of a frame make up the whole.
+		if !body||!_length(r[PACING])||!_length(r[PACING+1])||abs(r[BODY]+r[PACING]+r[PACING+1]-r[MS])>1e-6*max(1.0, r[MS]) { return false }
+	}
+	return !_has(w, K_CAMERA)||_finite(r[YAW])&&_finite(r[EYE])&&_finite(r[EYE+1])&&_finite(r[EYE+2])
+}
+
+// ---- The recorder ----
+
+// Its whole numbers.
+const ACTIVE = 0
+const ROOM = 1
+const BEFORE = 2
+const AFTER = 3
+const FIRST = 4
+const COUNT = 5
+const WHY = 6
+const AT = 7 // place of the frame that stopped it
+const MARKED = 8
+const HAS_SERIAL = 9
+const LAST_SERIAL = 10
+const SEEN = 11 // frames without those of the start, and those of them with memory
+const SEEN_MEMORY = 12
+const SEEN_FRAMES = 13 // first and last; with memory first, last and the one with the most
+const SEEN_BYTES = 18 // of the last three
+const STATE = 21
+// Its other numbers.
+const LIMIT = 0
+const SEEN_TIMES = 1 // as SEEN_FRAMES
+const EARLY = 6
+const WINDOW = 120
+const LATE = 126
+const TIMES = 246
+
+const MOST = 8192 // frames, with the one that stops it
+
+const NOTHING = 0
+const SLOW = 1
+const BY_HAND = 2
+
+struct Flight {
+	s: [u64] // STATE
+	t: [f64] // TIMES
+	whole: [u64] // for each frame WHOLE, then the time on the card known or not
+	real: [f64] // for each frame REAL, then the time on the card
+	names: [u8] // for each frame NAMES
+}
+
+const SLOT_WHOLE = 28
+const SLOT_REAL = 60
+const SLOT_NAMES = 2752
+
+// The names of a frame with that many parts.
+fn _copy(to: [u8], at: int, from: [u8], start: int, parts: u64) {
+	let n = (3+EVENTS+int(parts))*NAME
+	assert at+n<=len(to)&&start+n<=len(from)
+	unchecked { for i in 0..n { to[at+i] = from[start+i] } }
+}
+
+fn _slot(f: Flight, i: int) -> int = int((f.s[FIRST]+u64(i))%f.s[ROOM])
+
+// Nothing if so many frames cannot be kept. `limit`: milliseconds of a slow frame, 0 to wait for `mark` alone.
+fn start(before, after: long, limit: f64) -> Flight? {
+	if before<0||after<0||before>=MOST||after>=MOST-before||!_length(limit) { return none }
+	let room = int(before+1+after)
+	let f = Flight { s: array(STATE, 0), t: array(TIMES, 0.0), whole: array(room*SLOT_WHOLE, 0), real: array(room*SLOT_REAL, 0.0), names: array(room*SLOT_NAMES, 0) }
+	f.s[ACTIVE] = 1
+	f.s[ROOM] = u64(room)
+	f.s[BEFORE] = u64(before)
+	f.s[AFTER] = u64(after)
+	f.t[LIMIT] = limit
+	return f
+}
+
+fn stop(f: Flight) { f.s[ACTIVE] = 0 }
+
+// Stops at the next frame that is taken; a second time never moves the window.
+fn mark(f: Flight) -> bool {
+	let s = f.s
+	if s[ACTIVE]==0||s[WHY]!=0||s[MARKED]!=0 { return false }
+	s[MARKED] = 1
+	return true
+}
+
+fn record(f: Flight, x: Frame) -> bool {
+	let s = f.s
+	let w = x.w
+	let r = x.r
+	if s[ACTIVE]==0||!_frame_good(w, r) { return false }
+	let serial = _has(w, K_SERIAL)
+	if serial&&s[HAS_SERIAL]!=0&&w[SERIAL]<=s[LAST_SERIAL] { return false }
+	if s[COUNT]>0 {
+		let last = _slot(f, int(s[COUNT])-1)
+		if w[FRAME]<=f.whole[last*SLOT_WHOLE+FRAME]||r[SECONDS]<f.real[last*SLOT_REAL+SECONDS] { return false }
+	}
+	if serial {
+		s[HAS_SERIAL] = 1
+		s[LAST_SERIAL] = w[SERIAL]
+	}
+	// The room for what comes after is kept even when the frames before have gone round.
+	if s[WHY]==0&&s[COUNT]>s[BEFORE] {
+		s[FIRST] = (s[FIRST]+1)%s[ROOM]
+		s[COUNT] -= 1
+	}
+	let at = _slot(f, int(s[COUNT]))
+	for i in 0..WHOLE { f.whole[at*SLOT_WHOLE+i] = w[i] }
+	f.whole[at*SLOT_WHOLE+WHOLE] = 0
+	for i in 0..REAL { f.real[at*SLOT_REAL+i] = r[i] }
+	_copy(f.names, at*SLOT_NAMES, x.names, 0, w[SCOPES_USED])
+	let startup = _has(w, K_STARTUP)
+	if !startup { _see(f, w, r) }
+	if s[WHY]==0&&(s[MARKED]!=0||!startup&&f.t[LIMIT]>0.0&&r[MS]>f.t[LIMIT]) {
+		s[AT] = s[COUNT]
+		s[WHY] = s[MARKED]!=0 ? u64(BY_HAND) : u64(SLOW)
+	}
+	s[COUNT] += 1
+	if s[WHY]!=0&&s[COUNT]==s[AT]+1+s[AFTER] { s[ACTIVE] = 0 }
+	return true
+}
+
+fn _point(f: Flight, i: int, frame: u64, time: f64) {
+	f.s[SEEN_FRAMES+i] = frame
+	f.t[SEEN_TIMES+i] = time
+}
+
+fn _see(f: Flight, w: [u64], r: [f64]) {
+	let n = f.s[SEEN]
+	_point(f, 1, w[FRAME], r[SECONDS])
+	if n==0 { _point(f, 0, w[FRAME], r[SECONDS]) }
+	if n<u64(WINDOW) { f.t[EARLY+int(n)] = r[MS] }
+	f.t[LATE+int(n%u64(WINDOW))] = r[MS]
+	f.s[SEEN] = n+1
+	if !_has(w, K_MEMORY) { return }
+	let bytes = w[MEMORY]
+	for i in 0..3 {
+		if i==0&&f.s[SEEN_MEMORY]!=0||i==2&&f.s[SEEN_MEMORY]!=0&&bytes<=f.s[SEEN_BYTES+2] { continue }
+		_point(f, 2+i, w[FRAME], r[SECONDS])
+		f.s[SEEN_BYTES+i] = bytes
+	}
+	f.s[SEEN_MEMORY] += 1
+}
+
+// The time of a frame on the card, which may come after the recorder stopped.
+fn record_card(f: Flight, serial: u64, ms: f64) -> bool {
+	if !_length(ms) { return false }
+	for i in 0..int(f.s[COUNT]) {
+		let at = _slot(f, int(f.s[COUNT])-1-i)
+		let w = at*SLOT_WHOLE
+		if (f.whole[w+KNOWN]&u64(K_SERIAL))==0||f.whole[w+SERIAL]>serial { continue }
+		if f.whole[w+SERIAL]!=serial||f.whole[w+WHOLE]!=0 { return false }
+		f.whole[w+WHOLE] = 1
+		f.real[at*SLOT_REAL+REAL] = ms
+		return true
+	}
+	return false
+}
+
+// The last frames of `f` go into `to`, which has stopped and has room of its own.
+fn snapshot(f, to: Flight) -> bool {
+	if to.s[ACTIVE]!=0||to.s[ROOM]==0||f.s[COUNT]==0 { return false }
+	let count = min(f.s[COUNT], to.s[ROOM])
+	let gone = f.s[COUNT]-count
+	for i in 0..int(count) {
+		let at = _slot(f, i+int(gone))
+		for k in 0..SLOT_WHOLE { to.whole[i*SLOT_WHOLE+k] = f.whole[at*SLOT_WHOLE+k] }
+		for k in 0..SLOT_REAL { to.real[i*SLOT_REAL+k] = f.real[at*SLOT_REAL+k] }
+		_copy(to.names, i*SLOT_NAMES, f.names, at*SLOT_NAMES, f.whole[at*SLOT_WHOLE+SCOPES_USED])
+	}
+	to.s[FIRST] = 0
+	to.s[COUNT] = count
+	let seen = f.s[WHY]!=0&&f.s[AT]>=gone
+	to.s[WHY] = seen ? f.s[WHY] : u64(NOTHING)
+	to.s[AT] = seen ? f.s[AT]-gone : 0
+	for i in SEEN..STATE { to.s[i] = f.s[i] }
+	for i in SEEN_TIMES..TIMES { to.t[i] = f.t[i] }
+	return true
+}
+
+// ---- Lines of JSON ----
+
+fn number(v: f64) -> str {
+	let s = str(v)
+	return ends_with(s, ".0") ? s[0..len(s)-2] : s
+}
+
+// What the memory of a process is called depends on the system.
+fn _memory(line: [str], w: [u64], at: int, metric: str) {
+	let names = [metric, "availableBytes", "textureBytes", "bufferBytes", "unknownTextures", "unknownBuffers"]
+	var some_ = false
+	for i in 0..6 {
+		if (w[at+KNOWN]&u64(K_MEMORY<<i))==0 { continue }
+		push(line, (some_ ? ",\"" : ",\"memory\":{\"")+names[i]+"\":"+str(w[at+MEMORY+i]))
+		some_ = true
+	}
+	if some_ { push(line, "}") }
+}
+
+let _KINDS = ["type_prepare", "type_load", "type_wait"]
+
+fn _resources(line: [str], f: Flight, w, r: int) {
+	let n = int(f.whole[w+RESOURCES_USED])
+	if n==0 { return }
+	push(line, ",\"resources\":[")
+	for i in 0..n {
+		let row = f.whole[w+RESOURCE+i]
+		push(line, (i>0 ? "," : "")+"{\"kind\":\""+_KINDS[int(row>>48)]+"\",\"id\":\"type."+str(row>>32&65535)+"\",\"count\":"+str(row&4294967295)+
+			",\"ms\":"+number(f.real[r+RESOURCE_MS+i])+"}")
+	}
+	push(line, "]")
+}
+
+// The time that 95 of 100 frames of a window stay below.
+fn _most_of(f: Flight, from: int) -> str {
+	let v = f.t[from..from+WINDOW]
+	sort(v)
+	return number(v[(WINDOW*95+99)/100-1])
+}
+
+fn _history(line: [str], f: Flight, frame: u64, metric: str) {
+	let s = f.s
+	let t = f.t
+	if s[SEEN]==0||s[SEEN_FRAMES+1]!=frame { return }
+	if s[SEEN]>=u64(2*WINDOW) {
+		push(line, ",\"frameHistory\":{\"frames\":"+str(s[SEEN])+",\"windowFrames\":"+str(WINDOW)+",\"firstP95Ms\":"+_most_of(f, EARLY)+
+			",\"lastP95Ms\":"+_most_of(f, LATE)+",\"firstTime\":"+number(t[SEEN_TIMES])+",\"lastTime\":"+number(t[SEEN_TIMES+1])+
+			",\"firstFrame\":"+str(s[SEEN_FRAMES])+",\"lastFrame\":"+str(s[SEEN_FRAMES+1])+"}")
+	}
+	if s[SEEN_MEMORY]==0 { return }
+	push(line, ",\"memoryHistory\":{\"metric\":\""+metric+"\",\"samples\":"+str(s[SEEN_MEMORY]))
+	let which = ["first", "last", "peak"]
+	for i in 0..3 { push(line, ",\""+which[i]+"Bytes\":"+str(s[SEEN_BYTES+i])) }
+	for i in 0..3 { push(line, ",\""+which[i]+"Time\":"+number(t[SEEN_TIMES+2+i])) }
+	for i in 0..3 { push(line, ",\""+which[i]+"Frame\":"+str(s[SEEN_FRAMES+2+i])) }
+	push(line, "}")
+}
+
+fn _numbers(r: [f64], at, count: int) -> str {
+	var s = ""
+	for i in 0..count { s += (i>0 ? "," : "")+number(r[at+i]) }
+	return s
+}
+
+fn _pose(line: [str], r: [f64], p: int, ortho: bool, wide, high: u64) {
+	push(line, ",\"pose\":{\"v\":1,\"target\":["+_numbers(r, p, 3)+"],\"distance\":"+number(r[p+3])+",\"pitch\":"+number(r[p+4])+",\"yaw\":"+number(r[p+5])+
+		",\"fovY\":"+number(r[p+6])+",\"ortho\":"+(ortho ? "true" : "false")+",\"near\":"+number(r[p+7])+",\"far\":"+number(r[p+8])+
+		",\"halfHeight\":"+number(r[p+9])+",\"aspect\":"+number(r[p+10])+",\"shift\":["+_numbers(r, p+11, 2)+"],\"size\":["+str(wide)+","+str(high)+"]}")
+}
+
+// One frame of those that are kept, the oldest first; with the line of the card if its time is known.
+fn told(f: Flight, i: int, metric: str) -> str {
+	let slot = _slot(f, i)
+	let w = slot*SLOT_WHOLE
+	let r = slot*SLOT_REAL
+	let n = slot*SLOT_NAMES
+	let v = f.whole
+	let known = v[w+KNOWN]
+	let bits = [K_SERIAL, K_BODY, K_STARTUP, K_TICK, K_CALLBACK, K_CAMERA, K_ROUTE, K_SHADOWS, K_POSTFX, K_LOD, K_TEXTURES, K_PACING, K_STREAMING, K_CARD_TEXTURES, K_POSE,
+		K_ORTHO]
+	let has = map(bits, bit => (known&u64(bit))!=0)
+	let line: [str] = []
+	push(line, "{\"f\":"+str(v[w+FRAME]))
+	if has[0] { push(line, ",\"serial\":"+str(v[w+SERIAL])) }
+	push(line, ",\"t\":"+number(f.real[r+SECONDS])+",\"ms\":"+number(f.real[r+MS]))
+	if has[1] { push(line, ",\"body\":"+number(f.real[r+BODY])) }
+	push(line, ",\"startup\":"+(has[2] ? "true" : "false")+",\"s\":{")
+	for k in 0..int(v[w+SCOPES_USED]) {
+		push(line, (k>0 ? ",\"" : "\"")+_name_at(f.names, n+(3+EVENTS+k)*NAME)+"\":"+number(f.real[r+SCOPE_MS+k]))
+	}
+	push(line, "},\"ctx\":{\"events\":[")
+	for k in 0..int(v[w+EVENTS_USED]) { push(line, (k>0 ? ",\"" : "\"")+_name_at(f.names, n+(3+k)*NAME)+"\"") }
+	push(line, "]")
+	if has[3] { push(line, ",\"tick\":"+str(v[w+TICK])) }
+	let region = _name_at(f.names, n)
+	if region!="" { push(line, ",\"region\":\""+region+"\"") }
+	if has[4] { push(line, ",\"serialDomain\":\"callback\"") }
+	let project = _name_at(f.names, n+NAME)
+	let map_ = _name_at(f.names, n+2*NAME)
+	if project!=""&&map_!="" { push(line, ",\"mapIdentity\":\""+map_+"\",\"projectIdentity\":\""+project+"\"") }
+	if has[5] { push(line, ",\"eye\":["+_numbers(f.real, r+EYE, 3)+"],\"yaw\":"+number(f.real[r+YAW])) }
+	if has[6] { push(line, ",\"routeFrame\":"+str(v[w+ROUTE])) }
+	if has[7] { push(line, ",\"shadows\":"+str(v[w+SHADOWS])) }
+	if has[8] { push(line, ",\"postfx\":"+str(v[w+POSTFX])) }
+	if has[9] { push(line, ",\"lod\":"+number(f.real[r+LOD])) }
+	if has[10] { push(line, ",\"textures\":"+str(v[w+TEXTURES])) }
+	if has[11] { push(line, ",\"pacing\":{\"endFrameMs\":"+number(f.real[r+PACING])+",\"nextFrameMs\":"+number(f.real[r+PACING+1])+"}") }
+	if has[12] {
+		push(line, ",\"streaming\":{\"pendingTypes\":"+str(v[w+STREAMING])+",\"pendingVariants\":"+str(v[w+STREAMING+1])+",\"stalls\":"+str(v[w+STREAMING+2])+
+			(has[13] ? ",\"gpuTextures\":"+str(v[w+STREAMING+3]) : "")+"}")
+	}
+	_memory(line, v, w, metric)
+	_resources(line, f, w, r)
+	_history(line, f, v[w+FRAME], metric)
+	if has[14] { _pose(line, f.real, r+POSE, has[15], v[w+SIZE], v[w+SIZE+1]) }
+	push(line, "}")
+	if f.s[WHY]!=0&&u64(i)==f.s[AT] { push(line, ",\"trigger\":\""+(f.s[WHY]==u64(BY_HAND) ? "manual" : "threshold")+"\"") }
+	push(line, "}\n")
+	if v[w+WHOLE]!=0 { push(line, "{\"gpu\":"+str(v[w+SERIAL])+",\"ms\":"+number(f.real[r+REAL])+",\"p\":{}}\n") }
+	return join(line, "")
+}
+
+// ---- Whose work it was ----
+
+const O_SYSTEM = 0
+const O_SIM = 1
+const O_VIEW = 2
+const O_UI = 3
+const O_TYPE = 4
+
+// Work of one frame by its owners: systems, functions of Lua, types of things.
+struct Owners {
+	kinds, ids: [[u64]] // kind and line in one number
+	ms: [[f64]]
+	calls: int
+	left_out: bool
+}
+
+const _CALLS = 2048 // a frame may run a great many; the rest goes without a clock
+
+fn owners() -> Owners = Owners { kinds: [[], [], []], ids: [[], [], []], ms: [[], [], []], calls: 0, left_out: false }
+
+// May one more call be measured?
+fn admit(o: Owners) -> bool {
+	if o.calls==_CALLS {
+		o.left_out = true
+		return false
+	}
+	o.calls += 1
+	return true
+}
+
+// For a system `id` is the fingerprint of its name, for Lua that of its file, else the number of the type.
+fn owe(o: Owners, kind, line: int, id: u64, took: f64) {
+	let part = kind==O_SYSTEM ? 0 : kind==O_TYPE ? 2 : 1
+	let key = u64(kind)<<32|u64(line)
+	let ids = o.ids[part]
+	for i in 0..len(ids) {
+		if ids[i]!=id||o.kinds[part][i]!=key { continue }
+		o.ms[part][i] += took
+		return
+	}
+	if len(ids)==(part==0 ? 96 : part==1 ? 64 : 32) {
+		o.left_out = true
+		return
+	}
+	push(o.kinds[part], key)
+	push(ids, id)
+	push(o.ms[part], took)
+}
+
+fn hex(v: u64) -> str {
+	let out: [u8] = array(16, 0)
+	for i in 0..16 { out[i] = "0123456789abcdef"[int(v>>4*(15-i)&15)] }
+	return str(out)
+}
+
+fn fingerprint(s: str) -> u64 {
+	var h: u64 = 14695981039346656037
+	for i in 0..len(s) { h = (h^u64(s[i]))*1099511628211 }
+	return h
+}
+
+// The slowest owners become parts of the frame. Names of systems are told only if they are among `public_`, others as a number.
+fn tell_owners(o: Owners, f: Frame, public_: [str]) {
+	let most = [4, 3, 2]
+	for part in 0..3 {
+		let ids = o.ids[part]
+		let gone: [bool] = array(len(ids), false)
+		for _ in 0..min(most[part], len(ids)) {
+			var at = -1
+			for i in 0..len(ids) { if !gone[i]&&(at<0||_before(o.kinds[part], ids, o.ms[part], i, at)) { at = i } }
+			gone[at] = true
+			let key = o.kinds[part][at]
+			if !scope(f, _owner(int(key>>32), ids[at], key&4294967295, public_), o.ms[part][at]) { o.left_out = true }
+		}
+	}
+	if o.left_out { let _ = event(f, "source_limit") }
+}
+
+fn _before(kinds, ids: [u64], ms: [f64], a, b: int) -> bool {
+	if ms[a]!=ms[b] { return ms[a]>ms[b] }
+	if kinds[a]>>32!=kinds[b]>>32 { return kinds[a]<kinds[b] }
+	return ids[a]!=ids[b] ? ids[a]<ids[b] : kinds[a]<kinds[b]
+}
+
+fn _owner(kind: int, id, line: u64, public_: [str]) -> str {
+	if kind==O_TYPE { return "resource.type."+str(id) }
+	if kind!=O_SYSTEM { return (kind==O_SIM ? "lua.sim." : kind==O_VIEW ? "lua.view." : "lua.ui.")+hex(id)+".L"+str(line) }
+	for name in public_ { if len(name)<=59&&fingerprint(name)==id { return "ecs."+name } }
+	return "ecs.id."+hex(id)
+}
+
+// Is this the name of a file of Lua inside the game?
+fn lua_file(path: str) -> bool {
+	if len(path)>256||!ends_with(path, ".lua") { return false }
+	for i in 0..len(path) {
+		let c = path[i]
+		if c<32||c==127||c=='\\'||c==':' { return false }
+	}
+	for part in split(path, "/") { if part==""||part=="."||part==".." { return false } }
+	return true
+}
+
+test "names and parts" {
+	let f = frame()
+	assert scope(f, "sim", 2.0)&&scope(f, "sim", 1.5)&&!scope(f, "a/b", 1.0)&&!scope(f, "", 1.0)&&event(f, "rain")&&!event(f, "a b")
+	assert f.w[SCOPES_USED]==1&&f.r[SCOPE_MS]==3.5
+	assert lua_file("a/b.lua")&&!lua_file("/b.lua")&&!lua_file("a/../b.lua")&&!lua_file("c:/b.lua")
+	assert hex(fingerprint(""))=="cbf29ce484222325"
+}
+
+test "a slow frame stops it" {
+	assert start(MOST, 0, 0.0)==none
+	match start(2, 1, 20.0) {
+		some(f) => {
+			for i in 0..6 {
+				let x = frame()
+				x.w[FRAME] = u64(i)
+				x.r[SECONDS] = f64(i)
+				x.r[MS] = i==4 ? 30.0 : 10.0
+				assert record(f, x)&&!record(f, x)
+			}
+			assert f.s[ACTIVE]==0&&f.s[COUNT]==4&&f.s[AT]==2
+			assert told(f, 2, "rssBytes")=="{\"f\":4,\"t\":4,\"ms\":30,\"startup\":false,\"s\":{},\"ctx\":{\"events\":[]},\"trigger\":\"threshold\"}\n"
+		}
+		none => { assert false }
+	}
+}
+
+test "owners" {
+	let f = frame()
+	let o = owners()
+	for i in 0..2048 { if admit(o) { owe(o, O_TYPE, 0, u64(i%40), 1.0) } }
+	assert !admit(o)
+	owe(o, O_SYSTEM, 0, fingerprint("economy"), 3.0)
+	owe(o, O_SYSTEM, 0, fingerprint("private.mod"), 2.0)
+	tell_owners(o, f, ["economy"])
+	assert f.w[SCOPES_USED]==4&&f.w[EVENTS_USED]==1&&_name_at(f.names, 11*NAME)=="ecs.economy"&&_name_at(f.names, 12*NAME)=="ecs.id.c0576ab04a4abdfa"
+}

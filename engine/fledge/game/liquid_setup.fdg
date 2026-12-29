@@ -1,0 +1,108 @@
+// The liquids of a map ("liqua", docs/liqua.md) in a match: volumes, their nozzles and drains, zones of particles in the waters of the map, and the
+// flood that they trade with. Only a map that has liquids gets their systems and their part of saves and checksums.
+use ecs
+use ecs_world
+use game/game
+use game/game_core
+use game/match_run
+use game/match_start as start
+use game/num
+use game/pairs
+use game/persistent_ecs
+use game/vec
+use game_data as data
+use game_rows as doc
+use liquid_plan
+use liquid_world
+use rules_doc
+use water_files
+use water_world
+
+const _SPLIT: long = 120 // steps of a liquid in a second, about
+
+// A part of the view: it runs around the camera of whoever looks, never in the match.
+fn _is_view(p: liquid_plan.Plan[num.Num]) -> bool = p.zone!=none&&p.by_camera
+
+fn setup(s: start.Start, run: match_run.Run) -> ! {
+	let g = s.g
+	let b = s.r.b
+	let at = start.part(s, "liqua")
+	let plans = liquid_plan.section(b.doc, at, num.zero())?
+	if all(plans, p => _is_view(p)) { return }
+	let waters = water_world.waters_on(g.world, num.zero())
+	let h = liquid_world.liquids_on(g.world, waters, num.zero())
+	g.liquids = h
+	for p in liquid_world.parts(h) { persistent_ecs.part(run.parts, p, persistent_ecs.COMPONENT) }
+	for p in liquid_world.before(h) { persistent_ecs.older_part(run.parts, p, persistent_ecs.COMPONENT) }
+	// nothing in a match has the free place that a body in a liquid needs
+	match_run.add(run, "liqua.step", false, g => liquid_world.tick(h, e => none, none))
+	let nereid = any(plans, p => p.nereid&&!_is_view(p))
+	let zones = any(plans, p => p.zone!=none&&!_is_view(p))
+	let floods = filter(plans, p => p.flood!=none)
+	if nereid||zones||len(floods)>0 { for p in water_world.parts(waters) { persistent_ecs.part(run.parts, p, persistent_ecs.COMPONENT) } }
+	if nereid {
+		persistent_ecs.part(run.parts, liquid_world.handover_part(h), persistent_ecs.COMPONENT)
+		match_run.add(run, "liqua.nereid", false, g => liquid_world.hand_over(h))
+	}
+	if zones {
+		persistent_ecs.part(run.parts, liquid_world.zone_part(h), persistent_ecs.COMPONENT)
+		match_run.add(run, "liqua.zone", false, g => liquid_world.tick_zones(h, e => none))
+	}
+	let rate = max(g.tick_rate, 1)
+	var source = ecs.nobody()
+	if zones||len(floods)>0 {
+		var from: long = -1
+		for p in floods { if let f = p.flood { from = f.surface } }
+		source = _waters(s, waters, from, zones&&rules_doc.text(b, s.map_, "terrainWaterSource", "")=="nereidWater")?
+	}
+	if len(floods)>0 {
+		if source.index<0 { fail("liqua.flood.surfaceId: missing or disabled NEREID body") }
+		persistent_ecs.part(run.parts, water_world.flood_part(waters), persistent_ecs.RESOURCE)
+		persistent_ecs.older_part(run.parts, water_world.flood_before(waters), persistent_ecs.RESOURCE)
+		persistent_ecs.part(run.parts, liquid_world.trade_part(h), persistent_ecs.COMPONENT)
+		match_run.add(run, "liqua.flood", false, g => liquid_world.trade(h))
+		let ms = int(max(1, (1000+rate/2)/rate))
+		match_run.add(run, "nereid.route", false, g => _route(g, waters, ms))
+	}
+	let authored = rules_doc.items(b, rules_doc.at(b, at, "volumes"))
+	let size = start.part(s, "size")
+	let is_size = size.row>=0&&doc.kind_of(b.doc, size)==data.LIST
+	let wide = is_size ? num.of(start.whole_at(s, size, 0)?) : num.zero()
+	let deep = is_size ? num.of(start.whole_at(s, size, 1)?) : num.zero()
+	for i in 0..len(plans) {
+		let p = plans[i]
+		if _is_view(p) { continue }
+		if rules_doc.is_null(b, rules_doc.at(b, authored[i], "substeps")) { p.substeps = int(min(max((_SPLIT+rate/2)/rate, 1), 8)) }
+		p.s.dt = num.ratio(1, rate*p.substeps)
+		liquid_plan.limit(p, wide, deep)
+		if p.terrain { liquid_plan.lay_ground(p, (x, z) => game_core.ground_height(g, vec.V3 { x, y: num.zero(), z })) }
+	}
+	for p in plans {
+		if _is_view(p) { continue }
+		if (liquid_plan.spawn_all(h, p, nereid, source)?).index<0 { fail("liqua.volumes "+p.id+": the solver refuses these parameters") }
+	}
+	return
+}
+
+fn _route(g: game.Game, waters: water_world.Waters[num.Num], ms: int) {
+	if let _ = water_world.route(waters, g.tick, water_world.usual_rules(ms)) {} else why { pairs.stop(why) }
+}
+
+// The waters of the map as bodies: all for the zones, else only surface `from`, which a flood is filled from. Gives that one, if it is sound.
+fn _waters(s: start.Start, waters: water_world.Waters[num.Num], from: long, all: bool) -> ecs.Entity! {
+	let d = s.r.b.doc
+	let at = start.part(s, "nereidWater")
+	var source = ecs.nobody()
+	if from<0&&!all||at.row<0||doc.kind_of(d, at)!=data.OBJECT { return source }
+	let list = doc.value_of(d, at, "surfaces")
+	if list.row<0||doc.kind_of(d, list)!=data.LIST { return source }
+	for n in water_files.stands(d, num.zero(), at)? {
+		let chosen = from>=0&&(n[0]==n[0] ? long(n[0]) : long(0))==from
+		if !chosen&&!all { continue }
+		let e = ecs_world.create(waters.w.entities)
+		let b = water_world.body_of(n, num.zero())
+		ecs_world.put(waters.bodies, e, b)
+		if chosen&&water_world.sound(b) { source = e }
+	}
+	return source
+}

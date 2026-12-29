@@ -1,0 +1,42 @@
+use game_data as data
+use live_layers as layers
+use plant_focus as focus
+use scene_list as list
+
+@export(try37_nested) fn nested(refs, parents, shut: [long]) -> str = join(map(list.nested(refs, parents, shut), p => $"{p.row}/{p.parent}/{p.depth}/{p.children}"), " ")
+
+@export(try37_groups) fn groups(s: str, key: str, own: [str]) -> str! = join(map(list.groupings(data.parse(s)?), g => g.title+":"+join(g.by, ",")), "|")+"\n"+join(list.labels(key, own, "v"+key), " ")
+
+@export(try37_fit) fn fit(s: str, most: int) -> str! {
+	let x = data.parse(s)?
+	let done = layers.fit(x, most)
+	return str(done)+data.indented(x, -1)
+}
+
+@export(try37_payload) fn payload(count: int, names, all: [str]) -> str! {
+	let p = layers.payload(count)
+	let out = data.new_object()
+	for i in 0..len(names) { layers.add(p, out, names[i], data.parse(all[i])?) }
+	layers.finish(p, out)
+	return data.indented(out, -1)
+}
+
+@export(try37_lines) fn lines(ops: [int]) -> str {
+	let l = layers.lines()
+	let out: [str] = []
+	for x in ops {
+		if x>=0 { layers.begin_layer(l, x) } else { for i in 0..-x { push(out, str(layers.take(l))) } }
+		push(out, $"{l.left} {l.left_in_layer} {l.dropped} {layers.share(abs(x), 3)} {layers.owners(abs(x), abs(x)%17)}")
+	}
+	return str(len(out))+"\n"+out[len(out)-1]
+}
+
+@export(try37_rank) fn rank(c: [f32], w, h: int, flat: bool, p: [f32], out: [f32]) -> bool {
+	let m = mat4(vec4(c[0], c[1], c[2], c[3]), vec4(c[4], c[5], c[6], c[7]), vec4(c[8], c[9], c[10], c[11]), vec4(c[12], c[13], c[14], c[15]))
+	let f = focus.Focus { eye: vec3(c[16], c[17], c[18]), target: vec3(c[19], c[20], c[21]), distance: c[22], opening: c[23], flat, width: w, height: h, clip: m }
+	let r = focus.rank(f, vec3(p[0], p[1], p[2]), p[3])
+	out[0] = f32(r.group)
+	out[1] = r.near
+	out[2] = r.aim
+	return focus.is_usable(f)
+}

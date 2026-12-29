@@ -1,0 +1,293 @@
+// Where each solid part in the picture was in the picture before, a row for each, so that shade kept from the last picture follows what moves
+// (prepareAoMotionRows of engine/render/Renderer3DSurfaces.cpp, MotionFrame.h, LumaWeaveAoMotionRaster.h). Only for the picture.
+// GPU-TWIN: exempt, it hands rows to the card. SIMD: exempt, looking up and a matrix for each part.
+use ao_layer
+use drawn_model
+use encoding
+use model_draft
+use model_queue
+
+const ROW_WORDS = 24 // way back to the place before, names, bits: HybridAoRigidMotionRow
+const VIEWS = 4 // whose last picture is kept
+const _SHAPES = 136 // numbers of HybridAoPreviousMorph
+const _FIXED = 128 // of them for the shapes, then five that say how they lie in the texture
+
+// How a part that bends stood.
+struct Pose {
+	world: mat4
+	joints: [f32] // drawn_model.JOINT_CELLS, or empty
+	clip: vec4 // rows of baked clips
+	clips, shapes_from: int // textures
+	shapes: [f32] // 136 numbers, or empty
+	baked: bool
+}
+
+struct _Thing {
+	model: u64
+	node, mesh, part: int
+	id: u64
+	material: int
+	shape_change, look_change: u64
+	first, count: u32
+	name: u32 // of its surface
+	world: mat4
+	pose: Pose?
+	next: int // another one with the same key, or -1
+}
+
+struct _View {
+	world, camera: u64
+	epoch, revision, view: u64
+	things: [_Thing]
+	places: {u64: int}
+}
+
+struct Moved {
+	views: [_View]
+	next_name: u32 // never given twice; 0: none are left
+	rows: [u32]
+	poses: [Pose?] // how what a row is about stood before
+	row_of: [int] // of each item, from 1; 0: none
+}
+
+fn new_moved() -> Moved = Moved { views: [], next_name: 1, rows: [], poses: [], row_of: [] }
+
+fn count(m: Moved) -> int = len(m.rows)/ROW_WORDS
+
+fn clear_rows(m: Moved) {
+	m.rows = []
+	m.poses = []
+}
+
+fn forget(m: Moved) {
+	m.views = []
+	m.next_name = 1
+	clear_rows(m)
+	m.row_of = []
+}
+
+fn pixel_bytes(a: ao_layer.AoThings) -> long = a.bent ? 16 : 8
+
+fn good_ask(a: ao_layer.AoThings) -> bool = a.world!=0&&a.camera!=0&&a.epoch!=0&&a.revision!=0&&a.view!=0&&a.rows>0&&a.rows<=(a.bent ? 4095 : 1048575)&&
+	a.target>=pixel_bytes(a)&&(!a.bent||a.bent_rows>0&&a.bent_rows<=256)
+
+// ---- places
+
+fn _finite(x: f32) -> bool = x-x==0.0
+fn _finite4(v: vec4) -> bool = _finite(v.x)&&_finite(v.y)&&_finite(v.z)&&_finite(v.w)
+fn _dot(a, b: vec4) -> f32 = a.x*b.x+a.y*b.y+a.z*b.z
+fn _volume(m: mat4) -> f32 {
+	let y = m[1]
+	let z = m[2]
+	return _dot(m[0], vec4(y.y*z.z-y.z*z.y, y.z*z.x-y.x*z.z, y.x*z.y-y.y*z.x, 0.0))
+}
+
+fn _sound(m: mat4) -> bool {
+	for i in 0..4 { if !_finite4(m[i]) { return false } }
+	let bit: f32 = 0.00001
+	if abs(m[0].w)>bit||abs(m[1].w)>bit||abs(m[2].w)>bit||abs(m[3].w-f32(1.0))>bit { return false }
+	return abs(_volume(m))>f32(0.00000001)
+}
+
+// Turned and shifted, nothing else.
+fn _stiff(m: mat4) -> bool {
+	if !_sound(m) { return false }
+	let bit: f32 = 0.001
+	return abs(_dot(m[0], m[0])-f32(1.0))<bit&&abs(_dot(m[1], m[1])-f32(1.0))<bit&&abs(_dot(m[2], m[2])-f32(1.0))<bit&&abs(_dot(m[0], m[1]))<bit&&abs(_dot(m[0], m[2]))<bit&&
+		abs(_dot(m[1], m[2]))<bit&&_volume(m)>f32(0.999)
+}
+
+// ---- parts
+
+fn _bent(it: model_queue.Item) -> bool = it.n.joints>=0||it.n.baked||it.n.shapes>=0
+
+// Parts that are drawn whole, solid and with nothing in their program that moves them.
+fn _counts(it: model_queue.Item) -> bool {
+	let n = it.n
+	let l = it.look
+	if n.id==0||n.node<0||(!n.rigid&&!_bent(it))||!n.in_view||it.stream!=none||n.bends||it.model.in_clusters||it.chosen!=none||n.card_count!=0||len(it.looks)!=0 { return false }
+	if n.colour_role!=model_queue.WHOLE||n.shadow_role==model_queue.BATCH||n.light!=0||l.graph!=none||l.clear||l.alpha!=model_draft.Alpha.Opaque { return false }
+	if n.flags&drawn_model.CLEAR!=0||n.tint.w<f32(0.99)||n.burnt>0.0||n.fade<1.0||n.fades_out||n.count==0||!_sound(n.world) { return false }
+	return _bent(it)||it.part.shapes==0
+}
+
+fn _pose(q: model_queue.Queue, it: model_queue.Item) -> Pose? {
+	let n = it.n
+	if it.look.normals>=0||it.look.both_sides||len(it.part.joints)>drawn_model.MOST_JOINTS||(n.baked&&(it.model.clips==0||n.joints>=0)) { return none }
+	let p = Pose { world: n.world, joints: [], clip: vec4(0.0), clips: 0, shapes_from: 0, shapes: [], baked: n.baked }
+	if n.joints>=0 {
+		if n.joints+drawn_model.JOINT_CELLS>len(q.joints) { return none }
+		p.joints = q.joints[n.joints..n.joints+drawn_model.JOINT_CELLS]
+		for x in p.joints { if !_finite(x) { return none } }
+	}
+	if n.baked {
+		let rows = f32(baked_rows(it.model))
+		let c = n.motion
+		if !(c.x>=0.0&&c.y>=0.0&&c.x<rows&&c.y<rows&&c.z>=0.0&&c.z<=1.0) { return none }
+		p.clips = it.model.clips
+		p.clip = c
+	}
+	if n.shapes>=0 {
+		let most = it.part.shapes
+		if most<=0||most>drawn_model.MOST_SHAPES||it.model.shapes==0||it.model.shapes_wide<=0||n.shapes+drawn_model.SHAPE_CELLS>len(q.shapes) { return none }
+		let s: [f32] = q.shapes[n.shapes..n.shapes+_FIXED]
+		let used = q.shapes[n.shapes+_FIXED]
+		for v in [it.part.first_shape, int(it.part.first_vertex), int(it.part.vertices), most, it.model.shapes_wide] { push(s, f32(v)) }
+		push(s, used)
+		push(s, 0.0)
+		push(s, 0.0)
+		if !(used>=0.0&&used<=64.0&&used==floor(used)) { return none }
+		for i in 0..int(used) {
+			let which = s[drawn_model.MOST_SHAPES+i]
+			if !(_finite(s[i])&&which>=0.0&&which<f32(most)&&which==floor(which)) { return none }
+		}
+		p.shapes_from = it.model.shapes
+		p.shapes = s
+	}
+	return p
+}
+
+// Rows of the texture with all baked clips of a model.
+fn baked_rows(m: drawn_model.Model) -> int {
+	var rows = 0
+	for c in m.baked { rows = max(rows, c.first+c.frames) }
+	return rows
+}
+
+// Whether both bend in the same way, from the same textures.
+fn _alike(a, b: Pose) -> bool {
+	if len(a.joints)!=len(b.joints)||a.baked!=b.baked||len(a.shapes)!=len(b.shapes)||a.clips!=b.clips||a.shapes_from!=b.shapes_from { return false }
+	if len(a.shapes)!=0 {
+		for i in _FIXED.._FIXED+5 { if encoding.f32_bits(f64(a.shapes[i]))!=encoding.f32_bits(f64(b.shapes[i])) { return false } }
+	}
+	return true
+}
+
+fn _key(t: _Thing) -> u64 = unchecked(((t.id*1099511628211^u64(t.node))*1099511628211^u64(t.mesh))*1099511628211^u64(t.part))
+
+fn _find(v: _View, key: u64, t: _Thing) -> _Thing? {
+	var at = has(v.places, key) ? v.places[key] : -1
+	while at>=0 {
+		let o = v.things[at]
+		if o.id==t.id&&o.node==t.node&&o.mesh==t.mesh&&o.part==t.part { return o }
+		at = o.next
+	}
+	return none
+}
+
+fn _add(v: _View, key: u64, t: _Thing) {
+	t.next = has(v.places, key) ? v.places[key] : -1
+	v.places[key] = len(v.things)
+	push(v.things, t)
+}
+
+fn _before(a: _View, world, camera: u64) -> bool = a.world<world||(a.world==world&&a.camera<camera)
+
+fn _view(m: Moved, world, camera: u64) -> _View {
+	for v in m.views { if v.world==world&&v.camera==camera { return v } }
+	let fresh = _View { world, camera, epoch: 0, revision: 0, view: 0, things: [], places: {} }
+	if len(m.views)>=VIEWS { // the one with the least numbers goes
+		var least = 0
+		for i in 1..len(m.views) { if _before(m.views[i], m.views[least].world, m.views[least].camera) { least = i } }
+		m.views[least] = fresh
+	} else { push(m.views, fresh) }
+	return fresh
+}
+
+fn _wipe(v: _View) {
+	v.epoch = 0
+	v.revision = 0
+	v.view = 0
+	v.things = []
+	v.places = {}
+}
+
+const _LAST: u64 = 18446744073709551615
+
+// Writes the rows. False: there are none, or two parts have the same name. `bends`: rows can be about parts that bend; not while their numbers would
+// lie where light has its own.
+fn prepare(m: Moved, q: model_queue.Queue, a: ao_layer.AoThings, bends: bool) -> bool {
+	clear_rows(m)
+	m.row_of = array(len(q.items), 0)
+	if !good_ask(a)||long(len(q.items))>a.rows||m.next_name==0 { return false }
+	let past = _view(m, a.world, a.camera)
+	let follows = past.epoch==a.epoch&&past.revision==a.revision&&past.view!=_LAST&&a.view==past.view+1
+	let now = _View { world: 0, camera: 0, epoch: 0, revision: 0, view: 0, things: [], places: {} }
+	var bent_rows: long = 0
+	for i in 0..len(q.items) {
+		let it = q.items[i]
+		if !_counts(it) { continue }
+		let bent = _bent(it)
+		var pose: Pose? = none
+		if bent {
+			if !bends||!a.bent||bent_rows>=a.bent_rows { continue }
+			pose = _pose(q, it)
+			if pose==none { continue }
+			bent_rows += 1
+		}
+		let n = it.n
+		let t = _Thing {
+			model: it.model.id, node: n.node, mesh: n.mesh, part: n.part, id: n.id, material: n.material, shape_change: it.model.shape_change,
+			look_change: it.model.look_change, first: n.first, count: n.count, name: 0, world: n.world, pose, next: -1
+		}
+		let key = _key(t)
+		if _find(now, key, t)!=none {
+			clear_rows(m)
+			_wipe(past)
+			m.row_of = array(len(q.items), 0)
+			return false
+		}
+		var back = mat4(0.0)
+		var known = false
+		var before: Pose? = none
+		if follows {
+			if let o = _find(past, key, t) {
+				if _same_make(o, t) {
+					if let p = t.pose {
+						if let w = o.pose {
+							if _alike(p, w) {
+								t.name = o.name
+								before = w
+								known = true
+							}
+						}
+					} else {
+						t.name = o.name
+						let way = drawn_model.times(o.world, model_draft.inverse(n.world))
+						if _stiff(way) {
+							back = way
+							known = true
+						}
+					}
+				}
+			}
+		}
+		if t.name==0 {
+			if m.next_name==0 {
+				clear_rows(m)
+				_wipe(past)
+				m.row_of = array(len(q.items), 0)
+				return false
+			}
+			t.name = m.next_name
+			m.next_name = m.next_name==4294967295 ? u32(0) : m.next_name+1
+		}
+		for c in 0..4 {
+			let v = back[c]
+			for x in [v.x, v.y, v.z, v.w] { push(m.rows, u32(encoding.f32_bits(f64(x)))) }
+		}
+		for w in [u32(n.id&4294967295), u32(n.id>>32), t.name, 1, known ? 1 : 0, bent ? 1 : 0, 0, 0] { push(m.rows, w) }
+		push(m.poses, before)
+		_add(now, key, t)
+		m.row_of[i] = count(m)
+	}
+	past.epoch = a.epoch
+	past.revision = a.revision
+	past.view = a.view
+	past.things = now.things
+	past.places = now.places
+	return len(m.rows)!=0
+}
+
+fn _same_make(a, b: _Thing) -> bool = a.model==b.model&&a.material==b.material&&a.shape_change==b.shape_change&&
+	a.look_change==b.look_change&&a.first==b.first&&a.count==b.count&&(a.pose==none)==(b.pose==none)

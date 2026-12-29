@@ -1,0 +1,103 @@
+use digests
+use fs
+use game_data as data
+use map_doc
+use map_edits
+use map_history
+
+fn _i(a: data.Node, k: int) -> int = int(f64(a.items[k].text))
+
+fn _say(m: map_edits.MapDoc) -> str = $"r{m.revision} d{m.dirty} u{len(m.undo)} r{len(m.redo)} n{len(m.map.things)}/{len(m.map.roads)/2} {m.map.w}x{m.map.h}"
+
+fn _unused(m: map_edits.MapDoc, a: data.Node) -> str! {
+	let what = a.items[0].text
+	let d = m.map
+	if what=="begin" { map_edits.begin(m) }
+	if what=="begin_compound" { map_edits.begin_compound(m)? }
+	if what=="commit" { map_edits.commit(m)? }
+	if what=="cancel" { map_edits.cancel(m) }
+	if what=="undo" { map_edits.undo(m)? }
+	if what=="redo" { map_edits.redo(m)? }
+	if what=="merge" { map_edits.merge_since(m, _i(a, 1)) }
+	if what=="abandon" { map_edits.abandon_since(m, _i(a, 1)) }
+	if what=="add" { return str(map_edits.add_thing(m, map_doc.thing_of(a.items[1]))) }
+	if what=="remove" { map_edits.remove_thing(m, _i(a, 1)) }
+	if what=="road" { return str(map_edits.toggle_road(m, _i(a, 1), _i(a, 2))) }
+	if what=="noroad" { map_edits.remove_road(m, _i(a, 1)) }
+	if what=="resize" { map_edits.resize(m, _i(a, 1), _i(a, 2)) }
+	if what=="corners" { map_edits.set_corners(m, _i(a, 1)!=0) }
+	if what=="paint" { map_edits.paint(m, map_edits.disc(d, _i(a, 1), _i(a, 2), _i(a, 3)), int(a.items[4].text[0])) }
+	if what=="paintrect" { map_edits.paint(m, map_edits.rect(d, _i(a, 1), _i(a, 2), _i(a, 3), _i(a, 4)), int(a.items[5].text[0])) }
+	if what=="level" { map_edits.set_level(m, map_edits.disc(d, _i(a, 1), _i(a, 2), _i(a, 3)), _i(a, 4)) }
+	if what=="levelrect" { map_edits.set_level(m, map_edits.rect(d, _i(a, 1), _i(a, 2), _i(a, 3), _i(a, 4)), _i(a, 5)) }
+	if what=="field" { map_edits.paint_field(m, map_edits.disc(d, _i(a, 1), _i(a, 2), _i(a, 3)), a.items[4].text, _i(a, 5)) }
+	if what=="fieldrect" { map_edits.paint_field(m, map_edits.rect(d, _i(a, 1), _i(a, 2), _i(a, 3), _i(a, 4)), a.items[5].text, _i(a, 6)) }
+	if what=="region" { map_edits.paint_region(m, map_edits.disc(d, _i(a, 1), _i(a, 2), _i(a, 3)), int(a.items[4].text[0])) }
+	if what=="regionrect" { map_edits.paint_region(m, map_edits.rect(d, _i(a, 1), _i(a, 2), _i(a, 3), _i(a, 4)), int(a.items[5].text[0])) }
+	if what=="raise" { map_edits.raise(m, _i(a, 1), _i(a, 2), _i(a, 3), _i(a, 4)) }
+	if what=="ramps" { map_edits.longer_ramps(m) }
+	if what=="mirror" { map_edits.mirror(m, _i(a, 1)!=0) }
+	if what=="label" { map_edits.set_label(m, m.last, a.items[1].text) }
+	if what=="labels" { return join(map(m.undo, s => s.label), "|")+"/"+join(map(m.redo, s => s.label), "|") }
+	return ""
+}
+
+fn _hex(x: [u8]) -> str {
+	var out = ""
+	for b in x { out += slice("0123456789abcdef", b/16, b/16+1)+slice("0123456789abcdef", b%16, b%16+1) }
+	return out
+}
+
+fn _file(path: str) -> [u8]! {
+	let info = fs.info(path)?
+	let s = fs.read(path, 0, info.size)?
+	let out: [u8] = array(len(s), 0)
+	for i in 0..len(s) { out[i] = s[i] }
+	return out
+}
+
+fn main() {
+	var n = 0
+	for line in split(read_file(args()[0]), "\n") {
+		if line=="" { continue }
+		let c = data.parse(line)??data.nothing()
+		let root = data.text_in(c, "root", "")
+		let file = data.text_in(c, "file", "")
+		print($"== {file} {n}")
+		n++
+		let raw = _file(root+"/"+file)??[]
+		if let got = map_doc.from_json(data.parse(str(raw))??data.nothing(), name => _file(root+"/"+name)) { _run(data.text_in(c, "text", ""), raw, file, got) } else { print("no load") }
+	}
+}
+
+fn _mark(version: int, raw: [u8], file: str, d: map_doc.MapData) -> str! {
+	if version==1 { return map_history.mark_of_map(raw, d)? }
+	let found: {str: str} = {}
+	found[file[5..]] = _hex(digests.sha256(raw))
+	for f in map_doc.to_json(d, file[5..len(file)-5], true).files { found[f.file[5..]] = _hex(digests.sha256(f.bytes)) }
+	let paths = keys(found)
+	sort(paths)
+	return map_history.mark_of_files(paths, map(paths, p => found[p]))
+}
+
+fn _show(m: map_edits.MapDoc, stem: str) {
+	print(data.write(map_doc.to_json(m.map, stem, false).json))
+	print(_hex(digests.sha256(data.bytes_of(map_edits.letters(m.map, 64)))))
+}
+
+fn _run(text: str, raw: [u8], file: str, got: map_doc.Loaded) {
+	let m = map_edits.opened(got.map, "")
+	let stem = file[5..len(file)-5]
+	if let s = map_history.restored(text, v => _mark(v, raw, file, got.map)) {
+		map_history.take(m, s)
+		print("w ")
+	} else e { print("w "+e) }
+	print(join(map(m.undo, s => s.label+"|"), "")+join(map(m.redo, s => s.label+"|"), ""))
+	print(_say(m))
+	while len(m.undo)>0 {
+		let _ = map_edits.undo(m)
+		_show(m, stem)
+	}
+	while len(m.redo)>0 { let _ = map_edits.redo(m) }
+	_show(m, stem)
+}

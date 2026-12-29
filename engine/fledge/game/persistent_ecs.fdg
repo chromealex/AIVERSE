@@ -180,6 +180,9 @@ fn part(r: Registry, p: world_saves.Part, kind: int) {
 	})
 }
 
+// How a part reads the saves of an older version.
+fn older_part(r: Registry, p: world_saves.Part, kind: int) { _older(r, kind, p.name, p.version, a => _read_part(a, p)) }
+
 fn _write_part(a: archive.Archive, p: world_saves.Part) {
 	let own = plain.Archive { writing: true, data: a.data, at: 0, ok: true, from_steps: false }
 	let go = p.go

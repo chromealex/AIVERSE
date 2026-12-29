@@ -1,0 +1,38 @@
+use capture_feet
+use capture_gpu as c
+use capture_picture
+use capture_rig
+use capture_take
+use capture_trial as trial
+use gpu
+
+@export(lab_run) fn lab_run(k: int, door: ptr, motion: fn(int) -> ptr, pictures: fn(int) -> ptr, add: fn(long)) {
+	let g = gpu.Gpu { door }
+	let d = trial.dice(100+k)
+	let m = c.make_motion(g, motion)
+	add(len(m)>0 ? 1 : 0)
+	let p = c.make_pictures(g, pictures)
+	add(len(p)>0 ? 1 : 0)
+	let b = map(range(0, 7), i => gpu.create_buffer(g, gpu.STORAGE, 64, 0, "b"))
+	let s = capture_rig.settings()
+	for i in 0..40 {
+		if i%7==0 { gpu.begin_frame(g, 4, 4) }
+		let what = trial.pick(d, 11)
+		let frames = [0, 1, 300, 170000, 5000000][trial.pick(d, 5)]
+		let nodes = [0, 40, 256, 257][trial.pick(d, 4)]
+		let one = trial.part(d)
+		let two = trial.part(d)-0.125
+		let same = trial.pick(d, 9)==0
+		let b2 = b[same ? 0 : 2]
+		s.travel = [capture_rig.Travel.Full, capture_rig.Travel.InPlace, capture_rig.Travel.None][i%3]
+		s.least = one
+		let n = capture_picture.Net { wide: 192+nodes, high: frames==0 ? 0 : 256, mean: [one, 2.0, 3.0], spread: [4.0, 5.0, two], blue_first: i%2==0 }
+		var rules = capture_take.feet_rules()
+		rules.least = one
+		rules.ankle = two
+		var ok = false
+		if what==0 { ok = c.smooth(g, m, b[0], b[1], b2, frames, two, one) } else if what==1 { ok = c.even(g, m, b[0], b[1], b2, frames, one) } else if what==2 { ok = c.scale(g, m, b[0], b[1], b2, frames, one, two) } else if what==3 { ok = c.solve(g, m, [b[0], b[1], b2, b[3], b[4], b[5]], frames, nodes, two, vec3(1.0, one, 3.0), s) } else if what==4 { ok = c.fingers(g, m, [b[0], b[1], b2, b[3]], frames, nodes, one) } else if what==5 { ok = c.channels(g, m, b[0], b2, frames, [one, two, 3.0, 4.0, 5.0]) } else if what==6 { ok = c.smooth_face(g, m, b[0], b[1], b2, frames, two) } else if what==7 { ok = c.hold(g, m, b[0], b2, frames, rules) } else if what==8 { ok = c.crop(g, p, b[0], b2, frames, 100, 90, [one, 2.0, two, 4.0], n) } else if what==9 { ok = c.from_maps(g, p, b[0], b2, frames, 64, nodes, n) } else { ok = c.from_lines(g, p, b[0], b[1], b2, frames, nodes, 9, two) }
+		add(ok ? 1 : 0)
+		if i%7==5 { gpu.end_frame(g) }
+	}
+}

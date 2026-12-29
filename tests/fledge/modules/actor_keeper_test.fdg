@@ -1,0 +1,14 @@
+// Matches of people that last (game/actor_keeper.fdg) against the record of the same ones in C++: the checksum of every tick, returns after a crash,
+// new generations of the files, and the digest of the folder at the end.
+use actor_keeper_record as record
+use fs
+
+test "matches last as in C++" {
+	if let wrong = _all() { assert wrong==0 } else e { assert e=="" }
+}
+
+fn _all() -> int! {
+	let dir = fs.temp_dir()?
+	let wrong = record.play("actor_keepers.txt", dir)?
+	return wrong
+}

@@ -1,0 +1,1 @@
+g++ -o $1 $2 HouseFiles.o Houses.o ${@:3} fdg.o -Wl,--allow-multiple-definition -Wl,--start-group $NEMI_BUILD/libnemi_engine.a -Wl,--end-group -lpthread -ldl -lz 2>&1 | grep -v "multiple def" | tail -8

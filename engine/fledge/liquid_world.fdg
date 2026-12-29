@@ -1,0 +1,892 @@
+// LIQUA in the world (engine/fluid/LiquaEcs.h, LiquaZone.h, LiquaNereid.h, LiquaFlood.h): volumes of liquid, nozzles, drains, bodies that float, zones of
+// particles in a larger water and links to a flood are components of entities. A tick moves every volume; all that it needs again is in the components,
+// so a save and a checksum hold all of it. The steps themselves are in liquid.fdg and liquid_flip.fdg.
+use archive
+use box_tests
+use ecs
+use ecs_world
+use flood
+use liquid
+use liquid_flip
+use liquid_hold
+use liquid_steps
+use near_points
+use real
+use space
+use water_world
+use world_saves
+
+const MOST_BODIES = 16
+const MOST_GRID = 32768 // particles that a grid takes
+const ROUNDS = 24 // of the pressure of a grid
+const _TWIST: long = 10000000 // no larger number of APIC is read
+const AUTO = 255 // no look was given: the view guesses it from the material
+
+// One liquid: what it is, its particles and the solid things in it.
+struct Solver[T] {
+	s: liquid.Setup[T]
+	numbers: [T]
+	r: liquid.Rules[T]
+	cells: [int]
+	ready: bool // the setup can run
+	twisted: bool // APIC
+	o: liquid_hold.Rows[T]
+	solid: liquid.Solid[T]
+	cell: T // of the grid of the ground, kernel units
+	bodies: liquid.Bodies[T]
+	pushes: [T] // of each body: what it did to the particles in the last step, and the moment of it
+	desk: Desk[T]
+}
+
+// Room for the work of a step.
+struct Desk[T] {
+	points: [int]
+	rows: [u32]
+	next, pressure, ratio, pairs, slopes: [T]
+}
+
+struct Volume[T] {
+	v: Solver[T]
+	substeps: int // in a tick, each of `dt` seconds
+	enabled: bool
+	flip: bool // on a grid
+	blocked: bool // the grid refused the last batch
+	steps, lost: long // so far; particles that left an open volume
+}
+
+struct Look {
+	presets: [int] // of each material
+	radius: long // of a particle, mm; 0: from the spacing
+	resolution: int // 0 as the device can, 1 full, 2 half
+	walls: int // 1: of glass
+	mesh: bool
+}
+
+struct Nozzle[T] {
+	at, speed: space.Three[T]
+	radius: T
+	material: int
+	heat: T
+	enabled: bool
+	gone: T // metres since the last layer
+}
+
+struct Emitter[T] { volume: ecs.Entity, n: Nozzle[T], emitted: long }
+struct Drain[T] { volume: ecs.Entity, low, high: space.Three[T], enabled: bool, removed: long }
+
+// An entity with a place that the liquid meets. After a tick it holds what the liquid did to it; whoever moves it takes that.
+struct Floater[T] {
+	volume: ecs.Entity
+	shape: int // 0 a ball, 1 a box
+	halves: space.Three[T]
+	push, turn: space.Three[T] // N*s and N*m*s
+}
+
+// Particles only around a point, the rest of the water is that of NEREID.
+struct Zone[T] {
+	volume: ecs.Entity
+	water: ecs.Entity // nobody: the first of those that cover the middle
+	follow: ecs.Entity // nobody: `center`
+	center: space.Three[T]
+	radius, depth, margin: T
+	has_level: bool // where no water covers the middle
+	level: T
+	enabled: bool
+	filled: bool // around `was`
+	was: space.Three[T]
+	was_top, was_bottom: T
+	spawned, returned: long
+}
+
+// What falls into a body of NEREID leaves the volume.
+struct Handover[T] { volume, water: ecs.Entity, enabled: bool, handed: long, cubic: T }
+
+// Trade with one cell of the flood.
+struct Trade {
+	volume: ecs.Entity
+	x, z: int
+	release, enabled: bool
+	lip, intake: long
+	jet: int
+	kept: long // cubic mm on the way
+}
+
+struct Liquids[T] {
+	w: ecs_world.World
+	volumes: ecs_world.Pool[Volume[T]]
+	looks: ecs_world.Pool[Look]
+	emitters: ecs_world.Pool[Emitter[T]]
+	drains: ecs_world.Pool[Drain[T]]
+	floaters: ecs_world.Pool[Floater[T]]
+	zones: ecs_world.Pool[Zone[T]]
+	handovers: ecs_world.Pool[Handover[T]]
+	trades: ecs_world.Pool[Trade]
+	waters: water_world.Waters[T]
+	zero: T
+}
+
+fn liquids_on[T: real.Real](w: ecs_world.World, waters: water_world.Waters[T], zero: T) -> Liquids[T] {
+	return Liquids {
+		w, volumes: ecs_world.member(w), looks: ecs_world.member(w), emitters: ecs_world.member(w), drains: ecs_world.member(w), floaters: ecs_world.member(w), zones: ecs_world.member(w),
+		handovers: ecs_world.member(w), trades: ecs_world.member(w), waters, zero
+	}
+}
+
+// ---- one liquid
+
+fn _all[T: real.Real](zero: T, x: int) -> space.Three[T] = space.Three { x: real.whole(zero, x), y: real.whole(zero, x), z: real.whole(zero, x) }
+
+fn usual_setup[T: real.Real](zero: T) -> liquid.Setup[T] {
+	let kinds: [T] = []
+	for _ in 0..liquid.MATERIALS { for x in liquid_hold.preset(zero, liquid_hold.WATER)[0..liquid.KINDS] { push(kinds, x) } }
+	return liquid.Setup {
+		h: real.ratio(zero, 1, 10), spacing: real.ratio(zero, 1, 2), dt: real.ratio(zero, 1, 120), gravity: space.Three { x: zero, y: real.ratio(zero, -981, 100), z: zero },
+		low: _all(zero, 0), high: _all(zero, 1), relaxation: real.ratio(zero, 1, 100), tensile: real.ratio(zero, 1, 1000), tensile_at: real.ratio(zero, 1, 5),
+		radius: real.ratio(zero, 1, 4), density: real.whole(zero, 1000), ambient: real.whole(zero, 20), limit_low: _all(zero, -100000), limit_high: _all(zero, 100000), zone_x: zero,
+		zone_z: zero, zone_radius: real.whole(zero, 4), zone_top: zero, zone_bottom: real.whole(zero, -1), materials: kinds, iterations: 3, most: 64, open: false, zone: false
+		solidifies: array(liquid.MATERIALS, 0)
+	}
+}
+
+fn no_solid[T: real.Real](zero: T) -> liquid.Solid[T] = liquid.Solid { nx: 0, ny: 0, nz: 0, from: _all(zero, 0), per_cell: zero, values: [] }
+
+fn solver[T: real.Real](s: liquid.Setup[T]) -> Solver[T] {
+	let zero = real.whole(s.h, 0)
+	let desk: Desk[T] = Desk { points: [], rows: [], next: [], pressure: [], ratio: [], pairs: [], slopes: [] }
+	let numbers = array(38, zero)
+	return Solver {
+		s, numbers, r: liquid.rules(numbers), cells: [0, 0, 0], ready: false, twisted: false, o: liquid_hold.Rows { place: [], speed: [], material: [], heat: [], twist: [] }
+		solid: no_solid(zero), cell: zero, bodies: liquid.Bodies { shapes: [], numbers: [] }, pushes: [], desk
+	}
+}
+
+// Takes the setup into use; false: it cannot run.
+fn begin[T: real.Real](v: Solver[T]) -> bool {
+	if !liquid.possible(v.s) { return false }
+	v.numbers = liquid.numbers(v.s, v.cells)
+	v.r = liquid.rules(v.numbers)
+	if !v.s.open&&long(v.cells[0])*v.cells[1]*v.cells[2]>box_tests.MOST_BOXES { return false }
+	v.ready = true
+	return true
+}
+
+fn count[T: real.Real](v: Solver[T]) -> int = len(v.o.heat)
+
+// APIC on or off; the changes of speed begin at nothing.
+fn twist[T: real.Real](v: Solver[T], on: bool) {
+	if on==v.twisted { return }
+	v.twisted = on
+	v.o.twist = on ? array(9*count(v), v.numbers[0]-v.numbers[0]) : []
+}
+
+fn _to_size[X](a: [X], n: int, x: X) { while len(a)<n { push(a, x) } }
+
+// Particles at places of the world with one speed, as far as there is room; how many.
+fn put[T: real.Real](v: Solver[T], places: [T], speed: space.Three[T], material: int, heat: T) -> int {
+	let room = max(0, box_tests.MOST_BOXES-count(v))
+	let all = len(places)>3*room ? places[0..3*room] : places
+	let speeds = [speed.x, speed.y, speed.z]
+	liquid_hold.settle(v.s, v.r, all, speeds)
+	let n = len(all)/3
+	for i in 0..n {
+		for a in 0..3 {
+			push(v.o.place, all[3*i+a])
+			push(v.o.speed, speeds[a])
+		}
+		push(v.o.material, material)
+		push(v.o.heat, heat)
+	}
+	if v.twisted { _to_size(v.o.twist, 9*count(v), real.whole(heat, 0)) }
+	return n
+}
+
+// One particle; false: there is no room.
+fn add[T: real.Real](v: Solver[T], at, speed: space.Three[T], material: int, heat: T) -> bool {
+	return v.ready&&material<liquid.MATERIALS&&put(v, [at.x, at.y, at.z], speed, material, heat)==1
+}
+
+fn _still[T: real.Real](v: Solver[T]) -> space.Three[T] = _all(real.whole(v.s.h, 0), 0)
+
+fn fill[T: real.Real](v: Solver[T], low, high: space.Three[T], material: int, heat: T) -> int {
+	if !v.ready||material>=liquid.MATERIALS { return 0 }
+	return put(v, liquid.fill(v.s, low, high, box_tests.MOST_BOXES-count(v)), _still(v), material, heat)
+}
+
+// One step of a nozzle; how many particles came.
+fn emit[T: real.Real](v: Solver[T], n: Nozzle[T]) -> int {
+	if !v.ready||!n.enabled||n.material<0||n.material>=liquid.MATERIALS { return 0 }
+	let gone = [n.gone]
+	let places = liquid.emit(v.s, n.at, n.speed, n.radius, gone)
+	n.gone = gone[0]
+	return put(v, places, n.speed, n.material, n.heat)
+}
+
+// Who is behind the first `n` was taken away; how many went.
+fn keep_first[T: real.Real](v: Solver[T], n: int) -> int {
+	let gone = count(v)-n
+	if gone>0 {
+		v.o.place = v.o.place[0..3*n]
+		v.o.speed = v.o.speed[0..3*n]
+		v.o.material = v.o.material[0..n]
+		v.o.heat = v.o.heat[0..n]
+		if v.twisted { v.o.twist = v.o.twist[0..9*n] }
+	}
+	return gone
+}
+
+fn remove[T: real.Real](v: Solver[T], r: liquid_hold.Region[T]) -> int = keep_first(v, liquid_hold.remove(v.s, v.solid, v.o, r))
+
+fn _box_of[T: real.Real](low, high: space.Three[T]) -> [T] = [low.x, low.y, low.z, high.x, high.y, high.z]
+
+// Ground as distances in metres on a grid from `at` (its corner and the size of a cell); none without values. False: that is no grid.
+fn set_ground[T: real.Real](v: Solver[T], size: [int], at, values: [T]) -> bool {
+	let zero = real.whole(v.s.h, 0)
+	v.solid = no_solid(zero)
+	v.cell = zero
+	if !v.ready { return false }
+	if len(values)==0 { return true }
+	if size[0]<2||size[1]<2||size[2]<2||!(zero<at[3])||long(size[0])*size[1]>1<<26||long(size[0])*size[1]*size[2]!=len(values)||len(values)>1<<26 { return false }
+	let own = values[..]
+	let k = liquid_hold.ground_in(v.s, at, own)
+	v.solid = liquid.Solid { nx: size[0], ny: size[1], nz: size[2], from: space.Three { x: k[0], y: k[1], z: k[2] }, per_cell: k[4], values: own }
+	v.cell = k[3]
+	return true
+}
+
+// Where the zone of an open liquid stands; false: it cannot stand there, and nothing changed.
+fn set_zone[T: real.Real](v: Solver[T], on: bool, x, z, radius, top, bottom: T) -> bool {
+	if !v.ready||!v.s.open { return false }
+	let s = v.s
+	let was = [s.zone_x, s.zone_z, s.zone_radius, s.zone_top, s.zone_bottom]
+	let had = s.zone
+	_move_zone(s, on, [x, z, radius, top, bottom])
+	if !liquid.possible(s) {
+		_move_zone(s, had, was)
+		return false
+	}
+	let k = liquid.zone(s)
+	for i in 0..5 { v.numbers[33+i] = k[i] }
+	v.r = liquid.rules(v.numbers)
+	return true
+}
+
+fn _move_zone[T: real.Real](s: liquid.Setup[T], on: bool, n: [T]) {
+	s.zone = on
+	s.zone_x = n[0]
+	s.zone_z = n[1]
+	s.zone_radius = n[2]
+	s.zone_top = n[3]
+	s.zone_bottom = n[4]
+}
+
+fn _sized[X](a: [X], n: int, x: X) -> [X] = len(a)==n ? a : array(n, x)
+
+fn _desk[T: real.Real](v: Solver[T], n: int) {
+	let d = v.desk
+	let zero = real.whole(v.s.h, 0)
+	d.points = _sized(d.points, 4*n, 0)
+	d.rows = _sized(d.rows, n*(v.s.most+1), 0)
+	d.next = _sized(d.next, 3*n, zero)
+	d.pressure = _sized(d.pressure, n, zero)
+	d.ratio = _sized(d.ratio, n, zero)
+	d.pairs = _sized(d.pairs, n*v.s.most, zero)
+	d.slopes = _sized(d.slopes, n*v.s.most, zero)
+}
+
+fn step[T: real.Real](v: Solver[T]) {
+	let n = count(v)
+	if !v.ready||n==0 { return }
+	_desk(v, n)
+	let d = v.desk
+	let zero = real.whole(v.s.h, 0)
+	let pushed: [u32] = array(n, 0)
+	let l = liquid.Liquid {
+		s: v.s, r: v.r, place: v.o.place, speed: v.o.speed, material: v.o.material, heat: v.o.heat, next: d.next, rows: d.rows, solid: v.solid, bodies: v.bodies, push: array(3*n, zero)
+		pushed, pressure: d.pressure, ratio: d.ratio, pairs: d.pairs, slopes: d.slopes
+	}
+	liquid.predict(l, d.points)
+	let numbers = liquid_steps.search(liquid_steps.Volume { setup: v.s, numbers: v.numbers, cells: v.cells, ground: v.solid, bodies: v.bodies, rows: v.o }, n)
+	if let near = near_points.search(numbers) { near_points.find(near, d.points, false, d.rows) } else {
+		for i in 0..len(d.rows) { d.rows[i] = 0 }
+	}
+	liquid.solve(l, v.pushes)
+}
+
+// ---- water on a grid
+
+// Whether it can run on a grid now, and its cells; nothing: it cannot.
+fn grid_of[T: real.Real](v: Solver[T]) -> [int] {
+	if !v.ready||v.s.open||len(v.bodies.shapes)>0||len(v.solid.values)>0||count(v)>MOST_GRID { return [] }
+	return liquid_flip.cells(v.s, v.r, v.o.place, v.o.material)
+}
+
+fn grid_step[T: real.Real](v: Solver[T]) -> bool {
+	let size = grid_of(v)
+	if len(size)==0 { return false }
+	let g = liquid_flip.grid(size)
+	let zero = real.whole(v.s.h, 0)
+	let r = v.r
+	let w = liquid_flip.Water {
+		place: v.o.place, speed: v.o.speed, twist: v.o.twist, pull: [r.pull.x, r.pull.y, r.pull.z], low: [r.low.x, r.low.y, r.low.z], high: [r.high.x, r.high.y, r.high.z], dt: v.s.dt
+	}
+	let wet: [u32] = array(g.many, 0)
+	return liquid_flip.step(w, g, liquid_flip.Work { faces: array(3*g.many, zero), wet, pressure: array(g.many, zero) }, ROUNDS)
+}
+
+// Several steps on a grid. False: one was refused, and those who were there are as they were; new ones may be behind them.
+fn _grid_steps[T: real.Real](v: Solver[T], many: int, before: fn(int)) -> bool {
+	if len(grid_of(v))==0 { return false }
+	let place = v.o.place[..]
+	let speed = v.o.speed[..]
+	let turns = v.o.twist[..]
+	for k in 0..many {
+		before(k)
+		if grid_step(v) { continue }
+		_back(v.o.place, place)
+		_back(v.o.speed, speed)
+		_back(v.o.twist, turns)
+		return false
+	}
+	return true
+}
+
+fn _back[X](to, from: [X]) { for i in 0..len(from) { to[i] = from[i] } }
+
+// ---- a tick
+
+struct Pose[T] {
+	at: space.Three[T]
+	x, y, z, w: T // turn
+}
+
+fn volume_at[T: real.Real](h: Liquids[T], e: ecs.Entity) -> Volume[T]? {
+	let r = ecs_world.row(h.volumes, e)
+	if r<0 { return none }
+	return h.volumes.data[r]
+}
+
+fn _same_volume(a, b: ecs.Entity) -> bool = a.index==b.index&&a.gen==b.gen
+
+// The bodies of a volume for its next steps, in the units of the solver.
+fn _set_bodies[T: real.Real](v: Solver[T], all: [Floater[T]], poses: [Pose[T]]) {
+	let ends: [T] = []
+	for i in 0..len(all) {
+		for x in [poses[i].at.x, poses[i].at.y, poses[i].at.z, all[i].halves.x, all[i].halves.y, all[i].halves.z] { push(ends, x) }
+	}
+	if v.ready { liquid_hold.bodies_in(v.s, ends) }
+	let numbers: [T] = []
+	for i in 0..len(all) {
+		for x in ends[6*i..6*i+6] { push(numbers, x) }
+		for x in liquid_hold.axes(poses[i].x, poses[i].y, poses[i].z, poses[i].w) { push(numbers, x) }
+	}
+	let shapes: [u32] = []
+	for f in all { push(shapes, f.shape) }
+	v.bodies = liquid.Bodies { shapes, numbers }
+	v.pushes = array(6*len(all), real.whole(v.s.h, 0))
+}
+
+fn _sum[T: real.Real](n: [T], at: int) -> space.Three[T] = space.Three { x: n[at], y: n[at+1], z: n[at+2] }
+
+fn _emit_all[T: real.Real](v: Solver[T], all: [Emitter[T]]) { for e in all { e.emitted += emit(v, e.n) } }
+
+fn _copy[T: real.Real](n: Nozzle[T]) -> Nozzle[T] = Nozzle { at: n.at, speed: n.speed, radius: n.radius, material: n.material, heat: n.heat, enabled: n.enabled, gone: n.gone }
+
+// Steps of a volume somewhere else, all in one go: the volume, how many, and what to do before each (nozzles put particles behind those that are there).
+// False: this machine does them, and the others left who was there as they were. More than one only without bodies.
+struct Elsewhere[T] { run: fn(ecs.Entity, Solver[T], int, fn(int)) -> bool }
+
+// Every volume goes on by a tick. `pose` tells where a body is.
+fn tick[T: real.Real](h: Liquids[T], pose: fn(ecs.Entity) -> Pose[T]?, elsewhere: Elsewhere[T]?) {
+	for i in 0..len(h.volumes.data) { _tick(h, h.volumes.owner[i], h.volumes.data[i], pose, elsewhere) }
+}
+
+fn _tick[T: real.Real](h: Liquids[T], me: ecs.Entity, u: Volume[T], pose: fn(ecs.Entity) -> Pose[T]?, elsewhere: Elsewhere[T]?) {
+	let v = u.v
+	if !u.enabled||!v.ready||u.substeps==0 { return }
+	let all: [Floater[T]] = []
+	let poses: [Pose[T]] = []
+	for i in 0..len(h.floaters.data) {
+		let f = h.floaters.data[i]
+		if !_same_volume(f.volume, me) { continue }
+		f.push = _still(v)
+		f.turn = _still(v)
+		if let p = pose(h.floaters.owner[i]) {
+			if len(all)<MOST_BODIES {
+				push(all, f)
+				push(poses, p)
+			}
+		}
+	}
+	_set_bodies(v, all, poses)
+	let nozzles = filter(h.emitters.data, e => _same_volume(e.volume, me))
+	u.blocked = false
+	let batch = len(all)==0 ? u.substeps : 1
+	var s = 0
+	while s<u.substeps {
+		var done = false
+		if u.flip||elsewhere!=none {
+			// a refusal leaves those who were there; the new ones go again and the nozzles are set back
+			let had = count(v)
+			let saved = map(nozzles, e => Emitter { volume: e.volume, n: _copy(e.n), emitted: e.emitted })
+			if u.flip { done = _grid_steps(v, batch, k => _emit_all(v, nozzles)) } else if let other = elsewhere {
+				let run = other.run
+				done = run(me, v, batch, k => _emit_all(v, nozzles))
+			}
+			if !done {
+				keep_first(v, had)
+				for k in 0..len(nozzles) {
+					nozzles[k].n = saved[k].n
+					nozzles[k].emitted = saved[k].emitted
+				}
+				// who chose the grid never gets the other solver without a word
+				if u.flip {
+					u.blocked = true
+					return
+				}
+			}
+		}
+		if !done {
+			for _ in 0..batch {
+				_emit_all(v, nozzles)
+				step(v)
+			}
+		}
+		u.steps += batch
+		for b in 0..len(all) {
+			all[b].push = space.plus(all[b].push, liquid_hold.shove(v.s, v.r.per_second, _sum(v.pushes, 6*b), false))
+			all[b].turn = space.plus(all[b].turn, liquid_hold.shove(v.s, v.r.per_second, _sum(v.pushes, 6*b+3), true))
+		}
+		s += batch
+	}
+	for d in h.drains.data {
+		if d.enabled&&_same_volume(d.volume, me) { d.removed += remove(v, liquid_hold.Region { kind: liquid_hold.BOX, numbers: _box_of(d.low, d.high), shapes: [] }) }
+	}
+	if v.s.open { u.lost += remove(v, liquid_hold.Region { kind: liquid_hold.PAST, numbers: _box_of(v.s.limit_low, v.s.limit_high), shapes: [] }) }
+}
+
+// ---- zones of particles
+
+struct Level[T] { top, bottom: T }
+
+// The water at a place for a zone, its floor not deeper than the zone; none: there is none.
+fn level_at[T: real.Real](n: water_world.Waters[T]?, z: Zone[T], at: space.Three[T]) -> Level[T]? {
+	if let waters = n {
+		let near: [water_world.Body[T]] = []
+		if z.water.index>=0 {
+			if let b = water_world.body_at(waters, z.water) { push(near, b) }
+		} else {
+			for b in waters.bodies.data { push(near, b) }
+		}
+		var best = -1
+		for i in 0..len(near) {
+			if water_world.covers(near[i], at.x, at.z)&&(best<0||near[best].priority<near[i].priority) { best = i }
+		}
+		if best>=0 {
+			let top = near[best].top
+			let least = top-z.depth
+			return Level { top, bottom: near[best].bottom<least ? least : near[best].bottom }
+		}
+	}
+	if !z.has_level { return none }
+	return Level { top: z.level, bottom: z.level-z.depth }
+}
+
+// The zone around `center` after a step of its volume.
+fn move_zone[T: real.Real](v: Solver[T], z: Zone[T], center: space.Three[T], water: Level[T]?) {
+	if !v.ready||!v.s.open { return }
+	let s = v.s
+	let had = count(v)
+	let zero = real.whole(s.h, 0)
+	let w = water??Level { top: zero, bottom: zero }
+	let on = z.enabled&&w.bottom<w.top
+	let added: [T] = []
+	let stay = [0]
+	let now = liquid_hold.zone_of([center.x, center.z, z.radius, z.margin, z.was.x, z.was.z, z.was_top, z.was_bottom, w.top, w.bottom], on, z.filled)
+	let end = liquid_hold.zone_step(s, v.solid, v.o, now, box_tests.MOST_BOXES, added, stay)
+	keep_first(v, stay[0])
+	let came = put(v, added, _still(v), 0, s.ambient)
+	if end==liquid_hold.NO_ROOM {
+		if !(z.was_top==w.top)||!(z.was_bottom==w.bottom) { z.filled = false }
+		return
+	}
+	z.filled = on
+	if on {
+		set_zone(v, true, center.x, center.z, z.radius, w.top+s.h, w.bottom)
+		z.was = center
+		z.was_top = w.top
+		z.was_bottom = w.bottom
+	} else {
+		set_zone(v, false, s.zone_x, s.zone_z, s.zone_radius, s.zone_top, s.zone_bottom)
+	}
+	z.spawned += came
+	z.returned += had-stay[0]
+}
+
+fn tick_zones[T: real.Real](h: Liquids[T], pose: fn(ecs.Entity) -> Pose[T]?) {
+	for z in h.zones.data {
+		if let u = volume_at(h, z.volume) {
+			if !u.enabled { continue }
+			if z.follow.index>=0 {
+				if let p = pose(z.follow) { z.center = p.at }
+			}
+			move_zone(u.v, z, z.center, level_at(h.waters, z, z.center))
+		}
+	}
+}
+
+fn has_zone[T: real.Real](h: Liquids[T], volume: ecs.Entity) -> bool = any(h.zones.data, z => z.enabled&&_same_volume(z.volume, volume))
+
+// ---- into the waters of NEREID
+
+// Cubic metres of so many particles.
+fn cubic[T: real.Real](s: liquid.Setup[T], many: long) -> T {
+	let d = s.spacing*s.h
+	return d*real.whole(d, many)*d*d
+}
+
+fn hand_over[T: real.Real](h: Liquids[T]) {
+	for l in h.handovers.data {
+		if !l.enabled { continue }
+		if let u = volume_at(h, l.volume) {
+			if !u.v.ready||count(u.v)==0||has_zone(h, l.volume) { continue }
+			let shapes: [int] = []
+			let numbers: [T] = []
+			if l.water.index>=0 {
+				if let b = water_world.body_at(h.waters, l.water) { _outline(b, shapes, numbers) }
+			} else {
+				for b in h.waters.bodies.data { _outline(b, shapes, numbers) }
+			}
+			if len(shapes)>0 { l.handed += remove(u.v, liquid_hold.Region { kind: liquid_hold.WATERS, numbers, shapes }) }
+			l.cubic = cubic(u.v.s, l.handed)
+		}
+	}
+}
+
+fn _outline[T: real.Real](b: water_world.Body[T], shapes: [int], numbers: [T]) {
+	if !water_world.sound(b) { return }
+	push(shapes, b.form)
+	for x in [b.center.x, b.center.z, b.half_x, b.half_z, b.radius, b.bottom, b.top] { push(numbers, x) }
+}
+
+// ---- the trade with a flood
+
+fn sound_trade(t: Trade) -> bool = liquid_hold.sound_link(t.lip, t.intake, t.jet, t.kept)
+
+// How many particles went one way or the other. `marks`: who is over the cell if the GPU has looked, else nothing.
+fn exchange[T: real.Real](v: Solver[T], t: Trade, f: water_world.Flood, marks: [u32]) -> int {
+	if !t.enabled||!sound_trade(t)||!v.ready||v.s.zone||f.side<10||f.side>10000||f.store<0||f.store>liquid_hold.FLOOD_MOST||f.revision==-1 { return 0 }
+	let c = flood.CELL*flood.find(f.cells, t.x, t.z)
+	if c>=len(f.cells) { return 0 }
+	var port = 0
+	while port<len(f.ports)&&(f.ports[port]!=t.x||f.ports[port+1]!=t.z||f.ports[port+2]!=(t.release ? 1 : 0)) { port += flood.PORT }
+	if port>=len(f.ports) { return 0 }
+	let foreign = f.cells[c+flood.NAME]!=f.ports[port+4]||f.cells[c+flood.NAME+1]!=f.ports[port+5]
+	if !t.release&&f.cells[c+flood.WATER]!=0&&foreign { return 0 }
+	let now = liquid_hold.flood_of([
+		long(t.x), t.z, t.lip, t.intake, t.jet, t.kept, f.side, f.x, f.z, f.cells[c+flood.GROUND], f.cells[c+flood.WATER], f.cells[c+flood.FLOW], f.cells[c+flood.FLOW+1], f.store
+	])
+	let left = [long(0), 0]
+	var moved = 0
+	if t.release {
+		let drop = liquid_hold.flood_gives(v.s, now, left)
+		if len(drop)==0||!add(v, _sum(drop, 0), _sum(drop, 3), 0, v.s.ambient) { return 0 }
+		moved = 1
+	} else {
+		if !liquid_hold.flood_ready(v.s, now) { return 0 }
+		moved = keep_first(v, liquid_hold.flood_takes(v.s, now, v.o, len(marks)==count(v) ? marks : [], left))
+	}
+	if left[1]!=f.store { f.revision += 1 }
+	t.kept = left[0]
+	f.store = left[1]
+	return moved
+}
+
+fn _inflow_lives[T: real.Real](h: Liquids[T], t: Trade, f: water_world.Flood) -> bool {
+	for i in 0..len(f.ports)/flood.PORT {
+		let p = flood.PORT*i
+		if f.ports[p]!=t.x||f.ports[p+1]!=t.z||f.ports[p+2]!=0 { continue }
+		let e = ecs.Entity { index: f.ports[p+4], gen: f.ports[p+5] }
+		if !ecs_world.alive(h.w.entities, e) { return false }
+		if let b = water_world.body_at(h.waters, e) {
+			if !water_world.sound(b) { return false }
+		} else { return false }
+	}
+	return true
+}
+
+fn trade[T: real.Real](h: Liquids[T]) {
+	if let f = h.waters.flood {
+		for t in h.trades.data {
+			if !t.enabled||!ecs_world.alive(h.w.entities, t.volume)||has_zone(h, t.volume) { continue }
+			if let u = volume_at(h, t.volume) {
+				if !u.enabled||u.blocked||!t.release&&!_inflow_lives(h, t, f) { continue }
+				exchange(u.v, t, f, [])
+			}
+		}
+	}
+}
+
+// ---- saves, in the order of engine/fluid/LiquaEcs.h
+
+fn _nozzle[T: real.Real](zero: T) -> Nozzle[T] {
+	return Nozzle { at: _all(zero, 0), speed: _all(zero, 0), radius: real.ratio(zero, 5, 100), material: 0, heat: real.whole(zero, 20), enabled: true, gone: zero }
+}
+
+fn new_volume[T: real.Real](v: Solver[T]) -> Volume[T] = Volume { v, substeps: 2, enabled: true, flip: false, blocked: false, steps: 0, lost: 0 }
+fn new_look() -> Look = Look { presets: array(liquid.MATERIALS, AUTO), radius: 0, resolution: 0, walls: 0, mesh: false }
+
+fn new_zone[T: real.Real](zero: T) -> Zone[T] {
+	return Zone {
+		volume: ecs.nobody(), water: ecs.nobody(), follow: ecs.nobody(), center: _all(zero, 0), radius: real.whole(zero, 4), depth: real.whole(zero, 2), margin: real.ratio(zero, 1, 2)
+		has_level: false, level: zero, enabled: true, filled: false, was: _all(zero, 0), was_top: zero, was_bottom: zero, spawned: 0, returned: 0
+	}
+}
+
+fn _io_setup[T: real.Real](a: archive.Archive, s: liquid.Setup[T], version: int) -> liquid.Setup[T] {
+	let h = archive.number(a, s.h)
+	let spacing = archive.number(a, s.spacing)
+	let dt = archive.number(a, s.dt)
+	let gravity = archive.point(a, s.gravity)
+	let low = archive.point(a, s.low)
+	let high = archive.point(a, s.high)
+	let iterations = archive.signed(a, s.iterations, 4)
+	let relaxation = archive.number(a, s.relaxation)
+	let tensile = archive.number(a, s.tensile)
+	let tensile_at = archive.number(a, s.tensile_at)
+	let radius = archive.number(a, s.radius)
+	let most = int(min(archive.wide(a, s.most, 4), 1<<30))
+	let density = archive.number(a, s.density)
+	let ambient = archive.number(a, s.ambient)
+	let materials: [T] = []
+	let solidifies: [int] = []
+	for i in 0..liquid.MATERIALS {
+		for k in 0..liquid.KINDS { push(materials, archive.number(a, s.materials[liquid.KINDS*i+k])) }
+		push(solidifies, archive.flag(a, s.solidifies[i]!=0) ? 1 : 0)
+	}
+	let out = liquid.Setup {
+		h, spacing, dt, gravity, low, high, relaxation, tensile, tensile_at, radius, density, ambient, limit_low: s.limit_low, limit_high: s.limit_high, zone_x: s.zone_x, zone_z: s.zone_z
+		zone_radius: s.zone_radius, zone_top: s.zone_top, zone_bottom: s.zone_bottom, materials, iterations, most, open: s.open, zone: s.zone, solidifies
+	}
+	if version>=2 {
+		out.open = archive.flag(a, s.open)
+		out.limit_low = archive.point(a, s.limit_low)
+		out.limit_high = archive.point(a, s.limit_high)
+	}
+	if version>=3 {
+		out.zone = archive.flag(a, s.zone)
+		out.zone_x = archive.number(a, s.zone_x)
+		out.zone_z = archive.number(a, s.zone_z)
+		out.zone_radius = archive.number(a, s.zone_radius)
+		out.zone_top = archive.number(a, s.zone_top)
+		out.zone_bottom = archive.number(a, s.zone_bottom)
+	}
+	return out
+}
+
+// Numbers in groups of `each`, after how many groups there are.
+fn _io_groups[T: real.Real](a: archive.Archive, xs: [T], each: int, zero: T) -> [T] {
+	let n = archive.count(a, len(xs)/each, 8*each)
+	if a.writing {
+		for x in xs { archive.number(a, x) }
+		return xs
+	}
+	let out: [T] = []
+	for _ in 0..n*each { if a.ok { push(out, archive.number(a, zero)) } }
+	return out
+}
+
+fn _io_ground[T: real.Real](a: archive.Archive, v: Solver[T], size: [int], at: [T]) -> [T] {
+	var values: [T] = []
+	if a.writing&&len(v.solid.values)>0 {
+		// a file has the grid in metres
+		values = v.solid.values[..]
+		let k = liquid_hold.ground_out(v.s, [v.solid.from.x, v.solid.from.y, v.solid.from.z, v.cell], values)
+		for i in 0..4 { at[i] = k[i] }
+		size[0] = v.solid.nx
+		size[1] = v.solid.ny
+		size[2] = v.solid.nz
+	}
+	for i in 0..3 { size[i] = archive.signed(a, size[i], 4) }
+	for i in 0..4 { at[i] = archive.number(a, at[i]) }
+	return _io_groups(a, values, 1, at[0])
+}
+
+fn _io_volume[T: real.Real](a: archive.Archive, old: Volume[T], version: int) -> Volume[T] {
+	let v = old.v
+	let zero = real.whole(v.s.h, 0)
+	let ready = archive.flag(a, v.ready)
+	let setup = _io_setup(a, v.s, version)
+	let size = [0, 0, 0]
+	let at = [zero, zero, zero, zero]
+	let ground = _io_ground(a, v, size, at)
+	let place = _io_groups(a, v.o.place, 3, zero)
+	let speed = _io_groups(a, v.o.speed, 3, zero)
+	let material = _io_kinds(a, v.o.material)
+	let heat = _io_groups(a, v.o.heat, 1, zero)
+	let substeps = archive.signed(a, old.substeps, 4)
+	let enabled = archive.flag(a, old.enabled)
+	let steps = archive.wide(a, old.steps, 8)
+	let lost = version>=2 ? archive.wide(a, old.lost, 8) : 0
+	let flip = version>=4&&archive.flag(a, old.flip)
+	let blocked = version>=4&&archive.flag(a, old.blocked)
+	if !a.ok { return old }
+	let own = a.writing ? v : solver(ready ? setup : usual_setup(zero))
+	if !a.writing&&ready&&!(begin(own)&&set_ground(own, size, at, ground)&&_set_state(own, place, speed, material, heat)) {
+		a.ok = false
+		return old
+	}
+	let out = a.writing ? old : Volume { v: own, substeps, enabled, flip, blocked, steps, lost }
+	if version<5||!archive.flag(a, own.twisted) { return out }
+	if !a.ok { return old }
+	if !flip||!ready||count(own)>MOST_GRID||!a.writing&&archive.left(a)<count(own)*9*8 {
+		a.ok = false
+		return old
+	}
+	twist(own, true)
+	let most = real.whole(zero, _TWIST)
+	for i in 0..9*count(own) {
+		let x = archive.number(a, own.o.twist[i])
+		own.o.twist[i] = x
+		if !real.in_range(x, real.minus(most), most) {
+			a.ok = false
+			return old
+		}
+	}
+	return out
+}
+
+fn _io_kinds(a: archive.Archive, xs: [u32]) -> [u32] {
+	let n = archive.count(a, len(xs), 4)
+	let out: [u32] = []
+	for i in 0..n { if a.ok { push(out, archive.wide(a, a.writing ? xs[i] : 0, 4)) } }
+	return out
+}
+
+// Particles as a save has them, in the units of the solver. They are held in the box, not in the zone: it may have moved past them.
+fn _set_state[T: real.Real](v: Solver[T], place, speed: [T], material: [u32], heat: [T]) -> bool {
+	let n = len(heat)
+	if len(place)!=3*n||len(speed)!=3*n||len(material)!=n||n>box_tests.MOST_BOXES||any(material, m => m>=liquid.MATERIALS) { return false }
+	for i in 0..n {
+		let k = liquid.in_box(v.r, _sum(place, 3*i))
+		place[3*i] = k.x
+		place[3*i+1] = k.y
+		place[3*i+2] = k.z
+	}
+	v.o = liquid_hold.Rows { place, speed, material, heat, twist: [] }
+	return true
+}
+
+fn _io_look(a: archive.Archive, l: Look, version: int) -> Look {
+	let presets = map(range(0, liquid.MATERIALS), i => int(archive.wide(a, l.presets[i], 1)))
+	let radius = archive.wide(a, l.radius, 4)
+	let resolution = version>=2 ? int(archive.wide(a, l.resolution, 1)) : 0
+	let walls = version>=2 ? int(archive.wide(a, l.walls, 1)) : 0
+	return Look { presets, radius, resolution, walls, mesh: version>=3&&archive.flag(a, l.mesh) }
+}
+
+fn _io_emitter[T: real.Real](a: archive.Archive, e: Emitter[T]) -> Emitter[T] {
+	let volume = archive.entity(a, e.volume)
+	let at = archive.point(a, e.n.at)
+	let speed = archive.point(a, e.n.speed)
+	let radius = archive.number(a, e.n.radius)
+	let material = archive.signed(a, e.n.material, 4)
+	let heat = archive.number(a, e.n.heat)
+	let enabled = archive.flag(a, e.n.enabled)
+	let gone = archive.number(a, e.n.gone)
+	return Emitter { volume, n: Nozzle { at, speed, radius, material, heat, enabled, gone }, emitted: archive.wide(a, e.emitted, 8) }
+}
+
+fn _io_drain[T: real.Real](a: archive.Archive, d: Drain[T]) -> Drain[T] {
+	let volume = archive.entity(a, d.volume)
+	let low = archive.point(a, d.low)
+	let high = archive.point(a, d.high)
+	let enabled = archive.flag(a, d.enabled)
+	return Drain { volume, low, high, enabled, removed: archive.wide(a, d.removed, 8) }
+}
+
+fn _io_floater[T: real.Real](a: archive.Archive, f: Floater[T]) -> Floater[T] {
+	let volume = archive.entity(a, f.volume)
+	let shape = archive.signed(a, f.shape, 4)
+	let halves = archive.point(a, f.halves)
+	let push = archive.point(a, f.push)
+	return Floater { volume, shape, halves, push, turn: archive.point(a, f.turn) }
+}
+
+fn _io_zone[T: real.Real](a: archive.Archive, z: Zone[T]) -> Zone[T] {
+	let volume = archive.entity(a, z.volume)
+	let water = archive.entity(a, z.water)
+	let follow = archive.entity(a, z.follow)
+	let center = archive.point(a, z.center)
+	let radius = archive.number(a, z.radius)
+	let depth = archive.number(a, z.depth)
+	let margin = archive.number(a, z.margin)
+	let has_level = archive.flag(a, z.has_level)
+	let level = archive.number(a, z.level)
+	let enabled = archive.flag(a, z.enabled)
+	let filled = archive.flag(a, z.filled)
+	let was = archive.point(a, z.was)
+	let was_top = archive.number(a, z.was_top)
+	let was_bottom = archive.number(a, z.was_bottom)
+	let spawned = archive.wide(a, z.spawned, 8)
+	return Zone { volume, water, follow, center, radius, depth, margin, has_level, level, enabled, filled, was, was_top, was_bottom, spawned, returned: archive.wide(a, z.returned, 8) }
+}
+
+fn _io_handover[T: real.Real](a: archive.Archive, l: Handover[T]) -> Handover[T] {
+	let volume = archive.entity(a, l.volume)
+	let water = archive.entity(a, l.water)
+	let enabled = archive.flag(a, l.enabled)
+	let handed = archive.wide(a, l.handed, 4)
+	return Handover { volume, water, enabled, handed, cubic: archive.number(a, l.cubic) }
+}
+
+fn _io_trade(a: archive.Archive, t: Trade) -> Trade {
+	let volume = archive.entity(a, t.volume)
+	let x = archive.signed(a, t.x, 4)
+	let z = archive.signed(a, t.z, 4)
+	let release = archive.flag(a, t.release)
+	let enabled = archive.flag(a, t.enabled)
+	let lip = archive.wide(a, t.lip, 4)
+	let intake = archive.wide(a, t.intake, 4)
+	let jet = archive.signed(a, t.jet, 4)
+	let out = Trade { volume, x, z, release, enabled, lip, intake, jet, kept: archive.wide(a, t.kept, 8) }
+	if !sound_trade(out) { a.ok = false }
+	return out
+}
+
+fn new_trade() -> Trade = Trade { volume: ecs.nobody(), x: 0, z: 0, release: false, enabled: true, lip: 10, intake: 256, jet: 100, kept: 0 }
+
+fn _volumes[T: real.Real](h: Liquids[T], version: int) -> world_saves.Part {
+	return world_saves.Part { name: "liqua.volume", version, go: a => world_saves.pool(a, h.w, h.volumes, new_volume(solver(usual_setup(h.zero))), (e, v) => _io_volume(a, v, version)) }
+}
+
+fn _looks[T: real.Real](h: Liquids[T], version: int) -> world_saves.Part {
+	return world_saves.Part { name: "liqua.look", version, go: a => world_saves.pool(a, h.w, h.looks, new_look(), (e, l) => _io_look(a, l, version)) }
+}
+
+fn parts[T: real.Real](h: Liquids[T]) -> [world_saves.Part] {
+	let zero = h.zero
+	let o = _all(zero, 0)
+	let no = ecs.nobody()
+	return [
+		_volumes(h, 5), world_saves.Part { name: "liqua.emitter", version: 1, go: a => world_saves.pool(a, h.w, h.emitters, Emitter { volume: no, n: _nozzle(zero), emitted: 0 }, (e, x) => _io_emitter(a, x)) },
+		world_saves.Part { name: "liqua.drain", version: 1, go: a => world_saves.pool(a, h.w, h.drains, Drain { volume: no, low: o, high: o, enabled: true, removed: 0 }, (e, x) => _io_drain(a, x)) },
+		world_saves.Part { name: "liqua.body", version: 1, go: a => world_saves.pool(a, h.w, h.floaters, Floater { volume: no, shape: 1, halves: o, push: o, turn: o }, (e, x) => _io_floater(a, x)) },
+		_looks(h, 3)
+	]
+}
+
+fn zone_part[T: real.Real](h: Liquids[T]) -> world_saves.Part {
+	return world_saves.Part { name: "liqua.zone", version: 1, go: a => world_saves.pool(a, h.w, h.zones, new_zone(h.zero), (e, x) => _io_zone(a, x)) }
+}
+
+fn handover_part[T: real.Real](h: Liquids[T]) -> world_saves.Part {
+	let blank = Handover { volume: ecs.nobody(), water: ecs.nobody(), enabled: true, handed: 0, cubic: h.zero }
+	return world_saves.Part { name: "liqua.nereid", version: 1, go: a => world_saves.pool(a, h.w, h.handovers, blank, (e, x) => _io_handover(a, x)) }
+}
+
+fn trade_part[T: real.Real](h: Liquids[T]) -> world_saves.Part {
+	return world_saves.Part { name: "liqua.flood", version: 1, go: a => world_saves.pool(a, h.w, h.trades, new_trade(), (e, x) => _io_trade(a, x)) }
+}
+
+// How saves of older versions are read.
+fn before[T: real.Real](h: Liquids[T]) -> [world_saves.Part] = [_volumes(h, 4), _volumes(h, 3), _volumes(h, 2), _volumes(h, 1), _looks(h, 2), _looks(h, 1)]

@@ -105,7 +105,7 @@ void checkUi(const markup::CauseReport& r) {
     for(const std::string lang:{"en","ru"})loc.addTable(lang,Json::parseFile("engine/assets/lang/"+lang+".json"));
     TraceDevice device;
     render::FlatWindow ui;
-    NEMI_TEST_CHECK(ui.init(device));
+    NEMI_TEST_CHECK(ui.init(device,"engine/assets/fonts/ui.ttf"));
     const auto window=[&](float width) {
         ui.newFrame(width,640,1);
         ui.nextPlace(0,0);ui.nextSize(width,640);
@@ -329,7 +329,8 @@ void budget() {
     }
 }
 } // namespace
-int main() {
+int nemiMain(int, char**) { // the platform layer of nemi_runtime has main()
     chain();commandAudit();limits();liveEdits();budget();
     std::puts("markup_causes: all checks passed");
+    return 0;
 }

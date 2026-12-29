@@ -1,0 +1,10 @@
+
+@export fn nemi_system_fdg_apple_tls_client(row: [long], host, roots: str, verify: bool, protocols: [str], told: fn(str)) -> bool {
+	return tls_apple.client(row, host, roots, verify, protocols, told)
+}
+
+@export fn nemi_system_fdg_apple_tls_step(row: [long], data: ptr, size: int, plain: ptr, plain_size: int, room: ptr, take: fn(int), told, chosen: fn(str)) {
+	tls_apple.step(row, native.at(data), size, native.at(plain), plain_size, native.at(room), take, told, chosen)
+}
+
+@export fn nemi_system_fdg_apple_tls_close(row: [long]) { tls_apple.close(row) }

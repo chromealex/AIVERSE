@@ -91,10 +91,22 @@ for Studio. For the end of the port: reading takes 1.5 times as long as the C++ 
 - `engine/assets/ui/lib/meta.lua`: `engine/ui/fledge/menus.fdg`; goes with the Lua of games
 - `engine/game/GroundMap.cpp`: `matter_setup.fdg`
 - `engine/game/HeatMap.cpp`: `matter_setup.fdg`
+- `engine/fluid/Liqua.h`: `liquid_world.fdg`
+- `engine/fluid/LiquaData.h`: `liquid_plan.fdg`; the editor writes and previews volumes with it still
+- `engine/fluid/LiquaEcs.h`: `liquid_world.fdg`
+- `engine/fluid/LiquaFlip.h`: `liquid_world.fdg`
+- `engine/fluid/LiquaFlood.h`: `liquid_world.fdg`
+- `engine/fluid/LiquaFloodScene.h`: `liquid_plan.fdg`
+- `engine/fluid/LiquaInstall.h`: `liquid_setup.fdg`
+- `engine/fluid/LiquaLattice.h`: `lattice_world.fdg`
+- `engine/fluid/LiquaLatticeEcs.h`: `lattice_world.fdg`
+- `engine/fluid/LiquaNereid.h`: `liquid_world.fdg`
+- `engine/fluid/LiquaZone.h`: `liquid_world.fdg`
 - `engine/world/ground/GroundEcs.cpp`: `ground_world.fdg`
 - `engine/world/ground/GroundEcs.h`: `ground_world.fdg`
 - `engine/world/heat/HeatEcs.cpp`: `heat_world.fdg`
 - `engine/world/heat/HeatEcs.h`: `heat_world.fdg`
+- `engine/world/nereid/NereidFloodRouting.h`: `water_world.fdg`
 
 ## The start of a match
 
@@ -110,7 +122,10 @@ first step, with the systems of a step in their order and the parts that a save 
   changes one component of a live entity (`Schema.put`) is refused for these parts: the editor does so only to components of the C++ match yet.
 - As ever the air above matter that melts (`"climate"`) is looked up as if a cell of the climate were one metre wide: `kelvins` in `nature_setup.fdg` keeps
   what `HeatMap.cpp` does. Mending it changes maps that exist.
-- Not in it: `liqua` and `TransmuteBody` of a map; what Lua of a game does when it is loaded (hooks of fields); components of the client on
+- `liquid_setup.fdg` is the liquid ("liqua") of a map: `liquid_plan.fdg` reads and builds its volumes, `liquid_world.fdg` moves them (steps, nozzles, drains, bodies,
+  zones of particles, the way into NEREID and its flood), `water_world.fdg` holds the bodies of NEREID and the flood. Steps on the GPU (`liquid_steps.fdg`) come in
+  through `Elsewhere` of `liquid_world.tick`; a match gives none yet.
+- Not in it: `TransmuteBody` of a map; what Lua of a game does when it is loaded (hooks of fields); components of the client on
   things of the map (video, splats), which `Played.placed` is for; the systems of the water of seas on planets.
 - A host with a world of its own (characters, blocks) is a function in `Wish.host`; it adds its systems itself.
 

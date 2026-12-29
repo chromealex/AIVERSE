@@ -1,0 +1,305 @@
+// A match of people that lasts: every tick is in a journal on the disk before `step` gives it out, and after a crash the match goes on from the last
+// one (world_session.fdg, actor_durable.fdg). The program that has the match alone uses this in place of match_run.step; no match that is ever wound
+// back can last.
+//
+// Between two ticks nothing may change in the match but the commands that wait: `step` sees it and stops. When a step says NeedsRecovery, the
+// match is worth nothing any more, and the program begins again with `open`.
+use game/actor_durable as durable
+use game/actor_host as host
+use game/actor_run
+use game/actor_save
+use game/chance
+use game/command
+use game/match_run as run
+use game/pairs
+use game/simulation
+use region_ledger as ledger
+use world_restart as restart
+use world_session as sessions
+use world_state as worlds
+
+enum KeptStep { Committed, WaitingForContent, WaitingForDisk, NeedsRecovery }
+
+struct Keeper {
+	r: run.Run
+	h: host.Host
+	s: sessions.WorldSession
+	content: str
+	in_time: bool // `step` does not wait for the disk
+	begun: bool
+	failed: bool
+	writes: bool // a tick is on its way to the disk
+	rests: bool // a checkpoint is
+	forget: u64
+	most_forgotten: long
+}
+
+// `content` names the version of the rules and the map, `most` is the largest checkpoint. The match stands at tick 0, joined by actor_run.fdg.
+fn keeper(r: run.Run, h: host.Host, content: str, most: long, in_time: bool) -> Keeper {
+	let k = Keeper { r, h, s: sessions.session(_rules(r, h, content), most), content, in_time, begun: false, failed: false, writes: false, rests: false, forget: 0, most_forgotten: 0 }
+	k.s.fits = s => _fits(k, s) ? "" : "it does not fit this match"
+	return k
+}
+
+fn _may_begin(k: Keeper) -> bool = !k.begun&&!k.failed&&k.content!=""&&k.r.g.tick==0&&run.has_authority(k.r)&&durable.can_last(k.h)
+
+fn _rules(r: run.Run, h: host.Host, content: str) -> worlds.WorldRules {
+	let last = h.last
+	let seed = r.seed
+	let rate = r.g.tick_rate
+	let teams = map(run.seats(r), s => s.team)
+	return worlds.WorldRules {
+		only_book: false, shared: durable.shared_parts(), version: durable.version, renew: p => durable.renewed(p, last),
+		sound: s => _is_this(s, content, seed, rate, teams)&&durable.fits_together(s)
+	}
+}
+
+// Is it a state of a match with these rules and seats?
+fn _is_this(s: worlds.WorldState, content: str, seed: u64, rate: long, teams: [int]) -> bool {
+	if let r = restart.read(s.restart) {
+		if r.content!=content||r.seed!=seed||r.rate!=rate||len(r.seats)!=len(teams) { return false }
+		if !all(range(0, len(teams)), i => r.seats[i].team==teams[i]) { return false }
+		return all(r.pending, c => actor_run.may_wait(_command(c), len(teams)))
+	}
+	return false
+}
+
+// The state has to be good for this match, too, not only for itself.
+fn _fits(k: Keeper, s: worlds.WorldState) -> bool {
+	if let r = restart.read(s.restart) {
+		let before = actor_save.parts_of(k.h)
+		let regions = k.h.regions
+		let living = k.r.g.living
+		let gens = copy(living.gens)
+		let alive = copy(living.alive)
+		let free = copy(living.free)
+		let good = durable.put_into(k.h, s, r.tick)
+		actor_save.put_parts(k.h, before)
+		k.h.regions = regions
+		living.gens = gens
+		living.alive = alive
+		living.free = free
+		return good
+	}
+	return false
+}
+
+// ---- what the program needs to go on ----
+
+fn _long(x: u64) -> long = unchecked(long(x))
+
+fn _going_on(k: Keeper) -> [u8] {
+	let r = k.r
+	let g = r.g
+	let out = restart.Restart {
+		content: k.content, seed: r.seed, random: unchecked(u64(chance.state(g.chance))), stream: unchecked(u64(chance.increment(g.chance))), tick: g.tick, rate: g.tick_rate,
+		seats: map(run.seats(r), s => _seat(s)), numbers: map(pairs.in_order_of_keys(r.sequence), slot => restart.RestartNumber { slot, sequence: r.sequence[slot] }), pending: []
+	}
+	let players = len(out.seats)
+	for tick in pairs.in_order_of_keys(r.pending) {
+		for c in r.pending[tick] {
+			if c.tick!=tick||tick<g.tick||!actor_run.may_wait(c, players) { return [] }
+			push(out.pending, restart.RestartCommand {
+				tick, sequence: c.seq, player: c.player, flags: c.flags, kind: c.type_, target: 0, x: 0, y: 0, z: 0, param: c.param, units: [], args: c.args_
+			})
+		}
+	}
+	return restart.bytes(out)
+}
+
+fn _seat(s: simulation.PlayerInfo) -> restart.RestartSeat =
+	restart.RestartSeat { slot: s.slot, team: s.team, alive: s.alive, name: s.name, controller: command.ordinal_seat_controller(s.controller) }
+
+fn _command(c: restart.RestartCommand) -> command.Command {
+	let out = command.new_command()
+	out.tick = c.tick
+	out.seq = c.sequence
+	out.player = c.player
+	out.flags = c.flags
+	out.type_ = c.kind
+	out.param = c.param
+	out.args_ = c.args
+	if c.target!=0||len(c.units)>0||c.x!=0||c.y!=0||c.z!=0 { out.flags = 1 } // no keys are like that
+	return out
+}
+
+fn _goes_on(k: Keeper, r: restart.Restart) {
+	let g = k.r.g
+	g.tick = r.tick
+	chance.restore(g.chance, _long(r.random), _long(r.stream))
+	run.set_seats(k.r, map(r.seats, s => simulation.PlayerInfo { slot: s.slot, name: s.name, team: s.team, alive: s.alive, controller: command.seat_controller_of(s.controller) }))
+	k.r.sequence = {}
+	for n in r.numbers { k.r.sequence[n.slot] = n.sequence }
+	k.r.pending = {}
+	for c in r.pending {
+		if !has(k.r.pending, c.tick) { k.r.pending[c.tick] = [] }
+		push(k.r.pending[c.tick], _command(c))
+	}
+	for f in k.r.on_restored { f() }
+}
+
+// ---- beginning ----
+
+fn _fail(k: Keeper) -> KeptStep {
+	k.failed = true
+	return KeptStep.NeedsRecovery
+}
+
+fn _is_sound(k: Keeper, s: worlds.WorldState) -> bool {
+	let sound = k.s.rules.sound
+	return sound(s)
+}
+
+// A new world in an empty folder; the match as it stands is its start.
+fn create(k: Keeper, dir: str, world: [u8]) -> bool {
+	if !_may_begin(k) { return false }
+	k.begun = true
+	k.failed = true
+	if let first = durable.state_of(k.h, _going_on(k), 0) {
+		if len(first.restart)==0||!_is_sound(k, first)||!actor_save.sound_world(k.h, 0) { return false }
+		k.failed = sessions.create(k.s, dir, world, first)!=sessions.SessionStep.Ok
+	}
+	return !k.failed
+}
+
+// Goes on with a world that is there.
+fn open(k: Keeper, dir: str, world: [u8]) -> bool {
+	if !_may_begin(k) { return false }
+	k.begun = true
+	k.failed = sessions.open(k.s, dir, world, false)!=sessions.SessionStep.Ok||!_take(k)
+	return !k.failed
+}
+
+fn _take(k: Keeper) -> bool {
+	let s = k.s.state
+	if let r = restart.read(s.restart) {
+		if durable.put_into(k.h, s, r.tick) {
+			_goes_on(k, r)
+			return true
+		}
+	}
+	sessions.close(k.s)
+	return false
+}
+
+// The same while the program does something else; sessions.progress(k.s) says how far it is, sessions.cancel(k.s) stops it.
+fn begin_open(k: Keeper, dir: str, world: [u8]) -> bool {
+	if !_may_begin(k) { return false }
+	k.begun = true
+	k.failed = sessions.begin_open(k.s, dir, world)!=sessions.SessionStep.Wait
+	return !k.failed
+}
+
+// Ok: the match goes on where it was; Wait: not yet.
+fn poll_open(k: Keeper) -> sessions.SessionStep {
+	let got = sessions.poll_open(k.s)
+	if got==sessions.SessionStep.Wait||got==sessions.SessionStep.Bad { return got }
+	k.failed = got!=sessions.SessionStep.Ok||!_take(k)
+	return k.failed ? sessions.SessionStep.NeedsRecovery : got
+}
+
+fn close(k: Keeper) {
+	sessions.close(k.s)
+	k.failed = true
+}
+
+fn can_step(k: Keeper) -> bool = k.begun&&!k.failed&&!sessions.is_opening(k.s)
+
+// ---- ticks ----
+
+// Of a match that did not change since the last tick but for commands.
+fn _unchanged(k: Keeper, now: worlds.WorldState) -> bool {
+	if let a = restart.read(k.s.state.restart) {
+		if let b = restart.read(now.restart) {
+			for x in [a, b] {
+				x.pending = []
+				x.numbers = []
+			}
+			now.restart = k.s.state.restart
+			return _alike(restart.bytes(a), restart.bytes(b))&&worlds.same(k.s.state, now)
+		}
+	}
+	return false
+}
+
+fn _alike(a, b: [u8]) -> bool = len(a)==len(b)&&all(range(0, len(a)), i => a[i]==b[i])
+
+fn step(k: Keeper) -> KeptStep {
+	if !can_step(k) { return KeptStep.NeedsRecovery }
+	if k.writes||k.rests { return _written(k) }
+	let sequence = k.s.state.sequence
+	if let before = durable.state_of(k.h, _going_on(k), sequence) { if !_unchanged(k, before) { return _fail(k) } } else { return _fail(k) }
+	let ran = run.step(k.r)
+	if let now = durable.state_of(k.h, _going_on(k), ran ? sequence+1 : sequence) {
+		if !ran { return _unchanged(k, now) ? KeptStep.WaitingForContent : _fail(k) }
+		return _save(k, now)
+	}
+	return _fail(k)
+}
+
+fn _save(k: Keeper, now: worlds.WorldState) -> KeptStep {
+	let old = k.s.state
+	let first = ledger.last(old.book)
+	if let moved = ledger.changes(now.book, first) {
+		let frame = worlds.step_bytes(k.s.rules, first, moved, worlds.part_changes(old, now), worlds.shared_changes(old, now), now.restart)
+		if len(frame)==0||!actor_save.sound_world(k.h, k.r.g.tick) { return _fail(k) }
+		if k.in_time {
+			if sessions.begin_commit(k.s, frame, s => worlds.same(s, now))!=sessions.SessionStep.Wait { return _fail(k) }
+			k.writes = true
+			return KeptStep.WaitingForDisk
+		}
+		return sessions.commit(k.s, frame, s => worlds.same(s, now))==sessions.SessionStep.Ok ? KeptStep.Committed : _fail(k)
+	}
+	return _fail(k)
+}
+
+fn _written(k: Keeper) -> KeptStep {
+	let tick = k.writes
+	let got = sessions.poll(k.s)
+	if got==sessions.SessionStep.Wait { return KeptStep.WaitingForDisk }
+	k.writes = false
+	k.rests = false
+	if got!=sessions.SessionStep.Ok||!tick&&!_forget(k) { return _fail(k) }
+	return tick ? KeptStep.Committed : step(k)
+}
+
+// ---- checkpoints ----
+
+// A new generation of the files, so that the journal begins anew. What is gone stays known for as many changes as `keep`, for those who ask what
+// happened since. False: it could not be begun now. In a match that does not wait, `step` goes on when it is on the disk.
+fn checkpoint(k: Keeper, keep: u64, most_forgotten: long) -> bool {
+	if !can_step(k)||k.writes||k.rests { return false }
+	let last = ledger.last(k.s.state.book)
+	if !ledger.same(pairs.the(k.h.regions).b, k.s.state.book) {
+		_fail(k)
+		return false
+	}
+	k.forget = last>keep ? last-keep : 0
+	k.most_forgotten = most_forgotten
+	let generation = k.s.now.generation+1
+	if k.in_time {
+		k.rests = sessions.begin_checkpoint(k.s, generation, k.forget, most_forgotten)==sessions.SessionStep.Wait
+		k.failed = !k.rests
+		return k.rests
+	}
+	k.failed = sessions.checkpoint(k.s, generation, k.forget, most_forgotten)!=sessions.SessionStep.Ok||!_forget(k)
+	return !k.failed
+}
+
+// The match forgets what its files have forgotten.
+fn _forget(k: Keeper) -> bool {
+	let b = pairs.the(k.h.regions).b
+	if k.forget>0 { ledger.compact(b, k.forget, k.most_forgotten) }
+	return ledger.same(b, k.s.state.book)
+}
+
+// Has a checkpoint that was begun come to its end?
+fn rested(k: Keeper) -> bool {
+	if !can_step(k) { return false }
+	if !k.rests { return true }
+	let got = sessions.poll(k.s)
+	if got==sessions.SessionStep.Wait { return false }
+	k.rests = false
+	k.failed = got!=sessions.SessionStep.Ok||!_forget(k)
+	return !k.failed
+}

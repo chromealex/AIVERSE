@@ -1,0 +1,80 @@
+// The same as ledgers.cpp on world_session.fdg: `make DIR SEED [FORK]` writes a world of steps chosen by the seed, `open DIR 0 REPAIR` tells what is in one.
+use region_book as book
+use region_ledger as ledger
+use world_files as files
+use world_session as sessions
+use world_state as worlds
+
+fn _dice(s: [u64], n: int) -> int {
+	s[0] = unchecked(s[0]*6364136223846793005+1442695040888963407)
+	return int(s[0]>>33)%n
+}
+
+fn _open(dir: str, world: [u8], repair: bool) {
+	let s = sessions.session(worlds.only_book(), 1<<24)
+	if sessions.open(s, dir, world, repair)!=sessions.SessionStep.Ok {
+		print("0 0 0 0")
+		return
+	}
+	let b = s.state.book
+	print($"1 {s.state.sequence} {ledger.last(b)} {len(ledger.alive(b))}")
+	for x in sessions.backups(s, true)??[] {
+		let good = x.state==sessions.BackupState.Good
+		print($"b {x.generation} "+(x.generation==s.now.generation ? "1" : "0")+(good ? $" 1 {x.sequence}" : " 0 0"))
+	}
+	sessions.close(s)
+}
+
+fn _make(dir: str, world: [u8], d: [u64], fork: str) -> int {
+	let s = sessions.session(worlds.only_book(), 1<<24)
+	if sessions.create(s, dir, world, worlds.start(ledger.empty()))!=sessions.SessionStep.Ok { return 1 }
+	var generation = 1
+	let steps = 20+_dice(d, 40)
+	var next = u64(1)
+	for _ in 0..steps {
+		let n = 1+_dice(d, 6)
+		let b = ledger.copied(s.state.book)
+		let first = ledger.last(b)
+		ledger.room(b, n)
+		let moved: [book.Owned] = [] // one by one: a thing may change twice in a step
+		for _ in 0..n {
+			let what = _dice(d, 4)
+			let id = u64(1+_dice(d, int(next)+1))
+			let x = _dice(d, 5)-2
+			let y = _dice(d, 3)-1
+			let z = _dice(d, 70000)-35000
+			if what<2 {
+				if book.spawn(b.rows, b.live, b.notes, b.before, b.book, book.Owned { id: next, x, y, z, revision: 0, live: 0 }, 1<<20) {
+					push(moved, b.rows[ledger.row(b, next)])
+					next += 1
+				}
+			} else if ledger.lives(b, id) {
+				let r = b.rows[ledger.row(b, id)]
+				var done = false
+				if what==3 { done = book.despawn(b.rows, b.live, b.notes, b.before, b.book, r) } else if r.x!=x||r.y!=y||r.z!=z { done = book.transfer(b.rows, b.notes, b.before, b.book, [r], x, y, z, true) }
+				if done { push(moved, b.rows[ledger.row(b, id)]) }
+			}
+		}
+		if len(moved)>0&&sessions.commit(s, worlds.step_bytes(s.rules, first, moved, [], [], []), x => true)!=sessions.SessionStep.Ok { return 3 }
+		if _dice(d, 12)==0 {
+			generation += 1+_dice(d, 3)
+			if sessions.checkpoint(s, u64(generation), 0, 0)!=sessions.SessionStep.Ok { return 2 }
+		}
+		if _dice(d, 25)==0 {
+			let previous = _dice(d, 3)
+			let r = sessions.clean(s, files.Keeping { previous, most: _dice(d, 3000) })
+			print("c "+(r.ok ? "1" : "0")+(r.plan.over ? " 1" : " 0")+$" {r.plan.bytes} {len(r.removed)}")
+		}
+	}
+	if fork!="" { print("f "+(sessions.fork(s, u64(1+_dice(d, generation)), fork, array(16, 9))==sessions.SessionStep.Ok ? "1" : "0")) }
+	return 0
+}
+
+fn main() {
+	let a = args()
+	let world: [u8] = array(16, 7)
+	if a[0]=="open" { _open(a[1], world, a[3]=="1") } else {
+		let bad = _make(a[1], world, [u64(long(a[2]))], len(a)>3 ? a[3] : "")
+		if bad>0 { print($"error {bad}") }
+	}
+}

@@ -1,0 +1,247 @@
+// Showing a video: its clock, which picture is due, the sound as the clock, plain sound, and what cameras can do.
+// GPU-TWIN: exempt — control of some videos; plain sound is copied once when a video opens.
+// SIMD: exempt — as above.
+use math
+use encoding
+
+// In microseconds; the rate in 1/1000.
+value struct MediaTime {
+	duration: long
+	position: long
+	rate: int
+	loops: int
+	playing: bool
+	loop: bool
+	ended: bool
+}
+
+fn _wrapped(was: MediaTime) -> MediaTime {
+	var t = was
+	let whole = t.duration
+	if whole<=0 {
+		t.position = max(t.position, long(0))
+		return t
+	}
+	if t.position>=whole {
+		if t.loop {
+			t.loops = unchecked(t.loops+int(t.position/whole))
+			t.position = t.position%whole
+		} else {
+			t.position = whole
+			t.ended = true
+			t.playing = false
+		}
+	}
+	if t.position<0 { t.position = 0 }
+	return t
+}
+
+fn lasting(was: MediaTime, us: long) -> MediaTime {
+	var t = was
+	t.duration = max(us, long(0))
+	return _wrapped(t)
+}
+
+fn rate(permille: int) -> int { return min(max(permille, 0), 16000) }
+
+fn play(was: MediaTime) -> MediaTime {
+	var t = was
+	if t.ended {
+		t.position = 0
+		t.ended = false
+	}
+	t.playing = true
+	return t
+}
+
+fn seek(was: MediaTime, us: long) -> MediaTime {
+	var t = was
+	t.position = max(t.duration>0 ? min(us, t.duration) : us, long(0))
+	t.ended = false
+	return _wrapped(t)
+}
+
+fn advance(was: MediaTime, us: long) -> MediaTime {
+	if !was.playing||us<=0 { return was }
+	var t = was
+	t.position += us*t.rate/1000
+	return _wrapped(t)
+}
+
+// The sound leads. heard: how much of it was played, over all loops.
+fn follow(was: MediaTime, heard: long) -> MediaTime {
+	if !was.playing { return was }
+	var t = was
+	let us = max(heard, long(0))
+	let whole = t.duration
+	if t.loop&&whole>0 {
+		t.loops = unchecked(int(us/whole))
+		t.position = us%whole
+		return t
+	}
+	t.position = us
+	return _wrapped(t)
+}
+
+value struct FramePick {
+	index: int // the picture to show now, -1: all are in the future
+	dropped: int // pictures before it, too late now
+	starving: bool // nothing waits behind it
+}
+
+fn pick(times: [long], now: long) -> FramePick {
+	var at = -1
+	for i in 0..len(times) {
+		if times[i]>now { break }
+		at = i
+	}
+	return FramePick { index: at, dropped: max(at, 0), starving: at>=0 ? at+1==len(times) : len(times)==0 }
+}
+
+// The voice of the mixer that plays the sound of a video.
+value struct VideoVoice {
+	stood: long // for how long its time has not moved
+	heard: long // what the clock follows, -1: game time
+	time: f32
+	loops: int
+	seeking: bool // the mixer still tells the time before a jump
+}
+
+fn voice(was: VideoVoice, time: f32, us, duration: long, leads: bool) -> VideoVoice {
+	var v = was
+	v.heard = -1
+	if v.seeking {
+		if abs(time-v.time)<f32(0.1) { v.seeking = false }
+		return v
+	}
+	if time+f32(0.25)<v.time { v.loops = unchecked(v.loops+1) }
+	v.stood = time==v.time ? v.stood+us : 0 // a device that stands still for half a second is no clock
+	v.time = time
+	if v.stood<500000&&leads { v.heard = heard(time, v.loops, duration) }
+	return v
+}
+
+fn heard(seconds: f32, loops: int, duration: long) -> long {
+	if !(seconds>=f32(0.0)) { return -1 }
+	return (long(loops)&0xffffffff)*duration+long(f64(seconds)*1e6)
+}
+
+// Plain sound: 0 is f32, 1 is 16 bits with the low byte first, 2 with the high byte first.
+fn samples(d: [u8], kind: int, out: [f32]) {
+	let n = len(out)
+	match kind {
+		0 => { for i in 0..n { out[i] = f32(encoding.f32_from_bits(u64(d[i*4])|u64(d[i*4+1])<<8|u64(d[i*4+2])<<16|u64(d[i*4+3])<<24)) } }
+		1 => { unchecked { for i in 0..n { out[i] = f32((int(d[i*2])|int(d[i*2+1])<<8)<<16>>16)*f32(0.000030517578125) } } }
+		_ => { unchecked { for i in 0..n { out[i] = f32((int(d[i*2+1])|int(d[i*2])<<8)<<16>>16)*f32(0.000030517578125) } } }
+	}
+}
+
+fn _short(v: f32) -> int {
+	let x = f64(min(max(v, f32(-1.0)), f32(1.0))*f32(32767.0))
+	return int(x+(x<0.0 ? -0.5 : 0.5))
+}
+
+// To 16 bits; nothing for what is no number.
+fn shorts(sound: [f32], out: [i16]) {
+	let n = len(sound)
+	unchecked {
+		for i in 0..n {
+			let v = sound[i]
+			let whole = v-v==f32(0.0) ? v : f32(0.0)
+			let x = f64(min(max(whole, f32(-1.0)), f32(1.0))*f32(32767.0))
+			out[i] = int(x+(x<0.0 ? -0.5 : 0.5))
+		}
+	}
+}
+
+// The first two channels for the mixer.
+fn clip(sound: [f32], channels, kept: int, out: [i16]) {
+	for i in 0..len(out)/kept {
+		for c in 0..kept { out[i*kept+c] = _short(sound[i*channels+c]) }
+	}
+}
+
+value struct CameraWay {
+	width: int
+	height: int
+	fps: int
+	rank: int // place of its format among the wanted ones
+}
+
+// The size counts most, then missing pictures in a second, then the format.
+fn camera_way(ways: [CameraWay], width, height, fps: int) -> int {
+	var best = -1
+	var least: long = 0
+	for i in 0..len(ways) {
+		let w = ways[i]
+		var score = (abs(long(w.width)-width)+abs(long(w.height)-height))*1000+w.rank
+		if fps>0&&w.fps>0&&w.fps<fps { score += long(fps-w.fps)*400 }
+		if best<0||score<least {
+			best = i
+			least = score
+		}
+	}
+	return best
+}
+
+// The tables of ITU-T T.81, annex K.3, as a part of a JPEG file. Some cameras leave them out.
+let _dht: [u8] = [
+	0x00, 0x00, 0x01, 0x05, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06,
+	0x07, 0x08, 0x09, 0x0a, 0x0b, 0x01, 0x00, 0x03, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
+	0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x10, 0x00, 0x02, 0x01, 0x03, 0x03, 0x02, 0x04, 0x03, 0x05, 0x05, 0x04, 0x04, 0x00,
+	0x00, 0x01, 0x7d, 0x01, 0x02, 0x03, 0x00, 0x04, 0x11, 0x05, 0x12, 0x21, 0x31, 0x41, 0x06, 0x13, 0x51, 0x61, 0x07, 0x22, 0x71, 0x14, 0x32, 0x81,
+	0x91, 0xa1, 0x08, 0x23, 0x42, 0xb1, 0xc1, 0x15, 0x52, 0xd1, 0xf0, 0x24, 0x33, 0x62, 0x72, 0x82, 0x09, 0x0a, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x25,
+	0x26, 0x27, 0x28, 0x29, 0x2a, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3a, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x53, 0x54, 0x55, 0x56,
+	0x57, 0x58, 0x59, 0x5a, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6a, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7a, 0x83, 0x84, 0x85, 0x86,
+	0x87, 0x88, 0x89, 0x8a, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9a, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8, 0xa9, 0xaa, 0xb2, 0xb3,
+	0xb4, 0xb5, 0xb6, 0xb7, 0xb8, 0xb9, 0xba, 0xc2, 0xc3, 0xc4, 0xc5, 0xc6, 0xc7, 0xc8, 0xc9, 0xca, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6, 0xd7, 0xd8, 0xd9,
+	0xda, 0xe1, 0xe2, 0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xe9, 0xea, 0xf1, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8, 0xf9, 0xfa, 0x11, 0x00, 0x02,
+	0x01, 0x02, 0x04, 0x04, 0x03, 0x04, 0x07, 0x05, 0x04, 0x04, 0x00, 0x01, 0x02, 0x77, 0x00, 0x01, 0x02, 0x03, 0x11, 0x04, 0x05, 0x21, 0x31, 0x06,
+	0x12, 0x41, 0x51, 0x07, 0x61, 0x71, 0x13, 0x22, 0x32, 0x81, 0x08, 0x14, 0x42, 0x91, 0xa1, 0xb1, 0xc1, 0x09, 0x23, 0x33, 0x52, 0xf0, 0x15, 0x62,
+	0x72, 0xd1, 0x0a, 0x16, 0x24, 0x34, 0xe1, 0x25, 0xf1, 0x17, 0x18, 0x19, 0x1a, 0x26, 0x27, 0x28, 0x29, 0x2a, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3a,
+	0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5a, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6a,
+	0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7a, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8a, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98,
+	0x99, 0x9a, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8, 0xa9, 0xaa, 0xb2, 0xb3, 0xb4, 0xb5, 0xb6, 0xb7, 0xb8, 0xb9, 0xba, 0xc2, 0xc3, 0xc4, 0xc5,
+	0xc6, 0xc7, 0xc8, 0xc9, 0xca, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6, 0xd7, 0xd8, 0xd9, 0xda, 0xe2, 0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xe9, 0xea, 0xf2,
+	0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8, 0xf9, 0xfa,
+]
+
+// Where the tables are missing in a JPEG picture, -1: nowhere, or it is no such picture.
+fn _gap(d: [u8]) -> int {
+	if len(d)<4||d[0]!=0xff||d[1]!=0xd8 { return -1 }
+	var i = 2
+	while i+4<=len(d) {
+		if d[i]!=0xff { return -1 }
+		let mark = d[i+1]
+		if mark==0xff {
+			i++
+			continue
+		}
+		if mark==0xc4||mark==0xd9 { return -1 }
+		if mark==0xda { return i }
+		if mark>=0xd0&&mark<=0xd7 {
+			i += 2
+			continue
+		}
+		let size = int(d[i+2])<<8|int(d[i+3])
+		if size<2 { return -1 }
+		i += 2+size
+	}
+	return -1
+}
+
+// A JPEG picture with the tables it lacks; nothing if it lacks none.
+fn camera_jpeg(d: [u8]) -> [u8] {
+	let at = _gap(d)
+	if at<0 { return [] }
+	let more = len(_dht)+4
+	let out: [u8] = array(len(d)+more, 0)
+	for i in 0..at { out[i] = d[i] }
+	out[at] = 0xff
+	out[at+1] = 0xc4
+	out[at+2] = (more-2)>>8
+	out[at+3] = (more-2)&255
+	for i in 0..len(_dht) { out[at+4+i] = _dht[i] }
+	for i in at..len(d) { out[i+more] = d[i] }
+	return out
+}
