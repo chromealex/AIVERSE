@@ -128,30 +128,19 @@ fn matches(a, b: Receipt) -> bool {
 	return _same_all(a.solids, b.solids)&&_same_all(a.clear, b.clear)
 }
 
-fn _look() -> drawn_model.Look {
-	return drawn_model.Look {
-		light: drawn_model.Light.Real, graph: none, pinned: false, colour: vec4(1.0), metal: 0.0, rough: 0.8, bumps: 1.0, occlusion: 1.0, glow: vec3(0.0),
-		glow_strength: 1.0, alpha: model_draft.Alpha.Opaque, cutoff: 0.5, both_sides: false, own_shade: false, back_shade: false, vertex_colours: true,
-		casts: true, takes_shadow: true, clear: false, fringe: false, team: model_draft.Team.None, team_strength: 1.0, picture: -1, metal_picture: -1,
-		normals: -1, occlusion_picture: -1, glow_picture: -1, team_picture: -1, uv_at: vec2(0.0), uv_size: vec2(1.0), uv_turn: 0.0, fixed_light: vec4(0.0),
-		fixed_shade: vec2(1.0, 0.0), shadow_spread: 0.0, through: 0.0, scatter: 0.0, scatter_colour: vec3(1.0), scatter_wide: 0.5, scatter_deep: 0.0,
-		block: subsurface.plain(), human: vec2(0.0), eye: vec4(0.0), relief: false, tile: vec2(1.0), grains: none
-	}
-}
-
 fn _turned(k: f32) -> mat4 = mat4(vec4(k, 0.0, 0.0, 0.0), vec4(0.0, k, 0.0, 0.0), vec4(0.0, 0.0, k, 0.0), vec4(5.0, 0.0, 0.0, 1.0))
 
 fn _block() -> drawn_model.Model {
 	let p = drawn_model.Part {
-		first: 0, count: 36, first_vertex: 0, vertices: 8, material: 0, joints: [], looks: [], low: vec3(-1.0), high: vec3(1.0), shapes: 0, has_page: false,
+		first: 0, count: 36, first_vertex: 0, vertices: 8, material: 0, joints: [], looks: [], low: vec3(-1.0), high: vec3(1.0), shapes: 0, first_shape: 0, has_page: false,
 		in_shadow_batch: false
 	}
 	return drawn_model.Model {
 		id: 7, path: "", nodes: [drawn_model.Node { mesh: 0, skin: -1, loose: false, bent: [] }], order: [0], rest: [_turned(1.0)],
-		meshes: [drawn_model.Mesh { parts: [p], shadow: p, batches: [], simpler: [], low: p.low, high: p.high, bends: false }], looks: [_look()], skins: [],
+		meshes: [drawn_model.Mesh { parts: [p], shadow: p, batches: [], simpler: [], low: p.low, high: p.high, bends: false }], looks: [drawn_model.plain_look()], skins: [],
 		rules: [[]], sight: none, pictures: [], low: p.low, high: p.high, least_pixels: 0.0, own_shadow_detail: false, in_clusters: false, alias: false,
-		vertices: 1, indices: 2, shapes: 0, pool: false, base_vertex: 0, first_index: 0, index_bytes: 4, baked_skin: -1, baked_rate: 0.0, baked: [],
-		has_baked: false, shape_change: 1, look_change: 1
+		vertices: 1, indices: 2, shapes: 0, page: 0, base_vertex: 0, first_index: 0, index_bytes: 4, baked_skin: -1, baked_rate: 0.0, baked: [],
+		has_baked: false, clips: 0, shapes_wide: 0, shape_change: 1, look_change: 1
 	}
 }
 
@@ -167,7 +156,7 @@ fn _glass(m: drawn_model.Model) { m.looks[0].alpha = model_draft.Alpha.Blend }
 fn _odd(m: drawn_model.Model) { m.meshes[0].parts[0].count = 35 }
 fn _moved(m: drawn_model.Model) { m.shape_change = 0 }
 fn _unused(m: drawn_model.Model) {
-	push(m.looks, _look())
+	push(m.looks, drawn_model.plain_look())
 	m.looks[1].alpha = model_draft.Alpha.Mask
 }
 

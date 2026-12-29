@@ -156,7 +156,7 @@ fn some_model(seed: int) -> drawn_model.Model {
 fn some_look(seed: int, c: Case) -> drawn_model.Look {
 	let d = model_trial.dice(seed+2000003)
 	let kind = seed%10
-	let l = kind>=8||model_trial.chance(d, 6) ? model_trial.full_look(d) : model_trial.plain_look()
+	let l = kind>=8||model_trial.chance(d, 6) ? model_trial.full_look(d) : drawn_model.plain_look()
 	if kind<8 {
 		l.normals = model_trial.chance(d, 90) ? 1 : -1
 		l.picture = model_trial.below(d, 3)-1
