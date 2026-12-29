@@ -6,15 +6,8 @@ namespace nemi::fluid {
 // Pad by the maximum support (2 radii) so the outer sample ring is dry.
 // Keep the lattice stationary as the particles move inside the tank.
 inline LiquaMeshGrid liquaSurfaceGrid(render::float3 lo, render::float3 hi, float spacing) {
-    if (!(spacing > 0) || !std::isfinite(spacing)) return {};
-    const float step = spacing * 0.75f;
-    const float pad = 3.5f * spacing;
-    auto samples = [&](float extent) -> uint32_t {
-        const float cells = (extent + 2 * pad) / step;
-        return extent > 0 && cells > 0 && cells <= 63 ? uint32_t(std::ceil(cells)) + 1 : 0;
-    };
-    return {samples(hi.x-lo.x),samples(hi.y-lo.y),samples(hi.z-lo.z),
-            lo-render::float3{pad,pad,pad},step,0.42f};
+    const auto g = fledge::liquidMeshAround({lo.x,lo.y,lo.z},{hi.x,hi.y,hi.z},spacing);
+    return {g.size[0],g.size[1],g.size[2],{g.origin[0],g.origin[1],g.origin[2]},g.step,g.iso};
 }
 
 inline constexpr uint32_t kLiquaSurfaceMaxNodes = 32768;
