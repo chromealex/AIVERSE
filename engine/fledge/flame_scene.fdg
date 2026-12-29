@@ -1,0 +1,270 @@
+// Which of the effects that a scene has around the camera are drawn: up to 8 in one box, first those that are seen, large and near.
+// Effects that are not drawn go on in time, and nothing of the game depends on this choice.
+use flame_batch as batches
+use flame_quality as quality
+use flame_rows as rows_of
+use records as rec
+use volume_records as records_of
+use math
+
+const _DEFINITION: int = 24+records_of.MOST_PARTS*records_of.PART+1+records_of.MOST_MASKS*records_of.MASK
+const KIND: int = _DEFINITION+3 // words of a kind of effect: its definition, priority, detail, whether the detail is single
+
+const PLACED = 6 // numbers of an effect in the scene: kind, x, y, z, scale, how long it is there
+const BOUNDS = 10 // of one that is there now: number of its effect, parts, masks, low and high corner, seconds
+const GROUP = 8 // of a cell of the world: low and high corner, first of its effects, how many
+const _CELL: f32 = 32.0
+
+fn _stand(kind: rec.Row, placed: [f32], at: int) -> rows_of.Stand {
+	let f = kind.f
+	let scale = placed[at+4]
+	return rows_of.Stand {
+		x: placed[at+1]+f[0]*scale,
+		y: placed[at+2]+f[1]*scale,
+		z: placed[at+3]+f[2]*scale,
+		scale: f[6]*scale,
+		drift_x: f[3]*scale,
+		drift_y: f[4]*scale,
+		drift_z: f[5]*scale,
+	}
+}
+
+// The kind is checked when the scene gets it; this is what the place adds.
+fn _stands(s: rows_of.Stand) -> bool {
+	return max(max(abs(s.x), abs(s.y)), abs(s.z))<=1000000.0&&max(max(abs(s.drift_x), abs(s.drift_y)), abs(s.drift_z))<=100.0&&s.scale>=0.01&&s.scale<=100.0
+}
+
+fn _kind(kinds: rec.Row, number: int) -> rec.Row = rec.Row { f: kinds.f[number*KIND..(number+1)*KIND], w: kinds.w[number*KIND..(number+1)*KIND] }
+
+fn _box(kind: rec.Row, stand: rows_of.Stand, seconds, level: f32) -> rows_of.Packed {
+	let none_: [u32] = []
+	let empty: [vec4] = []
+	return rows_of.pack(kind, stand, seconds, level, rows_of.Target { parts: empty, from: 0, masks: empty, first_mask: 0, kept: none_, rows: false })
+}
+
+struct Found {
+	there: int
+	groups: int
+	inactive: int
+	wrong: int
+}
+
+// Where all effects are now, put together by cells of the world. bounds and groups have room for all effects.
+fn find(kinds: rec.Row, placed: [f32], bounds, groups: [f32]) -> Found {
+	let found = Found { there: 0, groups: 0, inactive: 0, wrong: 0 }
+	let count = len(placed)/PLACED
+	let keys: [long] = []
+	let order: [int] = []
+	let boxes: [f32] = array(count*BOUNDS, 0.0)
+	let rows: [rec.Row] = []
+	let row_of: [int] = array(len(kinds.f)/KIND, -1)
+	for i in 0..count {
+		let at = i*PLACED
+		let number = int(placed[at])
+		if row_of[number]<0 {
+			row_of[number] = len(rows)
+			push(rows, _kind(kinds, number))
+		}
+		let kind = rows[row_of[number]]
+		let stand = _stand(kind, placed, at)
+		if !_stands(stand) {
+			found.wrong += 1
+			continue
+		}
+		let p = _box(kind, stand, placed[at+5], kind.f[_DEFINITION+1])
+		if !p.ok {
+			found.wrong += 1
+			continue
+		}
+		if p.parts==0 {
+			found.inactive += 1
+			continue
+		}
+		let to = len(keys)*BOUNDS
+		boxes[to] = f32(i)
+		boxes[to+1] = f32(p.parts)
+		boxes[to+2] = f32(p.masks)
+		for k in 0..3 {
+			boxes[to+3+k] = p.low[k]
+			boxes[to+6+k] = p.high[k]
+		}
+		boxes[to+9] = placed[at+5]
+		push(order, len(keys))
+		push(keys, ((_cell(p.low.x, p.high.x)*2097152)+_cell(p.low.y, p.high.y))*2097152+_cell(p.low.z, p.high.z))
+	}
+	found.there = len(keys)
+	sort_by(order, (a, b) => keys[a]!=keys[b] ? keys[a]<keys[b] : a<b)
+	for i in 0..found.there {
+		let from = order[i]*BOUNDS
+		let to = i*BOUNDS
+		for k in 0..BOUNDS { bounds[to+k] = boxes[from+k] }
+		if i==0||keys[order[i]]!=keys[order[i-1]] {
+			let g = found.groups*GROUP
+			for k in 0..6 { groups[g+k] = boxes[from+3+k] }
+			groups[g+6] = f32(i)
+			groups[g+7] = 1.0
+			found.groups += 1
+		} else {
+			let g = (found.groups-1)*GROUP
+			for k in 0..3 {
+				groups[g+k] = min(groups[g+k], boxes[from+3+k])
+				groups[g+3+k] = max(groups[g+3+k], boxes[from+6+k])
+			}
+			groups[g+7] += 1.0
+		}
+	}
+	return found
+}
+
+// Boxes end within 10^7, so a cell fits into 21 bits.
+fn _cell(low, high: f32) -> long = long(math.floor((low+high)*0.5/_CELL))+1048576
+
+// Whether a box may be on the screen or near it.
+fn on_screen(low, high: vec3, view: [f32]) -> bool {
+	var left = true
+	var right = true
+	var below = true
+	var above = true
+	for k in 0..2 {
+		let pz = k!=0 ? high.z : low.z
+		let xz = view[8]*pz
+		let yz = view[9]*pz
+		let wz = view[11]*pz
+		for j in 0..2 {
+			let py = j!=0 ? high.y : low.y
+			let xy = view[4]*py
+			let yy = view[5]*py
+			let wy = view[7]*py
+			for i in 0..2 {
+				let px = i!=0 ? high.x : low.x
+				let x = view[0]*px+xy+xz+view[12]
+				let y = view[1]*px+yy+yz+view[13]
+				let w = view[3]*px+wy+wz+view[15]
+				if !(w>1e-5&&w<=1e30&&abs(x)<=1e30&&abs(y)<=1e30) { return true }
+				let edge = 1.15*w
+				left = left&&x<-edge
+				right = right&&x>edge
+				below = below&&y<-edge
+				above = above&&y>edge
+			}
+		}
+	}
+	return !(left||right||below||above)
+}
+
+fn _share(a, b: f32) -> f32 {
+	if b<=a { return a>=-1.0&&a<=1.0 ? 1.0 : 0.0 }
+	return min(max((min(1.0, b)-max(-1.0, a))/(b-a), 0.0), 1.0)
+}
+
+// How much of the box is on the screen.
+fn coverage(low, high: vec3, view: [f32]) -> f32 {
+	let s = quality.shown(low, high, view)
+	return s.sure ? _share(s.x0, s.x1)*_share(s.y0, s.y1) : 1.0
+}
+
+struct Screen {
+	view: [f32]
+	eye: vec3
+	width: int
+	height: int
+	steps: int
+	shadows: int
+}
+
+struct Plan {
+	count: int
+	seen: int // effects that may be on the screen
+	seen_groups: int
+	parts: int
+	masks: int
+	left: int // effects that had no room
+	inactive: int
+	wrong: int
+	steps: int
+	shadows: int
+}
+
+// `to`: for each effect that is drawn its number, its seconds and its detail.
+fn plan(kinds: rec.Row, placed, bounds, groups: [f32], group_count: int, screen: Screen, policy: rec.Row, to: [f32]) -> Plan {
+	let out = Plan { count: 0, seen: 0, seen_groups: 0, parts: 0, masks: 0, left: 0, inactive: 0, wrong: 0, steps: 0, shadows: 0 }
+	let there = group_count==0 ? 0 : int(groups[(group_count-1)*GROUP+6]+groups[(group_count-1)*GROUP+7])
+	let scores: [f64] = array(there, 0.0)
+	let sizes: [f32] = array(there, 0.0)
+	let visible: [int] = [] // what is seen goes first, and only if there is room left the others are put in order
+	let hidden: [int] = []
+	let big = f64(max(screen.width, screen.height))
+	for g in 0..group_count {
+		let at = g*GROUP
+		let group_seen = on_screen(vec3(groups[at], groups[at+1], groups[at+2]), vec3(groups[at+3], groups[at+4], groups[at+5]), screen.view)
+		if group_seen { out.seen_groups += 1 }
+		for i in int(groups[at+6])..int(groups[at+6])+int(groups[at+7]) {
+			let b = i*BOUNDS
+			let low = vec3(bounds[b+3], bounds[b+4], bounds[b+5])
+			let high = vec3(bounds[b+6], bounds[b+7], bounds[b+8])
+			let seen = group_seen&&on_screen(low, high, screen.view)
+			let far = f64(length((low+high)*0.5-screen.eye))
+			// Out of sight a rough size does: such an effect is only wanted for its shadow.
+			let size = seen ? quality.pixels(low, high, screen.view, screen.width, screen.height) : f32(min(4096.0, f64(length(high-low))*big/(1.0+far)))
+			let share = seen ? f64(coverage(low, high, screen.view)) : 0.0
+			let priority = f64(kinds.f[int(placed[int(bounds[b])*PLACED])*KIND+_DEFINITION])
+			let score = priority*(1.0+min(f64(size), 4096.0))*(0.15+0.85*share)/(1.0+0.01*far)
+			sizes[i] = seen ? size : f32(-1.0)
+			scores[i] = score
+			if seen { push(visible, i) } else { push(hidden, i) }
+		}
+	}
+	out.seen = len(visible)
+	for order in [visible, hidden] {
+		if out.count<batches.MOST_EFFECTS { sort_by(order, (a, b) => scores[a]!=scores[b] ? scores[a]>scores[b] : bounds[a*BOUNDS]<bounds[b*BOUNDS]) }
+		for i in order {
+			if out.count>=batches.MOST_EFFECTS {
+				out.left += 1
+				continue
+			}
+			let b = i*BOUNDS
+			let number = int(bounds[b])
+			let kind = _kind(kinds, int(placed[number*PLACED]))
+			let finest = kind.f[_DEFINITION+1]
+			var level = finest
+			var steps = screen.steps
+			var shadows = screen.shadows
+			var parts = int(bounds[b+1])
+			var masks = int(bounds[b+2])
+			if policy.w[0]!=0 {
+				var size = sizes[i]
+				if size<0.0 { size = quality.pixels(vec3(bounds[b+3], bounds[b+4], bounds[b+5]), vec3(bounds[b+6], bounds[b+7], bounds[b+8]), screen.view, screen.width, screen.height) }
+				let choice = quality.choose(policy.f, policy.w, size, int(math.ceil(level)), steps, shadows, -1)
+				level = min(level, choice.detail)
+				steps = choice.steps
+				shadows = choice.shadows
+				if level!=finest {
+					let p = _box(kind, _stand(kind, placed, number*PLACED), bounds[b+9], level)
+					if !p.ok {
+						out.wrong += 1
+						continue
+					}
+					if p.parts==0 {
+						out.inactive += 1
+						continue
+					}
+					parts = p.parts
+					masks = p.masks
+				}
+			}
+			if out.parts+parts>batches.MOST_PARTS||out.masks+masks>batches.MOST_MASKS {
+				out.left += 1
+				continue
+			}
+			to[3*out.count] = f32(number)
+			to[3*out.count+1] = bounds[b+9]
+			to[3*out.count+2] = level
+			out.count += 1
+			out.parts += parts
+			out.masks += masks
+			out.steps = max(out.steps, steps)
+			out.shadows = max(out.shadows, shadows)
+		}
+	}
+	return out
+}

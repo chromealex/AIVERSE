@@ -484,6 +484,8 @@ endif()
 # Core: deterministic simulation (no platform code, no float in gameplay)
 # ---------------------------------------------------------------------------
 add_library(nemi_engine STATIC
+    engine/render/GeometryClipmap.cpp
+    engine/render/GeometryClipmapCoverage.cpp
     engine/world/heat/HeatField.cpp
     engine/world/heat/HeatEcs.cpp
     engine/world/ground/SoftGround.cpp
@@ -1631,7 +1633,8 @@ target_link_libraries(nemi_video_runtime PUBLIC nemi_video nemi_audio)
 add_library(nemi_fx STATIC engine/fx/FxEffect.cpp engine/fx/ParticleSystem.cpp engine/fx/FxRender.cpp)
 # Metal compute subset + portable CPU fallback (opt-in SpectraFX v1).
 target_sources(nemi_fx PRIVATE engine/fx/SpectraGpuParticles.cpp)
-target_sources(nemi_fx PRIVATE engine/fx/SpectraGraphRuntime.cpp engine/fx/EffectVolumes.cpp engine/fx/GasGrid.cpp)
+target_sources(nemi_fx PRIVATE engine/fx/SpectraGraphRuntime.cpp engine/fx/EffectVolumes.cpp engine/fx/EffectFlames.cpp
+                                 engine/fx/GasGrid.cpp)
 # Shared presentation world unifies compatible effects across graph instances.
 target_sources(nemi_fx PRIVATE engine/fx/SpectraBatchWorld.cpp)
 # Optional generic tick-cue/attachment scheduler over shared CPU BatchWorld.
@@ -1816,7 +1819,7 @@ endif()
 # Programmable presentation animation graphs reuse the existing model sampler and IK.
 target_sources(nemi_models PRIVATE engine/render/SurfaceLocomotion.cpp engine/render/AnimationContacts.cpp engine/render/FullBodyIK.cpp engine/render/AnimationGraph.cpp engine/render/AnimationRig.cpp engine/render/AnimationMotion.cpp)
 # Unity animation import (agent-unity-anim): clip sidecars and the Mecanim-style controller node.
-target_sources(nemi_models PRIVATE engine/render/ModelClips.cpp engine/render/AnimationController.cpp engine/render/Walks.cpp engine/render/WindRig.cpp)
+target_sources(nemi_models PRIVATE engine/render/ModelClips.cpp engine/render/AnimationController.cpp engine/render/Walks.cpp engine/render/WindRig.cpp engine/render/ModelCards.cpp engine/render/TerraWeaveHorizonModel.cpp engine/render/TerraWeaveHorizonUpdates.cpp)
 if((NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS) AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)
     add_executable(nemi_clipinfo tools/unity_anim/clipinfo.cpp)
     target_link_libraries(nemi_clipinfo PRIVATE nemi_models)
@@ -3799,7 +3802,7 @@ endif()
 if(NEMI_BUILD_TOOLS)
     add_executable(nemi_i18n_tool tools/i18n/main.cpp)
     set_target_properties(nemi_i18n_tool PROPERTIES OUTPUT_NAME nemi_i18n)
-    target_link_libraries(nemi_i18n_tool PRIVATE nemi_i18n_tables)
+    target_link_libraries(nemi_i18n_tool PRIVATE nemi_i18n_tables nemi_editor_fledge)
     target_compile_definitions(nemi_i18n_tool PRIVATE NEMI_SOURCE_DIR="${NEMI_BAKED_SOURCE_DIR}")
 endif()
 
@@ -5165,12 +5168,12 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
 
     # Header-only, platform-independent geometry clipmap topology and plans.
     add_executable(nemi_geometry_clipmap_test tests/geometry_clipmap_test.cpp)
-    target_include_directories(nemi_geometry_clipmap_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_geometry_clipmap_test PRIVATE nemi_engine)
     add_test(NAME geometry_clipmap COMMAND nemi_geometry_clipmap_test)
     set_tests_properties(geometry_clipmap PROPERTIES LABELS "TerraWeave;Renderer3D;CPU")
 
     add_executable(nemi_geometry_clipmap_height_test tests/geometry_clipmap_height_test.cpp)
-    target_include_directories(nemi_geometry_clipmap_height_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_geometry_clipmap_height_test PRIVATE nemi_engine)
     add_test(NAME geometry_clipmap_height COMMAND nemi_geometry_clipmap_height_test)
     set_tests_properties(geometry_clipmap_height PROPERTIES LABELS "TerraWeave;Renderer3D;RHI;CPU")
 
@@ -5181,12 +5184,12 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     set_tests_properties(geometry_clipmap_gpu_contract PROPERTIES LABELS "TerraWeave;Renderer3D;RHI;CPU")
 
     add_executable(nemi_geometry_clipmap_coverage_test tests/geometry_clipmap_coverage_test.cpp)
-    target_include_directories(nemi_geometry_clipmap_coverage_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_geometry_clipmap_coverage_test PRIVATE nemi_engine)
     add_test(NAME geometry_clipmap_coverage COMMAND nemi_geometry_clipmap_coverage_test)
     set_tests_properties(geometry_clipmap_coverage PROPERTIES LABELS "TerraWeave;Renderer3D;CPU")
 
     add_executable(nemi_geometry_clipmap_masked_test tests/geometry_clipmap_masked_test.cpp)
-    target_include_directories(nemi_geometry_clipmap_masked_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_geometry_clipmap_masked_test PRIVATE nemi_engine)
     add_test(NAME geometry_clipmap_masked COMMAND nemi_geometry_clipmap_masked_test)
     set_tests_properties(geometry_clipmap_masked PROPERTIES LABELS "TerraWeave;Renderer3D;CPU")
 
@@ -9883,7 +9886,7 @@ endif()
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_rt_deform_visibility_caster_test tests/render/rt_deform_visibility_caster.cpp)
     target_include_directories(nemi_rt_deform_visibility_caster_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(nemi_rt_deform_visibility_caster_test PRIVATE nemi_client_runtime)
+    target_link_libraries(nemi_rt_deform_visibility_caster_test PRIVATE nemi_client_runtime nemi_models)
     add_test(NAME rt_deform_visibility_caster COMMAND nemi_rt_deform_visibility_caster_test)
     set_tests_properties(rt_deform_visibility_caster PROPERTIES LABELS "Lighting;RtDeform;CPU")
     if(NEMI_PLATFORM STREQUAL "macos" AND NEMI_BUILD_STRATA)
@@ -10614,6 +10617,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_markup_agent_journal_tests tests/markup/markup_agent_journal.cpp)
     target_include_directories(nemi_markup_agent_journal_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_agent_journal_tests PRIVATE cxx_std_20)
+    target_link_libraries(nemi_markup_agent_journal_tests PRIVATE nemi_editor_fledge)
     add_test(NAME markup_agent_journal COMMAND nemi_markup_agent_journal_tests)
     set_tests_properties(markup_agent_journal PROPERTIES LABELS "MARKUP;EDITOR")
     add_executable(nemi_markup_fresh_recheck_tests tests/markup/markup_fresh_recheck.cpp)

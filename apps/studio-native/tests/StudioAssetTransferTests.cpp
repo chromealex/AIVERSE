@@ -1318,8 +1318,8 @@ int main(){
             for(const auto& m:interrupted.relocations){
                 Json row=Json::object();row.set("from",Json::string(m.from));row.set("to",Json::string(m.to));
                 row.set("digest",Json::string(m.digest));row.set("directory",Json::fromBool(m.directory));
-                row.set("parent",Json::string(m.parent));row.set("parentBefore",Json::string(m.parentBefore));
-                row.set("parentAfter",Json::string(m.parentAfter));payloadRows.push(std::move(row));
+                row.set("parent",Json::string(m.parent));row.set("parentBefore",Json::string(m.before));
+                row.set("parentAfter",Json::string(m.after));payloadRows.push(std::move(row));
             }
             Json payloadBody=Json::object();payloadBody.set("baseVersion",Json::number(int64_t(2)));
             payloadBody.set("moves",std::move(payloadRows));payloadBody.set("documents",Json::array());

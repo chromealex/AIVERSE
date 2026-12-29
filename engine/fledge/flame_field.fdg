@@ -1,0 +1,343 @@
+// Fire and smoke of shapes on the processor, for the tests, the tools and whoever asks what is at a place: the same code as on the GPU
+// (flames.fdg) over the rows of flame_rows.fdg, and a ray through it with light.
+use flame_rows as rows_of
+use flames
+use math
+use records as rec
+use volume_records as records_of
+
+extern fn expm1f(x: f32) -> f32
+
+// An effect: its rows from row 0 on, packed for the finest detail, and four numbers for each part: heat of the document, velocity.
+struct Field {
+	parts: [vec4]
+	masks: [vec4]
+	more: [vec4]
+	single: bool
+}
+
+struct Look {
+	medium: flames.Medium
+	heat: f32
+	moves: vec3 // the mean velocity of what is there
+}
+
+fn _look(field: Field, p: vec3, detail: f32) -> Look {
+	let parts = field.parts
+	let masks = field.masks
+	let head = parts[0]
+	let whole = flames.mask_weight(masks, p, u32(head.z)&65535, u32(head.y), 0)
+	var medium = flames.nothing()
+	var heat: f32 = 0.0
+	var moves = vec3(0.0)
+	var weight: f32 = 0.0
+	if whole>0.0 {
+		let here = flames.air(parts, flames.flow_row(false), p, head.w, detail)
+		let spent = parts[flames.flow_row(false)+1].w
+		let reaction = parts[flames.flow_row(false)+2]
+		for i in 0..int(head.x) {
+			let at = flames.part_row(false)+u32(i)*8
+			let one = flames.piece(parts, masks, at, here.p, p, detail, whole, head, 0)
+			if one.weight<=0.0 { continue }
+			let of_it = flames.matter_of(parts, at, one, here.burns, spent, reaction)
+			medium = flames.Medium { optical: medium.optical+of_it.optical, scatter: medium.scatter+of_it.scatter }
+			let more = field.more[i]
+			heat += more.x*one.weight*one.heat
+			moves += vec3(more.y, more.z, more.w)*one.weight
+			weight += one.weight
+		}
+	}
+	if weight>1e-8 { moves = moves*(1.0/weight) }
+	return Look { medium: medium, heat: heat, moves: moves }
+}
+
+// What is at p, with its heat and its velocity.
+fn look(field: Field, p: vec3, detail: f32) -> Look {
+	let lower: f32 = math.floor(detail)
+	let rest = detail-lower
+	if field.single||rest<=0.0 { return _look(field, p, detail) }
+	let a = _look(field, p, lower)
+	let b = _look(field, p, lower+1.0)
+	return Look {
+		medium: flames.Medium { optical: a.medium.optical+(b.medium.optical-a.medium.optical)*rest, scatter: a.medium.scatter+(b.medium.scatter-a.medium.scatter)*rest },
+		heat: a.heat+(b.heat-a.heat)*rest,
+		moves: a.moves+(b.moves-a.moves)*rest,
+	}
+}
+
+// The numbers of the parts that the picture does not need. `kept` tells which part of the document each one is.
+fn more_of(f: [f32], time: f32, kept: [u32], count: int, to: [vec4]) {
+	for i in 0..count {
+		let at = 24+51*int(kept[i])
+		let since = rows_of.age(f, at+12, time)
+		let speed = f[7]
+		to[i] = vec4(
+			f[at+24],
+			(f[3]+(f[at+6]+f[at+9]*since)*f[6])*speed,
+			(f[4]+(f[at+7]+f[at+10]*since)*f[6])*speed,
+			(f[5]+(f[at+8]+f[at+11]*since)*f[6])*speed,
+		)
+	}
+}
+
+// Places in a row of light (table `lighting` of volume_records.fdg).
+const _LAMP = 3
+const _LAMP_COLOR = 6
+const _LAMP_POWER = 9
+const _LAMP_REACH = 10
+const _WHITE = 11
+const _FORWARD = 12
+const _FILL = 14
+const _SUN = 15
+const _SUN_COLOR = 18
+const _SUN_POWER = 21
+const _SUN_REACH = 22
+
+fn _three(f: [f32], at: int) -> vec3 = vec3(f[at], f[at+1], f[at+2])
+
+fn _to_sun(light: [f32]) -> vec3 = normalize(_three(light, _SUN))
+
+// How much of the light comes through; a bit more than that if the smoke around is bright too.
+fn clear(thick, fill: f32) -> f32 {
+	let through_ = min(max(exp(-thick), 0.0), 1.0)
+	return through_+(sqrt(sqrt(through_))-through_)*fill
+}
+
+fn _phase(light: [f32], to, way: vec3) -> f32 {
+	let g = light[_FORWARD]
+	let k = 1.0+g*g-2.0*g*min(max(dot(to, way), -1.0), 1.0)
+	return (1.0-g*g)/(k*sqrt(k))
+}
+
+// The light that smoke at p sends along `way`; how thick the smoke is on the way to the lamp and to the sun.
+fn scattered(light: [f32], p, way: vec3, sigma, lamp_thick, sun_thick: f32) -> vec3 {
+	if sigma<=0.0||light[_WHITE]<=0.0 { return vec3(0.0) }
+	var arrives = _three(light, 0)
+	let away = _three(light, _LAMP)-p
+	let far = length(away)
+	if light[_LAMP_POWER]>0.0&&far<light[_LAMP_REACH] {
+		var to = vec3(0.0, 1.0, 0.0)
+		if far>1e-6 { to = away*(1.0/far) }
+		let u = far/light[_LAMP_REACH]
+		let fades = (1.0-u*u)*(1.0-u*u)/(1.0+8.0*u*u)
+		arrives += _three(light, _LAMP_COLOR)*(light[_LAMP_POWER]*fades*clear(lamp_thick, light[_FILL])*_phase(light, to, way))
+	}
+	if light[_SUN_POWER]>0.0 {
+		arrives += _three(light, _SUN_COLOR)*(light[_SUN_POWER]*clear(sun_thick, light[_FILL])*_phase(light, _to_sun(light), way))
+	}
+	return arrives*(sigma*light[_WHITE])
+}
+
+// What a ray goes through: one effect at a detail, or several in one box with a bit for each that may be met.
+struct Scene {
+	parts: [vec4]
+	masks: [vec4]
+	many: bool
+	wanted: u32
+	detail: f32
+	single: bool
+}
+
+fn _medium(scene: Scene, p: vec3, detail: f32, wanted: u32) -> flames.Medium {
+	if scene.many { return flames.effects(scene.parts, scene.masks, p, wanted) }
+	return flames.effect_at(scene.parts, scene.masks, p, p, detail, scene.single, 0, 0, false)
+}
+
+fn _thick(scene: Scene, p, to: vec3, far: f32, steps: int, extinction: f32) -> f32 {
+	if steps==0||far<=1e-6 { return 0.0 }
+	let ds = far/f32(steps)
+	var sum: f32 = 0.0
+	for i in 0..steps {
+		if sum>=16.0 { break }
+		sum += max(0.0, _medium(scene, p+to*((f32(i)+0.5)*ds), min(scene.detail, 1.0), 255).optical.x)*extinction*ds
+	}
+	return sum
+}
+
+struct Ray {
+	light: vec3
+	left: f32 // how much of what is behind is still seen
+	steps: int
+}
+
+// `way` has length 1.
+fn march(scene: Scene, light: [f32], shadow_steps: int, eye, way: vec3, near, far: f32, steps: int, extinction: f32) -> Ray {
+	let ray = Ray { light: vec3(0.0), left: 1.0, steps: 0 }
+	let ds = (far-near)/f32(steps)
+	if ds<=0.0||(scene.many&&scene.wanted==0) { return ray }
+	for i in 0..steps {
+		if ray.left<=1e-4 { break }
+		let p = eye+way*(near+(f32(i)+0.5)*ds)
+		let medium = _medium(scene, p, scene.detail, scene.wanted)
+		let sigma = medium.optical.x*extinction
+		let hidden = 0.0-expm1f(-sigma*ds)
+		var along = ds
+		if sigma>1e-6 { along = hidden/sigma }
+		let spread = medium.scatter*extinction
+		var glow = medium.optical.yzw
+		if spread>0.0 {
+			let away = _three(light, _LAMP)-p
+			let lamp = length(away)
+			var lamp_thick: f32 = 0.0
+			if light[_LAMP_POWER]>0.0&&lamp<light[_LAMP_REACH]&&lamp>1e-6 { lamp_thick = _thick(scene, p, away*(1.0/lamp), lamp, shadow_steps, extinction) }
+			var sun_thick: f32 = 0.0
+			if light[_SUN_POWER]>0.0 { sun_thick = _thick(scene, p, _to_sun(light), light[_SUN_REACH], shadow_steps, extinction) }
+			glow += scattered(light, p, way, spread, lamp_thick, sun_thick)
+		}
+		ray.light += glow*(along*ray.left)
+		ray.left *= 1.0-hidden
+		ray.steps += 1
+	}
+	return ray
+}
+
+// A definition of one part that is there from 0 to 5 seconds, and changes of its words by place.
+fn _with(numbers: [f32], kind: int) -> rec.Row {
+	let r = rec.row(records_of.definition_table())
+	r.w[23] = 1
+	rec.usual(records_of.part_table(), r, 24)
+	r.f[24+13] = 5.0
+	for i in 0..4 { r.f[24+15+i] = i==3 ? 0.5 : 1.0 }
+	r.w[24+30] = u32(kind)
+	for i in 0..len(numbers)/2 { r.f[24+int(numbers[2*i])] = numbers[2*i+1] }
+	return r
+}
+
+struct _Rows {
+	parts, masks: [vec4]
+}
+
+fn _rows(r: rec.Row, detail: f32) -> _Rows {
+	let out = _Rows { parts: array(69, vec4(0.0)), masks: array(3, vec4(0.0)) }
+	let kept: [u32] = array(64, 0)
+	assert rows_of.pack_all(r, 2.1, detail, true, out.parts, out.masks, 0, 0, kept).parts==1
+	return out
+}
+
+fn _shape(parts: [vec4], detail: f32) -> flames.Shape {
+	return flames.Shape { time: 2.1, seed: 13.0, taper: parts[9].x, bend: parts[9].y, warp: parts[9].z, rise: parts[11].x, detail: detail, sheet: parts[10] }
+}
+
+const _YAW: f32 = 31.0
+const _THICKNESS: f32 = 32.0
+const _FOLDS: f32 = 33.0
+const _BREAKUP: f32 = 34.0
+const _RISE: f32 = 35.0
+const _TWIST: f32 = 36.0
+const _BEND: f32 = 38.0
+const _WARP: f32 = 39.0
+const _NET: f32 = 43.0
+const _EDGE: f32 = 44.0
+
+test "no shape goes beyond the box of its part" {
+	let looks: [[f32]] = [
+		[_YAW, 0.73, _THICKNESS, 0.8, _FOLDS, 0.8, _BREAKUP, 1.0, _RISE, 4.0],
+		[_YAW, 0.73, _THICKNESS, 0.25, _FOLDS, 0.8, _BREAKUP, 1.0, _RISE, 4.0, _TWIST, 1.5, _WARP, 0.8],
+		[_THICKNESS, 0.18, _FOLDS, 0.68, _BREAKUP, 0.78, _RISE, 3.5, _TWIST, -2.5, _WARP, 1.0, _BEND, 1.0, _EDGE, 1.0],
+		[_THICKNESS, 0.18, _FOLDS, 0.68, _BREAKUP, 0.78, _RISE, 3.5, _WARP, 0.5, _BEND, 2.0, _EDGE, 0.5, _NET, 0.65],
+	]
+	for kind in [0, 2, 3, 4, 5] {
+		var met = 0
+		for look in looks {
+			for detail in [f32(0.0), 0.5, 1.0, 2.0, 2.5, 3.0] {
+				let parts = _rows(_with(look, kind), detail).parts
+				let shape = _shape(parts, detail)
+				let flags = parts[12]
+				for y in -9..10 {
+					if y%2==0 { continue }
+					for z in -12..13 {
+						for x in -12..13 {
+							let n = vec3(f32(x)*0.31, f32(y)*0.1, f32(z)*0.31)
+							let v = flames.support(f32(kind), shape, n)
+							assert v>=0.0&&v<=1.00001
+							if v>0.0 {
+								met += 1
+								assert abs(n.x)<=flags.y+0.00001&&abs(n.z)<=flags.z+0.00001
+							}
+						}
+					}
+				}
+			}
+		}
+		assert met>100
+	}
+}
+
+fn _plain(warp, bend, detail: f32, sheet: vec4) -> flames.Shape = flames.Shape { time: 2.1, seed: 13.0, taper: 0.7, bend: bend, warp: warp, rise: 1.3, detail: detail, sheet: sheet }
+
+test "what fine detail adds is not there without detail" {
+	var wider = 0
+	var nets = 0
+	for y in -9..10 {
+		for z in -7..8 {
+			for x in -7..8 {
+				let n = vec3(f32(x)*0.2, f32(y)*0.1, f32(z)*0.2)
+				let base = max(0.0, 1.0-dot(n, n))
+				for detail in [f32(0.0), 1.0, 3.0] {
+					let none = vec4(0.0)
+					assert flames.billow(_plain(0.0, 0.0, detail, none), n)==base&&flames.billow(_plain(0.92, 0.0, detail, none), n)<=base+0.000001
+					let plain = flames.plume(_plain(1.0, 1.0, detail, none), n)
+					let rolled = flames.plume(_plain(1.0, 1.0, detail, vec4(2.5, 0.0, 0.0, 0.0)), n)
+					let edged = flames.plume(_plain(1.0, 1.0, detail, vec4(2.5, 0.0, 1.0, 0.0)), n)
+					let front = flames.front(_plain(0.9, 0.5, detail, vec4(0.0, 0.18, 0.68, 0.78)), n)
+					let net = flames.front(_plain(0.9, 0.5, detail, vec4(0.65, 0.18, 0.68, 0.78)), n)
+					if detail==0.0 { assert plain==rolled&&rolled==edged&&front==net }
+					if edged>0.0&&rolled==0.0 { wider += 1 }
+					if front!=net { nets += 1 }
+				}
+			}
+		}
+	}
+	assert wider>0&&nets>0
+}
+
+test "a tongue is one ribbon before it splits" {
+	let shape = _plain(0.8, 1.5, 2.0, vec4(0.73, 0.25, 0.8, 1.0))
+	let stretch = 0.83+0.17*flames.sheet_noise(vec3(shape.seed+41.0, shape.time*shape.rise*0.4, 5.0))
+	var met = 0
+	for y in -10..-4 {
+		for x in -9..10 {
+			for z in -9..10 {
+				let n = vec3(f32(x)*0.13, f32(y)*0.1, f32(z)*0.13)
+				let v = flames.tongue(shape, n)
+				let one = flames.ribbon(shape, vec3(n.x, 2.0*(0.5*(n.y+1.0))/stretch-1.0, n.z))
+				if n.y>-1.0 { assert abs(v-one)<0.000001 }
+				if v>0.0 { met += 1 }
+			}
+		}
+	}
+	assert met>10
+}
+
+test "a flat ribbon is where its angle says" {
+	let flat = vec4(0.0, 0.1, 0.0, 0.0)
+	let turned = vec4(1.5707963, 0.1, 0.0, 0.0)
+	assert flames.ribbon(_plain(0.0, 0.0, 0.0, flat), vec3(0.0))>0.5
+	assert flames.ribbon(_plain(0.0, 0.0, 0.0, flat), vec3(0.0, 0.0, 0.5))==0.0&&flames.ribbon(_plain(0.0, 0.0, 0.0, flat), vec3(0.0, 1.0, 0.0))==0.0
+	assert flames.ribbon(_plain(0.0, 0.0, 0.0, turned), vec3(0.5, 0.0, 0.0))==0.0&&flames.ribbon(_plain(0.0, 0.0, 0.0, turned), vec3(0.0, 0.0, 0.4))>0.0
+	// The noise must be the same everywhere.
+	assert abs(flames.sheet_noise(vec3(-1.25, 2.7, 3.8))-0.649325)<0.0001
+	assert flames.heat_color(2400.0).y>flames.heat_color(1000.0).y
+}
+
+test "light in smoke" {
+	let light = rec.row(records_of.lighting_table()).f
+	for i in 0..3 { light[_LAMP_COLOR+i] = 1.0 }
+	light[_LAMP+1] = 1.0
+	light[_LAMP_POWER] = 2.0
+	light[_LAMP_REACH] = 3.0
+	let way = vec3(0.0, 0.0, 1.0)
+	let bright = scattered(light, vec3(0.0), way, 1.0, 0.0, 0.0).x
+	let dim = scattered(light, vec3(0.0), way, 1.0, 2.0, 0.0).x
+	assert bright>dim&&dim>0.0&&scattered(light, vec3(0.0), way, 0.0, 0.0, 0.0).x==0.0
+	light[_LAMP_POWER] = 0.0
+	light[_SUN_POWER] = 1.0
+	for i in 0..3 { light[_SUN_COLOR+i] = 1.0 }
+	let hard = scattered(light, vec3(0.0), way, 1.0, 0.0, 4.0).x
+	light[_FILL] = 0.3
+	assert scattered(light, vec3(0.0), way, 1.0, 0.0, 4.0).x>hard&&hard>0.0
+	for i in 0..100 {
+		let thick = f32(i)*0.1
+		assert clear(thick, 0.5)>=clear(thick, 0.0)&&clear(thick, 0.5)<=1.0
+	}
+}

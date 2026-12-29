@@ -28,14 +28,7 @@ struct ImpostorMaskBounds {
         right = std::max(right,x+1);
         bottom = std::max(bottom,y+1);
     }
-    ImpostorRect select(int width, int height, ImpostorFit fit) const {
-        const ImpostorRect full{0,0,width,height};
-        if (!right || fit == ImpostorFit::Full) return full;
-        constexpr int border = 2;
-        const ImpostorRect padded{std::max(0,left-border),std::max(0,top-border),
-                                  std::min(width,right+border),std::min(height,bottom+border)};
-        // Auto requires at least 20% fewer covered texels for the same quad.
-        return fit == ImpostorFit::Auto && 5LL*padded.area()>4LL*full.area() ? full : padded;
-    }
+    // Auto takes all of the picture if that covers at most a fourth more. ModelCards.cpp calls engine/fledge/model_cards.fdg.
+    ImpostorRect select(int width, int height, ImpostorFit fit) const;
 };
 }

@@ -2,8 +2,10 @@
 // not used as the history format (it quantizes positions and omits layers).
 #include "MapDoc.h"
 #include "ProjectDocumentJournal.h"
+#include "apps/editor/fledge/ResourceRepair.h"
 #include "engine/nav/MapGrid.h"
 #include <climits>
+#include <cstring>
 #include <cmath>
 #include <bit>
 #include <limits>
@@ -17,39 +19,20 @@ namespace nemi::editor {
 namespace {
 namespace fs=std::filesystem;
 constexpr size_t MaxBytes=256u*1024u*1024u;
-constexpr char Hex[]="0123456789abcdef";
 void budget(size_t n){if(n>MaxBytes)throw std::runtime_error("Map history exceeds disk budget");}
-uint8_t unhex(char c){
-    if(c>='0'&&c<='9')return uint8_t(c-'0');
-    if(c>='a'&&c<='f')return uint8_t(c-'a'+10);
-    throw std::runtime_error("Invalid map history binary data");
-}
+// The bytes of the values as digits, the low byte first.
 template<class T> Json binary(const std::vector<T>& values){
-    static_assert(sizeof(T)<=2 && std::is_integral_v<T>);
+    static_assert(sizeof(T)<=2 && std::is_integral_v<T> && std::endian::native==std::endian::little);
     if(values.size()>MaxBytes/(2*sizeof(T)))throw std::runtime_error("Map history layer exceeds disk budget");
-    std::string text; text.reserve(values.size()*2*sizeof(T));
-    for(T value:values){
-        using U=std::make_unsigned_t<T>;
-        const auto bits=std::bit_cast<U>(value);
-        for(size_t k=0;k<sizeof(T);++k){
-            const auto byte=uint8_t(bits>>(8*k));text+=Hex[byte>>4];text+=Hex[byte&15];
-        }
-    }
-    return Json::string(std::move(text));
+    return Json::string(fledge::bytesToHex({reinterpret_cast<const char*>(values.data()),values.size()*sizeof(T)}));
 }
 template<class T> std::vector<T> layer(const Json& value){
     if(!value.isString())throw std::runtime_error("Invalid map history layer");
-    const auto text=value.str();
+    const auto& text=value.str();
     if(text.size()>MaxBytes||text.size()%(2*sizeof(T)))throw std::runtime_error("Invalid map history layer length");
-    std::vector<T> result;result.reserve(text.size()/(2*sizeof(T)));
-    for(size_t i=0;i<text.size();i+=2*sizeof(T)){
-        using U=std::make_unsigned_t<T>;U bits=0;
-        for(size_t k=0;k<sizeof(T);++k){
-            const auto byte=uint8_t((unhex(text[i+2*k])<<4)|unhex(text[i+2*k+1]));
-            bits=U(bits|U(U(byte)<<(8*k)));
-        }
-        result.push_back(std::bit_cast<T>(bits));
-    }
+    const auto bytes=fledge::hexToBytes(text);
+    std::vector<T> result(bytes.size()/sizeof(T));
+    if(!bytes.empty())std::memcpy(result.data(),bytes.data(),bytes.size());
     return result;
 }
 Json integer(int value){return Json::number(int64_t(value));}

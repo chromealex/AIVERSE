@@ -23,48 +23,70 @@ fn _diamond() -> [f32] {
 	return [500.0, 438.0, 350.0, 588.0, 500.0, 738.0, 650.0, 588.0]
 }
 
-fn _inside(p: [f32], x, y: f32) -> bool {
-	var inside = false
+// Writes `what` to the samples of a row that lie in a polygon. `at` has their places, rising; `v` is that of the row.
+fn _fill(line: [u8], at: [f32], v: f32, p: [f32], what: int) {
+	let cuts: [f32] = []
 	var j = len(p)-2
 	for i in range(0, len(p)/2) {
 		let ax = p[i*2]
 		let ay = p[i*2+1]
-		if (ay>y)!=(p[j+1]>y)&&x<(p[j]-ax)*(y-ay)/(p[j+1]-ay)+ax { inside = !inside }
+		if (ay>v)!=(p[j+1]>v) { push(cuts, (p[j]-ax)*(v-ay)/(p[j+1]-ay)+ax) }
 		j = i*2
 	}
-	return inside
+	sort(cuts)
+	for i in 0..len(cuts)/2 {
+		for s in _first(at, cuts[2*i]).._first(at, cuts[2*i+1]) { line[s] = what }
+	}
 }
+
+// The first of the rising numbers that is not less than x.
+fn _first(list: [f32], x: f32) -> int {
+	var low = 0
+	var high = len(list)
+	while low<high {
+		let mid = (low+high)/2
+		if list[mid]<x { low = mid+1 } else { high = mid }
+	}
+	return low
+}
+
+const _INK = 1
+const _ORANGE = 2
 
 // The dark mark with the orange diamond on white.
 fn mark(size: int) -> [u8] {
-	let diamond = _diamond()
-	let dark = [_top(), _right(), _left()]
-	let px: [u8] = array(size*size*4, 0)
+	let shapes = [_top(), _right(), _left(), _diamond()]
+	let px: [u8] = array(size*size*4, 255)
 	let inset: f32 = 0.1
 	let k = (1.0-2.0*inset)*f32(size)/1000.0
 	let o = inset*f32(size)
+	let at: [f32] = map(range(0, size*_GRAIN), s => (f32(s/_GRAIN)+(f32(s%_GRAIN)+0.5)/f32(_GRAIN)-o)/k)
+	let ink = array(size, 0)
+	let orange = array(size, 0)
 	for y in 0..size {
 		for x in 0..size {
-			var ink = 0
-			var orange = 0
-			for s in 0.._GRAIN*_GRAIN {
-				let u = (f32(x)+(f32(s%_GRAIN)+0.5)/f32(_GRAIN)-o)/k
-				let v = (f32(y)+(f32(s/_GRAIN)+0.5)/f32(_GRAIN)-o)/k
-				if _inside(diamond, u, v) {
-					orange += 1
-				} else if _inside(dark[0], u, v)||_inside(dark[1], u, v)||_inside(dark[2], u, v) {
-					ink += 1
+			ink[x] = 0
+			orange[x] = 0
+		}
+		for row in y*_GRAIN..(y+1)*_GRAIN {
+			let line: [u8] = array(len(at), 0)
+			for i in 0..len(shapes) { _fill(line, at, at[row], shapes[i], i==3 ? _ORANGE : _INK) }
+			for x in 0..size {
+				for s in 4*x..4*x+4 { // _GRAIN of them
+					ink[x] += line[s]&1
+					orange[x] += line[s]>>1
 				}
 			}
-			let all = f32(_GRAIN*_GRAIN)
-			let wi = f32(ink)/all
-			let wo = f32(orange)/all
+		}
+		for x in 0..size {
+			if ink[x]+orange[x]==0 { continue }
+			let wi = f32(ink[x])/16.0
+			let wo = f32(orange[x])/16.0
 			let ww = 1.0-wi-wo
 			let i = (y*size+x)*4
 			px[i] = int(ww*255.0+wi*21.0+wo*254.0+0.5)
 			px[i+1] = int(ww*255.0+wi*21.0+wo*111.0+0.5)
 			px[i+2] = int(ww*255.0+wi*21.0+wo*3.0+0.5)
-			px[i+3] = 255
 		}
 	}
 	return px

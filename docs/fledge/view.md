@@ -166,10 +166,36 @@ the shaders: `engine/fledge/flames.fdg` is a link to the module of the shader, w
 | reading a field of fire | 268 us | 92 us | |
 | writing a field of fire | 245 us | 268 us | |
 | reading a file of gas | 4.8 us | 10.3 us | |
-| `valid()` of the box, the look, a source | 28, 13, 10 ns | 77, 58, 55 ns | |
+| `valid()` of the box, the look, a source | 28, 13, 10 ns | 63, 54, 55 ns | |
 
 Still slower: a file of gas alone, as the JSON of C++ is written and read once more on the way and the table is made for each file; and `valid()`,
 which is the price of a call. [Fledge PR 89](https://github.com/chromealex/fledge/pull/89) lowers it to a third.
+
+### Fields of fire and smoke
+
+The picture and the processor use the same code now: `flames.fdg` for the shapes, the wind and the light that comes out, `flame_rays.fdg` for the steps
+of a ray. C++ had a second copy of both. 5000 random fields, whole and spoiled, gave the same packed rows, cells, batches, tiles, plans, qualities and scenes
+as the C++ (36.5 million numbers, at most 0.000004 apart); samples and rays differ by at most 0.001, as the noise of the shader is used now. The plan of a ray in 16
+pieces follows the shader where the C++ left out how far the parts go in x and z.
+
+All words of a record are compared with their limits as whole numbers, several at once: `valid()` of a field takes 290 ns, before 640 ns.
+
+| What, the `fire` preset | Before | Now | Ratio |
+| --- | --- | --- | --- |
+| packing a field for a picture | 1.28 us | 0.95 us | 0.74 |
+| four fields in one box | 6.4 us | 5.3 us | 0.82 |
+| what is at a place | 850 ns | 753 ns | 0.89 |
+| a ray, 64 steps with light | 77.3 us | 62.4 us | 0.81 |
+| tiles of the screen for four fields | 610 ns | 526 ns | 0.86 |
+| the grid of cells | 540 ns | 493 ns | 0.91 |
+| a scene of 4096 fields, the camera moves | 280 us | 72 us | 0.26 |
+| the same, time goes on | 6.63 ms | 1.81 ms | 0.27 |
+| size on the screen | 33 ns | 52 ns | 1.6 |
+| quality for a size | 5 ns | 37 ns | |
+
+Effects out of sight are put in order only if there is room left for them. With Clang the ratios are 0.26 to 1.06.
+
+The last two are the price of one call each, for each field and picture; [Fledge PR 89](https://github.com/chromealex/fledge/pull/89) lowers it.
 
 ### 2D skeletons
 

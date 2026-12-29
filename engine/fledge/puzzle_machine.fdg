@@ -1,0 +1,193 @@
+// A small computer for puzzles about programming (engine/fledge/Puzzles.h). Eight registers and a memory of ints. A program runs in slices
+// of instructions, never by the clock, so a game can go on, save and repeat it exactly.
+const REGISTERS = 8
+const MOST = 4096 // instructions, words of memory, and values waiting in input and output
+const MAX_STEPS = 1000000000
+
+// Instructions; `a` is the register that gets the result, `b` the other one, `n` a number or where to go on
+const PUT = 0
+const COPY = 1
+const ADD = 2
+const SUBTRACT = 3
+const MULTIPLY = 4
+const DIVIDE = 5
+const LOAD = 6 // a = memory[b]
+const STORE = 7 // memory[a] = b
+const JUMP = 8
+const JUMP_ZERO = 9 // if a is 0
+const READ = 10 // the next value of the input
+const WRITE = 11
+const YIELD = 12 // ends the slice
+const HALT = 13
+
+// As PuzzleInstruction lies in memory: `head` is op + 256*a + 65536*b, what is above that means nothing.
+value struct PuzzleOrder {
+	head: int
+	n: int
+}
+
+const FAULT_NUMBER = 1 // a result that is no int, or a division by zero
+const FAULT_ADDRESS = 2
+const FAULT_END = 3 // ran past the last instruction
+const FAULT_STEPS = 4 // MAX_STEPS
+
+// Why it stopped
+const SLICE = 0 // the budget is used up
+const WAITING = 1 // for input
+const FULL = 2 // the output has MOST values
+const YIELDED = 3
+const HALTED = 4
+const FAILED = 5
+const WRONG = 6
+
+value struct MachineNow {
+	steps: long
+	at: int // the next instruction; after a fault, the one that failed
+	read, output: int // values of the input that were used, values in the output
+	fault: int
+	stop: int
+	halted: bool
+}
+
+fn valid(program: [PuzzleOrder], words: int) -> bool {
+	if len(program)<1||len(program)>MOST||words<1||words>MOST { return false }
+	for i in program {
+		let op = i.head&255
+		if op>HALT||i.head>>8&255>=REGISTERS||i.head>>16&255>=REGISTERS { return false }
+		if (op==JUMP||op==JUMP_ZERO)&&(i.n<0||i.n>=len(program)) { return false }
+	}
+	return true
+}
+
+fn valid_state(now: MachineNow, words, input: int) -> bool {
+	if words<1||words>MOST||input>MOST||now.output>MOST||now.read<0||now.read>input||now.at<0||now.at>MOST||now.steps>MAX_STEPS { return false }
+	return now.steps>=0&&now.fault>=0&&now.fault<=FAULT_STEPS&&!(now.halted&&now.fault!=0)
+}
+
+// Runs up to `budget` instructions. `output` gets only the values that are new: room for as many as there are instructions, or as are
+// left to MOST.
+fn run(program: [PuzzleOrder], words: int, before: MachineNow, registers, memory, input, output: [int], budget: int) -> MachineNow {
+	var now = before
+	now.stop = WRONG
+	if !valid(program, words)||!valid_state(now, len(memory), len(input))||words!=len(memory)||now.at>len(program)||budget<1||budget>1000000 { return now }
+	now.stop = now.halted ? HALTED : FAILED
+	if now.halted||now.fault!=0 { return now }
+	now.stop = SLICE
+	var at = now.at
+	var read = now.read
+	var written = 0
+	var done = 0
+	var end = SLICE // or what a stop is, or 16 more than a fault
+	let count = len(program)
+	let most = int(min(long(budget), MAX_STEPS-now.steps))
+	while done<most {
+		if at>=count {
+			end = 16+FAULT_END
+			break
+		}
+		let i = program[at]
+		let a = registers[i.head>>8&7]
+		let b = registers[i.head>>16&7]
+		var value: long = a
+		match i.head&255 {
+			0 => { value = i.n } // PUT and so on
+			1 => { value = b }
+			2 => { value = long(a)+b }
+			3 => { value = long(a)-b }
+			4 => { value = long(a)*b }
+			5 => {
+				if b==0 { end = 16+FAULT_NUMBER } else { value = long(a)/b }
+			}
+			6 => {
+				if b<0||b>=words { end = 16+FAULT_ADDRESS } else { value = memory[b] }
+			}
+			7 => {
+				if a<0||a>=words {
+					end = 16+FAULT_ADDRESS
+					break
+				}
+				memory[a] = b
+				at += 1
+				done += 1
+				continue
+			}
+			8 => {
+				at = i.n
+				done += 1
+				continue
+			}
+			9 => {
+				at = a==0 ? i.n : at+1
+				done += 1
+				continue
+			}
+			10 => {
+				if read==len(input) { end = WAITING } else {
+					value = input[read]
+					read += 1
+				}
+			}
+			11 => {
+				if before.output+written==MOST { end = FULL } else {
+					output[written] = a
+					written += 1
+				}
+			}
+			12 => {
+				end = YIELDED
+				at += 1
+				done += 1
+			}
+			_ => {
+				end = HALTED
+				at += 1
+				done += 1
+			}
+		}
+		if end!=SLICE { break }
+		if value<-2147483648||value>2147483647 {
+			end = 16+FAULT_NUMBER
+			break
+		}
+		registers[i.head>>8&7] = int(value)
+		at += 1
+		done += 1
+	}
+	if done==most&&end==SLICE&&done<budget { end = 16+(at==count ? FAULT_END : FAULT_STEPS) }
+	now.stop = end>=16 ? FAILED : end
+	now.fault = max(end-16, 0)
+	now.halted = end==HALTED
+	now.at = at
+	now.read = read
+	now.output += written
+	now.steps += done
+	return now
+}
+
+fn _order(op, a, b, n: int) -> PuzzleOrder = PuzzleOrder { head: op+256*a+65536*b, n }
+
+fn _new() -> MachineNow = MachineNow { steps: 0, at: 0, read: 0, output: 0, fault: 0, stop: 0, halted: false }
+
+test "a machine that doubles its input" {
+	let program = [_order(READ, 0, 0, 0), _order(ADD, 0, 0, 0), _order(WRITE, 0, 0, 0), _order(JUMP, 0, 0, 0)]
+	assert valid(program, 4)&&!valid([_order(JUMP, 0, 0, 1)], 4)&&!valid([_order(COPY, 0, 8, 0)], 4)
+	let r = array(8, 0)
+	let m = array(4, 0)
+	let out = array(16, 0)
+	let first = run(program, 4, _new(), r, m, [], out, 100)
+	assert first.stop==WAITING&&first.steps==0
+	let input = [4, 1073741823, 1073741824]
+	let second = run(program, 4, first, r, m, input, out, 3)
+	assert second.stop==SLICE
+	let last = run(program, 4, second, r, m, input, out, 100)
+	assert last.stop==FAILED&&last.fault==FAULT_NUMBER&&last.at==1&&last.steps==9&&last.output==2&&out[0]==2147483646
+}
+
+test "memory, faults and stops" {
+	let program = [_order(PUT, 1, 0, 5), _order(STORE, 0, 1, 0), _order(LOAD, 2, 0, 0), _order(YIELD, 0, 0, 0), _order(HALT, 0, 0, 0)]
+	let r = array(8, 0)
+	let first = run(program, 2, _new(), r, [0, 0], [], [], 100)
+	assert first.stop==YIELDED&&r[2]==5&&run(program, 2, first, r, [0, 0], [], [], 100).stop==HALTED
+	assert run([_order(PUT, 1, 0, 2), _order(LOAD, 0, 1, 0)], 2, _new(), array(8, 0), [0, 0], [], [], 100).fault==FAULT_ADDRESS
+	assert run([_order(PUT, 1, 0, 2)], 2, _new(), array(8, 0), [0, 0], [], [], 100).fault==FAULT_END
+}

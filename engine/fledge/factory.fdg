@@ -1,0 +1,168 @@
+// Factories and belts, as in Factorio (engine/fledge/RuleKits.h). In a tick every node makes its recipe once if it has the inputs and
+// room for the outputs; then links carry goods one node further, those with the lowest number first. Stock and room are node after node.
+
+value struct FactoryGood {
+	resource, amount: long
+}
+
+// Its inputs and then its outputs follow those of the recipe before it.
+value struct FactoryMaking {
+	node: long
+	inputs, outputs: int
+}
+
+value struct FactoryBelt {
+	id, from, to: long
+	resource: long
+	rate: long // at most this much in a tick
+}
+
+fn valid(nodes: [long], stock, capacity: [long]) -> bool {
+	let n = len(nodes)
+	if n<1||n>4096||len(capacity)!=len(stock)||len(stock)%n!=0||len(stock)<n||len(stock)>64*n { return false }
+	var before: long = 0
+	for id in nodes {
+		if id<=before { return false }
+		before = id
+	}
+	for i in 0..len(stock) { if stock[i]<0||stock[i]>capacity[i] { return false } }
+	return true
+}
+
+fn _find(nodes: [long], id: long) -> int {
+	var low = 0
+	var high = len(nodes)
+	while low<high {
+		let mid = (low+high)/2
+		if nodes[mid]<id { low = mid+1 } else { high = mid }
+	}
+	return low<len(nodes)&&nodes[low]==id ? low : -1
+}
+
+// Whether these rules are for this factory. Gives the rows of the nodes of each recipe and then of both ends of each belt, or nothing.
+fn _places(nodes, stock, capacity: [long], makings: [FactoryMaking], goods: [FactoryGood], belts: [FactoryBelt]) -> [int] {
+	if !valid(nodes, stock, capacity)||len(makings)>4096||len(belts)>16384 { return [] }
+	let kinds = len(stock)/len(nodes)
+	let out = array(1+len(makings)+2*len(belts), 0)
+	var at = 1
+	var before: long = 0
+	for b in belts {
+		let from = _find(nodes, b.from)
+		let to = _find(nodes, b.to)
+		if b.id<=before||from==to||from<0||to<0||b.resource<0||b.resource>=kinds||b.rate<=0 { return [] }
+		before = b.id
+		out[len(makings)+at] = from
+		out[len(makings)+at+1] = to
+		at += 2
+	}
+	before = 0
+	var good = 0
+	let total = array(kinds, long(0))
+	for k in 0..len(makings) {
+		let m = makings[k]
+		out[k+1] = _find(nodes, m.node)
+		if m.node<=before||out[k+1]<0||m.inputs>64||m.outputs<1||m.outputs>64 { return [] }
+		before = m.node
+		if !_sums(goods, good, m.inputs, total)||!_sums(goods, good+m.inputs, m.outputs, total) { return [] }
+		good += m.inputs+m.outputs
+	}
+	return out
+}
+
+fn _sums(goods: [FactoryGood], from, count: int, total: [long]) -> bool {
+	var right = true
+	for i in from..from+count {
+		let g = goods[i]
+		if g.resource<0||g.resource>=len(total) {
+			right = false
+			break
+		}
+		if g.amount<=0||g.amount>9223372036854775807-total[int(g.resource)] {
+			right = false
+			break
+		}
+		total[int(g.resource)] += g.amount
+	}
+	for i in 0..len(total) { total[i] = 0 }
+	return right
+}
+
+fn fits(nodes, stock, capacity: [long], makings: [FactoryMaking], goods: [FactoryGood], belts: [FactoryBelt]) -> bool = len(_places(nodes, stock, capacity, makings, goods, belts))>0
+
+// One tick, or false for wrong rules; then nothing changes.
+fn step(nodes, stock, capacity: [long], makings: [FactoryMaking], goods: [FactoryGood], belts: [FactoryBelt]) -> bool {
+	let places = _places(nodes, stock, capacity, makings, goods, belts)
+	if len(places)==0 { return false }
+	let kinds = len(stock)/len(nodes)
+	var good = 0
+	for k in 0..len(makings) {
+		_make(stock, capacity, places[k+1]*kinds, goods, good, makings[k])
+		good += makings[k].inputs+makings[k].outputs
+	}
+	if len(belts)==0 { return true }
+	// What arrives now cannot leave now, and what leaves makes room for the next tick.
+	let there = copy(stock)
+	let room = array(len(stock), long(0))
+	for i in 0..len(stock) { room[i] = capacity[i]-stock[i] }
+	for k in 0..len(belts) {
+		let b = belts[k]
+		let from = places[1+len(makings)+2*k]*kinds+int(b.resource)
+		let to = places[2+len(makings)+2*k]*kinds+int(b.resource)
+		let amount = min(b.rate, min(there[from], room[to]))
+		there[from] -= amount
+		room[to] -= amount
+		stock[from] -= amount
+		stock[to] += amount
+	}
+	return true
+}
+
+// Takes goods from the stock that begins at `at`, or nothing if there are too few. The same resource may be there several times.
+fn pay(stock: [long], at, kinds: int, goods: [FactoryGood], from, count: int) -> bool {
+	for i in from..from+count {
+		let g = goods[i]
+		if g.resource<0||g.resource>=kinds||g.amount<0||g.amount>0&&stock[at+int(g.resource)]<g.amount {
+			for j in from..i { stock[at+int(goods[j].resource)] += goods[j].amount }
+			return false
+		}
+		stock[at+int(g.resource)] -= g.amount
+	}
+	return true
+}
+
+// Makes the recipe in the node whose goods begin at `at`, or puts everything back.
+fn _make(stock, capacity: [long], at: int, goods: [FactoryGood], from: int, m: FactoryMaking) {
+	if !pay(stock, at, 64, goods, from, m.inputs) { return }
+	let out = from+m.inputs
+	for i in out..out+m.outputs {
+		let k = at+int(goods[i].resource)
+		if goods[i].amount>capacity[k]-stock[k] {
+			for j in out..i { stock[at+int(goods[j].resource)] -= goods[j].amount }
+			for j in from..out { stock[at+int(goods[j].resource)] += goods[j].amount }
+			return
+		}
+		stock[k] += goods[i].amount
+	}
+}
+
+test "paying" {
+	let stock: [long] = [5, 2]
+	let three = FactoryGood { resource: 0, amount: 3 }
+	assert !pay(stock, 0, 2, [three, three], 0, 2)&&stock[0]==5
+	assert pay(stock, 0, 2, [three, FactoryGood { resource: 1, amount: 2 }], 0, 2)&&stock[0]==2&&stock[1]==0
+	assert !pay(stock, 0, 2, [FactoryGood { resource: 2, amount: 0 }], 0, 1)
+}
+
+test "a factory" {
+	let nodes: [long] = [1, 5]
+	let stock: [long] = [10, 0, 0, 0]
+	let capacity: [long] = [10, 1, 5, 5]
+	let makings = [FactoryMaking { node: 1, inputs: 1, outputs: 1 }]
+	let goods = [FactoryGood { resource: 0, amount: 2 }, FactoryGood { resource: 1, amount: 1 }]
+	let belts = [FactoryBelt { id: 4, from: 1, to: 5, resource: 1, rate: 3 }]
+	assert step(nodes, stock, capacity, makings, goods, belts)
+	assert stock[0]==8&&stock[3]==1
+	for _ in 0..9 { assert step(nodes, stock, capacity, makings, goods, belts) }
+	assert stock[0]==0&&stock[3]==5
+	assert !step(nodes, stock, capacity, makings, goods, [FactoryBelt { id: 4, from: 1, to: 1, resource: 1, rate: 3 }])
+}

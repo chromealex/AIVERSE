@@ -1,5 +1,5 @@
 // Synthetic completed GPU timing trace; not a benchmark or device measurement.
-#include "engine/fx/SpectraFunctionalTimingQuality.h"
+#include "engine/fx/SpectraFunctionalQuality.h"
 #include <cstdio>
 using namespace nemi::spectra::functional;
 int main(){

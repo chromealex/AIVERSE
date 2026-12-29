@@ -1,0 +1,97 @@
+// Settings of files that Studio imports: what kind a file is, its usual settings and the values that they may have.
+use asset_moves
+use game_data as data
+
+let _PICTURES = [".png", ".jpg", ".jpeg", ".tga", ".dds", ".ktx", ".ktx2", ".webp", ".hdr", ".exr"]
+let _MODELS = [".bsp", ".glb", ".gltf", ".fbx", ".obj", ".usd"]
+let _SOUNDS = [".wav", ".ogg", ".mp3", ".flac"]
+
+// Is `end`, in small letters, the rest of the path from `at` in any letters?
+fn _ends(path: str, at: int, end: str) -> bool {
+	if len(path)-at!=len(end) { return false }
+	for i in 1..len(end) {
+		let c = path[at+i]
+		if (c>='A'&&c<='Z' ? c+32 : c)!=end[i] { return false }
+	}
+	return true
+}
+
+fn importer(path: str) -> str {
+	let at = asset_moves.extension_at(path)
+	for x in _PICTURES { if _ends(path, at, x) { return "texture" } }
+	for x in _MODELS { if _ends(path, at, x) { return "model" } }
+	for x in _SOUNDS { if _ends(path, at, x) { return "audio" } }
+	return "data"
+}
+
+fn _truth(v: bool) -> data.Node {
+	let x = data.text_of(v ? "true" : "false")
+	x.kind = data.TRUTH
+	return x
+}
+
+fn usual(importer: str) -> data.Node {
+	let out = data.new_object()
+	match importer {
+		"texture" => {
+			data.put(out, "compression", data.text_of("auto"))
+			data.put(out, "mipmaps", _truth(true))
+			data.put(out, "sRGB", _truth(true))
+			data.put(out, "maxSize", data.number_of(4096))
+			let each = data.new_object()
+			for name in ["metal", "vulkan", "gles"] { data.put(each, name, data.text_of("auto")) }
+			data.put(out, "platformFormats", each)
+		}
+		"model" => {
+			data.put(out, "meshCompression", data.text_of("medium"))
+			data.put(out, "generateLODs", _truth(false))
+		}
+		"audio" => {
+			data.put(out, "compression", data.text_of("auto"))
+			let x = data.number_of(0)
+			x.text = "0.8"
+			data.put(out, "quality", x)
+		}
+		_ => {}
+	}
+	return out
+}
+
+fn _one_of(key: str, value: data.Node, all: str) -> ! {
+	if value.kind==data.TEXT { for x in split(all, " ") { if x==value.text { return } } }
+	fail("Unsupported importer option value: "+key)
+}
+
+fn _switch(key: str, value: data.Node) -> ! {
+	if value.kind!=data.TRUTH { fail("Expected boolean importer setting: "+key) }
+}
+
+fn check(importer, key: str, value: data.Node) -> ! {
+	let number = value.kind==data.NUMBER ? f64(value.text) : -1.0
+	match importer+" "+key {
+		"texture compression" => _one_of(key, value, "auto none fast high lossless")?
+		"texture mipmaps" => _switch(key, value)?
+		"texture sRGB" => _switch(key, value)?
+		"texture maxSize" => {
+			if !(number>=64.0&&number<=16384.0&&floor(number)==number) { fail("maxSize must be an integer from 64 to 16384") }
+			if (int(number)&(int(number)-1))!=0 { fail("maxSize must be a power of two") }
+		}
+		"texture metalFormat" => _one_of(key, value, "auto astc rgba8")?
+		"texture vulkanFormat" => _one_of(key, value, "auto astc bc7 etc2 rgba8")?
+		"texture glesFormat" => _one_of(key, value, "auto etc2 rgba8")?
+		"model meshCompression" => _one_of(key, value, "off low medium high")?
+		"model generateLODs" => _switch(key, value)?
+		"audio compression" => _one_of(key, value, "auto lossless vorbis aac")?
+		"audio quality" => {
+			if !(number>=0.0&&number<=1.0) { fail("Audio quality must be between 0 and 1") }
+		}
+		_ => {
+			if importer=="texture"||importer=="model"||importer=="audio" { fail($"Unknown {importer} importer setting: {key}") }
+			fail("This asset type has no editable import settings")
+		}
+	}
+}
+
+test "kinds of files" {
+	assert(importer("a/B.PNG")=="texture"&&importer("a/.png")=="data"&&importer("x.tar.glb")=="model")
+}

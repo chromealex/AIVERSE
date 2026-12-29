@@ -6,7 +6,6 @@
 #include "engine/world/TerraWeaveWind.h"
 #include "engine/render/graph/ShaderGraph.h"
 #include "engine/render/Math3D.h"
-#include "engine/render/shaders/generated/crown_wind.h"
 #include <algorithm>
 #include <cmath>
 #include <memory>
@@ -26,11 +25,27 @@ inline const std::shared_ptr<const render::graph::Program>& canopyWindGraph() {
         p->minQuality=0; // keep the low material-quality/mobile fallback
         p->outputs["color"]="sg_input"; // unchanged fragment PBR/mask output
         p->outputs["vertexOffset"]="tw_offset";
-        p->glslFunctions=render::crown_wind::kGlsl;
-        p->vertexGlsl="vec4 tw_offset=crown_near(sg_world,sg_object,sg_color,sg_anim);\n";
+        p->vertexGlsl=R"(
+float tw_weight=clamp(sg_color.a,0.0,1.0);
+tw_weight*=tw_weight;
+float tw_phase=sg_anim.z+sg_world.x*0.073+sg_world.z*0.051+
+               sg_object.y*0.27;
+float tw_wave=0.62+0.38*sin(tw_phase)+
+              sg_anim.w*0.25*sin(tw_phase*2.13+sg_object.x*0.43);
+vec4 tw_offset=vec4(sg_anim.x*tw_weight*tw_wave,0.0,
+                    sg_anim.y*tw_weight*tw_wave,0.0);
+)";
 #if !defined(__EMSCRIPTEN__)
-        p->mslFunctions=render::crown_wind::kMetal;
-        p->vertexMsl="float4 tw_offset=crown_near(sg_world,sg_object,sg_color,sg_anim);\n";
+        p->vertexMsl=R"(
+float tw_weight=clamp(sg_color.a,0.0,1.0);
+tw_weight*=tw_weight;
+float tw_phase=sg_anim.z+sg_world.x*0.073+sg_world.z*0.051+
+               sg_object.y*0.27;
+float tw_wave=0.62+0.38*sin(tw_phase)+
+              sg_anim.w*0.25*sin(tw_phase*2.13+sg_object.x*0.43);
+float4 tw_offset=float4(sg_anim.x*tw_weight*tw_wave,0.0,
+                        sg_anim.y*tw_weight*tw_wave,0.0);
+)";
 #endif
         return std::shared_ptr<const render::graph::Program>(std::move(p));
     }();
@@ -46,9 +61,39 @@ inline const std::shared_ptr<const render::graph::Program>&
 horizonSpatialWindGraph() {
     static const auto program=[] {
         auto p=std::make_shared<render::graph::Program>(*canopyWindGraph());
-        p->vertexGlsl="vec4 tw_offset=crown_far(sg_object,sg_color,sg_anim);\n";
+        p->vertexGlsl=R"(
+float tw_weight=clamp(sg_color.a,0.0,1.0);
+tw_weight*=tw_weight;
+float tw_angle=(sg_color.r*2.0-1.0)*0.5235987756;
+float tw_amp=0.75+sg_color.g*0.5;
+float tw_cs=cos(tw_angle),tw_sn=sin(tw_angle);
+vec2 tw_wind=vec2(
+    sg_anim.x*tw_cs-sg_anim.y*tw_sn,
+    sg_anim.x*tw_sn+sg_anim.y*tw_cs);
+float tw_phase=sg_anim.z+sg_color.b*6.28318530718+
+               sg_object.y*0.27;
+float tw_wave=0.62+0.38*sin(tw_phase)+
+              sg_anim.w*0.25*sin(tw_phase*2.13);
+vec4 tw_offset=vec4(tw_wind.x*tw_weight*tw_amp*tw_wave,
+                    0.0,tw_wind.y*tw_weight*tw_amp*tw_wave,0.0);
+)";
 #if !defined(__EMSCRIPTEN__)
-        p->vertexMsl="float4 tw_offset=crown_far(sg_object,sg_color,sg_anim);\n";
+        p->vertexMsl=R"(
+float tw_weight=clamp(sg_color.a,0.0,1.0);
+tw_weight*=tw_weight;
+float tw_angle=(sg_color.r*2.0-1.0)*0.5235987756;
+float tw_amp=0.75+sg_color.g*0.5;
+float tw_cs=cos(tw_angle),tw_sn=sin(tw_angle);
+float2 tw_wind=float2(
+    sg_anim.x*tw_cs-sg_anim.y*tw_sn,
+    sg_anim.x*tw_sn+sg_anim.y*tw_cs);
+float tw_phase=sg_anim.z+sg_color.b*6.28318530718+
+               sg_object.y*0.27;
+float tw_wave=0.62+0.38*sin(tw_phase)+
+              sg_anim.w*0.25*sin(tw_phase*2.13);
+float4 tw_offset=float4(tw_wind.x*tw_weight*tw_amp*tw_wave,
+                        0.0,tw_wind.y*tw_weight*tw_amp*tw_wave,0.0);
+)";
 #endif
         return std::shared_ptr<const render::graph::Program>(std::move(p));
     }();
@@ -63,9 +108,35 @@ inline const std::shared_ptr<const render::graph::Program>&
 horizonExactFieldWindGraph() {
     static const auto program=[] {
         auto p=std::make_shared<render::graph::Program>(*canopyWindGraph());
-        p->vertexGlsl="vec4 tw_offset=crown_field(sg_world,sg_object,sg_color,sg_anim);\n";
+        p->vertexGlsl=R"(
+float tw_weight=clamp(sg_color.a,0.0,1.0);
+tw_weight*=tw_weight;
+vec2 tw_wind=clamp(
+    (sg_color.rg*255.0-vec2(128.0))/127.0,-1.0,1.0);
+float tw_phase=sg_anim.z+
+               sg_world.x*0.007+sg_world.z*0.011+
+               sg_object.y*0.27;
+float tw_wave=0.62+0.38*sin(tw_phase)+
+              sg_color.b*0.25*sin(tw_phase*2.13);
+vec4 tw_offset=vec4(
+    tw_wind.x*sg_anim.x*tw_weight*tw_wave,
+    0.0,tw_wind.y*sg_anim.x*tw_weight*tw_wave,0.0);
+)";
 #if !defined(__EMSCRIPTEN__)
-        p->vertexMsl="float4 tw_offset=crown_field(sg_world,sg_object,sg_color,sg_anim);\n";
+        p->vertexMsl=R"(
+float tw_weight=clamp(sg_color.a,0.0,1.0);
+tw_weight*=tw_weight;
+float2 tw_wind=clamp(
+    (sg_color.rg*255.0-float2(128.0))/127.0,-1.0,1.0);
+float tw_phase=sg_anim.z+
+               sg_world.x*0.007+sg_world.z*0.011+
+               sg_object.y*0.27;
+float tw_wave=0.62+0.38*sin(tw_phase)+
+              sg_color.b*0.25*sin(tw_phase*2.13);
+float4 tw_offset=float4(
+    tw_wind.x*sg_anim.x*tw_weight*tw_wave,
+    0.0,tw_wind.y*sg_anim.x*tw_weight*tw_wave,0.0);
+)";
 #endif
         return std::shared_ptr<const render::graph::Program>(std::move(p));
     }();
@@ -89,22 +160,9 @@ inline render::float4 horizonExactFieldVertexParameters(
 // receive the same RGB, with only A varying from 0 (base) to 255 (crown).
 // Using world-centimetre noise rather than snapped camera region indices
 // prevents direction or gust snapping on camera-region rebases.
-inline uint32_t horizonSpatialWindVertexColor(
+uint32_t horizonSpatialWindVertexColor(
         int64_t worldXcm,int64_t worldZcm,uint64_t terrainSeed,
-        bool canopyTop) {
-    constexpr int32_t kVariationPeriodCm=240000; // 2.4km
-    const auto channel=[&](uint64_t salt)->uint32_t {
-        const int64_t noise=fledge::landNoise(
-            worldXcm,worldZcm,kVariationPeriodCm,terrainSeed^salt);
-        const int64_t encoded=(noise+65535)*255/131070;
-        return static_cast<uint32_t>(std::clamp<int64_t>(encoded,0,255));
-    };
-    const uint32_t direction=channel(0x444952454354494fULL);
-    const uint32_t amplitude=channel(0x414d504c49545544ULL);
-    const uint32_t phase=channel(0x5048415345484c4fULL);
-    return (canopyTop?0xff000000u:0u)|
-           (phase<<16)|(amplitude<<8)|direction;
-}
+        bool canopyTop);
 
 // Existing rigid-instance sg_anim = {local wind X, local wind Z, phase,
 // secondary gust}. Caller supplies PHYSIS-neutral integer wind and tick.

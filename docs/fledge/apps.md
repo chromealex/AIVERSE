@@ -9,6 +9,8 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Which pictures go to atlases, the frames of sheets, drawing of the pages (docs/game-format.md "Texture atlases") | `apps/editor/fledge/atlas_rules.fdg` | `tools/atlas/AtlasBuild.cpp` (rest of it: groups, files, counting) |
 | Projects of 4.x and 5.x for this engine: what each file is, its steps, the project file and the report | `apps/editor/fledge/project_steps.fdg` | `tools/migrate/ProjectMigrate.cpp` (rest of it: reading, writing, the include graph of the rules) |
 | Pictures of icons and launch screens: size, masks, turned pictures, letters, `.ico` and `.icns` | `apps/editor/fledge/pictures.fdg` | C++ of `tools/branding/BrandImage.cpp` |
+| Icons of a game for every platform (docs/game-format.md "Icons and splash"): settings, drawing, files and their texts, warnings, sheet of previews | `apps/editor/fledge/app_icons.fdg`, `icon_art.fdg` | `tools/branding/Icons.cpp` (rest of it: reading, writing, keeping pictures of a run) |
+| Launch screens of iOS, Android and the web, the strip of frames of a splash | `apps/editor/fledge/launch_screens.fdg` | `tools/branding/Splash.cpp` (rest of it: files, which picture is the logo, frames by engine/splash) |
 | Changes of road networks in the editor: snapping, cutting, drawing with branches from lanes and bridges over water, moving, removing | `engine/fledge/road_edit.fdg` | `apps/editor/core/RoadOps.cpp` (rest of it: the operations) |
 | The mark of Nemi, the page of a project file with its band and the soft edge of a logo | `apps/editor/fledge/icon_art.fdg` | C++ of `tools/branding/{Icons,ProjectIcon}.cpp` |
 | Pictures of UI kits: designs from a seed, controls, resources, painted sheets, dyes | `apps/editor/fledge/ui_tiles.fdg`, `ui_icons.fdg`, `ui_art.fdg` | C++ of `tools/art2d/{UiSprites,UiPaint,UiControls}.cpp` |
@@ -30,6 +32,12 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Reading and writing of JSON | `engine/fledge/game_data.fdg` | parser and writer in C++ of `engine/data/Json.cpp`; the tree `nemi::Json` stays while C++ uses it |
 | The game wizard: choice of a template, tutorial, levels, meta game, texts, the look, sounds, branding, skin | `apps/editor/fledge/wizard_{kit,plan,tutorial,meta,content}.fdg` | C++ of `apps/editor/core/GameWizard*.cpp`; files, copies and the check with bots stay there |
 | Links between files of a project: models to buffers and pictures, moves, paths in maps and rules, what leads on to what | `apps/editor/fledge/asset_links.fdg` | `StudioAssetReferences.h` (rest of it: files, budgets, repairs) |
+| Project files as a type of the Linux desktop: the type, the entry in the menu, which program opens them | `apps/editor/fledge/file_types.fdg` | `apps/editor/core/FileAssoc.cpp` |
+| Words in documents of the interface that no translation reaches | `apps/editor/fledge/markup_words.fdg` | `tools/i18n/main.cpp` |
+| Journal of MARKUP about work given to agents: records, addresses, what may be added or taken away | `apps/editor/fledge/agent_runs.fdg` | `apps/studio-native/StudioMarkupAgentJournal.h` (rest: files) |
+| Status of the network of a Place group from the files of its player | `apps/editor/fledge/place_samples.fdg` | `apps/studio-native/StudioPlaceGroup.h` (rest: the process and its files) |
+| Moves of files in Studio that can be taken back: allowed paths, where a file ends up, the states of a chain of moves | `apps/editor/fledge/asset_moves.fdg` | `apps/studio-native/StudioAssetTransfers.cpp`, `StudioMoveJournal.h` (rest of them: files, journals, reviews) |
+| Kinds of imported files, their usual settings and allowed values | `apps/editor/fledge/asset_settings.fdg` | `apps/studio-native/StudioAssetCatalog.cpp` (rest of it: files and the SQLite index) |
 | The engine's server in the settings of AI clients (JSON and TOML as text) | `apps/editor/fledge/agent_settings.fdg` | `McpInstall.cpp` (rest of it: files, commands) |
 | Names and versions of plugins, windows, screens and material files; which key was meant, which keys the docs lack | `apps/editor/fledge/names.fdg` | `StudioPlugin.cpp`, `SchemaOps.cpp`, `UiOps.cpp`, `MaterialOps.cpp` (rest of them) |
 | Sounds of a game in a build: codecs of a profile, which file gets which, new names, the bank with them, the report | `apps/editor/fledge/audio_bank.fdg` | `tools/audiopack/AudioPack.cpp` (rest of it: files, decoding, the Vorbis coder) |
@@ -91,3 +99,5 @@ Not used, with the reason: `image.resize`, because its colours are not weighted 
 - A long name in a report about a device ends before a letter that does not fit. Before, a letter of several bytes could be cut in two,
   which is no right JSON. A number just below zero that rounds to it has its minus sign as before, negative zero has none.
 - A replay whose glTF names a folder ("textures/") is refused where the link is read; before, where the folder was opened.
+- The short name in the manifest of a web game ends before a letter that does not fit; the C++ could cut one in two.
+- A chain of moves in Studio with several faults may name another of them than before: all paths are checked before the first look at files.

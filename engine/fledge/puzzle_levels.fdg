@@ -1,0 +1,575 @@
+// Levels of all kinds of puzzles from JSON, as docs/mechanics-packages.md says, and whether a level can be solved at all. What is wrong is
+// said with its place in the file.
+use json
+use json_fields as fields
+use json_values as js
+use puzzle_blocks
+use puzzle_boxes
+use puzzle_flood
+use puzzle_match3
+use puzzle_packing
+use puzzle_pipes
+use puzzle_rules
+use puzzle_tiles
+use puzzles
+
+fn _list(j: json.Value, key, path: str, most: int, needed: bool) -> [json.Value]! {
+	if !js.has_key(j, key) {
+		if needed { fail($"{path}.{key}: required") }
+		return []
+	}
+	return match j[key] {
+		Arr(a) => len(a)<=most ? a : fail($"{path}.{key}: expected an array of at most {most} entries")
+		_ => fail($"{path}.{key}: expected an array of at most {most} entries")
+	}
+}
+
+struct _Rows {
+	width, height: int
+	cells: str
+}
+
+fn _rows(j: json.Value, key, path: str) -> _Rows! {
+	let list = _list(j, key, path, puzzles.MAX_SIDE, true)?
+	let parts: [str] = []
+	for y in 0..len(list) {
+		let row = match list[y] {
+			Str(t) => t
+			_ => fail($"{path}.{key}[{y}]: expected string")
+		}
+		if len(row)<1||len(row)>puzzles.MAX_SIDE { fail($"{path}.{key}[{y}]: expected 1..32 characters") }
+		if y>0&&len(row)!=len(parts[0]) { fail($"{path}.{key}[{y}]: rows must have equal length") }
+		push(parts, row)
+	}
+	if len(parts)==0 { fail($"{path}.{key}: expected at least one row") }
+	return _Rows { width: len(parts[0]), height: len(parts), cells: join(parts, "") }
+}
+
+// The place of a cell in the text of a fault.
+fn _at(width, c: int) -> str = "["+str(c/width)+"]["+str(c%width)+"]"
+
+fn _wholes(j: json.Value, path: str, most, low, high: int) -> [int]! {
+	let list = match j {
+		Arr(a) => a
+		_ => fail($"{path}: expected an array of at most {most} integers")
+	}
+	if len(list)>most { fail($"{path}: expected an array of at most {most} integers") }
+	let out: [int] = []
+	for i in 0..len(list) { push(out, fields.whole(list[i], path+"["+str(i)+"]", low, high)?) }
+	return out
+}
+
+struct Match3Start {
+	rules: puzzle_match3.Rules
+	tiles: [puzzle_match3.PuzzleTile] // or empty for a random board
+}
+
+fn _shape(name, path: str) -> int! {
+	return match name {
+		"line4" => puzzle_match3.FOUR
+		"line5" => puzzle_match3.FIVE
+		"corner" => puzzle_match3.CORNER
+		_ => fail($"{path}.shape: expected line4, line5 or corner")
+	}
+}
+
+fn _special(name, path: str) -> int! {
+	return match name {
+		"stripe"|"stripeColumn" => puzzle_match3.COLUMN
+		"stripeRow" => puzzle_match3.ROW
+		"bomb" => puzzle_match3.BOMB
+		"colorBomb" => puzzle_match3.COLOR_BOMB
+		_ => fail($"{path}.special: expected stripe, stripeRow, stripeColumn, bomb or colorBomb")
+	}
+}
+
+fn match3(j: json.Value, path: str) -> Match3Start! {
+	fields.only(j, path, " rows colors specials colorBombSwap tileScore shuffleAttempts autoShuffle goals ")?
+	let grid = _rows(j, "rows", path)?
+	let colors = fields.whole_or(j, "colors", path, 3, puzzle_match3.MAX_COLORS, 5)?
+	let holes: [u8] = []
+	let tiles: [puzzle_match3.PuzzleTile] = []
+	var authored = false
+	var blank = false
+	for c in 0..len(grid.cells) {
+		let ch = grid.cells[c]
+		if ch=='.' { blank = true } else if ch>='1'&&ch<='8' {
+			if ch-'0'>colors { fail(path+".rows"+_at(grid.width, c)+": color exceeds colors") }
+			authored = true
+		} else if ch!='#' { fail(path+".rows"+_at(grid.width, c)+": expected '#', '.' or a color digit") }
+		push(holes, int(ch=='#'))
+		push(tiles, puzzle_match3.PuzzleTile { color: ch=='#' ? puzzle_match3.HOLE : (ch=='.' ? 0 : ch-'0'), special: 0 })
+	}
+	if authored&&blank { fail(path+".rows: either author every tile or leave every tile '.'") }
+	let specials: [puzzle_match3.PuzzleSpecialRule] = []
+	let list = _list(j, "specials", path, 8, false)?
+	for i in 0..len(list) {
+		let p = path+".specials["+str(i)+"]"
+		fields.only(list[i], p, " shape special ")?
+		let special = js.text(list[i]["special"], "")
+		push(specials, puzzle_match3.PuzzleSpecialRule { shape: _shape(js.text(list[i]["shape"], ""), p)?, special: _special(special, p)?, across: int(special=="stripe") })
+	}
+	var n = puzzle_match3.Match3Numbers { tile_score: 10, score: 0, width: grid.width, height: grid.height, colors, tries: 32, moves: 20, bomb_swap: true, shuffles: true }
+	n.bomb_swap = fields.flag(j, "colorBombSwap", path, true)?
+	n.tile_score = fields.whole_or(j, "tileScore", path, 0, 1000000, 10)?
+	n.tries = fields.whole_or(j, "shuffleAttempts", path, 0, 1024, 32)?
+	n.shuffles = fields.flag(j, "autoShuffle", path, true)?
+	let wanted: [puzzle_rules.PuzzleEntry] = []
+	if js.has_key(j, "goals") {
+		let p = path+".goals"
+		let g = j["goals"]
+		fields.only(g, p, " moves score collect ")?
+		n.moves = fields.whole_or(g, "moves", p, 1, 100000, 20)?
+		n.score = fields.whole_or(g, "score", p, 0, 2147483647, 0)?
+		let collect = _list(g, "collect", p, puzzle_match3.MAX_COLORS, false)?
+		for i in 0..len(collect) {
+			let q = p+".collect["+str(i)+"]"
+			fields.only(collect[i], q, " color count ")?
+			let color = fields.whole(collect[i]["color"], q+".color", 1, colors)?
+			push(wanted, puzzle_rules.PuzzleEntry { cell: color, value: fields.whole(collect[i]["count"], q+".count", 0, 1000000)? })
+		}
+		sort_by(wanted, (a, b) => a.cell<b.cell)
+		for i in 1..len(wanted) { if wanted[i-1].cell==wanted[i].cell { fail(p+".collect: duplicate color") } }
+	}
+	let collect: [long] = []
+	for w in wanted {
+		push(collect, w.cell)
+		push(collect, w.value)
+	}
+	let r = puzzle_match3.Rules { n, holes, specials, collect }
+	if !puzzle_match3.valid(r) { fail(path+".rows: board needs three cells in a line next to a fourth playable cell for guaranteed shuffles") }
+	if authored&&puzzle_match3.matches(r, tiles) { fail(path+".rows: authored board already contains a match") }
+	return Match3Start { rules: r, tiles: authored ? tiles : [] }
+}
+
+struct BoxesStart {
+	level: puzzle_boxes.Level
+	player, undo: int
+	boxes: [int]
+}
+
+fn sokoban(j: json.Value, path: str) -> BoxesStart! {
+	fields.only(j, path, " rows undo ")?
+	let grid = _rows(j, "rows", path)?
+	let l = puzzle_boxes.Level { width: grid.width, height: grid.height, walls: [], goals: [] }
+	let boxes: [int] = []
+	var player = 0
+	var players = 0
+	for c in 0..len(grid.cells) {
+		let ch = grid.cells[c]
+		push(l.walls, int(ch=='#'))
+		if ch=='@'||ch=='+' {
+			player = c
+			players += 1
+		}
+		if ch=='$'||ch=='*' { push(boxes, c) }
+		if ch=='.'||ch=='*'||ch=='+' { push(l.goals, c) }
+		if !contains("#@$.*+ -_", chr(ch)) { fail(path+".rows"+_at(grid.width, c)+": unknown cell character") }
+	}
+	if players!=1 { fail(path+".rows: expected exactly one player") }
+	if len(boxes)==0||len(boxes)!=len(l.goals) { fail(path+".rows: box and goal counts must match and be nonzero") }
+	let undo = fields.whole_or(j, "undo", path, 1, 4096, 256)?
+	if !puzzle_boxes.valid(l, player, boxes) { fail(path+": invalid board") }
+	return BoxesStart { level: l, player, undo, boxes }
+}
+
+fn _symbol(c: int) -> int {
+	if c>='1'&&c<='9' { return c-'0' }
+	return c>='A'&&c<='V' ? c-'A'+10 : -1
+}
+
+fn sudoku(j: json.Value, path: str) -> puzzle_rules.Level! {
+	fields.only(j, path, " box rows ")?
+	let box = js.has_key(j, "box") ? (_wholes(j["box"], path+".box", 2, 1, 8)?) : [3, 3]
+	if len(box)!=2 { fail(path+".box: expected [width, height]") }
+	let n = box[0]*box[1]
+	let grid = _rows(j, "rows", path)?
+	if grid.width!=n||grid.height!=n { fail($"{path}.rows: expected {n} rows of {n} symbols") }
+	let given: [i8] = []
+	for c in 0..len(grid.cells) {
+		let ch = grid.cells[c]
+		let v = ch=='.'||ch=='0' ? 0 : _symbol(ch)
+		if v<0||v>n { fail(path+".rows"+_at(n, c)+": expected '.' or a symbol 1.."+str(n)) }
+		push(given, v)
+	}
+	if let l = puzzle_rules.sudoku(box[0], box[1], given) { return l }
+	fail(path+": invalid sudoku")
+}
+
+fn nonogram(j: json.Value, path: str) -> puzzle_rules.Level! {
+	fields.only(j, path, " rows columns ")?
+	let lines: [int] = []
+	let runs: [int] = []
+	var height = 0
+	for name in ["rows", "columns"] {
+		let list = _list(j, name, path, puzzles.MAX_SIDE, true)?
+		for i in 0..len(list) {
+			let line = _wholes(list[i], path+"."+name+"["+str(i)+"]", 16, 1, puzzles.MAX_SIDE)?
+			push(lines, len(line))
+			for r in line { push(runs, r) }
+		}
+		if name=="rows" { height = len(list) }
+	}
+	if let l = puzzle_rules.nonogram(len(lines)-height, height, lines, runs) { return l }
+	fail(path+": clues do not fit the grid")
+}
+
+fn _kind(name, path: str) -> int! {
+	return match name {
+		"allDifferent" => puzzle_rules.DIFFERENT
+		"sum" => puzzle_rules.SUM
+		"count" => puzzle_rules.COUNT
+		"runs" => puzzle_rules.RUNS
+		_ => fail($"{path}.kind: expected allDifferent, sum, count or runs")
+	}
+}
+
+fn rules(j: json.Value, path: str) -> puzzle_rules.Level! {
+	fields.only(j, path, " width height values givens constraints ")?
+	let width = fields.whole(j["width"], path+".width", 1, puzzles.MAX_SIDE)?
+	let height = fields.whole(j["height"], path+".height", 1, puzzles.MAX_SIDE)?
+	let most = puzzle_rules.MAX_VALUE
+	let span = _wholes(j["values"], path+".values", 2, 0, most)?
+	if len(span)!=2||span[0]>span[1] { fail(path+".values: expected [min, max]") }
+	let l = puzzle_rules.Level { width, height, allowed: array(width*height, (long(2)<<span[1])-(long(1)<<span[0])), rules: [], cells: [], runs: [] }
+	let givens = _list(j, "givens", path, puzzles.MAX_CELLS, false)?
+	for i in 0..len(givens) {
+		let q = path+".givens["+str(i)+"]"
+		fields.only(givens[i], q, " cell value ")?
+		let cell = fields.whole(givens[i]["cell"], q+".cell", 0, width*height-1)?
+		l.allowed[cell] = long(1)<<fields.whole(givens[i]["value"], q+".value", span[0], span[1])?
+	}
+	let list = _list(j, "constraints", path, 4096, true)?
+	for i in 0..len(list) {
+		let q = path+".constraints["+str(i)+"]"
+		fields.only(list[i], q, " kind cells value count runs ")?
+		let kind = _kind(js.text(list[i]["kind"], ""), q)?
+		let cells = _wholes(list[i]["cells"], q+".cells", 64, 0, width*height-1)?
+		let value = fields.whole_or(list[i], "value", q, 0, most*64, int(kind==puzzle_rules.RUNS))?
+		let count = fields.whole_or(list[i], "count", q, 0, 64, 0)?
+		let runs: [int] = js.has_key(list[i], "runs") ? (_wholes(list[i]["runs"], q+".runs", 32, 1, 64)?) : []
+		puzzle_rules.add(l, kind, value, count, cells, runs)
+		let own = puzzle_rules.Level { width, height, allowed: l.allowed, rules: [l.rules[i]], cells: l.cells, runs: l.runs }
+		if !puzzle_rules.valid(own) { fail(q+": duplicate cells, out-of-range value/count or runs longer than the line") }
+	}
+	return l
+}
+
+fn flood(j: json.Value, path: str) -> puzzle_flood.Level! {
+	fields.only(j, path, " rows colors moves origin ")?
+	let grid = _rows(j, "rows", path)?
+	let colors = fields.whole(j["colors"], path+".colors", 2, 9)?
+	let cells: [u8] = []
+	for c in 0..len(grid.cells) {
+		let v = grid.cells[c]-'0'
+		if v<1||v>colors { fail(path+".rows"+_at(grid.width, c)+": expected a color 1..colors") }
+		push(cells, v)
+	}
+	let moves = fields.whole(j["moves"], path+".moves", 1, 1000)?
+	let origin = fields.whole_or(j, "origin", path, 0, len(cells)-1, 0)?
+	return puzzle_flood.Level { n: puzzle_flood.FloodNumbers { width: grid.width, height: grid.height, colors, origin, moves }, cells }
+}
+
+struct PipesStart {
+	level: puzzle_pipes.Level
+	turned: [u8]
+}
+
+fn _pipe(c: int, path: str) -> int! {
+	let turns = puzzle_pipes.TURNS
+	if c=='S' { return puzzle_pipes.SOURCE }
+	if c=='s' { return puzzle_pipes.SOURCE+turns }
+	if c=='T' { return puzzle_pipes.SINK }
+	if c=='t' { return puzzle_pipes.SINK+turns }
+	if c=='.' { return turns }
+	if c!='#' { fail(path+": expected S, s, T, t, '.' or '#'") }
+	return 0
+}
+
+fn pipes(j: json.Value, path: str) -> PipesStart! {
+	fields.only(j, path, " rows kinds rotation noLeaks ")?
+	let grid = _rows(j, "rows", path)?
+	let kinds = _rows(j, "kinds", path)?
+	if kinds.width!=grid.width||kinds.height!=grid.height { fail(path+".kinds: must match rows") }
+	let l = puzzle_pipes.Level { width: grid.width, height: grid.height, closed: fields.flag(j, "noLeaks", path, false)?, openings: [], flags: [] }
+	for c in 0..len(grid.cells) {
+		let ch = grid.cells[c]
+		let v = ch>='0'&&ch<='9' ? ch-'0' : (ch>='a'&&ch<='f' ? ch-'a'+10 : -1)
+		if v<0 { fail(path+".rows"+_at(grid.width, c)+": expected a hex opening mask") }
+		push(l.openings, v)
+		push(l.flags, _pipe(kinds.cells[c], path+".kinds"+_at(grid.width, c))?)
+	}
+	let turned: [u8] = array(len(l.flags), 0)
+	if js.has_key(j, "rotation") {
+		let turns = _rows(j, "rotation", path)?
+		if turns.width!=grid.width||turns.height!=grid.height { fail(path+".rotation: must match rows") }
+		for c in 0..len(turned) {
+			let v = turns.cells[c]-'0'
+			if v<0||v>3||v>0&&l.flags[c]&puzzle_pipes.TURNS==0 { fail(path+".rotation"+_at(grid.width, c)+": expected 0..3 (0 on fixed cells)") }
+			turned[c] = v
+		}
+	}
+	if !puzzle_pipes.valid(l) { fail(path+": needs at least one source and one sink") }
+	return PipesStart { level: l, turned }
+}
+
+struct TilesStart {
+	width, height: int
+	tiles: [u16]
+}
+
+// The board, also one that can never be solved.
+fn tiles(j: json.Value, path: str) -> TilesStart! {
+	fields.only(j, path, " width height tiles ")?
+	let width = fields.whole(j["width"], path+".width", 2, 8)?
+	let height = fields.whole(j["height"], path+".height", 2, 8)?
+	let list: [u16] = []
+	for t in _wholes(j["tiles"], path+".tiles", 64, 0, width*height-1)? { push(list, t) }
+	if !puzzle_tiles.valid(width, height, list) { fail(path+".tiles: expected a permutation of 0..width*height-1") }
+	return TilesStart { width, height, tiles: list }
+}
+
+struct BlocksStart {
+	level: puzzle_blocks.Level
+	start: [int]
+}
+
+fn blocks(j: json.Value, path: str) -> BlocksStart! {
+	fields.only(j, path, " rows target goal interchangeable ")?
+	let grid = _rows(j, "rows", path)?
+	let w = grid.width
+	let walls: [u8] = []
+	let letters: [int] = []
+	for c in 0..len(grid.cells) {
+		let ch = grid.cells[c]
+		push(walls, int(ch=='#'))
+		if ch>='A'&&ch<='Z'||ch>='a'&&ch<='z' { if !contains(letters, ch) { push(letters, ch) } } else if ch!='#'&&ch!='.' {
+			fail(path+".rows"+_at(w, c)+": expected '#', '.' or a block letter")
+		}
+	}
+	sort(letters)
+	let alike = int(fields.flag(j, "interchangeable", path, true)?)
+	let l = puzzle_blocks.Level { width: w, height: grid.height, target: -1, goal: 0, walls, blocks: [] }
+	let start: [int] = []
+	for letter in letters {
+		var left = w
+		var right = 0
+		var top = grid.height
+		var bottom = 0
+		var n = 0
+		for c in 0..len(grid.cells) {
+			if grid.cells[c]!=letter { continue }
+			left = min(left, c%w)
+			right = max(right, c%w+1)
+			top = min(top, c/w)
+			bottom = max(bottom, c/w+1)
+			n += 1
+		}
+		if n!=(right-left)*(bottom-top) { fail(path+".rows: block '"+chr(letter)+"' is not a filled rectangle") }
+		push(l.blocks, puzzle_blocks.PuzzleBlock { width: right-left, height: bottom-top, alike })
+		push(start, top*w+left)
+	}
+	let target = js.text(j["target"], "")
+	if len(target)!=1 { fail(path+".target: expected one block letter") }
+	for i in 0..len(letters) { if letters[i]==target[0] { l.target = i } }
+	if l.target<0 { fail(path+".target: unknown block '"+target+"'") }
+	let goal = _wholes(j["goal"], path+".goal", 2, 0, puzzles.MAX_SIDE-1)?
+	if len(goal)!=2||goal[0]>=w||goal[1]>=grid.height { fail(path+".goal: expected [x, y] inside the grid") }
+	l.goal = goal[1]*w+goal[0]
+	if !puzzle_blocks.valid(l, start) { fail(path+": invalid level") }
+	return BlocksStart { level: l, start }
+}
+
+fn packing(j: json.Value, path: str) -> puzzle_packing.Level! {
+	fields.only(j, path, " rows pieces useAll ")?
+	let grid = _rows(j, "rows", path)?
+	let l = puzzle_packing.Level { width: grid.width, height: grid.height, all_pieces: true, shape: [], pieces: [], cells: [] }
+	for c in 0..len(grid.cells) {
+		let ch = grid.cells[c]
+		if ch!='.'&&ch!='#' { fail(path+".rows"+_at(grid.width, c)+": expected '.' (cover) or '#'") }
+		push(l.shape, int(ch=='.'))
+	}
+	let pieces = _list(j, "pieces", path, 64, true)?
+	for i in 0..len(pieces) {
+		let q = path+".pieces["+str(i)+"]"
+		fields.only(pieces[i], q, " rows rotate flip ")?
+		let form = _rows(pieces[i], "rows", q)?
+		let first = len(l.cells)
+		for c in 0..len(form.cells) {
+			if form.cells[c]=='X' { push(l.cells, puzzle_packing.PuzzleCell { x: c%form.width, y: c/form.width }) } else if form.cells[c]!='.' {
+				fail(q+".rows: expected 'X' or '.'")
+			}
+		}
+		if len(l.cells)==first { fail(q+".rows: piece has no cells") }
+		push(l.pieces, puzzle_packing.PuzzlePiece { first, count: len(l.cells)-first, turns: int(fields.flag(pieces[i], "rotate", q, true)?), flips: int(fields.flag(pieces[i], "flip", q, false)?) })
+	}
+	l.all_pieces = fields.flag(j, "useAll", path, true)?
+	if !puzzle_packing.valid(l) { fail(path+": piece area does not match the cells to cover") }
+	return l
+}
+
+// Kinds of levels for `row`
+const MATCH3 = 0
+const BOXES = 1
+const SUDOKU = 2
+const NONOGRAM = 3
+const RULES = 4
+const FLOOD = 5
+const PIPES = 6
+const TILES = 7
+const BLOCKS = 8
+const PACKING = 9
+
+// Any level as one row for the C++ side: its numbers, then each of its lists after how many items it has.
+fn row(kind: int, text, path: str) -> [long]! {
+	let j = json.parse(text)?
+	let out: [long] = []
+	if kind==MATCH3 {
+		let s = match3(j, path)?
+		let n = s.rules.n
+		_more(out, [n.tile_score, n.score, long(n.width), long(n.height), long(n.colors), long(n.tries), long(n.moves), n.bomb_swap ? 1 : 0, n.shuffles ? 1 : 0])
+		_put_bytes(out, s.rules.holes)
+		push(out, len(s.rules.specials))
+		for p in s.rules.specials { _more(out, [long(p.shape), long(p.special), long(p.across)]) }
+		push(out, len(s.rules.collect))
+		_more(out, s.rules.collect)
+		push(out, len(s.tiles))
+		for t in s.tiles { push(out, t.color) }
+	} else if kind==BOXES {
+		let s = sokoban(j, path)?
+		_more(out, [long(s.level.width), long(s.level.height), long(s.player), long(s.undo)])
+		_put_bytes(out, s.level.walls)
+		_put(out, s.level.goals)
+		_put(out, s.boxes)
+	} else if kind==FLOOD {
+		let l = flood(j, path)?
+		_more(out, [long(l.n.width), long(l.n.height), long(l.n.colors), long(l.n.origin), long(l.n.moves)])
+		_put_bytes(out, l.cells)
+	} else if kind==PIPES {
+		let s = pipes(j, path)?
+		_more(out, [long(s.level.width), long(s.level.height), s.level.closed ? 1 : 0])
+		_put_bytes(out, s.level.openings)
+		_put_bytes(out, s.level.flags)
+		_put_bytes(out, s.turned)
+	} else if kind==TILES {
+		let s = tiles(j, path)?
+		if !puzzle_tiles.solvable(s.width, s.height, s.tiles) { fail(path+".tiles: unsolvable (parity)") }
+		_more(out, [long(s.width), long(s.height), long(len(s.tiles))])
+		for t in s.tiles { push(out, t) }
+	} else if kind==BLOCKS {
+		let s = blocks(j, path)?
+		_more(out, [long(s.level.width), long(s.level.height), long(s.level.target), long(s.level.goal)])
+		_put_bytes(out, s.level.walls)
+		push(out, len(s.start))
+		for i in 0..len(s.start) { _more(out, [long(s.level.blocks[i].width), long(s.level.blocks[i].height), long(s.level.blocks[i].alike), long(s.start[i])]) }
+	} else if kind==PACKING {
+		let l = packing(j, path)?
+		_more(out, [long(l.width), long(l.height), l.all_pieces ? 1 : 0])
+		_put_bytes(out, l.shape)
+		push(out, len(l.pieces))
+		for p in l.pieces {
+			_more(out, [long(p.turns), long(p.flips), long(p.count)])
+			for i in p.first..p.first+p.count { _more(out, [long(l.cells[i].x), long(l.cells[i].y)]) }
+		}
+	} else { put_rules(out, kind==SUDOKU ? (sudoku(j, path)?) : (kind==NONOGRAM ? (nonogram(j, path)?) : (rules(j, path)?))) }
+	return out
+}
+
+fn _more(out, list: [long]) {
+	for v in list { push(out, v) }
+}
+
+fn _put(out: [long], list: [int]) {
+	push(out, len(list))
+	for v in list { push(out, v) }
+}
+
+fn _put_bytes(out: [long], list: [u8]) {
+	push(out, len(list))
+	for v in list { push(out, v) }
+}
+
+// A level of rules as `row` has it.
+fn put_rules(out: [long], l: puzzle_rules.Level) {
+	_more(out, [long(l.width), long(l.height), long(len(l.allowed))])
+	for v in l.allowed { push(out, v) }
+	push(out, len(l.rules))
+	for r in l.rules {
+		_more(out, [long(r.kind), long(r.value), long(r.count)])
+		_put(out, l.cells[r.first..r.first+r.cells])
+		_put(out, l.runs[r.first_run..r.first_run+r.runs])
+	}
+}
+
+// Whether a level of any kind can be solved: 1 yes, 0 proven that it cannot, -1 the nodes ran out. The field "type" says what it is.
+fn verdict(puzzle: json.Value, nodes: long) -> int! {
+	let known = match puzzle {
+		Obj(m) => m
+		_ => fail("puzzle: expected an object")
+	}
+	let kind = js.text(puzzle["type"], "")
+	let own: {str: json.Value} = {}
+	for k in keys(known) { if k!="type" { own[k] = known[k] } }
+	let end = _end(json.Value.Obj(own), kind, nodes)?
+	return end.outcome==puzzles.SOLVED ? 1 : (end.outcome==puzzles.UNSOLVABLE ? 0 : -1)
+}
+
+fn _end(j: json.Value, kind: str, nodes: long) -> puzzles.PuzzleEnd! {
+	let path = "puzzle"
+	if kind=="sokoban" {
+		let s = sokoban(j, path)?
+		return puzzle_boxes.solve(s.level, s.player, s.boxes, nodes, [])
+	}
+	if kind=="sudoku"||kind=="nonogram"||kind=="csp" {
+		let l = kind=="sudoku" ? (sudoku(j, path)?) : (kind=="nonogram" ? (nonogram(j, path)?) : (rules(j, path)?))
+		return puzzle_rules.solve(l, [], 1, nodes, 0, array(len(l.allowed), 0))
+	}
+	if kind=="flood" {
+		let l = flood(j, path)?
+		return puzzle_flood.solve(l, l.cells, puzzle_flood.FloodCount { moves: 0, last: 0, status: 0 }, nodes, 0, array(len(l.cells), 0))
+	}
+	if kind=="pipes" {
+		let s = pipes(j, path)?
+		return puzzle_pipes.solve(s.level, nodes, 0, s.turned)
+	}
+	if kind=="tiles" {
+		let s = tiles(j, path)?
+		return puzzle_tiles.solve(s.width, s.height, s.tiles, puzzle_tiles.TilesCount { moves: 0, last: 0, solved: false }, nodes, 0, [])
+	}
+	if kind=="blocks" {
+		let s = blocks(j, path)?
+		return puzzle_blocks.solve(s.level, s.start, s.start, nodes, 0, [])
+	}
+	if kind!="packing" { fail($"puzzle: unknown type '{kind}' (sokoban, sudoku, nonogram, csp, flood, pipes, tiles, blocks, packing)") }
+	return puzzle_packing.solve(packing(j, path)?, [], 1, nodes, 0, [])
+}
+
+fn _try(text: str) -> str {
+	let r = json.parse(text)
+	if let j = r {
+		let v = verdict(j, 100000)
+		if let n = v { return str(n) }
+		return "error"
+	}
+	return "no JSON"
+}
+
+test "verdicts" {
+	assert _try("{\"type\": \"sokoban\", \"rows\": [\"#####\", \"#@$.#\", \"#####\"]}")=="1"
+	assert _try("{\"type\": \"sokoban\", \"rows\": [\"#####\", \"#@$.#\", \"#####\"], \"other\": 1}")=="error"
+	assert _try("{\"type\": \"tiles\", \"width\": 2, \"height\": 2, \"tiles\": [2, 1, 3, 0]}")=="0"
+	assert _try("{\"type\": \"flood\", \"rows\": [\"1122\", \"2311\"], \"colors\": 3, \"moves\": 6}")=="1"
+	assert _try("{\"type\": \"pipes\", \"rows\": [\"21\"], \"kinds\": [\"ST\"]}")=="1"
+	assert _try("{\"type\": \"blocks\", \"rows\": [\"AAB.\", \"..B.\", \"....\"], \"target\": \"A\", \"goal\": [2, 0]}")=="1"
+	assert _try("{\"type\": \"packing\", \"rows\": [\"...\", \"..#\"], \"pieces\": [{\"rows\": [\"XX\", \"X.\"]}, {\"rows\": [\"XX\"]}]}")=="1"
+	assert _try("{\"type\": \"nonogram\", \"rows\": [[1, 1], [3]], \"columns\": [[2], [1], [2]]}")=="1"
+	assert _try("{\"type\": \"csp\", \"width\": 3, \"height\": 1, \"values\": [1, 3], \"constraints\": [{\"kind\": \"sum\", \"cells\": [0, 1, 2], \"value\": 9}]}")=="1"
+	assert _try("{\"type\": \"csp\", \"width\": 3, \"height\": 1, \"values\": [1, 3], \"constraints\": [{\"kind\": \"sum\", \"cells\": [0, 1, 2], \"value\": 10}]}")=="0"
+}
+
+test "rows" {
+	let r = row(FLOOD, "{\"rows\": [\"12\"], \"colors\": 3, \"moves\": 6}", "puzzle.flood")
+	if let list = r { assert join(map(list, v => str(v)), " ")=="2 1 3 0 6 2 1 2" } else { assert false }
+	let odd = row(TILES, "{\"width\": 2, \"height\": 2, \"tiles\": [2, 1, 3, 0]}", "p")
+	if let _ = odd { assert false }
+}

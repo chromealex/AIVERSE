@@ -1,6 +1,6 @@
 // Standalone CPU render of the serialized asset/graph, not a native GPU capture.
 #include "engine/fx/SpectraVolumeGraph.h"
-#include "engine/fx/SpectraFunctionalGpuData.h"
+#include "engine/fx/SpectraFunctionalVolume.h"
 #include <fstream>
 #include <iostream>
 #include <vector>
@@ -19,7 +19,8 @@ int main(int argc,char** argv){
         if(loaded)asset=graph.functionalAsset;else error=errors.empty()?"No functional output":errors.front();
     }else loaded=readFunctionalAsset(json,asset,error);
     if(!loaded){std::cerr<<error<<'\n';return 3;}
-    Field field;GpuProgram p;if(!field.compile(asset.definition)||!compileGpuProgramContinuous(asset.definition,t,asset.level,p)||!p.count)return 4;
+    Field field;GpuProgram p;if(!field.compile(asset.definition)||!compileGpuProgram(asset.definition,t,asset.level,p)||!p.count)return 4;
+    Sample ready;if(!field.sample({},t,0,ready))return 4; // the threads share the rows of this time
     Lighting light;light.ambient={.10f,.11f,.14f};light.albedo=.7f;
     light.sunDirection={-.75f,.45f,-.35f};light.sunColor={.72f,.80f,1.f};light.sunIntensity=1.6f;light.sunReach=2.2f;light.scatterFill=.15f;light.shadowSteps=3;
     const float yaw=.3f,cs=std::cos(yaw),sn=std::sin(yaw);
@@ -37,7 +38,7 @@ int main(int argc,char** argv){
         const float x=(px+.5f-w*.5f)/w*span,y=(h*.5f-py-.5f)/h*span;
         const auto eye=center+right*x+float3{0,y,0}-dir*depth;
         nemi::spectra::volume::RayResult ray;
-        if(!field.marchContinuous(eye,dir,0,depth*2,t,asset.level,128,3.8f,ray,light,asset.filtered)){++bad;continue;}
+        if(!field.march(eye,dir,0,depth*2,t,asset.level,128,3.8f,ray,light,asset.filtered?Field::Detail::Filtered:Field::Detail::Mixed)){++bad;continue;}
         const float bg=.006f+.008f*std::exp(-2.f*(x*x+y*y)/(span*span));const float3 color=ray.radiance+float3{bg,bg,bg*1.15f}*(1-ray.alpha);
         const size_t k=(size_t(py)*w+px)*3;img[k]=ton(color.x);img[k+1]=ton(color.y);img[k+2]=ton(color.z);
     }

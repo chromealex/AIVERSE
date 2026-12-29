@@ -1,6 +1,6 @@
 // CPU reference comparison; 1024 samples in four 256-step intervals.
 #include "functional_fire.h"
-#include "engine/fx/SpectraFunctionalRayBins.h"
+#include "engine/fx/SpectraFunctionalVolume.h"
 #include <cstdio>
 using namespace nemi::spectra::functional;
 int main(){
@@ -18,8 +18,8 @@ int main(){
         ref.alpha=1-trans;const double en=e(ref);energy+=en;opacity+=ref.alpha;++rays;
         for(unsigned b=0;b<4;++b)for(unsigned w=0;w<4;++w){nemi::spectra::volume::RayResult r;
             if(w==0){if(!f.march(eye,dir,0,2.2f,t,3,budgets[b],3.8f,r))return 3;}
-            else if(w==1){float lo=0,hi=2.2f;if(rayBox(eye,dir,program.lo,program.hi,lo,hi)&&!f.march(eye,dir,lo,hi,t,3,budgets[b],3.8f,r))return 3;}
-            else{RayPlan p;if(!planRayBins(program,eye,dir,0,2.2f,budgets[b],unsigned(weights[w-2]),p)||!marchPlanned(f,p,eye,dir,t,3,3.8f,r))return 4;if(b==0&&w==2){occupied+=p.occupiedLength;empty+=p.count==0;}if(r.steps>budgets[b])return 5;}
+            else if(w==1){RayPlan p;if(!planRay(program,eye,dir,0,2.2f,1,1,true,p)||(p.count&&!f.march(eye,dir,p.segments[0].lo,p.segments[p.count-1].hi,t,3,budgets[b],3.8f,r)))return 3;}
+            else{RayPlan p;if(!planRay(program,eye,dir,0,2.2f,budgets[b],weights[w-2],false,p)||!f.march(p,eye,dir,t,3,3.8f,r))return 4;if(b==0&&w==2){occupied+=p.occupiedLength;empty+=p.count==0;}if(r.steps>budgets[b])return 5;}
             errors[b][w]+=std::abs(e(r)-en);alpha[b][w]+=std::abs(double(r.alpha)-ref.alpha);missed[b][w]+=en>.02&&e(r)<.001;
         }
       }
