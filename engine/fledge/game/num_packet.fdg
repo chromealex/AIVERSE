@@ -1,0 +1,8 @@
+// Numbers of a match in packets of whole numbers (packet.fdg).
+use game/num
+use packet
+
+impl packet.Sent for num.Num {
+	fn bits(a: num.Num) -> long = unchecked(long(num.bits(a)))
+	fn of_bits(a: num.Num, n: long) -> num.Num = num.of_bits(unchecked(u64(n)))
+}

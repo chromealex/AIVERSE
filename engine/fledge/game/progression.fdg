@@ -1,18 +1,22 @@
+use game/archive
 use game/battle_deck
 use game/chance
 use game/clones
 use game/command
 use game/components
+use game/digest
 use game/direct_control
 use game/events
 use game/game
 use game/game_core
 use game/game_data
+use game/game_state
 use game/helpers
 use game/num
 use game/outside
 use game/pairs
 use game/perks
+use game/perks_persistence
 use game/pools
 use game/progression_data
 use game/projectile_data
@@ -20,6 +24,7 @@ use game/script
 use game/sides
 use game/simulation
 use game/summons
+use game/through
 use game/units
 use game/vec
 use game/xp_pickups
@@ -569,7 +574,7 @@ fn progression_stat_of(g: game.Game, e: pools.Entity, stat: long, base: long) ->
 	let pc = rules_of__progression(g)
 	let st = progression_store(g)
 	let pu = st!=none ? pools.row(g.prog_unit, e) : -1
-	let p: perks.PlayerProgress? = pu>=0 ? perks.progress_of2(pairs.the(st).perks, g.prog_unit.data[pu].player) : none
+	let p: perks.PlayerProgress? = pu>=0 ? perks.progress_of(pairs.the(st).perks, g.prog_unit.data[pu].player) : none
 	if p==none {
 		return base
 	}
@@ -592,7 +597,7 @@ fn progression_hero_of(g: game.Game, player: int) -> pools.Entity {
 
 fn progression_progress(g: game.Game, player: int) -> perks.PlayerProgress? {
 	let st = progression_store(g)
-	return st!=none ? perks.progress_of2(pairs.the(st).perks, player) : none
+	return st!=none ? perks.progress_of(pairs.the(st).perks, player) : none
 }
 
 fn progression_variant_flight(g: game.Game, weapon: int) -> projectile_data.ProjectileFlight? {
@@ -653,7 +658,7 @@ fn progression_after_shot(g: game.Game, pr: components.Projectile) {
 	let fv = pairs.the(pc.rules).variants[v]
 	let st = progression_store(g)
 	let pu = st!=none ? pools.row(g.prog_unit, pr.source) : -1
-	let p: perks.PlayerProgress? = pu>=0 ? perks.progress_of2(pairs.the(st).perks, g.prog_unit.data[pu].player) : none
+	let p: perks.PlayerProgress? = pu>=0 ? perks.progress_of(pairs.the(st).perks, g.prog_unit.data[pu].player) : none
 	if p==none||len(pr.program.remaining)!=len(fv.flight.modifiers) {
 		return
 	}
@@ -681,7 +686,7 @@ fn progression_before_shot(g: game.Game, pr: components.Projectile) {
 	let pc = rules_of__progression(g)
 	let st = progression_store(g)
 	let pu = st!=none ? pools.row(g.prog_unit, pr.source) : -1
-	let p: perks.PlayerProgress? = pu>=0 ? perks.progress_of2(pairs.the(st).perks, g.prog_unit.data[pu].player) : none
+	let p: perks.PlayerProgress? = pu>=0 ? perks.progress_of(pairs.the(st).perks, g.prog_unit.data[pu].player) : none
 	if p==none||len(pairs.the(p).mods)==0||pr.weapon<0 {
 		return
 	}
@@ -727,7 +732,7 @@ fn progression_hit_payload(g: game.Game, source: pools.Entity) -> int {
 	let pc = rules_of__progression(g)
 	let st = progression_store(g)
 	let pu = st!=none ? pools.row(g.prog_unit, source) : -1
-	let p: perks.PlayerProgress? = pu>=0 ? perks.progress_of2(pairs.the(st).perks, g.prog_unit.data[pu].player) : none
+	let p: perks.PlayerProgress? = pu>=0 ? perks.progress_of(pairs.the(st).perks, g.prog_unit.data[pu].player) : none
 	if p==none {
 		return -1
 	}
@@ -797,7 +802,7 @@ fn progression_mod_stat(g: game.Game, e: pools.Entity, s: game_data.Stat, value_
 	}
 	let st = progression_store(g)
 	let pu = st!=none ? pools.row(g.prog_unit, e) : -1
-	let p: perks.PlayerProgress? = pu>=0 ? perks.progress_of2(pairs.the(st).perks, g.prog_unit.data[pu].player) : none
+	let p: perks.PlayerProgress? = pu>=0 ? perks.progress_of(pairs.the(st).perks, g.prog_unit.data[pu].player) : none
 	if p==none||len(pairs.the(p).mods)==0 {
 		return
 	}
@@ -843,7 +848,7 @@ fn progression_bot_goal(g: game.Game, player: int, goal: [vec.V3], stand: [num.N
 		return false
 	}
 	let at = g.transform.data[pools.row(g.transform, h)].pos
-	let p = perks.progress_of2(pairs.the(st).perks, player)
+	let p = perks.progress_of(pairs.the(st).perks, player)
 	if p!=none&&pairs.the(pc.rules).offer_at_circles&&(pairs.the(p).offer.open||perks.available_levels(pairs.the(pc.rules).defs, pairs.the(pc.rules).perk, pairs.the(p))!=0) {
 		if progression_at_circle(g, player) {
 			goal[0] = at
@@ -909,7 +914,7 @@ fn progression_bot_goal(g: game.Game, player: int, goal: [vec.V3], stand: [num.N
 fn progression_bot_command(g: game.Game, player: int, out: command.Command) -> bool {
 	let pc = rules_of__progression(g)
 	let st = progression_store(g)
-	let p: perks.PlayerProgress? = st!=none ? perks.progress_of2(pairs.the(st).perks, player) : none
+	let p: perks.PlayerProgress? = st!=none ? perks.progress_of(pairs.the(st).perks, player) : none
 	if p==none {
 		return false
 	}
@@ -1073,7 +1078,7 @@ fn step_summons(g: game.Game, st: ProgressionStore, allies_died: [long]) {
 				unit = pairs.the(ds).unit
 			}
 			if q.recruit {
-				pairs.the(p).recruits[slot] += 1
+				pairs.the(p).recruits[slot] = get(pairs.the(p).recruits, slot, 0)+1
 			}
 			// slot perks reach the new squad member
 		}
@@ -1150,7 +1155,7 @@ fn _step(g: game.Game, r: progression_data.ProgressionRules?, se: script.ScriptE
 	var arg = ""
 	if item.type_==perks.OfferVariant.Recruit {
 		let st = g.progression_store
-		let p: perks.PlayerProgress? = st!=none ? perks.progress_of2(pairs.the(st).perks, player) : none
+		let p: perks.PlayerProgress? = st!=none ? perks.progress_of(pairs.the(st).perks, player) : none
 		let ds: battle_deck.DeckSlot? = p!=none ? perks.deck_slot(pairs.the(p), item.slot) : none
 		let ut = ds!=none ? pairs.the(ds).unit : -9223372036854775807
 		arg = "recruit:"+(!!has(pairs.the(r).unit_type, ut) ? game_core.rules(g).types[pairs.the(r).unit_type[ut]].id : "?")
@@ -1171,4 +1176,123 @@ fn hooks(g: game.Game) -> perks.PerkHooks {
 	let r = pc.rules
 	h.weight = (p1, p2, p3) => _step(g, r, se, p1, p2, p3)
 	return h
+}
+
+struct ProgUnitRow {
+	entity: u64
+	unit: ProgUnit
+}
+
+fn new_prog_unit_row() -> ProgUnitRow {
+	return ProgUnitRow {
+		entity: 0,
+		unit: new_prog_unit()
+	}
+}
+
+fn io_progression(g: game.Game, a: archive.Archive) {
+	let pc = rules_of__progression(g)
+	let st = progression_store(g)
+	if st==none {
+		archive.fail(a)
+		return
+	}
+	// magnet / kills are SideProgression components (ECS-only E1.5); the stream keeps the former slot-ordered lists
+	var magnet = game_state.gather_sides12(g, it => it.magnet)
+	var kills = game_state.gather_sides13(g, it => it.kills)
+	// progression units are ProgUnit components (ECS-only E2.3); the stream keeps the packed-sorted list
+	var units_: [ProgUnitRow] = []
+	if a.writing {
+		for e in pools.by_packed(g.prog_unit) {
+			push(units_, ProgUnitRow { entity: pools.packed(e), unit: g.prog_unit.data[pools.row(g.prog_unit, e)] })
+		}
+	}
+	through.through_perk_state(a, pairs.the(st).perks)
+	through.through_pickup_state(a, pairs.the(st).pickups)
+	through.through_summon_state(a, pairs.the(st).summons)
+	through.through_list_prog_unit_row(a, units_)
+	through.through_list_unsigned_char(a, magnet)
+	through.through_list_long(a, kills)
+	var n: long = len(pairs.the(st).orb_queue)
+	n = archive.half(a, n)
+	if !a.writing {
+		if n>xp_pickups.PICKUP_MAX_SPAWNS {
+			archive.fail(a)
+			return
+		}
+		pairs.resize_with(pairs.the(st).orb_queue, int(n), () => xp_pickups.new_orb_spawn())
+	}
+	for o in pairs.the(st).orb_queue {
+		o.owner = archive.wide(a, o.owner, 8)
+		o.value_ = archive.wide(a, o.value_, 8)
+		o.position = archive.point(a, o.position)
+	}
+	if pairs.the(pc.rules).any_nth {
+		for u in units_ {
+			u.unit.shots = archive.half(a, u.unit.shots)
+		}
+	}
+	// everyNth counters (games without such perks: not saved)
+	if !a.writing {
+		let slots = len(pairs.the(g.player_roster).by_slot)+1
+		var sorted = pairs.is_sorted(units_, (x, y) => x.entity<y.entity)
+		for e in pools.by_packed(g.prog_unit) {
+			pools.drop(g.prog_unit, e)
+		}
+		for r in units_ {
+			let e = pools.unpacked(r.entity)
+			if !pools.alive(g.living, e)||pools.has(g.prog_unit, e) {
+				sorted = false
+				break
+			}
+			pools.put(g.prog_unit, e, r.unit)
+		}
+		if !perks.valid(pairs.the(st).perks)||!xp_pickups.valid(pairs.the(st).pickups)||!summons.valid(pairs.the(st).summons)||!sorted||len(magnet)!=slots||len(kills)!=slots||!game_state.scatter_sides12_magnet(g, magnet)||!game_state.scatter_sides13_kills(g, kills) {
+			archive.fail(a)
+		}
+	}
+}
+
+fn hash_progression(g: game.Game, h: digest.Hasher) {
+	let pc = rules_of__progression(g)
+	let st = progression_store(g)
+	if st==none {
+		return
+	}
+	digest.wide(h, unchecked(long(pairs.the(pc.rules).defs_hash)))
+	digest.wide(h, unchecked(long(pairs.the(pc.rules).config_hash)))
+	digest.wide(h, unchecked(long(perks_persistence.progression_hash(pairs.the(st).perks))))
+	digest.wide(h, unchecked(long(perks_persistence.progression_hash2(pairs.the(st).pickups))))
+	digest.wide(h, unchecked(long(perks_persistence.progression_hash3(pairs.the(st).summons))))
+	let pus = pools.by_packed(g.prog_unit)
+	digest.narrow(h, len(pus))
+	for e in pus {
+		let u = pools.row(g.prog_unit, e)
+		digest.entity(h, e)
+		digest.narrow(h, g.prog_unit.data[u].player)
+		digest.signed_narrow(h, g.prog_unit.data[u].slot)
+		digest.narrow(h, g.prog_unit.data[u].bearer)
+		if pairs.the(pc.rules).any_nth {
+			digest.narrow(h, g.prog_unit.data[u].shots)
+		}
+	}
+	for s in 0..sides.sides_of(g, g.side_progression) {
+		digest.narrow(h, sides.of(g, g.side_progression, s).magnet)
+	}
+	for s in 0..sides.sides_of(g, g.side_progression) {
+		digest.signed_wide(h, sides.of(g, g.side_progression, s).kills)
+	}
+	digest.narrow(h, len(pairs.the(st).orb_queue))
+	for o in pairs.the(st).orb_queue {
+		digest.signed_wide(h, o.owner)
+		digest.signed_wide(h, o.value_)
+		digest.point(h, o.position)
+	}
+}
+
+fn io(a: archive.Archive, r: ProgUnitRow) {
+	r.entity = archive.unsigned(a, r.entity)
+	r.unit.player = archive.small(a, r.unit.player, 1)
+	r.unit.slot = archive.signed(a, r.unit.slot, 1)
+	r.unit.bearer = archive.small(a, r.unit.bearer, 1)
 }

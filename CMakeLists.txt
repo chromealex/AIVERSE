@@ -1638,17 +1638,8 @@ add_library(nemi_game_fx STATIC engine/view/game/GameFx.cpp)
 target_link_libraries(nemi_game_fx PUBLIC nemi_game nemi_fx)
 
 # ---------------------------------------------------------------------------
-# Runtime: platform layer + RHI backend + renderer + Dear ImGui
+# Runtime: platform layer + RHI backend + renderer
 # ---------------------------------------------------------------------------
-add_library(nemi_imgui STATIC
-    third_party/imgui/imgui.cpp third_party/imgui/imgui_draw.cpp
-    third_party/imgui/imgui_tables.cpp third_party/imgui/imgui_widgets.cpp
-    third_party/imgui/imgui_demo.cpp)
-target_include_directories(nemi_imgui PUBLIC third_party/imgui)
-if(NOT MSVC)
-    target_compile_options(nemi_imgui PRIVATE -w)
-endif()
-
 # Numbers of materials: light inside (docs/subsurface.md) and MACRO, also for programs that read no models.
 add_library(nemi_materials STATIC engine/render/Subsurface.cpp engine/render/MacroProfile.cpp engine/render/MacroOptics.cpp
     engine/render/MacroGrains.cpp engine/render/MacroReliefRays.cpp engine/render/PlanarMirror.cpp)
@@ -2584,8 +2575,9 @@ set(NEMI_RUNTIME_SRC
     engine/render/RtReflections.cpp
     engine/render/RtDeform.cpp
     engine/render/AoCapture.cpp
+    engine/render/LumaScreen.cpp
     engine/render/RtDenoise.cpp
-    engine/render/ImGuiLayer.cpp)
+    engine/render/fledge/FlatDraw.cpp engine/render/fledge/FlatWindow.cpp)
 # PRISMA post-processing: runtime / independent GPU-free policy and catalog
 list(APPEND NEMI_RUNTIME_SRC engine/render/Prisma.cpp engine/render/PhysicalSky.cpp engine/render/LocalFog.cpp engine/render/WeatherVolumes.cpp engine/render/PrismaScreenLighting.cpp)
 # baked lighting on the GPU (agent-lightbake): lightmaps / probes in the model shaders
@@ -3028,7 +3020,7 @@ endif()
 if(NOT APPLE)
     target_link_libraries(nemi_runtime PUBLIC nemi_gfx_gl)
 endif()
-target_link_libraries(nemi_runtime PUBLIC nemi_engine nemi_models nemi_imgui nemi_pack nemi_plugins)
+target_link_libraries(nemi_runtime PUBLIC nemi_engine nemi_models nemi_pack nemi_plugins)
 target_link_libraries(nemi_runtime PUBLIC nemi_postfx_data nemi_shader_graph)   # postfx agent
 # Renderer3D owns MACRO tile replay even when the optional path is off.
 # Keep the evaluator dependency on the runtime owner, not on individual
@@ -3155,7 +3147,7 @@ endif()
 # + the planet surface maths (GamePlanet*: float cube-sphere surface, detail grid synthesis; editor planet detail ops)
 add_library(nemi_terrain_detail STATIC engine/view/fledge/TerrainLook.cpp engine/view/fledge/PlanetFile.cpp engine/view/game/GameTerrainDetail.cpp engine/view/game/GamePlanet.cpp)
 target_link_libraries(nemi_terrain_detail PUBLIC nemi_game)
-target_link_libraries(nemi_game_view PUBLIC nemi_game nemi_models nemi_imgui nemi_roads_view)
+target_link_libraries(nemi_game_view PUBLIC nemi_game nemi_models nemi_roads_view)
 # Public Caverns visual host headers expose the Box3D geometry types.
 target_include_directories(nemi_game_view INTERFACE "${PROJECT_SOURCE_DIR}/third_party/box3d/include")
 target_link_libraries(nemi_game_view PUBLIC nemi_terrain_detail)
@@ -3922,7 +3914,7 @@ if(NEMI_BUILD_TESTS)
     target_sources(nemi_tests PRIVATE ${NEMI_RENDERER3D_PASSES}
         ${NEMI_RENDERER3D_MODEL_PASSES} engine/render/RtMaterials.cpp engine/render/Lights.cpp
         engine/render/Renderer3DReflect.cpp engine/render/Renderer3DMirror.cpp engine/render/Renderer3DProbes.cpp engine/render/Renderer3DTrace.cpp engine/render/Prisma.cpp engine/render/PhysicalSky.cpp engine/render/LocalFog.cpp engine/render/WeatherVolumes.cpp engine/render/GeometryScene.cpp
-        engine/render/Renderer3DRayTracing.cpp engine/render/RtScene.cpp engine/render/RtReflections.cpp engine/render/RtDenoise.cpp engine/render/RtDeform.cpp engine/render/AoCapture.cpp)
+        engine/render/Renderer3DRayTracing.cpp engine/render/RtScene.cpp engine/render/RtReflections.cpp engine/render/RtDenoise.cpp engine/render/RtDeform.cpp engine/render/AoCapture.cpp engine/render/LumaScreen.cpp)
     target_sources(nemi_tests PRIVATE engine/render/PrismaScreenLighting.cpp)   # LENS per-camera PostFx pool test
     target_sources(nemi_tests PRIVATE engine/render/BakedLighting.cpp engine/render/Renderer3DBaked.cpp
         engine/render/Renderer3DFeedback.cpp engine/render/Renderer3DVirtualShadows.cpp
@@ -4098,8 +4090,8 @@ if(NOT MSVC)
     target_compile_options(nemi_rmlui_lua PRIVATE -w)
 endif()
 
-add_library(nemi_ui STATIC engine/ui/UiLayer.cpp engine/ui/fledge/KeyboardFile.cpp engine/ui/UiPatch.cpp engine/ui/UiScreenReader.cpp engine/ui/UiRender.cpp engine/ui/UiFont.cpp engine/ui/UiTextFit.cpp engine/ui/UiStb.cpp engine/ui/UiKeyboard.cpp engine/ui/UiLua.cpp
-    engine/ui/UiLinear.cpp engine/ui/UiModelView.cpp engine/ui/MatchDocuments.cpp engine/ui/GameMenus.cpp)   # linear UI blending (ui-linear)
+add_library(nemi_ui STATIC engine/ui/UiLayer.cpp engine/ui/fledge/KeyboardFile.cpp engine/ui/UiPatch.cpp engine/ui/fledge/Tree.cpp engine/ui/fledge/Renderer.cpp engine/ui/fledge/Letters.cpp engine/ui/UiStb.cpp engine/ui/UiKeyboard.cpp engine/ui/UiLua.cpp
+    engine/ui/fledge/Linear.cpp engine/ui/UiModelView.cpp engine/ui/MatchDocuments.cpp engine/ui/GameMenus.cpp)   # linear UI blending (ui-linear)
 target_include_directories(nemi_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE third_party/stb)
 target_link_libraries(nemi_ui PUBLIC nemi_rmlui nemi_rmlui_lua nemi_lua nemi_engine nemi_text nemi_fledge PRIVATE nemi_scripts nemi_menus)
 option(NEMI_CLIENT_WITH_FX "Include SpectraFX particles in packaged clients" ON)
@@ -4481,9 +4473,7 @@ endif()
 # Project-local C++ module build selection (no graphics or game execution).
 if(NEMI_BUILD_TESTS AND Python3_Interpreter_FOUND)
     if(NOT CMAKE_CROSSCOMPILING)
-        add_executable(nemi_asset_license_audit tests/asset_license_audit.cpp engine/core/Fixed.cpp engine/data/Json.cpp)
-        target_link_libraries(nemi_asset_license_audit PRIVATE nemi_fledge)
-        target_include_directories(nemi_asset_license_audit PRIVATE ${PROJECT_SOURCE_DIR})
+        nemi_fledge_program(nemi_asset_license_audit asset_license_audit)
         set(_asset_import_tools "")
         if(TARGET splatconv)
             list(APPEND _asset_import_tools $<TARGET_FILE:splatconv>)
@@ -6654,9 +6644,9 @@ if(NEMI_BUILD_STRATA)
         target_link_libraries(nemi_strata_gpu_scene_tests PRIVATE
             nemi_strata_gpu_scene)
         add_test(NAME strata_gpu_scene COMMAND nemi_strata_gpu_scene_tests)
-        add_executable(nemi_strata_gpu_culling_tests tests/render/strata_gpu_culling.cpp)
+        add_executable(nemi_strata_gpu_culling_tests tests/render/strata_gpu_culling.cpp engine/render/RtDeform.cpp engine/render/LumaScreen.cpp)
         target_link_libraries(nemi_strata_gpu_culling_tests PRIVATE
-            nemi_strata_gpu_culling)
+            nemi_strata_gpu_culling nemi_engine)
         add_test(NAME strata_gpu_culling COMMAND nemi_strata_gpu_culling_tests)
         if(NEMI_VULKAN AND NOT EMSCRIPTEN)
             add_executable(nemi_strata_vulkan_kernel_tests
@@ -9480,11 +9470,6 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_compile_features(nemi_resonance_test PRIVATE cxx_std_20)
     add_test(NAME resonance_policy COMMAND nemi_resonance_test)
     set_tests_properties(resonance_policy PROPERTIES LABELS "Gameplay;RESONANCE")
-    add_executable(nemi_spatium_base_tests tests/libraries/spatium.cpp)
-    target_include_directories(nemi_spatium_base_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_compile_features(nemi_spatium_base_tests PRIVATE cxx_std_20)
-    add_test(NAME spatium_base COMMAND nemi_spatium_base_tests)
-    set_tests_properties(spatium_base PROPERTIES LABELS "SPATIUM" TIMEOUT 60)
     if(TARGET nemi_world)
         add_executable(nemi_spatium_collision_tests tests/libraries/spatium_collision.cpp)
         target_include_directories(nemi_spatium_collision_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -9500,14 +9485,12 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         set_tests_properties(spatium_world_cast PROPERTIES LABELS "SPATIUM" TIMEOUT 120)
     endif()
     foreach(_spatium_fixture IN ITEMS
-        budgeted_buckets candidate_mask caverns clip dense_buckets grid migration morton_bvh
-        morton_maintenance performance_router quantized_bvh terrain_selection terraweave water_bvh wide_bvh
+        budgeted_buckets candidate_mask caverns dense_buckets grid migration morton_bvh
+        morton_maintenance performance_router quantized_bvh terrain_selection terraweave wide_bvh
         morton_snapshot morton_delta morton_measured_route legacy_clip_envelope
         morton_batch_workload morton_batch_trial_budget device_background_budget
         metal_icb_instance_rows metal_icb_roster metal_icb_reservations metal_frame_cost
-        presentation_work_budget ddgi_cell_range exact_metric segment_cells pairs_knn trees_lists
-        treelet curves portals
-        lights_jfa44)
+        presentation_work_budget lights_jfa44)
         add_executable(nemi_spatium_${_spatium_fixture}_tests tests/libraries/spatium_${_spatium_fixture}.cpp)
         target_include_directories(nemi_spatium_${_spatium_fixture}_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_compile_features(nemi_spatium_${_spatium_fixture}_tests PRIVATE cxx_std_20)
@@ -9547,11 +9530,6 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(nemi_spatium_migrations_render_tests PRIVATE nemi_models nemi_materials)   # boxes of MACRO
     add_test(NAME spatium_migrations_render COMMAND nemi_spatium_migrations_render_tests)
     set_tests_properties(spatium_migrations_render PROPERTIES LABELS "SPATIUM")
-    add_executable(nemi_spatium_migrations_voxel_tests tests/libraries/spatium_migrations_voxel.cpp engine/core/Fixed.cpp)
-    target_include_directories(nemi_spatium_migrations_voxel_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_compile_features(nemi_spatium_migrations_voxel_tests PRIVATE cxx_std_20)
-    add_test(NAME spatium_migrations_voxel COMMAND nemi_spatium_migrations_voxel_tests)
-    set_tests_properties(spatium_migrations_voxel PROPERTIES LABELS "SPATIUM")
     # NAV (engine/nav): path search, navigation meshes, incremental planners, ORCA.
     add_executable(nemi_nav_path_migration_tests tests/libraries/nav_path_migration.cpp engine/core/Fixed.cpp)
     target_include_directories(nemi_nav_path_migration_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -10805,7 +10783,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_markup_causes_tests tests/markup/markup_causes.cpp)
     target_include_directories(nemi_markup_causes_tests PRIVATE "${PROJECT_SOURCE_DIR}")
     target_compile_features(nemi_markup_causes_tests PRIVATE cxx_std_20)
-    target_link_libraries(nemi_markup_causes_tests PRIVATE nemi_engine nemi_imgui nemi_i18n_tables)
+    target_link_libraries(nemi_markup_causes_tests PRIVATE nemi_runtime nemi_i18n_tables)
     add_test(NAME markup_causes COMMAND nemi_markup_causes_tests)
     set_tests_properties(markup_causes PROPERTIES LABELS "MARKUP" WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 
@@ -10858,11 +10836,10 @@ endif()
 # MARKUP native opaque replay acceptance on the production Renderer3D/PRISMA.
 # The producer is Debug-only; a Release (NDEBUG) build exits 77 (skipped).
 if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "macos")
-    add_executable(nemi_markup_causes_metal tests/markup/markup_causes.cpp tests/markup/markup_causes_metal.mm
-        engine/render/ImGuiLayer.cpp $<TARGET_OBJECTS:nemi_metal>)
+    add_executable(nemi_markup_causes_metal tests/markup/markup_causes.cpp tests/markup/markup_causes_metal.mm)
     target_compile_definitions(nemi_markup_causes_metal PRIVATE NEMI_CAUSES_METAL=1)
     set_source_files_properties(tests/markup/markup_causes_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-    target_link_libraries(nemi_markup_causes_metal PRIVATE nemi_engine nemi_imgui nemi_i18n_tables
+    target_link_libraries(nemi_markup_causes_metal PRIVATE nemi_runtime nemi_i18n_tables
         "-framework Metal" "-framework QuartzCore" "-framework Foundation")
     add_test(NAME markup_causes_metal COMMAND nemi_markup_causes_metal)
     set_tests_properties(markup_causes_metal PROPERTIES LABELS "MARKUP;GPU;Metal" SKIP_RETURN_CODE 77

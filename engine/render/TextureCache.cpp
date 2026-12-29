@@ -72,7 +72,7 @@ void TextureCache::shutdown() {
     auto releaseOwned = [&](gfx::TextureHandle h) {
         if (!dev_ || !h.valid() || alreadyReleased(h)) return;
         // A texture may still be sampled by the old particle pipeline or
-        // current ImGui preview. Never destroy before its GPU fence.
+        // current preview. Never destroy before its GPU fence.
         gfx::TextureHandle owned = h;
         if (gpuRetirement_) gpuRetirement_->retire(*dev_,owned);
         else dev_->destroyTexture(h);

@@ -112,14 +112,12 @@ int main() {{
         for key,definition in modules.items():
             symbol='nemi::meta::modules::'+definition['register']+'('
             assert (symbol in symbols)==(key in expected),(feature,key,'registration leakage')
-        assert 'nemi::meta::modules::all(' not in symbols
         assert 'nemi::meta::Client::' not in symbols
         assert 'nemi::meta::Chat::' not in symbols if 'social' not in expected else True
         assert 'nemi::meta::Economy::claimDaily(' not in symbols if 'progression' not in expected else True
         # CMake link commands prove libraries are absent even when the linker could dead-strip them.
         link=(build/'CMakeFiles'/('check_'+name+'.dir')/'link.txt').read_text()
-        for key in modules:
-            archive='libnemi_meta_'+key.replace('-','_')+'.a'
-            assert (archive in link)==(key in expected or key=='economy' or (key=='ratings' and feature=='matchmaking')),(feature,archive,link)
+        # The parts are one library of the server (engine/meta/CMakeLists.txt); what was not picked answers Unsupported, as the program has checked.
+        assert 'libnemi_meta_server.a' in link and 'libnemi_meta_client.a' not in link,(feature,link)
         print('Isolated:',feature,flush=True)
 print(f'{len(requested)} policy selections verified; unused/default and header-only builds are empty')

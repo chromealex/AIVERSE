@@ -1,0 +1,96 @@
+// The space of the shadow map of the sun: its axes stay the same while the sun and the box of the world do, and only then may pages of an earlier
+// frame be read (engine/render/SunShadowProjection.h, SunShadowAudience.h).
+// SIMD and GPU-TWIN: exempt: a few numbers a frame.
+use shadow_owner
+use sun_shadow
+
+// For whom the picture is. All zero with all layers: for nobody in particular. One of its own needs its own list of all that throws shadows.
+value struct ShadowAudience {
+	audience, view, policy: u64
+	layers, viewer: u32
+}
+
+struct SunSpace {
+	axes: sun_shadow.SunAxes
+	world, version: u64 // 0: there is none
+	audience: ShadowAudience
+}
+
+// `last` never goes back: a version names one space for ever.
+struct SunTracker {
+	last: u64
+	space: SunSpace
+}
+
+const ALL_LAYERS: long = 4294967295
+
+fn anybody() -> ShadowAudience = ShadowAudience { audience: 0, view: 0, policy: 0, layers: u32(ALL_LAYERS), viewer: 0 }
+
+fn good_audience(a: ShadowAudience) -> bool {
+	if a.audience!=0&&a.view!=0&&a.policy!=0 { return true }
+	return a.audience==0&&a.view==0&&a.policy==0&&a.viewer==0&&long(a.layers)==ALL_LAYERS
+}
+
+fn sees_all(a: ShadowAudience) -> bool = good_audience(a)&&a.viewer==0&&long(a.layers)==ALL_LAYERS
+
+fn same_view(a, b: ShadowAudience) -> bool = a.audience==b.audience&&a.view==b.view&&a.policy==b.policy&&a.layers==b.layers&&a.viewer==b.viewer
+
+fn same_audience(a, b: ShadowAudience) -> bool {
+	return good_audience(a)&&good_audience(b)&&a.audience!=0&&a.audience==b.audience&&a.policy==b.policy&&a.layers==b.layers&&a.viewer==b.viewer
+}
+
+// Whether one view may read the pages of another: the same owner published them for the same world.
+fn may_share(a, b: ShadowAudience, owner_a, owner_b, world_a, world_b: u64) -> bool {
+	return sees_all(a)&&sees_all(b)&&same_audience(a, b)&&owner_a!=0&&owner_a==owner_b&&world_a!=0&&world_a==world_b
+}
+
+fn no_space() -> SunSpace {
+	let o = vec3(0.0)
+	return SunSpace { axes: sun_shadow.SunAxes { right: o, up: o, to_sun: o, low: 0.0, high: 0.0 }, world: 0, version: 0, audience: anybody() }
+}
+
+fn tracker() -> SunTracker = SunTracker { last: 0, space: no_space() }
+
+fn good(s: SunSpace) -> bool = s.world!=0&&s.version!=0&&good_audience(s.audience)&&s.axes.high>s.axes.low
+
+fn _same3(a, b: vec3) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z
+
+fn same_axes(a, b: sun_shadow.SunAxes) -> bool = _same3(a.to_sun, b.to_sun)&&_same3(a.right, b.right)&&_same3(a.up, b.up)&&a.low==b.low&&a.high==b.high
+
+fn same(a, b: SunSpace) -> bool = a.version==b.version&&a.world==b.world&&same_view(a.audience, b.audience)&&same_axes(a.axes, b.axes)
+
+// The box is that of all that throws a shadow or shows one, not that of a camera. False: there is no space now.
+fn track(t: SunTracker, sun, low, high: vec3, world: u64, audience: ShadowAudience) -> bool {
+	let far = sqrt(sun.x*sun.x+sun.y*sun.y+sun.z*sun.z)
+	if world==0||!good_audience(audience)||!sun_shadow.good_box(low, high)||!(far-far==0.0)||far<f32(1e-6) {
+		t.space = no_space()
+		return false
+	}
+	let axes = sun_shadow.axes(sun, low, high)
+	let s = t.space
+	if good(s)&&s.world==world&&same_view(s.audience, audience)&&same_axes(s.axes, axes) { return true }
+	t.last += 1
+	t.space = SunSpace { axes, world, version: t.last, audience }
+	return true
+}
+
+// The levels around a place, none if that is outside of the world.
+fn frame_at(s: SunSpace, focus: vec3) -> shadow_owner.ShadowFrame? {
+	if !good(s)||!(focus.x-focus.x==0.0&&focus.y-focus.y==0.0&&focus.z-focus.z==0.0) { return none }
+	let p = sun_shadow.place(s.axes, focus)
+	let windows = array(16, long(0))
+	if !sun_shadow.windows(f64(p.x), f64(p.y), windows) { return none }
+	return shadow_owner.sun_frame(windows, s.version)
+}
+
+test "a space stays while the sun and the world do" {
+	let t = tracker()
+	let low = vec3(-10.0, 0.0, -10.0)
+	let high = vec3(10.0, 5.0, 10.0)
+	let sun = vec3(1.0, 2.0, 0.5)
+	assert(track(t, sun, low, high, 1, anybody())&&t.space.version==1)
+	assert(track(t, sun, low, high+vec3(0.5), 1, anybody())&&t.space.version==1)
+	assert(track(t, sun, low, high, 2, anybody())&&t.space.version==2)
+	assert(!track(t, vec3(0.0), low, high, 2, anybody())&&!good(t.space))
+	assert(track(t, sun, low, high, 2, anybody())&&t.space.version==3&&frame_at(t.space, low)!=none)
+}

@@ -9,6 +9,7 @@ invisible to them. This check fails when:
 - a `Gpu*.h` header under engine/ or libraries/ is neither a catalog twin / reference nor listed with a reason in
   tools/compute/gpu_support_headers.json (shader helpers, buffer layouts, render pipeline, resource lifetime);
 - a support entry is stale (file gone, or the header became a catalog twin);
+- engine/fledge/compute_twins.fdg holds other rows than the header;
 - a file carries a `GPU-TWIN: exempt` marker but the catalog does not name it.
 
 Usage: check_twin_catalog.py [REPO_ROOT] [--json]   (--json prints the parsed catalog for tools and docs)"""
@@ -20,8 +21,10 @@ import sys
 args = [a for a in sys.argv[1:] if not a.startswith("--")]
 ROOT = args[0] if args else os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CATALOG = "engine/compute/ComputeTwinCatalog.h"
+FLEDGE = "engine/fledge/compute_twins.fdg"
 SUPPORT = "tools/compute/gpu_support_headers.json"
 ROW = re.compile(r'^\s*X\("([^"]*)",\s*"([^"]*)",\s*"([^"]*)",\s*"([^"]*)",\s*(\w+)\)\s*\\?\s*$')
+FLEDGE_ROW = re.compile(r'^\s*(?:\d+|_) => _row\("([^"]*)", "([^"]*)", "([^"]*)", "([^"]*)", TwinCheck\.(\w+)\)\s*$', re.M)
 ID = re.compile(r"^[a-z0-9]+\.[a-z0-9_]+$")
 CHECKS = {"BitExact", "Tolerance", "Conservative", "Exempt"}
 SCAN = ("engine", "libraries")
@@ -66,6 +69,12 @@ def main():
     errors = []
     if len(rows) < 10:
         errors.append(f"{CATALOG}: parsed only {len(rows)} rows; keep one X(...) row per line")
+    with open(os.path.join(ROOT, FLEDGE), encoding="utf-8") as f:
+        copies = FLEDGE_ROW.findall(f.read())
+    for ours, copy in zip([tuple(r.values()) for r in rows] + [None] * len(copies), copies + [None] * len(rows)):
+        if ours != copy:
+            errors.append(f"{FLEDGE}: {copy} where {CATALOG} has {ours}")
+            break
     seen = set()
     for r in rows:
         if r["id"] in seen:

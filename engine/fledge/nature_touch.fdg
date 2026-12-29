@@ -80,7 +80,7 @@ fn feel[T: real.Real](contacts: [NatureContact], c: cells.Cells, rows: [int], pl
 	var next = 0
 	for i in 0..len(contacts) {
 		if next>=len(rows)||rows[next]!=i {
-			contacts[i] = _nothing(step)
+			contacts[i] = nothing(step)
 			continue
 		}
 		contacts[i] = _felt(c, places, winds, pulls, 3*next, tick, step, zero)
@@ -88,7 +88,7 @@ fn feel[T: real.Real](contacts: [NatureContact], c: cells.Cells, rows: [int], pl
 	}
 }
 
-fn _nothing(step: long) -> NatureContact = NatureContact {
+fn nothing(step: long) -> NatureContact = NatureContact {
 	x: 0, y: 0, z: 0, wind_x: 0, wind_y: 0, wind_z: 0, pull_x: 0, pull_y: 0, pull_z: 0,
 	warm: 0, damp: 0, pressure: 0, rain: 0, snow: 0, wet: 0, pack: 0, ice: 0, runoff: 0, fire: 0, quake: 0,
 	tick: 0, step, has_air: false, has_hazard: false, valid: false

@@ -8,6 +8,7 @@ use real
 use match_rules as engine_match
 
 if feature("float") {
+	const FLOAT = true
 	@c value struct Num { v: f64 }
 	fn zero() -> Num = Num { v: 0.0 }
 	fn one() -> Num = Num { v: 1.0 }
@@ -51,6 +52,7 @@ if feature("float") {
 		fn bits(a: Num) -> long = unchecked(long(encoding.f64_bits(a.v)))
 	}
 } else {
+	const FLOAT = false
 	@c value struct Num { raw: long }
 	fn zero() -> Num = Num { raw: 0 }
 	fn one() -> Num = Num { raw: 65536 }
@@ -139,4 +141,10 @@ impl engine_ways.Guess for engine_ways.Through[Num] {
 impl engine_planet_sight.Sight for Num {
 	fn farther(square: Num, far: Num) -> bool = engine_planet_sight.farther(_in(square), _in(far))
 	fn reaches(edge: Num, off, out: Num) -> bool = engine_planet_sight.reaches(_in(edge), _in(off), _in(out))
+}
+
+// The low 32 bits with their sign, as C++ makes an int of a long.
+fn low(n: long) -> int {
+	let x = n&4294967295
+	return int(x>=2147483648 ? x-4294967296 : x)
 }

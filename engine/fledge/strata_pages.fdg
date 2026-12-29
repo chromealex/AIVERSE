@@ -330,6 +330,10 @@ fn pack(p, back: Page, g: StrataGrid, sum: [u64]) -> [u8]! {
 	let raw = _packed(p.vertices, p.words, p.indices, g, count)
 	if !_unpacked(raw, g, count, back.vertices, back.words, back.indices) { fail("STRATA compact page failed to round-trip") }
 	sum[0] = checksum(back.all, back.corners)
+	return _squeezed(raw)
+}
+
+fn _squeezed(raw: [u8]) -> [u8] {
 	let small = zstd.encode(str(raw), 6)
 	let plain = small==""||len(small)>=len(raw)
 	let out: [u8] = array(1+(plain ? len(raw) : len(small)), plain ? _PLAIN : _ZSTD)
@@ -345,12 +349,15 @@ fn pack(p, back: Page, g: StrataGrid, sum: [u64]) -> [u8]! {
 fn unpack(stored: [u8], g: StrataGrid, sum: u64, p: Page) -> bool {
 	let count = len(p.vertices)/_WORDS
 	let size = _raw_size(count, len(p.indices))
-	if len(stored)<2||len(stored)>size+1 { return false }
-	var raw = stored[1..]
-	if stored[0]==_ZSTD { raw = zstd.bytes(str(raw), size)??[] } else {
-		if stored[0]!=_PLAIN { return false }
-	}
+	let raw = _loose(stored, size)
 	return len(raw)==size&&_unpacked(raw, g, count, p.vertices, p.words, p.indices)&&checksum(p.all, p.corners)==sum
+}
+
+// The columns of a page of `size` bytes, or [].
+fn _loose(stored: [u8], size: long) -> [u8] {
+	if len(stored)<2||len(stored)>size+1 { return [] }
+	if stored[0]==_ZSTD { return zstd.bytes(str(stored[1..]), size)??[] }
+	return stored[0]==_PLAIN ? stored[1..] : []
 }
 
 // Whether a page of the other versions, which is in a file as it is in memory, is good.
@@ -362,6 +369,95 @@ fn good(vertices, indices: [u32], sum: u64) -> bool {
 		}
 	}
 	return checksum(vertices, indices)==sum
+}
+
+// ---- pages that Fledge owns: a vertex is 15 words
+
+struct StrataPage {
+	words: [u32] // none in version 1
+	indices: [int] // into the vertices of the page, in version 1 into those of the model
+}
+
+fn vertices_of(p: StrataPage) -> int = len(p.words)/_WORDS
+fn page_bytes(p: StrataPage) -> long = (long(len(p.words))+len(p.indices))*4
+
+// The page of a cluster: its vertices in the order in which its indices use them. none: there is no such vertex. `marks` as in gather().
+fn page_of(words: [u32], indices, marks: [int], mark: int) -> StrataPage? {
+	let p = StrataPage { words: [], indices: array(len(indices), 0) }
+	var count = 0
+	for i in 0..len(indices) {
+		let id = indices[i]
+		if id<0||id>=len(marks)/2 { return none }
+		if marks[id*2]!=mark {
+			marks[id*2] = mark
+			marks[id*2+1] = count
+			for k in 0.._WORDS { push(p.words, words[id*_WORDS+k]) }
+			count += 1
+		}
+		p.indices[i] = marks[id*2+1]
+	}
+	return p
+}
+
+fn page_sum(p: StrataPage) -> u64 {
+	var h = _all(_START, p.words, len(p.words))
+	for i in p.indices { h = _add(h, u64(long(i)&0xffffffff)) }
+	return h
+}
+
+fn _float(w: u32) -> f32 = f32(encoding.f32_from_bits(u64(w)))
+
+// The bytes of a page for version 3; `back` gets the page that comes back from them.
+fn packed_page(p, back: StrataPage, g: StrataGrid) -> [u8]! {
+	let count = vertices_of(p)
+	let raw = _packed(map(p.words, w => _float(w)), map(p.words, w => unchecked(int(w))), p.indices, g, count)
+	if !_opened(raw, g, count, len(p.indices), back) { fail("STRATA compact page failed to round-trip") }
+	return _squeezed(raw)
+}
+
+fn _opened(raw: [u8], g: StrataGrid, count, indices: int, p: StrataPage) -> bool {
+	let floats: [f32] = array(count*_WORDS, 0.0)
+	let rest: [int] = array(count*_WORDS, 0)
+	p.indices = array(indices, 0)
+	if !_unpacked(raw, g, count, floats, rest, p.indices) { return false }
+	p.words = array(count*_WORDS, 0)
+	for i in 0..count*_WORDS { p.words[i] = i%_WORDS<11 ? long(encoding.f32_bits(f64(floats[i]))) : long(rest[i])&0xffffffff }
+	return true
+}
+
+// Back again. none: the bytes are not that page.
+fn unpacked_page(stored: [u8], g: StrataGrid, sum: u64, count, indices: int) -> StrataPage? {
+	let size = _raw_size(count, indices)
+	let raw = _loose(stored, size)
+	let p = StrataPage { words: [], indices: [] }
+	return len(raw)==size&&_opened(raw, g, count, indices, p)&&page_sum(p)==sum ? p : none
+}
+
+// The bytes of a page in the other versions, and back again.
+fn plain_bytes(p: StrataPage) -> [u8] {
+	let o: [u8] = array(int(page_bytes(p)), 0)
+	var at = 0
+	for w in p.words {
+		encoding.put_le(o, at, u64(w), 4)
+		at += 4
+	}
+	for i in p.indices {
+		encoding.put_le(o, at, u64(long(i)&0xffffffff), 4)
+		at += 4
+	}
+	return o
+}
+
+fn plain_page(stored: [u8], sum: u64, count, indices: int) -> StrataPage? {
+	if long(len(stored))!=(long(count)*_WORDS+indices)*4 { return none }
+	let p = StrataPage { words: array(count*_WORDS, 0), indices: array(indices, 0) }
+	for i in 0..len(p.words) { p.words[i] = long(encoding.get_le(stored, i*4, 4)) }
+	for i in 0..indices {
+		let x = long(encoding.get_le(stored, (len(p.words)+i)*4, 4))
+		if count>0&&x>=count { return none }
+		p.indices[i] = unchecked(int(x))
+	}
+	return page_sum(p)==sum ? p : none
 }
 
 struct _Out {

@@ -1,4 +1,6 @@
+use game/archive
 use game/components
+use game/digest
 use game/effects
 use game/events
 use game/game
@@ -13,6 +15,7 @@ use game/pools
 use game/routes
 use game/sides
 use game/simulation
+use game/through
 use game/vec
 
 // Rect of a zone chain at `t` seconds.
@@ -125,11 +128,11 @@ fn sys_match_stats(g: game.Game, point_stats: bool) {
 			}
 		} else if ev.type_==components.EV_PLAYER_ABILITY {
 			if !_ok(g, np, ev.player) {
-				break
-			}
-			sides.of(g, g.side_match, ev.player).stats[modes_data.MS_ABILITIES] += 1
-			if ev.value_>=0&&int(ev.value_)<len(sides.of(g, g.side_match, ev.player).ability_uses) {
-				sides.of(g, g.side_match, ev.player).ability_uses[int(ev.value_)] += 1
+			} else {
+				sides.of(g, g.side_match, ev.player).stats[modes_data.MS_ABILITIES] += 1
+				if ev.value_>=0&&int(ev.value_)<len(sides.of(g, g.side_match, ev.player).ability_uses) {
+					sides.of(g, g.side_match, ev.player).ability_uses[int(ev.value_)] += 1
+				}
 			}
 		} else {
 		}
@@ -805,4 +808,226 @@ fn speed_scale(g: game.Game) -> f64 {
 	}
 	let gs = g.state
 	return gs!=none ? num.float(pairs.the(gs).modes.speed) : 1.0
+}
+
+fn _side(g: game.Game, p: int) -> modes_data.SideMatch {
+	return modes_data.clone_side_match(sides.of(g, g.side_match, p))
+}
+
+fn _step(g: game.Game, a: archive.Archive, ps: int) {
+	g.mode_point_stats.data[ps].produced = archive.wide(a, g.mode_point_stats.data[ps].produced, 8)
+	g.mode_point_stats.data[ps].kills = archive.wide(a, g.mode_point_stats.data[ps].kills, 8)
+}
+
+fn io_modes_state(g: game.Game, a: archive.Archive) -> bool {
+	if !pairs.the(g.core.modes).any_ {
+		return true
+	}
+	// games without modes keep their save format
+	let s = game_core.state(g).modes
+	// Per-side state is SideMatch components (ECS-only E1.6); the stream keeps the former layouts:
+	// [slot] zone, [rule * slots + slot] ruleOn, [levels entry][slot] level / decay / stock / gain, [slot][..] stats,
+	// ability uses, [slot] outcome.
+	let ns = sides.sides_of(g, g.side_match)
+	var zone: [modes_data.ZoneState] = []
+	var rule_on: [u8] = []
+	var level: [[i16]] = []
+	var decay_timer: [[num.Num]] = []
+	var last_stock: [[num.Num]] = []
+	var last_gain: [[u32]] = []
+	var stats_: [[long]] = []
+	var ability_uses: [[int]] = []
+	var outcome: [i8] = []
+	if a.writing&&ns!=0 {
+		let nr = len(_side(g, 0).rule_on)
+		let nl = len(_side(g, 0).level)
+		for r in 0..nr {
+			for p in 0..ns {
+				push(rule_on, _side(g, p).rule_on[r])
+			}
+		}
+		pairs.assign_with(level, nl, () => [])
+		pairs.assign_with(decay_timer, nl, () => [])
+		pairs.assign_with(last_stock, nl, () => [])
+		pairs.assign_with(last_gain, nl, () => [])
+		for l in 0..nl {
+			for p in 0..ns {
+				push(level[l], _side(g, p).level[l])
+				push(decay_timer[l], _side(g, p).decay_timer[l])
+				push(last_stock[l], _side(g, p).last_stock[l])
+				push(last_gain[l], _side(g, p).last_gain[l])
+			}
+		}
+		for p in 0..ns {
+			push(zone, modes_data.clone_zone_state(_side(g, p).zone))
+			push(stats_, _side(g, p).stats[..])
+			push(ability_uses, _side(g, p).ability_uses[..])
+			push(outcome, _side(g, p).outcome)
+		}
+	}
+	s.real_time = archive.number(a, s.real_time)
+	s.speed = archive.number(a, s.speed)
+	s.time_speed = archive.number(a, s.time_speed)
+	s.sd_speed = archive.number(a, s.sd_speed)
+	s.time_left = archive.number(a, s.time_left)
+	s.time_index = archive.signed(a, s.time_index, 4)
+	s.sd_phase = archive.small(a, s.sd_phase, 1)
+	s.sd_counter = archive.flag(a, s.sd_counter)
+	s.sd_rule_set = archive.signed(a, s.sd_rule_set, 4)
+	through.through_list_mode_point(a, s.points)
+	through.through_list_num(a, s.koh_score)
+	through.through_list_unsigned_char(a, s.koh_alarmed)
+	through.through_list_zone_state(a, zone)
+	through.through_list_unsigned_char(a, rule_on)
+	through.through_list_list_short(a, level)
+	through.through_list_list_num(a, decay_timer)
+	through.through_list_list_num(a, last_stock)
+	through.through_list_list_unsigned_int(a, last_gain)
+	through.through_list_list_long(a, stats_)
+	through.through_list_list_int(a, ability_uses)
+	through.through_list_signed_char(a, outcome)
+	if a.ok {
+		game_state.io_by_index(g, a, p1 => _step(g, a, p1))
+	}
+	// ECS-only E2.6
+	if !a.writing&&a.ok {
+		let slots = sides.slots(g)
+		if len(zone)==0 {
+			sides.clear(g, g.side_match)
+			return true
+		}
+		if len(zone)!=slots||len(stats_)!=slots||len(ability_uses)!=slots||len(outcome)!=slots||len(rule_on)%slots!=0 {
+			archive.fail(a)
+			return false
+		}
+		for row in level {
+			if len(row)!=slots {
+				archive.fail(a)
+				return false
+			}
+		}
+		if len(decay_timer)!=len(level)||len(last_stock)!=len(level)||len(last_gain)!=len(level) {
+			archive.fail(a)
+			return false
+		}
+		for l in 0..len(level) {
+			if len(decay_timer[l])!=slots||len(last_stock[l])!=slots||len(last_gain[l])!=slots {
+				archive.fail(a)
+				return false
+			}
+		}
+		sides.assign(g, g.side_match, () => modes_data.side_match_with(modes_data.zone_state_with(modes_data.new_mode_rect()), [], [], [], [], [], [], []))
+		let nr = len(rule_on)/slots
+		for p in 0..slots {
+			let sm = sides.of(g, g.side_match, p)
+			sm.zone = zone[p]
+			sm.stats = stats_[p]
+			sm.ability_uses = ability_uses[p]
+			sm.outcome = outcome[p]
+			for r in 0..nr {
+				push(sm.rule_on, rule_on[r*slots+p])
+			}
+			for l in 0..len(level) {
+				push(sm.level, level[l][p])
+				push(sm.decay_timer, decay_timer[l][p])
+				push(sm.last_stock, last_stock[l][p])
+				push(sm.last_gain, last_gain[l][p])
+			}
+		}
+	}
+	return a.ok
+}
+
+fn _side_hash_modes(g: game.Game, p: int) -> modes_data.SideMatch {
+	return modes_data.clone_side_match(sides.of(g, g.side_match, p))
+}
+
+fn hash_modes(g: game.Game, h: digest.Hasher) {
+	let ms = game_core.state(g).modes
+	digest.number(h, ms.real_time)
+	digest.number(h, ms.speed)
+	digest.number(h, ms.time_speed)
+	digest.number(h, ms.sd_speed)
+	digest.number(h, ms.time_left)
+	digest.signed_narrow(h, ms.time_index)
+	digest.narrow(h, ms.sd_phase)
+	digest.narrow(h, ms.sd_counter ? 1 : 0)
+	digest.signed_narrow(h, ms.sd_rule_set)
+	for p in ms.points {
+		digest.entity(h, p.e)
+		digest.narrow(h, p.last_owner)
+		digest.number(h, p.hold)
+	}
+	for s in ms.koh_score {
+		digest.number(h, s)
+	}
+	// per-side state in the former slot-ordered layouts ([rule][slot], [levels entry][slot], [slot][stat])
+	let ns = sides.sides_of(g, g.side_match)
+	for p in 0..ns {
+		let z = _side_hash_modes(g, p).zone
+		digest.narrow(h, z.on ? 1 : 0)
+		digest.signed_narrow(h, z.cur)
+		digest.number(h, z.rect.x)
+		digest.number(h, z.rect.z)
+		digest.number(h, z.rect.w)
+		digest.number(h, z.rect.h)
+	}
+	let nr = ns!=0 ? len(_side_hash_modes(g, 0).rule_on) : 0
+	let nl = ns!=0 ? len(_side_hash_modes(g, 0).level) : 0
+	for r in 0..nr {
+		for p in 0..ns {
+			digest.narrow(h, _side_hash_modes(g, p).rule_on[r])
+		}
+	}
+	for l in 0..nl {
+		for p in 0..ns {
+			digest.signed_narrow(h, _side_hash_modes(g, p).level[l])
+		}
+	}
+	for l in 0..nl {
+		for p in 0..ns {
+			digest.number(h, _side_hash_modes(g, p).decay_timer[l])
+		}
+	}
+	for l in 0..nl {
+		for p in 0..ns {
+			digest.narrow(h, _side_hash_modes(g, p).last_gain[l])
+		}
+	}
+	for p in 0..ns {
+		for x in _side_hash_modes(g, p).stats {
+			digest.wide(h, unchecked(long(u64(x))))
+		}
+	}
+	for e in pools.by_index(g.mode_point_stats) {
+		// per point counters (pointStats controllers)
+		let ps = pools.row(g.mode_point_stats, e)
+		digest.narrow(h, e.index)
+		digest.wide(h, unchecked(long(u64(g.mode_point_stats.data[ps].produced))))
+		digest.wide(h, unchecked(long(u64(g.mode_point_stats.data[ps].kills))))
+	}
+	for p in 0..ns {
+		digest.signed_narrow(h, _side_hash_modes(g, p).outcome)
+	}
+}
+
+fn io2(a: archive.Archive, z: modes_data.ZoneState) {
+	z.start = archive.signed(a, z.start, 4)
+	z.cur = archive.signed(a, z.cur, 4)
+	through.through_mode_rect(a, z.rect)
+	z.on = archive.flag(a, z.on)
+}
+
+fn io(a: archive.Archive, p: modes_data.ModePoint) {
+	p.e = archive.entity(a, p.e)
+	p.kind = archive.small(a, p.kind, 1)
+	p.last_owner = archive.small(a, p.last_owner, 1)
+	p.hold = archive.number(a, p.hold)
+}
+
+fn io3(a: archive.Archive, r: modes_data.ModeRect) {
+	r.x = archive.number(a, r.x)
+	r.z = archive.number(a, r.z)
+	r.w = archive.number(a, r.w)
+	r.h = archive.number(a, r.h)
 }

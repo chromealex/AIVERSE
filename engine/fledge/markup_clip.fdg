@@ -1,0 +1,129 @@
+// The last seconds of a game for MARKUP: small pictures of frames that have passed, so that one of them can be marked. The oldest go first.
+use markup_picture as pictures
+use math
+
+const _STAMPS = 8
+
+// Which tick a frame showed. A picture comes back later than it was asked for, so the last frames are kept.
+struct Stamps {
+	frames, ticks: [u64]
+	known: [bool] // is there a tick?
+	seconds: [f64]
+}
+
+fn stamps() -> Stamps = Stamps { frames: array(_STAMPS, u64(0)), ticks: array(_STAMPS, u64(0)), known: array(_STAMPS, false), seconds: array(_STAMPS, 0.0) }
+
+fn stamp(s: Stamps, frame: u64, tick: u64?, seconds: f64) {
+	if frame==0 { return }
+	let i = int(frame%u64(_STAMPS))
+	s.frames[i] = frame
+	s.ticks[i] = tick ?? u64(0)
+	s.known[i] = tick!=none
+	s.seconds[i] = seconds
+}
+
+// The place of a frame, -1 if it is not known any more.
+fn stamped(s: Stamps, frame: u64) -> int {
+	let i = int(frame%u64(_STAMPS))
+	return frame!=0&&s.frames[i]==frame ? i : -1
+}
+
+struct Shot {
+	frame: u64
+	tick: u64?
+	seconds: f64 // by the clock of the host
+	width, height: int
+	rgba: [u8]
+}
+
+// A small picture of a frame, its longer side at most `most`; none if it cannot be kept.
+fn shot(rgba: [u8], w, h, most: int) -> Shot? {
+	let size = [0, 0]
+	let n = pictures.small(w, h, len(rgba), most, size)
+	if n==0 { return none }
+	let out: [u8] = array(size[0]*size[1]*4, 0)
+	pictures.shrink(rgba, w, h, n, out)
+	return Shot { frame: u64(0), tick: none, seconds: 0.0, width: size[0], height: size[1], rgba: out }
+}
+
+struct Clip {
+	seconds: f64 // how long a picture is kept
+	most: u64 // pictures
+	room: u64 // bytes
+	apart: f64 // seconds between two
+	shots: [Shot] // oldest first
+	bytes: u64
+}
+
+fn clip() -> Clip = Clip { seconds: 4.0, most: u64(150), room: u64(48<<20), apart: 1.0/15.0, shots: [], bytes: u64(0) }
+
+// Is it time for another picture?
+fn wants(c: Clip, now: f64) -> bool {
+	let n = len(c.shots)
+	return now-now==0.0&&now>=0.0&&c.most>0&&c.room>0&&(n==0||now-c.shots[n-1].seconds>=c.apart)
+}
+
+fn add(c: Clip, s: Shot) -> bool {
+	let size = u64(len(s.rgba))
+	let gone = pictures.room_for(map(c.shots, x => x.frame), map(c.shots, x => u64(len(x.rgba))), map(c.shots, x => x.seconds), s.width, s.height, size, s.frame, s.seconds, c.seconds, c.most, c.room)
+	if gone<0 { return false }
+	for i in 0..gone { c.bytes -= u64(len(c.shots[i].rgba)) }
+	if gone>0 { c.shots = c.shots[gone..len(c.shots)] }
+	c.bytes += size
+	push(c.shots, s)
+	return true
+}
+
+fn clear(c: Clip) {
+	c.shots = []
+	c.bytes = u64(0)
+}
+
+// Picture `i` as a frame that can be marked in a run of the game.
+fn frame(c: Clip, i: int, run: u64) -> [u64]? {
+	if i<0||i>=len(c.shots)||run==0 { return none }
+	let s = c.shots[i]
+	return [run, s.frame, u64(s.width), u64(s.height)]
+}
+
+// ---- What it costs: times of the host, not of the GPU ----
+
+struct Cost {
+	asked, kept, refused, late: u64
+	most_read, most_kept: u64 // bytes
+	read_ms, shrink_ms, most_shrink_ms: f64
+}
+
+fn cost() -> Cost = Cost { asked: u64(0), kept: u64(0), refused: u64(0), late: u64(0), most_read: u64(0), most_kept: u64(0), read_ms: 0.0, shrink_ms: 0.0, most_shrink_ms: 0.0 }
+
+fn came(c: Cost, bytes: u64, read_ms, shrink_ms: f64, all: u64, kept: bool) {
+	if kept { c.kept += 1 } else { c.refused += 1 }
+	c.most_read = max(c.most_read, bytes)
+	c.most_kept = max(c.most_kept, all)
+	if read_ms-read_ms==0.0&&read_ms>=0.0 { c.read_ms = read_ms }
+	if shrink_ms-shrink_ms==0.0&&shrink_ms>=0.0 {
+		c.shrink_ms = shrink_ms
+		c.most_shrink_ms = max(c.most_shrink_ms, shrink_ms)
+	}
+}
+
+test "the last seconds" {
+	let s = stamps()
+	stamp(s, u64(3), u64(70), 0.5)
+	stamp(s, u64(4), none, 0.6)
+	assert stamped(s, u64(3))==3&&s.known[3]&&s.ticks[3]==70&&!s.known[4]&&stamped(s, u64(11))==-1&&stamped(s, u64(0))==-1
+	let c = clip()
+	c.most = u64(2)
+	assert wants(c, 0.0)&&!wants(c, -1.0)&&frame(c, 0, u64(1))==none
+	for i in 1..4 {
+		if let p = shot(array(32*16*4, 9), 32, 16, 16) {
+			p.frame = u64(i)
+			p.seconds = f64(i)
+			assert add(c, p)&&p.width==16&&!add(c, p)
+		}
+	}
+	assert len(c.shots)==2&&c.bytes==1024&&c.shots[0].frame==2&&!wants(c, 3.01)&&wants(c, 3.1)
+	if let f = frame(c, 1, u64(5)) { assert f[0]==5&&f[1]==3&&f[2]==16&&f[3]==8 } else { assert false }
+	clear(c)
+	assert c.bytes==0
+}

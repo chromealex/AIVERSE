@@ -1,0 +1,314 @@
+// Entities that decide by a trained network: what one sees goes in, what it does comes out. Whoever knows the game fills `seen` before a step and reads
+// `done` or `choice` after it. A step runs all entities with the same network together, those with lower indices first.
+//
+// `examples` collects what entities saw and did, for tools/neural/train_policy.py. Games that must go the same way on every machine take networks of whole
+// numbers only (Settings.options.exact; the script makes them with --quantize).
+use archive
+use ecs
+use ecs_world
+use encoding
+use neural_examples
+use neural_onnx
+use neural_model as net
+use neural_plan as plans
+use neural_session as sessions
+use real
+
+const INFER = 0 // the network decides
+const TEACHER = 1 // the game says what is done: a script, a player, a replay
+const OFF = 2
+
+// A component. One that changes is replaced, never written into, so that snapshots keep what they hold.
+struct Policy[T] {
+	model: str // its file, as Settings.path takes it
+	seen, done: [T]
+	choice: int // the largest of `done`, -1 before the first run
+	period, phase: long // runs when (tick+phase)%period==0
+	mode: int
+	record: bool
+	episode: long // the game counts up when it starts again
+	reward: T // since the last decision
+}
+
+fn policy[T: real.Real](like: T, model: str) -> Policy[T] {
+	return Policy { model, seen: [], done: [], choice: -1, period: 1, phase: 0, mode: INFER, record: false, episode: 0, reward: real.whole(like, 0) }
+}
+
+fn due[T](p: Policy[T], tick: long) -> bool = p.period<=1||(tick+p.phase)%p.period==0
+
+// The bytes of a save: "neural.policy", version 1.
+fn saved[T: real.Real](a: archive.Archive, p: Policy[T], like: T) {
+	let zero = real.whole(like, 0)
+	p.model = archive.text(a, p.model)
+	p.seen = archive.many(a, p.seen, 8, () => zero, x => archive.number(a, x))
+	p.done = archive.many(a, p.done, 8, () => zero, x => archive.number(a, x))
+	p.choice = archive.signed(a, p.choice, 4)
+	p.period = archive.wide(a, p.period, 4)
+	p.phase = archive.wide(a, p.phase, 4)
+	p.mode = int(archive.wide(a, p.mode, 1))
+	p.record = archive.flag(a, p.record)
+	p.episode = archive.wide(a, p.episode, 4)
+	p.reward = archive.number(a, p.reward)
+	if !a.writing&&p.mode>OFF { p.mode = OFF }
+}
+
+// ---- the networks
+
+struct Settings {
+	options: sessions.Options // the shapes are set here
+	batch: int // rows of one run, for networks that leave the first size open
+	path: fn(str) -> str // the file of a model
+	examples: neural_examples.Examples?
+}
+
+struct Network {
+	model: net.Model
+	good, open: bool // `open`: takes any number of rows
+	seen, done: int
+	rows: [int] // of each session
+	sessions: [sessions.Session]
+}
+
+struct Runtime {
+	set: Settings
+	networks: {str: Network}
+	errors: {str: str} // of each model the last one
+	runs, rows, recorded: long
+}
+
+fn runtime(set: Settings) -> Runtime = Runtime { set, networks: {}, errors: {}, runs: 0, rows: 0, recorded: 0 }
+
+fn close(r: Runtime) {
+	for name in keys(r.networks) { for s in r.networks[name].sessions { sessions.close(s) } }
+	r.networks = {}
+}
+
+// None: it cannot be used, `errors` says why.
+fn network(r: Runtime, name: str) -> Network? {
+	if !has(r.networks, name) {
+		let n = Network { model: net.empty_model(), good: false, open: false, seen: 0, done: 0, rows: [], sessions: [] }
+		r.networks[name] = n
+		if let _ = _prepare(r, name, n) { n.good = true } else e { r.errors[name] = e }
+	}
+	let n = r.networks[name]
+	return n.good ? n : none
+}
+
+fn _prepare(r: Runtime, name: str, n: Network) -> ! {
+	if let m = neural_onnx.load(r.set.path(name)) { n.model = m } else e { fail("load: "+e) }
+	if len(n.model.inputs)!=1||len(n.model.outputs)==0 { fail("a policy model needs exactly one input and at least one output") }
+	let into = n.model.inputs[0].shape
+	if len(into)==0||into[len(into)-1]<=0 { fail("input needs a known last (observation) dimension") }
+	n.seen = int(into[len(into)-1])
+	n.open = len(into)>=2&&into[0]<0
+	let s = _session(r, n, 1)?
+	let out = sessions.output_shape(s, n.model.outputs[0].name)??[]
+	if len(out)==0 { fail("output has no shape") }
+	n.done = int(out[len(out)-1])
+	if net.elements(out)!=n.done { fail("output must hold one action row per batch row") }
+}
+
+fn _session(r: Runtime, n: Network, rows: int) -> sessions.Session! {
+	for i in 0..len(n.rows) { if n.rows[i]==rows { return n.sessions[i] } }
+	let given = r.set.options
+	let o = sessions.options()
+	o.backend = given.backend
+	o.device = given.device
+	o.profiler = given.profiler
+	o.exact = given.exact
+	if n.open {
+		let shape = copy(n.model.inputs[0].shape)
+		shape[0] = rows
+		o.shapes = [plans.Given { name: n.model.inputs[0].name, shape }]
+	}
+	if let s = sessions.open(n.model, o) {
+		push(n.rows, rows)
+		push(n.sessions, s)
+		return s
+	} else e {
+		fail(o.exact ? e+" (deterministic mode runs only quantized models: tools/neural/train_policy.py --quantize)" : e)
+	}
+}
+
+// ---- systems
+
+fn _single[T: real.Real](x: T) -> f32 = f32(real.float(x))
+
+// In steps of 1/65536 where numbers have them.
+fn _number[T: real.Real](like: T, stepped: bool, v: f32) -> T {
+	return stepped ? real.from_steps(like, real.steps(real.Float { v: f64(v) })) : real.held(like, long(encoding.f64_bits(f64(v))))
+}
+
+fn _stepped[T: real.Real](like: T) -> bool = real.held(like, 1)==real.from_steps(like, 1)
+
+// The rows of the pool whose policy `wanted` takes, by the index of their entity.
+fn _rows[T](pool: ecs_world.Pool[Policy[T]], wanted: fn(Policy[T]) -> bool) -> [int] {
+	let rows = filter(range(0, len(pool.data)), i => wanted(pool.data[i]))
+	sort_by(rows, i => pool.owner[i].index)
+	return rows
+}
+
+fn step[T: real.Real](r: Runtime, pool: ecs_world.Pool[Policy[T]], like: T, tick: long) {
+	let all = _rows(pool, p => p.mode==INFER&&p.model!=""&&due(p, tick))
+	let names = unique(map(all, i => pool.data[i].model))
+	sort(names)
+	for name in names {
+		if let n = network(r, name) {
+			let rows = filter(all, i => pool.data[i].model==name)
+			let most = n.open ? max(1, r.set.batch) : 1
+			var at = 0
+			while at<len(rows) {
+				let part = rows[at..min(at+most, len(rows))]
+				if let _ = _decide(r, n, name, pool, part, like) {} else e {
+					r.errors[name] = e
+					break
+				}
+				at += most
+			}
+		}
+	}
+}
+
+fn _decide[T: real.Real](r: Runtime, n: Network, name: str, pool: ecs_world.Pool[Policy[T]], rows: [int], like: T) -> ! {
+	var many = 1
+	while n.open&&many<len(rows) { many *= 2 }
+	let s = _session(r, n, many)?
+	let into = sessions.input(s, n.model.inputs[0].name)??sessions.Part { data: [], from: 0, many: 0 }
+	for i in 0..into.many { into.data[into.from+i] = 0.0 }
+	for k in 0..len(rows) {
+		let seen = pool.data[rows[k]].seen
+		if len(seen)!=n.seen&&!has(r.errors, name) { r.errors[name] = $"observation size {len(seen)} != model input {n.seen}" }
+		for i in 0..min(len(seen), n.seen) { into.data[into.from+k*n.seen+i] = _single(seen[i]) }
+	}
+	if let _ = sessions.run(s) {} else e { fail("run: "+e) }
+	let out = sessions.taken(s, n.model.outputs[0].name)
+	let stepped = _stepped(like)
+	for k in 0..len(rows) {
+		let row = out[k*n.done..(k+1)*n.done]
+		var best = -1
+		for i in 0..len(row) { if best<0||row[i]>row[best] { best = i } }
+		let p = pool.data[rows[k]]
+		ecs_world.changes(pool, rows[k])
+		pool.data[rows[k]] = _acted(p, map(row, v => _number(like, stepped, v)), best)
+	}
+	r.runs += 1
+	r.rows += len(rows)
+}
+
+fn _acted[T](p: Policy[T], done: [T], choice: int) -> Policy[T] {
+	return Policy { model: p.model, seen: p.seen, done, choice, period: p.period, phase: p.phase, mode: p.mode, record: p.record, episode: p.episode, reward: p.reward }
+}
+
+// Adds what the entities with `record` saw and did in this tick to the examples.
+fn record[T: real.Real](r: Runtime, pool: ecs_world.Pool[Policy[T]], tick: long) {
+	if let x = r.set.examples {
+		for i in _rows(pool, p => p.record&&p.mode!=OFF&&due(p, tick)&&len(p.seen)>0&&len(p.done)>0) {
+			let p = pool.data[i]
+			if neural_examples.add(x, tick, pool.owner[i].index, p.episode, _single(p.reward), map(p.seen, v => _single(v)), map(p.done, v => _single(v))) {
+				r.recorded += 1
+			} else {
+				r.errors["<recorder>"] = "rows of one dataset need the same observation and action sizes"
+			}
+		}
+	}
+}
+
+// ---- tests
+
+struct _Draws {
+	state, sum: u64
+}
+
+fn _add(d: _Draws, v: long) { d.sum = unchecked((d.sum^u64(v&0xffffffff))*1099511628211) }
+
+fn _pick(d: _Draws, many: int) -> int {
+	var x = d.state
+	x ^= unchecked(x<<13)
+	x ^= x>>7
+	x ^= unchecked(x<<17)
+	d.state = x
+	return int((x>>20)%u64(many))
+}
+
+const _MODELS = "seek_policy seek_policy_q quant_policy mlp_policy missing cnn_pose recurrent"
+
+fn _some[T: real.Real](d: _Draws, like: T, i: int) -> Policy[T] {
+	let p = policy(like, split(_MODELS, " ")[_pick(d, 7)])
+	p.period = _pick(d, 4)
+	p.phase = _pick(d, 5)
+	p.record = _pick(d, 2)==0
+	p.episode = _pick(d, 9)
+	p.reward = real.from_steps(like, _pick(d, 200000)-100000)
+	p.mode = _pick(d, 9)%7==0 ? TEACHER : INFER
+	let wide = _pick(d, 8)==0 ? 5 : 2
+	for _ in 0..wide { push(p.seen, real.from_steps(like, _pick(d, 262144)-131072)) }
+	if p.mode==TEACHER { p.done = [real.from_steps(like, i), real.from_steps(like, -i)] }
+	return p
+}
+
+fn _lived[T: real.Real](like: T, exact: bool, batch: int) -> u64 {
+	let d = _Draws { state: 88172645463325252, sum: 1469598103934665603 }
+	let o = sessions.options()
+	o.exact = exact
+	let x = neural_examples.examples()
+	let r = runtime(Settings { options: o, batch, path: s => "../../tests/neural/fixtures/"+s+".onnx", examples: x })
+	let w = ecs_world.world()
+	let pool: ecs_world.Pool[Policy[T]] = ecs_world.member(w)
+	ecs_world.paged(pool)
+	for i in 0..90 {
+		let e = ecs_world.create(w.entities)
+		if i%5!=0 { ecs_world.put(pool, e, _some(d, like, i)) }
+	}
+	for tick in 0..12 {
+		if tick%3==1 {
+			let e = pool.owner[_pick(d, len(pool.owner))]
+			ecs_world.destroy(w, e)
+			ecs_world.put(pool, ecs_world.create(w.entities), _some(d, like, tick))
+		}
+		for i in 0..len(pool.data) {
+			let p = pool.data[i]
+			for k in 0..len(p.seen) { p.seen[k] = real.from_steps(like, _pick(d, 262144)-131072) }
+		}
+		step(r, pool, like, tick)
+		record(r, pool, tick)
+		for i in 0..len(pool.data) {
+			let p = pool.data[i]
+			_add(d, p.choice)
+			for v in p.done {
+				_add(d, real.bits(v))
+				_add(d, real.bits(v)>>32)
+			}
+		}
+	}
+	_add(d, r.runs)
+	_add(d, r.rows)
+	_add(d, r.recorded)
+	let names = keys(r.errors)
+	sort(names)
+	for name in names { for c in name+r.errors[name] { _add(d, c) } }
+	for b in neural_examples.file_of(x) { _add(d, b) }
+	close(r)
+	return d.sum
+}
+
+test "entities decide as in C++" {
+	let fix = real.Fix { raw: 0 }
+	let float = real.Float { v: 0.0 }
+	assert _lived(fix, false, 64)==13883631942364966949
+	assert _lived(fix, true, 7)==8299184899172784102
+	assert _lived(float, false, 5)==15802246312472922528
+}
+
+test "a policy is saved" {
+	let like = real.Fix { raw: 0 }
+	let p = policy(like, "bot.onnx")
+	p.seen = [real.Fix { raw: 5 }, real.Fix { raw: -5 }]
+	p.period = 4294967295
+	p.record = true
+	let a = archive.writer()
+	saved(a, p, like)
+	assert len(a.data)==4+8+4+16+4+4+4+4+1+1+4+8
+	let back = policy(like, "")
+	saved(archive.reader(a.data), back, like)
+	assert back.model==p.model&&back.seen[1].raw==-5&&back.period==4294967295&&back.record&&back.choice==-1
+}

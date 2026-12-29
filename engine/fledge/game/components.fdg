@@ -1459,3 +1459,56 @@ fn weapon_cue_event_type(type_: int, flags: int) -> int {
 	}
 	return type_==EV_ATTACK_RELEASED ? EV_ATTACK : type_
 }
+
+fn new_entry() -> Entry {
+	return Entry {
+		stat: 0,
+		base: num.zero()
+	}
+}
+
+fn new_lane() -> Lane {
+	return Lane {
+		a: pools.nobody(),
+		b: pools.nobody(),
+		offset: 0,
+		points: []
+	}
+}
+
+fn area_with(touched: [u64]) -> Area {
+	let it = new_area()
+	it.touched = touched
+	return it
+}
+
+fn statuses_with(list: [StatusInst]) -> Statuses {
+	let it = new_statuses()
+	it.list = list
+	return it
+}
+
+fn buffs_with(list: [Buff]) -> Buffs {
+	let it = new_buffs()
+	it.list = list
+	return it
+}
+
+fn projectile_with(program: projectile_program.State) -> Projectile {
+	let it = new_projectile()
+	it.program = program
+	return it
+}
+
+fn production_with(queue: [ProdItem]) -> Production {
+	let it = new_production()
+	it.queue = queue
+	return it
+}
+
+fn mobile_with(path: [vec.V3], road_path: [u16]) -> Mobile {
+	let it = new_mobile()
+	it.path = path
+	it.road_path = road_path
+	return it
+}

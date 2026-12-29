@@ -192,7 +192,7 @@ fn _custody(g: game.Game, c: traffic.TrafficCar) -> service_state.CustodyCar {
 	if !pools.has(g.custody_car, c.e) {
 		pools.place(g.custody_car, c.e, service_state.new_custody_car())
 	}
-	return service_state.clone_custody_car(pools.get(g.custody_car, c.e))
+	return pools.get(g.custody_car, c.e)
 }
 
 fn _phase_tr_responders(g: game.Game, c: traffic.TrafficCar, value_: int) {
@@ -1322,7 +1322,7 @@ fn tr_incidents(g: game.Game, st: traffic.TrafficStore) {
 			over = false
 			// persistent wreck fires are extinguished by responders.
 			if !over&&slow&&ir.fire_damage>num.zero() {
-				map_grid.query18(g, gs.hash_, v3__traffic_city(inc.pos), ir.fire_radius+num.one(), p1 => _step(g, inc, ir, t, burns, p1))
+				map_grid.query(g, gs.hash_, v3__traffic_city(inc.pos), ir.fire_radius+num.one(), p1 => _step(g, inc, ir, t, burns, p1))
 			}
 			// they know what they are doing
 		}
@@ -1518,7 +1518,7 @@ fn tr_dispatch(g: game.Game, st: traffic.TrafficStore, inc: traffic.TrafficIncid
 		let gate = traffic.traffic_lane_point(t.net, piece, s.dir, 0, s.along)
 		let direction = traffic.traffic_dir(piece, s.along, s.dir)
 		let available: [bool] = [true]
-		map_grid.query20(g, gs.hash_, v3__traffic_city(gate), num.of(5), p1 => _step_tr_dispatch(g, gate, direction, available, p1))
+		map_grid.query(g, gs.hash_, v3__traffic_city(gate), num.of(5), p1 => _step_tr_dispatch(g, gate, direction, available, p1))
 		if !available[0] {
 			continue
 		}
@@ -1537,7 +1537,7 @@ fn tr_dispatch(g: game.Game, st: traffic.TrafficStore, inc: traffic.TrafficIncid
 		let dir = traffic.traffic_dir(p, pairs.the(from).along, pairs.the(from).dir)
 		let body = game_core.rules(g).types[type_].radius
 		let clear: [bool] = [true]
-		map_grid.query21(g, gs.hash_, v3__traffic_city(pos), num.of(3)+body, p1 => _step_tr_dispatch2(g, pos, dir, body, clear, p1))
+		map_grid.query(g, gs.hash_, v3__traffic_city(pos), num.of(3)+body, p1 => _step_tr_dispatch2(g, pos, dir, body, clear, p1))
 		if !clear[0] {
 			return false
 		}

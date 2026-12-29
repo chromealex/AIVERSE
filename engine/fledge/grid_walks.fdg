@@ -1,0 +1,286 @@
+// Cells of a grid: which ones a box or a segment goes through, for whole numbers and for floats. A cell holds its low side, not its high one.
+// A flat grid leaves z at 0. A ray in the numbers of the simulation: `line` of voxel_ways.fdg.
+//
+// GPU-TWIN: exempt. These are the steps of an index or of one question; kernels for many at once are in engine/compute/shaders (space_grid, voxels).
+// SIMD: exempt, each cell is given to somebody.
+use spatial
+
+value struct GridBox {
+	low, high: spatial.Point // cells, both belong to it
+	count: long // 0: refused
+}
+
+// v/size down to a whole number, size>0.
+fn cell(v, size: long) -> long = v/size-(v%size<0 ? 1 : 0)
+
+fn cell_at(p: spatial.Point, size: long) -> spatial.Point = spatial.Point { x: cell(p.x, size), y: cell(p.y, size), z: cell(p.z, size) }
+
+fn _none() -> GridBox {
+	let o = spatial.Point { x: 0, y: 0, z: 0 }
+	return GridBox { low: o, high: o, count: 0 }
+}
+
+// The cell of a grid that starts at `origin` and has `count` cells, or -1.
+fn from_origin(v, origin, size: long, count: int) -> int {
+	if size<=0||count<=0||v<origin { return -1 }
+	let at = (i128(v)-i128(origin))/i128(size)
+	return at<i128(count) ? int(at) : -1
+}
+
+// The cells of a box, refused if they are more than `most` or the box is upside down.
+fn cells_of(b: spatial.Box, size, most: long) -> GridBox {
+	if size<=0||most<=0||!spatial.valid(b) { return _none() }
+	let low = cell_at(b.low, size)
+	let high = cell_at(b.high, size)
+	var count = i128(1)
+	for a in 0..3 {
+		count *= i128(spatial.along(high, a))-i128(spatial.along(low, a))+1
+		if count>i128(most) { return _none() }
+	}
+	return GridBox { low: low, high: high, count: long(count) }
+}
+
+// All cells, x fastest.
+fn each(g: GridBox, look: fn(spatial.Point)) {
+	if g.count==0 { return }
+	for z in g.low.z..g.high.z+1 {
+		for y in g.low.y..g.high.y+1 {
+			for x in g.low.x..g.high.x+1 { look(spatial.Point { x: x, y: y, z: z }) }
+		}
+	}
+}
+
+// All cells, z fastest.
+fn each_from_x(g: GridBox, look: fn(spatial.Point)) {
+	if g.count==0 { return }
+	for x in g.low.x..g.high.x+1 {
+		for y in g.low.y..g.high.y+1 {
+			for z in g.low.z..g.high.z+1 { look(spatial.Point { x: x, y: y, z: z }) }
+		}
+	}
+}
+
+// The cells of a list, sorted by x and then z, that a rectangle meets; `end` does not belong to it. Gives their places in the list.
+fn stored(cells: [spatial.Point], from, end: spatial.Point, size: long) -> [int] {
+	let out: [int] = []
+	if size<=0||from.x>=end.x||from.z>=end.z { return out }
+	let low = cell_at(from, size)
+	let x1 = cell(end.x-1, size)
+	let z1 = cell(end.z-1, size)
+	var i = _first(cells, low.x, low.z)
+	while i<len(cells)&&cells[i].x<=x1 {
+		let c = cells[i]
+		if c.z<low.z {
+			i = _first(cells, c.x, low.z)
+		} else if c.z>z1 {
+			if c.x==x1 { break }
+			i = _first(cells, c.x+1, low.z)
+		} else {
+			push(out, i)
+			i++
+		}
+	}
+	return out
+}
+
+fn _first(cells: [spatial.Point], x, z: long) -> int {
+	var a = 0
+	var b = len(cells)
+	while a<b {
+		let m = (a+b)/2
+		if cells[m].x<x||cells[m].x==x&&cells[m].z<z { a = m+1 } else { b = m }
+	}
+	return a
+}
+
+// ---- Floats ----
+
+fn _finite(x: f64) -> bool = x-x==0.0
+
+// The cells of a box of floats, both sides belong to it. They must be from `least` to `most`, at most `wide` along an axis and `count` in all.
+fn float_cells(low, high: [f64], size: f64, least, most: int, wide, count: long) -> GridBox {
+	if !_finite(size)||size<=0.0||least>most||wide<=0||count<=0||len(low)>3||len(high)!=len(low) { return _none() }
+	let a: [long] = [0, 0, 0]
+	let b: [long] = [0, 0, 0]
+	var all = i128(1)
+	for k in 0..len(low) {
+		if !_finite(low[k])||!_finite(high[k])||low[k]>high[k] { return _none() }
+		let l = floor(low[k]/size)
+		let h = floor(high[k]/size)
+		if !(l>=f64(least)&&h<=f64(most)) { return _none() }
+		a[k] = long(l)
+		b[k] = long(h)
+		let n = b[k]-a[k]+1
+		all *= i128(n)
+		if n>wide||all>i128(count) { return _none() }
+	}
+	return _box(a, b, long(all))
+}
+
+fn _box(a, b: [long], count: long) -> GridBox {
+	return GridBox { low: spatial.Point { x: a[0], y: a[1], z: a[2] }, high: spatial.Point { x: b[0], y: b[1], z: b[2] }, count: count }
+}
+
+// The cells of a box in a grid of `cells` along each axis over [origin, origin+span], `pad` cells wider. What sticks out goes to the cells at the rim.
+fn cells_within(low, high, origin, span: [f64], cells: int, pad: f64) -> GridBox {
+	if cells<=0||!_finite(pad)||pad<0.0||len(low)>3 { return _none() }
+	let a: [long] = [0, 0, 0]
+	let b: [long] = [0, 0, 0]
+	let last = f64(cells)-1.0
+	var all: long = 1
+	for k in 0..len(low) {
+		if !_finite(low[k])||!_finite(high[k])||low[k]>high[k]||!_finite(origin[k])||!_finite(span[k])||span[k]<=0.0 { return _none() }
+		let l = floor((low[k]-origin[k])/span[k]*f64(cells)-pad)
+		let h = floor((high[k]-origin[k])/span[k]*f64(cells)+pad)
+		if !_finite(l)||!_finite(h) { return _none() }
+		a[k] = long(min(max(l, 0.0), last))
+		b[k] = long(min(max(h, 0.0), last))
+		all *= b[k]-a[k]+1
+	}
+	return _box(a, b, all)
+}
+
+// ---- Along a line ----
+
+// All cells with a point of the segment, in its order. Where it goes through an edge or a corner it steps along x, y and z one after the other, so some
+// neighbours are there too. False if there are more than `most`; it has seen the first ones then.
+fn along(from, to: spatial.Point, size: long, most: int, look: fn(spatial.Point)) -> bool {
+	if size<=0||most<=0 { return false }
+	let at: [long] = [cell(from.x, size), cell(from.y, size), cell(from.z, size)]
+	let start: [long] = [from.x, from.y, from.z]
+	let end: [long] = [to.x, to.y, to.z]
+	let n: [i128] = [0, 0, 0] // the next side is at n/d of the way
+	let d: [i128] = [0, 0, 0]
+	let crosses = array(3, false)
+	var seen = 1
+	look(spatial.Point { x: at[0], y: at[1], z: at[2] })
+	while true {
+		var best = -1
+		for a in 0..3 {
+			let up = end[a]>start[a]
+			let side = i128(up ? at[a]+1 : at[a])*i128(size)
+			// upwards a cell ends at its side, downwards behind it
+			crosses[a] = up ? side<=i128(end[a]) : i128(end[a])<side
+			if !crosses[a]||end[a]==start[a] {
+				crosses[a] = false
+				continue
+			}
+			n[a] = abs(side-i128(start[a]))
+			d[a] = abs(i128(end[a])-i128(start[a]))
+			if best<0||n[a]*d[best]<n[best]*d[a] { best = a }
+		}
+		if best<0 { return true }
+		let bn = n[best]
+		let bd = d[best]
+		for a in 0..3 {
+			if !crosses[a]||n[a]*bd!=bn*d[a] { continue }
+			at[a] += end[a]<start[a] ? -1 : 1
+			if seen==most { return false }
+			seen++
+			look(spatial.Point { x: at[0], y: at[1], z: at[2] })
+		}
+	}
+}
+
+// ---- Tests: the sums are those of the C++ that was in engine/spatial, over the same questions ----
+
+fn _next(s: [u64]) -> long {
+	s[0] ^= s[0]<<13
+	s[0] ^= s[0]>>7
+	s[0] ^= s[0]<<17
+	return long(s[0]>>1)
+}
+
+fn _to(s: [u64], n: long) -> long = _next(s)%(2*n+1)-n
+
+fn _add(h: [u64], v: long) { h[0] = (h[0]^u64(v))*1099511628211 }
+
+fn _add_point(h: [u64], p: spatial.Point) {
+	_add(h, p.x)
+	_add(h, p.y)
+	_add(h, p.z)
+}
+
+fn _sum(a, b: spatial.Point) -> spatial.Point = spatial.Point { x: a.x+b.x, y: a.y+b.y, z: a.z+b.z }
+
+fn _point(s: [u64], n: long) -> spatial.Point {
+	let x = _to(s, n)
+	let y = _to(s, n)
+	let z = _to(s, n)
+	return spatial.Point { x: x, y: y, z: z }
+}
+
+test "cells of boxes" {
+	let s: [u64] = [88172645463325252]
+	let h: [u64] = [1469598103934665603]
+	for i in 0..20000 {
+		let reach: long = i%5==0 ? 4000000000000000000 : 1000
+		let p = _point(s, reach)
+		let size = _next(s)%(i%5==0 ? 4000000000000000000 : 300)+1
+		let q = i%5==0 ? _point(s, reach) : _sum(p, _point(s, 700))
+		let g = cells_of(spatial.Box { low: p, high: q }, size, _next(s)%400)
+		_add(h, g.count)
+		each(g, c => _add_point(h, c))
+		each_from_x(g, c => _add_point(h, c))
+		_add(h, from_origin(p.x, q.x, size, 50))
+	}
+	assert h[0]==6639125155983463077
+}
+
+test "cells of floats" {
+	let s: [u64] = [88172645463325252]
+	let h: [u64] = [1469598103934665603]
+	for i in 0..20000 {
+		let low: [f64] = []
+		let high: [f64] = []
+		let from: [f64] = []
+		let span: [f64] = []
+		for _ in 0..3 {
+			push(low, f64(_to(s, 100000))/64.0)
+			push(high, low[len(low)-1]+f64(_to(s, 3000)+2800)/64.0)
+			push(from, f64(_to(s, 1000)))
+			push(span, f64(_next(s)%2000+1))
+		}
+		if i%50==0 { high[1] = 1.0/0.0 }
+		let size = f64(_next(s)%1000+1)/16.0
+		for g in [float_cells(low, high, size, -300, 300, 12, 300), cells_within(low, high, from, span, 16, f64(i%3)*0.5)] {
+			_add(h, g.count)
+			_add_point(h, g.low)
+			_add_point(h, g.high)
+		}
+	}
+	assert h[0]==9234345086667796529
+}
+
+test "cells of a segment" {
+	let s: [u64] = [88172645463325252]
+	let h: [u64] = [1469598103934665603]
+	for i in 0..20000 {
+		let reach: long = i%7==0 ? 4000000000000000000 : i%2==0 ? 12 : 2000
+		let size = i%7==0 ? 300000000000000000 : i%2==0 ? 4 : _next(s)%300+1
+		let from = _point(s, reach)
+		let to = _point(s, reach)
+		_add(h, along(from, to, size, i%11==0 ? 5 : 4000, c => _add_point(h, c)) ? 1 : 0)
+	}
+	assert h[0]==3718642372022942250
+}
+
+test "stored cells" {
+	let s: [u64] = [88172645463325252]
+	let h: [u64] = [1469598103934665603]
+	let all: [spatial.Point] = []
+	for x in -40..40 {
+		for z in -40..40 {
+			if _next(s)%3==0 { push(all, spatial.Point { x: x, y: 0, z: z }) }
+		}
+	}
+	for i in 0..4000 {
+		let from = _point(s, 1500)
+		let wide = i%2==0 ? 90 : 2000
+		let end = spatial.Point { x: from.x+_next(s)%wide, y: 0, z: from.z+_next(s)%wide }
+		let got = stored(all, from, end, 30)
+		_add(h, len(got))
+		for k in got { _add(h, k) }
+	}
+	assert h[0]==14012940100933185680
+}

@@ -397,6 +397,17 @@ struct WeaponDef {
 	attacks: [ClassAttack]
 }
 
+fn new_weapon_def() -> WeaponDef {
+	let nothing = num.zero()
+	let one = num.one()
+	return WeaponDef {
+		flight: projectile_data.new_projectile_flight(), id: "", range_: one, min_range: nothing, damage: num.of(5), cooldown: one, precise_cooldown: true
+		windup: nothing, backswing: nothing, targets: 1, target_tags: 0, ignore_tags: 0, extra_targets: 0, extra_target_tags: 0, extra_ignore_tags: 0
+		projectile_speed: nothing, splash: nothing, damage_type: 0, on_hit: -1, on_hit_chance: one, charge_time: nothing, range_aspect: one
+		armor_class: 0, attack_light: true, hits_walls: false, wrecks_tag: "", bonus: [], kills_crew: nothing, attacks: []
+	}
+}
+
 enum ResourceKind { Stock, Flow, Capacity }
 
 fn ordinal_resource_kind(x: ResourceKind) -> int {

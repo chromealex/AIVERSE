@@ -1,0 +1,353 @@
+// gRPC for the hosts of games: accounts, matchmaking, services. Never for the simulation (docs/grpc.md).
+//
+//	let ch = grpc.open(grpc.config(clock), target => grpc_h2.carrier(target, "my-game/1.0", lines.reach(tls)), url)
+//	let c = grpc.single(ch, "/pack.Service/Get", bytes, grpc.usual(), (status, answer) => ...)
+//	grpc.step(ch) // every frame: the callbacks run in here, and nowhere else
+//
+// One thread owns a channel and all that comes from it. A callback may begin and cancel calls.
+// GPU-TWIN: exempt — some numbers for each call. SIMD: exempt — the same.
+use grpc_talk as talk
+use grpc_text
+
+// Lets at most `most` single calls of all channels that share it run at once, in the order in which they came.
+struct Gate {
+	most, running: int
+	next: long
+	waiting: [long]
+}
+
+fn gate(most: int) -> Gate = Gate { most, running: 0, next: 1, waiting: [] }
+
+struct Retry { // with a longer wait each time; only while no message came, and never past the limit of the call
+	most: int // how often a call is sent, 1: never again
+	first_ms, most_ms, percent: long
+	on: [int] // codes
+}
+
+fn no_retry() -> Retry = Retry { most: 1, first_ms: 200, most_ms: 5000, percent: 200, on: [talk.UNAVAILABLE] }
+
+struct Config {
+	now: fn() -> long // ms that only grow
+	token: fn() -> str // for each attempt, "" for none
+	gate: Gate?
+	retry: Retry
+}
+
+fn config(now: fn() -> long) -> Config = Config { now, token: () => "", gate: none, retry: no_retry() }
+
+struct Options {
+	limit_ms: long // from now on, with the time before the gate; 0 for none
+	heads: [str] // names and values in turn; "-bin" at the end of a name: raw bytes
+	gated, again: bool // for single calls
+}
+
+fn usual() -> Options = Options { limit_ms: 0, heads: [], gated: true, again: true }
+
+struct Ears { // of a stream
+	heads: fn([str])
+	message: fn([u8]) -> bool // false: it cannot be read, and the call ends
+	end: fn(talk.Status) // once
+}
+
+enum _Phase { QUEUED, PAUSED, RUNNING, DONE }
+
+struct Call {
+	path: str
+	options: Options
+	single: bool
+	phase: _Phase
+	inside: bool // of the gate
+	answered: bool
+	deadline, again_at, place: long
+	tries: int
+	out: [[u8]]
+	finished, said_finish: bool
+	answer: [u8]
+	last: talk.Status
+	hushed: bool // messages that came before the end are not told any more
+	told: bool // the end
+	done: fn(talk.Status, [u8])
+	ears: Ears
+	talk: talk.Talk?
+	news: [talk.News]
+}
+
+struct Channel {
+	config: Config
+	target: str
+	path: str // of the server, before those of the calls
+	carrier: talk.Carrier?
+	calls: [Call]
+	ready: [fn()]
+	stepping: bool
+}
+
+fn open(config: Config, carry: fn(talk.Target) -> talk.Carrier, url: str) -> Channel {
+	let ch = Channel { config, target: url, path: "", carrier: none, calls: [], ready: [], stepping: false }
+	if let t = talk.target(url) {
+		ch.path = t.path
+		ch.carrier = carry(t)
+	}
+	return ch
+}
+
+// Ends all calls without a word.
+fn close(ch: Channel) {
+	for c in ch.calls {
+		_leave(ch, c)
+		_quiet(c)
+		c.phase = DONE
+		c.told = true
+	}
+	ch.calls = []
+	ch.ready = []
+}
+
+fn why(ch: Channel) -> str {
+	if let carrier = ch.carrier { return carrier.why() }
+	return $"invalid target '{ch.target}'"
+}
+
+fn active(c: Call) -> bool = c.phase!=DONE
+fn count_active(ch: Channel) -> int = count(ch.calls, c => c.phase!=DONE)
+
+fn _silent() -> Ears = Ears { heads: h => _none(), message: m => true, end: s => _none() }
+fn _none() {}
+
+fn _add(ch: Channel, path: str, options: Options, single: bool, out: [[u8]], done: fn(talk.Status, [u8]), ears: Ears) -> Call {
+	let c = Call {
+		path, options, single, phase: QUEUED, inside: false, answered: false, deadline: options.limit_ms==0 ? 0 : ch.config.now()+options.limit_ms,
+		again_at: 0, place: 0, tries: 0, out, finished: single, said_finish: false, answer: [], last: talk.status(talk.OK, ""), hushed: false, told: false,
+		done, ears, talk: none, news: [],
+	}
+	push(ch.calls, c)
+	_line_up(ch, c)
+	if ch.carrier==none { _end(ch, c, talk.status(talk.INVALID_ARGUMENT, $"invalid target '{ch.target}'")) }
+	return c
+}
+
+// One message, one answer
+fn single(ch: Channel, path: str, message: [u8], options: Options, done: fn(talk.Status, [u8])) -> Call {
+	return _add(ch, path, options, true, [message], done, _silent())
+}
+
+fn stream(ch: Channel, path: str, options: Options, ears: Ears) -> Call { return _add(ch, path, options, false, [], (s, m) => _none(), ears) }
+
+// False once the call has ended or `finish` was said.
+fn say(c: Call, message: [u8]) -> bool {
+	if c.single||c.phase==DONE||c.finished { return false }
+	push(c.out, message)
+	return true
+}
+
+fn finish(c: Call) { if c.phase!=DONE { c.finished = true } }
+
+fn cancel(ch: Channel, c: Call) {
+	if c.phase==DONE { return }
+	let running = c.phase==RUNNING
+	c.hushed = true
+	_finish(ch, c, talk.status(talk.CANCELLED, running ? "cancelled by the client" : "RPC cancelled before completion"))
+}
+
+fn cancel_all(ch: Channel) { for c in copy(ch.calls) { cancel(ch, c) } }
+
+// ---------------------------------------------------------------- the course of a call
+
+fn _line_up(ch: Channel, c: Call) {
+	c.phase = QUEUED
+	if !c.single||!c.options.gated { return }
+	if let g = ch.config.gate {
+		c.place = g.next
+		g.next++
+		push(g.waiting, c.place)
+	}
+}
+
+fn _leave(ch: Channel, c: Call) {
+	if let g = ch.config.gate {
+		if c.place!=0 {
+			let at = find(g.waiting, c.place)
+			if at>=0 { remove(g.waiting, at) }
+		}
+		if c.inside { g.running-- }
+	}
+	c.place = 0
+	c.inside = false
+}
+
+fn _may(ch: Channel, c: Call) -> bool {
+	if c.place==0 { return true }
+	if let g = ch.config.gate {
+		if g.running>=g.most||g.waiting[0]!=c.place { return false }
+		remove(g.waiting, 0)
+		g.running++
+		c.place = 0
+		c.inside = true
+	}
+	return true
+}
+
+fn _quiet(c: Call) {
+	if let t = c.talk { t.drop() }
+	c.talk = none
+	c.news = []
+}
+
+fn _finish(ch: Channel, c: Call, status: talk.Status) {
+	if c.phase==DONE { return }
+	c.phase = DONE
+	_leave(ch, c)
+	_quiet(c)
+	c.out = []
+	c.last = status
+	push(ch.ready, () => _tell_end(c))
+}
+
+fn _tell_end(c: Call) {
+	if c.told { return }
+	c.told = true
+	if c.single { c.done(c.last, c.last.code==talk.OK ? c.answer : []) } else { c.ears.end(c.last) }
+}
+
+// The channel itself ends a call; its reason counts also when the end had come already and nobody heard of it.
+fn _end(ch: Channel, c: Call, status: talk.Status) {
+	c.hushed = true
+	if c.told { return }
+	c.last = status
+	_finish(ch, c, status)
+}
+
+fn _heads(ch: Channel, c: Call, now: long) -> [str] {
+	let out: [str] = []
+	for i in 0..len(c.options.heads)/2 {
+		let name = grpc_text.own_header(c.options.heads[i*2])
+		if name=="" { continue }
+		push(out, name)
+		push(out, talk.wire_value(name, c.options.heads[i*2+1]))
+	}
+	let token = ch.config.token()
+	if token!="" {
+		push(out, "authorization")
+		push(out, $"Bearer {token}")
+	}
+	if c.deadline!=0 {
+		push(out, "grpc-timeout")
+		push(out, grpc_text.timeout(u64(max(c.deadline-now, 1))))
+	}
+	return out
+}
+
+fn _start(ch: Channel, c: Call, now: long) {
+	c.tries++
+	c.phase = RUNNING
+	c.answered = false
+	c.answer = []
+	let news: [talk.News] = []
+	c.news = news
+	let heads = _heads(ch, c, now)
+	if c.phase!=RUNNING { return } // who gives the token cancelled it
+	if let carrier = ch.carrier {
+		let t = carrier.open(talk.Question { path: ch.path+c.path, heads, single: c.single }, n => push(news, n))
+		c.talk = t
+		if c.single {
+			t.say(c.out[0]) // it stays, for another attempt
+			t.finish()
+		}
+	}
+}
+
+fn _begin(ch: Channel, c: Call, now: long) {
+	if c.phase==DONE { return }
+	if c.deadline!=0&&now>=c.deadline {
+		c.hushed = true
+		_finish(ch, c, talk.status(talk.DEADLINE_EXCEEDED, "deadline exceeded"))
+		return
+	}
+	if c.phase==PAUSED&&now>=c.again_at { _line_up(ch, c) }
+	if c.phase==QUEUED&&_may(ch, c) { _start(ch, c, now) }
+	if c.phase!=RUNNING||c.single { return }
+	if let t = c.talk {
+		for m in c.out { t.say(m) }
+		c.out = []
+		if c.finished&&!c.said_finish {
+			t.finish()
+			c.said_finish = true
+		}
+	}
+}
+
+// After how many ms the call is sent again, -1: never
+fn _wait(ch: Channel, c: Call, status: talk.Status) -> long {
+	let r = ch.config.retry
+	let code = status.code==talk.OK ? talk.INTERNAL : status.code // a good end without an answer
+	if !c.options.again||c.answered||c.tries>=r.most||!contains(r.on, code) { return -1 }
+	let said = talk.value(status.heads, "grpc-retry-pushback-ms")
+	return grpc_text.again(c.tries, r.first_ms, r.most_ms, r.percent, said!=none, said??"")
+}
+
+fn _ended(ch: Channel, c: Call, status: talk.Status, now: long) {
+	if c.single {
+		let wait = _wait(ch, c, status)
+		if wait>=0&&(c.deadline==0||now+wait<c.deadline) {
+			_quiet(c)
+			_leave(ch, c)
+			c.phase = PAUSED
+			c.again_at = now+wait
+			return
+		}
+		if status.code==talk.OK&&!c.answered {
+			_finish(ch, c, talk.Status { code: talk.INTERNAL, why: "unary call finished without a response message", heads: status.heads })
+			return
+		}
+	}
+	_finish(ch, c, status)
+}
+
+fn _hear(ch: Channel, c: Call, now: long) {
+	let news = copy(c.news)
+	while len(c.news)>0 { pop(c.news) } // the carrier goes on with this row
+	for n in news {
+		if c.phase!=RUNNING { return }
+		match n {
+			Heads(heads) => { if !c.single { push(ch.ready, () => _tell_heads(c, heads)) } }
+			Message(bytes) => {
+				if !c.single {
+					c.answered = true
+					push(ch.ready, () => _tell_message(ch, c, bytes))
+				} else if c.answered {
+					_finish(ch, c, talk.status(talk.INTERNAL, "unary call returned more than one message"))
+				} else {
+					c.answered = true
+					c.answer = bytes
+				}
+			}
+			End(status) => _ended(ch, c, status, now)
+		}
+	}
+}
+
+fn _tell_heads(c: Call, heads: [str]) { if !c.hushed&&!c.told { c.ears.heads(heads) } }
+
+fn _tell_message(ch: Channel, c: Call, bytes: [u8]) {
+	if c.hushed||c.told { return }
+	if !c.ears.message(bytes) { _end(ch, c, talk.status(talk.INTERNAL, "failed to parse response message")) }
+}
+
+// Goes on with the connections, the limits and the attempts, and tells what happened. A callback that calls this gets nothing.
+fn step(ch: Channel) {
+	if ch.stepping { return }
+	ch.stepping = true
+	let now = ch.config.now()
+	for i in 0..len(ch.calls) { _begin(ch, ch.calls[i], now) }
+	if let carrier = ch.carrier { carrier.step(now) }
+	for i in 0..len(ch.calls) { _hear(ch, ch.calls[i], now) }
+	var i = 0
+	while i<len(ch.ready) { // callbacks may add to them
+		let tell = ch.ready[i]
+		tell()
+		i++
+	}
+	ch.ready = []
+	ch.calls = filter(ch.calls, c => c.phase!=DONE)
+	ch.stepping = false
+}

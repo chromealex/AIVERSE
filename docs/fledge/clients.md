@@ -53,7 +53,55 @@ Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. R
 | The clocks of threads against the clock on the wall | `tools/clock_sanity.fdg`, starts with `run.py` | `tools/batching-thread-clock-sanity.cpp` |
 | Texts of a running game in the language of its player: which language, where a text is looked up, plural forms, tables | `engine/fledge/game_texts.fdg`, tests of tables `string_table_tests.fdg` | C++ of `engine/i18n/{Localization,GameLanguage,Translation,SourceStrings}.cpp`; `Localization` only holds the object |
 | `nemi_meta_service` and `nemi_meta_validate`: the services of a game for a host, the check of their definitions | `tools/programs/fledge/meta_programs.fdg` | `tools/meta/{service_main,validate}.cpp` |
+| The check of `asset-licenses.json` in `nemibuild` and in the tests | `tools/nemibuild/fledge/asset_licenses.fdg` | `checkLicenses` of `tools/nemibuild/main.cpp`, `tests/asset_license_audit.cpp` |
 | The house of `demos/sound-rooms`: walls, doors, the walk, when things sound; the bench of `demos/melting`: its shapes, what a ray meets, how much is solid | `demos/shared/fledge/{house,bench}.fdg` | The same in `House.cpp` and `Bench.cpp` |
+
+Readers of the rules of a game in `engine/fledge/game`, for the match in Fledge; nothing in C++ calls them. They share `rule_book.fdg` and give the
+rules as the systems of the match hold them: `encounters_reader`, `arsenal_reader`, `direct_control_reader`, `commerce_reader`, `career_reader`,
+`traffic_reader` (with services, citizens and gangs), `script_commands` ("commands"). `live_edits.fdg` and `rules_tuning.fdg` are the edits of a running match
+for Studio. For the end of the port: reading takes 1.5 times as long as the C++ (traffic, 60,000 rules with their JSON: 1.27 s instead of 0.83 s).
+
+## Ready, waits for its callers
+
+- `engine/data/AssetLicenses.h`: `asset_licenses.fdg` of nemibuild; the editor calls it still
+- `engine/data/ProjectKeys.h`: `project_keys.fdg`
+- `engine/data/SectionReader.h`: `section_reader.fdg`; for soft ground and heat
+- `engine/meta/Backend.cpp`: `meta_client.fdg`
+- `engine/meta/Client.cpp`: `meta_client.fdg`
+- `engine/meta/Client.h`: `meta_client.fdg`
+- `engine/meta/Service.cpp`: `meta_service.fdg`, `Service`
+- `engine/game/LiveEdits.cpp`: `live_edits.fdg`, `rules_tuning.fdg`
+- `engine/game/LiveRules.h`: `rules_tuning.fdg`
+- `engine/game/TrafficCity.cpp`: `traffic_city.fdg`, `traffic_reader.fdg`
+- `engine/game/TrafficGangs.cpp`: `traffic_gangs.fdg`, `traffic_reader.fdg`
+- `engine/game/ModesData.cpp`: `modes_setup.fdg`
+- `engine/game/MapRules.cpp`: `rules_ready.fdg`
+- `engine/game/MechData.cpp`: `rules_ready.fdg`
+- `engine/game/MechEconomy.cpp`: `story_setup.fdg`
+- `engine/game/Triggers.cpp`: `story_setup.fdg`
+- `engine/game/Sensors.cpp`: `sensor_setup.fdg`, `sensors.fdg`
+- `engine/game/Skills.cpp`: `dungeon_setup.fdg`
+- `engine/game/EnvironmentData.cpp`: `weather_setup.fdg`
+- `engine/game/RaidData.cpp`: `raid_setup.fdg`
+- `engine/game/SharedMatch.cpp`: `match_setup.fdg`, `shared_match.fdg`
+- `engine/game/TrafficCommute.cpp`: `traffic_commute.fdg`
+- `engine/game/TrafficPopulation.cpp`: `traffic_setup.fdg`, `traffic_population.fdg`
+- `engine/game/TrafficRoads.cpp`: `traffic_roads.fdg`
+- `engine/game/gen/MapGen.cpp`: `map_made.fdg`
+- `engine/assets/ui/lib/meta.lua`: `engine/ui/fledge/menus.fdg`; goes with the Lua of games
+
+## The start of a match
+
+`engine/fledge/game/match_setup.fdg`: `begin(Wish)` makes a match (`match_run.Run`) out of the texts of the rules and of the map, ready for its
+first step, with the systems of a step in their order and the parts that a save keeps by name. The parts are `*_setup.fdg` beside it; the rules themselves come from `rules_ready.fdg` (what extends, designs, the say of the map) and
+`rules_match.fdg` (out of the rows of the readers). Nothing calls it before the host of a match is Fledge.
+
+- Compared with the C++: the state of the whole match, word by word, after each of 21 parts and at the end, on every map of the 36 templates and of the games in
+  `demos`, `examples` and `tests` that begins in C++ (108 maps, seed 7): the same.
+- Not in it: `liqua`, `heat`, `ground`, `TransmuteBody` and the nature of PHYSIS of a map; the scripts, so a step stops at `waves` (rule_scripts.fdg will bring
+  them); what Lua of a game does when it is loaded (hooks of fields); components of the client on
+  things of the map (video, splats), which `Played.placed` is for; the systems of the water of seas on planets.
+- A host with a world of its own (characters, blocks) is a function in `Wish.host`; it adds its systems itself.
 
 ## View scripts
 

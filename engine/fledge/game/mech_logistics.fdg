@@ -1,5 +1,6 @@
 use game/command
 use game/components
+use game/digest
 use game/events
 use game/game
 use game/game_core
@@ -329,6 +330,19 @@ fn mech_tick_logistics(g: game.Game) {
 			let at = res
 			it.out[at] -= amount
 			break
+		}
+	}
+}
+
+fn hash_logistics(g: game.Game, h: digest.Hasher) {
+	let m = game_core.state(g).mech
+	digest.narrow(h, 0x10C1)
+	for c in 0..len(m.belt_res) {
+		if m.belt_res[c]>=0 {
+			digest.narrow(h, c)
+			digest.signed_narrow(h, m.belt_res[c])
+			digest.number(h, m.belt_amt[c])
+			digest.number(h, m.belt_prog[c])
 		}
 	}
 }

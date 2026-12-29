@@ -42,9 +42,9 @@
 #include "engine/view/AppearanceAuthoringService.h"
 #include "engine/view/AppearanceAssetRegistry.h"
 #include "engine/render/RenderDeviceLifetime.h"
-#include "engine/render/ImGuiLayer.h"
+#include "engine/render/FlatDraw.h"
+#include "engine/render/FlatWindow.h"
 #include "engine/i18n/Localization.h"
-#include "imgui.h"
 #include "engine/audio/Audio.h"
 #include "engine/platform/EngineDir.h"
 #include <fstream>
@@ -80,7 +80,7 @@ struct App {
     platform::ContentReader contentReader;
     render::GeometryScene staticGeometry;
     roads::RoadView roads;bool hasRoads=false;   // map "roadNetwork": the shared spline road view (engine/roads, docs/roads.md)
-    render::Renderer3D renderer;render::ImGuiLayer gui;render::Mesh cube;
+    render::Renderer3D renderer;render::FlatWindow over;render::Mesh cube;
     fx::SpectraFxSceneHost fxScene;
     // Shared data-driven entity effects: rule per selector set, and the last
     // shot/hit counters per character life to turn them into cues.
@@ -324,11 +324,11 @@ struct App {
         namespace hp=platform::haptics;
         hp::Settings s=hp::system().settings();
         bool save=false;
-        save|=ImGui::Checkbox("Vibration",&s.enabled);ImGui::SameLine();
-        save|=ImGui::Checkbox("Gamepad",&s.gamepad);ImGui::SameLine();
-        save|=ImGui::Checkbox("Phone",&s.phone);
-        if(ImGui::SliderFloat("Vibration strength",&s.strength,0.0f,2.0f,"%.2f"))hp::system().setSettings(s);
-        save|=ImGui::IsItemDeactivatedAfterEdit();
+        save|=over.check("Vibration",&s.enabled);over.sameLine();
+        save|=over.check("Gamepad",&s.gamepad);over.sameLine();
+        save|=over.check("Phone",&s.phone);
+        if(over.slider("Vibration strength",&s.strength,0.0f,2.0f,"%.2f"))hp::system().setSettings(s);
+        save|=over.item().left;
         if(save){
             hp::system().setSettings(s);
             if(userProfiles.setHaptics(0,s,&settingsError)){settingsError.clear();platform::syncUserData();}
@@ -342,67 +342,62 @@ struct App {
     // Presentation-only in-game rebinding. Authored actions.json is never changed by players.
     void drawInputSettings() {
         if(!settingsOpen)return;
-        ImGui::SetNextWindowSize({600,570},ImGuiCond_FirstUseEver);
-        if(!ImGui::Begin("InputFlow Settings (F10)",&settingsOpen)){
-            ImGui::End();return;
-        }
-        ImGui::TextWrapped("Click Rebind, then press a keyboard key or mouse/gamepad button. "
+        over.nextSize(600,570,true);
+        if(over.begin("InputFlow Settings (F10)",over.Closes))drawBindings();
+        if(over.end())settingsOpen=false;
+        if(!settingsOpen)rebindMapping=0;
+    }
+    void drawBindings() {
+        over.wrapped("Click Rebind, then press a keyboard key or mouse/gamepad button. "
                            "Overrides are saved per player and project; Escape cancels capture.");
-        if(ImGui::Button("Resume (click viewport to capture mouse)")){
+        if(over.button("Resume (click viewport to capture mouse)")){
             settingsOpen=false;rebindMapping=0;
         }
-        ImGui::SameLine();
-        if(ImGui::Button("Restore project defaults")){
+        over.sameLine();
+        if(over.button("Restore project defaults")){
             if(userProfiles.reset(0,actions,projectActions,&settingsError)){
                 settingsError.clear();
                 rebindMapping=0;
                 platform::syncUserData();
             }
         }
+        static const std::string policies[]{"Allow duplicate","Reject duplicate","Swap keys"};
         int policy=int(rebindPolicy);
-        if(ImGui::Combo("Binding conflicts",&policy,
-                        "Allow duplicate\0Reject duplicate\0Swap keys\0\0"))
+        if(over.list("Binding conflicts",&policy,policies))
             rebindPolicy=ein::RebindPolicy(policy);
         drawHapticSettings();
-        if(!settingsError.empty())ImGui::TextWrapped("Input: %s",settingsError.c_str());
+        if(!settingsError.empty())over.wrapped("Input: "+settingsError);
         const auto conflicts=actions.conflicts();
-        if(!conflicts.empty() && ImGui::CollapsingHeader("Detected conflicts")) {
+        if(!conflicts.empty() && over.header("Detected conflicts")) {
             for(const auto& c:conflicts) {
-                ImGui::TextWrapped("%s:%s / %s:%s %s",c.higherContext.c_str(),
-                    c.higherAction.c_str(),c.lowerContext.c_str(),
-                    c.lowerAction.c_str(),c.shadowed?"(shadowed)":"(shared)");
+                over.wrapped(c.higherContext+":"+c.higherAction+" / "+c.lowerContext+":"+c.lowerAction+(c.shadowed?" (shadowed)":" (shared)"));
             }
         }
-        ImGui::Separator();
-        if(ImGui::BeginChild("##bindings")) {
-            for(const auto& name:actions.registeredContexts()) {
-                const auto* context=actions.context(name);
-                if(!context)continue;
-                const std::string header=name+(actions.isContextActive(name)?" (active)":" (inactive)");
-                if(!ImGui::CollapsingHeader(header.c_str(),ImGuiTreeNodeFlags_DefaultOpen))continue;
-                for(const auto& mapping:context->mappings) {
-                    ImGui::PushID(name.c_str());
-                    ImGui::PushID(int(mapping.id)); // stable mapping id for runtime profile
-                    const auto binding=platform::inputflow_config::detail::writeControl(mapping.control).dump(0);
-                    ImGui::Text("%s  %s",mapping.action.c_str(),binding.c_str());
-                    ImGui::SameLine();
-                    if(ImGui::SmallButton("Rebind")){
-                        rebindContext=name;rebindMapping=mapping.id;settingsError.clear();
-                    }
-                    if(rebindMapping==mapping.id&&rebindContext==name) {
-                        ImGui::TextDisabled("Waiting for key / mouse / gamepad...");
-                    }
-                    for(const auto& sibling:context->mappings)
-                        if(sibling.id!=mapping.id&&sibling.control==mapping.control)
-                            ImGui::TextDisabled("Conflict: another action uses this control.");
-                    ImGui::PopID();
-                    ImGui::PopID();
+        over.separator();
+        for(const auto& name:actions.registeredContexts()) {
+            const auto* context=actions.context(name);
+            if(!context)continue;
+            const std::string header=name+(actions.isContextActive(name)?" (active)":" (inactive)");
+            if(!over.header(header,true))continue;
+            for(const auto& mapping:context->mappings) {
+                over.push(name);
+                over.push(int(mapping.id)); // stable mapping id for runtime profile
+                const auto binding=platform::inputflow_config::detail::writeControl(mapping.control).dump(0);
+                over.label(mapping.action+"  "+binding);
+                over.sameLine();
+                if(over.smallButton("Rebind")){
+                    rebindContext=name;rebindMapping=mapping.id;settingsError.clear();
                 }
+                if(rebindMapping==mapping.id&&rebindContext==name) {
+                    over.dim("Waiting for key / mouse / gamepad...");
+                }
+                for(const auto& sibling:context->mappings)
+                    if(sibling.id!=mapping.id&&sibling.control==mapping.control)
+                        over.dim("Conflict: another action uses this control.");
+                over.pop();
+                over.pop();
             }
         }
-        ImGui::EndChild();
-        ImGui::End();
-        if(!settingsOpen)rebindMapping=0;
     }
     bool finishRebind(ein::Control control){
         if(!rebindMapping)return false;
@@ -449,7 +444,7 @@ struct App {
             roads.init(device,rules["roadTypes"],[this](const std::string& path,std::string& text){return platform::readContentFile(projectRoot+"/"+path,text);});
             roads.setMap(map);hasRoads=true;
         }
-        gui.init(device,"engine/fonts/ui.ttf",17);
+        over.init(device,"engine/fonts/ui.ttf",17);
         render::MeshBuilder builder;builder.color(render::rgba(255,255,255)).box({0,0.5f,0},{1,1,1});cube=builder.upload(device);
         loadAnimatedCharacter(device);
         lang.load([](const auto& path,auto& out){return platform::readContentFile(path,out);},"en",{"engine/lang"});
@@ -897,7 +892,7 @@ struct App {
     }
     void event(const platform::Event& e) {
         using E=platform::EventType; using K=platform::Key;
-        gui.handleEvent(e);
+        over.handleEvent(e);
         if(e.type==E::KeyDown&&e.key==K::F10&&!e.repeat){
             settingsOpen=!settingsOpen;
             rebindMapping=0;
@@ -1036,7 +1031,7 @@ struct App {
         // GPU query belongs to this FPS frame's command buffer. Unsupported
         // backends transparently use measured CPU callback time only.
         horizonFrameTiming.begin(device,streamedScene.get());
-        gui.newFrame(dt);
+        over.newFrame();
         auto actor=client->predicted();viewTime+=dt;
         presentHaptics(std::clamp(dt,0.0,0.25),actor);
         updateCharacterAnimations(dt,actor);
@@ -1309,8 +1304,7 @@ struct App {
         if(fxOriginReady) fxScene.render(renderer.lighting,renderer.viewProj(),cam,&renderer);
         const auto safe=platform::safeAreaInsets();
         const bool emptyStatus=touch.active()&&client->ready()&&client->connected()&&client->snapshot().race.enabled&&!client->snapshot().winner;   // buttons instead of the key list
-        ImGui::SetNextWindowPos({16+safe.left,16+safe.top});ImGui::SetNextWindowBgAlpha(0.65f);
-        ImGui::Begin("##fps",nullptr,(emptyStatus?ImGuiWindowFlags_NoBackground:0)|ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoInputs);
+        over.openPanel(16+safe.left,16+safe.top,emptyStatus?0.f:0.65f);
         {
             const auto& snap=client->snapshot();
             nemi::fledge::screen::Panel p;
@@ -1324,29 +1318,28 @@ struct App {
             p.reloading=actor.reloadUntil!=0;p.systems=config.systems.enabled;p.downed=actor.downed;{const auto* bag=actions.state("ShowInventory");p.bag=bag&&bag->active;}p.bombs=config.mode=="bomb";
             std::vector<int32_t> bag;
             if(p.bag)for(const auto& item:actor.bag){bag.push_back(int(item.type));bag.push_back(int(item.count));}
-            actor::view::drawPanel(lang,nemi::fledge::screen::panel(p,bag),[&](int i){return lang.tr(config.weapons[size_t(i)].nameKey);},[&](const std::string& text){
+            actor::view::drawPanel(over,lang,nemi::fledge::screen::panel(p,bag),[&](int i){return lang.tr(config.weapons[size_t(i)].nameKey);},[&](const std::string& text){
                 // room for the weapon buttons: the widest line ends before the first one
-                ImGui::SetWindowFontScale(1);   // it persists between frames; measure unscaled
-                const float room=touch.topRowLeft()-8-(16+safe.left)-2*ImGui::GetStyle().WindowPadding.x;
-                ImGui::SetWindowFontScale(std::clamp(room/std::max(1.f,ImGui::CalcTextSize(text.c_str()).x),0.45f,0.7f));
+                const float room=touch.topRowLeft()-8-(16+safe.left)-24;
+                return std::clamp(room/std::max(1.f,over.textSize(over.fontSize(),text).x),0.45f,0.7f);
             });
         }
         if(characterModel && characterAnimationStatsEnabled) {
-            ImGui::Text("MotionWeave: %s (%zu visible)",
+            char line[200];const auto show=[&](const char* format,auto... with){std::snprintf(line,sizeof line,format,with...);over.row(line);};
+            show("MotionWeave: %s (%zu visible)",
                 characterBakedCrowd?"GPU baked":"CPU graph",
                 backendOptions.visibleActors);
             if(!characterBakedCrowd) {
-                ImGui::Text("Workers %zu | Safe %zu | Callback %zu | Jobs %zu",
+                show("Workers %zu | Safe %zu | Callback %zu | Jobs %zu",
                     lastAnimationStats.workerThreads,lastAnimationStats.parallelEntities,
                     lastAnimationStats.serialEntities,lastAnimationStats.batches);
-                ImGui::Text("Pose %.3fms | Callback %.3fms | Est. work %zu",
+                show("Pose %.3fms | Callback %.3fms | Est. work %zu",
                     lastAnimationStats.workerPhaseMs,lastAnimationStats.serialPhaseMs,
                     lastAnimationStats.estimatedSafeCost);
             }
         }
-        ImGui::End();
-        drawInputSettings();
-        if(grid.active())grid.drawOverlays(cam,float(platform::windowWidth()),float(platform::windowHeight()));
+        over.closePanel();
+        if(grid.active())grid.drawOverlays(over,cam,float(platform::windowWidth()),float(platform::windowHeight()));
         {   // no crosshair and no weapon while racing at the wheel
             nemi::fledge::screen::Hand hand;const auto tick=client->snapshot().tick;
             hand.time=viewTime;hand.flash=float(feeling.flash);hand.hit=feeling.hit>0;hand.riding=actor.vehicle&&client->snapshot().race.enabled;hand.aim=(hands.held&aimBit)!=0;
@@ -1355,11 +1348,12 @@ struct App {
             for(const auto& cloud:client->snapshot().projectiles)
                 hand.smoke|=cloud.kind==4&&(actor.pos-cloud.pos).lengthSq()<config.systems.smokeRadius*config.systems.smokeRadius;
             if(actor.blindUntil>tick)hand.blind=std::min(1.f,float(actor.blindUntil-tick)/float(std::max(1u,config.systems.flashTicks)));
-            actor::view::drawScreen(lang,hand,client->snapshot().lastStanding,actor,config);
+            actor::view::drawScreen(over,lang,hand,client->snapshot().lastStanding,actor,config);
         }
-        ui::drawRaceHud(lang,client->snapshot().race,client->snapshot().tick,config.tickRate,safe,touch.active()?touch.stickTop()-6:0.f);
-        if(!settingsOpen)touch.draw();
-        gui.render();device.endPass();device.endFrame();
+        ui::drawRaceHud(over,lang,client->snapshot().race,client->snapshot().tick,config.tickRate,safe,touch.active()?touch.stickTop()-6:0.f);
+        const bool settings=settingsOpen;
+        if(settings)drawInputSettings();else touch.draw(over);
+        over.render();device.endPass();device.endFrame();
         horizonFrameTiming.finish(streamedScene.get(),frameStarted);
     }
     void shutdown(gfx::Device& device) {
@@ -1388,7 +1382,7 @@ struct App {
         staticGeometry.shutdown(device);
         if(hasRoads)roads.shutdown(device);
         platform::setPointerLock(false);
-        audio.shutdown();gui.shutdown();renderer.shutdown();
+        audio.shutdown();over.shutdown();renderer.shutdown();
         device.destroyBuffer(cube.vb);
         device.destroyBuffer(cube.ib);
         // gfx::Device is still alive: all known FPS device allocations have
@@ -1423,9 +1417,8 @@ void openLocalAuthority(App& app) {
 }
 struct ActorViewScope {
     platform::HostedView* previous=platform::hostedView();
-    ImGuiContext* context=ImGui::GetCurrentContext();
     explicit ActorViewScope(platform::HostedView& view){platform::setHostedView(&view);}
-    ~ActorViewScope(){platform::setHostedView(previous);ImGui::SetCurrentContext(context);}
+    ~ActorViewScope(){platform::setHostedView(previous);}
 };
 class StudioActorClient final : public client::HostedActorClient {
 public:

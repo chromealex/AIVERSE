@@ -1,0 +1,138 @@
+// How the windows of Studio write down what their actions are bound to (engine/fledge/input_names.fdg), and how they take on other controls that a
+// person chose.
+use input_file as file
+use input_flow as flow
+use input_hands as hands
+use input_names as names
+
+// Keys (Key in engine/platform/Platform.h); letters are 1 to 26, digits 27 to 36, F1 to F12 60 to 71.
+const KEY_A = 1
+const KEY_D = 4
+const KEY_E = 5
+const KEY_F = 6
+const KEY_Q = 17
+const KEY_R = 18
+const KEY_S = 19
+const KEY_W = 23
+const KEY_Y = 25
+const KEY_Z = 26
+const DIGIT_0 = 27
+const DIGIT_9 = 36
+const ESCAPE = 37
+const BACKSPACE = 40
+const DELETE = 41
+const INSERT = 42
+const LEFT = 44
+const RIGHT = 45
+const UP = 46
+const DOWN = 47
+const HOME = 48
+const LEFT_SHIFT = 52
+const RIGHT_SHIFT = 53
+const LEFT_CTRL = 54
+const RIGHT_CTRL = 55
+const LEFT_ALT = 56
+const LEFT_SUPER = 58
+const RIGHT_SUPER = 59
+const F1 = 60
+const F2 = 61
+const F12 = 71
+const MINUS = 72
+const EQUAL = 73
+const KEYS = 83
+
+// The buttons of a mouse and the wheel.
+const MAIN = 0
+const SECOND = 1
+const MIDDLE = 2
+
+fn def(f: names.Flow, actions: [str], type: int) { for name in actions { names.define(f, file.Action { name, type, modifiers: [], triggers: [] }) } }
+
+fn swap() -> file.Modifier = file.modifier(file.SWIZZLE, 0.1)
+
+// The first number becomes the third.
+fn ahead() -> file.Modifier {
+	let m = swap()
+	m.from_x = 1
+	m.from_y = 2
+	m.from_z = 0
+	return m
+}
+
+fn negate() -> file.Modifier = file.modifier(file.NEGATE, 0.1)
+
+fn scale(by: f32) -> file.Modifier {
+	let m = file.modifier(file._SCALE, 0.1)
+	m.x = by
+	m.y = by
+	m.z = by
+	return m
+}
+
+fn normalize() -> file.Modifier = file.modifier(flow._NORMALIZE, 0.1)
+
+fn _when(kind: int, action: str) -> file.Trigger = file.Trigger { kind, seconds: 0.0, action }
+
+fn pressed() -> file.Trigger = _when(flow._PRESSED, "")
+
+fn released() -> file.Trigger = _when(flow._RELEASED, "")
+
+fn with(action: str) -> file.Trigger = _when(flow._CHORD, action)
+
+fn without(action: str) -> file.Trigger = _when(flow._NOT_CHORD, action)
+
+// `id` 0: nobody gives it another control.
+fn bind(id: long, action: str, c: file.Control, modifiers: [file.Modifier], triggers: [file.Trigger], consume: bool) -> file.Binding =
+	file.Binding { id, action, control: c, modifiers, triggers, consume }
+
+fn key(k: int) -> file.Control = names.control(hands.KEYBOARD, k, 0)
+
+fn button(b: int) -> file.Control = names.control(hands.MOUSE_BUTTON, b, 0)
+
+fn axis(a: int) -> file.Control = names.control(hands.MOUSE_AXIS, a, 0)
+
+fn wheel() -> file.Control = names.control(hands.WHEEL, 1, 0)
+
+fn touch(code, finger: int) -> file.Control = names.control(hands.TOUCH, code, finger)
+
+// Both ways of the mouse.
+fn both(out: [file.Binding], id: long, action: str, triggers: [file.Trigger]) {
+	push(out, bind(id, action, axis(0), [], triggers, false))
+	push(out, bind(id>0 ? id+1 : 0, action, axis(1), [swap()], triggers, false))
+}
+
+fn context(name: str, bindings: [file.Binding]) -> file.Context = file.Context { name, priority: 0, active: false, bindings }
+
+// Gives other controls to bindings; nothing changes if one of them is unknown.
+fn apply(f: names.Flow, all: [file.Rebound]) -> bool {
+	for r in all {
+		if !has(f.contexts, r.context)||!any(f.contexts[r.context].bindings, b => b.id==r.id) { return false }
+	}
+	for r in all { if !names.rebind(f, r.context, r.id, r.control, flow.ALLOW) { return false } }
+	return true
+}
+
+fn is_letter(k: int) -> bool = k>=KEY_A&&k<=KEY_Z
+
+fn differ(keys: [int]) -> bool {
+	let seen: {int: bool} = {}
+	for k in keys {
+		if has(seen, k) { return false }
+		seen[k] = true
+	}
+	return true
+}
+
+fn moves(v: flow.InputAmount) -> bool = flow._moved(v)
+
+fn add(a, b: flow.InputAmount) -> flow.InputAmount = flow.InputAmount { x: a.x+b.x, y: a.y+b.y, z: a.z+b.z }
+
+// The keys and the buttons (first 1, second 2, middle 4) that are held in a sample.
+fn hold(f: names.Flow, keys: [bool], buttons: int) {
+	for i in 1..len(keys) { names.set(f, key(i), keys[i] ? 1.0 : 0.0) }
+	for i in 0..3 { names.set(f, button(i), buttons>>i&1!=0 ? 1.0 : 0.0) }
+}
+
+fn finite(v: f64) -> bool = v-v==0.0
+
+fn bounded(v, limit: f64) -> bool = finite(v)&&abs(v)<=limit

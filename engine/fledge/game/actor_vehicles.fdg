@@ -1,0 +1,634 @@
+// Vehicles with a type and races in a match of people (engine/actor/ActorVehicles.cpp): the ground under the wheels, the walls of the map, who sits
+// where, the keys of the driver. How a vehicle moves and what a race is stands in vehicle_host.fdg and below it, one for all hosts.
+// The driver steers, the others in the car may shoot. A car that is destroyed throws out and kills those inside.
+use game/actor_host as host
+use game/actor_people
+use game/actor_regions
+use game/actor_play
+use game/actor_rules
+use game/actor_standing
+use game/fnv_sum
+use game/match_objectives
+use game/num
+use game/pairs
+use game/pools
+use game/race_course
+use game/race_files
+use game/race_session
+use game/vec
+use game/vehicle_controllers as cars
+use game/vehicle_files
+use game/vehicle_host
+use game/vehicle_race
+use game/vehicle_rules
+use game/vehicle_seats as seats
+use game/vehicle_surfaces as surfaces
+use game/vehicles
+use archive
+use game_rows as doc
+use match_map
+use match_people as m
+use race as engine_race
+use road_grip
+use rules_doc as rules
+use vehicle as engine_vehicle
+use vehicle_harm
+use vehicle_seats as engine_seats
+
+struct Rides {
+	rules: vehicles.DriveRules
+	zones: [surfaces.VehicleSurfaceZone]
+	tagged: {long: long} // solids that say what they are made of
+	race: vehicle_race.VehicleRace?
+	told: {long: cars.VehicleTelemetry} // by the index of the car, for the view only
+}
+
+fn nothing() -> Rides = Rides { rules: vehicles.new_drive_rules(), zones: [], tagged: {}, race: none, told: {} }
+
+// ---- the beginning ----
+
+fn _type(id: long, k: vehicle_files.Kind) -> vehicles.VehicleType = vehicles.VehicleType { type_: id, length: num.of(4), width: num.of(2), def: k.def, seats: k.seats }
+
+fn _key(b: rules.Book[num.Num], key: str) -> doc.At = rules.at(b, doc.At { row: 0 }, key)
+
+fn begin(h: host.Host, b: rules.Book[num.Num]) -> ! {
+	let r = h.rides
+	let typed = h.rules.vehicles!=""
+	var grid = false
+	if let s = h.shared { grid = s.grid_vehicles }
+	if grid&&typed { fail("actor.vehicleTypes: rules \"driving\" already drives the vehicles of this match; use one of them") }
+	if typed {
+		// A hard crash costs ten for each metre a second above eight.
+		let kinds = vehicle_files.read_kinds(h.rules.vehicles)?
+		r.rules.enabled = true
+		r.rules.meters_per_cell = num.of(1)
+		r.rules.crash_min_speed = num.of(8)
+		r.rules.crash_damage = num.of(10)
+		r.rules.restitution = num.zero()
+		r.rules.surfaces = kinds.surfaces
+		r.rules.vehicles = map(kinds.all, k => _type(k.id, k))
+	}
+	let zones = _key(b, "surfaces")
+	if zones.row>=0&&!grid {
+		if !typed { fail("actor map surfaces: requires fps.vehicleTypes") }
+		r.zones = vehicle_files.read_zones(rules.json(b, zones), "actor map surfaces", r.rules.surfaces)?
+	}
+	let boxes = actor_rules.book(rules.json(b, _key(b, "colliders")))?
+	match_map.surfaces(boxes, typed, name => vehicle_files.surface_id(r.rules.surfaces, name), (first, many, id) => _tag(r, first, many, id))?
+	let list = _key(b, "vehicles")
+	if list.row<0 { return }
+	let n = [num.zero()]
+	let rows = host.rows_of_cars(h)
+	let all = actor_rules.book(rules.json(b, list))?
+	match_map.rides(all, len(rows), typed, n, id => vehicle_rules.type_(r.rules, id)!=none, (i, id) => _add(h, rows[i], id, n[0]))?
+}
+
+fn _tag(r: Rides, first: long, many: int, id: long) { for k in 0..many { r.tagged[(first+k)&4294967295] = id } }
+
+fn _add(h: host.Host, row: int, id: long, yaw: num.Num) {
+	h.cars.n[row*m.CAR+m.C_YAW] = yaw
+	vehicles.add_vehicle(h.g, h.cars.owner[row], pairs.the(vehicle_rules.type_(h.rides.rules, id)), host.car_pos(h.cars, row), yaw)
+}
+
+// ---- rows ----
+
+fn _row(h: host.Host, e: pools.Entity) -> int = pairs.place_where(h.cars.owner, o => o==e)
+fn _health(h: host.Host, e: pools.Entity) -> int = host.car_health(h.cars, _row(h, e))
+fn _drive(h: host.Host, row: int) -> vehicles.VehicleDrive? = row>=0 ? vehicles.drive_of(h.g, h.cars.owner[row]) : none
+fn _of(h: host.Host, d: vehicles.VehicleDrive) -> vehicles.VehicleType = pairs.the(vehicle_rules.type_(h.rides.rules, d.type_))
+
+fn _move(h: host.Host, row: int, d: vehicles.VehicleDrive) {
+	actor_people.put(h.cars.n, row*m.CAR+m.C_AT, d.controller.position)
+	actor_people.put(h.cars.n, row*m.CAR+m.C_VELOCITY, d.controller.velocity)
+	h.cars.n[row*m.CAR+m.C_YAW] = d.controller.yaw
+}
+
+fn _still(h: host.Host, row: int) { actor_people.put(h.cars.n, row*m.CAR+m.C_VELOCITY, vec.new_v3()) }
+
+fn at_car(s: cars.VehicleState, local: vec.V3) -> vec.V3 {
+	let out = array(3, num.zero())
+	vehicle_harm.world(s.position.x, s.position.y, s.position.z, s.yaw, [local.x, local.y, local.z], 0, out, 0)
+	return actor_people.three(out, 0)
+}
+
+fn seat_of(s: seats.VehicleSeatState, who: long) -> long {
+	for seat in pairs.in_order_of_keys(s.occupants) { if s.occupants[seat]==who { return seat } }
+	return 0
+}
+
+fn _driver_seat(d: seats.VehicleSeatsDef) -> seats.VehicleSeatDef? {
+	for s in d.seats { if s.role==seats.VehicleSeatRole.Driver { return s } }
+	return none
+}
+
+fn _driver(d: seats.VehicleSeatsDef, s: seats.VehicleSeatState) -> int {
+	for x in d.seats { if x.role==seats.VehicleSeatRole.Driver&&has(s.occupants, x.id) { return int(s.occupants[x.id]) } }
+	return 0
+}
+
+// Those in the car go with it.
+fn _carry(h: host.Host, d: vehicles.VehicleDrive, velocity: vec.V3, stands: bool) {
+	let p = h.people
+	let t = _of(h, d)
+	for seat in pairs.in_order_of_keys(d.seats.occupants) {
+		let who = d.seats.occupants[seat]
+		if who<=0||who>p.count { continue }
+		let k = int(who)
+		for s in t.seats.seats { if s.id==seat { actor_people.set_pos(p, k, at_car(d.controller, s.entry)+host.up(num.ratio(1, 2))) } }
+		actor_people.set_velocity(p, k, velocity)
+		if stands { actor_people.set_mark(p, k, m.GROUNDED, true) }
+		actor_regions.person_moved(h, k)
+	}
+}
+
+// Sent somewhere else with all in it: it looks where it looked, and stands.
+fn put_down(h: host.Host, row: int, to: vec.V3) {
+	let d = pairs.the(_drive(h, row))
+	let c = cars.clone_vehicle_state(d.controller)
+	cars.respawn_vehicle(_of(h, d).def, c, to, c.yaw)
+	if !sound_state(c) { pairs.stop("typed vehicle region commit failed: destination cannot be represented by vehicle state") }
+	d.controller = c
+	_move(h, row, d)
+	_carry(h, d, c.velocity, true)
+	let grid = h.g.vehicle_occupant
+	for i in 0..len(grid.owner) {
+		if grid.data[i].vehicle!=h.cars.owner[row] { continue }
+		grid.data[i] = vehicles.VehicleOccupant {
+			vehicle: h.cars.owner[row], type_: d.type_, position: c.position, yaw: c.yaw, speed: cars.vehicle_forward_speed(c), deck: d.deck
+		}
+	}
+}
+
+// ---- what the steps ask ----
+
+fn _binding(h: host.Host) -> vehicle_host.Binding {
+	return vehicle_host.Binding {
+		active: (e, d) => true, bot_pedals: (e, d, to) => false, driver_pedals: (e, d, to) => _drives(h, e, d, to), parked: (e, d) => _parked(),
+		controllable: (e, d) => d.player!=0&&_health(h, e)>0, ground: (e, d) => _ground(h, d), sweep: (e, d, step, hit) => _sweep(h, e, d, step, hit),
+		stepped: (e, d, step) => _told(h, e, step), placed: (e, d) => _placed(h, e, d), damage: (e, much, by, owner) => _harm(h, e, much),
+		place_on_grid: (i, e, d, slot) => _on_grid(h, d, slot), seat: (i, e, d) => _seat(h, i, e, d), pedals: (i, e, d) => driver_input(h, i+1),
+		wants_respawn: (i, e, d) => _health(h, e)<=0||d.controller.position.y<num.of(-50), respawned: (i, e, d) => _back(h, e, d), race_over: who => _over(h, who)
+	}
+}
+
+fn _parked() -> cars.VehicleInput {
+	let i = cars.new_vehicle_input()
+	i.brake = num.of(1)
+	return i
+}
+
+fn _told(h: host.Host, e: pools.Entity, step: cars.VehicleStepResult) { h.rides.told[e.index] = step.telemetry }
+
+fn _drives(h: host.Host, e: pools.Entity, d: vehicles.VehicleDrive, to: cars.VehicleInput) -> bool {
+	if d.player==0||_health(h, e)<=0 { return false }
+	cars.become_vehicle_input(to, driver_input(h, d.player))
+	return true
+}
+
+// Ahead and back are throttle and brake, a jump is the handbrake, looking up and down is for what flies; old keys are let go.
+fn driver_input(h: host.Host, k: int) -> cars.VehicleInput {
+	let p = h.people
+	let out = cars.new_vehicle_input()
+	if h.g.tick-actor_people.as_long(actor_people.key(p, k, m.I_LAST))>h.rules.timeout { return out }
+	let n = array(5, num.zero())
+	engine_vehicle.axes(n, num.ratio(actor_people.key(p, k, m.I_AHEAD), 1000), num.ratio(actor_people.key(p, k, m.I_ASIDE), 1000), actor_people.key_pitch(p, k))
+	out.throttle = n[0]
+	out.brake = n[1]
+	out.steer = n[2]
+	out.pitch = n[3]
+	out.yaw = n[4]
+	out.handbrake = actor_people.key(p, k, m.I_KEYS)&m.JUMP!=0
+	return out
+}
+
+fn _made_of(r: Rides, id: long, other: long) -> long = has(r.tagged, id&4294967295) ? r.tagged[id&4294967295] : other
+
+fn _ground(h: host.Host, d: vehicles.VehicleDrive) -> cars.VehicleContacts {
+	let r = h.rides
+	let at = d.controller.position
+	let from = at+host.up(num.of(2))
+	let dot = vec.new_v3()
+	let k = cars.new_vehicle_contacts()
+	let hit = host.cast(h, from, host.up(num.of(-64)), dot)
+	var base: long = 0
+	k.ground_normal = host.up(num.of(1))
+	if let x = hit {
+		k.ground_height = from.y-num.of(64)*x.part
+		if num.zero()<x.normal.y { k.ground_normal = host.of_three(x.normal) }
+		base = _made_of(r, x.id, 0)
+	} else { k.ground_height = actor_standing.ground(h, at) }
+	k.grounded = at.y<=k.ground_height+num.ratio(1, 10)
+	let t = _of(h, d)
+	if t.def.kind!=cars.VehicleKind.Wheeled { return k }
+	let springs = cars.enabled(t.def.wheeled.suspension)
+	if len(r.zones)==0&&len(r.tagged)==0&&!springs { return k }
+	// Each wheel for itself: what is under it, zones before solids, and with springs how high.
+	let places: [num.Num] = []
+	let what: [long] = []
+	for z in r.zones {
+		for v in [z.min_x, z.min_z, z.max_x, z.max_z, num.zero()] { push(places, v) }
+		for v in [long(0), 0, 0, 0, z.surface] { push(what, v) }
+	}
+	let ids = map(r.rules.surfaces.surfaces, s => s.id)
+	for w in t.def.wheeled.wheels {
+		let c = cars.new_vehicle_wheel_contact()
+		c.grounded = k.grounded
+		var surface = base
+		let p = at_car(d.controller, vec.V3 { x: w.offset.x, y: num.zero(), z: w.offset.z })
+		if springs&&k.grounded {
+			let top = vec.V3 { x: p.x, y: k.ground_height+num.of(1), z: p.z }
+			if let x = host.cast(h, top, host.up(num.of(-2)), dot) {
+				c.height = num.within(top.y-num.of(2)*x.part-k.ground_height, num.of(-1), num.of(1))
+				surface = _made_of(r, x.id, surface)
+			} else { c.grounded = false } // hangs over an edge
+		}
+		surfaces.apply_surface(road_grip.found(ids, 1, road_grip.at(places, what, p.x, p.z, surface)), r.rules.surfaces, c)
+		push(k.wheels, c)
+	}
+	return k
+}
+
+fn _sweep(h: host.Host, e: pools.Entity, d: vehicles.VehicleDrive, step: cars.VehicleStepResult, hit: fn(vehicles.VehicleSweep)) {
+	let before = step.from
+	let way = vec.V3 { x: d.controller.position.x-before.x, y: num.zero(), z: d.controller.position.z-before.z }
+	if let x = host.cast(h, before+host.up(num.of(1)), way, vec.V3 { x: num.of(1), y: num.ratio(1, 2), z: num.of(2) }) {
+		if x.normal.y<num.ratio(1, 2) {
+			let stop = before+way*num.most(num.zero(), x.part-num.ratio(1, 100))
+			let s = vehicles.new_vehicle_sweep()
+			s.hit = true
+			s.impact = cars.vehicle_resolve_collision(d.controller, vec.V3 { x: stop.x, y: d.controller.position.y, z: stop.z }, host.of_three(x.normal), num.zero())
+			hit(s)
+		}
+	}
+	if h.rules.bounce>=num.zero() { _meet(h, e, d, hit) }
+	let limit = h.rules.limit
+	let at = d.controller.position
+	d.controller.position = vec.V3 { x: num.within(at.x, -limit, limit), y: at.y, z: num.within(at.z, -limit, limit) }
+}
+
+// Car against car: each is three circles along its length. The deepest of them moves both apart by half and gives on the speed (cars of
+// different heights, as on a ramp above a road, pass).
+fn _meet(h: host.Host, e: pools.Entity, d: vehicles.VehicleDrive, hit: fn(vehicles.VehicleSweep)) {
+	let t = _of(h, d)
+	let r = num.part(t.width, 2)
+	let half = num.most(num.part(t.length, 2)-r, num.zero())
+	let out = vehicles.new_vehicle_sweep()
+	for o in vehicles.vehicle_entities(h.g) {
+		if o==e { continue }
+		let row = _row(h, o)
+		let od = pairs.the(vehicles.drive_of(h.g, o))
+		if host.car_health(h.cars, row)<=0 { continue }
+		let ot = _of(h, od)
+		let or = num.part(ot.width, 2)
+		let ohalf = num.most(num.part(ot.length, 2)-or, num.zero())
+		let a = d.controller
+		let b = od.controller
+		if num.size(a.position.y-b.position.y)>num.of(2) { continue }
+		let way = vec.ground(a.position)-vec.ground(b.position)
+		let reach = half+r+ohalf+or
+		if num.size(way.x)>reach||num.size(way.y)>reach||vec.square2(way)>=reach*reach { continue }
+		let fa = cars.forward(a.yaw)
+		let fb = cars.forward(b.yaw)
+		var deepest = num.zero()
+		var normal = vec.new_v3()
+		for oa in [-half, num.zero(), half] {
+			for ob in [-ohalf, num.zero(), ohalf] {
+				let v = way+fa*oa-fb*ob
+				let far = vec.length2(v)
+				if far>=r+or||r+or-far<=deepest { continue }
+				deepest = r+or-far
+				normal = num.zero()<far ? vec.V3 { x: v.x/far, y: num.zero(), z: v.y/far } : vec.V3 { x: -fa.x, y: num.zero(), z: -fa.y }
+			}
+		}
+		if deepest<=num.zero() { continue }
+		let shift = normal*num.part(deepest, 2)
+		a.position = a.position+shift
+		b.position = b.position-shift
+		let j = cars.vehicle_resolve_pair(a, b, normal, h.rules.bounce, num.of(1), num.of(1))
+		actor_people.put(h.cars.n, row*m.CAR+m.C_AT, b.position)
+		actor_people.put(h.cars.n, row*m.CAR+m.C_VELOCITY, b.velocity)
+		actor_regions.car_moved(h, row)
+		out.hit = true
+		if num.zero()<j {
+			out.impact = num.most(out.impact, j)
+			push(out.hits, vehicles.VehicleHit { kind: vehicles.CRASH, victim: o, speed: j })
+		}
+	}
+	if out.hit { hit(out) }
+}
+
+fn _placed(h: host.Host, e: pools.Entity, d: vehicles.VehicleDrive) {
+	_move(h, _row(h, e), d)
+	actor_regions.car_moved(h, _row(h, e))
+	_carry(h, d, d.controller.velocity, true)
+}
+
+fn _harm(h: host.Host, e: pools.Entity, much: num.Num) {
+	let row = _row(h, e)
+	if row<len(h.cars.owner) { h.cars.w[row*m.CAR4+m.C_HEALTH] = max(0, host.car_health(h.cars, row)-int(num.cut(much))) }
+}
+
+// ---- seats ----
+
+fn may_fire(h: host.Host, k: int) -> bool {
+	let d = _drive(h, host.car_row(h, actor_people.as_long(actor_people.vehicle(h.people, k))))
+	if d==none { return false }
+	let seat = seat_of(pairs.the(d).seats, k)
+	for s in _of(h, pairs.the(d)).seats.seats { if s.id==seat { return s.role!=seats.VehicleSeatRole.Driver } }
+	return false
+}
+
+fn is_typed(h: host.Host, row: int) -> bool = _drive(h, row)!=none
+
+fn _ask(d: vehicles.VehicleDrive, k, team: int, pos: vec.V3, what: seats.VehicleSeatAction, seat: long) {
+	push(d.requests, seats.VehicleSeatRequest {
+		id: d.seats.last_request+1+len(d.requests), actor: k, action: what, seat, preferred: seats.VehicleSeatRole.Driver, actor_position: pos, team
+	})
+}
+
+// Somebody wants into or out of a car with a type: the seats of this tick answer. False: it is not one.
+fn interact(h: host.Host, k: int) -> bool {
+	if len(h.g.vehicle_drive.owner)==0 { return false }
+	let p = h.people
+	let car = actor_people.as_long(actor_people.vehicle(p, k))
+	let row = host.car_row(h, car)
+	if let race = h.rides.race { if car!=0&&row>=0&&vehicle_race.holds(h.g, race, h.cars.owner[row]) { return true } } // who races stays at the wheel
+	let pos = actor_people.pos(p, k)
+	let team = actor_people.team(p, k)
+	if car!=0 {
+		if let d = _drive(h, row) {
+			_ask(d, k, team, pos, seats.VehicleSeatAction.Exit, seat_of(d.seats, k))
+			return true
+		}
+		return false
+	}
+	var best = -1
+	var near = num.of(36)
+	for r in host.rows_of_cars(h) {
+		if !is_typed(h, r)||host.car_health(h.cars, r)<=0 { continue }
+		let far = vec.square(host.car_pos(h.cars, r)-pos)
+		if far>num.of(36)||best>=0&&!(far<near) { continue }
+		best = r
+		near = far
+	}
+	if best<0 { return false }
+	_ask(pairs.the(_drive(h, best)), k, team, pos, seats.VehicleSeatAction.Enter, 0)
+	return true
+}
+
+fn sound_state(s: cars.VehicleState) -> bool {
+	let numbers = [
+		s.position.x, s.position.y, s.position.z, s.velocity.x, s.velocity.y, s.velocity.z, s.yaw, s.yaw_rate, s.pitch, s.roll, s.steer, s.rpm, s.airspeed, s.sink, s.long_accel,
+		s.track_left, s.track_right
+	]
+	return engine_vehicle.sound_state(numbers, [s.gear, s.shift_until, s.slip_mask, s.last_tick, s.grounded ? 1 : 0, s.drifting ? 1 : 0, s.stalled ? 1 : 0, s.initialized ? 1 : 0])
+}
+
+fn _free(h: host.Host, point: [num.Num]) -> bool {
+	let at = actor_people.three(point, 0)
+	let low = host.body_low(h, at)+host.up(num.ratio(1, 100))
+	return !host.blocked(h, low, host.body_high(h, at, h.rules.motor.height))&&num.size(at.x)<h.rules.limit&&num.size(at.z)<h.rules.limit
+}
+
+// The requests of this tick; events of four numbers, then who got out and of which seat, their places in `places`. Nothing: something is not sound.
+fn step_seats(def: seats.VehicleSeatsDef, d: vehicles.VehicleDrive, asks: [seats.VehicleSeatRequest], tick: long, point: [num.Num], free: fn(long) -> bool, places: [num.Num]) -> [long] {
+	let s = d.seats
+	let c = d.controller
+	if len(def.seats)>32||len(s.occupants)>len(def.seats)||!sound_state(c)||len(asks)>256||!cars.tick_ok(s.initialized, s.last_tick, tick) { return [] }
+	let who = map(def.seats, x => has(s.occupants, x.id) ? s.occupants[x.id] : long(0))
+	if len(filter(who, x => x!=0))!=len(s.occupants) { return [] }
+	let words: [long] = array(engine_seats.REQUEST*len(asks), 0)
+	let n = array(engine_seats.REQUEST*len(asks), num.zero())
+	let marks: [u8] = array(8*engine_seats.REQUEST*len(asks), 0)
+	for i in 0..len(asks) {
+		let a = engine_seats.REQUEST*i
+		let x = asks[i]
+		words[a] = x.id
+		words[a+engine_seats.R_WHO] = x.actor
+		words[a+engine_seats.R_SEAT] = x.seat
+		words[a+engine_seats.R_TEAM] = x.team
+		marks[8*a+engine_seats.R_WHAT] = seats.ordinal_vehicle_seat_action(x.action)
+		marks[8*a+engine_seats.R_ROLE] = seats.ordinal_vehicle_seat_role(x.preferred)
+		actor_people.put(n, a+engine_seats.R_PLACE, x.actor_position)
+	}
+	let state: [long] = [s.team, s.last_request, s.locked ? 1 : 0]
+	let v = [c.position.x, c.position.y, c.position.z, c.yaw, len(asks)==0 ? num.zero() : vec.length(c.velocity), def.max_enter_speed, def.max_exit_speed]
+	let told = engine_seats.step(vehicle_files.seat_rows(def), v, who, state, words, n, marks, point, free, places)
+	if len(told)==0 { return told }
+	s.team = state[0]
+	s.last_request = state[1]
+	s.locked = state[2]!=0
+	s.last_tick = tick
+	s.initialized = true
+	for i in 0..len(who) { if who[i]!=0 { s.occupants[def.seats[i].id] = who[i] } else if has(s.occupants, def.seats[i].id) { remove(s.occupants, def.seats[i].id) } }
+	return told
+}
+
+fn _seats(h: host.Host, e: pools.Entity, d: vehicles.VehicleDrive) {
+	let p = h.people
+	let row = _row(h, e)
+	let id = h.cars.w[row*m.CAR4]
+	let wreck = host.car_health(h.cars, row)<=0
+	let def = _of(h, d).seats
+	let asks = d.requests
+	d.requests = []
+	for seat in pairs.in_order_of_keys(d.seats.occupants) {
+		let k = int(d.seats.occupants[seat])
+		if !wreck&&actor_people.health(p, k)>0&&!actor_people.downed(p, k)&&actor_people.vehicle(p, k)==id { continue }
+		push(asks, seats.VehicleSeatRequest {
+			id: d.seats.last_request+1+len(asks), actor: k, action: seats.VehicleSeatAction.Eject, seat, preferred: seats.VehicleSeatRole.Driver, actor_position: vec.new_v3(), team: 0
+		})
+	}
+	let point = array(3, num.zero())
+	let places = array(3*len(asks), num.zero())
+	let told = step_seats(def, d, asks, h.g.tick, point, who => _free(h, point), places)
+	if len(told)>0 {
+		let events = int(told[0])
+		for i in 0..events {
+			let k = told[1+4*i+2]
+			if k<=0||k>p.count||told[1+4*i]!=engine_seats.ENTERED { continue }
+			actor_people.set_vehicle(p, int(k), id)
+			actor_people.set_velocity(p, int(k), vec.new_v3())
+		}
+		for i in 0..(len(told)-1-4*events)/2 {
+			let k = int(told[1+4*events+2*i])
+			actor_people.set_vehicle(p, k, 0)
+			actor_people.set_pos(p, k, actor_people.three(places, 3*i))
+			actor_people.set_velocity(p, k, d.controller.velocity)
+			actor_regions.person_moved(h, k)
+			if wreck { actor_play.damage(h, 0, k, 1000, false) }
+		}
+	}
+	let driver = _driver(def, d.seats)
+	h.cars.b[row*m.CAR1+m.C_DRIVER] = driver
+	d.player = driver
+	d.driver = driver!=0 ? h.who[driver-1] : pools.nobody()
+}
+
+// ---- the tick ----
+
+fn tick(h: host.Host, frames: pools.Pool[vehicles.VehicleFrame]) {
+	if len(h.g.vehicle_drive.owner)==0 { return }
+	for r in host.rows_of_cars(h) { if let d = _drive(h, r) { _seats(h, h.cars.owner[r], d) } }
+	vehicle_host.step_vehicles(h.g, _binding(h), h.rides.rules, h.g.tick, h.g.dt, frames, h.rides.race)
+}
+
+fn no_frames() -> pools.Pool[vehicles.VehicleFrame] = pools.pool(() => vehicles.new_vehicle_frame())
+
+// ---- races: the i-th player drives the i-th car with a type ----
+
+fn begin_race(h: host.Host, all, map_: rules.Book[num.Num]) -> ! {
+	if let s = h.shared { if s.grid_vehicles { return } } // the cars of the grid race
+	h.g.race_state = none
+	let race = _key(all, "race")
+	let track = _key(map_, "race")
+	if track.row<0 {
+		if race.row>=0&&!rules.is_object(all, race) { fail("race: expected an object") }
+		return
+	}
+	if h.rules.vehicles=="" { fail("map race: the cars are typed vehicles (fps.vehicleTypes)") }
+	let r = h.rides
+	let made = race_files.read(h.g, race.row>=0 ? rules.json(all, race) : "null", rules.json(map_, track), num.of(1), h.rules.rate, r.rules, map(h.bots, b => b!=0))?
+	let count = h.people.count
+	let cars_: [pools.Entity] = []
+	for row in host.rows_of_cars(h) { if is_typed(h, row) { push(cars_, h.cars.owner[row]) } }
+	if len(cars_)<count { fail("map race: one typed map vehicle (\"type\") per player required") }
+	if made.map_grid&&len(made.course.grid)<count { fail("map race.grid: one slot per player") }
+	while len(cars_)>count { pop(cars_) }
+	for e in cars_ {
+		let t = _of(h, pairs.the(vehicles.drive_of(h.g, e)))
+		if _driver_seat(t.seats)==none { fail("actor.race: vehicle type "+str(t.type_)+" needs a driver seat") }
+	}
+	r.race = made
+	if !vehicle_host.start(h.g, made, _binding(h), r.rules, cars_, h.g.tick) { fail(made.line!=none ? "map race: invalid race" : "map race: bots need a racing line (\"line\")") }
+}
+
+fn _on_grid(h: host.Host, d: vehicles.VehicleDrive, slot: race_course.RaceGridSlot) { d.controller = cars.make_vehicle_state(_of(h, d).def, slot.position, slot.yaw) }
+
+fn _seat(h: host.Host, i: int, e: pools.Entity, d: vehicles.VehicleDrive) -> bool {
+	let p = h.people
+	let k = i+1
+	let row = _row(h, e)
+	let seat = pairs.the(_driver_seat(_of(h, d).seats))
+	_move(h, row, d)
+	_still(h, row)
+	d.seats.occupants[seat.id] = k
+	d.seats.team = actor_people.team(p, k)
+	d.seats.locked = true
+	d.driver = h.who[i]
+	d.player = k
+	actor_people.set_vehicle(p, k, h.cars.w[row*m.CAR4])
+	actor_people.set_velocity(p, k, vec.new_v3())
+	actor_people.set_pos(p, k, at_car(d.controller, seat.entry)+host.up(num.ratio(1, 2)))
+	h.cars.b[row*m.CAR1+m.C_DRIVER] = k
+	return h.bots[i]!=0
+}
+
+fn _back(h: host.Host, e: pools.Entity, d: vehicles.VehicleDrive) {
+	let row = _row(h, e)
+	_move(h, row, d)
+	_still(h, row)
+	if host.car_health(h.cars, row)<=0 { h.cars.w[row*m.CAR4+m.C_HEALTH] = host.CAR_HEALTH }
+	actor_regions.car_moved(h, row)
+	_carry(h, d, vec.new_v3(), false)
+}
+
+fn _team(h: host.Host, who: long) -> int = who>=1&&who<=h.people.count ? actor_people.team(h.people, int(who)) : -1
+
+fn _over(h: host.Host, who: long) -> int {
+	if h.state[1]==0 { h.state[1] = who!=0 ? _team(h, who) : -1 }
+	return max(h.state[1], 0)
+}
+
+// Pedals (brakes while it is counted down, bots, keys), the cars, then gates, laps and places; at the end of the round the first one wins.
+fn tick_race(h: host.Host, race: vehicle_race.VehicleRace) {
+	tick(h, vehicle_host.pedals(h.g, race, _binding(h), h.g.tick))
+	vehicle_host.after(h.g, race, _binding(h), h.rides.rules, h.g.tick)
+	if h.state[1]!=0||h.g.tick+1<h.rules.round { return }
+	if let rs = vehicle_race.state(h.g) { h.state[1] = len(rs.session.standings)==0 ? -1 : _team(h, rs.session.standings[0].racer) }
+}
+
+fn race_view(h: host.Host, k: int) -> race_session.RaceView {
+	if let race = h.rides.race { return vehicle_race.view(h.g, race, k, h.g.tick) }
+	return race_session.new_race_view()
+}
+
+const FASTEST = 1000 // that a car can ever go
+
+// Where a car of the race may be put in the next tick: at the last gate it passed or its place at the start, and at the next gate if it can be there
+// by then. `far` is the longest way of a tick; 0: any way.
+fn may_come_back(h: host.Host, far: num.Num) -> [vec.V3] {
+	let out: [vec.V3] = []
+	let race = h.rides.race
+	let now = vehicle_race.state(h.g)
+	if race==none||now==none { return out }
+	let s = pairs.the(now)
+	if !s.started||len(s.racers)==0 { return out }
+	let c = race_course.clone_race_course(pairs.the(race).course)
+	c.grid = s.grid
+	let state = s.session.race
+	if !race_course.valid3(c)||!race_course.valid(state) { return out }
+	let rows = pairs.the(race_course.rows(state))
+	for i in 0..len(s.racers) {
+		let id = long(i)+1
+		if !has(state.route.racers, id)||state.route.racers[id].finished { continue }
+		let from = engine_race.again(rows.racers, id, len(c.checkpoints), len(c.grid))
+		push(out, from[0]<0 ? vec.new_v3() : race_course.respawn(c, id, from[0], from[1]).position)
+		let next = state.route.racers[id].next_gate
+		if next>=len(c.checkpoints) { continue }
+		let gate = c.checkpoints[int(next)]
+		if _may_pass(vehicles.drive_of(h.g, s.racers[i]), state, id, gate.gate, far) { push(out, gate.respawn) }
+	}
+	return out
+}
+
+fn _may_pass(d: vehicles.VehicleDrive?, state: race_course.RaceState, id: long, gate: match_objectives.RouteGate, far: num.Num) -> bool {
+	if far<num.zero()||far==num.zero()||d==none||!has(state.racers, id) { return true }
+	let c = pairs.the(d).controller
+	if !sound_state(c)||!state.racers[id].seen||!(state.racers[id].last==c.position) { return true } // was moved by somebody
+	let way = c.position-gate.center
+	let most = far+gate.radius
+	return !(most*most<vec.square(way))
+}
+
+// ---- bytes and the checksum ----
+
+fn seat_bytes(a: archive.Archive, s: seats.VehicleSeatState) {
+	s.occupants = race_files.numbered(a, s.occupants, 8, () => long(0), x => archive.wide(a, x, 8))
+	s.team = archive.wide(a, s.team, 8)
+	s.last_request = archive.wide(a, s.last_request, 8)
+	s.last_tick = archive.wide(a, s.last_tick, 4)
+	s.locked = archive.flag(a, s.locked)
+	s.initialized = archive.flag(a, s.initialized)
+}
+
+fn _bit(on: bool, at: int) -> long = on ? long(1)<<at : long(0)
+
+fn _drive_sum(s: fnv_sum.Sum, e: pools.Entity, d: vehicles.VehicleDrive) {
+	let c = d.controller
+	fnv_sum.mask(s, pools.packed(e))
+	fnv_sum.mask(s, pools.packed(d.driver))
+	fnv_sum.four(s, d.player)
+	fnv_sum.four(s, d.door_until)
+	fnv_sum.place(s, c.position)
+	fnv_sum.place(s, c.velocity)
+	for v in [c.yaw, c.yaw_rate, c.pitch, c.roll, c.steer, c.rpm, c.airspeed, c.sink, c.long_accel, c.track_left, c.track_right] { fnv_sum.number(s, v) }
+	for v in [long(c.gear), c.shift_until, c.slip_mask, c.last_tick] { fnv_sum.four(s, v) }
+	fnv_sum.four(s, _bit(c.grounded, 0)|_bit(c.drifting, 1)|_bit(c.stalled, 2)|_bit(c.initialized, 3)|_bit(d.autopilot, 4)|_bit(d.locked, 5))
+	for v in [d.pilot.throttle, d.pilot.brake, d.pilot.steer] { fnv_sum.number(s, v) }
+	fnv_sum.four(s, _bit(d.pilot.handbrake, 0)|_bit(d.pilot.shift_up, 1)|_bit(d.pilot.shift_down, 2))
+	if d.seats.initialized||len(d.seats.occupants)>0 {
+		let a = archive.writer()
+		seat_bytes(a, d.seats)
+		fnv_sum.bytes(s, a.data)
+	}
+}
+
+fn sum_up(h: host.Host, s: fnv_sum.Sum) {
+	let all = vehicles.vehicle_entities(h.g)
+	if len(all)>0 {
+		fnv_sum.four(s, len(all))
+		for e in all { _drive_sum(s, e, pairs.the(vehicles.drive_of(h.g, e))) }
+	}
+	if h.rides.race!=none { if let rs = vehicle_race.state(h.g) { race_files.sum_up(s, rs) } }
+}

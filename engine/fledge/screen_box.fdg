@@ -180,3 +180,36 @@ test "a box behind a wall" {
 	assert(!outside(m, low, vec3(0.6, -0.3, 0.8), true)&&outside(m, vec3(1.1, 0.0, 0.0), vec3(1.2, 0.0, 0.0), true))
 	assert(abs(pixels(m, low, vec3(0.6, -0.3, 0.8), 0.01, 200.0, 100.0, true)-1.0)<0.001)
 }
+
+fn _next(s: [u64]) -> long {
+	s[0] ^= s[0]<<13
+	s[0] ^= s[0]>>7
+	s[0] ^= s[0]<<17
+	return long(s[0]>>1)
+}
+
+// The sum is that of the C++ that was in engine/spatial/HomogeneousClip.h, over the same boxes.
+test "boxes out of the picture" {
+	let s: [u64] = [88172645463325252]
+	let h: [u64] = [1469598103934665603]
+	var gone = 0
+	for i in 0..20000 {
+		let m: [f32] = []
+		for _ in 0..16 { push(m, f32(_next(s)%17-8)*0.25) }
+		if i%200==0 { m[i/200%16] = 1.0/0.0 }
+		let c: [f32] = []
+		for _ in 0..3 {
+			let low = f32(_next(s)%65-32)*0.25
+			push(c, low)
+			push(c, low+f32(_next(s)%17)*0.25)
+		}
+		let clip = mat4(vec4(m[0], m[1], m[2], m[3]), vec4(m[4], m[5], m[6], m[7]), vec4(m[8], m[9], m[10], m[11]), vec4(m[12], m[13], m[14], m[15]))
+		for from_zero in [false, true] {
+			let out = outside(clip, vec3(c[0], c[2], c[4]), vec3(c[1], c[3], c[5]), from_zero)
+			if out { gone++ }
+			h[0] = (h[0]^(out ? 1 : 0))*1099511628211
+		}
+	}
+	assert gone>1000
+	assert h[0]==9734924891923729288
+}

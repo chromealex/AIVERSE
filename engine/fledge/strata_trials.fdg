@@ -1,0 +1,724 @@
+// Which way to choose the clusters of STRATA models on the card is the quicker one: the usual one, or with a tree over the instances first
+// (engine/render/StrataSpatialRouteTiming.h, StrataSpatialAdaptive.h, StrataSpatialBatchCalibration.h). Both ways are timed on the real card, and what
+// they chose is compared with the processor. Only pictures: time never decides anything else, and nothing here is drawn.
+// GPU-TWIN: exempt, it measures the card. SIMD: exempt, for the same reason.
+use box_tests
+use compute_profile
+use drawn_model
+use gpu
+use gpu_budget
+use gpu_times
+use morton_routes
+use route_costs
+use strata_chooser
+use strata_cull
+use strata_model
+use strata_scene_tree
+use strata_source
+use time
+
+const PATIENCE = 128 // frames: a trial or a time that has not come back by then is given up
+
+fn _none_key() -> route_costs.WayKey = route_costs.WayKey { workload: 0, epoch: 0, frame: 0, count: 0, liked: 0 }
+fn _no_cost() -> route_costs.WayCost = route_costs.WayCost { cpu: 0.0, gpu: 0.0, frame: 0, samples: 0 }
+fn _same_key(a, b: route_costs.WayKey) -> bool = a.workload==b.workload&&a.epoch==b.epoch&&a.count==b.count
+fn _done(g: gpu.Gpu, fence: long) -> bool = morton_routes.finished(u64(fence), u64(gpu.done_fence(g)))
+
+fn _on_real_card(g: gpu.Gpu) -> bool = gpu.fact(g, gpu.EXECUTION)==strata_cull.PHYSICAL&&gpu.healthy(g)
+
+// The time of something that is written down for the card.
+struct Lap {
+	tag, fence, began: long
+}
+
+fn _begin(t: compute_profile.Timer, g: gpu.Gpu) -> Lap? {
+	let began = time.monotonic()
+	let fence = gpu.fence(g)
+	let tag = gpu_times.scope(t.h, t.parts, fence)
+	if tag==0||!gpu.begin_scope(g, tag) { return none }
+	t.h[gpu_times.PARTS] += 1
+	return Lap { tag, fence, began }
+}
+
+fn _ms(l: Lap) -> f64 = f64(time.monotonic()-l.began)*1e-6
+
+fn _give_up(t: compute_profile.Timer, tag: long) { gpu_times.drop_scope(t.h, t.parts, tag) }
+
+fn _no_time() -> gpu_times.GpuTime = gpu_times.GpuTime { tag: 0, ms: 0.0, client: 0, valid: false }
+
+// ---- times of single ways
+
+struct _Late {
+	tag, fence, frame: long
+	way: int
+	cpu: f64
+}
+
+struct Timing {
+	timer: compute_profile.Timer // of the device
+	key: route_costs.WayKey
+	frame: long
+	lap: Lap?
+	late: [_Late]
+	now: [route_costs.WayKey]
+	costs: [route_costs.WayCost]
+}
+
+const _LATE = 8
+
+fn timing(t: compute_profile.Timer) -> Timing = Timing { timer: t, key: _none_key(), frame: 0, lap: none, late: [], now: [_none_key()], costs: array(route_costs.WAYS, _no_cost()) }
+
+fn forget_timing(g: gpu.Gpu, t: Timing) {
+	if let l = t.lap {
+		gpu.end_scope(g)
+		_give_up(t.timer, l.tag)
+	}
+	for x in t.late { _give_up(t.timer, x.tag) }
+	t.lap = none
+	t.late = []
+	route_costs.forget(t.now, t.costs)
+	t.key = _none_key()
+	t.frame = 0
+}
+
+// Once for each frame, with what is measured. Takes the times that came.
+fn prepare_timing(g: gpu.Gpu, t: Timing, key: route_costs.WayKey, frame: long) -> bool {
+	if t.lap!=none { return false }
+	if !_on_real_card(g)||!route_costs.key_fine(key)||frame==0||frame!=gpu.frame(g) {
+		forget_timing(g, t)
+		return false
+	}
+	if !_same_key(key, t.key)||frame<t.frame { forget_timing(g, t) }
+	t.key = key
+	t.frame = frame
+	if !route_costs.prepare(t.now, t.costs, _at(key, frame)) { return false }
+	compute_profile.poll(t.timer, g)
+	let left: [_Late] = []
+	let got = [_no_time()]
+	for x in t.late {
+		if frame<x.frame||frame-x.frame>PATIENCE {
+			_give_up(t.timer, x.tag)
+		} else if gpu.done_fence(g)==0||gpu.done_fence(g)<x.fence||!gpu_times.scope_take(t.timer.h, t.timer.parts, got, x.tag) {
+			push(left, x)
+		} else if got[0].valid { route_costs.record(t.now, t.costs, _at(key, x.frame), x.way, 1, x.cpu, got[0].ms) }
+	}
+	t.late = left
+	return true
+}
+
+fn _at(k: route_costs.WayKey, frame: long) -> route_costs.WayKey = route_costs.WayKey { workload: k.workload, epoch: k.epoch, frame: u64(frame), count: k.count, liked: k.liked }
+
+// Before the processor begins to prepare it; `end_lap` always follows a true.
+fn begin_lap(g: gpu.Gpu, t: Timing) -> bool {
+	if t.lap!=none||!route_costs.key_fine(t.key)||t.frame!=gpu.frame(g)||!_on_real_card(g)||gpu.fence(g)==0||len(t.late)>=_LATE { return false }
+	t.lap = _begin(t.timer, g)
+	return t.lap!=none
+}
+
+fn end_lap(g: gpu.Gpu, t: Timing, way: int, good: bool) {
+	if let l = t.lap {
+		gpu.end_scope(g)
+		let cpu = _ms(l)
+		t.lap = none
+		if good&&_on_real_card(g)&&t.frame==gpu.frame(g)&&l.fence==gpu.fence(g) {
+			push(t.late, _Late { tag: l.tag, fence: l.fence, frame: t.frame, way, cpu })
+		} else { _give_up(t.timer, l.tag) }
+	}
+}
+
+fn prefer(t: Timing, way: int, allowed: bool) -> bool = route_costs.prefer(t.now, t.costs, way, allowed)
+fn estimate(t: Timing, way: int) -> route_costs.WayCost = route_costs.estimate(t.now[0], t.costs, way)
+
+// ---- the way that has been the quicker one
+
+enum Proof { None, Waits, Same, Different, Refused, Expired }
+
+// What came out of one comparison of both ways. It says nothing about other views.
+struct Report {
+	state: Proof
+	frame, fence: long
+	scene, epoch, shape_change: u64
+	route: int // what was done with the tree
+	usual, tree: long // ranges
+	usual_looked, tree_looked: long // clusters that the card looked at
+	key: str
+	instances: int
+}
+
+fn _no_report() -> Report = Report { state: Proof.None, frame: 0, fence: 0, scene: 0, epoch: 0, shape_change: 0, route: 0, usual: 0, tree: 0, usual_looked: 0, tree_looked: 0, key: "", instances: 0 }
+
+struct _Proved {
+	rows: strata_source.SourceRows
+	watched: strata_chooser.Watch
+	look_change, scene, epoch: u64
+	frame, fence, first: long
+	route: int
+}
+
+struct _Pair {
+	usual, tree: strata_chooser.Reading
+	got_usual, got_tree: strata_chooser.Read?
+}
+
+// What is chosen and for whom.
+struct Subject {
+	rows: strata_source.SourceRows
+	model: drawn_model.Model
+	watched: strata_chooser.Watch
+	scene, epoch: u64 // `epoch` moves on when things change that the rest does not say
+}
+
+struct Adaptive {
+	usual, tree: strata_chooser.Chooser
+	stores: strata_scene_tree.Stores
+	timing: Timing
+	key: route_costs.WayKey
+	scene, epoch, rows, shape_change: u64
+	last, last_trial, last_usual: long // frames
+	fences: [long]
+	pair: _Pair?
+	asked, proved: _Proved?
+	report: Report
+}
+
+fn adaptive(g: gpu.Gpu, kernel: fn(int) -> ptr, limits: strata_scene_tree.SceneLimits, t: compute_profile.Timer) -> Adaptive {
+	let tree = strata_chooser.chooser(g, kernel)
+	return Adaptive {
+		usual: strata_chooser.chooser(g, kernel), tree, stores: strata_chooser.stores(tree, limits), timing: timing(t), key: _none_key(), scene: 0, epoch: 0, rows: 0, shape_change: 0
+		last: 0, last_trial: 0, last_usual: 0, fences: [0, 0, 0], pair: none, asked: none, proved: none, report: _no_report()
+	}
+}
+
+fn _start_again(g: gpu.Gpu, a: Adaptive) {
+	forget_timing(g, a.timing)
+	strata_scene_tree.forget(a.stores)
+	a.last_trial = 0
+	a.last_usual = 0
+}
+
+fn forget(g: gpu.Gpu, a: Adaptive) {
+	_start_again(g, a)
+	a.key = _none_key()
+	_drop_pair(g, a)
+	a.report = _no_report()
+	a.proved = none
+}
+
+fn _drop_pair(g: gpu.Gpu, a: Adaptive) {
+	if let p = a.pair {
+		if p.got_usual==none { strata_chooser.give_up(g, p.usual) }
+		if p.got_tree==none { strata_chooser.give_up(g, p.tree) }
+	}
+	a.pair = none
+	a.asked = none
+}
+
+fn _usual(g: gpu.Gpu, a: Adaptive, s: Subject) -> strata_cull.Chosen? {
+	let slot = int(gpu.frame(g)%3)
+	if !_done(g, a.fences[slot]) { return none }
+	a.fences[slot] = gpu.fence(g)
+	if let c = strata_chooser.plain(a.usual, s.rows.metadata, s.watched, gpu.frame(g)) {
+		return _without_draws(c)
+	}
+	return none
+}
+
+fn _without_draws(c: strata_cull.Chosen) -> strata_cull.Chosen {
+	var out = c
+	out.draws = 0
+	return out
+}
+
+fn _always(route: int) -> bool = true
+
+// A choice for this frame, for checks and measurements: its draws are given to nobody. `known`: somebody knows that both ways are right on this card, and
+// `trials` that the tree may be tried now and then.
+fn choose(g: gpu.Gpu, a: Adaptive, s: Subject, key: route_costs.WayKey, known, trials: bool) -> strata_cull.Chosen? {
+	let frame = gpu.frame(g)
+	let n = strata_chooser.instances(s.watched)
+	let v = s.watched.view
+	if a.pair!=none||frame==0||frame<=a.last||gpu.fence(g)==0||!gpu.can_update_shared(g)||n==0||n>4096 { return none }
+	if !v.frustum||v.hysteresis!=0.0||v.fallback||v.most_indices!=0||v.most==0||v.most>2048 { return none }
+	if !gpu.healthy(g) {
+		forget(g, a)
+		return none
+	}
+	if !strata_source.holds(s.rows, s.model) { return none }
+	a.last = frame
+	if !_same_key(key, a.key)||s.scene!=a.scene||s.epoch!=a.epoch||s.rows.id!=a.rows||s.model.shape_change!=a.shape_change {
+		forget_timing(g, a.timing)
+		a.last_trial = 0
+		a.last_usual = 0
+		a.key = key
+		a.scene = s.scene
+		a.epoch = s.epoch
+		a.rows = s.rows.id
+		a.shape_change = s.model.shape_change
+	}
+	let same = known&&is_proved(g, a, s)
+	let measured = long(key.count)==long(n)&&prepare_timing(g, a.timing, key, frame)
+	let due = a.last_usual==0||frame-a.last_usual>=8||estimate(a.timing, route_costs.LEGACY).samples<3
+	var quicker = false
+	if measured&&same { for way in 1..route_costs.WAYS { quicker = prefer(a.timing, way, true)||quicker } }
+	let trial = measured&&same&&trials&&!due&&(a.last_trial==0||frame-a.last_trial>=8)
+	if measured&&same&&!due&&(quicker||trial)&&begin_lap(g, a.timing) {
+		if trial { a.last_trial = frame }
+		let route = _route(a)
+		if let c = strata_chooser.choose_in_tree(a.tree, a.stores, s.rows, s.watched, s.scene, s.epoch, true, r => r==route&&r!=morton_routes.REFUSED&&(trial||prefer(a.timing, r, true))) {
+			end_lap(g, a.timing, c.route, c.masked&&c.route!=morton_routes.REFUSED)
+			return c
+		}
+		// A time of a failed try and of the usual way together says nothing.
+		end_lap(g, a.timing, 0, false)
+		a.proved = none
+		_start_again(g, a)
+		if !gpu.healthy(g) {
+			forget(g, a)
+			return none
+		}
+		return _usual(g, a, s)
+	}
+	let timed = measured&&begin_lap(g, a.timing)
+	let c = _usual(g, a, s)
+	if timed { end_lap(g, a.timing, route_costs.LEGACY, c!=none) }
+	if c!=none { a.last_usual = frame }
+	return c
+}
+
+fn _route(a: Adaptive) -> int {
+	if let p = a.proved { return p.route }
+	return morton_routes.REFUSED
+}
+
+// Chooses both ways in this frame, to compare them when they come back.
+fn begin_proof(g: gpu.Gpu, a: Adaptive, s: Subject) -> bool {
+	let frame = gpu.frame(g)
+	let w = s.watched
+	if a.pair!=none||frame==0||frame<=a.last||gpu.fence(g)==0||!gpu.healthy(g)||!gpu.can_update_shared(g)||s.scene==0||s.epoch==0 { return false }
+	a.proved = none // whatever comes of the new one
+	if !strata_source.holds(s.rows, s.model)||strata_chooser.boxes(s.rows, w)==none||w.view.most>2048 { return false }
+	a.last = frame
+	a.report = Report { state: Proof.Refused, frame, fence: gpu.fence(g), scene: s.scene, epoch: s.epoch, shape_change: s.model.shape_change, route: 0, usual: 0, tree: 0, usual_looked: 0, tree_looked: 0, key: s.rows.key, instances: strata_chooser.instances(w) }
+	if let one = _usual(g, a, s) {
+		if let two = strata_chooser.choose_in_tree(a.tree, a.stores, s.rows, w, s.scene, s.epoch, true, _always) {
+			if two.masked&&two.draws==0 {
+				if let x = strata_chooser.read(a.usual, one, false) {
+					if let y = strata_chooser.read(a.tree, two, false) {
+						a.report.state = Proof.Waits
+						a.report.route = two.route
+						a.asked = _Proved { rows: s.rows, watched: _kept(w), look_change: s.model.look_change, scene: s.scene, epoch: s.epoch, frame, fence: gpu.fence(g), first: s.rows.strip.first, route: two.route }
+						a.pair = _Pair { usual: x, tree: y, got_usual: none, got_tree: none }
+						return true
+					}
+					strata_chooser.give_up(g, x)
+				}
+			}
+		}
+	}
+	_start_again(g, a)
+	return false
+}
+
+fn _kept(w: strata_chooser.Watch) -> strata_chooser.Watch {
+	return strata_chooser.Watch { numbers: w.numbers[..], words: w.words[..], view: w.view, matrix: w.matrix[..], matrix_words: w.matrix_words[..] }
+}
+
+fn _arrived(g: gpu.Gpu, r: strata_chooser.Reading) -> strata_chooser.Read? {
+	let x = strata_chooser.arrived(g, r)
+	return x.state==strata_chooser.Back.Waits ? none : x
+}
+
+// In each frame until it says something else than Waits. What was asked is compared, not what the view is today.
+fn poll_proof(g: gpu.Gpu, a: Adaptive, s: Subject) -> Report {
+	let r = a.report
+	if let p = a.pair {
+		if let q = a.asked {
+			let frame = gpu.frame(g)
+			if !gpu.healthy(g)||frame<r.frame||frame-r.frame>PATIENCE||s.scene!=r.scene||s.epoch!=r.epoch||q.rows.id!=s.rows.id||q.rows.key!=s.rows.key||s.model.shape_change!=r.shape_change||
+				s.model.look_change!=q.look_change||!strata_source.holds(s.rows, s.model) {
+				r.state = Proof.Expired
+				_drop_pair(g, a)
+				_start_again(g, a)
+				return r
+			}
+			if p.got_usual==none { p.got_usual = _arrived(g, p.usual) }
+			if p.got_tree==none { p.got_tree = _arrived(g, p.tree) }
+			if !_done(g, r.fence) { return r }
+			if let x = p.got_usual { if let y = p.got_tree { _compare(g, a, q, x, y) } }
+		}
+		return a.report
+	}
+	return r.key==s.rows.key&&r.scene==s.scene&&r.epoch==s.epoch&&r.shape_change==s.model.shape_change ? r : _no_report()
+}
+
+fn _count(r: strata_chooser.Read, i: int) -> long = i<len(r.counters) ? long(r.counters[i]) : 0
+
+fn _compare(g: gpu.Gpu, a: Adaptive, q: _Proved, x, y: strata_chooser.Read) {
+	let r = a.report
+	r.usual = _count(x, 0)
+	r.tree = _count(y, 0)
+	r.usual_looked = _count(x, 2)
+	r.tree_looked = _count(y, 2)
+	let s = q.rows.clusters
+	let good = strata_chooser.alike(x, y)&&strata_chooser.agrees(s, q.watched, q.first, x, none)==""&&strata_chooser.agrees(s, q.watched, q.first, y, none)==""
+	r.state = good ? Proof.Same : Proof.Different
+	a.pair = none
+	a.asked = none
+	a.proved = good ? q : none
+	if !good { _start_again(g, a) }
+}
+
+// Whether both ways have been the same for exactly this, not long ago.
+fn is_proved(g: gpu.Gpu, a: Adaptive, s: Subject) -> bool {
+	if let p = a.proved {
+		let frame = gpu.frame(g)
+		return gpu.healthy(g)&&a.pair==none&&frame>=p.frame&&frame-p.frame<=PATIENCE&&_done(g, p.fence)&&p.rows.id==s.rows.id&&p.rows.key==s.rows.key&&p.scene==s.scene&&p.epoch==s.epoch&&
+			p.look_change==s.model.look_change&&strata_source.holds(s.rows, s.model)&&p.route!=morton_routes.REFUSED&&strata_chooser.same_view(p.watched, s.watched)&&strata_chooser.same_instances(p.watched, s.watched)
+	}
+	return false
+}
+
+fn drop(g: gpu.Gpu, a: Adaptive) -> bool {
+	if !all(a.fences, f => _done(g, f))||!strata_chooser.drop(a.tree, a.stores) { return false }
+	forget_timing(g, a.timing)
+	strata_chooser.drop(a.usual, none)
+	_drop_pair(g, a)
+	a.report = _no_report()
+	a.proved = none
+	a.fences = [0, 0, 0]
+	a.last = 0
+	a.last_trial = 0
+	a.last_usual = 0
+	a.key = _none_key()
+	a.scene = 0
+	a.epoch = 0
+	a.rows = 0
+	return true
+}
+
+// ---- whole groups: one mask and then a choice for each instance, against a choice for each instance
+
+const CLASSES = 8
+
+struct _Costs {
+	key: [route_costs.WayKey]
+	costs: [route_costs.WayCost]
+	tree_next: bool // the next trial is one with a tree
+}
+
+struct _Bank {
+	classes: [u32]
+	used: [u64]
+	of: [_Costs]
+}
+
+fn _new_costs() -> _Costs = _Costs { key: [_none_key()], costs: array(route_costs.WAYS, _no_cost()), tree_next: false }
+
+fn _bank() -> _Bank {
+	let of: [_Costs] = []
+	for _ in 0..CLASSES { push(of, _new_costs()) }
+	return _Bank { classes: array(CLASSES*route_costs.CLASS, 0), used: array(CLASSES, 0), of }
+}
+
+fn _bank_key(class: [u32], frame: long) -> route_costs.WayKey = route_costs.WayKey { workload: 1, epoch: 1, frame: u64(frame), count: class[0], liked: 0 }
+
+fn _in_bank(b: _Bank, class: [u32], frame: long, create: bool) -> _Costs? {
+	let at = route_costs.use_place(b.classes, b.used, class, u64(frame), create)
+	if at<0 { return none }
+	let i = at%route_costs.NEW
+	if at>=route_costs.NEW { b.of[i] = _new_costs() }
+	let e = b.of[i]
+	return route_costs.prepare(e.key, e.costs, _bank_key(class, frame)) ? e : none
+}
+
+struct _Trial {
+	subject: Subject
+	readings: [strata_chooser.Reading]
+	got: [strata_chooser.Read]
+	views: [strata_cull.CullView] // with their fallback
+	class: [u32]
+	tag, fence, frame, first: long
+	cpu: f64
+	way: int
+}
+
+struct Calibration {
+	usual: strata_chooser.Chooser
+	group: strata_chooser.Group
+	timer: compute_profile.Timer
+	background: [long] // gpu_budget.fdg, of the device
+	moving: bool // costs are kept for kinds of views and not for one alone
+	last, last_tick: long // frames
+	subject: Subject? // of all costs here
+	look: u64 // look_change of its model by then
+	class: [u32]
+	bank: _Bank
+	trial: _Trial?
+	fences: [long]
+	room: [morton_routes.TrialState]
+}
+
+fn calibration(g: gpu.Gpu, kernel: fn(int) -> ptr, limits: strata_scene_tree.SceneLimits, t: compute_profile.Timer, background: [long]) -> Calibration {
+	return Calibration {
+		usual: strata_chooser.chooser(g, kernel), group: strata_chooser.group(g, kernel, limits), timer: t, background, moving: false, last: 0, last_tick: 0, subject: none, look: 0, class: _no_class(), bank: _bank(), trial: none
+		fences: [0, 0, 0], room: [_no_trials()]
+	}
+}
+
+fn _no_class() -> [u32] = array(route_costs.CLASS, 0)
+fn _no_trials() -> morton_routes.TrialState = morton_routes.TrialState { window: 0, last: 0, tries: 0 }
+
+fn _forget_costs(g: gpu.Gpu, c: Calibration) {
+	if let t = c.trial {
+		_give_up(c.timer, t.tag)
+		for i in len(t.got)..len(t.readings) { strata_chooser.give_up(g, t.readings[i]) }
+	}
+	c.trial = none
+	c.class = _no_class()
+	c.bank = _bank()
+}
+
+fn _all_again(g: gpu.Gpu, c: Calibration) {
+	_forget_costs(g, c)
+	strata_chooser.forget_group(c.group)
+}
+
+fn set_moving(g: gpu.Gpu, c: Calibration, on: bool) {
+	if c.moving==on { return }
+	_all_again(g, c)
+	c.subject = none
+	c.moving = on
+}
+
+fn _same_subject(c: Calibration, s: Subject) -> bool {
+	if let o = c.subject {
+		let a = o.watched
+		let b = s.watched
+		if o.rows.id!=s.rows.id||o.rows.key!=s.rows.key||o.scene!=s.scene||o.epoch!=s.epoch||!_same_model(o, s, c.look)||!strata_source.holds(s.rows, s.model)||!strata_cull.same_view(a.view, b.view) { return false }
+		if !c.moving { return strata_chooser.same_view(a, b)&&strata_chooser.same_instances(a, b) }
+		if len(a.words)!=len(b.words) { return false }
+		for i in 0..len(a.words) { if i%strata_cull.INSTANCE>=16&&a.words[i]!=b.words[i] { return false } }
+		return true
+	}
+	return false
+}
+
+fn _same_model(o, s: Subject, look: u64) -> bool = o.rows.shape_change==s.model.shape_change&&o.model.id==s.model.id&&look==s.model.look_change
+
+fn _classify(c: Calibration, s: Subject, b: strata_scene_tree.SceneBoxes) -> [u32]? {
+	let w = s.watched
+	let out = _no_class()
+	if !c.moving {
+		out[0] = strata_chooser.instances(w)
+		out[2] = out[0]
+		return out
+	}
+	return route_costs.classify(b.boxes, b.cells, b.words, w.matrix, w.view.width, w.view.height, out) ? out : none
+}
+
+fn _can_try(g: gpu.Gpu) -> bool = gpu.fact(g, gpu.BACKEND)==gpu.VULKAN&&_on_real_card(g)&&gpu.can_update_shared(g)&&gpu.fence(g)!=0&&gpu.frame(g)!=0
+
+// One trial, in turns of both ways, outside of passes and in a frame that nothing is measured in for people. False: nothing was tried, or it failed.
+fn step(g: gpu.Gpu, c: Calibration, s: Subject) -> bool {
+	let frame = gpu.frame(g)
+	let w = s.watched
+	let n = strata_chooser.instances(w)
+	if !_can_try(g)||frame<=c.last||s.scene==0||s.epoch==0||n<2||n>16||w.view.most>2048||!s.rows.clusters.certified||len(s.rows.clusters.parts)!=1||!s.rows.clusters.parts[0].certified { return false }
+	if !strata_source.holds(s.rows, s.model) { return false }
+	if let b = strata_chooser.boxes(s.rows, w) {
+		if let class = _classify(c, s, b) {
+			if !_same_subject(c, s) {
+				_all_again(g, c)
+				c.subject = _copy(s)
+				c.look = s.model.look_change
+			}
+			_poll(g, c)
+			if c.trial!=none||!gpu.healthy(g) { return false }
+			if let e = _in_bank(c.bank, class, frame, true) {
+				c.class = class
+				if !_done(g, c.fences[int(frame%3)]) { return false }
+				return _try(g, c, s, class, e)
+			}
+		}
+	}
+	return false
+}
+
+fn _copy(s: Subject) -> Subject {
+	return Subject { rows: s.rows, model: s.model, watched: _kept(s.watched), scene: s.scene, epoch: s.epoch }
+}
+
+struct _Work {
+	chosen: [strata_cull.Chosen]
+	views: [strata_cull.CullView]
+	way: int
+}
+
+fn _try(g: gpu.Gpu, c: Calibration, s: Subject, class: [u32], e: _Costs) -> bool {
+	if let l = _begin(c.timer, g) {
+		c.last = gpu.frame(g)
+		let made = _choose_all(g, c, s, e.tree_next, l.fence)
+		gpu.end_scope(g)
+		if let m = made {
+			let cpu = _ms(l)
+			if gpu.healthy(g)&&gpu.fence(g)==l.fence&&gpu.frame(g)==c.last {
+				if let readings = _read_all(g, c, m, e.tree_next) {
+					c.trial = _Trial { subject: _copy(s), readings, got: [], views: m.views, class, tag: l.tag, fence: l.fence, frame: c.last, first: s.rows.strip.first, cpu, way: m.way }
+					e.tree_next = !e.tree_next
+					return true
+				}
+			}
+		}
+		_give_up(c.timer, l.tag)
+		_all_again(g, c)
+	}
+	return false
+}
+
+fn _read_all(g: gpu.Gpu, c: Calibration, m: _Work, tree: bool) -> [strata_chooser.Reading]? {
+	let out: [strata_chooser.Reading] = []
+	for x in m.chosen {
+		if let r = strata_chooser.read(tree ? c.group.c : c.usual, x, true) { push(out, r) } else {
+			for r in out { strata_chooser.give_up(g, r) }
+			return none
+		}
+	}
+	return out
+}
+
+fn _choose_all(g: gpu.Gpu, c: Calibration, s: Subject, tree: bool, fence: long) -> _Work? {
+	let w = s.watched
+	let out = _Work { chosen: [], views: [], way: route_costs.LEGACY }
+	if tree {
+		if !strata_chooser.begin_group(c.group, s.rows, w, s.scene, s.epoch, true, _always) { return none }
+		out.way = c.group.slice.route
+		if out.way==morton_routes.REFUSED { return none }
+	} else { c.fences[int(c.last%3)] = fence }
+	for i in 0..strata_chooser.instances(w) {
+		let one = strata_chooser.one(w, i, w.view)
+		if tree {
+			if let d = strata_chooser.probe_of_group(c.group, s.rows, s.model, i, one, false) {
+				if !d.chosen.masked||d.chosen.draws!=0||d.chosen.route!=out.way { return none }
+				push(out.chosen, d.chosen)
+				push(out.views, d.draw.view)
+				continue
+			}
+			return none
+		}
+		if let d = strata_source.card_draw_only(g, s.rows, s.model, w.view, w.matrix, true, false) {
+			one.view = d.view
+			if let x = strata_chooser.plain(c.usual, s.rows.metadata, one, c.last) {
+				if !strata_source.may_draw(g, s.model, d, x) { return none }
+				push(out.chosen, x)
+				push(out.views, d.view)
+				continue
+			}
+		}
+		return none
+	}
+	return out
+}
+
+fn _poll(g: gpu.Gpu, c: Calibration) {
+	if let t = c.trial {
+		let frame = gpu.frame(g)
+		if frame<t.frame||frame-t.frame>PATIENCE {
+			_all_again(g, c)
+			return
+		}
+		if !_done(g, t.fence) { return }
+		while len(t.got)<len(t.readings) {
+			let r = strata_chooser.arrived(g, t.readings[len(t.got)])
+			if r.state==strata_chooser.Back.Waits { return }
+			push(t.got, r)
+		}
+		compute_profile.poll(c.timer, g)
+		let sample = [_no_time()]
+		if !gpu_times.scope_take(c.timer.h, c.timer.parts, sample, t.tag) { return }
+		var good = sample[0].valid
+		for i in 0..len(t.got) {
+			let w = strata_chooser.one(t.subject.watched, i, t.subject.watched.view)
+			good = good&&strata_chooser.agrees(t.subject.rows.clusters, w, t.first, t.got[i], none)==""&&strata_chooser.draws_right(t.got[i], t.views[i])
+		}
+		if good {
+			good = false
+			if let e = _in_bank(c.bank, t.class, frame, false) { good = route_costs.record(e.key, e.costs, _bank_key(t.class, t.frame), t.way, 1, t.cpu, sample[0].ms) }
+		}
+		if !good {
+			_all_again(g, c)
+			return
+		}
+		c.trial = none
+	}
+}
+
+enum Tick { Refused, Waits, Polled, Tried, NoRoom, NoRoomOnCard }
+
+fn usual_trials() -> morton_routes.TrialLimits = morton_routes.TrialLimits { visits: 65536, bytes: 524288, gap: 8, tries: 16, window: 128, instances: 16 }
+
+// At the start of a frame: takes what came back, or tries again if there is room for it. Work is counted, not milliseconds.
+fn tick(g: gpu.Gpu, c: Calibration, s: Subject, limits: morton_routes.TrialLimits) -> Tick {
+	let frame = gpu.frame(g)
+	if frame<=c.last_tick||!_can_try(g)||s.scene==0||s.epoch==0||!morton_routes.trials_fine(limits)||len(s.rows.clusters.parts)!=1 { return Tick.Refused }
+	c.last_tick = frame
+	if let t = c.trial {
+		if _same_subject(c, s) {
+			_poll(g, c)
+			return c.trial!=none ? Tick.Waits : Tick.Polled
+		}
+		if !_done(g, t.fence) { return Tick.Waits }
+		_all_again(g, c)
+		return Tick.Polled
+	}
+	let p = s.rows.clusters.parts[0]
+	let nodes = long(strata_model.clusters_of(p)+len(p.roots))
+	let n = long(strata_chooser.instances(s.watched))
+	let most = long(s.watched.view.most)
+	let room = [c.room[0]] // a try counts only if the card has room as well
+	if n>16||!morton_routes.reserve(room, limits, u64(frame), n, u64(nodes), most)||nodes>gpu_budget.MOST_WORK/n { return Tick.NoRoom }
+	let bytes = n*(strata_cull.COUNTERS+most*(strata_cull.RANGE+strata_cull.DRAW))
+	if gpu_budget.background(c.background, frame, gpu.fence(g), gpu.done_fence(g), n*nodes, bytes)!=gpu_budget.ACCEPTED { return Tick.NoRoomOnCard }
+	c.room = room
+	return step(g, c, s) ? Tick.Tried : Tick.Refused
+}
+
+// The costs that count for what is asked now. None: nothing like it was measured.
+fn _now(g: gpu.Gpu, c: Calibration, s: Subject) -> _Costs? {
+	if !gpu.healthy(g)||gpu.frame(g)<c.last||!_same_subject(c, s) { return none }
+	var class = c.class
+	if c.moving {
+		if let b = strata_chooser.boxes(s.rows, s.watched) { if let k = _classify(c, s, b) { class = k } else { return none } } else { return none }
+	}
+	return _in_bank(c.bank, class, gpu.frame(g), false)
+}
+
+// Whether a group with a tree is the quicker one, if this step of the tree is needed.
+fn prefer_group(g: gpu.Gpu, c: Calibration, s: Subject, route: int) -> bool {
+	if gpu.fact(g, gpu.EXECUTION)!=strata_cull.PHYSICAL||route==morton_routes.REFUSED { return false }
+	if let e = _now(g, c, s) { return route_costs.prefer(e.key, e.costs, route, true) }
+	return false
+}
+
+fn estimate_group(g: gpu.Gpu, c: Calibration, s: Subject, way: int) -> route_costs.WayCost {
+	if let e = _now(g, c, s) { return route_costs.estimate(e.key[0], e.costs, way) }
+	return _no_cost()
+}
+
+// Takes what came back without a new trial. True: nothing waits.
+fn poll_group(g: gpu.Gpu, c: Calibration, s: Subject) -> bool {
+	if !gpu.healthy(g)||!_same_subject(c, s) { return false }
+	_poll(g, c)
+	return c.trial==none
+}
+
+fn drop_calibration(g: gpu.Gpu, c: Calibration) -> bool {
+	if !all(c.fences, f => _done(g, f))||!strata_chooser.drop_group(c.group) { return false }
+	_forget_costs(g, c)
+	strata_chooser.drop(c.usual, none)
+	c.fences = [0, 0, 0]
+	c.subject = none
+	c.last = 0
+	c.last_tick = 0
+	c.room = [_no_trials()]
+	return true
+}

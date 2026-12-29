@@ -1,0 +1,148 @@
+// Ways through the air or the water: a box of cells where boxes stand in the way of a body, the cheapest way through the cells that are free, and
+// the same with as few turns as straight lines allow. For birds, ships, drones and fish. The search is that of the package `navigation`.
+use navigation/volume
+use real
+use space
+
+const MOST = 4194304 // cells
+
+struct Air[T] {
+	low: space.Three[T] // its lowest corner
+	cell: T
+	wide, high, deep: int
+	blocked: [u8] // cell x+wide*(y+high*z)
+}
+
+struct Block[T] {
+	low, high: space.Three[T]
+}
+
+// A door, a tunnel or a current from cell to cell.
+value struct Join {
+	from, to: int
+	cost: long // a step to the next cell costs 10
+	both_ways, open: bool
+}
+
+struct Way[T] {
+	points: [space.Three[T]] // the middles of cells, then the goal itself
+	cells: [int] // all cells on the way
+	joins: [int] // for each of these the join that leads to it, or -1
+	looked: int
+	reached: bool // false: it leads to the cell nearest to the goal
+}
+
+// Blocks keep `radius` away from a body. None for sizes that do not fit.
+fn air[T: real.Real](low, high: space.Three[T], cell, radius: T, blocks: [Block[T]]) -> Air[T]? {
+	let zero = real.whole(cell, 0)
+	if !(zero<cell)||radius<zero { return none }
+	let size = space.over(space.gap(high, low), cell)
+	let wide = real.cut(size.x)
+	let height = real.cut(size.y)
+	let deep = real.cut(size.z)
+	if min(wide, min(height, deep))<1||max(wide, max(height, deep))>MOST||wide*height>MOST||wide*height*deep>MOST { return none }
+	let blocked: [u8] = array(int(wide*height*deep), 0)
+	let a = Air { low: low, cell: cell, wide: int(wide), high: int(height), deep: int(deep), blocked: blocked }
+	let gap = space.Three { x: radius, y: radius, z: radius }
+	for b in blocks {
+		let from = space.over(space.gap(space.gap(b.low, gap), low), cell)
+		let to = space.over(space.gap(space.plus(b.high, gap), low), cell)
+		for z in _first(from.z).._end(to.z, a.deep) {
+			for y in _first(from.y).._end(to.y, a.high) {
+				for x in _first(from.x).._end(to.x, a.wide) { a.blocked[x+a.wide*(y+a.high*z)] = 1 }
+			}
+		}
+	}
+	return a
+}
+fn _first[T: real.Real](v: T) -> int = int(min(max(real.floored(v), 0), MOST))
+fn _end[T: real.Real](v: T, size: int) -> int = int(min(max(real.floored(v)+1, 0), long(size)))
+
+// The cell at a point; -1 outside.
+fn cell_at[T: real.Real](a: Air[T], p: space.Three[T]) -> int {
+	let at = space.over(space.gap(p, a.low), a.cell)
+	let x = real.floored(at.x)
+	let y = real.floored(at.y)
+	let z = real.floored(at.z)
+	if x<0||y<0||z<0||x>=a.wide||y>=a.high||z>=a.deep { return -1 }
+	return int(x+a.wide*(y+a.high*z))
+}
+
+fn middle[T: real.Real](a: Air[T], cell: int) -> space.Three[T] {
+	let half = real.part(a.cell, 2)
+	let floor = cell/a.wide
+	let corner = space.Three { x: real.times(a.cell, cell%a.wide), y: real.times(a.cell, floor%a.high), z: real.times(a.cell, floor/a.high) }
+	return space.plus(space.plus(a.low, corner), space.Three { x: half, y: half, z: half })
+}
+
+fn is_free[T: real.Real](a: Air[T], p: space.Three[T]) -> bool {
+	let cell = cell_at(a, p)
+	return cell>=0&&a.blocked[cell]==0
+}
+
+// Whether a straight line stays in free cells, looked at four times in each cell.
+fn is_clear[T: real.Real](a: Air[T], from, to: space.Three[T]) -> bool {
+	let way = space.gap(to, from)
+	let n = max(1, real.cut(real.root(space.dot(way, way))/real.part(a.cell, 4))+1)
+	var i: long = 0
+	while i<=n {
+		if !is_free(a, space.plus(from, space.scaled(way, real.ratio(a.cell, i, n)))) { return false }
+		i += 1
+	}
+	return true
+}
+
+// ---- searches
+
+// The cells for the searches of the package. Its x is z here, so that of ways that cost the same the one with the lowest cells is taken.
+struct Cells {
+	space: volume.Space
+	wide, high: int
+}
+
+fn _cell(c: Cells, i: int) -> volume.Cell = volume.cell(i/c.wide/c.high, i/c.wide%c.high, i%c.wide)
+fn _number(c: Cells, p: volume.Cell) -> int = p.z+c.wide*(p.y+c.high*p.x)
+
+// Prepares many ways. None if a join is wrong.
+fn cells[T: real.Real](a: Air[T], joins: [Join]) -> Cells? {
+	let s = volume.space(a.deep, a.high, a.wide, false)?
+	let c = Cells { space: s, wide: a.wide, high: a.high }
+	for i in 0..len(a.blocked) { if a.blocked[i]!=0 { volume.set(s, _cell(c, i), true) } }
+	for j in joins {
+		if min(j.from, j.to)<0||max(j.from, j.to)>=len(a.blocked) { return none }
+		let n = volume.link(s, volume.Link { from: _cell(c, j.from), to: _cell(c, j.to), cost: j.cost, both_ways: j.both_ways })?
+		s.open[n] = j.open
+	}
+	return c
+}
+
+// Looks at no more than `most` cells. None if an end is not in a free cell.
+fn way[T: real.Real](a: Air[T], c: Cells, from, to: space.Three[T], most: int, straight: bool) -> Way[T]? {
+	let start = cell_at(a, from)
+	let goal = cell_at(a, to)
+	if start<0||goal<0 { return none }
+	let found = volume.path(c.space, _cell(c, start), _cell(c, goal), most)?
+	let out = Way { points: [from], cells: map(found.cells, p => _number(c, p)), joins: found.links, looked: found.looked, reached: found.reached }
+	let last = len(out.cells)-1
+	for i in 1..last+1 { push(out.points, i==last&&out.reached ? to : middle(a, out.cells[i])) }
+	if last==0&&out.reached { out.points[0] = to }
+	if straight&&last>1 { out.points = _pull(a, out) }
+	return out
+}
+
+// Leaves out the points between two that see each other. Both ends of a join stay.
+fn _pull[T: real.Real](a: Air[T], w: Way[T]) -> [space.Three[T]] {
+	let out = [w.points[0]]
+	var k = 0
+	while k+1<len(w.points) {
+		var j = len(w.points)-1
+		while j>k+1&&(_joins(w.joins, k, j)||!is_clear(a, w.points[k], w.points[j])) { j -= 1 }
+		push(out, w.points[j])
+		k = j
+	}
+	return out
+}
+fn _joins(joins: [int], a, b: int) -> bool {
+	for i in a+1..b+1 { if joins[i]>=0 { return true } }
+	return false
+}

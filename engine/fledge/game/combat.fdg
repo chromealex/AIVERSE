@@ -437,7 +437,7 @@ fn sys_abilities(g: game.Game) {
 					if ef.kind!=ability_data.EffectKind.Buff {
 						continue
 					}
-					map_grid.query38(g, gs.hash_, g.transform.data[tr].pos, a.aura_radius, p1 => _step(g, tr, a, rules, ef, o, hits, tick, u, p1))
+					map_grid.query(g, gs.hash_, g.transform.data[tr].pos, a.aura_radius, p1 => _step(g, tr, a, rules, ef, o, hits, tick, u, p1))
 				}
 			}
 		}
@@ -516,7 +516,7 @@ fn sys_abilities(g: game.Game) {
 					// most wounded ally in range
 					let best: [pools.Entity] = [pools.new_entity()]
 					let best_frac: [num.Num] = [num.ratio(7, 10)]
-					map_grid.query39(g, gs.hash_, g.transform.data[tr].pos, a.range_, p1 => _step_sys_abilities(g, o, rules, tr, a, best_frac, best, p1))
+					map_grid.query(g, gs.hash_, g.transform.data[tr].pos, a.range_, p1 => _step_sys_abilities(g, o, rules, tr, a, best_frac, best, p1))
 					if best[0].index!=4294967295 {
 						push(casts, Cast { caster: e, index: i2, target_: best[0], point: g.transform.data[pools.row(g.transform, best[0])].pos })
 						break
@@ -587,7 +587,7 @@ fn _step_sys_projectiles5(g: game.Game, visitor: fn(pools.Entity), candidate: po
 }
 
 fn _step_sys_projectiles4(g: game.Game, gs: game_state.GameState, center: vec.V3, radius: num.Num, visitor: fn(pools.Entity)) {
-	map_grid.query41(g, gs.hash_, center, radius, p1 => _step_sys_projectiles5(g, visitor, p1))
+	map_grid.query(g, gs.hash_, center, radius, p1 => _step_sys_projectiles5(g, visitor, p1))
 }
 
 fn _step_sys_projectiles6(g: game.Game, pr: components.Projectile, pwd: game_data.WeaponDef?, target_: pools.Entity) {
@@ -621,7 +621,7 @@ fn sys_projectiles(g: game.Game) {
 			let step = pr.speed*dt
 			if e.delivery.collide {
 				let hit2: [pools.Entity] = [pools.new_entity()]
-				map_grid.query40(g, gs.hash_, g.transform.data[tr].pos, deformation_collision.contact_span(g, num.one(), num.ratio(1, 4)), p1 => _step_sys_projectiles(g, hit2, pr, gs, tr, rules, e, p1))
+				map_grid.query(g, gs.hash_, g.transform.data[tr].pos, deformation_collision.contact_span(g, num.one(), num.ratio(1, 4)), p1 => _step_sys_projectiles(g, hit2, pr, gs, tr, rules, e, p1))
 				if hit2[0].index!=4294967295 {
 					pr.target_ = hit2[0]
 					push(impacts, p)
@@ -660,7 +660,7 @@ fn sys_projectiles(g: game.Game) {
 		// Shared ECS impact dispatch retains the old per-projectile ordering:
 		// direct damage, queued on-hit payload, then in-order splash damage.
 		// unit-specific armor, shields, factions and callbacks remain policies.
-		ecs_ordered_impact_systems.resolve_ordered_projectile_impact2(g, ecs_ordered_impact_systems.OrderedProjectileImpact { projectile: p, source: pr.source, target_: pr.target_, point: pr.aim, damage: pr.damage, splash_radius: pr.splash }, p1 => _step_sys_projectiles2(g, pr, pwd, p1), p1 => _step_sys_projectiles3(g, pr, on_hits, p1), (p1, p2, p3) => _step_sys_projectiles4(g, gs, p1, p2, p3), candidate => pools.has(g.unit, candidate)&&game_core.hostile(g, pr.owner, g.owner.data[pools.row(g.owner, candidate)].player)&&helpers.dist2_d(g.transform.data[pools.row(g.transform, candidate)].pos, pr.aim)<=pr.splash, p1 => _step_sys_projectiles6(g, pr, pwd, p1))
+		ecs_ordered_impact_systems.resolve_ordered_projectile_impact(g, ecs_ordered_impact_systems.OrderedProjectileImpact { projectile: p, source: pr.source, target_: pr.target_, point: pr.aim, damage: pr.damage, splash_radius: pr.splash }, p1 => _step_sys_projectiles2(g, pr, pwd, p1), p1 => _step_sys_projectiles3(g, pr, on_hits, p1), (p1, p2, p3) => _step_sys_projectiles4(g, gs, p1, p2, p3), candidate => pools.has(g.unit, candidate)&&game_core.hostile(g, pr.owner, g.owner.data[pools.row(g.owner, candidate)].player)&&helpers.dist2_d(g.transform.data[pools.row(g.transform, candidate)].pos, pr.aim)<=pr.splash, p1 => _step_sys_projectiles6(g, pr, pwd, p1))
 		events.emit(g, projectile_events.projectile_finished_event(p, pr, g.transform.data[tr].pos))
 		game.destroy_later(g, p)
 	}
@@ -792,7 +792,7 @@ fn _fire_at(g: game.Game, rules: game_data.Rules, o: int, e: pools.Entity, wd: g
 			push(on_hits, SysWeaponsOnHit { payload: enchant, caster: e, target_: victim, owner: g.owner.data[o].player, type_: g.unit.data[u].type_, at: victim_pos })
 		}
 		if wd.splash>num.zero() {
-			map_grid.query43(g, gs.hash_, victim_pos, wd.splash, p1 => _step_sys_weapons(g, victim, o, victim_pos, wd, dmg, dtype, e, p1))
+			map_grid.query(g, gs.hash_, victim_pos, wd.splash, p1 => _step_sys_weapons(g, victim, o, victim_pos, wd, dmg, dtype, e, p1))
 		}
 	} else {
 		let pr = components.new_projectile()
@@ -1018,7 +1018,7 @@ fn _try_fire(g: game.Game, u: int, e: pools.Entity, rules: game_data.Rules, c: c
 						extent_ready[0] = true
 					}
 					let query_range = num.most(num.zero(), wd.range_+game_core.stat(g, e, game_data.Stat.Range))+t.radius+max_target_extent[0]
-					map_grid.query42(g, gs.hash_, g.transform.data[tr].pos, query_range, p1 => _consider(g, e, c, o, rules, wd, gs, tr, u, i3, t, secondary, p1))
+					map_grid.query(g, gs.hash_, g.transform.data[tr].pos, query_range, p1 => _consider(g, e, c, o, rules, wd, gs, tr, u, i3, t, secondary, p1))
 				}
 			}
 			// shooting uphill can miss; the roll uses the shared deterministic RNG
@@ -1280,7 +1280,7 @@ fn _search(g: game.Game, rules: game_data.Rules, gs: game_state.GameState, senso
 	let best_scan_key: [pairs.Pair[bool, pairs.Pair[int, u64]]] = [pairs.Pair { a: false, b: pairs.Pair { a: 0, b: 0 } }]
 	// elliptical range (weapon rangeAspect): the sight ellipse squashed along z
 	let aspect = len(t.weapons)==0 ? num.one() : t.weapons[0].range_aspect
-	map_grid.query45(g, gs.hash_, pos, sight, p1 => _step_sys_targeting(g, e, rules, t, sensors_on, seeker, owner, pos, sight, radar_acq, own_sight, aspect, hf, my_level, incoming, gs, best, best_scan_key, best_d, p1))
+	map_grid.query(g, gs.hash_, pos, sight, p1 => _step_sys_targeting(g, e, rules, t, sensors_on, seeker, owner, pos, sight, radar_acq, own_sight, aspect, hf, my_level, incoming, gs, best, best_scan_key, best_d, p1))
 	// underwater: torpedoes only
 	// high ground hides units from those below unless revealed (any ally vision of that cell)
 	// (heightfield: vision already follows line of sight, so the target must simply be in sight)
@@ -1306,7 +1306,7 @@ fn sys_targeting(g: game.Game) {
 			if i>=len(g.projectile.owner) { break }
 			let p = pools.at(g.projectile, i)
 			if p.target_.index!=4294967295&&p.eff_list<0 {
-				incoming[p.target_.index] += p.damage
+				incoming[p.target_.index] = get(incoming, p.target_.index, num.zero())+p.damage
 			}
 		}
 	}
@@ -1382,7 +1382,7 @@ fn sys_targeting(g: game.Game) {
 			let keep = radar_acq ? num.most(game_core.stat(g, e, game_data.Stat.Sight), helpers.max_weapon_range(rules.types[g.unit.data[u].type_])+game_core.stat(g, e, game_data.Stat.Range)) : game_core.stat(g, e, game_data.Stat.Sight)
 			if helpers.dist2_d(g.transform.data[pools.row(g.transform, c.target_)].pos, g.transform.data[tr].pos)<=keep+num.one()&&!_doomed(g, rules, incoming, c.target_) {
 				if rules.overkill&&len(t.weapons)>0 {
-					incoming[c.target_.index] += t.weapons[0].damage
+					incoming[c.target_.index] = get(incoming, c.target_.index, num.zero())+t.weapons[0].damage
 				}
 				// its next shot is spoken for
 				continue
@@ -1404,7 +1404,7 @@ fn sys_targeting(g: game.Game) {
 		c.target_ = best
 		c.auto_target = true
 		if rules.overkill&&best.index!=4294967295&&len(t.weapons)>0 {
-			incoming[best.index] += t.weapons[0].damage
+			incoming[best.index] = get(incoming, best.index, num.zero())+t.weapons[0].damage
 		}
 		// later choosers this pass see it
 	}
@@ -1465,7 +1465,7 @@ fn apply_effects(g: game.Game, caster: pools.Entity, owner: int, caster_type: in
 		// collect affected entities
 		let hits: [pools.Entity] = []
 		if ef.radius>num.zero() {
-			map_grid.query56(g, game_core.state(g).hash_, point, ef.radius, p1 => _step_apply_effects(g, point, ef, owner, hits, p1))
+			map_grid.query(g, game_core.state(g).hash_, point, ef.radius, p1 => _step_apply_effects(g, point, ef, owner, hits, p1))
 			pairs.sort_with(hits, (x, y) => pools.packed(x)<pools.packed(y))
 		} else if pools.alive(g.living, target_)&&pools.has(g.unit, target_) {
 			if game_data.target_tags_match(pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, target_)].type_].tags, ef.filter_.tags, ef.filter_.ignore_tags) {

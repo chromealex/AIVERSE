@@ -1,0 +1,306 @@
+// Hands on the scene of Studio, as far as they move the camera: the tools of the scene, picking and undo are not here, and where the camera goes is
+// the business of the scene.
+use camera_devices as devices
+use input_file as file
+use input_flow as flow
+use input_hands as hands
+use input_names as names
+use math
+use preview_hands
+use studio_binds as binds
+
+const _COMMON = "SceneCommon"
+const _WEB_WHEEL = "SceneWebWheel"
+const _DEVICES = "SceneDevices"
+
+struct Sample {
+	buttons: int // first 1, second 2, middle 4
+	alt, command, ctrl, shift, hand, globe: bool // hand: the tool that moves the map
+	keys: [bool]
+	dx, dy, wheel, step: f32
+	web_wheel, web_tick: bool // of the window in a browser: its wheel, and a tick while keys are held
+	elapsed_ms: f32
+}
+
+fn still() -> Sample = Sample {
+	buttons: 0, alt: false, command: false, ctrl: false, shift: false, hand: false, globe: false, keys: array(binds.KEYS, false), dx: 0.0, dy: 0.0,
+	wheel: 0.0, step: 0.0, web_wheel: false, web_tick: false, elapsed_ms: 0.0
+}
+
+struct Way {
+	pan, orbit, look, move: flow.InputAmount
+	zoom: f32
+	focus, frame_all, reset, speed_changed: bool
+}
+
+fn _nothing() -> Way {
+	let no = flow._none()
+	return Way { pan: no, orbit: no, look: no, move: no, zoom: 0.0, focus: false, frame_all: false, reset: false, speed_changed: false }
+}
+
+fn handled(w: Way) -> bool = any([w.pan, w.orbit, w.look, w.move], binds.moves)||w.zoom!=0.0||w.focus||w.frame_all||w.reset||w.speed_changed
+
+struct Scene {
+	f, near: names.Flow // near: fingers, gamepads and the pad of a laptop
+	h: hands.Hands
+	fingers: [long]
+	pad: bool // the pad has been at rest
+	speed: f32 // of flying
+	held_ms: f32
+	keys: [int]
+	devices: devices.Devices
+}
+
+fn scene() -> Scene =
+	Scene { f: _flow(), near: _near(), h: hands.hands(), fingers: [], pad: false, speed: 1.0, held_ms: 0.0, keys: preview_hands.usual(), devices: devices.devices() }
+
+fn _held(id: long, action: str, c: file.Control) -> file.Binding = binds.bind(id, action, c, [], [], false)
+
+fn _moves(id: long, k: int, modifiers: [file.Modifier], when: [file.Trigger]) -> file.Binding = binds.bind(id, "Move", binds.key(k), modifiers, when, true)
+
+fn _flow() -> names.Flow {
+	let f = names.input()
+	binds.def(f, ["Left", "Right", "Middle", "Alt", "Command", "Ctrl", "Shift", "Focus", "FrameAll", "Reset"], flow._BOOLEAN)
+	binds.def(f, ["Pan", "Orbit", "Look"], flow._AXIS_2D)
+	binds.def(f, ["Zoom", "FlySpeed"], flow._AXIS_1D)
+	binds.def(f, ["Move"], devices._AXIS_3D)
+	let plain = [binds.without("Alt"), binds.without("Ctrl"), binds.without("Command")]
+	let calm = copy(plain)
+	push(calm, binds.without("Right"))
+	push(calm, binds.without("Shift"))
+	let shifted = copy(plain)
+	push(shifted, binds.with("Shift"))
+	let fly = copy(plain)
+	push(fly, binds.with("Right"))
+	let negate = binds.negate()
+	let swap = binds.swap()
+	let ahead = binds.ahead()
+	names.register(f, binds.context(_COMMON, [
+		_held(1, "Left", binds.button(binds.MAIN)), _held(2, "Right", binds.button(binds.SECOND)), _held(3, "Middle", binds.button(binds.MIDDLE)),
+		_held(4, "Alt", binds.key(binds.LEFT_ALT)), _held(5, "Ctrl", binds.key(binds.LEFT_CTRL)),
+		_held(6, "Command", binds.key(binds.LEFT_SUPER)), _held(7, "Shift", binds.key(binds.LEFT_SHIFT)),
+		binds.bind(107, "Focus", binds.key(binds.KEY_F), [], calm, true), binds.bind(108, "FrameAll", binds.key(binds.KEY_F), [], shifted, true),
+		binds.bind(8, "Reset", binds.key(binds.HOME), [], plain, true),
+		_moves(9, binds.RIGHT, [], plain), _moves(10, binds.LEFT, [negate], plain),
+		_moves(11, binds.UP, [ahead], plain), _moves(12, binds.DOWN, [negate, ahead], plain),
+		_moves(104, binds.KEY_D, [], fly), _moves(103, binds.KEY_A, [negate], fly),
+		_moves(105, binds.KEY_E, [swap], fly), _moves(106, binds.KEY_Q, [negate, swap], fly),
+		_moves(101, binds.KEY_W, [ahead], fly), _moves(102, binds.KEY_S, [negate, ahead], fly),
+		binds.bind(13, "Zoom", binds.wheel(), [], [], true)
+	]))
+	names.register(f, binds.context(_WEB_WHEEL, [binds.bind(0, "FlySpeed", binds.wheel(), [], [binds.with("Right"), binds.without("Alt")], true)]))
+	for name in ["SceneMap", "SceneHand", "SceneGlobe"] { names.register(f, binds.context(name, _mouse(name))) }
+	return f
+}
+
+fn _mouse(place: str) -> [file.Binding] {
+	let globe = place=="SceneGlobe"
+	let left = binds.with("Left")
+	let alt = binds.with("Alt")
+	let out: [file.Binding] = []
+	binds.both(out, 0, globe ? "Orbit" : "Look", [binds.with("Right"), binds.without("Alt")])
+	for i in 0..2 { push(out, binds.bind(0, "Zoom", binds.axis(i), [binds.scale(0.6)], [binds.with("Right"), alt], false)) }
+	if globe {
+		binds.both(out, 0, "Orbit", [left])
+		return out
+	}
+	binds.both(out, 0, "Pan", [binds.with("Middle")])
+	binds.both(out, 0, "Orbit", [left, alt, binds.without("Command")])
+	binds.both(out, 0, "Pan", [left, alt, binds.with("Command")])
+	if place=="SceneHand" { binds.both(out, 0, "Pan", [left, binds.without("Alt")]) }
+	return out
+}
+
+fn _near() -> names.Flow {
+	let f = names.input()
+	binds.def(f, ["Finger0", "Finger1"], flow._BOOLEAN)
+	binds.def(f, ["TouchSingle", "TouchPan"], flow._AXIS_2D)
+	binds.def(f, ["TouchZoom", "TrackpadMagnify"], flow._AXIS_1D)
+	devices.pad_actions(f)
+	let swap = binds.swap()
+	let all: [file.Binding] = []
+	for i in 0..2 {
+		let gates = [binds.with($"Finger{i}"), binds.without($"Finger{1-i}")]
+		push(all, _held(0, $"Finger{i}", binds.touch(0, i)))
+		push(all, binds.bind(0, "TouchSingle", binds.touch(1, i), [], gates, false))
+		push(all, binds.bind(0, "TouchSingle", binds.touch(2, i), [swap], gates, false))
+	}
+	push(all, binds.bind(0, "TouchPan", binds.touch(4, 0), [], [], true))
+	push(all, binds.bind(0, "TouchPan", binds.touch(5, 0), [swap], [], true))
+	push(all, binds.bind(0, "TouchZoom", binds.touch(3, 0), [], [], true))
+	push(all, binds.bind(0, "TrackpadMagnify", binds.touch(7, 0), [], [], true))
+	for b in devices.pad_bindings() { push(all, b) }
+	names.register(f, binds.context(_DEVICES, all))
+	names.activate(f, _DEVICES, 0)
+	return f
+}
+
+fn _other(id: long, c: file.Control) -> file.Rebound = file.Rebound { context: _COMMON, id, control: c }
+
+// The keys and devices of the profile that all cameras share (preview_hands.fdg). False: they are wrong and nothing has changed.
+fn configure(s: Scene, keys: [int], d: devices.Devices) -> bool {
+	if !devices.good(d)||!all(keys, binds.is_letter)||!binds.differ(keys) { return false }
+	let mine: [file.Rebound] = []
+	for i in 0..len(keys) { push(mine, _other(long(101+i), binds.key(keys[i]))) }
+	push(mine, _other(108, binds.key(keys[6]))) // all of the scene has the key of the focus, with shift
+	push(mine, _other(2, binds.button(devices.look_button(d))))
+	push(mine, _other(3, binds.button(devices.pan_button(d))))
+	let rows: [file.Rebound] = []
+	devices.write(d, rows)
+	let pads: [file.Rebound] = []
+	for r in rows { if r.id>=401 { push(pads, file.Rebound { context: _DEVICES, id: r.id, control: r.control }) } }
+	let f = _flow()
+	let near = _near()
+	if !binds.apply(f, mine)||!binds.apply(near, pads) { return false }
+	cancel(s)
+	s.f = f
+	s.near = near
+	s.keys = copy(keys)
+	s.devices = d
+	return true
+}
+
+fn cancel(s: Scene) {
+	s.held_ms = 0.0
+	names.cancel_all(s.f)
+	cancel_devices(s)
+}
+
+fn cancel_devices(s: Scene) {
+	hands.away(s.h, s.near)
+	s.fingers = []
+	s.pad = false
+}
+
+fn cancel_pad(s: Scene) { s.pad = devices.feed(devices.no_pad(), s.near, s.pad) }
+
+fn touched(s: Scene) -> bool = len(s.fingers)>0
+
+fn touch(s: Scene, t: devices.Finger, ortho, globe: bool) -> Way! {
+	let out = _nothing()
+	if !devices.finger_good(t) { fail("Invalid Scene touch") }
+	if t.phase==devices.CANCEL {
+		hands.cancel_touch(s.h, s.near)
+		s.fingers = []
+		return out
+	}
+	if t.phase==devices.BEGIN {
+		if len(s.fingers)>=2||contains(s.fingers, t.id) { return out }
+		push(s.fingers, t.id)
+		if len(s.fingers)==1 { // a gamepad is not asked while fingers are down
+			cancel_pad(s)
+			s.held_ms = 0.0
+		}
+	} else if !contains(s.fingers, t.id) { return out }
+	hands.hear(s.h, s.near, devices.told(t))
+	if t.phase==devices.END { s.fingers = filter(s.fingers, id => id!=t.id) }
+	names.frame(s.near, 0.0)
+	if t.phase!=devices.MOVE { return out } // a finger more or less does not move the camera
+	let single = names.value(s.near, "TouchSingle")
+	let both = names.value(s.near, "TouchPan")
+	if globe { out.orbit = binds.add(single, both) } else if ortho { out.pan = binds.add(single, both) } else {
+		out.orbit = single
+		out.pan = both
+	}
+	out.zoom = math.clamp(names.value(s.near, "TouchZoom").x*0.12, -1000.0, 1000.0)
+	return out
+}
+
+// Two fingers on the pad of a laptop: the system gives only how much they went apart.
+fn magnify(s: Scene, by: f64) -> Way! {
+	if !binds.bounded(by, 2.0) { fail("Invalid Scene magnification") }
+	let out = _nothing()
+	if touched(s) { return out }
+	names.move(s.near, binds.touch(7, 0), f32(by))
+	names.frame(s.near, 0.0)
+	out.zoom = names.value(s.near, "TrackpadMagnify").x*28.0
+	return out
+}
+
+fn pad(s: Scene, p: devices.Pad, seconds: f32, globe: bool) -> Way! {
+	if !devices.pad_good(p)||!(seconds>=0.0&&seconds<=0.1) { fail("Invalid Scene gamepad sample") }
+	let out = _nothing()
+	if touched(s) {
+		cancel_pad(s)
+		return out
+	}
+	s.pad = devices.feed(p, s.near, s.pad)
+	let focus = any(names.frame(s.near, seconds), e => e.action=="PadFocus"&&e.phase==flow._TRIGGERED)
+	if !p.there||!s.pad { return out }
+	let move = names.value(s.near, "PadMove")
+	let look = names.value(s.near, "PadLook")
+	let fast = seconds*30.0
+	let turn = seconds*300.0
+	if !globe { out.move = flow.InputAmount { x: move.x*fast, y: move.y*fast, z: move.z*fast } }
+	let turned = flow.InputAmount { x: look.x*turn, y: look.y*-turn, z: look.z }
+	if globe { out.orbit = turned } else { out.look = turned }
+	out.zoom = -names.value(s.near, "PadZoom").x*seconds*20.0
+	out.focus = focus&&!globe
+	return out
+}
+
+fn _press(f: names.Flow, on: bool, k: int) { if on { names.set(f, binds.key(k), 1.0) } }
+
+fn _on(s: Scene, action: str) -> bool = binds.moves(names.value(s.f, action))
+
+// A sample is all that is held at the moment; nothing stays from the one before but how long keys have been held.
+fn apply(s: Scene, x: Sample) -> Way {
+	if touched(s) {
+		s.held_ms = 0.0
+		return _nothing()
+	}
+	let f = s.f
+	names.cancel_all(f)
+	names.deactivate_all(f)
+	names.activate(f, _COMMON, 0)
+	names.activate(f, x.globe ? "SceneGlobe" : x.hand ? "SceneHand" : "SceneMap", 0)
+	if x.web_wheel { names.activate(f, _WEB_WHEEL, 10) }
+	for i in 1..len(x.keys) { _press(f, x.keys[i], i) }
+	for i in 0..3 { if x.buttons>>i&1!=0 { names.set(f, binds.button(i), 1.0) } }
+	_press(f, x.alt, binds.LEFT_ALT)
+	_press(f, x.ctrl, binds.LEFT_CTRL)
+	_press(f, x.command, binds.LEFT_SUPER)
+	_press(f, x.shift, binds.LEFT_SHIFT)
+	names.move(f, binds.axis(0), x.dx)
+	names.move(f, binds.axis(1), x.dy)
+	names.move(f, binds.wheel(), x.wheel)
+	names.frame(f, 0.0)
+	let way = names.value(f, "Move")
+	var step = x.step
+	if x.web_tick {
+		s.held_ms = binds.moves(way) ? min(2000.0, s.held_ms+x.elapsed_ms) : 0.0
+		step = min(3.0, x.elapsed_ms/33.333)*s.speed*(1.0+s.held_ms/1000.0)
+	}
+	let by = step*(_on(s, "Shift") ? 3.0 : 1.0)
+	let speed = names.value(f, "FlySpeed")
+	let faster = binds.moves(speed)
+	if faster {
+		let steps = math.clamp(-speed.x/100.0, -10.0, 10.0)
+		s.speed = math.clamp(math.roundf(s.speed*math.powf(1.25, steps)*1000.0)/1000.0, 0.05, 20.0)
+	}
+	let near: f32 = x.web_wheel ? (x.ctrl ? -0.6 : -0.12) : 1.0
+	return Way {
+		pan: names.value(f, "Pan"), orbit: names.value(f, "Orbit"), look: names.value(f, "Look"),
+		move: flow.InputAmount { x: _short(way.x*by), y: _short(way.y*by), z: _short(way.z*by) },
+		zoom: math.clamp(names.value(f, "Zoom").x*near, -1000.0, 1000.0), focus: !x.web_tick&&_on(s, "Focus"),
+		frame_all: !x.web_tick&&_on(s, "FrameAll"), reset: !x.web_tick&&_on(s, "Reset"), speed_changed: faster
+	}
+}
+
+fn _short(v: f32) -> f32 = math.clamp(v, -50.0, 50.0)
+
+test "flying needs the second button" {
+	let s = scene()
+	let x = still()
+	x.keys[binds.KEY_W] = true
+	x.step = 1.0
+	assert !handled(apply(s, x))
+	x.buttons = 2
+	assert apply(s, x).move.z==1.0
+	let d = devices.devices()
+	d.swap_mouse = true
+	assert configure(s, s.keys, d)&&!handled(apply(s, x))
+	x.buttons = 4
+	x.shift = true
+	assert apply(s, x).move.z==3.0
+}

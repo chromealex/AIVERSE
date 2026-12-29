@@ -98,9 +98,9 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_GEOMETRY_ACTORS` | apps/client | `apps/client/GameClient.cpp` |  |
 | `NEMI_GEOMETRY_GROUNDFX` | apps/client | `apps/client/GameClient.cpp` |  |
 | `NEMI_GEOMETRY_ONLY` | apps/client | `apps/client/GameClient.cpp` |  |
-| `NEMI_GEOMETRY_POOL` | engine/render | `engine/render/GlobalGeometryPool.cpp` |  |
-| `NEMI_GEOMETRY_POOL_RECYCLE` | engine/render | `engine/render/GlobalGeometryPool.cpp` |  |
-| `NEMI_GEOMETRY_POOL_RIGID_LOD` | engine/render | `engine/render/GlobalGeometryPool.cpp` |  |
+| `NEMI_GEOMETRY_POOL` | engine/render | `engine/fledge/geometry_pool.fdg`, `engine/render/GlobalGeometryPool.cpp` |  |
+| `NEMI_GEOMETRY_POOL_RECYCLE` | engine/render | `engine/fledge/geometry_pool.fdg`, `engine/render/GlobalGeometryPool.cpp` |  |
+| `NEMI_GEOMETRY_POOL_RIGID_LOD` | engine/render | `engine/fledge/geometry_pool.fdg`, `engine/render/GlobalGeometryPool.cpp` |  |
 | `NEMI_GEOMETRY_SHADOWS` | apps/client | `apps/client/GameClient.cpp` |  |
 | `NEMI_GEOMETRY_SURFACES` | apps/client | `apps/client/GameClient.cpp` |  |
 | `NEMI_GEOMETRY_TERRAIN` | apps/client | `apps/client/GameClient.cpp` |  |
@@ -153,10 +153,10 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_LUA_PROFILE_SLOW` | engine/game | `engine/game/Script.cpp` |  |
 | `NEMI_LUA_PROFILE_SPLIT` | engine/game | `engine/game/Script.cpp` |  |
 | `NEMI_LUA_PROFILE_US` | engine/game | `engine/game/Script.cpp` |  |
-| `NEMI_LUMA_QUEUE_ORDERED` | engine/render | `engine/render/LumaWeaveScreenMetal.h` |  |
+| `NEMI_LUMA_QUEUE_ORDERED` | engine/render | `engine/render/LumaScreen.cpp` |  |
 | `NEMI_MACRO_AUTO_DETAIL` | engine/render | `engine/render/Renderer3DSubmission.cpp` |  |
 | `NEMI_MACRO_GPU_ICB` | engine/render | `engine/render/Renderer3DModelReplay.cpp` |  |
-| `NEMI_MACRO_GPU_ICB_MODE` | engine/gfx | `engine/gfx/metal/fledge/metal/shaders.fdg` |  |
+| `NEMI_MACRO_GPU_ICB_MODE` | engine/gfx | `engine/fledge/model_texts.fdg`, `engine/gfx/metal/fledge/metal/shaders.fdg` |  |
 | `NEMI_MACRO_LOCAL_TILES` | engine/render | `engine/render/GeometryClipmapMacroReplay.h`, `engine/render/Renderer3D.cpp` |  |
 | `NEMI_MACRO_SSAA` | engine/render | `apps/modelview/main.cpp`, `engine/render/Prisma.cpp` |  |
 | `NEMI_MACRO_SURFACE_RAY` | engine/render | `engine/render/Renderer3DSubmission.cpp` |  |
@@ -287,8 +287,8 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_PULSE_THRESHOLD_MS` | apps/client | `apps/client/GameClient.cpp` | Frame duration threshold in milliseconds for PULSE capture. |
 | `NEMI_PULSE_WEB_FRAMES` | apps/client | `apps/client/GameClient.cpp` | Limit an HTML5 capture to this many gameplay frames outside route replay. |
 | `NEMI_PYTHON` | apps/editor | `apps/editor/core/FledgeOps.cpp`, `apps/editor/core/FxOps.cpp`, `apps/editor/core/PackageTool.cpp` (+3) |  |
-| `NEMI_REFLECTION_PROBES` | apps/renderbench | `apps/renderbench/Bench.h`, `engine/gfx/metal/fledge/metal/shaders.fdg` |  |
-| `NEMI_RENDER_SAFE` | engine/render | `engine/render/GlobalGeometryPool.cpp`, `engine/render/Renderer3DModelPass.cpp` |  |
+| `NEMI_REFLECTION_PROBES` | apps/renderbench | `apps/renderbench/Bench.h`, `engine/fledge/model_texts.fdg`, `engine/gfx/metal/fledge/metal/shaders.fdg` |  |
+| `NEMI_RENDER_SAFE` | engine/render | `engine/fledge/geometry_pool.fdg`, `engine/render/GlobalGeometryPool.cpp`, `engine/render/Renderer3DModelPass.cpp` |  |
 | `NEMI_RENDER_SCALE` | engine/platform | `apps/renderbench/main.cpp`, `engine/platform/ios/PlatformIOS.cpp`, `engine/platform/web/PlatformWeb.cpp` (+1) | absolute render scale (0.25..1); overrides the adaptive scale |
 | `NEMI_RENDER_SLOW_MS` | engine/render | `engine/render/Renderer3DDevice.cpp` |  |
 | `NEMI_RESOLUTION_GOVERNOR` | apps/client | `apps/client/GameClientMatch.cpp`, `apps/client/HostQuality.h` |  |

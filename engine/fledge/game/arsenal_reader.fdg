@@ -1,0 +1,93 @@
+// Reads the part "arsenal" of a game's rules: weapon slots of the hero, crates on the map, the price of dying.
+use game/arsenal
+use game/num
+use game/rule_book as book
+use game_rows as doc
+use rules_doc
+
+const _MOST_SLOTS = 32
+
+// `resources` are the names of the resources of the rules.
+fn read(r: book.Reader, j: doc.At, resources: [str]) -> arsenal.ArsenalRules! {
+	let out = arsenal.new_arsenal_rules()
+	if !book.is_object(r, j) { return out }
+	out.enabled = true
+	let list = book.at(r, j, "weapons")
+	if !book.is_list(r, list)||rules_doc.size(r.b, list)==0 { book.no("arsenal.weapons", "list at least one weapon slot")? }
+	if rules_doc.size(r.b, list)>_MOST_SLOTS { book.no("arsenal.weapons", "at most 32 slots")? }
+	for w in rules_doc.items(r.b, list) { push(out.weapons, _weapon(r, w, out.weapons)?) }
+	if book.has_key(r, j, "money") {
+		let name = book.word(r, j, "money", "")
+		out.money = book.index_of(resources, name)
+		if out.money<0 { book.no("arsenal.money", "unknown resource '"+name+"'")? }
+	} else if len(resources)>0 {
+		out.money = 0
+	}
+	out.lose_on_death = book.flag(r, j, "loseOnDeath", true)
+	out.hits_neutral = book.flag(r, j, "hitsNeutral", true)
+	out.pay_neutral = book.flag(r, j, "payNeutral", true)
+	out.death_fine = book.not_negative(r, j, "deathFine", num.zero(), "arsenal")?
+	out.pickup_reach = book.not_negative(r, j, "pickupReach", out.pickup_reach, "arsenal")?
+	out.aim_windup = book.flag(r, j, "aimWindup", false)
+	for m in book.members(r, j, "pickups") { book.place(out.pickups, _pickup(r, m, out)?, (a, b) => a.type_<b.type_) }
+	return out
+}
+
+// -1 is without end.
+fn _ammo(r: book.Reader, j: doc.At, key: str, other: long, where: str) -> int! {
+	let n = book.whole(r, j, key, other)?
+	if n<-1||n>1000000 { book.no(where+"."+key, "-1 (unlimited) or 0..1000000")? }
+	return int(n)
+}
+
+fn _weapon(r: book.Reader, j: doc.At, before: [arsenal.ArsenalWeapon]) -> arsenal.ArsenalWeapon! {
+	let w = "arsenal.weapons["+str(len(before))+"]"
+	let id = book.is_text(r, j) ? book.text(r, j) : book.word(r, j, "weapon", "")
+	if id=="" { book.no(w+".weapon", "the weapon id of the hero type")? }
+	if any(before, b => b.weapon==id) { book.no(w, "weapon '"+id+"' listed twice")? }
+	let out = arsenal.ArsenalWeapon { weapon: id, name: book.word(r, j, "name", id), icon: book.word(r, j, "icon", ""), start: 0, max_: 999, pellets: 1, spread: num.zero(), windup: true, index: [] }
+	if !book.is_object(r, j) { return out }
+	out.start = _ammo(r, j, "start", 0, w)?
+	out.max_ = _ammo(r, j, "max", 999, w)?
+	if out.max_<0 { book.no(w+".max", "must not be negative")? }
+	out.start = min(out.start, out.max_)
+	let pellets = book.whole(r, j, "pellets", 1)?
+	if pellets<1||pellets>16 { book.no(w+".pellets", "1..16")? }
+	out.pellets = int(pellets)
+	let spread = book.not_negative(r, j, "spread", num.zero(), w)?
+	if spread>num.of(180) { book.no(w+".spread", "at most 180 degrees")? }
+	out.spread = num.part(spread, 360)
+	out.windup = book.flag(r, j, "windup", true)
+	return out
+}
+
+fn _pickup(r: book.Reader, m: rules_doc.Member, rules: arsenal.ArsenalRules) -> arsenal.ArsenalPickupType! {
+	let w = "arsenal.pickups."+m.name
+	let j = m.value
+	let type_ = book.some_type(r, m.name, w)?
+	var weapon = -1
+	var ammo = 0
+	if book.has_key(r, j, "weapon") {
+		let id = book.word(r, j, "weapon", "")
+		weapon = book.index_of(map(rules.weapons, x => x.weapon), id)
+		if weapon<0 { book.no(w+".weapon", "'"+id+"' is not an arsenal slot")? }
+		ammo = _ammo(r, j, "ammo", 10, w)?
+		if ammo<=0 { book.no(w+".ammo", "must be positive")? }
+	}
+	let money = book.not_negative(r, j, "money", num.zero(), w)?
+	let heal = book.not_negative(r, j, "heal", num.zero(), w)?
+	let price = book.not_negative(r, j, "price", num.zero(), w)?
+	let respawn = book.not_negative(r, j, "respawn", num.of(30), w)?
+	if (money>num.zero()||price>num.zero())&&rules.money<0 { book.no(w, "money needs the 'money' resource")? }
+	if weapon<0&&money==num.zero()&&heal==num.zero() { book.no(w, "gives nothing (weapon, money or heal)")? }
+	return arsenal.ArsenalPickupType { type_, weapon, ammo, money, heal, price, respawn_seconds: respawn, respawn_ticks: 0 }
+}
+
+fn _read(text: str) -> arsenal.ArsenalRules! = read(book.over(text, ["tank", "miner", "crate"])?, doc.At { row: 0 }, ["gold"])?
+
+test "slots and crates" {
+	let r = _read("{\"weapons\": [\"fist\", {\"weapon\": \"gun\", \"start\": 50, \"max\": 30, \"spread\": 90}], \"pickups\": {\"crate\": {\"weapon\": \"gun\"}}}")?
+	assert r.money==0&&r.weapons[0].name=="fist"&&r.weapons[1].start==30&&r.weapons[1].spread==num.ratio(1, 4)&&r.pickups[0].type_==2&&r.pickups[0].weapon==1&&r.pickups[0].ammo==10
+	assert book.why_not(_read("{\"weapons\": [\"a\", \"a\"]}"))=="arsenal.weapons[1]: weapon 'a' listed twice"
+	assert book.why_not(_read("{\"weapons\": [\"a\"], \"pickups\": {\"crate\": {}}}"))=="arsenal.pickups.crate: gives nothing (weapon, money or heal)"
+}

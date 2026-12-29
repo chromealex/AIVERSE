@@ -261,9 +261,9 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("playtest.softlock_map", "playtest", "engine/game/SoftlockMap.cpp", "", Exempt) \
     X("i18n.text_direction", "i18n", "engine/i18n/TextDirection.h", "", Exempt) \
     X("i18n.project_tables", "i18n", "engine/i18n/ProjectLocalization.h", "", Exempt) \
-    X("i18n.source_strings", "i18n", "engine/i18n/SourceStrings.cpp", "", Exempt) \
+    X("i18n.source_strings", "i18n", "engine/i18n/SourceStrings.h", "", Exempt) \
     X("ui.patch_layout", "ui", "engine/ui/UiPatch.h", "", Exempt) \
-    X("ui.text_fit", "ui", "engine/ui/UiTextFit.cpp", "", Exempt) \
+    X("ui.text_fit", "ui", "engine/fledge/ui_fit.fdg", "", Exempt) \
     X("ui.touch_scroll", "ui", "engine/ui/UiTouchScroll.h", "", Exempt) \
     X("voice.denoise", "voice", "engine/voice/VoiceDsp.h", "engine/voice/GpuDenoise.h", Tolerance) \
     X("voice.opus_codec", "voice", "engine/voice/VoiceCodec.h", "", Exempt) \

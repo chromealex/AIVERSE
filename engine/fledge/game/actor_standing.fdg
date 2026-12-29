@@ -1,0 +1,588 @@
+// The last one standing: the circle that closes, places under fire, crates from the sky, the flight in and the places of the teams for a match of people.
+// The rules of all of it are last_field.fdg and last_table.fdg; health, places and things belong to the host. Events: 5 a line that everybody sees
+// (who did it, whom | kind << 8), 6 the circle (phase | kind << 8), 7 a crate (its number | kind << 16), 8 a shell.
+use archive
+use chances
+use game/actor_host as host
+use game/actor_people
+use game/actor_regions
+use game/actor_play
+use game/actor_rules
+use game/chance
+use game/num
+use game/pairs
+use game/pools
+use game/vec
+use last_field as field
+use last_table as table
+use match_people as m
+use people_places
+use rule_rows
+
+const _FEED = 5 // kind, whom, by whom, with what, tick
+const _LINES = 6 // that are kept
+const _EVENTS = 97 // three for each phase and one
+
+struct Standing {
+	// Rules, in the order of last_field.fdg and last_table.fdg; a list is empty if there is no such thing.
+	zone: [long]
+	zone_r: [num.Num]
+	carrier: [num.Num]
+	door: long
+	drop: [num.Num]
+	delay: long
+	fire: [long]
+	fire_r: [num.Num]
+	crate: [long]
+	crate_r: [num.Num]
+	knocks, finish, friends: bool
+	lobby: [long]
+	// The match.
+	circle: [long]
+	circle_r: [num.Num]
+	strike: [long]
+	strike_r: [num.Num]
+	drops: [long]
+	falling: [long]
+	falling_r: [num.Num]
+	way: [num.Num]
+	flight: [long] // first tick, how long, is there one
+	divers: [long]
+	divers_r: [num.Num]
+	game: [long]
+	players: [long]
+	teams: [long]
+	feed: [long]
+}
+
+// ---- rules ----
+
+fn _real(r: rule_rows.Row, usual: num.Num) -> num.Num {
+	if r.row[r.at]==rule_rows.ABSENT {
+		r.at += 1
+		return usual
+	}
+	return num.from_float(rule_rows.taken_real(r))
+}
+
+fn _and[T](a, b: [T]) -> [T] {
+	let out = a[..]
+	for x in b { push(out, x) }
+	return out
+}
+
+fn _parts(r: rule_rows.Row, usual: [num.Num]) -> [num.Num] = map(usual, x => _real(r, x))
+fn _wholes(r: rule_rows.Row, usual: [long]) -> [long] = map(usual, x => actor_rules.next(r, x))
+
+fn read(text, path: str) -> Standing! {
+	let r = actor_rules.row_of(text, 21, path)?
+	let zero = num.zero()
+	let bounds = _parts(r, [zero, zero, zero, zero])
+	let wide = bounds[2]-bounds[0]
+	let deep = bounds[3]-bounds[1]
+	let first = [num.part(bounds[0]+bounds[2], 2), num.part(bounds[1]+bounds[3], 2), num.part(num.root(wide*wide+deep*deep), 2)]
+	if rule_rows.taken(r)!=0 { for i in 0..2 { first[i] = _real(r, first[i]) } }
+	first[2] = _real(r, first[2])
+	let zone = [actor_rules.next(r, 0)]
+	let zone_r = _and(_and(bounds, first), [_real(r, num.one())])
+	push(zone, actor_rules.next(r, 0))
+	push(zone, actor_rules.next(r, 0))
+	for _ in 0..int(rule_rows.taken(r)) {
+		push(zone, actor_rules.next(r, 0))
+		push(zone, actor_rules.next(r, 1))
+		push(zone_r, _real(r, zero))
+		push(zone, actor_rules.next(r, 1))
+		push(zone, actor_rules.next(r, 30))
+		let own = rule_rows.taken(r)
+		push(zone, own)
+		for _ in 0..2 { push(zone_r, own!=0 ? _real(r, zero) : zero) }
+	}
+	let s = Standing {
+		zone, zone_r, carrier: [], door: 0,
+		drop: [
+			num.ratio(1, 30), num.of(2), num.of(3), num.of(1), num.ratio(3, 2), num.ratio(1, 5), num.ratio(2, 3), num.ratio(1, 20), num.of(150), num.of(40)
+		],
+		delay: 0, fire: [], fire_r: [], crate: [], crate_r: [], knocks: true, finish: true, friends: false, lobby: [], circle: [], circle_r: [], strike: [], strike_r: [],
+		drops: [], falling: [], falling_r: [], way: array(6, zero), flight: [0, 0, 0], divers: [], divers_r: [], game: [0, 0, 0, 0], players: [], teams: [], feed: []
+	}
+	if rule_rows.taken(r)!=0 {
+		s.carrier = _parts(r, [num.of(3), num.of(800), num.of(200), zero])
+		s.door = actor_rules.next(r, 150)
+		push(s.carrier, _real(r, num.ratio(1, 4)))
+	}
+	if rule_rows.taken(r)!=0 {
+		s.drop = _parts(r, s.drop)
+		s.delay = actor_rules.next(r, 0)
+	}
+	if rule_rows.taken(r)!=0 {
+		s.fire = _wholes(r, [0, 3600, 600, 0])
+		s.fire_r = [_real(r, num.of(100))]
+		for x in [long(150), 10, 1] { push(s.fire, actor_rules.next(r, x)) }
+		push(s.fire_r, _real(r, num.of(6)))
+		push(s.fire, actor_rules.next(r, 60))
+	}
+	if rule_rows.taken(r)!=0 {
+		s.crate = _wholes(r, [0, 3600, 4, 600])
+		s.crate_r = [_real(r, num.of(300))]
+		push(s.crate, actor_rules.next(r, 1))
+		push(s.crate_r, _real(r, num.of(10)))
+	}
+	if rule_rows.taken(r)!=0 {
+		s.knocks = actor_rules.next(r, 1)!=0
+		s.finish = actor_rules.next(r, 1)!=0
+		s.friends = actor_rules.next(r, 0)!=0
+	}
+	if rule_rows.taken(r)!=0 {
+		let l = _wholes(r, [100, 100, 2, 1800, 300, 1])
+		s.lobby = [l[2], l[1], l[0], l[3], l[4], l[5]]
+	}
+	let sound = field.sound_zone(s.zone, s.zone_r)&&(len(s.carrier)==0||field.sound_flight_rules(s.carrier, s.door))&&field.sound_jump(s.drop, s.delay)&&(len(s.fire)==0||field.sound_fire(s.fire, s.fire_r))&&
+		(len(s.crate)==0||field.sound_crates(s.crate, s.crate_r))&&(len(s.lobby)==0||table.sound_room(s.lobby))
+	if !sound { fail(path+": definition is out of range") }
+	return s
+}
+
+// ---- the beginning ----
+
+fn _seed(h: host.Host, salt: long) -> u64 {
+	let g = chance.clone_random(h.g.chance)
+	let a = chance.next(g)
+	let b = chance.next(g)
+	return (u64(a)<<32|u64(b))^unchecked(u64(salt)*0x9e3779b97f4a7c15)
+}
+
+fn _stream(h: host.Host, salt: long, stream: u64) -> [long] = chance.make_random(_seed(h, salt), stream).state
+
+fn begin(h: host.Host, s: Standing) -> ! {
+	if h.rules.mode!="lastStanding" { fail("actor.lastStanding: requires actor.mode \"lastStanding\"") }
+	let p = h.people
+	let zero = num.zero()
+	s.circle = _and([long(0), 0, 0, 0, 0], _stream(h, 1, 0x5a0e))
+	s.circle_r = array(6, zero)
+	s.strike = _and([long(0), 0, len(s.fire)>0 ? s.fire[0] : 0, 0, 0], _stream(h, 2, 0xb0b))
+	s.strike_r = array(3, zero)
+	s.drops = _and([long(0), 0, 0], _stream(h, 3, 0xd209))
+	if len(s.carrier)>0 {
+		let takes = field.plan_flight(s.carrier, s.door, s.zone_r[0..4], _stream(h, 4, 0xf11), 0, s.way)
+		if takes<=0 { fail("actor.lastStanding.flight: path does not fit") }
+		s.flight = [0, takes, 1]
+		s.divers = array(4*p.count, long(0))
+		s.divers_r = array(6*p.count, zero)
+		for k in 1..p.count+1 { actor_people.set_pos(p, k, _carrier(s, 0)) }
+	}
+	let teams: {long: int} = {}
+	for k in 1..p.count+1 {
+		let team = long(actor_people.team(p, k))
+		for v in [long(k), team, 0, 0, 0, 0, 0, 0, 0, 0] { push(s.players, v) }
+		teams[team] = 1
+	}
+	let ids = keys(teams)
+	sort(ids)
+	for id in ids { for v in [id, 0, 0] { push(s.teams, v) } }
+	if !table.begin(_table(s), 0) { fail("actor.lastStanding: invalid standings") }
+	h.hurt_by = array(p.count, 0)
+	h.hurt_with = array(p.count, 0)
+	h.last = s
+}
+
+fn _table(s: Standing) -> table.Table = table.Table {
+	m: s.game, players: s.players, teams: s.teams, lines: array((len(s.players)/table.PLAYER+len(s.teams)/table.TEAMS+2)*table.LINE, long(0)), count: 0, knocks: s.knocks,
+	finish: s.finish, friends: s.friends
+}
+
+fn _takes(s: Standing) -> long = s.flight[2]!=0 ? s.flight[1] : -1
+
+fn _carrier(s: Standing, tick: long) -> vec.V3 {
+	let at = array(3, num.zero())
+	field.flight_at(s.flight[0], _takes(s), s.way, tick, at)
+	return actor_people.three(at, 0)
+}
+
+// ---- in the air ----
+
+// The height of what is below a place, 0 for nothing.
+fn ground(h: host.Host, at: vec.V3) -> num.Num {
+	let zero = num.zero()
+	let n = [zero, zero]
+	let way = host.v3(zero, num.of(-256), zero)
+	let none_wide = host.v3(zero, zero, zero)
+	return people_places.ground(n, at.y, h.rules.limit, () => _below(h, n, at, way, none_wide))
+}
+
+fn _below(h: host.Host, n: [num.Num], at, way, wide: vec.V3) -> bool {
+	if let hit = host.cast(h, host.v3(at.x, n[1], at.z), way, wide) {
+		n[0] = hit.part
+		return true
+	}
+	n[0] = num.one()
+	return false
+}
+
+// Moves one who has not landed yet; true while they are in the air.
+fn skydive(h: host.Host, k: int) -> bool {
+	if let s = h.last {
+		let p = h.people
+		let d = 4*(k-1)
+		if len(s.divers)==0||s.divers[d]==field.LANDED { return false }
+		let own = s.divers[d..d+4]
+		let body = s.divers_r[6*(k-1)..6*k]
+		let tick = h.g.tick
+		let late = tick-actor_people.as_long(actor_people.key(p, k, m.I_LAST))>h.rules.timeout
+		let keys = late ? 0 : actor_people.key(p, k, m.I_KEYS)
+		let way = [num.zero(), num.zero()]
+		people_places.air_keys(way, actor_people.key_yaw(p, k), late ? 0 : actor_people.key(p, k, m.I_AHEAD), late ? 0 : actor_people.key(p, k, m.I_ASIDE))
+		var does = (keys&m.JUMP!=0 ? 3 : 0)|(keys&host.SPRINT!=0 ? 4 : 0)
+		if actor_people.health(p, k)<=0 { // a body falls on to the ground
+			does = 0
+			way[0] = num.zero()
+			way[1] = num.zero()
+		} else if h.bots[k-1]!=0&&actor_people.key(p, k, m.I_LAST_SEQUENCE)==0 {
+			// Those without a head of their own jump along the way, steer to their place and leave the parachute to itself.
+			let span = s.flight[1]>s.door ? s.flight[1]-s.door : 1
+			does = tick>=s.flight[0]+s.door+long(_seed(h, 100+k)%u64(span)) ? 1 : 0
+			way[0] = num.zero()
+			way[1] = num.zero()
+			if own[0]!=field.ABOARD {
+				let home = actor_people.three(h.spawns, 3*(k-1))
+				people_places.air_home(way, home.x-body[0], home.z-body[2])
+			}
+		}
+		let floor = own[0]==field.ABOARD ? num.zero() : ground(h, actor_people.three(body, 0))
+		if field.jump(s.drop, s.delay, s.carrier, s.door, s.flight[0], _takes(s), s.way, own, body, way[0], way[1], does, floor, tick)<0 { return true }
+		for i in 0..4 { s.divers[d+i] = own[i] }
+		for i in 0..6 { s.divers_r[6*(k-1)+i] = body[i] }
+		actor_people.set_pos(p, k, actor_people.three(body, 0))
+		actor_regions.person_moved(h, k)
+		actor_people.set_velocity(p, k, actor_people.three(body, 3)*num.of(h.rules.rate))
+		p.body[m.BODY*(k-1)+m.YAW] = actor_people.key_yaw(p, k)
+		p.body[m.BODY*(k-1)+m.PITCH] = actor_people.key_pitch(p, k)
+		actor_people.set_mark(p, k, m.GROUNDED, own[0]==field.LANDED)
+		actor_people.set_key(p, k, m.I_KEYS, actor_people.key(p, k, m.I_KEYS)&~m.JUMP)
+		return own[0]!=field.LANDED
+	}
+	return false
+}
+
+// One without a head of their own runs into the next circle.
+fn steer(h: host.Host, k: int) {
+	if let s = h.last {
+		let p = h.people
+		if actor_people.key(p, k, m.I_KEYS)!=0||actor_people.key(p, k, m.I_AHEAD)!=0 { return }
+		let c = target(s)
+		let at = actor_people.pos(p, k)
+		let yaw = people_places.ring_turn(c[0], c[1], c[2], at.x, at.z)
+		if yaw<num.zero() { return }
+		p.keys[m.KEYS*(k-1)+m.I_YAW] = yaw
+		actor_people.set_key(p, k, m.I_AHEAD, 1000)
+		actor_people.set_key(p, k, m.I_KEYS, actor_people.key(p, k, m.I_KEYS)|host.SPRINT)
+	}
+}
+
+// ---- a tick ----
+
+fn target(s: Standing) -> [num.Num] = s.circle[field.S_STAGE]==field.IDLE ? s.zone_r[field.Z_FIRST..field.Z_FIRST+3] : s.circle_r[3..6]
+
+fn _phases(s: Standing) -> int = (len(s.zone)-field.Z_PHASES)/field.PHASE
+fn _phase(s: Standing, what: int) -> long = s.zone[field.Z_PHASES+field.PHASE*int(s.circle[field.S_PHASE])+what]
+
+fn _circle(s: Standing, tick: long) -> [num.Num] {
+	let out = array(3, num.zero())
+	let shrink = s.circle[field.S_PHASE]<_phases(s) ? _phase(s, field.P_SHRINK) : -1
+	field.zone_now(s.circle[field.S_STAGE], s.circle[field.S_SINCE], s.circle[field.S_BEGUN]!=0, shrink, tick, s.zone_r[field.Z_FIRST..field.Z_FIRST+3], s.circle_r, out)
+	return out
+}
+
+fn _inside(c: [num.Num], at: vec.V3) -> bool = field.inside(c[0], c[1], c[2], at.x, at.z)
+
+// What the circle does to those outside of it in this tick.
+fn _harm(s: Standing, tick: long) -> long {
+	if s.circle[field.S_STAGE]==field.IDLE {
+		let each = s.zone[field.Z_EARLY_EACH]
+		return each!=0&&tick%each==0 ? s.zone[field.Z_EARLY] : 0
+	}
+	if s.circle[field.S_PHASE]>=_phases(s) { return 0 }
+	let each = _phase(s, field.P_EACH)
+	return each!=0&&tick>=s.zone[field.Z_START]&&(tick-s.zone[field.Z_START])%each==0 ? _phase(s, field.P_DAMAGE) : 0
+}
+
+fn _landed(s: Standing, k: int) -> bool = len(s.divers)==0||s.divers[4*(k-1)]==field.LANDED
+
+fn tick(h: host.Host) {
+	if let s = h.last {
+		if s.game[table.M_OVER]!=0 { return }
+		let p = h.people
+		let now = h.g.tick
+		let zero = num.zero()
+		let events = array(2*_EVENTS, 0)
+		let circles = array(3*_EVENTS, zero)
+		for i in 0..field.zone(s.zone, s.zone_r, s.circle, s.circle_r, now, events, circles) {
+			host.tell(h, 6, 0, long(events[2*i+1])|long(events[2*i])<<8, host.v3(circles[3*i], zero, circles[3*i+1]))
+		}
+		let safe = _circle(s, now)
+		let harm = int(_harm(s, now))
+		if harm!=0 { for k in 1..p.count+1 {
+			if actor_people.health(p, k)>0&&_landed(s, k)&&!_inside(safe, actor_people.pos(p, k)) { actor_play.damage(h, 0, k, harm, false) }
+			} }
+		if len(s.fire)>0 {
+			for i in 0..field.fire(s.fire, s.fire_r, s.strike, s.strike_r, safe, now, events, circles) {
+				if events[2*i]==field.SHELL { _shell(h, s, circles[3*i..3*i+3]) }
+			}
+		}
+		if len(s.crate)>0 { _crates(h, s, now) }
+	}
+}
+
+fn _shell(h: host.Host, s: Standing, c: [num.Num]) {
+	let p = h.people
+	let zero = num.zero()
+	let much = int(s.fire[field.B_DAMAGE])
+	host.tell(h, 8, 0, much, host.v3(c[0], ground(h, host.v3(c[0], num.of(500), c[1])), c[1]))
+	for k in 1..p.count+1 {
+		let at = actor_people.pos(p, k)
+		if actor_people.health(p, k)<=0||!_landed(s, k)||!_inside(c, at) { continue }
+		if host.cast(h, at+host.up(host.tall(h, k)), host.up(num.of(100)), host.v3(zero, zero, zero))!=none { continue } // under a roof
+		actor_play.damage(h, 0, k, much, false)
+	}
+}
+
+fn _crates(h: host.Host, s: Standing, now: long) {
+	let zero = num.zero()
+	let count = len(s.falling)/field.CRATE
+	for _ in 0..field.CRATE { push(s.falling, 0) }
+	for _ in 0..2 { push(s.falling_r, zero) }
+	let news = [0, 0]
+	let kept: int = field.crates(s.crate, s.crate_r, s.drops, s.falling, s.falling_r, count, target(s), now, news)
+	if kept>=0 {
+		if news[0]!=0 { _tell_crate(h, s, s.crate[field.C_FALL]!=0 ? kept-1 : kept+news[1]-1, 0) }
+		for i in kept..kept+news[1] {
+			let at = _tell_crate(h, s, i, 1)
+			for c in 0..len(h.rules.crate)/2 {
+				if len(h.things.owner)>=host.MOST_THINGS { break }
+				let t = host.lying(h, h.rules.crate[2*c], int(h.rules.crate[2*c+1]), at)
+				t.id = host.number(h)
+				host.lay(h, t)
+			}
+		}
+	}
+	let stay = kept>=0 ? kept : count
+	while len(s.falling)>stay*field.CRATE { pop(s.falling) }
+	while len(s.falling_r)>stay*2 { pop(s.falling_r) }
+}
+
+fn _tell_crate(h: host.Host, s: Standing, i: int, kind: long) -> vec.V3 {
+	let x = s.falling_r[2*i]
+	let z = s.falling_r[2*i+1]
+	let at = host.v3(x, ground(h, host.v3(x, num.of(1000), z)), z)
+	host.tell(h, 7, 0, s.falling[field.CRATE*i]|kind<<16, at)
+	return at
+}
+
+fn _place(k: int) -> int = table.PLAYER*(k-1)
+
+// Tells the table who is down, out or up again, and does what it decides: those knocked down are finished with their team, and who has won.
+fn settle(h: host.Host) {
+	if let s = h.last {
+		if s.game[table.M_OVER]!=0 { return }
+		let p = h.people
+		let now = h.g.tick
+		let outs: [long] = []
+		let news: [long] = []
+		let places: [num.Num] = []
+		let who: [int] = []
+		for k in 1..p.count+1 {
+			let at = actor_people.pos(p, k)
+			for v in [at.x, at.y, at.z] { push(places, v) }
+			push(who, actor_people.team(p, k))
+			push(who, actor_people.health(p, k)>0&&!actor_people.downed(p, k) ? 1 : 0)
+		}
+		for k in 1..p.count+1 {
+			let life = s.players[_place(k)+table.LIFE]
+			let alive = actor_people.health(p, k)>0
+			let down = actor_people.downed(p, k)
+			let t = _table(s)
+			if !alive&&life!=table.OUT {
+				push(outs, k)
+				push(outs, long(h.hurt_by[k-1]))
+			} else if alive&&down&&life==table.STANDS {
+				if table.down(t, k, long(h.hurt_by[k-1]), long(h.hurt_with[k-1]), now) { _lines(news, t) }
+			} else if alive&&!down&&life==table.KNOCKED {
+				let by = people_places.helper(places, who, k)
+				if by!=0&&table.help(t, k, by, now) { _lines(news, t) }
+			}
+		}
+		if len(outs)>0 {
+			let t = _table(s)
+			if table.out(t, outs, 0, now) { _lines(news, t) }
+		}
+		for i in 0..len(news)/table.LINE {
+			let l = i*table.LINE
+			for v in [news[l], news[l+1], news[l+2], news[l+3], now] { push(s.feed, v) }
+			while len(s.feed)>_LINES*_FEED { remove(s.feed, 0) }
+			let kind = int(news[l])
+			let one = kind==table.L_KNOCKED||kind==table.L_OUT||kind==table.L_HELPED
+			host.tell(h, 5, one ? int(news[l+2]) : 0, news[l+1]|long(kind)<<8, one ? actor_people.pos(p, int(news[l+1])) : host.up(num.zero()))
+		}
+		for k in 1..p.count+1 {
+			if actor_people.health(p, k)<=0||s.players[_place(k)+table.LIFE]!=table.OUT { continue }
+			actor_people.set_health(p, k, 0)
+			actor_people.set_downed(p, k, false)
+			actor_people.set_hurt(p, k, m.BLEED, 0)
+			host.tell(h, 2, int(s.players[_place(k)+table.BY]), k, actor_people.pos(p, k))
+		}
+		if s.game[table.M_OVER]!=0 { h.state[1] = s.game[table.M_WINNER]>0 ? int(s.game[table.M_WINNER]) : -1 }
+	}
+}
+
+fn _lines(to: [long], t: table.Table) { for i in 0..t.count*table.LINE { push(to, t.lines[i]) } }
+
+// ---- what one of them sees ----
+
+struct View {
+	stage, phase, dive: int
+	left: long // ticks until the stage ends
+	alive, teams_in, place, kills, teams: int
+	circle, target, strike: [num.Num]
+	under_fire: bool
+	carrier: vec.V3
+	crates: [vec.V3]
+	feed: [long] // five numbers a line
+	over, door, outside: bool
+	winner: long
+}
+
+fn view(h: host.Host, k: int) -> View? {
+	if let s = h.last {
+		if k<1||k>h.people.count { return none }
+		let now = h.g.tick
+		let own = _place(k)
+		var place: long = 0
+		var teams_in = 0
+		for i in 0..len(s.teams)/table.TEAMS {
+			if s.teams[i*table.TEAMS+table.T_PLACE]==0 { teams_in += 1 }
+			if s.teams[i*table.TEAMS]==s.players[own+table.TEAM] { place = s.teams[i*table.TEAMS+table.T_PLACE] }
+		}
+		let crates: [vec.V3] = []
+		if len(s.crate)>0 { for i in 0..min(8, len(s.falling)/field.CRATE) {
+			let x = s.falling_r[2*i]
+			let z = s.falling_r[2*i+1]
+			let floor = ground(h, host.v3(x, num.of(1000), z))
+			push(crates, host.v3(x, field.crate_height(s.crate_r[0], s.falling[field.CRATE*i+1], s.falling[field.CRATE*i+2], now, floor), z))
+			} }
+		let circle = _circle(s, now)
+		return View {
+			stage: int(s.circle[field.S_STAGE]), phase: int(s.circle[field.S_PHASE]), dive: len(s.divers)>0 ? int(s.divers[4*(k-1)]) : field.LANDED, left: _left(s, now),
+			alive: len(filter(range(0, h.people.count), i => s.players[table.PLAYER*i+table.LIFE]!=table.OUT)), teams_in, place: int(place), kills: int(s.players[own+table.KILLS]),
+			teams: len(s.teams)/table.TEAMS, circle, target: target(s), strike: s.strike_r[..],
+			under_fire: s.strike[field.F_STAGE]==field.F_WARNED||s.strike[field.F_STAGE]==field.F_ACTIVE, carrier: len(s.divers)>0 ? _carrier(s, now) : host.up(num.zero()), crates,
+			feed: s.feed[..], over: s.game[table.M_OVER]!=0, door: len(s.carrier)>0&&s.flight[2]!=0&&now>=s.flight[0]+s.door,
+			outside: !_inside(circle, actor_people.pos(h.people, k)), winner: s.game[table.M_WINNER]
+		}
+	}
+	return none
+}
+
+fn _left(s: Standing, now: long) -> long {
+	let stage = s.circle[field.S_STAGE]
+	if s.circle[field.S_PHASE]>=_phases(s)||stage==field.CLOSED { return 0 }
+	let end = stage==field.IDLE ? s.zone[field.Z_START] : s.circle[field.S_SINCE]+_phase(s, stage==field.WAITING ? field.P_WAIT : field.P_SHRINK)
+	return max(end-now, 0)
+}
+
+// ---- bytes ----
+
+fn _w(a: archive.Archive, v: [long], at, size: int) { v[at] = archive.wide(a, v[at], size) }
+fn _mark(a: archive.Archive, v: [long], at: int) { v[at] = archive.flag(a, v[at]!=0) ? 1 : 0 }
+fn _n(a: archive.Archive, v: [num.Num], at, count: int) { for i in at..at+count { v[i] = archive.number(a, v[i]) } }
+
+fn _fit[T](v: [T], count: int, one: T) {
+	while len(v)>count { pop(v) }
+	while len(v)<count { push(v, one) }
+}
+
+fn _some(a: archive.Archive, v: [long], sizes: [int]) -> int {
+	let width = len(sizes)
+	let count = int(archive.count(a, len(v)/width, 1))
+	_fit(v, count*width, long(0))
+	return count
+}
+
+// `sizes` are those of the numbers in the order of the bytes, each with its place in the row.
+fn _row(a: archive.Archive, v: [long], at: int, sizes: [int]) { for i in 0..len(sizes) { _w(a, v, at+i, sizes[i]) } }
+
+// Rows in the order of their first numbers; of two with the same one the first.
+fn _by_number(v: [long], width: int) -> [long] {
+	let rows: {long: int} = {}
+	for i in 0..len(v)/width { if !has(rows, v[i*width]) { rows[v[i*width]] = i } }
+	let out: [long] = []
+	for id in pairs.in_order_of_keys(rows) { pairs.append(out, v[rows[id]*width..(rows[id]+1)*width]) }
+	return out
+}
+
+fn bytes(a: archive.Archive, s: Standing, by, with: [u8]) {
+	let zero = num.zero()
+	_row(a, s.circle, 0, [1, 4, 4, 4])
+	_n(a, s.circle_r, 0, 6)
+	_row(a, s.circle, field.S_STREAM, [8, 8])
+	_mark(a, s.circle, field.S_BEGUN)
+	_row(a, s.strike, 0, [1, 4, 4, 4])
+	_mark(a, s.strike, field.F_BEGUN)
+	_n(a, s.strike_r, 0, 3)
+	_row(a, s.strike, field.F_STREAM, [8, 8])
+	_row(a, s.drops, 0, [4, 4])
+	let falling = _some(a, s.falling, [4, 4, 4, 1])
+	_fit(s.falling_r, 2*falling, zero)
+	for i in 0..falling {
+		_row(a, s.falling, 4*i, [4, 4, 4])
+		_n(a, s.falling_r, 2*i, 2)
+		_mark(a, s.falling, 4*i+3)
+	}
+	_row(a, s.drops, field.D_STREAM, [8, 8])
+	_mark(a, s.drops, field.D_BEGUN)
+	_n(a, s.way, 0, 6)
+	_row(a, s.flight, 0, [4, 4])
+	_mark(a, s.flight, 2)
+	let divers = _some(a, s.divers, [1, 4, 4, 1])
+	_fit(s.divers_r, 6*divers, zero)
+	for i in 0..divers {
+		_w(a, s.divers, 4*i, 1)
+		_n(a, s.divers_r, 6*i, 6)
+		_row(a, s.divers, 4*i+1, [4, 4])
+		_mark(a, s.divers, 4*i+3)
+	}
+	let people = [8, 8, 1, 4, 4, 4, 4, 8, 8, 8]
+	for i in 0.._some(a, s.players, people) { _row(a, s.players, table.PLAYER*i, people) }
+	if !a.writing { s.players = _by_number(s.players, table.PLAYER) }
+	let team = [8, 4, 4]
+	for i in 0.._some(a, s.teams, team) { _row(a, s.teams, table.TEAMS*i, team) }
+	if !a.writing { s.teams = _by_number(s.teams, table.TEAMS) }
+	_w(a, s.game, 0, 8)
+	_mark(a, s.game, 1)
+	_mark(a, s.game, 2)
+	_w(a, s.game, 3, 4)
+	for list in [by, with] {
+		_fit(list, int(archive.count(a, len(list), 1)), 0)
+		for i in 0..len(list) { list[i] = int(archive.wide(a, list[i], 1)) }
+	}
+	let line = [1, 8, 8, 8, 4]
+	for i in 0.._some(a, s.feed, line) { _row(a, s.feed, _FEED*i, line) }
+}
+
+// The same rules with an empty match, for one that is read.
+fn blank(s: Standing) -> Standing {
+	let zero = num.zero()
+	return Standing {
+		zone: s.zone, zone_r: s.zone_r, carrier: s.carrier, door: s.door, drop: s.drop, delay: s.delay, fire: s.fire, fire_r: s.fire_r, crate: s.crate, crate_r: s.crate_r,
+		knocks: s.knocks, finish: s.finish, friends: s.friends, lobby: s.lobby,
+		circle: array(len(s.circle), 0), circle_r: array(len(s.circle_r), zero), strike: array(len(s.strike), 0), strike_r: array(len(s.strike_r), zero),
+		drops: array(len(s.drops), 0), falling: [], falling_r: [], way: array(len(s.way), zero), flight: array(len(s.flight), 0), divers: [], divers_r: [],
+		game: array(len(s.game), 0), players: [], teams: [], feed: []
+	}
+}
+
+fn flies(s: Standing) -> bool = len(s.carrier)>0
+
+fn sound(s: Standing) -> bool {
+	if !field.sound_zone_state(s.circle, s.circle_r)||!field.sound_fire_state(s.strike, s.strike_r)||!field.sound_crates_state(s.drops, s.falling, s.falling_r, len(s.falling)/4) { return false }
+	if !field.sound_flight(s.flight[2]!=0, s.flight[0], s.flight[1], s.way)||!table.sound(s.game, s.players, s.teams) { return false }
+	return all(range(0, len(s.divers)/4), i => field.sound_jumper(s.divers[4*i..4*i+4], s.divers_r[6*i..6*i+6]))
+}

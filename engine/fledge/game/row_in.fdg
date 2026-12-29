@@ -1,0 +1,63 @@
+// Takes the numbers of a row that a reader of rules has written (rule_rows.fdg) for the systems of a match; what a file left out keeps what was
+// there.
+use game/num
+use game/vec
+use game_data as data
+use game_rows as doc
+use rule_reader
+use rule_rows as rows
+use rules_doc
+
+// A block of the rules by one of the readers of rule_reader.fdg.
+fn of_block(b: rules_doc.Book[num.Num], j: doc.At, what: int, path: str) -> rows.Row! {
+	if let d = doc.open(data.bytes_of(rules_doc.json(b, j))) { return rows.Row { row: rule_reader.read(d, !feature("float"), what, path, [])?, at: 0, exact: !feature("float") } }
+	fail(path+": broken document")
+}
+
+fn next(r: rows.Row) -> long = rows.taken(r)
+
+fn given(r: rows.Row) -> bool = r.row[r.at]!=rows.ABSENT
+
+// Whether the next thing was left out; if so it is behind us.
+fn skip(r: rows.Row) -> bool {
+	if given(r) { return false }
+	r.at += 1
+	return true
+}
+
+fn whole(r: rows.Row, before: long) -> long {
+	let n = next(r)
+	return n==rows.ABSENT ? before : n
+}
+
+fn yes(r: rows.Row, before: bool) -> bool = whole(r, before ? 1 : 0)!=0
+
+// A part of a number: 1500 thousandths are 1.5.
+fn part(r: rows.Row, of_: long, before: num.Num) -> num.Num {
+	let n = next(r)
+	return n==rows.ABSENT ? before : num.ratio(n, of_)
+}
+
+fn milli(r: rows.Row, before: num.Num) -> num.Num = part(r, 1000, before)
+
+fn milli_spot(r: rows.Row, before: vec.V3) -> vec.V3 {
+	let x = milli(r, before.x)
+	let y = milli(r, before.y)
+	return vec.V3 { x, y, z: milli(r, before.z) }
+}
+
+// A number as it stands in the file.
+fn exact(r: rows.Row, before: num.Num) -> num.Num {
+	let n = next(r)
+	return n==rows.ABSENT ? before : num.of_bits(unchecked(u64(n)))
+}
+
+fn text(r: rows.Row) -> str = rows.taken_text(r)
+
+test "what a file left out keeps what was there" {
+	let r = rows.Row { row: [rows.ABSENT, 1500, 2, 24930, rows.ABSENT], at: 0, exact: true }
+	assert whole(r, 7)==7
+	assert milli(r, num.zero())==num.ratio(3, 2)
+	assert text(r)=="ba"
+	assert skip(r)
+}

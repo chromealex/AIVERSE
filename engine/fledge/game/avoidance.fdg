@@ -1,19 +1,20 @@
+use compute_choice
+use compute_profile
+use compute_twins
 use game/ability_data
 use game/clones
 use game/colliders
 use game/components
-use game/compute_policy
-use game/compute_profile
 use game/crowd
 use game/dense_cell_lists
 use game/direct_control
 use game/driving
 use game/effects
 use game/game
+use game/gfx
 use game/game_core
 use game/game_data
 use game/game_state
-use game/gpu_orca
 use game/helpers
 use game/map_grid
 use game/num
@@ -28,7 +29,7 @@ use game/units
 use game/vec
 use game/worker_pool
 
-fn orca_twin() -> int = outside.compute_twin_catalog_compute_twin_index("nav.orca")
+fn orca_twin() -> int = compute_twins.index("nav.orca")
 const AGENT_GRAIN: int = 32
 
 struct AvoidanceJob {
@@ -43,7 +44,7 @@ struct AvoidanceJob {
 	inv_dt: num.Num
 	entities: [pools.Entity]
 	bodies: [Body]
-	packed: [gpu_orca.GpuOrcaAgent]
+	packed: [u32]
 	table: [u32]
 	slot: orca_gpu_batch.AsyncResult?
 }
@@ -180,7 +181,57 @@ fn set_orca_availability(g: game.Game) {
 	if g.core.compute.policy==none {
 		return
 	}
-	outside.compute_policy_set_gpu_available(pairs.the(g.core.compute.policy), orca_twin(), g.core.compute_device!=none&&outside.gpu_orca_supported(pairs.the(g.core.compute_device))||g.core.async_device!=none&&outside.gpu_orca_resident_supported(pairs.the(g.core.async_device)))
+	compute_choice.set_gpu(pairs.the(g.core.compute.policy), orca_twin(), orca_gpu_batch.supported(g.core.compute_device, false)||orca_gpu_batch.supported(g.core.async_device, true))
+}
+
+// The path of the batches and a device that only calculates, from the host.
+fn set_compute(g: game.Game, c: compute_choice.Context, d: gfx.Device?) {
+	if !gfx.same(d, g.core.compute_device) {
+		if let b = g.core.orca_gpu { orca_gpu_batch.shutdown(b) }
+		g.core.orca_gpu = none
+	}
+	g.core.compute = c
+	g.core.compute_device = d
+	set_orca_availability(g)
+}
+
+// A device whose results come some frames later. What is under way on the one before is solved on the CPU.
+fn set_async_compute(g: game.Game, d: gfx.Device?) {
+	if !gfx.same(d, g.core.async_device) {
+		if let b = g.core.orca_async { orca_gpu_batch.shutdown(b) }
+		g.core.orca_async = none
+		if let j = g.core.avoidance_job { j.slot = none }
+	}
+	g.core.async_device = d
+	set_orca_availability(g)
+}
+
+// In an open frame of that device. Each batch is tried once.
+fn submit_async_compute(g: game.Game, d: gfx.Device) {
+	if g.core.avoidance_job==none||g.core.async_device==none||!gfx.same(g.core.async_device, d) { return }
+	let j = pairs.the(g.core.avoidance_job)
+	if j.submitted||!j.want_async { return }
+	j.submitted = true
+	if g.core.orca_async==none { g.core.orca_async = orca_gpu_batch.new_orca_gpu_batch() }
+	let batch = pairs.the(g.core.orca_async)
+	j.slot = orca_gpu_batch.submit(batch, d, g.core.compute.profiler, _crowd(j), j.id)
+	if j.slot!=none {
+		g.core.async_stats.submitted += 1
+	} else if !orca_gpu_batch.ready(batch, d)&&g.core.compute.policy!=none {
+		// it does not take the kernel
+		compute_choice.set_gpu(pairs.the(g.core.compute.policy), orca_twin(), orca_gpu_batch.supported(g.core.compute_device, false))
+	}
+}
+
+// Once a frame of that device: takes what has come.
+fn receive_async_compute(g: game.Game) {
+	if let d = g.core.async_device {
+		if let j = g.core.avoidance_job { if let r = j.slot { orca_gpu_batch.arrive(r, d) } }
+	}
+}
+
+fn _crowd(j: AvoidanceJob) -> orca_gpu_batch.Crowd {
+	return orca_gpu_batch.Crowd { bodies: j.packed, neighbours: j.table, k: j.k, per_ahead: j.inv_th, per_step: j.inv_dt }
 }
 
 fn _step(g: game.Game, job: AvoidanceJob?, v: [vec.V2], from: int, to: int) {
@@ -204,6 +255,7 @@ fn collect_avoidance(g: game.Game) {
 		return
 	}
 	let job = g.core.avoidance_job
+	g.core.avoidance_job = none
 	// a load or a state restore since the batch was recorded: its Mobile::plan came with the restored state
 	if pairs.the(job).apply_tick!=g.tick||pairs.the(job).restore_serial!=outside.simulation_state_restore_serial(g) {
 		return
@@ -217,23 +269,21 @@ fn collect_avoidance(g: game.Game) {
 		if g.core.orca_gpu==none {
 			g.core.orca_gpu = orca_gpu_batch.new_orca_gpu_batch()
 		}
-		if outside.orca_gpu_batch_run(pairs.the(g.core.orca_gpu), pairs.the(g.core.compute_device), g.core.compute.profiler, pairs.the(job).packed, pairs.the(job).table, pairs.the(job).k, pairs.the(job).inv_th, pairs.the(job).inv_dt, v) {
+		if orca_gpu_batch.run(pairs.the(g.core.orca_gpu), pairs.the(g.core.compute_device), g.core.compute.profiler, _crowd(pairs.the(job)), v) {
 			pairs.resize(v, int(s), vec.new_v2())
 		} else {
 			pairs.clear(v)
 			if g.core.compute.policy!=none {
-				outside.compute_policy_set_gpu_available(pairs.the(g.core.compute.policy), orca_twin(), false)
+				compute_choice.set_gpu(pairs.the(g.core.compute.policy), orca_twin(), false)
 			}
 		}
 	}
 	if len(v)!=s {
-		let t0 = 0
+		let t0 = compute_profile.begin(g.core.compute.profiler)
 		pairs.resize(v, int(s), vec.new_v2())
 		outside.worker_pool_for_ranges3(outside.simulation_workers(g), int(s), AGENT_GRAIN, (p1, p2) => _step(g, job, v, p1, p2))
 		g.core.async_stats.cpu_solved += 1
-		if g.core.compute.profiler!=none {
-			outside.compute_profile_add_call(pairs.the(g.core.compute.profiler), orca_twin(), compute_profile.ComputePath.Cpu, u64(0-t0))
-		}
+		compute_profile.end(g.core.compute.profiler, orca_twin(), compute_profile.CPU, t0)
 	}
 	for s2 in 0..s {
 		let m: components.Mobile? = pools.alive(g.living, pairs.the(job).entities[s2]) ? pools.find(g.mobile, pairs.the(job).entities[s2]) : none
@@ -522,7 +572,7 @@ fn _avoid(g: game.Game, agents: [Agent], cell_grid: bool, cells: dense_cell_list
 			sorted = min(len(nb), 2*k+8)
 			pairs.sort_with(nb, (p1, p2) => _nearer(g, agents, p1, p2))
 		} else {
-			map_grid.query34(gs.hash_, vec.V3 { x: a.p.x, y: num.zero(), z: a.p.y }, reach, p1 => _step_move_agents2(g, a, by_index, agents, reach, nb, p1))
+			map_grid.query32(gs.hash_, vec.V3 { x: a.p.x, y: num.zero(), z: a.p.y }, reach, p1 => _step_move_agents2(g, a, by_index, agents, reach, nb, p1))
 			pairs.sort_with(nb, (p1, p2) => _nearer(g, agents, p1, p2))
 			sorted = len(nb)
 		}
@@ -585,7 +635,7 @@ fn _avoid(g: game.Game, agents: [Agent], cell_grid: bool, cells: dense_cell_list
 			let added: [int] = [0]
 			let nearest_ahead: [num.Num] = [num.of(-1)]
 			let aside: [vec.V2] = [vec.V2 { x: num.zero(), y: num.zero() }]
-			colliders.query2(gs.colliders, a.p, reach, a.layer, (p1, p2) => _step_move_agents3(g, added, k, a, ray_len_sq, ray, orca_batch, orca_row, orca_statics, others2, dir, nearest_ahead, aside, p1, p2))
+			colliders.query(gs.colliders, a.p, reach, a.layer, (p1, p2) => _step_move_agents3(g, added, k, a, ray_len_sq, ray, orca_batch, orca_row, orca_statics, others2, dir, nearest_ahead, aside, p1, p2))
 			// pseudo agent index resolved after the loop (statics follow the agents)
 			// the nearest circle ahead decides the side to pass it on: away from its centre, the right-hand side
 			// when it is dead ahead (ORCA alone only slows a walker aimed at the centre of a static circle)
@@ -684,7 +734,7 @@ fn move_agents(g: game.Game) {
 	// GPU each moving agent records its neighbour list (agents, then static colliders appended as zero-velocity
 	// pseudo agents) instead of solving, and one batch solves them all after the loop.
 	let orca_k = max(2*k, 0)
-	var orca_on_gpu = g.core.compute_device!=none&&g.core.compute.policy!=none&&orca_k>0&&orca_k<=gpu_orca.GPU_ORCA_MAX_NEIGHBOURS
+	var orca_on_gpu = g.core.compute_device!=none&&g.core.compute.policy!=none&&orca_k>0&&orca_k<=orca_gpu_batch.MOST_NEIGHBOURS
 	let orca_solve_list: [u32] = []
 	// agents solved this tick, in loop order
 	let orca_nb: [u32] = []
@@ -866,7 +916,7 @@ fn move_agents(g: game.Game) {
 	var gpu_chosen = false
 	if g.core.compute.policy!=none {
 		// the policy also learns the batch size from this call
-		gpu_chosen = outside.compute_policy_choose(g.core.compute, orca_twin(), compute_policy.ComputeCall { elements: len(agents), safe_point: false, feeds_simulation: true })==compute_profile.ComputePath.Gpu
+		gpu_chosen = compute_choice.choose(g.core.compute.policy, orca_twin(), compute_choice.Call { elements: len(agents), safe: false, simulates: true })==compute_profile.GPU
 	}
 	orca_on_gpu = gpu_chosen&&orca_on_gpu
 	// pipelined: every tick records the batch (neighbour rows, as for the GPU) and applies last tick's velocities
@@ -924,7 +974,7 @@ fn move_agents(g: game.Game) {
 		pairs.the(job).k = orca_k
 		pairs.the(job).inv_th = inv_th
 		pairs.the(job).inv_dt = inv_dt
-		pairs.the(job).want_async = gpu_chosen&&g.core.async_device!=none&&orca_k<=gpu_orca.GPU_ORCA_MAX_NEIGHBOURS
+		pairs.the(job).want_async = gpu_chosen&&g.core.async_device!=none&&orca_k<=orca_gpu_batch.MOST_NEIGHBOURS
 		pairs.the(job).want_blocking = !pairs.the(job).want_async&&orca_on_gpu
 		for i in orca_solve_list {
 			let a = agents[i]
@@ -950,7 +1000,7 @@ fn move_agents(g: game.Game) {
 		if pairs.the(job).want_async||pairs.the(job).want_blocking {
 			for at_b in 0..len(pairs.the(job).bodies) {
 				let b = pairs.the(job).bodies[at_b]
-				push(pairs.the(job).packed, outside.gpu_orca_pack_gpu_orca_agent(b.p, b.v, b.r, b.speed, b.pref))
+				orca_gpu_batch.pack(pairs.the(job).packed, b.p, b.v, b.r, b.speed, b.pref)
 			}
 		}
 		for i in orca_solve_list {
@@ -968,16 +1018,16 @@ fn move_agents(g: game.Game) {
 		let s = len(orca_solve_list)
 		let n = len(agents)
 		let m = len(orca_statics)
-		let packed: [gpu_orca.GpuOrcaAgent] = []
+		let packed: [u32] = []
 		for i in orca_solve_list {
 			let a = agents[i]
-			push(packed, outside.gpu_orca_pack_gpu_orca_agent(a.p, a.v, a.r, a.speed, a.pref))
+			orca_gpu_batch.pack(packed, a.p, a.v, a.r, a.speed, a.pref)
 		}
 		for a in agents {
-			push(packed, outside.gpu_orca_pack_gpu_orca_agent(a.p, a.v, a.r, a.speed, a.pref))
+			orca_gpu_batch.pack(packed, a.p, a.v, a.r, a.speed, a.pref)
 		}
 		for row in orca_statics {
-			push(packed, outside.gpu_orca_pack_gpu_orca_agent(row.a, vec.V2 { x: num.zero(), y: num.zero() }, row.b, num.zero(), vec.V2 { x: num.zero(), y: num.zero() }))
+			orca_gpu_batch.pack(packed, row.a, vec.V2 { x: num.zero(), y: num.zero() }, row.b, num.zero(), vec.V2 { x: num.zero(), y: num.zero() })
 		}
 		let table: [u32] = array(len(packed)*(orca_k+1), 0)
 		for s2 in 0..s {
@@ -992,13 +1042,13 @@ fn move_agents(g: game.Game) {
 			g.core.orca_gpu = orca_gpu_batch.new_orca_gpu_batch()
 		}
 		let solved: [vec.V2] = array(s, vec.new_v2())
-		if outside.orca_gpu_batch_run(pairs.the(g.core.orca_gpu), pairs.the(g.core.compute_device), g.core.compute.profiler, packed, table, orca_k, inv_th, inv_dt, solved) {
+		if orca_gpu_batch.run(pairs.the(g.core.orca_gpu), pairs.the(g.core.compute_device), g.core.compute.profiler, orca_gpu_batch.Crowd { bodies: packed, neighbours: table, k: orca_k, per_ahead: inv_th, per_step: inv_dt }, solved) {
 			for s2 in 0..s {
 				agents[orca_solve_list[s2]].nv = solved[s2]
 			}
 		} else {
 			// the device refused the batch: same neighbours on the CPU (identical result), and no GPU until the host says so
-			outside.compute_policy_set_gpu_available(pairs.the(g.core.compute.policy), orca_twin(), false)
+			compute_choice.set_gpu(pairs.the(g.core.compute.policy), orca_twin(), false)
 			for s2 in 0..s {
 				let a = agents[orca_solve_list[s2]]
 				let row = 0+int(s2)*(orca_k+1)
@@ -1018,7 +1068,7 @@ fn move_agents(g: game.Game) {
 			}
 		}
 	} else if orca_cpu_ns[0]!=0&&g.core.compute.profiler!=none {
-		outside.compute_profile_add_call(pairs.the(g.core.compute.profiler), orca_twin(), compute_profile.ComputePath.Cpu, orca_cpu_ns[0])
+		compute_profile.add_call(pairs.the(g.core.compute.profiler), orca_twin(), compute_profile.CPU, long(orca_cpu_ns[0]))
 	}
 	// integrate with the grid (slide along walls), advance waypoints, detect being stuck (the new paths of stuck units
 	// are searched together after the loop: it changes no cell and reads only the unit's own path)

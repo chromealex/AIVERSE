@@ -1,0 +1,654 @@
+// A world with PHYSIS (engine/physis/PhysisIntegration.h): how it begins, and its systems in their order. The rules of each step are in files of
+// their own (climate.fdg, snow.fdg, disasters.fdg, winds.fdg, nature_touch.fdg); here they get their numbers from the entities and the
+// results go back. The tornadoes are in nature_tornadoes.fdg.
+use climate
+use climate_chunks as chunks
+use climate_drift as drift
+use climate_grid as cells
+use disasters
+use ecs
+use ecs_world
+use nature_air as skies
+use nature_parts as parts
+use nature_touch as touch
+use nature_tornadoes as tornadoes
+use real
+use snow
+use weather
+use winds
+use world_saves as saves
+
+const MOST_CELLS = 1048576
+const MOST_SNOW_CELLS = 262144
+
+// What of it a game has.
+struct Options[T] {
+	grid: cells.ClimateGrid
+	seed: u64
+	warm, damp: T
+	wild: bool // fire, floods and quakes
+	wild_rules: [T]
+	flood_outside: bool // NEREID has the water
+	storms, tornadoes: bool
+	scar_side: int // metres
+	air: bool
+	sky: [T] // weather.NUMBERS
+	sky_kind: int
+	misty: bool
+	forces, contacts, strains, news: bool
+	winds, pulls: bool // only that saves have them
+	chunk: int // cells on a side, 0: all is awake
+	anchors: [chunks.ClimateAnchor]
+	snow: bool
+	snow_rules: [u32] // its RATE is taken from the game
+	outside_snow: bool
+}
+
+fn options[T: real.Real](zero: T) -> Options[T] {
+	return Options {
+		grid: cells.ClimateGrid { x0: 0, z0: 0, wide: 16, deep: 16, side: 128 }, seed: 1, warm: real.whole(zero, 15), damp: real.ratio(zero, 1, 2),
+		wild: false, wild_rules: usual_wild(zero), flood_outside: false, storms: false, tornadoes: false, scar_side: 1,
+		air: false, sky: weather.preset(weather.WATER, zero), sky_kind: weather.WATER, misty: true, forces: false, contacts: false, strains: false, news: false,
+		winds: false, pulls: false, chunk: 0, anchors: [], snow: false, snow_rules: [60, 8, 2, 1, 15, 120, 600, 5, 20], outside_snow: false
+	}
+}
+
+fn usual_wild[T: real.Real](zero: T) -> [T] {
+	return [
+		real.ratio(zero, 1, 16), real.ratio(zero, 1, 64), real.ratio(zero, 1, 128), real.ratio(zero, 1, 8), real.ratio(zero, 1, 64), real.ratio(zero, 1, 64),
+		real.ratio(zero, 1, 4), zero
+	]
+}
+
+fn kept[T](o: Options[T]) -> parts.Kept {
+	return parts.Kept {
+		winds: o.winds, pulls: o.pulls, storms: o.storms, forces: o.forces, contacts: o.contacts, strains: o.strains, news: o.news, tornadoes: o.tornadoes,
+		weather: o.air, wild: o.wild, snow: o.snow, chunks: o.chunk!=0
+	}
+}
+
+fn sound_snow_rules(r: [u32]) -> bool {
+	for i in [snow.FALLS, snow.MELTS, snow.PACKS, snow.DRIFTS] {
+		if r[i]>100000 { return false }
+	}
+	return r[snow.RATE]>=1&&r[snow.RATE]<=1000&&r[snow.LOOSE]>=50&&r[snow.DENSE]<=900&&r[snow.LOOSE]<r[snow.DENSE]&&r[snow.CALM]<r[snow.FULL]&&r[snow.FULL]<=100
+}
+
+// Makes the grid and all that the options ask for. `rate`: ticks of the game in a second. Nothing is made if something is wrong.
+fn begin[T: real.Real](n: parts.Nature[T], o: Options[T], rate: long) -> int! {
+	let zero = n.zero
+	let one = real.whole(zero, 1)
+	let g = o.grid
+	let count = long(g.wide)*long(g.deep)
+	let rules = copy(o.snow_rules)
+	rules[snow.RATE] = rate
+	if o.snow&&(!sound_snow_rules(rules)||g.wide<=0||g.deep<=0||count>MOST_SNOW_CELLS) { fail("invalid PHYSIS snowpack config or grid budget") }
+	if o.outside_snow&&o.snow { fail("PHYSIS snowIce external excludes the snowpack model") }
+	let sky = copy(o.sky)
+	if o.air&&!weather.prepare(sky, o.sky_kind) { fail("invalid PHYSIS weather air") }
+	if o.strains&&(!o.forces||!o.contacts) { fail("PHYSIS nature stress requires forces and nature contacts") }
+	if o.scar_side<1||o.scar_side>64 { fail("PHYSIS scourCellMeters must be 1..64") }
+	if o.chunk!=0&&(o.chunk<4||o.chunk>1024) { fail("PHYSIS streaming chunkCells must be 4..1024") }
+	if len(o.anchors)>0&&o.chunk==0 { fail("PHYSIS anchors require streaming") }
+	if o.news&&!o.strains { fail("PHYSIS fracture outbox requires nature stress") }
+	if n.begun { fail("PHYSIS already initialized in this World") }
+	let last_x = long(g.x0)+long(g.wide)
+	let last_z = long(g.z0)+long(g.deep)
+	if g.wide<=0||g.deep<=0||count>MOST_CELLS||g.side<=0||last_x>2147483647||last_z>2147483647||o.damp<zero||one<o.damp {
+		fail("invalid PHYSIS grid or climate settings")
+	}
+	if o.wild {
+		for r in o.wild_rules {
+			if r<zero { fail("negative/invalid PHYSIS disaster coefficients") }
+		}
+		if one<o.wild_rules[disasters.RUNS] { fail("negative/invalid PHYSIS disaster coefficients") }
+	}
+
+	_cells(n, o)
+	if o.snow {
+		n.snowy = true
+		n.snow_rules = rules
+		n.snow_tick = 0
+		for e in n.list { ecs_world.put(n.layer, e, parts.no_layer()) }
+	}
+	n.outside_snow = o.outside_snow
+	if o.wild {
+		for e in n.list { ecs_world.put(n.hazard, e, skies.no_hazard(zero)) }
+		n.wild = true
+		n.wild_rules = copy(o.wild_rules)
+		n.wild_tick = n.tick
+	}
+	if o.tornadoes { n.scars.side = o.scar_side }
+	if o.air {
+		n.airy = true
+		n.sky = sky
+		n.sky_kind = o.sky_kind
+		n.misty = o.misty
+	}
+	if o.chunk!=0 {
+		n.chunk = o.chunk
+		n.chunks_wide = (g.wide+o.chunk-1)/o.chunk
+		n.chunks_deep = (g.deep+o.chunk-1)/o.chunk
+		n.all_awake = true
+		n.awake = array(n.chunks_wide*n.chunks_deep, 1)
+		for a in o.anchors { ecs_world.put(n.anchor, ecs_world.create(n.w.entities), a) }
+	}
+	return 0
+}
+
+fn _cells[T: real.Real](n: parts.Nature[T], o: Options[T]) {
+	let g = o.grid
+	n.begun = true
+	n.grid = g
+	n.seed = o.seed
+	n.tick = 0
+	n.warm = o.warm
+	n.damp = o.damp
+	n.list = []
+	let at: [int] = []
+	for k in 0..g.deep {
+		for i in 0..g.wide {
+			push(at, g.x0+i)
+			push(at, g.z0+k)
+		}
+	}
+	let count = len(at)/2
+	let first = [real.whole(n.zero, 15), real.ratio(n.zero, 1, 2), real.whole(n.zero, 1013), n.zero, n.zero, n.zero, n.zero]
+	let air = map(range(0, climate.AIR*count), i => first[i%climate.AIR])
+	climate.start(air, at, n.seed, n.warm, n.damp)
+	for i in 0..count {
+		let e = ecs_world.create(n.w.entities)
+		push(n.list, e)
+		ecs_world.put(n.cell, e, cells.ClimateCell { x: at[2*i], z: at[2*i+1], height: 0 })
+		ecs_world.put(n.air, e, _air_of(air, climate.AIR*i))
+		ecs_world.put(n.ground, e, skies.no_ground())
+	}
+}
+
+fn _air_of[T: real.Real](l: [T], i: int) -> cells.ClimateAir {
+	return cells.ClimateAir {
+		warm: real.bits(l[i]), damp: real.bits(l[i+1]), pressure: real.bits(l[i+2]), wind_x: real.bits(l[i+3]), wind_z: real.bits(l[i+4]),
+		rain: real.bits(l[i+5]), snow: real.bits(l[i+6])
+	}
+}
+
+fn _put[T: real.Real](n: parts.Nature[T], list: [T], bits: [long]) {
+	for b in bits { push(list, real.held(n.zero, b)) }
+}
+fn _put_air[T: real.Real](n: parts.Nature[T], list: [T], a: cells.ClimateAir) { _put(n, list, [a.warm, a.damp, a.pressure, a.wind_x, a.wind_z, a.rain, a.snow]) }
+
+// ---- one tick ----
+
+// All systems of a tick, in their order. `rate`: ticks in a second, `step`: the tick of the game.
+fn tick[T: real.Real](n: parts.Nature[T], o: Options[T], host: tornadoes.Host[T], rate, step: long) -> int! {
+	if n.chunk>0 { wake(n) }
+	climate_tick(n, o.storms||o.tornadoes||o.air, o.air)?
+	if o.wild { disaster_tick(n, !o.flood_outside)? }
+	if o.tornadoes { tornadoes.tick(n, host) }
+	if o.air { skies.strike(n, max(long(1), rate)) }
+	if o.forces { forces(n) }
+	if o.contacts { contacts(n, step) }
+	if o.strains { strains(n) }
+	if o.news { news(n) }
+	return 0
+}
+
+// ---- what is awake ----
+
+fn wake[T: real.Real](n: parts.Nature[T]) {
+	if !n.begun||n.chunk<=0 { return }
+	let now = copy(n.awake)
+	chunks.wake(now, n.chunks_wide, n.chunk, n.grid, n.anchor.data, n.zero)
+	let all = len(n.anchor.data)==0
+	var same = all==n.all_awake
+	for i in 0..len(now) {
+		if now[i]!=n.awake[i] { same = false }
+	}
+	if same { return }
+	n.awake = now
+	n.all_awake = all
+	n.woke += 1
+}
+
+fn is_awake[T](n: parts.Nature[T], i: int) -> bool {
+	if n.chunk<=0||n.all_awake||n.grid.wide<=0 { return true }
+	let c = i/n.grid.wide/n.chunk*n.chunks_wide+i%n.grid.wide/n.chunk
+	return c<len(n.awake)&&n.awake[c]!=0
+}
+
+fn awake_cells[T](n: parts.Nature[T]) -> long {
+	if !n.begun { return 0 }
+	if n.chunk<=0||n.all_awake||n.grid.wide<=0 { return len(n.list) }
+	return chunks.awake_cells(n.awake, n.chunks_wide, n.chunk, n.grid.wide, len(n.list))
+}
+
+// ---- climate ----
+
+// The air and the ground of all cells that are awake, then fronts, storms and banks go on.
+fn climate_tick[T: real.Real](n: parts.Nature[T], storms, banked: bool) -> int! {
+	if !n.begun { fail("PHYSIS not initialized") }
+	if n.tick==u64(18446744073709551615) { fail("PHYSIS tick overflow") }
+	let was = n.tick
+	_blow(n, storms, banked)
+	_settle(n)?
+	n.tick += 1
+	for r in 0..len(n.front.data) { ecs_world.changes(n.front, r) }
+	drift.fronts(n.front.data, n.zero)
+	if storms {
+		for r in 0..len(n.storm.data) { ecs_world.changes(n.storm, r) }
+		drift.storms(n.storm.data, was, n.zero)
+	}
+	if banked { skies.drift_banks(n, was) }
+	return 0
+}
+
+fn _blow[T: real.Real](n: parts.Nature[T], storms, banked: bool) {
+	let zero = n.zero
+	let c = skies.grid(n)
+	let rows: [int] = []
+	let at: [int] = []
+	let air: [T] = []
+	let zones: [T] = []
+	let years: [long] = []
+	let places: [T] = []
+	let bound = long(9223372036854775807)/65536/2
+	let side = long(n.grid.side)
+	for i in 0..len(n.list) {
+		let e = n.list[i]
+		if !is_awake(n, i)||!ecs_world.alive(n.w.entities, e) { continue }
+		let k = ecs_world.row(n.cell, e)
+		let a = ecs_world.row(n.air, e)
+		if k<0||a<0 { continue }
+		let cell = n.cell.data[k]
+		push(rows, a)
+		push(at, cell.x)
+		push(at, cell.z)
+		_put_air(n, air, n.air.data[a])
+		let r = ecs_world.row(n.zone, cells.at(c, cell.x, cell.z))
+		let z = r<0 ? parts.no_zone() : n.zone.data[r]
+		_put(n, zones, [z.warm, z.damp, z.pressure, z.wind_x, z.wind_z, z.warm_swing, z.damp_swing])
+		push(years, r<0 ? long(-1) : long(z.year))
+		push(years, long(z.phase))
+		if storms {
+			push(places, real.whole(zero, min(max(long(cell.x)*side+side/2, -bound), bound)))
+			push(places, real.held(zero, cell.height))
+			push(places, real.whole(zero, min(max(long(cell.z)*side+side/2, -bound), bound)))
+		}
+	}
+	let fronts: [T] = []
+	for f in n.front.data { _put(n, fronts, [f.x, f.z, f.speed_x, f.speed_z, f.radius, f.warm, f.damp, f.pressure, f.wind_x, f.wind_z, f.rain]) }
+	let size = climate.PUSH*len(rows)
+	let push_all = array(size, zero)
+	let more = array(size, zero)
+	climate.forces(push_all, at, zones, years, fronts, n.tick, zero)
+	if storms {
+		let f = skies.fields(n)
+		if len(f.storms)>0 { winds.storm_push(more, f.storms, f.words, places, zero) }
+	}
+	if banked&&len(n.bank.data)>0 {
+		let b = skies.banks(n)
+		weather.rain(more, b.list, b.words, places, n.tick, zero)
+	}
+	climate.blow(air, push_all, more, at, n.seed, n.tick, n.warm, n.damp)
+	for i in 0..len(rows) {
+		ecs_world.changes(n.air, rows[i])
+		n.air.data[rows[i]] = _air_of(air, climate.AIR*i)
+	}
+}
+
+// What the ground of a cell is like, climate.MATTER numbers.
+fn _matter[T: real.Real](n: parts.Nature[T], c: cells.Cells, list: [T], x, z: int) {
+	let r = ecs_world.row(n.matter, cells.at(c, x, z))
+	if r>=0 {
+		let m = n.matter.data[r]
+		_put(n, list, [m.wetting, m.drying, m.snowing, m.melting, m.freezing, m.thawing, m.freezes])
+		return
+	}
+	for d in [16, 256, 128, 128, 32, 32] { push(list, real.ratio(n.zero, 1, d)) }
+	push(list, n.zero)
+}
+
+fn _settle[T: real.Real](n: parts.Nature[T]) -> int! {
+	let zero = n.zero
+	if n.snowy&&n.outside_snow { fail("PHYSIS snowpack model and external snow/ice authority both set") }
+	if n.snowy { _snow_tick(n)? }
+	let c = skies.grid(n)
+	let rows: [int] = []
+	let ground: [T] = []
+	let air: [T] = []
+	let matter: [T] = []
+	for i in 0..len(n.list) {
+		let e = n.list[i]
+		if !is_awake(n, i)||!ecs_world.alive(n.w.entities, e) { continue }
+		let k = ecs_world.row(n.cell, e)
+		let a = ecs_world.row(n.air, e)
+		let g = ecs_world.row(n.ground, e)
+		if k<0||a<0||g<0 { continue }
+		push(rows, g)
+		_put(n, ground, [n.ground.data[g].wet, n.ground.data[g].snow, n.ground.data[g].ice])
+		_put_air(n, air, n.air.data[a])
+		_matter(n, c, matter, n.cell.data[k].x, n.cell.data[k].z)
+	}
+	climate.settle(ground, air, matter, n.outside_snow ? climate.OUTSIDE : n.snowy ? climate.LAYERS : climate.SIMPLE, zero)
+	for i in 0..len(rows) {
+		ecs_world.changes(n.ground, rows[i])
+		n.ground.data[rows[i]] = cells.ClimateGround { wet: real.bits(ground[3*i]), snow: real.bits(ground[3*i+1]), ice: real.bits(ground[3*i+2]) }
+	}
+	return 0
+}
+
+// Columns of snow: nothing changes if one of them cannot be.
+fn _snow_tick[T: real.Real](n: parts.Nature[T]) -> int! {
+	let next = n.tick+1
+	if n.snow_tick==next { return 0 }
+	if n.snow_tick!=n.tick { fail("PHYSIS snowpack tick mismatch") }
+	let zero = n.zero
+	let c = skies.grid(n)
+	let count = len(n.list)
+	let wide = n.grid.wide
+	let columns = array(count*snow.COLUMN, zero)
+	let rest: [long] = array(count*snow.REST, 0)
+	let live: [u8] = array(count, 0)
+	let freezing = array(count, zero)
+	let air = array(count*climate.AIR, zero)
+	let wrong = "PHYSIS invalid active snowpack cell"
+	for i in 0..count {
+		let e = n.list[i]
+		if !is_awake(n, i)||!ecs_world.alive(n.w.entities, e) { continue }
+		let k = ecs_world.row(n.cell, e)
+		let a = ecs_world.row(n.air, e)
+		let g = ecs_world.row(n.ground, e)
+		let r = ecs_world.row(n.layer, e)
+		if k<0||a<0||g<0||r<0 { fail(wrong) }
+		let cell = n.cell.data[k]
+		let layer = n.layer.data[r]
+		if cell.x!=n.grid.x0+i%wide||cell.z!=n.grid.z0+i/wide||layer.tick>n.tick { fail(wrong) }
+		live[i] = 1
+		let own: [T] = []
+		_put_air(n, own, n.air.data[a])
+		for j in 0..climate.AIR { air[climate.AIR*i+j] = own[j] }
+		let m = ecs_world.row(n.matter, cells.at(c, cell.x, cell.z))
+		if m>=0 { freezing[i] = real.held(zero, n.matter.data[m].freezes) }
+		let numbers = [n.ground.data[g].snow, layer.depth, layer.taken, layer.refused, layer.melted]
+		for j in 0..snow.COLUMN { columns[snow.COLUMN*i+j] = real.held(zero, numbers[j]) }
+		let over = [layer.falls, layer.melts, layer.packs, layer.drifts]
+		for j in 0..snow.REST { rest[snow.REST*i+j] = over[j] }
+	}
+	if !snow.tick(columns, rest, live, air, freezing, wide, n.snow_rules, zero) { fail(wrong) }
+	for i in 0..count {
+		if live[i]==0 { continue }
+		let g = ecs_world.row(n.ground, n.list[i])
+		let r = ecs_world.row(n.layer, n.list[i])
+		let f = snow.COLUMN*i
+		let o = snow.REST*i
+		ecs_world.changes(n.ground, g)
+		ecs_world.changes(n.layer, r)
+		n.ground.data[g].snow = real.bits(columns[f])
+		n.layer.data[r] = parts.SnowLayer {
+			depth: real.bits(columns[f+1]), falls: rest[o], melts: rest[o+1], packs: rest[o+2], drifts: rest[o+3],
+			taken: real.bits(columns[f+2]), refused: real.bits(columns[f+3]), melted: real.bits(columns[f+4]), tick: next
+		}
+	}
+	n.snow_tick = next
+	return 0
+}
+
+// Snow at a cell as one sees it: water, depth and density of it, what melted in this tick. None if the cell has no columns or they cannot be.
+struct SeenSnow[T] {
+	water, depth, density, melted: T
+	tick, own_tick: u64
+}
+
+fn snow_of[T: real.Real](n: parts.Nature[T], e: ecs.Entity) -> SeenSnow[T]? {
+	let g = ecs_world.row(n.ground, e)
+	let r = ecs_world.row(n.layer, e)
+	if !n.begun||!n.snowy||g<0||r<0||!sound_snow_rules(n.snow_rules) { return none }
+	let l = n.layer.data[r]
+	let water = real.held(n.zero, n.ground.data[g].snow)
+	let depth = real.held(n.zero, l.depth)
+	if !sound_column(n, water, l)||l.tick>n.tick||n.snow_tick!=n.tick { return none }
+	return SeenSnow { water, depth, density: snow.part_of(water, depth), melted: l.tick==n.tick ? real.held(n.zero, l.melted) : n.zero, tick: n.tick, own_tick: l.tick }
+}
+
+fn sound_column[T: real.Real](n: parts.Nature[T], water: T, l: parts.SnowLayer) -> bool {
+	let zero = n.zero
+	let column = [water, real.held(zero, l.depth), real.held(zero, l.taken), real.held(zero, l.refused), real.held(zero, l.melted)]
+	return snow.all_sound(column, [l.falls, l.melts, l.packs, l.drifts], [1], n.snow_rules, zero)
+}
+
+// Whether a save that was read fits: the rules those of the game, each cell with one sound column.
+fn sound_snow[T: real.Real](n: parts.Nature[T], rules: [u32]) -> bool {
+	let g = n.grid
+	if !n.begun||!n.snowy||!sound_snow_rules(n.snow_rules)||n.snow_tick!=n.tick||len(n.list)>MOST_SNOW_CELLS { return false }
+	for i in 0..9 {
+		if n.snow_rules[i]!=rules[i] { return false }
+	}
+	if g.wide<=0||g.deep<=0||g.side<=0||long(g.wide)*long(g.deep)!=long(len(n.list)) { return false }
+	if long(g.x0)+long(g.wide)>2147483647||long(g.z0)+long(g.deep)>2147483647 { return false }
+	var many = 0
+	for i in 0..len(n.list) {
+		let e = n.list[i]
+		if !ecs_world.alive(n.w.entities, e) { continue }
+		let k = ecs_world.row(n.cell, e)
+		let s = ecs_world.row(n.ground, e)
+		let r = ecs_world.row(n.layer, e)
+		if k<0||s<0||r<0 { return false }
+		if n.layer.data[r].tick>n.tick||n.cell.data[k].x!=g.x0+i%g.wide||n.cell.data[k].z!=g.z0+i/g.wide { return false }
+		if !sound_column(n, real.held(n.zero, n.ground.data[s].snow), n.layer.data[r]) { return false }
+		many += 1
+	}
+	return many==len(n.layer.data)
+}
+
+// Snow and ice that the game writes, of one cell. False outside of the grid.
+fn write_snow[T: real.Real](n: parts.Nature[T], x, z: int, water, ice: T) -> bool! {
+	if !n.outside_snow { fail("PHYSIS snow/ice are simulated here: set physis.snowIce external") }
+	return _write_snow(n, skies.cell_at(n, x, z), water, ice)
+}
+
+fn _write_snow[T: real.Real](n: parts.Nature[T], e: ecs.Entity, water, ice: T) -> bool {
+	let r = ecs_world.row(n.ground, e)
+	if r<0 { return false }
+	ecs_world.changes(n.ground, r)
+	n.ground.data[r].snow = real.bits(real.within(water, n.zero, real.whole(n.zero, 10)))
+	n.ground.data[r].ice = real.bits(real.within(ice, n.zero, real.whole(n.zero, 1)))
+	return true
+}
+
+fn write_all_snow[T: real.Real](n: parts.Nature[T], water, ice: T) -> int! {
+	if !n.outside_snow { fail("PHYSIS snow/ice are simulated here: set physis.snowIce external") }
+	if !n.begun { fail("PHYSIS not initialized") }
+	for e in n.list { _write_snow(n, e, water, ice) }
+	return 0
+}
+
+// ---- fire, floods, quakes ----
+
+// One step, after one step of the climate.
+fn disaster_tick[T: real.Real](n: parts.Nature[T], flood: bool) -> int! {
+	if !n.begun||!n.wild { fail("PHYSIS disasters not initialized") }
+	if n.tick!=n.wild_tick+1 { fail("PHYSIS disaster step must follow one climate tick") }
+	let zero = n.zero
+	let count = len(n.list)
+	if long(count)!=long(n.grid.wide)*long(n.grid.deep) { fail("PHYSIS disasters: invalid grid") }
+	let old: [T] = []
+	let air: [T] = []
+	let soil: [T] = []
+	let at: [int] = []
+	let ground: [T] = []
+	let live: [u8] = []
+	let rows: [int] = []
+	let usual = cells.ClimateAir {
+		warm: real.bits(real.whole(zero, 15)), damp: real.bits(real.ratio(zero, 1, 2)), pressure: real.bits(real.whole(zero, 1013)), wind_x: 0, wind_z: 0, rain: 0, snow: 0
+	}
+	for i in 0..count {
+		let e = n.list[i]
+		let h = ecs_world.row(n.hazard, e)
+		let k = ecs_world.row(n.cell, e)
+		let a = ecs_world.row(n.air, e)
+		let g = ecs_world.row(n.ground, e)
+		let hazard = h<0 ? skies.no_hazard(zero) : n.hazard.data[h]
+		let earth = g<0 ? skies.no_ground() : n.ground.data[g]
+		_put(n, old, [hazard.fuel, hazard.fire, hazard.water, hazard.quake])
+		_put_air(n, air, a<0 ? usual : n.air.data[a])
+		_put(n, soil, [earth.wet, earth.snow, earth.ice])
+		push(at, k<0 ? 0 : n.cell.data[k].x)
+		push(at, k<0 ? 0 : n.cell.data[k].z)
+		push(ground, k<0 ? zero : real.held(zero, n.cell.data[k].height))
+		push(live, is_awake(n, i) ? 1 : 0)
+		push(rows, h)
+	}
+	let centres: [int] = []
+	let quakes: [T] = []
+	for q in n.quake.data {
+		if n.tick<q.start||n.tick-q.start>=u64(q.lasts) { continue }
+		push(centres, q.x)
+		push(centres, q.z)
+		_put(n, quakes, [q.radius, q.strength])
+	}
+	let g = disasters.Grid { wide: n.grid.wide, high: n.grid.deep, at, ground, air, soil, live, old, rules: n.wild_rules, flood }
+	let next = array(disasters.CELL*count, zero)
+	let out: [long] = array(4*count, 0)
+	disasters.step(g, next, out, centres, quakes, n.seed, n.tick, 0, count, zero)
+	disasters.run(g, next, out, 0, count, zero)
+	for i in 0..count {
+		if live[i]==0||rows[i]<0 { continue }
+		let c = disasters.CELL*i
+		ecs_world.changes(n.hazard, rows[i])
+		n.hazard.data[rows[i]] = cells.ClimateHazard { fuel: real.bits(next[c]), fire: real.bits(next[c+1]), water: real.bits(next[c+2]), quake: real.bits(next[c+3]) }
+	}
+	n.wild_tick = n.tick
+	return 0
+}
+
+// ---- what it does to entities ----
+
+// The force of wind and gravity on each that asks. Nothing moves here.
+fn forces[T: real.Real](n: parts.Nature[T]) {
+	let zero = n.zero
+	let f = skies.fields(n)
+	let p = skies.pulls(n)
+	let who: [int] = []
+	let places: [T] = []
+	let bodies: [T] = []
+	for r in 0..len(n.force.data) {
+		ecs_world.changes(n.force, r)
+		n.force.data[r] = parts.no_force()
+		n.force.data[r].tick = n.tick
+		let b = ecs_world.row(n.body, n.force.owner[r])
+		if b<0 { continue }
+		let body = n.body.data[b]
+		let mass = real.held(zero, body.mass)
+		if !body.on { continue }
+		n.force.data[r].valid = zero<mass
+		if real.at_most(mass, zero) { continue }
+		push(who, r)
+		_put(n, places, [body.x, body.y, body.z])
+		_put(n, bodies, [body.vx, body.vy, body.vz, body.mass, body.drag, body.area, body.air, body.pull])
+	}
+	let wind = skies.winds_at(n, f, places)
+	let pull = skies.pulls_at(n, p, places)
+	let load = array(9, zero)
+	for i in 0..len(who) {
+		winds.load(load, 0, bodies, winds.BODY*i, winds.point(wind, 3*i), winds.point(pull, 3*i))
+		let r = who[i]
+		let had = n.force.data[r]
+		n.force.data[r] = touch.NatureForce {
+			wind_x: real.bits(wind[3*i]), wind_y: real.bits(wind[3*i+1]), wind_z: real.bits(wind[3*i+2]),
+			pull_x: real.bits(pull[3*i]), pull_y: real.bits(pull[3*i+1]), pull_z: real.bits(pull[3*i+2]),
+			push_x: real.bits(load[0]), push_y: real.bits(load[1]), push_z: real.bits(load[2]),
+			weight_x: real.bits(load[3]), weight_y: real.bits(load[4]), weight_z: real.bits(load[5]),
+			all_x: real.bits(load[6]), all_y: real.bits(load[7]), all_z: real.bits(load[8]), tick: had.tick, valid: had.valid
+		}
+	}
+}
+
+fn contacts[T: real.Real](n: parts.Nature[T], step: long) {
+	let many = len(n.contact.data)
+	for r in 0..many { ecs_world.changes(n.contact, r) }
+	let rows = array(many, 0)
+	let places = array(3*many, n.zero)
+	let asked = n.begun ? touch.asked(n.contact.owner, saves.column(n.probe), rows, places, n.zero) : 0
+	let some = places[0..3*asked]
+	touch.feel(n.contact.data, skies.grid(n), rows[0..asked], some, skies.winds_at(n, skies.fields(n), some), skies.pulls_at(n, skies.pulls(n), some), n.tick, step, n.zero)
+}
+
+fn strains[T: real.Real](n: parts.Nature[T]) {
+	for r in 0..len(n.strain.data) { ecs_world.changes(n.strain, r) }
+	let causes = touch.Causes {
+		fibre: saves.column(n.fibre), force: saves.column(n.force), body: saves.column(n.body), contact: saves.column(n.contact), probe: saves.column(n.probe)
+	}
+	touch.strain(n.strain.owner, n.strain.data, causes, n.tick, n.zero)
+}
+
+fn news[T: real.Real](n: parts.Nature[T]) {
+	for r in 0..len(n.news.data) { ecs_world.changes(n.news, r) }
+	touch.report(n.news.owner, n.news.data, saves.column(n.strain), n.tick)
+}
+
+// ---- what broke ----
+
+// The entities whose news nobody took yet, in their order.
+fn waiting[T: real.Real](n: parts.Nature[T]) -> [ecs.Entity] {
+	let rows = array(len(n.news.data), 0)
+	let many = touch.waiting(n.news.owner, n.news.data, rows)
+	let out: [ecs.Entity] = []
+	for i in 0..many { push(out, n.news.owner[rows[i]]) }
+	return out
+}
+
+fn news_of[T: real.Real](n: parts.Nature[T], e: ecs.Entity) -> touch.NatureNews? {
+	let r = ecs_world.row(n.news, e)
+	if r<0 { return none }
+	return n.news.data[r]
+}
+
+// Say it only when what follows from the news is kept for good.
+fn told[T: real.Real](n: parts.Nature[T], e: ecs.Entity, key, tick: u64) -> bool {
+	let r = ecs_world.row(n.news, e)
+	if r<0||!touch.told(n.news.data[r], key, tick) { return false }
+	ecs_world.changes(n.news, r)
+	n.news.data[r].state = touch.TOLD
+	return true
+}
+
+// After a repair: it may break again.
+fn mended[T: real.Real](n: parts.Nature[T], e: ecs.Entity, key, tick: u64) -> bool {
+	let r = ecs_world.row(n.news, e)
+	let s = ecs_world.row(n.strain, e)
+	if !n.begun||r<0||s<0||!touch.ready_again(n.news.data[r], n.strain.data[s], key, tick, n.tick, n.zero) { return false }
+	let was = n.news.data[r]
+	ecs_world.changes(n.news, r)
+	n.news.data[r] = parts.no_news()
+	n.news.data[r].key = was.key
+	n.news.data[r].tick = was.tick
+	return true
+}
+
+const RETRY = 0
+const TAKEN = 1
+
+struct Told {
+	waited, seen, taken, again, stale, left: int
+}
+
+// Gives up to `most` (1 to 4096) news to `sink`, which answers TAKEN when it keeps what follows for good, or RETRY to hear it again.
+fn tell[T: real.Real](n: parts.Nature[T], most: int, sink: fn(ecs.Entity, touch.NatureNews) -> int) -> Told! {
+	if most<1||most>4096 { fail("PHYSIS fracture delivery budget must be 1..4096") }
+	let all = waiting(n)
+	let first = map(all, e => n.news.data[ecs_world.row(n.news, e)])
+	let out = Told { waited: len(all), seen: 0, taken: 0, again: 0, stale: 0, left: 0 }
+	for i in 0..min(most, len(all)) {
+		// the sink may have changed the world
+		let r = ecs_world.row(n.news, all[i])
+		if r<0||!ecs_world.alive(n.w.entities, all[i])||!touch.told(n.news.data[r], first[i].key, first[i].tick) {
+			out.stale += 1
+			continue
+		}
+		out.seen += 1
+		let answer = sink(all[i], first[i])
+		if answer==RETRY { out.again += 1 } else if answer!=TAKEN { fail("invalid PHYSIS fracture sink disposition") } else if told(n, all[i], first[i].key, first[i].tick) { out.taken += 1 } else { out.stale += 1 }
+	}
+	out.left = len(waiting(n))
+	return out
+}

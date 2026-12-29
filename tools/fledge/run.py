@@ -32,8 +32,9 @@ def main():
     program = Path(args[0]).resolve()
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)
-        for path in [*HOSTS.glob("*.fdg"), *HOSTS.glob("fledge.*")]:
+        for path in [*HOSTS.glob("*.fdg"), *HOSTS.glob("fledge.*"), *HOSTS.glob("*.c")]:
             shutil.copy(path, folder)
+        shutil.copytree(HOSTS / "game", folder / "game")
         for path in program.parent.glob("*.fdg"):
             if (folder / path.name).exists():
                 sys.exit(f"{path.name} is the name of a module of the engine")

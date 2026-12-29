@@ -1,0 +1,142 @@
+// A race out of the files of a project (engine/vehicles/VehicleRace.cpp), its bytes and its checksum.
+use archive
+use game/actor_rules
+use game/fnv_sum
+use game/game
+use game/match_objectives
+use game/num
+use game/pairs
+use game/pools
+use game/race_bot
+use game/race_course
+use game/race_session
+use game/vec
+use game/vehicle_controllers as cars
+use game/vehicle_files
+use game/vehicle_race
+use game/vehicles
+
+// `metres` are a unit of the map, `rate` the ticks of a second. The race has not begun: vehicle_host.start does that.
+fn read(g: game.Game, rules_text, track_text: str, metres: num.Num, rate: long, drive: vehicles.DriveRules, bots: [bool]) -> vehicle_race.VehicleRace! {
+	let r = vehicle_files.read_race(rules_text, "race", rate)?
+	let t = vehicle_files.read_track(track_text, "map race", metres)?
+	if r.laps!=0 { t.course.laps = r.laps }
+	let line: race_bot.RaceLine? = len(t.line)>0 ? vehicle_files.race_line(t.line) : none
+	let config = r.session
+	// The bots steer in units of the lock of the cars.
+	if len(drive.vehicles)>0&&num.zero()<drive.vehicles[0].def.wheeled.max_steer { config.bot.max_steer = drive.vehicles[0].def.wheeled.max_steer }
+	if !race_session.valid(config) { fail("race: invalid race settings") }
+	g.race_state = vehicle_race.RaceState { started: false, racers: [], grid: [], session: race_session.new_race_session_state(), winner_team: -1 }
+	return vehicle_race.VehicleRace { config, course: t.course, line, map_grid: t.grid, crash_damage: r.crash_damage, bots }
+}
+
+// ---- bytes ----
+
+// What is kept by number, in their order.
+fn numbered[T](a: archive.Archive, all: {long: T}, least: int, blank: fn() -> T, each: fn(T) -> T) -> {long: T} {
+	let n = archive.count(a, len(all), 8+least)
+	let out: {long: T} = {}
+	let ids = a.writing ? pairs.in_order_of_keys(all) : array(n, long(0))
+	for i in ids {
+		if !a.ok { break }
+		let id = archive.wide(a, i, 8)
+		let one = each(a.writing ? all[id] : blank())
+		if !has(out, id) { out[id] = one }
+	}
+	return out
+}
+
+fn _place(a: archive.Archive, v: vec.V3) -> vec.V3 {
+	let x = archive.number(a, v.x)
+	let y = archive.number(a, v.y)
+	return vec.V3 { x, y, z: archive.number(a, v.z) }
+}
+
+fn _slot(a: archive.Archive, g: race_course.RaceGridSlot) -> race_course.RaceGridSlot {
+	g.position = _place(a, g.position)
+	g.yaw = archive.number(a, g.yaw)
+	return g
+}
+
+fn _blank_slot() -> race_course.RaceGridSlot = race_course.RaceGridSlot { position: vec.new_v3(), yaw: num.zero() }
+fn grid_bytes(a: archive.Archive, grid: [race_course.RaceGridSlot]) -> [race_course.RaceGridSlot] = archive.many(a, grid, 32, _blank_slot, g => _slot(a, g))
+
+fn _progress(a: archive.Archive, x: match_objectives.RacerProgress) -> match_objectives.RacerProgress {
+	x.team = archive.wide(a, x.team, 8)
+	x.lap = archive.wide(a, x.lap, 4)
+	x.next_gate = archive.wide(a, x.next_gate, 4)
+	x.last_gate_tick = archive.wide(a, x.last_gate_tick, 4)
+	x.place = archive.wide(a, x.place, 4)
+	x.finished = archive.flag(a, x.finished)
+	return x
+}
+
+fn _racer(a: archive.Archive, x: race_course.RaceRacerState) -> race_course.RaceRacerState {
+	x.last = _place(a, x.last)
+	x.wrong_way_for = archive.wide(a, x.wrong_way_for, 4)
+	x.slow_for = archive.wide(a, x.slow_for, 4)
+	x.respawns = archive.wide(a, x.respawns, 4)
+	x.finish_tick = archive.wide(a, x.finish_tick, 4)
+	x.wrong_way = archive.flag(a, x.wrong_way)
+	x.seen = archive.flag(a, x.seen)
+	return x
+}
+
+fn _bot(a: archive.Archive, x: race_bot.RaceBotState) -> race_bot.RaceBotState {
+	x.segment = archive.wide(a, x.segment, 4)
+	x.last_tick = archive.wide(a, x.last_tick, 4)
+	x.lane = archive.number(a, x.lane)
+	x.lane_target = archive.number(a, x.lane_target)
+	x.overtaking = archive.wide(a, x.overtaking, 8)
+	x.initialized = archive.flag(a, x.initialized)
+	return x
+}
+
+fn _blank_standing() -> race_course.RaceStanding = race_course.RaceStanding { racer: 0, place: 0, lap: 0, next_checkpoint: 0, distance_to_next: num.zero(), finished: false, wrong_way: false }
+
+fn _standing(a: archive.Archive, x: race_course.RaceStanding) -> race_course.RaceStanding {
+	x.racer = archive.wide(a, x.racer, 8)
+	x.place = archive.wide(a, x.place, 4)
+	x.lap = archive.wide(a, x.lap, 4)
+	x.next_checkpoint = archive.wide(a, x.next_checkpoint, 4)
+	x.distance_to_next = archive.number(a, x.distance_to_next)
+	x.finished = archive.flag(a, x.finished)
+	x.wrong_way = archive.flag(a, x.wrong_way)
+	return x
+}
+
+fn session_bytes(a: archive.Archive, s: race_session.RaceSessionState) {
+	let phase = int(archive.wide(a, race_session.ordinal_race_phase(s.phase), 1))
+	s.phase = race_session.race_phase_of(phase)
+	if phase>race_session.ordinal_race_phase(race_session.RacePhase.Finished) { a.ok = false }
+	s.go_tick = archive.wide(a, s.go_tick, 4)
+	s.first_finish_tick = archive.wide(a, s.first_finish_tick, 4)
+	s.end_tick = archive.wide(a, s.end_tick, 4)
+	s.last_input_tick = archive.wide(a, s.last_input_tick, 4)
+	s.last_tick = archive.wide(a, s.last_tick, 4)
+	let r = s.race
+	r.route.racers = numbered(a, r.route.racers, 25, () => match_objectives.RacerProgress { team: 0, lap: 0, next_gate: 0, last_gate_tick: 0, place: 0, finished: false }, x => _progress(a, x))
+	r.route.finishers = archive.wide(a, r.route.finishers, 4)
+	r.route.last_tick = archive.wide(a, r.route.last_tick, 4)
+	r.route.initialized = archive.flag(a, r.route.initialized)
+	r.racers = numbered(a, r.racers, 42, race_course.new_race_racer_state, x => _racer(a, x))
+	r.last_tick = archive.wide(a, r.last_tick, 4)
+	r.initialized = archive.flag(a, r.initialized)
+	s.bots = numbered(a, s.bots, 33, race_bot.new_race_bot_state, x => _bot(a, x))
+	s.standings = archive.many(a, s.standings, 30, _blank_standing, x => _standing(a, x))
+	s.first_finished = archive.flag(a, s.first_finished)
+	s.inputs_initialized = archive.flag(a, s.inputs_initialized)
+	s.initialized = archive.flag(a, s.initialized)
+}
+
+fn sum_up(s: fnv_sum.Sum, rs: vehicle_race.RaceState) {
+	fnv_sum.four(s, rs.started ? 1 : 0)
+	fnv_sum.four(s, rs.winner_team)
+	for e in rs.racers { fnv_sum.mask(s, pools.packed(e)) }
+	let grid = archive.writer()
+	grid_bytes(grid, rs.grid)
+	fnv_sum.mask(s, fnv_sum.of_bytes(grid.data))
+	let session = archive.writer()
+	session_bytes(session, rs.session)
+	fnv_sum.mask(s, fnv_sum.of_bytes(session.data))
+}

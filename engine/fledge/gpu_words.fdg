@@ -1,0 +1,40 @@
+// Numbers of the simulation as the words that the shaders read (engine/compute/shaders/number.fdg): in a deterministic build two words with the
+// bits, else one word with a float. `at` counts numbers from the word `from`.
+use encoding
+use real
+
+fn width(exact: bool) -> int = exact ? 2 : 1
+
+fn put[T: real.Real](out: [u32], from, at: int, v: T, exact: bool) {
+	if !exact {
+		out[from+at] = long(encoding.f32_bits(real.float(v)))
+		return
+	}
+	let b = real.bits(v)
+	out[from+2*at] = b&0xffffffff
+	out[from+2*at+1] = b>>32&0xffffffff
+}
+
+// `like` is any number of the type.
+fn get[T: real.Real](like: T, words: [u32], at: int, exact: bool) -> T {
+	if !exact { return real.held(like, long(encoding.f64_bits(encoding.f32_from_bits(u64(words[at]))))) }
+	return real.held(like, long(words[2*at])|long(words[2*at+1])<<32)
+}
+
+fn put_all[T: real.Real](out: [u32], from: int, values: [T], exact: bool) {
+	for i in 0..len(values) { put(out, from, i, values[i], exact) }
+}
+
+fn get_all[T: real.Real](words: [u32], values: [T], exact: bool) {
+	for i in 0..len(values) { values[i] = get(values[i], words, i, exact) }
+}
+
+test "words come back as the numbers they were" {
+	let words: [u32] = array(6, 0)
+	let v = [real._of(1.5), real._of(-0.25)]
+	put_all(words, 0, v, false)
+	assert words[0]==0x3fc00000&&words[2]==0
+	put_all(words, 2, v, true)
+	assert get(v[0], words, 1, false).v==-0.25
+	assert get(v[0], words, 1, true).v==1.5&&get(v[0], words, 2, true).v==-0.25
+}

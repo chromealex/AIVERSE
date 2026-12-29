@@ -1,0 +1,358 @@
+// What a game or a tool does to have light from walls (engine/render/DynamicGiHost.h): its settings, the world cut into cells, the choice between the
+// card and the processor, and changes of the sun, the lamps and the world while frames go on.
+// GPU-TWIN: exempt, it says who does the work. SIMD: exempt, for the same reason.
+use game_data as data
+use gi_bounce
+use gi_card
+use gi_frames
+use gi_lattice
+use gi_probes
+use gi_queue
+use gi_world
+use gpu
+use lit_scene
+use math
+use time
+
+struct Host {
+	cpu: gi_probes.Bridge
+	card: gi_frames.Frames
+	enabled, on_card, published, settled: bool
+	relighting: bool // after the sun or a lamp changed: frames go on while the probes are worked out again
+	fallback: str // why the processor does it
+	world: gi_world.World?
+	lamps: [gi_bounce.GiLamp]
+	base: [f32] // their power at the start
+	sky: gi_bounce.GiSky
+	started: long
+	settled_ms: f64 // how long the first time took, 0: not there yet
+	power: f32 // of all indirect light, 0..16
+	show_early: bool // the processor's light is shown before every probe had its turn
+	total, pending, most, tenth: int // what the processor has done
+	revision: long
+	attention: gi_queue.Attention?
+	next_world: gi_world.World? // what waits until the card is done with the last frame
+	next_sky, next_lamps: bool
+	say: fn(str)
+}
+
+fn new_host(say: fn(str)) -> Host {
+	return Host { cpu: gi_probes.new_bridge(), card: gi_frames.new_frames(), enabled: false, on_card: false, published: false, settled: false, relighting: false, fallback: "", world: none, lamps: [], base: [], sky: gi_probes.dark_sky(), started: 0, settled_ms: 0.0, power: 1.0, show_early: false, total: 0, pending: 0, most: 0, tenth: -1, revision: 1, attention: none, next_world: none, next_sky: false, next_lamps: false, say }
+}
+
+// ---- settings
+
+fn _number(at: data.Node, name: str, other: f64) -> f64 {
+	let x = data.member(at, name)
+	return x.kind==data.NUMBER ? f64(x.text) : other
+}
+
+fn _flag(at: data.Node, name: str) -> bool {
+	let x = data.member(at, name)
+	return x.kind==data.TRUTH&&x.text=="true"
+}
+
+fn _vector(x: data.Node) -> vec3! {
+	if x.kind!=data.LIST||len(x.items)!=3 { fail("dynamicGI requires xyz vectors") }
+	let n: [f32] = []
+	for i in x.items { push(n, i.kind==data.NUMBER ? f32(f64(i.text)) : f32(0.0)) }
+	let v = vec3(f32(n[0]), f32(n[1]), f32(n[2]))
+	if !gi_lattice.finite3(v) { fail("dynamicGI nonfinite vector") }
+	return v
+}
+
+fn _between(x, low, high: f64) -> bool = x>=low&&x<=high
+
+fn _whole(x, low, high: f64) -> bool = _between(x, low, high)&&x==floor(x)
+
+struct Settings {
+	setup: gi_probes.Setup
+	sky: gi_bounce.GiSky
+	power: f32
+	show_early: bool
+	backend: str
+}
+
+fn read_settings(s: data.Node) -> Settings! {
+	let origin = _vector(data.member(s, "origin"))?
+	let size = _vector(data.member(s, "dimensions"))?
+	for n in [size.x, size.y, size.z] { if !_whole(f64(n), 1.0, 256.0) { fail("dynamicGI dimensions must be integers 1..256") } }
+	let x = int(size.x)
+	let y = int(size.y)
+	let z = int(size.z)
+	let rays = _number(s, "samples", 32.0)
+	if !_whole(rays, 8.0, 128.0) { fail("dynamicGI samples must be integer 8..128") }
+	// So that a large lattice is done after some 240 frames, if there is time for that.
+	var most = clamp((x*y*z+239)/240, gi_queue.MOST, 64)
+	if data.has_name(s, "maxProbesPerFrame") {
+		let m = _number(s, "maxProbesPerFrame", -1.0)
+		if !_whole(m, 1.0, 1024.0) { fail("dynamicGI maxProbesPerFrame must be integer 1..1024") }
+		most = int(m)
+	}
+	let power = f32(_number(s, "indirectIntensity", 1.0))
+	if !_between(f64(power), 0.0, 16.0) { fail("dynamicGI indirectIntensity must be 0..16") }
+	let cascades = _number(s, "cascades", 1.0)
+	if !_whole(cascades, 1.0, f64(gi_frames.MOST_CASCADES)) { fail("dynamicGI cascades must be integer 1..3") }
+	let volume = gi_card.GiVolume { origin, spacing: f32(_number(s, "spacing", 1.0)), reach: f32(_number(s, "distance", 12.0)), x, y, z }
+	let setup = gi_probes.Setup { volume, rays: int(rays), budget: gi_queue.Budget { target: _number(s, "cpuBudgetMs", 2.0), cost: 0.0, most }, cascades: int(cascades), scroll: _flag(s, "scroll") }
+	var sky = gi_probes.dark_sky()
+	if data.has_name(s, "sunDirection") { sky.sun_way = lit_scene.unit(_vector(data.member(s, "sunDirection"))?) }
+	if data.has_name(s, "sunColor") { sky.sun_color = _vector(data.member(s, "sunColor"))? }
+	if data.has_name(s, "skyColor") { sky.sky_color = _vector(data.member(s, "skyColor"))? }
+	sky.sun = f32(_number(s, "sunIntensity", 0.0))
+	sky.sky = f32(_number(s, "skyIntensity", 0.0))
+	return Settings { setup, sky, power, show_early: _flag(s, "showWhileConverging"), backend: data.text_in(s, "backend", "auto") }
+}
+
+fn _step(v, cell: f32) -> long {
+	let k = floor(f64(v)/f64(cell))
+	return long(k-k==0.0 ? long(min(max(k, -1048575.0), 1048575.0)) : long(f64(0.0)))+1048576&0x1FFFFF
+}
+
+// A piece for each cell with something in it, about as large as a ray is long: only those that light can meet have to be on the card.
+fn cells(v: gi_card.GiVolume, tris: [lit_scene.LitTri], colors: [vec3]) -> gi_world.World! {
+	let cell = v.reach<v.spacing ? v.spacing : v.reach
+	if !gi_lattice.finite(cell)||cell<=0.0 { fail("dynamicGI distance/spacing must be positive") }
+	let all: {long: [lit_scene.LitTri]} = {}
+	for t in tris {
+		let c = (t.a+t.b+t.c)*(f32(1.0)/f32(3.0))
+		let key = _step(c.x, cell)<<42|_step(c.y, cell)<<21|_step(c.z, cell)
+		if !has(all, key) { all[key] = [] }
+		push(all[key], t)
+	}
+	let b = gi_world.new_builder()
+	for key in keys(all) { if !gi_world.replace_chunk(b, key+1, all[key], colors) { fail("invalid GI triangle") } }
+	return gi_world.publish(b)
+}
+
+fn _light(c: f32) -> f32 = c<=f32(0.04045) ? c/f32(12.92) : math.powf((c+f32(0.055))/f32(1.055), 2.4)
+
+// `lamps` with colours as a picture has them; their keys are counted here. `kernel`: see gi_frames.open.
+fn open(h: Host, g: gpu.Gpu, kernel: ptr, settings: data.Node, tris: [lit_scene.LitTri], colors: [vec3], lamps: [gi_bounce.GiLamp]) -> ! {
+	let s = read_settings(settings)?
+	h.most = s.setup.budget.most
+	h.power = s.power
+	h.show_early = s.show_early
+	let world = cells(s.setup.volume, tris, colors)?
+	h.world = world
+	for l in lamps {
+		push(h.lamps, gi_bounce.GiLamp { key: len(h.lamps)+1, place: l.place, color: vec3(_light(l.color.x), _light(l.color.y), _light(l.color.z)), way: l.way, radius: l.radius, power: l.power, inner: l.inner, outer: l.outer })
+	}
+	h.base = map(h.lamps, l => l.power)
+	h.sky = s.sky
+	if !gi_bounce.good_sky(h.sky) { fail("invalid dynamicGI indirect environment") }
+	if s.backend!="auto"&&s.backend!="cpu"&&s.backend!="gpu" { fail("dynamicGI backend must be auto, cpu or gpu") }
+	var room = gi_frames.LIGHT_REACH
+	for l in h.lamps { if gi_lattice.finite(l.radius) { room = max(room, l.radius) } }
+	// Only what light can meet has to fit on the card.
+	let chosen = gi_frames.choose(world, s.setup, room)
+	if chosen==none { fail("invalid GPU GI resident clip volume") }
+	if s.backend!="cpu" {
+		var fits = len(h.lamps)<=gi_frames.MOST_LAMPS&&s.setup.rays<=gi_frames.MOST_RAYS
+		if let r = chosen { fits = fits&&r.admitted }
+		if !fits { h.fallback = "GPU capacity exceeded by geometry within GI reach or by lights; full scene retained on CPU" } else if !gpu.can(g, gpu.RESIDENT_COMPUTE) { h.fallback = "device has no compute; using CPU" } else {
+			h.on_card = gi_frames.open(h.card, g, kernel, s.setup, room)
+			if !h.on_card { h.fallback = "GPU initialization rejected; using CPU" }
+		}
+		if !h.on_card&&s.backend=="gpu" { fail(h.fallback) }
+	}
+	if !h.on_card {
+		if s.setup.cascades!=1 { h.fallback = h.fallback+(h.fallback=="" ? "" : "; ")+"CPU GI uses one cascade" }
+		if s.setup.scroll { h.fallback = h.fallback+(h.fallback=="" ? "" : "; ")+"CPU GI does not scroll" }
+		s.setup.cascades = 1
+		s.setup.scroll = false
+		if !gi_probes.open(h.cpu, g, s.setup) { fail("dynamicGI CPU initialization failed") }
+	}
+	h.enabled = true
+}
+
+// ---- changes
+
+fn scaled_sky(h: Host) -> gi_bounce.GiSky {
+	var s = h.sky
+	s.sun *= h.power
+	s.sky *= h.power
+	return s
+}
+
+fn scaled_lamps(h: Host) -> [gi_bounce.GiLamp] {
+	let all = copy(h.lamps)
+	for i in 0..len(all) { all[i].power *= h.power }
+	return all
+}
+
+// Whether the card has done all that is in the way of a change. Devices that can wait do; WebGPU cannot: `update` tells it later.
+fn _idle(h: Host, g: gpu.Gpu) -> bool {
+	if !gi_frames.source_busy(h.card) { return true }
+	if gpu.can(g, gpu.COMPUTE) { gpu.wait_submitted(g) }
+	gi_frames.poll(h.card)
+	return !gi_frames.source_busy(h.card)
+}
+
+fn _wait(h: Host) {
+	h.relighting = h.relighting||h.settled
+	h.settled = false
+}
+
+fn _put_world(h: Host, w: gi_world.World, revision: long) -> bool = h.on_card ? gi_frames.publish(h.card, w, revision) : gi_probes.publish(h.cpu, w, revision)
+
+fn _put_lamps(h: Host) -> bool = h.on_card ? gi_frames.publish_lamps(h.card, scaled_lamps(h)) : gi_probes.publish_lamps(h.cpu, scaled_lamps(h))
+
+fn _put_sky(h: Host) -> bool = h.on_card ? gi_frames.publish_sky(h.card, scaled_sky(h)) : gi_probes.publish_sky(h.cpu, scaled_sky(h))
+
+fn replace_world(h: Host, g: gpu.Gpu, w: gi_world.World, revision: long) -> ! {
+	if !h.enabled||revision<=h.revision { return }
+	if h.published {
+		if h.on_card&&!_idle(h, g) { h.next_world = w } else {
+			if !_put_world(h, w, revision) { fail(h.on_card ? h.card.why : "animated GI CPU geometry failed") }
+			h.started = time.monotonic()
+		}
+		h.settled = false
+	}
+	h.world = w
+	h.revision = revision
+}
+
+// All probes are worked out again: for a sun that has come to rest, not for each frame. False: it cannot be, or was refused.
+fn set_sky(h: Host, g: gpu.Gpu, sky: gi_bounce.GiSky) -> bool {
+	if !h.enabled||!gi_bounce.good_sky(sky) { return false }
+	if gi_probes.same_sky(sky, h.sky) { return true }
+	h.sky = sky
+	if !h.published { return true }
+	if h.on_card&&!_idle(h, g) { h.next_sky = true } else if !_put_sky(h) { return false }
+	_wait(h)
+	return true
+}
+
+// How strong each lamp is, times what it was at the start. Once for a change, not for each frame of a fade.
+fn set_lamp_scales(h: Host, g: gpu.Gpu, scales: [f32]) -> bool {
+	if !h.enabled||len(scales)!=len(h.lamps) { return false }
+	var same = true
+	for i in 0..len(scales) {
+		if !gi_lattice.finite(scales[i])||scales[i]<0.0 { return false }
+		let next = h.base[i]*scales[i]
+		same = same&&next==h.lamps[i].power
+		h.lamps[i].power = next
+	}
+	if same||!h.published { return true }
+	if h.on_card&&!_idle(h, g) { h.next_lamps = true } else if !_put_lamps(h) { return false }
+	_wait(h)
+	return true
+}
+
+fn _waits(h: Host) -> bool = h.next_world!=none||h.next_sky||h.next_lamps
+
+fn _tell_late(h: Host) -> bool {
+	if !_waits(h) { return true }
+	gi_frames.poll(h.card)
+	if gi_frames.source_busy(h.card) { return true }
+	if let w = h.next_world {
+		if !gi_frames.publish(h.card, w, h.revision) { return false }
+		h.next_world = none
+		h.started = time.monotonic()
+	}
+	if h.next_lamps {
+		if !_put_lamps(h) { return false }
+		h.next_lamps = false
+	}
+	if h.next_sky {
+		if !_put_sky(h) { return false }
+		h.next_sky = false
+	}
+	return true
+}
+
+// ---- frames
+
+// The share of the probes that the processor has done since the last change.
+fn progress(h: Host) -> f64 = h.total!=0 ? 1.0-f64(h.pending)/f64(h.total) : h.settled ? 1.0 : 0.0
+
+fn _seconds(h: Host) -> f64 = f64(time.monotonic()-h.started)/1000000000.0
+
+// Whether the light can be shown. `must`: it is an error if it takes more than a minute.
+fn update(h: Host, g: gpu.Gpu, eye: vec3, must: bool) -> bool! {
+	if !h.enabled { return true }
+	if !gpu.healthy(g) { fail("dynamicGI device lost") }
+	if !h.published {
+		h.started = time.monotonic()
+		if let w = h.world { h.published = _put_world(h, w, h.revision)&&_put_lamps(h)&&_put_sky(h) }
+		if !h.published { fail("dynamicGI source publication failed") }
+	}
+	if h.on_card {
+		if !_tell_late(h) { fail("dynamicGI deferred publication failed: "+h.card.why) }
+		gi_frames.update_frame(h.card, eye, gi_frames.MOST_JOBS, h.attention)
+		h.settled = gi_frames.can_show(h.card)&&!_waits(h)
+	} else {
+		let f = gi_probes.update_frame(h.cpu, eye, h.attention)
+		if !f.shown { fail("dynamicGI CPU update failed") }
+		h.settled = f.pending==0
+		if f.pending>h.pending { // something changed
+			h.total = f.pending+f.traced
+			h.tenth = 0
+		}
+		h.pending = f.pending
+		_report(h)
+	}
+	if h.relighting {
+		if h.settled { h.relighting = false }
+		return true
+	}
+	if must&&!h.settled&&_seconds(h)>60.0 { fail("dynamicGI convergence timeout") }
+	if h.settled&&h.settled_ms==0.0 { h.settled_ms = _seconds(h)*1000.0 }
+	return h.settled
+}
+
+// Each tenth is told, so that a slow processor is seen to work.
+fn _report(h: Host) {
+	let tenth = int(progress(h)*10.0)
+	if h.tenth<0||tenth<=h.tenth { return }
+	h.tenth = tenth
+	let say = h.say
+	let seconds = f64(long(_seconds(h)*10.0+0.5))/10.0
+	say($"[gi] CPU probes {h.total-h.pending}/{h.total} traced ({tenth*10}%) at {seconds} s, {h.most} per frame at most{h.show_early ? "" : "; GI shows once converged (dynamicGI.showWhileConverging)"}")
+	if h.settled { h.tenth = -1 }
+}
+
+// Whose light a renderer shows in this frame
+enum Shown {
+	Nothing
+	Processor
+	Card
+	Refused // not ready: the frame waits
+}
+
+fn _card_or_nothing(h: Host) -> Shown = gi_frames.can_show(h.card) ? Card : Nothing
+
+fn shown(h: Host) -> Shown {
+	if !h.enabled { return Nothing }
+	if !h.settled&&(h.relighting||h.show_early) {
+		if h.on_card { return _card_or_nothing(h) }
+		return h.relighting||h.published ? Processor : Nothing
+	}
+	return !h.settled ? Refused : h.on_card ? Card : Processor
+}
+
+// After no renderer shows it any more.
+fn close(h: Host, g: gpu.Gpu) -> bool {
+	if !h.enabled&&h.world==none { return true }
+	if !gpu.wait_resources(g) { return false }
+	let ok = gi_frames.close(h.card)&&gi_probes.close(h.cpu)
+	h.world = none
+	h.enabled = false
+	return ok
+}
+
+test "settings" {
+	let s = read_settings(data.parse("{\"origin\":[0,1,2],\"dimensions\":[20,10,20],\"sunIntensity\":2,\"sunDirection\":[0,3,4],\"backend\":\"cpu\"}")?)?
+	assert s.setup.budget.most==17&&s.setup.rays==32&&s.sky.sun==2.0&&abs(s.sky.sun_way.y-f32(0.6))<0.001&&s.setup.volume.origin.z==2.0
+	if let _ = read_settings(data.parse("{\"origin\":[0,1,2],\"dimensions\":[20.5,10,20]}")?) { assert false } else e { assert contains(e, "1..256") }
+	if let _ = read_settings(data.parse("{\"origin\":[0,1],\"dimensions\":[20,10,20]}")?) { assert false } else e { assert contains(e, "xyz") }
+	if let _ = read_settings(data.parse("{\"origin\":[0,1,2],\"dimensions\":[2,1,2],\"cascades\":4}")?) { assert false } else e { assert contains(e, "1..3") }
+}
+
+test "a cell is a piece" {
+	let v = gi_card.GiVolume { origin: vec3(0.0), spacing: 1.0, reach: 10.0, x: 4, y: 4, z: 4 }
+	let tris = map([f32(1.0), 2.0, 15.0, -1.0], x => lit_scene.LitTri { a: vec3(x, 0.0, 0.0), b: vec3(x, 1.0, 0.0), c: vec3(x, 0.0, 1.0), surface: 0 })
+	let w = cells(v, tris, [])?
+	assert len(w.chunks)==3&&w.tris==4&&w.boxes[0].low.x==-1.0
+}

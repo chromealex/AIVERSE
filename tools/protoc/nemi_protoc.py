@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""nemi_protoc: proto3 -> C++20 code generator (stdlib only, no protoc / libprotobuf).
+"""nemi_protoc: proto3 -> Fledge or C++20 code generator (stdlib only, no protoc / libprotobuf).
+
+With --fledge: a module for each input `dir/name.proto`, DIR/dir_name_pb.fdg, over engine/fledge/pb.fdg and, with --grpc,
+grpc.fdg (docs/grpc.md). Without it, C++ for the native modules of games:
 
 Generates plain structs with encode/decode over engine/grpc/pb/Pb.h and, with --grpc,
 typed gRPC client stubs over engine/grpc/Grpc.h.
@@ -798,8 +801,234 @@ class Gen:
         return '\n'.join(g) + '\n'
 
 
+# ---------------------------------------------------------------------------------------------
+# Fledge generation
+# ---------------------------------------------------------------------------------------------
+FLEDGE = {  # proto type: (type, name in pb.fdg, wire type, first value)
+    'double': ('f64', 'double', 1, '0.0'), 'float': ('f32', 'float', 5, '0.0'), 'int32': ('int', 'int32', 0, '0'),
+    'int64': ('long', 'int64', 0, '0'), 'uint32': ('long', 'uint32', 0, '0'), 'uint64': ('u64', 'uint64', 0, '0'),
+    'sint32': ('int', 'sint32', 0, '0'), 'sint64': ('long', 'sint64', 0, '0'), 'fixed32': ('long', 'fixed32', 5, '0'),
+    'fixed64': ('u64', 'fixed64', 1, '0'), 'sfixed32': ('int', 'sfixed32', 5, '0'), 'sfixed64': ('long', 'sfixed64', 1, '0'),
+    'bool': ('bool', 'bool', 0, 'false'), 'string': ('str', 'string', 2, '""'), 'bytes': ('[u8]', 'bytes', 2, '[]'),
+}
+FLEDGE_WORDS = set('''let var fn struct enum const use extern link if else while for in match return break continue true false none
+test parallel spawn lock interface impl value delete assert str int long u64 f64 f32 bool ptr array len push pop type target'''.split())
+
+
+def snake(name):
+    return re.sub(r'(?<=[a-z0-9])(?=[A-Z])', '_', name).lower()
+
+
+class FledgeGen:
+    """A message is a struct with its fields; `read_x` changes one, `x()` makes an empty one, `pack_x` and `parse_x` go to bytes and
+    back. An enum is an int with constants, so that unknown values stay. A `oneof` is an enum with the values inside."""
+
+    def __init__(self, f):
+        self.f, self.out, self.imports = f, [], set()
+
+    @staticmethod
+    def module(rel):
+        return snake(re.sub(r'\W', '_', os.path.splitext(rel)[0])) + '_pb'
+
+    def field(self, name):
+        name = snake(name)
+        return name + '_' if name in FLEDGE_WORDS else name
+
+    def named(self, t, form):
+        if t.file is self.f:
+            return form(''.join(chain(t)))
+        self.imports.add(self.module(t.file.rel))
+        return self.module(t.file.rel) + '.' + form(''.join(chain(t)))
+
+    def type(self, res):
+        kind, t = res
+        return FLEDGE[t][0] if kind == 'scalar' else 'int' if kind == 'enum' else self.named(t, str)
+
+    def first(self, res):
+        kind, t = res
+        return FLEDGE[t][3] if kind == 'scalar' else '0' if kind == 'enum' else self.named(t, snake) + '()'
+
+    @staticmethod
+    def scalar(res):
+        return FLEDGE['int32' if res[0] == 'enum' else res[1]]
+
+    def write(self, res, num, x, out):
+        if res[0] == 'message':
+            return [f'pb.put_bytes({out}, {num}, {self.named(res[1], lambda n: "pack_" + snake(n))}({x}))']
+        _, name, wire, _ = self.scalar(res)
+        return [f'pb.put_{name}({out}, {num}, {x})'] if wire == 2 else [f'pb.tag({out}, {num}, {wire})', f'pb.raw_{name}({out}, {x})']
+
+    def read(self, res, r):
+        name = self.scalar(res)[1]
+        return f'pb.{name + "_" if name in ("bool", "float", "double") else name}({r})'
+
+    def read_into(self, res, r, x):
+        return f'{self.named(res[1], lambda n: "read_" + snake(n))}({x}, {r})'
+
+    def case(self, fl):
+        return camel(fl.name) + '_' if fl.name in ('none', 'None') else camel(fl.name)
+
+    def one_of(self, m, name):
+        return ''.join(chain(m)) + camel(name)
+
+    def field_type(self, m, fl):
+        if fl.map:
+            key = FLEDGE[fl.map[0]][0]
+            return f'{{{"int" if key == "bool" else key}: {self.type(fl.map_value)}}}'
+        t = self.type(fl.resolved)
+        return f'[{t}]' if fl.label == 'repeated' else t + '?' if fl.label == 'optional' or fl.resolved[0] == 'message' else t
+
+    def message(self, m):
+        for sub in m.messages:
+            self.message(sub)
+        for e in m.enums:
+            self.enum(e)
+        out, name = self.out, ''.join(chain(m))
+        fields = [fl for fl in m.fields if fl.oneof is None]
+        for one in m.oneofs:
+            cases = [f'{self.case(fl)}({self.type(fl.resolved)})' for fl in m.fields if fl.oneof == one]
+            out.append(f'enum {self.one_of(m, one)} {{ Nothing, {", ".join(cases)} }}\n')
+        out += [f'struct {name} {{'] + [f'\t{self.field(fl.name)}: {self.field_type(m, fl)}' for fl in fields]
+        out += [f'\t{self.field(one)}: {self.one_of(m, one)}' for one in m.oneofs] + ['}\n']
+
+        def empty(fl):
+            return '{}' if fl.map else '[]' if fl.label == 'repeated' else 'none' if fl.label == 'optional' or fl.resolved[0] == 'message' \
+                else self.first(fl.resolved)
+        firsts = [f'{self.field(fl.name)}: {empty(fl)}' for fl in fields] + [f'{self.field(one)}: Nothing' for one in m.oneofs]
+        out.append(f'fn {snake(name)}() -> {name} {{ return {name} {{ {", ".join(firsts)} }} }}\n')
+
+        def rows(depth, lines):
+            out.extend('\t' * depth + x for x in lines)
+        out.append(f'fn pack_{snake(name)}(m: {name}) -> [u8] {{')
+        rows(1, ['let out: [u8] = []'])
+        for fl in sorted(m.fields, key=lambda x: x.number):
+            x = 'm.' + self.field(fl.name)
+            if fl.map:
+                rows(1, [f'let keys_{fl.number} = keys({x})', f'sort(keys_{fl.number})', f'for k in keys_{fl.number} {{'])
+                rows(2, ['let e: [u8] = []'] + self.write(('scalar', fl.map[0]), 1, 'k!=0' if fl.map[0] == 'bool' else 'k', 'e')
+                     + self.write(fl.map_value, 2, f'{x}[k]', 'e') + [f'pb.put_bytes(out, {fl.number}, e)'])
+                rows(1, ['}'])
+            elif fl.label == 'repeated' and packable(fl.resolved):
+                rows(1, [f'if len({x})>0 {{'])
+                rows(2, ['let e: [u8] = []', f'for v in {x} {{ pb.raw_{self.scalar(fl.resolved)[1]}(e, v) }}', f'pb.put_bytes(out, {fl.number}, e)'])
+                rows(1, ['}'])
+            elif fl.label == 'repeated':
+                rows(1, [f'for v in {x} {{'])
+                rows(2, self.write(fl.resolved, fl.number, 'v', 'out'))
+                rows(1, ['}'])
+            elif fl.oneof is not None:
+                rows(1, [f'match m.{self.field(fl.oneof)} {{'])
+                rows(2, [f'{self.case(fl)}(v) => {{'])
+                rows(3, self.write(fl.resolved, fl.number, 'v', 'out'))
+                rows(2, ['}', '_ => {}'])
+                rows(1, ['}'])
+            elif fl.label == 'optional' or fl.resolved[0] == 'message':
+                rows(1, [f'if let v = {x} {{'])
+                rows(2, self.write(fl.resolved, fl.number, 'v', 'out'))
+                rows(1, ['}'])
+            else:
+                t = self.scalar(fl.resolved)[0]
+                there = {'str': f'{x}!=""', '[u8]': f'len({x})>0', 'bool': x, 'f64': f'!pb.is_zero({x})', 'f32': f'!pb.is_zero(f64({x}))'}.get(t, f'{x}!=0')
+                rows(1, [f'if {there} {{'])
+                rows(2, self.write(fl.resolved, fl.number, x, 'out'))
+                rows(1, ['}'])
+        rows(1, ['return out'])
+        out.append('}\n')
+
+        out.append(f'fn read_{snake(name)}(m: {name}, r: pb.Reader) {{')
+        rows(1, ['while pb.next(r) {'])
+        if m.fields:
+            rows(2, ['match r.field {'])
+            for fl in m.fields:
+                rows(3, [f'{fl.number} => {{'])
+                rows(4, self.read_field(m, fl))
+                rows(3, ['}'])
+            rows(3, ['_ => pb.skip(r)'])
+            rows(2, ['}'])
+        else:
+            rows(2, ['pb.skip(r)'])
+        rows(1, ['}'])
+        out.append('}\n')
+        out += [f'// None for damaged bytes', f'fn parse_{snake(name)}(d: [u8]) -> {name}? {{', f'\tlet m = {snake(name)}()', '\tlet r = pb.reader(d)',
+                f'\tread_{snake(name)}(m, r)', '\treturn r.ok ? m : none', '}\n']
+
+    def read_field(self, m, fl):
+        x = 'm.' + self.field(fl.name)
+
+        def inside(target):
+            return ['let e = pb.open(r)', self.read_into(fl.resolved, 'e', target), 'pb.close(r, e)']
+        if fl.map:
+            boolean = fl.map[0] == 'bool'
+            key = self.read(('scalar', fl.map[0]), 'e')
+            value = [f'v = {self.read(fl.map_value, "e")}'] if fl.map_value[0] != 'message' else \
+                ['let inner = pb.open(e)', self.read_into(fl.map_value, 'inner', 'v'), 'pb.close(e, inner)']
+            return ['let e = pb.open(r)', f'var k: {"int" if boolean else FLEDGE[fl.map[0]][0]} = {"0" if boolean else FLEDGE[fl.map[0]][3]}',
+                    f'{"let" if fl.map_value[0] == "message" else "var"} v: {self.type(fl.map_value)} = {self.first(fl.map_value)}', 'while pb.next(e) {', '\tmatch e.field {',
+                    f'\t\t1 => {{ k = {key + " ? 1 : 0" if boolean else key} }}', '\t\t2 => {'] + ['\t\t\t' + v for v in value] + \
+                ['\t\t}', '\t\t_ => pb.skip(e)', '\t}', '}', f'if pb.close(r, e) {{ {x}[k] = v }}']
+        if fl.label == 'repeated':
+            if packable(fl.resolved):
+                return [f'pb.each(r, {self.scalar(fl.resolved)[2]}, e => push({x}, {self.read(fl.resolved, "e")}))']
+            if fl.resolved[0] != 'message':
+                return [f'push({x}, {self.read(fl.resolved, "r")})']
+            return [f'let v = {self.first(fl.resolved)}', f'push({x}, v)'] + inside('v')
+        if fl.oneof is not None:
+            one, case = 'm.' + self.field(fl.oneof), self.case(fl)
+            made = f'{self.one_of(m, fl.oneof)}.{case}'
+            if fl.resolved[0] != 'message':
+                return [f'{one} = {made}({self.read(fl.resolved, "r")})']
+            return [f'var v = {self.first(fl.resolved)}', f'match {one} {{', f'\t{case}(old) => {{ v = old }}', '\t_ => {}', '}', f'{one} = {made}(v)'] + inside('v')
+        if fl.resolved[0] == 'message':  # a second one adds to the first
+            return [f'let v = {x}??{self.first(fl.resolved)}', f'{x} = v'] + inside('v')
+        return [f'{x} = {self.read(fl.resolved, "r")}']
+
+    def enum(self, e):
+        prefix = ''.join(chain(e.parent)) + '_' if e.parent else ''
+        self.out += [f'const {prefix}{name}{"_" if name in FLEDGE_WORDS else ""} = {num}{f" // {e.name}" if i == 0 else ""}' for i, (name, num) in enumerate(e.values)] + ['']
+
+    def service(self, s):
+        full = (self.f.package + '.' if self.f.package else '') + s.name
+        for md in s.methods:
+            name = snake(s.name) + '_' + snake(md.name)
+            pack = self.named(md.req_t, lambda n: 'pack_' + snake(n))
+            parse = self.named(md.resp_t, lambda n: 'parse_' + snake(n))
+            req, resp = self.named(md.req_t, str), self.named(md.resp_t, str)
+            path = f'"/{full}/{md.name}"'
+            if not md.cstream and not md.sstream:
+                self.out += [
+                    f'fn {name}(ch: grpc.Channel, m: {req}, options: grpc.Options, done: fn(grpc_talk.Status, {resp}?)) -> grpc.Call {{',
+                    f'\treturn grpc.single(ch, {path}, {pack}(m), options, (s, d) => _{name}(s, d, done))', '}\n',
+                    f'fn _{name}(s: grpc_talk.Status, d: [u8], done: fn(grpc_talk.Status, {resp}?)) {{',
+                    '\tif s.code!=grpc_talk.OK {', '\t\tdone(s, none)', '\t\treturn', '\t}',
+                    f'\tlet m = {parse}(d)', '\tdone(m==none ? grpc_talk.unread(s) : s, m)', '}\n']
+                continue
+            self.out += [
+                f'// {"The caller says messages" if md.cstream else "The caller says one message"} with `say_{name}`, then grpc.finish.',
+                f'fn {name}(ch: grpc.Channel, options: grpc.Options, heads: fn([str]), message: fn({resp}), end: fn(grpc_talk.Status)) -> grpc.Call {{',
+                f'\treturn grpc.stream(ch, {path}, options, grpc.Ears {{ heads, message: d => _{name}(d, message), end }})', '}\n',
+                f'fn _{name}(d: [u8], message: fn({resp})) -> bool {{',
+                f'\tif let m = {parse}(d) {{', '\t\tmessage(m)', '\t\treturn true', '\t}', '\treturn false', '}\n',
+                f'fn say_{name}(c: grpc.Call, m: {req}) -> bool {{ return grpc.say(c, {pack}(m)) }}\n']
+
+    def run(self, grpc):
+        for imp in self.f.imports:
+            if imp.startswith('google/protobuf/'):
+                raise ProtoError(f"{self.f.rel}: import '{imp}': well-known types are not bundled; copy that .proto into your include root")
+        for e in self.f.enums:
+            self.enum(e)
+        for m in self.f.messages:
+            self.message(m)
+        if grpc:
+            for s in self.f.services:
+                self.service(s)
+        uses = {'pb'} | self.imports | ({'grpc', 'grpc_talk'} if grpc and any(s.methods for s in self.f.services) else set())
+        made = f'// Made by tools/protoc/nemi_protoc.py from {self.f.rel}. Do not edit.'
+        return '\n'.join([made] + [f'use {u}' for u in sorted(uses)] + [''] + self.out).rstrip('\n') + '\n'
+
+
 def main(argv=None):
-    ap = argparse.ArgumentParser(description='proto3 -> C++20 generator (no protoc needed)')
+    ap = argparse.ArgumentParser(description='proto3 -> Fledge or C++20 generator (no protoc needed)')
+    ap.add_argument('--fledge', action='store_true', help='modules in Fledge')
     ap.add_argument('--out', required=True)
     ap.add_argument('-I', dest='includes', action='append', default=[])
     ap.add_argument('--grpc', action='store_true', help='also generate typed gRPC client stubs')
@@ -843,13 +1072,16 @@ def main(argv=None):
         for f in files:
             if f.rel not in requested:
                 continue
-            gen = Gen(f)
-            hdr, src = gen.run()
-            outs = [('.pb.h', hdr), ('.pb.cpp', src)]
-            gs = gen.grpc() if a.grpc else None
-            if gs:
-                outs.append(('.grpc.h', gs))
-            base = os.path.join(a.out, os.path.splitext(f.rel)[0])
+            if a.fledge:
+                base = os.path.join(a.out, FledgeGen.module(f.rel))
+                outs = [('.fdg', FledgeGen(f).run(a.grpc))]
+            else:
+                gen = Gen(f)
+                hdr, src = gen.run()
+                outs = [('.pb.h', hdr), ('.pb.cpp', src)]
+                if a.grpc:
+                    outs.append(('.grpc.h', gen.grpc()))
+                base = os.path.join(a.out, os.path.splitext(f.rel)[0])
             for ext, text in outs:
                 p = base + ext
                 old = None

@@ -1,0 +1,148 @@
+// What throws shadows in a frame, and how a page draws it: several figures at once, a large model only by the clusters that touch the page
+// (engine/render/SunShadowCasterPages.h, VirtualShadowLocalCasterPages.h).
+// SIMD and GPU-TWIN: exempt: it orders draws.
+use gpu
+use shadow_casters
+use shadow_leaves
+
+const MOST_AT_ONCE = 256
+const MOST_MOVING = 1024 // casters that move their vertices
+const MOST_RANGES = 64 // of indices of a model in a page
+const _UNSIGNED: long = 4294967295
+
+// Whoever moves the clusters in the memory of the card ends the life of what says where they are.
+struct ShadowLife {
+	live: bool
+}
+
+// A model as clusters that are together exactly its triangles.
+struct ShadowParts {
+	index: int // the buffer
+	first: int // of the model in it
+	leaves: [shadow_leaves.ShadowLeaf]
+	streamed: bool
+	held: [shadow_leaves.ShadowRange] // where each leaf is, if they are streamed
+	life: ShadowLife
+}
+
+struct ShadowScene {
+	c: shadow_casters.Casters
+	parts: [ShadowParts?] // of each caster
+	moving: int
+}
+
+// How things are drawn. `one` gets the caster, the buffer of indices and which of them.
+struct ShadowPainter {
+	one: fn(ShadowScene, int, int, int, int, mat4) -> bool
+	many: fn(ShadowScene, [int], mat4) -> bool
+	most: int // so many at once, 0: only one
+}
+
+struct ShadowWork {
+	tested, encoded, still, moving: int
+	triangles: long
+	groups, grouped: int // draws of several, and how many they were
+	picked, ranges: int // models that were drawn by their clusters, and in how many draws
+	saved: long // triangles that were left out
+	trees, misses, streamed, streamed_misses: int // `misses`: there was no more time to look
+	visits, leaves, tests: long
+}
+
+fn scene() -> ShadowScene {
+	return ShadowScene { c: shadow_casters.Casters { list: [], order: [], words: [], numbers: [], looks: [] }, parts: [], moving: 0 }
+}
+
+fn no_work() -> ShadowWork {
+	return ShadowWork {
+		tested: 0, encoded: 0, still: 0, moving: 0, triangles: 0, groups: 0, grouped: 0, picked: 0, ranges: 0, saved: 0, trees: 0, misses: 0, streamed: 0,
+		streamed_misses: 0, visits: 0, leaves: 0, tests: 0
+	}
+}
+
+fn usable(p: ShadowParts) -> bool = p.index!=0&&len(p.leaves)>0&&(!p.streamed||len(p.held)==len(p.leaves)&&p.life.live)
+
+// A caster with the numbers of its movement and of the holes of its material, both empty if there are none. False: it cannot throw a shadow.
+fn add(s: ShadowScene, caster: shadow_casters.ShadowCaster, words: [int], numbers, looks: [f32], parts: ShadowParts?) -> bool {
+	var c = caster
+	c.packet = len(words)==0 ? -1 : 0
+	c.look = len(looks)==0 ? -1 : 0
+	c.flags &= ~shadow_casters.LEAVES
+	if let p = parts {
+		if usable(p) { c.flags |= shadow_casters.LEAVES }
+	}
+	if len(words)!=len(numbers)||len(words)!=0&&len(words)!=shadow_casters.PACKET||len(looks)!=0&&len(looks)!=shadow_casters.LOOK { return false }
+	if !shadow_casters.good(c, words, numbers, looks) { return false }
+	if len(words)>0 {
+		c.packet = len(s.c.words)
+		for i in 0..len(words) {
+			push(s.c.words, words[i])
+			push(s.c.numbers, numbers[i])
+		}
+		s.moving++
+	}
+	if len(looks)>0 {
+		c.look = len(s.c.looks)
+		for x in looks { push(s.c.looks, x) }
+	}
+	push(s.c.order, len(s.c.list))
+	push(s.c.list, c)
+	push(s.parts, parts)
+	return true
+}
+
+// The same casters in the order in which they are drawn.
+fn in_order(s: ShadowScene) -> ShadowScene {
+	let list: [shadow_casters.ShadowCaster] = []
+	let parts: [ShadowParts?] = []
+	let order: [int] = []
+	for i in s.c.order {
+		push(order, len(list))
+		push(list, s.c.list[i])
+		push(parts, s.parts[i])
+	}
+	return ShadowScene { c: shadow_casters.Casters { list, order, words: s.c.words, numbers: s.c.numbers, looks: s.c.looks }, parts, moving: s.moving }
+}
+
+fn limit(p: ShadowPainter) -> int = min(max(p.most, 0), MOST_AT_ONCE)
+
+fn _u(x: int) -> long = long(x)&_UNSIGNED
+
+// Casters that are drawn at once.
+fn whole(s: ShadowScene, p: ShadowPainter, members: [int], matrix: mat4, w: ShadowWork) -> bool {
+	if len(members)==0 { return true }
+	if len(members)==1 {
+		let c = s.c.list[members[0]]
+		return p.one(s, members[0], c.index, c.first, c.count, matrix)
+	}
+	if !p.many(s, members, matrix) { return false }
+	w.groups++
+	w.grouped += len(members)
+	return true
+}
+
+const NOT_SO = 0 // the whole model has to be drawn
+const DRAWN = 1
+const BROKEN = 2 // some of it is drawn: the page is spoilt
+
+// Draws the ranges of a model that touch the page, if they are there and fewer than all.
+fn by_ranges(g: gpu.Gpu, s: ShadowScene, p: ShadowPainter, i: int, parts: ShadowParts, ranges: [shadow_leaves.ShadowRange], count: int, matrix: mat4, w: ShadowWork) -> int {
+	var bytes: long = -1
+	if let b = gpu.buffer_info(g, parts.index) { bytes = b.bytes }
+	if bytes<0 { return NOT_SO }
+	var indices: long = 0
+	for k in 0..count {
+		let end = _u(ranges[k].first)+_u(ranges[k].count)
+		if end>_UNSIGNED||end*4>bytes { return NOT_SO }
+		indices += _u(ranges[k].count)
+	}
+	let all = _u(s.c.list[i].count)
+	if indices>=all { return NOT_SO }
+	for k in 0..count {
+		if !p.one(s, i, parts.index, ranges[k].first, ranges[k].count, matrix) { return BROKEN }
+	}
+	w.picked++
+	w.ranges += count
+	w.saved += (all-indices)/3
+	w.triangles += indices/3
+	return DRAWN
+}

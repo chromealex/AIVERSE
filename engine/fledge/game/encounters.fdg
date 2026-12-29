@@ -1,4 +1,5 @@
 use game/ability_data
+use game/archive
 use game/boss_encounter
 use game/boss_schedule
 use game/chance
@@ -6,8 +7,10 @@ use game/combat
 use game/combat_actions
 use game/command
 use game/components
+use game/digest
 use game/direct_control
 use game/effects
+use game/encounter_cast_archive
 use game/encounter_pacing
 use game/events
 use game/game
@@ -24,6 +27,7 @@ use game/pools
 use game/race_bot
 use game/simulation
 use game/telegraphs
+use game/through
 use game/units
 use game/vec
 use game/wounds_disease
@@ -332,7 +336,7 @@ fn tick_casts(g: game.Game, casts: EncounterCasts) {
 		}
 		let targets: [telegraphs.TelegraphTarget] = []
 		let origin = vec.V3 { x: c.t.pose.origin.x, y: num.zero(), z: c.t.pose.origin.y }
-		map_grid.query3(g, gs.hash_, origin, area_extent(def)+num.of(2), p1 => _step(g, targets, rules, p1))
+		map_grid.query(g, gs.hash_, origin, area_extent(def)+num.of(2), p1 => _step(g, targets, rules, p1))
 		pairs.sort_with(targets, (a, b) => a.id<b.id)
 		let step = telegraphs.step_telegraph(ec.rules.telegraphs, c.t, tick, pose, aim, targets)
 		if step==none {
@@ -505,7 +509,7 @@ fn tick_mob(g: game.Game, e: pools.Entity, ms: EncMobState, d: EncMobDef) {
 	// bite reach: its telegraph attack, else its weapons (preferTags yield to a hostile this close)
 	let bite = d.attack>=0 ? ec.rules.attacks[d.attack].reach : (len(t.weapons)==0 ? t.radius : helpers.max_weapon_range(t))+t.radius
 	let in_bite: [bool] = [false]
-	map_grid.query4(g, gs.hash_, pos, look, p1 => _step_tick_mob(g, e, cands, owner, pos, look, in_bite, bite, p1))
+	map_grid.query(g, gs.hash_, pos, look, p1 => _step_tick_mob(g, e, cands, owner, pos, look, in_bite, bite, p1))
 	// preferred target (rules preferTags): the nearest hostile unit with such a tag, unless a hostile is in bite reach
 	if ms.priority==0&&d.prefer_tags!=0&&!in_bite[0] {
 		var best = pools.new_entity()
@@ -541,7 +545,7 @@ fn tick_mob(g: game.Game, e: pools.Entity, ms: EncMobState, d: EncMobDef) {
 	}
 	pairs.sort_with(cands, (a2, b) => a2.id<b.id)
 	let near = (num.times(self_.radius, 2)+num.one())*num.ratio(d.cfg.spacing_milli, 1000)+d.cfg.look_ahead
-	map_grid.query5(g, gs.hash_, pos, near, p1 => _step_tick_mob2(g, e, neigh, owner, pos, near, p1))
+	map_grid.query(g, gs.hash_, pos, near, p1 => _step_tick_mob2(g, e, neigh, owner, pos, near, p1))
 	pairs.sort_with(neigh, (a2, b) => a2.id<b.id)
 	let g_ = gs.grid
 	let dec = mob_behaviour.step_mob(d.cfg, ms.brain, tick, self_, cands, neigh, g.chance, (p1, p2) => _walkable(g, g_, t, p1, p2))
@@ -981,7 +985,7 @@ fn nearest_hostile(g: game.Game, self_: pools.Entity, range_: num.Num) -> pools.
 	let owner = g.owner.data[pools.row(g.owner, self_)].player
 	let best: [pools.Entity] = [pools.new_entity()]
 	let best_d: [num.Num] = [num.zero()]
-	map_grid.query6(g, game_core.state(g).hash_, p, range_, p1 => _step_nearest_hostile(g, self_, owner, p, range_, best, best_d, p1))
+	map_grid.query(g, game_core.state(g).hash_, p, range_, p1 => _step_nearest_hostile(g, self_, owner, p, range_, best, best_d, p1))
 	return best[0]
 }
 
@@ -1332,4 +1336,184 @@ fn _finished(g: game.Game, id: pools.Entity) -> bool {
 
 fn retire_finished_casts(g: game.Game, casts: EncounterCasts) {
 	pairs.drop_where(casts.order, p1 => _finished(g, p1))
+}
+
+fn enc_mob_state_with(brain: mob_behaviour.MobState) -> EncMobState {
+	let it = new_enc_mob_state()
+	it.brain = brain
+	return it
+}
+
+fn enc_boss_state_with(brain: boss_encounter.BossState) -> EncBossState {
+	let it = new_enc_boss_state()
+	it.brain = brain
+	return it
+}
+
+fn _step_io_store(g: game.Game, a: archive.Archive, b: EncBossState) {
+	through.through_boss_state(a, b.brain)
+	b.target_ = archive.unsigned(a, b.target_)
+	b.participant = archive.small(a, b.participant, 1)
+	b.window = archive.wide(a, b.window, 8)
+	b.engaged = archive.flag(a, b.engaged)
+	b.defeated = archive.flag(a, b.defeated)
+	b.damage_milli = archive.wide(a, b.damage_milli, 8)
+	b.speed_milli = archive.wide(a, b.speed_milli, 8)
+	b.goal = archive.point(a, b.goal)
+}
+
+fn _step_io_store2(g: game.Game, a: archive.Archive, x: int) {
+	g.enc_add.data[x].boss = archive.unsigned(a, g.enc_add.data[x].boss)
+	g.enc_add.data[x].phase = archive.half(a, g.enc_add.data[x].phase)
+	g.enc_add.data[x].wave = archive.half(a, g.enc_add.data[x].wave)
+}
+
+fn _step_io_store3(g: game.Game, a: archive.Archive, m: EncMobState) {
+	through.through_mob_state(a, m.brain)
+	m.priority = archive.unsigned(a, m.priority)
+	m.home = archive.point(a, m.home)
+	m.goal = archive.point(a, m.goal)
+	m.order = archive.small(a, m.order, 1)
+	m.ready_at = archive.half(a, m.ready_at)
+}
+
+fn io_store(g: game.Game, a: archive.Archive, s: EncounterStore) {
+	io_units(g, a, p1 => _step_io_store(g, a, p1))
+	io_units2(g, a, p1 => _step_io_store2(g, a, p1))
+	io_units3(g, a, p1 => _step_io_store3(g, a, p1))
+	let casts = pairs.the(g.encounter_casts)
+	encounter_cast_archive.io_encounter_casts(g, a, casts, len(pairs.the(encounter_config(g)).rules.attacks))
+	s.next_cast = archive.wide(a, s.next_cast, 8)
+	if !a.writing&&(!a.ok||s.next_cast<=0||len(casts.order)>0&&s.next_cast<=pools.get(g.enc_cast, casts.order[len(casts.order)-1]).t.id) {
+		archive.fail(a)
+		return
+	}
+	through.through_schedule_state(a, s.schedule)
+}
+
+// ---- persistence of the store (save + hash use the same bytes)
+// The boss / add / mob components in packed-handle order (the former sorted store lists): count, then the packed
+// entity and the fields of each. Loading replaces all of them.
+fn io_units3(g: game.Game, a: archive.Archive, fields: fn(EncMobState)) {
+	if a.writing {
+		let list = pools.by_packed(g.enc_mob_state)
+		var n: long = len(list)
+		n = archive.half(a, n)
+		for e in list {
+			var key = pools.packed(e)
+			key = archive.unsigned(a, key)
+			fields(pools.get(g.enc_mob_state, e))
+		}
+		return
+	}
+	for e in pools.by_packed(g.enc_mob_state) {
+		pools.drop(g.enc_mob_state, e)
+	}
+	var n: long = 0
+	n = archive.half(a, n)
+	var i: long = 0
+	while i<n&&a.ok {
+		var key: u64 = 0
+		key = archive.unsigned(a, key)
+		let c = enc_mob_state_with(mob_behaviour.new_mob_state())
+		fields(c)
+		let e = pools.unpacked(key)
+		if !a.ok||!pools.alive(g.living, e)||pools.has(g.enc_mob_state, e) {
+			archive.fail(a)
+			return
+		}
+		pools.place(g.enc_mob_state, e, c)
+		i += 1
+	}
+}
+
+// ---- persistence of the store (save + hash use the same bytes)
+// The boss / add / mob components in packed-handle order (the former sorted store lists): count, then the packed
+// entity and the fields of each. Loading replaces all of them.
+fn io_units2(g: game.Game, a: archive.Archive, fields: fn(int)) {
+	if a.writing {
+		let list = pools.by_packed(g.enc_add)
+		var n: long = len(list)
+		n = archive.half(a, n)
+		for e in list {
+			var key = pools.packed(e)
+			key = archive.unsigned(a, key)
+			fields(pools.row(g.enc_add, e))
+		}
+		return
+	}
+	for e in pools.by_packed(g.enc_add) {
+		pools.drop(g.enc_add, e)
+	}
+	var n: long = 0
+	n = archive.half(a, n)
+	var i: long = 0
+	while i<n&&a.ok {
+		var key: u64 = 0
+		key = archive.unsigned(a, key)
+		let e = pools.unpacked(key)
+		if !a.ok||!pools.alive(g.living, e)||pools.has(g.enc_add, e) {
+			archive.fail(a)
+			return
+		}
+		pools.put(g.enc_add, e, new_enc_add())
+		fields(pools.row(g.enc_add, e))
+		if !a.ok { return }
+		i += 1
+	}
+}
+
+// ---- persistence of the store (save + hash use the same bytes)
+// The boss / add / mob components in packed-handle order (the former sorted store lists): count, then the packed
+// entity and the fields of each. Loading replaces all of them.
+fn io_units(g: game.Game, a: archive.Archive, fields: fn(EncBossState)) {
+	if a.writing {
+		let list = pools.by_packed(g.enc_boss_state)
+		var n: long = len(list)
+		n = archive.half(a, n)
+		for e in list {
+			var key = pools.packed(e)
+			key = archive.unsigned(a, key)
+			fields(pools.get(g.enc_boss_state, e))
+		}
+		return
+	}
+	for e in pools.by_packed(g.enc_boss_state) {
+		pools.drop(g.enc_boss_state, e)
+	}
+	var n: long = 0
+	n = archive.half(a, n)
+	var i: long = 0
+	while i<n&&a.ok {
+		var key: u64 = 0
+		key = archive.unsigned(a, key)
+		let c = enc_boss_state_with(boss_encounter.boss_state_with({}, {}, []))
+		fields(c)
+		let e = pools.unpacked(key)
+		if !a.ok||!pools.alive(g.living, e)||pools.has(g.enc_boss_state, e) {
+			archive.fail(a)
+			return
+		}
+		pools.place(g.enc_boss_state, e, c)
+		i += 1
+	}
+}
+
+fn io_encounters(g: game.Game, a: archive.Archive) {
+	let st = encounter_store(g)
+	if st==none {
+		return
+	}
+	io_store(g, a, pairs.the(st))
+}
+
+fn hash_encounters(g: game.Game, h: digest.Hasher) {
+	let st = encounter_store(g)
+	if st==none {
+		return
+	}
+	let a = archive.writer()
+	io_store(g, a, pairs.the(st))
+	// writing never changes the store
+	digest.written(h, a.data)
 }

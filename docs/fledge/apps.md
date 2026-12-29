@@ -122,6 +122,12 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Liquids, soft ground, static scenery and STRATA, far stand-ins of models, for agents | `apps/editor/fledge/{liqua_ops,ground_ops,geometry_ops,proxy_ops}.fdg` | C++ of `apps/editor/core/{LiquaOps,GroundOps,GeometryOps,SurfaceProxyOps}.cpp` |
 | Landscapes of TERRAWEAVE for agents and the previews of Studio: hills, digging, meadows, forests, painted terrain, far rings | `apps/editor/fledge/terraweave_ops.fdg` | C++ of `apps/editor/core/TerraWeave{Ops,EarthworksOps,ClipmapOps,SparseOps,MapAdapter}.h` |
 | Graphs of animation, avatars, montages, root motion and ragdolls for agents and Studio | `apps/editor/fledge/animation_ops.fdg` | C++ of `apps/editor/core/AnimationOps.cpp`, `AnimationDocument.cpp` |
+| An editor with no window (`core/Workspace`, answers of `core/FledgeOps.cpp`, `core/MapOps.cpp` and `core/GameDocuments.cpp`) | `workspace.fdg`, `file_host.fdg`, `map_host.fdg`, `game_host.fdg`, `loaded_rules.fdg`, `headless.fdg`, `op_groups.fdg` | Moved but for the answers in the handoff, waits for the switch |
+| Files of a map (`load`, `save` of `core/MapDoc.cpp`, the rest of `core/MapHistoryPersistence.cpp`) | `map_files.fdg`, `safe_files.fdg` | Moved but for the lock and `fs.sync`, waits for the switch |
+| An open project and its history (`core/ProjectHistory.h`, `ProjectHistoryPersistence.cpp`, `Project` of `core/Workspace.cpp`) | `open_project.fdg`, `project_history.fdg` | Moved, waits for the switch: no C++ calls it |
+| History of a map between two runs (`core/MapHistoryPersistence.cpp`) | `map_history.fdg` | Moved, waits for the switch: no C++ calls it |
+| Document of a map and its edits (`core/MapDoc.cpp` without checks and saving, `core/MapDocPlanet.cpp` without checks) | `map_doc.fdg`, `map_edits.fdg` | Moved, waits for the switch: no C++ calls it |
+| Orders in a running match from JSON, their names, units that a filter or the map means | `apps/editor/fledge/play_commands.fdg` | `apps/editor/fledge/PlayCommands.h`; `apps/editor/core/SimTools.cpp` |
 | Folder of Studio plugins: what is installed, files checked against manifests | `apps/editor/fledge/plugin_files.fdg` | a part of `StudioPlugin.cpp` |
 | Operations on graphs of textures and MACRO surfaces, their files, materials of baked pictures | `apps/editor/fledge/texture_graph_ops.fdg`, `texture_graph_files.fdg` | `MaterialOps.cpp` but its host |
 | Operations on materials; materials.json and the files of the materials, saved all or none | `apps/editor/fledge/material_ops.fdg`, `material_library.fdg` | a part of `MaterialOps.cpp`; the host is `MaterialLibrary.cpp` |
@@ -194,6 +200,104 @@ Not used, with the reason: `image.resize`, because its colours are not weighted 
 - The inspector shows the real bounds of every field of World Processes. Before, fields without a rule of their own had the largest mass
   of a gas cell as the highest value, which the check then refused.
 - The mark of a World Process follows the numbers of a map with less than one pixel of difference; a group of areas with a member that may not be scaled shows no preview of a part of it.
+
+## Ready, waits for its callers
+
+The modules give what the C++ gives and are not wired in: more than a hundred files of C++ use the document of a map by its fields, and move first.
+The order of writes with `fs.sync` is still C++ only, and so is the match that `MapDoc::validate` begins at its end (`map_issues.fdg` has the rest).
+
+- `apps/editor/core/MapHistoryPersistence.cpp`: `map_history.fdg`
+- `apps/editor/core/MapDocPlanet.cpp`: `map_doc.fdg`, `map_issues.fdg`
+- `apps/editor/core/MapOps.cpp`: `map_host.fdg`, `map_issues.fdg`
+- `apps/editor/core/ProjectHistory.h`: `project_history.fdg`
+- `apps/editor/core/ProjectHistoryPersistence.cpp`: `project_history.fdg`
+- `engine/scene/SceneAsset.h`: `scene_manifest.fdg`, `scene_loading.fdg`
+- `engine/scene/SceneRuntime.h`: `scene_owners.fdg`
+- `engine/scene/SceneLoadCoordinator.h`: `scene_loading.fdg`
+- `engine/scene/SceneResourcePipeline.h`: `scene_loading.fdg`
+- `engine/scene/SceneResourceBackend.h`: `scene_supplies.fdg`
+- `engine/scene/SceneStreamingCells.h`: `scene_stream.fdg`, `scene_cells.fdg`
+- `engine/scene/SimulationHost.h`: `scene_worlds.fdg`
+- `engine/scene/SceneCollisionBridge.h`: `scene_colliders.fdg`
+- `engine/scene/SceneCollisionNamespaces.h`: `scene_colliders.fdg`
+- `engine/scene/SceneCollisionPersistence.h`: `scene_colliders.fdg`
+- `engine/scene/PrefabStaticAuthoring.h`: `scene_configs.fdg`
+- `engine/scene/PrefabStaticDomainRegistry.h`: `scene_configs.fdg`
+- `engine/scene/PrefabStaticInspector.h`: `scene_configs.fdg`
+- `engine/scene/PrefabStaticSceneBinding.h`: `scene_configs.fdg`
+- `engine/sim/PrefabStaticCatalog.h`: `scene_configs.fdg`
+- `apps/client/MarkupShortcutInput.h`: `markup_hands.fdg` (`Shortcuts`)
+- `apps/client/MarkupDrawingInput.h`: `markup_hands.fdg` (`Drawing`)
+- `apps/client/MarkupView.h`: `markup_window.fdg` (`near`, `draw_near`, `pull`)
+- `engine/toolkit/RuntimeBuildingGenerator.h`: `building_shop.fdg`
+- `engine/toolkit/CachedRuntimeBuildingGenerator.h`: `building_shop.fdg`
+- `engine/toolkit/BuildingCpuCache.h`: `building_shop.fdg`
+- `engine/toolkit/BuildingInstances.h`: `building_shop.fdg`
+- `engine/toolkit/BuildingSurfaceCache.h`: `building_shop.fdg`
+- `engine/toolkit/BuildingStreamPolicy.h`: `building_shop.fdg`
+- `engine/toolkit/BuildingRouteExecutor.h`: `building_walk.fdg`
+- `engine/toolkit/fledge/BuildingWays.cpp`: `building_walk.fdg`
+- `engine/toolkit/BuildingCirculationRuntime.h`: `building_cabins.fdg`, `building_lift.fdg`, `building_route.fdg`
+- `engine/toolkit/BuildingStructureGraph.h`: `house_kit.fdg`, `house_rooms.fdg`, `house_report.fdg` (names)
+- `engine/toolkit/BuildingFeatureGenerator.h`: `house_feature.fdg`, `house_report.fdg`, `recipe_file.fdg`
+- `engine/toolkit/BuildingGen.h`: `box_house.fdg`
+- `engine/toolkit/BuildingStructure.h`: `house_kit.fdg` and the other `house_*.fdg`
+- `engine/toolkit/BuildingStyle.h`: `house_kit.fdg`, `house_mesh.fdg`, `style_file.fdg`
+- `engine/toolkit/BuildingSurfacePattern.h`: `house_surface.fdg`, `house_sign.fdg`
+- `engine/toolkit/BridgeGenerator.h`: `house_bridge.fdg`
+- `apps/studio-native/StudioNavigationProfile.h`: `camera_devices.fdg`
+- `apps/studio-native/StudioNavigationDeviceInput.h`: `camera_devices.fdg`
+- `apps/studio-native/StudioPreviewInput.h`: `preview_hands.fdg`
+- `apps/studio-native/StudioSceneNavigationInput.h`: `scene_hands.fdg`
+- `apps/studio-native/StudioPanelInput.h`: `panel_hands.fdg`
+- `apps/studio-native/StudioPanelInputHost.h`: `panel_seats.fdg`
+- `apps/studio-native/StudioSceneShortcutInput.h`: `scene_keys.fdg`
+- `apps/studio-native/StudioSceneEditInput.h`: `scene_keys.fdg`
+- `apps/studio-native/StudioMarkupCapture.h`: `markup_captures.fdg` (without `StudioMarkupDrawable`, Metal)
+- `apps/studio-native/StudioSceneDocument.h`: `markup_captures.fdg`
+- `apps/studio-native/StudioSceneMarkupCapture.h`: `markup_captures.fdg`
+- `apps/studio-native/StudioMarkupDraft.h`: `markup_reviews.fdg`
+- `apps/studio-native/StudioMarkupInspectorGate.h`: `markup_reviews.fdg`
+- `apps/studio-native/StudioMarkupObjectDraft.h`: `markup_reviews.fdg`
+- `apps/studio-native/StudioMarkupFrameDelivery.h`: `markup_reviews.fdg`
+- `apps/studio-native/StudioMarkupReviewedDraft.h`: `markup_reviews.fdg`
+- `apps/studio-native/StudioMarkupAgentRequest.h`: `markup_reviews.fdg`
+- `apps/studio-native/StudioMarkupFreshRecheck.h`: `markup_reviews.fdg`
+- `apps/studio-native/StudioMarkupObjectTransaction.h`: `markup_object_change.fdg`
+- `apps/studio-native/StudioMarkupObjectOutcome.h`: `markup_object_change.fdg`
+- `apps/studio-native/StudioPreviewSessions.h`: `preview_rooms.fdg`
+- `apps/studio-native/StudioPreviewWebOwners.h`: `preview_rooms.fdg`
+- `apps/studio-native/StudioPreviewPackageScopes.h`: `preview_rooms.fdg`
+- `apps/studio-native/StudioPreviewDelivery.h`: `preview_rooms.fdg`
+- `apps/studio-native/StudioPreviewReadback.h`: `preview_rooms.fdg`
+- `apps/studio-native/StudioSpectraIdentity.h`: `preview_rooms.fdg` (`next_id`)
+- `apps/studio-native/StudioFramePolicy.h`: `studio_host.fdg`
+- `apps/studio-native/StudioProjectAssetPath.h`: `studio_host.fdg`
+- `apps/studio-native/StudioProjectDirectory.h`: `studio_host.fdg`
+- `apps/studio-native/StudioSpectraPackageImport.h`: `studio_host.fdg`
+- `apps/studio-native/StudioViewportLayout.h`: `studio_host.fdg`
+- `apps/studio-native/StudioMapAreaBounds.h`: `studio_host.fdg`
+- `apps/studio-native/StudioDeviceMask.h`: `studio_host.fdg`
+- `apps/studio-native/StudioBackgroundPointer.h`: `studio_host.fdg`
+- `apps/studio-native/StudioSceneCaptureGeneration.h`: `studio_host.fdg`
+- `apps/studio-native/StudioSpectraTransferLease.h`: `studio_host.fdg`
+- `apps/studio-native/StudioPluginOpCalls.h`: `studio_host.fdg`
+- `apps/studio-native/StudioSpectraErrorReport.h`: `studio_host.fdg`
+- `apps/studio-native/StudioAssetUsage.h`: `project_lists.fdg`
+- `apps/studio-native/StudioContentDirectory.h`: `project_lists.fdg`
+- `apps/studio-native/StudioPreviewAssetVersions.h`: `project_lists.fdg`
+- `apps/studio-native/StudioPreviewAssetAudit.h`: `project_lists.fdg`
+- `apps/studio-native/StudioPlaceGroup.h`: `place_group.fdg`
+- `apps/studio-native/StudioWizardDictation.h`: `field_dictation.fdg`
+- `apps/studio-native/StudioModelRepairBytes.h`: `resource_edits.fdg`
+- `apps/studio-native/StudioTextResourceRepair.h`: `resource_edits.fdg`
+- `apps/studio-native/StudioHistoryCoordinator.h`: `resource_edits.fdg`
+- `apps/studio-native/StudioAssetCatalog.h`: `asset_index.fdg`
+- `apps/studio-native/StudioAssetCatalog.cpp`: `asset_index.fdg`
+- `apps/studio-native/StudioBuildingDependencies.h`: `building_sources.fdg`
+- `apps/studio-native/StudioBuildingTextureResolver.h`: `asset_index.fdg`
+
+`apps/editor/core/MapDoc.cpp` is `map_doc.fdg`, `map_edits.fdg` and `map_issues.fdg` but for that match.
 
 ## Slower than the code before
 

@@ -286,6 +286,7 @@ fn step_boss(bosses: {long: BossDef}, attacks: {long: telegraphs.TelegraphDef}, 
 		s.attack_ready[told[5]] = told[6]
 	}
 	if told[0]!=0 {
+		if !has(s.uses, s.pending_key) { s.uses[s.pending_key] = 0 }
 		s.uses[s.pending_key] = get(s.uses, s.pending_key, 0)+1
 	}
 	let p = b.phases[s.phase]
@@ -361,3 +362,11 @@ fn numbers(i: int) -> [num.Num] {
 }
 
 // new_boss_step()
+
+fn boss_state_with(attack_ready: {long: long}, uses: {long: long}, add_next: [u32]) -> BossState {
+	let it = new_boss_state()
+	it.attack_ready = attack_ready
+	it.uses = uses
+	it.add_next = add_next
+	return it
+}

@@ -1,0 +1,160 @@
+// The start of a game under its loading screen (splash_screen.fdg), the same for every host: the first frame only shows the screen, then one step
+// of loading runs in a frame and the bar follows the real work. When all is loaded and the screen has stood long enough, or the player skipped it,
+// the game appears under it while it fades.
+use gpu
+use json_tree as jt
+use splash_screen as splash
+use time
+
+const FULL = 0
+const LOADING_ONLY = 1 // goes as soon as all is loaded: tests, pictures
+const NO_SCREEN = 2 // every step runs in `begin`
+
+const LOADING = 0
+const FADING = 1
+const DONE = 2
+
+// What the game gives; `hooks` has the usual ones.
+struct BootHooks {
+	steps: int
+	step: fn(int) -> bool // does step i; false: call it again in the next frame, the screen goes on moving
+	share: fn(int) -> f32 // how much of a step that takes several frames is done
+	weight: fn(int) -> f32 // of a step in the bar
+	frame: fn(f64) // a frame of the game itself
+	overlay: fn(f64, f32, int) // more to draw while it loads: seconds, what the bar shows, the step
+	overlay_fades: bool // also while the screen fades
+	has_more: bool // `more_progress` is half of the bar
+	more_loading: fn() -> bool // loading goes on after the steps
+	more_progress: fn() -> f32
+	loaded: fn() // once
+	takes_over: fn() -> bool // after `loaded`: the game shows its own loading now, so nothing fades
+	dots: fn() -> f32
+	say: fn(str) // a line for the log
+}
+
+fn hooks(steps: int, step: fn(int) -> bool, frame: fn(f64), say: fn(str)) -> BootHooks = BootHooks {
+	steps, step, share: _ => 0.0, weight: _ => 1.0, frame, overlay: (_a, _b, _c) => _nothing(), overlay_fades: false, has_more: false, more_loading: () => false,
+	more_progress: () => 1.0, loaded: () => _nothing(), takes_over: () => false, dots: () => 1.0, say
+}
+
+fn _nothing() {}
+
+struct Boot {
+	hooks: BootHooks
+	mode, phase: int
+	step: int // -1: the first frame
+	fade: f32
+	off: bool
+	screen: splash.Splash?
+	wrong: str
+}
+
+// `value` is "splash" of game.json. After a lost device call it again: the game gets no frame before all steps ran on the new one.
+fn begin(g: gpu.Gpu, value: jt.Tree, mode: int, shader: [str], read: fn(str) -> splash.SplashPicture?, played: f32, h: BootHooks) -> Boot {
+	let c = splash.chosen(value)
+	let b = Boot { hooks: h, mode, phase: LOADING, step: -1, fade: 1.0, off: c.off, screen: none, wrong: c.wrong }
+	if c.wrong!="" { h.say(c.wrong) }
+	if mode==NO_SCREEN||c.off {
+		for i in 0..h.steps {
+			b.step = i
+			while !h.step(i) { time.sleep(1) }
+		}
+		b.step = h.steps
+		h.loaded()
+		b.phase = DONE
+		return b
+	}
+	let s = splash.open(g, c.block, shader, read, played)
+	if s.wrong!="" { h.say("splash: "+s.wrong) }
+	b.screen = s
+	return b
+}
+
+fn end(g: gpu.Gpu, b: Boot) { if let s = b.screen { splash.close(g, s) } }
+
+// A tap, a click or a key.
+fn skip(b: Boot) { if b.phase==LOADING { if let s = b.screen { splash.skip(s) } } }
+
+// How much of the screen is seen.
+fn opacity(b: Boot) -> f32 = b.phase==LOADING ? 1.0 : b.phase==FADING ? b.fade : 0.0
+
+fn _progress(b: Boot) -> f32 {
+	let h = b.hooks
+	var all: f32 = 0.0
+	var done: f32 = 0.0
+	for i in 0..h.steps {
+		let w = h.weight(i)
+		all += w
+		if i<b.step { done += w } else if i==b.step { done += w*min(max(h.share(i), 0.0), 1.0) }
+	}
+	let p = all>0.0 ? done/all : 1.0
+	return h.has_more ? p*0.5+h.more_progress()*0.5 : p
+}
+
+fn _over(g: gpu.Gpu, b: Boot, s: splash.Splash, seconds: f64) {
+	splash.show(g, s, b.fade, false, b.hooks.dots())
+	if b.hooks.overlay_fades { b.hooks.overlay(seconds, s.shown, b.step) }
+}
+
+fn _finish(g: gpu.Gpu, b: Boot, s: splash.Splash, seconds: f64) {
+	let h = b.hooks
+	for n in s.notes { h.say(n) }
+	h.loaded()
+	if h.takes_over() {
+		b.phase = DONE
+		splash.close(g, s)
+		h.frame(0.0)
+		return
+	}
+	b.phase = FADING
+	b.fade = 1.0
+	h.frame(seconds)
+	_over(g, b, s, seconds)
+}
+
+fn frame(g: gpu.Gpu, b: Boot, seconds: f64) {
+	let h = b.hooks
+	if b.phase==DONE {
+		h.frame(seconds)
+		return
+	}
+	if let s = b.screen {
+		if b.phase==FADING {
+			h.frame(seconds)
+			let long_of = s.spec.screen.fade
+			b.fade = long_of>0.0 ? b.fade-f32(seconds)/long_of : 0.0
+			splash.update(g, s, f32(seconds), false)
+			if b.fade<=0.0 {
+				b.phase = DONE
+				splash.close(g, s)
+				return
+			}
+			_over(g, b, s, seconds)
+			return
+		}
+		let ran = b.step>=h.steps
+		let is_loaded = ran&&!h.more_loading()
+		splash.update(g, s, f32(seconds), !is_loaded)
+		if !ran&&(b.step<0||h.step(b.step)) { b.step++ }
+		splash.set_progress(s, _progress(b))
+		if b.mode==LOADING_ONLY ? is_loaded&&splash.has_pictures(s) : splash.may_leave(s, is_loaded) {
+			_finish(g, b, s, seconds)
+			return
+		}
+		splash.show(g, s, 1.0, true, h.dots())
+		h.overlay(seconds, s.shown, b.step)
+	}
+}
+
+test "without a screen" {
+	let ran = [0, 0]
+	let h = hooks(2, i => _count(ran, i), _ => _nothing(), _ => _nothing())
+	let b = begin(gpu.Gpu { door: gpu.nothing() }, jt.flag(false), FULL, [], _ => none, 0.0, h)
+	assert b.off&&b.phase==DONE&&b.step==2&&ran[0]==1&&ran[1]==3&&opacity(b)==0.0
+}
+
+// The second step takes three calls.
+fn _count(ran: [int], i: int) -> bool {
+	ran[i]++
+	return i==0||ran[i]==3
+}

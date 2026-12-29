@@ -1,0 +1,323 @@
+use archive
+use game/actor
+use game/actor_gear
+use game/actor_host as host
+use game/actor_land
+use game/actor_people
+use game/actor_regions
+use game/actor_save
+use game/chance
+use game/fnv_sum
+use game/game
+use game/host_systems
+use game/num
+use game/pairs
+use game/pools
+use game/race_files
+use game/vehicle_race
+use game/vehicles
+use game/vec
+use game_rows as doc
+use match_people as m
+use world_solids
+
+fn _add(s: [u64], v: long) { s[0] = unchecked((s[0]^u64(v))*1099511628211) }
+
+fn _hex(name: str, a: archive.Archive) {
+	let d = "0123456789abcdef"
+	let out: [str] = []
+	for b in a.data { push(out, d[b/16..b/16+1]+d[b%16..b%16+1]) }
+	print("# "+name+" "+join(out, ""))
+}
+
+fn _v(w: [str], k: int) -> vec.V3 = host.v3(num.from_steps(long(w[k])), num.from_steps(long(w[k+1])), num.from_steps(long(w[k+2])))
+
+fn _bit(on: bool) -> str = on ? "1" : "0"
+
+fn _rides(h: host.Host) {
+	for e in vehicles.vehicle_entities(h.g) { if let c = vehicles.drive_of(h.g, e) {
+		let q = c.controller
+		let n = [
+			q.position.x, q.position.y, q.position.z, q.velocity.x, q.velocity.y, q.velocity.z, q.yaw, q.yaw_rate, q.pitch, q.roll, q.steer, q.rpm, q.airspeed, q.sink, q.long_accel,
+			q.track_left, q.track_right
+		]
+		let who = join(map(pairs.in_order_of_keys(c.seats.occupants), i => $" {i}:{c.seats.occupants[i]}"), "")
+		let s = c.seats
+		print($"# D {e.index} {e.gen} {c.driver.index} {c.player} "+join(map(n, x => str(num.steps(x))), " ")+$" g{q.gear} s{q.shift_until} m{q.slip_mask} t{q.last_tick} b"+_bit(q.grounded)+_bit(q.drifting)+_bit(q.stalled)+_bit(q.initialized)+" l"+_bit(c.locked)+" |"+who+$" {s.team} {s.last_request} {s.last_tick} "+_bit(s.locked)+" "+_bit(s.initialized))
+		} }
+	if let r = vehicle_race.state(h.g) {
+		print("# Q "+_bit(r.started)+$" {r.winner_team}"+join(map(r.racers, e => $" {e.index}"), ""))
+		let grid = archive.writer()
+		race_files.grid_bytes(grid, r.grid)
+		_hex("QG", grid)
+		let s = archive.writer()
+		race_files.session_bytes(s, r.session)
+		_hex("QS", s)
+	}
+}
+
+fn _sum(data: [u8]) -> str {
+	let s = fnv_sum.sum()
+	fnv_sum.bytes(s, data)
+	return str(s.at)
+}
+
+// The bytes of the state, then the same with one byte changed again and again: what is still taken, and what comes of it; at last the state itself.
+fn _kept(h: host.Host, w: [str]) -> bool {
+	let a = archive.writer()
+	let good = actor_save.save(h, a, true)
+	if !good { print("a broken state") }
+	if !good||str(len(a.data))!=w[1]||_sum(a.data)!=w[2] {
+		print($"save of {len(a.data)} bytes for {w[1]}")
+		return false
+	}
+	var k = 3
+	var same = true
+	while k<len(w) {
+		let at = int(w[k])
+		let was = a.data[at]
+		a.data[at] = int(w[k+1])
+		let took = actor_save.load(h, archive.reader(a.data), true)
+		a.data[at] = was
+		if (took ? "1" : "0")!=w[k+2] {
+			print($"byte {at} of {len(a.data)} as {w[k+1]}: taken before "+w[k+2])
+			same = false
+		}
+		if took {
+			let b = archive.writer()
+			let good = actor_save.sound_world(h, h.g.tick)
+			if !actor_save.save(h, b, true)||h.minds==none&&_sum(b.data)!=w[k+3]||(good ? "1" : "0")!=w[k+4] {
+				print($"byte {at} as {w[k+1]}: another state, sound "+(good ? "1" : "0"))
+				same = false
+			}
+		}
+		k += 5
+	}
+	let back = actor_save.load(h, archive.reader(a.data), true)
+	if !back { print("the state itself is refused") }
+	return back&&same
+}
+
+// A part of the regions as bytes: its sum, and sometimes the same with one byte changed again and again.
+fn _part(told: str, r: actor_regions.Regions, bytes: fn(archive.Archive, actor_regions.Regions)) -> bool {
+	let w = split(told, ";")
+	let a = archive.writer()
+	bytes(a, r)
+	if _sum(a.data)!=w[0] { return false }
+	if len(w)>1&&str(len(a.data))!=w[1] { return false }
+	var k = 2
+	var same = true
+	while k<len(w) {
+		let at = int(w[k])
+		let bad = a.data[..]
+		bad[at] = int(w[k+1])
+		let from = archive.reader(bad)
+		let other = actor_regions.blank(r)
+		bytes(from, other)
+		let took = from.ok&&archive.left(from)==0
+		let back = archive.writer()
+		if took { bytes(back, other) }
+		if took!=(w[k+2]=="1")||took&&_sum(back.data)!=w[k+3] {
+			print($"byte {at} of {len(bad)} as {w[k+1]}: taken before "+w[k+2])
+			same = false
+		}
+		k += 4
+	}
+	return same
+}
+
+const _PATIENCE = 300
+
+// What is there of a world that comes in pieces, after so many calls in vain.
+fn _pieces(h: host.Host, many: int) -> str {
+	if let l = h.land { if let w = l.walls {
+			let c = w.loads.now
+			let land = [u64(1469598103934665603)]
+			let ids = keys(h.solids.near.row)
+			sort(ids)
+			for id in ids {
+				if id>=host.BUILDINGS&&id<2147483648 { continue }
+				_add(land, id)
+				let r = world_solids.row(h.solids, id)
+				for x in h.solids.sides[6*r..6*r+6] { _add(land, num.steps(x)) }
+			}
+			return $"{many} {c.wanted} {c.resident} {c.bytes} {c.pending} {c.blocked} {len(w.loads.out)} {w.loads.bytes} {w.loads.thrown} {land[0]};{w.loads.wrong};{l.no_room};{l.no_rooms}"
+		} }
+	return "nothing"
+}
+
+// Who owns what: the book, reports, orders, wishes, sleepers, and which thing has which id.
+fn _regions(h: host.Host, told: [str]) -> bool {
+	if let r = h.regions {
+		var same = true
+		let see: fn(int, bool) -> bool = (i, ok) => _say(i, ok)
+		if !see(1, _part(told[1], r, (a, x) => actor_regions.ledger_bytes(a, x.b))) { same = false }
+		if !see(2, _part(told[2], r, (a, x) => actor_regions.marks_bytes(a, x))) { same = false }
+		if !see(3, _part(told[3], r, (a, x) => actor_regions.moves_bytes(a, x))) { same = false }
+		if told[4]!="-" {
+			if !see(4, _part(told[4], r, (a, x) => actor_regions.wishes_bytes(a, x))) { same = false }
+			if !see(5, _part(told[5], r, (a, x) => actor_regions.sleepers_bytes(a, x))) { same = false }
+		}
+		let ids = archive.writer()
+		for t in r.ties {
+			archive.unsigned(ids, t.who)
+			archive.unsigned(ids, t.other)
+		}
+		return same&&see(6, _sum(ids.data)==told[6]&&str(len(r.asleep))==told[7])
+	}
+	return false
+}
+
+fn _say(part: int, ok: bool) -> bool {
+	if !ok { print($"regions, part {part}: DIFFERS") }
+	return ok
+}
+
+// Plays every match of a record: rules, map and keys of matches that the C++ before played, with its checksums ("S") after each tick.
+// Gives the number of matches that go another way; `show` is one whose bytes are printed after each tick, or -1.
+fn play(path: str, show: int) -> int! {
+	let lines = split(read_file(path), "\n")
+	var i = 0
+	var matches = 0
+	var wrong = 0
+	var ticks = 0
+	while i<len(lines)&&starts_with(lines[i], "M ") {
+		let head = split(lines[i], " ")
+		let g = game.new_game()
+		g.tick_rate = long(head[3])
+		g.dt = num.ratio(1, long(head[3]))
+		g.chance = chance.make_random(u64(long(head[1])), 0xda3e39cb94b95bdb)
+		let shared: host_systems.SharedMatch? = head[4]=="1" ? host_systems.SharedMatch { grid_vehicles: false, damage_types: [] } : none
+		let teams: [int] = []
+		let part = split(lines[i+2], "\"spawns\"")[0]
+		let bits = split(part, "\"team\":")
+		for t in bits[1..len(bits)] { push(teams, int(t[0..1])) }
+		for _ in teams { pools.born(g.living) } // those who play
+		let h = actor.begin(g, lines[i+1], lines[i+2], teams, shared)?
+		let units: [pools.Entity] = []
+		if head[4]=="1" { for _ in 0..30 {
+			let e = pools.born(g.living)
+			pools.put(g.grid_body, e, host_systems.new_grid_body())
+			push(units, e)
+			} }
+		matches += 1
+		i += 3
+		var bad = false
+		var owns: [str] = []
+		let queue: [[str]] = []
+		let files: {str: str} = {}
+		var waits = ""
+		var t = 0
+		while i<len(lines)&&!starts_with(lines[i], "M ") {
+			let w = split(lines[i], " ")
+			i += 1
+			if w[0]=="F"&&!bad {
+				if !_kept(h, w) {
+					print("match "+str(matches-1)+" kind "+head[2]+" tick "+str(t)+": save DIFFERS")
+					bad = true
+					wrong += 1
+				}
+			}
+			if w[0]=="H" { actor_people.set_health(h.people, int(w[1]), int(w[2])) }
+			if w[0]=="W" { actor_people.set_pos(h.people, int(w[1]), _v(w, 2)) }
+			if w[0]=="C" { push(queue, w) }
+			if w[0]=="N" { files[w[1]] = lines[i-1][3+len(w[1])..] }
+			if w[0]=="A" { waits = lines[i-1][2..] }
+			if w[0]=="G" { owns = w }
+			if w[0]=="Q" {
+				var why = ""
+				if let _ = actor_regions.send_id(h, u64(long(w[1])), _v(w, 2)) { why = "" } else e { why = e }
+				if (why=="" ? "1" : "0")!=w[5]&&!bad { print("order "+lines[i-1]+": "+why) }
+			}
+			if w[0]=="U" {
+				pools.put(g.grid_body, units[int(w[1])], host_systems.GridBody { team: int(w[2]), structure: w[3]=="1", radius: num.from_steps(long(w[4])), min_: _v(w, 5), max_: _v(w, 8) })
+			}
+			if w[0]=="A"&&!bad {
+				let reader: fn(str) -> str! = f => has(files, f) ? files[f] : fail("no file")
+				if h.g.tick==0 { actor_land.reads(h, reader, false)? }
+				var many = 0
+				while !actor.ready(h)&&many<_PATIENCE { many += 1 }
+				let now = _pieces(h, many)
+				if now!=waits {
+					print($"match {matches-1} kind {head[2]} tick {t}: pieces\n  {waits}\n  {now}")
+					bad = true
+					wrong += 1
+				}
+			}
+			if w[0]!="S"||bad { continue }
+			sort_by(queue, (x, y) => int(x[1])!=int(y[1]) ? int(x[1])<int(y[1]) : long(x[2])<long(y[2]))
+			while len(g.events)>0 { pop(g.events) }
+			if waits=="" { actor.ready(h) }
+			for c in queue { actor.command(h, int(c[1]), long(c[2]), map(c[3..11], x => long(x))) }
+			while len(queue)>0 { pop(queue) }
+			actor.tick(h)
+			g.tick += 1
+			game.flush(g)
+			ticks += 1
+			t += 1
+			let s = fnv_sum.sum()
+			actor.sum_up(h, s)
+			let e = [u64(1469598103934665603)]
+			for x in g.events {
+				_add(e, long(x.type_)<<32|x.player)
+				_add(e, x.value_)
+				for v in [x.pos.x, x.pos.y, x.pos.z] { _add(e, num.steps(v)) }
+			}
+			for x in h.hits { _add(e, long(x.slot)<<32|(long(x.amount)&4294967295)) }
+			if show==matches-1 {
+				for k in 1..h.people.count+1 {
+					let p = archive.writer()
+					actor_people.person(p, h.people, k)
+					_hex("P", p)
+					let q = archive.writer()
+					actor_people.blade(q, h.people, k)
+					_hex("B", q)
+				}
+				for x in host.shots_in_order(h) {
+					let p = archive.writer()
+					let y = pools.get(h.shots, x)
+					actor.shot_bytes(p, y)
+					_hex("S", p)
+					let q = archive.writer()
+					actor.program_bytes(q, y, true)
+					if y.program.enabled { _hex("G", q) }
+				}
+				for x in host.things_in_order(h) {
+					let p = archive.writer()
+					actor.thing_bytes(p, pools.get(h.things, x))
+					_hex("L", p)
+				}
+				for r in host.rows_of_cars(h) {
+					let p = archive.writer()
+					actor.car_bytes(p, h.cars, r)
+					_hex("V", p)
+				}
+				_rides(h)
+				let p = archive.writer()
+				archive.signed(p, h.state[0], 4)
+				archive.signed(p, h.state[1], 4)
+				archive.wide(p, h.next[0], 4)
+				actor.round_bytes(p, h.round, h.round4, h.round1)
+				_hex("R", p)
+				for l in h.gear { print("# E "+str(actor_gear.mark(l))) }
+				for x in g.events { print("# X "+str(x.type_)+" "+str(x.player)+" "+str(x.value_)+" "+str(num.steps(x.pos.x))+" "+str(num.steps(x.pos.y))+" "+str(num.steps(x.pos.z))) }
+				for x in h.hits { print("# H "+str(x.slot)+" "+str(x.amount)) }
+				print("#")
+			}
+			while len(h.hits)>0 { pop(h.hits) }
+			if len(owns)>0&&!_regions(h, owns) {
+				print("match "+str(matches-1)+" kind "+head[2]+" tick "+str(t)+": regions DIFFER")
+				bad = true
+				wrong += 1
+				continue
+			}
+			if str(s.at)!=w[1]||str(e[0])!=w[2] {
+				print("match "+str(matches-1)+" kind "+head[2]+" tick "+str(t)+": sum "+(str(s.at)==w[1] ? "same" : "DIFFERS")+", events "+(str(e[0])==w[2] ? "same" : "DIFFER"))
+				bad = true
+				wrong += 1
+			}
+		}
+	}
+	print(str(matches)+" matches, "+str(wrong)+" differ, "+str(ticks)+" ticks")
+	return wrong
+}

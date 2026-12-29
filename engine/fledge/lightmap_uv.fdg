@@ -8,7 +8,7 @@ const SECOND = 13
 const PART = 6 // numbers: the mesh, the first vertex, the vertices, the first index, the indices, 1 if joints move it
 const HEAD = 5 // words of the file before its meshes
 const _MASK: long = 0xffffffff
-const _MAGIC = 0x56554d4c
+const MAGIC = 0x56554d4c
 
 // ---- Which vertices a part uses: what it says itself, if that is true, else from the lowest to the highest that its indices name.
 
@@ -61,7 +61,7 @@ fn shape_hash(parts: [int], vertices: [u32], indices: [int]) -> long {
 
 // Why the file does not fit the model, or nothing if it does. `file` is all of it without the last bytes that make no word.
 fn trouble(file: [u32], parts: [int], meshes: int, hash: long) -> str {
-	if len(file)<HEAD||file[0]!=_MAGIC { return "not a lightmap UV file" }
+	if len(file)<HEAD||file[0]!=MAGIC { return "not a lightmap UV file" }
 	if file[1]!=1 { return "unknown lightmap UV version" }
 	if long(file[2])|long(file[3])<<32!=hash { return "made for other geometry (re-bake to regenerate)" }
 	if long(file[4])>meshes { return "too many meshes" }
@@ -188,7 +188,7 @@ test "a triangle gets places" {
 	find_vertices(parts, indices, 4)
 	assert(parts[1]==1&&parts[2]==3)
 	let hash = shape_hash(parts, vertices, indices)
-	let file: [u32] = [_MAGIC, 1, hash&_MASK, hash>>32&_MASK, 1]
+	let file: [u32] = [MAGIC, 1, hash&_MASK, hash>>32&_MASK, 1]
 	for w in [0, 1, 4, 3, 0, 5, 1, 6, 2, 7, 2, 8, 0, 1, 3] { push(file, w) }
 	assert(trouble(file, parts, 1, hash)==""&&trouble(file, parts, 1, hash+1)=="made for other geometry (re-bake to regenerate)")
 	assert(trouble(file[..len(file)-1], parts, 1, hash)=="truncated")

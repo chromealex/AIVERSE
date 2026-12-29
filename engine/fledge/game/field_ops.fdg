@@ -1,10 +1,13 @@
+use game/archive
 use game/chance
 use game/command
 use game/components
+use game/digest
 use game/events
 use game/game
 use game/game_core
 use game/game_data
+use game/game_state
 use game/helpers
 use game/map_grid
 use game/num
@@ -399,7 +402,7 @@ fn patrol_work(g: game.Game) {
 		let best: [pools.Entity] = [pools.new_entity()]
 		let best_d: [num.Num] = [num.zero()]
 		let repair: [bool] = [false]
-		map_grid.query2(g, gs.hash_, g.transform.data[tr].pos, reach, p1 => _step(g, e, r, tr, reach, ow, f, t, best, repair, best_d, p1))
+		map_grid.query(g, gs.hash_, g.transform.data[tr].pos, reach, p1 => _step(g, e, r, tr, reach, ow, f, t, best, repair, best_d, p1))
 		// repairs first, then the nearest
 		if !(best[0].index!=4294967295) {
 			continue
@@ -656,7 +659,7 @@ fn field_ops_assist_mult(g: game.Game, producer: pools.Entity) -> num.Num {
 	let pos = g.transform.data[pools.row(g.transform, producer)].pos
 	let add: [num.Num] = [num.zero()]
 	let reach = pt.radius+num.of(6)
-	map_grid.query59(g, gs.hash_, pos, reach, p1 => _step_field_ops_assist_mult(g, f, owner, producer, add, r, p1))
+	map_grid.query(g, gs.hash_, pos, reach, p1 => _step_field_ops_assist_mult(g, f, owner, producer, add, r, p1))
 	return num.one()+add[0]/num.most(pt.build_power, num.ratio(1, 10))
 }
 
@@ -855,4 +858,70 @@ fn field_ops_store2(g: game.Game) -> FieldOpsStore? {
 
 fn field_ops_rules(g: game.Game) -> FieldOpsRules? {
 	return g.field_ops_rules
+}
+
+fn field_attack_run_with(target_: pools.Entity) -> FieldAttackRun {
+	var it = new_field_attack_run()
+	it.target_ = target_
+	return it
+}
+
+fn _step_io_field_ops(g: game.Game, a: archive.Archive, c: int) {
+	g.field_self_destruct.data[c].at = archive.half(a, g.field_self_destruct.data[c].at)
+}
+
+fn _step_io_field_ops2(g: game.Game, a: archive.Archive, c: int) {
+	g.field_stockpile.data[c].count_ = archive.signed(a, g.field_stockpile.data[c].count_, 4)
+	g.field_stockpile.data[c].progress = archive.number(a, g.field_stockpile.data[c].progress)
+}
+
+fn _step_io_field_ops3(g: game.Game, a: archive.Archive, c: int) {
+	g.field_attack_run.data[c].target_ = archive.entity(a, g.field_attack_run.data[c].target_)
+	g.field_attack_run.data[c].goal = archive.point(a, g.field_attack_run.data[c].goal)
+	g.field_attack_run.data[c].dir = archive.point(a, g.field_attack_run.data[c].dir)
+}
+
+fn io_field_ops(g: game.Game, a: archive.Archive) {
+	let st = field_ops_store(g)
+	if st==none {
+		return
+	}
+	pairs.the(st).wind = archive.number(a, pairs.the(st).wind)
+	pairs.the(st).next_wind = archive.half(a, pairs.the(st).next_wind)
+	// the per-unit components, in entity index order (the former sorted store lists)
+	game_state.io_by_index2(g, a, p1 => _step_io_field_ops(g, a, p1))
+	game_state.io_by_index3(g, a, p1 => _step_io_field_ops2(g, a, p1))
+	game_state.io_by_index4(g, a, p1 => _step_io_field_ops3(g, a, p1))
+}
+
+fn hash_field_ops(g: game.Game, h: digest.Hasher) {
+	let st = field_ops_store(g)
+	if st==none {
+		return
+	}
+	digest.number(h, pairs.the(st).wind)
+	digest.narrow(h, pairs.the(st).next_wind)
+	let sd = pools.by_index(g.field_self_destruct)
+	let sp = pools.by_index(g.field_stockpile)
+	let ar = pools.by_index(g.field_attack_run)
+	digest.narrow(h, len(sd))
+	for e in sd {
+		digest.narrow(h, e.index)
+		digest.narrow(h, g.field_self_destruct.data[pools.row(g.field_self_destruct, e)].at)
+	}
+	digest.narrow(h, len(sp))
+	for e in sp {
+		let s = pools.row(g.field_stockpile, e)
+		digest.narrow(h, e.index)
+		digest.signed_narrow(h, g.field_stockpile.data[s].count_)
+		digest.number(h, g.field_stockpile.data[s].progress)
+	}
+	digest.narrow(h, len(ar))
+	for e in ar {
+		let r = pools.row(g.field_attack_run, e)
+		digest.narrow(h, e.index)
+		digest.narrow(h, g.field_attack_run.data[r].target_.index)
+		digest.point(h, g.field_attack_run.data[r].goal)
+		digest.point(h, g.field_attack_run.data[r].dir)
+	}
 }

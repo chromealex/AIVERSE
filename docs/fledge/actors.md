@@ -82,3 +82,89 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
   instead of 23.3. Slower: 1000 lists 12.2 ms instead of 9.1, 1500 rivers 5.4 instead of 5.1, 4000 changes of doors 0.9 instead of 0.6. Different from
   before on purpose: a model of a world may do without `.batching.json` and `.wind.json` next to it. Until now such a piece of the world was refused, so
   `examples/world/streamed` showed nothing.
+- **Papers of a world** (`world_papers.fdg`, `meadow_papers.fdg`): what the JSON of a world says about its files, the walls and ground of a piece, its
+  forest, horizon and meadows, with the same complaints about wrong ones. Compared with the C++ before on 600 worlds, 400 pieces, 4000 trees, 2000
+  forests, 1500 horizons and 4000 meadows and grasses (`tests/fledge/world_papers.cpp`). Meadows 28 ms instead of 111. Slower: worlds 13.5 instead of
+  9.1, pieces 7.3 instead of 4.7, trees 7.0 instead of 4.2, horizons 57 instead of 45. A world is read once, when it is opened.
+- **A match of people as a whole** (`engine/fledge/game/actor.fdg` with `actor_host`, `actor_people`, `actor_gear`, `actor_rules`, `actor_play`,
+  `actor_shots`, `actor_houses`, `fnv_sum`): how it begins out of rules and a map, keys, shots with and without a program, things, cars without a type,
+  blades, rounds, the bomb, houses, units and buildings of a grid, and the checksum, all in Fledge without C++. 216 matches of nine kinds (51763 ticks
+  with random keys) give the checksum and the events of the C++ before after every tick, with fixed point. A record of twenty-three short ones of all kinds stays as a test:
+  `tests/fledge/modules/actor_match_test.fdg`. The last one standing (`actor_standing.fdg`: circle, places under fire, crates, the flight in,
+  places of the teams) was compared by 72 more matches, 16634 ticks. Not in it yet: regions and streaming; their files in `engine/actor` stay until then.
+
+## Cars and races in a match of people
+
+- `game/actor_vehicles.fdg`: seats, the ground under each wheel, walls and other cars, keys of the driver, races; `game/vehicle_files.fdg` and
+  `game/race_files.fdg` read cars, surfaces, tracks and rules of races. `game/vehicle_host.fdg` has the steps of cars and races for any host: what a
+  host knows of its world comes in as a `Binding`. `game/vehicle_systems.fdg` is the same tied to the grid, to be replaced by it. A parked car
+  sleeps only at a speed of exactly nothing: the square of a small one is nothing too in fixed point.
+- Still C++: the part of `ActorVehicles.cpp` that moves cars between regions, zones of damage and tracks in `VehicleData.h`, places of coming
+  returns in `VehicleRace.cpp`.
+
+## Players of the computer that think
+
+- `game/actor_bots.fdg`: settings (`bots`), rooms of the houses out of the solids (`bot_ways.fdg`, `nav_mesh.fdg`), stairs, things worth fetching,
+  the next circle, healing, thinking less often far from players (`simulationLod`), and the bytes of what a bot remembers. The thinking is
+  `bot_mind.fdg`. The plain bot of `match_people.fdg` plays if the rules have no `bots`. After a building of the grid is put or gone the rooms are made
+  again; if that fails, bots in houses stand until it works.
+- Still C++: making the rooms again when a piece of a streamed world comes (`ActorStreaming.cpp`), patrols over points of a map (`Combatant.h`).
+
+## Ways of moving in a match of people
+
+- `game/actor_modes.fdg`: the rules `locomotion`, what a body keeps between ticks, ledges and water of the map, the checksum and the bytes.
+  `locomotion.fdg` decides the speed, `body_walk.fdg` moves the body. As before, the match offers ledges, water, dashes, walls at the side, ropes and
+  gliding, not yet ladders, walls to climb and obstacles.
+
+## Saves of a match of people
+
+- `game/actor_save.fdg`: the bytes of a match (layout 10 of the module, with the origin of a shot from format 13 on) and back. A save is read as a whole and
+  checked before anything changes. `sound_world` is the check of a match that came back entity by entity. A direction of a shot of more than two is refused;
+  the C++ took such ones when the square of the length overflowed.
+
+## Regions in a match of people
+
+- `game/actor_regions.fdg` (`rules.regionOwnership`): the book of who owns what after each tick (`region_book.fdg`, `region_owners.fdg`), reports of what moved,
+  orders to send a person or a car far away (`send`, `send_id`), regions that rest (`region_rest.fdg`), and the bytes of each part in the layout the C++ had.
+  A host calls `actor.ready` before the keys of a tick: only orders from before it are carried out in this tick.
+- Always the whole match is looked at: the map switches `regionDirtyOnlySolo`, `regionDirtyOnlyLoot`, `regionDirtyOnlyVehicles` and `strictRegionJournalAudit`
+  chose between ways to the same result or checked one of them, and need the journals of changes of the C++ World. They come with the tuning of speed.
+- Other than before: a car that was ordered away does not go to sleep before it leaves (the C++ stopped the match with an exception); a save with a sleeping
+  thing of an unknown kind is refused when it is read, not when the thing wakes.
+
+## A match in a world that comes in pieces
+
+- `cell_loads.fdg`: which pieces are here (what is asked for by name first, then rings around watchers, as long as there is room) and how they are made ready
+  on other threads and published in the thread of the game. For worlds, forests and horizons alike. Without threads one piece is made in each update.
+- `game/wall_loads.fdg`: walls and ground of pieces (`"world": {"async": true}` of a map): SHA-256 of each file, room, edges that have to fit, which pieces a
+  box touches. `first_wrong` looks through all files of a world, `identity` names the world of a save.
+- `game/actor_land.fdg`: what has to be there before a tick, and what is asked for ahead. A host gives the files with `reads`, then calls `actor.ready`
+  until it says yes; the match stands still that long. The rooms of bots are made again when pieces came or went.
+- Other than before: a match whose driver begins behind the border of a region starts and waits for its first tick (the C++ stopped with an exception);
+  up to `maxJobs` pieces are made at once, each on a thread of its own (the C++ had one thread).
+
+## Ready, waits for its callers
+
+- `engine/actor/ActorMotor.cpp`: `game/actor_modes.fdg`
+- `engine/world/LocomotionMap.cpp`: `game/actor_modes.fdg`
+- `engine/mechanics/LocomotionMap.h`: `game/actor_modes.fdg`
+- `engine/actor/ActorBots.cpp`: `game/actor_bots.fdg`
+- `engine/bots/NavMesh.h`: `game/actor_bots.fdg`
+- `engine/bots/Persistence.h`: `game/actor_bots.fdg`
+- `engine/actor/ActorBuildings.cpp`: `game/actor_houses.fdg`
+- `engine/actor/ActorGridBodies.cpp`: `game/actor.fdg`
+- `engine/actor/ActorProjectiles.cpp`: `game/actor_shots.fdg`
+- `engine/actor/ActorLastStanding.cpp`: `game/actor_standing.fdg`
+- `engine/actor/ActorMap.h`: `game/actor.fdg`
+- `engine/mechanics/RaceSessionData.h`: `game/vehicle_files.fdg`
+- `engine/actor/ActorRegionOwnership.cpp`: `game/actor_regions.fdg`
+- `engine/actor/ActorRegionAdmission.cpp`: `game/actor_regions.fdg`
+- `engine/actor/ActorRegionResidency.cpp`: `game/actor_regions.fdg`
+- `engine/actor/ActorStreaming.cpp`: `game/actor_land.fdg`
+- `engine/world/ChunkStreamer.cpp`: `cell_loads.fdg`
+- `engine/world/AsyncChunkStream.cpp`: `cell_loads.fdg`
+- `engine/world/CollisionStream.cpp`: `game/wall_loads.fdg`
+- `engine/world/WorldAssets.cpp`: `game/wall_loads.fdg`
+- `engine/mechanics/world/ChunkStreamer.h`: `cell_loads.fdg`
+- `engine/mechanics/world/AsyncChunkStream.h`: `cell_loads.fdg`
+- `engine/mechanics/world/CollisionStream.h`: `game/wall_loads.fdg`

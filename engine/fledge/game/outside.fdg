@@ -1,99 +1,97 @@
+use boss_brain as engine_boss
+use collections
+use combat as engine_combat
+use crowd_rules as engine_crowd
+use cube_sphere as engine_sphere
+use fog_sight as engine_fog
 use game/ability_data
 use game/ai_controllers
 use game/archive
-use boss_brain as engine_boss
 use game/call
 use game/chance
-use collections
-use combat as engine_combat
 use game/command
-use game/compute_policy
-use game/compute_profile
 use game/computer_player
 use game/computer_player_terrain
 use game/crowd
-use crowd_rules as engine_crowd
 use game/cube_sphere
-use cube_sphere as engine_sphere
+use game/digest
 use game/encounters
 use game/fog_sight
-use fog_sight as engine_fog
 use game/game
 use game/game_core
 use game/game_data
 use game/game_state
 use game/gfx
-use game/gpu_orca
 use game/graphs
-use graphs as engine_graphs
 use game/grid_field_data
 use game/harm
 use game/heat_field
 use game/in_place
-use json_tree
 use game/json_values
 use game/localization
 use game/map_cells
-use map_cells as engine_cells
 use game/map_fields
-use map_fields as engine_fields
-use map_flow
 use game/map_grid
-use map_steps
 use game/map_ways
-use map_ways as engine_ways
 use game/match_rules
-use match_rules as engine_match
 use game/native
 use game/nav_mesh
-use game/nav_path
-use nav_path as engine_path
-use nav_rooms as engine_rooms
 use game/nereid_sphere_interactions
 use game/num
 use game/objectives
-use objectives as engine_objectives
-use game/orca_gpu_batch
 use game/packet
 use game/pairs
 use game/perks
-use perks as engine_perks
+use game/persistence
 use game/physis_environment
 use game/planet_sight
-use planet_sight as engine_planet_sight
 use game/pools
 use game/race_driver
-use real
-use rival_ground as engine_rival
-use road_grip as engine_roads
 use game/road_net
 use game/road_rows
 use game/routes_data
-use routes_data as engine_routes_data
-use rules_data as engine_rules
 use game/script
 use game/senses
 use game/simulation
-use space as engine_space
 use game/std_rules
-use summons as engine_summons
 use game/surface
 use game/system_registration
 use game/telegraph
-use telegraph as engine_telegraph
 use game/telegraphs
 use game/traffic
+use game/traffic_ways
+use game/triggers
+use game/vec
+use game/vehicle_controllers
+use game/vehicle_seats
+use game/vehicles
+use game/worker_pool
+use graphs as engine_graphs
+use json_tree
+use map_cells as engine_cells
+use map_fields as engine_fields
+use map_flow
+use map_steps
+use map_ways as engine_ways
+use match_rules as engine_match
+use objectives as engine_objectives
+use perks as engine_perks
+use planet_sight as engine_planet_sight
+use real
+use rival_ground as engine_rival
+use road_grip as engine_roads
+use routes_data as engine_routes_data
+use rules_data as engine_rules
+use space as engine_space
+use summons as engine_summons
+use telegraph as engine_telegraph
 use traffic as engine_traffic
 use traffic_map as streets
 use traffic_routes as engine_routes
 use traffic_stops as engine_stops
 use traffic_turns as engine_turns
 use traffic_walks as engine_walks
-use game/traffic_ways
-use game/triggers
-use game/vec
 use vehicle as engine_vehicle
-use game/worker_pool
 
 fn system_registration_characters(g: game.Game, me: system_registration.SystemRegistration) -> [system_registration.HostCharacter] {
 	pairs.stop("system_registration_characters")
@@ -129,13 +127,7 @@ fn physis_environment_environment_at(g: game.Game, x: int, z: int, response: phy
 	return false
 }
 
-fn script_engine_flush(g: game.Game, me: script.ScriptEngine) {
-	pairs.stop("script_engine_flush")
-}
 
-fn script_engine_tick(g: game.Game, me: script.ScriptEngine) {
-	pairs.stop("script_engine_tick")
-}
 
 fn in_place_in_place2(first: [vec.V2]) -> [num.Num] {
 	pairs.stop("in_place_in_place2")
@@ -144,11 +136,6 @@ fn in_place_in_place2(first: [vec.V2]) -> [num.Num] {
 
 fn in_place_in_place3(first: vec.V2) -> [num.Num] {
 	pairs.stop("in_place_in_place3")
-	return []
-}
-
-fn in_place_in_place4(first: [vec.V2]) -> [num.Num] {
-	pairs.stop("in_place_in_place4")
 	return []
 }
 
@@ -186,15 +173,7 @@ fn call_items2(list: [int]) -> call.Items {
 	return call.new_items()
 }
 
-fn road_rows_make_row(n: road_net.RoadNetwork, types: [road_net.RoadTypeDef], step: num.Num, cell_metres: num.Num) -> road_rows.Row {
-	pairs.stop("road_rows_make_row")
-	return road_rows.new_row()
-}
 
-fn traffic_net_road_streets(net: [num.Num], kinds: [str], wide: int, high: int, lane: num.Num, parking: int, decks: [num.Num], piece_at: [int], junction_at: [int], sidewalk: [u8]) -> [num.Num] {
-	pairs.stop("traffic_net_road_streets")
-	return []
-}
 
 fn road_rows_count_(me: road_rows.Reader) -> int {
 	pairs.stop("road_rows_count_")
@@ -268,47 +247,9 @@ fn in_place_in_place6(first: num.Num) -> [num.Num] {
 	return []
 }
 
-fn compute_twin_catalog_compute_twin_index(id: str) -> int {
-	pairs.stop("compute_twin_catalog_compute_twin_index")
-	return 0
-}
-
 fn liqua_gpu_step_supported(d: gfx.Device) -> bool {
 	pairs.stop("liqua_gpu_step_supported")
 	return false
-}
-
-fn compute_policy_set_gpu_available(me: compute_policy.ComputePolicy, twin: int, available: bool) {
-	pairs.stop("compute_policy_set_gpu_available")
-}
-
-fn gpu_orca_supported(d: gfx.Device) -> bool {
-	pairs.stop("gpu_orca_supported")
-	return false
-}
-
-fn gpu_orca_resident_supported(d: gfx.Device) -> bool {
-	pairs.stop("gpu_orca_resident_supported")
-	return false
-}
-
-fn orca_gpu_batch_run(me: orca_gpu_batch.OrcaGpuBatch, d: gfx.Device, profiler: compute_profile.ComputeProfiler?, agents: [gpu_orca.GpuOrcaAgent], neighbours: [u32], k: long, inv_time_horizon: num.Num, inv_dt: num.Num, out: [vec.V2]) -> bool {
-	pairs.stop("orca_gpu_batch_run")
-	return false
-}
-
-fn compute_profile_add_call(me: compute_profile.ComputeProfiler, twin: int, path: compute_profile.ComputePath, ns: u64) {
-	pairs.stop("compute_profile_add_call")
-}
-
-fn compute_policy_choose(me: compute_policy.ComputeContext, twin: int, call_: compute_policy.ComputeCall) -> compute_profile.ComputePath {
-	pairs.stop("compute_policy_choose")
-	return compute_profile.ComputePath.Cpu
-}
-
-fn gpu_orca_pack_gpu_orca_agent(pos: vec.V2, vel: vec.V2, radius: num.Num, speed: num.Num, preferred: vec.V2) -> gpu_orca.GpuOrcaAgent {
-	pairs.stop("gpu_orca_pack_gpu_orca_agent")
-	return gpu_orca.new_gpu_orca_agent()
 }
 
 fn senses_sense_step(words: [long], ask: senses.SenseQuestions, out: [long]) {
@@ -364,11 +305,6 @@ fn race_driver_sound_race_driver(r: race_driver.RaceDriverRules) -> bool {
 	return false
 }
 
-fn in_place_in_place7(first: num.Num) -> [num.Num] {
-	pairs.stop("in_place_in_place7")
-	return []
-}
-
 fn objectives_sound_race_rules(rules: [long], speeds: [num.Num]) -> bool {
 	pairs.stop("objectives_sound_race_rules")
 	return false
@@ -394,29 +330,16 @@ fn objectives_sound_course(places: objectives.RacePlaces, laps: long) -> bool {
 	return false
 }
 
-fn vehicle_sound_pedals(pedals: [num.Num]) -> bool {
-	pairs.stop("vehicle_sound_pedals")
-	return false
-}
+fn vehicle_sound_pedals(pedals: [num.Num]) -> bool = engine_vehicle.sound_pedals(pedals)
 
 fn encounters_usual_waves(w: encounters.BossWindows, requests: encounters.EncounterMemory, tick: long, player: long) -> bool {
 	pairs.stop("encounters_usual_waves")
 	return false
 }
 
-fn in_place_in_place8(first: [vec.V2]) -> [num.Num] {
-	pairs.stop("in_place_in_place8")
-	return []
-}
-
 fn call_items3(list: [long]) -> call.Items {
 	pairs.stop("call_items3")
 	return call.new_items()
-}
-
-fn in_place_in_place9(first: vec.V2) -> [num.Num] {
-	pairs.stop("in_place_in_place9")
-	return []
 }
 
 fn in_place_in_place10(first: telegraphs.AreaDef) -> [num.Num] {
@@ -434,30 +357,6 @@ fn packet_op_call5(me: packet.Packed, all_: [num.Num]) {
 
 fn packet_op_call6(me: packet.Packed, all_: [u32], all__: [num.Num], all___: [[vec.V2]], all____: [str], all_____: [pairs.Pair[str, [num.Num]]], all______: bool) {
 	pairs.stop("packet_op_call6")
-}
-
-fn archive_make_archive(in_: str) -> archive.Archive {
-	pairs.stop("archive_make_archive")
-	return archive.new_archive()
-}
-
-fn computer_player_host_state_io(a: archive.Archive, player: int, memory: computer_player.ComputerPlayerState, expected: ai_controllers.AIControllerKind?) {
-	pairs.stop("computer_player_host_state_io")
-}
-
-fn archive_ok_(me: archive.Archive) -> bool {
-	pairs.stop("archive_ok_")
-	return false
-}
-
-fn archive_remaining(me: archive.Archive) -> int {
-	pairs.stop("archive_remaining")
-	return 0
-}
-
-fn archive_archive_make_archive(out: [str]) -> archive.Archive {
-	pairs.stop("archive_archive_make_archive")
-	return archive.new_archive()
 }
 
 fn system_registration_minimum_save_version(g: game.Game, me: system_registration.SystemRegistration) -> long {
@@ -520,6 +419,11 @@ fn map_fields_field_box(field: map_fields.FieldBoard, x0, y0, x1, y1, layer, v, 
 fn map_fields_field_circle(field: map_fields.FieldBoard, x, z, radius: num.Num, cell_size, layer, v, mode: int) -> map_fields.FieldChanges {
 	let log = engine_fields.start()
 	engine_fields.fill_circle(_board(field, -1, log), x, z, radius, cell_size, layer, v, mode)
+	return _field_changes(log)
+}
+fn map_fields_field_take(field: map_fields.FieldBoard, values: [int]) -> map_fields.FieldChanges {
+	let log = engine_fields.start()
+	engine_fields.take(_board(field, -1, log), values)
 	return _field_changes(log)
 }
 fn map_fields_field_cells(field: map_fields.FieldBoard, least: int, each: bool) -> [int] = engine_fields.cells_from(_field(field), field.values, field.live, least, each)
@@ -858,6 +762,7 @@ fn script_engine_queue_effect(me: script.ScriptEngine, e: ability_data.EffectDef
 }
 // The module may change the command: the numbers come back in place.
 fn native_filter_command(g: game.Game, me: native.NativeModules, cmd: command.Command) -> bool {
+	if g.core.script==none { return true }
 	let o = script.order(cmd)
 	if script.ask(pairs.the(g.core.script), script.FILTER, o)==0 { return false }
 	cmd.flags = int(o[2])
@@ -869,7 +774,7 @@ fn native_filter_command(g: game.Game, me: native.NativeModules, cmd: command.Co
 	for i in 0..int(o[10]) { push(cmd.units, pools.unpacked(unchecked(u64(o[11+i])))) }
 	return true
 }
-fn native_native_modules_command(g: game.Game, me: native.NativeModules, cmd: command.Command) { script.ask(pairs.the(g.core.script), script.MODULE, script.order(cmd)) }
+fn native_native_modules_command(g: game.Game, me: native.NativeModules, cmd: command.Command) { if g.core.script!=none { script.ask(pairs.the(g.core.script), script.MODULE, script.order(cmd)) } }
 
 // Values of Json that are made here.
 fn json_object() -> json_values.Json = json_values.of_tree(json_tree.object([], []))
@@ -939,7 +844,7 @@ fn traffic_pursue(p: vec.V2, points: [vec.V2], ahead: num.Num) -> vec.V2 = _of_f
 fn traffic_walk_field(wide, high: int, walk: [u8], start: int, steps, before: [int], most: int) { engine_traffic.walk_field(wide, high, walk, start, steps, before, most) }
 fn traffic_walk_way(wide, high: int, walk: [u8], start, goal: int, seen: [int], stamp: int, steps, before: [int], most: int) -> [int] =
 	engine_traffic.walk_way(wide, high, walk, start, goal, seen, stamp, steps, before, most)??[]
-fn _streets(t: traffic.TrafficData) -> streets.Streets[num.Num] {
+fn traffic_streets(t: traffic.TrafficData) -> streets.Streets[num.Num] {
 	let n = t.net
 	let r = t.rows
 	return streets.Streets {
@@ -967,7 +872,7 @@ fn traffic_ways_extend_route(t: traffic.TrafficData, route: [traffic.TrafficWayp
 	let end = engine_routes.Tail { road: tail.road, way: tail.way, lane: tail.lane }
 	let w = engine_routes.Wish { to: wish.to, wide: wish.by_wide, loop: wish.loop, next: tail.next, straight: t.rules.straight, turn: t.rules.turn, dead: t.dead_end, stream: chances.state, radius: wish.radius }
 	let from: real.Flat[num.Num]? = len(route)>0 ? _some_flat(route[len(route)-1].p) : none
-	_add_steps(route, engine_routes.extend(_streets(t), t.rows.rings, w, end, have, from))
+	_add_steps(route, engine_routes.extend(traffic_streets(t), t.rows.rings, w, end, have, from))
 	tail.road = end.road
 	tail.way = end.way
 	tail.lane = end.lane
@@ -976,21 +881,21 @@ fn traffic_ways_extend_route(t: traffic.TrafficData, route: [traffic.TrafficWayp
 fn traffic_ways_rejoin_route(t: traffic.TrafficData, route: [traffic.TrafficWaypoint], tail: traffic_ways.RouteTail, p, ahead: vec.V2) -> bool {
 	let end = engine_routes.Tail { road: tail.road, way: tail.way, lane: tail.lane }
 	pairs.clear(route)
-	_add_steps(route, engine_routes.rejoin(_streets(t), _flat(p), _flat(ahead), end))
+	_add_steps(route, engine_routes.rejoin(traffic_streets(t), _flat(p), _flat(ahead), end))
 	tail.road = end.road
 	tail.way = end.way
 	tail.lane = end.lane
 	return len(route)>0
 }
 fn traffic_ways_road_door(t: traffic.TrafficData, p: vec.V2, most: int) -> traffic_ways.RoadDoor {
-	let d = engine_stops.door(_streets(t), _flat(p), most)
+	let d = engine_stops.door(traffic_streets(t), _flat(p), most)
 	return traffic_ways.RoadDoor { along: d.along, road: d.road, way: d.way }
 }
 fn traffic_ways_pavement_near(t: traffic.TrafficData, p: vec.V2, most: int, largest: bool) -> int =
 	engine_walks.near(t.net.w, t.net.h, t.side, t.island, largest ? t.main_island : -1, int(num.floored(p.x)), int(num.floored(p.y)), most)
 fn traffic_ways_traffic_stops(t: traffic.TrafficData, signs: [vec.V2]) {
 	pairs.clear(t.stops)
-	for h in engine_stops.stops(_streets(t), _numbers(signs), t.rules.auto_stops) { push(t.stops, traffic.TrafficBusStop { piece: h.road, dir: h.way, along: h.along, kerb: vec.V2 { x: h.x, y: h.y } }) }
+	for h in engine_stops.stops(traffic_streets(t), _numbers(signs), t.rules.auto_stops) { push(t.stops, traffic.TrafficBusStop { piece: h.road, dir: h.way, along: h.along, kerb: vec.V2 { x: h.x, y: h.y } }) }
 }
 
 fn _to_int(a: num.Num) -> int = int(num.cut(a))
@@ -1014,6 +919,7 @@ fn encounters_step_boss(b: encounters.BossBook, state: [long], now: encounters.B
 
 // engine/fledge/cube_sphere.fdg
 fn _cube(s: cube_sphere.CubeSphere) -> engine_sphere.CubeSphere[num.Num] = engine_sphere.CubeSphere { side: s.n, edges: s.warp }
+fn cube_sphere_edges(n: int) -> [num.Num] = engine_sphere.sphere(n, num.zero()).edges
 fn _three(v: vec.V3) -> engine_space.Three[num.Num] = engine_space.Three { x: v.x, y: v.y, z: v.z }
 fn _of_three(v: engine_space.Three[num.Num]) -> vec.V3 = vec.V3 { x: v.x, y: v.y, z: v.z }
 fn cube_sphere_dir_from_face(s: cube_sphere.CubeSphere, face: int, a, b: num.Num) -> vec.V3 = _of_three(engine_sphere.towards(_cube(s), face, a, b))
@@ -1026,12 +932,7 @@ fn cube_sphere_face_from_dir(s: cube_sphere.CubeSphere, dir: vec.V3, face: [int]
 	b[0] = at.y
 }
 fn cube_sphere_offset(s: cube_sphere.CubeSphere, id, dx, dy: int) -> int = engine_sphere.beside(_cube(s), id, dx, dy)
-fn cube_sphere_neighbor(s: cube_sphere.CubeSphere, id, dx, dy: int) -> int {
-	if id<0||id>=6*s.n*s.n { return -1 }
-	let x = id%s.n+dx
-	let y = id/s.n%s.n+dy
-	return (x<0||x>=s.n)&&(y<0||y>=s.n) ? -1 : engine_sphere.beside(_cube(s), id, dx, dy)
-}
+fn cube_sphere_neighbor(s: cube_sphere.CubeSphere, id, dx, dy: int) -> int = engine_sphere.next_to(_cube(s), id, dx, dy)
 fn cube_sphere_corner_duplicates(s: cube_sphere.CubeSphere, face, i, j: int, out: [int]) -> int {
 	let same = engine_sphere.same_corners(_cube(s), face, i, j)
 	for k in 0..len(same) { out[k] = same[k] }
@@ -1102,7 +1003,7 @@ fn computer_player_terrain_route(me: computer_player_terrain.AITerrain, g_: map_
 	let none_level: [i8] = []
 	let nothing: [u16] = []
 	let walk = engine_rival.Walk { field: _rival_field(g_, me.w, me.cells), pass: me.pass, levels: g_.hf||g_.surf!=none ? none_level : g_.level, flags: g_.flags }
-	for c in engine_rival.way(walk, engine_rival.Prices { height: me.elev, over: me.over, avoid: avoid ?? nothing, climb: climb_w, seen: exposure_w }, a, b, max_visit) { push(out, c) }
+	for c in engine_rival.way(walk, engine_rival.Prices { height: me.elev, over: me.over, avoid: avoid??nothing, climb: climb_w, seen: exposure_w }, a, b, max_visit) { push(out, c) }
 	return len(out)>0
 }
 fn computer_player_terrain_ai_terrain_build(g: game.Game, me: computer_player_terrain.AITerrain, saved_pass: [u8]?) {
@@ -1119,7 +1020,7 @@ fn computer_player_terrain_ai_terrain_build(g: game.Game, me: computer_player_te
 	if me.cells==0 { return }
 	let empty: [u8] = []
 	let flat: [u16] = []
-	let kept = len(saved_pass ?? empty)==me.cells ? saved_pass ?? empty : empty
+	let kept = len(saved_pass??empty)==me.cells ? saved_pass??empty : empty
 	let built: [int] = []
 	if len(kept)==0 {
 		for i in 0..len(g.footprint.owner) {
@@ -1143,236 +1044,12 @@ fn computer_player_terrain_ai_terrain_build(g: game.Game, me: computer_player_te
 	if me.relief { engine_rival.overlook(field, me.elev, me.over, me.crest) }
 }
 
-// engine/nav/NavMesh.h over the grid of a map: each walkable cell is one span of height 0. Rooms and doors are of nav_rooms.fdg, the search of nav_path.fdg.
-const _NO_ROOM = 4294967295
-
-fn nav_mesh_build(me: nav_mesh.Mesh, src: map_grid.GridNavSource, cfg: nav_mesh.Config, err_: [str]) -> bool {
-	if cfg.width<=0||cfg.depth<=0||cfg.tile<=0||cfg.tile>1024||cfg.cell<=num.zero() { return false }
-	me.last_refresh = none
-	me.cfg = cfg
-	me.tw = (cfg.width+cfg.tile-1)/cfg.tile
-	me.td = (cfg.depth+cfg.tile-1)/cfg.tile
-	me.tiles = []
-	for i in 0..me.tw*me.td {
-		let x0 = i%me.tw*cfg.tile
-		let z0 = i/me.tw*cfg.tile
-		push(me.tiles, nav_mesh.Tile { x0: x0, z0: z0, w: min(cfg.tile, cfg.width-x0), d: min(cfg.tile, cfg.depth-z0), dirty: true, coarse: false, merged: 0, col_first: [], y: [], span_rect: [], rects: [], portals: [] })
-	}
-	me.built = true
-	nav_mesh_mark_all_dirty(me)
-	return nav_mesh_refresh(me, src, err_)
+// engine/nav/NavMesh.h over the grid of a map: each walkable cell is one span of height 0.
+fn _grid(src: map_grid.GridNavSource) -> nav_mesh.Source {
+	return nav_mesh.Source { spans: (x, z, out) => map_grid.spans(src, x, z, out), link: (ax, az, i, bx, bz, j) => map_grid.link_(src, ax, az, i, bx, bz, j) }
 }
-fn nav_mesh_mark_all_dirty(me: nav_mesh.Mesh) {
-	for t in me.tiles { t.dirty = true }
-	me.any_dirty = len(me.tiles)>0
-}
-fn nav_mesh_dirty(me: nav_mesh.Mesh) -> bool = me.any_dirty
-fn nav_mesh_mark_dirty(me: nav_mesh.Mesh, ax, az, bx, bz: int) {
-	if !me.built { return }
-	let x0 = max(0, ax)
-	let z0 = max(0, az)
-	let x1 = min(me.cfg.width-1, bx)
-	let z1 = min(me.cfg.depth-1, bz)
-	if x0>x1||z0>z1 { return }
-	for z in z0/me.cfg.tile..z1/me.cfg.tile+1 {
-		for x in x0/me.cfg.tile..x1/me.cfg.tile+1 { me.tiles[z*me.tw+x].dirty = true }
-	}
-	me.any_dirty = true
-}
-fn nav_mesh_coarse_at(me: nav_mesh.Mesh, x, z: int) -> bool = x<0||z<0||x>=me.cfg.width||z>=me.cfg.depth||me.tiles[z/me.cfg.tile*me.tw+x/me.cfg.tile].coarse
-fn _stepping(src: map_grid.GridNavSource, x, z: int) -> fn(int, int, int, int, int, int) -> bool =
-	(ax, az, i, bx, bz, j) => map_grid.can_step(src.g_, x+ax, z+az, x+bx, z+bz, src.layer)&&map_grid.can_step(src.g_, x+bx, z+bz, x+ax, z+az, src.layer)
-
-fn nav_mesh_refresh(me: nav_mesh.Mesh, src: map_grid.GridNavSource, err_: [str]) -> bool {
-	if !me.any_dirty { return true }
-	let edges = array(len(me.tiles), false)
-	let ids: [u32] = []
-	var rebuilt = 0
-	for i in 0..len(me.tiles) {
-		if !me.tiles[i].dirty { continue }
-		_rebuild_tile(me, src, me.tiles[i])
-		rebuilt++
-		if len(ids)<128 { push(ids, u32(i)) }
-		// the doors of a tile look one column into the tiles around it
-		for dz in -1..2 {
-			for dx in -1..2 {
-				let x = i%me.tw+dx
-				let z = i/me.tw+dz
-				if x>=0&&z>=0&&x<me.tw&&z<me.td { edges[z*me.tw+x] = true }
-			}
-		}
-	}
-	var spans: long = 0
-	for t in me.tiles { spans += len(t.y) }
-	if spans>me.cfg.max_spans {
-		nav_mesh_mark_all_dirty(me)
-		return false
-	}
-	me.base = array(len(me.tiles)+1, u32(0))
-	for i in 0..len(me.tiles) { me.base[i+1] = me.base[i]+u32(len(me.tiles[i].rects)) }
-	var doored = 0
-	for i in 0..len(me.tiles) {
-		me.tiles[i].dirty = false
-		if edges[i] {
-			_rebuild_portals(me, src, i)
-			doored++
-		}
-	}
-	me.rooms = []
-	me.doors = []
-	for t in me.tiles {
-		for i in 0..len(t.rects) {
-			let r = t.rects[i]
-			let id = len(me.rooms)
-			push(me.rooms, nav_path.NavRoom { x0: r.x0, z0: r.z0, x1: r.x1, z1: r.z1, area: r.area, first: len(me.doors) })
-			for p in t.portals[i] {
-				push(me.doors, nav_path.NavDoor { line: p.fixed, low: p.lo, high: p.hi, y: p.y, owner: id, to: int(me.base[int(p.tile)])+int(p.rect), marks: p.side|p.solid<<2, push_low: p.push_lo, push_high: p.push_hi })
-			}
-		}
-	}
-	push(me.rooms, nav_path.NavRoom { x0: 0, z0: 0, x1: 0, z1: 0, area: 0, first: len(me.doors) })
-	me.any_dirty = false
-	me.revision = me.revision+1
-	if me.telemetry_enabled { me.last_refresh = nav_mesh.RefreshTelemetry { revision: me.revision, elapsed_ns: 0, rebuilt_tiles: rebuilt, portal_tiles: doored, rectangles: int(me.base[len(me.tiles)]), tile_ids: ids } }
-	return true
-}
-
-fn _rebuild_tile(me: nav_mesh.Mesh, src: map_grid.GridNavSource, t: nav_mesh.Tile) {
-	let first: [int] = []
-	t.y = []
-	for z in 0..t.d {
-		for x in 0..t.w {
-			push(first, len(t.y))
-			if map_grid.passable(src.g_, t.x0+x, t.z0+z, src.layer) { push(t.y, num.zero()) }
-		}
-	}
-	push(first, len(t.y))
-	t.col_first = []
-	for f in first { push(t.col_first, u32(f)) }
-	let owner = array(len(t.y), -1)
-	let found = engine_rooms.rooms(engine_rooms.Columns { w: t.w, d: t.d, first: first, y: t.y, owner: owner, link: _stepping(src, t.x0, t.z0) }, array(len(t.y), 0), me.cfg.flat)
-	t.merged = len(found)
-	t.rects = []
-	t.portals = []
-	t.coarse = me.cfg.max_rect_ratio>num.zero()&&len(t.y)>0&&long(len(found))*65536>num.steps(me.cfg.max_rect_ratio)*len(t.y)
-	t.span_rect = array(len(t.y), ~u32(0))
-	if t.coarse { return }
-	for i in 0..len(owner) {
-		if owner[i]>=0 { t.span_rect[i] = u32(owner[i]) }
-	}
-	for r in found {
-		push(t.rects, nav_mesh.Rect { x0: t.x0+r.x0, z0: t.z0+r.z0, x1: t.x0+r.x1, z1: t.z0+r.z1, y: t.y[r.span], area: 0 })
-		push(t.portals, [])
-	}
-}
-
-fn _rebuild_portals(me: nav_mesh.Mesh, src: map_grid.GridNavSource, at: int) {
-	let t = me.tiles[at]
-	for i in 0..len(t.portals) { t.portals[i] = [] }
-	if len(t.rects)==0 { return }
-	// the columns of the tile and one more around it
-	let c = me.cfg
-	let x0 = max(0, t.x0-1)
-	let z0 = max(0, t.z0-1)
-	let x1 = min(c.width, t.x0+t.w+1)
-	let z1 = min(c.depth, t.z0+t.d+1)
-	let first: [int] = []
-	let owner: [int] = []
-	let y: [num.Num] = []
-	for z in z0..z1 {
-		for x in x0..x1 {
-			push(first, len(y))
-			let n = z/c.tile*me.tw+x/c.tile
-			let of = me.tiles[n]
-			let col = (z-of.z0)*of.w+x-of.x0
-			for s in int(of.col_first[col])..int(of.col_first[col+1]) {
-				push(owner, long(of.span_rect[s])==_NO_ROOM ? -1 : int(me.base[n])+int(of.span_rect[s]))
-				push(y, of.y[s])
-			}
-		}
-	}
-	push(first, len(y))
-	let rects: [engine_rooms.Rect] = []
-	for r in t.rects { push(rects, engine_rooms.Rect { x0: r.x0-x0, z0: r.z0-z0, x1: r.x1-x0, z1: r.z1-z0, span: 0 }) }
-	for way in engine_rooms.ways(engine_rooms.Columns { w: x1-x0, d: z1-z0, first: first, y: y, owner: owner, link: _stepping(src, x0, z0) }, rects, int(me.base[at])) {
-		let r = t.rects[way.room]
-		let side = way.marks&3
-		let tile = _tile_of(me, way.owner)
-		let across = side<2
-		let line = side==0 ? r.x0 : side==1 ? r.x1+1 : side==2 ? r.z0 : r.z1+1
-		let from = (across ? z0 : x0)+way.low
-		let past = (across ? z0 : x0)+way.high+1
-		push(t.portals[way.room], nav_mesh.Portal { tile: tile, rect: way.owner-int(me.base[tile]), side: side, solid: way.marks>>2, push_lo: way.push_low, push_hi: way.push_high,
-			fixed: across ? _nav_x(c, line) : _nav_z(c, line), lo: across ? _nav_z(c, from) : _nav_x(c, from), hi: across ? _nav_z(c, past) : _nav_x(c, past), y: way.y })
-	}
-}
-fn _nav_x(c: nav_mesh.Config, column: int) -> num.Num = c.origin_x+num.times(c.cell, column)
-fn _nav_z(c: nav_mesh.Config, row: int) -> num.Num = c.origin_z+num.times(c.cell, row)
-
-// The last tile whose rooms begin at `room` or before.
-fn _tile_of(me: nav_mesh.Mesh, room: int) -> int {
-	var low = 0
-	var high = len(me.base)
-	while low<high {
-		let mid = (low+high)/2
-		if int(me.base[mid])<=room { low = mid+1 } else { high = mid }
-	}
-	return low-1
-}
-
-fn _nav_cell(at, origin, size: num.Num, n: int) -> int {
-	let from = num.steps(at)-num.steps(origin)
-	let span = num.steps(size)
-	return span<=0||from<0||from/span>=n ? -1 : int(from/span)
-}
-
-fn _room_at(me: nav_mesh.Mesh, p: vec.V3, tolerance: num.Num) -> int {
-	if !me.built||me.any_dirty||len(me.base)==0 { return -1 }
-	let x = _nav_cell(p.x, me.cfg.origin_x, me.cfg.cell, me.cfg.width)
-	let z = _nav_cell(p.z, me.cfg.origin_z, me.cfg.cell, me.cfg.depth)
-	if x<0||z<0 { return -1 }
-	let n = z/me.cfg.tile*me.tw+x/me.cfg.tile
-	let t = me.tiles[n]
-	let col = (z-t.z0)*t.w+x-t.x0
-	var best = -1
-	var near = tolerance
-	for s in int(t.col_first[col])..int(t.col_first[col+1]) {
-		let d = num.size(t.y[s]-p.y)
-		if d<near||(best<0&&d<=near) {
-			best = s
-			near = d
-		}
-	}
-	return best<0||long(t.span_rect[best])==_NO_ROOM ? -1 : int(me.base[n])+int(t.span_rect[best])
-}
-
-fn nav_mesh_find_path(me: nav_mesh.Mesh, from, to: vec.V3, q: nav_mesh.Query, out: [vec.V3], corridor, via: [u32]?) -> bool {
-	pairs.clear(out)
-	let start = _room_at(me, from, q.y_tolerance)
-	let end = _room_at(me, to, q.y_tolerance)
-	if start<0||end<0 { return false }
-	if start==end {
-		push(out, from)
-		push(out, to)
-		return true
-	}
-	let rooms: [engine_path.Room] = []
-	for r in me.rooms { push(rooms, engine_path.Room { x0: r.x0, z0: r.z0, x1: r.x1, z1: r.z1, area: r.area, first: r.first }) }
-	let doors: [engine_path.Door[num.Num]] = []
-	for d in me.doors { push(doors, engine_path.Door { line: d.line, low: d.low, high: d.high, y: d.y, owner: d.owner, to: d.to, marks: d.marks, push_low: d.push_low, push_high: d.push_high }) }
-	let prices: [num.Num] = q.area_cost ?? []
-	let net = engine_path.Net { rooms: rooms, doors: doors, x: me.cfg.origin_x, z: me.cfg.origin_z, cell: me.cfg.cell, margin: q.margin, prices: prices, areas: q.area_mask }
-	let places = q.best_corridor ? len(doors)*3+1 : len(rooms)
-	let row = array((q.best_corridor ? len(doors) : len(rooms))+1, 0)
-	let book = engine_path.Book { marks: array(places, engine_path.Mark { cost: num.zero(), at: real.Flat { x: num.zero(), y: num.zero() }, from: -1, by: -1 }), state: array(places, 0), turn: 1 }
-	let answer = [engine_path.Answer { cost: num.zero(), rooms: 0, visits: 0 }]
-	let hops: [engine_path.Hop[num.Num]] = []
-	let stops = engine_path.find(net, engine_path.Stop { x: from.x, y: from.y, z: from.z, part: 0 }, engine_path.Stop { x: to.x, y: to.y, z: to.z, part: 0 }, start, end, hops, q.max_visits, q.best_corridor, book, row, row[..], answer)
-	if !q.best_corridor { me.last_visits = answer[0].visits }
-	if answer[0].rooms==0 { return false }
-	for s in stops { push(out, vec.V3 { x: s.x, y: s.y, z: s.z }) }
-	return true
-}
+fn nav_mesh_build(me: nav_mesh.Mesh, src: map_grid.GridNavSource, cfg: nav_mesh.Config, err_: [str]) -> bool = nav_mesh.build(me, _grid(src), cfg, err_)
+fn nav_mesh_refresh(me: nav_mesh.Mesh, src: map_grid.GridNavSource, err_: [str]) -> bool = nav_mesh.refresh(me, _grid(src), err_)
 
 // engine/fledge/routes_data.fdg
 fn _flats(points: [vec.V2]) -> [real.Flat[num.Num]] = map(points, p => real.Flat { x: p.x, y: p.y })
@@ -1412,3 +1089,133 @@ fn character_seen(me: script.ScriptEngine, slot: int, from: vec.V3) -> bool {
 	script.point(o, from)
 	return script.ask(me, script.SIGHT, o)!=0
 }
+
+// Parts of a save that C++ writes and reads.
+const SCRIPTS = 0
+
+const NATIVE = 1
+const HOST = 2
+const SCRIPT_DATA = 3
+
+fn archive_part(g: game.Game, a: archive.Archive, which: int) {
+	let me = pairs.the(g.core.script)
+	let o: [long] = [which, a.writing ? 1 : 0, a.format_version, a.native_timers, archive.left(a)]
+	if a.writing {
+		let n = script.ask(me, script.PART, o)
+		if n<0 {
+			a.ok = false
+			return
+		}
+		let words = array(int(n+7)/8, long(0))
+		script.ask(me, script.BYTES, words)
+		for i in 0..int(n) { push(a.data, int(words[i/8]>>(8*(i%8))&255)) }
+		return
+	}
+	for i in 0..(archive.left(a)+7)/8 {
+		var v: u64 = 0
+		for k in 0..min(8, archive.left(a)-8*i) { v = v|u64(a.data[a.at+8*i+k])<<8*k }
+		push(o, unchecked(long(v)))
+	}
+	let used = script.ask(me, script.PART, o)
+	if used<0 {
+		a.ok = false
+		return
+	}
+	a.at += int(used&0xFFFFFFFF)
+	a.native_timers = int(used>>32)
+}
+
+fn map_fields_field_runs(values: [int]) -> [int] = engine_fields.runs(values)
+
+fn map_fields_field_count(b: map_fields.FieldBoard) { engine_fields.count(_field(b), b.values, b.live) }
+
+
+fn system_registration_touch_save_pools(g: game.Game, me: system_registration.SystemRegistration) -> int = 0
+
+fn system_registration_serialize_state(g: game.Game, me: system_registration.SystemRegistration, a: archive.Archive) -> bool {
+	archive_part(g, a, HOST)
+	return a.ok
+}
+
+fn native_serialize(g: game.Game, me: native.NativeModules, a: archive.Archive) -> bool {
+	archive_part(g, a, NATIVE)
+	return a.ok
+}
+
+// A match without scripts and modules has nothing to say here.
+fn _hash_part(g: game.Game, h: digest.Hasher, which: int) { if g.core.script!=none { h.at = script.ask(pairs.the(g.core.script), script.HASH, [which, h.at]) } }
+
+fn native_native_modules_hash(g: game.Game, me: native.NativeModules, h: digest.Hasher) { _hash_part(g, h, NATIVE) }
+
+fn system_registration_hash_state(g: game.Game, me: system_registration.SystemRegistration, h: digest.Hasher) { _hash_part(g, h, HOST) }
+
+fn script_engine_script_store_hash(g: game.Game, h: digest.Hasher) { _hash_part(g, h, SCRIPTS) }
+
+fn perks_sound_perk_player(h: perks.PerkHand) -> bool = engine_perks.sound_player(_perk_hand(h))
+
+fn perks_sound_summons(state: [long]) -> bool = engine_summons.sound(state)
+
+fn _sound_seats(s: vehicle_seats.VehicleSeatState) -> bool {
+	if len(s.occupants)>MOST_SEATS||s.team<0||s.last_request<0 { return false }
+	let who: [long] = []
+	for k in keys(s.occupants) {
+		if k<=0||s.occupants[k]<=0 { return false }
+		push(who, s.occupants[k])
+	}
+	sort(who)
+	for i in 1..len(who) { if who[i]==who[i-1] { return false } }
+	return true
+}
+
+const MOST_SEATS = 32
+
+fn vehicles_valid(d: vehicles.VehicleDrive) -> bool {
+	let s = d.controller
+	let state = [s.position.x, s.position.y, s.position.z, s.velocity.x, s.velocity.y, s.velocity.z, s.yaw, s.yaw_rate, s.pitch, s.roll, s.steer, s.rpm, s.airspeed, s.sink, s.long_accel, s.track_left, s.track_right]
+	let words: [long] = [long(s.gear), s.shift_until, s.slip_mask, s.last_tick, s.grounded ? 1 : 0, s.drifting ? 1 : 0, s.stalled ? 1 : 0, s.initialized ? 1 : 0]
+	return engine_vehicle.sound_state(state, words)&&_sound_seats(d.seats)&&vehicle_controllers.valid(d.pilot)&&d.deck>=-1
+}
+
+fn _bits(flags: [bool]) -> int {
+	var v = 0
+	for i in 0..len(flags) { if flags[i] { v = v|1<<i } }
+	return v
+}
+
+fn vehicles_hash_vehicles(g: game.Game, h: digest.Hasher, decks: bool) {
+	let list = pools.by_index(g.vehicle_drive)
+	digest.narrow(h, len(list))
+	for e in list {
+		let c = pools.get(g.vehicle_drive, e)
+		let s = c.controller
+		digest.entity(h, e)
+		digest.entity(h, c.driver)
+		digest.narrow(h, c.player)
+		digest.narrow(h, c.door_until)
+		if decks { digest.signed_narrow(h, c.deck) }
+		digest.point(h, s.position)
+		digest.point(h, s.velocity)
+		for v in [s.yaw, s.yaw_rate, s.pitch, s.roll, s.steer, s.rpm, s.airspeed, s.sink, s.long_accel, s.track_left, s.track_right] { digest.number(h, v) }
+		digest.signed_narrow(h, s.gear)
+		digest.narrow(h, s.shift_until)
+		digest.narrow(h, s.slip_mask)
+		digest.narrow(h, s.last_tick)
+		digest.narrow(h, _bits([s.grounded, s.drifting, s.stalled, s.initialized, c.autopilot, c.locked]))
+		for v in [c.pilot.throttle, c.pilot.brake, c.pilot.steer] { digest.number(h, v) }
+		digest.narrow(h, _bits([c.pilot.handbrake, c.pilot.shift_up, c.pilot.shift_down]))
+		if c.seats.initialized||len(c.seats.occupants)>0 {
+			let a = archive.writer()
+			persistence.io_seats(a, c.seats)
+			digest.written(h, a.data)
+		}
+	}
+}
+
+fn archive_of_text(s: str) -> archive.Archive {
+	let data: [u8] = []
+	for b in s { push(data, b) }
+	return archive.reader(data)
+}
+
+fn script_engine_tick(g: game.Game, me: script.ScriptEngine) { script.ask(me, script.TICK, []) }
+fn script_engine_flush(g: game.Game, me: script.ScriptEngine) { script.ask(me, script.FLUSH, []) }

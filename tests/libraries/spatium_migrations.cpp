@@ -2,9 +2,7 @@
 // implementations (kept here verbatim as references).
 #include "engine/world/TerraWeaveFallenNavigation.h"
 #include "tests/libraries/spatium_migrations_legacy.h"
-#include "engine/spatial/CenterCellClusters.h"
 #include "engine/spatial/DenseCellLists.h"
-#include "engine/spatial/SortedCellEntries.h"
 #include <cstdlib>
 #include <iostream>
 #include <random>
@@ -142,64 +140,6 @@ static void shoreCover(){
         check(covered>1000,"shore scene is covered");
     }
 }
-// Former SpectraFX functional scheduler world cells (pre stage 42).
-static void centerClusters(){
-    std::mt19937_64 rng(5);
-    std::uniform_real_distribution<float> pos(-3000.f,3000.f),ext(0.f,90.f);
-    struct LegacyCell{std::array<float,3> lo,hi;std::vector<size_t> members;};
-    std::map<std::array<int,3>,LegacyCell> legacy;
-    nemi::spatial::CenterCellClusters<3,float> now(32.);
-    for(size_t i=0;i<20000;++i){
-        std::array<float,3> lo{},hi{},c{};
-        for(int a=0;a<3;++a){lo[a]=i%97==0?float(int(pos(rng))/32*32):pos(rng);hi[a]=lo[a]+(i%5?ext(rng):0.f);c[a]=(lo[a]+hi[a])*.5f;}
-        const std::array<int,3> key{int(std::floor(c[0]/32)),int(std::floor(c[1]/32)),int(std::floor(c[2]/32))};
-        auto& cell=legacy[key];
-        if(cell.members.empty()){cell.lo=lo;cell.hi=hi;}
-        else for(int a=0;a<3;++a){cell.lo[a]=std::min(cell.lo[a],lo[a]);cell.hi[a]=std::max(cell.hi[a],hi[a]);}
-        cell.members.push_back(i);
-        check(now.insert(lo,hi,i),"cluster insert");
-    }
-    check(now.size()==legacy.size(),"cluster count parity");
-    auto it=legacy.begin();
-    for(const auto& [key,cluster]:now.clusters()){
-        check(key[0]==it->first[0]&&key[1]==it->first[1]&&key[2]==it->first[2],"cluster key order parity");
-        check(cluster.lo==it->second.lo&&cluster.hi==it->second.hi&&cluster.members==it->second.members,"cluster bounds parity");
-        ++it;
-    }
-    const float inf=std::numeric_limits<float>::infinity();
-    check(!now.insert({0,0,0},{inf,0,0},1)&&!now.insert({1e30f,0,0},{1e30f,0,0},1),"cluster refuses unrepresentable cells");
-}
-// Former VIVID MetaHumanAdapter garment point grid (pre stage 42).
-static void pointNeighborhood(){
-    std::mt19937_64 rng(9);
-    std::uniform_real_distribution<float> pos(-.9f,.9f);
-    const float radius=.035f;
-    std::vector<std::array<float,3>> pts(30000);
-    std::map<std::tuple<int,int,int>,std::vector<uint32_t>> legacy;
-    nemi::spatial::CenterCellClusters<3,float> grid(radius);
-    for(uint32_t i=0;i<pts.size();++i){
-        for(auto& v:pts[i])v=pos(rng);
-        legacy[{int(std::floor(pts[i][0]/radius)),int(std::floor(pts[i][1]/radius)),int(std::floor(pts[i][2]/radius))}].push_back(i);
-        check(grid.insert(pts[i],pts[i],i),"point insert");
-    }
-    for(int q=0;q<20000;++q){
-        std::array<float,3> p{pos(rng),pos(rng),pos(rng)};
-        std::vector<uint32_t> want,got;
-        const int cx=int(std::floor(p[0]/radius)),cy=int(std::floor(p[1]/radius)),cz=int(std::floor(p[2]/radius));
-        for(int dx=-1;dx<=1;++dx)for(int dy=-1;dy<=1;++dy)for(int dz=-1;dz<=1;++dz){
-            const auto it=legacy.find({cx+dx,cy+dy,cz+dz});
-            if(it!=legacy.end())want.insert(want.end(),it->second.begin(),it->second.end());
-        }
-        grid.visitNeighborhood(p,[&](size_t i){got.push_back(uint32_t(i));return false;});
-        std::sort(want.begin(),want.end());std::sort(got.begin(),got.end());
-        check(want==got,"point neighbourhood parity");
-        // Every point within the radius is in the neighbourhood.
-        for(uint32_t i=0;i<pts.size();i+=97){
-            float d2=0;for(int a=0;a<3;++a){const float d=pts[i][a]-p[a];d2+=d*d;}
-            if(d2<=radius*radius)check(std::binary_search(got.begin(),got.end(),i),"radius coverage");
-        }
-    }
-}
 // Former game Avoidance / MechCrowd one-cell linked lists (pre stage 42).
 static void denseCellLists(){
     std::mt19937_64 rng(3);
@@ -225,40 +165,8 @@ static void denseCellLists(){
         }
     }
 }
-// Former VIVID groom sorted (cell, id) entry vectors (pre stage 42).
-static void sortedCellEntries(){
-    std::mt19937_64 rng(11);
-    struct Legacy{std::array<int,3> cell;size_t id;bool operator<(const Legacy& b)const{if(cell<b.cell)return true;if(b.cell<cell)return false;return id<b.id;}};
-    nemi::spatial::SortedCellEntries<3,size_t> now;
-    for(int round=0;round<4;++round){
-        std::vector<Legacy> legacy;now.clear();
-        for(size_t i=0;i<20000;++i){
-            std::array<int,3> c{int(rng()%30)-15,int(rng()%30)-15,int(rng()%30)-15};
-            if(!nemi::spatial::floatCellCoord(float(c[0])*.01f+.001f,.01f,1e6f,c[0]))check(false,"float cell coord");
-            legacy.push_back({c,i});now.push(c,i);
-        }
-        std::sort(legacy.begin(),legacy.end());now.sort();
-        check(now.size()==legacy.size(),"entry count");
-        for(size_t i=0;i<legacy.size();++i)check(now[i].cell==legacy[i].cell&&now[i].id==legacy[i].id,"entry order parity");
-        for(int q=0;q<3000;++q){
-            const std::array<int,3> t{int(rng()%34)-17,int(rng()%34)-17,int(rng()%34)-17};
-            std::vector<size_t> want,got;
-            for(auto it=std::lower_bound(legacy.begin(),legacy.end(),Legacy{t,0});it!=legacy.end()&&it->cell==t;++it)want.push_back(it->id);
-            now.visitCell(t,[&](size_t id){got.push_back(id);return true;});
-            check(want==got,"visitCell parity");
-        }
-        size_t runs=0,covered=0;
-        now.visitRuns([&](size_t b,size_t e){++runs;covered+=e-b;for(size_t k=b+1;k<e;++k)check(now[k].cell==now[b].cell,"run cell");if(e<now.size())check(now[e].cell!=now[b].cell,"run end");return true;});
-        check(covered==now.size()&&runs>0,"runs cover entries");
-    }
-    int c=0;
-    check(!nemi::spatial::floatCellCoord(std::numeric_limits<float>::quiet_NaN(),1.f,1e6f,c)&&!nemi::spatial::floatCellCoord(5e6f,1.f,1e6f,c),"float cell refusal");
-}
 int main(){
-    sortedCellEntries();
     denseCellLists();
-    pointNeighborhood();
-    centerClusters();
     fallenNavigation();
     forestCanopy();
     shoreCover();

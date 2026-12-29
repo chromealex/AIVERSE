@@ -1,0 +1,91 @@
+// The map at the start of a match, in the order that saves and checksums know: ground, riches, players, units, roads, regions, waves, land.
+use game/dungeon_setup
+use game/game_data
+use game/ground_setup
+use game/match_start as start
+use game/num
+use game/num_packet
+use game/pairs
+use game/people_setup
+use game/planet_setup
+use game/pools
+use game/route_setup
+use game/rule_book as book
+use game/rules_match
+use game/things_setup
+use packet
+use rules_doc
+use rules_game
+use rules_packets
+
+fn _victory(s: start.Start) -> ! {
+	let own = start.part(s, "victory")
+	let to = packet.new_packet()
+	rules_packets.put_victory_rules(s.r.b, to, s.read.victory)
+	let usual = rules_packets.take_victory_rules(packet.opened(to.n), num.one())
+	pairs.the(s.g.state).victory = rules_match.victory_rules(start.has_part(s, "victory") ? rules_game.load_victory(s.r.b, own, usual)? : usual)
+	return
+}
+
+const _GRID = 0
+const _MESH = 1
+const _MIXED = 2
+
+// A map may move units in its own way: flow fields for hordes, another search of ways.
+fn _movement(s: start.Start) -> ! {
+	let j = start.part(s, "movement")
+	let m = start.rules_of(s).movement
+	let flow = book.at(s.r, j, "flowField")
+	if book.is_object(s.r, flow) {
+		let to = packet.new_packet()
+		rules_packets.put_flow_field_rules(s.r.b, to, s.read.movement.flow)
+		let own = rules_packets.take_flow_field_rules(packet.opened(to.n), num.one())
+		rules_game.load_flow_field_rules(s.r.b, flow, own, "map movement.flowField")?
+		m.flow = rules_match.flow_field_rules(own)
+	}
+	if book.has_key(s.r, j, "blockedGoals") {
+		let goal = book.word(s.r, j, "blockedGoals", "")
+		if goal!="nearest"&&goal!="search" { fail("map movement.blockedGoals: expected 'nearest' or 'search'") }
+		m.blocked_goal_nearest = goal=="nearest"
+	}
+	if book.has_key(s.r, j, "pathfinding") {
+		m.path_mode = match book.word(s.r, j, "pathfinding", "") {
+			"grid" => _GRID
+			"navmesh" => _MESH
+			"composite" => _MIXED
+			"hybrid" => _MIXED
+			_ => -1
+		}
+		if m.path_mode<0 { fail("map movement.pathfinding: expected 'grid', 'navmesh' or 'composite' ('hybrid' is its deprecated name)") }
+	}
+	let mixed = book.at(s.r, j, "hybrid")
+	if book.is_object(s.r, mixed) { m.hybrid_maze_ratio = num.within(book.number(s.r, mixed, "mazeRatio", m.hybrid_maze_ratio)?, num.ratio(1, 100), num.one()) }
+	if flow.row>=0&&!book.is_object(s.r, flow) { fail("map movement.flowField: expected an object") }
+	return
+}
+
+// `hosted`: the match runs beside systems of a host, which has a world of its own; the grid is flat there.
+// Returns the entity for each entry of map "entities", nobody where there is none.
+fn setup(s: start.Start, hosted: bool) -> [pools.Entity]! {
+	if book.is_object(s.r, start.part(s, "world"))&&!hosted { planet_setup.setup(s)? } else { ground_setup.flat(s)? }
+	ground_setup.riches(s)?
+	let painted = ground_setup.regions(s)
+	_victory(s)?
+	_movement(s)?
+	people_setup.seats(s.g)
+	people_setup.economies(s)?
+	people_setup.fog(s)
+	people_setup.counts(s)
+	people_setup.first_units(s)?
+	let placed = things_setup.entities(s)?
+	things_setup.roads(s, placed)?
+	things_setup.colliders_built(s)
+	route_setup.setup(s, placed)?
+	things_setup.regions(s, painted)?
+	things_setup.waves(s)?
+	dungeon_setup.setup(s)?
+	let rules_ = start.rules_of(s)
+	if rules_.advanced_effects { dungeon_setup.abilities(s)? }
+	if rules_.building_storage { things_setup.goods(s, placed)? }
+	return placed
+}

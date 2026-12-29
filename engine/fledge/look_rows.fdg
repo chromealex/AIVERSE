@@ -1,0 +1,241 @@
+// What the shader of models gets of a material: its numbers in rows of four and its pictures (model_draw.fdg has the other side).
+use drawn_model
+use material_match
+use model_draft
+use subsurface
+
+const ROW = 40 // numbers of any material: nine rows and one of the eye
+const DEEP_ROW = 60 // with five more rows of light inside it
+
+// The six pictures of a material, in the order of their slots, which begin at 1.
+enum Slot { Colour, Metal, Normal, Occlusion, Glow, Team }
+
+fn slot_number(s: Slot) -> int {
+	return match s {
+		Slot.Colour => 0
+		Slot.Metal => 1
+		Slot.Normal => 2
+		Slot.Occlusion => 3
+		Slot.Glow => 4
+		Slot.Team => 5
+	}
+}
+
+fn _index(l: drawn_model.Look, s: Slot) -> int {
+	return match s {
+		Slot.Colour => l.picture
+		Slot.Metal => l.metal_picture
+		Slot.Normal => l.normals
+		Slot.Occlusion => l.occlusion_picture
+		Slot.Glow => l.glow_picture
+		Slot.Team => l.team_picture
+	}
+}
+
+// A picture that the run `made` of a graph has filled, or one of a file. A picture of another run is not shown.
+fn picture_at(m: drawn_model.Model, index: int, made: u64) -> drawn_model.Picture? {
+	if index<0||index>=len(m.pictures) { return none }
+	let p = m.pictures[index]
+	return p.retired||p.made!=0&&p.made!=made ? none : p
+}
+
+fn picture(m: drawn_model.Model, l: drawn_model.Look, s: Slot) -> drawn_model.Picture? {
+	let i = slot_number(s)
+	if let p = picture_at(m, _index(l, s), i<len(l.made) ? l.made[i] : 0) { return p.heights||p.two_numbers&&s!=Slot.Normal ? none : p }
+	return none
+}
+
+// Its texture, or `other`.
+fn card(m: drawn_model.Model, l: drawn_model.Look, s: Slot, other: int) -> int {
+	if let p = picture(m, l, s) { return p.card!=0 ? p.card : other }
+	return other
+}
+
+// Where the shape is cut out of the colour, as sharp as in the file; 0: nowhere.
+fn cover(m: drawn_model.Model, l: drawn_model.Look) -> int {
+	if let p = picture(m, l, Slot.Colour) { return p.cover }
+	return 0
+}
+
+// The picture `i` of the graph of the material.
+fn graph_card(m: drawn_model.Model, l: drawn_model.Look, i, other: int) -> int {
+	if i<0||i>=4||i>=len(l.graph_pictures) { return other }
+	if let p = picture_at(m, l.graph_pictures[i], i<len(l.graph_made) ? l.graph_made[i] : 0) {
+		if p.two_numbers||p.heights||p.card==0 { return other }
+		if let g = l.graph { if (g.linear>>i)&1!=0&&!p.linear { return other } }
+		return p.card
+	}
+	return other
+}
+
+fn is_linear(m: drawn_model.Model, l: drawn_model.Look, s: Slot) -> bool {
+	if let p = picture(m, l, s) { return p.card!=0&&p.linear }
+	return false
+}
+
+fn two_numbers(m: drawn_model.Model, l: drawn_model.Look) -> bool {
+	if let p = picture(m, l, Slot.Normal) { return p.card!=0&&p.two_numbers }
+	return false
+}
+
+// ---- Light inside
+
+fn _scatters(l: drawn_model.Look) -> bool {
+	if let g = l.graph { return g.scatters }
+	return false
+}
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+// What the material says about light inside it: its block, or the older numbers of it, or a graph.
+fn inside(l: drawn_model.Look) -> subsurface.Block {
+	if l.light==drawn_model.Light.Plain { return subsurface.plain() }
+	if l.block.mode!=subsurface.Mode.None { return l.block }
+	var b = subsurface.plain()
+	if l.light==drawn_model.Light.Real { b = subsurface.from_old(l.through, l.scatter, l.scatter_colour, l.scatter_wide, l.scatter_deep) }
+	if l.light==drawn_model.Light.Skin&&_finite(l.human.x)&&l.human.x>0.0 {
+		let amount: f32 = min(l.human.x, 1.0)
+		if let skin = subsurface.preset("skin") {
+			b = skin
+			b.strength *= amount
+			b.wrap = clamp(b.wrap*amount, 0.0, 1.0)
+		}
+	}
+	if b.mode==subsurface.Mode.None&&_scatters(l) {
+		b = subsurface.plain()
+		b.mode = subsurface.Mode.Thin
+	}
+	return b
+}
+
+// The shader has to have that part.
+fn has_inside(l: drawn_model.Look) -> bool {
+	let b = inside(l)
+	return b.mode!=subsurface.Mode.None&&(b.strength>0.0||b.thin>0.0||_scatters(l))
+}
+
+// The slot with the thickness: 0 none, 1 that of occlusion, 2 that of metal and roughness.
+fn _thickness_slot(l: drawn_model.Look, b: subsurface.Block) -> int {
+	if b.picture<0 { return 0 }
+	if b.picture==l.occlusion_picture { return 1 }
+	if b.picture==l.metal_picture { return 2 }
+	return l.occlusion_picture<0 ? 1 : 0
+}
+
+// It has the slot of occlusion for itself.
+fn _instead_of_occlusion(l: drawn_model.Look, b: subsurface.Block) -> bool = b.picture>=0&&l.occlusion_picture<0&&b.picture!=l.metal_picture
+
+// What stands in the slot of occlusion.
+fn occlusion_card(m: drawn_model.Model, l: drawn_model.Look, other: int) -> int {
+	if !_instead_of_occlusion(l, l.block) { return card(m, l, Slot.Occlusion, other) }
+	if let p = picture_at(m, l.block.picture, 0) { return p.card!=0 ? p.card : other }
+	return other
+}
+
+// ---- Rows
+
+fn light_number(l: drawn_model.Light) -> f32 {
+	return match l {
+		drawn_model.Light.Real => 0.0
+		drawn_model.Light.Plain => 1.0
+		drawn_model.Light.Skin => 2.0
+		drawn_model.Light.Eye => 3.0
+		drawn_model.Light.Hair => 4.0
+		drawn_model.Light.Cloth => 5.0
+	}
+}
+
+fn team_number(t: model_draft.Team) -> f32 {
+	return match t {
+		model_draft.Team.None => 0.0
+		model_draft.Team.Tint => 1.0
+		model_draft.Team.Mask => 2.0
+		model_draft.Team.BaseAlpha => 3.0
+		model_draft.Team.VertexAlpha => 4.0
+	}
+}
+
+// Four rows: colour; glow and how far its shadow spreads; metal, roughness, bumps, occlusion; edge of the mask, team, its strength, flags.
+fn _surface(m: drawn_model.Model, l: drawn_model.Look, out: [f32]) {
+	out[0] = l.colour.x
+	out[1] = l.colour.y
+	out[2] = l.colour.z
+	out[3] = l.colour.w
+	out[4] = l.glow.x*l.glow_strength
+	out[5] = l.glow.y*l.glow_strength
+	out[6] = l.glow.z*l.glow_strength
+	out[7] = _finite(l.shadow_spread) ? clamp(l.shadow_spread, 0.0, 1.0) : 0.0
+	out[8] = l.metal
+	out[9] = l.rough
+	out[10] = l.bumps
+	out[11] = l.occlusion
+	// Below 0: only the soft edge that the material with the mask leaves out.
+	let edge: f32 = l.alpha==model_draft.Alpha.Blend&&l.fringe&&l.cutoff>0.0 ? -min(l.cutoff, 1.0) : 0.0
+	out[12] = l.alpha==model_draft.Alpha.Mask ? l.cutoff : edge
+	out[13] = team_number(l.team)
+	out[14] = l.team_strength
+	let shade = l.own_shade ? (l.back_shade ? 6 : 2) : 0
+	let linear = (is_linear(m, l, Slot.Glow) ? 8 : 0)+(is_linear(m, l, Slot.Colour) ? 16 : 0)
+	out[15] = f32((l.vertex_colours ? 1 : 0)+shade+linear+(two_numbers(m, l) ? 32 : 0))
+}
+
+// Three rows: where the pictures lie; their turn, the kind of light and two numbers of it; its colour.
+fn _lit(l: drawn_model.Look, out: [f32]) {
+	out[16] = l.uv_at.x
+	out[17] = l.uv_at.y
+	out[18] = l.uv_size.x
+	out[19] = l.uv_size.y
+	out[20] = l.uv_turn
+	out[21] = light_number(l.light)
+	let real = l.light==drawn_model.Light.Real
+	let plain = l.light==drawn_model.Light.Plain
+	out[22] = real ? clamp(l.scatter, 0.0, 1.0) : plain ? l.fixed_shade.x : l.human.x
+	out[23] = real ? clamp(l.scatter_wide, 0.0, 1.0) : plain ? l.fixed_shade.y : l.human.y
+	out[24] = real ? l.scatter_colour.x : l.fixed_light.x
+	out[25] = real ? l.scatter_colour.y : l.fixed_light.y
+	out[26] = real ? l.scatter_colour.z : l.fixed_light.z
+	out[27] = plain ? l.fixed_light.w : material_match.thin_and_deep(l.through, l.scatter_deep)
+}
+
+fn _put(out: [f32], at: int, v: vec4) {
+	out[at] = v.x
+	out[at+1] = v.y
+	out[at+2] = v.z
+	out[at+3] = v.w
+}
+
+// What a draw changes in the rows of its material.
+struct Extra {
+	grains: vec4? // the draw is one of the two materials of grains
+	snow: f32 // 0 to 1, how much lies on what is outside
+	reveal, reveal_axis: vec4 // cuts a hole for the hero behind a wall; w=0: does not
+}
+
+// Writes the rows and gives how many numbers the shader gets: ROW or DEEP_ROW.
+fn row(m: drawn_model.Model, l: drawn_model.Look, e: Extra, out: [f32]) -> int {
+	for i in 0..DEEP_ROW { out[i] = 0.0 }
+	_surface(m, l, out)
+	_lit(l, out)
+	if e.reveal.w>0.0 {
+		_put(out, 28, e.reveal)
+		_put(out, 32, e.reveal_axis)
+	}
+	_put(out, 36, l.eye)
+	if let g = e.grains {
+		_put(out, 36, g)
+		if g.z<0.0 { out[15] = f32(int(out[15])&~6) }
+	} else if l.light==drawn_model.Light.Real&&e.snow>0.0&&_finite(e.snow) {
+		// Such a material has no eye: -2 says that this row is snow.
+		out[36] = min(e.snow, 1.0)
+		out[37] = 1.0
+		out[38] = -2.0
+		out[39] = -2.0
+	}
+	if !has_inside(l) { return ROW }
+	let b = inside(l)
+	let deep = array(20, f32(0.0))
+	subsurface.pack(b, _thickness_slot(l, b), deep)
+	for i in 0..20 { out[ROW+i] = deep[i] }
+	if _instead_of_occlusion(l, b) { out[11] = 0.0 }
+	return DEEP_ROW
+}

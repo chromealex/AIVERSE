@@ -129,7 +129,7 @@ fn run_lane_walk(g: game.Game, e: pools.Entity, unused: components.Order) -> boo
 		// barriers on the lane stop hostile walkers; each walker that runs into one damages it and is spent
 		let blocked: [bool] = [false]
 		let me = g.owner.data[pools.row(g.owner, e)].player
-		map_grid.query26(g, gs.hash_, g.transform.data[tr].pos, num.of(2), p1 => _step(g, blocked, me, tr, u, e, p1))
+		map_grid.query(g, gs.hash_, g.transform.data[tr].pos, num.of(2), p1 => _step(g, blocked, me, tr, u, e, p1))
 		if blocked[0] {
 			let result = false
 			drop_offset(g, offset)

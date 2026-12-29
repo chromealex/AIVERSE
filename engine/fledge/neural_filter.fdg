@@ -1,0 +1,116 @@
+// A network that makes a picture from a picture (upscaling, taking noise away), over pictures of any size: they are cut into square tiles with a rim
+// around each, so that the memory of a run stays the same. The model takes [1, 3, H, W], red, green and blue from 0 to 1, and gives [1, 3, s*H, s*W].
+// Alpha is stretched as in a plain change of size.
+use neural_model as net
+use neural_onnx
+use neural_picture as pictures
+use neural_plan as plans
+use neural_session as sessions
+
+struct Picture {
+	wide, high: int
+	pixels: [u8] // red, green, blue, alpha
+}
+
+struct Filter {
+	session: sessions.Session
+	input, output: str
+	tile, rim: int
+	scale: int
+	tiles: int // of the last picture
+}
+
+const TILE = 128
+const RIM = 8 // at least as far as the network looks
+
+// Pictures whose bytes one array holds.
+fn _sized(wide, high: long) -> bool = wide>0&&high>0&&high<=2147483647&&wide<=2147483647/4/high
+
+fn sound(p: Picture) -> bool = _sized(p.wide, p.high)&&len(p.pixels)==p.wide*p.high*4
+
+fn resized(p: Picture, wide, high: int) -> Picture? {
+	if !sound(p)||!_sized(wide, high) { return none }
+	let out = Picture { wide, high, pixels: array(wide*high*4, 0) }
+	pictures.resize(out.pixels, wide, high, p.pixels, p.wide, p.high)
+	return out
+}
+
+// How near red, green and blue of two pictures are, in dB; 0 for pictures of two sizes.
+fn closeness(a, b: Picture) -> f64 = a.wide!=b.wide||a.high!=b.high||!sound(a)||!sound(b) ? 0.0 : pictures.closeness(a.pixels, b.pixels)
+
+// Of `o` the shapes are set here.
+fn open(m: net.Model, tile, rim: int, o: sessions.Options) -> Filter! {
+	if len(m.inputs)!=1||len(m.outputs)==0 { fail("image model needs one input and one output") }
+	let into = m.inputs[0].shape
+	if len(into)!=4||into[1]!=3&&into[1]!=-1 { fail("image model input must be [1, 3, H, W]") }
+	if tile<=0||rim<0 { fail("tile size must be positive") }
+	let side = long(tile)+2*long(rim)
+	o.shapes = [plans.Given { name: m.inputs[0].name, shape: [1, 3, side, side] }]
+	let session = sessions.open(m, o)?
+	let out = sessions.output_shape(session, m.outputs[0].name)??[]
+	if len(out)!=4||out[1]!=3||out[2]!=out[3]||out[2]%side!=0 {
+		sessions.close(session)
+		fail("image model output must be [1, 3, s*H, s*W]")
+	}
+	return Filter { session, input: m.inputs[0].name, output: m.outputs[0].name, tile, rim, scale: int(out[2]/side), tiles: 0 }
+}
+
+fn close(f: Filter) { sessions.close(f.session) }
+
+fn apply(f: Filter, p: Picture) -> Picture! {
+	let s = f.scale
+	let side = f.tile+2*f.rim
+	if !sound(p)||!_sized(long(p.wide)*s, long(p.high)*s) { fail("bad image") }
+	let out = resized(p, p.wide*s, p.high*s)??p
+	let x: [f32] = array(3*side*side, 0.0)
+	f.tiles = 0
+	var top = 0
+	while top<p.high {
+		var left = 0
+		while left<p.wide {
+			pictures.take(x, p.pixels, p.wide, p.high, left-f.rim, top-f.rim, side)
+			sessions.give(f.session, f.input, x)
+			sessions.run(f.session)?
+			let wide = min(f.tile, p.wide-left)*s
+			let high = min(f.tile, p.high-top)*s
+			pictures.put(out.pixels, sessions.taken(f.session, f.output), out.wide, left*s, top*s, wide, high, side*s, f.rim*s)
+			f.tiles += 1
+			left += f.tile
+		}
+		top += f.tile
+	}
+	return out
+}
+
+fn from_file(file: [u8]) -> Picture? {
+	if let head = pictures.ppm(file) {
+		if !_sized(head.wide, head.high) { return none }
+		let p = Picture { wide: head.wide, high: head.high, pixels: array(head.wide*head.high*4, 0) }
+		pictures.from_ppm(p.pixels, file, head.from)
+		return p
+	}
+	return none
+}
+
+fn file_of(p: Picture) -> [u8] = sound(p) ? pictures.to_ppm(p.pixels, p.wide, p.high) : []
+
+fn _sum(p: Picture) -> u64 {
+	var h: u64 = 1469598103934665603
+	for b in p.pixels { h = unchecked((h^u64(b))*1099511628211) }
+	return h
+}
+
+test "a picture twice as large is that of C++" {
+	let m = neural_onnx.load("../../tests/neural/fixtures/upscale_x2.onnx")?
+	let sums: [u64] = []
+	for tile in [16, 25, 64] {
+		let f = open(m, tile, tile/8, sessions.options())?
+		let p = Picture { wide: 45, high: 38, pixels: [] }
+		for i in 0..45*38*4 { push(p.pixels, (i*i*7+i/180*11)%256) }
+		let large = apply(f, p)?
+		assert large.wide==90&&large.high==76&&f.tiles==((45+tile-1)/tile)*((38+tile-1)/tile)
+		push(sums, _sum(large))
+		close(f)
+	}
+	assert sums[0]==3243705112084084533&&sums[1]==14139641198162712847&&sums[2]==sums[1]
+}

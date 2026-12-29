@@ -36,19 +36,19 @@ value struct LumaChoice {
 	wide, high, samples, part: int // part: one pixel for so many of a row; 0: not at all
 }
 
-fn _none() -> LumaChoice = LumaChoice { checks: 0, rays: 0, bytes: 0, wide: 0, high: 0, samples: 0, part: 0 }
+fn nothing() -> LumaChoice = LumaChoice { checks: 0, rays: 0, bytes: 0, wide: 0, high: 0, samples: 0, part: 0 }
 
 // All lamps stay whatever a view may cost: what shrinks are samples, then pixels. `EXACT` never shrinks, it is refused.
 // `near` and `casters`: the most lamps, and those with shadows, that one place can ask.
 fn choose(quality, wide, high: int, lamps, near, casters: long, most: LumaLimits) -> LumaChoice {
-	if quality<=OFF||quality>EXACT||wide<1||high<1||wide>16384||high>16384||lamps>lamp_cells.MOST_LAMPS { return _none() }
+	if quality<=OFF||quality>EXACT||wide<1||high<1||wide>16384||high>16384||lamps>lamp_cells.MOST_LAMPS { return nothing() }
 	let own = limits(quality)
 	let checks = min(own.checks, most.checks)
 	let pixels = long(min(own.pixels, most.pixels))
 	if quality==EXACT {
 		let n = long(wide)*high
 		let asked = min(near, lamps)
-		if !most.exact||n>pixels||n*asked>checks { return _none() }
+		if !most.exact||n>pixels||n*asked>checks { return nothing() }
 		return LumaChoice { checks: n*asked, rays: n*min(casters, asked), bytes: n*40, wide: wide, high: high, samples: 0, part: 1 }
 	}
 	var samples = min(own.samples, most.samples)
@@ -61,12 +61,12 @@ fn choose(quality, wide, high: int, lamps, near, casters: long, most: LumaLimits
 		let n = long(w)*h
 		let all = n*(samples+1)*lamps
 		if n<=pixels&&all<=checks {
-			if n<64 { return _none() }
+			if n<64 { return nothing() }
 			return LumaChoice { checks: all, rays: n*samples, bytes: n*40, wide: w, high: h, samples: samples, part: part }
 		}
 		part *= 2
 	}
-	return _none()
+	return nothing()
 }
 
 // Changes the quality slowly from what whole frames take on the card.
@@ -275,12 +275,12 @@ fn row(l: lamp_cells.SceneLamp) -> LumaRow {
 		color: vec4(l.color.x, l.color.y, l.color.z, l.strength)
 		way: vec4(l.way.x, l.way.y, l.way.z, edge)
 		more: vec4(l.inner, l.weight, casts, radius)
-		id: ivec4(_low(l.key), _low(l.key>>32), kind, indirect)
+		id: ivec4(low(l.key), low(l.key>>32), kind, indirect)
 	}
 }
 
 // The lower 32 bits as they are.
-fn _low(x: u64) -> int {
+fn low(x: u64) -> int {
 	let v = long(x&0xffffffff)
 	return int(v>=0x80000000 ? v-0x100000000 : v)
 }

@@ -196,8 +196,20 @@ fn _face_towards(n: _Point) -> int {
 // The cell `dx`, `dy` from another in the frame of its face, first along x and then along y, around edges as if the cube were unfolded; -1 past a corner
 // of the cube or as far as a side.
 fn beside[T](s: CubeSphere[T], c, dx, dy: int) -> int {
+	return c<0||c>=cells(s)||abs(dx)>=s.side||abs(dy)>=s.side ? -1 : _walked(s, c, dx, dy)
+}
+
+// One of the eight cells around another, also if a face is a single cell; -1 past a corner of the cube.
+fn next_to[T](s: CubeSphere[T], c, dx, dy: int) -> int {
+	if c<0||c>=cells(s) { return -1 }
+	let at = cell_of(s, c)
+	let x = at.x+dx
+	let y = at.y+dy
+	return (x<0||x>=s.side)&&(y<0||y>=s.side) ? -1 : _walked(s, c, dx, dy)
+}
+
+fn _walked[T](s: CubeSphere[T], c, dx, dy: int) -> int {
 	let n = s.side
-	if c<0||c>=cells(s)||abs(dx)>=n||abs(dy)>=n { return -1 }
 	let at = cell_of(s, c)
 	let x = at.x+dx
 	let y = at.y+dy
@@ -263,5 +275,15 @@ test "faces meet" {
 			assert to>=0&&to!=c
 			assert any(range(0, 4), w => beside(s, to, w==0 ? 1 : (w==1 ? -1 : 0), w==2 ? 1 : (w==3 ? -1 : 0))==c)
 		}
+	}
+}
+
+test "a face of one cell has four neighbours" {
+	let s = sphere(1, real.Fix { raw: 0 })
+	for c in 0..6 {
+		assert beside(s, c, 1, 0)==-1&&next_to(s, c, 1, 1)==-1&&next_to(s, c, 0, 0)==c
+		let around = [next_to(s, c, 1, 0), next_to(s, c, -1, 0), next_to(s, c, 0, 1), next_to(s, c, 0, -1)]
+		sort(around)
+		for k in 0..4 { assert around[k]>=0&&around[k]!=c&&(k==0||around[k]!=around[k-1]) }
 	}
 }

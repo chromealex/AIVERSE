@@ -1,0 +1,291 @@
+// The host of a match of people: the people of the players, what flies, lies about and drives, the solid world, and the rules. It plays in the
+// world of a match (game.Game), beside the systems of a grid or without them. actor.fdg builds it and runs its tick.
+use game/actor_bots
+use game/actor_gear
+use game/actor_land
+use game/actor_modes
+use game/actor_people
+use game/actor_regions
+use game/actor_rules
+use game/actor_standing
+use game/actor_vehicles
+use game/game
+use game/host_systems
+use game/num
+use game/pairs
+use game/pools
+use game/projectile_data
+use game/projectile_program
+use game/simulation
+use game/events
+use game/vec
+use match_people as m
+use space
+use world_solids
+
+const MOST_SHOTS = 256
+const MOST_THINGS = 256
+const MOST_CARS = 32
+const CAR_HEALTH = 500
+
+// Names of solids: houses of the map, turned boxes, buildings of the grid by the index of their entity.
+const HOUSES: long = 1073741824
+const TURNED: long = 1342177280
+const BUILDINGS: long = 1610612736
+const BUILDINGS_END: long = 1879048192
+const UNITS: long = 2147483648 // with the index of a unit: what a shot has hit
+const BLADES: long = 4294967296 // with the index of a unit: what a blade has hit
+
+const SPRINT = 16 // of the keys
+const HOST_EVENTS = 16384 // beside a grid the events of the host begin here
+
+// How the columns of a shot lie is said by match_people.fdg (F_EXPIRES and on).
+const SHOT = 12
+const SHOT4 = 32
+const SHOT1 = 129
+
+struct Shot {
+	n: [num.Num]
+	w: [int]
+	b: [u8]
+	program: projectile_program.State
+	speed: [num.Num] // one, that of a programmed shot
+	target: pools.Entity
+}
+
+struct Lying {
+	id: long
+	pos: vec.V3
+	kind, count, ammo, reserve, extras: int
+}
+
+struct Cars { // rows as match_people.fdg has them
+	owner: [pools.Entity]
+	n: [num.Num]
+	w: [int]
+	b: [u8]
+}
+
+struct Frame {
+	tick: long
+	people: actor_people.Crowd
+}
+
+// A house of the map: where it is, its door, flights of stairs and halls.
+struct House {
+	low, high, door: vec.V3
+	stairs, halls: [vec.V3] // in twos
+}
+
+struct Host {
+	g: game.Game
+	rules: actor_rules.Rules
+	flights: [projectile_data.ProjectileFlight] // of each weapon
+	content: u64
+	// Lists of the rules for match_people.fdg.
+	whole, guns: [long]
+	numbers, gun, ladders, sites, spawns: [num.Num]
+	blows: [long]
+	bots: [u8]
+	nobody: [u8] // in place of `bots` in a race: its bots do not walk
+	teams: [int]
+	// The match.
+	people: actor_people.Crowd
+	who: [pools.Entity]
+	gear: [actor_gear.Loadout] // empty without the rules
+	shots: pools.Pool[Shot]
+	things: pools.Pool[Lying]
+	cars: Cars
+	past: [Frame]
+	state: [int] // number of the round, who has won
+	next: [long] // of the next thing that gets a number
+	round: [num.Num]
+	round4: [int]
+	round1: [u8]
+	hurt_by, hurt_with: [u8]
+	// The world that does not move.
+	solids: world_solids.Solids[num.Num]
+	made: [u64] // the next number for a solid
+	houses: [House]
+	soft: {long: num.Num} // solids that a shot can go through, and how hard they are
+	first_things: [Lying]
+	first_cars: Cars
+	// Beside a grid.
+	shared: host_systems.SharedMatch?
+	hits: [host_systems.GridHit]
+	buildings: {long: pools.Entity}
+	harms: [int] // the kind of damage of each weapon there
+	last: actor_standing.Standing? // the rules and the match of the last one standing
+	rides: actor_vehicles.Rides // cars with a type, and the race
+	minds: actor_bots.Bots? // players of the computer that think
+	modes: actor_modes.Modes? // ways of moving
+	land: actor_land.Land? // of a world that comes in pieces
+	regions: actor_regions.Regions? // of a large world: who owns what, and what sleeps
+	pace: [long] // of the last tick: its number, bots near, farther and far from players, thoughts, thoughts put off
+}
+
+// ---- space ----
+
+fn three(v: vec.V3) -> space.Three[num.Num] = space.Three { x: v.x, y: v.y, z: v.z }
+fn v3(x, y, z: num.Num) -> vec.V3 = vec.V3 { x, y, z }
+fn of_three(v: space.Three[num.Num]) -> vec.V3 = vec.V3 { x: v.x, y: v.y, z: v.z }
+fn up(y: num.Num) -> vec.V3 = vec.V3 { x: num.zero(), y, z: num.zero() }
+fn sides(low, high: vec.V3) -> world_solids.Sides[num.Num] = world_solids.Sides { low: three(low), high: three(high) }
+fn low_of(a, b: vec.V3) -> vec.V3 = v3(num.least(a.x, b.x), num.least(a.y, b.y), num.least(a.z, b.z))
+fn high_of(a, b: vec.V3) -> vec.V3 = v3(num.most(a.x, b.x), num.most(a.y, b.y), num.most(a.z, b.z))
+
+fn put_box(h: Host, id: long, low, high: vec.V3) -> bool {
+	h.made[0] += 1
+	return world_solids.put(h.solids, id, sides(low, high), h.made[0])
+}
+
+fn blocked(h: Host, low, high: vec.V3) -> bool = world_solids.blocked(h.solids, sides(low, high))
+fn cast(h: Host, from, way, half: vec.V3) -> world_solids.Hit[num.Num]? = world_solids.cast(h.solids, three(from), three(way), three(half))
+fn cast_one(h: Host, id: long, from, way, half: vec.V3) -> world_solids.Hit[num.Num]? = world_solids.cast_one(h.solids, id, three(from), three(way), three(half))
+fn near(h: Host, low, high: vec.V3) -> [long] = world_solids.query(h.solids, sides(low, high))
+
+fn direction(yaw, pitch: num.Num) -> vec.V3 {
+	let flat = num.cosine(pitch)
+	return v3(num.sine(yaw)*flat, num.sine(pitch), num.cosine(yaw)*flat)
+}
+
+fn tall(h: Host, k: int) -> num.Num {
+	let p = h.people
+	return stands(h, actor_people.mark(p, k, m.PRONE)||actor_people.downed(p, k), actor_people.mark(p, k, m.CROUCHED))
+}
+
+fn stands(h: Host, lies, crouches: bool) -> num.Num = lies ? num.ratio(6, 10) : crouches ? h.rules.motor.crouch : h.rules.motor.height
+
+fn body_low(h: Host, pos: vec.V3) -> vec.V3 = v3(pos.x-h.rules.motor.radius, pos.y, pos.z-h.rules.motor.radius)
+fn body_high(h: Host, pos: vec.V3, height: num.Num) -> vec.V3 = v3(pos.x+h.rules.motor.radius, pos.y+height, pos.z+h.rules.motor.radius)
+
+// ---- events and numbers ----
+
+fn event_type(h: Host, kind: int) -> int = kind!=0&&h.shared!=none ? HOST_EVENTS+kind : kind
+
+fn tell(h: Host, kind, who: int, value: long, pos: vec.V3) { events.emit(h.g, simulation.sim_event_with(event_type(h, kind), who, pools.nobody(), pools.nobody(), value, pos)) }
+
+fn number(h: Host) -> long {
+	h.next[0] += 1
+	return h.next[0]-1
+}
+
+// ---- what flies, lies and drives ----
+
+fn empty_shot() -> Shot = Shot { n: array(SHOT, num.zero()), w: array(SHOT4, 0), b: array(SHOT1, 0), program: projectile_program.new_state(), speed: [num.zero()], target: pools.nobody() }
+
+// A thing as it is found: weapons are loaded, gear is whole.
+fn lying(h: Host, kind: long, count: int, pos: vec.V3) -> Lying {
+	let t = Lying { id: 0, pos, kind: int(kind), count, ammo: 0, reserve: 0, extras: 0 }
+	if kind>=200 {
+		t.count = 1
+		if let d = actor_gear.find(h.rules.gear, kind-200) { t.ammo = int(d.durability) }
+	} else if kind>=100 {
+		let gun = h.rules.weapons[int(kind-100)]
+		t.count = 1
+		t.ammo = gun.magazine
+		t.reserve = gun.reserve
+	}
+	return t
+}
+
+fn copy_shot(s: Shot) -> Shot = Shot { n: s.n[..], w: s.w[..], b: s.b[..], program: projectile_program.clone_state(s.program), speed: s.speed[..], target: s.target }
+
+fn throw(h: Host, s: Shot) {
+	assert len(h.shots.owner)<MOST_SHOTS
+	pools.put(h.shots, pools.born(h.g.living), s)
+}
+
+fn blank_thing() -> Lying = Lying { id: 0, pos: vec.new_v3(), kind: 0, count: 1, ammo: 0, reserve: 0, extras: 0 }
+
+fn lay(h: Host, t: Lying) {
+	let e = pools.born(h.g.living)
+	pools.put(h.things, e, t)
+	actor_regions.mark(h, e, actor_regions.SPAWNED)
+}
+
+fn end_shot(h: Host, e: pools.Entity) {
+	pools.drop(h.shots, e)
+	pools.gone(h.g.living, e)
+}
+
+fn end_thing(h: Host, e: pools.Entity) {
+	actor_regions.mark(h, e, actor_regions.RETIRED)
+	pools.drop(h.things, e)
+	pools.gone(h.g.living, e)
+}
+
+fn cars() -> Cars = Cars { owner: [], n: [], w: [], b: [] }
+fn copied_cars(c: Cars) -> Cars = Cars { owner: c.owner[..], n: c.n[..], w: c.w[..], b: c.b[..] }
+
+fn park(h: Host, pos: vec.V3, speed: num.Num) {
+	let c = h.cars
+	let r = len(c.owner)
+	push(c.owner, pools.born(h.g.living))
+	for _ in 0..m.CAR { push(c.n, num.zero()) }
+	for _ in 0..m.CAR4 { push(c.w, 0) }
+	for _ in 0..m.CAR1 { push(c.b, 0) }
+	c.w[r*m.CAR4] = int(number(h))
+	c.w[r*m.CAR4+m.C_HEALTH] = CAR_HEALTH
+	actor_people.put(c.n, r*m.CAR+m.C_AT, pos)
+	c.n[r*m.CAR+m.C_SPEED] = speed
+}
+
+fn _car_part(c: Cars, r: int) -> Cars =
+	Cars { owner: [c.owner[r]], n: c.n[r*m.CAR..(r+1)*m.CAR], w: c.w[r*m.CAR4..(r+1)*m.CAR4], b: c.b[r*m.CAR1..(r+1)*m.CAR1] }
+
+fn blank_car() -> Cars = Cars { owner: [pools.nobody()], n: array(m.CAR, num.zero()), w: array(m.CAR4, 0), b: array(m.CAR1, 0) }
+
+// Takes a car out of the match, the last one gets its row; and puts it back.
+fn take_car(h: Host, r: int) -> Cars {
+	let c = h.cars
+	let out = _car_part(c, r)
+	let last = len(c.owner)-1
+	c.owner[r] = c.owner[last]
+	for i in 0..m.CAR { c.n[r*m.CAR+i] = c.n[last*m.CAR+i] }
+	for i in 0..m.CAR4 { c.w[r*m.CAR4+i] = c.w[last*m.CAR4+i] }
+	for i in 0..m.CAR1 { c.b[r*m.CAR1+i] = c.b[last*m.CAR1+i] }
+	pop(c.owner)
+	for _ in 0..m.CAR { pop(c.n) }
+	for _ in 0..m.CAR4 { pop(c.w) }
+	for _ in 0..m.CAR1 { pop(c.b) }
+	return out
+}
+
+fn bring_car(h: Host, one: Cars) {
+	push(h.cars.owner, one.owner[0])
+	pairs.append(h.cars.n, one.n)
+	pairs.append(h.cars.w, one.w)
+	pairs.append(h.cars.b, one.b)
+}
+
+fn car_id(c: Cars, r: int) -> long = actor_people.as_long(c.w[r*m.CAR4])
+fn car_pos(c: Cars, r: int) -> vec.V3 = actor_people.three(c.n, r*m.CAR+m.C_AT)
+fn car_health(c: Cars, r: int) -> int = c.w[r*m.CAR4+m.C_HEALTH]
+fn car_driver(c: Cars, r: int) -> int = c.b[r*m.CAR1+m.C_DRIVER]
+
+// Rows in the order of their numbers.
+fn rows_of_cars(h: Host) -> [int] {
+	let out = range(0, len(h.cars.owner))
+	sort_by(out, r => car_id(h.cars, r))
+	return out
+}
+
+fn car_row_of(c: Cars, id: long) -> int {
+	if id!=0 { for r in 0..len(c.owner) { if car_id(c, r)==id { return r } } }
+	return -1
+}
+
+fn car_row(h: Host, id: long) -> int = car_row_of(h.cars, id)
+
+fn shots_in_order(h: Host) -> [pools.Entity] {
+	let out = h.shots.owner[..]
+	sort_by(out, e => pools.get(h.shots, e).w[0])
+	return out
+}
+
+fn things_in_order(h: Host) -> [pools.Entity] {
+	let out = h.things.owner[..]
+	sort_by(out, e => pools.get(h.things, e).id)
+	return out
+}

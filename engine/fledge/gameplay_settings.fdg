@@ -115,3 +115,34 @@ fn read(text: str, row: [long]) -> [str] {
 	}
 	return wrong
 }
+
+// The settings of one section by their names; `wrong` gets what is wrong with the document.
+fn section(text, name: str, wrong: [str]) -> {str: long}! {
+	let row: [long] = []
+	let table = _table(row)?
+	for w in read(text, row) { push(wrong, w) }
+	let out: {str: long} = {}
+	for s in table { if s.name==name { for x in s.settings { out[x.name] = row[x.at] } } }
+	return out
+}
+
+test "one section by its names" {
+	let wrong: [str] = []
+	let x = section("{\"schemaVersion\":1,\"vehicles\":{\"raceLaps\":7}}", "vehicles", wrong)??{}
+	assert len(wrong)==0&&x["raceLaps"]==7&&x["botSkillMilli"]==1000
+	let y = section("{\"schemaVersion\":1,\"vehicles\":{\"raceLap\":7}}", "vehicles", wrong)??{}
+	assert y["raceLaps"]==3&&len(wrong)==1&&wrong[0]=="vehicles.raceLap: unknown field"
+}
+
+// How many settings there are, and where one of them stands in the row.
+fn how_many() -> int {
+	let start: [long] = []
+	let _ = _table(start)??[]
+	return len(start)
+}
+
+fn place(section, name: str) -> int {
+	let start: [long] = []
+	for s in _table(start)??[] { if s.name==section { return s.settings[max(0, _find(s, name))].at } }
+	return -1
+}

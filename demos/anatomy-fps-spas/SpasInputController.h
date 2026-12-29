@@ -1,7 +1,7 @@
 #pragma once
 // Canonical InputFlow controller for the Schism Anatomy & Mesh-Split FPS Showcase Range.
 // Routes ALL interactive controls strictly through Nemi's canonical InputFlow pipeline.
-// Escape (toggle_pause) always passes through even when ImGui has keyboard focus so the
+// Escape (toggle_pause) always passes through even when the menu has keyboard focus so the
 // user can toggle between Menu and FPS mode reliably any number of times.
 
 #include "engine/platform/InputFlow.h"
@@ -60,7 +60,7 @@ public:
         if (event.type == platform::EventType::KeyDown && event.repeat) {
             return;
         }
-        // Escape must ALWAYS toggle pause/cursor even if an ImGui combo/slider holds keyboard focus.
+        // Escape must ALWAYS toggle pause/cursor even if a field of the menu holds keyboard focus.
         if ((event.type == platform::EventType::KeyDown || event.type == platform::EventType::KeyUp) &&
             event.key == platform::Key::Escape) {
             adapter_.onEvent(event);

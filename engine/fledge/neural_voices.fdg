@@ -1,0 +1,168 @@
+// Lines of neural voices for speaker.fdg: a thread of its own renders them one after the other, so a frame of the game never waits. A model is read
+// when somebody first speaks with it (the file, and the file with ".json" behind it) and stays; one that cannot be read is remembered with its fault.
+// GPU-TWIN: exempt — reads files and calls neural_voice.fdg.
+// SIMD: exempt — the same.
+use encoding
+use fs
+use neural_voice
+use speech
+use speech_line
+
+struct _Model {
+	voice: neural_voice.NeuralVoice?
+	fault: str
+}
+
+struct _Studio {
+	read: fn(str) -> [u8]?
+	o: neural_voice.VoiceOptions
+	models: {str: _Model}
+	styles: {str: [f32]}
+}
+
+struct _Ticket {
+	number: long // 0: somebody waits for the answer
+	order: speech_line.LineOrder
+}
+
+struct _Done {
+	number: long
+	made: speech_line.LineMade
+}
+
+fn _studio(read: fn(str) -> [u8]?, o: neural_voice.VoiceOptions) -> _Studio = _Studio { read, o, models: {}, styles: {} }
+
+fn _open_model(s: _Studio, path: str) -> neural_voice.NeuralVoice! {
+	if let bytes = s.read(path) {
+		if let config = s.read(path+".json") { return neural_voice.load(bytes, str(config), s.o) }
+		fail("cannot read "+path+".json (the Piper / Kokoro voice config)")
+	}
+	fail("cannot read "+path)
+}
+
+fn _model(s: _Studio, path: str) -> _Model {
+	if !has(s.models, path) {
+		match _open_model(s, path) {
+			ok(v) => { s.models[path] = _Model { voice: v, fault: "" } }
+			err(why) => { s.models[path] = _Model { voice: none, fault: why } }
+		}
+	}
+	return s.models[path]
+}
+
+fn _style(s: _Studio, path: str) -> [f32]! {
+	if path=="" { return [] }
+	if !has(s.styles, path) {
+		let bytes = s.read(path)??[]
+		if len(bytes)<4*neural_voice.STYLE { fail("cannot read style pack "+path) }
+		let out = array(len(bytes)/4, f32(0.0))
+		for i in 0..len(out) { out[i] = f32(encoding.f32_from_bits(u64(bytes[4*i])|u64(bytes[4*i+1])<<8|u64(bytes[4*i+2])<<16|u64(bytes[4*i+3])<<24)) }
+		s.styles[path] = out
+	}
+	return s.styles[path]
+}
+
+fn _speak(s: _Studio, r: speech_line.LineOrder) -> speech.Spoken! {
+	let m = _model(s, r.model)
+	if let v = m.voice { return neural_voice.speak(v, r.text, r.voice, r.language, r.speaker, _style(s, r.style)?) }
+	fail(m.fault)
+}
+
+fn _made(s: _Studio, r: speech_line.LineOrder) -> speech_line.LineMade {
+	return match _speak(s, r) {
+		ok(line) => speech_line.LineMade { done: true, line, fault: "" }
+		err(why) => speech_line.LineMade { done: true, line: none, fault: why!="" ? why : "render failed" }
+	}
+}
+
+fn _work(orders: chan[_Ticket], answers: chan[speech_line.LineMade], ready: mutex[[_Done]], read: fn(str) -> [u8]?, o: neural_voice.VoiceOptions) {
+	let s = _studio(read, o)
+	for t in orders {
+		let made = _made(s, t.order)
+		if t.number==0 {
+			send(answers, made)
+			continue
+		}
+		lock ready as list { push(list, _Done { number: t.number, made }) }
+	}
+}
+
+fn _taken(ready: mutex[[_Done]], ticket: long) -> speech_line.LineMade {
+	lock ready as list {
+		for i in 0..len(list) { if list[i].number==ticket { return remove(list, i).made } }
+	}
+	return speech_line.LineMade { done: false, line: none, fault: "" }
+}
+
+// `read` gives a file of the game, on the thread that renders. Without a thread (a page without workers) the frame waits in `submit`.
+fn open(read: fn(str) -> [u8]?, o: neural_voice.VoiceOptions, threaded: bool) -> speech_line.LineMaker {
+	let last = [long(0)]
+	let ready: mutex[[_Done]] = mutex([])
+	if !threaded {
+		let s = _studio(read, o)
+		return speech_line.LineMaker { submit: r => _at_once(s, ready, last, r), take: t => _taken(ready, t), render: r => _made(s, r), close: () => _nothing() }
+	}
+	let orders: chan[_Ticket] = channel(256)
+	let answers: chan[speech_line.LineMade] = channel(1)
+	let work_on: fn(chan[_Ticket]) = list => _work(list, answers, ready, read, o)
+	let work = spawn work_on(orders)
+	return speech_line.LineMaker { submit: r => _submit(orders, last, r), take: t => _taken(ready, t), render: r => _answer(orders, answers, r), close: () => _end(orders, work) }
+}
+
+fn _nothing() {}
+
+fn _at_once(s: _Studio, ready: mutex[[_Done]], last: [long], r: speech_line.LineOrder) -> long {
+	last[0] += 1
+	let made = _made(s, r)
+	lock ready as list { push(list, _Done { number: last[0], made }) }
+	return last[0]
+}
+
+fn _submit(orders: chan[_Ticket], last: [long], r: speech_line.LineOrder) -> long {
+	last[0] += 1
+	send(orders, _Ticket { number: last[0], order: r })
+	return last[0]
+}
+
+fn _answer(orders: chan[_Ticket], answers: chan[speech_line.LineMade], r: speech_line.LineOrder) -> speech_line.LineMade {
+	send(orders, _Ticket { number: 0, order: r })
+	return receive(answers)??speech_line.LineMade { done: true, line: none, fault: "render failed" }
+}
+
+fn _end(orders: chan[_Ticket], work: task) {
+	close(orders)
+	wait(work)
+}
+
+fn _file(path: str) -> [u8]? {
+	return match fs.read(path, 0, 2147483647) {
+		ok(b) => encoding.bytes(b)
+		err(e) => none
+	}
+}
+
+fn _told(m: speech_line.LineMade) -> str {
+	if let l = m.line { return $"{len(l.samples)} samples" }
+	return m.fault
+}
+
+test "a thread renders lines in turn" {
+	let r = speech_line.LineOrder { model: "../../tests/speech/fixtures/toy_piper.onnx", text: "Здравствуй, путник.", voice: speech.usual_voice(), language: speech.AUTO, speaker: 0, style: "" }
+	let lost = speech_line.LineOrder { model: "lost.onnx", text: "ok", voice: speech.usual_voice(), language: speech.AUTO, speaker: 0, style: "" }
+	for threaded in [true, false] {
+		let m = open(_file, neural_voice.usual(), threaded)
+		let first = m.submit(r)
+		let second = m.submit(lost)
+		assert first!=0&&second!=first
+		var made = m.take(second)
+		for i in 0..2000 {
+			if made.done { break }
+			time.sleep(5)
+			made = m.take(second)
+		}
+		assert _told(made)=="cannot read lost.onnx"
+		assert _told(m.take(first))=="360 samples"&&!m.take(first).done // forgotten once taken
+		assert _told(m.render(r))=="360 samples"
+		m.close()
+	}
+}

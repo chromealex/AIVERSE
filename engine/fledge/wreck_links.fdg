@@ -1,0 +1,172 @@
+// What other parts of a game tell to destruction (engine/destruction/Adapters.h): forces of nature that broke something, and buildings of boxes
+// (structures.fdg) that are to break in the finer way.
+use ecs
+use ecs_world
+use nature_parts as nature
+use nature_world
+use real
+use shatter
+use shatter_world as world
+use space
+use structures
+
+// Above every key that the inbox has seen or holds, for those who have no keys of their own.
+fn next_key[T](b: world.Breaks[T]) -> u64 {
+	let r = world.root(b)
+	if r.index<0 { return 1 }
+	let i = b.inbox.data[b.inbox.slot[r.index]]
+	var key = i.last
+	for h in i.hits { key = max(key, h.key) }
+	for k in 0..len(i.words)/shatter.BLAST { key = max(key, unchecked(u64(i.words[shatter.BLAST*k]))) }
+	return key+1
+}
+
+// ---- forces of nature ----
+
+struct Delivered {
+	waited, taken, others, failed: int // `others`: not of things that break here
+}
+
+// The chunks that news of `e` break: itself, or all of a thing that are there from the start, are awake and whole.
+fn targets[T](b: world.Breaks[T], e: ecs.Entity) -> [ecs.Entity] {
+	if ecs_world.has(b.chunks, e) { return [e] }
+	if !ecs_world.has(b.things, e) { return [] }
+	let list: [long] = []
+	for r in 0..len(b.chunks.owner) {
+		let c = b.chunks.data[r]
+		let m = ecs_world.row(b.frame.members, b.chunks.owner[r])
+		if m>=0&&ecs.same(c.owner, e)&&c.parent.index<0&&!c.dormant&&!b.frame.members.data[m].broken { push(list, shatter.packed(b.chunks.owner[r])) }
+	}
+	sort(list)
+	return map(list, v => shatter.unpacked(v))
+}
+
+// Between ticks: up to `most` news of PHYSIS become hits that break. The hit and the note that the news was taken are in the same world, so a save has both or
+// none. News of others stay for them, and what found no room stays for the next time. Both must live in one world.
+fn deliver[T: real.Real](b: world.Breaks[T], n: nature.Nature[T], most: int) -> Delivered {
+	let out = Delivered { waited: 0, taken: 0, others: 0, failed: 0 }
+	world.need_root(b)
+	for e in nature_world.waiting(n) {
+		let event = n.news.data[ecs_world.row(n.news, e)]
+		out.waited += 1
+		let all = targets(b, e)
+		if len(all)==0 {
+			out.others += 1
+			continue
+		}
+		if out.taken>=most { continue }
+		var good = true
+		for t in all {
+			let c = b.chunks.data[b.chunks.slot[t.index]]
+			let amount = max(long(1), min(long(shatter.MOST_HEALTH), c.health+c.armor))
+			if !world.hit(b, shatter.ShatterHit { key: next_key(b), target: t, amount }) { good = false }
+		}
+		if good&&nature_world.told(n, e, event.key, event.tick) { out.taken += 1 } else { out.failed += 1 }
+	}
+	return out
+}
+
+// ---- buildings of boxes ----
+
+// Pieces and rubble as structures.fdg has them; `n`, `halves` and `m` are other views of the same rows.
+struct Building[T] {
+	words: [long]
+	n: [T]
+	halves: [int]
+	rubble: [long]
+	m: [T]
+	next, next_rubble: long
+}
+
+struct Imported {
+	thing: ecs.Entity
+	chunks: [ecs.Entity] // one for each piece, in their order
+	bonds, children: int
+}
+
+// Pieces that touch are tied with `strength`; a piece that breaks into parts gets them as sleeping children, tied to each other and to what the piece touches.
+// Nothing for a building or rules (structures.sound_rules) that are not sound, and if there is no room; what was made until then stays.
+fn take_over[T: real.Real](b: world.Breaks[T], s: Building[T], rules: [T], most, most_rubble: long, t: world.Thing, strength: long) -> Imported? {
+	if !structures.sound(s.words, s.n, s.halves, s.rubble, s.m, s.next, s.next_rubble)||!structures.sound_rules(rules, most, most_rubble) { return none }
+	if strength<1||strength>shatter.MOST_STRENGTH { return none }
+	let many = len(s.words)/structures.STEP
+	let near = rules[structures.C_NEAR]
+	let out = Imported { thing: world.thing(b, t), chunks: [], bonds: 0, children: 0 }
+	for i in 0..many {
+		let e = _add(b, out.thing, s, i, s.words[structures.STEP*i+structures.P_HEALTH], ecs.nobody(), _stands(s, i), s.n, _box_at(i))
+		if e.index<0 { return none }
+		push(out.chunks, e)
+	}
+	for i in 0..many {
+		for j in i+1..many {
+			if !structures.touch(s.n, _box_at(i), s.n, _box_at(j), near) { continue }
+			if world.add_bond(b, out.chunks[i], out.chunks[j], strength).index<0 { return none }
+			out.bonds += 1
+		}
+	}
+	for i in 0..many {
+		if !_split(b, s, i, near, strength, out) { return none }
+	}
+	return out
+}
+
+fn _box_at(i: int) -> int = structures.STEP*i+structures.P_BOX
+fn _stands[T](s: Building[T], i: int) -> bool = (s.halves[2*structures.STEP*i+structures.PH_HOLDS]&255)!=0
+
+fn _add[T: real.Real](b: world.Breaks[T], owner: ecs.Entity, s: Building[T], i: int, health: long, parent: ecs.Entity, anchored: bool, box: [T], at: int) -> ecs.Entity {
+	return world.add_chunk(b, owner, world.Chunk {
+		parent, health, armor: s.words[structures.STEP*i+structures.P_ARMOUR], anchored, low: space.Three { x: box[at], y: box[at+1], z: box[at+2] },
+		high: space.Three { x: box[at+3], y: box[at+4], z: box[at+5] }, mass: 1
+	})
+}
+
+fn _tie[T: real.Real](b: world.Breaks[T], out: Imported, one, other: ecs.Entity, strength: long) {
+	if world.add_bond(b, one, other, strength).index>=0 { out.bonds += 1 }
+}
+
+fn _split[T: real.Real](b: world.Breaks[T], s: Building[T], i: int, near: T, strength: long, out: Imported) -> bool {
+	let h = 2*structures.STEP*i+structures.PH_PARTS
+	let across = s.halves[h]
+	let up = s.halves[h+1]
+	let along = s.halves[h+2]
+	if across*up*along<=1 { return true }
+	let grid: [ecs.Entity] = []
+	let boxes: [T] = []
+	for z in 0..along {
+		for y in 0..up {
+			for x in 0..across {
+				let box = array(6, near)
+				structures.part(s.n, _box_at(i), x, y, z, across, up, along, box)
+				let e = _add(b, out.thing, s, i, max(long(1), s.words[structures.STEP*i+structures.P_HEALTH]), out.chunks[i], _stands(s, i)&&y==0, box, 0)
+				if e.index<0 { return false }
+				push(grid, e)
+				for v in box { push(boxes, v) }
+				out.children += 1
+			}
+		}
+	}
+	for z in 0..along {
+		for y in 0..up {
+			for x in 0..across {
+				let k = (z*up+y)*across+x
+				if x+1<across { _tie(b, out, grid[k], grid[k+1], strength) }
+				if y+1<up { _tie(b, out, grid[k], grid[k+across], strength) }
+				if z+1<along { _tie(b, out, grid[k], grid[k+across*up], strength) }
+			}
+		}
+	}
+	for j in 0..len(out.chunks) {
+		if j==i||!structures.touch(s.n, _box_at(i), s.n, _box_at(j), near) { continue }
+		for k in 0..len(grid) {
+			if structures.touch(boxes, 6*k, s.n, _box_at(j), near) { _tie(b, out, grid[k], out.chunks[j], strength) }
+		}
+	}
+	return true
+}
+
+const _MOST_AMOUNT: long = 1<<30
+
+// Harm as buildings of boxes know it, as a blast: at most 128 m and 2^30. It fades with the square of the way, not evenly.
+fn harm[T: real.Real](b: world.Breaks[T], at: space.Three[T], radius: T, amount: long) -> bool {
+	return world.blast(b, next_key(b), at, real.least(radius, real.whole(radius, 128)), max(long(1), min(_MOST_AMOUNT, amount)))
+}

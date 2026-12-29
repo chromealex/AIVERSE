@@ -7,7 +7,9 @@ Code: `view`, `fx`, `ui`, `splash`, `spine`. Rules: [Fledge in the engine](../fl
 | Interface: stretched pictures of frames and buttons | `ui_patch.fdg` | the axes in `UiPatch.h`, `UiPatch.cpp` |
 | Interface: scrolling with a finger | `ui_touch.fdg` | the rules in `UiTouchScroll.h` |
 | Interface: linear colours with alpha | `ui_colour.fdg` | `UiColor.h` |
-| Interface: words of the screen reader | `ui_reader.fdg` | `UiScreenReader.cpp` |
+| Interface: the documents of RmlUi, for all that works on them | `ui_tree.fdg`, `engine/ui/fledge/Tree.cpp` | |
+| Interface: the screen reader | `ui_reader.fdg` | `UiScreenReader.cpp` |
+| Interface: texts that do not fit | `ui_fit.fdg` | `UiTextFit.cpp` |
 | Picture of a flat map: ground, fog, dots, marks, frame | `minimap.fdg` | the drawing in `PlanarMinimap.h` |
 | Particles: descriptions of effects, reading and writing | `fx_effect.fdg`, `fx_read.fdg`, `fx_write.fdg` | the reading, checks and writing in `FxEffect.cpp` |
 | Graphs of effects: values and functions | `graph_values.fdg`, `json_tree.fdg` | `SpectraValueGraph.h` |
@@ -742,3 +744,61 @@ Nanoseconds for one step with drawing, the best of 9 runs on a machine without o
 | `mini` of the tests, 4 bones | 640 | 749 | 1.17 |
 
 The smallest are 0.1 to 0.2 us slower: a call hands over 26 arrays.
+
+## What RmlUi draws with
+
+RmlUi stays (owner, 2026-12-29), so what it asks of the engine has a thin side in C++ (`engine/ui/fledge`) that stays too:
+
+- `ui_paint.fdg` behind `Renderer.cpp`: geometry, pictures, scissors and masks, buffers that are used again on GL.
+- `ui_font.fdg`, `ui_letters.fdg` behind `Letters.cpp`: fonts, glyphs on sheets, lines of text, effects of RmlUi around letters.
+- `ui_linear.fdg` behind `Linear.cpp`: the layer that is blended in linear light.
+
+A line of text only reads what is there; what is missing (a glyph, a pair, an effect) is made before, so that the memory of the object does not grow
+with every text. Pictures are still decoded by stb_image, until `engine/atlas` has moved. 1,800 random plays of 150 steps through RmlUi (geometry, pictures, scissors, turns,
+fonts, effects, a card that fails) make the same calls of the card and the same lines as the old classes; new is only a message when the pipeline
+cannot be made. Such a play takes 1.35 of the time: nearly all of it is a picture of a file or of a sheet of glyphs byte after byte (`premultiply`,
+`picture`), once for each. To be made faster before 6.0.0.
+
+## What lies over the picture of a game
+
+`flat_draw.fdg` behind `engine/render/FlatDraw.h` draws bars, labels, lines, pictures and panels of text over a finished frame, instead of the lists of
+Dear ImGui (owner, 2026-12-29: ImGui leaves the engine before 6.0.0). It has the letters of `ui_font.fdg`. In use: overlays of a game and of a grid, the
+race, controls for fingers, the loading screen, the pointer of a gamepad, the voxel example, `apps/place`. Pictures of random scenes, made by one small
+rasterizer from the lists of both, differ by 0.0003 of full brightness on average, at the soft edges only; every text has the size it had.
+A frame of 30 bars with frames, dots and labels takes 112 microseconds instead of 17: 150 calls, each through the border. To be made faster before 6.0.0.
+
+`flat_window.fdg` behind `engine/render/FlatWindow.h` has the windows of tools, benches and examples: buttons, check boxes, sliders, numbers that are
+dragged, headers, trees, lists, fields with text, pictures, scrolling, hints; a call for each item in each frame, as before. In use: `apps/renderbench`,
+the examples of physics and cloth, `demos/anatomy-fps-spas`, `apps/actor`, `apps/modelview`, `tools/vivid-creator`,
+MARKUP in the game. The same clicks, wheel and keys give the same numbers and
+texts as in Dear ImGui, sizes and places are the same within two points. Differences: a list opens below its field inside the window, not over it;
+windows lie in the order in which they are asked for, a press does not raise one; arrows are filled triangles; every title is blue. Three windows
+with 40 items take 59 microseconds instead of 14; the process keeps one size over 30,000 frames.
+MARKUP was drawn by its old and its new code with the same marks, notes, clicks and typing on a screen, a phone and a phone on its side: every part is
+in the same place within three points. "..." opens a panel above its button and the evidence of a frame is a panel under its chip; both were popups.
+Dear ImGui is no longer in the repository: a new tool takes `FlatWindow`, a screen of a game takes RmlUi.
+
+## The documents of the interface
+
+RmlUi stays (owner, 2026-12-29). `ui_tree.fdg` asks it for elements, attributes and places through one door; what works on documents is written over it.
+The screen reader and the look for texts that do not fit: 3,000 random screens with 60 steps each, 47,000 texts said and 229,000 found, are the same as
+before but for one thing: a long text in a report ends between two letters, not within one. A frame of the reader takes 1.1 of the time; its memory
+does not grow over 60,000 frames.
+
+## Ready, waits for its callers
+
+The host of a client starts the loading screen and shows the skeletons, so these C++ files go when `apps/client` moves. Compared through a
+device that notes every call: 11,500 random blocks of a project with whole starts, 16,600 random plays of the skeletons of `tests/data/spine` with
+spoiled files among them; no difference. A skeleton takes 0.66 of the time.
+
+- `engine/view/Frustum.h`: `plane_tests.fdg`
+- `engine/splash/SplashData.h`: `splash_file.fdg`, `splash_play.fdg`, `splash_screen.fdg`
+- `engine/splash/SplashData.cpp`: `splash_file.fdg`, `splash_play.fdg`, `splash_screen.fdg`
+- `engine/splash/SplashScreen.h`: `splash_screen.fdg`
+- `engine/splash/SplashScreen.cpp`: `splash_screen.fdg`
+- `engine/splash/SplashBoot.h`: `splash_boot.fdg`
+- `engine/splash/SplashBoot.cpp`: `splash_boot.fdg`
+- `engine/spine/SpineSkeleton.h`: `spine_figure.fdg`
+- `engine/spine/SpineSkeleton.cpp`: `spine_figure.fdg`
+- `engine/spine/SpineRender.h`: `spine_figure.fdg`
+- `engine/spine/SpineRender.cpp`: `spine_figure.fdg`

@@ -1,38 +1,17 @@
 // The code of Studio and of the editor tools that is written in Fledge. Every @export is a C function; the headers next to
 // this file call them (docs/fledge-in-engine.md). A game does not contain this library.
 use asset_names
-use check_ops
 use flat_hand
 use flat_marks
-use game_documents
-use game_projects
-use gen_ops
-use map_ops
-use time_ops
-use liqua_ops
-use ground_ops
-use geometry_ops
-use proxy_ops
-use terraweave_ops
-use planet_ops
-use planet_status
-use object_ops
-use studio_links
 use texture_files
 use agent_runs as agent_journal
 use agent_settings as agents
-use agent_cli
-use agent_clients
-use agent_session
 use agent_work
-use ai_ops
-use animation_ops
 use app_icons
 use area_edit
 use asset_links as links
 use asset_moves as moves
 use asset_records
-use panel_rules
 use asset_repairs
 use asset_settings as imports
 use atlas
@@ -41,147 +20,70 @@ use atlas_pages
 use atlas_rules
 use audio_bank as sounds
 use audio_files
-use balance_ops
-use battle_ops
-use branding_ops
 use build_files as game_parts
 use build_report as reports
 use build_settings as asks
-use build_window
-use building_ops
 use building_requests
 use building_upkeep
 use building_rooms
 use cave_ops
 use cell_rows
 use cells as layers
-use cloud_ops
-use curve_ops
 use file_rules
 use file_types
-use fog_ops
-use fx_library_ops
-use fx_ops
 use game_data as data
 use game_files
 use game_rows
 use geometry/outline as outlines
 use globe_mesh
 use globs
-use graph_drafts
-use graph_links
 use ground
 use ground_mesh
 use handles
 use live_forest
-use host_requests
-use haptics_ops
 use heard_keys
-use heat_ops
 use icon_art
 use icon_set
-use human_requests
-use inspector_edits
-use process_drag
-use scan_cards
-use scene_marks
-use scene_objects
-use scene_ops
 use studio_forms
 use studio_inspector
-use studio_lamps
 use studio_layers
-use studio_map
-use studio_brush
-use studio_nature
-use studio_play
-use studio_regions
-use studio_rules
-use studio_objects
-use studio_overlays
 use studio_preview
-use studio_runtime
-use studio_telemetry
 use studio_tools
-use studio_viewport
 use launch_look
 use launch_screens as launch
-use language_ops
-use lens_ops
 use light_bake_ops
-use light_ops
-use field_ops
 use map_check
-use road_ops
-use route_ops
-use tile_ops
 use water_bake
-use water_ops
 use map_tiles
 use markup_records
 use markup_words
-use material_library
-use material_ops
-use texture_graph_files
-use texture_graph_ops
-use mechanic_ops
 use map_strew
-use model_part_ops
-use modeling_ops
-use mods_ops
-use motion_ops
 use names as naming
-use neural_ops
 use old_names
-use online_ops
+use op_groups
 use ops
-use overlay_ops
-use package_ops
 use picking
+use play_commands
 use pictures
 use place_samples
 use plant
-use port_ops
 use preview_view
-use project_ops
-use project_rules
-use pulse_ops
 use project_migrate as migrate
 use project_steps as project
-use raid_ops
 use relief
-use replay_presets
 use replays
 use resource_repair as repair
-use shader_graph_ops
-use sound_ops
-use native_build
-use net_ops
-use scenario_ops
-use schema_ops
-use script_ops
-use strategic_ops
-use xr_ops
-use plugin_files
-use studio_plugins
 use surface_proxy as proxy
-use terrain_ops
 use time_series
 use ui_art
 use ui_controls
-use ui_ops
 use ui_sprites
-use voice_ops
 use wizard_content
 use wizard_kit
 use wizard_meta
-use wizard_ops
 use wizard_plan
 use wizard_tutorial
-use wizard_work
-use world_save_ops
 use world_tree
-use zone_edits
 
 // Links in files of models (ResourceRepair.h).
 @export(nemi_editor_fdg_glb_json) fn glb_json(bytes: str) -> int! {
@@ -1137,6 +1039,19 @@ fn _put(change: agents.Change, place: [int]) -> str {
 	return world_tree.is_found(query, texts, ends, components)
 }
 
+// ---- units of a running match, see apps/editor/core/SimTools.cpp
+
+@export(nemi_editor_fdg_play_matching) fn play_matching(filter: str, kind, player: [int], x, z: [f64], names: [str], tags: [long], tag_names: [str], buildings: [int]) -> [int]! {
+	return play_commands.matching(data.parse(filter)?, play_commands.Units { kind, player, x, z }, play_commands.Kinds { names, tags, tag_names, buildings })
+}
+
+// `way`: 0 the nearest, 1 in the order of the map, 2 the same on a planet.
+@export(nemi_editor_fdg_play_places) fn play_places(way: int, kind, player: [int], x, z: [f64], of_kind, of_player: [int], of_x, of_z: [f64]) -> [int] {
+	let o = play_commands.Units { kind, player, x, z }
+	let u = play_commands.Units { kind: of_kind, player: of_player, x: of_x, z: of_z }
+	return way==0 ? play_commands.nearest(o, u) : play_commands.in_order(o, u, way==1)
+}
+
 // ---- the sounds of a game in a build, see AudioBank.h
 
 @export(nemi_editor_fdg_audio_choice) fn audio_choice(bank, profile: str) -> sounds.AudioChoice! {
@@ -1651,131 +1566,10 @@ fn _recipe(texts: [u8], spots: [int]) -> ui_sprites.Recipe! = ui_sprites.recipe(
 
 // ---- ops.fdg: operations of the editor (EditorOps.h)
 
-// Every group by itself: a call builds the texts of the one that it needs.
-fn _ops(group: str) -> [ops.Op] {
-	return match group {
-		"ai" => ai_ops.table()
-		"animation" => animation_ops.table()
-		"balance" => balance_ops.table()
-		"cloud" => cloud_ops.table()
-		"curves" => curve_ops.table()
-		"fog" => fog_ops.table()
-		"bake" => light_bake_ops.table()
-		"fx" => fx_ops.table()
-		"fxfiles" => fx_library_ops.table()
-		"shadergraphs" => shader_graph_ops.table()
-		"fields" => field_ops.table()
-		"roads" => road_ops.table()
-		"routes" => route_ops.table()
-		"documents" => game_documents.table()
-		"projects" => game_projects.table()
-		"links" => studio_links.table()
-		"generator" => gen_ops.table()
-		"planets" => planet_ops.table()
-		"checks" => check_ops.table()
-		"time" => time_ops.table()
-		"liqua" => liqua_ops.table()
-		"ground" => ground_ops.table()
-		"geometry" => geometry_ops.table()
-		"mechanics" => mechanic_ops.table()
-		"proxies" => proxy_ops.table()
-		"pulse" => pulse_ops.table()
-		"terraweave" => terraweave_ops.table()
-		"terraweave parts" => terraweave_ops.parts()
-		"map" => map_ops.table()
-		"objects" => object_ops.table()
-		"tiles" => tile_ops.table()
-		"terrain" => terrain_ops.table()
-		"water" => water_ops.table()
-		"graph_drafts" => graph_drafts.table()
-		"graph_links" => graph_links.table()
-		"haptics" => haptics_ops.table()
-		"heat" => heat_ops.table()
-		"language" => language_ops.table()
-		"lens" => lens_ops.table()
-		"light" => light_ops.table()
-		"light_rules" => light_ops.rules()
-		"modeling" => modeling_ops.table()
-		"modelparts" => model_part_ops.table()
-		"motion" => motion_ops.table()
-		"overlay" => overlay_ops.table()
-		"raid" => raid_ops.table()
-		"online" => online_ops.table()
-		"packages" => package_ops.table()
-		"port" => port_ops.table()
-		"project" => project_ops.table()
-		"build_window" => build_window.table()
-		"inspector_edits" => inspector_edits.table()
-		"process_drag" => process_drag.table()
-		"scene_marks" => scene_marks.table()
-		"studio_forms" => studio_forms.table()
-		"studio_inspector" => studio_inspector.table()
-		"studio_lamps" => studio_lamps.table()
-		"studio_layers" => studio_layers.table()
-		"studio_map" => studio_map.table()
-		"host_requests" => host_requests.table()
-		"studio_brush" => studio_brush.table()
-		"studio_nature" => studio_nature.table()
-		"studio_play" => studio_play.table()
-		"planet_status" => planet_status.table()
-		"human_requests" => human_requests.table()
-		"asset_records" => asset_records.table()
-		"panel_rules" => panel_rules.table()
-		"studio_regions" => studio_regions.table()
-		"studio_rules" => studio_rules.table()
-		"studio_objects" => studio_objects.table()
-		"scan_cards" => scan_cards.table()
-		"studio_overlays" => studio_overlays.table()
-		"studio_preview" => studio_preview.table()
-		"studio_runtime" => studio_runtime.table()
-		"studio_viewport" => studio_viewport.table()
-		"agent_cli" => agent_cli.table()
-		"agent_clients" => agent_clients.table()
-		"agent_session" => agent_session.table()
-		"native_build" => native_build.table()
-		"project_rules" => project_rules.table()
-		"wizard" => wizard_ops.table()
-		"wizard_work" => wizard_work.table()
-		"studio_telemetry" => studio_telemetry.table()
-		"texture_graph_files" => texture_graph_files.table()
-		"textures" => texture_graph_ops.table()
-		"material_library" => material_library.table()
-		"materials" => material_ops.table()
-		"asset_repairs" => asset_repairs.table()
-		"replay_presets" => replay_presets.table()
-		"sound" => sound_ops.table()
-		"sound_rules" => sound_ops.rules()
-		"battle" => battle_ops.table()
-		"mods" => mods_ops.table()
-		"net" => net_ops.table()
-		"scenario" => scenario_ops.table()
-		"scene" => scene_ops.table()
-		"scene_objects" => scene_objects.table()
-		"scripts" => script_ops.table()
-		"xr" => xr_ops.table()
-		"schema" => schema_ops.table()
-		"schema_rules" => schema_ops.rules()
-		"strategic" => strategic_ops.table()
-		"plugin_files" => plugin_files.table()
-		"studio_plugins" => studio_plugins.table()
-		"ui" => ui_ops.table()
-		"branding" => branding_ops.table()
-		"neural" => neural_ops.table()
-		"worlds" => world_save_ops.table()
-		"caves" => cave_ops.table()
-		"building" => building_ops.table()
-		"voice" => voice_ops.table()
-		"voice_rules" => voice_ops.rules()
-		"world_tree" => world_tree.table()
-		"zone_edits" => zone_edits.table()
-		_ => []
-	}
-}
-
 // Name, description, schema and needs of each operation of a group.
 @export(nemi_editor_fdg_op_table) fn op_table(group: str) -> [str] {
 	let out: [str] = []
-	for op in _ops(group) {
+	for op in op_groups.of(group) {
 		push(out, op.name)
 		push(out, op.about)
 		push(out, ops.schema(op.schema))
@@ -1788,7 +1582,7 @@ fn _ops(group: str) -> [ops.Op] {
 // _spots. The step is in `rows` after the number of all, as JsonRows::read wants it; what does not fit there is only counted. Its texts are
 // the result.
 @export(nemi_editor_fdg_op_step) fn op_step(group, name: str, texts: [u8], spots: [int], second: int, file: [u8], rows: [int]) -> [str]! {
-	return _step(_ops(group), name, texts, spots, second, file, rows)
+	return _step(op_groups.of(group), name, texts, spots, second, file, rows)
 }
 
 // The same for buildings and bridges of Studio (building_requests.fdg).

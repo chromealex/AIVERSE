@@ -8337,7 +8337,7 @@
       "dependencies": [],
       "backendDependencies": [],
       "requiresOwner": null,
-      "source": "engine/spatial/Spatial.h",
+      "source": "engine/spatial/BoxIndex.h",
       "keywords": [
         "spatial",
         "grid",
@@ -8366,7 +8366,7 @@
       "dependencies": [],
       "backendDependencies": [],
       "requiresOwner": null,
-      "source": "engine/spatial/Spatial.h",
+      "source": "engine/spatial/BoxIndex.h",
       "keywords": [],
       "contentPackages": []
     },

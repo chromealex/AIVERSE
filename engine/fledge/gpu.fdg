@@ -28,6 +28,8 @@ extern fn pointer(address: long) -> ptr = "nemi_gpu_pointer"
 extern fn inside(a: [u8], from: long) -> ptr = "fdg_c_offset"
 extern fn copy(to, from: ptr, n: long) = "memcpy"
 extern fn inside_ints(a: [int], from: long) -> ptr = "fdg_c_offset"
+extern fn inside_floats(a: [f32], from: long) -> ptr = "fdg_c_offset"
+extern fn inside_longs(a: [long], from: long) -> ptr = "fdg_c_offset"
 
 // The order is that of the enum in engine/compute/fledge/DeviceDoor.cpp.
 const CREATE_BUFFER = 0
@@ -109,6 +111,26 @@ struct Time {
 	valid: bool
 }
 
+// Numbers of C as an array of their own. An object with state takes `ptr` and a count rather than arrays: each array that crosses the
+// border leaves 16 bytes in the memory of the object, for each call.
+fn bytes_at(p: ptr, n: int) -> [u8] {
+	let a: [u8] = array(n, 0)
+	if n>0 { copy(inside(a, 0), p, n) }
+	return a
+}
+
+fn floats_at(p: ptr, n: int) -> [f32] {
+	let a: [f32] = array(n, 0.0)
+	if n>0 { copy(inside_floats(a, 0), p, 4*long(n)) }
+	return a
+}
+
+fn longs_at(p: ptr, n: int) -> [long] {
+	let a: [long] = array(n, 0)
+	if n>0 { copy(inside_longs(a, 0), p, 8*long(n)) }
+	return a
+}
+
 fn yes(v: bool) -> long {
 	return v ? 1 : 0
 }
@@ -166,6 +188,11 @@ fn update_floats(g: Gpu, buffer: int, data: [f32], n, at: long) {
 fn update_shared(g: Gpu, buffer: int, data: [u8], n, at: long) -> bool {
 	assert n<=long(len(data))
 	return _bytes(g.door, UPDATE_SHARED, buffer, at, data, n)!=0
+}
+
+fn update_shared_words(g: Gpu, buffer: int, data: [u32], n, at: long) -> bool {
+	assert n<=long(len(data))
+	return _words(g.door, UPDATE_SHARED, buffer, at, data, 4*n)!=0
 }
 
 fn update_storage(g: Gpu, buffer: int, data: [u32], n, at: long) -> bool {

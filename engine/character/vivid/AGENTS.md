@@ -43,7 +43,7 @@ Current feature branch: `feature/vivid-digital-humans`. Other agents edit models
   morph JSON. Validate relative paths, source model-relative vertex IDs, and
   imported rig names. Never deserialize proprietary MetaHuman DNA as though
   it were the VIVID v1 schema.
-- `HumanCreatorSession` and `tools/vivid-creator`: a standalone ImGui
+- `HumanCreatorSession` and `tools/vivid-creator`: a standalone windowed
   character authoring UI with validated undo/redo, safe JSON persistence,
   and explicit imported-asset modes. Do not destroy GPU actor buffers inside
   a pending GPU draw. MotionWeave owns body/node animation.

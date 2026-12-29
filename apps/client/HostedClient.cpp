@@ -2,7 +2,6 @@
 #include <cstdlib>
 #include <cstdio>
 #include <stdexcept>
-#include "imgui.h"
 #include "apps/client/GameClient.h"
 #include "engine/render/PrismaReportJson.h"
 #include "engine/render/StaticGeometryReport.h"
@@ -12,15 +11,14 @@ namespace nemi::client {
 using platform::Event;
 using platform::EventType;
 
-// Around every call into the client: its platform view, then the editor's ImGui context back.
+// Around every call into the client: its platform view, then the one before.
 struct HostedClient::Scope {
-    ImGuiContext* imgui;
     platform::HostedView* prev;
-    explicit Scope(platform::HostedView& view) : imgui(ImGui::GetCurrentContext()), prev(platform::hostedView()) { platform::setHostedView(&view); }
+    explicit Scope(platform::HostedView& view) : prev(platform::hostedView()) { platform::setHostedView(&view); }
     explicit Scope(HostedClient& h) : Scope(h.view_) {}
     Scope(const Scope&)=delete;
     Scope& operator=(const Scope&)=delete;
-    ~Scope() { platform::setHostedView(prev); ImGui::SetCurrentContext(imgui); }
+    ~Scope() { platform::setHostedView(prev); }
 };
 
 static_assert(client::GameClient::kInitSteps == 6, "HostedClient::kSteps follows GameClient::kInitSteps");
