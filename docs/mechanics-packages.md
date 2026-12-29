@@ -1470,6 +1470,7 @@ Headers `genre/Survival.h` (body model, `survivalWeatherEffects`, `survivalMood`
 `genre/SurvivalConfigured.h` (`survival` settings), `genre/SurvivalPersistence.h`, umbrella `genre/SurvivalEcology.h`.
 Target `NEMI::lib_survival_ecology` (stealth-senses for `PerceivedTarget`, configuration, `nemi_engine`); native OBJECT
 modules call `nemi_native_use_libraries(target survival-ecology)`. Skill: `skills/gameplay/nemi-survival-ecology`.
+The rules are in Fledge: `engine/fledge/life_body.fdg`, `ecology.fdg` and `animals.fdg`.
 
 **Body model (`stepSurvival`).** Per body and tick: wetness (water sets it to full; precipitation on exposed bodies times
 (1 - waterproof); drying by `dryPerTick` plus warmth above comfort); felt temperature = air, shelter pulls it toward

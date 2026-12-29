@@ -2172,6 +2172,11 @@
       "verifiedPlatforms": [],
       "cmakeTarget": "NEMI::lib_survival_ecology",
       "dependencies": [
+        "engine/mechanics/fledge/Life.h",
+        "engine/mechanics/fledge/Life.cpp",
+        "engine/fledge/life_body.fdg",
+        "engine/fledge/ecology.fdg",
+        "engine/fledge/animals.fdg",
         "libraries/include/nemilib/mechanics/Survival.h",
         "libraries/include/nemilib/mechanics/Ecology.h",
         "libraries/include/nemilib/mechanics/EcologyAnimals.h",
@@ -3178,6 +3183,12 @@
       ],
       "packageDependencies": [],
       "dependencies": [
+        "engine/mechanics/fledge/Life.h",
+        "engine/mechanics/fledge/Life.cpp",
+        "engine/fledge/pipes.fdg",
+        "engine/mechanics/fledge/Life.h",
+        "engine/mechanics/fledge/Life.cpp",
+        "engine/fledge/herds.fdg",
         "libraries/include/nemilib/mechanics/NexusHeat.h"
       ]
     },

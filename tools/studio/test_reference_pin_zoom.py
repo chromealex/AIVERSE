@@ -117,8 +117,8 @@ class StudioReferencePinZoomTests(unittest.TestCase):
         self.assertIn("recorded->materialsAfter=document.dump", transfer)
 
     def test_clearing_texture_reference_does_not_validate_empty_game_path(self):
-        material_ops=(ROOT/"apps/editor/core/MaterialOps.cpp").read_text(encoding="utf-8")
-        self.assertIn("!mat.getStr(k).empty()", material_ops)
+        rules=(ROOT/"apps/editor/fledge/material_rules.fdg").read_text(encoding="utf-8")
+        self.assertIn('if path!="" { push(out.items, ops.words([path, key', rules)
 
     def test_shared_reference_registry_inventory_and_usage_panel(self):
         registry=(ROOT/"apps/studio-native/StudioAssetReferences.h").read_text(encoding="utf-8")
@@ -127,7 +127,9 @@ class StudioReferencePinZoomTests(unittest.TestCase):
         types=self.source("types.ts")
         self.assertIn("studioCollectAssetReferences", registry)
         self.assertIn("studioRemapMaterialReferences", registry)
-        self.assertIn('append("rules.json", name, "view.model"', registry)
+        self.assertIn('fledge::namedFiles(materials, rules["types"])', registry)
+        links=(ROOT/"apps/editor/fledge/asset_repairs.fdg").read_text(encoding="utf-8")
+        self.assertIn('_name(out, d, owner, "view.model"', links)
         self.assertIn("kStudioTextureFields", registry)
         self.assertIn('method == "studio.assetReferences"', native)
         self.assertIn("studioReferenceGraphJson(", native)
