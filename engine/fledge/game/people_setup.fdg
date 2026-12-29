@@ -1,0 +1,131 @@
+// Players at the start of a match: what each side owns and sees, computer players, and the first units of a faction.
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/match_start as start
+use game/num
+use game/pairs
+use game/pools
+use game/rule_book as book
+use game/rules_match
+use game/sides
+use game/surface
+use game/vec
+use game_rows as doc
+use rules_data
+use rules_doc
+use rules_game
+
+fn seats(g: game.Game) {
+	let all = start.seats(g)
+	while len(g.player_economy.neutral)>0 { pop(g.player_economy.neutral) }
+	push(g.player_economy.neutral, game_state.new_player_economy())
+	g.side_roster.by_slot = [pools.nobody()]
+	for seat in all {
+		pools.put(g.player_economy, seat, game_state.new_player_economy())
+		push(g.side_roster.by_slot, seat)
+	}
+}
+
+fn _economy(s: start.Start, e: game_state.PlayerEconomy) {
+	let rules_ = start.rules_of(s)
+	let goods = len(rules_.resources)
+	let types = len(rules_.types)
+	e.stock = map(rules_.resources, r => r.start)
+	e.cap = array(goods, num.zero())
+	e.income = array(goods, num.zero())
+	e.cap_provided = array(goods, num.zero())
+	e.cap_used = array(goods, num.zero())
+	e.type_count = array(types, 0)
+	e.type_count_all = array(types, 0)
+	e.researched = array(len(rules_.techs), 0)
+	e.researching = array(len(rules_.techs), 0)
+	e.type_disabled = array(types, 0)
+}
+
+fn player(s: start.Start, p: int) -> doc.At = rules_doc.item(s.r.b, start.part(s, "players"), p-1)
+
+fn economies(s: start.Start) -> ! {
+	let g = s.g
+	let rules_ = start.rules_of(s)
+	let state = pairs.the(g.state)
+	let computers = map(range(0, sides.slots(g)), _ => rules_match.ai_player_rules(rules_data.new_ai_player_rules(num.one())))
+	g.ai_players_config = game_core.AIPlayersConfig { by_slot: computers }
+	for p in 0..sides.slots(g) {
+		let e = sides.of(g, g.player_economy, p)
+		_economy(s, e)
+		if p>0 {
+			let own = player(s, p)
+			for m in book.members(s.r, own, "resources") {
+				let res = game_data.find_resource(rules_, m.name)
+				if res>=0 { e.stock[res] = book.value(s.r, m.value)? }
+			}
+			e.faction = book.word(s.r, own, "faction", len(rules_.factions)==0 ? "" : rules_.factions[0].id)
+			if book.flag(s.r, own, "waves", false) { push(state.wave_players, p) }
+			if book.has_key(s.r, own, "ai") { computers[p] = rules_match.ai_player_rules(rules_game.parse_ai_player_rules(s.r.b, book.at(s.r, own, "ai"), $"map players[{p-1}].ai")?) }
+		}
+		game_core.recompute_mods(g, p)
+	}
+	return
+}
+
+// What is hidden: the map may choose another fog than the rules.
+fn fog(s: start.Start) {
+	let g = s.g
+	let state = pairs.the(g.state)
+	let mode = match book.word(s.r, start.part(s, "fogOfWar"), "mode", "") {
+		"full" => game_data.FogMode.Full
+		"explored" => game_data.FogMode.Explored
+		"none" => game_data.FogMode.None
+		"off" => game_data.FogMode.None
+		_ => start.rules_of(s).fog.mode
+	}
+	state.fog_mode = game_data.ordinal_fog_mode(mode)
+	let seen = mode==game_data.FogMode.None ? 2 : mode==game_data.FogMode.Explored ? 1 : 0
+	let cells = state.grid.w*state.grid.h
+	sides.assign(g, g.side_vision, () => game_state.SideVision { cells: array(cells, seen) })
+	sides.clear(g, g.side_fog_memory)
+}
+
+// Tickets and scores of teams, buildings of the computer, and the first wave by the clock.
+fn counts(s: start.Start) {
+	let g = s.g
+	let state = pairs.the(g.state)
+	state.roads_only = book.flag(s.r, s.map_, "roadsOnly", false)
+	var last = 0
+	for p in start.players(g) { last = max(last, p.team) }
+	state.tickets = array(last+1, state.victory.tickets)
+	state.score = array(last+1, num.zero())
+	sides.assign(g, g.side_auto_built, () => game_state.new_side_auto_built())
+	let clock = start.rules_of(s).wave_clock
+	if clock>num.zero() { state.next_wave_tick = start.cut_ticks(s, clock) }
+}
+
+const _IN_ROW = 4
+
+// Units of the faction stand in rows of four around the place where the player starts.
+fn first_units(s: start.Start) -> ! {
+	let g = s.g
+	let rules_ = start.rules_of(s)
+	let surf = pairs.the(g.state).grid.surf
+	let step = num.ratio(4, 5)
+	for p in 1..sides.slots(g) {
+		let own = player(s, p)
+		if !book.has_key(s.r, own, "start") { continue }
+		let from = start.map_pos(s, book.at(s.r, own, "start"))?
+		let faction = game_data.find_faction(rules_, sides.of(g, g.player_economy, p).faction)
+		if faction<0 { continue }
+		for u in rules_.factions[faction].start {
+			for k in 0..u.count_ {
+				let off = vec.V3 { x: u.dx+num.times(step, k%_IN_ROW), y: num.zero(), z: u.dz+num.times(step, k/_IN_ROW) }
+				var at = from+off
+				if surf!=none { at = surface.project(pairs.the(surf), from+surface.from_plane(pairs.the(surf), from, off), num.zero()) }
+				let t = rules_.types[u.type_]
+				if t.structure { at = game_core.snap_to_footprint(g, t, at, none) }
+				game_core.spawn_(g, u.type_, p, at, false)
+			}
+		}
+	}
+	return
+}

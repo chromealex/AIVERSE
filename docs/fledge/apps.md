@@ -204,9 +204,11 @@ Not used, with the reason: `image.resize`, because its colours are not weighted 
 ## Ready, waits for its callers
 
 The modules give what the C++ gives and are not wired in: more than a hundred files of C++ use the document of a map by its fields, and move first.
-The checks of a map (`MapDoc::validate`) and the order of writes with `fs.sync` are still C++ only.
+The order of writes with `fs.sync` is still C++ only, and so is the match that `MapDoc::validate` begins at its end (`map_issues.fdg` has the rest).
 
 - `apps/editor/core/MapHistoryPersistence.cpp`: `map_history.fdg`
+- `apps/editor/core/MapDocPlanet.cpp`: `map_doc.fdg`, `map_issues.fdg`
+- `apps/editor/core/MapOps.cpp`: `map_host.fdg`, `map_issues.fdg`
 - `apps/editor/core/ProjectHistory.h`: `project_history.fdg`
 - `apps/editor/core/ProjectHistoryPersistence.cpp`: `project_history.fdg`
 - `engine/scene/SceneAsset.h`: `scene_manifest.fdg`, `scene_loading.fdg`
@@ -241,8 +243,22 @@ The checks of a map (`MapDoc::validate`) and the order of writes with `fs.sync` 
 - `apps/studio-native/StudioSceneNavigationInput.h`: `scene_hands.fdg`
 - `apps/studio-native/StudioPanelInput.h`: `panel_hands.fdg`
 - `apps/studio-native/StudioPanelInputHost.h`: `panel_seats.fdg`
+- `apps/studio-native/StudioSceneShortcutInput.h`: `scene_keys.fdg`
+- `apps/studio-native/StudioSceneEditInput.h`: `scene_keys.fdg`
+- `apps/studio-native/StudioMarkupCapture.h`: `markup_captures.fdg` (without `StudioMarkupDrawable`, Metal)
+- `apps/studio-native/StudioSceneDocument.h`: `markup_captures.fdg`
+- `apps/studio-native/StudioSceneMarkupCapture.h`: `markup_captures.fdg`
+- `apps/studio-native/StudioMarkupDraft.h`: `markup_reviews.fdg`
+- `apps/studio-native/StudioMarkupInspectorGate.h`: `markup_reviews.fdg`
+- `apps/studio-native/StudioMarkupObjectDraft.h`: `markup_reviews.fdg`
+- `apps/studio-native/StudioMarkupFrameDelivery.h`: `markup_reviews.fdg`
+- `apps/studio-native/StudioMarkupReviewedDraft.h`: `markup_reviews.fdg`
+- `apps/studio-native/StudioMarkupAgentRequest.h`: `markup_reviews.fdg`
+- `apps/studio-native/StudioMarkupFreshRecheck.h`: `markup_reviews.fdg`
+- `apps/studio-native/StudioMarkupObjectTransaction.h`: `markup_object_change.fdg`
+- `apps/studio-native/StudioMarkupObjectOutcome.h`: `markup_object_change.fdg`
 
-`apps/editor/core/MapDoc.cpp` and `MapDocPlanet.cpp` are `map_doc.fdg` and `map_edits.fdg` but for the checks.
+`apps/editor/core/MapDoc.cpp` is `map_doc.fdg`, `map_edits.fdg` and `map_issues.fdg` but for that match.
 
 ## Slower than the code before
 

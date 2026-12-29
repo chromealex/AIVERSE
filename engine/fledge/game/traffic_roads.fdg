@@ -1,12 +1,14 @@
 use game/num
 use game/outside
 use game/pairs
-use game/road_net
 use game/road_rows
 use game/traffic
 use game/vec
+use road_net as engine_roads
+use traffic_net
 
-fn build_traffic_net_from_roads(w: int, h: int, n: road_net.RoadNetwork, types: [road_net.RoadTypeDef], cfg: traffic.TrafficNetConfig, sidewalk: [u8], decks: [[vec.V2]]) -> traffic.TrafficNet {
+// The streets of a map whose roads are lines. `decks`: bridges and tunnels, each as points; `sidewalk` gets the cells people walk on.
+fn build_traffic_net_from_roads(w: int, h: int, n: engine_roads.Net[num.Num], cfg: traffic.TrafficNetConfig, sidewalk: [u8], decks: [[vec.V2]]) -> traffic.TrafficNet {
 	let net = traffic.new_traffic_net()
 	net.w = w
 	net.h = h
@@ -15,22 +17,13 @@ fn build_traffic_net_from_roads(w: int, h: int, n: road_net.RoadNetwork, types: 
 	pairs.assign(net.piece_at, cells, -1)
 	pairs.assign(net.junction_at, cells, -1)
 	pairs.assign(sidewalk, cells, 0)
-	if cells==0 {
-		return net
-	}
-	let given = outside.road_rows_make_row(n, types, num.ratio(1, 2), num.of(4))
+	if cells==0 { return net }
 	let lines: [num.Num] = []
 	for path in decks {
 		push(lines, num.of(len(path)))
-		for p in path {
-			pairs.append(lines, [p.x, p.y])
-		}
+		for p in path { pairs.append(lines, [p.x, p.y]) }
 	}
-	let row = outside.traffic_net_road_streets(given.items, given.kinds, w, h, cfg.lane_width, cfg.parking_lanes, lines, net.piece_at, net.junction_at, sidewalk)
-	if len(row)==0 {
-		pairs.stop("traffic: the streets of the road network could not be made")
-		return traffic.new_traffic_net()
-	}
+	let row = traffic_net.build(n, w, h, cfg.lane_width, cfg.parking_lanes, lines, net.piece_at, net.junction_at, sidewalk)
 	let from = road_rows.Reader { items: row, at: 0 }
 	pairs.resize_with(net.pieces, outside.road_rows_count_(from), () => traffic.new_traffic_piece())
 	pairs.resize_with(net.junctions, outside.road_rows_count_(from), () => traffic.new_traffic_junction())

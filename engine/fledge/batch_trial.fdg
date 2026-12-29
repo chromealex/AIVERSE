@@ -1,0 +1,609 @@
+// Random calls of a pass for `model_batches`, `model_commands` and `look_match`: things of a few models, drawn one by one, many at once, in parts of a
+// picture, by commands. What is made here is flat, so that the comparison with the C++ that was there before could read the same.
+use choice_trial
+use drawn_model
+use encoding
+use gpu
+use gpu_draw as draw
+use item_rows
+use look_match
+use look_rows
+use material_match
+use model_batches
+use model_choice
+use model_commands
+use model_costs
+use model_programs
+use model_queue
+use model_texts
+use model_trial
+use screen_needs
+use selected_draws
+
+const THINGS = 24
+const _PAGE_JOINTS = 4 // poses
+
+// Numbers of the pass that `choice_trial` does not have.
+struct Setup {
+	width, height, ray_width, ray_height: int
+	by_screen, tracked, closed, repeats, repeats_bent, pooled, across, layouts: int
+	sun_works, lamps_work, receives, ray_far, tallest: int
+	snow, reveal, sky_turn, rays: int
+	old_rows: int
+	metal_least: int
+}
+
+struct Step {
+	kind: int // 0 a call, 1 a list, 2 something else was drawn, 3 the next scene, 4 a model goes, 5 the next pass
+	phase: int
+	submit, card, palette, tile, forced, checked, safe, ray, list: int
+	indices: long
+	which: [int]
+}
+
+struct Scene {
+	c: choice_trial.Case
+	s: Setup
+	models: [drawn_model.Model]
+	items: [model_queue.Item]
+	steps: [Step]
+}
+
+fn setup_cells(s: Setup) -> [long] {
+	let o: [long] = []
+	for v in [s.width, s.height, s.ray_width, s.ray_height, s.by_screen, s.tracked, s.closed, s.repeats, s.repeats_bent, s.pooled, s.across, s.layouts, s.sun_works,
+		s.lamps_work, s.receives, s.ray_far, s.tallest, s.snow, s.reveal, s.sky_turn, s.rays, s.old_rows, s.metal_least] { push(o, v) }
+	return o
+}
+
+fn step_cells(s: Step) -> [long] {
+	let o: [long] = []
+	for v in [s.kind, s.phase, s.submit, s.card, s.palette, s.tile, s.forced, s.checked, s.safe, s.ray, s.list] { push(o, v) }
+	push(o, s.indices)
+	push(o, len(s.which))
+	for i in s.which { push(o, i) }
+	return o
+}
+
+fn _yes(d: model_trial.Dice, percent: int) -> int = model_trial.chance(d, percent) ? 1 : 0
+
+fn _setup(d: model_trial.Dice, kind: int) -> Setup {
+	return Setup { width: 1280, height: 720, ray_width: 640, ray_height: 360, by_screen: _yes(d, 50), tracked: _yes(d, 20), closed: _yes(d, 5),
+		repeats: _yes(d, 30), repeats_bent: _yes(d, 50), pooled: _yes(d, 70), across: _yes(d, 60), layouts: _yes(d, 85), sun_works: _yes(d, 90),
+		lamps_work: _yes(d, 90), receives: _yes(d, 60), ray_far: _yes(d, 60), tallest: model_trial.chance(d, 60) ? model_trial.below(d, 256) : -1,
+		snow: _yes(d, 30), reveal: _yes(d, 50), sky_turn: model_trial.below(d, 100), rays: kind==5||model_trial.chance(d, 30) ? 1 : 0,
+		old_rows: _yes(d, 50), metal_least: [2, 4, 16][model_trial.below(d, 3)] }
+}
+
+fn _part(d: model_trial.Dice, first: int) -> drawn_model.Part {
+	let half = vec3(0.1+model_trial.share(d), 0.2, 0.1+model_trial.share(d))
+	let at = model_trial.spot(d, 1.0)
+	let joints: [int] = []
+	for i in 0..model_trial.below(d, 6) { push(joints, i*3+1) }
+	return drawn_model.Part { first: u32(first), count: u32(3+3*model_trial.below(d, 8)), first_vertex: u32(first), vertices: 30, material: 0, joints: joints,
+		looks: [], low: at-half, high: at+half, shapes: 1+model_trial.below(d, 5), first_shape: model_trial.below(d, 100), has_page: false, in_shadow_batch: false,
+		groups: model_trial.chance(d, 50) ? drawn_model.Groups { table: 33, first: first, count: 2 } : drawn_model.no_groups() }
+}
+
+fn _model(d: model_trial.Dice, seed: int, c: choice_trial.Case, id: int, page: bool) -> drawn_model.Model {
+	let m = choice_trial.some_model(seed)
+	m.id = u64(id)
+	m.path = $"m{id}"
+	m.page = page ? 9 : 0
+	m.vertices = page ? 41 : 40+id*10
+	m.indices = page ? 42 : 45+id*10
+	m.base_vertex = page ? u32(model_trial.below(d, 3)*500) : 0
+	m.first_index = page ? u32(model_trial.below(d, 3)*300) : 0
+	m.clips = model_trial.chance(d, 50) ? 70+id : 0
+	m.shapes = model_trial.chance(d, 50) ? 80+id : 0
+	m.shapes_wide = 512
+	m.alias = model_trial.chance(d, 12)
+	m.in_clusters = model_trial.chance(d, 5)
+	m.meshes = []
+	for i in 0..2 {
+		let e = model_trial.empty_mesh()
+		push(e.parts, _part(d, 100*i))
+		push(e.parts, _part(d, 100*i+50))
+		push(m.meshes, e)
+	}
+	m.looks = _looks(d, seed, c)
+	return m
+}
+
+// One as the case wants it, the same again, one with another colour, one with another picture.
+fn _looks(d: model_trial.Dice, seed: int, c: choice_trial.Case) -> [drawn_model.Look] {
+	let a = choice_trial.some_look(seed, c)
+	a.graphed = c.graph==0&&model_trial.chance(d, seed%10==5 ? 95 : 20)
+	let again = drawn_model.copied(a)
+	if model_trial.chance(d, 30) { again.graphed = false }
+	let colour = drawn_model.copied(a)
+	colour.colour = vec4(model_trial.share(d), 0.25, 0.75, a.colour.w)
+	colour.metal = model_trial.share(d)
+	let other = drawn_model.copied(a)
+	other.picture = (a.picture+2)%4
+	return [a, again, colour, other]
+}
+
+fn _things(d: model_trial.Dice, c: choice_trial.Case, s: Setup, models: [drawn_model.Model]) -> [model_queue.Item] {
+	let out: [model_queue.Item] = []
+	let wild = c.phase!=1||model_trial.chance(d, 40)
+	for g in 0..6 { // groups of four that go together
+		let m = models[model_trial.below(d, len(models))]
+		let mesh = g<4 ? 0 : model_trial.below(d, 2)
+		let part = model_trial.below(d, 2)
+		let look = model_trial.chance(d, 60) ? 0 : model_trial.below(d, 4)
+		for i in 0..4 {
+			let own = model_trial.chance(d, 4) ? model_trial.below(d, 4) : look==0&&model_trial.chance(d, 20) ? 1 : look
+			let it = choice_trial.some_item(c, m, m.looks[own])
+			let at = model_trial.chance(d, 4) ? 1-part : part
+			let p = m.meshes[mesh].parts[at]
+			it.part = p
+			it.n.mesh = mesh
+			it.n.node = c.node!=c.mesh ? 1-mesh : mesh
+			it.n.part = at
+			it.n.material = own
+			it.n.first = p.first
+			it.n.count = (int(m.id)*4+mesh*2+at+c.slots)%9==0 ? u32(3) : p.count
+			if len(it.looks)>0 { it.looks = [m.looks[0], m.looks[2], m.looks[3]] }
+			_numbers(d, it, c, s, wild)
+			push(out, it)
+		}
+	}
+	return out
+}
+
+fn _numbers(d: model_trial.Dice, it: model_queue.Item, c: choice_trial.Case, s: Setup, wild: bool) {
+	it.n.world = model_trial.place(d, model_trial.chance(d, 50) ? 4.0 : 60.0)
+	it.n.tint = vec4(model_trial.share(d), 1.0, 0.5, it.n.tint.w)
+	it.n.motion = vec4(model_trial.share(d), model_trial.share(d), model_trial.share(d)*4.0, 0.5)
+	it.n.outline = vec4(0.5, model_trial.share(d), 0.0, 1.0)
+	it.n.grains = vec4(model_trial.share(d), 1.0, model_trial.around(d, 1.0), 3.0)
+	it.n.team = vec3(0.0, model_trial.share(d), 1.0)
+	it.n.team_glow = model_trial.share(d)
+	it.n.flash = model_trial.share(d)
+	it.n.flash_colour = u32(model_trial.below(d, 1000))
+	it.n.level = f32(model_trial.below(d, 5)-1)
+	it.n.casts = model_trial.chance(d, 80)
+	it.n.in_shadow = model_trial.chance(d, 80)
+	if wild&&model_trial.chance(d, 50) { it.n.flags |= drawn_model.STATIC }
+	if model_trial.chance(d, 4) { it.n.flags |= [1, 2, 4, 8, 16, 32, 64, 128, 1024, 2048][model_trial.below(d, 10)] }
+	if it.n.joints>=0 { it.n.joints = model_trial.below(d, _PAGE_JOINTS)*drawn_model.JOINT_CELLS }
+	if it.n.shapes>=0 { it.n.shapes = model_trial.below(d, 2)*(2*drawn_model.MOST_SHAPES+1) }
+	if it.n.rigid&&model_trial.chance(d, 3) { it.n.fade = 0.5 }
+	if model_trial.chance(d, 2) { it.n.sun_role = 1+model_trial.below(d, 2) }
+}
+
+fn _plain_step(kind, phase: int) -> Step {
+	return Step { kind: kind, phase: phase, submit: 1, card: 0, palette: 0, tile: 0, forced: -1, checked: 0, safe: 0, ray: 0, list: 0, indices: 0, which: [] }
+}
+
+fn _row(d: model_trial.Dice) -> [int] {
+	let first = 4*model_trial.below(d, 6)+model_trial.below(d, 3)
+	let out: [int] = []
+	for i in 0..1+model_trial.below(d, 4-first%4) { push(out, first+i) }
+	return out
+}
+
+// Things for one list, from groups with the same model or not.
+fn _many(d: model_trial.Dice, palette: bool, items: [model_queue.Item]) -> [int] {
+	let out: [int] = []
+	let a = items[4*model_trial.below(d, 6)]
+	let any = model_trial.chance(d, 30)
+	for i in 0..THINGS {
+		let b = items[i]
+		if b.model.vertices!=a.model.vertices { continue }
+		if !any&&(b.model.id!=a.model.id&&a.model.page==0||!palette&&!drawn_model.same(a.look, b.look)) { continue }
+		if model_trial.chance(d, 90) { push(out, i) }
+	}
+	return out
+}
+
+fn _sum(items: [model_queue.Item], which: [int]) -> long {
+	var n: long = 0
+	for i in which { n += long(items[i].n.count) }
+	return n
+}
+
+fn _step(d: model_trial.Dice, c: choice_trial.Case, s: Setup, items: [model_queue.Item]) -> Step {
+	let phase = model_trial.chance(d, 85) ? c.phase : model_trial.below(d, 5)
+	let kind = model_trial.below(d, 100)
+	if kind>=88 { return _plain_step(kind<93 ? 2 : kind<97 ? 5 : kind<98 ? 3 : 4, model_trial.below(d, 3)) }
+	if kind>=60 {
+		let l = _plain_step(1, phase)
+		l.palette = model_trial.chance(d, 25) ? 1 : 0
+		l.which = _many(d, l.palette!=0, items)
+		return l
+	}
+	let x = _plain_step(0, phase)
+	x.which = _row(d)
+	let way = model_trial.below(d, 100)
+	if way<60 { return x }
+	if way<68 { // exactly this fine surface
+		x.phase = 1
+		x.checked = 1
+		x.forced = 2+model_trial.below(d, 3)
+		x.which = [x.which[0]]
+		return x
+	}
+	x.submit = 0
+	if way<80 { // parts of a picture
+		x.phase = 1
+		x.tile = 1+model_trial.below(d, 4)
+		x.forced = model_trial.below(d, 5)
+		if x.tile!=4 { x.which = [x.which[0]] } else { x.card = _yes(d, 30) }
+		if x.tile!=4&&model_trial.chance(d, 40) {
+			x.ray = 5+model_trial.below(d, 2)
+			x.forced = 3
+		}
+		return x
+	}
+	x.card = _yes(d, 60)
+	if way<84 {
+		x.which = [x.which[0]]
+		x.card = 1
+		x.safe = 1
+		x.phase = 1
+		return x
+	}
+	x.palette = _yes(d, 20)
+	if way<96&&x.palette==0 { // for commands
+		x.phase = 1
+		x.list = len(x.which)==1 ? 1 : 2+model_trial.below(d, 2)
+		x.card = x.list==3 ? 1 : 0
+		x.indices = _sum(items, x.which)*(x.list==1 ? 2 : 1)
+		if model_trial.chance(d, 5) { x.indices += 3 }
+	}
+	return x
+}
+
+fn some_scene(seed: int, wind, canopy: drawn_model.Code?) -> Scene {
+	let d = model_trial.dice(seed+5000003)
+	let c = choice_trial.some_case(seed)
+	c.tile = 0
+	c.ray = 0
+	c.forced = -1
+	c.checked = 0
+	c.backend = seed%10==5||model_trial.chance(d, 40) ? 0 : c.backend
+	let s = _setup(d, seed%10)
+	let models: [drawn_model.Model] = []
+	let pooled = model_trial.chance(d, 50)
+	for i in 0..1+model_trial.below(d, 3) { push(models, _model(d, seed, c, i+1, pooled&&model_trial.chance(d, 90))) }
+	for m in models { for l in m.looks { l.graph = choice_trial.some_graph(c, wind, canopy) } }
+	let items = _things(d, c, s, models)
+	let steps: [Step] = []
+	for _ in 0..12 { push(steps, _step(d, c, s, items)) }
+	return Scene { c: c, s: s, models: models, items: items, steps: steps }
+}
+
+// ---- What came of it
+
+struct Told {
+	marks: [long] // what other parts of the renderer were asked, one after another
+	details: [long] // of what went to the card
+	refused: [str]
+	trouble: long
+	phase: int
+}
+
+fn _bits(x: f32) -> long = long(encoding.f32_bits(f64(x)))
+
+fn _paged(sc: Scene, m: drawn_model.Model, l: drawn_model.Look) -> model_batches.Paged? {
+	if sc.c.pages==0||l.picture>=0&&l.picture<len(m.pictures)&&look_rows.picture(m, l, look_rows.Slot.Colour)==none { return none }
+	return model_batches.Paged { pages: 5, table: 6, layer: l.picture+1, border: 4.0, across: 1, down: 2, levels: sc.c.pages==2 ? 4 : 0, width: 512.0, height: 512.0,
+		bias: 0.0, taps: 1 }
+}
+
+fn _chart(sc: Scene, m: drawn_model.Model, l: drawn_model.Look) -> model_batches.Chart {
+	if look_rows.picture_at(m, l.fine.height, 0)==none { return model_batches.Chart { width: 0, height: 0, tallest: -1 } }
+	return model_batches.Chart { width: 512, height: 256, tallest: sc.s.tallest }
+}
+
+fn _ray_text(ray: u64) -> [model_texts.RayText] {
+	return [model_texts.RayText { relief: $"relief_gl{ray};", limits: "limits_gl;", size: "vec2(1.0)" },
+		model_texts.RayText { relief: $"relief_metal{ray};", limits: "limits_metal;", size: "float2(1.0)" }]
+}
+
+fn _add(o: [long], row: [long]) { for x in row { push(o, x) } }
+
+fn _tell(t: Told, sc: Scene, x: model_batches.Sent) {
+	let many = x.kind==selected_draws.LIST
+	_add(t.marks, [9, x.item, t.phase, many ? 2 : x.instances>1 ? 1 : 0, x.pipeline, x.fine, x.ray!=0 ? 1 : 0])
+	if t.phase!=1||many&&(sc.c.main==0||sc.c.aside!=0||sc.s.closed!=0) { return }
+	_add(t.details, [x.item, x.kind, x.pipeline, x.vertices, x.indices, x.count, x.instances, x.first, x.base, x.first_instance, x.member, x.fine, x.palette ? 1 : 0,
+		x.ray!=0 ? 1 : 0])
+}
+
+fn _others(t: Told, sc: Scene) -> model_batches.Others {
+	let o = model_batches.no_others()
+	o.lights = b => _add(t.marks, [1, b ? 1 : 0])
+	o.trace = () => push(t.marks, 2)
+	o.behind = () => push(t.marks, 3)
+	o.sun_pages = () => _asked(t, 4, sc.s.sun_works!=0)
+	o.lamp_pages = b => _asked(t, b ? 6 : 5, sc.s.lamps_work!=0)
+	o.baked = it => _add(t.marks, [7, _bits(it.n.tint.x)])
+	o.paged = (m, l) => _paged(sc, m, l)
+	o.chart = (m, l) => _chart(sc, m, l)
+	o.old_pose = i => sc.s.old_rows!=0&&i%3==1 ? model_batches.OldPose { pose: array(984, f32(0.25)), shapes: array(136, f32(0.5)) } : none
+	o.ray = it => it.look.graphed&&sc.c.heights!=0 ? u64(it.n.material==3 ? 6 : 5) : 0
+	o.ray_shows = (r, scale) => sc.s.ray_far!=0||!(scale>0.0)||scale-scale!=0.0||scale*0.004>=0.5
+	o.ray_texts = r => _ray_text(r)
+	o.ray_pays = (indices, count) => (indices*7+count)%5!=0
+	o.receives = _ => sc.s.receives!=0
+	o.sent = x => _tell(t, sc, x)
+	o.repeats = which => _repeats(t, which)
+	o.trouble = () => _trouble(t)
+	return o
+}
+
+fn _repeats(t: Told, which: [int]) {
+	_add(t.marks, [8, len(which)])
+	for i in which { push(t.marks, i) }
+}
+
+fn _trouble(t: Told) { t.trouble = 1 }
+
+fn _asked(t: Told, what: int, answer: bool) -> bool {
+	push(t.marks, what)
+	return answer
+}
+
+fn _ramp(n: int, by: f32) -> [f32] {
+	let o: [f32] = []
+	for i in 0..n { push(o, f32(i)*by) }
+	return o
+}
+
+fn _steps_of(x: Step, d: model_batches.Drawing, k: model_commands.Commands, sc: Scene) -> [long] {
+	let phases = [item_rows.Phase.Shadow, item_rows.Phase.Solid, item_rows.Phase.Clear, item_rows.Phase.Outline, item_rows.Phase.DepthAfter]
+	let tiles = [model_choice.Tile.None, model_choice.Tile.Centre, model_choice.Tile.Base, model_choice.Tile.Candidate, model_choice.Tile.Receiver]
+	let lists = [model_batches.List.None, model_batches.List.Clusters, model_batches.List.Cpu, model_batches.List.Card]
+	if x.kind==0 {
+		let c = model_batches.call(phases[x.phase])
+		c.submit = x.submit!=0
+		c.card = x.card!=0
+		c.palette = x.palette!=0
+		c.tile = tiles[x.tile]
+		if x.tile!=0 { c.place = _ramp(12, 0.5) }
+		c.forced = x.forced
+		c.checked = x.checked!=0
+		c.safe = x.safe!=0
+		c.ray = u64(x.ray)
+		c.list = lists[x.list]
+		c.indices = x.indices
+		let r = model_batches.batch(d, x.which, c)
+		return [r.good ? 1 : 0, r.good ? r.fine : 0, r.good ? r.screen : 0, r.good&&x.list!=0&&r.ray!=0 ? 1 : 0]
+	}
+	match x.kind {
+		1 => return [model_commands.draw_list(k, d, x.which, phases[x.phase], x.palette!=0) ? 1 : 0]
+		2 => model_batches.forget(d)
+		3 => model_commands.next_scene(k)
+		4 => model_commands.retire(k, u64(x.phase+1))
+		_ => for p in phases { model_commands.begin_pass(k, p) }
+	}
+	return []
+}
+
+fn _receivers(o: [long], r: model_batches.Receivers) {
+	_add(o, [r.draws, r.plain, r.refused, r.many, r.members, r.streams, r.cuts, r.wind, r.posed, r.baked, r.resident, r.close, r.close_plain, r.both, r.around, r.sky])
+}
+
+fn _counts(o: [long], d: model_batches.Drawing, k: model_commands.Commands) {
+	let c = d.counts
+	_add(o, [c.calls, c.triangles, c.many, c.members])
+	_add(o, c.draws)
+	_add(o, c.things)
+	_add(o, c.parts)
+	_receivers(o, c.sun)
+	_receivers(o, c.lamps)
+	let r = c.rays
+	_add(o, [r.draws, r.many, r.members, r.borrowed, r.mixed, r.programs, r.lost, r.lists, r.list_failures])
+	_add(o, c.roles.casters)
+	_add(o, c.roles.seen)
+	_add(o, [c.roles.lost, c.roles.wrong, c.plates, d.broken ? 1 : 0, d.part_repeated ? 1 : 0, d.pass.owner])
+	let n = k.counts
+	_add(o, [n.submissions, n.commands, n.bytes, n.kept, n.kept_bytes, n.passed, n.over, n.palettes, n.palette_commands, n.across, n.across_commands,
+		n.across_things, n.retired, model_commands.kept(k).rows])
+	for s in k.stages { _add(o, [s.asked, s.submitted, s.warming, s.short, s.refused]) }
+}
+
+fn _four(a: [f32], i: int) -> vec4 = vec4(a[i], a[i+1], a[i+2], a[i+3])
+
+struct Ran {
+	results, marks, details, counts: [long]
+	error: str
+}
+
+// `camera`: the clip matrix, then where the eye is, what it looks at, where rays go to, and whether they all do and depth begins at 0.
+fn run(sc: Scene, g: gpu.Gpu, sources: model_texts.Sources, camera: [f32]) -> Ran {
+	let t = Told { marks: [], details: [], refused: [], trouble: 0, phase: 0 }
+	let eye = model_batches.Eye { clip: mat4(_four(camera, 0), _four(camera, 4), _four(camera, 8), _four(camera, 12)), place: _four(camera, 16).xyz, target: _four(camera, 19).xyz,
+		toward: _four(camera, 22).xyz, flat: camera[25]!=0.0, from_zero: camera[26]!=0.0,
+		width: sc.s.width, height: sc.s.height }
+	let pass = choice_trial.some_pass(sc.c, t.refused)
+	let d = model_batches.drawing(g, model_programs.programs(sources, sc.c.backend==0), pass, _others(t, sc), sc.items, eye)
+	d.joints = _ramp(_PAGE_JOINTS*drawn_model.JOINT_CELLS, 0.125)
+	d.shapes = _ramp(400, 0.25)
+	d.owner = array(36, u32(0))
+	d.owner[11] = u32(sc.c.owner_grains)
+	d.white = 21
+	d.black = 22
+	d.flat_normal = 23
+	d.around = 24
+	d.around_rows = _ramp(36, 0.5)
+	d.sky = 25
+	d.sky_turn = f32(sc.s.sky_turn)*0.125
+	d.sky_light = 0.75
+	d.rooms = 26
+	d.snow = sc.s.snow!=0 ? 0.5 : 0.0
+	d.reveal = sc.s.reveal!=0 ? vec4(1.0, 2.0, 3.0, 4.0) : vec4(0.0)
+	d.by_screen = sc.s.by_screen!=0
+	d.rays = sc.s.rays!=0
+	d.ray_width = sc.s.ray_width
+	d.ray_height = sc.s.ray_height
+	d.tracked = sc.s.tracked!=0
+	d.closed = sc.s.closed!=0
+	d.repeats = sc.s.repeats!=0
+	d.repeats_bent = sc.s.repeats_bent!=0
+	d.pooled = sc.s.pooled!=0
+	if sc.s.old_rows!=0 { for i in 0..THINGS { push(d.old_rows, u32(i%3)) } }
+	let costs = model_costs.new_costs(model_costs.usual(name => name=="NEMI_METAL_MDI_MIN_COMMANDS" ? str(sc.s.metal_least) : ""))
+	costs.wishes.across = sc.s.across!=0 ? model_costs.Wish.On : model_costs.Wish.Off
+	costs.wishes.layouts = sc.s.layouts!=0 ? model_costs.Wish.On : model_costs.Wish.Off
+	model_costs.begin_scene(costs)
+	let k = model_commands.commands(costs, () => 0.0)
+	k.timed = true
+	let out = Ran { results: [], marks: t.marks, details: t.details, counts: [], error: "" }
+	for x in sc.steps {
+		t.phase = x.phase
+		push(t.marks, 0)
+		_add(out.results, _steps_of(x, d, k, sc))
+		gpu.wait_idle(g) // tells the card of the test that a step ended
+		if !gpu.healthy(g) { break }
+	}
+	_counts(out.counts, d, k)
+	push(out.counts, t.trouble)
+	out.error = d.programs.error
+	return out
+}
+
+// A material and a second one that differs from it in one field.
+fn look_pair(seed: int) -> [drawn_model.Look] {
+	let d = model_trial.dice(seed+77)
+	let c = choice_trial.some_case(seed)
+	let a = choice_trial.some_look(seed, c)
+	let b = drawn_model.copied(a)
+	let x = choice_trial.some_look(seed+1, choice_trial.some_case(seed+1))
+	match model_trial.below(d, 109) {
+		0 => b.light = x.light
+		1 => b.colour = x.colour
+		2 => b.metal = x.metal
+		3 => b.rough = x.rough
+		4 => b.bumps = x.bumps
+		5 => b.occlusion = x.occlusion
+		6 => b.glow = x.glow
+		7 => b.glow_strength = x.glow_strength
+		8 => b.alpha = x.alpha
+		9 => b.cutoff = x.cutoff
+		10 => b.both_sides = x.both_sides
+		11 => b.own_shade = x.own_shade
+		12 => b.back_shade = x.back_shade
+		13 => b.vertex_colours = x.vertex_colours
+		14 => b.casts = x.casts
+		15 => b.takes_shadow = x.takes_shadow
+		16 => b.clear = x.clear
+		17 => b.fringe = x.fringe
+		18 => b.team = x.team
+		19 => b.team_strength = x.team_strength
+		20 => b.picture = x.picture
+		21 => b.metal_picture = x.metal_picture
+		22 => b.normals = x.normals
+		23 => b.occlusion_picture = x.occlusion_picture
+		24 => b.glow_picture = x.glow_picture
+		25 => b.team_picture = x.team_picture
+		26 => b.uv_at = x.uv_at
+		27 => b.uv_size = x.uv_size
+		28 => b.uv_turn = x.uv_turn
+		29 => b.fixed_light = x.fixed_light
+		30 => b.fixed_shade = x.fixed_shade
+		31 => b.shadow_spread = x.shadow_spread
+		32 => b.through = x.through
+		33 => b.scatter = x.scatter
+		34 => b.scatter_colour = x.scatter_colour
+		35 => b.scatter_wide = x.scatter_wide
+		36 => b.scatter_deep = x.scatter_deep
+		37 => b.human = x.human
+		38 => b.eye = x.eye
+		39 => b.fine = x.fine
+		40 => b.heights = x.heights
+		41 => b.made = x.made
+		42 => b.graph_pictures = x.graph_pictures
+		43 => b.graph_made = x.graph_made
+		44 => b.grains = x.grains
+		45 => b.graphed = x.graphed
+		46 => b.block.mode = x.block.mode
+		47 => b.block.preset = x.block.preset
+		48 => b.block.colour = x.block.colour
+		49 => b.block.free = x.block.free
+		50 => b.block.strength = x.block.strength
+		51 => b.block.backlight = x.block.backlight
+		52 => b.block.falloff = x.block.falloff
+		53 => b.block.wrap = x.block.wrap
+		54 => b.block.thin = x.block.thin
+		55 => b.block.tint = x.block.tint
+		56 => b.block.thickness = x.block.thickness
+		57 => b.block.picture = x.block.picture
+		58 => b.block.channel = x.block.channel
+		59 => b.block.forward = x.block.forward
+		60 => b.block.bends = x.block.bends
+		61 => b.block.lamps = x.block.lamps
+		62 => b.block.ambient = x.block.ambient
+		63 => b.block.occluded = x.block.occluded
+		64 => b.fine.mode = x.fine.mode
+		65 => b.fine.detail = x.fine.detail
+		66 => b.fine.tile_u = x.fine.tile_u
+		67 => b.fine.tile_v = x.fine.tile_v
+		68 => b.fine.relief = x.fine.relief
+		69 => b.fine.height = x.fine.height
+		70 => b.fine.density = x.fine.density
+		71 => b.fine.seed = x.fine.seed
+		72 => b.fine.cell = x.fine.cell
+		73 => b.fine.small = x.fine.small
+		74 => b.fine.large = x.fine.large
+		75 => b.fine.tall = x.fine.tall
+		76 => b.fine.aspect = x.fine.aspect
+		77 => b.fine.layout = x.fine.layout
+		78 => b.fine.shade = x.fine.shade
+		79 => b.fine.contrast = x.fine.contrast
+		80 => b.fine.chroma = x.fine.chroma
+		81 => b.fine.first = x.fine.first
+		82 => b.fine.least = x.fine.least
+		83 => b.fine.persist = x.fine.persist
+		84 => b.fine.octaves = x.fine.octaves
+		85 => b.fine.grain_mix = x.fine.grain_mix
+		86 => b.fine.grain_tint = x.fine.grain_tint
+		87 => b.fine.pattern = x.fine.pattern
+		88 => b.fine.roughness = x.fine.roughness
+		89 => b.fine.stretch = x.fine.stretch
+		90 => b.fine.bends = x.fine.bends
+		91 => b.fine.couple = x.fine.couple
+		92 => b.fine.fine_u = x.fine.fine_u
+		93 => b.fine.fine_v = x.fine.fine_v
+		94 => b.fine.fine_tall = x.fine.fine_tall
+		95 => b.fine.fine_both = x.fine.fine_both
+		96 => b.fine.through = x.fine.through
+		97 => b.fine.through_bends = x.fine.through_bends
+		98 => b.fine.through_thick = x.fine.through_thick
+		99 => b.fine.absorb_red = x.fine.absorb_red
+		100 => b.fine.absorb_green = x.fine.absorb_green
+		101 => b.fine.absorb_blue = x.fine.absorb_blue
+		102 => b.fine.coat = x.fine.coat
+		103 => b.fine.coat_cover = x.fine.coat_cover
+		104 => b.fine.coat_thick = x.fine.coat_thick
+		105 => b.fine.coat_scale = x.fine.coat_scale
+		_ => {}
+	}
+	a.graph = none
+	b.graph = none
+	return [a, b]
+}
+
+// Bits: the same to the card, the same but for the palette, the same number, the same number but for the palette, one pipeline does for both.
+fn look_match_bits(seed: int) -> int {
+	let m = choice_trial.some_model(seed)
+	let p = look_pair(seed)
+	let h: fn(drawn_model.Model, drawn_model.Look) -> int = (m, l) => 77
+	var o = 0
+	if look_match.same(m, p[0], m, p[1], false, h) { o += 1 }
+	if look_match.same(m, p[0], m, p[1], true, h) { o += 2 }
+	if look_match.number(m, p[0], false, h)==look_match.number(m, p[1], false, h) { o += 4 }
+	if look_match.number(m, p[0], true, h)==look_match.number(m, p[1], true, h) { o += 8 }
+	return material_match.same_pipeline(look_match.pipeline(p[0]), look_match.pipeline(p[1])) ? o+16 : o
+}
+
+// engine/render/GpuMaterialState.cpp counted the same.
+test "materials are the same to the card as they always were" {
+	let found = array(32, 0)
+	for seed in 1..6000 { found[look_match_bits(seed)] += 1 }
+	assert found[0]==949&&found[10]==25&&found[12]==62&&found[15]==3215
+	assert found[16]==196&&found[26]==8&&found[28]==27&&found[31]==1517
+}

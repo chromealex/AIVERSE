@@ -14,19 +14,18 @@
 //   WalkTree::initialize(device, walk.tree JSON, SceneAssets&, physics::Scene*)
 //   WalkTree::event(e)       keys: T play/pause, [ ] previous/next stage
 //   WalkTree::update(dt)     playback + vertex blend + material + collider follow
-//   WalkTree::drawControls() ImGui widgets for any bottom bar (stage buttons, age slider)
+//   WalkTree::drawControls() items for any bottom bar (stage buttons, age slider)
 //   WalkTree::setAge(ticks), stages(), minAge()/maxAge()
 //   WalkTree::release(device) before SceneAssets::release
 #pragma once
 #include "SceneAssets.h"
-#include "engine/render/ImGuiLayer.h"
+#include "engine/render/FlatWindow.h"
 #include "engine/render/TerraWeaveArborLifeModel.h"
 #include "engine/world/TerraWeaveBotanicalAppearance.h"
 #include "engine/world/TerraWeaveTreeLimbColliders.h"
 #ifdef NEMI_BENCH_WALK
 #include "engine/world/TerraWeaveTreeCollidersBox3D.h"
 #endif
-#include "imgui.h"
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -234,16 +233,16 @@ struct WalkTree {
         for(const auto& s:stageList)if(age+.5f>=s.ageTicks)name=s.name.c_str();
         return name;
     }
-    void drawControls() {
+    void drawControls(render::FlatWindow& ui) {
         if(!enabled)return;
-        ImGui::Text("Дуб · %s · возраст %.1f тиков · листва %u‰ · сухостой %u‰",stageName(),age,
-                    shownState.leafCoveragePermille,shownState.deadwoodPermille);
-        if(ImGui::Button(playing?"Пауза (T)":"Рост (T)")){playing=!playing;if(playing&&age>=maxAge()-.5f)age=minAge();}
-        for(const auto& s:stageList){ImGui::SameLine();if(ImGui::Button(s.name.c_str())){playing=false;setAge(s.ageTicks);}}
-        ImGui::SetNextItemWidth(-1);
+        ui.format("Дуб · %s · возраст %.1f тиков · листва %u‰ · сухостой %u‰",stageName(),age,
+                  shownState.leafCoveragePermille,shownState.deadwoodPermille);
+        if(ui.button(playing?"Пауза (T)":"Рост (T)")){playing=!playing;if(playing&&age>=maxAge()-.5f)age=minAge();}
+        for(const auto& s:stageList){ui.sameLine();if(ui.button(s.name)){playing=false;setAge(s.ageTicks);}}
+        ui.nextWide(-1);
         float value=age;
-        if(ImGui::SliderFloat("##age",&value,minAge(),maxAge(),"%.1f")){playing=false;setAge(value);}
-        sliding=ImGui::IsItemActive();
+        if(ui.slider("##age",&value,minAge(),maxAge(),"%.1f")){playing=false;setAge(value);}
+        sliding=ui.item().held;
     }
     Json report()const{
         Json r=Json::object();

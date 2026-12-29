@@ -1,0 +1,135 @@
+// Rules "progression" at the start of a match: seconds become ticks, every player gets a deck and the first perks.
+use game/battle_deck
+use game/chance
+use game/match_start as start
+use game/num
+use game/pairs
+use game/perks
+use game/progression
+use game/progression_data
+use game/progression_loading as loading
+use game/rule_book as book
+use game/sides
+use game/summons
+use game/xp_pickups
+use game_rows as doc
+use perks as engine_perks
+use rules_doc
+
+const _MOST_PLAYERS = 64
+
+// The deck of the map, else that of the rules for this player, else the usual one, else the hero and all other units.
+fn _deck_for(s: start.Start, p: progression_data.ProgressionRules, player: int) -> battle_deck.BattleDeck! {
+	let own = book.at(s.r, rules_doc.item(s.r.b, start.part(s, "players"), player-1), "deck")
+	if own.row>=0 { return _read(s, own, player) }
+	let rules_ = start.rule(s, "progression")
+	let decks = book.at(s.r, rules_, "decks")
+	if book.is_object(s.r, decks)&&book.has_key(s.r, decks, str(player)) { return _read(s, book.at(s.r, decks, str(player)), player) }
+	if book.is_list(s.r, decks) {
+		for d in rules_doc.items(s.r.b, decks) { if book.whole(s.r, d, "player", 0)?==player { return _read(s, d, player) } }
+	}
+	let usual = book.at(s.r, rules_, "defaultDeck")
+	if !book.is_null(s.r, usual) { return _read(s, usual, player) }
+	let to = battle_deck.BattleDeck { player, tech_level: 0, choice_count: 0, enforce_unlocks: false, slots: [] }
+	let ids = pairs.in_order_of_keys(p.defs.units)
+	for id in ids {
+		if !p.defs.units[id].hero { continue }
+		push(to.slots, _slot(0, id))
+		break
+	}
+	for id in ids { if !p.defs.units[id].hero&&len(to.slots)<p.defs.deck.max_slots { push(to.slots, _slot(len(to.slots), id)) } }
+	return to
+}
+
+fn _slot(slot: int, unit: long) -> battle_deck.DeckSlot = battle_deck.DeckSlot { slot, unit, level: 1, opened: true, in_team: true, perks: [] }
+
+fn _read(s: start.Start, j: doc.At, player: int) -> battle_deck.BattleDeck! {
+	if let d = loading.deck(s.r.b, j) {
+		d.player = player
+		return d
+	} else why { fail($"progression: deck of player {player}: {why}") }
+}
+
+// Joins a player with a deck that was checked; false if there is no room.
+fn add_player(d: perks.PerkDefinitions, s: perks.PerkState, deck: battle_deck.BattleDeck, tick: long) -> bool {
+	if has(s.players, deck.player)||len(s.players)>=_MOST_PLAYERS||!s.seeded { return false }
+	let h = battle_deck.hand(perks.new_call_rows(), deck)
+	let told = engine_perks.first_perks(perks.book(perks.new_call_rows(), d, loading.new_perk_config()), h.slots, h.deck)
+	if len(told)==0 { return false }
+	let p = perks.PlayerProgress {
+		deck, xp: 0, xp_remainder_milli: 0, level: 0, offer: perks.Offer { open: false, revision: 0, level: 0, rerolls_left: 0, items: [] }, mods: [], next_occurrence: 1,
+		recruits: {}
+	}
+	if d.deck.hero_slot0 { p.recruits[0] = 1 }
+	for e in perks.events(d, deck.player, told) {
+		if e.kind!=perks.PerkEventKind.InitialPerk { continue }
+		push(p.mods, perks.ModOccurrence { id: p.next_occurrence, perk: e.perk, scope: d.perks[e.perk].scope, slot: e.slot, tick, initial: true })
+		p.next_occurrence += 1
+	}
+	s.players[deck.player] = p
+	return true
+}
+
+fn _ticks(s: start.Start, ms: long) -> long = progression.ms_to_ticks(ms, s.g.tick_rate)
+
+fn _pickup(s: start.Start, x: xp_pickups.PickupConfig) -> xp_pickups.PickupConfig {
+	let rate = s.g.tick_rate
+	let attract_speed = num.part(x.attract_speed, rate)
+	return xp_pickups.PickupConfig {
+		collect_radius: x.collect_radius, magnet_radius: x.magnet_radius, grab_radius: x.grab_radius, attract_speed,
+		attract_accel: num.part(num.part(x.attract_accel, rate), rate), max_speed: num.most(attract_speed, num.part(x.max_speed, rate)), lifetime: _ticks(s, x.lifetime),
+		landing: _ticks(s, x.landing), max_orbs: x.max_orbs
+	}
+}
+
+fn _summon(s: start.Start, x: summons.SummonConfig) -> summons.SummonConfig {
+	return summons.SummonConfig {
+		progress_ticks: max(1, _ticks(s, x.progress_ticks)), cooldown_ticks: _ticks(s, x.cooldown_ticks), max_allies: x.max_allies, charges: x.charges,
+		charge_recharge: _ticks(s, x.charge_recharge), reset_on_exit: x.reset_on_exit
+	}
+}
+
+// Circles of the map add to those of the rules, or replace those with the same number.
+fn _circles(s: start.Start, points: [summons.SummonPointDef]) -> [summons.SummonPointDef]! {
+	let own = start.part(s, "progression")
+	if !book.is_object(s.r, own) { return points[..] }
+	for m in rules_doc.members(s.r.b, own) { if m.name!="summonPoints" { fail("map progression: unknown key '"+m.name+"' (summonPoints)") } }
+	if let more = loading.circles(s.r.b, own) {
+		let out = filter(points, p => !any(more, q => q.id==p.id))
+		for p in more { book.place(out, p, (a, b) => a.id<b.id) }
+		return out
+	} else why { fail("map progression: "+why) }
+}
+
+fn setup(s: start.Start) -> ! {
+	let g = s.g
+	g.progression_config = none
+	let given = start.rules_of(s).progression
+	if given==none||!pairs.the(given).enabled {
+		g.progression_store = none
+		return
+	}
+	let p = pairs.the(given)
+	let c = progression.ProgressionConfig { rules: given, pickup: _pickup(s, p.pickup), summon: _summon(s, p.summon), points: [], ally_lifetime: start.cut_ticks(s, p.ally_lifetime_seconds) }
+	for wrong in [loading.pickups_wrong(c.pickup), loading.summons_wrong(c.summon)] { if wrong!="" { fail("progression."+wrong) } }
+	c.points = _circles(s, p.points)?
+	g.progression_config = c
+	let r = chance.make_random(s.seed^0x50524f47, 0x5045524b)
+	let store = progression.ProgressionStore {
+		perks: perks.PerkState { players: {}, rng_state: unchecked(u64(chance.state(r))), rng_inc: unchecked(u64(chance.inc(r))), seeded: true },
+		pickups: xp_pickups.PickupState { orbs: [], next_id: 1, last_tick: 0, initialized: false },
+		summons: summons.SummonState { points: {}, allies: {}, players: {}, last_tick: 0, initialized: false }, orb_queue: []
+	}
+	g.progression_store = store
+	sides.assign(g, g.side_progression, () => progression.new_side_progression())
+	for info in start.players(g) {
+		if len(p.players)>0&&!contains(p.players, info.slot) { continue }
+		let deck = _deck_for(s, p, info.slot)?
+		let wrong = loading.deck_wrong(p.defs, deck)
+		if wrong!="" { fail($"progression: deck of player {info.slot}: {wrong}") }
+		if !add_player(p.defs, store.perks, deck, 0) { fail($"progression: player {info.slot} could not join (too many perks?)") }
+		if info.slot>0&&len(store.summons.players)<_MOST_PLAYERS { store.summons.players[info.slot] = summons.PlayerSummons { charges: c.summon.charges, next_charge_at: 0 } }
+	}
+	progression.adopt_heroes(g, store)
+	return
+}

@@ -34,23 +34,12 @@ fn dice(seed: int) -> Dice {
 	return d
 }
 
-fn plain_look() -> drawn_model.Look {
-	return drawn_model.Look { light: drawn_model.Light.Real, graph: none, pinned: false, colour: vec4(1.0), metal: 0.0, rough: 0.8, bumps: 1.0,
-		occlusion: 1.0, glow: vec3(0.0), glow_strength: 1.0, alpha: model_draft.Alpha.Opaque, cutoff: 0.5, both_sides: false, own_shade: false,
-		back_shade: false, vertex_colours: true, casts: true, takes_shadow: true, clear: false, fringe: false, team: model_draft.Team.None,
-		team_strength: 1.0, picture: -1, metal_picture: -1, normals: -1, occlusion_picture: -1, glow_picture: -1, team_picture: -1,
-		uv_at: vec2(0.0), uv_size: vec2(1.0), uv_turn: 0.0, fixed_light: vec4(0.0), fixed_shade: vec2(1.0, 0.0), shadow_spread: 0.0, through: 0.0,
-		scatter: 0.0, scatter_colour: vec3(1.0), scatter_wide: 0.5, scatter_deep: 0.0, block: subsurface.plain(),
-		human: vec2(0.0), eye: vec4(0.0), fine: macro_profile.plain(), heights: -1, made: [], graph_pictures: [],
-		graph_made: [], grains: none }
-}
-
 fn plain_picture(card: int) -> drawn_model.Picture {
 	return drawn_model.Picture { card: card, cover: 0, made: 0, retired: false, two_numbers: false, heights: false, linear: false }
 }
 
 fn look(d: Dice, count, pictures: int, lively: bool) -> drawn_model.Look {
-	let l = plain_look()
+	let l = drawn_model.plain_look()
 	l.colour = vec4(share(d), 0.5, 0.25, 1.0)
 	if chance(d, 25) { l.metal = share(d) }
 	let kind = below(d, 100)
@@ -86,7 +75,7 @@ fn _part(d: Dice, r: _Room, at: vec3, size: f32, material: int) -> drawn_model.P
 	let half = vec3(0.1+share(d)*size, 0.1+share(d)*size, 0.1+share(d)*size)
 	let n = 3*(1+below(d, 12))
 	let p = drawn_model.Part { first: u32(r.indices), count: chance(d, 3) ? u32(0) : u32(n), first_vertex: u32(r.vertices), vertices: u32(n), material: material,
-		joints: [], looks: [], low: at-half, high: at+half, shapes: 0, has_page: chance(d, 40), in_shadow_batch: false, groups: drawn_model.no_groups() }
+		joints: [], looks: [], low: at-half, high: at+half, shapes: 0, first_shape: 0, has_page: chance(d, 40), in_shadow_batch: false, groups: drawn_model.no_groups() }
 	r.indices += n
 	r.vertices += n
 	return p
@@ -109,22 +98,22 @@ fn _mesh() -> drawn_model.Mesh {
 
 fn _none() -> drawn_model.Part {
 	return drawn_model.Part { first: 0, count: 0, first_vertex: 0, vertices: 0, material: 0, joints: [], looks: [], low: vec3(0.0), high: vec3(0.0),
-		shapes: 0, has_page: false, in_shadow_batch: false, groups: drawn_model.no_groups() }
+		shapes: 0, first_shape: 0, has_page: false, in_shadow_batch: false, groups: drawn_model.no_groups() }
 }
 
 // `lively`: with joints, shapes, graphs and grains.
 fn model(d: Dice, id: int, lively: bool) -> drawn_model.Model {
 	let m = drawn_model.Model { id: u64(id), path: chance(d, 85) ? $"model{id}" : "", nodes: [], order: [], rest: [], meshes: [], looks: [], skins: [],
 		rules: [], sight: none, pictures: [], low: vec3(0.0), high: vec3(0.0), least_pixels: 0.0, own_shadow_detail: chance(d, 25),
-		in_clusters: chance(d, 5), alias: false, vertices: chance(d, 98) ? id*10+1 : 0, indices: id*10+2, shapes: 0, pool: false, base_vertex: 0,
-		first_index: 0, index_bytes: 0, baked_skin: 0, baked_rate: 30.0, baked: [], has_baked: false, shape_change: 0,
+		in_clusters: chance(d, 5), alias: false, vertices: chance(d, 98) ? id*10+1 : 0, indices: id*10+2, shapes: 0, page: 0, base_vertex: 0,
+		first_index: 0, index_bytes: 0, baked_skin: 0, baked_rate: 30.0, baked: [], has_baked: false, clips: 0, shapes_wide: 0, shape_change: 0,
 		look_change: 0 }
 	for _ in 0..below(d, 4) { push(m.pictures, plain_picture(chance(d, 90) ? 100*id+len(m.pictures) : 0)) }
 	let looks = 1+below(d, 4)
 	for _ in 0..looks { push(m.looks, look(d, looks, len(m.pictures), lively)) }
 	if looks>1&&chance(d, 40) { // some that go into one batch
-		m.looks[1] = plain_look()
-		m.looks[0] = plain_look()
+		m.looks[1] = drawn_model.plain_look()
+		m.looks[0] = drawn_model.plain_look()
 		m.looks[0].colour = vec4(share(d), 0.0, 0.0, 1.0)
 	}
 	let room = _Room { indices: 0, vertices: 0 }
@@ -227,7 +216,7 @@ fn model(d: Dice, id: int, lively: bool) -> drawn_model.Model {
 	}
 	if chance(d, 15) { m.least_pixels = 30.0*share(d) }
 	if chance(d, 20) {
-		m.pool = true
+		m.page = 1
 		m.base_vertex = u32(below(d, 1000))
 		m.first_index = u32(below(d, 1000))
 		m.index_bytes = chance(d, 90) ? u32((room.indices+1000)*4) : u32(40)
@@ -404,7 +393,7 @@ fn keep_still(d: Dice, q: model_queue.Queue, a: drawn_model.Draw) {
 // What the pages of the sun's shadow know for sure, where the draw allows it.
 fn make_sure(d: Dice, a: drawn_model.Draw) {
 	let m = a.model
-	if a.flags&drawn_model.STATIC!=0||a.still!=none||a.own_level||a.level>0||m.pool||m.base_vertex!=0||m.first_index!=0||m.in_clusters||
+	if a.flags&drawn_model.STATIC!=0||a.still!=none||a.own_level||a.level>0||m.page!=0||m.base_vertex!=0||m.first_index!=0||m.in_clusters||
 		m.sight!=none||a.chosen!=none||len(a.chosen_parts)>0||len(a.chosen_shadows)>0 { return }
 	if a.stream!=none {
 		a.most_motion = 0.0
@@ -513,11 +502,11 @@ fn _card(d: Dice) -> drawn_model.Draw {
 	m.nodes = [drawn_model.Node { mesh: 0, skin: -1, loose: false, bent: [] }]
 	m.rest = [place(d, 1.0)]
 	m.order = [0]
-	m.looks = [plain_look(), plain_look()]
+	m.looks = [drawn_model.plain_look(), drawn_model.plain_look()]
 	m.looks[chance(d, 80) ? 0 : 1].graph = drawn_model.Graph { kind: drawn_model.GraphKind.Canopy, quality: 0, moves: true, pictures: 0, linear: 0, paged: false, scatters: false, code: none }
 	m.rules = []
 	m.sight = none
-	m.pool = false
+	m.page = 0
 	m.base_vertex = 0
 	m.first_index = 0
 	m.in_clusters = false
@@ -825,7 +814,7 @@ test "a wind, streams and what owners promise go into the queue as they always d
 fn _add(to: [int], i: int) { to[i] += 1 }
 
 test "a mask cuts the shadow as it cuts the colour" {
-	let l = plain_look()
+	let l = drawn_model.plain_look()
 	l.alpha = model_draft.Alpha.Mask
 	l.vertex_colours = false
 	assert model_moves.cuts_alike(l)

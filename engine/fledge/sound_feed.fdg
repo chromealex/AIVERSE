@@ -1,0 +1,73 @@
+// Samples on their way between two threads: one writes, one reads. The speakers of a voice chat, a microphone, what the engine plays for a
+// recording. Nothing waits and nothing is allocated after new_feed: what has no room is dropped, what is missing is read as silence.
+// GPU-TWIN: exempt — a few hundred samples at a time on the thread of a device.
+// SIMD: exempt — copies.
+
+const _WRITTEN = 0 // marks: samples since the start
+const _TAKEN = 1
+const _MISSED = 2
+
+struct SoundFeed {
+	rate: int
+	ring: [f32] // its length is a power of two
+	marks: atomics
+}
+
+// Of a rate, with room for at least so many samples.
+fn new_feed(rate, room: int) -> SoundFeed {
+	var size = 1
+	while size<room { size *= 2 }
+	return SoundFeed { rate, ring: array(size, 0.0), marks: atomics(3) }
+}
+
+fn taken(f: SoundFeed) -> long = atomic_get(f.marks, _TAKEN)
+
+// Samples that wait to be read.
+fn ready(f: SoundFeed) -> int = int(atomic_get(f.marks, _WRITTEN)-atomic_get(f.marks, _TAKEN))
+
+// Samples that were asked for and not there.
+fn missed(f: SoundFeed) -> long = atomic_get(f.marks, _MISSED)
+
+// The writer: the first `count` samples, or as many as have room. The result is how many.
+fn write(f: SoundFeed, samples: [f32], count: int) -> int {
+	let at = atomic_get(f.marks, _WRITTEN)
+	let mask = long(len(f.ring)-1)
+	let n = min(min(count, len(samples)), len(f.ring)-ready(f))
+	for i in 0..n { f.ring[int(at+long(i)&mask)] = samples[i] }
+	atomic_set(f.marks, _WRITTEN, at+long(n))
+	return n
+}
+
+// The reader: fills the first `count` places, the rest of them with silence. The result is how many samples there were.
+fn read(f: SoundFeed, out: [f32], count: int) -> int {
+	let at = atomic_get(f.marks, _TAKEN)
+	let mask = long(len(f.ring)-1)
+	let n = min(count, ready(f))
+	for i in 0..n { out[i] = f.ring[int(at+long(i)&mask)] }
+	for i in n..count { out[i] = 0.0 }
+	took(f, n, count-n)
+	return n
+}
+
+// The reader has used samples in place and did not find others.
+fn took(f: SoundFeed, count, missing: int) {
+	atomic_set(f.marks, _TAKEN, atomic_get(f.marks, _TAKEN)+long(count))
+	if missing>0 { atomic_add(f.marks, _MISSED, long(missing)) }
+}
+
+// The reader lets go of all that waits: a talk has ended.
+fn drain(f: SoundFeed) { atomic_set(f.marks, _TAKEN, atomic_get(f.marks, _WRITTEN)) }
+
+test "a ring of samples" {
+	let f = new_feed(48000, 5)
+	assert len(f.ring)==8&&ready(f)==0
+	assert write(f, [f32(1.0), 2.0, 3.0, 4.0, 5.0, 6.0], 6)==6
+	let out = array(4, f32(9.0))
+	assert read(f, out, 4)==4&&out[3]==4.0
+	assert write(f, [f32(7.0), 8.0, 9.0, 10.0, 11.0, 12.0, 13.0], 7)==6
+	assert ready(f)==8&&read(f, out, 3)==3&&out[2]==7.0
+	assert read(f, out, 4)==4&&out[3]==11.0&&read(f, out, 4)==1&&out[0]==12.0&&out[1]==0.0&&missed(f)==3
+	write(f, [f32(1.0)], 1)
+	drain(f)
+	assert ready(f)==0&&taken(f)==13
+}

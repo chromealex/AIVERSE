@@ -1,0 +1,434 @@
+// Rules "progression" for a match: definitions of perks and units, settings, the flights of shots for every set of perks. The readers are rule_perks.fdg
+// and progression_rules.fdg; here their rows of numbers become what progression.fdg works with.
+use game/battle_deck
+use game/curves
+use game/fnv_sum as fnv
+use game/json_values
+use game/num
+use game/num_packet
+use game/pairs
+use game/perks
+use game/progression_data
+use game/row_in as row
+use game/rule_book as book
+use game/rules_match
+use game/summons
+use game/vec
+use game/xp_pickups
+use game_data as data
+use game_rows as doc
+use packet
+use perks as engine_perks
+use pickups as engine_pickups
+use progression_rules
+use rule_rows as rows
+use rules_data
+use rules_doc
+use rules_packets
+use summons as engine_summons
+
+const _PERKS = 0 // of rule_reader.fdg
+const _SUMMONS = 1
+const _DECK = 2
+const _MOST: long = 1000000000000
+
+fn _ids(r: rows.Row) -> [long] = map(range(0, int(row.next(r))), _ => row.next(r))
+
+fn _effect(r: rows.Row) -> perks.ModEffect {
+	let stat = row.whole(r, 0)
+	let op = perks.mod_op_of(int(row.whole(r, 0)))
+	let value_ = row.whole(r, 0)
+	let stage = int(row.whole(r, -1))
+	return perks.ModEffect { stat, op, value_, stage, bearer: row.whole(r, 0) }
+}
+
+fn _perk(r: rows.Row) -> perks.PerkDef {
+	let id = row.whole(r, 0)
+	let key = row.text(r)
+	let hook = row.text(r)
+	let scope = perks.perk_scope_of(int(row.whole(r, 0)))
+	let bearer = row.whole(r, 0)
+	let effects = map(range(0, int(row.next(r))), _ => _effect(r))
+	let max_selections = row.whole(r, 1)
+	let min_level = row.whole(r, 0)
+	let weight = row.whole(r, 100)
+	let upgrades = row.whole(r, 0)
+	let offerable = row.yes(r, true)
+	let ai_priority = int(row.whole(r, 4))
+	let ai_priority_low_health = int(row.whole(r, -1))
+	let needs = _ids(r)
+	let excludes = _ids(r)
+	let units = _ids(r)
+	return perks.PerkDef {
+		id, key, hook, scope, bearer, effects, max_selections, min_level, weight, upgrades, needs, excludes, units, tags: _ids(r), offerable, ai_priority,
+		ai_priority_low_health
+	}
+}
+
+fn _variants(r: rows.Row) -> [perks.VariantDef] {
+	return map(range(0, int(row.next(r))), _ => _variant(r))
+}
+
+fn _variant(r: rows.Row) -> perks.VariantDef {
+	let type_ = perks.offer_variant_of(int(row.whole(r, 3)))
+	return perks.VariantDef { type_, perk: row.whole(r, 0) }
+}
+
+fn _unit(r: rows.Row) -> battle_deck.DeckUnitDef {
+	let id = row.whole(r, 0)
+	let cost = row.whole(r, 0)
+	let hero = row.yes(r, false)
+	return battle_deck.DeckUnitDef { id, cost, hero, perks: _ids(r) }
+}
+
+fn new_perk_definitions() -> perks.PerkDefinitions = perks.PerkDefinitions {
+	stats: {}, perks: {}, units: {}, deck: battle_deck.DeckRules { max_slots: 8, max_same_unit: 0, budget: 0, hero_slot0: true, choices: [] }, xp_to_next: [], xp_curve: [],
+	default_variants: [], levels: {}, kill_xp: {}, prefer_new_recruit_at_level: 0, recruit_weight: 100, recruit_ai_priority: 2
+}
+
+fn new_perk_config() -> perks.PerkConfig = perks.PerkConfig { choices: 3, rerolls: 0, max_level: 0, max_recruits_per_slot: 0, max_squad: 15, reroll_avoids_repeat: true, xp_growth: 0 }
+
+fn _definitions(r: rows.Row) -> perks.PerkDefinitions! {
+	let d = new_perk_definitions()
+	for _ in 0..int(row.next(r)) {
+		let id = row.next(r)
+		let name = row.text(r)
+		let minimum = row.whole(r, -_MOST)
+		d.stats[id] = perks.StatDef { id, name, minimum, maximum: row.whole(r, _MOST) }
+	}
+	for _ in 0..int(row.next(r)) {
+		let u = _unit(r)
+		d.units[u.id] = u
+	}
+	for _ in 0..int(row.next(r)) {
+		let p = _perk(r)
+		d.perks[p.id] = p
+	}
+	if row.next(r)!=0 {
+		let k = d.deck
+		k.max_slots = row.whole(r, k.max_slots)
+		k.max_same_unit = row.whole(r, k.max_same_unit)
+		k.budget = row.whole(r, k.budget)
+		k.hero_slot0 = row.yes(r, k.hero_slot0)
+		for _ in 0..int(row.next(r)) {
+			let min_tech = row.whole(r, 0)
+			push(k.choices, battle_deck.DeckChoiceRule { min_tech, count_: row.whole(r, 3) })
+		}
+	}
+	if row.next(r)!=0 {
+		d.xp_to_next = _ids(r)
+		for _ in 0..int(row.next(r)) {
+			let x = row.next(r)
+			push(d.xp_curve, curves.CurvePoint { x, y: row.next(r) })
+		}
+		for _ in 0..int(row.next(r)) {
+			let kind = row.next(r)
+			d.kill_xp[kind] = row.next(r)
+		}
+	}
+	if row.next(r)!=0 {
+		d.default_variants = _variants(r)
+		for _ in 0..int(row.next(r)) {
+			let level = row.next(r)
+			d.levels[level] = _variants(r)
+		}
+		d.prefer_new_recruit_at_level = row.whole(r, 0)
+		d.recruit_weight = row.whole(r, d.recruit_weight)
+		d.recruit_ai_priority = int(row.whole(r, d.recruit_ai_priority))
+	}
+	let curve: [long] = []
+	for p in d.xp_curve { pairs.append(curve, [p.x, p.y]) }
+	let wrong = engine_perks.definitions_wrong(perks.book(perks.new_call_rows(), d, new_perk_config()), d.xp_to_next, curve)
+	if wrong!="" { fail("perks: "+wrong) }
+	return d
+}
+
+// Circles where allies are called ("summonPoints" of an object), in the order of their numbers.
+fn circles(b: rules_doc.Book[num.Num], j: doc.At) -> [summons.SummonPointDef]! {
+	let r = row.of_block(b, j, _SUMMONS, "perks")?
+	let out: [summons.SummonPointDef] = []
+	for _ in 0..int(row.next(r)) {
+		let id = row.whole(r, 0)
+		let team = row.whole(r, 0)
+		let position = row.milli_spot(r, vec.new_v3())
+		let radius = row.milli(r, num.of(3))
+		let progress_ticks = row.whole(r, 0)
+		let cooldown_ticks = row.whole(r, 0)
+		let single_use = row.yes(r, true)
+		let p = summons.SummonPointDef { id, team, position, radius, progress_ticks, cooldown_ticks, single_use, action: summons.summon_action_of(int(row.whole(r, 0))) }
+		book.place(out, p, (a, b) => a.id<b.id)
+	}
+	for i in 0..len(out) {
+		if i>0&&out[i].id==out[i-1].id { fail($"perks.summonPoints: duplicate id {out[i].id}") }
+		let p = out[i]
+		let wrong = engine_summons.point_wrong(summons.point(p), 0, [p.position.x, p.position.y, p.position.z, p.radius], 0)
+		if wrong!="" { fail("perks."+wrong) }
+	}
+	return out
+}
+
+// What a player brings along.
+fn deck(b: rules_doc.Book[num.Num], j: doc.At) -> battle_deck.BattleDeck! {
+	let r = row.of_block(b, j, _DECK, "perks")?
+	let player = row.whole(r, 0)
+	let tech_level = row.whole(r, 0)
+	let choice_count = row.whole(r, 0)
+	let enforce_unlocks = row.yes(r, true)
+	let slots: [battle_deck.DeckSlot] = []
+	for _ in 0..int(row.next(r)) {
+		let slot = int(row.whole(r, 0))
+		let unit = row.whole(r, 0)
+		let level = row.whole(r, 1)
+		let opened = row.yes(r, true)
+		let in_team = row.yes(r, true)
+		push(slots, battle_deck.DeckSlot { slot, unit, level, opened, in_team, perks: _ids(r) })
+	}
+	return battle_deck.BattleDeck { player, tech_level, choice_count, enforce_unlocks, slots }
+}
+
+// Why a deck does not follow the definitions, "" if it does.
+fn deck_wrong(d: perks.PerkDefinitions, deck_: battle_deck.BattleDeck) -> str {
+	let b = battle_deck.make_book(perks.new_call_rows())
+	battle_deck.book_units(b, d.units)
+	battle_deck.section(b, battle_deck.RULES, [d.deck.max_slots, d.deck.max_same_unit, d.deck.budget, d.deck.hero_slot0 ? 1 : 0], 4)
+	let h = battle_deck.hand(perks.new_call_rows(), deck_)
+	return engine_perks.deck_wrong(b.words, h.player, h.slots, h.deck, id => has(d.perks, id))
+}
+
+fn pickups_wrong(c: xp_pickups.PickupConfig) -> str = engine_pickups.rules_wrong(xp_pickups.numbers(c), xp_pickups.rules(c))
+fn summons_wrong(c: summons.SummonConfig) -> str = engine_summons.rules_wrong(summons.rules(c))
+
+// ---- What the reader of the rest has to know: weapons, units and perks.
+const _WEAPONS = 4 // of a kind of unit
+
+fn _known(b: rules_doc.Book[num.Num], r: rules_data.Rules[num.Num], p: progression_data.ProgressionRules) -> [long] {
+	let to = packet.new_packet()
+	packet.put(to, len(r.types))
+	for t in r.types {
+		let many = min(len(t.weapons), _WEAPONS)
+		packet.text(to, t.id)
+		packet.put(to, many)
+		for w in t.weapons[0..many] {
+			packet.flag(to, w.projectile_speed>num.zero())
+			rules_packets.put_projectile_flight(b, to, w.flight)
+		}
+	}
+	packet.put(to, len(p.defs.units))
+	for id in pairs.in_order_of_keys(p.defs.units) {
+		packet.put(to, id)
+		packet.flag(to, p.defs.units[id].hero)
+	}
+	packet.put(to, len(p.defs.perks))
+	for id in pairs.in_order_of_keys(p.defs.perks) {
+		let perk = p.defs.perks[id]
+		packet.put(to, id)
+		packet.put(to, perk.bearer)
+		packet.flag(to, perk.scope==perks.PerkScope.Slot)
+		_put_all(to, perk.units)
+		packet.put(to, perk.max_selections)
+	}
+	_put_all(to, map(r.perk_hits, x => long(x)))
+	let c = p.pickup
+	for x in [c.collect_radius, c.magnet_radius, c.grab_radius, c.attract_speed, c.attract_accel, p.ally_follow] { packet.real_out(to, x) }
+	return to.n
+}
+
+fn _put_all(p: packet.Packet, all: [long]) {
+	packet.put(p, len(all))
+	for x in all { packet.put(p, x) }
+}
+
+fn _taken_all(p: packet.Packet) -> [long] = map(range(0, packet.number(p)), _ => packet.take(p))
+fn _taken(p: packet.Packet) -> num.Num = packet.real_in(p, num.one())
+
+fn _settings(b: rules_doc.Book[num.Num], in_: packet.Packet, p: progression_data.ProgressionRules) {
+	let c = p.perk
+	c.choices = packet.take(in_)
+	c.rerolls = packet.take(in_)
+	c.max_level = packet.take(in_)
+	c.max_recruits_per_slot = packet.take(in_)
+	c.max_squad = packet.take(in_)
+	c.reroll_avoids_repeat = packet.truth(in_)
+	c.xp_growth = packet.take(in_)
+	let u = p.pickup
+	u.collect_radius = _taken(in_)
+	u.magnet_radius = _taken(in_)
+	u.grab_radius = _taken(in_)
+	u.attract_speed = _taken(in_)
+	u.attract_accel = _taken(in_)
+	u.max_speed = _taken(in_)
+	u.lifetime = packet.take(in_)
+	u.landing = packet.take(in_)
+	u.max_orbs = packet.take(in_)
+	let s = p.summon
+	s.progress_ticks = packet.take(in_)
+	s.cooldown_ticks = packet.take(in_)
+	s.max_allies = packet.take(in_)
+	s.charges = packet.take(in_)
+	s.charge_recharge = packet.take(in_)
+	s.reset_on_exit = packet.truth(in_)
+	p.ally_follow = _taken(in_)
+	p.ally_lifetime_seconds = _taken(in_)
+	p.crit_damage_milli = packet.take(in_)
+	p.players = map(_taken_all(in_), x => int(x))
+	p.kill_xp = _taken_all(in_)
+	p.orbs = packet.truth(in_)
+	p.orbs_for_killer = packet.truth(in_)
+	p.auto_open = packet.truth(in_)
+	p.pause_on_offer = packet.truth(in_)
+	p.offer_at_circles = packet.truth(in_)
+	p.decks = rules_match.json(b, rules_doc.sent(packet.number(in_)))
+	p.default_deck = rules_match.json(b, rules_doc.sent(packet.number(in_)))
+}
+
+fn _variant_of(in_: packet.Packet) -> progression_data.ProgFlightVariant {
+	let type_ = packet.number(in_)
+	let weapon = packet.number(in_)
+	let mask = packet.take(in_)
+	let flight = rules_match.projectile_flight(rules_packets.take_projectile_flight(in_, num.one()))
+	let perk_of = map(_taken_all(in_), x => int(x))
+	let base_count = map(_taken_all(in_), x => int(x))
+	return progression_data.ProgFlightVariant { type_, weapon, mask, flight, perk_of: map(perk_of, x => x), base_count: map(base_count, x => x) }
+}
+
+fn new_progression_rules() -> progression_data.ProgressionRules = progression_data.ProgressionRules {
+	enabled: false, defs: new_perk_definitions(), perk: new_perk_config(), pickup: xp_pickups.new_pickup_config(), summon: summons.new_summon_config(), points: [],
+	unit_type: {}, type_unit: [], players: [], kill_xp: [], orbs: true, orbs_for_killer: false, auto_open: true, offer_at_circles: false, ally_follow: num.of(5),
+	ally_lifetime: 0, ally_lifetime_seconds: num.zero(), crit_damage_milli: 2000, bullet_perks: [], ext: {}, variants: [], bullet_mask_of: [],
+	restricted_variants: false, any_nth: false, pause_on_offer: false, variant_of: {}, decks: json_values.new_json(), default_deck: json_values.new_json(),
+	defs_hash: 0, config_hash: 0
+}
+
+// `rules_` is the root of the rules, `r` what the other readers made of it. Not enabled if the game has no such block.
+// Rules without the block have no progression at all.
+fn told(b: rules_doc.Book[num.Num], rules_: doc.At) -> bool = !rules_doc.is_null(b, rules_doc.at(b, rules_, "progression"))
+
+fn read(b: rules_doc.Book[num.Num], rules_: doc.At, r: rules_data.Rules[num.Num]) -> progression_data.ProgressionRules! {
+	let j = rules_doc.at(b, rules_, "progression")
+	let p = new_progression_rules()
+	p.enabled = true
+	let library = progression_rules.library(b, j)?
+	let own = doc.open(data.bytes_of(library))
+	if own==none { fail("progression: broken document") }
+	let shelf = rules_doc.Book { doc: pairs.the(own), one: num.one(), hears: false, tell: b.tell, given: len(pairs.the(own).rows) }
+	let root = doc.At { row: 0 }
+	if let d = _of_row(shelf, root) { p.defs = d } else why { fail("progression: "+str(why)) }
+	if let c = circles(shelf, root) { p.points = c } else why { fail("progression: "+str(why)) }
+	let in_ = packet.opened(progression_rules.extra(b, j, _known(b, r, p))?)
+	_settings(b, in_, p)
+	let kinds = _taken_all(in_)
+	p.type_unit = _taken_all(in_)
+	for _ in 0..packet.number(in_) {
+		let id = packet.take(in_)
+		let bullets = map(range(0, packet.number(in_)), _ => rules_match.projectile_modifier(rules_packets.take_projectile_modifier(in_, num.one())))
+		let on_hit = packet.number(in_)
+		let on_hit_chance = _taken(in_)
+		let every_nth = packet.take(in_)
+		p.any_nth = p.any_nth||every_nth>0
+		p.ext[id] = progression_data.ProgPerkExt { bullets, on_hit, on_hit_chance, every_nth }
+	}
+	p.bullet_perks = _taken_all(in_)
+	p.bullet_mask_of = map(_taken_all(in_), x => x)
+	p.restricted_variants = packet.truth(in_)
+	p.variants = map(range(0, packet.number(in_)), _ => _variant_of(in_))
+	for k in kinds { p.unit_type[p.type_unit[int(k)]] = int(k) }
+	for i in 0..len(p.variants) {
+		let v = p.variants[i]
+		p.variant_of[u64(v.type_)<<40|u64(v.weapon)<<32|u64(v.mask)] = i
+	}
+	p.defs_hash = definitions_hash(p.defs)
+	p.config_hash = settings_hash(p.perk, p.pickup, p.summon)
+	return p
+}
+
+fn _of_row(b: rules_doc.Book[num.Num], j: doc.At) -> perks.PerkDefinitions! = _definitions(row.of_block(b, j, _PERKS, "perks")?)?
+
+// ---- Checksums.
+fn _hashed(h: fnv.Sum, list: [long]) {
+	fnv.four(h, len(list))
+	for x in list { fnv.wide(h, x) }
+}
+
+fn _hashed_variants(h: fnv.Sum, list: [perks.VariantDef]) {
+	for v in list {
+		fnv.four(h, perks.ordinal_offer_variant(v.type_))
+		fnv.wide(h, v.perk)
+	}
+}
+
+fn definitions_hash(d: perks.PerkDefinitions) -> u64 {
+	let h = fnv.sum()
+	for id in pairs.in_order_of_keys(d.stats) {
+		let s = d.stats[id]
+		fnv.wide(h, id)
+		fnv.bytes(h, data.bytes_of(s.name))
+		fnv.wide(h, s.minimum)
+		fnv.wide(h, s.maximum)
+	}
+	for id in pairs.in_order_of_keys(d.perks) {
+		let p = d.perks[id]
+		fnv.wide(h, id)
+		fnv.bytes(h, data.bytes_of(p.key))
+		fnv.bytes(h, data.bytes_of(p.hook))
+		fnv.four(h, perks.ordinal_perk_scope(p.scope))
+		fnv.wide(h, p.bearer)
+		fnv.four(h, p.max_selections)
+		fnv.four(h, p.min_level)
+		fnv.wide(h, p.weight)
+		fnv.wide(h, p.upgrades)
+		fnv.four(h, p.offerable ? 1 : 0)
+		fnv.four(h, p.ai_priority)
+		fnv.four(h, p.ai_priority_low_health)
+		for e in p.effects {
+			fnv.wide(h, e.stat)
+			fnv.four(h, perks.ordinal_mod_op(e.op))
+			fnv.wide(h, e.value_)
+			fnv.four(h, e.stage)
+			fnv.wide(h, e.bearer)
+		}
+		for list in [p.needs, p.excludes, p.units, p.tags] { _hashed(h, list) }
+	}
+	for id in pairs.in_order_of_keys(d.units) {
+		let u = d.units[id]
+		fnv.wide(h, id)
+		fnv.wide(h, u.cost)
+		fnv.four(h, u.hero ? 1 : 0)
+		for p in u.perks { fnv.wide(h, p) }
+	}
+	fnv.four(h, d.deck.max_slots)
+	fnv.four(h, d.deck.max_same_unit)
+	fnv.wide(h, d.deck.budget)
+	fnv.four(h, d.deck.hero_slot0 ? 1 : 0)
+	for c in d.deck.choices {
+		fnv.wide(h, c.min_tech)
+		fnv.four(h, c.count_)
+	}
+	for x in d.xp_to_next { fnv.wide(h, x) }
+	fnv.four(h, len(d.xp_curve))
+	for p in d.xp_curve {
+		fnv.wide(h, p.x)
+		fnv.wide(h, p.y)
+	}
+	_hashed_variants(h, d.default_variants)
+	for level in pairs.in_order_of_keys(d.levels) {
+		fnv.four(h, level)
+		_hashed_variants(h, d.levels[level])
+	}
+	for k in pairs.in_order_of_keys(d.kill_xp) {
+		fnv.wide(h, k)
+		fnv.wide(h, d.kill_xp[k])
+	}
+	fnv.four(h, d.prefer_new_recruit_at_level)
+	fnv.wide(h, d.recruit_weight)
+	fnv.four(h, d.recruit_ai_priority)
+	return h.at
+}
+
+fn settings_hash(p: perks.PerkConfig, x: xp_pickups.PickupConfig, s: summons.SummonConfig) -> u64 {
+	let h = fnv.sum()
+	for v in [p.choices, p.rerolls, p.max_level, p.max_recruits_per_slot, p.max_squad, p.reroll_avoids_repeat ? 1 : 0] { fnv.four(h, v) }
+	fnv.wide(h, p.xp_growth)
+	for v in xp_pickups.numbers(x) { fnv.number(h, v) }
+	for v in [x.lifetime, x.landing, x.max_orbs, s.progress_ticks, s.cooldown_ticks, s.max_allies, s.charges, s.charge_recharge, s.reset_on_exit ? 1 : 0] { fnv.four(h, v) }
+	return h.at
+}
