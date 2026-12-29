@@ -200,6 +200,25 @@ The code is in Fledge and gives what the C++ gives (the digests in the tests of 
 - `engine/bake/LightmapUnwrap.cpp`: `light_places.fdg`
 - `engine/bake/SceneBuilder.h`: `bake_scene.fdg`
 - `engine/bake/CapturedBake.h`: `bake_scene.fdg`
+- `engine/render/StrataAutoSelect.h`: `strata_costs.fdg`
+- `engine/render/StrataTriangleBudget.h`: `strata_costs.fdg`
+- `engine/render/StrataFrameStats.h`: `strata_costs.fdg`
+- `engine/render/StrataMetalFrameCost.h`: `strata_costs.fdg`
+- `engine/render/StrataMetalIcbRoster.h`: `strata_costs.fdg`
+- `engine/render/StrataMetalIcbInstanceRows.h`: `strata_costs.fdg`
+- `engine/render/StrataBuilder.h`: `strata.fdg`
+- `engine/render/StrataBuilder.cpp`: `strata.fdg`
+- `engine/render/StrataSeamTopology.h`: `strata.fdg`
+- `engine/render/StrataCooked.h`: `strata_model.fdg`
+- `engine/render/StrataCooked.cpp`: `strata_model.fdg`
+- `engine/render/StrataSourceSeams.h`: `strata_seams.fdg`
+- `engine/render/StrataSourceSeams.cpp`: `strata_seams.fdg`
+- `engine/render/StrataTree.cpp`: `strata_tree.fdg`
+- `engine/render/StrataDiskPages.h`: `strata_disk.fdg`, `strata_pages.fdg`
+- `engine/render/StrataDiskPages.cpp`: `strata_disk.fdg`, `strata_pages.fdg`
+- `engine/render/StrataStreamingCoordinator.h`: `strata_disk.fdg`
+- `engine/render/StrataIndexResidency.h`: `strata_memory.fdg`, `strata_room.fdg`
+- `engine/render/StrataIndexResidency.cpp`: `strata_memory.fdg`, `strata_room.fdg`
 - `engine/bake/CapturedBake.cpp`: `bake_scene.fdg`
 - `engine/bake/StaticSurface.h`: `bake_scene.fdg`
 - `engine/render/LightmapUv.h`: `light_places.fdg`
@@ -283,6 +302,25 @@ The code is in Fledge and gives what the C++ gives (the digests in the tests of 
 - `engine/atlas/TextureLibrary.cpp`: `texture_library.fdg`
 - `engine/mods/Mods.h`: `mods.fdg`
 - `engine/mods/Mods.cpp`: `mods.fdg`
+- `engine/markup/MarkupAlphaStats.h`: `markup_shapes.fdg`
+- `engine/markup/MarkupClip.h`: `markup_clip.fdg`
+- `engine/markup/MarkupEdits.h`: `markup_edits.fdg`
+- `engine/markup/MarkupFrameKey.h`: `markup_shapes.fdg`
+- `engine/markup/MarkupImage.h`: `markup_picture.fdg`
+- `engine/markup/MarkupOpaqueCapture.h`: `markup_reads.fdg`
+- `engine/markup/MarkupPauseGate.h`: `markup_changes.fdg`
+- `engine/markup/MarkupPerf.h`: `markup_facts.fdg`, `markup_clip.fdg`
+- `engine/markup/MarkupPixelIdentity.h`: `markup_shapes.fdg`
+- `engine/markup/MarkupPixelPicking.h`: `markup_shapes.fdg`
+- `engine/markup/MarkupPixelReadback.h`: `markup_reads.fdg`
+- `engine/markup/MarkupPostExecution.h`: `markup_facts.fdg`
+- `engine/markup/MarkupReactiveCoverage.h`: `markup_reads.fdg`
+- `engine/markup/MarkupReactiveReadback.h`: `markup_reads.fdg`
+- `engine/markup/MarkupRedact.h`: `markup_board.fdg`
+- `engine/markup/MarkupSession.h`: `markup_board.fdg`
+- `engine/markup/MarkupUiAlphaReadback.h`: `markup_reads.fdg`
+- `engine/markup/MarkupUiCoverage.h`: `markup_facts.fdg`
+- `engine/markup/MarkupWindow.h`: `markup_window.fdg`, `markup_paint.fdg`
 
 ## Slower than the C++ was
 

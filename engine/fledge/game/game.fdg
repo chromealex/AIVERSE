@@ -159,7 +159,6 @@ fn destroy(g: Game, e: pools.Entity) {
 	pools.drop(g.eater, e)
 	pools.drop(g.enc_add, e)
 	pools.drop(g.enc_boss_state, e)
-	pools.drop(g.enc_cast, e)
 	pools.drop(g.enc_mob_state, e)
 	pools.drop(g.env_blizzard, e)
 	pools.drop(g.extractor, e)

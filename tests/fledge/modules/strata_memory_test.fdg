@@ -1,0 +1,89 @@
+use fs
+use gpu
+use pretended_gpu
+use strata
+use strata_disk
+use strata_memory
+use strata_model
+use strata_samples
+use strata_tree
+
+fn _counts(d: strata_samples.Dice, c: strata_memory.MemoryCounts) {
+	for x in [c.bytes, c.root_bytes, c.room, c.reserved, c.uploaded, c.uploads, c.copied, c.too_much, c.too_early, long(c.steady ? 1 : 0), c.disk_bytes, c.disk_reads, c.disk_failed, c.disk_pending, c.disk_ready, c.buffers, c.came, c.went, c.later, c.failed, long(c.there), c.vertex_bytes, c.vertex_room, c.vertex_reserved] { strata_samples.mix(d, x) }
+}
+
+fn _steer(door: ptr, frame, done: long, backend: int) {
+	pretended_gpu.set(door, pretended_gpu.FRAME, frame)
+	pretended_gpu.set(door, pretended_gpu.DONE_FRAME, done)
+	pretended_gpu.set(door, pretended_gpu.BACKEND, backend)
+}
+
+// The program that was compared with engine/render/StrataIndexResidency.cpp on tests/fledge/trace_device.h, where every call to the device was equal.
+fn _play(door: ptr, turns: int) -> u64! {
+	let folder = fs.temp_dir()?
+	let g = gpu.Gpu { door }
+	let d = strata_samples.Dice { s: 21, sum: 0xcbf29ce484222325 }
+	let reader = strata_disk.reader()
+	for turn in 0..turns {
+		let draft = strata_samples.model(d)
+		let f = strata_model.from_draft(draft, map(draft.nodes, n => mat4(1.0)), [false, false, false])
+		let s = strata_model.staging(strata_model.usual_settings())
+		s.settings.way = strata_model.StrataWay { prepared: true, tolerant: true }
+		s.settings.options = strata.StrataOptions { points: 8+strata_samples.below(d, 30), triangles: 8+strata_samples.below(d, 20), children: 4, levels: 16, ratio: 0.5, error: 0.02 }
+		if !strata_model.stage(s, "m", f) { continue }
+		let m = s.models["m"]
+		let way = strata_samples.below(d, 4) // 0: a new buffer each time, 1: one, 2: and a file, 3: with vertices
+		let backend = strata_samples.below(d, 8)==0 ? 1 : 3
+		_steer(door, 1, 0, backend)
+		var room = long(strata_samples.below(d, 3)==0 ? 1000 : 20000)+strata_samples.below(d, 40000)
+		let vertex_room = long(way==3 ? 30000+strata_samples.below(d, 200000) : 0)
+		let upload = long(strata_samples.below(d, 3)==0 ? 1000+strata_samples.below(d, 9000) : 0)
+		var disk: strata_disk.DiskPages? = none
+		if way>1 {
+			if let _ = strata_disk.write(folder+"/m", m, way==3 ? f.words : [], true) {} else e { strata_samples.say(d, e) }
+			if let p = strata_disk.open(folder+"/m", m, 400000, 64) { disk = p } else e { strata_samples.say(d, e) }
+		}
+		let ask = strata_memory.MemoryAsked { room, steady: way>0, upload, vertex_room, disk, reader }
+		if let mem = strata_memory.memory(g, m, ask) {
+			_counts(d, mem.counts)
+			if way>1&&strata_samples.below(d, 2)==0 { strata_model.archive(s, "m") }
+			var frame: long = 1
+			var done: long = 0
+			for step in 0..25 {
+				let wishes: [strata_memory.StrataWish] = []
+				for i in 0..strata_samples.below(d, 25) {
+					let part = strata_samples.below(d, len(m.parts))
+					let node = strata_samples.below(d, strata_model.clusters_of(m.parts[part]))
+					push(wishes, strata_memory.StrataWish { part, node, urgent: f32(strata_samples.below(d, 100)) })
+				}
+				frame += strata_samples.below(d, 3)
+				if strata_samples.below(d, 2)==0 { done = frame-strata_samples.below(d, int(frame)) }
+				_steer(door, strata_samples.below(d, 30)==0 ? 0 : frame, done, backend)
+				let allowed = strata_samples.below(d, 4)==0 ? long(strata_samples.below(d, 6000)) : strata_memory.ANY
+				reader.workers = 0
+				if let _ = strata_memory.update(g, mem, wishes, allowed) {} else e { strata_samples.say(d, e) }
+				reader.workers = 2
+				strata_disk.settle(reader)
+				_counts(d, mem.counts)
+				for p in 0..len(m.parts) {
+					for n in 0..strata_model.clusters_of(m.parts[p]) {
+						let a = strata_memory.span(mem, p, n)
+						let b = strata_memory.vertex_span(mem, p, n)
+						for x in [a.first, a.count, b.first, b.count] { strata_samples.mix(d, x) }
+					}
+				}
+			}
+			strata_memory.forget(g, mem)
+		} else e { strata_samples.say(d, e) }
+		if let p = disk { strata_disk.close(reader, p) }
+	}
+	return d.sum
+}
+
+test "clusters come and go" {
+	let door = pretended_gpu.device()
+	assert _play(door, 60)?==14998547164064948630&&pretended_gpu.sum(door)==6363036813545458817 // the first is that of the C++
+	let bad = pretended_gpu.device()
+	pretended_gpu.set(bad, pretended_gpu.FAILS, 20)
+	assert _play(bad, 60)?==9676044006778910484&&pretended_gpu.sum(bad)==2162633751929073910
+}

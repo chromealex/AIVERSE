@@ -1,5 +1,6 @@
 // What the readers of the parts of a game's rules share: seconds as ticks, numbers that must not be below zero, names of the unit types. A
 // reader takes a document (rules_doc.fdg) and gives the rules as the systems of a match hold them, or tells what is wrong and where.
+use game_data as data
 use game_rows as doc
 use game/game_data
 use game/num
@@ -94,8 +95,8 @@ fn some_type(r: Reader, id, where: str) -> int! {
 }
 
 fn positive(r: Reader, j: doc.At, key: str, other: num.Num, where: str) -> num.Num! {
-	let v = not_negative(r, j, key, other, where)?
-	if v==num.zero() { no(where+"."+key, "must be positive")? }
+	let v = number(r, j, key, other)?
+	if v<=num.zero() { no(where+"."+key, "must be positive")? }
 	return v
 }
 
@@ -114,4 +115,22 @@ fn status(r: Reader, id, where: str) -> int! {
 	let s = index_of(r.names.statuses, id)
 	if s<0 { no(where, "unknown status '"+id+"' (rules \"statuses\")")? }
 	return s
+}
+
+// A reader of a text of its own, for tests.
+fn over(text: str, types: [str]) -> Reader! {
+	let names = Names { types, structures: map(types, t => false), abilities: ["slam"], tags: ["small"], statuses: ["stun"], damage_types: ["normal"] }
+	if let y = doc.open(data.bytes_of(text)) {
+		return Reader { b: rules_doc.Book { doc: y, one: num.one(), hears: false, tell: (a, b, c, d) => _nothing(), given: len(y.rows) }, names, rate: 20 }
+	}
+	fail("not a document")
+}
+
+fn _nothing() {}
+
+fn why_not[T](x: T!) -> str {
+	return match x {
+		ok(v) => ""
+		err(e) => e
+	}
 }

@@ -1,0 +1,195 @@
+// How the vertices of a draw move: the wind of the scene (Renderer3D::applyWindRig), a stream that a kernel has written, and what of the promises
+// of an owner holds, so that the pages of the sun's shadow can trust it (engine/render/Renderer3DModelShadowChecks.h).
+use drawn_model
+use model_draft
+use model_queue
+use moved_vertices
+use sun_shadow
+use wind_sway
+
+// The card at this moment.
+struct Now {
+	streams: bool // models can be drawn from vertices that a kernel wrote
+	trusts: bool // and the card keeps the order itself (Metal)
+	healthy: bool
+	frame, fence: u64
+	vertices_ready, indices_ready: fn(int) -> bool // buffers that kernels read too
+	bytes: fn(int) -> long // of a buffer, or -1
+}
+
+const _VERTEX = 60 // bytes
+const _FAR = 8192.0 // metres that the pages reach
+
+struct Air {
+	wind: wind_sway.SceneAir
+	shown: int // for who edits a rig: 1 its parts, 2 how deep they hang, 3 how far they move, 4 lines over it; else 0
+}
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn _is_wind(l: drawn_model.Look) -> bool {
+	if let g = l.graph { return g.kind==drawn_model.GraphKind.Wind }
+	return false
+}
+
+// The sun's shadow through this mask is that of its colour: nothing but its picture and its own alpha says where it is open.
+fn cuts_alike(l: drawn_model.Look) -> bool {
+	if let g = l.graph {
+		if g.kind!=drawn_model.GraphKind.Wind&&g.kind!=drawn_model.GraphKind.Canopy { return false }
+	}
+	return l.alpha==model_draft.Alpha.Mask&&l.light==drawn_model.Light.Real&&!l.clear&&!l.vertex_colours&&!l.fringe&&
+		l.team!=model_draft.Team.BaseAlpha&&l.team!=model_draft.Team.VertexAlpha&&l.cutoff>=0.0&&l.cutoff<=1.0&&l.colour.w>=0.0&&l.colour.w<=1.0
+}
+
+fn _own_looks(d: drawn_model.Draw) -> [drawn_model.Look] = len(d.looks)>=len(d.model.looks)&&len(d.looks)>0 ? d.looks : d.model.looks
+
+fn _shown(looks: [drawn_model.Look], how: int) -> [drawn_model.Look] {
+	let kinds = [drawn_model.GraphKind.WindParts, drawn_model.GraphKind.WindDepth, drawn_model.GraphKind.WindWeight]
+	let out: [drawn_model.Look] = []
+	for l in looks {
+		if !_is_wind(l) {
+			push(out, l)
+			continue
+		}
+		let c = drawn_model.copied(l)
+		if let g = c.graph { g.kind = kinds[how-1] }
+		push(out, c)
+	}
+	return out
+}
+
+// `then` sees the draw as the wind of the scene moves it, and whether the pages of the sun may trust a wind now. Afterwards the draw is as before.
+fn blow(air: Air, d: drawn_model.Draw, then: fn(drawn_model.Draw, bool)) {
+	let w = air.wind
+	let blows = !d.moves&&_finite(w.x)&&_finite(w.z)&&(w.x!=0.0||w.z!=0.0)
+	let shows = air.shown>=1&&air.shown<=3
+	var has_rig = false
+	if blows||shows {
+		for l in _own_looks(d) { has_rig = has_rig||_is_wind(l) }
+	}
+	if !has_rig {
+		then(d, air.shown==0)
+		return
+	}
+	let motion = d.motion
+	let most = d.most_motion
+	let looks = d.looks
+	let change = d.change
+	let owner = d.owner
+	if blows {
+		let v = wind_sway.parts(w, d.world[0].xyz, d.world[2].xyz)
+		let far: f32 = min(wind_sway.farthest(v.x, v.y), 10.0)
+		d.moves = true
+		d.motion = v
+		if d.most_motion<far { d.most_motion = far }
+	}
+	if shows {
+		d.looks = _shown(_own_looks(d), air.shown)
+		d.change = 0
+		d.owner = 0
+	}
+	then(d, air.shown==0||shows)
+	if blows { d.moves = false }
+	d.motion = motion
+	d.most_motion = most
+	d.looks = looks
+	d.change = change
+	d.owner = owner
+}
+
+// The graphs of the draw leave the shapes as they are and get a wind that they can have.
+fn graphs_fit(d: drawn_model.Draw) -> bool {
+	var any = false
+	for l in len(d.looks)>0 ? d.looks : d.model.looks {
+		if let g = l.graph {
+			if g.kind!=drawn_model.GraphKind.Wind&&g.kind!=drawn_model.GraphKind.Canopy&&g.kind!=drawn_model.GraphKind.Spatial&&
+				g.kind!=drawn_model.GraphKind.Field { return false }
+			any = true
+		}
+	}
+	return !d.moves||any&&moved_vertices.good_wind(d.motion)
+}
+
+fn own_level(d: drawn_model.Draw) -> bool = model_queue.own_level_fits(d, graphs_fit(d))
+
+// The card can read the stream as vertices of this model now.
+fn stream_ready(now: Now, m: drawn_model.Model, s: drawn_model.Stream) -> bool {
+	if !now.streams||s.buffer==m.indices||!model_queue.stream_fits(m, s) { return false }
+	if now.trusts { return true }
+	if !now.healthy||now.frame==0||now.fence==0||!now.vertices_ready(s.buffer)||!now.indices_ready(m.indices)||
+		long(s.count)*_VERTEX>now.bytes(s.buffer) { return false }
+	let room = now.bytes(m.indices)
+	for mesh in m.meshes {
+		for p in mesh.parts {
+			if p.count==0 { continue }
+			let end = long(p.first)+long(p.count)
+			if p.vertices==0||long(p.first_vertex)+long(p.vertices)>long(s.count)||end>4294967295||end*4>room { return false }
+		}
+	}
+	return true
+}
+
+fn _same_pose(a, b: [mat4]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) {
+		if !drawn_model.same_place(a[i], b[i]) { return false }
+	}
+	return true
+}
+
+// The stream was written for this picture and this pose.
+fn _is_of_now(now: Now, d: drawn_model.Draw, p: drawn_model.Promise) -> bool {
+	if p.frame==0&&p.fence==0 { return true }
+	if p.shape_change!=d.model.shape_change { return false }
+	if let pose = p.stream_pose {
+		if p.motion_change==0||len(d.places)==0||!_same_pose(d.places, pose) { return false }
+	} else if p.motion_change!=0 {
+		return false
+	}
+	return p.frame!=0&&p.fence!=0&&now.healthy&&p.frame==now.frame&&p.fence==now.fence
+}
+
+fn _sure_stream(now: Now, d: drawn_model.Draw, p: drawn_model.Promise) -> bool {
+	if let s = d.stream {
+		return p.source!=0&&p.stream_change!=0&&_is_of_now(now, d, p)&&_finite(p.stream_far)&&p.stream_far>=0.0&&p.stream_far<=_FAR&&
+			d.flags&drawn_model.STATIC==0&&!p.still&&d.still==none&&d.baked==none&&!d.moves&&d.most_motion==0.0&&stream_ready(now, d.model, s)&&
+			long(s.count)*_VERTEX<=now.bytes(s.buffer)
+	}
+	return false
+}
+
+// `wind`: the vertices move by a graph alone; otherwise by joints and shapes.
+fn _sure_moves(d: drawn_model.Draw, p: drawn_model.Promise, wind, sure_stream: bool) -> bool {
+	let m = d.model
+	if p.source==0||p.motion_change==0||!sun_shadow.good_box(p.low, p.high)||d.stream!=none&&!(sure_stream&&!wind&&d.baked==none&&len(d.places)>0)||
+		d.flags&drawn_model.STATIC!=0||p.still||d.still!=none { return false }
+	if wind {
+		let v = d.motion
+		if !d.moves||d.baked!=none||!_finite(v.x)||!_finite(v.y)||!_finite(v.z)||!_finite(v.w)||v.w<0.0||v.w>1.0||!_finite(d.most_motion)||
+			d.most_motion<0.0 { return false }
+	} else if d.moves||d.most_motion!=0.0 {
+		return false
+	}
+	return (!d.own_level&&d.level<=0||wind&&own_level(d))&&!m.pool&&m.base_vertex==0&&m.first_index==0&&!m.in_clusters&&m.sight==none&&!m.alias&&
+		d.chosen==none&&len(d.chosen_parts)==0&&len(d.chosen_shadows)==0&&!p.clusters&&(len(d.places)==0||len(d.places)==len(m.nodes))&&
+		(len(d.shapes)==0||len(d.shapes)==len(m.nodes))
+}
+
+fn _sure_card(d: drawn_model.Draw, p: drawn_model.Promise) -> bool {
+	let m = d.model
+	return p.card&&!d.own_level&&d.level<=0&&len(d.places)==0&&len(d.shapes)==0&&len(d.nodes)==0&&len(d.node_looks)==0&&d.variant<0&&
+		len(m.nodes)==1&&len(m.rest)==1&&len(m.meshes)==1&&m.nodes[0].mesh==0&&m.nodes[0].skin<0&&len(m.skins)==0&&len(m.meshes[0].simpler)==0&&
+		len(m.meshes[0].parts)==2&&moved_vertices.good_wind(d.motion)
+}
+
+// What the pages of the sun's shadow can rely on. `trusts` came from `blow`.
+fn sure(now: Now, d: drawn_model.Draw, trusts: bool) -> drawn_model.Sure {
+	let s = drawn_model.Sure { stream: false, moves: false, wind: false, card: false }
+	if let p = d.promise {
+		s.stream = _sure_stream(now, d, p)
+		s.wind = trusts&&_sure_moves(d, p, true, false)
+		s.card = s.wind&&_sure_card(d, p)
+		s.moves = s.wind||_sure_moves(d, p, false, s.stream)
+	}
+	return s
+}

@@ -1,0 +1,115 @@
+// What is known of a stopped frame besides its pixels: where the interface drew, which effects ran and what they cost. For the texts that MARKUP
+// gives to an agent (markup_report.fdg). A host fills these while the frame is drawn.
+use markup_report as report
+use markup_shapes as shapes
+
+const _MOST_BOXES = 512
+const _MOST_EFFECTS = 64
+
+// Boxes around everything the interface drew. They say nothing about what it is; what they do not hold was not touched.
+struct Interface {
+	frame: [u64]
+	recorded, everywhere: bool // everywhere: nobody knows where, so it counts as the whole picture
+	draws: long
+	boxes: [f32]
+}
+
+fn interface_(f: [u64]) -> Interface = Interface { frame: copy(f), recorded: false, everywhere: false, draws: 0, boxes: [] }
+
+fn unsure(i: Interface) {
+	i.everywhere = true
+	i.boxes = []
+}
+
+// A box in pixels. `turned`: it was drawn turned or bent.
+fn drew(i: Interface, left, top, right, bottom: f64, turned: bool) {
+	if i.draws<4294967295 { i.draws += 1 }
+	if i.everywhere { return }
+	let box: [f32] = array(4, 0.0)
+	let what = shapes.drawn(i.frame, left, top, right, bottom, turned, len(i.boxes)/4<_MOST_BOXES, box)
+	if what==shapes.DRAWN_HERE { for v in box { push(i.boxes, v) } } else if what==shapes.DRAWN_ANYWHERE { unsure(i) }
+}
+
+fn _about(i: Interface, now: [u64]) -> bool = i.recorded&&shapes.frame_good(i.frame, 0)&&shapes.frames_same(i.frame, now, 0)
+
+// Did the interface draw under mark `k`? -1: nobody knows.
+fn under(i: Interface, now: [u64], m: shapes.Marks, k: int) -> int {
+	if !_about(i, now) { return -1 }
+	var first = 0
+	for j in 0..k { first += m.counts[j] }
+	return shapes.overlaps(i.frame, m.tools[k], m.points, first, m.counts[k], i.everywhere, i.boxes)
+}
+
+// `alpha`: 2 with the bytes of `mask`, 1 if they are still to come, else 0.
+fn interface_told(i: Interface, now: [u64], m: shapes.Marks, alpha: int, mask: [u8]) -> str = _about(i, now) ? report.interface_(now, m, i.draws, i.everywhere, i.boxes, alpha, mask) : ""
+
+// ---- Effects of the picture ----
+
+const AUTHORED = 1
+const ASKED = 2
+const PREPARED = 4
+const DRAWN = 8
+const LESSENED = 16
+
+struct Effects {
+	frame: [u64]
+	n: [u64] // view, number of the run of the effects, width and height they began with, quality, passes
+	is: [bool] // scene ready, HDR, put together, tones, exposure by hand, graph gave up, reactive mask, velocities, list is cut
+	exposure: f32
+	names: [str]
+	did: [u8]
+}
+
+const _CUT = 8
+
+fn effects(f: [u64]) -> Effects = Effects { frame: copy(f), n: array(6, u64(0)), is: array(9, false), exposure: 0.0, names: [], did: [] }
+
+fn effect(e: Effects, name: str, did: int) {
+	if len(e.names)>=_MOST_EFFECTS||!report.effect_name(name) {
+		e.is[_CUT] = true
+		return
+	}
+	push(e.names, name)
+	push(e.did, did&31)
+}
+
+// Is this what ran for the frame? What ran before it must not pass for it. `before`: the last number known earlier.
+fn is_new(f: [u64], view, before, its_view, its_number, its_frame: u64, wide, high: int) -> bool =
+	shapes.frame_good(f, 0)&&view!=0&&its_view==view&&its_number!=0&&its_number!=before&&its_frame==f[1]&&long(wide)==long(f[2])&&long(high)==long(f[3])
+
+fn effects_told(e: Effects, now: [u64]) -> str {
+	if !report.effects_good(now, e.frame, e.n, e.is[4], e.exposure, len(e.names)) { return "" }
+	return report.effects(now, e.n, e.is, e.exposure, e.names, e.did)
+}
+
+// ---- Times ----
+
+struct Times {
+	frame: u64
+	device: str
+	parts: [str]
+	ms: [f64]
+	n: [u32] // draws, encoders of the GPU, times that were lost
+	whole: f64 // of the GPU, -1: not known
+	passes: [str]
+	pass_ms: [f64]
+}
+
+fn times_told(t: Times) -> str = report.time(t.frame, t.device, t.parts, t.ms, t.n, t.whole, t.passes, t.pass_ms)
+
+test "the interface and the effects" {
+	let f = [u64(1), u64(2), u64(100), u64(50)]
+	let i = interface_(f)
+	let m = shapes.Marks { tools: [shapes.RECTANGLE], counts: [2], points: [0.5, 0.5, 0.6, 0.6], notes: [""] }
+	assert under(i, f, m, 0)==-1
+	i.recorded = true
+	drew(i, 0.0, 0.0, 10.0, 10.0, false)
+	assert under(i, f, m, 0)==0&&len(i.boxes)==4&&len(interface_told(i, f, m, 0, []))>0
+	drew(i, 0.0, 0.0, 10.0, 10.0, true)
+	assert under(i, f, m, 0)==1&&len(i.boxes)==0&&i.draws==2
+	let e = effects(f)
+	effect(e, "bloom", DRAWN)
+	effect(e, "no name!", DRAWN)
+	assert len(e.names)==1&&e.is[_CUT]
+	assert is_new(f, u64(3), u64(4), u64(3), u64(5), u64(2), 100, 50)&&!is_new(f, u64(3), u64(5), u64(3), u64(5), u64(2), 100, 50)
+}
