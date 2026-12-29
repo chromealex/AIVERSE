@@ -3,7 +3,6 @@
 // No second material asset database or virtual-texture page table.
 #pragma once
 #include "engine/render/TerrainControlMapRhi.h"
-#include <cmath>
 
 namespace nemi::render {
 struct TerrainControlMaterialLayers {
@@ -83,54 +82,20 @@ inline std::optional<TerrainControlResolvedPalette> resolveTerrainControlPalette
 
 // Smooth, monotone height contrast: preserve 0/1 paint weights, equal
 // heights and strength zero. Height blend never modifies terrain geometry.
-inline float terrainControlHeightBlend(float weight,float baseHeight,float overlayHeight,float strength) {
-    if(!std::isfinite(weight)||!std::isfinite(baseHeight)||!std::isfinite(overlayHeight)||
-       !std::isfinite(strength)||strength<0||strength>8)
-        throw std::invalid_argument("TerrainControl invalid height blending");
-    weight=std::clamp(weight,0.f,1.f);
-    if(weight==0||weight==1||strength==0)return weight;
-    const float a=(1.f-weight)*std::exp2(strength*std::clamp(baseHeight,0.f,1.f));
-    const float b=weight*std::exp2(strength*std::clamp(overlayHeight,0.f,1.f));
-    return b/(a+b);
-}
+float terrainControlHeightBlend(float weight,float baseHeight,float overlayHeight,float strength);
 
 // 16 rotations over a turn, eight half-octave scale codes, code 3 neutral.
 // Compute the phase at the current integer render origin in double, then
 // use only rebased local offsets in the shader. Arbitrary-angle rotated
 // UVs cannot be obtained by rotating a pre-wrapped unrotated coordinate.
 struct TerrainControlUvTransform {
-    std::array<double,2> phase{}; // [0,1) texture phase at render origin
     std::array<double,2> rowX{},rowZ{}; // UV per world metre
     std::array<int32_t,2> detilePatch{}; // absolute 4-repeat patch at origin
     std::array<double,2> detilePhase{}; // phase in [0,4)
 };
-inline TerrainControlUvTransform terrainControlUvTransform(uint32_t repeatCm,uint8_t rotation,
-        uint8_t scale,int64_t originXcm,int64_t originZcm) {
-    if(!repeatCm||repeatCm>1000000||rotation>15||scale>7||
-       originXcm< -terrain::kTerrainControlWorldLimitCm||originXcm>terrain::kTerrainControlWorldLimitCm||
-       originZcm< -terrain::kTerrainControlWorldLimitCm||originZcm>terrain::kTerrainControlWorldLimitCm)
-        throw std::invalid_argument("TerrainControl UV transform");
-    constexpr double turn=6.283185307179586476925286766559;
-    const double angle=double(rotation)*turn/16.0;
-    const double frequency=std::exp2((double(scale)-3.0)*0.5)*100.0/double(repeatCm);
-    const double c=std::cos(angle),s=std::sin(angle);
-    TerrainControlUvTransform out;
-    out.rowX={c*frequency,-s*frequency};out.rowZ={s*frequency,c*frequency};
-    for(size_t i=0;i<2;++i) {
-        const auto& row=i?out.rowZ:out.rowX;
-        const double uv=(double(originXcm)*row[0]+double(originZcm)*row[1])*0.01;
-        out.phase[i]=uv-std::floor(uv);
-        const double patch=std::floor(uv/4.0);
-        out.detilePatch[i]=int32_t(patch);
-        out.detilePhase[i]=uv-4.0*patch;
-    }
-    return out;
-}
+TerrainControlUvTransform terrainControlUvTransform(uint32_t repeatCm,uint8_t rotation,uint8_t scale,int64_t originXcm,int64_t originZcm);
 
 // Deterministic unsigned integer hash, mirrored by shader languages.
 // The host/fragment passes a stable absolute patch key, never a camera ID.
-inline uint32_t terrainControlDetileHash(int32_t x,int32_t z,uint32_t slot) {
-    uint32_t v=uint32_t(x)*0x9e3779b9u^uint32_t(z)*0x85ebca6bu^slot*0xc2b2ae35u;
-    v^=v>>16;v*=0x7feb352du;v^=v>>15;v*=0x846ca68bu;return v^(v>>16);
-}
+uint32_t terrainControlDetileHash(int32_t x,int32_t z,uint32_t slot);
 } // namespace nemi::render
