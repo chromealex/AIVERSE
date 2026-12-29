@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/gameplay/Diagnostics.h"
 #include <cstdint>
-#include <limits>
+#include <span>
 #include <optional>
 
 namespace nemi::lib::gameplay {
@@ -10,40 +10,22 @@ struct Placement { std::int64_t x=0,z=0,width=1,height=1,rotation=0,owner=0,maxS
 struct CellInfo { bool passable=true; std::int64_t owner=0,slope=0,blocker=0; };
 // Coordinates are integral world units. A grid cell owns [min, min + cellSize).
 struct ConstructionGrid { std::int64_t cellSize=1; };
-inline std::optional<std::int64_t> gridCell(std::int64_t world, ConstructionGrid grid) {
-    if (grid.cellSize <= 0) return std::nullopt;
-    auto q = world / grid.cellSize;
-    if (world < 0 && world % grid.cellSize) --q;
-    return q;
-}
-inline std::optional<Cell> gridCell(std::int64_t worldX, std::int64_t worldZ, ConstructionGrid grid) {
-    auto x = gridCell(worldX, grid), z = gridCell(worldZ, grid);
-    if (!x || !z) return std::nullopt;
-    return Cell{*x, *z};
-}
-inline std::optional<std::int64_t> gridWorldMin(std::int64_t cell, ConstructionGrid grid) {
-    if (grid.cellSize <= 0 || cell > std::numeric_limits<std::int64_t>::max() / grid.cellSize ||
-        cell < std::numeric_limits<std::int64_t>::min() / grid.cellSize) return std::nullopt;
-    return cell * grid.cellSize;
-}
-inline std::optional<Placement> gridPlacement(std::int64_t worldX, std::int64_t worldZ,
-                                               ConstructionGrid grid, Placement footprint) {
-    auto cell = gridCell(worldX, worldZ, grid);
-    if (!cell) return std::nullopt;
-    footprint.x = cell->x; footprint.z = cell->z;
-    return footprint;
+// The rules are in engine/fledge/place_grid.fdg.
+std::optional<std::int64_t> gridCell(std::int64_t world, ConstructionGrid grid);
+std::optional<Cell> gridCell(std::int64_t worldX, std::int64_t worldZ, ConstructionGrid grid);
+std::optional<std::int64_t> gridWorldMin(std::int64_t cell, ConstructionGrid grid);
+std::optional<Placement> gridPlacement(std::int64_t worldX, std::int64_t worldZ, ConstructionGrid grid, Placement footprint);
+namespace detail {
+// `look` is asked for one cell after the other and writes what is there into `seen`.
+Decision checkPlacement(const Placement& p, void (*look)(void*, std::int64_t, std::int64_t), void* with, std::span<std::int64_t, 4> seen);
 }
 template<class Inspect>
 Decision checkPlacement(const Placement& p,Inspect inspect) {
-    if(p.width<1||p.height<1||p.width>256||p.height>256||p.rotation<0||p.rotation>3||p.maxSlope<0) return {Reason::Invalid};
-    auto w=p.rotation%2?p.height:p.width, h=p.rotation%2?p.width:p.height;
-    if(p.x>std::numeric_limits<std::int64_t>::max()-w||p.z>std::numeric_limits<std::int64_t>::max()-h) return {Reason::Invalid};
-    for(std::int64_t z=0;z<h;++z) for(std::int64_t x=0;x<w;++x) {
-        auto c=inspect(Cell{p.x+x,p.z+z});
-        if(!c.passable) return {Reason::Blocked,c.blocker};
-        if(p.requireTerritory&&c.owner!=p.owner) return {Reason::Territory,c.owner,p.owner,c.owner};
-        if(c.slope<0||c.slope>p.maxSlope) return {Reason::Slope,0,c.slope,p.maxSlope};
-    }
-    return {};
+    struct Asked { Inspect& inspect; std::int64_t seen[4]; } asked{inspect,{}};
+    return detail::checkPlacement(p,[](void* with,std::int64_t x,std::int64_t z){
+        auto& a=*static_cast<Asked*>(with);
+        const CellInfo c=a.inspect(Cell{x,z});
+        a.seen[0]=c.passable;a.seen[1]=c.owner;a.seen[2]=c.slope;a.seen[3]=c.blocker;
+    },&asked,asked.seen);
 }
 }

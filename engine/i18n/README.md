@@ -13,9 +13,8 @@ or stored in sim state, and the client localizes its own display copy of `Rules`
 | `engine/i18n/SourceStrings.{h,cpp}` | `mapStem()` and `collectSourceStrings()` read project JSON without game rules. GPU-TWIN: exempt — infrequent project JSON and string processing. |
 | `engine/game/Localize.{h,cpp}` | `localizeRules()` and localized player names for the game client |
 | `Translation.{h,cpp}` | agent translation: `pendingBatch` (what to translate, with rules), `applyTranslations` (validated, in-place patch of the table), `languageStatus`; site languages |
-| `ProjectLocalization.{h,cpp}` | a project's tables (game or engine scope), `extractTable`, `addLanguages`, font check, width estimate |
+| `ProjectLocalization.{h,cpp}` | `projectAnswer` for the `i18n_*` operations and `runTool` for `nemi_i18n`: read and write files; tables of a project, new languages, characters that fonts lack and widths are `engine/fledge/project_texts.fdg`, `language_answers.fdg`, `i18n_tool.fdg` |
 | `TextDirection.{h,cpp}` | RTL languages, UTF-8, Arabic shaping, simplified Unicode bidi (`toVisual`) — library `nemi_text` |
-| `FontSet.{h,cpp}` | fallback chain of TrueType fonts: missing glyphs, shaped text width, suggested Noto font per language — library `nemi_text` |
 | `tools/i18n` | `nemi_i18n check` / `extract` / `languages` / `status` / `pending` / `apply` / `fonts` / `fit` |
 | `apps/editor/core/LocalizationOps.cpp` | MCP / Studio ops `i18n_*` (docs/localization.md) |
 | `engine/assets/lang/<tag>.json` | engine/client strings (`en` is the base; the 9 site languages) |
@@ -108,6 +107,5 @@ as JSON in its last frames; the `i18n_fit_check` op runs that per language and d
 ## GPU twins
 
 Exempt (`GPU-TWIN: exempt`, rows in `engine/compute/ComputeTwinCatalog.h`): `TextDirection` (per-string
-shaping and bidi order of short UI lines), `FontSet` (tool-side glyph lookup and widths),
-`ProjectLocalization` (file and string handling) and `engine/ui/UiTextFit.cpp` (one walk of the
+shaping and bidi order of short UI lines), `ProjectLocalization` (file and string handling) and `engine/ui/UiTextFit.cpp` (one walk of the
 element tree per request). All are control or I/O code on small inputs, not bulk computation.

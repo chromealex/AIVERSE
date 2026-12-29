@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include "GameCore.h"
 #include "MapZone.h"
+#include "engine/fledge/SoftlockLook.h"
 #include "engine/playtest/Playtest.h"
 
 namespace nemi::game {
@@ -30,10 +31,6 @@ SoftlockCmp opposite(SoftlockCmp c) {
         case SoftlockCmp::Lt: return SoftlockCmp::Ge; case SoftlockCmp::Eq: return SoftlockCmp::Ne; case SoftlockCmp::Ne: return SoftlockCmp::Eq;
     }
     return c;
-}
-std::string cmpText(SoftlockCmp c) {
-    static const char* const names[] = {">=", ">", "<=", "<", "==", "!="};
-    return names[size_t(c)];
 }
 bool whole(Real v) { return Real::fromInt(int(v.floorInt())) == v; }
 
@@ -564,32 +561,39 @@ private:
     std::vector<LinkDraft> links_;
 };
 
-Json point(const SoftlockModel& m, int cell) {
-    const Vec3 p = m.position(cell);
-    Json j = Json::array();
-    j.push(Json::number(p.x.toDouble(), 1));
-    if (!m.width) j.push(Json::number(p.y.toDouble(), 1));
-    j.push(Json::number(p.z.toDouble(), 1));
-    return j;
-}
-Json steps(const SoftlockModel& m, const std::vector<playtest::SoftlockMove>& way) {
-    using Kind = playtest::SoftlockMove::Kind;
-    Json out = Json::array();
-    for (auto& s : way) {
-        Json j = Json::object();
-        const char* what = s.kind == Kind::Start ? "start" : s.kind == Kind::Action ? "do" : s.kind == Kind::Enter ? "step into" : s.kind == Kind::Link ? "take" : "leave";
-        j.set("do", Json::string(what));
-        if (s.index >= 0) j.set("what", Json::string(s.kind == Kind::Link ? m.map.links[size_t(s.index)].name : m.map.actions[size_t(s.index)].name));
-        if (s.cell >= 0) j.set("at", point(m, s.cell));
-        if (s.arrive >= 0) j.set("to", point(m, s.arrive));
-        out.push(j);
+// The model and what the search found, as softlock_report.fdg reads them.
+fledge::softlock::Look lookOf(const SoftlockModel& m, const playtest::SoftlockResult& r) {
+    fledge::softlock::Look l;
+    const auto moves = [&](const std::vector<playtest::SoftlockMove>& way) {
+        l.add(way.size());
+        for (const auto& s : way) l.add(s.kind), l.add(s.index), l.add(s.cell), l.add(s.arrive);
+    };
+    for (const int64_t v : {int64_t(r.status), int64_t(r.returnOnly), int64_t(r.states), int64_t(r.regions), int64_t(m.player), int64_t(m.unreachable), int64_t(m.width), int64_t(m.height), int64_t(m.map.cells)}) l.add(v);
+    l.names = {r.error, m.unit};
+    l.add(m.map.vars.size());
+    for (const auto& v : m.map.vars) l.names.push_back(v.name);
+    l.add(m.map.gates.size());
+    for (const auto& g : m.map.gates) l.names.push_back(g.name), l.add(g.open), l.list(g.cells);
+    l.add(m.map.links.size());
+    for (const auto& k : m.map.links) l.names.push_back(k.name);
+    l.add(m.map.actions.size());
+    for (const auto& a : m.map.actions) {
+        l.names.push_back(a.name);
+        l.add(a.goal);
+        l.list(a.cells);
+        l.add(a.needs.size());
+        for (const auto& n : a.needs) l.add(n.var), l.add(n.cmp), l.add(n.value);
     }
-    return out;
-}
-std::string stepText(const Json& s) {
-    std::string t = s.getStr("do");
-    if (s.has("what")) t += " '" + s.getStr("what") + "'";
-    return t;
+    l.add(r.findings.size());
+    for (const auto& f : r.findings) moves(f.way), l.list(f.area), l.list(f.vars), l.list(f.closedGates), l.list(f.missed);
+    moves(r.solution);
+    l.list(r.neverUsed);
+    l.list(r.impossible);
+    for (const auto* list : {&m.notModelled, &m.assumptions}) {
+        l.add(list->size());
+        l.names.insert(l.names.end(), list->begin(), list->end());
+    }
+    return l;
 }
 } // namespace
 
@@ -598,111 +602,16 @@ SoftlockModel softlockModel(Simulation& sim, GameCore& core, const Json& map, co
 }
 
 Json softlockReport(const SoftlockModel& m, const playtest::SoftlockResult& r) {
-    using playtest::SoftlockStatus;
-    Json j = Json::object();
-    const auto strings = [](const std::vector<std::string>& v) { Json a = Json::array(); for (auto& s : v) a.push(Json::string(s)); return a; };
-    const auto names = [&](const std::vector<int>& v) { Json a = Json::array(); for (int i : v) a.push(Json::string(m.map.actions[size_t(i)].name)); return a; };
-    const bool complete = m.notModelled.empty();
-    j.set("ok", Json::fromBool(r.status == SoftlockStatus::Safe && r.impossible.empty()));
-    j.set("status", Json::string(playtest::softlockStatusName(r.status)));
-    j.set("proof", Json::fromBool(r.status == SoftlockStatus::Safe && complete));
-    std::string text;
-    switch (r.status) {
-        case SoftlockStatus::Safe: text = r.returnOnly ? "The player can always get back to the start." : "The goal can be reached from everywhere the player can get."; break;
-        case SoftlockStatus::Stuck: {
-            const Json way = steps(m, r.findings[0].way);
-            text = std::to_string(r.findings.size()) + (r.findings.size() == 1 ? " way" : " ways") + " to get stuck. The shortest: ";
-            for (auto& s : way.items()) { if (s.getStr("do") != "start") text += (text.back() == ' ' ? "" : ", ") + stepText(s); }
-            text += "."; break;
-        }
-        case SoftlockStatus::NoGoal: text = r.returnOnly ? "The player cannot get back to the start." : "The goal cannot be reached at all."; break;
-        case SoftlockStatus::BudgetExceeded: text = "Too many situations to check within the budget: no verdict. Raise 'budget'."; break;
-        case SoftlockStatus::Invalid: text = r.error; break;
-    }
-    if (!r.impossible.empty()) text += " " + std::to_string(r.impossible.size()) + (r.impossible.size() == 1 ? " puzzle has" : " puzzles have") + " no solution.";
-    if (!complete) text += " Some rules are outside the check (notModelled).";
-    j.set("summary", Json::string(text));
-    j.set("player", Json::number(int64_t(m.player)));
-    if (!m.unit.empty()) j.set("unit", Json::string(m.unit));
-    j.set("returnOnly", Json::fromBool(r.returnOnly));
-    j.set("states", Json::number(int64_t(r.states)));
-    j.set("regions", Json::number(int64_t(r.regions)));
-    j.set("sealedCells", Json::number(int64_t(m.unreachable)));
-    Json found = Json::array();
-    for (auto& f : r.findings) {
-        Json x = Json::object();
-        x.set("steps", steps(m, f.way));
-        Json area = Json::object();
-        area.set("cells", Json::number(int64_t(f.area.size())));
-        if (m.width && !f.area.empty()) {
-            int x0 = m.width, z0 = m.height, x1 = 0, z1 = 0;
-            for (int c : f.area) { x0 = std::min(x0, c % m.width); x1 = std::max(x1, c % m.width); z0 = std::min(z0, c / m.width); z1 = std::max(z1, c / m.width); }
-            Json rect = Json::array();
-            for (int v : {x0, z0, x1 - x0 + 1, z1 - z0 + 1}) rect.push(Json::number(int64_t(v)));
-            area.set("rect", rect);
-        }
-        x.set("area", area);
-        Json have = Json::object();
-        for (size_t v = 0; v < f.vars.size(); ++v) if (f.vars[v]) have.set(m.map.vars[v].name, Json::number(f.vars[v]));
-        x.set("have", have);
-        Json shut = Json::array();
-        for (int g : f.closedGates) { Json gate = Json::object(); gate.set("gate", Json::string(m.map.gates[size_t(g)].name)); gate.set("at", point(m, m.map.gates[size_t(g)].cells.front())); shut.push(gate); }
-        x.set("closedGates", shut);
-        Json missing = Json::array();
-        for (int a : f.missed) {
-            Json one = Json::object();
-            one.set("for", Json::string(m.map.actions[size_t(a)].name));
-            Json needs = Json::array();
-            for (auto& n : m.map.actions[size_t(a)].needs) needs.push(Json::string(m.map.vars[size_t(n.var)].name + " " + cmpText(n.cmp) + " " + std::to_string(n.value)));
-            one.set("needs", needs);
-            missing.push(one);
-        }
-        x.set("missing", missing);
-        found.push(x);
-    }
-    j.set("findings", found);
-    j.set("solution", steps(m, r.solution));
-    j.set("neverUsed", names(r.status == SoftlockStatus::BudgetExceeded ? std::vector<int>{} : r.neverUsed));
-    j.set("unsolvablePuzzles", names(r.impossible));
-    j.set("notModelled", strings(m.notModelled));
-    j.set("assumptions", strings(m.assumptions));
-    return j;
+    return Json::parse(fledge::softlock::report(lookOf(m, r), playtest::softlockStatusName(r.status), [&](int cell, int axis) {
+        const Vec3 p = m.position(cell);
+        return (axis == 0 ? p.x : axis == 1 ? p.y : p.z).toDouble();
+    }));
 }
 
 std::vector<uint8_t> softlockFrame(const SoftlockModel& m, const playtest::SoftlockResult& r, size_t finding, int size) {
     if (!m.width || finding >= r.findings.size()) return {};
-    const auto& f = r.findings[finding];
-    const int scale = std::clamp(size / std::max(m.width, m.height), 1, 32), w = m.width * scale, h = m.height * scale;
-    std::vector<uint8_t> px(size_t(w) * size_t(h) * 4, 255);
-    const auto put = [&](int x, int y, uint32_t rgb) {
-        if (x < 0 || y < 0 || x >= w || y >= h) return;
-        auto* p = &px[(size_t(y) * size_t(w) + size_t(x)) * 4];
-        p[0] = uint8_t(rgb >> 16); p[1] = uint8_t(rgb >> 8); p[2] = uint8_t(rgb);
-    };
-    const auto cell = [&](int c, uint32_t rgb, int inset = 0) {
-        for (int y = inset; y < scale - inset; ++y) for (int x = inset; x < scale - inset; ++x) put(c % m.width * scale + x, c / m.width * scale + y, rgb);
-    };
-    for (int c = 0; c < m.map.cells; ++c) cell(c, m.map.walkable[size_t(c)] ? 0x2f3a35 : 0x6b7075);
-    for (auto& g : m.map.gates) if (!g.open) for (int c : g.cells) cell(c, 0xe08a2c);
-    for (int c : f.area) cell(c, 0xb3382f);
-    for (int g : f.closedGates) for (int c : m.map.gates[size_t(g)].cells) cell(c, 0xe08a2c);
-    for (auto& a : m.map.actions) if (a.goal) for (int c : a.cells) cell(c, 0x4fb477, scale > 4 ? scale / 5 : 0);
-    int last = -1;
-    const auto line = [&](int a, int b) {
-        const double ax = (a % m.width + 0.5) * scale, ay = (a / m.width + 0.5) * scale, bx = (b % m.width + 0.5) * scale, by = (b / m.width + 0.5) * scale;
-        const int n = int(std::max({std::abs(bx - ax), std::abs(by - ay), 1.0}));
-        for (int i = 0; i <= n; ++i) for (int k = -1; k <= 1; ++k) for (int q = -1; q <= 1; ++q) put(int(ax + (bx - ax) * i / n) + k, int(ay + (by - ay) * i / n) + q, 0xffffff);
-    };
-    const auto dot = [&](int c, uint32_t rgb) {
-        const int rad = std::max(3, scale / 3), cx = int((c % m.width + 0.5) * scale), cy = int((c / m.width + 0.5) * scale);
-        for (int y = -rad; y <= rad; ++y) for (int x = -rad; x <= rad; ++x) if (x * x + y * y <= rad * rad) put(cx + x, cy + y, rgb);
-    };
-    for (auto& s : f.way) {
-        if (s.cell >= 0) { if (last >= 0) line(last, s.cell); last = s.cell; }
-        if (s.arrive >= 0) { line(last, s.arrive); last = s.arrive; }
-    }
-    for (auto& s : f.way) if (s.cell >= 0) dot(s.cell, s.kind == playtest::SoftlockMove::Kind::Start ? 0x4aa3ff : 0xffd24a);
-    if (last >= 0) dot(last, 0xff5a4a);
+    int w = 0, h = 0;
+    const auto px = fledge::softlock::picture(lookOf(m, r), m.map.walkable, int(finding), size, w, h);
     return playtest::encodePng(w, h, px);
 }
 
