@@ -5,6 +5,7 @@
 #include "GraphAssetTransaction.h"
 #include "FxOps.h"
 #include "PackageTool.h"
+#include "apps/editor/fledge/EditorOps.h"
 #include "apps/editor/fledge/Replays.h"
 #include "engine/fx/SpectraFX.h"
 #include "engine/fx/SpectraAuthoring.h"
@@ -213,53 +214,16 @@ fs::path replayDirectory(const Workspace& ws,bool create) {
     }
     return dir;
 }
-void validateReplayPreset(const Json& p,const Workspace& ws) {
-    if(!p.isObject()||p.getStr("format")!="aiverse.spectrafx.replay"||p.getInt("version",-1)!=1||
-       !p["projectPath"].isString()||p.getStr("projectPath")!=ws.project.dir||
-       !p["graphSignature"].isString()||p.getStr("graphSignature").empty())
-        throw std::runtime_error("Invalid replay preset format or project identity");
-    const auto graph=Json::parse(p.getStr("graphSignature"));
-    if(!graph.isObject()||graph.getInt("version")!=2)
-        throw std::runtime_error("Replay signature must contain Graph v2");
-    auto bounded=[](const Json& v,double lo,double hi){
-        return v.isNumber()&&std::isfinite(v.toDouble())&&v.toDouble()>=lo&&v.toDouble()<=hi;
-    };
-    auto integer=[&](const Json& v,double hi){
-        return bounded(v,0,hi)&&std::floor(v.toDouble())==v.toDouble();
-    };
-    const auto speed=p["speed"].toDouble();
-    const auto bg=p.getStr("background");
-    if(!integer(p["tick"],3600)||!p["speed"].isNumber()||
-       (speed!=0.25&&speed!=0.5&&speed!=1&&speed!=2&&speed!=4)||
-       p["loop"].type()!=Json::Type::Bool||p["grid"].type()!=Json::Type::Bool||
-       p["axes"].type()!=Json::Type::Bool||(bg!="dark"&&bg!="neutral"&&bg!="light"&&bg!="black"))
-        throw std::runtime_error("Invalid replay timeline or stage");
-    const auto& camera=p["camera"];
-    if(!camera.isObject()||!bounded(camera["yaw"],-1000,1000)||
-       !bounded(camera["pitch"],-1.56,1.56)||!bounded(camera["distance"],0.01,100000)||
-       !bounded(camera["targetX"],-1000000,1000000)||!bounded(camera["targetY"],-1000000,1000000)||
-       !bounded(camera["targetZ"],-1000000,1000000)||camera["ortho"].type()!=Json::Type::Bool)
-        throw std::runtime_error("Invalid replay camera");
-    if((p.has("gpuBirthRandom")&&p["gpuBirthRandom"].type()!=Json::Type::Bool)||
-       (p.has("gpuOwnedAllocation")&&p["gpuOwnedAllocation"].type()!=Json::Type::Bool)||
-       (p.getBool("gpuOwnedAllocation",false)&&p.has("gpuAllocationSeed"))||
-       (p.has("seed")&&!integer(p["seed"],2147483647.0))||
-       (p.has("gpuAllocationSeed")&&!integer(p["gpuAllocationSeed"],2147483647.0))||
-       (p.has("gpuShaderSeed")&&!integer(p["gpuShaderSeed"],4294967295.0))||
-       int(p.has("seed"))+int(p.has("gpuAllocationSeed"))+int(p.has("gpuShaderSeed"))>1)
-        throw std::runtime_error("Invalid replay seed mode");
-    const auto& params=p["parameters"];
-    if(!params.isObject()||params.size()>8)throw std::runtime_error("Invalid replay parameters");
-    for(const auto& [name,value]:params.members()){
-        const auto& spec=graph["instanceParameters"][name];
-        if(name.empty()||name.size()>48||
-           name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_")!=std::string::npos||
-           (name[0]>='0'&&name[0]<='9')||!bounded(value,-1000000,1000000)||
-           !spec.isObject()||!spec["min"].isNumber()||!spec["max"].isNumber()||
-           value.toDouble()<spec["min"].toDouble()||value.toDouble()>spec["max"].toDouble())
-            throw std::runtime_error("Invalid replay scalar: "+name);
-    }
+// What a preset may say, plans for moved files and the form for other projects are in apps/editor/fledge/replay_presets.fdg.
+Json replayStep(const char* what,const Json& with) {
+    return Json::parse(fledge::editorOpStep("replay_presets",what,with.dump(-1),"{}",{}));
 }
+Json replayQuestion(const Workspace& ws,const char* key,const Json& value) {
+    Json out=Json::object();
+    out.set(key,value);out.set("project",strGraph(ws.project.dir));
+    return out;
+}
+void validateReplayPreset(const Json& p,const Workspace& ws) {(void)replayStep("check",replayQuestion(ws,"preset",p));}
 // Bounded direct content dependencies.
 constexpr uint64_t kReplayDependencyBudget=128ull*1024*1024;
 fs::path checkedReplayDependency(const Workspace& ws,const std::string& relative) {
@@ -415,85 +379,37 @@ std::map<std::string,std::vector<std::string>> replayGuidLocations(
     return found;
 }
 Json replayRelocationPlan(const Json& preset,const Workspace& ws) {
-    const auto& dependencies=preset["dependencies"];
-    const auto version=preset.getInt("dependencyVersion",1);
-    if(!dependencies.isArray()||dependencies.size()>64||version<1||version>3)
-        throw std::runtime_error("Replay has no supported dependency baseline");
-    std::set<std::string> wanted,oldPaths;
-    for(const auto& row:dependencies.items()){
-        const auto old=row.getStr("path"),guid=row.getStr("guid");
-        if(!row.isObject()||old.rfind("content/",0)!=0||old.size()>520||
-           !oldPaths.insert(old).second||!row["content"].isString()||
-           (row.has("guid")&&!fledge::isReplayGuid(guid)))
-            throw std::runtime_error("Invalid replay dependency baseline");
-        if(!guid.empty())wanted.insert(guid);
-    }
-    const auto locations=replayGuidLocations(ws,wanted);
-    Json changes=Json::array();
-    bool conflicts=false;
-    std::map<std::string,std::string> mapping;
-    std::map<std::string,Json> expectedRows;
+    Json with=replayQuestion(ws,"preset",preset),found=Json::object();
+    const Json guids=replayStep("wanted",with);
+    std::set<std::string> wanted;
+    for(const auto& guid:guids.items())wanted.insert(guid.str());
+    for(const auto& [guid,places]:replayGuidLocations(ws,wanted))found.set(guid,graphStrings(places));
+    with.set("found",std::move(found));
+    Json targets=replayStep("targets",with);
     uint64_t budget=kReplayDependencyBudget;
-    for(const auto& row:dependencies.items()){
-        const auto old=row.getStr("path"),guid=row.getStr("guid");
-        std::string target=old,state="unchanged",detail;
-        if(!guid.empty()){
-            const auto it=locations.find(guid);
-            if(it==locations.end()){state="missing";detail="GUID not found";}
-            else if(it->second.size()!=1){state="conflict";detail="Duplicate GUID";}
-            else target=it->second.front();
-        }
-        if(state=="unchanged"){
-            try{
-                const auto file=checkedReplayDependency(ws,target);
-                if(replayFingerprint(file,budget)!=row.getStr("content")){
-                    state="changed";detail="Content fingerprint differs";
-                }else if(row.has("meta")){
-                    const auto meta=fs::path(file.string()+".meta");
-                    if(!fs::is_regular_file(replayFileStatus(meta))||
-                       replayFingerprint(meta,budget)!=row.getStr("meta")){
-                        state="changed";detail="Metadata fingerprint differs";
-                    }
-                }
-                if(state=="unchanged"&&target!=old)state="moved";
-            }catch(const std::exception& e){state="missing";detail=e.what();}
-        }
-        if(state=="unchanged"||state=="moved"){
-            Json expected=row;expected.set("path",strGraph(target));
-            if(!expectedRows.emplace(target,std::move(expected)).second){
-                state="conflict";detail="Multiple old dependencies map to one destination";
-            }else if(state=="moved")mapping.emplace(old,target);
-        }
-        if(state!="unchanged"&&state!="moved")conflicts=true;
-        Json change=Json::object();change.set("from",strGraph(old));change.set("to",strGraph(target));
-        change.set("state",strGraph(state));change.set("detail",strGraph(detail));
-        if(!guid.empty())change.set("guid",strGraph(guid));
-        changes.push(std::move(change));
+    for(size_t i=0;i<targets.size();++i){
+        const auto& row=preset["dependencies"][i];
+        Json& target=targets.at(i);
+        if(target.getStr("state")!="unchanged")continue;
+        const auto now=[&](const char* state,const char* detail){target.set("state",strGraph(state));target.set("detail",strGraph(detail));};
+        try{
+            const auto file=checkedReplayDependency(ws,target.getStr("to"));
+            if(replayFingerprint(file,budget)!=row.getStr("content"))now("changed","Content fingerprint differs");
+            else if(row.has("meta")){
+                const auto meta=fs::path(file.string()+".meta");
+                if(!fs::is_regular_file(replayFileStatus(meta))||replayFingerprint(meta,budget)!=row.getStr("meta"))
+                    now("changed","Metadata fingerprint differs");
+            }
+        }catch(const std::exception& e){now("missing",e.what());}
     }
-    Json out=Json::object();out.set("changes",std::move(changes));
-    if(conflicts){out.set("state",strGraph("conflict"));return out;}
-    Json candidate=preset;
-    if(!mapping.empty())candidate.set("graphSignature",strGraph(fledge::replayWithNames(preset.getStr("graphSignature"),mapping)));
-    Json expected=Json::array();
-    for(auto& [path,row]:expectedRows){(void)path;expected.push(std::move(row));}
-    candidate.set("dependencies",expected);
+    with.erase("found");
+    with.set("targets",std::move(targets));
+    Json plan=replayStep("plan",with);
     // Rewalk the candidate graph; moving a relative nested resource may
     // require changing its parent asset, which this read-only plan cannot do.
-    const auto compatibility=replayCompatibility(candidate,ws);
-    if(compatibility.getStr("state")!="matching"||candidate.dump(-1).size()>kReplayMaxBytes){
-        out.set("state",strGraph("conflict"));
-        out.set("detail",strGraph("Remapped graph does not reproduce the recorded dependency closure"));
-        return out;
-    }
-    out.set("state",strGraph(mapping.empty()?"matching":"ready"));
-    // Opaque revision is a stale-plan detector, not an authentication token.
-    const auto sourceBytes=preset.dump(-1),candidateBytes=candidate.dump(-1);
-    uint64_t revision=fledge::kReplayMixStart;
-    for(const auto* bytes:{&sourceBytes,&candidateBytes})
-        revision=fledge::replayMixed(fledge::replayMixed(revision,*bytes),"\xff");
-    out.set("planRevision",strGraph(std::to_string(revision)));
-    out.set("candidate",std::move(candidate));
-    return out;
+    if(plan.has("candidate")&&replayCompatibility(plan["candidate"],ws).getStr("state")!="matching")
+        return replayStep("refused",replayQuestion(ws,"plan",plan));
+    return plan;
 }
 Json publishReplayPreset(const Workspace& ws,const std::string& name,const Json& preset) {
     const auto bytes=preset.dump(-1);
@@ -518,30 +434,8 @@ Json publishReplayPreset(const Workspace& ws,const std::string& name,const Json&
     out.set("path",strGraph("spectrafx/replays/"+name+kReplaySuffix));
     return out;
 }
-// Portable envelope deliberately excludes projectPath and unknown preset
-// metadata. The graph itself remains authored data, not an asset archive.
-Json portableReplayRecipe(const Json& source) {
-    Json recipe=Json::object();
-    for(const char* field:{"format","version","graphSignature","camera","tick","speed","loop",
-        "background","grid","axes","parameters","gpuBirthRandom","gpuOwnedAllocation","seed","gpuShaderSeed",
-        "gpuAllocationSeed","dependencyVersion","dependencies"})
-        if(source.has(field))recipe.set(field,source[field]);
-    return recipe;
-}
 Json portableReplayPlan(const Json& portable,const Workspace& ws) {
-    if(!portable.isObject()||portable.getStr("format")!="aiverse.spectrafx.replay.portable"||
-       portable.getInt("version",-1)!=1||portable.dump(-1).size()>kReplayMaxBytes||
-       !portable["recipe"].isObject()||portable["recipe"].has("projectPath"))
-        throw std::runtime_error("Invalid portable replay envelope");
-    Json recipe=portableReplayRecipe(portable["recipe"]);
-    recipe.set("projectPath",strGraph(ws.project.dir));
-    if(recipe.dump(-1).size()>kReplayMaxBytes)throw std::runtime_error("Replay exceeds target size limit");
-    validateReplayPreset(recipe,ws);
-    // Require the strongest currently supported manifest, not a partial
-    // legacy baseline. No silent rebaseline on import.
-    if(recipe.getInt("dependencyVersion")!=3||!recipe["dependencies"].isArray())
-        throw std::runtime_error("Portable replay requires a version 3 dependency manifest");
-    return replayRelocationPlan(recipe,ws);
+    return replayRelocationPlan(replayStep("import",replayQuestion(ws,"portable",portable)),ws);
 }
 void noteGraph(Workspace& ws, const std::string& text) {
     // Existing editor live-reload watcher subscribes to Change::Fx.
@@ -684,12 +578,7 @@ void registerSpectraGraphOps(Workspace& ws) {
         const auto preset=readReplayPreset(dir/(name+kReplaySuffix),ws);
         if(preset.getInt("dependencyVersion")!=3||replayCompatibility(preset,ws).getStr("state")!="matching")
             throw std::runtime_error("Export requires a matching version 3 dependency baseline");
-        Json portable=Json::object();
-        portable.set("format",strGraph("aiverse.spectrafx.replay.portable"));
-        portable.set("version",Json::number(int64_t(1)));
-        portable.set("recipe",portableReplayRecipe(preset));
-        if(portable.dump(-1).size()>kReplayMaxBytes)throw std::runtime_error("Portable replay exceeds 64 KiB");
-        Json out=Json::object();out.set("portable",std::move(portable));return out;
+        return replayStep("export",replayQuestion(ws,"preset",preset));
     });
     add("fx_replay_preset_portable_preview","Preview importing a portable replay into the open project. No files are written.",
         R"({"properties":{"portable":{"type":"object"},"expectedProjectPath":{"type":"string"}},"required":["portable"]})",

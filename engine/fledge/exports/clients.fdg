@@ -1,9 +1,16 @@
 // C functions of the parts that belong to the clients of games and Lua.
+use actor_hands
 use actor_screen
 use actor_touch
+use battle_report
+use hero_duel
+use match_file
+use pad_cursor
 use place_bot
 use place_door
 use place_link
+use pulse_route
+use real
 
 @export(nemi_fdg_door_guest) fn door_guest(name, out: [u8]) -> int {
 	return place_door.guest(name, out)
@@ -111,4 +118,104 @@ use place_link
 
 @export(nemi_fdg_touch_spots) fn touch_spots(out: [actor_touch.TouchSpot], p: actor_touch.TouchPlayer) -> int {
 	return actor_touch.spots(out, p)
+}
+
+@export(nemi_fdg_duel_map) fn duel_map(players, ticks, kills: int) -> str {
+	return hero_duel.map(players, ticks, kills)
+}
+
+@export(nemi_fdg_duel_verdict) fn duel_verdict(f: [int], r: hero_duel.DuelRules, tick: long) -> int {
+	return hero_duel.verdict(f, r, tick)
+}
+
+@export(nemi_fdg_duel_steer) fn duel_steer(f: [int], said: long) {
+	hero_duel.steer(f, said)
+}
+
+@export(nemi_fdg_duel_home) fn duel_home(out: [real.Fix], i, n: int, size: long) {
+	hero_duel.home(out, i, n, size)
+}
+
+@export(nemi_fdg_duel_press) fn duel_press(at: [real.Fix], f: [int], said: long, r: hero_duel.DuelRules) {
+	hero_duel.press(at, f, said, r)
+}
+
+@export(nemi_fdg_duel_step) fn duel_step(at: [real.Fix], f: [int], shots: [real.Fix], g: [int], flying: int, r: hero_duel.DuelRules, tick: long) -> int {
+	return hero_duel.step(at, f, shots, g, flying, r, tick)
+}
+
+@export(nemi_fdg_duel_think) fn duel_think(t: [hero_duel.DuelThumbs], chance: [long], slot: int, now: u64, at: [real.Fix], f: [int]) -> int {
+	return hero_duel.think(t, chance, slot, now, at, f)
+}
+
+@export(nemi_fdg_duel_home_float) fn duel_home_float(out: [real.Float], i, n: int, size: long) {
+	hero_duel.home(out, i, n, size)
+}
+
+@export(nemi_fdg_duel_press_float) fn duel_press_float(at: [real.Float], f: [int], said: long, r: hero_duel.DuelRules) {
+	hero_duel.press(at, f, said, r)
+}
+
+@export(nemi_fdg_duel_step_float) fn duel_step_float(at: [real.Float], f: [int], shots: [real.Float], g: [int], flying: int, r: hero_duel.DuelRules, tick: long) -> int {
+	return hero_duel.step(at, f, shots, g, flying, r, tick)
+}
+
+@export(nemi_fdg_duel_think_float) fn duel_think_float(t: [hero_duel.DuelThumbs], chance: [long], slot: int, now: u64, at: [real.Float], f: [int]) -> int {
+	return hero_duel.think(t, chance, slot, now, at, f)
+}
+
+@export(nemi_fdg_battle_times) fn battle_times(ms, out: [f64]) {
+	battle_report.times(ms, out)
+}
+
+@export(nemi_fdg_battle_line) fn battle_line(n: [long], v: [f64]) -> str {
+	return battle_report.line(n, v)
+}
+
+@export(nemi_fdg_hands_names) fn hands_names() -> [str] {
+	return actor_hands.names()
+}
+
+@export(nemi_fdg_hands_press) fn hands_press(hands: [actor_hands.ActorHands], which: int) {
+	actor_hands.press(hands, which)
+}
+
+@export(nemi_fdg_hands_let_go) fn hands_let_go(hands: [actor_hands.ActorHands]) {
+	actor_hands.let_go(hands)
+}
+
+@export(nemi_fdg_hands_forget) fn hands_forget(hands: [actor_hands.ActorHands]) {
+	actor_hands.forget(hands)
+}
+
+@export(nemi_fdg_hands_say) fn hands_say(hands: actor_hands.ActorHands, right, ahead: f32, melee, moves: bool) -> actor_hands.ActorSaid {
+	return actor_hands.say(hands, right, ahead, melee, moves)
+}
+
+@export(nemi_fdg_pad_kind) fn pad_kind(what: str) -> int {
+	return pad_cursor.kind_of(what)
+}
+
+@export(nemi_fdg_pad_frame) fn pad_frame(hand: [pad_cursor.PadHand], since: [f32], r: pad_cursor.PadRules, s: pad_cursor.PadSticks, dt, w, h: f32, things: [f32], kinds, pairs: [int], out: [pad_cursor.PadSaid]) -> pad_cursor.PadPan {
+	return pad_cursor.frame(hand, since, r, s, dt, w, h, things, kinds, pairs, out)
+}
+
+@export(nemi_fdg_match_file_name) fn match_file_name(s: str) -> bool {
+	return match_file.is_name(s)
+}
+
+@export(nemi_fdg_match_file_kind) fn match_file_kind(stem, ending: str, record: bool) -> int {
+	return match_file.kind_of(stem, ending, record)
+}
+
+@export(nemi_fdg_match_file_head) fn match_file_head(map, setup: str, seed, content: u64, record: bool, body: int) -> [u8] {
+	return match_file.head(map, setup, seed, content, record, body)
+}
+
+@export(nemi_fdg_match_file_places) fn match_file_places(from: [u8], record: bool, players: [int]) -> match_file.MatchPlaces {
+	return match_file.places(from, record, players)
+}
+
+@export(nemi_fdg_pulse_route) fn pulse_route_read(s: str, frames: [u64], views: [f32], sizes: [int]) -> str {
+	return pulse_route.read(s, frames, views, sizes)
 }

@@ -197,6 +197,118 @@ Effects out of sight are put in order only if there is room left for them. With 
 
 The last two are the price of one call each, for each field and picture; [Fledge PR 89](https://github.com/chromealex/fledge/pull/89) lowers it.
 
+### Volumes of distances and little clouds
+
+`distance_lattice.fdg` has the lattice (`fx_step.fdg` and the gas use it too), `volume_files.fdg` the files SDFB and SPVT and the bricks for
+the GPU. 3000 random and damaged volumes and files gave the same bytes, numbers and messages. Milliseconds, 64 samples a side:
+
+| Work | Before | Now, GCC | Ratio | Ratio with Clang |
+| --- | --- | --- | --- | --- |
+| check the values | 0.23 | 0.06 | 0.26 | 0.19 |
+| cells of gas in a wall | 3.13 | 1.75 | 0.56 | 0.65 |
+| write SDFB | 4.47 | 3.08 | 0.69 | 0.44 |
+| read SDFB | 3.03 | 2.05 | 0.68 | 0.47 |
+| as JSON, 16 a side | 0.55 | 0.37 | 0.68 | 0.66 |
+| write SPVT | 2.46 | 1.06 | 0.43 | 0.28 |
+| read SPVT | 2.16 | 0.72 | 0.33 | 0.27 |
+| bricks | 1.53 | 0.69 | 0.45 | 0.74 |
+
+`digests.crc32` takes eight bytes at a time now, for all who use it.
+
+### Files with the state of particles
+
+`checkpoint_files.fdg` writes, checks and reads SPFX (to look for faults), SPFR (to go on from) and SPFT (a moment of a preview), and makes the
+report and the archive for a report of a fault. 2700 random states, sound and spoiled, and their damaged files gave the same bytes, counts and
+answers. One difference: a number with a point in the report has the fewest digits that name it, so `0.1`, not `0.100000001`.
+Microseconds, 4096 slots:
+
+| Work | Before | Now, GCC | Ratio | Ratio with Clang |
+| --- | --- | --- | --- | --- |
+| check the owned slots | 65.6 | 51.4 | 0.78 | 0.89 |
+| write SPFX | 1308 | 1082 | 0.83 | 0.73 |
+| inspect, reports, archive | 1177 | 407 | 0.35 | 0.30 |
+| write SPFR | 1614 | 1164 | 0.72 | 0.67 |
+| read SPFR | 1246 | 635 | 0.51 | 0.46 |
+| write SPFT | 1163 | 482 | 0.41 | 0.27 |
+| read SPFT | 1187 | 344 | 0.29 | 0.25 |
+
+### Fog of war
+
+`fog_look.fdg` has the named looks, reads the block `fogOfWar` of a game and packs a look for the shaders. `fog_field.fdg` fades and blurs the cells,
+and makes the sheet over the map. `VisibilityLook` is the row itself: C++ gives its memory. 38000 checks of random looks, fields and maps gave the same
+bytes, with GCC and with Clang. Microseconds, 256 by 256 cells:
+
+| Work | Before | Now, GCC | Ratio | Ratio with Clang |
+| --- | --- | --- | --- | --- |
+| nothing changed | 39.7 | 10.7 | 0.27 | 0.45 |
+| fade and blur | 504 | 216 | 0.43 | 0.50 |
+| fade | 295 | 56.3 | 0.19 | 0.24 |
+| sheet | 1544 | 767 | 0.50 | 0.83 |
+| read a look | 1.20 | 1.48 | 1.24 | not measured |
+
+A look is read once when a game starts. Its 0.3 us more are the rows that carry the values from the C++ `Json` to Fledge; they go when `Json` does.
+
+### Graphs of cues and files of emitters
+
+`cue_graph.fdg` checks graphs of cues, sends cues through them, changes, reads and writes them, and orders waiting cues. `emitter_files.fdg` reads
+the stages of an emitter and emitters on the GPU. Both take their fields from `asset_fields.fdg`. 180000 checks of random graphs, files and
+queues, a third of them broken, gave the same results and the same reasons, with one difference: a graph with `"version": 1e3` is refused for its version, not for the exponent. Microseconds:
+
+| Work | Before | Now, GCC | Ratio |
+| --- | --- | --- | --- |
+| a cue through 7 nodes | 0.139 | 0.081 | 0.58 |
+| order 256 of 1024 cues, some with keys | 63.7 | 21.5 | 0.34 |
+| order 256 of 1024 cues without keys | 44.0 | 21.0 | 0.48 |
+| text of a graph | 4.69 | 3.63 | 0.78 |
+| text of an emitter's stages | 1.78 | 1.45 | 0.81 |
+| text of an emitter on the GPU | 5.34 | 3.19 | 0.60 |
+| the same three from a `Json` | 2.30, 0.88, 3.24 | 2.47, 0.92, 2.27 | 1.07, 1.06, 0.70 |
+| write a graph as a `Json` | 3.09 | 3.62 | 1.17 |
+| 10 changes of a graph | 0.777 | 0.789 | 1.02 |
+| check the stages of an emitter | 0.017 | 0.032 | 1.9 |
+
+A third of writing is Fledge, the rest reads the text into the C++ `Json` again. Checking stages is one call of 15 ns when an emitter is defined.
+With Clang, before the last changes: a cue 0.99, the orders 0.34 and 0.39; the files were 0.83 to 1.4 from a `Json`, texts are not measured.
+
+### Emitters on the GPU
+
+`gpu_particles.fdg` tells which particles are born in a step and moves the particles on the CPU where there are no compute shaders. The step itself is
+`engine/compute/shaders/particle_move.fdg`, one module for the shader and the CPU, in place of a copy in C++. `effect_budget.fdg` lowers births by the time of the
+GPU and weighs cues for the camera, `effect_routes.fdg` reads `fx/gpu/routes.json`. 36080 random and broken inputs gave the same results; only a priority number between
+one and ten million is refused with other words ("out of range"). Nanoseconds, GCC, the calls of the pinned Fledge and with those of
+[Fledge PR 89](https://github.com/chromealex/fledge/pull/89):
+
+| Work | Before | Now, ratio | With PR 89, ratio |
+| --- | --- | --- | --- |
+| move 4096 particles | 15473 | 0.73 | 0.76 |
+| pack 4096 | 10488 | 0.73 | 0.73 |
+| sort and pack 4096 | 244693 | 0.41 | 0.41 |
+| read the routes | 3115 | 0.86 | 0.81 |
+| births, 10 in a step | 62 | 1.99 | 1.45 |
+| births on a disc | 217 | 1.31 | 1.20 |
+| a step without births | 11 | 5.6 | 3.1 |
+| weight of a cue | 21 | 1.85 | 1.18 |
+| time of a frame | 5 | 5.8 | 3.3 |
+| share by distance | 1.5 | 12.8 | 5.5 |
+
+The last ones are the price of a call, 6 to 23 ns with PR 89, once for an emitter in a frame; a birth costs what it did. They still have to become faster.
+
+### The loading screen
+
+`splash_file.fdg` reads the block "splash" of game.json and decides which screen a project gets, `splash_play.fdg` tells which pictures stand where at a time,
+the engine's own mark too. 4800 random blocks, a third of them broken, gave the same screens, pictures and reasons. Nanoseconds, GCC, the calls of the pinned Fledge:
+
+| Work | Before | Now | Ratio |
+| --- | --- | --- | --- |
+| choose the block | 1187 | 712 | 0.60 |
+| read the block | 3074 | 3606 | 1.17 |
+| three layers at a time | 79 | 118 | 1.50 |
+| the engine's mark at a time | 87 | 130 | 1.49 |
+| least time | 2 | 25 | 11 |
+| bytes of a colour | 9 | 20 | 2.3 |
+
+What is slower is the price of a call, about 20 ns with the pinned Fledge, once or twice in a frame of the loading screen.
+
 ### 2D skeletons
 
 12200 random skeletons with every kind of constraint, attachment, curve and animation were read, played, mixed and drawn by the old C++ and

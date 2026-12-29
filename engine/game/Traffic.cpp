@@ -390,7 +390,6 @@ void setupTraffic(Simulation& sim, GameCore& m, const Json& rulesJson, const Jso
     if (splines) {   // spline roads (TrafficRoads.cpp): curved pieces, junctions at the nodes
         const std::vector<RoadTypeDef> types = loadRoadTypes(rulesJson["roadTypes"]);
         const RoadNetwork roads = parseRoadNetwork(rn, types);
-        const RoadGeometry geom = buildRoadGeometry(roads, types);
         std::vector<std::vector<Vec2>> decks;   // bridges / tunnels (docs/driving.md § Levels) join the roads at their mouths
         for (const Json& d : map["decks"].items()) {
             std::vector<Vec2> path;
@@ -398,7 +397,7 @@ void setupTraffic(Simulation& sim, GameCore& m, const Json& rulesJson, const Jso
                 if (q.isArray() && q.size() >= 2) path.push_back({q[0].fx(), q[1].fx()});
             if (path.size() >= 2) decks.push_back(std::move(path));
         }
-        T.net = buildTrafficNetFromRoads(w, h, roads, types, geom, T.rules.net, side, decks);
+        T.net = buildTrafficNetFromRoads(w, h, roads, types, T.rules.net, side, decks);
         for (size_t i = 0; i < road.size(); ++i) road[i] = T.net.pieceAt[i] >= 0 || T.net.junctionAt[i] >= 0;
     } else {
         // masks from the map's tile characters

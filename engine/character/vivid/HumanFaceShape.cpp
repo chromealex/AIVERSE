@@ -1,50 +1,80 @@
+// Checks of the settings and the way to engine/fledge/face_form.fdg, which has the controls and changes the face.
 #include "HumanFaceShape.h"
+#include "engine/fledge/Call.h"
 #include <set>
 #include <map>
 #include <algorithm>
 #include <cmath>
-#include <limits>
 namespace nemi::vivid {
 using namespace render;
+using namespace fledge::detail;
 namespace {
-constexpr AppearanceField fields[]={
- {"width","Ширина лица",-.3f,.3f,0},{"height","Высота лица",-.25f,.25f,0},
- {"jawWidth","Ширина челюсти",-.3f,.3f,0},{"chinLength","Длина подбородка",-.2f,.2f,0},
- {"chinForward","Выступ подбородка",-.2f,.2f,0},{"cheekWidth","Ширина скул",-.25f,.25f,0},
- {"cheekForward","Выступ скул",-.15f,.15f,0},{"noseWidth","Ширина носа",-.3f,.3f,0},
- {"noseLength","Длина носа",-.2f,.2f,0},{"noseForward","Выступ носа",-.15f,.15f,0},
- {"mouthWidth","Ширина рта",-.25f,.25f,0},{"mouthHeight","Положение рта",-.12f,.12f,0},
- {"lipVolume","Объём губ",-.1f,.1f,0},{"eyeSpacing","Расстояние между глазами",-.15f,.15f,0},
- {"eyeHeight","Положение глаз",-.12f,.12f,0},{"browHeight","Высота бровей",-.15f,.15f,0},
- {"noseBridge","Переносица",-.045f,.045f,0},{"noseTip","Кончик носа",-.035f,.035f,0},
- {"browForward","Выступ надбровья",-.04f,.04f,0},{"chinWidth","Ширина подбородка",-.18f,.18f,0},
- {"lidOpening","Раскрытие век",-.018f,.018f,0},{"socketDepth","Глубина глазниц",-.035f,.035f,0},
- {"nostrilWidth","Крылья носа",-.2f,.2f,0},{"upperLip","Высота верхней губы",-.018f,.018f,0},
- {"lowerLip","Высота нижней губы",-.018f,.018f,0},
- {"forehead","Форма лба",-.15f,.15f,0},{"earWidth","Положение ушей",-.2f,.2f,0}};
+const std::vector<AppearanceField>& fields() {
+    static const std::vector<AppearanceField> list=[] {
+        const ThreadMemory memory;
+        const auto names=texts(nemi_fdg_face_controls());
+        const auto ranges=nemi_fdg_face_ranges();
+        std::vector<AppearanceField> out;
+        for(size_t i=0;i<size_t(ranges.len);++i)out.push_back({names[2*i],names[2*i+1],ranges.ptr[i].low,ranges.ptr[i].high,0});
+        return out;
+    }();
+    return list;
+}
 void require(bool ok,const char* message){if(!ok)throw std::invalid_argument(message);}
 float number(const Json& j,float lo,float hi){require(j.isNumber()&&std::isfinite(j.toDouble())&&float(j.toDouble())>=lo&&float(j.toDouble())<=hi,"Invalid facial number");return float(j.toDouble());}
 float3 vector(const Json& j){require(j.isArray()&&j.size()==3,"Facial landmark requires XYZ");return {number(j[0],-1,2),number(j[1],-1,2),number(j[2],-1,2)};}
 Json json(float3 v){auto a=Json::array();for(float f:{v.x,v.y,v.z})a.push(Json::number(double(f),8));return a;}
-struct Point {uint32_t vertex;mat4 bind;};
-struct Surface {std::vector<Point> points;float3 lo{1e30f,1e30f,1e30f},hi{-1e30f,-1e30f,-1e30f};};
-Surface surface(const Model& m,const std::vector<std::string>& names,bool includeLods=false){Surface out;std::set<std::string> found;std::set<uint32_t> seen;
- for(size_t ni=0;ni<m.nodes.size();++ni){const auto& n=m.nodes[ni];if(n.mesh<0)continue;const auto& mesh=m.meshes.at(size_t(n.mesh));if(!names.empty()&&std::find(names.begin(),names.end(),mesh.name)==names.end())continue;found.insert(mesh.name);
-  std::vector<int> levels{n.mesh};if(includeLods)for(const auto& lod:mesh.lods)levels.push_back(lod.mesh);
-  for(int level:levels){for(const auto& p:m.meshes.at(size_t(level)).primitives)for(uint32_t ii=0;ii<p.indexCount;++ii){const auto id=m.indices.at(p.firstIndex+ii);if(!seen.insert(id).second)continue;const auto& v=m.vertices.at(id);auto bind=m.bindWorld.at(ni);
-   if(n.skin>=0&&!p.jointPalette.empty()){for(auto& x:bind.m)x=0;const auto& skin=m.skins.at(size_t(n.skin));const float total=float(v.weights[0])+v.weights[1]+v.weights[2]+v.weights[3];require(total>0,"Unweighted face vertex");for(int k=0;k<4;++k)if(v.weights[k]){const auto j=p.jointPalette.at(v.joints[k]);auto b=m.bindWorld.at(size_t(skin.joints.at(j)))*skin.inverseBind.at(j);for(int c=0;c<16;++c)bind.m[c]+=b.m[c]*v.weights[k]/total;}}
-   // The portrait library stores the skin first. Fitted hair follows edits
-   // without changing the frame used to locate the mouth, eyes and nose.
-   if(mesh.name!="VividHead" || (level==n.mesh && &p==&mesh.primitives.front())){
-    const auto world=bind.transformPoint(v.pos);
-    out.lo=min3(out.lo,world);out.hi=max3(out.hi,world);
-   }
-   out.points.push_back({id,bind});
-  }}
- }
- for(const auto& name:names)require(found.contains(name),"Selected facial mesh missing");require(!out.points.empty(),"Empty facial surface");return out;
+void check(int fault) { // the numbers of face_form.fdg
+    switch(fault) {
+        case 0: return;
+        case 1: throw std::invalid_argument("Unweighted face vertex");
+        case 2: throw std::out_of_range("Facial mesh refers to a missing vertex or joint");
+        case 3: throw std::invalid_argument("Empty facial surface");
+        case 4: throw std::invalid_argument("Facial mesh has degenerate bounds");
+        default: throw std::invalid_argument("Scan vertex budget exceeded");
+    }
 }
-float3 normalized(float3 p,const Surface& s){return {(p.x-s.lo.x)/(s.hi.x-s.lo.x),(p.y-s.lo.y)/(s.hi.y-s.lo.y),(p.z-s.lo.z)/(s.hi.z-s.lo.z)};}
+// The triangles of the selected meshes (all without names) and the matrices that put them into the world.
+struct Surface {
+    std::vector<FaceSpan> spans;
+    std::vector<mat4> spots;
+    Surface(const Model& m,const std::vector<std::string>& names,bool includeLods=false) {
+        require(m.vertices.size()<=kMost&&m.indices.size()<=kMost,"Facial mesh too large");
+        std::set<std::string> found;
+        for(size_t ni=0;ni<m.nodes.size();++ni) {
+            const auto& n=m.nodes[ni];
+            if(n.mesh<0)continue;
+            const auto& mesh=m.meshes.at(size_t(n.mesh));
+            if(!names.empty()&&std::find(names.begin(),names.end(),mesh.name)==names.end())continue;
+            found.insert(mesh.name);
+            std::vector<int> levels{n.mesh};
+            if(includeLods)for(const auto& lod:mesh.lods)levels.push_back(lod.mesh);
+            for(int level:levels)for(const auto& p:m.meshes.at(size_t(level)).primitives) {
+                FaceSpan span{};
+                span.first=int(p.firstIndex);
+                span.count=int(p.indexCount);
+                span.spot=int(spots.size());
+                // The portrait library stores the skin first. Fitted hair follows edits
+                // without changing the frame used to locate the mouth, eyes and nose.
+                span.box=mesh.name!="VividHead"||(level==n.mesh&&&p==&mesh.primitives.front());
+                if(n.skin>=0&&!p.jointPalette.empty()) {
+                    const auto& skin=m.skins.at(size_t(n.skin));
+                    span.joints=int(p.jointPalette.size());
+                    for(const auto j:p.jointPalette)spots.push_back(m.bindWorld.at(size_t(skin.joints.at(j)))*skin.inverseBind.at(j));
+                } else spots.push_back(m.bindWorld.at(ni));
+                spans.push_back(span);
+            }
+        }
+        for(const auto& name:names)require(found.contains(name),"Selected facial mesh missing");
+        require(!spans.empty(),"Empty facial surface");
+    }
+};
+Items ways(std::span<const float> deltas){return {const_cast<float*>(deltas.data()),deltas.size()/6,24};} // position, normal
+Items corners(const Model& m){return items(std::span(m.indices));}
+Items vertices(const Model& m){return items(std::span(m.vertices));}
+bool eyes(const Model& m,const MeshDef& mesh,const Primitive& part) {
+    return mesh.name=="VividHead"&&part.material>=0&&size_t(part.material)<m.materials.size()&&m.materials[size_t(part.material)].name=="Eyes";
+}
 }
 HumanFaceShape HumanFaceShape::fromJson(const Json& j){require(j.isObject()&&j["version"].isNumber()&&j["version"].toDouble()==1,"Face shape version must be 1");for(const auto& [k,v]:j.members())require(k=="version"||k=="meshes"||k=="values"||k=="landmarks"||k=="identities","Unknown face shape field");HumanFaceShape out;
  require(j["meshes"].isArray()&&j["meshes"].size()>0&&j["meshes"].size()<=16,"Select 1..16 facial meshes");std::set<std::string> unique;
@@ -62,7 +92,7 @@ HumanFaceShape HumanFaceShape::fromJson(const Json& j){require(j.isObject()&&j["
   }
   require(total<=1.000001,"Identity weights exceed one");
  }
- require(j["values"].isObject(),"Facial controls must be an object");for(const auto& [key,v]:j["values"].members()){auto f=std::find_if(std::begin(fields),std::end(fields),[&](auto f){return key==f.key;});require(f!=std::end(fields),"Unknown facial control");out.values[key]=number(v,f->min,f->max);}
+ require(j["values"].isObject(),"Facial controls must be an object");for(const auto& [key,v]:j["values"].members()){const auto f=std::find_if(fields().begin(),fields().end(),[&](const auto& f){return key==f.key;});require(f!=fields().end(),"Unknown facial control");out.values[key]=number(v,f->min,f->max);}
  require(j["landmarks"].isArray()&&j["landmarks"].size()<=1024,"Too many facial landmarks");for(const auto& l:j["landmarks"].items()){require(l.isObject(),"Invalid facial landmark");for(const auto& [k,v]:l.members())require(k=="from"||k=="to"||k=="radius"||k=="weight","Unknown landmark field");out.landmarks.push_back({vector(l["from"]),vector(l["to"]),number(l["radius"],.01f,1),number(l["weight"],0,1)});}return out;
 }
 Json HumanFaceShape::toJson() const{auto j=Json::object(),m=Json::array(),v=Json::object(),l=Json::array();j.set("version",Json::number(int64_t(1)));for(auto& n:meshes)m.push(Json::string(n));for(auto& [k,f]:values)v.set(k,Json::number(double(f),8));for(auto& p:landmarks){auto a=Json::object();a.set("from",json(p.from));a.set("to",json(p.to));a.set("radius",Json::number(double(p.radius),8));a.set("weight",Json::number(double(p.weight),8));l.push(a);}j.set("meshes",m);j.set("values",v);j.set("landmarks",l);
@@ -72,7 +102,7 @@ Json HumanFaceShape::toJson() const{auto j=Json::object(),m=Json::array(),v=Json
   j.set("identities",weights);
  }
  return j;}
-Json HumanFaceShape::schema(){auto a=Json::array();for(auto f:fields){auto j=Json::object();j.set("key",Json::string(f.key));j.set("label",Json::string(f.label));j.set("min",Json::number(double(f.min)));j.set("max",Json::number(double(f.max)));a.push(j);}return a;}
+Json HumanFaceShape::schema(){auto a=Json::array();for(const auto& f:fields()){auto j=Json::object();j.set("key",Json::string(f.key));j.set("label",Json::string(f.label));j.set("min",Json::number(double(f.min)));j.set("max",Json::number(double(f.max)));a.push(j);}return a;}
 HumanLookPreset HumanLookPreset::read(const Json& doc) {
     HumanLookPreset preset;
     if(doc["version"].isNumber() && doc["version"].toDouble()==2) {
@@ -115,213 +145,163 @@ Json HumanLookPreset::result(const std::string& name) const {
     return out;
 }
 namespace {
-// The generated eye has a recessed iris and a clear, alpha-masked outer
-// shell. Project the shell's smooth normal onto the visible iris along the
-// local optical axis. Both layers are rigidly attached to the same eye joint.
-void projectCornea(const Model& model,const Primitive& part,std::vector<ModelVertex>& vertices) {
- if(size_t(part.firstIndex)+part.indexCount>model.indices.size())return;
- const auto begin=size_t(part.firstVertex),end=begin+part.vertexCount;
- auto shell=[&](size_t i){
-  return i>=begin && i<end && vertices[i].uv.x>.9f && vertices[i].uv.y>.9f &&
-         vertices[i].nrm.z>.35f;
- };
- struct Triangle {size_t a,b,c;float inv;};
- std::vector<Triangle> triangles;
- for(size_t k=part.firstIndex;k+2<size_t(part.firstIndex)+part.indexCount;k+=3){
-  const auto a=model.indices[k],b=model.indices[k+1],c=model.indices[k+2];
-  if(!shell(a)||!shell(b)||!shell(c))continue;
-  const auto u=vertices[b].pos-vertices[a].pos,v=vertices[c].pos-vertices[a].pos;
-  const float det=u.x*v.y-u.y*v.x;
-  if(std::abs(det)>1e-12f)triangles.push_back({a,b,c,1.f/det});
- }
- if(triangles.empty())return;
- for(size_t i=begin;i<end;++i){
-  auto& p=vertices[i];
-  const float x=p.uv.x-.294f,y=p.uv.y-.703f;
-  const float r=std::sqrt(x*x+y*y);
-  if(r>=.15f || p.nrm.z<=0)continue;
-  for(const auto& tri:triangles){
-   const auto& a=vertices[tri.a];const auto& b=vertices[tri.b];const auto& c=vertices[tri.c];
-   const auto u=b.pos-a.pos,v=c.pos-a.pos,q=p.pos-a.pos;
-   const float b1=(q.x*v.y-q.y*v.x)*tri.inv,b2=(u.x*q.y-u.y*q.x)*tri.inv;
-   if(b1<0 || b2<0 || b1+b2>1 || q.z>=b1*u.z+b2*v.z)continue;
-   const auto outer=normalize(a.nrm*(1-b1-b2)+b.nrm*b1+c.nrm*b2);
-   const float t=std::clamp((.15f-r)/.05f,0.f,1.f);
-   const auto normal=normalize(p.nrm+(outer-p.nrm)*(t*t*(3-2*t)));
-   const float3 axis{p.tangent.x,p.tangent.y,p.tangent.z};
-   const auto tangent=axis-normal*dot(axis,normal);
-   if(dot(tangent,tangent)>1e-12f){
-    const auto unit=normalize(tangent);
-    p.tangent={unit.x,unit.y,unit.z,p.tangent.w};
-    p.nrm=normal;
-   }
-   break;
-  }
- }
-}
-
 void applyIdentities(Model& model,const HumanFaceShape& shape) {
- // Resolve all targets and vertex ranges before publishing a single change.
- std::set<int> levels;
- for(const auto& name:shape.meshes){
-  bool found=false;
-  for(const auto& node:model.nodes)if(node.mesh>=0){
-   const auto& mesh=model.meshes.at(size_t(node.mesh));
-   if(mesh.name!=name)continue;
-   found=true;
-   levels.insert(node.mesh);
-   for(const auto& lod:mesh.lods)levels.insert(lod.mesh);
-  }
-  require(found,"Selected identity mesh missing");
- }
- auto vertices=model.vertices;
- std::vector<bool> touched(vertices.size());
- for(int index:levels){
-  const auto& mesh=model.meshes.at(size_t(index));
-  std::vector<std::pair<size_t,float>> channels;
-  for(const auto& [name,w]:shape.identities){
-   const auto& names=mesh.morphTargetNames;
-   const auto it=std::find(names.begin(),names.end(),"VIVID_ID_"+name);
-   require(it!=names.end(),"Selected mesh lacks requested VIVID identity");
-   channels.emplace_back(size_t(it-names.begin()),w);
-  }
-  for(const auto& part:mesh.primitives){
-   // Index-only LODs and hair fringes share their source vertex span.
-   if(part.morphAliasMesh>=0){
-    require(levels.contains(part.morphAliasMesh),"Identity alias outside the selected meshes");
-    continue;
-   }
-   require(part.morphTargets>0&&size_t(part.morphTargets)==mesh.morphTargetNames.size()&&
-           part.morphDeltas.size()==size_t(part.morphTargets)*part.vertexCount*6,
-           "Identity requires resident CPU position and normal deltas");
-   for(size_t i=0;i<part.vertexCount;++i){
-    const size_t id=size_t(part.firstVertex)+i;
-    require(id<vertices.size()&&!touched[id],"Invalid identity vertex range");
-    touched[id]=true;
-    auto& vertex=vertices[id];
-    // The library eye atlas has two diagonally opposed iris islands but one
-    // optical centre per draw. Rotate the right island onto the left one.
-    // Leave the transparent cornea patch in the top UV corner untouched.
-    if(mesh.name=="VividHead" && part.material>=0 && size_t(part.material)<model.materials.size() &&
-       model.materials[size_t(part.material)].name=="Eyes" && vertex.pos.x<0 && vertex.uv.y<.6f){
-     vertex.uv={1.f-vertex.uv.x,1.f-vertex.uv.y};
+    // Resolve all targets and vertex ranges before publishing a single change.
+    std::set<int> levels;
+    for(const auto& name:shape.meshes) {
+        bool found=false;
+        for(const auto& node:model.nodes)if(node.mesh>=0) {
+            const auto& mesh=model.meshes.at(size_t(node.mesh));
+            if(mesh.name!=name)continue;
+            found=true;
+            levels.insert(node.mesh);
+            for(const auto& lod:mesh.lods)levels.insert(lod.mesh);
+        }
+        require(found,"Selected identity mesh missing");
     }
-    for(const auto& [channel,w]:channels){
-     const auto* d=part.morphDeltas.data()+6*(channel*part.vertexCount+i);
-     vertex.pos+=float3{d[0],d[1],d[2]}*w;
-     vertex.nrm+=float3{d[3],d[4],d[5]}*w;
+    const ThreadMemory memory;
+    auto next=model.vertices;
+    std::vector<uint8_t> taken(next.size());
+    for(int index:levels) {
+        const auto& mesh=model.meshes.at(size_t(index));
+        std::vector<int32_t> channels;
+        std::vector<float> weights;
+        for(const auto& [name,w]:shape.identities) {
+            const auto& names=mesh.morphTargetNames;
+            const auto it=std::find(names.begin(),names.end(),"VIVID_ID_"+name);
+            require(it!=names.end(),"Selected mesh lacks requested VIVID identity");
+            channels.push_back(int32_t(it-names.begin()));
+            weights.push_back(w);
+        }
+        for(const auto& part:mesh.primitives) {
+            // Index-only LODs and hair fringes share their source vertex span.
+            if(part.morphAliasMesh>=0) {
+                require(levels.contains(part.morphAliasMesh),"Identity alias outside the selected meshes");
+                continue;
+            }
+            require(part.morphTargets>0&&size_t(part.morphTargets)==mesh.morphTargetNames.size()&&
+                    part.morphDeltas.size()==size_t(part.morphTargets)*part.vertexCount*6&&part.morphDeltas.size()<=kMost,
+                    "Identity requires resident CPU position and normal deltas");
+            require(size_t(part.firstVertex)+part.vertexCount<=next.size(),"Invalid identity vertex range");
+            require(nemi_fdg_face_blend(items(std::span(next)),int(part.firstVertex),int(part.vertexCount),items(std::span(channels)),view(weights),
+                                        ways(part.morphDeltas),items(std::span(taken)),eyes(model,mesh,part)),"Invalid blended identity");
+            if(eyes(model,mesh,part))
+                nemi_fdg_face_cornea(items(std::span(next)),corners(model),int(part.firstIndex),int(part.indexCount),int(part.firstVertex),int(part.vertexCount));
+        }
     }
-    require(std::isfinite(dot(vertex.pos,vertex.pos))&&std::isfinite(dot(vertex.nrm,vertex.nrm))&&
-            dot(vertex.nrm,vertex.nrm)>1e-12f,"Invalid blended identity");
-    vertex.nrm=normalize(vertex.nrm);
-    float3 t{vertex.tangent.x,vertex.tangent.y,vertex.tangent.z};
-    t=t-vertex.nrm*dot(vertex.nrm,t);
-    if(dot(t,t)>1e-12f){t=normalize(t);vertex.tangent={t.x,t.y,t.z,vertex.tangent.w};}
-   }
-   if(mesh.name=="VividHead" && part.material>=0 && size_t(part.material)<model.materials.size() &&
-      model.materials[part.material].name=="Eyes")projectCornea(model,part,vertices);
-  }
- }
- model.vertices.swap(vertices);
- model.markGeometryChanged();
- model.finalize();
+    model.vertices.swap(next);
+    model.markGeometryChanged();
+    model.finalize();
+}
+FaceMove move(const HumanFaceShape::Landmark& l) {
+    FaceMove out{};
+    out.from=value(l.from);
+    out.by=value(l.to-l.from);
+    out.radius=l.radius;
+    out.weight=l.weight;
+    return out;
 }
 }
-void applyHumanFaceShape(Model& model,const HumanFaceShape& recipe){
- const auto checked=HumanFaceShape::fromJson(recipe.toJson());
- if(!checked.identities.empty())applyIdentities(model,checked);
- bool active=false;for(const auto& [k,v]:recipe.values)active|=v!=0;for(const auto& l:recipe.landmarks)active|=l.weight>0&&length(l.to-l.from)>0;if(!active)return;const auto s=surface(model,recipe.meshes,true);const auto extent=s.hi-s.lo;require(extent.x>1e-5f&&extent.y>1e-5f&&extent.z>1e-5f,"Facial mesh has degenerate bounds");
- auto value=[&](const char* key){auto i=recipe.values.find(key);return i==recipe.values.end()?0.f:i->second;};
- auto field=[&](float3 p){const auto q=normalized(p,s);auto r=q;const float x=q.x-.5f,y=q.y;auto bell=[](float v,float c,float w){const float t=(v-c)/w;return std::exp(-t*t);};
-  const float front=std::clamp((q.z-.25f)*2,0.f,1.f),face=[&]{const float t=std::clamp((y-.15f)/.30f,0.f,1.f);return t*t*(3-2*t);}(); // smooth neck falloff: no kink above the collar seam
-  const float jaw=bell(y,.30f,.15f),cheek=bell(y,.55f,.13f),nose=bell(x,0,.12f)*bell(y,.53f,.15f)*front,mouth=bell(x,0,.20f)*bell(y,.37f,.07f)*front,eye=bell(std::abs(x),.19f,.10f)*bell(y,.65f,.10f)*front;
-  r.x+=face*x*(value("width")+value("jawWidth")*jaw+value("cheekWidth")*cheek+value("noseWidth")*nose+value("mouthWidth")*mouth+value("earWidth")*bell(std::abs(x),.44f,.10f));
-  r.y+=face*((y-.5f)*value("height")-value("chinLength")*bell(y,.23f,.09f)+value("noseLength")*nose+value("mouthHeight")*mouth+value("eyeHeight")*eye+value("browHeight")*bell(y,.74f,.07f)*front);
-  r.x+=face*(x<0?-1.f:1.f)*value("eyeSpacing")*eye;
-  r.z+=face*(value("chinForward")*bell(y,.23f,.10f)*front+value("cheekForward")*cheek*front+value("noseForward")*nose+value("lipVolume")*mouth+value("forehead")*bell(y,.85f,.13f)*front);
-  // Smooth, paired edits in the same normalized bind frame as the brush.
-  const float bridge=bell(x,0,.075f)*bell(y,.62f,.085f);
-  const float tip=bell(x,0,.085f)*bell(y,.49f,.065f);
-  const float ridge=bell(std::abs(x),.18f,.145f)*bell(y,.735f,.065f);
-  r.z+=front*face*(value("noseBridge")*bridge+value("browForward")*ridge);
-  r.y+=front*face*value("noseTip")*tip;
-  r.x+=front*face*x*value("chinWidth")*bell(x,0,.21f)*bell(y,.25f,.085f);
-  const float lidY=y-.65f;
-  r.y+=front*face*value("lidOpening")*eye*std::tanh(lidY/.035f);
-  r.z-=face*value("socketDepth")*eye;
-  r.x+=front*face*x*value("nostrilWidth")*bell(y,.47f,.045f)*bell(std::abs(x),.085f,.045f);
-  r.y+=mouth*(value("upperLip")*bell(y,.39f,.022f)-value("lowerLip")*bell(y,.34f,.023f));
-  float3 displacement{};float weight=0;for(const auto& l:recipe.landmarks){const float d=length(q-l.from)/l.radius;if(d<1){const float w=(1-d)*(1-d)*(1+2*d)*l.weight;displacement+=(l.to-l.from)*w;weight+=w;}}
-  // Keep the shared neck boundary fixed even for a large sculpt brush.
-  const float brushFalloff=checked.isPortraitLibrary()?face:1.f;
-  r+=displacement*(brushFalloff/std::max(1.f,weight));return float3{s.lo.x+r.x*extent.x,s.lo.y+r.y*extent.y,s.lo.z+r.z*extent.z};
- };
- const auto source=model.vertices;std::vector<mat4> transforms(model.vertices.size());std::vector<bool> changed(model.vertices.size());
- for(const auto& point:s.points){const auto& v=source[point.vertex];auto& out=model.vertices[point.vertex];const auto p=point.bind.transformPoint(v.pos),q=field(p);const float epsilon=extent.y*.0001f;mat4 local;
-  for(int c=0;c<3;++c){const auto axis=point.bind.transformDir({c==0?1.f:0,c==1?1.f:0,c==2?1.f:0});const auto delta=(field(p+axis*epsilon)-q)*(1/epsilon);local.at(0,c)=delta.x;local.at(1,c)=delta.y;local.at(2,c)=delta.z;}
-  const auto inv=point.bind.inverse();auto jacobian=inv*local;out.pos=inv.transformPoint(q);out.nrm=normalize(jacobian.normalMatrix().transformDir(v.nrm));const auto tangent=normalize(jacobian.transformDir({v.tangent.x,v.tangent.y,v.tangent.z}));out.tangent={tangent.x,tangent.y,tangent.z,v.tangent.w};transforms[point.vertex]=jacobian;changed[point.vertex]=true;
- }
- for(auto& mesh:model.meshes)for(auto& p:mesh.primitives)if(p.morphAliasMesh<0)for(int target=0;target<p.morphTargets;++target)for(uint32_t i=0;i<p.vertexCount;++i)if(changed.at(p.firstVertex+i)){const size_t offset=(size_t(target)*p.vertexCount+i)*6;require(offset+6<=p.morphDeltas.size(),"Facial CPU morph deltas missing");auto& d=p.morphDeltas;const auto& t=transforms[p.firstVertex+i];const auto a=t.transformDir({d[offset],d[offset+1],d[offset+2]}),b=t.normalMatrix().transformDir({d[offset+3],d[offset+4],d[offset+5]});d[offset]=a.x;d[offset+1]=a.y;d[offset+2]=a.z;d[offset+3]=b.x;d[offset+4]=b.y;d[offset+5]=b.z;}
- model.markGeometryChanged();model.finalize();
+void applyHumanFaceShape(Model& model,const HumanFaceShape& recipe) {
+    const auto checked=HumanFaceShape::fromJson(recipe.toJson());
+    if(!checked.identities.empty())applyIdentities(model,checked);
+    bool active=false;
+    std::vector<float> values;
+    std::vector<FaceMove> moves;
+    for(const auto& f:fields()) {
+        const auto found=recipe.values.find(f.key);
+        values.push_back(found==recipe.values.end()?0.f:found->second);
+        active|=values.back()!=0;
+    }
+    for(const auto& l:recipe.landmarks) {
+        active|=l.weight>0&&length(l.to-l.from)>0;
+        moves.push_back(move(l));
+    }
+    if(!active)return;
+    const Surface s(model,recipe.meshes,true);
+    for(const auto& mesh:model.meshes)for(const auto& p:mesh.primitives)
+        if(p.morphAliasMesh<0&&p.morphTargets>0)
+            require(p.morphDeltas.size()>=size_t(p.morphTargets)*p.vertexCount*6&&size_t(p.firstVertex)+p.vertexCount<=model.vertices.size()&&
+                    p.morphDeltas.size()<=kMost,"Facial CPU morph deltas missing");
+    const ThreadMemory memory;
+    std::vector<FaceTurn> turns(model.vertices.size());
+    check(nemi_fdg_face_form(vertices(model),corners(model),items(std::span(s.spans)),items(std::span(s.spots)),view(values),items(std::span(moves)),
+                             checked.isPortraitLibrary(),items(std::span(turns))));
+    for(auto& mesh:model.meshes)for(auto& p:mesh.primitives)
+        if(p.morphAliasMesh<0&&p.morphTargets>0&&p.vertexCount>0)
+            nemi_fdg_face_form_targets(items(std::span(turns)),int(p.firstVertex),int(p.vertexCount),
+                                       ways(std::span(p.morphDeltas).first(size_t(p.morphTargets)*p.vertexCount*6)));
+    model.markGeometryChanged();
+    model.finalize();
 }
-HumanFaceShape faceShapeFromScan(const Model& head,const Model& scan,const HumanFaceShape& selection,float maximumDistance,float strength){require(std::isfinite(maximumDistance)&&maximumDistance>0&&maximumDistance<=1&&std::isfinite(strength)&&strength>=0&&strength<=1,"Invalid scan fit limits");(void)HumanFaceShape::fromJson(selection.toJson());const auto h=surface(head,selection.meshes),s=surface(scan,{});const auto extent=h.hi-h.lo;require(extent.x>1e-5f&&extent.y>1e-5f&&extent.z>1e-5f,"Degenerate head bounds");require(s.points.size()<=1000000,"Scan vertex budget exceeded");HumanFaceShape out=selection;out.landmarks.clear();const size_t step=std::max(size_t(1),(h.points.size()+127)/128);
- // Bounded coarse landmark fitting. Sources must already share alignment/units.
- for(size_t i=0;i<h.points.size();i+=step){const auto& point=h.points[i];const auto p=point.bind.transformPoint(head.vertices.at(point.vertex).pos);float best=maximumDistance*maximumDistance;float3 target=p;bool found=false;for(const auto& candidate:s.points){const auto q=candidate.bind.transformPoint(scan.vertices.at(candidate.vertex).pos);const auto d=q-p;const float distance=dot(d,d);if(distance<best){best=distance;target=q;found=true;}}if(found)out.landmarks.push_back({normalized(p,h),normalized(target,h),.18f,strength});}
- require(out.landmarks.size()>=4,"Scan has insufficient nearby correspondences; align it first");return out;
+HumanFaceShape faceShapeFromScan(const Model& head,const Model& scan,const HumanFaceShape& selection,float maximumDistance,float strength) {
+    require(std::isfinite(maximumDistance)&&maximumDistance>0&&maximumDistance<=1&&std::isfinite(strength)&&strength>=0&&strength<=1,"Invalid scan fit limits");
+    (void)HumanFaceShape::fromJson(selection.toJson());
+    const Surface h(head,selection.meshes),s(scan,{});
+    HumanFaceShape out=selection;
+    out.landmarks.clear();
+    const ThreadMemory memory;
+    // Bounded coarse landmark fitting. Sources must already share alignment/units.
+    int32_t fault=0;
+    const auto found=nemi_fdg_face_fit(vertices(head),corners(head),items(std::span(h.spans)),items(std::span(h.spots)),vertices(scan),corners(scan),
+                                       items(std::span(s.spans)),items(std::span(s.spots)),maximumDistance,items(std::span(&fault,1)));
+    check(fault);
+    for(int64_t i=0;i<found.len;++i)out.landmarks.push_back({value(found.ptr[i].from),value(found.ptr[i].to),.18f,strength});
+    require(out.landmarks.size()>=4,"Scan has insufficient nearby correspondences; align it first");
+    return out;
 }
-
-HumanFacePickSurface humanFacePickSurface(const Model& m,const HumanFaceShape& selection){
- require(!selection.meshes.empty(),"Select the face meshes first");
- const auto s=surface(m,selection.meshes);const auto extent=s.hi-s.lo;require(extent.x>1e-5f&&extent.y>1e-5f&&extent.z>1e-5f,"Facial mesh has degenerate bounds");
- std::map<uint32_t,float3> world;for(const auto& p:s.points)world.emplace(p.vertex,p.bind.transformPoint(m.vertices.at(p.vertex).pos));
- HumanFacePickSurface out;out.lo=s.lo;out.hi=s.hi;
- for(size_t ni=0;ni<m.nodes.size();++ni){const auto& n=m.nodes[ni];if(n.mesh<0)continue;const auto& mesh=m.meshes.at(size_t(n.mesh));
-  if(std::find(selection.meshes.begin(),selection.meshes.end(),mesh.name)==selection.meshes.end())continue;
-  for(const auto& p:mesh.primitives)for(uint32_t i=0;i+2<p.indexCount;i+=3){
-   const auto a=world.find(m.indices.at(p.firstIndex+i)),b=world.find(m.indices.at(p.firstIndex+i+1)),c=world.find(m.indices.at(p.firstIndex+i+2));
-   if(a==world.end()||b==world.end()||c==world.end())continue;
-   out.triangles.push_back(a->second);out.triangles.push_back(b->second);out.triangles.push_back(c->second);
-  }}
- require(!out.triangles.empty(),"Selected face meshes have no triangles");return out;
+HumanFacePickSurface humanFacePickSurface(const Model& m,const HumanFaceShape& selection) {
+    require(!selection.meshes.empty(),"Select the face meshes first");
+    const Surface s(m,selection.meshes);
+    HumanFacePickSurface out;
+    const ThreadMemory memory;
+    int32_t fault=0;
+    float3 box[2];
+    out.triangles=copiedAs<float3>(nemi_fdg_face_board(vertices(m),corners(m),items(std::span(s.spans)),items(std::span(s.spots)),items(std::span(box)),
+                                                      items(std::span(&fault,1))));
+    check(fault);
+    out.lo=box[0];
+    out.hi=box[1];
+    require(!out.triangles.empty(),"Selected face meshes have no triangles");
+    return out;
 }
-bool humanFaceUvAt(const Model& m,const HumanFaceShape& selection,const std::vector<std::string>& skinMaterials,float x,float y,float& u,float& v){
- require(!selection.meshes.empty(),"Select the face meshes first");
- const auto s=surface(m,selection.meshes);const auto extent=s.hi-s.lo;require(extent.x>1e-5f&&extent.y>1e-5f&&extent.z>1e-5f,"Facial mesh has degenerate bounds");
- std::set<uint32_t> skin;
- for(const auto& n:m.nodes){if(n.mesh<0)continue;const auto& mesh=m.meshes.at(size_t(n.mesh));
-  if(std::find(selection.meshes.begin(),selection.meshes.end(),mesh.name)==selection.meshes.end())continue;
-  for(const auto& p:mesh.primitives){
-   if(!skinMaterials.empty()){if(p.material<0||size_t(p.material)>=m.materials.size())continue;
-    if(std::find(skinMaterials.begin(),skinMaterials.end(),m.materials[size_t(p.material)].name)==skinMaterials.end())continue;}
-   for(uint32_t i=0;i<p.vertexCount;++i)skin.insert(p.firstVertex+i);}}
- float best=1e30f;bool found=false;
- for(const auto& point:s.points){
-  if(!skin.contains(point.vertex))continue;
-  const auto q=normalized(point.bind.transformPoint(m.vertices.at(point.vertex).pos),s);
-  const float dx=q.x-x,dy=q.y-y,back=std::max(0.f,.75f-q.z);
-  const float score=dx*dx+dy*dy+back*back*.5f;
-  if(score<best){best=score;found=true;u=m.vertices[point.vertex].uv.x;v=m.vertices[point.vertex].uv.y;}
- }
- return found;
+bool humanFaceUvAt(const Model& m,const HumanFaceShape& selection,const std::vector<std::string>& skinMaterials,float x,float y,float& u,float& v) {
+    require(!selection.meshes.empty(),"Select the face meshes first");
+    const Surface s(m,selection.meshes);
+    std::vector<uint8_t> skin(m.vertices.size());
+    for(const auto& n:m.nodes) {
+        if(n.mesh<0)continue;
+        const auto& mesh=m.meshes.at(size_t(n.mesh));
+        if(std::find(selection.meshes.begin(),selection.meshes.end(),mesh.name)==selection.meshes.end())continue;
+        for(const auto& p:mesh.primitives) {
+            if(!skinMaterials.empty()) {
+                if(p.material<0||size_t(p.material)>=m.materials.size())continue;
+                if(std::find(skinMaterials.begin(),skinMaterials.end(),m.materials[size_t(p.material)].name)==skinMaterials.end())continue;
+            }
+            for(size_t i=p.firstVertex;i<std::min(skin.size(),size_t(p.firstVertex)+p.vertexCount);++i)skin[i]=1;
+        }
+    }
+    const ThreadMemory memory;
+    const int found=nemi_fdg_face_skin_at(vertices(m),corners(m),items(std::span(s.spans)),items(std::span(s.spots)),items(std::span(skin)),x,y);
+    if(found<0) {
+        check(-1-found);
+        return false;
+    }
+    u=m.vertices[size_t(found)].uv.x;
+    v=m.vertices[size_t(found)].uv.y;
+    return true;
 }
-bool raycastHumanFace(const HumanFacePickSurface& s,float3 origin,float3 direction,HumanFaceHit& hit){
- const float dl=length(direction);require(std::isfinite(dl)&&dl>1e-12f&&std::isfinite(origin.x)&&std::isfinite(origin.y)&&std::isfinite(origin.z),"Invalid sculpt ray");
- direction=direction*(1.f/dl);const auto extent=s.hi-s.lo;
- bool found=false;float best=1e30f;float3 bestPoint{},bestNormal{};
- for(size_t i=0;i+2<s.triangles.size();i+=3){
-  const float3 a=s.triangles[i],e1=s.triangles[i+1]-a,e2=s.triangles[i+2]-a,q=cross(direction,e2);const float det=dot(e1,q);
-  if(std::fabs(det)<1e-12f)continue;const float inv=1.f/det;const float3 t=origin-a;const float u=dot(t,q)*inv;if(u<0||u>1)continue;
-  const float3 r=cross(t,e1);const float v=dot(direction,r)*inv;if(v<0||u+v>1)continue;const float d=dot(e2,r)*inv;
-  if(d>0&&d<best){best=d;found=true;bestPoint=origin+direction*d;float3 nrm=cross(e1,e2);if(dot(nrm,direction)>0)nrm=nrm*-1.f;bestNormal=nrm;}
- }
- if(!found)return false;
- // Normals transform with the inverse-transpose of the per-axis normalization.
- float3 nn{bestNormal.x*extent.x,bestNormal.y*extent.y,bestNormal.z*extent.z};const float nl=length(nn);
- hit.point={(bestPoint.x-s.lo.x)/extent.x,(bestPoint.y-s.lo.y)/extent.y,(bestPoint.z-s.lo.z)/extent.z};
- hit.normal=nl>1e-12f?nn*(1.f/nl):float3{0,0,1};hit.distance=best;return true;
+bool raycastHumanFace(const HumanFacePickSurface& s,float3 origin,float3 direction,HumanFaceHit& hit) {
+    const float dl=length(direction);
+    require(std::isfinite(dl)&&dl>1e-12f&&std::isfinite(origin.x)&&std::isfinite(origin.y)&&std::isfinite(origin.z),"Invalid sculpt ray");
+    const SmallMemory memory;
+    const auto touch=nemi_fdg_face_touch(Items{const_cast<float3*>(s.triangles.data()),s.triangles.size()/3,36},value(s.lo),value(s.hi),value(origin),value(direction));
+    if(!touch.found)return false;
+    hit={value(touch.point),value(touch.normal),touch.distance};
+    return true;
 }
-bool raycastHumanFace(const Model& m,const HumanFaceShape& selection,float3 origin,float3 direction,HumanFaceHit& hit){
- return raycastHumanFace(humanFacePickSurface(m,selection),origin,direction,hit);
+bool raycastHumanFace(const Model& m,const HumanFaceShape& selection,float3 origin,float3 direction,HumanFaceHit& hit) {
+    return raycastHumanFace(humanFacePickSurface(m,selection),origin,direction,hit);
 }
 HumanFaceShape::Landmark humanSculptLandmark(const HumanFaceHit& hit,float radius,float strength){
  require(std::isfinite(radius)&&radius>=.01f&&radius<=1&&std::isfinite(strength)&&std::fabs(strength)<=.25f,"Sculpt brush radius 0.01..1, strength -0.25..0.25");

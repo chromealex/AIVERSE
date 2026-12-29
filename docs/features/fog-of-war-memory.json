@@ -7,8 +7,7 @@
     "apps/client/GameClient.cpp",
     "apps/client/GameClient.h",
     "apps/client/GameClientInput.cpp",
-    "apps/editor/core/FogOps.cpp",
-    "apps/editor/core/FogOps.h",
+    "apps/editor/fledge/fog_ops.fdg",
     "apps/editor/core/Workspace.cpp",
     "apps/editor/windows/FogWindow.cpp",
     "apps/studio-web/src/panels/ProjectToolPanels.tsx",
@@ -116,7 +115,7 @@
       "status": "pass",
       "note": "fog_presets, fog_preset, fog_memory, fog_volume ops (compiled into nemimcp).",
       "evidence": [
-        "apps/editor/core/FogOps.cpp",
+        "apps/editor/fledge/fog_ops.fdg",
         "tools/mcp/main.cpp"
       ]
     },

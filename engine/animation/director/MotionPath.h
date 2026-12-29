@@ -4,7 +4,7 @@
 //
 // GPU-TWIN: exempt — editor authoring: one path per edit, at most kMaxPoints * kSamplesPerSegment arc samples;
 // rebuilt only when the author moves a point. Bulk per-frame evaluation of a sequence gets its twin in stage G6.
-#include "engine/fledge/MotionDirector.h"
+#include "engine/animation/fledge/MotionDirector.h"
 #include "../../render/Math3D.h"
 #include <algorithm>
 #include <cmath>

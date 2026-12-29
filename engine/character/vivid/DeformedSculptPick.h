@@ -57,34 +57,13 @@ inline bool prepareSculptMorphPositions(
     if(library.vertices()!=model.vertices.size() ||
        weights.size()!=library.targets() ||
        model.vertices.size()>1000000u)return false;
-    for(float w:weights)if(!std::isfinite(w)||w<0.f||w>1.f)return false;
-    const auto offsets=library.gpuVertexOffsets();
-    const auto links=library.gpuVertexLinks();
-    const auto deltas=library.gpuDeltas();
-    if(offsets.size()!=model.vertices.size()+1 ||
-       offsets.front()!=0 || offsets.back()!=links.size())return false;
     if(scratch==&output)return false;
     std::vector<render::float3> local;
     auto& candidate=scratch?*scratch:local;
     candidate.clear();
     candidate.reserve(model.vertices.size());
-    for(std::size_t i=0;i<model.vertices.size();++i) {
-        auto p=model.vertices[i].pos;
-        if(!std::isfinite(p.x)||!std::isfinite(p.y)||!std::isfinite(p.z))
-            return false;
-        if(offsets[i]>offsets[i+1] || offsets[i+1]>links.size())return false;
-        for(auto j=offsets[i];j<offsets[i+1];++j) {
-            const auto& link=links[j];
-            if(link.target>=weights.size()||link.delta>=deltas.size()||
-               deltas[link.delta].vertex!=i)return false;
-            const auto& d=deltas[link.delta];
-            const auto w=weights[link.target];
-            p+=render::float3{d.position[0],d.position[1],d.position[2]}*w;
-        }
-        if(!std::isfinite(p.x)||!std::isfinite(p.y)||!std::isfinite(p.z))
-            return false;
-        candidate.push_back(p);
-    }
+    for(const auto& vertex:model.vertices)candidate.push_back(vertex.pos);
+    if(!library.movePlaces(weights,{reinterpret_cast<float*>(candidate.data()),candidate.size()*3}))return false;
     if(scratch)std::swap(output,candidate);
     else output=std::move(candidate);
     return true;

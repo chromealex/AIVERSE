@@ -1,4 +1,6 @@
 // C functions of the parts that belong to game logic and the world.
+use body_shape
+use card_ways
 use cave_body
 use cave_chart
 use cave_field
@@ -9,35 +11,61 @@ use cave_rim
 use cave_seam
 use city_fill
 use city_plan
+use cube_sphere
 use dead_wood
+use dressed_body
 use earthworks
+use face_form
+use face_idle
+use face_mix
+use face_shapes
 use flood
+use fog_sight
 use forest
 use globe
 use grass_cover
 use grass_picture
 use grass_tuft
+use hair
+use hair_contacts
 use horizon
 use land
 use leaf
-use map_fill
+use look_fields
+use look_graph
+use map_cells
 use map_fields
+use map_fill
 use map_ground
 use map_join
 use map_noise
 use map_shape
+use metahuman
+use model_draft
 use mountains
+use mouth_shade
+use near_surface
+use people_look
+use people_motion
+use people_surfaces
 use planet_fill
 use planet_land
+use planet_sight
 use plant_far
 use plant_macro
 use plant_soil
+use pose
 use real
+use road_rows
 use rocks
 use shore
+use skin_pick
+use skin_repair
+use skin_weights
 use soft_ground
 use sprig
 use sprig_picture
+use traffic_net
 use tree_curves
 use tree_foliage
 use tree_life
@@ -116,7 +144,7 @@ use water_sheet
 	return trees.age(branches, leaves, seed, dead)
 }
 
-// Pictures of grown trees (engine/fledge/TreeFoliage.h); a growth is the list of trees.row.
+// Pictures of grown trees (engine/world/fledge/TreeFoliage.h); a growth is the list of trees.row.
 @export(nemi_fdg_tree_detail) fn tree_detail(level: int, size: f32, shoots: int) -> tree_foliage.Detail = tree_foliage.detail(level, size, shoots)
 
 @export(nemi_fdg_tree_bare) fn tree_bare(level: int, trunk: f32) -> tree_foliage.Detail = tree_foliage.bare(level, trunk)
@@ -147,7 +175,7 @@ fn _give_corners(corners: [int], face: fn(TreeFace)) {
 	return m.points
 }
 
-// The older trees (engine/fledge/TreeMesh.h). `problem` gets the number of what is wrong with the input, and 0 if nothing is:
+// The older trees (engine/world/fledge/TreeMesh.h). `problem` gets the number of what is wrong with the input, and 0 if nothing is:
 const _BAD_LOOK = 1
 const _BAD_AGE = 2
 const _BAD_ORDER = 3
@@ -218,7 +246,7 @@ fn _living(branches: [trees.Bough], leaves: [trees.Tuft], seed: u64, height: f32
 
 @export(nemi_fdg_tree_curve_at) fn tree_curve_at(points: [f32], spacing: int, t: f32) -> vectors.Vec = tree_curves.of_points(points, spacing, t)
 
-// Shoots, leaves and cones of a crown (engine/fledge/TreeShoots.h). Gives the shoots and calls `give` for each leaf.
+// Shoots, leaves and cones of a crown (engine/world/fledge/TreeShoots.h). Gives the shoots and calls `give` for each leaf.
 @export(nemi_fdg_tree_shoots) fn tree_shoots_of(branches: [trees.Bough], leaves: [trees.Tuft], seed: u64, look: tree_curves.Look, name: str, most: int, give: fn(tree_shoots.TreeShoot), problem: [int]) -> [tree_shoots.ShootLeaf] {
 	problem[0] = _BAD_ORDER
 	if let tree = _living(branches, leaves, seed, 0.0, look.dead) {
@@ -242,7 +270,7 @@ fn _living(branches: [trees.Bough], leaves: [trees.Tuft], seed: u64, height: f32
 	return mature>0&&age<mature/3 ? [] : tree_shoots.cones(shoots, name)
 }
 
-// The whole life of a tree (engine/fledge/TreeLife.h). Writes to all lists after `seed`; `times` are low, trunk and span of a Plan.
+// The whole life of a tree (engine/world/fledge/TreeLife.h). Writes to all lists after `seed`; `times` are low, trunk and span of a Plan.
 @export(nemi_fdg_tree_life) fn tree_life_of(branches: [trees.Bough], leaves: [trees.Tuft], seed: u64, lives: [tree_life.LifeBranch], leaf_at, order, times: [f32]) -> bool {
 	if let p = tree_life.plan(branches, leaves, seed) {
 		for i in 0..len(branches) { lives[i] = p.branches[i] }
@@ -280,7 +308,7 @@ value struct TreeMoss {
 	return tree_life.key_ages(mature, lifespan, last, count)
 }
 
-// Leaves, sprigs, grass and their pictures (engine/fledge/Plants.h). A sprig is made again from its species and seed where it is needed;
+// Leaves, sprigs, grass and their pictures (engine/world/fledge/Plants.h). A sprig is made again from its species and seed where it is needed;
 // with `sides` above 0 it is a bough. Pictures are written to lists of C++, four bytes a pixel.
 @export(nemi_fdg_leaf_form) fn leaf_form(species: str) -> leaf.LeafForm = leaf.form_of(species)
 
@@ -355,7 +383,7 @@ value struct TreeMoss {
 	grass_picture.paint(sprig_picture.Atlas { size, colour, normal, surface }, broad, seed, samples, first, last)
 }
 
-// Rocks (engine/fledge/Rocks.h). `height` gives rocks.NOWHERE where there is no ground.
+// Rocks (engine/world/fledge/Rocks.h). `height` gives rocks.NOWHERE where there is no ground.
 @export(nemi_fdg_rock_kind) fn rock_kind(cx, cz: long, seed: u64, kinds: int) -> int = rocks.kind(cx, cz, seed, kinds)
 @export(nemi_fdg_rocks) fn rocks_of(x0, z0, x1, z1: long, rules: rocks.RockRules, height: fn(long, long) -> int, found: fn(rocks.RockSpot)) {
 	rocks.scatter(x0, z0, x1, z1, rules, height, found)
@@ -424,7 +452,7 @@ value struct TreeMoss {
 @export(nemi_fdg_water_good_slope_float) fn water_good_slope_float(grade: [real.Float]) -> bool = water.good_slope(grade)
 @export(nemi_fdg_water_boxes) fn water_boxes(cells: [u8], width, height, most: int) -> [int] = water_cells.boxes(cells, width, height, most)
 
-// Drawn water: water_sheet.fdg for engine/fledge/WaterSheet.h. `slope` has its start (x, z) and what it rises for a metre of x and z.
+// Drawn water: water_sheet.fdg for engine/world/fledge/WaterSheet.h. `slope` has its start (x, z) and what it rises for a metre of x and z.
 @export(nemi_fdg_water_sheet) fn water_sheet_of(kind: int, nodes: [f64], look: water_sheet.SheetLook, slope: [f64], face: fn(TreeFace), part: fn(water_sheet.SheetPart)) -> [water_sheet.SheetPoint] {
 	let s = water_sheet.sheet(kind, nodes, look)
 	if len(slope)==4 { water_sheet.lean(s.points, look.x, look.z, slope[0], slope[1], slope[2], slope[3]) }
@@ -440,7 +468,7 @@ value struct TreeMoss {
 @export(nemi_fdg_water_optics) fn water_optics(style: [f32]) { water_sheet.optics(style) }
 @export(nemi_fdg_water_fall) fn water_fall(points: [f64], axis_x, axis_z, foam, x, y, z: f64, steps: int, uv: f32) -> [water_sheet.FallPoint] = water_sheet.fall(points, axis_x, axis_z, foam, x, y, z, steps, uv)
 
-// Plants in the ground (engine/fledge/Forest.h): plant_soil.fdg, forest.fdg, dead_wood.fdg.
+// Plants in the ground (engine/world/fledge/Forest.h): plant_soil.fdg, forest.fdg, dead_wood.fdg.
 // Size 0: no plant can be like that.
 @export(nemi_fdg_plant_look) fn plant_look(c: plant_soil.PlantCare) -> plant_soil.PlantLook {
 	return plant_soil.good_care(c) ? plant_soil.look(c) : plant_soil.PlantLook { size: 0, leaves: 0, vigour: 0, ageing: 0 }
@@ -512,7 +540,7 @@ value struct GrassDraw {
 	way_of: fn(long, long, dead_wood.FoodPlace) -> dead_wood.FoodWay, report: [u64]
 ) -> [dead_wood.WaterFood] = dead_wood.feed(soil, wet, links, rules, book, now, soil_at, water_at, way_of, report)
 
-// Generated landscapes (engine/fledge/Land.h).
+// Generated landscapes (engine/world/fledge/Land.h).
 @export(nemi_fdg_land_noise) fn land_noise(x, z: long, period: int, seed: u64) -> long = land.noise(x, z, period, seed)
 @export(nemi_fdg_land_height) fn land_height(s: land.LandShape, x, z: long) -> int = land.height(s, x, z)
 @export(nemi_fdg_land_slope) fn land_slope(s: land.LandShape, x, z: long, step: int) -> int = land.slope(s, x, z, step)
@@ -540,7 +568,7 @@ value struct GrassDraw {
 	g: globe.GlobeShape, a: land.LandAir, p: globe.GlobePlace, height, steep: int, key: u64, density: int, species: [land.LandSpecies]
 ) -> globe.GlobePlant = globe.plant(g, a, p, height, steep, key, density, species)
 
-// What lies on the horizon (engine/fledge/Horizon.h). Land that the caller does not know is as it was generated.
+// What lies on the horizon (engine/world/fledge/Horizon.h). Land that the caller does not know is as it was generated.
 fn view_of(s: land.LandShape, a: land.LandAir, own_height, own_kind: bool, height, kind: fn(long, long) -> int, allowed: fn(long, long) -> bool) -> horizon.HorizonView {
 	let made: fn(long, long) -> int = (x, z) => land.height(s, x, z)
 	let given: fn(long, long, int) -> int = (x, z, h) => kind(x, z)
@@ -567,7 +595,7 @@ fn view_of(s: land.LandShape, a: land.LandAir, own_height, own_kind: bool, heigh
 	net: horizon.HorizonNet, again: bool, edited: [land.LandBox], owns: fn(long, long, long, long) -> bool, squares: [u8]
 ) { horizon.near_squares(net, again, edited, owns, squares) }
 
-// Maps made from a seed (engine/fledge/MapMake.h).
+// Maps made from a seed (engine/game/fledge/MapMake.h).
 @export(nemi_fdg_map_noise) fn map_noise_at(kind: int, x, y, z: long, seed: u64, f: map_noise.NoiseForm) -> int {
 	if kind==0 { return map_noise.value(x, y, seed) }
 	if kind==1 { return map_noise.slope(x, y, seed) }
@@ -684,6 +712,9 @@ fn _planet_made[T: real.Real](
 @export(nemi_fdg_cave_mesh_by) fn cave_walls_by(b: cave_mesh.CaveBlock, at: fn(long, long, long) -> long) -> [f32] = cave_mesh.mesh(b, at)
 @export(nemi_fdg_cave_edges) fn cave_edges(f: cave_field.CaveForm, b: cave_mesh.CaveBlock, edges, faces: [int]) -> [f32] {
 	return cave_mesh.of_edges(f, b, edges, faces)
+}
+@export(nemi_fdg_cave_edges_by) fn cave_edges_by(b: cave_mesh.CaveBlock, at: fn(long, long, long) -> long, edges, faces: [int]) -> [f32] {
+	return cave_mesh.from_edges(b, at, edges, faces)
 }
 @export(nemi_fdg_cave_index) fn cave_index_of(shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall], least: int) -> [int] {
 	return cave_index.build(shafts, balls, least)
@@ -875,3 +906,356 @@ fn _cave_probe(f: cave_field.CaveForm, shafts: [cave_field.CaveShaft], balls: [c
 @export(nemi_fdg_map_field_text) fn map_field_text(values: [int]) -> str = map_fields.text_of(values)
 @export(nemi_fdg_map_field_read) fn map_field_read(text: str, out: [int]) -> bool = map_fields.from_text(text, out)
 @export(nemi_fdg_map_field_runs) fn map_field_runs(values: [int]) -> [int] = map_fields.runs(values)
+
+@export(nemi_fdg_sight_seen) fn sight_seen(tops, ground: [long], w, h, x, y, r, flat: int, eye, up: long) -> [int] {
+	return fog_sight.seen(tops, ground, w, h, x, y, r, flat, eye, up)
+}
+@export(nemi_fdg_sight_below) fn sight_below(levels: [i8], w, h, x, y, r, flat, level: int) -> [int] {
+	return fog_sight.seen_below(levels, w, h, x, y, r, flat, level)
+}
+@export(nemi_fdg_sight_square) fn sight_square(cells: [int], w, x, y, r: int) -> [u8] = fog_sight.square(cells, w, x, y, r)
+@export(nemi_fdg_sight_build) fn sight_build(
+	w, h: int, corner: [i16], level: [i8], step: long, dig: [u8], rock: long, stands, ground, tops: [long]
+) {
+	fog_sight.build(w, h, corner, level, step, dig, rock, stands, ground, tops)
+}
+@export(nemi_fdg_sight_renew) fn sight_renew(
+	w, h: int, sees: bool, corner, was_corner: [i16], level, was_level: [i8], step: long, dig, was_dig: [u8], rock: long, stands, was_stands, ground, tops: [long],
+	marks: [u8]
+) -> [int] {
+	return fog_sight.renew(w, h, sees, corner, was_corner, level, was_level, step, dig, was_dig, rock, stands, was_stands, ground, tops, marks)
+}
+@export(nemi_fdg_planet_sight_seen) fn planet_sight_seen(
+	w, base, side: int, edges: [real.Fix], corner: [i16], middle, radius, size: real.Fix, ways, places, walls, squares, at, eye: [real.Fix], sight, up: real.Fix,
+	hides: bool, lit: [u8], tiles: bool
+) -> [int] {
+	let ball = cube_sphere.CubeSphere { side, edges }
+	let p = planet_sight.SightPlanet { w, base, ball, corner, middle, radius, size, ways, places, walls, squares }
+	return planet_sight.seen(p, at, eye, sight, up, hides, lit, tiles)
+}
+@export(nemi_fdg_planet_sight_renew) fn planet_sight_renew(
+	w: int, dig, was_dig: [u8], rock: real.Fix, cells: [int], highs: [real.Fix], was_cells: [int], was_highs, walls, squares: [real.Fix], marks: [u8]
+) -> [int] {
+	return planet_sight.renew(w, dig, was_dig, rock, cells, highs, was_cells, was_highs, walls, squares, marks)
+}
+@export(nemi_fdg_planet_sight_seen_float) fn planet_sight_seen_float(
+	w, base, side: int, edges: [real.Float], corner: [i16], middle, radius, size: real.Float, ways, places, walls, squares, at, eye: [real.Float], sight, up: real.Float,
+	hides: bool, lit: [u8], tiles: bool
+) -> [int] {
+	let ball = cube_sphere.CubeSphere { side, edges }
+	let p = planet_sight.SightPlanet { w, base, ball, corner, middle, radius, size, ways, places, walls, squares }
+	return planet_sight.seen(p, at, eye, sight, up, hides, lit, tiles)
+}
+@export(nemi_fdg_planet_sight_renew_float) fn planet_sight_renew_float(
+	w: int, dig, was_dig: [u8], rock: real.Float, cells: [int], highs: [real.Float], was_cells: [int], was_highs, walls, squares: [real.Float], marks: [u8]
+) -> [int] {
+	return planet_sight.renew(w, dig, was_dig, rock, cells, highs, was_cells, was_highs, walls, squares, marks)
+}
+fn _no_issue(issue: str) {}
+@export(nemi_fdg_road_streets) fn road_streets(
+	net: [real.Fix], kinds: [str], wide, high: int, lane: real.Fix, parking: int, decks: [real.Fix], way_at, box_at: [int], walk: [u8]
+) -> [real.Fix] {
+	return traffic_net.build(road_rows.read_net(net, kinds, (x, y) => real.whole(x, 0), false, _no_issue), wide, high, lane, parking, decks, way_at, box_at, walk)
+}
+@export(nemi_fdg_road_streets_float) fn road_streets_float(
+	net: [real.Float], kinds: [str], wide, high: int, lane: real.Float, parking: int, decks: [real.Float], way_at, box_at: [int], walk: [u8]
+) -> [real.Float] {
+	return traffic_net.build(road_rows.read_net(net, kinds, (x, y) => real.whole(x, 0), false, _no_issue), wide, high, lane, parking, decks, way_at, box_at, walk)
+}
+@export(nemi_fdg_map_look) fn map_look(
+	w: int, flags: [u8], blocked, slope: [u16], body, steep: int, rock: bool, x0, y0, x1, y1: int, cells: [int], open, ramp: [u8]
+) {
+	map_cells.look(map_cells.MapCells { w, flags, blocked, slope }, body, steep, rock, x0, y0, x1, y1, cells, open, ramp)
+}
+@export(nemi_fdg_map_room_round) fn map_room_round(w: int, flags: [u8], blocked, slope: [u16], steep: int, beside: [int], room: [u8]) {
+	map_cells.room_round(map_cells.MapCells { w, flags, blocked, slope }, steep, beside, room)
+}
+@export(nemi_fdg_map_room_in) fn map_room_in(w: int, flags: [u8], blocked, slope: [u16], steep, x0, y0, x1, y1: int, room: [u8]) {
+	map_cells.room_in(map_cells.MapCells { w, flags, blocked, slope }, steep, x0, y0, x1, y1, room)
+}
+@export(nemi_fdg_map_heights) fn map_heights(w, h: int, corner: [i16], step: real.Fix, slope: [u16], level: [i8]) { map_cells.heights(w, h, corner, step, slope, level) }
+@export(nemi_fdg_map_heights_float) fn map_heights_float(w, h: int, corner: [i16], step: real.Float, slope: [u16], level: [i8]) {
+	map_cells.heights(w, h, corner, step, slope, level)
+}
+
+@export(nemi_fdg_shapes_pack) fn shapes_pack(vertices: int, deltas: [face_shapes.ShapeDelta], counts, state: [int], out: [face_shapes.ShapeRow]) -> int {
+	return face_shapes.pack(vertices, deltas, counts, state, out)
+}
+@export(nemi_fdg_shapes_link) fn shapes_link(rows: [face_shapes.ShapeRow], counts, starts: [int], links: [face_shapes.ShapeLink]) { face_shapes.link(rows, counts, starts, links) }
+@export(nemi_fdg_shapes_move) fn shapes_move(rows: [face_shapes.ShapeRow], shapes: [face_shapes.ShapeRange], base: [face_shapes.ShapePoint], weights: [f32], out: [face_shapes.ShapePoint], unit: bool) -> bool {
+	return face_shapes.move_vertices(rows, shapes, base, weights, out, unit)
+}
+@export(nemi_fdg_shapes_gather) fn shapes_gather(rows: [face_shapes.ShapeRow], starts: [int], links: [face_shapes.ShapeLink], base: [face_shapes.ShapePoint], weights: [f32], out: [face_shapes.ShapePoint], unit: bool) -> bool {
+	return face_shapes.gather(rows, starts, links, base, weights, out, unit)
+}
+@export(nemi_fdg_shapes_places) fn shapes_places(rows: [face_shapes.ShapeRow], starts: [int], links: [face_shapes.ShapeLink], points, weights: [f32]) -> bool {
+	return face_shapes.places(rows, starts, links, points, weights)
+}
+@export(nemi_fdg_shapes_copied) fn shapes_copied(rows: [face_shapes.ShapeRow], counts: [int], vertices: int, source, state: [int]) -> [face_shapes.ShapeRow] {
+	return face_shapes.copied(rows, counts, vertices, source, state)
+}
+@export(nemi_fdg_shapes_spread) fn shapes_spread(rows: [face_shapes.ShapeRow], counts: [int], vertices: int, triangles: [int], spots: [face_shapes.ShapeSpot], state: [int]) -> [face_shapes.ShapeRow] {
+	return face_shapes.spread(rows, counts, vertices, triangles, spots, state)
+}
+@export(nemi_fdg_shapes_join) fn shapes_join(rows: [face_shapes.ShapeRow], shapes: [face_shapes.ShapeRange], ids, to: [int], out: [face_shapes.ShapeRow]) {
+	face_shapes.join(rows, shapes, ids, to, out)
+}
+@export(nemi_fdg_shapes_settle) fn shapes_settle(rows: [face_shapes.ShapeRow], counts: [int]) -> bool = face_shapes.settle(rows, counts)
+@export(nemi_fdg_shapes_doubled) fn shapes_doubled(rows: [face_shapes.ShapeRow], counts, pairs: [int], vertices: int, state: [int]) -> [face_shapes.ShapeRow] {
+	return face_shapes.doubled(rows, counts, pairs, vertices, state)
+}
+@export(nemi_fdg_shapes_stroke) fn shapes_stroke(deltas: [face_shapes.ShapeDelta], points: [f32], centre: int, radius, x, y, z: f32, mirror: bool) -> [face_shapes.ShapeDelta] {
+	return face_shapes.stroke(deltas, points, centre, radius, x, y, z, mirror)
+}
+@export(nemi_fdg_surface_sound) fn surface_sound(points: [vectors.Vec], triangles: [int]) -> bool = near_surface.sound(points, triangles)
+@export(nemi_fdg_surface_project) fn surface_project(points: [vectors.Vec], triangles: [int], asked: [vectors.Vec], most: f32, out: [face_shapes.ShapeSpot]) -> bool {
+	return near_surface.project(points, triangles, asked, most, out)
+}
+@export(nemi_fdg_surface_same) fn surface_same(points, asked: [vectors.Vec], most: f32) -> [int] = near_surface.same_places(points, asked, most)
+
+fn _surface(nodes: [near_surface.NearNode], points: [vectors.Vec], corners, ids: [int]) -> near_surface.Surface = near_surface.Surface { nodes, points, corners, ids }
+@export(nemi_fdg_surface_grow) fn surface_grow(nodes: [near_surface.NearNode], points: [vectors.Vec], corners, ids, triangles: [int]) -> int {
+	return near_surface.finite(points) ? near_surface.grow(_surface(nodes, points, corners, ids), triangles) : 0
+}
+@export(nemi_fdg_surface_fit) fn surface_fit(nodes: [near_surface.NearNode], points: [vectors.Vec], corners, ids: [int]) { near_surface.fit(_surface(nodes, points, corners, ids), len(nodes)) }
+@export(nemi_fdg_skin_holds) fn skin_holds(
+	vertices: [model_draft.DraftVertex], indices: [int], parts: [skin_pick.SkinPart], palettes: [int], joints: int, used: [u8], out: [skin_pick.SkinHold]
+) -> bool {
+	return skin_pick.holds(vertices, indices, parts, palettes, joints, used, out)
+}
+@export(nemi_fdg_skin_pose) fn skin_pose(hold: [skin_pick.SkinHold], used: [u8], points: [vectors.Vec], matrices: [skin_pick.SkinMatrix], out: [vectors.Vec]) -> bool {
+	return skin_pick.pose(hold, used, points, matrices, out)
+}
+@export(nemi_fdg_skin_first_of) fn skin_first_of(points: [vectors.Vec], used: [u8], triangles, authored: [int], many: int, from, way: vectors.Vec) -> skin_pick.SkinTouch {
+	return skin_pick.first_of(points, used, triangles, authored, many, from, way)
+}
+@export(nemi_fdg_skin_first_in) fn skin_first_in(
+	nodes: [near_surface.NearNode], points: [vectors.Vec], corners, ids, authored: [int], many: int, from, way: vectors.Vec
+) -> skin_pick.SkinTouch {
+	return skin_pick.first_in(_surface(nodes, points, corners, ids), authored, many, from, way)
+}
+
+@export(nemi_fdg_skin_seams) fn skin_seams(vertices: int, indices: [int], pieces: [skin_weights.SkinPiece], palettes: [int], keys: [long], most: int, state: [int]) -> [skin_weights.SkinSeam] {
+	return skin_weights.seams(vertices, indices, pieces, palettes, keys, most, state)
+}
+@export(nemi_fdg_skin_set) fn skin_set(
+	vertices: [model_draft.DraftVertex], indices: [int], pieces: [skin_weights.SkinPiece], palettes: [int], wishes: [skin_weights.SkinWish], state: [int]
+) -> [skin_weights.SkinBytes] {
+	return skin_weights.set_weights(vertices, indices, pieces, palettes, wishes, state)
+}
+@export(nemi_fdg_skin_carry) fn skin_carry(
+	vertices: [model_draft.DraftVertex], indices: [int], pieces: [skin_weights.SkinPiece], palettes: [int], from: int, spots: [face_shapes.ShapeSpot],
+	triangles, ids, state: [int]
+) -> [skin_weights.SkinBytes] {
+	return skin_weights.carry(vertices, indices, pieces, palettes, from, spots, triangles, ids, state)
+}
+@export(nemi_fdg_skin_weights) fn skin_weights_of(vertices: [model_draft.DraftVertex], indices: [int], pieces: [skin_weights.SkinPiece], palettes, asked: [int], node: int, state: [int]) -> [f32] {
+	return skin_weights.weights_of(vertices, indices, pieces, palettes, asked, node, state)
+}
+@export(nemi_fdg_skin_paint) fn skin_paint(
+	vertices: [model_draft.DraftVertex], indices: [int], pieces: [skin_weights.SkinPiece], palettes: [int], known: [skin_weights.SkinWish], centre, node: int,
+	target, radius, strength: f32, mirror: bool, most: int, state: [int]
+) -> [skin_weights.SkinWish] {
+	return skin_weights.paint(vertices, indices, pieces, palettes, known, centre, node, target, radius, strength, mirror, most, state)
+}
+
+// Hair of characters (engine/character/vivid/HumanGroom.h).
+@export(nemi_fdg_hair_grow) fn hair_grow(form: hair.HairForm, seed: u64, roots: [hair.HairRoot], rest: [vectors.Vec]) {
+	hair.grow(form, seed, roots, rest)
+}
+@export(nemi_fdg_hair_closed) fn hair_closed(points: [vectors.Vec], triangles: [int]) -> bool = hair.closed(points, triangles)
+@export(nemi_fdg_hair_bodies) fn hair_bodies(points: [vectors.Vec], triangles: [int]) -> bool = hair.bodies(points, triangles)
+@export(nemi_fdg_hair_hold) fn hair_hold(
+	nodes: [near_surface.NearNode], points: [vectors.Vec], corners, ids, triangles: [int], attach: bool, roots: [hair.HairRoot], rest, now, before: [vectors.Vec]
+) -> bool {
+	return hair.hold(_surface(nodes, points, corners, ids), triangles, attach, roots, rest, now, before)
+}
+@export(nemi_fdg_hair_step) fn hair_step(
+	forces: hair.HairForces, roots: [hair.HairRoot], firsts: [int], rest, now, before: [vectors.Vec], capsules: [hair.HairCapsule],
+	nodes: [near_surface.NearNode], points: [vectors.Vec], corners, ids, triangles: [int]
+) -> hair_contacts.HairReport {
+	return hair.step(forces, roots, firsts, rest, now, before, capsules, _surface(nodes, points, corners, ids), triangles)
+}
+@export(nemi_fdg_hair_push) fn hair_push(contacts: hair_contacts.HairContacts, firsts: [int], now, before: [vectors.Vec]) -> hair_contacts.HairReport {
+	let room = hair_contacts.room(firsts, contacts)
+	return contacts.lines!=0 ? hair_contacts.push_lines(room, now, before, contacts) : hair_contacts.push_points(room, now, before, contacts)
+}
+@export(nemi_fdg_hair_ribbons) fn hair_ribbons(now: [vectors.Vec], segments: int, half: f32, out: [model_draft.DraftVertex]) {
+	hair.ribbons(now, segments, half, out)
+}
+@export(nemi_fdg_hair_triangles) fn hair_triangles(strands, segments: int, out: [int]) { hair.ribbon_triangles(strands, segments, out) }
+
+// The looks of people (engine/character/vivid/HumanAppearance.h, HumanMaterials.h).
+@export(nemi_fdg_look_texts) fn look_texts() -> [str] {
+	let out: [str] = []
+	for f in look_fields.all() {
+		push(out, f.key)
+		push(out, f.label)
+	}
+	return out
+}
+@export(nemi_fdg_look_ranges) fn look_ranges() -> [look_fields.LookRange] = map(look_fields.all(), f => f.range)
+@export(nemi_fdg_look_strand_role) fn look_strand_role(name: str) -> str = look_fields.strand_role(name)
+@export(nemi_fdg_look_heights) fn look_heights(values: [f32], source: f32) -> look_fields.BodyHeights = look_fields.heights(values, source)
+@export(nemi_fdg_look_fit_heights) fn look_fit_heights(values: [f32], wish: look_fields.BodyHeights) -> str = look_fields.fit_heights(values, wish)
+@export(nemi_fdg_body_changes) fn body_changes(values: [f32]) -> bool = body_shape.changes(values)
+@export(nemi_fdg_body_shape) fn body_shape_of(values: [f32], low, high: vectors.Vec, moves: [u8], middles: [vectors.Vec], world: [skin_pick.SkinMatrix]) {
+	body_shape.shape(values, low, high, moves, middles, world)
+}
+// The graph of a surface, "" for none; `out` has room for its material.
+@export(nemi_fdg_person_surface) fn person_surface(
+	kind: int, skin: people_surfaces.PersonSkin, eyes: people_surfaces.PersonEyes, strands: people_surfaces.PersonHair, quality: int, out: [people_surfaces.PersonMaterial]
+) -> str {
+	let s = people_surfaces.surface(people_surfaces.surface_of(kind), skin, eyes, strands, quality)
+	out[0] = s.material
+	return s.graph
+}
+// Changes the one material and gives its graph.
+@export(nemi_fdg_look_wear) fn look_wear(role: str, values: [f32], material: [people_look.LookMaterial]) -> str {
+	let w = people_look.wear(role, values, material[0])
+	material[0] = w.material
+	return look_graph.text(w.graph, w.colour, w.roughness, false)
+}
+// The same, but the colour goes into the picture `out`. Gives whether the look decides the roughness.
+@export(nemi_fdg_look_draw) fn look_draw(
+	role: str, values: [f32], material: [people_look.LookMaterial], source: [u8], source_width, source_height: int, tint: look_graph.LookDot, width, height: int, out: [u8]
+) -> bool {
+	let w = people_look.wear(role, values, material[0])
+	material[0] = w.material
+	let over = w.material.white!=0 ? look_graph.LookDot { r: 1.0, g: 1.0, b: 1.0, a: tint.a } : tint
+	look_graph.draw(w.graph, w.colour, source, source_width, source_height, over, width, height, out)
+	return w.roughness>=0
+}
+
+// The mixer of a face (engine/character/vivid/Face.h), what a face does by itself and the faces to try a character with.
+@export(nemi_fdg_face_names) fn face_names() -> [str] = face_mix.names()
+@export(nemi_fdg_face_show) fn face_show(wishes: [f32], there: [u8], layer, shape: int, amount: f32) { face_mix.show(wishes, there, layer, shape, amount) }
+@export(nemi_fdg_face_speak) fn face_speak(wishes: [f32], there: [u8], mouths: [f32], amount: f32) { face_mix.speak(wishes, there, mouths, amount) }
+@export(nemi_fdg_face_mix) fn face_mixed(wishes: [f32], there: [u8], weights: [f32], seconds, response: f32, face: [f32]) {
+	face_mix.mix(wishes, there, weights, seconds, response, face)
+}
+@export(nemi_fdg_face_try) fn face_try(name: str, time: f32, out: [f32]) -> bool = face_mix.try_face(name, time, out)
+@export(nemi_fdg_face_cross) fn face_cross(from, to: [f32], since: f32, out: [f32]) { face_mix.cross(from, to, since, out) }
+@export(nemi_fdg_face_idle) fn face_idle_at(wishes: [f32], there: [u8], time: f32, idle: face_idle.IdleFace) { face_idle.face(wishes, there, time, idle) }
+@export(nemi_fdg_idle_hash) fn idle_hash(seed: u64, index: long) -> f32 = face_idle.hash(seed, index)
+@export(nemi_fdg_idle_glance) fn idle_glance(time: f32, seed: u64) -> face_idle.Glance = face_idle.glance(time, seed)
+@export(nemi_fdg_idle_blink) fn idle_blink(time: f32) -> f32 = face_idle.blink(time)
+@export(nemi_fdg_idle_natural_blink) fn idle_natural_blink(time: f32, seed: u64) -> f32 = face_idle.natural_blink(time, seed)
+@export(nemi_fdg_idle_drift) fn idle_drift(time: f32, seed: u64, channel: int) -> f32 = face_idle.drift(time, seed, channel)
+@export(nemi_fdg_idle_mild_mood) fn idle_mild_mood(time: f32, idle: face_idle.IdleFace) -> face_idle.Glance = face_idle.mild_mood(time, idle)
+
+// The face of a person (engine/character/vivid/HumanFaceShape.h). Of each control its key and its label.
+@export(nemi_fdg_face_controls) fn face_controls() -> [str] {
+	let out: [str] = []
+	for c in face_form.controls() {
+		push(out, c.key)
+		push(out, c.label)
+	}
+	return out
+}
+@export(nemi_fdg_face_ranges) fn face_ranges() -> [face_form.FaceRange] = map(face_form.controls(), c => c.range)
+@export(nemi_fdg_face_form) fn face_formed(
+	vertices: [model_draft.DraftVertex], indices: [int], spans: [face_form.FaceSpan], spots: [mat4], values: [f32], moves: [face_form.FaceMove], head: bool, turns: [face_form.FaceTurn]
+) -> int {
+	return face_form.form(vertices, indices, spans, spots, values, moves, head, turns)
+}
+@export(nemi_fdg_face_form_targets) fn face_form_targets(turns: [face_form.FaceTurn], first, count: int, ways: [face_form.FaceWay]) { face_form.form_targets(turns, first, count, ways) }
+@export(nemi_fdg_face_blend) fn face_blend(
+	vertices: [model_draft.DraftVertex], first, count: int, targets: [int], weights: [f32], ways: [face_form.FaceWay], taken: [u8], eyes: bool
+) -> bool {
+	return face_form.blend(vertices, first, count, targets, weights, ways, taken, eyes)
+}
+@export(nemi_fdg_face_cornea) fn face_cornea(vertices: [model_draft.DraftVertex], indices: [int], first_index, corners, first, count: int) {
+	face_form.cornea(vertices, indices, first_index, corners, first, count)
+}
+// `box` gets the two corners of the box, `fault` what is wrong.
+@export(nemi_fdg_face_board) fn face_board(
+	vertices: [model_draft.DraftVertex], indices: [int], spans: [face_form.FaceSpan], spots: [mat4], box: [vec3], fault: [int]
+) -> [vec3] {
+	let b = face_form.board(vertices, indices, spans, spots)
+	box[0] = b.low
+	box[1] = b.high
+	fault[0] = b.fault
+	return b.corners
+}
+@export(nemi_fdg_face_touch) fn face_touch(corners: [face_form.FaceCorners], low, high, from, way: vec3) -> face_form.FaceTouch = face_form.touch(corners, low, high, from, way)
+@export(nemi_fdg_face_skin_at) fn face_skin_at(
+	vertices: [model_draft.DraftVertex], indices: [int], spans: [face_form.FaceSpan], spots: [mat4], skin: [u8], x, y: f32
+) -> int {
+	return face_form.skin_at(vertices, indices, spans, spots, skin, x, y)
+}
+// Places of the head and where they lie on the scan. Without enough of them `fault` says why, 0 if it is only the scan.
+@export(nemi_fdg_face_fit) fn face_fit(
+	vertices: [model_draft.DraftVertex], indices: [int], spans: [face_form.FaceSpan], spots: [mat4], scan: [model_draft.DraftVertex], scan_indices: [int],
+	scan_spans: [face_form.FaceSpan], scan_spots: [mat4], most: f32, fault: [int]
+) -> [face_form.FaceFit] {
+	return face_form.fit_scan(vertices, indices, spans, spots, scan, scan_indices, scan_spans, scan_spots, most, fault)
+}
+
+// People from MetaHuman (engine/character/vivid/MetaHumanAdapter.h).
+@export(nemi_fdg_meta_bone) fn meta_bone(name: str) -> str = metahuman.bone(name)
+@export(nemi_fdg_meta_corrective) fn meta_corrective(name: str) -> bool = metahuman.corrective(name)
+@export(nemi_fdg_meta_card) fn meta_card(name: str) -> bool = metahuman.card(name)
+@export(nemi_fdg_meta_level) fn meta_level(name: str) -> int = metahuman.level(name)
+@export(nemi_fdg_meta_face_mesh) fn meta_face_mesh(name: str) -> int = metahuman.face_mesh(name)
+@export(nemi_fdg_meta_role) fn meta_role(name: str) -> str = metahuman.role(name)
+@export(nemi_fdg_meta_head) fn meta_head(name: str) -> bool = metahuman.head(name)
+@export(nemi_fdg_meta_skin) fn meta_skin(name: str, face: bool) -> bool = metahuman.skin(name, face)
+@export(nemi_fdg_meta_follow) fn meta_follow(name: str) -> str = metahuman.follow(metahuman.bone(name)).base
+// How many thirds of the roll it takes, -1 for half of the turn.
+@export(nemi_fdg_meta_rolls) fn meta_rolls(name: str) -> int {
+	let f = metahuman.follow(metahuman.bone(name))
+	return f.rolls ? f.thirds : -1
+}
+@export(nemi_fdg_meta_iris) fn meta_iris(pixels: [u8], width, height: int) -> f32 = metahuman.iris(pixels, width, height)
+@export(nemi_fdg_meta_solid) fn meta_solid(pixels: [u8]) -> bool = metahuman.solid(pixels)
+@export(nemi_fdg_meta_dye) fn meta_dye(shares: [u8], channel: int, first, second: [f32], out: [u8]) { metahuman.dye(shares, channel, first, second, out) }
+@export(nemi_fdg_dress_hide) fn dress_hide(
+	vertices: [model_draft.DraftVertex], indices: [int], parts: [dressed_body.DressPart], spots: [skin_pick.SkinMatrix], radius, seen: f32, counts: [int]
+) -> int {
+	return dressed_body.hide(vertices, indices, parts, spots, radius, seen, counts)
+}
+@export(nemi_fdg_skin_repair) fn skin_repaired(
+	vertices: [model_draft.DraftVertex], indices: [int], pieces: [skin_weights.SkinPiece], firsts, counts, palettes: [int], most, rounds: int
+) -> bool {
+	return skin_repair.repair(vertices, indices, pieces, firsts, counts, palettes, most, rounds)
+}
+@export(nemi_fdg_card_comb) fn card_comb(
+	vertices: [model_draft.DraftVertex], indices: [int], first, count, first_vertex, many: int, middle: vectors.Vec
+) -> int {
+	return card_ways.comb(vertices, indices, first, count, first_vertex, many, middle)
+}
+
+// Previews of people, skeletons that follow (engine/character/vivid/HumanMotion.h, ScalpSkinning.h) and mouths (HumanMouth.h, ActorMouth.h).
+@export(nemi_fdg_people_joint) fn people_joint(name: str) -> str = people_motion.known_as(name)
+@export(nemi_fdg_people_preview) fn people_preview(
+	names: [str], bind: [pose.Row], numbers: [f32], parents, order: [int], world: [mat4], shapes: [str], counts: [int], height: f32, posing: int, face: bool,
+	tracks: [people_motion.MotionTrack], count: [int]
+) -> [f32] {
+	let p = people_motion.Person { names, bind: pose.Pose { rows: bind, numbers }, parents, order, world, shapes, counts, height }
+	return people_motion.preview(p, posing, face, tracks, count)
+}
+@export(nemi_fdg_people_follow) fn people_follow(names: [str], parents: [int], world: [mat4], with: [int], offsets: [mat4], after, counts: [int]) -> int {
+	return people_motion.follow(names, parents, world, with, offsets, after, counts)
+}
+@export(nemi_fdg_people_keep) fn people_keep(rows: [pose.Row], parents, order, after, with: [int], offsets, world: [mat4]) {
+	people_motion.keep_with(rows, parents, order, after, with, offsets, world)
+}
+@export(nemi_fdg_people_scalp_holds) fn people_scalp_holds(
+	vertices: [model_draft.DraftVertex], indices: [int], parts: [skin_pick.SkinPart], palettes: [int], joints: int, ids: [int], out: [skin_pick.SkinHold]
+) -> int {
+	return people_motion.scalp_holds(vertices, indices, parts, palettes, joints, ids, out)
+}
+@export(nemi_fdg_people_scalp) fn people_scalp(
+	hold: [skin_pick.SkinHold], points: [vectors.Vec], used: [u8], nodes: [int], back, world: [mat4], head: mat4, out: [vectors.Vec]
+) -> bool {
+	return people_motion.scalp(hold, points, used, nodes, back, world, head, out)
+}
+@export(nemi_fdg_mouth_shade) fn mouth_shaded(vertices: [model_draft.DraftVertex], parts: [mouth_shade.MouthPart], light: mouth_shade.MouthLight) -> int {
+	return mouth_shade.shade(vertices, parts, light)
+}
+@export(nemi_fdg_mouth_seam) fn mouth_seam(vertices: [model_draft.DraftVertex], first, count: int, moves: [f32], shapes: int, out: [f32]) -> bool {
+	return mouth_shade.seam(vertices, first, count, moves, shapes, out)
+}
+@export(nemi_fdg_mouth_opening) fn mouth_opening(gaps, weights: [f32]) -> f32 = mouth_shade.opening(gaps, weights)
+@export(nemi_fdg_mouth_seen) fn mouth_seen(gap: f32, teeth: bool) -> f32 = mouth_shade.seen(gap, teeth)

@@ -1,0 +1,71 @@
+// Production while nobody plays (engine/fledge/Growth.h). In one tick everything changes at once: next[i] = constant[i] + sum of rates[i][j]*now[j]. A billion ticks take 30 steps, and no unit is lost.
+use bignum
+
+fn _row(m: [bignum.Big], i, n: int, v: [bignum.Big], column, width: int) -> bignum.Big? {
+	var sum = bignum.of(0)
+	for k in 0..n {
+		let a = m[i*n+k]
+		let b = v[k*width+column]
+		if bignum.zero(a)||bignum.zero(b) { continue }
+		sum = bignum.plus(sum, bignum.times(a, b)?)?
+	}
+	return sum
+}
+
+// `limbs` has all numbers after one another, `ends` where each one ends: rates row by row, constants, amounts. Gives the amounts in the same way, first their ends; [-1] if a number passes bignum.MAX_DIGITS digits.
+fn after(limbs, ends: [int], n: int, ticks: u64) -> [int] {
+	if let now = _after(limbs, ends, n, ticks) {
+		let out: [int] = []
+		var end = n
+		for i in 0..n {
+			end += len(now[i].limbs)
+			push(out, end)
+		}
+		for i in 0..n { for x in now[i].limbs { push(out, x) } }
+		return out
+	}
+	return [-1]
+}
+
+fn _number(limbs, ends: [int], i: int) -> bignum.Big = bignum.Big { limbs: limbs[(i>0 ? ends[i-1] : 0)..ends[i]] }
+
+fn _after(limbs, ends: [int], n: int, ticks: u64) -> [bignum.Big]? {
+	// The constant is one more kind that always is 1.
+	let m = n+1
+	var power: [bignum.Big] = []
+	var now: [bignum.Big] = []
+	for i in 0..n {
+		for j in 0..n { push(power, _number(limbs, ends, i*n+j)) }
+		push(power, _number(limbs, ends, n*n+i))
+	}
+	for j in 0..m { push(power, bignum.of(j==n ? 1 : 0)) }
+	for i in 0..n { push(now, _number(limbs, ends, n*n+n+i)) }
+	push(now, bignum.of(1))
+	var rest = ticks
+	while rest>0 {
+		if rest%2==1 {
+			let next: [bignum.Big] = []
+			for i in 0..m { push(next, _row(power, i, m, now, 0, 1)?) }
+			now = next
+		}
+		rest /= 2
+		if rest>0 {
+			let next: [bignum.Big] = []
+			for i in 0..m { for j in 0..m { push(next, _row(power, i, m, power, j, m)?) } }
+			power = next
+		}
+	}
+	return now
+}
+
+fn _shown(limbs, ends: [int], n: int, ticks: u64) -> str = join(map(after(limbs, ends, n, ticks), x => str(x)), " ")
+
+test "growth" {
+	// A mine digs 2 gold per tick; each tick brings 3 mines. 10 gold and 1 mine at the start.
+	let limbs = [1, 2, 1, 3, 10, 1]
+	let ends = [1, 2, 2, 3, 3, 4, 5, 6]
+	assert _shown(limbs, ends, 2, 0)=="3 4 10 1"
+	assert _shown(limbs, ends, 2, 3)=="3 4 34 10"
+	assert _shown(limbs, ends, 2, 1000000000)=="5 7 10 999999999 2 1 3"
+	assert _shown([2, 1], [1, 1, 2], 1, 14000)=="-1"
+}

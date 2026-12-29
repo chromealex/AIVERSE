@@ -11,11 +11,14 @@ set(NEMI_FLEDGE_FLAGS -std=gnu11 -O3 -fwrapv -fno-math-errno -fno-trapping-math 
 
 enable_language(C)   # engine/meta and other parts also build in projects of C++ alone
 find_package(Threads REQUIRED)
-file(GLOB _parts CONFIGURE_DEPENDS ${NEMI_FLEDGE_ROOT}/engine/fledge/*.cpp)
+# The C++ side of a part lies in the folder of the headers it carries out: `engine/fledge` for the lowest tier,
+# `engine/<folder>/fledge` for the others (docs/architecture-layers.md#tiers-inside-the-engine).
+file(GLOB _parts CONFIGURE_DEPENDS ${NEMI_FLEDGE_ROOT}/engine/fledge/*.cpp ${NEMI_FLEDGE_ROOT}/engine/*/fledge/*.cpp)
+list(REMOVE_ITEM _parts ${NEMI_FLEDGE_ROOT}/engine/gfx/fledge/VulkanDevice.cpp)   # of nemi_gfx_vulkan
 add_library(nemi_fledge STATIC EXCLUDE_FROM_ALL ${_parts})   # built for what links it
 target_include_directories(nemi_fledge PUBLIC ${NEMI_FLEDGE_ROOT})
 # Walls of caves are bodies of the physics; its headers are enough.
-set_source_files_properties(${NEMI_FLEDGE_ROOT}/engine/fledge/CaveBodies.cpp PROPERTIES
+set_source_files_properties(${NEMI_FLEDGE_ROOT}/engine/world/fledge/CaveBodies.cpp PROPERTIES
     INCLUDE_DIRECTORIES ${NEMI_FLEDGE_ROOT}/third_party/box3d/include)
 target_compile_features(nemi_fledge PUBLIC cxx_std_20)
 target_link_libraries(nemi_fledge PUBLIC Threads::Threads)
@@ -72,20 +75,23 @@ function(nemi_fledge_add_c target name file)
 endfunction()
 nemi_fledge_add_c(nemi_fledge nemi_fdg ${NEMI_FLEDGE_C})
 
-# The Fledge code of Studio and the editor tools (apps/editor/fledge): nemi_editor_fledge. A game never links it.
-file(GLOB _editor_parts CONFIGURE_DEPENDS ${NEMI_FLEDGE_ROOT}/apps/editor/fledge/*.cpp)
-add_library(nemi_editor_fledge STATIC EXCLUDE_FROM_ALL ${_editor_parts})
-target_include_directories(nemi_editor_fledge PUBLIC ${NEMI_FLEDGE_ROOT})
-target_compile_features(nemi_editor_fledge PUBLIC cxx_std_20)
-target_link_libraries(nemi_editor_fledge PUBLIC Threads::Threads)
-nemi_fledge_add_c(nemi_editor_fledge nemi_editor_fdg ${NEMI_FLEDGE_ROOT}/apps/editor/fledge/generated/nemi_editor_fdg.c)
+# An engine that is exported with a game has no tools (exportSources in tools/nemibuild/main.cpp).
+if(EXISTS ${NEMI_FLEDGE_ROOT}/tools/nemibuild/fledge)
+    # The Fledge code of Studio and the editor tools (apps/editor/fledge): nemi_editor_fledge. A game never links it.
+    file(GLOB _editor_parts CONFIGURE_DEPENDS ${NEMI_FLEDGE_ROOT}/apps/editor/fledge/*.cpp)
+    add_library(nemi_editor_fledge STATIC EXCLUDE_FROM_ALL ${_editor_parts})
+    target_include_directories(nemi_editor_fledge PUBLIC ${NEMI_FLEDGE_ROOT})
+    target_compile_features(nemi_editor_fledge PUBLIC cxx_std_20)
+    target_link_libraries(nemi_editor_fledge PUBLIC Threads::Threads)
+    nemi_fledge_add_c(nemi_editor_fledge nemi_editor_fdg ${NEMI_FLEDGE_ROOT}/apps/editor/fledge/generated/nemi_editor_fdg.c)
 
-# The part of it that runs programs (tools/nemibuild/fledge), only for computers: nemi_build_fledge.
-add_library(nemi_build_fledge STATIC EXCLUDE_FROM_ALL ${NEMI_FLEDGE_ROOT}/tools/nemibuild/fledge/BuildTools.cpp)
-target_include_directories(nemi_build_fledge PUBLIC ${NEMI_FLEDGE_ROOT})
-target_compile_features(nemi_build_fledge PUBLIC cxx_std_20)
-target_link_libraries(nemi_build_fledge PUBLIC Threads::Threads)
-nemi_fledge_add_c(nemi_build_fledge nemi_build_fdg ${NEMI_FLEDGE_ROOT}/tools/nemibuild/fledge/generated/nemi_build_fdg.c)
+    # The part of it that runs programs (tools/nemibuild/fledge), only for computers: nemi_build_fledge.
+    add_library(nemi_build_fledge STATIC EXCLUDE_FROM_ALL ${NEMI_FLEDGE_ROOT}/tools/nemibuild/fledge/BuildTools.cpp)
+    target_include_directories(nemi_build_fledge PUBLIC ${NEMI_FLEDGE_ROOT})
+    target_compile_features(nemi_build_fledge PUBLIC cxx_std_20)
+    target_link_libraries(nemi_build_fledge PUBLIC Threads::Threads)
+    nemi_fledge_add_c(nemi_build_fledge nemi_build_fdg ${NEMI_FLEDGE_ROOT}/tools/nemibuild/fledge/generated/nemi_build_fdg.c)
+endif()
 
 # Graphics backends (engine/gfx/fledge): only for programs with that backend, which add its C++ side themselves. The Vulkan of
 # Fledge has no 32-bit form.

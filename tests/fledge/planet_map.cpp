@@ -1,5 +1,5 @@
-// The small map of planets and star systems (engine/fledge/PlanetMap.h).
-#include "engine/fledge/PlanetMap.h"
+// The small map of planets and star systems (engine/spatial/fledge/PlanetMap.h).
+#include "engine/spatial/fledge/PlanetMap.h"
 #include "tests/TestCheck.h"
 #include <cstdio>
 #include <vector>
@@ -15,7 +15,7 @@ constexpr uint32_t kWhite = 0xffffffffu;
 int32_t oneCell(void* asked, float, float, float) { ++*static_cast<int*>(asked); return 0; }
 
 void systems() {
-    std::vector<uint32_t> pixels(size_t(fledge::kPlanetMapPixels));
+    std::vector<uint32_t> pixels(static_cast<size_t>(fledge::kPlanetMapPixels));
     const SkyBody bodies[] = {{{0, 0, 0}, 10, 0, -1, SkyBody::Star, 0}, {{90, 0, 0}, 10, 90, 0, SkyBody::Air, 1}};
     fledge::systemMap(pixels, bodies, 1);
     const auto at = [&](int x, int y) { return pixels[size_t(y * kSide + x)]; };
@@ -29,7 +29,7 @@ void systems() {
 
 void globes() {
     const fledge::MapGlobe globe{{0, 1, 0}, {0, 0, -1}};
-    std::vector<int32_t> cells(size_t(fledge::kPlanetMapPixels));
+    std::vector<int32_t> cells(static_cast<size_t>(fledge::kPlanetMapPixels));
     std::vector<float> shades(cells.size());
     int asked = 0;
     fledge::mapGlobe(cells, shades, globe, {0, 1, 0}, {oneCell, &asked});

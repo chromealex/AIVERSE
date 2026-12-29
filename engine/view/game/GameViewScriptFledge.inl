@@ -180,6 +180,48 @@ bool hostSend(const char* id, const double* args, int32_t n, const int64_t* unit
     if (im.commands.size() < 64) im.commands.push_back(std::move(c));
     return true;
 }
+const char* hostTranslate(const char* key) { return give(running->translate ? running->translate(key) : std::string()); }
+const char* hostMenu(const char* action, const char* args) {
+    if (!running->menu) return "";
+    try {
+        const Json answer = running->menu(action, Json::parse(args));
+        return give(answer.isNull() ? std::string() : answer.dump(-1));
+    } catch (const std::exception& e) { running->logLine(true, std::string("view.menu '") + action + "': " + e.what()); return ""; }
+}
+// A table that a file of the simulation scripts in Lua returns. Goes when those are in Fledge
+std::string luaTable(const std::string& file, const std::string& text) {
+    const std::unique_ptr<lua_State, decltype(&lua_close)> L(luaL_newstate(), lua_close);
+    if (luaL_loadbufferx(L.get(), text.data(), text.size(), ("@" + file).c_str(), "t") != LUA_OK || lua_pcall(L.get(), 0, 1, 0) != LUA_OK) {
+        running->logLine(true, std::string("view.data: ") + (lua_tostring(L.get(), -1) ? lua_tostring(L.get(), -1) : file));
+        return {};
+    }
+    return toUiJson(L.get(), -1).dump(-1);
+}
+const char* hostData(const char* name) {
+    const std::string file = std::string("scripts/") + name;
+    std::string text;
+    if (!starting) { running->logLine(true, "view.data: only in start()"); return ""; }
+    if ((running->animationRead ? running->animationRead : platform::readContentFile)(file + ".json", text)) return give(text);
+    const Json& lua = (*running->sources)[file + ".lua"];
+    return give(lua.isString() ? luaTable(file + ".lua", lua.str()) : std::string());
+}
+const ScriptStore* scriptStore() {
+    const auto* store = running->vm.sim->world().resource<ScriptStore>();
+    return store && store->userScripts ? store : nullptr;
+}
+int64_t hostStateVersion() {
+    const ScriptStore* store = scriptStore();
+    return store ? int64_t(store->serial << 32 ^ running->vm.sim->tick()) & INT64_MAX : 0;
+}
+int32_t hostStateSize() {
+    if (ScriptEngine* engine = running->vm.module->scripts()) engine->flush(*running->vm.sim);   // changes no outcome
+    const ScriptStore* store = scriptStore();
+    return store ? int32_t(store->state.size()) : 0;
+}
+void hostStateBytes(uint8_t* out, int32_t n) {
+    if (const ScriptStore* store = scriptStore()) std::copy_n(store->state.data(), std::min(size_t(std::max(n, 0)), store->state.size()), out);
+}
+double hostStateReal(int64_t bits) { return realFromBits(uint64_t(bits)).toDouble(); }
 void hostLog(const char* text) { running->logLine(false, text); }
 
 // JSON of a script; an error goes to the log
@@ -258,6 +300,24 @@ double hostResource(int32_t player, const char* name) {
     if (at < 0) { running->logLine(true, std::string("game.resource: no resource '") + name + "'"); return 0; }
     return player >= 0 && size_t(player) < sideEconomySlots(world) ? sideEconomy(world, uint8_t(player)).stock[size_t(at)].toDouble() : 0;
 }
+bool hostIdle(int64_t id) {
+    Entity e;
+    const World* world = livingUnit(id, e);
+    if (!world) return false;
+    const auto* orders = world->tryGetConst<Orders>(e);
+    const auto* mobile = world->tryGetConst<Mobile>(e);
+    const auto* combat = world->tryGetConst<Combat>(e);
+    const auto* production = world->tryGetConst<Production>(e);
+    return !(orders && !orders->queue.empty()) && !(mobile && mobile->moving) && !(combat && world->alive(combat->target)) && !(production && !production->queue.empty());
+}
+bool hostSupply(int32_t player, double* out) {
+    const World& world = running->vm.sim->world();
+    if (player < 0 || size_t(player) >= sideEconomySlots(world)) return false;
+    const auto& economy = sideEconomy(world, uint8_t(player));
+    out[0] = economy.supplyUsed.toDouble();
+    out[1] = economy.supplyCap.toDouble();
+    return true;
+}
 int32_t hostTick() { return int32_t(running->vm.sim->tick()); }
 
 int32_t hold(const Json& value) {
@@ -332,10 +392,12 @@ const nemi_script_host kScriptHost = {
     .view_sound = hostSound, .view_camera = hostCamera, .view_set_camera = hostSetCamera,
     .view_selection_count = hostSelectionCount, .view_selection = hostFound, .view_select = hostSelect, .view_log = hostLog,
     .view_position = hostPosition, .view_to_screen = hostToScreen, .view_draw = hostDraw, .view_send = hostSend,
+    .view_translate = hostTranslate, .view_menu = hostMenu, .view_data = hostData,
+    .state_version = hostStateVersion, .state_size = hostStateSize, .state_bytes = hostStateBytes, .state_real = hostStateReal,
     .ui_open = hostUiOpen, .ui_close = hostUiClose, .ui_text = hostUiText, .ui_number = hostUiNumber, .ui_flag = hostUiFlag,
     .ui_data = hostUiData, .ui_arg_number = hostArgNumber, .ui_arg_text = hostArgText,
     .game_find_units = hostFindUnits, .game_found = hostFound, .game_unit = hostUnit,
-    .game_unit_kind = hostUnitKind, .game_resource = hostResource, .game_tick = hostTick,
+    .game_unit_kind = hostUnitKind, .game_resource = hostResource, .game_tick = hostTick, .game_idle = hostIdle, .game_supply = hostSupply,
     .native_snapshot = hostSnapshot, .native_field = hostField, .native_item = hostItem, .native_count = hostCount,
     .native_number = hostValueNumber, .native_whole = hostWhole, .native_text = hostValueText,
     .sound_say = hostSay, .sound_silence = hostSilence, .sound_speaker = hostSpeaker, .sound_queued = hostQueued,

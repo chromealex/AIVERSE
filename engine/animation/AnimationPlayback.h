@@ -2,7 +2,7 @@
 // The numbers are in engine/fledge/root_motion.fdg.
 // Never apply root deltas to authoritative gameplay transforms here.
 #pragma once
-#include "engine/fledge/PoseChange.h"
+#include "engine/animation/fledge/PoseChange.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>

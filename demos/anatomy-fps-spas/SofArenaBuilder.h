@@ -30,55 +30,16 @@ struct SofArenaBuilder final {
         buildTerraWeaveTrees(device, out);
     }
 
-    static void appendBoxToModel(render::Model& model, int materialIndex,
-                                 render::float3 center, render::float3 size, float uvTile = 1.0f) {
-        const uint32_t firstV = static_cast<uint32_t>(model.vertices.size());
-        const uint32_t firstI = static_cast<uint32_t>(model.indices.size());
-        SofMaterialBoxBatcher::emitBoxGeometry(model.vertices, model.indices, center, size, uvTile);
-        render::Primitive prim;
-        prim.material = materialIndex;
-        prim.firstVertex = firstV;
-        prim.vertexCount = static_cast<uint32_t>(model.vertices.size()) - firstV;
-        prim.firstIndex = firstI;
-        prim.indexCount = static_cast<uint32_t>(model.indices.size()) - firstI;
-        model.meshes[0].primitives.push_back(prim);
-    }
-
 private:
     static void buildGroundModel(gfx::Device& device, SofArenaSceneData& out) {
-        using namespace render;
-        out.groundModel = std::make_unique<Model>();
-        out.groundModel->path = "sof-arena/ground";
-        out.groundModel->batching.autoLod = false;
-        out.groundModel->meshes.push_back({"ground"});
-        out.groundModel->images.push_back(SofArenaTextures::makeAsphaltTexture(256));
-        out.groundModel->images.push_back(SofArenaTextures::makeGrassTexture(128));
-
-        Material asphalt;
-        asphalt.name = "sof.asphalt"; asphalt.baseColor = {1, 1, 1, 1}; asphalt.roughness = 0.86f; asphalt.baseTex = 0;
-        out.groundModel->materials.push_back(asphalt);
-        Material grass;
-        grass.name = "sof.grass"; grass.baseColor = {1, 1, 1, 1}; grass.roughness = 0.92f; grass.baseTex = 1;
-        out.groundModel->materials.push_back(grass);
-
-        SofMaterialBoxBatcher batcher;
-        batcher.add(0, {0.0f, -0.10f, 1.0f},   {36.0f, 0.20f, 34.0f},  0.22f);
-        batcher.add(1, {0.0f, -0.14f, 2.0f},   {120.0f, 0.20f, 120.0f}, 0.14f);
-        batcher.add(1, {-13.5f, 0.03f, 13.5f}, {4.2f, 0.06f, 4.2f},    0.40f);
-        batcher.add(1, { 13.5f, 0.03f, 13.5f}, {4.2f, 0.06f, 4.2f},    0.40f);
-        batcher.add(1, {-13.8f, 0.03f, -11.2f},{3.8f, 0.06f, 4.0f},    0.40f);
-        batcher.add(1, { 13.8f, 0.03f, -11.2f},{3.8f, 0.06f, 4.0f},    0.40f);
-        batcher.flushToModel(*out.groundModel);
-
-        Node root;
-        root.name = "ground";
-        root.mesh = 0;
-        out.groundModel->nodes.push_back(root);
-        for (const auto& p : out.groundModel->meshes[0].primitives) {
-            generateTangents(out.groundModel->vertices, out.groundModel->indices, p.firstIndex, p.indexCount);
-        }
+        out.groundModel = SofArenaBayStructures::yardModel("ground", [](int id) -> SofArenaBayStructures::Look {
+            if (id == 0) return {"sof.asphalt", {1, 1, 1, 1}, 0.0f, 0.86f, 0};
+            return {"sof.grass", {1, 1, 1, 1}, 0.0f, 0.92f, 1};
+        });
+        out.groundModel->images.push_back(SofArenaBayStructures::picture("asphalt", 256));
+        out.groundModel->images.push_back(SofArenaBayStructures::picture("grass", 128));
         out.groundModel->finalize();
-        (void)uploadModel(device, *out.groundModel);
+        (void)render::uploadModel(device, *out.groundModel);
     }
 
     static std::string readTextFile(const std::filesystem::path& path) {
@@ -167,8 +128,8 @@ private:
                 model = makeArborModel(preset->profile, kSpecies[i].seed, fb);
             }
             if (!model) continue;
-            model->images.push_back(SofArenaTextures::makeBarkTexture(128));
-            model->images.push_back(SofArenaTextures::makeFoliageCutoutTexture(128, kSpecies[i].conifer, 900u + uint32_t(i) * 31u));
+            model->images.push_back(SofArenaBayStructures::picture("bark", 128));
+            model->images.push_back(SofArenaBayStructures::picture(kSpecies[i].conifer ? "needles" : "leaves", 128, 900u + uint32_t(i) * 31u));
             if (model->materials.size() >= 2) {
                 model->materials[0].baseColor = {1, 1, 1, 1}; model->materials[0].baseTex = 0; model->materials[0].roughness = 0.90f;
                 model->materials[1].baseColor = {1, 1, 1, 1}; model->materials[1].baseTex = 1;

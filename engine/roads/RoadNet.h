@@ -87,12 +87,8 @@ struct RoadTypeDef {
 // Throws std::runtime_error("roadTypes 'x': ...") on bad data.
 std::vector<RoadTypeDef> loadRoadTypes(const Json& rulesRoadTypes);
 Real roadCellMeters(const Json& rulesRoadTypes);   // metres per map cell of the road data (default 4)
-const Json& builtinRoadTypesJson();          // the library (docs/roads.md § Built-in types)
 int findRoadType(const std::vector<RoadTypeDef>& types, const std::string& id);
-Json roadTypeToJson(const RoadTypeDef& t);
-const char* roadSurfaceName(RoadSurface s);
-const char* roadBarrierName(RoadBarrier b);
-const char* roadCurbName(RoadCurb c);
+Json roadTypesToJson(const Json& rulesRoadTypes);   // the list that the editor shows, widths in cells
 
 // ------------------------------------------------------------------ the network (map "roadNetwork")
 

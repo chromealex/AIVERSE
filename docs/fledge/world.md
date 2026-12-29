@@ -30,6 +30,17 @@ Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`
 | Holes in the ground above caves, collars that close them, caves in planets, walls as solid bodies | `cave_hole.fdg`, `cave_rim.fdg`, `cave_chart.fdg`, `cave_body.fdg`, `edge_set.fdg`, `solid_triangle.fdg` | C++ of `...SurfaceCut.h`, `...SurfaceGroup.h`, `...RimTransition.h`, `...PlanetCut.h`, `...PlanetSurface.h`, `...VolumeCollision.h`, `...OwnedRimGroup.h`, a part of `...OwnedRimChunk.h` and `engine/render/TerraWeaveCavernsRimPayload.h` |
 | Fields over a map: fire, water, gas, creep, how they grow, flow and burn; as text and in saves | `map_fields.fdg` | the steps in C++ of `engine/game/GridFields.cpp`, text of `GridFieldData.cpp` |
 | The surface of pools, rivers and falls to draw | `water_sheet.fdg` | C++ of `NereidWaterSurfaceMesh.h`, `NereidCascades.h` |
+| What a unit sees: lines of sight over relief, woods and walls, the fog of war on flat and round maps | `fog_sight.fdg`, `planet_sight.fdg` | C++ of `engine/game/Vision.cpp`, `VisionLos.h` |
+| Streets for traffic: lanes, crossings, what is joined to what | `traffic_net.fdg`, `road_rows.fdg` | C++ of `engine/game/TrafficRoads.cpp` |
+| Cells of a map: where one may walk, room for large units, steps, sand, heights | `map_cells.fdg` | C++ of `engine/game/MapGrid.cpp` |
+| Shapes a face can be bent to: packed lists, moved vertices, brushes, transfer to simpler meshes; the nearest place on a surface | `face_shapes.fdg`, `near_surface.fdg` | C++ of `engine/character/vivid`: `SparseMorph.cpp`, `MorphLod*.h`, `MorphAuthoring.h`, a part of `SkinSeamSplit.h` |
+| Which vertex of a posed mesh an author points at | `skin_pick.fdg` | C++ of `ViewportSculptPick.h`, `SkinnedWeightPick.h`, `SculptPickBvh.h`, `SculptSkinningPlan.h` |
+| Weights of skin: seams, brush, transfer to simpler meshes | `skin_weights.fdg` | C++ of `SkinSeamAnalysis.h`, `SkinWeightAuthoring.h`, `SkinWeightLodTransfer.h` |
+| Hair: growth, movement, contacts with the head and with other strands, ribbons | `hair.fdg`, `hair_contacts.fdg` | C++ of `HumanGroom.cpp`, `GroomSelfCollision.h`, `GroomSegmentCollision.h` |
+| Looks of people: controls, graphs of skin, eyes, hair, teeth and cloth, their pictures, the shape of the body | `look_fields.fdg`, `look_graph.fdg`, `people_look.fdg`, `people_surfaces.fdg`, `body_shape.fdg` | C++ of `HumanAppearance.h`, `HumanAppearanceBake.h`, `HumanMaterials.cpp` |
+| Faces: moods, mouths of speech, blinks and glances of a face that idles; controls that shape a face, scans, boards to pick on | `face_mix.fdg`, `face_idle.fdg`, `face_form.fdg` | C++ of `Face.cpp`, `HumanIdleFace.h`, `HumanFaceShape.cpp` |
+| People from MetaHuman: what names tell, skin under clothes, weights that jump, the way of hair cards | `metahuman.fdg`, `dressed_body.fdg`, `skin_repair.fdg`, `card_ways.fdg` | C++ of `MetaHumanAdapter.cpp` |
+| Previews: breath, glances, weight on one leg; skeletons of clothes that follow; scalps; light in a mouth | `people_motion.fdg`, `mouth_shade.fdg` | C++ of `HumanPreviewAnimation.h`, `HumanWalkPreview.h`, `ScalpSkinning.h`, `HumanMouth.h`, `ActorMouth.h` |
 
 ## Measurements and differences
 
@@ -90,6 +101,19 @@ and `plants.cpp` keep sums of its meshes and pictures.
 | Fields over a map of 256 by 256 cells, all in use: fire, water, mud, creep, heat | 1.14, 2.22, 1.81, 0.83, 1.78 ms | 0.82, 1.18, 1.56, 0.40, 0.63 ms |
 | Fields saved, as text, from text, nothing in use | 991, 829, 374, 0.44 us | 328, 631, 389, 0.33 us |
 | One cell of a field, a circle of 3 or 20 cells | 14 ns, 0.78, 26.5 us | 62 ns, 0.84, 23.0 us |
+| Sight over hills; round maps: hills, sight | 794 to 1421, 377 to 3835 us | 314 to 1171, 170 to 3093 us |
+| Streets of 132 roads | 3.64 ms | 3.26 ms |
+| Cells of a map: room, a block, steps, sand, heights | 2631, 12, 1509, 1740, 3359 us | 378, 2.8, 1185, 1443, 465 us |
+| Shapes of faces: pack, move, gather, project, spread, copy, merge, match, brush | 5.86, 1.12, 1.57, 17.1, 9.35, 8.61, 11.3, 135, 7.69 ms | 5.1, 1.02, 1.04, 6.73, 4.30, 7.09, 4.65, 1.25, 0.95 ms |
+| Picking: plan, tree, pose, refit, 1000 picks | 4.30, 26.4, 0.98, 1.03, 11.2 ms | 1.37, 8.31, 0.71, 1.02, 10.7 ms |
+| Weights of skin: seams, brush, apply, transfer | 21.0, 50.7, 1.82, 26.6 ms | 0.31, 0.33, 0.29, 5.65 ms |
+| Hair: growth of 3000 strands, a step, with contacts of points; 900 with contacts of lines; on a surface | 1.06, 5.7, 94, 98, 267 ms | 0.85, 5.0, 23, 35, 17.8 ms |
+| Hair: ribbons, 100 poses of an actor, a surface made, roots put on it, moved | 0.99, 0.51, 1.25, 4.1, 0.18 ms | 1.03, 0.51, 0.44, 0.89, 0.09 ms |
+| Looks: 7 surfaces, 12 materials, 12 pictures of 512, 100 bodies | 0.49, 2.86, 1700, 18.9 ms | 0.50, 2.92, 276, 0.49 ms |
+| Shape of a head of 22801 points: 2 controls, all, 128 places, a scan, a board to pick on, skin at 1000 places | 86, 109, 80, 47, 15, 8.5 ms | 7, 22, 26, 11, 1.6, 0.85 ms |
+| Faces, 1000 times: mixed, a mood, mouths, idle, an idle that lives, talk | 165, 12, 70, 228, 598, 84 us | 156, 42, 90, 173, 471, 130 us |
+| MetaHuman: skin under clothes, weights that jump, 6000 cards, names, joints that follow | 1790, 43.7, 6.2, 0.78, 0.75 ms | 1150, 26.4, 5.3, 0.054, 0.017 ms |
+| Preview: a clip, skeletons found and moved, a scalp of 6000, light in a mouth | 2722, 14.1, 7.4, 473, 19.3 us | 1325, 8.9, 6.1, 89, 6.3 us |
 - Leaves, grass and rocks against the old C++ built by Clang: 123492 rocks, all sizes, close-ups, skins, sheets, bark, far plants and the pictures of 20
   species of 21 are the same to the bit. In 14 of 135 meshes of grass a few numbers have another last bit, because GCC works out powers of
   constants itself. The skin of an acacia leaflet now ends at the edge of the leaflet; the C++ took the edge of the whole leaf for it (3 %
@@ -116,3 +140,11 @@ and `plants.cpp` keep sums of its meshes and pictures.
 - Slower than the C++: single questions about a hole or a height in caves and one cell or a small circle of a map field, by the time of a call from C++
   (1.1 to 1.6 ms for 240 of the first with their setup, 1.3 to 1.5 ms for 8200 of the second, about 50 ns for a cell).
 - `CubeSphere` of `engine/world` stays in C++ next to `cube_sphere.fdg` as long as its users ask for one place at a time from C++.
+- Sight, streets, cells of maps, shapes of faces, picking, weights of skin, hair and looks are the same to the bit; `tests/fledge/fog_sight.cpp`,
+  `planet_sight.cpp`, `traffic_net.cpp`, `face_shapes.cpp`, `skin_pick.cpp`, `skin_weights.cpp`, `hair.cpp`, `people_looks.cpp` keep digests of the C++.
+  Two exceptions: on a surface of triangles hair takes the first of equally near triangles, the C++ took the one its tree met first; and a graph of
+  a look has each constant once, so looks with nearly all controls set fit the 192 nodes of a graph where the C++ refused them.
+- Most of the time of a look goes into the compiler of graphs in C++ (`engine/render/graph`), which belongs to the renderer.
+- Faces, MetaHuman, previews, scalps and mouths are the same to the bit; `tests/fledge/people_faces.cpp`, `people_metahuman.cpp` and
+  `people_motion.cpp` keep digests of the C++. Slower are only calls of less than 0.15 us (moods, mouths, talk, how far lips are open), by the
+  time of a call from C++.

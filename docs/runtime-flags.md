@@ -67,7 +67,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_CONTENT_SOURCES` | engine/platform | `engine/platform/PlatformCommon.cpp` |  |
 | `NEMI_CPU_MDI_ADAPTIVE` | engine/render | `engine/render/Renderer3DCpuBatches.cpp` |  |
 | `NEMI_CPU_MDI_MAX_US_PER_COMMAND` | engine/render | `engine/render/Renderer3DCpuBatches.cpp` |  |
-| `NEMI_DEBUG_SSS` | engine/character | `engine/character/vivid/HumanMaterials.cpp` |  |
+| `NEMI_DEBUG_SSS` | engine/character | `engine/character/vivid/HumanAppearance.cpp` |  |
 | `NEMI_DEPTH_PREPASS` | engine/render | `engine/render/Renderer3DMainOpaque.cpp` |  |
 | `NEMI_DLSS_JITTER_SIGN` | engine/render | `engine/render/PrismaDlssNgx.cpp` |  |
 | `NEMI_DLSS_PROJECT_ID` | engine/render | `engine/render/PrismaDlssNgx.cpp` |  |
@@ -280,7 +280,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_PULSE_TEST_CAPTURE` | apps/studio-native | `apps/studio-native/tests/StudioSessionTests.cpp` | Enable the Studio test that reads a configured PULSE capture. |
 | `NEMI_PULSE_THRESHOLD_MS` | apps/client | `apps/client/GameClient.cpp` | Frame duration threshold in milliseconds for PULSE capture. |
 | `NEMI_PULSE_WEB_FRAMES` | apps/client | `apps/client/GameClient.cpp` | Limit an HTML5 capture to this many gameplay frames outside route replay. |
-| `NEMI_PYTHON` | apps/editor | `apps/editor/core/CloudBuildOps.cpp`, `apps/editor/core/FxOps.cpp`, `apps/editor/core/PackageTool.cpp` (+4) |  |
+| `NEMI_PYTHON` | apps/editor | `apps/editor/core/FledgeOps.cpp`, `apps/editor/core/FxOps.cpp`, `apps/editor/core/PackageTool.cpp` (+4) |  |
 | `NEMI_REFLECTION_PROBES` | apps/renderbench | `apps/renderbench/Bench.h` |  |
 | `NEMI_RENDER_SAFE` | engine/render | `engine/render/GlobalGeometryPool.cpp`, `engine/render/Renderer3DModelPass.cpp` |  |
 | `NEMI_RENDER_SCALE` | engine/platform | `apps/renderbench/main.cpp`, `engine/platform/android/PlatformAndroid.cpp`, `engine/platform/ios/PlatformIOS.mm` (+1) | absolute render scale (0.25..1); overrides the adaptive scale |
@@ -299,7 +299,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_SCREEN_READER` | apps/client | `apps/client/GameClient.cpp` | 0 = screen reader off, anything else = on (overrides saved setting) |
 | `NEMI_SCRIPT_LOG` | apps/client | `apps/client/GameClientMatch.cpp` | view scripts' log lines too ("[view]" / "[view error]") |
 | `NEMI_SEED` | apps/client | `apps/client/GameClientMatch.cpp` | testing: reproducible matches |
-| `NEMI_SHADER_CORPUS_DIR` | engine/gfx | `engine/gfx/vulkan/VkShaderCompiler.cpp` | folder to dump compiled GLSL + SPIR-V shader corpus (off when unset) |
+| `NEMI_SHADER_CORPUS_DIR` | engine/gfx | `engine/gfx/fledge/vulkan/shaders.fdg` | folder to dump compiled GLSL + SPIR-V shader corpus (off when unset) |
 | `NEMI_SHADER_WARMUP` | apps/client | `apps/client/ClientLoading.cpp`, `apps/client/main.cpp` |  |
 | `NEMI_SHADOWS` | engine/render | `engine/render/Renderer3DDevice.cpp` | testing override: off\|low\|medium\|high |
 | `NEMI_SHADOW_SAMPLE` | engine/render | `engine/render/Renderer3DShadows.cpp`, `engine/render/Renderer3DVirtualShadows.cpp` |  |
@@ -366,18 +366,18 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_VIVID_FACE_STREAM` | apps/renderbench | `apps/renderbench/VividHumans.h` |  |
 | `NEMI_VIVID_SEQUENCE_FIXTURE` | apps/studio-native | `apps/studio-native/StudioHost.cpp` |  |
 | `NEMI_VIVID_TIMINGS` | apps/studio-native | `apps/studio-native/StudioScene.cpp` |  |
-| `NEMI_VK_CACHE_DIR` | engine/gfx | `engine/gfx/vulkan/GfxVulkan.cpp` |  |
-| `NEMI_VK_DEVICE` | engine/gfx | `engine/gfx/vulkan/GfxVulkan.cpp` | index or part of the name |
-| `NEMI_VK_GPU_TIMING` | engine/gfx | `engine/gfx/vulkan/GfxVulkan.cpp` |  |
-| `NEMI_VK_GPU_WAIT_SECONDS` | engine/gfx | `engine/gfx/vulkan/GfxVulkan.cpp` |  |
-| `NEMI_VK_NO_BINDLESS` | engine/gfx | `engine/gfx/vulkan/GfxVulkan.cpp` |  |
-| `NEMI_VK_NO_USCALED` | engine/gfx | `engine/gfx/vulkan/GfxVulkan.cpp` |  |
-| `NEMI_VK_PRE_ROTATE` | engine/gfx | `engine/gfx/vulkan/GfxVulkan.cpp` |  |
-| `NEMI_VK_RAYTRACING` | engine/gfx | `engine/gfx/vulkan/VkRayTracing.cpp` |  |
-| `NEMI_VK_ROBUST` | engine/gfx | `engine/gfx/vulkan/GfxVulkan.cpp` |  |
-| `NEMI_VK_SPV_DIR` | engine/gfx | `engine/gfx/vulkan/VkShaderCompiler.cpp` |  |
-| `NEMI_VK_SPV_OPT` | engine/gfx | `engine/gfx/vulkan/VkShaderCompiler.cpp` |  |
-| `NEMI_VK_VALIDATION` | engine/gfx | `engine/gfx/vulkan/GfxVulkan.cpp` |  |
+| `NEMI_VK_CACHE_DIR` | engine/gfx | `engine/gfx/fledge/VulkanDevice.cpp` |  |
+| `NEMI_VK_DEVICE` | engine/gfx | `engine/gfx/fledge/vulkan/open.fdg` |  |
+| `NEMI_VK_GPU_TIMING` | engine/gfx | `engine/gfx/fledge/vulkan/open.fdg` |  |
+| `NEMI_VK_GPU_WAIT_SECONDS` | engine/gfx | `engine/gfx/fledge/vulkan/open.fdg` |  |
+| `NEMI_VK_NO_BINDLESS` | engine/gfx | `engine/gfx/fledge/vulkan/open.fdg` |  |
+| `NEMI_VK_NO_USCALED` | engine/gfx | `engine/gfx/fledge/vulkan/open.fdg` |  |
+| `NEMI_VK_PRE_ROTATE` | engine/gfx | `engine/gfx/fledge/vulkan/swapchain.fdg` |  |
+| `NEMI_VK_RAYTRACING` | engine/gfx | `engine/gfx/fledge/vulkan/open.fdg` |  |
+| `NEMI_VK_ROBUST` | engine/gfx | `engine/gfx/fledge/vulkan/open.fdg` |  |
+| `NEMI_VK_SPV_DIR` | engine/gfx | `engine/gfx/fledge/vulkan/shaders.fdg` |  |
+| `NEMI_VK_SPV_OPT` | engine/gfx | `engine/gfx/fledge/vulkan/shaders.fdg` |  |
+| `NEMI_VK_VALIDATION` | engine/gfx | `engine/gfx/fledge/vulkan/open.fdg` |  |
 | `NEMI_VSM_CHECKED_LENS` | engine/view | `apps/client/GameClient.cpp`, `engine/view/game/GameView.cpp` |  |
 | `NEMI_VSM_CHECKED_LENS_COARSE` | apps/client | `apps/client/GameClient.cpp` |  |
 | `NEMI_VSM_CHECKED_LENS_COARSE_EXPERIMENT` | apps/client | `apps/client/GameClient.cpp` |  |

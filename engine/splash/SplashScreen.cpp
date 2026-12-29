@@ -9,7 +9,6 @@
 
 #include "engine/atlas/AtlasFormat.h"
 #include "engine/compute/shaders/generated/flat_quads.h"
-#include "engine/splash/EngineIntro.h"
 
 namespace nemi::splash {
 
@@ -65,7 +64,7 @@ bool SplashScreen::init(gfx::Device& dev, const Json& block, ReadFn read) {
     }
 #ifdef __EMSCRIPTEN__
     // Continue the shell animation once. Map loads and custom splash layers have their own clocks.
-    if (spec_.layers.size() == 1 && intro::usesAtlas(spec_.layers.front())) {
+    if (spec_.layers.size() == 1 && spec_.layers.front().isEngineMark()) {
         elapsed_ = timeline_ = float(EM_ASM_DOUBLE({
             const start = globalThis.nemiIntroStart;
             delete globalThis.nemiIntroStart;
@@ -110,7 +109,7 @@ bool SplashScreen::init(gfx::Device& dev, const Json& block, ReadFn read) {
     bd.type = gfx::BufferType::Vertex;
     bd.usage = gfx::Usage::Dynamic;
     size_t quads = 3; // fade background, track and progress fill
-    for (const Layer& layer : spec_.layers) quads += intro::usesAtlas(layer) ? intro::kMaxQuads : 1;
+    for (const Layer& layer : spec_.layers) quads += layer.isEngineMark() ? kEngineItems : 1;
     bd.size = sizeof(Vtx) * 6 * quads;
     verts_.reserve(6 * quads);
     bd.label = "splash";

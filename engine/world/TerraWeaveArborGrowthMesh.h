@@ -4,7 +4,7 @@
 // Vertex colour: r,g,b how open the place is to the sky (1 outside, dark inside the crown), a how freely it
 // moves in the wind (0 at the trunk, 1 at the tips). Presentation only, centimetres. The work is engine/fledge/tree_foliage.fdg.
 #pragma once
-#include "engine/fledge/TreeFoliage.h"
+#include "engine/world/fledge/TreeFoliage.h"
 #include "engine/world/TerraWeaveArborGrownTree.h"
 #include "engine/world/TerraWeaveArborMesh.h"
 

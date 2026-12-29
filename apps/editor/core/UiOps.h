@@ -1,6 +1,7 @@
 // MCP / editor operations for the game's own screens (ui_api, ui_screen_*, ui_validate, ui_preview).
 #pragma once
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -8,6 +9,8 @@
 
 namespace nemi::editor {
 void registerUiOps(Workspace& ws);
+// The answer to "lua" of ui_ops.fdg: for each [name, code] what is wrong with it, or "". Nothing for other questions.
+std::optional<Json> uiAnswer(const std::string& what, const Json& with);
 // A folder holding only engine/ (the engine assets matching the client `exe`): the client's working
 // directory when NEMI_CONTENT points at a project (the client reads "engine/..." relative to it).
 std::filesystem::path engineAssetsRoot(const Workspace& ws, const std::string& exe);

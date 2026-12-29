@@ -27,7 +27,8 @@ public:
     bool newest(uint64_t number) const { return !any_ || number > highest_; }
 
 private:
-    uint64_t highest_ = 0, last_[4] = {};
+    uint64_t highest_ = 0;
+    [[maybe_unused]] uint64_t last_[4] = {};   // only the Fledge code reads it
     bool any_ = false;
 };
 

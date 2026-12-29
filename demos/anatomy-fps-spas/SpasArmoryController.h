@@ -28,9 +28,9 @@ public:
         if (preferExternalSpas && !externalSpasPath.empty()) {
             externalSpas_ = WeaponMeshFactory::tryLoadExternalGlb(device, externalSpasPath);
         }
-        flashMesh_ = WeaponMeshFactory::buildMuzzleFlashMesh(device);
-        shellMesh_ = WeaponMeshFactory::buildShellCasingMesh(device);
-        slicerBeamMesh_ = WeaponMeshFactory::buildSlicerLaserRibbonMesh(device);
+        flashMesh_ = drawn::marks(device, "flash");
+        shellMesh_ = drawn::marks(device, "casing");
+        slicerBeamMesh_ = drawn::marks(device, "beam");
         resetAmmo();
     }
 

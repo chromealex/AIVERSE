@@ -1,0 +1,91 @@
+// Noise for the pictures and shapes of the demo. The lattice has its own mixing of numbers: another noise would draw other pictures.
+use math
+
+const _LOW: u64 = 0xFFFFFFFF
+
+fn hash(x, y, seed: int) -> long {
+	let h = u64(x)*374761393+u64(y)*668265263+u64(seed)*1442695041&_LOW
+	let g = (h^h>>13)*1274126177&_LOW
+	return long(g^g>>16)
+}
+
+// The next number of an xorshift of 32 bits.
+fn next(state: long) -> long {
+	var x = state
+	x ^= x<<13&0xFFFFFFFF
+	x ^= x>>17
+	return x^x<<5&0xFFFFFFFF
+}
+
+fn _corner(x, y, seed: int) -> f32 { return f32(int(hash(x, y, seed)&0xFFFF))/65535.0 }
+
+fn _smooth(f: f32) -> f32 { return f*f*(3.0-2.0*f) }
+
+// Noise with one seed. It keeps the last cell that was asked for, as a picture asks for the same one several times in a row.
+struct Layer {
+	seed, period: int // 0: has no end, else the same again after so many cells
+	x, y: int
+	a, b, c, d: f32
+}
+
+fn layer(period, seed: int) -> Layer {
+	let l = Layer { seed: seed, period: period, x: 0, y: 0, a: 0.0, b: 0.0, c: 0.0, d: 0.0 }
+	_move(l, 0, 0)
+	return l
+}
+
+fn _wrap(v, period: int) -> int {
+	if period==0||v>=0&&v<period { return v }
+	let r = v%period
+	return r<0 ? r+period : r
+}
+
+fn _move(l: Layer, x, y: int) {
+	let ix = _wrap(x, l.period)
+	let iy = _wrap(y, l.period)
+	let jx = _wrap(ix+1, l.period)
+	let jy = _wrap(iy+1, l.period)
+	l.x = x
+	l.y = y
+	l.a = _corner(ix, iy, l.seed)
+	l.b = _corner(jx, iy, l.seed)
+	l.c = _corner(ix, jy, l.seed)
+	l.d = _corner(jx, jy, l.seed)
+}
+
+// From 0 to 1
+fn at(l: Layer, x, y: f32) -> f32 {
+	let xf = floor(x)
+	let yf = floor(y)
+	let ix = int(xf)
+	let iy = int(yf)
+	if ix!=l.x||iy!=l.y { _move(l, ix, iy) }
+	let ux = _smooth(x-xf)
+	let low = l.a+(l.b-l.a)*ux
+	return low+(l.c+(l.d-l.c)*ux-low)*_smooth(y-yf)
+}
+
+// Four octaves over a square from 0 to 1 that repeats
+struct Cloud {
+	cells: f32
+	one, two, four, eight: Layer
+}
+
+fn cloud(cells, seed: int) -> Cloud {
+	return Cloud { cells: f32(cells), one: layer(cells, seed), two: layer(cells*2, seed+97), four: layer(cells*4, seed+194), eight: layer(cells*8, seed+291) }
+}
+
+fn over(c: Cloud, u, v: f32) -> f32 {
+	let n = c.cells
+	let sum = 0.55*at(c.one, u*n, v*n)+0.275*at(c.two, u*(n*2.0), v*(n*2.0))+0.1375*at(c.four, u*(n*4.0), v*(n*4.0))
+	return (sum+0.06875*at(c.eight, u*(n*8.0), v*(n*8.0)))/1.03125
+}
+
+// Waves over a direction, for shapes that nobody has cut.
+fn lumps(p: vec3, seed: int) -> f32 {
+	let s = f32(seed%97)*0.37
+	let a = math.sin(p.x*3.4+s)*math.cos(p.y*2.9-s*0.7)+math.sin(p.z*3.8+p.x*1.9+s*1.3)
+	let b = math.sin(p.x*7.1-p.z*5.6+s*2.1)*math.cos(p.y*6.4+p.x*2.8)
+	let c = math.cos(p.y*11.3+p.z*9.2-s)
+	return 0.52*a+0.32*b+0.16*c
+}

@@ -93,6 +93,6 @@ echo "==== C++20 contract: owner history and agent policy ===="
 cc -std=gnu11 -O2 -fwrapv -fno-math-errno -ffp-contract=off -fno-strict-aliasing -w \
   -c engine/fledge/generated/nemi_fdg.c -o "$TEMP_DIR/nemi_fdg.o"
 c++ -std=c++20 -Wall -Wextra -Werror -pedantic -I . \
-  apps/studio-native/tests/StudioOwnerHistoryTests.cpp engine/core/Fixed.cpp engine/data/Json.cpp engine/fledge/Digests.cpp "$TEMP_DIR/nemi_fdg.o" -lm -o "$TEMP_DIR/StudioOwnerHistoryTests"
+  apps/studio-native/tests/StudioOwnerHistoryTests.cpp engine/core/Fixed.cpp engine/data/Json.cpp engine/pack/fledge/Digests.cpp "$TEMP_DIR/nemi_fdg.o" -lm -o "$TEMP_DIR/StudioOwnerHistoryTests"
 "$TEMP_DIR/StudioOwnerHistoryTests"
 echo "Headless contracts PASS. macOS Metal / React Vite still require separate builds."

@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include "apps/place/PlaceServer.h"
-#include "engine/fledge/Foresight.h"
+#include "engine/spatial/fledge/Foresight.h"
 #include "engine/physics/Character.h"
 
 namespace nemi::place {

@@ -185,7 +185,7 @@ struct Rows {
     fledge::VehicleRows<Real> view()const{return {kind,numbers.first(many),counts.first(whole)};}
 private:
     Rows():fits(false){}
-    template<class C>void all(const C& c){static_assert(sizeof(C)%sizeof(Real)==0);many=sizeof(C)/sizeof(Real);std::memcpy(numbers.data(),&c,sizeof(C));}
+    template<class C>void all(const C& c){static_assert(sizeof(C)%sizeof(Real)==0);many=sizeof(C)/sizeof(Real);std::memcpy(static_cast<void*>(numbers.data()),&c,sizeof(C));}
 };
 // The state in the order of vehicle.fdg.
 struct StateRows {

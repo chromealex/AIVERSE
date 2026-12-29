@@ -1,0 +1,147 @@
+// Stories out of what happens (engine/fledge/Minds.h): rules wait for events of a kind, some after others of another kind, and offer a scene or a quest of the game. The
+// memory of C++ in place. The history: 64 bit numbers 0 revision, 1 the last event; as 32 bit number 4 the last tick. An attempt, 16 bytes: 32 bit numbers 0 rule, 1 tick, a 64 bit one, 1: the event. A rule, 56 bytes:
+// 32 bit numbers 0 id, 1 the kind that starts it, 2 the kind that must be before it or 0, 3 the ticks that all may take, 4 the ticks until it may come again, 10
+// priority, 11 the topic of the memory that matters; 16 bit ones 10 how many events, 11 how strong at least, 24 the weight of the memory, 25 of the relation; byte
+// 24 scene or quest; the 64 bit number 4 which.
+use memories
+
+value struct MindEvent {
+	id, subject, object: u64
+	tick, kind: u32
+	intensity: u16 // 0 to 1000
+}
+
+const EVENTS = 128
+const RULES = 64
+const LAST: u64 = 18446744073709551615
+const DENIED: long = -1000000
+const INVALID = 0
+const TOO_MUCH = 1
+const NOTHING = 2
+const CHOSEN = 3
+
+fn sound(big: [u64], mid: [u32], events: [MindEvent], rules: [u32], tried: [u64]) -> bool {
+	let attempts = len(tried)/2
+	if len(events)>EVENTS||attempts>RULES||big[0]==0&&(big[1]!=0||mid[4]!=0||len(events)>0||attempts>0) { return false }
+	var id: u64 = 0
+	var tick: long = 0
+	for e in events {
+		if e.id<=id||e.id>big[1]||e.tick<tick||e.tick>mid[4]||e.kind==0||e.subject==0||e.intensity>1000 { return false }
+		id = e.id
+		tick = e.tick
+	}
+	var last: long = 0
+	for i in 0..attempts {
+		if rules[4*i]<=last||tried[2*i+1]==0||tried[2*i+1]>big[1]||rules[4*i+1]>mid[4] { return false }
+		last = rules[4*i]
+	}
+	return true
+}
+
+// Takes in what happened in this tick. Gives how many of the oldest events have to go for that, -1 if something is not sound.
+fn note(big: [u64], mid: [u32], events: [MindEvent], rules: [u32], tried: [u64], expected: u64, batch: [MindEvent], now: long) -> int {
+	if !sound(big, mid, events, rules, tried)||expected!=big[0]||big[0]==LAST||now<mid[4]||len(batch)>EVENTS { return -1 }
+	var last = big[1]
+	for e in batch {
+		if e.id<=last||e.tick!=now||e.subject==0||e.kind==0||e.intensity>1000 { return -1 }
+		last = e.id
+	}
+	if len(batch)==0 { return 0 }
+	big[0] += 1
+	big[1] = last
+	mid[4] = now
+	return max(len(events)+len(batch)-EVENTS, 0)
+}
+
+fn sound_rule(ids: [u32], small: [i16], targets: [u64], r: int) -> bool {
+	let w = 14*r
+	let h = 28*r
+	let first = ids[w+10]
+	let recall = small[h+24]
+	return ids[w]!=0&&ids[w+1]!=0&&ids[w+3]!=0&&ids[w+3]<=10000000&&ids[w+4]<=10000000&&small[h+10]>0&&small[h+10]<=EVENTS&&small[h+11]>=0&&small[h+11]<=1000&&small[h+12]&255<=1&&
+		targets[7*r+4]!=0&&targets[7*r+4]<=9223372036854775807&&(first<=1000000||first>=4293967296)&&recall>=-1000&&recall<=1000&&(recall==0||ids[w+11]!=0)&&small[h+25]>=-1000&&small[h+25]<=1000
+}
+
+fn _attempt(rules: [u32], rule: long) -> int {
+	var i = 0
+	while 4*i<len(rules)&&rules[4*i]<rule { i += 1 }
+	return i
+}
+
+// The best story now. `admit` gives for a rule and an event (rule*256+event, places) how the two are to each other, -1000 to 1000, or DENIED. `out`: places
+// of the rule and the event, the score, the work.
+fn choose(big: [u64], mid: [u32], events: [MindEvent], attempts: [u32], tried: [u64], ids: [u32], words: [int], small: [i16], targets: [u64], recalls: bool, head: [u64], limits: [u32], episodes: [memories.MindEpisode], now, budget: long, admit: fn(long) -> long, out: [long]) -> int {
+	let many = len(targets)/7
+	for i in 0..4 { out[i] = 0 }
+	if !sound(big, mid, events, attempts, tried)||now<mid[4]||many>RULES||budget==0||budget>131072 { return INVALID }
+	if recalls&&(!memories.sound(head, limits, episodes, len(episodes))||u64(now)<head[4]) { return INVALID }
+	var last: long = 0
+	for r in 0..many {
+		if !sound_rule(ids, small, targets, r)||ids[14*r]<=last { return INVALID }
+		last = ids[14*r]
+	}
+	let n = len(events)
+	out[3] = 1+long(many)*(1+n*(1+n+len(episodes)))
+	if out[3]>budget { return TOO_MUCH }
+	var best = -1
+	for r in 0..many {
+		let w = 14*r
+		let h = 28*r
+		let k = _attempt(attempts, long(ids[w]))
+		let seen = 4*k<len(attempts)&&attempts[4*k]==ids[w]
+		if !seen&&len(attempts)==4*RULES||seen&&now-attempts[4*k+1]<ids[w+4] { continue }
+		let kind: long = ids[w+1]
+		let before: long = ids[w+2]
+		let window: long = ids[w+3]
+		let least = small[h+11]
+		for i in 0..n {
+			let e = events[i]
+			if e.kind!=kind||e.intensity<least||now-e.tick>window||seen&&e.id<=tried[2*k+1] { continue }
+			var count = 0
+			var preceded = before==0
+			for m in 0..i+1 {
+				let old = events[m]
+				if old.subject!=e.subject||e.tick-old.tick>window { continue }
+				if old.kind==kind&&old.intensity>=least { count += 1 }
+				if m<i&&old.kind==before { preceded = true }
+			}
+			if count<small[h+10]||!preceded { continue }
+			let relation = admit(long(r*256+i))
+			if relation==DENIED { continue }
+			if relation<-1000||relation>1000 { return INVALID }
+			var sure: long = 0
+			if recalls&&ids[w+11]!=0 {
+				for p in episodes {
+					if p.subject==e.subject&&p.topic==ids[w+11]&&p.origin!=memories.REPORTED { sure = max(sure, memories.confidence(p, long(limits[1]), limits[2]&65535, u64(now))) }
+				}
+			}
+			let score = words[w+10]+e.intensity+relation*small[h+25]/1000+sure*small[h+24]/1000
+			if best<0||score>out[2]||score==out[2]&&r==best {
+				best = r
+				out[0] = r
+				out[1] = i
+				out[2] = score
+			}
+		}
+	}
+	return best<0 ? NOTHING : CHOSEN
+}
+
+// The story was offered to the game, which may have refused it: only a new event brings it again. Gives the place of the attempt, plus 1000 if it is a new
+// one, which the caller adds; -1 if something is not sound.
+fn tried_it(big: [u64], mid: [u32], events: [MindEvent], attempts: [u32], tried: [u64], expected: u64, rule: long, event, subject, object: u64, now: long) -> int {
+	if !sound(big, mid, events, attempts, tried)||expected!=big[0]||big[0]==LAST||now<mid[4]||rule==0||event==0 { return -1 }
+	var there = false
+	for e in events { if e.id==event&&e.subject==subject&&e.object==object { there = true } }
+	if !there { return -1 }
+	let k = _attempt(attempts, rule)
+	let seen = 4*k<len(attempts)&&attempts[4*k]==rule
+	if seen {
+		if tried[2*k+1]>=event { return -1 }
+		attempts[4*k+1] = now
+		tried[2*k+1] = event
+	} else if len(attempts)==4*RULES { return -1 }
+	mid[4] = now
+	big[0] += 1
+	return seen ? k : k+1000
+}

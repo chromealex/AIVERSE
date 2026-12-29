@@ -1,0 +1,593 @@
+// How a head is given the face of a person without a change of its triangles: named controls, places that an author or a scan moves, and a
+// blend of ready faces (engine/character/vivid/HumanFaceShape.h). Places are parts of the box around the head: 0 to 1 on each axis.
+use math
+use model_draft as md
+
+extern fn tanhf(x: f32) -> f32
+
+value struct FaceRange {
+	low, high: f32
+}
+
+struct FaceControl {
+	key, label: str
+	range: FaceRange
+}
+
+fn _control(key, label: str, most: f32) -> FaceControl = FaceControl { key, label, range: FaceRange { low: -most, high: most } }
+
+const _WIDTH = 0
+const _HEIGHT = 1
+const _JAW_WIDTH = 2
+const _CHIN_LENGTH = 3
+const _CHIN_FORWARD = 4
+const _CHEEK_WIDTH = 5
+const _CHEEK_FORWARD = 6
+const _NOSE_WIDTH = 7
+const _NOSE_LENGTH = 8
+const _NOSE_FORWARD = 9
+const _MOUTH_WIDTH = 10
+const _MOUTH_HEIGHT = 11
+const _LIP_VOLUME = 12
+const _EYE_SPACING = 13
+const _EYE_HEIGHT = 14
+const _BROW_HEIGHT = 15
+const _NOSE_BRIDGE = 16
+const _NOSE_TIP = 17
+const _BROW_FORWARD = 18
+const _CHIN_WIDTH = 19
+const _LID_OPENING = 20
+const _SOCKET_DEPTH = 21
+const _NOSTRIL_WIDTH = 22
+const _UPPER_LIP = 23
+const _LOWER_LIP = 24
+const _FOREHEAD = 25
+const _EAR_WIDTH = 26
+const CONTROLS = 27
+
+// In the order of the numbers above.
+fn controls() -> [FaceControl] {
+	return [
+		_control("width", "Ширина лица", 0.3), _control("height", "Высота лица", 0.25), _control("jawWidth", "Ширина челюсти", 0.3),
+		_control("chinLength", "Длина подбородка", 0.2), _control("chinForward", "Выступ подбородка", 0.2), _control("cheekWidth", "Ширина скул", 0.25),
+		_control("cheekForward", "Выступ скул", 0.15), _control("noseWidth", "Ширина носа", 0.3), _control("noseLength", "Длина носа", 0.2),
+		_control("noseForward", "Выступ носа", 0.15), _control("mouthWidth", "Ширина рта", 0.25), _control("mouthHeight", "Положение рта", 0.12),
+		_control("lipVolume", "Объём губ", 0.1), _control("eyeSpacing", "Расстояние между глазами", 0.15), _control("eyeHeight", "Положение глаз", 0.12),
+		_control("browHeight", "Высота бровей", 0.15), _control("noseBridge", "Переносица", 0.045), _control("noseTip", "Кончик носа", 0.035),
+		_control("browForward", "Выступ надбровья", 0.04), _control("chinWidth", "Ширина подбородка", 0.18), _control("lidOpening", "Раскрытие век", 0.018),
+		_control("socketDepth", "Глубина глазниц", 0.035), _control("nostrilWidth", "Крылья носа", 0.2),
+		_control("upperLip", "Высота верхней губы", 0.018), _control("lowerLip", "Высота нижней губы", 0.018), _control("forehead", "Форма лба", 0.15),
+		_control("earWidth", "Положение ушей", 0.2)
+	]
+}
+
+// Triangles of a mesh: a place in the list of corners. `spot`: the matrix that puts it there, or the first one of its joints if it has `joints`.
+// `box`: it counts for the box around the head.
+value struct FaceSpan {
+	first, count, spot, joints, box: int
+}
+
+value struct FacePoint {
+	vertex: int
+	bind: mat4
+}
+
+// A place that is moved, and what is around it with it.
+value struct FaceMove {
+	from, by: vec3
+	radius, weight: f32
+}
+
+// How ways and normals at a vertex turn when the face changes.
+value struct FaceTurn {
+	x, y, z, nx, ny, nz: vec3
+	on: int
+}
+
+// What a target adds at a vertex.
+value struct FaceWay {
+	by, normal: vec3
+}
+
+value struct FaceCorners {
+	a, b, c: vec3
+}
+
+value struct FaceTouch {
+	point, normal: vec3
+	distance: f32
+	found: int
+}
+
+value struct FaceFit {
+	from, to: vec3
+}
+
+const FINE = 0
+const LOOSE = 1 // a vertex that no joint holds
+const STRANGE = 2 // a number of a vertex or a joint that is not there
+const EMPTY = 3
+const FLAT = 4
+const LARGE = 5
+
+struct FaceSurface {
+	points: [FacePoint]
+	low, high: vec3
+	fault: int
+}
+
+fn _unit(a: vec3) -> vec3 {
+	let far = sqrt(_dot(a, a))
+	return far>f32(0.00000001) ? a*(f32(1.0)/far) : vec3(0.0, 1.0, 0.0)
+}
+
+fn _dot(a, b: vec3) -> f32 = a.x*b.x+a.y*b.y+a.z*b.z
+
+fn _cross(a, b: vec3) -> vec3 = vec3(a.y*b.z-a.z*b.y, a.z*b.x-a.x*b.z, a.x*b.y-a.y*b.x)
+
+fn _less(a, b: f32) -> f32 = a<b ? a : b
+fn _more(a, b: f32) -> f32 = a>b ? a : b
+fn _least(a, b: vec3) -> vec3 = vec3(_less(a.x, b.x), _less(a.y, b.y), _less(a.z, b.z))
+fn _most(a, b: vec3) -> vec3 = vec3(_more(a.x, b.x), _more(a.y, b.y), _more(a.z, b.z))
+
+fn _place(v: md.DraftVertex) -> vec3 = vec3(v.x, v.y, v.z)
+
+// `m` and a share of `b`.
+fn _with(m, b: mat4, w, total: f32) -> mat4 = mat4(m[0]+b[0]*w/total, m[1]+b[1]*w/total, m[2]+b[2]*w/total, m[3]+b[3]*w/total)
+
+// Each vertex of the parts once, with the matrix that puts it into the world.
+fn surface(vertices: [md.DraftVertex], indices: [int], spans: [FaceSpan], spots: [mat4]) -> FaceSurface {
+	let points: [FacePoint] = []
+	var low = vec3(f32(1e30), f32(1e30), f32(1e30))
+	var high = low*f32(-1.0)
+	var fault = FINE
+	let seen: [u8] = array(len(vertices), 0)
+	for p in spans {
+		if p.first<0||p.count<0||p.first>len(indices)-p.count { fault = STRANGE }
+		if fault!=FINE { break }
+		for i in p.first..p.first+p.count {
+			let v = indices[i]
+			if v<0||v>=len(vertices) {
+				fault = STRANGE
+				break
+			}
+			if seen[v]!=0 { continue }
+			seen[v] = 1
+			var bind = spots[p.spot]
+			if p.joints>0 {
+				bind = mat4(0.0)
+				let hold = vertices[v].weights
+				let total = f32((hold&255)+(hold>>8&255)+(hold>>16&255)+(hold>>24&255))
+				if total<=f32(0.0) { fault = LOOSE }
+				for k in 0..4 {
+					let w = hold>>(8*k)&255
+					if w==0 { continue }
+					let j = vertices[v].joints>>(8*k)&255
+					if j>=p.joints {
+						fault = STRANGE
+						break
+					}
+					let b = spots[p.spot+j]
+					bind = _with(bind, b, f32(w), total)
+				}
+				if fault!=FINE { break }
+			}
+			if p.box!=0 {
+				let at = md.point(bind, _place(vertices[v]))
+				low = _least(low, at)
+				high = _most(high, at)
+			}
+			push(points, FacePoint { vertex: v, bind })
+		}
+	}
+	if len(points)==0&&fault==FINE { fault = EMPTY }
+	return FaceSurface { points, low, high, fault }
+}
+
+fn _flat(s: FaceSurface) -> bool {
+	let e = s.high-s.low
+	return !(e.x>f32(1e-5)&&e.y>f32(1e-5)&&e.z>f32(1e-5))
+}
+
+fn _part(p: vec3, s: FaceSurface) -> vec3 {
+	return vec3((p.x-s.low.x)/(s.high.x-s.low.x), (p.y-s.low.y)/(s.high.y-s.low.y), (p.z-s.low.z)/(s.high.z-s.low.z))
+}
+
+// ---- the change of a face ----
+
+// What has to be known about the controls: most of them are 0 and cost nothing then.
+value struct _Wish {
+	jaw, cheek, nose, mouth, eye, chin, chin_far, brow, forehead, ears, bridge, tip, ridge, chin_width, nostril, upper, lower, moves, head: bool
+}
+
+fn _wish(v: [f32], moves: int, head: bool) -> _Wish {
+	let zero: f32 = 0.0
+	let lips = v[_UPPER_LIP]!=zero||v[_LOWER_LIP]!=zero
+	return _Wish {
+		jaw: v[_JAW_WIDTH]!=zero, cheek: v[_CHEEK_WIDTH]!=zero||v[_CHEEK_FORWARD]!=zero
+		nose: v[_NOSE_WIDTH]!=zero||v[_NOSE_LENGTH]!=zero||v[_NOSE_FORWARD]!=zero
+		mouth: v[_MOUTH_WIDTH]!=zero||v[_MOUTH_HEIGHT]!=zero||v[_LIP_VOLUME]!=zero||lips
+		eye: v[_EYE_HEIGHT]!=zero||v[_EYE_SPACING]!=zero||v[_LID_OPENING]!=zero||v[_SOCKET_DEPTH]!=zero
+		chin: v[_CHIN_LENGTH]!=zero, chin_far: v[_CHIN_FORWARD]!=zero, brow: v[_BROW_HEIGHT]!=zero, forehead: v[_FOREHEAD]!=zero
+		ears: v[_EAR_WIDTH]!=zero, bridge: v[_NOSE_BRIDGE]!=zero, tip: v[_NOSE_TIP]!=zero, ridge: v[_BROW_FORWARD]!=zero
+		chin_width: v[_CHIN_WIDTH]!=zero, nostril: v[_NOSTRIL_WIDTH]!=zero, upper: v[_UPPER_LIP]!=zero, lower: v[_LOWER_LIP]!=zero
+		moves: moves>0, head
+	}
+}
+
+fn _bell(v, middle, width: f32) -> f32 {
+	let t = (v-middle)/width
+	return math.expf(-t*t)
+}
+
+fn _bell_if(on: bool, v, middle, width: f32) -> f32 = on ? _bell(v, middle, width) : f32(0.0)
+
+// Where a place in the world goes.
+fn _moved(p: vec3, s: FaceSurface, w: _Wish, v: [f32], moves: [FaceMove]) -> vec3 {
+	let q = _part(p, s)
+	let zero: f32 = 0.0
+	let one: f32 = 1.0
+	let x = q.x-f32(0.5)
+	let y = q.y
+	let ax = abs(x)
+	let front = min(max((q.z-f32(0.25))*f32(2.0), zero), one)
+	let t = min(max((y-f32(0.15))/f32(0.30), zero), one)
+	let face = t*t*(f32(3.0)-f32(2.0)*t) // nothing moves at the neck, and there is no crease above the collar
+	let jaw = _bell_if(w.jaw, y, 0.30, 0.15)
+	let cheek = _bell_if(w.cheek, y, 0.55, 0.13)
+	let nose = w.nose ? _bell(x, 0.0, 0.12)*_bell(y, 0.53, 0.15)*front : zero
+	let mouth = w.mouth ? _bell(x, 0.0, 0.20)*_bell(y, 0.37, 0.07)*front : zero
+	let eye = w.eye ? _bell(ax, 0.19, 0.10)*_bell(y, 0.65, 0.10)*front : zero
+	var rx = q.x
+	var ry = q.y
+	var rz = q.z
+	rx += face*x*(
+		v[_WIDTH]+v[_JAW_WIDTH]*jaw+v[_CHEEK_WIDTH]*cheek+v[_NOSE_WIDTH]*nose+v[_MOUTH_WIDTH]*mouth+v[_EAR_WIDTH]*_bell_if(w.ears, ax, 0.44, 0.10)
+	)
+	ry += face*(
+		(y-f32(0.5))*v[_HEIGHT]-v[_CHIN_LENGTH]*_bell_if(w.chin, y, 0.23, 0.09)+v[_NOSE_LENGTH]*nose+v[_MOUTH_HEIGHT]*mouth+v[_EYE_HEIGHT]*eye+
+		v[_BROW_HEIGHT]*_bell_if(w.brow, y, 0.74, 0.07)*front
+	)
+	rx += face*(x<zero ? -one : one)*v[_EYE_SPACING]*eye
+	rz += face*(
+		v[_CHIN_FORWARD]*_bell_if(w.chin_far, y, 0.23, 0.10)*front+v[_CHEEK_FORWARD]*cheek*front+v[_NOSE_FORWARD]*nose+v[_LIP_VOLUME]*mouth+
+		v[_FOREHEAD]*_bell_if(w.forehead, y, 0.85, 0.13)*front
+	)
+	let bridge = w.bridge ? _bell(x, 0.0, 0.075)*_bell(y, 0.62, 0.085) : zero
+	let tip = w.tip ? _bell(x, 0.0, 0.085)*_bell(y, 0.49, 0.065) : zero
+	let ridge = w.ridge ? _bell(ax, 0.18, 0.145)*_bell(y, 0.735, 0.065) : zero
+	rz += front*face*(v[_NOSE_BRIDGE]*bridge+v[_BROW_FORWARD]*ridge)
+	ry += front*face*v[_NOSE_TIP]*tip
+	if w.chin_width { rx += front*face*x*v[_CHIN_WIDTH]*_bell(x, 0.0, 0.21)*_bell(y, 0.25, 0.085) }
+	if v[_LID_OPENING]!=zero { ry += front*face*v[_LID_OPENING]*eye*tanhf((y-f32(0.65))/f32(0.035)) }
+	rz -= face*v[_SOCKET_DEPTH]*eye
+	if w.nostril { rx += front*face*x*v[_NOSTRIL_WIDTH]*_bell(y, 0.47, 0.045)*_bell(ax, 0.085, 0.045) }
+	ry += mouth*(v[_UPPER_LIP]*_bell_if(w.upper, y, 0.39, 0.022)-v[_LOWER_LIP]*_bell_if(w.lower, y, 0.34, 0.023))
+	if w.moves {
+		var by = vec3(0.0, 0.0, 0.0)
+		var weight = zero
+		for m in moves {
+			let off = q-m.from
+			let far = _dot(off, off)
+			if far>m.radius*m.radius*f32(1.001) { continue }
+			let d = sqrt(far)/m.radius
+			if d<one {
+				let k = (one-d)*(one-d)*(one+f32(2.0)*d)*m.weight
+				by = by+m.by*k
+				weight += k
+			}
+		}
+		// the edge to the neck stays where it is, however large a brush is
+		let k = (w.head ? face : one)/max(one, weight)
+		rx += by.x*k
+		ry += by.y*k
+		rz += by.z*k
+	}
+	let e = s.high-s.low
+	return vec3(s.low.x+rx*e.x, s.low.y+ry*e.y, s.low.z+rz*e.z)
+}
+
+// Changes the vertices in place; `turns` has room for each. `head`: the head of the library, whose neck stays.
+fn form(
+	vertices: [md.DraftVertex], indices: [int], spans: [FaceSpan], spots: [mat4], values: [f32], moves: [FaceMove], head: bool, turns: [FaceTurn]
+) -> int {
+	let s = surface(vertices, indices, spans, spots)
+	if s.fault!=FINE { return s.fault }
+	if _flat(s) { return FLAT }
+	let w = _wish(values, len(moves), head)
+	let step = (s.high.y-s.low.y)*f32(0.0001)
+	let k = f32(1.0)/step
+	for point in s.points {
+		let v = vertices[point.vertex]
+		let bind = point.bind
+		let p = md.point(bind, _place(v))
+		let q = _moved(p, s, w, values, moves)
+		let x = (_moved(p+md.direction(bind, vec3(1.0, 0.0, 0.0))*step, s, w, values, moves)-q)*k
+		let y = (_moved(p+md.direction(bind, vec3(0.0, 1.0, 0.0))*step, s, w, values, moves)-q)*k
+		let z = (_moved(p+md.direction(bind, vec3(0.0, 0.0, 1.0))*step, s, w, values, moves)-q)*k
+		let local = mat4(vec4(x, 0.0), vec4(y, 0.0), vec4(z, 0.0), vec4(0.0, 0.0, 0.0, 1.0))
+		let back = md.inverse(bind)
+		let turn = back*local
+		let normals = md.for_normals(turn)
+		let at = md.point(back, q)
+		let n = _unit(md.direction(normals, vec3(v.nx, v.ny, v.nz)))
+		let t = _unit(md.direction(turn, vec3(v.tx, v.ty, v.tz)))
+		vertices[point.vertex].x = at.x
+		vertices[point.vertex].y = at.y
+		vertices[point.vertex].z = at.z
+		vertices[point.vertex].nx = n.x
+		vertices[point.vertex].ny = n.y
+		vertices[point.vertex].nz = n.z
+		vertices[point.vertex].tx = t.x
+		vertices[point.vertex].ty = t.y
+		vertices[point.vertex].tz = t.z
+		turns[point.vertex] = FaceTurn {
+			x: turn[0].xyz, y: turn[1].xyz, z: turn[2].xyz, nx: normals[0].xyz, ny: normals[1].xyz, nz: normals[2].xyz, on: 1
+		}
+	}
+	return FINE
+}
+
+// The same for what expressions add: `count` ways for each target.
+fn form_targets(turns: [FaceTurn], first, count: int, ways: [FaceWay]) {
+	for target in 0..len(ways)/count {
+		for i in 0..count {
+			let t = turns[first+i]
+			if t.on==0 { continue }
+			let d = ways[target*count+i]
+			ways[target*count+i] = FaceWay { by: t.x*d.by.x+t.y*d.by.y+t.z*d.by.z, normal: t.nx*d.normal.x+t.ny*d.normal.y+t.nz*d.normal.z }
+		}
+	}
+}
+
+// ---- a blend of ready faces ----
+
+fn _good(x: f32) -> bool = x-x==f32(0.0)
+
+// Adds `weights` of the targets to a part. `eyes`: the eyes of the library of heads, whose two irises lie apart in the picture. False when
+// the result makes no sense or a vertex is taken a second time.
+fn blend(vertices: [md.DraftVertex], first, count: int, targets: [int], weights: [f32], ways: [FaceWay], taken: [u8], eyes: bool) -> bool {
+	for i in 0..count {
+		let id = first+i
+		if id>=len(vertices)||taken[id]!=0 { return false }
+		taken[id] = 1
+		var v = vertices[id]
+		// the right iris is turned onto the left one; the clear cornea in the upper corner stays
+		if eyes&&v.x<f32(0.0)&&v.v<f32(0.6) {
+			v.u = f32(1.0)-v.u
+			v.v = f32(1.0)-v.v
+		}
+		var at = _place(v)
+		var n = vec3(v.nx, v.ny, v.nz)
+		for k in 0..len(targets) {
+			let d = ways[targets[k]*count+i]
+			at = at+d.by*weights[k]
+			n = n+d.normal*weights[k]
+		}
+		let long2 = _dot(n, n)
+		if !_good(_dot(at, at))||!_good(long2)||long2<=f32(1e-12) { return false }
+		n = _unit(n)
+		v.x = at.x
+		v.y = at.y
+		v.z = at.z
+		v.nx = n.x
+		v.ny = n.y
+		v.nz = n.z
+		var t = vec3(v.tx, v.ty, v.tz)
+		t = t-n*_dot(n, t)
+		if _dot(t, t)>f32(1e-12) {
+			t = _unit(t)
+			v.tx = t.x
+			v.ty = t.y
+			v.tz = t.z
+		}
+		vertices[id] = v
+	}
+	return true
+}
+
+value struct _Shell {
+	a, b, c: int
+	inverse: f32
+}
+
+// An eye has an iris that lies deep and a clear shell over it. The iris takes the smooth normals of the shell in front of it.
+fn cornea(vertices: [md.DraftVertex], indices: [int], first_index, corners, first, count: int) {
+	if first_index>len(indices)-corners { return }
+	let end = first+count
+	let shell: [_Shell] = []
+	for part in 0..corners/3 {
+		let k = first_index+3*part
+		var clear = true
+		for i in k..k+3 {
+			let p = indices[i]
+			clear = clear&&p>=first&&p<end&&vertices[p].u>f32(0.9)&&vertices[p].v>f32(0.9)&&vertices[p].nz>f32(0.35)
+		}
+		if !clear { continue }
+		let a = vertices[indices[k]]
+		let b = vertices[indices[k+1]]
+		let c = vertices[indices[k+2]]
+		let det = (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x)
+		if abs(det)>f32(1e-12) { push(shell, _Shell { a: indices[k], b: indices[k+1], c: indices[k+2], inverse: f32(1.0)/det }) }
+	}
+	if len(shell)==0 { return }
+	for i in first..end {
+		let p = vertices[i]
+		let x = p.u-f32(0.294)
+		let y = p.v-f32(0.703)
+		let r = sqrt(x*x+y*y)
+		if r>=f32(0.15)||p.nz<=f32(0.0) { continue }
+		for t in shell {
+			let a = vertices[t.a]
+			let b = vertices[t.b]
+			let c = vertices[t.c]
+			let u = _place(b)-_place(a)
+			let v = _place(c)-_place(a)
+			let q = _place(p)-_place(a)
+			let s = (q.x*v.y-q.y*v.x)*t.inverse
+			let w = (u.x*q.y-u.y*q.x)*t.inverse
+			if s<f32(0.0)||w<f32(0.0)||s+w>f32(1.0)||q.z>=s*u.z+w*v.z { continue }
+			let outer = _unit(vec3(a.nx, a.ny, a.nz)*(f32(1.0)-s-w)+vec3(b.nx, b.ny, b.nz)*s+vec3(c.nx, c.ny, c.nz)*w)
+			let k = min(max((f32(0.15)-r)/f32(0.05), f32(0.0)), f32(1.0))
+			let n = vec3(p.nx, p.ny, p.nz)
+			let normal = _unit(n+(outer-n)*(k*k*(f32(3.0)-f32(2.0)*k)))
+			let axis = vec3(p.tx, p.ty, p.tz)
+			let along = axis-normal*_dot(axis, normal)
+			if _dot(along, along)>f32(1e-12) {
+				let one = _unit(along)
+				vertices[i].tx = one.x
+				vertices[i].ty = one.y
+				vertices[i].tz = one.z
+				vertices[i].nx = normal.x
+				vertices[i].ny = normal.y
+				vertices[i].nz = normal.z
+			}
+			break
+		}
+	}
+}
+
+// ---- places on a face ----
+
+struct FaceBoard {
+	corners: [vec3] // three for each triangle, in the world
+	low, high: vec3
+	fault: int
+}
+
+// The triangles to point at.
+fn board(vertices: [md.DraftVertex], indices: [int], spans: [FaceSpan], spots: [mat4]) -> FaceBoard {
+	let s = surface(vertices, indices, spans, spots)
+	let corners: [vec3] = []
+	let fault = s.fault!=FINE ? s.fault : _flat(s) ? FLAT : FINE
+	if fault!=FINE { return FaceBoard { corners, low: s.low, high: s.high, fault } }
+	let places = array(len(vertices), vec3(0.0, 0.0, 0.0))
+	for p in s.points { places[p.vertex] = md.point(p.bind, _place(vertices[p.vertex])) }
+	for p in spans {
+		for i in 0..p.count/3*3 { push(corners, places[indices[p.first+i]]) }
+	}
+	return FaceBoard { corners, low: s.low, high: s.high, fault }
+}
+
+// The first triangle on a way; its place and normal as parts of the box.
+fn touch(corners: [FaceCorners], low, high, from, way: vec3) -> FaceTouch {
+	let along = way*(f32(1.0)/sqrt(_dot(way, way)))
+	var best: f32 = 1e30
+	var found = -1
+	for i in 0..len(corners) {
+		let t3 = corners[i]
+		let a = t3.a
+		let e1 = t3.b-a
+		let e2 = t3.c-a
+		let q = _cross(along, e2)
+		let det = _dot(e1, q)
+		if abs(det)<f32(1e-12) { continue }
+		let inverse = f32(1.0)/det
+		let t = from-a
+		let u = _dot(t, q)*inverse
+		if u<f32(0.0)||u>f32(1.0) { continue }
+		let r = _cross(t, e1)
+		let v = _dot(along, r)*inverse
+		if v<f32(0.0)||u+v>f32(1.0) { continue }
+		let d = _dot(e2, r)*inverse
+		if d>f32(0.0)&&d<best {
+			best = d
+			found = i
+		}
+	}
+	if found<0 { return FaceTouch { point: from, normal: way, distance: 0.0, found: 0 } }
+	let t = corners[found]
+	var normal = _cross(t.b-t.a, t.c-t.a)
+	if _dot(normal, along)>f32(0.0) { normal = normal*f32(-1.0) }
+	let e = high-low
+	let at = from+along*best
+	let n = vec3(normal.x*e.x, normal.y*e.y, normal.z*e.z)
+	let far = sqrt(_dot(n, n))
+	return FaceTouch {
+		point: vec3((at.x-low.x)/e.x, (at.y-low.y)/e.y, (at.z-low.z)/e.z)
+		normal: far>f32(1e-12) ? n*(f32(1.0)/far) : vec3(0.0, 0.0, 1.0), distance: best, found: 1
+	}
+}
+
+// The vertex of the skin nearest to a place seen from the front, or below 0: -1 without one, else less by the fault. `skin` marks its vertices.
+fn skin_at(vertices: [md.DraftVertex], indices: [int], spans: [FaceSpan], spots: [mat4], skin: [u8], x, y: f32) -> int {
+	let s = surface(vertices, indices, spans, spots)
+	if s.fault!=FINE { return -1-s.fault }
+	if _flat(s) { return -1-FLAT }
+	var best: f32 = 1e30
+	var found = -1
+	for p in s.points {
+		if skin[p.vertex]==0 { continue }
+		let q = _part(md.point(p.bind, _place(vertices[p.vertex])), s)
+		let dx = q.x-x
+		let dy = q.y-y
+		let behind = max(f32(0.0), f32(0.75)-q.z)
+		let score = dx*dx+dy*dy+behind*behind*f32(0.5)
+		if score<best {
+			best = score
+			found = p.vertex
+		}
+	}
+	return found
+}
+
+// Up to 128 places of a head and the nearest ones of a scan that lies over it, no farther than `most`.
+fn fit(head: FaceSurface, vertices: [md.DraftVertex], scan: [vec3], most: f32) -> [FaceFit] {
+	let out: [FaceFit] = []
+	let step = max(1, (len(head.points)+127)/128)
+	for i in 0..(len(head.points)+step-1)/step {
+		let from = head.points[i*step]
+		let p = md.point(from.bind, _place(vertices[from.vertex]))
+		var best = most*most
+		var found = -1
+		for k in 0..len(scan) {
+			let d = scan[k]-p
+			let far = _dot(d, d)
+			if far<best {
+				best = far
+				found = k
+			}
+		}
+		if found>=0 { push(out, FaceFit { from: _part(p, head), to: _part(scan[found], head) }) }
+	}
+	return out
+}
+
+// The same for two models; `fault` gets what is wrong with them.
+fn fit_scan(
+	vertices: [md.DraftVertex], indices: [int], spans: [FaceSpan], spots: [mat4], scan: [md.DraftVertex], scan_indices: [int], scan_spans: [FaceSpan],
+	scan_spots: [mat4], most: f32, fault: [int]
+) -> [FaceFit] {
+	let head = surface(vertices, indices, spans, spots)
+	let other = surface(scan, scan_indices, scan_spans, scan_spots)
+	fault[0] = head.fault!=FINE ? head.fault : other.fault!=FINE ? other.fault : _flat(head) ? FLAT : len(other.points)>1000000 ? LARGE : FINE
+	if fault[0]!=FINE { return [] }
+	return fit(head, vertices, map(other.points, p => md.point(p.bind, _place(scan[p.vertex]))), most)
+}
+
+// A ball of vertices around the middle, one matrix.
+fn _ball(n: int) -> [md.DraftVertex] {
+	let out: [md.DraftVertex] = []
+	for i in 0..n {
+		let y = f32(1.0)-f32(2.0)*f32(i)/f32(n-1)
+		let r = sqrt(max(f32(0.0), f32(1.0)-y*y))
+		let x = r*math.cosf(f32(2.4)*f32(i))
+		let z = r*math.sinf(f32(2.4)*f32(i))
+		push(out, md.DraftVertex { x, y, z, nx: x, ny: y, nz: z, u: 0.0, v: 0.0, tx: 1.0, ty: 0.0, tz: 0.0, tw: 1.0, colour: 0, joints: 0, weights: 255 })
+	}
+	return out
+}
+
+test "a face is pulled at a place" {
+	let ball = _ball(300)
+	let corners = map(ball, v => 0)
+	for i in 0..len(corners) { corners[i] = i }
+	let spans = [FaceSpan { first: 0, count: 300, spot: 0, joints: 1, box: 1 }]
+	let values: [f32] = array(CONTROLS, 0.0)
+	let turns = map(ball, v => FaceTurn { x: vec3(0.0, 0.0, 0.0), y: vec3(0.0, 0.0, 0.0), z: vec3(0.0, 0.0, 0.0), nx: vec3(0.0, 0.0, 0.0), ny: vec3(0.0, 0.0, 0.0), nz: vec3(0.0, 0.0, 0.0), on: 0 })
+	let before = ball[150]
+	let from = vec3(before.x*f32(0.5)+f32(0.5), before.y*f32(0.5)+f32(0.5), before.z*f32(0.5)+f32(0.5))
+	assert form(ball, corners, spans, [mat4(1.0)], values, [FaceMove { from, by: vec3(0.1, 0.0, 0.0), radius: 0.3, weight: 1.0 }], false, turns)==FINE
+	assert turns[150].on==1&&abs(ball[150].x-before.x-f32(0.2))<f32(0.01)&&abs(ball[0].x)<f32(0.0001)
+	assert surface(ball, corners, [FaceSpan { first: 0, count: 301, spot: 0, joints: 1, box: 1 }], [mat4(1.0)]).fault==STRANGE
+}

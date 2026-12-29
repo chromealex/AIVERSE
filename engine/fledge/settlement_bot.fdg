@@ -1,0 +1,211 @@
+// A bot that keeps a settlement going (engine/toolkit/fledge/Colony.h): it gives the same commands as a player. Rules by importance, then by id;
+// each has conditions and says what to do when all of them hold.
+use settlement as town
+
+// What a condition looks at
+const STOCK_EACH = 0 // thousandths of the resource `ref` for each of the folk
+const STOCK = 1
+const NO_POWER = 2
+const COLD = 3
+const NEED_LOW = 4 // how many of the folk
+const STATIONS = 5
+const OPEN_JOBS = 6
+const ALARMS = 7
+const FOLK = 8
+const CUSTOM = 9
+
+// What a rule does
+const BUILD = 0
+const BILL = 1
+const GATHER = 2
+const PRIORITY = 3
+
+value struct SettleRule {
+	id, priority, ref, value, pile, most_open, cooldown: long
+	from, count, action: int // its conditions
+}
+
+struct Plan {
+	interval, most: long // ticks between plans, commands in one
+	rules: [SettleRule]
+	when: [long] // what (its lowest byte), ref, whether below (its lowest byte), threshold
+}
+
+struct Seen {
+	no_power, cold: long
+	nodes: [long] // gather, node, amount
+	custom: [long] // pairs
+}
+
+value struct SettleMind {
+	last_plan, next_seq, last_tick: long
+	planned, started: bool
+}
+
+// `ids` has those of the trades, recipes, plans and gathers, `ends` where each kind ends.
+fn fault(p: Plan, ids: [long], ends: [int]) -> str {
+	if p.interval<1||p.interval>10000000 { return "planner.intervalTicks: 1..10000000" }
+	if p.most<1||p.most>256 { return "planner.maxCommands: 1..256" }
+	if len(p.rules)>1024 { return "planner.rules: at most 1024" }
+	for r in p.rules {
+		if r.id<=0||r.count>16||r.most_open<1||r.most_open>1024||r.cooldown<0||r.cooldown>100000000||r.priority< -1000000||r.priority>1000000 { return $"planner.rule {r.id}: invalid id/limits" }
+		for k in r.from..r.from+r.count { if p.when[4*k]&255>CUSTOM { return $"planner.rule {r.id}: unknown metric" } }
+		if r.action==BUILD {
+			if town.place(ids, ends[1], ends[2], r.ref)<0||r.pile<=0 { return $"planner.rule {r.id}: unknown blueprint or missing stockpile" }
+		} else if r.action==BILL {
+			if town.place(ids, ends[0], ends[1], r.ref)<0||r.value<0 { return $"planner.rule {r.id}: unknown recipe" }
+		} else if r.action==GATHER {
+			if town.place(ids, ends[2], ends[3], r.ref)<0||r.pile<=0 { return $"planner.rule {r.id}: unknown gather or missing stockpile" }
+		} else if r.action==PRIORITY {
+			if town.place(ids, 0, ends[0], r.ref)<0||r.value<0||r.value>4 { return $"planner.rule {r.id}: unknown work type or priority" }
+		} else { return $"planner.rule {r.id}: unknown action" }
+	}
+	for i in 1..len(p.rules) { for k in 0..i { if p.rules[i].id==p.rules[k].id { return "planner.rules: duplicate id" } } }
+	return ""
+}
+
+fn valid(m: SettleMind, ready: [long]) -> bool {
+	if m.next_seq<1||m.last_plan<0||m.last_tick<0||len(ready)>2048 { return false }
+	for i in 0..len(ready)/2 { if ready[2*i]<=0||ready[2*i+1]<0 { return false } }
+	return true
+}
+
+fn _stock(s: town.State, resource: long) -> long {
+	var n: long = 0
+	for p in s.piles {
+		let i = town.fact(s.facts, p.stock, p.stock_count, resource)
+		if i>=0 { n += s.facts[i] }
+	}
+	return n
+}
+
+fn metric(l: town.Laws, s: town.State, f: Seen, what: int, ref: long) -> long {
+	if what==STOCK_EACH { return _stock(s, ref)*1000/max(1, len(s.folk)) }
+	if what==STOCK { return _stock(s, ref) }
+	if what==NO_POWER { return f.no_power }
+	if what==COLD { return f.cold }
+	if what==NEED_LOW {
+		for n in l.needs {
+			if n.id!=ref { continue }
+			return count(s.folk, c => _low(s, c, n))
+		}
+		return 0
+	}
+	if what==STATIONS { return count(s.stations, w => w.kind==ref) }
+	if what==OPEN_JOBS { return count(s.jobs, j => j.kind==ref) }
+	if what==ALARMS { return len(s.alarms) }
+	if what==FOLK { return len(s.folk) }
+	let i = what==CUSTOM ? town.fact(f.custom, 0, len(f.custom)/2, ref) : -1
+	return i<0 ? 0 : f.custom[i]
+}
+
+fn _low(s: town.State, c: town.SettleFolk, n: town.SettleNeed) -> bool {
+	let i = town.fact(s.facts, c.needs, c.need_count, n.id)
+	return i>=0&&s.facts[i]<=n.low
+}
+
+fn _open(s: town.State, kind: int, ref: long) -> int = count(s.jobs, j => j.kind==kind&&j.ref==ref)
+
+// Whether a pile has the price of a plan free.
+fn _affords(l: town.Laws, s: town.State, at: long, plan: town.SettlePlan) -> bool {
+	let i = town.pile(s.piles, at)
+	if i<0 { return false }
+	let p = s.piles[i]
+	for k in 0..plan.count {
+		let resource = l.pairs[plan.from+2*k]
+		let have = town.fact(s.facts, p.stock, p.stock_count, resource)
+		var free = have<0 ? long(0) : s.facts[have]
+		for t in p.tickets..p.tickets+p.ticket_count {
+			let held = town.fact(s.facts, s.tickets[t].from, s.tickets[t].count, resource)
+			if held>=0 { free -= s.facts[held] }
+		}
+		if free<l.pairs[plan.from+2*k+1] { return false }
+	}
+	return true
+}
+
+struct _Out {
+	commands: [long] // seven numbers each, as town.Input has them
+	next: long
+}
+
+fn _give(o: _Out, kind: int, folk, target, ref, value, at: long) {
+	for n in [o.next, kind, folk, target, ref, value, at] { push(o.commands, n) }
+	o.next += 1
+}
+
+// Whether it is time for a new plan.
+fn due(p: Plan, m: SettleMind, now: long) -> bool = !m.planned||now>=m.last_plan+p.interval
+
+// A plan when it is due: the next number of a command, the number of commands and each with seven numbers, then the number of rules that
+// did something and for each its id and the tick from which it may again, or 0 without a cooldown. `ready` has pairs of a rule and that tick.
+fn plan(p: Plan, l: town.Laws, s: town.State, f: Seen, m: SettleMind, ready: [long], now: long) -> [long] {
+	let o = _Out { commands: [], next: m.next_seq }
+	let fired: [long] = []
+	let order = range(0, len(p.rules))
+	sort_by(order, i => p.rules[i].id)
+	sort_by(order, i => -p.rules[i].priority)
+	for i in order {
+		let r = p.rules[i]
+		let before = len(o.commands)
+		if before>=7*p.most { break }
+		let wait = town.fact(ready, 0, len(ready)/2, r.id)
+		if wait>=0&&now<ready[wait]||!_holds(p, l, s, f, r) { continue }
+		if r.action==BUILD {
+			if _open(s, town.BUILD, r.ref)<r.most_open&&_affords(l, s, r.pile, l.plans[_plan_at(l, r.ref)]) { _give(o, town.ORDER_BUILD, 0, 0, r.ref, 0, r.pile) }
+		} else if r.action==BILL { _bill(o, l, s, r) } else if r.action==GATHER {
+			if _open(s, town.GATHER, r.ref)>=r.most_open { continue }
+			var best = -1
+			for k in 0..len(f.nodes)/3 {
+				let amount = f.nodes[3*k+2]
+				if f.nodes[3*k]!=r.ref||amount<=0 { continue }
+				if best<0||amount>f.nodes[3*best+2]||amount==f.nodes[3*best+2]&&f.nodes[3*k+1]<f.nodes[3*best+1] { best = k }
+			}
+			if best>=0 { _give(o, town.ORDER_GATHER, 0, f.nodes[3*best+1], r.ref, 0, r.pile) }
+		} else {
+			var other: long = 0
+			for w in l.trades { if w.id==r.ref { other = w.priority } }
+			for c in s.folk {
+				if len(o.commands)>=7*p.most { break }
+				let k = town.fact(s.facts, c.wishes, c.wish_count, r.ref)
+				if (k<0 ? other : s.facts[k])!=r.value { _give(o, town.SET_PRIORITY, c.id, 0, r.ref, r.value, 0) }
+			}
+		}
+		if len(o.commands)>before {
+			push(fired, r.id)
+			push(fired, r.cooldown==0 ? 0 : now+r.cooldown)
+		}
+	}
+	let out: [long] = [o.next, len(o.commands)/7]
+	for n in o.commands { push(out, n) }
+	push(out, len(fired)/2)
+	for n in fired { push(out, n) }
+	return out
+}
+
+fn _plan_at(l: town.Laws, id: long) -> int {
+	var i = 0
+	while l.plans[i].id!=id { i++ }
+	return i
+}
+
+fn _holds(p: Plan, l: town.Laws, s: town.State, f: Seen, r: SettleRule) -> bool {
+	for k in r.from..r.from+r.count {
+		let x = metric(l, s, f, int(p.when[4*k]&255), p.when[4*k+1])
+		if (x<p.when[4*k+3])!=(p.when[4*k+2]&255!=0) { return false }
+	}
+	return true
+}
+
+// The first station that has no bill or this recipe, unless one has the bill already.
+fn _bill(o: _Out, l: town.Laws, s: town.State, r: SettleRule) {
+	var kind: long = 0
+	for a in l.recipes { if a.id==r.ref { kind = a.station } }
+	var best: long = 0
+	for w in s.stations {
+		if w.kind!=kind { continue }
+		if w.recipe==r.ref&&w.target==r.value { return }
+		if best==0&&(w.recipe==0||w.recipe==r.ref) { best = w.id }
+	}
+	if best!=0 { _give(o, town.SET_BILL, 0, best, r.ref, r.value, 0) }
+}

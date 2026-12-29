@@ -1,0 +1,227 @@
+// Power, water or gas (engine/toolkit/fledge/Colony.h): all that links join shares what it makes. Where it is not enough, storage helps out, then
+// the least important consumers go dark.
+use graphs
+
+const PRODUCER = 0
+const CONSUMER = 1
+const STORAGE = 2
+const CONDUIT = 3 // leads also when it is off
+
+const MOST: long = 1000000000000 // of any amount
+
+// Events
+const DARK = 0
+const BACK = 1
+const EMPTY = 2
+const FULL = 3
+
+// Something in the grid; in the order of the ids. `odd`: it stands under another number than its own.
+value struct PowerSpot {
+	id, medium, output, demand, priority, capacity, rate, charge, dark_until: long
+	kind: int
+	on, served, odd: bool
+}
+
+value struct PowerLink {
+	a, b: long
+	i: int // its place in a file
+}
+
+fn good(a: PowerSpot) -> bool {
+	return a.id>0&&!a.odd&&a.medium>0&&a.kind<=CONDUIT&&min(a.output, min(a.demand, min(a.capacity, min(a.rate, min(a.charge, a.dark_until)))))>=0&&
+		max(a.output, max(a.demand, max(a.capacity, a.rate)))<=MOST&&a.charge<=a.capacity&&a.priority>= -1000000&&a.priority<=1000000
+}
+
+fn _place(spots: [PowerSpot], id: long) -> int {
+	var low = 0
+	var high = len(spots)
+	while low<high {
+		let mid = (low+high)/2
+		if spots[mid].id<id { low = mid+1 } else { high = mid }
+	}
+	return low<len(spots)&&spots[low].id==id ? low : -1
+}
+
+// The places of the ends of all links, or none if something is wrong. `links`: pairs of ids, rising
+fn ends(spots: [PowerSpot], links: [long], delay, last: long) -> [int]? {
+	if len(spots)>65536||len(links)>2*262144||last<0||delay<0||delay>100000000 { return none }
+	for a in spots { if !good(a) { return none } }
+	let out = array(len(links), 0)
+	for i in 0..len(links)/2 {
+		let a = links[2*i]
+		let b = links[2*i+1]
+		if a>=b||i>0&&(a<links[2*i-2]||a==links[2*i-2]&&b<=links[2*i-1]) { return none }
+		let x = i>0&&a==links[2*i-2] ? out[2*i-2] : _place(spots, a)
+		let y = _place(spots, b)
+		if x<0||y<0||spots[x].medium!=spots[y].medium { return none }
+		out[2*i] = x
+		out[2*i+1] = y
+	}
+	return out
+}
+
+// For each spot the first one of its part of the grid.
+fn _parts(many: int, joined: [int]) -> [int] {
+	let next: [[int]] = map(array(many, 0), _ => [])
+	for i in 0..len(joined)/2 { push(next[joined[2*i]], joined[2*i+1]) }
+	return graphs.weak_components(next)??[]
+}
+
+// The parts of the grid by their first spots: the number of spots and their ids.
+fn parts(spots: [PowerSpot], joined: [int]) -> [long] {
+	let of = _parts(len(spots), joined)
+	let out: [long] = []
+	for i in 0..len(spots) {
+		if of[i]!=i { continue }
+		let at = len(out)
+		push(out, 0)
+		for k in i..len(spots) { if of[k]==i { push(out, spots[k].id) } }
+		out[at] = len(out)-at-1
+	}
+	return out
+}
+
+// One tick; the spots change in place. `factors` are pairs of a producer and the thousandths of its output that it makes now, `switches`
+// pairs of a spot and 0 or 1. The row has the number of parts and for each ten numbers (first id, medium, supply, demand, served, how many
+// dark, stored, taken, charge, capacity), the number of events and for each four (what, id, part, value), then the number of consumers with
+// power and their ids, then those without. Empty if something is wrong.
+fn step(spots: [PowerSpot], links: [long], delay, last: long, started: bool, now: long, factors, switches: [long]) -> [long] {
+	if now<0||started&&now<=last { return [] }
+	let joined = ends(spots, links, delay, last)??[-1]
+	if len(joined)==1 { return [] }
+	let many = len(spots)
+	let factor = array(many, long(1000))
+	for i in 0..len(factors)/2 {
+		let k = _place(spots, factors[2*i])
+		if k<0||factors[2*i+1]<0||factors[2*i+1]>100000 { return [] }
+		factor[k] = factors[2*i+1]
+	}
+	for i in 0..len(switches)/2 { if _place(spots, switches[2*i])<0 { return [] } }
+	for i in 0..len(switches)/2 { spots[_place(spots, switches[2*i])].on = switches[2*i+1]!=0 }
+	// The spots part by part
+	let of = _parts(many, joined)
+	let from = array(many+1, 0)
+	for k in of { from[k+1] += 1 }
+	for i in 0..many { from[i+1] += from[i] }
+	let order = array(many, 0)
+	let filled = array(many, 0)
+	for i in 0..many {
+		order[from[of[i]]+filled[of[i]]] = i
+		filled[of[i]] += 1
+	}
+	let out: [long] = [0]
+	let events: [long] = []
+	for i in 0..many {
+		if of[i]!=i { continue }
+		out[0] += 1
+		_balance(spots, order[from[i]..from[i+1]], delay, started, now, factor, out, events)
+	}
+	push(out, len(events)/4)
+	for e in events { push(out, e) }
+	for lit in [true, false] {
+		let at = len(out)
+		push(out, 0)
+		for a in spots { if a.kind==CONSUMER&&a.served==lit { push(out, a.id) } }
+		out[at] = len(out)-at-1
+	}
+	return out
+}
+
+fn _say(events: [long], what: int, id, part, value: long) {
+	push(events, what)
+	push(events, id)
+	push(events, part)
+	push(events, value)
+}
+
+fn _balance(spots: [PowerSpot], part: [int], delay: long, started: bool, now: long, factor, out, events: [long]) {
+	let id = spots[part[0]].id
+	var supply: long = 0
+	var spare: long = 0
+	var demand: long = 0
+	var served: long = 0
+	var charge: long = 0
+	var capacity: long = 0
+	var stored: long = 0
+	var taken: long = 0
+	var dark = 0
+	let consumers: [int] = []
+	for i in part {
+		let a = spots[i]
+		if a.kind==PRODUCER&&a.on { supply += a.output/1000*factor[i]+a.output%1000*factor[i]/1000 }
+		if a.kind==STORAGE&&a.on { spare += min(a.charge, a.rate) }
+		if a.kind==CONSUMER {
+			// The most important first, then in the order of the ids; there are few, and they mostly come in order.
+			var at = len(consumers)
+			push(consumers, i)
+			while at>0&&spots[consumers[at-1]].priority<a.priority {
+				consumers[at] = consumers[at-1]
+				at--
+			}
+			consumers[at] = i
+		}
+	}
+	for i in consumers {
+		let a = spots[i]
+		// A small one may still fit where a large one did not.
+		let lit = a.on&&served+a.demand<=supply+spare&&(a.served||now>=a.dark_until)
+		if a.on { demand += a.demand }
+		if lit { served += a.demand } else if a.on { dark++ }
+		if a.on&&a.served&&!lit {
+			spots[i].dark_until = now+delay
+			if started { _say(events, DARK, a.id, id, a.demand) }
+		}
+		if started&&lit&&!a.served { _say(events, BACK, a.id, id, a.demand) }
+		spots[i].served = lit
+	}
+	var need = served-supply
+	for i in part {
+		let a = spots[i]
+		if a.kind!=STORAGE||!a.on { continue }
+		var now_in = a.charge
+		if need>0 {
+			let less = min(need, min(a.charge, a.rate))
+			now_in -= less
+			need -= less
+			taken += less
+		} else {
+			let more = min(-need, min(a.capacity-a.charge, a.rate))
+			now_in += more
+			need += more
+			stored += more
+		}
+		spots[i].charge = now_in
+		if a.charge>0&&now_in==0 { _say(events, EMPTY, a.id, id, 0) }
+		if a.charge<a.capacity&&now_in==a.capacity { _say(events, FULL, a.id, id, a.capacity) }
+		charge += now_in
+		capacity += a.capacity
+	}
+	for n in [id, spots[part[0]].medium, supply, demand, served, long(dark), stored, taken, charge, capacity] { push(out, n) }
+}
+
+fn _spot(id: long, kind: int) -> PowerSpot = PowerSpot { id, medium: 1, output: 0, demand: 0, priority: 0, capacity: 0, rate: 0, charge: 0, dark_until: 0, kind, on: true, served: false, odd: false }
+
+test "a lamp goes dark before the hospital" {
+	let spots = [_spot(1, PRODUCER), _spot(2, CONSUMER), _spot(3, CONSUMER), _spot(4, STORAGE)]
+	spots[0].output = 100
+	spots[1].demand = 30
+	spots[2].demand = 60
+	spots[2].priority = 5
+	spots[3].capacity = 25
+	spots[3].rate = 10
+	let links: [long] = [1, 2, 1, 4, 2, 3]
+	let a = step(spots, links, 3, 0, false, 0, [], [])
+	assert a[0]==1&&a[5]==90&&a[7]==10&&a[11]==0
+	// At dusk the battery bridges one tick.
+	let b = step(spots, links, 3, 0, true, 1, [1, 800], [])
+	assert b[8]==10&&b[12]==EMPTY
+	let c = step(spots, links, 3, 1, true, 2, [1, 800], [])
+	assert c[12]==DARK&&c[13]==2&&c[6]==1
+	assert spots[2].served&&!spots[1].served
+	step(spots, links, 3, 2, true, 3, [], [])
+	assert !spots[1].served
+	let d = step(spots, links, 3, 3, true, 5, [], [])
+	assert spots[1].served&&d[12]==BACK
+	assert len(step(spots, links, 3, 5, true, 5, [], []))==0
+	assert len(parts(spots, ends(spots, links, 3, 5)??[]))==5
+}

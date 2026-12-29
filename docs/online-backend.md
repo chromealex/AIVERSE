@@ -148,7 +148,7 @@ player's meta profile on first use. Everything else of the meta service (economy
 6. Results: the matchmaker reads the battle servers' reports (control op `reports`). Matches with consensus or a
    server-verified result and no desync or abort are rated; others are void. Other game servers report with an authority
    credential: `POST /v1/match/<id>/result {winner}` (team number, -1 draw, 0 no result). Ratings are team Elo
-   (K 32, the formula of `engine/meta/Rating.h`); `GET /v1/ratings/<queue>` reads the player's rating.
+   (K 32, the formula of `engine/fledge/meta_rating.fdg`); `GET /v1/ratings/<queue>` reads the player's rating.
 
 The battle server's `reports` op hands each report out once, so give a battle server to one matchmaker only.
 

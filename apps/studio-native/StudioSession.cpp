@@ -5,11 +5,12 @@
 #include "engine/platform/EnhancedInputPresets.h"
 #include "StudioHierarchyGroups.h"
 #include "engine/game/Components.h"
-#include "apps/editor/core/BuildFixes.h"
 #include "StudioOrientedCollider.h"
 #include "StudioEntityNesting.h"
-#include "nemilib/world/EvolveAreaScaleMath.h"
+#include "apps/editor/fledge/AreaEdit.h"
 #include <regex>
+#include "apps/editor/fledge/EditorOps.h"
+#include "apps/editor/core/BuildFixes.h"
 #include "apps/editor/core/GraphAssetTransaction.h"
 #include <fstream>
 #include "apps/editor/AuthoringWater.h"
@@ -1812,13 +1813,19 @@ int StudioSession::selectedEntityIndex() const {
     catch (const std::exception&) { return -1; }
 }
 namespace {
-// Build panel targets (nemibuild --target); "all" is left to the command line.
-const char* const kBuildTargets[][2] = {
-    {"macos", "macOS (.app)"}, {"ios", "iOS"}, {"android", "Android"}, {"web", "Web (HTML5)"},
-    {"windows", "Windows (.exe)"}, {"linux", "Linux"}};
-bool knownBuildTarget(const std::string& target) {
-    for (const auto& t : kBuildTargets) if (target == t[0]) return true;
-    return false;
+// What the Build window asks and shows is in apps/editor/fledge/build_window.fdg.
+Json buildWindow(const char* what,const Json& with) {
+    return Json::parse(fledge::editorOpStep("build_window",what,with.dump(-1),"{}",{}));
+}
+Json opResult(editor::Workspace& ws,const char* name,const Json& params) {
+    auto result=ws.call(name,params);
+    if(result.has("error"))throw std::runtime_error(result.getStr("error"));
+    return result;
+}
+Json manifestPatch(const std::string& path,Json value) {
+    Json patch=Json::object();
+    patch.set("path",str(path));patch.set("value",std::move(value));
+    return patch;
 }
 }
 // Publish / Build: nemibuild runs in the background through the Workspace build runner (the same
@@ -3236,451 +3243,8 @@ Json StudioSession::buildRequest(const std::string& method, const Json& params) 
     if (ws_.project.dir.empty()) throw std::runtime_error("Open a project first");
     const fs::path builds = fs::path(ws_.project.dir) / "Builds";
     const Json& manifest = ws_.project.manifest;
-    const Json& pages = manifest["atlas"]["maxPage"];
-    const bool atlasEnabled = manifest["atlas"].getBool("enable",true);
-    const auto compression = manifest["packaging"].getInt("level",0);
-    if (method == "studio.buildRemoveFileRule" || method == "studio.buildFileTextureSize" || method == "studio.buildFileExclusion" || method == "studio.buildFileCompression") {
-        const auto scope = params.getStr("scope"), target = params.getStr("target");
-        if (!knownBuildTarget(target) || (scope!="project" && scope!="target") ||
-            params.getStr("project")!=ws_.project.dir || ws_.building()) throw std::runtime_error("Build settings unavailable");
-        const auto& rules = scope=="project" ? manifest["packaging"]["files"] : manifest["packaging"]["targets"][target]["files"];
-        Json next = Json::array();
-        if (method!="studio.buildRemoveFileRule") {
-            const auto path = params.getStr("path");
-            const auto& level = params["level"];
-            if (path.empty() || path.find_first_of("*?")!=std::string::npos) throw std::runtime_error("Expected an exact file path");
-            if (method=="studio.buildFileCompression" && (!params.has("level") ||
-                (!level.isNull() && (!level.isNumber() || level.toDouble()!=std::floor(level.toDouble()) ||
-                    level.toDouble()<0 || level.toDouble()>22)))) throw std::runtime_error("Invalid file compression rule");
-            if (method=="studio.buildFileExclusion" && (params["exclude"].type()!=Json::Type::Bool ||
-                (params.getBool("exclude") && (path=="game.json" || path.rfind("engine/",0)==0 || path.rfind("_atlas/",0)==0))))
-                throw std::runtime_error("Invalid file exclusion");
-            if (!rules.isNull() && !rules.isArray()) throw std::runtime_error("Invalid file rule list");
-            size_t index = rules.size();
-            for (size_t i=0;i<rules.size();++i) if (rules[i].getStr("match")==path) index=i;
-            const bool exists = index<rules.size();
-            if ((exists ? rules[index].dump() : "")!=params.getStr("original"))
-                throw std::runtime_error("The file rule changed. Review the current rules.");
-            Json updated = exists ? rules[index] : Json::object();
-            updated.set("match",str(path));
-            if (method=="studio.buildFileTextureSize") {
-                auto ext=fs::path(path).extension().string();
-                std::transform(ext.begin(),ext.end(),ext.begin(),[](unsigned char c){return char(std::tolower(c));});
-                if (path.rfind("_atlas/",0)==0 || (ext!=".png" && ext!=".jpg" && ext!=".jpeg" && ext!=".tga" && ext!=".bmp"))
-                    throw std::runtime_error("Choose a source image");
-                const auto& size=params["size"];
-                if (!params.has("size") || (!size.isNull() && (!size.isNumber() ||
-                    (size.toDouble()!=0.25 && size.toDouble()!=0.5 && size.toDouble()!=256 &&
-                     size.toDouble()!=512 && size.toDouble()!=1024 && size.toDouble()!=2048))))
-                    throw std::runtime_error("Invalid texture size");
-                updated.erase("maxSize");
-                updated.erase("scale");
-                if (!size.isNull()) updated.set(size.toDouble()<1 ? "scale" : "maxSize",size);
-            } else if (method=="studio.buildFileExclusion") {
-                if (params.getBool("exclude")) updated.set("exclude",Json::fromBool(true));
-                else updated.erase("exclude");
-            } else if (level.isNull()) updated.erase("level");
-            else updated.set("level",level);
-            for (size_t i=0;i<rules.size();++i) {
-                if (i!=index) next.push(rules[i]);
-                else if (updated.size()>1) next.push(updated);
-            }
-            if (!exists && updated.size()>1) next.push(updated);
-        } else {
-        const auto index = params.getInt("index",-1);
-        if (!rules.isArray() || index<0 || size_t(index)>=rules.size() || rules[size_t(index)].dump()!=params.getStr("original"))
-            throw std::runtime_error("The file rule changed. Review the current rules.");
-        for (size_t i=0;i<rules.size();++i) if (i!=size_t(index)) next.push(rules[i]);
-        }
-        Json patch = Json::object();
-        patch.set("path",str(scope=="project" ? "packaging.files" : "packaging.targets."+target+".files"));
-        patch.set("value",next);
-        const auto saved = ws_.call("set_manifest",patch);
-        if (saved.has("error")) throw std::runtime_error(saved.getStr("error"));
-        return snapshot();
-    }
-    if (method == "studio.buildSplitLimit") {
-        const auto target = params.getStr("target"), field = params.getStr("field");
-        if (!knownBuildTarget(target) || ws_.building() || params.getStr("project") != ws_.project.dir ||
-            (field != "chunkSize" && field != "baseSize")) throw std::runtime_error("Build settings unavailable");
-        const auto& current = manifest["packaging"]["targets"][target];
-        if (!params.has("original") || current[field].dump() != params["original"].dump())
-            throw std::runtime_error("Package limit changed. Review the current value.");
-        const auto& limit = params["bytes"];
-        if (!params.has("bytes") || (!limit.isNull() && (!limit.isNumber() || limit.toDouble()<0 ||
-            limit.toDouble()>9007199254740991.0 || limit.toDouble()!=std::floor(limit.toDouble()) ||
-            (field=="chunkSize" && limit.toDouble()==0)))) throw std::runtime_error("Invalid package size in bytes");
-        Json next = current.isObject() ? current : Json::object();
-        if (limit.isNull()) next.erase(field);
-        else next.set(field,limit);
-        if (current[field].dump() != limit.dump()) {
-            Json patch = Json::object();
-            patch.set("path",str("packaging.targets." + target));
-            patch.set("value",next);
-            const auto saved = ws_.call("set_manifest",patch);
-            if (saved.has("error")) throw std::runtime_error(saved.getStr("error"));
-        }
-        return snapshot();
-    }
-    if (method == "studio.buildSplitMode") {
-        const auto target = params.getStr("target");
-        if (!knownBuildTarget(target) || ws_.building() || params.getStr("project") != ws_.project.dir)
-            throw std::runtime_error("Build settings unavailable");
-        const auto& current = manifest["packaging"]["targets"][target];
-        if (!params.has("original") || current["split"].dump() != params["original"].dump())
-            throw std::runtime_error("Download settings changed. Review the current mode.");
-        const auto& mode = params["mode"];
-        if (!params.has("mode") || (!mode.isNull() && mode.type() != Json::Type::Bool))
-            throw std::runtime_error("Invalid download mode");
-        if (current["split"].dump() != mode.dump()) {
-            Json next = current.isObject() ? current : Json::object();
-            if (mode.isNull()) next.erase("split");
-            else next.set("split", mode);
-            Json patch = Json::object();
-            patch.set("path", str("packaging.targets." + target));
-            patch.set("value", next);
-            const auto saved = ws_.call("set_manifest", patch);
-            if (saved.has("error")) throw std::runtime_error(saved.getStr("error"));
-        }
-        return snapshot();
-    }
-    if (method == "studio.buildCompression") {
-        if (ws_.building() || params.getStr("project")!=ws_.project.dir ||
-            !params["original"].isNumber() || params["original"].toDouble()!=compression)
-            throw std::runtime_error("Build settings changed. Review the current compression level.");
-        const auto& level=params["level"];
-        const auto value=level.toDouble();
-        if (!level.isNumber() || value!=std::floor(value) || value<0 || value>22)
-            throw std::runtime_error("Choose a compression level from 1 to 9, or 0 for automatic.");
-        if (value!=compression) {
-            Json patch=Json::object();patch.set("path",str("packaging.level"));patch.set("value",level);
-            const auto saved=ws_.call("set_manifest",patch);
-            if (saved.has("error")) throw std::runtime_error(saved.getStr("error"));
-        }
-        return snapshot();
-    }
-    if (method == "studio.buildGameWindow") {
-        const Json& original=manifest["window"];
-        const auto scope=params.getStr("scope");
-        if (ws_.building() || params.getStr("project")!=ws_.project.dir ||
-            params.getStr("revision")!=original.dump() ||
-            (scope!="desktop" && scope!="macos" && scope!="windows" && scope!="linux"))
-            throw std::runtime_error("Game window settings changed or unavailable. Reload the Build window.");
-        Json next=original.isObject()?original:Json::object();
-        if (params.getBool("reset")) {
-            if (scope=="desktop") throw std::runtime_error("Choose a platform override to reset.");
-            next.erase(scope);
-        } else {
-            const Json& changes=params["changes"];
-            if (!changes.isObject()) throw std::runtime_error("Expected window settings.");
-            Json block=scope=="desktop"?next:next[scope];
-            if (!block.isObject()) block=Json::object();
-            for (const auto& [key,value]:changes.members()) {
-                if (key=="width" || key=="height" || key=="minWidth" || key=="minHeight") {
-                    const int minimum=key=="width"?320:key=="height"?240:0;
-                    const double number=value.toDouble();
-                    if (!value.isNumber() || std::floor(number)!=number || number<minimum || number>16384)
-                        throw std::runtime_error("Invalid window dimension: "+key);
-                } else if (key=="mode") {
-                    if (!value.isString()) throw std::runtime_error("Expected a window mode.");
-                } else if (key=="allowFullscreen" || key=="resizable" || key=="keepAspect") {
-                    if (value.type()!=Json::Type::Bool) throw std::runtime_error("Expected a boolean window setting.");
-                } else throw std::runtime_error("Unknown window setting: "+key);
-                block.set(key,value);
-            }
-            if (scope=="desktop") next=std::move(block); else next.set(scope,std::move(block));
-        }
-        const auto problems=platform::windowSettingsProblems(next);
-        if (!problems.empty()) throw std::runtime_error(problems.front());
-        if (next!=original) {
-            Json patch=Json::object();patch.set("path",str("window"));patch.set("value",next);
-            const Json result=ws_.call("set_manifest",patch);
-            if (result.has("error")) throw std::runtime_error(result.getStr("error"));
-        }
-        return snapshot();
-    }
-    // MARKUP in Release (game.json "markup.release", docs/markup.md "MARKUP in a Release build"): MARKUP,
-    // LivePatch and the Agent Bridge client in Release builds for testers. Refused while protection is on.
-    if (method == "studio.buildMarkup") {
-        const Json& original=manifest["markup"];
-        if (ws_.building() || params.getStr("project")!=ws_.project.dir || params.getStr("revision")!=original.dump())
-            throw std::runtime_error("MARKUP settings changed or a build is running. Reload the Build window.");
-        if (!params.has("release") || params["release"].type()!=Json::Type::Bool) throw std::runtime_error("Expected release: true or false.");
-        const bool release=params.getBool("release",false);
-        if (release && manifest["protection"].getBool("encryptAssets",false))
-            throw std::runtime_error("Turn protection off first: a protected build cannot carry MARKUP, LivePatch and the Agent Bridge.");
-        Json next=original.isObject()?original:Json::object();
-        next.set("release",Json::fromBool(release));
-        if (next!=original) {
-            Json patch=Json::object();patch.set("path",str("markup"));patch.set("value",next);
-            const Json result=ws_.call("set_manifest",patch);
-            if (result.has("error")) throw std::runtime_error(result.getStr("error"));
-        }
-        return snapshot();
-    }
-    // Protected build settings (game.json "protection", docs/protected-build.md): mode, symbol strip,
-    // offline / online key and the key server. Same optimistic revision check as the game window.
-    if (method == "studio.buildProtection") {
-        const Json& original=manifest["protection"];
-        if (ws_.building() || params.getStr("project")!=ws_.project.dir || params.getStr("revision")!=original.dump())
-            throw std::runtime_error("Protection settings changed or a build is running. Reload the Build window.");
-        const Json& changes=params["changes"];
-        if (!changes.isObject()) throw std::runtime_error("Expected protection settings.");
-        Json next=original.isObject()?original:Json::object();
-        for (const auto& [key,value]:changes.members()) {
-            if (key=="encryptAssets" || key=="stripSymbols" || key=="offlineAfterActivation" || key=="antiDebug" || key=="obfuscateCode") {
-                if (value.type()!=Json::Type::Bool) throw std::runtime_error("Expected a boolean protection setting: "+key);
-            } else if (key=="keySource") {
-                if (!value.isString() || (value.str()!="derived" && value.str()!="server"))
-                    throw std::runtime_error("Key source must be derived (offline) or server (online).");
-            } else if (key=="keyServer") {
-                if (!value.isString() || value.str().size()>2048) throw std::runtime_error("Expected a key server address.");
-            } else throw std::runtime_error("Unknown protection setting: "+key);
-            next.set(key,value);
-        }
-        if (next.getBool("encryptAssets",false) && manifest["markup"].getBool("release",false))
-            throw std::runtime_error("Turn off MARKUP in Release first: a protected build cannot carry MARKUP, LivePatch and the Agent Bridge.");
-        if (next.getBool("encryptAssets",false) && next.getStr("keySource","derived")=="server" &&
-            !pack::validKeyServerUrl(next.getStr("keyServer","")))
-            throw std::runtime_error("The online key needs a key server address: https://… (plain http only for localhost).");
-        if (next!=original) {
-            Json patch=Json::object();patch.set("path",str("protection"));patch.set("value",next);
-            const Json result=ws_.call("set_manifest",patch);
-            if (result.has("error")) throw std::runtime_error(result.getStr("error"));
-        }
-        return snapshot();
-    }
-    // Shipped build size (game.json "packaging", docs/build-size.md): Release size optimisation, automatic
-    // engine module selection and the Android emulator ABI. Same optimistic revision check as protection.
-    if (method == "studio.buildSize") {
-        const Json& packaging=manifest["packaging"];
-        auto sizeRevision=[](const Json& pk){
-            Json r=Json::object();
-            r.set("optimizeSize",pk["optimizeSize"]);r.set("engineModules",pk["engineModules"]);
-            r.set("abis",pk["targets"]["android"]["abis"]);
-            return r.dump();
-        };
-        if (ws_.building() || params.getStr("project")!=ws_.project.dir || params.getStr("revision")!=sizeRevision(packaging))
-            throw std::runtime_error("Size settings changed or a build is running. Reload the Build window.");
-        const Json& changes=params["changes"];
-        if (!changes.isObject()) throw std::runtime_error("Expected size settings.");
-        Json next=packaging.isObject()?packaging:Json::object();
-        for (const auto& [key,value]:changes.members()) {
-            if (value.type()!=Json::Type::Bool) throw std::runtime_error("Expected a boolean size setting: "+key);
-            if (key=="optimizeSize") {
-                if (value.boolean(true)) next.erase("optimizeSize"); else next.set("optimizeSize",value);
-            } else if (key=="autoModules") {
-                // Since 4.1.0 a missing list means ["auto"]; ["all"] links every optional module (docs/build-size.md).
-                const Json& cur=next["engineModules"];
-                auto only=[&](const char* n){return cur.isArray() && cur.size()==1 && cur[size_t(0)].isString() && cur[size_t(0)].str()==n;};
-                if (!cur.isNull() && !only("auto") && !only("all")) throw std::runtime_error("The project lists its engine modules itself; edit packaging.engineModules.");
-                if (value.boolean(true)) next.erase("engineModules");
-                else { Json a=Json::array(); a.push(str("all")); next.set("engineModules",a); }
-            } else if (key=="androidEmulatorAbi") {
-                Json targets=next["targets"].isObject()?next["targets"]:Json::object();
-                Json android=targets["android"].isObject()?targets["android"]:Json::object();
-                if (value.boolean(false)) { Json a=Json::array(); a.push(str("arm64-v8a")); a.push(str("x86_64")); android.set("abis",a); }
-                else android.erase("abis");
-                if (android.size()) targets.set("android",android); else targets.erase("android");
-                if (targets.size()) next.set("targets",targets); else next.erase("targets");
-            } else throw std::runtime_error("Unknown size setting: "+key);
-        }
-        if (next!=packaging) {
-            Json patch=Json::object();patch.set("path",str("packaging"));patch.set("value",next);
-            const Json result=ws_.call("set_manifest",patch);
-            if (result.has("error")) throw std::runtime_error(result.getStr("error"));
-        }
-        return snapshot();
-    }
-    // Web graphics backend (game.json graphics.web, docs/webgpu.md): auto / webgpu / webgl2 through the editor
-    // op web_graphics, which also reports the project's WGSL pack. Same optimistic revision check as size.
-    if (method == "studio.buildWebGraphics") {
-        if (ws_.building() || params.getStr("project")!=ws_.project.dir || params.getStr("revision")!=manifest["graphics"].dump())
-            throw std::runtime_error("Web graphics settings changed or a build is running. Reload the Build window.");
-        Json q=Json::object();q.set("mode",params["mode"]);
-        const Json result=ws_.call("web_graphics",q);
-        if (result.has("error")) throw std::runtime_error(result.getStr("error"));
-        return snapshot();
-    }
-    // GPU of two-GPU computers (game.json gpu, docs/gpu-choice.md) for the selected target, through gpu_preference.
-    if (method == "studio.buildGpu") {
-        if (ws_.building() || params.getStr("project")!=ws_.project.dir || params.getStr("revision")!=manifest["gpu"].dump())
-            throw std::runtime_error("Graphics card settings changed or a build is running. Reload the Build window.");
-        Json q=Json::object();q.set("mode",params["mode"]);q.set("platform",params["platform"]);
-        const Json result=ws_.call("gpu_preference",q);
-        if (result.has("error")) throw std::runtime_error(result.getStr("error"));
-        return snapshot();
-    }
-    if (method == "studio.buildAtlasEnabled") {
-        if (params.getStr("project") != ws_.project.dir || ws_.building() ||
-            params["original"].type()!=Json::Type::Bool || params.getBool("original")!=atlasEnabled)
-            throw std::runtime_error("Atlas settings changed or a build is running.");
-        if (params["enabled"].type()!=Json::Type::Bool) throw std::runtime_error("Invalid atlas setting");
-        if (params.getBool("enabled")!=atlasEnabled) {
-            Json patch=Json::object();patch.set("path",str("atlas.enable"));patch.set("value",params["enabled"]);
-            const auto saved=ws_.call("set_manifest",patch);
-            if (saved.has("error")) throw std::runtime_error(saved.getStr("error"));
-        }
-        return snapshot();
-    }
-    if (method == "studio.buildAtlasPage") {
-        if (params.getStr("project") != ws_.project.dir || !params.has("original") ||
-            params["original"].dump() != pages.dump())
-            throw std::runtime_error("Atlas settings changed. Refresh the Build panel.");
-        const auto target = params.getStr("target");
-        if (!knownBuildTarget(target) || ws_.building()) throw std::runtime_error("Build settings unavailable");
-        const auto& size = params["size"];
-        if (!params.has("size") || (!size.isNull() && (!size.isNumber() ||
-            (size.toDouble()!=1024 && size.toDouble()!=2048 && size.toDouble()!=4096 && size.toDouble()!=8192))))
-            throw std::runtime_error("Invalid atlas page size");
-        Json next = pages.isObject() ? pages : Json::object();
-        if (pages.isNumber()) next.set("default",pages);
-        if (size.isNull()) {
-            if (!next.erase(target)) return snapshot();
-        } else next.set(target,size);
-        Json patch=Json::object();patch.set("path",str("atlas.maxPage"));patch.set("value",next);
-        const auto saved=ws_.call("set_manifest",patch);
-        if (saved.has("error")) throw std::runtime_error(saved.getStr("error"));
-        return snapshot();
-    }
-    if (method == "studio.buildNativeProject") {
-        if (params.getStr("project") != ws_.project.dir || ws_.building())
-            throw std::runtime_error("Project or build state changed");
-        auto result = ws_.call("native_build", Json::object());
-        if (result.has("error")) throw std::runtime_error(result.getStr("error"));
-        return result;
-    }
-    if (method == "studio.buildInfo") {
-        Json out = Json::object(), targets = Json::array();
-        out.set("gameWindow",manifest["window"]);
-        out.set("windowRevision",str(manifest["window"].dump()));
-        out.set("protection",manifest["protection"]);
-        out.set("protectionRevision",str(manifest["protection"].dump()));
-        {   // shipped build size card (studio.buildSize)
-            const Json& pk=manifest["packaging"];
-            Json size=Json::object(), rev=Json::object();
-            size.set("optimizeSize",Json::fromBool(pk["optimizeSize"].boolean(true)));
-            const Json& mods=pk["engineModules"];
-            auto only=[&](const char* n){return mods.isArray() && mods.size()==1 && mods[size_t(0)].isString() && mods[size_t(0)].str()==n;};
-            size.set("engineModules",str(mods.isNull()||only("auto")?"auto":only("all")?"all":"custom"));
-            size.set("androidAbis",pk["targets"]["android"]["abis"]);
-            rev.set("optimizeSize",pk["optimizeSize"]);rev.set("engineModules",mods);rev.set("abis",pk["targets"]["android"]["abis"]);
-            out.set("size",size);
-            out.set("sizeRevision",str(rev.dump()));
-        }
-        {   // web graphics card (studio.buildWebGraphics, docs/webgpu.md): mode + WGSL pack state
-            const Json wg=ws_.call("web_graphics",Json::object());
-            if (!wg.has("error")) {
-                Json web=Json::object();
-                for (const char* k:{"mode","webgpu","pack","packPath","packBytes","summary"}) web.set(k,wg[k]);
-                out.set("webGraphics",web);
-                out.set("webGraphicsRevision",str(manifest["graphics"].dump()));
-            }
-        }
-        {   // graphics card of two-GPU computers (studio.buildGpu, docs/gpu-choice.md)
-            const Json gpu=ws_.call("gpu_preference",Json::object());
-            if (!gpu.has("error")) {
-                out.set("gpu",gpu["modes"]);
-                out.set("gpuRevision",str(manifest["gpu"].dump()));
-            }
-        }
-        out.set("markup",manifest["markup"]);
-        out.set("markupRevision",str(manifest["markup"].dump()));
-        auto fileRules = [](const Json& rules) {
-            Json rows = Json::array();
-            for (const auto& rule : rules.items()) {
-                Json row = Json::object();
-                row.set("rule",rule);
-                row.set("original",str(rule.dump()));
-                rows.push(std::move(row));
-            }
-            return rows;
-        };
-        if (ws_.project.rulesJson["nativeModules"].size()) {
-            out.set("nativeModules", ws_.call("native_status", Json::object()));
-        }
-        out.set("rules",fileRules(manifest["packaging"]["files"]));
-        for (const auto& t : kBuildTargets) {
-            Json v = Json::object();
-            v.set("id", str(t[0])); v.set("name", str(t[1]));
-            std::error_code ec;
-            for (const auto* field : {"baseSize","chunkSize"}) v.set(field,manifest["packaging"]["targets"][t[0]][field]);
-            v.set("rules",fileRules(manifest["packaging"]["targets"][t[0]]["files"]));
-            v.set("split",manifest["packaging"]["targets"][t[0]]["split"]);
-            v.set("built", Json::fromBool(fs::is_directory(builds / t[0], ec)));
-            targets.push(std::move(v));
-        }
-        out.set("project", str(ws_.project.dir));
-        for (const auto* field : {"baseSize","chunkSize"}) out.set(field,manifest["packaging"][field]);
-        out.set("splitDefault",Json::fromBool(manifest["packaging"].getBool("split",false)));
-        out.set("compression",num(int64_t(compression)));
-        out.set("atlasEnabled", Json::fromBool(atlasEnabled));
-        out.set("atlasPages", pages);
-        out.set("targets", targets);
-        std::error_code ec;
-        const bool toolFound = !ws_.buildTool.empty() && fs::is_regular_file(ws_.buildTool, ec);
-        out.set("toolFound", Json::fromBool(toolFound));
-        out.set("outDir", str(builds.string()));
-        out.set("running", Json::fromBool(ws_.building()));
-        out.set("label", str(ws_.runLabel()));
-        out.set("exitCode", Json::number(int64_t(ws_.buildResult())));
-        out.set("runs", Json::number(int64_t(ws_.runCount())));
-        out.set("dirty", Json::fromBool(ws_.map.dirty || ws_.project.rulesDirty || ws_.project.manifestDirty));
-        const Json& m = ws_.project.manifest;
-        Json identity = Json::object();
-        identity.set("name", str(m.getStr("name"))); identity.set("id", str(m.getStr("id")));
-        identity.set("version", str(m.getStr("version"))); identity.set("build", Json::number(m["build"].integer(0)));
-        identity.set("orientation", str(m.getStr("orientation")));
-        out.set("identity", std::move(identity));
-        return out;
-    }
-    const std::string target = params.getStr("target");
-    if (method == "studio.buildToolchain") {
-        if (!knownBuildTarget(target)) throw std::runtime_error("Unknown build target");
-        return ws_.toolchainCheck(target);
-    }
-    if (method == "studio.installBuildTools") {
-        if (!knownBuildTarget(target)) throw std::runtime_error("Unknown build target");
-        if (params.getStr("project") != ws_.project.dir) throw std::runtime_error("Build project changed");
-        ws_.startTool("--install-toolchain " + target, "toolchain-" + target, false);
-        Json out = Json::object();
-        out.set("started", Json::fromBool(true));
-        return out;
-    }
-    if (method == "studio.buildStart") {
-        if (!knownBuildTarget(target)) throw std::runtime_error("Unknown build target");
-        const std::string config = params.getStr("config", "Release");
-        if (config != "Release" && config != "Debug") throw std::runtime_error("Unknown build configuration");
-        // A build packs the files on disk: never save implicitly from here.
-        if (ws_.map.dirty || ws_.project.rulesDirty || ws_.project.manifestDirty)
-            throw std::runtime_error("Save the project before building");
-        const std::string audio = params.getStr("audio", "auto");
-        std::string flags;
-        if (audio != "auto") {
-            if (audio != "desktop" && audio != "mobile" && audio != "web" && audio != "off")
-                throw std::runtime_error("Unknown audio profile");
-            flags = "--audio " + audio;
-        }
-        if (params.getBool("estimate")) {
-            const int completed = ws_.runCount() + 1;
-            ws_.startBuild(target, config, "--estimate " + flags, (builds / ".temp" / "estimate").string());
-            estimateRun_=completed;estimateProject_=ws_.project.dir;estimateTarget_=target;estimateManifest_=manifest.dump();
-        } else {
-            // MARKUP + Agent Bridge (Debug) and "install and run on the connected phone": with both, the
-            // phone pairs with the agent by itself (docs/agent-bridge.md "Pairing without typing a code").
-            if (params.getBool("markup")) {
-                if (config != "Debug") throw std::runtime_error("MARKUP (Send to Agent) builds Debug only");
-                flags += " --markup";
-            }
-            if (params.getBool("install")) {
-                if (target != "android") throw std::runtime_error("Install and run is for the Android target");
-                flags += " --install";
-            }
-            ws_.startBuild(target, config, flags + (params.getBool("installMissing") ? " --install-missing" : ""));
-        }
-        Json out = Json::object(); out.set("started", Json::fromBool(true));
-        return out;
-    }
+    const bool unsaved = ws_.map.dirty || ws_.project.rulesDirty || ws_.project.manifestDirty;
+    std::error_code ec;
     if (method == "studio.buildCancel") {
         Json out = Json::object(); out.set("cancelled", Json::fromBool(ws_.cancelBuild()));
         return out;
@@ -3690,10 +3254,64 @@ Json StudioSession::buildRequest(const std::string& method, const Json& params) 
             throw std::runtime_error("Build log project changed");
         return ws_.buildLogChunk(params.getInt("from"),params.getInt("run",-1));
     }
+    if (method == "studio.buildInfo") {
+        Json with = Json::object(), built = Json::array(), state = Json::object();
+        with.set("game", manifest);
+        with.set("project", str(ws_.project.dir));
+        const auto ask = [&](const char* key, const char* operation) {
+            auto answer = ws_.call(operation, Json::object());
+            if (!answer.has("error")) with.set(key, std::move(answer));
+        };
+        ask("web", "web_graphics");
+        ask("gpu", "gpu_preference");
+        if (ws_.project.rulesJson["nativeModules"].size()) with.set("native", ws_.call("native_status", Json::object()));
+        for (fs::directory_iterator it(builds, ec), end; !ec && it != end; it.increment(ec)) {
+            std::error_code gone;
+            if (it->is_directory(gone)) built.push(str(it->path().filename().string()));
+        }
+        with.set("built", std::move(built));
+        state.set("toolFound", Json::fromBool(!ws_.buildTool.empty() && fs::is_regular_file(ws_.buildTool, ec)));
+        state.set("outDir", str(builds.string()));
+        state.set("running", Json::fromBool(ws_.building()));
+        state.set("label", str(ws_.runLabel()));
+        state.set("exitCode", num(int64_t(ws_.buildResult())));
+        state.set("runs", num(int64_t(ws_.runCount())));
+        state.set("dirty", Json::fromBool(unsaved));
+        with.set("state", std::move(state));
+        return buildWindow("info", with);
+    }
+    const std::string target = params.getStr("target");
+    Json with = Json::object();
+    with.set("method", str(method)); with.set("params", params); with.set("game", manifest);
+    with.set("project", str(ws_.project.dir));
+    with.set("busy", Json::fromBool(ws_.building())); with.set("unsaved", Json::fromBool(unsaved));
+    const Json plan = buildWindow("request", with);
+    if (method == "studio.buildNativeProject") return opResult(ws_, "native_build", Json::object());
+    if (method == "studio.buildToolchain") return ws_.toolchainCheck(target);
+    if (method == "studio.installBuildTools" || method == "studio.buildStart") {
+        const auto flags = plan.getStr("flags"), config = plan.getStr("config");
+        if (method == "studio.installBuildTools") ws_.startTool("--install-toolchain " + target, "toolchain-" + target, false);
+        else if (plan.getBool("estimate")) {
+            const int completed = ws_.runCount() + 1;
+            ws_.startBuild(target, config, flags, (builds / ".temp" / "estimate").string());
+            estimateRun_=completed;estimateProject_=ws_.project.dir;estimateTarget_=target;estimateManifest_=manifest.dump();
+        } else ws_.startBuild(target, config, flags);
+        Json out = Json::object(); out.set("started", Json::fromBool(true));
+        return out;
+    }
+    if (method != "studio.buildEstimate" && method != "studio.buildAtlasFixSizes") {
+        const Json& value = plan["value"];
+        const auto check = plan.getStr("check");
+        if (check == "window")
+            if (const auto problems = platform::windowSettingsProblems(value); !problems.empty()) throw std::runtime_error(problems.front());
+        if (check == "address" && !pack::validKeyServerUrl(value.getStr("keyServer")))
+            throw std::runtime_error("The online key needs a key server address: https://… (plain http only for localhost).");
+        if (plan.has("run")) opResult(ws_, plan["run"][size_t(0)].str().c_str(), plan["run"][size_t(1)]);
+        else if (plan.has("path")) opResult(ws_, "set_manifest", manifestPatch(plan.getStr("path"), value));
+        return snapshot();
+    }
     // studio.buildEstimate: the size report of the last estimate run for `target`.
-    if (!knownBuildTarget(target)) throw std::runtime_error("Unknown build target");
     const fs::path report = builds / ".temp" / "estimate" / target / "size-report.json";
-    std::error_code ec;
     if (!fs::is_regular_file(report, ec)) throw std::runtime_error("No size estimate yet for " + target);
     const Json rep = Json::parseFile(report.string());
     Json out = Json::object();
@@ -3708,10 +3326,7 @@ Json StudioSession::buildRequest(const std::string& method, const Json& params) 
             params.getStr("token")!=token) throw std::runtime_error("Run a new size estimate before applying texture sizes.");
         const auto& existing=manifest["packaging"]["targets"][target]["files"];
         const auto rules=editor::atlasSizeFixRules(existing,excluded);
-        if (!rules.size() || rules.dump()==existing.dump()) return snapshot();
-        Json patch=Json::object();patch.set("path",str("packaging.targets."+target+".files"));patch.set("value",rules);
-        const auto saved=ws_.call("set_manifest",patch);
-        if (saved.has("error")) throw std::runtime_error(saved.getStr("error"));
+        if (rules.size() && rules!=existing) opResult(ws_,"set_manifest",manifestPatch("packaging.targets."+target+".files",rules));
         return snapshot();
     }
     if(current) {out.set("fixRun",num(int64_t(estimateRun_)));out.set("fixToken",str(token));}
@@ -6297,13 +5912,8 @@ Json StudioSession::dispatchImplCore(const Json& request) {
                 candidate.extra.set("components",std::move(components));
                 pending.emplace_back(std::size_t(index),std::move(candidate));
             }
-            const auto mean=[](const std::vector<std::int64_t>& values){
-                long double sum=0;
-                for(auto v:values)sum+=v;
-                return std::llround(sum/values.size());
-            };
-            const std::int64_t sharedX=pivot=="custom"?pivotX.integer():mean(centersX);
-            const std::int64_t sharedZ=pivot=="custom"?pivotZ.integer():mean(centersZ);
+            const std::int64_t sharedX=pivot=="custom"?pivotX.integer():fledge::middleOf(centersX);
+            const std::int64_t sharedZ=pivot=="custom"?pivotZ.integer():fledge::middleOf(centersZ);
             for(std::size_t i=0;i<pending.size();++i){
                 auto& candidate=pending[i].second;
                 Json components=candidate.extra["components"];
@@ -6318,10 +5928,8 @@ Json StudioSession::dispatchImplCore(const Json& request) {
                     const auto half=area[halfKey].integer();
                     const auto oldCenter=x?centersX[i]:centersZ[i];
                     const auto pivotCenter=x?sharedX:sharedZ;
-                    evolve::scale_math::AxisResult transformed;
-                    if(!evolve::scale_math::transform(
-                           oldCenter,half,pivotCenter,scaleN,scaleD,
-                           pivot=="individual",transformed))
+                    const auto transformed=fledge::scaledArea({oldCenter,half},{pivotCenter,scaleN,scaleD},pivot=="individual");
+                    if(!transformed)
                         throw std::runtime_error("Invalid EVOLVE group scale");
                     const auto newHalf=transformed.half;
                     const auto nextCenter=transformed.center;
@@ -6335,12 +5943,8 @@ Json StudioSession::dispatchImplCore(const Json& request) {
                     throw std::runtime_error("Invalid resized EVOLVE area");
                 const auto cx=std::llround(double(candidate.x)*100.)+area["offsetXcm"].integer();
                 const auto cz=std::llround(double(candidate.z)*100.)+area["offsetZcm"].integer();
-                if(!evolve::scale_math::withinBounds(
-                       cx,area["halfWidthCm"].integer(),
-                       evolve::kAreaCoordinateCm,50,evolve::kAreaMaxHalfExtentCm)||
-                   !evolve::scale_math::withinBounds(
-                       cz,area["halfDepthCm"].integer(),
-                       evolve::kAreaCoordinateCm,50,evolve::kAreaMaxHalfExtentCm))
+                if(!fledge::areaIsInside(cx,area["halfWidthCm"].integer())||
+                   !fledge::areaIsInside(cz,area["halfDepthCm"].integer()))
                     throw std::runtime_error("EVOLVE resized area exceeds world bounds");
                 components.set("EvolveArea",std::move(area));
                 candidate.extra.set("components",std::move(components));
@@ -6395,10 +5999,8 @@ Json StudioSession::dispatchImplCore(const Json& request) {
                               area["offsetXcm"].integer();
                 const auto cz=std::llround(double(candidate.z)*100.)+
                               area["offsetZcm"].integer();
-                if(!evolve::scale_math::withinBounds(cx,area["halfWidthCm"].integer(),
-                       evolve::kAreaCoordinateCm,50,evolve::kAreaMaxHalfExtentCm)||
-                   !evolve::scale_math::withinBounds(cz,area["halfDepthCm"].integer(),
-                       evolve::kAreaCoordinateCm,50,evolve::kAreaMaxHalfExtentCm))
+                if(!fledge::areaIsInside(cx,area["halfWidthCm"].integer())||
+                   !fledge::areaIsInside(cz,area["halfDepthCm"].integer()))
                     throw std::runtime_error("EVOLVE batch world bounds exceeded");
                 Json components=candidate.extra["components"];
                 components.set("EvolveArea",std::move(area));
@@ -6475,22 +6077,7 @@ Json StudioSession::dispatchImplCore(const Json& request) {
                     const char* centerKey=xAxis?"offsetXcm":"offsetZcm";
                     const int64_t center=next[centerKey].integer();
                     const int64_t half=next[key].integer();
-                    const int64_t opposite=side=="positive"?center-half:center+half;
-                    // Clamp edge while holding opposite side fixed. Both
-                    // center and half-width are exact integral centimetres.
-                    // Enforce even span by rounding the requested edge inward.
-                    const int64_t minSpan=100;
-                    const int64_t maxSpan=2*evolve::kAreaMaxHalfExtentCm;
-                    int64_t edge=extent;
-                    if(side=="positive"){
-                        edge=std::clamp(edge,opposite+minSpan,opposite+maxSpan);
-                        if((edge-opposite)%2!=0)--edge;
-                    }else{
-                        edge=std::clamp(edge,opposite-maxSpan,opposite-minSpan);
-                        if((opposite-edge)%2!=0)++edge;
-                    }
-                    const int64_t newCenter=(edge+opposite)/2;
-                    const int64_t newHalf=std::abs(edge-opposite)/2;
+                    const auto [newCenter,newHalf]=fledge::draggedArea({center,half},side=="positive"?1:-1,extent,false);
                     if(newCenter < -evolve::kAreaCoordinateCm ||
                        newCenter > evolve::kAreaCoordinateCm)
                         throw std::runtime_error("EVOLVE edge exceeds coordinate budget");
@@ -6513,10 +6100,8 @@ Json StudioSession::dispatchImplCore(const Json& request) {
                 const auto centerZ=worldZ+next["offsetZcm"].integer();
                 const auto halfX=next["halfWidthCm"].integer();
                 const auto halfZ=next["halfDepthCm"].integer();
-                if(!evolve::scale_math::withinBounds(centerX,halfX,
-                       evolve::kAreaCoordinateCm,50,evolve::kAreaMaxHalfExtentCm)||
-                   !evolve::scale_math::withinBounds(centerZ,halfZ,
-                       evolve::kAreaCoordinateCm,50,evolve::kAreaMaxHalfExtentCm))
+                if(!fledge::areaIsInside(centerX,halfX)||
+                   !fledge::areaIsInside(centerZ,halfZ))
                     throw std::runtime_error("EVOLVE area exceeds world coordinate budget");
                 if(!(original==next)){
                     auto candidate=source;

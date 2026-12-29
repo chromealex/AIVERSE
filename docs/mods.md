@@ -136,7 +136,7 @@ have no effect there. Studio and `mods_policy_get` say so when both are on.
 
 - Test mods in the project's `mods/` folder (never packed into the game): `mods_new`, `mods_manifest_update`,
   `mods_resolve` (order, trust, permissions, conflicts, setHash) and `mods_preview_file` (a file as the game reads it).
-- Native API: `engine/mods/Mods.h` (`resolve`, `ModSet::read`, `policyFromGame`), `engine/mods/Ed25519.h`; the client
+- Native API: `engine/mods/Mods.h` (`resolve`, `ModSet::read`, `Policy`); the rules are in `engine/fledge/mods.fdg`; the client
   installs it with `platform::setContentOverlay` (`apps/client/ClientMods.cpp`).
 - Not covered yet: the streamed-world worker reader (`platform::makeContentReader`) reads the game's files without
   mods, and the in-game mod browser is the game's own UI (the `mods` Lua table gives it the data).
@@ -146,4 +146,4 @@ trust, order, conflicts, overlay), `python3 tools/mods/test_nemi_mod.py`, `pytho
 
 ## GPU twin
 
-`engine/mods/Ed25519.h` and `engine/mods/Mods.h` are `GPU-TWIN: exempt` (catalog rows `mods.signature`, `mods.resolve` in `engine/compute/ComputeTwinCatalog.h`): they check a few signatures and resolve a few files once at start-up. That is control and I/O, not bulk computation.
+`engine/mods/Mods.h` is `GPU-TWIN: exempt` (catalog row `mods.resolve` in `engine/compute/ComputeTwinCatalog.h`): it checks a few signatures and resolves a few files once at start-up. That is control and I/O, not bulk computation.

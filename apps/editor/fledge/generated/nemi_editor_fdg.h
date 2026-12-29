@@ -132,6 +132,16 @@ FL_STATIC_ASSERT(offsetof(GroundArea, x0) == 0);
 FL_STATIC_ASSERT(offsetof(GroundArea, z0) == 4);
 FL_STATIC_ASSERT(offsetof(GroundArea, x1) == 8);
 FL_STATIC_ASSERT(offsetof(GroundArea, z1) == 12);
+typedef struct MeshCorner { float x; float y; float z; float nx; float ny; float nz; int32_t colour; } MeshCorner; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(MeshCorner) == 28);
+FL_STATIC_ASSERT(FL_ALIGNOF(MeshCorner) == 4);
+FL_STATIC_ASSERT(offsetof(MeshCorner, x) == 0);
+FL_STATIC_ASSERT(offsetof(MeshCorner, y) == 4);
+FL_STATIC_ASSERT(offsetof(MeshCorner, z) == 8);
+FL_STATIC_ASSERT(offsetof(MeshCorner, nx) == 12);
+FL_STATIC_ASSERT(offsetof(MeshCorner, ny) == 16);
+FL_STATIC_ASSERT(offsetof(MeshCorner, nz) == 20);
+FL_STATIC_ASSERT(offsetof(MeshCorner, colour) == 24);
 typedef struct Clump { int32_t w; int32_t h; float root; float height; float lean; } Clump; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(Clump) == 20);
 FL_STATIC_ASSERT(FL_ALIGNOF(Clump) == 4);
@@ -498,6 +508,11 @@ FL_STATIC_ASSERT(offsetof(Launch, w) == 36);
 FL_STATIC_ASSERT(offsetof(Launch, h) == 40);
 FL_STATIC_ASSERT(offsetof(Launch, icon) == 44);
 FL_STATIC_ASSERT(offsetof(Launch, moving) == 45);
+typedef struct Span { int64_t center; int64_t half; } Span; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Span) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(Span) == 8);
+FL_STATIC_ASSERT(offsetof(Span, center) == 0);
+FL_STATIC_ASSERT(offsetof(Span, half) == 8);
 #ifndef FL_TYPE_fl_arr_u8
 #define FL_TYPE_fl_arr_u8
 typedef struct { uint8_t *ptr; int64_t len; } fl_arr_u8;
@@ -548,6 +563,16 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_i8) == FL_ALIGNOF(int64_t));
 typedef struct { Border *ptr; int64_t len; } fl_arr_Border;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Border) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_arr_long
+#define FL_TYPE_fl_arr_long
+typedef struct { int64_t *ptr; int64_t len; } fl_arr_long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_long) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_MeshCorner
+#define FL_TYPE_fl_arr_MeshCorner
+typedef struct { MeshCorner *ptr; int64_t len; } fl_arr_MeshCorner;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_MeshCorner) == FL_ALIGNOF(int64_t));
+#endif
 #ifndef FL_TYPE_fl_arr_u16
 #define FL_TYPE_fl_arr_u16
 typedef struct { uint16_t *ptr; int64_t len; } fl_arr_u16;
@@ -583,11 +608,6 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Knob) == FL_ALIGNOF(int64_t));
 typedef struct { PeerLine *ptr; int64_t len; } fl_arr_PeerLine;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_PeerLine) == FL_ALIGNOF(int64_t));
 #endif
-#ifndef FL_TYPE_fl_arr_long
-#define FL_TYPE_fl_arr_long
-typedef struct { int64_t *ptr; int64_t len; } fl_arr_long;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_long) == FL_ALIGNOF(int64_t));
-#endif
 #ifndef FL_TYPE_fl_arr_AudioFile
 #define FL_TYPE_fl_arr_AudioFile
 typedef struct { AudioFile *ptr; int64_t len; } fl_arr_AudioFile;
@@ -622,6 +642,11 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ChangedFile) == FL_ALIGNOF(int64_t));
 #define FL_TYPE_fl_arr_IconLook
 typedef struct { IconLook *ptr; int64_t len; } fl_arr_IconLook;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_IconLook) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_f64
+#define FL_TYPE_fl_arr_f64
+typedef struct { double *ptr; int64_t len; } fl_arr_f64;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_f64) == FL_ALIGNOF(int64_t));
 #endif
 
 /* the library: nemi_editor_fdg_init is optional (the first call does it); see spec/export.md */
@@ -703,14 +728,16 @@ Palette nemi_editor_fdg_ui_design(int64_t seed);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_u8 nemi_editor_fdg_ui_control(Palette p, fl_str name, int32_t w, int32_t h, int32_t scale);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
-fl_arr_str nemi_editor_fdg_ui_resources(void);
+fl_str nemi_editor_fdg_ui_design_words(Palette p);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
-fl_arr_u8 nemi_editor_fdg_ui_resource(Palette p, int32_t resource, int32_t scale);
+fl_arr_str nemi_editor_fdg_ui_sheet_words(bool expanded, int32_t scale);
+bool nemi_editor_fdg_ui_sheet_draw(fl_arr_u8 px, Palette p, bool expanded, int32_t scale, int32_t i);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_ui_painted(fl_arr_u8 art, int32_t art_w, int32_t art_h, fl_str name, bool resource, int32_t w, int32_t h, int32_t scale, bool cool, Color accent);
 /* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 int32_t nemi_editor_fdg_ui_sign(fl_str name, Color c, fl_arr_u8 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
 /* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 int32_t nemi_editor_fdg_ui_cut(fl_arr_u8 sheet, int32_t w, int32_t h, int32_t rows, int32_t columns, fl_arr_u8 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
-void nemi_editor_fdg_ui_shade(fl_arr_u8 px, int32_t w, int32_t h, fl_str name, bool cool, bool resource, Color accent);
 void nemi_editor_fdg_ui_state(fl_arr_u8 px, fl_str name);
 void nemi_editor_fdg_ui_dye(fl_arr_u8 px, int32_t w, int32_t h, Dyes dyes);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
@@ -725,6 +752,15 @@ GroundSpan nemi_editor_fdg_ground_span(int32_t w, int32_t h, fl_arr_i16 corners,
 fl_arr_Border nemi_editor_fdg_ground_borders(int32_t w, int32_t h, fl_arr_i16 corners, fl_arr_i16 fine, fl_arr_i8 levels, float level, fl_arr_u8 regions, GroundArea area, bool on_ground, int32_t chosen);
 void nemi_editor_fdg_ground_cover(int32_t w, int32_t h, fl_arr_f32 at, fl_arr_f32 triangles);
 float nemi_editor_fdg_ground_top(int32_t w, int32_t h, fl_arr_f32 at, float x, float z, float other);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_int nemi_editor_fdg_ground_colours(void);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_f32 nemi_editor_fdg_ground_holes(int32_t w, int32_t h, int32_t scale, int32_t step, fl_arr_f32 heights, fl_arr_long shafts, fl_arr_long filled);
+void nemi_editor_fdg_ground_mesh(int32_t w, int32_t h, int32_t scale, int32_t step, fl_arr_f32 heights, fl_arr_u8 cells, fl_arr_int squares, fl_arr_int counts, fl_arr_f32 tris, int32_t base, fl_arr_MeshCorner corners, fl_arr_int numbers);
+void nemi_editor_fdg_ground_triangles(fl_arr_f32 tris, fl_arr_MeshCorner corners);
+float nemi_editor_fdg_globe_height(int32_t cells, int32_t scale, fl_arr_i16 heights, float unit, int32_t face, float a, float b);
+float nemi_editor_fdg_globe_authored(int32_t cells, int32_t scale, fl_arr_i16 heights, float unit, int32_t side, float radius, fl_arr_f32 ways, fl_arr_int colours, bool bent, fl_arr_u8 turned, fl_arr_MeshCorner corners, fl_arr_int numbers);
+bool nemi_editor_fdg_globe_live(int32_t cells, int32_t step, int32_t side, float radius, fl_arr_i16 heights, fl_arr_f32 ways, fl_arr_int patches, fl_arr_i16 fine, fl_arr_f32 fine_ways, fl_arr_u8 letters, int32_t only, fl_arr_MeshCorner corners, fl_arr_int numbers);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_u8 nemi_editor_fdg_plant_cutout(fl_arr_u8 px, int32_t w, fl_arr_u8 mask, int32_t x, int32_t y, int32_t to_w, int32_t to_h);
 void nemi_editor_fdg_plant_hide(fl_arr_u8 px, fl_arr_u8 mask);
@@ -1048,6 +1084,31 @@ int32_t nemi_editor_fdg_agent_add(fl_arr_str head, fl_arr_str references, fl_arr
 int32_t nemi_editor_fdg_agent_without(fl_arr_str head, fl_arr_str references, fl_arr_str captures, fl_arr_str checks, fl_str what, fl_str id, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_str nemi_editor_fdg_place_status(fl_str network, fl_str first, fl_str second, fl_arr_str profiles);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_str nemi_editor_fdg_map_objects(fl_arr_f32 x, fl_arr_f32 z, fl_arr_int owner, fl_arr_int kind, fl_arr_str ids, fl_arr_str types, fl_arr_u8 cells, int32_t wide, int32_t tall, bool planet, bool roads, int32_t players);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_str nemi_editor_fdg_map_players(fl_arr_str names, fl_arr_str factions, fl_arr_int flags, fl_arr_int owner, bool scripted);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_str nemi_editor_fdg_map_overlaps(fl_arr_f32 x, fl_arr_f32 z, fl_arr_int kind, fl_arr_str types, fl_arr_int wide, fl_arr_int tall);
+int64_t nemi_editor_fdg_area_middle(fl_arr_long of);
+Span nemi_editor_fdg_area_scaled(int64_t center, int64_t half, int64_t pivot, int64_t n, int64_t d, bool alone);
+bool nemi_editor_fdg_area_inside(int64_t center, int64_t half);
+Span nemi_editor_fdg_area_dragged(int64_t center, int64_t half, int32_t side, int64_t to, bool both);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_long nemi_editor_fdg_area_group(fl_arr_long rows, int64_t pivot_x, int64_t nx, int64_t dx, int64_t pivot_z, int64_t nz, int64_t dz, bool alone);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_f64 nemi_editor_fdg_area_snap(double own_center, double own_half, double zero, fl_arr_f64 rows, fl_arr_str names, double to, double reach);
+float nemi_editor_fdg_area_pulled(int32_t kind, float size, float x, float z, float owner_x, float owner_z);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_int nemi_editor_fdg_points_near(fl_arr_f32 points, double x, double y, double reach);
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_ui_component_size(fl_arr_u8 texts, fl_arr_int spots, Color accent, int32_t scale, fl_arr_int *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_ui_component(fl_arr_u8 texts, fl_arr_int spots, fl_arr_u8 frame, fl_arr_u8 button, Color accent, Color base, Color trim, bool painted, bool flat, int32_t scale, fl_arr_u8 image, int32_t w, int32_t h, fl_arr_u8 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_str nemi_editor_fdg_op_table(fl_str group);
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_op_step(fl_str group, fl_str name, fl_str params, fl_str around, fl_arr_u8 file, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
 
 #ifdef __cplusplus
 }

@@ -7,7 +7,7 @@
 #include <vector>
 #include "apps/place/PlaceClient.h"
 #include "apps/place/PlaceServer.h"
-#include "engine/fledge/PlaceRules.h"
+#include "engine/spatial/fledge/PlaceRules.h"
 #include "engine/net/Crypto.h"
 #include "engine/net/SecureUdp.h"
 #include "engine/net/SimNet.h"

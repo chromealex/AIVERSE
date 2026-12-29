@@ -1,8 +1,8 @@
-# Мета-библиотека C++ (`nemi::meta`)
+# Мета-библиотека (`nemi::meta`)
 
 Библиотека для переиспользования мета-механик между играми. Работает без RTS-матча,
-Lua, GPU, потока, глобального профиля или сетевого SDK. Подключайте только нужные
-объекты. Реализация: `engine/meta/`; API: `Meta.h`, `Social.h`.
+Lua, GPU, потока, глобального профиля или сетевого SDK. Правила
+написаны на Fledge, `engine/fledge/meta_*.fdg`; хосты на C++ вызывают `engine/meta/Service.h`, `Meta.h`, `Client.h`.
 
 ## Что есть
 
@@ -52,7 +52,7 @@ nemi_meta_validate chats /path/to/project/meta/chats.json
 
 ## Подключение из native C++ проекта
 
-Клиентский target `NEMI::meta_client` доступен **до** обработки `native/CMakeLists.txt`. Старый `nemi::meta` явно подключает все политики и используется только для совместимости:
+Клиентский target `NEMI::meta_client` доступен **до** обработки `native/CMakeLists.txt`. `nemi::meta` — клиент и сервер вместе:
 
 ```cmake
 nemi_native_module(ID my_game VERSION 1 ENTRY createMyGame SOURCES MyGame.cpp)
@@ -89,24 +89,18 @@ build/.temp/meta-consumer/meta_consumer
 ```
 
 При запуске игры загружайте определения через `platform::readContentFile`, затем
-`Json::parse` → `Config::parse`. `parseFile` в валидаторе предназначен для host CLI.
+`Json::parse`; что в них не так, говорит `wrongDefinitions`. `parseFile` в валидаторе предназначен для host CLI.
 Библиотека сама не читает файлы и не выбирает пути хранения.
 
 ```cpp
 using namespace nemi::meta;
-Config config = Config::parse(json);
-Profile profile = Profile::load(savedJson, config);
-Economy meta(config, profile, commitProfile);
-Context context;
-context.player = profile.player;
-context.now = trustedUtcSeconds;
-context.values = {{"level", 5}, {"accountAge", 3600}};
-context.tags = {"platform_android", "season_premium"};
-auto result = meta.buy("daily_exchange", context, "request-unique-id");
+Economy meta(definitions, savedProfile, commitProfile);   // the "economy" part as Json; throws when something is wrong
+auto arguments = Json::parse(R"({"id":"daily_exchange","values":{"level":5,"accountAge":3600},"tags":["platform_android","season_premium"]})");
+auto result = meta.run("buy", arguments, trustedUtcSeconds, "request-unique-id");
 // Один идентификатор для одной операции: сохраняется при retry.
 ```
 
-Контекст/теги предоставляет доверенный хост. `Condition` отвергает отсутствующие
+`values` и `tags` предоставляет доверенный хост. `Condition` отвергает отсутствующие
 метрики даже для minimum=0. Пустое any не ограничивает условие, пустые all/none
 истинны. Префикс метрики `@meta/` зарезервирован для внутренних счётчиков. Числа/количества/время: целые, максимум 10^12; цены реальных денег берите
 из `nemi::store::products`, не вычисляйте из валют меты. Балансы неотрицательны;
@@ -131,7 +125,7 @@ Receipt хранит ID и payload. Повтор той же операции в
 перенесите журнал в транзакционную БД и задайте явный протокол срока retry.
 Снимок библиотеки предназначен для умеренного профиля, не миллионов транзакций.
 
-`Profile::load` читает только version=1 и не выполняет неявных миграций.
+`Economy` читает только профили version=1 и не выполняет неявных миграций.
 Удаление актива, уменьшение cap ниже баланса или изменение ID требуют явной миграции.
 Сохраняйте версию каталога отдельно и закрепляйте её за операцией/заказом.
 Старый Lua shop в `engine/assets/ui/lib/meta.lua` автоматически не переключается:

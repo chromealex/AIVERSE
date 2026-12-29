@@ -1,5 +1,5 @@
 // Internal state of ParticleSystem (engine/fx only): shared by ParticleSystem.cpp (API) and FxRender.cpp (quads, trails, ribbons,
-// meshes). The particles themselves live in engine/fledge/Particles.h.
+// meshes). The particles themselves live in engine/fx/fledge/Particles.h.
 #pragma once
 #include <algorithm>
 #include <array>
@@ -11,7 +11,7 @@
 #include "ParticleSystem.h"
 #include "FxSpawnBasis.h"
 #include "SpectraParticleProgram.h"
-#include "engine/fledge/Particles.h"
+#include "engine/fx/fledge/Particles.h"
 
 namespace nemi::fx {
 
