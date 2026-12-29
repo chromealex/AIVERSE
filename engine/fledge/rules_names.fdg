@@ -1,0 +1,263 @@
+// Names of types, resources, techs and tags in rules, and small values that several blocks share.
+use game_rows as doc
+use real
+use rules_data
+use rules_doc as rules
+
+fn place_of(all_: [str], s: str) -> int {
+	for i in 0..len(all_) {
+		if all_[i]==s {
+			return i
+		}
+	}
+	return -1
+}
+
+fn find_resource[T: real.Real](self: rules_data.Rules[T], id: str) -> int {
+	for i in 0..len(self.resources) {
+		if self.resources[i].id==id {
+			return i
+		}
+	}
+	return -1
+}
+
+fn tag_mask[T: real.Real](self: rules_data.Rules[T], name: str) -> u64 {
+	let i = place_of(self.tag_names, name)
+	return i<0 ? 0 : (u64(1)<<i)
+}
+
+fn armor_idx[T: real.Real](r: rules_data.Rules[T], at: str) -> int {
+	var ai = place_of(r.armor_types, at)
+	if ai<0 {
+		push(r.armor_types, at)
+		ai = (len(r.armor_types)-1)
+	}
+	return ai
+}
+
+fn damage_idx[T: real.Real](r: rules_data.Rules[T], dt: str) -> int {
+	var di = place_of(r.damage_types, dt)
+	if di<0 {
+		push(r.damage_types, dt)
+		di = (len(r.damage_types)-1)
+	}
+	return di
+}
+
+fn amounts[T: real.Real](b: rules.Book[T], r: rules_data.Rules[T], where: str, obj: doc.At, out: [rules_data.Amount[T]], skip: [str]) -> ! {
+	for member in rules.members(b, obj) {
+		let k = member.name
+		let v = member.value
+		if place_of(skip, k)<0 {
+			push(out, rules_data.Amount { res: res_ref(r, where, k)?, value: rules.as_real(b, v, real.whole(b.one, 0))? })
+		}
+	}
+}
+
+// The bits of tags; tags that no type has are left out.
+fn tags_of[T: real.Real](b: rules.Book[T], r: rules_data.Rules[T], arr: doc.At) -> u64 {
+	var m: u64 = 0
+	for t in rules.items(b, arr) {
+		m |= tag_mask(r, rules.as_text(b, t, ""))
+	}
+	return m
+}
+
+fn parse_layers[T: real.Real](b: rules.Book[T], j: doc.At, def_: int) -> int {
+	if rules.is_text(b, j) {
+		let s = rules.as_text(b, j, "")
+		if s=="air" {
+			return rules_data.LAYER_AIR
+		}
+		if s=="naval" {
+			return rules_data.LAYER_NAVAL
+		}
+		if s=="sand" {
+			return rules_data.LAYER_SAND_ONLY
+		}
+		if s=="all" {
+			return (rules_data.LAYER_GROUND|rules_data.LAYER_AIR|rules_data.LAYER_NAVAL)
+		}
+		if s=="orbit" {
+			return (rules_data.LAYER_AIR|rules_data.LAYER_ORBIT)
+		}
+		return rules_data.LAYER_GROUND
+	}
+	if !(rules.is_list(b, j)) {
+		return def_
+	}
+	var m = 0
+	for v in rules.items(b, j) {
+		m |= parse_layers(b, v, 0)
+	}
+	return m!=0 ? m : def_
+}
+
+fn type_ref[T: real.Real](r: rules_data.Rules[T], where, id: str) -> int! {
+	let k = find_type(r, id)
+	if k<0 {
+		fail(where+": unknown type '"+id+"'")
+	}
+	return k
+}
+
+fn stat_mod[T: real.Real](b: rules.Book[T], where: str, e: doc.At) -> rules_data.StatMod[T]! {
+	let m = sum_and_product(b, where, e)?
+	m.lerp = rules.number(b, e, "lerp", real.whole(b.one, 0))?
+	m.floor_ = rules.number(b, e, "floor", real.whole(b.one, 0))?
+	return m
+}
+
+fn requirement[T: real.Real](r: rules_data.Rules[T], where, id: str) -> rules_data.Requirement! {
+	let k = find_type(r, id)
+	if k>=0 {
+		return rules_data.Requirement { tech: false, index: k }
+	}
+	let t = find_tech(r, id)
+	if t<0 {
+		fail(where+": unknown type or tech '"+id+"'")
+	}
+	return rules_data.Requirement { tech: true, index: t }
+}
+
+fn find_tech[T: real.Real](self: rules_data.Rules[T], id: str) -> int {
+	for i in 0..len(self.techs) {
+		if self.techs[i].id==id {
+			return i
+		}
+	}
+	return -1
+}
+
+fn res_ref[T: real.Real](r: rules_data.Rules[T], where, id: str) -> int! {
+	let k = find_resource(r, id)
+	if k<0 {
+		fail(where+": unknown resource '"+id+"'")
+	}
+	return k
+}
+
+fn room_ref[T: real.Real](r: rules_data.Rules[T], where, id: str) -> int! {
+	let k = find_room(r, id)
+	if k<0 {
+		fail(where+": unknown room '"+id+"'")
+	}
+	return k
+}
+
+fn find_player_ability[T: real.Real](self: rules_data.Rules[T], id: str) -> int {
+	for i in 0..len(self.player_abilities) {
+		if self.player_abilities[i].id==id {
+			return i
+		}
+	}
+	return -1
+}
+
+fn step_place[T: real.Real](all_: [T], x: T) -> int {
+	for i in 0..len(all_) {
+		if all_[i]==x {
+			return i
+		}
+	}
+	return -1
+}
+
+fn find_status[T: real.Real](self: rules_data.Rules[T], id: str) -> int {
+	for i in 0..len(self.statuses) {
+		if self.statuses[i].id==id {
+			return i
+		}
+	}
+	return -1
+}
+
+fn find_type[T: real.Real](self: rules_data.Rules[T], id: str) -> int {
+	for i in 0..len(self.types) {
+		if self.types[i].id==id {
+			return i
+		}
+	}
+	return -1
+}
+
+// A requirement as one number: bit 15 says that it is a tech.
+fn requirement_code[T: real.Real](r: rules_data.Rules[T], where, id: str) -> int! {
+	let q = requirement(r, where, id)?
+	return q.tech ? (0x8000|q.index) : q.index
+}
+
+fn sum_and_product[T: real.Real](b: rules.Book[T], where: str, e: doc.At) -> rules_data.StatMod[T]! {
+	let m = rules_data.new_stat_mod(b.one)
+	let s = rules.text(b, e, "stat", "damage")
+	if !known_stat(s) {
+		fail(where+": unknown stat '"+rules.text(b, e, "stat", "")+"'")
+	}
+	m.stat = stat_named(s)
+	m.add = rules.number(b, e, "add", real.whole(b.one, 0))?
+	m.mul = rules.number(b, e, "mul", real.whole(b.one, 1))?
+	return m
+}
+
+fn find_room[T: real.Real](self: rules_data.Rules[T], id: str) -> int {
+	for i in 0..len(self.rooms) {
+		if self.rooms[i].id==id {
+			return i
+		}
+	}
+	return -1
+}
+
+fn known_tags[T: real.Real](b: rules.Book[T], r: rules_data.Rules[T], where: str, arr: doc.At) -> u64! {
+	var m: u64 = 0
+	for t in rules.items(b, arr) {
+		let b_ = tag_mask(r, rules.as_text(b, t, ""))
+		if b_==0 {
+			fail(where+": unknown tag '"+rules.as_text(b, t, "")+"' (no type has it)")
+		}
+		m |= b_
+	}
+	return m
+}
+
+fn find_faction[T: real.Real](self: rules_data.Rules[T], id: str) -> int {
+	for i in 0..len(self.factions) {
+		if self.factions[i].id==id {
+			return i
+		}
+	}
+	return -1
+}
+
+fn find_item[T: real.Real](self: rules_data.MechRules[T], id: str) -> int {
+	for i in 0..len(self.items) {
+		if self.items[i].id==id {
+			return i
+		}
+	}
+	return -1
+}
+
+fn enabled[T: real.Real](self: rules_data.FlowFieldRules[T]) -> bool {
+	return self.min_group>0||self.waves
+}
+
+const _STATS = "maxHp armor damage range speed sight gatherRate attackSpeed productionSpeed energyRegen defense garrisonCap cooldownRate upgradeCost lifesteal damageTaken scale armor2"
+
+// A number of units that rules change, by its name: -1 is none.
+fn _stat(s: str) -> int {
+	if s=="hp" { return 0 }
+	if s=="workRate" { return 6 }
+	if s=="pierceArmor" { return 17 }
+	return place_of(split(_STATS, " "), s)
+}
+
+fn known_stat(s: str) -> bool = _stat(s)>=0
+
+fn stat_named(s: str) -> rules_data.Stat = rules_data.stat_of(_stat(s))
+
+// Characters of maps that mean something without rules.
+fn built_in_terrain(s: str) -> bool = contains(".~#,=/R 0123456789", s)
+
+fn letter_of(s: str) -> int = s[0]

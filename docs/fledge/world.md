@@ -50,6 +50,9 @@ Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`
 | Tiles of 2D games: files of tiles, which tiles a cell shows, the ground that tiles make | `tile_maps.fdg` | C++ of `engine/game/Tiles.cpp` |
 | The ground as a computer player sees it: how wide ways are, what is overlooked, ways that avoid it, distances | `rival_ground.fdg` | C++ of `engine/game/ComputerPlayerTerrain.cpp` |
 | Lanes between buildings, on flat maps and planets | `lanes.fdg` | C++ of `engine/game/Lanes.cpp` |
+| Diplomacy of campaigns: requests, treaties, lords and their vassals, payments, saves and what players see | `campaign_treaties.fdg`, `json_out.fdg` | C++ of `engine/game/StrategicDiplomacy.h`, `StrategicTreatyEconomy.h` |
+| Routes of a map: their data, lines that units walk, flights, a screen | `routes_data.fdg` | C++ of `engine/game/RoutesData.cpp` |
+| Rules of a game: resources, types, weapons, effects, techs, modes, raids, fields and all other blocks | `rules_data.fdg`, `rules_doc.fdg`, `rules_names.fdg`, `rules_game.fdg`, `rules_effects.fdg`, `rules_originals.fdg`, `rules_modes.fdg`, `rules_mech.fdg`, `rules_raid.fdg`, `rules_fields.fdg`, `rules_packets.fdg`, `rules_read.fdg` | C++ of `engine/game`: `GameData.cpp`, `EffectsData.cpp`, `OriginalsData.cpp`, `FidelityData.cpp`, `ModesData.cpp`, `MechData.cpp`, `MechData4.cpp`, `RaidData.cpp`, `GridFieldData.cpp` |
 
 ## Measurements and differences
 
@@ -218,3 +221,17 @@ and `plants.cpp` keep sums of its meshes and pictures.
   `rival_ground.cpp` and `lanes.cpp` keep digests of the C++. The view of 2D maps now asks for all cells at once (`resolveCells`).
 - Slower: a file of tiles (7 us once in a game), one cell of tiles (24 to 66 ns), the sum of two products and a line over a grid in scripts, by the
   time of a call from C++.
+- Files of people, coarse faces and skeletons read and write JSON in Fledge now. Reading and checking an imported person is still slower (0.31 instead of
+  0.20 us, 2.7 instead of 1.9 us), 100,000 offsets of shapes take 147 ms instead of 128; a coarse face is written in 3.4 instead of 5.6 ms and split along its
+  seams in 2.0 instead of 3.9 ms; checking it takes 21 instead of 17 us, tying 300 bones again 46 instead of 40 us.
+- Diplomacy is the same to the bit (`tests/fledge/campaign_treaties.cpp`) and quicker: the end of a turn 6 instead of 10 us, a save 50 instead of 60 us.
+- Routes are the same to the bit (`tests/fledge/routes_data.cpp`, 60,000 documents). Slower: the rules of routes (0.1 to 0.6 us), one route read (1.2 to
+  3.8 us), six lines of a route (14 to 16 us), how long a computer player feels a route is (0.06 to 0.84 us). A route is written in 10 instead of 30 us.
+- Rules are the same to the bit, with the same messages and the same keys asked for: 107,000 documents, 358 of games, examples and tests and 300 changes of
+  each; `tests/fledge/rules_files.cpp` keeps a digest of 149 of them. They take as long as before (a twentieth more on a busy machine). Differences: a kernel
+  "consume" of a field without a "fuel" is refused (the C++ read behind the end of a list); keys of "raid.extraction" and "showUpgradeTarget" are heard
+  by the tools that ask which keys a reader knows, the C++ asked a copy. Where rules have several faults, another one of them may be named.
+- A struct of rules is one list of numbers between C++ and Fledge: a new field goes into `rules_data.fdg`, `rules_packets.fdg` (there and back) and
+  `engine/game/fledge/RulesFields.h`, in the same place of each.
+- Triggers and the environment (`rules_triggers.fdg`, `rules_environment.fdg`): 10,011 documents, whole and damaged, 0 differ from the C++.
+- Still in C++: `ProgressionData.cpp` (rules "progression"), `expandDesigns`, `effectiveModes`, `buildInitialField`.

@@ -1,0 +1,955 @@
+// Meshes that move fast or change their shape must not pass through each other or through simple bodies within a tick (engine/physics/Scene.cpp).
+// Box3D has made its step already. Here the way of each mesh is gone through again: the earliest meeting of two triangles gives an impulse, and the rest
+// of the tick goes on from there. A mesh that has had its last impact and is to go on is a guard: it stops where it would meet anything.
+// The bodies are those of the host, which answers questions: the numbers go through `talk`.
+// GPU-TWIN: engine/compute/shaders/triangle_pairs.fdg has `apart`, `meet` and `bounce`.
+
+use spatial
+use spatial/bvh as trees
+
+const BODY_NUMBERS = 23 // place and turn before and after the step, 1/mass, bounce, friction, speed, spin
+const BODY_COUNTS = 7 // first corner, corners, first index, indices, 1 if the shape changes, impacts at most, what happens after them
+const IMPACT_NUMBERS = 14 // both bodies, point, axis, impulse, part of the tick, and for both what happens now that they had their last
+
+const HOLD = 1
+const STOP = 2
+const GO_ON = 3
+
+// Questions.
+const _SPEED = 0 // body; gives speed, spin, 1/inertia
+const _PLACE = 1 // body; place and turn
+const _PUSH = 2 // body; impulse, point
+const _REST = 3 // body
+const _MAY_MEET = 4 // two bodies
+const _CLOSEST = 5 // a triangle, then `b` points; gives the distance and both points
+const _WAYS = 6 // gives how many simple bodies moved
+const _WAY = 7 // such a body; gives what `_way` reads
+const _WAY_PART = 8 // such a body, part of the tick; gives place, turn, bend
+const _GUARDS = 9 // body, such a body; whether the body can meet it, and `_MEET` is about them from now on
+const _STILL = 10 // body; a box; gives how many bodies that stand still are in it
+const _GUARDS_STILL = 11 // body, one of those; as `_GUARDS`, gives its place and turn
+const _MEET = 12 // two ways, a triangle, its skin, how far; gives 1 if they meet and in talk[_PART] when, 2 if they never part
+const _MEET_NOT = 0
+const _MEET_AT = 1
+const _WAY_ENDS = 13 // such a body; its centre, where the centre stops, its turn
+const _BODY_ENDS = 14 // body; place and turn
+const _SHAPE_ENDS = 15 // body, whose corners before the step are now those that it may have
+const _HALF_SINE = 16 // an angle; gives sine and cosine
+
+const TALK = 48
+const _FAR_POINT = 17 // in `_MEET`: the way of the mesh
+const _CORNERS = 31
+const _SKIN = 40
+const _LIMIT = 41
+const _PART = 42
+
+const _TINY: f32 = 0.0000000000000000000000000000000000011754944 // below it a vector has no direction
+const _MOST_PARTS: f32 = 128.0
+
+value struct Triangle {
+	a, b, c: vec3
+}
+
+value struct SweepApart {
+	axis: vec3
+	gap: f32
+}
+
+value struct SweepMeeting {
+	part: f32
+	axis: vec3
+}
+
+value struct SweepBox {
+	low, high: vec3
+}
+
+value struct SweepPose {
+	at: vec3
+	turn: vec4
+}
+
+fn _cross(a, b: vec3) -> vec3 = vec3(a.y*b.z-a.z*b.y, a.z*b.x-a.x*b.z, a.x*b.y-a.y*b.x)
+
+fn _dot(a, b: vec3) -> f32 = a.x*b.x+a.y*b.y+a.z*b.z
+
+fn _long(a: vec3) -> f32 = sqrt(_dot(a, a))
+
+fn _unit(a: vec3) -> vec3 {
+	let d = _dot(a, a)
+	if d>_TINY {
+		let s: f32 = 1.0/sqrt(d)
+		return a*s
+	}
+	return vec3(0.0, 0.0, 0.0)
+}
+
+fn _mix(a, b: vec3, t: f32) -> vec3 {
+	let s: f32 = 1.0-t
+	return vec3(s*a.x+t*b.x, s*a.y+t*b.y, s*a.z+t*b.z)
+}
+
+fn _less(a, b: f32) -> f32 = a<b ? a : b
+
+fn _more(a, b: f32) -> f32 = a>b ? a : b
+
+fn _lower(a, b: vec3) -> vec3 = vec3(_less(a.x, b.x), _less(a.y, b.y), _less(a.z, b.z))
+
+fn _upper(a, b: vec3) -> vec3 = vec3(_more(a.x, b.x), _more(a.y, b.y), _more(a.z, b.z))
+
+fn _dot4(a, b: vec4) -> f32 = a.x*b.x+a.y*b.y+a.z*b.z+a.w*b.w
+
+fn _unit4(q: vec4) -> vec4 {
+	let d = _dot4(q, q)
+	if d>_TINY {
+		let s: f32 = 1.0/sqrt(d)
+		return vec4(s*q.x, s*q.y, s*q.z, s*q.w)
+	}
+	return vec4(0.0, 0.0, 0.0, 1.0)
+}
+
+fn _mix4(a, b: vec4, t: f32) -> vec4 {
+	let side: f32 = _dot4(a, b)<0.0 ? -1.0 : 1.0
+	let s: f32 = 1.0-t
+	return _unit4(vec4(s*(side*a.x)+t*b.x, s*(side*a.y)+t*b.y, s*(side*a.z)+t*b.z, s*(side*a.w)+t*b.w))
+}
+
+fn _turned(q: vec4, v: vec3) -> vec3 {
+	let u = q.xyz
+	return v+_cross(u, _cross(u, v)+v*q.w)*2.0
+}
+
+fn _back(q: vec4, v: vec3) -> vec3 {
+	let u = q.xyz
+	return v+_cross(u, _cross(u, v)-v*q.w)*2.0
+}
+
+fn _spot(p: SweepPose, v: vec3) -> vec3 = _turned(p.turn, v)+p.at
+
+fn _joined(a, b: SweepBox) -> SweepBox = SweepBox { low: _lower(a.low, b.low), high: _upper(a.high, b.high) }
+
+fn _wider(b: SweepBox, by: f32) -> SweepBox = SweepBox { low: b.low-vec3(by, by, by), high: b.high+vec3(by, by, by) }
+
+fn _box(a, b: vec3) -> SweepBox = SweepBox { low: _lower(a, b), high: _upper(a, b) }
+
+fn _around(t: Triangle, by: f32) -> SweepBox = _wider(SweepBox { low: _lower(_lower(t.a, t.b), t.c), high: _upper(_upper(t.a, t.b), t.c) }, by)
+
+fn _around_all(points: [vec3]) -> SweepBox {
+	var b = SweepBox { low: points[0], high: points[0] }
+	for p in points { b = SweepBox { low: _lower(b.low, p), high: _upper(b.high, p) } }
+	return b
+}
+
+fn _meets(a, b: SweepBox) -> bool = !(a.high.x<b.low.x||a.low.x>b.high.x||a.high.y<b.low.y||a.low.y>b.high.y||a.high.z<b.low.z||a.low.z>b.high.z)
+
+fn _clip(x, low, high: f32) -> f32 = x<low ? low : x>high ? high : x
+
+// ---- Two triangles ----
+
+fn three(points: [vec3], at: int) -> Triangle = Triangle { a: points[at], b: points[at+1], c: points[at+2] }
+
+fn _edge(t: Triangle, k: int) -> vec3 = k==0 ? t.b-t.a : k==1 ? t.c-t.b : t.a-t.c
+
+// The normals of the faces and the products of the edges separate triangles that are not parallel. In one plane it is the normals of
+// the six edges, so that flat things can slide along each other. `centers` is the way from a to b.
+fn apart(a, b: Triangle, centers: vec3) -> SweepApart {
+	let na = _unit(_cross(a.b-a.a, a.c-a.a))
+	let nb = _unit(_cross(b.b-b.a, b.c-b.a))
+	let turn = _cross(na, nb)
+	let is_parallel = _dot(turn, turn)<0.0000000001
+	let beside = _cross(na, centers)
+	let flat = is_parallel&&abs(_dot(na, b.a-a.a))<0.000001&&_dot(beside, beside)>0.0000000001
+	var best = na
+	var most: f32 = -1000000000000000000000000000000.0
+	for k in (flat ? 1 : 0)..(is_parallel ? 7 : 11) {
+		var axis = na
+		if is_parallel {
+			if k>3 { axis = _cross(na, _edge(b, k-4)) } else if k>0 { axis = _cross(na, _edge(a, k-1)) }
+		} else if k==1 {
+			axis = nb
+		} else if k>1 {
+			axis = _cross(_edge(a, (k-2)/3), _edge(b, (k-2)%3))
+		}
+		if _dot(axis, axis)<0.00000000000000000001 { continue }
+		axis = _unit(axis)
+		let a0 = _dot(axis, a.a)
+		let a1 = _dot(axis, a.b)
+		let a2 = _dot(axis, a.c)
+		let b0 = _dot(axis, b.a)
+		let b1 = _dot(axis, b.b)
+		let b2 = _dot(axis, b.c)
+		let ahead: f32 = _less(b0, _less(b1, b2))-_more(a0, _more(a1, a2))
+		let behind: f32 = _less(a0, _less(a1, a2))-_more(b0, _more(b1, b2))
+		let gap = _more(ahead, behind)
+		if gap>most {
+			most = gap
+			let turned = abs(ahead-behind)<0.000001 ? _dot(axis, centers)<0.0 : behind>ahead
+			best = turned ? -axis : axis
+		}
+	}
+	return SweepApart { axis: best, gap: most }
+}
+
+fn _between(a, b: Triangle, t: f32) -> Triangle = Triangle { a: _mix(a.a, b.a, t), b: _mix(a.b, b.b, t), c: _mix(a.c, b.c, t) }
+
+// Which part of the step two triangles can go, 1 if they do not meet. An axis that separates them does so until the two corners that come together
+// fastest have met.
+fn meet(a0, b0, a1, b1: Triangle, skin: f32) -> SweepMeeting {
+	var time: f32 = 0.0
+	var axis = vec3(0.0, 0.0, 0.0)
+	for n in 0..64 {
+		let a = _between(a0, a1, time)
+		let b = _between(b0, b1, time)
+		let best = apart(a, b, b.a-a.a)
+		axis = best.axis
+		var closing: f32 = -1000000000000000000000000000000.0
+		let ma = [a1.a-a0.a, a1.b-a0.b, a1.c-a0.c]
+		let mb = [b1.a-b0.a, b1.b-b0.b, b1.c-b0.c]
+		for x in ma {
+			for y in mb { closing = _more(closing, _dot(axis, x-y)) }
+		}
+		if best.gap<=skin+0.000001 {
+			// Triangles that rest on each other or go apart are left to the solver.
+			if time>0.0||best.gap>0.0&&closing>0.0 { return SweepMeeting { part: time, axis } }
+			break
+		}
+		if closing<=0.0 { break }
+		let next: f32 = time+(best.gap-skin)/closing
+		if next>=1.0 { break }
+		if next<=time||n==63 { return SweepMeeting { part: time, axis } }
+		time = next
+	}
+	return SweepMeeting { part: 1.0, axis }
+}
+
+// The impulse on b. `speed` is that of b against a, `ra` and `rb` the arms, `mass` the sum of 1/mass, `ia` and `ib` 1/inertia. What slides is held back
+// by friction.
+fn bounce(speed, normal, ra, rb: vec3, mass, ia, ib, bounces, friction: f32) -> vec3 {
+	let vn = _dot(speed, normal)
+	let arm_a = _cross(ra, normal)
+	let arm_b = _cross(rb, normal)
+	let kn: f32 = mass+ia*_dot(arm_a, arm_a)+ib*_dot(arm_b, arm_b)
+	let j: f32 = kn>0.0&&vn<0.0 ? -(1.0+bounces)*vn/kn : 0.0
+	let impulse = normal*j
+	let after = speed+(_cross(arm_a, ra)*(j*ia)+_cross(arm_b, rb)*(j*ib))
+	let slip = after-normal*_dot(after, normal)
+	let fast = _long(slip)
+	if !(fast>0.000001&&friction>0.0&&j>0.0) { return impulse }
+	let inverse: f32 = 1.0/fast
+	let t = slip*inverse
+	let ta = _cross(ra, t)
+	let tb = _cross(rb, t)
+	let kt: f32 = mass+ia*_dot(ta, ta)+ib*_dot(tb, tb)
+	return impulse-t*_less(friction*j, fast/kt)
+}
+
+// ---- Meshes on their way ----
+
+struct SweepBody {
+	id: int
+	start, end: SweepPose
+	from, to: [vec3]
+	first: int // of its corners in the row of the host
+	tris: [int]
+	edited: bool
+	mass, bounces, friction, inertia: f32 // mass, inertia: 1 through it, 0 if it does not move freely
+	limit, after: int
+	speed, spin: vec3
+	travel, curve, turning: f32
+	bounds, local: SweepBox
+	elapsed: f32
+	hits: int
+	blocked: bool
+}
+
+fn _spent(b: SweepBody) -> bool = b.mass>0.0&&b.hits>=b.limit
+
+fn _guard(b: SweepBody) -> bool = _spent(b)&&b.after==GO_ON
+
+fn _fixed(b: SweepBody) -> bool = b.blocked||_spent(b)&&!_guard(b)
+
+fn _goes(b: SweepBody) -> bool = !_fixed(b)&&(b.mass>0.0||b.edited)
+
+fn _at(b: SweepBody, t: f32) -> SweepPose = SweepPose { at: _mix(b.start.at, b.end.at, t), turn: _mix4(b.start.turn, b.end.turn, t) }
+
+fn _block(b: SweepBody) {
+	if b.mass==0.0&&!b.edited { return }
+	b.blocked = true
+	b.end = b.start
+}
+
+// How fast a turn is at its fastest when its numbers are mixed.
+fn _fastest_turn(a, b: vec4) -> f32 {
+	let c = _less(abs(_dot4(a, b)), 1.0)
+	return 4.0*sqrt((1.0-c)/(1.0+c))
+}
+
+fn _prepare(b: SweepBody) {
+	if _guard(b) {
+		b.local = _around_all(b.to)
+		if b.edited { b.local = _joined(b.local, _around_all(b.from)) }
+	}
+	var radius: f32 = 0.0
+	var edit: f32 = 0.0
+	for i in 0..len(b.to) {
+		radius = _more(radius, _more(_long(b.from[i]), _long(b.to[i])))
+		edit = _more(edit, _long(b.to[i]-b.from[i]))
+	}
+	let omega = _fastest_turn(b.start.turn, b.end.turn)
+	b.turning = omega*radius
+	b.travel = b.turning+edit+_long(b.end.at-b.start.at)
+	b.curve = 2.0*omega*(omega*radius+edit)
+	b.bounds = _wider(_box(b.start.at, b.end.at), radius+0.001)
+}
+
+fn _triangle(b: SweepBody, base: int, t: f32) -> Triangle {
+	let pose = _at(b, t)
+	let left: f32 = 1.0-b.elapsed
+	let u: f32 = b.blocked ? b.elapsed : b.elapsed+left*t
+	return Triangle { a: _corner(b, pose, base, u), b: _corner(b, pose, base+1, u), c: _corner(b, pose, base+2, u) }
+}
+
+fn _corner(b: SweepBody, pose: SweepPose, at: int, u: f32) -> vec3 {
+	let k = b.tris[at]
+	return _spot(pose, _mix(b.from[k], b.to[k], u))
+}
+
+// The speed of a changing shape at a point of one of its triangles.
+fn _edit_speed(b: SweepBody, base: int, point: vec3, t, per_second: f32) -> vec3 {
+	let none = vec3(0.0, 0.0, 0.0)
+	if !b.edited { return none }
+	let tri = _triangle(b, base, t)
+	let v0 = b.to[b.tris[base]]-b.from[b.tris[base]]
+	let v1 = b.to[b.tris[base+1]]-b.from[b.tris[base+1]]
+	let v2 = b.to[b.tris[base+2]]-b.from[b.tris[base+2]]
+	let x = tri.b-tri.a
+	let y = tri.c-tri.a
+	let r = point-tri.a
+	let n = _cross(x, y)
+	let d = _dot(n, n)
+	if d<0.000000000000000001 { return none }
+	let u = _clip(_dot(_cross(r, y), n)/d, 0.0, 1.0)
+	let w = _clip(_dot(_cross(x, r), n)/d, 0.0, 1.0-u)
+	let local = v0+(v1-v0)*u+(v2-v0)*w
+	return _turned(_at(b, t).turn, local)*per_second
+}
+
+fn _surface_speed(b: SweepBody, base: int, point: vec3, t, per_second: f32) -> vec3 {
+	if b.blocked { return vec3(0.0, 0.0, 0.0) }
+	let edit = _edit_speed(b, base, point, t, per_second)
+	if _fixed(b) { return edit }
+	return b.speed+(_cross(b.spin, point-_at(b, t).at)+edit)
+}
+
+// ---- The host ----
+
+struct SweepHost {
+	ask: fn(int, int, int) -> int
+	talk: [f32]
+	per_second, slop: f32
+}
+
+fn _put(h: SweepHost, at: int, v: vec3) {
+	let t = h.talk
+	t[at] = v.x
+	t[at+1] = v.y
+	t[at+2] = v.z
+}
+
+fn _put4(h: SweepHost, at: int, q: vec4) {
+	_put(h, at, q.xyz)
+	h.talk[at+3] = q.w
+}
+
+fn _put_pose(h: SweepHost, p: SweepPose) {
+	_put(h, 0, p.at)
+	_put4(h, 3, p.turn)
+}
+
+fn _put_triangle(h: SweepHost, at: int, t: Triangle) {
+	_put(h, at, t.a)
+	_put(h, at+3, t.b)
+	_put(h, at+6, t.c)
+}
+
+fn _vector(row: [f32], at: int) -> vec3 = vec3(row[at], row[at+1], row[at+2])
+
+fn _pose(row: [f32], at: int) -> SweepPose = SweepPose { at: _vector(row, at), turn: vec4(row[at+3], row[at+4], row[at+5], row[at+6]) }
+
+fn _ask_speed(h: SweepHost, b: SweepBody) {
+	h.ask(_SPEED, b.id, 0)
+	b.speed = _vector(h.talk, 0)
+	b.spin = _vector(h.talk, 3)
+	b.inertia = h.talk[6]
+}
+
+// ---- Two meshes ----
+
+struct SweepHit {
+	a, b: int // -1: none
+	time: f32
+	axis: vec3
+	at_a, at_b: int
+	point: vec3
+	score: f32
+	way: int // the simple body that a guard meets, -1: none
+}
+
+fn _no_hit() -> SweepHit = SweepHit { a: -1, b: -1, time: 1.0, axis: vec3(0.0, 0.0, 0.0), at_a: 0, at_b: 0, point: vec3(0.0, 0.0, 0.0), score: 1000000000000000000000000000000.0, way: -1 }
+
+fn _closest(h: SweepHost, t: Triangle, points: int) -> f32 {
+	_put_triangle(h, 0, t)
+	h.ask(_CLOSEST, 0, points)
+	return h.talk[0]
+}
+
+// Where two triangles touch. For faces that lie on each other it is a point near the middle: any other would turn a frontal impact into a spin.
+fn _witness(h: SweepHost, a, b: Triangle, target: vec3) -> vec3 {
+	_put_triangle(h, 9, b)
+	let distance = _closest(h, a, 3)
+	let qa = _vector(h.talk, 1)
+	let qb = _vector(h.talk, 4)
+	_put(h, 9, target)
+	_closest(h, a, 1)
+	let pa = _vector(h.talk, 1)
+	_put(h, 9, target)
+	_closest(h, b, 1)
+	let pb = _vector(h.talk, 1)
+	return _long(pa-pb)<=distance+0.00001 ? _mix(pa, pb, 0.5) : _mix(qa, qb, 0.5)
+}
+
+const _STEPS = 65536.0 // of the tree in a metre
+
+fn _tree_point(v: vec3, up: long) -> spatial.Point =
+	spatial.Point { x: long(floor(f64(v.x)*_STEPS))+up, y: long(floor(f64(v.y)*_STEPS))+up, z: long(floor(f64(v.z)*_STEPS))+up }
+
+fn _tree_box(b: SweepBox) -> spatial.Box = spatial.Box { low: _tree_point(b.low, 0), high: _tree_point(b.high, 1) }
+
+struct SweepRow {
+	first, last: [Triangle] // at the ends of the part of the way
+	box: [SweepBox]
+}
+
+fn _row(b: SweepBody, t0, t1, skin: f32) -> SweepRow {
+	let many = len(b.tris)/3
+	let row = SweepRow { first: [], last: [], box: [] }
+	for k in 0..many {
+		let p = _triangle(b, 3*k, t0)
+		let q = _triangle(b, 3*k, t1)
+		push(row.first, p)
+		push(row.last, q)
+		push(row.box, _joined(_around(p, skin), _around(q, skin)))
+	}
+	return row
+}
+
+fn _first_impact(h: SweepHost, a, b: SweepBody) -> SweepHit {
+	let hit = _no_hit()
+	hit.a = a.id
+	hit.b = b.id
+	// A straight way between two ends misses a curve by |x''| h^2/8 at most: that much is added to the skin.
+	let curve: f32 = a.curve+b.curve
+	let count = int(_clip(ceil(sqrt(curve/0.004)), 1.0, _MOST_PARTS))
+	let skin: f32 = 0.0001+curve/f32(8*count*count)
+	for k in 0..count {
+		if hit.time<1.0 { break }
+		let t0: f32 = f32(k)/f32(count)
+		let t1: f32 = f32(k+1)/f32(count)
+		let ra = _row(a, t0, t1, skin)
+		let rb = _row(b, t0, t1, skin)
+		let items = map(range(0, len(rb.box)), i => spatial.Item { id: long(i), box: _tree_box(rb.box[i]) })
+		let made = trees.tree_with(items, trees.Policy.Median, 4, 4)
+		if let tree = made { _hits(h, a, b, ra, rb, tree, t0, t1, skin, hit) }
+	}
+	return hit
+}
+
+// The impacts within a part of the way; the earliest is kept, of two at once that nearer to the middle.
+fn _hits(h: SweepHost, a, b: SweepBody, ra, rb: SweepRow, tree: trees.Tree, t0, t1, skin: f32, hit: SweepHit) {
+	for i in 0..len(ra.box) {
+		for other in trees.query(tree, _tree_box(ra.box[i])) {
+			let j = int(other)
+			if !_meets(ra.box[i], rb.box[j]) { continue }
+			let m = meet(ra.first[i], rb.first[j], ra.last[i], rb.last[j], skin)
+			let time: f32 = t0+m.part*(t1-t0)
+			if !(m.part<1.0&&time<=hit.time&&_dot(m.axis, m.axis)>0.99) { continue }
+			let center = _mix(_at(a, time).at, _at(b, time).at, 0.5)
+			let point = _witness(h, _triangle(a, 3*i, time), _triangle(b, 3*j, time), center)
+			// Of a triangle that turns a far corner may come near while the place where they touch goes away: that is no impact.
+			let speed = _surface_speed(b, 3*j, point, time, h.per_second)-_surface_speed(a, 3*i, point, time, h.per_second)
+			if _dot(speed, m.axis)>=-0.00001 { continue }
+			let off = point-center
+			let score = _dot(off, off)
+			if time<hit.time||score<hit.score {
+				hit.time = time
+				hit.axis = m.axis
+				hit.at_a = 3*i
+				hit.at_b = 3*j
+				hit.point = point
+				hit.score = score
+			}
+		}
+	}
+}
+
+// ---- A guard and simple bodies ----
+
+value struct Course {
+	c1, c2: vec3 // the centre
+	q1, q2: vec4
+}
+
+struct SweepWay {
+	id: int
+	local: vec3 // the centre of its mass
+	course: Course
+	bounds: SweepBox
+	radius: f32
+	poses: [SweepPose] // at the ends of the parts of the tick, if the solver told them
+	bends: [vec3] // how much the centre leaves the straight way in each part
+	count: int
+	cut: f32 // Box3D stopped it at this part of the tick
+	stopped: bool
+}
+
+fn _center(w: SweepWay, k: int) -> vec3 = _spot(w.poses[k], w.local)
+
+fn _part(w: SweepWay, k: int) -> Course {
+	let c = w.course
+	let starts = k>0
+	let ends = k+1<w.count||w.cut<1.0
+	return Course {
+		c1: starts ? _center(w, k-1) : c.c1, q1: starts ? w.poses[k-1].turn : c.q1, c2: ends ? _center(w, k) : c.c2, q2: ends ? w.poses[k].turn : c.q2,
+	}
+}
+
+fn _on(c: Course, bend: vec3, u: f32) -> vec3 {
+	let left: f32 = 1.0-u
+	return _mix(c.c1, c.c2, u)+bend*(u*left)
+}
+
+fn _bend(w: SweepWay, k: int) -> vec3 = len(w.bends)>0 ? w.bends[k] : vec3(0.0, 0.0, 0.0)
+
+fn _held(c: Course) -> Course = Course { c1: c.c2, c2: c.c2, q1: c.q2, q2: c.q2 }
+
+fn _stop(w: SweepWay, time: f32) {
+	let k = min(w.count-1, int(time*f32(w.count)))
+	let part = _part(w, k)
+	let u = _clip(time*f32(w.count)-f32(k), 0.0, 1.0)
+	if w.cut<1.0&&time>=w.cut {
+		w.course = _held(w.course)
+	} else {
+		let c = _on(part, _bend(w, k), u)
+		let q = _mix4(part.q1, part.q2, u)
+		w.course = Course { c1: c, c2: c, q1: q, q2: q }
+	}
+	w.cut = 1.0
+	w.bends = []
+	w.count = 1
+	w.stopped = true
+}
+
+// Of a body that moved: centre, place and turn before and after, its box, how many parts of its way are known, where Box3D stopped it, 1 if bends are known.
+fn _way(h: SweepHost, id: int) -> SweepWay {
+	h.ask(_WAY, id, 0)
+	let t = h.talk
+	let local = _vector(t, 0)
+	let start = _pose(t, 3)
+	let end = _pose(t, 10)
+	let course = Course { c1: _spot(start, local), c2: _spot(end, local), q1: start.turn, q2: end.turn }
+	let low = _vector(t, 17)
+	let high = _vector(t, 20)
+	let radius: f32 = _long((high-low)*0.5)+_long((high+low)*0.5-course.c2)
+	let known = int(t[23])
+	let cut = t[24]
+	let bent = t[25]>0.0
+	let w = SweepWay {
+		id, local, course, bounds: _wider(_box(course.c1, course.c2), radius+2.0*h.slop), radius, poses: [], bends: [], count: max(known, 1), cut: 1.0, stopped: false,
+	}
+	for k in 0..known {
+		h.ask(_WAY_PART, id, k)
+		push(w.poses, _pose(t, 0))
+		push(w.bends, _vector(t, 7))
+	}
+	if cut>0.0&&cut<1.0 {
+		w.cut = cut
+		w.poses = [w.poses[known-1]] // the end that Box3D wanted before it stopped the body
+		w.count = 1
+	} else if known>0 {
+		let last = w.poses[known-1]
+		let off = last.at-end.at
+		if _dot(off, off)>0.000000000001||abs(_dot4(last.turn, end.turn))<0.999999 { w.count = 1 }
+	}
+	for k in 0..w.count-1 {
+		let c = _center(w, k)
+		w.bounds = _joined(w.bounds, _wider(_box(c, c), radius+2.0*h.slop))
+	}
+	if w.count>1&&bent {
+		var margin: f32 = 0.0
+		for b in w.bends { margin = _more(margin, _dot(b, b)) }
+		w.bounds = _wider(w.bounds, 0.25*sqrt(margin))
+	} else {
+		w.bends = []
+	}
+	return w
+}
+
+fn _guard_way(h: SweepHost, body: SweepBody, next: SweepHit, w: SweepWay, elapsed: f32) {
+	if body.blocked&&w.stopped||!_meets(body.bounds, w.bounds) { return }
+	if h.ask(_GUARDS, body.id, w.id)==0 { return }
+	let left: f32 = 1.0-elapsed
+	let still = vec3(0.0, 0.0, 0.0)
+	if w.cut<1.0 {
+		// Up to where Box3D stopped it the body is on the way that it wanted, then it stands.
+		let split = _more(0.0, (w.cut-elapsed)/left)
+		if split>0.0 { _guard_part(h, body, next, w, _part(w, 0), still, elapsed, 0.0, split, elapsed, w.cut) }
+		if split<next.time { _guard_part(h, body, next, w, _held(w.course), still, elapsed, split, 1.0, 0.0, 1.0) }
+		return
+	}
+	// The parts of the solver, as far as they are still ahead.
+	for k in 0..w.count {
+		let begin = _more(elapsed, f32(k)/f32(w.count))
+		let end: f32 = f32(k+1)/f32(w.count)
+		if begin>=end { continue }
+		let first: f32 = (begin-elapsed)/left
+		let last: f32 = (end-elapsed)/left
+		if first>=next.time { break }
+		_guard_part(h, body, next, w, _part(w, k), _bend(w, k), elapsed, first, last, _clip(begin*f32(w.count)-f32(k), 0.0, 1.0), 1.0)
+	}
+}
+
+// `first` and `last` are parts of what is left of the tick, `offset` and `limit` of the course.
+fn _guard_part(h: SweepHost, body: SweepBody, next: SweepHit, w: SweepWay, c: Course, bend: vec3, elapsed, first, last, offset, limit: f32) {
+	let width: f32 = limit-offset
+	let turn: f32 = w.radius*_fastest_turn(c.q1, c.q2)*width+body.turning*(last-first)
+	let off: f32 = 0.25*_long(bend)*width*width
+	let splits = _more(turn/(2.0*h.slop), sqrt(off/(0.25*h.slop)))
+	let count = int(_clip(ceil(splits), 1.0, _MOST_PARTS))
+	let padding: f32 = 2.0*h.slop+turn/f32(2*count)+off/f32(count*count)
+	let left: f32 = 1.0-elapsed
+	for step in 0..count {
+		let a: f32 = f32(step)/f32(count)
+		let b: f32 = f32(step+1)/f32(count)
+		let low: f32 = first+(last-first)*a
+		let high: f32 = first+(last-first)*b
+		if low>=next.time { break }
+		if high<=low { continue }
+		var t0: f32 = elapsed+left*low
+		var t1: f32 = elapsed+left*high
+		let u: f32 = offset+width*a
+		let v: f32 = offset+width*b
+		// The turn is that of the middle; what it misses is in the padding, so a thin blade that comes and goes within the step is found.
+		let qa = _mix4(c.q1, c.q2, (u+v)*0.5)
+		let qb = _at(body, (low+high)*0.5).turn
+		let a1 = _on(c, bend, u)
+		let a2 = _on(c, bend, v)
+		let b1 = _at(body, low).at
+		let b2 = _at(body, high).at
+		if body.blocked {
+			t0 = body.elapsed
+			t1 = body.elapsed
+		}
+		let near = _wider(_box(_back(qb, a1-b1), _back(qb, a2-b2)), w.radius+padding)
+		if !_meets(near, body.local) { continue }
+		_put_course(h, 0, Course { c1: a1, c2: a2, q1: qa, q2: qa }, w.local)
+		_put_way(h, b1, b2, qb, qb)
+		let middle: f32 = (t0+t1)*0.5
+		for n in 0..len(body.tris)/3 {
+			let base = 3*n
+			let t = _local_triangle(body, base, middle)
+			let edit: f32 = _most_edit(body, base)*(t1-t0)*0.5
+			if !_meets(near, _around(t, edit)) { continue }
+			let at = _meeting(h, t, padding+edit, _less(1.0, (next.time-low)/(high-low)))
+			if at<0.0 { continue }
+			let time: f32 = low+(high-low)*at
+			if time<next.time { _guard_hit(next, body.id, w.id, time) }
+			if next.time<=low { return }
+		}
+	}
+}
+
+fn _guard_hit(next: SweepHit, body, way: int, time: f32) {
+	next.a = body
+	next.b = -1
+	next.time = time
+	next.way = way
+}
+
+fn _put_course(h: SweepHost, at: int, c: Course, local: vec3) {
+	_put(h, at, local)
+	_put(h, at+3, c.c1)
+	_put(h, at+6, c.c2)
+	_put4(h, at+9, c.q1)
+	_put4(h, at+13, c.q2)
+}
+
+fn _put_way(h: SweepHost, p1, p2: vec3, q1, q2: vec4) {
+	_put(h, _FAR_POINT, p1)
+	_put(h, _FAR_POINT+3, p2)
+	_put4(h, _FAR_POINT+6, q1)
+	_put4(h, _FAR_POINT+10, q2)
+}
+
+fn _local_triangle(b: SweepBody, base: int, t: f32) -> Triangle {
+	let i = b.tris[base]
+	let j = b.tris[base+1]
+	let k = b.tris[base+2]
+	return Triangle { a: _mix(b.from[i], b.to[i], t), b: _mix(b.from[j], b.to[j], t), c: _mix(b.from[k], b.to[k], t) }
+}
+
+fn _most_edit(b: SweepBody, base: int) -> f32 {
+	var most: f32 = 0.0
+	for n in 0..3 {
+		let k = b.tris[base+n]
+		most = _more(most, _long(b.to[k]-b.from[k]))
+	}
+	return most
+}
+
+// When the two ways in `talk` meet with this triangle on the second, -1 if they do not up to `limit`.
+fn _meeting(h: SweepHost, t: Triangle, skin, limit: f32) -> f32 {
+	_put_triangle(h, _CORNERS, t)
+	h.talk[_SKIN] = skin
+	h.talk[_LIMIT] = limit
+	let how = h.ask(_MEET, 0, 0)
+	if how==_MEET_NOT { return -1.0 }
+	return how==_MEET_AT ? _clip(h.talk[_PART], 0.0, 1.0) : 0.0
+}
+
+// Bodies that stand still cannot answer a mesh that moves after the step of the world. Around each triangle is as much skin as its corners still move.
+fn _guard_still(h: SweepHost, body: SweepBody, next: SweepHit) {
+	let around = _wider(body.bounds, 2.0*h.slop)
+	_put(h, 0, around.low)
+	_put(h, 3, around.high)
+	for k in 0..h.ask(_STILL, body.id, 0) {
+		if h.ask(_GUARDS_STILL, body.id, k)==0 { continue }
+		let pose = _pose(h.talk, 0)
+		_put_course(h, 0, Course { c1: pose.at, c2: pose.at, q1: pose.turn, q2: pose.turn }, vec3(0.0, 0.0, 0.0))
+		_put_way(h, body.start.at, body.end.at, body.start.turn, body.end.turn)
+		for n in 0..len(body.tris)/3 {
+			let base = 3*n
+			let t = _local_triangle(body, base, body.elapsed)
+			let edit = _more(_long(t.a-body.to[body.tris[base]]), _more(_long(t.b-body.to[body.tris[base+1]]), _long(t.c-body.to[body.tris[base+2]])))
+			let time = _meeting(h, t, edit+2.0*h.slop, next.time)
+			if time<0.0 { continue }
+			if time<next.time { _guard_hit(next, body.id, -1, time) }
+			if time==0.0 { return }
+		}
+	}
+}
+
+// ---- The tick ----
+
+fn _bodies(numbers: [f32], counts: [int], from, to: [vec3], tris: [int]) -> [SweepBody] {
+	let all: [SweepBody] = []
+	let empty = SweepBox { low: vec3(0.0, 0.0, 0.0), high: vec3(0.0, 0.0, 0.0) }
+	for i in 0..len(counts)/BODY_COUNTS {
+		let n = i*BODY_NUMBERS
+		let c = i*BODY_COUNTS
+		let first = counts[c]
+		push(all, SweepBody {
+			id: i, start: _pose(numbers, n), end: _pose(numbers, n+7), from: from[first..first+counts[c+1]], to: to[first..first+counts[c+1]], first,
+			tris: tris[counts[c+2]..counts[c+2]+counts[c+3]], edited: counts[c+4]!=0, limit: counts[c+5], after: counts[c+6], mass: numbers[n+14], bounces: numbers[n+15],
+			friction: numbers[n+16], inertia: 0.0, speed: _vector(numbers, n+17), spin: _vector(numbers, n+20), travel: 0.0, curve: 0.0, turning: 0.0, bounds: empty,
+			local: empty, elapsed: 0.0, hits: 0, blocked: false,
+		})
+	}
+	return all
+}
+
+fn _impulse(h: SweepHost, a, b: SweepBody, hit: SweepHit, threshold: f32) -> vec3 {
+	for body in [a, b] {
+		if body.mass!=0.0 {
+			_put_pose(h, body.start)
+			h.ask(_PLACE, body.id, 0)
+		}
+		_ask_speed(h, body)
+	}
+	let speed = _surface_speed(b, hit.at_b, hit.point, 0.0, h.per_second)-_surface_speed(a, hit.at_a, hit.point, 0.0, h.per_second)
+	let bounces: f32 = _dot(speed, hit.axis)<-threshold ? _more(a.bounces, b.bounces) : 0.0
+	let impulse = bounce(speed, hit.axis, hit.point-a.start.at, hit.point-b.start.at, a.mass+b.mass, a.inertia, b.inertia, bounces, sqrt(a.friction*b.friction))
+	_push(h, a, -impulse, hit.point)
+	_push(h, b, impulse, hit.point)
+	return impulse
+}
+
+fn _push(h: SweepHost, b: SweepBody, impulse, point: vec3) {
+	if b.mass==0.0 { return }
+	_put(h, 0, impulse)
+	_put(h, 3, point)
+	h.ask(_PUSH, b.id, 0)
+	_ask_speed(h, b)
+}
+
+// Goes on from an impact with the speeds that it left.
+fn _go_on(h: SweepHost, b: SweepBody, seconds: f32) {
+	b.hits += 1
+	b.end = b.start
+	if _spent(b) {
+		if b.after==STOP { h.ask(_REST, b.id, 0) }
+		if b.after!=GO_ON { return }
+	}
+	let fast = _long(b.spin)
+	var turn = b.start.turn
+	if fast>0.000001 {
+		let axis = _unit(b.spin)
+		let angle: f32 = fast*seconds
+		h.talk[0] = 0.5*angle
+		h.ask(_HALF_SINE, 0, 0)
+		let u = axis*h.talk[0]
+		let s = h.talk[1]
+		let v = turn.xyz
+		let w = _cross(u, v)+v*s+u*turn.w
+		turn = _unit4(vec4(w.x, w.y, w.z, s*turn.w-_dot(u, v)))
+	}
+	b.end = SweepPose { at: b.start.at+b.speed*seconds, turn }
+}
+
+fn _by_low(order: [int], all: [SweepBody]) {
+	for i in 1..len(order) {
+		let one = order[i]
+		let x = all[one].bounds.low.x
+		var k = i
+		while k>0&&all[order[k-1]].bounds.low.x>x {
+			order[k] = order[k-1]
+			k--
+		}
+		order[k] = one
+	}
+}
+
+fn _can_hit(a, b: SweepBody) -> bool {
+	if a.mass+b.mass==0.0||a.travel+b.travel==0.0||!_goes(a)&&!_goes(b) { return false }
+	if (_spent(a)||_spent(b))&&!_guard(a)&&!_guard(b)&&!a.blocked&&!b.blocked { return false }
+	return _meets(a.bounds, b.bounds)
+}
+
+// The last impact of the mesh ended its impacts in this way, 0 if it has more of them.
+fn _ended(b: SweepBody) -> f32 = _spent(b) ? f32(b.after) : 0.0
+
+fn _next(h: SweepHost, all: [SweepBody], order: [int], ways: [SweepWay], elapsed: f32) -> SweepHit {
+	var next = _no_hit()
+	for body in all {
+		if !_guard(body) { continue }
+		for w in ways { _guard_way(h, body, next, w, elapsed) }
+		if body.blocked||body.travel<=0.0||next.time<=0.0 { continue }
+		_guard_still(h, body, next)
+	}
+	for i in 0..len(order) {
+		let a = all[order[i]]
+		for j in i+1..len(order) {
+			let b = all[order[j]]
+			if b.bounds.low.x>a.bounds.high.x { break }
+			if !_can_hit(a, b)||h.ask(_MAY_MEET, a.id, b.id)==0 { continue }
+			let hit = _first_impact(h, a, b)
+			if hit.time<next.time { next = hit }
+		}
+	}
+	return next
+}
+
+// Gives the impacts, `IMPACT_NUMBERS` each. `threshold` is the speed from which bodies bounce, `slop` how far apart Box3D keeps them. `from` gets the
+// corners that a mesh may have whose change of shape was stopped.
+fn sweep(ask: fn(int, int, int) -> int, talk, numbers: [f32], counts: [int], from, to: [vec3], tris: [int], threshold, seconds, slop: f32) -> [f32] {
+	let h = SweepHost { ask, talk, per_second: 1.0/seconds, slop }
+	let impacts: [f32] = []
+	let all = _bodies(numbers, counts, from, to, tris)
+	let order = range(0, len(all))
+	let ways: [SweepWay] = []
+	var collected = false
+	var elapsed: f32 = 0.0
+	while elapsed<1.0&&len(all)>1 {
+		for b in all { _prepare(b) }
+		_by_low(order, all)
+		if !collected&&any(all, _guard) {
+			collected = true
+			for k in 0..h.ask(_WAYS, 0, 0) { push(ways, _way(h, k)) }
+		}
+		let next = _next(h, all, order, ways, elapsed)
+		if next.a<0 { break }
+		let left: f32 = 1.0-elapsed
+		elapsed += left*next.time
+		for b in all {
+			if b.blocked { continue }
+			b.start = _at(b, next.time)
+			b.elapsed = elapsed
+		}
+		let a = all[next.a]
+		// A guard that meets something stops there, and what it meets too. So each time one more is still, and this comes to an end.
+		if next.b<0||_guard(a)||_guard(all[next.b])||a.blocked||all[next.b].blocked {
+			if next.way>=0 { _stop(ways[next.way], elapsed) }
+			_block(a)
+			if next.b>=0 { _block(all[next.b]) }
+			continue
+		}
+		let b = all[next.b]
+		let impulse = _impulse(h, a, b, next, threshold)
+		let rest: f32 = 1.0-elapsed
+		if a.mass!=0.0 { _go_on(h, a, seconds*rest) }
+		if b.mass!=0.0 { _go_on(h, b, seconds*rest) }
+		let p = next.point
+		let n = next.axis
+		for x in [f32(a.id), f32(b.id), p.x, p.y, p.z, n.x, n.y, n.z, impulse.x, impulse.y, impulse.z, elapsed, _ended(a), _ended(b)] { push(impacts, f32(x)) }
+	}
+	for w in ways {
+		if !w.stopped { continue }
+		_put_course(h, 0, w.course, w.local)
+		h.ask(_WAY_ENDS, w.id, 0)
+	}
+	for b in all {
+		if b.hits==0&&!(b.blocked&&b.mass>0.0) { continue }
+		_put_pose(h, b.end)
+		h.ask(_BODY_ENDS, b.id, 0)
+	}
+	// If only its place were held back, a changed shape would reach through what stopped it. The host tries the rest in the next tick.
+	for b in all {
+		if !b.blocked||!b.edited { continue }
+		for i in 0..len(b.to) { from[b.first+i] = _mix(b.from[i], b.to[i], b.elapsed) }
+		h.ask(_SHAPE_ENDS, b.id, 0)
+	}
+	return impacts
+}
+
+fn _flat(x, y, z: f32) -> Triangle = Triangle { a: vec3(x, y, z), b: vec3(x+1.0, y, z), c: vec3(x, y+1.0, z) }
+
+test "triangles" {
+	let a = _flat(0.0, 0.0, 0.0)
+	let b = apart(a, _flat(0.0, 0.0, 2.0), vec3(0.0, 0.0, 2.0))
+	assert b.gap==2.0&&b.axis.z==1.0
+	assert apart(a, _flat(3.0, 0.0, 0.0), vec3(3.0, 0.0, 0.0)).gap>1.0
+	let m = meet(a, _flat(0.0, 0.0, 2.0), a, _flat(0.0, 0.0, -2.0), 0.0)
+	assert m.part==0.5&&m.axis.z==1.0
+	assert meet(a, _flat(0.0, 0.0, 2.0), a, _flat(0.0, 0.0, 1.0), 0.0).part==1.0
+}
+
+test "impulses" {
+	let z = vec3(0.0, 0.0, 1.0)
+	let none = vec3(0.0, 0.0, 0.0)
+	assert bounce(vec3(0.0, 0.0, -2.0), z, none, none, 1.0, 0.0, 0.0, 0.5, 0.0).z==3.0
+	assert bounce(vec3(0.0, 0.0, 2.0), z, none, none, 1.0, 0.0, 0.0, 0.5, 0.0).z==0.0
+	assert bounce(vec3(1.0, 0.0, -2.0), z, none, none, 1.0, 0.0, 0.0, 0.0, 0.1).x<0.0
+}
+
+// A host whose first mesh flies along -z.
+fn _answer(talk: [f32], said: [int], what, a: int) -> int {
+	push(said, what)
+	if what==_SPEED||what==_CLOSEST {
+		for k in 0..7 { talk[k] = 0.0 }
+		if what==_SPEED&&a==0 { talk[2] = -1.0 }
+	}
+	return 1
+}
+
+test "a mesh that flies into another one" {
+	let talk = array(TALK, f32(0.0))
+	let said: [int] = []
+	let ask: fn(int, int, int) -> int = (what, a, b) => _answer(talk, said, what, a)
+	let numbers: [f32] = [
+		0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+		0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+	]
+	let points = [vec3(0.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0)]
+	let hits = sweep(ask, talk, numbers, [0, 3, 0, 3, 0, 1, HOLD, 3, 3, 3, 3, 0, 1, HOLD], points, points, [0, 1, 2, 0, 1, 2], 1.0, 2.0, 0.005)
+	assert len(hits)==IMPACT_NUMBERS&&abs(hits[11]-0.5)<0.001&&hits[12]==1.0&&hits[10]<-0.9
+	assert find(said, _BODY_ENDS)>=0
+}

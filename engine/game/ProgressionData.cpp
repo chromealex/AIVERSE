@@ -1,6 +1,6 @@
 // rules "progression": the match-progression library format plus engine keys (ProgressionData.h).
 #include "ProgressionData.h"
-#include "EffectsData.h"
+#include "GameData.h"
 #include "engine/mechanics/PerksData.h"
 #include "engine/mechanics/PerksPersistence.h"
 #include <algorithm>
@@ -107,7 +107,7 @@ void buildVariants(Rules& r, ProgressionRules& p) {
 }
 } // namespace
 
-void loadProgressionRules(Rules& r, const Json& j0, EffectParser& ep) {
+void loadProgressionRules(Rules& r, const Json& j0) {
     const Json& j = j0["progression"];
     if (j.isNull()) return;
     if (!j.isObject()) bad("", "expected an object");
@@ -156,6 +156,7 @@ void loadProgressionRules(Rules& r, const Json& j0, EffectParser& ep) {
     }
     if (p.defs.units.empty()) bad("units", "at least one deck unit (the hero: {\"id\": 1, \"type\": \"...\", \"hero\": true})");
     // perk engine keys
+    size_t hits = 0;
     for (auto& [i, e] : perkExt) {
         const Json& raw = j["perks"][i];
         const int64_t id = raw.getInt("id", 0);
@@ -167,7 +168,7 @@ void loadProgressionRules(Rules& r, const Json& j0, EffectParser& ep) {
             if (f.modifiers.empty()) bad(where + ".bullet", "expected modifiers");
             x.bullets = std::move(f.modifiers);
         }
-        if (e.has("onHit")) x.onHit = int16_t(ep.payload("progression." + where + " onHit", e["onHit"]));
+        if (e.has("onHit")) x.onHit = int16_t(r.perkHits.at(hits++));
         if (e.has("onHitChance")) {
             x.onHitChance = e["onHitChance"].fx();
             if (x.onHitChance < Real{} || x.onHitChance > Real::fromInt(1)) bad(where + ".onHitChance", "must be 0..1");
