@@ -30,7 +30,7 @@ fl_arr_f32 netOf(const SpriteDeformation* net) {
 
 struct Pieces {
     std::vector<::SpriteSpot> spots = std::vector<::SpriteSpot>(256);
-    std::vector<::SpritePiece> pieces = std::vector<::SpritePiece>(64);
+    std::vector<::LaidPiece> pieces = std::vector<::LaidPiece>(64);
 };
 } // namespace
 
@@ -68,7 +68,7 @@ void Rts2DView::emit(const SpriteLook& L, float3 ground, float3 facing, int act,
         room.spots.resize(std::max(spots, room.spots.size()));
         room.pieces.resize(std::max(pieces, room.pieces.size()));
     }
-    for (const ::SpritePiece& p : std::span(room.pieces).first(size_t(count >> 32))) {
+    for (const ::LaidPiece& p : std::span(room.pieces).first(size_t(count >> 32))) {
         const auto* points = reinterpret_cast<const SpriteVertex*>(room.spots.data() + p.first);
         const gfx::TextureHandle tex = p.kind == 2 ? shadowTex_.tex : shape.tex;
         if (p.kind == 1) {

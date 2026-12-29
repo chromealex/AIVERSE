@@ -53,14 +53,14 @@ value struct SpriteSpot {
 	at_x, at_y, at_z, upright: f32 // where it gets light and shadow
 }
 
-value struct SpritePiece {
+value struct LaidPiece {
 	kind, first, count, layer, flags: int
 	key: f32 // smaller is farther
 }
 
 struct _Out {
 	spots: [SpriteSpot]
-	pieces: [SpritePiece]
+	pieces: [LaidPiece]
 	n, m: int
 	a, b: [vec3]
 	p, q: [vec2]
@@ -344,7 +344,7 @@ fn _spot(o: _Out, p: vec3, u, v: f32, colour, team: int, at: vec3, upright: f32)
 
 // The points since `first`.
 fn _piece(o: _Out, kind, first, layer, flags: int, key: f32) {
-	if o.m<len(o.pieces) { o.pieces[o.m] = SpritePiece { kind, first, count: o.n-first, layer, flags, key } }
+	if o.m<len(o.pieces) { o.pieces[o.m] = LaidPiece { kind, first, count: o.n-first, layer, flags, key } }
 	o.m++
 }
 
@@ -588,7 +588,7 @@ fn _node(net: [f32], i: int, flip: bool) -> vec4 {
 // pieces. If one of the lists is too short, it says how long it has to be.
 fn lay(
 	g: ground.Ground, e: SpriteEye, f: file.SpriteForm, h: file.SpriteShade, w: SpriteShow, frame, net: [f32], shape: [vec2], sheet: [f32], spots: [SpriteSpot],
-	pieces: [SpritePiece]
+	pieces: [LaidPiece]
 ) -> long {
 	let none = vec3(0.0, 0.0, 0.0)
 	let o = _Out { spots, pieces, n: 0, m: 0, a: array(8, none), b: array(8, none), p: array(_MOST, vec2(0.0, 0.0)), q: array(_MOST, vec2(0.0, 0.0)) }
