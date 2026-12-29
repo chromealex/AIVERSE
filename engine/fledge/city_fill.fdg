@@ -1,4 +1,4 @@
-// What stands between the streets of a city made from a seed (engine/game/gen/GenCity.cpp, docs/city-planner.md): houses, parks, car parks, trees, lamps
+// What stands between the streets of a city made from a seed (docs/city-planner.md): houses, parks, car parks, trees, lamps
 // and people, cars by the kerb, the lie of the land, and which tile of the pictures each cell has. Whole numbers only; places of things are in quarters
 // of a cell.
 //

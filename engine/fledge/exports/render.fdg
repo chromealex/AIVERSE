@@ -2,6 +2,7 @@
 
 use air_sky
 use ao_covers
+use batch_choice
 use body_shapes
 use camera_blocks
 use camera_boom
@@ -18,6 +19,7 @@ use controller_settings
 use crystal
 use decimate
 use distance_tree
+use draw_order
 use drawn_weather
 use encoding
 use exr
@@ -103,6 +105,8 @@ use post_volumes
 use probe_grids
 use quality_steps
 use radiance
+use ray_scene
+use ray_tables
 use ray_tree
 use reach_body as limbs
 use real
@@ -115,9 +119,6 @@ use relief_rays
 use rig_settings
 use rock_model
 use scene_groups
-use ray_scene
-use ray_tables
-use sprite_rows
 use screen_box
 use screen_needs
 use screen_tiles
@@ -138,6 +139,8 @@ use splat_ground
 use splat_picture
 use splat_scan
 use splat_view
+use sprite_rows
+use stage_times
 use strata
 use strata_cook
 use strata_pages
@@ -146,7 +149,6 @@ use strata_seams
 use strata_tree
 use subsurface
 use subsurface_presets
-use stage_times
 use sun_fit
 use sun_shadow
 use surface_walk
@@ -4473,3 +4475,35 @@ fn _heat_field(c: heat.Config, laws: [heat.Law], matter: [u8], energy, air: [int
 
 // The number of the structure of a shape, from its 48 words.
 @export(nemi_fdg_ray_shape) fn ray_shape(words: [u32]) -> u64 = ray_scene.shape_key(words)
+
+// ---- the order of drawing models (draw_order.fdg, batch_choice.fdg)
+
+@export(nemi_fdg_draw_groups) fn draw_groups(rows: [draw_order.DrawKey], of: [int], groups: [draw_order.DrawGroup], least, most: int) -> draw_order.DrawGroups {
+	return draw_order.find_groups(rows, of, groups, least, most)
+}
+
+@export(nemi_fdg_draw_modes) fn draw_modes(of: [int], groups: [draw_order.DrawGroup], modes: [u8]) -> int = draw_order.set_modes(of, groups, modes)
+
+@export(nemi_fdg_draw_arrange) fn draw_arrange(rows: [draw_order.DrawKey], modes: [u8], how: draw_order.DrawHow, items: [u32]) {
+	draw_order.arrange(rows, modes, how, items)
+}
+
+@export(nemi_fdg_batch_size_class) fn batch_size_class(items: long) -> int = batch_choice.size_class(items)
+
+@export(nemi_fdg_batch_allow) fn batch_allow(l: batch_choice.BatchLane, automatic, learns: bool, items, least: long) -> batch_choice.BatchLane {
+	return batch_choice.allow(l, automatic, learns, items, least)
+}
+
+@export(nemi_fdg_batch_refuse) fn batch_refuse(l: batch_choice.BatchLane, items: long) -> batch_choice.BatchLane = batch_choice.refuse(l, items)
+
+@export(nemi_fdg_batch_took) fn batch_took(l: batch_choice.BatchLane, items: long, by_command: bool, ms: f64) -> batch_choice.BatchLane {
+	return batch_choice.took(l, items, by_command, ms)
+}
+
+@export(nemi_fdg_batch_permit) fn batch_permit(c: batch_choice.BatchCost, budget: f64, every: long) -> batch_choice.BatchCost {
+	return batch_choice.permit(c, budget, every)
+}
+
+@export(nemi_fdg_batch_spent) fn batch_spent(c: batch_choice.BatchCost, us: f64, commands: long, submitted: bool) -> batch_choice.BatchCost {
+	return batch_choice.spent(c, us, commands, submitted)
+}

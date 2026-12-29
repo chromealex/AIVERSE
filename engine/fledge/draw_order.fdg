@@ -1,0 +1,290 @@
+// In which order the parts of models of one pass are drawn, so that what the graphics card can draw together stands together
+// (engine/render/Renderer3DModelPass.cpp). A row for each part that the pass draws, in the order of the scene.
+//
+// Parts of different models that lie in one page of memory of the card can go in one command, when enough of them are seen and
+// they look the same. Such groups come first; everything else follows its materials and shapes.
+
+value struct DrawKey {
+	page, model, shape: u64 // addresses: the memory page of the card, whose part it is, the part
+	material, palette: u32 // groups of equal looks
+	vertices, indices: u32 // buffers
+	flags: u32
+	depth: f32
+	light, light_page: int // how it gets baked light, and from which page
+	bits: int
+}
+
+const SKINNED = 1
+const BAKED = 2
+const FADES = 4 // between two levels of detail
+const CLEAR = 8 // can be seen through
+const SHARED = 16 // may go with other models of its page
+
+value struct DrawGroup {
+	page: u64
+	material, vertices, indices, flags: u32
+	first: int // row
+	items: int
+	apart: int // different shapes, counted up to the least number of commands
+	mixed: bool // from more than one model
+	ready: bool // worth a common command
+	allowed: bool // the caller may take it back
+}
+
+value struct DrawGroups {
+	count, ready: int
+	over: bool // too many, none is used
+}
+
+value struct DrawHow {
+	split: u32 // flags that need a draw of their own
+	back_to_front: bool
+	palette: bool // looks that differ only in colour go together
+	buffers: bool // parts in the same buffers go together
+	shared: bool // groups come first
+}
+
+const MOST_GROUPS = 2048
+const SLOTS = 4096
+const MOST_APART = 32
+
+// What a part of a group is drawn by.
+const ALONE = 0
+const TOGETHER = 1 // in one command with other models
+const REPEATED = 2 // the group was not allowed: only copies of a shape go together
+
+fn _slot(k: DrawKey) -> int {
+	let a = unchecked((k.page>>4)*0x9E3779B97F4A7C15^u64(k.material)*0xC2B2AE3D27D4EB4F^u64(k.flags)*0x165667B19E3779F9)
+	let b = unchecked((a^u64(k.vertices)<<32^u64(k.indices))*0x9E3779B97F4A7C15)
+	return int(b>>52)
+}
+
+fn _is_of(g: DrawGroup, k: DrawKey) -> bool {
+	return g.page==k.page&&g.material==k.material&&g.flags==k.flags&&g.vertices==k.vertices&&g.indices==k.indices
+}
+
+// Finds the groups; `of` gets the number of the group of each row, or -1. A command has at least `least` parts and at most `most`.
+fn find_groups(rows: [DrawKey], of: [int], groups: [DrawGroup], least, most: int) -> DrawGroups {
+	let slots = array(SLOTS, -1)
+	let limit = min(least, MOST_APART)
+	var shapes: [u64] = []
+	var count = 0
+	for i in 0..len(rows) { of[i] = -1 }
+	for i in 0..len(rows) {
+		let k = rows[i]
+		if k.bits&SHARED==0 { continue }
+		var at = _slot(k)
+		while slots[at]>=0&&!_is_of(groups[slots[at]], k) { at = at+1&SLOTS-1 }
+		var g = slots[at]
+		if g<0 {
+			if count==MOST_GROUPS { return DrawGroups { count, ready: 0, over: true } }
+			g = count
+			slots[at] = g
+			count += 1
+			groups[g] = DrawGroup {
+				page: k.page, material: k.material, vertices: k.vertices, indices: k.indices, flags: k.flags,
+				first: i, items: 0, apart: 0, mixed: false, ready: false, allowed: true,
+			}
+			for j in 0..limit { push(shapes, 0) }
+		}
+		of[i] = g
+		var group = groups[g]
+		group.items += 1
+		if k.model!=rows[group.first].model { group.mixed = true }
+		if group.apart<limit {
+			var known = false
+			for j in 0..group.apart {
+				if shapes[g*limit+j]==k.shape { known = true }
+			}
+			if !known {
+				shapes[g*limit+group.apart] = k.shape
+				group.apart += 1
+			}
+		}
+		groups[g] = group
+	}
+	var ready = 0
+	for i in 0..count {
+		var g = groups[i]
+		g.ready = g.mixed&&g.items>=least&&most>=least&&g.apart>=least
+		groups[i] = g
+		if g.ready { ready += 1 }
+	}
+	return DrawGroups { count, ready, over: false }
+}
+
+// How each row is drawn, after the caller had its say about the groups. The number of rows in allowed groups.
+fn set_modes(of: [int], groups: [DrawGroup], modes: [u8]) -> int {
+	var together = 0
+	for i in 0..len(of) {
+		let g = of[i]
+		var mode = ALONE
+		if g>=0&&groups[g].ready { mode = groups[g].allowed ? TOGETHER : REPEATED }
+		if mode==TOGETHER { together += 1 }
+		modes[i] = mode
+	}
+	return together
+}
+
+fn _group_order(a, b: DrawKey) -> int {
+	if a.material!=b.material { return a.material<b.material ? -1 : 1 }
+	if a.page!=b.page { return a.page<b.page ? -1 : 1 }
+	if a.vertices!=b.vertices { return a.vertices<b.vertices ? -1 : 1 }
+	if a.indices!=b.indices { return a.indices<b.indices ? -1 : 1 }
+	if a.flags!=b.flags { return a.flags<b.flags ? -1 : 1 }
+	if a.light_page!=b.light_page { return a.light_page<b.light_page ? -1 : 1 }
+	return a.shape==b.shape ? 0 : a.shape<b.shape ? -1 : 1
+}
+
+fn _order(a, b: DrawKey, how: DrawHow) -> int {
+	if (a.bits^b.bits)&SKINNED!=0 { return a.bits&SKINNED==0 ? -1 : 1 }
+	if (a.bits^b.bits)&BAKED!=0 { return a.bits&BAKED==0 ? -1 : 1 }
+	if how.palette&&a.palette!=b.palette { return a.palette<b.palette ? -1 : 1 }
+	if !how.palette&&a.material!=b.material { return a.material<b.material ? -1 : 1 }
+	if how.buffers {
+		if a.vertices!=b.vertices { return a.vertices<b.vertices ? -1 : 1 }
+		if a.indices!=b.indices { return a.indices<b.indices ? -1 : 1 }
+		if a.flags!=b.flags { return a.flags<b.flags ? -1 : 1 }
+		if a.light!=b.light { return a.light<b.light ? -1 : 1 }
+		if a.light_page!=b.light_page { return a.light_page<b.light_page ? -1 : 1 }
+	}
+	// Equal shapes stay together for copies in one draw, when a common command is too small.
+	if a.material!=b.material { return a.material<b.material ? -1 : 1 }
+	if a.shape!=b.shape { return a.shape<b.shape ? -1 : 1 }
+	// Each switch between these costs a draw.
+	if (a.bits^b.bits)&FADES!=0 { return a.bits&FADES==0 ? -1 : 1 }
+	if (a.bits^b.bits)&CLEAR!=0 { return a.bits&CLEAR==0 ? -1 : 1 }
+	let x = a.flags&how.split
+	let y = b.flags&how.split
+	if x!=y { return x<y ? -1 : 1 }
+	if a.light!=b.light { return a.light<b.light ? -1 : 1 }
+	if a.light_page!=b.light_page { return a.light_page<b.light_page ? -1 : 1 }
+	return 0
+}
+
+fn _compare(rows: [DrawKey], a, b: int, how: DrawHow, grouped: bool) -> int {
+	return grouped ? _group_order(rows[a], rows[b]) : _order(rows[a], rows[b], how)
+}
+
+fn _is_before(rows: [DrawKey], a, b: int, how: DrawHow, grouped: bool) -> bool {
+	let c = _compare(rows, a, b, how, grouped)
+	return c!=0 ? c<0 : a<b
+}
+
+// Big scenes have few different keys: then only those are sorted.
+const MOST_KINDS = 32
+
+// The rows `list` in order; equal ones as they came.
+fn _sorted(rows: [DrawKey], list: [int], how: DrawHow, grouped: bool) -> [int] {
+	let next = array(len(list), -1)
+	var firsts: [int] = [] // places in the list
+	var lasts: [int] = []
+	for i in 0..len(list) {
+		var kind = -1
+		var j = len(lasts)-1 // the newest first: parts come in runs
+		while j>=0&&kind<0 {
+			if _compare(rows, list[firsts[j]], list[i], how, grouped)==0 { kind = j }
+			j -= 1
+		}
+		if kind>=0 {
+			next[lasts[kind]] = i
+			lasts[kind] = i
+			continue
+		}
+		if len(firsts)==MOST_KINDS {
+			let all = copy(list)
+			sort_by(all, (a, b) => _is_before(rows, a, b, how, grouped))
+			return all
+		}
+		push(firsts, i)
+		push(lasts, i)
+	}
+	sort_by(firsts, (a, b) => _compare(rows, list[a], list[b], how, grouped)<0)
+	var out: [int] = []
+	for f in firsts {
+		var i = f
+		while i>=0 {
+			push(out, list[i])
+			i = next[i]
+		}
+	}
+	return out
+}
+
+// Changes `items`, one for each row, into the order of drawing.
+fn arrange(rows: [DrawKey], modes: [u8], how: DrawHow, items: [u32]) {
+	var first: [int] = []
+	var rest: [int] = []
+	for i in 0..len(rows) {
+		if how.shared&&modes[i]==TOGETHER { push(first, i) } else { push(rest, i) }
+	}
+	if how.back_to_front {
+		sort_by(rest, (a, b) => rows[a].depth!=rows[b].depth ? rows[a].depth>rows[b].depth : a<b)
+	} else {
+		rest = _sorted(rows, rest, how, false)
+		if len(first)>0 { first = _sorted(rows, first, how, true) }
+	}
+	let before = copy(items)
+	for i in 0..len(first) { items[i] = before[first[i]] }
+	for i in 0..len(rest) { items[len(first)+i] = before[rest[i]] }
+}
+
+fn _key(model, shape, material: int) -> DrawKey {
+	return DrawKey {
+		page: 64, model: u64(model), shape: u64(shape), material, palette: 0, vertices: 17, indices: 19, flags: 3,
+		depth: 0.0, light: 0, light_page: -1, bits: SHARED,
+	}
+}
+
+fn _none() -> DrawGroup {
+	return DrawGroup { page: 0, material: 0, vertices: 0, indices: 0, flags: 0, first: 0, items: 0, apart: 0, mixed: false, ready: false, allowed: true }
+}
+
+test "models of one page go together when enough different shapes are seen" {
+	let rows = [_key(1, 5, 20), _key(2, 6, 20), _key(1, 7, 10), _key(1, 8, 10), _key(3, 5, 20)]
+	let of = array(5, 0)
+	let groups = array(5, _none())
+	let g = find_groups(rows, of, groups, 2, 16)
+	assert g.count==2&&g.ready==1&&!g.over
+	assert groups[0].ready&&groups[0].items==3&&groups[0].apart==2
+	assert !groups[1].ready&&!groups[1].mixed
+	let modes: [u8] = array(5, 9)
+	assert set_modes(of, groups, modes)==3
+	assert modes[0]==TOGETHER&&modes[2]==ALONE
+	let items: [u32] = [10, 11, 12, 13, 14]
+	arrange(rows, modes, DrawHow { split: 0, back_to_front: false, palette: false, buffers: false, shared: true }, items)
+	assert items[0]==10&&items[1]==14&&items[2]==11&&items[3]==12&&items[4]==13
+	groups[0].allowed = false
+	assert set_modes(of, groups, modes)==0&&modes[0]==REPEATED
+}
+
+test "what can be seen through is drawn from far to near" {
+	var rows = [_key(1, 1, 1), _key(1, 2, 1), _key(1, 3, 1), _key(1, 4, 1)]
+	rows[1].depth = 5.0
+	rows[3].depth = 5.0
+	let items: [u32] = [0, 1, 2, 3]
+	arrange(rows, _plain(4), DrawHow { split: 0, back_to_front: true, palette: false, buffers: false, shared: false }, items)
+	assert items[0]==1&&items[1]==3&&items[2]==0&&items[3]==2
+}
+
+test "many kinds and few kinds are ordered alike" {
+	for kinds in [5, 90] {
+		var rows: [DrawKey] = []
+		var items: [u32] = []
+		for i in 0..300 {
+			push(rows, _key(1, i*7%kinds, 1))
+			push(items, i)
+		}
+		arrange(rows, _plain(300), DrawHow { split: 0, back_to_front: false, palette: false, buffers: true, shared: false }, items)
+		for i in 1..300 {
+			let a = int(items[i-1])
+			let b = int(items[i])
+			assert rows[a].shape<rows[b].shape||rows[a].shape==rows[b].shape&&a<b
+		}
+	}
+}
+
+fn _plain(n: int) -> [u8] {
+	let modes: [u8] = array(n, 0)
+	return modes
+}
