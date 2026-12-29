@@ -175,6 +175,7 @@ struct PrismaUnderwaterBudget {
 PrismaUnderwaterBudget prismaUnderwaterBudget(PrismaQuality quality);
 
 class PrismaVolumeStack;
+struct PrismaStep; // PrismaFrame.h
 
 // Screen distortion ring of an explosion / impact (heatHaze effect). Presentation only:
 // the game sends the live waves of a view every frame (radius grows, strength fades).
@@ -682,6 +683,10 @@ private:
         PrismaBloomGraphCache bloomGraph; // invalidates on size, mip count or HDR format changes
         std::unique_ptr<PrismaRhiExecutor> graphExecutor; // size-shared graph cache, NOT view-owned
     };
+    // Runs steps of post_chain.fdg. With `graph` they go through a render graph (opt-in, the same picture); `cached` keeps the plan of the
+    // glow, whose way down may then live in the pool of the graph. The target with the result, which may be of that pool.
+    gfx::TextureHandle runSteps(Sized&, const Target& source, std::span<const PrismaStep> steps, const float (*numbers)[20], int result,
+                                bool graph, bool cached = false, bool pooled = false);
     Target runCompositor(Sized&, Target scene, const PrismaCompositor&, const CameraInputs&, float flip, int& encoded);
     struct RetiredSized {
         Sized resources;

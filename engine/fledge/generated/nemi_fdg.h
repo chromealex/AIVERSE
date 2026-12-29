@@ -6823,6 +6823,39 @@ FL_STATIC_ASSERT(offsetof(PostView, tone) == 70);
 FL_STATIC_ASSERT(offsetof(PostView, straight) == 71);
 FL_STATIC_ASSERT(offsetof(PostView, deep) == 72);
 FL_STATIC_ASSERT(offsetof(PostView, depth) == 73);
+typedef struct PostGlow { float bloom_share; float red; float green; float blue; int32_t steps; int32_t groups; } PostGlow; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(PostGlow) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(PostGlow) == 4);
+FL_STATIC_ASSERT(offsetof(PostGlow, bloom_share) == 0);
+FL_STATIC_ASSERT(offsetof(PostGlow, red) == 4);
+FL_STATIC_ASSERT(offsetof(PostGlow, green) == 8);
+FL_STATIC_ASSERT(offsetof(PostGlow, blue) == 12);
+FL_STATIC_ASSERT(offsetof(PostGlow, steps) == 16);
+FL_STATIC_ASSERT(offsetof(PostGlow, groups) == 20);
+typedef struct PostSource { int32_t width; int32_t height; int32_t level; bool flipped; } PostSource; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(PostSource) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(PostSource) == 4);
+FL_STATIC_ASSERT(offsetof(PostSource, width) == 0);
+FL_STATIC_ASSERT(offsetof(PostSource, height) == 4);
+FL_STATIC_ASSERT(offsetof(PostSource, level) == 8);
+FL_STATIC_ASSERT(offsetof(PostSource, flipped) == 12);
+typedef struct Metered { int32_t steps; int32_t bins; } Metered; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Metered) == 8);
+FL_STATIC_ASSERT(FL_ALIGNOF(Metered) == 4);
+FL_STATIC_ASSERT(offsetof(Metered, steps) == 0);
+FL_STATIC_ASSERT(offsetof(Metered, bins) == 4);
+typedef struct MeterRegion { float x; float y; float radius; float feather; float outside; float half_width; float half_height; bool on; bool box; } MeterRegion; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(MeterRegion) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(MeterRegion) == 4);
+FL_STATIC_ASSERT(offsetof(MeterRegion, x) == 0);
+FL_STATIC_ASSERT(offsetof(MeterRegion, y) == 4);
+FL_STATIC_ASSERT(offsetof(MeterRegion, radius) == 8);
+FL_STATIC_ASSERT(offsetof(MeterRegion, feather) == 12);
+FL_STATIC_ASSERT(offsetof(MeterRegion, outside) == 16);
+FL_STATIC_ASSERT(offsetof(MeterRegion, half_width) == 20);
+FL_STATIC_ASSERT(offsetof(MeterRegion, half_height) == 24);
+FL_STATIC_ASSERT(offsetof(MeterRegion, on) == 28);
+FL_STATIC_ASSERT(offsetof(MeterRegion, box) == 29);
 typedef struct PostZone { vec3 at; vec3 half; float radius; float fade; float weight; int32_t priority; int32_t layers; int32_t shape; int32_t flags; int32_t hdr; int32_t first; int32_t count; } PostZone; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(PostZone) == 64);
 FL_STATIC_ASSERT(FL_ALIGNOF(PostZone) == 4);
@@ -19891,6 +19924,8 @@ float nemi_fdg_post_under_part(float a, float b);
 UnderBudget nemi_fdg_post_under_budget(int32_t level);
 SunPlace nemi_fdg_post_sun_place(fl_arr_f32 view, vec3 sun, float light);
 Composed nemi_fdg_post_compose(fl_arr_f32 to, fl_arr_int kinds, fl_arr_f32 values, fl_arr_f32 view, fl_arr_f32 waves, Underwater water, LensWet wet, PostView f);
+PostGlow nemi_fdg_post_picture_steps(fl_arr_int steps, fl_arr_int groups, fl_arr_f32 numbers, fl_arr_int kinds, fl_arr_f32 values, PostSource s, SunPlace sun);
+Metered nemi_fdg_post_meter_steps(fl_arr_int steps, fl_arr_f32 numbers, fl_arr_f32 v, PostSource s, MeterRegion r, bool histogram);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_str nemi_fdg_post_devices(fl_arr_int numbers, fl_arr_f32 times);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */

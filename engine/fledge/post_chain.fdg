@@ -1,0 +1,341 @@
+// The passes of PRISMA between the scene and the last one that need nothing but the picture and numbers: glow, what the lens adds, the
+// miniature look, shafts of the sun, measuring the light. Each effect is a group of steps; a step draws the whole target with one program
+// from up to two pictures. The renderer runs them in this order (engine/render/PrismaFrame.h).
+use post_cost
+use post_effects as fx
+use post_frame
+
+extern fn powf(x, y: f32) -> f32
+
+// Programs, as Prisma::Prog counts them.
+const PREFILTER = 0
+const DOWN = 1
+const UP = 2
+const BLUR = 3
+const SHAFTS_FIRST = 4
+const SHAFTS = 5
+const EXPOSURE_LOG = 8
+const EXPOSURE_REDUCE = 9
+const GHOST = 17
+const HISTOGRAM = 23
+const HISTOGRAM_MEAN = 24
+
+// Targets, as the roles of Prisma.cpp count them.
+const SOURCE = -1 // the picture as it is so far
+const NONE = -2
+const TO_BLOOM_DOWN = 10
+const TO_BLOOM_UP = 20
+const TO_TILT = 30
+const TO_SHAFTS = 40
+const TO_FLARE = 63
+const TO_STREAKS = 66
+const TO_HALO = 68
+const TO_EXPOSURE = 80
+const TO_BINS = 150
+const TO_MEAN = 151
+
+// The groups of `picture_steps`.
+const OF_BLOOM = 0
+const OF_FLARE = 1
+const OF_STREAKS = 2
+const OF_HALO = 3
+const OF_TILT = 4
+const OF_SHAFTS = 5
+
+const STEP = 6 // of a step: program, target, its width and height, two pictures
+const NUMBERS = 20 // its rows: px, p0 and what follows
+const GROUP = 8 // of a group: which one, first step, steps, the target with the result, whether all targets must be there, programs it needs
+
+struct Chain {
+	steps, groups: [int]
+	numbers: [f32]
+	count, group_count: int
+}
+
+value struct PostSource {
+	width, height, level: int
+	flipped: bool
+}
+
+fn _flip(s: PostSource) -> f32 = s.flipped ? 1.0 : 0.0
+
+// The rows of the new step are left at 0 but for px. Where they begin.
+fn _step(c: Chain, s: PostSource, program, to, width, height, a, b: int, px, py: f32) -> int {
+	let at = c.count*STEP
+	c.steps[at] = program
+	c.steps[at+1] = to
+	c.steps[at+2] = width
+	c.steps[at+3] = height
+	c.steps[at+4] = a
+	c.steps[at+5] = b
+	let n = c.count*NUMBERS
+	for i in 0..NUMBERS { c.numbers[n+i] = 0.0 }
+	c.numbers[n] = px
+	c.numbers[n+1] = py
+	c.numbers[n+2] = _flip(s)
+	c.count++
+	return n
+}
+
+fn _four(c: Chain, at: int, x, y, z, w: f32) {
+	c.numbers[at] = x
+	c.numbers[at+1] = y
+	c.numbers[at+2] = z
+	c.numbers[at+3] = w
+}
+
+fn _group(c: Chain, which, first, result: int, whole: bool, p0, p1, p2: int) {
+	let at = c.group_count*GROUP
+	c.groups[at] = which
+	c.groups[at+1] = first
+	c.groups[at+2] = c.count-first
+	c.groups[at+3] = result
+	c.groups[at+4] = whole ? 1 : 0
+	c.groups[at+5] = p0
+	c.groups[at+6] = p1
+	c.groups[at+7] = p2
+	c.group_count++
+}
+
+fn _texel(size: int) -> f32 = 1.0/f32(size)
+
+// Down in halves, then up again, each step adding the level of its size. How much light all levels together have.
+fn _bloom(c: Chain, s: PostSource, v: [f32], at: int, p: post_cost.PostPlan) -> f32 {
+	let first = c.count
+	var w = max(1, s.width/p.bloom_div)
+	var h = max(1, s.height/p.bloom_div)
+	var levels = 0
+	while levels<p.bloom_levels&&w>=2&&h>=2 {
+		if levels==0 {
+			let spread = f32(p.bloom_div)*0.5
+			let n = _step(c, s, PREFILTER, TO_BLOOM_DOWN, w, h, SOURCE, NONE, spread/f32(s.width), spread/f32(s.height))
+			_four(c, n+4, v[at], v[at+1], 0.0, 0.0)
+		} else { _step(c, s, DOWN, TO_BLOOM_DOWN+levels, w, h, TO_BLOOM_DOWN+levels-1, NONE, _texel(c.steps[(c.count-1)*STEP+2]), _texel(c.steps[(c.count-1)*STEP+3])) }
+		levels++
+		w /= 2
+		h /= 2
+	}
+	if levels==0 { return 1.0 }
+	let scatter: f32 = 0.3+0.7*v[at+3]
+	var low = TO_BLOOM_DOWN+levels-1
+	for k in 1..levels {
+		let i = levels-1-k
+		let below = (c.count-1)*STEP
+		let same = (first+i)*STEP
+		let n = _step(c, s, UP, TO_BLOOM_UP+i, c.steps[same+2], c.steps[same+3], low, TO_BLOOM_DOWN+i, _texel(c.steps[below+2]), _texel(c.steps[below+3]))
+		c.numbers[n+4] = scatter
+		low = TO_BLOOM_UP+i
+	}
+	_group(c, OF_BLOOM, first, low, false, PREFILTER, DOWN, UP)
+	var sum: f32 = 0.0
+	for i in 0..levels { sum += powf(scatter, f32(i)) }
+	return sum
+}
+
+fn _bright(c: Chain, s: PostSource, to, w, h: int, threshold, knee: f32) {
+	let n = _step(c, s, PREFILTER, to, w, h, SOURCE, NONE, 0.5/f32(w), 0.5/f32(h))
+	_four(c, n+4, threshold, knee, 0.0, 0.0)
+}
+
+fn _blur(c: Chain, s: PostSource, to, from, w, h: int, x, y, sigma: f32) {
+	let n = _step(c, s, BLUR, to, w, h, from, NONE, _texel(w), _texel(h))
+	_four(c, n+4, x, y, sigma, 0.0)
+}
+
+fn _whole(v: f32) -> f32 = f32(floor(f64(v)+0.5)) // of what is not below 0
+
+fn _flare(c: Chain, s: PostSource, v: [f32], at: int, p: post_cost.PostPlan) {
+	if !(v[at]>0.0) { return }
+	let first = c.count
+	let w = max(2, s.width/p.flare_div)
+	let h = max(2, s.height/p.flare_div)
+	_bright(c, s, TO_FLARE, w, h, v[at+1], 0.5)
+	let n = _step(c, s, GHOST, TO_FLARE+1, w, h, TO_FLARE, NONE, _texel(w), _texel(h))
+	_four(c, n+4, _whole(v[at+2]), v[at+3], v[at+4], v[at+5])
+	_four(c, n+8, v[at+6], f32(s.width)/f32(s.height), 0.0, 0.0)
+	for _ in 0..p.flare_blurs {
+		_blur(c, s, TO_FLARE+2, TO_FLARE+1, w, h, 1.5, 0.0, 0.0)
+		_blur(c, s, TO_FLARE+1, TO_FLARE+2, w, h, 0.0, 1.5, 0.0)
+	}
+	_group(c, OF_FLARE, first, TO_FLARE+1, true, PREFILTER, GHOST, BLUR)
+}
+
+// Only sideways, twice as wide each time: more would leave gaps between the reads.
+fn _streaks(c: Chain, s: PostSource, v: [f32], at: int, p: post_cost.PostPlan) {
+	if !(v[at]>0.0) { return }
+	let first = c.count
+	let w = max(2, s.width/p.streak_div)
+	let h = max(2, s.height/(p.streak_div*2))
+	_bright(c, s, TO_STREAKS, w, h, v[at+1], 0.5)
+	let base: f32 = 0.6+2.4*v[at+2]
+	var from = TO_STREAKS
+	var to = TO_STREAKS+1
+	for i in 0..p.streak_passes {
+		_blur(c, s, to, from, w, h, base*f32(1<<i)*(f32(w)/480.0+0.5), 0.0, 0.0)
+		let t = from
+		from = to
+		to = t
+	}
+	_group(c, OF_STREAKS, first, from, true, PREFILTER, BLUR, BLUR)
+}
+
+fn _halo(c: Chain, s: PostSource, v: [f32], at: int) {
+	if !(v[at]>0.0) { return }
+	let first = c.count
+	let w = max(2, s.width/2)
+	let h = max(2, s.height/2)
+	_bright(c, s, TO_HALO, w, h, v[at+1], 0.6)
+	let spread: f32 = 0.8+4.0*v[at+2]
+	_blur(c, s, TO_HALO+1, TO_HALO, w, h, spread, 0.0, 0.0)
+	_blur(c, s, TO_HALO, TO_HALO+1, w, h, 0.0, spread, 0.0)
+	_group(c, OF_HALO, first, TO_HALO, true, PREFILTER, BLUR, BLUR)
+}
+
+// Reads next to each other instead of far apart: thin bright lines would be doubled.
+fn _tilt(c: Chain, s: PostSource, v: [f32], at: int, p: post_cost.PostPlan) {
+	let first = c.count
+	let w = max(s.width/p.blur_div, 1)
+	let h = max(s.height/p.blur_div, 1)
+	_step(c, s, DOWN, TO_TILT, w, h, SOURCE, NONE, f32(p.blur_div)*0.5/f32(s.width), f32(p.blur_div)*0.5/f32(s.height))
+	let sigma: f32 = 1.7*((0.5+2.0*v[at+3])*(p.blur_div==2 ? 2.0 : 1.0))
+	_blur(c, s, TO_TILT+1, TO_TILT, w, h, 1.0, 0.0, sigma)
+	_blur(c, s, TO_TILT, TO_TILT+1, w, h, 0.0, 1.0, sigma)
+	_group(c, OF_TILT, first, TO_TILT, false, DOWN, BLUR, BLUR)
+}
+
+fn _shafts(c: Chain, s: PostSource, v: [f32], at: int, p: post_cost.PostPlan, sun: post_frame.SunPlace) {
+	if !(sun.strength>0.01) { return }
+	let first = c.count
+	let w = max(s.width/p.shafts_div, 1)
+	let h = max(s.height/p.shafts_div, 1)
+	let y: f32 = s.flipped ? 1.0-sun.y : sun.y
+	let aspect = f32(s.width)/f32(s.height)
+	let spread = f32(p.shafts_div)*0.5
+	let a = _step(c, s, SHAFTS_FIRST, TO_SHAFTS, w, h, SOURCE, NONE, spread/f32(s.width), spread/f32(s.height))
+	_four(c, a+4, v[at+1], 0.0, 0.0, 0.0)
+	_four(c, a+8, sun.x, y, 0.0, aspect)
+	let b = _step(c, s, SHAFTS, TO_SHAFTS+1, w, h, TO_SHAFTS, NONE, _texel(w), _texel(h))
+	_four(c, b+4, f32(p.shafts_samples), 0.3+0.6*v[at+2], 0.97, 1.6)
+	_four(c, b+8, sun.x, y, 0.0, aspect)
+	_group(c, OF_SHAFTS, first, TO_SHAFTS+1, false, SHAFTS_FIRST, SHAFTS, SHAFTS)
+}
+
+value struct PostGlow {
+	bloom_share: f32
+	red, green, blue: f32 // of the shafts
+	steps, groups: int
+}
+
+const MOST_STEPS = 40
+const MOST_GROUPS = 6
+
+// Where the numbers of an effect begin, below 0 if it is not there.
+fn _place(kinds: [int], kind: int) -> int = find(kinds, kind)*fx.MOST
+
+// The effects as post_frame.compose takes them; `sun` from post_frame.sun_place.
+fn picture_steps(steps, groups: [int], numbers: [f32], kinds: [int], values: [f32], s: PostSource, sun: post_frame.SunPlace) -> PostGlow {
+	let c = Chain { steps, groups, numbers, count: 0, group_count: 0 }
+	let p = post_cost.plan(s.level)
+	let bloom = _place(kinds, fx.BLOOM)
+	let share: f32 = bloom>=0 ? _bloom(c, s, values, bloom, p) : 1.0
+	let flare = _place(kinds, fx.LENS_FLARE)
+	if flare>=0 { _flare(c, s, values, flare, p) }
+	let streaks = _place(kinds, fx.ANAMORPHIC_STREAKS)
+	if streaks>=0 { _streaks(c, s, values, streaks, p) }
+	let halo = _place(kinds, fx.HALATION)
+	if halo>=0 { _halo(c, s, values, halo) }
+	let tilt = _place(kinds, fx.TILT_SHIFT)
+	if tilt>=0 { _tilt(c, s, values, tilt, p) }
+	let shafts = _place(kinds, fx.SUN_SHAFTS)
+	var g = PostGlow { bloom_share: share, red: 0.0, green: 0.0, blue: 0.0, steps: 0, groups: 0 }
+	if shafts>=0 {
+		_shafts(c, s, values, shafts, p, sun)
+		if sun.strength>0.01 {
+			let k = values[shafts]*sun.strength
+			g.red = values[shafts+3]*k
+			g.green = values[shafts+4]*k
+			g.blue = values[shafts+5]*k
+		}
+	}
+	g.steps = c.count
+	g.groups = c.group_count
+	return g
+}
+
+// ---- how light the picture is
+
+// The part of the picture that counts most, in shares of its size.
+value struct MeterRegion {
+	x, y, radius, feather, outside, half_width, half_height: f32
+	on, box: bool
+}
+
+value struct Metered {
+	steps: int // down to one point
+	bins: int // the step whose target the histogram reads, or -1
+}
+
+// From the light of the picture to its mean logarithm in one point: 4 to 1 on each side where it can be, since each of the four reads takes
+// the mean of four points. v[]: the numbers of the effect.
+fn meter_steps(steps: [int], numbers, v: [f32], s: PostSource, r: MeterRegion, histogram: bool) -> Metered {
+	let c = Chain { steps, groups: [], numbers, count: 0, group_count: 0 }
+	var w = s.width
+	var h = s.height
+	var bins = -1
+	while c.count==0||(w>1||h>1)&&c.count<15 {
+		let one = w==1&&h==1
+		let across = w>=4 ? 4 : 2
+		let up = h>=4 ? 4 : 2
+		let nw = max(1, (w+across-1)/across)
+		let nh = max(1, (h+up-1)/up)
+		let first = c.count==0
+		let n = _step(c, s, first ? EXPOSURE_LOG : EXPOSURE_REDUCE, TO_EXPOSURE+c.count, nw, nh, first ? SOURCE : TO_EXPOSURE+c.count-1, NONE, one ? 1.0 : f32(across/2)/f32(w), one ? 1.0 : f32(up/2)/f32(h))
+		if first {
+			_four(c, n+4, v[6], v[7], v[10], r.outside)
+			_four(c, n+8, v[8], v[9], v[11], v[12])
+			_four(c, n+12, r.x, r.y, r.on ? r.radius : -1.0, r.feather)
+			_four(c, n+16, r.half_width, r.half_height, r.box ? 1.0 : 0.0, 0.0)
+		}
+		if histogram&&!one&&bins<0&&nw<=64&&nh<=64 { bins = c.count-1 }
+		w = nw
+		h = nh
+	}
+	let down = c.count
+	if bins>=0 {
+		let from = bins*STEP
+		let a = _step(c, s, HISTOGRAM, TO_BINS, 64, 1, TO_EXPOSURE+bins, NONE, 0.015625, 1.0)
+		_four(c, a+4, f32(c.steps[from+2]), f32(c.steps[from+3]), v[8], v[9])
+		let b = _step(c, s, HISTOGRAM_MEAN, TO_MEAN, 1, 1, TO_BINS, NONE, 1.0, 1.0)
+		_four(c, b+4, v[27], v[28], 0.0, 0.0)
+	}
+	return Metered { steps: w==1&&h==1 ? down : 0, bins }
+}
+
+test "the glow goes down and up again" {
+	let steps: [int] = array(MOST_STEPS*STEP, 0)
+	let groups: [int] = array(MOST_GROUPS*GROUP, 0)
+	let numbers: [f32] = array(MOST_STEPS*NUMBERS, 0.0)
+	let values: [f32] = array(fx.MOST, 0.0)
+	let g = picture_steps(steps, groups, numbers, [fx.BLOOM], values, PostSource { width: 64, height: 32, level: fx.HIGH, flipped: false }, post_frame.SunPlace { x: 0.5, y: 0.5, strength: 0.0 })
+	assert(g.steps==7&&g.groups==1) // 32x16, 16x8, 8x4, 4x2 and up three times
+	assert(groups[3]==TO_BLOOM_UP&&steps[6*STEP+2]==32)
+}
+
+test "the light of any picture ends in one point" {
+	let steps: [int] = array(17*STEP, 0)
+	let numbers: [f32] = array(17*NUMBERS, 0.0)
+	let v: [f32] = array(fx.MOST, 0.0)
+	let r = MeterRegion { x: 0.5, y: 0.5, radius: 0.2, feather: 0.1, outside: 0.1, half_width: 0.2, half_height: 0.2, on: false, box: false }
+	for size in [1, 2, 3, 5, 64, 1920] {
+		let m = meter_steps(steps, numbers, v, PostSource { width: size, height: 1+size/2, level: fx.HIGH, flipped: false }, r, true)
+		assert(m.steps>0&&steps[(m.steps-1)*STEP+2]==1&&steps[(m.steps-1)*STEP+3]==1)
+	}
+}
+
+test "places of the numbers for measuring" {
+	let e = fx.effect(fx.AUTO_EXPOSURE)
+	let names = ["centerWeight", "centerRadius", "minMeterLogL", "maxMeterLogL", "highlightRejection", "highlightStartEV", "highlightSoftnessEV", "histogramLow", "histogramHigh"]
+	let at = [6, 7, 8, 9, 10, 11, 12, 27, 28]
+	for i in 0..len(at) { assert(fx.place(e, names[i])==at[i]) }
+	assert(fx.place(fx.effect(fx.LENS_FLARE), "chromatic")==6&&fx.place(fx.effect(fx.SUN_SHAFTS), "color")==3)
+}

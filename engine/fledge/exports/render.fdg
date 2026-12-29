@@ -66,6 +66,7 @@ use pose_play as plays
 use pose_rig as rigs
 use pose_rules as rules
 use pose_search as motion
+use post_chain
 use post_cost
 use post_effects
 use post_frame
@@ -2688,6 +2689,14 @@ fn _post_settings(kind: int, on: bool, least: int, values: [f32], text: str) -> 
 
 @export(nemi_fdg_post_compose) fn post_compose(to: [f32], kinds: [int], values, view, waves: [f32], water: post_frame.Underwater, wet: post_frame.LensWet, f: post_frame.PostView) -> post_frame.Composed {
 	return post_frame.compose(to, kinds, values, view, waves, water, wet, f)
+}
+
+@export(nemi_fdg_post_picture_steps) fn post_picture_steps(steps, groups: [int], numbers: [f32], kinds: [int], values: [f32], s: post_chain.PostSource, sun: post_frame.SunPlace) -> post_chain.PostGlow {
+	return post_chain.picture_steps(steps, groups, numbers, kinds, values, s, sun)
+}
+
+@export(nemi_fdg_post_meter_steps) fn post_meter_steps(steps: [int], numbers, v: [f32], s: post_chain.PostSource, r: post_chain.MeterRegion, histogram: bool) -> post_chain.Metered {
+	return post_chain.meter_steps(steps, numbers, v, s, r, histogram)
 }
 
 // The name and the label of each class of devices, then its three sizes and its two times.

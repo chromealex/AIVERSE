@@ -11,10 +11,6 @@
 using namespace nemi;
 using namespace nemi::render;
 
-#ifdef PRISMA_BEFORE // the C++ before, kept outside of the repository
-#include PRISMA_BEFORE
-#endif
-
 static uint64_t state = 1;
 static uint32_t below(uint32_t n) {
     state ^= state << 13u;
@@ -53,7 +49,7 @@ static uint32_t taken() {
 #else
 #define SAME(v) rough(double(v))
 #endif
-static constexpr uint32_t SCALE = 0x5d06c221, WATER = 0x7f6d3d95, FRAME = 0xf91f7569;
+static constexpr uint32_t SCALE = 0x5d06c221, WATER = 0x7f6d3d95, FRAME = 0xf91f7569, CHAIN = 0x76fe32a5, METER = 0x23398211;
 static int failed = 0;
 static void expect(const char* what, uint32_t is, uint32_t want) {
     if (is != want) std::printf("FAIL %s: %08x, want %08x\n", what, is, want), failed = 1;
@@ -184,6 +180,46 @@ static void frames() {
     expect("frame", taken(), FRAME);
 }
 
+static void add(const PrismaStep& s, const float (&numbers)[20]) {
+    for (const int v : {s.program, s.to, s.width, s.height, s.a, s.b}) add(v);
+    for (const float v : numbers) SAME(v);
+}
+static void chains() {
+    for (int i = 0; i < 20000; ++i) {
+        Scene s = scene();
+        for (const auto& e : s.effects) s.active.push_back(&e);
+        const int w = chance(10) ? 1 + int(below(40)) : 1 + int(below(4000)), h = chance(10) ? 1 + int(below(40)) : 1 + int(below(3000));
+        const PrismaSunPlace sun = prismaSunPlace(s.in.viewProj, s.in.inverse, s.in.camera, s.sun, s.light);
+        static PrismaPictureSteps p;
+        prismaPictureSteps(p, s.active, w, h, s.in.quality, s.in.flipped, sun);
+        add(p.stepCount);
+        for (int k = 0; k < p.stepCount; ++k) add(p.steps[k], p.numbers[k]);
+        int results[6] = {-2, -2, -2, -2, -2, -2};
+        for (int k = 0; k < p.groupCount; ++k) results[p.groups[k].which] = p.groups[k].result;
+        for (const int r : results) add(r);
+        SAME(p.bloomShare), SAME(p.shafts.x), SAME(p.shafts.y), SAME(p.shafts.z);
+    }
+    expect("chain", taken(), CHAIN);
+    for (int i = 0; i < 20000; ++i) {
+        PrismaSettings one;
+        one.effects.push_back(defaultPrismaEffect(PrismaType::AutoExposure));
+        for (float& v : one.effects[0].values)
+            if (chance(60)) v = real(-3, chance(50) ? 1.5 : 40);
+        sanitizePrismaSettings(one);
+        Prisma::ExposureMeterRegion r;
+        r.enabled = chance(50), r.box = chance(50), r.centerX = real(0, 1), r.centerY = real(0, 1), r.radius = real(0, 1), r.feather = real(0, 1);
+        r.outsideWeight = real(0, 1), r.halfWidth = real(0, 1), r.halfHeight = real(0, 1);
+        const int w = chance(30) ? 1 + int(below(20)) : 1 + int(below(8000)), h = chance(30) ? 1 + int(below(20)) : 1 + int(below(8000));
+        const bool flipped = chance(50), histogram = chance(50);
+        static PrismaMeterSteps m;
+        prismaMeterSteps(m, one.effects[0], w, h, flipped, r, histogram);
+        const int all = m.count + (m.bins >= 0 ? 2 : 0);
+        add(all);
+        for (int k = 0; k < all; ++k) add(m.steps[k], m.numbers[k]);
+    }
+    expect("meter", taken(), METER);
+}
+
 static void speed() {
     std::vector<Scene> all;
     for (int i = 0; i < 64; ++i) all.push_back(scene());
@@ -201,6 +237,7 @@ int main(int argc, char** argv) {
     scales();
     waters();
     frames();
+    chains();
     if (argc > 1 && std::strcmp(argv[1], "speed") == 0) speed();
     return failed;
 }

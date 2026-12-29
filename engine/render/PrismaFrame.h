@@ -46,4 +46,35 @@ PrismaComposeRows composePrisma(const PrismaComposeInput& in);
 struct PrismaSunPlace { float x = 0.5f, y = 0.5f, strength = 0; };
 PrismaSunPlace prismaSunPlace(const mat4& viewProj, const mat4& inverse, float3 camera, float3 sun, float intensity);
 
+// A full-screen pass of the chain between the scene and the last pass (engine/fledge/post_chain.fdg): programs count as Prisma::Prog, targets
+// and pictures as the roles of Prisma.cpp.
+struct PrismaStep {
+    static constexpr int kSource = -1, kNone = -2; // the picture as it is so far; no picture
+    int program, to, width, height, a, b;
+};
+struct PrismaStepGroup {
+    enum Which { Bloom, Flare, Streaks, Halation, TiltShift, Shafts };
+    int which, first, count, result; // `result`: the target with what the effect gave
+    int whole;                       // nothing of it is drawn unless all its targets are there
+    int programs[3];
+};
+struct PrismaPictureSteps {
+    PrismaStep steps[40];
+    float numbers[40][20]; // px, p0 and the rows after them
+    PrismaStepGroup groups[6];
+    int stepCount = 0, groupCount = 0;
+    float bloomShare = 1; // the light of all levels of the glow together
+    float3 shafts{};      // colour of the shafts of the sun
+};
+void prismaPictureSteps(PrismaPictureSteps& out, std::span<const PrismaEffect* const> effects, int width, int height, PrismaQuality quality,
+                        bool flipped, const PrismaSunPlace& sun);
+
+struct PrismaMeterSteps {
+    PrismaStep steps[17];
+    float numbers[17][20];
+    int count = 0; // down to one point; 0 if there is no way there
+    int bins = -1; // the step whose target the histogram reads; its two steps follow after `count`
+};
+void prismaMeterSteps(PrismaMeterSteps& out, const PrismaEffect& exposure, int width, int height, bool flipped, const Prisma::ExposureMeterRegion& region, bool histogram);
+
 } // namespace nemi::render

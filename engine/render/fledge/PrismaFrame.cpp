@@ -79,17 +79,49 @@ PrismaSunPlace prismaSunPlace(const mat4& viewProj, const mat4& inverse, float3 
     return {s.x, s.y, s.strength};
 }
 
-PrismaComposeRows composePrisma(const PrismaComposeInput& in) {
-    constexpr size_t kNumbers = 64; // as post_effects.MOST
-    PrismaComposeRows out;
+constexpr size_t kNumbers = 64; // as post_effects.MOST
+static void copyNumbers(float* to, const PrismaEffect& e) {
+    if (!e.values.empty()) std::memcpy(to, e.values.data(), std::min(e.values.size(), kNumbers) * sizeof(float));
+}
+// Effects as post_frame.fdg and post_chain.fdg take them.
+struct Effects {
     int32_t kinds[size_t(PrismaType::Count)] = {};
     float values[size_t(PrismaType::Count) * kNumbers] = {};
-    const size_t count = std::min(in.effects.size(), size_t(PrismaType::Count));
-    for (size_t i = 0; i < count; ++i) {
-        const PrismaEffect& e = *in.effects[i];
-        kinds[i] = int32_t(e.type);
-        if (!e.values.empty()) std::memcpy(values + i * kNumbers, e.values.data(), std::min(e.values.size(), kNumbers) * sizeof(float));
+    size_t count;
+    explicit Effects(std::span<const PrismaEffect* const> list) : count(std::min(list.size(), size_t(PrismaType::Count))) {
+        for (size_t i = 0; i < count; ++i) kinds[i] = int32_t(list[i]->type), copyNumbers(values + i * kNumbers, *list[i]);
     }
+    fl_arr_int kind() { return {kinds, int64_t(count)}; }
+    fl_arr_f32 number() { return {values, int64_t(count * kNumbers)}; }
+};
+
+static_assert(sizeof(PrismaStep) == 6 * sizeof(int32_t) && sizeof(PrismaStepGroup) == 8 * sizeof(int32_t));
+
+void prismaPictureSteps(PrismaPictureSteps& out, std::span<const PrismaEffect* const> effects, int width, int height, PrismaQuality quality,
+                        bool flipped, const PrismaSunPlace& sun) {
+    Effects e(effects);
+    PostSource s{};
+    s.width = width, s.height = height, s.level = int32_t(quality), s.flipped = flipped;
+    const PostGlow g = nemi_fdg_post_picture_steps({&out.steps[0].program, 40 * 6}, {&out.groups[0].which, 6 * 8}, {&out.numbers[0][0], 40 * 20}, e.kind(), e.number(), s,
+                                                   {sun.x, sun.y, sun.strength});
+    out.stepCount = g.steps, out.groupCount = g.groups, out.bloomShare = g.bloom_share, out.shafts = {g.red, g.green, g.blue};
+}
+
+void prismaMeterSteps(PrismaMeterSteps& out, const PrismaEffect& exposure, int width, int height, bool flipped, const Prisma::ExposureMeterRegion& region, bool histogram) {
+    float values[kNumbers] = {};
+    copyNumbers(values, exposure);
+    PostSource s{};
+    s.width = width, s.height = height, s.flipped = flipped;
+    MeterRegion r{};
+    r.x = region.centerX, r.y = region.centerY, r.radius = region.radius, r.feather = region.feather, r.outside = region.outsideWeight;
+    r.half_width = region.halfWidth, r.half_height = region.halfHeight, r.on = region.enabled, r.box = region.box;
+    const Metered m = nemi_fdg_post_meter_steps({&out.steps[0].program, 17 * 6}, {&out.numbers[0][0], 17 * 20}, {values, kNumbers}, s, r, histogram);
+    out.count = m.steps, out.bins = m.bins;
+}
+
+PrismaComposeRows composePrisma(const PrismaComposeInput& in) {
+    PrismaComposeRows out;
+    Effects e(in.effects);
     static_assert(sizeof(PrismaShockwave) == 6 * sizeof(float));
     std::vector<PrismaShockwave> waves(in.waves.begin(), in.waves.end());
     View view(in.viewProj, in.inverse, in.camera);
@@ -99,7 +131,7 @@ PrismaComposeRows composePrisma(const PrismaComposeInput& in) {
     f.width = in.width, f.height = in.height, f.scene_width = in.sceneWidth, f.scene_height = in.sceneHeight, f.out_width = in.outWidth;
     f.level = int32_t(in.quality), f.has = in.has, f.table = in.tableSide;
     f.flipped = in.flipped, f.hdr = in.hdr, f.tone = in.tone, f.straight = in.orthographic, f.deep = in.depthZeroToOne, f.depth = in.depthReadable;
-    const Composed c = nemi_fdg_post_compose({&out.rows[0][0], 39 * 4}, {kinds, int64_t(count)}, {values, int64_t(count * kNumbers)}, {view.v, 35},
+    const Composed c = nemi_fdg_post_compose({&out.rows[0][0], 39 * 4}, e.kind(), e.number(), {view.v, 35},
                                              {waves.empty() ? nullptr : &waves[0].position.x, int64_t(waves.size() * 6)}, given(in.water), given(in.lens), f);
     out.does = uint32_t(c.does), out.waterEffects = c.more;
     return out;
