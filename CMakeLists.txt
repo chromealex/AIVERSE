@@ -5978,12 +5978,10 @@ if(NEMI_BUILD_HDR_TESTS AND NEMI_VULKAN AND NEMI_PLATFORM MATCHES "^(linux|andro
 endif()
 
 # Independently selectable CPU cable geometry; no renderer, physics or GPU link.
-add_library(nemi_cables STATIC EXCLUDE_FROM_ALL engine/cables/Cables.cpp)
+add_library(nemi_cables INTERFACE)   # engine/cables/fledge/Cables.cpp is in nemi_fledge
 add_library(NEMI::cables ALIAS nemi_cables)
-target_include_directories(nemi_cables PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-if(NOT MSVC)
-    target_compile_options(nemi_cables PRIVATE -Wall -Wextra)
-endif()
+target_include_directories(nemi_cables INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(nemi_cables INTERFACE nemi_fledge)
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_cables_tests tests/cables/cables.cpp)
     target_link_libraries(nemi_cables_tests PRIVATE NEMI::cables)
@@ -5993,8 +5991,7 @@ endif()
 # Modeling library (docs/modeling.md): libraries layer above the engine, shared by the editor, MCP, the CLI and
 # CPU tests. Link it as NEMI::lib_modeling. Header: <nemilib/modeling/Modeling.h>.
 if(NEMI_DESKTOP AND (TARGET nemi_editor_core OR NEMI_BUILD_TESTS))
-    add_library(nemi_modeling STATIC libraries/modeling/Inspector.cpp libraries/modeling/VolumeCsg.cpp
-        libraries/modeling/Cable.cpp libraries/modeling/Geometry.cpp
+    add_library(nemi_modeling STATIC libraries/modeling/Inspector.cpp libraries/modeling/Geometry.cpp
         libraries/modeling/Document.cpp libraries/modeling/Export.cpp
         libraries/modeling/Clips.cpp libraries/modeling/Recipes.cpp libraries/modeling/MeshOps.cpp
         libraries/modeling/Parts.cpp libraries/modeling/Script.cpp
@@ -6011,7 +6008,7 @@ if(NEMI_DESKTOP AND (TARGET nemi_editor_core OR NEMI_BUILD_TESTS))
     target_sources(nemi_modeling PRIVATE libraries/modeling/Outline.cpp libraries/modeling/ImageMatch.cpp
         ${CMAKE_CURRENT_BINARY_DIR}/generated/modeling_fonts.cpp)
     add_library(NEMI::lib_modeling ALIAS nemi_modeling)
-    target_link_libraries(nemi_modeling PUBLIC nemi_models nemi_pack NEMI::cables PRIVATE NEMI::lib_noise nemi_lua nemi_fledge)
+    target_link_libraries(nemi_modeling PUBLIC nemi_models nemi_pack PRIVATE nemi_lua nemi_fledge)
     target_include_directories(nemi_modeling PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include
         PRIVATE ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb_image_write)
 endif()
