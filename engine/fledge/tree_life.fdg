@@ -217,18 +217,27 @@ fn view(branches: [trees.Bough], leaves: [trees.Tuft], p: Plan, s: State, age: t
 fn _bark(age: tree_mesh.Age, p: Plan, youth, time, aging, dead: f32) {
 	let bright = _bark_bright()
 	let all_dead = _whole((dead-300.0)/600.0)
+	let old = _packed(_living(1.0, aging), bright)&0xffffffff
 	for i in 0..len(age.bark) {
 		let life = p.branches[i]
 		let years = i==0 ? youth : _whole((time-life.birth)/(0.55*p.span))
-		let living = _mix(_mix(_tint(0.96, 1.10, 0.86), _tint(1.0, 1.0, 1.0), _smooth(years)), _tint(0.88, 0.86, 0.84), aging)
 		let dry = max(all_dead, _whole((dead-max(0.0, life.shed-220.0))/260.0)*_whole(dead/40.0))
-		age.bark[i] = _packed(_mix(living, _tint(1.30, 1.62, 1.98), _smooth(dry)), bright)&0xffffffff
+		if years>=1.0&&dry<=0.0 { // most wood of most views
+			age.bark[i] = old
+			continue
+		}
+		age.bark[i] = _packed(_mix(_living(years, aging), _tint(1.30, 1.62, 1.98), _smooth(dry)), bright)&0xffffffff
 	}
 	age.moss_colour = _packed(_tint(0.62, 1.05, 0.48), bright)
 	age.moss = _whole(aging*0.75+dead*0.0004)*_whole(1.2-dead*0.0011+0.3)
 }
 
+fn _living(years, aging: f32) -> _Tint {
+	return _mix(_mix(_tint(0.96, 1.10, 0.86), _tint(1.0, 1.0, 1.0), _smooth(years)), _tint(0.88, 0.86, 0.84), aging)
+}
+
 // Leaves ride on the twig that grows, turn one by one, and are gone before the twig falls.
+// What all leaves of a branch share is worked out for the branch.
 fn _leaves(age: tree_mesh.Age, leaves: [trees.Tuft], p: Plan, s: State, grown, dying: [f32]) {
 	let cover = f32(s.cover)
 	let aging = f32(s.aging)*0.001
@@ -236,16 +245,31 @@ fn _leaves(age: tree_mesh.Age, leaves: [trees.Tuft], p: Plan, s: State, grown, d
 	let summer = _tint(1.0, 1.0, 1.0)
 	let yellow = _tint(2.35, 1.05, 0.32)
 	let brown = _tint(1.45, 0.62, 0.24)
+	let sprouts = map(grown, g => _smooth(g/0.35))
+	let held = map(dying, d => 1.0-_whole(d*4.0))
+	let fading = map(dying, d => _whole(d*3.0))
+	let visible = age.visible
+	let at = age.leaf_at
+	let sizes = age.leaf_size
+	let tints = age.tint
+	let places = p.leaf_at
+	let orders = p.order
+	let fresh = _packed(summer, bright)&0xffffffff
+	let fallen = _packed(_mix(yellow, brown, 1.0), bright)&0xffffffff
 	for l in 0..len(leaves) {
-		let on = leaves[l].branch>=0&&leaves[l].branch<len(grown) ? leaves[l].branch : 0
-		let order = p.order[l]
-		age.leaf_at[l] = p.leaf_at[l]*age.visible[on]
-		let sprout = _smooth(grown[on]/0.35)
+		let branch = leaves[l].branch
+		let on = branch>=0&&branch<len(grown) ? branch : 0
+		let order = orders[l]
+		at[l] = places[l]*visible[on]
 		let covered = _whole((cover*1.1-order*1000.0)/100.0)
-		age.leaf_size[l] = sprout*covered*(1.0-_whole(dying[on]*4.0))
-		let turned = max(_whole((aging-(1.0-order)*0.55)/0.45), _whole(dying[on]*3.0))
+		sizes[l] = sprouts[on]*covered*held[on]
+		let turned = max(_whole((aging-(1.0-order)*0.55)/0.45), fading[on])
+		if turned<=0.0||turned>=1.0 { // most leaves of most views
+			tints[l] = turned<=0.0 ? fresh : fallen
+			continue
+		}
 		let colour = turned<0.5 ? _mix(summer, yellow, _smooth(turned*2.0)) : _mix(yellow, brown, _smooth(turned*2.0-1.0))
-		age.tint[l] = _packed(colour, bright)&0xffffffff
+		tints[l] = _packed(colour, bright)&0xffffffff
 	}
 }
 

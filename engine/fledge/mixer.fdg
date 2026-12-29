@@ -1090,13 +1090,17 @@ fn opens(state: [MixState], music: [MixMusic], m: int, order: [int]) {
 	music[m].layers = 0
 }
 
-fn _random(state: [MixState]) -> long {
-	var r = long(state[0].random)
+// The next number of xorshift with 32 bits.
+fn turned(random: long) -> long {
+	var r = random
 	r ^= r<<13&0xffffffff
 	r ^= r>>17
-	r ^= r<<5&0xffffffff
-	state[0].random = r
-	return r
+	return r^(r<<5&0xffffffff)
+}
+
+fn _random(state: [MixState]) -> long {
+	state[0].random = turned(long(state[0].random))
+	return long(state[0].random)
 }
 
 fn _shuffle(state: [MixState], order: [int], n: int) {

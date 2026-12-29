@@ -245,7 +245,7 @@ void GameClient::initStep(gfx::Device& dev, int step) {
             try {
                 platform::enhanced_config::Asset authored;
                 std::string inputError;
-                if (!platform::enhanced_config::readAsset(Json::parse(actionAsset), authored, &inputError) ||
+                if (!platform::enhanced_config::readAssetText(actionAsset, authored, &inputError) ||
                     !platform::enhanced_config::installAsset(inputShortcuts_.system(), authored, &inputError))
                     std::fprintf(stderr, "RTS Input Actions: %s\n", inputError.c_str());
             } catch (const std::exception& ex) {

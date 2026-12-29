@@ -204,13 +204,13 @@ fn _living(branches: [trees.Bough], leaves: [trees.Tuft], seed: u64, height: f32
 @export(nemi_fdg_tree_curve_at) fn tree_curve_at(points: [f32], spacing: int, t: f32) -> vectors.Vec = tree_curves.of_points(points, spacing, t)
 
 // Shoots, leaves and cones of a crown (engine/fledge/TreeShoots.h). Gives the shoots and calls `give` for each leaf.
-@export(nemi_fdg_tree_shoots) fn tree_shoots_of(branches: [trees.Bough], leaves: [trees.Tuft], seed: u64, look: tree_curves.Look, name: str, most: int, give: fn(tree_shoots.ShootLeaf), problem: [int]) -> [tree_shoots.TreeShoot] {
+@export(nemi_fdg_tree_shoots) fn tree_shoots_of(branches: [trees.Bough], leaves: [trees.Tuft], seed: u64, look: tree_curves.Look, name: str, most: int, give: fn(tree_shoots.TreeShoot), problem: [int]) -> [tree_shoots.ShootLeaf] {
 	problem[0] = _BAD_ORDER
 	if let tree = _living(branches, leaves, seed, 0.0, look.dead) {
 		if let crown = tree_shoots.layout(tree, tree_shoots.kind_of(name), look, most) {
 			problem[0] = 0
-			for l in crown.leaves { give(l) }
-			return crown.shoots
+			for s in crown.shoots { give(s) } // leaves are many more, and a list is quicker than a call for each
+			return crown.leaves
 		}
 	}
 	return []

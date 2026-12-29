@@ -17,6 +17,12 @@ Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`
 | Water of the simulation: what a pool or river covers, currents, banks, waves of a round planet, joints and falls of rivers | `water.fdg` | C++ of `engine/world/nereid`: `NereidFootprintDistance.h`, `NereidCurrentField.h`, `NereidRiverGrade.h`, `NereidFlowObstacles.h`, `NereidSphereWater.h`, `NereidConfluenceFlow.h`, `NereidCascadeFlow.h`, `NereidBuoyancySystems.h` |
 | Floods along rivers; banks that wash away and sand that settles | `flood.fdg`, `shore.fdg` | C++ of `NereidFloodRouting.h`, `NereidErosion.h`, `NereidSedimentTransport.h`, a part of `NereidPlanetSedimentTransport.h` |
 | Pools and rivers from the wet cells of old maps | `water_cells.fdg` | C++ of `NereidRasterImport.h` |
+| Plants in the ground: how they look, roots that hold or fall, patches of grass | `plant_soil.fdg` | C++ of `TerraWeaveVegetationSoil.h`, `TerraWeaveRootEvents.h`, a part of `TerraWeaveVertexWind.h` |
+| The life of a forest: growth, shade, seeds, death; dead wood, and what it gives to soil and water | `forest.fdg`, `dead_wood.fdg`, `squares.fdg` | C++ of `TerraWeaveForestEcology.h`, `TerraWeaveForestDeadwood.h`, `TerraWeaveForestNutrientCycle.h`, `TerraWeaveForestMicroNutrients.h` |
+| Grass on ground that changes, banks after a flood, strokes of digging | `grass_cover.fdg`, `earthworks.fdg` | C++ of `TerraWeaveGrassCover.h`, `TerraWeaveShoreRecovery.h`, `TerraWeaveEarthworks.h` |
+| Landscapes: heights, climate, kinds of land, where plants stand; mountains; round planets | `lattice.fdg`, `land.fdg`, `mountains.fdg`, `globe.fdg` | C++ of `TerraWeave.h`, `TerraWeaveAlpine.h`, `TerraWeaveSphere.h`, a part of `TerraWeaveHeightmap.h` |
+| Forests and ground on the horizon | `horizon.fdg` | C++ of `TerraWeaveHorizon.h` |
+| Maps from a seed: noise, relief, rivers, cliffs, caves, lanes, symmetry, where players start | `map_noise.fdg`, `map_ground.fdg`, `map_shape.fdg` | C++ of `engine/game/gen/GenNoise.cpp`, `GenField.cpp`, `GenDistance.h`, the most of `GenTerrain.cpp` |
 | The surface of pools, rivers and falls to draw | `water_sheet.fdg` | C++ of `NereidWaterSurfaceMesh.h`, `NereidCascades.h` |
 
 ## Measurements and differences
@@ -32,27 +38,37 @@ and `plants.cpp` keep sums of its meshes and pictures.
 | A small tree by recipe, near and far | 0.78 us, 0.21 us | 0.82 us, 0.26 us |
 | A tree by recipe with all twigs | 11.0 us | 10.1 us |
 | Dead wood of that tree | 3.7 us | 4.3 us |
-| Light and sprigs of a grown oak | 21.5 ms | 24.8 ms |
+| Light and sprigs of a grown oak | 21.5 ms | 21.2 ms |
 | Its mesh: near, middle, far | 4.7, 2.65, 2.3 ms | 4.8, 1.6, 1.2 ms |
 | Meshes of ten older species, 120 trees | 278 ms | 121 ms |
 | Their meshes at an age, 144 trees | 559 ms | 268 ms |
 | Capsules of their limbs, 120 trees | 4.55 ms | 4.45 ms |
-| Shoots of 80 crowns, 1.35 million leaves | 137 ms | 155 ms |
-| Copies of sprigs, cones, plans of a life | 12.7, 3.3, 14.6 ms | 11.6, 1.4, 13.6 ms |
-| 3200 views of a life | 32 ms | 46 ms |
-| Close-ups of plants: sprigs, their pictures | 0.12, 9.0 s | 0.14, 7.4 s |
-| Skins of leaves, bark, bark of a palm | 228, 756, 175 ms | 215, 741, 176 ms |
-| Meshes of plants close by, tufts of grass | 270, 601 ms | 211, 745 ms |
+| Shoots of 80 crowns, 1.35 million leaves | 88 ms | 91 ms |
+| Copies of sprigs, cones, plans of a life | 12.0, 3.2, 14.3 ms | 11.3, 1.3, 11.7 ms |
+| 3200 views of a life | 30.7 ms | 32.4 ms |
+| Close-ups of plants: sprigs, their pictures | 0.12, 8.2 s | 0.12, 7.0 s |
+| Skins of leaves, bark, bark of a palm | 208, 738, 172 ms | 169, 684, 160 ms |
+| Tufts of grass, close-up, film, game | 71.6, 59.2, 6.5 ms | 64.9, 57.9, 6.8 ms |
 | Pictures of grass | 13.6 s | 11.9 s |
-| Pictures of plants far away, two sets | 2.72, 2.17 s | 3.24, 2.37 s |
-| Where 123492 rocks lie | 82 ms | 89 ms |
+| Pictures of plants far away, two sets | 2.64, 2.24 s | 2.79, 2.12 s |
+| Where 123492 rocks lie | 79 ms | 77 ms |
 | Is a place in the water, how far is the bank | 211, 487 ns | 156, 354 ns |
-| Current at a place: open, past obstacles | 847, 73 ns | 919, 87 ns |
-| Height of a river, joint of rivers, a fall, wave of a planet | 97, 1112, 1436, 242 ns | 226, 1788, 2009, 369 ns |
-| A bank washes away, sand settles | 154 ns, 78 us | 195 ns, 72 us |
-| A flood runs down | 186 us | 202 us |
+| Current at a place: open, past obstacles | 891, 106 ns | 881, 84 ns |
+| Height of a river, joint of rivers, a fall, wave of a planet | 137, 1386, 1421, 244 ns | 197, 1723, 1942, 328 ns |
+| A bank washes away, sand settles | 155 ns, 79 us | 185 ns, 70 us |
+| A flood runs down | 189 us | 192 us |
 | Boxes and rings from the cells of a map | 19.8 us, 3.4 ms | 16.4 us, 1.6 ms |
 | Meshes of a pool and of a fall | 147, 10 us | 174, 12.5 us |
+| A step of a forest: 4600, 6100, 61390 plants | 2.9, 3.4, 74.7 ms | 0.6, 1.7, 30.2 ms |
+| Dead wood rots, what it feeds | 2.2, 2.0 ms | 1.1, 0.55 ms |
+| Roots of a plant, look of a patch of grass | 168, 40 ns | 195, 61 ns |
+| A stroke of digging, grass that it takes | 5.1, 0.46 ms | 4.9, 0.40 ms |
+| 3000 patches of grass: put in, after a flood, as a shield of 16000 places | 0.93, 0.12, 2.8 ms | 0.55, 0.08, 2.4 ms |
+| Height, slope, climate at a place | 137, 533, 176 ns | 163, 493, 218 ns |
+| Height on a planet, on mountains | 231, 332 ns | 235, 363 ns |
+| A piece of land, its plants | 1.12, 1.10 ms | 0.27, 0.84 ms |
+| The horizon on a phone, usual, high | 2.1, 9.6, 25.5 ms | 1.5, 8.3, 23.7 ms |
+| 2160 maps of 12 kinds, the sum | 10.1 s | 8.6 s |
 - Leaves, grass and rocks against the old C++ built by Clang: 123492 rocks, all sizes, close-ups, skins, sheets, bark, far plants and the pictures of 20
   species of 21 are the same to the bit. In 14 of 135 meshes of grass a few numbers have another last bit, because GCC works out powers of
   constants itself. The skin of an acacia leaflet now ends at the edge of the leaflet; the C++ took the edge of the whole leaf for it (3 %
@@ -61,10 +77,14 @@ and `plants.cpp` keep sums of its meshes and pictures.
 - Lights in a crown are compared only with the nodes that are new to them. The C++ began again with all nodes for every light when one
   node was full.
 - `GPU-TWIN: exempt` and `SIMD: exempt` for trees: once for each tree when a place loads, and each branch depends on the ones before it.
-- Slower than the C++: the light in a crown (1.15), shoots (1.13), a view of a life (1.4), sprigs (1.16), tufts of grass (1.24), pictures of plants far
-  away (1.1 to 1.2), rocks (1.1), the smallest meshes. The times of one run differ by a tenth or more on the shared machine. An oak as a whole, from growth to its
-  mesh, takes a quarter of the time it did.
+- Still slower than the C++: views of a dying tree (1.05), one of two pictures of far plants (1.05), and single questions of less than 2 us, by the 20
+  to 80 ns of a call from C++. The entry of small calls gets quicker with the compiler; systems that ask them move to Fledge with the ECS, and then
+  nothing crosses the border. The times of one run differ by a tenth on the shared machine.
 - Water: all numbers of the simulation are the same to the bit. The 2973 meshes of water have the same points and triangles; a place differs by at most
   0.02 mm, because GCC joined multiplications and additions differently.
-- Water, slower: single questions that take less than 2 us, by the 20 to 80 ns of a call from C++ with its lists. The systems that ask them move to
-  Fledge with the ECS, and then nothing crosses the border.
+- Forests, soil, land, horizon and maps are the same to the bit; `tests/fledge/forest.cpp`, `land.cpp`, `horizon.cpp`, `map_make.cpp` keep digests of
+  the C++.
+- Maps: where a rotated start fell outside of a narrow map, the C++ read beyond its memory. Now a place is taken whose images all lie on the map, and
+  all other maps are what they were. `cellMin` and `cellMax` of the grid had no caller and are gone.
+- `GPU-TWIN` for land and noise of maps: the shader of the noise of maps stays the twin of `map_noise.fdg`, `tests/render/compute_gpu_*` compare them.
+  The rest is made once when a place loads.

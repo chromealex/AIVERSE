@@ -20,8 +20,8 @@ ArborShootLayout treeShoots(const TreeSkeleton& tree, const ArborMeshSettings& s
     const detail::ThreadMemory memory;
     ArborShootLayout out;
     std::array<int32_t, 1> problem{};
-    out.shoots = detail::copiedAs<ArborShoot>(nemi_fdg_tree_shoots(all(tree.branches), all(tree.leaves), tree.seed, detail::treeLook(settings), detail::given(species), int32_t(most),
-        {[](void* list, ShootLeaf l) { static_cast<std::vector<ArborShootLeaf>*>(list)->push_back(std::bit_cast<ArborShootLeaf>(l)); }, &out.leaves}, items(std::span(problem))));
+    out.leaves = detail::copiedAs<ArborShootLeaf>(nemi_fdg_tree_shoots(all(tree.branches), all(tree.leaves), tree.seed, detail::treeLook(settings), detail::given(species), int32_t(most),
+        {[](void* list, TreeShoot s) { static_cast<std::vector<ArborShoot>*>(list)->push_back(std::bit_cast<ArborShoot>(s)); }, &out.shoots}, items(std::span(problem))));
     if (problem[0]) throw std::invalid_argument("Arbor shoots require preceding parents");
     return out;
 }

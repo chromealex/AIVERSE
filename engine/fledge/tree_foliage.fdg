@@ -210,9 +210,12 @@ fn _reach(parts: [f32], cell: f32) -> [f32] {
 	return out
 }
 
-// Where the steps from `at` come to, counted in cells.
-fn _walk(out, reach: [f32], at, cell, start: f32) {
-	for i in 0..len(reach) { out[i] = (at+reach[i])/cell+start }
+// Where the steps from `at` come to: what their cell adds to its place in the grid, below 0 outside of the `count` cells of this axis.
+fn _walk(out: [int], reach: [f32], at, cell, start: f32, count, stride: int) {
+	for i in 0..len(reach) {
+		let c = int((at+reach[i])/cell+start)
+		out[i] = c<0||c>=count ? -1 : c*stride
+	}
 }
 
 // Counts the sprigs in the cells of a coarse grid and lets them take light from the rays that come from the sky and the sides.
@@ -238,23 +241,23 @@ fn _lighten(all: [Sprig], tall, wide: f32) {
 		_ray(0, 0, 0, 0.2), _ray(1, 1, 0, 0.13), _ray(2, 1, 0, 0.13), _ray(0, 1, 1, 0.13), _ray(0, 1, 2, 0.13), _ray(3, 2, 5, 0.06),
 		_ray(4, 2, 6, 0.06), _ray(5, 2, 4, 0.06), _ray(6, 2, 3, 0.06), _ray(0, 3, 0, 0.04)
 	]
-	let xs = copy(sides)
-	let ys = copy(ups)
-	let zs = copy(sides)
+	let xs = array(len(sides), 0)
+	let ys = array(len(ups), 0)
+	let zs = array(len(sides), 0)
 	for i in 0..len(all) {
 		let at = all[i].at
-		_walk(xs, sides, at.x, cell, half)
-		_walk(ys, ups, at.y, cell, 1.0)
-		_walk(zs, sides, at.z, cell, half)
+		_walk(xs, sides, at.x, cell, half, nx, 1)
+		_walk(ys, ups, at.y, cell, 1.0, ny, nx)
+		_walk(zs, sides, at.z, cell, half, nx, ny*nx)
 		var light: f32 = 0.0
 		for r in rays {
 			var depth: f32 = 0.0
 			for k in 0.._STEPS {
-				let x = int(xs[r.x*_STEPS+k])
-				let y = int(ys[r.y*_STEPS+k])
-				let z = int(zs[r.z*_STEPS+k])
-				if x<0||y<0||z<0||x>=nx||y>=ny||z>=nx { break }
-				depth += dense[(z*ny+y)*nx+x]
+				let x = xs[r.x*_STEPS+k]
+				let y = ys[r.y*_STEPS+k]
+				let z = zs[r.z*_STEPS+k]
+				if x<0||y<0||z<0 { break }
+				depth += dense[z+y+x]
 			}
 			light += r.weight*math.exp(-depth*0.42)
 		}

@@ -267,7 +267,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("markup.repro_export", "markup", "engine/markup/MarkupRepro.h", "", Exempt) \
     X("sim.execution_trace", "sim", "engine/sim/ExecutionTrace.h", "", Exempt) \
     X("sim.replay_keyframes", "sim", "engine/sim/ReplayKeyframes.h", "", Exempt) \
-    X("render.splat_project", "render", "engine/render/splat/SplatProject.h", "engine/render/splat/GpuSplatProject.h", Tolerance) \
+    X("render.splat_project", "render", "engine/fledge/splat_view.fdg", "engine/render/splat/GpuSplatProject.h", Tolerance) \
     X("render.splat_chunk_order", "render", "engine/fledge/splat_cloud.fdg", "", Exempt) \
     X("render.sprite_deformation_bake", "render", "engine/render/SpriteDeformation.h", "", Exempt) \
     X("render.grass_clump", "render", "engine/render/TerraWeaveGrassClump.h", "", Exempt) \
@@ -286,9 +286,9 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("render.splat_gltf", "render", "engine/fledge/splat_gltf.fdg", "", Exempt) \
     X("render.splat_placement", "render", "engine/render/splat/SplatComponents.h", "", Exempt) \
     X("render.splat_proxy_scene", "render", "engine/render/splat/SplatProxyScene.h", "", Exempt) \
-    X("render.splat_proxy", "render", "engine/render/splat/SplatProxy.h", "engine/render/splat/GpuSplatProxy.h", Tolerance) \
+    X("render.splat_proxy", "render", "engine/fledge/splat_ground.fdg", "engine/render/splat/GpuSplatProxy.h", Tolerance) \
     X("render.splat_light_bake", "render", "engine/render/splat/SplatLightBake.h", "", Exempt) \
-    X("render.splat_light", "render", "engine/render/splat/SplatLight.h", "engine/render/splat/GpuSplatLight.h", Tolerance) \
+    X("render.splat_light", "render", "engine/fledge/splat_ground.fdg", "engine/render/splat/GpuSplatLight.h", Tolerance) \
     X("render.strata_triangle_budget", "render", "engine/render/StrataTriangleBudget.h", "", Exempt) \
     X("render.texture_budget", "render", "engine/render/ModelTextureBudget.h", "", Exempt) \
     X("modeling.asset_licenses", "modeling", "engine/data/AssetLicenses.h", "", Exempt) \

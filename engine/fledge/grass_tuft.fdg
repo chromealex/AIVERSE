@@ -114,6 +114,18 @@ struct _Tuft {
 	height: f32
 	bends: [f32] // how much of its bend a blade has after each of _FINE steps
 	widths: [f32] // of a blade at each of its rows
+	stem_ring, seed_ring: _Ring
+	seed_radii: [f32] // of its rings, against half of its width
+}
+
+// The directions around a stem or a seed, the first again at the end.
+struct _Ring {
+	cosine, sine: [f32]
+}
+
+fn _ring(sides: int) -> _Ring {
+	let turns = map(range(0, sides+1), k => 6.2831855*f32(k)/f32(max(1, sides)))
+	return _Ring { cosine: map(turns, a => math.cos(a)), sine: map(turns, a => math.sin(a)) }
 }
 
 fn _add(t: _Tuft, p, n: vectors.Vec, u, v, dry: f32, material: int, shade: f32) -> int {
@@ -229,6 +241,7 @@ fn _stem(t: _Tuft, path: [vectors.Vec], foot, end: f32, sides: int, dry: f32) {
 		_sheet(t, r, 0, _grass(grass_strip.STEM, (foot+end)*1.6, 0.0, 1.0), _widths(last, _ => 1.0), _ => dry)
 		return
 	}
+	let ring = sides==t.tier.stem_sides ? t.stem_ring : _ring(sides)
 	var x = vectors.up(0.0)
 	var before = 0
 	for i in 0..len(path) {
@@ -239,8 +252,7 @@ fn _stem(t: _Tuft, path: [vectors.Vec], foot, end: f32, sides: int, dry: f32) {
 		let r = foot+(end-foot)*s
 		let first = len(t.mesh.points)
 		for k in 0..sides+1 {
-			let a = 6.2831855*f32(k)/f32(sides)
-			let n = x*math.cos(a)+y*math.sin(a)
+			let n = x*ring.cosine[k]+y*ring.sine[k]
 			_add(t, path[i]+n*r, n, grass_strip.u(grass_strip.STEM, f32(k)/f32(sides)*2.0-1.0), 1.0-s*0.996-0.002, dry, 1, 1.0)
 		}
 		if i>0 { _strip(t, before, first, sides) }
@@ -270,12 +282,11 @@ fn _seed(t: _Tuft, d: sprig.Dice, at, toward: vectors.Vec, length, wide, dry, aw
 	var before = 0
 	for i in 0..t.tier.seed_rings+1 {
 		let s = f32(i)/f32(t.tier.seed_rings)
-		let r = max(0.02, math.pow(math.sin(3.14159*math.pow(s, 0.75)), 0.8))*wide*0.5
+		let r = t.seed_radii[i]*wide*0.5
 		let first = len(t.mesh.points)
 		for k in 0..sides+1 {
-			let a = 6.2831855*f32(k)/f32(sides)
-			let sine = math.sin(a)
-			let cosine = math.cos(a)
+			let sine = t.seed_ring.sine[k]
+			let cosine = t.seed_ring.cosine[k]
 			let out = at+way*(length*s)+(x*cosine+y*(sine*0.62))*r
 			let n = tree_curves.unit(x*(cosine*0.62)+y*sine+way*(s-0.4))
 			_add(t, out, n, grass_strip.u(strip, f32(k)/f32(sides)*2.0-1.0), 1.0-s*0.98-0.01, dry, 1, 1.0)
@@ -297,7 +308,11 @@ fn _child(seed: u64, kind, i: int) -> sprig.Dice {
 
 // `broad` is the species of the leaves of a rosette, or nothing.
 fn tuft(f: TuftForm, broad: str, seed: u64, tier: TuftTier) -> tree_foliage.Mesh {
-	let t = _Tuft { mesh: tree_foliage.Mesh { points: [], corners: [] }, f, tier, height: max(f.height, f.culm*0.8), bends: _bends(), widths: _widths(tier.rows, s => _taper(s)) }
+	let t = _Tuft {
+		mesh: tree_foliage.Mesh { points: [], corners: [] }, f, tier, height: max(f.height, f.culm*0.8), bends: _bends(), widths: _widths(tier.rows, s => _taper(s))
+		stem_ring: _ring(tier.stem_sides), seed_ring: _ring(tier.seed_sides)
+		seed_radii: _widths(tier.seed_rings, s => max(0.02, math.pow(math.sin(3.14159*math.pow(s, 0.75)), 0.8)))
+	}
 	let rosette = len(broad)>0
 	let count = max(rosette ? 5 : 3, int(f32(f.blades)*(rosette ? min(1.0, tier.share*1.8) : tier.share)))
 	let model = leaf.leaf(leaf.form_of(broad))

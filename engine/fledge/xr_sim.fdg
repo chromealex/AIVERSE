@@ -1,0 +1,63 @@
+// What the server allows a player in a headset (engine/xr/XrRig.h, XrGrab.h, XrTeleport.h): steps and turns of the rig, how far things are
+// held, how fast they are thrown, and jumps.
+// GPU-TWIN: exempt — a few requests of a player in a tick.
+// SIMD: exempt — as above.
+use real
+use space
+
+fn _turns[T: real.Real](a: T) -> T {
+	let one = real.whole(a, 1)
+	var t = a
+	while !(t<one) { t = t-one }
+	while t<real.whole(a, 0) { t = t+one }
+	return t
+}
+
+fn within[T: real.Real](x, low, high: T) -> T = x<low ? low : (high<x ? high : x)
+
+fn short[T: real.Real](v: space.Three[T], most: T) -> space.Three[T] {
+	let size = real.root(space.dot(v, v))
+	return most<size&&real.whole(v.x, 0)<size ? space.scaled(v, most/size) : v
+}
+
+// at: x, y and z of the rig and where it looks, changed in place. move: x and z of the step and the turn. law: metres in a second, turns of
+// a snap and in a second. A step may be 5 % longer than the speed says.
+fn step[T: real.Real](at, move, law: [T], seconds: T, turns: bool) {
+	let zero = real.whole(seconds, 0)
+	let d = short(space.Three { x: move[0], y: zero, z: move[1] }, law[0]*seconds*real.ratio(seconds, 105, 100))
+	at[0] = at[0]+d.x
+	at[1] = at[1]+d.y
+	at[2] = at[2]+d.z
+	let smooth = law[2]*seconds
+	let most = law[1]<smooth ? smooth : law[1]
+	let turn = turns ? within(move[2], real.minus(most), most) : zero
+	at[3] = _turns(at[3]+turn)
+}
+
+// XrTeleportReject: 0 yes, 2 no number, 3 too far, 4 too soon.
+fn jump[T: real.Real](from, to: space.Three[T], turn, most, wait: T) -> int {
+	let end = real.whole(turn, 1000000)
+	for v in [to.x, to.y, to.z, turn] { if !(real.minus(end)<v&&v<end) { return 2 } }
+	if real.whole(turn, 0)<wait { return 4 }
+	let d = space.gap(to, from)
+	return most<real.root(space.dot(d, d)) ? 3 : 0
+}
+
+fn jump_turn[T: real.Real](yaw, turn: T) -> T {
+	let half = real.ratio(turn, 1, 2)
+	return _turns(yaw+within(turn, real.minus(half), half))
+}
+
+// May the hand take it? hand, rig and thing: where they are; reach: how far the hand may be from the thing, hold: from the rig.
+fn reaches[T: real.Real](hand, rig, thing: space.Three[T], reach, hold: T) -> bool {
+	let a = space.gap(hand, rig)
+	let b = space.gap(hand, thing)
+	return !(hold<real.root(space.dot(a, a)))&&!(reach<real.root(space.dot(b, b)))
+}
+
+// Four numbers of a turn with the length 1; those of no turn for 0.
+fn upright[T: real.Real](q: [T]) {
+	let size = real.root(q[0]*q[0]+q[1]*q[1]+q[2]*q[2]+q[3]*q[3])
+	let some = real.whole(size, 0)<size
+	for i in 0..4 { q[i] = some ? q[i]/size : real.whole(size, i==3 ? 1 : 0) }
+}
