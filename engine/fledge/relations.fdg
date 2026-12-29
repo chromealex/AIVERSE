@@ -1,0 +1,451 @@
+// What people of a settlement are to each other (nemilib/mechanics/ColonistRelations.h): family, partners, friends and rivals, memories of each other, and
+// who owns what.
+
+const PARENT = 1
+const CHILD = 2
+const PARTNER = 8
+const FRIEND = 16
+const RIVAL = 32
+const _ABOVE = 64
+const _BELOW = 128
+
+// Settings, in their order.
+const FAMILY_BONUS = 0
+const PARTNER_BONUS = 1
+const FRIENDS_AT = 2
+const RIVALS_AT = 3
+const SLACK = 4
+const PARTNERS_AT = 5
+const FRIEND_MOOD = 6
+const RIVAL_MOOD = 7
+const PARTNER_MOOD = 8
+const USED_MEMORY = 9
+const FORM_TICKS = 10
+
+const KIND = 5 // a kind of memory: id, value, how long, how many at once, 1 if it calls itself otherwise; rising by id
+const RELATION = 7 // a, b, bits, since when above and below, 1 for above, 1 for below; rising by a, then b
+const MEMORY = 4 // whose, kind, about whom, until when; rising by whose
+const OWNER = 2 // thing, who; rising by thing
+const ORDER = 5 // what, a, b, value, bits
+const EVENT = 4 // what, a, b, value
+const MANY = 4096
+
+fn _find(rows: [long], size: int, id: long) -> int {
+	var low = 0
+	var high = len(rows)/size
+	if id>0&&id<=high&&rows[size*int(id-1)]==id { return int(id-1) }
+	let all = high
+	while low<high {
+		let middle = (low+high)/2
+		if rows[size*middle]<id { low = middle+1 } else { high = middle }
+	}
+	return low<all&&rows[size*low]==id ? low : -1
+}
+
+fn sound_kinds(kinds: [long]) -> bool {
+	for i in 0..len(kinds)/KIND {
+		let a = KIND*i
+		if kinds[a+4]!=0||kinds[a]<=0||kinds[a+3]==0||kinds[a+2]==0||kinds[a+1]<-1000||kinds[a+1]>1000 { return false }
+	}
+	return true
+}
+
+fn _mirror(bits: int) -> int = (bits&60)|((bits&PARENT)!=0 ? CHILD : 0)|((bits&CHILD)!=0 ? PARENT : 0)
+fn _bonus(c: [long], bits: int) -> long = ((bits&7)!=0 ? c[FAMILY_BONUS] : 0)+((bits&PARTNER)!=0 ? c[PARTNER_BONUS] : 0)
+
+// What a thinks of b: `felt` has whom a memory is about and its value.
+fn opinion(c: [long], bits: int, felt: [long], b: long) -> long {
+	var sum = _bonus(c, bits)
+	for i in 0..len(felt)/2 { if felt[2*i]==b { sum += felt[2*i+1] } }
+	return max(-100, min(100, sum))
+}
+
+fn mood(c, bits, felt: [long]) -> long {
+	var sum: long = 0
+	for i in 0..len(felt)/2 { if felt[2*i]==0 { sum += felt[2*i+1] } }
+	for b in bits { sum += ((b&FRIEND)!=0 ? c[FRIEND_MOOD] : 0)+((b&RIVAL)!=0 ? c[RIVAL_MOOD] : 0)+((b&PARTNER)!=0 ? c[PARTNER_MOOD] : 0) }
+	return sum
+}
+
+struct State {
+	people, relations, memories, owners: [long]
+}
+
+const _PERSON = 3 // 1 for lives in the settlement, first and last of the memories or -1
+const _CELL = 3 // what one is to another, since when above and below
+const _KEPT = 5 // kind, about whom, until when, 1 for forgotten, the next one of the same person or -1
+
+// All who are named, rising, with what each is to each in squares.
+struct _Society {
+	who: [long]
+	people: [int]
+	cells: [long]
+	memories: [long] // with room for those that may come
+	many: [int] // how many memories, how many things
+	things: [long] // thing, who or 0; with room too
+}
+
+// Whether all who are named live here, which is so but for new ones.
+fn _known(s: State, orders: [long]) -> bool {
+	for i in 0..len(s.relations)/RELATION {
+		let r = RELATION*i
+		if (i==0||s.relations[r]!=s.relations[r-RELATION])&&_find(s.people, 1, s.relations[r])<0||_find(s.people, 1, s.relations[r+1])<0 { return false }
+	}
+	for i in 0..len(s.memories)/MEMORY { if (i==0||s.memories[MEMORY*i]!=s.memories[MEMORY*(i-1)])&&_find(s.people, 1, s.memories[MEMORY*i])<0 { return false } }
+	for i in 0..len(orders)/ORDER { if orders[ORDER*i]==0&&_find(s.people, 1, orders[ORDER*i+1])<0 { return false } }
+	return true
+}
+
+fn _all_named(s: State, orders: [long]) -> [long] {
+	if _known(s, orders) { return s.people }
+	var all: [long] = []
+	for i in s.people { push(all, i) }
+	for i in 0..len(s.relations)/RELATION {
+		push(all, s.relations[RELATION*i])
+		push(all, s.relations[RELATION*i+1])
+	}
+	for i in 0..len(s.memories)/MEMORY { if i==0||s.memories[MEMORY*i]!=s.memories[MEMORY*(i-1)] { push(all, s.memories[MEMORY*i]) } }
+	for i in 0..len(orders)/ORDER { if orders[ORDER*i]==0&&orders[ORDER*i+1]>0 { push(all, orders[ORDER*i+1]) } }
+	sort(all)
+	var who: [long] = []
+	for i in 0..len(all) { if i==0||all[i]!=all[i-1] { push(who, all[i]) } }
+	return who
+}
+
+fn _gather(s: State, orders: [long]) -> _Society {
+	let who = _all_named(s, orders)
+	let n = len(who)
+	var more = 0
+	var claims = 0
+	for i in 0..len(orders)/ORDER {
+		if orders[ORDER*i]==3||orders[ORDER*i]==8 { more += 1 }
+		if orders[ORDER*i]==6 { claims += 1 }
+	}
+	let out = _Society { who, people: array(_PERSON*n, -1), cells: array(_CELL*n*n, long(0)), memories: array(_KEPT*(len(s.memories)/MEMORY+more), long(0)), many: [0, len(s.owners)/OWNER], things: array(len(s.owners)+OWNER*claims, long(0)) }
+	for i in 0..n { out.people[_PERSON*i] = 0 }
+	for i in s.people { out.people[_PERSON*_find(who, 1, i)] = 1 }
+	var a = 0
+	for i in 0..len(s.relations)/RELATION {
+		let r = RELATION*i
+		if a>=n||who[a]!=s.relations[r] { a = _find(who, 1, s.relations[r]) }
+		let cell = _CELL*(a*n+_find(who, 1, s.relations[r+1]))
+		out.cells[cell] = s.relations[r+2]|(s.relations[r+5]!=0 ? _ABOVE : 0)|(s.relations[r+6]!=0 ? _BELOW : 0)
+		out.cells[cell+1] = s.relations[r+3]
+		out.cells[cell+2] = s.relations[r+4]
+	}
+	for i in 0..len(s.memories)/MEMORY {
+		let m = MEMORY*i
+		if a>=n||who[a]!=s.memories[m] { a = _find(who, 1, s.memories[m]) }
+		_add(out, a, s.memories[m+1], s.memories[m+2], s.memories[m+3])
+	}
+	for i in 0..len(s.owners) { out.things[i] = s.owners[i] }
+	return out
+}
+
+fn _add(s: _Society, a: int, kind, about, until: long) {
+	let i = s.many[0]
+	let m = _KEPT*i
+	s.memories[m+4] = -1
+	s.memories[m] = kind
+	s.memories[m+1] = about
+	s.memories[m+2] = until
+	s.many[0] = i+1
+	let last = s.people[_PERSON*a+2]
+	if last<0 { s.people[_PERSON*a+1] = i } else { s.memories[_KEPT*last+4] = i }
+	s.people[_PERSON*a+2] = i
+}
+
+fn _set(s: _Society, a, b, on, off: int) {
+	let n = len(s.who)
+	let one = _CELL*(a*n+b)
+	let two = _CELL*(b*n+a)
+	s.cells[one] = (s.cells[one]&~off)|on
+	s.cells[two] = (s.cells[two]&~_mirror(off))|_mirror(on)
+}
+
+fn _remember(s: _Society, kinds: [long], a: int, about, kind, tick: long) {
+	let k = KIND*_find(kinds, KIND, kind)
+	var many: long = 0
+	var same = -1
+	var i = s.people[_PERSON*a+1]
+	while i>=0 {
+		if s.memories[_KEPT*i]==kind&&s.memories[_KEPT*i+1]==about&&s.memories[_KEPT*i+3]==0 {
+			if same<0 { same = i }
+			many += 1
+		}
+		i = int(s.memories[_KEPT*i+4])
+	}
+	let until = tick+kinds[k+2]&0xFFFFFFFF
+	if many>=kinds[k+3] { s.memories[_KEPT*same+2] = until } else { _add(s, a, kind, about, until) }
+}
+
+fn _thinks(s: _Society, c, kinds: [long], a, b: int) -> long {
+	var sum = _bonus(c, int(s.cells[_CELL*(a*len(s.who)+b)]))
+	var i = s.people[_PERSON*a+1]
+	while i>=0 {
+		if s.memories[_KEPT*i+1]==s.who[b]&&s.memories[_KEPT*i+3]==0 { sum += _worth(kinds, s.memories[_KEPT*i]) }
+		i = int(s.memories[_KEPT*i+4])
+	}
+	return max(-100, min(100, sum))
+}
+
+fn _worth(kinds: [long], kind: long) -> long = kinds[KIND*_find(kinds, KIND, kind)+1]
+
+fn _tell(events: [long], kind, a, b, value: long) {
+	push(events, kind)
+	push(events, a)
+	push(events, b)
+	push(events, value)
+}
+
+fn _lives(s: _Society, id: long) -> int {
+	let i = _find(s.who, 1, id)
+	return i>=0&&s.people[_PERSON*i]==1 ? i : -1
+}
+
+fn _leave(s: _Society, id: long) {
+	let a = _find(s.who, 1, id)
+	let n = len(s.who)
+	if a>=0 {
+		s.people[_PERSON*a] = 0
+		s.people[_PERSON*a+1] = -1
+		s.people[_PERSON*a+2] = -1
+		for b in 0..n {
+			for k in 0.._CELL {
+				s.cells[_CELL*(a*n+b)+k] = 0
+				s.cells[_CELL*(b*n+a)+k] = 0
+			}
+		}
+	}
+	for i in 0..s.many[0] { if s.memories[_KEPT*i+1]==id { s.memories[_KEPT*i+3] = 1 } }
+	for i in 0..s.many[1] { if s.things[OWNER*i+1]==id { s.things[OWNER*i+1] = 0 } }
+}
+
+fn _thing(s: _Society, thing: long) -> int {
+	var low = 0
+	var high = s.many[1]
+	while low<high {
+		let middle = (low+high)/2
+		if s.things[OWNER*middle]<thing { low = middle+1 } else { high = middle }
+	}
+	return low<s.many[1]&&s.things[OWNER*low]==thing ? low : -1
+}
+
+fn _claim(s: _Society, thing, id: long) {
+	let at = _thing(s, thing)
+	if at>=0 {
+		s.things[OWNER*at+1] = id
+		return
+	}
+	var i = s.many[1]
+	s.many[1] = i+1
+	while i>0&&s.things[OWNER*(i-1)]>thing {
+		s.things[OWNER*i] = s.things[OWNER*(i-1)]
+		s.things[OWNER*i+1] = s.things[OWNER*(i-1)+1]
+		i -= 1
+	}
+	s.things[OWNER*i] = thing
+	s.things[OWNER*i+1] = id
+}
+
+// One order; false if it can't be.
+fn _obey(s: _Society, c, kinds, orders: [long], o: int, tick: long, events: [long]) -> bool {
+	let a = orders[o+1]
+	let b = orders[o+2]
+	let value = orders[o+3]
+	let n = len(s.who)
+	match orders[o] {
+		0 => {
+			if a<=0 { return false }
+			s.people[_PERSON*_find(s.who, 1, a)] = 1
+		}
+		1 => { _leave(s, a) }
+		2 => {
+			let i = _lives(s, a)
+			let j = _lives(s, b)
+			if i<0||j<0||i==j||(orders[o+4]&~7)!=0 { return false }
+			_set(s, i, j, int(orders[o+4]), 0)
+		}
+		3 => {
+			let i = _lives(s, a)
+			if i<0||b!=0&&_lives(s, b)<0||_find(kinds, KIND, value)<0 { return false }
+			_remember(s, kinds, i, b, value, tick)
+		}
+		4 => {
+			let i = _lives(s, a)
+			let j = _lives(s, b)
+			if i<0||j<0||i==j { return false }
+			var free = true
+			for k in 0..n { if k!=i&&k!=j&&((s.cells[_CELL*(i*n+k)]|s.cells[_CELL*(j*n+k)])&PARTNER)!=0 { free = false } }
+			if free&&_thinks(s, c, kinds, i, j)>=c[PARTNERS_AT]&&_thinks(s, c, kinds, j, i)>=c[PARTNERS_AT] {
+				_set(s, i, j, PARTNER, 0)
+				_tell(events, 4, a, b, 0)
+			} else { _tell(events, 5, a, b, 0) }
+		}
+		5 => {
+			let i = _find(s.who, 1, a)
+			let j = _find(s.who, 1, b)
+			if i>=0&&j>=0&&(s.cells[_CELL*(i*n+j)]&PARTNER)!=0 {
+				_set(s, i, j, 0, PARTNER)
+				_tell(events, 6, a, b, 0)
+			}
+		}
+		6 => {
+			if _lives(s, a)<0||value<=0 { return false }
+			_claim(s, value, a)
+			_tell(events, 7, a, 0, value)
+		}
+		7 => {
+			let i = _thing(s, value)
+			if i>=0&&s.things[OWNER*i+1]==a { s.things[OWNER*i+1] = 0 }
+		}
+		8 => {
+			if _lives(s, a)<0 { return false }
+			let i = _thing(s, value)
+			if i>=0&&s.things[OWNER*i+1]!=a {
+				let j = _lives(s, s.things[OWNER*i+1])
+				if j>=0 {
+					_tell(events, 8, s.who[j], a, value)
+					if c[USED_MEMORY]!=0&&_find(kinds, KIND, c[USED_MEMORY])>=0 { _remember(s, kinds, j, a, c[USED_MEMORY], tick) }
+				}
+			}
+		}
+		_ => { return false }
+	}
+	return true
+}
+
+// Friends and rivals: they become so when both have thought so for long enough, and are no more when one does not by some way.
+fn _befriend(s: _Society, c, kinds: [long], tick: long, events: [long]) {
+	let n = len(s.who)
+	let sums = array(n*n, long(0))
+	for a in 0..n {
+		var i = s.people[_PERSON*a+1]
+		while i>=0 {
+			let m = _KEPT*i
+			if s.memories[m+3]==0&&s.memories[m+2]<=tick { s.memories[m+3] = 1 }
+			if s.memories[m+3]==0 {
+				let b = _find(s.who, 1, s.memories[m+1])
+				if b>=0&&s.people[_PERSON*a]==1&&s.people[_PERSON*b]==1 { sums[a*n+b] += _worth(kinds, s.memories[m]) }
+			}
+			i = int(s.memories[_KEPT*i+4])
+		}
+	}
+	for a in 0..n {
+		if s.people[_PERSON*a]!=1 { continue }
+		for b in a+1..n {
+			if s.people[_PERSON*b]!=1 { continue }
+			let cell = _CELL*(a*n+b)
+			let other = _CELL*(b*n+a)
+			let one = max(-100, min(100, sums[a*n+b]+_bonus(c, int(s.cells[cell]))))
+			let two = max(-100, min(100, sums[b*n+a]+_bonus(c, int(s.cells[other]))))
+			let least = min(one, two)
+			let most = max(one, two)
+			var bits = s.cells[cell]
+			if least>=c[FRIENDS_AT] {
+				if (bits&_ABOVE)==0 {
+					bits = bits|_ABOVE
+					s.cells[cell+1] = tick
+				}
+			} else { bits = bits&~_ABOVE }
+			if most<=c[RIVALS_AT] {
+				if (bits&_BELOW)==0 {
+					bits = bits|_BELOW
+					s.cells[cell+2] = tick
+				}
+			} else { bits = bits&~_BELOW }
+			s.cells[cell] = bits
+			if (bits&(_ABOVE|_BELOW|FRIEND|RIVAL))==0 { continue }
+			if (bits&_ABOVE)!=0&&(bits&FRIEND)==0&&(tick-s.cells[cell+1]&0xFFFFFFFF)>=c[FORM_TICKS] {
+				_set(s, a, b, FRIEND, RIVAL)
+				_tell(events, 0, s.who[a], s.who[b], 0)
+			}
+			if (bits&_BELOW)!=0&&(s.cells[cell]&RIVAL)==0&&(tick-s.cells[cell+2]&0xFFFFFFFF)>=c[FORM_TICKS] {
+				_set(s, a, b, RIVAL, FRIEND)
+				_tell(events, 1, s.who[a], s.who[b], 0)
+			}
+			if (s.cells[cell]&FRIEND)!=0&&least<c[FRIENDS_AT]-c[SLACK] {
+				_set(s, a, b, 0, FRIEND)
+				_tell(events, 2, s.who[a], s.who[b], 0)
+			}
+			if (s.cells[cell]&RIVAL)!=0&&most>c[RIVALS_AT]+c[SLACK] {
+				_set(s, a, b, 0, RIVAL)
+				_tell(events, 3, s.who[a], s.who[b], 0)
+			}
+		}
+	}
+}
+
+// One tick. Gives the new state and the events one after the other: people, relations, memories, owners, events; `sizes` says how many numbers each
+// has. `sizes[5]` stays 0 if something is wrong.
+fn step(c, kinds: [long], s: State, tick: long, orders: [long], sizes: [int]) -> [long] {
+	var out: [long] = []
+	if !sound_kinds(kinds)||len(orders)>ORDER*MANY||c[FORM_TICKS]==0 { return out }
+	let all = _gather(s, orders)
+	var events: [long] = []
+	for i in 0..len(orders)/ORDER { if !_obey(all, c, kinds, orders, ORDER*i, tick, events) { return out } }
+	_befriend(all, c, kinds, tick, events)
+	return _give(all, events, sizes)
+}
+
+fn _give(s: _Society, events: [long], sizes: [int]) -> [long] {
+	let n = len(s.who)
+	for i in 0..5 { sizes[i] = 0 }
+	for i in 0..n { sizes[0] = sizes[0]+s.people[_PERSON*i] }
+	for i in 0..n*n { if s.cells[_CELL*i]!=0 { sizes[1] = sizes[1]+RELATION } }
+	for a in 0..n {
+		var i = s.people[_PERSON*a+1]
+		while i>=0 {
+			if s.memories[_KEPT*i+3]==0 { sizes[2] = sizes[2]+MEMORY }
+			i = int(s.memories[_KEPT*i+4])
+		}
+	}
+	for i in 0..s.many[1] { if s.things[OWNER*i+1]!=0 { sizes[3] = sizes[3]+OWNER } }
+	sizes[4] = len(events)
+	sizes[5] = 1
+	let out = array(sizes[0]+sizes[1]+sizes[2]+sizes[3]+sizes[4], long(0))
+	var at = 0
+	for i in 0..n {
+		if s.people[_PERSON*i]==1 {
+			out[at] = s.who[i]
+			at += 1
+		}
+	}
+	for a in 0..n {
+		for b in 0..n {
+			let cell = _CELL*(a*n+b)
+			let bits = s.cells[cell]
+			if bits==0 { continue }
+			out[at+6] = (bits&_BELOW)!=0 ? 1 : 0
+			out[at] = s.who[a]
+			out[at+1] = s.who[b]
+			out[at+2] = bits&63
+			out[at+3] = s.cells[cell+1]
+			out[at+4] = s.cells[cell+2]
+			out[at+5] = (bits&_ABOVE)!=0 ? 1 : 0
+			at += RELATION
+		}
+	}
+	for a in 0..n {
+		var i = s.people[_PERSON*a+1]
+		while i>=0 {
+			let m = _KEPT*i
+			if s.memories[m+3]==0 {
+				out[at+3] = s.memories[m+2]
+				out[at] = s.who[a]
+				out[at+1] = s.memories[m]
+				out[at+2] = s.memories[m+1]
+				at += MEMORY
+			}
+			i = int(s.memories[m+4])
+		}
+	}
+	for i in 0..s.many[1] {
+		if s.things[OWNER*i+1]==0 { continue }
+		out[at] = s.things[OWNER*i]
+		out[at+1] = s.things[OWNER*i+1]
+		at += OWNER
+	}
+	for i in 0..len(events) { out[at+i] = events[i] }
+	return out
+}
