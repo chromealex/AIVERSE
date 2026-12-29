@@ -30,7 +30,7 @@ template <class S> int32_t stepBlade(std::span<int64_t, kBladeWords> words, std:
 
 template <class S> bool soundGun(std::span<const int64_t, kGunWords> words, std::span<const S, kGunNumbers> numbers) { return BOTH(sound_gun)(items(words), items(numbers)); }
 template <class S> bool soundGunMemory(std::span<const int64_t, 9> memory, std::span<const S, 2> beside) { return BOTH(sound_gun_memory)(items(memory), items(beside)); }
-template <class S> bool soundShooter(int64_t id, int64_t team, int64_t health, std::span<const S, 10> numbers) { return BOTH(sound_shooter)(id, team, health, items(numbers)); }
+template <class S> bool soundGunner(int64_t id, int64_t team, int64_t health, std::span<const S, 10> numbers) { return BOTH(sound_shooter)(id, team, health, items(numbers)); }
 template <class S> bool soundCovers(LifeWords covers) { return BOTH(sound_covers)(TWICE(covers)); }
 template <class S> int32_t bestCover(int64_t costs, std::span<const S, 3> from, LifeWords covers) { return BOTH(cover)(costs, PLACE(from), TWICE(covers)); }
 template <class S> int32_t stepGun(std::span<int64_t, kGunWords> words, std::span<S, kGunNumbers> numbers, FeedLaws laws, std::span<const uint32_t, 8> state, LifeWords seen, LifeWords covers, uint32_t tick, Random& rng) {
@@ -50,7 +50,7 @@ template <class S> int32_t stepGun(std::span<int64_t, kGunWords> words, std::spa
     template int32_t stepBlade<S>(std::span<int64_t, kBladeWords>, std::span<S, kBladeNumbers>, const BlowRows&, bool, LifeWords, LifeWords, uint32_t, Random&); \
     template bool soundGun<S>(std::span<const int64_t, kGunWords>, std::span<const S, kGunNumbers>); \
     template bool soundGunMemory<S>(std::span<const int64_t, 9>, std::span<const S, 2>); \
-    template bool soundShooter<S>(int64_t, int64_t, int64_t, std::span<const S, 10>); \
+    template bool soundGunner<S>(int64_t, int64_t, int64_t, std::span<const S, 10>); \
     template bool soundCovers<S>(LifeWords); \
     template int32_t bestCover<S>(int64_t, std::span<const S, 3>, LifeWords); \
     template int32_t stepGun<S>(std::span<int64_t, kGunWords>, std::span<S, kGunNumbers>, FeedLaws, std::span<const uint32_t, 8>, LifeWords, LifeWords, uint32_t, Random&);

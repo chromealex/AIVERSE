@@ -1,0 +1,402 @@
+// Changes of an authored document that several people edit (docs/collab.md): where in it, what happens there, how it is taken back, and
+// what makes one document out of another. A document here is a tree that nobody else holds: a change writes into it, and takes copies in.
+use game_data as data
+
+const DEEPEST_PATH = 32
+
+// One step of a path: the member of an object, or the item of a list whose "id" is `key`.
+struct Step { key: str, by_id: bool }
+
+enum OpKind { SET, ERASE, INSERT, REMOVE, MOVE }
+
+struct Op {
+	kind: OpKind
+	path: [Step] // SET and ERASE: what changes; the others: the list
+	id, after: str // which item, and behind which it goes, "" is the front; one that is gone means the end
+	value: data.Node // SET: the new value; INSERT: the item
+}
+
+struct Doc { root: data.Node }
+
+// Texts from C live only until the call ends.
+fn own(s: str) -> str = str(data.bytes_of(s))
+
+fn cloned(x: data.Node) -> data.Node {
+	let out = data.Node { kind: x.kind, text: x.text, names: copy(x.names), items: [] }
+	for item in x.items { push(out.items, cloned(item)) }
+	return out
+}
+
+fn step_text(s: Step) -> str {
+	let hidden = !s.by_id&&starts_with(s.key, "#")
+	let rest = replace(replace(hidden ? s.key[1..] : s.key, "~", "~0"), "/", "~1")
+	return s.by_id ? "#"+rest : hidden ? "~2"+rest : rest
+}
+
+// "" is the whole document, "/entities/#e12/x" the member x of the item e12. In a step "~" is "~0", "/" is "~1", and a member whose name
+// begins with "#" is written "~2...".
+fn path_text(path: [Step]) -> str = join(map(path, s => "/"+step_text(s)), "")
+
+fn _step(raw: str) -> Step? {
+	let by_id = starts_with(raw, "#")
+	let from = by_id ? 1 : 0
+	let parts = split(raw[from..], "~")
+	var key = parts[0]
+	for i in 1..len(parts) {
+		let p = parts[i]
+		if len(p)==0 { return none }
+		let c = p[0]
+		if c=='0' {
+			key += "~"
+		} else if c=='1' {
+			key += "/"
+		} else if c=='2'&&i==1&&len(parts[0])==0&&!by_id {
+			key += "#"
+		} else {
+			return none
+		}
+		key += p[1..]
+	}
+	if by_id&&key=="" { return none }
+	return Step { key, by_id }
+}
+
+fn path_of(text: str) -> [Step]? {
+	let out: [Step] = []
+	if text=="" { return out }
+	if text[0]!='/' { return none }
+	let parts = split(text[1..], "/")
+	if len(parts)>DEEPEST_PATH { return none }
+	for p in parts {
+		if let s = _step(p) { push(out, s) } else { return none }
+	}
+	return out
+}
+
+// The "id" of an item, or "".
+fn id_of(item: data.Node) -> str {
+	if item.kind!=data.OBJECT { return "" }
+	let id = data.member(item, "id")
+	return id.kind==data.TEXT||id.kind==data.NUMBER ? id.text : ""
+}
+
+fn _index(list: data.Node, id: str) -> int {
+	if list.kind!=data.LIST||id=="" { return -1 }
+	for i in 0..len(list.items) {
+		if id_of(list.items[i])==id { return i }
+	}
+	return -1
+}
+
+fn _before(list: data.Node, i: int) -> str = i==0 ? "" : id_of(list.items[i-1])
+
+fn _behind(list: data.Node, after: str) -> int {
+	if after=="" { return 0 }
+	let i = _index(list, after)
+	return i<0 ? len(list.items) : i+1
+}
+
+fn _next(at: data.Node, s: Step) -> int {
+	if s.by_id { return _index(at, s.key) }
+	return at.kind==data.OBJECT ? data.place(at, s.key) : -1
+}
+
+fn _find(root: data.Node, path: [Step], steps: int) -> data.Node? {
+	var at = root
+	for i in 0..steps {
+		let k = _next(at, path[i])
+		if k<0 { return none }
+		at = at.items[k]
+	}
+	return at
+}
+
+fn find_part(root: data.Node, path: [Step]) -> data.Node? = _find(root, path, len(path))
+
+// A number without zeros that say nothing: "-01.50" is "-1.5"; one with an exponent stays as it is.
+fn _plain_number(s: str) -> str {
+	if contains(s, "e")||contains(s, "E") { return s }
+	let less = starts_with(s, "-")
+	var from = less||starts_with(s, "+") ? 1 : 0
+	var to = len(s)
+	if contains(s, ".") {
+		while to>from&&s[to-1]=='0' { to-- }
+		if to>from&&s[to-1]=='.' { to-- }
+	}
+	while from<to&&s[from]=='0' { from++ }
+	if from==to { return "0" }
+	return (less ? "-" : "")+(s[from]=='.' ? "0" : "")+s[from..to]
+}
+
+// The order of the members of an object does not count, 1 and 1.0 are the same.
+fn same(a, b: data.Node) -> bool {
+	if a.kind!=b.kind||len(a.items)!=len(b.items) { return false }
+	if a.kind==data.NUMBER { return a.text==b.text||_plain_number(a.text)==_plain_number(b.text) }
+	if a.kind==data.LIST {
+		for i in 0..len(a.items) {
+			if !same(a.items[i], b.items[i]) { return false }
+		}
+		return true
+	}
+	if a.kind==data.OBJECT {
+		for i in 0..len(a.items) {
+			// mostly the same order
+			let k = i<len(b.names)&&b.names[i]==a.names[i] ? i : data.place(b, a.names[i])
+			if k<0||!same(a.items[i], b.items[k]) { return false }
+		}
+		return true
+	}
+	return a.text==b.text
+}
+
+fn set_op(path: [Step], value: data.Node) -> Op = Op { kind: OpKind.SET, path, id: "", after: "", value }
+
+fn erase_op(path: [Step]) -> Op = Op { kind: OpKind.ERASE, path, id: "", after: "", value: data.nothing() }
+
+fn insert_op(path: [Step], value: data.Node, after: str) -> Op = Op { kind: OpKind.INSERT, path, id: id_of(value), after, value }
+
+fn remove_op(path: [Step], id: str) -> Op = Op { kind: OpKind.REMOVE, path, id, after: "", value: data.nothing() }
+
+fn move_op(path: [Step], id, after: str) -> Op = Op { kind: OpKind.MOVE, path, id, after, value: data.nothing() }
+
+fn _set(doc: Doc, op: Op) -> Op? {
+	let n = len(op.path)
+	if n==0 {
+		if same(doc.root, op.value) { return none }
+		let old = doc.root
+		doc.root = cloned(op.value)
+		return set_op(op.path, old)
+	}
+	var at = doc.root
+	var i = 0
+	while i<n-1 {
+		let k = _next(at, op.path[i])
+		if k<0 { break }
+		at = at.items[k]
+		i++
+	}
+	let last = op.path[n-1]
+	if i<n-1 {
+		// Objects that are missing on the way come into being, items of a list do not: a write into an item that somebody removed is lost.
+		if at.kind!=data.OBJECT||any(op.path[i..], s => s.by_id) { return none }
+		var value = cloned(op.value)
+		var k = n-1
+		while k>i {
+			let outer = data.new_object()
+			data.put(outer, op.path[k].key, value)
+			value = outer
+			k--
+		}
+		data.put(at, op.path[i].key, value)
+		return erase_op(op.path[..i+1])
+	}
+	let k = _next(at, last)
+	if k<0 {
+		if last.by_id||at.kind!=data.OBJECT { return none }
+		data.put(at, last.key, cloned(op.value))
+		return erase_op(op.path)
+	}
+	let old = at.items[k]
+	if last.by_id&&id_of(op.value)!=last.key||same(old, op.value) { return none }
+	at.items[k] = cloned(op.value)
+	return set_op(op.path, old)
+}
+
+fn _erase(doc: Doc, op: Op) -> Op? {
+	let n = len(op.path)
+	if n==0||op.path[n-1].by_id { return none }
+	if let at = _find(doc.root, op.path, n-1) {
+		let k = _next(at, op.path[n-1])
+		if k<0 { return none }
+		remove(at.names, k)
+		return set_op(op.path, remove(at.items, k))
+	}
+	return none
+}
+
+fn _in_list(list: data.Node, op: Op) -> Op? {
+	let i = _index(list, op.id)
+	if op.kind==OpKind.INSERT {
+		if list.kind!=data.LIST||op.id==""||id_of(op.value)!=op.id||i>=0 { return none }
+		insert(list.items, _behind(list, op.after), cloned(op.value))
+		return remove_op(op.path, op.id)
+	}
+	if i<0 { return none }
+	let before = _before(list, i)
+	if op.kind==OpKind.REMOVE { return insert_op(op.path, remove(list.items, i), before) }
+	if op.id==op.after||before==op.after { return none }
+	if op.after!=""&&i+1==len(list.items)&&_index(list, op.after)<0 { return none }
+	let item = remove(list.items, i)
+	insert(list.items, _behind(list, op.after), item)
+	return move_op(op.path, op.id, before)
+}
+
+// Changes the document and gives what takes the change back; none if nothing changed: what it is about is gone, the id is there already.
+fn apply(doc: Doc, op: Op) -> Op? {
+	if op.kind==OpKind.SET { return _set(doc, op) }
+	if op.kind==OpKind.ERASE { return _erase(doc, op) }
+	if let list = find_part(doc.root, op.path) { return _in_list(list, op) }
+	return none
+}
+
+// Whether what a change did still stands: nobody wrote over it since.
+fn holds(root: data.Node, op: Op) -> bool {
+	if let x = find_part(root, op.path) { return _holds(x, op) }
+	return op.kind==OpKind.ERASE||op.kind==OpKind.REMOVE
+}
+
+fn _holds(x: data.Node, op: Op) -> bool {
+	match op.kind {
+		SET => return same(x, op.value)
+		ERASE => return false
+		INSERT => return _index(x, op.id)>=0
+		REMOVE => return _index(x, op.id)<0
+		MOVE => {
+			let i = _index(x, op.id)
+			return i>=0&&(_before(x, i)==op.after||_index(x, op.after)<0)
+		}
+	}
+	return false
+}
+
+// The place of every id if each item has one of its own, else none.
+fn _places(list: data.Node) -> {str: int}? {
+	if list.kind!=data.LIST||len(list.items)==0 { return none }
+	let out: {str: int} = {}
+	for i in 0..len(list.items) {
+		let id = id_of(list.items[i])
+		if id==""||has(out, id) { return none }
+		out[id] = i
+	}
+	return out
+}
+
+fn _one_more(at: [Step], key: str, by_id: bool) -> [Step] {
+	let out = copy(at)
+	push(out, Step { key, by_id })
+	return out
+}
+
+// Items by their ids. `order` is the list as it is after the operations so far, from `from` on: what is before it stands as in b.
+fn _diff_items(a, b: data.Node, in_a, in_b: {str: int}, at: [Step], out: [Op]) {
+	let order: [str] = []
+	for item in a.items {
+		let id = id_of(item)
+		if has(in_b, id) { push(order, id) } else { push(out, remove_op(at, id)) }
+	}
+	let gone: {str: bool} = {} // those of `order` that were moved to the front
+	var from = 0
+	var before = ""
+	for item in b.items {
+		let id = id_of(item)
+		while from<len(order)&&has(gone, order[from]) { from++ }
+		if !has(in_a, id) {
+			push(out, insert_op(at, item, before))
+		} else {
+			if order[from]==id {
+				from++
+			} else {
+				push(out, move_op(at, id, before))
+				gone[id] = true
+			}
+			_diff(a.items[in_a[id]], item, _one_more(at, id, true), out)
+		}
+		before = id
+	}
+}
+
+fn _diff(a, b: data.Node, at: [Step], out: [Op]) {
+	if a.kind==data.OBJECT&&b.kind==data.OBJECT {
+		for name in a.names {
+			if !data.has_name(b, name) { push(out, erase_op(_one_more(at, name, false))) }
+		}
+		for i in 0..len(b.names) {
+			let k = i<len(a.names)&&a.names[i]==b.names[i] ? i : data.place(a, b.names[i])
+			if k<0 {
+				push(out, set_op(_one_more(at, b.names[i], false), b.items[i]))
+			} else if len(b.items[i].items)>0||len(a.items[k].items)>0||!same(a.items[k], b.items[i]) {
+				_diff(a.items[k], b.items[i], _one_more(at, b.names[i], false), out)
+			}
+		}
+		return
+	}
+	if len(at)>0&&len(at)<DEEPEST_PATH {
+		if let in_a = _places(a) {
+			if let in_b = _places(b) {
+				_diff_items(a, b, in_a, in_b, at, out)
+				return
+			}
+		}
+	}
+	if !same(a, b) { push(out, set_op(at, b)) }
+}
+
+// What makes b out of a: objects member by member, lists whose items have ids item by item, all else as a whole.
+fn diff(a, b: data.Node) -> [Op] {
+	let out: [Op] = []
+	_diff(a, b, [], out)
+	return out
+}
+
+fn _kind(name: str) -> OpKind! {
+	if name=="set" { return OpKind.SET }
+	if name=="erase" { return OpKind.ERASE }
+	if name=="insert" { return OpKind.INSERT }
+	if name=="remove" { return OpKind.REMOVE }
+	if name=="move" { return OpKind.MOVE }
+	fail("unknown op kind")
+}
+
+fn op_node(op: Op) -> data.Node {
+	let j = data.new_object()
+	data.put(j, "k", data.text_of(lower(str(op.kind))))
+	data.put(j, "p", data.text_of(path_text(op.path)))
+	if op.kind==OpKind.REMOVE||op.kind==OpKind.MOVE { data.put(j, "id", data.text_of(op.id)) }
+	if op.kind==OpKind.INSERT||op.kind==OpKind.MOVE { data.put(j, "after", data.text_of(op.after)) }
+	if op.kind==OpKind.SET||op.kind==OpKind.INSERT { data.put(j, "v", op.value) }
+	return j
+}
+
+fn ops_node(ops: [Op]) -> data.Node {
+	let j = data.new_list()
+	for op in ops { push(j.items, op_node(op)) }
+	return j
+}
+
+// Whoever sent it may be hostile.
+fn op_of(j: data.Node) -> Op! {
+	if j.kind!=data.OBJECT { fail("op is not an object") }
+	let kind = _kind(data.text_in(j, "k", ""))?
+	let place = data.member(j, "p")
+	let found = path_of(place.text)
+	if place.kind!=data.TEXT||found==none { fail("bad op path") }
+	let path = found??[]
+	let after = data.member(j, "after")
+	let value = data.member(j, "v")
+	let id = data.text_in(j, "id", "")
+	match kind {
+		SET => {
+			if !data.has_name(j, "v") { fail("set without value") }
+			return set_op(path, value)
+		}
+		ERASE => {
+			if len(path)==0||path[len(path)-1].by_id { fail("erase needs a member path") }
+			return erase_op(path)
+		}
+		INSERT => {
+			if id_of(value)=="" { fail("insert needs an element with an id") }
+			if after.kind!=data.TEXT { fail("insert needs an anchor") }
+			return insert_op(path, value, after.text)
+		}
+		REMOVE => {
+			if id=="" { fail("op needs an element id") }
+			return remove_op(path, id)
+		}
+		MOVE => {
+			if id=="" { fail("op needs an element id") }
+			if after.kind!=data.TEXT { fail("move needs an anchor") }
+			return move_op(path, id, after.text)
+		}
+	}
+	fail("unknown op kind")
+}

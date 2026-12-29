@@ -48,8 +48,8 @@ else()
     target_compile_options(nemi_prestige_layers_tests PRIVATE -Wall -Wextra -Werror -pedantic)
 endif()
 add_test(NAME prestige_layers COMMAND nemi_prestige_layers_tests)
-add_executable(nemi_parallax_tests parallax_tests.cpp ../../engine/core/Fixed.cpp ../../engine/core/FixedMath.cpp
-    ../../engine/world/SpatialWorld.cpp ../../engine/world/TriangleCollision.cpp)
+add_executable(nemi_parallax_tests parallax_tests.cpp ../../engine/core/Fixed.cpp ../../engine/core/FixedMath.cpp)
+target_link_libraries(nemi_parallax_tests PRIVATE nemi_fledge)
 target_compile_features(nemi_parallax_tests PRIVATE cxx_std_20)
 target_include_directories(nemi_parallax_tests PRIVATE ../../libraries/include ../..)
 if(MSVC)
@@ -189,7 +189,6 @@ add_test(NAME nemi_systems_tests COMMAND nemi_systems_tests)
 # FPS/world now includes collision streaming; keep standalone consumers linked to its backends.
 find_package(Threads REQUIRED)
 set(NEMI_LIBRARY_WORLD_SOURCES
-    ../../engine/world/SpatialWorld.cpp ../../engine/world/TriangleCollision.cpp
     ../../engine/world/WorldAssets.cpp ../../engine/world/CollisionStream.cpp
     ../../engine/world/ChunkStreamer.cpp ../../engine/world/AsyncChunkStream.cpp)
 # Since no-genre stage D the actor host runs on GameCore (engine/game/GameActorHost.cpp), so the FPS bot and
@@ -228,7 +227,7 @@ if(TARGET nemi_library_combatant_bot_tests)
     add_test(NAME library_navmesh COMMAND nemi_library_navmesh_tests)
 endif()
 
-if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/../../engine/world/SpatialWorld.cpp")
+if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/../../engine/world/WorldAssets.cpp")
     add_executable(nemi_library_action_bots_tests action_bots_tests.cpp
         ../../engine/core/Fixed.cpp ../../engine/core/FixedMath.cpp ../../engine/data/Json.cpp ${NEMI_LIBRARY_WORLD_SOURCES})
     target_link_libraries(nemi_library_action_bots_tests PRIVATE NEMI::gameplay_native nemi_fledge Threads::Threads)
@@ -689,9 +688,8 @@ add_test(NAME spatium_dense_bucket_parity COMMAND nemi_spatium_dense_bucket_test
 
 # Real fixed-point collision consumer; no renderer, physics SDK or RHI required.
 add_executable(nemi_spatium_collision_tests spatium_collision.cpp
-    ../../engine/world/SpatialWorld.cpp
-    ../../engine/world/TriangleCollision.cpp
     ../../engine/core/Fixed.cpp)
+target_link_libraries(nemi_spatium_collision_tests PRIVATE nemi_fledge)
 target_compile_features(nemi_spatium_collision_tests PRIVATE cxx_std_20)
 target_include_directories(nemi_spatium_collision_tests PRIVATE ../..)
 if(MSVC)
@@ -825,8 +823,8 @@ endif()
 add_test(NAME library_process_validation COMMAND nemi_library_process_validation_tests)
 
 add_executable(nemi_palimpsest_tests palimpsest_tests.cpp
-    ../../engine/core/Fixed.cpp ../../engine/core/FixedMath.cpp
-    ../../engine/world/SpatialWorld.cpp ../../engine/world/TriangleCollision.cpp)
+    ../../engine/core/Fixed.cpp ../../engine/core/FixedMath.cpp)
+target_link_libraries(nemi_palimpsest_tests PRIVATE nemi_fledge)
 target_compile_features(nemi_palimpsest_tests PRIVATE cxx_std_20)
 target_include_directories(nemi_palimpsest_tests PRIVATE ../../libraries/include ../..)
 if(MSVC)

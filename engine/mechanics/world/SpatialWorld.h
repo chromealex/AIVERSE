@@ -1,11 +1,14 @@
 #pragma once
 #include "engine/core/Fixed.h"
-#include "engine/spatial/Spatial.h"
-#include <map>
-#include <set>
-#include <vector>
-#include <functional>
+#include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <iterator>
+#include <memory>
+#include <set>
+#include <stdexcept>
+#include <utility>
+#include <vector>
 
 namespace nemi::world {
 struct Cell {
@@ -26,14 +29,67 @@ struct BoxUpdate { uint32_t id=0; uint64_t expectedGeneration=0; Bounds bounds{}
     uint64_t rigidGroup=0;
 };
 struct Hit { bool hit=false; uint32_t id=0; Real fraction=1_fx; Vec3 normal{}; };
-// Sparse cells; very large colliders use a bounded overflow list instead of filling millions of cells.
+// What bodies run into, by id. The boxes, the triangles and the cells that find them live in engine/fledge/world_solids.fdg, each world in a
+// memory of its own. Any number of threads may ask at once, while nobody changes the world.
 class SpatialWorld {
 public:
-    explicit SpatialWorld(int cellSize=32): cellSize_(cellSize>0?cellSize:32), index_(int64_t(cellSize_)*kQ16One) {}
+    // The solids by id, as a std::map would show them. What `find` and `at` give is a copy and stays as it was when the world changes; a loop
+    // sees the world as it was when it began.
+    class Colliders {
+    public:
+        using value_type=std::pair<uint32_t,Collider>;
+        class iterator {
+        public:
+            using iterator_category=std::input_iterator_tag;
+            using value_type=Colliders::value_type;
+            using difference_type=std::ptrdiff_t;
+            using pointer=const value_type*;
+            using reference=const value_type&;
+            iterator()=default;
+            reference operator*() const { return here_; }
+            pointer operator->() const { return &here_; }
+            iterator& operator++() { ++next_; load(); return *this; }
+            iterator operator++(int) { auto old=*this; ++*this; return old; }
+            bool operator==(const iterator& o) const { return here_.first==o.here_.first; }
+        private:
+            friend class Colliders;
+            iterator(const std::vector<value_type>* rows,size_t at):rows_(rows),next_(at) { load(); }
+            explicit iterator(const Collider& one):here_(one.id,one) {}
+            void load() { here_=rows_&&next_<rows_->size()?(*rows_)[next_]:value_type{}; }
+            value_type here_{}; // id 0: the end
+            const std::vector<value_type>* rows_=nullptr;
+            size_t next_=0;
+        };
+        using const_iterator=iterator;
+        size_t size() const;
+        bool empty() const { return size()==0; }
+        bool contains(uint32_t id) const { return world_->colliderGeneration(id)!=0; }
+        size_t count(uint32_t id) const { return contains(id); }
+        // The iterator that `find` gives is for this one solid, not to go on from.
+        iterator find(uint32_t id) const { Collider c; return world_->look(id,c)?iterator(c):iterator(); }
+        Collider at(uint32_t id) const {
+            Collider c;
+            if(!world_->look(id,c))throw std::out_of_range("SpatialWorld: no such collider");
+            return c;
+        }
+        iterator begin() const { return {&world_->rows(),0}; }
+        iterator end() const { return {}; }
+        iterator lower_bound(uint32_t id) const;
+    private:
+        friend class SpatialWorld;
+        explicit Colliders(const SpatialWorld& world):world_(&world) {}
+        const SpatialWorld* world_;
+    };
+
+    explicit SpatialWorld(int cellSize=32);
+    SpatialWorld(const SpatialWorld& other);
+    SpatialWorld(SpatialWorld&& other) noexcept;
+    SpatialWorld& operator=(const SpatialWorld& other);
+    SpatialWorld& operator=(SpatialWorld&& other) noexcept;
+    ~SpatialWorld();
+
     bool add(Collider collider);
-    // Exclusive owner phase only. Validate and allocate all new box/index
-    // nodes before mutating live state; touch only affected memberships.
-    // False leaves every live collider and mutation version unchanged.
+    // Moves or adds boxes, all of them or none; each has to be as the caller saw it last. Not for triangles.
     bool applyBoxBatch(const std::vector<BoxUpdate>& updates);
     bool addTriangle(uint32_t id,Triangle triangle);
     // True when addTriangle(nonzero id, triangle) would accept it.
@@ -44,10 +100,8 @@ public:
     // Host-only mutation identity, not a simulation tick or persisted value.
     // Caller holds the existing world reader/writer exclusion.
     uint64_t mutationVersion() const noexcept { return mutationVersion_; }
-    uint64_t colliderGeneration(uint32_t id) const noexcept {
-        const auto it=colliders_.find(id);
-        return it==colliders_.end()?0:it->second.generation;
-    }
+    // 0 if there is none; no two solids of the process ever have the same.
+    uint64_t colliderGeneration(uint32_t id) const noexcept;
     bool removeIfGeneration(uint32_t id,uint64_t generation) {
         if(!generation||colliderGeneration(id)!=generation)return false;
         remove(id);return true;
@@ -57,24 +111,18 @@ public:
     std::vector<uint32_t> query(Bounds bounds) const;
     bool blocked(Bounds bounds)const;
     Hit cast(Vec3 start, Vec3 delta, Vec3 halfExtent={}) const;
-    const std::map<uint32_t,Collider>& colliders() const { return colliders_; }
+    Colliders colliders() const { return Colliders(*this); }
     // A triangle's indexed AABB is not a solid support surface.
-    bool isBoxCollider(uint32_t id)const{
-        return colliders_.contains(id)&&!triangles_.contains(id);
-    }
+    bool isBoxCollider(uint32_t id)const;
     Cell cell(Vec3 point) const;
 private:
-    using Index=lib::algorithms::OrderedSpatialGrid<3,uint32_t>;
-    static Index::Bounds rawBounds(Bounds bounds);
-    std::vector<uint32_t> castCandidates(Vec3 start,Vec3 end,Vec3 halfExtent,const Bounds& swept) const;
-    static uint64_t nextMutationVersion();
+    struct State;
+    State& state(); // made with the first solid
+    bool look(uint32_t id,Collider& out) const;
+    const std::vector<Colliders::value_type>& rows() const;
     uint64_t mutationVersion_=0;
     int cellSize_;
-    std::map<uint32_t,Collider> colliders_;
-    Index index_; // derived bounds/memberships; colliders_ remains the owner
-    std::map<uint32_t,Triangle> triangles_;
-    // Monotone (never shrinks on remove): bounds SAT rounding for long casts.
-    int64_t maxTriangleExtentRaw_=0;
+    std::unique_ptr<State> state_;
 };
 // Presentation origin only: subtract in Fixed before converting to float. Simulation never rebases.
 Vec3 relativeTo(Vec3 absolute, Cell origin, int cellSize);
