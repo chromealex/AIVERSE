@@ -22,6 +22,7 @@ use msgpack
 use nav_ground
 use navigation/ground as floor_finder
 use pack_file
+use patch_payloads
 use ray_tree
 use real
 use road_edit
@@ -650,6 +651,78 @@ fn _given(b: breaking.Broken, piece: fn(breaking.BreakPiece), triangle: fn(int, 
 @export(nemi_fdg_relaunch_report) fn relaunch_report(patch, build: str, tick: long, restored: bool, trouble: str, old: [long], old_texts: [str], new: [long], new_texts: [str]) -> str {
 	let nothing = relaunch.Trace { tick, target: "", digest: "", state: [], probes: [], values: [], there: [] }
 	return relaunch.report(patch, build, tick, restored, trouble, trouble=="" ? relaunch.of_rows(old, old_texts) : nothing, trouble=="" ? relaunch.of_rows(new, new_texts) : nothing)
+}
+
+// What changes of a running game ask for (engine/fledge/PatchPayloads.h): patch_payloads.fdg.
+fn _tell(found: [str], texts: fn(str)) {
+	for s in found { texts(s) }
+}
+
+@export(nemi_fdg_patch_numbers) fn patch_numbers(target, prefix: str, many: int, most: long) -> [long] = patch_payloads.numbers(target, prefix, many, most)
+
+@export(nemi_fdg_patch_after) fn patch_after(target, prefix: str, most: int) -> str = patch_payloads.after(target, prefix, most)
+
+@export(nemi_fdg_patch_look_type) fn patch_look_type(target: str) -> str = patch_payloads.look_type(target)
+
+@export(nemi_fdg_patch_ui_path) fn patch_ui_path(target: str) -> str = patch_payloads.ui_path(target)
+
+@export(nemi_fdg_patch_model_place) fn patch_model_place(target: str, index: [int]) -> str {
+	let p = patch_payloads.model_place(target)
+	index[0] = p.index
+	return p.kind
+}
+
+@export(nemi_fdg_patch_is_ui_text) fn patch_is_ui_text(b: [u8]) -> bool = patch_payloads.is_ui_text(b)
+
+@export(nemi_fdg_patch_values) fn patch_values(kind: int, payload: str, ids: [long], out: [f32]) -> bool = patch_payloads.values(kind, payload, ids, out)
+
+@export(nemi_fdg_patch_documents) fn patch_documents(kind: int, payload: str, ids: [long], texts: fn(str)) -> bool {
+	let found: [str] = []
+	let good = patch_payloads.documents(kind, payload, ids, found)
+	if good { _tell(found, texts) }
+	return good
+}
+
+@export(nemi_fdg_patch_entity_effects) fn patch_entity_effects(payload: str, version: [long]) -> str! = patch_payloads.entity_effects(payload, version)
+
+@export(nemi_fdg_patch_look) fn patch_look(old, payload: str) -> str = patch_payloads.look(old, payload)
+
+@export(nemi_fdg_patch_entity_look) fn patch_entity_look(payload: str, out: [f64], texts: fn(str)) -> bool {
+	let found: [str] = []
+	let good = patch_payloads.entity_look(payload, out, found)
+	if good { _tell(found, texts) }
+	return good
+}
+
+@export(nemi_fdg_patch_new_types) fn patch_new_types(payload: str, texts: fn(str)) -> [f64]! {
+	let found: [str] = []
+	let out = patch_payloads.new_types(payload, found)?
+	_tell(found, texts)
+	return out
+}
+
+@export(nemi_fdg_patch_with_types) fn patch_with_types(rules: str, ids, types, wanted: [str]) -> str! = patch_payloads.with_types(rules, ids, types, wanted)
+
+@export(nemi_fdg_patch_strokes) fn patch_strokes(payload: str) -> [f64]! = patch_payloads.strokes(payload)
+
+@export(nemi_fdg_patch_model) fn patch_model(b: [u8], texts: fn(str)) -> [long] {
+	let found: [str] = []
+	let out = patch_payloads.model(b, found)
+	_tell(found, texts)
+	return out
+}
+
+@export(nemi_fdg_patch_sounds) fn patch_sounds(b: [u8]) -> [long] = patch_payloads.sounds(b)
+
+@export(nemi_fdg_patch_made_sound) fn patch_made_sound(b: [u8]) -> str = patch_payloads.made_sound(b)
+
+@export(nemi_fdg_patch_is_pictures) fn patch_is_pictures(b: [u8]) -> bool = patch_payloads.is_pictures(b)
+
+@export(nemi_fdg_patch_pictures) fn patch_pictures(b: [u8], ids: [long], texts: fn(str)) -> [long] {
+	let found: [str] = []
+	let out = patch_payloads.pictures(b, ids, found)
+	_tell(found, texts)
+	return out
 }
 
 // Boxes of a level for the physics scene (engine/physics/StaticBoxBatch.h).
