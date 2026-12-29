@@ -80,8 +80,8 @@ Simulation packages use integers, `Fixed` and the engine `Random` only, `std::ma
 neighbour order. The generator is pinned by a golden hash in `tests/libraries/voxel_tests.cpp`: a change of the
 algorithm changes every unsaved chunk of existing worlds, so it must be deliberate and recorded here.
 Block picking (`voxelRaycast` in `engine/toolkit/voxel/VoxelQuery.h`) walks cells with the shared fixed-point
-grid ray `spatial::walkFixedGridRay` (`engine/spatial/FixedGridRay.h`). It is the same arithmetic as the former
-private walk, checked bit for bit on 20000 rays (`spatium_migrations_voxel`), so replays are unchanged.
+grid ray that is `line` of `engine/fledge/voxel_ways.fdg`. It is the same arithmetic as the former
+private walk, checked bit for bit on 20000 rays, so replays are unchanged.
 
 ## The game: `games/voxel-sandbox` (template `templates/voxel_sandbox`)
 
