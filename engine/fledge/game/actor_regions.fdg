@@ -609,7 +609,7 @@ fn marks_bytes(a: archive.Archive, r: Regions) {
 	}
 }
 
-fn _point(a: archive.Archive, v: vec.V3) -> vec.V3 {
+fn point(a: archive.Archive, v: vec.V3) -> vec.V3 {
 	let x = archive.number(a, v.x)
 	let y = archive.number(a, v.y)
 	return vec.V3 { x, y, z: archive.number(a, v.z) }
@@ -625,11 +625,17 @@ fn moves_bytes(a: archive.Archive, r: Regions) {
 		if !a.writing { push(r.moves, Move { id: 0, to: vec.new_v3() }) }
 		let x = r.moves[i]
 		x.id = archive.unsigned(a, x.id)
-		x.to = _point(a, x.to)
+		x.to = point(a, x.to)
 		if x.id==0||!a.writing&&any(r.moves[..i], y => y.id==x.id) { a.ok = false }
 		if !a.ok { return }
 	}
 	sort_by(r.moves, x => x.id)
+}
+
+// Where a thing that sleeps lies.
+fn place_of(s: Sleeper) -> vec.V3 {
+	if let c = s.car { return host.car_pos(c, 0) }
+	return pairs.the(s.thing).pos
 }
 
 fn _wish_before(a, b: Wish) -> bool = a.x!=b.x ? a.x<b.x : a.y!=b.y ? a.y<b.y : a.z<b.z
@@ -728,14 +734,14 @@ fn load(h: host.Host, a: archive.Archive) -> bool {
 	if let old = h.regions {
 		let r = _new(old.radius, old.budget)
 		_bytes(a, r)
-		if !a.ok||!_sound(h, r) { return false }
+		if !a.ok||!is_sound(h, r) { return false }
 		h.regions = r
 	}
 	return true
 }
 
 // Each thing that lives has one id and one row; what sleeps lies where its row says and is not in the match.
-fn _sound(h: host.Host, r: Regions) -> bool {
+fn is_sound(h: host.Host, r: Regions) -> bool {
 	let ids = map(r.ties, t => t.other)
 	sort_by(ids, x => x)
 	let live = r.b.live[..int(r.b.book[book.LIVE])]

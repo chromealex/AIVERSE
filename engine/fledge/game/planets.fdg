@@ -27,6 +27,7 @@ use game/save
 use game/sides
 use game/simulation
 use game/surface
+use game/system_registration
 use game/units
 use game/vec
 
@@ -567,7 +568,7 @@ fn grid_save_version(g: game.Game) -> long {
 }
 
 fn minimum_save_version(g: game.Game) -> long {
-	let host: long = g.core.systems!=none ? outside.system_registration_minimum_save_version(g, pairs.the(g.core.systems)) : long(0)
+	let host: long = g.core.systems!=none ? system_registration.minimum_save_version(pairs.the(g.core.systems)) : long(0)
 	return g.core.grid ? max(host, grid_save_version(g)) : host
 }
 

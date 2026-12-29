@@ -1,7 +1,23 @@
+// The systems of a host that run beside the grid of a match or without one: people (actor_match.fdg), blocks, or what a game brings of its own
+// (engine/sim/SystemRegistration.h, engine/sim/HostSystems.h).
+use game/archive
+use game/command
+use game/digest
 use game/num
 use game/vec
 
 struct SystemRegistration {
+	name: str
+	people: fn() -> [HostCharacter]
+	hurt: fn(int, int) // slot, points of health; less than nothing heals
+	line_clear: fn(vec.V3, vec.V3) -> bool // of what belongs to the host itself
+	result: fn() -> int
+	owns: fn(command.Command) -> bool // beside a grid: is it for the host?
+	command: fn(command.Command)
+	hash: fn(digest.Hasher)
+	save: fn(archive.Archive) -> bool // writes or reads
+	least_version: fn() -> int // of a save that can hold its state
+	fly_heights: [num.Num] // of each type of the grid: how high it is drawn
 }
 
 struct HostCharacter {
@@ -9,4 +25,57 @@ struct HostCharacter {
 	health: int
 	pos: vec.V3
 	yaw: num.Num
+}
+
+fn _alone(c: command.Command) -> bool = false
+
+// A host without people, whose commands all belong to it when there is no grid.
+fn plain(name: str, result: fn() -> int, run: fn(command.Command), hash: fn(digest.Hasher), save: fn(archive.Archive) -> bool) -> SystemRegistration = SystemRegistration {
+	name, people: () => [], hurt: (slot, amount) => _nothing(), line_clear: (a, b) => true, result, owns: _alone, command: run, hash, save, least_version: () => 0, fly_heights: []
+}
+
+fn _nothing() {}
+fn characters(me: SystemRegistration) -> [HostCharacter] {
+	let f = me.people
+	return f()
+}
+
+fn hurt_character(me: SystemRegistration, slot, amount: int) {
+	let f = me.hurt
+	f(slot, amount)
+}
+
+fn is_line_clear(me: SystemRegistration, from, to: vec.V3) -> bool {
+	let f = me.line_clear
+	return f(from, to)
+}
+
+fn result_of(me: SystemRegistration) -> int {
+	let f = me.result
+	return f()
+}
+
+fn owns_command(me: SystemRegistration, c: command.Command) -> bool {
+	let f = me.owns
+	return f(c)
+}
+
+fn apply_command(me: SystemRegistration, c: command.Command) {
+	let f = me.command
+	f(c)
+}
+
+fn hash_state(me: SystemRegistration, h: digest.Hasher) {
+	let f = me.hash
+	f(h)
+}
+
+fn serialize_state(me: SystemRegistration, a: archive.Archive) -> bool {
+	let f = me.save
+	return f(a)
+}
+
+fn minimum_save_version(me: SystemRegistration) -> int {
+	let f = me.least_version
+	return f()
 }

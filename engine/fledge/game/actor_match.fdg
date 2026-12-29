@@ -1,0 +1,124 @@
+// People as the systems of a match (engine/game/HostSystems.cpp): alone on a map with walls and places to appear, or beside a grid. It joins the match
+// of match_run.fdg with that of actor.fdg: what the grid asks about people, commands, checksums, saves.
+use archive as plain
+use game/actor
+use game/actor_host as host
+use game/actor_regions
+use game/actor_rules
+use game/actor_save
+use game/archive
+use game/command
+use game/digest
+use game/fnv_sum
+use game/match_run
+use game/num
+use game/pairs
+use game/persistent_ecs
+use game/pools
+use game/system_registration
+use game_data as data
+use world_saves
+
+// Is it a map for people?
+fn wanted(map_: data.Node) -> bool = data.member(map_, "colliders").kind==data.LIST&&data.member(map_, "spawns").kind==data.LIST
+
+// Do the grid systems run beside them?
+fn has_grid(rules, map_: data.Node) -> bool {
+	let types = data.member(rules, "types").kind
+	return data.member(map_, "size").kind==data.LIST&&(types==data.OBJECT||types==data.LIST)
+}
+
+// Steps in a second of a match by these rules.
+fn rate(rules: str) -> long! = actor_rules.read(rules)?.rate
+
+fn _hash(h: host.Host, to: digest.Hasher) {
+	let s = fnv_sum.Sum { at: to.by_parts ? fnv_sum.START : unchecked(u64(to.at)) }
+	actor.sum_up(h, s)
+	let v = unchecked(long(s.at))
+	if to.by_parts { digest.wide(to, v) } else { to.at = v }
+}
+
+// The state of people behind what `a` has, or out of it.
+fn _save(h: host.Host, a: archive.Archive) -> bool {
+	let own = plain.Archive { writing: a.writing, data: a.data, at: a.at, ok: a.ok, from_steps: a.from_steps }
+	let origin = a.format_version>=13
+	let good = a.writing ? actor_save.save(h, own, origin) : actor_save.load(h, own, origin)
+	a.at = own.at
+	if !good||!own.ok { archive.fail(a) }
+	return a.ok
+}
+
+fn system(h: host.Host) -> system_registration.SystemRegistration = system_registration.SystemRegistration {
+	name: "actor"
+	people: () => actor.grid_people(h)
+	hurt: (slot, amount) => actor.hurt(h, slot, amount)
+	line_clear: (from, to) => actor.line_clear(h, from, to)
+	result: () => h.state[1]
+	owns: c => actor.owns(c)
+	command: c => _command(h, c)
+	hash: to => _hash(h, to)
+	save: a => _save(h, a)
+	least_version: () => actor.least_version(h)
+	fly_heights: []
+}
+
+fn _command(h: host.Host, c: command.Command) { if actor.owns(c) { actor.command(h, c.player, c.seq, c.args_) } }
+
+// ---- which region owns what, as parts of a save ----
+
+fn _part(r: persistent_ecs.Registry, name: str, version, kind: int, go: fn(plain.Archive)) {
+	persistent_ecs.part(r, world_saves.Part { name: "aiverse.world.region_"+name, version, go }, kind)
+}
+
+fn _one(a: plain.Archive, go: fn(plain.Archive)) {
+	if plain.wide(a, 1, 1)!=1 { a.ok = false }
+	if a.ok { go(a) }
+}
+
+fn _entity(a: plain.Archive, e: pools.Entity) -> pools.Entity {
+	let index = plain.wide(a, e.index, 4)
+	return pools.Entity { index, gen: plain.wide(a, e.gen, 4) }
+}
+
+// Each thing that sleeps is marked, and has its place in a second pool. Both follow from the store of what sleeps, which is read before them.
+fn _marks(h: host.Host, a: plain.Archive, places: bool) {
+	let r = pairs.the(h.regions)
+	let all = r.asleep[..]
+	sort_by(all, s => pools.packed(s.who))
+	if plain.wide(a, len(all), 4)!=len(all) { a.ok = false }
+	for s in all {
+		if !a.ok { return }
+		let e = _entity(a, s.who)
+		if a.writing==false { s.who = e }
+		if places { actor_regions.point(a, actor_regions.place_of(s)) } else if plain.wide(a, 1, 1)!=1 { a.ok = false }
+	}
+}
+
+fn _keep_regions(h: host.Host, r: persistent_ecs.Registry) {
+	if h.regions==none { return }
+	let now: fn() -> actor_regions.Regions = () => pairs.the(h.regions)
+	_part(r, "entity_ledger", 2, persistent_ecs.RESOURCE, a => _one(a, a => actor_regions.ledger_bytes(a, now().b)))
+	_part(r, "stable_identity", 1, persistent_ecs.COMPONENT, a => actor_regions.ties_bytes(a, now()))
+	_part(r, "move_requests", 2, persistent_ecs.RESOURCE, a => _one(a, a => actor_regions.moves_bytes(a, now())))
+	_part(r, "dirty_queue", 1, persistent_ecs.RESOURCE, a => _one(a, a => actor_regions.marks_bytes(a, now())))
+	if now().radius>0 {
+		_part(r, "activation_queue", 1, persistent_ecs.RESOURCE, a => _one(a, a => actor_regions.wishes_bytes(a, now())))
+		_part(r, "cold_store", 1, persistent_ecs.RESOURCE, a => _one(a, a => actor_regions.sleepers_bytes(a, now())))
+		_part(r, "dormant", 1, persistent_ecs.COMPONENT, a => _marks(h, a, false))
+		_part(r, "dormant_anchor", 1, persistent_ecs.COMPONENT, a => _marks(h, a, true))
+	}
+	persistent_ecs.validator(r, "actor.regions", () => actor_regions.is_sound(h, now()) ? "" : "regions do not own what is in the match")
+}
+
+// ---- the beginning ----
+
+// The match has its seats, and what it shares with a grid if there is one. `always`: nothing else can hold the clock of the game.
+fn begin(run: match_run.Run, rules, map_: str, always: bool) -> host.Host! {
+	let g = run.g
+	let h = actor.begin(g, rules, map_, map(match_run.seats(run), p => p.team), g.shared_match)?
+	g.core.systems = system(h)
+	push(run.gates, () => actor.ready(h))
+	match_run.add(run, "actor", always, g => actor.tick(h))
+	_keep_regions(h, run.parts)
+	return h
+}

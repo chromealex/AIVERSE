@@ -551,7 +551,7 @@ fn gameplay_clock(g: game.Game) {
 
 fn current_result(g: game.Game) -> int {
 	let grid = live_result(g)
-	return grid!=0||g.core.systems==none ? grid : outside.system_registration_result(g, pairs.the(g.core.systems))
+	return grid!=0||g.core.systems==none ? grid : system_registration.result_of(pairs.the(g.core.systems))
 }
 
 fn cast_player_ability_free(g: game.Game, player: int, index: int, point: vec.V3, target_: pools.Entity) -> bool {
@@ -1715,7 +1715,7 @@ fn ai_kind(g: game.Game) -> ai_controllers.AIControllerKind? {
 
 fn result(g: game.Game) -> int {
 	if !g.core.grid {
-		return outside.system_registration_result(g, pairs.the(g.core.systems))
+		return system_registration.result_of(pairs.the(g.core.systems))
 	}
 	let o = g.match_outcome
 	if o!=none&&pairs.the(o).result!=0 {
@@ -1760,8 +1760,8 @@ fn apply_command(g: game.Game, cmd: command.Command) {
 		}
 		return
 	}
-	if g.core.systems!=none&&(!g.core.grid||outside.system_registration_owns_command(pairs.the(g.core.systems), cmd)) {
-		outside.system_registration_apply_command(g, pairs.the(g.core.systems), cmd)
+	if g.core.systems!=none&&(!g.core.grid||system_registration.owns_command(pairs.the(g.core.systems), cmd)) {
+		system_registration.apply_command(pairs.the(g.core.systems), cmd)
 		return
 	}
 	let gs = state(g)
@@ -2752,7 +2752,7 @@ fn match_outcome_with(blob: [u8]) -> MatchOutcome {
 fn hash_archived_state(g: game.Game, h: digest.Hasher, layout: long) {
 	if g.core.systems!=none {
 		digest.section(h, "game.hostSystems", 0, 1)
-		outside.system_registration_hash_state(g, pairs.the(g.core.systems), h)
+		system_registration.hash_state(pairs.the(g.core.systems), h)
 		if !g.core.grid {
 			return
 		}

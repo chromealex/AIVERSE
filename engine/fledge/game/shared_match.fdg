@@ -57,7 +57,7 @@ struct CharacterType {
 fn apply_unit_health(g: game.Game) {
 	let host = host_systems2(g)
 	let t = pairs.the(g.core.rules).types[pairs.the(g.character_type).type_]
-	let characters = outside.system_registration_characters(g, host)
+	let characters = system_registration.characters(host)
 	let units_ = character_units(g, len(characters))
 	var changed = false
 	for c in characters {
@@ -69,13 +69,13 @@ fn apply_unit_health(g: game.Game) {
 		if health==c.health {
 			continue
 		}
-		outside.system_registration_hurt_character(g, host, c.slot, c.health-health)
+		system_registration.hurt_character(host, c.slot, c.health-health)
 		changed = true
 	}
 	if !changed {
 		return
 	}
-	for c in outside.system_registration_characters(g, host) {
+	for c in system_registration.characters(host) {
 		// what the character's own rules made of it
 		let e = units_[c.slot-1]
 		if !(e.index!=4294967295) {
@@ -237,6 +237,11 @@ fn character_in_sight(g: game.Game, from: vec.V3, target_: pools.Entity) -> bool
 	}
 	// Chest of the shooter to chest of the character, wherever it stands (a roof, a storey).
 	let up = vec.V3 { x: num.zero(), y: num.one(), z: num.zero() }
+	if let host = g.core.systems {
+		let slot = g.character_unit.data[c].slot
+		let all = system_registration.characters(host)
+		return slot>=1&&slot<=len(all)&&system_registration.is_line_clear(host, from+up, all[slot-1].pos+up)
+	}
 	return outside.character_seen(pairs.the(g.core.script), g.character_unit.data[c].slot, from+up)
 }
 
@@ -247,7 +252,7 @@ fn sys_shared_damage(g: game.Game) {
 fn sys_shared_characters(g: game.Game) {
 	let type_ = pairs.the(g.character_type).type_
 	let t = pairs.the(g.core.rules).types[type_]
-	let characters = outside.system_registration_characters(g, host_systems2(g))
+	let characters = system_registration.characters(host_systems2(g))
 	let units_ = character_units(g, len(characters))
 	let grid = game_core.state(g).grid
 	for c in characters {
@@ -339,7 +344,7 @@ fn body_of(g: game.Game, e: pools.Entity, u: int) -> host_systems.GridBody? {
 	}
 	// Without simulated altitude air units fly where they are drawn (view.flyHeight).
 	if !(rules.mech.altitude&&t.mech.alt_max>num.zero()) {
-		base.y = game_core.ground_height(g, base)+((t.layer&game_data.LAYER_AIR)!=0 ? _fly_height(t) : num.zero())
+		base.y = game_core.ground_height(g, base)+((t.layer&game_data.LAYER_AIR)!=0 ? _fly_height(g, g.unit.data[u].type_) : num.zero())
 	}
 	b.radius = t.radius
 	b.min_ = base-vec.V3 { x: t.radius, y: num.zero(), z: t.radius }
@@ -347,10 +352,6 @@ fn body_of(g: game.Game, e: pools.Entity, u: int) -> host_systems.GridBody? {
 	return b
 }
 
-// The rules do not come here with how a unit is drawn yet.
-fn _fly_height(t: game_data.UnitType) -> num.Num {
-	pairs.stop("how high a unit of a shared match is drawn")
-	return num.zero()
-}
+fn _fly_height(g: game.Game, type_: int) -> num.Num = host_systems2(g).fly_heights[type_]
 fn _same_body(a, b: host_systems.GridBody) -> bool = a.team==b.team&&a.structure==b.structure&&a.radius==b.radius&&_same(a.min_, b.min_)&&_same(a.max_, b.max_)
 fn _same(a, b: vec.V3) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z

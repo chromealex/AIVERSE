@@ -37,6 +37,7 @@ use game/routes
 use game/sides
 use game/stats
 use game/surface
+use game/system_registration
 use game/through
 use game/traffic
 use game/triggers
@@ -3432,7 +3433,7 @@ fn uses_gameplay_data(g: game.Game) -> bool {
 
 fn serialize_state(g: game.Game, a: archive.Archive) -> bool {
 	if !g.core.grid {
-		return outside.system_registration_serialize_state(g, pairs.the(g.core.systems), a)
+		return system_registration.serialize_state(pairs.the(g.core.systems), a)
 	}
 	let gs = game_core.state(g)
 	if !a.writing&&a.format_version<5 {
@@ -3470,8 +3471,6 @@ fn serialize_state(g: game.Game, a: archive.Archive) -> bool {
 		pool_list_touch2(g)
 		touch(g)
 	}
-	let host_pools = g.core.systems!=none&&a.writing ? outside.system_registration_touch_save_pools(g, pairs.the(g.core.systems)) : 0
-	// saved by the host below
 	// A disk load into an existing world must discard future input memory.
 	// The enclosing transactional load restores the old world on failure.
 	if !a.writing {
@@ -3812,7 +3811,7 @@ fn serialize_state(g: game.Game, a: archive.Archive) -> bool {
 		pairs.clear(game_core.core_scratch(g).slot_claims)
 	}
 	if g.core.systems!=none&&a.ok {
-		return outside.system_registration_serialize_state(g, pairs.the(g.core.systems), a)
+		return system_registration.serialize_state(pairs.the(g.core.systems), a)
 	}
 	// shared match: the host's state follows the grid's
 	return a.ok
