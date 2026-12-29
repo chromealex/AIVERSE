@@ -217,6 +217,9 @@ fn count(picture: [u32]) -> int {
 	return 1+n*4<=len(picture) ? n : 0
 }
 
+// Metres of one step of the places in a picture.
+fn step_of(picture: [u32]) -> f32 = _step(int(picture[0]>>16&255))
+
 fn _part_at(picture: [u32], i: int, step: f32) -> SwayPart {
 	let at = 1+i*4
 	let last = long(picture[at+3])

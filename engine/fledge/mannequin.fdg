@@ -1,0 +1,368 @@
+// A figure like the wooden ones that artists draw from: 53 bones, how it stands, walks, runs, stops and turns, and its body of plain solids. For tests,
+// pictures and games without files of their own. While a foot carries the figure it does not move on the ground. +Y is up, it looks along +Z, in metres.
+// engine/render/ProceduralHumanoid.h
+use body_shapes as shapes
+use model_draft
+use pose
+use vector
+
+const _PI: f32 = 3.1415927
+const _ANKLE: f32 = 0.08 // height of an ankle over the ground
+const _STOP: f32 = 0.36 // how far it goes until it stands
+const BONES = 53
+// Bones: 0 the root, 1 hips, 2 spine, 3 chest, 4 shoulders, 5 neck, 6 head, then for each side thigh, shin, foot, toe, then for each side
+// clavicle, upper arm, lower arm, hand and three bones of five fingers.
+const _LEG = 7
+const _ARM = 15
+const _SIDE = 19 // bones of an arm
+const RATE: f32 = 30.0 // rows of a move in a second
+
+struct Bone {
+	name: str
+	up: int // the bone it hangs on, -1: none
+	place: vec3
+}
+
+fn _bone(out: [Bone], name: str, up: int, x, y, z: f32) -> int {
+	push(out, Bone { name: name, up: up, place: vec3(x, y, z) })
+	return len(out)-1
+}
+
+fn bones() -> [Bone] {
+	let out: [Bone] = []
+	_bone(out, "root", -1, 0.0, 0.0, 0.0)
+	_bone(out, "hips", 0, 0.0, 0.93, 0.0)
+	_bone(out, "spine", 1, 0.0, 0.1, 0.0)
+	_bone(out, "chest", 2, 0.0, 0.14, 0.0)
+	_bone(out, "upperChest", 3, 0.0, 0.14, 0.0)
+	_bone(out, "neck", 4, 0.0, 0.12, 0.0)
+	_bone(out, "head", 5, 0.0, 0.1, 0.0)
+	for s in ["L", "R"] {
+		let thigh = _bone(out, "thigh"+s, 1, s=="L" ? 0.1 : -0.1, -0.06, 0.0)
+		let shin = _bone(out, "shin"+s, thigh, 0.0, -0.42, 0.0)
+		let foot = _bone(out, "foot"+s, shin, 0.0, -0.42, 0.0)
+		_bone(out, "toe"+s, foot, 0.0, -0.07, 0.14)
+	}
+	for s in ["L", "R"] {
+		let x: f32 = s=="L" ? 1.0 : -1.0
+		let clavicle = _bone(out, "clavicle"+s, 4, 0.04*x, 0.1, 0.0)
+		let upper = _bone(out, "upperArm"+s, clavicle, 0.14*x, 0.0, 0.0)
+		let lower = _bone(out, "foreArm"+s, upper, 0.0, -0.28, 0.0)
+		let hand = _bone(out, "hand"+s, lower, 0.0, -0.25, 0.0)
+		for f in 0..5 {
+			var up = _bone(out, $"finger{s}{f}_0", hand, f32(f-2)*0.018*x, -0.08, 0.0)
+			for j in 1..3 { up = _bone(out, $"finger{s}{f}_{j}", up, 0.0, -0.03, 0.0) }
+		}
+	}
+	return out
+}
+
+// ---- Moves
+
+enum BodyMove { Stand, Go, Stop, Turn }
+
+value struct BodyGait {
+	move: BodyMove
+	speed, cycle: f32 // metres in a second, seconds for two steps
+	carry: f32 // part of the cycle in which a foot carries
+	lift, sway, swing, elbow: f32
+	seconds: f32
+}
+
+struct _Frame {
+	at: vec3
+	turn: f32
+	hips, pitch, roll: f32
+	chest, breath: f32
+	swing, elbow: [f32]
+	fingers: f32
+	feet: [vec3]
+	foot_turn: [f32]
+}
+
+fn _frame() -> _Frame {
+	return _Frame {
+		at: vec3(0.0), turn: 0.0, hips: 0.93, pitch: 0.0, roll: 0.0, chest: 0.0, breath: 0.0, swing: [0.0, 0.0], elbow: [0.15, 0.15], fingers: 0.2,
+		feet: [vec3(0.0), vec3(0.0)], foot_turn: [0.0, 0.0]
+	}
+}
+
+fn _clamp(x: f32) -> f32 = min(max(x, 0.0), 1.0)
+
+fn _smooth(t: f32) -> f32 {
+	let x = _clamp(t)
+	return x*x*(3.0-2.0*x)
+}
+
+// From the side of the body: left is on +X.
+fn _x(s: int) -> f32 = s==0 ? 0.1 : -0.1
+
+// Where an ankle is while the figure goes, from its root.
+fn _step(at, carry, stride, lift, x: f32) -> vec3 {
+	let phase = at-f32(floor(at))
+	if phase<carry { return vec3(x, _ANKLE, stride*0.5-stride*(phase/carry)) }
+	let s = (phase-carry)/(1.0-carry)
+	return vec3(x, _ANKLE+lift*sin(_PI*s), -stride*0.5+stride*(0.5-0.5*cos(_PI*s)))
+}
+
+fn _go(g: BodyGait, t: f32) -> _Frame {
+	let f = _frame()
+	let phase = t/g.cycle
+	let stride = g.speed*g.cycle*g.carry
+	f.at = vec3(0.0, 0.0, g.speed*t)
+	let half = stride*0.5
+	let reach = sqrt(max(0.0, 0.83*0.83-half*half)) // the leg that carries is almost straight
+	f.hips = min(0.87, reach+0.06+_ANKLE-g.sway)+g.sway*cos(4.0*_PI*phase)
+	f.pitch = g.speed>2.0 ? 0.12 : 0.04
+	f.roll = 0.03*sin(2.0*_PI*phase)
+	f.chest = 0.08*sin(2.0*_PI*phase)
+	for s in 0..2 {
+		let own: f32 = phase+(s==0 ? 0.0 : 0.5)
+		f.feet[s] = _step(own, g.carry, stride, g.lift, _x(s))+f.at
+		f.swing[s] = -g.swing*cos(2.0*_PI*own) // against the leg of that side
+		f.elbow[s] = g.elbow
+	}
+	f.fingers = g.speed>2.0 ? 0.6 : 0.25
+	return f
+}
+
+fn _stand(t: f32) -> _Frame {
+	let f = _frame()
+	let breath = sin(_PI*t)
+	f.hips = 0.93+0.004*breath
+	f.breath = 0.03*breath
+	for s in 0..2 {
+		f.swing[s] = 0.02*breath
+		f.feet[s] = vec3(_x(s), _ANKLE, 0.0)
+	}
+	return f
+}
+
+// From the first moment of a walk until both feet stand under it.
+fn _stop(g: BodyGait, t: f32) -> _Frame {
+	let f = _go(g, 0.0)
+	let brake: f32 = 0.6
+	let braked = min(t, brake)
+	f.at = vec3(0.0, 0.0, g.speed*(braked-braked*braked/(2.0*brake)))
+	let calm = _smooth(t/0.8)
+	f.hips = f.hips+(0.93-f.hips)*calm
+	f.pitch *= 1.0-calm
+	f.roll *= 1.0-calm
+	f.chest *= 1.0-calm
+	let from = _step(0.5, g.carry, g.speed*g.cycle*g.carry, 0.0, -0.1).z
+	f.feet[0] = vec3(0.1, _ANKLE, _STOP)
+	let s = _clamp((t-0.1)/0.45)
+	f.feet[1] = vec3(-0.1, _ANKLE+0.08*sin(_PI*s), from+(_STOP-from)*(0.5-0.5*cos(_PI*s)))
+	for k in 0..2 {
+		f.swing[k] *= 1.0-calm
+		f.elbow[k] = 0.25-0.1*calm
+	}
+	return f
+}
+
+// To the left where it stands, in two steps.
+fn _turn(t: f32) -> _Frame {
+	let f = _frame()
+	f.turn = _PI*0.5*_smooth(t/0.9)
+	for s in 0..2 {
+		let u = _clamp((t-(s==0 ? 0.15 : 0.5))/0.3)
+		let yaw = _PI*0.5*(0.5-0.5*cos(_PI*u))
+		let p = shapes.turned(_yaw(yaw), vec3(_x(s), 0.0, 0.0))
+		f.feet[s] = vec3(p.x, _ANKLE+0.07*sin(_PI*u), p.z)
+		f.foot_turn[s] = yaw
+	}
+	f.chest = 0.1*sin(_PI*_clamp(t/0.9))
+	return f
+}
+
+fn _yaw(a: f32) -> vec4 = pose.around(vec3(0.0, 1.0, 0.0), a)
+
+fn _pitch(a: f32) -> vec4 = pose.around(vec3(1.0, 0.0, 0.0), a)
+
+fn _roll(a: f32) -> vec4 = pose.around(vec3(0.0, 0.0, 1.0), a)
+
+fn _then(a, b: vec4) -> vec4 = model_draft.unit_turn(vector.quat_mul(a, b))
+
+// The skeleton of a model: how it stands without any move, and which of its nodes are the bones.
+struct Frame {
+	bind: [pose.Row]
+	parents, order: [int]
+	bones: [int]
+}
+
+fn _bend(l: pose.Limb, m: Frame, f: _Frame) {
+	let b = m.bones
+	pose.rest(l.rows, m.bind)
+	l.rows[b[0]].place = f.at
+	l.rows[b[0]].turn = _yaw(f.turn)
+	l.rows[b[1]].place = vec3(0.0, f.hips, 0.0)
+	l.rows[b[1]].turn = _then(_pitch(f.pitch), _roll(f.roll))
+	l.rows[b[2]].turn = _pitch(f.breath*0.5)
+	l.rows[b[3]].turn = _yaw(f.chest)
+	l.rows[b[4]].turn = _pitch(-f.breath)
+	l.rows[b[5]].turn = _yaw(-f.chest*0.5)
+	for s in 0..2 {
+		let arm = _ARM+s*_SIDE
+		l.rows[b[arm+1]].turn = _then(_pitch(-f.swing[s]), _roll(s==0 ? 0.08 : -0.08))
+		l.rows[b[arm+2]].turn = _pitch(-f.elbow[s])
+		for j in arm+4..arm+_SIDE { l.rows[b[j]].turn = _pitch(-f.fingers) }
+	}
+	pose.place(l.rows, m.parents, m.order, l.world)
+	for s in 0..2 {
+		let leg = _LEG+s*4
+		let turn = _yaw(f.foot_turn[s])
+		let hip = l.world[b[leg]][3]
+		let foot = f.feet[s]
+		let pole = vec3(foot.x, hip.y-0.4, foot.z)+shapes.turned(turn, vec3(0.0, 0.0, 1.0))*1.5
+		pose.reach(l, b[leg], b[leg+1], b[leg+2], foot, pole, 1.0)
+		let shin = pose.turn_of(l.world[b[leg+1]])
+		l.rows[b[leg+2]].turn = _then(vec4(-shin.x, -shin.y, -shin.z, shin.w), turn)
+		pose.place(l.rows, m.parents, m.order, l.world)
+	}
+}
+
+fn rows_of(seconds: f32) -> int = int(round(seconds*RATE))+1
+
+// Row by row: when it is, the turn of each node, the place of the root and of the hips.
+fn move(m: Frame, g: BodyGait, times: [f32], turns: [vec4], places: [vec3]) {
+	let nodes = len(m.bind)
+	let l = pose.Limb { rows: copy(m.bind), world: array(nodes, mat4(1.0)), parents: m.parents, order: m.order }
+	for k in 0..rows_of(g.seconds) {
+		let t = min(g.seconds, f32(k)/RATE)
+		let f = match g.move {
+			BodyMove.Stand => _stand(t),
+			BodyMove.Go => _go(g, t),
+			BodyMove.Stop => _stop(g, t),
+			BodyMove.Turn => _turn(t)
+		}
+		_bend(l, m, f)
+		times[k] = t
+		for n in 0..nodes {
+			var q = l.rows[n].turn
+			if k>0&&dot(turns[(k-1)*nodes+n], q)<0.0 { q = -q } // the shorter way
+			turns[k*nodes+n] = q
+		}
+		places[k*2] = l.rows[m.bones[0]].place
+		places[k*2+1] = l.rows[m.bones[1]].place
+	}
+}
+
+fn _gait(move: BodyMove, speed, cycle, carry, lift, sway, swing, elbow, seconds: f32) -> BodyGait {
+	return BodyGait { move: move, speed: speed, cycle: cycle, carry: carry, lift: lift, sway: sway, swing: swing, elbow: elbow, seconds: seconds }
+}
+
+struct Named {
+	name: str
+	gait: BodyGait
+}
+
+fn moves() -> [Named] {
+	let walk = _gait(BodyMove.Go, 1.2, 1.0, 0.6, 0.08, 0.015, 0.35, 0.25, 1.0)
+	return [
+		Named { name: "Idle", gait: _gait(BodyMove.Stand, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 2.0) },
+		Named { name: "Walk", gait: walk },
+		Named { name: "Run", gait: _gait(BodyMove.Go, 3.0, 0.7, 0.38, 0.18, 0.03, 0.7, 1.2, 0.7) },
+		Named { name: "Stop", gait: _gait(BodyMove.Stop, 1.2, 1.0, 0.6, 0.08, 0.015, 0.35, 0.25, 1.0) },
+		Named { name: "TurnLeft", gait: _gait(BodyMove.Turn, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0) }
+	]
+}
+
+// Number i of `count` ways to go, from slow to fast.
+fn between(i, count: int) -> BodyGait {
+	let u: f32 = count>1 ? f32(i)/f32(count-1) : 0.0
+	let cycle = 1.1-0.45*u
+	return _gait(BodyMove.Go, 0.8+2.8*u, cycle, 0.62-0.26*u, 0.08+0.1*u, 0.015+0.015*u, 0.35+0.35*u, 0.25+0.95*u, cycle)
+}
+
+// ---- The body
+
+struct Part {
+	bone: int
+	name: str
+	joint: [bool] // for each shape: of the material of the joints
+	shapes: [shapes.BodyShape]
+}
+
+fn _ball(at, radii: vec3, rings, parts: int) -> shapes.BodyShape {
+	return shapes.BodyShape {
+		kind: shapes.BodyKind.Ball, a: at, b: radii, turn: vec4(0.0, 0.0, 0.0, 1.0), ra: 0.0, rb: 0.0, rings: rings, parts: parts, closed: false
+	}
+}
+
+fn _round(at: vec3, radius: f32, rings, parts: int) -> shapes.BodyShape = _ball(at, vec3(radius), rings, parts)
+
+fn _limb(a, b: vec3, ra, rb: f32, parts: int) -> shapes.BodyShape {
+	return shapes.BodyShape {
+		kind: shapes.BodyKind.Cone, a: a, b: b, turn: vec4(0.0, 0.0, 0.0, 1.0), ra: ra, rb: rb, rings: 0, parts: parts, closed: true
+	}
+}
+
+fn _sole() -> shapes.BodyShape {
+	return shapes.BodyShape {
+		kind: shapes.BodyKind.Box, a: vec3(0.0, -0.045, 0.045), b: vec3(0.045, 0.035, 0.12), turn: vec4(0.0, 0.0, 0.0, 1.0), ra: 0.0, rb: 0.0, rings: 0, parts: 0,
+		closed: false
+	}
+}
+
+// `places`: of each bone from the one that it hangs on.
+fn body(places: [vec3], parts_round: int) -> [Part] {
+	let n = max(parts_round, 6)
+	let p = places
+	let out: [Part] = []
+	push(out, Part {
+		bone: 1, name: "Pelvis", joint: [false, true, true],
+		shapes: [_ball(vec3(0.0, -0.02, 0.0), vec3(0.16, 0.11, 0.10), 10, n), _round(p[_LEG], 0.062, 8, n), _round(p[_LEG+4], 0.062, 8, n)]
+	})
+	push(out, Part {
+		bone: 2, name: "Waist", joint: [true, false],
+		shapes: [_ball(vec3(0.0, 0.02, 0.0), vec3(0.085, 0.06, 0.075), 8, n), _limb(vec3(0.0, 0.03, 0.0), p[3], 0.11, 0.125, n)]
+	})
+	push(out, Part { bone: 3, name: "Chest", joint: [false], shapes: [_ball(vec3(0.0, 0.12, 0.005), vec3(0.17, 0.17, 0.11), 10, n)] })
+	push(out, Part { bone: 4, name: "Shoulders", joint: [false], shapes: [_ball(vec3(0.0, 0.07, 0.0), vec3(0.19, 0.08, 0.1), 8, n)] })
+	push(out, Part { bone: 5, name: "Neck", joint: [false, true], shapes: [_limb(vec3(0.0, -0.01, 0.0), p[6], 0.045, 0.04, n), _round(p[6], 0.042, 6, n)] })
+	push(out, Part { bone: 6, name: "Head", joint: [false], shapes: [_ball(vec3(0.0, 0.11, 0.01), vec3(0.085, 0.115, 0.1), 12, n)] })
+	for s in 0..2 {
+		let side = s==0 ? "L" : "R"
+		let leg = _LEG+s*4
+		let arm = _ARM+s*_SIDE
+		let shin = p[leg+1]
+		let foot = p[leg+2]
+		let lower = p[arm+2]
+		let hand = p[arm+3]
+		push(out, Part { bone: leg, name: "Thigh"+side, joint: [false, true], shapes: [_limb(vec3(0.0, -0.03, 0.0), shin*0.94, 0.07, 0.05, n), _round(shin, 0.05, 8, n)] })
+		push(out, Part { bone: leg+1, name: "Shin"+side, joint: [false, true], shapes: [_limb(foot*0.04, foot*0.95, 0.05, 0.035, n), _round(foot, 0.037, 6, n)] })
+		push(out, Part {
+			bone: leg+2, name: "Foot"+side, joint: [false],
+			shapes: [_sole()]
+		})
+		push(out, Part { bone: arm, name: "Clavicle"+side, joint: [true], shapes: [_round(p[arm+1], 0.05, 8, n)] })
+		push(out, Part { bone: arm+1, name: "UpperArm"+side, joint: [false, true], shapes: [_limb(lower*0.12, lower*0.9, 0.045, 0.036, n), _round(lower, 0.036, 6, n)] })
+		push(out, Part { bone: arm+2, name: "ForeArm"+side, joint: [false, true], shapes: [_limb(hand*0.1, hand*0.92, 0.035, 0.027, n), _round(hand, 0.028, 6, n)] })
+		push(out, Part { bone: arm+3, name: "Hand"+side, joint: [false], shapes: [_ball(vec3(0.0, -0.07, 0.0), vec3(0.022, 0.075, 0.045), 8, n)] })
+	}
+	return out
+}
+
+test "it walks" {
+	let all = bones()
+	assert len(all)==BONES&&all[_ARM].name=="clavicleL"&&all[_ARM+_SIDE].name=="clavicleR"
+	let bind = array(BONES, pose.still())
+	let parents = array(BONES, 0)
+	let own = array(BONES, 0)
+	for i in 0..BONES {
+		bind[i].place = all[i].place
+		parents[i] = all[i].up
+		own[i] = i
+	}
+	let m = Frame { bind: bind, parents: parents, order: own, bones: own }
+	for named in moves() {
+		let n = rows_of(named.gait.seconds)
+		let times = array(n, f32(0.0))
+		let turns = array(n*BONES, vec4(0.0))
+		let places = array(n*2, vec3(0.0))
+		move(m, named.gait, times, turns, places)
+		assert times[n-1]==named.gait.seconds
+		if named.name=="Walk" { assert abs(places[(n-1)*2].z-1.2)<0.0001 }
+	}
+	assert len(body(array(BONES, vec3(0.1)), 8))==20
+}

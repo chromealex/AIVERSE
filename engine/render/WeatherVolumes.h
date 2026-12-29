@@ -13,51 +13,52 @@
 namespace nemi::render {
 struct PostFrame;
 
+// The fields of these structs and their order are those of engine/fledge/drawn_weather.fdg.
 struct WeatherFunnel {
-    uint32_t id=0;              // nonzero
+    double turned=0;            // radians since it was born: the wind over the radius, summed up over time
     float3 foot{};              // on the ground
+    float3 dust{.40f,.30f,.205f};
     float ceiling=600;          // from the foot to the cloud it hangs from
     float radius=30;            // of the fiercest wind
     float grown=1;              // 0..1: how far it has come down
+    float fire=0;               // 0..1: share of a fire whirl, glows from below
+    uint32_t id=0;              // nonzero
     bool clockwise=false;       // seen from above
     bool waterspout=false;      // a pale column with spray instead of dust
-    double turned=0;            // radians since it was born: the wind over the radius, summed up over time
-    float fire=0;               // 0..1: share of a fire whirl, glows from below
-    float3 dust{.40f,.30f,.205f};
 };
 struct WeatherHurricane {
-    bool enabled=false;
+    double turned=0;            // radians of the wall, summed up like that of a funnel
     float3 center{};            // y: underside of the cloud
     float eyeRadius=2000;       // of the clear eye
     float outerRadius=40000;
     float height=9000;          // of the wall over the underside
     float strength=1;           // 0..1
+    bool enabled=false;
     bool clockwise=false;
-    double turned=0;            // radians of the wall, summed up like that of a funnel
 };
 // A storm of dust one can stand before and be swallowed by. The veil of WeatherFall takes over where the eye is in it.
 struct WeatherDustFront {
-    bool enabled=false;
+    double rolled=0;            // metres it has gone, summed up over time: its billows roll by them
     float3 center{};            // of the whole body, on the ground
     float3 way{0,0,1};          // where it goes; y is ignored
+    float3 color{.70f,.49f,.30f};   // share of light a grain gives back
     float halfWidth=20000;      // across its way; along it half of that
     float height=1500;          // of the full wall
     float grown=1;              // 0..1: it rises from the ground and settles again
     float strength=1;           // 0..1: how thick
-    double rolled=0;            // metres it has gone, summed up over time: its billows roll by them
-    float3 color{.70f,.49f,.30f};   // share of light a grain gives back
+    bool enabled=false;
 };
 struct WeatherBoltPoint { float3 position{};float bright=0; };   // bright 0 breaks the line
 struct WeatherBolt { std::vector<WeatherBoltPoint> points;float light=1; };  // light: of this moment
 struct WeatherFall {
+    double fallen=0;            // metres, the speed summed up over time, so a change of it never makes drops jump
+    std::array<double,3> carried{}; // metres, the wind summed up
+    float3 wind{};              // m/s
+    float3 color{.80f,.84f,.90f};   // of the veil under a white sky; dust is brown
     float amount=0;             // 0..1: how many drops of the budget
     float snow=0;               // 0..1: share of flakes
     float speed=6.5f;           // m/s downwards: length and slant of a streak
-    float3 wind{};              // m/s
-    double fallen=0;            // metres, the speed summed up over time, so a change of it never makes drops jump
-    std::array<double,3> carried{}; // metres, the wind summed up
     float extinction=0;         // of light by everything in the air, 1/m
-    float3 color{.80f,.84f,.90f};   // of the veil under a white sky; dust is brown
     float grains=0;             // 0..1: sand that flies past with the wind
 };
 struct WeatherView {
