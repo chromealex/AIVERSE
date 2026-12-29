@@ -73,10 +73,10 @@
 #include "engine/pack/Pack.h"
 #include "engine/pack/PackWriter.h"
 #include "engine/pack/ProtectedKey.h"
+#include "tools/branding/BrandImage.h"
 #include "tools/nemibuild/Unpackers.h"
 #include "tools/atlas/AtlasBuild.h"
 #include "tools/audiopack/AudioPack.h"
-#include "tools/nemibuild/Branding.h"
 #include "ShellPath.h"
 #include "tools/nemibuild/FileRules.h"
 #include "tools/nemibuild/TextureCompress.h"
@@ -84,6 +84,7 @@
 #include "tools/nemibuild/fledge/Platforms.h"
 #include "tools/nemibuild/Toolchains.h"
 #include "tools/nemibuild/ToolchainUtil.h"
+#include "apps/editor/fledge/AppIcons.h"
 #include "apps/editor/fledge/BuildFiles.h"
 #include "apps/editor/fledge/BuildReport.h"
 #include "apps/editor/fledge/BuildSettings.h"
@@ -333,7 +334,7 @@ SplitConfig splitConfig(const Options& o) {
             }
         }
         for (auto& sheet : spriteSheets(o)) needed.push_back(sheet);
-        auto s = nemi::fledge::packSplit(game, o.at("profile"), words, nemi::build::splashBaseFiles(o.gameJson), needed);
+        auto s = nemi::fledge::packSplit(game, o.at("profile"), words, nemi::fledge::firstPictures(o.gameJson), needed);
         c.settings = s.key;
         c.sources = std::move(s.sources);
         c.opt.chunkSize = s.chunk;
@@ -637,8 +638,7 @@ std::string androidAbiFilters(const Options& o) {
 // The last options of CMake, always there too.
 std::string lookVars(const Options& o) {
     for (const std::string& problem : nemi::platform::gpuSettingsProblems(o.gameJson["gpu"])) die("game.json " + problem);
-    return " -DNEMI_SPLASH_BACKGROUND=" + nemi::build::splashBackgroundHex(o.gameJson) +   // window colour before the first frame
-           " -DNEMI_GPU_PREFERENCE=" + nemi::gfx::gpuPreferenceName(nemi::platform::gpuPreferenceFor(o.gameJson, o.at("profile")));   // docs/gpu-choice.md
+    return std::string(" -DNEMI_GPU_PREFERENCE=") + nemi::gfx::gpuPreferenceName(nemi::platform::gpuPreferenceFor(o.gameJson, o.at("profile")));   // docs/gpu-choice.md
 }
 
 void writeKeyServerGrant(const Options& o) {
@@ -660,12 +660,6 @@ void writeKeyServerGrant(const Options& o) {
     const fs::path file = dir / (o.at("id") + "-" + o.at("version") + "-" + o.at("build") + "-" + build.substr(0, 8) + ".json");
     writeText(file, j.dump(2) + "\n");
     info("онлайн-ключ: выдача для сервера ключей — " + file.string() + " (загрузите на свой сервер; не публикуйте вместе с игрой)");
-}
-
-// ------------------------------------------------------------------ icons + launch screens
-// game.json "icons" / "splash" -> per-platform files (tools/nemibuild/Branding.cpp, tools/branding).
-nemi::build::BrandingContext branding(const Options& o) {
-    return {o.path("project"), o.gameJson, o.at("name"), o.at("exe"), o.at("id"), o.at("orientation")};
 }
 
 // ------------------------------------------------------------------ source export
@@ -719,13 +713,6 @@ std::string webProtectVar(const Options& o, const fs::path& bdir) {
     writeText(out, js);
     info("Web: онлайн-ключ — страница активируется на " + o.at("key server") + " до старта игры (серверу нужен CORS для домена игры)");
     return " -DNEMI_WEB_PRE_JS=" + quote(out);
-}
-
-std::string brand(const std::string& target, const nemi::build::BrandingContext& c, const fs::path& dir) {
-    using namespace nemi::build;
-    (target == "macos" ? brandMac : target == "ios" ? brandIOS : target == "android" ? brandAndroid : target == "web" ? brandWeb :
-     target == "windows" ? brandWindows : brandLinux)(c, dir, info);
-    return {};
 }
 
 void printVersion(bool json) { // build/api-version-policy: one API version for native ABI, Lua, MCP, plugins and projects
@@ -814,12 +801,13 @@ int main(int argc, char** argv) {
         {"content pack", [&](auto&, auto&) { return utf8(contentPack(o)); }},
         {"pack folder", [&](auto&, auto&) { return utf8(packDir(o)); }},
         {"audio profile", [&](auto&, auto&) { return audioProfile(o); }},
-        {"brand", [&](auto& what, auto& dir) { return brand(what, branding(o), pathOf(dir)); }},
         {"export", [&](auto& dir, auto&) { exportSources(o, pathOf(dir)); return ""; }},
         {"place", [&](auto& dir, auto&) { placeContent(o, pathOf(dir)); return ""; }},
         {"content", [&](auto&, auto&) { return utf8(gameContent(o)); }},
         {"module options", [&](auto&, auto&) { return engineModuleVars(o); }},
         {"protect options", [&](auto&, auto&) { return protectVar(o); }},
+        {"picture", [&](auto& path, auto&) { return nemi::branding::pictureAnswer("picture", path, ""); }},
+        {"png", [&](auto& width, auto& pixels) { return nemi::branding::pictureAnswer("png", width, pixels); }},
         {"look options", [&](auto&, auto&) { return lookVars(o); }},
         {"pack options", [&](auto&, auto&) { return packVar(o); }},
         {"abis", [&](auto&, auto&) { return androidAbiFilters(o); }},
@@ -829,7 +817,6 @@ int main(int argc, char** argv) {
         {"web graphics", [&](auto&, auto&) { return web().note; }},
         {"web graphics options", [&](auto&, auto&) { return web().cmakeVars(); }},
         {"web key options", [&](auto& dir, auto&) { return webProtectVar(o, pathOf(dir)); }},
-        {"splash colour", [&](auto&, auto&) { return nb::splashBackgroundHex(o.gameJson); }},
     };
     nemi::fledge::PlatformWork work;
     work.machine = nb::tc::machine(nb::ToolEnv::current());

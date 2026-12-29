@@ -4,6 +4,7 @@ use build_modules as optional
 use command
 use game_data as data
 use json
+use brand_files as brand
 use platforms
 use plugin_files as native
 use project_use as uses
@@ -186,5 +187,17 @@ fn _facts(list: [str]) -> {str: str} {
 	push(out, str(len(s.build.plugins)))
 	for p in s.build.plugins { push(out, p.name) }
 	for x in s.notes { push(out, x) }
+	return out
+}
+
+// Writes the icons and the launch screen of a platform into `dir`, see brand_files.fdg; for tests, see BrandFiles.h. What was written, the
+// number of files, the files, the warnings.
+@export(nemi_build_fdg_brand_files) fn brand_files(project, game, name, program, id, orientation, platform, dir: str, ask: fn(str, str, str) -> str) -> [str]! {
+	let made = brand.Made { files: [], warnings: [] }
+	let doc = data.parse(game)?
+	let g = brand.Game { dir: project, doc: doc, name: name, program: program, id: id, orientation: orientation, ask: ask }
+	let out = [brand.build(g, platform, dir, made)?, str(len(made.files))]
+	for x in made.files { push(out, x) }
+	for x in made.warnings { push(out, x) }
 	return out
 }
